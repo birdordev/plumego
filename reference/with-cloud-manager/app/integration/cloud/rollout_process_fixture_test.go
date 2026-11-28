@@ -120,6 +120,12 @@ func startRolloutAPI(t *testing.T, binary, dsn, address string) rolloutAPI {
 
 func startRolloutProcess(t *testing.T, binary, role string, env []string) (stop func(), logPath string) {
 	t.Helper()
+	terminate, logPath := startRolloutChild(t, binary, role, env)
+	return func() { terminate(false) }, logPath
+}
+
+func startRolloutChild(t *testing.T, binary, role string, env []string) (terminate func(bool), logPath string) {
+	t.Helper()
 	logPath = filepath.Join(t.TempDir(), role+".log")
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -135,33 +141,53 @@ func startRolloutProcess(t *testing.T, binary, role string, env []string) (stop 
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	stop = sync.OnceFunc(func() {
-		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			t.Errorf("stop rollout %s: %v", role, err)
-		}
-		select {
-		case err := <-done:
-			if err != nil {
-				log, logErr := os.ReadFile(logPath)
-				t.Errorf("rollout %s failed to stop cleanly: %v; process log: %s (%v)", role, err, log, logErr)
+	var closeOnce sync.Once
+	terminate = func(abrupt bool) {
+		closeOnce.Do(func() {
+			signal := syscall.SIGTERM
+			if abrupt {
+				signal = syscall.SIGKILL
 			}
-		case <-time.After(12 * time.Second):
-			if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-				t.Errorf("kill stalled rollout %s: %v", role, err)
+			if err := cmd.Process.Signal(signal); err != nil && (!errors.Is(err, os.ErrProcessDone) || abrupt) {
+				t.Errorf("signal rollout %s: %v", role, err)
 			}
 			select {
-			case <-done:
-			case <-time.After(2 * time.Second):
-				t.Errorf("rollout %s wait failed after forced stop", role)
+			case err := <-done:
+				if rolloutExitExpected(err, abrupt) {
+					return
+				}
+				log, logErr := os.ReadFile(logPath)
+				t.Errorf("unexpected rollout %s exit: %v; process log: %s (%v)", role, err, log, logErr)
+			case <-time.After(12 * time.Second):
+				if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+					t.Errorf("kill stalled rollout %s: %v", role, err)
+				}
+				select {
+				case <-done:
+				case <-time.After(2 * time.Second):
+					t.Errorf("rollout %s wait failed after forced stop", role)
+				}
+				t.Errorf("rollout %s did not exit after %s; process log: %s", role, signal, logPath)
 			}
-			t.Errorf("rollout %s did not stop after SIGTERM; process log: %s", role, logPath)
-		}
-	})
-	t.Cleanup(stop)
+		})
+	}
+	t.Cleanup(func() { terminate(false) })
 	if closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	return stop, logPath
+	return terminate, logPath
+}
+
+func rolloutExitExpected(err error, abrupt bool) bool {
+	if !abrupt {
+		return err == nil
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return false
+	}
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	return ok && status.Signaled() && status.Signal() == syscall.SIGKILL
 }
 
 func (a rolloutAPI) waitProbe(t *testing.T, path string, want int) {

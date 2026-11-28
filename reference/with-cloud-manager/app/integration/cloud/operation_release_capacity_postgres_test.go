@@ -1,0 +1,167 @@
+package cloudtest
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	cloudmanager "with-cloud-manager/app"
+	"with-cloud-manager/app/commands"
+	"with-cloud-manager/internal/dbtest"
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
+)
+
+func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
+	for _, target := range priorityRolloutTargets() {
+		t.Run(target.provider, func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), dbtest.Open(t)
+			if err := cloudmanager.MigrateCloudManager(ctx, db); err != nil {
+				t.Fatal(err)
+			}
+			fixture := target.fixture()
+			seedPowerDrillData(t, db, fixture, target.parked)
+			pitrExec(t, db, `UPDATE cmp_inventory_scopes SET completed_at=clock_timestamp(),completed_credential_revision=credential_revision;
+				INSERT INTO cmp_inventory_schedules(tenant_id,account_id,region,kind,interval_seconds,next_at)
+				SELECT tenant_id,account_id,region,kind,300,clock_timestamp()+interval '5 minutes' FROM cmp_inventory_scopes;`)
+			remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
+			defer remote.Close()
+			endpoint, err := url.Parse(remote.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop := startPITRWorker(t, db, pitrWorkerProfile(t, fixture), "dispatch", cloudFixtureTransport{endpoint, remote.Client().Transport})
+			defer stop()
+			api := pitrAPI(t, db)
+			var substitute atomic.Bool
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !substitute.Load() || r.URL.Query().Get("operation_ids_sha256") != "true" {
+					api.ServeHTTP(w, r)
+					return
+				}
+				response := httptest.NewRecorder()
+				api.ServeHTTP(response, r)
+				var report struct {
+					Data operations.LatencyReport `json:"data"`
+				}
+				if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil || response.Code != 200 ||
+					report.Data.Summary.Accepted != 1 || report.Data.OperationIDsSHA256 == "" {
+					t.Error("unexpected live cohort response")
+					w.WriteHeader(500)
+					return
+				}
+				report.Data.OperationIDsSHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte("substituted-operation")))
+				w.Header().Set("Content-Type", "application/json")
+				if err := json.NewEncoder(w).Encode(report); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer server.Close()
+			capacity, id := runCapacityReleaseWorkloads(t, server, fixture)
+			stop()
+			op, err := operations.NewStore(db).Get(ctx, pitrServiceToken, identity.Scope{Tenant: "tenant", Project: "project"}, id)
+			if err != nil || op.Status != "succeeded" || fixture.writes.Load() != 1 {
+				t.Fatalf("submitted operation did not converge exactly once: %s %v", op.Status, err)
+			}
+			var until time.Time
+			if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&until); err != nil {
+				t.Fatal(err)
+			}
+			args, evidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, &capacity)
+			verifyCapacityRelease(t, server, args, evidence, "")
+			substitute.Store(true)
+			verifyCapacityRelease(t, server, args, evidence, "capacity_operation_set_mismatch")
+			substitute.Store(false)
+			bad := capacity
+			bad.AssetReport = bytes.Replace(bad.AssetReport, []byte(server.URL), []byte("https://different.example.test"), 1)
+			badArgs, badEvidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, &bad)
+			verifyCapacityRelease(t, server, badArgs, badEvidence, "asset_report_mismatch")
+			path := filepath.Join(args[6], "admission-report.json")
+			if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			verifyCapacityRelease(t, server, args, evidence, "capacity_archive_unverified")
+		})
+	}
+}
+
+func runCapacityReleaseWorkloads(t *testing.T, server *httptest.Server, fixture *powerFixture) (capacityReleaseFixture, string) {
+	t.Helper()
+	start := time.Now().UTC().Add(2 * time.Second).Truncate(time.Microsecond)
+	cohort := latencyGateFixtureCase(fixture.provider, fixture.provider)
+	cohort.Region, cohort.MinimumAccepted, cohort.MinimumSuccessBPS = fixture.region, 1, 10000
+	cohort.Queue.MaximumP95MS, cohort.Convergence.MaximumP95MS = latencyGateNumber(12000), latencyGateNumber(22000)
+	count := 2
+	assets, err := json.Marshal(commands.AssetCapacityManifest{Tenant: "tenant", Project: "project", Workers: 2, Rate: 5,
+		DurationSeconds: 1, MaxP95MS: 1000,
+		Cases: []commands.AssetCapacityQueryCase{{Name: "instances", Kind: provider.Instance, Account: fixture.provider, Limit: 5, ExpectedItems: &count}},
+		Inventory: &commands.AssetCapacityInventoryManifest{Scopes: []inventory.FreshnessScopeKey{{Provider: fixture.provider,
+			Account: fixture.provider, Region: fixture.region, Kind: "instance"}}},
+		Operations: &commands.AssetCapacityOperationsManifest{StartAt: start, SettleSeconds: 22, Cases: []commands.OperationLatencyGateCase{cohort}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := operations.Input{Account: fixture.provider, Region: fixture.region, AssetID: fixture.instance, Action: "start"}
+	admission, err := json.Marshal(map[string]any{
+		"api_base": server.URL, "tenant": "tenant", "project": "project", "start_at": start,
+		"duration_seconds": 1, "requests_per_second": 1, "workers": 1,
+		"cases": []map[string]any{{"name": "single", "maximum_p95_ms": 1000}},
+		"requests": []map[string]any{{"case": "single", "command": "submit", "idempotency_key": "release-capacity", "if_match": 1,
+			"body": item, "expected_operations": []operations.Input{item}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var assetReport, admissionReport bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		done <- commands.RunGovernanceClient(t.Context(), []string{"asset-capacity", "tenant", "project"}, server.URL, pitrServiceToken,
+			bytes.NewReader(assets), &assetReport, server.Client().Transport)
+	}()
+	admissionErr := commands.RunOperationsClient(t.Context(), []string{"measure-admission", "tenant", "project"}, server.URL, pitrServiceToken,
+		bytes.NewReader(admission), &admissionReport, server.Client().Transport)
+	assetErr := <-done
+	if assetErr != nil || admissionErr != nil {
+		t.Fatalf("mixed workload failed: assets=%s %v admission=%s %v", &assetReport, assetErr, &admissionReport, admissionErr)
+	}
+	var report struct {
+		Samples []struct {
+			OperationIDs []string `json:"operation_ids"`
+		} `json:"samples"`
+	}
+	if err := json.Unmarshal(admissionReport.Bytes(), &report); err != nil || len(report.Samples) != 1 || len(report.Samples[0].OperationIDs) != 1 {
+		t.Fatalf("missing accepted operation: %v", err)
+	}
+	return capacityReleaseFixture{From: start, Until: start.Add(time.Second), AssetWorkload: assets, AdmissionWorkload: admission,
+		AssetReport: assetReport.Bytes(), AdmissionReport: admissionReport.Bytes()}, report.Samples[0].OperationIDs[0]
+}
+
+func verifyCapacityRelease(t *testing.T, server *httptest.Server, args []string, evidence []byte, issue string) {
+	t.Helper()
+	var output bytes.Buffer
+	err := commands.RunOperationsClient(t.Context(), args, server.URL, pitrServiceToken, bytes.NewReader(evidence), &output, server.Client().Transport)
+	var report struct {
+		Passed   bool `json:"passed"`
+		Capacity *struct {
+			Passed bool `json:"passed"`
+		} `json:"capacity"`
+	}
+	if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil || report.Capacity == nil || report.Passed != (issue == "") ||
+		report.Capacity.Passed != report.Passed || (err == nil) != report.Passed || !strings.Contains(output.String(), issue) ||
+		strings.Contains(output.String(), pitrServiceToken) {
+		t.Fatalf("expected capacity issue %q, report=%s err=%v", issue, &output, err)
+	}
+}

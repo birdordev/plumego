@@ -49,7 +49,7 @@ func (c *Client) describeAlibabaDisks(ctx context.Context, region string, query 
 		return nil, err
 	}
 	if response.Code != "" {
-		return nil, cloudFailure(response.Code)
+		return nil, c.codeFailure(response.Code)
 	}
 	if response.Disks.Disk == nil || response.NextToken != "" {
 		return nil, &provider.Failure{Kind: provider.InvalidResponse}
@@ -122,7 +122,7 @@ func (c *Client) alibabaVolumeChange(ctx context.Context, region string, change 
 		return "", err
 	}
 	if response.Code != "" {
-		return "", cloudFailure(response.Code)
+		return "", c.codeFailure(response.Code)
 	}
 	return operationReceipt(response.RequestId)
 }

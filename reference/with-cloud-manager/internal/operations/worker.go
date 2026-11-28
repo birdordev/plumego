@@ -101,10 +101,38 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	}
 	task := tasks[0]
 	attempt, cancel := context.WithTimeout(ctx, 45*time.Second)
-	retry, err := s.process(attempt, task, connect)
+	worker := s
+	if s.connectBudgeted != nil {
+		worker.readBudget = &operationReadBudget{}
+	}
+	var throttles operationThrottles
+	retry, err := worker.process(attempt, task, throttles.connector(worker.workerConnector(task, connect)))
 	cancel()
-	if errors.Is(err, mq.ErrLeaseLost) {
+	if worker.readBudget != nil && worker.readBudget.blocked != nil {
+		err = worker.readBudget.blocked
+	}
+	if errors.Is(err, mq.ErrLeaseLost) || errors.Is(err, errDispatchDeferred) {
 		return true, nil
+	}
+	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
+	defer stop()
+	if len(throttles) != 0 {
+		if cooldownErr := s.recordAccountCooldowns(cleanup, task, throttles); cooldownErr != nil {
+			if errors.Is(cooldownErr, mq.ErrLeaseLost) {
+				return true, nil
+			}
+			return true, errors.Join(err, cooldownErr)
+		}
+	}
+	var deferred *operationReadDeferred
+	if errors.As(err, &deferred) {
+		err := s.withLease(cleanup, task, func(tx *sql.Tx) error {
+			return deferOperation(cleanup, tx, task, deferred.retryAt)
+		})
+		if errors.Is(err, mq.ErrLeaseLost) {
+			err = nil
+		}
+		return true, err
 	}
 	if err != nil {
 		if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
@@ -112,8 +140,6 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 		}
 		retry = true
 	}
-	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
-	defer stop()
 	now, err = s.dbTime(cleanup)
 	if err != nil {
 		return true, err
@@ -140,7 +166,7 @@ func terminal(status string) bool {
 	return status == "succeeded" || status == "failed" || status == "needs_review"
 }
 
-func (s Store) process(ctx context.Context, task mq.Task, connect ConnectOperator) (bool, error) {
+func (s Store) process(ctx context.Context, task mq.Task, connect operationConnector) (bool, error) {
 	w, err := s.prepare(ctx, task, false)
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return false, s.endUnavailable(ctx, task, w)
@@ -152,7 +178,7 @@ func (s Store) process(ctx context.Context, task mq.Task, connect ConnectOperato
 	if w.Action == scaleWorkload {
 		return s.processWorkloadScale(ctx, task, w)
 	}
-	client, err := connect(ctx, w.binding)
+	client, err := connect(ctx, operationTarget{account: w.Account, region: w.Region, action: w.Action, binding: w.binding, preflight: w.Status == "queued"})
 	if err != nil {
 		if errors.Is(err, identity.ErrForbidden) || task.Attempts >= task.MaxAttempts {
 			return false, s.endUnavailable(ctx, task, w)
@@ -438,6 +464,7 @@ func (s Store) endUnavailable(ctx context.Context, task mq.Task, w work) error {
 
 func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error) {
 	var w work
+	var deferred bool
 	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
 		err := scanOperation(tx.QueryRowContext(ctx, "SELECT "+operationFields+",tenant_id,project_id,principal_id,ownership_revision,credential_revision,membership_revision,volume_revision FROM cmp_instance_operations WHERE operation_id=$1 FOR UPDATE", task.ID), &w.Operation,
 			&w.actor.Tenant, &w.actor.Project, &w.actor.Principal, &w.ownership, &w.credential, &w.membership, &w.volumeRevision)
@@ -475,6 +502,14 @@ func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error
 			return err
 		}
 		if arm {
+			retryAt, allowed, err := takeDispatchBudget(ctx, tx, w)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				deferred = true
+				return deferOperation(ctx, tx, task, retryAt)
+			}
 			if err := writeTransition(ctx, tx, task.ID, "queued", "applying", "dispatch_recorded", ""); err != nil {
 				return err
 			}
@@ -487,6 +522,12 @@ func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error
 		}
 		return nil
 	})
+	if err == nil && deferred {
+		return w, errDispatchDeferred
+	}
+	if err == nil && arm && s.readBudget != nil {
+		s.readBudget.dispatchArmed = true
+	}
 	return w, err
 }
 
@@ -623,6 +664,9 @@ func checkOperationTarget(ctx context.Context, tx *sql.Tx, w *work) error {
 }
 
 func (s Store) withLease(ctx context.Context, task mq.Task, fn func(*sql.Tx) error) error {
+	if s.readBudget != nil && s.readBudget.blocked != nil {
+		return s.readBudget.blocked
+	}
 	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		var id string
 		err := tx.QueryRowContext(ctx, `SELECT id FROM cmp_operation_tasks WHERE id=$1 AND tenant_id=$2 AND lease_owner=$3

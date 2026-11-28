@@ -23,7 +23,7 @@ func (c *Client) createAlibabaInstance(ctx context.Context, region string, spec 
 		return provider.LaunchReceipt{}, err
 	}
 	if response.Code != "" {
-		return provider.LaunchReceipt{}, cloudFailure(response.Code)
+		return provider.LaunchReceipt{}, c.codeFailure(response.Code)
 	}
 	return creationReceipt(response.InstanceIdSets.InstanceIdSet, response.RequestId, "i-")
 }
@@ -38,7 +38,7 @@ func (c *Client) findAlibabaCreation(ctx context.Context, region string, spec pr
 		return provider.Object{}, err
 	}
 	if response.Code != "" {
-		return provider.Object{}, cloudFailure(response.Code)
+		return provider.Object{}, c.codeFailure(response.Code)
 	}
 	rows := response.Instances.Instance
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}

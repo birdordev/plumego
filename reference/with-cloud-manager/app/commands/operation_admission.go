@@ -1,0 +1,214 @@
+package commands
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+
+	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/models"
+)
+
+type operationAdmissionReport struct {
+	APIBase        string                      `json:"api_base"`
+	Version        int                         `json:"version"`
+	Tenant         string                      `json:"tenant"`
+	Project        string                      `json:"project"`
+	ManifestSHA256 string                      `json:"manifest_sha256"`
+	From           time.Time                   `json:"from"`
+	Until          time.Time                   `json:"until"`
+	FinishedAt     time.Time                   `json:"finished_at"`
+	Rate           int                         `json:"requests_per_second"`
+	Workers        int                         `json:"workers"`
+	QueueLimit     int                         `json:"queue_limit"`
+	Interrupted    bool                        `json:"interrupted"`
+	Cases          []operationAdmissionOutcome `json:"cases"`
+	Samples        []operationAdmissionSample  `json:"samples"`
+	ThresholdMet   bool                        `json:"threshold_met"`
+}
+
+type operationAdmissionSample struct {
+	Index        int        `json:"index"`
+	Case         string     `json:"case"`
+	State        string     `json:"state"`
+	SentAt       *time.Time `json:"sent_at,omitempty"`
+	QueueMS      float64    `json:"queue_wait_ms"`
+	RTTMS        float64    `json:"http_round_trip_ms"`
+	HTTPStatus   int        `json:"http_status,omitempty"`
+	BatchID      string     `json:"batch_id,omitempty"`
+	OperationIDs []string   `json:"operation_ids,omitempty"`
+	rtt          time.Duration
+}
+
+type operationAdmissionOutcome struct {
+	Name       string  `json:"name"`
+	MaxP95MS   int     `json:"maximum_p95_ms"`
+	Planned    int     `json:"planned"`
+	Accepted   int     `json:"accepted"`
+	Operations int     `json:"operations"`
+	P95MS      float64 `json:"http_round_trip_p95_ms,omitempty"`
+	Passed     bool    `json:"passed"`
+}
+
+func runOperationAdmission(ctx context.Context, base *url.URL, tenant, project, token string, input io.Reader, output io.Writer,
+	transport http.RoundTripper,
+) error {
+	if !projecthttp.ValidToken(token) {
+		return errors.New("a valid CLOUD_MANAGER_API_TOKEN is required")
+	}
+	manifest, digest, err := readOperationAdmissionManifest(input, base, tenant, project)
+	if err != nil {
+		return err
+	}
+	from := manifest.StartAt.UTC()
+	until := from.Add(time.Duration(manifest.DurationSeconds) * time.Second)
+	plans, maximumP95, err := planOperationAdmission(manifest, base, from, until)
+	if err != nil {
+		return err
+	}
+	if !time.Now().Before(from) {
+		return errors.New("operation admission workload start must be in the future")
+	}
+	arrivals := AssetArrivalPlan(manifest.DurationSeconds, manifest.Rate, manifest.Workers, time.Duration(maximumP95)*time.Millisecond)
+	report := operationAdmissionReport{APIBase: base.String(), Version: 1, Tenant: tenant, Project: project, ManifestSHA256: digest, From: from, Until: until,
+		Rate: manifest.Rate, Workers: manifest.Workers, QueueLimit: arrivals.waiting, Samples: make([]operationAdmissionSample, len(plans))}
+	for i, req := range manifest.Requests {
+		report.Samples[i] = operationAdmissionSample{Index: i + 1, Case: req.Case, State: "not_sent"}
+	}
+	results, runErr := DriveAssetArrivals(ctx, from, arrivals, func(ctx context.Context, i int, at time.Time) error {
+		if now := time.Now(); now.Before(until) && ctx.Err() == nil {
+			measureOperationAdmission(ctx, plans[i], manifest.Requests[i], from, until, at, now, token, transport, &report.Samples[i])
+		}
+		return nil
+	})
+	for i, result := range results {
+		if result.Dropped {
+			report.Samples[i].State = "dropped"
+		}
+	}
+	report.Interrupted = runErr != nil
+	report.summarize(manifest.Cases)
+	report.FinishedAt = time.Now().UTC()
+	if err := json.NewEncoder(output).Encode(report); err != nil || runErr != nil {
+		return errors.Join(err, runErr)
+	}
+	if !report.ThresholdMet {
+		return errors.New("operation admission workload did not meet the release threshold")
+	}
+	return nil
+}
+
+func measureOperationAdmission(ctx context.Context, plan projecthttp.Request, request operationAdmissionRequest,
+	from, until, at, now time.Time, token string, transport http.RoundTripper, sample *operationAdmissionSample,
+) {
+	started := now.UTC()
+	sample.SentAt, sample.QueueMS = &started, durationMS(now.Sub(at))
+	var output bytes.Buffer
+	err := projecthttp.Run(ctx, plan, token, nil, &output, transport)
+	sample.rtt = time.Since(now)
+	sample.RTTMS = durationMS(sample.rtt)
+	if err != nil {
+		sample.State = "unknown"
+		var status *projecthttp.StatusError
+		if errors.As(err, &status) {
+			sample.HTTPStatus = status.Status
+			if status.Status >= 400 && status.Status < 500 && status.Status != http.StatusRequestTimeout {
+				sample.State = "rejected"
+			}
+		}
+		return
+	}
+	sample.HTTPStatus = plan.Status
+	batch, ids, valid := readAdmissionReceipt(output.Bytes(), request, from, until)
+	if !valid {
+		sample.State = "invalid_receipt"
+		return
+	}
+	sample.State, sample.BatchID, sample.OperationIDs = "accepted", batch, ids
+}
+
+type operationAdmissionReceipt struct {
+	operationAdmissionScope
+	ID        string    `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func readAdmissionReceipt(data []byte, request operationAdmissionRequest, from, until time.Time) (string, []string, bool) {
+	var batchID string
+	var received []operationAdmissionReceipt
+	if request.Command == "submit-batch" {
+		var batch struct {
+			ID         string                      `json:"id"`
+			Operations []operationAdmissionReceipt `json:"operations"`
+		}
+		if err := json.Unmarshal(data, &batch); err != nil || !models.ValidRequestSegment(batch.ID) {
+			return "", nil, false
+		}
+		batchID, received = batch.ID, batch.Operations
+	} else {
+		var op operationAdmissionReceipt
+		if err := json.Unmarshal(data, &op); err != nil {
+			return "", nil, false
+		}
+		received = []operationAdmissionReceipt{op}
+	}
+	if len(received) != len(request.Expected) {
+		return "", nil, false
+	}
+	ids := make([]string, len(received))
+	for i, op := range received {
+		if !models.ValidRequestSegment(op.ID) || op.CreatedAt.Before(from) || !op.CreatedAt.Before(until) ||
+			!request.Expected[i].matches(op.Account, op.Region, op.Action, op.AssetID) {
+			return "", nil, false
+		}
+		ids[i] = op.ID
+	}
+	return batchID, ids, true
+}
+
+func durationMS(duration time.Duration) float64 { return float64(duration) / float64(time.Millisecond) }
+
+func (r *operationAdmissionReport) summarize(cases []operationAdmissionCase) {
+	r.ThresholdMet = !r.Interrupted
+	byCase := make(map[string][]*operationAdmissionSample, len(cases))
+	operationIDs, batchIDs := make(map[string]bool), make(map[string]bool)
+	for i := range r.Samples {
+		sample := &r.Samples[i]
+		byCase[sample.Case] = append(byCase[sample.Case], sample)
+		if sample.State != "accepted" {
+			continue
+		}
+		duplicate := batchIDs[sample.BatchID]
+		if sample.BatchID != "" {
+			batchIDs[sample.BatchID] = true
+		}
+		for _, id := range sample.OperationIDs {
+			duplicate = duplicate || operationIDs[id]
+			operationIDs[id] = true
+		}
+		if duplicate {
+			sample.State = "duplicate_receipt"
+		}
+	}
+	for _, c := range cases {
+		samples := byCase[c.Name]
+		outcome := operationAdmissionOutcome{Name: c.Name, MaxP95MS: c.MaxP95MS, Planned: len(samples)}
+		latencies := make([]time.Duration, 0, len(samples))
+		for _, sample := range samples {
+			if sample.State == "accepted" {
+				latencies = append(latencies, sample.rtt)
+				outcome.Operations += len(sample.OperationIDs)
+			}
+		}
+		outcome.Accepted = len(latencies)
+		outcome.P95MS = durationMS(AssetLatencyP95(latencies))
+		outcome.Passed = outcome.Accepted == outcome.Planned && outcome.P95MS > 0 && outcome.P95MS <= float64(c.MaxP95MS)
+		r.Cases = append(r.Cases, outcome)
+		r.ThresholdMet = r.ThresholdMet && outcome.Passed
+	}
+}

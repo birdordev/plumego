@@ -143,7 +143,7 @@ func (c *Client) createAlibabaSnapshot(ctx context.Context, region string, spec 
 		return provider.LaunchReceipt{}, err
 	}
 	if response.Code != "" {
-		return provider.LaunchReceipt{}, cloudFailure(response.Code)
+		return provider.LaunchReceipt{}, c.codeFailure(response.Code)
 	}
 	return creationReceipt([]string{response.SnapshotId}, response.RequestId, "s-")
 }

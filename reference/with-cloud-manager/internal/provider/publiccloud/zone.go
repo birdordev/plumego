@@ -48,7 +48,7 @@ func (c *Client) alibabaZones(ctx context.Context, region string) (provider.Page
 		return provider.Page{}, err
 	}
 	if result.Code != "" {
-		return provider.Page{}, cloudFailure(result.Code)
+		return provider.Page{}, c.codeFailure(result.Code)
 	}
 	rows := result.Zones.Zone
 	if rows == nil {

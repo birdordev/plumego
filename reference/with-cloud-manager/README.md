@@ -19,11 +19,11 @@
 | [app/integration](app/integration) | 按场景运行的集成测试和共用夹具 |
 | [internal](internal) · [migrations/sql](migrations/sql) | 可供应用复用的领域模型、存储实现和 SQL 源文件 |
 
-控制台前端位于 [app/handlers/console/web](app/handlers/console/web)。构建产物写入该目录下的 `_embedded`，由 Go 包在编译时嵌入。
+原 `cmd/cloud-manager/console` 的 React 工程已迁入 [app/handlers/console/web](app/handlers/console/web)。在新目录运行前端开发命令，生产入口仍为 `/console`。[Go 控制台处理器](app/handlers/console/console.go)在编译时嵌入 Vite 生成的 `web/_embedded` 产物。
 
 ## PostgreSQL 本地验证
 
-首次检出和更新控制台源码后，用 Node.js 22.12 或更新版本在仓库根目录运行 `make cloud-manager-console`，生成 Go 编译所需的控制台嵌入资源。仓库的 `make reference-vet` 和 `make reference-test` 会执行这一步。
+首次检出和更新控制台源码后，用 Node.js 22.12 或更新版本在仓库根目录运行 `make cloud-manager-console`，生成 Go 编译所需的控制台嵌入资源。仓库的 `make reference-vet` 和 `make reference-test` 会执行这一步。若前端清单或锁文件缺失，检查会直接报告文件路径。
 
 在当前目录运行。应用迁移使用专用数据库；测试使用有建 schema 权限的一次性数据库连接，并为每个测试创建及清理独立 schema。
 
@@ -86,7 +86,11 @@ cloud-manager governance inventory-freshness TENANT PROJECT --provider huawei-ec
 cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state ready --order next_at
 ```
 
-目标环境可通过 `cloud-manager governance asset-capacity TENANT PROJECT < workload.json` 验收项目资产查询。它使用同一个只读资产 API，按清单中的预期条数和资源作用域验证响应，并输出带清单摘要的固定到达率报告。清单可加入 `inventory`，把三家优先云的盘点新鲜度与范围指纹纳入同一次验收。配置和发布判定见[目标环境资产查询验收](acceptance.md#目标环境资产查询验收)。
+目标环境可通过 `cloud-manager governance asset-capacity TENANT PROJECT < workload.json` 验收项目资产查询。它使用同一个只读资产 API，按清单中的预期条数和资源作用域验证响应，并输出带清单摘要的固定到达率报告。清单可加入 `inventory`，采样三家优先云的盘点新鲜度与范围指纹。加入 `operations` 后，命令按预定时刻启动负载，并使用同一时间窗口核验操作受理数量、队列等待和云端收敛。配置和发布判定见[目标环境资产查询验收](acceptance.md#目标环境资产查询验收)。
+
+目标沙箱可并行运行 `cloud-manager operations measure-admission TENANT PROJECT < admission-workload.json`。命令向既有提交端点发送清单内的单项或批量请求，分开记录客户端排队、HTTP 受理往返和回执，并可用同一窗口关联操作延迟报告。[操作受理 API 往返验收](acceptance.md#操作受理-api-往返验收)
+
+发布策略可启用 `capacity`，将两份负载清单和两份报告纳入签名证据。`operations verify-release` 检查同一部署及窗口，并用实时账本的操作 ID 集合摘要逐组对账。[混合容量证据随操作发布核验](acceptance.md#混合容量证据随操作发布核验)
 
 目标环境可使用只读的 `inventory-sample` 收集发布证据。`--expected-scopes` 填该项目和厂商筛选下已批准的作用域数。
 
@@ -1451,6 +1455,42 @@ VALUES ('tenant-id', 'account-id', 'RegionOne', 'instance', 600);
 
 应用 `0138_inventory_tenant_dispatch` 并升级普通盘点控制器后，下一次领取先按租户最久未领取排序，再按该租户的账号和计划排序。轮次与账号及计划租约一同提交。暂时被锁定的候选会跳过，可用执行能力可继续分配给其他候选。只有一个租户可领取时仍可同时处理多个独立账号。轮转在执行能力释放时生效，已领取的计划继续执行。
 
+#### 三云定时盘点读取预算
+
+应用 `0178_inventory_read_budgets` 并升级普通盘点控制器后，可在 `cmp_inventory_read_budgets` 为腾讯云、阿里云和华为云配置共享请求间隔。每个 JSON 或 XML 请求在发送前检查计划租约、凭据版本和全部匹配规则。身份校验用 `identity` 类，盘点数据用 `inventory` 类，两类各用自己的额度。
+
+规则可按租户、云账号、计划地域和计划类型叠加。租户、账号、计划类型的空字符串表示全部，地域 `*` 表示全部，空字符串匹配地域清单，`global` 匹配对象桶等全局计划。规则中的地域取自计划。规则表初始为空。
+
+```sql
+INSERT INTO cmp_inventory_read_budgets
+    (provider,tenant_id,account_id,region,api_class,schedule_kind,min_interval_ms)
+VALUES ('alibaba-ecs','tenant-id','account-id','cn-hangzhou','inventory','instance',100)
+ON CONFLICT (provider,tenant_id,account_id,region,api_class,schedule_kind)
+DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
+```
+
+页首等不到额度时，控制器保存下次可领取时间，释放计划、账号和盘点范围租约，保留已提交页及失败计数。恢复从原游标继续。同一逻辑页或专项快照内的连续请求可在任务期限内等待额度，单次等待最多一分钟。数据库备份、节点池、对象桶版本与加密等专项盘点仍按各自的事务规则发布。厂商 429 沿用账号冷却。
+
+间隔范围为 1 到 60000 毫秒，按数据库认可下一次请求的时间计算。部署时为一整个逻辑页或专项批次预留足够的读取速率，使其能在控制器任务期限内完成。分离角色时，普通盘点控制器需要读取该表和更新 `next_at` 的权限，规则由部署角色管理。先排空旧控制器再启用规则。直连 Kubernetes、手动 CLI、账单和资源操作 Worker 使用各自的请求路径。
+
+#### 三云跨流程读取上限
+
+应用 `0181_cloud_read_budgets` 并排空旧版盘点控制器、操作 Worker 和账单拉取进程后，可配置 `cmp_cloud_read_budgets`。同一次请求在 PostgreSQL 内检查并同时消耗已有的流程内额度和共享额度。任何一条规则不可用时均延期，两类额度都保留。数据库锁等待结束后还会检查租约是否到期。
+
+`identity` 覆盖普通盘点控制器与操作 Worker 的云账号身份校验。`control-read` 覆盖普通盘点的云端读取和操作的前置查询、结果观测。`object-read` 覆盖 COS、OSS、OBS 账单 `HEAD` 和 `GET`。`*` 同时匹配这些类别。写派发、直连 Kubernetes、手动资产扫描和其他独立工具调用仍使用各自路径。
+
+租户、本地账号及 `remote_identity` 留空时匹配全部，地域 `*` 匹配全部。填写本地账号时须填写租户。按远端账号汇总时，可单独填写账号登记时核验的 `remote_identity`。同一远端身份登记为不同本地别名时，这些别名可以共享同一条规则。地域取各流程的计划或目标地域。全局身份校验可通过地域 `*` 跨地域计入同一个上限。规则表初始为空，间隔范围为 1 到 60000 毫秒。
+
+```sql
+INSERT INTO cmp_cloud_read_budgets
+    (provider,remote_identity,api_class,min_interval_ms)
+VALUES ('tencent-cvm','100000000001','identity',250)
+ON CONFLICT (provider,tenant_id,account_id,remote_identity,region,api_class)
+DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
+```
+
+分离数据库角色时，三个后台角色须能执行 `cmp_reserve_cloud_read`、读取规则并更新 `next_at`。由部署角色管理规则。共享上限按各请求消耗，长任务和账单仍使用各自的执行池。混合负载验收时记录共享规则、各流程实际发出的请求、延期时间和恢复后的积压，再用目标云账号的实际限额定标。
+
 在每个普通盘点控制器上设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，可在标准输出采集 `inventory_dispatch_claimed` JSON 事件。事件在领取事务提交后输出，包含租户、账号、厂商、计划类型、计划 ID、租约代次及数据库给出的 `due_at` 和 `claimed_at`。`due_wait_ms` 是计划到期到领取之间的毫秒数，包含等待空闲执行能力、账号租约和厂商退避的时间。该设置默认关闭。日志只面向部署运维人员，采集端需持续读取标准输出并按账号标识管理访问权限。
 
 合并同一部署的副本日志后，可离线运行 `cloud-manager governance inventory-dispatch-stats`。命令按厂商、租户及两者的组合统计领取次数与等待时间，支持检查低流量租户是否获得领取。窗口、阈值与现场归档步骤见[目标环境盘点采样](acceptance.md#目标环境盘点采样)。
@@ -1587,6 +1627,14 @@ cloud-manager audit list TENANT PROJECT --category operation_budget
 
 单次流最多持续 8 秒、最多返回 100 条事件。连接中每 2 秒查询一次事件并重新检查凭据和项目授权。连接建立后检测到撤权时发送 `access-revoked` 并关闭。原生 EventSource 使用服务端设置的 2 秒重连间隔。服务每进程最多同时处理 32 条流，满载时返回 503。反向代理需及时转发 `text/event-stream`，以免缓冲延迟。
 
+CLI 使用同一项目事件流，可从最近保存的序号继续。
+
+```sh
+cloud-manager operations watch TENANT PROJECT OPERATION --after 0 --timeout 10m
+```
+
+命令按序逐条输出 NDJSON，每行包含 `sequence`、`status` 和 `recorded_at`。序号保持十进制字符串。断连或暂时不可用时每 2 秒重连，`Last-Event-ID` 始终取最后完整写出的一条，重复事件会被跳过。收到 `succeeded` 后成功退出。收到 `failed` 时先输出终态再返回非零。收到撤权、认证失败或无效协议响应时停止跟踪。总超时默认 10 分钟，可用 `--timeout` 调整，也可用 Ctrl+C 中断。重新启动进程时，`--after` 填下游已保存的最后序号。
+
 ### 操作积压
 
 项目成员可在操作中心打开「查看操作积压」，或调用 `GET /v1/tenants/{tenant}/projects/{project}/operation-backlog`。报告以数据库观测时间 `as_of` 为准，在同一只读快照返回项目汇总 `summary` 和厂商分组 `providers`，支持 `account`、`region` 精确筛选。控制台沿用已提交的账号和地域，统计范围涵盖所有非终态操作。
@@ -1644,6 +1692,8 @@ go run ./cmd/cloud-manager operations latency tenant-id project-id \
 ```
 
 `cloud-manager operations verify-latency TENANT PROJECT < acceptance.json` 使用只读 API 核对批准清单。每项包含预期厂商、精确筛选和各自门槛。输出带清单 SHA-256 的报告，每项失败都使进程返回非零状态。清单及计算口径见[目标环境操作时延验收](acceptance.md#目标环境操作时延验收)。
+
+`cloud-manager operations verify-release TENANT PROJECT --policy FILE --artifacts DIR --signature FILE < evidence.json` 核对批准范围、独立签名、原始归档摘要及项目操作账本。签名证据包含每项的厂商 API 版本、负载档案、结果和回退记录。报告按批准用例输出，全部通过时返回零。 [目标环境操作发布证据](acceptance.md#目标环境操作发布证据)
 
 ### CLI 变更与审批
 
@@ -1853,6 +1903,24 @@ cloud-manager billing-pull-replay tenant finance cloud-account 2026-11 native OB
 ```
 
 独立控制器逐个领取到期任务，租约、失败状态和下次执行时间保存在 PostgreSQL。一次拉取先读对象元数据，下载使用对应 ETag 条件，发布前复核所有对象。重复观察到同一批次时只读元数据。获取失败、对象改版或分卷不完整会留下失败状态，已发布账本保持原版本。新账单、原件及拉取状态在同一事务发布。状态命令返回观察摘要及关联账单版本，原件按对象键排序编号。重放重新解压归档原件、校验摘要，并检查选中分卷生成的账本明细与汇总。
+
+#### 三云账单读取预算
+
+应用 `0180_billing_read_budgets` 并排空旧账单拉取进程后，可在 `cmp_billing_read_budgets` 配置 COS、OSS 和 OBS 请求额度。每次 `HEAD` 或 `GET` 发出前，拉取进程都会核对租约、任务配置代次和当前账号绑定。同一请求须取得所有匹配规则的额度。手动拉取与定时控制器共享额度，规则跨账期生效。
+
+```sql
+INSERT INTO cmp_billing_read_budgets
+    (provider,tenant_id,account_id,region,source,method,min_interval_ms)
+VALUES ('alibaba-ecs','tenant-id','account-id','cn-hangzhou','focus-1.0','get',100)
+ON CONFLICT (provider,tenant_id,account_id,region,source,method)
+DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
+```
+
+租户、账号和来源的空字符串表示全部，指定账号时须同时指定租户。地域 `*` 匹配所有对象存储地域，方法 `*` 同时匹配 `head` 与 `get`。请求间隔范围为 1 到 60000 毫秒，初始规则表为空。分离数据库角色时，账单拉取进程需要读取该表和更新 `next_at` 的权限，规则由部署角色维护。
+
+首个请求额度不足时立即延期。后续请求可在本次 60 秒拉取期限内等待额度，等待超出期限就会延期。配置间隔时，需为同一批对象的初检、下载和发布前复核预留足够额度。
+
+拉取状态返回 `deferred` 和下次执行时间，保留已发布版本、原件和失败计数。手动命令同时返回非零退出状态。恢复的任务重新读取对象元数据并校验 ETag，整批一致后提交。厂商限流沿用原有 `Retry-After` 退避，本地额度延期也会保留已有的更晚重试时间。
 
 ### 账单费用分摊
 
@@ -2127,6 +2195,20 @@ go run ./cmd/cloud-manager console-grants revoke tenant-id project-id GRANT_ID -
 
 在同一个浏览器 HTTPS 源的 `/console-assets/novnc/` 部署经审查、固定版本的 noVNC 静态发行文件，包括 `vnc.html` 及其依赖目录。网关须转发控制台 WebSocket 的 `Upgrade`、`Connection` 与原始 `Origin`，使用 HTTP/1.1 连接 API，空闲超时覆盖授权连接的 5 分钟上限。产品控制台通过 `vnc.html` 的 `path` 设置指定同源流地址。 [noVNC 部署说明](https://novnc.com/noVNC/docs/EMBEDDING.html)
 
+### 腾讯云、阿里云和华为云原生控制台
+
+三家云沿用上面的项目授权端点和同源 noVNC 入口。项目操作者可从本项目拥有的实例发起访问申请。独立审批后，仅原申请人的浏览器会话能消费授权一次。连接前核对账号、地域、实例、凭据代次及云端运行状态。授权撤销、权限变更或会话失效会关闭平台中转。签发链接和令牌只用于 API 到厂商的连接。
+
+先运行 `cloud-manager migrate` 应用 `0183_priority_cloud_console_grants`。将启用控制台的凭据引用加入 `CLOUD_MANAGER_NATIVE_CONSOLE_PROFILES`。私有配置沿用厂商身份字段，并增加按地域配置的 `console_proxy_urls`。每个值是管理员核实的 HTTPS WebSocket 代理完整地址，包含实际端口和路径，省略查询参数。没有配置的地域无法签发。浏览器侧继续使用同源部署的 noVNC 文件。
+
+| 厂商 | 签发与目标校验 |
+| --- | --- |
+| 腾讯云 CVM | 使用 `DescribeInstanceVncUrl`，校验返回的 WSS 主机、端口和路径与配置一致。实例须处于运行状态。 [腾讯云签发 API](https://cloud.tencent.com/document/product/213/18150) |
+| 阿里云 ECS | 使用 `DescribeInstanceVncUrl`，校验返回地址与配置一致。代理路径可包括厂商返回的末尾斜杠。 [阿里云签发 API](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describeinstancevncurl) |
+| 华为云 ECS | 使用经核验 IAM 项目的 `ShowServerRemoteConsole`。返回的 noVNC 查看器须位于配置代理的同一 HTTPS 源和目录。平台使用配置地址和一次性令牌建连。 [华为云签发 API](https://support.huaweicloud.com/api-ecs/ecs_02_0208.html) |
+
+上线前在目标地域核实权限、代理地址、RFB 兼容性和真实交互。回退旧版 API 前，停止三云控制台入口并撤销活动授权。
+
 ### AWS EC2 串口控制台访问
 
 AWS 实例使用同一项目授权列表和独立审批。申请者提交本地生成的 OpenSSH RSA 公钥，服务校验 2048 至 4096 位、指数 65537 的公钥并保存 SHA-256 指纹。审批页面显示指纹。原申请人使用批准版本和同一把公钥发放，OpenSSH 公钥注释可任意变更。浏览器使用会话与 CSRF，CLI 和 API 也可使用具有项目执行权限的服务身份。所有访问仍要求实例属于该项目且云账号启用写权限。
@@ -2159,11 +2241,57 @@ ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i ~/.ssh/serial -p 22 \
 
 `CLOUD_MANAGER_WORKER_PROFILES` 指向私有 JSON 文件，映射本地凭据引用到厂商配置文件。配置须与账号已校验的远端身份一致。使用独立的授权身份运行 `go run ./cmd/cloud-manager worker`。每个进程逐个领取队列任务，可通过多个进程并行。
 
-应用 `0149_operation_worker_tenant` 后，为选定租户的 Worker 设置 `CLOUD_MANAGER_WORKER_TENANT` 等于租户 ID，即可为该租户预留进程执行容量。专用 Worker 仅领取该租户的新任务与到期租约，并将自动超期清理限制在同一租户。共享 Worker 使用空值，继续服务队列中的所有租户，包括有专用进程的租户。`dispatch` 和 `observe-only` 均可组合租户范围。跨进程租约与提交前权限复核照常生效。恢复时为每个需要对账的租户安排可领取其任务的只读 Worker。
+`cloud-manager migrate` 应用 `0174_operation_account_cooldown` 后，腾讯云、阿里云和华为云的厂商 API 限流由操作 Worker 共享。HTTP 429 或厂商返回的限流码会延后同一租户、同一云账号的后续领取，冷却至少 15 秒。HTTP 错误响应中的 `Retry-After` 最多采用 24 小时。镜像复制受源账号和目标账号两边的冷却约束。其他账号照常领取，等待中的任务保留尝试次数，项目积压报表把未到期的等待计为延期。盘点控制器和直连 Kubernetes 集群使用各自的调度。已经取得租约的任务可完成当前尝试，派发结果不明时沿用原有只读续查规则。
+
+分离数据库角色时，向操作 Worker 授予 `cmp_operation_cooldown_blocked_claims` 的读取权限，以及 `cmp_operation_account_cooldowns` 的读取、插入和更新权限。先运行迁移，再将所有派发 Worker 升级到当前版本，完成跨副本冷却切换。回退旧派发 Worker 会恢复该版本的领取策略。
+
+应用 `0175_operation_worker_rotation` 后，未设置 `CLOUD_MANAGER_WORKER_TENANT` 的共享 Worker 在有可领取任务的租户之间轮转。未领取过的租户优先，其余按上次领取轮次排序，租户内仍按任务优先级和到达顺序。租约和轮次在同一事务提交。没有取得轮转租约时，Worker 尝试普通领取，避免游标竞争闲置执行槽。同账号冷却和只读 Worker 的领取限制均参与轮转的可领取判断。分离数据库角色时，共享 Worker 需要读取和更新 `cmp_operation_tenant_dispatch`，并对 `cmp_operation_worker_turn` 拥有 `USAGE`。创建租户的角色需要向轮转表插入行的权限。
+
+应用 `0149_operation_worker_tenant` 后，为选定租户的 Worker 设置 `CLOUD_MANAGER_WORKER_TENANT` 等于租户 ID，即可为该租户预留进程执行容量。专用 Worker 仅领取该租户的新任务与到期租约，并将自动超期清理限制在同一租户。专用领取保留共享轮次。共享 Worker 同时服务有专用进程的租户。`dispatch` 和 `observe-only` 均可组合租户范围。跨进程租约与提交前权限复核照常生效。恢复时为每个需要对账的租户安排可领取其任务的只读 Worker。
 
 `cloud-manager migrate` 先执行事务内迁移，再用独立的 30 分钟窗口并发建立这两个索引。迁移连接使用 PostgreSQL 直连或会话池模式。构建期间 API 可继续受理，共享 Worker 可继续领取。迁移只在两个索引都可用时记账，专用 Worker 在此之后才能启动。中断后重跑同一命令即可复用已完成的索引，并重建构建中断留下的同定义无效索引。遇到同名异定义时迁移会报冲突，保留现有对象。
 
 上线前在目标队列规模下测量在线构建增加的 CPU、I/O 和写入延迟。回退到支持专用 Worker 之前的版本时，先排空并停止专用副本，再按回退版本的共享容量计划启动 Worker。
+
+#### 执行池与连接预算
+
+运行 `cloud-manager migrate` 应用 `0176_operation_worker_pools` 后，可分别部署 `CLOUD_MANAGER_WORKER_POOL=short` 和 `CLOUD_MANAGER_WORKER_POOL=long` 的 Worker。短操作池处理云实例启动、停止和重启。长操作池处理其余操作，包括数据库恢复、镜像复制和 Kubernetes 工作负载伸缩。默认值 `all` 继续消费原队列的全部操作。
+
+两个池按原操作账本识别任务归属，使用同一队列与租约协议。租约接管和超期清理也受池范围约束。两个池均支持独立副本数、租户专用 Worker 和只读恢复模式。分离数据库角色时，短池和长池的 Worker 分别需要读取 `cmp_operation_short_tasks` 和 `cmp_operation_long_tasks`。升级时先运行迁移，启动两个专用池后排空共享 Worker。回退时排空专用池，再恢复共享 Worker。
+
+盘点、短操作、长操作和账单使用独立进程，各自配置 `CLOUD_MANAGER_DB_MAX_OPEN_CONNS`。该值限制单进程的 PostgreSQL 打开连接数，须为正整数。未设置时，操作 Worker 默认 2 条，普通盘点控制器和账单控制器默认各 4 条，实时工作负载控制器默认 8 条。项目 API 的数据库池可用同一变量独立配置。部署容量按各进程上限乘以副本数求和，并为滚动发布额外预留新旧副本的并发连接。
+
+#### 三云写入派发预算
+
+`cloud-manager migrate` 应用 `0177_operation_dispatch_budgets`。升级并排空旧派发 Worker 后，由部署方在 `cmp_operation_dispatch_budgets` 配置腾讯云、阿里云或华为云的派发间隔。规则按厂商、租户、云账号、地域和平台操作动作匹配。账号规则须指定租户。租户、账号和动作列的空字符串表示全部，地域 `*` 表示全部地域，地域空字符串表示全局操作。初始规则表为空。
+
+同一请求须同时获得所有匹配规则的额度。额度与租约检查、持久化派发记录在同一事务提交，云商调用随后发出。达到上限的任务在积压中显示为延期。若任务已领取但在最终提交点用尽额度，Worker 释放租约并恢复此次领取扣减的尝试次数。已派发的操作可继续只读确认结果。
+
+```sql
+INSERT INTO cmp_operation_dispatch_budgets
+    (provider,tenant_id,account_id,region,action,min_interval_ms)
+VALUES ('tencent-cvm','tenant-id','account-id','ap-guangzhou','start',2000)
+ON CONFLICT (provider,tenant_id,account_id,region,action)
+DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
+```
+
+`min_interval_ms` 范围为 1 到 3600000，代表同一规则两次新派发记录之间的最小间隔。运维修改间隔时保留已记录的下一次可用时间，删除规则后下次领取使用剩余规则。分离角色时，操作 Worker 需要读取该表及更新 `next_at` 的权限，规则维护由部署角色执行。旧版无法执行该提交点的预算检查，回退前先冻结受预算约束的云端写入。
+
+#### 三云操作读取预算
+
+应用 `0179_operation_read_budgets` 并排空旧 Worker 后，可在 `cmp_operation_read_budgets` 配置共享读取额度。同一读取请求需要同时取得对应厂商、租户、账号、操作地域和动作的所有匹配额度。跨账号或跨地域镜像复制分别使用源端和目标端的作用域。租户、账号和动作的空字符串表示全部，地域 `*` 表示全部，地域空字符串表示全局操作。
+
+```sql
+INSERT INTO cmp_operation_read_budgets
+    (provider,tenant_id,account_id,region,api_class,action,min_interval_ms)
+VALUES ('huawei-ecs','tenant-id','account-id','cn-north-4','observation','start',250)
+ON CONFLICT (provider,tenant_id,account_id,region,api_class,action)
+DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
+```
+
+`identity` 用于厂商身份校验，`preflight` 用于派发前读取，`observation` 用于派发后的只读对账。已提交派发的发送阶段使用写入派发预算。同一次尝试中，某一类的首个请求额度不足时，Worker 按数据库时间延期并归还此次尝试次数，保留操作状态、派发记录和厂商回执。后续请求在操作执行期限内等待额度。厂商返回的限流仍参与账号冷却。
+
+规则初始为空，间隔范围为 1 到 60000 毫秒。配置多请求操作的间隔时，需为同一次尝试的完整前置读取或只读对账预留容量。分离角色时，操作 Worker 需要读取该表和更新 `next_at` 的权限。直连 Kubernetes 操作、手工 CLI 和账单继续使用各自的请求路径。
 
 ### 恢复期间冻结云端派发
 

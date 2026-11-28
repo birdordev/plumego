@@ -65,7 +65,7 @@ func alibabaLBBackendPages[T any](ctx context.Context, c *Client, region string,
 			return nil, "", err
 		}
 		if response.Code != "" {
-			return nil, "", cloudFailure(response.Code)
+			return nil, "", c.codeFailure(response.Code)
 		}
 		if product == alibabaNLB && action == "GetListenerHealthStatus" && response.NextToken != "" {
 			return nil, "", invalidLoadBalancerBackend()
@@ -214,7 +214,7 @@ func (c *Client) alibabaClassicLBMembers(ctx context.Context, region, group stri
 		return err
 	}
 	if result.Code != "" {
-		return cloudFailure(result.Code)
+		return c.codeFailure(result.Code)
 	}
 	if result.VServerGroupId != group || result.BackendServers.BackendServer == nil {
 		return invalidLoadBalancerBackend()
@@ -251,7 +251,7 @@ func (c *Client) alibabaClassicLBHealth(ctx context.Context, region, parent stri
 		return err
 	}
 	if result.Code != "" {
-		return cloudFailure(result.Code)
+		return c.codeFailure(result.Code)
 	}
 	if result.BackendServers.BackendServer == nil {
 		return invalidLoadBalancerBackend()

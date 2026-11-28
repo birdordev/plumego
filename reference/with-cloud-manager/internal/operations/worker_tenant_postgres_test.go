@@ -1,6 +1,8 @@
 package operations
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"sync"
 	"testing"
@@ -9,6 +11,8 @@ import (
 	"github.com/birdordev/plumego/x/messaging/mq"
 
 	"with-cloud-manager/internal/dbtest"
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/migrations"
 )
 
@@ -24,8 +28,10 @@ func readOperationQueueSchema(t *testing.T) string {
 func TestAcceptanceOperationWorkerTenantClaims(t *testing.T) {
 	db := dbtest.Open(t)
 	ctx := t.Context()
-	if _, err := db.ExecContext(ctx, readOperationQueueSchema(t)); err != nil {
-		t.Fatal(err)
+	for _, migrate := range []func(context.Context, *sql.DB) error{identity.Migrate, inventory.Migrate, Migrate} {
+		if err := migrate(ctx, db); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := MigrateWorkerTenantIndexes(ctx, db); err != nil {
 		t.Fatal(err)
@@ -36,6 +42,7 @@ func TestAcceptanceOperationWorkerTenantClaims(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	exec(`INSERT INTO cmp_tenants VALUES ('hot'),('quiet')`)
 	exec(`INSERT INTO cmp_operation_tasks(id,topic,tenant_id,priority,status,attempts,max_attempts,
 		available_at,created_at,updated_at,lease_owner,lease_until) VALUES
 		('hot-active',$1,'hot',100,'queued',0,8,now()-interval '1 day',now()-interval '1 day',now(),NULL,NULL),
@@ -44,7 +51,7 @@ func TestAcceptanceOperationWorkerTenantClaims(t *testing.T) {
 		('quiet-recovery',$1,'quiet',0,'leased',1,8,now()-interval '1 minute',now()-interval '1 minute',now(),'previous',now()-interval '1 second'),
 		('quiet-future',$1,'quiet',0,'queued',0,8,now()+interval '1 minute',now(),now(),NULL,NULL)`, topic)
 	exec(`UPDATE cmp_operation_tasks SET expires_at=now()-interval '1 second' WHERE id IN ('hot-expired','quiet-expired')`)
-	store := NewStore(db)
+	store := NewStore(db).WithTenantRotation()
 	quiet := store.WithWorkerTenant("quiet")
 	stamp, err := store.dbTime(ctx)
 	if err != nil {
@@ -89,8 +96,13 @@ func TestAcceptanceOperationWorkerTenantClaims(t *testing.T) {
 	assertStatus("hot-expired", "queued")
 	assertStatus("hot-active", "queued")
 	assertStatus("quiet-future", "queued")
+	var unchanged bool
+	if err := db.QueryRowContext(ctx, `SELECT last_turn IS NULL FROM cmp_operation_tenant_dispatch WHERE tenant_id='quiet'`).
+		Scan(&unchanged); err != nil || !unchanged {
+		t.Fatalf("dedicated worker advanced shared turn: %t, %v", unchanged, err)
+	}
 
-	// 共享 Worker 沿用全队列的领取和超期清理路径。
+	// The shared Worker keeps the whole-queue reservation and expiration cleanup path.
 	claim.ConsumerID = "shared-worker"
 	tasks, err := store.reserveWorkerTask(ctx, claim)
 	if err != nil || len(tasks) != 1 || tasks[0].ID != "hot-active" {

@@ -111,7 +111,7 @@ func (c *Client) createAlibabaImage(ctx context.Context, region string, spec pro
 		return provider.LaunchReceipt{}, err
 	}
 	if result.Code != "" {
-		return provider.LaunchReceipt{}, cloudFailure(result.Code)
+		return provider.LaunchReceipt{}, c.codeFailure(result.Code)
 	}
 	return c.imageReceipt(result.ImageId, result.RequestId)
 }

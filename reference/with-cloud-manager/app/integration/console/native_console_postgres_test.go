@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -35,7 +36,25 @@ import (
 const consoleFixtureAsset = "21111111-1111-4111-8111-111111111111"
 const consoleFixtureToken = "fixture-secret-nova-console-token"
 
+type nativeConsoleTarget struct {
+	provider, region, asset, identity string
+	configure                         func(*testing.T, *consolehttp.ConsoleConfig) nativeConsoleFixture
+}
+
+type nativeConsoleFixture struct {
+	mints              *atomic.Int32
+	ended              <-chan struct{}
+	switchCloudAccount func()
+	setProxyEnabled    func(bool)
+	providerRequests   *atomic.Int32
+}
+
 func TestAcceptanceOpenStackNativeConsole(t *testing.T) {
+	exerciseNativeConsole(t, nativeConsoleTarget{"openstack", "RegionOne", consoleFixtureAsset, "site:nova-project", configureNovaConsoleFixture})
+}
+
+func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
+	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	if err := app.MigrateCloudManager(ctx, db); err != nil {
 		t.Fatal(err)
@@ -57,13 +76,13 @@ func TestAcceptanceOpenStackNativeConsole(t *testing.T) {
 		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role) VALUES
 		  ('tenant','project','operator','operator'),('tenant','project','second','operator'),
 		  ('tenant','project','administrator','admin'),('tenant','other','administrator','admin'),
-		  ('tenant','project','reviewer','approver'),('foreign','project','foreign','operator');
-		INSERT INTO cmp_cloud_accounts (tenant_id,account_id,project_id,provider,credential_ref,remote_identity,mode)
-		VALUES ('tenant','nova','project','openstack','fixture/private','site:nova-project','write_enabled');
-		INSERT INTO cmp_inventory_scopes (tenant_id,account_id,region,kind,credential_revision,lease_until)
-		VALUES ('tenant','nova','RegionOne','instance',1,now());`)
+		  ('tenant','project','reviewer','approver'),('foreign','project','foreign','operator');`)
+	exec(`INSERT INTO cmp_cloud_accounts (tenant_id,account_id,project_id,provider,credential_ref,remote_identity,mode)
+		VALUES ('tenant','account','project',$1,'fixture/private',$2,'write_enabled')`, target.provider, target.identity)
+	exec(`INSERT INTO cmp_inventory_scopes (tenant_id,account_id,region,kind,credential_revision,lease_until)
+		VALUES ('tenant','account',$1,'instance',1,now())`, target.region)
 	exec(`INSERT INTO cmp_inventory_objects (scope_id,external_id,name,status,seen_generation)
-		SELECT scope_id,$1,'console fixture','ACTIVE',1 FROM cmp_inventory_scopes`, consoleFixtureAsset)
+		SELECT scope_id,$1,'console fixture','ACTIVE',1 FROM cmp_inventory_scopes`, target.asset)
 	const reviewerToken = "fixture-console-approval-service-bearer"
 	hash := sha256.Sum256([]byte(reviewerToken))
 	exec(`INSERT INTO cmp_service_tokens(token_hash,tenant_id,principal_id,expires_at)
@@ -79,28 +98,11 @@ func TestAcceptanceOpenStackNativeConsole(t *testing.T) {
 	}
 	operator, second := login("tenant", "one"), login("tenant", "two")
 	admin, foreign := login("tenant", "admin"), login("foreign", "foreign")
-	nova, mintCalls, ended := startNovaConsoleFixture(t)
-	defer nova.Close()
-	cfg := openstack.Config{
-		Site: "site", Project: "nova-project", IdentityURL: nova.URL + "/v3",
-		ApplicationID: "fixture-app", Secret: "fixture-keystone-secret", EndpointOrigins: []string{nova.URL},
-		ConsoleProxyURL: nova.URL + "/websockify",
-	}
 	front := httptest.NewUnstartedServer(nil)
 	origin := "https://" + front.Listener.Addr().String()
 	pki := testsupport.NewConsolePKI(t, "fixture-gateway.example")
-	console := consolehttp.ConsoleConfig{Origin: origin, CertFile: pki.CertFile, KeyFile: pki.KeyFile, NativeTransport: nova.Client().Transport}
-	console.NativeConnect = func(ctx context.Context, session nativeconsole.Session) (*url.URL, error) {
-		if session.Binding.RemoteIdentity != "site:nova-project" || session.Binding.CredentialRef != "fixture/private" {
-			return nil, identity.ErrForbidden
-		}
-		client, err := openstack.Connect(ctx, cfg, nova.Client())
-		if err != nil {
-			return nil, err
-		}
-		scope := provider.Scope{Provider: "openstack", RemoteIdentity: client.Identity(), Region: session.Region, Kind: provider.Instance}
-		return client.OpenNoVNC(ctx, scope, session.AssetID)
-	}
+	console := consolehttp.ConsoleConfig{Origin: origin, CertFile: pki.CertFile, KeyFile: pki.KeyFile}
+	fixture := target.configure(t, &console)
 	app, err := routers.NewAPI(db, "", &console)
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +142,31 @@ func TestAcceptanceOpenStackNativeConsole(t *testing.T) {
 	}
 	const base = "/v1/tenants/tenant/projects/project"
 	const collection = base + "/console-grants"
-	const payload = `{"account":"nova","region":"RegionOne","asset_id":"` + consoleFixtureAsset + `","purpose":"troubleshoot"}`
+	payload := fmt.Sprintf(`{"account":"account","region":%q,"asset_id":%q,"purpose":"troubleshoot"}`, target.region, target.asset)
+	targetQuery := url.Values{"account": {"account"}, "region": {target.region}, "asset_id": {target.asset}}.Encode()
+	availability := collection + "/availability?" + targetQuery
+	send("GET", availability, "", "", "", "", 401)
+	send("GET", availability+"&account=account", operator, "", "", "", 400)
+	send("GET", strings.Replace(availability, "/project/", "/other/", 1), admin, "", "", "", 403)
+	var eligible struct {
+		OwnershipRevision int64 `json:"ownership_revision"`
+	}
+	res := send("GET", availability, operator, "", "", "", 200)
+	testsupport.DecodeProjectData(t, res, &eligible)
+	if eligible.OwnershipRevision != 1 || res.Header().Get("Cache-Control") != "no-store" ||
+		strings.Contains(res.Body.String(), "websockify") || strings.Contains(res.Body.String(), target.identity) {
+		t.Fatal("VNC eligibility response is not scoped or exposed profile details")
+	}
+	if fixture.setProxyEnabled != nil {
+		fixture.setProxyEnabled(false)
+		send("GET", availability, operator, "", "", "", 403)
+		send("POST", collection, operator, `"1"`, "disabled-proxy", payload, 403)
+		var persisted int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM cmp_instance_console_grants WHERE idempotency_key='disabled-proxy'").Scan(&persisted); err != nil || persisted != 0 {
+			t.Fatalf("disabled VNC request persisted a grant: count=%d error=%v", persisted, err)
+		}
+		fixture.setProxyEnabled(true)
+	}
 	send("POST", collection, "", `"1"`, "first", payload, 401)
 	send("POST", collection, operator, `"99"`, "first", payload, 412)
 	assetETag := `"1"`
@@ -149,7 +175,7 @@ func TestAcceptanceOpenStackNativeConsole(t *testing.T) {
 		var g nativeconsole.Grant
 		w := send("POST", collection, operator, assetETag, key, payload, 201)
 		testsupport.DecodeProjectData(t, w, &g)
-		if w.Header().Get("ETag") != `"1"` || w.Header().Get("Location") != collection+"/"+g.ID || g.Status != "awaiting_approval" {
+		if w.Header().Get("ETag") != `"1"` || w.Header().Get("Location") != collection+"/"+g.ID || g.Status != "awaiting_approval" || g.Provider != target.provider {
 			t.Fatalf("unexpected grant: %+v", g)
 		}
 		return g
@@ -196,6 +222,16 @@ func TestAcceptanceOpenStackNativeConsole(t *testing.T) {
 	wrongOrigin.Set("Origin", "https://offsite.example")
 	dial(wrongOrigin, 403)
 	send("GET", stream, operator, "", "", "", 400)
+	if fixture.setProxyEnabled != nil {
+		fixture.setProxyEnabled(false)
+		dial(headers(operator), 403)
+		var untouched nativeconsole.Grant
+		testsupport.DecodeProjectData(t, send("GET", detail, operator, "", "", "", 200), &untouched)
+		if untouched.Status != "approved" || untouched.Revision != 2 || fixture.providerRequests.Load() != 0 {
+			t.Fatal("configuration preflight contacted the provider or consumed the approved grant")
+		}
+		fixture.setProxyEnabled(true)
+	}
 	conn := dial(headers(operator), 101)
 	defer func() { _ = conn.Close() }()
 	op, banner, err := conn.ReadMessage()
@@ -206,16 +242,16 @@ func TestAcceptanceOpenStackNativeConsole(t *testing.T) {
 		t.Fatal(err)
 	}
 	if op, security, err := conn.ReadMessage(); err != nil || op != 2 || !bytes.Equal(security, []byte{1, 1}) {
-		t.Fatalf("browser frame was not relayed to Nova: opcode=%d data=%v err=%v", op, security, err)
+		t.Fatalf("browser frame was not relayed: opcode=%d data=%v err=%v", op, security, err)
 	}
 	dial(headers(operator), 412)
-	if mintCalls.Load() != 1 {
-		t.Fatalf("expected one Nova session allocation, got %d", mintCalls.Load())
+	if fixture.mints.Load() != 1 {
+		t.Fatalf("expected one session allocation, got %d", fixture.mints.Load())
 	}
 	send("POST", detail+"/revoke", admin, `"2"`, "", "", 412)
 	send("POST", detail+"/revoke", admin, `"3"`, "", "", 200)
 	select {
-	case <-ended:
+	case <-fixture.ended:
 	case <-time.After(5 * time.Second):
 		t.Fatal("revoked console socket remained open")
 	}
@@ -226,8 +262,14 @@ func TestAcceptanceOpenStackNativeConsole(t *testing.T) {
 		t.Fatalf("unexpected native console audit: %+v", events.Items)
 	}
 	stale := create("rotation")
-	exec("UPDATE cmp_cloud_accounts SET credential_ref='fixture/rotated' WHERE account_id='nova'")
+	exec("UPDATE cmp_cloud_accounts SET credential_ref='fixture/rotated' WHERE account_id='account'")
 	assetETag = `"2"`
+	rotated := nativeconsole.Request{Account: "account", Region: target.region, AssetID: target.asset, Purpose: "troubleshoot"}
+	_, err = nativeconsole.NewStore(db).Request(identity.WithBrowserSession(ctx, operator), "",
+		identity.Scope{Tenant: "tenant", Project: "project"}, "stale-preflight", 2, 1, rotated)
+	if !errors.Is(err, nativeconsole.ErrStale) {
+		t.Fatalf("a preflight from a previous credential generation admitted a grant: %v", err)
+	}
 	approve(stale.ID, false)
 	var page nativeconsole.Page
 	testsupport.DecodeProjectData(t, send("GET", collection+"?limit=1", admin, "", "", "", 200), &page)
@@ -249,9 +291,42 @@ func TestAcceptanceOpenStackNativeConsole(t *testing.T) {
 	exec("UPDATE cmp_instance_console_grants SET expires_at=now()-interval '1 second' WHERE grant_id=$1::uuid", expired.ID)
 	stream = collection + "/" + expired.ID + "/stream"
 	dial(headers(operator), 412)
-	if mintCalls.Load() != 1 {
-		t.Fatalf("expired or withdrawn grants reached Nova: %d allocations", mintCalls.Load())
+	if fixture.switchCloudAccount != nil {
+		exec("UPDATE cmp_cloud_accounts SET credential_ref='fixture/private' WHERE account_id='account'")
+		assetETag = `"3"`
+		mismatch := create("cloud-account-mismatch")
+		approve(mismatch.ID, true)
+		fixture.switchCloudAccount()
+		stream = collection + "/" + mismatch.ID + "/stream"
+		dial(headers(operator), 403)
 	}
+	if fixture.mints.Load() != 1 {
+		t.Fatalf("expired, withdrawn or wrong-account grants reached the provider: %d allocations", fixture.mints.Load())
+	}
+}
+
+func configureNovaConsoleFixture(t *testing.T, console *consolehttp.ConsoleConfig) nativeConsoleFixture {
+	t.Helper()
+	nova, mintCalls, ended := startNovaConsoleFixture(t)
+	t.Cleanup(nova.Close)
+	cfg := openstack.Config{
+		Site: "site", Project: "nova-project", IdentityURL: nova.URL + "/v3",
+		ApplicationID: "fixture-app", Secret: "fixture-keystone-secret", EndpointOrigins: []string{nova.URL},
+		ConsoleProxyURL: nova.URL + "/websockify",
+	}
+	console.NativeTransport = nova.Client().Transport
+	console.NativeConnect = func(ctx context.Context, session nativeconsole.Session) (*url.URL, error) {
+		if session.Binding.RemoteIdentity != "site:nova-project" || session.Binding.CredentialRef != "fixture/private" {
+			return nil, identity.ErrForbidden
+		}
+		client, err := openstack.Connect(ctx, cfg, nova.Client())
+		if err != nil {
+			return nil, err
+		}
+		scope := provider.Scope{Provider: "openstack", RemoteIdentity: client.Identity(), Region: session.Region, Kind: provider.Instance}
+		return client.OpenNoVNC(ctx, scope, session.AssetID)
+	}
+	return nativeConsoleFixture{mints: mintCalls, ended: ended}
 }
 
 func startNovaConsoleFixture(t *testing.T) (*httptest.Server, *atomic.Int32, <-chan struct{}) {

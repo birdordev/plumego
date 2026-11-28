@@ -133,7 +133,7 @@ func (s *ObjectReader) open(ctx context.Context, method, key, match string) (*ht
 		if res.StatusCode == http.StatusNotFound {
 			return nil, &provider.Failure{Kind: provider.Absent}
 		}
-		return nil, cloudHTTPFailure(res)
+		return nil, s.client.httpFailure(res)
 	}
 	return res, nil
 }

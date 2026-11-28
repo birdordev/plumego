@@ -134,7 +134,7 @@ func (c *Client) alibabaSnapshotState(ctx context.Context, region string, target
 		return snapshotState{}, err
 	}
 	if result.Code != "" {
-		return snapshotState{}, cloudFailure(result.Code)
+		return snapshotState{}, c.codeFailure(result.Code)
 	}
 	rows := result.Snapshots.Snapshot
 	if rows == nil || len(rows) > 1 || result.NextToken != "" || (result.TotalCount != nil && *result.TotalCount != len(rows)) {
@@ -250,7 +250,7 @@ func (c *Client) deleteSnapshot(ctx context.Context, region string, target provi
 			return "", err
 		}
 		if result.Code != "" {
-			return "", cloudFailure(result.Code)
+			return "", c.codeFailure(result.Code)
 		}
 		return operationReceipt(result.RequestId)
 	default:

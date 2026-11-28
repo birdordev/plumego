@@ -74,7 +74,7 @@ func (c *Client) putBucketSetting(req *http.Request, successStatus int) (string,
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != successStatus {
-		return "", cloudHTTPFailure(res)
+		return "", c.httpFailure(res)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, 4097))
 	if err != nil || len(body) > 4096 || len(bytes.TrimSpace(body)) != 0 {

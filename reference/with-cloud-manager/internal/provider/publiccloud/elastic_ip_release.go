@@ -175,7 +175,7 @@ func (c *Client) releaseElasticIP(ctx context.Context, region, id string) (strin
 			return "", err
 		}
 		if result.Code != "" {
-			return "", cloudFailure(result.Code)
+			return "", c.codeFailure(result.Code)
 		}
 		return operationReceipt(result.RequestId)
 	default:

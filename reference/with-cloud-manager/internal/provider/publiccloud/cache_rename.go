@@ -94,7 +94,7 @@ func (c *Client) renameCache(ctx context.Context, region string, change provider
 		return "", err
 	}
 	if result.Code != "" {
-		return "", cloudFailure(result.Code)
+		return "", c.codeFailure(result.Code)
 	}
 	if !resourceID.MatchString(result.RequestId) {
 		return "", &provider.Failure{Kind: provider.OutcomeUnknown}

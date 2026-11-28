@@ -15,6 +15,36 @@ import (
 	"with-cloud-manager/internal/operations"
 )
 
+func TestAcceptanceOperationWorkerPoolMigration(t *testing.T) {
+	ctx, db := t.Context(), dbtest.Open(t)
+	if err := app.MigrateCloudManagerSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DROP VIEW cmp_operation_short_tasks, cmp_operation_long_tasks, cmp_operation_worker_pools`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM cmp_migrations WHERE version=$1`, operations.WorkerPoolsMigration); err != nil {
+		t.Fatal(err)
+	}
+	for _, pool := range []string{"short", "long"} {
+		if err := cloud.RunWorker(ctx, db, cloud.WorkerConfig{Pool: pool}); err == nil ||
+			err.Error() != "operation worker pool schema is unavailable; run cloud-manager migrate" {
+			t.Fatalf("%s started before pool migration: %v", pool, err)
+		}
+	}
+	if err := cloud.RunWorker(ctx, db, cloud.WorkerConfig{Pool: "all"}); err == nil || err.Error() != "cannot open profile" {
+		t.Fatalf("shared worker could not reach credential loading before pool migration: %v", err)
+	}
+	if err := app.MigrateCloudManagerSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	for _, pool := range []string{"short", "long"} {
+		if err := cloud.RunWorker(ctx, db, cloud.WorkerConfig{Pool: pool}); err == nil || err.Error() != "cannot open profile" {
+			t.Fatalf("%s did not reach credential loading after pool migration: %v", pool, err)
+		}
+	}
+}
+
 func TestAcceptanceWorkerTenantIndexesDuringWrites(t *testing.T) {
 	db := dbtest.Open(t)
 	if err := app.MigrateCloudManagerSchema(t.Context(), db); err != nil {
@@ -49,7 +79,7 @@ func TestAcceptanceWorkerTenantIndexesDuringWrites(t *testing.T) {
 	first := startTenantWorkerIndexMigration(ctx, db)
 	awaitTenantWorkerIndexBuild(t, ctx, db, first)
 	assertTenantWorkerIndexVersion(t, db, 0, 0)
-	if err := cloud.RunWorker(t.Context(), db, "", "observe-only", "tenant"); err == nil ||
+	if err := cloud.RunWorker(t.Context(), db, cloud.WorkerConfig{Mode: "observe-only", Tenant: "tenant"}); err == nil ||
 		err.Error() != "tenant worker indexes are unavailable; run cloud-manager migrate" {
 		t.Fatalf("dedicated worker started during index migration: %v", err)
 	}

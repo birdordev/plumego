@@ -37,6 +37,11 @@ func parseLatencyQuery(raw string) (operations.LatencyFilter, error) {
 			filter.Region = list[0]
 		case "action":
 			filter.Action = list[0]
+		case "operation_ids_sha256":
+			if list[0] != "true" && list[0] != "false" {
+				return filter, operations.ErrInvalidQuery
+			}
+			filter.OperationIDsHash = list[0] == "true"
 		default:
 			return filter, operations.ErrInvalidQuery
 		}
@@ -56,11 +61,18 @@ func LatencyClientQuery(args []string) (url.Values, bool) {
 	for _, name := range []string{"from", "until", "account", "region", "action"} {
 		flags.String(name, "", "")
 	}
+	flags.Bool("operation-ids-sha256", false, "")
 	if flags.Parse(args) != nil || flags.NArg() != 0 {
 		return nil, false
 	}
 	query := make(url.Values, 5)
-	flags.Visit(func(option *flag.Flag) { query.Set(option.Name, option.Value.String()) })
+	flags.Visit(func(option *flag.Flag) {
+		name := option.Name
+		if name == "operation-ids-sha256" {
+			name = "operation_ids_sha256"
+		}
+		query.Set(name, option.Value.String())
+	})
 	_, err := parseLatencyQuery(query.Encode())
 	return query, err == nil
 }
@@ -81,7 +93,7 @@ func OperationLatencyOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	provider.Properties["provider"] = openapi.String
 	report := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"as_of": date, "from": date, "until": date, "summary": {Type: "object", Properties: properties()},
-		"providers": {Type: "array", Items: &provider},
+		"providers": {Type: "array", Items: &provider}, "operation_ids_sha256": openapi.String,
 		"scope": {Type: "object", Properties: map[string]openapi.Schema{
 			"tenant": openapi.String, "project": openapi.String, "account": openapi.String, "region": openapi.String, "action": openapi.String,
 		}},
@@ -90,13 +102,14 @@ func OperationLatencyOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 		{Name: "from", In: "query", Schema: date, Required: true}, {Name: "until", In: "query", Schema: date, Required: true},
 		{Name: "account", In: "query", Schema: openapi.String}, {Name: "region", In: "query", Schema: openapi.String},
 		{Name: "action", In: "query", Schema: openapi.String},
+		{Name: "operation_ids_sha256", In: "query", Schema: openapi.Boolean, Description: "SHA-256 of the operation IDs selected by acceptance time, sorted by byte order and newline-separated"},
 	}, Responses: map[string]openapi.Response{
-		"200": {Description: "按受理时间选定操作并统计首次领取和自动成功收敛耗时，毫秒分位数只覆盖有证据的样本。",
+		"200": {Description: "Selects operations by acceptance time and summarizes first claim plus automatic success convergence latency; millisecond percentiles cover only samples with evidence.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 				Type: "object", Properties: map[string]openapi.Schema{"data": report},
 			}}}},
-		"400": {Description: "筛选项或最长 31 天的时间窗口无效"}, "401": {Description: "凭据缺失、过期或无效"},
-		"403": {Description: "项目权限不足"}, "422": {Description: "窗口包含超过 10000 条操作"},
-		"503": {Description: "操作账本不可用"},
+		"400": {Description: "Invalid filter or a time window longer than 31 days"}, "401": {Description: "Missing, expired or invalid credential"},
+		"403": {Description: "Insufficient project permission"}, "422": {Description: "Window contains more than 10000 operations"},
+		"503": {Description: "Operation ledger unavailable"},
 	}}
 }

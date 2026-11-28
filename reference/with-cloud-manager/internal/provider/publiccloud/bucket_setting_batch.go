@@ -64,6 +64,10 @@ func readBucketSettingBatch[T ~string](ctx context.Context, c *Client, scope pro
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		var failure *provider.Failure
+		if err != nil && !errors.As(err, &failure) {
+			return nil, err
+		}
 		results[i].Err = err
 		if err == nil {
 			observed[target.ID] = target.Location

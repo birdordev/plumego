@@ -129,7 +129,7 @@ func (c *Client) createAlibabaElasticIP(ctx context.Context, region string, spec
 		return provider.LaunchReceipt{}, err
 	}
 	if result.Code != "" {
-		return provider.LaunchReceipt{}, cloudFailure(result.Code)
+		return provider.LaunchReceipt{}, c.codeFailure(result.Code)
 	}
 	return creationReceipt([]string{result.AllocationId}, result.RequestId, "eip-")
 }

@@ -179,7 +179,7 @@ func (c *Client) renameAlibabaTargetGroup(ctx context.Context, region string, ta
 		return "", err
 	}
 	if result.Code != "" {
-		return "", cloudFailure(result.Code)
+		return "", c.codeFailure(result.Code)
 	}
 	if (product == alibabaNLB || result.ServerGroupId != "") && result.ServerGroupId != target.TargetGroupID {
 		return "", &provider.Failure{Kind: provider.InvalidResponse}

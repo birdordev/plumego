@@ -106,7 +106,7 @@ func (c *Client) renameAlibabaDatabase(ctx context.Context, region string, chang
 		return "", err
 	}
 	if result.Code != "" {
-		return "", cloudFailure(result.Code)
+		return "", c.codeFailure(result.Code)
 	}
 	if !resourceID.MatchString(result.RequestId) {
 		return "", &provider.Failure{Kind: provider.OutcomeUnknown}

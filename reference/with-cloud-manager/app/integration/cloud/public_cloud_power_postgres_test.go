@@ -58,7 +58,11 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := cloud.ConfiguredOperationWorkerStore(db, "dispatch", "tenant")
+	store, err := cloud.ConfiguredOperationWorkerStore(db, cloud.WorkerConfig{Mode: "dispatch", Tenant: "tenant", Pool: "short"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	long, err := cloud.ConfiguredOperationWorkerStore(db, cloud.WorkerConfig{Mode: "dispatch", Tenant: "tenant", Pool: "long"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,31 +138,35 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 			deletionProfile := saveProfile(true, true, true, "delete.json")
 			var enabled, rebootEnabled, deletionEnabled atomic.Bool
 			workerCtx, cancel := context.WithCancel(t.Context())
-			workerDone := make(chan error, 1)
-			go func() {
-				workerDone <- store.RunWorker(workerCtx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
-					path := deny
-					if enabled.Load() {
-						path = allow
-					}
-					if rebootEnabled.Load() {
-						path = rebootProfile
-					}
-					if deletionEnabled.Load() {
-						path = deletionProfile
-					}
-					return cloud.ConnectPublicCloudOperator(ctx, binding, path, transport)
-				})
-			}()
+			workerDone := make(chan error, 2)
+			connect := func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+				path := deny
+				if enabled.Load() {
+					path = allow
+				}
+				if rebootEnabled.Load() {
+					path = rebootProfile
+				}
+				if deletionEnabled.Load() {
+					path = deletionProfile
+				}
+				return cloud.ConnectPublicCloudOperator(ctx, binding, path, transport)
+			}
+			for _, worker := range []operations.Store{store, long} {
+				go func() { workerDone <- worker.RunWorker(workerCtx, connect) }()
+			}
 			defer func() {
 				cancel()
-				select {
-				case err := <-workerDone:
-					if err != nil {
-						t.Error(err)
+				for range 2 {
+					select {
+					case err := <-workerDone:
+						if err != nil {
+							t.Error(err)
+						}
+					case <-time.After(5 * time.Second):
+						t.Error("worker did not stop")
+						return
 					}
-				case <-time.After(5 * time.Second):
-					t.Error("worker did not stop")
 				}
 			}()
 			submit := func(action, key string, code int) operations.Operation {

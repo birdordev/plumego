@@ -53,7 +53,7 @@ func (c *Client) tencent(ctx context.Context, service, region, action, version s
 		if service == "cvm" && action == "DescribeImages" && response.Error.Code == "InvalidImageId.NotFound" {
 			return &provider.Failure{Kind: provider.Absent}
 		}
-		return cloudFailure(response.Error.Code)
+		return c.codeFailure(response.Error.Code)
 	}
 	if json.Unmarshal(envelope.Response, dst) != nil {
 		return &provider.Failure{Kind: provider.InvalidResponse}

@@ -12,6 +12,13 @@
 | 三云数据盘扩容 | 签名或凭据校验 TLS 夹具及 PostgreSQL 核对项目、版本、独立审批、按量盘、单次派发、快照互斥、厂商终态、响应断连、只读续查和盘点旧代次隔离。隔离沙箱按厂商验证容量单位、允许的规格、计费及厂商控制台与本地历史一致。 |
 | 云端操作 | 在真实隔离沙箱核对请求参数、厂商状态和本地账本。覆盖重复受理、外部提交后断连、发送后进程退出、旧 Worker、审批撤销、依赖冲突和补偿。 |
 | 操作 Worker 租户专用容量 | PostgreSQL 与三家云 TLS 夹具验证专用 Worker 可越过另一租户的 1,000 条早到任务，完成本租户的操作。验证六副本单次接管、跨租户超期记录保持、共享 Worker 继续全局领取，以及专用只读 Worker 沿用禁止重发。目标环境按租户采集队列等待和云端收敛时长。 |
+| 共享操作 Worker 租户轮转 | PostgreSQL 验证 1,000 条高优先级早到任务下的冷租户领取、迁移前后租户登记、12 路并发零重复租约、游标锁竞争下继续领取和提交失败原子回滚。冷却任务与只读 Worker 沿用领取限制，专用 Worker 保留共享轮次。目标环境按应用并发、各租户的队列等待和数据库开销验收。 |
+| 短操作与长操作池 | PostgreSQL 验证短池可越过 1,000 条高优先级长任务，覆盖租户轮转、专用领取、只读租约接管、账号冷却、过期清理和连接上限。迁移前共享模式可启动，专用池在迁移后启用。目标环境同时压测盘点、长操作和账单，按池记录等待时间、在途租约和数据库会话数，核对滚动发布期间的总连接预算。 |
+| 混合负载下 Worker 进程丢失 | 三云 TLS 夹具、独立 Linux API 与 Worker 进程及临时 PostgreSQL，在资产查询窗口内对已发出云端动作的 Worker 执行 SIGKILL。验证剩余 Worker 接续受理及派发、原任务自然等到租约到期、换代后只读收敛、旧租约确认被拒及写入无重复。现场核对目标并发、实际云端效果和告警传播。 |
+| 三云写入派发预算 | PostgreSQL 验证规则叠加、维度隔离、并发提交只允许一次派发、延期保留尝试次数和提交失败归还额度。三云 TLS 夹具核对预算释放后仅发出一次写请求，同一预算窗口内可完成只读收敛。真实云沙箱按接口额度配置规则，记录派发间隔、厂商请求量和限流反馈。 |
+| 三云操作读取预算 | PostgreSQL 验证不同副本共享额度，旧租约和旧凭据无法读取。三云 TLS 夹具分别耗尽身份、前置读取和观测额度，核对延期保留尝试与派发证据，恢复后只有一次云端写入。跨地域镜像复制核对源端与目标端额度，并保留回执丢失和凭据轮换的恢复验收。 |
+| 三云跨流程读取上限 | 三云 TLS 夹具验证盘点使用一次身份请求后，同一远端账号的操作 Worker 延期且不消耗流程内额度。真实 PostgreSQL 验证跨别名、跨类别争用，独立远端账号保持可用，等待行锁时租约到期后拒绝请求。COS、OSS 和 OBS 夹具核对共享与账单额度一起消耗，延期保留归档版本。现场联合运行盘点、短操作、长操作和账单，按供应商额度检查实际调用、积压、延期及恢复。 |
+| 三云操作 Worker 账号冷却 | PostgreSQL 验证跨地域与跨副本共享退避、同名账号隔离、只读 Worker、过期恢复、尝试次数、延期报表及租约和凭据代次屏障。签名或 IAM 校验 TLS 夹具覆盖腾讯云及阿里云响应体限流码、华为云 429 与 `Retry-After`，以及派发结果不明时只读收敛。真实沙箱按厂商、账号和接口采集限流窗口及其他账号的等待时延。 |
 | 项目操作积压 | PostgreSQL 验证三家云分组、项目和租户隔离、成员撤权、任务有效期与租约边界、缺失任务、异常任务及空项目。由只读成员核对 API、严格 OpenAPI、HTTPS CLI 和控制台抽屉。压测、冻结派发及接管演练按目标项目采样并归档。 |
 | 项目操作队列告警 | PostgreSQL 验证六副本并发评估、跨地域账号去重、两条规则独立、租户和项目隔离、确认后部分恢复、完全恢复后重新触发，以及发件箱失败时检查计划和审计随告警回滚。核对 HTTPS CLI 规则过滤和控制台告警详情到账号积压的跳转。目标环境验证通知接收及延迟。 |
 | 操作队列问题定位 | PostgreSQL 验证跨厂商异常原因、近期和逾期接管边界、组合筛选、游标绑定、跨租户和跨项目隔离。严格 OpenAPI、HTTPS CLI 与控制台按同一问题类别查询。控制台从告警打开只含同账号、同问题类别的操作列表，可继续查看操作详情。 |
@@ -35,11 +42,12 @@
 | 实例规格变更 | 三家优先厂商验证原生规格盘点、筛选与历史、独立审批、归属版本、实例互斥、按量条件、厂商回执、断连后只读续查与发件箱。核对腾讯云启动确认、阿里云后续启动生效语义和华为云任务终态。真实云沙箱须覆盖支持的规格组合、来源计费和实际生效时点。 |
 | 托管数据库改名 | 腾讯云 MySQL、PostgreSQL、SQL Server，阿里云和华为云 RDS 分别验证写入开关、独立审批、当前名称与归属、同键重放、远端名称漂移、回执丢失后续查及终态发件箱。沙箱验收逐项核对地域、权限和厂商可操作状态。 |
 | 托管缓存改名 | 分别验证腾讯云 Redis、阿里云 Tair 和华为云 DCS 的名称字段、写入开关、独立审批、归属版本、只读续查、同键回放、远端漂移、迟到盘点隔离和发件箱。真实云沙箱按账号和地域验证厂商状态和权限。 |
-| 原生控制台 | 分别在真实 OpenStack 与 AWS 站点验证独立审批、原申请人一次性领取、审批撤权、授权过期和审计。OpenStack 验证同源 noVNC 与活动连接撤销，AWS 验证目标实例与地域、SSH 主机指纹、短时连入及云端发放记录。 |
+| 原生控制台 | 本地用真实 PostgreSQL 和 TLS 夹具验证 OpenStack、腾讯云、阿里云和华为云的独立审批、一次性领取、同源 RFB 转发、活动连接撤销、成员及凭据代次和审计。另测不可信代理地址及重复令牌拒绝。目标环境须逐地域核对实际 RFB 兼容性、代理权限和一次性签发。AWS 继续核验目标实例与地域、SSH 主机指纹、短时连入及云端发放记录。 |
 | 企业、混合云与治理 | 增加资源与动作后分别验收权限、版本、恢复、控制台和 CLI/API 一致性。账单按账期和原币种重放对账。验证站点失联、Kubernetes 游标恢复和站点间隔离。 |
 | 项目费用汇总 | PostgreSQL 验证三家云最新版本、来源隔离、原币种精度、退款、部分计费口径、零记录、待导入、共享与跨租户隔离，以及明细翻页不改变月度汇总。CLI、OpenAPI 和浏览器验证相同筛选与历史版本追溯。 |
 | 项目预算 | 验证三家云选定账号、来源和币种的完整性、事务提交期间重复领取、旧 ETag 拒绝、共享账号隔离、告警等级转换、补账与退款恢复。用告警发件箱失败检查事务回滚。验证控制台和 CLI 的相同配置合同与版本追溯。 |
 | 订阅账单滚动账期 | PostgreSQL 与 COS、OSS、OBS 签名 TLS 夹具验证两副本按 UTC 偏移跨年加入新账期、原领取计划保留、未发布对象、旧账回补、错误账期拒绝、原件和旧版本重放。目标订阅另核对路径模板、时区、迟到账单周期和源端授权。 |
+| 三云账单读取预算 | PostgreSQL 验证跨账期共享额度、叠加规则原子结算和失效租约拒绝。签名 TLS 夹具分别阻塞 HEAD 与 GET，核对已发布版本与失败计数保留，并用新控制器复核、下载、再次复核，验证每次请求都消耗额度。真实环境按对象数、请求间隔和账期验收完成时延。 |
 | 对象桶版本控制 | 三家厂商验证签名、地域端点、未开启、启用、暂停、限流、畸形响应和刷新中同名重建。真实 PostgreSQL 验证归属切换、凭据屏障、旧结果保留和并发更新顺序。真实沙箱核对桶权限及实际返回值。 |
 | 对象桶默认加密 | 三家厂商验证地域签名、最小读权限、算法、缺省配置、权限错误、无正文、限流、同名重建和旧快照保留。项目查询区分未配置和无观测，排除密钥标识、厂商原始字段和错误正文。真实沙箱核对阿里云有效配置的 HTTP 状态码及 XML，并验证三家厂商的授权。 |
 | 对象桶防护报告 | PostgreSQL 验证三家桶、可见但待确认的资产、有效与过期观测、账号授权撤销、跨租户同名、凭据代次、稳定翻页和汇总分母。CLI、OpenAPI 与控制台使用同一 API。Chrome 验证问题筛选、刷新、项目切换、小屏和资产跳转。 |
@@ -56,6 +64,7 @@
 | 三家优先云的定时盘点计划 | PostgreSQL 验证项目管理员管理、账号校验前置条件、作用域唯一、分页、旧版本拒绝和审计。暂停期间释放返回中的厂商页面，验证页面无法发布，恢复后从已提交游标续读。 |
 | 定时盘点账号租约与限流 | 真实 PostgreSQL 以 12 路领取竞争 50 个云账号的 1,000 条到期计划，验证每账号单租约、最久未领取优先、跨租户同名账号独立、429 传播到同账号的其他计划，以及过期或被替换的执行者无法释放新租约。真实厂商配额和 15 分钟覆盖目标另在目标环境采样。 |
 | 定时盘点租户轮转 | 在 49 比 1 的账号分布和 1,000 条到期计划下验证两租户交替获得下一次领取、租户锁跳过、单租户有空闲账号时继续领取。用 12 路并发验证 50 个账号均可领取且无重复租约。分别观察本地领取耗时和目标环境的租户等待时间。 |
+| 三云定时盘点读取预算 | PostgreSQL 验证不同账号共享厂商额度、匹配规则原子结算、过期租约和旧凭据拒绝。三云 TLS 夹具验证身份预算与数据预算独立、JSON 分页延期后由新控制器续跑、对象桶专项的 XML 请求逐次结算。目标环境按厂商、账号、地域和计划类型记录请求量、延期时间与盘点新鲜度。 |
 | 定时盘点领取统计 | 两个控制器共享 PostgreSQL，采集三家云和两个租户的实际领取日志。验证乱序与重复采集、同计划不同代次、窗口边界、冲突、零领取和等待超标。现场结合副本日志连续性、盘点新鲜度与未领取积压判定公平性。 |
 | 外部工单 | 核对已受理操作保留原策略、不同项目间隔离、外部回执严格递增、平台独立审批及发送前有效性。注入签名投递重试、并发回执、过期、撤权和审计故障。正式启用前在目标工单系统核对申请、批准、撤回和工单版本映射。 |
 | CMDB 同步 | 用独立来源库和镜像库验证项目授权、拓扑端点隔离、跨页一致性、读取中撤权、缺失待确认、回执失败回滚及乱序导入。接收端从完整快照计算集合差异。按目标 CMDB 的资源标识、关联映射、定时频率和权限边界验收。 |
@@ -97,6 +106,7 @@
 | 裸金属回收控制台 | 验证按项目和设备查询活动回收、已消费记录隔离、管理员同键重试、只读角色、回收及恢复审批、证据摘要输入和归属版本校验。转移成功后原项目列表移除该设备。 |
 | 自有基础设施 | 实际宿主机、存储、网络、BMC 和硬件验证故障、错误目标拦截、迁移、部署及清理证明。 |
 | 发布 | 记录环境、版本、区域、作用域和原始证据。验证故障切换、PITR、回退、写入冻结与灰度。 |
+| 操作发布证据 | 三家云协议夹具与 PostgreSQL 验证签名归档绑定、项目当前权限、厂商作用域、操作回执和终态事件。验证旧策略、篡改、缺失计数、重复操作 ID 和归档逃逸被拒绝。目标沙箱由独立审阅人核实并签署现场结果。 |
 
 初始容量档案使用 50 个账号、10 万条资产、200 次每秒本地查询、查询 p95 250 毫秒、95% 正常同步范围 15 分钟。真实厂商沙箱、运行配额、降级规模和容量目标在放行前以实测审批定标。
 
@@ -106,12 +116,26 @@
 
 ```sh
 CLOUD_MANAGER_TEST_FAILOVER=1 go test -race -count=1 -timeout=120s \
-  ./cmd/cloud-manager -run '^TestAcceptanceCloudManagerDatabaseFailover$' -v
+  ./app/integration/cloud -run '^TestAcceptanceCloudManagerDatabaseFailover$' -v
 ```
 
 演练启用同步流复制和 `remote_apply`。用腾讯云签名 TLS 夹具制造已确认开机和已在远端生效、仍等回执的关机。旧主停止且原连接失效后才提升备库。使用同一 API 服务与包含两个节点的读写连接池，记录就绪恢复时间，并核对已确认操作 ID、事件投递 ID 和在途租约。演练加速租约过期，验证新的只读 Worker 领取后旧持有者无法确认，迟到的旧执行者也无法覆盖结果，并单独记录只读结算耗时。[PostgreSQL 同步复制](https://www.postgresql.org/docs/current/warm-standby.html)
 
 现场验收须验证实际仲裁、带外隔离、连接端点或服务发现、复制延迟、旧主重新加入、厂商写入边界，以及部署的恢复时间和数据丢失指标。
+
+#### 混合读写下的主备切换
+
+在具备 PostgreSQL 工具的非 root Linux 环境，从仓库根目录运行 `make cloud-manager-console`，再运行 `go -C reference/with-cloud-manager build -o /absolute/path/candidate/cloud-manager ./cmd/cloud-manager`。进入云管模块后执行以下命令。
+
+```sh
+CLOUD_MANAGER_TEST_MIXED_FAILOVER_BINARY=/absolute/path/candidate/cloud-manager \
+  go test -count=1 -timeout=180s -parallel=3 ./app/integration/cloud \
+  -run '^TestAcceptancePriorityCloudDatabaseFailoverUnderLoad$' -v
+```
+
+腾讯云、阿里云和华为云各运行一套独立的同步主备，以及实际的 API 和 Worker 进程。每套持续 12 秒以每秒 20 次查询资产。在云端夹具已生效、回执仍未返回时冻结项目所用账号的操作放量规则，再停止主库。稳定停写窗口内，资产查询和三笔新操作须返回结构化 503。旧库已有连接的写入须失败。CLI 事件跟踪先输出执行中事件，停写期间须以该游标重连并实际收到 503，之后才允许提升备库。关闭原 Worker 后提升备库，由同一 API 进程恢复就绪和资产查询。查询正常阶段的 p95 门槛为 250 毫秒。
+
+提升后核对先前已确认的操作与终态投递 ID、原任务租约，以及故障窗口和冻结窗口内拒绝的请求均无受理记录。只读 Worker 等待原租约自然到期后通过远端观测结算，旧租约无法确认。CLI 续读至成功终态，输出须与分页事件账本逐条一致。结算后恢复放量规则，原已确认请求可用同一幂等键重放，停写窗口被拒的请求可重试并产生一次预期云端效果。归档 `mixed_db_failover` 中的各阶段请求数、p95、故障至就绪的时间点、接管与结算时点、操作 ID 和跟踪事件数。该场景使用真实 PostgreSQL 和本地签名协议夹具，现场容量及厂商限额以目标环境证据为准。
 
 ### PostgreSQL 时间点恢复演练
 
@@ -119,7 +143,7 @@ CLOUD_MANAGER_TEST_FAILOVER=1 go test -race -count=1 -timeout=120s \
 
 ```sh
 CLOUD_MANAGER_TEST_PITR=1 go test -race -count=1 -timeout=120s \
-  ./cmd/cloud-manager -run '^TestAcceptanceCloudManagerPointInTimeRecovery$' -v
+  ./app/integration/cloud -run '^TestAcceptanceCloudManagerPointInTimeRecovery$' -v
 ```
 
 演练使用物理基础备份和归档 WAL 恢复至命名标记。标记前已有一次启动成功，另一次关机在远端生效且本地仍持有派发租约，同时留有一项未派发的启动。标记后提交的另一项请求和原关机的后续终态都进入归档。恢复前停止源 Worker 和数据库。恢复后沿用可写的厂商配置，以 `observe-only` 启动 Worker。关机须通过只读观测结算，远端写入次数保持两次，且排序更靠前的未派发任务仍为 `queued`、尝试次数为零。AWS 创建的自动重发冻结由 `TestAcceptancePersistentInstanceCreation` 验证。[PostgreSQL 归档与时间点恢复](https://www.postgresql.org/docs/current/continuous-archiving.html)
@@ -160,7 +184,102 @@ CLOUD_MANAGER_TEST_ROLLOUT_PROCESS_WORKERS=1 \
 
 队列租户索引的在线迁移单独验证。保持一个持有队列表写入锁的事务，让索引创建进入等待阶段。在等待期间通过既有 API 受理开机，观察共享 Worker 领取、写入和结算，核对厂商夹具仅接到一次派发。中断后校验迁移未记账及首个索引无效。释放等待事务后同时运行两个迁移实例，确认修复后两个索引可用，只有一条完成记录，并用原幂等键找回同一操作。目标环境另测较大队列及长事务下的构建时长、CPU、I/O 和受理尾延迟。
 
+### 混合负载下 Worker 进程丢失演练
+
+在 Linux 构建候选云管二进制，准备 `initdb`、`pg_ctl` 和 `pg_basebackup`，以非 root 用户运行。演练为腾讯云、阿里云和华为云各创建独立的临时 PostgreSQL，复用只连接回环地址的厂商协议 TLS 夹具。
+
+```sh
+CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY=/absolute/path/candidate/cloud-manager \
+  go test -count=1 -timeout=160s -v ./app/integration/cloud \
+  -run '^TestAcceptancePriorityCloudWorkerLossUnderLoad$'
+```
+
+在 15 秒内每秒发出 20 次资产查询，并采样盘点新鲜度。第一个操作已经在云端夹具生效、回执尚未返回时，启动第二个 Worker，确认两者都已连接 PostgreSQL，再强制终止第一个进程。API 保持就绪，第二个 Worker 在同一负载窗口内为另一实例派发操作。使用原幂等键重试获得同一受理 ID。
+
+保留原操作的 90 秒租约直到自然到期，记录第二个 Worker 接管时点。旧租约确认应被拒，接管仅通过远端读取收敛，两台实例各产生一次预期写入，并保留终态审计和发件箱待投递记录。归档 `worker_loss_capacity` JSON，其中包含故障和派发时点、原租约到期时点、接管与结算时点，以及查询 p95、盘点采样、操作首次领取和云端收敛报告。目标沙箱使用批准规模验证同一故障场景，并核对真实账号事件与业务副作用。
+
+### 目标环境操作发布证据
+
+发布负责人直接保存批准策略。策略固定候选源码 Git 提交、沙箱环境、API 地址、租户项目及验收时间窗口，并登记证据审阅人的 Ed25519 公钥。列出此次发布允许的全部厂商、账号、地域及动作，并为每个组合至少指定一项成功用例。故障注入可增加预期为 `failed` 或 `needs_review` 的用例。单个策略支持 1 至 64 项。使用数据库可表示的微秒精度，窗口最长 31 天。
+
+```json
+{
+  "version": 1,
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "environment": "tencent-sandbox",
+  "api_base": "https://cloud-sandbox.example.test",
+  "tenant": "lab",
+  "project": "compute",
+  "reviewer_public_key": "替换为32字节Ed25519公钥的十六进制",
+  "from": "2026-11-28T08:00:00Z",
+  "until": "2026-11-28T09:00:00Z",
+  "cases": [
+    {"name":"start-normal","provider":"tencent-cvm","account":"tencent-lab",
+     "region":"ap-guangzhou","action":"start","expected_status":"succeeded"}
+  ]
+}
+```
+
+在批准窗口内运行真实厂商用例并归档负载档案、原始结果和回退记录。每项填写实际 API 版本、平台操作 ID、资产 ID、厂商请求 ID 和五类异常计数。账本无资产 ID 或厂商请求 ID 时，对应字段可省略。计数按现场证据填报，五项均须明确为零才能通过。文件路径相对于归档目录，SHA-256 对原始文件字节计算。每个文件须为非空常规文件，最大 16 MiB。将待核对文件冻结在归档目录中。
+
+```json
+{
+  "version": 1,
+  "policy_sha256": "替换为批准策略原始字节的SHA-256",
+  "cases": [
+    {
+      "name": "start-normal",
+      "operation_id": "替换为实际操作ID",
+      "asset_id": "替换为实际资产ID",
+      "provider_request_id": "替换为实际厂商请求ID",
+      "provider_api_version": "2017-03-12",
+      "load_profile": {"path":"load.json","sha256":"替换为该文件的SHA-256"},
+      "raw_result": {"path":"start-result.json","sha256":"替换为该文件的SHA-256"},
+      "rollback": {"path":"start-rollback.json","sha256":"替换为该文件的SHA-256"},
+      "failures": {
+        "cross_tenant_leaks": 0, "unintended_deletions": 0, "accepted_lost": 0,
+        "duplicate_effects": 0, "stale_writer_success": 0
+      }
+    }
+  ]
+}
+```
+
+审阅人核对现场结果和回退记录后，对 `evidence.json` 的原始字节生成 64 字节 Ed25519 分离签名。以下为 OpenSSL 3 示例。验证进程只使用批准策略中的公钥及只读项目凭据。
+
+```sh
+openssl pkeyutl -sign -rawin -inkey "$REVIEW_KEY" -in evidence.json -out evidence.sig
+cloud-manager operations verify-release lab compute \
+  --policy approved-policy.json --artifacts ./archive --signature evidence.sig \
+  < evidence.json > release-verification.json
+```
+
+验收时 `CLOUD_MANAGER_API_URL` 须与批准策略匹配。命令核对作用域与窗口已结束、操作终态、资产和回执，以及同一窗口内的最后一条操作事件。策略、签名或完整性合同无效时返回非零状态。可查证的用例按批准顺序输出结果和问题编号，任一失败都会返回非零。归档策略、签名、证据、原始文件和核验报告。报告中的签名覆盖及账本匹配证明材料关联。云端实际效果、负载和回退结论由签名审阅人根据现场原始证据核实。
+
+#### 混合容量证据随操作发布核验
+
+在批准策略顶层加入 `capacity`，指定整体发布窗口内更短的负载窗口。整体发布窗口应覆盖负载后结算、报告生成和终态记录。`asset_workload_sha256` 和 `admission_workload_sha256` 按各清单去除首尾空白后的原始字节计算。资产清单启用 `inventory` 和 `operations`，受理清单与其使用相同起点和持续时间。
+
+```json
+{
+  "capacity": {
+    "from": "2026-11-28T08:10:00Z",
+    "until": "2026-11-28T08:10:30Z",
+    "asset_workload_sha256": "替换为资产负载清单摘要",
+    "admission_workload_sha256": "替换为受理负载清单摘要"
+  }
+}
+```
+
+签名证据也加入 `capacity`，包含四个互不相同的归档引用。字段为 `asset_workload`、`asset_report`、`admission_workload` 和 `admission_report`，每项使用现有的 `{path, sha256}` 格式，按归档文件的完整字节校验。`asset_report` 和 `admission_report` 分别采用 `asset-capacity` 与 `measure-admission` 的原始 JSON 输出。每个容量操作组以厂商、账号、地域、动作匹配批准策略，并至少包含一个签名的成功操作用例。
+
+`verify-release` 检查两份报告的部署地址、租户、项目、负载清单摘要和时间窗口。它核对资产查询次数和 p95、盘点前中后各次采样的范围指纹和新鲜度，并从受理逐条记录重新计算往返 p95、确认回执唯一性。按操作组将报告中的 ID 按字节排序，以换行分隔后计算 SHA-256，与实时账本同窗口、同作用域的 `operation_ids_sha256` 比较。验收同时检查归档与实时账本的队列等待、收敛门槛。摘要不匹配时，即使账本条数相同，命令也以非零状态退出。单独排查可在 `operations latency` 加 `--operation-ids-sha256`。
+
+发布核验报告包含容量窗口、各操作组数量与摘要及失败原因。原有 `cases` 继续核对终态、厂商回执和五类异常计数。签名审阅人仍需核对现场故障注入、厂商实际限额、计费和业务副作用。
+
 ### 目标环境操作时延验收
+
+发布候选前执行 `cloud-manager migrate`。在线迁移 `0182_operation_latency_cohort_index` 为同时指定账号、地域和动作的时延查询建立组合索引，保留按租户、项目及受理窗口的过滤。迁移期间已有查询可继续运行。迁移中断后可重跑。大账本回归用例 `TestAcceptanceLatencyCohortIndexUnderHistoryGrowth` 在 20 万条同项目历史下强制 PostgreSQL 使用通用预编译计划，并核对索引范围、受理统计和操作 ID 摘要。
 
 使用目标环境的只读项目凭据，对每个已批准的厂商、账号、地域和动作声明门槛。以下为单项示例，同一窗口内可列出最多 32 个不同的账号、地域和动作组合。阈值按实际放量档案填写。
 
@@ -261,6 +380,62 @@ cloud-manager governance asset-capacity lab compute < workload.json > asset-capa
 ```
 
 同一次命令在相同项目 API 上按厂商分组采样。`before` 基线通过后启动负载，记录 `during` 样本，负载结束后再取 `after` 样本。每轮必须满足每个厂商的范围总数、范围指纹和 900 秒窗口内至少 95% 新鲜三项要求。相同数量和新鲜度的范围替换也会使验收失败。报告中的 `inventory.rounds` 留存采样时段、预期与观测指纹、调度积压和失败原因。任一采样或查询不达标，整体退出状态为非零。单独的 `inventory-sample` 继续用于更长窗口的盘点趋势和调度验收。
+
+#### 同窗操作验收
+
+在同一负载文件的顶层加入 `operations`。使用已批准、尚未到达的 `start_at`，采用 RFC 3339 和不超过微秒的精度。确认负载客户端和数据库所在主机的时钟已同步，为预检预留时间。操作组沿用 `operations verify-latency` 的用例字段，可配置 1 到 32 个不同账号、地域、动作组合。例如以下低流量账号用例。
+
+```json
+{
+  "operations": {
+    "start_at": "2026-11-28T08:00:00Z",
+    "settle_seconds": 120,
+    "cases": [
+      {"name":"quiet-start","provider":"tencent-cvm","account":"quiet","region":"ap-guangzhou","action":"start",
+       "minimum_accepted":10,"minimum_success_bps":10000,"maximum_pending":0,"maximum_needs_review":0,
+       "queue":{"minimum_coverage_bps":10000,"maximum_p95_ms":5000},
+       "convergence":{"minimum_coverage_bps":10000,"maximum_p95_ms":60000}}
+    ]
+  }
+}
+```
+
+查询按计划起点发出。受理窗口为 `[start_at, start_at + duration_seconds)`，以持久操作账本的 `created_at` 选取用例。过了窗口末尾才获得执行槽位的查询计为失败。预检错过起点时报告 `start_missed`，不补发负载。`settle_seconds` 默认为零，范围为 0 到 86400 秒。命令在窗口结束并经过该等待期后读取延迟报表，校验 `as_of` 已达到结算时刻，逐组报告受理数、成功数、样本数、队列等待和云端收敛 p95，并检查覆盖率门槛。资产查询、已配置的盘点采样及每个操作用例都通过才以零状态退出。
+
+命令使用项目只读令牌。不同租户可使用各自令牌和相同起止时间运行，保留每份报告及其清单摘要。操作提交可使用下述受理负载命令。账单拉取、Worker 下线、数据库降级和其他故障注入由已批准的现场负载组织执行。留存厂商限额、后台压力、实例数量和故障注入时间，核对与报告窗口的对应关系。
+
+#### 操作受理 API 往返验收
+
+`cloud-manager operations measure-admission TENANT PROJECT` 使用项目操作令牌，把已批准的有限请求清单发到现有受理 API。清单的 `api_base`、租户和项目须与命令参数及 `CLOUD_MANAGER_API_URL` 一致。调整示例的目标、版本和时间，使用本轮专用、从未使用过的幂等键。与 `asset-capacity` 并行时，两份清单使用相同起点和持续时间。
+
+```json
+{
+  "api_base": "https://sandbox.example.test",
+  "tenant": "lab",
+  "project": "compute",
+  "start_at": "2026-11-28T08:00:00Z",
+  "duration_seconds": 1,
+  "requests_per_second": 1,
+  "workers": 1,
+  "cases": [{"name": "quiet-start", "maximum_p95_ms": 250}],
+  "requests": [{
+    "case": "quiet-start",
+    "command": "submit",
+    "idempotency_key": "release-window-quiet-01",
+    "if_match": 7,
+    "body": {"account": "quiet", "region": "ap-guangzhou", "action": "start", "asset_id": "ins-approved"},
+    "expected_operations": [{"account": "quiet", "region": "ap-guangzhou", "action": "start", "asset_id": "ins-approved"}]
+  }]
+}
+```
+
+```sh
+cloud-manager operations measure-admission lab compute < admission-workload.json > admission.json
+```
+
+`requests` 按顺序分配计划发送时刻，条数须等于每秒速率乘以持续时间，最多 10,000 条。每条沿用常规操作提交命令的正文和 `If-Match` 语义。`submit-batch` 按批次项顺序列出每项预期操作，用一次 HTTP 往返和多条操作回执计数。请求逾过窗口末尾才获得执行槽位时不发送。工作窗口内开始的 HTTP 请求沿用现有客户端超时。
+
+报告按请求索引记录客户端排队时延、HTTP 往返时延、状态及可验证的操作 ID。HTTP 往返从发起请求计到读取响应，队列等待和云端收敛由独立报表计算。门槛要求每条请求均取得窗口内的 `202`、作用域与预期一致且无重复回执，并满足每组成功往返 p95。窗口外回执、拒绝和结果不明均使报告失败。取消时仍输出已经尝试的请求证据。命令不自动重投。对结果不明的请求，按报告索引和值守保存的原始清单核对账本，再按原幂等键处置。报告包含清单 SHA-256，省略令牌、幂等键、请求正文与响应原文。
 
 ### 项目资产查询基准
 

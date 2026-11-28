@@ -73,7 +73,7 @@ func Run(ctx context.Context, plan Request, token string, input io.Reader, outpu
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != plan.Status {
-		return fmt.Errorf("operations API returned HTTP %d", response.StatusCode)
+		return &StatusError{Status: response.StatusCode}
 	}
 	media, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || media != expectedMedia {
@@ -99,6 +99,14 @@ func Run(ctx context.Context, plan Request, token string, input io.Reader, outpu
 	}
 	_, err = fmt.Fprintln(output, compact.String())
 	return err
+}
+
+type StatusError struct {
+	Status int
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("operations API returned HTTP %d", e.Status)
 }
 
 func NewClient(transport http.RoundTripper) *http.Client {

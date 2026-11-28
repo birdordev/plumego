@@ -77,7 +77,13 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, BucketSettingScheduleMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, DatabaseObservationScheduleMigration)
+	if err := dbschema.Apply(ctx, db, DatabaseObservationScheduleMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, ReadBudgetMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration)
 }
 
 const (
@@ -117,7 +123,7 @@ func (s Store) claim(ctx context.Context, lease time.Duration, pool schedulePool
 	if pool == inventoryPool {
 		return s.claimAccountSchedule(ctx, lease)
 	}
-	// 使用固定条件，让数据库能使用订阅任务的部分索引。
+	// Use a fixed condition so the database can use the partial index for subscribed tasks.
 	kindFilter := "s.kind='kubernetes-workload-watch'"
 	if pool == idleAnalysisPool {
 		kindFilter = "s.kind='instance-idle'"

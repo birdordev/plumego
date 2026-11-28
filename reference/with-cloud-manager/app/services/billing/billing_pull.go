@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"with-cloud-manager/internal/billing"
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
 )
 
@@ -19,6 +20,16 @@ const billingPullUsage = "usage: cloud-manager billing-pull-controller | billing
 
 func RunBillingPull(ctx context.Context, db *sql.DB, args []string, path string, output io.Writer, transport http.RoundTripper) error {
 	store := billing.NewStore(db)
+	if args[0] == "billing-pull-controller" || args[0] == "billing-pull" {
+		check, cancel := context.WithTimeout(ctx, time.Second)
+		var ready bool
+		err := db.QueryRowContext(check, "SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($1,$2)",
+			billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration).Scan(&ready)
+		cancel()
+		if err != nil || !ready {
+			return errors.New("billing read budget schema is unavailable; run cloud-manager migrate")
+		}
+	}
 	if args[0] == "billing-pull-controller" {
 		plan, err := LoadBillingPullPlan(store, path, transport, time.Now())
 		if err != nil {
@@ -82,6 +93,8 @@ func PullConfiguredBill(ctx context.Context, store billing.Store, path string, k
 	switch status.Outcome {
 	case "published", "unchanged", "replayed", "historical":
 		return nil
+	case "deferred":
+		return errors.New("billing pull deferred by read budget")
 	default:
 		return errors.New("billing pull did not publish a report")
 	}

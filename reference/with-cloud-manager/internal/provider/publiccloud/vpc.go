@@ -13,7 +13,7 @@ import (
 
 const networkIntentTag = "plumego-cmp-network"
 
-// 完整且为空的列表与厂商错误分别处理。
+// A complete-but-empty list and a vendor error are handled separately.
 var emptyNetworkList = &provider.Failure{Kind: provider.OutcomeUnknown}
 
 func (c *Client) checkNetworkScope(scope provider.Scope, spec provider.NetworkSpec, token string) error {
@@ -228,7 +228,7 @@ func (c *Client) createAlibabaVPC(ctx context.Context, region string, spec provi
 		return provider.LaunchReceipt{}, err
 	}
 	if result.Code != "" {
-		return provider.LaunchReceipt{}, cloudFailure(result.Code)
+		return provider.LaunchReceipt{}, c.codeFailure(result.Code)
 	}
 	return creationReceipt([]string{result.VpcId}, result.RequestId, "vpc-")
 }
@@ -273,7 +273,7 @@ func (c *Client) readAlibabaVPC(ctx context.Context, region, id, marker string) 
 		return alibabaVPCObservation{}, err
 	}
 	if result.Code != "" {
-		return alibabaVPCObservation{}, cloudFailure(result.Code)
+		return alibabaVPCObservation{}, c.codeFailure(result.Code)
 	}
 	rows := result.Vpcs.Vpc
 	next, err := result.next(1, 10, len(rows))

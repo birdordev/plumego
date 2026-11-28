@@ -157,7 +157,7 @@ func (c *Client) readAlibabaListener(ctx context.Context, region string, target 
 		return "", false, err
 	}
 	if result.Code != "" {
-		return "", false, cloudFailure(result.Code)
+		return "", false, c.codeFailure(result.Code)
 	}
 	if result.ListenerId != target.ListenerID || result.LoadBalancerId != target.ID ||
 		(product == alibabaNLB && result.RegionId != region) || result.ListenerDescription == nil || result.ListenerStatus == "" {
@@ -180,7 +180,7 @@ func (c *Client) renameAlibabaListener(ctx context.Context, region string, targe
 		return "", err
 	}
 	if result.Code != "" {
-		return "", cloudFailure(result.Code)
+		return "", c.codeFailure(result.Code)
 	}
 	return loadBalancerRenameReceipt(result.JobId)
 }
@@ -196,7 +196,7 @@ func (c *Client) alibabaALBJob(ctx context.Context, region, id, receipt, resourc
 		return "", err
 	}
 	if result.Code != "" {
-		return "", cloudFailure(result.Code)
+		return "", c.codeFailure(result.Code)
 	}
 	if result.NextToken != "" || len(result.Jobs) > 1 {
 		return "", &provider.Failure{Kind: provider.InvalidResponse}

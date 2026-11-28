@@ -182,7 +182,7 @@ func (c *Client) readAlibabaProvisionedVolumes(ctx context.Context, region, curs
 		return nil, "", err
 	}
 	if result.Code != "" {
-		return nil, "", cloudFailure(result.Code)
+		return nil, "", c.codeFailure(result.Code)
 	}
 	disks := result.Disks.Disk
 	if disks == nil || len(disks) > pageSize || (len(disks) == 0 && result.NextToken != "") {

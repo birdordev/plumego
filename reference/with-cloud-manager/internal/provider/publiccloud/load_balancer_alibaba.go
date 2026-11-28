@@ -95,7 +95,7 @@ func (c *Client) alibabaModernLoadBalancers(ctx context.Context, region string, 
 		return provider.Page{}, err
 	}
 	if result.Code != "" {
-		return provider.Page{}, cloudFailure(result.Code)
+		return provider.Page{}, c.codeFailure(result.Code)
 	}
 	rows := result.LoadBalancers
 	if rows == nil || len(rows) > loadBalancerPageSize || len(result.NextToken) > provider.MaxCursorBytes-4 || strings.ContainsRune(result.NextToken, 0) ||
@@ -226,7 +226,7 @@ func (c *Client) alibabaClassicLoadBalancers(ctx context.Context, region, cursor
 		return provider.Page{}, err
 	}
 	if result.Code != "" {
-		return provider.Page{}, cloudFailure(result.Code)
+		return provider.Page{}, c.codeFailure(result.Code)
 	}
 	rows := result.LoadBalancers.LoadBalancer
 	if rows == nil {

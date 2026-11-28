@@ -38,7 +38,7 @@ func (c *Client) alibabaClusterNodePools(ctx context.Context, region, cluster st
 		return nil, err
 	}
 	if result.Code != "" {
-		return nil, cloudFailure(result.Code)
+		return nil, c.codeFailure(result.Code)
 	}
 	if result.Pools == nil || len(result.Pools) > provider.MaxClusterNodePools {
 		return nil, &provider.Failure{Kind: provider.InvalidResponse}

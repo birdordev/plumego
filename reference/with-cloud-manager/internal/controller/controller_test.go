@@ -105,7 +105,8 @@ func TestAcceptanceDurableInventorySchedule(t *testing.T) {
 			key.Kind != provider.Instance || task.Provider != "openstack" || task.CredentialRef != "profiles/reader" || task.TargetID != "" {
 			t.Errorf("unexpected scan dispatch: %+v %s", key, task.Provider)
 		}
-		return nil, &provider.Failure{Kind: provider.Throttled, RetryAfter: 90 * time.Second}
+		return nil, errors.Join(&provider.Failure{Kind: provider.Throttled, RetryAfter: 90 * time.Second},
+			&provider.InventoryReadDeferred{RetryAt: time.Now().Add(time.Second)})
 	}, inventoryPool)
 	if !worked || err != nil {
 		t.Fatalf("throttled scan: %t %v", worked, err)

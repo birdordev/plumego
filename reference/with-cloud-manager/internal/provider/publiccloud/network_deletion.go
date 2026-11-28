@@ -50,7 +50,7 @@ func (c *Client) PrepareNetworkDeletion(ctx context.Context, scope provider.Scop
 		}, nil
 	}
 	if scope.Kind == provider.Network {
-		// 只允许删除云端确认没有子网的 VPC。
+		// Only allow deletion of a VPC the cloud confirms has no subnets.
 		children, err := c.readNetworkSubnets(ctx, scope.Region, "", target.ID)
 		if err != nil {
 			return nil, err
@@ -165,7 +165,7 @@ func (c *Client) readAlibabaNetworkSubnets(ctx context.Context, region, id, pare
 	if id != "" {
 		query.Set("VSwitchId", id)
 	} else {
-		// 查询 VPC 下的完整集合，包括共享子网。
+		// Query the complete set under the VPC, including shared subnets.
 		query.Set("VpcId", parent)
 	}
 	var result struct {
@@ -183,7 +183,7 @@ func (c *Client) readAlibabaNetworkSubnets(ctx context.Context, region, id, pare
 		return networkDeletionState{}, err
 	}
 	if result.Code != "" {
-		return networkDeletionState{}, cloudFailure(result.Code)
+		return networkDeletionState{}, c.codeFailure(result.Code)
 	}
 	rows := result.VSwitches.VSwitch
 	next, err := result.next(1, 10, len(rows))
@@ -273,7 +273,7 @@ func (c *Client) deleteNetwork(ctx context.Context, region string, target provid
 			return "", err
 		}
 		if result.Code != "" {
-			return "", cloudFailure(result.Code)
+			return "", c.codeFailure(result.Code)
 		}
 		return operationReceipt(result.RequestId)
 	default:

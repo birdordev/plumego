@@ -26,6 +26,7 @@ func (p Puller) RunOnce(ctx context.Context, force bool) (PullStatus, error) {
 	}
 	fetchCtx, cancel := context.WithTimeout(ctx, pullTimeout)
 	defer cancel()
+	p.reader = &budgetedPullReader{puller: p, claim: claim}
 	observation, objects, err := p.inspect(fetchCtx)
 	if err == nil && observation == claim.status.Observation {
 		return p.finishWithoutReport(ctx, claim, "unchanged", nil)
@@ -43,6 +44,13 @@ func (p Puller) RunOnce(ctx context.Context, force bool) (PullStatus, error) {
 			}
 			err = publishErr
 		}
+	}
+	var deferred *billingReadDeferred
+	if errors.As(err, &deferred) {
+		return p.deferRead(ctx, claim, deferred.retryAt)
+	}
+	if errors.Is(err, ErrPullLease) {
+		return PullStatus{}, err
 	}
 	if ctx.Err() != nil {
 		return PullStatus{}, ctx.Err()

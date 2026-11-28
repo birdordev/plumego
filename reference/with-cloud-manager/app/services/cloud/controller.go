@@ -11,6 +11,7 @@ import (
 	plumelog "github.com/birdordev/plumego/log"
 
 	"with-cloud-manager/internal/controller"
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
@@ -26,6 +27,16 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	}
 	if len(profiles) == 0 {
 		return errors.New("controller needs a credential reference map")
+	}
+	if !watchOnly {
+		check, cancel := context.WithTimeout(ctx, time.Second)
+		var ready bool
+		err := db.QueryRowContext(check, "SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($1,$2)",
+			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration).Scan(&ready)
+		cancel()
+		if err != nil || !ready {
+			return errors.New("inventory read budget schema is unavailable; run cloud-manager migrate")
+		}
 	}
 	store := controller.NewStore(db)
 	if !watchOnly && dispatchLog != nil {
@@ -105,28 +116,17 @@ func InventoryScheduleExecutor(db *sql.DB, profiles map[string]string, transport
 }
 
 func scanScheduledPublicCloud(ctx context.Context, db *sql.DB, task controller.Task, path string, transport http.RoundTripper) error {
-	var profile PublicCloudProfile
-	if err := LoadPrivateProfile(path, &profile); err != nil {
-		return err
-	}
-	binding, err := identity.NewStore(db).CloudAccountBinding(ctx, task.Key.Tenant, task.Key.Account)
-	if err != nil || binding.Provider != task.Provider || binding.CredentialRef != profile.Ref ||
-		binding.Revision != task.CredentialRevision || binding.RemoteIdentity == "" {
-		return inventory.ErrStale
-	}
-	client, err := publiccloud.Connect(ctx, task.Provider, profile.Config, transport)
+	budget := &scheduledReadBudget{store: controller.NewStore(db), task: task}
+	client, err := connectScheduledPublicCloud(ctx, db, task, path, transport, budget)
 	if err != nil {
 		return err
-	}
-	if client.Identity() != binding.RemoteIdentity {
-		return inventory.ErrStale
 	}
 	store := inventory.NewStore(db)
-	claim, err := store.ClaimScheduled(ctx, task.Key, 10*time.Minute, binding.Revision, task.Lease)
+	claim, err := store.ClaimScheduled(ctx, task.Key, 10*time.Minute, task.CredentialRevision, task.Lease)
 	if err != nil {
 		return err
 	}
-	return ScanInventoryPages(ctx, store, claim, client)
+	return ScanInventoryPages(ctx, store, claim, scheduledDiscovery{Discovery: client, budget: budget})
 }
 
 func MigrateController(ctx context.Context, db *sql.DB) error {
@@ -138,7 +138,7 @@ func MigrateController(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-func connectScheduledPublicCloud(ctx context.Context, db *sql.DB, task controller.Task, path string, transport http.RoundTripper) (*publiccloud.Client, error) {
+func connectScheduledPublicCloud(ctx context.Context, db *sql.DB, task controller.Task, path string, transport http.RoundTripper, budget *scheduledReadBudget) (*publiccloud.Client, error) {
 	var profile PublicCloudProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return nil, err
@@ -150,7 +150,7 @@ func connectScheduledPublicCloud(ctx context.Context, db *sql.DB, task controlle
 		binding.RemoteIdentity == "" {
 		return nil, inventory.ErrStale
 	}
-	client, err := publiccloud.Connect(ctx, binding.Provider, profile.Config, transport)
+	client, err := publiccloud.ConnectWithReadBudget(ctx, binding.Provider, profile.Config, transport, budget.check)
 	if err != nil {
 		return nil, err
 	}

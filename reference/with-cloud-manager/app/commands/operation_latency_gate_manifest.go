@@ -62,18 +62,28 @@ func readOperationLatencyGateManifest(input io.Reader, tenant, project string) (
 		len(manifest.Cases) == 0 || len(manifest.Cases) > 32 {
 		return manifest, "", errors.New("invalid operation latency acceptance manifest or project")
 	}
-	names := make(map[string]bool, len(manifest.Cases))
-	scopes := make(map[[3]string]bool, len(manifest.Cases))
-	for _, cohort := range manifest.Cases {
-		key := [3]string{cohort.Account, cohort.Region, cohort.Action}
-		if names[cohort.Name] || scopes[key] || !cohort.valid(window) {
-			return manifest, "", errors.New("invalid or duplicate operation latency acceptance case")
-		}
-		names[cohort.Name], scopes[key] = true, true
+	if !validOperationLatencyCases(manifest.Cases, window) {
+		return manifest, "", errors.New("invalid or duplicate operation latency acceptance case")
 	}
 	manifest.From, manifest.Until = manifest.From.UTC(), manifest.Until.UTC()
 	digest := sha256.Sum256(data)
 	return manifest, hex.EncodeToString(digest[:]), nil
+}
+
+func validOperationLatencyCases(cases []OperationLatencyGateCase, window operations.LatencyFilter) bool {
+	if len(cases) == 0 || len(cases) > 32 {
+		return false
+	}
+	names := make(map[string]bool, len(cases))
+	scopes := make(map[[3]string]bool, len(cases))
+	for _, cohort := range cases {
+		key := [3]string{cohort.Account, cohort.Region, cohort.Action}
+		if names[cohort.Name] || scopes[key] || !cohort.valid(window) {
+			return false
+		}
+		names[cohort.Name], scopes[key] = true, true
+	}
+	return true
 }
 
 func (cohort OperationLatencyGateCase) valid(filter operations.LatencyFilter) bool {

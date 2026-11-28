@@ -121,7 +121,7 @@ func (c *Client) readAlibabaElasticIPs(ctx context.Context, region string, query
 		return alibabaElasticIPList{}, err
 	}
 	if result.Code != "" {
-		return alibabaElasticIPList{}, cloudFailure(result.Code)
+		return alibabaElasticIPList{}, c.codeFailure(result.Code)
 	}
 	if result.EipAddresses.EipAddress == nil {
 		return alibabaElasticIPList{}, &provider.Failure{Kind: provider.InvalidResponse}

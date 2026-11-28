@@ -33,7 +33,7 @@ func (c *Client) resizeAlibabaDisk(ctx context.Context, region string, change pr
 		return "", err
 	}
 	if response.Code != "" {
-		return "", cloudFailure(response.Code)
+		return "", c.codeFailure(response.Code)
 	}
 	if response.OrderId != "" {
 		return "", &provider.Failure{Kind: provider.OutcomeUnknown}

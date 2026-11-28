@@ -82,6 +82,9 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 		VALUES ('tenant',$1,$2,'image',1,now())`, cloud.vendor, cloud.region)
 	exec(`INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
 		SELECT scope_id,$1,'source image',$2,1 FROM cmp_inventory_scopes WHERE kind='image'`, f.source, f.state)
+	exec(`INSERT INTO cmp_operation_read_budgets(provider,tenant_id,account_id,region,api_class,action,min_interval_ms)
+		VALUES ($1,'tenant',$1,$2,'preflight','copy-image',2),($1,'tenant',$3,$4,'identity','copy-image',2)`,
+		cloud.vendor, cloud.region, targetAccount, f.to)
 
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host == "sts.tencentcloudapi.com" || r.Host == "sts.aliyuncs.com" {
@@ -102,23 +105,30 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	var enabled atomic.Bool
+	store = store.WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, check func(context.Context, bool) error) (provider.InstanceOperator, error) {
+		if binding.Provider != cloud.vendor || (binding.RemoteIdentity != cloud.remoteIdentity() && binding.RemoteIdentity != targetIdentity) {
+			return nil, identity.ErrForbidden
+		}
+		profile := publiccloud.Config{AccountID: cloud.account, Regions: []string{cloud.region, f.to}, AllowImageCopy: enabled.Load()}
+		if cloud.vendor == provider.HuaweiECS {
+			profile.Regions = []string{cloud.region}
+			profile.ProjectID, profile.IAMToken, profile.HuaweiImageCopyAgency = fixtureHuaweiProject, fixtureHuaweiIAM, copyAgency
+			if binding.RemoteIdentity == targetIdentity {
+				profile.Regions = []string{f.to}
+				profile.ProjectID, profile.IAMToken, profile.HuaweiImageCopyAgency = copyTargetProject, copyTargetToken, ""
+			}
+		} else {
+			profile.AccessKeyID, profile.AccessKeySecret, profile.SecurityToken = fixtureLaunchKey, fixtureLaunchSecret, fixtureLaunchSession
+		}
+		client, err := publiccloud.ConnectWithReadBudget(ctx, binding.Provider, profile, cloudFixtureTransport{endpoint, remote.Client().Transport}, check)
+		if err != nil {
+			return nil, err
+		}
+		return client.InstanceOperator(), nil
+	})
 	go func() {
-		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
-			if binding.Provider != cloud.vendor || (binding.RemoteIdentity != cloud.remoteIdentity() && binding.RemoteIdentity != targetIdentity) {
-				return nil, identity.ErrForbidden
-			}
-			profile := publiccloud.Config{AccountID: cloud.account, Regions: []string{cloud.region, f.to}, AllowImageCopy: enabled.Load()}
-			if cloud.vendor == provider.HuaweiECS {
-				profile.Regions = []string{cloud.region}
-				profile.ProjectID, profile.IAMToken, profile.HuaweiImageCopyAgency = fixtureHuaweiProject, fixtureHuaweiIAM, copyAgency
-				if binding.RemoteIdentity == targetIdentity {
-					profile.Regions = []string{f.to}
-					profile.ProjectID, profile.IAMToken, profile.HuaweiImageCopyAgency = copyTargetProject, copyTargetToken, ""
-				}
-			} else {
-				profile.AccessKeyID, profile.AccessKeySecret, profile.SecurityToken = fixtureLaunchKey, fixtureLaunchSecret, fixtureLaunchSession
-			}
-			return publiccloud.Connect(ctx, binding.Provider, profile, cloudFixtureTransport{endpoint, remote.Client().Transport})
+		done <- store.RunWorker(worker, func(context.Context, identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+			return nil, errors.New("unbudgeted image copy connector")
 		})
 	}()
 	defer func() {
@@ -222,8 +232,26 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 	if err := commands.RunOperationsClient(ctx, args, server.URL, actor, bytes.NewReader(body(input)), &reply, server.Client().Transport); err != nil || !strings.Contains(reply.String(), op.ID) {
 		t.Fatalf("CLI durable replay: %v %s", err, &reply)
 	}
+	if input.Account != input.DestinationAccount {
+		exec(`INSERT INTO cmp_operation_account_cooldowns(tenant_id,account_id,retry_at)
+			VALUES ('tenant',$1,clock_timestamp()+interval '1 minute')`, input.Account)
+	}
 	approve(op)
+	if input.Account != input.DestinationAccount {
+		var deferred bool
+		err := db.QueryRowContext(ctx, `SELECT q.state='deferred' AND t.attempts=0
+			FROM cmp_operation_queue_snapshot AS q JOIN cmp_operation_tasks AS t ON t.id=q.operation_id
+			WHERE q.operation_id=$1`, op.ID).Scan(&deferred)
+		if err != nil || !deferred {
+			t.Fatalf("cooldown of the source account did not defer the target queue: %t %v", deferred, err)
+		}
+		elapseOperationCooldown(t, db, op.ID)
+	}
 	review := wait(op, "needs_review")
+	var charged int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM cmp_operation_read_budgets WHERE isfinite(next_at)").Scan(&charged); err != nil || charged != 2 {
+		t.Fatalf("image copy did not account for both regions: charged=%d err=%v", charged, err)
+	}
 	waitSnapshotDeletionEvidence(t, db, op.ID, 0, "done")
 	noTencentProof := cloud.vendor == provider.TencentCVM && f.lost
 	if review.AssetID != "" || review.ImageCopyIntent == nil || review.ImageCopyIntent.CanRetryObservation == noTencentProof || f.writes.Load() != 1 {
@@ -244,7 +272,8 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 		}
 		wait(op, "failed")
 	} else {
-		// 两端各自轮换后，独立审批人可授权用新凭据继续读取。
+		// After both sides rotate independently, a separate approver may authorize reading on
+		// with the new credential.
 		if cloud.vendor == provider.HuaweiECS {
 			exec(`UPDATE cmp_cloud_accounts SET credential_ref=credential_ref||'-rotated',credential_revision=credential_revision+1
 				WHERE account_id IN ($1,$2)`, input.Account, targetAccount)

@@ -36,7 +36,7 @@ func (c *Client) putHuaweiResourceName(ctx context.Context, endpoint url.URL, na
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != expectedStatus {
-		return "", cloudHTTPFailure(res)
+		return "", c.httpFailure(res)
 	}
 	response, err := io.ReadAll(io.LimitReader(res.Body, 1025))
 	if err != nil || (len(bytes.TrimSpace(response)) != 0 && !bytes.Equal(bytes.TrimSpace(response), []byte("{}"))) || len(response) > 1024 {

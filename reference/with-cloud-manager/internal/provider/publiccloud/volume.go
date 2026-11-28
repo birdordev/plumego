@@ -84,7 +84,7 @@ func (c *Client) alibabaVolumes(ctx context.Context, region, cursor string) (pro
 		return provider.Page{}, err
 	}
 	if result.Code != "" {
-		return provider.Page{}, cloudFailure(result.Code)
+		return provider.Page{}, c.codeFailure(result.Code)
 	}
 	rows := result.Disks.Disk
 	if rows == nil || len(rows) > pageSize || (len(rows) == 0 && result.NextToken != "") {
@@ -197,7 +197,8 @@ func (c *Client) huaweiVolumes(ctx context.Context, region, cursor string) (prov
 		if err != nil || len(parameters["marker"]) != 1 || parameters.Get("marker") != page.Objects[len(page.Objects)-1].ID {
 			return provider.Page{}, &provider.Failure{Kind: provider.InvalidResponse}
 		}
-		// EVS 可能返回内部端点。续页只携带已校验的标记，请求继续发往区域端点。
+		// EVS may return an internal endpoint. Paging carries only the verified marker and
+		// requests keep going to the regional endpoint.
 		page.Next = parameters.Get("marker")
 	}
 	return page, nil

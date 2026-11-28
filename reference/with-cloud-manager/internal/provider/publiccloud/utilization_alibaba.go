@@ -66,7 +66,7 @@ func (c *Client) alibabaUtilizationChunk(ctx context.Context, region, instance s
 		return err
 	}
 	if response.Code != "" {
-		return cloudFailure(response.Code)
+		return c.codeFailure(response.Code)
 	}
 	grid := newMetricGrid(window, aliUtilizationPeriod)
 	rows := response.MonitorData.InstanceMonitorData

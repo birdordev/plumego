@@ -99,6 +99,22 @@ func testBucketSettingSweeps(t *testing.T, f *bucketFixture) {
 	assertBucketSweepCoverage(t, app, project, len(f.names)-1, 0)
 
 	version := decodeSchedule(t, add(controller.BucketVersioningScheduleKind, "global", 201))
+	bucketSweepSQL(t, db, `INSERT INTO cmp_inventory_read_budgets
+		(provider,tenant_id,account_id,region,api_class,schedule_kind,min_interval_ms)
+		VALUES ($1,'tenant',$1,'global','inventory','object-bucket-versioning',15)`, f.vendor)
+	var previousBudget time.Time
+	f.settingFault = func(_ http.ResponseWriter, r *http.Request, _ string) bool {
+		if r.URL.RawQuery == "versioning" {
+			var next time.Time
+			err := db.QueryRowContext(r.Context(), `SELECT next_at FROM cmp_inventory_read_budgets
+				WHERE provider=$1 AND api_class='inventory' AND schedule_kind='object-bucket-versioning'`, f.vendor).Scan(&next)
+			if err != nil || !next.After(previousBudget) {
+				t.Errorf("XML request did not consume its own read budget: %s %v", next, err)
+			}
+			previousBudget = next
+		}
+		return false
+	}
 	f.versionMode.Store(5)
 	baseline = f.firstReads.Load()
 	first = runBucketSettingBatch(t, db, execute, version.ID, 1)
@@ -109,6 +125,12 @@ func testBucketSettingSweeps(t *testing.T, f *bucketFixture) {
 	assertBucketSweepCoverage(t, app, project, len(f.names)-1, provider.BucketSettingBatchLimit-1)
 	f.recreated.Store(false)
 	f.versionMode.Store(0)
+	pitrWait(t, "bucket budget before a new batch", func(ctx context.Context) (bool, error) {
+		var ready bool
+		err := db.QueryRowContext(ctx, `SELECT next_at<=clock_timestamp() FROM cmp_inventory_read_budgets
+			WHERE provider=$1 AND schedule_kind='object-bucket-versioning'`, f.vendor).Scan(&ready)
+		return ready, err
+	})
 	dueBucketSweep(t, db, version.ID)
 	last = runBucketSettingBatch(t, db, execute, version.ID, 2)
 	if last.outcome != "success" || last.cursor != "" || last.next < 590 {
@@ -120,6 +142,8 @@ func testBucketSettingSweeps(t *testing.T, f *bucketFixture) {
 		t.Fatalf("schedule API omitted persisted batch diagnostics: %+v", list)
 	}
 	if f.vendor == provider.TencentCVM {
+		f.settingFault = nil
+		bucketSweepSQL(t, db, `DELETE FROM cmp_inventory_read_budgets WHERE provider=$1 AND schedule_kind='object-bucket-versioning'`, f.vendor)
 		checkBucketSweepFences(t, db, app, execute, root+"/"+version.ID, version.ID, len(f.names))
 	}
 }

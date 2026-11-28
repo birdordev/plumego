@@ -135,7 +135,7 @@ func (c *Client) alibabaRecoveryRPC(ctx context.Context, region, action string, 
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if envelope.Code != "" {
-		return cloudFailure(envelope.Code)
+		return c.codeFailure(envelope.Code)
 	}
 	if err := json.Unmarshal(raw, dst); err != nil {
 		return &provider.Failure{Kind: provider.InvalidResponse}

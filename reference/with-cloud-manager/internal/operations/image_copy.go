@@ -198,7 +198,8 @@ func checkImageCopy(ctx context.Context, tx *sql.Tx, w *work) error {
 			return identity.ErrAccountStale
 		}
 		if !manual {
-			// 继承归属的 ETag 包含凭据代次，标签映射的变化仍会导致不匹配。
+			// The inherited ETag embeds the credential generation, so a changed tag mapping
+			// still yields a mismatch.
 			expectedRevision += sourceRevision - i.sourceCredential
 		}
 	}
@@ -215,14 +216,15 @@ func checkImageCopy(ctx context.Context, tx *sql.Tx, w *work) error {
 	return err
 }
 
-func (s Store) processImageCopy(ctx context.Context, task mq.Task, w work, client provider.InstanceOperator, connect ConnectOperator) (bool, error) {
+func (s Store) processImageCopy(ctx context.Context, task mq.Task, w work, client provider.InstanceOperator, connect operationConnector) (bool, error) {
 	target, ok := client.(provider.ImageCopier)
 	if !ok {
 		return false, s.endUnavailable(ctx, task, w)
 	}
 	source := target
-	if w.imageCopy.account != w.Account {
-		connected, err := connect(ctx, w.imageCopy.binding)
+	if w.imageCopy.account != w.Account || (s.readBudget != nil && w.imageCopy.region != w.Region) {
+		connected, err := connect(ctx, operationTarget{account: w.imageCopy.account, region: w.imageCopy.region,
+			action: w.Action, binding: w.imageCopy.binding, preflight: w.Status == "queued"})
 		if err != nil {
 			return s.unavailableCopyConnector(ctx, task, w, err)
 		}

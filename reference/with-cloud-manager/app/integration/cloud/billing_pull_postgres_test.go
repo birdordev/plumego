@@ -80,9 +80,12 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 			next := makeExport("0.2")
 			body.Store(&baseline)
 			var downloads atomic.Int32
+			var heads atomic.Int32
+			var watchBudget atomic.Bool
+			budgetSamples := make(chan time.Time, 3)
 			var mode atomic.Int32
-			const object = "2026-11/账单 +分卷#1"
-			const encodedObject = "/2026-11/%E8%B4%A6%E5%8D%95%20%2B%E5%88%86%E5%8D%B7%231"
+			const object = "2026-11/invoice +subvolume#1"
+			const encodedObject = "/2026-11/invoice%20%2Bsubvolume%231"
 			key := object + "." + test.format
 			host := test.bucket + ".cos." + test.region + ".myqcloud.com"
 			switch test.vendor {
@@ -118,6 +121,22 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 					t.Error("unexpected object method")
 					w.WriteHeader(400)
 					return
+				} else {
+					heads.Add(1)
+				}
+				if watchBudget.Load() {
+					var next time.Time
+					err := db.QueryRowContext(r.Context(), `SELECT c.next_at FROM cmp_cloud_read_budgets AS c
+						JOIN cmp_billing_read_budgets AS b ON b.provider=c.provider AND b.next_at=c.next_at
+						WHERE c.provider=$1 AND c.api_class='object-read' AND b.method='*'`, test.vendor).Scan(&next)
+					if err != nil {
+						t.Errorf("read budget not recorded: %v", err)
+					}
+					select {
+					case budgetSamples <- next:
+					default:
+						t.Error("unexpected additional object request")
+					}
 				}
 				if mode.Load() == 2 {
 					w.Header().Set("Location", "https://unexpected.example.test/bill")
@@ -178,7 +197,7 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 			if first.ReportRevision == nil || *first.ReportRevision != 1 || downloads.Load() != 1 {
 				t.Fatalf("bad first report: %+v", first)
 			}
-			pull("unchanged", true)
+			unchanged := pull("unchanged", true)
 			if downloads.Load() != 1 {
 				t.Fatal("unchanged export was downloaded")
 			}
@@ -195,6 +214,7 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 				t.Fatalf("compressed source replay: %s %v", out.String(), err)
 			}
 			body.Store(&next)
+			verifyBillingReadDeferral(t, db, profile, unchanged, pull, &heads, &downloads)
 			for i, outcome := range []string{"object_changed", "invalid_export", "object_changed", "transport_failed"} {
 				mode.Store(int32(i + 1))
 				receipt := pull(outcome, false)
@@ -204,10 +224,37 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 				}
 			}
 			mode.Store(0)
-			second := pull("published", true)
+			pitrExec(t, db, `INSERT INTO cmp_billing_read_budgets(provider,method,min_interval_ms)
+				VALUES ($1,'*',30)`, test.vendor)
+			pitrExec(t, db, `INSERT INTO cmp_cloud_read_budgets(provider,remote_identity,api_class,min_interval_ms,next_at)
+				VALUES ($1,$2,'object-read',30,clock_timestamp()+interval '1 minute')`, test.vendor, test.remote)
+			headCount, downloadCount := heads.Load(), downloads.Load()
+			deferred := pull("deferred", false)
+			if heads.Load() != headCount || downloads.Load() != downloadCount || deferred.Observation != first.Observation {
+				t.Fatal("shared budget deferral sent an object request or changed the current report")
+			}
+			pitrExec(t, db, "UPDATE cmp_cloud_read_budgets SET next_at='-infinity' WHERE provider=$1", test.vendor)
+			pitrExec(t, db, "UPDATE cmp_billing_pull_jobs SET next_at=clock_timestamp() WHERE account_id=$1", scope.Account)
+			watchBudget.Store(true)
+			second := startBillingFixtureController(t, db, path, scope, transport)
+			watchBudget.Store(false)
 			if second.ReportRevision == nil || *second.ReportRevision != 2 {
 				t.Fatalf("new version not published: %+v", second)
 			}
+			var previous time.Time
+			for range 3 {
+				select {
+				case current := <-budgetSamples:
+					if !current.After(previous) {
+						t.Fatal("each HEAD and GET must advance the shared read budget")
+					}
+					previous = current
+				default:
+					t.Fatal("missing object read budget evidence")
+				}
+			}
+			pitrExec(t, db, "DELETE FROM cmp_billing_read_budgets WHERE provider=$1 AND method='*'", test.vendor)
+			pitrExec(t, db, "DELETE FROM cmp_cloud_read_budgets WHERE provider=$1", test.vendor)
 			body.Store(&baseline)
 			old := pull("historical", true)
 			if old.ReportRevision == nil || *old.ReportRevision != 1 {
@@ -230,6 +277,29 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 				t.Fatalf("damaged vendor archive passed replay: %v", err)
 			}
 		})
+	}
+}
+
+func verifyBillingReadDeferral(t *testing.T, db *sql.DB, profile billingservice.BillingPullProfile, prior billing.PullStatus,
+	pull func(string, bool) billing.PullStatus, heads, downloads *atomic.Int32,
+) {
+	t.Helper()
+	beforeHeads, beforeDownloads := heads.Load(), downloads.Load()
+	pitrExec(t, db, `INSERT INTO cmp_billing_read_budgets(provider,tenant_id,account_id,region,source,method,min_interval_ms,next_at)
+		SELECT $1,$2,$3,$4,$5,method,60000,clock_timestamp()+interval '5 minutes'
+		FROM unnest(ARRAY['head','get']) AS method`,
+		profile.Manifest.Provider, profile.Tenant, profile.Account, profile.Region, profile.Source)
+	for i, method := range []string{"head", "get"} {
+		got := pull("deferred", false)
+		if got.ReportRevision == nil || prior.ReportRevision == nil || *got.ReportRevision != *prior.ReportRevision ||
+			got.Observation != prior.Observation || got.Failures != prior.Failures || got.AttemptedAt == nil || prior.AttemptedAt == nil ||
+			!got.AttemptedAt.Equal(*prior.AttemptedAt) || !got.NextAt.After(time.Now().Add(4*time.Minute)) {
+			t.Fatalf("%s deferral changed the published report or failure state: %+v", method, got)
+		}
+		if heads.Load() != beforeHeads+int32(i) || downloads.Load() != beforeDownloads {
+			t.Fatalf("unbudgeted object request during %s deferral: HEAD=%d GET=%d", method, heads.Load(), downloads.Load())
+		}
+		pitrExec(t, db, "DELETE FROM cmp_billing_read_budgets WHERE provider=$1 AND method=$2", profile.Manifest.Provider, method)
 	}
 }
 

@@ -342,7 +342,7 @@ func (c *Client) attachAlibabaBackend(ctx context.Context, region string, target
 		return "", err
 	}
 	if response.Code != "" {
-		return "", cloudFailure(response.Code)
+		return "", c.codeFailure(response.Code)
 	}
 	if product == alibabaNLB && response.ServerGroupId != target.GroupID {
 		return "", invalidLoadBalancerBackend()

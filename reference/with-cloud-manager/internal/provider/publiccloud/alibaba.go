@@ -70,7 +70,7 @@ func (c *Client) alibabaIdentity(ctx context.Context) (string, error) {
 	}
 	err := c.alibaba(ctx, "sts.aliyuncs.com", "GetCallerIdentity", "2015-04-01", nil, &result)
 	if err == nil && result.Code != "" {
-		err = cloudFailure(result.Code)
+		err = c.codeFailure(result.Code)
 	}
 	return result.AccountID, err
 }
@@ -88,7 +88,7 @@ func (c *Client) alibabaInstances(ctx context.Context, region, cursor string) (p
 		return provider.Page{}, err
 	}
 	if result.Code != "" {
-		return provider.Page{}, cloudFailure(result.Code)
+		return provider.Page{}, c.codeFailure(result.Code)
 	}
 	if result.Instances.Instance == nil || len(result.Instances.Instance) > pageSize || (len(result.Instances.Instance) == 0 && result.NextToken != "") {
 		return provider.Page{}, &provider.Failure{Kind: provider.InvalidResponse}
@@ -166,7 +166,7 @@ func (c *Client) alibabaNetworking(ctx context.Context, scope provider.Scope, cu
 		return provider.Page{}, err
 	}
 	if result.Code != "" {
-		return provider.Page{}, cloudFailure(result.Code)
+		return provider.Page{}, c.codeFailure(result.Code)
 	}
 
 	rows := result.Vpcs.Vpc
@@ -221,7 +221,7 @@ func (c *Client) alibabaSecurityGroups(ctx context.Context, region, cursor strin
 		return provider.Page{}, err
 	}
 	if result.Code != "" {
-		return provider.Page{}, cloudFailure(result.Code)
+		return provider.Page{}, c.codeFailure(result.Code)
 	}
 	if result.RegionId != region {
 		return provider.Page{}, &provider.Failure{Kind: provider.Unauthorized}

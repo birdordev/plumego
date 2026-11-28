@@ -81,7 +81,7 @@ func (c *Client) orderAlibabaVolume(ctx context.Context, region string, order vo
 		return provider.LaunchReceipt{}, err
 	}
 	if result.Code != "" {
-		return provider.LaunchReceipt{}, cloudFailure(result.Code)
+		return provider.LaunchReceipt{}, c.codeFailure(result.Code)
 	}
 	if order.snapshot == "" && result.OrderId != "" {
 		return provider.LaunchReceipt{RequestID: result.RequestId}, &provider.Failure{Kind: provider.OutcomeUnknown}
@@ -124,7 +124,7 @@ func (c *Client) orderHuaweiVolume(ctx context.Context, region string, order vol
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Auth-Token", c.profile.IAMToken)
-	// EVS 要求 36 字符的 UUID 格式标识。
+	// EVS requires a 36-character UUID-format identifier.
 	req.Header.Set("X-Client-Token", huaweiLaunchToken(order.marker))
 	var result struct {
 		OrderID   string   `json:"order_id"`

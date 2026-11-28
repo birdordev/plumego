@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
@@ -18,27 +19,55 @@ import (
 	"with-cloud-manager/internal/provider/redfish"
 )
 
-func RunWorker(ctx context.Context, db *sql.DB, manifest, mode, tenant string) error {
-	store, err := ConfiguredOperationWorkerStore(db, mode, tenant)
+type WorkerConfig struct {
+	Profiles string
+	Mode     string
+	Tenant   string
+	Pool     string
+}
+
+func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
+	store, err := ConfiguredOperationWorkerStore(db, cfg)
 	if err != nil {
 		return err
 	}
-	if tenant != "" {
-		check, cancel := context.WithTimeout(ctx, time.Second)
-		var applied bool
-		err := db.QueryRowContext(check, `SELECT EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$1)`, operations.WorkerTenantMigration).Scan(&applied)
-		cancel()
-		if err != nil || !applied {
-			return errors.New("tenant worker indexes are unavailable; run cloud-manager migrate")
-		}
+	check, cancel := context.WithTimeout(ctx, time.Second)
+	var rotationReady, tenantReady, poolReady, budgetReady, readBudgetReady bool
+	err = db.QueryRowContext(check, `SELECT
+		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($1,$2)),
+		$5='' OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$3),
+		$6 IN ('','all') OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$4),
+		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$7),
+		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($8,$9))`,
+		operations.WorkerRotationMigration, operations.AccountCooldownMigration, operations.WorkerTenantMigration, operations.WorkerPoolsMigration,
+		cfg.Tenant, cfg.Pool, operations.DispatchBudgetMigration, operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration).
+		Scan(&rotationReady, &tenantReady, &poolReady, &budgetReady, &readBudgetReady)
+	cancel()
+	if err != nil || !rotationReady {
+		return errors.New("operation worker rotation schema is unavailable; run cloud-manager migrate")
+	}
+	if !tenantReady {
+		return errors.New("tenant worker indexes are unavailable; run cloud-manager migrate")
+	}
+	if !poolReady {
+		return errors.New("operation worker pool schema is unavailable; run cloud-manager migrate")
+	}
+	if !budgetReady {
+		return errors.New("operation dispatch budget schema is unavailable; run cloud-manager migrate")
+	}
+	if !readBudgetReady {
+		return errors.New("operation read budget schema is unavailable; run cloud-manager migrate")
 	}
 	var profiles map[string]string
-	if err := LoadPrivateProfile(manifest, &profiles); err != nil {
+	if err := LoadPrivateProfile(cfg.Profiles, &profiles); err != nil {
 		return err
 	}
 	if len(profiles) == 0 {
 		return errors.New("worker needs a credential reference map")
 	}
+	store = store.WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
+		return ConnectPublicCloudOperatorWithReadBudget(ctx, binding, profiles[binding.CredentialRef], nil, beforeRead)
+	})
 	if err := store.RunWorkerWithWorkloadScale(ctx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 		return ConnectOperator(ctx, binding, profiles[binding.CredentialRef])
 	}, func(ctx context.Context, binding identity.CloudAccountBinding, region, cluster string) (provider.WorkloadScaler, error) {
@@ -49,12 +78,15 @@ func RunWorker(ctx context.Context, db *sql.DB, manifest, mode, tenant string) e
 	return nil
 }
 
-func ConfiguredOperationWorkerStore(db *sql.DB, mode, tenant string) (operations.Store, error) {
-	if tenant != "" && (!models.ValidRequestSegment(tenant) || strings.TrimSpace(tenant) != tenant) {
+func ConfiguredOperationWorkerStore(db *sql.DB, cfg WorkerConfig) (operations.Store, error) {
+	if cfg.Tenant != "" && (!models.ValidRequestSegment(cfg.Tenant) || strings.TrimSpace(cfg.Tenant) != cfg.Tenant) {
 		return operations.Store{}, errors.New("CLOUD_MANAGER_WORKER_TENANT must be a tenant ID")
 	}
-	store := operations.NewStore(db).WithWorkerTenant(tenant)
-	switch mode {
+	store, err := operations.NewStore(db).WithTenantRotation().WithWorkerTenant(cfg.Tenant).WithWorkerPool(cfg.Pool)
+	if err != nil {
+		return operations.Store{}, errors.New("CLOUD_MANAGER_WORKER_POOL must be all, short or long")
+	}
+	switch cfg.Mode {
 	case "", "dispatch":
 		return store, nil
 	case "observe-only":
@@ -108,6 +140,12 @@ func ConnectOperator(ctx context.Context, binding identity.CloudAccountBinding, 
 }
 
 func ConnectPublicCloudOperator(ctx context.Context, binding identity.CloudAccountBinding, path string, transport http.RoundTripper) (provider.InstanceOperator, error) {
+	return ConnectPublicCloudOperatorWithReadBudget(ctx, binding, path, transport, nil)
+}
+
+func ConnectPublicCloudOperatorWithReadBudget(ctx context.Context, binding identity.CloudAccountBinding, path string, transport http.RoundTripper,
+	beforeRead func(context.Context, bool) error,
+) (provider.InstanceOperator, error) {
 	var profile PublicCloudProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return nil, err
@@ -115,7 +153,7 @@ func ConnectPublicCloudOperator(ctx context.Context, binding identity.CloudAccou
 	if profile.Ref != binding.CredentialRef {
 		return nil, identity.ErrForbidden
 	}
-	client, err := publiccloud.Connect(ctx, binding.Provider, profile.Config, transport)
+	client, err := publiccloud.ConnectWithReadBudget(ctx, binding.Provider, profile.Config, transport, beforeRead)
 	if provider.IsFailure(err, provider.Unauthorized) {
 		return nil, identity.ErrForbidden
 	}

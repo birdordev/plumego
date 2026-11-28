@@ -1,0 +1,248 @@
+package commands
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/url"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/operations"
+)
+
+const maximumReleaseCases = 64
+
+type operationReleasePolicy struct {
+	From              time.Time              `json:"from"`
+	Until             time.Time              `json:"until"`
+	Revision          string                 `json:"revision"`
+	Environment       string                 `json:"environment"`
+	APIBase           string                 `json:"api_base"`
+	Tenant            string                 `json:"tenant"`
+	Project           string                 `json:"project"`
+	ReviewerPublicKey string                 `json:"reviewer_public_key"`
+	Cases             []operationReleaseCase `json:"cases"`
+	Capacity          *releaseCapacityPolicy `json:"capacity,omitempty"`
+	Version           int                    `json:"version"`
+}
+
+type operationReleaseCase struct {
+	Name           string `json:"name"`
+	Provider       string `json:"provider"`
+	Account        string `json:"account"`
+	Region         string `json:"region"`
+	Action         string `json:"action"`
+	ExpectedStatus string `json:"expected_status"`
+}
+
+func (c operationReleaseCase) scope() [4]string {
+	return [4]string{c.Provider, c.Account, c.Region, c.Action}
+}
+
+type signedOperationEvidence struct {
+	PolicySHA256 string                    `json:"policy_sha256"`
+	Cases        []operationEvidenceRecord `json:"cases"`
+	Capacity     *releaseCapacityArchive   `json:"capacity,omitempty"`
+	Version      int                       `json:"version"`
+}
+
+type operationEvidenceRecord struct {
+	Name               string                 `json:"name"`
+	Operation          string                 `json:"operation_id"`
+	AssetID            string                 `json:"asset_id,omitempty"`
+	ProviderRequestID  string                 `json:"provider_request_id,omitempty"`
+	ProviderAPIVersion string                 `json:"provider_api_version"`
+	LoadProfile        releaseArtifact        `json:"load_profile"`
+	RawResult          releaseArtifact        `json:"raw_result"`
+	Rollback           releaseArtifact        `json:"rollback"`
+	Failures           releaseFailureCounters `json:"failures"`
+}
+
+type releaseFailureCounters struct {
+	CrossTenantLeaks    *uint64 `json:"cross_tenant_leaks"`
+	UnintendedDeletions *uint64 `json:"unintended_deletions"`
+	AcceptedLost        *uint64 `json:"accepted_lost"`
+	DuplicateEffects    *uint64 `json:"duplicate_effects"`
+	StaleWriterSuccess  *uint64 `json:"stale_writer_success"`
+}
+
+type releaseCounter struct {
+	name  string
+	value *uint64
+}
+
+func (f releaseFailureCounters) counters() [5]releaseCounter {
+	return [5]releaseCounter{
+		{"cross_tenant_leaks", f.CrossTenantLeaks},
+		{"unintended_deletions", f.UnintendedDeletions},
+		{"accepted_lost", f.AcceptedLost},
+		{"duplicate_effects", f.DuplicateEffects},
+		{"stale_writer_success", f.StaleWriterSuccess},
+	}
+}
+
+func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project string) (operationReleasePolicy, ed25519.PublicKey, error) {
+	var policy operationReleasePolicy
+	invalid := errors.New("invalid operation release policy or scope")
+	if !decodeUniqueObject(data, &policy, true) || policy.Version != 1 || policy.Tenant != tenant || policy.Project != project ||
+		!releaseIdentifier(policy.Environment) || (!validReleaseHex(policy.Revision, 20) && !validReleaseHex(policy.Revision, 32)) ||
+		len(policy.Cases) == 0 || len(policy.Cases) > maximumReleaseCases {
+		return policy, nil, invalid
+	}
+	origin, err := projecthttp.BaseURL(policy.APIBase)
+	key, keyErr := hex.DecodeString(policy.ReviewerPublicKey)
+	if err != nil || strings.TrimSuffix(origin.String(), "/") != strings.TrimSuffix(base.String(), "/") ||
+		keyErr != nil || len(key) != ed25519.PublicKeySize {
+		return policy, nil, invalid
+	}
+	names := make(map[string]bool, len(policy.Cases))
+	scopes := make(map[[4]string]bool)
+	for _, c := range policy.Cases {
+		filter := operations.LatencyFilter{From: policy.From, Until: policy.Until,
+			BacklogFilter: operations.BacklogFilter{Account: c.Account, Region: c.Region}, Action: c.Action}
+		if names[c.Name] || !releaseIdentifier(c.Name) || !releaseIdentifier(c.Provider) || !filter.Valid() ||
+			c.Account == "" || c.Region == "" || c.Action == "" ||
+			(c.ExpectedStatus != "succeeded" && c.ExpectedStatus != "failed" && c.ExpectedStatus != "needs_review") {
+			return policy, nil, invalid
+		}
+		names[c.Name] = true
+		scopes[c.scope()] = scopes[c.scope()] || c.ExpectedStatus == "succeeded"
+	}
+	for _, positiveCase := range scopes {
+		if !positiveCase {
+			return policy, nil, errors.New("each release scope requires a successful operation case")
+		}
+	}
+	policy.From, policy.Until = policy.From.UTC(), policy.Until.UTC()
+	if policy.Capacity != nil && !policy.Capacity.valid(policy.From, policy.Until) {
+		return policy, nil, invalid
+	}
+	return policy, ed25519.PublicKey(key), nil
+}
+
+func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, digest string,
+	policy operationReleasePolicy) (map[string]operationEvidenceRecord, *releaseCapacityArchive, error) {
+	if !ed25519.Verify(key, data, signature) {
+		return nil, nil, errors.New("operation release evidence signature is invalid")
+	}
+	var bundle signedOperationEvidence
+	if !decodeUniqueObject(data, &bundle, true) || bundle.Version != 1 || bundle.PolicySHA256 != digest ||
+		len(bundle.Cases) != len(policy.Cases) || (bundle.Capacity == nil) != (policy.Capacity == nil) ||
+		(bundle.Capacity != nil && !bundle.Capacity.valid()) {
+		return nil, nil, errors.New("operation release evidence does not match the approved policy")
+	}
+	result := make(map[string]operationEvidenceRecord, len(bundle.Cases))
+	seenOperations := make(map[string]bool, len(bundle.Cases))
+	for _, entry := range bundle.Cases {
+		if _, exists := result[entry.Name]; exists || seenOperations[entry.Operation] || !entry.valid() {
+			return nil, nil, errors.New("invalid or duplicate operation release evidence record")
+		}
+		result[entry.Name], seenOperations[entry.Operation] = entry, true
+	}
+	for _, c := range policy.Cases {
+		if _, found := result[c.Name]; !found {
+			return nil, nil, errors.New("operation release evidence does not cover every approved case")
+		}
+	}
+	return result, bundle.Capacity, nil
+}
+
+func (r operationEvidenceRecord) valid() bool {
+	if !releaseIdentifier(r.Name) || !releaseIdentifier(r.Operation) || !releaseIdentifier(r.ProviderAPIVersion) ||
+		!validReleaseReceipt(r.AssetID) || !validReleaseReceipt(r.ProviderRequestID) ||
+		!r.LoadProfile.valid() || !r.RawResult.valid() || !r.Rollback.valid() || r.LoadProfile.Path == r.RawResult.Path ||
+		r.LoadProfile.Path == r.Rollback.Path || r.RawResult.Path == r.Rollback.Path {
+		return false
+	}
+	for _, counter := range r.Failures.counters() {
+		if counter.value == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func releaseIdentifier(value string) bool {
+	return len(value) <= 128 && models.ValidRequestSegment(value) && strings.IndexFunc(value, unicode.IsSpace) < 0
+}
+
+func validReleaseReceipt(value string) bool {
+	return len(value) <= 256 && strings.IndexFunc(value, unicode.IsControl) < 0
+}
+
+func validReleaseHex(value string, size int) bool {
+	if len(value) != size*2 {
+		return false
+	}
+	decoded, err := hex.DecodeString(value)
+	return err == nil && hex.EncodeToString(decoded) == value
+}
+
+func releaseSHA256(data []byte) string {
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
+}
+
+func decodeUniqueObject(data []byte, result any, strictFieldNames bool) bool {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || data[0] != '{' || !utf8.Valid(data) {
+		return false
+	}
+	shape := json.NewDecoder(bytes.NewReader(data))
+	if !uniqueJSONFields(shape, 0, strictFieldNames) {
+		return false
+	}
+	if _, err := shape.Token(); err != io.EOF {
+		return false
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(result) == nil
+}
+
+func uniqueJSONFields(decoder *json.Decoder, depth int, strictFieldNames bool) bool {
+	token, err := decoder.Token()
+	if err != nil || depth > 32 {
+		return false
+	}
+	if token != json.Delim('{') && token != json.Delim('[') {
+		return true
+	}
+	var keys map[string]bool
+	if token == json.Delim('{') {
+		keys = make(map[string]bool)
+	}
+	for decoder.More() {
+		if keys != nil {
+			field, err := decoder.Token()
+			name, ok := field.(string)
+			if err != nil || !ok {
+				return false
+			}
+			if strictFieldNames {
+				name = strings.ToLower(name)
+				if strings.IndexFunc(name, func(r rune) bool { return r > unicode.MaxASCII }) >= 0 {
+					return false
+				}
+			}
+			if keys[name] {
+				return false
+			}
+			keys[name] = true
+		}
+		if !uniqueJSONFields(decoder, depth+1, strictFieldNames) {
+			return false
+		}
+	}
+	_, err = decoder.Token()
+	return err == nil
+}

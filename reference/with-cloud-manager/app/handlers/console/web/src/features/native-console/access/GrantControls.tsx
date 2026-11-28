@@ -1,6 +1,7 @@
 import { useDetailAction } from '../../../shared/detail/useDetailAction'
 import type { Session } from '../../session/store'
 import { grantsCollection } from '../grants/collection'
+import { isVNCInstance } from '../labels'
 import type { GrantDetail } from './schema'
 import { decideGrant, revokeGrant } from './api'
 import { SerialActivationForm } from './SerialActivationForm'
@@ -11,8 +12,9 @@ export function GrantControls({ item, target, stamp, session, reload }: Props) {
   const { busy, run } = useDetailAction(stamp)
   const own = item.requester === session?.profile.principal
   const role = session?.project.role
-  const revocable = ['awaiting_approval', 'approved'].includes(item.status) || (item.provider === 'openstack' && item.status === 'in_use')
-  const novnc = own && item.status === 'approved' && item.provider === 'openstack' && session?.profile.native_console
+  const supportsVNC = isVNCInstance(item.provider, item.asset_id)
+  const revocable = ['awaiting_approval', 'approved'].includes(item.status) || (supportsVNC && item.status === 'in_use')
+  const novnc = own && item.status === 'approved' && supportsVNC && session?.profile.native_console
   const serial = own && item.status === 'approved' && item.provider === 'aws-ec2' && session?.profile.native_serial_console
 
   function update(decision: 'approve' | 'reject' | 'revoke') {

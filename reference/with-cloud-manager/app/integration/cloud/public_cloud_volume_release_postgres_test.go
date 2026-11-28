@@ -171,6 +171,7 @@ func testPublicCloudVolumeRelease(t *testing.T, f *volumeReleaseFixture, snapsho
 		t.Fatal(err)
 	}
 	approve(op)
+	elapseOperationCooldown(t, db, op.ID)
 	review := wait(op, "needs_review")
 	var absences int
 	if err := db.QueryRowContext(ctx, "SELECT absence_observations FROM cmp_network_intents WHERE operation_id=$1", op.ID).Scan(&absences); err != nil ||

@@ -206,7 +206,7 @@ func startWorkloadScaleWorker(t *testing.T, db *sql.DB, manifest string) func() 
 	t.Helper()
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- cloud.RunWorker(ctx, db, manifest, "", "") }()
+	go func() { done <- cloud.RunWorker(ctx, db, cloud.WorkerConfig{Profiles: manifest, Pool: "long"}) }()
 	return func() {
 		stop()
 		if err := <-done; err != nil {

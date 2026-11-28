@@ -41,7 +41,7 @@ func (c *Client) readAlibabaGroupRules(ctx context.Context, region, group, direc
 		return alibabaRulePage{}, err
 	}
 	if result.Code != "" {
-		return alibabaRulePage{}, cloudFailure(result.Code)
+		return alibabaRulePage{}, c.codeFailure(result.Code)
 	}
 	if result.RegionId != region || result.SecurityGroupId != group {
 		return alibabaRulePage{}, &provider.Failure{Kind: provider.Unauthorized}

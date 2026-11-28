@@ -144,7 +144,7 @@ func RunGovernanceClient(ctx context.Context, args []string, address, token stri
 		if len(args) != 3 {
 			return usage
 		}
-		return runAssetCapacityClient(ctx, project, args[1], args[2], token, input, output, transport)
+		return runAssetCapacityClient(ctx, base, project, args[1], args[2], token, input, output, transport)
 	default:
 		return usage
 	}

@@ -15,7 +15,7 @@ func (c *Client) createAlibabaGroup(ctx context.Context, region string, spec pro
 		return provider.LaunchReceipt{}, err
 	}
 	if response.Code != "" {
-		return provider.LaunchReceipt{}, cloudFailure(response.Code)
+		return provider.LaunchReceipt{}, c.codeFailure(response.Code)
 	}
 	return creationReceipt([]string{response.SecurityGroupId}, response.RequestId, "sg-")
 }
@@ -51,7 +51,7 @@ func (c *Client) readAlibabaGroup(ctx context.Context, region, vpc, id, marker s
 		return alibabaGroupObservation{}, err
 	}
 	if result.Code != "" {
-		return alibabaGroupObservation{}, cloudFailure(result.Code)
+		return alibabaGroupObservation{}, c.codeFailure(result.Code)
 	}
 	if result.RegionId != region {
 		return alibabaGroupObservation{}, &provider.Failure{Kind: provider.Unauthorized}
@@ -97,7 +97,7 @@ func (c *Client) checkAlibabaGroupIsolation(ctx context.Context, region, group s
 		return err
 	}
 	if result.Code != "" {
-		return cloudFailure(result.Code)
+		return c.codeFailure(result.Code)
 	}
 	if result.RegionId != region || result.SecurityGroupId != group || result.VpcId != spec.ParentID {
 		return &provider.Failure{Kind: provider.Unauthorized}

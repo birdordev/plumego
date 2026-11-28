@@ -36,6 +36,7 @@ type ConsoleConfig struct {
 	NativeConnect            nativeConnector
 	NativeSerial             nativeSerialConnector
 	NativeTransport          http.RoundTripper
+	nativeVNCCheck           func(identity.CloudAccountBinding, string) error
 	nativeStopped            <-chan struct{}
 }
 

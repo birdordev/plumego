@@ -10,7 +10,7 @@ import (
 )
 
 func prepareScheduledBucketSetting(ctx context.Context, db *sql.DB, task controller.Task, path string, transport http.RoundTripper) (controller.Publish, error) {
-	client, err := connectScheduledPublicCloud(ctx, db, task, path, transport)
+	client, err := connectScheduledPublicCloud(ctx, db, task, path, transport, &scheduledReadBudget{store: controller.NewStore(db), task: task})
 	if err != nil {
 		return nil, err
 	}

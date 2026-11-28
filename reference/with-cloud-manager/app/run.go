@@ -83,6 +83,9 @@ func Run(parent context.Context, args []string) (retErr error) {
 			retErr = errors.Join(retErr, errors.New("closing storage connection failed"))
 		}
 	}()
+	if err := configureDatabasePool(db, args[0], os.Getenv("CLOUD_MANAGER_DB_MAX_OPEN_CONNS")); err != nil {
+		return err
+	}
 	if strings.HasPrefix(args[0], "event-") {
 		return events.RunEventCommand(parent, db, args, os.Getenv("CLOUD_MANAGER_EVENT_PROFILES"), os.Stdin, os.Stdout)
 	}
@@ -102,15 +105,15 @@ func Run(parent context.Context, args []string) (retErr error) {
 		return cloud.RunPublicCloud(parent, db, args, name, os.Getenv(variable), nil)
 	}
 	if args[0] == "worker" {
-		return cloud.RunWorker(parent, db, os.Getenv("CLOUD_MANAGER_WORKER_PROFILES"),
-			os.Getenv("CLOUD_MANAGER_WORKER_MODE"), os.Getenv("CLOUD_MANAGER_WORKER_TENANT"))
+		return cloud.RunWorker(parent, db, cloud.WorkerConfig{
+			Profiles: os.Getenv("CLOUD_MANAGER_WORKER_PROFILES"),
+			Mode:     os.Getenv("CLOUD_MANAGER_WORKER_MODE"),
+			Tenant:   os.Getenv("CLOUD_MANAGER_WORKER_TENANT"),
+			Pool:     os.Getenv("CLOUD_MANAGER_WORKER_POOL"),
+		})
 	}
 	if args[0] == "controller" || args[0] == "workload-controller" {
 		watchOnly := args[0] == "workload-controller"
-		if watchOnly {
-			db.SetMaxOpenConns(8)
-			db.SetMaxIdleConns(4)
-		}
 		var dispatchLog io.Writer
 		if !watchOnly && os.Getenv("CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG") == "1" {
 			dispatchLog = os.Stdout
@@ -118,18 +121,12 @@ func Run(parent context.Context, args []string) (retErr error) {
 		return cloud.RunController(parent, db, os.Getenv("CLOUD_MANAGER_CONTROLLER_PROFILES"), watchOnly, dispatchLog)
 	}
 	if strings.HasPrefix(args[0], "billing-pull") {
-		db.SetMaxOpenConns(4)
-		db.SetMaxIdleConns(2)
 		return billingservice.RunBillingPull(parent, db, args, os.Getenv(billingservice.BillingPullProfiles), os.Stdout, nil)
 	}
 	if args[0] == "idle-controller" || args[0] == "idle-schedule" {
-		db.SetMaxOpenConns(4)
-		db.SetMaxIdleConns(2)
 		return cloud.RunIdleCommand(parent, db, args, os.Getenv("CLOUD_MANAGER_IDLE_PROFILES"), nil)
 	}
 	if args[0] == "kvm-evacuation-controller" {
-		db.SetMaxOpenConns(2)
-		db.SetMaxIdleConns(2)
 		if err := kvm.NewStore(db).RunEvacuationController(parent); err != nil {
 			return errors.New("KVM evacuation controller storage unavailable")
 		}
@@ -194,6 +191,15 @@ func MigrateCloudManager(parent context.Context, db *sql.DB) error {
 		return errors.New("tenant worker index migration interrupted")
 	case err != nil:
 		return errors.New("tenant worker index migration failed")
+	}
+	err = operations.MigrateLatencyCohortIndex(indexCtx, db)
+	switch {
+	case errors.Is(err, operations.ErrLatencyCohortIndexConflict):
+		return operations.ErrLatencyCohortIndexConflict
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return errors.New("operation latency cohort index migration interrupted")
+	case err != nil:
+		return errors.New("operation latency cohort index migration failed")
 	default:
 		return nil
 	}

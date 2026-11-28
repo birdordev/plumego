@@ -252,7 +252,7 @@ func (c *Client) readAlibabaBackendMember(ctx context.Context, region string, ta
 			return "", err
 		}
 		if result.Code != "" {
-			return "", cloudFailure(result.Code)
+			return "", c.codeFailure(result.Code)
 		}
 		if action == alibabaMemberDetach && product == alibabaNLB && result.ServerGroupId != target.GroupID {
 			return "", invalidLoadBalancerBackend()

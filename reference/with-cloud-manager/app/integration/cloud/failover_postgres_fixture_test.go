@@ -40,12 +40,7 @@ func startCloudFailoverStandby(t *testing.T, primary, standby pitrCluster, sourc
 
 func cloudFailoverWriter(t *testing.T, first, standby pitrCluster) *sql.DB {
 	t.Helper()
-	endpoint := failoverURL(t, first)
-	query := endpoint.Query()
-	query.Set("host", first.socket+","+standby.socket)
-	query.Set("target_session_attrs", "read-write")
-	endpoint.RawQuery = query.Encode()
-	config, err := pgx.ParseConfig(endpoint.String())
+	config, err := pgx.ParseConfig(cloudFailoverDSN(t, first, standby))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +51,16 @@ func cloudFailoverWriter(t *testing.T, first, standby pitrCluster) *sql.DB {
 		}
 	})
 	return db
+}
+
+func cloudFailoverDSN(t *testing.T, first, standby pitrCluster) string {
+	t.Helper()
+	endpoint := failoverURL(t, first)
+	query := endpoint.Query()
+	query.Set("host", first.socket+","+standby.socket)
+	query.Set("target_session_attrs", "read-write")
+	endpoint.RawQuery = query.Encode()
+	return endpoint.String()
 }
 
 func failoverURL(t *testing.T, cluster pitrCluster) *url.URL {

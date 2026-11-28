@@ -20,12 +20,15 @@ func (c *Client) readObjectStorageXML(req *http.Request, dst any, limit int64, a
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
-		return cloudHTTPFailure(res)
+		return c.httpFailure(res)
 	}
 	return decodeObjectStorageXML(res.Body, dst, limit, allowEmpty)
 }
 
 func (c *Client) openObjectStorageXML(req *http.Request) (*http.Response, error) {
+	if err := c.checkReadBudget(req.Context()); err != nil {
+		return nil, err
+	}
 	req.Header.Set("Accept", "application/xml")
 	res, err := c.http.Do(req)
 	if err != nil {

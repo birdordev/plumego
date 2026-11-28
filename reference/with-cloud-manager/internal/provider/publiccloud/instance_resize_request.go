@@ -33,7 +33,7 @@ func (c *Client) resizeAlibabaInstance(ctx context.Context, region string, chang
 		return "", err
 	}
 	if response.Code != "" {
-		return "", cloudFailure(response.Code)
+		return "", c.codeFailure(response.Code)
 	}
 	return operationReceipt(response.RequestId)
 }

@@ -96,7 +96,7 @@ func alibabaLBConfigurationPages[T any](ctx context.Context, c *Client, region s
 			return nil, "", err
 		}
 		if result.Code != "" {
-			return nil, "", cloudFailure(result.Code)
+			return nil, "", c.codeFailure(result.Code)
 		}
 		return selectRows(result), result.NextToken, nil
 	})
@@ -259,7 +259,7 @@ func (c *Client) alibabaClassicLBConfiguration(ctx context.Context, region, id s
 		return provider.LoadBalancerConfiguration{}, err
 	}
 	if parent.Code != "" {
-		return provider.LoadBalancerConfiguration{}, cloudFailure(parent.Code)
+		return provider.LoadBalancerConfiguration{}, c.codeFailure(parent.Code)
 	}
 	if parent.LoadBalancerId != id || parent.RegionId != region {
 		return provider.LoadBalancerConfiguration{}, &provider.Failure{Kind: provider.InvalidResponse}
@@ -307,7 +307,7 @@ func (c *Client) alibabaClassicLBConfiguration(ctx context.Context, region, id s
 		return provider.LoadBalancerConfiguration{}, err
 	}
 	if result.Code != "" {
-		return provider.LoadBalancerConfiguration{}, cloudFailure(result.Code)
+		return provider.LoadBalancerConfiguration{}, c.codeFailure(result.Code)
 	}
 	if result.VServerGroups.VServerGroup == nil || len(result.VServerGroups.VServerGroup)+len(cfg.Listeners)+len(cfg.TargetGroups) > provider.MaxLoadBalancerComponents {
 		return provider.LoadBalancerConfiguration{}, &provider.Failure{Kind: provider.InvalidResponse}

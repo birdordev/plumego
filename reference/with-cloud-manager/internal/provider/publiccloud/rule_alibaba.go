@@ -28,7 +28,7 @@ func (c *Client) createAlibabaRule(ctx context.Context, region, group string, ru
 		return provider.LaunchReceipt{}, err
 	}
 	if result.Code != "" {
-		return provider.LaunchReceipt{}, cloudFailure(result.Code)
+		return provider.LaunchReceipt{}, c.codeFailure(result.Code)
 	}
 	return provider.LaunchReceipt{RequestID: result.RequestId}, nil
 }

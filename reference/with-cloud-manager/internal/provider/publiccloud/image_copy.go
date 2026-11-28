@@ -12,8 +12,12 @@ import (
 )
 
 func (c *Client) imageCopyTarget(source, destination provider.Scope, observer provider.ImageCopier, spec provider.ImageCopySpec, token string) (*Client, string, error) {
-	target, ok := observer.(*Client)
-	if !ok || target == nil || c.name != target.name || c.profile.AccountID != target.profile.AccountID ||
+	wrapped, ok := observer.(interface{ imageCopyClient() *Client })
+	if !ok {
+		return nil, "", &provider.Failure{Kind: provider.Unauthorized}
+	}
+	target := wrapped.imageCopyClient()
+	if target == nil || c.name != target.name || c.profile.AccountID != target.profile.AccountID ||
 		source.Region == destination.Region {
 		return nil, "", &provider.Failure{Kind: provider.Unauthorized}
 	}
@@ -34,6 +38,8 @@ func (c *Client) imageCopyTarget(source, destination provider.Scope, observer pr
 		destination.Region + "\x00" + spec.ImageID + "\x00" + spec.Name))
 	return target, marker, nil
 }
+
+func (c *Client) imageCopyClient() *Client { return c }
 
 func (c *Client) PrepareImageCopy(ctx context.Context, source, destination provider.Scope, observer provider.ImageCopier, spec provider.ImageCopySpec, token string) (func(context.Context) (provider.LaunchReceipt, error), error) {
 	target, marker, err := c.imageCopyTarget(source, destination, observer, spec, token)
@@ -93,7 +99,7 @@ func (c *Client) copyAlibabaImage(ctx context.Context, source, destination strin
 		return provider.LaunchReceipt{}, err
 	}
 	if result.Code != "" {
-		return provider.LaunchReceipt{}, cloudFailure(result.Code)
+		return provider.LaunchReceipt{}, c.codeFailure(result.Code)
 	}
 	return c.imageReceipt(result.ImageId, result.RequestId)
 }

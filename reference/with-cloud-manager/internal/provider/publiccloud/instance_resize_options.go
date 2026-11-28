@@ -117,7 +117,7 @@ func (c *Client) alibabaResizeTypes(ctx context.Context, region, id, zone string
 		return nil, err
 	}
 	if response.Code != "" {
-		return nil, cloudFailure(response.Code)
+		return nil, c.codeFailure(response.Code)
 	}
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
 	zones := response.AvailableZones.AvailableZone

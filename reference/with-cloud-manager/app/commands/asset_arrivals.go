@@ -73,7 +73,7 @@ schedule:
 	close(queue)
 	workers.Wait()
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return results, err
 	}
 	return results, nil
 }

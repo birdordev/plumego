@@ -18,15 +18,18 @@ import (
 )
 
 const SessionLimit = 5 * time.Minute
+const PriorityVNCGrantMigration = "0183_priority_cloud_console_grants"
 
 var (
-	ErrInvalid     = errors.New("invalid instance console request")
-	ErrConflict    = errors.New("console request conflicts with the existing request")
-	ErrStale       = errors.New("console grant is expired, unavailable or changed")
-	ErrUnsupported = errors.New("instance console is unavailable for this provider")
-	identifier     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
-	instanceID     = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
-	ec2InstanceID  = regexp.MustCompile(`^i-(?:[a-f0-9]{8}|[a-f0-9]{17})$`)
+	ErrInvalid        = errors.New("invalid instance console request")
+	ErrConflict       = errors.New("console request conflicts with the existing request")
+	ErrStale          = errors.New("console grant is expired, unavailable or changed")
+	ErrUnsupported    = errors.New("instance console is unavailable for this provider")
+	identifier        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
+	instanceID        = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
+	ec2InstanceID     = regexp.MustCompile(`^i-(?:[a-f0-9]{8}|[a-f0-9]{17})$`)
+	tencentInstanceID = regexp.MustCompile(`^ins-[A-Za-z0-9]{1,124}$`)
+	alibabaInstanceID = regexp.MustCompile(`^i-[A-Za-z0-9]{1,126}$`)
 )
 
 type Grant struct {
@@ -73,7 +76,19 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, "0029_native_console"); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, "0030_aws_serial_console")
+	if err := dbschema.Apply(ctx, db, "0030_aws_serial_console"); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, PriorityVNCGrantMigration)
+}
+
+func SupportsVNC(name string) bool {
+	switch name {
+	case "openstack", provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
+		return true
+	default:
+		return false
+	}
 }
 
 func authorize(ctx context.Context, tx *sql.Tx, token string, scope identity.Scope, permission identity.Permission) (identity.Scope, error) {
@@ -188,9 +203,10 @@ func (s Store) List(ctx context.Context, token string, scope identity.Scope, aft
 	return page, nil
 }
 
-func (s Store) Request(ctx context.Context, token string, scope identity.Scope, key string, assetRevision int64, req Request) (Grant, error) {
+func (s Store) Request(ctx context.Context, token string, scope identity.Scope, key string, assetRevision, credentialRevision int64, req Request) (Grant, error) {
 	if !identifier.MatchString(key) || !identifier.MatchString(req.Account) || !identifier.MatchString(req.Region) ||
-		(!instanceID.MatchString(req.AssetID) && !ec2InstanceID.MatchString(req.AssetID)) || assetRevision < 1 ||
+		(!instanceID.MatchString(req.AssetID) && !tencentInstanceID.MatchString(req.AssetID) && !alibabaInstanceID.MatchString(req.AssetID)) ||
+		assetRevision < 1 ||
 		(req.Purpose != "troubleshoot" && req.Purpose != "maintenance" && req.Purpose != "incident") {
 		return Grant{}, ErrInvalid
 	}
@@ -208,7 +224,7 @@ func (s Store) Request(ctx context.Context, token string, scope identity.Scope, 
 		if err != nil {
 			return err
 		}
-		if target.OwnershipRevision != assetRevision {
+		if target.OwnershipRevision != assetRevision || (credentialRevision != 0 && target.CredentialRevision != credentialRevision) {
 			return ErrStale
 		}
 		err = scanGrant(tx.QueryRowContext(ctx, `INSERT INTO cmp_instance_console_grants
@@ -242,24 +258,30 @@ func (s Store) Request(ctx context.Context, token string, scope identity.Scope, 
 }
 
 func grantKeyHash(ctx context.Context, providerName string, req Request) ([]byte, error) {
-	switch providerName {
-	case "openstack":
+	if SupportsVNC(providerName) {
 		if _, ok := identity.BrowserSessionFromContext(ctx); !ok {
 			return nil, identity.ErrForbidden
 		}
-		if !instanceID.MatchString(req.AssetID) || req.SSHPublicKey != "" {
+		id := instanceID
+		switch providerName {
+		case provider.TencentCVM:
+			id = tencentInstanceID
+		case provider.AlibabaECS:
+			id = alibabaInstanceID
+		}
+		if !id.MatchString(req.AssetID) || req.SSHPublicKey != "" {
 			return nil, ErrInvalid
 		}
 		return nil, nil
-	case "aws-ec2":
+	}
+	if providerName == "aws-ec2" {
 		_, keyHash, err := provider.NormalizeSerialPublicKey(req.SSHPublicKey)
 		if err != nil || !ec2InstanceID.MatchString(req.AssetID) {
 			return nil, ErrInvalid
 		}
 		return keyHash[:], nil
-	default:
-		return nil, ErrUnsupported
 	}
+	return nil, ErrUnsupported
 }
 
 func (s Store) Decide(ctx context.Context, token string, scope identity.Scope, id string, revision int64, decision string) (Grant, error) {
@@ -331,7 +353,7 @@ func (s Store) Revoke(ctx context.Context, token string, scope identity.Scope, i
 			return ErrStale
 		}
 		err = scanGrant(tx.QueryRowContext(ctx, `UPDATE cmp_instance_console_grants SET status='revoked',revision=revision+1,actor_id=$2
-			WHERE grant_id=$1::uuid AND (status IN ('awaiting_approval','approved') OR (provider='openstack' AND status='in_use'))
+			WHERE grant_id=$1::uuid AND (status IN ('awaiting_approval','approved') OR (ssh_key_hash IS NULL AND status='in_use'))
 			AND expires_at>statement_timestamp()
 			RETURNING `+grantFields, id, actor.Principal), &grant)
 		if errors.Is(err, sql.ErrNoRows) {

@@ -86,7 +86,7 @@ func (c *Client) deleteAlibabaInstance(ctx context.Context, region, id string) (
 		return "", err
 	}
 	if response.Code != "" {
-		return "", cloudFailure(response.Code)
+		return "", c.codeFailure(response.Code)
 	}
 	return operationReceipt(response.RequestId)
 }

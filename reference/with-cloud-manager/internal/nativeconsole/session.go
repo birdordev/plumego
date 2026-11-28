@@ -18,12 +18,12 @@ type Session struct {
 }
 
 type sessionAccess struct {
-	token, provider, status string
-	lock                    bool
+	token, status string
+	vnc, lock     bool
 }
 
 func sessionRecord(ctx context.Context, tx *sql.Tx, scope identity.Scope, id string, access sessionAccess) (record, error) {
-	if access.provider == "openstack" {
+	if access.vnc {
 		if _, ok := identity.BrowserSessionFromContext(ctx); !ok {
 			return record{}, identity.ErrForbidden
 		}
@@ -39,7 +39,11 @@ func sessionRecord(ctx context.Context, tx *sql.Tx, scope identity.Scope, id str
 	if rec.Requester != actor.Principal {
 		return record{}, identity.ErrForbidden
 	}
-	if rec.Provider != access.provider || rec.Status != access.status {
+	providerAllowed := rec.Provider == "aws-ec2"
+	if access.vnc {
+		providerAllowed = SupportsVNC(rec.Provider)
+	}
+	if !providerAllowed || rec.Status != access.status {
 		return record{}, ErrStale
 	}
 	if _, err := validateTarget(ctx, tx, actor, rec, access.lock); err != nil {
@@ -58,14 +62,14 @@ func sessionRecord(ctx context.Context, tx *sql.Tx, scope identity.Scope, id str
 }
 
 func (s Store) Claim(ctx context.Context, scope identity.Scope, id string) (Session, error) {
-	return s.claim(ctx, scope, id, sessionAccess{provider: "openstack", status: "approved", lock: true}, 0, nil)
+	return s.claim(ctx, scope, id, sessionAccess{vnc: true, status: "approved", lock: true}, 0, nil)
 }
 
 func (s Store) ClaimSerial(ctx context.Context, token string, scope identity.Scope, id string, revision int64, hash [32]byte) (Session, error) {
 	if revision < 1 {
 		return Session{}, ErrInvalid
 	}
-	return s.claim(ctx, scope, id, sessionAccess{token: token, provider: "aws-ec2", status: "approved", lock: true}, revision, hash[:])
+	return s.claim(ctx, scope, id, sessionAccess{token: token, status: "approved", lock: true}, revision, hash[:])
 }
 
 func (s Store) claim(ctx context.Context, scope identity.Scope, id string, access sessionAccess, revision int64, keyHash []byte) (Session, error) {
@@ -84,12 +88,9 @@ func (s Store) claim(ctx context.Context, scope identity.Scope, id string, acces
 		if subtle.ConstantTimeCompare(keyHash, rec.keyHash) != 1 {
 			return identity.ErrForbidden
 		}
-		session.Binding, err = identity.NewStore(tx).CloudAccountBinding(ctx, scope.Tenant, rec.Account)
+		session.Binding, err = grantBinding(ctx, tx, scope, rec)
 		if err != nil {
 			return err
-		}
-		if session.Binding.Revision != rec.credentialRevision || session.Binding.Mode != "write_enabled" {
-			return ErrStale
 		}
 		err = scanGrant(tx.QueryRowContext(ctx, `UPDATE cmp_instance_console_grants
 			SET status='in_use',revision=revision+1,actor_id=requester_id,expires_at=statement_timestamp()+interval '5 minutes'
@@ -105,12 +106,20 @@ func (s Store) claim(ctx context.Context, scope identity.Scope, id string, acces
 	return session, nil
 }
 
+func grantBinding(ctx context.Context, tx *sql.Tx, scope identity.Scope, rec record) (identity.CloudAccountBinding, error) {
+	binding, err := identity.NewStore(tx).CloudAccountBinding(ctx, scope.Tenant, rec.Account)
+	if err == nil && (binding.Revision != rec.credentialRevision || binding.Mode != "write_enabled") {
+		return identity.CloudAccountBinding{}, ErrStale
+	}
+	return binding, err
+}
+
 func (s Store) Check(ctx context.Context, scope identity.Scope, id string) error {
-	return s.check(ctx, scope, id, sessionAccess{provider: "openstack", status: "in_use"})
+	return s.check(ctx, scope, id, sessionAccess{vnc: true, status: "in_use"})
 }
 
 func (s Store) CheckSerial(ctx context.Context, token string, scope identity.Scope, id string) error {
-	return s.check(ctx, scope, id, sessionAccess{token: token, provider: "aws-ec2", status: "in_use"})
+	return s.check(ctx, scope, id, sessionAccess{token: token, status: "in_use"})
 }
 
 func (s Store) check(ctx context.Context, scope identity.Scope, id string, access sessionAccess) error {
@@ -129,13 +138,13 @@ func (s Store) Finish(ctx context.Context, scope identity.Scope, id string, conn
 		status = "closed"
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE cmp_instance_console_grants SET status=$4,revision=revision+1,actor_id=NULL
-		WHERE (tenant_id,project_id,grant_id)=($1,$2,$3::uuid) AND provider='openstack' AND status='in_use'`, scope.Tenant, scope.Project, id, status)
+		WHERE (tenant_id,project_id,grant_id)=($1,$2,$3::uuid) AND ssh_key_hash IS NULL AND status='in_use'`, scope.Tenant, scope.Project, id, status)
 	return err
 }
 
 func (s Store) FinishSerial(ctx context.Context, scope identity.Scope, id string, receipt provider.SerialReceipt, uncertain bool) (Grant, error) {
 	status := "failed"
-	// 只有厂商明确接收公钥的收据才能进入 key_sent。
+	// Only a receipt where the vendor explicitly accepted the public key enters key_sent.
 	if receipt.RequestID != "" {
 		status = "key_sent"
 	} else if uncertain {

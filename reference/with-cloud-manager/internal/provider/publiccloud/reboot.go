@@ -3,6 +3,7 @@ package publiccloud
 import (
 	"context"
 	"net/url"
+	"time"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -18,6 +19,14 @@ func (c *Client) InstanceOperator() provider.InstanceOperator {
 	default:
 		return c
 	}
+}
+
+// WithThrottleObserver returns a client that only notifies throttling within this operation,
+// keeping the vendor capability interface intact.
+func (c *Client) WithThrottleObserver(observe func(time.Duration)) provider.InstanceOperator {
+	operator := *c
+	operator.onThrottle = observe
+	return operator.InstanceOperator()
 }
 
 func (c rebootObserver) ObserveReboot(ctx context.Context, scope provider.Scope, id, receipt string) (provider.ActionResult, error) {

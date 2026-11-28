@@ -1,0 +1,165 @@
+package commands
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"with-cloud-manager/internal/operations"
+)
+
+type releaseCapacityPolicy struct {
+	From                    time.Time `json:"from"`
+	Until                   time.Time `json:"until"`
+	AssetWorkloadSHA256     string    `json:"asset_workload_sha256"`
+	AdmissionWorkloadSHA256 string    `json:"admission_workload_sha256"`
+}
+
+func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
+	window := operations.LatencyFilter{From: p.From, Until: p.Until}
+	return window.Valid() && p.Until.Sub(p.From) <= 600*time.Second && !p.From.Before(from) && !p.Until.After(until) &&
+		validReleaseHex(p.AssetWorkloadSHA256, 32) && validReleaseHex(p.AdmissionWorkloadSHA256, 32)
+}
+
+type releaseCapacityArchive struct {
+	AssetWorkload     releaseArtifact `json:"asset_workload"`
+	AssetReport       releaseArtifact `json:"asset_report"`
+	AdmissionWorkload releaseArtifact `json:"admission_workload"`
+	AdmissionReport   releaseArtifact `json:"admission_report"`
+}
+
+func (a releaseCapacityArchive) valid() bool {
+	seen := make(map[string]bool, 4)
+	for _, artifact := range []releaseArtifact{a.AssetWorkload, a.AssetReport, a.AdmissionWorkload, a.AdmissionReport} {
+		if !artifact.valid() || seen[artifact.Path] {
+			return false
+		}
+		seen[artifact.Path] = true
+	}
+	return true
+}
+
+type releaseCapacityResult struct {
+	From   time.Time                   `json:"from"`
+	Until  time.Time                   `json:"until"`
+	Cases  []releaseCapacityCaseResult `json:"cases,omitempty"`
+	Issues []string                    `json:"issues"`
+	Passed bool                        `json:"passed"`
+}
+
+type releaseCapacityCaseResult struct {
+	Name               string `json:"name"`
+	OperationIDsSHA256 string `json:"operation_ids_sha256"`
+	Accepted           int    `json:"accepted"`
+	Issue              string `json:"issue,omitempty"`
+}
+
+func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, project *url.URL, policy operationReleasePolicy,
+	files releaseCapacityArchive, records map[string]operationEvidenceRecord, token string, transport http.RoundTripper,
+) *releaseCapacityResult {
+	window := policy.Capacity
+	result := &releaseCapacityResult{From: window.From.UTC(), Until: window.Until.UTC(), Issues: []string{}}
+	assetData, assetInputOK := archive.readVerified(files.AssetWorkload)
+	admissionData, admissionInputOK := archive.readVerified(files.AdmissionWorkload)
+	assetJSON, assetReportOK := archive.readVerified(files.AssetReport)
+	admissionJSON, admissionReportOK := archive.readVerified(files.AdmissionReport)
+	if !assetInputOK || !admissionInputOK || !assetReportOK || !admissionReportOK {
+		result.Issues = append(result.Issues, "capacity_archive_unverified")
+		return result
+	}
+	assets, digest, err := ReadAssetCapacityManifest(bytes.NewReader(assetData), policy.Tenant, policy.Project)
+	if err != nil || digest != window.AssetWorkloadSHA256 || !validReleaseAssetWorkload(assets, *window) {
+		result.Issues = append(result.Issues, "asset_workload_mismatch")
+		return result
+	}
+	// Asset-operation evidence is only collected after the settle moment, so the capacity
+	// window end plus settle must fall strictly before the release window end; otherwise the
+	// ledger query's AsOf inevitably exceeds policy.Until even for valid evidence and the gate
+	// fails with the misleading asset_report_mismatch. Surface a specific issue code instead.
+	if !window.Until.Add(time.Duration(assets.Operations.SettleSeconds) * time.Second).Before(policy.Until) {
+		result.Issues = append(result.Issues, "capacity_settle_window_exceeds_release")
+		return result
+	}
+	admission, digest, err := readOperationAdmissionManifest(bytes.NewReader(admissionData), base, policy.Tenant, policy.Project)
+	if err != nil || digest != window.AdmissionWorkloadSHA256 || !admission.StartAt.Equal(window.From) ||
+		admission.DurationSeconds != assets.DurationSeconds {
+		result.Issues = append(result.Issues, "admission_workload_mismatch")
+		return result
+	}
+	if _, _, err := planOperationAdmission(admission, base, window.From, window.Until); err != nil {
+		result.Issues = append(result.Issues, "admission_workload_mismatch")
+		return result
+	}
+	saved, valid := releaseAssetReport(assetJSON, base, project, policy, assets)
+	if !valid {
+		result.Issues = append(result.Issues, "asset_report_mismatch")
+		return result
+	}
+	receipts, valid := releaseAdmissionIDs(admissionJSON, base, policy, admission)
+	if !valid {
+		result.Issues = append(result.Issues, "admission_report_mismatch")
+		return result
+	}
+	if !capacityCoversCases(policy.Cases, records, saved.Cases, receipts) {
+		result.Issues = append(result.Issues, "capacity_scope_mismatch")
+		return result
+	}
+	result.Passed = true
+	target := project.JoinPath("operation-latency")
+	gate := OperationLatencyGateManifest{Tenant: policy.Tenant, Project: policy.Project, From: saved.From, Until: saved.Until}
+	for _, resultCase := range saved.Cases {
+		cohort := resultCase.Case
+		ids := receipts[capacityCohortKey(cohort.Account, cohort.Region, cohort.Action)]
+		slices.Sort(ids)
+		check := releaseCapacityCaseResult{Name: cohort.Name, Accepted: len(ids), OperationIDsSHA256: releaseSHA256([]byte(strings.Join(ids, "\n")))}
+		query := cohort.Target(target, gate.From, gate.Until)
+		query.RawQuery += "&operation_ids_sha256=true"
+		var current operations.LatencyReport
+		switch {
+		case !readReleaseAPI(ctx, query, token, transport, &current) || !matchesOperationLatencyCase(current, gate, cohort) || current.AsOf.Before(saved.SettledAfter):
+			check.Issue = "capacity_ledger_unverified"
+		case resultCase.Observed.Accepted != int64(len(ids)) || current.Summary.Accepted != int64(len(ids)) || current.OperationIDsSHA256 != check.OperationIDsSHA256:
+			check.Issue = "capacity_operation_set_mismatch"
+		case len(latencyGateIssues(cohort, current.Summary)) != 0:
+			check.Issue = "capacity_ledger_threshold_failed"
+		}
+		result.Cases = append(result.Cases, check)
+		result.Passed = result.Passed && check.Issue == ""
+	}
+	return result
+}
+
+func capacityCohortKey(account, region, action string) [3]string {
+	return [3]string{account, region, action}
+}
+
+func capacityCoversCases(policy []operationReleaseCase, records map[string]operationEvidenceRecord,
+	capacity []operationLatencyGateResult, receipts map[[3]string][]string,
+) bool {
+	if len(receipts) != len(capacity) {
+		return false
+	}
+	for _, entry := range capacity {
+		c := entry.Case
+		ids := receipts[capacityCohortKey(c.Account, c.Region, c.Action)]
+		if len(ids) == 0 {
+			return false
+		}
+		approved := slices.ContainsFunc(policy, func(p operationReleaseCase) bool {
+			return p.Provider == c.Provider && p.Account == c.Account && p.Region == c.Region && p.Action == c.Action &&
+				p.ExpectedStatus == "succeeded" && slices.Contains(ids, records[p.Name].Operation)
+		})
+		if !approved {
+			return false
+		}
+	}
+	return true
+}
+
+func matchesCapacityBase(archived string, wanted *url.URL) bool {
+	return strings.TrimSuffix(archived, "/") == strings.TrimSuffix(wanted.String(), "/")
+}

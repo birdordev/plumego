@@ -48,6 +48,18 @@ func ConfigureNativeConsole(cfg *ConsoleConfig, manifest string, stopped <-chan 
 		return errors.New("native console needs a credential reference map")
 	}
 	cfg.nativeStopped = stopped
+	cfg.nativeVNCCheck = func(binding identity.CloudAccountBinding, region string) error {
+		path := profiles[binding.CredentialRef]
+		if path == "" || !nativeconsole.SupportsVNC(binding.Provider) {
+			return nativeconsole.ErrUnsupported
+		}
+		if binding.Provider == openstack.Name {
+			_, err := readOpenStackConsoleProfile(path, binding)
+			return err
+		}
+		_, err := readPublicCloudConsoleProfile(path, binding, region)
+		return err
+	}
 	cfg.NativeSerial = func(ctx context.Context, session nativeconsole.Session, key string) (provider.SerialDispatch, error) {
 		binding := session.Binding
 		path := profiles[binding.CredentialRef]
@@ -74,15 +86,15 @@ func ConfigureNativeConsole(cfg *ConsoleConfig, manifest string, stopped <-chan 
 	cfg.NativeConnect = func(ctx context.Context, session nativeconsole.Session) (*url.URL, error) {
 		binding := session.Binding
 		path := profiles[binding.CredentialRef]
-		if path == "" || binding.Provider != openstack.Name {
+		if path == "" || !nativeconsole.SupportsVNC(binding.Provider) {
 			return nil, nativeconsole.ErrUnsupported
 		}
-		var profile cloud.OpenStackProfile
-		if err := cloud.LoadPrivateProfile(path, &profile); err != nil {
-			return nil, err
+		if binding.Provider != openstack.Name {
+			return connectPublicCloudConsole(ctx, path, session, cfg.NativeTransport)
 		}
-		if profile.Ref != binding.CredentialRef || profile.ConsoleProxyURL == "" {
-			return nil, identity.ErrForbidden
+		profile, err := readOpenStackConsoleProfile(path, binding)
+		if err != nil {
+			return nil, err
 		}
 		client, err := openstack.Connect(ctx, profile.Config, nil)
 		if err != nil {
@@ -107,7 +119,10 @@ func RegisterNativeConsole(app *core.App, cfg ConsoleConfig, store nativeconsole
 		app.Post(NativeRoute+"/:grant/revoke", h.endpoint(h.revoke)),
 	)
 	if cfg.NativeConnect != nil {
-		err = errors.Join(err, app.Get(NativeRoute+"/:grant/stream", http.HandlerFunc(h.stream)))
+		err = errors.Join(err,
+			app.Get(NativeRoute+"/availability", h.endpoint(h.availability)),
+			app.Get(NativeRoute+"/:grant/stream", http.HandlerFunc(h.stream)),
+		)
 	}
 	if cfg.NativeSerial != nil {
 		err = errors.Join(err, app.Post(NativeRoute+"/:grant/serial-key", h.timedEndpoint(20*time.Second, h.activateSerial)))
@@ -195,7 +210,16 @@ func (h nativeHTTP) request(ctx context.Context, w http.ResponseWriter, r *http.
 		writeNativeError(w, r, nativeconsole.ErrUnsupported, h.logger)
 		return
 	}
-	item, err := h.store.Request(ctx, token, scope, keys[0], match, input)
+	var credentialRevision int64
+	if input.SSHPublicKey == "" && h.cfg.nativeVNCCheck != nil {
+		target, err := h.checkVNCRequest(ctx, token, scope, input)
+		if err != nil {
+			writeNativeError(w, r, err, h.logger)
+			return
+		}
+		credentialRevision = target.Binding.Revision
+	}
+	item, err := h.store.Request(ctx, token, scope, keys[0], match, credentialRevision, input)
 	if err != nil {
 		writeNativeError(w, r, err, h.logger)
 		return
@@ -322,6 +346,17 @@ func (h nativeHTTP) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	scope, id := nativeScope(r), router.Param(r, "grant")
 	claimCtx, stop := context.WithTimeout(r.Context(), 3*time.Second)
+	if h.cfg.nativeVNCCheck != nil {
+		pending, err := h.store.VNCClaimTarget(claimCtx, scope, id)
+		if err == nil {
+			err = h.cfg.nativeVNCCheck(pending.Binding, pending.Region)
+		}
+		if err != nil {
+			stop()
+			writeNativeError(w, r, err, h.logger)
+			return
+		}
+	}
 	session, err := h.store.Claim(claimCtx, scope, id)
 	stop()
 	if err != nil {
@@ -380,7 +415,7 @@ func (h nativeHTTP) monitor(ctx context.Context, cancel context.CancelFunc, scop
 func (h nativeHTTP) proxy(target *url.URL, r *http.Request, connected *bool) *httputil.ReverseProxy {
 	key := r.Header.Get("Sec-WebSocket-Key")
 	protocol := r.Header.Get("Sec-WebSocket-Protocol") == "binary"
-	// RFC 6455 规定使用 SHA-1 计算 WebSocket 握手应答。
+	// RFC 6455 requires the WebSocket handshake answer to be computed with SHA-1.
 	challenge := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 	accept := base64.StdEncoding.EncodeToString(challenge[:])
 	return &httputil.ReverseProxy{

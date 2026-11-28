@@ -155,7 +155,7 @@ func (c *Client) renameAlibabaLoadBalancer(ctx context.Context, region string, t
 		return "", err
 	}
 	if result.Code != "" {
-		return "", cloudFailure(result.Code)
+		return "", c.codeFailure(result.Code)
 	}
 	if target.Product == "alibaba-nlb" {
 		return loadBalancerRenameReceipt(result.JobId)
@@ -171,7 +171,7 @@ func (c *Client) alibabaNLBJob(ctx context.Context, region, receipt string) (pro
 		return "", err
 	}
 	if result.Code != "" {
-		return "", cloudFailure(result.Code)
+		return "", c.codeFailure(result.Code)
 	}
 	return alibabaLoadBalancerJobStatus(result.Status)
 }

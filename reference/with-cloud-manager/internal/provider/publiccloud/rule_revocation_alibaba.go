@@ -46,7 +46,7 @@ func (c *Client) prepareAlibabaRuleRevocation(ctx context.Context, region string
 			return "", err
 		}
 		if result.Code != "" {
-			return result.RequestId, cloudFailure(result.Code)
+			return result.RequestId, c.codeFailure(result.Code)
 		}
 		return result.RequestId, nil
 	}, nil

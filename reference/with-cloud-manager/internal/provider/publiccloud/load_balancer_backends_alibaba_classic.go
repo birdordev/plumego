@@ -46,7 +46,7 @@ func (c *Client) alibabaClassicPrimarySecondary(ctx context.Context, region, par
 		return err
 	}
 	if result.Code != "" {
-		return cloudFailure(result.Code)
+		return c.codeFailure(result.Code)
 	}
 	groups := result.MasterSlaveServerGroups.MasterSlaveServerGroup
 	if groups == nil || len(cfg.Listeners)+len(cfg.TargetGroups)+len(groups) > provider.MaxLoadBalancerComponents {
@@ -101,7 +101,7 @@ func (c *Client) alibabaClassicPrimarySecondaryMembers(ctx context.Context, regi
 		return err
 	}
 	if result.Code != "" {
-		return cloudFailure(result.Code)
+		return c.codeFailure(result.Code)
 	}
 	members := result.MasterSlaveBackendServers.MasterSlaveBackendServer
 	legacy := result.MasterSlaveBackendServers.MasterSlaveBackendServers

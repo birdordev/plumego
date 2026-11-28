@@ -96,7 +96,7 @@ func (c *Client) findAlibabaImage(ctx context.Context, region, marker string) (p
 		return provider.Object{}, err
 	}
 	if result.Code != "" {
-		return provider.Object{}, cloudFailure(result.Code)
+		return provider.Object{}, c.codeFailure(result.Code)
 	}
 	if result.RegionId != region {
 		return provider.Object{}, &provider.Failure{Kind: provider.Unauthorized}
@@ -171,7 +171,7 @@ func (c *Client) findHuaweiImage(ctx context.Context, region, marker, id string)
 		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if id == "" && result.PageInfo.Next != "" {
-		// 无任务回执时须确认整段标记查询只匹配一张镜像。
+		// Without a task receipt, confirm the whole marker query matched only one image.
 		query.Set("marker", result.PageInfo.Next)
 		endpoint.RawQuery = query.Encode()
 		var next huaweiCreatedImagePage

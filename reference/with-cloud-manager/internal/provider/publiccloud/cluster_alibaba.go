@@ -43,7 +43,7 @@ func (c *Client) alibabaClusters(ctx context.Context, region string, offset int,
 		return nil, nil, err
 	}
 	if result.Code != "" {
-		return nil, nil, cloudFailure(result.Code)
+		return nil, nil, c.codeFailure(result.Code)
 	}
 	if result.Page.Number == nil || *result.Page.Number != number ||
 		result.Page.Size == nil || *result.Page.Size != ackClusterPageSize {

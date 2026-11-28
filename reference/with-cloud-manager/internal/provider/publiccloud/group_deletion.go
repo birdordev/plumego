@@ -127,7 +127,7 @@ func (c *Client) checkAlibabaGroupDependencies(ctx context.Context, region, id s
 		return err
 	}
 	if refs.Code != "" {
-		return cloudFailure(refs.Code)
+		return c.codeFailure(refs.Code)
 	}
 	rows := refs.SecurityGroupReferences.SecurityGroupReference
 	if len(rows) != 1 || rows[0].SecurityGroupId != id || rows[0].ReferencingSecurityGroups.ReferencingSecurityGroup == nil {
@@ -147,7 +147,7 @@ func (c *Client) checkAlibabaGroupDependencies(ctx context.Context, region, id s
 		return err
 	}
 	if instances.Code != "" {
-		return cloudFailure(instances.Code)
+		return c.codeFailure(instances.Code)
 	}
 	if err := requireNoGroupBindings(instances.Instances.Instance != nil, len(instances.Instances.Instance), instances.NextToken != ""); err != nil {
 		return err
@@ -162,7 +162,7 @@ func (c *Client) checkAlibabaGroupDependencies(ctx context.Context, region, id s
 		return err
 	}
 	if interfaces.Code != "" {
-		return cloudFailure(interfaces.Code)
+		return c.codeFailure(interfaces.Code)
 	}
 	enis := interfaces.NetworkInterfaceSets.NetworkInterfaceSet
 	return requireNoGroupBindings(enis != nil, len(enis), interfaces.NextToken != "")
@@ -254,7 +254,7 @@ func (c *Client) deleteSecurityGroup(ctx context.Context, region, id string) (st
 			return "", err
 		}
 		if result.Code != "" {
-			return "", cloudFailure(result.Code)
+			return "", c.codeFailure(result.Code)
 		}
 		return operationReceipt(result.RequestId)
 	default:

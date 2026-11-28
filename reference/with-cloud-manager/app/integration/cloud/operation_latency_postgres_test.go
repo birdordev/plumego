@@ -2,8 +2,10 @@ package cloudtest
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -64,12 +66,13 @@ func TestAcceptanceProjectOperationLatency(t *testing.T) {
 	get(strings.Replace(path, "/lab/", "/foreign/", 1)+window, token, http.StatusForbidden)
 	get(strings.Replace(path, "/compute/", "/hidden/", 1)+window, token, http.StatusForbidden)
 	for _, invalid := range []string{"", "?until=no-date", window + "&from=" + params.Get("from"), window + "&region=", window + "&limit=1",
+		window + "&operation_ids_sha256=1", window + "&operation_ids_sha256=true&operation_ids_sha256=false",
 		"?from=2026-01-01T00:00:00Z&until=2026-02-03T00:00:00Z", "?from=2026-01-01T00:00:00.000000001Z&until=2026-01-01T00:00:01Z"} {
 		get(path+invalid, token, http.StatusBadRequest)
 	}
 	report := read(path + window)
 	summary := report.Summary
-	if summary.Accepted != 9 || summary.Enqueued != 7 || summary.Succeeded != 5 || summary.Failed != 1 ||
+	if report.OperationIDsSHA256 != "" || summary.Accepted != 9 || summary.Enqueued != 7 || summary.Succeeded != 5 || summary.Failed != 1 ||
 		summary.NeedsReview != 1 || summary.Pending != 2 || len(report.Providers) != 3 {
 		t.Fatalf("incorrect complete cohort: %+v", report)
 	}
@@ -80,21 +83,23 @@ func TestAcceptanceProjectOperationLatency(t *testing.T) {
 		report.Providers[2].Provider != provider.TencentCVM || report.Providers[2].Convergence.Samples != 2 {
 		t.Fatalf("manual recovery or incomplete histories were included: %+v", report.Providers)
 	}
-	filtered := read(path + window + "&account=tc&region=latency-test&action=start")
-	if len(filtered.Providers) != 1 || filtered.Summary.Accepted != 2 || filtered.Summary.Succeeded != 2 {
+	filtered := read(path + window + "&account=tc&region=latency-test&action=start&operation_ids_sha256=true")
+	if len(filtered.Providers) != 1 || filtered.Summary.Accepted != 2 || filtered.Summary.Succeeded != 2 ||
+		filtered.OperationIDsSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("tc-one\ntc-two"))) {
 		t.Fatalf("filters did not constrain the cohort: %+v", filtered)
 	}
 	emptyPath := strings.Replace(path, "/compute/", "/empty/", 1)
-	if empty := read(emptyPath + window); empty.Summary != (operations.LatencyTotals{}) || len(empty.Providers) != 0 {
+	if empty := read(emptyPath + window + "&operation_ids_sha256=true"); empty.Summary != (operations.LatencyTotals{}) || len(empty.Providers) != 0 ||
+		empty.OperationIDsSHA256 != fmt.Sprintf("%x", sha256.Sum256(nil)) {
 		t.Fatalf("empty cohort returned fabricated timings: %+v", empty)
 	}
 	server := httptest.NewTLSServer(app)
 	defer server.Close()
 	var out bytes.Buffer
-	err = commands.RunOperationsClient(t.Context(), []string{"latency", "lab", "compute", "--from", params.Get("from"), "--until", params.Get("until"), "--action", "start"},
+	err = commands.RunOperationsClient(t.Context(), []string{"latency", "lab", "compute", "--from", params.Get("from"), "--until", params.Get("until"), "--action", "start", "--operation-ids-sha256"},
 		server.URL, token, nil, &out, server.Client().Transport)
 	var cli operations.LatencyReport
-	if err != nil || json.Unmarshal(out.Bytes(), &cli) != nil || cli.Summary.Accepted != 5 || cli.Summary.Convergence.Samples != 2 {
+	if err != nil || json.Unmarshal(out.Bytes(), &cli) != nil || cli.Summary.Accepted != 5 || cli.Summary.Convergence.Samples != 2 || cli.OperationIDsSHA256 == "" {
 		t.Fatalf("unexpected latency CLI response: %s, %v", &out, err)
 	}
 	if cli.Scope != (operations.LatencyScope{Tenant: "lab", Project: "compute", Action: "start"}) {

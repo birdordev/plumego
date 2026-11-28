@@ -63,7 +63,7 @@ func (c *Client) parseBucketEncryptionError(res *http.Response) (provider.Bucket
 		status, absent = http.StatusBadRequest, "NoSuchServerSideEncryptionRule"
 	}
 	if res.StatusCode != status {
-		return "", cloudHTTPFailure(res)
+		return "", c.httpFailure(res)
 	}
 	var result struct {
 		XMLName xml.Name `xml:"Error"`

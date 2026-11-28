@@ -238,7 +238,7 @@ func (c *Client) readAlibabaInstance(ctx context.Context, region, id string) (*a
 		return nil, err
 	}
 	if response.Code != "" {
-		return nil, cloudFailure(response.Code)
+		return nil, c.codeFailure(response.Code)
 	}
 	rows := response.Instances.Instance
 	if rows == nil || response.NextToken != "" || len(rows) > 1 {
@@ -342,7 +342,7 @@ func (c *Client) alibabaPower(ctx context.Context, region, id, action string) (s
 		return "", err
 	}
 	if response.Code != "" {
-		return "", cloudFailure(response.Code)
+		return "", c.codeFailure(response.Code)
 	}
 	return operationReceipt(response.RequestId)
 }

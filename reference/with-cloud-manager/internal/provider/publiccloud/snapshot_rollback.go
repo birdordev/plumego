@@ -119,7 +119,7 @@ func (c *Client) rollbackSnapshot(ctx context.Context, region string, target pro
 			return "", err
 		}
 		if result.Code != "" {
-			return "", cloudFailure(result.Code)
+			return "", c.codeFailure(result.Code)
 		}
 		return operationReceipt(result.RequestId)
 	default:

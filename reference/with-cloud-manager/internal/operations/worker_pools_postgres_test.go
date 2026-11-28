@@ -1,0 +1,155 @@
+package operations
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/birdordev/plumego/x/messaging/mq"
+	mqstore "github.com/birdordev/plumego/x/messaging/mq/store"
+
+	"with-cloud-manager/internal/dbtest"
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
+)
+
+func TestAcceptanceOperationWorkerPools(t *testing.T) {
+	ctx, db := t.Context(), dbtest.Open(t)
+	for _, migrate := range []func(context.Context, *sql.DB) error{
+		identity.Migrate, identity.MigrateAccounts, inventory.Migrate, Migrate, MigrateWorkerTenantIndexes,
+	} {
+		if err := migrate(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO cmp_tenants VALUES ('hot'),('quiet');
+		INSERT INTO cmp_projects SELECT tenant_id,'project' FROM cmp_tenants;
+		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
+			SELECT tenant_id,'operator','service','fixture','operator' FROM cmp_tenants;
+		INSERT INTO cmp_cloud_accounts (tenant_id,account_id,project_id,provider,credential_ref,remote_identity)
+			SELECT tenant_id,'account','project','tencent-cvm','fixture',tenant_id FROM cmp_tenants;
+		INSERT INTO cmp_inventory_scopes (tenant_id,account_id,region,kind,credential_revision,lease_until)
+			SELECT tenant_id,'account','region','instance',1,now() FROM cmp_tenants;`)
+	legacy := NewStore(db)
+	now, err := legacy.dbTime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := func(tenant, id, action string, count, priority int, available time.Time) {
+		t.Helper()
+		exec(`WITH assets AS (
+			INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
+				SELECT scope_id,$2||'-'||n,'fixture','running',1
+				FROM cmp_inventory_scopes CROSS JOIN generate_series(1,$4::integer) AS n WHERE tenant_id=$1
+				RETURNING scope_id,external_id
+		), operations AS (
+			INSERT INTO cmp_instance_operations(operation_id,tenant_id,project_id,principal_id,scope_id,external_id,
+				account_id,region,action,status,idempotency_key,request_hash,credential_revision,membership_revision,ownership_revision,created_at,updated_at)
+			SELECT external_id,$1,'project','operator',scope_id,external_id,'account','region',$3,'queued',external_id,
+				decode(repeat('00',32),'hex'),1,1,1,$6,$6 FROM assets RETURNING operation_id
+		)
+		INSERT INTO cmp_operation_tasks(id,topic,tenant_id,priority,status,attempts,max_attempts,available_at,created_at,updated_at)
+			SELECT operation_id,$7,$1,$5,'queued',0,8,$6,$6,$6 FROM operations`,
+			tenant, id, action, count, priority, available, topic)
+	}
+	seed("hot", "older-long", "delete", 1000, 100, now.Add(-time.Hour))
+	seed("hot", "short", "start", 1, 10, now)
+	seed("quiet", "quiet-short", "reboot", 2, 1, now)
+	pool := func(store Store, name string) Store {
+		t.Helper()
+		configured, err := store.WithWorkerPool(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return configured
+	}
+	short := pool(legacy, "short").WithTenantRotation()
+	long := pool(legacy.WithTenantRotation(), "long")
+	claim := func(store Store, at time.Time, consumer string) []mq.Task {
+		t.Helper()
+		tasks, err := store.reserveWorkerTask(ctx, mq.ReserveOptions{
+			Topics: []string{topic}, Limit: 1, Now: at, ConsumerID: consumer, Lease: time.Minute,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tasks
+	}
+	firstLong := claim(long, now, "long")
+	if len(firstLong) != 1 || firstLong[0].ID != "older-long-1" {
+		t.Fatalf("long pool reservation: %+v", firstLong)
+	}
+	if tasks := claim(short, now, "short"); len(tasks) != 1 || tasks[0].ID != "quiet-short-1" {
+		t.Fatalf("short pool lost quiet-tenant rotation: %+v", tasks)
+	}
+	hotShort := claim(short.WithWorkerTenant("hot"), now, "hot-short")
+	if len(hotShort) != 1 || hotShort[0].TenantID != "hot" || hotShort[0].ID != "short-1" {
+		t.Fatalf("dedicated short worker crossed scope: %+v", hotShort)
+	}
+	if tasks := claim(short.WithWorkerTenant("hot"), now, "hot-short-idle"); len(tasks) != 0 {
+		t.Fatalf("dedicated short worker crossed an active lease or pool: %+v", tasks)
+	}
+	observing := short.WithObservationOnly().WithWorkerTenant("hot")
+	if tasks := claim(observing, now.Add(time.Minute+time.Microsecond), "read-only"); len(tasks) != 0 {
+		t.Fatalf("observer reclaimed an undispatched operation: %+v", tasks)
+	}
+	exec(`UPDATE cmp_instance_operations SET status='observing' WHERE operation_id=$1`, hotShort[0].ID)
+	exec(`INSERT INTO cmp_operation_account_cooldowns(tenant_id,account_id,retry_at)
+		VALUES ('hot','account',statement_timestamp()+interval '1 minute')`)
+	if tasks := claim(observing, now.Add(time.Minute+time.Microsecond), "cooled"); len(tasks) != 0 {
+		t.Fatalf("observer ignored an active account cooldown: %+v", tasks)
+	}
+	exec(`DELETE FROM cmp_operation_account_cooldowns WHERE tenant_id='hot'`)
+	recovered := claim(observing, now.Add(time.Minute+time.Microsecond), "recovered")
+	if len(recovered) != 1 || recovered[0].ID != hotShort[0].ID || recovered[0].Attempts != 2 {
+		t.Fatalf("observer did not recover the matching lease: %+v", recovered)
+	}
+	if err := legacy.queue.Ack(ctx, hotShort[0].ID, hotShort[0].LeaseOwner, now); !errors.Is(err, mq.ErrLeaseLost) {
+		t.Fatalf("stale owner acknowledged a recovered task: %v", err)
+	}
+	if tasks := claim(legacy, now, "legacy"); len(tasks) != 1 || !strings.HasPrefix(tasks[0].ID, "older-long-") || tasks[0].ID == firstLong[0].ID {
+		t.Fatalf("unscoped worker could not continue draining the original queue: %+v", tasks)
+	}
+
+	seed("quiet", "expired-short", "stop", 1, 0, now)
+	seed("quiet", "expired-long", "delete", 1, 0, now)
+	exec(`UPDATE cmp_operation_tasks SET expires_at=$1 WHERE id IN ('expired-short-1','expired-long-1')`, now)
+	claim(short, now, "inline-expiry")
+	var expiredShort, expiredLong string
+	if err := db.QueryRowContext(ctx, `SELECT
+		(SELECT status FROM cmp_operation_tasks WHERE id='expired-short-1'),
+		(SELECT status FROM cmp_operation_tasks WHERE id='expired-long-1')`).Scan(&expiredShort, &expiredLong); err != nil {
+		t.Fatal(err)
+	}
+	if expiredShort != "expired" || expiredLong != "queued" {
+		t.Fatalf("inline expiration crossed pools: %s %s", expiredShort, expiredLong)
+	}
+	n, err := short.queue.ExpireBatch(ctx, mqstore.ExpirationOptions{Limit: 1, Now: now})
+	if err != nil || n != 0 {
+		t.Fatalf("short batch expiration touched long pool: %d %v", n, err)
+	}
+	n, err = long.queue.ExpireBatch(ctx, mqstore.ExpirationOptions{Limit: 1, Now: now})
+	if err != nil || n != 1 {
+		t.Fatalf("long batch expiration missed its task: %d %v", n, err)
+	}
+	seed("quiet", "future-short", "start", 1, 0, now.Add(time.Hour))
+	seed("quiet", "future-long", "delete", 1, 0, now.Add(2*time.Hour))
+	for _, tc := range []struct {
+		store Store
+		want  time.Time
+	}{{short, now.Add(time.Hour)}, {long, now.Add(2 * time.Hour)}} {
+		at, err := tc.store.queue.NextAvailable(ctx, []string{topic}, now.Add(10*time.Minute))
+		if err != nil || !at.Equal(tc.want) {
+			t.Fatalf("next available crossed pools: got %s %v, want %s", at, err, tc.want)
+		}
+	}
+}

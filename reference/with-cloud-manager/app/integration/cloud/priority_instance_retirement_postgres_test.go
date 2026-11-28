@@ -142,6 +142,7 @@ func testPriorityInstanceRetirement(t *testing.T, f *priorityRetirementFixture) 
 	waitRetirementRound(t, db, op.ID, 4, 0)
 	f.limited.Store(false)
 	f.badEvidence.Store(true)
+	elapseOperationCooldown(t, db, op.ID)
 	review := waitFixturePower(t, db, store, scope, retirementRequester, op.ID, "needs_review", true)
 	if review.ProviderRequestID != priorityRetirementReceipt || f.writes.Load() != 1 {
 		t.Fatal("invalid absence evidence lost the receipt or repeated dispatch")

@@ -1,0 +1,101 @@
+package commands
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"strings"
+	"unicode"
+)
+
+const maxReleaseArtifact = 16 << 20
+
+type releaseArtifact struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+func (a releaseArtifact) valid() bool {
+	return len(a.Path) <= 512 && a.Path != "." && fs.ValidPath(a.Path) && !strings.Contains(a.Path, "\\") &&
+		strings.IndexFunc(a.Path, unicode.IsControl) < 0 && validReleaseHex(a.SHA256, sha256.Size)
+}
+
+type releaseArchive struct {
+	root    *os.Root
+	digests map[string]string
+}
+
+func (a releaseArchive) verify(artifact releaseArtifact) bool {
+	digest, found := a.digests[artifact.Path]
+	if !found {
+		digest = a.hashFile(artifact.Path)
+		a.digests[artifact.Path] = digest
+	}
+	return digest == artifact.SHA256
+}
+
+func (a releaseArchive) hashFile(path string) string {
+	f, size := a.openFile(path)
+	if f == nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	hash := sha256.New()
+	n, err := io.Copy(hash, io.LimitReader(f, maxReleaseArtifact+1))
+	if err != nil || n != size {
+		return ""
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+func (a releaseArchive) readVerified(artifact releaseArtifact) ([]byte, bool) {
+	f, size := a.openFile(artifact.Path)
+	if f == nil {
+		return nil, false
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxReleaseArtifact+1))
+	return data, err == nil && int64(len(data)) == size && releaseSHA256(data) == artifact.SHA256
+}
+
+func (a releaseArchive) openFile(path string) (*os.File, int64) {
+	info, err := a.root.Lstat(path)
+	if err != nil || !validReleaseFile(info, maxReleaseArtifact) {
+		return nil, 0
+	}
+	f, err := a.root.Open(path)
+	if err != nil {
+		return nil, 0
+	}
+	opened, err := f.Stat()
+	if err != nil || !validReleaseFile(opened, maxReleaseArtifact) || !os.SameFile(info, opened) {
+		_ = f.Close()
+		return nil, 0
+	}
+	return f, opened.Size()
+}
+
+func readReleaseFile(path string, limit int64) ([]byte, error) {
+	invalid := errors.New("cannot read a bounded regular release file")
+	info, err := os.Stat(path)
+	if err != nil || !validReleaseFile(info, limit) {
+		return nil, invalid
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, invalid
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || len(data) == 0 || int64(len(data)) > limit {
+		return nil, invalid
+	}
+	return data, nil
+}
+
+func validReleaseFile(info fs.FileInfo, limit int64) bool {
+	return info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= limit
+}

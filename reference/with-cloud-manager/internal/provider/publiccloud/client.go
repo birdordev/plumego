@@ -92,12 +92,25 @@ type Config struct {
 }
 
 type Client struct {
+	onThrottle                  func(time.Duration)
+	beforeRead                  func(context.Context, bool) error
 	name, identity, projectName string
 	profile                     Config
 	http                        http.Client
 }
 
 func Connect(ctx context.Context, name string, profile Config, transport http.RoundTripper) (*Client, error) {
+	return connect(ctx, name, profile, transport, nil)
+}
+
+// ConnectWithReadBudget runs the process-assembled budget check before the adapter sends a request.
+func ConnectWithReadBudget(ctx context.Context, name string, profile Config, transport http.RoundTripper,
+	beforeRead func(context.Context, bool) error,
+) (*Client, error) {
+	return connect(ctx, name, profile, transport, beforeRead)
+}
+
+func connect(ctx context.Context, name string, profile Config, transport http.RoundTripper, beforeRead func(context.Context, bool) error) (*Client, error) {
 	if len(profile.Regions) == 0 || len(profile.Regions) > 64 {
 		return nil, errors.New("invalid cloud regions")
 	}
@@ -143,7 +156,7 @@ func Connect(ctx context.Context, name string, profile Config, transport http.Ro
 			return nil, errors.New("invalid cloud regions")
 		}
 	}
-	c := &Client{name: name, profile: profile, http: http.Client{Transport: transport, Timeout: 20 * time.Second,
+	c := &Client{name: name, profile: profile, beforeRead: beforeRead, http: http.Client{Transport: transport, Timeout: 20 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	switch name {
 	case provider.TencentCVM, provider.AlibabaECS:
@@ -346,6 +359,9 @@ func (c *Client) requestStatus(req *http.Request, dst any, alsoAccept ...int) (i
 	if err := req.Context().Err(); err != nil {
 		return 0, err
 	}
+	if err := c.checkReadBudget(req.Context()); err != nil {
+		return 0, err
+	}
 	req.Header.Set("Accept", "application/json")
 	res, err := c.http.Do(req)
 	if err != nil {
@@ -356,7 +372,7 @@ func (c *Client) requestStatus(req *http.Request, dst any, alsoAccept ...int) (i
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK && !slices.Contains(alsoAccept, res.StatusCode) {
-		return res.StatusCode, cloudHTTPFailure(res)
+		return res.StatusCode, c.httpFailure(res)
 	}
 	if dst == nil && res.StatusCode == http.StatusNoContent {
 		return res.StatusCode, nil
@@ -372,18 +388,20 @@ func (c *Client) requestStatus(req *http.Request, dst any, alsoAccept ...int) (i
 	return res.StatusCode, nil
 }
 
-func cloudHTTPFailure(res *http.Response) error {
+func (c *Client) checkReadBudget(ctx context.Context) error {
+	if c.beforeRead == nil {
+		return nil
+	}
+	return c.beforeRead(ctx, c.identity == "")
+}
+
+func (c *Client) httpFailure(res *http.Response) error {
 	failure := &provider.Failure{Kind: provider.InvalidResponse}
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		failure.Kind = provider.Unauthorized
 	case http.StatusTooManyRequests:
 		failure.Kind = provider.Throttled
-		if delay, err := strconv.ParseInt(res.Header.Get("Retry-After"), 10, 32); err == nil && delay > 0 {
-			failure.RetryAfter = time.Duration(delay) * time.Second
-		} else if when, err := http.ParseTime(res.Header.Get("Retry-After")); err == nil {
-			failure.RetryAfter = max(time.Until(when), 0)
-		}
 	case http.StatusNotFound:
 		failure.Kind = provider.OutcomeUnknown
 	case http.StatusBadRequest:
@@ -395,32 +413,48 @@ func cloudHTTPFailure(res *http.Response) error {
 			if response.Code == "" {
 				response.Code = response.ErrorCode
 			}
-			return cloudFailure(response.Code)
+			failure.Kind = cloudFailureKind(response.Code)
 		}
 	default:
 		if res.StatusCode >= 500 || res.StatusCode == http.StatusRequestTimeout {
 			failure.Kind = provider.Transient
 		}
 	}
+	if failure.Kind == provider.Throttled {
+		if delay, err := strconv.ParseInt(res.Header.Get("Retry-After"), 10, 32); err == nil && delay > 0 {
+			failure.RetryAfter = time.Duration(delay) * time.Second
+		} else if when, err := http.ParseTime(res.Header.Get("Retry-After")); err == nil {
+			failure.RetryAfter = max(time.Until(when), 0)
+		}
+	}
+	return c.reportFailure(failure)
+}
+
+func (c *Client) codeFailure(code string) error {
+	return c.reportFailure(&provider.Failure{Kind: cloudFailureKind(code)})
+}
+
+func (c *Client) reportFailure(failure *provider.Failure) error {
+	if c.onThrottle != nil && failure.Kind == provider.Throttled {
+		c.onThrottle(failure.RetryAfter)
+	}
 	return failure
 }
 
-func cloudFailure(code string) error {
-	var kind provider.FailureKind
+func cloudFailureKind(code string) provider.FailureKind {
 	switch {
 	case code == "InvalidNextToken" || code == "InvalidNextToken.ValueNotSupported" || code == "InvalidParameterValue.NextToken" || code == "InValidParameter.NextToken":
-		kind = provider.ExpiredCursor
+		return provider.ExpiredCursor
 	case strings.HasPrefix(code, "RequestLimitExceeded"), strings.HasPrefix(code, "Throttling"), code == "TooManyRequests":
-		kind = provider.Throttled
+		return provider.Throttled
 	case strings.HasPrefix(code, "AuthFailure"), strings.HasPrefix(code, "UnauthorizedOperation"), strings.HasPrefix(code, "Forbidden"),
 		code == "InvalidAccessKeyId.NotFound", code == "SignatureDoesNotMatch", code == "InvalidSecurityToken.Expired":
-		kind = provider.Unauthorized
+		return provider.Unauthorized
 	case strings.HasPrefix(code, "InternalError"), code == "ServiceUnavailable":
-		kind = provider.Transient
+		return provider.Transient
 	default:
-		kind = provider.InvalidResponse
+		return provider.InvalidResponse
 	}
-	return &provider.Failure{Kind: kind}
 }
 
 func sha(data []byte) string {

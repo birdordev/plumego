@@ -238,6 +238,7 @@ func TestAcceptanceTencentInstanceRetirement(t *testing.T) {
 	f.statusMode.Store(2)
 	waitRetirementRound(t, db, op.ID, 5, 0)
 	f.statusMode.Store(3)
+	elapseOperationCooldown(t, db, op.ID)
 	op = wait(op, "needs_review")
 	if op.ProviderRequestID != retirementReceipt || op.InstanceRetirementIntent == nil || op.InstanceRetirementIntent.SystemDiskID != retirementDisk ||
 		op.InstanceRetirementIntent.DiskOwnershipRevision != 1 || f.writes.Load() != 2 {

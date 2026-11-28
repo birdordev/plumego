@@ -205,7 +205,7 @@ func (c *Client) changeElasticIPBinding(ctx context.Context, region string, targ
 			return "", err
 		}
 		if result.Code != "" {
-			return "", cloudFailure(result.Code)
+			return "", c.codeFailure(result.Code)
 		}
 		return operationReceipt(result.RequestId)
 	default:

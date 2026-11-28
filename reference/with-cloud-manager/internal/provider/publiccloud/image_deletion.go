@@ -115,7 +115,7 @@ func (c *Client) readAlibabaImageState(ctx context.Context, region, id string) (
 		return imageState{}, err
 	}
 	if result.Code != "" {
-		return imageState{}, cloudFailure(result.Code)
+		return imageState{}, c.codeFailure(result.Code)
 	}
 	if result.RegionId != region {
 		return imageState{}, &provider.Failure{Kind: provider.Unauthorized}
@@ -197,7 +197,7 @@ func (c *Client) deleteOwnedImage(ctx context.Context, region, id string) (strin
 			return "", err
 		}
 		if result.Code != "" {
-			return "", cloudFailure(result.Code)
+			return "", c.codeFailure(result.Code)
 		}
 		return operationReceipt(result.RequestId)
 	default:
@@ -206,7 +206,7 @@ func (c *Client) deleteOwnedImage(ctx context.Context, region, id string) (strin
 		if err != nil {
 			return "", err
 		}
-		// 禁止传输层重放删除请求。
+		// Forbid the transport layer from replaying the deletion request.
 		req.GetBody = nil
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Auth-Token", c.profile.IAMToken)

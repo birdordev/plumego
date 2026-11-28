@@ -84,7 +84,7 @@ func (c *Client) alibabaImages(ctx context.Context, region, cursor string) (prov
 		return provider.Page{}, err
 	}
 	if result.Code != "" {
-		return provider.Page{}, cloudFailure(result.Code)
+		return provider.Page{}, c.codeFailure(result.Code)
 	}
 	if result.RegionId != region {
 		return provider.Page{}, &provider.Failure{Kind: provider.Unauthorized}

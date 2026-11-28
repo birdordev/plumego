@@ -16,7 +16,7 @@ func (c *Client) createAlibabaSubnet(ctx context.Context, region string, spec pr
 		return provider.LaunchReceipt{}, err
 	}
 	if result.Code != "" {
-		return provider.LaunchReceipt{}, cloudFailure(result.Code)
+		return provider.LaunchReceipt{}, c.codeFailure(result.Code)
 	}
 	return creationReceipt([]string{result.VSwitchId}, result.RequestId, "vsw-")
 }
@@ -48,7 +48,7 @@ func (c *Client) findAlibabaSubnet(ctx context.Context, region string, spec prov
 		return provider.Object{}, err
 	}
 	if result.Code != "" {
-		return provider.Object{}, cloudFailure(result.Code)
+		return provider.Object{}, c.codeFailure(result.Code)
 	}
 	rows := result.VSwitches.VSwitch
 	next, err := result.next(1, 10, len(rows))

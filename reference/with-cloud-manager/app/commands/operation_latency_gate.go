@@ -44,17 +44,12 @@ func runOperationLatencyGate(ctx context.Context, base *url.URL, tenant, project
 		return err
 	}
 	base = base.JoinPath("v1", "tenants", url.PathEscape(tenant), "projects", url.PathEscape(project), "operation-latency")
-	report := OperationLatencyGateReport{Version: manifest.Version, Tenant: tenant, Project: project,
-		From: manifest.From, Until: manifest.Until, ManifestSHA256: digest,
-		Cases: make([]operationLatencyGateResult, 0, len(manifest.Cases)), ThresholdMet: true}
-	for _, cohort := range manifest.Cases {
-		result := checkOperationLatencyCase(ctx, base, manifest, cohort, token, transport)
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		report.Cases = append(report.Cases, result)
-		report.ThresholdMet = report.ThresholdMet && result.Passed
+	cases, passed, err := collectOperationLatencyCases(ctx, base, manifest, manifest.Until, token, transport)
+	if err != nil {
+		return err
 	}
+	report := OperationLatencyGateReport{Version: manifest.Version, Tenant: tenant, Project: project,
+		From: manifest.From, Until: manifest.Until, ManifestSHA256: digest, Cases: cases, ThresholdMet: passed}
 	if err := json.NewEncoder(output).Encode(report); err != nil {
 		return err
 	}
@@ -64,8 +59,24 @@ func runOperationLatencyGate(ctx context.Context, base *url.URL, tenant, project
 	return nil
 }
 
+func collectOperationLatencyCases(ctx context.Context, base *url.URL, manifest OperationLatencyGateManifest,
+	settledAfter time.Time, token string, transport http.RoundTripper,
+) ([]operationLatencyGateResult, bool, error) {
+	cases := make([]operationLatencyGateResult, 0, len(manifest.Cases))
+	passed := true
+	for _, cohort := range manifest.Cases {
+		result := checkOperationLatencyCase(ctx, base, manifest, cohort, settledAfter, token, transport)
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		cases = append(cases, result)
+		passed = passed && result.Passed
+	}
+	return cases, passed, nil
+}
+
 func checkOperationLatencyCase(ctx context.Context, base *url.URL, manifest OperationLatencyGateManifest,
-	cohort OperationLatencyGateCase, token string, transport http.RoundTripper) operationLatencyGateResult {
+	cohort OperationLatencyGateCase, settledAfter time.Time, token string, transport http.RoundTripper) operationLatencyGateResult {
 	result := operationLatencyGateResult{Case: cohort}
 	query := projecthttp.Request{Target: cohort.Target(base, manifest.From, manifest.Until), Method: http.MethodGet, Status: http.StatusOK}
 	var response bytes.Buffer
@@ -83,6 +94,10 @@ func checkOperationLatencyCase(ctx context.Context, base *url.URL, manifest Oper
 	result.AsOf = &observed
 	if observed.Before(manifest.Until) {
 		result.Issues = []string{"window_open"}
+		return result
+	}
+	if observed.Before(settledAfter) {
+		result.Issues = []string{"settlement_open"}
 		return result
 	}
 	result.Observed = &snapshot.Summary

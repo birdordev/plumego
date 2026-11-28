@@ -40,7 +40,7 @@ func (c *Client) checkVolumeSnapshotDependencies(ctx context.Context, region, id
 			return err
 		}
 		if result.Code != "" {
-			return cloudFailure(result.Code)
+			return c.codeFailure(result.Code)
 		}
 		if result.Snapshots.Snapshot == nil {
 			return &provider.Failure{Kind: provider.InvalidResponse}

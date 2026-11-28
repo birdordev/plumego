@@ -256,7 +256,8 @@ func ScanInventoryPages(ctx context.Context, store inventory.Store, claim invent
 			releaseErr := store.Yield(cleanup, claim)
 			cancel()
 			var failure *provider.Failure
-			if !errors.As(err, &failure) {
+			var deferred *provider.InventoryReadDeferred
+			if !errors.As(err, &failure) && (!errors.As(err, &deferred) || releaseErr != nil) {
 				err = errors.New("provider inventory checkpoint failed")
 			}
 			if releaseErr != nil {

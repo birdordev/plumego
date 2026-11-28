@@ -11,7 +11,8 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-// Publish 在同一事务写入受租约保护的结果。厂商请求在 Execute 中完成。
+// Publish writes lease-protected results in the same transaction. The vendor request runs
+// inside Execute.
 type Publish func(context.Context, *sql.Tx) error
 
 type Execute func(context.Context, Task) (Publish, error)
@@ -100,6 +101,14 @@ func (s Store) step(ctx context.Context, execute Execute, pool schedulePool) (bo
 	cancel()
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
+	var deferred *provider.InventoryReadDeferred
+	if errors.As(executionErr, &deferred) && !provider.IsFailure(executionErr, provider.Throttled) {
+		if err := s.deferReadBudget(cleanup, j, deferred.RetryAt); errors.Is(err, ErrStale) {
+			return true, s.release(cleanup, j, 0)
+		} else {
+			return true, err
+		}
+	}
 	outcome, delay, failures := nextAttempt(j, executionErr)
 	if ctx.Err() != nil {
 		return true, s.release(cleanup, j, accountCooldown(outcome, delay))

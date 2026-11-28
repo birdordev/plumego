@@ -26,10 +26,19 @@ const rolloutWorkerApp = "cloud-manager-rollout-worker-"
 
 func rolloutWorkerProcesses(t *testing.T, dsn, profile string, fixture *powerFixture, hosts []string) func(string, string) func() {
 	t.Helper()
-	certificate, authority := rolloutProviderCertificate(t, hosts)
-	providerServer := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	start := rolloutWorkerProcessStarter(t, dsn, profile, hosts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fixture.serve(t, w, r)
 	}))
+	return func(binary, mode string) func() {
+		terminate := start(binary, mode, rolloutWorkerApp+mode)
+		return func() { terminate(false) }
+	}
+}
+
+func rolloutWorkerProcessStarter(t *testing.T, dsn, profile string, hosts []string, handler http.Handler) func(string, string, string) func(bool) {
+	t.Helper()
+	certificate, authority := rolloutProviderCertificate(t, hosts)
+	providerServer := httptest.NewUnstartedServer(handler)
 	providerServer.TLS = &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12}
 	providerServer.StartTLS()
 	t.Cleanup(providerServer.Close)
@@ -54,11 +63,12 @@ func rolloutWorkerProcesses(t *testing.T, dsn, profile string, fixture *powerFix
 	}
 	env = append(env, "HTTP_PROXY="+proxy.URL, "HTTPS_PROXY="+proxy.URL, "NO_PROXY=",
 		"SSL_CERT_FILE="+authority, "SSL_CERT_DIR="+t.TempDir(),
-		"CLOUD_MANAGER_WORKER_PROFILES="+path)
-	return func(binary, mode string) func() {
-		processEnv := append(slices.Clone(env), "CLOUD_MANAGER_WORKER_MODE="+mode, "PGAPPNAME="+rolloutWorkerApp+mode)
-		stop, _ := startRolloutProcess(t, binary, "worker", processEnv)
-		return stop
+		"CLOUD_MANAGER_WORKER_PROFILES="+path, "CLOUD_MANAGER_WORKER_POOL=short",
+		"CLOUD_MANAGER_DB_MAX_OPEN_CONNS=1")
+	return func(binary, mode, name string) func(bool) {
+		processEnv := append(slices.Clone(env), "CLOUD_MANAGER_WORKER_MODE="+mode, "PGAPPNAME="+name)
+		terminate, _ := startRolloutChild(t, binary, "worker", processEnv)
+		return terminate
 	}
 }
 

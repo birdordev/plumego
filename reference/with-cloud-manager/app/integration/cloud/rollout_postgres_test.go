@@ -135,10 +135,31 @@ func exerciseRolloutAndRollback(t *testing.T, baseline, candidate string, target
 		t.Fatal("migration modified the original delivery")
 	}
 
+	pitrExec(t, db, `INSERT INTO cmp_operation_dispatch_budgets(provider,action,min_interval_ms)
+		VALUES ($1,'stop',120000)`, cloud.provider)
+	if processWorkers {
+		pitrExec(t, db, `INSERT INTO cmp_operation_read_budgets(provider,api_class,action,min_interval_ms)
+			VALUES ($1,'preflight','stop',60000)`, cloud.provider)
+	}
 	newWorker := startWorker(candidate, "dispatch")
 	second := submit(next, "stop", cloud.instance, "candidate-stop")
 	waitPITRDone(t, db, second.ID)
 	newWorker()
+	var budgetApplied bool
+	if err := db.QueryRowContext(t.Context(), `SELECT next_at>statement_timestamp()+interval '1 minute'
+		FROM cmp_operation_dispatch_budgets WHERE provider=$1 AND action='stop'`, cloud.provider).
+		Scan(&budgetApplied); err != nil || !budgetApplied {
+		t.Fatalf("candidate Worker did not apply the write budget: %t %v", budgetApplied, err)
+	}
+	pitrExec(t, db, "DELETE FROM cmp_operation_dispatch_budgets WHERE provider=$1 AND action='stop'", cloud.provider)
+	if processWorkers {
+		if err := db.QueryRowContext(t.Context(), `SELECT next_at>statement_timestamp()
+			FROM cmp_operation_read_budgets WHERE provider=$1 AND api_class='preflight' AND action='stop'`, cloud.provider).
+			Scan(&budgetApplied); err != nil || !budgetApplied {
+			t.Fatalf("candidate Worker did not apply the read budget: %t %v", budgetApplied, err)
+		}
+		pitrExec(t, db, "DELETE FROM cmp_operation_read_budgets WHERE provider=$1 AND api_class='preflight' AND action='stop'", cloud.provider)
+	}
 	assertRolloutOperation(t, old, second.ID, "succeeded")
 	candidateDelivery, candidateBody := rolloutDelivery(t, db, second.ID)
 	candidateTimeline := rolloutTimeline(t, next, second.ID, "succeeded")
@@ -280,7 +301,7 @@ func exerciseFrozenAccountRollback(t *testing.T, db *sql.DB, candidate, baseline
 	}
 	setRolloutAccount(t, admin, http.MethodPatch, path, strconv.Quote(strconv.FormatInt(account.Revision, 10)), `{"action":"enable-write"}`)
 	account = decodeRollout[identity.Account](t, admin, http.MethodGet, path, "", nil, http.StatusOK)
-	// 夹具资产继承账号归属，资产版本随账号版本更新。
+	// Fixture assets inherit the account ownership; the asset revision follows the account.
 	assetRevision := strconv.Quote(strconv.FormatInt(account.Revision, 10))
 	submit(resumed, "blocked-during-rollback", assetRevision, http.StatusForbidden)
 	setRolloutAccount(t, admin, http.MethodPut, policyPath, `"2"`, allowStop)

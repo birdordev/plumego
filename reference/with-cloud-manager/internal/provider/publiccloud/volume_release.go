@@ -27,7 +27,7 @@ func (c *Client) PrepareVolumeRelease(ctx context.Context, scope provider.Scope,
 	if !c.profile.AllowVolumeRelease {
 		return nil, &provider.Failure{Kind: provider.DeletionDisabled}
 	}
-	// 先查快照，在尽可能靠近派发的位置重新读取云盘状态。
+	// Check snapshots first and re-read the volume state as close to dispatch as possible.
 	if err := c.checkVolumeSnapshotDependencies(ctx, scope.Region, target.ID); err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func (c *Client) releaseVolume(ctx context.Context, region, id string) (string, 
 			return "", err
 		}
 		if result.Code != "" {
-			return "", cloudFailure(result.Code)
+			return "", c.codeFailure(result.Code)
 		}
 		return operationReceipt(result.RequestId)
 	default:

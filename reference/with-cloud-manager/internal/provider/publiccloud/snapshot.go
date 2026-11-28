@@ -124,7 +124,7 @@ func (c *Client) alibabaSnapshots(ctx context.Context, region, cursor string, lo
 		return provider.Page{}, err
 	}
 	if result.Code != "" {
-		return provider.Page{}, cloudFailure(result.Code)
+		return provider.Page{}, c.codeFailure(result.Code)
 	}
 	rows := result.Snapshots.Snapshot
 	if rows == nil || len(rows) > pageSize || (len(rows) == 0 && result.NextToken != "") {

@@ -1,0 +1,144 @@
+package commands
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const admissionTestToken = "fixture-admission-bearer"
+
+func TestOperationAdmissionTracksReceiptIntegrityAndHTTPFailures(t *testing.T) {
+	start := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/tenants/tenant/projects/project/instance-operations" ||
+			r.Header.Get("If-Match") != `"7"` || r.Header.Get("Authorization") != "Bearer "+admissionTestToken {
+			t.Error("unexpected submission method, target, or headers")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		created := start.Add(time.Millisecond)
+		switch r.Header.Get("Idempotency-Key") {
+		case "key-throttled":
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		case "key-unknown":
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		case "key-old":
+			created = start.Add(-time.Microsecond)
+		case "key-new", "key-duplicate":
+		default:
+			t.Error("unexpected idempotency key")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": operationAdmissionReceipt{
+			ID: "operation-1", CreatedAt: created, operationAdmissionScope: admissionFixtureScope(),
+		}}); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	manifest := admissionFixtureManifest(server.URL, start, "new", "duplicate", "old", "throttled", "unknown")
+	report, output, err := runAdmissionFixture(t, t.Context(), server, manifest)
+	if err == nil || report.ThresholdMet || report.Interrupted || len(report.Samples) != 5 || len(report.Cases) != 1 ||
+		!report.From.Equal(start) || report.Cases[0].Accepted != 1 || report.Cases[0].P95MS <= 0 {
+		t.Fatalf("unexpected mixed submission evidence: %s %v", output, err)
+	}
+	for i, state := range []string{"accepted", "duplicate_receipt", "invalid_receipt", "rejected", "unknown"} {
+		sample := report.Samples[i]
+		if sample.Index != i+1 || sample.State != state || sample.SentAt == nil || sample.SentAt.Before(start) ||
+			sample.RTTMS <= 0 || sample.QueueMS < 0 {
+			t.Fatalf("submission %d not measured correctly: %+v", i, sample)
+		}
+	}
+	if report.Samples[3].HTTPStatus != 429 || report.Samples[4].HTTPStatus != 502 ||
+		strings.Contains(output, admissionTestToken) || strings.Contains(output, "key-throttled") || strings.Contains(output, "asset-private") {
+		t.Fatalf("missing HTTP status or unsafe evidence: %s", output)
+	}
+}
+
+func TestOperationAdmissionRejectsInvalidPlanBeforeTraffic(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(500)
+	}))
+	t.Cleanup(server.Close)
+	start := time.Now().UTC().Add(time.Minute).Truncate(time.Microsecond)
+	manifest := admissionFixtureManifest(server.URL, start, "one", "two")
+	for _, mutate := range []func(*operationAdmissionManifest){
+		func(m *operationAdmissionManifest) { m.APIBase = "https://different.example.test" },
+		func(m *operationAdmissionManifest) { m.Requests[1].Key = m.Requests[0].Key },
+		func(m *operationAdmissionManifest) { m.Requests[1].Command = "approve" },
+		func(m *operationAdmissionManifest) { m.Requests[1].Expected[0].Account = "other" },
+		func(m *operationAdmissionManifest) { m.Requests[1].Revision = 0 },
+		func(m *operationAdmissionManifest) { m.Requests[1].Body = []byte(`{"account":"a","account":"b"}`) },
+		func(m *operationAdmissionManifest) { m.StartAt = m.StartAt.Add(-2 * time.Minute) },
+	} {
+		next := admissionFixtureManifest(server.URL, manifest.StartAt, "one", "two")
+		mutate(&next)
+		if _, output, err := runAdmissionFixture(t, t.Context(), server, next); err == nil || output != "" || calls.Load() != 0 {
+			t.Fatalf("invalid manifest could start writes: %s %v", output, err)
+		}
+	}
+}
+
+func TestOperationAdmissionArchivesInterruptedWork(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var calls atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		cancel()
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(server.Close)
+	start := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
+	report, output, err := runAdmissionFixture(t, ctx, server, admissionFixtureManifest(server.URL, start, "sent", "unsent"))
+	if !errors.Is(err, context.Canceled) || !report.Interrupted || report.ThresholdMet || calls.Load() != 1 || len(report.Samples) != 2 ||
+		report.Samples[0].State != "unknown" || report.Samples[1].State != "not_sent" {
+		t.Fatalf("interruption lost evidence or sent another write: %s %v", output, err)
+	}
+}
+
+func admissionFixtureScope() operationAdmissionScope {
+	return operationAdmissionScope{Account: "account", Region: "region", Action: "start", AssetID: "asset-private"}
+}
+
+func admissionFixtureManifest(base string, start time.Time, suffixes ...string) operationAdmissionManifest {
+	manifest := operationAdmissionManifest{APIBase: base, Tenant: "tenant", Project: "project", StartAt: start, DurationSeconds: 1,
+		Rate: len(suffixes), Workers: 2, Cases: []operationAdmissionCase{{Name: "short", MaxP95MS: 500}}}
+	for _, suffix := range suffixes {
+		manifest.Requests = append(manifest.Requests, operationAdmissionRequest{Case: "short", Command: "submit", Key: "key-" + suffix, Revision: 7,
+			Body:     []byte(`{"account":"account","region":"region","action":"start","asset_id":"asset-private"}`),
+			Expected: []operationAdmissionScope{admissionFixtureScope()}})
+	}
+	return manifest
+}
+
+func runAdmissionFixture(t *testing.T, ctx context.Context, server *httptest.Server, manifest operationAdmissionManifest) (operationAdmissionReport, string, error) {
+	t.Helper()
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	err = RunOperationsClient(ctx, []string{"measure-admission", "tenant", "project"}, server.URL, admissionTestToken,
+		bytes.NewReader(data), &output, server.Client().Transport)
+	var report operationAdmissionReport
+	if output.Len() > 0 {
+		if err := json.Unmarshal(output.Bytes(), &report); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return report, output.String(), err
+}

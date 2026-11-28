@@ -57,7 +57,13 @@ type PullStatus struct {
 }
 
 func MigratePulls(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, "0096_billing_pull")
+	if err := dbschema.Apply(ctx, db, "0096_billing_pull"); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, ReadBudgetMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration)
 }
 
 func pullJobID(key Key) string {
@@ -90,7 +96,8 @@ func NewPuller(store Store, job PullJob, reader PullReader) (Puller, error) {
 	if err != nil || len(encoded) > 128<<10 {
 		return Puller{}, ErrInvalid
 	}
-	// 分离配置与签名凭据，调度表只记录非敏感配置的摘要。
+	// Separate configuration from the signing credential; the schedule table records only a
+	// digest of non-sensitive configuration.
 	if err := json.Unmarshal(encoded, &job); err != nil {
 		return Puller{}, ErrInvalid
 	}

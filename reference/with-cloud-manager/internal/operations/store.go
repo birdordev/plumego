@@ -22,6 +22,8 @@ import (
 )
 
 const ObservationWorkerMigration = "0139_operation_observation_worker"
+const WorkerRotationMigration = "0175_operation_worker_rotation"
+const WorkerPoolsMigration = "0176_operation_worker_pools"
 
 const topic = "cmp.instance.v1"
 
@@ -102,39 +104,70 @@ type NetworkSpecView struct {
 
 type Store struct {
 	connectWorkloadScaler ConnectWorkloadScaler
+	connectBudgeted       ConnectBudgetedOperator
+	readBudget            *operationReadBudget
 	db                    *sql.DB
 	queue                 *mqstore.SQLStore
 	observationOnly       bool
+	rotateTenants         bool
 	workerTenant          string
+	workerScopeTable      string
 }
 
 func NewStore(db *sql.DB) Store {
-	return Store{db: db, queue: newOperationQueue(db, false)}
+	return (Store{db: db}).withWorkerQueue()
 }
 
-// WithObservationOnly 只领取已有派发记录的操作，禁止首次派发和自动重发。
+// WithObservationOnly restricts reservation to operations that already have a dispatch
+// record, forbidding first dispatch and automatic retries.
 func (s Store) WithObservationOnly() Store {
 	s.observationOnly = true
-	s.queue = newOperationQueue(s.db, true)
-	return s
+	return s.withWorkerQueue()
 }
 
-// WithWorkerTenant 将操作 Worker 的领取范围限定在指定租户。
+// WithWorkerTenant limits the operation Worker's reservation to the given tenant.
 func (s Store) WithWorkerTenant(tenant string) Store {
 	s.workerTenant = tenant
 	return s
 }
 
-func newOperationQueue(db *sql.DB, observationOnly bool) *mqstore.SQLStore {
+// WithTenantRotation makes the shared Worker rotate across tenants by last claim turn.
+func (s Store) WithTenantRotation() Store {
+	s.rotateTenants = true
+	return s.withWorkerQueue()
+}
+
+// WithWorkerPool limits the Worker's reservation and expiration cleanup to an operation pool.
+func (s Store) WithWorkerPool(pool string) (Store, error) {
+	switch pool {
+	case "", "all":
+		s.workerScopeTable = ""
+	case "short":
+		s.workerScopeTable = "cmp_operation_short_tasks"
+	case "long":
+		s.workerScopeTable = "cmp_operation_long_tasks"
+	default:
+		return Store{}, errors.New("operation worker pool must be all, short or long")
+	}
+	return s.withWorkerQueue(), nil
+}
+
+func (s Store) withWorkerQueue() Store {
 	cfg := mqstore.DefaultSQLConfig()
 	cfg.Table = "cmp_operation_tasks"
 	cfg.DLQTable = "cmp_operation_dlq"
 	cfg.AttemptsTable = "cmp_operation_attempts"
-	if observationOnly {
+	cfg.BlockedClaimsTable = "cmp_operation_cooldown_blocked_claims"
+	cfg.ReservationScopeTable = s.workerScopeTable
+	if s.rotateTenants {
+		cfg.TenantRotationTable = "cmp_operation_tenant_dispatch"
+	}
+	if s.observationOnly {
 		cfg.BlockedClaimsTable = "cmp_operation_observation_blocked_claims"
 		cfg.DeferredExpiration = true
 	}
-	return mqstore.NewSQL(db, cfg)
+	s.queue = mqstore.NewSQL(s.db, cfg)
+	return s
 }
 
 func Migrate(ctx context.Context, db *sql.DB) error {
@@ -294,7 +327,25 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ObservationQueueRepairMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, PowerObservationMigration)
+	if err := dbschema.Apply(ctx, db, PowerObservationMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, AccountCooldownMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, WorkerRotationMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, WorkerPoolsMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, DispatchBudgetMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, ReadBudgetMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration)
 }
 
 const operationFields = "operation_id,account_id,region,COALESCE(external_id,''),action,status,created_at,updated_at,COALESCE(outcome_reason,''),COALESCE(provider_request_id,''),COALESCE(volume_id,''),device,resource_kind,COALESCE(catalog_id,''),COALESCE(catalog_version,0),COALESCE(ticket_policy_revision,0)"

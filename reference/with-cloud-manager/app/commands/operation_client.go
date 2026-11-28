@@ -19,10 +19,13 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   backlog [--account ACCOUNT] [--region REGION]
   budget
   set-budget --if-match REVISION < limits.json
-  latency --from TIME --until TIME [--account ACCOUNT] [--region REGION] [--action ACTION]
+  latency --from TIME --until TIME [--account ACCOUNT] [--region REGION] [--action ACTION] [--operation-ids-sha256]
   verify-latency < acceptance.json
+  measure-admission < workload.json
+  verify-release --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
   get OPERATION
   events OPERATION [--after SEQUENCE] [--limit LIMIT]
+  watch OPERATION [--after SEQUENCE] [--timeout DURATION]
   preview-delete --account ACCOUNT --region REGION --asset-id ID
   submit --idempotency-key KEY --if-match REVISION < request.json
   create-instance --idempotency-key KEY < request.json
@@ -94,6 +97,18 @@ func RunOperationsClient(ctx context.Context, args []string, address, token stri
 			return errors.New(operationsUsage)
 		}
 		return runOperationLatencyGate(ctx, base, args[1], args[2], token, input, output, transport)
+	}
+	if len(args) != 0 && args[0] == "verify-release" {
+		return runOperationReleaseGate(ctx, base, args[1:], token, input, output, transport)
+	}
+	if len(args) != 0 && args[0] == "measure-admission" {
+		if len(args) != 3 || !models.ValidRequestSegment(args[1]) || !models.ValidRequestSegment(args[2]) {
+			return errors.New(operationsUsage)
+		}
+		return runOperationAdmission(ctx, base, args[1], args[2], token, input, output, transport)
+	}
+	if len(args) != 0 && args[0] == "watch" {
+		return runOperationWatch(ctx, base, args, token, output, transport)
 	}
 	plan, err := PlanOperationRequest(base, args)
 	if err != nil {

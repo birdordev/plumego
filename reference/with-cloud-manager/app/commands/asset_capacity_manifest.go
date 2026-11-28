@@ -19,14 +19,15 @@ import (
 )
 
 type AssetCapacityManifest struct {
-	Tenant          string                          `json:"tenant"`
-	Project         string                          `json:"project"`
-	Rate            int                             `json:"requests_per_second"`
-	DurationSeconds int                             `json:"duration_seconds"`
-	Workers         int                             `json:"workers"`
-	MaxP95MS        int                             `json:"maximum_p95_ms"`
-	Cases           []AssetCapacityQueryCase        `json:"cases"`
-	Inventory       *AssetCapacityInventoryManifest `json:"inventory,omitempty"`
+	Tenant          string                           `json:"tenant"`
+	Project         string                           `json:"project"`
+	Rate            int                              `json:"requests_per_second"`
+	DurationSeconds int                              `json:"duration_seconds"`
+	Workers         int                              `json:"workers"`
+	MaxP95MS        int                              `json:"maximum_p95_ms"`
+	Cases           []AssetCapacityQueryCase         `json:"cases"`
+	Inventory       *AssetCapacityInventoryManifest  `json:"inventory,omitempty"`
+	Operations      *AssetCapacityOperationsManifest `json:"operations,omitempty"`
 }
 
 type AssetCapacityQueryCase struct {
@@ -68,6 +69,9 @@ func ReadAssetCapacityManifest(input io.Reader, tenant, project string) (AssetCa
 		m.Rate*m.DurationSeconds > 120000 || m.Workers < 1 || m.Workers > 128 || m.MaxP95MS < 1 || m.MaxP95MS > 5000 ||
 		len(m.Cases) < 1 || len(m.Cases) > min(32, m.Rate*m.DurationSeconds) {
 		return AssetCapacityManifest{}, "", errors.New("invalid asset capacity workload or project")
+	}
+	if m.Operations != nil && !m.Operations.valid(m.DurationSeconds) {
+		return AssetCapacityManifest{}, "", errors.New("invalid asset capacity operation workload")
 	}
 	names := make(map[string]bool, len(m.Cases))
 	for i := range m.Cases {

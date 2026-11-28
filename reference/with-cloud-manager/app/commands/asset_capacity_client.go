@@ -15,19 +15,21 @@ import (
 )
 
 type AssetCapacityEvidence struct {
-	Tenant          string                          `json:"tenant"`
-	Project         string                          `json:"project"`
-	ManifestSHA256  string                          `json:"manifest_sha256"`
-	Rate            int                             `json:"requests_per_second"`
-	DurationSeconds int                             `json:"duration_seconds"`
-	Workers         int                             `json:"workers"`
-	QueueLimit      int                             `json:"queue_limit"`
-	MaxP95MS        int                             `json:"maximum_p95_ms"`
-	StartedAt       *time.Time                      `json:"started_at,omitempty"`
-	FinishedAt      time.Time                       `json:"finished_at"`
-	Cases           []assetCapacityOutcome          `json:"cases"`
-	Inventory       *assetCapacityInventoryEvidence `json:"inventory,omitempty"`
-	ThresholdMet    bool                            `json:"threshold_met"`
+	APIBase         string                           `json:"api_base"`
+	Tenant          string                           `json:"tenant"`
+	Project         string                           `json:"project"`
+	ManifestSHA256  string                           `json:"manifest_sha256"`
+	Rate            int                              `json:"requests_per_second"`
+	DurationSeconds int                              `json:"duration_seconds"`
+	Workers         int                              `json:"workers"`
+	QueueLimit      int                              `json:"queue_limit"`
+	MaxP95MS        int                              `json:"maximum_p95_ms"`
+	StartedAt       *time.Time                       `json:"started_at,omitempty"`
+	FinishedAt      time.Time                        `json:"finished_at"`
+	Cases           []assetCapacityOutcome           `json:"cases"`
+	Inventory       *assetCapacityInventoryEvidence  `json:"inventory,omitempty"`
+	Operations      *assetCapacityOperationsEvidence `json:"operations,omitempty"`
+	ThresholdMet    bool                             `json:"threshold_met"`
 }
 
 type assetCapacityOutcome struct {
@@ -41,7 +43,7 @@ type assetCapacityOutcome struct {
 	FirstFailure   string  `json:"first_failure,omitempty"`
 }
 
-func runAssetCapacityClient(ctx context.Context, projectURL *url.URL, tenant, project, token string,
+func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tenant, project, token string,
 	input io.Reader, output io.Writer, transport http.RoundTripper,
 ) error {
 	if !projecthttp.ValidToken(token) {
@@ -55,11 +57,15 @@ func runAssetCapacityClient(ctx context.Context, projectURL *url.URL, tenant, pr
 	if err != nil {
 		return err
 	}
+	operationEvidence, err := prepareCapacityOperations(manifest.Operations, manifest.DurationSeconds)
+	if err != nil {
+		return err
+	}
 	maxP95 := time.Duration(manifest.MaxP95MS) * time.Millisecond
 	arrivals := AssetArrivalPlan(manifest.DurationSeconds, manifest.Rate, manifest.Workers, maxP95)
-	report := AssetCapacityEvidence{Tenant: tenant, Project: project, ManifestSHA256: digest, Rate: manifest.Rate,
+	report := AssetCapacityEvidence{APIBase: base.String(), Tenant: tenant, Project: project, ManifestSHA256: digest, Rate: manifest.Rate,
 		DurationSeconds: manifest.DurationSeconds, Workers: manifest.Workers, QueueLimit: arrivals.waiting,
-		MaxP95MS: manifest.MaxP95MS, Cases: make([]assetCapacityOutcome, len(manifest.Cases))}
+		MaxP95MS: manifest.MaxP95MS, Cases: make([]assetCapacityOutcome, len(manifest.Cases)), Operations: operationEvidence}
 	if monitor != nil {
 		report.Inventory = &monitor.evidence
 	}
@@ -100,25 +106,47 @@ func runAssetCapacityClient(ctx context.Context, projectURL *url.URL, tenant, pr
 			return err
 		}
 	}
+	if preflightPassed && operationEvidence != nil && !time.Now().Before(operationEvidence.From) {
+		operationEvidence.Issue = "start_missed"
+		preflightPassed = false
+	}
 	if preflightPassed {
 		start := time.Now()
+		if operationEvidence != nil {
+			start = operationEvidence.From
+			if err := waitForCapacityTime(ctx, start); err != nil {
+				return err
+			}
+		}
 		startedAt := start.UTC()
 		report.StartedAt = &startedAt
 		var results []assetArrivalResult
 		err := monitor.measure(ctx, func() error {
 			var err error
 			results, err = DriveAssetArrivals(ctx, start, arrivals, func(ctx context.Context, i int, at time.Time) error {
+				if operationEvidence != nil && !time.Now().Before(operationEvidence.Until) {
+					return errors.New("asset request missed the workload window")
+				}
 				requestCtx, cancel := context.WithDeadline(ctx, at.Add(10*time.Second))
 				defer cancel()
 				index := i % len(requests)
 				return measureAssetCapacity(requestCtx, client, requests[index], manifest.Cases[index])
 			})
-			return err
+			if err != nil || operationEvidence == nil {
+				return err
+			}
+			return waitForCapacityTime(ctx, operationEvidence.Until)
 		})
 		if err != nil {
 			return err
 		}
 		report.ThresholdMet = summarizeAssetCapacity(results, report.Cases, maxP95) && (monitor == nil || monitor.evidence.ThresholdMet)
+		if operationEvidence != nil {
+			if err := operationEvidence.collect(ctx, manifest, projectURL, token, transport); err != nil {
+				return err
+			}
+			report.ThresholdMet = report.ThresholdMet && operationEvidence.ThresholdMet
+		}
 	}
 	report.FinishedAt = time.Now().UTC()
 	if err := json.NewEncoder(output).Encode(report); err != nil {
