@@ -26,7 +26,12 @@ const cloudAccountsUsage = `usage: cloud-manager cloud-accounts COMMAND TENANT P
   rollout-replace ACCOUNT REVISION < rollout.json
   schedules ACCOUNT [--after ID] [--limit COUNT]
   schedule-add ACCOUNT < schedule.json
-  schedule-change ACCOUNT ID REVISION < change.json`
+  schedule-change ACCOUNT ID REVISION < change.json
+  inventory-event-sources ACCOUNT [--after PRINCIPAL] [--limit COUNT]
+  inventory-event-source-get ACCOUNT PRINCIPAL
+  inventory-event-source-set ACCOUNT PRINCIPAL REVISION < grant.json
+  inventory-event-submit ACCOUNT < event.json
+  inventory-event-submit-native ACCOUNT < notice.json`
 
 func RunCloudAccountsClient(ctx context.Context, args []string, address, token string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
 	usage := errors.New(cloudAccountsUsage)
@@ -47,6 +52,10 @@ func RunCloudAccountsClient(ctx context.Context, args []string, address, token s
 		}
 	case "schedules", "schedule-add", "schedule-change":
 		if !planAccountSchedule(&plan, args[0], options) {
+			return usage
+		}
+	case "inventory-event-sources", "inventory-event-source-get", "inventory-event-source-set", "inventory-event-submit", "inventory-event-submit-native":
+		if !planInventoryEvent(&plan, args[0], options) {
 			return usage
 		}
 	case "register":

@@ -47,6 +47,7 @@ type Input struct {
 }
 
 type Operation struct {
+	PowerCorrectionIntent           *PowerCorrectionIntent         `json:"power_correction_intent,omitempty"`
 	BareMetalDeployment             *BareMetalDeploymentView       `json:"bare_metal_deployment,omitempty"`
 	InstanceRetirementIntent        *InstanceRetirementView        `json:"instance_retirement_intent,omitempty"`
 	CacheRenameIntent               *CacheRenameView               `json:"cache_rename_intent,omitempty"`
@@ -74,6 +75,8 @@ type Operation struct {
 	ProviderRequestID               string                         `json:"provider_request_id,omitempty"`
 	QueueIssueReason                string                         `json:"queue_issue_reason,omitempty"`
 	CanRetryPowerObservation        bool                           `json:"can_retry_power_observation,omitempty"`
+	CanCancelBeforeDispatch         bool                           `json:"can_cancel_before_dispatch,omitempty"`
+	ApprovalExpiresAt               *time.Time                     `json:"approval_expires_at,omitempty"`
 	CatalogTemplate                 string                         `json:"catalog_template,omitempty"`
 	CatalogVersion                  int64                          `json:"catalog_version,omitempty"`
 	TicketPolicyRevision            int64                          `json:"ticket_policy_revision,string,omitempty"`
@@ -345,7 +348,13 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ReadBudgetMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration)
+	if err := dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, PowerCorrectionMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, ApprovalDeadlineMigration)
 }
 
 const operationFields = "operation_id,account_id,region,COALESCE(external_id,''),action,status,created_at,updated_at,COALESCE(outcome_reason,''),COALESCE(provider_request_id,''),COALESCE(volume_id,''),device,resource_kind,COALESCE(catalog_id,''),COALESCE(catalog_version,0),COALESCE(ticket_policy_revision,0)"
@@ -389,7 +398,11 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 		if err != nil {
 			return err
 		}
-		err = scanOperation(tx.QueryRowContext(ctx, "SELECT "+operationFields+" FROM cmp_instance_operations WHERE tenant_id=$1 AND project_id=$2 AND operation_id=$3", actor.Tenant, actor.Project, id), &op)
+		var requester string
+		err = scanOperation(tx.QueryRowContext(ctx, "SELECT "+operationFields+`,principal_id,
+			(SELECT expires_at FROM cmp_operation_approval_deadlines WHERE operation_id=$3)
+			FROM cmp_instance_operations WHERE (tenant_id,project_id,operation_id)=($1,$2,$3)`,
+			actor.Tenant, actor.Project, id), &op, &requester, &op.ApprovalExpiresAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity.ErrForbidden
 		}
@@ -662,7 +675,13 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 		if err == nil && op.Action == powerOnBareMetal {
 			op.BareMetalDeployment, err = bareMetalDeploymentForBoot(ctx, tx, actor, op)
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		if err := readPowerCorrection(ctx, tx, &op); err != nil {
+			return err
+		}
+		return setCancellationCapability(ctx, tx, actor, requester, &op)
 	})
 	return op, err
 }

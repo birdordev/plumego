@@ -43,7 +43,11 @@ export function chooseConsoleLocale(locale: string) {
   } catch {
     target.searchParams.set(localeQueryKey, locale)
   }
-  window.location.replace(target)
+  if (target.href === window.location.href) {
+    window.location.reload()
+  } else {
+    window.location.replace(target)
+  }
 }
 
 export function translate(key: string, ...values: unknown[]): string {

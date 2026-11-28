@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { consoleMessages } from './locale-source.mjs'
-import { resolveLocale } from '../src/shared/i18n/match-locale.mjs'
+import { resolveLocale, validateLocales } from '../src/shared/i18n/match-locale.mjs'
 
 test('收集页面消息键和插值参数', () => {
   const result = consoleMessages(`
@@ -35,4 +35,20 @@ test('按 BCP 47 标签、文字系统和偏好顺序匹配清单中的任何语
   assert.equal(select('invalid_tag', 'en'), 'en')
   assert.equal(select('ko'), 'zh-CN')
   assert.equal(select(undefined, 'pt-PT', 'pt-BR'), 'pt-PT')
+})
+
+test('保留显式的文字系统偏好，并允许没有指定文字系统的标签匹配同一种语言', () => {
+  const supported = ['en', 'sr-Cyrl', 'fr']
+  assert.equal(resolveLocale(['sr-Latn', 'fr'], supported, 'en'), 'fr')
+  assert.equal(resolveLocale(['sr-RS', 'fr'], supported, 'en'), 'sr-Cyrl')
+  assert.equal(resolveLocale(['sr', 'fr'], ['en', 'sr-Latn', 'fr'], 'en'), 'sr-Latn')
+  assert.equal(resolveLocale(['fr-CA-u-nu-latn', 'en'], supported, 'en'), 'fr')
+})
+
+test('构建与检查共用语言清单约束', () => {
+  const supported = ['zh-TW', 'fr-CA', 'en']
+  assert.deepEqual(validateLocales('en', supported), supported)
+  for (const invalid of [['en', 'en'], ['en', 'fr-ca'], ['en', 'invalid_tag'], ['en', 'de-u-ca-gregory'], ['fr']]) {
+    assert.throws(() => validateLocales('en', invalid), /BCP 47/)
+  }
 })

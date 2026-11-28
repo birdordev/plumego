@@ -107,7 +107,7 @@ const latencyReportSQL = `	ORDER BY o.created_at DESC,o.operation_id DESC LIMIT 
 			THEN floor(extract(epoch FROM (e.succeeded_at-e.dispatched_at))*1000)::bigint END AS convergence_ms
 	FROM cohort AS o
 	JOIN cmp_cloud_accounts AS a ON (a.tenant_id,a.account_id)=($1,o.account_id)
-	LEFT JOIN cmp_operation_tasks AS t ON (t.tenant_id,t.id,t.topic)=($1,o.operation_id,$9)
+	LEFT JOIN cmp_operation_tasks AS t ON (t.tenant_id,t.id)=($1,o.operation_id) AND t.topic IN ($9,$11)
 	LEFT JOIN LATERAL (
 		SELECT first.recorded_at AS dispatched_at,
 			(SELECT recorded_at FROM cmp_instance_operation_events
@@ -141,7 +141,7 @@ func latencyQuery(filter LatencyFilter) string {
 
 func readLatency(ctx context.Context, tx *sql.Tx, actor identity.Scope, filter LatencyFilter, report *LatencyReport) (retErr error) {
 	rows, err := tx.QueryContext(ctx, latencyQuery(filter), actor.Tenant, actor.Project, filter.From, filter.Until,
-		filter.Account, filter.Region, filter.Action, LatencyLimit+1, topic, filter.OperationIDsHash)
+		filter.Account, filter.Region, filter.Action, LatencyLimit+1, topic, filter.OperationIDsHash, powerCorrectionTopic)
 	if err != nil {
 		return err
 	}

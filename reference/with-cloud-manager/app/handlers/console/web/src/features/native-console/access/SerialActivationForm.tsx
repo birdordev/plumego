@@ -2,6 +2,7 @@ import { translate } from '../../../shared/i18n/runtime'
 import { DetailForm } from '../../../shared/detail/DetailForm'
 import { formText } from '../../../shared/detail/form-values'
 import { openDetail } from '../../../shared/detail/store'
+import { clockTime } from '../../../shared/display/time'
 import { grantsCollection } from '../grants/collection'
 import { SerialKeyField } from '../SerialKeyField'
 import { activateSerialKey } from './api'
@@ -12,7 +13,7 @@ export function SerialActivationForm({ target, revision, stamp }: { target: stri
     void grantsCollection.refresh()
     const { host, username, port, valid_until: until } = ssh
     openDetail(translate('ui.aws_serial_console_public_key_issued'), () => <>
-      <p>{(translate('ui.company_close') + ' ')}{new Date(until).toLocaleTimeString('zh-CN')}</p>
+      <p>{translate('ui.serial_connection_deadline', clockTime(until))}</p>
       <code>{(translate('ui.ssh_o_stricthostkeychecking_yes_o_identitiesonly_yes_i_local_priv') + ' ')}{port} {username}@{host}</code>
     </>)
   }}>

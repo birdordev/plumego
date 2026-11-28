@@ -1,0 +1,17 @@
+{
+  "ui.address_pool_change_only": "Address pool (Change only)",
+  "ui.application_for_binding": "Application for binding",
+  "ui.application_for_release_of_elastic_ip": "Application for release of elastic IP",
+  "ui.application_for_untied_elastic_ip": "Application for untied elastic IP",
+  "ui.application_to_bind_elastic_ip": "Application to bind elastic IP",
+  "ui.bandwidth_cap_mbps": "Bandwidth cap (Mbps)",
+  "ui.current_instances_of_binding_id": "Current instances of binding ID",
+  "ui.instance_of_target_id": "Instance of target ID",
+  "ui.netcard_port_id": "Netcard Port ID",
+  "ui.request_an_unbound_ipv4_address_with_pay_as_you_go_traffic_billin": "Request an unbound IPv4 address with pay-as-you-go traffic billing. Independent approval is required.",
+  "ui.request_for_release": "Request for release",
+  "ui.request_to_untie": "Request to untie.",
+  "ui.the_binding_sessions_will_configure_the_public_network_addresses": "The binding sessions will configure the public network addresses for targeted instances and will be submitted for independent approval.",
+  "ui.unbinding_disconnects_this_public_ip_from_the_instance_while_keep": "Unbinding disconnects this public IP from the instance while keeping it in the account. Independent approval is required after submission.",
+  "ui.you_may_be_unable_to_recover_the_original_address_after_release_a": "You may be unable to recover the original address after release. An independent approver will review the request, and the binding will be checked again before execution."
+}

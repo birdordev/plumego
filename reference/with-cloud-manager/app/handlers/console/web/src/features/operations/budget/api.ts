@@ -4,9 +4,11 @@ import { request } from '../../session/client'
 const limits = z.object({
   max_active: z.int().min(1).max(10000),
   max_managed_instances: z.int().min(0).max(100000),
+  approval_timeout_seconds: z.int().min(0).max(604800),
 })
 
 const operationBudget = limits.extend({
+  approval_timeout_seconds: limits.shape.approval_timeout_seconds.default(0),
   revision: z.string().regex(/^[1-9][0-9]{0,18}$/),
   active_operations: z.int().nonnegative(),
   reserved_instances: z.int().nonnegative(),

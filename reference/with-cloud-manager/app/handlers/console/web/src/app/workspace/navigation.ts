@@ -6,7 +6,7 @@ export const navigationGroups = [
   { views: ['overview'] },
   { label: translate('ui.resources'), views: ['assets', 'cloud-accounts', 'kvm', 'service-catalog', 'console-grants'] },
   { label: translate('ui.operations'), views: ['operations', 'batch', 'alerts', 'inventory-freshness', 'idle-instances'] },
-  { label: translate('ui.governance'), views: ['bucket-protection', 'database-protection', 'tag-compliance', 'ticket-policy', 'project-members', 'service-accounts', 'audit'] },
+  { label: translate('ui.governance'), views: ['power-drift', 'bucket-protection', 'database-protection', 'tag-compliance', 'ticket-policy', 'project-members', 'service-accounts', 'audit'] },
   { label: translate('ui.costs'), views: ['billing-summary', 'billing', 'project-budget', 'billing-budget', 'billing-allocation'] },
 ] as const satisfies readonly { label?: string; views: readonly View[] }[]
 
@@ -21,6 +21,7 @@ export const viewPresentation = {
   batch: { icon: 'batch', intro: translate('ui.preview_and_submit_multi_resource_operations_to_view_each_impleme') },
   alerts: { icon: 'bell', intro: translate('ui.access_to_project_alerts_and_corresponding_handling_status') },
   'inventory-freshness': { icon: 'time', intro: translate('ui.view_inventory_coverage_scheduling_backlog_and_the_last_completio') },
+  'power-drift': { icon: 'activity', intro: translate('ui.project_instance_power_drift_intro') },
   'idle-instances': { icon: 'gauge', intro: translate('ui.check_for_recent_loads_and_sample_overlays_and_identify_inactive') },
   'tag-compliance': { icon: 'shield', intro: translate('ui.checks_by_resource_type_must_include_labels_and_observational_evi') },
   'bucket-protection': { icon: 'shield', intro: translate('ui.view_default_encryption_version_control_and_observation_coverage') },

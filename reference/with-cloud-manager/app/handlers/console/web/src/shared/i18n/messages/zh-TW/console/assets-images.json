@@ -1,0 +1,15 @@
+{
+  "ui.after_deletion_this_image_cannot_be_used_to_create_instances_inde": "刪除後無法再使用該映象建立例項。提交後需獨立審批，關聯快照和備份會保留。",
+  "ui.application_for_cross_geographical_reproduction_images": "申請跨地域複製映象",
+  "ui.application_to_delete_image": "申請刪除映象",
+  "ui.both_the_target_account_and_the_source_image_must_be_part_of_the": "目標賬號和源映象均須歸當前專案，提交後需獨立審批。",
+  "ui.keep_the_source_instance_shut_down_independent_approval_is_requir": "源例項須保持關機。申請需獨立審批。阿里雲源例項須只掛載系統雲盤。",
+  "ui.request_to_copy_images": "申請複製映象",
+  "ui.request_to_delete_your_own_image": "申請刪除自有映象",
+  "ui.select_a_geographic_area_different_from_the_source_image": "請選擇與源映象不同的地域。",
+  "ui.submission_of_application_for_image_reproduction": "提交映象複製申請",
+  "ui.submission_of_image_production_applications": "提交映象製作申請",
+  "ui.submit_image_removal_application": "提交映象刪除申請",
+  "ui.target_cloud_account": "目標雲端帳號",
+  "ui.target_geographical_area": "目標地域"
+}

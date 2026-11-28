@@ -20,6 +20,7 @@ import (
 type ConnectOperator func(context.Context, identity.CloudAccountBinding) (provider.InstanceOperator, error)
 
 type work struct {
+	queueTopic               string
 	bareMetalDeployment      bool
 	retirement               provider.InstanceRetirement
 	cacheRename              provider.CacheRename
@@ -95,7 +96,7 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	tasks, err := s.reserveWorkerTask(ctx, mq.ReserveOptions{Topics: []string{topic}, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
+	tasks, err := s.reserveWorkerTask(ctx, mq.ReserveOptions{Topics: []string{topic, powerCorrectionTopic}, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
 	if err != nil || len(tasks) == 0 {
 		return false, err
 	}
@@ -328,7 +329,22 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 		return client.ApplyInstance(ctx, scope, w.AssetID, w.Action)
 	}
 	var prepareSend func() (func(context.Context) (string, error), error)
-	if preparer, ok := client.(provider.InstanceDeletionPreparer); ok && w.Action == "delete" {
+	var remote provider.Object
+	if w.PowerCorrectionIntent != nil {
+		prepareSend = func() (func(context.Context) (string, error), error) {
+			preparer, ok := client.(provider.InstancePowerObservationPreparer)
+			if !ok {
+				return nil, &provider.Failure{Kind: provider.Unsupported}
+			}
+			var prepared func(context.Context) (string, error)
+			var err error
+			remote, prepared, err = preparer.PrepareObservedInstancePower(ctx, scope, w.AssetID, w.Action)
+			if err == nil && (remote.ID != w.AssetID || inventory.InstancePowerState(scope.Provider, remote.Status) == "") {
+				return nil, &provider.Failure{Kind: provider.InvalidResponse}
+			}
+			return prepared, err
+		}
+	} else if preparer, ok := client.(provider.InstanceDeletionPreparer); ok && w.Action == "delete" {
 		prepareSend = func() (func(context.Context) (string, error), error) {
 			return preparer.PrepareInstanceDeletion(ctx, scope, w.AssetID)
 		}
@@ -355,6 +371,10 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
 			defer cancel()
 			return false, s.transition(cleanup, task, w.Status, "failed", reason, "")
+		}
+		if w.PowerCorrectionIntent != nil &&
+			inventory.InstancePowerState(scope.Provider, remote.Status) == w.PowerCorrectionIntent.DesiredState {
+			return false, s.confirmInstancePower(ctx, task, w, remote.Status)
 		}
 		send = prepared
 	}
@@ -463,7 +483,7 @@ func (s Store) endUnavailable(ctx context.Context, task mq.Task, w work) error {
 }
 
 func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error) {
-	var w work
+	w := work{queueTopic: task.Topic}
 	var deferred bool
 	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
 		err := scanOperation(tx.QueryRowContext(ctx, "SELECT "+operationFields+",tenant_id,project_id,principal_id,ownership_revision,credential_revision,membership_revision,volume_revision FROM cmp_instance_operations WHERE operation_id=$1 FOR UPDATE", task.ID), &w.Operation,
@@ -647,6 +667,11 @@ func checkOperationTarget(ctx context.Context, tx *sql.Tx, w *work) error {
 	if !supportsInstanceAction(target.Provider, w.Action) {
 		return ErrConflict
 	}
+	if (w.Status == "queued" || w.Status == "awaiting_approval") && (w.Action == "start" || w.Action == "stop" || w.queueTopic == powerCorrectionTopic) {
+		if err := checkPowerCorrectionFence(ctx, tx, w); err != nil {
+			return err
+		}
+	}
 	if w.Status == "queued" && publicCloudProvider(target.Provider) {
 		if err := checkDispatchApproval(ctx, tx, w, false); err != nil {
 			return err
@@ -747,6 +772,9 @@ func writeTransition(ctx context.Context, tx *sql.Tx, id, from, to, reason, requ
 		WHERE operation_id=$1 AND status=$2 RETURNING action`, id, from, to, reason, requestID).Scan(&action)
 	if errors.Is(err, sql.ErrNoRows) {
 		return mq.ErrLeaseLost
+	}
+	if isApprovalDeadlineError(err) {
+		return ErrApprovalExpired
 	}
 	if isTicketGuardError(err) {
 		if from == "awaiting_approval" {

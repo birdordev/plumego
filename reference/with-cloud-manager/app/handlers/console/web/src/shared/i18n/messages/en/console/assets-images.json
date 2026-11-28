@@ -1,0 +1,15 @@
+{
+  "ui.after_deletion_this_image_cannot_be_used_to_create_instances_inde": "After deletion, this image cannot be used to create instances. Independent approval is required. Associated snapshots and backups are retained.",
+  "ui.application_for_cross_geographical_reproduction_images": "Application for cross-geographical reproduction images",
+  "ui.application_to_delete_image": "Application to delete image",
+  "ui.both_the_target_account_and_the_source_image_must_be_part_of_the": "Both the target account and the source image must be part of the current project and submitted for independent approval.",
+  "ui.keep_the_source_instance_shut_down_independent_approval_is_requir": "Keep the source instance shut down. Independent approval is required. On Alibaba Cloud, the source instance must have only its system disk attached.",
+  "ui.request_to_copy_images": "Request to copy images",
+  "ui.request_to_delete_your_own_image": "Request to delete your own image",
+  "ui.select_a_geographic_area_different_from_the_source_image": "Select a geographic area different from the source image.",
+  "ui.submission_of_application_for_image_reproduction": "Submission of application for image reproduction",
+  "ui.submission_of_image_production_applications": "Submission of image production applications",
+  "ui.submit_image_removal_application": "Submit image removal application",
+  "ui.target_cloud_account": "Target cloud account",
+  "ui.target_geographical_area": "Target geographical area"
+}

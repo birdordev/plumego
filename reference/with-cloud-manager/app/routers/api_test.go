@@ -199,6 +199,9 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := alerts.MigrateDatabaseProtection(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	if err := alerts.MigrateInstancePowerDrift(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	if err := operations.MigrateDatabaseRecovery(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
@@ -249,13 +252,13 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	for _, version := range []string{kvm.HostFenceMigration, kvm.FencedVMRecoveryMigration, kvm.ColdMigrationVersion,
 		kvm.EvacuationMigration, kvm.AutomaticEvacuationMigration, kvm.EvacuationBatchMigration, kvm.EvacuationPlanMigration,
 		kvm.HostImageMigration, kvm.SharedStorageMigration, kvm.LiveMigrationVersion, kvm.VolumeCleanupMigration,
-		inventory.InventoryCompletionMigration, identity.AccountWriteModeMigration, controller.ScheduleConfigMigration,
+		inventory.InventoryCompletionMigration, inventory.InstanceDesiredPowerMigration, operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, identity.AccountWriteModeMigration, controller.ScheduleConfigMigration,
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.DatabaseObservationScheduleMigration, operations.ObservationWorkerMigration,
-		operations.EffectIDMigration, operations.TerminalEventTimeMigration, alerts.BucketProtectionMigration, inventory.TagPolicyAlertsMigration,
+		operations.EffectIDMigration, operations.TerminalEventTimeMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration, inventory.TagPolicyAlertsMigration,
 		operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration, operations.QueueFindingsMigration,
 		operations.ObservationQueueRepairMigration, operations.PowerObservationMigration, inventory.VolumeInventoryMigration, operations.VolumeResizeMigration, operations.VolumeCreationMigration, operations.VolumeReleaseMigration, inventory.InstanceTypeInventoryMigration, operations.InstanceResizeMigration, inventory.InstanceResizeOptionsMigration, operations.BucketVersioningMigration, operations.BucketEncryptionEnableMigration, operations.DNSRecordUpdateMigration, billing.AllocationPublishMigration, inventory.DatabaseBackupsMigration, inventory.DatabaseRestoreWindowsMigration, operations.DatabaseRecoveryMigration, inventory.DatabaseProtectionMigration, alerts.DatabaseProtectionMigration,
 		operations.BudgetMigration, operations.AccountCooldownMigration, operations.WorkerRotationMigration, operations.WorkerPoolsMigration,
-		operations.DispatchBudgetMigration, controller.ReadBudgetMigration, operations.ReadBudgetMigration, billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
+		operations.DispatchBudgetMigration, controller.ReadBudgetMigration, controller.InventoryEventRefreshMigration, operations.ReadBudgetMigration, billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
 		nativeconsole.PriorityVNCGrantMigration, identity.ProjectMemberAdminMigration, identity.ProjectServiceAccountsMigration,
 		identity.IdentityInstallMigration, identity.HumanIdentityStateMigration, identity.TenantProjectAdministrationMigration, identity.TenantOrganizationsMigration} {
 		if _, err := db.ExecContext(t.Context(), "DELETE FROM cmp_migrations WHERE version=$1", version); err != nil {

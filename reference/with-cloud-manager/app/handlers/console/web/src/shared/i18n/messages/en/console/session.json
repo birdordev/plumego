@@ -1,0 +1,12 @@
+{
+  "ui.checking_your_session": "Checking your session…",
+  "ui.enter_a_valid_tenant_id": "Enter a valid tenant ID.",
+  "ui.failed_to_read_session": "Failed to read session.",
+  "ui.please_enable_javascript_to_login_after": "Please enable JavaScript to login after.",
+  "ui.please_select_an_item_first": "Please select an item first.",
+  "ui.sign_in_failed": "Sign-in failed.",
+  "ui.sign_in_to_the_project_console": "Sign in to the project console",
+  "ui.sign_in_with_your_organization": "Sign in with your organization",
+  "ui.signing_in": "Signing in…",
+  "ui.tenant_id": "Tenant ID"
+}

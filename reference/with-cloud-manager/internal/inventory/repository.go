@@ -145,7 +145,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, VolumeInventoryMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, InstanceTypeInventoryMigration)
+	if err := dbschema.Apply(ctx, db, InstanceTypeInventoryMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, InstanceDesiredPowerMigration)
 }
 
 func (s Store) Claim(ctx context.Context, key Key, lease time.Duration) (Claim, error) {
@@ -320,7 +323,7 @@ func upsert(ctx context.Context, tx *sql.Tx, id, generation int64, kind provider
 		)
 		ON CONFLICT (scope_id,external_id) DO UPDATE SET
 			name=EXCLUDED.name,status=EXCLUDED.status,seen_generation=EXCLUDED.seen_generation,
-			observed_at=EXCLUDED.observed_at,links=EXCLUDED.links ||
+			observed_at=EXCLUDED.observed_at,power_observation_source=EXCLUDED.power_observation_source,links=EXCLUDED.links ||
 				CASE WHEN $4='volume' AND NOT EXISTS (
 					SELECT 1 FROM jsonb_array_elements(EXCLUDED.links) AS link WHERE link->>'relation'='restored_from'
 				) THEN COALESCE((SELECT jsonb_agg(link) FROM jsonb_array_elements(existing.links) AS link

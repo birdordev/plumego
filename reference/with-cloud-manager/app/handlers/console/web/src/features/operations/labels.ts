@@ -1,4 +1,13 @@
 import { translate } from '../../shared/i18n/runtime'
+
+export function operationOutcomeLabel(reason?: string) {
+  switch (reason) {
+    case 'canceled_before_dispatch': return translate('ui.operation_withdrawn_before_dispatch')
+    case 'approval_expired': return translate('ui.operation_approval_expired')
+    default: return undefined
+  }
+}
+
 export const actions: Readonly<Partial<Record<string, string>>> = {
   start: translate('ui.start'),
   stop: translate('ui.stop'),

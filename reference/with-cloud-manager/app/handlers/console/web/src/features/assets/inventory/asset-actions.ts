@@ -7,6 +7,7 @@ import { databaseActions } from '../databases/row-actions'
 import { dnsActions } from '../dns/row-actions'
 import { elasticIPActions } from '../elastic-ips/row-actions'
 import { imageCreationActions, imageActions } from '../images/row-actions'
+import { desiredPowerActions } from '../instances/desired-power/action'
 import { instanceResizeActions } from '../instances/resize'
 import { instanceRetirementActions } from '../instances/retirement'
 import { loadBalancerActions } from '../load-balancers/row-actions'
@@ -31,7 +32,7 @@ const actions: Partial<Record<string, ListAssetActions>> = {
   image: imageActions,
   instance: (asset, context) => [
     ...nativeAssetActions(asset, context), ...imageCreationActions(asset, context),
-    ...instanceResizeActions(asset, context), ...instanceRetirementActions(asset, context),
+    ...instanceResizeActions(asset, context), ...instanceRetirementActions(asset, context), ...desiredPowerActions(asset, context),
   ],
   network: networkActions,
   subnet: networkActions,

@@ -37,6 +37,11 @@ var freshnessSQL string
 
 func Freshness() string { return freshnessSQL }
 
+//go:embed sql/instance_power_drift_alerts.sql
+var instancePowerDriftAlertsSQL string
+
+func InstancePowerDriftAlerts() string { return instancePowerDriftAlertsSQL }
+
 //go:embed sql/idle_report.sql
 var idleReportSQL string
 

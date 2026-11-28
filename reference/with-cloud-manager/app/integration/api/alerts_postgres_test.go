@@ -48,6 +48,9 @@ func TestAcceptanceProjectAlerts(t *testing.T) {
 	if err := alerts.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
+	if err := alerts.MigrateInstancePowerDrift(ctx, db); err != nil {
+		t.Fatal(err)
+	}
 	exec(`INSERT INTO cmp_projects VALUES ('tenant','other'),('foreign','project');
 		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject) VALUES
 		  ('tenant','admin','service','test','admin'),('tenant','viewer','service','test','viewer'),

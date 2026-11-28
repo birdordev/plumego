@@ -23,7 +23,11 @@ func (s Store) confirmInstancePower(ctx context.Context, task mq.Task, w work, s
 		if err := inventory.RecordObservedAssetStatus(ctx, tx, scopeID, w.AssetID, status); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, task.ID, w.Status, "succeeded", "desired_state_observed", "")
+		reason := "desired_state_observed"
+		if w.Status == "queued" && w.PowerCorrectionIntent != nil {
+			reason = "already_at_expected_power"
+		}
+		return writeTransition(ctx, tx, task.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)

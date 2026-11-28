@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { time } from '../../../../shared/api/fields'
 
 const text = z.string()
 const integer = z.number().int()
@@ -14,6 +15,13 @@ export const computeIntents = {
   }).optional(),
   instance_resize_intent: z.object({
     current_type: text, target_type: text, accept_auto_start: flag, ownership_revision: integer.positive(),
+  }).optional(),
+  power_correction_intent: z.object({
+    desired_revision: z.string().regex(/^[1-9][0-9]{0,18}$/),
+    desired_state: z.enum(['running', 'stopped']),
+    observed_state: z.enum(['running', 'stopped']),
+    observed_at: time,
+    source: z.enum(['inventory_snapshot', 'operation_readback']),
   }).optional(),
   instance_retirement_intent: z.object({ system_disk_id: text, disk_ownership_revision: integer.positive() }).optional(),
   workload_scale_intent: z.object({

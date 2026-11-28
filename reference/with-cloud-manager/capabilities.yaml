@@ -45,6 +45,14 @@ platform:
   operation-terminal-effect-id: signed-stable-effect-id-across-point-in-time-recovery-and-redelivery
   operation-receipt-reconciliation: read-only-destination-scoped-terminal-receipts-with-optional-bidirectional-window
   priority-cloud-inventory-schedules: versioned-admin-control-and-lease-fenced-checkpoint-publication
+  priority-cloud-inventory-event-refresh: account-scoped-service-grants-durable-deduplicated-delivery-and-coalesced-checkpoint-safe-refresh
+  priority-cloud-native-inventory-notices: private-event-function-relay-and-verified-account-instance-scope-with-durable-receipts
+  priority-cloud-instance-desired-power: ownership-bound-expectations-with-revision-audit-and-fresh-observation-drift
+  priority-cloud-instance-power-drift: project-owned-confirmed-drift-with-account-region-filters-and-keyset-pagination
+  priority-cloud-instance-power-drift-alerts: project-deduplicated-drift-alerts-with-fresh-recovery-and-transactional-notification
+  priority-cloud-instance-power-correction: independent-approval-and-versioned-observed-drift-with-worker-dispatch-fence
+  project-operation-cancellation: requester-or-admin-pre-dispatch-withdrawal-with-atomic-lease-audit-and-outbox
+  project-operation-approval-deadlines: opt-in-admission-snapshot-with-database-approval-fence-and-bounded-expiry
   inventory-account-dispatch: cross-replica-single-account-lease-least-recently-claimed-priority-and-shared-throttle-cooldown
   inventory-tenant-dispatch: durable-least-recently-claimed-tenant-rotation-before-account-and-plan-priority
   priority-cloud-inventory-read-budgets: shared-per-request-pacing-with-fenced-checkpoint-resume

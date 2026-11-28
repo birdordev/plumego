@@ -12,6 +12,7 @@ const rules = [
   ['bucket_encryption_unconfigured', translate('ui.object_drums_are_not_configured_for_default_encryption')], ['bucket_versioning_inactive', translate('ui.drum_version_control_not_enabled')],
   ['database_backup_coverage', translate('ui.insufficient_database_backup_security')], ['database_restore_coverage', translate('ui.database_restoration_window_is_not_secure_enough')],
   ['tag_noncompliant', translate('ui.missing_required_tags')],
+  ['instance_power_drift', translate('ui.project_instance_power_drift')],
 ] as const
 
 const billingRules = [

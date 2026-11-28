@@ -184,6 +184,10 @@ type InstancePowerPreparer interface {
 	PrepareInstancePower(context.Context, Scope, string, string) (func(context.Context) (string, error), error)
 }
 
+type InstancePowerObservationPreparer interface {
+	PrepareObservedInstancePower(context.Context, Scope, string, string) (Object, func(context.Context) (string, error), error)
+}
+
 type InstanceDeletionPreparer interface {
 	PrepareInstanceDeletion(context.Context, Scope, string) (func(context.Context) (string, error), error)
 }

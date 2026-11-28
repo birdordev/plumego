@@ -81,3 +81,9 @@ func recordOperationEvent(ctx context.Context, tx *sql.Tx, id, status string) er
 	_, err := tx.ExecContext(ctx, `INSERT INTO cmp_instance_operation_events (operation_id,status) VALUES ($1,$2)`, id, status)
 	return err
 }
+
+func auditPreDispatchEnd(ctx context.Context, tx *sql.Tx, id, tenant, reason, principal string) error {
+	_, err := tx.ExecContext(ctx, `SELECT cmp_audit_workflow($1,$2,'operation',$3,NULLIF($4,''),statement_timestamp(),false)`,
+		id, tenant, reason, principal)
+	return err
+}

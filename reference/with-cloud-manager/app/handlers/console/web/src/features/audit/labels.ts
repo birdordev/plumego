@@ -18,6 +18,7 @@ export const auditKinds: Readonly<Partial<Record<string, string>>> = {
 }
 
 export const auditActions: Readonly<Partial<Record<string, string>>> = {
+  'set-instance-desired-power': translate('ui.instance_power_save'),
   register: translate('ui.registration'),
   'set-project-member': translate('ui.change_of_project_membership'),
   'create-tenant-project': translate('ui.create_tenant_project'),
@@ -32,6 +33,7 @@ export const auditActions: Readonly<Partial<Record<string, string>>> = {
   'disable-write': translate('ui.close_cloud_writing'),
   'replace-operation-budget': translate('ui.adjustments_to_project_levels'),
   'replace-operation-rollout': translate('ui.change_operations_deposition_policy'),
+  'inventory-event-source-set': translate('ui.inventory_event_source_changed'),
   'inventory-schedule-register': translate('ui.register_inventory_schedule'),
   'inventory-schedule-update': translate('ui.update_inventory_schedule'),
   'inventory-schedule-run-now': translate('ui.requeue_inventory_schedule'),
@@ -53,6 +55,8 @@ export const auditActions: Readonly<Partial<Record<string, string>>> = {
 }
 
 export const auditOutcomes: Readonly<Partial<Record<string, string>>> = {
+  canceled_before_dispatch: translate('ui.operation_withdrawn_before_dispatch'),
+  approval_expired: translate('ui.operation_approval_expired'),
   enabled: translate('ui.enabled'),
   disabled: translate('ui.disabled'),
   approve: translate('ui.approve'),

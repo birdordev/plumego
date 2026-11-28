@@ -1,0 +1,15 @@
+{
+  "ui.after_deletion_this_image_cannot_be_used_to_create_instances_inde": "删除后无法再使用该镜像创建实例。提交后需独立审批，关联快照和备份会保留。",
+  "ui.application_for_cross_geographical_reproduction_images": "申请跨地域复制镜像",
+  "ui.application_to_delete_image": "申请删除镜像",
+  "ui.both_the_target_account_and_the_source_image_must_be_part_of_the": "目标账号和源镜像均须归当前项目，提交后需独立审批。",
+  "ui.keep_the_source_instance_shut_down_independent_approval_is_requir": "源实例须保持关机。申请需独立审批。阿里云源实例须只挂载系统云盘。",
+  "ui.request_to_copy_images": "申请复制镜像",
+  "ui.request_to_delete_your_own_image": "申请删除自有镜像",
+  "ui.select_a_geographic_area_different_from_the_source_image": "请选择与源镜像不同的地域。",
+  "ui.submission_of_application_for_image_reproduction": "提交镜像复制申请",
+  "ui.submission_of_image_production_applications": "提交镜像制作申请",
+  "ui.submit_image_removal_application": "提交镜像删除申请",
+  "ui.target_cloud_account": "目标云账号",
+  "ui.target_geographical_area": "目标地域"
+}

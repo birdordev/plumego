@@ -13,10 +13,10 @@ import (
 const OperationBacklogRoute = "/v1/tenants/:tenant/projects/:project/operation-backlog"
 
 func OperationBudgetOpenAPI(hints map[string]openapi.Op, readAuth, writeAuth []openapi.SecurityRequirement) {
-	limits := map[string]openapi.Schema{"max_active": openapi.Integer, "max_managed_instances": openapi.Integer}
+	limits := map[string]openapi.Schema{"max_active": openapi.Integer, "max_managed_instances": openapi.Integer, "approval_timeout_seconds": openapi.Integer}
 	budget := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"revision": openapi.String, "max_active": openapi.Integer, "active_operations": openapi.Integer,
-		"max_managed_instances": openapi.Integer, "reserved_instances": openapi.Integer,
+		"max_managed_instances": openapi.Integer, "reserved_instances": openapi.Integer, "approval_timeout_seconds": openapi.Integer,
 	}}
 	read := openapi.Op{OperationID: "getProjectOperationBudget", Security: readAuth, Responses: map[string]openapi.Response{
 		"200": {Description: "Project quota, current usage, and policy revision ETag.",
@@ -31,7 +31,7 @@ func OperationBudgetOpenAPI(hints map[string]openapi.Op, readAuth, writeAuth []o
 	write.OperationID, write.Security = "replaceProjectOperationBudget", writeAuth
 	write.Summary = "Administrators update the project admission quota against the current revision"
 	write.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}
-	write.Body = &openapi.RequestBody{Required: true, Description: "Both limits are required: active operations 1-10000 and managed-instance reservations 0-100000.",
+	write.Body = &openapi.RequestBody{Required: true, Description: "Active operations 1-10000 and managed-instance reservations 0-100000 are required. Optional approval_timeout_seconds is zero to disable or 60-604800 for new approvals. Omission preserves the current timeout.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: limits}}}}
 	write.Responses = map[string]openapi.Response{
 		"200": read.Responses["200"], "400": {Description: "invalid request body, quota, or query parameters"}, "401": read.Responses["401"],

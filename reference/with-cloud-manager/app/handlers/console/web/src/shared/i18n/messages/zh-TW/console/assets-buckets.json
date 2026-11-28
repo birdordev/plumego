@@ -1,0 +1,16 @@
+{
+  "ui.change_to": "變更為",
+  "ui.default_encryption_for_subsequent_upload_the_encryption_status_of": "預設加密作用於後續上傳。已有物件的加密狀態保持原樣。",
+  "ui.enables_the_default_aes256_encryption_for_vendor_hosting_which_re": "啟用廠商託管的 AES256 預設加密，需獨立審批。",
+  "ui.loading": "正在載入",
+  "ui.no_currently_available": "當前沒有可用的",
+  "ui.observation": "觀測。",
+  "ui.request_to_enable_default_encryption": "申請啟用預設加密",
+  "ui.reread_the_observations": "重新讀取觀測",
+  "ui.status_253e210f": "狀態…",
+  "ui.subject_to_independent_approval": "，需獨立審批。",
+  "ui.the_suspension_changes_the_behaviour_of_the_version_written_by_th": "暫停會改變後續物件寫入的版本行為。",
+  "ui.upon_opening_multiple_versions_of_subsequent_objects_may_incur_ad": "開啟後，後續物件的多個版本可能產生額外儲存費用。",
+  "ui.view_default_encryption": "檢視預設加密",
+  "ui.view_version_control": "檢視版本控制"
+}

@@ -1,0 +1,23 @@
+{
+  "ui.application_to_retest_an_instance": "重試例項申請",
+  "ui.applications_pending_confirmation": "重試待確認的申請",
+  "ui.confirm_release": "確認釋出",
+  "ui.image_id": "映象 ID",
+  "ui.instance_name": "例項名稱",
+  "ui.network_or_subnet_id": "網路或子網 ID",
+  "ui.once_disabled_new_applications_to_use_this_template_will_be_disco": "停用後將停止受理使用此模板的新申請。確定停用？",
+  "ui.publisher": "釋出人",
+  "ui.refresh_directory": "重新整理目錄",
+  "ui.release_new_editions": "釋出新版本",
+  "ui.release_time": "釋出時間",
+  "ui.released_version": "釋出版本",
+  "ui.specifications": "規格",
+  "ui.submission_of_instances": "提交例項申請",
+  "ui.template_history_version": "模板歷史版本",
+  "ui.template_id": "模板 ID",
+  "ui.templates": "模板",
+  "ui.this_application_is_still_being_submitted_and_please_try_again_at": "此申請還在提交，請稍後重試。",
+  "ui.try_again_using_original_key_etc": "使用原冪等鍵重試",
+  "ui.version_number": "版本號",
+  "ui.view_history_version": "檢視歷史版本"
+}

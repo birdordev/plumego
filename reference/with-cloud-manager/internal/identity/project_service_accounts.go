@@ -35,7 +35,7 @@ func (s ProjectMembers) CreateServiceAccount(ctx context.Context, token string, 
 		return ProjectMember{}, ErrProjectMemberInvalid
 	}
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *sql.Tx) error {
-		actor, err := lockProjectMemberAdmin(ctx, tx, token, scope)
+		actor, err := LockProjectAdmin(ctx, tx, token, scope)
 		if err != nil {
 			return err
 		}

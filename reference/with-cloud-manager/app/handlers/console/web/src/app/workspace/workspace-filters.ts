@@ -8,6 +8,7 @@ const fields: Partial<Record<View, readonly string[]>> = {
   audit: ['category', 'account', 'subject_id', 'from', 'until'],
   'idle-instances': ['state', 'account', 'region'],
   'inventory-freshness': ['provider', 'account', 'state', 'dispatch_state', 'order', 'window_seconds'],
+  'power-drift': ['account', 'region'],
   'bucket-protection': ['provider', 'account', 'location', 'finding', 'window_seconds'],
   'database-protection': ['provider', 'account', 'region', 'finding', 'window_seconds', 'max_age_seconds'],
   'billing-summary': ['from', 'through', 'source', 'currency', 'provider', 'missing_only'],

@@ -83,7 +83,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ReadBudgetMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration)
+	if err := dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, InventoryEventRefreshMigration)
 }
 
 const (
@@ -193,7 +196,10 @@ type scheduleExecutor interface {
 func finishSchedule(ctx context.Context, db scheduleExecutor, j job, outcome string, delay time.Duration, failures int, publishing bool) error {
 	res, err := db.ExecContext(ctx, `WITH stamp AS (SELECT clock_timestamp() AS at_time)
 		UPDATE cmp_inventory_schedules
-		SET last_outcome=$3,last_finished_at=stamp.at_time,next_at=stamp.at_time+$4*interval '1 millisecond',
+		SET last_outcome=$3,last_finished_at=stamp.at_time,
+		    next_at=CASE WHEN $3='success' AND event_refresh_pending THEN stamp.at_time
+		                 ELSE stamp.at_time+$4*interval '1 millisecond' END,
+		    event_refresh_pending=event_refresh_pending AND $3<>'success',
 		    lease_until=NULL,failures=$5,
 		    last_success_at=CASE WHEN $3='success' AND target_id<>''
 		      AND (kind<>'instance-idle' OR $11) THEN stamp.at_time ELSE last_success_at END

@@ -1,6 +1,7 @@
 package cloudtest
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -20,10 +21,12 @@ import (
 	"time"
 
 	cloudmanager "with-cloud-manager/app"
+	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/publiccloud"
@@ -194,9 +197,23 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 			}
 
 			enabled.Store(true)
-			start := submit("start", item.name+"-start", http.StatusAccepted)
+			exec(`UPDATE cmp_inventory_objects AS o SET status=$2,observed_at=statement_timestamp()
+				FROM cmp_inventory_scopes AS s WHERE o.scope_id=s.scope_id AND s.account_id=$1 AND o.external_id=$3`,
+				item.name, provider.InstanceStoppedState(item.name), fixture.instance)
+			exec(`INSERT INTO cmp_instance_desired_power
+				(tenant_id,project_id,scope_id,external_id,state,max_age_seconds,ownership_revision,ownership_source,modified_at)
+				SELECT s.tenant_id,'project',s.scope_id,o.external_id,'running',900,1,'account',o.observed_at
+				FROM cmp_inventory_scopes AS s JOIN cmp_inventory_objects AS o USING (scope_id)
+				WHERE s.account_id=$1 AND o.external_id=$2`, item.name, fixture.instance)
+			start := submitFixturePowerCorrection(t, app, item.name, item.region, fixture.instance, actorToken)
+			if fixture.writes.Load() != 0 {
+				t.Fatal("power correction dispatched without reviewer approval")
+			}
+			approve(start)
 			accepted := wait(start.ID, "observing", false)
-			if accepted.OutcomeReason != "provider_accepted" || accepted.ProviderRequestID != "fixture-power-receipt" {
+			if accepted.OutcomeReason != "provider_accepted" || accepted.ProviderRequestID != "fixture-power-receipt" ||
+				accepted.PowerCorrectionIntent == nil || accepted.PowerCorrectionIntent.DesiredState != "running" ||
+				accepted.PowerCorrectionIntent.ObservedState != "stopped" {
 				t.Fatalf("start receipt: %+v", accepted)
 			}
 			exec(`UPDATE cmp_inventory_scopes SET running=true,cursor='stale-fixture',pages=1, fence=17
@@ -302,6 +319,57 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 		WHERE tenant_id='hot' AND status='queued' AND attempts=0`).Scan(&untouched); err != nil || untouched != 1000 {
 		t.Fatalf("dedicated worker changed hot-tenant tasks: untouched=%d error=%v", untouched, err)
 	}
+}
+
+func submitFixturePowerCorrection(t *testing.T, app http.Handler, account, region, id, token string) operations.Operation {
+	t.Helper()
+	const root = "/v1/tenants/tenant/projects/project"
+	query := url.Values{"account": {account}, "region": {region}}
+	probe := scheduleResponse(t, app, http.MethodGet, root+"/assets/instances/"+id+"/desired-power?"+query.Encode(), token, "", "", http.StatusOK)
+	var envelope struct{ Data inventory.InstancePowerReport }
+	if err := json.Unmarshal(probe.Body.Bytes(), &envelope); err != nil || envelope.Data.Assessment != "drifted" {
+		t.Fatalf("correction evidence: %s %v", probe.Body, err)
+	}
+	body, err := json.Marshal(operations.PowerCorrectionInput{Account: account, Region: region, AssetID: id,
+		DesiredRevision: envelope.Data.Spec.Revision, DesiredState: envelope.Data.Spec.State, ObservedAt: envelope.Data.Observation.At})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(match, data string, code int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, root+"/instances/power-correction", strings.NewReader(data))
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("If-Match", match)
+		r.Header.Set("Idempotency-Key", "correct-"+account)
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, r)
+		if w.Code != code {
+			t.Fatalf("power correction status %d, want %d: %s", w.Code, code, w.Body)
+		}
+		return w
+	}
+	post(`"2"`, string(body), http.StatusPreconditionFailed)
+	payload := post(`"1"`, string(body), http.StatusAccepted)
+	var result struct{ Data operations.Operation }
+	if err := json.Unmarshal(payload.Body.Bytes(), &result); err != nil || result.Data.Status != "awaiting_approval" ||
+		payload.Header().Get("Location") != root+"/instance-operations/"+result.Data.ID {
+		t.Fatalf("correction receipt %s %v", payload.Body, err)
+	}
+	replay := post(`"1"`, string(body), http.StatusAccepted)
+	if !strings.Contains(replay.Body.String(), result.Data.ID) {
+		t.Fatal("correction replay changed operation ID")
+	}
+	server := httptest.NewTLSServer(app)
+	defer server.Close()
+	var output bytes.Buffer
+	args := []string{"correct-instance-power", "tenant", "project", "--idempotency-key", "correct-" + account, "--if-match", "1"}
+	if err := commands.RunOperationsClient(t.Context(), args, server.URL, token, bytes.NewReader(body), &output, server.Client().Transport); err != nil ||
+		!strings.Contains(output.String(), result.Data.ID) {
+		t.Fatalf("correction CLI replay: %v %s", err, output.String())
+	}
+	post(`"1"`, strings.Replace(string(body), `"running"`, `"stopped"`, 1), http.StatusConflict)
+	return result.Data
 }
 
 func submitFixturePower(t *testing.T, app http.Handler, account, region, id, token, action, key string, code int) operations.Operation {

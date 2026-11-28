@@ -11,8 +11,14 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = {
   database_backup_coverage: translate('ui.insufficient_database_backup_security'),
   database_restore_coverage: translate('ui.database_restoration_window_is_not_secure_enough'),
   tag_noncompliant: translate('ui.missing_required_tags'),
+  instance_power_drift: translate('ui.project_instance_power_drift'),
   billing_budget_warning: translate('ui.budget_early_warning'),
   billing_budget_exceeded: translate('ui.reached_budget_level'),
+}
+
+export const powerAlertResolutionLabels = {
+  aligned: translate('ui.instance_power_aligned'),
+  monitoring_ended: translate('ui.power_alert_monitoring_ended'),
 }
 
 export const databaseAlertFindings: Readonly<Partial<Record<string, string>>> = {

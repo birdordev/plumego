@@ -75,8 +75,13 @@ func (c *Client) Observe(ctx context.Context, scope provider.Scope, id string) (
 }
 
 func (c *Client) PrepareInstancePower(ctx context.Context, scope provider.Scope, id, action string) (func(context.Context) (string, error), error) {
+	_, send, err := c.PrepareObservedInstancePower(ctx, scope, id, action)
+	return send, err
+}
+
+func (c *Client) PrepareObservedInstancePower(ctx context.Context, scope provider.Scope, id, action string) (provider.Object, func(context.Context) (string, error), error) {
 	if err := c.checkInstanceScope(scope, id); err != nil {
-		return nil, err
+		return provider.Object{}, nil, err
 	}
 	var enabled bool
 	switch action {
@@ -85,15 +90,16 @@ func (c *Client) PrepareInstancePower(ctx context.Context, scope provider.Scope,
 	case "reboot":
 		enabled = c.profile.AllowInstanceReboot
 	default:
-		return nil, &provider.Failure{Kind: provider.Unsupported}
+		return provider.Object{}, nil, &provider.Failure{Kind: provider.Unsupported}
 	}
 	if !enabled {
-		return nil, &provider.Failure{Kind: provider.PowerDisabled}
+		return provider.Object{}, nil, &provider.Failure{Kind: provider.PowerDisabled}
 	}
-	if _, err := c.Observe(ctx, scope, id); err != nil {
-		return nil, err
+	observation, err := c.Observe(ctx, scope, id)
+	if err != nil {
+		return provider.Object{}, nil, err
 	}
-	return func(sendCtx context.Context) (string, error) {
+	return observation, func(sendCtx context.Context) (string, error) {
 		switch c.name {
 		case provider.TencentCVM:
 			return c.tencentPower(sendCtx, scope.Region, id, action)

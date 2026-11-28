@@ -6,6 +6,7 @@ import { DetailFields } from '../../shared/components/DetailFields'
 import { setDetailNotice } from '../../shared/detail/store'
 import { AccountChangeForm, type AccountIntent } from './AccountChangeForm'
 import { AccountGrants } from './AccountGrants'
+import { AccountEventSources } from './event-sources/AccountEventSources'
 import { AccountRollout } from './rollout/AccountRollout'
 import { AccountSchedules } from './schedules/AccountSchedules'
 import { readAccount } from './api'
@@ -27,7 +28,7 @@ export default function AccountDetails(props: Props) {
 
 function AccountWorkspace({ account, ...props }: Props & { account: Account }) {
   const [intent, setIntent] = useState<AccountIntent>()
-  const [view, setView] = useState<'schedules' | 'rollout'>()
+  const [view, setView] = useState<'schedules' | 'rollout' | 'events'>()
   const command = verifyCommand(account.provider)
   const canChange = account.mode !== 'revoked'
   function choose(next?: AccountIntent) {
@@ -41,6 +42,7 @@ function AccountWorkspace({ account, ...props }: Props & { account: Account }) {
   if (intent) return <AccountChangeForm {...props} account={account} intent={intent} cancel={() => choose()} />
   if (view === 'schedules') return <AccountSchedules account={account} target={props.target} stamp={props.stamp} signal={props.signal}
     back={backToAccount} />
+  if (view === 'events') return <AccountEventSources target={props.target} stamp={props.stamp} signal={props.signal} back={backToAccount} />
   if (view === 'rollout') return <AccountRollout account={account} target={props.target} stamp={props.stamp} signal={props.signal}
     back={backToAccount} />
   const options: AccountIntent['action'][] = ['rotate', account.mode === 'suspended' ? 'resume' : 'suspend']
@@ -61,6 +63,7 @@ function AccountWorkspace({ account, ...props }: Props & { account: Account }) {
       <button type="button" onClick={props.refresh}>{translate('ui.refresh_cloud_account')}</button>
       {priorityClouds.has(account.provider) && <>
         <button type="button" onClick={() => setView('schedules')}>{translate('ui.inventory_schedule')}</button>
+        <button type="button" onClick={() => setView('events')}>{translate('ui.inventory_event_sources')}</button>
         <button type="button" onClick={() => setView('rollout')}>{translate('ui.operation_quantification_policy')}</button>
       </>}
       {canChange && options.map((action) => <button type="button" key={action} onClick={() => choose({ action })}>{actions[action]}</button>)}

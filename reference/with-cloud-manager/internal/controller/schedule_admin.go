@@ -69,18 +69,22 @@ func (s RegisterSchedule) valid() bool {
 	if isBucketSettingSchedule(string(s.Kind)) {
 		return s.Region == provider.ObjectBucketGlobalScope
 	}
-	if !s.Kind.Valid() || s.Kind == provider.BareMetal {
+	return validDiscoverySchedule(s.Region, s.Kind)
+}
+
+func validDiscoverySchedule(region string, kind provider.Kind) bool {
+	if !kind.Valid() || kind == provider.BareMetal {
 		return false
 	}
-	switch s.Kind {
+	switch kind {
 	case provider.Region:
-		return s.Region == ""
+		return region == ""
 	case provider.DNSZone:
-		return s.Region == provider.DNSGlobalScope
+		return region == provider.DNSGlobalScope
 	case provider.ObjectBucket:
-		return s.Region == provider.ObjectBucketGlobalScope
+		return region == provider.ObjectBucketGlobalScope
 	default:
-		return regionIdentifier.MatchString(s.Region) && s.Region != "global"
+		return regionIdentifier.MatchString(region) && region != "global"
 	}
 }
 
@@ -107,25 +111,41 @@ func (s Store) scheduleAccount(ctx context.Context, token string, scope identity
 		if _, err := auth.AuthorizeProject(ctx, actor, identity.Manage); err != nil {
 			return err
 		}
-		query := `SELECT provider,mode FROM cmp_cloud_accounts WHERE (tenant_id,project_id,account_id)=($1,$2,$3)`
-		if write {
-			query += " FOR SHARE"
-		}
-		var name, mode string
-		err = tx.QueryRowContext(ctx, query, actor.Tenant, actor.Project, account).Scan(&name, &mode)
-		if errors.Is(err, sql.ErrNoRows) {
-			return identity.ErrForbidden
-		}
+		binding, err := readScheduleAccount(ctx, tx, actor, account, write)
 		if err != nil {
 			return err
 		}
-		switch name {
-		case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
-			return work(tx, actor, mode == "read_only" || mode == "write_enabled")
-		default:
-			return identity.ErrForbidden
-		}
+		return work(tx, actor, binding.readable())
 	})
+}
+
+type scheduleAccountBinding struct {
+	provider, remoteIdentity, mode string
+}
+
+func (b scheduleAccountBinding) readable() bool {
+	return b.mode == "read_only" || b.mode == "write_enabled"
+}
+
+func readScheduleAccount(ctx context.Context, tx *sql.Tx, actor identity.Scope, account string, lock bool) (scheduleAccountBinding, error) {
+	var binding scheduleAccountBinding
+	query := `SELECT provider,COALESCE(remote_identity,''),mode FROM cmp_cloud_accounts WHERE (tenant_id,project_id,account_id)=($1,$2,$3)`
+	if lock {
+		query += " FOR SHARE"
+	}
+	err := tx.QueryRowContext(ctx, query, actor.Tenant, actor.Project, account).Scan(&binding.provider, &binding.remoteIdentity, &binding.mode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return scheduleAccountBinding{}, identity.ErrForbidden
+	}
+	if err != nil {
+		return scheduleAccountBinding{}, err
+	}
+	switch binding.provider {
+	case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
+		return binding, nil
+	default:
+		return scheduleAccountBinding{}, identity.ErrForbidden
+	}
 }
 
 func scanSchedule(row interface{ Scan(...any) error }) (Schedule, error) {

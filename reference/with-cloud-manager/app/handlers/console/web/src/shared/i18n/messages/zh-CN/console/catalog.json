@@ -1,0 +1,23 @@
+{
+  "ui.application_to_retest_an_instance": "重试实例申请",
+  "ui.applications_pending_confirmation": "重试待确认的申请",
+  "ui.confirm_release": "确认发布",
+  "ui.image_id": "镜像 ID",
+  "ui.instance_name": "实例名称",
+  "ui.network_or_subnet_id": "网络或子网 ID",
+  "ui.once_disabled_new_applications_to_use_this_template_will_be_disco": "停用后将停止受理使用此模板的新申请。确定停用？",
+  "ui.publisher": "发布人",
+  "ui.refresh_directory": "刷新目录",
+  "ui.release_new_editions": "发布新版本",
+  "ui.release_time": "发布时间",
+  "ui.released_version": "发布版本",
+  "ui.specifications": "规格",
+  "ui.submission_of_instances": "提交实例申请",
+  "ui.template_history_version": "模板历史版本",
+  "ui.template_id": "模板 ID",
+  "ui.templates": "模板",
+  "ui.this_application_is_still_being_submitted_and_please_try_again_at": "此申请还在提交，请稍后重试。",
+  "ui.try_again_using_original_key_etc": "使用原幂等键重试",
+  "ui.version_number": "版本号",
+  "ui.view_history_version": "查看历史版本"
+}

@@ -20,6 +20,7 @@ import (
 const OperationsRoute = "/v1/tenants/:tenant/projects/:project/instance-operations"
 const InstancesRoute = "/v1/tenants/:tenant/projects/:project/instances"
 const InstanceResizeRoute = InstancesRoute + "/resize"
+const InstancePowerCorrectionRoute = InstancesRoute + "/power-correction"
 const BucketEncryptionEnableRoute = "/v1/tenants/:tenant/projects/:project/object-buckets/encryption"
 const BucketVersioningChangeRoute = "/v1/tenants/:tenant/projects/:project/object-buckets/versioning"
 const ImagesRoute = "/v1/tenants/:tenant/projects/:project/images"
@@ -470,6 +471,11 @@ func BucketVersioningRevisionError() error {
 func InstanceResizeRevisionError() error {
 	return contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).
 		Message("current instance type, ownership revision and inventory required").Build()
+}
+
+func PowerCorrectionRevisionError() error {
+	return contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).
+		Message("Current instance ownership, power expectation and observation evidence required").Build()
 }
 
 func VolumeRevisionAndCapacityError() error {

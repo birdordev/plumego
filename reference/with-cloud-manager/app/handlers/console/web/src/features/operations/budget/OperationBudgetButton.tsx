@@ -53,6 +53,11 @@ function BudgetEditor({ initial, target, admin, stamp, signal, reload }: Props &
     const input = {
       max_active: Number(form.get('max_active')),
       max_managed_instances: Number(form.get('max_managed_instances')),
+      approval_timeout_seconds: Number(form.get('approval_timeout_seconds')),
+    }
+    if (input.approval_timeout_seconds > 0 && input.approval_timeout_seconds < 60) {
+      setDetailNotice(stamp, translate('ui.operation_approval_timeout_range'), true)
+      return
     }
     void run(async () => {
       try {
@@ -74,12 +79,16 @@ function BudgetEditor({ initial, target, admin, stamp, signal, reload }: Props &
       [translate('ui.active_operational_occupancy_maximum'), `${budget.active_operations} / ${budget.max_active}`],
       [translate('ui.pre_occupied_cap_for_instance'), `${budget.reserved_instances} / ${budget.max_managed_instances}`],
       [translate('ui.quota_version'), budget.revision],
+      [translate('ui.operation_approval_timeout'), budget.approval_timeout_seconds || translate('ui.operation_approval_no_deadline')],
     ]} />
     {admin ? <form className="filters" key={budget.revision} onSubmit={save} aria-busy={busy}>
       <label>{translate('ui.active_operations_upper_limit')}<input name="max_active" type="number" step={1} min={1} max={10000}
         defaultValue={budget.max_active} required disabled={busy} /></label>
       <label>{translate('ui.set_a_cap_on_the_managed_case')}<input name="max_managed_instances" type="number" step={1} min={0} max={100000}
         defaultValue={budget.max_managed_instances} required disabled={busy} /></label>
+      <label>{translate('ui.operation_approval_timeout')}<input name="approval_timeout_seconds" type="number" step={1} min={0}
+        max={604800} defaultValue={budget.approval_timeout_seconds} required disabled={busy} /></label>
+      <p className="hint">{translate('ui.operation_approval_timeout_range')}</p>
       <p className="hint">{translate('ui.the_established_ceiling_is_used_for_follow_up_processing_and_is_m')}</p>
       <div className="row-actions">
         <button type="submit" className="primary" disabled={busy}>{translate('ui.storage_level')}</button>

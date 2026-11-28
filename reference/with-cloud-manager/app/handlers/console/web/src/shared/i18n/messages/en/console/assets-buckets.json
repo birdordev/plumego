@@ -1,0 +1,16 @@
+{
+  "ui.change_to": "Change to",
+  "ui.default_encryption_for_subsequent_upload_the_encryption_status_of": "Default encryption for subsequent upload. The encryption status of an existing object remains as it is.",
+  "ui.enables_the_default_aes256_encryption_for_vendor_hosting_which_re": "Enables the default AES256 encryption for vendor hosting, which requires independent approval.",
+  "ui.loading": "Loading",
+  "ui.no_currently_available": "No currently available",
+  "ui.observation": "Observation.",
+  "ui.request_to_enable_default_encryption": "Request to enable default encryption",
+  "ui.reread_the_observations": "Reread the observations",
+  "ui.status_253e210f": "Status...",
+  "ui.subject_to_independent_approval": ", subject to independent approval.",
+  "ui.the_suspension_changes_the_behaviour_of_the_version_written_by_th": "The suspension changes the behaviour of the version written by the subsequent object.",
+  "ui.upon_opening_multiple_versions_of_subsequent_objects_may_incur_ad": "Upon opening, multiple versions of subsequent objects may incur additional storage costs.",
+  "ui.view_default_encryption": "View Default Encryption",
+  "ui.view_version_control": "View Version Control"
+}

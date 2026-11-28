@@ -10,7 +10,9 @@ export const alertSchema = z.object({
   account: z.string(),
   subject_id: z.string(),
   resource_kind: z.string(),
+  asset_id: z.string().optional(),
   status: z.string(),
+  resolution_reason: z.enum(['aligned', 'monitoring_ended']).optional(),
 })
 
 export const alertDetailSchema = alertSchema.extend({

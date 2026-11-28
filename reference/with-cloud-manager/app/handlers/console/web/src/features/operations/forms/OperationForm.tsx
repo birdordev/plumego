@@ -6,7 +6,7 @@ import { requestVersionedOperation } from './submission'
 type Props = {
   stamp: number
   target: string
-  revision?: number
+  revision?: number | string
   submitLabel: string
   payload: (data: FormData) => object
   children?: ReactNode

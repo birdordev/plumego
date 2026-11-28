@@ -32,8 +32,8 @@ func lockObservationTask(ctx context.Context, tx *sql.Tx, actor identity.Scope, 
 	var status string
 	err := tx.QueryRowContext(ctx, `SELECT t.status FROM cmp_operation_tasks AS t
 		JOIN cmp_instance_operations AS o ON (t.tenant_id,t.id)=(o.tenant_id,o.operation_id)
-		WHERE (o.tenant_id,o.project_id,o.operation_id,t.topic)=($1,$2,$3,$4) FOR UPDATE OF t`,
-		actor.Tenant, actor.Project, id, topic).Scan(&status)
+		WHERE (o.tenant_id,o.project_id,o.operation_id)=($1,$2,$3) AND t.topic IN ($4,$5) FOR UPDATE OF t`,
+		actor.Tenant, actor.Project, id, topic, powerCorrectionTopic).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -66,6 +66,7 @@ func (s Store) repairObservationTask(ctx context.Context, tx *sql.Tx, actor iden
 	UPDATE cmp_operation_tasks AS t SET status='queued',payload=convert_to(t.id,'UTF8'),
 		attempts=GREATEST(t.attempts,p.last_attempt),max_attempts=GREATEST(t.attempts,p.last_attempt)+$4,
 		available_at=statement_timestamp(),updated_at=statement_timestamp(),lease_owner=NULL,lease_until=NULL,expires_at=NULL
-	FROM previous AS p WHERE (t.id,t.tenant_id,t.topic)=($1,$2,$3)`, op.ID, actor.Tenant, topic, operationAttemptBudget(op.Action))
+	FROM previous AS p WHERE (t.id,t.tenant_id)=($1,$2) AND t.topic IN ($3,$5)`,
+		op.ID, actor.Tenant, topic, operationAttemptBudget(op.Action), powerCorrectionTopic)
 	return err
 }

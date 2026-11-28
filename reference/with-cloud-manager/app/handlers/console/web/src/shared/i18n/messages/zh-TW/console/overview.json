@@ -1,0 +1,14 @@
+{
+  "ui.all_inventory_scopes": "全部盤點範圍",
+  "ui.loading_inventory_coverage": "正在讀取盤點覆蓋…",
+  "ui.no_operational_records_are_available_for_the_current_project": "當前專案暫無操作記錄。",
+  "ui.open_alerts": "未恢復告警",
+  "ui.recent_operations": "近期操作",
+  "ui.refresh_overview": "重新整理總覽",
+  "ui.statistics_on": "統計於",
+  "ui.the_current_project_does_not_have_a_fully_fledged_inventory_plan": "當前專案暫無啟用的全量盤點計劃。",
+  "ui.there_are_no_open_alerts_in_this_project": "當前專案沒有未恢復告警。",
+  "ui.to_be_allocated": "待分配資源",
+  "ui.view_all": "檢視全部",
+  "ui.view_resource_list": "檢視資源清單"
+}

@@ -1,0 +1,17 @@
+{
+  "ui.address_pool_change_only": "地址池（仅华为云必填）",
+  "ui.application_for_binding": "申请绑定",
+  "ui.application_for_release_of_elastic_ip": "申请释放弹性公网 IP",
+  "ui.application_for_untied_elastic_ip": "申请解绑弹性公网 IP",
+  "ui.application_to_bind_elastic_ip": "申请绑定弹性公网 IP",
+  "ui.bandwidth_cap_mbps": "带宽上限（Mbps）",
+  "ui.current_instances_of_binding_id": "当前绑定实例 ID",
+  "ui.instance_of_target_id": "目标实例 ID",
+  "ui.netcard_port_id": "网卡端口 ID",
+  "ui.request_an_unbound_ipv4_address_with_pay_as_you_go_traffic_billin": "申请一个未绑定的 IPv4 地址，按流量后付费，需独立审批。",
+  "ui.request_for_release": "申请释放",
+  "ui.request_to_untie": "申请解绑",
+  "ui.the_binding_sessions_will_configure_the_public_network_addresses": "绑定会为目标实例配置公网地址，提交后需独立审批。",
+  "ui.unbinding_disconnects_this_public_ip_from_the_instance_while_keep": "解绑会断开该地址与实例的公网关联，地址仍保留在账号内。提交后需独立审批。",
+  "ui.you_may_be_unable_to_recover_the_original_address_after_release_a": "释放后可能无法取回原地址。提交后由独立审批人审核，执行前还会复核绑定状态。"
+}

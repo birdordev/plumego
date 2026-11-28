@@ -63,7 +63,8 @@ func projectMemberAdmin(ctx context.Context, tx *sql.Tx, token string, scope Sco
 	return actor, err
 }
 
-func lockProjectMemberAdmin(ctx context.Context, tx *sql.Tx, token string, scope Scope) (Scope, error) {
+// LockProjectAdmin 在项目管理事务中固定租户和项目授权。
+func LockProjectAdmin(ctx context.Context, tx *sql.Tx, token string, scope Scope) (Scope, error) {
 	if _, err := projectMemberAdmin(ctx, tx, token, scope); err != nil {
 		return Scope{}, err
 	}
@@ -146,7 +147,7 @@ func (s ProjectMembers) Set(ctx context.Context, token string, scope Scope, prin
 	}
 	var member ProjectMember
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *sql.Tx) error {
-		actor, err := lockProjectMemberAdmin(ctx, tx, token, scope)
+		actor, err := LockProjectAdmin(ctx, tx, token, scope)
 		if err != nil {
 			return err
 		}

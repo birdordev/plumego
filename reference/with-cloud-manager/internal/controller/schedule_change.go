@@ -69,6 +69,7 @@ func (s Store) ChangeSchedule(ctx context.Context, token string, scope identity.
 		}
 		item, err = scanSchedule(tx.QueryRowContext(ctx, `UPDATE cmp_inventory_schedules
 			SET interval_seconds=$2,enabled=$3,config_revision=config_revision+1,fence=fence+1,lease_until=NULL,
+				event_refresh_pending=event_refresh_pending AND $3,
 				next_at=CASE WHEN $3 THEN statement_timestamp() ELSE next_at END,
 				scheduled_at=CASE WHEN $3 AND NOT enabled THEN statement_timestamp() ELSE scheduled_at END
 			WHERE schedule_id=$1 RETURNING `+scheduleFields, id, input.Interval, *input.Enabled))

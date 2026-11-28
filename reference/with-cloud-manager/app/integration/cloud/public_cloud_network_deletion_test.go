@@ -193,6 +193,14 @@ func testPublicCloudNetworkDeletion(t *testing.T, fixture *networkDeleteFixture)
 		approve(pending, "reject")
 	}
 
+	canceled := submit("project", "cancel-before-dispatch", `"1"`, http.StatusAccepted)
+	submit("project", "blocked-before-cancel", `"1"`, http.StatusConflict)
+	scheduleResponse(t, app, http.MethodPost, base+"project/operations/"+canceled.ID+"/cancellation", actor, "", "{}", http.StatusOK)
+	var retained bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cmp_network_deletion_reservations WHERE operation_id=$1)`,
+		canceled.ID).Scan(&retained); err != nil || retained || fixture.reads.Load() != 0 || fixture.writes.Load() != 0 {
+		t.Fatalf("withdrawn network deletion kept its reservation or reached the provider: %t %v", retained, err)
+	}
 	disabled := submit("project", "disabled", `"1"`, http.StatusAccepted)
 	approve(disabled, "approve")
 	if result := wait(disabled, "failed"); result.OutcomeReason != "network_deletion_disabled" || fixture.reads.Load() != 0 || fixture.writes.Load() != 0 {

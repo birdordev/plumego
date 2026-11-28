@@ -43,6 +43,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   enable-bucket-encryption --idempotency-key KEY --if-match REVISION < request.json
   set-bucket-versioning --idempotency-key KEY --if-match REVISION < request.json
   resize-instance --idempotency-key KEY --if-match REVISION < request.json
+  correct-instance-power --idempotency-key KEY --if-match REVISION < request.json
   resize-volume --idempotency-key KEY --if-match REVISION < request.json
   rename-database-instance --idempotency-key KEY --if-match REVISION < request.json
   recover-database-instance --idempotency-key KEY --if-match REVISION < request.json
@@ -84,6 +85,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   submit-batch --idempotency-key KEY < request.json
   get-batch BATCH
   approve OPERATION --decision approve|reject [--deployment-id ID]
+  cancel OPERATION
   resolve OPERATION --decision succeeded|failed --evidence-ref REF [--provider-request-id ID]
   retry-observation OPERATION --evidence-ref REF [--provider-resource-id RECORD_ID] [--repair-queue]`
 

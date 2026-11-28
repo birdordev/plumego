@@ -44,6 +44,9 @@ func (s Store) Approve(ctx context.Context, token string, scope identity.Scope, 
 		if reviewer.Principal == original.actor.Principal {
 			return identity.ErrForbidden
 		}
+		if input.Decision == "approve" && op.OutcomeReason == approvalExpired {
+			return ErrApprovalExpired
+		}
 		if input.Decision == "approve" {
 			if err := checkBareMetalApproval(ctx, tx, reviewer, op, input.DeploymentID); err != nil {
 				return err
@@ -66,6 +69,9 @@ func (s Store) Approve(ctx context.Context, token string, scope identity.Scope, 
 		state, reason := "failed", "approval_rejected"
 		var reviewerRevision int64
 		if input.Decision == "approve" {
+			if err := checkApprovalDeadline(ctx, tx, id); err != nil {
+				return err
+			}
 			if err := authorizeCapturedRollout(ctx, tx, id); err != nil {
 				return err
 			}

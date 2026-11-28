@@ -6,7 +6,7 @@ import { openDetail } from '../../shared/detail/store'
 import { useDetailAction } from '../../shared/detail/useDetailAction'
 import { useResourceRead } from '../../shared/api/useResourceRead'
 import { workspaceHref } from '../../shared/navigation/workspace-link'
-import { alertRules, bucketAlertFindings, databaseAlertFindings, queueAlertSources } from './labels'
+import { alertRules, bucketAlertFindings, databaseAlertFindings, powerAlertResolutionLabels, queueAlertSources } from './labels'
 import { kinds } from '../assets/labels'
 import { statuses } from '../../shared/display/status-labels'
 import { timestamp } from '../../shared/display/time'
@@ -44,11 +44,15 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const databaseFinding = databaseAlertFindings[alert.rule]
   const queueSource = queueAlertSources[alert.rule]
   const isTagAlert = alert.rule === 'tag_noncompliant'
+  const isPowerAlert = alert.rule === 'instance_power_drift'
   const project = sessionSnapshot()?.project.id
   const bucketReport = finding && project
     ? workspaceHref(project, 'bucket-protection', new URLSearchParams({ account: alert.account, finding }).toString())
     : undefined
   const tagReport = isTagAlert && project ? workspaceHref(project, 'tag-compliance') : undefined
+  const powerAsset = isPowerAlert && alert.asset_id && project ? workspaceHref(project, 'assets', new URLSearchParams({
+    account: alert.account, region: alert.region ?? '', kind: 'instance', q: alert.asset_id,
+  }).toString()) : undefined
   const databaseReport = databaseFinding && project ? workspaceHref(project, 'database-protection', new URLSearchParams({
     account: alert.account, region: alert.region ?? '', finding: databaseFinding,
   }).toString()) : undefined
@@ -57,22 +61,24 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
     queue_issue: alert.rule === 'operation_queue_anomaly' ? 'anomaly' : 'overdue_recovery',
   }).toString()) : undefined
   const databaseSource = databaseFinding ? (alert.source_status === 'outdated' ? translate('ui.it_s_old_evidence') : translate('ui.no_evidence_available')) : undefined
-  const sourceStatus = queueSource ?? databaseSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
+  const powerSource = isPowerAlert ? translate('ui.instance_power_drifted') : undefined
+  const closeReason = alert.resolution_reason && powerAlertResolutionLabels[alert.resolution_reason]
+  const sourceStatus = queueSource ?? databaseSource ?? powerSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
-  const fields: DetailField[] = [[translate('ui.rule'), alertRules[alert.rule] || alert.rule], [translate('ui.status'), <StateBadge status={alert.status} />],
+  const fields: DetailField[] = [[translate('ui.rule'), alertRules[alert.rule] || alert.rule], [translate('ui.status'), <StateBadge status={alert.status} label={closeReason} />],
     [translate('ui.trigger_time'), timestamp(alert.opened_at)], [translate('ui.trigger_status'), sourceStatus],
     isTagAlert ? [translate('ui.scope_of_inspection'), translate('ui.project_owned_assets')] : [translate('ui.cloud_account'), alert.resource_kind === 'billing-project-budget' ? translate('ui.project_selected_account') : alert.account],
     [translate('ui.region'), queueSource ? translate('ui.total_territory') : alert.region || translate('ui.global')], [translate('ui.resource_type'), queueSource ? translate('ui.operation_queue') : kinds[alert.resource_kind] || alert.resource_kind],
     finding ? [translate('ui.scope_of_inspection'), translate('ui.the_bin_belongs_to_this_project_under_the_cloud_account')] : isTagAlert ? [translate('ui.label_rule_version'), alert.subject_id.split('/')[0]]
       : queueSource ? [translate('ui.scope_of_inspection'), translate('ui.project_operations_under_the_cloud_account')]
-      : databaseFinding ? [translate('ui.instances_of_databases'), alert.subject_id.split('/').at(-1) ?? alert.subject_id] : [translate('ui.object_id'), alert.subject_id]]
+      : databaseFinding ? [translate('ui.instances_of_databases'), alert.subject_id.split('/').at(-1) ?? alert.subject_id] : [translate('ui.object_id'), alert.asset_id || alert.subject_id]]
   const scope = alert.budget_scope
   if (scope) fields.push(
     [translate('ui.term'), scope.period], [translate('ui.original_currency'), scope.currency], [translate('ui.source'), scope.source === 'native' ? translate('ui.vendor_s_bills') : 'FOCUS 1.0'],
     [translate('ui.cost_calibration'), scope.basis === 'billed' ? translate('ui.bill_amount') : translate('ui.amortized_costs')],
   )
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
-  if (alert.resolved_at) fields.push([translate('ui.recovery_time'), timestamp(alert.resolved_at)])
+  if (alert.resolved_at) fields.push([isPowerAlert ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
   function acknowledge() {
     void run(() => request(target + '/acknowledgement', { method: 'POST', match: alert.revision }),
@@ -88,6 +94,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
       {bucketReport ? <a href={bucketReport}>{translate('ui.check_the_barrel_protection_report')}</a> : null}
       {databaseReport ? <a href={databaseReport}>{translate('ui.view_database_restoration_security')}</a> : null}
       {tagReport ? <a href={tagReport}>{translate('ui.view_current_label_compliance')}</a> : null}
+      {powerAsset ? <a href={powerAsset}>{translate('ui.view_resource_list')}</a> : null}
       {alert.status === 'open' && admin ? <button type="button" disabled={busy} onClick={acknowledge}>{translate('ui.acknowledge_alert')}</button> : null}
     </div>
   </>

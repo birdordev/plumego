@@ -19,6 +19,8 @@ export const assetSchema = z.object({
   region: z.string(),
   status: z.string(),
   inventory_state: z.string(),
+  project: z.string().optional(),
+  ownership_source: z.string().optional(),
   ownership_revision: z.number().int().nonnegative(),
   parent_id: z.string().optional(),
   public_addresses: z.array(z.string()).optional(),

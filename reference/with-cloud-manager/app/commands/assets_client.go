@@ -18,6 +18,7 @@ import (
 const assetsUsage = `usage: cloud-manager assets {list,changes,topology,export} TENANT PROJECT
   [--account ACCOUNT] [--region REGION] [--kind KIND] [--q TEXT]
   list, changes and topology also accept --limit COUNT and --cursor CURSOR
+  cloud-manager assets power-drift TENANT PROJECT [--account ACCOUNT] [--region REGION] [--limit COUNT] [--cursor CURSOR]
   cloud-manager assets database-backups TENANT PROJECT ASSET --account ACCOUNT --region REGION [--limit COUNT] [--offset OFFSET --observed-at TIME]
   cloud-manager assets database-restore-windows TENANT PROJECT ASSET --account ACCOUNT --region REGION`
 
@@ -32,7 +33,7 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 	command := args[0]
 	maximum, cursorLimit := 200, 4096
 	switch command {
-	case "list", "export":
+	case "list", "export", "power-drift":
 	case "changes":
 		cursorLimit = 1024
 	case "topology":
@@ -43,7 +44,11 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 	flags := flag.NewFlagSet("assets "+command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	account, region := flags.String("account", "", ""), flags.String("region", "", "")
-	kind, search := flags.String("kind", "", ""), flags.String("q", "", "")
+	var kind, search string
+	if command != "power-drift" {
+		flags.StringVar(&kind, "kind", "", "")
+		flags.StringVar(&search, "q", "", "")
+	}
 	var limit int
 	var cursor string
 	export := command == "export"
@@ -52,12 +57,12 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 		flags.StringVar(&cursor, "cursor", "", "")
 	}
 	if flags.Parse(args[3:]) != nil || flags.NArg() != 0 ||
-		(*kind != "" && !provider.Kind(*kind).Valid()) ||
+		(kind != "" && !provider.Kind(kind).Valid()) ||
 		(!export && (limit < 1 || limit > maximum || len(cursor) > cursorLimit)) {
 		return usage
 	}
 	query := make(url.Values)
-	for key, value := range map[string]string{"account": *account, "region": *region, "kind": *kind, "q": *search} {
+	for key, value := range map[string]string{"account": *account, "region": *region, "kind": kind, "q": search} {
 		if len(value) > 256 || strings.ContainsRune(value, 0) {
 			return usage
 		}
@@ -76,7 +81,11 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 		return err
 	}
 	target := base.JoinPath("v1", "tenants", url.PathEscape(args[1]), "projects", url.PathEscape(args[2]), "assets")
-	if command != "list" {
+	switch command {
+	case "power-drift":
+		target = target.JoinPath("instances", command)
+	case "list":
+	default:
 		target = target.JoinPath(command)
 	}
 	target.RawQuery = query.Encode()

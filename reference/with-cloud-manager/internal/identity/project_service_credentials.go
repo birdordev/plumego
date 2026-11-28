@@ -94,7 +94,7 @@ func (s ProjectMembers) IssueServiceCredential(ctx context.Context, token string
 	}
 	var credential ProjectCredential
 	err = dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *sql.Tx) error {
-		actor, err := lockProjectMemberAdmin(ctx, tx, token, scope)
+		actor, err := LockProjectAdmin(ctx, tx, token, scope)
 		if err != nil {
 			return err
 		}
@@ -157,7 +157,7 @@ func (s ProjectMembers) RevokeServiceCredential(ctx context.Context, token strin
 	}
 	var credential ProjectCredential
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *sql.Tx) error {
-		actor, err := lockProjectMemberAdmin(ctx, tx, token, scope)
+		actor, err := LockProjectAdmin(ctx, tx, token, scope)
 		if err != nil {
 			return err
 		}

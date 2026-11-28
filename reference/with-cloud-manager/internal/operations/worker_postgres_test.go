@@ -10,6 +10,7 @@ import (
 
 	"github.com/birdordev/plumego/x/messaging/mq"
 
+	"with-cloud-manager/internal/audit"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
@@ -77,6 +78,7 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 		func() error { return identity.MigrateAccountWriteMode(ctx, db) },
 		func() error { return inventory.Migrate(ctx, db) },
 		func() error { return Migrate(ctx, db) },
+		func() error { return audit.Migrate(ctx, db) },
 	} {
 		if err := migrate(); err != nil {
 			t.Fatal(err)
@@ -103,7 +105,7 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 		INSERT INTO cmp_inventory_objects (scope_id,external_id,name,status,seen_generation)
 		  SELECT scope_id,asset,asset,'stopped',1 FROM cmp_inventory_scopes
 		  CROSS JOIN (VALUES ('online'),('crash'),('revoked'),('reboot'),('reboot-evidence'),
-		  ('delete'),('delete-protected'),('delete-unsupported'),('terminated'),('delete-unconfirmed')) AS v(asset);`)
+		  ('delete'),('delete-protected'),('delete-unsupported'),('terminated'),('delete-unconfirmed'),('withdrawn')) AS v(asset);`)
 	const token = "fixture-worker-operation-bearer-token"
 	hash := sha256.Sum256([]byte(token))
 	exec("INSERT INTO cmp_service_tokens(token_hash,tenant_id,principal_id,expires_at) VALUES ($1,'tenant','operator',now()+interval '5 minutes')", hash[:])
@@ -141,6 +143,34 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 		}
 		return op
 	}
+	withdrawn := submit("withdrawn", "start")
+	now, err := store.dbTime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withdrawnTasks, err := store.queue.Reserve(ctx, mq.ReserveOptions{Limit: 1, Topics: []string{topic}, ConsumerID: "preflight",
+		Lease: time.Minute, Now: now})
+	if err != nil || len(withdrawnTasks) != 1 || withdrawnTasks[0].ID != withdrawn.ID {
+		t.Fatalf("claim before withdrawal: %v %v", withdrawnTasks, err)
+	}
+	exec("INSERT INTO cmp_operation_attempts (task_id,attempt_no,started_at) VALUES ($1,$2,$3)",
+		withdrawn.ID, withdrawnTasks[0].Attempts, now)
+	if _, err := store.CancelBeforeDispatch(ctx, token, scope, withdrawn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.prepare(ctx, withdrawnTasks[0], true); !errors.Is(err, mq.ErrLeaseLost) {
+		t.Fatalf("withdrawal left a usable dispatch lease: %v", err)
+	}
+	var taskDone bool
+	if err := db.QueryRowContext(ctx, `SELECT t.status='done' AND t.lease_owner IS NULL AND a.finished_at IS NOT NULL
+		AND NOT a.success AND a.reason='canceled_before_dispatch' FROM cmp_operation_tasks AS t
+		JOIN cmp_operation_attempts AS a ON (a.task_id,a.attempt_no)=(t.id,t.attempts) WHERE t.id=$1`,
+		withdrawn.ID).Scan(&taskDone); err != nil || !taskDone {
+		t.Fatalf("cancellation did not finalize the lease and attempt: %t %v", taskDone, err)
+	}
+	if op := status(withdrawn.ID, "failed"); op.OutcomeReason != canceledBeforeDispatch {
+		t.Fatalf("withdrawn operation: %+v", op)
+	}
 	online := submit("online", "start")
 	exec(`ALTER TABLE cmp_operation_tasks ADD CONSTRAINT block_lease_for_test CHECK (status<>'leased')`)
 	if _, err := store.step(ctx, connect); err == nil {
@@ -177,7 +207,7 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 	}
 
 	crashed := submit("crash", "start")
-	now, err := store.dbTime(ctx)
+	now, err = store.dbTime(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +219,9 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 	old := leases[0]
 	if armed, err := store.prepare(ctx, old, true); err != nil || armed.Status != "applying" {
 		t.Fatalf("failed to persist send boundary: %v", err)
+	}
+	if _, err := store.CancelBeforeDispatch(ctx, token, scope, crashed.ID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("request withdrew an operation after dispatch was recorded: %v", err)
 	}
 	exec("UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1", crashed.ID)
 	step()
@@ -315,7 +348,7 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 		t.Fatalf("confirmed deletions=%d removal events=%d error=%v", confirmed, history, err)
 	}
 	var done int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM cmp_operation_tasks WHERE status='done'").Scan(&done); err != nil || done != 10 {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM cmp_operation_tasks WHERE status='done' AND id<>$1", withdrawn.ID).Scan(&done); err != nil || done != 10 {
 		t.Fatalf("queue acknowledgments %d error=%v", done, err)
 	}
 	exec(`INSERT INTO cmp_inventory_objects (scope_id,external_id,name,status,seen_generation)

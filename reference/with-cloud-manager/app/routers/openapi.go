@@ -222,7 +222,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		}}}}}
 	approval := accountOp("decideInstanceApproval", "200", "Pre-send approval decision recorded", true)
 	approval.Responses["412"] = openapi.Response{Description: "The resource or authorization revision underlying the request is no longer valid"}
-	approval.Responses["409"] = openapi.Response{Description: "Approval decision conflicts, the deployment is unverified or expired, the instance is deletion-protected, or the external ticket approval is invalid"}
+	approval.Responses["409"] = openapi.Response{Description: "Approval decision conflicts, its deadline expired, the deployment is unverified or expired, the instance is deletion-protected, or the external ticket approval is invalid"}
 	approval.Body = &openapi.RequestBody{Required: true, Description: "Submit approve or reject. Approving a power-on operation linked to a deployment requires the verified deployment_id.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"decision": openapi.String, "deployment_id": openapi.String,
@@ -451,6 +451,19 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		}}},
 	}
 	instanceResize := accountOp("resizeInstance", "202", "Durably accepted instance flavor change request requiring independent approval", true)
+	powerCorrection := accountOp("requestInstancePowerCorrection", "202", "Durably accepted power correction request requiring independent approval and pre-dispatch evidence.", true)
+	powerCorrection.Params = submit.Params
+	powerCorrection.Responses["412"] = openapi.Response{Description: "The instance ownership, expectation or observed drift evidence changed."}
+	powerCorrection.Responses["429"] = submit.Responses["429"]
+	powerCorrection.Body = &openapi.RequestBody{Required: true,
+		Description: "Supply all six fields from the instance and confirmed drift report. If-Match uses the instance ownership revision.",
+		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
+			Type: "object",
+			Properties: map[string]openapi.Schema{
+				"account": openapi.String, "region": openapi.String, "asset_id": openapi.String,
+				"desired_revision": openapi.String, "desired_state": openapi.String, "observed_at": {Type: "string", Format: "date-time"},
+			},
+		}}}}
 	instanceResize.Params = submit.Params
 	instanceResize.Responses["412"] = openapi.Response{Description: "Current instance flavor, ownership revision and valid inventory required"}
 	instanceResize.Responses["429"] = submit.Responses["429"]
@@ -617,6 +630,10 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	projectEvents := events
 	projectEvents.OperationID = "listProjectOperationEvents"
 	projectApproval, projectReview, projectRetry := approval, review, retryObservation
+	projectCancellation := accountOp("cancelProjectOperation", "200", "The requester or a project administrator withdrew the operation before dispatch. Repeated withdrawal returns the original terminal receipt.", true)
+	projectCancellation.Body = &openapi.RequestBody{Required: true, Description: "Submit an empty JSON object.",
+		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object"}}}}
+	projectCancellation.Responses["409"] = openapi.Response{Description: "The operation is no longer eligible for withdrawal."}
 	projectApproval.OperationID = "decideProjectOperationApproval"
 	projectReview.OperationID = "resolveProjectOperation"
 	projectRetry.OperationID = "retryProjectCreationObservation"
@@ -683,6 +700,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + assets.InstanceResizeOptionsRoute:                                       resizeOptions,
 		"POST " + assets.InstanceResizeOptionsRoute:                                      refreshResizeOptions,
 		"POST " + operationhttp.InstanceResizeRoute:                                      instanceResize,
+		"POST " + operationhttp.InstancePowerCorrectionRoute:                             powerCorrection,
 		"POST " + operationhttp.VolumeResizeRoute:                                        volumeResize,
 		"POST " + operationhttp.DatabaseRenameRoute:                                      databaseRename,
 		"POST " + operationhttp.DatabaseRecoveryRoute:                                    assets.DatabaseRecoveryOpenAPI(submit),
@@ -719,11 +737,12 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + operationhttp.NetworkOperationsRoute + "/:operation/events":             networkEvents,
 		"POST " + operationhttp.NetworkOperationsRoute + "/:operation/retry-observation": networkRetry,
 		"GET " + operationhttp.ProjectOperationsRoute:                                    projectOperations,
-		"GET " + operationhttp.ProjectOperationsRoute + "/:operation":                    accountOp("getProjectOperation", "200", "Project operation status; security group rules include network_intent, and bare metal power-on may include bare_metal_deployment", false),
+		"GET " + operationhttp.ProjectOperationsRoute + "/:operation":                    accountOp("getProjectOperation", "200", "Project operation status and applicable intent. approval_expires_at records a configured deadline; can_cancel_before_dispatch marks operations the caller can withdraw.", false),
 		"GET " + operationhttp.ProjectOperationsRoute + "/:operation/events":             projectEvents,
 		"POST " + operationhttp.ProjectOperationsRoute + "/:operation/approval":          projectApproval,
 		"POST " + operationhttp.ProjectOperationsRoute + "/:operation/resolution":        projectReview,
 		"POST " + operationhttp.ProjectOperationsRoute + "/:operation/retry-observation": projectRetry,
+		"POST " + operationhttp.ProjectOperationsRoute + "/:operation/cancellation":      projectCancellation,
 		"POST " + operationhttp.OperationBatchesRoute + "/preview":                       batchPreview,
 		"POST " + operationhttp.OperationBatchesRoute:                                    batchSubmit,
 		"GET " + operationhttp.OperationBatchesRoute + "/:batch":                         accountOp("getOperationBatch", "200", "Project batch and current sub-operation states", false),
@@ -778,6 +797,9 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	alertOpenAPI(hints, accountOp)
 	accounts.AccountInventoryOpenAPI(hints, accountOp)
 	accounts.InventoryScheduleOpenAPI(hints, accountOp)
+	accounts.InventoryEventsOpenAPI(hints, accountOp)
+	assets.InstanceDesiredPowerOpenAPI(hints, accountOp)
+	assets.InstancePowerDriftOpenAPI(hints, accountOp)
 	accounts.AccountRolloutOpenAPI(hints, accountOp)
 	operationhttp.BareMetalDeploymentHints(hints, accountOp)
 	operationhttp.BareMetalReclaimHints(hints, accountOp)
@@ -852,12 +874,12 @@ func alertOpenAPI(hints map[string]openapi.Op, operation func(string, string, st
 	list := operation("listProjectAlerts", "200", "Project alerts and a continuation position in descending occurrence order", false)
 	list.Params = []openapi.Param{
 		{Name: "status", In: "query", Description: "active, open, acknowledged, resolved or all; defaults to active", Schema: openapi.String},
-		{Name: "rule", In: "query", Description: "operation_review, operation_delayed, operation_queue_recovery, operation_queue_anomaly, scan_failures, scan_stale, bucket_encryption_unconfigured, bucket_versioning_inactive, database_backup_coverage, database_restore_coverage, tag_noncompliant, or for administrators billing_budget_warning, billing_budget_exceeded", Schema: openapi.String},
+		{Name: "rule", In: "query", Description: "operation_review, operation_delayed, operation_queue_recovery, operation_queue_anomaly, scan_failures, scan_stale, bucket_encryption_unconfigured, bucket_versioning_inactive, database_backup_coverage, database_restore_coverage, tag_noncompliant, instance_power_drift, or for administrators billing_budget_warning, billing_budget_exceeded", Schema: openapi.String},
 		{Name: "after", In: "query", Schema: openapi.String},
 		{Name: "limit", In: "query", Schema: openapi.Integer},
 	}
 	list.Responses["400"] = openapi.Response{Description: "Invalid filter or continuation position"}
-	get := operation("getProjectAlert", "200", "Alert details and the current revision ETag; budget alerts include billing period, source, currency and cost basis", false)
+	get := operation("getProjectAlert", "200", "Alert details and the current revision ETag. Power drift alerts include asset_id and, when closed, resolution_reason (aligned or monitoring_ended). Budget alerts include billing period, source, currency and cost basis.", false)
 	get.Responses["400"] = openapi.Response{Description: "Invalid alert ID"}
 	ack := operation("acknowledgeProjectAlert", "200", "Administrator acknowledged the alert; returns the new revision ETag", true)
 	ack.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}

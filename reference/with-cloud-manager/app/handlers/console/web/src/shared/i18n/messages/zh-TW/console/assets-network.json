@@ -1,0 +1,10 @@
+{
+  "ui.application_for_withdrawal": "申請撤銷",
+  "ui.confirm_that_all_rules_within_the_security_team_are_deleted_at_th": "確認同時刪除安全組內的所有規則",
+  "ui.deletion_is_permanent_associated_resources_block_deletion_indepen": "刪除不可恢復。存在關聯資源時會阻止刪除，提交後需獨立審批。",
+  "ui.request_to_delete_security_team": "申請刪除安全組",
+  "ui.request_to_delete_subnet": "申請刪除子網",
+  "ui.request_to_delete_vpc": "申請刪除 VPC",
+  "ui.request_to_revoke_the_security_unit_rules": "申請撤銷安全組規則",
+  "ui.submission_of_an_application_for_setting_aside": "提交撤銷申請"
+}

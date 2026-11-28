@@ -89,6 +89,9 @@ func OperationDecisionHandler[T any](decide func(context.Context, string, identi
 			err = identity.ErrAccountInvalid
 		case errors.Is(err, operations.ErrConflict):
 			err = identity.ErrAccountConflict
+		case errors.Is(err, operations.ErrApprovalExpired):
+			err = contract.NewErrorBuilder().Type(contract.TypeConflict).Detail("reason", "approval_expired").
+				Message("operation approval deadline expired").Build()
 		case errors.Is(err, operations.ErrTicketRequired):
 			err = contract.NewErrorBuilder().Type(contract.TypeConflict).Detail("reason", "change_ticket_required").
 				Message("current external change approval required").Build()
@@ -101,4 +104,10 @@ func OperationDecisionHandler[T any](decide func(context.Context, string, identi
 			logger.Warn("operation decision response write failed", plumelog.Fields{})
 		}
 	})
+}
+
+func CancelOperationHandler(store operations.Store, logger plumelog.StructuredLogger) http.Handler {
+	return OperationDecisionHandler(func(ctx context.Context, token string, scope identity.Scope, id string, _ struct{}) (operations.Operation, error) {
+		return store.CancelBeforeDispatch(ctx, token, scope, id)
+	}, logger)
 }

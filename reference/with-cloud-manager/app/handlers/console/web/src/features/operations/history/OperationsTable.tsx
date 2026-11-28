@@ -2,7 +2,7 @@ import { translate } from '../../../shared/i18n/runtime'
 import type { Operation } from '../schema'
 import { RowAction, StateBadge } from '../../../shared/components/RowAction'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { actions } from '../labels'
+import { actions, operationOutcomeLabel } from '../labels'
 import { timestamp } from '../../../shared/display/time'
 import { showOperation } from '../detail/open'
 
@@ -21,7 +21,7 @@ export function OperationsTable({ items, showQueueIssue }: { items: readonly Ope
     const detail = <RowAction onClick={() => showOperation(item.id)}>{translate('ui.view')}</RowAction>
     const cells = [
       actions[item.action as keyof typeof actions] || item.action, item.asset_id || translate('ui.to_be_distributed'),
-      <StateBadge status={item.status} />, timestamp(item.created_at),
+      <StateBadge status={item.status} label={operationOutcomeLabel(item.outcome_reason)} />, timestamp(item.created_at),
     ]
     const reason = item.queue_issue_reason && (queueIssueReasons[item.queue_issue_reason] ?? item.queue_issue_reason)
     return { key: item.id, cells: showQueueIssue ? [reason, detail, ...cells] : [...cells, detail] }

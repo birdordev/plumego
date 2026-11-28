@@ -1,0 +1,14 @@
+{
+  "ui.all_inventory_scopes": "All inventory scopes",
+  "ui.loading_inventory_coverage": "Loading inventory coverage…",
+  "ui.no_operational_records_are_available_for_the_current_project": "No operational records are available for the current project.",
+  "ui.open_alerts": "Open alerts",
+  "ui.recent_operations": "Recent Operations",
+  "ui.refresh_overview": "Refresh Overview",
+  "ui.statistics_on": "Statistics on",
+  "ui.the_current_project_does_not_have_a_fully_fledged_inventory_plan": "The current project does not have a fully fledged inventory plan.",
+  "ui.there_are_no_open_alerts_in_this_project": "There are no open alerts in this project.",
+  "ui.to_be_allocated": "To be allocated",
+  "ui.view_all": "View All",
+  "ui.view_resource_list": "View Resource List"
+}

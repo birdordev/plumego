@@ -1,0 +1,17 @@
+{
+  "ui.address_pool_change_only": "地址池（僅華為雲必填）",
+  "ui.application_for_binding": "申請繫結",
+  "ui.application_for_release_of_elastic_ip": "申請釋放彈性公網 IP",
+  "ui.application_for_untied_elastic_ip": "申請解綁彈性公網 IP",
+  "ui.application_to_bind_elastic_ip": "申請繫結彈性公網 IP",
+  "ui.bandwidth_cap_mbps": "頻寬上限（Mbps）",
+  "ui.current_instances_of_binding_id": "當前繫結例項 ID",
+  "ui.instance_of_target_id": "目標例項 ID",
+  "ui.netcard_port_id": "網絡卡埠 ID",
+  "ui.request_an_unbound_ipv4_address_with_pay_as_you_go_traffic_billin": "申請一個未繫結的 IPv4 地址，按流量後付費，需獨立審批。",
+  "ui.request_for_release": "申請釋放",
+  "ui.request_to_untie": "申請解綁",
+  "ui.the_binding_sessions_will_configure_the_public_network_addresses": "繫結會為目標例項配置公網地址，提交後需獨立審批。",
+  "ui.unbinding_disconnects_this_public_ip_from_the_instance_while_keep": "解綁會斷開該地址與例項的公閘道器聯，地址仍保留在賬號內。提交後需獨立審批。",
+  "ui.you_may_be_unable_to_recover_the_original_address_after_release_a": "釋放後可能無法取回原地址。提交後由獨立審批人稽核，執行前還會複核繫結狀態。"
+}

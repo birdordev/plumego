@@ -52,17 +52,17 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 	})
 	additionalVersions := append(kvm.RequiredMigrations(), controller.RedfishScheduleMigration, controller.ScheduleConfigMigration,
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.BucketSettingScheduleMigration, controller.DatabaseObservationScheduleMigration,
-		inventory.InventoryCompletionMigration, identity.AccountWriteModeMigration, operations.BareMetalPowerMigration,
+		inventory.InventoryCompletionMigration, inventory.InstanceDesiredPowerMigration, operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, identity.AccountWriteModeMigration, operations.BareMetalPowerMigration,
 		operations.BareMetalPXEMigration, operations.BareMetalDeploymentMigration, operations.BareMetalReclaimsMigration,
 		operations.BareMetalReclaimRecoveriesMigration, operations.ObservationWorkerMigration, operations.EffectIDMigration,
 		operations.TerminalEventTimeMigration, operations.OperationRolloutMigration, inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration)
-	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration,
+	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration,
 		inventory.TagPolicyAlertsMigration, operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration,
 		operations.QueueFindingsMigration, operations.ObservationQueueRepairMigration, operations.PowerObservationMigration,
 		inventory.VolumeInventoryMigration, operations.VolumeResizeMigration, operations.VolumeCreationMigration, operations.VolumeReleaseMigration,
 		inventory.InstanceTypeInventoryMigration, operations.InstanceResizeMigration, inventory.InstanceResizeOptionsMigration, operations.BucketVersioningMigration, operations.BucketEncryptionEnableMigration, operations.DNSRecordUpdateMigration, billing.AllocationPublishMigration, inventory.DatabaseBackupsMigration, inventory.DatabaseRestoreWindowsMigration, operations.DatabaseRecoveryMigration, inventory.DatabaseProtectionMigration, alerts.DatabaseProtectionMigration,
 		operations.BudgetMigration, operations.AccountCooldownMigration, operations.WorkerRotationMigration, operations.WorkerPoolsMigration,
-		operations.DispatchBudgetMigration, controller.ReadBudgetMigration, operations.ReadBudgetMigration, billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
+		operations.DispatchBudgetMigration, controller.ReadBudgetMigration, controller.InventoryEventRefreshMigration, operations.ReadBudgetMigration, billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
 		nativeconsole.PriorityVNCGrantMigration, identity.ProjectMemberAdminMigration, identity.ProjectServiceAccountsMigration,
 		identity.IdentityInstallMigration, identity.HumanIdentityStateMigration, identity.TenantProjectAdministrationMigration, identity.TenantOrganizationsMigration)
 	additionalVersionList := strings.Join(additionalVersions, ",")
@@ -103,7 +103,8 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 	changeTicket := operationhttp.ChangeTicketHandler(operationStore, app.Logger())
 	accountAdmin := identity.NewAccountAdmin(db)
 	accountMutations := accounts.AccountHandler(accountAdmin, app.Logger())
-	accountSchedules := accounts.InventorySchedulesHandler(controller.NewStore(db), app.Logger())
+	inventoryController := controller.NewStore(db)
+	accountSchedules := accounts.InventorySchedulesHandler(inventoryController, app.Logger())
 	if err := errors.Join(app.Get("/healthz", health), app.Get("/readyz", ready),
 		app.Get(assets.AssetsRoute, assets.AssetHandler(store.List, app.Logger())),
 		app.Get(assets.AssetsRoute+"/changes", assets.AssetHandler(store.History, app.Logger())),
@@ -140,10 +141,14 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 		app.Get(governance.AlertsRoute, projectAlerts), app.Get(governance.AlertsRoute+"/:alert", projectAlerts),
 		app.Post(governance.AlertsRoute+"/:alert/acknowledgement", projectAlerts),
 		app.Patch(assets.AssetsRoute+"/ownership", assets.OwnershipHandler(store, app.Logger())),
+		app.Get(assets.InstanceDesiredPowerRoute, assets.InstanceDesiredPowerHandler(store, app.Logger())),
+		app.Put(assets.InstanceDesiredPowerRoute, assets.InstanceDesiredPowerHandler(store, app.Logger())),
+		app.Get(assets.InstancePowerDriftRoute, assets.AssetHandler(store.ListInstancePowerDrift, app.Logger())),
 		app.Post(operationhttp.InstancesRoute, operationhttp.CreationHandler(operationStore.SubmitCreation, app.Logger())),
 		app.Get(assets.InstanceResizeOptionsRoute, assets.InstanceResizeOptionsHandler(store, false, app.Logger())),
 		app.Post(assets.InstanceResizeOptionsRoute, assets.InstanceResizeOptionsHandler(store, true, app.Logger())),
 		app.Post(operationhttp.InstanceResizeRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitInstanceResize, operationhttp.InstanceResizeRevisionError, app.Logger())),
+		app.Post(operationhttp.InstancePowerCorrectionRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitPowerCorrection, operationhttp.PowerCorrectionRevisionError, app.Logger())),
 		app.Get(operationhttp.OperationsRoute+"/retirement-preview", operationhttp.AssetOperationPreviewHandler(operationStore.PreviewInstanceRetirement, app.Logger())),
 		app.Post(operationhttp.OperationsRoute+"/retire", operationhttp.VersionedOperationHandler(operationStore.SubmitInstanceRetirement, operationhttp.RetirementRevisionError, app.Logger())),
 		app.Post(operationhttp.OperationsRoute, instanceOps), app.Get(operationhttp.OperationsRoute+"/deletion-preview", operationhttp.DeletionPreviewHandler(operationStore, app.Logger())), app.Get(operationhttp.OperationsRoute+"/:operation", instanceOps),
@@ -211,6 +216,7 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/approval", approve),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/resolution", resolve),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/retry-observation", retryObservation),
+		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/cancellation", operationhttp.CancelOperationHandler(operationStore, app.Logger())),
 		app.Post(operationhttp.OperationBatchesRoute+"/preview", operationhttp.OperationBatchHandler(operationStore, app.Logger(), true)),
 		app.Post(operationhttp.OperationBatchesRoute, operationhttp.OperationBatchHandler(operationStore, app.Logger(), false)),
 		app.Get(operationhttp.OperationBatchesRoute+"/:batch", operationhttp.OperationBatchHandler(operationStore, app.Logger(), false)),
@@ -222,6 +228,16 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 		app.Get(accounts.AccountRolloutRoute, accounts.AccountRolloutHandler(operationStore, app.Logger())),
 		app.Put(accounts.AccountRolloutRoute, accounts.AccountRolloutHandler(operationStore, app.Logger())),
 		app.Post(accounts.AccountsRoute, accountMutations), app.Get(accounts.AccountsRoute+"/:account", accountMutations), app.Patch(accounts.AccountsRoute+"/:account", accountMutations)); err != nil {
+		return nil, err
+	}
+	eventSources := accounts.InventoryEventSourcesHandler(inventoryController, app.Logger())
+	if err := errors.Join(
+		app.Post(accounts.AccountInventoryEventsRoute, accounts.InventoryEventsHandler(inventoryController, app.Logger())),
+		app.Post(accounts.AccountNativeInventoryEventsRoute, accounts.NativeInventoryEventsHandler(inventoryController, app.Logger())),
+		app.Get(accounts.AccountInventoryEventSourcesRoute, eventSources),
+		app.Get(accounts.AccountInventoryEventSourceRoute, eventSources),
+		app.Put(accounts.AccountInventoryEventSourceRoute, eventSources),
+	); err != nil {
 		return nil, err
 	}
 	projectMembers := identity.NewProjectMembers(db)

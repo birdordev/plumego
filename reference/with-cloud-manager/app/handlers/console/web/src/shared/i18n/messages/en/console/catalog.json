@@ -1,0 +1,23 @@
+{
+  "ui.application_to_retest_an_instance": "Application to retest an instance",
+  "ui.applications_pending_confirmation": "Applications pending confirmation",
+  "ui.confirm_release": "Confirm release",
+  "ui.image_id": "Image ID",
+  "ui.instance_name": "Instance Name",
+  "ui.network_or_subnet_id": "Network or subnet ID",
+  "ui.once_disabled_new_applications_to_use_this_template_will_be_disco": "Once disabled, new applications to use this template will be discontinued. Confirm Disable?",
+  "ui.publisher": "Publisher",
+  "ui.refresh_directory": "Refresh Directory",
+  "ui.release_new_editions": "Release new editions",
+  "ui.release_time": "Release time",
+  "ui.released_version": "Released version",
+  "ui.specifications": "Specifications",
+  "ui.submission_of_instances": "Submission of instances",
+  "ui.template_history_version": "Template History Version",
+  "ui.template_id": "Template ID",
+  "ui.templates": "Templates",
+  "ui.this_application_is_still_being_submitted_and_please_try_again_at": "This application is still being submitted and please try again at a later stage.",
+  "ui.try_again_using_original_key_etc": "Try again using original key, etc.",
+  "ui.version_number": "Version Number",
+  "ui.view_history_version": "View History Version"
+}

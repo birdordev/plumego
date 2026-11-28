@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { time } from '../../../shared/api/fields'
 import { operationSchema } from '../schema'
 import { deploymentViewSchema } from './bare-metal-deployment/schema'
 import { computeIntents } from './intents/compute'
@@ -13,6 +14,8 @@ export const operationDetailSchema = operationSchema.extend({
   region: z.string(),
   provider_request_id: z.string().optional(),
   can_retry_power_observation: z.boolean().optional(),
+  can_cancel_before_dispatch: z.boolean().optional(),
+  approval_expires_at: time.optional(),
   catalog_template: z.string().optional(),
   catalog_version: z.number().int().optional(),
   ticket_policy_revision: z.string().regex(/^[1-9][0-9]*$/).optional(),

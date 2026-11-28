@@ -1,0 +1,10 @@
+{
+  "ui.application_for_withdrawal": "申请撤销",
+  "ui.confirm_that_all_rules_within_the_security_team_are_deleted_at_th": "确认同时删除安全组内的所有规则",
+  "ui.deletion_is_permanent_associated_resources_block_deletion_indepen": "删除不可恢复。存在关联资源时会阻止删除，提交后需独立审批。",
+  "ui.request_to_delete_security_team": "申请删除安全组",
+  "ui.request_to_delete_subnet": "申请删除子网",
+  "ui.request_to_delete_vpc": "申请删除 VPC",
+  "ui.request_to_revoke_the_security_unit_rules": "申请撤销安全组规则",
+  "ui.submission_of_an_application_for_setting_aside": "提交撤销申请"
+}

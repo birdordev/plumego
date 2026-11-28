@@ -1,9 +1,16 @@
 import { consoleLocale } from '../i18n/runtime'
+
 const dateFormat = new Intl.DateTimeFormat(consoleLocale, { dateStyle: 'short', timeStyle: 'short' })
+const timeFormat = new Intl.DateTimeFormat(consoleLocale, { timeStyle: 'medium' })
 
 export function timestamp(value?: string) {
   const date = new Date(value ?? '')
   return Number.isNaN(date.valueOf()) ? '—' : dateFormat.format(date)
+}
+
+export function clockTime(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.valueOf()) ? '—' : timeFormat.format(date)
 }
 
 export function localDateTime(value: string | null) {

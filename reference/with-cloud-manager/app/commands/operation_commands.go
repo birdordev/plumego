@@ -142,6 +142,8 @@ func PlanOperationRequest(base *url.URL, args []string) (projecthttp.Request, er
 		return planOperationSubmission(project.JoinPath("object-buckets", "versioning"), args[0], args[3:])
 	case "resize-instance":
 		return planOperationSubmission(project.JoinPath("instances", "resize"), args[0], args[3:])
+	case "correct-instance-power":
+		return planOperationSubmission(project.JoinPath("instances", "power-correction"), args[0], args[3:])
 	case "resize-volume":
 		return planOperationSubmission(project.JoinPath("volumes", "resize"), args[0], args[3:])
 	case "rename-database-instance":
@@ -168,7 +170,7 @@ func PlanOperationRequest(base *url.URL, args []string) (projecthttp.Request, er
 			return projecthttp.Request{Target: project.JoinPath("operation-batches", url.PathEscape(args[3])),
 				Method: http.MethodGet, Status: http.StatusOK}, nil
 		}
-	case "approve", "resolve", "retry-observation":
+	case "approve", "resolve", "retry-observation", "cancel":
 		if len(args) < 4 || !models.ValidRequestSegment(args[3]) {
 			return projecthttp.Request{}, errors.New(operationsUsage)
 		}
@@ -220,7 +222,7 @@ func planOperationSubmission(target *url.URL, command string, args []string) (pr
 	key := flags.String("idempotency-key", "", "")
 	var match string
 	requireMatch := command == "request-reclaim" || command == "bare-metal-pxe" || command == "bare-metal-power" || command == "retire-instance" || command == "release-volume" || command == "resize-volume" || command == "resize-instance" || command == "set-bucket-versioning" || command == "enable-bucket-encryption" || command == "rename-database-instance" || command == "recover-database-instance" || command == "rename-cache-instance" || command == "scale-workload" || command == "create-dns-record" || command == "delete-dns-record" || command == "set-dns-record-status" || command == "update-dns-record" || command == "submit" || command == "delete-network" || command == "rename-load-balancer" || command == "rename-load-balancer-listener" || command == "rename-load-balancer-target-group" || command == "set-load-balancer-backend-weight" || command == "detach-load-balancer-backend" || command == "attach-load-balancer-backend" || command == "revoke-security-rule" || command == "release-elastic-ip" ||
-		command == "bind-elastic-ip" || command == "unbind-elastic-ip" || command == "create-snapshot" || command == "delete-snapshot" || command == "delete-image" || command == "create-image" || command == "copy-image" || command == "restore-snapshot" || command == "rollback-snapshot"
+		command == "bind-elastic-ip" || command == "unbind-elastic-ip" || command == "create-snapshot" || command == "delete-snapshot" || command == "delete-image" || command == "create-image" || command == "copy-image" || command == "restore-snapshot" || command == "rollback-snapshot" || command == "correct-instance-power"
 	if requireMatch || command == "create-network" {
 		flags.Func("if-match", "", func(value string) error {
 			revision, err := strconv.ParseInt(value, 10, 64)
@@ -254,6 +256,11 @@ func planOperationDecision(target *url.URL, command string, args []string) (proj
 	var body any
 	var path string
 	switch command {
+	case "cancel":
+		if len(args) != 0 {
+			return projecthttp.Request{}, usage
+		}
+		body, path = struct{}{}, "cancellation"
 	case "approve":
 		var input operations.Approval
 		flags.StringVar(&input.Decision, "decision", "", "")

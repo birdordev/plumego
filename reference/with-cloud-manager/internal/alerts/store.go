@@ -19,20 +19,22 @@ var alertID = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
 const DefaultLimit = 50
 
 type Alert struct {
-	ID             string       `json:"id"`
-	Rule           string       `json:"rule"`
-	SubjectID      string       `json:"subject_id"`
-	ResourceKind   string       `json:"resource_kind"`
-	Account        string       `json:"account"`
-	Region         string       `json:"region,omitempty"`
-	SourceStatus   string       `json:"source_status"`
-	Status         string       `json:"status"`
-	OpenedAt       time.Time    `json:"opened_at"`
-	AcknowledgedAt *time.Time   `json:"acknowledged_at,omitempty"`
-	AcknowledgedBy string       `json:"acknowledged_by,omitempty"`
-	ResolvedAt     *time.Time   `json:"resolved_at,omitempty"`
-	Revision       int64        `json:"revision"`
-	BudgetScope    *BudgetScope `json:"budget_scope,omitempty"`
+	ID               string       `json:"id"`
+	Rule             string       `json:"rule"`
+	SubjectID        string       `json:"subject_id"`
+	ResourceKind     string       `json:"resource_kind"`
+	AssetID          string       `json:"asset_id,omitempty"`
+	Account          string       `json:"account"`
+	Region           string       `json:"region,omitempty"`
+	SourceStatus     string       `json:"source_status"`
+	Status           string       `json:"status"`
+	OpenedAt         time.Time    `json:"opened_at"`
+	AcknowledgedAt   *time.Time   `json:"acknowledged_at,omitempty"`
+	AcknowledgedBy   string       `json:"acknowledged_by,omitempty"`
+	ResolvedAt       *time.Time   `json:"resolved_at,omitempty"`
+	ResolutionReason string       `json:"resolution_reason,omitempty"`
+	Revision         int64        `json:"revision"`
+	BudgetScope      *BudgetScope `json:"budget_scope,omitempty"`
 }
 
 type BudgetScope struct {
@@ -77,11 +79,12 @@ func authorize(ctx context.Context, tx *sql.Tx, token string, scope identity.Sco
 
 const alertFields = `alert_id::text,rule,subject_id,resource_kind,account_id,region,source_status,
 	CASE WHEN resolved_at IS NOT NULL THEN 'resolved' WHEN acknowledged_at IS NOT NULL THEN 'acknowledged' ELSE 'open' END,
-	opened_at,acknowledged_at,COALESCE(acknowledged_by,''),resolved_at,revision`
+	opened_at,acknowledged_at,COALESCE(acknowledged_by,''),resolved_at,revision,
+	COALESCE(asset_id,''),COALESCE(resolution_reason,'')`
 
 func scanAlert(row interface{ Scan(...any) error }, a *Alert) error {
 	return row.Scan(&a.ID, &a.Rule, &a.SubjectID, &a.ResourceKind, &a.Account, &a.Region, &a.SourceStatus,
-		&a.Status, &a.OpenedAt, &a.AcknowledgedAt, &a.AcknowledgedBy, &a.ResolvedAt, &a.Revision)
+		&a.Status, &a.OpenedAt, &a.AcknowledgedAt, &a.AcknowledgedBy, &a.ResolvedAt, &a.Revision, &a.AssetID, &a.ResolutionReason)
 }
 
 func alertStatusCondition(status string) (string, error) {
@@ -105,7 +108,7 @@ func validAlertRule(rule string) bool {
 	switch rule {
 	case "", "operation_review", "operation_delayed", "scan_failures", "scan_stale", "billing_budget_warning", "billing_budget_exceeded",
 		"bucket_encryption_unconfigured", "bucket_versioning_inactive", "tag_noncompliant", "operation_queue_anomaly", "operation_queue_recovery",
-		"database_backup_coverage", "database_restore_coverage":
+		"database_backup_coverage", "database_restore_coverage", "instance_power_drift":
 		return true
 	default:
 		return false

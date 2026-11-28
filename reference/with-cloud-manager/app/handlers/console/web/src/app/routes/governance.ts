@@ -21,6 +21,12 @@ export const governanceRoutes = {
     })),
   'inventory-freshness': projectPage(translate('ui.inventory_freshness'), () => import('../../features/governance/freshness/InventoryFreshnessPage'),
     (context) => ({ ...projectProps(context), filters: context.filters, commitFilters: context.commitFilters })),
+  'power-drift': projectPage(translate('ui.project_instance_power_drift'), () => import('../../features/governance/power-drift/PowerDriftPage'),
+    (context) => ({
+      ...projectProps(context), filters: context.filters, commitFilters: context.commitFilters,
+      assetLink: ({ id, account, region }: { id: string; account: string; region: string }) =>
+        context.link('assets', new URLSearchParams({ q: id, account, region, kind: 'instance' }).toString()),
+    })),
   alerts: projectPage(translate('ui.project_alerts'), () => import('../../features/alerts/AlertsPage'), adminProps, {
     loadCollection: () => import('../../features/alerts/collection').then(({ alertsCollection }) => alertsCollection),
   }),

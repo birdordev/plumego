@@ -1584,6 +1584,30 @@ VALUES ('tenant-id', 'account-id', 'RegionOne', 'instance', 600);
 
 应用 `0138_inventory_tenant_dispatch` 并升级普通盘点控制器后，下一次领取先按租户最久未领取排序，再按该租户的账号和计划排序。轮次与账号及计划租约一同提交。暂时被锁定的候选会跳过，可用执行能力可继续分配给其他候选。只有一个租户可领取时仍可同时处理多个独立账号。轮转在执行能力释放时生效，已领取的计划继续执行。
 
+### 事件触发盘点
+
+运行 `cloud-manager migrate` 应用 `0191_inventory_event_refresh`。先排空旧版普通盘点控制器并由新版本接手，再启用新 API 的事件接入。腾讯云、阿里云和华为云的账号可以配置项目服务身份作为事件来源。项目管理员在「云账号管理 → 盘点事件来源」授予、撤销或恢复权限。服务身份需要所属项目的有效成员权限，账号转移会撤销原项目的事件来源授权。
+
+使用受信任的转发程序验证云端事件来源，将其归一化为 `id`、`region` 和 `kind`。`id` 填可重试的稳定事件标识，最长 192 个 ASCII 字符，支持字母、数字及 `_.:/-`，首字符是字母或数字。地域和类型必须对应已有且启用的普通盘点计划。区域清单使用空地域，DNS 区和对象桶使用 `global`。提交只接受被授予当前账号权限的服务 Bearer 凭据。
+
+- `GET /v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-event-sources` 按服务身份标识分页，使用 `limit` 和 `after`，下一页游标是 `next`。
+- 在同一路径加 `/{principal}` 可读取或 `PUT` 设置授权。写入 `{"active":true}` 或 `{"active":false}`，新授权使用 `If-Match: "0"`，后续使用当前 `ETag`。保存和撤销写入项目审计。
+- `POST /v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events` 接受 `{"id":"notice-123","region":"ap-guangzhou","kind":"instance"}`，持久受理后返回 202、`schedule_id`、`accepted_at` 和 `duplicate`。同一来源和账号的相同事件重试返回原回执，复用事件标识指定不同范围返回 409。
+
+收到事件时，当前盘点仍使用原租约和检查点。若盘点在运行或有待恢复的检查点，控制器完成本轮后合并安排一次后续盘点。失败或限流后保留待刷新标记和已有退避。事件只安排控制器盘点，资产变化由厂商读取和原有盘点规则确认。
+
+```sh
+cloud-manager cloud-accounts inventory-event-sources TENANT PROJECT ACCOUNT
+cloud-manager cloud-accounts inventory-event-source-get TENANT PROJECT ACCOUNT PRINCIPAL
+cloud-manager cloud-accounts inventory-event-source-set TENANT PROJECT ACCOUNT PRINCIPAL REVISION < grant.json
+cloud-manager cloud-accounts inventory-event-submit TENANT PROJECT ACCOUNT < event.json
+cloud-manager inventory-events-purge
+```
+
+前四个命令复用 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN`。为来源分配独立服务凭据，转发时使用该身份。运维可定时运行清理命令，每次用数据库连接清理最多 1,000 条超过七天的回执并返回清理数量。超过保留期且回执已清理的同标识投递会作为新事件受理。
+
+三家云也可直接使用仓库提供的私有事件函数转发原始实例通知。`POST /v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/native` 使用同一来源授权与持久回执。服务端按云账号当前已核验的厂商和身份选择解析器，并检查通知中的地域、账号及项目字段。CLI 可用 `cloud-manager cloud-accounts inventory-event-submit-native TENANT PROJECT ACCOUNT < notice.json` 提交相同格式。函数部署、支持的通知和错误重试见 [原始实例事件接入](deploy/inventory-event-function/README.md)。
+
 #### 三云定时盘点读取预算
 
 应用 `0178_inventory_read_budgets` 并升级普通盘点控制器后，可在 `cmp_inventory_read_budgets` 为腾讯云、阿里云和华为云配置共享请求间隔。每个 JSON 或 XML 请求在发送前检查计划租约、凭据版本和全部匹配规则。身份校验用 `identity` 类，盘点数据用 `inventory` 类，两类各用自己的额度。
@@ -1711,6 +1735,45 @@ VALUES ('tenant-id', 'account-id', 'team', 'ops', 'ops');
 
 AWS 使用受支持资源的标签。OpenStack 使用返回的 `key=value` 字符串标签。Nova 支持 2.26 微版本的站点可在账号配置中设置 `"nova_tags": true`。厂商标签仅用于和配置的规则匹配。资产 API 返回归属来源及版本。
 
+### 实例期望电源状态
+
+运行 `cloud-manager migrate` 应用 `0192_instance_desired_power`，再更新 API、盘点控制器及操作 Worker。腾讯云、阿里云和华为云的实例归属项目可在「资源清单 → 期望电源状态」查看最近观测和对照结果。项目管理员可设置期望运行、期望停止或清除期望。期望记录、版本与项目审计同事务提交。云端开关机沿用原有的操作受理和审批入口。
+
+`GET /v1/tenants/{tenant}/projects/{project}/assets/instances/{asset}/desired-power` 及同路径的 PUT 都要求 `account` 和 `region` 查询参数。首次写入使用 `If-Match: "0"`，后续携带期望记录的当前 ETag。请求体同时携带读取到的 `ownership_revision`。版本不一致返回 412，相同范围和期望配置重复保存沿用原版本。
+
+```json
+{"state":"stopped","max_age_seconds":900,"ownership_revision":"1"}
+```
+
+`state` 可取 `running`、`stopped` 或 `unset`。观测有效期为 60 到 604800 秒。保存后的比较等待新观测。报告分别标记符合期望、偏离期望、状态待确认、观测过期、账号暂不可读、缺失待确认和已确认移除。观测附带时间及来源，资产快照和操作回读使用不同标记。
+
+归属项目变化后，新项目独立登记期望。已有期望绑定保存时的归属来源和版本。账号或资源归属版本发生变化后，报告标记 `scope_changed`，管理员可基于当前归属重新确认。单独查询仍可按原账号、地域和实例 ID 查看已经确认移除的资产。
+
+```sh
+cloud-manager assets desired-power TENANT PROJECT ACCOUNT REGION INSTANCE
+cloud-manager assets desired-power-set TENANT PROJECT ACCOUNT REGION INSTANCE REVISION < power.json
+```
+
+在「治理 → 实例电源偏差」可查找当前项目内已有明确偏差的实例。清单显示账号、地域、期望状态、实测状态、观测时间和来源，并可跳转到资源清单。观测必须晚于或等于期望写入时间，仍在有效期内，并与当前凭据和盘点代次匹配。过渡状态、归属变化、失去账号访问权和缺失的资产均从偏差清单排除。
+
+接口为 `GET /v1/tenants/{tenant}/projects/{project}/assets/instances/power-drift`。支持 `account` 和 `region` 精确筛选，`limit` 默认为 50，范围为 1 至 200。使用返回的 `next` 作为下一页的 `cursor`，保留相同项目和筛选条件。每页读取当前状态。
+
+```sh
+cloud-manager assets power-drift TENANT PROJECT --account ACCOUNT --region REGION --limit 50
+```
+
+#### 申请纠正实例电源偏差
+
+项目操作者可从「资源清单 → 期望电源状态」提交纠正申请。平台依据期望值生成 `start` 或 `stop` 操作，由不同主体独立审批。配额、变更工单、资源互斥和账号写入策略沿用原有操作流程。
+
+`POST /v1/tenants/{tenant}/projects/{project}/instances/power-correction` 要求 `Idempotency-Key`，并使用单机报告中的 `ownership_revision` 作为带引号的 `If-Match`。正文提供 `account`、`region`、`asset_id`、`desired_revision`、`desired_state` 和 `observed_at`，取自同一次确认偏差的报告。证据变化时返回 412。审批人可在操作详情核对申请时的期望与观测记录。
+
+审批及首次派发均复核当前期望和可用观测。Worker 向厂商点查后再次校验本地授权与期望版本。厂商已达到期望时记录回读并直接完成，仍存在明确偏差时复用既有开关机和断连恢复流程。部署先运行 `cloud-manager migrate` 应用 `0194_instance_power_corrections`，再升级 API 和 Worker。纠正任务使用专用主题，运行旧版 Worker 的副本继续处理原有主题。
+
+```sh
+cloud-manager operations correct-instance-power TENANT PROJECT --idempotency-key KEY --if-match OWNERSHIP_REVISION < correction.json
+```
+
 ## 项目操作中心
 
 `GET /v1/tenants/{tenant}/projects/{project}/operations` 查询该项目收到的实例、网络、子网和安全组操作。具备项目查看权限的成员可查询历史，包括云账号后续停用后仍保留的操作。每次请求都会复核服务凭据和项目权限。
@@ -1720,6 +1783,18 @@ AWS 使用受支持资源的标签。OpenStack 使用返回的 `key=value` 字�
 - 列表按创建时间和操作 ID 倒序返回，`limit` 默认为 50，范围为 1 至 100。用返回的 `next` 作为下一页的 `cursor`，保留相同项目和筛选条件。
 - 每页读取当前状态。新受理的操作从列表首部获取，按状态翻页期间仍可能有任务变更状态。
 - `GET /operations/{operation}` 返回详情，`GET /operations/{operation}/events` 按序返回状态事件。这两条路径仍需带上相同的租户和项目前缀。
+
+申请人或项目管理员可撤回仍待审批或已排队的操作。详情中的 `can_cancel_before_dispatch` 为 `true` 时，控制台显示撤回按钮。API 为 `POST /v1/tenants/{tenant}/projects/{project}/operations/{operation}/cancellation`，正文为 `{}`。
+
+撤回原子结束待派发任务、释放活动额度和资源预约，并记录实际撤回人。返回 `status=failed` 和 `outcome_reason=canceled_before_dispatch`，重复撤回返回原回执。任何已记录派发或已进入结果观测的操作返回 409，继续沿用原任务跟踪结果。Webhook 的终态事件携带相同的 `reason`。
+
+```sh
+cloud-manager operations cancel TENANT PROJECT OPERATION
+```
+
+项目管理员可在「项目操作额度」设置 `approval_timeout_seconds`。填 `0` 使用不限时策略，或填入 60 至 604800 秒。通过 CLI 更新时，将该字段随额度 JSON 提交给 `operations set-budget --if-match REVISION`。省略该字段会沿用当前设置。新设置作用于之后受理的申请，详情通过 `approval_expires_at` 展示各申请自己的截止时间。
+
+过期后提交审批返回 409。告警控制器每轮最多处理该项目的 50 条过期申请，释放额度和预约，并记录 `approval_expired` 审计结果及终态事件。截止前已通过审批的操作沿用正常派发流程。部署先运行 `cloud-manager migrate` 应用 `0195_operation_approval_deadlines`，再升级 API 和 `alert-controller`。
 
 CLI 从 `CLOUD_MANAGER_API_URL` 读取 API 基址，接受 HTTPS 或数字回环地址的 HTTP。通过环境变量 `CLOUD_MANAGER_API_TOKEN` 注入服务凭据。命令将响应的 `data` 输出为一行 JSON，可交给脚本处理。
 
@@ -1882,9 +1957,9 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 
 控制台支持简体中文、繁体中文和英文。登录页及工作区可切换语言。首次访问按浏览器语言匹配，无法匹配时使用默认语言。选择会记录到当前浏览器，切换时保留当前项目和页面链接。
 
-语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 登记支持的 BCP 47 标签和默认语言。每种语言的 `messages/<locale>/startup.json` 管理标题、语言名和启动反馈，`console.json` 管理页面、表单和操作反馈。组件统一使用 `translate('ui.message_key', value)`，翻译中的 `{{0}}` 对应首个插值参数。
+语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 登记支持的 BCP 47 标签和默认语言。每种语言的 `messages/<locale>/startup.json` 管理标题、语言名和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈，共用文案放在 `common.json`。组件统一使用 `translate('ui.message_key', value)`，翻译中的 `{{0}}` 对应首个插值参数。日期和数字使用当前语言的 `Intl` 格式。
 
-新增语言时，在清单添加规范语言标签，为该标签创建两个资源文件，再运行 `npm run check`。构建会根据清单生成入口和资源加载表。语言标签、遗漏词条、过期词条及插值不匹配均会使检查失败。可在前端目录运行 `node scripts/check-locales.mjs --list` 查看所需消息键及其参数数量。
+新增语言只需在 `locales.json` 的 `supportedLocales` 登记规范语言标签，然后按默认语言的目录结构建立 `messages/<locale>/` 并翻译文案。`startup.json` 中的 `console.languageName` 使用该语言自己的名称。运行 `npm run check` 核对语言登记、业务文件、翻译键和插值，再运行 `npm run build`。Vite 根据清单生成启动页和语言选项，浏览器按当前语言加载页面词库。浏览器语言匹配会尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。可在前端目录运行 `node scripts/check-locales.mjs --list` 查看所需消息键及插值参数数量。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -2282,10 +2357,13 @@ go run ./cmd/cloud-manager catalog retire tenant-id project-id linux-small --if-
 | `scan_stale` | 距计划登记时间与最近一次完整盘点时间中的较晚者达到 `max(3 × 扫描间隔, 15 分钟)` |
 | `database_backup_coverage` | 启用备份采集的实例，经新鲜观测确认近期备份证据缺失或过旧 |
 | `database_restore_coverage` | 启用恢复窗口采集的实例，经新鲜观测确认最近可恢复时间缺失或过旧 |
+| `instance_power_drift` | 实例有明确的期望电源状态，并且有效观测确认实际状态与期望不一致 |
 
 盘点告警归当前云账号所属项目，只评估启用计划和可读账号。每条规则对同一对象至多保留一条未恢复告警。确认记录管理员及时间，条件解除时评估器自动恢复。恢复后同一问题再次出现时生成新的告警 ID。触发、确认和恢复均写入项目审计。操作超时使用当前状态的最后更新时间，首次受理状态使用创建时间。
 
 两条队列规则与项目操作积压报告共用状态判定，按操作所属项目和云账号聚合所有地域。每个账号每条规则最多保留一条未恢复告警。待审批、待人工复核、租约有效和延后执行的操作不触发这两条规则。同一账号对应的问题全部解除后自动恢复。控制台可从告警详情打开该账号的积压汇总，或按规则查看当前受影响的操作及具体原因。
+
+电源偏差告警与项目偏差清单共用观测判定，每个项目、账号、地域内的实例最多有一条未结案告警。过期观测、临时不可读和过渡状态保留已有告警。新观测确认符合期望后结案，`resolution_reason` 为 `aligned`。清除期望、确认移除或资源离开项目监控范围时以 `monitoring_ended` 结案。偏差再次出现会生成新告警。API 与 Webhook 均提供 `asset_id`，结案事件包含 `resolution_reason`。部署时先运行 `migrate` 应用 `0193_instance_power_drift_alerts`，再升级 API 和 `alert-controller`。
 
 项目成员可在控制台「项目告警」、CLI 或 `GET /v1/tenants/{tenant}/projects/{project}/alerts` 查看。列表默认返回未恢复告警，可用 `status` 和 `rule` 筛选。状态筛选支持 `active`、`open`、`acknowledged`、`resolved`、`all`。每页默认 50 条，最多 100 条。将响应的 `next` 用作下一页的 `after`。详情 `GET /alerts/{alert}` 返回当前 `ETag`。项目管理员以 `POST /alerts/{alert}/acknowledgement` 和当前 `If-Match` 确认告警，状态或修订号变更时返回 412。
 
@@ -2293,6 +2371,7 @@ go run ./cmd/cloud-manager catalog retire tenant-id project-id linux-small --if-
 go run ./cmd/cloud-manager alerts list tenant-id project-id --status active --rule scan_stale
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule operation_queue_recovery
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule database_restore_coverage
+go run ./cmd/cloud-manager alerts list tenant-id project-id --rule instance_power_drift
 go run ./cmd/cloud-manager alerts get tenant-id project-id ALERT_ID
 go run ./cmd/cloud-manager alerts acknowledge tenant-id project-id ALERT_ID --if-match 1
 ```

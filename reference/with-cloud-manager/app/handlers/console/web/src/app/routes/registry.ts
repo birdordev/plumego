@@ -13,6 +13,7 @@ export const routes = {
   'service-catalog': resourceRoutes['service-catalog'],
   alerts: governanceRoutes.alerts,
   'inventory-freshness': governanceRoutes['inventory-freshness'],
+  'power-drift': governanceRoutes['power-drift'],
   'bucket-protection': governanceRoutes['bucket-protection'],
   'database-protection': governanceRoutes['database-protection'],
   'console-grants': resourceRoutes['console-grants'],

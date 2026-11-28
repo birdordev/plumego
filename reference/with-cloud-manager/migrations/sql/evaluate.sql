@@ -21,7 +21,9 @@ WITH due AS (
     WHERE o.status='needs_review'
        OR (o.status='queued' AND COALESCE(o.updated_at,o.created_at)<=statement_timestamp()-interval '10 minutes')
        OR (o.status IN ('awaiting_approval','applying','observing')
-           AND COALESCE(o.updated_at,o.created_at)<=statement_timestamp()-interval '30 minutes')
+           AND COALESCE(o.updated_at,o.created_at)<=statement_timestamp()-interval '30 minutes'
+           AND (o.status<>'awaiting_approval' OR NOT EXISTS (SELECT 1 FROM cmp_operation_approval_deadlines AS d
+               WHERE d.operation_id=o.operation_id AND d.pending AND d.expires_at<=statement_timestamp())))
     UNION ALL
     SELECT 'scan_failures',schedule_id::text,kind,account_id,region,last_outcome
     FROM inventory_status WHERE failures>=3 AND last_outcome IN ('failure','throttled')
