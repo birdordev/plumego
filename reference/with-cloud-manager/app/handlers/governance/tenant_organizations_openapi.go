@@ -45,4 +45,3 @@ func organizationRecordOpenAPI(hints map[string]openapi.Op, route, operation str
 		Params: []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String,
 			Description: "Current quoted revision. Use \"0\" for a new organization or an unassigned legacy project."}}}
 }
-

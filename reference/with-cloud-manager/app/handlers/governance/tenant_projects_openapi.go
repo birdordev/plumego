@@ -21,30 +21,30 @@ func TenantProjectsOpenAPI(hints map[string]openapi.Op, readAuth, writeAuth []op
 	}}
 	common := tenantAdministrationResponses()
 	list := maps.Clone(common)
-	list["200"] = projectAccessResponse(projectAccessPageSchema(project), "租户项目目录。只有调用者同时属于该项目时才返回 role。")
+	list["200"] = projectAccessResponse(projectAccessPageSchema(project), "Directory of tenant projects; role is returned only when the caller also belongs to the project.")
 	hints["GET "+TenantProjectsRoute] = openapi.Op{OperationID: "listTenantProjects", Security: readAuth,
 		Params: projectAccessPaging(), Responses: list}
 	create := maps.Clone(common)
-	create["201"] = projectAccessResponse(receipt, "项目已创建，或相同请求的既有回执。")
-	create["404"] = openapi.Response{Description: "初始管理员须为当前租户已启用的人员身份，且指定的组织必须存在"}
-	create["409"] = openapi.Response{Description: "项目 ID 已存在且创建参数不同，或目标组织已归档"}
-	create["413"] = openapi.Response{Description: "请求正文超过 1 KiB"}
-	create["415"] = openapi.Response{Description: "不支持的媒体类型"}
+	create["201"] = projectAccessResponse(receipt, "Project created, or the existing receipt for an identical request.")
+	create["404"] = openapi.Response{Description: "The initial administrator must be an enabled person identity in the current tenant, and the specified organization must exist"}
+	create["409"] = openapi.Response{Description: "Project ID already exists with different creation parameters, or the target organization is archived"}
+	create["413"] = openapi.Response{Description: "Request body exceeds 1 KiB"}
+	create["415"] = openapi.Response{Description: "Unsupported media type"}
 	hints["POST "+TenantProjectsRoute] = openapi.Op{OperationID: "createTenantProject", Security: writeAuth, Responses: create,
-		Body: projectServiceBody("id 和 initial_admin 均必填。organization 可指定同租户已启用的组织。", map[string]openapi.Schema{"id": openapi.String, "initial_admin": openapi.String, "organization": openapi.String})}
+		Body: projectServiceBody("id and initial_admin are both required. organization may name an enabled organization in the same tenant.", map[string]openapi.Schema{"id": openapi.String, "initial_admin": openapi.String, "organization": openapi.String})}
 	audit := maps.Clone(common)
 	audit["200"] = projectAccessResponse(openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"items": {Type: "array", Items: &event}, "next_after": openapi.String,
-	}}, "按事件序号读取租户管理审计。")
+	}}, "Tenant administration audit read by event sequence.")
 	params := projectAccessPaging()
-	params[0].Description = "上一页的 next_after"
+	params[0].Description = "next_after from the previous page"
 	hints["GET "+TenantAuditRoute] = openapi.Op{OperationID: "listTenantAdministrationEvents", Security: readAuth,
 		Params: params, Responses: audit}
 }
 
 func tenantAdministrationResponses() map[string]openapi.Response {
 	return map[string]openapi.Response{
-		"400": {Description: "请求无效"}, "401": {Description: "凭据缺失或无效"},
-		"403": {Description: "当前身份没有目标租户的管理授权"}, "503": {Description: "租户存储不可用"},
+		"400": {Description: "Invalid request parameter"}, "401": {Description: "Missing or invalid credential"},
+		"403": {Description: "Current identity is not an administrator of the tenant"}, "503": {Description: "Tenant store unavailable"},
 	}
 }

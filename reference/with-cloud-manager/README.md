@@ -1470,10 +1470,28 @@ cloud-manager identity tenant-admin-set TENANT PRINCIPAL CURRENT_REVISION disabl
 租户管理员可打开控制台的「租户项目管理」。即使尚未加入任何项目，也能查看本租户项目标识和审计。进入项目工作区仍需该项目的成员授权。创建项目时须指定本租户内已启用的人员账号作为首位项目管理员，项目、成员和两级审计同事务提交。
 
 - `GET /v1/tenants/{tenant}/projects` 列出项目和当前身份可选的项目角色。使用 `limit`、`after` 分页，下一页游标为 `next`。
-- `POST /v1/tenants/{tenant}/projects` 接受 `{"id":"engineering","initial_admin":"oncall"}`。成功返回 201 和 `created:true`。相同项目及首位管理员重新提交返回 201 和 `created:false`，其他同名请求返回 409。
-- `GET /v1/tenants/{tenant}/administration/audit` 返回授权或项目创建事件，使用 `limit`、`after` 分页，下一页游标为 `next_after`。
+- `POST /v1/tenants/{tenant}/projects` 接受 `{"id":"engineering","initial_admin":"oncall"}`。成功返回 201 和 `created:true`。相同创建参数重新提交返回 201 和 `created:false`，其他同名请求返回 409。
+- `GET /v1/tenants/{tenant}/administration/audit` 返回授权、项目创建、组织变更和项目归属事件，使用 `limit`、`after` 分页，下一页游标为 `next_after`。
 
 对部署级租户管理服务身份，可使用配置的 API 地址和 Bearer 凭据执行 `cloud-manager tenant projects TENANT`、`cloud-manager tenant project-create TENANT < project.json` 及 `cloud-manager tenant audit TENANT`。
+
+### 组织层级与项目归属
+
+运行 `cloud-manager migrate` 应用 `0190_tenant_organizations`。已有项目初始为未归属，项目目录同时返回当前 `organization` 和 `organization_revision`。租户管理员可在「租户项目管理 → 组织管理」创建、改名、移动、归档和恢复组织，也可在项目目录调整项目归属。项目资源权限由各项目的成员记录决定。
+
+- `GET /v1/tenants/{tenant}/organizations` 按标识列出该租户的组织，包含已归档组织和上级标识。分页参数为 `limit` 和 `after`，下一页游标是 `next`。
+- `GET` 和 `PUT /v1/tenants/{tenant}/organizations/{organization}` 读取或设置组织。写入示例 `{"name":"工程团队","parent":"engineering","active":true}`。省略 `parent` 或传空字符串可放在顶级。`active:false` 归档组织，先移出所属项目并归档或移出启用的子组织。恢复时上级组织须已启用。
+- `GET` 和 `PUT /v1/tenants/{tenant}/projects/{project}/organization` 读取或设置项目归属。`{"organization":"engineering"}` 指定同租户已启用的组织，空字符串解除归属。
+- 两个写入接口都使用 `If-Match`。新组织和从未设置归属的项目使用 `"0"`，之后用读取到的 `ETag`。版本不一致返回 412，归档冲突、环形层级和向已归档组织分配项目返回 409。重复设置相同状态时保留当前版本。
+- 创建项目可传 `organization`。首次成功时，项目、首位管理员、组织归属和审计同事务提交。重放按原项目、初始管理员及组织参数匹配，即使之后移动了项目。组织变更及归属调整可在租户管理审计中查询。
+
+```sh
+cloud-manager tenant organizations TENANT --limit 50
+cloud-manager tenant organization-get TENANT ORGANIZATION
+cloud-manager tenant organization-set TENANT ORGANIZATION REVISION < organization.json
+cloud-manager tenant project-organization-get TENANT PROJECT
+cloud-manager tenant project-organization-set TENANT PROJECT REVISION < assignment.json
+```
 
 ### 查询及变更成员
 

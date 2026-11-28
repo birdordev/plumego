@@ -102,7 +102,7 @@ func (s ProjectMembers) IssueServiceCredential(ctx context.Context, token string
 		if err != nil {
 			return err
 		}
-		// 响应丢失后的原请求可取回凭据 ID，轮换也不会重复撤销。
+		// A retried request after a lost response can recover the credential ID, and rotation does not revoke twice.
 		credential, err = scanProjectCredential(tx.QueryRowContext(ctx, projectCredentialSelect+`
 			AND c.token_hash=$4 AND c.ttl_seconds=$5 AND c.replaces IS NOT DISTINCT FROM NULLIF($6,'')::uuid`,
 			actor.Tenant, actor.Project, principal, digest, input.TTLSeconds, input.Replaces))

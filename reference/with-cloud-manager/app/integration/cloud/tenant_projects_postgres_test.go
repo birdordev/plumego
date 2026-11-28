@@ -161,6 +161,13 @@ func verifyTenantProjectBrowser(t *testing.T, db *sql.DB, handler http.Handler, 
 
 func tenantBrowserRequest(t *testing.T, handler http.Handler, method, path, cookie, body string, csrf bool) *httptest.ResponseRecorder {
 	t.Helper()
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, newTenantBrowserRequest(t, method, path, cookie, body, csrf))
+	return res
+}
+
+func newTenantBrowserRequest(t *testing.T, method, path, cookie, body string, csrf bool) *http.Request {
+	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	req.AddCookie(&http.Cookie{Name: consolehttp.ConsoleCookie, Value: cookie})
 	req.Header.Set("Origin", "https://freshness.example.test")
@@ -168,9 +175,7 @@ func tenantBrowserRequest(t *testing.T, handler http.Handler, method, path, cook
 	if csrf {
 		req.Header.Set(consolehttp.ConsoleCSRFHeader, consolehttp.ConsoleCSRF(cookie))
 	}
-	res := httptest.NewRecorder()
-	handler.ServeHTTP(res, req)
-	return res
+	return req
 }
 
 func verifyTenantProjectCLI(t *testing.T, handler http.Handler) {

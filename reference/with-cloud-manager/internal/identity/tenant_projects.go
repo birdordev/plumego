@@ -141,17 +141,17 @@ func recordTenantProject(ctx context.Context, tx *sql.Tx, actor Scope, admin, or
 }
 
 type TenantAdministrationEvent struct {
-	ID         int64     `json:"id,string"`
-	Action     string    `json:"action"`
-	SubjectID  string    `json:"subject_id"`
-	Principal  string    `json:"principal"`
-	Actor      string    `json:"actor,omitempty"`
-	Revision   int64     `json:"revision,string"`
-	Active     *bool     `json:"active,omitempty"`
-	Organization string `json:"organization,omitempty"`
-	OrganizationParent string `json:"organization_parent,omitempty"`
-	OrganizationName string `json:"organization_name,omitempty"`
-	OccurredAt time.Time `json:"occurred_at"`
+	ID                 int64     `json:"id,string"`
+	Action             string    `json:"action"`
+	SubjectID          string    `json:"subject_id"`
+	Principal          string    `json:"principal"`
+	Actor              string    `json:"actor,omitempty"`
+	Revision           int64     `json:"revision,string"`
+	Active             *bool     `json:"active,omitempty"`
+	Organization       string    `json:"organization,omitempty"`
+	OrganizationParent string    `json:"organization_parent,omitempty"`
+	OrganizationName   string    `json:"organization_name,omitempty"`
+	OccurredAt         time.Time `json:"occurred_at"`
 }
 
 type TenantAdministrationPage struct {

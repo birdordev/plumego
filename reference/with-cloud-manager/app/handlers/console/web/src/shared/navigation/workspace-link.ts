@@ -6,10 +6,13 @@ export type WorkspaceLink<View extends string> = (view: View, filters?: string) 
 
 export const filterPrefix = 'filter.'
 export const tenantProjectsView = 'tenant-projects'
+export const tenantTabQuery = 'tenant-tab'
 
 export function tenantProjectsHref() {
   const url = new URL(window.location.href)
   const query = new URLSearchParams({ view: tenantProjectsView })
+  const tab = url.searchParams.get(tenantTabQuery)
+  if (url.searchParams.get('view') === tenantProjectsView && tab) query.set(tenantTabQuery, tab)
   if (url.searchParams.has(localeQueryKey)) query.set(localeQueryKey, consoleLocale)
   url.search = query.toString()
   url.hash = ''

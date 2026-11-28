@@ -21,6 +21,7 @@ export const auditActions: Readonly<Partial<Record<string, string>>> = {
   register: translate('ui.registration'),
   'set-project-member': translate('ui.change_of_project_membership'),
   'create-tenant-project': translate('ui.create_tenant_project'),
+  'assign-project-organization': translate('ui.change_project_organization'),
   'bootstrap-project': translate('ui.bootstrap_project'),
   'set-human-state': translate('ui.set_human_identity_state'),
   'create-project-service-account': translate('ui.register_service_account'),

@@ -26,7 +26,7 @@ export function CollectionFilters({ children, values, onApply, dateFields, clear
           return
         }
         const original = previous.get(field)
-        // 未修改的本地时间保留原始时刻，包括夏令时回拨时两个同名时段。
+        // An unedited local time keeps its original instant, including the duplicated slot during a daylight-saving rollback.
         const unchanged = original && Date.parse(value + 'Z') === Date.parse(localDateTime(original) + 'Z')
         query.set(field, unchanged ? original : date.toISOString())
       } else {

@@ -3,8 +3,15 @@ import { requestErrorMessage } from '../../../shared/api/requests'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { timestamp } from '../../../shared/display/time'
 import { translate } from '../../../shared/i18n/runtime'
-import { readTenantAudit } from './api'
+import { readTenantAudit, type TenantAdministrationEvent } from './api'
 import { useTenantRead } from './useTenantRead'
+
+const actions: Record<TenantAdministrationEvent['action'], string> = {
+  'create-project': translate('ui.create_tenant_project'),
+  'set-tenant-administrator': translate('ui.tenant_admin_change'),
+  'set-organization': translate('ui.edit_tenant_organization'),
+  'assign-project-organization': translate('ui.change_project_organization'),
+}
 
 export function TenantAdministrationAudit(props: { target: string; expireSession: () => void }) {
   const [cursor, setCursor] = useState('')
@@ -27,12 +34,20 @@ function TenantAuditList({ target, expireSession, cursor, next }: {
   const { items, next_after: nextCursor } = result.data
   return <>
     <ConsoleTable columns={[translate('ui.tenant_event_time'), translate('ui.tenant_event_action'), translate('ui.tenant_event_subject'),
-      translate('ui.identity'), translate('ui.tenant_event_actor'), translate('ui.status')]} rows={items.map((item) => ({
+      translate('ui.identity'), translate('ui.tenant_event_actor'), translate('ui.status'), translate('ui.project_organization')]} rows={items.map((item) => ({
       key: item.id,
-      cells: [timestamp(item.occurred_at), item.action === 'create-project' ? translate('ui.create_tenant_project') : translate('ui.tenant_admin_change'),
+      cells: [timestamp(item.occurred_at), actions[item.action],
         item.subject_id, item.principal, item.actor ?? translate('ui.tenant_install_operator'),
-        item.active === undefined ? undefined : item.active ? translate('ui.enabled') : translate('ui.disabled')],
+        item.active === undefined ? undefined : item.active ? translate('ui.enabled') : translate('ui.disabled'), organizationDetail(item)],
     }))} />
     {nextCursor ? <button type="button" onClick={() => next(nextCursor)}>{translate('ui.next_page')}</button> : null}
   </>
+}
+
+function organizationDetail(item: TenantAdministrationEvent) {
+  if (item.action === 'set-organization') {
+    return <>{item.organization_name}<br />{item.organization_parent ?? translate('ui.tenant_organization_root')}</>
+  }
+  if (item.action === 'assign-project-organization') return item.organization ?? translate('ui.unassigned_organization')
+  return item.organization
 }

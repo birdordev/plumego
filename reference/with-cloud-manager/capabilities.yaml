@@ -1,5 +1,6 @@
 # 首发采购与验收范围，发布由实际厂商证据授权。
 platform:
+  tenant-organizations: tenant-scoped-hierarchy-and-project-placement-with-revision-and-transactional-audit
   priority-cloud-database-backups: credential-fenced-instance-snapshot-with-scope-and-pagination-evidence
   priority-cloud-database-restore-windows: provider-reported-utc-windows-with-credential-fenced-project-read
   priority-cloud-database-observation-schedules: independent-instance-backup-and-restore-window-plans-with-account-cooldown-and-fenced-publication

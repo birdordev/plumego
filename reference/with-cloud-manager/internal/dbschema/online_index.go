@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// OnlineIndex 描述可恢复的并发索引迁移。Definition 含 USING 子句及适用的 WHERE 谓词。
+// OnlineIndex describes a resumable concurrent index migration. Definition holds the USING clause and any applicable WHERE predicate.
 type OnlineIndex struct {
 	Name, Table, Definition string
 	Conflict                error

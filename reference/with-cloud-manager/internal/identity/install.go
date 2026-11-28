@@ -50,7 +50,7 @@ func validInstallInput(input IdentityInstallInput) bool {
 }
 
 func lockInstallTenant(ctx context.Context, tx *sql.Tx, tenant string) error {
-	// 同一租户的安装请求串行化，运行侧的外键检查仍可取得键共享锁。
+	// Serialize install requests for the same tenant so the runtime foreign-key check can still take a key-share lock.
 	var locked int
 	err := tx.QueryRowContext(ctx, `SELECT 1 FROM cmp_tenants WHERE tenant_id=$1 FOR NO KEY UPDATE`, tenant).Scan(&locked)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -21,7 +21,7 @@ function writePreference(key: string, value: string) {
   try {
     localStorage.setItem(key, value)
   } catch {
-    // 存储不可用时仍可在当前页面切换。
+    // Keep the current page switchable even when storage is unavailable.
   }
 }
 

@@ -67,7 +67,7 @@ func lockProjectMemberAdmin(ctx context.Context, tx *sql.Tx, token string, scope
 	if _, err := projectMemberAdmin(ctx, tx, token, scope); err != nil {
 		return Scope{}, err
 	}
-	// 租户级身份操作与项目授权互斥，多个项目的授权可并行。
+	// Tenant-level identity operations and project authorization are mutually exclusive; authorizations for distinct projects may run in parallel.
 	var locked int
 	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM cmp_tenants WHERE tenant_id=$1 FOR SHARE`, scope.Tenant).Scan(&locked); err != nil {
 		return Scope{}, err
