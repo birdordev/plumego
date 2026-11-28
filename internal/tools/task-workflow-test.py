@@ -169,6 +169,7 @@ class WorkflowTest(unittest.TestCase):
         console.mkdir(parents=True)
         (module / "go.mod").touch()
         (console / "package.json").touch()
+        (console / "package-lock.json").touch()
         self.stub("bin/npm", 'printf "npm %s\n" "$*" >> "$CALLS"')
         self.make("reference-vet", "reference-test")
         self.assertEqual(self.calls(), [
@@ -177,6 +178,21 @@ class WorkflowTest(unittest.TestCase):
             "-C reference/with-cloud-manager vet ./...",
             "-C reference/with-cloud-manager test ./...",
         ])
+
+    def test_reference_checks_reject_missing_console_sources_with_stale_assets(self):
+        module = self.root / "reference/with-cloud-manager"
+        console = module / "app/handlers/console/web"
+        embedded = console / "_embedded"
+        embedded.mkdir(parents=True)
+        (module / "go.mod").touch()
+        (embedded / "index.html").touch()
+        self.stub("bin/npm", 'printf "npm %s\\n" "$*" >> "$CALLS"')
+        for manifest in ("package.json", "package-lock.json"):
+            with self.subTest(manifest=manifest):
+                output = self.make("reference-vet", "reference-test", succeeds=False)
+                self.assertIn(f"Missing cloud manager console file: {console.relative_to(self.root) / manifest}", output)
+                self.assertFalse((self.root / "calls").exists())
+                (console / manifest).touch()
 
     def test_coverage_exports_only_a_passing_profile(self):
         self.stub("bin/go", r'''case "$1" in

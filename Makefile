@@ -5,7 +5,8 @@ BOUNDARY_CHECKS := dependency-rules cross-extension-deps agent-workflow module-m
 	reference-layout extension-maturity extension-beta-evidence public-entrypoints-sync
 TASK_TARGETS := milestone check-spec check-plan check-verify check-card new-milestone \
 	new-plan new-card new-verify run-card milestone-status
-CLOUD_MANAGER_CONSOLE := reference/with-cloud-manager/app/handlers/console/web
+CLOUD_MANAGER := reference/with-cloud-manager
+CLOUD_MANAGER_CONSOLE := $(CLOUD_MANAGER)/app/handlers/console/web
 export M C N TITLE ID SLUG R TASK MODULE COVERAGE_FILE
 
 .PHONY: help validate-diff validate-diff-dry bundle $(TASK_TARGETS) \
@@ -70,13 +71,17 @@ doc-check: ## Compile and run documentation snippets
 
 reference-vet: ## Run go vet for standalone reference modules
 reference-test: ## Test standalone reference modules
-reference-vet reference-test: $(if $(wildcard $(CLOUD_MANAGER_CONSOLE)/package.json),cloud-manager-console)
+reference-vet reference-test: $(if $(wildcard $(CLOUD_MANAGER)/go.mod),cloud-manager-console)
 	@set -e; for mod in reference/*/go.mod; do \
 	  dir=$$(dirname "$$mod"); echo "==> $$dir"; \
 	  go -C "$$dir" $(patsubst reference-%,%,$@) ./...; \
 	done
 
 cloud-manager-console: ## Build the console assets embedded in cloud-manager
+	@for manifest in package.json package-lock.json; do \
+	  file="$(CLOUD_MANAGER_CONSOLE)/$$manifest"; \
+	  if [ ! -f "$$file" ]; then printf 'Missing cloud manager console file: %s\n' "$$file" >&2; exit 1; fi; \
+	done
 	npm --prefix "$(CLOUD_MANAGER_CONSOLE)" ci --include=dev
 	npm --prefix "$(CLOUD_MANAGER_CONSOLE)" run build
 
