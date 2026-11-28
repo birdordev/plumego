@@ -15,11 +15,12 @@ import (
 )
 
 const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT [OPTIONS]
-  list [--status STATUS] [--queue-issue anomaly|overdue_recovery ...]
+  list [--status STATUS] [--queue-issue anomaly|overdue_recovery] [--review pending]
   backlog [--account ACCOUNT] [--region REGION]
+  rollout
   budget
   set-budget --if-match REVISION < limits.json
-  latency --from TIME --until TIME [--account ACCOUNT] [--region REGION] [--action ACTION] [--operation-ids-sha256]
+  latency --from TIME --until TIME [--account ACCOUNT] [--region REGION] [--action ACTION] [--operation-ids-sha256] [--worker-revision REVISION]
   verify-latency < acceptance.json
   measure-admission < workload.json
   verify-release --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
@@ -154,6 +155,7 @@ func operationListClientTarget(target *url.URL, args []string) (*url.URL, error)
 		flags.String(key, "", "")
 	}
 	queueIssue := flags.String("queue-issue", "", "")
+	review := flags.String("review", "", "")
 	limit := flags.Int("limit", operations.DefaultOperationPageSize, "")
 	if flags.Parse(args) != nil || flags.NArg() != 0 || *limit < 1 || *limit > 100 {
 		return nil, errors.New(operationsUsage)
@@ -170,6 +172,12 @@ func operationListClientTarget(target *url.URL, args []string) (*url.URL, error)
 		if value := flags.Lookup(key).Value.String(); value != "" {
 			values.Set(key, value)
 		}
+	}
+	if *review != "" {
+		if *review != operations.PendingReview || values.Has("status") || values.Has("queue_issue") {
+			return nil, errors.New(operationsUsage)
+		}
+		values.Set("review", *review)
 	}
 	target.RawQuery = values.Encode()
 	return target, nil

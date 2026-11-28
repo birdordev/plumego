@@ -21,10 +21,13 @@ type LatencyFilter struct {
 	From, Until      time.Time
 	Action           string
 	OperationIDsHash bool
+	WorkerRevision   string
 }
 
 func (f LatencyFilter) Valid() bool {
 	return f.BacklogFilter.Valid() && (f.Action == "" || operationKey.MatchString(f.Action)) &&
+		(f.WorkerRevision == "" || (f.OperationIDsHash && f.Account != "" && f.Region != "" && f.Action != "" &&
+			dispatchRevisionPattern.MatchString(f.WorkerRevision))) &&
 		!f.From.IsZero() && f.From.Before(f.Until) && f.Until.Sub(f.From) <= 31*24*time.Hour &&
 		f.From.Nanosecond()%1000 == 0 && f.Until.Nanosecond()%1000 == 0
 }
@@ -61,13 +64,14 @@ type LatencyScope struct {
 }
 
 type LatencyReport struct {
-	AsOf               time.Time         `json:"as_of"`
-	From               time.Time         `json:"from"`
-	Until              time.Time         `json:"until"`
-	Scope              LatencyScope      `json:"scope"`
-	Summary            LatencyTotals     `json:"summary"`
-	Providers          []ProviderLatency `json:"providers"`
-	OperationIDsSHA256 string            `json:"operation_ids_sha256,omitempty"`
+	AsOf                   time.Time               `json:"as_of"`
+	From                   time.Time               `json:"from"`
+	Until                  time.Time               `json:"until"`
+	Scope                  LatencyScope            `json:"scope"`
+	Summary                LatencyTotals           `json:"summary"`
+	Providers              []ProviderLatency       `json:"providers"`
+	OperationIDsSHA256     string                  `json:"operation_ids_sha256,omitempty"`
+	WorkerRevisionEvidence *WorkerRevisionEvidence `json:"worker_revision_evidence,omitempty"`
 }
 
 func (s Store) Latency(ctx context.Context, token string, scope identity.Scope, filter LatencyFilter) (LatencyReport, error) {
@@ -81,7 +85,11 @@ func (s Store) Latency(ctx context.Context, token string, scope identity.Scope, 
 			return err
 		}
 		report.Scope = LatencyScope{Tenant: actor.Tenant, Project: actor.Project, Account: filter.Account, Region: filter.Region, Action: filter.Action}
-		return readLatency(ctx, tx, actor, filter, &report)
+		if err := readLatency(ctx, tx, actor, filter, &report); err != nil || filter.WorkerRevision == "" {
+			return err
+		}
+		report.WorkerRevisionEvidence, err = readWorkerRevisionEvidence(ctx, tx, actor, filter)
+		return err
 	})
 	if err != nil {
 		return LatencyReport{}, err
@@ -89,13 +97,20 @@ func (s Store) Latency(ctx context.Context, token string, scope identity.Scope, 
 	return report, nil
 }
 
-const latencyCohortSQL = `WITH cohort AS MATERIALIZED (
-	SELECT o.operation_id,o.account_id,o.status,o.outcome_reason
+const latencyCohortScopeSQL = `
 	FROM cmp_instance_operations AS o
 	WHERE (o.tenant_id,o.project_id)=($1,$2) AND o.created_at >= $3 AND o.created_at < $4
 `
 
-const latencyReportSQL = `	ORDER BY o.created_at DESC,o.operation_id DESC LIMIT $8
+const latencyCohortSQL = `WITH cohort AS MATERIALIZED (
+	SELECT o.operation_id,o.account_id,o.status,o.outcome_reason` + latencyCohortScopeSQL
+
+const latencyFullScopeSQL = "AND o.account_id=$5 AND o.region=$6 AND o.action=$7\n"
+
+const latencyCohortLimitSQL = `	ORDER BY o.created_at DESC,o.operation_id DESC LIMIT $8
+`
+
+const latencyReportSQL = latencyCohortLimitSQL + `
 ), cohort_size AS (SELECT count(*) AS total FROM cohort), operation_ids AS (
 	SELECT encode(sha256(convert_to(COALESCE(string_agg(operation_id,E'\n' ORDER BY operation_id COLLATE "C"),''),'UTF8')),'hex') AS digest
 	FROM cohort WHERE $10::boolean AND (SELECT total FROM cohort_size)<$8
@@ -134,7 +149,7 @@ FROM timings GROUP BY GROUPING SETS ((),(provider)) ORDER BY GROUPING(provider) 
 func latencyQuery(filter LatencyFilter) string {
 	if filter.Account != "" && filter.Region != "" && filter.Action != "" {
 		// Let the shared prepared plan locate the composite index with the full scope.
-		return latencyCohortSQL + "AND o.account_id=$5 AND o.region=$6 AND o.action=$7\n" + latencyReportSQL
+		return latencyCohortSQL + latencyFullScopeSQL + latencyReportSQL
 	}
 	return latencyCohortSQL + "AND ($5='' OR o.account_id=$5) AND ($6='' OR o.region=$6) AND ($7='' OR o.action=$7)\n" + latencyReportSQL
 }

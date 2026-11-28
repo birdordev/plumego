@@ -112,6 +112,8 @@ func writeOperationQueryError(w http.ResponseWriter, r *http.Request, err error,
 		err = contract.NewErrorBuilder().Type(contract.TypeBadRequest).Message("invalid operation query").Build()
 	case errors.Is(err, operations.ErrLatencyWindowTooLarge):
 		err = contract.NewErrorBuilder().Type(contract.TypeInvalidRequest).Message("operation latency window contains too many operations").Build()
+	case errors.Is(err, operations.ErrRolloutSnapshotTooLarge):
+		err = contract.NewErrorBuilder().Type(contract.TypeInvalidRequest).Message("project rollout snapshot exceeds its limits").Build()
 	case errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrUnauthenticated):
 	default:
 		err = contract.NewErrorBuilder().Type(contract.TypeUnavailable).Message("operation history is unavailable").Build()
@@ -147,6 +149,8 @@ func operationQuery(raw string) (operations.Query, error) {
 			q.Status = value
 		case "queue_issue":
 			q.QueueIssue = value
+		case "review":
+			q.Review = value
 		case "cursor":
 			q.Cursor = value
 		case "limit":

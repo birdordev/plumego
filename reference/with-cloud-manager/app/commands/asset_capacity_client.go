@@ -112,8 +112,10 @@ func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tena
 	}
 	if preflightPassed {
 		start := time.Now()
+		var until time.Time
 		if operationEvidence != nil {
 			start = operationEvidence.From
+			until = operationEvidence.Until
 			if err := waitForCapacityTime(ctx, start); err != nil {
 				return err
 			}
@@ -121,7 +123,7 @@ func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tena
 		startedAt := start.UTC()
 		report.StartedAt = &startedAt
 		var results []assetArrivalResult
-		err := monitor.measure(ctx, func() error {
+		err := monitor.measure(ctx, until, func() error {
 			var err error
 			results, err = DriveAssetArrivals(ctx, start, arrivals, func(ctx context.Context, i int, at time.Time) error {
 				if operationEvidence != nil && !time.Now().Before(operationEvidence.Until) {

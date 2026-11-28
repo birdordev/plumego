@@ -25,6 +25,11 @@ func PlanOperationRequest(base *url.URL, args []string) (projecthttp.Request, er
 	project := base.JoinPath("v1", "tenants", url.PathEscape(args[1]), "projects", url.PathEscape(args[2]))
 	ledger := project.JoinPath("operations")
 	switch args[0] {
+	case "rollout":
+		if len(args) == 3 {
+			return projecthttp.Request{Target: project.JoinPath(operationhttp.ProjectRolloutPath), Method: http.MethodGet,
+				Status: http.StatusOK, ResponseLimit: operationhttp.ProjectRolloutResponseLimit}, nil
+		}
 	case "budget":
 		if len(args) == 3 {
 			return projecthttp.Request{Target: project.JoinPath("operation-budget"), Method: http.MethodGet, Status: http.StatusOK}, nil

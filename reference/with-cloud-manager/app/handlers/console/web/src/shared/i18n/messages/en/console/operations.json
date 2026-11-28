@@ -100,6 +100,7 @@
   "ui.nuclear": "Nuclear /",
   "ui.one_time_pxe_operation": "One-time PXE operation",
   "ui.operation_approval_deadline": "Approval deadline",
+  "ui.operations_pending_my_review": "Awaiting my approval",
   "ui.operation_approval_expired": "Approval expired",
   "ui.operation_approval_no_deadline": "No deadline",
   "ui.operation_approval_timeout": "Approval timeout (seconds)",

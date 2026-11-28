@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
+import { discoverLocales } from './locale-registry.mjs'
 import { consoleMessages } from './locale-source.mjs'
 import { resolveLocale, validateLocales } from '../src/shared/i18n/match-locale.mjs'
 
-test('收集页面消息键和插值参数', () => {
+test('collects page message keys and interpolation arity', () => {
   const result = consoleMessages(`
     const button = <button aria-label={translate('ui.open')}>{translate('ui.open')}</button>
     const status = translate('ui.version', version, statusLabel)
@@ -12,7 +16,7 @@ test('收集页面消息键和插值参数', () => {
   assert.deepEqual(result.errors, [])
 })
 
-test('拒绝界面内的中文文案和动态键，保留协议键', () => {
+test('rejects inline Chinese text and dynamic keys, keeps protocol keys', () => {
   const result = consoleMessages(`
     const payload = { '协议字段': true }
     const allowed = payload['协议字段']
@@ -23,7 +27,7 @@ test('拒绝界面内的中文文案和动态键，保留协议键', () => {
   assert.equal(result.errors.length, 4)
 })
 
-test('按 BCP 47 标签、文字系统和偏好顺序匹配清单中的任何语言', () => {
+test('matches any catalog language by BCP 47 tag, script and preference order', () => {
   const supported = ['zh-CN', 'zh-TW', 'en', 'fr', 'pt-PT', 'pt-BR']
   const select = (...preferences) => resolveLocale(preferences, supported, 'zh-CN')
   assert.equal(select('zh-HK'), 'zh-TW')
@@ -37,7 +41,7 @@ test('按 BCP 47 标签、文字系统和偏好顺序匹配清单中的任何语
   assert.equal(select(undefined, 'pt-PT', 'pt-BR'), 'pt-PT')
 })
 
-test('保留显式的文字系统偏好，并允许没有指定文字系统的标签匹配同一种语言', () => {
+test('keeps an explicit script preference and lets a script-less tag match the same language', () => {
   const supported = ['en', 'sr-Cyrl', 'fr']
   assert.equal(resolveLocale(['sr-Latn', 'fr'], supported, 'en'), 'fr')
   assert.equal(resolveLocale(['sr-RS', 'fr'], supported, 'en'), 'sr-Cyrl')
@@ -45,10 +49,27 @@ test('保留显式的文字系统偏好，并允许没有指定文字系统的�
   assert.equal(resolveLocale(['fr-CA-u-nu-latn', 'en'], supported, 'en'), 'fr')
 })
 
-test('构建与检查共用语言清单约束', () => {
+test('build and check share the same catalog constraint', () => {
   const supported = ['zh-TW', 'fr-CA', 'en']
   assert.deepEqual(validateLocales('en', supported), supported)
   for (const invalid of [['en', 'en'], ['en', 'fr-ca'], ['en', 'invalid_tag'], ['en', 'de-u-ca-gregory'], ['fr']]) {
     assert.throws(() => validateLocales('en', invalid), /BCP 47/)
   }
+})
+
+test('registers new resource directories automatically with the default locale first', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'console-locales-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  for (const locale of ['zh-TW', 'en', 'zh-CN']) mkdirSync(join(directory, locale))
+  writeFileSync(join(directory, 'README.md'), '')
+  assert.deepEqual(discoverLocales(directory, 'zh-CN'), ['zh-CN', 'en', 'zh-TW'])
+
+  mkdirSync(join(directory, 'fr'))
+  const locales = discoverLocales(directory, 'zh-CN')
+  assert.deepEqual(locales, ['zh-CN', 'en', 'fr', 'zh-TW'])
+  assert.equal(resolveLocale(['fr-CA'], locales, 'zh-CN'), 'fr')
+  assert.throws(() => discoverLocales(directory, 'ja'), /BCP 47/)
+
+  mkdirSync(join(directory, 'fr-ca'))
+  assert.throws(() => discoverLocales(directory, 'zh-CN'), /BCP 47/)
 })

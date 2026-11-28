@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/operations"
 )
 
@@ -25,6 +26,49 @@ type releaseGateFixture struct {
 	policy  operationReleasePolicy
 	records []operationEvidenceRecord
 	root    string
+	headers func(*http.Request, http.Header)
+	rollout *operations.ProjectRolloutSnapshot
+}
+
+func TestOperationReleaseRequiresExpectedAPIRevisionOnEachRead(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		route string
+		issue string
+		value []string
+	}{
+		{name: "all-replicas-on-approved-revision"},
+		{name: "latency-revision-absent", route: "/operation-latency", issue: "provider_scope_unverified"},
+		{name: "stale-detail-replica", route: "/operations/op-succeeded", issue: "operation_unverified", value: []string{strings.Repeat("c", 40)}},
+		{name: "duplicate-header-on-last-page", route: "/events", issue: "terminal_event_unverified", value: []string{"expected", "expected"}},
+		{name: "stale-replica-on-last-page", route: "/events", issue: "terminal_event_unverified", value: []string{strings.Repeat("b", 40)}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			f := newReleaseGateFixture(t)
+			f.policy.RequireAPIRevision = true
+			f.headers = func(r *http.Request, header http.Header) {
+				value := []string{f.policy.Revision}
+				if scenario.route != "" && strings.HasSuffix(r.URL.Path, scenario.route) &&
+					(scenario.route != "/events" || r.URL.Query().Get("after") == "7") {
+					value = scenario.value
+				}
+				for _, revision := range value {
+					if revision == "expected" {
+						revision = f.policy.Revision
+					}
+					header.Add(models.BuildRevisionHeader, revision)
+				}
+			}
+			report, err := f.run(t, serveReleaseFixture(t, f, nil), nil, nil)
+			passed := scenario.issue == ""
+			if (err == nil) != passed || report.Passed != passed || report.APIRevisionVerified == nil || *report.APIRevisionVerified != passed {
+				t.Fatalf("API revision gate: %+v %v", report, err)
+			}
+			if !passed && !slices.Contains(report.Cases[0].Issues, scenario.issue) {
+				t.Fatalf("missing %s: %+v", scenario.issue, report.Cases[0])
+			}
+		})
+	}
 }
 
 func TestAcceptanceOperationReleaseEvidence(t *testing.T) {
@@ -44,7 +88,7 @@ func TestAcceptanceOperationReleaseEvidence(t *testing.T) {
 		if err != nil || !report.Passed || len(report.Cases) != 2 || scopeCalls.Load() != 1 || eventCalls.Load() != 4 {
 			t.Fatalf("release report=%+v scopes=%d events=%d err=%v", report, scopeCalls.Load(), eventCalls.Load(), err)
 		}
-		if report.Revision != f.policy.Revision || report.PolicySHA256 == "" || report.EvidenceSHA256 == "" {
+		if report.Revision != f.policy.Revision || report.PolicySHA256 == "" || report.EvidenceSHA256 == "" || report.APIRevisionVerified != nil {
 			t.Fatalf("report was not bound to release evidence: %+v", report)
 		}
 	})
@@ -133,6 +177,12 @@ func TestOperationReleaseEvidenceRejectsInvalidProvenance(t *testing.T) {
 			return bytes.Replace(data, []byte(`"policy_sha256":"`), []byte(`"policy_sha256":"0`), 1)
 		}},
 		{name: "missing-case", edit: func(_ *testing.T, f *releaseGateFixture) { f.records = f.records[:1] }},
+		{name: "rollout-without-api-revision", edit: func(_ *testing.T, f *releaseGateFixture) {
+			f.policy.RequireRolloutCoverage = true
+		}},
+		{name: "unexpected-image-source", edit: func(_ *testing.T, f *releaseGateFixture) {
+			f.policy.Cases[0].SourceAccount = "source-account"
+		}},
 		{name: "counter-unknown", edit: func(_ *testing.T, f *releaseGateFixture) {
 			f.records[0].Failures.CrossTenantLeaks = nil
 		}},
@@ -206,6 +256,9 @@ func serveReleaseFixture(t *testing.T, f releaseGateFixture, wire func(*http.Req
 		created := f.policy.From.Add(time.Minute)
 		updated := created.Add(time.Minute)
 		route := strings.TrimPrefix(r.URL.Path, prefix)
+		if route == "operation-rollout" && f.rollout != nil {
+			data = *f.rollout
+		}
 		if route == "operation-latency" {
 			c := f.policy.Cases[0]
 			target := OperationLatencyGateCase{Account: c.Account, Region: c.Region, Action: c.Action}
@@ -241,6 +294,9 @@ func serveReleaseFixture(t *testing.T, f releaseGateFixture, wire func(*http.Req
 		status := http.StatusOK
 		if wire != nil {
 			status, data = wire(r, data)
+		}
+		if f.headers != nil {
+			f.headers(r, w.Header())
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)

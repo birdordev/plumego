@@ -20,6 +20,7 @@ import (
 	"with-cloud-manager/app/handlers/governance"
 	operationhttp "with-cloud-manager/app/handlers/operations"
 	kvmapp "with-cloud-manager/app/kvm"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/audit"
 	"with-cloud-manager/internal/billing"
@@ -52,10 +53,11 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 	})
 	additionalVersions := append(kvm.RequiredMigrations(), controller.RedfishScheduleMigration, controller.ScheduleConfigMigration,
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.BucketSettingScheduleMigration, controller.DatabaseObservationScheduleMigration,
-		inventory.InventoryCompletionMigration, inventory.InstanceDesiredPowerMigration, operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, identity.AccountWriteModeMigration, operations.BareMetalPowerMigration,
+		inventory.InventoryCompletionMigration, inventory.InventoryRepeatCompletionMigration, inventory.InstanceDesiredPowerMigration,
+		operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, operations.DispatchRevisionMigration, identity.AccountWriteModeMigration, operations.BareMetalPowerMigration,
 		operations.BareMetalPXEMigration, operations.BareMetalDeploymentMigration, operations.BareMetalReclaimsMigration,
 		operations.BareMetalReclaimRecoveriesMigration, operations.ObservationWorkerMigration, operations.EffectIDMigration,
-		operations.TerminalEventTimeMigration, operations.OperationRolloutMigration, inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration)
+		operations.TerminalEventTimeMigration, operations.OperationRolloutMigration, operations.RolloutCopyPairsMigration, inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration)
 	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration,
 		inventory.TagPolicyAlertsMigration, operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration,
 		operations.QueueFindingsMigration, operations.ObservationQueueRepairMigration, operations.PowerObservationMigration,
@@ -87,6 +89,7 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 	store := inventory.NewStore(db)
 	auditStore := audit.NewStore(db)
 	operationStore := operations.NewStore(db)
+	buildRevision := models.CurrentBuildRevision()
 	stream := concurrencylimit.Middleware(concurrencylimit.DefaultConfig(32))(operationhttp.OperationEventStreamHandler(operationStore, app.Logger()))
 	operationBudget := operationhttp.OperationBudgetHandler(operationStore, app.Logger())
 	deploymentHandler := operationhttp.BareMetalDeploymentHandler(operationStore, app.Logger())
@@ -209,10 +212,11 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 		app.Get(operationhttp.OperationBudgetRoute, operationBudget),
 		app.Put(operationhttp.OperationBudgetRoute, operationBudget),
 		app.Get(operationhttp.OperationBacklogRoute, operationhttp.OperationBacklogHandler(operationStore, app.Logger())),
-		app.Get(operationhttp.OperationLatencyRoute, operationhttp.OperationLatencyHandler(operationStore, app.Logger())),
-		app.Get(operationhttp.ProjectOperationsRoute+"/:operation", instanceOps),
+		app.Get(operationhttp.OperationLatencyRoute, withBuildRevision(buildRevision, operationhttp.OperationLatencyHandler(operationStore, app.Logger()))),
+		app.Get(operationhttp.ProjectRolloutRoute, withBuildRevision(buildRevision, operationhttp.ProjectRolloutHandler(operationStore, app.Logger()))),
+		app.Get(operationhttp.ProjectOperationsRoute+"/:operation", withBuildRevision(buildRevision, instanceOps)),
 		app.Get(operationhttp.OperationEventStreamRoute, stream),
-		app.Get(operationhttp.ProjectOperationsRoute+"/:operation/events", operationhttp.OperationEventsHandler(operationStore, app.Logger())),
+		app.Get(operationhttp.ProjectOperationsRoute+"/:operation/events", withBuildRevision(buildRevision, operationhttp.OperationEventsHandler(operationStore, app.Logger()))),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/approval", approve),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/resolution", resolve),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/retry-observation", retryObservation),

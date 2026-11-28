@@ -100,6 +100,24 @@ func TestAcceptanceLatencyCohortIndexUnderHistoryGrowth(t *testing.T) {
 			t.Fatalf("the generic plan missed the scoped index condition %q: %s", expected, plan)
 		}
 	}
+	filter.WorkerRevision = strings.Repeat("a", 40)
+	if _, err := tx.ExecContext(ctx, `PREPARE cmp_revision_fixture (text,text,timestamptz,timestamptz,text,text,text,int,text) AS `+
+		latencyWorkerRevisionSQL); err != nil {
+		t.Fatal(err)
+	}
+	err = tx.QueryRowContext(ctx, `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE cmp_revision_fixture
+		('tenant','project','2026-11-10T00:00:00Z','2026-11-15T00:00:00Z','cold','ap-test','start',10001,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')`).Scan(&plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, "DEALLOCATE cmp_revision_fixture"); err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"cmp_project_operation_latency_cohort", "(account_id = $5)", "(region = $6)", "(action = $7)"} {
+		if !strings.Contains(plan, expected) {
+			t.Fatalf("the revision plan missed the scoped index condition %q: %s", expected, plan)
+		}
+	}
 
 	var report LatencyReport
 	if err := readLatency(ctx, tx, identity.Scope{Tenant: "tenant", Project: "project"}, filter, &report); err != nil {
@@ -108,5 +126,9 @@ func TestAcceptanceLatencyCohortIndexUnderHistoryGrowth(t *testing.T) {
 	if report.Summary.Accepted != 12 || report.Summary.Failed != 12 || report.Summary.Pending != 0 ||
 		len(report.Providers) != 1 || report.Providers[0].Provider != "tencent-cvm" || len(report.OperationIDsSHA256) != 64 {
 		t.Fatalf("cohort report included unrelated history or lost its digest: %+v", report)
+	}
+	evidence, err := readWorkerRevisionEvidence(ctx, tx, identity.Scope{Tenant: "tenant", Project: "project"}, filter)
+	if err != nil || evidence == nil || *evidence != (WorkerRevisionEvidence{Revision: filter.WorkerRevision, NotDispatched: 12}) {
+		t.Fatalf("revision assessment included unrelated history: %+v %v", evidence, err)
 	}
 }

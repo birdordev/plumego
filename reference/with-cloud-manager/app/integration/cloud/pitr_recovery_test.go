@@ -98,6 +98,10 @@ func TestAcceptanceCloudManagerPointInTimeRecovery(t *testing.T) {
 	path := pitrWorkerProfile(t, fixture)
 	sourceWorker := startPITRWorker(t, source, path, "dispatch", sourceTransport)
 
+	var evidenceFrom time.Time
+	if err := source.QueryRowContext(t.Context(), "SELECT clock_timestamp()").Scan(&evidenceFrom); err != nil {
+		t.Fatal(err)
+	}
 	prior := submitPITRPower(t, sourceAPI, fixture, "start", "before-point")
 	waitPITRDone(t, source, prior.ID)
 	priorDelivery := assertPITREvidence(t, source, prior.ID, "succeeded", "done", true)
@@ -127,6 +131,15 @@ func TestAcceptanceCloudManagerPointInTimeRecovery(t *testing.T) {
 	receiver.publish(t, source)
 	receiver.assertEffects(t, prior.ID, pending.ID, 1)
 	receipts := receiver.receiptManifest(t)
+	var evidenceUntil time.Time
+	if err := source.QueryRowContext(t.Context(), "SELECT clock_timestamp()").Scan(&evidenceUntil); err != nil {
+		t.Fatal(err)
+	}
+	receipts.Coverage = &delivery.ReceiptCoverage{From: evidenceFrom, Until: evidenceUntil}
+	receipts.ExpectedEffects = []delivery.ExpectedTerminalEffect{
+		{OperationID: prior.ID, Status: "succeeded"},
+		{OperationID: pending.ID, Status: "succeeded"},
+	}
 	archivePITRTail(t, source, markerFile, archive)
 	pitrCommand(t, "pg_ctl", "-D", primary.data, "-m", "fast", "-w", "stop")
 
@@ -160,8 +173,9 @@ func TestAcceptanceCloudManagerPointInTimeRecovery(t *testing.T) {
 		}
 		return report
 	}
-	if report := reconcile(); report.Clean || report.Counts["matched"] != 1 || report.Counts["source_unsettled"] != 1 {
-		t.Fatalf("unexpected reconciliation before cloud readback: %+v", report.Counts)
+	if report := reconcile(); report.Clean || report.Counts["matched"] != 1 || report.Counts["source_unsettled"] != 1 ||
+		len(report.ExpectedEffects) != 2 || report.ExpectedEffects[0].State != "verified" || report.ExpectedEffects[1].State != "receipt_unverified" {
+		t.Fatalf("unexpected reconciliation before cloud readback: %+v", report)
 	}
 
 	// Shorten the drill: verify the original lease exists, then let it expire through the
@@ -185,8 +199,9 @@ func TestAcceptanceCloudManagerPointInTimeRecovery(t *testing.T) {
 	if fixture.writes.Load() != 2 || fixture.reads.Load() <= readsBefore || fixture.running.Load() {
 		t.Fatal("restored operation failed to observe the original effect without resending")
 	}
-	if report := reconcile(); !report.Clean || report.Counts["matched"] != 1 || report.Counts["regenerated"] != 1 {
-		t.Fatalf("unexpected reconciliation before resuming delivery: %+v", report.Counts)
+	if report := reconcile(); !report.Clean || report.Counts["matched"] != 1 || report.Counts["regenerated"] != 1 ||
+		len(report.ExpectedEffects) != 2 || report.ExpectedEffects[0].State != "verified" || report.ExpectedEffects[1].State != "verified" {
+		t.Fatalf("unexpected reconciliation before resuming delivery: %+v", report)
 	}
 	receiver.publish(t, restored)
 	receiver.assertEffects(t, prior.ID, pending.ID, 2)

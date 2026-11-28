@@ -18,6 +18,7 @@ import (
 type AssetCapacityInventoryManifest struct {
 	IntervalSeconds int                           `json:"sample_interval_seconds"`
 	Scopes          []inventory.FreshnessScopeKey `json:"scopes"`
+	RepeatSince     *time.Time                    `json:"repeat_since,omitempty"`
 }
 
 type assetCapacityInventoryEvidence struct {
@@ -25,6 +26,7 @@ type assetCapacityInventoryEvidence struct {
 	IntervalSeconds     int                           `json:"sample_interval_seconds"`
 	Rounds              []assetCapacityInventoryRound `json:"rounds"`
 	ThresholdMet        bool                          `json:"threshold_met"`
+	RepeatThresholdMet  *bool                         `json:"repeat_threshold_met,omitempty"`
 }
 
 type assetCapacityInventoryRound struct {
@@ -81,13 +83,19 @@ func prepareCapacityInventory(manifest *AssetCapacityInventoryManifest, projectU
 	monitor := &assetCapacityInventoryMonitor{token: token, transport: transport,
 		evidence: assetCapacityInventoryEvidence{MinimumFreshPercent: inventorySamplePercent, IntervalSeconds: interval,
 			Rounds: make([]assetCapacityInventoryRound, 0, 3)}}
+	var repeatSince time.Time
+	if manifest.RepeatSince != nil {
+		repeatSince = manifest.RepeatSince.UTC()
+		monitor.evidence.RepeatThresholdMet = new(bool)
+	}
 	for _, vendor := range slices.Sorted(maps.Keys(groups)) {
 		scope := inventorySampleScope{Tenant: tenant, Project: project, Provider: vendor}
-		options := inventorySampleConfig{manifest: true, query: url.Values{"provider": {vendor}, "limit": {"1"},
+		options := inventorySampleConfig{manifest: true, repeatSince: repeatSince, query: url.Values{"provider": {vendor}, "limit": {"1"},
 			"window_seconds": {strconv.Itoa(inventory.DefaultFreshnessWindow)}}}
 		if err := options.setScopes(groups[vendor], scope); err != nil {
 			return nil, err
 		}
+		options.setRepeatQuery()
 		target := projectURL.JoinPath("governance", "inventory-freshness")
 		target.RawQuery = options.query.Encode()
 		monitor.probes = append(monitor.probes, assetCapacityInventoryProbe{scope: scope, options: options,
@@ -127,7 +135,7 @@ func (m *assetCapacityInventoryMonitor) capture(ctx context.Context, phase strin
 	return round.Passed
 }
 
-func (m *assetCapacityInventoryMonitor) measure(ctx context.Context, load func() error) error {
+func (m *assetCapacityInventoryMonitor) measure(ctx context.Context, until time.Time, load func() error) error {
 	if m == nil {
 		return load()
 	}
@@ -172,6 +180,13 @@ func (m *assetCapacityInventoryMonitor) measure(ctx context.Context, load func()
 	m.evidence.ThresholdMet = len(m.evidence.Rounds) >= 3
 	for _, round := range m.evidence.Rounds {
 		m.evidence.ThresholdMet = m.evidence.ThresholdMet && round.Passed
+	}
+	if m.evidence.RepeatThresholdMet != nil {
+		final := m.evidence.Rounds[len(m.evidence.Rounds)-1]
+		*m.evidence.RepeatThresholdMet = !slices.ContainsFunc(final.Providers, func(observation assetCapacityInventorySample) bool {
+			return observation.Sample == nil || observation.Sample.AsOf.Before(until) || !observation.Sample.completesRepeat()
+		})
+		m.evidence.ThresholdMet = m.evidence.ThresholdMet && *m.evidence.RepeatThresholdMet
 	}
 	return ctx.Err()
 }

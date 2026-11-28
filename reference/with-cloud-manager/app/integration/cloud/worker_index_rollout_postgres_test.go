@@ -43,6 +43,13 @@ func TestAcceptanceOperationWorkerPoolMigration(t *testing.T) {
 			t.Fatalf("%s did not reach credential loading after pool migration: %v", pool, err)
 		}
 	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM cmp_migrations WHERE version=$1`, operations.DispatchRevisionMigration); err != nil {
+		t.Fatal(err)
+	}
+	if err := cloud.RunWorker(ctx, db, cloud.WorkerConfig{Mode: "dispatch"}); err == nil ||
+		err.Error() != "operation dispatch revision schema is unavailable; run cloud-manager migrate" {
+		t.Fatalf("dispatch worker started before the revision schema was ready: %v", err)
+	}
 }
 
 func TestAcceptanceWorkerTenantIndexesDuringWrites(t *testing.T) {

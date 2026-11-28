@@ -17,6 +17,7 @@ import (
 
 	cloudmanager "with-cloud-manager/app"
 	"with-cloud-manager/app/commands"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
@@ -34,9 +35,13 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			}
 			fixture := target.fixture()
 			seedPowerDrillData(t, db, fixture, target.parked)
-			pitrExec(t, db, `UPDATE cmp_inventory_scopes SET completed_at=clock_timestamp(),completed_credential_revision=credential_revision;
-				INSERT INTO cmp_inventory_schedules(tenant_id,account_id,region,kind,interval_seconds,next_at)
+			var since time.Time
+			if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&since); err != nil {
+				t.Fatal(err)
+			}
+			pitrExec(t, db, `INSERT INTO cmp_inventory_schedules(tenant_id,account_id,region,kind,interval_seconds,next_at)
 				SELECT tenant_id,account_id,region,kind,300,clock_timestamp()+interval '5 minutes' FROM cmp_inventory_scopes;`)
+			scanCapacityReleaseInventory(t, inventory.NewStore(db), fixture, target.parked)
 			remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
 			defer remote.Close()
 			endpoint, err := url.Parse(remote.URL)
@@ -46,9 +51,13 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			stop := startPITRWorker(t, db, pitrWorkerProfile(t, fixture), "dispatch", cloudFixtureTransport{endpoint, remote.Client().Transport})
 			defer stop()
 			api := pitrAPI(t, db)
-			var substitute atomic.Bool
+			var substitute, omitWorkerEvidence atomic.Bool
+			revision := strings.Repeat("a", 40)
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if !substitute.Load() || r.URL.Query().Get("operation_ids_sha256") != "true" {
+				w.Header().Set(models.BuildRevisionHeader, revision)
+				replaceHash := substitute.Load() && r.URL.Query().Get("operation_ids_sha256") == "true"
+				dropAssessment := omitWorkerEvidence.Load() && r.URL.Query().Get("worker_revision") == revision
+				if !replaceHash && !dropAssessment {
 					api.ServeHTTP(w, r)
 					return
 				}
@@ -63,14 +72,19 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 					w.WriteHeader(500)
 					return
 				}
-				report.Data.OperationIDsSHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte("substituted-operation")))
+				if replaceHash {
+					report.Data.OperationIDsSHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte("substituted-operation")))
+				}
+				if dropAssessment {
+					report.Data.WorkerRevisionEvidence = nil
+				}
 				w.Header().Set("Content-Type", "application/json")
 				if err := json.NewEncoder(w).Encode(report); err != nil {
 					t.Error(err)
 				}
 			}))
 			defer server.Close()
-			capacity, id := runCapacityReleaseWorkloads(t, server, fixture)
+			capacity, id := runCapacityReleaseWorkloads(t, server, fixture, since)
 			stop()
 			op, err := operations.NewStore(db).Get(ctx, pitrServiceToken, identity.Scope{Tenant: "tenant", Project: "project"}, id)
 			if err != nil || op.Status != "succeeded" || fixture.writes.Load() != 1 {
@@ -80,15 +94,28 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&until); err != nil {
 				t.Fatal(err)
 			}
-			args, evidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, &capacity)
+			args, evidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, &capacity, false)
 			verifyCapacityRelease(t, server, args, evidence, "")
 			substitute.Store(true)
 			verifyCapacityRelease(t, server, args, evidence, "capacity_operation_set_mismatch")
 			substitute.Store(false)
+			pitrExec(t, db, `UPDATE cmp_instance_operation_events SET dispatch_worker_revision=$1
+				WHERE operation_id=$2 AND status='applying'`, revision, id)
+			strict := capacity
+			strict.WorkerRevision = revision
+			strictArgs, strictEvidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, &strict, false)
+			verifyCapacityRelease(t, server, strictArgs, strictEvidence, "")
+			omitWorkerEvidence.Store(true)
+			verifyCapacityRelease(t, server, strictArgs, strictEvidence, "capacity_worker_revision_unverified")
+			omitWorkerEvidence.Store(false)
+			pitrExec(t, db, `UPDATE cmp_instance_operation_events SET dispatch_worker_revision=NULL
+				WHERE operation_id=$1 AND status='applying'`, id)
+			verifyCapacityRelease(t, server, strictArgs, strictEvidence, "capacity_worker_revision_unverified")
 			bad := capacity
 			bad.AssetReport = bytes.Replace(bad.AssetReport, []byte(server.URL), []byte("https://different.example.test"), 1)
-			badArgs, badEvidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, &bad)
+			badArgs, badEvidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, &bad, false)
 			verifyCapacityRelease(t, server, badArgs, badEvidence, "asset_report_mismatch")
+			checkSignedCapacityRepeat(t, server, target.provider, op, capacity, until)
 			path := filepath.Join(args[6], "admission-report.json")
 			if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
 				t.Fatal(err)
@@ -98,7 +125,43 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 	}
 }
 
-func runCapacityReleaseWorkloads(t *testing.T, server *httptest.Server, fixture *powerFixture) (capacityReleaseFixture, string) {
+func scanCapacityReleaseInventory(t *testing.T, store inventory.Store, fixture *powerFixture, parked string) {
+	t.Helper()
+	key := inventory.Key{Tenant: "tenant", Account: fixture.provider, Region: fixture.region, Kind: provider.Instance}
+	discovery := freshnessDiscovery{objects: []provider.Object{
+		{ID: fixture.instance, Name: "fixture-instance", Status: "stopped"},
+		{ID: parked, Name: "fixture-instance", Status: "stopped"},
+	}}
+	for range 2 {
+		claim := startFreshnessScan(t, store, key)
+		if _, done, err := store.ScanPage(t.Context(), claim, discovery); err != nil || !done {
+			t.Fatalf("could not complete release inventory scan: done=%t error=%v", done, err)
+		}
+	}
+}
+
+func checkSignedCapacityRepeat(t *testing.T, server *httptest.Server, vendor string, op operations.Operation, capacity capacityReleaseFixture, until time.Time) {
+	t.Helper()
+	var report commands.AssetCapacityEvidence
+	if err := json.Unmarshal(capacity.AssetReport, &report); err != nil {
+		t.Fatal(err)
+	}
+	after := report.Inventory.Rounds[len(report.Inventory.Rounds)-1]
+	if summary := after.Providers[0].Sample.RepeatSummary; summary == nil || summary.CompletedTwice != 1 {
+		t.Fatalf("capacity report did not capture completed scans: %+v", summary)
+	} else {
+		summary.CompletedTwice, summary.CompletedOnce = 0, 1
+	}
+	assetJSON, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capacity.AssetReport = assetJSON
+	args, evidence := operationReleaseFixture(t, server.URL, vendor, op, capacity.From, until, &capacity, false)
+	verifyCapacityRelease(t, server, args, evidence, "asset_report_mismatch")
+}
+
+func runCapacityReleaseWorkloads(t *testing.T, server *httptest.Server, fixture *powerFixture, since time.Time) (capacityReleaseFixture, string) {
 	t.Helper()
 	start := time.Now().UTC().Add(2 * time.Second).Truncate(time.Microsecond)
 	cohort := latencyGateFixtureCase(fixture.provider, fixture.provider)
@@ -108,7 +171,7 @@ func runCapacityReleaseWorkloads(t *testing.T, server *httptest.Server, fixture 
 	assets, err := json.Marshal(commands.AssetCapacityManifest{Tenant: "tenant", Project: "project", Workers: 2, Rate: 5,
 		DurationSeconds: 1, MaxP95MS: 1000,
 		Cases: []commands.AssetCapacityQueryCase{{Name: "instances", Kind: provider.Instance, Account: fixture.provider, Limit: 5, ExpectedItems: &count}},
-		Inventory: &commands.AssetCapacityInventoryManifest{Scopes: []inventory.FreshnessScopeKey{{Provider: fixture.provider,
+		Inventory: &commands.AssetCapacityInventoryManifest{RepeatSince: &since, Scopes: []inventory.FreshnessScopeKey{{Provider: fixture.provider,
 			Account: fixture.provider, Region: fixture.region, Kind: "instance"}}},
 		Operations: &commands.AssetCapacityOperationsManifest{StartAt: start, SettleSeconds: 22, Cases: []commands.OperationLatencyGateCase{cohort}}})
 	if err != nil {

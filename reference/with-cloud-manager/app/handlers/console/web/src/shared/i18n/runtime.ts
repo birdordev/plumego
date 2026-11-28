@@ -1,10 +1,9 @@
-import { bootResources, catalogLoaders } from 'virtual:console-locales'
-import config from './locales.json'
+import { bootResources, catalogLoaders, defaultLocale, supportedLocales } from 'virtual:console-locales'
 import { resolveLocale } from './match-locale.mjs'
 
 const storageKey = 'cloud-manager.console.locale'
 export const localeQueryKey = 'lang'
-export const consoleLocales: readonly string[] = config.supportedLocales
+export { supportedLocales as consoleLocales }
 
 function storedLocale() {
   try {
@@ -17,8 +16,8 @@ function storedLocale() {
 const requestedLocale = new URLSearchParams(window.location.search).get(localeQueryKey)
 export const consoleLocale = resolveLocale(
   [requestedLocale, storedLocale(), ...navigator.languages],
-  consoleLocales,
-  config.defaultLocale,
+  supportedLocales,
+  defaultLocale,
 )
 
 let catalog = bootResources[consoleLocale]
@@ -35,7 +34,7 @@ export function localeLabel(locale: string) {
 }
 
 export function chooseConsoleLocale(locale: string) {
-  if (!consoleLocales.includes(locale) || locale === consoleLocale) return
+  if (!supportedLocales.includes(locale) || locale === consoleLocale) return
   const target = new URL(window.location.href)
   try {
     window.localStorage.setItem(storageKey, locale)

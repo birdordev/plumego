@@ -1,11 +1,12 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import config from '../src/shared/i18n/locales.json' with { type: 'json' }
+import { discoverLocales, messageDirectory } from './locale-registry.mjs'
 import { consoleMessages } from './locale-source.mjs'
-import { validateLocales } from '../src/shared/i18n/match-locale.mjs'
 
-const root = 'src/shared/i18n'
-const readJSON = async (path) => JSON.parse(await readFile(path, 'utf8'))
+const resourceRoot = fileURLToPath(messageDirectory)
 const startup = new Map(['console.title', 'console.loadError', 'console.language', 'console.languageName',
   'console.javascriptRequired'].map((key) => [key, 0]))
 
@@ -22,10 +23,10 @@ async function collect() {
   for (const analysis of analyses) {
     for (const [key, arity] of analysis.messages) {
       if (startup.has(key)) {
-        if (arity !== startup.get(key)) throw new Error(key + ' 的启动文案插值数量不一致')
+        if (arity !== startup.get(key)) throw new Error(key + ' startup message interpolation count mismatch')
         continue
       }
-      if (messages.has(key) && messages.get(key) !== arity) throw new Error(`${key} 的插值数量不一致`)
+      if (messages.has(key) && messages.get(key) !== arity) throw new Error(`interpolation count mismatch for ${key}`)
       messages.set(key, arity)
     }
   }
@@ -37,10 +38,10 @@ async function readCatalog(path) {
   const entries = JSON.parse(source)
   const [statement] = ts.parseJsonText(path, source).statements
   if (!statement || !ts.isObjectLiteralExpression(statement.expression)) {
-    throw new Error(path + ' 必须包含一个 JSON 对象')
+    throw new Error(path + ' must contain a JSON object')
   }
   if (statement.expression.properties.length !== Object.keys(entries).length) {
-    throw new Error(path + ' 包含重复翻译键')
+    throw new Error(path + ' contains duplicate translation keys')
   }
   return entries
 }
@@ -48,24 +49,24 @@ async function readCatalog(path) {
 function checkCatalog(path, entries, expected) {
   for (const [key, arity] of expected) {
     const text = entries[key]
-    if (typeof text !== 'string' || !text.trim()) throw new Error(path + ' 缺少翻译 ' + key)
+    if (typeof text !== 'string' || !text.trim()) throw new Error(path + ' is missing translation ' + key)
     const placeholders = new Set([...text.matchAll(/\{\{(\d+)}}/g)].map((match) => Number(match[1])))
     if (placeholders.size !== arity || [...placeholders].some((position) => position >= arity)) {
-      throw new Error(path + ' 的插值与调用不匹配 ' + key)
+      throw new Error(path + ' interpolation does not match the call for ' + key)
     }
   }
   for (const key of Object.keys(entries)) {
-    if (!expected.has(key)) throw new Error(path + ' 包含未声明的翻译 ' + key)
+    if (!expected.has(key)) throw new Error(path + ' contains an undeclared translation ' + key)
   }
 }
 
 async function loadConsoleParts(locale) {
-  const directory = join(root, 'messages', locale, 'console')
+  const directory = join(resourceRoot, locale, 'console')
   const parts = new Map()
   for (const name of (await readdir(directory)).sort()) {
     if (!name.endsWith('.json')) continue
     const path = join(directory, name)
-    if (!/^[a-z][a-z0-9-]*\.json$/.test(name)) throw new Error(path + ' 的业务词库文件名无效')
+    if (!/^[a-z][a-z0-9-]*\.json$/.test(name)) throw new Error(path + ' has an invalid business catalog filename')
     parts.set(name, { path, entries: await readCatalog(path) })
   }
   return parts
@@ -77,16 +78,16 @@ function consoleLayout(parts, messages) {
   for (const [name, { path, entries }] of parts) {
     const expected = new Map()
     for (const key of Object.keys(entries)) {
-      if (!messages.has(key)) throw new Error(path + ' 包含未使用的翻译 ' + key)
-      if (assigned.has(key)) throw new Error(path + ' 的翻译已在其他业务文件中定义 ' + key)
+      if (!messages.has(key)) throw new Error(path + ' contains an unused translation ' + key)
+      if (assigned.has(key)) throw new Error(path + ' translation already defined in another business file ' + key)
       assigned.add(key)
       expected.set(key, messages.get(key))
     }
-    if (!expected.size) throw new Error(path + ' 没有词条')
+    if (!expected.size) throw new Error(path + ' has no entries')
     layout.set(name, expected)
   }
   for (const key of messages.keys()) {
-    if (!assigned.has(key)) throw new Error('默认语言缺少翻译 ' + key)
+    if (!assigned.has(key)) throw new Error('default language is missing translation ' + key)
   }
   return layout
 }
@@ -94,37 +95,26 @@ function consoleLayout(parts, messages) {
 function checkConsoleParts(locale, parts, layout) {
   for (const [name, expected] of layout) {
     const part = parts.get(name)
-    if (!part) throw new Error(locale + ' 缺少业务词库 ' + name)
+    if (!part) throw new Error(locale + ' is missing business catalog ' + name)
     checkCatalog(part.path, part.entries, expected)
   }
   for (const name of parts.keys()) {
-    if (!layout.has(name)) throw new Error(locale + ' 包含未声明的业务词库 ' + name)
+    if (!layout.has(name)) throw new Error(locale + ' contains an undeclared business catalog ' + name)
   }
-}
-
-async function checkLocaleDirectories(locales) {
-  const directories = await readdir(join(root, 'messages'), { withFileTypes: true })
-  const folders = new Set(directories.filter((entry) => entry.isDirectory()).map((entry) => entry.name))
-  for (const locale of locales) {
-    if (!folders.delete(locale)) throw new Error('缺少已登记语言的资源目录 ' + locale)
-  }
-  if (folders.size) throw new Error('存在未登记的语言资源目录 ' + [...folders].sort().join(', '))
 }
 
 const messages = await collect()
 if (process.argv[2] === '--list') {
   console.log(JSON.stringify(Object.fromEntries([...messages].sort()), null, 2))
 } else {
-  const config = await readJSON(join(root, 'locales.json'))
-  const locales = validateLocales(config.defaultLocale, config.supportedLocales)
-  await checkLocaleDirectories(locales)
+  const locales = discoverLocales(messageDirectory, config.defaultLocale)
   const defaultParts = await loadConsoleParts(config.defaultLocale)
   const layout = consoleLayout(defaultParts, messages)
   for (const locale of locales) {
-    const path = join(root, 'messages', locale, 'startup.json')
+    const path = join(resourceRoot, locale, 'startup.json')
     checkCatalog(path, await readCatalog(path), startup)
     const parts = locale === config.defaultLocale ? defaultParts : await loadConsoleParts(locale)
     checkConsoleParts(locale, parts, layout)
   }
-  console.log(`已核对 ${locales.length} 种语言的 ${startup.size + messages.size} 条控制台文案`)
+  console.log(`Verified ${locales.length} locales and ${startup.size + messages.size} console messages`)
 }

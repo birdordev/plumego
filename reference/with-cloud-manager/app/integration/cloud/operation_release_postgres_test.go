@@ -18,6 +18,7 @@ import (
 
 	cloudmanager "with-cloud-manager/app"
 	"with-cloud-manager/app/commands"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
@@ -33,6 +34,7 @@ func TestAcceptancePriorityCloudReleaseEvidence(t *testing.T) {
 			}
 			fixture := target.fixture()
 			seedPowerDrillData(t, db, fixture, target.parked)
+			seedRolloutAuditReader(t, db)
 			remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				fixture.serve(t, w, r)
 			}))
@@ -59,9 +61,12 @@ func TestAcceptancePriorityCloudReleaseEvidence(t *testing.T) {
 			if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&until); err != nil {
 				t.Fatal(err)
 			}
-			server := httptest.NewTLSServer(api)
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set(models.BuildRevisionHeader, strings.Repeat("a", 40))
+				api.ServeHTTP(w, r)
+			}))
 			defer server.Close()
-			args, evidence := operationReleaseFixture(t, server.URL, target.provider, op, from, until, nil)
+			args, evidence := operationReleaseFixture(t, server.URL, target.provider, op, from, until, nil, false)
 			var output bytes.Buffer
 			verify := func(passed bool) {
 				t.Helper()
@@ -76,6 +81,7 @@ func TestAcceptancePriorityCloudReleaseEvidence(t *testing.T) {
 				}
 			}
 			verify(true)
+			assertPriorityReleaseRollout(t, server, api, target.provider, op, from, until)
 			pitrExec(t, db, "UPDATE cmp_memberships SET active=false WHERE (tenant_id,project_id,principal_id)=('tenant','project','operator')")
 			verify(false)
 		})
@@ -86,10 +92,11 @@ type capacityReleaseFixture struct {
 	From, Until                        time.Time
 	AssetWorkload, AssetReport         []byte
 	AdmissionWorkload, AdmissionReport []byte
+	WorkerRevision                     string
 }
 
 func operationReleaseFixture(t *testing.T, base, providerName string, op operations.Operation, from, until time.Time,
-	capacity *capacityReleaseFixture,
+	capacity *capacityReleaseFixture, requireRollout bool,
 ) ([]string, []byte) {
 	t.Helper()
 	public, private, err := ed25519.GenerateKey(nil)
@@ -109,10 +116,17 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 		"from": from.UTC(), "until": until.UTC(), "cases": []map[string]string{
 			{"name": "start", "provider": providerName, "account": op.Account, "region": op.Region, "action": op.Action, "expected_status": op.Status},
 		}}
+	if requireRollout {
+		approved["require_api_revision"], approved["require_rollout_coverage"] = true, true
+	}
 	if capacity != nil {
 		approved["capacity"] = map[string]any{"from": capacity.From, "until": capacity.Until,
 			"asset_workload_sha256":     fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(capacity.AssetWorkload))),
 			"admission_workload_sha256": fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(capacity.AdmissionWorkload)))}
+		if capacity.WorkerRevision != "" {
+			approved["revision"] = capacity.WorkerRevision
+			approved["require_api_revision"], approved["require_worker_revision"] = true, true
+		}
 	}
 	policy := marshal(approved)
 	dir := t.TempDir()
@@ -144,4 +158,46 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 	evidence := marshal(bundle)
 	return []string{"verify-release", "tenant", "project", "--policy", write("policy.json", policy),
 		"--artifacts", dir, "--signature", write("evidence.sig", ed25519.Sign(private, evidence))}, evidence
+}
+
+func assertPriorityReleaseRollout(t *testing.T, server *httptest.Server, api http.Handler, provider string, op operations.Operation, from, until time.Time) {
+	t.Helper()
+	args, evidence := operationReleaseFixture(t, server.URL, provider, op, from, until, nil, true)
+	check := func(issue string, enabled int) {
+		t.Helper()
+		var output bytes.Buffer
+		err := commands.RunOperationsClient(t.Context(), args, server.URL, pitrServiceToken, bytes.NewReader(evidence), &output, server.Client().Transport)
+		var report struct {
+			Rollout struct {
+				Enabled int  `json:"enabled_rules"`
+				Passed  bool `json:"passed"`
+			} `json:"rollout_coverage"`
+			Passed bool `json:"passed"`
+		}
+		if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil || (err == nil) != (issue == "") ||
+			report.Passed != (issue == "") || report.Rollout.Passed != (issue == "") || report.Rollout.Enabled != enabled ||
+			!strings.Contains(output.String(), issue) {
+			t.Fatalf("rollout coverage expected %q with %d enabled: %s %v", issue, enabled, &output, err)
+		}
+	}
+	check("rollout_allowlist_missing", 0)
+	path := rolloutProject + "/cloud-accounts/" + op.Account + "/operation-rollout"
+	set := func(version string, actions ...string) {
+		t.Helper()
+		rules := make([]operations.RolloutRule, 0, len(actions))
+		for _, action := range actions {
+			rules = append(rules, operations.RolloutRule{Region: op.Region, Action: action})
+		}
+		body, err := json.Marshal(map[string]any{"rules": rules})
+		if err != nil {
+			t.Fatal(err)
+		}
+		scheduleResponse(t, api, http.MethodPut, path, rolloutAuditToken, version, string(body), http.StatusOK)
+	}
+	set(`"0"`, "start")
+	check("", 1)
+	set(`"1"`, "start", "stop")
+	check("rollout_scope_unverified", 2)
+	set(`"2"`)
+	check("", 0)
 }

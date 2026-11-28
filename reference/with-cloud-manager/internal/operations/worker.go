@@ -530,7 +530,7 @@ func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error
 				deferred = true
 				return deferOperation(ctx, tx, task, retryAt)
 			}
-			if err := writeTransition(ctx, tx, task.ID, "queued", "applying", "dispatch_recorded", ""); err != nil {
+			if err := writeOperationTransition(ctx, tx, task.ID, "queued", "applying", "dispatch_recorded", "", s.dispatchRevision); err != nil {
 				return err
 			}
 			if w.Action == "create" {
@@ -766,6 +766,10 @@ func (s Store) transition(ctx context.Context, task mq.Task, from, to, reason, r
 }
 
 func writeTransition(ctx context.Context, tx *sql.Tx, id, from, to, reason, requestID string) error {
+	return writeOperationTransition(ctx, tx, id, from, to, reason, requestID, "")
+}
+
+func writeOperationTransition(ctx context.Context, tx *sql.Tx, id, from, to, reason, requestID, workerRevision string) error {
 	var action string
 	err := tx.QueryRowContext(ctx, `UPDATE cmp_instance_operations SET status=$3,outcome_reason=$4,
 		provider_request_id=COALESCE(NULLIF($5,''),provider_request_id),updated_at=statement_timestamp()
@@ -785,7 +789,7 @@ func writeTransition(ctx context.Context, tx *sql.Tx, id, from, to, reason, requ
 	if err != nil {
 		return err
 	}
-	if err := recordOperationEvent(ctx, tx, id, to); err != nil {
+	if err := recordOperationEvent(ctx, tx, id, to, workerRevision); err != nil {
 		return err
 	}
 	if to == "failed" {

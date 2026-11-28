@@ -32,16 +32,19 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		return err
 	}
 	check, cancel := context.WithTimeout(ctx, time.Second)
-	var rotationReady, tenantReady, poolReady, budgetReady, readBudgetReady bool
+	var rotationReady, tenantReady, poolReady, budgetReady, readBudgetReady, dispatchRevisionReady, copyPairsReady bool
 	err = db.QueryRowContext(check, `SELECT
 		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($1,$2)),
 		$5='' OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$3),
 		$6 IN ('','all') OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$4),
 		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$7),
-		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($8,$9))`,
+		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($8,$9)),
+		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$10),
+		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$11)`,
 		operations.WorkerRotationMigration, operations.AccountCooldownMigration, operations.WorkerTenantMigration, operations.WorkerPoolsMigration,
-		cfg.Tenant, cfg.Pool, operations.DispatchBudgetMigration, operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration).
-		Scan(&rotationReady, &tenantReady, &poolReady, &budgetReady, &readBudgetReady)
+		cfg.Tenant, cfg.Pool, operations.DispatchBudgetMigration, operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
+		operations.DispatchRevisionMigration, operations.RolloutCopyPairsMigration).
+		Scan(&rotationReady, &tenantReady, &poolReady, &budgetReady, &readBudgetReady, &dispatchRevisionReady, &copyPairsReady)
 	cancel()
 	if err != nil || !rotationReady {
 		return errors.New("operation worker rotation schema is unavailable; run cloud-manager migrate")
@@ -58,6 +61,12 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 	if !readBudgetReady {
 		return errors.New("operation read budget schema is unavailable; run cloud-manager migrate")
 	}
+	if !dispatchRevisionReady {
+		return errors.New("operation dispatch revision schema is unavailable; run cloud-manager migrate")
+	}
+	if !copyPairsReady {
+		return errors.New("image copy rollout schema is unavailable; run cloud-manager migrate")
+	}
 	var profiles map[string]string
 	if err := LoadPrivateProfile(cfg.Profiles, &profiles); err != nil {
 		return err
@@ -65,7 +74,7 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 	if len(profiles) == 0 {
 		return errors.New("worker needs a credential reference map")
 	}
-	store = store.WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
+	store = store.WithDispatchRevision(models.CurrentBuildRevision()).WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
 		return ConnectPublicCloudOperatorWithReadBudget(ctx, binding, profiles[binding.CredentialRef], nil, beforeRead)
 	})
 	if err := store.RunWorkerWithWorkloadScale(ctx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {

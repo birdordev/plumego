@@ -77,6 +77,18 @@ func TestBillingLedgerReplayAndAtomicImport(t *testing.T) {
 	if verified, err := store.Verify(ctx, key, 1); err != nil || verified.Digest != report.Digest {
 		t.Fatalf("verification %+v error %v", verified, err)
 	}
+	approved := CloseManifest{Version: 1, Tenant: key.Tenant, Project: key.Project, Account: key.Account, Period: key.Period,
+		Source: key.Source, Provider: profile.Provider, Revision: 1, ReportSHA256: report.Digest,
+		Totals: []CloseControl{{Currency: "CNY", Billed: "0.300000000002", Effective: new("0.17")}, {Currency: "USD", Billed: "-0.01"}}}
+	if closeReport, err := store.VerifyClose(ctx, approved); err != nil || !closeReport.Passed {
+		t.Fatalf("refunded native billing report did not verify: %+v %v", closeReport, err)
+	}
+	approved.Totals[1].Effective = new("0")
+	if closeReport, err := store.VerifyClose(ctx, approved); err != nil || closeReport.Passed ||
+		len(closeReport.Currencies[1].Issues) != 1 || closeReport.Currencies[1].Issues[0] != "effective_cost_unavailable" {
+		t.Fatalf("missing amortization was accepted as zero: %+v %v", closeReport, err)
+	}
+	approved.Totals[1].Effective = nil
 	if _, err := db.ExecContext(ctx, "ALTER TABLE cmp_billing_lines ADD CHECK (billed<>999)"); err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +114,9 @@ func TestBillingLedgerReplayAndAtomicImport(t *testing.T) {
 	}
 	if _, err := store.Verify(ctx, key, 1); !errors.Is(err, ErrCorrupt) {
 		t.Fatalf("projection corruption accepted: %v", err)
+	}
+	if _, err := store.VerifyClose(ctx, approved); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("close accepted an unreplayable source archive: %v", err)
 	}
 	if _, err := db.ExecContext(ctx, "UPDATE cmp_billing_totals SET billed=9 WHERE currency='CNY'"); err != nil {
 		t.Fatal(err)

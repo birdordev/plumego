@@ -63,6 +63,7 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 	cloud := &f.cloud
 	seedSnapshotDeletion(t, db, &snapshotDeletionFixture{vendor: cloud.vendor, region: cloud.region,
 		volume: "unused-volume", id: "unused-snapshot", class: "standard"}, cloud.remoteIdentity(), actor, reviewer)
+	seedRolloutAuditReader(t, db)
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := db.ExecContext(ctx, query, args...); err != nil {
@@ -212,6 +213,22 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 	if blocked := wait(disabled, "failed"); blocked.OutcomeReason != "provider_creation_blocked" {
 		t.Fatalf("disabled copy not blocked: %+v", blocked)
 	}
+	setPairs := imageCopyRolloutEditor(t, app, input)
+	setPairs(false)
+	submit("wrong-peer-region", `"1"`, input, http.StatusForbidden)
+	setPairs(true)
+	stalePair := submit("stale-pair", `"1"`, input, http.StatusAccepted)
+	setPairs(false)
+	if _, err := store.Approve(ctx, reviewer, scope, stalePair.ID, operations.Approval{Decision: "approve"}); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("changed pair remained approvable: %v", err)
+	}
+	if _, err := store.Approve(ctx, reviewer, scope, stalePair.ID, operations.Approval{Decision: "reject"}); err != nil {
+		t.Fatal(err)
+	}
+	setPairs(true)
+	if f.writes.Load() != 0 {
+		t.Fatal("unapproved copy reached the provider")
+	}
 	enabled.Store(true)
 	op := submit("copy", `"1"`, input, http.StatusAccepted)
 	submit("concurrent", `"1"`, input, http.StatusConflict)
@@ -314,6 +331,39 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 	}
 	if replay := submit("copy", `"1"`, input, http.StatusAccepted); replay.ID != op.ID {
 		t.Fatalf("terminal request replayed a new operation: %+v", replay)
+	}
+}
+
+func imageCopyRolloutEditor(t *testing.T, api http.Handler, input operations.ImageCopy) func(bool) {
+	t.Helper()
+	versions := map[string]string{input.Account: `"0"`, input.DestinationAccount: `"0"`}
+	return func(correct bool) {
+		t.Helper()
+		peer := input.Region
+		if !correct {
+			peer = "test-other-source"
+		}
+		rules := map[string][]operations.RolloutRule{input.Account: {
+			{Region: input.Region, Action: "delete-image"},
+			{Region: input.Region, Action: "copy-image", CopyDirection: "source", PeerAccount: input.DestinationAccount, PeerRegion: input.DestinationRegion},
+		}}
+		rules[input.DestinationAccount] = append(rules[input.DestinationAccount], operations.RolloutRule{
+			Region: input.DestinationRegion, Action: "copy-image", CopyDirection: "destination", PeerAccount: input.Account, PeerRegion: peer,
+		})
+		for account, current := range rules {
+			body, err := json.Marshal(map[string][]operations.RolloutRule{"rules": current})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := rolloutProject + "/cloud-accounts/" + account + "/operation-rollout"
+			res := scheduleResponse(t, api, http.MethodPut, path, rolloutAuditToken, versions[account], string(body), http.StatusOK)
+			versions[account] = res.Header().Get("ETag")
+			var saved operations.RolloutPolicy
+			testsupport.DecodeProjectData(t, res, &saved)
+			if versions[account] == "" || len(saved.Rules) != len(current) || !strings.Contains(res.Body.String(), `"peer_account"`) {
+				t.Fatalf("paired rule was not persisted: %s", res.Body)
+			}
+		}
 	}
 }
 

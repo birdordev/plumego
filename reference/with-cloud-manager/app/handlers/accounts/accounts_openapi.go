@@ -72,8 +72,9 @@ func AccountRolloutOpenAPI(hints map[string]openapi.Op, operation func(string, s
 	replace.Responses["409"] = openapi.Response{Description: "the account provider does not support operation rollout policies"}
 	replace.Responses["412"] = openapi.Response{Description: "current policy ETag required"}
 	rule := openapi.Schema{Type: "object",
-		Properties: map[string]openapi.Schema{"region": openapi.String, "action": openapi.String}}
-	replace.Body = &openapi.RequestBody{Required: true, Description: "rules is required; each rule contains region and action.", Content: map[string]openapi.MediaType{
+		Properties: map[string]openapi.Schema{"region": openapi.String, "action": openapi.String,
+			"copy_direction": openapi.String, "peer_account": openapi.String, "peer_region": openapi.String}}
+	replace.Body = &openapi.RequestBody{Required: true, Description: "Each rule contains region and action. For copy-image, optionally provide copy_direction (source or destination), peer_account and peer_region together for an exact directional pair.", Content: map[string]openapi.MediaType{
 		"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"rules": {Type: "array", Items: &rule},
 		}}},

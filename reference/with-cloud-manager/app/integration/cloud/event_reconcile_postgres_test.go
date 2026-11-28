@@ -136,7 +136,60 @@ func TestAcceptanceEventReconciliation(t *testing.T) {
 		Scan(&intact); err != nil || !intact {
 		t.Fatalf("reconciliation modified queue or delivery state: %v", err)
 	}
+	verifyExpectedTerminalEffects(t, receipt, regenerated, lost, runManifest)
 	verifyReceiptCoverage(t, db, receipt, runManifest)
+}
+
+func verifyExpectedTerminalEffects(t *testing.T, receipt, regenerated, lost delivery.TerminalReceipt,
+	run func(string, delivery.ReceiptManifest, error, map[string]int) delivery.Reconciliation,
+) {
+	t.Helper()
+	from := receipt.OccurredAt.UTC()
+	expected := delivery.ExpectedTerminalEffect{OperationID: receipt.OperationID, Status: "succeeded"}
+	manifest := delivery.ReceiptManifest{Sink: "primary", Tenant: "tenant", Project: "project",
+		Coverage: &delivery.ReceiptCoverage{From: from, Until: from.Add(time.Second)}, Receipts: []delivery.TerminalReceipt{receipt},
+		ExpectedEffects: []delivery.ExpectedTerminalEffect{expected}}
+	report := run("primary", manifest, nil, map[string]int{"matched": 1})
+	if !reflect.DeepEqual(report.ExpectedEffects, []delivery.ExpectedTerminalEffectCheck{
+		{ExpectedTerminalEffect: expected, State: "verified", SourceStatus: "succeeded"},
+	}) {
+		t.Fatalf("expected operation was not verified: %+v", report.ExpectedEffects)
+	}
+	for _, variant := range []struct {
+		name     string
+		receipt  delivery.TerminalReceipt
+		expected delivery.ExpectedTerminalEffect
+		state    string
+		counts   map[string]int
+	}{
+		{"regenerated counts", regenerated, expected, "verified", map[string]int{"regenerated": 1}},
+		{"missing in both ledgers", receipt, delivery.ExpectedTerminalEffect{OperationID: lost.OperationID, Status: "succeeded"},
+			"receipt_missing", map[string]int{"matched": 1}},
+		{"wrong outcome", receipt, delivery.ExpectedTerminalEffect{OperationID: expected.OperationID, Status: "failed"},
+			"status_mismatch", map[string]int{"matched": 1}},
+		{"missing source", lost, delivery.ExpectedTerminalEffect{OperationID: lost.OperationID, Status: "succeeded"},
+			"receipt_unverified", map[string]int{"source_missing": 1, "receiver_missing": 1}},
+	} {
+		t.Run(variant.name, func(t *testing.T) {
+			next := manifest
+			next.Receipts = []delivery.TerminalReceipt{variant.receipt}
+			next.ExpectedEffects = []delivery.ExpectedTerminalEffect{variant.expected}
+			var wantErr error
+			if variant.state != "verified" {
+				wantErr = events.ErrEventReconciliationIncomplete
+			}
+			report := run("primary", next, wantErr, variant.counts)
+			if len(report.ExpectedEffects) != 1 || report.ExpectedEffects[0].ExpectedTerminalEffect != variant.expected ||
+				report.ExpectedEffects[0].State != variant.state {
+				t.Fatalf("expected %s, got %+v", variant.state, report.ExpectedEffects)
+			}
+		})
+	}
+	duplicate := manifest
+	duplicate.ExpectedEffects = []delivery.ExpectedTerminalEffect{expected, expected}
+	run("primary", duplicate, delivery.ErrReceiptManifest, nil)
+	manifest.Coverage = nil
+	run("primary", manifest, delivery.ErrReceiptManifest, nil)
 }
 
 func verifyReceiptCoverage(t *testing.T, db *sql.DB, receipt delivery.TerminalReceipt,

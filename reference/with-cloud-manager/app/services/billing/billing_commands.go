@@ -14,16 +14,22 @@ import (
 	"with-cloud-manager/internal/identity"
 )
 
-const billingStorageUsage = "usage: cloud-manager billing-import TENANT PROJECT ACCOUNT PERIOD SOURCE EXPECTED_REVISION MANIFEST CSV... | billing-replay TENANT PROJECT ACCOUNT PERIOD SOURCE REVISION | billing-source TENANT PROJECT ACCOUNT PERIOD SOURCE REVISION PART"
+const billingStorageUsage = "usage: cloud-manager billing-import TENANT PROJECT ACCOUNT PERIOD SOURCE EXPECTED_REVISION MANIFEST CSV... | billing-replay TENANT PROJECT ACCOUNT PERIOD SOURCE REVISION | billing-source TENANT PROJECT ACCOUNT PERIOD SOURCE REVISION PART | billing-verify-close MANIFEST"
 
 func RunBillingStorageCommand(ctx context.Context, db *sql.DB, args []string, output io.Writer) error {
 	usage := errors.New(billingStorageUsage)
+	store := billing.NewStore(db)
+	if len(args) > 0 && args[0] == "billing-verify-close" {
+		return runBillingClose(ctx, store, args, output)
+	}
+	if len(args) < 7 {
+		return usage
+	}
 	key := billing.Key{Tenant: args[1], Project: args[2], Account: args[3], Period: args[4], Source: args[5]}
 	revision, ok := ParseRevision(args[6], true)
 	if !key.Valid() || !ok {
 		return usage
 	}
-	store := billing.NewStore(db)
 	if args[0] == "billing-allocate" || args[0] == "billing-allocation-replay" {
 		return runAllocationStorageCommand(ctx, store, key, revision, args, output)
 	}

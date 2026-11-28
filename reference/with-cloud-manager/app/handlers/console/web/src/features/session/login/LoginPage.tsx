@@ -51,7 +51,6 @@ export function LoginPage({ hidden, restoring, notice, onLogin }: Props) {
         <p id="login-message" className="notice" role="status" data-error={Boolean(error || notice?.error)}>
           {error || notice?.text}
         </p>
-        <noscript>{translate('ui.please_enable_javascript_to_login_after')}</noscript>
       </form>
     </main>
   )

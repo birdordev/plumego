@@ -209,6 +209,7 @@ func TestAcceptancePersistentInstanceCreation(t *testing.T) {
 	status(deletion.ID, "succeeded")
 
 	crash := create("second", nil)
+	const replayBuild = "d1e4af34567890abcdef0123456789abcdef1234"
 	approve(crash, nil)
 	setToken(crash)
 	now, err := store.dbTime(ctx)
@@ -219,7 +220,7 @@ func TestAcceptancePersistentInstanceCreation(t *testing.T) {
 	if err != nil || len(tasks) != 1 || tasks[0].ID != crash.ID {
 		t.Fatalf("could not claim create: %v", err)
 	}
-	if _, err := store.prepare(ctx, tasks[0], true); err != nil {
+	if _, err := store.WithDispatchRevision(replayBuild).prepare(ctx, tasks[0], true); err != nil {
 		t.Fatal(err)
 	}
 	exec("UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1", crash.ID)
@@ -236,8 +237,25 @@ func TestAcceptancePersistentInstanceCreation(t *testing.T) {
 			client.launches, client.discoveries, replayed, err)
 	}
 	exec("UPDATE cmp_operation_tasks SET available_at=clock_timestamp() WHERE id=$1", crash.ID)
-	step()
-	status(crash.ID, "observing")
+	if did, err := store.WithDispatchRevision(replayBuild).step(ctx, connect); !did || err != nil {
+		t.Fatalf("creation replay processed=%t error=%v", did, err)
+	}
+	if replay := status(crash.ID, "observing"); !replay.DispatchReplayed || replay.ReplayWorkerRevision != replayBuild {
+		t.Fatalf("creation replay lost its build provenance: %+v", replay)
+	}
+	filter := LatencyFilter{BacklogFilter: BacklogFilter{Account: crash.Account, Region: crash.Region}, Action: "create",
+		From: crash.CreatedAt, Until: crash.CreatedAt.Add(time.Microsecond), OperationIDsHash: true, WorkerRevision: replayBuild}
+	checkRevision := func(matched, unverified int64) {
+		t.Helper()
+		report, err := store.Latency(ctx, token, scope, filter)
+		want := WorkerRevisionEvidence{Revision: replayBuild, Matched: matched, Unverified: unverified}
+		if err != nil || report.WorkerRevisionEvidence == nil || *report.WorkerRevisionEvidence != want {
+			t.Fatalf("AWS replay cohort evidence: %+v want %+v error=%v", report.WorkerRevisionEvidence, want, err)
+		}
+	}
+	checkRevision(1, 0)
+	exec("UPDATE cmp_instance_launches SET replay_worker_revision=NULL WHERE operation_id=$1", crash.ID)
+	checkRevision(0, 1)
 	if client.launches != 2 {
 		t.Fatalf("takeover did not replay the original launch exactly once: %d", client.launches)
 	}

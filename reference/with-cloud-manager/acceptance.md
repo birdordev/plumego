@@ -15,6 +15,7 @@
 | 三云实例电源偏差纠正 | PostgreSQL 验证申请证据、幂等、独立审批、旧主题隔离、派发前期望变更以及已符合期望时的零写入。三家云 TLS 夹具核对写入、操作回读、任务修复和单次派发。真实厂商沙箱按账号验证权限和纠正结果。 |
 | 变更操作派发前撤回 | PostgreSQL 验证申请人和管理员权限、跨租户拒绝、重复回执、发件箱失败回滚、旧租约失效和派发后拒绝。三云网络删除验收确认撤回后释放预约，厂商端未收到调用。 |
 | 项目操作审批时限 | PostgreSQL 验证版本化配置、截止时间快照、旧进程审批拦截、早到审批保留、分批结束和跨租户隔离。通过真实事务验证审计、发件箱、失败重试与项目额度结算。 |
+| 项目待审批列表 | PostgreSQL 验证审批角色、跨租户拒绝、排除本人及已过期申请、有时限及无时限申请的稳定续页，以及游标绑定审批人和筛选条件。通过 HTTPS CLI、严格 OpenAPI 和三语控制台核对同一合同。 |
 | 云盘容量和规格 | 三家云的签名或凭据校验 TLS 夹具和 PostgreSQL 验证属性写入及分页、未知字段与 `false` 的区分、容量变化前后值、坏容量拒绝和上次观测保留。资产列表、规格检索、历史和 CSV 使用项目授权。真实沙箱核对资源规格与厂商控制台。 |
 | 三云独立数据盘释放 | PostgreSQL 与厂商协议 TLS 夹具核对依赖预览、版本、独立审批、本地及云端快照拦截、单次派发、限流和缺损响应归零、独立复核只读续查、活动盘点移除及回收重新发现。真实环境按厂商验证有效 IAM 范围、数据与快照保留和停止计费证据。 |
 | 三云独立数据盘创建 | PostgreSQL 与签名或 IAM 校验 TLS 夹具验证项目权限、可用区、容量上限、独立审批、受理幂等、加密、单次派发、规格不符进入复核、无回执按唯一标记续查及归属与终态一致。隔离沙箱核对真实规格、计费和加密键权限。 |
@@ -54,6 +55,7 @@
 | 原生控制台 | 本地用真实 PostgreSQL 和 TLS 夹具验证 OpenStack、腾讯云、阿里云和华为云的独立审批、一次性领取、同源 RFB 转发、活动连接撤销、成员及凭据代次和审计。预检覆盖跨项目拒绝、未配置代理拒绝、批准后停用代理且授权保持未消费。预检不访问厂商。另测不可信代理地址及重复令牌拒绝。目标环境须逐地域核对实际 RFB 兼容性、代理权限和一次性签发。AWS 继续核验目标实例与地域、SSH 主机指纹、短时连入及云端发放记录。 |
 | 企业、混合云与治理 | 增加资源与动作后分别验收权限、版本、恢复、控制台和 CLI/API 一致性。账单按账期和原币种重放对账。验证站点失联、Kubernetes 游标恢复和站点间隔离。 |
 | 项目费用汇总 | PostgreSQL 验证三家云最新版本、来源隔离、原币种精度、退款、部分计费口径、零记录、待导入、共享与跨租户隔离，以及明细翻页不改变月度汇总。CLI、OpenAPI 和浏览器验证相同筛选与历史版本追溯。 |
+| 账单结账核验 | PostgreSQL 验证原始分卷重放、独立控制总额、退款与十二位小数、缺失摊销、缺失和多出币种、错误摘要及已换版账单拒绝。现场按每个批准账号、账期和来源归档原始账单、独立批准文件和 `billing-verify-close` 报告。 |
 | 项目预算 | 验证三家云选定账号、来源和币种的完整性、事务提交期间重复领取、旧 ETag 拒绝、共享账号隔离、告警等级转换、补账与退款恢复。用告警发件箱失败检查事务回滚。验证控制台和 CLI 的相同配置合同与版本追溯。 |
 | 订阅账单滚动账期 | PostgreSQL 与 COS、OSS、OBS 签名 TLS 夹具验证两副本按 UTC 偏移跨年加入新账期、原领取计划保留、未发布对象、旧账回补、错误账期拒绝、原件和旧版本重放。目标订阅另核对路径模板、时区、迟到账单周期和源端授权。 |
 | 三云账单读取预算 | PostgreSQL 验证跨账期共享额度、叠加规则原子结算和失效租约拒绝。签名 TLS 夹具分别阻塞 HEAD 与 GET，核对已发布版本与失败计数保留，并用新控制器复核、下载、再次复核，验证每次请求都消耗额度。真实环境按对象数、请求间隔和账期验收完成时延。 |
@@ -163,6 +165,8 @@ CLOUD_MANAGER_TEST_PITR=1 go test -race -count=1 -timeout=120s \
 
 为接收端导出声明完整的 `coverage` 窗口后，核对另一侧的缺失回执。CLI 验收覆盖同一时刻的不同终态、窗口起止、本地四种投递状态、时间冲突、重新生成的投递、跨项目空清单，以及过大窗口拒绝。
 
+演练也独立保存预期结算的操作 ID 和预期终态，并通过 `expected_effects` 加入覆盖清单。只读接管前，应显示在途操作的回执尚未核实。接管结算后，原投递和重建投递对应的预期效果均应通过。目标环境归档故障前的预期清单和接收端实际导出，按相同窗口核对，并检查没有缺失或终态不符。预期清单应来源于受理记录及经批准的现场结果。
+
 目标环境验收还需核对存储和归档连续性、旧实例隔离、恢复点之后有无未入账的云端效果、对外发件箱接收方状态，以及实际 RTO 和 RPO。
 
 ### API 滚动升级与回退演练
@@ -215,6 +219,9 @@ CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY=/absolute/path/candidate/cloud-manager \
 {
   "version": 1,
   "revision": "0123456789abcdef0123456789abcdef01234567",
+  "require_api_revision": true,
+  "require_worker_revision": true,
+  "require_rollout_coverage": true,
   "environment": "tencent-sandbox",
   "api_base": "https://cloud-sandbox.example.test",
   "tenant": "lab",
@@ -265,6 +272,30 @@ cloud-manager operations verify-release lab compute \
 
 验收时 `CLOUD_MANAGER_API_URL` 须与批准策略匹配。命令核对作用域与窗口已结束、操作终态、资产和回执，以及同一窗口内的最后一条操作事件。策略、签名或完整性合同无效时返回非零状态。可查证的用例按批准顺序输出结果和问题编号，任一失败都会返回非零。归档策略、签名、证据、原始文件和核验报告。报告中的签名覆盖及账本匹配证明材料关联。云端实际效果、负载和回退结论由签名审阅人根据现场原始证据核实。
 
+启用 `require_api_revision` 时，从干净的 Git 工作区运行 `make cloud-manager-console`，再运行 `go -C reference/with-cloud-manager build -buildvcs=true -o /absolute/path/cloud-manager ./cmd/cloud-manager`。应让代理原样转发 `X-Cloud-Manager-Build-Revision`。CLI 对每次成功的时延查询、操作详情和事件分页响应验证一个版本头，值必须与策略的 `revision` 完全一致。缺失、重复或命中其他版本的副本会令 `api_revision_verified` 为 `false` 并拒绝通过。未启用的旧策略沿用原合同，报告省略该字段。版本头证明核验时响应 API 的提交。
+
+`require_worker_revision` 须与 `require_api_revision` 一起启用。部署先运行 `cloud-manager migrate` 应用 `0196_operation_dispatch_revisions`，再升级 API 和 Worker，并用干净的候选提交构建两者。Worker 在既有租约事务为首次派发写入 `applying` 事件及 `dispatch_worker_revision`。AWS 创建发生幂等重放时，操作详情的 `dispatch_replayed` 标记重放，`replay_worker_revision` 记录当时的 Worker 提交。只读接管沿用原始证据。旧记录及缺少有效构建信息的 Worker 保留未知版本，不参与严格版本验收。
+
+启用后，每个普通用例须有唯一的首次派发事件，其版本须等于 `revision`。AWS 创建发生重放时，也须匹配重放版本。预期为 `failed` 的派发前失败用例可在策略中设置 `expect_no_dispatch: true`，门禁要求没有派发事件、重放或厂商请求回执。报告通过 `worker_revision_required` 标明启用状态，并为对应失败用例输出 `dispatch_worker_revision_unverified`、`replay_worker_revision_unverified` 或 `unexpected_operation_dispatch`。这些记录关联的是获准派发的提交。实际网络送达、厂商结果、运行二进制摘要和回退版本仍由签名审阅人根据现场记录核实。
+
+在带 PostgreSQL 工具的非 root Linux 环境，可用干净构建运行本地进程验收。该用例为三家云分别启动独立 API、Worker 和临时数据库，核对厂商 TLS 夹具只接到一次写入，事件账本记录同一构建提交。
+
+```sh
+CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
+  go -C reference/with-cloud-manager test -count=1 -timeout=90s -parallel=3 \
+  ./app/integration/cloud -run '^TestAcceptancePriorityCloudWorkerRevision$' -v
+```
+
+#### 核对当前三云放量范围
+
+`require_rollout_coverage` 与 `require_api_revision` 一起启用。`verify-release` 使用同一只读项目凭据，读取 `/v1/tenants/{tenant}/projects/{project}/operation-rollout`。快照覆盖腾讯云、阿里云和华为云当前启写的项目自有账号及可写共享账号，采用数据库时间。项目上限为 128 个账号、4,096 条规则。超出时 API 返回 422，核验失败。
+
+每条生效规则都须对应通过核验的成功用例，按厂商、账号、地域、动作精确匹配。未登记策略的启写账号返回 `rollout_allowlist_missing`。已显式冻结的账号允许保留零条规则。未覆盖的规则返回 `rollout_scope_unverified`。
+
+成功的 `copy-image` 用例须额外在发布策略中提供 `source_account` 和 `source_region`。按 `0197_rollout_image_copy_pairs` 保存源端和目标端的定向规则。核验按同一成功用例匹配完整方向、源账号及地域、目标账号及地域。未定向的旧规则返回 `rollout_copy_pair_missing`，有明确配对但缺少对应成功用例的规则返回 `rollout_copy_pair_unverified`。旧规则在运行时保持原行为，可逐批改成定向规则。
+
+报告 `rollout_coverage` 保留快照时间、各账号策略版本、已启用规则数量及核验问题。可用 `cloud-manager operations rollout TENANT PROJECT` 查看完整快照。放量策略、写入模式或共享关系变更后，重新运行发布核验以获得当前状态的证据。
+
 #### 混合容量证据随操作发布核验
 
 在批准策略顶层加入 `capacity`，指定整体发布窗口内更短的负载窗口。整体发布窗口应覆盖负载后结算、报告生成和终态记录。`asset_workload_sha256` 和 `admission_workload_sha256` 按各清单去除首尾空白后的原始字节计算。资产清单启用 `inventory` 和 `operations`，受理清单与其使用相同起点和持续时间。
@@ -285,6 +316,12 @@ cloud-manager operations verify-release lab compute \
 `verify-release` 检查两份报告的部署地址、租户、项目、负载清单摘要和时间窗口。它核对资产查询次数和 p95、盘点前中后各次采样的范围指纹和新鲜度，并从受理逐条记录重新计算往返 p95、确认回执唯一性。按操作组将报告中的 ID 按字节排序，以换行分隔后计算 SHA-256，与实时账本同窗口、同作用域的 `operation_ids_sha256` 比较。验收同时检查归档与实时账本的队列等待、收敛门槛。摘要不匹配时，即使账本条数相同，命令也以非零状态退出。单独排查可在 `operations latency` 加 `--operation-ids-sha256`。
 
 发布核验报告包含容量窗口、各操作组数量与摘要及失败原因。原有 `cases` 继续核对终态、厂商回执和五类异常计数。签名审阅人仍需核对现场故障注入、厂商实际限额、计费和业务副作用。
+
+资产负载清单设置 `inventory.repeat_since` 时，签名发布核验也复算两轮完整盘点门槛。批准策略中的资产清单摘要绑定起点及范围，签名证据绑定采样报告。核验检查每个厂商所有样本的起点、计数和范围，要求最终数据库快照达到负载窗口末尾，且每个批准范围在当前凭据版本下完成两轮。报告缺少证明或重算失败时返回 `asset_report_mismatch`。
+
+启用 `require_worker_revision` 时，容量操作组也逐笔核对版本。API 在生成操作 ID 摘要的同一个数据库快照中汇总 `worker_revision_evidence`。`matched` 表示唯一首次派发及适用的 AWS 创建重放版本均匹配。`not_dispatched` 仅计入已失败且没有派发事件、重放或厂商请求回执的操作。其余计为 `unverified`。任一组缺少证明、计数与受理数不符或含未核实操作，都会以 `capacity_worker_revision_unverified` 拒绝。原有时延和成功率门槛仍然适用。
+
+单独排查时，在 `operations latency` 同时指定 `--account`、`--region`、`--action`、`--operation-ids-sha256` 和 `--worker-revision REVISION`。`REVISION` 使用批准策略中的小写 Git 提交。API 版本由原有头字段核验，现场结果仍按签名材料审查。
 
 ### 目标环境操作时延验收
 
@@ -328,6 +365,16 @@ cloud-manager operations verify-latency lab compute < acceptance.json > operatio
 ### 目标环境盘点采样
 
 按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。
+
+复验完整盘点时，先应用 `0198_inventory_repeat_completion`，记录现场验收起点，再为各厂商分别采样。冷启动环境先等首轮扫描建立新鲜度基线，采样时仍使用原来的验收起点。以下时间是示例，现场使用实际起点并按全量扫描周期调整采样长度。
+
+```sh
+cloud-manager governance inventory-sample lab compute --provider tencent-cvm \
+  --scope-manifest --repeat-since 2026-11-28T08:00:00Z --samples 31 --interval 30s \
+  < scopes.json > inventory.ndjson
+```
+
+检查末行的 `repeat_threshold_met` 和 `threshold_met` 均为 `true`，最后一个样本的 `repeat_summary.completed_twice` 等于清单大小。历史记录可继续提供新鲜度基线。两轮证据从迁移后成功提交的完整扫描开始累计，凭据轮换后从新版本重新累计。翻页检查点、失败重试和反复读取同一完成记录都不会增加计数。
 
 在同一测试窗口为全部普通盘点控制器启用 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。将同一部署、同一数据库历史的副本标准输出提取为逐行原始 JSON 对象，允许乱序和重复采集。按部署批准的窗口、低流量租户及等待门槛运行，以下参数为示例。
 
@@ -389,6 +436,8 @@ cloud-manager governance asset-capacity lab compute < workload.json > asset-capa
 ```
 
 同一次命令在相同项目 API 上按厂商分组采样。`before` 基线通过后启动负载，记录 `during` 样本，负载结束后再取 `after` 样本。每轮必须满足每个厂商的范围总数、范围指纹和 900 秒窗口内至少 95% 新鲜三项要求。相同数量和新鲜度的范围替换也会使验收失败。报告中的 `inventory.rounds` 留存采样时段、预期与观测指纹、调度积压和失败原因。任一采样或查询不达标，整体退出状态为非零。单独的 `inventory-sample` 继续用于更长窗口的盘点趋势和调度验收。
+
+可选的 `inventory.repeat_since` 使用 RFC 3339，最多精确到微秒。它须早于基线采样及已配置的操作窗口起点。启用后，每个厂商的样本包括 `repeat_summary`，最终 `after` 样本中所有范围都须通过两轮盘点，报告以 `inventory.repeat_threshold_met` 记录结果。起点可早于正式负载，让两轮扫描按现场调度周期完成。
 
 #### 同窗操作验收
 

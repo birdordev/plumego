@@ -1,6 +1,7 @@
 package operations
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,17 +16,22 @@ import (
 )
 
 const OperationRolloutMigration = "0142_operation_rollout"
+const RolloutCopyPairsMigration = "0197_rollout_image_copy_pairs"
 
 const MaxRolloutRules = 128
 
 var (
-	rolloutRegion = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
-	rolloutAction = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
+	rolloutRegion      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	rolloutAction      = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
+	rolloutPeerAccount = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 )
 
 type RolloutRule struct {
-	Region string `json:"region"`
-	Action string `json:"action"`
+	Region        string `json:"region"`
+	Action        string `json:"action"`
+	CopyDirection string `json:"copy_direction,omitempty"`
+	PeerAccount   string `json:"peer_account,omitempty"`
+	PeerRegion    string `json:"peer_region,omitempty"`
 }
 
 type RolloutPolicy struct {
@@ -139,21 +145,29 @@ func normalizeRollout(rules []RolloutRule) ([]RolloutRule, error) {
 	}
 	result := slices.Clone(rules)
 	slices.SortFunc(result, func(a, b RolloutRule) int {
-		if a.Region < b.Region || (a.Region == b.Region && a.Action < b.Action) {
-			return -1
-		}
-		if a == b {
-			return 0
-		}
-		return 1
+		return cmp.Or(cmp.Compare(a.Region, b.Region), cmp.Compare(a.Action, b.Action), cmp.Compare(a.CopyDirection, b.CopyDirection),
+			cmp.Compare(a.PeerAccount, b.PeerAccount), cmp.Compare(a.PeerRegion, b.PeerRegion))
 	})
 	for i, rule := range result {
-		if !rolloutRegion.MatchString(rule.Region) || !rolloutAction.MatchString(rule.Action) ||
-			(i > 0 && result[i-1] == rule) {
+		if !rolloutRegion.MatchString(rule.Region) || !rolloutAction.MatchString(rule.Action) || !validRolloutCopyRule(rule) {
 			return nil, identity.ErrAccountInvalid
+		}
+		if i > 0 {
+			previous := result[i-1]
+			if previous == rule || (previous.Region == rule.Region && previous.Action == rule.Action && previous.CopyDirection == "") {
+				return nil, identity.ErrAccountInvalid
+			}
 		}
 	}
 	return result, nil
+}
+
+func validRolloutCopyRule(rule RolloutRule) bool {
+	if rule.CopyDirection == "" && rule.PeerAccount == "" && rule.PeerRegion == "" {
+		return true
+	}
+	return rule.Action == copyImage && (rule.CopyDirection == "source" || rule.CopyDirection == "destination") &&
+		rolloutPeerAccount.MatchString(rule.PeerAccount) && rolloutRegion.MatchString(rule.PeerRegion) && rule.Region != rule.PeerRegion
 }
 
 func captureRollout(ctx context.Context, tx *sql.Tx, id string) error {

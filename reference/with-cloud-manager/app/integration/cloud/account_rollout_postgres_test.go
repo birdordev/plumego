@@ -169,7 +169,11 @@ func exerciseAccountOperationRollout(t *testing.T, target rolloutPowerTarget) {
 		t.Fatal(err)
 	}
 	const frozen = `{"rules":[]}`
-	for _, invalid := range []string{`{}`, `{"rules":null}`, `{"rules":[{"region":"*","action":"start"}]}`} {
+	for _, invalid := range []string{`{}`, `{"rules":null}`, `{"rules":[{"region":"*","action":"start"}]}`,
+		`{"rules":[{"region":"ap-test","action":"copy-image","copy_direction":"source"}]}`,
+		`{"rules":[{"region":"ap-test","action":"start","copy_direction":"source","peer_account":"peer","peer_region":"ap-peer"}]}`,
+		`{"rules":[{"region":"ap-test","action":"copy-image"},{"region":"ap-test","action":"copy-image","copy_direction":"source","peer_account":"peer","peer_region":"ap-peer"}]}`,
+		`{"rules":[{"region":"ap-test","action":"copy-image","copy_direction":"destination","peer_account":"peer","peer_region":"ap-test"}]}`} {
 		scheduleResponse(t, first, http.MethodPut, path, rolloutAuditToken, `"0"`, invalid, http.StatusBadRequest)
 	}
 	scheduleResponse(t, first, http.MethodPut, path, rolloutAuditToken, "", frozen, http.StatusPreconditionFailed)

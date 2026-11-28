@@ -100,6 +100,7 @@
   "ui.nuclear": "核 /",
   "ui.one_time_pxe_operation": "一次性 PXE 操作",
   "ui.operation_approval_deadline": "審批截止時間",
+  "ui.operations_pending_my_review": "待我審批",
   "ui.operation_approval_expired": "審批已到期",
   "ui.operation_approval_no_deadline": "不限時",
   "ui.operation_approval_timeout": "審批時限（秒）",

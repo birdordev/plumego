@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/birdordev/plumego/contract"
 	plumelog "github.com/birdordev/plumego/log"
@@ -151,6 +152,11 @@ func inventoryFreshnessQuery(r *http.Request) (inventory.FreshnessQuery, error) 
 				return q, inventory.ErrInvalidQuery
 			}
 			q.ScopeFingerprint = value == "true"
+		case "repeat_since":
+			q.RepeatSince, err = time.Parse(time.RFC3339Nano, value)
+			if q.RepeatSince.IsZero() {
+				return q, inventory.ErrInvalidQuery
+			}
 		default:
 			return q, inventory.ErrInvalidQuery
 		}
@@ -179,6 +185,9 @@ func InventoryFreshnessOpenAPI(readAuth []openapi.SecurityRequirement) openapi.O
 			"cooldown": openapi.Integer, "leased": openapi.Integer, "longest_ready_overdue_seconds": openapi.Integer,
 		}},
 		"scope_fingerprint": openapi.String, "items": {Type: "array", Items: &item}, "next": openapi.String,
+		"repeat_summary": {Type: "object", Properties: map[string]openapi.Schema{
+			"since": dateTime, "completed_twice": openapi.Integer, "completed_once": openapi.Integer, "pending": openapi.Integer,
+		}},
 	}}
 	return openapi.Op{OperationID: "listInventoryFreshness", Security: readAuth, Params: []openapi.Param{
 		{Name: "provider", In: "query", Schema: openapi.String},
@@ -190,6 +199,7 @@ func InventoryFreshnessOpenAPI(readAuth []openapi.SecurityRequirement) openapi.O
 		{Name: "after", In: "query", Schema: openapi.String, Description: "Keep the filters and pass the next from the previous page."},
 		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
 		{Name: "scope_fingerprint", In: "query", Schema: openapi.Boolean, Description: "Returns the fingerprint of the complete visible scope under the same snapshot, independent of detail filters and pagination."},
+		{Name: "repeat_since", In: "query", Schema: dateTime, Description: "Counts up to two full scan completions per visible scope since this instant under the current credential revision. Requires scope_fingerprint=true and microsecond precision."},
 	}, Responses: map[string]openapi.Response{
 		"200": {Description: "Enabled inventory schedules visible to the project, dispatch state, and complete scan freshness. The summary covers all schedules matching the account and provider filters.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{

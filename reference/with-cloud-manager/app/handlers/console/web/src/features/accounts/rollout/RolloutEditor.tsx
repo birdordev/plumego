@@ -1,13 +1,13 @@
 import { translate } from '../../../shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
 import { ConsoleRequestError } from '../../../shared/api/requests'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { DetailFields } from '../../../shared/components/DetailFields'
 import { setDetailNotice } from '../../../shared/detail/store'
 import { useDetailAction } from '../../../shared/detail/useDetailAction'
 import { replaceRollout } from './api'
 import { rolloutRuleKey, type RolloutPolicy, type RolloutRule } from './schema'
 import { RolloutRuleForm } from './RolloutRuleForm'
+import { RolloutRulesTable } from './RolloutRulesTable'
 
 type Props = {
   initial: RolloutPolicy; target: string; signal: AbortSignal; stamp: number; back: () => void; reload: () => void
@@ -69,11 +69,8 @@ export function RolloutEditor({ initial, target, signal, stamp, back, reload }: 
     </section> : <section className="catalog-form" aria-labelledby="rollout-rules-heading" aria-busy={busy}>
       <h4 id="rollout-rules-heading">{changed ? translate('ui.draft_white_list_of_geography_and_actions') : translate('ui.white_list_of_geography_and_movement')}</h4>
       <p>{translate('ui.each_rule_allows_one_exact_region_and_action_after_saving_a_new_v')}</p>
-      {rules.length > 0 && <ConsoleTable columns={[translate('ui.region'), translate('ui.action_code'), translate('ui.operation')]} rows={rules.map((rule) => ({
-        key: rolloutRuleKey(rule),
-        cells: [rule.region, rule.action, <button type="button" disabled={disabled}
-          aria-label={translate('ui.remove_0_1', rule.region, rule.action)} onClick={() => edit(rules.filter((item) => item !== rule))}>{translate('ui.remove')}</button>],
-      }))} />}
+      {rules.length > 0 && <RolloutRulesTable rules={rules} disabled={disabled}
+        remove={(rule) => edit(rules.filter((item) => item !== rule))} />}
       <RolloutRuleForm key={policy.revision} rules={rules} disabled={disabled} add={(rule) => edit([...rules, rule])} />
       <div className="row-actions">
         {rules.length > 0 && <button type="button" className="primary" disabled={disabled || !changed}

@@ -3,7 +3,9 @@ package billingtest
 import (
 	"bytes"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -70,6 +72,11 @@ func TestBillingAPIAndStorageCommands(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &imported); err != nil || imported.Revision != 1 || imported.Rows != 1 {
 		t.Fatalf("import receipt %s: %v", out.String(), err)
 	}
+	approved := billing.CloseManifest{Version: 1, Tenant: "tenant", Project: "finance", Account: "cloud",
+		Period: "2026-11", Source: billing.Focus, Provider: "alibaba-ecs", Revision: 1, ReportSHA256: imported.Digest,
+		Totals: []billing.CloseControl{{Currency: "CNY", Billed: "+0.100", Effective: new("0.08")}}}
+	checkBillingClose(t, db, approved, "")
+	checkBillingCloseMismatches(t, db, approved)
 
 	policy := filepath.Join(fixture, "allocation.json")
 	if err := os.WriteFile(policy, []byte(`{"default":[{"center":"product","weight":7500},{"center":"operations","weight":2500}]}`), 0o600); err != nil {
@@ -172,6 +179,7 @@ func TestBillingAPIAndStorageCommands(t *testing.T) {
 	if err := billingservice.RunBillingStorageCommand(ctx, db, commands("billing-import", "1", manifest, source), &out); err != nil {
 		t.Fatal(err)
 	}
+	checkBillingClose(t, db, approved, "report_superseded")
 	get(allocations+query, token, http.StatusNotFound)
 	get(allocations+query+"&revision=1", token, http.StatusOK)
 	exerciseBillingAllocationPublication(t, db, server, common, tokens)
@@ -180,4 +188,53 @@ func TestBillingAPIAndStorageCommands(t *testing.T) {
 	}
 	get(path+query, token, http.StatusForbidden)
 	get(strings.Replace(path, "finance", "shared", 1)+query, token, http.StatusNotFound)
+}
+
+func checkBillingCloseMismatches(t *testing.T, db *sql.DB, approved billing.CloseManifest) {
+	t.Helper()
+	changed := approved
+	changed.ReportSHA256 = strings.Repeat("a", 64)
+	checkBillingClose(t, db, changed, "report_digest_mismatch")
+
+	changed = approved
+	changed.Totals = []billing.CloseControl{{Currency: "CNY", Billed: "0.100000000001", Effective: new("0.08")}}
+	checkBillingClose(t, db, changed, "billed_cost_mismatch")
+	changed.Totals = []billing.CloseControl{{Currency: "CNY", Billed: "0.1", Effective: new("0.09")}}
+	checkBillingClose(t, db, changed, "effective_cost_mismatch")
+	changed.Totals = []billing.CloseControl{{Currency: "USD", Billed: "0.1"}}
+	mismatched := checkBillingClose(t, db, changed, "currency_missing")
+	if len(mismatched.Currencies) != 2 || len(mismatched.Currencies[1].Issues) != 1 ||
+		mismatched.Currencies[1].Issues[0] != "currency_unapproved" {
+		t.Fatalf("unexpected currency was not detected: %+v", mismatched.Currencies)
+	}
+}
+
+func checkBillingClose(t *testing.T, db *sql.DB, approved billing.CloseManifest, wantIssue string) billing.CloseReport {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "approval.json")
+	raw, err := json.Marshal(approved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"billing-verify-close", path}
+	if !app.ValidCommand(args) {
+		t.Fatal("approved close command is not registered")
+	}
+	var out bytes.Buffer
+	err = billingservice.RunBillingStorageCommand(t.Context(), db, args, &out)
+	var verified struct {
+		billing.CloseReport
+		ManifestSHA256 string `json:"manifest_sha256"`
+	}
+	wantPass := wantIssue == ""
+	if decodeErr := json.Unmarshal(out.Bytes(), &verified); decodeErr != nil || (err == nil) != wantPass ||
+		verified.Passed != wantPass || verified.ManifestSHA256 != fmt.Sprintf("%x", sha256.Sum256(raw)) ||
+		!strings.Contains(out.String(), wantIssue) || strings.Contains(out.String(), "test-sensitive-resource") ||
+		strings.Contains(out.String(), "10002") {
+		t.Fatalf("closing result: output=%s run=%v decode=%v", out.String(), err, decodeErr)
+	}
+	return verified.CloseReport
 }

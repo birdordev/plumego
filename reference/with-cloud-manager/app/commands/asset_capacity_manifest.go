@@ -73,6 +73,12 @@ func ReadAssetCapacityManifest(input io.Reader, tenant, project string) (AssetCa
 	if m.Operations != nil && !m.Operations.valid(m.DurationSeconds) {
 		return AssetCapacityManifest{}, "", errors.New("invalid asset capacity operation workload")
 	}
+	if m.Inventory != nil && m.Inventory.RepeatSince != nil {
+		since := *m.Inventory.RepeatSince
+		if since.IsZero() || since.Nanosecond()%1000 != 0 || (m.Operations != nil && !since.Before(m.Operations.StartAt)) {
+			return AssetCapacityManifest{}, "", errors.New("invalid asset capacity inventory repeat start")
+		}
+	}
 	names := make(map[string]bool, len(m.Cases))
 	for i := range m.Cases {
 		c := &m.Cases[i]

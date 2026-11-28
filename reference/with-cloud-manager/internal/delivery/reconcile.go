@@ -23,11 +23,12 @@ var ErrReconcileWindowTooLarge = errors.New("terminal receipt reconciliation win
 const MaxReconcileReceipts = 1000
 
 type ReceiptManifest struct {
-	Sink     string            `json:"sink"`
-	Tenant   string            `json:"tenant"`
-	Project  string            `json:"project"`
-	Coverage *ReceiptCoverage  `json:"coverage,omitempty"`
-	Receipts []TerminalReceipt `json:"receipts"`
+	Sink            string                   `json:"sink"`
+	Tenant          string                   `json:"tenant"`
+	Project         string                   `json:"project"`
+	Coverage        *ReceiptCoverage         `json:"coverage,omitempty"`
+	Receipts        []TerminalReceipt        `json:"receipts"`
+	ExpectedEffects []ExpectedTerminalEffect `json:"expected_effects,omitempty"`
 }
 
 type ReceiptCoverage struct {
@@ -50,14 +51,15 @@ type TerminalReceipt struct {
 }
 
 type Reconciliation struct {
-	Sink      string               `json:"sink"`
-	Tenant    string               `json:"tenant"`
-	Project   string               `json:"project"`
-	CheckedAt time.Time            `json:"checked_at"`
-	Coverage  *ReceiptCoverage     `json:"coverage,omitempty"`
-	Clean     bool                 `json:"clean"`
-	Counts    map[string]int       `json:"counts"`
-	Items     []ReconciliationItem `json:"items"`
+	Sink            string                        `json:"sink"`
+	Tenant          string                        `json:"tenant"`
+	Project         string                        `json:"project"`
+	CheckedAt       time.Time                     `json:"checked_at"`
+	Coverage        *ReceiptCoverage              `json:"coverage,omitempty"`
+	Clean           bool                          `json:"clean"`
+	Counts          map[string]int                `json:"counts"`
+	Items           []ReconciliationItem          `json:"items"`
+	ExpectedEffects []ExpectedTerminalEffectCheck `json:"expected_effects,omitempty"`
 }
 
 type ReconciliationItem struct {
@@ -80,6 +82,9 @@ func (m ReceiptManifest) validate(dest Destination) error {
 	}
 	if m.Coverage != nil && (m.Receipts == nil || m.Coverage.From.IsZero() ||
 		!m.Coverage.From.Before(m.Coverage.Until)) {
+		return ErrReceiptManifest
+	}
+	if m.ExpectedEffects != nil && (m.Coverage == nil || !validExpectedTerminalEffects(m.ExpectedEffects)) {
 		return ErrReceiptManifest
 	}
 	seen := make(map[string]struct{}, len(m.Receipts))
@@ -139,6 +144,7 @@ func (s Store) ReconcileTerminalReceipts(ctx context.Context, dest Destination, 
 		if err := result.reconcileProvided(ctx, tx, dest, manifest.Receipts, input); err != nil {
 			return err
 		}
+		result.reconcileExpected(manifest.ExpectedEffects)
 		if result.Coverage != nil {
 			if err := result.reconcileMissing(ctx, tx, dest, input); err != nil {
 				return err
@@ -182,7 +188,7 @@ func (r *Reconciliation) reconcileProvided(ctx context.Context, tx *sql.Tx, dest
 			State: state, SourceStatus: local.status, SourceDelivery: local.delivery,
 		})
 		r.Counts[state]++
-		r.Clean = r.Clean && (state == "matched" || state == "regenerated")
+		r.Clean = r.Clean && verifiedReceiptState(state)
 	}
 	if err := rows.Err(); err != nil {
 		return err

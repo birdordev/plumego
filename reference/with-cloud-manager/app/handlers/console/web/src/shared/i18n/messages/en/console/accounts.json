@@ -1,4 +1,13 @@
 {
+  "ui.rollout_copy_direction": "Copy direction",
+  "ui.rollout_copy_source": "Source",
+  "ui.rollout_copy_destination": "Destination",
+  "ui.rollout_copy_legacy": "Any direction (legacy)",
+  "ui.rollout_peer_account": "Peer account",
+  "ui.rollout_peer_region": "Peer region",
+  "ui.rollout_copy_fields_invalid": "Enter a valid peer account and a different peer region.",
+  "ui.rollout_copy_rule_conflict": "This rule duplicates or overlaps an existing rule for the same region.",
+  "ui.rollout_remove_copy_rule": "Remove {{0}} {{1}} rule for {{2}} in {{3}}",
   "ui.a_barrel": "A barrel.",
   "ui.account_id": "Account ID",
   "ui.account_needs_recalibration_the_disabled_account_will_be_disabled": "Account needs recalibration. The disabled account will be disabled.",

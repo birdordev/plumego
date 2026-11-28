@@ -100,7 +100,7 @@ cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state rea
 
 目标沙箱可并行运行 `cloud-manager operations measure-admission TENANT PROJECT < admission-workload.json`。命令向既有提交端点发送清单内的单项或批量请求，分开记录客户端排队、HTTP 受理往返和回执，并可用同一窗口关联操作延迟报告。[操作受理 API 往返验收](acceptance.md#操作受理-api-往返验收)
 
-发布策略可启用 `capacity`，将两份负载清单和两份报告纳入签名证据。`operations verify-release` 检查同一部署及窗口，并用实时账本的操作 ID 集合摘要逐组对账。[混合容量证据随操作发布核验](acceptance.md#混合容量证据随操作发布核验)
+发布策略可启用 `capacity`，将两份负载清单和两份报告纳入签名证据。`operations verify-release` 检查同一部署及窗口，并用实时账本的操作 ID 集合摘要逐组对账。启用 `require_worker_revision` 时，一并查询整组操作的 Worker 版本证据。资产负载清单包含 `inventory.repeat_since` 时，发布核验也重新检查每个批准范围的两轮盘点计数。[混合容量证据随操作发布核验](acceptance.md#混合容量证据随操作发布核验)
 
 目标环境可使用只读的 `inventory-sample` 收集发布证据。`--expected-scopes` 填该项目和厂商筛选下已批准的作用域数。
 
@@ -127,6 +127,8 @@ cloud-manager governance inventory-sample lab compute --provider tencent-cvm --s
 ```
 
 API 的 `scope_fingerprint=true` 返回同一数据库快照内完整可见范围的 `scope-v1:` 指纹。该值随范围成员变化，与明细分页、排序、新鲜度及调度状态无关。清单模式的样本同时记录预期和实际指纹。
+
+验收两轮全量盘点时，给清单模式增加 `--repeat-since`，传入验收起点的 RFC 3339 时间。API 对应参数为 `repeat_since`，须与 `scope_fingerprint=true` 一起使用，时间最多精确到微秒。每个样本的 `repeat_summary` 分别统计在当前凭据版本下完成两轮、一轮和零轮的范围。只有成功提交末页的完整扫描计入。最后一个样本必须覆盖清单中每个范围的两轮完成，同时所有样本仍须通过原有新鲜度门槛。结尾记录增加 `repeat_threshold_met`。
 
 升级时先运行 `cloud-manager migrate` 应用当前版本的迁移。盘点完成记录依赖 `0134_inventory_completion`，调度报告依赖 `0137_inventory_account_dispatch`。早期完成记录缺少凭据版本，升级后从应用新逻辑后的首次完整扫描开始统计。95% 目标须在真实厂商环境运行并采样。
 
@@ -1709,12 +1711,16 @@ cloud-manager cloud-accounts change TENANT PROJECT ACCOUNT REVISION < change.jso
 
 审批人批准时与 Worker 派发前均核对受理时保存的策略版本，镜像复制同时核对源和目标。旧版待审批申请可由审批人拒绝，再按当前策略提交新申请。此前已经完成的审批仍可读取原回执。旧版已入队的任务不会派发，已登记派发的操作继续按现有授权只读观测。
 
+应用迁移 `0197_rollout_image_copy_pairs` 后，`copy-image` 可选填 `copy_direction`、`peer_account` 和 `peer_region`。三项一起填写。源账号将本地域标记为 `source` 并填写目标账号和地域，目标账号将本地域标记为 `destination` 并填写源账号和地域。同账号复制在同一策略中保存两条规则。同一地域只能选用兼容规则或一组定向规则。受理、审批及派发分别核对精确配对。旧规则保留原行为，严格发布核验要求启用的复制规则均明确配对。
+
 启用策略前先升级所有 API 和 Worker 副本。回退到早于该迁移的程序前，先将放量策略设为空并关闭受影响账号的写入，再排空 Worker。恢复候选程序时，保留空策略直至所有 API 和 Worker 副本就绪，随后按批准范围重新放行。
 
 ```sh
 cloud-manager cloud-accounts rollout TENANT PROJECT ACCOUNT
 cloud-manager cloud-accounts rollout-replace TENANT PROJECT ACCOUNT REVISION < rollout.json
 ```
+
+`cloud-manager operations rollout TENANT PROJECT` 按项目读取三云启写账号的放量快照，包含自有账号和可写共享账号。发布策略启用 `require_rollout_coverage` 后，核验会将当前开放的地域与动作逐条匹配已验证的成功用例，并记录各账号的策略版本。[放量范围验收](acceptance.md#核对当前三云放量范围)
 
 ## 资源归属
 
@@ -1795,6 +1801,8 @@ cloud-manager operations cancel TENANT PROJECT OPERATION
 项目管理员可在「项目操作额度」设置 `approval_timeout_seconds`。填 `0` 使用不限时策略，或填入 60 至 604800 秒。通过 CLI 更新时，将该字段随额度 JSON 提交给 `operations set-budget --if-match REVISION`。省略该字段会沿用当前设置。新设置作用于之后受理的申请，详情通过 `approval_expires_at` 展示各申请自己的截止时间。
 
 过期后提交审批返回 409。告警控制器每轮最多处理该项目的 50 条过期申请，释放额度和预约，并记录 `approval_expired` 审计结果及终态事件。截止前已通过审批的操作沿用正常派发流程。部署先运行 `cloud-manager migrate` 应用 `0195_operation_approval_deadlines`，再升级 API 和 `alert-controller`。
+
+项目审批人在操作记录可切换「待我审批」，也可调用 `GET /v1/tenants/{tenant}/projects/{project}/operations?review=pending` 或 `cloud-manager operations list TENANT PROJECT --review pending`。有截止时间的申请优先按截止时间由近到远排列，其后是按受理时间由早到晚排列的不限时申请。列表排除自己的申请和数据库时间已到期的申请。续页游标绑定审批人、项目及筛选条件。该模式保留账号、地域、资源种类与动作筛选，并独立于状态和队列异常筛选。审批提交仍以当时的授权、资源版本和截止时间为准。
 
 CLI 从 `CLOUD_MANAGER_API_URL` 读取 API 基址，接受 HTTPS 或数字回环地址的 HTTP。通过环境变量 `CLOUD_MANAGER_API_TOKEN` 注入服务凭据。命令将响应的 `data` 输出为一行 JSON，可交给脚本处理。
 
@@ -1897,7 +1905,7 @@ go run ./cmd/cloud-manager operations latency tenant-id project-id \
 
 `cloud-manager operations verify-latency TENANT PROJECT < acceptance.json` 使用只读 API 核对批准清单。每项包含预期厂商、精确筛选和各自门槛。输出带清单 SHA-256 的报告，每项失败都使进程返回非零状态。清单及计算口径见[目标环境操作时延验收](acceptance.md#目标环境操作时延验收)。
 
-`cloud-manager operations verify-release TENANT PROJECT --policy FILE --artifacts DIR --signature FILE < evidence.json` 核对批准范围、独立签名、原始归档摘要及项目操作账本。签名证据包含每项的厂商 API 版本、负载档案、结果和回退记录。报告按批准用例输出，全部通过时返回零。 [目标环境操作发布证据](acceptance.md#目标环境操作发布证据)
+`cloud-manager operations verify-release TENANT PROJECT --policy FILE --artifacts DIR --signature FILE < evidence.json` 核对批准范围、独立签名、原始归档摘要及项目操作账本。签名证据包含每项的厂商 API 版本、负载档案、结果和回退记录。策略启用 `require_api_revision` 后，CLI 对每次账本读取检查 API 构建版本。再启用 `require_worker_revision` 可核对首次派发及 AWS 创建重放的 Worker 构建提交。报告按批准用例输出，全部通过时返回零。[目标环境操作发布证据](acceptance.md#目标环境操作发布证据)
 
 ### CLI 变更与审批
 
@@ -1957,9 +1965,9 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 
 控制台支持简体中文、繁体中文和英文。登录页及工作区可切换语言。首次访问按浏览器语言匹配，无法匹配时使用默认语言。选择会记录到当前浏览器，切换时保留当前项目和页面链接。
 
-语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 登记支持的 BCP 47 标签和默认语言。每种语言的 `messages/<locale>/startup.json` 管理标题、语言名和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈，共用文案放在 `common.json`。组件统一使用 `translate('ui.message_key', value)`，翻译中的 `{{0}}` 对应首个插值参数。日期和数字使用当前语言的 `Intl` 格式。
+语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 仅指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理标题、语言名和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈，共用文案放在 `common.json`。组件统一使用 `translate('ui.message_key', value)`，翻译中的 `{{0}}` 对应首个插值参数。日期和数字使用当前语言的 `Intl` 格式。
 
-新增语言只需在 `locales.json` 的 `supportedLocales` 登记规范语言标签，然后按默认语言的目录结构建立 `messages/<locale>/` 并翻译文案。`startup.json` 中的 `console.languageName` 使用该语言自己的名称。运行 `npm run check` 核对语言登记、业务文件、翻译键和插值，再运行 `npm run build`。Vite 根据清单生成启动页和语言选项，浏览器按当前语言加载页面词库。浏览器语言匹配会尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。可在前端目录运行 `node scripts/check-locales.mjs --list` 查看所需消息键及插值参数数量。
+新增语言时，按默认语言的目录结构建立 `messages/<locale>/` 并翻译文案，例如法语使用 `messages/fr/`。目录名须使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。运行 `npm run check` 核对语言标签、业务文件、翻译键和插值，再运行 `npm run build`。Vite 自动生成启动页和语言选项，默认语言排在首位，其余按语言标签排序。浏览器按当前语言加载页面词库，匹配时尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。新增目录后重启正在运行的 Vite 开发服务器。可在前端目录运行 `node scripts/check-locales.mjs --list` 查看业务消息键及插值参数数量。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -2051,6 +2059,31 @@ cloud-manager billing get tenant finance cloud-account 2026-11 native
 ```
 
 收据包括报表版本、原件编号、SHA-256 和记录数。重放读取原件，以归档清单重新解析并核对明细与汇总。查询通过 `GET /v1/tenants/:tenant/projects/:project/billing/reports`、`billing get` 或控制台「云账单」读取。归属项目管理员可按账号、账期、来源和可选的历史版本查询，账号共享仅授予已有资源访问权限。响应的 `revision_text` 和 ETag 提供完整版本号。费用和差额以十进制字符串返回，按原币种汇总。摊销成本或目录价在某币种的任一记录缺失该口径时显示为未提供。提供 `expected_billed` 时，差额为账单金额减该币种控制总额。两种账单来源各自独立发布和查询。
+
+#### 结账核验
+
+财务可针对一个账号、账期和来源，独立批准账单版本、归档摘要及每个原币种的控制总额。将以下示例中的作用域、版本、摘要和金额替换为批准值。使用 `billing-import` 或 `billing get` 的 `sha256` 字段作为 `report_sha256`。
+
+```json
+{
+  "version": 1,
+  "tenant": "tenant",
+  "project": "finance",
+  "account": "cloud-account",
+  "period": "2026-11",
+  "source": "focus-1.0",
+  "provider": "alibaba-ecs",
+  "revision": "3",
+  "report_sha256": "替换为批准的账单归档摘要",
+  "totals": [{"currency": "CNY", "billed_cost": "1234.56", "effective_cost": "1100.80"}]
+}
+```
+
+```sh
+cloud-manager billing-verify-close approved-close.json > close-evidence.json
+```
+
+命令使用 `CLOUD_MANAGER_DATABASE_URL`，只读重放该版本的原始分卷并核对明细和汇总。该版本须仍为当前版本，厂商和归档摘要须与批准值一致。账单金额必填，摊销金额可按币种选填。指定摊销金额时，缺失摊销与金额不同都会失败。多出或缺少币种也会失败。按原币种比较十进制金额，保留退款负号和最多 12 位小数。报告保留控制值、观测值、批准文件 SHA-256 和差异，只有全部通过时才以零退出。账单追加新版本后需重新批准并核验。
 
 ### 项目费用汇总
 
@@ -2630,6 +2663,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json
 应用 `0141_operation_terminal_event_time` 后，可在清单增加 `coverage` 对象，声明接收端完整导出的 `from` 和 `until`。两者均为 RFC 3339 时间，包含起点并排除终点。每条回执同时携带签名正文里的 `occurred_at`，清单窗口按该时间导出，终点须在数据库观测时间之前或与之相等。相同投递的时间也参与一致性核对。接收端在该窗内没有终态回执时使用 `"receipts": []`。
 
 带覆盖窗口时，命令还会核对该接收端在同一窗口内的本地终态发件箱。对账按 `effect_id` 识别重新生成的投递。报告在清单结果后按事件发生时间和序号列出缺少回执的记录，并区分本地已投递、失败、已领取和待投递。若缺失超过 1,000 条，命令返回错误，需缩小窗口后复跑。
+
+可在带 `coverage` 的清单中增加 `expected_effects`，纳入从故障前受理记录及独立核对结果留存的操作。例如 `"expected_effects": [{"operation_id": "op-123", "status": "succeeded"}]`。最多 1,000 项，操作 ID 须唯一，状态为 `succeeded` 或 `failed`。每项须有窗口内的接收端回执，且恢复库确认同一效果和预期终态。报告的 `expected_effects` 逐项给出 `verified`、`receipt_missing`、`receipt_unverified` 或 `status_mismatch`。只要有一项未核实，命令便以非零状态退出，即使两边都已丢失该操作。
 
 报告记录来源数据库的观测时间。所检查的记录全部一致时退出成功，有差异会先输出报告再以非零状态退出。省略覆盖窗口可以仅核对一批已知回执。恢复放行仍须核实接收端导出范围和厂商实际资源状态。
 

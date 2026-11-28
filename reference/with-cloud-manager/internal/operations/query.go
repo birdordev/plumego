@@ -20,6 +20,7 @@ import (
 var ErrInvalidQuery = errors.New("invalid operation query")
 
 const DefaultOperationPageSize = 50
+const PendingReview = "pending"
 
 type Query struct {
 	Account    string
@@ -28,6 +29,7 @@ type Query struct {
 	Action     string
 	Status     string
 	QueueIssue string
+	Review     string
 	Cursor     string
 	Limit      int
 }
@@ -41,6 +43,7 @@ type operationPosition struct {
 	Filter string    `json:"filter"`
 	Time   time.Time `json:"time"`
 	ID     string    `json:"id"`
+	Timed  bool      `json:"timed,omitempty"`
 }
 
 func queryPosition(scope identity.Scope, q Query) (operationPosition, error) {
@@ -68,6 +71,12 @@ func queryPosition(scope identity.Scope, q Query) (operationPosition, error) {
 	default:
 		return operationPosition{}, ErrInvalidQuery
 	}
+	if q.Review != "" {
+		if q.Review != PendingReview || q.QueueIssue != "" || q.Status != "" {
+			return operationPosition{}, ErrInvalidQuery
+		}
+		filters = append(filters, "review", q.Review, scope.Principal)
+	}
 	keys, err := json.Marshal(filters)
 	if err != nil {
 		return operationPosition{}, err
@@ -79,22 +88,36 @@ func queryPosition(scope identity.Scope, q Query) (operationPosition, error) {
 	}
 	var p operationPosition
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(q.Cursor)
-	if err != nil || json.Unmarshal(raw, &p) != nil || p.Filter != filter || p.Time.IsZero() || !operationKey.MatchString(p.ID) {
+	if err != nil || json.Unmarshal(raw, &p) != nil || p.Filter != filter || p.Time.IsZero() || !operationKey.MatchString(p.ID) ||
+		(p.Timed && q.Review == "") {
 		return operationPosition{}, ErrInvalidQuery
 	}
 	return p, nil
 }
 
 func (s Store) List(ctx context.Context, token string, scope identity.Scope, q Query) (OperationPage, error) {
-	p, err := queryPosition(scope, q)
+	validation := q
+	permission := identity.View
+	if q.Review != "" {
+		validation.Cursor = ""
+		permission = identity.Approve
+	}
+	p, err := queryPosition(scope, validation)
 	if err != nil {
 		return OperationPage{}, err
 	}
 	page := OperationPage{Items: make([]Operation, 0, q.Limit)}
 	err = dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
-		actor, err := operationActor(ctx, tx, token, scope, identity.View)
+		actor, err := operationActor(ctx, tx, token, scope, permission)
 		if err != nil {
 			return err
+		}
+		if q.Review != "" {
+			position, err := queryPosition(actor, q)
+			if err != nil {
+				return err
+			}
+			return listPendingReviews(ctx, tx, actor, q, position, &page)
 		}
 		return listOperations(ctx, tx, actor, q, p, &page)
 	})
@@ -120,13 +143,7 @@ func listOperations(ctx context.Context, tx *sql.Tx, actor identity.Scope, q Que
 			"(o.tenant_id,o.project_id,o.operation_id) AND q.issue=" + param(q.QueueIssue) + ") AS finding ON true")
 	}
 	statement.WriteString(" WHERE (o.tenant_id,o.project_id)=($1,$2)")
-	for _, filter := range []struct{ column, value string }{
-		{"account_id", q.Account}, {"region", q.Region}, {"resource_kind", string(q.Kind)}, {"action", q.Action}, {"status", q.Status},
-	} {
-		if filter.value != "" {
-			statement.WriteString(" AND " + filter.column + "=" + param(filter.value))
-		}
-	}
+	writeOperationFilters(&statement, q, param)
 	if p.ID != "" {
 		statement.WriteString(" AND (created_at,operation_id)<(" + param(p.Time) + "," + param(p.ID) + ")")
 	}
@@ -138,12 +155,9 @@ func listOperations(ctx context.Context, tx *sql.Tx, actor identity.Scope, q Que
 	defer func() { retErr = errors.Join(retErr, rows.Close()) }()
 	for rows.Next() {
 		if len(page.Items) == q.Limit {
-			last := page.Items[q.Limit-1]
-			encoded, err := json.Marshal(operationPosition{Filter: p.Filter, Time: last.CreatedAt.UTC(), ID: last.ID})
-			if err != nil {
+			if err := page.setNext(p.Filter); err != nil {
 				return err
 			}
-			page.Next = base64.RawURLEncoding.EncodeToString(encoded)
 			break
 		}
 		var op Operation
@@ -157,4 +171,28 @@ func listOperations(ctx context.Context, tx *sql.Tx, actor identity.Scope, q Que
 		page.Items = append(page.Items, op)
 	}
 	return rows.Err()
+}
+
+func (page *OperationPage) setNext(filter string) error {
+	last := page.Items[len(page.Items)-1]
+	position := operationPosition{Filter: filter, Time: last.CreatedAt.UTC(), ID: last.ID}
+	if last.ApprovalExpiresAt != nil {
+		position.Time, position.Timed = last.ApprovalExpiresAt.UTC(), true
+	}
+	encoded, err := json.Marshal(position)
+	if err != nil {
+		return err
+	}
+	page.Next = base64.RawURLEncoding.EncodeToString(encoded)
+	return nil
+}
+
+func writeOperationFilters(statement *strings.Builder, q Query, param func(any) string) {
+	for _, filter := range []struct{ column, value string }{
+		{"account_id", q.Account}, {"region", q.Region}, {"resource_kind", string(q.Kind)}, {"action", q.Action}, {"status", q.Status},
+	} {
+		if filter.value != "" {
+			statement.WriteString(" AND o." + filter.column + "=" + param(filter.value))
+		}
+	}
 }

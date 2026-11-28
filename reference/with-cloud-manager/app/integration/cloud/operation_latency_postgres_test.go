@@ -114,6 +114,7 @@ func TestAcceptanceProjectOperationLatency(t *testing.T) {
 	if op == nil || op.OperationID != "getProjectOperationLatency" || len(op.Security) != 1 || op.Responses["422"].Description == "" {
 		t.Fatalf("missing latency OpenAPI contract: %+v", op)
 	}
+	checkLatencyWorkerVersions(t, db, from, path, window, token, read, get)
 	pitrExec(t, db, `INSERT INTO cmp_instance_operations (operation_id,tenant_id,project_id,principal_id,account_id,
 		region,resource_kind,action,status,idempotency_key,request_hash,credential_revision,membership_revision,ownership_revision,created_at)
 		SELECT 'latency-overflow-'||n,'lab','empty','viewer','tc','ap-test','network','create-network','failed',
@@ -121,6 +122,45 @@ func TestAcceptanceProjectOperationLatency(t *testing.T) {
 	get(emptyPath+window, token, http.StatusUnprocessableEntity)
 	pitrExec(t, db, `UPDATE cmp_memberships SET active=false WHERE (tenant_id,project_id)=('lab','compute')`)
 	get(path+window, token, http.StatusForbidden)
+}
+
+func checkLatencyWorkerVersions(t *testing.T, db *sql.DB, from time.Time, path, window, token string,
+	read func(string) operations.LatencyReport, get func(string, string, int) *httptest.ResponseRecorder) {
+	t.Helper()
+	revision := strings.Repeat("a", 40)
+	scope := "&account=tc&region=latency-test&action=start"
+	for _, invalid := range []string{
+		"&worker_revision=" + revision, scope + "&worker_revision=" + revision,
+		scope + "&operation_ids_sha256=true&worker_revision=" + strings.ToUpper(revision),
+		scope + "&operation_ids_sha256=true&worker_revision=" + revision + "&worker_revision=" + revision,
+	} {
+		get(path+window+invalid, token, http.StatusBadRequest)
+	}
+	pitrExec(t, db, `UPDATE cmp_instance_operation_events SET dispatch_worker_revision=$1 WHERE operation_id='tc-one' AND status='applying'`, revision)
+	pitrExec(t, db, `INSERT INTO cmp_instance_operations (operation_id,tenant_id,project_id,principal_id,account_id,
+		region,resource_kind,scope_id,external_id,action,status,idempotency_key,request_hash,credential_revision,membership_revision,ownership_revision,created_at)
+		SELECT 'tc-before-dispatch',tenant_id,project_id,principal_id,account_id,region,resource_kind,scope_id,external_id,
+		action,'failed','tc-before-dispatch',request_hash,credential_revision,membership_revision,ownership_revision,$1
+		FROM cmp_instance_operations WHERE operation_id='tc-one'`, from)
+	strict := path + window + scope + "&operation_ids_sha256=true&worker_revision=" + revision
+	verify := func(matched, skipped, unverified int64) {
+		t.Helper()
+		report := read(strict)
+		want := operations.WorkerRevisionEvidence{Revision: revision, Matched: matched, NotDispatched: skipped, Unverified: unverified}
+		if report.WorkerRevisionEvidence == nil || *report.WorkerRevisionEvidence != want || report.Summary.Accepted != 3 ||
+			report.OperationIDsSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("tc-before-dispatch\ntc-one\ntc-two"))) {
+			t.Fatalf("unexpected worker evidence %+v, want %+v", report, want)
+		}
+	}
+	verify(1, 1, 1)
+	pitrExec(t, db, `UPDATE cmp_instance_operation_events SET dispatch_worker_revision=$1 WHERE operation_id='tc-two' AND status='applying'`, revision)
+	verify(2, 1, 0)
+	pitrExec(t, db, `INSERT INTO cmp_instance_operation_events (operation_id,status,recorded_at,dispatch_worker_revision)
+		VALUES ('tc-two','applying',$1,$2)`, from, revision)
+	verify(1, 1, 1)
+	if plain := read(path + window + scope); plain.WorkerRevisionEvidence != nil {
+		t.Fatal("ordinary timing query added a worker revision assessment")
+	}
 }
 
 func checkProjectLatencyGate(t *testing.T, server *httptest.Server, token string, from, until time.Time) {

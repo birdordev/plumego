@@ -43,6 +43,7 @@ func NewStore(db *sql.DB) Store {
 }
 
 const InventoryCompletionMigration = "0134_inventory_completion"
+const InventoryRepeatCompletionMigration = "0198_inventory_repeat_completion"
 
 const VolumeInventoryMigration = "0156_volume_inventory_details"
 
@@ -148,7 +149,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, InstanceTypeInventoryMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, InstanceDesiredPowerMigration)
+	if err := dbschema.Apply(ctx, db, InstanceDesiredPowerMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, InventoryRepeatCompletionMigration)
 }
 
 func (s Store) Claim(ctx context.Context, key Key, lease time.Duration) (Claim, error) {

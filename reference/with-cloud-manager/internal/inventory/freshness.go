@@ -22,6 +22,7 @@ type FreshnessQuery struct {
 	DispatchState, Order            string
 	Window, Limit                   int
 	ScopeFingerprint                bool
+	RepeatSince                     time.Time
 }
 
 type FreshnessSummary struct {
@@ -61,12 +62,14 @@ type FreshnessReport struct {
 	Summary          FreshnessSummary         `json:"summary"`
 	DispatchSummary  FreshnessDispatchSummary `json:"dispatch_summary"`
 	ScopeFingerprint string                   `json:"scope_fingerprint,omitempty"`
+	RepeatSummary    *FreshnessRepeatSummary  `json:"repeat_summary,omitempty"`
 	Items            []FreshnessItem          `json:"items"`
 	Next             string                   `json:"next,omitempty"`
 }
 
 func (q FreshnessQuery) position() (int64, *time.Time, error) {
 	if q.Window < 60 || q.Window > 604800 || q.Limit < 1 || q.Limit > 100 ||
+		(!q.RepeatSince.IsZero() && (!q.ScopeFingerprint || q.RepeatSince.Nanosecond()%1000 != 0)) ||
 		(q.Provider != "" && !freshnessFilterID.MatchString(q.Provider)) || (q.Account != "" && !freshnessFilterID.MatchString(q.Account)) {
 		return 0, nil, ErrInvalidQuery
 	}
@@ -126,6 +129,15 @@ func (s Store) Freshness(ctx context.Context, token string, q FreshnessQuery) (F
 		}
 		if q.ScopeFingerprint {
 			report.ScopeFingerprint, err = readFreshnessFingerprint(ctx, tx, args)
+			if err != nil {
+				return err
+			}
+		}
+		if !q.RepeatSince.IsZero() {
+			if q.RepeatSince.After(report.AsOf) {
+				return ErrInvalidQuery
+			}
+			report.RepeatSummary, err = readFreshnessRepeat(ctx, tx, args, q.RepeatSince.UTC())
 			if err != nil {
 				return err
 			}

@@ -25,18 +25,21 @@ const (
 )
 
 type operationReleaseReport struct {
-	From           time.Time                `json:"from"`
-	Until          time.Time                `json:"until"`
-	Revision       string                   `json:"revision"`
-	Environment    string                   `json:"environment"`
-	Tenant         string                   `json:"tenant"`
-	Project        string                   `json:"project"`
-	PolicySHA256   string                   `json:"policy_sha256"`
-	EvidenceSHA256 string                   `json:"evidence_sha256"`
-	Cases          []operationReleaseResult `json:"cases"`
-	Capacity       *releaseCapacityResult   `json:"capacity,omitempty"`
-	Version        int                      `json:"version"`
-	Passed         bool                     `json:"passed"`
+	From                   time.Time                `json:"from"`
+	Until                  time.Time                `json:"until"`
+	Revision               string                   `json:"revision"`
+	Environment            string                   `json:"environment"`
+	Tenant                 string                   `json:"tenant"`
+	Project                string                   `json:"project"`
+	PolicySHA256           string                   `json:"policy_sha256"`
+	EvidenceSHA256         string                   `json:"evidence_sha256"`
+	Cases                  []operationReleaseResult `json:"cases"`
+	Capacity               *releaseCapacityResult   `json:"capacity,omitempty"`
+	RolloutCoverage        *releaseRolloutCoverage  `json:"rollout_coverage,omitempty"`
+	APIRevisionVerified    *bool                    `json:"api_revision_verified,omitempty"`
+	WorkerRevisionRequired bool                     `json:"worker_revision_required,omitempty"`
+	Version                int                      `json:"version"`
+	Passed                 bool                     `json:"passed"`
 }
 
 type operationReleaseResult struct {
@@ -98,12 +101,23 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 	project := base.JoinPath("v1", "tenants", url.PathEscape(policy.Tenant), "projects", url.PathEscape(policy.Project))
 	report := operationReleaseReport{Version: 1, From: policy.From, Until: policy.Until, Revision: policy.Revision,
 		Environment: policy.Environment, Tenant: policy.Tenant, Project: policy.Project, PolicySHA256: policyDigest,
-		EvidenceSHA256: releaseSHA256(payload), Cases: make([]operationReleaseResult, 0, len(policy.Cases)), Passed: true}
+		EvidenceSHA256: releaseSHA256(payload), Cases: make([]operationReleaseResult, 0, len(policy.Cases)),
+		WorkerRevisionRequired: policy.RequireWorkerRevision, Passed: true}
+	var revisionCheck *releaseRevisionTransport
+	if policy.RequireAPIRevision {
+		if transport == nil {
+			transport = http.DefaultTransport
+		}
+		revisionCheck = &releaseRevisionTransport{next: transport, expected: policy.Revision}
+		transport = revisionCheck
+	}
 	if capacity != nil {
 		report.Capacity = verifyReleaseCapacity(ctx, archive, base, project, policy, *capacity, records, token, transport)
 		report.Passed = report.Capacity.Passed
 	}
 	providerScopes := make(map[[4]string]bool)
+	verifiedRollout := make(map[[4]string]bool)
+	verifiedCopies := make(map[releaseCopyPair]bool)
 	for _, c := range policy.Cases {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -125,6 +139,22 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0})
 		report.Passed = report.Passed && len(issues) == 0
+		if policy.RequireRolloutCoverage && c.ExpectedStatus == "succeeded" && len(issues) == 0 {
+			if c.SourceAccount != "" {
+				verifiedCopies[releaseCopyPair{c.Provider, c.SourceAccount, c.SourceRegion, c.Account, c.Region}] = true
+			} else {
+				verifiedRollout[c.scope()] = true
+			}
+		}
+	}
+	if policy.RequireRolloutCoverage {
+		report.RolloutCoverage = verifyReleaseRollout(ctx, project, policy, verifiedRollout, verifiedCopies, token, transport)
+		report.Passed = report.Passed && report.RolloutCoverage.Passed
+	}
+	if revisionCheck != nil {
+		verified := revisionCheck.verified()
+		report.APIRevisionVerified = &verified
+		report.Passed = report.Passed && verified
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -185,39 +215,55 @@ func releaseOperationIssue(ctx context.Context, project *url.URL, policy operati
 		op.UpdatedAt.Before(op.CreatedAt) || op.UpdatedAt.After(policy.Until) {
 		return "operation_mismatch"
 	}
-	if !releaseTerminalEvent(ctx, target.JoinPath("events"), policy.Until, op, token, transport) {
-		return "terminal_event_unverified"
+	if c.SourceAccount != "" && (op.ImageCopyIntent == nil || op.ImageCopyIntent.Account != c.SourceAccount ||
+		op.ImageCopyIntent.Region != c.SourceRegion || op.ImageCopyIntent.DestinationAccount != c.Account ||
+		op.ImageCopyIntent.DestinationRegion != c.Region) {
+		return "rollout_source_unverified"
 	}
-	return ""
+	return releaseOperationEventsIssue(ctx, target.JoinPath("events"), policy, c, op, token, transport)
 }
 
-func releaseTerminalEvent(ctx context.Context, target *url.URL, until time.Time, op operations.Operation,
-	token string, transport http.RoundTripper) bool {
+func releaseOperationEventsIssue(ctx context.Context, target *url.URL, policy operationReleasePolicy, c operationReleaseCase,
+	op operations.Operation, token string, transport http.RoundTripper) string {
+	const unverified = "terminal_event_unverified"
 	var last operations.OperationEvent
+	var dispatches int
+	var dispatchRevision string
 	for range 8 {
 		target.RawQuery = url.Values{"after": {strconv.FormatInt(last.Sequence, 10)}, "limit": {"100"}}.Encode()
 		var page operations.EventPage
 		if !readReleaseAPI(ctx, target, token, transport, &page) || len(page.Events) == 0 || len(page.Events) > 100 {
-			return false
+			return unverified
 		}
 		for _, event := range page.Events {
-			if event.Sequence <= last.Sequence || event.RecordedAt.Before(op.CreatedAt) || event.RecordedAt.After(until) {
-				return false
+			if event.Sequence <= last.Sequence || event.RecordedAt.Before(op.CreatedAt) || event.RecordedAt.After(policy.Until) {
+				return unverified
+			}
+			if event.Status == "applying" {
+				dispatches++
+				dispatchRevision = event.DispatchWorkerRevision
 			}
 			last = event
 		}
 		if page.NextAfter != last.Sequence {
-			return false
+			return unverified
 		}
 		if !page.HasMore {
-			return last.Status == op.Status && !last.RecordedAt.Before(*op.UpdatedAt)
+			if last.Status != op.Status || last.RecordedAt.Before(*op.UpdatedAt) {
+				return unverified
+			}
+			return releaseWorkerRevisionIssue(policy, c, op, dispatches, dispatchRevision)
 		}
 	}
-	return false
+	return unverified
 }
 
 func readReleaseAPI(ctx context.Context, target *url.URL, token string, transport http.RoundTripper, result any) bool {
-	var output bytes.Buffer
 	plan := projecthttp.Request{Target: target, Method: http.MethodGet, Status: http.StatusOK}
+	return readReleaseRequest(ctx, plan, token, transport, result)
+}
+
+func readReleaseRequest(ctx context.Context, plan projecthttp.Request, token string, transport http.RoundTripper, result any) bool {
+	var output bytes.Buffer
 	return projecthttp.Run(ctx, plan, token, nil, &output, transport) == nil && json.Unmarshal(output.Bytes(), result) == nil
 }

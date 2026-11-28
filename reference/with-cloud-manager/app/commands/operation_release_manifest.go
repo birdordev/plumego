@@ -22,26 +22,32 @@ import (
 const maximumReleaseCases = 64
 
 type operationReleasePolicy struct {
-	From              time.Time              `json:"from"`
-	Until             time.Time              `json:"until"`
-	Revision          string                 `json:"revision"`
-	Environment       string                 `json:"environment"`
-	APIBase           string                 `json:"api_base"`
-	Tenant            string                 `json:"tenant"`
-	Project           string                 `json:"project"`
-	ReviewerPublicKey string                 `json:"reviewer_public_key"`
-	Cases             []operationReleaseCase `json:"cases"`
-	Capacity          *releaseCapacityPolicy `json:"capacity,omitempty"`
-	Version           int                    `json:"version"`
+	From                   time.Time              `json:"from"`
+	Until                  time.Time              `json:"until"`
+	Revision               string                 `json:"revision"`
+	Environment            string                 `json:"environment"`
+	APIBase                string                 `json:"api_base"`
+	Tenant                 string                 `json:"tenant"`
+	Project                string                 `json:"project"`
+	ReviewerPublicKey      string                 `json:"reviewer_public_key"`
+	Cases                  []operationReleaseCase `json:"cases"`
+	Capacity               *releaseCapacityPolicy `json:"capacity,omitempty"`
+	Version                int                    `json:"version"`
+	RequireAPIRevision     bool                   `json:"require_api_revision,omitempty"`
+	RequireWorkerRevision  bool                   `json:"require_worker_revision,omitempty"`
+	RequireRolloutCoverage bool                   `json:"require_rollout_coverage,omitempty"`
 }
 
 type operationReleaseCase struct {
-	Name           string `json:"name"`
-	Provider       string `json:"provider"`
-	Account        string `json:"account"`
-	Region         string `json:"region"`
-	Action         string `json:"action"`
-	ExpectedStatus string `json:"expected_status"`
+	Name             string `json:"name"`
+	Provider         string `json:"provider"`
+	Account          string `json:"account"`
+	Region           string `json:"region"`
+	Action           string `json:"action"`
+	ExpectedStatus   string `json:"expected_status"`
+	ExpectNoDispatch bool   `json:"expect_no_dispatch,omitempty"`
+	SourceAccount    string `json:"source_account,omitempty"`
+	SourceRegion     string `json:"source_region,omitempty"`
 }
 
 func (c operationReleaseCase) scope() [4]string {
@@ -94,8 +100,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	var policy operationReleasePolicy
 	invalid := errors.New("invalid operation release policy or scope")
 	if !decodeUniqueObject(data, &policy, true) || policy.Version != 1 || policy.Tenant != tenant || policy.Project != project ||
-		!releaseIdentifier(policy.Environment) || (!validReleaseHex(policy.Revision, 20) && !validReleaseHex(policy.Revision, 32)) ||
-		len(policy.Cases) == 0 || len(policy.Cases) > maximumReleaseCases {
+		!releaseIdentifier(policy.Environment) || !models.ValidBuildRevision(policy.Revision) ||
+		len(policy.Cases) == 0 || len(policy.Cases) > maximumReleaseCases ||
+		((policy.RequireWorkerRevision || policy.RequireRolloutCoverage) && !policy.RequireAPIRevision) {
 		return policy, nil, invalid
 	}
 	origin, err := projecthttp.BaseURL(policy.APIBase)
@@ -111,7 +118,8 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			BacklogFilter: operations.BacklogFilter{Account: c.Account, Region: c.Region}, Action: c.Action}
 		if names[c.Name] || !releaseIdentifier(c.Name) || !releaseIdentifier(c.Provider) || !filter.Valid() ||
 			c.Account == "" || c.Region == "" || c.Action == "" ||
-			(c.ExpectedStatus != "succeeded" && c.ExpectedStatus != "failed" && c.ExpectedStatus != "needs_review") {
+			(c.ExpectedStatus != "succeeded" && c.ExpectedStatus != "failed" && c.ExpectedStatus != "needs_review") ||
+			(c.ExpectNoDispatch && (!policy.RequireWorkerRevision || c.ExpectedStatus != "failed")) || !validReleaseRolloutSource(policy, c) {
 			return policy, nil, invalid
 		}
 		names[c.Name] = true

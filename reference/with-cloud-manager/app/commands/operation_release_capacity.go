@@ -52,10 +52,11 @@ type releaseCapacityResult struct {
 }
 
 type releaseCapacityCaseResult struct {
-	Name               string `json:"name"`
-	OperationIDsSHA256 string `json:"operation_ids_sha256"`
-	Accepted           int    `json:"accepted"`
-	Issue              string `json:"issue,omitempty"`
+	Name                   string                             `json:"name"`
+	OperationIDsSHA256     string                             `json:"operation_ids_sha256"`
+	Accepted               int                                `json:"accepted"`
+	Issue                  string                             `json:"issue,omitempty"`
+	WorkerRevisionEvidence *operations.WorkerRevisionEvidence `json:"worker_revision_evidence,omitempty"`
 }
 
 func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, project *url.URL, policy operationReleasePolicy,
@@ -117,7 +118,12 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 		slices.Sort(ids)
 		check := releaseCapacityCaseResult{Name: cohort.Name, Accepted: len(ids), OperationIDsSHA256: releaseSHA256([]byte(strings.Join(ids, "\n")))}
 		query := cohort.Target(target, gate.From, gate.Until)
-		query.RawQuery += "&operation_ids_sha256=true"
+		params := query.Query()
+		params.Set("operation_ids_sha256", "true")
+		if policy.RequireWorkerRevision {
+			params.Set("worker_revision", policy.Revision)
+		}
+		query.RawQuery = params.Encode()
 		var current operations.LatencyReport
 		switch {
 		case !readReleaseAPI(ctx, query, token, transport, &current) || !matchesOperationLatencyCase(current, gate, cohort) || current.AsOf.Before(saved.SettledAfter):
@@ -126,11 +132,27 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 			check.Issue = "capacity_operation_set_mismatch"
 		case len(latencyGateIssues(cohort, current.Summary)) != 0:
 			check.Issue = "capacity_ledger_threshold_failed"
+		case policy.RequireWorkerRevision:
+			check.WorkerRevisionEvidence = releaseCapacityWorkerEvidence(current, policy.Revision)
+			if check.WorkerRevisionEvidence == nil || check.WorkerRevisionEvidence.Matched == 0 || check.WorkerRevisionEvidence.Unverified != 0 {
+				check.Issue = "capacity_worker_revision_unverified"
+			}
 		}
 		result.Cases = append(result.Cases, check)
 		result.Passed = result.Passed && check.Issue == ""
 	}
 	return result
+}
+
+func releaseCapacityWorkerEvidence(report operations.LatencyReport, revision string) *operations.WorkerRevisionEvidence {
+	evidence := report.WorkerRevisionEvidence
+	if evidence == nil || evidence.Revision != revision || evidence.Matched < 0 || evidence.Unverified < 0 ||
+		evidence.NotDispatched < 0 || evidence.NotDispatched > report.Summary.Failed ||
+		evidence.Matched > report.Summary.Accepted-evidence.NotDispatched ||
+		evidence.Unverified != report.Summary.Accepted-evidence.NotDispatched-evidence.Matched {
+		return nil
+	}
+	return evidence
 }
 
 func capacityCohortKey(account, region, action string) [3]string {

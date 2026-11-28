@@ -37,6 +37,8 @@ func parseLatencyQuery(raw string) (operations.LatencyFilter, error) {
 			filter.Region = list[0]
 		case "action":
 			filter.Action = list[0]
+		case "worker_revision":
+			filter.WorkerRevision = list[0]
 		case "operation_ids_sha256":
 			if list[0] != "true" && list[0] != "false" {
 				return filter, operations.ErrInvalidQuery
@@ -58,7 +60,7 @@ func parseLatencyQuery(raw string) (operations.LatencyFilter, error) {
 func LatencyClientQuery(args []string) (url.Values, bool) {
 	flags := flag.NewFlagSet("latency", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	for _, name := range []string{"from", "until", "account", "region", "action"} {
+	for _, name := range []string{"from", "until", "account", "region", "action", "worker-revision"} {
 		flags.String(name, "", "")
 	}
 	flags.Bool("operation-ids-sha256", false, "")
@@ -68,8 +70,11 @@ func LatencyClientQuery(args []string) (url.Values, bool) {
 	query := make(url.Values, 5)
 	flags.Visit(func(option *flag.Flag) {
 		name := option.Name
-		if name == "operation-ids-sha256" {
+		switch name {
+		case "operation-ids-sha256":
 			name = "operation_ids_sha256"
+		case "worker-revision":
+			name = "worker_revision"
 		}
 		query.Set(name, option.Value.String())
 	})
@@ -94,6 +99,9 @@ func OperationLatencyOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	report := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"as_of": date, "from": date, "until": date, "summary": {Type: "object", Properties: properties()},
 		"providers": {Type: "array", Items: &provider}, "operation_ids_sha256": openapi.String,
+		"worker_revision_evidence": {Type: "object", Properties: map[string]openapi.Schema{
+			"revision": openapi.String, "matched": openapi.Integer, "not_dispatched": openapi.Integer, "unverified": openapi.Integer,
+		}},
 		"scope": {Type: "object", Properties: map[string]openapi.Schema{
 			"tenant": openapi.String, "project": openapi.String, "account": openapi.String, "region": openapi.String, "action": openapi.String,
 		}},
@@ -103,6 +111,7 @@ func OperationLatencyOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 		{Name: "account", In: "query", Schema: openapi.String}, {Name: "region", In: "query", Schema: openapi.String},
 		{Name: "action", In: "query", Schema: openapi.String},
 		{Name: "operation_ids_sha256", In: "query", Schema: openapi.Boolean, Description: "SHA-256 of the operation IDs selected by acceptance time, sorted by byte order and newline-separated"},
+		{Name: "worker_revision", In: "query", Schema: openapi.String, Description: "Expected lowercase Git commit for the entire cohort. Requires account, region, action and operation_ids_sha256=true."},
 	}, Responses: map[string]openapi.Response{
 		"200": {Description: "Selects operations by acceptance time and summarizes first claim plus automatic success convergence latency; millisecond percentiles cover only samples with evidence.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{

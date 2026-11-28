@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs'
 import type { Plugin } from 'vite'
+import { discoverLocales, messageDirectory } from './scripts/locale-registry.mjs'
 import localeConfig from './src/shared/i18n/locales.json' with { type: 'json' }
-import { validateLocales } from './src/shared/i18n/match-locale.mjs'
 
 function localizedEntry(html: string, defaultLocale: string, locales: readonly string[]) {
   const resources = new Map(locales.map((locale) => [locale, JSON.parse(readFileSync(
-    new URL(`./src/shared/i18n/messages/${locale}/startup.json`, import.meta.url), 'utf8',
+    new URL(`${locale}/startup.json`, messageDirectory), 'utf8',
   )) as Record<string, string>]))
   const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
   return html
@@ -19,11 +19,13 @@ const registryId = 'virtual:console-locales'
 const catalogPrefix = registryId + '/'
 
 export function consoleLocales(): Plugin {
-  const { defaultLocale, supportedLocales } = localeConfig
-  const locales = validateLocales(defaultLocale, supportedLocales)
+  const { defaultLocale } = localeConfig
+  const locales = discoverLocales(messageDirectory, defaultLocale)
   const resourcePath = (locale: string, file: string) => JSON.stringify('/src/shared/i18n/messages/' + locale + '/' + file)
   const registry = [
     ...locales.map((locale, index) => 'import startup' + index + ' from ' + resourcePath(locale, 'startup.json')),
+    'export const defaultLocale = ' + JSON.stringify(defaultLocale),
+    'export const supportedLocales = ' + JSON.stringify(locales),
     'export const bootResources = {' + locales.map((locale, index) => JSON.stringify(locale) + ':startup' + index).join(',') + '}',
     'export const catalogLoaders = {' + locales.map((locale) =>
       JSON.stringify(locale) + ':()=>import(' + JSON.stringify(catalogPrefix + locale) + ').then((module)=>module.default)').join(',') + '}',

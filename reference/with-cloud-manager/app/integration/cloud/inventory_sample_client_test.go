@@ -83,6 +83,9 @@ func TestInventorySampleOptionsBounded(t *testing.T) {
 		{"--expected-scopes", "1", "--samples", "0"}, {"--expected-scopes", "1", "--interval", "999ms"},
 		{"--expected-scopes", "1", "--samples", "26", "--interval", "1h"},
 		{"--expected-scopes", "1", "--window-seconds", "1800"},
+		{"--expected-scopes", "1", "--repeat-since", "2026-11-28T08:00:00Z"},
+		{"--scope-manifest", "--repeat-since", ""},
+		{"--scope-manifest", "--repeat-since", "2026-11-28T08:00:00.000000001Z"},
 	} {
 		if _, ok := commands.InventorySampleOptions(args); ok {
 			t.Fatalf("unexpectedly accepted %+v", args)

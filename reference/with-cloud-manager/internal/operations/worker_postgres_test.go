@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,7 +111,8 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 	hash := sha256.Sum256([]byte(token))
 	exec("INSERT INTO cmp_service_tokens(token_hash,tenant_id,principal_id,expires_at) VALUES ($1,'tenant','operator',now()+interval '5 minutes')", hash[:])
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
-	store := NewStore(db)
+	firstBuild := strings.Repeat("a", 40)
+	store := NewStore(db).WithDispatchRevision(firstBuild)
 	submit := func(asset, action string) Operation {
 		t.Helper()
 		op, err := store.Submit(ctx, token, scope, asset, 1, Input{Account: "account", Region: "us-east-1", AssetID: asset, Action: action})
@@ -217,6 +219,13 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 	}
 	crashedLease := firstLease(crashed.ID)
 	old := leases[0]
+	exec(`ALTER TABLE cmp_instance_operation_events ADD CONSTRAINT block_worker_revision_for_test
+		CHECK (dispatch_worker_revision IS NULL) NOT VALID`)
+	if _, err := store.prepare(ctx, old, true); err == nil {
+		t.Fatal("failed revision recording did not roll back the dispatch fence")
+	}
+	status(crashed.ID, "queued")
+	exec(`ALTER TABLE cmp_instance_operation_events DROP CONSTRAINT block_worker_revision_for_test`)
 	if armed, err := store.prepare(ctx, old, true); err != nil || armed.Status != "applying" {
 		t.Fatalf("failed to persist send boundary: %v", err)
 	}
@@ -224,8 +233,25 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 		t.Fatalf("request withdrew an operation after dispatch was recorded: %v", err)
 	}
 	exec("UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1", crashed.ID)
-	step()
+	if worked, err := store.WithDispatchRevision(strings.Repeat("b", 40)).WithObservationOnly().step(ctx, connect); !worked || err != nil {
+		t.Fatalf("read-only takeover processed=%t error=%v", worked, err)
+	}
 	status(crashed.ID, "succeeded")
+	page, err := store.Events(ctx, token, scope, crashed.ID, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dispatches int
+	for _, event := range page.Events {
+		if event.Status == "applying" && event.DispatchWorkerRevision == firstBuild {
+			dispatches++
+		} else if event.Status == "applying" || event.DispatchWorkerRevision != "" {
+			t.Fatalf("invalid build provenance after takeover: %+v", event)
+		}
+	}
+	if dispatches != 1 {
+		t.Fatalf("expected one dispatch from the original build, got %d", dispatches)
+	}
 	if !firstLease(crashed.ID).Equal(crashedLease) {
 		t.Fatal("lease takeover replaced the first lease timestamp")
 	}

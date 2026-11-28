@@ -63,7 +63,9 @@ func releaseInventoryReport(evidence *assetCapacityInventoryEvidence, monitor *a
 	window releaseCapacityPolicy, finished time.Time,
 ) bool {
 	if evidence == nil || !evidence.ThresholdMet || evidence.IntervalSeconds != monitor.evidence.IntervalSeconds ||
-		evidence.MinimumFreshPercent != inventorySamplePercent || len(evidence.Rounds) < 3 {
+		evidence.MinimumFreshPercent != inventorySamplePercent || len(evidence.Rounds) < 3 ||
+		(evidence.RepeatThresholdMet == nil) != (monitor.evidence.RepeatThresholdMet == nil) ||
+		(evidence.RepeatThresholdMet != nil && !*evidence.RepeatThresholdMet) {
 		return false
 	}
 	var previous time.Time
@@ -98,6 +100,11 @@ func releaseInventoryReport(evidence *assetCapacityInventoryEvidence, monitor *a
 				sample.ExpectedScopes != probe.options.expected || sample.Summary.Total != probe.options.expected ||
 				sample.ExpectedFingerprint != probe.options.fingerprint || sample.ScopeFingerprint != probe.options.fingerprint ||
 				!validSampleCounts(sample.Summary, sample.Dispatch) || sample.Summary.Fresh < (sample.ExpectedScopes*inventorySamplePercent+99)/100 {
+				return false
+			}
+			if since := probe.options.repeatSince; !since.IsZero() &&
+				(!validInventoryRepeatSummary(sample.RepeatSummary, since, sample.AsOf, sample.Summary.Total) ||
+					(round.Phase == "after" && (sample.AsOf.Before(window.Until) || !sample.completesRepeat()))) {
 				return false
 			}
 			asOf[j] = sample.AsOf

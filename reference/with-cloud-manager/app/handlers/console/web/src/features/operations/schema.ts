@@ -9,6 +9,7 @@ export const operationSchema = z.object({
   queue_issue_reason: z.string().optional(),
   asset_id: z.string(),
   created_at: time,
+  approval_expires_at: time.optional(),
 })
 
 export type Operation = z.infer<typeof operationSchema>

@@ -200,7 +200,7 @@ func checkFreshnessCLIAndSpec(t *testing.T, handler http.Handler) {
 	if op == nil || op.OperationID != "listInventoryFreshness" || len(op.Security) != 2 {
 		t.Fatalf("unexpected freshness OpenAPI operation: %+v", op)
 	}
-	for _, name := range []string{"order", "dispatch_state"} {
+	for _, name := range []string{"order", "dispatch_state", "repeat_since"} {
 		found := false
 		for _, param := range op.Parameters {
 			found = found || (param.Name == name && param.In == "query" && param.Schema.Type == "string")
@@ -215,12 +215,18 @@ func checkFreshnessCLIAndSpec(t *testing.T, handler http.Handler) {
 		reportSchema.Properties["items"].Items.Properties["dispatch_state"].Type != "string" {
 		t.Fatal("freshness OpenAPI dispatch contract is incomplete")
 	}
+	if reportSchema.Properties["repeat_summary"].Properties["completed_twice"].Type != "integer" {
+		t.Fatal("freshness OpenAPI repeat completion contract is incomplete")
+	}
 }
 
-type freshnessDiscovery struct{ next string }
+type freshnessDiscovery struct {
+	next    string
+	objects []provider.Object
+}
 
 func (f freshnessDiscovery) Discover(context.Context, provider.Scope, string) (provider.Page, error) {
-	return provider.Page{Next: f.next}, nil
+	return provider.Page{Next: f.next, Objects: f.objects}, nil
 }
 
 func startFreshnessScan(t *testing.T, store inventory.Store, key inventory.Key) inventory.Claim {

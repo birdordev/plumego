@@ -14,8 +14,11 @@ const queueIssueReasons: Readonly<Partial<Record<string, string>>> = {
   lease_recovery_overdue: translate('ui.over_two_minutes_without_taking_over'),
 }
 
-export function OperationsTable({ items, showQueueIssue }: { items: readonly Operation[]; showQueueIssue: boolean }) {
+export function OperationsTable({ items, showQueueIssue, showDeadline }: {
+  items: readonly Operation[]; showQueueIssue: boolean; showDeadline: boolean
+}) {
   const operationColumns = [translate('ui.actions'), translate('ui.resource_id'), translate('ui.status'), translate('ui.created')]
+  if (showDeadline) operationColumns.push(translate('ui.operation_approval_deadline'))
   const columns = showQueueIssue ? [translate('ui.queuing_issues'), translate('ui.details'), ...operationColumns] : [...operationColumns, translate('ui.details')]
   const rows = items.map((item) => {
     const detail = <RowAction onClick={() => showOperation(item.id)}>{translate('ui.view')}</RowAction>
@@ -23,6 +26,7 @@ export function OperationsTable({ items, showQueueIssue }: { items: readonly Ope
       actions[item.action as keyof typeof actions] || item.action, item.asset_id || translate('ui.to_be_distributed'),
       <StateBadge status={item.status} label={operationOutcomeLabel(item.outcome_reason)} />, timestamp(item.created_at),
     ]
+    if (showDeadline) cells.push(item.approval_expires_at ? timestamp(item.approval_expires_at) : translate('ui.operation_approval_no_deadline'))
     const reason = item.queue_issue_reason && (queueIssueReasons[item.queue_issue_reason] ?? item.queue_issue_reason)
     return { key: item.id, cells: showQueueIssue ? [reason, detail, ...cells] : [...cells, detail] }
   })

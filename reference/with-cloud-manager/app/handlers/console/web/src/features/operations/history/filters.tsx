@@ -11,10 +11,13 @@ const queueIssues = [
 ] as const
 
 export function OperationFilters({ values }: { values: URLSearchParams }) {
+  const reviewing = values.get('review') === 'pending'
   return <>
     <label>{translate('ui.account')}<input name="account" defaultValue={values.get('account') ?? ''} maxLength={128} /></label>
     <label>{translate('ui.region')}<input name="region" defaultValue={values.get('region') ?? ''} maxLength={128} /></label>
-    <SelectField label={translate('ui.status')} name="status" initialValue={values.get('status')} options={statuses} />
-    <SelectField label={translate('ui.queuing_issues')} name="queue_issue" initialValue={values.get('queue_issue')} options={queueIssues} />
+    {reviewing ? <input type="hidden" name="review" value="pending" /> : <>
+      <SelectField label={translate('ui.status')} name="status" initialValue={values.get('status')} options={statuses} />
+      <SelectField label={translate('ui.queuing_issues')} name="queue_issue" initialValue={values.get('queue_issue')} options={queueIssues} />
+    </>}
   </>
 }

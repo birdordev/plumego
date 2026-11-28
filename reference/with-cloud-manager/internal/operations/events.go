@@ -16,14 +16,22 @@ const EffectIDMigration = "0140_operation_effect_id"
 
 const TerminalEventTimeMigration = "0141_operation_terminal_event_time"
 
+const DispatchRevisionMigration = "0196_operation_dispatch_revisions"
+
+func (s Store) WithDispatchRevision(revision string) Store {
+	s.dispatchRevision = revision
+	return s
+}
+
 func migrateOutbox(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, "0019_operation_outbox")
 }
 
 type OperationEvent struct {
-	Sequence   int64     `json:"sequence,string"`
-	Status     string    `json:"status"`
-	RecordedAt time.Time `json:"recorded_at"`
+	Sequence               int64     `json:"sequence,string"`
+	Status                 string    `json:"status"`
+	RecordedAt             time.Time `json:"recorded_at"`
+	DispatchWorkerRevision string    `json:"dispatch_worker_revision,omitempty"`
 }
 
 type EventPage struct {
@@ -51,7 +59,7 @@ func (s Store) Events(ctx context.Context, token string, scope identity.Scope, i
 		if err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT event_id,status,recorded_at FROM cmp_instance_operation_events
+		rows, err := tx.QueryContext(ctx, `SELECT event_id,status,recorded_at,COALESCE(dispatch_worker_revision,'') FROM cmp_instance_operation_events
 			WHERE operation_id=$1 AND event_id>$2 ORDER BY event_id LIMIT $3`, id, after, limit+1)
 		if err != nil {
 			return err
@@ -63,7 +71,7 @@ func (s Store) Events(ctx context.Context, token string, scope identity.Scope, i
 				break
 			}
 			var event OperationEvent
-			if err := rows.Scan(&event.Sequence, &event.Status, &event.RecordedAt); err != nil {
+			if err := rows.Scan(&event.Sequence, &event.Status, &event.RecordedAt, &event.DispatchWorkerRevision); err != nil {
 				return err
 			}
 			page.Events = append(page.Events, event)
@@ -77,8 +85,9 @@ func (s Store) Events(ctx context.Context, token string, scope identity.Scope, i
 	return page, nil
 }
 
-func recordOperationEvent(ctx context.Context, tx *sql.Tx, id, status string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO cmp_instance_operation_events (operation_id,status) VALUES ($1,$2)`, id, status)
+func recordOperationEvent(ctx context.Context, tx *sql.Tx, id, status, workerRevision string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO cmp_instance_operation_events (operation_id,status,dispatch_worker_revision)
+		VALUES ($1,$2,NULLIF($3,''))`, id, status, workerRevision)
 	return err
 }
 

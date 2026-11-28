@@ -1,6 +1,7 @@
 package routers
 
 import (
+	"maps"
 	"net/http"
 
 	"github.com/birdordev/plumego/core"
@@ -15,6 +16,7 @@ import (
 	operationhttp "with-cloud-manager/app/handlers/operations"
 	"with-cloud-manager/app/handlers/transport"
 	kvmapp "with-cloud-manager/app/kvm"
+	"with-cloud-manager/app/models"
 )
 
 func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
@@ -234,7 +236,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	}
 	retirementPreview := accountOp("previewTencentInstanceRetirement", "200", "Ownership revision of currently stopped instances across the three preferred clouds and inventoried disk IDs pending vendor verification", true)
 	retirementPreview.Params = preview.Params
-	events := accountOp("listInstanceOperationEvents", "200", "Ordered project operation events and a continuation cursor", false)
+	events := accountOp("listInstanceOperationEvents", "200", "Ordered project operation events and a continuation cursor. An applying event from a clean, stamped Worker may include dispatch_worker_revision.", false)
 	events.Responses["400"] = openapi.Response{Description: "Invalid event cursor or page size"}
 	events.Params = []openapi.Param{{Name: "after", In: "query", Schema: openapi.String}, {Name: "limit", In: "query", Schema: openapi.Integer}}
 	network := accountOp("createNetworkResource", "202", "Durably accepted network resource creation intent, including elastic IP allocation", true)
@@ -619,7 +621,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	networkReview.OperationID = "resolveNetworkOperation"
 	networkEvents.OperationID = "listNetworkOperationEvents"
 	networkRetry.OperationID = "retryNetworkCreationObservation"
-	projectOperations := accountOp("listProjectOperations", "200", "Returns project operations in descending creation order with a next-page cursor. When the queue-issue filter is set, each item includes queue_issue_reason.", false)
+	projectOperations := accountOp("listProjectOperations", "200", "Returns project operations with a next-page cursor. The default order is newest first. Review mode includes approval_expires_at for entries with a deadline. A queue-issue filter includes queue_issue_reason.", false)
 	projectOperations.Responses["400"] = openapi.Response{Description: "Invalid filter, page size or cursor"}
 	for _, name := range []string{"account", "region", "kind", "action", "status", "cursor"} {
 		projectOperations.Params = append(projectOperations.Params, openapi.Param{Name: name, In: "query", Schema: openapi.String})
@@ -627,6 +629,8 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	projectOperations.Params = append(projectOperations.Params, openapi.Param{Name: "limit", In: "query", Schema: openapi.Integer})
 	projectOperations.Params = append(projectOperations.Params, openapi.Param{Name: "queue_issue", In: "query", Schema: openapi.String,
 		Description: "anomaly selects missing, expired, dead-lettered or finished queue records; overdue_recovery selects tasks that have met the takeover condition for at least two minutes. Reason codes are missing_task, expired_task, dead_letter, finished_task or lease_recovery_overdue."})
+	projectOperations.Params = append(projectOperations.Params, openapi.Param{Name: "review", In: "query", Schema: openapi.String,
+		Description: "pending requires the project approver role, omits the requester's own and expired operations, and sorts by earliest deadline then oldest undated request. Cannot be combined with status or queue_issue. Cursors are bound to the reviewer."})
 	projectEvents := events
 	projectEvents.OperationID = "listProjectOperationEvents"
 	projectApproval, projectReview, projectRetry := approval, review, retryObservation
@@ -737,7 +741,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + operationhttp.NetworkOperationsRoute + "/:operation/events":             networkEvents,
 		"POST " + operationhttp.NetworkOperationsRoute + "/:operation/retry-observation": networkRetry,
 		"GET " + operationhttp.ProjectOperationsRoute:                                    projectOperations,
-		"GET " + operationhttp.ProjectOperationsRoute + "/:operation":                    accountOp("getProjectOperation", "200", "Project operation status and applicable intent. approval_expires_at records a configured deadline; can_cancel_before_dispatch marks operations the caller can withdraw.", false),
+		"GET " + operationhttp.ProjectOperationsRoute + "/:operation":                    accountOp("getProjectOperation", "200", "Project operation status and applicable intent. approval_expires_at records a configured deadline; can_cancel_before_dispatch marks operations the caller can withdraw. dispatch_replayed marks an AWS launch replay and replay_worker_revision is included when its Worker build was stamped.", false),
 		"GET " + operationhttp.ProjectOperationsRoute + "/:operation/events":             projectEvents,
 		"POST " + operationhttp.ProjectOperationsRoute + "/:operation/approval":          projectApproval,
 		"POST " + operationhttp.ProjectOperationsRoute + "/:operation/resolution":        projectReview,
@@ -791,6 +795,17 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	hints["GET "+operationhttp.OperationBacklogRoute] = operationhttp.OperationBacklogOpenAPI(readAuth)
 	operationhttp.OperationBudgetOpenAPI(hints, readAuth, writeAuth)
 	hints["GET "+operationhttp.OperationLatencyRoute] = operationhttp.OperationLatencyOpenAPI(readAuth)
+	hints["GET "+operationhttp.ProjectRolloutRoute] = operationhttp.ProjectRolloutOpenAPI(readAuth)
+	for _, route := range []string{operationhttp.OperationLatencyRoute, operationhttp.ProjectRolloutRoute, operationhttp.ProjectOperationsRoute + "/:operation",
+		operationhttp.ProjectOperationsRoute + "/:operation/events"} {
+		key := "GET " + route
+		op := hints[key]
+		op.Responses = maps.Clone(op.Responses)
+		response := op.Responses["200"]
+		response.Description += " Clean Git builds include the " + models.BuildRevisionHeader + " response header."
+		op.Responses["200"] = response
+		hints[key] = op
+	}
 	hints["GET "+governance.BucketProtectionRoute] = governance.BucketProtectionOpenAPI(readAuth)
 	hints["GET "+governance.DatabaseProtectionRoute] = governance.DatabaseProtectionOpenAPI(readAuth)
 	catalogOpenAPI(hints, accountOp)

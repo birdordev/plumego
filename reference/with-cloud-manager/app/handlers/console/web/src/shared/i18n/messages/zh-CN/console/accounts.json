@@ -1,4 +1,13 @@
 {
+  "ui.rollout_copy_direction": "复制方向",
+  "ui.rollout_copy_source": "作为源端",
+  "ui.rollout_copy_destination": "作为目标端",
+  "ui.rollout_copy_legacy": "任意方向（兼容规则）",
+  "ui.rollout_peer_account": "对端账号",
+  "ui.rollout_peer_region": "对端地域",
+  "ui.rollout_copy_fields_invalid": "请输入有效的对端账号和不同的对端地域。",
+  "ui.rollout_copy_rule_conflict": "此规则与同一地域的现有规则重复或重叠。",
+  "ui.rollout_remove_copy_rule": "移除 {{0}} {{1}}与 {{2}}（{{3}}）的规则",
   "ui.a_barrel": "个桶",
   "ui.account_id": "账号 ID",
   "ui.account_needs_recalibration_the_disabled_account_will_be_disabled": "账号需要重新校验身份。已停用的账号会保持停用。",

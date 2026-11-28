@@ -348,9 +348,9 @@ func (s Store) replayCreation(ctx context.Context, task mq.Task, w work, scope p
 		if err := checkLaunch(ctx, tx, &w, true); err != nil {
 			return err
 		}
-		return tx.QueryRowContext(ctx, `UPDATE cmp_instance_launches SET replayed_at=clock_timestamp() WHERE operation_id=$1
+		return tx.QueryRowContext(ctx, `UPDATE cmp_instance_launches SET replayed_at=clock_timestamp(),replay_worker_revision=NULLIF($2,'') WHERE operation_id=$1
 			AND replayed_at IS NULL AND dispatch_started_at>clock_timestamp()-interval '3 minutes'
-			RETURNING operation_id`, w.ID).Scan(&claimed)
+			RETURNING operation_id`, w.ID, s.dispatchRevision).Scan(&claimed)
 	})
 	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) ||
 		errors.Is(err, ErrTicketRequired) || isTicketGuardError(err) {
@@ -444,7 +444,7 @@ func (s Store) confirmCreation(ctx context.Context, task mq.Task, w work, object
 				return err
 			}
 		}
-		return recordOperationEvent(ctx, tx, w.ID, "succeeded")
+		return recordOperationEvent(ctx, tx, w.ID, "succeeded", "")
 	})
 	if errors.Is(err, ErrConflict) {
 		return s.transition(ctx, task, w.Status, "needs_review", "creation_asset_conflict", "")

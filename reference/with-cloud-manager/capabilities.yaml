@@ -12,6 +12,7 @@ platform:
   priority-cloud-bucket-versioning-change: approved-incarnation-scoped-single-dispatch-and-authoritative-observation
   priority-cloud-instance-retirement: independently-approved-system-disk-bound-single-dispatch-and-two-evidence-rounds
   project-billing-summary: owner-scoped-original-currency-monthly-coverage-with-exact-source-revisions
+  billing-close-verification: approved-current-archive-replay-and-exact-billed-and-effective-controls-per-currency
   project-billing-budgets: versioned-account-selection-complete-currency-coverage-and-transactional-project-alerts
   billing-pull-month-window: offset-based-calendar-rollover-with-per-period-leases-and-late-restatements
   priority-cloud-billing-read-budgets: shared-head-get-admission-with-lease-and-profile-generation-fences
@@ -42,8 +43,12 @@ platform:
   project-operation-latency: first-lease-transaction-evidence-and-provider-scoped-observed-success-distributions
   operation-latency-release-gate: approved-cohort-manifest-with-scope-verification-and-independent-success-coverage-p95-checks
   operation-release-evidence: signed-case-and-artifact-bindings-with-live-provider-scope-and-terminal-ledger-verification
+  operation-release-api-revision: opt-in-clean-git-build-revision-verification-on-every-live-ledger-read
+  operation-release-worker-revision: lease-fenced-first-dispatch-and-aws-launch-replay-build-provenance
+  operation-release-rollout-coverage: project-readable-active-allowlist-and-verified-release-scope-match
+  image-copy-rollout-pairs: direction-and-peer-bound-admission-approval-and-dispatch-with-signed-release-coverage
   operation-terminal-effect-id: signed-stable-effect-id-across-point-in-time-recovery-and-redelivery
-  operation-receipt-reconciliation: read-only-destination-scoped-terminal-receipts-with-optional-bidirectional-window
+  operation-receipt-reconciliation: read-only-destination-scoped-terminal-receipts-with-bidirectional-window-and-expected-effects
   priority-cloud-inventory-schedules: versioned-admin-control-and-lease-fenced-checkpoint-publication
   priority-cloud-inventory-event-refresh: account-scoped-service-grants-durable-deduplicated-delivery-and-coalesced-checkpoint-safe-refresh
   priority-cloud-native-inventory-notices: private-event-function-relay-and-verified-account-instance-scope-with-durable-receipts
@@ -53,16 +58,18 @@ platform:
   priority-cloud-instance-power-correction: independent-approval-and-versioned-observed-drift-with-worker-dispatch-fence
   project-operation-cancellation: requester-or-admin-pre-dispatch-withdrawal-with-atomic-lease-audit-and-outbox
   project-operation-approval-deadlines: opt-in-admission-snapshot-with-database-approval-fence-and-bounded-expiry
+  project-operation-review-queue: reviewer-bound-keyset-pages-ordered-by-active-deadline-then-age
   inventory-account-dispatch: cross-replica-single-account-lease-least-recently-claimed-priority-and-shared-throttle-cooldown
   inventory-tenant-dispatch: durable-least-recently-claimed-tenant-rotation-before-account-and-plan-priority
   priority-cloud-inventory-read-budgets: shared-per-request-pacing-with-fenced-checkpoint-resume
   inventory-dispatch-observation: opt-in-post-commit-structured-claims-with-database-due-and-claim-times
   inventory-dispatch-stats: offline-claim-evidence-with-replica-deduplication-and-per-tenant-provider-wait-thresholds
   inventory-freshness: project-visible-enabled-schedule-coverage-with-credential-bound-completions
+  inventory-repeat-completion: approved-scope-fingerprint-and-two-committed-full-scans-under-current-credentials
   project-asset-capacity-probe: fixed-arrival-project-query-contract-with-workload-digest-and-per-case-p95
-  project-mixed-capacity-probe: synchronized-asset-inventory-and-operation-qualification-with-settlement-and-per-cohort-thresholds
+  project-mixed-capacity-probe: synchronized-asset-inventory-and-operation-qualification-with-optional-repeat-completion-and-per-cohort-thresholds
   project-operation-admission-probe: bounded-project-scoped-submissions-with-receipt-deduplication-and-independent-http-round-trip-evidence
-  signed-mixed-capacity-release: approved-workload-and-report-bindings-with-live-operation-id-set-reconciliation
+  signed-mixed-capacity-release: approved-workload-and-report-bindings-with-live-operation-id-set-and-worker-revision-reconciliation
   project-asset-discovery-clients: scoped-list-history-topology-and-csv-with-shared-console-filters
   priority-cloud-volume-release: revision-and-dependency-preview-with-independent-approval-and-double-absence
   priority-cloud-volume-creation: scoped-zone-approval-single-pay-as-you-go-disk-with-token-marker-and-atomic-registration

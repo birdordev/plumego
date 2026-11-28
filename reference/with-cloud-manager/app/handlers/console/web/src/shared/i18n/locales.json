@@ -1,4 +1,3 @@
 {
-  "defaultLocale": "zh-CN",
-  "supportedLocales": ["zh-CN", "zh-TW", "en"]
+  "defaultLocale": "zh-CN"
 }

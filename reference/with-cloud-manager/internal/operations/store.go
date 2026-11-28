@@ -73,6 +73,8 @@ type Operation struct {
 	UpdatedAt                       *time.Time                     `json:"updated_at,omitempty"`
 	OutcomeReason                   string                         `json:"outcome_reason,omitempty"`
 	ProviderRequestID               string                         `json:"provider_request_id,omitempty"`
+	ReplayWorkerRevision            string                         `json:"replay_worker_revision,omitempty"`
+	DispatchReplayed                bool                           `json:"dispatch_replayed,omitempty"`
 	QueueIssueReason                string                         `json:"queue_issue_reason,omitempty"`
 	CanRetryPowerObservation        bool                           `json:"can_retry_power_observation,omitempty"`
 	CanCancelBeforeDispatch         bool                           `json:"can_cancel_before_dispatch,omitempty"`
@@ -115,6 +117,7 @@ type Store struct {
 	rotateTenants         bool
 	workerTenant          string
 	workerScopeTable      string
+	dispatchRevision      string
 }
 
 func NewStore(db *sql.DB) Store {
@@ -354,7 +357,13 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, PowerCorrectionMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, ApprovalDeadlineMigration)
+	if err := dbschema.Apply(ctx, db, ApprovalDeadlineMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, DispatchRevisionMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, RolloutCopyPairsMigration)
 }
 
 const operationFields = "operation_id,account_id,region,COALESCE(external_id,''),action,status,created_at,updated_at,COALESCE(outcome_reason,''),COALESCE(provider_request_id,''),COALESCE(volume_id,''),device,resource_kind,COALESCE(catalog_id,''),COALESCE(catalog_version,0),COALESCE(ticket_policy_revision,0)"
@@ -400,9 +409,12 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 		}
 		var requester string
 		err = scanOperation(tx.QueryRowContext(ctx, "SELECT "+operationFields+`,principal_id,
-			(SELECT expires_at FROM cmp_operation_approval_deadlines WHERE operation_id=$3)
-			FROM cmp_instance_operations WHERE (tenant_id,project_id,operation_id)=($1,$2,$3)`,
-			actor.Tenant, actor.Project, id), &op, &requester, &op.ApprovalExpiresAt)
+			(SELECT expires_at FROM cmp_operation_approval_deadlines WHERE operation_id=$3),
+			replay.replayed_at IS NOT NULL,COALESCE(replay.replay_worker_revision,'')
+			FROM cmp_instance_operations AS o LEFT JOIN LATERAL (
+				SELECT replayed_at,replay_worker_revision FROM cmp_instance_launches WHERE operation_id=o.operation_id
+			) AS replay ON true WHERE (tenant_id,project_id,operation_id)=($1,$2,$3)`,
+			actor.Tenant, actor.Project, id), &op, &requester, &op.ApprovalExpiresAt, &op.DispatchReplayed, &op.ReplayWorkerRevision)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity.ErrForbidden
 		}
@@ -844,7 +856,7 @@ func (s Store) recordSubmission(ctx context.Context, tx *sql.Tx, tenant string, 
 	if err := captureRollout(ctx, tx, op.ID); err != nil {
 		return err
 	}
-	if err := recordOperationEvent(ctx, tx, op.ID, op.Status); err != nil {
+	if err := recordOperationEvent(ctx, tx, op.ID, op.Status, ""); err != nil {
 		return err
 	}
 	if op.Status == "awaiting_approval" {

@@ -23,7 +23,7 @@ const AccountSchedulesRoute = AccountsRoute + "/:account/inventory-schedules"
 const AccountScheduleRoute = AccountSchedulesRoute + "/:schedule"
 const AccountInputLimit = 4096
 const AccountRolloutRoute = AccountsRoute + "/:account/operation-rollout"
-const AccountRolloutInputLimit = 24 << 10
+const AccountRolloutInputLimit = 64 << 10
 
 func InventorySchedulesHandler(store controller.Store, logger plumelog.StructuredLogger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
