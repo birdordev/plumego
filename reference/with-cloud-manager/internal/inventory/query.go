@@ -213,8 +213,10 @@ const listAssetsSearchStart = `), matches AS MATERIALIZED (
 		WHERE s.tenant_id=$1 AND o.removed_at IS NULL
 		  AND ($3='' OR s.account_id=$3) AND ($4='' OR s.region=$4) AND s.kind=$5
 		  AND ($7='' OR (s.account_id,s.region,s.kind,o.external_id)>($7,$8,$9,$10))
-		  AND (SELECT count(*) FROM first_scope)<$11
-		  AND (` + assetSearchText
+	  AND (SELECT count(*) FROM first_scope)<$11`
+
+const instanceSearchCandidates = ` AND cmp_inventory_instance_search_terms(o.name,o.external_id,o.public_addresses,o.instance_type)
+		@> cmp_inventory_search_trigrams(` + foldedAssetSearch + `)`
 
 const listAssetsSearchEnd = `)
 	), search_page AS (
@@ -263,8 +265,13 @@ func listAssets(ctx context.Context, tx *sql.Tx, q Query, p position, result *As
 	}
 	query := assetSearchTerm + listAssetScopeStart + listAssetScopeEnd + metadata + listAssetsPageEnd
 	if q.Search != "" && q.Account == "" && q.Kind != "" && q.Kind != provider.Snapshot {
+		candidates := ""
+		if q.Kind == provider.Instance && utf8.RuneCountInString(q.Search) >= 3 {
+			candidates = instanceSearchCandidates
+		}
 		query = assetSearchTerm + `, first_scope AS MATERIALIZED (` + listAssetScopeStart + ` LIMIT 1` +
-			listAssetScopeEnd + metadata + listAssetsPageEnd + listAssetsSearchStart + metadata + listAssetsSearchEnd
+			listAssetScopeEnd + metadata + listAssetsPageEnd + listAssetsSearchStart + candidates +
+			` AND (` + assetSearchText + metadata + listAssetsSearchEnd
 	}
 	rows, err := tx.QueryContext(ctx, query,
 		q.Tenant, q.Project, q.Account, q.Region, q.Kind, q.Search, p.Account, p.Region, p.Kind, p.ID, q.Limit+1)

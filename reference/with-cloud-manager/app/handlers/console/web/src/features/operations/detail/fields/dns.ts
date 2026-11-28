@@ -1,4 +1,5 @@
 import { translate } from '../../../../shared/i18n/runtime'
+import { formatList } from '../../../../shared/display/list'
 import type { DetailField } from '../../../../shared/components/DetailFields'
 import type { OperationDetail } from '../schema'
 
@@ -12,7 +13,7 @@ export function dnsOperationFields(operation: OperationDetail): DetailField[] {
   if (operation.dns_record_deletion_intent) {
     const { zone_name, record } = operation.dns_record_deletion_intent;
     const fields: DetailField[] = [[translate('ui.trust_area'), zone_name], [translate('ui.to_delete_record_id'), record.name + " / " + record.id],
-      [translate('ui.current_status'), translate('ui.disabled_a8c3698b')], [translate('ui.type_value'), record.type + " / " + (record.values?.join("、") ?? "—")],
+      [translate('ui.current_status'), translate('ui.disabled_a8c3698b')], [translate('ui.type_value'), record.type + " / " + ((record.values && formatList(record.values)) ?? "—")],
       ["TTL", record.ttl + (' ' + translate('ui.sec'))]];
     if (record.line) fields.push([translate('ui.line'), record.line]);
     return fields;
@@ -21,7 +22,7 @@ export function dnsOperationFields(operation: OperationDetail): DetailField[] {
     const { zone_name, record, target_values, target_ttl } = operation.dns_record_update_intent
     const fields: DetailField[] = [
       [translate('ui.trust_area'), zone_name], [translate('ui.parsing_record_id'), record.name + ' / ' + record.id], [translate('ui.record_type'), record.type],
-      [translate('ui.current_address'), record.values?.join('、') ?? '—'], [translate('ui.destination_address'), target_values.join('、')],
+      [translate('ui.current_address'), (record.values && formatList(record.values)) ?? '—'], [translate('ui.destination_address'), formatList(target_values)],
       [translate('ui.current_ttl'), record.ttl + (' ' + translate('ui.sec'))], [translate('ui.target_ttl'), target_ttl + (' ' + translate('ui.sec'))],
     ]
     if (record.line) fields.push([translate('ui.line'), record.line])

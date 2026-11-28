@@ -1,4 +1,5 @@
 import { translate } from '../../../shared/i18n/runtime'
+import { formatList } from '../../../shared/display/list'
 import { canExecute } from '../../session/project'
 import { openDetail } from '../../../shared/detail/store'
 import { timestamp } from '../../../shared/display/time'
@@ -26,7 +27,7 @@ export default function DNSRecordsPanel({ base, asset, signal }: { base: string;
       ) : null}
       <ul>
         {snapshot.records.map((record) => {
-          const values = record.values?.join('、') || (record.value_count ? record.value_count + (' ' + translate('ui.number_of_values_hidden')) : '')
+          const values = (record.values && formatList(record.values)) || (record.value_count ? record.value_count + (' ' + translate('ui.number_of_values_hidden')) : '')
           const enabled = record.status === 'active' || record.status === 'enable'
           const editable = mayApply && !changed && !error && (enabled || record.status === 'disable') &&
             (record.type === 'A' || record.type === 'AAAA') && Boolean(record.values?.length)

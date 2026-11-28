@@ -75,7 +75,7 @@ export function useWorkspaceNavigation() {
       setCollection({ controller, lifecycle: collection })
     }).catch(() => {
       if (!signal.aborted && sessionSnapshot() === scope) {
-        setWorkspaceNotice(translate('ui.could_not_close_temporary_folder_s'), true)
+        setWorkspaceNotice(translate('ui.workspace_list_load_failed'), true)
       }
     })
   }, [closeCollection, commitFilters])

@@ -1,4 +1,5 @@
 import { translate } from '../../../shared/i18n/runtime'
+import { formatList } from '../../../shared/display/list'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -26,7 +27,7 @@ function BacklogDrawer({ target, signal, account, region }: {
   target: string; signal: AbortSignal; account: string | null; region: string | null
 }) {
   const [refresh, setRefresh] = useState(0)
-  const scope = [account && translate('ui.account_0', account), region && translate('ui.region_0', region)].filter(Boolean).join('，')
+  const scope = formatList([account && translate('ui.account_0', account), region && translate('ui.region_0', region)].filter((label) => label !== null))
   return <>
     <p>{scope || translate('ui.total_project_account_and_geographical_area')}{translate('ui.all_non_final_operations')}</p>
     <BacklogContent key={refresh} target={target} signal={signal} onRefresh={() => setRefresh((value) => value + 1)} />

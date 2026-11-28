@@ -33,5 +33,6 @@
   "ui.the_snapshot_has_been_updated_please_reload": "The snapshot has been updated, please reload.",
   "ui.this_record_is_deleted_after_independent_approval_recreate_the_re": "This record is deleted after independent approval. Recreate the record if you need to restore it later.",
   "ui.ttl_seconds": "TTL (seconds)",
-  "ui.view_parsing_records": "View Parsing Records"
+  "ui.view_parsing_records": "View Parsing Records",
+  "ui.dns_address_with_ttl": "Current addresses: {{0}} · TTL: {{1}} seconds"
 }

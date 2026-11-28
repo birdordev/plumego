@@ -25,10 +25,10 @@ export default function AllocationPage({ base }: { base: string }) {
     <section aria-labelledby="title" aria-busy={result.state === 'loading'}>
       <form className="filters" onSubmit={submit}>
         <label>{translate('ui.cloud_account')}<input name="account" required maxLength={128} /></label>
-        <label>{translate('ui.term')}<input name="period" type="month" required placeholder="YYYY-MM" /></label>
+        <label>{translate('ui.term')}<input name="period" type="month" required placeholder={translate('ui.billing_period_placeholder')} /></label>
         <label>{translate('ui.source_of_bill')}<select name="source">
           <option value="native">{translate('ui.vendor_s_bills')}</option>
-          <option value="focus-1.0">FOCUS 1.0</option>
+          <option value="focus-1.0">{translate('ui.focus_billing_source')}</option>
         </select></label>
         <label>{translate('ui.bill_version')}<input name="revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" maxLength={19} placeholder={translate('ui.current_version')} /></label>
         <label>{translate('ui.scaled_version')}<input name="allocation_revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" maxLength={19} placeholder={translate('ui.current_version')} /></label>

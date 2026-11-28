@@ -53,7 +53,7 @@ export default function ProvisioningForm({ sitePath, host, storageKey, stamp, si
       [translate('ui.site'), host.site], [translate('ui.cebu_host'), host.id], [translate('ui.storage_pool'), host.storage_pool], [translate('ui.shared_pool'), host.shared_storage_pool_id],
     ]} />
     <label>{translate('ui.network')}<select name="network" required>{host.networks.map((network) => <option key={network}>{network}</option>)}</select></label>
-    <label>vCPU<input name="vcpu" type="number" min="1" max="4096" defaultValue="1" required /></label>
+    <label>{translate('ui.virtual_cpu')}<input name="vcpu" type="number" min="1" max="4096" defaultValue="1" required /></label>
     <label>{translate('ui.memory_mib')}<input name="memory_mib" type="number" min="1" max="16777216" defaultValue="1024" required /></label>
     <label>{translate('ui.disk_mib')}<input name="disk_mib" type="number" min="1" max="1099511627776" defaultValue="10240" required /></label>
     <label>{translate('ui.specify_ipv4_optional')}<input name="ipv4" maxLength={15} /></label>

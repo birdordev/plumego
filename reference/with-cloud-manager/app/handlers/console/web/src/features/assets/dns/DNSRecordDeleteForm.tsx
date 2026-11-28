@@ -1,4 +1,5 @@
 import { translate } from '../../../shared/i18n/runtime'
+import { formatList } from '../../../shared/display/list'
 import { OperationForm } from '../../operations/forms/OperationForm'
 import { dnsDeletionInputSchema } from './schema'
 import type { DNSAsset, DNSRecord } from './types'
@@ -7,7 +8,7 @@ type Props = { asset: DNSAsset; base: string; record: DNSRecord; observedAt: str
 
 export function DNSRecordDeleteForm({ asset, base, record, observedAt, stamp }: Props) {
   return <>
-    <p>{[asset.account, asset.name, record.name, record.type, record.line, record.values?.join('、')].filter(Boolean).join(' · ')}</p>
+    <p>{[asset.account, asset.name, record.name, record.type, record.line, record.values && formatList(record.values)].filter(Boolean).join(' · ')}</p>
     <p>{(translate('ui.record_id') + ' ')}{record.id}{(' ' + translate('ui.disabled_cache_time') + ' ')}{record.ttl}{(' ' + translate('ui.sec'))}</p>
     <p>{translate('ui.this_record_is_deleted_after_independent_approval_recreate_the_re')}</p>
     <OperationForm stamp={stamp} target={base + '/dns-zones/record-deletion'} revision={asset.ownership_revision}

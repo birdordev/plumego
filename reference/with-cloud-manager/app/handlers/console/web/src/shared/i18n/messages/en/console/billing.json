@@ -108,5 +108,8 @@
   "ui.vendor_bill_amount": "Vendor bill amount",
   "ui.view_original_currency": "View original currency",
   "ui.waiting_for_full_cost": "Waiting for full cost",
-  "ui.yeah": "Yeah."
+  "ui.yeah": "Yeah.",
+  "ui.billing_currency_placeholder": "e.g. CNY",
+  "ui.billing_period_placeholder": "YYYY-MM",
+  "ui.focus_billing_source": "FOCUS 1.0"
 }

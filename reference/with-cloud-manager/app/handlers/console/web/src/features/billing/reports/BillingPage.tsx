@@ -42,10 +42,10 @@ function AccountBillingPage({ base, filters, commitFilters }: Props) {
     <section aria-labelledby="title">
       <form className="filters" onSubmit={submit}>
         <label>{translate('ui.cloud_account')}<input name="account" required maxLength={128} defaultValue={values.get('account') ?? ''} /></label>
-        <label>{translate('ui.term')}<input name="period" type="month" required placeholder="YYYY-MM" defaultValue={values.get('period') ?? ''} /></label>
+        <label>{translate('ui.term')}<input name="period" type="month" required placeholder={translate('ui.billing_period_placeholder')} defaultValue={values.get('period') ?? ''} /></label>
         <label>{translate('ui.source_of_bill')}<select name="source" defaultValue={values.get('source') ?? 'native'}>
           <option value="native">{translate('ui.vendor_s_bills')}</option>
-          <option value="focus-1.0">FOCUS 1.0</option>
+          <option value="focus-1.0">{translate('ui.focus_billing_source')}</option>
         </select></label>
         <label>{translate('ui.version_5f76b2bf')}<input name="revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" maxLength={19} placeholder={translate('ui.current_version')}
           defaultValue={values.get('revision') ?? ''} /></label>

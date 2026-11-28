@@ -23,12 +23,12 @@ export default function BudgetsPage({ base }: { base: string }) {
     <section aria-labelledby="title" aria-busy={result.state === 'loading'}>
       <form className="filters" onSubmit={submit}>
         <label>{translate('ui.cloud_account')}<input name="account" required maxLength={128} /></label>
-        <label>{translate('ui.term')}<input name="period" type="month" required placeholder="YYYY-MM" /></label>
+        <label>{translate('ui.term')}<input name="period" type="month" required placeholder={translate('ui.billing_period_placeholder')} /></label>
         <label>{translate('ui.source_of_bill')}<select name="source">
           <option value="native">{translate('ui.vendor_s_bills')}</option>
-          <option value="focus-1.0">FOCUS 1.0</option>
+          <option value="focus-1.0">{translate('ui.focus_billing_source')}</option>
         </select></label>
-        <label>{translate('ui.original_currency')}<input name="currency" required maxLength={3} placeholder="CNY" /></label>
+        <label>{translate('ui.original_currency')}<input name="currency" required maxLength={3} placeholder={translate('ui.billing_currency_placeholder')} /></label>
         <label>{translate('ui.cost_calibration')}<select name="basis">
           <option value="billed">{translate('ui.bill_amount')}</option>
           <option value="effective">{translate('ui.amortized_costs')}</option>

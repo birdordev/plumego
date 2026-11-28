@@ -27,6 +27,19 @@ test('rejects inline Chinese text and dynamic keys, keeps protocol keys', () => 
   assert.equal(result.errors.length, 4)
 })
 
+test('requires catalogs for visible JSX copy in any language', () => {
+  const result = consoleMessages(`
+    const example = '{"id":"item"}'
+    const visible = <label>Project <input name="project" placeholder="Enter ID" /></label>
+    const help = <p title={('Options')}>{'Beschreibung'}</p>
+    const localized = <button type="button" aria-label={translate('ui.open')}>{translate('ui.open')}</button>
+    const data = <input name="policy" placeholder={example} aria-describedby="policy-help" />
+    const noText = <img alt="" src="/logo.svg" />
+  `, 'feature.tsx')
+  assert.equal(result.errors.length, 4)
+  assert.deepEqual([...result.messages], [['ui.open', 0]])
+})
+
 test('matches any catalog language by BCP 47 tag, script and preference order', () => {
   const supported = ['zh-CN', 'zh-TW', 'en', 'fr', 'pt-PT', 'pt-BR']
   const select = (...preferences) => resolveLocale(preferences, supported, 'zh-CN')

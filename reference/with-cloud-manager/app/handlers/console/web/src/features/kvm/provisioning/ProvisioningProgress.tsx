@@ -76,7 +76,7 @@ function PlacementProgress({ draft, placement, storageKey, sitePath, stamp, sign
   }
 
   if (result.state !== 'ready') return <>
-    <p role="status">{result.state === 'error' ? translate('ui.could_not_close_temporary_folder_s_8dc4e308') : translate('ui.checking_original_presets_and_creating_returns')}</p>
+    <p role="status">{result.state === 'error' ? translate('ui.reservation_status_load_failed') : translate('ui.checking_original_presets_and_creating_returns')}</p>
     <button type="button" onClick={refresh}>{translate('ui.refresh_application_status')}</button>
   </>
   const { placement: held, vm_id: vm } = result.data

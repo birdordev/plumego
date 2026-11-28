@@ -108,5 +108,8 @@
   "ui.vendor_bill_amount": "厂商账单金额",
   "ui.view_original_currency": "查看原币种",
   "ui.waiting_for_full_cost": "等待完整费用",
-  "ui.yeah": "有"
+  "ui.yeah": "有",
+  "ui.billing_currency_placeholder": "示例：CNY",
+  "ui.billing_period_placeholder": "YYYY-MM",
+  "ui.focus_billing_source": "FOCUS 1.0"
 }

@@ -84,25 +84,11 @@ func (s Store) ReadProjectSummary(ctx context.Context, token string, q ProjectSu
 		return ProjectSummary{}, ErrInvalid
 	}
 	result := ProjectSummary{From: q.From, Through: q.Through, Source: q.Source, Currency: q.Currency, Provider: q.Provider}
-	afterPeriod, afterAccount, _ := strings.Cut(q.After, "/")
-	if afterPeriod != "" {
-		afterPeriod += "-01"
-	}
 	err := dbutil.WithTransaction(ctx, s.db, readOnly(), func(tx *sql.Tx) error {
 		if _, err := authorizeBilling(ctx, tx, token, Key{Tenant: q.Tenant, Project: q.Project}); err != nil {
 			return err
 		}
-		var months, accounts []byte
-		err := tx.QueryRowContext(ctx, migrations.ProjectSummary(), q.Tenant, q.Project, q.From+"-01", q.Through+"-01",
-			q.Source, q.Currency, q.Provider, afterPeriod, afterAccount, q.MissingOnly, q.Limit+1).
-			Scan(&result.AsOf, &months, &accounts)
-		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal(months, &result.Months); err != nil {
-			return err
-		}
-		return json.Unmarshal(accounts, &result.Accounts)
+		return readProjectBillingSnapshot(ctx, tx, q, &result)
 	})
 	if err != nil {
 		return ProjectSummary{}, err
@@ -113,4 +99,22 @@ func (s Store) ReadProjectSummary(ctx context.Context, token string, q ProjectSu
 		result.Next = last.Period + "/" + last.Account
 	}
 	return result, nil
+}
+
+func readProjectBillingSnapshot(ctx context.Context, tx *sql.Tx, q ProjectSummaryQuery, result *ProjectSummary) error {
+	afterPeriod, afterAccount, _ := strings.Cut(q.After, "/")
+	if afterPeriod != "" {
+		afterPeriod += "-01"
+	}
+	var months, accounts []byte
+	err := tx.QueryRowContext(ctx, migrations.ProjectSummary(), q.Tenant, q.Project, q.From+"-01", q.Through+"-01",
+		q.Source, q.Currency, q.Provider, afterPeriod, afterAccount, q.MissingOnly, q.Limit+1).
+		Scan(&result.AsOf, &months, &accounts)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(months, &result.Months); err != nil {
+		return err
+	}
+	return json.Unmarshal(accounts, &result.Accounts)
 }

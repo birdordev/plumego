@@ -1,6 +1,8 @@
 package cmdb
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 
@@ -28,8 +30,23 @@ type Project struct {
 
 type Manifest struct {
 	Project
-	SchemaVersion int       `json:"schema_version"`
-	CapturedAt    time.Time `json:"captured_at"`
+	SchemaVersion int             `json:"schema_version"`
+	CapturedAt    time.Time       `json:"captured_at"`
+	Mirror        *MirrorBaseline `json:"mirror,omitempty"`
+}
+
+type MirrorBaseline struct {
+	Source               string `json:"source_url"`
+	Generation           int64  `json:"generation,string"`
+	SourceSnapshotSHA256 string `json:"source_snapshot_sha256"`
+}
+
+func validDigest(text string) bool {
+	if len(text) != sha256.Size*2 {
+		return false
+	}
+	decoded, err := hex.DecodeString(text)
+	return err == nil && hex.EncodeToString(decoded) == text
 }
 
 type Summary struct {

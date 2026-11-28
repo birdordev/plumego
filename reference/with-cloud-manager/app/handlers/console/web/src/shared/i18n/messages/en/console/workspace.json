@@ -14,7 +14,7 @@
   "ui.collapse_sidebar": "Collapse Sidebar",
   "ui.copy_page_link": "Copy Page Link",
   "ui.cost_summary": "Cost summary",
-  "ui.could_not_close_temporary_folder_s": "Could not close temporary folder: %s",
+  "ui.workspace_list_load_failed": "Could not load the list. Refresh the page and try again.",
   "ui.could_not_load_a_batch_operation_please_refresh_and_try_again": "Could not load a batch operation. Please refresh and try again.",
   "ui.could_not_load_the_page_refresh_to_try_again": "Could not load the page. Refresh to try again.",
   "ui.current_project": "Current project",

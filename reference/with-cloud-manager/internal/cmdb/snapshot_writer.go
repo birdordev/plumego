@@ -24,9 +24,13 @@ func NewSnapshotWriter(output io.Writer, project Project) *SnapshotWriter {
 }
 
 func (s *SnapshotWriter) Start(capturedAt time.Time) error {
-	return s.write(record{Type: "manifest", Manifest: &Manifest{
+	return s.start(Manifest{
 		Project: s.project, SchemaVersion: SchemaVersion, CapturedAt: capturedAt.UTC(),
-	}}, true)
+	})
+}
+
+func (s *SnapshotWriter) start(manifest Manifest) error {
+	return s.write(record{Type: "manifest", Manifest: &manifest}, true)
 }
 
 func (s *SnapshotWriter) Asset(asset inventory.CMDBAsset) error {

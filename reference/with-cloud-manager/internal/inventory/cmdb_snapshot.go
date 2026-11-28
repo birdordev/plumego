@@ -45,11 +45,19 @@ func (s Store) StreamCMDB(ctx context.Context, token string, scope identity.Scop
 	}
 	q := Query{Tenant: scope.Tenant, Project: scope.Project}
 	var viewer cmdbViewer
-	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	var visibility string
+	opts := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
+	err := dbutil.WithTransaction(ctx, s.db, opts, func(tx *sql.Tx) error {
 		var err error
 		viewer, err = readCMDBViewer(ctx, tx, token, scope)
 		if err != nil {
 			return err
+		}
+		if write != nil {
+			visibility, err = readCMDBVisibilityRevision(ctx, tx, scope.Tenant)
+			if err != nil {
+				return err
+			}
 		}
 		var captured time.Time
 		if err := tx.QueryRowContext(ctx, "SELECT transaction_timestamp()").Scan(&captured); err != nil {
@@ -81,12 +89,24 @@ func (s Store) StreamCMDB(ctx context.Context, token string, scope identity.Scop
 	if err != nil || write == nil {
 		return err
 	}
-	// After the read transaction ends, re-check with current permissions and refuse to write the completion trailer for a read whose access was revoked.
-	current, err := readCMDBViewer(ctx, s.db, token, scope)
-	if err == nil && current != viewer {
-		return identity.ErrForbidden
-	}
-	return err
+	// Re-verify membership and asset visibility within the same new snapshot before the completion frame is written.
+	return dbutil.WithTransaction(ctx, s.db, opts, func(tx *sql.Tx) error {
+		current, err := readCMDBViewer(ctx, tx, token, scope)
+		if err != nil {
+			return err
+		}
+		revision, err := readCMDBVisibilityRevision(ctx, tx, scope.Tenant)
+		if err == nil && (viewer != current || visibility != revision) {
+			return identity.ErrForbidden
+		}
+		return err
+	})
+}
+
+func readCMDBVisibilityRevision(ctx context.Context, tx *sql.Tx, tenant string) (string, error) {
+	var revision string
+	err := tx.QueryRowContext(ctx, "SELECT COALESCE(sum(revision),0)::text FROM cmp_cmdb_visibility_revisions WHERE tenant_id=$1", tenant).Scan(&revision)
+	return revision, err
 }
 
 func readCMDBViewer(ctx context.Context, db identity.Querier, token string, scope identity.Scope) (cmdbViewer, error) {

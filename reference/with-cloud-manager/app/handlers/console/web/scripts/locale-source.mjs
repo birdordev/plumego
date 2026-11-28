@@ -1,11 +1,26 @@
 import ts from 'typescript'
 
 const han = /\p{Script=Han}/u
+const letter = /\p{L}/u
+const textAttributes = new Set([
+  'alt', 'aria-description', 'aria-label', 'aria-roledescription', 'aria-valuetext', 'caption',
+  'description', 'emptyText', 'heading', 'help', 'hint', 'label', 'message', 'placeholder', 'title',
+])
 
 function isNamedLiteral(node) {
   const parent = node.parent
   return parent.name === node || parent.moduleSpecifier === node || ts.isLiteralTypeNode(parent) ||
     ts.isComputedPropertyName(parent) || (ts.isElementAccessExpression(parent) && parent.argumentExpression === node)
+}
+
+function isInlineJsxCopy(node) {
+  if (ts.isJsxText(node)) return letter.test(node.text)
+  if (!ts.isStringLiteralLike(node) || !letter.test(node.text)) return false
+
+  let parent = node.parent
+  while (ts.isParenthesizedExpression(parent) || ts.isJsxExpression(parent)) parent = parent.parent
+  if (ts.isJsxAttribute(parent)) return textAttributes.has(parent.name.getText())
+  return ts.isJsxElement(parent) || ts.isJsxFragment(parent)
 }
 
 export function consoleMessages(source, file) {
@@ -21,15 +36,15 @@ export function consoleMessages(source, file) {
       const key = node.arguments[0]
       if (key && ts.isStringLiteral(key)) {
         const arity = node.arguments.length - 1
-        if (messages.has(key.text) && messages.get(key.text) !== arity) report(node, '同一翻译键的插值数量必须一致')
+        if (messages.has(key.text) && messages.get(key.text) !== arity) report(node, 'same translation key must have consistent interpolation counts')
         messages.set(key.text, arity)
       } else {
-        report(node, '翻译键必须是显式字符串')
+        report(node, 'translation key must be an explicit string literal')
       }
     }
-    if ((ts.isJsxText(node) || ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) &&
-      han.test(node.text) && !isNamedLiteral(node)) {
-      report(node, '界面文案须放入语言资源文件')
+    if (isInlineJsxCopy(node) || ((ts.isJsxText(node) || ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) &&
+      han.test(node.text) && !isNamedLiteral(node))) {
+      report(node, 'UI text must go into a language resource file')
     }
     ts.forEachChild(node, visit)
   }

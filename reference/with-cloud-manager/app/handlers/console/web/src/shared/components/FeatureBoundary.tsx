@@ -10,7 +10,7 @@ export class FeatureBoundary extends Component<{ children: ReactNode; message?: 
 
   render() {
     if (this.state.failed) {
-      return <p role="alert">{this.props.message ?? translate('ui.could_not_close_temporary_folder_s_b13760f4')}</p>
+      return <p role="alert">{this.props.message ?? translate('ui.detail_view_load_failed')}</p>
     }
     return this.props.children
   }

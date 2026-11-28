@@ -1965,9 +1965,9 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 
 控制台支持简体中文、繁体中文和英文。登录页及工作区可切换语言。首次访问按浏览器语言匹配，无法匹配时使用默认语言。选择会记录到当前浏览器，切换时保留当前项目和页面链接。
 
-语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 仅指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理标题、语言名和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈，共用文案放在 `common.json`。组件统一使用 `translate('ui.message_key', value)`，翻译中的 `{{0}}` 对应首个插值参数。日期和数字使用当前语言的 `Intl` 格式。
+语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 仅指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理站点标题、品牌名称、语言名称和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈，共用文案放在 `common.json`。组件通过 `translate(key, value)` 读取文案，翻译中的 `{{0}}` 对应首个插值参数。日期、数字和界面列表使用当前语言的 `Intl` 格式。
 
-新增语言时，按默认语言的目录结构建立 `messages/<locale>/` 并翻译文案，例如法语使用 `messages/fr/`。目录名须使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。运行 `npm run check` 核对语言标签、业务文件、翻译键和插值，再运行 `npm run build`。Vite 自动生成启动页和语言选项，默认语言排在首位，其余按语言标签排序。浏览器按当前语言加载页面词库，匹配时尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。新增目录后重启正在运行的 Vite 开发服务器。可在前端目录运行 `node scripts/check-locales.mjs --list` 查看业务消息键及插值参数数量。
+新增语言时，只需按默认语言的目录结构建立 `messages/<locale>/` 并翻译文案，例如法语使用 `messages/fr/`。目录名须使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。运行 `npm run check` 核对语言标签、业务文件、翻译键和插值。检查也会定位直接写在 JSX 文本、标题、占位符和无障碍标签里的文案。`npm run build` 自动生成启动页和语言选项，默认语言排在首位，其余按语言标签排序。浏览器按当前语言加载页面词库，匹配时尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。新增目录后重启正在运行的 Vite 开发服务器。可在前端目录运行 `node scripts/check-locales.mjs --list` 查看业务消息键及插值参数数量。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -2084,6 +2084,12 @@ cloud-manager billing-verify-close approved-close.json > close-evidence.json
 ```
 
 命令使用 `CLOUD_MANAGER_DATABASE_URL`，只读重放该版本的原始分卷并核对明细和汇总。该版本须仍为当前版本，厂商和归档摘要须与批准值一致。账单金额必填，摊销金额可按币种选填。指定摊销金额时，缺失摊销与金额不同都会失败。多出或缺少币种也会失败。按原币种比较十进制金额，保留退款负号和最多 12 位小数。报告保留控制值、观测值、批准文件 SHA-256 和差异，只有全部通过时才以零退出。账单追加新版本后需重新批准并核验。
+
+项目月结使用 `billing-verify-project-close`。批准文件的顶层保留 `version`、`tenant`、`project`、`period` 和 `source`，将单账号清单的 `account`、`provider`、`revision`、`report_sha256` 和 `totals` 放入 `accounts` 数组，每账号一项。命令按费用汇总的口径核对同一项目内已校验、当前可读的腾讯云、阿里云和华为云归属账号。在一个 PostgreSQL 只读快照内核对账号覆盖、所选来源的当前版本并逐一重放。报告记录快照时间、各账号当前版本和差异。漏报、多报、缺少该来源的账单、版本变化或任一对账失败都会返回非零状态。支持最多 64 个归属账号。
+
+```sh
+cloud-manager billing-verify-project-close approved-project-close.json > project-close-evidence.json
+```
 
 ### 项目费用汇总
 
@@ -2325,11 +2331,42 @@ go run ./cmd/cloud-manager cmdb-status TENANT PROJECT
 
 `cmdb-sync` 可以作为调度器中的单次任务运行。每次从 `GET /v1/tenants/{tenant}/projects/{project}/governance/cmdb-snapshot` 读取当前项目的完整清单。接口只接受服务凭据，每个 API 副本最多同时读取两个快照，读取预算为 25 秒。繁忙时返回 429 和 `Retry-After`。CLI 单次运行的预算为 45 秒。
 
-响应媒体类型为 `application/x-ndjson`。首行 `manifest` 含租户、项目、`schema_version=1` 和数据库快照时间。之后每行 `asset` 含资产稳定坐标、厂商、名称、状态、归属版本及项目可见的拓扑边。凭据、网络地址和原始标签留在来源系统。末行 `complete` 含资产条数和此前所有行原始字节的 SHA-256，哈希包含每行的换行符。单次快照上限为 25 万条资产、256 MiB，每行上限为 256 KiB。服务在写末行前复核服务凭据和成员代次。HTTP 200 后断开或缺少完整末行时，接收端丢弃该轮快照。
+响应媒体类型为 `application/x-ndjson`。首行 `manifest` 含租户、项目、`schema_version=1` 和数据库快照时间。之后每行 `asset` 含资产稳定坐标、厂商、名称、状态、归属版本及项目可见的拓扑边。凭据、网络地址和原始标签留在来源系统。末行 `complete` 含资产条数和此前所有行原始字节的 SHA-256，哈希包含每行的换行符。单次快照上限为 25 万条资产、256 MiB，每行上限为 256 KiB。服务在写末行前于同一新快照复核服务凭据、成员代次和租户资产可见范围。读取期间提交的账号变更、共享撤销或资产归属调整会使该轮快照缺少末行，接收端保留上次发布。其他租户的变更不影响该轮。升级来源库时先应用迁移 `0199_cmdb_visibility_revision`。
 
 镜像以来源 URL、租户、项目隔离，资产以账号、地域、类型和资产 ID 去重。接收端校验边界、条数和哈希，再在同一事务中更新变化行、移除已不可见或确认移除的行，并保存发布回执。`missing_candidate` 继续在镜像中保留。截断、校验失败、超时、来源授权失败和发布事务失败时，最近一次已发布数据仍可用。旧领取代次或早于当前发布的来源快照无法覆盖已有版本。
 
+可以先预览待移除的镜像资产。预览校验完整来源快照，报告当前发布代次、移除总数、最多 50 条资产坐标样本及覆盖全部待移除坐标的 `removal_fingerprint`，不领取发布代次。自动同步可用 `--max-removals` 限制本次允许的移除数，`0` 表示只允许新增和更新。需要核对已审核的移除集合时，把预览中的指纹传给 `--approve-removals`。
+
+```sh
+cloud-manager cmdb-preview TENANT PROJECT > removal-preview.json
+cloud-manager cmdb-sync TENANT PROJECT --max-removals 0
+cloud-manager cmdb-sync TENANT PROJECT --approve-removals "$CMDB_APPROVED_REMOVALS"
+```
+
+指纹绑定来源 URL、租户、项目和镜像发布代次，也绑定待移除的具体坐标。重新拉取快照时，仅采集时间变化仍可命中已有批准；镜像换代或同数量的移除对象被替换则须重新预览。同步锁定镜像后复核门槛，拒绝时保留已有资产和发布回执。保护选项可单独使用或叠加。
+
 消费端从 `cmp_cmdb_assets` 按 `source_url`、`tenant_id` 和 `project_id` 读取 JSONB 资产投影，也可以读取 `cmdb-status` 返回的发布代次、来源时间、变更和移除数。镜像库由接收端管理，消费进程应使用与其来源、租户和项目范围对应的数据库授权。更换来源 URL 建立新的镜像范围，现有镜像可继续追溯。
+
+#### 按发布代次读取 CMDB 变更
+
+镜像库执行 `cmdb-migrate` 后，可在每次同步时指定 `--retain-change-generations`，范围为 1 至 32。镜像资产、变更记录、发布回执和过期清理在同一事务完成。保留数量按实际记录过变更的发布代次计算，空变更发布也占一个代次。旧版或未启用保留的发布没有变更记录。
+
+```sh
+cloud-manager cmdb-sync TENANT PROJECT --retain-change-generations 12
+cloud-manager cmdb-changes TENANT PROJECT LAST_APPLIED_GENERATION --limit 50
+cloud-manager cmdb-changes TENANT PROJECT LAST_APPLIED_GENERATION --after-change LAST_SEQUENCE
+```
+
+每页只读取检查点之后最近一个已提交的发布。新增和更新使用 `upsert`，附带该代次的资产投影；移除使用 `remove`，只带资产坐标。分页时保持 `LAST_APPLIED_GENERATION`，将返回的 `next_after_change` 作为下一页的 `LAST_SEQUENCE`。消费者完成整批变更后才把 `publication.generation` 保存为新检查点。没有下一批时返回空列表和省略的 `publication`。读取命令直接访问镜像库，来源 URL 仍用于选择镜像范围。
+
+首次建立基线或遇到断档时，可从当前镜像导出完整资产。导出在同一只读快照中读取发布代次、回执和资产。输出是 NDJSON，`manifest.mirror` 带来源 URL、发布代次和来源快照摘要。末行 `complete` 对本次导出的原始字节进行完整性校验。
+
+```sh
+cloud-manager cmdb-export TENANT PROJECT > baseline.ndjson
+cloud-manager cmdb-verify-export TENANT PROJECT baseline.ndjson
+```
+
+离线校验使用 `CLOUD_MANAGER_API_URL` 核对来源，并检查租户、项目、唯一资产坐标、记录数和摘要，无需连接数据库。完整应用通过校验的基线后，使用 `manifest.mirror.generation` 作为 `cmdb-changes` 的起始检查点。尚无任何发布的镜像可从代次 `0` 开始。下一批记录已过期或从未捕获时，消费端须放弃尚未完整应用的那一批并重建基线。镜像中的历史发布回执仍可用。
 
 ### 项目审计与导出
 

@@ -14,7 +14,7 @@
   "ui.collapse_sidebar": "摺疊側邊欄",
   "ui.copy_page_link": "複製頁面連結",
   "ui.cost_summary": "費用匯總",
-  "ui.could_not_close_temporary_folder_s": "無法載入列表，請重新整理後重試。",
+  "ui.workspace_list_load_failed": "無法載入列表，請重新整理後重試。",
   "ui.could_not_load_a_batch_operation_please_refresh_and_try_again": "無法載入批次操作，請重新整理後重試。",
   "ui.could_not_load_the_page_refresh_to_try_again": "無法載入頁面，請重新整理後重試。",
   "ui.current_project": "當前專案",

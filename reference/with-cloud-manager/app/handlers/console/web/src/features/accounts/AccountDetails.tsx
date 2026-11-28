@@ -53,12 +53,13 @@ function AccountWorkspace({ account, ...props }: Props & { account: Account }) {
   }
   if (account.provider === 'redfish' && account.mode === 'read_only') options.push('enable-bare-metal-power')
   if (account.provider === 'redfish' && account.mode === 'write_enabled') options.push('disable-bare-metal-power')
+  const verificationCommand = 'cloud-manager ' + command + ' TENANT ACCOUNT'
   return <>
     <DetailFields fields={[
       [translate('ui.account'), account.id], [translate('ui.provider'), providerName(account.provider)], [translate('ui.status'), modes[account.mode]], [translate('ui.owning_project'), account.project],
       [translate('ui.version_5f76b2bf'), account.revision],
     ]} />
-    {account.mode === 'pending' && command && <p>{(translate('ui.run_at_the_management_end') + ' ')}<code>cloud-manager {command} TENANT ACCOUNT</code>{(' ' + translate('ui.verify_finish_and_refresh_here'))}</p>}
+    {account.mode === 'pending' && command && <p>{(translate('ui.run_at_the_management_end') + ' ')}<code>{verificationCommand}</code>{(' ' + translate('ui.verify_finish_and_refresh_here'))}</p>}
     <div className="row-actions">
       <button type="button" onClick={props.refresh}>{translate('ui.refresh_cloud_account')}</button>
       {priorityClouds.has(account.provider) && <>

@@ -4,7 +4,7 @@
   "ui.check_the_capacity_network_and_ipv4_address": "请检查容量、网络和 IPv4 地址。",
   "ui.checking_original_presets_and_creating_returns": "正在核对原预留和创建回执…",
   "ui.configure_kvm_virtual_machine": "配置 KVM 虚拟机",
-  "ui.could_not_close_temporary_folder_s_8dc4e308": "无法读取预留状态，请刷新后继续。",
+  "ui.reservation_status_load_failed": "无法读取预留状态，请刷新后继续。",
   "ui.creation_applications_pending_for_the_current_project_please_reop": "当前项目已有待处理的创建申请。请重新打开创建入口。",
   "ui.distribution_ipv4": "分配 IPv4",
   "ui.kvm_virtual_machine_create_save": "KVM 虚拟机创建与预留",
@@ -37,5 +37,6 @@
   "ui.the_reservation_expires_after_five_minutes_once_reserved_either_s": "预留有效期为 5 分钟。预留后可提交创建审批或释放容量。",
   "ui.there_is_an_error_in_the_format_of_the_kvm_application_saved": "保存的 KVM 申请格式有误。",
   "ui.there_is_no_room_for_submission_of_the_reserved_host": "暂无可提交预留的宿主机。",
-  "ui.virtual_machine_id": "虚拟机 ID"
+  "ui.virtual_machine_id": "虚拟机 ID",
+  "ui.virtual_cpu": "虚拟 CPU"
 }

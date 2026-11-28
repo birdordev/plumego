@@ -1,4 +1,4 @@
-# 首发采购与验收范围，发布由实际厂商证据授权。
+# Initial-release procurement and acceptance scope; go-live is authorized by actual vendor evidence.
 platform:
   tenant-organizations: tenant-scoped-hierarchy-and-project-placement-with-revision-and-transactional-audit
   priority-cloud-database-backups: credential-fenced-instance-snapshot-with-scope-and-pagination-evidence
@@ -13,6 +13,7 @@ platform:
   priority-cloud-instance-retirement: independently-approved-system-disk-bound-single-dispatch-and-two-evidence-rounds
   project-billing-summary: owner-scoped-original-currency-monthly-coverage-with-exact-source-revisions
   billing-close-verification: approved-current-archive-replay-and-exact-billed-and-effective-controls-per-currency
+  project-billing-close-verification: project-account-coverage-and-current-archive-replay-in-one-postgresql-snapshot
   project-billing-budgets: versioned-account-selection-complete-currency-coverage-and-transactional-project-alerts
   billing-pull-month-window: offset-based-calendar-rollover-with-per-period-leases-and-late-restatements
   priority-cloud-billing-read-budgets: shared-head-get-admission-with-lease-and-profile-generation-fences
@@ -130,7 +131,11 @@ platform:
   change-ticket-dispatch: current-receipt-and-verifier-required-before-send-and-aws-create-replay
   change-ticket-target-environment: pending-itsm-integration
   cmdb-source: project-scoped-inventory-and-topology-snapshot-v1
+  cmdb-stream-authorization: transactional-account-visibility-revision-and-final-member-recheck
   cmdb-mirror: postgresql-atomic-reconciliation-and-versioned-receipts
+  cmdb-incremental-consumption: optional-bounded-committed-generation-history-with-read-checkpoints-and-gap-detection
+  cmdb-consumer-baseline: generation-bound-mirror-export-with-offline-integrity-and-scope-verification
+  cmdb-removal-approval: full-snapshot-preview-with-budget-and-generation-bound-exact-removal-fingerprint
   cmdb-recovery: validated-sha256-stream-with-capture-and-generation-fences
   cmdb-target-environment: pending-target-system-mapping-and-capacity
 providers:

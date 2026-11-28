@@ -33,5 +33,6 @@
   "ui.the_snapshot_has_been_updated_please_reload": "快照已更新，請重新載入。",
   "ui.this_record_is_deleted_after_independent_approval_recreate_the_re": "獨立審批透過後刪除此記錄。刪除後如需恢復，應重新建立記錄。",
   "ui.ttl_seconds": "TTL（秒）",
-  "ui.view_parsing_records": "檢視解析記錄"
+  "ui.view_parsing_records": "檢視解析記錄",
+  "ui.dns_address_with_ttl": "目前位址 {{0}} · TTL {{1}} 秒"
 }

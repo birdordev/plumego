@@ -7,7 +7,7 @@ import (
 	"regexp"
 )
 
-// 单个报表最多汇总 250,000 行，每行金额允许 26 位整数。
+// A single report aggregates at most 250,000 rows; each amount allows a 26-digit integer part.
 var closeAmountFormat = regexp.MustCompile(`^[+-]?[0-9]{1,32}(\.[0-9]{1,12})?$`)
 
 type CloseManifest struct {
@@ -48,7 +48,7 @@ type CloseCurrency struct {
 
 func (m CloseManifest) valid() bool {
 	digest, err := hex.DecodeString(m.ReportSHA256)
-	if m.Version != 1 || m.Revision < 1 || focusProvider(m.Provider) == "" || err != nil || len(digest) != sha256.Size ||
+	if !m.key().Valid() || m.Version != 1 || m.Revision < 1 || focusProvider(m.Provider) == "" || err != nil || len(digest) != sha256.Size ||
 		hex.EncodeToString(digest) != m.ReportSHA256 || len(m.Totals) == 0 || len(m.Totals) > 64 {
 		return false
 	}
@@ -63,17 +63,24 @@ func (m CloseManifest) valid() bool {
 	return true
 }
 
+func (m CloseManifest) key() Key {
+	return Key{Tenant: m.Tenant, Project: m.Project, Account: m.Account, Period: m.Period, Source: m.Source}
+}
+
 func (s Store) VerifyClose(ctx context.Context, m CloseManifest) (CloseReport, error) {
-	key := Key{Tenant: m.Tenant, Project: m.Project, Account: m.Account, Period: m.Period, Source: m.Source}
-	if !key.Valid() || !m.valid() {
+	if !m.valid() {
 		return CloseReport{}, ErrInvalid
 	}
-	archived, err := s.Verify(ctx, key, m.Revision)
+	archived, err := s.Verify(ctx, m.key(), m.Revision)
 	if err != nil {
 		return CloseReport{}, err
 	}
+	return compareApprovedClose(m, archived), nil
+}
+
+func compareApprovedClose(m CloseManifest, archived Report) CloseReport {
 	result := CloseReport{Approved: m, ReportSHA256: archived.Digest, Current: archived.Current, Rows: archived.Rows,
-		Issues: []string{}, Currencies: make([]CloseCurrency, 0, len(m.Totals)), Passed: true}
+		Issues: []string{}, Currencies: make([]CloseCurrency, 0, len(m.Totals))}
 	if !archived.Current {
 		result.Issues = append(result.Issues, "report_superseded")
 	}
@@ -102,7 +109,7 @@ func (s Store) VerifyClose(ctx context.Context, m CloseManifest) (CloseReport, e
 			result.Passed = false
 		}
 	}
-	return result, nil
+	return result
 }
 
 func verifyCloseCurrency(expected CloseControl, actual Total, present bool) CloseCurrency {

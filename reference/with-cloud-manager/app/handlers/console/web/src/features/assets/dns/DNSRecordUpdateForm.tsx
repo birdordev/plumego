@@ -1,4 +1,5 @@
 import { translate } from '../../../shared/i18n/runtime'
+import { formatList } from '../../../shared/display/list'
 import { OperationForm } from '../../operations/forms/OperationForm'
 import { dnsUpdateInputSchema } from './schema'
 import type { DNSAsset, DNSRecord } from './types'
@@ -21,7 +22,7 @@ export function DNSRecordUpdateForm({ base, asset, record, observedAt, stamp }: 
       return input.data
     }}>
     <p>{record.name} · {record.type}{(' ' + translate('ui.need_for_independent_approval'))}</p>
-    <p>{(translate('ui.current_address') + ' ')}{existing.join('、')} · TTL {record.ttl}{(' ' + translate('ui.sec'))}</p>
+    <p>{translate('ui.dns_address_with_ttl', formatList(existing), record.ttl)}</p>
     {multiple
       ? <label>{translate('ui.target_ip_address_one_per_line')}<textarea name="values" rows={3} defaultValue={existing.join('\n')} required /></label>
       : <label>{translate('ui.target_ip_address')}<input name="values" defaultValue={existing[0]} maxLength={45} required /></label>}

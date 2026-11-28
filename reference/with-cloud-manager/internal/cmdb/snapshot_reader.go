@@ -15,6 +15,12 @@ import (
 )
 
 func readSnapshot(input io.Reader, project Project, visit func(inventory.CMDBAsset, int) error) (Manifest, Summary, error) {
+	return readSnapshotEnvelope(input, project, func(m Manifest) bool { return m.Mirror == nil }, visit)
+}
+
+func readSnapshotEnvelope(input io.Reader, project Project, validManifest func(Manifest) bool,
+	visit func(inventory.CMDBAsset, int) error,
+) (Manifest, Summary, error) {
 	reader := bufio.NewReaderSize(input, maxLineBytes)
 	size := 0
 	line, first, err := snapshotLine(reader, &size)
@@ -22,7 +28,8 @@ func readSnapshot(input io.Reader, project Project, visit func(inventory.CMDBAss
 		return Manifest{}, Summary{}, err
 	}
 	if first.Type != "manifest" || first.Manifest == nil || first.Asset != nil || first.Summary != nil ||
-		first.Manifest.SchemaVersion != SchemaVersion || first.Manifest.Project != project || first.Manifest.CapturedAt.IsZero() {
+		first.Manifest.SchemaVersion != SchemaVersion || first.Manifest.Project != project ||
+		first.Manifest.CapturedAt.IsZero() || !validManifest(*first.Manifest) {
 		return Manifest{}, Summary{}, ErrInvalidSnapshot
 	}
 	digest := sha256.New()

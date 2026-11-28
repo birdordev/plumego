@@ -47,44 +47,49 @@ func (s Store) Verify(ctx context.Context, key Key, revision int64) (Report, err
 	}
 	var result Report
 	err := dbutil.WithTransaction(ctx, s.db, readOnly(), func(tx *sql.Tx) error {
-		bound, err := accountBinding(ctx, tx, key, false)
-		if err != nil {
-			return err
-		}
-		entry, err := findReport(ctx, tx, key, revision)
-		if err != nil {
-			return err
-		}
-		report, err := loadReport(ctx, tx, entry)
-		if err != nil {
-			return err
-		}
-		var manifest Manifest
-		if err := json.Unmarshal(entry.manifest, &manifest); err != nil || manifest.validate(key.Source) != nil ||
-			manifest.Provider != bound.provider || report.Provider != bound.provider {
-			return ErrCorrupt
-		}
-		raw, err := readRawParts(ctx, tx, entry.id, report.Parts)
-		if err != nil {
-			return err
-		}
-		prepared, err := prepareReport(ctx, key, manifest, bound.remote, raw)
-		if err != nil {
-			if errors.Is(err, ErrInvalid) {
-				return ErrCorrupt
-			}
-			return err
-		}
-		if prepared.digest != report.Digest || prepared.rows != report.Rows {
-			return ErrCorrupt
-		}
-		if err := verifyProjection(ctx, tx, entry.id, prepared, report.Parts); err != nil {
-			return err
-		}
-		result = report
-		return nil
+		var err error
+		result, err = verifyArchivedReport(ctx, tx, key, revision)
+		return err
 	})
 	return result, err
+}
+
+func verifyArchivedReport(ctx context.Context, tx *sql.Tx, key Key, revision int64) (Report, error) {
+	bound, err := accountBinding(ctx, tx, key, false)
+	if err != nil {
+		return Report{}, err
+	}
+	entry, err := findReport(ctx, tx, key, revision)
+	if err != nil {
+		return Report{}, err
+	}
+	report, err := loadReport(ctx, tx, entry)
+	if err != nil {
+		return Report{}, err
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(entry.manifest, &manifest); err != nil || manifest.validate(key.Source) != nil ||
+		manifest.Provider != bound.provider || report.Provider != bound.provider {
+		return Report{}, ErrCorrupt
+	}
+	raw, err := readRawParts(ctx, tx, entry.id, report.Parts)
+	if err != nil {
+		return Report{}, err
+	}
+	prepared, err := prepareReport(ctx, key, manifest, bound.remote, raw)
+	if err != nil {
+		if errors.Is(err, ErrInvalid) {
+			return Report{}, ErrCorrupt
+		}
+		return Report{}, err
+	}
+	if prepared.digest != report.Digest || prepared.rows != report.Rows {
+		return Report{}, ErrCorrupt
+	}
+	if err := verifyProjection(ctx, tx, entry.id, prepared, report.Parts); err != nil {
+		return Report{}, err
+	}
+	return report, nil
 }
 
 func readRawParts(ctx context.Context, tx *sql.Tx, id string, parts []Part) ([][]byte, error) {

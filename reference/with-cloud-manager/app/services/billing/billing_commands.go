@@ -14,12 +14,12 @@ import (
 	"with-cloud-manager/internal/identity"
 )
 
-const billingStorageUsage = "usage: cloud-manager billing-import TENANT PROJECT ACCOUNT PERIOD SOURCE EXPECTED_REVISION MANIFEST CSV... | billing-replay TENANT PROJECT ACCOUNT PERIOD SOURCE REVISION | billing-source TENANT PROJECT ACCOUNT PERIOD SOURCE REVISION PART | billing-verify-close MANIFEST"
+const billingStorageUsage = "usage: cloud-manager billing-import TENANT PROJECT ACCOUNT PERIOD SOURCE EXPECTED_REVISION MANIFEST CSV... | billing-replay TENANT PROJECT ACCOUNT PERIOD SOURCE REVISION | billing-source TENANT PROJECT ACCOUNT PERIOD SOURCE REVISION PART | billing-verify-close MANIFEST | billing-verify-project-close MANIFEST"
 
 func RunBillingStorageCommand(ctx context.Context, db *sql.DB, args []string, output io.Writer) error {
 	usage := errors.New(billingStorageUsage)
 	store := billing.NewStore(db)
-	if len(args) > 0 && args[0] == "billing-verify-close" {
+	if len(args) > 0 && (args[0] == "billing-verify-close" || args[0] == "billing-verify-project-close") {
 		return runBillingClose(ctx, store, args, output)
 	}
 	if len(args) < 7 {
@@ -108,6 +108,7 @@ func billingStorageError(err error) error {
 	switch {
 	case errors.Is(err, billing.ErrInvalid), errors.Is(err, billing.ErrConflict), errors.Is(err, billing.ErrAllocationConflict),
 		errors.Is(err, billing.ErrPullProfile), errors.Is(err, billing.ErrPullLease),
+		errors.Is(err, billing.ErrProjectCloseAccountLimit),
 		errors.Is(err, billing.ErrNotFound), errors.Is(err, billing.ErrCorrupt), errors.Is(err, identity.ErrForbidden),
 		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err

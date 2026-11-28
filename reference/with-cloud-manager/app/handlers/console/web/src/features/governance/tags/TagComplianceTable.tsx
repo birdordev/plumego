@@ -1,4 +1,5 @@
 import { translate } from '../../../shared/i18n/runtime'
+import { formatList } from '../../../shared/display/list'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { timestamp } from '../../../shared/display/time'
 import type { TagReport } from './schema'
@@ -16,7 +17,7 @@ export function TagComplianceTable({ items }: { items: readonly TagReport['items
       item.region ? item.account + ' / ' + item.region : item.account,
       item.reason ? states[item.state] + ' · ' + reasons[item.reason] : states[item.state],
       item.tags_observed_at ? timestamp(item.tags_observed_at) : '—',
-      item.missing_keys?.join('、') ?? '—',
+      (item.missing_keys && formatList(item.missing_keys)) ?? '—',
     ],
   }))
   return <ConsoleTable columns={columns} rows={rows} />

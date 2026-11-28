@@ -14,7 +14,7 @@
   "ui.collapse_sidebar": "折叠侧边栏",
   "ui.copy_page_link": "复制页面链接",
   "ui.cost_summary": "费用汇总",
-  "ui.could_not_close_temporary_folder_s": "无法加载列表，请刷新后重试。",
+  "ui.workspace_list_load_failed": "无法加载列表，请刷新后重试。",
   "ui.could_not_load_a_batch_operation_please_refresh_and_try_again": "无法加载批量操作，请刷新后重试。",
   "ui.could_not_load_the_page_refresh_to_try_again": "无法加载页面，请刷新后重试。",
   "ui.current_project": "当前项目",

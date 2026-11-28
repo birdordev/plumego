@@ -10,6 +10,8 @@ import './styles.css'
 
 type ReviewedPolicy = { key: AllocationWriteQuery; body: string; result: AllocationPreview }
 
+const policyExample = '{"default":[{"center":"platform","weight":10000}]}'
+
 export function AllocationEditor({ base }: { base: string }) {
   const active = useRef<AbortController>(undefined)
   const [reviewed, setReviewed] = useState<ReviewedPolicy>()
@@ -84,11 +86,11 @@ export function AllocationEditor({ base }: { base: string }) {
         <div className="filters">
           <label>{translate('ui.preview_cloud_accounts')}<input name="account" maxLength={128} required /></label>
           <label>{translate('ui.synchronising_folder_5e5f656f')}<input name="period" type="month" required /></label>
-          <label>{translate('ui.preview_of_billing_sources')}<select name="source"><option value="native">{translate('ui.vendor_s_bills')}</option><option value="focus-1.0">FOCUS 1.0</option></select></label>
+          <label>{translate('ui.preview_of_billing_sources')}<select name="source"><option value="native">{translate('ui.vendor_s_bills')}</option><option value="focus-1.0">{translate('ui.focus_billing_source')}</option></select></label>
           <label>{translate('ui.preview_of_billing_version')}<input name="revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" required /></label>
         </div>
         <label>{translate('ui.rules_of_assessment_json')}<textarea name="policy" rows={6} maxLength={65536}
-          placeholder={'{"default":[{"center":"platform","weight":10000}]}'} required /></label>
+          placeholder={policyExample} required /></label>
         <button type="submit" className="primary">{translate('ui.preview_share')}</button>
       </fieldset>
     </form>

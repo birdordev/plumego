@@ -4,7 +4,7 @@
   "ui.check_the_capacity_network_and_ipv4_address": "Check the capacity, network and IPv4 address.",
   "ui.checking_original_presets_and_creating_returns": "Checking original presets and creating returns...",
   "ui.configure_kvm_virtual_machine": "Configure KVM Virtual Machine",
-  "ui.could_not_close_temporary_folder_s_8dc4e308": "Could not close temporary folder: %s",
+  "ui.reservation_status_load_failed": "Could not load the reservation status. Refresh the page to continue.",
   "ui.creation_applications_pending_for_the_current_project_please_reop": "Creation applications pending for the current project. Please reopen the creation portal.",
   "ui.distribution_ipv4": "Distribution IPv4",
   "ui.kvm_virtual_machine_create_save": "KVM Virtual Machine Create & Save",
@@ -37,5 +37,6 @@
   "ui.the_reservation_expires_after_five_minutes_once_reserved_either_s": "The reservation expires after five minutes. Once reserved, either submit creation for approval or release the capacity.",
   "ui.there_is_an_error_in_the_format_of_the_kvm_application_saved": "There is an error in the format of the KVM application saved.",
   "ui.there_is_no_room_for_submission_of_the_reserved_host": "There is no room for submission of the reserved host.",
-  "ui.virtual_machine_id": "Virtual Machine ID"
+  "ui.virtual_machine_id": "Virtual Machine ID",
+  "ui.virtual_cpu": "vCPU"
 }

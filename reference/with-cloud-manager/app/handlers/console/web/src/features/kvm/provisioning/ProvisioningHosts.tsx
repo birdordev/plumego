@@ -1,4 +1,5 @@
 import { translate } from '../../../shared/i18n/runtime'
+import { formatList } from '../../../shared/display/list'
 import { useCallback } from 'react'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { PagedResults } from '../../../shared/collection/PagedResults'
@@ -17,7 +18,7 @@ export default function ProvisioningHosts({ base, site, signal, refresh, select 
       : <ConsoleTable columns={[translate('ui.cebu_host'), translate('ui.site'), translate('ui.network'), translate('ui.storage_pool')]} rows={items.map((item) => ({
         key: item.site + '/' + item.id,
         cells: [<button type="button" onClick={() => select(item)}>{item.id}</button>, item.site,
-          item.networks.join('、'), item.shared_storage_pool_id ?? item.storage_pool],
+          formatList(item.networks), item.shared_storage_pool_id ?? item.storage_pool],
       }))} />}</PagedResults>
   </>
 }

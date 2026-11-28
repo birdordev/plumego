@@ -26,11 +26,13 @@ export function dnsUpdateInputSchema(type: string, limit: number) {
 
 export const dnsStatusInputSchema = z.strictObject({ ...dnsRecordTarget, enabled: z.boolean() })
 
+export const dnsAddressRecordTypes = { ipv4: 'A', ipv6: 'AAAA' } as const
+
 const dnsCreationFields = {
   account, asset_id: zoneId, observed_at: time,
   name: z.string().trim().min(1).max(254), ttl: z.number().int().min(1).max(604800),
 }
 export const dnsCreationInputSchema = z.discriminatedUnion('type', [
-  z.strictObject({ ...dnsCreationFields, type: z.literal('A'), value: z.ipv4() }),
-  z.strictObject({ ...dnsCreationFields, type: z.literal('AAAA'), value: z.ipv6() }),
+  z.strictObject({ ...dnsCreationFields, type: z.literal(dnsAddressRecordTypes.ipv4), value: z.ipv4() }),
+  z.strictObject({ ...dnsCreationFields, type: z.literal(dnsAddressRecordTypes.ipv6), value: z.ipv6() }),
 ])

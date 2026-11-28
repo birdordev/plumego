@@ -1,4 +1,5 @@
 import { translate } from '../../../shared/i18n/runtime'
+import { formatList } from '../../../shared/display/list'
 import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
 import { timestamp } from '../../../shared/display/time'
@@ -39,7 +40,7 @@ export default function ConfigurationPanel({ target, asset, signal }: { target: 
     {configuration.listeners.length ? <ul>{configuration.listeners.map((item) => {
       const ports = item.end_port && item.end_port !== item.port ? item.port + '–' + item.end_port : String(item.port)
       return <li key={item.id}>
-        {[item.name || item.id, item.protocol + ' ' + ports, item.target_group_ids?.join('、')].filter(Boolean).join(' · ')}
+        {[item.name || item.id, item.protocol + ' ' + ports, item.target_group_ids && formatList(item.target_group_ids)].filter(Boolean).join(' · ')}
         {editable ? <> <button type="button" onClick={() => showLoadBalancerRename(asset, item)}>{translate('ui.request_to_change_the_name_of_the_listening_device')}</button></> : null}
       </li>
     })}</ul> : <p>{translate('ui.no_record')}</p>}

@@ -53,14 +53,14 @@ async function send(path: string, options: RequestOptions, schema: z.ZodType | u
     throw new Error(translate('ui.the_connection_was_interrupted_check_your_network_and_try_again'))
   }
   if (!response.ok) {
-    throw new ConsoleRequestError(response.status, messages[response.status] ?? translate('ui.could_not_close_temporary_folder_s_please_try_again_later'))
+    throw new ConsoleRequestError(response.status, messages[response.status] ?? translate('ui.service_request_failed'))
   }
   if (csv) {
-    if (response.headers.get('Content-Type')?.split(';')[0] !== 'text/csv') throw new Error(translate('ui.could_not_close_temporary_folder_s_2239f935'))
+    if (response.headers.get('Content-Type')?.split(';')[0] !== 'text/csv') throw new Error(translate('ui.invalid_csv_export_response'))
     return response.blob()
   }
   const payload = envelope.safeParse(await response.json().catch(() => undefined))
-  if (!payload.success) throw new Error(translate('ui.could_not_close_temporary_folder_s_45724a55'))
+  if (!payload.success) throw new Error(translate('ui.invalid_api_response'))
   if (!schema) return payload.data.data
   const parsed = schema.safeParse(payload.data.data)
   if (!parsed.success) throw new Error(translate('ui.wrong_data_format_for_service_returns'))
