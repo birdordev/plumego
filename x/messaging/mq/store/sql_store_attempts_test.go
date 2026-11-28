@@ -155,7 +155,7 @@ var _ mq.TaskStore = (*SQLStore)(nil)
 func TestSQLReserveIncludesExpiredLeases(t *testing.T) {
 	store := NewSQL(nil, DefaultSQLConfig())
 	now := time.Unix(12345, 0)
-	query, args := store.buildReserveSelect(mq.ReserveOptions{Topics: []string{"send"}, Limit: 2}, now, "")
+	query, _, args := store.buildReserveSelect(mq.ReserveOptions{Topics: []string{"send"}, Limit: 2}, now, "", false)
 	if !strings.Contains(query, "WHERE (status = 'queued' OR (status = 'leased' AND lease_until < $1))") ||
 		!strings.Contains(query, "AND available_at <= $1 AND (expires_at IS NULL OR expires_at > $1)") ||
 		!strings.Contains(query, "AND topic IN ($2)") ||
@@ -165,6 +165,26 @@ func TestSQLReserveIncludesExpiredLeases(t *testing.T) {
 	want := []any{now, "send", 2}
 	if !slices.Equal(args, want) {
 		t.Fatalf("args = %v, want %v", args, want)
+	}
+}
+
+func TestSQLTenantRotationKeepsEligibilityAndAging(t *testing.T) {
+	cfg := DefaultSQLConfig()
+	cfg.TenantRotationTable = "queue_turns"
+	cfg.BlockedClaimsTable = "blocked_tasks"
+	cfg.ReservationScopeTable = "short_tasks"
+	cfg.PriorityAging = time.Minute
+	s := NewSQL(nil, cfg)
+	now := time.Unix(12345, 0)
+	query, nextTenant, args := s.buildReserveSelect(mq.ReserveOptions{Topics: []string{"first", "second"}, Limit: 2}, now, "", true)
+	for _, predicate := range []string{"topic IN ($3, $4)", "b.task_id = mq_tasks.id", "scope.task_id = mq_tasks.id", "available_at <= $1"} {
+		if !strings.Contains(query, predicate) || !strings.Contains(nextTenant, predicate) {
+			t.Fatalf("tenant and task selection must share %q: %s %s", predicate, nextTenant, query)
+		}
+	}
+	if !strings.Contains(query, "<= $2") || !strings.HasSuffix(query, "LIMIT $5 FOR UPDATE SKIP LOCKED") ||
+		!slices.Equal(args, []any{now, now.Add(-time.Minute), "first", "second", 2}) {
+		t.Fatalf("aging and rotation arguments: %s %v", query, args)
 	}
 }
 

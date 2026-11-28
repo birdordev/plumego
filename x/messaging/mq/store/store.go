@@ -19,17 +19,29 @@ type SQLConfig struct {
 	DLQTable         string
 	AttemptsTable    string
 	EnableAttemptLog bool
-	// DeferredExpiration 让 PostgreSQL 领取只排除超期任务，由调用方运行 ExpireBatch。
+	// DeferredExpiration makes PostgreSQL reserve only exclude expired tasks, deferring
+	// expiration to the caller's ExpireBatch runs.
 	DeferredExpiration bool
-	// BlockedClaimsTable 是 PostgreSQL 可选的可信表或视图，按 task_id 排除暂停领取的任务。
+	// BlockedClaimsTable is an optional trusted PostgreSQL table or view that excludes
+	// tasks with paused claims by task_id.
 	BlockedClaimsTable string
-	// PriorityAging 提升等待达到阈值的 PostgreSQL 任务，按实际可领取时间优先领取。零值保留严格优先级。
+	// ReservationScopeTable is an optional trusted PostgreSQL table or view that limits
+	// reserve, expiration cleanup and next-availability by task_id. A task's scope
+	// membership must stay stable across retries and lease takeovers.
+	ReservationScopeTable string
+	// TenantRotationTable is an optional trusted PostgreSQL table. The application
+	// registers tenant_id upfront and last_turn defaults come from an increasing sequence.
+	// Global reserve picks the available tenant with the oldest turn and advances it in
+	// the same transaction; tenant-specific reserve keeps the original path.
+	TenantRotationTable string
+	// PriorityAging promotes PostgreSQL tasks whose wait reached the threshold, reserving
+	// by the actual eligibility time first. A zero value keeps strict priority.
 	PriorityAging  time.Duration
 	AttemptLogHook AttemptLogHook
 	Now            func() time.Time
 }
 
-// ExpirationOptions 指定 PostgreSQL 清理的状态分区、批次上限和时间。
+// ExpirationOptions specifies the PostgreSQL expiration state partitions, batch limit and time.
 type ExpirationOptions struct {
 	Leased bool
 	Limit  int

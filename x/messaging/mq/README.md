@@ -25,6 +25,8 @@ A high-performance, feature-rich in-process message broker for Go applications.
 
 - **Task leasing**: Reserve/ack with lease timeouts for competitive consumers
 - **Tenant-scoped reservation**: `SQLStore.ReserveTenant` limits both selection and inline expiration to the supplied tenant. Shared workers use `Reserve`.
+- **PostgreSQL tenant rotation**: Configure `SQLConfig.TenantRotationTable` with a trusted table containing a `tenant_id` primary key and a nullable `last_turn bigint DEFAULT nextval(...)` backed by an increasing sequence. Register each tenant with a null turn. `Reserve` prefers the longest-waiting eligible tenant and returns a batch within that tenant using normal task priority and timing. The lease and turn advance in one statement and transaction. If rotation yields no lease, the same transaction attempts ordinary reservation so other consumers' locks cannot strand ready work. `ReserveTenant` keeps its tenant scope and leaves the rotation cursor untouched.
+- **PostgreSQL reservation scope**: Set `SQLConfig.ReservationScopeTable` to a trusted table or view exposing eligible `task_id` values. Scope membership should remain fixed through retries and lease recovery. Both reservation paths, inline expiration, `ExpireBatch` and `NextAvailable` use this scope. Rotation and blocked-claim rules still govern reservation eligibility. Insert, acknowledgement and retry continue to use the original task IDs.
 - **Retry & DLQ**: Release with backoff, move to dead letter on exhaustion
 - **Pluggable storage**: `TaskStore` interface with SQL and in-memory stores
 - **Schema**: See `[SQL task queue schema](../../../docs/MQ_TASK_QUEUE_SCHEMA.md)` for recommended SQL tables

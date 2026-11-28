@@ -37,7 +37,7 @@ func (s *SQLStore) Insert(ctx context.Context, task mq.Task) error {
 	return s.insert(ctx, s.db, task)
 }
 
-// InsertTx 在调用方事务中写入已准备好的任务。调用方负责提交事务。
+// InsertTx writes a prepared task inside the caller's transaction. The caller commits.
 func (s *SQLStore) InsertTx(ctx context.Context, tx *sql.Tx, task mq.Task) error {
 	if s == nil || tx == nil {
 		return mq.ErrNotInitialized
@@ -65,12 +65,13 @@ func (s *SQLStore) insert(ctx context.Context, exec interface {
 	return nil
 }
 
-// Reserve 领取合格任务。默认在同一事务中迁移过期任务，清理失败会中止领取。
+// Reserve claims eligible tasks. By default it migrates expired tasks in the same
+// transaction; a cleanup failure aborts the reservation.
 func (s *SQLStore) Reserve(ctx context.Context, opts mq.ReserveOptions) ([]mq.Task, error) {
 	return s.reserve(ctx, opts, "")
 }
 
-// ReserveTenant 在原子领取事务中只领取和清理指定租户的任务。
+// ReserveTenant claims and cleans tasks for one tenant in an atomic reservation transaction.
 func (s *SQLStore) ReserveTenant(ctx context.Context, opts mq.ReserveOptions, tenant string) ([]mq.Task, error) {
 	if tenant == "" {
 		return nil, errors.New("task reservation requires a tenant")
@@ -107,9 +108,25 @@ func (s *SQLStore) reserve(ctx context.Context, opts mq.ReserveOptions, tenant s
 		}
 	}
 
-	selectQuery, selectArgs := s.buildReserveSelect(opts, now, tenant)
+	rotate := s.cfg.Dialect == DialectPostgres && s.cfg.TenantRotationTable != "" && tenant == ""
+	tasks, err := s.reserveTasks(ctx, tx, opts, now, leaseUntil, tenant, rotate)
+	if err == nil && rotate && len(tasks) == 0 {
+		tasks, err = s.reserveTasks(ctx, tx, opts, now, leaseUntil, tenant, false)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return tasks, nil
+}
+
+func (s *SQLStore) reserveTasks(ctx context.Context, tx *sql.Tx, opts mq.ReserveOptions, now, leaseUntil time.Time, tenant string, rotate bool) ([]mq.Task, error) {
+	selectQuery, nextTenant, selectArgs := s.buildReserveSelect(opts, now, tenant, rotate)
 	var rows *sql.Rows
 	var capacity int
+	var err error
 	if s.cfg.Dialect == DialectPostgres {
 		const columns = "id, topic, tenant_id, payload, meta, priority, dedupe_key, available_at, expires_at, attempts, max_attempts, lease_owner, lease_until, created_at, updated_at"
 		i := len(selectArgs) + 1
@@ -117,10 +134,19 @@ func (s *SQLStore) reserve(ctx context.Context, opts mq.ReserveOptions, tenant s
 		if s.cfg.PriorityAging > 0 {
 			output = "SELECT reserved.* FROM reserved JOIN eligible USING(id) ORDER BY " + reserveAgedOrder("eligible.ready_at")
 		}
-		query := fmt.Sprintf("WITH eligible AS (%s), reserved AS (UPDATE %s SET status = %s, lease_owner = %s, lease_until = %s, attempts = attempts + 1, updated_at = %s WHERE id IN (SELECT id FROM eligible) RETURNING %s) %s",
-			selectQuery, s.cfg.Table, s.placeholder(i), s.placeholder(i+1), s.placeholder(i+2), s.placeholder(i+3), columns, output)
+		query := fmt.Sprintf("WITH %seligible AS (%s), reserved AS (UPDATE %s SET status = %s, lease_owner = %s, lease_until = %s, attempts = attempts + 1, updated_at = %s WHERE id IN (SELECT id FROM eligible) RETURNING %s)",
+			nextTenant, selectQuery, s.cfg.Table, s.placeholder(i), s.placeholder(i+1), s.placeholder(i+2), s.placeholder(i+3), columns)
+		if rotate {
+			// Advancing the cursor must not depend on reserved being non-empty: if the
+			// selected tenant's tasks are all held by other workers via SKIP LOCKED or a
+			// long lease (reserved empty), its turn still moves on. Otherwise the cursor
+			// stays pinned on a tenant that has work but cannot be claimed under sustained
+			// contention and rotation fairness degrades to a single tenant.
+			query += ", advanced AS (UPDATE " + s.cfg.TenantRotationTable + " SET last_turn=DEFAULT" +
+				" WHERE tenant_id=(SELECT tenant_id FROM next_tenant))"
+		}
 		selectArgs = append(selectArgs, mq.TaskStatusLeased, opts.ConsumerID, leaseUntil, now)
-		rows, err = tx.QueryContext(ctx, query, selectArgs...)
+		rows, err = tx.QueryContext(ctx, query+" "+output, selectArgs...)
 		capacity = min(opts.Limit, 64)
 	} else {
 		rows, capacity, err = s.reserveAndRead(ctx, tx, selectQuery, selectArgs, opts, now, leaseUntil)
@@ -130,7 +156,7 @@ func (s *SQLStore) reserve(ctx context.Context, opts mq.ReserveOptions, tenant s
 	}
 
 	if rows == nil {
-		return nil, tx.Commit()
+		return nil, nil
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -146,18 +172,16 @@ func (s *SQLStore) reserve(ctx context.Context, opts mq.ReserveOptions, tenant s
 		return nil, err
 	}
 
-	if len(tasks) == 0 {
-		return nil, tx.Commit()
-	}
 	if err := rows.Close(); err != nil {
 		return nil, err
+	}
+	if len(tasks) == 0 {
+		return nil, nil
 	}
 	if s.attemptLogEnabled() {
 		s.insertAttemptsBestEffort(ctx, tx, tasks, now)
 	}
-
-	err = tx.Commit()
-	return tasks, err
+	return tasks, nil
 }
 
 // reserveAndRead uses separate statements for dialects without UPDATE RETURNING.
@@ -490,11 +514,12 @@ func (s *SQLStore) expireUnavailable(ctx context.Context, tx *sql.Tx, now time.T
 		query += " AND tenant_id = " + s.placeholder(len(args)+1)
 		args = append(args, tenant)
 	}
-	_, err := tx.ExecContext(ctx, query, args...)
+	_, err := tx.ExecContext(ctx, query+s.reservationScope(), args...)
 	return err
 }
 
-// ExpireBatch 迁移一个 PostgreSQL 状态分区中最多 Limit 条过期记录。Leased 分区只处理已失去有效租约的记录。
+// ExpireBatch migrates up to Limit expired records in one PostgreSQL state partition. The
+// Leased partition only handles records whose lease has been lost.
 func (s *SQLStore) ExpireBatch(ctx context.Context, opts ExpirationOptions) (int64, error) {
 	if s == nil || s.db == nil {
 		return 0, mq.ErrNotInitialized
@@ -513,10 +538,10 @@ func (s *SQLStore) ExpireBatch(ctx context.Context, opts ExpirationOptions) (int
 		condition = "status = 'leased' AND lease_until < $1"
 	}
 	query := fmt.Sprintf(`WITH candidates AS (
-		SELECT id FROM %s WHERE expires_at <= $1 AND %s
+		SELECT id FROM %s WHERE expires_at <= $1 AND %s%s
 		ORDER BY expires_at, id LIMIT $2 FOR UPDATE SKIP LOCKED
 	) UPDATE %s SET status = 'expired', lease_owner = NULL, lease_until = NULL, updated_at = $1
-	WHERE id IN (SELECT id FROM candidates)`, s.cfg.Table, condition, s.cfg.Table)
+	WHERE id IN (SELECT id FROM candidates)`, s.cfg.Table, condition, s.reservationScope(), s.cfg.Table)
 	result, err := s.db.ExecContext(ctx, query, opts.Now, opts.Limit)
 	if err != nil {
 		return 0, err
@@ -524,7 +549,8 @@ func (s *SQLStore) ExpireBatch(ctx context.Context, opts ExpirationOptions) (int
 	return result.RowsAffected()
 }
 
-// NextAvailable 返回 PostgreSQL 队列中下一次未来可领取的时间。提示可能随并发操作失效。
+// NextAvailable returns the next time a PostgreSQL queue task becomes claimable. The hint
+// may go stale under concurrent operations.
 func (s *SQLStore) NextAvailable(ctx context.Context, topics []string, now time.Time) (time.Time, error) {
 	if s == nil || s.db == nil {
 		return time.Time{}, mq.ErrNotInitialized
@@ -546,7 +572,7 @@ func (s *SQLStore) NextAvailable(ctx context.Context, topics []string, now time.
 		}
 		filter = " AND topic IN (" + strings.Join(placeholders, ", ") + ")"
 	}
-	filter += s.claimExclusion()
+	filter += s.reservationScope() + s.claimExclusion()
 	query := fmt.Sprintf(`SELECT min(at) FROM (
 		(SELECT available_at AS at FROM %[1]s WHERE status = 'queued' AND available_at > $1
 			AND (expires_at IS NULL OR expires_at > available_at)%[2]s ORDER BY available_at LIMIT 1)
@@ -603,7 +629,7 @@ const reserveOrder = "priority DESC, created_at ASC, id ASC"
 const reserveReadyTime = "GREATEST(created_at, available_at, lease_until)"
 
 func reserveAgedOrder(readyTime string) string {
-	// 已老化的任务按可领取时间排序。未老化任务沿用严格优先级。
+	// Aged tasks order by their eligibility time; unaged tasks keep strict priority.
 	return "CASE WHEN " + readyTime + " <= $2 THEN 0 ELSE 1 END, CASE WHEN " +
 		readyTime + " <= $2 THEN " + readyTime + " END ASC, " + reserveOrder
 }
@@ -615,50 +641,62 @@ func (s *SQLStore) claimExclusion() string {
 	return " AND NOT EXISTS (SELECT 1 FROM " + s.cfg.BlockedClaimsTable + " b WHERE b.task_id = " + s.cfg.Table + ".id)"
 }
 
-func (s *SQLStore) buildReserveSelect(opts mq.ReserveOptions, now time.Time, tenant string) (string, []any) {
-	args := make([]any, 0, 6+len(opts.Topics))
-	idx := 1
+func (s *SQLStore) reservationScope() string {
+	if s.cfg.Dialect != DialectPostgres || s.cfg.ReservationScopeTable == "" {
+		return ""
+	}
+	return " AND EXISTS (SELECT 1 FROM " + s.cfg.ReservationScopeTable + " scope WHERE scope.task_id = " + s.cfg.Table + ".id)"
+}
 
-	var query string
-	order := reserveOrder
+func (s *SQLStore) buildReserveSelect(opts mq.ReserveOptions, now time.Time, tenant string, rotate bool) (string, string, []any) {
+	aged := s.cfg.Dialect == DialectPostgres && s.cfg.PriorityAging > 0
+	where, args := s.reservePredicate(opts, now, tenant, aged)
+	var nextTenant string
+	if rotate {
+		nextTenant = fmt.Sprintf(`next_tenant AS (SELECT turn.tenant_id FROM %s AS turn
+			WHERE EXISTS (SELECT 1 FROM %s WHERE %s AND %s.tenant_id=turn.tenant_id)
+			ORDER BY turn.last_turn NULLS FIRST,turn.tenant_id LIMIT 1 FOR UPDATE OF turn SKIP LOCKED), `,
+			s.cfg.TenantRotationTable, s.cfg.Table, where, s.cfg.Table)
+		where += " AND tenant_id=(SELECT tenant_id FROM next_tenant)"
+	}
+	columns, order := "id", reserveOrder
+	if aged {
+		columns += ", " + reserveReadyTime + " AS ready_at"
+		order = reserveAgedOrder(reserveReadyTime)
+	}
+	query := fmt.Sprintf("SELECT %s FROM %s WHERE %s ORDER BY %s LIMIT %s FOR UPDATE SKIP LOCKED",
+		columns, s.cfg.Table, where, order, s.placeholder(len(args)+1))
+	return query, nextTenant, append(args, opts.Limit)
+}
+
+func (s *SQLStore) reservePredicate(opts mq.ReserveOptions, now time.Time, tenant string, aged bool) (string, []any) {
+	args := make([]any, 0, 6+len(opts.Topics))
+	var where string
 	if s.cfg.Dialect == DialectPostgres {
-		columns := "id"
 		args = append(args, now)
-		idx++
-		if s.cfg.PriorityAging > 0 {
-			columns += ", " + reserveReadyTime + " AS ready_at"
-			order = reserveAgedOrder(reserveReadyTime)
+		if aged {
 			args = append(args, now.Add(-s.cfg.PriorityAging))
-			idx++
 		}
-		query = fmt.Sprintf("SELECT %s FROM %s WHERE (status = 'queued' OR (status = 'leased' AND lease_until < $1)) AND available_at <= $1 AND (expires_at IS NULL OR expires_at > $1)", columns, s.cfg.Table)
+		where = "(status = 'queued' OR (status = 'leased' AND lease_until < $1)) AND available_at <= $1 AND (expires_at IS NULL OR expires_at > $1)"
 	} else {
-		query = fmt.Sprintf("SELECT id FROM %s WHERE (status = %s OR (status = %s AND lease_until < %s)) AND available_at <= %s AND (expires_at IS NULL OR expires_at > %s)",
-			s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5))
+		where = fmt.Sprintf("(status = %s OR (status = %s AND lease_until < %s)) AND available_at <= %s AND (expires_at IS NULL OR expires_at > %s)",
+			s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5))
 		args = append(args, mq.TaskStatusQueued, mq.TaskStatusLeased, now, now, now)
-		idx += len(args)
 	}
 
 	if len(opts.Topics) > 0 {
 		placeholders := make([]string, 0, len(opts.Topics))
 		for _, topic := range opts.Topics {
-			placeholders = append(placeholders, s.placeholder(idx))
+			placeholders = append(placeholders, s.placeholder(len(args)+1))
 			args = append(args, topic)
-			idx++
 		}
-		query += fmt.Sprintf(" AND topic IN (%s)", strings.Join(placeholders, ", "))
+		where += " AND topic IN (" + strings.Join(placeholders, ", ") + ")"
 	}
 	if tenant != "" {
-		query += " AND tenant_id = " + s.placeholder(idx)
+		where += " AND tenant_id = " + s.placeholder(len(args)+1)
 		args = append(args, tenant)
-		idx++
 	}
-
-	query += s.claimExclusion()
-	query += fmt.Sprintf(" ORDER BY %s LIMIT %s FOR UPDATE SKIP LOCKED", order, s.placeholder(idx))
-	args = append(args, opts.Limit)
-
-	return query, args
+	return where + s.reservationScope() + s.claimExclusion(), args
 }
 
 func (s *SQLStore) buildReserveUpdate(ids []string, consumerID string, leaseUntil, now time.Time) (string, []any) {
