@@ -1,10 +1,11 @@
+import { consoleLocale, translate } from '../../../shared/i18n/runtime'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { providerName } from '../../../shared/display/providers'
 import { timestamp } from '../../../shared/display/time'
 import type { BacklogCounts, BacklogReport } from './schema'
 import './styles.css'
 
-const compactTime = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const compactTime = new Intl.DateTimeFormat(consoleLocale, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 function backlogCell(count: number, time?: string) {
   if (time === undefined) return count
@@ -15,18 +16,18 @@ function backlogCell(count: number, time?: string) {
 type StateTime = 'earliest_ready_at' | 'earliest_recovery_at' | 'next_deferred_at'
 
 const states: readonly { label: string; count: Exclude<keyof BacklogCounts, StateTime>; time?: StateTime }[] = [
-  { label: '可领取（最早就绪）', count: 'ready', time: 'earliest_ready_at' },
-  { label: '延迟执行（下次到期）', count: 'deferred', time: 'next_deferred_at' },
-  { label: '已有租约', count: 'leased' },
-  { label: '可接管（最早到期）', count: 'recoverable', time: 'earliest_recovery_at' },
-  { label: '待审批', count: 'awaiting_approval' },
-  { label: '待复核', count: 'needs_review' },
-  { label: '队列异常', count: 'queue_anomalies' },
+  { label: translate('ui.receivable_first_available'), count: 'ready', time: 'earliest_ready_at' },
+  { label: translate('ui.delayed_implementation_due_next_time'), count: 'deferred', time: 'next_deferred_at' },
+  { label: translate('ui.leases_already_in_place'), count: 'leased' },
+  { label: translate('ui.takeover_last_due'), count: 'recoverable', time: 'earliest_recovery_at' },
+  { label: translate('ui.pending_approval'), count: 'awaiting_approval' },
+  { label: translate('ui.pending_review'), count: 'needs_review' },
+  { label: translate('ui.queue_abnormal'), count: 'queue_anomalies' },
 ]
 
 export function BacklogTable({ report }: { report: BacklogReport }) {
-  if (report.providers.length === 0) return <p>当前范围没有非终态操作。</p>
-  const columns = ['状态', '合计', ...report.providers.map((item) => providerName(item.provider))]
+  if (report.providers.length === 0) return <p>{translate('ui.there_is_no_non_final_operation_in_the_current_range')}</p>
+  const columns = [translate('ui.status'), translate('ui.total'), ...report.providers.map((item) => providerName(item.provider))]
   const groups = [report.summary, ...report.providers]
   const rows = states.map(({ label, count, time }) => ({
     key: count,

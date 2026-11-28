@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { formText } from '../../../shared/detail/form-values'
 import { openDetail } from '../../../shared/detail/store'
 import { OperationForm } from '../../operations/forms/OperationForm'
@@ -20,12 +21,12 @@ export function canDeleteImage(asset: Asset) {
 
 export function showImageCreation(asset: Asset) {
   const target = projectURL() + '/images'
-  openDetail('制作系统盘镜像', (stamp) => <>
-    <p>{asset.account} / {asset.region} · {asset.id} · 归属版本 {asset.ownership_revision}</p>
-    <p className="hint">源实例须保持关机。申请需独立审批。阿里云源实例须只挂载系统云盘。</p>
-    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel="提交镜像制作申请"
+  openDetail(translate('ui.production_of_system_disk_images'), (stamp) => <>
+    <p>{asset.account} / {asset.region} · {asset.id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
+    <p className="hint">{translate('ui.keep_the_source_instance_shut_down_independent_approval_is_requir')}</p>
+    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_image_production_applications')}
       payload={(data) => ({ account: asset.account, region: asset.region, instance_id: asset.id, name: formText(data, 'name').trim() })}>
-      <label>镜像名称<input name="name" required maxLength={60} pattern={namePattern} /></label>
+      <label>{translate('ui.image_name')}<input name="name" required maxLength={60} pattern={namePattern} /></label>
     </OperationForm>
   </>)
 }
@@ -33,29 +34,29 @@ export function showImageCreation(asset: Asset) {
 export function showImageCopy(asset: Asset) {
   const target = projectURL() + '/images/copy'
   const needsTargetAccount = asset.provider === 'huawei-ecs'
-  openDetail('申请跨地域复制镜像', (stamp) => <>
-    <p>{asset.account} / {asset.region} · {asset.id} · 归属版本 {asset.ownership_revision}</p>
-    <p className="hint">目标账号和源镜像均须归当前项目，提交后需独立审批。</p>
-    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel="提交镜像复制申请"
+  openDetail(translate('ui.application_for_cross_geographical_reproduction_images'), (stamp) => <>
+    <p>{asset.account} / {asset.region} · {asset.id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
+    <p className="hint">{translate('ui.both_the_target_account_and_the_source_image_must_be_part_of_the')}</p>
+    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_application_for_image_reproduction')}
       payload={(data) => {
         const region = formText(data, 'destination_region').trim()
-        if (region === asset.region) throw new Error('请选择与源镜像不同的地域。')
+        if (region === asset.region) throw new Error(translate('ui.select_a_geographic_area_different_from_the_source_image'))
         return { account: asset.account, region: asset.region, asset_id: asset.id, name: formText(data, 'name').trim(),
           destination_region: region, destination_account: needsTargetAccount ? formText(data, 'destination_account').trim() : asset.account }
       }}>
-      <label>目标镜像名称<input name="name" required maxLength={60} pattern={namePattern} /></label>
-      <label>目标地域<input name="destination_region" required maxLength={40} /></label>
-      {needsTargetAccount ? <label>目标云账号<input name="destination_account" required maxLength={128} /></label> : null}
+      <label>{translate('ui.destination_image_name')}<input name="name" required maxLength={60} pattern={namePattern} /></label>
+      <label>{translate('ui.target_geographical_area')}<input name="destination_region" required maxLength={40} /></label>
+      {needsTargetAccount ? <label>{translate('ui.target_cloud_account')}<input name="destination_account" required maxLength={128} /></label> : null}
     </OperationForm>
   </>)
 }
 
 export function showImageDeletion(asset: Asset) {
   const target = projectURL() + '/images/delete'
-  openDetail('申请删除自有镜像', (stamp) => <>
-    <p>{asset.name || asset.id}</p><p>{asset.account} / {asset.region} · {asset.id} · 归属版本 {asset.ownership_revision}</p>
-    <p className="hint">删除后无法再使用该镜像创建实例。提交后需独立审批，关联快照和备份会保留。</p>
-    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel="提交镜像删除申请"
+  openDetail(translate('ui.request_to_delete_your_own_image'), (stamp) => <>
+    <p>{asset.name || asset.id}</p><p>{asset.account} / {asset.region} · {asset.id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
+    <p className="hint">{translate('ui.after_deletion_this_image_cannot_be_used_to_create_instances_inde')}</p>
+    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submit_image_removal_application')}
       payload={() => ({ account: asset.account, region: asset.region, asset_id: asset.id })} />
   </>)
 }

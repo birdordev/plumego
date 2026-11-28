@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { OperationForm } from '../../operations/forms/OperationForm'
 import { dnsCreationInputSchema } from './schema'
 import type { DNSAsset } from './types'
@@ -6,21 +7,21 @@ type Props = { base: string; asset: DNSAsset; observedAt: string; stamp: number 
 
 export function DNSRecordCreateForm({ base, asset, observedAt, stamp }: Props) {
   return <>
-    <p>{asset.account} · {asset.name} · 需独立审批</p>
-    <OperationForm stamp={stamp} target={base + '/dns-zones/records'} revision={asset.ownership_revision} submitLabel="提交创建申请"
+    <p>{asset.account} · {asset.name}{(' ' + translate('ui.need_for_independent_approval'))}</p>
+    <OperationForm stamp={stamp} target={base + '/dns-zones/records'} revision={asset.ownership_revision} submitLabel={translate('ui.submit_a_creation_application')}
       payload={(form) => {
         const input = dnsCreationInputSchema.safeParse({
           account: asset.account, asset_id: asset.id, observed_at: observedAt,
           name: form.get('name'), type: form.get('type'), value: String(form.get('value') ?? '').trim(),
           ttl: Number(form.get('ttl')),
         })
-        if (!input.success) throw new Error('请核对完整记录名称、地址类型和 TTL。')
+        if (!input.success) throw new Error(translate('ui.check_the_full_record_name_address_type_and_ttl'))
         return input.data
       }}>
-      <label>完整名称<input name="name" required maxLength={254} placeholder={'www.' + asset.name} /></label>
-      <label>类型<select name="type"><option value="A">A</option><option value="AAAA">AAAA</option></select></label>
-      <label>IP 地址<input name="value" required maxLength={45} /></label>
-      <label>TTL（秒）<input name="ttl" type="number" min={1} max={604800} defaultValue={600} required /></label>
+      <label>{translate('ui.full_name')}<input name="name" required maxLength={254} placeholder={'www.' + asset.name} /></label>
+      <label>{translate('ui.type')}<select name="type"><option value="A">A</option><option value="AAAA">AAAA</option></select></label>
+      <label>{translate('ui.ip_address')}<input name="value" required maxLength={45} /></label>
+      <label>{translate('ui.ttl_seconds')}<input name="ttl" type="number" min={1} max={604800} defaultValue={600} required /></label>
     </OperationForm>
   </>
 }

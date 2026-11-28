@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { Suspense } from 'react'
 import type { Session } from '../../features/session/store'
 import { FeatureBoundary } from '../../shared/components/FeatureBoundary'
@@ -15,8 +16,8 @@ type Props = {
 }
 
 export function WorkspacePage({ view, ...context }: Props) {
-  return <FeatureBoundary key={view} message="无法加载页面，请刷新后重试。">
-    <Suspense fallback={<p role="status">正在加载页面…</p>}>
+  return <FeatureBoundary key={view} message={translate('ui.could_not_load_the_page_refresh_to_try_again')}>
+    <Suspense fallback={<p role="status">{translate('ui.loading_page')}</p>}>
       {routes[view].render(context)}
     </Suspense>
   </FeatureBoundary>

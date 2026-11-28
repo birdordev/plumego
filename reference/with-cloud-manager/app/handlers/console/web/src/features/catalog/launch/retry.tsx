@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { DetailForm } from '../../../shared/detail/DetailForm'
 import { openDetail } from '../../../shared/detail/store'
 import { showOperation } from '../../operations/detail/open'
@@ -17,9 +18,9 @@ export function canRetryCatalogLaunch() {
 export function retryPendingCatalogLaunch() {
   const attempt = currentPendingLaunch()
   if (!attempt) return
-  openDetail('重试实例申请', (stamp) => <>
+  openDetail(translate('ui.application_to_retest_an_instance'), (stamp) => <>
     <p>{attempt.name}</p>
-    <DetailForm stamp={stamp} submitLabel="使用原幂等键重试" onSubmit={() => sendCatalogLaunch(attempt)}
+    <DetailForm stamp={stamp} submitLabel={translate('ui.try_again_using_original_key_etc')} onSubmit={() => sendCatalogLaunch(attempt)}
       onSaved={(receipt) => showOperation(receipt.id)} />
   </>)
 }

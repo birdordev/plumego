@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
 import { openDetail } from '../../../shared/detail/store'
 import { projectURL } from '../../session/project'
@@ -8,8 +9,8 @@ export function showOperation(id: string, onReload?: () => void) {
   const base = projectURL()
   const operation = encodeURIComponent(id)
   const target = base + '/operations/' + operation
-  openDetail('操作详情', (stamp, signal) => (
-    <Suspense fallback={<p role="status">正在加载…</p>}>
+  openDetail(translate('ui.operation_details'), (stamp, signal) => (
+    <Suspense fallback={<p role="status">{translate('ui.loading_21bd738e')}</p>}>
       <OperationPanel project={base} target={target} ticketTarget={base + '/governance/change-tickets/' + operation}
         stamp={stamp} signal={signal} reload={() => {
           onReload?.()

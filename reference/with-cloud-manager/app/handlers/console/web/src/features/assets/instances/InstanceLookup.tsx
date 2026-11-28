@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { Asset } from '../types'
 import { useInstanceLookup } from './useInstanceLookup'
 
@@ -14,7 +15,7 @@ export function InstanceLookup({ label, ...options }: Props) {
   return <>
     <label>{label}<input name="instance_id" value={value} required maxLength={128}
       onChange={(event) => edit(event.currentTarget.value)} /></label>
-    <button type="button" disabled={busy} onClick={() => void verify()}>核对实例</button>
-    {verified ? <p className="hint" role="status">{verified.name || verified.id} · 归属版本 {verified.ownership_revision}</p> : null}
+    <button type="button" disabled={busy} onClick={() => void verify()}>{translate('ui.check_instances')}</button>
+    {verified ? <p className="hint" role="status">{verified.name || verified.id}{(' ' + translate('ui.attribution_version') + ' ')}{verified.ownership_revision}</p> : null}
   </>
 }

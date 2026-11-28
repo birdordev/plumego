@@ -1,11 +1,12 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { timestamp } from '../../../shared/display/time'
 import type { TagReport } from './schema'
 
-const states = { compliant: '合规', noncompliant: '缺少必填标签', unknown: '证据不足' }
-const reasons = { unobserved: '未返回标签数据', missing_candidate: '盘点待确认缺失', account_unavailable: '账号不可用',
-  credentials_changed: '凭据已轮换', observation_expired: '证据已过期' }
-const columns = ['资源', '账号 / 地域', '结果', '证据时间', '缺少的标签键']
+const states = { compliant: translate('ui.compliance'), noncompliant: translate('ui.missing_required_tags'), unknown: translate('ui.insufficient_evidence') }
+const reasons = { unobserved: translate('ui.no_tag_data_returned'), missing_candidate: translate('ui.inventory_pending_confirmation_of_missing_resources'), account_unavailable: translate('ui.account_is_not_available'),
+  credentials_changed: translate('ui.credential_rotated'), observation_expired: translate('ui.the_evidence_has_expired') }
+const columns = [translate('ui.resources'), translate('ui.account_geographical'), translate('ui.result'), translate('ui.time_of_evidence'), translate('ui.missing_tab_keys')]
 
 export function TagComplianceTable({ items }: { items: readonly TagReport['items'][number][] }) {
   const rows = items.map((item) => ({

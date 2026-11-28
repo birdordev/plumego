@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -59,6 +60,7 @@ func configurePublicConsoleFixture(t *testing.T, cfg *consolehttp.ConsoleConfig,
 	}
 	dir := t.TempDir()
 	profilePath := filepath.Join(dir, "console-profile.json")
+	rotatedPath := filepath.Join(dir, "console-rotated.json")
 	setProxyEnabled := func(enabled bool) {
 		if enabled {
 			profile["console_proxy_urls"] = map[string]string{target.region: upstream.URL + "/websockify"}
@@ -66,10 +68,13 @@ func configurePublicConsoleFixture(t *testing.T, cfg *consolehttp.ConsoleConfig,
 			delete(profile, "console_proxy_urls")
 		}
 		writePrivateConsoleFixture(t, profilePath, profile)
+		rotated := maps.Clone(profile)
+		rotated["credential_ref"] = "fixture/rotated"
+		writePrivateConsoleFixture(t, rotatedPath, rotated)
 	}
 	setProxyEnabled(true)
 	manifest := filepath.Join(dir, "console-manifest.json")
-	writePrivateConsoleFixture(t, manifest, map[string]string{"fixture/private": profilePath})
+	writePrivateConsoleFixture(t, manifest, map[string]string{"fixture/private": profilePath, "fixture/rotated": rotatedPath})
 	cfg.NativeTransport = publicConsoleFixtureTransport{origin, upstream.Client().Transport}
 	if err := consolehttp.ConfigureNativeConsole(cfg, manifest, nil); err != nil {
 		t.Fatal(err)

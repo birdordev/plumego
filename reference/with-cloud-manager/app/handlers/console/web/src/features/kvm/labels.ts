@@ -1,11 +1,12 @@
+import { translate } from '../../shared/i18n/runtime'
 import type { HostSummary } from './schema'
 
 const vmStates = new Map(Object.entries({
-  awaiting_approval: '创建待审批', rejected: '创建已拒绝', queued: '创建已排队', staging: '正在准备启动卷',
-  staged: '启动卷已准备', defining: '正在定义',
-  defined: '待启动', starting: '正在启动', running: '运行中', shutdown_requested: '关机待审批',
-  shutdown_queued: '关机已排队', stopping: '正在关机', stopped: '已关机', retire_requested: '退役待审批',
-  retire_queued: '退役已排队', undefining: '正在退役', retired: '已退役',
+  awaiting_approval: translate('ui.create_pending_approval'), rejected: translate('ui.create_rejected'), queued: translate('ui.create_queued'), staging: translate('ui.preparing_start_up_rolls'),
+  staged: translate('ui.start_volume_is_ready'), defining: translate('ui.defined'),
+  defined: translate('ui.to_be_started'), starting: translate('ui.starting'), running: translate('ui.running'), shutdown_requested: translate('ui.off_line_pending_approval'),
+  shutdown_queued: translate('ui.shutdown_lined_up'), stopping: translate('ui.shutting_down'), stopped: translate('ui.closed'), retire_requested: translate('ui.retired_pending_approval'),
+  retire_queued: translate('ui.retired_in_line'), undefining: translate('ui.retired_ec36d638'), retired: translate('ui.retired'),
 }))
 
 export function vmStatus(state: string) {
@@ -14,11 +15,11 @@ export function vmStatus(state: string) {
 
 export function hostStatus(host: HostSummary) {
   switch (host.fence_state) {
-    case 'pending': return '待确认隔离'
-    case 'fenced': return '已隔离'
-    case 'rejoin_pending': return '重新接入待审批'
+    case 'pending': return translate('ui.isolation_pending_confirmation')
+    case 'fenced': return translate('ui.isolated')
+    case 'rejoin_pending': return translate('ui.re_entry_pending_approval')
     default:
-      if (host.draining) return '停止接收新放置'
-      return host.reported_at ? '已上报容量' : '待上报容量'
+      if (host.draining) return translate('ui.stop_receiving_new_placements')
+      return host.reported_at ? translate('ui.reported_capacity') : translate('ui.to_be_reported')
   }
 }

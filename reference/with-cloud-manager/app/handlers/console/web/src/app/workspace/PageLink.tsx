@@ -1,9 +1,10 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useState } from 'react'
 import { ConsoleIcon } from '../../shared/components/ConsoleIcon'
 
 export function PageLink({ href }: { href: string }) {
   const [result, setResult] = useState<'copied' | 'error'>()
-  const label = result === 'copied' ? '链接已复制' : '复制页面链接'
+  const label = result === 'copied' ? translate('ui.link_copied') : translate('ui.copy_page_link')
 
   async function copyLink() {
     try {
@@ -19,7 +20,7 @@ export function PageLink({ href }: { href: string }) {
       <ConsoleIcon name={result === 'copied' ? 'check' : 'copy'} />
     </button>
     <span className={result === 'error' ? 'page-link-error' : 'sr-only'} role="status">
-      {result === 'copied' ? '链接已复制。' : result === 'error' ? '复制失败，可从地址栏复制。' : ''}
+      {result === 'copied' ? translate('ui.link_is_copied') : result === 'error' ? translate('ui.can_not_delete_folder_s_no_such_folder') : ''}
     </span>
   </div>
 }

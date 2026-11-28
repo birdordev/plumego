@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { Asset } from '../types'
 import type { ListAssetActions } from '../row-action'
 import { showVolumeCreation, supportsVolumeCreation } from './create'
@@ -19,12 +20,12 @@ export const volumeResizeActions: ListAssetActions = (asset, { canExecute }) => 
   const current = asset.volume?.size_gib
   return canExecute && hasObservedDisk(asset) && isPublicDataDisk(asset) &&
     current !== undefined && current < maxVolumeResizeGiB && detachedStates.get(asset.provider) === asset.status
-    ? [{ label: '申请扩容', run: () => showVolumeResize(asset, current) }] : []
+    ? [{ label: translate('ui.application_for_extension'), run: () => showVolumeResize(asset, current) }] : []
 }
 
 export const volumeReleaseActions: ListAssetActions = (asset, { canExecute }) =>
   canExecute && hasObservedDisk(asset) && isPublicDataDisk(asset)
-    ? [{ label: '释放预览', run: () => showVolumeRelease(asset) }] : []
+    ? [{ label: translate('ui.release_preview'), run: () => showVolumeRelease(asset) }] : []
 
 export const volumeCreationActions: ListAssetActions = (zone, { canExecute }) =>
-  canExecute && supportsVolumeCreation(zone) ? [{ label: '申请云盘', run: () => showVolumeCreation(zone) }] : []
+  canExecute && supportsVolumeCreation(zone) ? [{ label: translate('ui.application_for_cloud_disk'), run: () => showVolumeCreation(zone) }] : []

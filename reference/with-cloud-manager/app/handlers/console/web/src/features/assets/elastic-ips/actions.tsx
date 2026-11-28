@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { openDetail } from '../../../shared/detail/store'
 import { OperationForm } from '../../operations/forms/OperationForm'
 import { projectURL } from '../../session/project'
@@ -23,10 +24,10 @@ export function showElasticIPRelease(asset: Asset) {
   const address = asset.public_addresses?.[0]
   if (!address) return
   const target = projectURL() + '/network-operations/release-elastic-ip'
-  openDetail('申请释放弹性公网 IP', (stamp) => <>
+  openDetail(translate('ui.application_for_release_of_elastic_ip'), (stamp) => <>
     <p>{asset.account} / {asset.region} · {asset.id} · {address}</p>
-    <p className="hint">释放后可能无法取回原地址。提交后由独立审批人审核，执行前还会复核绑定状态。</p>
-    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel="提交释放申请"
+    <p className="hint">{translate('ui.you_may_be_unable_to_recover_the_original_address_after_release_a')}</p>
+    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_a_request_for_release')}
       payload={() => ({ account: asset.account, region: asset.region, asset_id: asset.id, public_address: address })} />
   </>)
 }

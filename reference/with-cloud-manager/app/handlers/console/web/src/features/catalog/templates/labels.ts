@@ -1,9 +1,10 @@
+import { translate } from '../../../shared/i18n/runtime'
 export const catalogFields = {
-  title: '名称',
-  account: '云账号',
-  region: '地域',
-  image_id: '镜像 ID',
-  size: '规格',
-  network_id: '网络或子网 ID',
-  security_group_id: '安全组 ID',
+  title: translate('ui.name'),
+  account: translate('ui.cloud_account'),
+  region: translate('ui.region'),
+  image_id: translate('ui.image_id'),
+  size: translate('ui.specifications'),
+  network_id: translate('ui.network_or_subnet_id'),
+  security_group_id: translate('ui.security_team_id'),
 }

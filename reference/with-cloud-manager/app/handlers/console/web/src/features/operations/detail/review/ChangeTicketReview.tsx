@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import type { ReactNode } from 'react'
 import { requestErrorMessage } from '../../../../shared/api/requests'
 import { DetailFields } from '../../../../shared/components/DetailFields'
@@ -17,17 +18,17 @@ export function ChangeTicketReview({ target, signal, reload, children }: Props) 
   const ticket = result.state === 'ready' ? result.data : undefined
   const evidence = ticket?.evidence
   return <>
-    <section aria-label="外部变更工单">
-      <h3>外部变更工单</h3>
-      {result.state === 'loading' ? <p role="status">正在读取工单…</p> : null}
+    <section aria-label={translate('ui.external_change_orders')}>
+      <h3>{translate('ui.external_change_orders')}</h3>
+      {result.state === 'loading' ? <p role="status">{translate('ui.reading_worksheet')}</p> : null}
       {result.state === 'error' ? <p role="alert">{requestErrorMessage(result.error)}</p> : null}
       {ticket ? <DetailFields fields={[
-        ['策略版本', ticket.policy_revision],
-        ['工单', evidence?.ticket_id ?? '等待外部工单回执'],
-        ['外部批准', ticket.ready ? '有效' : evidence?.decision === 'revoked' ? '已撤回' : '当前无有效批准'],
-        ['有效期', evidence?.valid_until ? timestamp(evidence.valid_until) : '—'],
+        [translate('ui.policy_version'), ticket.policy_revision],
+        [translate('ui.sheets'), evidence?.ticket_id ?? translate('ui.waiting_for_a_letter_from_the_outsider')],
+        [translate('ui.external_approval'), ticket.ready ? translate('ui.active') : evidence?.decision === 'revoked' ? translate('ui.withdrawn') : translate('ui.no_valid_approval_at_present')],
+        [translate('ui.valid_period'), evidence?.valid_until ? timestamp(evidence.valid_until) : '—'],
       ]} /> : null}
-      <button type="button" onClick={reload}>刷新工单状态</button>
+      <button type="button" onClick={reload}>{translate('ui.refresh_work_sheet_status')}</button>
     </section>
     {children(ticket?.ready ?? false)}
   </>

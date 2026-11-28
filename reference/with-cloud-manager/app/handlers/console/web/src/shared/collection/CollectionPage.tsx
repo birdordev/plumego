@@ -1,3 +1,4 @@
+import { translate } from '../i18n/runtime'
 import type { ReactNode } from 'react'
 
 type Props = {
@@ -19,9 +20,9 @@ export function CollectionPage({ generation, items, loading, next, onLoadNext, t
       <div className="collection-results">
         {loading && items.length === 0 ? <div className="table-placeholder" aria-hidden="true" /> : children}
         {items.length > 0 || footer || next ? <footer className="table-actions">
-          {items.length > 0 && <span className="collection-count">已加载 {items.length} 条</span>}
+          {items.length > 0 && <span className="collection-count">{(translate('ui.loaded') + ' ')}{items.length}{(' ' + translate('ui.article'))}</span>}
           {footer}
-          {next ? <button id="more" onClick={() => void onLoadNext()} type="button" disabled={loading}>加载下一页</button> : null}
+          {next ? <button id="more" onClick={() => void onLoadNext()} type="button" disabled={loading}>{translate('ui.load_next_page')}</button> : null}
         </footer> : null}
       </div>
     </section>

@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -23,11 +24,11 @@ export default function HostFencePanel(props: Props) {
   const result = useResourceRead(props.context.target, readFence, props.signal)
   if (result.state === 'ready') return <FenceWorkspace {...props} history={result.data} />
   return <>
-    {result.state === 'loading' ? <p role="status">正在读取隔离记录…</p> :
+    {result.state === 'loading' ? <p role="status">{translate('ui.loading_fencing_records')}</p> :
       <p role="alert" className="notice" data-error="true">{requestErrorMessage(result.error)}</p>}
     <div className="row-actions">
-      <button type="button" onClick={props.context.backToHost}>返回宿主机</button>
-      <button type="button" onClick={props.refresh}>刷新隔离工作台</button>
+      <button type="button" onClick={props.context.backToHost}>{translate('ui.return_host')}</button>
+      <button type="button" onClick={props.refresh}>{translate('ui.refresh_fencing_workspace')}</button>
     </div>
   </>
 }
@@ -51,32 +52,32 @@ function FenceWorkspace({ history, context, stamp, signal, refresh }: Props & { 
 
   return <>
     <DetailFields fields={[
-      ['宿主机', host.id], ['站点', host.site], ['状态', hostStatus(host)], ['宿主机版本', host.revision],
-      ['代理代次', host.generation], ['当前代理', host.agent],
+      [translate('ui.cebu_host'), host.id], [translate('ui.site'), host.site], [translate('ui.status'), hostStatus(host)], [translate('ui.host_version'), host.revision],
+      [translate('ui.proxy_substitute'), host.generation], [translate('ui.current_proxy'), host.agent],
     ]} />
     <div className="row-actions">
-      <button type="button" onClick={context.backToHost}>返回宿主机</button>
-      <button type="button" onClick={refresh}>刷新隔离工作台</button>
+      <button type="button" onClick={context.backToHost}>{translate('ui.return_host')}</button>
+      <button type="button" onClick={refresh}>{translate('ui.refresh_fencing_workspace')}</button>
       <button type="button" onClick={() => openEvacuation({
         target: context.target, sitePath: context.sitePath, role: context.role, back: refresh,
-      })}>宿主机疏散</button>
+      })}>{translate('ui.hostage_evacuation')}</button>
       {work && !snapshotChanged && work.dispatched_volume_cleanups > 0 && <button type="button" onClick={() => openHostCleanups({
-        target: context.target, sitePath: context.sitePath, role: context.role, back: refresh, backLabel: '返回宿主机隔离',
-      })}>查看阻塞的保留卷清理</button>}
+        target: context.target, sitePath: context.sitePath, role: context.role, back: refresh, backLabel: translate('ui.back_to_host_fencing'),
+      })}>{translate('ui.view_blocked_retention_roll_cleanup')}</button>}
       {!snapshotChanged && actions.map((action) => <button type="button" key={action}
         disabled={action === 'approve-rejoin' && !clear} onClick={() => setIntent({ action })}>{labels[action]}</button>)}
     </div>
     {actions.includes('approve-rejoin') && !clear && !snapshotChanged &&
-      <p>清单确认无阻塞项后才能批准重新接入。</p>}
-    {snapshotChanged && <p role="alert">宿主机版本或代次已变化，请刷新隔离工作台。</p>}
-    {result.state === 'loading' && <p role="status">正在读取阻塞项…</p>}
+      <p>{translate('ui.re_entry_is_authorized_only_after_the_list_has_identified_unblock')}</p>}
+    {snapshotChanged && <p role="alert">{translate('ui.the_host_version_or_subrogation_has_changed_please_update_the_iso')}</p>}
+    {result.state === 'loading' && <p role="status">{translate('ui.reading_block')}</p>}
     {result.state === 'error' && <p role="alert" className="notice" data-error="true">{requestErrorMessage(result.error)}</p>}
     {work && !snapshotChanged && host.fence_state && <FenceWorkList first={work} host={host} target={context.target} signal={signal}
       openVM={(id) => context.openVM(id, refresh)}
       openRecovery={(item) => openRecovery({ target: context.sitePath + '/vms/' + encodeURIComponent(item.vm_id),
         hostTarget: context.target, host, item, role: context.role, back: refresh })}
       openMigration={(vm, id) => openMigrationReceipt({ target: context.sitePath + '/vms/' + encodeURIComponent(vm),
-        sitePath: context.sitePath, role: context.role, backLabel: '返回宿主机隔离' }, id, refresh)}
+        sitePath: context.sitePath, role: context.role, backLabel: translate('ui.back_to_host_fencing') }, id, refresh)}
       onCleanup={context.role === 'approver' && (host.fence_state === 'fenced' || host.fence_state === 'rejoin_pending')
         ? (vm, migration) => setIntent({ action: 'cleanup', vm, migration }) : undefined} />}
     <FenceEvents events={history.events} />

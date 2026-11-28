@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import type { z } from 'zod'
 import type { auditEventSchema } from './schema'
 import { RowAction } from '../../shared/components/RowAction'
@@ -23,7 +24,7 @@ function AuditSubject({ event, nativeEnabled }: { event: AuditEvent; nativeEnabl
   else if (category === 'console_access' && nativeEnabled) open = () => showNativeGrant(subject_id)
   return <div>
     {open ? <RowAction onClick={open}>{subject_id}</RowAction> : subject_id}
-    {related_project ? <span className="minor">关联项目 {related_project}</span> : null}
+    {related_project ? <span className="minor">{(translate('ui.associated_items') + ' ')}{related_project}</span> : null}
   </div>
 }
 
@@ -31,12 +32,12 @@ const actionLabels: Partial<Record<string, string>> = { ...statuses, ...actions,
 const outcomes: Partial<Record<string, string>> = { ...statuses, ...alertRules, ...grantPurposes, ...auditOutcomes }
 
 export function AuditTable({ items, nativeEnabled }: { items: readonly AuditEvent[]; nativeEnabled: boolean }) {
-  const columns = ['时间', '事件', '动作', '对象', '主体', '结果']
+  const columns = [translate('ui.time'), translate('ui.events'), translate('ui.actions'), translate('ui.object'), translate('ui.subject'), translate('ui.result')]
   const rows = items.map((item) => ({
     key: item.id,
     cells: [
       timestamp(item.occurred_at), auditKinds[item.category as keyof typeof auditKinds] || item.category,
-      item.category === 'tag_policy' && item.action === 'publish' ? '发布标签规则' : actionLabels[item.action] || item.action, <AuditSubject event={item} nativeEnabled={nativeEnabled} />, item.actor || '系统',
+      item.category === 'tag_policy' && item.action === 'publish' ? translate('ui.release_label_rules') : actionLabels[item.action] || item.action, <AuditSubject event={item} nativeEnabled={nativeEnabled} />, item.actor || translate('ui.system'),
       item.outcome ? outcomes[item.outcome] || item.outcome : '—',
     ],
   }))

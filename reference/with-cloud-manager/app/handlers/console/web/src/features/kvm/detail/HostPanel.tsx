@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
 import { DetailFields } from '../../../shared/components/DetailFields'
@@ -10,24 +11,24 @@ export default function HostPanel({ target, signal, reload, onFence, onCleanups 
   target: string; signal: AbortSignal; reload: () => void; onFence: () => void; onCleanups: () => void
 }) {
   const result = useResourceRead(target, readHost, signal)
-  if (result.state === 'loading') return <p role="status">正在加载宿主机…</p>
+  if (result.state === 'loading') return <p role="status">{translate('ui.loading_host')}</p>
   if (result.state === 'error') return <>
     <p role="alert" className="notice" data-error="true">{requestErrorMessage(result.error)}</p>
-    <button type="button" onClick={reload}>重试</button>
+    <button type="button" onClick={reload}>{translate('ui.try_again')}</button>
   </>
   const host = result.data
   return <>
     <DetailFields fields={[
-      ['宿主机', host.id], ['站点', host.site], ['UUID', host.uuid], ['状态', hostStatus(host)],
-      ['故障域', host.failure_domain], ['最近上报', timestamp(host.reported_at)],
-      ['代理主体', host.agent], ['代理代次', host.generation], ['版本', host.revision],
-      ['网络', host.networks.join('、')], ['本地存储池', host.storage_pool], ['共享存储池', host.shared_storage_pool_id],
+      [translate('ui.cebu_host'), host.id], [translate('ui.site'), host.site], ['UUID', host.uuid], [translate('ui.status'), hostStatus(host)],
+      [translate('ui.fault_fields'), host.failure_domain], [translate('ui.it_s_been_reported_recently'), timestamp(host.reported_at)],
+      [translate('ui.agent_subject'), host.agent], [translate('ui.proxy_substitute'), host.generation], [translate('ui.version_5f76b2bf'), host.revision],
+      [translate('ui.network'), host.networks.join('、')], [translate('ui.local_storage_pool'), host.storage_pool], [translate('ui.shared_storage_pool'), host.shared_storage_pool_id],
       ...capacityFields(host.capacity),
     ]} />
     <div className="row-actions">
-      <button type="button" onClick={onFence}>宿主机隔离与重新接入</button>
-      <button type="button" onClick={onCleanups}>查看保留卷清理任务</button>
-      <button type="button" onClick={reload}>刷新详情</button>
+      <button type="button" onClick={onFence}>{translate('ui.host_fencing_and_rejoin')}</button>
+      <button type="button" onClick={onCleanups}>{translate('ui.view_retention_volume_cleanup_tasks')}</button>
+      <button type="button" onClick={reload}>{translate('ui.refresh_details')}</button>
     </div>
   </>
 }

@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useState } from 'react'
 import { clearSelection } from '../assets/instances/selection-store'
 import { previewBatch } from './preview/api'
@@ -23,7 +24,7 @@ export function useBatchEditor(base: string, initialInput: string) {
     setReady(false)
     setID(receipt.id)
     setReport({ receipt })
-    setNotice({ text: '批次已受理，请查看各项状态。' })
+    setNotice({ text: translate('ui.the_batch_has_been_accepted_please_see_the_status') })
     clearSelection()
   }, showError)
 
@@ -49,8 +50,8 @@ export function useBatchEditor(base: string, initialInput: string) {
       setReport({ preview: result })
       setReady(result.can_submit || uncertain)
       setNotice(uncertain
-        ? { text: '上次提交结果待确认。可用原幂等键重取收据。' }
-        : { text: result.can_submit ? '预览通过，可以提交。' : '请处理阻塞项或缩小批次。', error: !result.can_submit })
+        ? { text: translate('ui.last_submission_pending_confirmation_retrieving_receipts_with_ori') }
+        : { text: result.can_submit ? translate('ui.preview_is_approved_and_can_be_submitted') : translate('ui.please_deal_with_block_items_or_reduce_batches'), error: !result.can_submit })
     })
   }
 

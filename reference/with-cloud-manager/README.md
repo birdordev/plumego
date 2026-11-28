@@ -12,6 +12,7 @@
 | [app](app) | 启动、命令分发和依赖装配 |
 | [app/routers](app/routers) | HTTP 路由注册、探针与 OpenAPI 装配 |
 | [app/handlers](app/handlers) | 账号、资产、账单、控制台、治理和资源操作的 HTTP 处理 |
+| [app/handlers/console/web](app/handlers/console/web) | React、Vite 和 Zod 控制台源码，业务页面位于 `src/features` |
 | [app/services](app/services) | 云适配器装配、控制器、Worker、告警、账单导入和事件投递 |
 | [app/kvm](app/kvm) | 自有虚拟化的 HTTP 接口、命令和宿主机代理 |
 | [app/commands](app/commands) · [app/clients](app/clients) | 命令参数解析、请求构造和项目 API 客户端 |
@@ -19,7 +20,16 @@
 | [app/integration](app/integration) | 按场景运行的集成测试和共用夹具 |
 | [internal](internal) · [migrations/sql](migrations/sql) | 可供应用复用的领域模型、存储实现和 SQL 源文件 |
 
-原 `cmd/cloud-manager/console` 的 React 工程已迁入 [app/handlers/console/web](app/handlers/console/web)。在新目录运行前端开发命令，生产入口仍为 `/console`。[Go 控制台处理器](app/handlers/console/console.go)在编译时嵌入 Vite 生成的 `web/_embedded` 产物。
+原 `cmd/cloud-manager/console` 的 React 工程已迁入 [app/handlers/console/web](app/handlers/console/web)。生产入口仍为 `/console`。[Go 控制台处理器](app/handlers/console/console.go)在编译时嵌入 Vite 生成的 `web/_embedded` 产物。
+
+从仓库根目录构建及启动前端开发服务。
+
+```sh
+make cloud-manager-console
+npm --prefix reference/with-cloud-manager/app/handlers/console/web run dev
+```
+
+开发入口为 `/console/`。连接开发后端及配置网关登录请参阅[前端开发](#前端开发)。
 
 ## PostgreSQL 本地验证
 
@@ -1413,6 +1423,107 @@ cloud-manager operations release-elastic-ip TENANT PROJECT --idempotency-key KEY
 记录发送后只读对账。对原资源 ID 连续两次查询得到完整、无后续页的空结果后，资产移除、操作成功和终态事件一并提交。证据矛盾可由独立审批人恢复只读查询。释放后可能无法取回原地址。
 
 
+## 项目成员
+
+### 初始化租户、项目和人员身份
+
+安装运维人员运行 `cloud-manager migrate` 应用 `0186_identity_install`，再用安装数据库角色执行 `cloud-manager identity bootstrap < project.json`。命令读取 `CLOUD_MANAGER_DATABASE_URL`。配置示例见下方，`issuer` 和 `subject` 分别使用已配置 OIDC 网关的发行者和经核对的稳定 `sub`。
+
+```json
+{
+  "tenant": "engineering",
+  "project": "production",
+  "principal": "initial-admin",
+  "issuer": "https://identity.example.com/realms/engineering",
+  "subject": "stable-provider-subject"
+}
+```
+
+命令可以同时创建租户和首个项目，也可以在已有租户内创建新项目。项目、必要的人类身份、初始管理员授权和审计同事务提交。相同配置重试返回 `"created":false`，权限以当前成员记录为准。旧项目或身份绑定冲突时返回失败。该命令由安装侧执行，浏览器继续通过受信任的 OIDC 网关登录。
+
+为已有租户登记其他人员时，使用相同的 JSON 字段并省略 `project`，调用 `cloud-manager identity register-human < identity.json`。随后由项目管理员在「治理 → 项目成员」授予项目访问。安装历史可用 `cloud-manager identity history TENANT --limit 50` 查询，下一页把 `next_after` 传给 `--after`。历史显示数据库执行角色和本地标识，项目初始化还会出现在项目审计中。
+
+### 停用与恢复人员身份
+
+运行完整的 `cloud-manager migrate` 应用身份状态迁移和在线索引。升级所有 API 副本后，安装运维人员可使用现有数据库连接执行租户级停用与恢复。
+
+```sh
+cloud-manager identity human-get TENANT PRINCIPAL
+cloud-manager identity human-set TENANT PRINCIPAL CURRENT_REVISION disable
+cloud-manager identity human-set TENANT PRINCIPAL CURRENT_REVISION enable
+```
+
+`human-set` 只接受当前人员身份版本。重复设置当前状态保留该版本。停用立即使该租户中的浏览器会话失效，相关项目的有效成员代次随事务推进。恢复后人员需重新登录，先前捕获旧代次且尚未发往云端的操作无法继续派发。项目中只有该人员能管理时，停用返回冲突。安装和项目审计随状态变更一同提交，其他租户的同名身份独立处理。
+
+### 租户项目管理
+
+运行 `cloud-manager migrate` 应用 `0189_tenant_project_administration`。安装运维人员可给已登记的人员账号或部署级服务身份授予租户管理权。项目托管服务账号无法获得该授权。
+
+```sh
+cloud-manager identity tenant-admin-set TENANT PRINCIPAL 0 enable
+cloud-manager identity tenant-admin-get TENANT PRINCIPAL
+cloud-manager identity tenant-admin-set TENANT PRINCIPAL CURRENT_REVISION disable
+```
+
+首次授权使用版本 `0`，之后传入读取到的授权版本。相同状态保留当前版本，旧版本返回冲突。撤销在后续租户管理请求中立即生效，已有项目权限仍按项目成员记录执行。
+
+租户管理员可打开控制台的「租户项目管理」。即使尚未加入任何项目，也能查看本租户项目标识和审计。进入项目工作区仍需该项目的成员授权。创建项目时须指定本租户内已启用的人员账号作为首位项目管理员，项目、成员和两级审计同事务提交。
+
+- `GET /v1/tenants/{tenant}/projects` 列出项目和当前身份可选的项目角色。使用 `limit`、`after` 分页，下一页游标为 `next`。
+- `POST /v1/tenants/{tenant}/projects` 接受 `{"id":"engineering","initial_admin":"oncall"}`。成功返回 201 和 `created:true`。相同项目及首位管理员重新提交返回 201 和 `created:false`，其他同名请求返回 409。
+- `GET /v1/tenants/{tenant}/administration/audit` 返回授权或项目创建事件，使用 `limit`、`after` 分页，下一页游标为 `next_after`。
+
+对部署级租户管理服务身份，可使用配置的 API 地址和 Bearer 凭据执行 `cloud-manager tenant projects TENANT`、`cloud-manager tenant project-create TENANT < project.json` 及 `cloud-manager tenant audit TENANT`。
+
+### 查询及变更成员
+
+运行 `migrate` 应用 `0184_project_member_admin`。项目管理员可在控制台「治理 → 项目成员」查看名单，为同租户已登记的人员或服务身份授予角色，或编辑已有角色及撤销项目访问。服务身份可使用自己已有的服务凭据，浏览器仍使用现有同源会话和 CSRF 校验。
+
+- `GET /v1/tenants/{tenant}/projects/{project}/members` 按身份 ID 分页，默认 50 条，最多 100 条。下一页把 `next` 传给 `after`。
+- `GET /v1/tenants/{tenant}/projects/{project}/members/{principal}` 返回角色、访问状态、身份类型、身份启停状态及版本 `ETag`。
+- `PUT /v1/tenants/{tenant}/projects/{project}/members/{principal}` 接受 `role` 和 `active`。新成员使用 `If-Match: "0"`，已有成员用当前 `ETag`。角色可选 `viewer`、`operator`、`approver`、`admin`。版本变化返回 412，移除最后一名有效管理员或为已停用身份启用访问返回 409。
+
+撤销保留成员记录，后续可按新版本恢复。对项目的后续授权检查使用当前成员代次，已有服务凭据或浏览器会话在没有项目访问权时会被拒绝。写入和 `project_access` 审计在同一事务提交，重复提交相同状态且版本有效时保留版本和审计记录。成员列表只包含本项目的成员。
+
+```sh
+cloud-manager governance members TENANT PROJECT --limit 50
+cloud-manager governance member-get TENANT PROJECT PRINCIPAL
+printf '%s\n' '{"role":"viewer","active":true}' | cloud-manager governance member-set TENANT PROJECT PRINCIPAL 0
+cloud-manager audit list TENANT PROJECT --category project_access
+```
+
+人员身份由安装侧登记并绑定 OIDC 身份。已由部署侧登记的服务身份仍可按原方式管理。项目专用服务身份也可由项目管理员登记。
+
+### 项目专用服务账号
+
+运行 `cloud-manager migrate` 应用 `0185_project_service_accounts`。管理员可在「治理 → 服务账号」登记、编辑项目访问并管理凭据。新账号使用租户内唯一的 `principal` 和初始 `role`，固定归属创建项目。已有的部署侧服务身份继续使用既有配置流程。
+
+在服务凭据的使用方生成至少 32 个随机字节。下例将 32 个随机字节编码为一个不带换行的 Bearer 字符串，原文应交付给工作负载的凭据存储。
+
+```sh
+umask 077
+credential_file=$(mktemp)
+openssl rand -hex 32 | tr -d '\n' > "$credential_file"
+openssl dgst -sha256 -r "$credential_file" | awk '{print $1}'
+```
+
+把输出的摘要填入控制台或 `credential-digest.json` 的 `sha256`，同时设置 `ttl_seconds`（60 秒至 90 天）。响应只提供凭据 ID、状态和时间。需要平滑轮换时先签发新凭据，切换工作负载后按旧 ID 撤销。若请求同时包含旧凭据 ID `replaces`，签发新凭据和撤销旧凭据在同一事务完成。项目成员停用会阻断项目访问，恢复后未撤销且仍有效的凭据可再次访问。已撤销的凭据无法恢复。
+
+```sh
+printf '%s\n' '{"principal":"inventory-reader","role":"viewer"}' |
+  cloud-manager governance service-account-create TENANT PROJECT
+cloud-manager governance service-accounts TENANT PROJECT
+cloud-manager governance service-credential-issue TENANT PROJECT inventory-reader < credential-digest.json
+cloud-manager governance service-credentials TENANT PROJECT inventory-reader
+cloud-manager governance service-credential-revoke TENANT PROJECT inventory-reader CREDENTIAL_ID
+```
+
+交接管理权时，项目专用服务账号至少要有一条仍有效的凭据。单独撤销项目最后一个可用的管理员凭据返回 409，可通过原子轮换替换。有效期照常生效，需在到期前轮换。
+
+签发或轮换的响应丢失时，可按同一账号、摘要、有效期参数及旧凭据 ID 重试。返回原凭据 ID 和当前状态，原有效期不变。
+
+API 在 `/v1/tenants/{tenant}/projects/{project}/service-accounts` 提供列表和登记，在 `/{principal}/credentials` 提供列表和签发，在 `/{principal}/credentials/{credential}` 提供幂等 `DELETE`。列表按 `next`、`after` 分页。审计归入 `project_access`，记录执行者及账号或凭据 ID。浏览器写入沿用同源和 CSRF 校验。
+
 ## 项目资产 API
 
 `GET /v1/tenants/{tenant}/projects/{project}/assets` 读取本地观测结果。以项目所属的服务主体凭据发送 `Authorization: Bearer …`。部署的凭据登记流程将至少 32 字节的随机凭据交付服务主体，并只在 `cmp_service_tokens` 保存其 SHA-256 二进制摘要、主体标识和有效期。更新撤销时间可立即停用后续请求。授权需同时满足同租户、有效项目成员，以及账号归属或共享授权。
@@ -1750,6 +1861,12 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 #### 前端开发
 
 控制台使用 React、Vite、严格模式 TypeScript 和 Zod，源码位于 `app/handlers/console/web/src`。
+
+控制台支持简体中文、繁体中文和英文。登录页及工作区可切换语言。首次访问按浏览器语言匹配，无法匹配时使用默认语言。选择会记录到当前浏览器，切换时保留当前项目和页面链接。
+
+语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 登记支持的 BCP 47 标签和默认语言。每种语言的 `messages/<locale>/startup.json` 管理标题、语言名和启动反馈，`console.json` 管理页面、表单和操作反馈。组件统一使用 `translate('ui.message_key', value)`，翻译中的 `{{0}}` 对应首个插值参数。
+
+新增语言时，在清单添加规范语言标签，为该标签创建两个资源文件，再运行 `npm run check`。构建会根据清单生成入口和资源加载表。语言标签、遗漏词条、过期词条及插值不匹配均会使检查失败。可在前端目录运行 `node scripts/check-locales.mjs --list` 查看所需消息键及其参数数量。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -2177,6 +2294,7 @@ go run ./cmd/cloud-manager alerts acknowledge tenant-id project-id ALERT_ID --if
 | 端点 | 契约 |
 | --- | --- |
 | `GET /console-grants` 和 `GET /console-grants/{id}` | 项目成员查询，列表用 `limit` 和 `after` 续读，详情返回 `ETag` |
+| `GET /console-grants/availability` | VNC 申请预检。浏览器会话携带 `account`、`region` 和 `asset_id`，通过时返回当前 `ownership_revision`。资格或配置不符返回 403 |
 | `POST /console-grants` | 浏览器会话和 CSRF，`If-Match` 取实例当前归属版本，`Idempotency-Key` 标识申请。正文含 `account`、`region`、`asset_id`、`purpose`，返回 `201` 与 `Location` |
 | `POST /console-grants/{id}/approval` | 独立审批人携带授权的 `If-Match`，正文提供 `decision` 为 `approve` 或 `reject` |
 | `POST /console-grants/{id}/revoke` | 申请人或管理员携带授权的 `If-Match`，空正文 |
@@ -2198,6 +2316,8 @@ go run ./cmd/cloud-manager console-grants revoke tenant-id project-id GRANT_ID -
 ### 腾讯云、阿里云和华为云原生控制台
 
 三家云沿用上面的项目授权端点和同源 noVNC 入口。项目操作者可从本项目拥有的实例发起访问申请。独立审批后，仅原申请人的浏览器会话能消费授权一次。连接前核对账号、地域、实例、凭据代次及云端运行状态。授权撤销、权限变更或会话失效会关闭平台中转。签发链接和令牌只用于 API 到厂商的连接。
+
+浏览器先检查当前项目资格和私有代理配置，预检通过才显示申请表单。提交时服务端再次检查，并在写入事务内核对凭据和归属代次。已批准授权在连接前也复核配置。地域代理关闭时，未消费的批准授权保留原状态，仍可在授权列表查询。预检只读取本地账本和配置，云端状态在实际连接时核验。
 
 先运行 `cloud-manager migrate` 应用 `0183_priority_cloud_console_grants`。将启用控制台的凭据引用加入 `CLOUD_MANAGER_NATIVE_CONSOLE_PROFILES`。私有配置沿用厂商身份字段，并增加按地域配置的 `console_proxy_urls`。每个值是管理员核实的 HTTPS WebSocket 代理完整地址，包含实际端口和路径，省略查询参数。没有配置的地域无法签发。浏览器侧继续使用同源部署的 noVNC 文件。
 

@@ -1,10 +1,11 @@
+import { translate } from '../i18n/runtime'
 import { z } from 'zod'
 
 const messages: Record<number, string> = {
-  400: '输入有误。请检查字段。', 401: '会话已失效。请重新登录。',
-  403: '当前身份无权执行此操作。', 409: '操作发生冲突。请刷新状态。',
-  412: '资源版本已变更。请刷新后重新预览。', 413: '请求过大。请缩小批次。',
-  422: '导出超过 2000 条。请缩小筛选范围。', 429: '项目剩余配额不足。',
+  400: translate('ui.check_the_highlighted_fields_and_try_again'), 401: translate('ui.your_session_has_expired_sign_in_again'),
+  403: translate('ui.you_do_not_have_permission_to_do_this'), 409: translate('ui.this_action_conflicts_with_the_current_state_refresh_and_try_agai'),
+  412: translate('ui.the_resource_has_changed_refresh_and_preview_it_again'), 413: translate('ui.the_request_is_too_large_reduce_the_batch_size'),
+  422: translate('ui.export_more_than_2000_please_narrow_down_the_screening'), 429: translate('ui.the_project_does_not_have_enough_quota_for_this_request'),
 }
 
 export class ConsoleRequestError extends Error {
@@ -33,7 +34,7 @@ export function createRequester(getCSRF: () => string | undefined) {
 async function send(path: string, options: RequestOptions, schema: z.ZodType | undefined, getCSRF: () => string | undefined) {
   const { method = 'GET', body, key, match, csv, signal } = options
   if (!path.startsWith('/') || new URL(path, location.origin).origin !== location.origin) {
-    throw new Error('请求地址无效。')
+    throw new Error(translate('ui.invalid_request_url'))
   }
   const headers = new Headers({ Accept: csv ? 'text/csv' : 'application/json' })
   if (body !== undefined) headers.set('Content-Type', 'application/json')
@@ -49,23 +50,23 @@ async function send(path: string, options: RequestOptions, schema: z.ZodType | u
     response = await fetch(path, { method, body, headers, signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store' })
   } catch (error) {
     if (signal?.aborted) throw error
-    throw new Error('连接已中断。请检查网络后重试。')
+    throw new Error(translate('ui.the_connection_was_interrupted_check_your_network_and_try_again'))
   }
   if (!response.ok) {
-    throw new ConsoleRequestError(response.status, messages[response.status] ?? '暂时无法读取服务。请稍后重试。')
+    throw new ConsoleRequestError(response.status, messages[response.status] ?? translate('ui.could_not_close_temporary_folder_s_please_try_again_later'))
   }
   if (csv) {
-    if (response.headers.get('Content-Type')?.split(';')[0] !== 'text/csv') throw new Error('无法读取导出的 CSV 文件。')
+    if (response.headers.get('Content-Type')?.split(';')[0] !== 'text/csv') throw new Error(translate('ui.could_not_close_temporary_folder_s_2239f935'))
     return response.blob()
   }
   const payload = envelope.safeParse(await response.json().catch(() => undefined))
-  if (!payload.success) throw new Error('无法读取服务返回的数据。')
+  if (!payload.success) throw new Error(translate('ui.could_not_close_temporary_folder_s_45724a55'))
   if (!schema) return payload.data.data
   const parsed = schema.safeParse(payload.data.data)
-  if (!parsed.success) throw new Error('服务返回的数据格式有误。')
+  if (!parsed.success) throw new Error(translate('ui.wrong_data_format_for_service_returns'))
   return parsed.data
 }
 
 export function requestErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : '暂时无法完成请求。请稍后重试。'
+  return error instanceof Error ? error.message : translate('ui.the_request_cannot_be_completed_for_the_time_being_please_try_aga')
 }

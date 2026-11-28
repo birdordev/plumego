@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
 import { DetailFields } from '../../../shared/components/DetailFields'
@@ -13,22 +14,22 @@ export default function BatchReceipt({ target, signal, back, backLabel, refresh,
   return <>
     <div className="row-actions">
       <button type="button" onClick={back}>{backLabel}</button>
-      <button type="button" onClick={refresh}>刷新批次回执</button>
+      <button type="button" onClick={refresh}>{translate('ui.refresh_batch_reply')}</button>
     </div>
-    {result.state === 'loading' && <p role="status">正在读取疏散批次…</p>}
+    {result.state === 'loading' && <p role="status">{translate('ui.reading_evacuation_batch')}</p>}
     {result.state === 'error' && <p role="alert">{requestErrorMessage(result.error)}</p>}
     {batch && <>
       <DetailFields fields={[
-        ['批次 ID', batch.batch_id], ['源宿主机', batch.source_host], ['宿主机版本', batch.host_revision],
-        ['隔离代次', batch.source_fence_generation], ['申请人', batch.requester], ['受理时间', timestamp(batch.requested_at)],
+        [translate('ui.batch_id'), batch.batch_id], [translate('ui.host'), batch.source_host], [translate('ui.host_version'), batch.host_revision],
+        [translate('ui.fencing_generation'), batch.source_fence_generation], [translate('ui.applicant'), batch.requester], [translate('ui.time_of_admissibility'), timestamp(batch.requested_at)],
       ]} />
-      <h3>成员迁移回执</h3>
+      <h3>{translate('ui.relocation_of_members')}</h3>
       <ol className="evacuation-list">{batch.items.map((item) => <li key={item.migration_id}>
         <DetailFields fields={[
-          ['虚拟机', item.vm_id], ['迁移 ID', item.migration_id], ['审批状态', statuses[item.status]], ['目标宿主机', item.target_host],
-          ['源端清理', item.status === 'approved' ? item.cleanup_at ? '已确认' : '待现场确认' : undefined],
+          [translate('ui.virtual_machine'), item.vm_id], [translate('ui.move_id'), item.migration_id], [translate('ui.status_of_approval'), statuses[item.status]], [translate('ui.target_host'), item.target_host],
+          [translate('ui.source_cleanup'), item.status === 'approved' ? item.cleanup_at ? translate('ui.confirmed') : translate('ui.to_be_confirmed_on_site') : undefined],
         ]} />
-        <button type="button" onClick={() => openVM(item.vm_id, item.migration_id)} aria-label={'查看迁移回执 ' + item.vm_id}>查看迁移回执</button>
+        <button type="button" onClick={() => openVM(item.vm_id, item.migration_id)} aria-label={(translate('ui.view_migration_reply') + ' ') + item.vm_id}>{translate('ui.view_migration_reply')}</button>
       </li>)}</ol>
     </>}
   </>

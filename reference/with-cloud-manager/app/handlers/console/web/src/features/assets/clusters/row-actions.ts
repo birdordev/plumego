@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { ListAssetActions } from '../row-action'
 import { showNodePools } from './node-pools/view'
 import { showWorkloads } from './workloads/view'
@@ -5,7 +6,7 @@ import { showWorkloads } from './workloads/view'
 export const clusterActions: ListAssetActions = (asset, context) =>
   asset.kind === 'kubernetes-cluster' && asset.inventory_state === 'observed'
     ? [
-        { label: '查看节点池', run: () => showNodePools(asset) },
-        { label: '查看工作负载', run: () => showWorkloads(asset, context.canExecute) },
+        { label: translate('ui.view_node_pool'), run: () => showNodePools(asset) },
+        { label: translate('ui.view_task_load'), run: () => showWorkloads(asset, context.canExecute) },
       ]
     : []

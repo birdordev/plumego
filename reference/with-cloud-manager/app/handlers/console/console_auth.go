@@ -13,8 +13,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/birdordev/plumego/contract"
 	"github.com/birdordev/plumego/core"
@@ -58,7 +56,7 @@ func LoadConsoleConfig(getenv func(string) string) (*ConsoleConfig, error) {
 	if err != nil || issuerURL.Scheme != "https" {
 		return nil, errors.New("CLOUD_MANAGER_CONSOLE_ISSUER must be an HTTPS issuer")
 	}
-	if !consoleIdentityValue(proxyDNS) || strings.ContainsAny(proxyDNS, "*/:") || cert == "" || key == "" || caFile == "" {
+	if !identity.ValidBrowserIdentityValue(proxyDNS) || strings.ContainsAny(proxyDNS, "*/:") || cert == "" || key == "" || caFile == "" {
 		return nil, errors.New("a console proxy DNS identity, CA and server TLS certificate are required")
 	}
 	ca, err := os.ReadFile(caFile)
@@ -131,18 +129,13 @@ func (c ConsoleConfig) apiSession(logger plumelog.StructuredLogger) func(http.Ha
 	}
 }
 
-func consoleIdentityValue(value string) bool {
-	return value != "" && len(value) <= 256 && utf8.ValidString(value) && !strings.Contains(value, ",") &&
-		strings.TrimSpace(value) == value && strings.IndexFunc(value, unicode.IsControl) < 0
-}
-
 func (c ConsoleConfig) gatewaySubject(r *http.Request) string {
 	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 ||
 		!slices.Contains(r.TLS.PeerCertificates[0].DNSNames, c.proxyDNS) {
 		return ""
 	}
 	subject := r.Header.Values(ConsoleSubjectHeader)
-	if len(subject) != 1 || !consoleIdentityValue(subject[0]) {
+	if len(subject) != 1 || !identity.ValidBrowserIdentityValue(subject[0]) {
 		return ""
 	}
 	return subject[0]
@@ -168,7 +161,7 @@ func (c ConsoleConfig) login(sessions identity.BrowserSessions, logger plumelog.
 			transport.WriteAccountError(w, r, err, logger)
 			return
 		}
-		if !consoleIdentityValue(input.Tenant) {
+		if !identity.ValidBrowserIdentityValue(input.Tenant) {
 			transport.WriteAccountError(w, r, identity.ErrAccountInvalid, logger)
 			return
 		}

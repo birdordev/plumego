@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { useCallback, useState } from 'react'
 import { requestErrorMessage } from '../../../../shared/api/requests'
 import { useResourceRead } from '../../../../shared/api/useResourceRead'
@@ -15,7 +16,7 @@ import { observationLabels, observationsFor, type Recovery } from './schema'
 
 type Props = { context: RecoveryContext; stamp: number; signal: AbortSignal; refresh: () => void }
 
-const labels = { pending: '恢复待审批', approved: '恢复已批准', rejected: '恢复已拒绝' }
+const labels = { pending: translate('ui.recovery_pending_approval'), approved: translate('ui.resume_approved'), rejected: translate('ui.restore_rejected') }
 
 export default function RecoveryPanel({ context, stamp, signal, refresh }: Props) {
   const read = useCallback((target: string, requestSignal: AbortSignal) => Promise.all([
@@ -37,13 +38,13 @@ export default function RecoveryPanel({ context, stamp, signal, refresh }: Props
   }
 
   const toolbar = <div className="row-actions">
-    <button type="button" disabled={busy} onClick={context.back}>返回宿主机隔离</button>
-    <button type="button" disabled={busy} onClick={refresh}>刷新恢复记录</button>
+    <button type="button" disabled={busy} onClick={context.back}>{translate('ui.back_to_host_fencing')}</button>
+    <button type="button" disabled={busy} onClick={refresh}>{translate('ui.refresh_restore_record')}</button>
   </div>
   if (result.state !== 'ready') return <>
     {toolbar}
     {result.state === 'error' ? <p role="alert" className="notice" data-error="true">{requestErrorMessage(result.error)}</p>
-      : <p role="status">正在核对宿主机及虚拟机当前状态…</p>}
+      : <p role="status">{translate('ui.checking_the_current_status_of_the_host_and_virtual_machine')}</p>}
   </>
 
   const [vm, host, view] = result.data
@@ -61,32 +62,32 @@ export default function RecoveryPanel({ context, stamp, signal, refresh }: Props
 
   return <>
     <DetailFields fields={[
-      ['虚拟机', vm.id], ['任务状态', vmStatus(saved?.result_state ?? vm.state)], ['原任务版本', item.vm_revision],
-      ['宿主机', context.host.id], ['隔离代次', context.host.generation],
+      [translate('ui.virtual_machine'), vm.id], [translate('ui.task_status'), vmStatus(saved?.result_state ?? vm.state)], [translate('ui.original_task_version'), item.vm_revision],
+      [translate('ui.cebu_host'), context.host.id], [translate('ui.fencing_generation'), context.host.generation],
     ]} />
     {!action && toolbar}
-    {!current && !saved && <p>批准或登记新证据需要当前隔离和任务版本。请回到宿主机清单重新核对。</p>}
+    {!current && !saved && <p>{translate('ui.approving_or_registering_new_evidence_requires_the_current_fencin')}</p>}
     {receipt ? <DetailFields fields={[
-      ['恢复 ID', receipt.recovery_id], ['恢复状态', labels[receipt.status]], ['现场观测', observationLabels[receipt.observed]],
-      ['第一份证据 SHA-256', receipt.evidence_sha256], ['第二份独立证据 SHA-256', receipt.second_evidence_sha256],
-      ['申请人', receipt.requester], ['申请时间', timestamp(receipt.requested_at)], ['审批人', receipt.reviewer],
-      ['审批时间', timestamp(receipt.reviewed_at)], ['结果', receipt.result_state && vmStatus(receipt.result_state)],
-    ]} /> : <p>暂无恢复申请。</p>}
+      [translate('ui.restore_id'), receipt.recovery_id], [translate('ui.restore_status'), labels[receipt.status]], [translate('ui.in_situ_observations'), observationLabels[receipt.observed]],
+      [translate('ui.first_evidence_sha_256'), receipt.evidence_sha256], [translate('ui.second_independent_evidence_sha_256'), receipt.second_evidence_sha256],
+      [translate('ui.applicant'), receipt.requester], [translate('ui.timing_of_application'), timestamp(receipt.requested_at)], [translate('ui.approver'), receipt.reviewer],
+      [translate('ui.time_frame_for_approval'), timestamp(receipt.reviewed_at)], [translate('ui.result'), receipt.result_state && vmStatus(receipt.result_state)],
+    ]} /> : <p>{translate('ui.there_is_no_request_for_reinstatement')}</p>}
     {action === 'request' && canRequest && <RecoveryRequestForm target={context.target} host={host} vm={vm} stamp={stamp}
       signal={signal} cancel={() => choose()} onSaved={showReceipt} />}
-    {receipt && ((action === 'approve' && canApprove) || (action === 'reject' && canReject)) && <section aria-label="确认恢复审批">
-      <p>{action === 'approve' ? '批准将按证据更新虚拟机任务状态和相应的容量、网络预留。' : '拒绝仅关闭此申请，原任务仍需处置。'}</p>
+    {receipt && ((action === 'approve' && canApprove) || (action === 'reject' && canReject)) && <section aria-label={translate('ui.confirmation_of_resumption_of_approval')}>
+      <p>{action === 'approve' ? translate('ui.approval_will_update_the_virtual_machine_mission_status_and_the_c') : translate('ui.the_request_was_refused_and_the_original_task_remains_to_be_dispo')}</p>
       <div className="row-actions">
         <button type="button" className="primary" disabled={busy} onClick={() => void run(
           () => reviewRecovery(context.target, receipt, action, signal), showReceipt,
-        )}>{action === 'approve' ? '确认批准恢复' : '确认拒绝恢复'}</button>
-        <button type="button" autoFocus disabled={busy} onClick={() => choose()}>取消</button>
+        )}>{action === 'approve' ? translate('ui.confirmation_of_recovery') : translate('ui.confirmed_refusal_to_resume')}</button>
+        <button type="button" autoFocus disabled={busy} onClick={() => choose()}>{translate('ui.cancel')}</button>
       </div>
     </section>}
     {!action && <div className="row-actions">
-      {canRequest && <button type="button" onClick={() => choose('request')}>登记恢复证据</button>}
-      {canApprove && <button type="button" onClick={() => choose('approve')}>批准恢复</button>}
-      {canReject && <button type="button" onClick={() => choose('reject')}>拒绝恢复</button>}
+      {canRequest && <button type="button" onClick={() => choose('request')}>{translate('ui.registration_and_restoration_of_evidence')}</button>}
+      {canApprove && <button type="button" onClick={() => choose('approve')}>{translate('ui.recovered')}</button>}
+      {canReject && <button type="button" onClick={() => choose('reject')}>{translate('ui.refuse_recovery')}</button>}
     </div>}
   </>
 }

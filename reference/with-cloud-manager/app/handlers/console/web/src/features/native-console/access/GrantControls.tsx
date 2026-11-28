@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useDetailAction } from '../../../shared/detail/useDetailAction'
 import type { Session } from '../../session/store'
 import { grantsCollection } from '../grants/collection'
@@ -25,14 +26,12 @@ export function GrantControls({ item, target, stamp, session, reload }: Props) {
   return <>
     <div className="row-actions">
       {item.status === 'awaiting_approval' && role === 'approver' && !own ? <>
-        <button type="button" disabled={busy} onClick={() => update('approve')}>批准访问</button>
-        <button type="button" disabled={busy} onClick={() => update('reject')}>拒绝访问</button>
+        <button type="button" disabled={busy} onClick={() => update('approve')}>{translate('ui.visits_authorized')}</button>
+        <button type="button" disabled={busy} onClick={() => update('reject')}>{translate('ui.access_denied')}</button>
       </> : null}
       {novnc ? <a target="_blank" rel="noopener noreferrer"
-        href={'/console-assets/novnc/vnc.html#' + new URLSearchParams({ path: target + '/stream', autoconnect: '1', reconnect: '0' })}>
-        打开 noVNC
-      </a> : null}
-      {(own || role === 'admin') && revocable ? <button type="button" disabled={busy} onClick={() => update('revoke')}>撤销访问</button> : null}
+        href={'/console-assets/novnc/vnc.html#' + new URLSearchParams({ path: target + '/stream', autoconnect: '1', reconnect: '0' })}>{translate('ui.open_novnc')}</a> : null}
+      {(own || role === 'admin') && revocable ? <button type="button" disabled={busy} onClick={() => update('revoke')}>{translate('ui.cancel_access')}</button> : null}
     </div>
     {serial ? <SerialActivationForm target={target} revision={item.revision} stamp={stamp} /> : null}
   </>

@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { projectPath } from '../../features/session/project'
 import { sessionSnapshot, type Session } from '../../features/session/store'
@@ -59,7 +60,7 @@ export function useWorkspaceNavigation() {
     const controller = new AbortController()
     const { signal } = controller
     active.current = controller
-    setWorkspaceNotice('正在加载…')
+    setWorkspaceNotice(translate('ui.loading_21bd738e'))
     void loadCollection().then((collection) => {
       if (signal.aborted || sessionSnapshot() !== scope) return
       signal.addEventListener('abort', collection.close, { once: true })
@@ -74,7 +75,7 @@ export function useWorkspaceNavigation() {
       setCollection({ controller, lifecycle: collection })
     }).catch(() => {
       if (!signal.aborted && sessionSnapshot() === scope) {
-        setWorkspaceNotice('无法加载列表，请刷新后重试。', true)
+        setWorkspaceNotice(translate('ui.could_not_close_temporary_folder_s'), true)
       }
     })
   }, [closeCollection, commitFilters])

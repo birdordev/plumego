@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '../../../../shared/api/requests'
 import { statuses } from '../../../../shared/display/status-labels'
@@ -57,21 +58,21 @@ export function OperationTimeline({ initial, target, signal, reload }: {
     const stream = new EventSource(url)
     source.current = stream
     setError('')
-    setLive('正在连接…')
-    stream.onopen = () => { if (source.current === stream) setLive('正在跟踪新事件') }
+    setLive(translate('ui.connecting'))
+    stream.onopen = () => { if (source.current === stream) setLive(translate('ui.tracking_new_events')) }
     stream.onerror = () => {
       if (source.current !== stream) return
       if (stream.readyState === EventSource.CLOSED) {
         stop()
-        setError('暂时无法跟踪。可重新开启或读取最新详情。')
+        setError(translate('ui.i_can_t_track_it_for_now_reopenable_or_read_the_latest_details'))
       } else {
-        setLive('连接中断，正在续读…')
+        setLive(translate('ui.connection_aborted_continuing'))
       }
     }
     stream.addEventListener('access-revoked', () => {
       if (source.current !== stream) return
       stop()
-      setError('已失去项目访问权限。')
+      setError(translate('ui.project_access_has_been_lost'))
     })
     stream.addEventListener('operation', (message: MessageEvent<string>) => {
       if (source.current !== stream) return
@@ -81,7 +82,7 @@ export function OperationTimeline({ initial, target, signal, reload }: {
         if (event.sequence !== message.lastEventId) throw new Error('mismatched event ID')
       } catch {
         stop()
-        setError('无法读取操作事件。可重新读取最新详情。')
+        setError(translate('ui.could_not_read_operation_event_reread_updated_details'))
         return
       }
       const sequence = BigInt(event.sequence)
@@ -93,14 +94,14 @@ export function OperationTimeline({ initial, target, signal, reload }: {
   }
 
   return <>
-    <h2>状态记录</h2>
+    <h2>{translate('ui.status_record')}</h2>
     <ol>{[...pages.flatMap((page) => page.events), ...updates].map((event) =>
       <li key={event.sequence}>{timestamp(event.recorded_at)} {statuses[event.status] || event.status}</li>)}</ol>
-    {last?.has_more ? <button type="button" disabled={loading} onClick={() => void loadMore()}>加载更多事件</button> : null}
+    {last?.has_more ? <button type="button" disabled={loading} onClick={() => void loadMore()}>{translate('ui.load_more_events')}</button> : null}
     {!last?.has_more && (!finished || updates.length > 0) ? <div className="row-actions">
-      {live ? <button type="button" onClick={stop}>停止跟踪</button>
-        : !finished ? <button type="button" onClick={start}>实时跟踪</button> : null}
-      {updates.length > 0 ? <button type="button" onClick={reload}>读取最新详情</button> : null}
+      {live ? <button type="button" onClick={stop}>{translate('ui.stop_tracking')}</button>
+        : !finished ? <button type="button" onClick={start}>{translate('ui.real_time_tracking')}</button> : null}
+      {updates.length > 0 ? <button type="button" onClick={reload}>{translate('ui.read_the_latest_details')}</button> : null}
       {live ? <span role="status">{live}</span> : null}
     </div> : null}
     {error ? <p role="alert" className="notice" data-error="true">{error}</p> : null}

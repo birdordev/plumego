@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { request } from '../../session/client'
 import { budgetSchema, type Budget, type BudgetInput, type BudgetKey } from './schema'
 
@@ -7,7 +8,7 @@ function budgetURL(base: string, key: BudgetKey) {
 
 function checkScope(budget: Budget, key: BudgetKey) {
   if (budget.account !== key.account || budget.period !== key.period || budget.source !== key.source ||
-      budget.currency !== key.currency || budget.basis !== key.basis) throw new Error('预算与查询条件不一致。')
+      budget.currency !== key.currency || budget.basis !== key.basis) throw new Error(translate('ui.the_budget_was_not_consistent_with_the_query_conditions'))
   return budget
 }
 

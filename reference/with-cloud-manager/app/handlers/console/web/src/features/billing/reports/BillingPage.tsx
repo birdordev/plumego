@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useCallback, useState, type FormEvent } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -40,17 +41,17 @@ function AccountBillingPage({ base, filters, commitFilters }: Props) {
   return (
     <section aria-labelledby="title">
       <form className="filters" onSubmit={submit}>
-        <label>云账号<input name="account" required maxLength={128} defaultValue={values.get('account') ?? ''} /></label>
-        <label>账期<input name="period" type="month" required placeholder="YYYY-MM" defaultValue={values.get('period') ?? ''} /></label>
-        <label>账单来源<select name="source" defaultValue={values.get('source') ?? 'native'}>
-          <option value="native">厂商账单</option>
+        <label>{translate('ui.cloud_account')}<input name="account" required maxLength={128} defaultValue={values.get('account') ?? ''} /></label>
+        <label>{translate('ui.term')}<input name="period" type="month" required placeholder="YYYY-MM" defaultValue={values.get('period') ?? ''} /></label>
+        <label>{translate('ui.source_of_bill')}<select name="source" defaultValue={values.get('source') ?? 'native'}>
+          <option value="native">{translate('ui.vendor_s_bills')}</option>
           <option value="focus-1.0">FOCUS 1.0</option>
         </select></label>
-        <label>版本<input name="revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" maxLength={19} placeholder="当前版本"
+        <label>{translate('ui.version_5f76b2bf')}<input name="revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" maxLength={19} placeholder={translate('ui.current_version')}
           defaultValue={values.get('revision') ?? ''} /></label>
-        <button type="submit" className="primary">查询账单</button>
+        <button type="submit" className="primary">{translate('ui.query_bills')}</button>
       </form>
-      {(invalid || (filters && !selected.success)) && <p className="notice" data-error="true" role="alert">请核对账号、账期和版本。</p>}
+      {(invalid || (filters && !selected.success)) && <p className="notice" data-error="true" role="alert">{translate('ui.please_reconcile_accounts_periods_and_versions')}</p>}
       {!invalid && selected.success && <BillingResult key={attempt} base={base} query={selected.data} />}
     </section>
   )
@@ -62,9 +63,9 @@ function BillingResult({ base, query }: { base: string; query: BillingQuery }) {
     [account, period, source, revision])
   const result = useResourceRead(base, read)
   switch (result.state) {
-    case 'loading': return <p role="status">正在读取账单…</p>
+    case 'loading': return <p role="status">{translate('ui.reading_bills')}</p>
     case 'ready': return <BillingReportView report={result.data} />
     case 'error': return <p className="notice" data-error="true" role="alert">{result.error instanceof ConsoleRequestError && result.error.status === 404
-      ? '当前条件下没有已发布的账单版本。' : requestErrorMessage(result.error)}</p>
+      ? translate('ui.there_is_no_published_version_of_the_bill_under_current_condition') : requestErrorMessage(result.error)}</p>
   }
 }

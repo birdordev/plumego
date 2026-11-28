@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { revision, time } from '../../../shared/api/fields'
 import { pageSchema } from '../../../shared/api/page'
@@ -35,7 +36,7 @@ export type Source = Pick<Draft, 'mode' | 'host_revision' | 'source_fence_genera
 
 const planStatus = z.enum(['armed', 'submitted', 'cancelled', 'failed'])
 export const planLabels: Record<z.infer<typeof planStatus>, string> = {
-  armed: '已登记', submitted: '已生成批次', cancelled: '已撤销', failed: '已终止',
+  armed: translate('ui.registered'), submitted: translate('ui.batch_generated'), cancelled: translate('ui.revoked'), failed: translate('ui.terminated'),
 }
 
 const record = z.object({ id: siteID, source_fence_generation: revision, requester: z.string().min(1), recorded_at: time })

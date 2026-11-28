@@ -1,3 +1,4 @@
+import { translate } from '../i18n/runtime'
 import { useCallback, useState, type ReactNode } from 'react'
 import { requestErrorMessage } from '../api/requests'
 import { useResourceRead } from '../api/useResourceRead'
@@ -24,12 +25,12 @@ function ResultsPage<Item>({ target, signal, read, children, cursor, previous, a
   const page = result.state === 'ready' ? result.data : undefined
   const next = page?.next
   return <>
-    {result.state === 'loading' && <p role="status">正在加载…</p>}
+    {result.state === 'loading' && <p role="status">{translate('ui.loading_21bd738e')}</p>}
     {result.state === 'error' && <p role="alert" className="notice" data-error="true">{requestErrorMessage(result.error)}</p>}
     {page && children(page.items, cursor === '')}
     {(cursor || next) ? <div className="row-actions">
-      {cursor && <button type="button" onClick={previous}>上一页</button>}
-      {next && <button type="button" onClick={() => advance(next)}>下一页</button>}
+      {cursor && <button type="button" onClick={previous}>{translate('ui.previous_page')}</button>}
+      {next && <button type="button" onClick={() => advance(next)}>{translate('ui.next_page')}</button>}
     </div> : null}
   </>
 }

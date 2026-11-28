@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useCallback, useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -19,8 +20,8 @@ type Props = {
 type PageProps = Props & { after: string; next: (after: string) => void; previous: () => void }
 
 function itemStatus(item: WorkItem) {
-  if (item.live_migration_id) return '实时迁移未结束'
-  if (item.evacuation_id) return '疏散源端待清理'
+  if (item.live_migration_id) return translate('ui.real_time_migration_not_terminated')
+  if (item.evacuation_id) return translate('ui.evacuate_source_pending_cleanup')
   return vmStatus(item.state)
 }
 
@@ -31,8 +32,8 @@ export function FenceWorkList(props: Props) {
     after, next: (cursor: string) => setPages((current) => [...current, cursor]),
     previous: () => setPages((current) => current.slice(0, -1)),
   }
-  return <section aria-label="重新接入阻塞项">
-    <h3>重新接入阻塞项</h3>
+  return <section aria-label={translate('ui.re_entry_block')}>
+    <h3>{translate('ui.re_entry_block')}</h3>
     {after ? <FollowupPage key={after} {...props} {...navigation} /> : <WorkPageTable {...props} {...navigation} page={props.first} />}
   </section>
 }
@@ -43,37 +44,37 @@ function FollowupPage(props: PageProps) {
   const result = useResourceRead(target, read, signal)
   if (result.state === 'ready') return <WorkPageTable {...props} page={result.data} />
   return <>
-    {result.state === 'loading' ? <p role="status">正在加载阻塞项…</p> :
+    {result.state === 'loading' ? <p role="status">{translate('ui.loading_block')}</p> :
       <p role="alert" className="notice" data-error="true">{requestErrorMessage(result.error)}</p>}
-    <button type="button" onClick={props.previous}>上一页</button>
+    <button type="button" onClick={props.previous}>{translate('ui.previous_page')}</button>
   </>
 }
 
 function WorkPageTable({ page, host, after, next, previous, openVM, openMigration, openRecovery, onCleanup }: PageProps & { page: WorkPage }) {
-  if (!sameFenceSnapshot(host, page)) return <p role="alert">宿主机版本或代次已变化，请刷新隔离工作台。</p>
+  if (!sameFenceSnapshot(host, page)) return <p role="alert">{translate('ui.the_host_version_or_subrogation_has_changed_please_update_the_iso')}</p>
   const nextCursor = page.next
   return <>
-    {page.dispatched_volume_cleanups > 0 && <p>已派发的保留卷清理任务 {page.dispatched_volume_cleanups} 项。</p>}
-    {page.items.length === 0 ? <p>本页暂无虚拟机阻塞项。</p> : <ConsoleTable
-      columns={['虚拟机', '状态', '任务版本', '观测与处置']}
+    {page.dispatched_volume_cleanups > 0 && <p>{(translate('ui.retention_rolls_sent_to_clean_up_task') + ' ')}{page.dispatched_volume_cleanups}{(' ' + translate('ui.item_4d243d3d'))}</p>}
+    {page.items.length === 0 ? <p>{translate('ui.there_is_no_virtual_blockage_on_this_page')}</p> : <ConsoleTable
+      columns={[translate('ui.virtual_machine'), translate('ui.status'), translate('ui.task_version'), translate('ui.observation_and_disposal')]}
       rows={page.items.map((item) => {
         const { vm_id: id, live_migration_id: migration, evacuation_id: evacuation } = item
         return { key: id + '/' + (migration ?? evacuation ?? item.placement_id), cells: [
           <button type="button" onClick={() => openVM(id)}>{id}</button>, itemStatus(item), item.vm_revision,
           <div>
             {item.observation && <span className="minor">{item.observation}</span>}
-            {item.pending_recovery_id && <span className="minor">恢复待审 {item.pending_recovery_id}</span>}
+            {item.pending_recovery_id && <span className="minor">{(translate('ui.resumption_pending') + ' ')}{item.pending_recovery_id}</span>}
             {(item.pending_recovery_id || observationsFor(item.state).length > 0) &&
-              <button type="button" onClick={() => openRecovery(item)}>查看恢复与现场证据</button>}
-            {migration && <button type="button" onClick={() => openMigration(id, migration)}>查看实时迁移回执</button>}
-            {evacuation && <span className="minor">疏散 ID {evacuation}</span>}
-            {evacuation && onCleanup && <button type="button" onClick={() => onCleanup(id, evacuation)}>登记源端清理证据</button>}
+              <button type="button" onClick={() => openRecovery(item)}>{translate('ui.check_for_restoration_and_live_evidence')}</button>}
+            {migration && <button type="button" onClick={() => openMigration(id, migration)}>{translate('ui.view_real_time_migration_returns')}</button>}
+            {evacuation && <span className="minor">{(translate('ui.evacuate_id') + ' ')}{evacuation}</span>}
+            {evacuation && onCleanup && <button type="button" onClick={() => onCleanup(id, evacuation)}>{translate('ui.register_source_clean_up_evidence')}</button>}
           </div>,
         ] }
       })} />}
     {(after || nextCursor) && <div className="row-actions">
-      {after && <button type="button" onClick={previous}>上一页</button>}
-      {nextCursor && <button type="button" onClick={() => next(nextCursor)}>下一页</button>}
+      {after && <button type="button" onClick={previous}>{translate('ui.previous_page')}</button>}
+      {nextCursor && <button type="button" onClick={() => next(nextCursor)}>{translate('ui.next_page')}</button>}
     </div>}
   </>
 }

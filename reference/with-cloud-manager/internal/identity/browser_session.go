@@ -82,7 +82,9 @@ func (s BrowserSessions) Login(ctx context.Context, tenant, issuer, subject, pre
 		var principal string
 		err := tx.QueryRowContext(ctx, `SELECT principal_id FROM cmp_principals AS p
 			WHERE (p.tenant_id,p.issuer,p.subject)=($1,$2,$3) AND p.kind='human' AND p.active
-			AND EXISTS (SELECT 1 FROM cmp_memberships AS m WHERE (m.tenant_id,m.principal_id)=(p.tenant_id,p.principal_id) AND m.active)
+			AND (EXISTS (SELECT 1 FROM cmp_memberships AS m WHERE (m.tenant_id,m.principal_id)=(p.tenant_id,p.principal_id) AND m.active)
+				OR EXISTS (SELECT 1 FROM cmp_tenant_administrators AS a
+					WHERE (a.tenant_id,a.principal_id)=(p.tenant_id,p.principal_id) AND a.active))
 			FOR SHARE OF p`, tenant, issuer, subject).Scan(&principal)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrForbidden
@@ -122,9 +124,10 @@ type BrowserProject struct {
 }
 
 type BrowserProfile struct {
-	Tenant    string           `json:"tenant"`
-	Principal string           `json:"principal"`
-	Projects  []BrowserProject `json:"projects"`
+	Tenant      string           `json:"tenant"`
+	Principal   string           `json:"principal"`
+	Projects    []BrowserProject `json:"projects"`
+	TenantAdmin bool             `json:"tenant_admin,omitempty"`
 }
 
 func (s BrowserSessions) Profile(ctx context.Context, credential string) (BrowserProfile, error) {
@@ -135,6 +138,10 @@ func (s BrowserSessions) Profile(ctx context.Context, credential string) (Browse
 			return err
 		}
 		profile = BrowserProfile{Tenant: actor.Tenant, Principal: actor.Principal, Projects: []BrowserProject{}}
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_tenant_administrators
+			WHERE (tenant_id,principal_id)=($1,$2) AND active)`, actor.Tenant, actor.Principal).Scan(&profile.TenantAdmin); err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT project_id,role FROM cmp_memberships
 			WHERE (tenant_id,principal_id)=($1,$2) AND active ORDER BY project_id`, actor.Tenant, actor.Principal)
 		if err != nil {

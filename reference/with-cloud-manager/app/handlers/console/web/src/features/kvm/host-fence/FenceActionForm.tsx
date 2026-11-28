@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { FormEvent } from 'react'
 import { DetailFields } from '../../../shared/components/DetailFields'
 import { setDetailNotice } from '../../../shared/detail/store'
@@ -14,17 +15,17 @@ type Props = {
   cancel: () => void; onSaved: () => void
 }
 
-const cleanupInstructions = '请核对源端域与自动启动配置已清除，遗留网络配置已清理，且原域无法再次接入。'
+const cleanupInstructions = translate('ui.confirm_that_the_source_domain_and_automatic_startup_configuratio')
 
 function actionFields(intent: FenceIntent, host: HostDetail, events: FenceHistory['events']) {
   if (intent.action === 'cleanup') return <DetailFields fields={[
-    ['宿主机', host.id], ['隔离代次', host.generation], ['虚拟机', intent.vm], ['疏散 ID', intent.migration],
+    [translate('ui.cebu_host'), host.id], [translate('ui.fencing_generation'), host.generation], [translate('ui.virtual_machine'), intent.vm], [translate('ui.evacuate_id'), intent.migration],
   ]} />
   const event = events.find((candidate) => candidate.revision === host.revision)
   return <DetailFields fields={[
-    ['宿主机', host.id], ['UUID', host.uuid], ['版本', host.revision], ['隔离代次', host.generation],
+    [translate('ui.cebu_host'), host.id], ['UUID', host.uuid], [translate('ui.version_5f76b2bf'), host.revision], [translate('ui.fencing_generation'), host.generation],
     ...(event?.action === 'request-rejoin' ? [
-      ['申请人', event.actor], ['替换代理', event.replacement_agent], ['申请证据 SHA-256', event.evidence_sha256],
+      [translate('ui.applicant'), event.actor], [translate('ui.replace_proxy'), event.replacement_agent], [translate('ui.evidence_of_application_sha_256'), event.evidence_sha256],
     ] as const : []),
   ]} />
 }
@@ -32,7 +33,7 @@ function actionFields(intent: FenceIntent, host: HostDetail, events: FenceHistor
 export function FenceActionForm({ intent, history: { host, events }, target, stamp, signal, cancel, onSaved }: Props) {
   const { busy, run } = useDetailAction(stamp)
   const { action } = intent
-  const label = action === 'cleanup' ? '确认疏散源端清理' : labels[action]
+  const label = action === 'cleanup' ? translate('ui.confirm_evacuation_source_cleanup') : labels[action]
   const evidenceRequired = action === 'confirm' || action === 'request-rejoin' || action === 'cleanup'
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -41,11 +42,11 @@ export function FenceActionForm({ intent, history: { host, events }, target, sta
     const evidence = evidenceSchema.safeParse(fields.get('evidence'))
     const agent = siteID.safeParse(fields.get('agent'))
     if (evidenceRequired && (!evidence.success || fields.get('verified') !== 'yes')) {
-      setDetailNotice(stamp, '请核对现场证据并填写 64 位小写 SHA-256 摘要。', true)
+      setDetailNotice(stamp, translate('ui.verify_the_on_site_evidence_and_enter_a_64_character_lowercase_sh'), true)
       return
     }
     if (action === 'request-rejoin' && (!agent.success || agent.data === host.agent)) {
-      setDetailNotice(stamp, '请输入与当前绑定不同的代理服务主体 ID。', true)
+      setDetailNotice(stamp, translate('ui.please_enter_an_id_that_is_different_from_the_current_binding_of'), true)
       return
     }
     if (intent.action === 'cleanup') {
@@ -61,14 +62,14 @@ export function FenceActionForm({ intent, history: { host, events }, target, sta
     {actionFields(intent, host, events)}
     <p>{action === 'cleanup' ? cleanupInstructions : descriptions[action]}</p>
     <fieldset className="detail-form-fields" disabled={busy}>
-      {action === 'request-rejoin' && <label>替换代理服务主体<input name="agent" required maxLength={64} pattern={siteIDPattern} /></label>}
+      {action === 'request-rejoin' && <label>{translate('ui.replace_proxy_service_provider')}<input name="agent" required maxLength={64} pattern={siteIDPattern} /></label>}
       {evidenceRequired && <>
-        <label>现场证据 SHA-256<input name="evidence" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
-        <label><input name="verified" value="yes" type="checkbox" required /> 我已核对现场证据</label>
+        <label>{translate('ui.on_site_evidence_sha_256')}<input name="evidence" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
+        <label><input name="verified" value="yes" type="checkbox" required />{(' ' + translate('ui.i_ve_checked_the_evidence'))}</label>
       </>}
       <div className="row-actions">
-        <button className="primary" type="submit">{label.startsWith('确认') ? '提交' + label : '确认' + label}</button>
-        <button type="button" autoFocus onClick={cancel}>取消</button>
+        <button className="primary" type="submit">{label.startsWith(translate('ui.confirm')) ? translate('ui.submit') + label : translate('ui.confirm') + label}</button>
+        <button type="button" autoFocus onClick={cancel}>{translate('ui.cancel')}</button>
       </div>
     </fieldset>
   </form>

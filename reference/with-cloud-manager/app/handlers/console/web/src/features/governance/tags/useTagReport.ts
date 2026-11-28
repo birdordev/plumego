@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { readTagReport } from './api'
@@ -24,7 +25,7 @@ export function useTagReport(base: string, revision: number) {
       if (signal.aborted) return
       if (page.policy_revision !== revision) {
         setReport(undefined)
-        setError('标签规则已更新，请重新读取规则后查询。')
+        setError(translate('ui.the_tag_rule_has_been_updated_please_reread_the_rule_and_search'))
         return
       }
       setReport((previous) => append && previous ? { ...page, items: [...previous.items, ...page.items] } : page)

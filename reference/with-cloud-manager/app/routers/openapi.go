@@ -747,6 +747,10 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		nativeOpenAPI(hints, accountOp, *console)
 	}
 	billinghttp.BudgetOpenAPI(hints, readAuth, writeAuth)
+	governance.ProjectMembersOpenAPI(hints, readAuth, writeAuth)
+	governance.ProjectServiceAccountsOpenAPI(hints, readAuth, writeAuth)
+	governance.TenantProjectsOpenAPI(hints, readAuth, writeAuth)
+	governance.TenantOrganizationsOpenAPI(hints, readAuth, writeAuth)
 	governance.TagPolicyOpenAPI(hints, readAuth, writeAuth)
 	operationhttp.ChangeTicketOpenAPI(hints, readAuth, writeAuth)
 	hints["GET "+assets.CMDBSnapshotRoute] = assets.CMDBSnapshotOpenAPI()

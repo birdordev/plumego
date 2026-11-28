@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../../../shared/api/requests'
 import { useResourceRead } from '../../../../shared/api/useResourceRead'
@@ -24,12 +25,12 @@ export default function ReclaimPanel({ asset, project, session, stamp, signal, r
 
   return <>
     <p>{asset.name || asset.id} · {asset.account} / {asset.region} · <code>{asset.id}</code></p>
-    {transfer ? <p role="status">已转移到项目 {transfer.project}，新归属版本 {transfer.revision}。</p> : <>
-      <button type="button" onClick={reload}>刷新回收状态</button>
-      {result.state === 'loading' ? <p role="status">正在读取回收状态…</p> : null}
+    {transfer ? <p role="status">{(translate('ui.moved_to_project') + ' ')}{transfer.project}{(translate('ui.the_new_attribution_version') + ' ')}{transfer.revision}。</p> : <>
+      <button type="button" onClick={reload}>{translate('ui.refresh_recovery_status')}</button>
+      {result.state === 'loading' ? <p role="status">{translate('ui.reading_recovery_state')}</p> : null}
       {result.state === 'error' ? <p role="alert">{requestErrorMessage(result.error)}</p> : null}
       {result.state === 'ready' ? <>
-        {reclaim ? <ReclaimStatus reclaim={reclaim} /> : <p>当前没有进行中的回收。</p>}
+        {reclaim ? <ReclaimStatus reclaim={reclaim} /> : <p>{translate('ui.there_is_no_ongoing_recovery')}</p>}
         <ReclaimControls asset={asset} project={project} session={session} stamp={stamp} reclaim={reclaim}
           onSaved={setSaved} onTransfer={onTransfer} />
       </> : null}

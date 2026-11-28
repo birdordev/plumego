@@ -1,7 +1,8 @@
+import { translate } from '../../shared/i18n/runtime'
 export const grantPurposes: Readonly<Partial<Record<string, string>>> = {
-  troubleshoot: '故障排查',
-  maintenance: '维护',
-  incident: '应急处置',
+  troubleshoot: translate('ui.fault_check'),
+  maintenance: translate('ui.maintenance'),
+  incident: translate('ui.emergency_disposal'),
 }
 
 const uuid = /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/

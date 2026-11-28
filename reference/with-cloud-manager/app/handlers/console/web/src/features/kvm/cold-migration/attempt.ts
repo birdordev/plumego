@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { attemptSchema, type Attempt } from './schema'
 
 export function migrationKey(target: string, principal: string) {
@@ -10,13 +11,13 @@ export function readAttempt(key: string): Attempt | undefined {
   try {
     return attemptSchema.parse(JSON.parse(stored))
   } catch {
-    throw new Error('保存的冷迁移申请格式有误。')
+    throw new Error(translate('ui.there_was_an_error_in_the_format_of_the_stored_cold_migration_req'))
   }
 }
 
 export function saveAttempt(key: string, attempt: Attempt) {
   const previous = readAttempt(key)
-  if (previous && previous.id !== attempt.id) throw new Error('该虚拟机已有本标签页保存的申请。')
+  if (previous && previous.id !== attempt.id) throw new Error(translate('ui.the_virtual_machine_has_an_application_to_save_this_tab'))
   sessionStorage.setItem(key, JSON.stringify(attempt))
 }
 

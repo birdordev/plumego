@@ -1,18 +1,19 @@
+import { translate } from '../../shared/i18n/runtime'
 import { SelectField } from '../../shared/components/SelectField'
 import { localDateTime } from '../../shared/display/time'
 
 const categories = [
-  ['', '全部事件'], ['account', '云账号'], ['ownership', '资产归属'], ['operation', '操作状态'], ['operation_budget', '项目操作配额'],
-  ['approval', '审批'], ['resolution', '人工处置'], ['observation', '续查'], ['catalog', '服务目录'],
-  ['alert', '项目告警'], ['billing_budget', '云预算'], ['billing_allocation', '费用分摊'], ['tag_policy', '标签规则'], ['change_ticket', '变更工单'], ['console_access', '原生控制台'],
+  ['', translate('ui.all_events')], ['account', translate('ui.cloud_account')], ['project_access', translate('ui.project_members')], ['ownership', translate('ui.asset_attribution')], ['operation', translate('ui.operation_status')], ['operation_budget', translate('ui.project_operation_quota')],
+  ['approval', translate('ui.approval')], ['resolution', translate('ui.manual_disposal')], ['observation', translate('ui.continue')], ['catalog', translate('ui.service_catalog')],
+  ['alert', translate('ui.project_alerts')], ['billing_budget', translate('ui.cloud_budget')], ['billing_allocation', translate('ui.cost_allocation')], ['tag_policy', translate('ui.label_rules')], ['change_ticket', translate('ui.change_of_change_tickets')], ['console_access', translate('ui.native_console')],
 ] as const
 
 export function AuditFilters({ values }: { values: URLSearchParams }) {
   return <>
-    <SelectField label="事件类型" name="category" initialValue={values.get('category')} options={categories} />
-    <label>账号<input name="account" defaultValue={values.get('account') ?? ''} maxLength={128} /></label>
-    <label>对象 ID<input name="subject_id" defaultValue={values.get('subject_id') ?? ''} maxLength={512} /></label>
-    <label>开始时间<input name="from" type="datetime-local" step="any" defaultValue={localDateTime(values.get('from'))} /></label>
-    <label>截止时间<input name="until" type="datetime-local" step="any" defaultValue={localDateTime(values.get('until'))} /></label>
+    <SelectField label={translate('ui.event_type')} name="category" initialValue={values.get('category')} options={categories} />
+    <label>{translate('ui.account')}<input name="account" defaultValue={values.get('account') ?? ''} maxLength={128} /></label>
+    <label>{translate('ui.object_id')}<input name="subject_id" defaultValue={values.get('subject_id') ?? ''} maxLength={512} /></label>
+    <label>{translate('ui.start_time')}<input name="from" type="datetime-local" step="any" defaultValue={localDateTime(values.get('from'))} /></label>
+    <label>{translate('ui.deadline')}<input name="until" type="datetime-local" step="any" defaultValue={localDateTime(values.get('until'))} /></label>
   </>
 }

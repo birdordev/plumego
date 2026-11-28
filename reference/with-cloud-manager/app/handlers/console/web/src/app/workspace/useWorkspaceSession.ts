@@ -1,12 +1,14 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { clearSelection } from '../../features/assets/instances/selection-store'
 import { clearCatalogAttempts } from '../../features/catalog/launch/attempts'
 import { clearOperationAttempts } from '../../features/operations/forms/attempts'
 import { endSession, readSession, startSession } from '../../features/session/api'
-import { sessionSnapshot, setSession, subscribeSession, type Profile, type Session } from '../../features/session/store'
+import { sessionSnapshot, setSession, setTenantProfile, subscribeSession, tenantProfileSnapshot, type Profile, type Session } from '../../features/session/store'
 import { useSessionRestore } from '../../features/session/useSessionRestore'
 import { closeDetail } from '../../shared/detail/store'
 import { setWorkspaceNotice } from '../../shared/feedback/notice'
+import { tenantProjectsHref, tenantProjectsView } from '../../shared/navigation/workspace-link'
 import { canOpenView, type View } from '../routes/registry'
 import { clearWorkspaceLocation, defaultView, readWorkspaceLocation, type HistoryAction } from './workspace-location'
 
@@ -19,6 +21,7 @@ type Navigation = {
 
 export function useWorkspaceSession({ openLocation, closeCollection }: Navigation) {
   const session = useSyncExternalStore(subscribeSession, sessionSnapshot)
+  const tenantProfile = useSyncExternalStore(subscribeSession, tenantProfileSnapshot)
   const [notice, setNotice] = useState<Notice>()
   const [ending, setEnding] = useState(false)
 
@@ -34,7 +37,7 @@ export function useWorkspaceSession({ openLocation, closeCollection }: Navigatio
 
   const expireSession = useCallback(() => {
     clearWorkspace()
-    setNotice({ text: '会话已失效。请重新登录。', error: true })
+    setNotice({ text: translate('ui.your_session_has_expired_sign_in_again'), error: true })
   }, [clearWorkspace])
 
   const enterProject = useCallback((scope: Session, view: View, filters: string, action: HistoryAction) => {
@@ -50,10 +53,18 @@ export function useWorkspaceSession({ openLocation, closeCollection }: Navigatio
   }, [openLocation, expireSession])
 
   const enterProfile = useCallback((profile: Profile) => {
+    const view = new URLSearchParams(window.location.search).get('view')
+    if (profile.tenant_admin && (view === tenantProjectsView || profile.projects.length === 0)) {
+      clearWorkspace()
+      setTenantProfile(profile)
+      setNotice(undefined)
+      window.history.replaceState(null, '', tenantProjectsHref())
+      return
+    }
     const target = readWorkspaceLocation(profile)
     if (!target) {
       clearWorkspace()
-      setNotice({ text: '当前身份没有可查看的项目。', error: true })
+      setNotice({ text: translate('ui.your_account_does_not_have_access_to_any_projects'), error: true })
       return
     }
     setNotice(undefined)
@@ -65,15 +76,15 @@ export function useWorkspaceSession({ openLocation, closeCollection }: Navigatio
 
   useEffect(() => {
     function followHistory() {
-      const scope = sessionSnapshot()
-      if (scope) enterProfile(scope.profile)
+      const profile = sessionSnapshot()?.profile ?? tenantProfileSnapshot()
+      if (profile) enterProfile(profile)
     }
     window.addEventListener('popstate', followHistory)
     return () => window.removeEventListener('popstate', followHistory)
   }, [enterProfile])
 
   return {
-    session, notice, restoring, ending, expireSession,
+    session, tenantProfile, notice, restoring, ending, expireSession,
     selectProject(id: string, view: View) {
       const scope = sessionSnapshot()
       const project = scope?.profile.projects.find((item) => item.id === id)
@@ -93,9 +104,9 @@ export function useWorkspaceSession({ openLocation, closeCollection }: Navigatio
         await endSession()
         clearWorkspace()
         clearWorkspaceLocation()
-        setNotice({ text: '已退出本地会话。' })
+        setNotice({ text: translate('ui.you_have_signed_out_of_this_console') })
       } catch (error) {
-        setWorkspaceNotice(error instanceof Error ? error.message : '退出失败。', true)
+        setWorkspaceNotice(error instanceof Error ? error.message : translate('ui.sign_out_failed'), true)
       } finally {
         setEnding(false)
       }

@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { operationsCollection } from '../history/collection'
 import { showOperationBacklog } from './open'
 
@@ -7,5 +8,5 @@ export function OperationBacklogButton() {
     if (scope) showOperationBacklog(scope.base, filters)
   }
 
-  return <button type="button" onClick={openBacklog}>查看操作积压</button>
+  return <button type="button" onClick={openBacklog}>{translate('ui.view_backlogs')}</button>
 }

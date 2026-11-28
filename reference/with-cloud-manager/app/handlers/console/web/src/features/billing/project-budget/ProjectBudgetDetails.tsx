@@ -1,28 +1,28 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { DetailFields } from '../../../shared/components/DetailFields'
 import type { BillingReportLink } from '../report-link'
 import type { ProjectBudget } from './api'
 
 const budgetStatus = {
-  inactive: '已停用', unavailable: '等待完整费用', normal: '低于预警线', warning: '达到预警线', exceeded: '达到预算额度',
+  inactive: translate('ui.disabled_a8c3698b'), unavailable: translate('ui.waiting_for_full_cost'), normal: translate('ui.lower_than_warning_line'), warning: translate('ui.get_to_the_alert_line'), exceeded: translate('ui.reached_budget_level'),
 }
 const accountStatus = {
-  account_unavailable: '账号当前不可读', report_missing: '待导入', amount_missing: '缺少所选费用口径', observed: '已计入',
+  account_unavailable: translate('ui.account_is_currently_not_readable'), report_missing: translate('ui.to_import'), amount_missing: translate('ui.lack_of_selected_cost_calibre'), observed: translate('ui.accounted'),
 }
 
 export function ProjectBudgetDetails({ budget, billLink }: { budget: ProjectBudget; billLink: BillingReportLink }) {
   return <section aria-labelledby="project-budget-heading">
     <h2 id="project-budget-heading">{budget.period} · {budget.currency}</h2>
     <DetailFields fields={[
-      ['预算状态', budgetStatus[budget.state]],
-      ['累计费用', budget.spent],
-      ['已计入账号', budget.observed_accounts + ' / ' + budget.accounts.length],
-      ['预算版本', budget.revision],
+      [translate('ui.budget_status'), budgetStatus[budget.state]],
+      [translate('ui.cumulative_cost'), budget.spent],
+      [translate('ui.recorded_number'), budget.observed_accounts + ' / ' + budget.accounts.length],
+      [translate('ui.budget_version'), budget.revision],
     ]} />
-    <ConsoleTable columns={['云账号', '账单状态', '账单版本', '费用']} rows={budget.accounts.map((item) => ({
+    <ConsoleTable columns={[translate('ui.cloud_account'), translate('ui.bill_status'), translate('ui.bill_version'), translate('ui.costs')]} rows={budget.accounts.map((item) => ({
       key: item.account, cells: [item.account, accountStatus[item.state], item.report_revision
-        ? <a {...billLink({ account: item.account, period: budget.period, source: budget.source, revision: item.report_revision })}>
-          查看版本 {item.report_revision}
+        ? <a {...billLink({ account: item.account, period: budget.period, source: budget.source, revision: item.report_revision })}>{(translate('ui.view_version') + ' ')}{item.report_revision}
         </a> : undefined, item.amount],
     }))} />
   </section>

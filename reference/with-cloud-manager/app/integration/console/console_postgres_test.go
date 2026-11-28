@@ -114,7 +114,8 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 		t.Fatalf("console enabled without gateway configuration: %d", disabled.Code)
 	}
 	html, headers := req(direct, first, http.MethodGet, "/console", "", nil, nil, http.StatusOK)
-	if !strings.Contains(string(html), "/console/app.js") || headers.Get("Cache-Control") != "no-store" ||
+	if !strings.Contains(string(html), "/console/app.js") || !strings.Contains(string(html), "/console/styles.css") ||
+		headers.Get("Cache-Control") != "no-store" ||
 		!strings.Contains(headers.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 		t.Fatal("console page lacks secure asset wiring")
 	}
@@ -125,6 +126,11 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 	_, headers = req(direct, first, http.MethodGet, "/console/app.js", "", nil, nil, http.StatusOK)
 	if !strings.HasPrefix(headers.Get("Content-Type"), "text/javascript") || headers.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatal("console application script has unsafe media type")
+	}
+	styles, headers := req(direct, first, http.MethodGet, "/console/styles.css", "", nil, nil, http.StatusOK)
+	if len(styles) == 0 || !strings.HasPrefix(headers.Get("Content-Type"), "text/css") ||
+		headers.Get("Cache-Control") != "no-store" || headers.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("console stylesheet lacks content or the expected response policy")
 	}
 	chunks, err := fs.ReadDir(consolehttp.ConsoleChunks, "web/_embedded/assets")
 	if err != nil || len(chunks) == 0 {

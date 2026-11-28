@@ -1,10 +1,11 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { Project } from '../../session/store'
 import type { VMDetail } from '../schema'
 import type { Migration } from './schema'
 
 export const statuses = {
-  pending: '待审批', approved: '已批准', dispatched: '已派发', source_departed: '源端已离开',
-  completed: '已完成', rejected: '已拒绝', aborted: '已终止',
+  pending: translate('ui.pending_approval'), approved: translate('ui.approved'), dispatched: translate('ui.issued'), source_departed: translate('ui.source_has_left'),
+  completed: translate('ui.completed'), rejected: translate('ui.rejected'), aborted: translate('ui.terminated'),
 } satisfies Record<Migration['status'], string>
 
 export function canRequest(role: Project['role'], vm: VMDetail) {

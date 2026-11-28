@@ -1,3 +1,4 @@
+import { translate } from '../i18n/runtime'
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { FeatureBoundary } from '../components/FeatureBoundary'
 import { ConsoleIcon } from '../components/ConsoleIcon'
@@ -25,7 +26,7 @@ export function DetailDialog() {
       onCancel={(event) => { event.preventDefault(); closeDetail() }}>
       <header className="detail-header">
         <h2 id="detail-title">{detail?.title}</h2>
-        <button ref={close} type="button" id="close-detail" className="icon-button" aria-label="关闭详情" title="关闭详情" onClick={closeDetail}>
+        <button ref={close} type="button" id="close-detail" className="icon-button" aria-label={translate('ui.close_details')} title={translate('ui.close_details')} onClick={closeDetail}>
           <ConsoleIcon name="close" />
         </button>
       </header>

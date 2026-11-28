@@ -1,5 +1,6 @@
+import { translate } from '../../../shared/i18n/runtime'
 export const freshnessStates = [
-  ['fresh', '近期完成'], ['stale', '已过期'], ['pending', '尚无完整结果'],
+  ['fresh', translate('ui.immediately_completed')], ['stale', translate('ui.expired')], ['pending', translate('ui.no_complete_results_yet')],
 ] as const
 
 export const freshnessStateLabels = new Map<string, string>(freshnessStates)

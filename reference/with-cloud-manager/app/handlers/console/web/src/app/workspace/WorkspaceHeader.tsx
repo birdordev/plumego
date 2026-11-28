@@ -1,11 +1,13 @@
+import { translate } from '../../shared/i18n/runtime'
 import type { Session } from '../../features/session/store'
 import { ConsoleIcon } from '../../shared/components/ConsoleIcon'
+import { LanguageSelect } from '../../shared/i18n/LanguageSelect'
 import { routes, type View } from '../routes/registry'
 import { PageLink } from './PageLink'
 import { viewPresentation } from './navigation'
-import { workspaceHref } from '../../shared/navigation/workspace-link'
+import { tenantProjectsHref, workspaceHref } from '../../shared/navigation/workspace-link'
 
-const roleLabel = { viewer: '查看者', operator: '操作员', approver: '审批人', admin: '管理员' } as const
+const roleLabel = { viewer: translate('ui.viewer'), operator: translate('ui.operator'), approver: translate('ui.approver'), admin: translate('ui.administrator') } as const
 
 type Props = {
   session: Session
@@ -31,8 +33,8 @@ export function WorkspaceHeader({ session: { profile, project }, view, filters, 
     </div>
     <div className="workspace-toolbar">
       <label className="project-label">
-        <span>当前项目</span>
-        <select id="project" aria-label="当前项目" value={project.id} onChange={(event) => onProject(event.target.value)}>
+        <span>{translate('ui.current_project')}</span>
+        <select id="project" aria-label={translate('ui.current_project')} value={project.id} onChange={(event) => onProject(event.target.value)}>
           {profile.projects.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
         </select>
       </label>
@@ -41,10 +43,12 @@ export function WorkspaceHeader({ session: { profile, project }, view, filters, 
         <span className="workspace-role">{roleLabel[project.role]}</span>
       </div>
       <div className="workspace-actions">
+        {profile.tenant_admin ? <a href={tenantProjectsHref()}>{translate('ui.tenant_project_management')}</a> : null}
+        <LanguageSelect />
         {onRefresh && <button type="button" className="workspace-refresh" disabled={refreshing} onClick={onRefresh}>
-          <ConsoleIcon name="refresh" />{refreshing ? '刷新中…' : '刷新列表'}
+          <ConsoleIcon name="refresh" />{refreshing ? translate('ui.refreshing') : translate('ui.refresh_list')}
         </button>}
-        <button type="button" id="logout" className="icon-button" title="退出控制台" aria-label="退出控制台"
+        <button type="button" id="logout" className="icon-button" title={translate('ui.sign_out')} aria-label={translate('ui.sign_out')}
           disabled={ending} onClick={() => void onLogout()}><ConsoleIcon name="logout" /></button>
       </div>
     </div>

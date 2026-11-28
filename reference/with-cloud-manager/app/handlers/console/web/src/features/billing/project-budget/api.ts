@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { ConsoleRequestError } from '../../../shared/api/requests'
 import { account, time } from '../../../shared/api/fields'
@@ -30,7 +31,7 @@ function validateResult(path: string, budget: ProjectBudget) {
   const params = new URLSearchParams(path.split('?')[1])
   if (budget.period !== params.get('period') || budget.source !== params.get('source') ||
     budget.currency !== params.get('currency') || budget.basis !== params.get('basis')) {
-    throw new Error('预算结果与查询条件不一致。')
+    throw new Error(translate('ui.the_budget_results_were_not_consistent_with_the_query_conditions'))
   }
   return budget
 }

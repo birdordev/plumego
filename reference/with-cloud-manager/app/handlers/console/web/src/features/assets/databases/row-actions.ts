@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { ListAssetActions } from '../row-action'
 import { showBackups } from './backups'
 import { showDatabaseRename } from './rename'
@@ -20,10 +21,10 @@ const restoreEngines = new Map<string, readonly string[]>([
 export const databaseActions: ListAssetActions = (asset, { canExecute }) => {
   const database = asset.database_instance
   if (asset.inventory_state !== 'observed' || !database || !productsByProvider.get(asset.provider)?.includes(database.product)) return []
-  const actions = [{ label: '查看备份', run: () => showBackups(asset) }]
+  const actions = [{ label: translate('ui.view_backup'), run: () => showBackups(asset) }]
   if (restoreEngines.get(database.product)?.includes(database.engine)) {
-    actions.push({ label: '查看可恢复时间', run: () => showRestoreWindows(asset, canExecute) })
+    actions.push({ label: translate('ui.view_recoverable_time'), run: () => showRestoreWindows(asset, canExecute) })
   }
-  if (canExecute && asset.ownership_revision > 0) actions.push({ label: '申请改名', run: () => showDatabaseRename(asset) })
+  if (canExecute && asset.ownership_revision > 0) actions.push({ label: translate('ui.request_for_a_change_of_name'), run: () => showDatabaseRename(asset) })
   return actions
 }

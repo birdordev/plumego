@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
 import { downloadBlob } from '../../../shared/api/download'
 import { requestErrorMessage } from '../../../shared/api/requests'
@@ -39,8 +40,8 @@ export function AssetInspectionActions() {
   }
 
   return <>
-    <button type="button" onClick={() => inspect(showAssetHistory)}>资产变化记录</button>
-    <button type="button" onClick={() => inspect(showAssetTopology)}>资产拓扑</button>
-    <button type="button" disabled={downloading} onClick={() => void exportAssets()}>下载资产 CSV</button>
+    <button type="button" onClick={() => inspect(showAssetHistory)}>{translate('ui.recording_of_changes_in_assets')}</button>
+    <button type="button" onClick={() => inspect(showAssetTopology)}>{translate('ui.assets_boom')}</button>
+    <button type="button" disabled={downloading} onClick={() => void exportAssets()}>{translate('ui.download_assets_csv')}</button>
   </>
 }

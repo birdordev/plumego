@@ -1,9 +1,10 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useLayoutEffect, useState } from 'react'
 
 export const themeOptions = [
-  ['system', '跟随系统'],
-  ['light', '浅色'],
-  ['dark', '深色'],
+  ['system', translate('ui.following_system')],
+  ['light', translate('ui.light')],
+  ['dark', translate('ui.dark')],
 ] as const
 
 export type Theme = typeof themeOptions[number][0]

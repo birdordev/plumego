@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { formText } from '../../../shared/detail/form-values'
 import { openDetail } from '../../../shared/detail/store'
@@ -30,25 +31,25 @@ export function showVolumeCreation(zone: Asset) {
   const target = projectURL() + '/volumes'
   const minimum = zone.provider === 'alibaba-ecs' ? 20 : 10
 
-  openDetail('申请独立云盘', (stamp) => <>
+  openDetail(translate('ui.application_for_an_independent_cloud'), (stamp) => <>
     <p>{zone.account} / {zone.region} · {zone.id}</p>
-    <p className="hint">创建单块按量数据盘，需独立审批。创建后可在资产列表查看容量和可用区。</p>
-    <OperationForm stamp={stamp} target={target} submitLabel="提交云盘申请" payload={(data) => {
+    <p className="hint">{translate('ui.create_one_pay_as_you_go_data_disk_independent_approval_is_requir')}</p>
+    <OperationForm stamp={stamp} target={target} submitLabel={translate('ui.submission_of_a_cloud_application')} payload={(data) => {
       const result = volumeForm.safeParse({
         name: formText(data, 'name'), disk_type: formText(data, 'disk_type'), size_gib: formText(data, 'size_gib'),
       })
       if (!result.success || !choices.includes(result.data.disk_type) || result.data.size_gib < minimum) {
-        throw new Error('请检查名称、云盘类型及容量。')
+        throw new Error(translate('ui.check_the_name_type_and_capacity_of_the_cloud'))
       }
       return { ...result.data, account: zone.account, region: zone.region, zone: zone.id, encrypted: data.has('encrypted') }
     }}>
-      <label>名称<input name="name" required maxLength={60} pattern={namePattern} /></label>
-      <label>云盘类型<select name="disk_type" defaultValue="" required>
-        <option value="">选择云盘类型</option>
+      <label>{translate('ui.name')}<input name="name" required maxLength={60} pattern={namePattern} /></label>
+      <label>{translate('ui.cloud_disk_type')}<select name="disk_type" defaultValue="" required>
+        <option value="">{translate('ui.select_the_cloud_disc_type')}</option>
         {choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
       </select></label>
-      <label>容量（GiB）<input name="size_gib" type="number" min={minimum} max={32768} step={1} required /></label>
-      <label><input name="encrypted" type="checkbox" /> 要求云盘加密</label>
+      <label>{translate('ui.capacity_gib')}<input name="size_gib" type="number" min={minimum} max={32768} step={1} required /></label>
+      <label><input name="encrypted" type="checkbox" />{(' ' + translate('ui.synchronising_folder'))}</label>
     </OperationForm>
   </>)
 }

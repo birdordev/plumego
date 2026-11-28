@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { sessionSnapshot, type Session } from './store'
 
 export function projectPath({ profile, project }: Session) {
@@ -6,7 +7,7 @@ export function projectPath({ profile, project }: Session) {
 
 export function projectURL() {
   const session = sessionSnapshot()
-  if (!session) throw new Error('请先选择项目。')
+  if (!session) throw new Error(translate('ui.please_select_an_item_first'))
   return projectPath(session)
 }
 

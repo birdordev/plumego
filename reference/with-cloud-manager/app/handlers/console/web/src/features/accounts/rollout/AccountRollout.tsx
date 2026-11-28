@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -14,7 +15,7 @@ type Props = { account: Account; target: string; signal: AbortSignal; stamp: num
 export function AccountRollout(props: Props) {
   const [load, setLoad] = useState(0)
   return <section className="account-rollout" aria-labelledby="rollout-heading">
-    <h3 id="rollout-heading">操作放量策略</h3>
+    <h3 id="rollout-heading">{translate('ui.operation_quantification_policy')}</h3>
     <p>{providerName(props.account.provider)} / {props.account.id} / {modes[props.account.mode]}</p>
     <RolloutContent key={load} {...props} reload={() => {
       setDetailNotice(props.stamp)
@@ -30,11 +31,11 @@ function RolloutContent({ target, signal, stamp, back, reload }: Props & { reloa
   }
   return <>
     {result.state === 'loading'
-      ? <p role="status">正在读取放量策略…</p>
+      ? <p role="status">{translate('ui.reading_release_policy')}</p>
       : <p role="alert">{requestErrorMessage(result.error)}</p>}
     <div className="row-actions">
-      <button type="button" onClick={back}>返回云账号</button>
-      {result.state === 'error' && <button type="button" onClick={reload}>重新读取策略</button>}
+      <button type="button" onClick={back}>{translate('ui.return_cloud_account')}</button>
+      {result.state === 'error' && <button type="button" onClick={reload}>{translate('ui.reread_policy')}</button>}
     </div>
   </>
 }

@@ -1,19 +1,20 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
 import { SelectField } from '../../../shared/components/SelectField'
 
 const providers = [
-  ['', '全部厂商'], ['tencent-cvm', '腾讯云'], ['alibaba-ecs', '阿里云'], ['huawei-ecs', '华为云'],
+  ['', translate('ui.all_manufacturers')], ['tencent-cvm', translate('ui.it_s_a_twilight')], ['alibaba-ecs', translate('ui.aliyun')], ['huawei-ecs', translate('ui.the_clouds_of_hua')],
 ] as const
 
 export function BillingSummaryFilters({ filters, apply }: { filters: string; apply: (filters: string) => void }) {
   return <CollectionFilters values={filters} onApply={apply}>{(values) => <>
-    <label>起始账期<input type="month" name="from" required min="2000-01" defaultValue={values.get('from') ?? ''} /></label>
-    <label>最后账期<input type="month" name="through" required min="2000-01" defaultValue={values.get('through') ?? ''} /></label>
-    <SelectField label="账单来源" name="source" options={[[ 'native', '厂商账单' ], ['focus-1.0', 'FOCUS 1.0']]}
+    <label>{translate('ui.commencement_period')}<input type="month" name="from" required min="2000-01" defaultValue={values.get('from') ?? ''} /></label>
+    <label>{translate('ui.final_account_period')}<input type="month" name="through" required min="2000-01" defaultValue={values.get('through') ?? ''} /></label>
+    <SelectField label={translate('ui.source_of_bill')} name="source" options={[[ 'native', translate('ui.vendor_s_bills') ], ['focus-1.0', 'FOCUS 1.0']]}
       initialValue={values.get('source')} />
-    <label>原币种<input name="currency" required pattern="[A-Z]{3}" maxLength={3} defaultValue={values.get('currency') ?? 'CNY'} /></label>
-    <SelectField label="云厂商" name="provider" initialValue={values.get('provider')} options={providers} />
-    <SelectField label="账号明细" name="missing_only" options={[[ '', '全部账号' ], ['true', '仅待导入']]}
+    <label>{translate('ui.original_currency')}<input name="currency" required pattern="[A-Z]{3}" maxLength={3} defaultValue={values.get('currency') ?? 'CNY'} /></label>
+    <SelectField label={translate('ui.cloud_provider')} name="provider" initialValue={values.get('provider')} options={providers} />
+    <SelectField label={translate('ui.account_details')} name="missing_only" options={[[ '', translate('ui.all_accounts') ], ['true', translate('ui.only_to_import')]]}
       initialValue={values.get('missing_only')} />
   </>}</CollectionFilters>
 }

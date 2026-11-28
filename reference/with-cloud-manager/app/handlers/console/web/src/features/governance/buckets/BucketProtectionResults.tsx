@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { ComponentProps } from 'react'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { MetricStrip } from '../../../shared/components/MetricStrip'
@@ -5,30 +6,30 @@ import { bucketEncryptionLabels, bucketVersioningLabels } from '../../../shared/
 import { timestamp } from '../../../shared/display/time'
 import type { BucketProtectionReport } from './api'
 
-const providerLabels = { 'tencent-cvm': '腾讯云 COS', 'alibaba-ecs': '阿里云 OSS', 'huawei-ecs': '华为云 OBS' }
+const providerLabels = { 'tencent-cvm': translate('ui.quest_clouds_cos'), 'alibaba-ecs': translate('ui.aliyun_oss'), 'huawei-ecs': translate('ui.obs') }
 
 export type BucketAssetLink = (bucket: { id: string; account: string }) => Pick<ComponentProps<'a'>, 'href' | 'onClick'>
 
 export function BucketProtectionResults({ report, assetLink }: { report: BucketProtectionReport; assetLink: BucketAssetLink }) {
   const { summary, items } = report
   return <>
-    <section aria-label="对象桶防护汇总">
+    <section aria-label={translate('ui.summary_of_protection_of_the_object_drums')}>
       <MetricStrip values={[
-        ['可见对象桶', summary.total], ['资产盘点待确认', summary.inventory_unavailable],
-        ['明确未配置默认加密', summary.encryption.flagged], ['版本控制未启用', summary.versioning.flagged],
+        [translate('ui.visible_object_barrel'), summary.total], [translate('ui.asset_inventory_pending_confirmation'), summary.inventory_unavailable],
+        [translate('ui.clear_unconfigured_default_encryption'), summary.encryption.flagged], [translate('ui.version_control_not_enabled'), summary.versioning.flagged],
       ]} />
-      <p className="minor">统计时间 {timestamp(report.as_of)}</p>
-      <ConsoleTable columns={['观测项', '有效', '过期', '未取得有效观测']} rows={[
-        { key: 'encryption', cells: ['默认加密', summary.encryption.fresh, summary.encryption.stale, summary.encryption.unobserved] },
-        { key: 'versioning', cells: ['版本控制', summary.versioning.fresh, summary.versioning.stale, summary.versioning.unobserved] },
+      <p className="minor">{(translate('ui.statistics_time') + ' ')}{timestamp(report.as_of)}</p>
+      <ConsoleTable columns={[translate('ui.observations_6a5f8db0'), translate('ui.active'), translate('ui.expiry'), translate('ui.not_available_for_effective_observations')]} rows={[
+        { key: 'encryption', cells: [translate('ui.default_encryption'), summary.encryption.fresh, summary.encryption.stale, summary.encryption.unobserved] },
+        { key: 'versioning', cells: [translate('ui.version_control'), summary.versioning.fresh, summary.versioning.stale, summary.versioning.unobserved] },
       ]} />
     </section>
-    <section aria-label="对象桶防护明细">
-      <ConsoleTable columns={['对象桶', '云厂商', '账号', '实际地域', '资产盘点', '默认加密', '版本控制']}
+    <section aria-label={translate('ui.object_barrel_protection_detail')}>
+      <ConsoleTable columns={[translate('ui.object_barrel'), translate('ui.cloud_provider'), translate('ui.account'), translate('ui.actual_geographical_area'), translate('ui.asset_inventory'), translate('ui.default_encryption'), translate('ui.version_control')]}
         rows={items.map((item) => ({
           key: item.account + '/' + item.id,
           cells: [<a {...assetLink(item)}>{item.name}</a>, providerLabels[item.provider], item.account, item.location,
-            item.inventory_available ? '可用' : '待确认',
+            item.inventory_available ? translate('ui.available') : translate('ui.pending_confirmation'),
             <Observation observation={item.encryption} labels={bucketEncryptionLabels} />,
             <Observation observation={item.versioning} labels={bucketVersioningLabels} />],
         }))} />
@@ -39,8 +40,8 @@ export function BucketProtectionResults({ report, assetLink }: { report: BucketP
 type ObservationValue<State extends string> = { status: 'unobserved' } | { status: 'fresh' | 'stale'; state: State; observed_at: string }
 
 function Observation<State extends string>({ observation, labels }: { observation: ObservationValue<State>; labels: Record<State, string> }) {
-  if (observation.status === 'unobserved') return <>暂无观测</>
+  if (observation.status === 'unobserved') return <>{translate('ui.not_observed_at_present')}</>
   return <>{labels[observation.state]}<span className="minor">
-    {observation.status === 'stale' && '已过期 · '}{timestamp(observation.observed_at)}
+    {observation.status === 'stale' && (translate('ui.expired_a81418d0') + ' ')}{timestamp(observation.observed_at)}
   </span></>
 }

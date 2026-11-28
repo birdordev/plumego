@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useState } from 'react'
 import { PagedResults } from '../../shared/collection/PagedResults'
 import { ConsoleTable } from '../../shared/components/ConsoleTable'
@@ -19,15 +20,15 @@ function ProjectAccounts({ base, project, projects }: Props) {
   const context = { target, project, projects, onChanged: () => setRefresh((value) => value + 1) }
   return <>
     <div className="row-actions">
-      <button type="button" className="primary" onClick={() => openNewAccount(context)}>登记云账号</button>
-      <button type="button" onClick={context.onChanged}>刷新账号列表</button>
+      <button type="button" className="primary" onClick={() => openNewAccount(context)}>{translate('ui.registration_of_cloud_accounts')}</button>
+      <button type="button" onClick={context.onChanged}>{translate('ui.refresh_account_list')}</button>
     </div>
     <PagedResults key={refresh} target={target} read={listAccounts}>{(items) => items.length
-      ? <ConsoleTable columns={['账号', '厂商', '状态', '版本']} rows={items.map((item) => ({
+      ? <ConsoleTable columns={[translate('ui.account'), translate('ui.provider'), translate('ui.status'), translate('ui.version_5f76b2bf')]} rows={items.map((item) => ({
         key: item.id,
         cells: [<button type="button" onClick={() => openAccount(context, item.id)}>{item.id}</button>,
           providerName(item.provider), <StateBadge status={item.mode} label={modes[item.mode]} />, item.revision],
       }))} />
-      : <p>当前项目没有自有云账号。</p>}</PagedResults>
+      : <p>{translate('ui.the_current_project_does_not_have_its_own_cloud_account')}</p>}</PagedResults>
   </>
 }

@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { revision, time } from '../../../shared/api/fields'
 import { bootImage, evidenceSchema, siteID } from '../schema'
@@ -24,7 +25,7 @@ export type BackupImage = z.infer<typeof bootImage>
 export type Cleanup = z.infer<typeof cleanupRecord>
 
 export const statuses = {
-  pending: '清理待审批', approved: '清理已批准', dispatched: '清理已派发', completed: '清理已完成', rejected: '清理已拒绝', aborted: '卷仍保留，清理已终止',
+  pending: translate('ui.clean_up_pending_approval'), approved: translate('ui.cleaning_approved'), dispatched: translate('ui.cleanup_has_been_sent'), completed: translate('ui.cleanup_completed'), rejected: translate('ui.cleanup_denied'), aborted: translate('ui.volume_retained_clean_up_terminated'),
 } satisfies Record<Cleanup['status'], string>
 
 export function isActive(status: Cleanup['status']) {

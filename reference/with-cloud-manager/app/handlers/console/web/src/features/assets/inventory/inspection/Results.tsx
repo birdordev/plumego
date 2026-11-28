@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { timestamp } from '../../../../shared/display/time'
 import { statuses } from '../../../../shared/display/status-labels'
 import { kinds } from '../../labels'
@@ -5,24 +6,24 @@ import { volumeSummaryText } from '../../volumes/VolumeSummary'
 import type { AssetHistoryPage, AssetTopologyPage } from './schema'
 
 const changes: Readonly<Record<string, string>> = {
-  discovered: '新发现', changed: '更新', missing_candidate: '待确认缺失', rediscovered: '重新发现', removed: '确认移除',
+  discovered: translate('ui.new_discoveries'), changed: translate('ui.update'), missing_candidate: translate('ui.missing_pending_confirmation'), rediscovered: translate('ui.rediscover'), removed: translate('ui.confirm_remove'),
 }
 
 export function AssetHistory({ page }: { page: AssetHistoryPage }) {
-  if (!page.items.length) return <p>没有匹配的资产变化。</p>
+  if (!page.items.length) return <p>{translate('ui.no_matching_asset_changes')}</p>
   return <div className="table-scroll"><table>
-    <thead><tr><th scope="col">时间</th><th scope="col">事件</th><th scope="col">资产</th><th scope="col">状态</th></tr></thead>
+    <thead><tr><th scope="col">{translate('ui.time')}</th><th scope="col">{translate('ui.events')}</th><th scope="col">{translate('ui.assets')}</th><th scope="col">{translate('ui.status')}</th></tr></thead>
     <tbody>{page.items.map((row, index) => {
       const before = volumeSummaryText(row.previous_volume)
       const after = volumeSummaryText(row.volume)
-      const volume = before && before !== after ? `${before} → ${after || '暂无属性'}` : after
+      const volume = before && before !== after ? `${before} → ${after || translate('ui.organisation')}` : after
       const type = row.previous_instance_type && row.previous_instance_type !== row.instance_type
-        ? `${row.previous_instance_type} → ${row.instance_type || '暂无规格'}` : row.instance_type
+        ? `${row.previous_instance_type} → ${row.instance_type || translate('ui.no_specification_at_this_time')}` : row.instance_type
       return <tr key={JSON.stringify([row.account, row.region, row.kind, row.asset_id, row.occurred_at, index])}>
         <td>{timestamp(row.occurred_at)}</td>
         <td>{changes[row.action] ?? row.action}</td>
         <td>{row.previous_name && row.previous_name !== row.name ? `${row.previous_name} → ` : ''}{row.name || row.asset_id}
-          <div className="minor">{row.account} / {row.region || '全局'} · {row.asset_id}</div>
+          <div className="minor">{row.account} / {row.region || translate('ui.global')} · {row.asset_id}</div>
           {volume ? <div className="minor">{volume}</div> : null}
           {type ? <div className="minor">{type}</div> : null}</td>
         <td>{row.previous_status && row.previous_status !== row.status ? `${statuses[row.previous_status] ?? row.previous_status} → ` : ''}{(statuses[row.status] ?? row.status) || '—'}</td>
@@ -32,18 +33,18 @@ export function AssetHistory({ page }: { page: AssetHistoryPage }) {
 }
 
 const relations: Readonly<Record<string, string>> = {
-  uses_volume: '使用磁盘', attached_to: '挂载到', uses_image: '使用镜像', in_network: '所属网络',
-  in_subnet: '所属子网', uses_security_group: '使用安全组',
+  uses_volume: translate('ui.use_disk'), attached_to: translate('ui.mount_to'), uses_image: translate('ui.use_image'), in_network: translate('ui.network_to_which_it_belongs'),
+  in_subnet: translate('ui.subnets_owned_by'), uses_security_group: translate('ui.use_security_group'),
 }
 
 export function AssetTopology({ page }: { page: AssetTopologyPage }) {
-  if (!page.nodes.length) return <p>没有匹配的资产。</p>
+  if (!page.nodes.length) return <p>{translate('ui.no_matching_assets')}</p>
   return <ul>{page.nodes.map(({ asset, links }) => <li key={JSON.stringify([asset.account, asset.region, asset.kind, asset.id])}>
     <strong>{asset.name || asset.id}</strong>
-    <div className="minor">{asset.account} / {asset.region || '全局'} · {asset.id}</div>
+    <div className="minor">{asset.account} / {asset.region || translate('ui.global')} · {asset.id}</div>
     {links.length ? <ul>{links.map((link) => <li key={JSON.stringify([link.kind, link.id, link.relation])}>
       {relations[link.relation] ?? link.relation} · {kinds[link.kind] ?? link.kind} · {link.name || link.id}
       {link.name && link.name !== link.id ? <span className="minor">{link.id}</span> : null}
-    </li>)}</ul> : <p>未观测到可见的关联资源。</p>}
+    </li>)}</ul> : <p>{translate('ui.no_visible_associated_resources_were_observed')}</p>}
   </li>)}</ul>
 }

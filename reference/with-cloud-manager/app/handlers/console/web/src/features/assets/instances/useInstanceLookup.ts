@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { setDetailNotice } from '../../../shared/detail/store'
@@ -32,7 +33,7 @@ export function useInstanceLookup({ asset, stamp, signal, onVerified }: Options)
     reset()
     const id = value.trim()
     if (!id) {
-      setDetailNotice(stamp, '请填写实例 ID。', true)
+      setDetailNotice(stamp, translate('ui.please_fill_in_the_instance_id'), true)
       return
     }
 
@@ -44,7 +45,7 @@ export function useInstanceLookup({ asset, stamp, signal, onVerified }: Options)
       const instance = await findEditableInstance(asset, id, readSignal)
       if (readSignal.aborted) return
       if (!instance) {
-        setDetailNotice(stamp, '当前项目和账号中找不到可操作的实例。', true)
+        setDetailNotice(stamp, translate('ui.no_actionable_instances_can_be_found_in_current_projects_and_acco'), true)
         return
       }
       setVerified(instance)

@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState, type FormEvent } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -13,10 +14,10 @@ export function OperationBudgetButton() {
     const session = sessionSnapshot()
     if (!session) return
     const target = projectPath(session) + '/operation-budget'
-    openDetail('项目操作配额', (stamp, signal) => <BudgetDrawer key={stamp}
+    openDetail(translate('ui.project_operation_quota'), (stamp, signal) => <BudgetDrawer key={stamp}
       target={target} admin={session.project.role === 'admin'} stamp={stamp} signal={signal} />)
   }
-  return <button type="button" onClick={open}>查看项目配额</button>
+  return <button type="button" onClick={open}>{translate('ui.view_item_quota')}</button>
 }
 
 type Props = { target: string; admin: boolean; stamp: number; signal: AbortSignal }
@@ -32,10 +33,10 @@ function BudgetDrawer(props: Props) {
 
 function BudgetContent(props: Props & { reload: () => void }) {
   const result = useResourceRead(props.target, readOperationBudget, props.signal)
-  if (result.state === 'loading') return <p role="status">正在读取项目配额…</p>
+  if (result.state === 'loading') return <p role="status">{translate('ui.reading_item_quota')}</p>
   if (result.state === 'error') return <>
     <p className="notice" role="alert" data-error="true">{requestErrorMessage(result.error)}</p>
-    <button type="button" onClick={props.reload}>重试</button>
+    <button type="button" onClick={props.reload}>{translate('ui.try_again')}</button>
   </>
   return <BudgetEditor {...props} initial={result.data} />
 }
@@ -58,32 +59,32 @@ function BudgetEditor({ initial, target, admin, stamp, signal, reload }: Props &
         return await saveOperationBudget(target, budget.revision, input, signal)
       } catch (error) {
         if (error instanceof ConsoleRequestError && error.status === 412) {
-          throw new Error('配额版本已变化。请重新读取，再核对并提交额度。')
+          throw new Error(translate('ui.quota_version_changed_read_it_again_check_and_submit_the_amount'))
         }
         throw error
       }
     }, (saved) => {
       setBudget(saved)
-      setDetailNotice(stamp, '已保存项目配额。')
+      setDetailNotice(stamp, translate('ui.saved_item_quota'))
     })
   }
 
   return <>
     <DetailFields fields={[
-      ['活跃操作占用 / 上限', `${budget.active_operations} / ${budget.max_active}`],
-      ['实例预留占用 / 上限', `${budget.reserved_instances} / ${budget.max_managed_instances}`],
-      ['配额版本', budget.revision],
+      [translate('ui.active_operational_occupancy_maximum'), `${budget.active_operations} / ${budget.max_active}`],
+      [translate('ui.pre_occupied_cap_for_instance'), `${budget.reserved_instances} / ${budget.max_managed_instances}`],
+      [translate('ui.quota_version'), budget.revision],
     ]} />
     {admin ? <form className="filters" key={budget.revision} onSubmit={save} aria-busy={busy}>
-      <label>活跃操作上限<input name="max_active" type="number" step={1} min={1} max={10000}
+      <label>{translate('ui.active_operations_upper_limit')}<input name="max_active" type="number" step={1} min={1} max={10000}
         defaultValue={budget.max_active} required disabled={busy} /></label>
-      <label>受管实例预留上限<input name="max_managed_instances" type="number" step={1} min={0} max={100000}
+      <label>{translate('ui.set_a_cap_on_the_managed_case')}<input name="max_managed_instances" type="number" step={1} min={0} max={100000}
         defaultValue={budget.max_managed_instances} required disabled={busy} /></label>
-      <p className="hint">所设上限用于后续受理，当前操作和预留继续保留。</p>
+      <p className="hint">{translate('ui.the_established_ceiling_is_used_for_follow_up_processing_and_is_m')}</p>
       <div className="row-actions">
-        <button type="submit" className="primary" disabled={busy}>保存额度</button>
-        <button type="button" disabled={busy} onClick={reload}>重新读取</button>
+        <button type="submit" className="primary" disabled={busy}>{translate('ui.storage_level')}</button>
+        <button type="button" disabled={busy} onClick={reload}>{translate('ui.reload')}</button>
       </div>
-    </form> : <button type="button" onClick={reload}>刷新额度</button>}
+    </form> : <button type="button" onClick={reload}>{translate('ui.refresh_level')}</button>}
   </>
 }

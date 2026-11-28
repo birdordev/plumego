@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { formText } from '../../../shared/detail/form-values'
 import { openDetail } from '../../../shared/detail/store'
@@ -11,17 +12,17 @@ export function showVolumeResize(asset: Asset, current: number) {
   const target = projectURL() + '/volumes/resize'
   const capacity = z.string().regex(/^[0-9]+$/).transform(Number)
     .pipe(z.number().int().min(current + 1).max(maxVolumeResizeGiB))
-  openDetail('申请云盘扩容', (stamp) => <>
-    <p>{asset.account} / {asset.region} · {asset.id} · 归属版本 {asset.ownership_revision}</p>
-    <p>当前容量 {current} GiB · 需独立审批</p>
-    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel="提交扩容申请"
+  openDetail(translate('ui.i_m_applying_for_an_expansion_of_the_cloud'), (stamp) => <>
+    <p>{asset.account} / {asset.region} · {asset.id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
+    <p>{(translate('ui.current_capacity') + ' ')}{current}{(' ' + translate('ui.gib_independent_approval_required'))}</p>
+    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_requests_for_extensions')}
       payload={(data) => {
         const result = capacity.safeParse(formText(data, 'target_gib'))
-        if (!result.success) throw new Error(`请输入 ${current + 1}–${maxVolumeResizeGiB} GiB 的整数容量。`)
+        if (!result.success) throw new Error(translate('ui.enter_a_whole_number_capacity_between_0_and_1_gib', current + 1, maxVolumeResizeGiB))
         return { account: asset.account, region: asset.region, asset_id: asset.id, current_gib: current, target_gib: result.data }
       }}>
-      <label>目标容量（GiB）<input name="target_gib" type="number" min={current + 1} max={maxVolumeResizeGiB} step={1} required /></label>
-      <p className="hint">支持独占、未挂载的按量数据盘。厂商会复核规格和限额，盘内分区及文件系统需单独扩展。</p>
+      <label>{translate('ui.target_capacity_gib')}<input name="target_gib" type="number" min={current + 1} max={maxVolumeResizeGiB} step={1} required /></label>
+      <p className="hint">{translate('ui.supports_exclusive_unattached_pay_as_you_go_data_disks_the_provid')}</p>
     </OperationForm>
   </>)
 }

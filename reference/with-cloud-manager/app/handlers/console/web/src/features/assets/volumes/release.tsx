@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -25,37 +26,37 @@ function readReleasePreview(target: string, signal: AbortSignal) {
 
 export function showVolumeRelease(asset: Asset) {
   const base = projectURL() + '/volumes'
-  openDetail('云盘释放预览', (stamp, signal) => <VolumeReleaseForm asset={asset} base={base} stamp={stamp} signal={signal} />)
+  openDetail(translate('ui.a_cloud_release_preview'), (stamp, signal) => <VolumeReleaseForm asset={asset} base={base} stamp={stamp} signal={signal} />)
 }
 
 function VolumeReleaseForm({ asset, base, stamp, signal }:
   { asset: Asset; base: string; stamp: number; signal: AbortSignal }) {
   const query = new URLSearchParams({ account: asset.account, region: asset.region, asset_id: asset.id })
   const preview = useResourceRead(base + '/release-preview?' + query, readReleasePreview, signal)
-  if (preview.state === 'loading') return <p role="status">正在核对云盘归属和依赖…</p>
+  if (preview.state === 'loading') return <p role="status">{translate('ui.reconciling_cloud_drive_attribution_and_dependency')}</p>
   if (preview.state === 'error') return <p role="alert">{requestErrorMessage(preview.error)}</p>
   const info = preview.data
-  if (info.asset_id !== asset.id) return <p role="alert">返回的云盘与所选资源不一致。</p>
+  if (info.asset_id !== asset.id) return <p role="alert">{translate('ui.the_returning_cloud_disc_is_not_consistent_with_the_chosen_resour')}</p>
   const blockers = [
-    !info.data_disk && '需要已盘点的数据盘',
-    info.attached_or_unavailable && '云盘已挂载或当前状态不可释放',
-    info.known_snapshots && '云盘仍有关联快照',
-    info.active_change && '存在同盘活动操作',
+    !info.data_disk && translate('ui.needs_an_inventoryed_disk'),
+    info.attached_or_unavailable && translate('ui.the_cloud_disk_is_mounted_or_not_released_in_its_current_state'),
+    info.known_snapshots && translate('ui.there_s_still_a_connection_snapshot_on_the_cloud'),
+    info.active_change && translate('ui.existence_of_a_console_active_operation'),
   ].filter(Boolean)
   return <>
     <p>{asset.account} / {asset.region} · {asset.id}</p>
-    <p>{info.name || '未命名'} · {info.size_gib} GiB · 归属版本 {info.ownership_revision}</p>
-    {blockers.length ? <ul aria-label="释放阻塞项">
+    <p>{info.name || translate('ui.unnamed')} · {info.size_gib}{(' ' + translate('ui.gib_ownership_revision') + ' ')}{info.ownership_revision}</p>
+    {blockers.length ? <ul aria-label={translate('ui.release_block')}>
       {blockers.map((blocker) => <li key={String(blocker)}>{blocker}</li>)}
     </ul> : <>
-      <p className="hint">释放可能导致盘内数据无法恢复。请先备份。提交后需独立审批，派发前还会核对厂商快照和挂载状态。</p>
-      <OperationForm stamp={stamp} target={base + '/release'} revision={info.ownership_revision} submitLabel="提交释放申请"
+      <p className="hint">{translate('ui.data_remaining_on_the_disk_may_be_unrecoverable_after_release_bac')}</p>
+      <OperationForm stamp={stamp} target={base + '/release'} revision={info.ownership_revision} submitLabel={translate('ui.submission_of_a_request_for_release')}
         payload={(data) => {
           const confirm_asset_id = formText(data, 'confirm_asset_id')
-          if (confirm_asset_id !== asset.id) throw new Error('请输入完整云盘 ID 确认释放。')
+          if (confirm_asset_id !== asset.id) throw new Error(translate('ui.please_enter_a_full_cloud_id_to_confirm_release'))
           return { account: asset.account, region: asset.region, asset_id: asset.id, size_gib: info.size_gib, confirm_asset_id }
         }}>
-        <label>确认云盘 ID<input name="confirm_asset_id" autoComplete="off" maxLength={128} required /></label>
+        <label>{translate('ui.confirm_cloud_disc_id')}<input name="confirm_asset_id" autoComplete="off" maxLength={128} required /></label>
       </OperationForm>
     </>}
   </>

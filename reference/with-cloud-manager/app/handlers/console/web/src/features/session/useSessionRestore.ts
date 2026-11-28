@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useEffect, useState } from 'react'
 import { ConsoleRequestError } from '../../shared/api/requests'
 import { readSession } from './api'
@@ -14,7 +15,7 @@ export function useSessionRestore(onRestored: (profile: Profile) => void, onFail
       if (!signal.aborted) onRestored(profile)
     }).catch((error: unknown) => {
       if (signal.aborted || (error instanceof ConsoleRequestError && error.status === 401)) return
-      onFailed(error instanceof Error ? error.message : '读取会话失败。')
+      onFailed(error instanceof Error ? error.message : translate('ui.failed_to_read_session'))
     }).finally(() => {
       if (!signal.aborted) setRestoring(false)
     })

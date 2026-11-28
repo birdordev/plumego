@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useRef, useState } from 'react'
 import { ConsoleRequestError } from '../../../shared/api/requests'
 import { sessionSnapshot } from '../../session/store'
@@ -31,7 +32,7 @@ export function useBatchSubmission(base: string, onReceipt: (receipt: BatchRecei
       if (sessionSnapshot() === session) onReceipt(receipt)
     } catch (error) {
       attempt.uncertain = !(error instanceof ConsoleRequestError) || error.status >= 500
-      if (sessionSnapshot() === session) onError(error instanceof Error ? error.message : '提交批次失败。')
+      if (sessionSnapshot() === session) onError(error instanceof Error ? error.message : translate('ui.failed_to_submit_batch'))
     } finally {
       inFlight.current = false
       if (sessionSnapshot() === session) setSaving(false)

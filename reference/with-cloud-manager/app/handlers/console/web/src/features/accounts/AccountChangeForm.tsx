@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useState } from 'react'
 import { useDetailAction } from '../../shared/detail/useDetailAction'
 import { changeAccount } from './api'
@@ -7,16 +8,16 @@ import { credentialPattern, credentialRef, type Account, type AccountChange } fr
 export type AccountIntent = { action: AccountChange['action']; project?: string }
 
 const effects: Partial<Record<AccountChange['action'], string>> = {
-  rotate: '账号需要重新校验身份。已停用的账号会保持停用。',
-  suspend: '停用后停止领取新的盘点计划，旧账号版本不能提交结果。',
-  resume: '恢复后进入待身份校验。',
-  share: '目标项目可读取继承账号归属的资产。',
-  unshare: '目标项目将失去通过本次授权获得的资产访问权限。',
-  transfer: '账号归属将转移到目标项目，现有共享授权会被清除。',
-  'enable-write': '账号可依照各动作的权限、审批和 Worker 配置受理云端操作。',
-  'disable-write': '账号恢复只读。尚未记录派发的旧任务将被拦截，已派发操作仍须核对结果。',
-  'enable-bare-metal-power': '允许该账号受理需要独立审批的裸金属电源操作。',
-  'disable-bare-metal-power': '账号将恢复为只读。',
+  rotate: translate('ui.account_needs_recalibration_the_disabled_account_will_be_disabled'),
+  suspend: translate('ui.after_disablement_the_new_inventory_plan_was_stopped_and_the_old'),
+  resume: translate('ui.upon_recovery_access_to_identification_is_pending'),
+  share: translate('ui.the_target_item_can_read_the_assets_to_which_the_inheritance_acco'),
+  unshare: translate('ui.the_target_project_will_lose_access_to_assets_acquired_through_th'),
+  transfer: translate('ui.the_account_attribution_will_be_transferred_to_the_target_project'),
+  'enable-write': translate('ui.the_account_can_accept_cloud_operations_under_each_action_s_permi'),
+  'disable-write': translate('ui.the_account_returns_to_read_only_earlier_tasks_without_a_recorded'),
+  'enable-bare-metal-power': translate('ui.the_account_is_allowed_to_handle_naked_metal_power_operations_tha'),
+  'disable-bare-metal-power': translate('ui.account_will_be_restored_to_read_only'),
 }
 
 export function AccountChangeForm({ account, intent, target, projects, stamp, signal, cancel, refresh, onSaved }: {
@@ -38,18 +39,18 @@ export function AccountChangeForm({ account, intent, target, projects, stamp, si
     void run(() => changeAccount(target, account.revision, change, signal), onSaved)
   }}>
     <h3>{actions[action]}</h3>
-    <p>{account.id} · 版本 {account.revision}{intent.project && ' · ' + intent.project}</p>
+    <p>{account.id}{(' ' + translate('ui.version') + ' ')}{account.revision}{intent.project && ' · ' + intent.project}</p>
     <p>{effects[action]}</p>
-    {action === 'rotate' && <label>新凭据引用<input type="password" autoComplete="off" value={ref} required
+    {action === 'rotate' && <label>{translate('ui.new_credential_reference')}<input type="password" autoComplete="off" value={ref} required
       pattern={credentialPattern} maxLength={256} disabled={busy} onChange={(event) => setRef(event.target.value)} /></label>}
-    {chooseProject && <label>目标项目<select value={project} required disabled={busy} onChange={(event) => setProject(event.target.value)}>
-      <option value="">选择目标项目</option>
+    {chooseProject && <label>{translate('ui.target_items')}<select value={project} required disabled={busy} onChange={(event) => setProject(event.target.value)}>
+      <option value="">{translate('ui.select_target_item')}</option>
       {projects.map((id) => <option key={id} value={id}>{id}</option>)}
     </select></label>}
     <div className="row-actions">
-      <button className="primary" disabled={busy || !enabled}>确认{actions[action]}</button>
-      <button type="button" disabled={busy} onClick={cancel}>取消</button>
-      <button type="button" disabled={busy} onClick={refresh}>重新读取账号</button>
+      <button className="primary" disabled={busy || !enabled}>{translate('ui.confirm')}{actions[action]}</button>
+      <button type="button" disabled={busy} onClick={cancel}>{translate('ui.cancel')}</button>
+      <button type="button" disabled={busy} onClick={refresh}>{translate('ui.reread_accounts')}</button>
     </div>
   </form>
 }

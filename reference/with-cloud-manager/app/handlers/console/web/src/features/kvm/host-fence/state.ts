@@ -1,21 +1,22 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { Project } from '../../session/store'
 import type { HostDetail } from '../schema'
 import type { HostAction } from './api'
 import type { FenceHistory, WorkPage } from './schema'
 
 export const labels = {
-  request: '申请隔离', confirm: '确认带外隔离', 'request-rejoin': '申请重新接入',
-  'approve-rejoin': '批准重新接入', 'reject-rejoin': '拒绝重新接入', drain: '停止新放置', resume: '恢复新放置',
+  request: translate('ui.request_host_fencing'), confirm: translate('ui.confirm_out_of_band_fencing'), 'request-rejoin': translate('ui.request_for_re_entry'),
+  'approve-rejoin': translate('ui.grant_re_entry'), 'reject-rejoin': translate('ui.deny_re_entry'), drain: translate('ui.stop_new_placement'), resume: translate('ui.restore_new_placement'),
 } satisfies Record<HostAction, string>
 
 export const descriptions = {
-  request: '申请后立即推进代理代次，停止新放置、代理上报和任务派发。原有预留和未决任务将保留。',
-  confirm: '请先在现场核对宿主机身份，以及原宿主机及其网络已通过带外手段隔离。确认可能激活已登记的疏散预案。',
-  'request-rejoin': '请填写现场证据和新的项目代理服务主体。重新接入需要独立审批。',
-  'approve-rejoin': '批准会绑定申请中的代理，推进代次并保留排空状态。恢复新放置还需管理员操作及新的容量上报。',
-  'reject-rejoin': '宿主机将回到已隔离状态，可以继续处置当前阻塞任务。',
-  drain: '停止接收新放置，现有虚拟机和预留仍保留。',
-  resume: '恢复接收新放置。新代理提交有效容量报告后才具备放置资格。',
+  request: translate('ui.the_request_immediately_advances_the_agent_generation_and_stops_n'),
+  confirm: translate('ui.verify_the_host_identity_on_site_and_confirm_that_the_source_host'),
+  'request-rejoin': translate('ui.provide_the_on_site_evidence_and_the_new_project_agent_s_service'),
+  'approve-rejoin': translate('ui.approval_binds_the_requested_agent_advances_the_generation_and_ke'),
+  'reject-rejoin': translate('ui.the_host_will_return_to_isolation_and_will_be_able_to_continue_to'),
+  drain: translate('ui.reception_of_new_placements_is_discontinued_and_existing_virtual'),
+  resume: translate('ui.restore_new_placements_the_new_agent_will_not_be_eligible_for_pla'),
 } satisfies Record<HostAction, string>
 
 export function sameFenceSnapshot(host: HostDetail, work: WorkPage) {

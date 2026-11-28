@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { ConsoleRequestError } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -19,10 +20,10 @@ export default function ProvisioningProgress(props: Props) {
 
 function DraftFields({ draft: { site, request, boot } }: { draft: Draft }) {
   return <DetailFields fields={[
-    ['站点', site], ['宿主机', request.required_host], ['网络', request.network],
-    ['存储池', request.shared_storage_pool_id ?? request.storage_pool],
-    ['vCPU', request.vcpu], ['内存（MiB）', request.memory_mib], ['磁盘（MiB）', request.disk_mib],
-    [boot.kind === 'image' ? '镜像' : '预置启动卷', boot.id], ['指定 IPv4', request.ipv4 || undefined],
+    [translate('ui.site'), site], [translate('ui.cebu_host'), request.required_host], [translate('ui.network'), request.network],
+    [translate('ui.storage_pool'), request.shared_storage_pool_id ?? request.storage_pool],
+    ['vCPU', request.vcpu], [translate('ui.memory_mib'), request.memory_mib], [translate('ui.disk_mib'), request.disk_mib],
+    [boot.kind === 'image' ? translate('ui.image') : translate('ui.preset_start_paper'), boot.id], [translate('ui.specify_ipv4'), request.ipv4 || undefined],
   ]} />
 }
 
@@ -39,7 +40,7 @@ function ReserveProgress({ draft, storageKey, sitePath, stamp, signal, resume, r
       setResettable(false)
       try {
         const held = await reservePlacement(sitePath, pending.key, pending.request, signal)
-        if (held.site !== draft.site || held.host !== draft.request.required_host) throw new Error('预留回执与原申请不符。')
+        if (held.site !== draft.site || held.host !== draft.request.required_host) throw new Error(translate('ui.the_reservation_does_not_correspond_to_the_original_application'))
         const updated = { ...pending, placement: held.id }
         saveDraft(storageKey, updated)
         return updated
@@ -52,17 +53,17 @@ function ReserveProgress({ draft, storageKey, sitePath, stamp, signal, resume, r
 
   return <>
     <DraftFields draft={draft} />
-    <p>预留有效期为 5 分钟。预留后可提交创建审批或释放容量。</p>
+    <p>{translate('ui.the_reservation_expires_after_five_minutes_once_reserved_either_s')}</p>
     <div className="row-actions">
-      <button type="button" className="primary" disabled={busy} onClick={reserve}>{started ? '重试原预留申请' : '预留容量'}</button>
+      <button type="button" className="primary" disabled={busy} onClick={reserve}>{started ? translate('ui.re_test_the_application_for_retention') : translate('ui.reserved_capacity')}</button>
       {(!started || resettable) && <button type="button" disabled={busy} onClick={() => void run(
         async () => clearDraft(storageKey, draft.key), restart,
-      )}>返回重新配置</button>}
+      )}>{translate('ui.backtoreconfigure')}</button>}
     </div>
   </>
 }
 
-const placementLabels = { held: '容量已预留', bound: '已绑定', expired: '预留已过期', released: '预留已释放' }
+const placementLabels = { held: translate('ui.capacity_reserved'), bound: translate('ui.other_organiser'), expired: translate('ui.preserve_expired'), released: translate('ui.retention_released') }
 
 function PlacementProgress({ draft, placement, storageKey, sitePath, stamp, signal, resume, restart, openVM }: Props & { placement: string }) {
   const target = sitePath + '/placements/' + encodeURIComponent(placement)
@@ -75,33 +76,33 @@ function PlacementProgress({ draft, placement, storageKey, sitePath, stamp, sign
   }
 
   if (result.state !== 'ready') return <>
-    <p role="status">{result.state === 'error' ? '无法读取预留状态，请刷新后继续。' : '正在核对原预留和创建回执…'}</p>
-    <button type="button" onClick={refresh}>刷新申请状态</button>
+    <p role="status">{result.state === 'error' ? translate('ui.could_not_close_temporary_folder_s_8dc4e308') : translate('ui.checking_original_presets_and_creating_returns')}</p>
+    <button type="button" onClick={refresh}>{translate('ui.refresh_application_status')}</button>
   </>
   const { placement: held, vm_id: vm } = result.data
-  if (held.id !== placement || held.site !== draft.site) return <p role="alert">预留回执与原申请不符。</p>
+  if (held.id !== placement || held.site !== draft.site) return <p role="alert">{translate('ui.the_reservation_does_not_correspond_to_the_original_application')}</p>
   const available = held.state === 'held' && !vm
 
   return <>
     <DraftFields draft={draft} />
     <DetailFields fields={[
-      ['放置 ID', held.id], ['状态', vm ? '已提交虚拟机创建' : placementLabels[held.state]],
-      ['预留到期', timestamp(held.expires_at)], ['分配 IPv4', held.ipv4], ['MAC', held.mac], ['虚拟机 ID', vm],
+      [translate('ui.place_id'), held.id], [translate('ui.status'), vm ? translate('ui.submitted_virtual_machine_created') : placementLabels[held.state]],
+      [translate('ui.pre_set_due'), timestamp(held.expires_at)], [translate('ui.distribution_ipv4'), held.ipv4], ['MAC', held.mac], [translate('ui.virtual_machine_id'), vm],
     ]} />
     <div className="row-actions">
-      <button type="button" disabled={busy} onClick={refresh}>刷新申请状态</button>
+      <button type="button" disabled={busy} onClick={refresh}>{translate('ui.refresh_application_status')}</button>
       {available && <>
         <button type="button" className="primary" disabled={busy} onClick={() => void run(async () => {
           const created = await submitVM(sitePath, placement, draft.boot, signal)
           clearDraft(storageKey, draft.key)
           return created.id
-        }, openVM)}>提交创建审批</button>
-        <button type="button" disabled={busy} onClick={() => void run(() => releasePlacement(target, signal), refresh)}>释放此预留</button>
+        }, openVM)}>{translate('ui.submission_for_creation_approval')}</button>
+        <button type="button" disabled={busy} onClick={() => void run(() => releasePlacement(target, signal), refresh)}>{translate('ui.release_this_reservation')}</button>
       </>}
-      {vm && <button type="button" className="primary" disabled={busy} onClick={() => finish(vm)}>打开已提交的虚拟机</button>}
+      {vm && <button type="button" className="primary" disabled={busy} onClick={() => finish(vm)}>{translate('ui.open_submitted_virtual_machine')}</button>}
       {!vm && (held.state === 'expired' || held.state === 'released') && <button type="button" disabled={busy} onClick={() => void run(
         async () => clearDraft(storageKey, draft.key), restart,
-      )}>开始新的创建</button>}
+      )}>{translate('ui.start_new_create')}</button>}
     </div>
   </>
 }

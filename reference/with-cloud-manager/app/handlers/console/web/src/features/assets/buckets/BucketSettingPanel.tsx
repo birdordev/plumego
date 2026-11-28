@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -25,29 +26,29 @@ const readers = {
 }
 
 type Props = { target: string; name: string; signal: AbortSignal; setting: keyof typeof readers; mutation?: BucketWriteTarget; stamp: number }
-const headings = { versioning: '版本控制', encryption: '默认加密' }
+const headings = { versioning: translate('ui.version_control'), encryption: translate('ui.default_encryption') }
 
 export default function BucketSettingPanel(props: Props) {
   const [reload, setReload] = useState(0)
   return <>
     <BucketSettingSnapshot key={reload} {...props} />
-    <button type="button" onClick={() => setReload((value) => value + 1)}>重新读取观测</button>
+    <button type="button" onClick={() => setReload((value) => value + 1)}>{translate('ui.reread_the_observations')}</button>
   </>
 }
 
 function BucketSettingSnapshot({ target, name, setting, signal, mutation, stamp }: Props) {
   const result = useResourceRead<Snapshot>(target, readers[setting], signal)
   const heading = headings[setting]
-  if (result.state === 'loading') return <p role="status">正在读取{heading}状态…</p>
+  if (result.state === 'loading') return <p role="status">{translate('ui.reading')}{heading}{translate('ui.status_253e210f')}</p>
   if (result.state === 'error') {
     if (result.error instanceof ConsoleRequestError && result.error.status === 404) {
-      return <p role="status">当前没有可用的{heading}观测。</p>
+      return <p role="status">{translate('ui.no_currently_available')}{heading}{translate('ui.observation')}</p>
     }
     return <p role="alert">{requestErrorMessage(result.error)}</p>
   }
   return <>
     <DetailFields fields={[
-      ['对象桶', name], [heading, result.data.state], ['观测时间', timestamp(result.data.observedAt)],
+      [translate('ui.object_barrel'), name], [heading, result.data.state], [translate('ui.observation_time'), timestamp(result.data.observedAt)],
     ]} />
     {mutation && result.data.setting === 'versioning' &&
       <VersioningChangeForm mutation={mutation} current={result.data.value} stamp={stamp} />}

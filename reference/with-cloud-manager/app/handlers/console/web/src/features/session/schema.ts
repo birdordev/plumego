@@ -8,6 +8,7 @@ export const sessionSchema = z.object({
   principal: z.string(),
   projects: z.array(projectSchema),
   csrf: z.string().min(1),
+  tenant_admin: z.boolean().optional(),
   native_console: z.boolean().optional(),
   native_serial_console: z.boolean().optional(),
 })

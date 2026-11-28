@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { useRef, useState, type FormEvent } from 'react'
 import { setDetailNotice } from '../../../../shared/detail/store'
 import { useDetailAction } from '../../../../shared/detail/useDetailAction'
@@ -21,14 +22,14 @@ export function RecoveryRequestForm({ target, host, vm, stamp, signal, cancel, o
     const observed = observationSchema.safeParse(observation)
     const first = evidenceSchema.safeParse(fields.get('evidence'))
     if (!observed.success || !observationsFor(vm.state).includes(observed.data) || !first.success || fields.get('verified') !== 'yes') {
-      setDetailNotice(stamp, '请核对现场观测和有效的证据摘要。', true)
+      setDetailNotice(stamp, translate('ui.please_check_the_summaries_of_the_evidence_from_the_field_observa'), true)
       return
     }
     let second: string | undefined
     if (observed.data === 'absent') {
       const proof = evidenceSchema.safeParse(fields.get('second'))
       if (!proof.success || proof.data === first.data) {
-        setDetailNotice(stamp, '确认域缺失需要两份不同的独立证据摘要。', true)
+        setDetailNotice(stamp, translate('ui.two_separate_summaries_of_independent_evidence_are_required_to_co'), true)
         return
       }
       second = proof.data
@@ -39,18 +40,18 @@ export function RecoveryRequestForm({ target, host, vm, stamp, signal, cancel, o
     void run(() => requestRecovery(target, vm.revision, host, id, observed.data, first.data, second, signal), onSaved)
   }
 
-  return <form className="catalog-form" aria-label="登记现场恢复证据" onSubmit={submit}>
+  return <form className="catalog-form" aria-label={translate('ui.recovery_of_evidence_at_the_registration_site')} onSubmit={submit}>
     <fieldset className="detail-form-fields" disabled={busy}>
-      <label>现场观测<select required value={observation} onChange={(event) => setObservation(event.target.value)}>
-        <option value="">选择现场观测</option>
+      <label>{translate('ui.in_situ_observations')}<select required value={observation} onChange={(event) => setObservation(event.target.value)}>
+        <option value="">{translate('ui.select_field_observations')}</option>
         {observationsFor(vm.state).map((value) => <option key={value} value={value}>{observationLabels[value]}</option>)}
       </select></label>
-      <label>第一份证据 SHA-256<input name="evidence" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
-      {observation === 'absent' && <label>第二份独立证据 SHA-256<input name="second" required maxLength={64} pattern="[a-f0-9]{64}" /></label>}
-      <label><input name="verified" type="checkbox" value="yes" required /> 我已核对宿主机隔离、采集的域状态及证据</label>
+      <label>{translate('ui.first_evidence_sha_256')}<input name="evidence" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
+      {observation === 'absent' && <label>{translate('ui.second_independent_evidence_sha_256')}<input name="second" required maxLength={64} pattern="[a-f0-9]{64}" /></label>}
+      <label><input name="verified" type="checkbox" value="yes" required />{(' ' + translate('ui.i_ve_checked_the_host_s_isolation_the_location_of_the_collection'))}</label>
       <div className="row-actions">
-        <button className="primary" type="submit">提交虚拟机恢复申请</button>
-        <button type="button" onClick={cancel}>取消</button>
+        <button className="primary" type="submit">{translate('ui.submission_of_virtual_machine_restoration_request')}</button>
+        <button type="button" onClick={cancel}>{translate('ui.cancel')}</button>
       </div>
     </fieldset>
   </form>

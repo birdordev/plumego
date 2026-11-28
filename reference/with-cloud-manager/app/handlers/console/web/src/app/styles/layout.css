@@ -5,7 +5,7 @@
   min-block-size: 100dvh;
 }
 .workspace[data-rail-collapsed="true"] { --rail-width: 64px; }
-.workspace > main {
+.workspace > main, .tenant-workspace {
   inline-size: 100%;
   max-inline-size: 1440px;
   margin-inline: auto;

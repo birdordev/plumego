@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { assetsCollection } from './collection'
 import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
 import { CollectionPage } from '../../../shared/collection/CollectionPage'
@@ -23,8 +24,8 @@ export default function AssetsPage({ canExecute, nativeConsole, nativeSerial, on
   }
 
   const tools = <div id="asset-tools" className="row-actions">
-    {canExecute ? <button id="allocate-elastic-ip" onClick={showElasticIPAllocation} type="button" className="primary">申请弹性公网 IP</button> : null}
-    {canExecute && viewingVolumes ? <button type="button" onClick={selectVolumeZone}>选择可用区创建云盘</button> : null}
+    {canExecute ? <button id="allocate-elastic-ip" onClick={showElasticIPAllocation} type="button" className="primary">{translate('ui.request_elastic_ip')}</button> : null}
+    {canExecute && viewingVolumes ? <button type="button" onClick={selectVolumeZone}>{translate('ui.select_the_available_area_to_create_a_cloud_disc')}</button> : null}
     <AssetInspectionActions key={JSON.stringify([page.generation, page.filters])} />
   </div>
   return <CollectionPage {...page} onLoadNext={assetsCollection.loadNext} tools={tools}

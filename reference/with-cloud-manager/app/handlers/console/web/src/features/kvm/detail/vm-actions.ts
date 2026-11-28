@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { Project } from '../../session/store'
 import type { VMAction } from '../api'
 
@@ -17,12 +18,12 @@ export function availableActions(role: Project['role'], state: string): readonly
 }
 
 export const actionLabels = {
-  shutdown: '申请优雅关机', retirement: '申请退役', approve: '批准申请', reject: '拒绝申请',
+  shutdown: translate('ui.request_for_graceful_shutdown'), retirement: translate('ui.application_for_decommissioning'), approve: translate('ui.applications_granted'), reject: translate('ui.rejected_application'),
 }
 
 export function actionDescription(action: VMAction, state: string) {
-  if (action === 'shutdown') return '独立审批通过后，宿主机代理将向虚拟机发送 ACPI 关机请求。'
-  if (action === 'retirement') return '独立审批通过后，宿主机代理将移除已关机虚拟机的域定义并保留启动卷。'
-  if (action === 'approve') return '批准后，宿主机代理可以领取此申请对应的任务。'
-  return state.endsWith('_queued') || state === 'queued' ? '拒绝后，代理将无法领取这条已排队的任务。' : '拒绝后，此申请将结束。'
+  if (action === 'shutdown') return translate('ui.after_independent_approval_the_host_agent_sends_an_acpi_shutdown')
+  if (action === 'retirement') return translate('ui.after_independent_approval_the_host_agent_removes_the_powered_off')
+  if (action === 'approve') return translate('ui.upon_approval_the_host_agent_may_receive_the_corresponding_task_f')
+  return state.endsWith('_queued') || state === 'queued' ? translate('ui.when_rejected_the_agent_will_not_be_able_to_take_up_the_queued_ta') : translate('ui.when_rejected_the_application_will_be_closed')
 }

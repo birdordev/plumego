@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
 import { openDetail } from '../../../../shared/detail/store'
 import type { Project } from '../../../session/store'
@@ -11,7 +12,7 @@ export type RecoveryContext = {
 }
 
 export function openRecovery(context: RecoveryContext) {
-  openDetail('隔离虚拟机恢复', (stamp, signal) => <Suspense fallback={<p role="status">正在读取恢复证据…</p>}>
+  openDetail(translate('ui.isolation_virtual_machine_restored'), (stamp, signal) => <Suspense fallback={<p role="status">{translate('ui.reading_recovery_evidence')}</p>}>
     <RecoveryPanel context={context} stamp={stamp} signal={signal} refresh={() => openRecovery(context)} />
   </Suspense>)
 }

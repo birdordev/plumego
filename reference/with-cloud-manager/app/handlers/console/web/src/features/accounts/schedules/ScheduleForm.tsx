@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { useDetailAction } from '../../../shared/detail/useDetailAction'
 import { addSchedule, changeSchedule, type Schedule } from './api'
@@ -27,19 +28,19 @@ export function ScheduleForm({ target, current, readable, stamp, signal, saved, 
       : addSchedule(target, { ...settings, kind, region: regional ? region : global ? 'global' : '',
         target_id: database ? databaseID : undefined }, signal), saved)
   }}>
-    {current ? <p>{scheduleKindLabel(current.kind)} · {scheduleRegionLabel(current.region)}{current.target_id && ' · ' + current.target_id} · 版本 {current.revision}</p> : <>
-      <label>资源类型<select value={kind} onChange={(event) => setKind(event.target.value)}>
+    {current ? <p>{scheduleKindLabel(current.kind)} · {scheduleRegionLabel(current.region)}{current.target_id && ' · ' + current.target_id}{(' ' + translate('ui.version') + ' ')}{current.revision}</p> : <>
+      <label>{translate('ui.resource_type')}<select value={kind} onChange={(event) => setKind(event.target.value)}>
         {scheduleKinds.map((value) => <option value={value} key={value}>{scheduleKindLabel(value)}</option>)}
       </select></label>
-      {regional && <label>地域<input maxLength={64} required value={region} onChange={(event) => setRegion(event.target.value)} /></label>}
-      {database && <label>数据库实例 ID<input maxLength={128} required value={databaseID} onChange={(event) => setDatabaseID(event.target.value)} /></label>}
+      {regional && <label>{translate('ui.region')}<input maxLength={64} required value={region} onChange={(event) => setRegion(event.target.value)} /></label>}
+      {database && <label>{translate('ui.database_instance_id')}<input maxLength={128} required value={databaseID} onChange={(event) => setDatabaseID(event.target.value)} /></label>}
     </>}
-    <label>盘点间隔（秒）<input type="number" min={60} max={604800} required value={interval} onChange={(event) => setInterval(event.target.value)} /></label>
-    <label><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> 启用计划</label>
-    {!readable && <p>完成云账号身份校验后才可启用计划。</p>}
+    <label>{translate('ui.inventory_interval_seconds')}<input type="number" min={60} max={604800} required value={interval} onChange={(event) => setInterval(event.target.value)} /></label>
+    <label><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />{(' ' + translate('ui.enable_schedule'))}</label>
+    {!readable && <p>{translate('ui.the_plan_cannot_be_activated_until_the_cloud_account_identificati')}</p>}
     <div className="row-actions">
-      <button className="primary" disabled={!valid || busy}>保存盘点计划</button>
-      <button type="button" disabled={busy} onClick={cancel}>返回计划列表</button>
+      <button className="primary" disabled={!valid || busy}>{translate('ui.save_inventory_schedule')}</button>
+      <button type="button" disabled={busy} onClick={cancel}>{translate('ui.other_organiser_50faade7')}</button>
     </div>
   </form>
 }

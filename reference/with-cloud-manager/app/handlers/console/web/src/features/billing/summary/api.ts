@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { account, time } from '../../../shared/api/fields'
 import { request } from '../../session/client'
@@ -53,7 +54,7 @@ export async function readBillingSummary(path: string, signal: AbortSignal) {
     report.source !== filters.get('source') || report.currency !== filters.get('currency') ||
     (report.provider ?? '') !== (filters.get('provider') ?? '') ||
     (filters.get('missing_only') === 'true' && report.accounts.some((item) => item.report))) {
-    throw new Error('汇总结果与查询条件不一致。')
+    throw new Error(translate('ui.the_summary_results_were_not_consistent_with_the_search_condition'))
   }
   return report
 }

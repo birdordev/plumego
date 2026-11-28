@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -26,8 +27,8 @@ function ProjectFreshness({ base, filters, commitFilters }: Props) {
     <FreshnessFilters filters={filters} apply={(input) => {
       if (commitFilters(input) === filters) showFirstPage()
     }} />
-    <p className="hint">统计启用的全量盘点计划。状态筛选只影响明细，汇总始终包含当前厂商和账号筛选下的所有范围。</p>
-    <div className="row-actions"><button type="button" onClick={showFirstPage}>刷新盘点状态</button></div>
+    <p className="hint">{translate('ui.counts_enabled_full_inventory_schedules_the_status_filter_affects')}</p>
+    <div className="row-actions"><button type="button" onClick={showFirstPage}>{translate('ui.refresh_inventory_status')}</button></div>
     <FreshnessPage key={target + '#' + revision} target={target}
       previous={after ? () => setCursors((current) => current.slice(0, -1)) : undefined}
       advance={(next) => setCursors((current) => [...current, next])} />
@@ -39,12 +40,12 @@ function FreshnessPage({ target, previous, advance }: { target: string; previous
   const report = result.state === 'ready' ? result.data : undefined
   const next = report?.next
   return <>
-    {result.state === 'loading' && <p role="status">正在读取盘点状态…</p>}
+    {result.state === 'loading' && <p role="status">{translate('ui.loading_inventory_status')}</p>}
     {result.state === 'error' && <p role="alert">{requestErrorMessage(result.error)}</p>}
     {report && <FreshnessResults report={report} />}
     {(previous || next) && <div className="row-actions">
-      {previous && <button type="button" onClick={previous}>上一页</button>}
-      {next && <button type="button" onClick={() => advance(next)}>下一页</button>}
+      {previous && <button type="button" onClick={previous}>{translate('ui.previous_page')}</button>}
+      {next && <button type="button" onClick={() => advance(next)}>{translate('ui.next_page')}</button>}
     </div>}
   </>
 }

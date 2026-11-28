@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { ConsoleTable } from '../../shared/components/ConsoleTable'
 import { timestamp } from '../../shared/display/time'
 import type { Project } from '../session/store'
@@ -6,8 +7,8 @@ import { hostStatus, vmStatus } from './labels'
 import type { InventoryItem, InventoryKind } from './schema'
 
 const columns = {
-  hosts: ['宿主机', '站点', '故障域', '状态', '最近上报'],
-  vms: ['虚拟机', '站点', '宿主机', '状态', 'IPv4'],
+  hosts: [translate('ui.cebu_host'), translate('ui.site'), translate('ui.fault_fields'), translate('ui.status'), translate('ui.it_s_been_reported_recently')],
+  vms: [translate('ui.virtual_machine'), translate('ui.site'), translate('ui.cebu_host'), translate('ui.status'), 'IPv4'],
 }
 
 export function InventoryTable({ base, kind, items, role }: {

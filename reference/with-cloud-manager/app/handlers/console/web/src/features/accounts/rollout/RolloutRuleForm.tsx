@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { maxRolloutRules, rolloutRule, rolloutRuleKey, rolloutValueLength, type RolloutRule } from './schema'
 
@@ -16,15 +17,15 @@ export function RolloutRuleForm({ rules, disabled, add }: { rules: RolloutRule[]
   }}>
     <fieldset className="detail-form-fields" disabled={disabled || full}>
       <div className="filters">
-        <label>地域<input value={region} onChange={(event) => setRegion(event.target.value)}
-          placeholder="例如 ap-guangzhou" maxLength={rolloutValueLength} autoComplete="off" required /></label>
-        <label>动作代码<input value={action} onChange={(event) => setAction(event.target.value)}
-          placeholder="例如 start" maxLength={rolloutValueLength} autoComplete="off" required /></label>
-        <button type="submit" disabled={!validated.success || duplicate}>添加规则</button>
+        <label>{translate('ui.region')}<input value={region} onChange={(event) => setRegion(event.target.value)}
+          placeholder={translate('ui.for_example_ap_guangzhou')} maxLength={rolloutValueLength} autoComplete="off" required /></label>
+        <label>{translate('ui.action_code')}<input value={action} onChange={(event) => setAction(event.target.value)}
+          placeholder={translate('ui.for_example_start')} maxLength={rolloutValueLength} autoComplete="off" required /></label>
+        <button type="submit" disabled={!validated.success || duplicate}>{translate('ui.add_rules')}</button>
       </div>
     </fieldset>
-    {region && action && !validated.success && <p role="status">请输入小写字母、数字或连字符。地域以字母或数字开头，动作以字母开头。</p>}
-    {duplicate && <p role="status">地域与动作相同的规则已存在。</p>}
-    {full && <p role="status">已达到 {maxRolloutRules} 条规则上限。</p>}
+    {region && action && !validated.success && <p role="status">{translate('ui.use_lowercase_letters_digits_or_hyphens_regions_start_with_a_lett')}</p>}
+    {duplicate && <p role="status">{translate('ui.there_are_rules_of_the_same_geography_and_movement')}</p>}
+    {full && <p role="status">{(translate('ui.achieved') + ' ')}{maxRolloutRules}{(' ' + translate('ui.maximum_rule'))}</p>}
   </form>
 }

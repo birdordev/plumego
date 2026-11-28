@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { projectCanExecute, projectPath } from '../../features/session/project'
 import type { Session } from '../../features/session/store'
 import { WorkspaceNotice } from '../../shared/feedback/WorkspaceNotice'
@@ -46,7 +47,7 @@ export function AuthenticatedWorkspace({
 
   return (
     <div id="workspace" className="workspace" data-rail-collapsed={collapsed}>
-      <a className="skip-link" href="#content">跳到页面内容</a>
+      <a className="skip-link" href="#content">{translate('ui.go_to_page_contents')}</a>
       <Sidebar session={session} view={view} filters={filters} collapsed={collapsed} theme={theme}
         toggleRail={toggleRail} onTheme={selectTheme} onView={selectView} />
       <main id="content" tabIndex={-1}>

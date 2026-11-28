@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { draftSchema, type Draft } from './schema'
 
 export function draftKey(target: string, principal: string) {
@@ -10,13 +11,13 @@ export function readDraft(key: string): Draft | undefined {
   try {
     return draftSchema.parse(JSON.parse(saved))
   } catch {
-    throw new Error('保存的疏散申请格式有误。')
+    throw new Error(translate('ui.the_format_of_the_stored_evacuation_request_was_incorrect'))
   }
 }
 
 export function saveDraft(key: string, draft: Draft) {
   const saved = readDraft(key)
-  if (saved && saved.id !== draft.id) throw new Error('该宿主机已有本标签页保存的疏散申请。')
+  if (saved && saved.id !== draft.id) throw new Error(translate('ui.the_host_has_an_evacuation_request_saved_on_this_tab'))
   sessionStorage.setItem(key, JSON.stringify(draftSchema.parse(draft)))
 }
 

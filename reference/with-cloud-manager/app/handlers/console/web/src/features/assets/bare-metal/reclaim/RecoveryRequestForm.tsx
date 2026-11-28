@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { useRef } from 'react'
 import { DetailForm } from '../../../../shared/detail/DetailForm'
 import { formText } from '../../../../shared/detail/form-values'
@@ -13,18 +14,18 @@ export function RecoveryRequestForm({ project, reclaim, systemID, stamp, onSaved
       isolation_sha256: formText(data, 'isolation').trim().toLowerCase(),
       evidence_sha256: formText(data, 'evidence').trim().toLowerCase(),
     })
-    if (!parsed.success) throw new Error('请为两份证明填写有效的 SHA-256 摘要。')
+    if (!parsed.success) throw new Error(translate('ui.please_complete_a_valid_summary_of_sha_256_for_both_certificates'))
     const evidence = JSON.stringify(parsed.data)
     if (attempt.current?.evidence !== evidence) attempt.current = { evidence, id: crypto.randomUUID() }
     return requestRecovery(project, reclaim.id, systemID, attempt.current.id, parsed.data)
   }
 
   return <details>
-    <summary>清理服务失联时申请恢复</summary>
-    <DetailForm stamp={stamp} submitLabel="登记恢复申请" onSubmit={submit} onSaved={onSaved}>
-      <p>请先使旧服务的授权失效，并取得站点隔离和介质清理证明。</p>
-      <label>隔离证明 SHA-256<input name="isolation" required maxLength={64} spellCheck={false} autoComplete="off" /></label>
-      <label>清理证明 SHA-256<input name="evidence" required maxLength={64} spellCheck={false} autoComplete="off" /></label>
+    <summary>{translate('ui.request_for_reinstatement_when_cleanup_service_is_offline')}</summary>
+    <DetailForm stamp={stamp} submitLabel={translate('ui.request_for_reinstatement_of_registration')} onSubmit={submit} onSaved={onSaved}>
+      <p>{translate('ui.please_first_disable_the_authorization_of_the_old_service_and_obt')}</p>
+      <label>{translate('ui.fencing_evidence_sha_256')}<input name="isolation" required maxLength={64} spellCheck={false} autoComplete="off" /></label>
+      <label>{translate('ui.clean_up_certificate_sha_256')}<input name="evidence" required maxLength={64} spellCheck={false} autoComplete="off" /></label>
     </DetailForm>
   </details>
 }

@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { ConsoleRequestError } from '../../../shared/api/requests'
 import { DetailFields } from '../../../shared/components/DetailFields'
@@ -19,7 +20,7 @@ export default function EvacuationSubmission({ target, keyName, draft, stamp, si
       setPhase('sent')
       try {
         const id = await submitEvacuation(target, draft, signal)
-        if (id !== draft.id) throw new Error('服务返回的回执 ID 与原申请不符。')
+        if (id !== draft.id) throw new Error(translate('ui.the_service_returns_a_reply_id_that_does_not_correspond_to_the_or'))
         clearDraft(keyName, draft.id)
         return id
       } catch (error) {
@@ -33,22 +34,22 @@ export default function EvacuationSubmission({ target, keyName, draft, stamp, si
   }
   return <>
     <DetailFields fields={[
-      ['申请 ID', draft.id], ['源宿主机版本', draft.host_revision], ['目标隔离代次', draft.source_fence_generation],
-      ['目标放置', '在其他故障域自动选址'],
+      [translate('ui.application_id'), draft.id], [translate('ui.host_version_of_source'), draft.host_revision], [translate('ui.target_fencing_generation'), draft.source_fence_generation],
+      [translate('ui.target_placement'), translate('ui.autolocation_in_other_malfunction_areas')],
     ]} />
     <ol className="evacuation-list">{draft.items.map((item) => <li key={item.vm_id}><MemberFields member={item} /></li>)}</ol>
-    <p>{draft.mode === 'plan' ? '独立审批人确认宿主机隔离后，控制器才会生成批次。'
-      : '所有成员的目标预留在同一事务中处理，申请受理后仍须逐台审批。'}</p>
-    {phase === 'sent' && !busy && <p role="status">提交结果待确认。重试会沿用原 ID、版本和成员顺序。</p>}
-    {phase === 'rejected' && <p role="status">服务已拒绝原申请。可以放弃草稿并重新选择。</p>}
+    <p>{draft.mode === 'plan' ? translate('ui.the_controller_will_not_generate_batches_until_the_independent_ap')
+      : translate('ui.destination_capacity_for_all_members_is_reserved_in_one_transacti')}</p>
+    {phase === 'sent' && !busy && <p role="status">{translate('ui.submission_of_results_to_be_confirmed_retry_will_follow_the_origi')}</p>}
+    {phase === 'rejected' && <p role="status">{translate('ui.service_has_been_denied_you_can_drop_the_draft_and_re_choice_it')}</p>}
     <div className="row-actions">
       {phase !== 'rejected' && <button type="button" disabled={busy} className="primary" onClick={confirm}>
-        {phase === 'sent' ? '重试原申请' : draft.mode === 'plan' ? '确认登记疏散预案' : '确认申请疏散批次'}
+        {phase === 'sent' ? translate('ui.retesting_application') : draft.mode === 'plan' ? translate('ui.confirm_the_evacuation_plan') : translate('ui.confirming_evacuation_request')}
       </button>}
-      <button type="button" disabled={busy} onClick={back}>返回疏散工作台</button>
+      <button type="button" disabled={busy} onClick={back}>{translate('ui.return_to_evacuation_desk')}</button>
       {phase !== 'sent' && <button type="button" disabled={busy} onClick={() => void run(async () => {
         clearDraft(keyName, draft.id)
-      }, back)}>放弃疏散草稿</button>}
+      }, back)}>{translate('ui.discard_draft_evacuation')}</button>}
     </div>
   </>
 }

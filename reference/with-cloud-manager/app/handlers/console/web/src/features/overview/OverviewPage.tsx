@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useState } from 'react'
 import { ConsoleIcon } from '../../shared/components/ConsoleIcon'
 import { InventoryCoverage } from './InventoryCoverage'
@@ -13,10 +14,9 @@ export default function OverviewPage(props: Props) {
   const reload = () => setRevision((value) => value + 1)
   return <div className="overview">
     <div className="overview-toolbar">
-      <a {...props.link('assets')}><ConsoleIcon name="assets" />查看资源清单</a>
+      <a {...props.link('assets')}><ConsoleIcon name="assets" />{translate('ui.view_resource_list')}</a>
       <button className="workspace-refresh" type="button" onClick={reload}>
-        <ConsoleIcon name="refresh" />刷新总览
-      </button>
+        <ConsoleIcon name="refresh" />{translate('ui.refresh_overview')}</button>
     </div>
     <OverviewData key={revision} {...props} onReload={reload} />
   </div>

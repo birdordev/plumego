@@ -1,28 +1,29 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { DetailFields } from '../../../../shared/components/DetailFields'
 import { timestamp } from '../../../../shared/display/time'
 import type { Reclaim } from './schema'
 
 const states = {
-  requested: '待审批', approved: '等待站点领取', rejected: '已拒绝', claimed: '等待站点回报',
-  verified: '凭证已验证，等待归属转移', consumed: '凭证已消费',
+  requested: translate('ui.pending_approval'), approved: translate('ui.wait_for_station_to_collect'), rejected: translate('ui.rejected'), claimed: translate('ui.waiting_for_site_returns'),
+  verified: translate('ui.certificate_verified_awaiting_transfer_of_attribution'), consumed: translate('ui.certificates_have_been_consumed'),
 } satisfies Record<Reclaim['state'], string>
 
-const recoveryStates = { requested: '待审批', rejected: '已拒绝', verified: '已验证' } as const
+const recoveryStates = { requested: translate('ui.pending_approval'), rejected: translate('ui.rejected'), verified: translate('ui.authenticated') } as const
 
 export function ReclaimStatus({ reclaim }: { reclaim: Reclaim }) {
   const { recovery } = reclaim
   return <>
     <DetailFields fields={[
-      ['回收 ID', reclaim.id], ['回收状态', states[reclaim.state]], ['归属版本', reclaim.ownership_revision],
-      ['清理服务主体', reclaim.sanitizer_id], ['申请人', reclaim.requester_id], ['审批人', reclaim.reviewer_id],
-      ['申请时间', timestamp(reclaim.requested_at)], ['清理证据 SHA-256', reclaim.evidence_sha256],
+      [translate('ui.recycle_id'), reclaim.id], [translate('ui.recovery_status'), states[reclaim.state]], [translate('ui.ownership_revision'), reclaim.ownership_revision],
+      [translate('ui.cleanup_of_service_mains'), reclaim.sanitizer_id], [translate('ui.applicant'), reclaim.requester_id], [translate('ui.approver'), reclaim.reviewer_id],
+      [translate('ui.timing_of_application'), timestamp(reclaim.requested_at)], [translate('ui.clean_up_of_evidence_sha_256'), reclaim.evidence_sha256],
     ]} />
-    {recovery ? <section aria-label="恢复申请证据">
-      <h3>恢复申请</h3>
+    {recovery ? <section aria-label={translate('ui.reinstatement_of_the_evidence_in_the_application')}>
+      <h3>{translate('ui.request_for_reinstatement')}</h3>
       <DetailFields fields={[
-        ['恢复 ID', recovery.id], ['恢复状态', recoveryStates[recovery.state]], ['恢复申请人', recovery.requester_id],
-        ['恢复审批人', recovery.reviewer_id], ['隔离证明 SHA-256', recovery.isolation_sha256],
-        ['清理证明 SHA-256', recovery.evidence_sha256],
+        [translate('ui.restore_id'), recovery.id], [translate('ui.restore_status'), recoveryStates[recovery.state]], [translate('ui.recovery_of_applicants'), recovery.requester_id],
+        [translate('ui.reinstatement_of_approving_officer'), recovery.reviewer_id], [translate('ui.fencing_evidence_sha_256'), recovery.isolation_sha256],
+        [translate('ui.clean_up_certificate_sha_256'), recovery.evidence_sha256],
       ]} />
     </section> : null}
   </>

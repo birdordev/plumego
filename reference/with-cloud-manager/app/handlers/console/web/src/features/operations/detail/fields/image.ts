@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import type { DetailField } from '../../../../shared/components/DetailFields'
 import type { OperationDetail } from '../schema'
 
@@ -5,17 +6,17 @@ export function imageOperationFields(op: OperationDetail): DetailField[] {
   const fields: DetailField[] = [];
   if (op.image_copy_intent) {
     const info = op.image_copy_intent;
-    fields.push(["源账号 / 地域", `${info.account} / ${info.region}`], ["源镜像 / 归属版本", `${info.asset_id} / ${info.source_revision}`],
-      ["目标账号 / 地域", `${info.destination_account} / ${info.destination_region}`], ["目标镜像名称", info.name]);
+    fields.push([translate('ui.source_account_geographical'), `${info.account} / ${info.region}`], [translate('ui.source_image_attributed_version'), `${info.asset_id} / ${info.source_revision}`],
+      [translate('ui.target_account_geographical'), `${info.destination_account} / ${info.destination_region}`], [translate('ui.destination_image_name'), info.name]);
   }
   if (op.image_creation_intent) {
     const { name, instance_id, instance_revision } = op.image_creation_intent;
-    fields.push(["账号 / 地域", `${op.account} / ${op.region}`], ["镜像名称", name],
-      ["源实例 / 归属版本", `${instance_id} / ${instance_revision}`]);
+    fields.push([translate('ui.account_geographical'), `${op.account} / ${op.region}`], [translate('ui.image_name'), name],
+      [translate('ui.source_instance_attribution_version'), `${instance_id} / ${instance_revision}`]);
   }
   if (op.image_deletion_intent) {
     const { name, ownership_revision } = op.image_deletion_intent;
-    fields.push(["账号 / 地域", `${op.account} / ${op.region}`], ["镜像名称", name], ["归属版本", ownership_revision]);
+    fields.push([translate('ui.account_geographical'), `${op.account} / ${op.region}`], [translate('ui.image_name'), name], [translate('ui.ownership_revision'), ownership_revision]);
   }
   return fields;
 }

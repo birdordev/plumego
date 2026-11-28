@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
 import { openDetail } from '../../../shared/detail/store'
 import type { Project } from '../../session/store'
@@ -10,7 +11,7 @@ export type FenceContext = {
 }
 
 export function openHostFence(context: FenceContext) {
-  openDetail('宿主机隔离与重新接入', (stamp, signal) => <Suspense fallback={<p role="status">正在加载隔离工作台…</p>}>
+  openDetail(translate('ui.host_fencing_and_rejoin'), (stamp, signal) => <Suspense fallback={<p role="status">{translate('ui.loading_fencing_workspace')}</p>}>
     <HostFencePanel context={context} stamp={stamp} signal={signal} refresh={() => openHostFence(context)} />
   </Suspense>)
 }

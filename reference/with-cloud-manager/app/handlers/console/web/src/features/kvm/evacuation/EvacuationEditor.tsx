@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useCallback, useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { setDetailNotice } from '../../../shared/detail/store'
@@ -21,7 +22,7 @@ export default function EvacuationEditor({ target, sitePath, source, keyName, si
     if (page.mode !== source.mode || page.host_revision !== source.host_revision ||
       page.source_fence_generation !== source.source_fence_generation) {
       if (!requestSignal.aborted) setValid(false)
-      throw new Error('宿主机隔离状态或版本已变化。请返回疏散工作台重新选择。')
+      throw new Error(translate('ui.host_isolation_or_version_changed_please_return_to_the_evacuation'))
     }
     return page
   }, [source])
@@ -37,23 +38,23 @@ export default function EvacuationEditor({ target, sitePath, source, keyName, si
   }
 
   return <>
-    <p>源宿主机版本 {source.host_revision} · 隔离代次 {source.source_fence_generation} · 已选 {members.length}/{maxMembers} 台</p>
-    <section aria-label="已选疏散成员">
+    <p>{(translate('ui.host_version_of_source') + ' ')}{source.host_revision}{(' ' + translate('ui.segregation') + ' ')}{source.source_fence_generation}{(' ' + translate('ui.selected') + ' ')}{members.length}/{maxMembers}{(' ' + translate('ui.station'))}</p>
+    <section aria-label={translate('ui.selected_evacuees')}>
       {members.map((item, index) => <section key={item.vm_id}>
-        <h3>成员 {index + 1}</h3>
+        <h3>{(translate('ui.members') + ' ')}{index + 1}</h3>
         <MemberFields member={item} />
         {!editing && <button type="button" onClick={() => setMembers((current) => current.filter(({ vm_id }) => vm_id !== item.vm_id))}
-          aria-label={'移除 ' + item.vm_id}>移除</button>}
+          aria-label={(translate('ui.remove') + ' ') + item.vm_id}>{translate('ui.remove')}</button>}
       </section>)}
     </section>
     <div hidden={editing !== undefined}>
-      <h3>候选虚拟机</h3>
+      <h3>{translate('ui.candidate_virtual_machine')}</h3>
       <PagedResults target={target} signal={signal} read={read}>{(items) => items.length
         ? <ul className="evacuation-list">{items.map((item) => <li key={item.vm_id}>
           <span>{item.vm_id} · {vmStatus(item.state)} · {item.network}</span>
           <button type="button" disabled={!valid || members.length >= maxMembers || members.some(({ vm_id }) => vm_id === item.vm_id)}
-            onClick={() => setEditing(item)} aria-label={'选择 ' + item.vm_id}>选择</button>
-        </li>)}</ul> : <p>当前没有可选的虚拟机。</p>}</PagedResults>
+            onClick={() => setEditing(item)} aria-label={(translate('ui.selection') + ' ') + item.vm_id}>{translate('ui.selection')}</button>
+        </li>)}</ul> : <p>{translate('ui.there_are_currently_no_options_for_virtual_machines')}</p>}</PagedResults>
     </div>
     {editing ? <MemberEditor key={editing.vm_id} candidate={editing} sitePath={sitePath} signal={signal} back={() => setEditing(undefined)}
       onAdd={(item) => {
@@ -61,8 +62,8 @@ export default function EvacuationEditor({ target, sitePath, source, keyName, si
         setEditing(undefined)
       }} />
       : <div className="row-actions">
-        <button type="button" className="primary" disabled={!valid || members.length === 0} onClick={preview}>核对疏散清单</button>
-        <button type="button" onClick={back}>返回疏散工作台</button>
+        <button type="button" className="primary" disabled={!valid || members.length === 0} onClick={preview}>{translate('ui.checking_evacuation_lists')}</button>
+        <button type="button" onClick={back}>{translate('ui.return_to_evacuation_desk')}</button>
       </div>}
   </>
 }

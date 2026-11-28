@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { StateBadge } from '../../../shared/components/RowAction'
 import { providerName } from '../../../shared/display/providers'
@@ -12,8 +13,8 @@ import { assetKey, type Asset } from '../types'
 export function AssetsTable({ items, editable, ...access }: { items: readonly Asset[]; editable: boolean } & Omit<AssetActionContext, 'canExecute'>) {
   const actionsByRow = items.map((item) => assetActions(item, { ...access, canExecute: editable }))
   const withActions = actionsByRow.some((actions) => actions.length > 0)
-  const columns = [...(editable ? ['选择'] : []), '资源', '类型', '账号 / 地域', '状态', '归属版本',
-    ...(withActions ? ['操作'] : [])]
+  const columns = [...(editable ? [translate('ui.selection')] : []), translate('ui.resources'), translate('ui.type'), translate('ui.account_geographical'), translate('ui.status'), translate('ui.ownership_revision'),
+    ...(withActions ? [translate('ui.operation')] : [])]
   const rows = items.map((item, index) => ({
     key: assetKey(item),
     cells: [

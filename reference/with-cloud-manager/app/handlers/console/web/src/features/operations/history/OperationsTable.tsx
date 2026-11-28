@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { Operation } from '../schema'
 import { RowAction, StateBadge } from '../../../shared/components/RowAction'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
@@ -6,20 +7,20 @@ import { timestamp } from '../../../shared/display/time'
 import { showOperation } from '../detail/open'
 
 const queueIssueReasons: Readonly<Partial<Record<string, string>>> = {
-  missing_task: '缺少队列记录',
-  expired_task: '任务超期',
-  dead_letter: '任务进入死信',
-  finished_task: '任务已结束',
-  lease_recovery_overdue: '超过两分钟未接管',
+  missing_task: translate('ui.missing_queue_records'),
+  expired_task: translate('ui.expire_of_task'),
+  dead_letter: translate('ui.mission_to_death'),
+  finished_task: translate('ui.mandate_closed'),
+  lease_recovery_overdue: translate('ui.over_two_minutes_without_taking_over'),
 }
 
 export function OperationsTable({ items, showQueueIssue }: { items: readonly Operation[]; showQueueIssue: boolean }) {
-  const operationColumns = ['动作', '资源 ID', '状态', '创建时间']
-  const columns = showQueueIssue ? ['队列问题', '详情', ...operationColumns] : [...operationColumns, '详情']
+  const operationColumns = [translate('ui.actions'), translate('ui.resource_id'), translate('ui.status'), translate('ui.created')]
+  const columns = showQueueIssue ? [translate('ui.queuing_issues'), translate('ui.details'), ...operationColumns] : [...operationColumns, translate('ui.details')]
   const rows = items.map((item) => {
-    const detail = <RowAction onClick={() => showOperation(item.id)}>查看</RowAction>
+    const detail = <RowAction onClick={() => showOperation(item.id)}>{translate('ui.view')}</RowAction>
     const cells = [
-      actions[item.action as keyof typeof actions] || item.action, item.asset_id || '待分配',
+      actions[item.action as keyof typeof actions] || item.action, item.asset_id || translate('ui.to_be_distributed'),
       <StateBadge status={item.status} />, timestamp(item.created_at),
     ]
     const reason = item.queue_issue_reason && (queueIssueReasons[item.queue_issue_reason] ?? item.queue_issue_reason)

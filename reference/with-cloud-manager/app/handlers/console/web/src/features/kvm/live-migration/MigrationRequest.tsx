@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { DetailFields } from '../../../shared/components/DetailFields'
@@ -19,28 +20,28 @@ export default function MigrationRequest({ target, vm, stamp, signal, back, refr
   if (selected) {
     return <>
       <DetailFields fields={[
-        ['虚拟机', vm.id], ['原宿主机', vm.host], ['目标宿主机', selected.host.id], ['共享存储池', vm.shared_storage_pool_id],
+        [translate('ui.virtual_machine'), vm.id], [translate('ui.host_at_the_site'), vm.host], [translate('ui.target_host'), selected.host.id], [translate('ui.shared_storage_pool'), vm.shared_storage_pool_id],
       ]} />
-      <p>审批时会复核目标可用容量。宿主机代理会检查 TLS、桥接网络和目标域状态。</p>
+      <p>{translate('ui.available_capacity_is_checked_again_at_approval_the_host_agent_ve')}</p>
       <div className="row-actions">
         <button type="button" className="primary" disabled={busy} onClick={() => void run(
           () => requestMigration(target, selected.id, selected.host.id, vm.revision, signal),
           (receipt) => onSaved(receipt.migration_id),
-        )}>确认申请实时迁移</button>
-        <button type="button" autoFocus disabled={busy} onClick={() => { setSelected(undefined); setDetailNotice(stamp) }}>重新选择目标</button>
-        <button type="button" disabled={busy} onClick={back}>返回迁移记录</button>
+        )}>{translate('ui.confirming_a_real_time_migration_request')}</button>
+        <button type="button" autoFocus disabled={busy} onClick={() => { setSelected(undefined); setDetailNotice(stamp) }}>{translate('ui.re_select_target')}</button>
+        <button type="button" disabled={busy} onClick={back}>{translate('ui.return_migration_log')}</button>
       </div>
     </>
   }
   return <>
-    <p>选择同站点、同网络和共享存储池的宿主机。</p>
+    <p>{translate('ui.select_the_host_for_the_same_site_the_network_and_the_shared_stor')}</p>
     <div className="row-actions">
-      <button type="button" onClick={back}>返回迁移记录</button>
-      <button type="button" onClick={refresh}>刷新候选宿主机</button>
+      <button type="button" onClick={back}>{translate('ui.return_migration_log')}</button>
+      <button type="button" onClick={refresh}>{translate('ui.refresh_candidate_host')}</button>
     </div>
     <PagedResults target={target} signal={signal} read={listTargets}>{(items) => items.length === 0
-      ? <p role="status">当前没有可选宿主机。</p>
-      : <ConsoleTable columns={['候选宿主机', '故障域']} rows={items.map((host) => ({
+      ? <p role="status">{translate('ui.currently_there_is_no_alternative_host')}</p>
+      : <ConsoleTable columns={[translate('ui.candidate_host'), translate('ui.fault_fields')]} rows={items.map((host) => ({
         key: host.id,
         cells: [<button type="button" onClick={() => setSelected({ host, id: crypto.randomUUID() })}>{host.id}</button>, host.failure_domain],
       }))} />}</PagedResults>

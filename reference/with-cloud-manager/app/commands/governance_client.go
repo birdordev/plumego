@@ -27,6 +27,14 @@ const governanceUsage = `usage: cloud-manager governance COMMAND TENANT PROJECT
   ticket-policy-update REVISION < policy.json
   ticket-get OPERATION
   ticket-record OPERATION < evidence.json
+  members [--after PRINCIPAL] [--limit COUNT]
+  member-get PRINCIPAL
+  member-set PRINCIPAL REVISION < member.json
+  service-accounts [--after PRINCIPAL] [--limit COUNT]
+  service-account-create < account.json
+  service-credentials PRINCIPAL [--after CREDENTIAL] [--limit COUNT]
+  service-credential-issue PRINCIPAL < credential-digest.json
+  service-credential-revoke PRINCIPAL CREDENTIAL
   compliance KIND [--state STATE] [--account ACCOUNT] [--region REGION] [--cursor CURSOR] [--limit LIMIT]
   idle [--state STATE] [--account ACCOUNT] [--region REGION] [--cursor CURSOR] [--limit LIMIT]
   inventory-freshness [--provider PROVIDER] [--account ACCOUNT] [--state STATE] [--dispatch-state STATE] [--order next_at] [--window-seconds SECONDS] [--after CURSOR] [--limit LIMIT]
@@ -52,6 +60,16 @@ func RunGovernanceClient(ctx context.Context, args []string, address, token stri
 	target := project.JoinPath("governance")
 	plan := projecthttp.Request{Target: target.JoinPath("tag-policy"), Method: http.MethodGet, Status: http.StatusOK}
 	switch args[0] {
+	case "service-accounts", "service-account-create", "service-credentials", "service-credential-issue", "service-credential-revoke":
+		plan, err = projectServiceAccountRequest(project, args[0], args[3:], usage)
+		if err != nil {
+			return err
+		}
+	case "members", "member-get", "member-set":
+		plan, err = projectMemberRequest(project, args[0], args[3:], usage)
+		if err != nil {
+			return err
+		}
 	case "policy-get", "ticket-policy-get":
 		if args[0] == "ticket-policy-get" {
 			plan.Target = target.JoinPath("ticket-policy")

@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { OperationForm } from '../../operations/forms/OperationForm'
 import { dnsStatusInputSchema } from './schema'
 import type { DNSAsset, DNSRecord } from './types'
@@ -7,13 +8,13 @@ type Props = { asset: DNSAsset; base: string; record: DNSRecord; observedAt: str
 export function DNSRecordStatusForm({ asset, base, record, observedAt, enabled, stamp }: Props) {
   return <>
     <p>{[asset.account, asset.name, record.name, record.type, record.values?.join('、')].filter(Boolean).join(' · ')}</p>
-    <p>当前状态 {record.status} · 缓存时间 {record.ttl} 秒 · 需独立审批</p>
+    <p>{(translate('ui.current_status') + ' ')}{record.status}{(' ' + translate('ui.cache_time') + ' ')}{record.ttl}{(' ' + translate('ui.seconds_independent_approval_required'))}</p>
     <OperationForm stamp={stamp} target={base + '/dns-zones/record-status'} revision={asset.ownership_revision}
-      submitLabel="提交申请" payload={() => {
+      submitLabel={translate('ui.submission_of_applications')} payload={() => {
         const data = dnsStatusInputSchema.safeParse({
           account: asset.account, asset_id: asset.id, record_id: record.id, observed_at: observedAt, enabled,
         })
-        if (!data.success) throw new Error('当前记录已变化，请刷新快照。')
+        if (!data.success) throw new Error(translate('ui.the_current_record_has_changed_please_refresh_the_snapshot'))
         return data.data
       }} />
   </>

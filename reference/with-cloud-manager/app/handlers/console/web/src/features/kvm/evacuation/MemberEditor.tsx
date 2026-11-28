@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { DetailFields } from '../../../shared/components/DetailFields'
 import { SiteImagePicker } from '../detail/SiteImagePicker'
@@ -20,21 +21,20 @@ export function MemberEditor({ candidate, sitePath, signal, onAdd, back }: {
       evidence_sha256: evidence.trim().toLowerCase(), require_verified_backup: verified })
     if (parsed.success) onAdd(parsed.data)
   }}>
-    <h3>填写虚拟机疏散证据</h3>
+    <h3>{translate('ui.fill_out_the_virtual_machine_evacuation_evidence')}</h3>
     <DetailFields fields={[
-      ['虚拟机', candidate.vm_id], ['版本', candidate.vm_revision], ['状态', vmStatus(candidate.state)],
-      ['网络', candidate.network], ['原 IPv4', candidate.ipv4], ['预留磁盘（MiB）', candidate.disk_mib],
+      [translate('ui.virtual_machine'), candidate.vm_id], [translate('ui.version_5f76b2bf'), candidate.vm_revision], [translate('ui.status'), vmStatus(candidate.state)],
+      [translate('ui.network'), candidate.network], [translate('ui.original_ipv4'), candidate.ipv4], [translate('ui.save_disk_mib'), candidate.disk_mib],
     ]} />
     <SiteImagePicker sitePath={sitePath} signal={signal} chosen={image} choose={setImage} />
-    {needsSpace && <p role="alert">镜像超过该虚拟机的磁盘预算。</p>}
-    <label>现场证据 SHA-256
-      <input value={evidence} onChange={(event) => setEvidence(event.target.value)} autoComplete="off"
+    {needsSpace && <p role="alert">{translate('ui.images_exceed_the_budget_of_the_virtual_machine_s_disk')}</p>}
+    <label>{translate('ui.on_site_evidence_sha_256')}<input value={evidence} onChange={(event) => setEvidence(event.target.value)} autoComplete="off"
         maxLength={64} pattern="[0-9A-Fa-f]{64}" required />
     </label>
-    <label><input type="checkbox" checked={verified} onChange={(event) => setVerified(event.target.checked)} /> 要求有效备份回执</label>
+    <label><input type="checkbox" checked={verified} onChange={(event) => setVerified(event.target.checked)} />{(' ' + translate('ui.request_a_valid_backup_reply'))}</label>
     <div className="row-actions">
-      <button className="primary" disabled={!image || needsSpace || !evidenceSchema.safeParse(evidence.toLowerCase()).success}>加入清单</button>
-      <button type="button" onClick={back}>返回候选清单</button>
+      <button className="primary" disabled={!image || needsSpace || !evidenceSchema.safeParse(evidence.toLowerCase()).success}>{translate('ui.accession_list')}</button>
+      <button type="button" onClick={back}>{translate('ui.synchronising_folder_a906fa0d')}</button>
     </div>
   </form>
 }

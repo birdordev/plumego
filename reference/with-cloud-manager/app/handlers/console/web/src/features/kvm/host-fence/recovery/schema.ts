@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { revision, time } from '../../../../shared/api/fields'
 import { evidenceSchema, siteID } from '../../schema'
@@ -15,7 +16,7 @@ export const recoverySchema = z.object({
 export const recoveryView = z.object({ recovery: recoverySchema.nullable() })
 export type Recovery = z.infer<typeof recoverySchema>
 
-export const observationLabels = { defined: '持久域存在，处于关机状态', running: '持久域正在运行', absent: '确认域缺失' }
+export const observationLabels = { defined: translate('ui.enduring_domain_off_line'), running: translate('ui.endurance_field_running'), absent: translate('ui.the_field_confirmation_is_missing') }
 
 export function observationsFor(state: string): readonly Observation[] {
   switch (state) {

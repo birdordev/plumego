@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
 import { closeDetail, openDetail } from '../../shared/detail/store'
 import { setWorkspaceNotice } from '../../shared/feedback/notice'
@@ -9,7 +10,7 @@ type Context = { target: string; project: string; projects: string[]; onChanged:
 
 export function openAccount(context: Context, id: string) {
   const refresh = () => openAccount(context, id)
-  openDetail('云账号详情', (stamp, signal) => <Suspense fallback={<p role="status">正在加载云账号…</p>}>
+  openDetail(translate('ui.cloud_account_details'), (stamp, signal) => <Suspense fallback={<p role="status">{translate('ui.loading_cloud_account')}</p>}>
     <AccountDetails target={context.target + '/' + encodeURIComponent(id)} stamp={stamp} signal={signal}
       projects={context.projects} refresh={refresh} onSaved={(updated) => {
         context.onChanged()
@@ -18,13 +19,13 @@ export function openAccount(context: Context, id: string) {
           return
         }
         closeDetail()
-        setWorkspaceNotice('账号已转移至项目 ' + updated.project + '。')
+        setWorkspaceNotice((translate('ui.account_transferred_to_item') + ' ') + updated.project + '。')
       }} />
   </Suspense>)
 }
 
 export function openNewAccount(context: Context) {
-  openDetail('登记云账号', (stamp, signal) => <Suspense fallback={<p role="status">正在加载登记表单…</p>}>
+  openDetail(translate('ui.registration_of_cloud_accounts'), (stamp, signal) => <Suspense fallback={<p role="status">{translate('ui.loading_registration_form')}</p>}>
     <CreateAccount target={context.target} stamp={stamp} signal={signal} onSaved={(account) => {
       context.onChanged()
       openAccount(context, account.id)

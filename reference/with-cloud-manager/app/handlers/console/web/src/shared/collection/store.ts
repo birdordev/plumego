@@ -1,3 +1,4 @@
+import { translate } from '../i18n/runtime'
 import { ConsoleRequestError, requestErrorMessage } from '../api/requests'
 import { setWorkspaceNotice } from '../feedback/notice'
 import type { PageRequest } from './read-page'
@@ -53,7 +54,7 @@ export function createCollection<Item>(readPage: PageReader<Item>) {
     const previous = filters === current.filters ? current : empty
     const { items, next: priorCursor } = previous
     publish({ scope, generation, filters, items, next: priorCursor, loading: true })
-    setWorkspaceNotice('正在加载…')
+    setWorkspaceNotice(translate('ui.loading_21bd738e'))
     try {
       const page = await readPage({ base: scope.base, admin: scope.admin, filters, after: append && next ? next : '', signal })
       if (signal.aborted) return

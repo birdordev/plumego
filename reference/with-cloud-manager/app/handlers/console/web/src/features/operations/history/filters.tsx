@@ -1,19 +1,20 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { SelectField } from '../../../shared/components/SelectField'
 
 const statuses = [
-  ['', '全部状态'], ['awaiting_approval', '待审批'], ['queued', '已排队'], ['applying', '执行中'],
-  ['observing', '观测中'], ['needs_review', '待复核'], ['succeeded', '成功'], ['failed', '失败'],
+  ['', translate('ui.all_status')], ['awaiting_approval', translate('ui.pending_approval')], ['queued', translate('ui.queue')], ['applying', translate('ui.under_implementation')],
+  ['observing', translate('ui.under_observation')], ['needs_review', translate('ui.pending_review')], ['succeeded', translate('ui.succeeded')], ['failed', translate('ui.failed')],
 ] as const
 
 const queueIssues = [
-  ['', '全部操作'], ['anomaly', '队列异常'], ['overdue_recovery', '租约接管积压'],
+  ['', translate('ui.all_operations')], ['anomaly', translate('ui.queue_abnormal')], ['overdue_recovery', translate('ui.leases_to_take_over_backlog')],
 ] as const
 
 export function OperationFilters({ values }: { values: URLSearchParams }) {
   return <>
-    <label>账号<input name="account" defaultValue={values.get('account') ?? ''} maxLength={128} /></label>
-    <label>地域<input name="region" defaultValue={values.get('region') ?? ''} maxLength={128} /></label>
-    <SelectField label="状态" name="status" initialValue={values.get('status')} options={statuses} />
-    <SelectField label="队列问题" name="queue_issue" initialValue={values.get('queue_issue')} options={queueIssues} />
+    <label>{translate('ui.account')}<input name="account" defaultValue={values.get('account') ?? ''} maxLength={128} /></label>
+    <label>{translate('ui.region')}<input name="region" defaultValue={values.get('region') ?? ''} maxLength={128} /></label>
+    <SelectField label={translate('ui.status')} name="status" initialValue={values.get('status')} options={statuses} />
+    <SelectField label={translate('ui.queuing_issues')} name="queue_issue" initialValue={values.get('queue_issue')} options={queueIssues} />
   </>
 }

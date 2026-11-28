@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
 import { DetailFields } from '../../../shared/components/DetailFields'
@@ -35,7 +36,7 @@ export function AllocationEditor({ base }: { base: string }) {
       if (controller.signal.aborted) return
       if (cause instanceof ConsoleRequestError && cause.status === 412) {
         setReviewed(undefined)
-        setError('账单、分摊版本或规则已变化，请重新预览。')
+        setError(translate('ui.the_billing_distribution_version_or_rules_have_been_changed'))
       } else {
         setError(requestErrorMessage(cause))
       }
@@ -57,7 +58,7 @@ export function AllocationEditor({ base }: { base: string }) {
     })
     const body = formText(form, 'policy')
     if (!key.success || !body) {
-      setError('请填写账号、账期、精确账单版本和分摊规则。')
+      setError(translate('ui.please_complete_the_account_the_period_the_exact_billing_version'))
       return
     }
     void run(async (signal) => {
@@ -81,31 +82,31 @@ export function AllocationEditor({ base }: { base: string }) {
     <form onChange={clearResult} onSubmit={submit}>
       <fieldset className="panel allocation-editor" disabled={busy}>
         <div className="filters">
-          <label>预览云账号<input name="account" maxLength={128} required /></label>
-          <label>预览账期<input name="period" type="month" required /></label>
-          <label>预览账单来源<select name="source"><option value="native">厂商账单</option><option value="focus-1.0">FOCUS 1.0</option></select></label>
-          <label>预览账单版本<input name="revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" required /></label>
+          <label>{translate('ui.preview_cloud_accounts')}<input name="account" maxLength={128} required /></label>
+          <label>{translate('ui.synchronising_folder_5e5f656f')}<input name="period" type="month" required /></label>
+          <label>{translate('ui.preview_of_billing_sources')}<select name="source"><option value="native">{translate('ui.vendor_s_bills')}</option><option value="focus-1.0">FOCUS 1.0</option></select></label>
+          <label>{translate('ui.preview_of_billing_version')}<input name="revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" required /></label>
         </div>
-        <label>分摊规则 JSON<textarea name="policy" rows={6} maxLength={65536}
+        <label>{translate('ui.rules_of_assessment_json')}<textarea name="policy" rows={6} maxLength={65536}
           placeholder={'{"default":[{"center":"platform","weight":10000}]}'} required /></label>
-        <button type="submit" className="primary">预览分摊</button>
+        <button type="submit" className="primary">{translate('ui.preview_share')}</button>
       </fieldset>
     </form>
-    {busy ? <p role="status">正在处理分摊…</p> : null}
+    {busy ? <p role="status">{translate('ui.processing_assessment')}</p> : null}
     {error ? <p role="alert" className="notice" data-error="true">{error}</p> : null}
-    {reviewed ? <section aria-label="分摊预览">
+    {reviewed ? <section aria-label={translate('ui.share_preview')}>
       <DetailFields fields={[
-        ['账单版本', reviewed.result.report_revision_text + (reviewed.result.report_current ? '（当前）' : '（历史）')],
-        ['当前分摊版本', reviewed.result.current_revision_text],
-        ['规则 SHA-256', <code>{reviewed.result.policy_sha256}</code>],
-        ['账单行数', reviewed.result.source_rows],
-        ['无法匹配标签的行数', reviewed.result.invalid_tag_rows],
+        [translate('ui.bill_version'), reviewed.result.report_revision_text + (reviewed.result.report_current ? translate('ui.current') : translate('ui.history'))],
+        [translate('ui.current_distribution_version'), reviewed.result.current_revision_text],
+        [translate('ui.rule_sha_256'), <code>{reviewed.result.policy_sha256}</code>],
+        [translate('ui.bill_lines'), reviewed.result.source_rows],
+        [translate('ui.number_of_rows_that_cannot_match_labels'), reviewed.result.invalid_tag_rows],
       ]} />
       <AllocationTotals totals={reviewed.result.totals} />
       <button type="button" className="primary" disabled={busy} onClick={publish}>
-        {reviewed.result.matching_revision_text ? '获取原发布回执' : '发布此分摊'}
+        {reviewed.result.matching_revision_text ? translate('ui.get_original_release_reply') : translate('ui.issue_this_assessment')}
       </button>
     </section> : null}
-    {published ? <section aria-label="分摊发布回执"><p role="status">分摊回执已确认。</p><AllocationResult value={published} /></section> : null}
+    {published ? <section aria-label={translate('ui.assessment_issue_notification')}><p role="status">{translate('ui.assessments_have_been_confirmed')}</p><AllocationResult value={published} /></section> : null}
   </>
 }

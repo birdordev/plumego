@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
 import { saveTicketPolicy } from './api'
@@ -19,7 +20,7 @@ export function TicketPolicyEditor({ target, initial, reload }: Props) {
     const actions = String(form.get('actions') ?? '').split(/\s*,\s*|\s+/).filter(Boolean)
     const input = policyInput.safeParse({ actions, verifier: String(form.get('verifier') ?? '').trim() })
     if (!input.success || (!policy && !actions.length)) {
-      setNotice({ text: '请填写核验主体和有效的动作。全选使用单独的 *，已发布策略可清空动作停用。', error: true })
+      setNotice({ text: translate('ui.enter_the_verifier_principal_and_valid_actions_use_on_its_own_for'), error: true })
       return
     }
     const controller = new AbortController()
@@ -30,12 +31,12 @@ export function TicketPolicyEditor({ target, initial, reload }: Props) {
       const saved = await saveTicketPolicy(target, input.data, policy?.revision, controller.signal)
       if (!controller.signal.aborted) {
         setPolicy(saved)
-        setNotice({ text: '已发布工单策略。' })
+        setNotice({ text: translate('ui.a_worksheet_strategy_has_been_published') })
       }
     } catch (error) {
       if (!controller.signal.aborted) {
         const conflict = error instanceof ConsoleRequestError && (error.status === 409 || error.status === 412)
-        setNotice({ text: conflict ? '策略版本已变更。请核对草稿，重新读取后再发布。' : requestErrorMessage(error), error: true })
+        setNotice({ text: conflict ? translate('ui.policy_version_changed_please_check_the_draft_and_reread_it_and_r') : requestErrorMessage(error), error: true })
       }
     } finally {
       pending.current = null
@@ -44,15 +45,14 @@ export function TicketPolicyEditor({ target, initial, reload }: Props) {
   }
 
   return <form className="filters" aria-busy={busy} onSubmit={(event) => void publish(event)}>
-    <p className="hint">{policy ? `当前版本 ${policy.revision} · ${policy.actions.length ? '已启用' : '已停用'}` : '项目尚未发布工单策略。'}</p>
-    <label>核验服务主体<input name="verifier" defaultValue={policy?.verifier} maxLength={128} disabled={busy} /></label>
-    <label>需要工单的动作
-      <textarea name="actions" rows={5} defaultValue={policy?.actions.join('\n')} maxLength={16384} disabled={busy} />
+    <p className="hint">{policy ? translate('ui.current_revision_0_1', policy.revision, policy.actions.length ? translate('ui.enabled_dfb80223') : translate('ui.disabled_a8c3698b')) : translate('ui.the_project_has_yet_to_issue_a_worksheet_strategy')}</p>
+    <label>{translate('ui.verification_services')}<input name="verifier" defaultValue={policy?.verifier} maxLength={128} disabled={busy} /></label>
+    <label>{translate('ui.actions_requiring_worksheets')}<textarea name="actions" rows={5} defaultValue={policy?.actions.join('\n')} maxLength={16384} disabled={busy} />
     </label>
-    <p className="hint">每行输入一个动作。单独输入 * 覆盖全部动作。清空已发布策略的动作可停用新申请的工单要求。</p>
+    <p className="hint">{translate('ui.enter_one_action_per_line_or_enter_on_its_own_to_cover_all_action')}</p>
     <div className="row-actions">
-      <button type="submit" className="primary" disabled={busy}>发布工单策略</button>
-      <button type="button" disabled={busy} onClick={reload}>重新读取策略</button>
+      <button type="submit" className="primary" disabled={busy}>{translate('ui.release_worksheet_policy')}</button>
+      <button type="button" disabled={busy} onClick={reload}>{translate('ui.reread_policy')}</button>
     </div>
     {notice ? <p role={notice.error ? 'alert' : 'status'} className="notice" data-error={Boolean(notice.error)}>{notice.text}</p> : null}
   </form>

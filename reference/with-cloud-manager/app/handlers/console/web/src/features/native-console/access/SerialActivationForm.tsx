@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { DetailForm } from '../../../shared/detail/DetailForm'
 import { formText } from '../../../shared/detail/form-values'
 import { openDetail } from '../../../shared/detail/store'
@@ -6,16 +7,16 @@ import { SerialKeyField } from '../SerialKeyField'
 import { activateSerialKey } from './api'
 
 export function SerialActivationForm({ target, revision, stamp }: { target: string; revision: number; stamp: number }) {
-  return <DetailForm stamp={stamp} submitLabel="发放串口公钥"
+  return <DetailForm stamp={stamp} submitLabel={translate('ui.issue_a_serial_public_key')}
     onSubmit={(data) => activateSerialKey(target, revision, formText(data, 'ssh_public_key').trim())} onSaved={({ ssh }) => {
     void grantsCollection.refresh()
     const { host, username, port, valid_until: until } = ssh
-    openDetail('AWS 串口公钥已发放', () => <>
-      <p>建连截止 {new Date(until).toLocaleTimeString('zh-CN')}</p>
-      <code>ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i 本地私钥 -p {port} {username}@{host}</code>
+    openDetail(translate('ui.aws_serial_console_public_key_issued'), () => <>
+      <p>{(translate('ui.company_close') + ' ')}{new Date(until).toLocaleTimeString('zh-CN')}</p>
+      <code>{(translate('ui.ssh_o_stricthostkeychecking_yes_o_identitiesonly_yes_i_local_priv') + ' ')}{port} {username}@{host}</code>
     </>)
   }}>
-    <p>发放后请立即使用对应的本地私钥连接。</p>
+    <p>{translate('ui.please_use_the_corresponding_local_private_key_connection_immedia')}</p>
     <SerialKeyField />
   </DetailForm>
 }

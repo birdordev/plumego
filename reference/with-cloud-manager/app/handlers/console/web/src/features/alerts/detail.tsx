@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { requestErrorMessage } from '../../shared/api/requests'
 import { DetailFields, type DetailField } from '../../shared/components/DetailFields'
 import { StateBadge } from '../../shared/components/RowAction'
@@ -24,7 +25,7 @@ function readAlert(target: string, signal: AbortSignal) {
 export function showAlert(id: string, onReload?: () => void) {
   const target = projectURL() + '/alerts/' + encodeURIComponent(id)
   const admin = sessionSnapshot()?.project.role === 'admin'
-  openDetail('告警详情', (stamp, signal) => <AlertDetail target={target} admin={admin} stamp={stamp} signal={signal}
+  openDetail(translate('ui.alert_details'), (stamp, signal) => <AlertDetail target={target} admin={admin} stamp={stamp} signal={signal}
     onReload={onReload} reload={() => {
     onReload?.()
     showAlert(id, onReload)
@@ -35,7 +36,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   { target: string; admin: boolean; stamp: number; signal: AbortSignal; reload: () => void; onReload?: () => void }) {
   const result = useResourceRead(target, readAlert, signal)
   const { busy, run } = useDetailAction(stamp)
-  if (result.state === 'loading') return <p role="status">正在加载…</p>
+  if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   if (result.state === 'error') return <p role="alert" className="notice" data-error="true">{requestErrorMessage(result.error)}</p>
 
   const alert = result.data
@@ -55,23 +56,23 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
     account: alert.account,
     queue_issue: alert.rule === 'operation_queue_anomaly' ? 'anomaly' : 'overdue_recovery',
   }).toString()) : undefined
-  const databaseSource = databaseFinding ? (alert.source_status === 'outdated' ? '证据过旧' : '无可用证据') : undefined
-  const sourceStatus = queueSource ?? databaseSource ?? (finding === 'encryption_unconfigured' ? '未配置'
-    : finding === 'versioning_inactive' ? '未启用' : isTagAlert ? '未满足规则' : statuses[alert.source_status] || alert.source_status)
-  const fields: DetailField[] = [['规则', alertRules[alert.rule] || alert.rule], ['状态', <StateBadge status={alert.status} />],
-    ['触发时间', timestamp(alert.opened_at)], ['触发状态', sourceStatus],
-    isTagAlert ? ['检查范围', '项目所属资产'] : ['云账号', alert.resource_kind === 'billing-project-budget' ? '项目所选账号' : alert.account],
-    ['地域', queueSource ? '全部地域' : alert.region || '全局'], ['资源类型', queueSource ? '操作队列' : kinds[alert.resource_kind] || alert.resource_kind],
-    finding ? ['检查范围', '该云账号下归属本项目的对象桶'] : isTagAlert ? ['标签规则版本', alert.subject_id.split('/')[0]]
-      : queueSource ? ['检查范围', '该云账号下的项目操作']
-      : databaseFinding ? ['数据库实例', alert.subject_id.split('/').at(-1) ?? alert.subject_id] : ['对象 ID', alert.subject_id]]
+  const databaseSource = databaseFinding ? (alert.source_status === 'outdated' ? translate('ui.it_s_old_evidence') : translate('ui.no_evidence_available')) : undefined
+  const sourceStatus = queueSource ?? databaseSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
+    : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
+  const fields: DetailField[] = [[translate('ui.rule'), alertRules[alert.rule] || alert.rule], [translate('ui.status'), <StateBadge status={alert.status} />],
+    [translate('ui.trigger_time'), timestamp(alert.opened_at)], [translate('ui.trigger_status'), sourceStatus],
+    isTagAlert ? [translate('ui.scope_of_inspection'), translate('ui.project_owned_assets')] : [translate('ui.cloud_account'), alert.resource_kind === 'billing-project-budget' ? translate('ui.project_selected_account') : alert.account],
+    [translate('ui.region'), queueSource ? translate('ui.total_territory') : alert.region || translate('ui.global')], [translate('ui.resource_type'), queueSource ? translate('ui.operation_queue') : kinds[alert.resource_kind] || alert.resource_kind],
+    finding ? [translate('ui.scope_of_inspection'), translate('ui.the_bin_belongs_to_this_project_under_the_cloud_account')] : isTagAlert ? [translate('ui.label_rule_version'), alert.subject_id.split('/')[0]]
+      : queueSource ? [translate('ui.scope_of_inspection'), translate('ui.project_operations_under_the_cloud_account')]
+      : databaseFinding ? [translate('ui.instances_of_databases'), alert.subject_id.split('/').at(-1) ?? alert.subject_id] : [translate('ui.object_id'), alert.subject_id]]
   const scope = alert.budget_scope
   if (scope) fields.push(
-    ['账期', scope.period], ['原币种', scope.currency], ['来源', scope.source === 'native' ? '厂商账单' : 'FOCUS 1.0'],
-    ['成本口径', scope.basis === 'billed' ? '账单金额' : '摊销成本'],
+    [translate('ui.term'), scope.period], [translate('ui.original_currency'), scope.currency], [translate('ui.source'), scope.source === 'native' ? translate('ui.vendor_s_bills') : 'FOCUS 1.0'],
+    [translate('ui.cost_calibration'), scope.basis === 'billed' ? translate('ui.bill_amount') : translate('ui.amortized_costs')],
   )
-  if (alert.acknowledged_at) fields.push(['确认人', alert.acknowledged_by || '—'], ['确认时间', timestamp(alert.acknowledged_at)])
-  if (alert.resolved_at) fields.push(['恢复时间', timestamp(alert.resolved_at)])
+  if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
+  if (alert.resolved_at) fields.push([translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
   function acknowledge() {
     void run(() => request(target + '/acknowledgement', { method: 'POST', match: alert.revision }),
@@ -81,13 +82,13 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   return <>
     <DetailFields fields={fields} />
     <div className="row-actions">
-      {queueSource ? <button type="button" onClick={() => showOperationBacklog(projectURL(), new URLSearchParams({ account: alert.account }).toString())}>查看账号操作积压</button>
-        : alert.rule.startsWith('operation_') ? <button type="button" onClick={() => showOperation(alert.subject_id, onReload)}>查看关联操作</button> : null}
-      {queueOperations ? <a href={queueOperations}>查看受影响操作</a> : null}
-      {bucketReport ? <a href={bucketReport}>查看对象桶防护报告</a> : null}
-      {databaseReport ? <a href={databaseReport}>查看数据库恢复保障</a> : null}
-      {tagReport ? <a href={tagReport}>查看当前标签合规</a> : null}
-      {alert.status === 'open' && admin ? <button type="button" disabled={busy} onClick={acknowledge}>确认告警</button> : null}
+      {queueSource ? <button type="button" onClick={() => showOperationBacklog(projectURL(), new URLSearchParams({ account: alert.account }).toString())}>{translate('ui.check_account_backlog')}</button>
+        : alert.rule.startsWith('operation_') ? <button type="button" onClick={() => showOperation(alert.subject_id, onReload)}>{translate('ui.view_association_operations')}</button> : null}
+      {queueOperations ? <a href={queueOperations}>{translate('ui.view_affected_operations')}</a> : null}
+      {bucketReport ? <a href={bucketReport}>{translate('ui.check_the_barrel_protection_report')}</a> : null}
+      {databaseReport ? <a href={databaseReport}>{translate('ui.view_database_restoration_security')}</a> : null}
+      {tagReport ? <a href={tagReport}>{translate('ui.view_current_label_compliance')}</a> : null}
+      {alert.status === 'open' && admin ? <button type="button" disabled={busy} onClick={acknowledge}>{translate('ui.acknowledge_alert')}</button> : null}
     </div>
   </>
 }

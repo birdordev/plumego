@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -24,10 +25,10 @@ export default function VMPanel({ base, target, site, sitePath, role, stamp, sig
   const [saved, setSaved] = useState<VMDetail>()
   const [action, setAction] = useState<VMAction>()
   const { busy, run } = useDetailAction(stamp)
-  if (result.state === 'loading') return <p role="status">正在加载虚拟机…</p>
+  if (result.state === 'loading') return <p role="status">{translate('ui.loading_virtual_machines')}</p>
   if (result.state === 'error') return <>
     <p role="alert" className="notice" data-error="true">{requestErrorMessage(result.error)}</p>
-    <button type="button" onClick={reload}>重试</button>
+    <button type="button" onClick={reload}>{translate('ui.try_again')}</button>
   </>
   const vm = saved ?? result.data
 
@@ -35,37 +36,37 @@ export default function VMPanel({ base, target, site, sitePath, role, stamp, sig
     setAction(undefined)
     void run(() => changeVM(target, next, vm.revision, signal), (updated) => {
       setSaved(updated)
-      setDetailNotice(stamp, '当前状态为' + vmStatus(updated.state) + '。')
+      setDetailNotice(stamp, translate('ui.current_status_as') + vmStatus(updated.state) + '。')
       void onChanged()
     })
   }
 
   return <>
     <DetailFields fields={[
-      ['虚拟机', vm.id], ['站点', site], ['宿主机', vm.host], ['状态', vmStatus(vm.state)], ['版本', vm.revision],
-      ['放置 ID', vm.placement_id], ['代理代次', vm.generation], ['最近观测', vm.observation],
-      ['网络', vm.network], ['IPv4', vm.ipv4], ['MAC', vm.mac],
-      ['本地存储池', vm.storage_pool], ['共享存储池', vm.shared_storage_pool_id], ['启动卷', vm.boot_volume], ['镜像', vm.image_id],
+      [translate('ui.virtual_machine'), vm.id], [translate('ui.site'), site], [translate('ui.cebu_host'), vm.host], [translate('ui.status'), vmStatus(vm.state)], [translate('ui.version_5f76b2bf'), vm.revision],
+      [translate('ui.place_id'), vm.placement_id], [translate('ui.proxy_substitute'), vm.generation], [translate('ui.recent_observations'), vm.observation],
+      [translate('ui.network'), vm.network], ['IPv4', vm.ipv4], ['MAC', vm.mac],
+      [translate('ui.local_storage_pool'), vm.storage_pool], [translate('ui.shared_storage_pool'), vm.shared_storage_pool_id], [translate('ui.start_volume'), vm.boot_volume], [translate('ui.image'), vm.image_id],
       ...capacityFields(vm.capacity),
     ]} />
-    {action ? <section aria-label="确认 KVM 操作">
+    {action ? <section aria-label={translate('ui.confirm_kvm_operations')}>
       <p>{actionDescription(action, vm.state)}</p>
       <div className="row-actions">
-        <button className="primary" type="button" onClick={() => confirm(action)}>确认{actionLabels[action]}</button>
-        <button type="button" autoFocus onClick={() => setAction(undefined)}>取消</button>
+        <button className="primary" type="button" onClick={() => confirm(action)}>{translate('ui.confirm')}{actionLabels[action]}</button>
+        <button type="button" autoFocus onClick={() => setAction(undefined)}>{translate('ui.cancel')}</button>
       </div>
     </section> : <div className="row-actions">
       {availableActions(role, vm.state).map((next) => <button type="button" key={next} disabled={busy}
         onClick={() => { setDetailNotice(stamp); setAction(next) }}>{actionLabels[next]}</button>)}
       <button type="button" disabled={busy} onClick={() => openLiveMigrations({
         target, sitePath, vm, role, backToVM: () => { void onChanged(); reload() },
-      })}>实时迁移</button>
+      })}>{translate('ui.real_time_migration')}</button>
       <button type="button" disabled={busy} onClick={() => openColdMigrations({ base, target, site, sitePath, role,
         backToVM: () => { void onChanged(); reload() },
-      })}>冷迁移与单机疏散</button>
-      <button type="button" disabled={busy} onClick={() => openVMVolumes({ target, sitePath, role, back: reload })}>保留卷与清理历史</button>
-      <button type="button" disabled={busy} onClick={reload}>刷新详情</button>
-      {back && <button type="button" disabled={busy} onClick={back}>返回宿主机隔离</button>}
+      })}>{translate('ui.cold_migration_and_single_plane_evacuation')}</button>
+      <button type="button" disabled={busy} onClick={() => openVMVolumes({ target, sitePath, role, back: reload })}>{translate('ui.retain_volume_and_clean_history')}</button>
+      <button type="button" disabled={busy} onClick={reload}>{translate('ui.refresh_details')}</button>
+      {back && <button type="button" disabled={busy} onClick={back}>{translate('ui.back_to_host_fencing')}</button>}
     </div>}
   </>
 }

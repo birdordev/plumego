@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useCallback } from 'react'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { PagedResults } from '../../../shared/collection/PagedResults'
@@ -9,11 +10,11 @@ export default function ProvisioningHosts({ base, site, signal, refresh, select 
 }) {
   const read = useCallback((target: string, after: string, readSignal: AbortSignal) => listHosts(target, after, readSignal, site), [site])
   return <>
-    <p>选择有有效容量上报的宿主机。预留时会核对实际剩余容量。</p>
-    <div className="row-actions"><button type="button" onClick={refresh}>刷新候选宿主机</button></div>
+    <p>{translate('ui.select_a_host_with_a_valid_capacity_to_report_the_actual_remainin')}</p>
+    <div className="row-actions"><button type="button" onClick={refresh}>{translate('ui.refresh_candidate_host')}</button></div>
     <PagedResults target={base} read={read} signal={signal}>{(items) => items.length === 0
-      ? <p role="status">暂无可提交预留的宿主机。</p>
-      : <ConsoleTable columns={['宿主机', '站点', '网络', '存储池']} rows={items.map((item) => ({
+      ? <p role="status">{translate('ui.there_is_no_room_for_submission_of_the_reserved_host')}</p>
+      : <ConsoleTable columns={[translate('ui.cebu_host'), translate('ui.site'), translate('ui.network'), translate('ui.storage_pool')]} rows={items.map((item) => ({
         key: item.site + '/' + item.id,
         cells: [<button type="button" onClick={() => select(item)}>{item.id}</button>, item.site,
           item.networks.join('、'), item.shared_storage_pool_id ?? item.storage_pool],

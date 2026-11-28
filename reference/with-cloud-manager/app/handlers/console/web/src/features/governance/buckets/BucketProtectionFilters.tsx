@@ -1,23 +1,24 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
 import { SelectField } from '../../../shared/components/SelectField'
 
 const findings = [
-  ['', '全部对象桶'],
-  ['inventory_unavailable', '资产盘点待确认'],
-  ['encryption_unconfigured', '未配置默认加密'],
-  ['versioning_inactive', '版本控制未启用'],
-  ['encryption_needs_observation', '默认加密待观测'],
-  ['versioning_needs_observation', '版本控制待观测'],
+  ['', translate('ui.all_object_drums')],
+  ['inventory_unavailable', translate('ui.asset_inventory_pending_confirmation')],
+  ['encryption_unconfigured', translate('ui.no_default_encryption_configured')],
+  ['versioning_inactive', translate('ui.version_control_not_enabled')],
+  ['encryption_needs_observation', translate('ui.default_encryption_to_be_observed')],
+  ['versioning_needs_observation', translate('ui.version_control_to_be_observed')],
 ] as const
 
 export function BucketProtectionFilters({ filters, apply }: { filters: string; apply: (input: string) => void }) {
   return <CollectionFilters values={filters} onApply={apply}>{(values) => <>
-    <SelectField label="云厂商" name="provider" initialValue={values.get('provider')}
-      options={[[ '', '全部厂商' ], ['tencent-cvm', '腾讯云 COS'], ['alibaba-ecs', '阿里云 OSS'], ['huawei-ecs', '华为云 OBS']]} />
-    <label>账号<input name="account" defaultValue={values.get('account') ?? ''} maxLength={128} /></label>
-    <label>实际地域<input name="location" defaultValue={values.get('location') ?? ''} maxLength={63} /></label>
-    <SelectField label="关注项" name="finding" initialValue={values.get('finding')} options={findings} />
-    <label>有效观测窗口（秒）<input name="window_seconds" type="number" min={60} max={604800}
+    <SelectField label={translate('ui.cloud_provider')} name="provider" initialValue={values.get('provider')}
+      options={[[ '', translate('ui.all_manufacturers') ], ['tencent-cvm', translate('ui.quest_clouds_cos')], ['alibaba-ecs', translate('ui.aliyun_oss')], ['huawei-ecs', translate('ui.obs')]]} />
+    <label>{translate('ui.account')}<input name="account" defaultValue={values.get('account') ?? ''} maxLength={128} /></label>
+    <label>{translate('ui.actual_geographical_area')}<input name="location" defaultValue={values.get('location') ?? ''} maxLength={63} /></label>
+    <SelectField label={translate('ui.concerns')} name="finding" initialValue={values.get('finding')} options={findings} />
+    <label>{translate('ui.effective_observation_window_sec')}<input name="window_seconds" type="number" min={60} max={604800}
       defaultValue={values.get('window_seconds') ?? 86400} required /></label>
   </>}</CollectionFilters>
 }

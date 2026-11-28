@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { openDetail } from '../../../shared/detail/store'
@@ -17,28 +18,28 @@ export function openProvisioning(context: Context) {
   try {
     draft = readDraft(storageKey)
   } catch (error) {
-    openDetail('创建 KVM 虚拟机', () => <p role="alert">{requestErrorMessage(error)}</p>)
+    openDetail(translate('ui.create_kvm_virtual_machine'), () => <p role="alert">{requestErrorMessage(error)}</p>)
     return
   }
   if (draft) {
     openProgress(context, storageKey, draft)
     return
   }
-  openDetail('选择 KVM 宿主机', (_stamp, signal) => <Suspense fallback={<p role="status">正在加载宿主机…</p>}>
+  openDetail(translate('ui.select_kvm_host'), (_stamp, signal) => <Suspense fallback={<p role="status">{translate('ui.loading_host')}</p>}>
     <ProvisioningHosts base={context.base} site={context.site} signal={signal} refresh={() => openProvisioning(context)}
       select={(host) => openConfig(context, storageKey, host)} />
   </Suspense>)
 }
 
 function openConfig(context: Context, storageKey: string, host: HostOption) {
-  openDetail('配置 KVM 虚拟机', (stamp, signal) => <Suspense fallback={<p role="status">正在加载创建表单…</p>}>
+  openDetail(translate('ui.configure_kvm_virtual_machine'), (stamp, signal) => <Suspense fallback={<p role="status">{translate('ui.loading_creation_form')}</p>}>
     <ProvisioningForm host={host} sitePath={kvmSitePath(context.base, host.site)} storageKey={storageKey} stamp={stamp} signal={signal}
       back={() => openProvisioning(context)} next={(draft) => openProgress(context, storageKey, draft)} />
   </Suspense>)
 }
 
 function openProgress(context: Context, storageKey: string, draft: Draft) {
-  openDetail('KVM 虚拟机创建与预留', (stamp, signal) => <Suspense fallback={<p role="status">正在加载申请状态…</p>}>
+  openDetail(translate('ui.kvm_virtual_machine_create_save'), (stamp, signal) => <Suspense fallback={<p role="status">{translate('ui.loading_application_state')}</p>}>
     <ProvisioningProgress draft={draft} storageKey={storageKey} sitePath={kvmSitePath(context.base, draft.site)} stamp={stamp} signal={signal}
       resume={(next) => openProgress(context, storageKey, next)} restart={() => openProvisioning(context)}
       openVM={(id) => context.openVM(draft.site, id)} />

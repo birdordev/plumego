@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
 import { openDetail } from '../../../shared/detail/store'
 import { projectURL } from '../../session/project'
@@ -8,8 +9,8 @@ const BucketSettingPanel = lazy(() => import('./BucketSettingPanel'))
 
 export const bucketActions: ListAssetActions = (asset, { canExecute }) =>
   asset.object_bucket && asset.inventory_state === 'observed'
-    ? [{ label: '查看版本控制', run: () => showSetting(asset, 'versioning', '对象桶版本控制', canExecute) },
-      { label: '查看默认加密', run: () => showSetting(asset, 'encryption', '对象桶默认加密', canExecute) }]
+    ? [{ label: translate('ui.view_version_control'), run: () => showSetting(asset, 'versioning', translate('ui.object_barrel_version_control'), canExecute) },
+      { label: translate('ui.view_default_encryption'), run: () => showSetting(asset, 'encryption', translate('ui.default_encryption_for_object_drums'), canExecute) }]
     : []
 
 function showSetting(asset: Asset, setting: 'versioning' | 'encryption', title: string, canExecute: boolean) {
@@ -20,7 +21,7 @@ function showSetting(asset: Asset, setting: 'versioning' | 'encryption', title: 
     ? { url: base + '/object-buckets/' + setting, account: asset.account, id: asset.id, revision: asset.ownership_revision }
     : undefined
   openDetail(title, (stamp, signal) => (
-    <Suspense fallback={<p role="status">正在加载{title}…</p>}>
+    <Suspense fallback={<p role="status">{translate('ui.loading')}{title}…</p>}>
       <BucketSettingPanel target={target} name={asset.name} signal={signal} setting={setting} mutation={mutation} stamp={stamp} />
     </Suspense>
   ))

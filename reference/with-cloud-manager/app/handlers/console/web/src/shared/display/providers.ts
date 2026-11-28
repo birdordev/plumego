@@ -1,7 +1,8 @@
+import { translate } from '../i18n/runtime'
 export const providerOptions = [
-  ['tencent-cvm', '腾讯云 CVM'],
-  ['alibaba-ecs', '阿里云 ECS'],
-  ['huawei-ecs', '华为云 ECS'],
+  ['tencent-cvm', translate('ui.cvm')],
+  ['alibaba-ecs', translate('ui.ariane_ecs')],
+  ['huawei-ecs', translate('ui.the_clouds_the_ecs')],
   ['aws-ec2', 'AWS EC2'],
   ['openstack', 'OpenStack'],
   ['vmware-vsphere', 'VMware vSphere'],

@@ -10,7 +10,10 @@ import (
 )
 
 func Migrate(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, "0001_identity")
+	if err := dbschema.Apply(ctx, db, "0001_identity"); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, TenantProjectAdministrationMigration)
 }
 
 type Querier interface {

@@ -1,4 +1,5 @@
-const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
+import { consoleLocale } from '../i18n/runtime'
+const dateFormat = new Intl.DateTimeFormat(consoleLocale, { dateStyle: 'short', timeStyle: 'short' })
 
 export function timestamp(value?: string) {
   const date = new Date(value ?? '')

@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
 import { openDetail } from '../../../../shared/detail/store'
 import { projectURL } from '../../../session/project'
@@ -7,8 +8,8 @@ const NodePoolsPanel = lazy(() => import('./NodePoolsPanel'))
 
 export function showNodePools(cluster: ClusterAsset) {
   const base = projectURL()
-  openDetail('Kubernetes 节点池', (_stamp, signal) => (
-    <Suspense fallback={<p role="status">正在加载节点池…</p>}>
+  openDetail(translate('ui.kubernetes_node_pool'), (_stamp, signal) => (
+    <Suspense fallback={<p role="status">{translate('ui.loading_node_pool')}</p>}>
       <NodePoolsPanel base={base} signal={signal} cluster={cluster} />
     </Suspense>
   ))

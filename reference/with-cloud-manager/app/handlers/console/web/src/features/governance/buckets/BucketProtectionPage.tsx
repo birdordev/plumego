@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -25,8 +26,8 @@ function ProjectBucketProtection({ base, filters, commitFilters, assetLink }: Pr
   }
   return <div className="collection-page">
     <BucketProtectionFilters filters={filters} apply={(input) => { if (commitFilters(input) === filters) reset() }} />
-    <p className="hint">关注项只筛选明细。配置缺口按有效观测计算，版本控制未启用包含未开启和已暂停。</p>
-    <div className="row-actions"><button type="button" onClick={reset}>刷新报告</button></div>
+    <p className="hint">{translate('ui.the_finding_filter_affects_details_only_configuration_gaps_are_ba')}</p>
+    <div className="row-actions"><button type="button" onClick={reset}>{translate('ui.update_report')}</button></div>
     <ProtectionPage key={target + '#' + revision} target={target} assetLink={assetLink}
       previous={after ? () => setCursors((current) => current.slice(0, -1)) : undefined}
       advance={(next) => setCursors((current) => [...current, next])} />
@@ -37,15 +38,15 @@ function ProtectionPage({ target, previous, advance, assetLink }: {
   target: string; previous?: () => void; advance: (next: string) => void; assetLink: BucketAssetLink
 }) {
   const result = useResourceRead(target, readBucketProtection)
-  if (result.state === 'loading') return <p role="status">正在读取对象桶防护…</p>
+  if (result.state === 'loading') return <p role="status">{translate('ui.reading_object_barrel_protection')}</p>
   const next = result.state === 'ready' ? result.data.next : undefined
   return <>
     {result.state === 'ready'
       ? <BucketProtectionResults report={result.data} assetLink={assetLink} />
       : <p role="alert">{requestErrorMessage(result.error)}</p>}
     {(previous || next) && <div className="row-actions">
-      {previous && <button type="button" onClick={previous}>上一页</button>}
-      {next && <button type="button" onClick={() => advance(next)}>下一页</button>}
+      {previous && <button type="button" onClick={previous}>{translate('ui.previous_page')}</button>}
+      {next && <button type="button" onClick={() => advance(next)}>{translate('ui.next_page')}</button>}
     </div>}
   </>
 }

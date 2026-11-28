@@ -1,4 +1,4 @@
 import { createRequester } from '../../shared/api/requests'
-import { sessionSnapshot } from './store'
+import { sessionSnapshot, tenantProfileSnapshot } from './store'
 
-export const request = createRequester(() => sessionSnapshot()?.profile.csrf)
+export const request = createRequester(() => (sessionSnapshot()?.profile ?? tenantProfileSnapshot())?.csrf)

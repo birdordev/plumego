@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
 import { request } from '../../session/client'
@@ -42,7 +43,7 @@ export function useDNSRecords(base: string, { id, account }: DNSAsset, signal: A
     } catch (error) {
       if (readSignal.aborted) return
       setError(error instanceof ConsoleRequestError && error.status === 404
-        ? '暂时没有可用的 DNS 快照。' : requestErrorMessage(error))
+        ? translate('ui.no_dns_snapshot_available_for_the_time_being') : requestErrorMessage(error))
     } finally {
       if (!readSignal.aborted) setLoading(false)
     }

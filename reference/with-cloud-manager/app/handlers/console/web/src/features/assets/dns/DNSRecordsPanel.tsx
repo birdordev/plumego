@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { canExecute } from '../../session/project'
 import { openDetail } from '../../../shared/detail/store'
 import { timestamp } from '../../../shared/display/time'
@@ -13,19 +14,19 @@ export default function DNSRecordsPanel({ base, asset, signal }: { base: string;
   const mayApply = asset.ownership_revision > 0 && canExecute()
   return (
     <>
-      {snapshot.observedAt ? <p>{asset.name} · {snapshot.total} 条 · 采集时间 {timestamp(snapshot.observedAt)}</p> : null}
-      {loading ? <p role="status">正在读取 DNS 快照…</p> : null}
+      {snapshot.observedAt ? <p>{asset.name} · {snapshot.total}{(' ' + translate('ui.article_time_of_collection') + ' ')}{timestamp(snapshot.observedAt)}</p> : null}
+      {loading ? <p role="status">{translate('ui.reading_dns_snapshot')}</p> : null}
       {error ? <p role="alert" className="notice" data-error="true">{error}</p> : null}
-      {changed ? <p role="status">快照已更新，请重新加载。</p> : null}
-      {snapshot.observedAt && !snapshot.total ? <p>当前快照没有解析记录。</p> : null}
+      {changed ? <p role="status">{translate('ui.the_snapshot_has_been_updated_please_reload')}</p> : null}
+      {snapshot.observedAt && !snapshot.total ? <p>{translate('ui.the_current_snapshot_does_not_have_a_parsing_record')}</p> : null}
       {mayApply && snapshot.observedAt && !changed && !error ? (
-        <button type="button" onClick={() => openDetail('申请添加公网解析记录', (stamp) => (
+        <button type="button" onClick={() => openDetail(translate('ui.request_to_add_a_public_network_resolution_record'), (stamp) => (
           <DNSRecordCreateForm asset={asset} base={base} observedAt={snapshot.observedAt} stamp={stamp} />
-        ))}>申请添加记录</button>
+        ))}>{translate('ui.request_to_add_a_record')}</button>
       ) : null}
       <ul>
         {snapshot.records.map((record) => {
-          const values = record.values?.join('、') || (record.value_count ? record.value_count + ' 个值（已隐藏）' : '')
+          const values = record.values?.join('、') || (record.value_count ? record.value_count + (' ' + translate('ui.number_of_values_hidden')) : '')
           const enabled = record.status === 'active' || record.status === 'enable'
           const editable = mayApply && !changed && !error && (enabled || record.status === 'disable') &&
             (record.type === 'A' || record.type === 'AAAA') && Boolean(record.values?.length)
@@ -38,25 +39,25 @@ export default function DNSRecordsPanel({ base, asset, signal }: { base: string;
               {[record.name, record.type, 'TTL ' + record.ttl, record.status, record.line, values].filter(Boolean).join(' · ')}
               {' '}
               {editable ? <button type="button" onClick={() => openDetail(
-                enabled ? '申请停用公网解析' : '申请启用公网解析',
+                enabled ? translate('ui.request_to_disable_public_network_resolution') : translate('ui.request_to_enable_public_network_resolution'),
                 (stamp) => <DNSRecordStatusForm asset={asset} base={base} record={record} observedAt={snapshot.observedAt}
                   enabled={!enabled} stamp={stamp} />,
-              )}>{enabled ? '申请停用解析' : '申请启用解析'}</button> : null}
+              )}>{enabled ? translate('ui.request_to_disable_resolution') : translate('ui.could_not_initialise_bonobo')}</button> : null}
               {mayUpdate ? <button type="button" onClick={() => openDetail(
-                '申请修改公网解析记录',
+                translate('ui.request_to_change_the_public_network_resolution_record'),
                 (stamp) => <DNSRecordUpdateForm asset={asset} base={base} record={record} observedAt={snapshot.observedAt} stamp={stamp} />,
-              )}>申请修改地址或 TTL</button> : null}
+              )}>{translate('ui.request_to_change_address_or_ttl')}</button> : null}
               {editable && record.status === 'disable' ? <button type="button" onClick={() => openDetail(
-                '申请删除公网解析记录',
+                translate('ui.request_to_delete_the_public_network_resolution_record'),
                 (stamp) => <DNSRecordDeleteForm asset={asset} base={base} record={record} observedAt={snapshot.observedAt}
                   stamp={stamp} />,
-              )}>申请删除解析</button> : null}
+              )}>{translate('ui.request_for_deletion_resolution')}</button> : null}
             </li>
           )
         })}
       </ul>
-      {changed ? <button type="button" disabled={loading} onClick={reload}>重新加载快照</button> : null}
-      {!changed && snapshot.next ? <button type="button" disabled={loading} onClick={loadNext}>加载更多</button> : null}
+      {changed ? <button type="button" disabled={loading} onClick={reload}>{translate('ui.reload_snapshot')}</button> : null}
+      {!changed && snapshot.next ? <button type="button" disabled={loading} onClick={loadNext}>{translate('ui.load_more')}</button> : null}
     </>
   )
 }

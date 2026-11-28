@@ -6,6 +6,7 @@ export type Project = Profile['projects'][number]
 export type Session = Readonly<{ profile: Profile; project: Project }>
 
 let current: Session | null = null
+let tenantProfile: Profile | null = null
 const listeners = new Set<() => void>()
 
 export function sessionSnapshot() {
@@ -13,8 +14,20 @@ export function sessionSnapshot() {
 }
 
 export function setSession(session: Session | null) {
-  if (session === current) return
+  if (session === current && tenantProfile === null) return
   current = session
+  tenantProfile = null
+  listeners.forEach((notify) => notify())
+}
+
+export function tenantProfileSnapshot() {
+  return tenantProfile
+}
+
+export function setTenantProfile(profile: Profile) {
+  if (current === null && tenantProfile === profile) return
+  current = null
+  tenantProfile = profile
   listeners.forEach((notify) => notify())
 }
 

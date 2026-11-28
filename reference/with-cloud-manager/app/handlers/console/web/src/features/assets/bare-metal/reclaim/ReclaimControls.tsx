@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import type { Session } from '../../../session/store'
 import type { Asset } from '../../types'
 import { reviewReclaim, reviewRecovery } from './api'
@@ -19,19 +20,19 @@ export function ReclaimControls({ asset, project, session, stamp, reclaim, onSav
     if (role !== 'admin') return null
     return asset.status === 'off' ?
       <ReclaimRequestForm project={project} asset={asset} stamp={stamp} onSaved={onSaved} /> :
-      <p>申请回收前请先完成关机和站点盘点。</p>
+      <p>{translate('ui.shut_down_the_machine_and_complete_site_inventory_before_requesti')}</p>
   }
 
   const recovery = reclaim.recovery
   const canReview = role === 'approver' && principal !== reclaim.requester_id && principal !== reclaim.sanitizer_id
   if (canReview && (reclaim.state === 'requested' || reclaim.state === 'approved')) {
-    return <ReclaimDecisionForm stamp={stamp} label="提交回收审批" canApprove={reclaim.state === 'requested'}
+    return <ReclaimDecisionForm stamp={stamp} label={translate('ui.submission_for_recycling_approval')} canApprove={reclaim.state === 'requested'}
       submit={(decision) => reviewReclaim(project, reclaim.id, decision)} onSaved={onSaved} />
   }
   if (reclaim.state === 'claimed') {
     if (recovery?.state === 'requested') {
       return canReview && principal !== recovery.requester_id ?
-        <ReclaimDecisionForm stamp={stamp} label="提交恢复审批" canApprove
+        <ReclaimDecisionForm stamp={stamp} label={translate('ui.submitted_for_resumption')} canApprove
           submit={(decision) => reviewRecovery(project, reclaim.id, recovery.id, decision)} onSaved={onSaved} /> : null
     }
     return role === 'admin' && principal !== reclaim.sanitizer_id ?

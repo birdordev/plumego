@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useRef, useState, type FormEvent } from 'react'
 import { DetailFields } from '../../../shared/components/DetailFields'
 import { setDetailNotice } from '../../../shared/detail/store'
@@ -24,7 +25,7 @@ export default function CleanupRequest({ target, sitePath, volume, stamp, signal
       const image = await readBackup(sitePath, id.data, signal)
       if (image.image_id !== id.data || image.image_size_bytes > volume.max_backup_bytes ||
           (volume.expected_backup_bytes && image.image_size_bytes !== volume.expected_backup_bytes)) {
-        throw new Error('登记备份的字节数或标识与源卷要求不符。')
+        throw new Error(translate('ui.the_number_of_bytes_or_identifiers_to_register_back_up_does_not_m'))
       }
       return image
     }, setBackup)
@@ -32,10 +33,10 @@ export default function CleanupRequest({ target, sitePath, volume, stamp, signal
 
   if (!backup) return <form className="catalog-form" onSubmit={lookup}>
     <fieldset className="detail-form-fields" disabled={busy}>
-      <label>已登记备份 ID<input name="image" required maxLength={64} pattern={siteIDPattern} /></label>
+      <label>{translate('ui.registered_backup_id')}<input name="image" required maxLength={64} pattern={siteIDPattern} /></label>
       <div className="row-actions">
-        <button type="submit" className="primary">核对登记备份</button>
-        <button type="button" onClick={back}>返回清理历史</button>
+        <button type="submit" className="primary">{translate('ui.check_backup_for_registration')}</button>
+        <button type="button" onClick={back}>{translate('ui.back_to_clean_history')}</button>
       </div>
     </fieldset>
   </form>
@@ -45,7 +46,7 @@ export default function CleanupRequest({ target, sitePath, volume, stamp, signal
     const fields = new FormData(event.currentTarget)
     const proof = evidenceSchema.safeParse(fields.get('proof'))
     if (!proof.success || fields.get('verified') !== 'yes') {
-      setDetailNotice(stamp, '请核对备份和保留政策，并填写证据摘要。', true)
+      setDetailNotice(stamp, translate('ui.please_check_back_up_and_retention_policies_and_fill_in_a_summary'), true)
       return
     }
     const input = JSON.stringify([image.image_id, proof.data])
@@ -56,15 +57,15 @@ export default function CleanupRequest({ target, sitePath, volume, stamp, signal
 
   return <form className="catalog-form" onSubmit={(event) => submit(event, backup)}>
     <DetailFields fields={[
-      ['放置 ID', volume.placement_id], ['原宿主机', volume.host], ['宿主机版本', volume.host_revision],
-      ['备份 ID', backup.image_id], ['备份字节数', backup.image_size_bytes], ['备份 SHA-256', backup.image_sha256],
+      [translate('ui.place_id'), volume.placement_id], [translate('ui.host_at_the_site'), volume.host], [translate('ui.host_version'), volume.host_revision],
+      [translate('ui.backup_id'), backup.image_id], [translate('ui.number_of_backup_bytes'), backup.image_size_bytes], [translate('ui.backup_sha_256'), backup.image_sha256],
     ]} />
     <fieldset className="detail-form-fields" disabled={busy}>
-      <label>保留策略证据 SHA-256<input name="proof" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
-      <label><input name="verified" value="yes" type="checkbox" required /> 我已核对独立备份和站点保留策略</label>
+      <label>{translate('ui.retain_strategic_evidence_sha_256')}<input name="proof" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
+      <label><input name="verified" value="yes" type="checkbox" required />{(' ' + translate('ui.i_ve_checked_the_stand_alone_backup_and_site_retention_strategy'))}</label>
       <div className="row-actions">
-        <button type="submit" className="primary">确认申请清理</button>
-        <button type="button" onClick={() => { setDetailNotice(stamp); setBackup(undefined) }}>更换备份</button>
+        <button type="submit" className="primary">{translate('ui.confirm_the_clean_up_request')}</button>
+        <button type="button" onClick={() => { setDetailNotice(stamp); setBackup(undefined) }}>{translate('ui.replace_backup')}</button>
       </div>
     </fieldset>
   </form>

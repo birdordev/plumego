@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
 import { ConsoleRequestError } from '../../../shared/api/requests'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
@@ -35,7 +36,7 @@ export function RolloutEditor({ initial, target, signal, stamp, back, reload }: 
       } catch (error) {
         if (error instanceof ConsoleRequestError && error.status === 412) {
           setStale(true)
-          throw new Error('放量策略已变更。请重新读取当前版本，再确认需要提交的规则。')
+          throw new Error(translate('ui.the_rollout_policy_has_changed_reload_the_current_version_and_rev'))
         }
         throw error
       }
@@ -43,7 +44,7 @@ export function RolloutEditor({ initial, target, signal, stamp, back, reload }: 
       setPolicy(updated)
       setRules(updated.rules)
       setConfirmFreeze(false)
-      setDetailNotice(stamp, updated.rules.length === 0 ? '该账号的云端派发已冻结。' : '放量策略已保存。')
+      setDetailNotice(stamp, updated.rules.length === 0 ? translate('ui.the_cloud_distribution_of_the_account_has_been_frozen') : translate('ui.quantification_strategy_saved'))
     })
   }
 
@@ -54,38 +55,38 @@ export function RolloutEditor({ initial, target, signal, stamp, back, reload }: 
 
   return <>
     <DetailFields fields={[
-      ['当前策略', policy.revision === '0' ? '沿用账号写入规则' : frozen ? '已冻结' : '按白名单放量'],
-      ['生效版本', policy.revision],
-      ['生效规则', policy.rules.length],
+      [translate('ui.current_policy'), policy.revision === '0' ? translate('ui.follow_account_writing_rules') : frozen ? translate('ui.freezed') : translate('ui.quantification_on_a_white_list')],
+      [translate('ui.entry_into_force_version'), policy.revision],
+      [translate('ui.rule_of_entry_into_force'), policy.rules.length],
     ]} />
     {confirmFreeze ? <section className="catalog-form" aria-labelledby="rollout-freeze-heading" aria-busy={busy}>
-      <h4 id="rollout-freeze-heading">确认冻结云端派发</h4>
-      <p>冻结会清空该账号的白名单，阻止新的受理与尚未记录派发的操作。已派发的操作继续核对结果。</p>
+      <h4 id="rollout-freeze-heading">{translate('ui.confirming_the_freezing_of_clouds_distributions')}</h4>
+      <p>{translate('ui.freezing_clears_this_account_s_allowlist_and_blocks_new_requests')}</p>
       <div className="row-actions">
-        <button type="button" className="primary" disabled={disabled} onClick={() => replace([])}>确认冻结</button>
-        <button ref={cancelFreeze} type="button" disabled={busy} onClick={() => setConfirmFreeze(false)}>取消冻结</button>
+        <button type="button" className="primary" disabled={disabled} onClick={() => replace([])}>{translate('ui.confirm_freeze')}</button>
+        <button ref={cancelFreeze} type="button" disabled={busy} onClick={() => setConfirmFreeze(false)}>{translate('ui.cancel_freezing')}</button>
       </div>
     </section> : <section className="catalog-form" aria-labelledby="rollout-rules-heading" aria-busy={busy}>
-      <h4 id="rollout-rules-heading">{changed ? '地域和动作白名单草稿' : '地域和动作白名单'}</h4>
-      <p>每条规则允许一个确切的地域和动作。保存新版本后，旧版本中尚未记录派发的任务需要重新申请。</p>
-      {rules.length > 0 && <ConsoleTable columns={['地域', '动作代码', '操作']} rows={rules.map((rule) => ({
+      <h4 id="rollout-rules-heading">{changed ? translate('ui.draft_white_list_of_geography_and_actions') : translate('ui.white_list_of_geography_and_movement')}</h4>
+      <p>{translate('ui.each_rule_allows_one_exact_region_and_action_after_saving_a_new_v')}</p>
+      {rules.length > 0 && <ConsoleTable columns={[translate('ui.region'), translate('ui.action_code'), translate('ui.operation')]} rows={rules.map((rule) => ({
         key: rolloutRuleKey(rule),
         cells: [rule.region, rule.action, <button type="button" disabled={disabled}
-          aria-label={`移除 ${rule.region} ${rule.action}`} onClick={() => edit(rules.filter((item) => item !== rule))}>移除</button>],
+          aria-label={translate('ui.remove_0_1', rule.region, rule.action)} onClick={() => edit(rules.filter((item) => item !== rule))}>{translate('ui.remove')}</button>],
       }))} />}
       <RolloutRuleForm key={policy.revision} rules={rules} disabled={disabled} add={(rule) => edit([...rules, rule])} />
       <div className="row-actions">
         {rules.length > 0 && <button type="button" className="primary" disabled={disabled || !changed}
-          onClick={() => replace(rules)}>保存放量策略</button>}
+          onClick={() => replace(rules)}>{translate('ui.save_release_policy')}</button>}
         {!frozen && <button type="button" disabled={disabled} onClick={() => {
           setDetailNotice(stamp)
           setConfirmFreeze(true)
-        }}>冻结写入</button>}
+        }}>{translate('ui.freezing_writing')}</button>}
       </div>
     </section>}
     <div className="row-actions">
-      <button type="button" disabled={busy} onClick={back}>返回云账号</button>
-      <button type="button" disabled={busy} onClick={reload}>{changed ? '放弃草稿并重新读取' : '重新读取策略'}</button>
+      <button type="button" disabled={busy} onClick={back}>{translate('ui.return_cloud_account')}</button>
+      <button type="button" disabled={busy} onClick={reload}>{changed ? translate('ui.drop_draft_and_read_again') : translate('ui.reread_policy')}</button>
     </div>
   </>
 }

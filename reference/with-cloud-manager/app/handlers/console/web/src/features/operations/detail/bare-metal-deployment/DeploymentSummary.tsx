@@ -1,28 +1,29 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { DetailFields } from '../../../../shared/components/DetailFields'
 import { timestamp } from '../../../../shared/display/time'
 import type { Deployment } from './schema'
 
 const states = {
-  pending: '等待开机和安装回报',
-  installed: '安装器已报告完成',
-  failed: '安装器已报告失败',
-  boot_failed: '开机失败',
-  expired: '回报期限已过',
+  pending: translate('ui.waiting_for_return_on_start_up_and_installation'),
+  installed: translate('ui.installer_reported_complete'),
+  failed: translate('ui.installer_reported_failure'),
+  boot_failed: translate('ui.turning_off_failed'),
+  expired: translate('ui.the_payback_period_is_over'),
 } satisfies Record<Deployment['state'], string>
 
 export function DeploymentSummary({ deployment, bootStatus }: { deployment: Deployment; bootStatus: string }) {
-  const state = deployment.state === 'pending' && bootStatus === 'succeeded' ? '等待安装器回报' : states[deployment.state]
+  const state = deployment.state === 'pending' && bootStatus === 'succeeded' ? translate('ui.waiting_for_installation_returns') : states[deployment.state]
   return <DetailFields fields={[
-    ['部署 ID', deployment.id],
-    ['部署状态', state],
-    ['物理系统 UUID', deployment.system_id],
-    ['一次性 PXE 操作', deployment.stage_operation],
-    ['安装器服务主体', deployment.installer_id],
-    ['安装镜像 SHA-256', deployment.image_sha256],
-    ['回报截止时间', timestamp(deployment.expires_at)],
+    [translate('ui.deployment_of_id'), deployment.id],
+    [translate('ui.deployment_status'), state],
+    [translate('ui.physical_system_uuid'), deployment.system_id],
+    [translate('ui.one_time_pxe_operation'), deployment.stage_operation],
+    [translate('ui.installer_service_subject'), deployment.installer_id],
+    [translate('ui.installation_of_images_sha_256'), deployment.image_sha256],
+    [translate('ui.payback_deadline'), timestamp(deployment.expires_at)],
     ...(deployment.recorded_at ? [
-      ['安装证据 SHA-256', deployment.evidence_sha256],
-      ['收到回报时间', timestamp(deployment.recorded_at)],
+      [translate('ui.installation_of_evidence_sha_256'), deployment.evidence_sha256],
+      [translate('ui.payback_time'), timestamp(deployment.recorded_at)],
     ] as const : []),
   ]} />
 }

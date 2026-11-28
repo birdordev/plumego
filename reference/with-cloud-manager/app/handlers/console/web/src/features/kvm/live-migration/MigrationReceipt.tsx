@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -17,22 +18,22 @@ type Props = {
 
 function receiptFields(item: Migration): DetailField[] {
   const fields: DetailField[] = [
-    ['迁移 ID', item.migration_id], ['虚拟机', item.vm_id], ['状态', statuses[item.status]],
-    ['源宿主机', item.source_host], ['目标宿主机', item.target_host],
-    ['申请人', item.requester], ['申请时间', timestamp(item.requested_at)], ['审批人', item.reviewer],
-    ['申请绑定的 VM 版本', item.vm_revision], ['迁移版本', item.revision],
+    [translate('ui.move_id'), item.migration_id], [translate('ui.virtual_machine'), item.vm_id], [translate('ui.status'), statuses[item.status]],
+    [translate('ui.host'), item.source_host], [translate('ui.target_host'), item.target_host],
+    [translate('ui.applicant'), item.requester], [translate('ui.timing_of_application'), timestamp(item.requested_at)], [translate('ui.approver'), item.reviewer],
+    [translate('ui.application_for_bound_vm_version'), item.vm_revision], [translate('ui.move_version'), item.revision],
   ]
   for (const [label, value] of [
-    ['审批时间', item.reviewed_at], ['目标报告准备时间', item.prepared_at], ['派发时间', item.dispatched_at],
-    ['源端离开时间', item.source_departed_at], ['完成时间', item.completed_at], ['终止时间', item.aborted_at],
+    [translate('ui.time_frame_for_approval'), item.reviewed_at], [translate('ui.target_reporting_lead_time'), item.prepared_at], [translate('ui.send_time'), item.dispatched_at],
+    [translate('ui.source_leave_time'), item.source_departed_at], [translate('ui.completion_time'), item.completed_at], [translate('ui.end_time'), item.aborted_at],
   ] as const) {
     if (value) fields.push([label, timestamp(value)])
   }
-  if (item.aborted_by) fields.push(['终止人', item.aborted_by], ['终止证据 SHA-256', item.abort_evidence_sha256])
+  if (item.aborted_by) fields.push([translate('ui.terminator'), item.aborted_by], [translate('ui.termination_of_evidence_sha_256'), item.abort_evidence_sha256])
   return fields
 }
 
-export default function MigrationReceipt({ target, sitePath, role, stamp, signal, back, backLabel = '返回迁移记录', refresh }: Props) {
+export default function MigrationReceipt({ target, sitePath, role, stamp, signal, back, backLabel = translate('ui.return_migration_log'), refresh }: Props) {
   const result = useResourceRead(target, readMigration, signal)
   const [saved, setSaved] = useState<Migration>()
   const [action, setAction] = useState<'approve' | 'reject' | 'abort'>()
@@ -48,27 +49,27 @@ export default function MigrationReceipt({ target, sitePath, role, stamp, signal
   return <>
     <div className="row-actions">
       <button type="button" disabled={busy || action === 'abort'} onClick={back}>{backLabel}</button>
-      <button type="button" disabled={busy || action === 'abort'} onClick={refresh}>刷新迁移回执</button>
+      <button type="button" disabled={busy || action === 'abort'} onClick={refresh}>{translate('ui.refresh_migration_notifications')}</button>
     </div>
-    {result.state === 'loading' && <p role="status">正在加载迁移回执…</p>}
+    {result.state === 'loading' && <p role="status">{translate('ui.loading_migration_notification')}</p>}
     {result.state === 'error' && <p role="alert" className="notice" data-error="true">{requestErrorMessage(result.error)}</p>}
     {item && <>
       <DetailFields fields={receiptFields(item)} />
       {action === 'abort' ? <AbortMigrationForm item={item} sitePath={sitePath} target={target} stamp={stamp} signal={signal}
         cancel={() => setAction(undefined)} onSaved={update} />
-        : action ? <section aria-label="确认迁移审批">
-          <p>{action === 'approve' ? '批准后将预留目标宿主机的计算资源。' : '拒绝后将关闭申请并释放已预留的目标计算资源。'}</p>
+        : action ? <section aria-label={translate('ui.confirm_migration_clearance')}>
+          <p>{action === 'approve' ? translate('ui.once_approved_the_computational_resources_for_the_target_host_wil') : translate('ui.when_rejected_the_application_will_be_closed_and_the_targeted_res')}</p>
           <div className="row-actions">
             <button type="button" className="primary" disabled={busy} onClick={() => void run(
               () => reviewMigration(target, action, item.vm_revision, signal), update,
-            )}>{action === 'approve' ? '确认批准迁移' : '确认拒绝迁移'}</button>
-            <button type="button" autoFocus disabled={busy} onClick={() => setAction(undefined)}>取消</button>
+            )}>{action === 'approve' ? translate('ui.confirming_permission_to_move') : translate('ui.confirmed_denial_of_relocation')}</button>
+            <button type="button" autoFocus disabled={busy} onClick={() => setAction(undefined)}>{translate('ui.cancel')}</button>
           </div>
         </section> : reviewer && <div className="row-actions">
-          {item.status === 'pending' && <button type="button" onClick={() => setAction('approve')}>批准迁移</button>}
-          {(item.status === 'pending' || item.status === 'approved') && <button type="button" onClick={() => setAction('reject')}>拒绝迁移</button>}
+          {item.status === 'pending' && <button type="button" onClick={() => setAction('approve')}>{translate('ui.relocation_authorized')}</button>}
+          {(item.status === 'pending' || item.status === 'approved') && <button type="button" onClick={() => setAction('reject')}>{translate('ui.refusal_to_move')}</button>}
           {(item.status === 'dispatched' || item.status === 'source_departed') &&
-            <button type="button" onClick={() => setAction('abort')}>核对隔离并终止</button>}
+            <button type="button" onClick={() => setAction('abort')}>{translate('ui.verify_fencing_and_stop')}</button>}
         </div>}
     </>}
   </>

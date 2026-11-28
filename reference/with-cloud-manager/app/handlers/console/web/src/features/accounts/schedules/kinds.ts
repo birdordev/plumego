@@ -1,11 +1,12 @@
+import { translate } from '../../../shared/i18n/runtime'
 const bucketSettingKinds: Record<string, string> = {
-  'object-bucket-encryption': '对象桶默认加密',
-  'object-bucket-versioning': '对象桶版本控制',
+  'object-bucket-encryption': translate('ui.default_encryption_for_object_drums'),
+  'object-bucket-versioning': translate('ui.object_barrel_version_control'),
 }
 
 const databaseObservationKinds: Record<string, string> = {
-  'database-backups': '数据库备份',
-  'database-restore-windows': '数据库可恢复时间',
+  'database-backups': translate('ui.database_backup'),
+  'database-restore-windows': translate('ui.database_recovery_time'),
 }
 
 export const scheduleKinds = [
@@ -27,5 +28,5 @@ export function hasGlobalScheduleScope(kind: string) {
 }
 
 export function scheduleRegionLabel(region: string) {
-  return region === 'global' || region === '' ? '全局' : region
+  return region === 'global' || region === '' ? translate('ui.global') : region
 }

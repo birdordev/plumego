@@ -1,3 +1,4 @@
+import { translate } from '../../../../shared/i18n/runtime'
 import { useState, type ReactNode } from 'react'
 import { requestErrorMessage } from '../../../../shared/api/requests'
 import { useResourceRead } from '../../../../shared/api/useResourceRead'
@@ -10,12 +11,12 @@ const readHistory = (target: string, signal: AbortSignal) => request(target, { s
 const readTopology = (target: string, signal: AbortSignal) => request(target, { signal }, assetTopologyPage)
 
 export function showAssetHistory(base: string, filters: string) {
-  openDetail('资产变化记录', (stamp, signal) => <EvidenceDrawer key={stamp} base={base + '/assets/changes'} filters={filters}
+  openDetail(translate('ui.recording_of_changes_in_assets'), (stamp, signal) => <EvidenceDrawer key={stamp} base={base + '/assets/changes'} filters={filters}
     signal={signal} read={readHistory} render={(page) => <AssetHistory page={page} />} />)
 }
 
 export function showAssetTopology(base: string, filters: string) {
-  openDetail('资产拓扑', (stamp, signal) => <EvidenceDrawer key={stamp} base={base + '/assets/topology'} filters={filters}
+  openDetail(translate('ui.assets_boom'), (stamp, signal) => <EvidenceDrawer key={stamp} base={base + '/assets/topology'} filters={filters}
     signal={signal} read={readTopology} render={(page) => <AssetTopology page={page} />} />)
 }
 
@@ -41,14 +42,14 @@ function EvidenceContent<T extends { next?: string }>({ target, signal, read, re
   target: string; previous?: () => void; next: (cursor: string) => void
 }) {
   const result = useResourceRead(target, read, signal)
-  if (result.state === 'loading') return <p role="status">正在读取…</p>
+  if (result.state === 'loading') return <p role="status">{translate('ui.reading_86b6d0d6')}</p>
   if (result.state === 'error') return <p className="notice" role="alert" data-error="true">{requestErrorMessage(result.error)}</p>
   const cursor = result.data.next
   return <>
     {render(result.data)}
     {previous || cursor ? <div className="row-actions">
-      {previous ? <button type="button" onClick={previous}>上一页</button> : null}
-      {cursor ? <button type="button" onClick={() => next(cursor)}>下一页</button> : null}
+      {previous ? <button type="button" onClick={previous}>{translate('ui.previous_page')}</button> : null}
+      {cursor ? <button type="button" onClick={() => next(cursor)}>{translate('ui.next_page')}</button> : null}
     </div> : null}
   </>
 }

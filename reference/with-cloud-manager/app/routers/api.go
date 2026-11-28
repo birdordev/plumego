@@ -63,7 +63,8 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 		inventory.InstanceTypeInventoryMigration, operations.InstanceResizeMigration, inventory.InstanceResizeOptionsMigration, operations.BucketVersioningMigration, operations.BucketEncryptionEnableMigration, operations.DNSRecordUpdateMigration, billing.AllocationPublishMigration, inventory.DatabaseBackupsMigration, inventory.DatabaseRestoreWindowsMigration, operations.DatabaseRecoveryMigration, inventory.DatabaseProtectionMigration, alerts.DatabaseProtectionMigration,
 		operations.BudgetMigration, operations.AccountCooldownMigration, operations.WorkerRotationMigration, operations.WorkerPoolsMigration,
 		operations.DispatchBudgetMigration, controller.ReadBudgetMigration, operations.ReadBudgetMigration, billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
-		nativeconsole.PriorityVNCGrantMigration)
+		nativeconsole.PriorityVNCGrantMigration, identity.ProjectMemberAdminMigration, identity.ProjectServiceAccountsMigration,
+		identity.IdentityInstallMigration, identity.HumanIdentityStateMigration, identity.TenantProjectAdministrationMigration, identity.TenantOrganizationsMigration)
 	additionalVersionList := strings.Join(additionalVersions, ",")
 	ready := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
@@ -221,6 +222,38 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 		app.Get(accounts.AccountRolloutRoute, accounts.AccountRolloutHandler(operationStore, app.Logger())),
 		app.Put(accounts.AccountRolloutRoute, accounts.AccountRolloutHandler(operationStore, app.Logger())),
 		app.Post(accounts.AccountsRoute, accountMutations), app.Get(accounts.AccountsRoute+"/:account", accountMutations), app.Patch(accounts.AccountsRoute+"/:account", accountMutations)); err != nil {
+		return nil, err
+	}
+	projectMembers := identity.NewProjectMembers(db)
+	members := governance.ProjectMembersHandler(projectMembers, app.Logger())
+	if err := errors.Join(app.Get(governance.ProjectMembersRoute, members), app.Get(governance.ProjectMemberRoute, members),
+		app.Put(governance.ProjectMemberRoute, members)); err != nil {
+		return nil, err
+	}
+	serviceAccounts := governance.ProjectServiceAccountsHandler(projectMembers, app.Logger())
+	credentials := governance.ProjectCredentialsHandler(projectMembers, app.Logger())
+	if err := errors.Join(app.Get(governance.ProjectServiceAccountsRoute, serviceAccounts),
+		app.Post(governance.ProjectServiceAccountsRoute, serviceAccounts),
+		app.Get(governance.ProjectCredentialsRoute, credentials),
+		app.Post(governance.ProjectCredentialsRoute, credentials),
+		app.Delete(governance.ProjectCredentialRoute, credentials)); err != nil {
+		return nil, err
+	}
+	tenantProjects := identity.NewTenantProjects(db)
+	directory := governance.TenantProjectsHandler(tenantProjects, app.Logger())
+	if err := errors.Join(app.Get(governance.TenantProjectsRoute, directory), app.Post(governance.TenantProjectsRoute, directory),
+		app.Get(governance.TenantAuditRoute, governance.TenantAuditHandler(tenantProjects, app.Logger()))); err != nil {
+		return nil, err
+	}
+	organization := governance.TenantOrganizationHandler(tenantProjects, app.Logger())
+	assignment := governance.TenantProjectOrganizationHandler(tenantProjects, app.Logger())
+	if err := errors.Join(
+		app.Get(governance.TenantOrganizationsRoute, governance.TenantOrganizationsHandler(tenantProjects, app.Logger())),
+		app.Get(governance.TenantOrganizationRoute, organization),
+		app.Put(governance.TenantOrganizationRoute, organization),
+		app.Get(governance.TenantProjectOrganizationRoute, assignment),
+		app.Put(governance.TenantProjectOrganizationRoute, assignment),
+	); err != nil {
 		return nil, err
 	}
 	if console != nil {

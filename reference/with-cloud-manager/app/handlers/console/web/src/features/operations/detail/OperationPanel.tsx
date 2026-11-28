@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { DetailFields, type DetailField } from '../../../shared/components/DetailFields'
 import { StateBadge } from '../../../shared/components/RowAction'
@@ -35,13 +36,13 @@ export default function OperationPanel({ project, target, ticketTarget, stamp, s
   { project: string; target: string; ticketTarget: string; stamp: number; signal: AbortSignal; reload: () => void }) {
   const result = useResourceRead(target, readDetails, signal)
   if (result.state === 'error') return <p role="alert" className="notice" data-error="true">{requestErrorMessage(result.error)}</p>
-  if (result.state === 'loading') return <p role="status">正在加载…</p>
+  if (result.state === 'loading') return <p role="status">{translate('ui.loading_21bd738e')}</p>
   const [op, events] = result.data
   const fields: DetailField[] = [
-    ['操作 ID', op.id], ['动作', actions[op.action] || op.action], ['状态', <StateBadge status={op.status} />],
-    ['资源', op.asset_id || '待分配'], ['厂商请求', op.provider_request_id || '—'],
+    [translate('ui.operation_id'), op.id], [translate('ui.actions'), actions[op.action] || op.action], [translate('ui.status'), <StateBadge status={op.status} />],
+    [translate('ui.resources'), op.asset_id || translate('ui.to_be_distributed')], [translate('ui.vendor_request'), op.provider_request_id || '—'],
   ]
-  if (op.catalog_template) fields.push(['模板版本', op.catalog_template + ' / ' + op.catalog_version])
+  if (op.catalog_template) fields.push([translate('ui.template_version'), op.catalog_template + ' / ' + op.catalog_version])
   fields.push(...assetRenameFields(op), ...databaseRecoveryFields(op), ...dnsOperationFields(op), ...loadBalancerOperationFields(op), ...networkOperationFields(op),
     ...retirementFields(op), ...instanceResizeFields(op), ...bucketSettingFields(op), ...imageOperationFields(op), ...snapshotOperationFields(op), ...workloadScaleFields(op), ...volumeOperationFields(op))
   const canReview = sessionSnapshot()?.project.role === 'approver'

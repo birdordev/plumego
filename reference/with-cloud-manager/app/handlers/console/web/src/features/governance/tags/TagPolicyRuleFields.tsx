@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { kinds } from '../../assets/labels'
 import { tagKinds } from './schema'
 
@@ -13,15 +14,13 @@ type Props = {
 
 export function TagPolicyRuleFields({ draft, index, disabled, onChange, onRemove }: Props) {
   return <fieldset disabled={disabled}>
-    <legend>规则 {index + 1}</legend>
-    <label>资源类型
-      <select value={draft.kind} onChange={(event) => onChange({ ...draft, kind: event.target.value })}>
+    <legend>{(translate('ui.rule') + ' ')}{index + 1}</legend>
+    <label>{translate('ui.resource_type')}<select value={draft.kind} onChange={(event) => onChange({ ...draft, kind: event.target.value })}>
         {tagKinds.options.map((kind) => <option value={kind} key={kind}>{kinds[kind] ?? kind}</option>)}
       </select>
     </label>
-    <label>必填标签键，每行一个
-      <textarea value={draft.keys} rows={3} required onChange={(event) => onChange({ ...draft, keys: event.target.value })} />
+    <label>{translate('ui.always_fill_in_tag_keys_one_for_each_row')}<textarea value={draft.keys} rows={3} required onChange={(event) => onChange({ ...draft, keys: event.target.value })} />
     </label>
-    <button type="button" onClick={onRemove}>移除规则</button>
+    <button type="button" onClick={onRemove}>{translate('ui.remove_rules')}</button>
   </fieldset>
 }

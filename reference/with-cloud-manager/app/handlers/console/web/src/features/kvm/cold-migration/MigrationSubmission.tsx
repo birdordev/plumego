@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { ConsoleRequestError } from '../../../shared/api/requests'
 import { DetailFields } from '../../../shared/components/DetailFields'
@@ -37,7 +38,7 @@ export default function MigrationSubmission({ target, sitePath, keyName, attempt
           setCurrent(request)
           if (hold.host !== host.id || hold.site !== host.site || (hold.ipv4 ?? '') !== (source.mode === 'cold' ? source.vm.ipv4 ?? '' : '')) {
             setFailed(true)
-            throw new Error('目标预留与所选宿主机或原 IPv4 不符。')
+            throw new Error(translate('ui.target_reservation_does_not_match_the_selected_host_or_original_i'))
           }
         }
         const receipt = await submitColdMigration(target, request, signal)
@@ -52,18 +53,18 @@ export default function MigrationSubmission({ target, sitePath, keyName, attempt
 
   return <>
     <DetailFields fields={[
-      ['虚拟机', source.vm.id], ['原 VM 版本', source.vm.revision], ['源宿主机', source.vm.host],
-      ['源隔离代次', source.source_fence_generation], ['目标宿主机', host?.id ?? '其他故障域自动选址'],
-      ['原 IPv4', source.vm.ipv4], ['备份镜像', image], ['校验备份回执', verified ? '要求有效回执' : '由站点核对'],
-      ['目标预留', current.placement],
+      [translate('ui.virtual_machine'), source.vm.id], [translate('ui.original_vm_version'), source.vm.revision], [translate('ui.host'), source.vm.host],
+      [translate('ui.source_fencing_generation'), source.source_fence_generation], [translate('ui.target_host'), host?.id ?? translate('ui.autolocation_of_other_malfunctioned_domains')],
+      [translate('ui.original_ipv4'), source.vm.ipv4], [translate('ui.backup_image'), image], [translate('ui.verify_backup_reply'), verified ? translate('ui.request_for_a_valid_reply') : translate('ui.check_by_site')],
+      [translate('ui.target_reserved'), current.placement],
     ]} />
     <div className="row-actions">
-      <button type="button" disabled={busy} className="primary" onClick={confirm}>确认{source.mode === 'cold' ? '申请冷迁移' : '申请单机疏散'}</button>
-      <button type="button" disabled={busy} onClick={back}>返回迁移记录</button>
+      <button type="button" disabled={busy} className="primary" onClick={confirm}>{translate('ui.confirm')}{source.mode === 'cold' ? translate('ui.request_for_cold_migration') : translate('ui.request_for_a_single_plane_evacuation')}</button>
+      <button type="button" disabled={busy} onClick={back}>{translate('ui.return_migration_log')}</button>
       {(!current.started || failed) && <button type="button" disabled={busy} onClick={() => void run(async () => {
         if (current.placement) await releasePlacement(sitePath + '/placements/' + encodeURIComponent(current.placement), signal)
         clearAttempt(keyName, attempt.id)
-      }, back)}>{current.placement ? '结束失败的申请并释放预留' : '放弃迁移草稿'}</button>}
+      }, back)}>{current.placement ? translate('ui.end_failed_application_and_release_reservation') : translate('ui.discard_the_migration_draft')}</button>}
     </div>
   </>
 }

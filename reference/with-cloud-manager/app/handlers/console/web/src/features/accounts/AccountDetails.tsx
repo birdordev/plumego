@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../shared/api/requests'
 import { useResourceRead } from '../../shared/api/useResourceRead'
@@ -16,10 +17,10 @@ type Props = { target: string; signal: AbortSignal; stamp: number; projects: str
 
 export default function AccountDetails(props: Props) {
   const result = useResourceRead(props.target, readAccount, props.signal)
-  if (result.state === 'loading') return <p role="status">正在读取云账号…</p>
+  if (result.state === 'loading') return <p role="status">{translate('ui.reading_cloud_account')}</p>
   if (result.state === 'error') return <>
     <p role="alert">{requestErrorMessage(result.error)}</p>
-    <button type="button" onClick={props.refresh}>刷新云账号</button>
+    <button type="button" onClick={props.refresh}>{translate('ui.refresh_cloud_account')}</button>
   </>
   return <AccountWorkspace {...props} account={result.data} />
 }
@@ -52,15 +53,15 @@ function AccountWorkspace({ account, ...props }: Props & { account: Account }) {
   if (account.provider === 'redfish' && account.mode === 'write_enabled') options.push('disable-bare-metal-power')
   return <>
     <DetailFields fields={[
-      ['账号', account.id], ['厂商', providerName(account.provider)], ['状态', modes[account.mode]], ['归属项目', account.project],
-      ['版本', account.revision],
+      [translate('ui.account'), account.id], [translate('ui.provider'), providerName(account.provider)], [translate('ui.status'), modes[account.mode]], [translate('ui.owning_project'), account.project],
+      [translate('ui.version_5f76b2bf'), account.revision],
     ]} />
-    {account.mode === 'pending' && command && <p>在管理端运行 <code>cloud-manager {command} TENANT ACCOUNT</code> 校验，完成后刷新此处。</p>}
+    {account.mode === 'pending' && command && <p>{(translate('ui.run_at_the_management_end') + ' ')}<code>cloud-manager {command} TENANT ACCOUNT</code>{(' ' + translate('ui.verify_finish_and_refresh_here'))}</p>}
     <div className="row-actions">
-      <button type="button" onClick={props.refresh}>刷新云账号</button>
+      <button type="button" onClick={props.refresh}>{translate('ui.refresh_cloud_account')}</button>
       {priorityClouds.has(account.provider) && <>
-        <button type="button" onClick={() => setView('schedules')}>盘点计划</button>
-        <button type="button" onClick={() => setView('rollout')}>操作放量策略</button>
+        <button type="button" onClick={() => setView('schedules')}>{translate('ui.inventory_schedule')}</button>
+        <button type="button" onClick={() => setView('rollout')}>{translate('ui.operation_quantification_policy')}</button>
       </>}
       {canChange && options.map((action) => <button type="button" key={action} onClick={() => choose({ action })}>{actions[action]}</button>)}
     </div>

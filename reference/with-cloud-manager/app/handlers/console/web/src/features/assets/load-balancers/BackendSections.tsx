@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { z } from 'zod'
 import type { Asset } from '../types'
 import { showLoadBalancerBackendDetach, showLoadBalancerBackendWeight } from './members'
@@ -5,36 +6,36 @@ import type { configurationSchema, TargetGroup } from './schema'
 
 type Backends = NonNullable<z.infer<typeof configurationSchema>['backends']>
 const healthLabels: Partial<Record<string, string>> = {
-  healthy: '健康', unhealthy: '异常', initial: '初始化', disabled: '未启用', unused: '未使用', unknown: '未知',
+  healthy: translate('ui.health'), unhealthy: translate('ui.unusual'), initial: translate('ui.initialize'), disabled: translate('ui.disabled_f95ea7f4'), unused: translate('ui.unused'), unknown: translate('ui.unknown'),
 }
-const roleLabels: Partial<Record<string, string>> = { primary: '主', secondary: '备' }
+const roleLabels: Partial<Record<string, string>> = { primary: translate('ui.lord'), secondary: translate('ui.ready') }
 
 function portLabel(port: number) {
-  return port === 0 ? '动态端口' : '端口 ' + port
+  return port === 0 ? translate('ui.dynamic_port') : (translate('ui.port_e71ac32b') + ' ') + port
 }
 
 export function BackendSections({ asset, backends, groups, editable }:
   { asset: Asset; backends: Backends; groups: TargetGroup[]; editable: boolean }) {
   const groupsByID = new Map(groups.map((item) => [item.id, item]))
   return <>
-    <h3>后端成员</h3>
+    <h3>{translate('ui.back_end_members')}</h3>
     {backends.members.length ? <ul>{backends.members.map((item) => {
       const group = groupsByID.get(item.group_id)
-      const port = group?.kind === 'default' && item.port === 0 ? '端口由监听器配置' : portLabel(item.port)
+      const port = group?.kind === 'default' && item.port === 0 ? translate('ui.port_is_configured_by_a_listening_device') : portLabel(item.port)
       return <li key={JSON.stringify([item.group_id, item.key, item.port])}>
-        {[item.group_id, item.key, roleLabels[item.role ?? ''], port, item.weight === undefined ? '' : '权重 ' + item.weight].filter(Boolean).join(' · ')}
+        {[item.group_id, item.key, roleLabels[item.role ?? ''], port, item.weight === undefined ? '' : (translate('ui.weights') + ' ') + item.weight].filter(Boolean).join(' · ')}
         {editable && item.weight_editable && group?.exclusive ? <>
-          {' '}<button type="button" onClick={() => showLoadBalancerBackendWeight(asset, item)}>申请修改权重</button>
-          {item.weight === 0 ? <> <button type="button" onClick={() => showLoadBalancerBackendDetach(asset, item)}>申请解绑成员</button></> : null}
+          {' '}<button type="button" onClick={() => showLoadBalancerBackendWeight(asset, item)}>{translate('ui.request_to_modify_weight')}</button>
+          {item.weight === 0 ? <> <button type="button" onClick={() => showLoadBalancerBackendDetach(asset, item)}>{translate('ui.application_for_release_of_a_member')}</button></> : null}
         </> : null}
       </li>
-    })}</ul> : <p>无记录</p>}
-    <h3>已报告的健康检查</h3>
+    })}</ul> : <p>{translate('ui.no_record')}</p>}
+    <h3>{translate('ui.reported_health_checkup')}</h3>
     {backends.checks.length ? <ul>{backends.checks.map((item) =>
       <li key={JSON.stringify([item.listener_id, item.listener_port, item.rule_id, item.group_id, item.key, item.port])}>
-        {[item.listener_id, item.listener_port && '监听端口 ' + item.listener_port, item.rule_id, item.group_id,
-          item.key, portLabel(item.port), healthLabels[item.status] || '未知'].filter(Boolean).join(' · ')}
+        {[item.listener_id, item.listener_port && (translate('ui.listen_port') + ' ') + item.listener_port, item.rule_id, item.group_id,
+          item.key, portLabel(item.port), healthLabels[item.status] || translate('ui.unknown')].filter(Boolean).join(' · ')}
       </li>,
-    )}</ul> : <p>没有报告健康结果</p>}
+    )}</ul> : <p>{translate('ui.no_health_results_reported')}</p>}
   </>
 }

@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
@@ -20,14 +21,14 @@ function ProjectBudgetScope({ base, filters, commitFilters, billLink }: Props) {
   const refresh = () => setAttempt((current) => current + 1)
   return <div className="collection-page">
     <CollectionFilters values={filters} onApply={(input) => { if (commitFilters(input) === filters) refresh() }}>{(values) => <>
-      <label>账期<input name="period" type="month" min="2000-01" required defaultValue={values.get('period') ?? ''} /></label>
-      <SelectField label="账单来源" name="source" initialValue={values.get('source')} options={[[ 'native', '厂商账单' ], ['focus-1.0', 'FOCUS 1.0']]} />
-      <label>原币种<input name="currency" required pattern="[A-Z]{3}" maxLength={3} defaultValue={values.get('currency') ?? 'CNY'} /></label>
-      <SelectField label="成本口径" name="basis" initialValue={values.get('basis')} options={[[ 'billed', '账单金额' ], ['effective', '摊销成本']]} />
+      <label>{translate('ui.term')}<input name="period" type="month" min="2000-01" required defaultValue={values.get('period') ?? ''} /></label>
+      <SelectField label={translate('ui.source_of_bill')} name="source" initialValue={values.get('source')} options={[[ 'native', translate('ui.vendor_s_bills') ], ['focus-1.0', 'FOCUS 1.0']]} />
+      <label>{translate('ui.original_currency')}<input name="currency" required pattern="[A-Z]{3}" maxLength={3} defaultValue={values.get('currency') ?? 'CNY'} /></label>
+      <SelectField label={translate('ui.cost_calibration')} name="basis" initialValue={values.get('basis')} options={[[ 'billed', translate('ui.bill_amount') ], ['effective', translate('ui.amortized_costs')]]} />
     </>}</CollectionFilters>
-    {filters && !valid && <p role="alert">请核对预算账期、原币种与费用口径。</p>}
+    {filters && !valid && <p role="alert">{translate('ui.please_check_the_budget_period_the_original_currency_and_the_cost')}</p>}
     {valid && <>
-      <div className="row-actions"><button type="button" onClick={refresh}>刷新预算</button></div>
+      <div className="row-actions"><button type="button" onClick={refresh}>{translate('ui.refresh_budget')}</button></div>
       <ProjectBudgetResult key={attempt} target={base + '/billing/project-budget?' + filters} onSaved={refresh} billLink={billLink} />
     </>}
   </div>
@@ -35,7 +36,7 @@ function ProjectBudgetScope({ base, filters, commitFilters, billLink }: Props) {
 
 function ProjectBudgetResult({ target, onSaved, billLink }: { target: string; onSaved: () => void; billLink: BillingReportLink }) {
   const result = useResourceRead(target, readProjectBudget)
-  if (result.state === 'loading') return <p role="status">正在读取项目预算…</p>
+  if (result.state === 'loading') return <p role="status">{translate('ui.reading_project_budget')}</p>
   if (result.state === 'error') return <p role="alert">{requestErrorMessage(result.error)}</p>
   return <>
     {result.data && <ProjectBudgetDetails budget={result.data} billLink={billLink} />}

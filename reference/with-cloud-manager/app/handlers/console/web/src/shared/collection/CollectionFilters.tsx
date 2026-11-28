@@ -1,3 +1,4 @@
+import { translate } from '../i18n/runtime'
 import type { FormEvent, ReactNode } from 'react'
 import { ConsoleIcon } from '../components/ConsoleIcon'
 import { localDateTime } from '../display/time'
@@ -21,7 +22,7 @@ export function CollectionFilters({ children, values, onApply, dateFields, clear
       if (dateFields?.includes(field)) {
         const date = new Date(value)
         if (!Number.isFinite(date.valueOf())) {
-          setWorkspaceNotice('请填写有效的时间。', true)
+          setWorkspaceNotice(translate('ui.please_fill_in_a_valid_time'), true)
           return
         }
         const original = previous.get(field)
@@ -35,11 +36,11 @@ export function CollectionFilters({ children, values, onApply, dateFields, clear
     void onApply(query.toString())
   }
 
-  return <form key={values} id="filters" onSubmit={submitFilters} className="filters" aria-label="列表筛选">
+  return <form key={values} id="filters" onSubmit={submitFilters} className="filters" aria-label={translate('ui.filter_results')}>
     {children(new URLSearchParams(values))}
     <div className="filter-actions">
-      <button type="submit" className="primary"><ConsoleIcon name="filter" />筛选</button>
-      {values !== clearTo && <button type="button" onClick={() => void onApply(clearTo)}>清除筛选</button>}
+      <button type="submit" className="primary"><ConsoleIcon name="filter" />{translate('ui.filter')}</button>
+      {values !== clearTo && <button type="button" onClick={() => void onApply(clearTo)}>{translate('ui.clear_filters')}</button>}
     </div>
   </form>
 }

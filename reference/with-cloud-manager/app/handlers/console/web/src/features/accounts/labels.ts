@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import type { Account, AccountChange } from './schema'
 
 const commands = new Map([
@@ -15,11 +16,11 @@ export const priorityClouds = new Set<string>(['tencent-cvm', 'alibaba-ecs', 'hu
 export const writableClouds = new Set<string>([...priorityClouds, 'aws-ec2', 'openstack'])
 
 export const modes: Record<Account['mode'], string> = {
-  pending: '待身份校验', read_only: '只读', write_enabled: '已启用写入', suspended: '已停用', revoked: '已撤销',
+  pending: translate('ui.pending_id_verification'), read_only: translate('ui.read_only'), write_enabled: translate('ui.enabled_for_writing'), suspended: translate('ui.disabled_a8c3698b'), revoked: translate('ui.revoked'),
 }
 
 export const actions: Record<AccountChange['action'], string> = {
-  rotate: '轮换凭据引用', suspend: '停用账号', resume: '恢复账号', share: '添加只读共享', unshare: '撤销共享',
-  'enable-write': '启用云端写入', 'disable-write': '关闭云端写入',
-  transfer: '转移账号归属', 'enable-bare-metal-power': '启用裸金属电源操作', 'disable-bare-metal-power': '关闭裸金属电源操作',
+  rotate: translate('ui.rotate_credential_reference'), suspend: translate('ui.disable_account'), resume: translate('ui.restore_account'), share: translate('ui.add_read_only_share'), unshare: translate('ui.unshare_sharing'),
+  'enable-write': translate('ui.enable_cloud_writing'), 'disable-write': translate('ui.close_cloud_writing'),
+  transfer: translate('ui.transfer_account_attribution'), 'enable-bare-metal-power': translate('ui.enable_naked_metal_power_operation'), 'disable-bare-metal-power': translate('ui.turning_naked_metal_power_off'),
 }

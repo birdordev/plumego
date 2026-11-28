@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { formText } from '../../../shared/detail/form-values'
 import { openDetail } from '../../../shared/detail/store'
 import { OperationForm } from '../../operations/forms/OperationForm'
@@ -27,25 +28,25 @@ export function canDeleteSnapshot(asset: Asset) {
 
 export function showSnapshotCreation(asset: Asset) {
   const target = projectURL() + '/snapshots'
-  openDetail('创建云盘快照', (stamp) => <>
-    <p>{asset.account} / {asset.region} · {asset.id} · 归属版本 {asset.ownership_revision}</p>
-    <p className="hint">申请需独立审批。挂载中的卷支持崩溃一致性快照，应用可在提交前自行完成写入同步。</p>
-    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel="提交快照申请"
+  openDetail(translate('ui.create_a_cloud_screenshot'), (stamp) => <>
+    <p>{asset.account} / {asset.region} · {asset.id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
+    <p className="hint">{translate('ui.independent_approval_is_required_attached_volumes_support_crash_c')}</p>
+    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_a_snapshot_application')}
       payload={(data) => ({ account: asset.account, region: asset.region, volume_id: asset.id,
         name: formText(data, 'name').trim(), allow_attached: data.has('allow_attached') })}>
-      <label>快照名称<input name="name" required maxLength={64} pattern={diskNamePattern} /></label>
-      <label><input type="checkbox" name="allow_attached" />允许在云盘挂载时创建崩溃一致性快照</label>
+      <label>{translate('ui.snapshot_name')}<input name="name" required maxLength={64} pattern={diskNamePattern} /></label>
+      <label><input type="checkbox" name="allow_attached" />{translate('ui.allows_the_creation_of_a_crash_consistent_snapshot_when_the_disk')}</label>
     </OperationForm>
   </>)
 }
 
 export function showSnapshotDeletion(asset: Asset) {
   const target = projectURL() + '/snapshots/delete'
-  openDetail('申请删除云盘快照', (stamp) => <>
+  openDetail(translate('ui.request_to_delete_the_cloud_screenshot'), (stamp) => <>
     <p>{asset.account} / {asset.region} · {asset.name || asset.id} · {asset.id}</p>
-    <p>源卷 {asset.parent_id} · 归属版本 {asset.ownership_revision} · {asset.snapshot?.class ?? '—'}</p>
-    <p className="hint">删除后无法通过此快照恢复数据。提交申请后需独立审批。</p>
-    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel="提交删除申请"
+    <p>{(translate('ui.source_volume') + ' ')}{asset.parent_id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision} · {asset.snapshot?.class ?? '—'}</p>
+    <p className="hint">{translate('ui.after_deletion_this_snapshot_can_no_longer_restore_data_independe')}</p>
+    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_a_request_for_deletion')}
       payload={() => ({ account: asset.account, region: asset.region, asset_id: asset.id, volume_id: asset.parent_id })} />
   </>)
 }

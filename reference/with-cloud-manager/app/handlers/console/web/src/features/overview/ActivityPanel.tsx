@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { requestErrorMessage } from '../../shared/api/requests'
 import { ConsoleIcon, type ConsoleIconName } from '../../shared/components/ConsoleIcon'
 import { RowAction, StateBadge } from '../../shared/components/RowAction'
@@ -28,9 +29,9 @@ export function ActivityPanel({ id, title, icon, empty, pending, error, items, t
   return <section className="panel overview-panel" aria-labelledby={id}>
     <div className="overview-heading">
       <h2 id={id}><ConsoleIcon name={icon} />{title}</h2>
-      <a {...target}>查看全部<span className="sr-only">{title}</span></a>
+      <a {...target}>{translate('ui.view_all')}<span className="sr-only">{title}</span></a>
     </div>
-    {pending && <p className="hint overview-placeholder" role="status">正在读取…</p>}
+    {pending && <p className="hint overview-placeholder" role="status">{translate('ui.reading_86b6d0d6')}</p>}
     {error !== undefined && <p className="overview-error" role="alert">{requestErrorMessage(error)}</p>}
     {!pending && error === undefined && !items.length && <p className="hint overview-placeholder">{empty}</p>}
     {items.length > 0 && <ul className="overview-activity">

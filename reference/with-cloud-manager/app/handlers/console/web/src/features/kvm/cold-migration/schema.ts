@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { revision, time } from '../../../shared/api/fields'
 import { evidenceSchema, siteID, vmDetail } from '../schema'
@@ -27,4 +28,4 @@ export type Eligibility = z.infer<typeof eligibilitySchema>
 export type Attempt = z.infer<typeof attemptSchema>
 export type Receipt = z.infer<typeof receiptSchema>
 
-export const statuses = { pending: '迁移待审批', approved: '已批准并交接目标任务', rejected: '迁移已拒绝' }
+export const statuses = { pending: translate('ui.relocation_pending_approval'), approved: translate('ui.approved_and_handed_over_target_tasks'), rejected: translate('ui.migration_denied') }

@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { FormEvent } from 'react'
 import { formText } from '../../../shared/detail/form-values'
 import { AllocationEditor } from './AllocationEditor'
@@ -23,21 +24,21 @@ export default function AllocationPage({ base }: { base: string }) {
   return (
     <section aria-labelledby="title" aria-busy={result.state === 'loading'}>
       <form className="filters" onSubmit={submit}>
-        <label>云账号<input name="account" required maxLength={128} /></label>
-        <label>账期<input name="period" type="month" required placeholder="YYYY-MM" /></label>
-        <label>账单来源<select name="source">
-          <option value="native">厂商账单</option>
+        <label>{translate('ui.cloud_account')}<input name="account" required maxLength={128} /></label>
+        <label>{translate('ui.term')}<input name="period" type="month" required placeholder="YYYY-MM" /></label>
+        <label>{translate('ui.source_of_bill')}<select name="source">
+          <option value="native">{translate('ui.vendor_s_bills')}</option>
           <option value="focus-1.0">FOCUS 1.0</option>
         </select></label>
-        <label>账单版本<input name="revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" maxLength={19} placeholder="当前版本" /></label>
-        <label>分摊版本<input name="allocation_revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" maxLength={19} placeholder="当前版本" /></label>
-        <button type="submit" className="primary">查询分摊</button>
+        <label>{translate('ui.bill_version')}<input name="revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" maxLength={19} placeholder={translate('ui.current_version')} /></label>
+        <label>{translate('ui.scaled_version')}<input name="allocation_revision" inputMode="numeric" pattern="[1-9][0-9]{0,18}" maxLength={19} placeholder={translate('ui.current_version')} /></label>
+        <button type="submit" className="primary">{translate('ui.query_sharing')}</button>
       </form>
-      {result.state === 'loading' ? <p role="status">正在读取分摊…</p> : null}
+      {result.state === 'loading' ? <p role="status">{translate('ui.reading_share')}</p> : null}
       {result.state === 'error' ? <p role="alert" className="notice" data-error="true">{result.message}</p> : null}
       {result.state === 'ready' ? <AllocationResult value={result.value} /> : null}
       <details>
-        <summary>预览并发布分摊</summary>
+        <summary>{translate('ui.preview_and_release_of_contributions')}</summary>
         <AllocationEditor key={base} base={base} />
       </details>
     </section>

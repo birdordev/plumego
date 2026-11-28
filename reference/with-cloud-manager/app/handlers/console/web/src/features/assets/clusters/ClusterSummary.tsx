@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import type { z } from 'zod'
 import type { clusterSchema } from './schema'
 
@@ -9,6 +10,6 @@ const products: Record<string, string> = {
 
 export function ClusterSummary({ cluster }: { cluster: z.infer<typeof clusterSchema> }) {
   const fields = [products[cluster.product] ?? cluster.product, cluster.cluster_type, cluster.version]
-  if (cluster.node_count !== undefined) fields.push(cluster.node_count + ' 个节点')
+  if (cluster.node_count !== undefined) fields.push(cluster.node_count + (' ' + translate('ui.nodes')))
   return <span className="minor">{fields.filter(Boolean).join(' · ')}</span>
 }

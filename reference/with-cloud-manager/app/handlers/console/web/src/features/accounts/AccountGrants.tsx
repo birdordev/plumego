@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { PagedResults } from '../../shared/collection/PagedResults'
 import { ConsoleTable } from '../../shared/components/ConsoleTable'
 import { listGrants } from './api'
@@ -5,17 +6,17 @@ import { listGrants } from './api'
 export function AccountGrants({ target, signal, revoke }: {
   target: string; signal: AbortSignal; revoke?: (project: string) => void
 }) {
-  const columns = ['共享项目', '权限']
-  if (revoke) columns.push('操作')
-  return <section aria-label="账号共享授权">
-    <h3>共享授权</h3>
+  const columns = [translate('ui.shared_items'), translate('ui.permissions')]
+  if (revoke) columns.push(translate('ui.operation'))
+  return <section aria-label={translate('ui.account_sharing_authorization')}>
+    <h3>{translate('ui.shared_authorizations')}</h3>
     <PagedResults target={target} signal={signal} read={listGrants}>{(items) => items.length
       ? <ConsoleTable columns={columns} rows={items.map((item) => ({
         key: item.project,
-        cells: [item.project, item.allow_write ? '读写' : '只读', ...(revoke ? [
-          <button type="button" onClick={() => revoke(item.project)} aria-label={'撤销共享 ' + item.project}>撤销共享</button>,
+        cells: [item.project, item.allow_write ? translate('ui.read_and_write') : translate('ui.read_only'), ...(revoke ? [
+          <button type="button" onClick={() => revoke(item.project)} aria-label={(translate('ui.unshare_sharing') + ' ') + item.project}>{translate('ui.unshare_sharing')}</button>,
         ] : [])],
       }))} />
-      : <p>没有共享授权。</p>}</PagedResults>
+      : <p>{translate('ui.there_is_no_shared_mandate')}</p>}</PagedResults>
   </section>
 }

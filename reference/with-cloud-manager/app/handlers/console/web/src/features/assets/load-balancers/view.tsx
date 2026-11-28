@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
 import { openDetail } from '../../../shared/detail/store'
 import { projectURL } from '../../session/project'
@@ -12,8 +13,8 @@ export function canViewLoadBalancerConfiguration(asset: Asset) {
 export function showLoadBalancerConfiguration(asset: Asset) {
   const query = new URLSearchParams({ account: asset.account, region: asset.region })
   const target = projectURL() + '/assets/load-balancers/' + encodeURIComponent(asset.id) + '/configuration?' + query
-  openDetail('负载均衡配置', (_stamp, signal) => (
-    <Suspense fallback={<p role="status">正在读取最近一次完整快照…</p>}>
+  openDetail(translate('ui.load_balance_configuration'), (_stamp, signal) => (
+    <Suspense fallback={<p role="status">{translate('ui.reading_last_complete_snapshot')}</p>}>
       <ConfigurationPanel target={target} asset={asset} signal={signal} />
     </Suspense>
   ))

@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
 import { requestErrorMessage } from '../../shared/api/requests'
 import { downloadBlob } from '../../shared/api/download'
@@ -33,5 +34,5 @@ export function AuditExport() {
     }
   }
 
-  return <button id="audit-export" type="button" disabled={downloading} onClick={() => void exportAudit()}>下载审计 CSV</button>
+  return <button id="audit-export" type="button" disabled={downloading} onClick={() => void exportAudit()}>{translate('ui.download_audit_csv')}</button>
 }

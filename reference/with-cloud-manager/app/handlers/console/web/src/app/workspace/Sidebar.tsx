@@ -1,3 +1,4 @@
+import { translate } from '../../shared/i18n/runtime'
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import type { Session } from '../../features/session/store'
 import { ConsoleBrand } from '../../shared/components/ConsoleBrand'
@@ -22,8 +23,8 @@ type Props = {
 export function Sidebar({ session, view, filters, collapsed, theme, toggleRail, onTheme, onView }: Props) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const mobileToggle = useRef<HTMLButtonElement>(null)
-  const railLabel = collapsed ? '展开侧边栏' : '折叠侧边栏'
-  const menuLabel = mobileOpen ? '收起导航' : '展开导航'
+  const railLabel = collapsed ? translate('ui.expand_sidebar') : translate('ui.collapse_sidebar')
+  const menuLabel = mobileOpen ? translate('ui.collapse_navigator') : translate('ui.expand_navigation')
 
   function followLink(event: MouseEvent<HTMLAnchorElement>, next: View) {
     followWorkspaceLink(event, () => {
@@ -56,12 +57,12 @@ export function Sidebar({ session, view, filters, collapsed, theme, toggleRail, 
       </div>
       <div className="theme-control">
         <ConsoleIcon name="theme" />
-        <select aria-label="主题模式" title="主题模式" value={theme}
+        <select aria-label={translate('ui.theme_mode')} title={translate('ui.theme_mode')} value={theme}
           onChange={(event) => onTheme(themeOptions.find(([value]) => value === event.target.value)?.[0] ?? 'system')}>
           {themeOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </div>
-      <nav id="navigation" aria-label="项目功能">
+      <nav id="navigation" aria-label={translate('ui.project_navigation')}>
         {navigationGroups.map((group) => {
           const { views } = group
           const label = 'label' in group ? group.label : undefined

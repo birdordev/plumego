@@ -1,3 +1,4 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { kinds } from '../../assets/labels'
 import { TagComplianceReport } from './TagComplianceReport'
 import { TagPolicyEditor } from './TagPolicyEditor'
@@ -10,17 +11,17 @@ export default function TagCompliancePage({ base, admin }: { base: string; admin
 
   return <section aria-labelledby="title" aria-busy={result.state === 'loading'}>
     <div className="row-actions">
-      <button type="button" disabled={result.state === 'loading'} onClick={reload}>重新读取规则</button>
+      <button type="button" disabled={result.state === 'loading'} onClick={reload}>{translate('ui.reread_rules')}</button>
     </div>
-    {result.state === 'loading' ? <p role="status">正在读取标签规则…</p> : null}
-    {result.state === 'missing' ? <p>当前项目没有标签规则。</p> : null}
+    {result.state === 'loading' ? <p role="status">{translate('ui.reading_tag_rules')}</p> : null}
+    {result.state === 'missing' ? <p>{translate('ui.there_are_no_tag_rules_for_the_current_item')}</p> : null}
     {result.state === 'error' ? <p role="alert" className="notice" data-error="true">{result.message}</p> : null}
     {canEdit ? <TagPolicyEditor key={policy?.revision ?? 0} policy={policy} save={save} /> : null}
     {policy ? <>
-      <p className="hint">规则版本 {policy.revision}，证据有效期 {policy.max_age_seconds} 秒。标签告警{policy.alert_on_noncompliance && policy.rules.length ? '已启用' : '已关闭'}。</p>
+      <p className="hint">{(translate('ui.rule_version') + ' ')}{policy.revision}{(translate('ui.the_evidence_is_valid_53461b46') + ' ')}{policy.max_age_seconds}{(' ' + translate('ui.sec_label_alert'))}{policy.alert_on_noncompliance && policy.rules.length ? translate('ui.enabled_dfb80223') : translate('ui.closed_6744b4c6')}。</p>
       {policy.rules.length ? <ul>
         {policy.rules.map((rule) => <li key={rule.kind}>{kinds[rule.kind] ?? rule.kind} · {rule.required_keys.join('、')}</li>)}
-      </ul> : <p>标签评估已停用。</p>}
+      </ul> : <p>{translate('ui.label_assessment_is_disabled')}</p>}
       {policy.rules.length ? <TagComplianceReport key={policy.revision} base={base} policy={policy} /> : null}
     </> : null}
   </section>

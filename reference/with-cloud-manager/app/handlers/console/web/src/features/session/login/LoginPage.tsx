@@ -1,5 +1,7 @@
+import { translate } from '../../../shared/i18n/runtime'
 import { useState, type FormEvent } from 'react'
 import { ConsoleBrand } from '../../../shared/components/ConsoleBrand'
+import { LanguageSelect } from '../../../shared/i18n/LanguageSelect'
 import { tenantSchema } from '../schema'
 import './styles.css'
 
@@ -19,7 +21,7 @@ export function LoginPage({ hidden, restoring, notice, onLogin }: Props) {
     if (busy || restoring) return
     const tenant = tenantSchema.safeParse(new FormData(event.currentTarget).get('tenant'))
     if (!tenant.success) {
-      setError('请填写有效的租户 ID。')
+      setError(translate('ui.enter_a_valid_tenant_id'))
       return
     }
     setError('')
@@ -27,7 +29,7 @@ export function LoginPage({ hidden, restoring, notice, onLogin }: Props) {
     try {
       await onLogin(tenant.data)
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '登录失败。')
+      setError(failure instanceof Error ? failure.message : translate('ui.sign_in_failed'))
     } finally {
       setBusy(false)
     }
@@ -38,17 +40,18 @@ export function LoginPage({ hidden, restoring, notice, onLogin }: Props) {
       <form id="login" onSubmit={login} className="login" aria-labelledby="login-title" aria-busy={restoring || busy}>
         <div className="login-heading">
           <ConsoleBrand />
-          <h1 id="login-title">进入项目控制台</h1>
+          <h1 id="login-title">{translate('ui.sign_in_to_the_project_console')}</h1>
+          <LanguageSelect />
         </div>
-        <label>租户 ID<input id="tenant" name="tenant" required maxLength={256} autoComplete="organization"
+        <label>{translate('ui.tenant_id')}<input id="tenant" name="tenant" required maxLength={256} autoComplete="organization"
           disabled={restoring || busy} aria-describedby="login-message" /></label>
         <button className="primary" disabled={restoring || busy}>
-          {restoring ? '正在检查会话…' : busy ? '正在登录…' : '使用企业身份登录'}
+          {restoring ? translate('ui.checking_your_session') : busy ? translate('ui.signing_in') : translate('ui.sign_in_with_your_organization')}
         </button>
         <p id="login-message" className="notice" role="status" data-error={Boolean(error || notice?.error)}>
           {error || notice?.text}
         </p>
-        <noscript>请启用 JavaScript 后登录。</noscript>
+        <noscript>{translate('ui.please_enable_javascript_to_login_after')}</noscript>
       </form>
     </main>
   )
