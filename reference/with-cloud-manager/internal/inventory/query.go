@@ -136,8 +136,8 @@ func (s Store) readProject(ctx context.Context, token string, q Query, fn func(*
 
 const assetSearchTerm = `WITH search_term AS MATERIALIZED (SELECT lower($6) AS needle)`
 
-// 每个作用域在完成可见性、搜索和游标筛选后，最多为全局页提供 limit+1 个候选。
-// 外层按游标顺序读取作用域，使 PostgreSQL 可增量排序，在拼满一页后停止。
+// Each scope contributes at most limit+1 candidates to the global page after visibility, search, and cursor filtering.
+// The outer query reads scopes in cursor order so PostgreSQL can sort incrementally and stop once a page is full.
 const listAssetScopeStart = `
 	SELECT s.account_id,a.provider,s.region,s.kind,page.*
 	FROM (
@@ -168,7 +168,7 @@ const assetListProjection = `
 		ELSE ` + ownershipSource + ` END,
 	o.public_addresses,o.snapshot,o.load_balancer,o.database_instance,o.object_bucket,o.cache_instance,o.kubernetes_cluster,o.volume_details,o.instance_type`
 
-// 无关联子查询复用已折叠的搜索词，同时保留数据库排序规则。
+// A correlated subquery reuses the folded search term while also preserving the database collation.
 const foldedAssetSearch = `(SELECT needle FROM search_term)`
 
 const assetSearchText = `strpos(lower(o.name),` + foldedAssetSearch + `)>0
@@ -206,7 +206,7 @@ const listAssetsPageEnd = `)
 	) AS page
 	ORDER BY s.account_id,s.region,s.kind,page.external_id LIMIT $11`
 
-// 首个作用域无法填满一页时，批量筛选资产键，避免反复访问同一批堆页。
+// When the first scope cannot fill a page, batch-filter asset keys to avoid repeatedly visiting the same heap pages.
 const listAssetsSearchStart = `), matches AS MATERIALIZED (
 		SELECT o.scope_id,o.external_id
 		FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING (scope_id)
@@ -258,7 +258,7 @@ func assetMetadataSearch(kind provider.Kind) string {
 func listAssets(ctx context.Context, tx *sql.Tx, q Query, p position, result *Assets) error {
 	metadata := ""
 	if fields := assetMetadataSearch(q.Kind); fields != "" {
-		// 指定资源类型时只搜索其元数据字段，普通字段筛选可先于归属连接执行。
+		// When a resource type is specified, search only its metadata fields; plain field filters can run before the ownership joins.
 		metadata = ` OR ` + fields
 	}
 	query := assetSearchTerm + listAssetScopeStart + listAssetScopeEnd + metadata + listAssetsPageEnd

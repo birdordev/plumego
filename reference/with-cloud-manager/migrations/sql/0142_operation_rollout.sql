@@ -35,7 +35,7 @@ BEGIN
         FROM cmp_image_copy_intents i WHERE i.operation_id=op.operation_id;
     END IF;
 
-    -- 管理端持有同一账号行的更新锁。拿到锁后再读最新策略。
+    -- The management side holds the update lock on the same account rows. Read the latest policy only after acquiring the lock.
     PERFORM a.account_id FROM cmp_cloud_accounts a
     WHERE a.tenant_id=op.tenant_id AND a.account_id IN (op.account_id,source_account)
     ORDER BY a.account_id FOR SHARE;

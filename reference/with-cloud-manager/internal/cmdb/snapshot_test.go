@@ -17,7 +17,7 @@ func TestSnapshotRequiresCompleteVerifiedStream(t *testing.T) {
 	writer := NewSnapshotWriter(&body, project)
 	asset := inventory.CMDBAsset{
 		Account: "account", Region: "ap-guangzhou", Kind: provider.Instance, ID: "ins-01",
-		Provider: "tencent-cvm", Name: "待核验实例", Status: "Running", State: "missing_candidate",
+		Provider: "tencent-cvm", Name: "instance-pending-verification", Status: "Running", State: "missing_candidate",
 		OwnerProject: "project", OwnershipRevision: 1, Links: []provider.Link{},
 	}
 	for _, err := range []error{writer.Start(captured), writer.Asset(asset), writer.Finish()} {

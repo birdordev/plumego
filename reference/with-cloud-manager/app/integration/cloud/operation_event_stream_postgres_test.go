@@ -3,6 +3,7 @@ package cloudtest
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +21,14 @@ const fixtureSequence = int64(9007199254740992)
 
 func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 	db, app := prepareFreshnessReport(t)
+	const admin = "fixture-operation-stream-project-admin"
+	digest := sha256.Sum256([]byte(admin))
+	execFreshness(t, db, `INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
+		VALUES ('lab','stream-admin','service','fixture','stream-admin');
+		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role)
+		VALUES ('lab','compute','stream-admin','admin');`)
+	execFreshness(t, db, `INSERT INTO cmp_service_tokens (token_hash,tenant_id,principal_id,expires_at)
+		VALUES ($1,'lab','stream-admin',now()+interval '10 minutes')`, digest[:])
 	execFreshness(t, db, `INSERT INTO cmp_instance_operations
 		(operation_id,tenant_id,project_id,principal_id,account_id,region,resource_kind,action,status,
 		 idempotency_key,request_hash,credential_revision,membership_revision,ownership_revision)
@@ -93,16 +102,15 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 	checkEvent(reader, 3, "observing")
 	insert(4, "needs_review")
 	checkEvent(reader, 4, "needs_review")
-	execFreshness(t, db, `UPDATE cmp_memberships SET active=false
-		WHERE (tenant_id,project_id,principal_id)=('lab','compute','viewer')`)
+	const memberPath = "/v1/tenants/lab/projects/compute/members/viewer"
+	scheduleResponse(t, app, "PUT", memberPath, admin, `"1"`, `{"role":"viewer","active":false}`, 200)
 	insert(5, "succeeded")
 	if _, event, _ := readOperationStreamFrame(t, reader); event != "access-revoked" {
 		t.Fatalf("stream delivered data after permission revocation: %s", event)
 	}
 	call("GET", path, freshnessToken, nil, 403)
 
-	execFreshness(t, db, `UPDATE cmp_memberships SET active=true
-		WHERE (tenant_id,project_id,principal_id)=('lab','compute','viewer')`)
+	scheduleResponse(t, app, "PUT", memberPath, admin, `"2"`, `{"role":"viewer","active":true}`, 200)
 	afterLast := path + fmt.Sprintf("?after=%d", fixtureSequence+5)
 	connections := make([]*http.Response, 0, 32)
 	for range cap(connections) {
@@ -114,7 +122,7 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 等待取消传播并确认连接额度可以重新使用。
+	// Wait for cancellation to propagate and confirm the connection quota can be reused.
 	wait := time.Now().Add(2 * time.Second)
 	for {
 		req, err := http.NewRequestWithContext(t.Context(), "HEAD", server.URL+afterLast, nil)

@@ -113,7 +113,7 @@ func testPublicCloudDatabaseRename(t *testing.T, f *databaseRenameFixture) {
 		return waitFixturePower(t, db, store, scope, databaseRenameActor, op.ID, state, true)
 	}
 
-	body := payload("original_name", "Renamed_数据库")
+	body := payload("original_name", "Renamed_Database")
 	submit("other", "wrong-project", `"1"`, body, http.StatusForbidden)
 	submit("project", "wrong-revision", `"2"`, body, http.StatusPreconditionFailed)
 	submit("project", "wrong-name", `"1"`, payload("expired", "Next_name"), http.StatusPreconditionFailed)
@@ -166,7 +166,7 @@ func testPublicCloudDatabaseRename(t *testing.T, f *databaseRenameFixture) {
 	first = wait(first, "succeeded")
 	if first.ProviderRequestID != fixtureDatabaseReceipt || first.DatabaseRenameIntent == nil ||
 		first.DatabaseRenameIntent.Product != f.product || first.DatabaseRenameIntent.CurrentName != "original_name" ||
-		first.DatabaseRenameIntent.Name != "Renamed_数据库" || first.DatabaseRenameIntent.OwnershipRevision != 1 {
+		first.DatabaseRenameIntent.Name != "Renamed_Database" || first.DatabaseRenameIntent.OwnershipRevision != 1 {
 		t.Fatalf("wrong intent or receipt: %+v", first)
 	}
 	if _, _, err := assets.ScanPage(ctx, claimed, staleAssetDiscovery{item: provider.Object{ID: f.id, Name: "original_name"}}); !errors.Is(err, inventory.ErrStale) {
@@ -178,7 +178,7 @@ func testPublicCloudDatabaseRename(t *testing.T, f *databaseRenameFixture) {
 	if f.product == provider.HuaweiRDS {
 		publishDatabaseRenameTicketPolicy(t, db, store, scope)
 	}
-	second := submit("project", "lost-reply", `"1"`, payload("Renamed_数据库", "Recovered_name"), http.StatusAccepted)
+	second := submit("project", "lost-reply", `"1"`, payload("Renamed_Database", "Recovered_name"), http.StatusAccepted)
 	if f.product == provider.HuaweiRDS {
 		confirmDatabaseRenameTicket(t, store, scope, second)
 	}

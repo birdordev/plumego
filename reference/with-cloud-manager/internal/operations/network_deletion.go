@@ -188,7 +188,7 @@ func resolveNetworkDeletion(ctx context.Context, tx *sql.Tx, actor identity.Scop
 		}
 	}
 	if parentID != "" {
-		// 父 VPC 在子资源之前取得行锁。
+		// The parent VPC takes its row lock before the child resource.
 		resolveParent := inventory.ResolveNetworkObservation
 		if beforeWrite {
 			resolveParent = inventory.ResolveNetworkMutation

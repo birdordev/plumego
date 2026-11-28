@@ -278,7 +278,7 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	}
 
 	if f.vendor == provider.AlibabaECS {
-		// 模拟记录在云端删除后再次创建，验证有回执时可直接确认。
+		// Simulate the record being deleted in the cloud and recreated, verifying it can be confirmed directly when a receipt exists.
 		f.created.Store(nil)
 		if err := refresh(); err != nil {
 			t.Fatal(err)

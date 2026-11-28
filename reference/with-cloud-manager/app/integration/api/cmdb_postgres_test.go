@@ -49,11 +49,11 @@ func seedCMDBSource(t *testing.T, db *sql.DB) {
 		 ('tenant','account','ap-guangzhou','network',1,now()),
 		 ('outside','account','ap-guangzhou','instance',1,now());
 		INSERT INTO cmp_inventory_objects (scope_id,external_id,name,status,seen_generation,links,public_addresses)
-		SELECT scope_id,'i-one','原云主机','running',1,'[{"kind":"network","id":"vpc-one","relation":"in_network"}]','["192.0.2.99"]'
+		SELECT scope_id,'i-one','original cloud host','running',1,'[{"kind":"network","id":"vpc-one","relation":"in_network"}]','["192.0.2.99"]'
 		FROM cmp_inventory_scopes WHERE tenant_id='tenant' AND kind='instance';
 		INSERT INTO cmp_inventory_objects (scope_id,external_id,name,status,seen_generation)
-		SELECT scope_id,'vpc-one','共享项目网络','available',1 FROM cmp_inventory_scopes WHERE kind='network'
-		UNION ALL SELECT scope_id,'i-one','外租户云主机','running',1 FROM cmp_inventory_scopes WHERE tenant_id='outside';
+		SELECT scope_id,'vpc-one','shared project network','available',1 FROM cmp_inventory_scopes WHERE kind='network'
+		UNION ALL SELECT scope_id,'i-one','external tenant cloud host','running',1 FROM cmp_inventory_scopes WHERE tenant_id='outside';
 		INSERT INTO cmp_asset_ownership (tenant_id,scope_id,external_id,project_id,revision)
 		SELECT tenant_id,scope_id,'vpc-one','shared',2 FROM cmp_inventory_scopes WHERE kind='network';`)
 	digest := sha256.Sum256([]byte(cmdbFixtureToken))
@@ -131,7 +131,7 @@ func TestAcceptanceCMDBProjectMirror(t *testing.T) {
 	if first.Count != 1 || shared.Count != 2 || first.Upserted != 1 || first.Removed != 0 {
 		t.Fatalf("unexpected scoped snapshots: %+v %+v", first, shared)
 	}
-	if asset := readAsset("home", "i-one"); len(asset.Links) != 0 || asset.Name != "原云主机" {
+	if asset := readAsset("home", "i-one"); len(asset.Links) != 0 || asset.Name != "original cloud host" {
 		t.Fatalf("project saw unowned topology or tenant data: %+v", asset)
 	}
 	if asset := readAsset("shared", "i-one"); len(asset.Links) != 1 || asset.Links[0].ID != "vpc-one" {
@@ -241,10 +241,10 @@ func TestAcceptanceCMDBProjectMirror(t *testing.T) {
 	case <-t.Context().Done():
 		t.Fatal("old snapshot request timed out")
 	}
-	cmdbExec(t, source, "UPDATE cmp_inventory_objects SET name='更新网络' WHERE external_id='vpc-one'")
+	cmdbExec(t, source, "UPDATE cmp_inventory_objects SET name='updated network' WHERE external_id='vpc-one'")
 	latest := syncProject("home")
 	close(release)
-	if err := <-oldErr; !errors.Is(err, cmdb.ErrStaleSnapshot) || readAsset("home", "vpc-one").Name != "更新网络" {
+	if err := <-oldErr; !errors.Is(err, cmdb.ErrStaleSnapshot) || readAsset("home", "vpc-one").Name != "updated network" {
 		t.Fatalf("older import overwrote newer publication: %v", err)
 	}
 	replayOld := cmdbFixtureTransport(func(*http.Request) (*http.Response, error) {
@@ -283,7 +283,7 @@ func TestAcceptanceCMDBConsistentPages(t *testing.T) {
 	db := dbtest.Open(t)
 	seedCMDBSource(t, db)
 	cmdbExec(t, db, `INSERT INTO cmp_inventory_objects (scope_id,external_id,name,status,seen_generation)
-		SELECT scope_id,'i-page-'||lpad(n::text,4,'0'),'原始页','running',1
+		SELECT scope_id,'i-page-'||lpad(n::text,4,'0'),'original page','running',1
 		FROM cmp_inventory_scopes CROSS JOIN generate_series(1,300) AS numbers(n)
 		WHERE tenant_id='tenant' AND kind='instance';`)
 	store := inventory.NewStore(db)
@@ -293,9 +293,9 @@ func TestAcceptanceCMDBConsistentPages(t *testing.T) {
 	err := store.StreamCMDB(t.Context(), cmdbFixtureToken, scope, markCapture, func(asset inventory.CMDBAsset) error {
 		seen++
 		if seen == 256 {
-			cmdbExec(t, db, "UPDATE cmp_inventory_objects SET name='盘点后改名' WHERE external_id='i-page-0300'")
+			cmdbExec(t, db, "UPDATE cmp_inventory_objects SET name='renamed after inventory' WHERE external_id='i-page-0300'")
 		}
-		if asset.ID == "i-page-0300" && asset.Name != "原始页" {
+		if asset.ID == "i-page-0300" && asset.Name != "original page" {
 			t.Errorf("cursor crossed a source snapshot boundary: %+v", asset)
 		}
 		return nil

@@ -111,7 +111,7 @@ func validReceiptLabel(value string) bool {
 	return len(value) <= 512 && utf8.ValidString(value) && strings.IndexFunc(value, unicode.IsControl) < 0
 }
 
-// ReconcileTerminalReceipts 对账已验签并由接收方持久提交的回执，只读查询一个绑定目的地。
+// ReconcileTerminalReceipts reconciles receipts that were signature-verified and durably committed by the receiver, reading only one bound destination.
 func (s Store) ReconcileTerminalReceipts(ctx context.Context, dest Destination, manifest ReceiptManifest) (Reconciliation, error) {
 	if err := manifest.validate(dest); err != nil {
 		return Reconciliation{}, err

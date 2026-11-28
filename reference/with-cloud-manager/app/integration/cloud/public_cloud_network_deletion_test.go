@@ -209,7 +209,7 @@ func testPublicCloudNetworkDeletion(t *testing.T, fixture *networkDeleteFixture)
 
 	op := submit("project", "delete", `"1"`, http.StatusAccepted)
 	if cloud.vendor == provider.TencentCVM && fixture.kind == provider.Network {
-		// 复现上线前账本中已有一条活动 VPC 删除申请。
+		// Reproduce the ledger having an active VPC deletion request before the upgrade.
 		exec(`DROP TRIGGER cmp_network_deletion_reservation ON cmp_instance_operations;
 			DROP FUNCTION cmp_update_network_deletion_reservation();
 			ALTER TABLE cmp_network_deletion_reservations DROP CONSTRAINT cmp_network_deletion_operation_fk;
@@ -333,7 +333,7 @@ func (f *networkDeleteFixture) serveNetwork(t *testing.T, w http.ResponseWriter,
 	}
 }
 
-// 先返回一次空列表，再返回畸形数据，模拟网络删除回执丢失后的证据中断。
+// Return an empty list once, then malformed data, simulating the evidence gap after a lost network deletion receipt.
 func (f *networkDeleteFixture) networkRows(childList bool, row map[string]any) []map[string]any {
 	f.reads.Add(1)
 	if childList {

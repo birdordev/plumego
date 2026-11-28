@@ -5,26 +5,26 @@ import (
 )
 
 func InventoryScheduleOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
-	list := operation("listInventorySchedules", "200", "当前云账号的盘点、对象桶配置及数据库采集计划。数据库计划的 target_id 为实例 ID。对象桶计划的 bucket_batch_rejected 表示最近提交批次中未能更新观测的桶数。", false)
+	list := operation("listInventorySchedules", "200", "Inventory, object-bucket configuration, and database collection schedules for the current cloud account. For database schedules, target_id is the instance ID. For object-bucket schedules, bucket_batch_rejected is the number of buckets whose observations could not be updated in the most recently submitted batch.", false)
 	list.Params = []openapi.Param{
-		{Name: "after", In: "query", Schema: openapi.String, Description: "上一页返回的 next"},
-		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "默认 50，最大 100"},
+		{Name: "after", In: "query", Schema: openapi.String, Description: "next returned by the previous page"},
+		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100"},
 	}
-	list.Responses["400"] = openapi.Response{Description: "分页参数无效"}
-	create := operation("registerInventorySchedule", "201", "为指定资源作用域登记盘点计划", true)
-	update := operation("changeInventorySchedule", "200", "更新盘点间隔、启用状态或立即触发执行", true)
+	list.Responses["400"] = openapi.Response{Description: "invalid pagination parameters"}
+	create := operation("registerInventorySchedule", "201", "Register an inventory schedule for a resource scope", true)
+	update := operation("changeInventorySchedule", "200", "Update the schedule interval, enabled state, or trigger an immediate run", true)
 	for _, op := range []*openapi.Op{&create, &update} {
-		op.Responses["409"] = openapi.Response{Description: "计划已存在，或账号尚不可读"}
+		op.Responses["409"] = openapi.Response{Description: "the schedule already exists, or the account is not yet readable"}
 	}
-	create.Body = scheduleBody("region 和 kind 指定作用域。对象桶配置须使用 global。database-backups 和 database-restore-windows 须提供实例地域和 target_id，目标必须已盘点、当前项目可见且支持对应采集能力。", map[string]openapi.Schema{
+	create.Body = scheduleBody("region and kind define the scope. Object-bucket configurations must use global. database-backups and database-restore-windows require the instance region and target_id; the target must be inventoried, visible to the current project, and support the corresponding collection capability.", map[string]openapi.Schema{
 		"region": openapi.String, "kind": openapi.String, "target_id": openapi.String,
 		"interval_seconds": openapi.Integer, "enabled": {Type: "boolean"},
 	})
-	update.Body = scheduleBody("启用的计划可用 run_now 重新排队。", map[string]openapi.Schema{
+	update.Body = scheduleBody("An enabled schedule can be re-queued with run_now.", map[string]openapi.Schema{
 		"interval_seconds": openapi.Integer, "enabled": {Type: "boolean"}, "run_now": {Type: "boolean"},
 	})
 	update.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}
-	update.Responses["412"] = openapi.Response{Description: "需要当前计划版本"}
+	update.Responses["412"] = openapi.Response{Description: "current schedule version required"}
 	hints["GET "+AccountSchedulesRoute] = list
 	hints["POST "+AccountSchedulesRoute] = create
 	hints["PATCH "+AccountScheduleRoute] = update
@@ -40,17 +40,17 @@ func AccountInventoryOpenAPI(hints map[string]openapi.Op, operation func(string,
 		route, id, description string
 		fields                 map[string]openapi.Schema
 	}{
-		{AccountsRoute, "listCloudAccounts", "当前项目自有的云账号元数据", map[string]openapi.Schema{
+		{AccountsRoute, "listCloudAccounts", "Metadata for cloud accounts owned by the current project", map[string]openapi.Schema{
 			"id": openapi.String, "project": openapi.String, "provider": openapi.String, "mode": openapi.String, "revision": openapi.Integer,
 		}},
-		{AccountGrantsRoute, "listCloudAccountGrants", "当前自有账号的项目共享授权", map[string]openapi.Schema{
+		{AccountGrantsRoute, "listCloudAccountGrants", "Project sharing grants for the accounts owned by the current project", map[string]openapi.Schema{
 			"project": openapi.String, "allow_write": {Type: "boolean"},
 		}},
 	} {
 		op := operation(list.id, "200", list.description, false)
 		op.Params = []openapi.Param{
-			{Name: "after", In: "query", Schema: openapi.String, Description: "同一列表上一页的 next。"},
-			{Name: "limit", In: "query", Schema: openapi.Integer, Description: "默认 50，最大 100。"},
+			{Name: "after", In: "query", Schema: openapi.String, Description: "next from the previous page of the same list."},
+			{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
 		}
 		item := openapi.Schema{Type: "object", Properties: list.fields}
 		response := op.Responses["200"]
@@ -60,20 +60,20 @@ func AccountInventoryOpenAPI(hints map[string]openapi.Op, operation func(string,
 			}}},
 		}}}
 		op.Responses["200"] = response
-		op.Responses["400"] = openapi.Response{Description: "分页参数无效"}
+		op.Responses["400"] = openapi.Response{Description: "invalid pagination parameters"}
 		hints["GET "+list.route] = op
 	}
 }
 
 func AccountRolloutOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
-	read := operation("getAccountOperationRollout", "200", "读取项目自有云账号的操作放量策略和版本", false)
-	replace := operation("replaceAccountOperationRollout", "200", "按地域和动作替换白名单。空数组冻结新的派发。", true)
+	read := operation("getAccountOperationRollout", "200", "Read the operation rollout policy and version for project-owned cloud accounts", false)
+	replace := operation("replaceAccountOperationRollout", "200", "Replace the allowlist by region and action. An empty array freezes new dispatches.", true)
 	replace.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}
-	replace.Responses["409"] = openapi.Response{Description: "账号厂商不支持操作放量策略"}
-	replace.Responses["412"] = openapi.Response{Description: "需要当前策略 ETag"}
+	replace.Responses["409"] = openapi.Response{Description: "the account provider does not support operation rollout policies"}
+	replace.Responses["412"] = openapi.Response{Description: "current policy ETag required"}
 	rule := openapi.Schema{Type: "object",
 		Properties: map[string]openapi.Schema{"region": openapi.String, "action": openapi.String}}
-	replace.Body = &openapi.RequestBody{Required: true, Description: "rules 必填，每条规则包含 region 和 action。", Content: map[string]openapi.MediaType{
+	replace.Body = &openapi.RequestBody{Required: true, Description: "rules is required; each rule contains region and action.", Content: map[string]openapi.MediaType{
 		"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"rules": {Type: "array", Items: &rule},
 		}}},

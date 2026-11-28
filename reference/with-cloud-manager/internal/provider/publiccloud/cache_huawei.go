@@ -72,7 +72,7 @@ func huaweiCacheNext(offset int, count *int, size int) (string, error) {
 	if count == nil || *count < size || *count > maxRegionalInstances || offset+size > maxRegionalInstances {
 		return "", &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	// 厂商未区分满页条数和总量相等的情况，满页时补读边界确认终点。
+	// The vendor does not distinguish a full page count from an equal total, so a full page reads the boundary to confirm the end.
 	end := offset + size
 	if *count == size {
 		if size == regionalInstancePageSize {

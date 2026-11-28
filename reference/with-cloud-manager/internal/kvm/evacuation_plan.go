@@ -116,7 +116,7 @@ func (s Store) ArmEvacuationPlan(ctx context.Context, token string, scope identi
 }
 
 func checkEvacuationPlanOverlap(ctx context.Context, tx *sql.Tx, actor identity.Scope, source Host, generation int64, items []byte) error {
-	// 同一宿主机的预案登记持有源主机行锁，避免同时将一台 VM 编入两个预案。
+	// Registering plans for the same host holds the source host row lock so a VM cannot be enrolled in two plans at once.
 	var overlap bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM cmp_kvm_evacuation_plans AS p

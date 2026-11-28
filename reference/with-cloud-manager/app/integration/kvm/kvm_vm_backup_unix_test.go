@@ -51,7 +51,7 @@ func TestKVMBackupPublication(t *testing.T) {
 				case name == "revoked" && calls == 4:
 					return revoked
 				case name == "rewritten" && calls == 3:
-					// 即使写入方保持长度和修改时间，第二遍读取仍会拒绝内容变化。
+					// Even when the writer preserves length and modification time, the second read still rejects content changes.
 					if err := os.WriteFile(path, make([]byte, len(data)), 0600); err != nil {
 						return err
 					}

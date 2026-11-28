@@ -62,7 +62,7 @@ func exercisePowerQueueRepair(t *testing.T, app http.Handler, db *sql.DB, store 
 	post(operator, body, http.StatusForbidden)
 	scheduleResponse(t, app, http.MethodPost, "/v1/tenants/tenant/projects/foreign/operations/"+op.ID+"/retry-observation",
 		reviewer, "", body, http.StatusForbidden)
-	// 失败发生在修复任务之后，必须撤销整笔修复。
+	// The failure occurs after the repair task, so the whole repair must be rolled back.
 	pitrExec(t, db, `ALTER TABLE cmp_instance_operation_events ADD CONSTRAINT reject_repair_for_test
 		CHECK (status<>'observing') NOT VALID`)
 	_, err := store.RetryCreationObservation(t.Context(), reviewer, scope, op.ID,

@@ -74,7 +74,7 @@ func testPublicCloudSnapshotDeletion(t *testing.T, f *snapshotDeletionFixture) {
 	config := publiccloud.Config{AccountID: f.account, Regions: []string{f.region}}
 	if f.vendor == provider.HuaweiECS {
 		config.ProjectID, config.IAMToken = fixtureHuaweiProject, fixtureHuaweiIAM
-		// 相反的盘点模式验证删除路径由已审批的类别决定。
+		// The opposite inventory mode verifies that the deletion path is decided by the approved class.
 		if f.class == "flash" {
 			config.HuaweiSnapshotAPI = "v5"
 		}

@@ -235,7 +235,7 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 		t.Fatalf("manual success bypassed cloud evidence: %v", err)
 	}
 
-	// 只读续查期间交错一个在变更前开始的快照写回。
+	// Interleave a snapshot write-back that started before the change during a read-only recheck.
 	inv := inventory.NewStore(db)
 	key := inventory.Key{Tenant: "tenant", Account: f.vendor, Region: "global", Kind: provider.DNSZone}
 	writeAccess.Store(false)

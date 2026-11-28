@@ -73,20 +73,20 @@ func kvmInventoryHints(hints map[string]openapi.Op, operation func(string, strin
 		path, id, description string
 		fields                map[string]openapi.Schema
 	}{
-		{kvmProjectHostsRoute, "listProjectKVMHosts", "按站点和宿主机 ID 排序的项目宿主机摘要。", map[string]openapi.Schema{
+		{kvmProjectHostsRoute, "listProjectKVMHosts", "Project host summaries ordered by site and host ID.", map[string]openapi.Schema{
 			"id": openapi.String, "site": openapi.String, "failure_domain": openapi.String, "fence_state": openapi.String,
 			"draining": {Type: "boolean"}, "reported_at": {Type: "string", Format: "date-time"},
 		}},
-		{kvmProjectVMsRoute, "listProjectKVMVMs", "按站点和虚拟机 UUID 排序的项目虚拟机摘要，包含当前放置和状态。", map[string]openapi.Schema{
+		{kvmProjectVMsRoute, "listProjectKVMVMs", "Project virtual machine summaries ordered by site and VM UUID, including current placement and state.", map[string]openapi.Schema{
 			"id": {Type: "string", Format: "uuid"}, "site": openapi.String, "host": openapi.String,
 			"state": openapi.String, "ipv4": {Type: "string", Format: "ipv4"},
 		}},
 	} {
-		op := operation(item.id, "200", item.description+"有更多记录时返回 next。", false)
+		op := operation(item.id, "200", item.description+" Returns next when more records follow.", false)
 		op.Params = []openapi.Param{
-			{Name: "site", In: "query", Schema: openapi.String, Description: "仅查询此站点。缺省查询整个项目。"},
-			{Name: "after", In: "query", Schema: openapi.String, Description: "同一列表上一页返回的 next。"},
-			{Name: "limit", In: "query", Schema: openapi.Integer, Description: "默认 50，最大 100。"},
+			{Name: "site", In: "query", Schema: openapi.String, Description: "Query only this site. Defaults to the whole project."},
+			{Name: "after", In: "query", Schema: openapi.String, Description: "The next returned by the previous page of the same list."},
+			{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
 		}
 		entry := openapi.Schema{Type: "object", Properties: item.fields}
 		page := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
@@ -97,7 +97,7 @@ func kvmInventoryHints(hints map[string]openapi.Op, operation func(string, strin
 			"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{"data": page}}},
 		}
 		op.Responses["200"] = response
-		op.Responses["400"] = openapi.Response{Description: "分页参数或站点标识无效。"}
+		op.Responses["400"] = openapi.Response{Description: "Invalid pagination parameters or site identifier."}
 		hints["GET "+item.path] = op
 	}
 }

@@ -11,7 +11,7 @@ import (
 
 const onlineMigrationLockID = migrationLockID + 1
 
-// ApplyOnline 在固定会话持有迁移锁，执行可安全续跑的事务外变更。
+// ApplyOnline holds the migration lock on a pinned session and applies out-of-transaction changes that can safely resume.
 func ApplyOnline(ctx context.Context, db *sql.DB, version string, apply func(context.Context, *sql.Conn) error) (retErr error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -23,7 +23,7 @@ func ApplyOnline(ctx context.Context, db *sql.DB, version string, apply func(con
 		}
 	}()
 	if err := lockOnlineMigration(ctx, conn); err != nil {
-		// 锁回执可能丢失，关闭数据库会话以释放可能已持有的锁。
+		// The lock receipt may have been lost; close the database session to release any lock it may hold.
 		discardMigrationConnection(conn)
 		return err
 	}
@@ -54,7 +54,7 @@ func lockOnlineMigration(ctx context.Context, conn *sql.Conn) error {
 		if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", onlineMigrationLockID).Scan(&locked); err != nil || locked {
 			return err
 		}
-		// 等待方的每次尝试都结束当前语句，避免持有并发建索引正在等待的快照。
+		// Each attempt by the waiter ends the current statement, avoiding holding the snapshot that concurrent index builds are waiting on.
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -76,6 +76,6 @@ func unlockMigrationConnection(ctx context.Context, conn *sql.Conn) error {
 }
 
 func discardMigrationConnection(conn *sql.Conn) {
-	// Raw 以 ErrBadConn 通知连接池销毁会话，已失效的连接无需处理。
+	// Raw uses ErrBadConn to tell the pool to discard the session; a dead connection needs no further handling.
 	_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 }

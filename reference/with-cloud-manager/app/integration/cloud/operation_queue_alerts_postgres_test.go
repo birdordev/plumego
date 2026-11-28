@@ -70,7 +70,7 @@ func TestAcceptanceOperationQueueAlerts(t *testing.T) {
 			t.Fatalf("count active=%d opened=%d resolved=%d error=%v", current, sentOpen, sentResolved, err)
 		}
 	}
-	// 发件箱失败时，检查计划、审计和告警应一起回滚。
+	// When the outbox fails, the check schedule, audit, and alerts must roll back together.
 	pitrExec(t, db, `ALTER TABLE cmp_operation_event_outbox ADD CONSTRAINT reject_queue_alert_for_test
 		CHECK (convert_from(body,'UTF8')::jsonb->>'rule'<>'operation_queue_anomaly') NOT VALID`)
 	if worked, err := store.EvaluateNext(ctx); worked || err == nil {

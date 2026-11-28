@@ -9,7 +9,7 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-// 调用方持有资产行锁后检查忙碌状态。
+// Check the busy state only after the caller holds the asset row lock.
 func NetworkDeletionActive(ctx context.Context, tx *sql.Tx, scopeID int64, id string) (bool, error) {
 	var active bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
@@ -38,7 +38,7 @@ func NetworkParentID(ctx context.Context, tx *sql.Tx, tenant, account, region, i
 	return parent, err
 }
 
-// 同步页会先取得同一父组的共享行锁。
+// The sync page first takes a shared row lock on the same parent group.
 func MarkSecurityGroupRulesDeleted(ctx context.Context, tx *sql.Tx, groupScope int64, id string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE cmp_inventory_objects AS rule SET
 		deletion_confirmed_at=statement_timestamp(),removed_at=COALESCE(rule.removed_at,statement_timestamp())

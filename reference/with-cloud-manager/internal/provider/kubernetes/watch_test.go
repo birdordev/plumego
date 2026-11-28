@@ -81,7 +81,7 @@ func (f *subscriptionFixture) serveWatch(t *testing.T, w http.ResponseWriter, r 
 		send("ADDED", watchFixtureObject("ephemeral", "ephemeral-uid", "3", "work"))
 		send("DELETED", watchFixtureObject("ephemeral", "ephemeral-uid", "4", "work"))
 		send("BOOKMARK", map[string]any{"metadata": map[string]string{"resourceVersion": "opaque+next/5"}})
-		// 模拟收到了完整事件后，连接在下一条消息中途断开。
+		// After the complete events have been delivered, simulate the connection dropping midway through the next message.
 		_, _ = fmt.Fprint(w, `{"type":"ADDED","object":`)
 	case 1:
 		switch version {

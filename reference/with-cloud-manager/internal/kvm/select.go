@@ -21,7 +21,7 @@ func selectHost(ctx context.Context, tx *sql.Tx, actor identity.Scope, site stri
 		if err != nil {
 			return Host{}, err
 		}
-		// 取得宿主机锁后用新的读已提交语句读取预留，纳入等待期间已提交的记录。
+		// After taking the host lock, re-read reservations with a fresh read-committed statement so records committed while waiting are included.
 		after = host.ID
 		if verifiedImage != "" {
 			if err := requireVerifiedHostImage(ctx, tx, actor, host, verifiedImage); err != nil {
@@ -77,7 +77,7 @@ func nextHost(ctx context.Context, tx *sql.Tx, actor identity.Scope, site, after
 }
 
 func fitsCurrentCapacity(ctx context.Context, tx *sql.Tx, actor identity.Scope, host Host, requested Capacity) (bool, error) {
-	// 容量重新分配前持久封存已过期记录，数据库时钟回拨时旧预留也不能恢复。
+	// Persistently retire expired records before reallocating capacity so a database clock rollback cannot revive old reservations.
 	if _, err := tx.ExecContext(ctx, `WITH expired AS (SELECT placement_id FROM cmp_kvm_placements
 		WHERE (tenant_id,project_id,site_id,host_id)=($1,$2,$3,$4)
 		  AND released_at IS NULL AND expired_at IS NULL AND consumed_at IS NULL AND expires_at<=statement_timestamp()
@@ -99,7 +99,7 @@ func fitsCurrentCapacity(ctx context.Context, tx *sql.Tx, actor identity.Scope, 
 		return false, err
 	}
 	if host.SharedStoragePool != "" {
-		// 磁盘配额由共享池统一扣账，宿主机上报的是该挂载的实际可用空间。
+		// Disk quota is charged against the shared pool as a whole; the host reports the actual free space on that mount.
 		used.DiskMiB = 0
 		fresh = fresh && host.Capacity.DiskMiB > 0
 		var migrating Capacity

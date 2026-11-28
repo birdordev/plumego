@@ -124,7 +124,7 @@ func consumeOperationWatch(body io.Reader, cursor *int64, output io.Writer) (boo
 			return false, errInvalidWatchStream
 		}
 		if err != nil {
-			// 断开时保留上次完整写出的游标，未完成的帧由服务端续读。
+			// On disconnect, keep the cursor of the last fully written frame; the server resumes any incomplete frame on the next read.
 			return false, nil
 		}
 		text := strings.TrimRight(string(line), "\r\n")

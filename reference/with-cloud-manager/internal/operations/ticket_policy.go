@@ -108,7 +108,7 @@ func (s Store) PublishTicketPolicy(ctx context.Context, token string, scope iden
 				return err
 			}
 		} else {
-			// 停用版本保留上一个核验主体，便于核对历史。
+			// A deactivated version keeps the previous verifier so history can still be audited.
 			if err := tx.QueryRowContext(ctx, `SELECT verifier_id FROM cmp_change_ticket_policies
 				WHERE (tenant_id,project_id,revision)=($1,$2,$3)`, scope.Tenant, scope.Project, version).Scan(&input.Verifier); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {

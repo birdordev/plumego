@@ -104,7 +104,7 @@ func (snapshot *LoadBalancerBackendSnapshot) normalize(listeners []LoadBalancerL
 		}
 	}
 	slices.SortFunc(snapshot.Checks, compareBackendChecks)
-	// 云端查询范围重叠时，同一项检查可能重复返回。
+	// When cloud query scopes overlap, the same check may be returned more than once.
 	for i := 1; i < len(snapshot.Checks); i++ {
 		a, b := snapshot.Checks[i-1], snapshot.Checks[i]
 		if compareBackendChecks(a, b) == 0 && a.Status != b.Status {

@@ -52,7 +52,7 @@ func TestNeutronSecurityRuleDiscovery(t *testing.T) {
 			case "wrong-marker":
 				next = rules + "?marker=" + ipv6
 			default:
-				// 恢复用本地作用域，忽略厂商链接中附带的旧项目参数。
+				// Resuming uses the local scope and ignores the stale project parameters attached to the vendor link.
 				next = rules + "?project_id=outdated&marker=" + tcp
 			}
 			respond(w, fmt.Sprintf(`{"security_group_rules":[%s],"security_group_rules_links":[{"rel":"next","href":%q}]}`, first, next), t)

@@ -36,7 +36,7 @@ func readKVMCleanupPool(ctx context.Context, probe KVMProbe, name string) (kvmCl
 }
 
 func checkKVMCleanupReferences(ctx context.Context, probe KVMProbe, disk kvm.VM, pool kvmCleanupPool) error {
-	// 清理必须扫描该 VM 自身的持久和生效定义，以及其他域的卷和 backing chain。
+	// Cleanup must scan the VM's own persistent and active definitions, plus the volumes and backing chains of other domains.
 	disk.ID = ""
 	return verifyKVMVolumeExclusive(ctx, probe.Read, disk, filepath.Join(pool.path, disk.Volume))
 }

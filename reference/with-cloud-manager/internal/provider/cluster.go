@@ -11,7 +11,7 @@ const (
 	HuaweiCCE  = "huawei-cce"
 )
 
-// ClusterDetails 保存集群管理面元数据。节点数沿用厂商的计数定义。
+// ClusterDetails holds cluster control-plane metadata. The node count follows the vendor's counting definition.
 type ClusterDetails struct {
 	Product   string `json:"product"`
 	Type      string `json:"cluster_type"`

@@ -61,17 +61,17 @@ func kvmEvacuationInventoryHints(hints map[string]openapi.Op, operation func(str
 		path, id, description string
 		fields                map[string]openapi.Schema
 	}{
-		{kvmEvacuationCandidatesRoute, "listKVMEvacuationCandidates", "管理员读取同源候选虚拟机和隔离快照，mode 为 plan、batch 或 unavailable。", map[string]openapi.Schema{
+		{kvmEvacuationCandidatesRoute, "listKVMEvacuationCandidates", "Admins read candidate VMs from the same source host and fence snapshots; mode is plan, batch, or unavailable.", map[string]openapi.Schema{
 			"vm_id": {Type: "string", Format: "uuid"}, "vm_revision": openapi.Integer, "disk_mib": openapi.Integer,
 			"state": openapi.String, "network": openapi.String, "ipv4": {Type: "string", Format: "ipv4"},
 		}},
-		{kvmEvacuationBatchesRoute, "listKVMEvacuationBatches", "按受理时间倒序读取源宿主机疏散批次。", historyFields},
-		{kvmEvacuationPlansRoute, "listKVMEvacuationPlans", "按登记时间倒序读取源宿主机疏散预案及其状态。", historyFields},
+		{kvmEvacuationBatchesRoute, "listKVMEvacuationBatches", "Evacuation batches for a source host, most recently accepted first.", historyFields},
+		{kvmEvacuationPlansRoute, "listKVMEvacuationPlans", "Evacuation plans for a source host and their status, most recently registered first.", historyFields},
 	} {
 		op := operation(entry.id, "200", entry.description, false)
 		op.Params = []openapi.Param{
-			{Name: "after", In: "query", Schema: openapi.String, Description: "同一列表上一页返回的 next。"},
-			{Name: "limit", In: "query", Schema: openapi.Integer, Description: "默认 50，最大 100。"},
+			{Name: "after", In: "query", Schema: openapi.String, Description: "The next returned by the previous page of the same list."},
+			{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
 		}
 		item := openapi.Schema{Type: "object", Properties: entry.fields}
 		fields := map[string]openapi.Schema{"items": {Type: "array", Items: &item}, "next": openapi.String}
@@ -87,7 +87,7 @@ func kvmEvacuationInventoryHints(hints map[string]openapi.Op, operation func(str
 			}}},
 		}
 		op.Responses["200"] = response
-		op.Responses["400"] = openapi.Response{Description: "分页参数无效。"}
+		op.Responses["400"] = openapi.Response{Description: "Invalid pagination parameters."}
 		hints["GET "+entry.path] = op
 	}
 }

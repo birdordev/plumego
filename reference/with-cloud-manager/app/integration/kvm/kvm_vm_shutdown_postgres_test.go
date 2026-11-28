@@ -23,7 +23,7 @@ func TestAcceptanceKVMVMShutdown(t *testing.T) {
 	poll := fixtureVMHostPath + "/vm-work"
 	job := poll + "/" + vm.ID
 	agent := kvm.AgentIdentity{UUID: fixtureKVMUUID, Generation: 1}
-	// 使用实际代理写入流程创建初始域。
+	// Create the initial domain through the real agent write path.
 	server := httptest.NewTLSServer(second)
 	t.Cleanup(server.Close)
 	base, err := url.Parse(server.URL)
@@ -121,7 +121,7 @@ func TestAcceptanceKVMVMShutdown(t *testing.T) {
 	approveKVMVM(t, second, vm, 200)
 	vm = get()
 
-	// 撤销后恢复权限应产生新代次，旧的申请授权仍然无效。
+	// Revoking and restoring membership advances the agent to a new generation, so the old armed authorization stays invalid.
 	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_memberships SET active=false WHERE principal_id='operator-2'`); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestAcceptanceKVMVMShutdown(t *testing.T) {
 	expectKVM(t, request(fixtureKVMSecondOperator, revision(vm), second), 202, &vm)
 	vm = approveKVMVM(t, first, vm, 200)
 
-	// 宿主机换绑并进入排空后，新代理可执行针对原代次 VM 的关机。
+	// After the host is rebound and enters drain, the new agent may shut down the VM at its original generation.
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "PATCH", fixtureVMHostPath, `"1"`, "",
 		kvm.HostChange{Action: "rebind", Agent: "replacement-agent"}), 200, nil)
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAgent, "POST", poll, "", "", agent), 403, nil)

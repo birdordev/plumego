@@ -96,7 +96,7 @@ func TestAcceptanceKVMIPv4Pool(t *testing.T) {
 	seen := make(map[string]bool)
 	for _, a := range attempts {
 		if a.result.Code == http.StatusServiceUnavailable {
-			// 截止时间内未收到收据时，按原幂等键核对受理结果。
+			// When no receipt arrives within the deadline, re-check the admission result with the original idempotency key.
 			a.result = kvmRequest(t, second, fixtureKVMOperator, "POST", placements, "", a.key, a.input)
 		}
 		if a.result.Code == 409 {

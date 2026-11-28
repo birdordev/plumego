@@ -81,7 +81,7 @@ func (s Store) StreamCMDB(ctx context.Context, token string, scope identity.Scop
 	if err != nil || write == nil {
 		return err
 	}
-	// 读取事务结束后以当前权限复核，拒绝为已撤权的读操作写入完整性尾帧。
+	// After the read transaction ends, re-check with current permissions and refuse to write the completion trailer for a read whose access was revoked.
 	current, err := readCMDBViewer(ctx, s.db, token, scope)
 	if err == nil && current != viewer {
 		return identity.ErrForbidden

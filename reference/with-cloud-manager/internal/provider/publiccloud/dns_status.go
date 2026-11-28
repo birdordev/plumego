@@ -218,7 +218,7 @@ func (c *Client) huaweiDNSRecord(ctx context.Context, zone provider.DNSZoneRef, 
 		provider.DNSName(result.ZoneName, false) != zone.Name {
 		return provider.DNSRecord{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	// v2.1 返回修改或删除前需要核对的线路和资源关联。
+	// v2.1 returns the line and resource associations that must be verified before modification or deletion.
 	if restricted && (result.Default == nil || *result.Default || result.Line != "default_view" ||
 		result.HealthCheckID != "" || result.AliasTarget != nil) {
 		return provider.DNSRecord{}, &provider.Failure{Kind: provider.PreconditionFailed}

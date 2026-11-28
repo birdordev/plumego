@@ -7,37 +7,37 @@ import (
 )
 
 func kvmLiveMigrationHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
-	list := operation("listKVMLiveMigrations", "200", "虚拟机实时迁移记录，最近申请优先。有更多记录时返回 next。", false)
+	list := operation("listKVMLiveMigrations", "200", "Live migration records for a VM, most recent request first. Returns next when more records follow.", false)
 	list.Params = []openapi.Param{
-		{Name: "after", In: "query", Schema: openapi.String, Description: "同一虚拟机上一页返回的 next。"},
-		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "默认 50，最大 100。"},
+		{Name: "after", In: "query", Schema: openapi.String, Description: "The next returned by the previous page for the same VM."},
+		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
 	}
-	list.Responses["400"] = openapi.Response{Description: "分页参数无效"}
+	list.Responses["400"] = openapi.Response{Description: "Invalid pagination parameters"}
 	hints["GET "+kvmLiveMigrationsRoute] = list
-	targets := operation("listKVMLiveMigrationTargets", "200", "管理员查看同站点符合登记配置与容量采样条件的候选宿主机。审批时复核实际可用容量。", false)
+	targets := operation("listKVMLiveMigrationTargets", "200", "Admins view candidate hosts in the same site that meet the registered configuration and capacity sampling criteria. Approval re-checks the actually available capacity.", false)
 	targets.Params = list.Params
 	targets.Responses["400"] = list.Responses["400"]
-	targets.Responses["409"] = openapi.Response{Description: "源虚拟机当前不满足实时迁移条件"}
+	targets.Responses["409"] = openapi.Response{Description: "The source VM currently does not meet the live migration conditions"}
 	hints["GET "+kvmLiveMigrationTargetsRoute] = targets
-	request := operation("requestKVMLiveMigration", "202", "登记同共享池的运行中 VM 迁移请求", true)
+	request := operation("requestKVMLiveMigration", "202", "Register a running VM migration request within the same shared pool", true)
 	request.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}
-	request.Responses["412"] = openapi.Response{Description: "当前 VM 版本已变化"}
+	request.Responses["412"] = openapi.Response{Description: "The current VM revision has changed"}
 	request.Body = transport.ServiceCatalogBody([]string{"migration_id", "target_host"}, false)
 	hints["POST "+kvmLiveMigrationsRoute] = request
-	hints["GET "+kvmLiveMigrationRoute] = operation("getKVMLiveMigration", "200", "读取迁移状态与控制面交接时间", false)
-	review := operation("reviewKVMLiveMigration", "200", "独立审批并预留目标计算资源，派发前可拒绝", true)
+	hints["GET "+kvmLiveMigrationRoute] = operation("getKVMLiveMigration", "200", "Read the migration status and control-plane handoff timestamps", false)
+	review := operation("reviewKVMLiveMigration", "200", "Independently approve and reserve target compute resources; may be rejected before dispatch", true)
 	review.Params = request.Params
 	review.Responses["412"] = request.Responses["412"]
 	review.Body = transport.ServiceCatalogBody([]string{"decision"}, false)
 	hints["POST "+kvmLiveMigrationRoute+"/review"] = review
-	abort := operation("abortFencedKVMLiveMigration", "200", "独立确认两端隔离及目标清理后终止已派发迁移", true)
+	abort := operation("abortFencedKVMLiveMigration", "200", "Terminate a dispatched migration after independently confirming both ends are fenced and target cleanup", true)
 	abort.Params = request.Params
-	abort.Responses["412"] = openapi.Response{Description: "需要当前迁移版本"}
+	abort.Responses["412"] = openapi.Response{Description: "The current migration revision is required"}
 	abort.Body = transport.ServiceCatalogBody([]string{"evidence_sha256"}, false)
 	hints["POST "+kvmLiveMigrationRoute+"/abort"] = abort
-	agent := operation("applyKVMLiveMigrationCommand", "200", "绑定源或目标代理推进同一迁移代次", true)
+	agent := operation("applyKVMLiveMigrationCommand", "200", "The bound source or target agent advances the same migration generation", true)
 	agent.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
-	agent.Responses["412"] = openapi.Response{Description: "代理、宿主机、VM 或迁移版本已变化"}
+	agent.Responses["412"] = openapi.Response{Description: "The agent, host, VM, or migration revision has changed"}
 	agent.Body = transport.ServiceCatalogBody([]string{"uuid", "action", "network_sha256", "source_mac"}, false)
 	properties := agent.Body.Content["application/json"].Schema.Properties
 	properties["generation"], properties["revision"] = openapi.Integer, openapi.Integer

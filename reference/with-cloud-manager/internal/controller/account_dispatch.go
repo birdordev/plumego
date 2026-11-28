@@ -11,14 +11,14 @@ import (
 
 var errDispatchContended = errors.New("inventory dispatch candidate changed or is locked")
 
-// DispatchObservation 记录已提交的普通盘点领取。时间来自同一数据库。
+// DispatchObservation records a committed regular inventory claim. The timestamps come from the same database.
 type DispatchObservation struct {
 	Tenant, Account, Provider, Kind string
 	ScheduleID, Fence               int64
 	DueAt, ClaimedAt                time.Time
 }
 
-// WithDispatchObserver 设置在领取事务提交后同步调用的观察者。
+// WithDispatchObserver sets an observer invoked synchronously after the claim transaction commits.
 func (s Store) WithDispatchObserver(observe func(DispatchObservation)) Store {
 	s.observeDispatch = observe
 	return s
@@ -59,7 +59,7 @@ func (s Store) claimAccountSchedule(ctx context.Context, lease time.Duration) (j
 		if !errors.Is(err, errDispatchContended) {
 			return j, err
 		}
-		// 仅在有到期计划但领取冲突时短暂重试，避免同一租户有余量时等待下一轮轮询。
+		// Retry briefly only when a due schedule contends for the claim, avoiding a wait for the next poll while the same tenant still has capacity.
 		select {
 		case <-ctx.Done():
 			return job{}, ctx.Err()
@@ -105,7 +105,7 @@ func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job
 			return err
 		}
 
-		// 取得租户与账号锁后，在新快照复核领取轮次、账号租约和冷却窗口。
+		// After taking the tenant and account locks, re-verify the claim turn, account lease, and cooldown window against the new snapshot.
 		err = tx.QueryRowContext(ctx, `
 			WITH leased AS (
 				INSERT INTO cmp_inventory_account_dispatch AS d

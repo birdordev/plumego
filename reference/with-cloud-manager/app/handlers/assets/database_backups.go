@@ -47,20 +47,20 @@ func databaseBackupsQuery(r *http.Request) (inventory.DatabaseBackupQuery, error
 }
 
 func DatabaseBackupsOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
-	return openapi.Op{OperationID: "getDatabaseBackups", Security: auth, Summary: "读取已盘点托管数据库的备份元数据快照",
+	return openapi.Op{OperationID: "getDatabaseBackups", Security: auth, Summary: "Read the backup metadata snapshot for inventoried managed databases",
 		Params: []openapi.Param{
 			{Name: "account", In: "query", Required: true, Schema: openapi.String},
 			{Name: "region", In: "query", Required: true, Schema: openapi.String},
-			{Name: "offset", In: "query", Schema: openapi.Integer, Description: "使用上一页的 next_offset"},
-			{Name: "limit", In: "query", Schema: openapi.Integer, Description: "默认 50，最多 100"},
-			{Name: "observed_at", In: "query", Schema: openapi.Schema{Type: "string", Format: "date-time"}, Description: "续页使用上一页的观测时间"},
+			{Name: "offset", In: "query", Schema: openapi.Integer, Description: "use the next_offset from the previous page"},
+			{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100"},
+			{Name: "observed_at", In: "query", Schema: openapi.Schema{Type: "string", Format: "date-time"}, Description: "use the observed_at from the previous page to continue"},
 		}, Responses: map[string]openapi.Response{
-			"200": {Description: "备份 ID、类型、模式、状态、时间和可选字节数。包含快照采集及查询窗口。"},
-			"400": {Description: "作用域、分页或观测时间无效"},
-			"401": {Description: "凭据无效"},
-			"403": {Description: "项目授权无效"},
-			"404": {Description: "资产不可见或没有当前凭据的快照"},
-			"409": {Description: "观测快照已变化，须从首页重新查询"},
-			"503": {Description: "盘点存储不可用"},
+			"200": {Description: "Backup ID, type, mode, status, time, and optional byte size. Includes the snapshot collection and query windows."},
+			"400": {Description: "invalid scope, pagination, or observation time"},
+			"401": {Description: "invalid credentials"},
+			"403": {Description: "invalid project authorization"},
+			"404": {Description: "asset not visible or no snapshot for the current credentials"},
+			"409": {Description: "observation snapshot changed; re-query from the first page"},
+			"503": {Description: "inventory storage unavailable"},
 		}}
 }

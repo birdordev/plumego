@@ -82,7 +82,7 @@ func RunKVMDHCP(ctx context.Context, api KVMVMAPI, target KVMDHCPTarget, output 
 			}
 			return nil
 		}
-		// 每次出站调用都查验当前代理身份。外部效果由随后的只读观测确认。
+		// Each outbound call re-verifies the current agent identity; external effects are confirmed by a subsequent read-only observation.
 		attempted, writeErr, err := plan.apply(ctx, target.Uuid, authorize, write)
 		if err != nil {
 			return err

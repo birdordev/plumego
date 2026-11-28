@@ -8,7 +8,7 @@ CREATE TABLE cmp_power_observation_authority (
         REFERENCES cmp_instance_observation_retries (operation_id,reviewer_id,evidence_ref)
 );
 
--- 迁移前的活动修复仅在最新审批唯一时回填。
+-- Backfill active repairs that predate the migration only when the latest approval is unique.
 WITH latest AS (
     SELECT r.operation_id,r.reviewer_id,r.evidence_ref,
         rank() OVER (PARTITION BY r.operation_id ORDER BY r.created_at DESC) AS position,

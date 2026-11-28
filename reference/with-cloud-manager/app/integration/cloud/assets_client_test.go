@@ -36,7 +36,7 @@ func TestAssetClientRejectsInvalidOptions(t *testing.T) {
 }
 
 func TestAssetClientHTTPSContract(t *testing.T) {
-	const query = "异常 + 磁盘*&x"
+	const query = "anomaly + disk*&x"
 	const token = "fixture-asset-cli-credential-token"
 	payload := inventory.Topology{Next: "page-2"}
 	for i := range 30 {

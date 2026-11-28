@@ -30,7 +30,7 @@ func TencentDatabaseProduct(id string) string {
 	}
 }
 
-// DatabaseDetails 是托管数据库的盘点投影。连接信息不属于资产库存。
+// DatabaseDetails is the inventory projection of a managed database. Connection information is not part of the asset inventory.
 type DatabaseDetails struct {
 	Product string `json:"product"`
 	Engine  string `json:"engine"`

@@ -14,7 +14,7 @@ import (
 
 const parallelWorkloadWatches = 8
 
-// ObservationBinding 将续读限定于同一端点、集群锚点、信任根和命名空间集合。
+// ObservationBinding restricts resume to the same endpoint, cluster anchor, trust root, and namespace set.
 func (c *Client) ObservationBinding() [32]byte {
 	namespaces := slices.Clone(c.config.Namespaces)
 	slices.Sort(namespaces)

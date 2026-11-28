@@ -2,7 +2,7 @@ package kubernetes
 
 import "encoding/json"
 
-// Job 返回数量，CronJob 返回正在运行的 Job 引用。
+// Job yields a count; CronJob yields references to the running Jobs.
 type activeCount struct {
 	number     *int
 	references *int

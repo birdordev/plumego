@@ -23,7 +23,7 @@ func connectWorkloadScaler(ctx context.Context, binding identity.CloudAccountBin
 	if binding.Provider != provider.TencentCVM && binding.Provider != provider.AlibabaECS && binding.Provider != provider.HuaweiECS {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
-	// 只读续查可以在账号冻结写入后继续执行，发送前的事务另行核对账号模式。
+	// Read-only follow-up queries may continue after the account's write access is frozen; the pre-send transaction separately rechecks the account mode.
 	if binding.RemoteIdentity == "" || binding.CredentialRef == "" {
 		return nil, identity.ErrForbidden
 	}

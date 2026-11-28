@@ -109,7 +109,7 @@ func TestAcceptancePowerObservationAuthority(t *testing.T) {
 	step(observer)
 	status(start.ID, "succeeded", "desired_state_observed")
 	approve(reviewer, reboot.ID, "case/first-review", true)
-	// 旧版本迁移仅有证据历史，回填当前绑定。较晚的历史行随后不得替代该绑定。
+	// The older migration only has evidence history, so backfill the current binding. A later historical row must not replace that binding afterward.
 	exec(`DROP TABLE cmp_power_observation_authority;
 		DELETE FROM cmp_migrations WHERE version='0155_power_observation_authority'`)
 	if err := Migrate(ctx, db); err != nil {

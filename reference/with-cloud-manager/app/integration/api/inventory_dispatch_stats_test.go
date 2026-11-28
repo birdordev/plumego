@@ -29,7 +29,7 @@ func TestAcceptanceInventoryDispatchStats(t *testing.T) {
 		fixture.DueAt = fixture.ClaimedAt.Add(-time.Duration(i) * time.Millisecond)
 		logger(fixture)
 	}
-	// 另一副本重复采集窗口首条，日志时间不同也应只计一次。
+	// A second replica re-delivers the first observation of the window; even though the log time differs, it must still be counted only once.
 	logger(fixture)
 	fixture.ScheduleID--
 	fixture.Tenant, fixture.Provider = "quiet", provider.AlibabaECS

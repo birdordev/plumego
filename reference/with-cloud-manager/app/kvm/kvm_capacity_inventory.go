@@ -40,7 +40,7 @@ func (probe KVMProbe) CapacityDomains(ctx context.Context, host kvm.Host, lookup
 		}
 	}
 
-	// 只在同一次采样前后的本地域集合一致时上报非零容量。
+	// Report non-zero capacity only when the local domain set is identical before and after the same sampling pass.
 	final, err := localKVMUUIDs(ctx, probe.Read)
 	if err != nil || ctx.Err() != nil {
 		return nil, false

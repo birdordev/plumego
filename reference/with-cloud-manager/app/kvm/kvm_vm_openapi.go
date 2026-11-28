@@ -8,72 +8,72 @@ import (
 
 func kvmVMHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
 	kvmLiveMigrationHints(hints, operation)
-	submit := operation("submitKVMVM", "202", "固定预留和启动卷的待审批虚拟机任务", true)
+	submit := operation("submitKVMVM", "202", "Pending-review VM task pinning a reservation and boot volume", true)
 	submit.Body = transport.ServiceCatalogBody([]string{"placement_id", "boot_volume", "image_id"}, false)
-	submit.Body.Description = "绑定已预置的独占 boot_volume 或已登记的 image_id，两者择一。"
-	review := operation("reviewKVMVM", "200", "独立审批后的虚拟机任务", true)
+	submit.Body.Description = "Bind a pre-provisioned exclusive boot_volume or a registered image_id, exactly one of the two."
+	review := operation("reviewKVMVM", "200", "The VM task after independent review", true)
 	review.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}
-	review.Responses["412"] = openapi.Response{Description: "需要当前虚拟机任务版本"}
+	review.Responses["412"] = openapi.Response{Description: "The current VM task revision is required"}
 	review.Body = transport.ServiceCatalogBody([]string{"decision"}, false)
-	shutdown := operation("requestKVMVMShutdown", "202", "已持久受理的待审批 ACPI 关机申请", true)
+	shutdown := operation("requestKVMVMShutdown", "202", "A persistently accepted ACPI shutdown request pending review", true)
 	shutdown.Params = review.Params
 	shutdown.Responses["412"] = review.Responses["412"]
-	shutdown.Responses["409"] = openapi.Response{Description: "虚拟机状态不允许提交关机"}
+	shutdown.Responses["409"] = openapi.Response{Description: "The VM state does not allow submitting a shutdown"}
 	hints["POST "+kvmVMShutdownRoute] = shutdown
-	retirement := operation("requestKVMVMRetirement", "202", "已持久受理的待审批退役申请", true)
+	retirement := operation("requestKVMVMRetirement", "202", "A persistently accepted retirement request pending review", true)
 	retirement.Params = review.Params
 	retirement.Responses["412"] = review.Responses["412"]
-	retirement.Responses["409"] = openapi.Response{Description: "虚拟机尚未处于已确认关机状态"}
+	retirement.Responses["409"] = openapi.Response{Description: "The VM is not yet in a confirmed shutdown state"}
 	hints["POST "+kvmVMRetirementRoute] = retirement
 	hints["POST "+kvmVMsRoute] = submit
-	hints["GET "+kvmVMRoute] = operation("getKVMVM", "200", "项目虚拟机的任务状态和观测", false)
+	hints["GET "+kvmVMRoute] = operation("getKVMVM", "200", "The project VM's task state and observation", false)
 	hints["POST "+kvmVMRoute+"/review"] = review
-	fenced := operation("requestKVMFencedVMRecovery", "202", "记录隔离宿主机上的未决虚拟机现场观测", true)
+	fenced := operation("requestKVMFencedVMRecovery", "202", "Record an outstanding on-site observation for a VM on a fenced host", true)
 	fenced.Params = review.Params
-	fenced.Responses["412"] = openapi.Response{Description: "需要当前虚拟机版本和隔离代次"}
+	fenced.Responses["412"] = openapi.Response{Description: "The current VM revision and fence generation are required"}
 	fenced.Body = transport.ServiceCatalogBody([]string{"recovery_id", "host_uuid", "observed", "evidence_sha256", "second_evidence_sha256"}, false)
 	fenced.Body.Content["application/json"].Schema.Properties["fence_generation"] = openapi.Integer
-	fenced.Body.Description = "提交恢复 ID、宿主机 UUID、隔离代次、观测和证据摘要。缺失观测另需独立的第二份证据摘要。"
+	fenced.Body.Description = "Submit the recovery ID, host UUID, fence generation, observation, and evidence digest. A missing observation requires a separate second evidence digest."
 	hints["POST "+kvmFencedVMRecoveryRoute] = fenced
-	hints["GET "+kvmFencedVMRecoveryRoute] = operation("getKVMFencedVMRecovery", "200", "本虚拟机最新恢复证据与审批结果", false)
-	fenceReview := operation("reviewKVMFencedVMRecovery", "200", "批准时原子提交虚拟机观测和恢复决定", true)
+	hints["GET "+kvmFencedVMRecoveryRoute] = operation("getKVMFencedVMRecovery", "200", "The VM's latest recovery evidence and review result", false)
+	fenceReview := operation("reviewKVMFencedVMRecovery", "200", "On approval, atomically commit the VM observation and recovery decision", true)
 	fenceReview.Params = review.Params
 	fenceReview.Responses["412"] = fenced.Responses["412"]
 	fenceReview.Body = transport.ServiceCatalogBody([]string{"recovery_id", "decision"}, false)
 	hints["POST "+kvmFencedVMRecoveryRoute+"/review"] = fenceReview
-	migration := operation("requestKVMColdMigration", "202", "固定源虚拟机版本、目标预留和 raw 备份的冷迁移申请", true)
+	migration := operation("requestKVMColdMigration", "202", "Cold migration request pinning the source VM revision, target reservation, and raw backup", true)
 	migration.Params = review.Params
 	migration.Responses["412"] = review.Responses["412"]
-	migration.Responses["409"] = openapi.Response{Description: "源域缺失条件、备份或目标预留不满足冷迁移要求"}
+	migration.Responses["409"] = openapi.Response{Description: "The source domain lacks conditions, or the backup or target reservation does not meet cold migration requirements"}
 	migration.Body = transport.ServiceCatalogBody([]string{"migration_id", "target_placement_id", "image_id", "evidence_sha256"}, false)
 	migration.Body.Content["application/json"].Schema.Properties["source_fence_generation"] = openapi.Integer
 	migration.Body.Content["application/json"].Schema.Properties["require_verified_backup"] = openapi.Schema{Type: "boolean"}
-	migration.Body.Description = "故障疏散需提供独立确认的源隔离代次。省略 target_placement_id 时，服务自动在其他故障域预留同规格容量。"
+	migration.Body.Description = "Fault evacuation requires an independently confirmed source fence generation. When target_placement_id is omitted, the service automatically reserves matching capacity in another failure domain."
 	hints["POST "+kvmColdMigrationRoute] = migration
-	hints["GET "+kvmColdMigrationRoute] = operation("getKVMColdMigration", "200", "本虚拟机最新冷迁移申请及审批结果", false)
-	hints["GET "+kvmColdMigrationReceiptRoute] = operation("getKVMColdMigrationReceipt", "200", "按迁移 ID 读取申请、审批及源端清理回执", false)
-	hints["GET "+kvmColdMigrationEligibilityRoute] = operation("getKVMColdMigrationEligibility", "200", "读取 VM 当前来源资格和已确认隔离代次", false)
-	history := operation("listKVMColdMigrations", "200", "按申请时间倒序分页读取虚拟机的冷迁移和疏散历史", false)
+	hints["GET "+kvmColdMigrationRoute] = operation("getKVMColdMigration", "200", "The VM's latest cold migration request and review result", false)
+	hints["GET "+kvmColdMigrationReceiptRoute] = operation("getKVMColdMigrationReceipt", "200", "Read the request, review, and source-side cleanup receipt by migration ID", false)
+	hints["GET "+kvmColdMigrationEligibilityRoute] = operation("getKVMColdMigrationEligibility", "200", "Read the VM's current source eligibility and confirmed fence generation", false)
+	history := operation("listKVMColdMigrations", "200", "Page through the VM's cold migration and evacuation history, most recent request first", false)
 	history.Params = []openapi.Param{{Name: "after", In: "query", Schema: openapi.String}, {Name: "limit", In: "query", Schema: openapi.Integer}}
-	history.Responses["400"] = openapi.Response{Description: "分页参数无效"}
+	history.Responses["400"] = openapi.Response{Description: "Invalid pagination parameters"}
 	hints["GET "+kvmColdMigrationsRoute] = history
-	migrationReview := operation("reviewKVMColdMigration", "200", "独立审批。同事务切换放置和受理目标宿主机工作。", true)
+	migrationReview := operation("reviewKVMColdMigration", "200", "Independent review. Switches the placement and accepts the target host job in the same transaction.", true)
 	migrationReview.Params = review.Params
-	migrationReview.Responses["412"] = openapi.Response{Description: "需要原虚拟机版本和目标宿主机代次"}
+	migrationReview.Responses["412"] = openapi.Response{Description: "The original VM revision and target host generation are required"}
 	migrationReview.Responses["409"] = migration.Responses["409"]
 	migrationReview.Body = transport.ServiceCatalogBody([]string{"migration_id", "decision"}, false)
 	hints["POST "+kvmColdMigrationRoute+"/review"] = migrationReview
 
 	for _, item := range []struct{ method, path, id, description string }{
-		{"POST", kvmVMPollRoute, "pollKVMVM", "宿主机代理领取一个任务描述。返回空对象表示没有任务。"},
-		{"POST", kvmVMJobRoute + "/arm", "armKVMVM", "登记下一项宿主机写入，仅允许一次。"},
-		{"POST", kvmVMBackupRoute, "authorizeKVMVMBackup", "绑定代理核对同一虚拟机版本及已保留启动卷，供本机冷备份。"},
-		{"POST", kvmVMImageStageRoute, "authorizeKVMImageStage", "复核准备镜像时的代理代次、当前版本和独立审批。"},
-		{"PUT", kvmVMJobRoute + "/observation", "observeKVMVM", "报告同一持久域的只读观测，缺失或不符继续保留预留。"},
+		{"POST", kvmVMPollRoute, "pollKVMVM", "The host agent claims one work description. An empty object means there is no work."},
+		{"POST", kvmVMJobRoute + "/arm", "armKVMVM", "Register the next host write, allowed only once."},
+		{"POST", kvmVMBackupRoute, "authorizeKVMVMBackup", "The bound agent verifies the same VM revision and the retained boot volume for a local cold backup."},
+		{"POST", kvmVMImageStageRoute, "authorizeKVMImageStage", "Re-check the agent generation, current revision, and independent review when staging the image."},
+		{"PUT", kvmVMJobRoute + "/observation", "observeKVMVM", "Report a read-only observation of the same persistent domain; a missing or mismatched domain keeps the reservation held."},
 	} {
 		op := operation(item.id, "200", item.description, true)
 		op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
-		op.Responses["412"] = openapi.Response{Description: "宿主机代次或虚拟机任务版本已变化"}
+		op.Responses["412"] = openapi.Response{Description: "The host generation or VM task revision has changed"}
 		fields := map[string]openapi.Schema{"uuid": openapi.String, "generation": openapi.Integer}
 		if item.path != kvmVMPollRoute {
 			fields["revision"] = openapi.Integer

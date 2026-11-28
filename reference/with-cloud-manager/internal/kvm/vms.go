@@ -110,7 +110,7 @@ func (s Store) SubmitVM(ctx context.Context, token string, scope identity.Scope,
 		if err != nil {
 			return err
 		}
-		// 所有绑定依次锁宿主机与预留，防止到期回收和提交同时成功。
+		// All bindings lock the host and reservation in the same order so expiry reclamation and submission cannot both succeed.
 		var image, volume string
 		p, err := scanPlacement(tx.QueryRowContext(ctx, "SELECT "+placementColumns+`,COALESCE(image_id,''),boot_volume
 			FROM cmp_kvm_placements WHERE placement_id=$1 FOR UPDATE`, input.Placement), &image, &volume)

@@ -86,7 +86,7 @@ func (p clusterParent) lock(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-// 只在事务外读取集群，在发布时重新校验父集群和凭据代次。
+// Read the cluster outside the transaction and re-verify the parent cluster and credential revision at publish time.
 func prepareClusterSnapshot[T any](ctx context.Context, s Store, key Key, id string, revision int64, source clusterSnapshotSource,
 	read func(context.Context, provider.Scope, string) ([]T, error), normalize func([]T) error,
 ) (func(context.Context, *sql.Tx) error, error) {

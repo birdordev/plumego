@@ -73,7 +73,7 @@ func publishSnapshot(ctx context.Context, tx *sql.Tx, key MirrorKey, receipt *Re
 	if err != nil {
 		return err
 	}
-	// 仅更新内容有差异的行，完整快照中的缺项才会从镜像移除。
+	// Only rows whose content differs are updated; missing entries in the full snapshot are removed from the mirror.
 	updated, err := tx.ExecContext(ctx, `INSERT INTO cmp_cmdb_assets AS mirrored
 		(source_url,tenant_id,project_id,account_id,region,kind,asset_id,asset)
 		SELECT $1,$2,$3,stage.account_id,stage.region,stage.kind,stage.asset_id,stage.asset

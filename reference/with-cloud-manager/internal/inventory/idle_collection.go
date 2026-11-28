@@ -35,7 +35,7 @@ func (s Store) PrepareIdleAnalysis(ctx context.Context, key Key, id, reference s
 	}
 	target, err := readIdleTarget(ctx, s.db, key, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		// 暂无可用盘点证据。保留计划，等待下一轮完整盘点。
+		// No usable inventory evidence yet. Keep the plan and wait for the next full inventory pass.
 		return nil, nil
 	}
 	if err != nil {

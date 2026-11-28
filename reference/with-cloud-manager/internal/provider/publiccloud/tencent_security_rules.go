@@ -81,7 +81,7 @@ func tencentRule(group, direction string, row tencentPolicy, duplicates map[stri
 	if err != nil {
 		return provider.Object{}, err
 	}
-	// 规则没有厂商稳定 ID。用匹配条件、动作及描述区分规则，避免排序改变资产 ID。
+	// Rules have no vendor-stable ID; matching conditions, the action, and the description distinguish them so ordering cannot change an asset ID.
 	fingerprint := sha([]byte(group + ":" + direction + ":" + string(key)))
 	duplicates[fingerprint]++
 	id := "tc-sgr-" + fingerprint + "-" + strconv.Itoa(duplicates[fingerprint])

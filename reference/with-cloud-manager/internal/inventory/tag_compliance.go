@@ -92,7 +92,7 @@ func listTagCompliance(ctx context.Context, tx *sql.Tx, q TagComplianceQuery, p 
 	if err != nil {
 		return err
 	}
-	// 每个盘点范围最多贡献一页候选。缺失键只在全局排序并截取分页后展开。
+	// Each inventory scope contributes at most one page of candidates. Missing keys are expanded only after global ordering and pagination.
 	rows, err := tx.QueryContext(ctx, migrations.TagCompliance()+tagObservationReason("$9")+` AS reason
 				FROM cmp_inventory_objects AS o`+inventoryOwnershipJoins+`
 				WHERE o.scope_id=s.scope_id AND o.removed_at IS NULL

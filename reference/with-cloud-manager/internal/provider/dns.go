@@ -46,7 +46,7 @@ type DNSRecord struct {
 	Values     []string `json:"values,omitempty"`
 }
 
-// DNSName 将 ASCII 域名转换为不带尾点的小写形式。
+// DNSName normalizes an ASCII domain name to lowercase without a trailing dot.
 func DNSName(raw string, owner bool) string {
 	name := strings.ToLower(strings.TrimSuffix(raw, "."))
 	if len(name) == 0 || len(name) > 253 {
@@ -73,7 +73,7 @@ func DNSRecordOwner(zone, relative string) string {
 	return DNSName(relative+"."+zone, true)
 }
 
-// SetValues 只投影具有明确值语法的记录类型。
+// SetValues projects only record types whose values follow an explicit syntax.
 func (r *DNSRecord) SetValues(raw []string, mxPriority *int) error {
 	if raw == nil || len(raw) > 128 {
 		return &Failure{Kind: InvalidResponse}

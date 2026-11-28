@@ -21,7 +21,7 @@ CREATE TRIGGER cmp_network_deletion_reservation
     WHEN (NEW.action IN ('delete-network','delete-subnet','delete-security-group'))
     EXECUTE FUNCTION cmp_update_network_deletion_reservation();
 
--- 先安装触发器，同一迁移事务再回填旧版本已受理的操作。
+-- Install the trigger first, then backfill operations already accepted by older versions in the same migration transaction.
 INSERT INTO cmp_network_deletion_reservations(scope_id,external_id,operation_id)
 SELECT scope_id,external_id,operation_id FROM cmp_instance_operations
 WHERE action IN ('delete-network','delete-subnet','delete-security-group')

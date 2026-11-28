@@ -109,7 +109,7 @@ func LockKVMImageSpool(root *os.Root, volume string) (*os.File, error) {
 	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if errors.Is(err, os.ErrExist) {
 		var info os.FileInfo
-		// 在 NFS 上，flock 的独占模式要求文件描述符可写。
+		// On NFS, flock's exclusive mode requires a writable file descriptor.
 		file, info, err = openKVMImageFile(root, name, os.O_RDWR)
 		if err == nil && (KVMImageLinkCount(info) != 1 || info.Mode().Perm() != 0600) {
 			return nil, errors.Join(ErrKVMUnsafeTarget, file.Close())
@@ -222,7 +222,7 @@ func writeKVMImage(ctx context.Context, root *os.Root, name, temp string, image 
 	if err := root.Link(temp, name); err != nil {
 		return err
 	}
-	// 链接存在后保留私有别名，直到目标路径持久化。崩溃后可验证并收尾。
+	// Once the link exists, keep the private alias until the target path is durable; a crash can then verify and finalize.
 	cleanup = false
 	published, err := root.Lstat(name)
 	if err != nil {

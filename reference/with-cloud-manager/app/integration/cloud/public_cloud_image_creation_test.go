@@ -243,7 +243,7 @@ func testPublicCloudImageCreation(t *testing.T, f *cloudImageCreateFixture) {
 		t.Fatalf("CLI replay: %v %s", err, &reply)
 	}
 
-	// 盘点可能在云端回执确认前先发现镜像。
+	// Inventory may discover the image before the cloud receipt is confirmed.
 	exec(`INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
 		SELECT scope_id,$1,$2,'creating',1 FROM cmp_inventory_scopes WHERE kind='image'`, f.image, fixtureCreatedImageName)
 	approve(op, "approve")

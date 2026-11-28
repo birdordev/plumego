@@ -55,7 +55,7 @@ func encodeFreshnessScope(encoder *json.Encoder, key FreshnessScopeKey) error {
 }
 
 func readFreshnessFingerprint(ctx context.Context, tx *sql.Tx, args []any) (string, error) {
-	// C 排序与 Go 的字节顺序一致，确保异地核对同一清单时指纹相同。
+	// C collation matches Go byte ordering so that verifying the same manifest from different sites yields the same fingerprint.
 	rows, err := tx.QueryContext(ctx, migrations.Freshness()+`
 		SELECT provider,account_id,region,kind FROM freshness
 		ORDER BY provider COLLATE "C",account_id COLLATE "C",region COLLATE "C",kind COLLATE "C"`, args...)

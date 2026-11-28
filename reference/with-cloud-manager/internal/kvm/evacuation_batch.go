@@ -138,7 +138,7 @@ func lockEvacuationBatchNetworks(ctx context.Context, tx *sql.Tx, actor identity
 		}
 		networks = append(networks, vm.Network)
 	}
-	// 一次锁定涉及的网络，再锁源宿主机。单项审核也使用网络到宿主机的顺序。
+	// Lock all involved networks in one pass, then the source host. Single-item review also uses the network-to-host order.
 	slices.Sort(networks)
 	for _, network := range slices.Compact(networks) {
 		if err := lockIPv4Network(ctx, tx, actor, site, network, false); err != nil {

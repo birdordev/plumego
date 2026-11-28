@@ -99,7 +99,7 @@ func (c *serialConsole) send(ctx context.Context, id string, body []byte) (provi
 	if err != nil {
 		return provider.SerialReceipt{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	// 串口公钥写入没有厂商幂等键，请求正文不可重放。
+	// The serial console public-key write has no vendor idempotency key, so the request body must not be replayed.
 	req.GetBody = nil
 	req.Header.Set("Content-Type", "application/x-amz-json-1.1")
 	req.Header.Set("X-Amz-Target", "AWSEC2InstanceConnectService.SendSerialConsoleSSHPublicKey")

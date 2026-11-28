@@ -13,7 +13,7 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-// 子规则和快照沿用父资源的归属。列表、历史和拓扑使用相同的授权条件。
+// Child rules and snapshots inherit the ownership of their parent resource. Listing, history, and topology use the same authorization conditions.
 const inventoryOwnershipJoins = `
 	LEFT JOIN cmp_inventory_scopes AS parent_scope
 		ON s.kind IN ('security-group-rule','snapshot') AND (parent_scope.tenant_id,parent_scope.account_id,parent_scope.region,parent_scope.kind)=

@@ -51,7 +51,7 @@ func (c *Client) signCOS(req *http.Request, queryNames string, now time.Time) {
 	}, "&"))
 }
 
-// bucketHMACSHA1 用于 COS 和 OBS 的厂商鉴权协议。
+// bucketHMACSHA1 backs the vendor signing protocol used by COS and OBS.
 func bucketHMACSHA1(secret, message string) []byte {
 	digest := hmac.New(sha1.New, []byte(secret))
 	_, _ = digest.Write([]byte(message))

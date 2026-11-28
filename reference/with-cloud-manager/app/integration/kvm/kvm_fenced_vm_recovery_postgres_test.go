@@ -124,7 +124,7 @@ func prepareFencedVMState(t *testing.T, db *sql.DB, handler http.Handler, v kvm.
 			kvm.VMCommand{AgentIdentity: agent, Revision: v.Revision}), 200, nil)
 		return
 	}
-	// 夹具从已批准的任务写入中间态，覆盖各终态的真实数据库约束。
+	// The fixture writes the intermediate state from an approved task to exercise the real database constraints of each terminal state.
 	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_kvm_vms
 		SET state=$2,revision=revision+1,
 		shutdown_requester_id=CASE WHEN $2 IN ('stopping','undefining') THEN 'operator' ELSE '' END,

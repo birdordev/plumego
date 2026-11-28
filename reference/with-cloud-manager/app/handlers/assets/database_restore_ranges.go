@@ -14,10 +14,10 @@ import (
 func DatabaseRecoveryOpenAPI(submit openapi.Op) openapi.Op {
 	op := submit
 	op.OperationID = "recoverDatabaseInstance"
-	op.Summary = "申请从腾讯云、阿里云或华为云 MySQL 的指定时间点恢复到新实例"
+	op.Summary = "Request point-in-time recovery of Tencent Cloud, Alibaba Cloud, or Huawei Cloud MySQL to a new instance"
 	op.Responses = maps.Clone(submit.Responses)
-	op.Responses["202"] = openapi.Response{Description: "恢复到新实例的申请，需独立审批"}
-	op.Responses["412"] = openapi.Response{Description: "源资产归属、指定快照或隔离目标拓扑失效"}
+	op.Responses["202"] = openapi.Response{Description: "Recovery to a new instance is requested and requires independent approval"}
+	op.Responses["412"] = openapi.Response{Description: "source asset ownership, the specified snapshot, or the isolated target topology is invalid"}
 	properties := make(map[string]openapi.Schema)
 	for _, key := range []string{"account", "region", "source_id", "name", "vpc_id", "subnet_id", "security_group_id", "zone", "flavor", "storage_type"} {
 		properties[key] = openapi.String
@@ -28,7 +28,7 @@ func DatabaseRecoveryOpenAPI(submit openapi.Op) openapi.Op {
 		properties[key] = openapi.Integer
 	}
 	op.Body = &openapi.RequestBody{Required: true,
-		Description: "If-Match 使用源实例归属版本。恢复时间使用带时区的 RFC 3339 时间。华为云最多毫秒精度，腾讯云和阿里云精确到秒。security_group_id 在腾讯云和华为云必填，cpu 和 memory_mib 在腾讯云必填。目标必须为同项目的独立 VPC，符合 Worker 配置。",
+		Description: "If-Match uses the source instance ownership version. The restore time is an RFC 3339 time with timezone. Huawei Cloud supports millisecond precision at most; Tencent Cloud and Alibaba Cloud are accurate to the second. security_group_id is required for Tencent Cloud and Huawei Cloud; cpu and memory_mib are required for Tencent Cloud. The target must be a separate VPC in the same project, matching the Worker configuration.",
 		Content:     map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: properties}}}}
 	return op
 }
@@ -57,19 +57,19 @@ func DatabaseRestoreWindowsOpenAPI(auth []openapi.SecurityRequirement) openapi.O
 		"scope":       openapi.String,
 		"windows":     {Type: "array", Items: &window},
 	}}
-	return openapi.Op{OperationID: "getDatabaseRestoreWindows", Security: auth, Summary: "读取厂商报告的托管数据库时间点恢复范围",
+	return openapi.Op{OperationID: "getDatabaseRestoreWindows", Security: auth, Summary: "Read the point-in-time restore windows reported by the vendor for managed databases",
 		Params: []openapi.Param{
 			{Name: "account", In: "query", Required: true, Schema: openapi.String},
 			{Name: "region", In: "query", Required: true, Schema: openapi.String},
 		}, Responses: map[string]openapi.Response{
-			"200": {Description: "厂商报告的 UTC 时间窗和快照时间。instance 为实例级范围，source_instance 表示目标为源实例。空数组表示厂商报告无可恢复时间窗。",
+			"200": {Description: "Vendor-reported UTC windows and snapshot time. instance is an instance-level window; source_instance means the target is the source instance. An empty array means the vendor reports no restorable windows.",
 				Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 					Type: "object", Properties: map[string]openapi.Schema{"data": snapshot},
 				}}}},
-			"400": {Description: "作用域无效"},
-			"401": {Description: "凭据无效"},
-			"403": {Description: "项目授权无效"},
-			"404": {Description: "资产不可见或没有当前凭据的快照"},
-			"503": {Description: "盘点存储不可用"},
+			"400": {Description: "invalid scope"},
+			"401": {Description: "invalid credentials"},
+			"403": {Description: "invalid project authorization"},
+			"404": {Description: "asset not visible or no snapshot for the current credentials"},
+			"503": {Description: "inventory storage unavailable"},
 		}}
 }

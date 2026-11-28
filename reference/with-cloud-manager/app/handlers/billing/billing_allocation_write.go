@@ -66,8 +66,8 @@ func AllocationWriteOpenAPI(auth []openapi.SecurityRequirement, preview bool) op
 	op := AllocationOpenAPI(auth)
 	op.Params = op.Params[:4]
 	op.Params[3].Required = true
-	op.Params[3].Description = "精确账单版本"
-	op.Body = &openapi.RequestBody{Required: true, Description: "费用分摊规则 rules 和默认 shares。权重以基点计。",
+	op.Params[3].Description = "exact billing revision"
+	op.Body = &openapi.RequestBody{Required: true, Description: "Cost allocation rules and default shares. Weights are in basis points.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 			Type: "object", Properties: map[string]openapi.Schema{
 				"rules": {Type: "array", Items: &openapi.Schema{Type: "object"}},
@@ -77,19 +77,19 @@ func AllocationWriteOpenAPI(auth []openapi.SecurityRequirement, preview bool) op
 			},
 		}}},
 	}
-	op.Responses["413"] = openapi.Response{Description: "规则超过正文上限"}
-	op.Responses["415"] = openapi.Response{Description: "需要 JSON 请求"}
+	op.Responses["413"] = openapi.Response{Description: "rules exceed the request body limit"}
+	op.Responses["415"] = openapi.Response{Description: "JSON request required"}
 	if preview {
-		op.OperationID, op.Summary = "previewBillingAllocation", "预览指定账单版本的费用分摊"
-		op.Responses["200"] = openapi.Response{Description: "原币种预览、账单摘要、规则摘要和当前分摊版本"}
+		op.OperationID, op.Summary = "previewBillingAllocation", "Preview cost allocation for a specific billing revision"
+		op.Responses["200"] = openapi.Response{Description: "Native-currency preview, billing digest, rule digest, and current allocation revision"}
 		return op
 	}
-	op.OperationID, op.Summary = "publishBillingAllocation", "发布经预览的原币种费用分摊"
+	op.OperationID, op.Summary = "publishBillingAllocation", "Publish the previewed native-currency cost allocation"
 	op.Params = append(op.Params,
-		openapi.Param{Name: "report_sha256", In: "query", Required: true, Schema: openapi.String, Description: "预览返回的原账单摘要"},
-		openapi.Param{Name: "policy_sha256", In: "query", Required: true, Schema: openapi.String, Description: "预览返回的规则摘要"},
-		openapi.Param{Name: "If-Match", In: "header", Required: true, Schema: openapi.String, Description: "当前分摊版本，首次发布使用带引号的 0"})
-	op.Responses["200"] = openapi.Response{Description: "已发布的版本或相同规则的原收据"}
-	op.Responses["412"] = openapi.Response{Description: "账单摘要、规则摘要或分摊版本已变化"}
+		openapi.Param{Name: "report_sha256", In: "query", Required: true, Schema: openapi.String, Description: "original billing digest returned by the preview"},
+		openapi.Param{Name: "policy_sha256", In: "query", Required: true, Schema: openapi.String, Description: "rule digest returned by the preview"},
+		openapi.Param{Name: "If-Match", In: "header", Required: true, Schema: openapi.String, Description: "current allocation revision; use quoted 0 for the first publish"})
+	op.Responses["200"] = openapi.Response{Description: "Published revision or the original receipt for identical rules"}
+	op.Responses["412"] = openapi.Response{Description: "billing digest, rule digest, or allocation revision changed"}
 	return op
 }

@@ -103,7 +103,7 @@ func TestAcceptanceKVMLiveMigration(t *testing.T) {
 	for range 6 {
 		group.Go(func() {
 			<-start
-			// 部分并发请求因版本变化或 libvirt 回执丢失而失败。
+			// Some concurrent requests fail because of a revision change or a lost libvirt reply.
 			_ = source()
 		})
 	}

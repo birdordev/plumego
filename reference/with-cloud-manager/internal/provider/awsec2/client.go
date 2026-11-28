@@ -72,7 +72,7 @@ func Connect(ctx context.Context, profile Config) (*Client, error) {
 	if err != nil {
 		return nil, errors.New("cannot load AWS workload credentials")
 	}
-	// 盘点客户端使用 SDK 的分区端点规则，丢弃本机服务地址覆盖设置。
+	// The inventory client uses the SDK's partition endpoint rules, discarding any local service address override.
 	return connectWithConfig(ctx, profile, role, aws.Config{
 		Region: profile.Region, Credentials: cfg.Credentials, HTTPClient: transport,
 		RetryMaxAttempts: 2,

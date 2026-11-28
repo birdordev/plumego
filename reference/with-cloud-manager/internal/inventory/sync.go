@@ -79,7 +79,7 @@ const missingCandidate = ` FROM cmp_inventory_objects AS o
 	  AND o.missing_generation=s.generation AND o.removed_at IS NULL
 	  AND a.mode IN ('read_only','write_enabled') AND a.credential_revision=s.credential_revision`
 
-// ConfirmMissing 在授权点查确认缺失后才标记移除。
+// ConfirmMissing marks the asset removed only after the authorized point lookup confirms it is missing.
 func (s Store) ConfirmMissing(ctx context.Context, key Key, id string, adapter provider.Observer) (bool, error) {
 	return s.ConfirmMissingWithCredentialRevision(ctx, key, id, 0, adapter)
 }

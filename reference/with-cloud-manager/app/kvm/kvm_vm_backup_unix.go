@@ -71,7 +71,7 @@ func PublishKVMBackup(ctx context.Context, pool, directory, volume, imageID stri
 	if err := verify(); err != nil {
 		return kvm.BootImageSpec{}, err
 	}
-	// 发布时通过第二次读取验证内容仍与已计算的摘要一致。
+	// On publication, a second read verifies the content still matches the computed digest.
 	name := image.SHA256 + ".raw"
 	err = publishKVMImage(ctx, directory, name, image, verify, func() (io.ReadCloser, error) {
 		if _, err := file.Seek(0, io.SeekStart); err != nil {

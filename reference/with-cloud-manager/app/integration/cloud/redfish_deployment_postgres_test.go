@@ -32,7 +32,7 @@ func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFix
 	fixture.pending.Store(false)
 	fixture.on.Store(false)
 	fixture.bootMode.Store(0)
-	// 上一个测试故意保留待复核操作，这里模拟已独立确认失败。
+	// The previous test deliberately left an operation awaiting review; here it is simulated as independently confirmed failed.
 	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_instance_operations SET status='failed' WHERE status='needs_review' AND action='stage-bare-metal-pxe'`); err != nil {
 		t.Fatal(err)
 	}

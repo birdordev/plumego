@@ -23,7 +23,7 @@ type MetricValue struct {
 	Value float64
 }
 
-// InstanceUtilization 的采样按窗口起点等距排列，缺测记录保留对应槽位。
+// InstanceUtilization samples are evenly spaced from the window start; missing measurements keep their slot.
 type InstanceUtilization struct {
 	Period  time.Duration
 	CPU     []MetricValue

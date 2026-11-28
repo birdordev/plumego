@@ -76,18 +76,18 @@ func writeConsoleAsset(w http.ResponseWriter, media, cache string, content []byt
 }
 
 func ConsoleOpenAPI(hints map[string]openapi.Op) {
-	hints["GET /console"] = openapi.Op{Responses: map[string]openapi.Response{"200": {Description: "浏览器控制台"}}}
-	hints["GET /console/styles.css"] = openapi.Op{Responses: map[string]openapi.Response{"200": {Description: "控制台样式"}}}
-	hints["GET /console/assets/*asset"] = openapi.Op{Responses: map[string]openapi.Response{"200": {Description: "控制台带内容散列的脚本分包"}, "404": {Description: "静态资源不存在"}}}
-	hints["GET /console/app.js"] = openapi.Op{Responses: map[string]openapi.Response{"200": {Description: "控制台脚本"}}}
-	hints["POST /console/login"] = openapi.Op{OperationID: "loginCloudConsole", Summary: "同源浏览器通过已认证的 OIDC 网关建立会话",
-		Responses: map[string]openapi.Response{"200": {Description: "已签发本地会话 Cookie"}, "400": {Description: "无效租户或正文"},
-			"403": {Description: "网关、源或身份未经授权"}, "413": {Description: "正文过大"},
-			"415": {Description: "媒体类型错误"}, "503": {Description: "会话存储不可用"}}}
+	hints["GET /console"] = openapi.Op{Responses: map[string]openapi.Response{"200": {Description: "browser console"}}}
+	hints["GET /console/styles.css"] = openapi.Op{Responses: map[string]openapi.Response{"200": {Description: "console styles"}}}
+	hints["GET /console/assets/*asset"] = openapi.Op{Responses: map[string]openapi.Response{"200": {Description: "console script chunk with content hash"}, "404": {Description: "static asset not found"}}}
+	hints["GET /console/app.js"] = openapi.Op{Responses: map[string]openapi.Response{"200": {Description: "console script"}}}
+	hints["POST /console/login"] = openapi.Op{OperationID: "loginCloudConsole", Summary: "Same-origin browser establishes a session through an authenticated OIDC gateway",
+		Responses: map[string]openapi.Response{"200": {Description: "local session cookie issued"}, "400": {Description: "invalid tenant or body"},
+			"403": {Description: "gateway, origin, or identity not authorized"}, "413": {Description: "body too large"},
+			"415": {Description: "wrong media type"}, "503": {Description: "session storage unavailable"}}}
 	hints["GET /console/session"] = openapi.Op{OperationID: "getCloudConsoleSession", Security: []openapi.SecurityRequirement{{"consoleSession": {}}},
-		Responses: map[string]openapi.Response{"200": {Description: "当前租户、项目和 CSRF 值"}, "401": {Description: "会话缺失或已失效"}, "503": {Description: "会话存储不可用"}}}
+		Responses: map[string]openapi.Response{"200": {Description: "current tenant, project, and CSRF value"}, "401": {Description: "session missing or expired"}, "503": {Description: "session storage unavailable"}}}
 	hints["POST /console/logout"] = openapi.Op{OperationID: "logoutCloudConsole",
 		Security: []openapi.SecurityRequirement{{"consoleSession": {}, "consoleCSRF": {}}},
-		Responses: map[string]openapi.Response{"200": {Description: "已撤销本地会话"}, "403": {Description: "缺少有效会话、源或 CSRF 值"},
-			"503": {Description: "会话存储不可用"}}}
+		Responses: map[string]openapi.Response{"200": {Description: "local session revoked"}, "403": {Description: "missing valid session, origin, or CSRF value"},
+			"503": {Description: "session storage unavailable"}}}
 }

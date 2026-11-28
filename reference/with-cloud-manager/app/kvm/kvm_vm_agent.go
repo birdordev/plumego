@@ -147,7 +147,7 @@ func RunKVMVMJob(ctx context.Context, api KVMVMAPI, hostID, generation string, i
 		if err := checkKVMBeforeWrite(ctx, runner.Read, job, local); err != nil {
 			return err
 		}
-		// 写入结果未知时仍尝试点查。后续轮询只观测已登记的步骤。
+		// Even when the write outcome is unknown, still attempt a direct lookup; later polls only observe the registered steps.
 		writeErr := runner.mutate(ctx, job)
 		return errors.Join(observeKVMJob(ctx, api, jobTarget, agent, job, output, runner.Read), writeErr)
 	case "defining", "starting":

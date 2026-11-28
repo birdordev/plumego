@@ -43,7 +43,7 @@ func requestAutomaticEvacuation(ctx context.Context, tx *sql.Tx, actor identity.
 	if input.RequireVerifiedBackup {
 		verifiedImage = image.ID
 	}
-	// 已持有源主机锁，跳过正在执行其他事务的目标，避免反向等待。
+	// The source host lock is already held; skip targets executing other transactions to avoid a reverse wait.
 	target, err := selectHost(ctx, tx, actor, site, spec, verifiedImage, true)
 	if err != nil {
 		return ColdMigration{}, err

@@ -113,7 +113,7 @@ func (s Store) RegisterIPv4Pool(ctx context.Context, token string, scope identit
 		if active {
 			return ErrConflict
 		}
-		// 网络启用 IPAM 后，服务器时钟回拨也不能恢复不带地址的旧预留。
+		// Once a network enables IPAM, a server clock rollback must not revive old address-less reservations.
 		if _, err := tx.ExecContext(ctx, `UPDATE cmp_kvm_placements SET expired_at=statement_timestamp()
 			WHERE (tenant_id,project_id,site_id,network_id)=($1,$2,$3,$4)
 			  AND released_at IS NULL AND expired_at IS NULL AND consumed_at IS NULL AND expires_at<=statement_timestamp()`,

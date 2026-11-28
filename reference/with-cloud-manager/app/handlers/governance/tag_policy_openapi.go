@@ -8,49 +8,49 @@ func TagPolicyOpenAPI(hints map[string]openapi.Op, readAuth, writeAuth []openapi
 	responses := func(status, description string) map[string]openapi.Response {
 		return map[string]openapi.Response{
 			status: {Description: description},
-			"400":  {Description: "规则或查询参数无效"},
-			"401":  {Description: "凭据缺失、过期或无效"},
-			"403":  {Description: "项目权限不足"},
-			"503":  {Description: "标签治理存储不可用"},
+			"400":  {Description: "invalid rules or query parameters"},
+			"401":  {Description: "credentials missing, expired, or invalid"},
+			"403":  {Description: "insufficient project permission"},
+			"503":  {Description: "tag governance storage unavailable"},
 		}
 	}
 	latest := openapi.Op{OperationID: "getProjectTagPolicy", Security: readAuth,
-		Params:    []openapi.Param{{Name: "revision", In: "query", Schema: openapi.Integer, Description: "省略时读取当前规则"}},
-		Responses: responses("200", "规则按版本保存，ETag 为读取到的版本")}
-	latest.Responses["404"] = openapi.Response{Description: "项目或指定历史版本没有规则"}
+		Params:    []openapi.Param{{Name: "revision", In: "query", Schema: openapi.Integer, Description: "omit to read the current rules"}},
+		Responses: responses("200", "Rules are stored by revision; the ETag is the revision read")}
+	latest.Responses["404"] = openapi.Response{Description: "no rules for the project or the specified historical revision"}
 	hints["GET "+TagPolicyRoute] = latest
 
 	rule := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"kind": openapi.String, "required_keys": {Type: "array", Items: &openapi.String},
 	}}
-	body := &openapi.RequestBody{Required: true, Description: "必填 rules 和 max_age_seconds。每种资产类型至多一条规则，每条包含 kind 和 required_keys。空规则数组停用评估。证据有效期为 60 至 604800 秒。可选 alert_on_noncompliance，首版省略时关闭，更新时省略则沿用上一版本。",
+	body := &openapi.RequestBody{Required: true, Description: "rules and max_age_seconds are required. At most one rule per asset type; each rule contains kind and required_keys. An empty rules array disables evaluation. Evidence validity is 60 to 604800 seconds. alert_on_noncompliance is optional: when omitted on first creation it is disabled, and when omitted on update the previous version is kept.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object",
 			Properties: map[string]openapi.Schema{
 				"rules": {Type: "array", Items: &rule}, "max_age_seconds": openapi.Integer,
 				"alert_on_noncompliance": {Type: "boolean"},
 			}}}}}
 	create := openapi.Op{OperationID: "createProjectTagPolicy", Security: writeAuth, Body: body,
-		Responses: responses("201", "由项目管理员发布首版规则和 ETag")}
-	create.Responses["409"] = openapi.Response{Description: "规则已经存在"}
+		Responses: responses("201", "Project administrators publish the first revision of the rules and the ETag")}
+	create.Responses["409"] = openapi.Response{Description: "rules already exist"}
 	update := openapi.Op{OperationID: "updateProjectTagPolicy", Security: writeAuth, Body: body,
 		Params:    []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}},
-		Responses: responses("200", "由项目管理员发布新版本和 ETag")}
-	update.Responses["412"] = openapi.Response{Description: "需要规则当前的强 ETag"}
+		Responses: responses("200", "Project administrators publish a new revision and the ETag")}
+	update.Responses["412"] = openapi.Response{Description: "current strong ETag for the rules required"}
 	for _, entry := range []map[string]openapi.Response{create.Responses, update.Responses} {
-		entry["413"] = openapi.Response{Description: "正文超出大小限制"}
-		entry["415"] = openapi.Response{Description: "媒体类型无效"}
+		entry["413"] = openapi.Response{Description: "body exceeds the size limit"}
+		entry["415"] = openapi.Response{Description: "invalid media type"}
 	}
 	hints["POST "+TagPolicyRoute], hints["PUT "+TagPolicyRoute] = create, update
 
 	report := openapi.Op{OperationID: "listProjectTagCompliance", Security: readAuth,
 		Params: []openapi.Param{
 			{Name: "kind", In: "query", Required: true, Schema: openapi.String},
-			{Name: "state", In: "query", Schema: openapi.String, Description: "compliant、noncompliant 或 unknown"},
+			{Name: "state", In: "query", Schema: openapi.String, Description: "compliant, noncompliant, or unknown"},
 			{Name: "account", In: "query", Schema: openapi.String},
 			{Name: "region", In: "query", Schema: openapi.String},
 			{Name: "cursor", In: "query", Schema: openapi.String},
 			{Name: "limit", In: "query", Schema: openapi.Integer},
-		}, Responses: responses("200", "返回当前规则版本、资产合规状态、证据时间、缺少的键和分页游标")}
-	report.Responses["404"] = openapi.Response{Description: "当前规则未覆盖该资产类型"}
+		}, Responses: responses("200", "Returns the current rule revision, asset compliance state, evidence time, missing keys, and the pagination cursor")}
+	report.Responses["404"] = openapi.Response{Description: "the current rules do not cover this asset type"}
 	hints["GET "+TagComplianceRoute] = report
 }

@@ -86,7 +86,7 @@ func (s Store) GetBudget(ctx context.Context, token string, key BudgetKey) (Budg
 	return budget, err
 }
 
-// SaveBudget 在同一事务保存预算、更新告警并记录变更。首次创建使用 expected=0。
+// SaveBudget saves the budget, updates alerts, and records the change in the same transaction. Use expected=0 for the first creation.
 func (s Store) SaveBudget(ctx context.Context, token string, key BudgetKey, expected int64, input BudgetInput) (Budget, error) {
 	if !key.Valid() || expected < 0 || !input.valid() {
 		return Budget{}, ErrInvalid

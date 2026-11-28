@@ -33,7 +33,7 @@ func (s Store) ReviewColdMigration(ctx context.Context, token string, scope iden
 				return err
 			}
 		}
-		// 先锁网络，再按宿主机 ID 顺序锁主机，最后锁 VM 与预留。
+		// Lock the network first, then hosts in host-ID order, and finally the VM and its reservation.
 		host, source, err := lockColdMigrationHosts(ctx, tx, actor, site, draft, evacuation)
 		if err != nil {
 			return err

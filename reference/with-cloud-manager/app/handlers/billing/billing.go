@@ -136,21 +136,21 @@ func writeBillingError(w http.ResponseWriter, r *http.Request, err error, logger
 func BillingOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
 	return openapi.Op{
 		OperationID: "getBillingReport",
-		Summary:     "读取归属项目的账单版本及原币种费用和对账差额",
+		Summary:     "Read the billing revision for the owning project with native-currency costs and reconciliation variances",
 		Security:    readAuth,
 		Params: []openapi.Param{
 			{Name: "account", In: "query", Required: true, Schema: openapi.String},
 			{Name: "period", In: "query", Required: true, Schema: openapi.String, Description: "YYYY-MM"},
-			{Name: "source", In: "query", Required: true, Schema: openapi.String, Description: "native 或 focus-1.0"},
-			{Name: "revision", In: "query", Schema: openapi.Integer, Description: "指定历史版本，省略时读取当前版本"},
+			{Name: "source", In: "query", Required: true, Schema: openapi.String, Description: "native or focus-1.0"},
+			{Name: "revision", In: "query", Schema: openapi.Integer, Description: "specific historical revision; omit to read the current revision"},
 		},
 		Responses: map[string]openapi.Response{
-			"200": {Description: "当期或历史账单汇总、费用十进制字符串、原文件摘要和对账差额。revision_text 为与 ETag 一致的精确版本字符串。"},
-			"400": {Description: "查询参数无效"},
-			"401": {Description: "凭据缺失、过期或无效"},
-			"403": {Description: "当前身份没有归属项目的账号管理权限"},
-			"404": {Description: "账单或指定版本不存在"},
-			"503": {Description: "账单存储不可用"},
+			"200": {Description: "Current or historical billing summary, decimal-string costs, original file digest, and reconciliation variances. revision_text is the exact revision string matching the ETag."},
+			"400": {Description: "invalid query parameters"},
+			"401": {Description: "credentials missing, expired, or invalid"},
+			"403": {Description: "current identity lacks account administration permission on the owning project"},
+			"404": {Description: "the billing report or specified revision does not exist"},
+			"503": {Description: "billing storage unavailable"},
 		},
 	}
 }

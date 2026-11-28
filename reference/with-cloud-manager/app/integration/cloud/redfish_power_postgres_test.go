@@ -229,7 +229,7 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 		t.Fatal("an unconfirmed operation was resent or reported as on")
 	}
 	retryPath := "/operations/" + op.ID + "/retry-observation"
-	// 等待终态的队列回执提交，再由独立审批人复开只读观察。
+	// Wait for the terminal queue receipt to commit before the independent reviewer reopens read-only observation.
 	deadline, stop := context.WithTimeout(ctx, 3*time.Second)
 	defer stop()
 	tick := time.NewTicker(25 * time.Millisecond)

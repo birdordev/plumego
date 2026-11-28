@@ -92,7 +92,7 @@ func TestAcceptanceBucketProtectionAlerts(t *testing.T) {
 	}
 	checkBucketAlertCLI(t, app)
 
-	// 已知健康的同账号桶不能覆盖过期、凭据换代或盘点待确认的证据缺口。
+	// A known-healthy bucket in the same account cannot fill evidence gaps left by expiry, credential rotation, or pending inventory confirmation.
 	execFreshness(t, db, `UPDATE cmp_bucket_encryption e SET state='aes256',
 		observed_at=CASE WHEN e.external_id LIKE 'safe-cos@%' THEN now()-interval '2 days' ELSE now() END
 		FROM cmp_inventory_scopes s WHERE e.scope_id=s.scope_id AND s.tenant_id='lab' AND s.account_id IN ('tc','ali');

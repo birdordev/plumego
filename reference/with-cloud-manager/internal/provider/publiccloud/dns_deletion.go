@@ -41,7 +41,7 @@ func (c *Client) ObserveDNSRecordDeletion(ctx context.Context, scope provider.Sc
 		return "", err
 	}
 
-	// 阿里云的完整读取已在分页前后校验域名和 ID。
+	// Alibaba Cloud's full read already validates the zone and ID around the paged listing.
 	if c.name != provider.AlibabaECS {
 		if err := c.verifyPublicDNSZone(ctx, target.Zone); err != nil {
 			return "", err

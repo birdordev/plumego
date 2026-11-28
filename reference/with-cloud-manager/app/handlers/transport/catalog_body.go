@@ -14,6 +14,6 @@ func ServiceCatalogBody(required []string, versioned bool) *openapi.RequestBody 
 	if versioned {
 		fields["version"] = openapi.Integer
 	}
-	return &openapi.RequestBody{Required: true, Description: "必填字段包括 " + strings.Join(required, "、"),
+	return &openapi.RequestBody{Required: true, Description: "Required fields: " + strings.Join(required, ", "),
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: fields}}}}
 }

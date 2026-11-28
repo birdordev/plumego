@@ -131,7 +131,7 @@ func (s Store) SaveTagPolicy(ctx context.Context, token string, scope TagPolicyS
 		if _, err := authorizeTagPolicyWrite(ctx, auth, token, scope); err != nil {
 			return err
 		}
-		// 项目行锁串行化首版创建和后续版本发布。
+		// The project row lock serializes the first-version creation and subsequent version publication.
 		var project string
 		if err := tx.QueryRowContext(ctx, `SELECT project_id FROM cmp_projects
 			WHERE (tenant_id,project_id)=($1,$2) FOR NO KEY UPDATE`, scope.Tenant, scope.Project).Scan(&project); err != nil {

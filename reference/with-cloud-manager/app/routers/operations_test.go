@@ -231,7 +231,7 @@ func TestAcceptanceInstanceOperationAdmission(t *testing.T) {
 	post("first", `"1"`, body, 412)
 	post("", `"2"`, body, 400)
 
-	// 同一幂等请求并发提交后应共享一份操作和队列记录。
+	// Concurrent submissions of the same idempotent request must share a single operation and queue record.
 	results := make(chan *httptest.ResponseRecorder, 2)
 	start := make(chan struct{})
 	for range 2 {

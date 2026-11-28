@@ -130,19 +130,19 @@ func AllocationQuery(tenant, project, raw string) (billing.Key, int64, int64, er
 
 func AllocationOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	return openapi.Op{OperationID: "getBillingAllocation", Security: auth,
-		Summary: "读取项目账号在指定账单版本上的原币种费用分摊",
+		Summary: "Read the native-currency cost allocation for a project account at a specific billing revision",
 		Params: []openapi.Param{
 			{Name: "account", In: "query", Required: true, Schema: openapi.String},
 			{Name: "period", In: "query", Required: true, Schema: openapi.String, Description: "YYYY-MM"},
 			{Name: "source", In: "query", Required: true, Schema: openapi.String},
-			{Name: "revision", In: "query", Schema: openapi.Integer, Description: "账单版本，默认当前账单"},
-			{Name: "allocation_revision", In: "query", Schema: openapi.Integer, Description: "分摊版本。显式指定时需同时提供账单版本"},
+			{Name: "revision", In: "query", Schema: openapi.Integer, Description: "billing revision; defaults to the current report"},
+			{Name: "allocation_revision", In: "query", Schema: openapi.Integer, Description: "allocation revision. When explicitly specified, the billing revision is required"},
 		}, Responses: map[string]openapi.Response{
-			"200": {Description: "规则摘要、账单版本与按成本中心和原币种核对后的金额"},
-			"400": {Description: "查询参数或版本无效"},
-			"401": {Description: "凭据缺失、过期或无效"},
-			"403": {Description: "需要账号归属项目的管理员权限"},
-			"404": {Description: "对应的账单或分摊版本不存在"},
-			"503": {Description: "分摊存储不可用"},
+			"200": {Description: "Rule digest, billing revision, and amounts reconciled by cost center and native currency"},
+			"400": {Description: "invalid query parameters or revisions"},
+			"401": {Description: "credentials missing, expired, or invalid"},
+			"403": {Description: "administrator permission on the account's owning project required"},
+			"404": {Description: "the corresponding billing or allocation revision does not exist"},
+			"503": {Description: "allocation storage unavailable"},
 		}}
 }

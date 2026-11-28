@@ -78,7 +78,7 @@ func (c *Client) tencentCaches(ctx context.Context, region string, offset int, i
 	})
 }
 
-// tencentCacheRegionID 对照 Redis API 已公布的地域编号。其他地域使用请求的地域作用域。
+// tencentCacheRegionID maps regions to the IDs published by the Redis API. Other regions fall back to the requested region scope.
 func tencentCacheRegionID(region string) int {
 	return map[string]int{
 		"ap-guangzhou": 1, "ap-shanghai": 4, "ap-hongkong": 5, "ap-shanghai-fsi": 7,

@@ -23,7 +23,7 @@ type kvmDHCPDesired struct {
 }
 
 func newKVMDHCPDesired(spec kvm.IPv4PoolSpec) kvmDHCPDesired {
-	// 调用方已校验并限制地址池范围。
+	// The caller has already validated and bounded the address pool range.
 	first := netip.MustParseAddr(spec.First)
 	last := netip.MustParseAddr(spec.Last)
 	desired := kvmDHCPDesired{spec: spec, first: first, last: last, byIP: make(map[string]KVMDHCPHost),

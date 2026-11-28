@@ -28,7 +28,7 @@ func (s Store) Report(ctx context.Context, token string, scope identity.Scope, s
 			return identity.ErrForbidden
 		}
 		actor.Project = scope.Project
-		// 先锁宿主机行，使换绑和上报按同一顺序生效。
+		// Lock the host row first so that rebinding and reporting take effect in the same order.
 		host, err := readHost(ctx, tx, actor, site, id, true)
 		if err != nil {
 			return err

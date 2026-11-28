@@ -20,7 +20,7 @@ import (
 
 const assetCapacityWorkload = `{"tenant":"bench","project":"ops","requests_per_second":20,"duration_seconds":1,
   "workers":4,"maximum_p95_ms":250,"cases":[
-    {"name":"one","kind":"instance","limit":1,"account":"known","region":"zone","q":"稀有 +关键词","expected_items":1,
+    {"name":"one","kind":"instance","limit":1,"account":"known","region":"zone","q":"rare +keywords","expected_items":1,
      "required_asset":{"account":"known","region":"zone","project":"ops","id":"instance-1"}},
     {"name":"none","kind":"instance","limit":50,"q":"absent","expected_items":0}]}`
 
@@ -39,7 +39,7 @@ func TestAssetCapacityClientTLS(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		query := r.URL.Query()
 		switch {
-		case query.Get("kind") == "instance" && query.Get("q") == "稀有 +关键词" && query.Get("account") == "known" &&
+		case query.Get("kind") == "instance" && query.Get("q") == "rare +keywords" && query.Get("account") == "known" &&
 			query.Get("region") == "zone" && query.Get("limit") == "1" && len(query) == 5:
 			first.Add(1)
 			_, _ = io.WriteString(w, capacityOwned)
@@ -64,7 +64,7 @@ func TestAssetCapacityClientTLS(t *testing.T) {
 			t.Fatalf("wrong query observation: %+v", sample)
 		}
 	}
-	for _, unmatched := range []string{assetCapacityToken, "稀有", "redacted-asset-name", "instance-1"} {
+	for _, unmatched := range []string{assetCapacityToken, "rare", "redacted-asset-name", "instance-1"} {
 		if strings.Contains(output, unmatched) {
 			t.Fatal("capacity report exposed credentials, query text, or response body")
 		}

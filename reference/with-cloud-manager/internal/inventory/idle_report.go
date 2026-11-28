@@ -119,7 +119,7 @@ var idleScopedReport = `WITH page AS (
 	ORDER BY s.account_id,s.region,candidate.external_id LIMIT $9
 )` + idleReportResult
 
-// 证据不足通常是稀疏集合。采用集合连接查找候选，避免对每个范围发起一轮索引探测。
+// Insufficient evidence is usually sparse. Use a set join to find candidates instead of probing an index for every scope.
 var idleInsufficientReport = `WITH scopes AS MATERIALIZED (
 	SELECT s.scope_id,s.tenant_id,s.account_id,s.region,s.kind,s.credential_revision,s.generation,
 		a.provider,a.mode,a.project_id,a.credential_revision AS account_revision

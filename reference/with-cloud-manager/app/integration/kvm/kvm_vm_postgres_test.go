@@ -165,7 +165,7 @@ func TestAcceptanceKVMVMDispatchFence(t *testing.T) {
 	}
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAgent, "POST", arm, "", "", cmd), 403, nil)
 
-	// 撤销与恢复后的新审批仍需先撤回未发送的旧任务。
+	// After a rejected approval and a renewed submission, the next approval must still withdraw the old unsent task first.
 	var rejected kvm.VM
 	expectKVM(t, kvmRequest(t, first, fixtureKVMReviewer, "POST", fixtureVMSitePath+"/"+vm.ID+"/review", `"2"`, "",
 		kvm.VMReview{Decision: "reject"}), 200, &rejected)

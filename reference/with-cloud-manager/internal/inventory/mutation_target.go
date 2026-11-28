@@ -24,7 +24,7 @@ func ResolveInstanceObservation(ctx context.Context, tx *sql.Tx, actor identity.
 	return resolveMutation(ctx, tx, actor, account, region, id, provider.Instance, false, identity.Execute, true)
 }
 
-// ResolveInstancePowerObservation 锁定仍归属当前项目且库存状态明确的实例，供复核人只读对账。
+// ResolveInstancePowerObservation locks an instance still owned by the current project with a clear inventory state, for read-only reviewer reconciliation.
 func ResolveInstancePowerObservation(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string) (MutationTarget, error) {
 	return resolveMutation(ctx, tx, actor, account, region, id, provider.Instance, true, identity.View, true)
 }
@@ -105,7 +105,7 @@ func ResolveImageDeletion(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	return resolveMutation(ctx, tx, actor, account, region, id, provider.Image, beforeWrite, permission, true)
 }
 
-// 调用方持有镜像行锁后再检查活动删除操作。
+// Check for an active deletion operation only after the caller holds the image row lock.
 func imageDeletionActive(ctx context.Context, tx *sql.Tx, scopeID int64, id string) (bool, error) {
 	var active bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
@@ -212,7 +212,7 @@ func resolveMutation(ctx context.Context, tx *sql.Tx, actor identity.Scope, acco
 	return target, err
 }
 
-// 调用方在变更实例前持有实例行锁。预览只读取当前预约。
+// The caller holds the instance row lock before mutating the instance. The preview only reads the current reservation.
 func InstanceImageCreationActive(ctx context.Context, tx *sql.Tx, scopeID int64, id, exclude string) (bool, error) {
 	var active bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_image_reservations

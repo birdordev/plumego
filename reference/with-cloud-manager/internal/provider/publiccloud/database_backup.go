@@ -83,7 +83,7 @@ func (c *Client) checkDatabaseBackupParent(ctx context.Context, scope provider.S
 	return nil
 }
 
-// 腾讯云中国站备份接口使用未带时区的时间字段。
+// The Tencent Cloud China-region backup API returns time fields without a timezone offset.
 var databaseBackupChinaZone = time.FixedZone("UTC+08", 8*60*60)
 
 func (c *Client) databaseBackupTimeZone(id string) (*time.Location, error) {

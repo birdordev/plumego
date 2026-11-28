@@ -19,25 +19,25 @@ func OperationBudgetOpenAPI(hints map[string]openapi.Op, readAuth, writeAuth []o
 		"max_managed_instances": openapi.Integer, "reserved_instances": openapi.Integer,
 	}}
 	read := openapi.Op{OperationID: "getProjectOperationBudget", Security: readAuth, Responses: map[string]openapi.Response{
-		"200": {Description: "项目额度、当前占用及策略版本 ETag。",
+		"200": {Description: "Project quota, current usage, and policy revision ETag.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 				Type: "object", Properties: map[string]openapi.Schema{"data": budget},
 			}}}},
-		"400": {Description: "查询参数无效"}, "401": {Description: "凭据缺失、过期或无效"},
-		"403": {Description: "项目权限不足"}, "503": {Description: "配额账本不可用"},
+		"400": {Description: "invalid query parameters"}, "401": {Description: "credentials missing, expired, or invalid"},
+		"403": {Description: "insufficient project permission"}, "503": {Description: "quota ledger unavailable"},
 	}}
 	hints["GET "+OperationBudgetRoute] = read
 	write := read
 	write.OperationID, write.Security = "replaceProjectOperationBudget", writeAuth
-	write.Summary = "管理员按当前版本更新项目受理额度"
+	write.Summary = "Administrators update the project admission quota against the current revision"
 	write.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}
-	write.Body = &openapi.RequestBody{Required: true, Description: "两项上限均必填，活跃操作 1–10000，受管实例预留 0–100000。",
+	write.Body = &openapi.RequestBody{Required: true, Description: "Both limits are required: active operations 1-10000 and managed-instance reservations 0-100000.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: limits}}}}
 	write.Responses = map[string]openapi.Response{
-		"200": read.Responses["200"], "400": {Description: "请求体、额度或查询参数无效"}, "401": read.Responses["401"],
-		"403": {Description: "项目管理员权限不足"}, "409": {Description: "策略版本不可再增加"},
-		"412": {Description: "缺少当前策略 ETag 或版本已变化"}, "413": {Description: "正文过大"},
-		"415": {Description: "媒体类型错误"}, "503": read.Responses["503"],
+		"200": read.Responses["200"], "400": {Description: "invalid request body, quota, or query parameters"}, "401": read.Responses["401"],
+		"403": {Description: "insufficient project administrator permission"}, "409": {Description: "policy revision can no longer be incremented"},
+		"412": {Description: "current policy ETag missing or revision changed"}, "413": {Description: "body too large"},
+		"415": {Description: "wrong media type"}, "503": read.Responses["503"],
 	}
 	hints["PUT "+OperationBudgetRoute] = write
 }
@@ -111,11 +111,11 @@ func OperationBacklogOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	return openapi.Op{OperationID: "getProjectOperationBacklog", Security: auth, Params: []openapi.Param{
 		{Name: "account", In: "query", Schema: openapi.String}, {Name: "region", In: "query", Schema: openapi.String},
 	}, Responses: map[string]openapi.Response{
-		"200": {Description: "同一项目快照的非终态操作队列汇总及厂商分组。",
+		"200": {Description: "Summary of non-terminal operation queues and provider grouping from the same project snapshot.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 				Type: "object", Properties: map[string]openapi.Schema{"data": report},
 			}}}},
-		"400": {Description: "筛选项无效"}, "401": {Description: "凭据缺失、过期或无效"},
-		"403": {Description: "项目权限不足"}, "503": {Description: "操作队列快照不可用"},
+		"400": {Description: "invalid filters"}, "401": {Description: "credentials missing, expired, or invalid"},
+		"403": {Description: "insufficient project permission"}, "503": {Description: "operation queue snapshot unavailable"},
 	}}
 }

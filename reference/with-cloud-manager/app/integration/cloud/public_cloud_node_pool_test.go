@@ -191,7 +191,7 @@ func testClusterNodePools(t *testing.T, cluster *clusterFixture) {
 			t.Fatal(ctx.Err())
 		}
 		action()
-		// 使用单值发送放行，defer 仍能在断言失败时唤醒读取。
+		// Release with a single value send so the deferred close still wakes the reader if an assertion fails.
 		select {
 		case released <- struct{}{}:
 		case <-ctx.Done():

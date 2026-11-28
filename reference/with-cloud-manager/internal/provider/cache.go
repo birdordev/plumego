@@ -8,7 +8,7 @@ const (
 	HuaweiDCS    = "huawei-dcs"
 )
 
-// CacheDetails 是托管缓存的资产投影，容量按 MiB 表示。
+// CacheDetails is the asset projection for a managed cache; capacity is expressed in MiB.
 type CacheDetails struct {
 	Product     string  `json:"product"`
 	Engine      string  `json:"engine"`

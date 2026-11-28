@@ -80,12 +80,12 @@ func CMDBSnapshotHandler(store inventory.Store, logger plumelog.StructuredLogger
 func CMDBSnapshotOpenAPI() openapi.Op {
 	return openapi.Op{OperationID: "streamProjectCMDBSnapshot", Security: []openapi.SecurityRequirement{{"serviceBearer": {}}},
 		Responses: map[string]openapi.Response{
-			"200": {Description: "单个数据库快照中的项目资产及可见拓扑。NDJSON 依次包含 manifest、asset 和 complete，接收方须验证末帧条数与 SHA-256。",
+			"200": {Description: "Project assets and visible topology in a single database snapshot. NDJSON contains manifest, asset, and complete frames in order; the receiver must verify the final frame count and SHA-256.",
 				Content: map[string]openapi.MediaType{cmdb.MediaType: {Schema: openapi.String}}},
-			"400": {Description: "存在不受支持的查询参数"},
-			"401": {Description: "服务凭据缺失、无效、过期或撤销"},
-			"403": {Description: "无项目查看权限"},
-			"429": {Description: "该 API 副本的快照并发容量已满"},
-			"503": {Description: "无法开始读取快照"},
+			"400": {Description: "unsupported query parameters present"},
+			"401": {Description: "service credentials missing, invalid, expired, or revoked"},
+			"403": {Description: "no project read permission"},
+			"429": {Description: "snapshot concurrency capacity for this API replica is full"},
+			"503": {Description: "unable to start reading the snapshot"},
 		}}
 }

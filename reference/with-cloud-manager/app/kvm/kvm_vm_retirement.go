@@ -32,7 +32,7 @@ func runKVMRetirementJob(ctx context.Context, api KVMVMAPI, target *url.URL, age
 	if state != "defined" {
 		return errors.Join(ErrKVMUnsafeTarget, submitKVMObservation(ctx, api, target, agent, job, state, output))
 	}
-	// 仅移除域定义。libvirt 自身的依赖保护仍生效。
+	// Only the domain definition is removed. libvirt's own dependency protection still applies.
 	_, writeErr := runner.Write(ctx, "undefine", job.ID)
 	return errors.Join(writeErr, observeKVMJob(ctx, api, target, agent, job, output, runner.Read))
 }

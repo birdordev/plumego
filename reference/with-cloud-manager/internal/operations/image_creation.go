@@ -12,7 +12,7 @@ import (
 
 const createImage = "create-image"
 
-// 包含首次发送以及最多约 30 分钟的常规观测间隔。
+// Covers the initial send plus regular observation intervals of up to roughly 30 minutes.
 const imageCreationAttempts = 121
 
 type ImageCreation struct {

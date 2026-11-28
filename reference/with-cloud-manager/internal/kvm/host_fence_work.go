@@ -36,7 +36,7 @@ const fenceBlockingVMs = ` FROM cmp_kvm_vms AS v JOIN cmp_kvm_placements AS p US
 	WHERE (p.tenant_id,p.project_id,p.site_id,p.host_id)=($1,$2,$3,$4)
 	  AND v.state IN ('awaiting_approval','queued','staging','staged','defining','defined','starting','stopping','undefining')`
 
-// 单条查询读取宿主机、任务和待审批记录，避免隔离状态切换时返回混合代次。
+// A single query reads the host, tasks, and pending-review records so that isolation state changes never mix generations.
 const hostFenceWorkQuery = `SELECT h.host_uuid::text,h.revision,h.generation,h.fence_state,
 	(SELECT count(*) FROM cmp_kvm_volume_cleanups WHERE (tenant_id,project_id,site_id,host_id)=($1,$2,$3,$4) AND status='dispatched'),
 	COALESCE(work.vm_id::text,''),COALESCE(work.placement_id,''),COALESCE(work.generation,0),

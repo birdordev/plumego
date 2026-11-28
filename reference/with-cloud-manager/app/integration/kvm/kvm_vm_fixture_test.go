@@ -121,7 +121,7 @@ func (f *fakeKVMDaemon) runner(t *testing.T) kvmapp.KVMVMRunner {
 				t.Errorf("shutdown issued for inactive or transient domain")
 				return nil, errors.New("fixture rejected shutdown")
 			}
-			// 访客异步关机，由测试提供下一次观测。
+			// The guest shuts down asynchronously; the test supplies the next observation.
 		case len(args) == 2 && args[0] == "undefine" && f.id != "" && args[1] == f.id:
 			if f.running || f.transient || f.snapshot || f.checkpoint || f.managedSave || f.autoStart {
 				t.Errorf("undefine issued despite current domain protection")

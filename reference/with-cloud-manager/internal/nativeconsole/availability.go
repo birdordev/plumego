@@ -16,7 +16,7 @@ type VNCTarget struct {
 	Binding           identity.CloudAccountBinding
 }
 
-// VNCRequestTarget 只读校验浏览器身份和实例归属，供应用查阅当前私有配置。
+// VNCRequestTarget read-only validates the browser identity and instance ownership for the app to look up the current private configuration.
 func (s Store) VNCRequestTarget(ctx context.Context, token string, scope identity.Scope, req Request) (VNCTarget, error) {
 	if !identifier.MatchString(req.Account) || !identifier.MatchString(req.Region) ||
 		(!instanceID.MatchString(req.AssetID) && !tencentInstanceID.MatchString(req.AssetID) && !alibabaInstanceID.MatchString(req.AssetID)) {
@@ -51,7 +51,7 @@ func (s Store) VNCRequestTarget(ctx context.Context, token string, scope identit
 	return result, nil
 }
 
-// VNCClaimTarget 校验批准授权，保留其一次性消费机会。
+// VNCClaimTarget validates the approved grant and keeps its single-use consumption opportunity.
 func (s Store) VNCClaimTarget(ctx context.Context, scope identity.Scope, id string) (Session, error) {
 	if !instanceID.MatchString(id) {
 		return Session{}, ErrInvalid

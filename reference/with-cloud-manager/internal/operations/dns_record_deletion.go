@@ -138,7 +138,7 @@ func (s Store) recordDNSDeletionObservation(ctx context.Context, task mq.Task, w
 			return err
 		}
 		var observations int16
-		// 租约回收会增加尝试编号，避免把跨过未完成读取的两次观测计为连续。
+		// Lease reclamation increases the attempt number so two observations that straddle an incomplete read are not counted as consecutive.
 		if err := tx.QueryRowContext(accounting, `UPDATE cmp_dns_record_deletion_intents SET
 			absence_observations=CASE WHEN NOT $2::bool THEN 0 WHEN last_absence_attempt=$3::integer-1
 				THEN LEAST(absence_observations+1,2) ELSE 1 END,

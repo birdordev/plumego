@@ -95,19 +95,19 @@ func BucketProtectionOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op 
 	return openapi.Op{OperationID: "listBucketProtection", Security: readAuth, Params: []openapi.Param{
 		{Name: "provider", In: "query", Schema: openapi.String},
 		{Name: "account", In: "query", Schema: openapi.String},
-		{Name: "location", In: "query", Schema: openapi.String, Description: "桶的实际地域。"},
+		{Name: "location", In: "query", Schema: openapi.String, Description: "The bucket's actual location."},
 		{Name: "finding", In: "query", Schema: openapi.String,
-			Description: "仅筛选明细。支持 inventory_unavailable、encryption_unconfigured、versioning_inactive、encryption_needs_observation 和 versioning_needs_observation。"},
-		{Name: "window_seconds", In: "query", Schema: openapi.Integer, Description: "60 至 604800 秒，默认 86400 秒。"},
-		{Name: "after", In: "query", Schema: openapi.String, Description: "保留筛选项并传入上一页的 next。"},
-		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "默认 50，最大 100。"},
+			Description: "Filters details only. Supports inventory_unavailable, encryption_unconfigured, versioning_inactive, encryption_needs_observation, and versioning_needs_observation."},
+		{Name: "window_seconds", In: "query", Schema: openapi.Integer, Description: "60 to 604800 seconds, default 86400 seconds."},
+		{Name: "after", In: "query", Schema: openapi.String, Description: "Keep the filters and pass the next from the previous page."},
+		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
 	}, Responses: map[string]openapi.Response{
-		"200": {Description: "同一数据库快照中的桶配置汇总和分页明细。汇总独立于问题筛选和游标。",
+		"200": {Description: "Bucket configuration summary and paginated details from the same database snapshot. The summary is independent of finding filters and cursors.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 				Type: "object", Properties: map[string]openapi.Schema{"data": report},
 			}}}},
-		"400": {Description: "筛选项或游标无效"}, "401": {Description: "凭据缺失、过期或无效"},
-		"403": {Description: "项目权限不足"}, "503": {Description: "资产存储不可用"},
+		"400": {Description: "invalid filters or cursor"}, "401": {Description: "credentials missing, expired, or invalid"},
+		"403": {Description: "insufficient project permission"}, "503": {Description: "asset storage unavailable"},
 	}}
 }
 
@@ -183,22 +183,22 @@ func InventoryFreshnessOpenAPI(readAuth []openapi.SecurityRequirement) openapi.O
 	return openapi.Op{OperationID: "listInventoryFreshness", Security: readAuth, Params: []openapi.Param{
 		{Name: "provider", In: "query", Schema: openapi.String},
 		{Name: "account", In: "query", Schema: openapi.String},
-		{Name: "state", In: "query", Schema: openapi.String, Description: "仅筛选明细，支持 fresh、stale 和 pending。"},
-		{Name: "dispatch_state", In: "query", Schema: openapi.String, Description: "仅筛选明细，支持 scheduled、ready、account_busy、cooldown 和 leased。"},
-		{Name: "order", In: "query", Schema: openapi.String, Description: "next_at 按计划时间升序排列明细，同时间按计划 ID 排列。省略时按计划 ID 排列。"},
-		{Name: "window_seconds", In: "query", Schema: openapi.Integer, Description: "60 至 604800 秒，默认 900 秒。"},
-		{Name: "after", In: "query", Schema: openapi.String, Description: "保留筛选项并传入上一页的 next。"},
-		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "默认 50，最大 100。"},
-		{Name: "scope_fingerprint", In: "query", Schema: openapi.Boolean, Description: "返回同一快照下完整可见范围的指纹，独立于明细筛选和分页。"},
+		{Name: "state", In: "query", Schema: openapi.String, Description: "Filters details only; supports fresh, stale, and pending."},
+		{Name: "dispatch_state", In: "query", Schema: openapi.String, Description: "Filters details only; supports scheduled, ready, account_busy, cooldown, and leased."},
+		{Name: "order", In: "query", Schema: openapi.String, Description: "Sorts details by next_at in ascending scheduled time, with plan ID as the tiebreaker. Omit to sort by plan ID."},
+		{Name: "window_seconds", In: "query", Schema: openapi.Integer, Description: "60 to 604800 seconds, default 900 seconds."},
+		{Name: "after", In: "query", Schema: openapi.String, Description: "Keep the filters and pass the next from the previous page."},
+		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
+		{Name: "scope_fingerprint", In: "query", Schema: openapi.Boolean, Description: "Returns the fingerprint of the complete visible scope under the same snapshot, independent of detail filters and pagination."},
 	}, Responses: map[string]openapi.Response{
-		"200": {Description: "项目可见的启用盘点计划、调度状态及完整扫描新鲜度。汇总覆盖全部符合账号和厂商筛选的计划。",
+		"200": {Description: "Enabled inventory schedules visible to the project, dispatch state, and complete scan freshness. The summary covers all schedules matching the account and provider filters.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 				Type: "object", Properties: map[string]openapi.Schema{"data": report},
 			}}}},
-		"400": {Description: "筛选项或游标无效"},
-		"401": {Description: "凭据缺失、过期或无效"},
-		"403": {Description: "项目权限不足"},
-		"503": {Description: "盘点存储不可用"},
+		"400": {Description: "invalid filters or cursor"},
+		"401": {Description: "credentials missing, expired, or invalid"},
+		"403": {Description: "insufficient project permission"},
+		"503": {Description: "inventory storage unavailable"},
 	}}
 }
 
@@ -216,16 +216,16 @@ func IdleInstancesHandler(store inventory.Store, logger plumelog.StructuredLogge
 func IdleReportOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
 	return openapi.Op{OperationID: "listIdleInstances", Security: readAuth,
 		Params: []openapi.Param{
-			{Name: "state", In: "query", Schema: openapi.String, Description: "candidate、active、insufficient 或 not_running"},
+			{Name: "state", In: "query", Schema: openapi.String, Description: "candidate, active, insufficient, or not_running"},
 			{Name: "account", In: "query", Schema: openapi.String},
 			{Name: "region", In: "query", Schema: openapi.String},
 			{Name: "cursor", In: "query", Schema: openapi.String},
 			{Name: "limit", In: "query", Schema: openapi.Integer},
 		}, Responses: map[string]openapi.Response{
-			"200": {Description: "项目内的七天实例利用率分析、样本覆盖、指标峰值、判断阈值和续页游标"},
-			"400": {Description: "筛选项或游标无效"},
-			"401": {Description: "凭据缺失、过期或无效"},
-			"403": {Description: "项目权限不足"},
-			"503": {Description: "盘点或分析存储不可用"},
+			"200": {Description: "Seven-day instance utilization analysis within the project, sample coverage, metric peaks, decision thresholds, and the continuation cursor"},
+			"400": {Description: "invalid filters or cursor"},
+			"401": {Description: "credentials missing, expired, or invalid"},
+			"403": {Description: "insufficient project permission"},
+			"503": {Description: "inventory or analysis storage unavailable"},
 		}}
 }

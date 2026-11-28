@@ -343,7 +343,7 @@ func upsert(ctx context.Context, tx *sql.Tx, id, generation int64, kind provider
 	return assignTagProjects(ctx, tx, id, string(data))
 }
 
-// 与父组删除使用相同的锁顺序，等待删除提交后再判断迟到页能否写入。
+// Use the same lock ordering as parent-group deletion, waiting for the deletion to commit before deciding whether a late page may be written.
 func lockSecurityRuleParents(ctx context.Context, tx *sql.Tx, scopeID int64, data string) error {
 	_, err := tx.ExecContext(ctx, `SELECT parent.external_id FROM cmp_inventory_scopes AS rule_scope
 		JOIN cmp_inventory_scopes AS group_scope USING (tenant_id,account_id,region)

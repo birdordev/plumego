@@ -110,21 +110,21 @@ func DatabaseProtectionOpenAPI(readAuth []openapi.SecurityRequirement) openapi.O
 			"backups": counts, "restore_windows": counts,
 		}},
 	}}
-	return openapi.Op{OperationID: "listDatabaseProtection", Security: readAuth, Summary: "核对数据库备份和时间点恢复保障", Params: []openapi.Param{
+	return openapi.Op{OperationID: "listDatabaseProtection", Security: readAuth, Summary: "Reconcile database backup and point-in-time recovery protections", Params: []openapi.Param{
 		{Name: "provider", In: "query", Schema: openapi.String},
 		{Name: "account", In: "query", Schema: openapi.String},
 		{Name: "region", In: "query", Schema: openapi.String},
-		{Name: "finding", In: "query", Schema: openapi.String, Description: "仅筛选明细。支持 inventory_unavailable、backup_attention、recovery_attention、refresh_failed。"},
-		{Name: "window_seconds", In: "query", Schema: openapi.Integer, Description: "观测有效期，60 至 604800 秒，默认 86400 秒。"},
-		{Name: "max_age_seconds", In: "query", Schema: openapi.Integer, Description: "备份起始时间或恢复窗口结束时间的最大年龄，60 至 2592000 秒，默认 86400 秒。"},
-		{Name: "after", In: "query", Schema: openapi.String, Description: "保留筛选项并传入上一页的 next。"},
-		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "默认 50，最大 100。"},
+		{Name: "finding", In: "query", Schema: openapi.String, Description: "Filters details only. Supports inventory_unavailable, backup_attention, recovery_attention, refresh_failed."},
+		{Name: "window_seconds", In: "query", Schema: openapi.Integer, Description: "Observation validity, 60 to 604800 seconds, default 86400 seconds."},
+		{Name: "max_age_seconds", In: "query", Schema: openapi.Integer, Description: "Maximum age of the backup start time or restore window end time, 60 to 2592000 seconds, default 86400 seconds."},
+		{Name: "after", In: "query", Schema: openapi.String, Description: "Keep the filters and pass the next from the previous page."},
+		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
 	}, Responses: map[string]openapi.Response{
-		"200": {Description: "同一数据库快照中的项目汇总和实例明细。汇总独立于问题筛选和游标。",
+		"200": {Description: "Project summary and instance details from the same database snapshot. The summary is independent of finding filters and cursors.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 				Type: "object", Properties: map[string]openapi.Schema{"data": report},
 			}}}},
-		"400": {Description: "筛选项或游标无效"}, "401": {Description: "凭据缺失、过期或无效"},
-		"403": {Description: "项目权限不足"}, "503": {Description: "资产存储不可用"},
+		"400": {Description: "invalid filters or cursor"}, "401": {Description: "credentials missing, expired, or invalid"},
+		"403": {Description: "insufficient project permission"}, "503": {Description: "asset storage unavailable"},
 	}}
 }

@@ -52,7 +52,7 @@ type metricGrid struct {
 }
 
 func newMetricGrid(window provider.MetricWindow, period time.Duration) metricGrid {
-	// 额外一个槽位用于识别厂商返回的右边界采样，以及右边界的重复记录。
+	// The extra slot recognizes the right-boundary sample returned by the vendor, along with any duplicate record at that boundary.
 	return metricGrid{window: window, period: period, seen: make([]bool, int(window.Until.Sub(window.From)/period)+1)}
 }
 

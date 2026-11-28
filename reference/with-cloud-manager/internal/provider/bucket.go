@@ -75,7 +75,7 @@ var bucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,77}[a-z0-9]$`)
 var bucketLocation = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 var bucketClass = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$`)
 
-// BucketAssetID 将对象桶的创建批次纳入资产标识，隔离同名重建。
+// BucketAssetID incorporates the object bucket's creation batch into the asset ID, keeping same-named recreations distinct.
 func BucketAssetID(name string, created time.Time) string {
 	return name + "@" + created.UTC().Format(time.RFC3339Nano)
 }

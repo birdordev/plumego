@@ -79,7 +79,7 @@ func (w ClusterWorkload) Valid() bool {
 	return true
 }
 
-// WorkloadVersion 是单个命名空间和资源类型的订阅检查点。
+// WorkloadVersion is a subscription checkpoint for a single namespace and resource kind.
 type WorkloadVersion struct {
 	Namespace string `json:"namespace"`
 	Kind      string `json:"kind"`

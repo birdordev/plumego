@@ -64,7 +64,7 @@ func deploymentStageForBoot(ctx context.Context, tx *sql.Tx, actor identity.Scop
 	return &view, nil
 }
 
-// 审批和登记都持有同一开机操作行锁，确保审批绑定到实际部署。
+// Approval and registration both hold the same power-on operation row lock so approval binds to the actual deployment.
 func checkBareMetalApproval(ctx context.Context, tx *sql.Tx, actor identity.Scope, op Operation, id string) error {
 	if op.Action != powerOnBareMetal {
 		if id != "" {

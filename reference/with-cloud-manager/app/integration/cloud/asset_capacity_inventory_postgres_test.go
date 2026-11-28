@@ -42,7 +42,7 @@ func TestAcceptanceAssetCapacityInventoryEvidence(t *testing.T) {
 		var reads atomic.Int32
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/v1/tenants/lab/projects/compute/assets" && reads.Add(1) == 3 && drift {
-				// 前两次资产请求属于预检。正式测量开始后替换计划范围，保留总数和有效完成记录。
+				// The first two asset requests are the preflight. Once formal measurement starts, the scheduled scope is replaced while totals and valid completion records are retained.
 				if _, err := db.ExecContext(r.Context(), `UPDATE cmp_inventory_schedules SET region='cn-replacement'
 					WHERE (tenant_id,account_id,region,kind)=('lab','ali','cn-test','instance');
 					UPDATE cmp_inventory_scopes SET region='cn-replacement'

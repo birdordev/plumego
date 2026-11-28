@@ -144,7 +144,7 @@ func (domain KVMDomain) matches(vm kvm.VM) bool {
 }
 
 func (driver kvmDiskDriver) matches(want kvmDiskDriver) bool {
-	// 常规生命周期沿用已有比较，实时迁移另行要求显式 cache=none。
+	// The regular lifecycle keeps the existing comparison; live migration additionally requires an explicit cache=none.
 	return driver.Name == want.Name && driver.Format == want.Format
 }
 

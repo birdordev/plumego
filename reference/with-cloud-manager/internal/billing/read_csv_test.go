@@ -12,12 +12,12 @@ func TestBillingCSVProviderScopes(t *testing.T) {
 		name, remote, content string
 		manifest              Manifest
 	}{
-		{"tencent", "10001", "\ufeff费用归属方UIN,账单月份,折后总价,资源ID\r\n10001,2026-11,10.012345678901,ins-1\r\n", Manifest{
-			Provider: "tencent-cvm", Currency: "CNY", Columns: &Columns{Account: "费用归属方UIN", Period: "账单月份", Billed: "折后总价", Resource: "资源ID"}}},
-		{"alibaba", "10002", "资源购买账号ID,账单月份,应付金额,币种\n10002,2026-11,-0.123456789123,USD\n", Manifest{
-			Provider: "alibaba-ecs", Columns: &Columns{Account: "资源购买账号ID", Period: "账单月份", Billed: "应付金额", Currency: "币种"}}},
-		{"huawei", "domain1:project1", "账号ID,IAM项目ID,账期,应付金额\ndomain1,project1,2026-11,0.01\n", Manifest{
-			Provider: "huawei-ecs", Currency: "CNY", Columns: &Columns{Account: "账号ID", Project: "IAM项目ID", Period: "账期", Billed: "应付金额"}}},
+		{"tencent", "10001", "\ufeffCostOwnerUIN,BillingMonth,DiscountedTotal,ResourceID\r\n10001,2026-11,10.012345678901,ins-1\r\n", Manifest{
+			Provider: "tencent-cvm", Currency: "CNY", Columns: &Columns{Account: "CostOwnerUIN", Period: "BillingMonth", Billed: "DiscountedTotal", Resource: "ResourceID"}}},
+		{"alibaba", "10002", "PurchaserAccountID,BillingMonth,PayableAmount,Currency\n10002,2026-11,-0.123456789123,USD\n", Manifest{
+			Provider: "alibaba-ecs", Columns: &Columns{Account: "PurchaserAccountID", Period: "BillingMonth", Billed: "PayableAmount", Currency: "Currency"}}},
+		{"huawei", "domain1:project1", "AccountID,IAMProjectID,BillingPeriod,PayableAmount\ndomain1,project1,2026-11,0.01\n", Manifest{
+			Provider: "huawei-ecs", Currency: "CNY", Columns: &Columns{Account: "AccountID", Project: "IAMProjectID", Period: "BillingPeriod", Billed: "PayableAmount"}}},
 	}
 	for _, test := range rows {
 		t.Run(test.name, func(t *testing.T) {

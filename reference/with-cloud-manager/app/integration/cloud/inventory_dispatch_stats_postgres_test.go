@@ -74,7 +74,7 @@ func TestAcceptanceInventoryDispatchStatsReplicas(t *testing.T) {
 	if logs[0].Len() == 0 || logs[1].Len() == 0 {
 		t.Fatal("expected observations from each replica")
 	}
-	// 合并相反顺序的副本日志，并模拟采集端重复递送一份。
+	// Merge replica logs in reverse order and simulate the collector re-delivering one copy.
 	input := bytes.Join([][]byte{logs[1].Bytes(), logs[0].Bytes(), logs[1].Bytes()}, nil)
 	var output bytes.Buffer
 	args := []string{"inventory-dispatch-stats", "--from", start.Format(time.RFC3339Nano), "--until", end.Format(time.RFC3339Nano),

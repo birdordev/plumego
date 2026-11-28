@@ -40,7 +40,7 @@ func workloadChangeActive(ctx context.Context, tx *sql.Tx, scopeID int64, id str
 	return active, err
 }
 
-// RecordWorkloadScale 写入已核实的期望值，并阻止更早启动的采集覆盖结果。
+// RecordWorkloadScale writes the verified desired value and prevents a collection started earlier from overwriting the result.
 func RecordWorkloadScale(ctx context.Context, tx *sql.Tx, scope MutationTarget, id string, change provider.WorkloadScaleChange) error {
 	var raw []byte
 	err := tx.QueryRowContext(ctx, `SELECT workloads FROM cmp_cluster_workloads

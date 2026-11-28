@@ -16,7 +16,7 @@ type workloadBaseline struct {
 	observation provider.WorkloadObservation
 }
 
-// PrepareClusterWorkloadWatch 固定订阅的基线，提交时验证该基线和父集群仍有效。
+// PrepareClusterWorkloadWatch pins the subscribed baseline and verifies that the baseline and parent cluster are still valid at commit time.
 func (s Store) PrepareClusterWorkloadWatch(ctx context.Context, key Key, id string, revision int64, binding [32]byte,
 	observe func(context.Context, provider.WorkloadObservation) (provider.WorkloadObservation, error),
 ) (func(context.Context, *sql.Tx) error, error) {
@@ -78,7 +78,7 @@ func (s Store) readWorkloadBaseline(ctx context.Context, scopeID int64, id strin
 	return base, nil
 }
 
-// 内容相同时保留公开快照标识，后续分页可以继续读取这一版。
+// Keep the public snapshot identifier when the content is unchanged so later pages can keep reading this version.
 const updateWorkloadWatch = `WITH next AS (SELECT gen_random_uuid() AS snapshot_id)
 	UPDATE cmp_cluster_workloads AS saved SET
 		refresh_started_at=$4,

@@ -129,7 +129,7 @@ func (row bucketRow) asset(product string) (provider.Object, error) {
 	}
 	location := row.Location
 	if product == provider.AlibabaOSS {
-		// OSS 较旧响应只提供带 oss 前缀的 Location。
+		// Older OSS responses only provide the Location with an "oss-" prefix.
 		location = strings.TrimPrefix(location, "oss-")
 		if row.Region != "" {
 			if location != "" && row.Region != location {

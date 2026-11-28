@@ -81,7 +81,7 @@ func checkPowerObservationOwnership(ctx context.Context, tx *sql.Tx, actor ident
 	delta := target.CredentialRevision - credential
 	revision := target.OwnershipRevision
 	if target.OwnershipSource != "manual" {
-		// 继承或标签归属的版本包含账号代次，仅剔除有审计证明的写入开关变更。
+		// Inherited or tag-assigned revisions include the account generation; only write-mode changes with audit evidence are excluded.
 		revision -= delta
 	}
 	if revision != ownership || delta < 0 {

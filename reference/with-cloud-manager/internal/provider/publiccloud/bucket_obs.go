@@ -16,7 +16,7 @@ type obsCredential struct {
 	Expires        time.Time `json:"expires_at"`
 }
 
-// OBS 临时凭据只包含当前请求所需的动作和资源。IAM Token 只发送给 IAM。
+// OBS scoped credentials only carry the actions and resources the current request needs. The IAM token is only sent to IAM.
 func (c *Client) obsScopedCredential(ctx context.Context, action, bucket string) (obsCredential, error) {
 	body := `{"auth":{"identity":{"methods":["token"],"token":{"duration_seconds":900},"policy":{"Version":"1.1","Statement":[{"Effect":"Allow","Action":["obs:bucket:` +
 		action + `"],"Resource":["OBS:*:*:bucket:` + bucket + `"]}]}}}}`

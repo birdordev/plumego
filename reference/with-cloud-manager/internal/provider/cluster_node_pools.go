@@ -10,7 +10,7 @@ import (
 
 const MaxClusterNodePools = 1000
 
-// ClusterNodePool 是父集群下的只读投影。可选数值保留已知零值和未知值的区别。
+// ClusterNodePool is a read-only projection beneath the parent cluster. Optional counts keep a known zero distinct from an unknown value.
 type ClusterNodePool struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`

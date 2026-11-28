@@ -51,20 +51,20 @@ func (h kvmHTTP) getProvisioningStatus(ctx context.Context, w http.ResponseWrite
 
 func kvmProvisioningHints(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
 	for _, item := range []struct{ route, id, description string }{
-		{kvmProvisioningHostsRoute, "listKVMProvisioningHosts", "项目执行者读取上报仍有效的宿主机、网络和存储池。预留时核对实际剩余容量。"},
-		{kvmBootImagesRoute, "listKVMBootImages", "项目成员分页读取站点登记的 raw 镜像。"},
+		{kvmProvisioningHostsRoute, "listKVMProvisioningHosts", "Project executors read hosts, networks, and storage pools that are still reported as valid. Reservations re-check the actual remaining capacity."},
+		{kvmBootImagesRoute, "listKVMBootImages", "Project members page through raw images registered at the site."},
 	} {
 		op := operation(item.id, "200", item.description, false)
 		op.Params = []openapi.Param{
-			{Name: "after", In: "query", Schema: openapi.String, Description: "上一页的 next。"},
-			{Name: "limit", In: "query", Schema: openapi.Integer, Description: "默认 50，最大 100。"},
+			{Name: "after", In: "query", Schema: openapi.String, Description: "The next from the previous page."},
+			{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
 		}
 		if item.route == kvmProvisioningHostsRoute {
 			op.Params = append(op.Params, openapi.Param{Name: "site", In: "query", Schema: openapi.String})
 		}
-		op.Responses["400"] = openapi.Response{Description: "查询参数无效"}
+		op.Responses["400"] = openapi.Response{Description: "invalid query parameters"}
 		hints["GET "+item.route] = op
 	}
 	hints["GET "+kvmProvisioningStatusRoute] = operation("getKVMProvisioningStatus", "200",
-		"原预留人读取预留状态及已提交的 VM ID。冷迁移后仍使用同一 VM ID。", false)
+		"The original reserving principal reads the reservation status and the submitted VM ID. The same VM ID is kept after a cold migration.", false)
 }

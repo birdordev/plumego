@@ -137,14 +137,14 @@ func ProjectBudgetQuery(tenant, project, raw string) (billing.ProjectBudgetKey, 
 func BudgetOpenAPI(hints map[string]openapi.Op, readAuth, writeAuth []openapi.SecurityRequirement) {
 	scope := []openapi.Param{
 		{Name: "period", In: "query", Required: true, Schema: openapi.String, Description: "YYYY-MM"},
-		{Name: "source", In: "query", Required: true, Schema: openapi.String, Description: "native 或 focus-1.0"},
+		{Name: "source", In: "query", Required: true, Schema: openapi.String, Description: "native or focus-1.0"},
 		{Name: "currency", In: "query", Required: true, Schema: openapi.String},
-		{Name: "basis", In: "query", Required: true, Schema: openapi.String, Description: "billed 或 effective"},
+		{Name: "basis", In: "query", Required: true, Schema: openapi.String, Description: "billed or effective"},
 	}
-	addBudgetOpenAPI(hints, BudgetRoute, "BillingBudget", "当期预算、状态、费用口径与所用账单版本。金额为十进制字符串",
+	addBudgetOpenAPI(hints, BudgetRoute, "BillingBudget", "Current budget, status, cost basis, and the billing revision used. Amounts are decimal strings",
 		append([]openapi.Param{{Name: "account", In: "query", Required: true, Schema: openapi.String}}, scope...),
 		readAuth, writeAuth, false)
-	addBudgetOpenAPI(hints, ProjectBudgetRoute, "ProjectBillingBudget", "项目预算、选定账号的覆盖与来源版本。金额和版本为十进制字符串。",
+	addBudgetOpenAPI(hints, ProjectBudgetRoute, "ProjectBillingBudget", "Project budget, coverage of the selected accounts, and the source revision. Amounts and revisions are decimal strings.",
 		scope, readAuth, writeAuth, true)
 }
 
@@ -154,25 +154,25 @@ func addBudgetOpenAPI(hints map[string]openapi.Op, route, suffix, description st
 	responses := func(status string) map[string]openapi.Response {
 		return map[string]openapi.Response{
 			status: {Description: description},
-			"400":  {Description: "查询或预算配置无效"},
-			"401":  {Description: "凭据缺失、过期或无效"},
-			"403":  {Description: "需要归属项目的管理员权限"},
-			"503":  {Description: "预算存储不可用"},
+			"400":  {Description: "invalid query or budget configuration"},
+			"401":  {Description: "credentials missing, expired, or invalid"},
+			"403":  {Description: "administrator permission on the owning project required"},
+			"503":  {Description: "budget storage unavailable"},
 		}
 	}
 	read := openapi.Op{OperationID: "get" + suffix, Params: params, Security: readAuth, Responses: responses("200")}
-	read.Responses["404"] = openapi.Response{Description: "预算尚未设置"}
+	read.Responses["404"] = openapi.Response{Description: "budget not yet configured"}
 	create := openapi.Op{OperationID: "create" + suffix, Params: params, Security: writeAuth, Responses: responses("201")}
-	create.Responses["409"] = openapi.Response{Description: "预算已存在"}
+	create.Responses["409"] = openapi.Response{Description: "budget already exists"}
 	update := openapi.Op{OperationID: "update" + suffix, Params: append(append([]openapi.Param(nil), params...),
 		openapi.Param{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}),
 		Security: writeAuth, Responses: responses("200")}
-	update.Responses["412"] = openapi.Response{Description: "需要预算当前 ETag"}
+	update.Responses["412"] = openapi.Response{Description: "current budget ETag required"}
 	fields := map[string]openapi.Schema{"limit": openapi.String, "warning_percent": openapi.Integer, "enabled": {Type: "boolean"}}
-	bodyDescription := "额度为正十进制字符串，预警百分比为 1 至 99，启用状态必填。"
+	bodyDescription := "Limit is a positive decimal string, warning percentage is 1 to 99, and enabled state is required."
 	if project {
 		fields["accounts"] = openapi.Schema{Type: "array", Items: &openapi.String}
-		bodyDescription += "accounts 必须列出 1 至 100 个不同云账号，更新时提交完整范围。"
+		bodyDescription += "accounts must list 1 to 100 distinct cloud accounts; submit the complete range when updating."
 		content := map[string]openapi.MediaType{"application/json": {Schema: projectBudgetResponseSchema()}}
 		read.Responses["200"] = openapi.Response{Description: description, Content: content}
 		create.Responses["201"] = openapi.Response{Description: description, Content: content}
@@ -184,8 +184,8 @@ func addBudgetOpenAPI(hints map[string]openapi.Op, route, suffix, description st
 		}}}}
 	create.Body, update.Body = body, body
 	for _, problems := range []map[string]openapi.Response{create.Responses, update.Responses} {
-		problems["413"] = openapi.Response{Description: "正文超出大小限制"}
-		problems["415"] = openapi.Response{Description: "媒体类型无效"}
+		problems["413"] = openapi.Response{Description: "body exceeds the size limit"}
+		problems["415"] = openapi.Response{Description: "invalid media type"}
 	}
 	hints["GET "+route], hints["POST "+route], hints["PUT "+route] = read, create, update
 }

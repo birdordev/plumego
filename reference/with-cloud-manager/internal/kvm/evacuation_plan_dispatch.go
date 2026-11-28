@@ -71,7 +71,7 @@ func (s Store) DispatchEvacuationPlan(parent context.Context) (bool, error) {
 }
 
 func dispatchClaimedEvacuationPlan(ctx context.Context, tx *sql.Tx, actor identity.Scope, site string, plan EvacuationPlan) error {
-	// 批次失败时回收所有部分写入，同时保留已锁定的预案以记录下一步。
+	// On batch failure, roll back all partial writes while keeping the locked plan to record the next step.
 	if _, err := tx.ExecContext(ctx, "SAVEPOINT evacuation_batch"); err != nil {
 		return err
 	}

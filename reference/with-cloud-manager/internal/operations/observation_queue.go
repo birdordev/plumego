@@ -52,7 +52,7 @@ func observationQueueIssue(ctx context.Context, tx *sql.Tx, actor identity.Scope
 
 func (s Store) repairObservationTask(ctx context.Context, tx *sql.Tx, actor identity.Scope, op Operation, missing bool) error {
 	if missing {
-		// 缺失任务也沿用原操作 ID。主键冲突表示队列已变化或存在坐标冲突。
+		// A missing task reuses the original operation ID. A primary-key conflict means the queue changed or the coordinates conflict.
 		if err := s.enqueue(ctx, tx, actor.Tenant, op); err != nil {
 			if errors.Is(err, mq.ErrDuplicateTask) {
 				return ErrConflict
