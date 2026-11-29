@@ -1,4 +1,5 @@
 {
+  "ui.cache_engine_capacity": "{{0}} · {{1}} MiB",
   "ui.enter_a_name_of_4_60_characters_start_with_an_english_letter_lett": "Enter a name of 4–60 characters. Start with an English letter. Letters, digits, underscores, and hyphens are allowed.",
   "ui.request_cache_instances_change_name": "Request Cache Instances Change Name",
   "ui.starts_with_the_letter_and_may_contain_letters_numbers_underlined": "Starts with the letter and may contain letters, numbers, underlineds and hyphens."

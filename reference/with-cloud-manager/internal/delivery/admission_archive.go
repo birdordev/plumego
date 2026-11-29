@@ -78,15 +78,18 @@ func archiveTimestamp(t time.Time) bool {
 	return !t.IsZero() && t.Equal(t.Truncate(time.Microsecond))
 }
 
-type AdmissionArchive struct{ db *sql.DB }
+type AdmissionArchive struct {
+	db        *sql.DB
+	syncWaits *archiveSyncWaits
+}
 
 func NewAdmissionArchive(db *sql.DB) AdmissionArchive { return AdmissionArchive{db: db} }
 
-func MigrateAdmissionArchive(ctx context.Context, db *sql.DB) error {
-	if err := dbschema.Apply(ctx, db, admissionReceiverMigration); err != nil {
+func (a AdmissionArchive) Migrate(ctx context.Context) error {
+	if err := dbschema.Apply(ctx, a.db, admissionReceiverMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, admissionConfirmationMigration)
+	return dbschema.Apply(ctx, a.db, admissionConfirmationMigration)
 }
 
 func (a AdmissionArchive) Ready(ctx context.Context) error {

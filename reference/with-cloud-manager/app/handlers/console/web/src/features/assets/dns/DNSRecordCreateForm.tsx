@@ -6,6 +6,7 @@ import type { DNSAsset } from './types'
 type Props = { base: string; asset: DNSAsset; observedAt: string; stamp: number }
 
 export function DNSRecordCreateForm({ base, asset, observedAt, stamp }: Props) {
+  const exampleRecordName = 'www.' + asset.name
   return <>
     <p>{asset.account} · {asset.name}{(' ' + translate('ui.need_for_independent_approval'))}</p>
     <OperationForm stamp={stamp} target={base + '/dns-zones/records'} revision={asset.ownership_revision} submitLabel={translate('ui.submit_a_creation_application')}
@@ -18,7 +19,7 @@ export function DNSRecordCreateForm({ base, asset, observedAt, stamp }: Props) {
         if (!input.success) throw new Error(translate('ui.check_the_full_record_name_address_type_and_ttl'))
         return input.data
       }}>
-      <label>{translate('ui.full_name')}<input name="name" required maxLength={254} placeholder={'www.' + asset.name} /></label>
+      <label>{translate('ui.full_name')}<input name="name" required maxLength={254} placeholder={exampleRecordName} /></label>
       <label>{translate('ui.type')}<select name="type">
         {Object.values(dnsAddressRecordTypes).map((type) => <option key={type} value={type}>{type}</option>)}
       </select></label>

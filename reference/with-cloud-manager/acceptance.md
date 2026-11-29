@@ -166,6 +166,19 @@ CLOUD_MANAGER_TEST_FAILOVER=1 go test -race -count=1 -timeout=120s \
 
 现场验收须验证实际仲裁、带外隔离、连接端点或服务发现、复制延迟、旧主重新加入、厂商写入边界，以及部署的恢复时间和数据丢失指标。
 
+#### 受理归档库切换与重投
+
+沿用上述 PostgreSQL 工具，在云管模块运行以下命令。
+
+```sh
+CLOUD_MANAGER_TEST_FAILOVER=1 go test -race -count=1 -timeout=120s -parallel=2 \
+  ./app/integration/cloud -run '^TestAcceptanceAdmissionArchiveDatabaseFailover$' -v
+```
+
+独立归档主备接收 TLS 签名回执。连接分别继承 `local` 和 `remote_write`，并预设 `client_min_messages=error`。确认首笔 204 对应的正文与确认均已出现在备库，并让另一笔的正文先同步。停止备库后在旧主制造仅本地可见的确认。首次投递和原样重投均须进入 `SyncRep` 等待。用 `pg_cancel_backend` 中断两次等待时，两个请求须收到 503。再次投递并进入等待后，停止和隔离旧主，两个请求仍须收到 503，旧连接须拒绝写入。
+
+提升备库后，同一接收进程通过多节点写连接串恢复就绪。首笔已确认回执完整保留且重投维持原确认，未复制的新回执不存在，仅本地确认的回执只保留正文。重新投递后，后两笔获得新确认。保留日志中的重连耗时、确认回执丢失数和未复制却收到确认的请求数。现场部署还须验收新主重新建立同步复制组后的写入。
+
 #### 混合读写下的主备切换
 
 在具备 PostgreSQL 工具的非 root Linux 环境，从仓库根目录运行 `make cloud-manager-console`，再运行 `go -C reference/with-cloud-manager build -o /absolute/path/candidate/cloud-manager ./cmd/cloud-manager`。进入云管模块后执行以下命令。

@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"sync/atomic"
 
 	dbutil "github.com/birdordev/plumego/store/db"
 )
 
 var errArchiveDurability = errors.New("operation admission archive requires PostgreSQL fsync")
 var errArchiveConfirmation = errors.New("operation admission durability confirmation is unavailable")
+var errArchiveCommitWarning = errors.New("operation admission archive transaction received a PostgreSQL warning")
 
 func (a AdmissionArchive) Record(ctx context.Context, b ArchiveBinding, e AdmissionEvent, verifiedBody []byte) error {
 	if !e.Valid() || e.Tenant != b.Tenant || e.Project != b.Project {
@@ -81,13 +83,29 @@ func recordAdmission(ctx context.Context, tx *sql.Tx, source string, e Admission
 	return err
 }
 
-func (a AdmissionArchive) durableTransaction(ctx context.Context, apply func(*sql.Tx) error) error {
-	return dbutil.WithTransaction(ctx, a.db, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *sql.Tx) error {
+func (a AdmissionArchive) durableTransaction(ctx context.Context, apply func(*sql.Tx) error) (retErr error) {
+	var connection dbutil.DB = a.db
+	var interrupted atomic.Bool
+	if a.syncWaits != nil {
+		conn, err := a.db.Conn(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { retErr = errors.Join(retErr, conn.Close()) }()
+		unwatch, err := a.syncWaits.watch(conn, &interrupted)
+		if err != nil {
+			return err
+		}
+		defer unwatch()
+		connection = conn
+	}
+	err := dbutil.WithTransaction(ctx, connection, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *sql.Tx) error {
 		var synchronous sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT CASE
+		var messages string
+		if err := tx.QueryRowContext(ctx, `SELECT set_config('client_min_messages','warning',true), CASE
 			WHEN current_setting('fsync')<>'on' THEN NULL
 			WHEN current_setting('synchronous_commit') IN ('off','local','remote_write') THEN set_config('synchronous_commit','on',true)
-			ELSE current_setting('synchronous_commit') END`).Scan(&synchronous); err != nil {
+			ELSE current_setting('synchronous_commit') END`).Scan(&messages, &synchronous); err != nil {
 			return err
 		}
 		if !synchronous.Valid {
@@ -95,4 +113,8 @@ func (a AdmissionArchive) durableTransaction(ctx context.Context, apply func(*sq
 		}
 		return apply(tx)
 	})
+	if interrupted.Load() {
+		return errors.Join(errArchiveCommitWarning, err)
+	}
+	return err
 }

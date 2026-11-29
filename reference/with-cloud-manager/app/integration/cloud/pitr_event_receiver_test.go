@@ -36,7 +36,7 @@ func startPITREventReceiver(t *testing.T, root string, target rolloutPowerTarget
 	pitrCommand(t, "initdb", "-D", cluster.data, "-U", "postgres", "--no-locale", "--auth-local=trust", "--auth-host=reject")
 	cluster.configure(t, "\nlisten_addresses = ''\nunix_socket_directories = "+pitrSetting(cluster.socket)+"\n")
 	db := cluster.start(t)
-	if err := delivery.MigrateAdmissionArchive(t.Context(), db); err != nil {
+	if err := delivery.NewAdmissionArchive(db).Migrate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	pitrExec(t, db, `CREATE TABLE fixture_effects (

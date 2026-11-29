@@ -2,6 +2,7 @@
   "ui.account_transferred_to_project": "云账号已转移至项目 {{0}}。",
   "ui.rollout_copy_direction": "复制方向",
   "ui.rollout_copy_source": "作为源端",
+  "ui.revoke_project_sharing": "撤销共享：项目 {{0}}",
   "ui.rollout_copy_destination": "作为目标端",
   "ui.rollout_copy_legacy": "任意方向（兼容规则）",
   "ui.rollout_peer_account": "对端账号",

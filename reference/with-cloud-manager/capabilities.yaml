@@ -34,7 +34,7 @@ platform:
   operation-admission-receiver: independent-verified-receipt-storage-with-source-bound-retry-and-time-window-export
   operation-admission-proof-draft: read-only-archive-and-reviewed-outcome-reconciliation-for-external-signing
   operation-admission-coverage-audit: client-confirmed-receipt-reconciliation-at-an-incident-cutoff-with-late-and-unknown-classification
-  operation-admission-durability: synchronous-archive-wal-commit-with-a-separate-confirmation-before-acknowledgement
+  operation-admission-durability: synchronous-archive-wal-commit-with-cancellation-aware-acknowledgement-and-separate-confirmation
   operation-release-admission-coverage: signed-workload-and-archive-evidence-reconciliation-at-the-recovery-disruption-boundary
   operation-worker-tenant: optional-reserved-process-capacity-with-tenant-scoped-leasing-and-inline-expiration
   operation-worker-tenant-indexes: concurrent-index-build-with-interruption-recovery-and-startup-gate

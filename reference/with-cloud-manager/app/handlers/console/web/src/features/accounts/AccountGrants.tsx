@@ -14,7 +14,7 @@ export function AccountGrants({ target, signal, revoke }: {
       ? <ConsoleTable columns={columns} rows={items.map((item) => ({
         key: item.project,
         cells: [item.project, item.allow_write ? translate('ui.read_and_write') : translate('ui.read_only'), ...(revoke ? [
-          <button type="button" onClick={() => revoke(item.project)} aria-label={(translate('ui.unshare_sharing') + ' ') + item.project}>{translate('ui.unshare_sharing')}</button>,
+          <button type="button" onClick={() => revoke(item.project)} aria-label={translate('ui.revoke_project_sharing', item.project)}>{translate('ui.unshare_sharing')}</button>,
         ] : [])],
       }))} />
       : <p>{translate('ui.there_is_no_shared_mandate')}</p>}</PagedResults>

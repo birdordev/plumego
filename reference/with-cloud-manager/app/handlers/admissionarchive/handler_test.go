@@ -46,7 +46,7 @@ func TestAcceptanceAdmissionArchiveReceiver(t *testing.T) {
 	probe("/healthz", http.StatusNoContent)
 	probe("/readyz", http.StatusServiceUnavailable)
 	for range 2 {
-		if err := delivery.MigrateAdmissionArchive(ctx, db); err != nil {
+		if err := archive.Migrate(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}

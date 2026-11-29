@@ -1,6 +1,7 @@
 import { translate } from '../../../shared/i18n/runtime'
 import { useCallback, useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
+import { formatNumber } from '../../../shared/display/number'
 import { setDetailNotice } from '../../../shared/detail/store'
 import { PagedResults } from '../../../shared/collection/PagedResults'
 import { vmStatus } from '../labels'
@@ -38,13 +39,14 @@ export default function EvacuationEditor({ target, sitePath, source, keyName, si
   }
 
   return <>
-    <p>{(translate('ui.host_version_of_source') + ' ')}{source.host_revision}{(' ' + translate('ui.segregation') + ' ')}{source.source_fence_generation}{(' ' + translate('ui.selected') + ' ')}{members.length}/{maxMembers}{(' ' + translate('ui.station'))}</p>
+    <p>{translate('ui.evacuation_selection_summary', source.host_revision, source.source_fence_generation,
+      formatNumber(members.length), formatNumber(maxMembers))}</p>
     <section aria-label={translate('ui.selected_evacuees')}>
       {members.map((item, index) => <section key={item.vm_id}>
-        <h3>{(translate('ui.members') + ' ')}{index + 1}</h3>
+        <h3>{translate('ui.evacuation_member_number', formatNumber(index + 1))}</h3>
         <MemberFields member={item} />
         {!editing && <button type="button" onClick={() => setMembers((current) => current.filter(({ vm_id }) => vm_id !== item.vm_id))}
-          aria-label={(translate('ui.remove') + ' ') + item.vm_id}>{translate('ui.remove')}</button>}
+          aria-label={translate('ui.remove_item', item.vm_id)}>{translate('ui.remove')}</button>}
       </section>)}
     </section>
     <div hidden={editing !== undefined}>
@@ -53,7 +55,7 @@ export default function EvacuationEditor({ target, sitePath, source, keyName, si
         ? <ul className="evacuation-list">{items.map((item) => <li key={item.vm_id}>
           <span>{item.vm_id} · {vmStatus(item.state)} · {item.network}</span>
           <button type="button" disabled={!valid || members.length >= maxMembers || members.some(({ vm_id }) => vm_id === item.vm_id)}
-            onClick={() => setEditing(item)} aria-label={(translate('ui.selection') + ' ') + item.vm_id}>{translate('ui.selection')}</button>
+            onClick={() => setEditing(item)} aria-label={translate('ui.select_item', item.vm_id)}>{translate('ui.select')}</button>
         </li>)}</ul> : <p>{translate('ui.there_are_currently_no_options_for_virtual_machines')}</p>}</PagedResults>
     </div>
     {editing ? <MemberEditor key={editing.vm_id} candidate={editing} sitePath={sitePath} signal={signal} back={() => setEditing(undefined)}

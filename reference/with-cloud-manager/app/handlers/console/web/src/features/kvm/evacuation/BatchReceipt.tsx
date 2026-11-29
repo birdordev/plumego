@@ -29,7 +29,7 @@ export default function BatchReceipt({ target, signal, back, backLabel, refresh,
           [translate('ui.virtual_machine'), item.vm_id], [translate('ui.move_id'), item.migration_id], [translate('ui.status_of_approval'), statuses[item.status]], [translate('ui.target_host'), item.target_host],
           [translate('ui.source_cleanup'), item.status === 'approved' ? item.cleanup_at ? translate('ui.confirmed') : translate('ui.to_be_confirmed_on_site') : undefined],
         ]} />
-        <button type="button" onClick={() => openVM(item.vm_id, item.migration_id)} aria-label={(translate('ui.view_migration_reply') + ' ') + item.vm_id}>{translate('ui.view_migration_reply')}</button>
+        <button type="button" onClick={() => openVM(item.vm_id, item.migration_id)} aria-label={translate('ui.view_vm_migration_receipt', item.vm_id)}>{translate('ui.view_migration_reply')}</button>
       </li>)}</ol>
     </>}
   </>

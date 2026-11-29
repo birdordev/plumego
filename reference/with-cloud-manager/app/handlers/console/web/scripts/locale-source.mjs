@@ -14,14 +14,47 @@ function isNamedLiteral(node) {
     ts.isComputedPropertyName(parent) || (ts.isElementAccessExpression(parent) && parent.argumentExpression === node)
 }
 
+function isTranslationCall(node) {
+  return ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'translate'
+}
+
+function jsxTextField(node) {
+  const parent = node.parent
+  if (ts.isJsxAttribute(parent)) {
+    const name = parent.name.getText()
+    return textAttributes.has(name) ? name : undefined
+  }
+  if (ts.isJsxElement(parent) || ts.isJsxFragment(parent)) return 'children'
+
+  if (ts.isParenthesizedExpression(parent) || ts.isJsxExpression(parent) || ts.isTemplateExpression(parent) ||
+    ts.isTemplateSpan(parent) || (ts.isConditionalExpression(parent) && node !== parent.condition)) {
+    return jsxTextField(parent)
+  }
+  if (ts.isBinaryExpression(parent)) {
+    const operator = parent.operatorToken.kind
+    if (operator === ts.SyntaxKind.PlusToken || operator === ts.SyntaxKind.BarBarToken ||
+      operator === ts.SyntaxKind.QuestionQuestionToken || (operator === ts.SyntaxKind.AmpersandAmpersandToken && node === parent.right)) {
+      return jsxTextField(parent)
+    }
+  }
+}
+
 function isInlineJsxCopy(node) {
   if (ts.isJsxText(node)) return letter.test(node.text)
-  if (!ts.isStringLiteralLike(node) || !letter.test(node.text)) return false
+  return (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) &&
+    letter.test(node.text) && jsxTextField(node) !== undefined
+}
 
-  let parent = node.parent
-  while (ts.isParenthesizedExpression(parent) || ts.isJsxExpression(parent)) parent = parent.parent
-  if (ts.isJsxAttribute(parent)) return textAttributes.has(parent.name.getText())
-  return ts.isJsxElement(parent) || ts.isJsxFragment(parent)
+function isComposedTextAttribute(node) {
+  const operands = ts.isTemplateExpression(node) ? node.templateSpans.map(({ expression }) => expression) :
+    ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken ? [node.left, node.right] : []
+  const hasTranslation = operands.some((operand) => {
+    while (ts.isParenthesizedExpression(operand)) operand = operand.expression
+    return isTranslationCall(operand)
+  })
+  if (!hasTranslation) return false
+  const field = jsxTextField(node)
+  return field !== undefined && field !== 'children'
 }
 
 export function consoleMessages(source, file) {
@@ -33,7 +66,7 @@ export function consoleMessages(source, file) {
     errors.push(`${file}:${line + 1} ${message}`)
   }
   function visit(node) {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'translate') {
+    if (isTranslationCall(node)) {
       const key = node.arguments[0]
       if (key && ts.isStringLiteral(key)) {
         const arity = node.arguments.length - 1
@@ -47,6 +80,7 @@ export function consoleMessages(source, file) {
       (han.test(node.text) || cjkPunctuation.test(node.text)) && !isNamedLiteral(node))) {
       report(node, 'UI text must go into a language resource file')
     }
+    if (isComposedTextAttribute(node)) report(node, 'use a translation key with placeholders for composed text attributes')
     ts.forEachChild(node, visit)
   }
   visit(tree)

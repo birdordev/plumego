@@ -2,6 +2,7 @@
   "ui.account_transferred_to_project": "雲端帳號已轉移至專案 {{0}}。",
   "ui.rollout_copy_direction": "複製方向",
   "ui.rollout_copy_source": "作為來源端",
+  "ui.revoke_project_sharing": "撤銷共享：專案 {{0}}",
   "ui.rollout_copy_destination": "作為目的端",
   "ui.rollout_copy_legacy": "任意方向（相容規則）",
   "ui.rollout_peer_account": "對端帳號",

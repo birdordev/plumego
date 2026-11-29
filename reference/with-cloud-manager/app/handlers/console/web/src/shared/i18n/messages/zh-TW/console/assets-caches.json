@@ -1,4 +1,5 @@
 {
+  "ui.cache_engine_capacity": "{{0}} · {{1}} MiB",
   "ui.enter_a_name_of_4_60_characters_start_with_an_english_letter_lett": "新名稱須為 4–60 位，以英文字母開頭，可包含字母、數字、下劃線和連字元。",
   "ui.request_cache_instances_change_name": "申請快取例項改名",
   "ui.starts_with_the_letter_and_may_contain_letters_numbers_underlined": "以英文字母開頭，可包含字母、數字、下劃線和連字元。"

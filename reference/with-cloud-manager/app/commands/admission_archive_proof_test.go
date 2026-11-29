@@ -24,10 +24,10 @@ func TestArchiveReviewRejectsInvalidJSON(t *testing.T) {
 
 func TestAcceptanceAdmissionArchiveProof(t *testing.T) {
 	ctx, db := t.Context(), dbtest.Open(t)
-	if err := delivery.MigrateAdmissionArchive(ctx, db); err != nil {
+	archive := delivery.NewAdmissionArchive(db)
+	if err := archive.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	archive := delivery.NewAdmissionArchive(db)
 	binding := delivery.ArchiveBinding{Source: "primary", Sink: "archive", Tenant: "tenant", Project: "project",
 		Secret: "fixture-admission-proof-signing-material"}
 	start := time.Date(2026, 11, 29, 1, 0, 0, 0, time.UTC)

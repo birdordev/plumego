@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/handlers/admissionarchive"
@@ -46,15 +45,12 @@ func runAdmissionArchive(parent context.Context, args []string, getenv func(stri
 	if err != nil {
 		return errors.New("invalid operation admission archive database configuration")
 	}
-	db := stdlib.OpenDB(*cfg)
+	archive := delivery.OpenAdmissionArchive(*cfg)
 	defer func() {
-		if err := db.Close(); err != nil {
+		if err := archive.Close(); err != nil {
 			retErr = errors.Join(retErr, errors.New("closing operation admission archive database failed"))
 		}
 	}()
-	db.SetMaxOpenConns(8)
-	db.SetMaxIdleConns(4)
-	archive := delivery.NewAdmissionArchive(db)
 	if args[0] == "serve" {
 		return serveAdmissionArchive(parent, archive, getenv(archiveProfileVariable))
 	}
@@ -71,7 +67,7 @@ func runAdmissionArchive(parent context.Context, args []string, getenv func(stri
 		return commands.RunAdmissionArchiveAudit(ctx, archive, args[1], cutoff, in, out)
 	}
 	if args[0] == "migrate" {
-		if err := delivery.MigrateAdmissionArchive(ctx, db); err != nil {
+		if err := archive.Migrate(ctx); err != nil {
 			return errors.New("operation admission archive migration failed")
 		}
 		return nil

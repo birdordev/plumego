@@ -20,7 +20,7 @@ export function PageLink({ href }: { href: string }) {
       <ConsoleIcon name={result === 'copied' ? 'check' : 'copy'} />
     </button>
     <span className={result === 'error' ? 'page-link-error' : 'sr-only'} role="status">
-      {result === 'copied' ? translate('ui.link_is_copied') : result === 'error' ? translate('ui.can_not_delete_folder_s_no_such_folder') : ''}
+      {result === 'copied' ? translate('ui.link_is_copied') : result === 'error' ? translate('ui.copy_page_link_failed') : ''}
     </span>
   </div>
 }

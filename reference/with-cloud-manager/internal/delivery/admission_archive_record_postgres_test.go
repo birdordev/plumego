@@ -43,10 +43,10 @@ func TestAcceptanceAdmissionArchiveConfirmsLegacyReceiptOnRetry(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if err := MigrateAdmissionArchive(ctx, db); err != nil {
+	archive := NewAdmissionArchive(db)
+	if err := archive.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	archive := NewAdmissionArchive(db)
 	initial, err := archive.Lookup(ctx, binding.Source, []string{event.OperationID})
 	if err != nil || len(initial) != 1 || initial[0].ConfirmedAt != nil {
 		t.Fatalf("legacy migration invented historical confirmation: %+v, %v", initial, err)

@@ -43,6 +43,21 @@ test('requires catalogs for visible JSX copy in any language', () => {
   assert.deepEqual([...result.messages], [['ui.open', 0]])
 })
 
+test('requires catalogs for conditional and composed JSX copy', () => {
+  const result = consoleMessages(`
+    const button = <button title={state === 'busy' ? 'Bitte warten' : translate('ui.open')}
+      aria-label={translate('ui.open') + ' ' + name}>{busy && 'Loading'}</button>
+    const message = <p>{notice ?? \`Unknown project \${id}\`}</p>
+    const link = <a aria-label={\`\${translate('ui.open')} \${name}\`}>{name}</a>
+    const localized = <button title={busy ? translate('ui.loading') : translate('ui.open')}
+      aria-label={translate('ui.open_item', name)}>{translate('ui.open')}</button>
+    const option = <option value={busy ? 'busy' : 'ready'}>{formatState(state)}</option>
+  `, 'feature.tsx')
+  assert.equal(result.errors.filter((error) => error.includes('language resource file')).length, 3)
+  assert.equal(result.errors.filter((error) => error.includes('with placeholders')).length, 2)
+  assert.deepEqual([...result.messages], [['ui.open', 0], ['ui.loading', 0], ['ui.open_item', 1]])
+})
+
 test('requires catalogs for localized punctuation around translated text and values', () => {
   const result = consoleMessages(`
     const summary = <p>{translate('ui.summary')}{count}）</p>

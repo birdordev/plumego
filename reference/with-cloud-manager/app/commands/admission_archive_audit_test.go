@@ -16,10 +16,10 @@ import (
 
 func TestAcceptanceAdmissionArchiveAudit(t *testing.T) {
 	ctx, db := t.Context(), dbtest.Open(t)
-	if err := delivery.MigrateAdmissionArchive(ctx, db); err != nil {
+	archive := delivery.NewAdmissionArchive(db)
+	if err := archive.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	archive := delivery.NewAdmissionArchive(db)
 	from := time.Date(2026, 11, 29, 4, 10, 0, 0, time.UTC)
 	cutoff, until := from.Add(5*time.Second), from.Add(10*time.Second)
 	binding := delivery.ArchiveBinding{Source: "source", Sink: "sink", Tenant: "tenant", Project: "project", Secret: strings.Repeat("x", 32)}
