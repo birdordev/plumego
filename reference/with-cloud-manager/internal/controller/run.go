@@ -109,27 +109,33 @@ func (s Store) step(ctx context.Context, execute Execute, pool schedulePool) (bo
 			return true, err
 		}
 	}
-	outcome, delay, failures := nextAttempt(j, executionErr)
+	result := nextAttempt(j, executionErr)
 	if ctx.Err() != nil {
-		return true, s.release(cleanup, j, accountCooldown(outcome, delay))
+		return true, s.release(cleanup, j, accountCooldown(result.outcome, result.delay))
 	}
-	err = s.finish(cleanup, j, outcome, delay, failures, publish)
+	err = s.finish(cleanup, j, result, publish)
 	if publish != nil && errors.Is(err, inventory.ErrStale) {
-		outcome, delay, failures = nextAttempt(j, err)
-		err = s.finish(cleanup, j, outcome, delay, failures, nil)
+		result = nextAttempt(j, err)
+		err = s.finish(cleanup, j, result, nil)
 	}
 	if errors.Is(err, ErrStale) {
-		return true, s.release(cleanup, j, accountCooldown(outcome, delay))
+		return true, s.release(cleanup, j, accountCooldown(result.outcome, result.delay))
 	}
 	return true, err
 }
 
-func nextAttempt(j job, cause error) (string, time.Duration, int) {
+type attemptResult struct {
+	outcome, reason string
+	delay           time.Duration
+	failures        int
+}
+
+func nextAttempt(j job, cause error) attemptResult {
 	if cause == nil {
 		if j.task.ScheduleKind == WorkloadWatchScheduleKind {
-			return "success", time.Second, 0
+			return attemptResult{outcome: "success", delay: time.Second}
 		}
-		return "success", j.interval, 0
+		return attemptResult{outcome: "success", delay: j.interval}
 	}
 	failures := min(j.failures+1, 16)
 	delay := min(15*time.Second<<min(failures-1, 6), 15*time.Minute)
@@ -138,7 +144,25 @@ func nextAttempt(j job, cause error) (string, time.Duration, int) {
 		delay = max(delay, time.Minute)
 	}
 	if errors.As(cause, &failure) && failure.Kind == provider.Throttled {
-		return "throttled", max(delay, min(failure.RetryAfter, 24*time.Hour)), failures
+		return attemptResult{outcome: "throttled", reason: "throttled", delay: max(delay, min(failure.RetryAfter, 24*time.Hour)), failures: failures}
 	}
-	return "failure", delay, failures
+	return attemptResult{outcome: "failure", reason: scheduleFailureReason(cause, failure), delay: delay, failures: failures}
+}
+
+func scheduleFailureReason(cause error, failure *provider.Failure) string {
+	switch {
+	case errors.Is(cause, inventory.ErrStale):
+		return "stale_scope"
+	case errors.Is(cause, provider.ErrInventoryCursorLoop):
+		return "cursor_loop"
+	case errors.Is(cause, context.DeadlineExceeded):
+		return "deadline_exceeded"
+	}
+	if failure != nil {
+		switch failure.Kind {
+		case provider.ExpiredCursor, provider.Unauthorized, provider.Transient, provider.InvalidResponse, provider.Unsupported:
+			return string(failure.Kind)
+		}
+	}
+	return "execution_failed"
 }

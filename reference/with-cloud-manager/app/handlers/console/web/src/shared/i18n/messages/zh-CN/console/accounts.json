@@ -111,5 +111,15 @@
   "ui.rollout_rule_limit_reached": "已达到规则数量上限（{{0}}）。",
   "ui.schedule_reference_with_revision": "{{0}} · {{1}} · 版本 {{2}}",
   "ui.schedule_target_reference_with_revision": "{{0}} · {{1}} · {{2}} · 版本 {{3}}",
-  "ui.schedule_bucket_batch_rejected_count": "最近提交批次中未更新的存储桶数量：{{0}}"
+  "ui.schedule_bucket_batch_rejected_count": "最近提交批次中未更新的存储桶数量：{{0}}",
+  "ui.schedule_failure_cursor_loop": "云厂商返回了重复的分页游标。",
+  "ui.schedule_failure_expired_cursor": "分页游标已失效。",
+  "ui.schedule_failure_unauthorized": "云账号身份或访问权限核验失败。",
+  "ui.schedule_failure_throttled": "触发云厂商限流。",
+  "ui.schedule_failure_transient": "云厂商服务暂时不可用。",
+  "ui.schedule_failure_invalid_response": "云厂商返回了无效响应。",
+  "ui.schedule_failure_unsupported": "云厂商不支持所请求的能力。",
+  "ui.schedule_failure_stale_scope": "采集期间盘点范围已变化。",
+  "ui.schedule_failure_deadline_exceeded": "本次采集超时。",
+  "ui.schedule_failure_execution_failed": "本次采集未能完成。"
 }

@@ -79,24 +79,24 @@ func TestAcceptanceDurableInventorySchedule(t *testing.T) {
 	if err != nil || second.id != first.id || second.fence <= first.fence {
 		t.Fatalf("failed to recover expired lease: %+v %v", second, err)
 	}
-	if err := store.finish(ctx, first, "success", time.Minute, 0, nil); !errors.Is(err, ErrStale) {
+	if err := store.finish(ctx, first, attemptResult{outcome: "success", delay: time.Minute}, nil); !errors.Is(err, ErrStale) {
 		t.Fatalf("old owner finished: %v", err)
 	}
 	if err := store.release(ctx, second, 0); err != nil {
 		t.Fatal(err)
 	}
 
-	check := func(outcome string, failures int, minimum time.Duration) {
+	check := func(outcome, reason string, failures int, minimum time.Duration) {
 		t.Helper()
-		var recorded string
+		var recorded, recordedReason string
 		var count int
 		var seconds float64
 		var yielded bool
-		err := db.QueryRowContext(ctx, `SELECT last_outcome,failures,
+		err := db.QueryRowContext(ctx, `SELECT last_outcome,`+scheduleFailureField+`,failures,
 			EXTRACT(epoch FROM (next_at-last_finished_at)),lease_until IS NULL FROM cmp_inventory_schedules`).
-			Scan(&recorded, &count, &seconds, &yielded)
-		if err != nil || recorded != outcome || count != failures || seconds+0.01 < minimum.Seconds() || !yielded {
-			t.Fatalf("outcome=%s failures=%d delay=%f released=%t err=%v", recorded, count, seconds, yielded, err)
+			Scan(&recorded, &recordedReason, &count, &seconds, &yielded)
+		if err != nil || recorded != outcome || recordedReason != reason || count != failures || seconds+0.01 < minimum.Seconds() || !yielded {
+			t.Fatalf("outcome=%s reason=%s failures=%d delay=%f released=%t err=%v", recorded, recordedReason, count, seconds, yielded, err)
 		}
 	}
 	worked, err := store.step(ctx, func(_ context.Context, task Task) (Publish, error) {
@@ -111,7 +111,7 @@ func TestAcceptanceDurableInventorySchedule(t *testing.T) {
 	if !worked || err != nil {
 		t.Fatalf("throttled scan: %t %v", worked, err)
 	}
-	check("throttled", 1, 90*time.Second)
+	check("throttled", "throttled", 1, 90*time.Second)
 	if worked, err := store.step(ctx, func(context.Context, Task) (Publish, error) {
 		t.Error("scheduled retry ran early")
 		return nil, nil
@@ -120,6 +120,13 @@ func TestAcceptanceDurableInventorySchedule(t *testing.T) {
 	}
 	exec(`UPDATE cmp_inventory_schedules SET next_at=clock_timestamp();
 		UPDATE cmp_inventory_account_dispatch SET cooldown_until=clock_timestamp()`)
+	if worked, err := store.step(ctx, func(context.Context, Task) (Publish, error) {
+		return nil, &provider.InventoryReadDeferred{RetryAt: time.Now().Add(time.Minute)}
+	}, inventoryPool); !worked || err != nil {
+		t.Fatalf("quota deferral: %t %v", worked, err)
+	}
+	check("throttled", "throttled", 1, 0)
+	exec("UPDATE cmp_inventory_schedules SET next_at=clock_timestamp()")
 	worked, err = store.step(ctx, func(ctx context.Context, task Task) (Publish, error) {
 		inv := inventory.NewStore(db)
 		claim, err := inv.Claim(ctx, task.Key, time.Minute)
@@ -137,7 +144,7 @@ func TestAcceptanceDurableInventorySchedule(t *testing.T) {
 	if !worked || err != nil {
 		t.Fatalf("scheduled inventory scan: %t %v", worked, err)
 	}
-	check("success", 0, 10*time.Minute)
+	check("success", "", 0, 10*time.Minute)
 	var object string
 	if err := db.QueryRowContext(ctx, "SELECT external_id FROM cmp_inventory_objects").Scan(&object); err != nil || object != "fixture-instance" {
 		t.Fatalf("scheduled asset not persisted: %q %v", object, err)

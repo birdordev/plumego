@@ -21,6 +21,7 @@ const BucketSettingScheduleMigration = "0145_bucket_setting_schedules"
 const DatabaseObservationScheduleMigration = "0170_database_observation_schedules"
 const WorkloadWatchDispatchMigration = "0225_workload_watch_account_dispatch"
 const WorkloadWatchAccountDueMigration = "0226_workload_watch_account_due"
+const ScheduleFailureMigration = "0227_inventory_schedule_failure"
 
 var ErrStale = errors.New("inventory schedule lease expired or was replaced")
 
@@ -94,7 +95,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, WorkloadWatchDispatchMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, WorkloadWatchAccountDueMigration)
+	if err := dbschema.Apply(ctx, db, WorkloadWatchAccountDueMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, ScheduleFailureMigration)
 }
 
 const (
@@ -177,11 +181,11 @@ func scanLeasedSchedule(row *sql.Row, extra ...any) (job, error) {
 	return j, nil
 }
 
-func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Duration, failures int, publish Publish) error {
+func (s Store) finish(ctx context.Context, j job, result attemptResult, publish Publish) error {
 	if publish == nil && !j.accountLimited {
-		finished, err := finishSchedule(ctx, s.db, j, outcome, delay, failures, false)
-		if err == nil && (outcome == "failure" || outcome == "throttled") {
-			s.reportWorkloadWatchRound(ctx, j, finished.at, outcome, nil)
+		finished, err := finishSchedule(ctx, s.db, j, result, false)
+		if err == nil && (result.outcome == "failure" || result.outcome == "throttled") {
+			s.reportWorkloadWatchRound(ctx, j, finished.at, result.outcome, nil)
 		}
 		return err
 	}
@@ -189,7 +193,7 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 	var snapshot *inventory.WorkloadWatchSnapshotEvidence
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		var err error
-		finished, err = finishSchedule(ctx, tx, j, outcome, delay, failures, publish != nil)
+		finished, err = finishSchedule(ctx, tx, j, result, publish != nil)
 		if err != nil {
 			return err
 		}
@@ -197,7 +201,7 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 			if err := publish(ctx, tx); err != nil {
 				return err
 			}
-			if outcome == "success" && j.task.ScheduleKind == WorkloadWatchScheduleKind && s.observeWatchRound != nil {
+			if result.outcome == "success" && j.task.ScheduleKind == WorkloadWatchScheduleKind && s.observeWatchRound != nil {
 				published, err := inventory.ReadPublishedWorkloadWatch(ctx, tx, j.task.Key, j.task.TargetID, j.task.CredentialRevision)
 				if err != nil {
 					return err
@@ -206,7 +210,7 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 			}
 		}
 		if j.accountLimited {
-			if err := releaseAccountDispatch(ctx, tx, j, accountCooldown(outcome, delay)); err != nil {
+			if err := releaseAccountDispatch(ctx, tx, j, accountCooldown(result.outcome, result.delay)); err != nil {
 				return err
 			}
 		}
@@ -220,7 +224,7 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 		return nil
 	})
 	if err == nil && snapshot != nil {
-		s.reportWorkloadWatchRound(ctx, j, finished.at, outcome, snapshot)
+		s.reportWorkloadWatchRound(ctx, j, finished.at, result.outcome, snapshot)
 	}
 	return err
 }
@@ -233,7 +237,7 @@ type scheduleFinish struct {
 	expiry, at time.Time
 }
 
-func finishSchedule(ctx context.Context, db scheduleQuerier, j job, outcome string, delay time.Duration, failures int, publishing bool) (scheduleFinish, error) {
+func finishSchedule(ctx context.Context, db scheduleQuerier, j job, result attemptResult, publishing bool) (scheduleFinish, error) {
 	var finished scheduleFinish
 	err := db.QueryRowContext(ctx, `WITH locked AS MATERIALIZED (
 		SELECT schedule_id,lease_until FROM cmp_inventory_schedules
@@ -245,6 +249,8 @@ func finishSchedule(ctx context.Context, db scheduleQuerier, j job, outcome stri
 	)
 		UPDATE cmp_inventory_schedules AS s
 		SET last_outcome=$3,last_finished_at=stamp.at_time,
+		    last_failure_reason=NULLIF($12,''),
+		    last_failure_at=CASE WHEN $12<>'' THEN stamp.at_time END,
 		    next_at=CASE WHEN $3='success' AND event_refresh_pending THEN stamp.at_time
 		                 ELSE stamp.at_time+$4*interval '1 millisecond' END,
 		    event_refresh_pending=event_refresh_pending AND $3<>'success',
@@ -254,7 +260,8 @@ func finishSchedule(ctx context.Context, db scheduleQuerier, j job, outcome stri
 		FROM stamp
 		WHERE s.schedule_id=stamp.schedule_id AND stamp.lease_until>stamp.at_time
 		RETURNING stamp.lease_until,stamp.at_time`,
-		j.id, j.fence, outcome, delay.Milliseconds(), failures, j.task.Key.Tenant, j.task.Key.Account, j.task.Key.Region, j.task.ScheduleKind, j.task.TargetID, publishing).
+		j.id, j.fence, result.outcome, result.delay.Milliseconds(), result.failures, j.task.Key.Tenant, j.task.Key.Account, j.task.Key.Region,
+		j.task.ScheduleKind, j.task.TargetID, publishing, result.reason).
 		Scan(&finished.expiry, &finished.at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return scheduleFinish{}, ErrStale

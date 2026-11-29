@@ -14,7 +14,10 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-const scheduleFields = "schedule_id::text,region,kind,target_id,interval_seconds,enabled,config_revision,next_at,failures,COALESCE(last_outcome,''),last_finished_at,bucket_batch_rejected"
+// 旧版控制器只写完成时间。核对时间可避免把上一次的失败原因关联到它结算的新结果。
+const scheduleFailureField = `CASE WHEN last_outcome IN ('failure','throttled') AND last_failure_at=last_finished_at
+	THEN COALESCE(last_failure_reason,'') ELSE '' END`
+const scheduleFields = "schedule_id::text,region,kind,target_id,interval_seconds,enabled,config_revision,next_at,failures,COALESCE(last_outcome,''),last_finished_at,bucket_batch_rejected," + scheduleFailureField
 const manageableSchedule = `(target_id='' OR kind IN ('database-backups','database-restore-windows',
 	'kubernetes-node-pools','kubernetes-workloads','kubernetes-workload-watch'))`
 
@@ -32,6 +35,7 @@ type Schedule struct {
 	NextAt              time.Time     `json:"next_at"`
 	Failures            int           `json:"failures"`
 	LastOutcome         string        `json:"last_outcome,omitempty"`
+	LastFailureReason   string        `json:"last_failure_reason,omitempty"`
 	LastFinished        *time.Time    `json:"last_finished_at,omitempty"`
 	BucketBatchRejected *int          `json:"bucket_batch_rejected,omitempty"`
 }
@@ -152,7 +156,7 @@ func readScheduleAccount(ctx context.Context, tx *sql.Tx, actor identity.Scope, 
 func scanSchedule(row interface{ Scan(...any) error }) (Schedule, error) {
 	var item Schedule
 	err := row.Scan(&item.ID, &item.Region, &item.Kind, &item.TargetID, &item.Interval, &item.Enabled, &item.Revision,
-		&item.NextAt, &item.Failures, &item.LastOutcome, &item.LastFinished, &item.BucketBatchRejected)
+		&item.NextAt, &item.Failures, &item.LastOutcome, &item.LastFinished, &item.BucketBatchRejected, &item.LastFailureReason)
 	return item, err
 }
 

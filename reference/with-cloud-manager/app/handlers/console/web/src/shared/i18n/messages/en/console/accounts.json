@@ -111,5 +111,15 @@
   "ui.rollout_rule_limit_reached": "The rule limit of {{0}} has been reached.",
   "ui.schedule_reference_with_revision": "{{0}} · {{1}} · Revision {{2}}",
   "ui.schedule_target_reference_with_revision": "{{0}} · {{1}} · {{2}} · Revision {{3}}",
-  "ui.schedule_bucket_batch_rejected_count": "Buckets not updated in the latest submitted batch: {{0}}"
+  "ui.schedule_bucket_batch_rejected_count": "Buckets not updated in the latest submitted batch: {{0}}",
+  "ui.schedule_failure_cursor_loop": "The cloud provider repeated a pagination cursor.",
+  "ui.schedule_failure_expired_cursor": "The pagination cursor expired.",
+  "ui.schedule_failure_unauthorized": "The cloud provider account or permissions could not be verified.",
+  "ui.schedule_failure_throttled": "The cloud provider rate limit was reached.",
+  "ui.schedule_failure_transient": "The cloud provider is temporarily unavailable.",
+  "ui.schedule_failure_invalid_response": "The cloud provider returned an invalid response.",
+  "ui.schedule_failure_unsupported": "The cloud provider does not support the requested capability.",
+  "ui.schedule_failure_stale_scope": "The inventory scope changed during collection.",
+  "ui.schedule_failure_deadline_exceeded": "The collection attempt timed out.",
+  "ui.schedule_failure_execution_failed": "The collection attempt could not complete."
 }

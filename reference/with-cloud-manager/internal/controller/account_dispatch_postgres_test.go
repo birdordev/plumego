@@ -27,14 +27,14 @@ func TestAcceptanceInventoryAccountDispatch(t *testing.T) {
 
 	dispatchExec(t, db, `UPDATE cmp_inventory_schedules SET fence=fence+1,lease_until=NULL WHERE schedule_id=$1`, first.id)
 	requireNoAccountClaim(t, store)
-	if err := store.finish(ctx, first, "throttled", time.Minute, 1, nil); !errors.Is(err, ErrStale) {
+	if err := store.finish(ctx, first, attemptResult{outcome: "throttled", delay: time.Minute, reason: "throttled", failures: 1}, nil); !errors.Is(err, ErrStale) {
 		t.Fatalf("superseded schedule completed: %v", err)
 	}
 	if err := store.release(ctx, first, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	requireNoAccountClaim(t, store)
-	if err := store.finish(ctx, second, "success", time.Minute, 0, nil); err != nil {
+	if err := store.finish(ctx, second, attemptResult{outcome: "success", delay: time.Minute}, nil); err != nil {
 		t.Fatal(err)
 	}
 	outside := claimAccountFixture(t, store)
@@ -66,21 +66,21 @@ func TestAcceptanceInventoryAccountFairness(t *testing.T) {
 	if first.task.Key.Account != "account-01" {
 		t.Fatalf("first claim did not pick the oldest due plan: %s", first.task.Key.Account)
 	}
-	if err := store.finish(ctx, first, "success", time.Minute, 0, nil); err != nil {
+	if err := store.finish(ctx, first, attemptResult{outcome: "success", delay: time.Minute}, nil); err != nil {
 		t.Fatal(err)
 	}
 	second := claimAccountFixture(t, store)
 	if second.task.Key.Tenant == first.task.Key.Tenant {
 		t.Fatalf("overdue plans starved an unserved tenant: %+v", second.task.Key)
 	}
-	if err := store.finish(ctx, second, "success", time.Minute, 0, nil); err != nil {
+	if err := store.finish(ctx, second, attemptResult{outcome: "success", delay: time.Minute}, nil); err != nil {
 		t.Fatal(err)
 	}
 	third := claimAccountFixture(t, store)
 	if third.task.Key.Tenant != first.task.Key.Tenant || third.task.Key.Account != "account-02" {
 		t.Fatalf("least recently served tenant and account did not resume: %+v", third.task.Key)
 	}
-	if err := store.finish(ctx, third, "success", time.Minute, 0, nil); err != nil {
+	if err := store.finish(ctx, third, attemptResult{outcome: "success", delay: time.Minute}, nil); err != nil {
 		t.Fatal(err)
 	}
 	fourth := claimAccountFixture(t, store)
@@ -100,7 +100,7 @@ func TestAcceptanceInventoryDispatchTenantBurst(t *testing.T) {
 				round, hot.task.Key, cold.task.Key)
 		}
 		for _, item := range []job{hot, cold} {
-			if err := store.finish(ctx, item, "success", time.Minute, 0, nil); err != nil {
+			if err := store.finish(ctx, item, attemptResult{outcome: "success", delay: time.Minute}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}

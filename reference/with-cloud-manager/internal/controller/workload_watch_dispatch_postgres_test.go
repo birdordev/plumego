@@ -88,7 +88,7 @@ func TestAcceptanceWorkloadWatchIsolatesCloudAccountsAcrossReplicas(t *testing.T
 		t.Fatalf("stale release freed the current account slot: %v", err)
 	}
 	for _, j := range []job{current, second} {
-		if err := primary.finish(ctx, j, "success", time.Minute, 0, nil); err != nil {
+		if err := primary.finish(ctx, j, attemptResult{outcome: "success", delay: time.Minute}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

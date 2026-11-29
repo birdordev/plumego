@@ -92,7 +92,7 @@ func testClusterSchedulePublication(t *testing.T, kind string) {
 			return nil
 		}, nil
 	})
-	if err := store.finish(ctx, replacement, "success", time.Minute, 0, publish); err != nil {
+	if err := store.finish(ctx, replacement, attemptResult{outcome: "success", delay: time.Minute}, publish); err != nil {
 		t.Fatalf("current owner could not publish: %v", err)
 	}
 	check := func(outcome string, failures, published int) {

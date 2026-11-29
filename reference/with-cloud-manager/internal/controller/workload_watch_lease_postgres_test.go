@@ -71,7 +71,7 @@ func TestAcceptanceWorkloadWatchRejectsExpiredPublicationBehindLocks(t *testing.
 				return publish
 			}
 			baseline := claim()
-			if err := store.finish(ctx, baseline, "success", 0, 0, observe(baseline, "", "100", "initial")); err != nil {
+			if err := store.finish(ctx, baseline, attemptResult{outcome: "success"}, observe(baseline, "", "100", "initial")); err != nil {
 				t.Fatal(err)
 			}
 			before := readWorkloadPublication(t, db, baseline.id)
@@ -92,7 +92,7 @@ func TestAcceptanceWorkloadWatchRejectsExpiredPublicationBehindLocks(t *testing.
 			if current.fence <= stale.fence {
 				t.Fatal("replacement did not advance the schedule fence")
 			}
-			if err := store.finish(ctx, current, "success", time.Minute, 0, observe(current, "100", "102", "recovered")); err != nil {
+			if err := store.finish(ctx, current, attemptResult{outcome: "success", delay: time.Minute}, observe(current, "100", "102", "recovered")); err != nil {
 				t.Fatal(err)
 			}
 			got := readWorkloadPublication(t, db, current.id)
@@ -154,7 +154,7 @@ func assertLateWorkloadPublicationRejected(t *testing.T, store Store, j job, loc
 		t.Fatal(err)
 	}
 	result := make(chan error, 1)
-	go func() { result <- store.finish(ctx, j, "success", time.Minute, 0, publish) }()
+	go func() { result <- store.finish(ctx, j, attemptResult{outcome: "success", delay: time.Minute}, publish) }()
 	poll := time.NewTicker(10 * time.Millisecond)
 	defer poll.Stop()
 	for {

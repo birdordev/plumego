@@ -39,7 +39,7 @@ func TestAcceptanceInventoryEventDuringLeaseAndBackoff(t *testing.T) {
 	if !timing.Leased || !timing.Pending || timing.Fence != first.fence || timing.Revision != 1 {
 		t.Fatalf("event interrupted the active lease or lost its follow-up: %+v", timing)
 	}
-	if err := store.finish(ctx, first, "throttled", time.Minute, 1, nil); err != nil {
+	if err := store.finish(ctx, first, attemptResult{outcome: "throttled", delay: time.Minute, reason: "throttled", failures: 1}, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := eventScheduleTiming(t, db)
@@ -138,7 +138,7 @@ func eventScheduleTiming(t *testing.T, db *sql.DB) scheduleTiming {
 
 func finishEventSchedule(t *testing.T, store Store, item job) {
 	t.Helper()
-	if err := store.finish(t.Context(), item, "success", time.Hour, 0, nil); err != nil {
+	if err := store.finish(t.Context(), item, attemptResult{outcome: "success", delay: time.Hour}, nil); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -64,13 +64,13 @@ func TestAcceptanceIdleScheduleFencing(t *testing.T) {
 		_, err := tx.ExecContext(ctx, "INSERT INTO fixture_idle_publish VALUES (1)")
 		return err
 	}
-	if err := store.finish(ctx, first, "success", time.Hour, 0, publish); !errors.Is(err, ErrStale) {
+	if err := store.finish(ctx, first, attemptResult{outcome: "success", delay: time.Hour}, publish); !errors.Is(err, ErrStale) {
 		t.Fatalf("replaced lease could publish: %v", err)
 	}
 	if err := store.ConfigureIdle(ctx, key, "ins-one", 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.finish(ctx, second, "success", time.Hour, 0, publish); !errors.Is(err, ErrStale) {
+	if err := store.finish(ctx, second, attemptResult{outcome: "success", delay: time.Hour}, publish); !errors.Is(err, ErrStale) {
 		t.Fatalf("disabled schedule could publish: %v", err)
 	}
 	var published int

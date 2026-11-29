@@ -5,7 +5,7 @@ import (
 )
 
 func InventoryScheduleOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
-	list := operation("listInventorySchedules", "200", "Inventory, object-bucket configuration, database, and Kubernetes collection schedules for the current cloud account. The target_id is the instance ID for database schedules and the parent cluster ID for Kubernetes collection. For object-bucket schedules, bucket_batch_rejected counts observations that could not be updated in the last submitted batch.", false)
+	list := operation("listInventorySchedules", "200", "Inventory, object-bucket configuration, database, and Kubernetes collection schedules for the current cloud account. The target_id is the instance ID for database schedules and the parent cluster ID for Kubernetes collection. last_failure_reason is a stable code for the last finished failed or throttled attempt, when available. For object-bucket schedules, bucket_batch_rejected counts observations that could not be updated in the last submitted batch.", false)
 	list.Params = []openapi.Param{
 		{Name: "after", In: "query", Schema: openapi.String, Description: "next returned by the previous page"},
 		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100"},
@@ -13,6 +13,18 @@ func InventoryScheduleOpenAPI(hints map[string]openapi.Op, operation func(string
 	list.Responses["400"] = openapi.Response{Description: "invalid pagination parameters"}
 	create := operation("registerInventorySchedule", "201", "Register an inventory schedule for a resource scope", true)
 	update := operation("changeInventorySchedule", "200", "Update the schedule interval, enabled state, or trigger an immediate run", true)
+	item := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"id": openapi.String, "region": openapi.String, "kind": openapi.String, "target_id": openapi.String,
+		"interval_seconds": openapi.Integer, "enabled": {Type: "boolean"}, "revision": openapi.Integer,
+		"next_at": {Type: "string", Format: "date-time"}, "failures": openapi.Integer,
+		"last_outcome": openapi.String, "last_failure_reason": openapi.String,
+		"last_finished_at": {Type: "string", Format: "date-time"}, "bucket_batch_rejected": openapi.Integer,
+	}}
+	scheduleResponse(&list, "200", openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"items": {Type: "array", Items: &item}, "next": openapi.String,
+	}})
+	scheduleResponse(&create, "201", item)
+	scheduleResponse(&update, "200", item)
 	for _, op := range []*openapi.Op{&create, &update} {
 		op.Responses["409"] = openapi.Response{Description: "the schedule already exists, or the account is not yet readable"}
 	}
@@ -28,6 +40,14 @@ func InventoryScheduleOpenAPI(hints map[string]openapi.Op, operation func(string
 	hints["GET "+AccountSchedulesRoute] = list
 	hints["POST "+AccountSchedulesRoute] = create
 	hints["PATCH "+AccountScheduleRoute] = update
+}
+
+func scheduleResponse(op *openapi.Op, status string, data openapi.Schema) {
+	response := op.Responses[status]
+	response.Content = map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
+		Type: "object", Properties: map[string]openapi.Schema{"data": data},
+	}}}
+	op.Responses[status] = response
 }
 
 func scheduleBody(description string, fields map[string]openapi.Schema) *openapi.RequestBody {

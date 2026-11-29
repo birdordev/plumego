@@ -9,6 +9,7 @@ const schedule = z.object({
   target_id: z.string().optional(),
   interval_seconds: z.int().min(60).max(604800), enabled: z.boolean(), next_at: time, failures: z.int().nonnegative(),
   last_outcome: z.enum(['success', 'failure', 'throttled']).optional(), last_finished_at: time.optional(),
+  last_failure_reason: z.string().min(1).max(64).optional(),
   bucket_batch_rejected: z.int().min(0).max(16).optional(),
 })
 const page = pageSchema(schedule)

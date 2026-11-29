@@ -10,6 +10,7 @@ import type { Account } from '../schema'
 import { changeSchedule, listSchedules, type Schedule } from './api'
 import { scheduleKindLabel, scheduleRegionLabel } from './kinds'
 import { ScheduleForm } from './ScheduleForm'
+import { scheduleFailureLabel } from './schedule-results'
 
 const outcomes = { success: translate('ui.succeeded'), failure: translate('ui.failed'), throttled: translate('ui.limited_flow') }
 
@@ -39,6 +40,7 @@ export function AccountSchedules({ account, target, stamp, signal, back }: {
           <>{scheduleKindLabel(item.kind)}{item.target_id && <span className="minor">{item.target_id}</span>}</>,
           scheduleRegionLabel(item.region), item.interval_seconds, item.enabled ? translate('ui.enabled_dfb80223') : translate('ui.disabled_a8c3698b'),
           <>{item.last_outcome === 'success' && item.bucket_batch_rejected ? translate('ui.garbage_not_updated') : item.last_outcome && outcomes[item.last_outcome]}
+            {item.last_failure_reason && <span className="minor">{scheduleFailureLabel(item.last_failure_reason)}</span>}
             {item.bucket_batch_rejected != null && <span className="minor">{translate('ui.schedule_bucket_batch_rejected_count', formatNumber(item.bucket_batch_rejected))}</span>}</>,
           item.enabled ? timestamp(item.next_at) : undefined,
           <div className="row-actions">

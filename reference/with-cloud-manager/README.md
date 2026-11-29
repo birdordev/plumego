@@ -1628,6 +1628,8 @@ cloud-manager assets export TENANT PROJECT --kind instance --account ACCOUNT > a
 
 账号路径下的 `GET /inventory-schedules` 返回分页计划，使用 `limit` 和 `after`。用 `POST /inventory-schedules` 登记，提交 `region`、`kind`、`interval_seconds`、`enabled`。用 `PATCH /inventory-schedules/{id}` 更新，提交 `interval_seconds`、`enabled` 和可选的 `run_now`，同时使用当前版本的强 `If-Match`。立即排队由已部署的控制器领取。计划变更记录进项目审计。
 
+应用 `0227_inventory_schedule_failure` 后升级 API 和控制器。计划最近一次已结算的失败或限流可通过 `last_failure_reason` 区分。控制台在「最近结果」显示本地化说明，CLI 输出原因代码。代码包括 `cursor_loop`、`expired_cursor`、`unauthorized`、`throttled`、`transient`、`invalid_response`、`unsupported`、`stale_scope`、`deadline_exceeded` 和 `execution_failed`。代码取自平台维护的分类。成功后清除失败原因，额度延期保留最近一次已结算结果。旧控制器结算的记录省略此字段，回退期间仍可继续领取和结算。
+
 应用 `0170_database_observation_schedules` 并升级 API 与控制器后，三家优先云的自有账号管理员可登记「数据库备份」和「数据库可恢复时间」。`kind` 分别为 `database-backups` 和 `database-restore-windows`。两者都需指定数据库所在地域和 `target_id`，实例须已盘点、在当前项目可见并支持对应厂商接口。控制器按同一账号的租约及限流预算运行，完整读取后将快照和计划结果一同提交。计划停用、凭据轮换或父实例观测变化会拒绝旧结果，限流和读失败保留上一份有效快照。专项计划不计入全量盘点新鲜度。
 
 三家优先云的自有账号管理员也可管理节点池、工作负载快照和工作负载持续订阅。三类计划均填写父集群所在地域及集群 ID。登记和启用会核对当前凭据代次下可见的父集群。集群移出项目后仍可停用原计划，继续启用须重新通过可见性检查。停用推进计划栅栏，已领取的旧任务无法发布结果。持续订阅的间隔字段用于新鲜度判断，成功后按订阅循环继续领取。私有采集配置和对应控制器由部署侧统一配置。
