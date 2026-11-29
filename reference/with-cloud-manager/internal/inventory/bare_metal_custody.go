@@ -34,11 +34,16 @@ func CheckBareMetalOffline(ctx context.Context, tx *sql.Tx, scopeID, credential 
 	var confirmed bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cmp_inventory_objects AS o
 		JOIN cmp_inventory_scopes AS s USING(scope_id)
+		JOIN cmp_cloud_accounts AS a USING(tenant_id,account_id)
+		JOIN cmp_bare_metal_scan_proofs AS proof ON (proof.scope_id,proof.generation)=(s.scope_id,s.generation)
 		WHERE (o.scope_id,o.external_id)=($1,$2) AND s.credential_revision=$3
-		  AND NOT s.running AND s.completed_at IS NOT NULL AND o.seen_generation=s.generation
+		  AND a.credential_revision=$3 AND a.mode IN ('read_only','write_enabled')
+		  AND NOT s.running AND s.completed_credential_revision=$3 AND proof.completed_at=s.completed_at
+		  AND o.seen_generation=s.generation AND o.power_observation_source='inventory_snapshot'
 		  AND o.removed_at IS NULL AND o.missing_generation IS NULL AND o.status='off'
 		  AND o.observed_at>statement_timestamp()-interval '10 minutes'
-		  AND ($4::timestamptz IS NULL OR (o.observed_at>$4 AND s.completed_at>$4)))`, scopeID, system, credential, after).Scan(&confirmed)
+		  AND o.observed_at BETWEEN proof.started_at AND proof.completed_at
+		  AND ($4::timestamptz IS NULL OR proof.started_at>$4))`, scopeID, system, credential, after).Scan(&confirmed)
 	if err == nil && !confirmed {
 		return identity.ErrAccountConflict
 	}
@@ -54,21 +59,26 @@ func LatestBareMetalBoot(ctx context.Context, tx *sql.Tx, system string) (int64,
 	return event, err
 }
 
-func checkBareMetalTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scope, scopeID, revision int64, account, site, system string) error {
+func checkBareMetalTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scope, scopeID, credentialRevision, revision int64, input OwnershipTransfer) error {
+	system := input.AssetID
 	if err := lockBareMetalCustody(ctx, tx, system); err != nil {
 		return err
 	}
 	if err := CheckBareMetalIdle(ctx, tx, system); err != nil {
 		return err
 	}
+	if err := CheckBareMetalOffline(ctx, tx, scopeID, credentialRevision, system, nil); err != nil {
+		return err
+	}
 	var id, state string
 	var usable bool
-	var credential, event int64
-	err := tx.QueryRowContext(ctx, `SELECT r.reclaim_id,r.state,r.credential_revision,COALESCE(r.verified_boot_event,0),
-		(r.tenant_id,r.project_id,r.scope_id,r.ownership_revision,r.credential_revision)=($2,$3,$4,$5,a.credential_revision)
-		FROM cmp_bare_metal_reclaims AS r JOIN cmp_cloud_accounts AS a USING(tenant_id,account_id)
-		WHERE system_id=$1 AND state IN ('requested','approved','claimed','verified')`, system, actor.Tenant, actor.Project, scopeID, revision).
-		Scan(&id, &state, &credential, &event, &usable)
+	var event int64
+	err := tx.QueryRowContext(ctx, `SELECT reclaim_id,state,COALESCE(verified_boot_event,0),
+		(tenant_id,project_id,scope_id,ownership_revision,credential_revision)=($2,$3,$4,$5,$6)
+		FROM cmp_bare_metal_reclaims
+		WHERE system_id=$1 AND state IN ('requested','approved','claimed','verified')`,
+		system, actor.Tenant, actor.Project, scopeID, revision, credentialRevision).
+		Scan(&id, &state, &event, &usable)
 	if errors.Is(err, sql.ErrNoRows) {
 		event, err := LatestBareMetalBoot(ctx, tx, system)
 		if err == nil && event != 0 {
@@ -89,9 +99,6 @@ func checkBareMetalTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scop
 	if latest != event {
 		return identity.ErrAccountConflict
 	}
-	if err := CheckBareMetalOffline(ctx, tx, scopeID, credential, system, nil); err != nil {
-		return err
-	}
 	if _, err := tx.ExecContext(ctx, `UPDATE cmp_bare_metal_reclaims SET state='consumed',consumed_at=statement_timestamp()
 		WHERE reclaim_id=$1`, id); err != nil {
 		return err
@@ -99,6 +106,6 @@ func checkBareMetalTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scop
 	_, err = tx.ExecContext(ctx, `INSERT INTO cmp_project_audit
 		(tenant_id,project_id,category,action,subject_id,resource_kind,account_id,region,actor_id,outcome,revision,occurred_at)
 		VALUES ($1,$2,'operation','bare_metal_reclaim_consumed',$3,'bare-metal',$4,$5,$6,'consumed',$7,statement_timestamp())`,
-		actor.Tenant, actor.Project, id, account, site, actor.Principal, revision)
+		actor.Tenant, actor.Project, id, input.Account, input.Region, actor.Principal, revision)
 	return err
 }

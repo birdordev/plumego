@@ -98,6 +98,11 @@ type kvmInterface struct {
 	Type   string           `xml:"type,attr"`
 	Source kvmNetworkSource `xml:"source"`
 	MAC    *KVMMAC          `xml:"mac,omitempty"`
+	Ports  []kvmPort        `xml:"port,omitempty"`
+}
+
+type kvmPort struct {
+	Isolated string `xml:"isolated,attr"`
 }
 
 type KVMMAC struct {

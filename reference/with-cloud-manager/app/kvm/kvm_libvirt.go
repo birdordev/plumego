@@ -136,14 +136,9 @@ func (probe KVMProbe) poolPath(ctx context.Context, pool string) (string, error)
 	if err != nil || !slices.Contains(strings.Fields(string(pools)), pool) {
 		return "", err
 	}
-	document, err := probe.Read(ctx, "pool-dumpxml", "--pool", pool)
+	volume, err := readKVMPoolXML(ctx, probe.Read, pool, false)
 	if err != nil {
 		return "", err
-	}
-	var volume KVMPoolXML
-	if xml.Unmarshal(document, &volume) != nil || volume.Name != pool ||
-		!filepath.IsAbs(volume.Path) || filepath.Clean(volume.Path) != volume.Path {
-		return "", ErrInvalidKVMObservation
 	}
 	if probe.shared.ID != "" {
 		return probe.sharedPoolPath(ctx, volume)
@@ -152,4 +147,21 @@ func (probe KVMProbe) poolPath(ctx context.Context, pool string) (string, error)
 		return "", ErrInvalidKVMObservation
 	}
 	return volume.Path, nil
+}
+
+func readKVMPoolXML(ctx context.Context, read VirshReader, pool string, inactive bool) (KVMPoolXML, error) {
+	args := []string{"pool-dumpxml", "--pool", pool}
+	if inactive {
+		args = append(args, "--inactive")
+	}
+	document, err := read(ctx, args...)
+	if err != nil {
+		return KVMPoolXML{}, err
+	}
+	var volume KVMPoolXML
+	if xml.Unmarshal(document, &volume) != nil || volume.Name != pool ||
+		!filepath.IsAbs(volume.Path) || filepath.Clean(volume.Path) != volume.Path {
+		return KVMPoolXML{}, ErrInvalidKVMObservation
+	}
+	return volume, nil
 }

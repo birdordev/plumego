@@ -1,6 +1,8 @@
 package cloudtest
 
 import (
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -8,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +21,7 @@ import (
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/redfish"
 )
@@ -33,6 +37,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	const secondID = "20202020-3131-4444-8383-656565656565"
 	const systems = "/redfish/v1/Systems"
 	var fault atomic.Int32
+	var firstOff atomic.Bool
 	var reads atomic.Int32
 	var authenticatedReads atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +84,9 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 			write(`{"Members@odata.count":3,"Members":[{"@odata.id":"` + systems + `/two"},{"@odata.id":"` + systems + `/virtual"}]}`)
 		case systems + "/one", systems + "/two", systems + "/virtual":
 			id, kind, power := firstID, "Physical", "On"
+			if firstOff.Load() {
+				power = "Off"
+			}
 			if r.URL.Path == systems+"/two" {
 				id, power = secondID, "Off"
 				if fault.Load() == 5 {
@@ -115,12 +123,15 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := func(method, endpoint, data string, status int) string {
+	request := func(method, endpoint, data string, status int, match ...string) string {
 		t.Helper()
 		r := httptest.NewRequestWithContext(ctx, method, projects+endpoint, strings.NewReader(data))
 		r.Header.Set("Authorization", "Bearer "+vSphereFixtureBearer)
 		if data != "" {
 			r.Header.Set("Content-Type", "application/json")
+		}
+		if len(match) != 0 {
+			r.Header.Set("If-Match", match[0])
 		}
 		w := httptest.NewRecorder()
 		app.ServeHTTP(w, r)
@@ -130,6 +141,14 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 		return w.Body.String()
 	}
 	request("POST", "project/cloud-accounts", `{"id":"bmc","provider":"redfish","credential_ref":"`+ref+`"}`, 201)
+	request("POST", "project/cloud-accounts", `{"id":"unbound","provider":"redfish","credential_ref":"fixture/unbound"}`, 201)
+	const transferBody = `{"action":"transfer","target_project":"other"}`
+	request("PATCH", "project/cloud-accounts/unbound", transferBody, 200, `"1"`)
+	request("GET", "other/cloud-accounts/unbound", "", 200)
+	accountTransfer := func(revision int64, status int) {
+		t.Helper()
+		request("PATCH", "project/cloud-accounts/bmc", transferBody, status, strconv.Quote(strconv.FormatInt(revision, 10)))
+	}
 	verify := []string{"verify-redfish", "tenant", "bmc"}
 	scan := []string{"scan-redfish", "tenant", "bmc", "site-a", "bare-metal"}
 	if !cloudmanager.ValidCommand(verify) || !cloudmanager.ValidCommand(scan) {
@@ -155,6 +174,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	if err != nil || binding.Mode != "read_only" || binding.RemoteIdentity != "redfish:"+uuid+":site-a" {
 		t.Fatalf("wrong Redfish binding: %+v %v", binding, err)
 	}
+	accountTransfer(binding.Revision, 409)
 	profile.Site = "wrong-site"
 	saveProfile()
 	before := authenticatedReads.Load()
@@ -177,6 +197,17 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	if body := request("GET", "other"+assets, "", 200); strings.Contains(body, firstID) || strings.Contains(body, secondID) {
 		t.Fatal("bare-metal inventory crossed projects")
 	}
+	transfer := func(system string, revision int64, status int) {
+		t.Helper()
+		request("PATCH", "project/assets/ownership", `{"account":"bmc","region":"site-a","kind":"bare-metal","asset_id":"`+
+			system+`","target_project":"other"}`, status, strconv.Quote(strconv.FormatInt(revision, 10)))
+	}
+	transfer(firstID, binding.Revision, 409)
+	if _, err := db.ExecContext(ctx, `UPDATE cmp_inventory_objects SET observed_at=statement_timestamp()-interval '11 minutes'
+		WHERE external_id=$1`, secondID); err != nil {
+		t.Fatal(err)
+	}
+	transfer(secondID, binding.Revision, 409)
 	fault.Store(2)
 	if err := cloud.RunRedfish(ctx, db, scan, path, nil); err == nil {
 		t.Fatal("incomplete inventory succeeded")
@@ -184,14 +215,72 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	if body := request("GET", "project"+assets, "", 200); !strings.Contains(body, secondID) || strings.Contains(body, "missing_candidate") {
 		t.Fatalf("incomplete scan changed published inventory: %s", body)
 	}
+	transfer(secondID, binding.Revision, 409)
 	fault.Store(0)
 	key := inventory.Key{Tenant: "tenant", Account: "bmc", Region: "site-a", Kind: provider.BareMetal}
 	runProviderScheduledInventory(t, db, key, ref, path)
+	var nextRevision int64
+	if err := db.QueryRowContext(ctx, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
+		WHERE (tenant_id,account_id)=('tenant','bmc') RETURNING credential_revision`).Scan(&nextRevision); err != nil {
+		t.Fatal(err)
+	}
+	transfer(secondID, nextRevision, 409)
+	if err := cloud.RunRedfish(ctx, db, scan, path, nil); err != nil {
+		t.Fatal(err)
+	}
+	transfer(secondID, nextRevision, 200)
+	if body := request("GET", "other"+assets, "", 200); !strings.Contains(body, secondID) || strings.Contains(body, firstID) {
+		t.Fatalf("unexpected ownership after transfer: %s", body)
+	}
+	if body := request("GET", "project"+assets, "", 200); !strings.Contains(body, firstID) || strings.Contains(body, secondID) {
+		t.Fatalf("source project did not retain only the untransferred device: %s", body)
+	}
+	accountTransfer(nextRevision, 409)
+	firstOff.Store(true)
+	if err := cloud.RunRedfish(ctx, db, scan, path, nil); err != nil {
+		t.Fatal(err)
+	}
+	transfer(firstID, nextRevision, 200)
+	checkAccountTransferReclaim(t, db, secondID, nextRevision+1, func() { accountTransfer(nextRevision, 409) })
+	accountTransfer(nextRevision, 200)
+	request("GET", "project/cloud-accounts/bmc", "", 403)
+	request("GET", "other/cloud-accounts/bmc", "", 200)
 	if _, err := db.ExecContext(ctx, `UPDATE cmp_cloud_accounts SET mode='write_enabled' WHERE account_id='bmc'`); err != nil {
 		t.Fatal(err)
 	}
-	scope := identity.Scope{Tenant: "tenant", Project: "project", Principal: "admin"}
+	scope := identity.Scope{Tenant: "tenant", Project: "other", Principal: "admin"}
 	if _, err := identity.NewStore(db).AuthorizeAccount(ctx, scope, "bmc", identity.Execute); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatalf("Redfish write authorization did not fail closed: %v", err)
+	}
+}
+
+func checkAccountTransferReclaim(t *testing.T, db *sql.DB, system string, assetRevision int64, blocked func()) {
+	t.Helper()
+	ctx := t.Context()
+	pitrExec(t, db, `INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('tenant','bmc','other');
+		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
+		VALUES ('tenant','cleaner','service','fixture','cleaner'),('tenant','site-reviewer','service','fixture','site-reviewer');
+		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role)
+		VALUES ('tenant','other','cleaner','viewer'),('tenant','other','site-reviewer','approver')`)
+	const reviewer = "fixture-redfish-account-transfer-reviewer"
+	digest := sha256.Sum256([]byte(reviewer))
+	pitrExec(t, db, `INSERT INTO cmp_service_tokens(tenant_id,principal_id,token_hash,expires_at)
+		VALUES ('tenant','site-reviewer',$1,clock_timestamp()+interval '10 minutes')`, digest[:])
+	store := operations.NewStore(db)
+	scope := identity.Scope{Tenant: "tenant", Project: "other"}
+	reclaim, err := store.RequestBareMetalReclaim(ctx, vSphereFixtureBearer, scope, "account-transfer", assetRevision, operations.BareMetalReclaimInput{
+		Account: "bmc", Site: "site-a", SystemID: system, Sanitizer: "cleaner",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked()
+	var retained bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cmp_cloud_account_grants
+		WHERE (tenant_id,account_id,project_id)=('tenant','bmc','other'))`).Scan(&retained); err != nil || !retained {
+		t.Fatalf("rejected account transfer cleared its project grant: %v", err)
+	}
+	if _, err := store.ReviewBareMetalReclaim(ctx, reviewer, scope, reclaim.ID, operations.BareMetalReclaimReview{Decision: "reject"}); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -14,9 +14,13 @@ import (
 )
 
 const BareMetalReclaimRecoveriesMigration = "0122_bare_metal_reclaim_recoveries"
+const RedfishAccountTransferMigration = "0221_redfish_account_transfer"
 
 func MigrateBareMetalReclaimRecoveries(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, BareMetalReclaimRecoveriesMigration)
+	if err := dbschema.Apply(ctx, db, BareMetalReclaimRecoveriesMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, RedfishAccountTransferMigration)
 }
 
 type BareMetalReclaimRecoveryInput struct {

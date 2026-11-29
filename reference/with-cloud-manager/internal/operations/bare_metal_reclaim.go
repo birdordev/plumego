@@ -15,9 +15,13 @@ import (
 )
 
 const BareMetalReclaimsMigration = "0121_bare_metal_reclaims"
+const BareMetalReclaimEvidenceMigration = "0219_bare_metal_reclaim_evidence"
 
 func MigrateBareMetalReclaims(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, BareMetalReclaimsMigration)
+	if err := dbschema.Apply(ctx, db, BareMetalReclaimsMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, BareMetalReclaimEvidenceMigration)
 }
 
 type BareMetalReclaimInput struct {

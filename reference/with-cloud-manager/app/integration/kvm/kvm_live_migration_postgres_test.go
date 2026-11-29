@@ -28,6 +28,7 @@ const testLiveMigrationID = "maintenance-1"
 const testLiveDestination = "qemu+tls://target.example.test/system"
 const testLiveMAC = "52:54:00:ab:cd:ef"
 const testLiveBridge = `<network><name>app</name><uuid>feaa8a19-4765-4bb4-a383-3a1011ba0088</uuid><forward mode="bridge"/><bridge name="br-prod"/></network>`
+const testLiveOtherVM = "b0113615-a49b-426a-9160-5742d69004ef"
 
 func TestAcceptanceKVMLiveMigration(t *testing.T) {
 	db, first, second, storage, vm := prepareLiveMigration(t)
@@ -83,6 +84,32 @@ func TestAcceptanceKVMLiveMigration(t *testing.T) {
 	if get("approved").PreparedAt == nil {
 		t.Fatal("target did not prepare")
 	}
+	for _, fault := range []string{"wrong-export", "persistent-pool-drift", "wrong-volume-format", "wrong-volume-size", "volume-in-use"} {
+		fixture.targetStorageFault = fault
+		if err := source(); err == nil || fixture.writes != 0 || get("approved").DispatchedAt != nil {
+			t.Fatalf("target storage fault %s allowed migration: %v", fault, err)
+		}
+	}
+	fixture.targetStorageFault = ""
+	isolatedBridge := strings.Replace(testLiveBridge, "</network>", `<port isolated="yes"/></network>`, 1)
+	fixture.targetBridge = isolatedBridge
+	if err := source(); err == nil || fixture.writes != 0 || get("approved").DispatchedAt != nil {
+		t.Fatalf("target with new port isolation obtained dispatch under its old receipt: %v", err)
+	}
+	if err := target(); err != nil {
+		t.Fatal(err)
+	}
+	if err := source(); err == nil || fixture.writes != 0 || get("approved").DispatchedAt != nil {
+		t.Fatalf("fresh target receipt allowed different port isolation on the source: %v", err)
+	}
+	fixture.sourceBridge = isolatedBridge
+	domain := fixture.domain
+	badPortDomain := bytes.Replace(domain, []byte("</interface>"), []byte(`<port isolated="no"/></interface>`), 1)
+	fixture.domain = badPortDomain
+	if err := source(); err == nil || fixture.writes != 0 || get("approved").DispatchedAt != nil {
+		t.Fatalf("source domain could override inherited port isolation: %v", err)
+	}
+	fixture.domain = domain
 	fixture.wrongDestination = true
 	if err := source(); err == nil || fixture.writes != 0 || get("approved").DispatchedAt != nil {
 		t.Fatalf("wrong TLS peer obtained dispatch: %v", err)
@@ -125,6 +152,12 @@ func TestAcceptanceKVMLiveMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	get("source_departed")
+	fixture.domain = badPortDomain
+	if err := target(); err == nil {
+		t.Fatal("target domain could override inherited port isolation")
+	}
+	get("source_departed")
+	fixture.domain = domain
 	execEvacuationPlanSQL(t, db, `ALTER TABLE cmp_kvm_live_migrations ADD CONSTRAINT fixture_block_live_commit CHECK (status<>'completed')`)
 	if err := target(); err == nil {
 		t.Fatal("database denied completion but the agent reported success")
@@ -163,7 +196,7 @@ func TestAcceptanceKVMLiveMigration(t *testing.T) {
 }
 
 func TestAcceptanceKVMLiveMigrationFencedAbort(t *testing.T) {
-	_, first, second, _, vm := prepareLiveMigration(t)
+	_, first, second, storage, vm := prepareLiveMigration(t)
 	path := fixtureVMSitePath + "/" + vm.ID + "/live-migrations"
 	revision := strconv.Quote(strconv.FormatInt(vm.Revision, 10))
 	migration := kvm.LiveMigrationInput{ID: testLiveMigrationID, Target: fixtureMigrationHost}
@@ -179,12 +212,23 @@ func TestAcceptanceKVMLiveMigrationFencedAbort(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	prepare := kvm.LiveMigrationCommand{AgentIdentity: sourceAgent, Action: "prepare", NetworkSHA256: digest, Revision: approved.Revision}
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAgent, "POST", fixtureVMHostPath+workPath, "", "", prepare), 409, nil)
-	prepare.AgentIdentity = targetAgent
-	var work kvm.LiveMigrationWork
-	expectKVM(t, kvmRequest(t, second, fixtureKVMReplacement, "POST", target+workPath, "", "", prepare), 200, &work)
-	arm := kvm.LiveMigrationCommand{AgentIdentity: sourceAgent, Action: "arm", NetworkSHA256: digest, MAC: testLiveMAC, Revision: work.Migration.Revision}
-	expectKVM(t, kvmRequest(t, first, fixtureKVMAgent, "POST", fixtureVMHostPath+workPath, "", "", arm), 200, &work)
-	abortRevision := strconv.Quote(strconv.FormatInt(work.Migration.Revision, 10))
+	runSource, runTarget, fixture := liveMigrationAgents(t, first, second, storage, vm)
+	if err := runTarget(); err != nil {
+		t.Fatal(err)
+	}
+	fixture.driftAfterArm = true
+	if err := runSource(); err == nil || fixture.writes != 0 || fixture.remotePoolChecks != 2 {
+		t.Fatalf("post-arm drift allowed a libvirt write: %v", err)
+	}
+	var armed kvm.LiveMigration
+	expectKVM(t, kvmRequest(t, first, fixtureKVMOperator, "GET", location, "", "", nil), 200, &armed)
+	if armed.Status != "dispatched" || armed.DispatchedAt == nil {
+		t.Fatalf("post-arm drift lost the dispatch receipt: %+v", armed)
+	}
+	if err := runSource(); err != nil || fixture.writes != 0 {
+		t.Fatalf("resumed agent attempted to write again: %v", err)
+	}
+	abortRevision := strconv.Quote(strconv.FormatInt(armed.Revision, 10))
 	evidence := map[string]string{"evidence_sha256": strings.Repeat("b", 64)}
 	abort := func(token, version string, status int, data any) {
 		t.Helper()
@@ -286,13 +330,17 @@ func checkLiveMigrationCLI(t *testing.T, handler http.Handler, vm string) {
 }
 
 type liveMigrationFixture struct {
-	mu               sync.Mutex
-	vm               string
-	domain           []byte
-	targetBridge     string
-	wrongDestination bool
-	blockDeparture   bool
-	writes           int
+	mu                 sync.Mutex
+	vm                 string
+	domain             []byte
+	sourceBridge       string
+	targetBridge       string
+	targetStorageFault string
+	driftAfterArm      bool
+	remotePoolChecks   int
+	wrongDestination   bool
+	blockDeparture     bool
+	writes             int
 }
 
 func liveMigrationAgents(t *testing.T, first, second http.Handler, storage kvm.SharedStorageSpec, vm kvm.VM) (
@@ -309,7 +357,7 @@ func liveMigrationAgents(t *testing.T, first, second http.Handler, storage kvm.S
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &liveMigrationFixture{vm: vm.ID, domain: spec, targetBridge: testLiveBridge, blockDeparture: true}
+	f := &liveMigrationFixture{vm: vm.ID, domain: spec, sourceBridge: testLiveBridge, targetBridge: testLiveBridge, blockDeparture: true}
 	source := f.runner(t, root, storage, disk, true)
 	target := f.runner(t, root, storage, disk, false)
 	source.Remote = func(ctx context.Context, uri *url.URL, args ...string) ([]byte, error) {
@@ -319,7 +367,14 @@ func liveMigrationAgents(t *testing.T, first, second http.Handler, storage kvm.S
 		if f.wrongDestination && slices.Equal(args, []string{"capabilities"}) {
 			return source.Read(ctx, args...)
 		}
-		return target.Read(ctx, args...)
+		data, err := target.Read(ctx, args...)
+		if err == nil && f.driftAfterArm && slices.Equal(args, []string{"pool-dumpxml", "--pool", vm.StoragePool, "--inactive"}) {
+			f.remotePoolChecks++
+			if f.remotePoolChecks == 2 {
+				return bytes.Replace(data, []byte(storage.Export), []byte("/wrong-export"), 1), nil
+			}
+		}
+		return data, err
 	}
 	return liveTestAgent(t, first, vm.ID, "host-one", fixtureKVMAgent, `{"destinations":{"host-two":"`+testLiveDestination+`"}}`, source),
 		liveTestAgent(t, second, vm.ID, fixtureMigrationHost, fixtureKVMReplacement, "{}", target), f
@@ -339,6 +394,9 @@ func (f *liveMigrationFixture) runner(t *testing.T, root string, storage kvm.Sha
 		defer f.mu.Unlock()
 		switch command := strings.Join(args, " "); command {
 		case "list --all --uuid", "list --all --uuid --persistent":
+			if !source && f.targetStorageFault == "volume-in-use" {
+				return []byte(testLiveOtherVM), nil
+			}
 			if source && f.writes > 0 && f.blockDeparture {
 				return nil, errors.New("fixture lost source observation")
 			}
@@ -346,15 +404,40 @@ func (f *liveMigrationFixture) runner(t *testing.T, root string, storage kvm.Sha
 				return []byte(f.vm), nil
 			}
 			return nil, nil
+		case "pool-list --name --persistent":
+			return original(ctx, "pool-list", "--name")
+		case "pool-dumpxml --pool local", "pool-dumpxml --pool local --inactive":
+			data, err := original(ctx, "pool-dumpxml", "--pool", "local")
+			if !source && f.targetStorageFault == "wrong-export" {
+				return bytes.Replace(data, []byte(storage.Export), []byte("/wrong-export"), 1), err
+			}
+			if !source && f.targetStorageFault == "persistent-pool-drift" && strings.HasSuffix(command, " --inactive") {
+				return bytes.Replace(data, []byte(root), []byte(root+"/other"), 1), err
+			}
+			return data, err
+		case "vol-dumpxml --pool local --vol " + filepath.Base(disk):
+			format, capacity := "raw", strconv.Itoa(len("shared live guest disk"))
+			if !source {
+				switch f.targetStorageFault {
+				case "wrong-volume-format":
+					format = "qcow2"
+				case "wrong-volume-size":
+					capacity = "1"
+				}
+			}
+			return []byte(`<volume><name>` + filepath.Base(disk) + `</name><capacity>` + capacity + `</capacity><target><path>` +
+				disk + `</path><format type="` + format + `"/></target></volume>`), nil
 		case "net-dumpxml --network app", "net-dumpxml --network app --inactive":
 			if source {
-				return []byte(testLiveBridge), nil
+				return []byte(f.sourceBridge), nil
 			}
 			return []byte(f.targetBridge), nil
 		case "domstate " + f.vm:
 			return []byte("running"), nil
 		case "dumpxml " + f.vm + " --inactive", "dumpxml " + f.vm:
 			return f.domain, nil
+		case "dumpxml " + testLiveOtherVM + " --inactive", "dumpxml " + testLiveOtherVM:
+			return bytes.Replace(f.domain, []byte("<uuid>"+f.vm+"</uuid>"), []byte("<uuid>"+testLiveOtherVM+"</uuid>"), 1), nil
 		default:
 			return original(ctx, args...)
 		}

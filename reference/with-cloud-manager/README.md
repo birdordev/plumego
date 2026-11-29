@@ -267,9 +267,15 @@ cloud-manager operations report-deployment TENANT PROJECT DEPLOYMENT < receipt.j
 
 应用迁移 `0121_bare_metal_reclaims` 后更新 API 和 Worker。平台开机操作一旦进入派发或确认成功，即使派发之后超时或结果未知，设备的每次跨项目转移都要取得本次清理凭证。管理员先关机并确认当前站点盘点显示关机，随后提交账号、地域、物理 UUID 和站点清理服务主体。后者须是项目内启用的只读服务主体。申请需要当前资产归属版本和幂等键。
 
-项目独立审批人批准后，指定服务在 30 分钟内领取一次授权。领取请求与证据回报均携带同一物理 UUID，并使用该服务主体的 Bearer 凭据。站点执行全盘清理及网络隔离，保存可供核验的证据原件，再触发一次同账号、同站点的完整关机盘点。服务端校验领取后的关机观测和当前授权代次，登记证据 SHA-256。重复提交相同证据返回原记录。
+项目独立审批人批准后，指定服务在 30 分钟内领取一次授权。领取请求与证据回报均携带同一物理 UUID，并使用该服务主体的 Bearer 凭据。站点执行全盘清理及网络隔离，保存可供核验的证据原件，再触发一次同账号、同站点的完整关机盘点。用于回报的盘点须在领取后启动并完整结束。服务端校验关机证据和当前授权代次，登记证据 SHA-256。重复提交相同证据返回原记录。
 
-申请至归属转移完成期间，平台阻止该物理 UUID 的电源和 PXE 变更。独立审批人在领取前可拒绝。授权被领取后，失败或回报缺失会继续保留操作限制，不能通过再次领取解除。管理员完成归属转移时，系统复核本次凭证、归属版本和最近 10 分钟内的关机观测，并原子消费凭证。转移失败保留原凭证和归属。
+应用迁移 `0220_bare_metal_scan_proof` 并升级 API 后，为待处理的裸金属回收执行一次新的完整盘点。迁移开始前已有的扫描代次没有新的开始和完成凭证，未完成或中断的代次也无法用于领取、核验和转移。数据库角色分离时，处理盘点的角色须有 `cmp_bare_metal_scan_proofs` 的读取、插入及更新权限，核验回收的角色须有读取权限。
+
+迁移 `0219_bare_metal_reclaim_evidence` 将已验证的历史摘要登记为已使用，并保留历史回收记录。同一租户的其他回收使用相同摘要时，正常回报和恢复审批均返回 409，设备转移后也继续保留摘要。站点按每轮回收归档含回收 ID、物理 UUID 和清理结果的原件，再从原始字节计算摘要。数据库角色分离时，允许处理回收验证的 API 角色向 `cmp_bare_metal_reclaim_evidence` 插入记录。
+
+申请至归属转移完成期间，平台阻止该物理 UUID 的电源和 PXE 变更。独立审批人在领取前可拒绝。授权被领取后，失败或回报缺失会继续保留操作限制，不能通过再次领取解除。所有裸金属归属转移均须有当前可读账号代次下、最近 10 分钟内的完整关机盘点，包括没有平台开机历史的设备。需要清理凭证时，转移与消费凭证在同一事务完成。转移失败保留原凭证和归属。
+
+应用迁移 `0221_redfish_account_transfer` 后，转移已绑定的 Redfish 账号前，先将该账号已盘点过的设备逐台转入目标项目，并确保当前凭据的完整盘点在最近 10 分钟内完成。未明确归入目标项目的历史设备，以及未结算的设备操作、安装或回收都会使账号转移返回 409。未绑定 BMC 的账号可按原流程转移。数据库角色分离时，账号变更角色须能读取库存作用域、库存对象、盘点凭证、资产归属及裸金属任务表。
 
 在控制台的资产列表打开裸金属行的「回收与归属」。项目成员可查看当前回收和证据摘要，管理员可发起回收或登记恢复申请，独立审批人可提交相应决定。凭证验证后，管理员可选择自己同样有管理权限的目标项目并确认转移。转移成功后刷新原项目资产列表。
 
@@ -286,11 +292,20 @@ API 集合路径为 `/v1/tenants/{tenant}/projects/{project}/bare-metal/reclaims
 
 用 `GET /current?account=ACCOUNT&region=SITE&system_id=UUID` 查询设备当前的回收。仅当前归属项目可查询，设备没有活动记录时返回 `{"reclaim":null}`。已消费的回收可继续用原 ID 在来源项目追溯。
 
+现场审核时，用有权读取原项目回收记录的令牌核对归档原件。指定现场确认的设备 UUID、该轮回收 ID 及原件的相对路径。普通回收只填 `--evidence`，经过恢复审批的记录同时提供 `--isolation`。原件须位于归档目录内，为非空常规文件，单个不超过 16 MiB。
+
+```bash
+cloud-manager operations verify-reclaim-evidence TENANT PROJECT RECLAIM --system-id UUID \
+  --artifacts ./archive --evidence erase-report.log --isolation isolation-report.log > reclaim-verification.json
+```
+
+核验读取平台的 `verified` 或 `consumed` 回执，按原始字节比对清理及适用的隔离摘要。全部匹配后输出供归档的 JSON，包含项目、设备、回收记录及各原件的摘要。现场审核人仍须结合原件确认擦除范围和网络隔离结果。
+
 #### 恢复已领取的回收任务
 
 应用迁移 `0122_bare_metal_reclaim_recoveries`。若站点服务领取后失联，管理员须先使原服务授权代次失效，并取得现场证据，确认旧服务已隔离且对应物理设备已清理。管理员随后通过 `POST /{reclaim}/recovery` 登记 `recovery_id`、`system_id`、`isolation_sha256` 和 `evidence_sha256`。恢复 ID 由调用方生成。同一申请人以相同 ID 和正文重试会返回原记录。拒绝后可用新 ID 提交新证据。
 
-在申请后完成一次显示关机的站点盘点。独立审批人核对原始证据，通过 `POST /{reclaim}/recovery/approval` 提交该申请的 `recovery_id` 与 `decision`。批准时平台复核当前账号和申请人代次、原清理授权及关机盘点，并记录审批与证据摘要。查询回收时可读到最新恢复申请。恢复过程保持设备操作限制，经过验证的凭证由原归属转移流程消费。
+在申请后启动并完成一轮显示关机的站点盘点。独立审批人核对原始证据，通过 `POST /{reclaim}/recovery/approval` 提交该申请的 `recovery_id` 与 `decision`。批准时平台复核当前账号和申请人代次、原清理授权及关机盘点，并记录审批与证据摘要。查询回收时可读到最新恢复申请。恢复过程保持设备操作限制，经过验证的凭证由原归属转移流程消费。
 
 ```bash
 cloud-manager operations recover-reclaim TENANT PROJECT RECLAIM < recovery.json
@@ -3528,9 +3543,11 @@ cloud-manager kvm get-vm TENANT PROJECT SITE VM
 
 ### 自有 KVM 实时迁移
 
-应用 `0132_kvm_live_migrations`，升级 KVM API 和宿主机代理。首条路径适用于同站点、同一已验证 NFSv4 池、同名 libvirt 池及同一个外部二层网络上的运行中 VM。两台宿主机的 libvirt 网络须是已激活且持久的 `forward mode="bridge"`，使用同一网络 UUID 和网桥名。地址由站点网络分配。此路径要求单个管理 raw 启动卷、明确的 `cache="none"`、兼容的 CPU、QEMU 及 libvirt 配置。 [libvirt 迁移前提](https://www.libvirt.org/manpages/virsh.html#migrate)
+应用 `0132_kvm_live_migrations`，升级 KVM API 和两端宿主机代理。首条路径适用于同站点、同一已验证 NFSv4 池、同名 libvirt 池及同一个外部二层网络上的运行中 VM。两台宿主机的 libvirt 网络须是已激活且持久的外部 Linux 网桥，使用 `forward mode="bridge"`、同一网络 UUID、网桥名和端口隔离策略。省略 `port` 与 `<port isolated="no"/>` 等价。Open vSwitch、直连物理网卡、VLAN 和端口组会被拒绝。升级前先结算已派发且启用了端口隔离的迁移。升级两端代理后，对启用了端口隔离的待派发迁移重新运行目标代理，更新准备证据。地址由站点网络分配。此路径要求单个管理 raw 启动卷、明确的 `cache="none"`、兼容的 CPU、QEMU 及 libvirt 配置。 [libvirt 迁移前提](https://www.libvirt.org/manpages/virsh.html#migrate) · [libvirt 网络端口隔离](https://libvirt.org/formatnetwork.html#isolating-ports-from-one-another)
 
-站点为源、目标及源 libvirt 守护进程配置经过认证的 TLS 连接。源代理本地配置以目标宿主机 ID 映射 `qemu+tls://主机名/system`，目标代理可以使用空对象。源代理在派发前检查目标的 TLS 连接、libvirt 宿主机 UUID、桥接网络和域缺失状态。迁移使用 libvirt TLS 隧道保护虚拟机内存数据。 [libvirt 对等迁移与隧道](https://libvirt.org/migration.html)
+站点为源、目标及源 libvirt 守护进程配置经过认证的 TLS 连接。源代理本地配置以目标宿主机 ID 映射 `qemu+tls://主机名/system`，目标代理可以使用空对象。源代理在派发前检查目标的 TLS 连接、libvirt 宿主机 UUID、桥接网络和域缺失状态。源派发及目标接管均核对虚拟机网卡的运行态与持久定义。网卡继承桥接网络的端口隔离策略，显式配置须与网络一致。迁移使用 libvirt TLS 隧道保护虚拟机内存数据。 [libvirt 对等迁移与隧道](https://libvirt.org/migration.html)
+
+两端使用已激活且持久的 libvirt 存储池。当前配置和下次启动配置须指向批准的 NFS 服务端及导出，并使用一致的本机池目录。两端代理各自核对本地 NFS 挂载和真实文件。源代理在登记派发前及调用迁移前，分别通过已验证的 TLS 连接复核目标池、raw 启动卷路径与容量，以及其他域是否引用该卷。登记后才发现漂移时，保留派发回执并禁止重发，按下述隔离与终止程序结算。 [libvirt 存储池和卷 XML](https://libvirt.org/formatstorage.html)
 
 ```json
 {"destinations":{"host-two":"qemu+tls://host-two.example.net/system"}}

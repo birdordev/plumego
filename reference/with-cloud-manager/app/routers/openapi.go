@@ -179,10 +179,11 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			},
 		}}},
 	}
-	patchAccount.Responses["409"] = openapi.Response{Description: "Current account state or vendor does not allow that action"}
+	patchAccount.Responses["409"] = openapi.Response{Description: "Current account state or vendor does not allow the action, including an unsettled Redfish account transfer"}
 	patchAccount.Responses["412"] = openapi.Response{Description: "Current account ETag required"}
 	patchAccount.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}
 	ownership := accountOp("transferAssetOwnership", "200", "New project ownership of the resource", true)
+	ownership.Responses["409"] = openapi.Response{Description: "Resource state blocks transfer, including missing current shutdown evidence or required bare-metal clearance"}
 	ownership.Responses["412"] = openapi.Response{Description: "Current resource ownership revision required"}
 	ownership.Params = patchAccount.Params
 	submit := receiptOp("submitInstanceOperation", "Durably accepted instance operation")

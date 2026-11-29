@@ -56,9 +56,7 @@ func loadKVMSharedStorage(ctx context.Context, api KVMVMAPI, host kvm.Host) (kvm
 
 func (probe KVMProbe) sharedPoolPath(ctx context.Context, volume KVMPoolXML) (string, error) {
 	source := probe.shared.SharedStorageSource
-	if volume.Type != "netfs" || len(volume.Hosts) != 1 || len(volume.Directories) != 1 || len(volume.Formats) != 1 ||
-		volume.Hosts[0].Name != source.Server || (volume.Hosts[0].Port != "" && volume.Hosts[0].Port != "2049") ||
-		volume.Directories[0].Path != source.Export || volume.Formats[0].Type != "nfs" {
+	if !volume.matchesNFS(source) {
 		return "", ErrInvalidKVMObservation
 	}
 	actualPath, err := filepath.EvalSymlinks(volume.Path)
@@ -77,6 +75,12 @@ func (probe KVMProbe) sharedPoolPath(ctx context.Context, volume KVMPoolXML) (st
 		return "", err
 	}
 	return actualPath, nil
+}
+
+func (volume KVMPoolXML) matchesNFS(source kvm.SharedStorageSource) bool {
+	return volume.Type == "netfs" && len(volume.Hosts) == 1 && len(volume.Directories) == 1 && len(volume.Formats) == 1 &&
+		volume.Hosts[0].Name == source.Server && (volume.Hosts[0].Port == "" || volume.Hosts[0].Port == "2049") &&
+		volume.Directories[0].Path == source.Export && volume.Formats[0].Type == "nfs"
 }
 
 func readKVMMountInfo(ctx context.Context) ([]byte, error) {

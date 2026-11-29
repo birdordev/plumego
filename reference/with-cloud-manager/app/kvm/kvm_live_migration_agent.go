@@ -169,7 +169,7 @@ func (agent kvmLiveMigrationAgent) targetStep(ctx context.Context, work kvm.Live
 	if err := liveKVMVolume(ctx, agent.runner, vm); err != nil {
 		return kvm.LiveMigrationWork{}, err
 	}
-	cmd := kvm.LiveMigrationCommand{Revision: m.Revision, NetworkSHA256: network}
+	cmd := kvm.LiveMigrationCommand{Revision: m.Revision, NetworkSHA256: network.digest}
 	switch m.Status {
 	case "approved":
 		absent, err := liveKVMAbsent(ctx, agent.runner.Read, vm.ID)
@@ -178,8 +178,8 @@ func (agent kvmLiveMigrationAgent) targetStep(ctx context.Context, work kvm.Live
 		}
 		cmd.Action = "prepare"
 	case "source_departed":
-		cmd.MAC, err = liveKVMDomainMAC(ctx, agent.runner.Read, vm)
-		if err != nil || cmd.MAC != m.MAC || network != m.NetworkSHA256 {
+		cmd.MAC, err = liveKVMDomainMAC(ctx, agent.runner.Read, vm, network)
+		if err != nil || cmd.MAC != m.MAC || network.digest != m.NetworkSHA256 {
 			return kvm.LiveMigrationWork{}, errors.Join(ErrKVMUnsafeTarget, err)
 		}
 		cmd.Action = "complete"
@@ -241,7 +241,7 @@ func (agent kvmLiveMigrationAgent) checkSourceDispatch(ctx context.Context, work
 		return "", err
 	}
 	local, err := liveKVMNetwork(ctx, agent.runner.Read, work.VM.Network)
-	if err != nil || local != work.Migration.NetworkSHA256 {
+	if err != nil || local.digest != work.Migration.NetworkSHA256 {
 		return "", errors.Join(errKVMNetworkMapping, err)
 	}
 	remote := func(ctx context.Context, args ...string) ([]byte, error) {
@@ -258,11 +258,14 @@ func (agent kvmLiveMigrationAgent) checkSourceDispatch(ctx context.Context, work
 	if err != nil || targetNetwork != local {
 		return "", errors.Join(errKVMNetworkMapping, err)
 	}
+	if _, err := inspectLiveKVMStorage(ctx, remote, agent.runner.shared, work.VM); err != nil {
+		return "", err
+	}
 	absent, err := liveKVMAbsent(ctx, remote, work.VM.ID)
 	if err != nil || !absent {
 		return "", errors.Join(ErrKVMUnsafeTarget, err)
 	}
-	return liveKVMDomainMAC(ctx, agent.runner.Read, work.VM)
+	return liveKVMDomainMAC(ctx, agent.runner.Read, work.VM, local)
 }
 
 func (agent kvmLiveMigrationAgent) observeDeparture(ctx context.Context, work kvm.LiveMigrationWork) (kvm.LiveMigrationWork, error) {

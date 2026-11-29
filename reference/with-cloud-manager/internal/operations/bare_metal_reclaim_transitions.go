@@ -168,7 +168,8 @@ func reclaimActor(ctx context.Context, tx *sql.Tx, token string, scope identity.
 
 func saveReclaim(ctx context.Context, tx *sql.Tx, actor identity.Scope, query string, args ...any) (reclaimRecord, error) {
 	r, err := scanReclaim(tx.QueryRowContext(ctx, query+" RETURNING "+reclaimColumns, args...))
-	if errors.Is(err, sql.ErrNoRows) {
+	var guard interface{ SQLState() string }
+	if errors.Is(err, sql.ErrNoRows) || errors.As(err, &guard) && guard.SQLState() == "PT409" {
 		return r, ErrConflict
 	}
 	if err != nil {

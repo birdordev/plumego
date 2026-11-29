@@ -200,10 +200,15 @@ func updateAccount(ctx context.Context, tx *sql.Tx, actor Scope, account Account
 			project = change.TargetProject
 		}
 	}
-	return scanAccount(tx.QueryRowContext(ctx, `UPDATE cmp_cloud_accounts SET mode=$3,project_id=$4,
+	value, err := scanAccount(tx.QueryRowContext(ctx, `UPDATE cmp_cloud_accounts SET mode=$3,project_id=$4,
 		credential_ref=COALESCE(NULLIF($5,''),credential_ref),credential_revision=credential_revision+1
 		WHERE tenant_id=$1 AND account_id=$2 RETURNING `+accountFields,
 		actor.Tenant, account.ID, mode, project, change.CredentialRef))
+	var guard interface{ SQLState() string }
+	if errors.As(err, &guard) && guard.SQLState() == "PT409" {
+		return Account{}, ErrAccountConflict
+	}
+	return value, err
 }
 
 func changeAccountWriteMode(account Account, action string) (string, error) {

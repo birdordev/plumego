@@ -93,20 +93,20 @@ func (s Store) TransferOwnership(ctx context.Context, token string, source ident
 		if _, err := auth.AuthorizeProject(ctx, target, identity.Manage); err != nil {
 			return err
 		}
-		var scopeID int64
-		var before Ownership
-		err = tx.QueryRowContext(ctx, `SELECT s.scope_id,a.project_id,a.credential_revision
+		var scopeID, credentialRevision int64
+		err = tx.QueryRowContext(ctx, `SELECT s.scope_id,a.credential_revision
 			FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 			JOIN cmp_inventory_objects AS o USING (scope_id)
 			WHERE (s.tenant_id,s.account_id,s.region,s.kind,o.external_id)=($1,$2,$3,$4,$5)
 			  AND o.removed_at IS NULL FOR SHARE OF a FOR UPDATE OF o`,
-			actor.Tenant, input.Account, input.Region, input.Kind, input.AssetID).Scan(&scopeID, &before.Project, &before.Revision)
+			actor.Tenant, input.Account, input.Region, input.Kind, input.AssetID).Scan(&scopeID, &credentialRevision)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity.ErrForbidden
 		}
 		if err != nil {
 			return err
 		}
+		var before Ownership
 		err = tx.QueryRowContext(ctx, `SELECT `+projectedOwner+`,`+projectedRevision+`
 			FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 			LEFT JOIN cmp_asset_ownership AS own ON (own.scope_id,own.external_id)=(s.scope_id,$2)
@@ -131,7 +131,7 @@ func (s Store) TransferOwnership(ctx context.Context, token string, source ident
 			}
 		}
 		if input.Kind == provider.BareMetal {
-			if err := checkBareMetalTransfer(ctx, tx, actor, scopeID, before.Revision, input.Account, input.Region, input.AssetID); err != nil {
+			if err := checkBareMetalTransfer(ctx, tx, actor, scopeID, credentialRevision, before.Revision, input); err != nil {
 				return err
 			}
 		}
