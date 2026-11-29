@@ -64,8 +64,11 @@ func (c *Client) readHuaweiElasticIPs(ctx context.Context, region string, query 
 		return huaweiElasticIPList{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	next := result.Page.Next
-	if next != "" && (len(result.Rows) == 0 || next == query.Get("marker") || !huaweiResourceID.MatchString(next)) {
+	if next != "" && (len(result.Rows) == 0 || !huaweiResourceID.MatchString(next)) {
 		return huaweiElasticIPList{}, &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	if next != "" && next == query.Get("marker") {
+		return huaweiElasticIPList{}, provider.ErrInventoryCursorLoop
 	}
 	return result, nil
 }

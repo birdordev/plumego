@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -78,8 +79,11 @@ const (
 )
 
 func (p Page) Validate(cursor string) error {
-	if len(p.Objects) > MaxPageObjects || len(p.Next) > MaxCursorBytes || (p.Next != "" && p.Next == cursor) {
+	if len(p.Objects) > MaxPageObjects || len(p.Next) > MaxCursorBytes {
 		return &Failure{Kind: InvalidResponse}
+	}
+	if p.Next != "" && p.Next == cursor {
+		return ErrInventoryCursorLoop
 	}
 	for _, object := range p.Objects {
 		if object.ID == "" || len(object.ID) > MaxObjectIDSize || len(object.Name) > 1024 || len(object.Status) > 256 || len(object.Links) > 256 {
@@ -157,6 +161,8 @@ type Failure struct {
 	RetryAfter                time.Duration
 	RemoteAuthorizationDenied bool `json:"-"`
 }
+
+var ErrInventoryCursorLoop = fmt.Errorf("inventory cursor did not advance: %w", &Failure{Kind: InvalidResponse})
 
 func (f *Failure) Error() string {
 	return "provider failure: " + string(f.Kind)

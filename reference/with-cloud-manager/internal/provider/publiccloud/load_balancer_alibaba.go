@@ -99,9 +99,12 @@ func (c *Client) alibabaModernLoadBalancers(ctx context.Context, region string, 
 	}
 	rows := result.LoadBalancers
 	if rows == nil || len(rows) > loadBalancerPageSize || len(result.NextToken) > provider.MaxCursorBytes-4 || strings.ContainsRune(result.NextToken, 0) ||
-		(result.NextToken != "" && (result.NextToken == token || len(rows) == 0)) ||
+		(result.NextToken != "" && len(rows) == 0) ||
 		(id != "" && (result.TotalCount == nil || *result.TotalCount != len(rows))) {
 		return provider.Page{}, &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	if result.NextToken != "" && result.NextToken == token {
+		return provider.Page{}, provider.ErrInventoryCursorLoop
 	}
 	page := provider.Page{Objects: make([]provider.Object, 0, len(rows)), Next: result.NextToken}
 	for _, row := range rows {

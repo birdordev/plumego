@@ -17,7 +17,15 @@ func (s Store) ScanPage(ctx context.Context, claim Claim, adapter provider.Disco
 		return Claim{}, false, err
 	}
 	page, err := adapter.Discover(ctx, scope, claim.cursor)
-	if provider.IsFailure(err, provider.ExpiredCursor) || provider.IsRemoteAuthorizationDenial(err) {
+	if err == nil {
+		err = validateObservationPage(scope.Kind, page, claim.cursor)
+	}
+	var next Claim
+	var done bool
+	if err == nil {
+		next, done, err = s.advance(ctx, claim, page, false)
+	}
+	if errors.Is(err, provider.ErrInventoryCursorLoop) || provider.IsFailure(err, provider.ExpiredCursor) || provider.IsRemoteAuthorizationDenial(err) {
 		// Once a definitive vendor result has arrived, invalidate the checkpoint still owned by
 		// this claim within a bounded window even if the caller was cancelled.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -25,13 +33,7 @@ func (s Store) ScanPage(ctx context.Context, claim Claim, adapter provider.Disco
 		_, _, restartErr := s.advance(cleanup, claim, provider.Page{}, true)
 		return Claim{}, false, errors.Join(err, restartErr)
 	}
-	if err != nil {
-		return Claim{}, false, err
-	}
-	if err := validateObservationPage(scope.Kind, page, claim.cursor); err != nil {
-		return Claim{}, false, err
-	}
-	return s.advance(ctx, claim, page, false)
+	return next, done, err
 }
 
 func validateObservationPage(kind provider.Kind, page provider.Page, cursor string) error {

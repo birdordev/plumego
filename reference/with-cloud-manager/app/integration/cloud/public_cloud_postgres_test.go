@@ -78,7 +78,7 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 		{provider.HuaweiECS, "huawei", domain, "cn-north-4", firstHuawei, domain + ":" + project},
 	} {
 		t.Run(item.cli, func(t *testing.T) {
-			var identityWrong, redirect, scopeWrong, ruleThrottled, pageDenied atomic.Bool
+			var identityWrong, redirect, scopeWrong, ruleThrottled, pageDenied, pageRepeats atomic.Bool
 			var firstRulePage, resumedRulePage atomic.Int32
 			cloudResources := publicCloudResourceFixture{
 				provider: item.name, region: item.region, account: item.account, project: project,
@@ -188,6 +188,7 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 					return
 				}
 				position := 1
+				repeats := resumed && pageRepeats.CompareAndSwap(true, false)
 				if resumed {
 					position = 2
 				} else {
@@ -198,13 +199,13 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 					write(fmt.Sprintf(`{"Response":{"TotalCount":2,"InstanceSet":[{"InstanceId":"ins-%d","InstanceName":"fixture-cvm","InstanceState":"RUNNING","ImageId":"img-1","Placement":{"Zone":"ap-guangzhou-1"},"VirtualPrivateCloud":{"VpcId":"vpc-1","SubnetId":"subnet-1"},"SecurityGroupIds":["sg-1"],"SystemDisk":{"DiskId":"disk-1"}}]}}`, position))
 				case provider.AlibabaECS:
 					next := nextAli
-					if resumed {
+					if resumed && !repeats {
 						next = ""
 					}
 					write(fmt.Sprintf(`{"NextToken":%q,"Instances":{"Instance":[{"InstanceId":"i-%d","InstanceName":"fixture-ecs","Status":"Running","RegionId":%q,"ImageId":"m-1","ZoneId":"cn-hangzhou-a","VpcAttributes":{"VpcId":"vpc-1","VSwitchId":"vsw-1"},"SecurityGroupIds":{"SecurityGroupId":["sg-1"]}}]}}`, next, position, item.region))
 				case provider.HuaweiECS:
 					id, links := firstHuawei, ""
-					if resumed {
+					if resumed && !repeats {
 						id = secondHuawei
 					} else {
 						links = fmt.Sprintf(`,"servers_links":[{"rel":"next","href":%q}]`, "?limit=100&marker="+firstHuawei)
@@ -299,6 +300,19 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 			verifyInventoryAuthorizationRestart(t, db, item.cli, &pageDenied, &firstPage, &secondPage, func() error {
 				return cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport)
 			})
+			if item.name == provider.AlibabaECS || item.name == provider.HuaweiECS {
+				beforeFirst, beforeSecond := firstPage.Load(), secondPage.Load()
+				pageRepeats.Store(true)
+				if err := cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport); !errors.Is(err, provider.ErrInventoryCursorLoop) || !provider.IsFailure(err, provider.InvalidResponse) {
+					t.Fatalf("expected cyclic pagination to fail: %v", err)
+				}
+				if err := cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport); err != nil {
+					t.Fatalf("restart scan: %v", err)
+				}
+				if firstPage.Load() != beforeFirst+2 || secondPage.Load() != beforeSecond+2 {
+					t.Fatalf("cycle recovery did not start from the first page: %d %d", firstPage.Load(), secondPage.Load())
+				}
+			}
 			for _, kind := range []provider.Kind{provider.Network, provider.Subnet, provider.SecurityGroup, provider.Volume, provider.Image, provider.Zone} {
 				scan[4] = string(kind)
 				if !cloudmanager.ValidCommand(scan) {

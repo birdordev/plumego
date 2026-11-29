@@ -285,7 +285,7 @@ func (s Store) advance(ctx context.Context, claim Claim, page provider.Page, res
 				return err
 			}
 			if count == 0 {
-				return &provider.Failure{Kind: provider.InvalidResponse}
+				return provider.ErrInventoryCursorLoop
 			}
 		}
 		if len(page.Objects) != 0 {

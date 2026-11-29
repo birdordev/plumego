@@ -147,12 +147,22 @@ func TestAcceptancePostgresInventory(t *testing.T) {
 		t.Fatalf("rolled-back history count=%d error=%v", phantom, err)
 	}
 	checkCounts(2, 0, 0)
+	if _, _, err := store.ScanPage(ctx, resumed, page("otherwise-valid", "")); !provider.IsFailure(err, provider.InvalidResponse) || errors.Is(err, provider.ErrInventoryCursorLoop) {
+		t.Fatalf("malformed object: %v", err)
+	}
 	resumed = step(resumed, page("third", "fresh"), false)
-	if _, _, err := store.ScanPage(ctx, resumed, page("second", "cycle")); !provider.IsFailure(err, provider.InvalidResponse) {
+	if _, _, err := store.ScanPage(ctx, resumed, page("second", "cycle")); !errors.Is(err, provider.ErrInventoryCursorLoop) || !provider.IsFailure(err, provider.InvalidResponse) {
 		t.Fatalf("expected cycle rejection, got %v", err)
 	}
 	checkCounts(3, 0, 0)
-	step(resumed, page(""), true)
+	if _, err := store.scope(ctx, resumed); !errors.Is(err, ErrStale) {
+		t.Fatalf("cycle left a live checkpoint: %v", err)
+	}
+	afterCycle := claim()
+	if afterCycle.cursor != "" || afterCycle.generation != resumed.generation+1 {
+		t.Fatalf("cycle recovery did not start a fresh generation: %+v", afterCycle)
+	}
+	step(afterCycle, page("", "stable", "fresh"), true)
 	checkCounts(3, 1, 0)
 	observer := func(kind provider.FailureKind) fakeObserver {
 		return func(context.Context, provider.Scope, string) (provider.Object, error) {
@@ -246,6 +256,32 @@ func TestAcceptancePostgresInventory(t *testing.T) {
 	recovered := claim()
 	if recovered.cursor != "" || recovered.generation <= denied.generation {
 		t.Fatalf("canceled request left a reusable checkpoint: %+v", recovered)
+	}
+	checkCounts(3, 0, 1)
+
+	stalled := step(recovered, page("same", "stable"), false)
+	_, _, err = store.ScanPage(ctx, stalled, fakeDiscovery(func(ctx context.Context, _ provider.Scope, cursor string) (provider.Page, error) {
+		if err := store.Yield(ctx, stalled); err != nil {
+			t.Fatal(err)
+		}
+		successor = claim()
+		return provider.Page{Next: cursor}, nil
+	}))
+	if !errors.Is(err, provider.ErrInventoryCursorLoop) || !errors.Is(err, ErrStale) || successor.cursor != stalled.cursor {
+		t.Fatalf("late loop did not respect lease handoff: %v", err)
+	}
+	loopRequest, cancelLoop := context.WithCancel(ctx)
+	defer cancelLoop()
+	_, _, err = store.ScanPage(loopRequest, successor, fakeDiscovery(func(_ context.Context, _ provider.Scope, cursor string) (provider.Page, error) {
+		cancelLoop()
+		return provider.Page{Next: cursor, Objects: []provider.Object{{ID: "loop-only"}}}, nil
+	}))
+	if !errors.Is(err, provider.ErrInventoryCursorLoop) || errors.Is(err, context.Canceled) || errors.Is(err, ErrStale) {
+		t.Fatalf("canceled request left a self-loop checkpoint: %v", err)
+	}
+	restarted = claim()
+	if restarted.cursor != "" || restarted.generation != successor.generation+1 {
+		t.Fatalf("self-loop recovery did not start a fresh generation: %+v", restarted)
 	}
 	checkCounts(3, 0, 1)
 }

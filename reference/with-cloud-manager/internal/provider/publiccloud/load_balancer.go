@@ -233,8 +233,11 @@ func (c *Client) huaweiLoadBalancers(ctx context.Context, region, cursor, id str
 		return provider.Page{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	next := result.Page.Next
-	if next != "" && (n == 0 || result.Rows[n-1].ID != next || next == cursor) {
+	if next != "" && (n == 0 || result.Rows[n-1].ID != next) {
 		return provider.Page{}, &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	if next != "" && next == cursor {
+		return provider.Page{}, provider.ErrInventoryCursorLoop
 	}
 	page := provider.Page{Objects: make([]provider.Object, 0, n), Next: next}
 	for _, row := range result.Rows {
