@@ -89,14 +89,25 @@ func (p Puller) claim(ctx context.Context, force bool) (pullClaim, error) {
 	return claim, err
 }
 
-func (p Puller) requireClaim(ctx context.Context, tx *sql.Tx, claim pullClaim) error {
+func (p Puller) requireBoundClaim(ctx context.Context, tx *sql.Tx, claim pullClaim) error {
 	var valid bool
 	err := tx.QueryRowContext(ctx, `SELECT lease_until>clock_timestamp() FROM cmp_billing_pull_jobs
-		WHERE (job_id,generation,lease_token)=($1,$2,$3::uuid) FOR UPDATE`, p.id, p.job.Generation, claim.token).Scan(&valid)
+		WHERE (job_id,generation,profile_digest,lease_token)=($1,$2,$3,$4::uuid)
+		AND outcome='pulling' FOR UPDATE`, p.id, p.job.Generation, p.digest, claim.token).Scan(&valid)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !valid {
 		return ErrPullLease
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	bound, err := accountBinding(ctx, tx, p.job.Key, true)
+	if err != nil {
+		return err
+	}
+	if bound != claim.bound {
+		return identity.ErrForbidden
+	}
+	return nil
 }
 
 func (p Puller) finishPull(ctx context.Context, tx *sql.Tx, claim pullClaim, outcome string, delay, failures int, observation string, revision *int64) (PullStatus, error) {

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"time"
 
+	dbutil "github.com/birdordev/plumego/store/db"
+
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/provider"
 )
@@ -109,13 +111,19 @@ func (p Puller) deferRead(ctx context.Context, claim pullClaim, retryAt time.Tim
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	var result PullStatus
-	err := scanPullStatus(p.store.db.QueryRowContext(cleanup, `UPDATE cmp_billing_pull_jobs
-		SET next_at=GREATEST(next_at,clock_timestamp(),$5),lease_token=NULL,lease_until=NULL,outcome='deferred',
-			attempted_at=$6
-		WHERE (job_id,generation,profile_digest,lease_token)=($1,$2,$3,$4::uuid) AND lease_until>clock_timestamp()
-		RETURNING `+pullStatusFields, p.id, p.job.Generation, p.digest, claim.token, retryAt, claim.status.AttemptedAt), &result)
-	if errors.Is(err, sql.ErrNoRows) {
-		return PullStatus{}, ErrPullLease
-	}
+	err := dbutil.WithTransaction(cleanup, p.store.db, nil, func(tx *sql.Tx) error {
+		if err := p.requireBoundClaim(cleanup, tx, claim); err != nil {
+			return err
+		}
+		err := scanPullStatus(tx.QueryRowContext(cleanup, `UPDATE cmp_billing_pull_jobs
+			SET next_at=GREATEST(next_at,clock_timestamp(),$2),lease_token=NULL,lease_until=NULL,outcome='deferred',
+				attempted_at=$3
+			WHERE job_id=$1 AND lease_until>clock_timestamp()
+			RETURNING `+pullStatusFields, p.id, retryAt, claim.status.AttemptedAt), &result)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrPullLease
+		}
+		return err
+	})
 	return result, err
 }

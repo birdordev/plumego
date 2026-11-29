@@ -175,6 +175,46 @@ func TestBillingPullLeaseAndAccountGeneration(t *testing.T) {
 	}
 }
 
+func TestBillingPullStaleAccountCannotSettleSchedule(t *testing.T) {
+	store, job, reader := pullDBFixture(t)
+	ctx := t.Context()
+	reader.raw = partCSV("10002,2026-11,CNY,0.3,0.2", "10002,2026-11,USD,0,0")
+	puller := requirePuller(t, store, job, reader)
+	published, err := puller.RunOnce(ctx, false)
+	if err != nil || published.Outcome != "published" || published.ReportRevision == nil {
+		t.Fatalf("initial report: %+v %v", published, err)
+	}
+	claim, err := puller.claim(ctx, true)
+	if err != nil || claim.token == "" {
+		t.Fatalf("active claim: %+v %v", claim, err)
+	}
+	if _, err := store.db.ExecContext(ctx, "UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := puller.finishWithoutReport(ctx, claim, "unchanged", nil); !errors.Is(err, identity.ErrForbidden) {
+		t.Errorf("unchanged result from old credentials: %v", err)
+	}
+	throttled := &provider.Failure{Kind: provider.Throttled, RetryAfter: time.Hour}
+	if _, err := puller.finishWithoutReport(ctx, claim, "throttled", throttled); !errors.Is(err, identity.ErrForbidden) {
+		t.Errorf("failure result from old credentials: %v", err)
+	}
+	if _, err := puller.deferRead(ctx, claim, published.NextAt.Add(time.Hour)); !errors.Is(err, identity.ErrForbidden) {
+		t.Errorf("read deferral from old credentials: %v", err)
+	}
+	status, err := store.PullStatus(ctx, job.Key)
+	if err != nil || status.Outcome != "pulling" || status.Failures != 0 || !status.NextAt.Equal(published.NextAt) ||
+		status.Observation != published.Observation || status.ReportRevision == nil || *status.ReportRevision != *published.ReportRevision {
+		t.Fatalf("stale settlement changed the schedule or published report: %+v %v", status, err)
+	}
+	if _, err := store.db.ExecContext(ctx, "UPDATE cmp_billing_pull_jobs SET lease_until=clock_timestamp()-interval '1 second'"); err != nil {
+		t.Fatal(err)
+	}
+	status, err = puller.RunOnce(ctx, true)
+	if err != nil || status.Outcome != "unchanged" || status.ReportRevision == nil || *status.ReportRevision != *published.ReportRevision {
+		t.Fatalf("current credentials did not recover the expired claim: %+v %v", status, err)
+	}
+}
+
 func TestBillingPullRejectsWrongPinnedDigest(t *testing.T) {
 	store, job, reader := pullDBFixture(t)
 	job.Objects[0].SHA256 = digestOf([]byte("not the expected export"))

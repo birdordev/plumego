@@ -44,7 +44,7 @@ func (p Puller) RunOnce(ctx context.Context, force bool) (PullStatus, error) {
 			if publishErr == nil {
 				return status, nil
 			}
-			if errors.Is(publishErr, ErrPullLease) || errors.Is(publishErr, ErrPullProfile) {
+			if errors.Is(publishErr, ErrPullLease) || errors.Is(publishErr, ErrPullProfile) || errors.Is(publishErr, identity.ErrForbidden) {
 				return PullStatus{}, publishErr
 			}
 			err = publishErr
@@ -165,17 +165,10 @@ func (p Puller) download(ctx context.Context, claim pullClaim, observation pullO
 func (p Puller) publish(ctx context.Context, claim pullClaim, report pulledReport) (PullStatus, error) {
 	var status PullStatus
 	err := dbutil.WithTransaction(ctx, p.store.db, nil, func(tx *sql.Tx) error {
-		if err := p.requireClaim(ctx, tx, claim); err != nil {
+		if err := p.requireBoundClaim(ctx, tx, claim); err != nil {
 			return err
 		}
-		bound, err := accountBinding(ctx, tx, p.job.Key, true)
-		if err != nil {
-			return err
-		}
-		if bound != claim.bound {
-			return identity.ErrForbidden
-		}
-		entry, err := publishReport(ctx, tx, p.job.Key, bound.provider, claim.expected, report.prepared)
+		entry, err := publishReport(ctx, tx, p.job.Key, claim.bound.provider, claim.expected, report.prepared)
 		if err != nil {
 			return err
 		}
@@ -256,6 +249,9 @@ func (p Puller) finishWithoutReport(ctx context.Context, claim pullClaim, outcom
 	defer cancel()
 	var status PullStatus
 	err := dbutil.WithTransaction(ctx, p.store.db, nil, func(tx *sql.Tx) error {
+		if err := p.requireBoundClaim(ctx, tx, claim); err != nil {
+			return err
+		}
 		var err error
 		status, err = p.finishPull(ctx, tx, claim, outcome, delay, failures, claim.status.Observation, claim.status.ReportRevision)
 		return err

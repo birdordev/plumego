@@ -67,12 +67,6 @@ func TestBillingReadBudgetSharedAcrossPeriods(t *testing.T) {
 	if err := store.db.QueryRowContext(ctx, "SELECT count(*) FROM cmp_billing_read_budgets WHERE isfinite(next_at)").Scan(&advanced); err != nil || advanced != 2 {
 		t.Fatalf("overlapping rules were not consumed together: %d %v", advanced, err)
 	}
-	if _, err := store.db.ExecContext(ctx, "UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1"); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := first.reserveReadRequest(ctx, firstClaim, "get"); !errors.Is(err, identity.ErrForbidden) {
-		t.Fatalf("stale credentials used the read budget: %v", err)
-	}
 	var scheduled time.Time
 	if err := store.db.QueryRowContext(ctx, `UPDATE cmp_billing_pull_jobs SET next_at=clock_timestamp()+interval '10 minutes'
 		WHERE job_id=$1 RETURNING next_at`, first.id).Scan(&scheduled); err != nil {
@@ -81,5 +75,11 @@ func TestBillingReadBudgetSharedAcrossPeriods(t *testing.T) {
 	deferred, err := first.deferRead(ctx, firstClaim, scheduled.Add(-time.Minute))
 	if err != nil || !deferred.NextAt.Equal(scheduled) || deferred.Outcome != "deferred" || deferred.AttemptedAt != nil {
 		t.Fatalf("a forced deferral shortened the previous schedule: %+v %v", deferred, err)
+	}
+	if _, err := store.db.ExecContext(ctx, "UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := second.reserveReadRequest(ctx, secondClaim, "get"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("stale credentials used the read budget: %v", err)
 	}
 }
