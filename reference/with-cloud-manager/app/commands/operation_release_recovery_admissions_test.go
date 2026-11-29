@@ -18,8 +18,28 @@ func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
 	for _, tc := range []struct {
 		name, issue string
 		edit        func(*releaseRecoveryAdmissionFixture)
+		finding     string
 	}{
 		{name: "binds-approved-workload-and-persisted-receipts"},
+		{name: "standby-proof-at-cutoff", edit: (*releaseRecoveryAdmissionFixture).requireStandbyVerification},
+		{name: "standby-proof-missing", issue: "recovery_admission_coverage_failed", finding: "archive_standby_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireStandbyVerification()
+			f.export.Receipts[0].StandbyVerifiedAt = nil
+		}},
+		{name: "standby-proof-after-cutoff", issue: "recovery_admission_coverage_failed", finding: "archive_standby_after_cutoff", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireStandbyVerification()
+			late := f.timeline.DisruptedAt.Add(time.Microsecond)
+			f.export.Receipts[0].StandbyVerifiedAt = &late
+		}},
+		{name: "standby-proof-before-confirmation", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireStandbyVerification()
+			invalid := f.export.Receipts[0].ConfirmedAt.Add(-time.Microsecond)
+			f.export.Receipts[0].StandbyVerifiedAt = &invalid
+		}},
+		{name: "standby-proof-without-confirmation", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireStandbyVerification()
+			f.export.Receipts[0].ConfirmedAt = nil
+		}},
 		{name: "late-confirmation", issue: "recovery_admission_coverage_failed", edit: func(f *releaseRecoveryAdmissionFixture) {
 			late := f.timeline.DisruptedAt.Add(time.Microsecond)
 			f.export.Receipts[0].ConfirmedAt = &late
@@ -75,6 +95,10 @@ func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
 				(recovery.AdmissionCoverage != nil && recovery.AdmissionCoverage.Passed)) {
 				t.Fatalf("expected %s: %+v", tc.issue, recovery)
 			}
+			if tc.finding != "" && (recovery.AdmissionCoverage == nil || !recovery.AdmissionCoverage.StandbyVerificationRequired ||
+				len(recovery.AdmissionCoverage.Findings) != 1 || recovery.AdmissionCoverage.Findings[0].State != tc.finding) {
+				t.Fatalf("expected standby finding %s: %+v", tc.finding, recovery.AdmissionCoverage)
+			}
 		})
 	}
 }
@@ -116,6 +140,7 @@ type releaseRecoveryAdmissionFixture struct {
 	workload operationAdmissionManifest
 	client   operationAdmissionReport
 	export   delivery.AdmissionExport
+	standby  bool
 }
 
 func newReleaseRecoveryAdmissionFixture(t *testing.T) releaseRecoveryAdmissionFixture {
@@ -156,6 +181,13 @@ func newReleaseRecoveryAdmissionFixture(t *testing.T) releaseRecoveryAdmissionFi
 	return f
 }
 
+func (f *releaseRecoveryAdmissionFixture) requireStandbyVerification() {
+	f.standby = true
+	for i := range f.export.Receipts {
+		f.export.Receipts[i].StandbyVerifiedAt = &f.timeline.DisruptedAt
+	}
+}
+
 func (f *releaseRecoveryAdmissionFixture) write(t *testing.T) {
 	t.Helper()
 	f.writeArchive(t)
@@ -170,7 +202,9 @@ func (f *releaseRecoveryAdmissionFixture) write(t *testing.T) {
 	}
 	workload := write("recovery-workload.json", f.workload)
 	f.client.ManifestSHA256 = workload.SHA256
-	f.gate.policy.Recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionPolicy{Source: "approved-archive", WorkloadSHA256: workload.SHA256}
+	f.gate.policy.Recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionPolicy{
+		Source: "approved-archive", WorkloadSHA256: workload.SHA256, RequireStandbyVerification: f.standby,
+	}
 	f.gate.recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionArchive{
 		Workload: workload, ClientReport: write("recovery-client.json", f.client), ArchiveExport: write("recovery-admissions.json", f.export),
 	}

@@ -11,8 +11,9 @@ import (
 )
 
 type releaseRecoveryAdmissionPolicy struct {
-	Source         string `json:"source"`
-	WorkloadSHA256 string `json:"workload_sha256"`
+	Source                     string `json:"source"`
+	WorkloadSHA256             string `json:"workload_sha256"`
+	RequireStandbyVerification bool   `json:"require_standby_verification,omitempty"`
 }
 
 func (p releaseRecoveryAdmissionPolicy) valid() bool {
@@ -53,6 +54,7 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 		return nil, invalid
 	}
 	result := newAdmissionArchiveAudit(report, approved.Source, digest, timeline.DisruptedAt)
+	result.StandbyVerificationRequired = approved.RequireStandbyVerification
 	expected, _, err := result.collect(report)
 	if err != nil {
 		return nil, invalid
@@ -124,6 +126,7 @@ func readRecoveryArchiveExport(data []byte, source string, report operationAdmis
 		if !receipt.Valid() || !validReleaseHex(receipt.BodySHA256, sha256.Size) ||
 			receipt.AcceptedAt.Before(document.From) || receipt.AcceptedAt.After(document.Through) || receipt.ReceivedAt.IsZero() ||
 			(receipt.ConfirmedAt != nil && receipt.ConfirmedAt.Before(receipt.ReceivedAt)) ||
+			(receipt.StandbyVerifiedAt != nil && (receipt.ConfirmedAt == nil || receipt.StandbyVerifiedAt.Before(*receipt.ConfirmedAt))) ||
 			receipts[receipt.OperationID].OperationID != "" || deliveries[receipt.DeliveryID] {
 			return nil, false
 		}

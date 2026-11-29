@@ -175,9 +175,11 @@ CLOUD_MANAGER_TEST_FAILOVER=1 go test -race -count=1 -timeout=120s -parallel=2 \
   ./app/integration/cloud -run '^TestAcceptanceAdmissionArchiveDatabaseFailover$' -v
 ```
 
-独立归档主备接收 TLS 签名回执。连接分别继承 `local` 和 `remote_write`，并预设 `client_min_messages=error`。确认首笔 204 对应的正文与确认均已出现在备库，并让另一笔的正文先同步。停止备库后在旧主制造仅本地可见的确认。首次投递和原样重投均须进入 `SyncRep` 等待。用 `pg_cancel_backend` 中断两次等待时，两个请求须收到 503。再次投递并进入等待后，停止和隔离旧主，两个请求仍须收到 503，旧连接须拒绝写入。
+独立归档主备接收 TLS 签名回执，启用 `require_synchronous_standby`。接收角色使用写连接串，备库核对使用另一角色及独立只读连接串。写连接分别继承 `local` 和 `remote_write`，并预设 `client_min_messages=error`。确认首笔 204 对应的正文与确认均已出现在备库，并让另一笔的正文先同步。停止备库后在旧主制造仅本地可见的确认。首次投递和原样重投均须进入 `SyncRep` 等待。用 `pg_cancel_backend` 中断等待、清空同步组放行等候的提交、以及停止并隔离旧主时，两个请求均须收到 503，隔离后旧连接须拒绝写入。
 
-提升备库后，同一接收进程通过多节点写连接串恢复就绪。首笔已确认回执完整保留且重投维持原确认，未复制的新回执不存在，仅本地确认的回执只保留正文。重新投递后，后两笔获得新确认。保留日志中的重连耗时、确认回执丢失数和未复制却收到确认的请求数。现场部署还须验收新主重新建立同步复制组后的写入。
+提升备库后，同一接收进程通过多节点写连接串接入新主。同步组为空的阶段，就绪探针、首次投递和已确认回执的重投须返回 503。首笔已确认回执完整保留，未复制的新回执不存在，仅本地确认的回执只保留正文。将隔离的旧主端点用新数据目录重建为新主的同步备库，再验证就绪恢复。首笔重投保留原确认，剩余回执重投后生成新确认。最后从重建的备库逐笔核对完整正文、摘要和确认时间。保留日志中的受保护就绪恢复耗时、确认回执丢失数和未复制却收到确认的请求数。
+
+追加一台独立核对备库，并暂停它的 WAL 重放，保持主库与原同步备库正常写入。核对备库缺少正文时，接收端须返回 503 且不生成确认时间。仅缺少确认时，首次投递和原样重投也均须返回 503，归档可以有 `confirmed_at`，但尚无 `standby_verified_at`。记录验收截止点，恢复重放并读到相同确认后重投，须返回 204，保留原确认且新增晚于截止点的核验时间。再次重投须保留首次核验时间。
 
 #### 混合读写下的主备切换
 
@@ -382,7 +384,8 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
       "expected_effects_sha256": "替换为独立预期清单摘要",
       "admission_coverage": {
         "source": "production-region-a",
-        "workload_sha256": "替换为获批受理负载清单的SHA-256"
+        "workload_sha256": "替换为获批受理负载清单的SHA-256",
+        "require_standby_verification": true
       },
       "maximum_recovery_point_lag_ms": 30000,
       "maximum_api_recovery_ms": 60000,
@@ -431,6 +434,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 在要求独立受理归档覆盖的恢复用例中启用 `admission_coverage`，预先批准归档来源及受理负载摘要。策略摘要按负载文件去除首尾空白后的原始字节计算，签名证据引用的各文件摘要使用完整原始字节。归档三个原始文件。负载来自获批的 `measure-admission` 输入，客户端报告由独立客户端保存，归档导出由对应来源的 `admission-archive export` 产生，覆盖客户端负载窗口截至故障点的部分。
 
 发布核验使用时间线的 `disrupted_at` 重新计算覆盖。故障前客户端确认的操作集合须与已批准终态集合一致。归档要核对每笔操作的项目、账号、地域和动作，两条代表操作的 `accepted_at` 还须匹配恢复库在线读取结果。迟到、未确认、缺失、不确定或其他不一致均使发布失败。报告的 `recovery[].admission_coverage` 记录重新计算的计数和差异。旧策略省略该字段时继续执行已批准的恢复时间线和终态回执核验。
+
+策略设置 `require_standby_verification` 时，归档必须提供每笔回执的 `standby_verified_at`，且该时间不得晚于 `disrupted_at`。发布报告分别标记 `archive_standby_unverified` 和 `archive_standby_after_cutoff`。时间等于截止点可计入覆盖。故障后补齐备库核验仍保留原截止点的失败结果。签名前使用目标环境的归档导出，并核对接收者、备库和客户端的 UTC 时钟及部署记录。
 
 #### 混合容量证据随操作发布核验
 

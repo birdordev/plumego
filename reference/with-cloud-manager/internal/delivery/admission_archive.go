@@ -21,6 +21,7 @@ const AdmissionBodyLimit = 8192
 const maxArchiveExport = 50000
 const admissionReceiverMigration = "0215_admission_archive_receiver"
 const admissionConfirmationMigration = "0216_admission_archive_confirmation"
+const admissionStandbyVerificationMigration = "0217_admission_archive_standby_verification"
 
 var (
 	ErrArchiveEvent    = errors.New("invalid operation admission event")
@@ -80,6 +81,7 @@ func archiveTimestamp(t time.Time) bool {
 
 type AdmissionArchive struct {
 	db        *sql.DB
+	standby   *sql.DB
 	syncWaits *archiveSyncWaits
 }
 
@@ -89,24 +91,35 @@ func (a AdmissionArchive) Migrate(ctx context.Context) error {
 	if err := dbschema.Apply(ctx, a.db, admissionReceiverMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, a.db, admissionConfirmationMigration)
+	if err := dbschema.Apply(ctx, a.db, admissionConfirmationMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, a.db, admissionStandbyVerificationMigration)
 }
 
 func (a AdmissionArchive) Ready(ctx context.Context) error {
 	var ready bool
 	err := a.db.QueryRowContext(ctx, `SELECT current_setting('transaction_read_only')='off'
 		AND current_setting('fsync')='on'
-		AND (SELECT count(*) FROM cmp_migrations WHERE version IN ($1,$2))=2
+		AND (NOT $4 OR current_setting('synchronous_standby_names')<>'')
+		AND (SELECT count(*) FROM cmp_migrations WHERE version IN ($1,$2,$3))=3
 		AND has_table_privilege('cmp_archived_admissions','INSERT')
 		AND has_table_privilege('cmp_archived_admissions','SELECT')
 		AND has_table_privilege('cmp_archived_admission_confirmations','SELECT')
 		AND has_table_privilege('cmp_archived_admission_confirmations','INSERT')
-		AND has_column_privilege('cmp_archived_admission_confirmations','confirmed_at','UPDATE')`,
-		admissionReceiverMigration, admissionConfirmationMigration).Scan(&ready)
-	if err == nil && !ready {
+		AND has_column_privilege('cmp_archived_admission_confirmations','confirmed_at','UPDATE')
+		AND (NOT $4 OR has_column_privilege('cmp_archived_admission_confirmations','standby_verified_at','UPDATE'))`,
+		admissionReceiverMigration, admissionConfirmationMigration, admissionStandbyVerificationMigration, a.standby != nil).Scan(&ready)
+	if err != nil {
+		return err
+	}
+	if !ready {
 		return errors.New("operation admission archive is not ready for durable writes")
 	}
-	return err
+	if a.standby == nil {
+		return nil
+	}
+	return a.standbyReady(ctx)
 }
 
 type AdmissionExport struct {
@@ -119,9 +132,10 @@ type AdmissionExport struct {
 
 type ArchivedAdmission struct {
 	AdmissionEvent
-	BodySHA256  string     `json:"body_sha256"`
-	ReceivedAt  time.Time  `json:"received_at"`
-	ConfirmedAt *time.Time `json:"confirmed_at,omitempty"`
+	BodySHA256        string     `json:"body_sha256"`
+	ReceivedAt        time.Time  `json:"received_at"`
+	ConfirmedAt       *time.Time `json:"confirmed_at,omitempty"`
+	StandbyVerifiedAt *time.Time `json:"standby_verified_at,omitempty"`
 }
 
 func (a AdmissionArchive) Export(ctx context.Context, source string, from, through time.Time) (AdmissionExport, error) {
@@ -141,7 +155,7 @@ func (a AdmissionArchive) ExportForReview(ctx context.Context, source string, fr
 		UNION ALL
 		SELECT `+columns+` FROM cmp_archived_admissions WHERE source_id=$1 AND accepted_at<$2 AND operation_id=ANY($4::text[])
 	)
-	SELECT selected.operation_id,delivery_id::text,accepted_at,received_at,body,body_hash,confirmation.confirmed_at
+	SELECT selected.operation_id,delivery_id::text,accepted_at,received_at,body,body_hash,confirmation.confirmed_at,confirmation.standby_verified_at
 	FROM selected LEFT JOIN cmp_archived_admission_confirmations AS confirmation
 	  ON confirmation.source_id=$1 AND confirmation.operation_id=selected.operation_id
 	ORDER BY accepted_at,selected.operation_id COLLATE "C" LIMIT $5`, source, from, through, reviewedIDs, maxArchiveExport+1)
@@ -159,7 +173,8 @@ func (a AdmissionArchive) Lookup(ctx context.Context, source string, ids []strin
 	if !identifier.MatchString(source) {
 		return nil, ErrBinding
 	}
-	rows, err := a.db.QueryContext(ctx, `SELECT admission.operation_id,delivery_id::text,accepted_at,received_at,body,body_hash,confirmation.confirmed_at
+	rows, err := a.db.QueryContext(ctx, `SELECT admission.operation_id,delivery_id::text,accepted_at,received_at,body,body_hash,
+		  confirmation.confirmed_at,confirmation.standby_verified_at
 		FROM cmp_archived_admissions AS admission LEFT JOIN cmp_archived_admission_confirmations AS confirmation
 		  USING (source_id,operation_id)
 		WHERE admission.source_id=$1 AND admission.operation_id=ANY($2::text[])`, source, ids)
@@ -178,10 +193,10 @@ func readArchivedAdmissions(rows *sql.Rows, limit int) (_ []ArchivedAdmission, r
 		}
 		var operationID, deliveryID string
 		var acceptedAt time.Time
-		var confirmedAt sql.NullTime
+		var confirmedAt, standbyVerifiedAt sql.NullTime
 		var body, digest []byte
 		var receipt ArchivedAdmission
-		if err := rows.Scan(&operationID, &deliveryID, &acceptedAt, &receipt.ReceivedAt, &body, &digest, &confirmedAt); err != nil {
+		if err := rows.Scan(&operationID, &deliveryID, &acceptedAt, &receipt.ReceivedAt, &body, &digest, &confirmedAt, &standbyVerifiedAt); err != nil {
 			return nil, err
 		}
 		actual := sha256.Sum256(body)
@@ -202,6 +217,13 @@ func readArchivedAdmissions(rows *sql.Rows, limit int) (_ []ArchivedAdmission, r
 				return nil, ErrArchiveConflict
 			}
 			receipt.ConfirmedAt = &confirmed
+		}
+		if standbyVerifiedAt.Valid {
+			verified := standbyVerifiedAt.Time.UTC()
+			if receipt.ConfirmedAt == nil || verified.Before(*receipt.ConfirmedAt) {
+				return nil, ErrArchiveConflict
+			}
+			receipt.StandbyVerifiedAt = &verified
 		}
 		receipts = append(receipts, receipt)
 	}

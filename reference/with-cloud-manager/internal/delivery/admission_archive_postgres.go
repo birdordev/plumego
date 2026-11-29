@@ -1,7 +1,9 @@
 package delivery
 
 import (
+	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -15,7 +17,7 @@ type archiveSyncWaits struct {
 	active sync.Map // *pgconn.PgConn -> *atomic.Bool
 }
 
-func OpenAdmissionArchive(config pgx.ConnConfig) AdmissionArchive {
+func OpenAdmissionArchive(config pgx.ConnConfig, standbyConfig *pgx.ConnConfig) AdmissionArchive {
 	waits := &archiveSyncWaits{}
 	previousNotice := config.OnNotice
 	config.OnNotice = func(conn *pgconn.PgConn, notice *pgconn.Notice) {
@@ -32,10 +34,33 @@ func OpenAdmissionArchive(config pgx.ConnConfig) AdmissionArchive {
 	db := stdlib.OpenDB(config)
 	db.SetMaxOpenConns(8)
 	db.SetMaxIdleConns(4)
-	return AdmissionArchive{db: db, syncWaits: waits}
+	archive := AdmissionArchive{db: db, syncWaits: waits}
+	if standbyConfig != nil {
+		archive.standby = openAdmissionStandby(*standbyConfig)
+	}
+	return archive
 }
 
-func (a AdmissionArchive) Close() error { return a.db.Close() }
+func openAdmissionStandby(config pgx.ConnConfig) *sql.DB {
+	config.ValidateConnect = pgconn.ValidateConnectTargetSessionAttrsStandby
+	db := stdlib.OpenDB(config, stdlib.OptionResetSession(func(ctx context.Context, conn *pgx.Conn) error {
+		if conn.PgConn().ParameterStatus("in_hot_standby") == "off" {
+			return driver.ErrBadConn
+		}
+		return nil
+	}))
+	db.SetMaxOpenConns(8)
+	db.SetMaxIdleConns(4)
+	return db
+}
+
+func (a AdmissionArchive) Close() error {
+	err := a.db.Close()
+	if a.standby != nil {
+		return errors.Join(err, a.standby.Close())
+	}
+	return err
+}
 
 func (w *archiveSyncWaits) watch(conn *sql.Conn, interrupted *atomic.Bool) (func(), error) {
 	var physical *pgconn.PgConn

@@ -16,6 +16,7 @@ import (
 )
 
 const archiveDatabaseVariable = "CLOUD_MANAGER_ADMISSION_ARCHIVE_DATABASE_URL"
+const archiveStandbyDatabaseVariable = "CLOUD_MANAGER_ADMISSION_ARCHIVE_STANDBY_DATABASE_URL"
 const archiveProfileVariable = "CLOUD_MANAGER_ADMISSION_ARCHIVE_PROFILE"
 
 func validAdmissionArchiveCommand(args []string) bool {
@@ -33,7 +34,8 @@ func validAdmissionArchiveCommand(args []string) bool {
 
 type admissionArchiveProfile struct {
 	webhookListenerConfig
-	Bindings []delivery.ArchiveBinding `json:"bindings"`
+	Bindings                  []delivery.ArchiveBinding `json:"bindings"`
+	RequireSynchronousStandby bool                      `json:"require_synchronous_standby"`
 }
 
 func runAdmissionArchive(parent context.Context, args []string, getenv func(string) string, in io.Reader, out io.Writer) (retErr error) {
@@ -45,14 +47,38 @@ func runAdmissionArchive(parent context.Context, args []string, getenv func(stri
 	if err != nil {
 		return errors.New("invalid operation admission archive database configuration")
 	}
-	archive := delivery.OpenAdmissionArchive(*cfg)
+	var profile admissionArchiveProfile
+	if args[0] == "serve" {
+		if err := cloud.LoadPrivateProfileWithin(getenv(archiveProfileVariable), &profile, 1<<20); err != nil {
+			return err
+		}
+		if !profile.valid() {
+			return errors.New("invalid operation admission archive listener configuration")
+		}
+	}
+	var standby *pgx.ConnConfig
+	if profile.RequireSynchronousStandby {
+		dsn := getenv(archiveStandbyDatabaseVariable)
+		if dsn == "" {
+			return errors.New(archiveStandbyDatabaseVariable + " is required for synchronous admission archives")
+		}
+		standby, err = pgx.ParseConfig(dsn)
+		if err != nil {
+			return errors.New("invalid operation admission archive standby database configuration")
+		}
+	}
+	archive := delivery.OpenAdmissionArchive(*cfg, standby)
 	defer func() {
 		if err := archive.Close(); err != nil {
 			retErr = errors.Join(retErr, errors.New("closing operation admission archive database failed"))
 		}
 	}()
 	if args[0] == "serve" {
-		return serveAdmissionArchive(parent, archive, getenv(archiveProfileVariable))
+		handler, err := admissionarchive.New(archive, profile.Bindings)
+		if err != nil {
+			return err
+		}
+		return serveWebhookListener(parent, handler, profile.webhookListenerConfig, "operation admission archive")
 	}
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
@@ -85,19 +111,4 @@ func runAdmissionArchive(parent context.Context, args []string, getenv func(stri
 		return errors.New("operation admission archive is unavailable")
 	}
 	return json.NewEncoder(out).Encode(result)
-}
-
-func serveAdmissionArchive(ctx context.Context, archive delivery.AdmissionArchive, path string) error {
-	var profile admissionArchiveProfile
-	if err := cloud.LoadPrivateProfileWithin(path, &profile, 1<<20); err != nil {
-		return err
-	}
-	if !profile.valid() {
-		return errors.New("invalid operation admission archive listener configuration")
-	}
-	handler, err := admissionarchive.New(archive, profile.Bindings)
-	if err != nil {
-		return err
-	}
-	return serveWebhookListener(ctx, handler, profile.webhookListenerConfig, "operation admission archive")
 }

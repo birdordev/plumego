@@ -18,19 +18,20 @@ var errInvalidAdmissionAudit = errors.New("invalid client operation admission re
 var ErrAdmissionAuditIncomplete = errors.New("operation admission archive coverage was not demonstrated")
 
 type admissionArchiveAudit struct {
-	Version        int                   `json:"version"`
-	Source         string                `json:"source"`
-	Tenant         string                `json:"tenant"`
-	Project        string                `json:"project"`
-	ReportSHA256   string                `json:"client_report_sha256"`
-	WorkloadSHA256 string                `json:"workload_sha256"`
-	From           time.Time             `json:"from"`
-	Until          time.Time             `json:"until"`
-	CutoffAt       time.Time             `json:"cutoff_at"`
-	ClientStopped  bool                  `json:"client_interrupted"`
-	Counts         admissionAuditCounts  `json:"counts"`
-	Findings       []admissionAuditEntry `json:"findings"`
-	Passed         bool                  `json:"passed"`
+	StandbyVerificationRequired bool                  `json:"standby_verification_required,omitempty"`
+	Version                     int                   `json:"version"`
+	Source                      string                `json:"source"`
+	Tenant                      string                `json:"tenant"`
+	Project                     string                `json:"project"`
+	ReportSHA256                string                `json:"client_report_sha256"`
+	WorkloadSHA256              string                `json:"workload_sha256"`
+	From                        time.Time             `json:"from"`
+	Until                       time.Time             `json:"until"`
+	CutoffAt                    time.Time             `json:"cutoff_at"`
+	ClientStopped               bool                  `json:"client_interrupted"`
+	Counts                      admissionAuditCounts  `json:"counts"`
+	Findings                    []admissionAuditEntry `json:"findings"`
+	Passed                      bool                  `json:"passed"`
 }
 
 type admissionAuditCounts struct {
@@ -47,11 +48,12 @@ type admissionAuditCounts struct {
 }
 
 type admissionAuditEntry struct {
-	Index       int        `json:"index"`
-	State       string     `json:"state"`
-	OperationID string     `json:"operation_id,omitempty"`
-	ReceivedAt  *time.Time `json:"archive_received_at,omitempty"`
-	ConfirmedAt *time.Time `json:"archive_confirmed_at,omitempty"`
+	Index             int        `json:"index"`
+	State             string     `json:"state"`
+	OperationID       string     `json:"operation_id,omitempty"`
+	ReceivedAt        *time.Time `json:"archive_received_at,omitempty"`
+	ConfirmedAt       *time.Time `json:"archive_confirmed_at,omitempty"`
+	StandbyVerifiedAt *time.Time `json:"archive_standby_verified_at,omitempty"`
 }
 
 type observedAdmission struct {
@@ -209,6 +211,13 @@ func (r *admissionArchiveAudit) compare(item observedAdmission, receipt delivery
 	case receipt.ConfirmedAt.After(r.CutoffAt):
 		r.Counts.ArchivedLate++
 		finding.State, finding.ReceivedAt, finding.ConfirmedAt = "archived_after_cutoff", &receipt.ReceivedAt, receipt.ConfirmedAt
+	case r.StandbyVerificationRequired && receipt.StandbyVerifiedAt == nil:
+		r.Counts.Unconfirmed++
+		finding.State, finding.ReceivedAt, finding.ConfirmedAt = "archive_standby_unverified", &receipt.ReceivedAt, receipt.ConfirmedAt
+	case r.StandbyVerificationRequired && receipt.StandbyVerifiedAt.After(r.CutoffAt):
+		r.Counts.ArchivedLate++
+		finding.State, finding.ReceivedAt, finding.ConfirmedAt = "archive_standby_after_cutoff", &receipt.ReceivedAt, receipt.ConfirmedAt
+		finding.StandbyVerifiedAt = receipt.StandbyVerifiedAt
 	default:
 		r.Counts.ArchivedBefore++
 		return

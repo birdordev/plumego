@@ -42,16 +42,27 @@ func exerciseArchiveFailover(t *testing.T, inherited string) {
 	if err := delivery.NewAdmissionArchive(source).Migrate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	pitrExec(t, source, `CREATE ROLE archive_receiver LOGIN;
+		CREATE ROLE archive_witness LOGIN;
+		GRANT USAGE ON SCHEMA public TO archive_receiver, archive_witness;
+		GRANT SELECT ON cmp_migrations TO archive_receiver;
+		GRANT SELECT, INSERT ON cmp_archived_admissions, cmp_archived_admission_confirmations TO archive_receiver;
+		GRANT SELECT ON cmp_archived_admissions, cmp_archived_admission_confirmations TO archive_witness;
+		GRANT UPDATE (confirmed_at, standby_verified_at) ON cmp_archived_admission_confirmations TO archive_receiver`)
 	replica := startCloudFailoverStandby(t, primary, standby, source)
 	cfg, err := pgx.ParseConfig(cloudFailoverDSN(t, primary, standby))
 	if err != nil {
 		t.Fatal(err)
 	}
 	const writerName = "archive-failover-receiver"
+	cfg.User = "archive_receiver"
 	cfg.RuntimeParams["application_name"] = writerName
 	cfg.RuntimeParams["synchronous_commit"] = inherited
 	cfg.RuntimeParams["client_min_messages"] = "error"
-	store := delivery.OpenAdmissionArchive(*cfg)
+	witnessConfig := cfg.Copy()
+	witnessConfig.User = "archive_witness"
+	witnessConfig.RuntimeParams["application_name"] = "archive-failover-witness"
+	store := delivery.OpenAdmissionArchive(*cfg, witnessConfig)
 	t.Cleanup(func() { _ = store.Close() })
 	binding := delivery.ArchiveBinding{Source: "archive-ha", Sink: "archive", Tenant: "tenant", Project: "project",
 		Secret: "fixture-archive-failover-signing-secret"}
@@ -61,7 +72,7 @@ func exerciseArchiveFailover(t *testing.T, inherited string) {
 	}
 	server := httptest.NewTLSServer(receiver)
 	t.Cleanup(server.Close)
-	requireFailoverProbe(t, receiver, "/readyz", http.StatusNoContent)
+	waitArchiveReady(t, server)
 	old, err := source.Conn(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +82,7 @@ func exerciseArchiveFailover(t *testing.T, inherited string) {
 	first := newArchiveFailoverDelivery(t, 1, binding)
 	requireArchiveDelivery(t, server, binding, first, http.StatusNoContent)
 	initial, err := store.Lookup(t.Context(), binding.Source, []string{first.id})
-	if err != nil || len(initial) != 1 || initial[0].ConfirmedAt == nil {
+	if err != nil || len(initial) != 1 || initial[0].ConfirmedAt == nil || initial[0].StandbyVerifiedAt == nil {
 		t.Fatalf("initial signed delivery has no durable receipt: %+v, %v", initial, err)
 	}
 	replicaStore := delivery.NewAdmissionArchive(replica)
@@ -149,6 +160,12 @@ func exerciseArchiveFailover(t *testing.T, inherited string) {
 	requireRejection()
 
 	beginDeliveries()
+	setArchiveSyncNames(t, source, "")
+	requireRejection()
+	requireFailoverProbe(t, receiver, "/readyz", http.StatusServiceUnavailable)
+	setArchiveSyncNames(t, source, "FIRST 1 ("+failoverStandbyName+")")
+
+	beginDeliveries()
 	disrupted := time.Now()
 	pitrCommand(t, "pg_ctl", "-D", primary.data, "-m", "immediate", "-w", "stop")
 	assertCloudPrimaryStopped(t, primary)
@@ -162,7 +179,68 @@ func exerciseArchiveFailover(t *testing.T, inherited string) {
 	}
 	requireFailoverProbe(t, receiver, "/readyz", http.StatusServiceUnavailable)
 	pitrCommand(t, "pg_ctl", "-D", standby.data, "-w", "-t", "20", "promote")
-	pitrWait(t, "same archive receiver to reconnect after promotion", func(ctx context.Context) (bool, error) {
+	pitrWait(t, "promoted archive writer to become writable", func(ctx context.Context) (bool, error) {
+		var writable bool
+		err := replica.QueryRowContext(ctx, "SELECT NOT pg_is_in_recovery()").Scan(&writable)
+		return writable, err
+	})
+	assertCloudPrimaryStopped(t, primary)
+	requireFailoverProbe(t, receiver, "/healthz", http.StatusNoContent)
+	requireFailoverProbe(t, receiver, "/readyz", http.StatusServiceUnavailable)
+	refused := newArchiveFailoverDelivery(t, 4, binding)
+	requireArchiveDelivery(t, server, binding, refused, http.StatusServiceUnavailable)
+	requireArchiveDelivery(t, server, binding, first, http.StatusServiceUnavailable)
+	missing, err := store.Lookup(t.Context(), binding.Source, []string{refused.id})
+	if err != nil || len(missing) != 0 {
+		t.Fatalf("unprotected writer stored a refused delivery: %+v, %v", missing, err)
+	}
+	after, err := store.Lookup(t.Context(), binding.Source, []string{first.id, pending.id})
+	if err != nil || !reflect.DeepEqual(initial, after) {
+		t.Fatalf("promotion lost confirmed evidence or included the unreplicated delivery: %+v, %v", after, err)
+	}
+	unconfirmed, err := store.Lookup(t.Context(), binding.Source, []string{replay.id})
+	if err != nil || len(unconfirmed) != 1 || unconfirmed[0].ConfirmedAt != nil ||
+		!unconfirmed[0].ReceivedAt.Equal(local[0].ReceivedAt) || unconfirmed[0].BodySHA256 != local[0].BodySHA256 {
+		t.Fatalf("promotion did not preserve the replay body without the unsynced confirmation: %+v, %v", unconfirmed, err)
+	}
+	// 在旧节点端点使用新目录重建备库，旧数据目录继续隔离。
+	replacement := pitrCluster{data: primary.data + "-replacement", socket: primary.socket}
+	replacementDB := startCloudFailoverStandby(t, standby, replacement, replica)
+	waitArchiveReady(t, server)
+	recovery := time.Since(disrupted)
+
+	requireArchiveDelivery(t, server, binding, first, http.StatusNoContent)
+	replayed, err := store.Lookup(t.Context(), binding.Source, []string{first.id})
+	if err != nil || !reflect.DeepEqual(initial, replayed) {
+		t.Fatalf("replay changed previously confirmed evidence: %+v, %v", replayed, err)
+	}
+	for _, d := range []archiveFailoverDelivery{pending, replay, refused} {
+		requireArchiveDelivery(t, server, binding, d, http.StatusNoContent)
+		retried, err := store.Lookup(t.Context(), binding.Source, []string{d.id})
+		if err != nil || len(retried) != 1 || retried[0].ConfirmedAt == nil || !retried[0].ConfirmedAt.After(disrupted) {
+			t.Fatalf("delivery %s did not receive a new confirmation on retry: %+v, %v", d.id, retried, err)
+		}
+	}
+	ids := []string{first.id, pending.id, replay.id, refused.id}
+	confirmed, err := store.Lookup(t.Context(), binding.Source, ids)
+	if err != nil || len(confirmed) != len(ids) {
+		t.Fatalf("replacement cycle did not confirm each receipt: %+v, %v", confirmed, err)
+	}
+	replacementStore := delivery.NewAdmissionArchive(replacementDB)
+	pitrWait(t, "replacement standby to replay all confirmed receipts", func(ctx context.Context) (bool, error) {
+		observed, err := replacementStore.Lookup(ctx, binding.Source, ids)
+		return reflect.DeepEqual(confirmed, observed), err
+	})
+	t.Logf("archive database failover: inherited=%s, confirmed lost=0, unreplicated acknowledgements=0, protected readiness=%s",
+		inherited, recovery.Round(time.Millisecond))
+	if inherited == "local" {
+		exerciseStaleArchiveWitness(t, *cfg, standby, replica, binding)
+	}
+}
+
+func waitArchiveReady(t *testing.T, server *httptest.Server) {
+	t.Helper()
+	pitrWait(t, "archive writer and standby witness to be ready", func(ctx context.Context) (bool, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/readyz", nil)
 		if err != nil {
 			return false, err
@@ -173,30 +251,115 @@ func exerciseArchiveFailover(t *testing.T, inherited string) {
 		}
 		return resp.StatusCode == http.StatusNoContent, resp.Body.Close()
 	})
-	recovery := time.Since(disrupted)
-	assertCloudPrimaryStopped(t, primary)
-	after, err := store.Lookup(t.Context(), binding.Source, []string{first.id, pending.id})
-	if err != nil || !reflect.DeepEqual(initial, after) {
-		t.Fatalf("promotion lost confirmed evidence or included the unreplicated delivery: %+v, %v", after, err)
+}
+
+func exerciseStaleArchiveWitness(t *testing.T, writer pgx.ConnConfig, promoted pitrCluster, primaryDB *sql.DB, binding delivery.ArchiveBinding) {
+	t.Helper()
+	observer := pitrCluster{data: promoted.data + "-observer", socket: promoted.socket + "-observer"}
+	if err := os.Mkdir(observer.socket, 0700); err != nil {
+		t.Fatal(err)
 	}
-	unconfirmed, err := store.Lookup(t.Context(), binding.Source, []string{replay.id})
-	if err != nil || len(unconfirmed) != 1 || unconfirmed[0].ConfirmedAt != nil ||
-		!unconfirmed[0].ReceivedAt.Equal(local[0].ReceivedAt) || unconfirmed[0].BodySHA256 != local[0].BodySHA256 {
-		t.Fatalf("promotion did not preserve the replay body without the unsynced confirmation: %+v, %v", unconfirmed, err)
+	observerDB := startCloudFailoverReplica(t, promoted, observer, "archive-observer")
+	witness, err := pgx.ParseConfig(observer.dsn())
+	if err != nil {
+		t.Fatal(err)
 	}
-	requireArchiveDelivery(t, server, binding, first, http.StatusNoContent)
-	replayed, err := store.Lookup(t.Context(), binding.Source, []string{first.id})
-	if err != nil || !reflect.DeepEqual(initial, replayed) {
-		t.Fatalf("replay changed previously confirmed evidence: %+v, %v", replayed, err)
+	witness.User = "archive_witness"
+	store := delivery.OpenAdmissionArchive(writer, witness)
+	t.Cleanup(func() { _ = store.Close() })
+	receiver, err := admissionarchive.New(store, []delivery.ArchiveBinding{binding})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, d := range deliveries {
-		requireArchiveDelivery(t, server, binding, d, http.StatusNoContent)
-		retried, err := store.Lookup(t.Context(), binding.Source, []string{d.id})
-		if err != nil || len(retried) != 1 || retried[0].ConfirmedAt == nil || !retried[0].ConfirmedAt.After(disrupted) {
-			t.Fatalf("delivery %s did not receive a new confirmation on retry: %+v, %v", d.id, retried, err)
+	server := httptest.NewTLSServer(receiver)
+	t.Cleanup(server.Close)
+	waitArchiveReady(t, server)
+	pauseArchiveWitness(t, observerDB)
+	newDelivery := newArchiveFailoverDelivery(t, 5, binding)
+	requireArchiveDelivery(t, server, binding, newDelivery, http.StatusServiceUnavailable)
+	ids := []string{newDelivery.id}
+	committed, err := store.Lookup(t.Context(), binding.Source, ids)
+	if err != nil || len(committed) != 1 || committed[0].ConfirmedAt != nil {
+		t.Fatalf("writer did not preserve the body without a confirmation: %+v, %v", committed, err)
+	}
+	witnessStore := delivery.NewAdmissionArchive(observerDB)
+	missing, err := witnessStore.Lookup(t.Context(), binding.Source, ids)
+	if err != nil || len(missing) != 0 {
+		t.Fatalf("paused witness unexpectedly saw the receipt: %+v, %v", missing, err)
+	}
+	pitrExec(t, observerDB, "SELECT pg_wal_replay_resume()")
+	pitrWait(t, "archive witness to replay the committed receipt", func(ctx context.Context) (bool, error) {
+		observed, err := witnessStore.Lookup(ctx, binding.Source, ids)
+		return reflect.DeepEqual(committed, observed), err
+	})
+	pitrWait(t, "archive retry to receive independent confirmation", func(ctx context.Context) (bool, error) {
+		status, err := newDelivery.send(ctx, server, binding)
+		if err == nil && status != http.StatusNoContent && status != http.StatusServiceUnavailable {
+			t.Fatalf("unexpected receipt status after witness catch-up: %d", status)
 		}
+		return status == http.StatusNoContent, err
+	})
+	retried, err := store.Lookup(t.Context(), binding.Source, ids)
+	if err != nil || len(retried) != 1 || retried[0].ConfirmedAt == nil ||
+		!retried[0].ReceivedAt.Equal(committed[0].ReceivedAt) || retried[0].BodySHA256 != committed[0].BodySHA256 {
+		t.Fatalf("retry after witness catch-up did not confirm the original body: %+v, %v", retried, err)
 	}
-	t.Logf("archive database failover: inherited=%s, confirmed lost=0, unreplicated acknowledgements=0, reconnect=%s", inherited, recovery.Round(time.Millisecond))
+	pending := newArchiveFailoverDelivery(t, 6, binding)
+	prepareArchiveConfirmation(t, primaryDB, binding, pending)
+	pendingIDs := []string{pending.id}
+	pitrWait(t, "witness to see the prepared body without its confirmation", func(ctx context.Context) (bool, error) {
+		rows, err := witnessStore.Lookup(ctx, binding.Source, pendingIDs)
+		return len(rows) == 1 && rows[0].ConfirmedAt == nil, err
+	})
+	pauseArchiveWitness(t, observerDB)
+	requireArchiveDelivery(t, server, binding, pending, http.StatusServiceUnavailable)
+	requireArchiveDelivery(t, server, binding, pending, http.StatusServiceUnavailable)
+	received, err := store.Lookup(t.Context(), binding.Source, pendingIDs)
+	if err != nil || len(received) != 1 || received[0].ConfirmedAt == nil || received[0].StandbyVerifiedAt != nil {
+		t.Fatalf("writer did not preserve its confirmation for retry: %+v, %v", received, err)
+	}
+	cutoff := time.Now()
+	pitrExec(t, observerDB, "SELECT pg_wal_replay_resume()")
+	pitrWait(t, "witness to see the original confirmation", func(ctx context.Context) (bool, error) {
+		observed, err := witnessStore.Lookup(ctx, binding.Source, pendingIDs)
+		return reflect.DeepEqual(received, observed), err
+	})
+	requireArchiveDelivery(t, server, binding, pending, http.StatusNoContent)
+	preserved, err := store.Lookup(t.Context(), binding.Source, pendingIDs)
+	if err != nil || len(preserved) != 1 || preserved[0].StandbyVerifiedAt == nil || !preserved[0].StandbyVerifiedAt.After(cutoff) {
+		t.Fatalf("catch-up did not produce independent evidence after the cutoff: %+v, %v", preserved, err)
+	}
+	received[0].StandbyVerifiedAt = preserved[0].StandbyVerifiedAt
+	if !reflect.DeepEqual(received, preserved) {
+		t.Fatalf("retry with independent evidence changed the original confirmation: %+v, %v", preserved, err)
+	}
+	requireArchiveDelivery(t, server, binding, pending, http.StatusNoContent)
+	replayed, err := store.Lookup(t.Context(), binding.Source, pendingIDs)
+	if err != nil || !reflect.DeepEqual(preserved, replayed) {
+		t.Fatalf("replay changed the archived evidence: %+v, %v", replayed, err)
+	}
+	t.Log("archive witness: missing body and missing confirmation both fail closed, replay succeeds after catch-up")
+}
+
+func pauseArchiveWitness(t *testing.T, observerDB *sql.DB) {
+	t.Helper()
+	pitrExec(t, observerDB, "SELECT pg_wal_replay_pause()")
+	pitrWait(t, "archive witness to pause WAL replay", func(ctx context.Context) (bool, error) {
+		var paused bool
+		err := observerDB.QueryRowContext(ctx, "SELECT pg_get_wal_replay_pause_state()='paused'").Scan(&paused)
+		return paused, err
+	})
+}
+
+func setArchiveSyncNames(t *testing.T, db *sql.DB, names string) {
+	t.Helper()
+	pitrExec(t, db, "ALTER SYSTEM SET synchronous_standby_names TO "+pitrSetting(names))
+	pitrExec(t, db, "SELECT pg_reload_conf()")
+	pitrWait(t, "archive primary to load synchronous standby configuration", func(ctx context.Context) (bool, error) {
+		var applied string
+		err := db.QueryRowContext(ctx, "SHOW synchronous_standby_names").Scan(&applied)
+		return applied == names, err
+	})
 }
 
 type archiveFailoverDelivery struct {

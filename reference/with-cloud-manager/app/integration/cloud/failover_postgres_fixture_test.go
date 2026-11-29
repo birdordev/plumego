@@ -17,14 +17,7 @@ const failoverStandbyName = "cloud_manager_failover"
 
 func startCloudFailoverStandby(t *testing.T, primary, standby pitrCluster, source *sql.DB) *sql.DB {
 	t.Helper()
-	replication := failoverURL(t, primary)
-	query := replication.Query()
-	query.Set("application_name", failoverStandbyName)
-	replication.RawQuery = query.Encode()
-	pitrCommand(t, "pg_basebackup", "--dbname", replication.String(), "--pgdata", standby.data,
-		"--wal-method=stream", "--checkpoint=fast", "--write-recovery-conf", "--no-password")
-	standby.configure(t, "\narchive_mode = off\nunix_socket_directories = "+pitrSetting(standby.socket)+"\n")
-	replica := standby.start(t)
+	replica := startCloudFailoverReplica(t, primary, standby, failoverStandbyName)
 	pitrExec(t, source, "ALTER SYSTEM SET synchronous_standby_names TO "+pitrSetting("FIRST 1 ("+failoverStandbyName+")"))
 	pitrExec(t, source, "ALTER SYSTEM SET synchronous_commit TO 'remote_apply'")
 	pitrExec(t, source, "SELECT pg_reload_conf()")
@@ -36,6 +29,18 @@ func startCloudFailoverStandby(t *testing.T, primary, standby pitrCluster, sourc
 		return ready, err
 	})
 	return replica
+}
+
+func startCloudFailoverReplica(t *testing.T, primary, replica pitrCluster, applicationName string) *sql.DB {
+	t.Helper()
+	replication := failoverURL(t, primary)
+	query := replication.Query()
+	query.Set("application_name", applicationName)
+	replication.RawQuery = query.Encode()
+	pitrCommand(t, "pg_basebackup", "--dbname", replication.String(), "--pgdata", replica.data,
+		"--wal-method=stream", "--checkpoint=fast", "--write-recovery-conf", "--no-password")
+	replica.configure(t, "\narchive_mode = off\nunix_socket_directories = "+pitrSetting(replica.socket)+"\n")
+	return replica.start(t)
 }
 
 func cloudFailoverWriter(t *testing.T, first, standby pitrCluster) *sql.DB {
