@@ -12,7 +12,6 @@ import (
 
 	"with-cloud-manager/internal/billing"
 	"with-cloud-manager/internal/dbschema"
-	"with-cloud-manager/internal/identity"
 )
 
 const BillingPullProfiles = "CLOUD_MANAGER_BILLING_PULL_PROFILES"
@@ -105,50 +104,4 @@ func PullConfiguredBill(ctx context.Context, store billing.Store, path string, k
 	default:
 		return errors.New("billing pull did not publish a report")
 	}
-}
-
-func RunBillingPullController(ctx context.Context, plan billingPullPlan, calendarNow func() time.Time) error {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		if err := plan.Refresh(calendarNow()); err != nil {
-			return err
-		}
-		for i := range plan.Sources {
-			if err := pollScheduledBills(ctx, plan.Sources[i].Bills); err != nil {
-				return err
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-		}
-	}
-	return nil
-}
-
-func pollScheduledBills(ctx context.Context, bills []ScheduledBill) error {
-	for i := range bills {
-		if ctx.Err() != nil {
-			return nil
-		}
-		job := &bills[i]
-		if time.Now().Before(job.Next) {
-			continue
-		}
-		status, err := job.puller.RunOnce(ctx, false)
-		if ctx.Err() != nil {
-			return nil
-		}
-		if errors.Is(err, identity.ErrForbidden) || errors.Is(err, billing.ErrPullProfile) || errors.Is(err, billing.ErrPullLease) {
-			job.Next = time.Now().Add(time.Minute)
-			continue
-		}
-		if err != nil {
-			return errors.New("billing pull controller state unavailable")
-		}
-		job.Next = status.NextAt
-	}
-	return nil
 }
