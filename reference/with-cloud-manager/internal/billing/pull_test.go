@@ -354,6 +354,39 @@ func TestBillingPullRejectsWrongPinnedDigest(t *testing.T) {
 	}
 }
 
+func TestBillingPullReplayRejectsChangedArchiveETag(t *testing.T) {
+	store, job, reader := pullDBFixture(t)
+	ctx := t.Context()
+	reader.raw = partCSV("10002,2026-11,CNY,0.3,0.2", "10002,2026-11,USD,0,0")
+	status, err := requirePuller(t, store, job, reader).RunOnce(ctx, false)
+	if err != nil || status.Outcome != "published" {
+		t.Fatalf("initial pull: %+v %v", status, err)
+	}
+	job.Generation++
+	newer, err := requirePuller(t, store, job, reader).RunOnce(ctx, false)
+	if err != nil || newer.Outcome != "replayed" || newer.Observation == status.Observation {
+		t.Fatalf("new generation did not produce a distinct observation: %+v %v", newer, err)
+	}
+	if evidence, err := store.VerifyPulledExportEvidence(ctx, job.Key, status.Observation); err != nil || !evidence.ObservationVerified || evidence.Generation != job.Generation-1 {
+		t.Fatalf("old observation no longer verifies after profile change: %+v %v", evidence, err)
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE cmp_billing_pull_objects SET etag='"changed"' WHERE observation=$1`, status.Observation); err != nil {
+		t.Fatal(err)
+	}
+	if evidence, err := store.VerifyPulledExportEvidence(ctx, job.Key, status.Observation); !errors.Is(err, ErrCorrupt) || evidence.Version != 0 {
+		t.Fatalf("replay accepted altered object metadata: %+v %v", evidence, err)
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE cmp_billing_pull_batches SET profile_raw=NULL WHERE observation=$1`, newer.Observation); err == nil {
+		t.Fatal("a verified archive lost its profile without a legacy marker")
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE cmp_billing_pull_batches SET profile_retained=false,profile_raw=NULL WHERE observation=$1`, newer.Observation); err != nil {
+		t.Fatal(err)
+	}
+	if evidence, err := store.VerifyPulledExportEvidence(ctx, job.Key, newer.Observation); err != nil || evidence.ObservationVerified || evidence.Report.Revision != 1 {
+		t.Fatalf("legacy archive did not retain its report and evidence status: %+v %v", evidence, err)
+	}
+}
+
 func TestBillingPullThrottleBlocksOtherPeriods(t *testing.T) {
 	store, job, reader := pullDBFixture(t)
 	ctx := t.Context()

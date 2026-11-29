@@ -19,13 +19,14 @@ var ErrPullRelease = errors.New("billing pull could not release its canceled lea
 var ErrPullAccountBusy = errors.New("another billing pull is active for this account")
 
 const (
-	MinPullInterval           = 60
-	MaxPullInterval           = 86400
-	PullCompletionMigration   = "0218_billing_pull_completion"
-	PullAccountLeaseMigration = "0230_billing_pull_account_lease"
-	PullCooldownMigration     = "0231_billing_pull_cooldown"
-	pullTimeout               = 60 * time.Second
-	pullLease                 = 90 * time.Second
+	MinPullInterval             = 60
+	MaxPullInterval             = 86400
+	PullCompletionMigration     = "0218_billing_pull_completion"
+	PullAccountLeaseMigration   = "0230_billing_pull_account_lease"
+	PullCooldownMigration       = "0231_billing_pull_cooldown"
+	PullArchiveProfileMigration = "0232_billing_pull_archive_profile"
+	pullTimeout                 = 60 * time.Second
+	pullLease                   = 90 * time.Second
 )
 
 type PullJob struct {
@@ -45,11 +46,12 @@ type PullReader interface {
 }
 
 type Puller struct {
-	store  Store
-	job    PullJob
-	id     string
-	digest string
-	reader PullReader
+	store   Store
+	job     PullJob
+	id      string
+	digest  string
+	profile []byte
+	reader  PullReader
 }
 
 type PullStatus struct {
@@ -70,7 +72,7 @@ func (e *PullAccountCooldown) Error() string {
 
 func MigratePulls(ctx context.Context, db *sql.DB) error {
 	for _, version := range []string{"0096_billing_pull", ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
-		PullCompletionMigration, PullAccountLeaseMigration, PullCooldownMigration} {
+		PullCompletionMigration, PullAccountLeaseMigration, PullCooldownMigration, PullArchiveProfileMigration} {
 		if err := dbschema.Apply(ctx, db, version); err != nil {
 			return err
 		}
@@ -113,5 +115,5 @@ func NewPuller(store Store, job PullJob, reader PullReader) (Puller, error) {
 	if err := json.Unmarshal(encoded, &job); err != nil {
 		return Puller{}, ErrInvalid
 	}
-	return Puller{store: store, job: job, id: pullJobID(job.Key), digest: digestOf(encoded), reader: reader}, nil
+	return Puller{store: store, job: job, id: pullJobID(job.Key), digest: digestOf(encoded), profile: encoded, reader: reader}, nil
 }

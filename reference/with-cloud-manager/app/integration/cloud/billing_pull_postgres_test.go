@@ -331,7 +331,7 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 				t.Fatal(err)
 			}
 			expected := billing.PullArchiveObject{Number: 1, Format: test.format, Bytes: len(baseline), SHA256: fmt.Sprintf("%x", sha256.Sum256(baseline))}
-			if evidence.Version != 1 || evidence.ObservationSHA256 != first.Observation || evidence.Tenant != scope.Tenant ||
+			if evidence.Version != 1 || !evidence.ObservationVerified || evidence.ObservationSHA256 != first.Observation || evidence.Tenant != scope.Tenant ||
 				evidence.Project != scope.Project || evidence.Report.Provider != test.vendor || evidence.Report.Revision != 1 ||
 				evidence.Report.Current || len(evidence.Objects) != 1 || evidence.Objects[0] != expected ||
 				strings.Contains(out.String(), fixtureLaunchSecret) || strings.Contains(out.String(), key) {

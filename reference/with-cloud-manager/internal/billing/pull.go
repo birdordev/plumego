@@ -105,20 +105,28 @@ func (p Puller) inspect(ctx context.Context) (pullObservation, error) {
 		size += meta.Bytes
 		result.objects = append(result.objects, pulledObject{PullObject: object, ObjectMeta: meta})
 	}
-	data, err := json.Marshal(result.objects)
+	digest, err := result.observationDigest(p.digest)
 	if err != nil {
 		return pullObservation{}, err
 	}
-	evidence := append([]byte(p.digest+"\x00"), data...)
-	if result.completion != nil {
-		marker, err := json.Marshal(result.completion.ObjectMeta)
+	result.digest = digest
+	return result, nil
+}
+
+func (o pullObservation) observationDigest(profileDigest string) (string, error) {
+	data, err := json.Marshal(o.objects)
+	if err != nil {
+		return "", err
+	}
+	evidence := append([]byte(profileDigest+"\x00"), data...)
+	if o.completion != nil {
+		marker, err := json.Marshal(o.completion.ObjectMeta)
 		if err != nil {
-			return pullObservation{}, err
+			return "", err
 		}
 		evidence = append(append(evidence, 0), marker...)
 	}
-	result.digest = digestOf(evidence)
-	return result, nil
+	return digestOf(evidence), nil
 }
 
 func (p Puller) download(ctx context.Context, claim pullClaim, observation pullObservation) (pulledReport, error) {
@@ -209,11 +217,11 @@ func (p Puller) archive(ctx context.Context, tx *sql.Tx, reportID string, report
 		completionETag, completionDigest, completionRaw = marker.ETag, digestOf(marker.raw), marker.raw
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO cmp_billing_pull_batches(job_id,observation,report_id,generation,region,bucket,
-		completion_key,completion_etag,completion_sha256,completion_raw)
-		VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),$10)
+		completion_key,completion_etag,completion_sha256,completion_raw,profile_retained,profile_raw)
+		VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),$10,true,$11)
 		ON CONFLICT (job_id,observation) DO NOTHING`,
 		p.id, report.digest, reportID, p.job.Generation, p.job.Region, p.job.Bucket,
-		p.job.CompletionManifest, completionETag, completionDigest, completionRaw)
+		p.job.CompletionManifest, completionETag, completionDigest, completionRaw, p.profile)
 	if err != nil {
 		return err
 	}
@@ -224,8 +232,8 @@ func (p Puller) archive(ctx context.Context, tx *sql.Tx, reportID string, report
 	if added == 0 {
 		var same bool
 		if err := tx.QueryRowContext(ctx, `SELECT report_id=$3::uuid AND completion_sha256 IS NOT DISTINCT FROM NULLIF($4,'')
-			FROM cmp_billing_pull_batches WHERE (job_id,observation)=($1,$2)`,
-			p.id, report.digest, reportID, completionDigest).Scan(&same); err != nil {
+			AND (profile_raw IS NULL OR profile_raw=$5) FROM cmp_billing_pull_batches WHERE (job_id,observation)=($1,$2)`,
+			p.id, report.digest, reportID, completionDigest, p.profile).Scan(&same); err != nil {
 			return err
 		}
 		if !same {

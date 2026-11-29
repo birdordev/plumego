@@ -5,23 +5,27 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
+
+	"with-cloud-manager/internal/provider"
 )
 
 type PullArchiveEvidence struct {
-	Version           int                 `json:"version"`
-	Tenant            string              `json:"tenant"`
-	Project           string              `json:"project"`
-	ObservationSHA256 string              `json:"observation_sha256"`
-	Generation        int64               `json:"generation,string"`
-	ArchivedAt        time.Time           `json:"archived_at"`
-	VerifiedAt        time.Time           `json:"verified_at"`
-	RevisionText      string              `json:"revision_text"`
-	Report            Report              `json:"report"`
-	Objects           []PullArchiveObject `json:"objects"`
+	Version             int                 `json:"version"`
+	Tenant              string              `json:"tenant"`
+	Project             string              `json:"project"`
+	ObservationSHA256   string              `json:"observation_sha256"`
+	ObservationVerified bool                `json:"observation_verified"`
+	Generation          int64               `json:"generation,string"`
+	ArchivedAt          time.Time           `json:"archived_at"`
+	VerifiedAt          time.Time           `json:"verified_at"`
+	RevisionText        string              `json:"revision_text"`
+	Report              Report              `json:"report"`
+	Objects             []PullArchiveObject `json:"objects"`
 }
 
 type PullArchiveObject struct {
@@ -87,7 +91,8 @@ func (s Store) VerifyPulledExportEvidence(ctx context.Context, key Key, observat
 		}
 		result = PullArchiveEvidence{
 			Version: 1, Tenant: key.Tenant, Project: key.Project, ObservationSHA256: observation,
-			Generation: batch.generation, ArchivedAt: batch.archivedAt.UTC(), VerifiedAt: batch.verifiedAt.UTC(),
+			ObservationVerified: batch.profile != nil,
+			Generation:          batch.generation, ArchivedAt: batch.archivedAt.UTC(), VerifiedAt: batch.verifiedAt.UTC(),
 			RevisionText: strconv.FormatInt(report.Revision, 10), Report: report, Objects: bill.objects,
 		}
 		return nil
@@ -107,18 +112,41 @@ type pulledBatchArchive struct {
 	verifiedAt         time.Time
 	completionDigest   sql.NullString
 	completionRaw      []byte
+	completionETag     string
+	profile            *PullJob
+	profileDigest      string
 }
 
 func readPulledBatch(ctx context.Context, tx *sql.Tx, key Key, observation string) (pulledBatchArchive, error) {
 	batch := pulledBatchArchive{jobID: pullJobID(key), observation: observation}
-	err := tx.QueryRowContext(ctx, `SELECT r.revision,b.report_id,b.generation,b.created_at,statement_timestamp(),b.completion_sha256,b.completion_raw
+	var region, bucket, reportProvider, completionKey string
+	var profileRetained bool
+	var profileRaw []byte
+	err := tx.QueryRowContext(ctx, `SELECT r.revision,b.report_id,b.generation,b.created_at,statement_timestamp(),b.completion_sha256,b.completion_raw,
+		b.region,b.bucket,r.provider,COALESCE(b.completion_key,''),COALESCE(b.completion_etag,''),b.profile_retained,b.profile_raw
 		FROM cmp_billing_pull_batches AS b JOIN cmp_billing_reports AS r ON r.id=b.report_id
 		WHERE (b.job_id,b.observation)=($1,$2)`, batch.jobID, observation).
-		Scan(&batch.revision, &batch.reportID, &batch.generation, &batch.archivedAt, &batch.verifiedAt, &batch.completionDigest, &batch.completionRaw)
+		Scan(&batch.revision, &batch.reportID, &batch.generation, &batch.archivedAt, &batch.verifiedAt, &batch.completionDigest, &batch.completionRaw,
+			&region, &bucket, &reportProvider, &completionKey, &batch.completionETag, &profileRetained, &profileRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return pulledBatchArchive{}, ErrNotFound
 	}
-	return batch, err
+	if err != nil {
+		return pulledBatchArchive{}, err
+	}
+	if profileRetained != (profileRaw != nil) {
+		return pulledBatchArchive{}, ErrCorrupt
+	}
+	if profileRetained {
+		var profile PullJob
+		if json.Unmarshal(profileRaw, &profile) != nil || profile.Key != key || profile.Generation != batch.generation ||
+			profile.Region != region || profile.Bucket != bucket || profile.Manifest.Provider != reportProvider ||
+			profile.CompletionManifest != completionKey || (completionKey != "") != batch.completionDigest.Valid {
+			return pulledBatchArchive{}, ErrCorrupt
+		}
+		batch.profile, batch.profileDigest = &profile, digestOf(profileRaw)
+	}
+	return batch, nil
 }
 
 func verifyClosePullEvidence(ctx context.Context, tx *sql.Tx, key Key, reportID string, parts []Part,
@@ -167,6 +195,7 @@ type replayedPullArchive struct {
 func (batch pulledBatchArchive) replay(ctx context.Context, tx *sql.Tx, expandedLimit int, budget *archiveReplayBudget) (replayedPullArchive, error) {
 	wireBytes := len(batch.completionRaw)
 	bill := replayedPullArchive{expandedBill: expandedBill{limit: expandedLimit}}
+	var observation pullObservation
 	var expected map[string]string
 	if batch.completionDigest.Valid {
 		var err error
@@ -175,6 +204,7 @@ func (batch pulledBatchArchive) replay(ctx context.Context, tx *sql.Tx, expanded
 			return replayedPullArchive{}, ErrCorrupt
 		}
 		bill.objects = append(bill.objects, PullArchiveObject{Number: 0, Format: "sha256sums", Bytes: wireBytes, SHA256: batch.completionDigest.String})
+		observation.completion = &pullCompletion{ObjectMeta: provider.ObjectMeta{ETag: batch.completionETag, Bytes: int64(wireBytes)}}
 	}
 	if budget != nil {
 		var originalBytes int64
@@ -187,7 +217,7 @@ func (batch pulledBatchArchive) replay(ctx context.Context, tx *sql.Tx, expanded
 		}
 		budget.bytes -= int(originalBytes) + wireBytes
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT object_no,object_key,format,entries,digest,raw FROM cmp_billing_pull_objects
+	rows, err := tx.QueryContext(ctx, `SELECT object_no,object_key,format,entries,digest,etag,raw FROM cmp_billing_pull_objects
 		WHERE (job_id,observation)=($1,$2) ORDER BY object_no`, batch.jobID, batch.observation)
 	if err != nil {
 		return replayedPullArchive{}, err
@@ -199,7 +229,7 @@ func (batch pulledBatchArchive) replay(ctx context.Context, tx *sql.Tx, expanded
 		var number int
 		var digest string
 		var entries []byte
-		if err := rows.Scan(&number, &object.Key, &object.Format, &entries, &digest, &object.raw); err != nil {
+		if err := rows.Scan(&number, &object.Key, &object.Format, &entries, &digest, &object.ETag, &object.raw); err != nil {
 			return replayedPullArchive{}, err
 		}
 		count++
@@ -214,6 +244,18 @@ func (batch pulledBatchArchive) replay(ctx context.Context, tx *sql.Tx, expanded
 			}
 			delete(expected, object.Key)
 		}
+		if batch.profile != nil {
+			if count > len(batch.profile.Objects) {
+				return replayedPullArchive{}, ErrCorrupt
+			}
+			configured := batch.profile.Objects[count-1]
+			if configured.Key != object.Key || configured.Format != object.Format || !slices.Equal(configured.Entries, object.Entries) ||
+				configured.SHA256 != "" && configured.SHA256 != digest {
+				return replayedPullArchive{}, ErrCorrupt
+			}
+			observation.objects = append(observation.objects, pulledObject{PullObject: configured,
+				ObjectMeta: provider.ObjectMeta{ETag: object.ETag, Bytes: int64(len(object.raw))}})
+		}
 		if err := bill.appendObject(ctx, object); err != nil {
 			if ctx.Err() != nil {
 				return replayedPullArchive{}, ctx.Err()
@@ -227,6 +269,12 @@ func (batch pulledBatchArchive) replay(ctx context.Context, tx *sql.Tx, expanded
 	}
 	if count == 0 || len(expected) != 0 {
 		return replayedPullArchive{}, ErrCorrupt
+	}
+	if batch.profile != nil {
+		digest, err := observation.observationDigest(batch.profileDigest)
+		if err != nil || count != len(batch.profile.Objects) || digest != batch.observation {
+			return replayedPullArchive{}, ErrCorrupt
+		}
 	}
 	return bill, nil
 }

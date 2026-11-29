@@ -109,7 +109,7 @@ func TestBillingPullCompletionPreventsMixedVersions(t *testing.T) {
 		t.Fatalf("complete batch did not replay: %+v %v", replayed, err)
 	}
 	evidence, err := store.VerifyPulledExportEvidence(ctx, job.Key, final.Observation)
-	if err != nil || evidence.Version != 1 || evidence.Tenant != job.Tenant || evidence.Project != job.Project ||
+	if err != nil || evidence.Version != 1 || !evidence.ObservationVerified || evidence.Tenant != job.Tenant || evidence.Project != job.Project ||
 		evidence.ObservationSHA256 != final.Observation || evidence.Generation != job.Generation || evidence.ArchivedAt.IsZero() ||
 		evidence.VerifiedAt.IsZero() || evidence.VerifiedAt.Before(evidence.ArchivedAt) || evidence.RevisionText != "2" ||
 		evidence.Report.Digest != replayed.Digest || evidence.Report.Revision != 2 || !evidence.Report.Current ||
@@ -128,6 +128,15 @@ func TestBillingPullCompletionPreventsMixedVersions(t *testing.T) {
 	closed, err := store.VerifyClose(ctx, approval)
 	if err != nil || !closed.Passed || closed.VerifiedPullEvidence == nil || *closed.VerifiedPullEvidence != proof {
 		t.Fatalf("account close did not bind current pull evidence: %+v %v", closed, err)
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE cmp_billing_pull_batches SET completion_etag='"substituted"' WHERE observation=$1`, final.Observation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.VerifyClose(ctx, approval); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("close accepted altered completion metadata: %v", err)
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE cmp_billing_pull_batches SET completion_etag='"complete-two"' WHERE observation=$1`, final.Observation); err != nil {
+		t.Fatal(err)
 	}
 	stale := approval
 	stale.PullEvidence = &ClosePullEvidence{ObservationSHA256: initial.Observation, CompletionSHA256: digestOf(oldMarker)}

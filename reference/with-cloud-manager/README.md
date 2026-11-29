@@ -2265,6 +2265,8 @@ cloud-manager billing-pull-evidence tenant finance cloud-account 2026-11 native 
 
 `billing-pull-evidence` 使用 `CLOUD_MANAGER_DATABASE_URL`，在同一个只读数据库快照中重放批次并输出验收清单。清单包括租户、项目、观察摘要、归档时间、核验时间及该快照中的账单版本和原币种汇总。用 `revision_text` 保留精确版本号。按 `objects` 中的 `number` 逐项用 `billing-pull-source` 导出原始字节，并核对 `bytes` 和 `sha256`。启用完成清单时，编号 0 的摘要和顶层 `observation_sha256` 可用于填写独立月结批准文件的 `pull_evidence`。历史批次仍可重放，`report.current` 标明它在该快照中是否为当前版本。原件、完成清单或账本核验失败时不生成验收清单。
 
+应用 `0232_billing_pull_archive_profile` 并升级拉取进程后，新批次会留存生成观察摘要时使用的非凭据配置。重放和月结会用该批次的配置、对象 ETag 和大小、完成清单元数据重新计算摘要，后续配置换代不会影响旧批次核验。`observation_verified: true` 表示已完成复算。升级前未留存配置的批次仍按原件和账本重放规则验证，标记为 `false`。配置快照只保存在数据库内。
+
 #### 三云账单读取预算
 
 应用 `0180_billing_read_budgets` 并排空旧账单拉取进程后，可在 `cmp_billing_read_budgets` 配置 COS、OSS 和 OBS 请求额度。每次 `HEAD` 或 `GET` 发出前，拉取进程都会核对租约、任务配置代次和当前账号绑定。同一请求须取得所有匹配规则的额度。手动拉取与定时控制器共享额度，规则跨账期生效。
