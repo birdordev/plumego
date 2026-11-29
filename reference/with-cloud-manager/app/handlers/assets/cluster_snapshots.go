@@ -22,6 +22,7 @@ func ClusterNodePoolsHandler(store inventory.Store, logger plumelog.StructuredLo
 }
 
 const ClusterWorkloadsRoute = AssetsRoute + "/kubernetes-clusters/:asset/workloads"
+const ClusterWorkloadStatusRoute = ClusterWorkloadsRoute + "/status"
 
 func ClusterWorkloadsHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
 	return ServeInventory(clusterSnapshotQuery, store.ReadClusterWorkloads,
@@ -30,13 +31,26 @@ func ClusterWorkloadsHandler(store inventory.Store, logger plumelog.StructuredLo
 		}, logger)
 }
 
+func ClusterWorkloadStatusHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
+	return ServeInventory(func(r *http.Request) (inventory.ClusterSnapshotQuery, error) {
+		return readClusterQuery(r, false)
+	}, store.ReadClusterWorkloadStatus,
+		func(w http.ResponseWriter, r *http.Request, result inventory.ClusterWorkloadStatus) error {
+			return contract.WriteResponse(w, r, http.StatusOK, result, nil)
+		}, logger)
+}
+
 func clusterSnapshotQuery(r *http.Request) (inventory.ClusterSnapshotQuery, error) {
+	return readClusterQuery(r, true)
+}
+
+func readClusterQuery(r *http.Request, pagination bool) (inventory.ClusterSnapshotQuery, error) {
 	var query inventory.ClusterSnapshotQuery
 	if len(r.URL.RawQuery) > 8192 {
 		return query, inventory.ErrInvalidQuery
 	}
 	values, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || len(values["account"]) != 1 || len(values["region"]) != 1 {
+	if err != nil || len(values["account"]) != 1 || len(values["region"]) != 1 || (!pagination && len(values) != 2) {
 		return query, inventory.ErrInvalidQuery
 	}
 	query = inventory.ClusterSnapshotQuery{

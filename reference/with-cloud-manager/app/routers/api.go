@@ -58,6 +58,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 	})
 	additionalVersions := append(kvm.RequiredMigrations(), controller.RedfishScheduleMigration, controller.ScheduleConfigMigration,
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.BucketSettingScheduleMigration, controller.DatabaseObservationScheduleMigration,
+		controller.WorkloadWatchDispatchMigration, controller.WorkloadWatchAccountDueMigration,
 		inventory.InventoryCompletionMigration, inventory.InventoryRepeatCompletionMigration, inventory.InventoryRepeatWindowMigration,
 		inventory.BareMetalScanProofMigration, inventory.CMDBVisibilityRevisionMigration, inventory.InstanceDesiredPowerMigration,
 		inventory.InstanceSearchTermsMigration,
@@ -136,6 +137,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Get(assets.BucketEncryptionRoute, assets.BucketSettingHandler(store.ReadBucketEncryption, app.Logger())),
 		app.Get(assets.ClusterNodePoolsRoute, assets.ClusterNodePoolsHandler(store, app.Logger())),
 		app.Get(assets.ClusterWorkloadsRoute, assets.ClusterWorkloadsHandler(store, app.Logger())),
+		app.Get(assets.ClusterWorkloadStatusRoute, assets.ClusterWorkloadStatusHandler(store, app.Logger())),
 		app.Get(billinghttp.BillingRoute, billinghttp.BillingHandler(billingStore, app.Logger())),
 		app.Get(billinghttp.BillingSummaryRoute, billinghttp.BillingSummaryHandler(billingStore, app.Logger())),
 		app.Post(billinghttp.ProjectCloseRoute, billinghttp.ProjectCloseHandler(billingservice.NewProjectCloseVerifier(billingStore), app.Logger())),

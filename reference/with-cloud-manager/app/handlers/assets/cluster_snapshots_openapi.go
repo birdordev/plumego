@@ -24,6 +24,37 @@ func ClusterWorkloadsOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op 
 	return clusterSnapshotOpenAPI("readProjectClusterWorkloads", "workloads", "workloads", workload, readAuth)
 }
 
+func ClusterWorkloadStatusOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
+	stamp := openapi.Schema{Type: "string", Format: "date-time"}
+	report := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"as_of": stamp,
+		"state": openapi.String,
+		"snapshot": {Type: "object", Properties: map[string]openapi.Schema{
+			"id": {Type: "string", Format: "uuid"}, "total": openapi.Integer, "observed_at": stamp, "watch_round_started_at": stamp,
+		}},
+		"watch": {Type: "object", Properties: map[string]openapi.Schema{
+			"enabled": openapi.Boolean, "failures": openapi.Integer, "freshness_window_seconds": openapi.Integer,
+			"last_outcome": openapi.String, "last_finished_at": stamp,
+		}},
+	}}
+	return openapi.Op{
+		OperationID: "readProjectClusterWorkloadStatus", Security: readAuth,
+		Summary: "Observe workload snapshot availability and continuous watch status for a visible Kubernetes cluster",
+		Params: []openapi.Param{
+			{Name: "account", In: "query", Required: true, Schema: openapi.String},
+			{Name: "region", In: "query", Required: true, Schema: openapi.String},
+		},
+		Responses: map[string]openapi.Response{
+			"200": {Description: "Cluster workload status. State is not_configured, paused, pending, observing, retrying, or stale. Snapshot details appear when available under the current credential revision. The watch plan can include a latest outcome of success, failure, or throttled.", Content: map[string]openapi.MediaType{
+				"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{"data": report}}},
+			}},
+			"400": {Description: "invalid query parameters"}, "401": {Description: "invalid service credentials"},
+			"403": {Description: "project not accessible"}, "404": {Description: "parent cluster not visible"},
+			"503": {Description: "asset storage unavailable"},
+		},
+	}
+}
+
 func clusterSnapshotOpenAPI(operation, label, field string, item openapi.Schema, auth []openapi.SecurityRequirement) openapi.Op {
 	page := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"snapshot": {Type: "string", Format: "uuid"}, "observed_at": {Type: "string", Format: "date-time"},

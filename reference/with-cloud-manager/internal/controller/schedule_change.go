@@ -17,7 +17,7 @@ func (s Store) RegisterSchedule(ctx context.Context, token string, scope identit
 		if *input.Enabled && !readable {
 			return identity.ErrAccountConflict
 		}
-		if err := checkDatabaseScheduleTarget(ctx, tx, actor, account, input.Region, input.TargetID, input.Kind); err != nil {
+		if err := checkScheduleTarget(ctx, tx, actor, account, input.Region, input.TargetID, input.Kind); err != nil {
 			return err
 		}
 		var err error
@@ -60,7 +60,7 @@ func (s Store) ChangeSchedule(ctx context.Context, token string, scope identity.
 			return identity.ErrAccountConflict
 		}
 		if *input.Enabled {
-			if err := checkDatabaseScheduleTarget(ctx, tx, actor, account, item.Region, item.TargetID, item.Kind); err != nil {
+			if err := checkScheduleTarget(ctx, tx, actor, account, item.Region, item.TargetID, item.Kind); err != nil {
 				return err
 			}
 		}

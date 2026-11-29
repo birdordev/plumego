@@ -688,6 +688,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + assets.BucketEncryptionRoute:                                            bucketSetting("readProjectBucketEncryption", "Default server-side encryption mode is unconfigured, aes256, sm4 or kms."),
 		"GET " + assets.ClusterNodePoolsRoute:                                            assets.ClusterNodePoolsOpenAPI(readAuth),
 		"GET " + assets.ClusterWorkloadsRoute:                                            assets.ClusterWorkloadsOpenAPI(readAuth),
+		"GET " + assets.ClusterWorkloadStatusRoute:                                       assets.ClusterWorkloadStatusOpenAPI(readAuth),
 		"GET " + assets.LoadBalancerConfigurationRoute:                                   lbConfiguration,
 		"POST " + operationhttp.LoadBalancerBackendAttachRoute:                           backendAttach,
 		"POST " + operationhttp.LoadBalancerBackendDetachRoute:                           backendDetach,

@@ -751,11 +751,12 @@ cloud-manager refresh-huawei-cluster-node-pools tenant-id account-id cn-north-4 
 | 阿里云 ACK | `GET /clusters/{ClusterId}/nodepools`，需要 `cs:DescribeClusterNodePools`。使用父集群地域的 ACS3 接入点。[API](https://www.alibabacloud.com/help/zh/ack/ack-managed-and-ack-dedicated/developer-reference/api-cs-2015-12-15-describeclusternodepools) |
 | 华为云 CCE | v3 `ListNodePools`，需要 `cce:nodepool:list`。同一 IAM 项目内读取父集群的节点池，并请求包含默认节点池。[API](https://support.huaweicloud.com/api-cce/cce_02_0269.html) |
 
-定时刷新复用 `controller` 进程和 `CLOUD_MANAGER_CONTROLLER_PROFILES`。为每个需要纳管的父集群登记 `kind=kubernetes-node-pools`，并填入地域和 `target_id`。新字段在普通盘点计划中默认留空。使用 `ON CONFLICT` 更新计划的运维脚本应在冲突目标中包含 `target_id`。父集群需要在同一个账号和地域完成盘点，节点池计划可以与父集群的 `kubernetes-cluster` 盘点计划并存。
+定时刷新复用 `controller` 进程和 `CLOUD_MANAGER_CONTROLLER_PROFILES`。在「云账号管理 → 盘点计划」登记节点池快照，也可用 CLI 登记。父集群需要在同一个账号和地域完成盘点并对当前项目可见。节点池计划可以与父集群的 `kubernetes-cluster` 盘点计划并存。
 
-```sql
-INSERT INTO cmp_inventory_schedules (tenant_id, account_id, region, kind, target_id, interval_seconds)
-VALUES ('tenant-id', 'account-id', 'ap-guangzhou', 'kubernetes-node-pools', 'cls-example', 600);
+```sh
+cloud-manager cloud-accounts schedule-add tenant-id project-id account-id <<'JSON'
+{"kind":"kubernetes-node-pools","region":"ap-guangzhou","target_id":"cls-example","interval_seconds":600,"enabled":true}
+JSON
 ```
 
 计划按成功间隔重复执行，失败使用现有退避和厂商 `Retry-After`。节点池快照与本次计划结果在同一事务提交。计划停用、租约被接管、账号凭据轮换或父集群观测已变化时，旧执行者无法发布快照。控制器停机让出计划后，其他副本可以接续。
@@ -798,37 +799,54 @@ cloud-manager refresh-huawei-cluster-workloads tenant-id account-id cn-north-4 c
 
 定时采集由 `controller` 执行。在滚动升级中先部署支持工作负载的新控制器，再启用 `kind=kubernetes-workloads`、`target_id=集群 ID` 的计划。它和父集群盘点及节点池计划各自独立。
 
-```sql
-INSERT INTO cmp_inventory_schedules (tenant_id, account_id, region, kind, target_id, interval_seconds)
-VALUES ('tenant-id', 'account-id', 'ap-guangzhou', 'kubernetes-workloads', 'cls-example', 600);
+```sh
+cloud-manager cloud-accounts schedule-add tenant-id project-id account-id <<'JSON'
+{"kind":"kubernetes-workloads","region":"ap-guangzhou","target_id":"cls-example","interval_seconds":600,"enabled":true}
+JSON
 ```
 
 一次刷新最多采集 5000 条工作负载。同一命名空间与类型的列表逐页核对 `resourceVersion`，所有列表成功且身份复核通过后，在同一事务发布快照与计划成功状态。跨资源类型和命名空间的列表各有独立观测时点。采集失败、权限不足、游标失效或旧租约尝试提交时保留上一份完整快照。游标失效后下一轮从第一页开始。[Kubernetes 分页语义](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)
 
 项目接口为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/workloads?account=…&region=…`。返回 `workloads`、`observed_at`、`snapshot` 和分页信息。续页携带同一个 `snapshot`，遇到 409 从第一页读取。父集群不可见、凭据代次过期或尚无完整快照时返回 404。控制台在集群资产行提供“查看工作负载”。
 
+目标环境可用 `cloud-manager governance verify-cluster-workloads TENANT PROJECT < workload-scope.json` 核对项目可见的完整快照。命令逐页固定同一个快照，与批准清单中的工作负载身份逐项匹配，并输出清单摘要及核验结果。现场用例和归档字段见[目标环境 Kubernetes 工作负载验收](acceptance.md#目标环境-kubernetes-工作负载验收)。
+
 快照公开工作负载 UID、名称、命名空间、类型和已知计数或暂停状态。采集凭据、Pod 模板、环境变量、日志、容器镜像、任意标签及注解不入库。
 
 ##### 持续订阅
 
-执行 `migrate` 应用 `0088_cluster_workload_checkpoints` 和 `0089_cluster_workload_watch_schedules`。将普通控制器更新到支持订阅计划的版本，再启用下列计划。订阅复用云账号私有配置和命名空间白名单，每个白名单命名空间还需对上述五类资源授予 `watch`。使用与控制器相同的 `CLOUD_MANAGER_CONTROLLER_PROFILES` 启动独立进程。
+执行 `migrate` 应用 `0088_cluster_workload_checkpoints`、`0089_cluster_workload_watch_schedules`、`0225_workload_watch_account_dispatch` 和 `0226_workload_watch_account_due`。将普通控制器更新到支持订阅计划的版本，再启用下列计划。已有订阅副本全部升级后，跨副本的云账号并发上限生效。订阅复用云账号私有配置和命名空间白名单，每个白名单命名空间还需对上述五类资源授予 `watch`。使用与控制器相同的 `CLOUD_MANAGER_CONTROLLER_PROFILES` 启动独立进程。
 
 ```sh
 cloud-manager workload-controller
 ```
 
-```sql
-INSERT INTO cmp_inventory_schedules (tenant_id, account_id, region, kind, target_id, interval_seconds)
-VALUES ('tenant-id', 'account-id', 'ap-guangzhou', 'kubernetes-workload-watch', 'cls-example', 60);
+```sh
+cloud-manager cloud-accounts schedule-add tenant-id project-id account-id <<'JSON'
+{"kind":"kubernetes-workload-watch","region":"ap-guangzhou","target_id":"cls-example","interval_seconds":60,"enabled":true}
+JSON
 ```
 
-每个订阅控制器并行处理最多 4 个集群，每个集群最多保持 8 个集合连接。每次订阅请求向 API Server 请求 5 秒窗口，单轮上限为 3 分钟，租约为 4 分钟。成功后间隔 1 秒继续领取，`interval_seconds` 参与现有新鲜度告警阈值。失联、限流和连续失败使用各自计划的退避，普通盘点由独立进程领取。
+每个订阅控制器并行处理最多 4 个集群，每个集群最多保持 8 个集合连接。每个租户下的单个云账号在所有地域和订阅副本中最多持有 2 份有效租约。到期队首受阻时，控制器从仍有容量的账号中按索引选取候选。有效租约结束或过期后，同账号的其他计划可继续领取。普通盘点和实例闲置分析各用独立的领取规则。
+
+每次订阅请求向 API Server 请求 5 秒窗口，单轮上限为 3 分钟，租约为 4 分钟。成功后间隔 1 秒继续领取，`interval_seconds` 参与现有新鲜度告警阈值。失联、限流和连续失败使用各自计划的退避。
 
 首次订阅逐集合读取完整列表，然后从各自的 `resourceVersion` 续订。支持 `ADDED`、`MODIFIED`、`DELETED` 和 `BOOKMARK`。未压缩的 HTTP 流截断或重置时，以最后一条完整且已校验的事件为界处理。首条事件前重置会保留旧检查点，并按失败退避。gzip 响应即使达到单轮事件上限，也会在读取额度内核对压缩流尾部。压缩流截断、校验失败、无效事件或超出读取额度时丢弃本轮结果。遇到 HTTP 410、流内过期或流内 `500 InternalError` 时，丢弃该集合本轮增量，重读一次该集合并从新版本订阅。etcd 压缩边界可能产生流内 `InternalError`，普通 HTTP 500 则按计划退避。各集合及身份复核均通过后才提交。[Kubernetes 订阅语义](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)
 
 订阅检查点、公开快照和计划完成状态在同一事务中写入。提交时核对父集群、凭据版本和读取时的快照基线，并在锁定计划后和提交前用数据库时钟复查租约。等待计划锁或工作负载锁期间到期时，整批回滚，接管控制器从最后提交的书签继续订阅。只有书签或游标变化时，保留公开快照标识和内容的 `observed_at`，避免在翻页中途无故换代。手动全量刷新会生成新快照，下一轮订阅重新建立检查点。
 
 持续订阅按端点、信任根、集群锚点、命名空间白名单及采集凭据指纹绑定检查点。升级后的首次订阅和 Bearer Token 更新后的首次订阅会逐集合重新获取完整列表，再正式续订。新令牌的 List 授权不足时，该轮失败并保留上一份完整快照。撤销旧授权或变更采集范围时，推进平台云账号凭据版本可立即隐藏旧快照，并屏蔽旧执行者发布。数据库保存绑定摘要，令牌保留在私有配置中。
+
+在工作负载抽屉可查看并手动刷新订阅状态。API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/workloads/status?account=…&region=…`，CLI 复用同一只读接口。
+
+```sh
+cloud-manager assets cluster-workload-status tenant-id project-id cls-example \
+  --account account-id --region ap-guangzhou
+```
+
+状态按数据库时间计算。`not_configured` 表示未登记订阅，`paused` 表示已停用，`pending` 表示等待当前快照关联的首次成功订阅，`observing` 表示有已提交且仍在新鲜度窗口内的观测。最近一轮失败或限流时返回 `retrying`，最近已提交轮次超过新鲜度窗口时返回 `stale`。窗口取订阅计划间隔的三倍与 900 秒的较大值。没有当前凭据代次下的快照时省略 `snapshot`，有效的空快照返回 `total: 0`。项目不可见的集群返回 404。
+
+`observed_at` 是快照内容的观测时刻。`watch_round_started_at` 是当前快照关联的最新已提交订阅轮次的起点。仅推进书签时，后者更新，内容的观测时刻和快照标识保持原值。报告包含计划最近结果和失败次数。暂停或退避时，仍可读取当前凭据代次下的完整快照。
 
 ##### 调整工作负载副本
 
@@ -867,6 +885,8 @@ cloud-manager operations scale-workload tenant-id project-id --idempotency-key s
 也可以从控制台的工作负载详情提交。Worker 在发送前核对云端 UID 与当前期望副本数，通过 `PUT /scale` 携带 UID 和当前 `resourceVersion` 写入。冲突返回失败，回执丢失进入只读观测。观察到同一 UID 的期望副本数达到目标后，同一事务更新库存、结束操作并生成终态事件。若出现其他期望值或目标重建，交由独立审批人核实证据后重启只读观测。前置条件、审批和只读恢复均通过现有操作接口完成。[Kubernetes Scale 前置条件](https://kubernetes.io/docs/reference/generated/kubectl/kubectl-commands.html#scale)
 
 成功表示观测到期望副本数已调整。Pod 就绪度继续由采集更新。HPA 或 GitOps 控制器后续变更会作为新的观测进入库存。
+
+扩缩容的发布用例须批准侧固定父集群、工作负载身份、厂商 API 版本和前后副本数。发布门禁核对一次派发及已确认的回读结论。见[Kubernetes 工作负载扩缩容发布证据](acceptance.md#kubernetes-工作负载扩缩容发布证据)。
 
 #### 公网 DNS 托管区与解析记录
 
@@ -1599,6 +1619,8 @@ cloud-manager assets export TENANT PROJECT --kind instance --account ACCOUNT > a
 账号路径下的 `GET /inventory-schedules` 返回分页计划，使用 `limit` 和 `after`。用 `POST /inventory-schedules` 登记，提交 `region`、`kind`、`interval_seconds`、`enabled`。用 `PATCH /inventory-schedules/{id}` 更新，提交 `interval_seconds`、`enabled` 和可选的 `run_now`，同时使用当前版本的强 `If-Match`。立即排队由已部署的控制器领取。计划变更记录进项目审计。
 
 应用 `0170_database_observation_schedules` 并升级 API 与控制器后，三家优先云的自有账号管理员可登记「数据库备份」和「数据库可恢复时间」。`kind` 分别为 `database-backups` 和 `database-restore-windows`。两者都需指定数据库所在地域和 `target_id`，实例须已盘点、在当前项目可见并支持对应厂商接口。控制器按同一账号的租约及限流预算运行，完整读取后将快照和计划结果一同提交。计划停用、凭据轮换或父实例观测变化会拒绝旧结果，限流和读失败保留上一份有效快照。专项计划不计入全量盘点新鲜度。
+
+三家优先云的自有账号管理员也可管理节点池、工作负载快照和工作负载持续订阅。三类计划均填写父集群所在地域及集群 ID。登记和启用会核对当前凭据代次下可见的父集群。集群移出项目后仍可停用原计划，继续启用须重新通过可见性检查。停用推进计划栅栏，已领取的旧任务无法发布结果。持续订阅的间隔字段用于新鲜度判断，成功后按订阅循环继续领取。私有采集配置和对应控制器由部署侧统一配置。
 
 ```sh
 cloud-manager cloud-accounts schedules TENANT PROJECT ACCOUNT

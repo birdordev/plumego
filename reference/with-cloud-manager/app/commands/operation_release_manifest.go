@@ -40,16 +40,17 @@ type operationReleasePolicy struct {
 }
 
 type operationReleaseCase struct {
-	Name               string `json:"name"`
-	Provider           string `json:"provider"`
-	Account            string `json:"account"`
-	Region             string `json:"region"`
-	Action             string `json:"action"`
-	ExpectedStatus     string `json:"expected_status"`
-	ProviderAPIVersion string `json:"provider_api_version,omitempty"`
-	ExpectNoDispatch   bool   `json:"expect_no_dispatch,omitempty"`
-	SourceAccount      string `json:"source_account,omitempty"`
-	SourceRegion       string `json:"source_region,omitempty"`
+	WorkloadScale      *releaseWorkloadScaleCase `json:"workload_scale,omitempty"`
+	Name               string                    `json:"name"`
+	Provider           string                    `json:"provider"`
+	Account            string                    `json:"account"`
+	Region             string                    `json:"region"`
+	Action             string                    `json:"action"`
+	ExpectedStatus     string                    `json:"expected_status"`
+	ProviderAPIVersion string                    `json:"provider_api_version,omitempty"`
+	ExpectNoDispatch   bool                      `json:"expect_no_dispatch,omitempty"`
+	SourceAccount      string                    `json:"source_account,omitempty"`
+	SourceRegion       string                    `json:"source_region,omitempty"`
 }
 
 func (c operationReleaseCase) scope() [4]string {
@@ -116,8 +117,8 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	}
 	names := make(map[string]bool, len(policy.Cases))
 	type versionedScope struct {
-		scope   [4]string
-		version string
+		scope                          [4]string
+		version, cluster, workloadKind string
 	}
 	scopes := make(map[versionedScope]bool)
 	for _, c := range policy.Cases {
@@ -127,16 +128,20 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			c.Account == "" || c.Region == "" || c.Action == "" ||
 			(c.ProviderAPIVersion != "" && !releaseIdentifier(c.ProviderAPIVersion)) ||
 			(c.ExpectedStatus != "succeeded" && c.ExpectedStatus != "failed" && c.ExpectedStatus != "needs_review") ||
-			(c.ExpectNoDispatch && (!policy.RequireWorkerRevision || c.ExpectedStatus != "failed")) || !validReleaseRolloutSource(policy, c) {
+			(c.ExpectNoDispatch && (!policy.RequireWorkerRevision || c.ExpectedStatus != "failed")) ||
+			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(c) {
 			return policy, nil, invalid
 		}
 		names[c.Name] = true
-		scope := versionedScope{c.scope(), c.ProviderAPIVersion}
+		scope := versionedScope{scope: c.scope(), version: c.ProviderAPIVersion}
+		if c.WorkloadScale != nil {
+			scope.cluster, scope.workloadKind = c.WorkloadScale.ClusterID, c.WorkloadScale.Kind
+		}
 		scopes[scope] = scopes[scope] || c.ExpectedStatus == "succeeded"
 	}
 	for _, positiveCase := range scopes {
 		if !positiveCase {
-			return policy, nil, errors.New("each release scope and approved provider API version requires a successful operation case")
+			return policy, nil, errors.New("each approved scope and provider API version requires a successful case, including each workload cluster and kind")
 		}
 	}
 	policy.From, policy.Until = policy.From.UTC(), policy.Until.UTC()
@@ -174,6 +179,9 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 		entry, found := result[c.Name]
 		if !found {
 			return nil, bundle, errors.New("operation release evidence does not cover every approved case")
+		}
+		if c.WorkloadScale != nil && entry.AssetID != c.WorkloadScale.ClusterID {
+			return nil, bundle, errors.New("operation release evidence does not match the approved workload cluster")
 		}
 		if entry.ProviderRequestID != "" {
 			receipt := [4]string{c.Provider, c.Account, c.Region, entry.ProviderRequestID}

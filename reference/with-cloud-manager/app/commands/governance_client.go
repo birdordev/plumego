@@ -41,6 +41,7 @@ const governanceUsage = `usage: cloud-manager governance COMMAND TENANT PROJECT
   database-protection [--provider PROVIDER] [--account ACCOUNT] [--region REGION] [--finding FINDING] [--window-seconds SECONDS] [--max-age-seconds SECONDS] [--after CURSOR] [--limit COUNT]
   bucket-protection [--provider PROVIDER] [--account ACCOUNT] [--location REGION] [--finding FINDING] [--window-seconds SECONDS] [--after CURSOR] [--limit LIMIT]
   inventory-sample {--expected-scopes COUNT|--scope-manifest < scopes.json} [--provider PROVIDER] [--account ACCOUNT] [--samples COUNT] [--interval DURATION] [--repeat-since TIME]
+  verify-cluster-workloads < workload-scope.json
   asset-capacity < workload.json
 ` + dispatchStatsUsage
 
@@ -158,6 +159,11 @@ func RunGovernanceClient(ctx context.Context, args []string, address, token stri
 		plan.Target = target.JoinPath("inventory-freshness")
 		plan.Target.RawQuery = options.query.Encode()
 		return runInventorySamples(ctx, plan, token, output, transport, options, scope)
+	case "verify-cluster-workloads":
+		if len(args) != 3 {
+			return usage
+		}
+		return runClusterWorkloadVerification(ctx, base, project, args[1], args[2], token, input, output, transport)
 	case "asset-capacity":
 		if len(args) != 3 {
 			return usage

@@ -251,6 +251,9 @@ func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operat
 		op.ImageCopyIntent.DestinationRegion != c.Region) {
 		return verified, "rollout_source_unverified"
 	}
+	if issue := releaseWorkloadIntentIssue(c, op); issue != "" {
+		return verified, issue
+	}
 	verified, issue := verifyReleaseOperationEvents(ctx, target.JoinPath("events"), policy, c, op, token, transport)
 	verified.operation = op
 	if issue == "" && policy.RequireRolloutCoverage {
@@ -289,6 +292,9 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 		if !page.HasMore {
 			if last.Status != op.Status || last.RecordedAt.Before(*op.UpdatedAt) {
 				return verified, unverified
+			}
+			if issue := releaseWorkloadDispatchIssue(c, op, dispatches); issue != "" {
+				return verified, issue
 			}
 			if issue := releaseWorkerRevisionIssue(policy, c, op, dispatches, dispatchRevision); issue != "" {
 				return verified, issue

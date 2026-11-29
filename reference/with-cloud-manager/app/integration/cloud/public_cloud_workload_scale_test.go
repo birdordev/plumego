@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -165,9 +166,43 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 		t.Fatalf("ambiguous submission was resent: %d writes", kube.writes.Load())
 	}
 	verifyConfirmedWorkloadScale(t, db, scope, actor, op.ID, snapshot.Snapshot)
+	assertWorkloadScaleRelease(t, db, httpAPI, app, cluster.vendor, actor, operationsPath+op.ID)
 	if err := dbutil.WithTransaction(ctx, db, nil, func(tx *sql.Tx) error { return late(ctx, tx) }); !errors.Is(err, inventory.ErrStale) {
 		t.Fatalf("older workload refresh overwrote confirmed scale: %v", err)
 	}
+}
+
+func assertWorkloadScaleRelease(t *testing.T, db *sql.DB, server *httptest.Server, app http.Handler, vendor, actor, path string) {
+	t.Helper()
+	ctx := t.Context()
+	var op operations.Operation
+	testsupport.DecodeProjectData(t, workloadScaleHTTP(t, app, http.MethodGet, path, actor, "", "", nil, http.StatusOK), &op)
+	if op.WorkloadScaleIntent == nil || op.OutcomeReason != "workload_scale_observed" {
+		t.Fatalf("workload operation did not expose its verified readback: %+v", op)
+	}
+	var until time.Time
+	if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&until); err != nil {
+		t.Fatal(err)
+	}
+	verify := func(approved operations.Operation, issue string) {
+		t.Helper()
+		args, evidence := operationReleaseFixture(t, server.URL, vendor, approved, op.CreatedAt, until, nil, false)
+		var output bytes.Buffer
+		err := commands.RunOperationsClient(ctx, args, server.URL, actor, bytes.NewReader(evidence), &output, server.Client().Transport)
+		var report struct {
+			Passed bool `json:"passed"`
+		}
+		wantPass := issue == ""
+		if json.Unmarshal(output.Bytes(), &report) != nil || (err == nil) != wantPass || report.Passed != wantPass ||
+			(!wantPass && !strings.Contains(output.String(), issue)) {
+			t.Fatalf("workload release wanted %q: %s %v", issue, output.String(), err)
+		}
+	}
+	verify(op, "")
+	intent := *op.WorkloadScaleIntent
+	intent.UID = "another-approved-uid"
+	op.WorkloadScaleIntent = &intent
+	verify(op, "workload_scale_intent_mismatch")
 }
 
 func assertActiveWorkloadScale(t *testing.T, db *sql.DB, app http.Handler, id string, cluster *clusterFixture, actor string, input operations.WorkloadScaleInput) {

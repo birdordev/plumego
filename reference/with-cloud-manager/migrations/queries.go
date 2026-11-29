@@ -76,3 +76,8 @@ func TagCompliance() string { return tagComplianceSQL }
 var tagPolicyAlertsSQL string
 
 func TagPolicyAlerts() string { return tagPolicyAlertsSQL }
+
+//go:embed sql/workload_watch_claim.sql
+var workloadWatchClaimSQL string
+
+func WorkloadWatchClaim() string { return workloadWatchClaimSQL }

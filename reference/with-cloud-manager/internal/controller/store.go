@@ -19,6 +19,8 @@ const AccountDispatchMigration = "0137_inventory_account_dispatch"
 const TenantDispatchMigration = "0138_inventory_tenant_dispatch"
 const BucketSettingScheduleMigration = "0145_bucket_setting_schedules"
 const DatabaseObservationScheduleMigration = "0170_database_observation_schedules"
+const WorkloadWatchDispatchMigration = "0225_workload_watch_account_dispatch"
+const WorkloadWatchAccountDueMigration = "0226_workload_watch_account_due"
 
 var ErrStale = errors.New("inventory schedule lease expired or was replaced")
 
@@ -86,7 +88,13 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, InventoryEventRefreshMigration)
+	if err := dbschema.Apply(ctx, db, InventoryEventRefreshMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, WorkloadWatchDispatchMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, WorkloadWatchAccountDueMigration)
 }
 
 const (
@@ -123,19 +131,17 @@ type Store struct {
 func NewStore(db *sql.DB) Store { return Store{db: db} }
 
 func (s Store) claim(ctx context.Context, lease time.Duration, pool schedulePool) (job, error) {
-	if pool == inventoryPool {
+	switch pool {
+	case inventoryPool:
 		return s.claimAccountSchedule(ctx, lease)
-	}
-	// Use a fixed condition so the database can use the partial index for subscribed tasks.
-	kindFilter := "s.kind='kubernetes-workload-watch'"
-	if pool == idleAnalysisPool {
-		kindFilter = "s.kind='instance-idle'"
+	case workloadWatchPool:
+		return s.claimWorkloadWatch(ctx, lease)
 	}
 	return scanLeasedSchedule(s.db.QueryRowContext(ctx, `WITH due AS (
 		SELECT s.schedule_id,a.provider,a.credential_ref,a.credential_revision
 		FROM cmp_inventory_schedules AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 		WHERE s.enabled AND s.next_at<=statement_timestamp() AND (s.lease_until IS NULL OR s.lease_until<=statement_timestamp())
-		  AND a.mode IN ('read_only','write_enabled') AND `+kindFilter+`
+		  AND a.mode IN ('read_only','write_enabled') AND s.kind='instance-idle'
 		ORDER BY s.next_at,s.schedule_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED
 	)
 	UPDATE cmp_inventory_schedules AS s

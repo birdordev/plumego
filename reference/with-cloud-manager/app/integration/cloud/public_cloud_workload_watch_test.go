@@ -128,9 +128,18 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	if err := scan(); err != nil {
 		t.Fatal(err)
 	}
+	probe := newWorkloadStatusProbe(t, db, cluster, actor)
+	initialStatus := probe.read(t, "project", "", http.StatusOK)
+	if initialStatus.State != "not_configured" || initialStatus.Snapshot != nil || initialStatus.Watch != nil {
+		t.Fatalf("unexpected status before the first snapshot: %+v", initialStatus)
+	}
+	probe.read(t, "project", "&offset=1", http.StatusBadRequest)
+	probe.read(t, "other", "", http.StatusNotFound)
+	f.mode.Store(workloadEmpty)
 	if err := refresh(); err != nil {
 		t.Fatal(err)
 	}
+	f.mode.Store(workloadHealthy)
 
 	var plan int64
 	if err := db.QueryRowContext(ctx, `INSERT INTO cmp_inventory_schedules
@@ -141,6 +150,11 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	}
 	if !cloudmanager.ValidCommand([]string{"workload-controller"}) {
 		t.Fatal("workload controller command is unavailable")
+	}
+	pending := probe.read(t, "project", "", http.StatusOK)
+	if pending.State != "pending" || pending.Snapshot == nil || pending.Snapshot.Total != 0 ||
+		pending.Snapshot.WatchRoundStartedAt != nil || pending.Watch == nil || !pending.Watch.Enabled {
+		t.Fatalf("full list was reported as a verified watch: %+v", pending)
 	}
 	profiles := map[string]string{workloadRef: profile}
 	manifest := filepath.Join(t.TempDir(), "controller.json")
@@ -172,7 +186,19 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	if err != nil || len(first.Workloads) != 1 || first.Workloads[0].Ready == nil || *first.Workloads[0].Ready != 2 {
 		t.Fatalf("watch projection missing: %+v err=%v", first, err)
 	}
+	observing := probe.read(t, "project", "", http.StatusOK)
+	if observing.State != "observing" || observing.Snapshot == nil || observing.Snapshot.ID != first.Snapshot ||
+		observing.Snapshot.WatchRoundStartedAt == nil || observing.Watch == nil || observing.Watch.LastOutcome != "success" {
+		t.Fatalf("published watch has no verified status: %+v", observing)
+	}
 	run(watchRound{expected: "5", next: "6"})
+	verified := probe.read(t, "project", "", http.StatusOK)
+	if verified.State != "observing" || verified.Snapshot == nil || verified.Snapshot.ID != observing.Snapshot.ID ||
+		!verified.Snapshot.ObservedAt.Equal(observing.Snapshot.ObservedAt) || verified.Snapshot.WatchRoundStartedAt == nil ||
+		!verified.Snapshot.WatchRoundStartedAt.After(*observing.Snapshot.WatchRoundStartedAt) {
+		t.Fatalf("bookmark did not advance watch verification independently of content: %+v", verified)
+	}
+	probe.checkCLI(t, first.Snapshot)
 	query.Snapshot, query.Offset = first.Snapshot, first.NextOffset
 	second, err := store.ReadClusterWorkloads(ctx, actor, query)
 	if err != nil || second.Snapshot != first.Snapshot || !second.ObservedAt.Equal(first.ObservedAt) ||
@@ -193,12 +219,33 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	}
 	run(watchRound{expected: "8", throttle: true})
 	checkStoredWorkloadCheckpoint(t, db, plan, "8", true)
+	retrying := probe.read(t, "project", "", http.StatusOK)
+	if retrying.State != "retrying" || retrying.Watch == nil || retrying.Watch.LastOutcome != "throttled" || retrying.Snapshot == nil {
+		t.Fatalf("backoff did not retain the verified snapshot: %+v", retrying)
+	}
 	run(watchRound{expected: "8", next: "9", brokenGzip: true})
 	query.Offset = 0
 	untouched, err := store.ReadClusterWorkloads(ctx, actor, query)
 	if err != nil || untouched.Snapshot != first.Snapshot || !untouched.ObservedAt.Equal(first.ObservedAt) ||
 		len(untouched.Workloads) != 1 || untouched.Workloads[0].Ready == nil || *untouched.Workloads[0].Ready != 2 {
 		t.Fatalf("truncated gzip changed last published workload snapshot: %+v err=%v", untouched, err)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE cmp_cluster_workloads SET refresh_started_at=clock_timestamp()-interval '16 minutes'"); err != nil {
+		t.Fatal(err)
+	}
+	staleStatus := probe.read(t, "project", "", http.StatusOK)
+	if staleStatus.State != "stale" || staleStatus.Snapshot == nil || staleStatus.Snapshot.ID != first.Snapshot {
+		t.Fatalf("staleness lost the last complete snapshot: %+v", staleStatus)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE cmp_inventory_schedules SET enabled=false WHERE schedule_id=$1", plan); err != nil {
+		t.Fatal(err)
+	}
+	paused := probe.read(t, "project", "", http.StatusOK)
+	if paused.State != "paused" || paused.Watch == nil || paused.Watch.Enabled {
+		t.Fatalf("paused watch did not override stale status: %+v", paused)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE cmp_inventory_schedules SET enabled=true WHERE schedule_id=$1", plan); err != nil {
+		t.Fatal(err)
 	}
 
 	before = f.lists.Load()
@@ -296,6 +343,7 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	if _, err := store.ReadClusterWorkloads(ctx, actor, query); !errors.Is(err, inventory.ErrClusterWorkloadsNotFound) {
 		t.Fatalf("previous credential generation remained visible: %v", err)
 	}
+	probe.read(t, "project", "", http.StatusNotFound)
 }
 
 func writeTruncatedWatch(t *testing.T, w http.ResponseWriter, version string) {

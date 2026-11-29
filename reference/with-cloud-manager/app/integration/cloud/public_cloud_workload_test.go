@@ -1,7 +1,9 @@
 package cloudtest
 
 import (
+	"bytes"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,8 @@ import (
 	"time"
 
 	cloudmanager "with-cloud-manager/app"
+	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/app/services/cloud"
@@ -99,6 +103,7 @@ func testClusterWorkloads(t *testing.T, cluster *clusterFixture) {
 	if len(second.Workloads) != 1 || second.Workloads[0].Name != "payments" || second.NextOffset != 0 {
 		t.Fatalf("second workload page has wrong shape: %+v", second)
 	}
+	checkClusterWorkloadVerification(t, app, cluster, actor, first)
 	var persisted string
 	if err := db.QueryRowContext(ctx, "SELECT workloads::text FROM cmp_cluster_workloads").Scan(&persisted); err != nil {
 		t.Fatal(err)
@@ -150,6 +155,48 @@ func testClusterWorkloads(t *testing.T, cluster *clusterFixture) {
 	before := f.calls.Load()
 	if err := refresh(); !provider.IsFailure(err, provider.Unauthorized) || before != f.calls.Load() {
 		t.Fatalf("previous-generation Kubernetes credential was used: %v", err)
+	}
+}
+
+func checkClusterWorkloadVerification(t *testing.T, app http.Handler, cluster *clusterFixture, actor string, first inventory.ClusterWorkloadsPage) {
+	t.Helper()
+	server := httptest.NewTLSServer(app)
+	t.Cleanup(server.Close)
+	expected := []provider.ClusterWorkload{
+		{Namespace: "allowed", Kind: "Deployment", Name: "billing", UID: "uid-billing"},
+		{Namespace: "allowed", Kind: "Deployment", Name: "payments", UID: "uid-payments"},
+	}
+	verify := func(project string) (string, error) {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{"version": 1, "tenant": "tenant", "project": project,
+			"account": cluster.vendor, "region": cluster.region, "cluster": cluster.id,
+			"observed_since": first.ObservedAt, "expected_workloads": expected})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var output bytes.Buffer
+		err = commands.RunGovernanceClient(t.Context(), []string{"verify-cluster-workloads", "tenant", project},
+			server.URL, actor, bytes.NewReader(raw), &output, server.Client().Transport)
+		return output.String(), err
+	}
+	output, err := verify("project")
+	var report struct {
+		Snapshot string `json:"snapshot"`
+		Passed   bool   `json:"threshold_met"`
+	}
+	if err != nil || json.Unmarshal([]byte(output), &report) != nil || !report.Passed || report.Snapshot != first.Snapshot ||
+		strings.Contains(output, workloadBearer) || strings.Contains(output, workloadValue) {
+		t.Fatalf("CLI did not verify the project workload snapshot: %s %v", output, err)
+	}
+	output, err = verify("other")
+	var status *projecthttp.StatusError
+	if output != "" || !errors.As(err, &status) || status.Status != http.StatusNotFound {
+		t.Fatalf("cross-project workload verification returned %q %v", output, err)
+	}
+	expected[1].UID = "wrong-generation-uid"
+	output, err = verify("project")
+	if err == nil || !strings.Contains(output, `"issues":["workload_set_mismatch"]`) || strings.Contains(output, "wrong-generation-uid") {
+		t.Fatalf("different Kubernetes UID matched: %s %v", output, err)
 	}
 }
 

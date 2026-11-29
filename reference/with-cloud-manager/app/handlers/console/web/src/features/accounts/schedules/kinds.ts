@@ -9,18 +9,31 @@ const databaseObservationKinds: Record<string, string> = {
   'database-restore-windows': translate('ui.database_recovery_time'),
 }
 
+const clusterObservationKinds: Record<string, string> = {
+  'kubernetes-node-pools': translate('ui.cluster_schedule_node_pools'),
+  'kubernetes-workloads': translate('ui.cluster_schedule_workload_snapshot'),
+  'kubernetes-workload-watch': translate('ui.cluster_schedule_workload_watch'),
+}
+
 export const scheduleKinds = [
   'region', 'zone', 'instance', 'volume', 'snapshot', 'network', 'subnet', 'image', 'security-group', 'security-group-rule',
   'elastic-ip', 'load-balancer', 'dns-zone', 'object-bucket', ...Object.keys(bucketSettingKinds),
-  'database-instance', ...Object.keys(databaseObservationKinds), 'cache-instance', 'kubernetes-cluster',
+  'database-instance', ...Object.keys(databaseObservationKinds), 'cache-instance', 'kubernetes-cluster', ...Object.keys(clusterObservationKinds),
 ]
 
 export function scheduleKindLabel(kind: string) {
-  return bucketSettingKinds[kind] ?? databaseObservationKinds[kind] ?? kind
+  return bucketSettingKinds[kind] ?? databaseObservationKinds[kind] ?? clusterObservationKinds[kind] ?? kind
 }
 
-export function needsDatabaseTarget(kind: string) {
-  return Object.hasOwn(databaseObservationKinds, kind)
+export function scheduleTargetLabel(kind: string) {
+  if (Object.hasOwn(databaseObservationKinds, kind)) return translate('ui.database_instance_id')
+  if (Object.hasOwn(clusterObservationKinds, kind)) return translate('ui.cluster_schedule_target_id')
+}
+
+export function scheduleIntervalLabel(kind: string) {
+  return kind === 'kubernetes-workload-watch'
+    ? translate('ui.cluster_schedule_freshness_seconds')
+    : translate('ui.inventory_interval_seconds')
 }
 
 export function hasGlobalScheduleScope(kind: string) {

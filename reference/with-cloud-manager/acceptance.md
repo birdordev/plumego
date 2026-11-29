@@ -8,6 +8,9 @@
 | VMware vSphere | 核对 vCenter UUID、证书和数据中心范围，逐类验证数据中心、VM、模板、网络及项目拓扑。验证会话清理、后页失败、跨进程续跑、凭据轮换、权限收缩与写入拒绝。真实站点另验收权限层级、版本、容量和会话限额。 |
 | 三云 Kubernetes 工作负载订阅 | TLS 夹具验证未压缩流重置后的续订、410 和流内 `500 InternalError` 后仅重读出错的集合、gzip 尾部截断或损坏拒绝及事件上限后的字节预算。PostgreSQL 验证 gzip 损坏时保持原公开快照、分页和持久检查点，下一轮从原版本续订。替换为只有 Watch 权限的令牌时，三云控制器申请完整列表并在被拒后保留旧快照和书签。授权 List 后重建全部集合并发布新快照。云账号凭据换代时，旧执行者的发布失败且旧快照被隐藏。等待计划行锁和工作负载快照行锁时，验证租约到期会一并回滚计划状态、公开快照和书签，接管后从上次已提交书签继续。 |
 | Kubernetes API Server 本机协议验收 | 本机 Kubernetes v1.36.0 和 etcd 3.6.4 验证锚点命名空间、允许范围外读取被拒、101 个 Deployment 分页、Watch 增量、只允许 Watch 的新令牌被拒及补齐 List 后恢复。关闭 Watch 缓存后，在独立 etcd 上压缩历史，分别验证流内 410 和压缩边界的流内 500 均可重读并续订。TKE、ACK、CCE 的目标环境版本与权限组合按各自的沙箱证据验收。 |
+| Kubernetes 订阅账号隔离 | PostgreSQL 验证同一账号在不同地域的订阅共享两份有效租约，其他账号及其他租户的同名账号仍可领取，普通盘点可并行领取。覆盖十二个领取者竞争、到期接管推进栅栏、迟到释放无法清除新租约及队首行被锁时跳到其他账号。 |
+| 三云 Kubernetes 计划管理 | PostgreSQL 与厂商及 Kubernetes TLS 夹具覆盖节点池和工作负载快照登记、CLI 登记订阅、账号计划列表、重复计划、地域和项目错配拒绝、版本化暂停与恢复。确认暂停撤销旧租约、恢复后写入新检查点，以及集群移出项目后拒绝再启用。 |
+| 三云 Kubernetes 订阅状态 | PostgreSQL 与厂商及 Kubernetes TLS 夹具验证未配置、待首次订阅、空快照、观测有效、退避、过期和暂停。仅推进书签时，状态 API 的轮次时间更新且内容时间保持原值。CLI 读取同一快照状态，并核对跨项目和旧凭据代次拒绝。 |
 | 持久盘点 | 真实 PostgreSQL 验证分页断电、同作用域并发扫描和重领。失败、权限收缩和迟到回包产生零误移除。重复扫描后资产唯一。 |
 | 盘点租约锁等待 | PostgreSQL 让已返回的末页等待范围锁、计划锁或资产锁，分别使手动扫描租约和定时计划租约在等待期间过期。验证整页回滚，原资产名称、缺失标记、分页游标和完整扫描时间保持原值。 |
 | 盘点缺失并发确认 | PostgreSQL 持有范围锁并提交一次恢复或移除，另一笔点查等待该锁。验证迟到的缺失结果无法再次移除已恢复资产，迟到的存在结果无法撤销已提交的移除。 |
@@ -481,6 +484,33 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
   ./app/integration/cloud -run '^TestAcceptancePriorityCloudWorkerRevision$' -v
 ```
 
+#### Kubernetes 工作负载扩缩容发布证据
+
+`scale-workload` 用例须在批准策略中指定实际的 `provider_api_version`，并填写 `workload_scale`。以下示例批准在某个集群中将指定 Deployment 从 0 调整为 4。每个已批准的厂商、账号、地域、版本、父集群和工作负载类型组合都须有通过门禁的成功用例。
+
+```json
+{
+  "name":"payments-scale",
+  "provider":"tencent-cvm",
+  "account":"tencent-lab",
+  "region":"ap-guangzhou",
+  "action":"scale-workload",
+  "expected_status":"succeeded",
+  "provider_api_version":"v1.36.0",
+  "workload_scale":{
+    "cluster_id":"cls-example",
+    "namespace":"checkout",
+    "kind":"Deployment",
+    "name":"payments",
+    "uid":"fixture-approved-uid",
+    "current_replicas":0,
+    "replicas":4
+  }
+}
+```
+
+在签名证据中将 `asset_id` 填为父集群 ID。门禁从项目操作详情核对父集群、工作负载 UID、命名空间、类型、名称及两个副本数。成功用例须记录一次派发和 `workload_scale_observed` 回读结论。报告会定位 `workload_scale_intent_mismatch`、`workload_scale_dispatch_unverified` 或 `workload_scale_readback_unverified`。归档中仍须保留独立的厂商原始结果、API 版本及回退证据供审阅人签验。
+
 #### 核对当前三云放量范围
 
 `require_rollout_coverage` 与 `require_api_revision` 一起启用。`verify-release` 使用同一只读项目凭据，读取 `/v1/tenants/{tenant}/projects/{project}/operation-rollout`。快照覆盖腾讯云、阿里云和华为云当前启写的项目自有账号及可写共享账号，采用数据库时间。项目上限为 128 个账号、4,096 条规则。超出时 API 返回 422，核验失败。
@@ -676,6 +706,45 @@ cloud-manager governance inventory-dispatch-stats \
 命令离线读取日志，无须数据库连接、API 地址或令牌。窗口按数据库 `claimed_at` 取左闭右开区间，按 `(schedule_id, fence)` 去重。报告包含输入 SHA-256、重复数，以及按厂商、租户和租户／厂商组合汇总的领取数、最近秩 p50、p95 和最大等待毫秒。`--expect` 可重复，声明应有领取的组合。`--max-p95-ms` 可选，按每个有领取的组合检查。窗口没有领取、预期组合缺失或 p95 超限时会输出 `threshold_met: false` 并以非零状态退出。日志损坏、领取内容冲突或窗口超过 25 万条唯一领取时退出并省略报告。
 
 归档原始日志、窗口参数和报告。按厂商退避发生的时段重跑同一命令。使用盘点采样和调度积压核对仍未领取的到期范围，并用各副本采集状态核对退出、重启和丢失区间。领取统计只覆盖成功采集的领取事件。
+
+### Kubernetes 订阅领取基准
+
+将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向隔离的 PostgreSQL 测试库后，运行以下基准。夹具包含 100 个账号，一个账号有 50,000 条到期计划。分别验证该账号可领取和两份租约已满时，候选 SQL 均选中预期计划。基准测量本机数据库往返及候选查询的时间。
+
+```sh
+go -C reference/with-cloud-manager test ./internal/controller \
+  -run '^$' -bench '^BenchmarkWorkloadWatchCandidate$' -benchtime=2s
+```
+
+在本机 PostgreSQL 17 对相同数据各执行七次 `EXPLAIN ANALYZE`。账号租约已满时，候选 SQL 中位执行时间由 52.864 ms 降至 0.685 ms。队首可领取时，由 0.152 ms 增至 0.288 ms。现场验收另行记录多副本完整领取、排队和云端响应时延。
+
+### 目标环境 Kubernetes 工作负载验收
+
+为 TKE、ACK、CCE 的每个待验收账号、地域和集群保存各自的批准清单。使用负责验收的独立只读途径记录批准命名空间内的全部工作负载身份。清单绑定租户、项目、账号、地域、集群和最早可接受的内容观测时刻。验收空快照时显式填写 `[]`。
+
+```json
+{
+  "version": 1,
+  "tenant": "lab",
+  "project": "compute",
+  "account": "tencent-lab",
+  "region": "ap-guangzhou",
+  "cluster": "cls-example",
+  "observed_since": "2026-11-28T08:00:00Z",
+  "expected_workloads": [
+    {"namespace":"approved","kind":"Deployment","name":"billing","uid":"2f505afd-940c-4e20-bd04-aa048665d329"}
+  ]
+}
+```
+
+```sh
+cloud-manager governance verify-cluster-workloads lab compute \
+  < workload-scope.json > workload-verification.json
+```
+
+命令通过 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN` 中的项目只读凭据访问现有工作负载接口，最多读取 5,000 条记录。所有页须匹配首个快照标识、观测时刻及总数。完整读取后按命名空间、类型、名称和 UID 核对精确集合，忽略清单的条目顺序。报告记录 API 地址、作用域、时间门槛、快照标识、条数及去除首尾空白后的清单 SHA-256。缺少或额外的工作负载、同名资源换 UID、观测时间早于门槛均使 `threshold_met` 为 `false` 并返回非零。报告省略工作负载明细和凭据。访问被拒或分页时快照换代，命令会输出对应的 HTTP 状态错误并以非零退出。快照换代后重新运行整条命令。
+
+归档批准清单、报告、部署提交、厂商及 Kubernetes 版本、授权范围和现场原始结果。分别核对基线、限制范围的替代令牌、断流或历史过期后的恢复。验证旧快照保留时比较快照标识。验证恢复后的新内容时更新清单和时间门槛，并从当前快照读取。对有独立项目读取权限但看不到目标集群的项目，使用该项目和对应清单验证 404。采集端的故障类型、重读集合以及其他站点是否正常由现场控制器日志和观测记录核对。
 
 ### 目标环境资产查询验收
 

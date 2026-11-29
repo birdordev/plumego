@@ -42,6 +42,7 @@ const (
 	workloadExpired
 	workloadChanged
 	workloadThrottled
+	workloadEmpty
 )
 
 func (f *workloadFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -80,7 +81,7 @@ func (f *workloadFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Req
 	}
 	meta := map[string]string{"resourceVersion": versionID}
 	items := []any{}
-	if kind == "Deployment" {
+	if kind == "Deployment" && mode != workloadEmpty {
 		cursor := r.URL.Query().Get("continue")
 		name := "billing"
 		switch cursor {

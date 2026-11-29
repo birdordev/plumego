@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"time"
 
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -46,6 +47,28 @@ const selectCluster = ` FROM cmp_inventory_objects AS o
 func validClusterScope(tenant, account, region, id string) bool {
 	return validConfigurationQueryValue(tenant, 256) && validConfigurationQueryValue(account, 256) &&
 		validConfigurationQueryValue(region, 128) && validConfigurationQueryValue(id, 128)
+}
+
+// CheckClusterObservationTarget verifies the parent cluster belongs to the account and region,
+// and remains inside the project's existing inventory authorization.
+func CheckClusterObservationTarget(ctx context.Context, tx *sql.Tx, project identity.Scope, account, region, id string) error {
+	if !validClusterScope(project.Tenant, account, region, id) || !validConfigurationQueryValue(project.Project, 256) {
+		return identity.ErrAccountInvalid
+	}
+	var found bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1
+		FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
+		JOIN cmp_inventory_objects AS o USING (scope_id)`+directInventoryOwnershipJoins+`
+		WHERE s.tenant_id=$1 AND a.project_id=$2 AND (s.account_id,s.region,o.external_id)=($3,$4,$5)
+		  AND `+currentCluster+" AND "+directAssetVisibility+")",
+		project.Tenant, project.Project, account, region, id).Scan(&found)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return identity.ErrForbidden
+	}
+	return nil
 }
 
 type clusterParent struct {

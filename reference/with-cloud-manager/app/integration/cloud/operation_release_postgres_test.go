@@ -118,12 +118,15 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 		}
 		return data
 	}
+	approvedCase := map[string]any{"name": "start", "provider": providerName, "account": op.Account, "region": op.Region,
+		"action": op.Action, "expected_status": op.Status, "provider_api_version": providerAPIVersion}
+	if intent := op.WorkloadScaleIntent; intent != nil {
+		approvedCase["workload_scale"] = map[string]any{"cluster_id": op.AssetID, "uid": intent.UID, "namespace": intent.Namespace,
+			"kind": intent.Kind, "name": intent.Name, "current_replicas": intent.Current, "replicas": intent.Desired}
+	}
 	approved := map[string]any{"version": 1, "revision": strings.Repeat("a", 40), "environment": "tls-fixture",
 		"tenant": "tenant", "project": "project", "api_base": base, "reviewer_public_key": hex.EncodeToString(public),
-		"from": from.UTC(), "until": until.UTC(), "cases": []map[string]string{
-			{"name": "start", "provider": providerName, "account": op.Account, "region": op.Region, "action": op.Action,
-				"expected_status": op.Status, "provider_api_version": providerAPIVersion},
-		}}
+		"from": from.UTC(), "until": until.UTC(), "cases": []map[string]any{approvedCase}}
 	if requireRollout {
 		approved["require_api_revision"], approved["require_rollout_coverage"] = true, true
 	}
