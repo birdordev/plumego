@@ -16,18 +16,19 @@ import (
 )
 
 const BillingPullProfiles = "CLOUD_MANAGER_BILLING_PULL_PROFILES"
-const billingPullUsage = "usage: cloud-manager billing-pull-controller | billing-pull TENANT PROJECT ACCOUNT PERIOD SOURCE | billing-pull-status TENANT PROJECT ACCOUNT PERIOD SOURCE | billing-pull-source TENANT PROJECT ACCOUNT PERIOD SOURCE SHA256 OBJECT_NUMBER | billing-pull-replay TENANT PROJECT ACCOUNT PERIOD SOURCE SHA256"
+const billingPullUsage = "usage: cloud-manager billing-pull-controller | billing-pull TENANT PROJECT ACCOUNT PERIOD SOURCE | billing-pull-status TENANT PROJECT ACCOUNT PERIOD SOURCE | billing-pull-source TENANT PROJECT ACCOUNT PERIOD SOURCE SHA256 OBJECT_NUMBER | billing-pull-{replay,evidence} TENANT PROJECT ACCOUNT PERIOD SOURCE SHA256"
 
 func RunBillingPull(ctx context.Context, db *sql.DB, args []string, path string, output io.Writer, transport http.RoundTripper) error {
 	store := billing.NewStore(db)
-	if args[0] == "billing-pull-controller" || args[0] == "billing-pull" {
+	switch args[0] {
+	case "billing-pull-controller", "billing-pull", "billing-pull-replay", "billing-pull-evidence":
 		check, cancel := context.WithTimeout(ctx, time.Second)
 		var ready bool
-		err := db.QueryRowContext(check, "SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($1,$2)",
-			billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration).Scan(&ready)
+		err := db.QueryRowContext(check, "SELECT count(*)=3 FROM cmp_migrations WHERE version IN ($1,$2,$3)",
+			billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, billing.PullCompletionMigration).Scan(&ready)
 		cancel()
 		if err != nil || !ready {
-			return errors.New("billing read budget schema is unavailable; run cloud-manager migrate")
+			return errors.New("billing pull schema is unavailable; run cloud-manager migrate")
 		}
 	}
 	if args[0] == "billing-pull-controller" {
@@ -58,6 +59,12 @@ func RunBillingPull(ctx context.Context, db *sql.DB, args []string, path string,
 			return billingStorageError(err)
 		}
 		return json.NewEncoder(output).Encode(report)
+	case "billing-pull-evidence":
+		evidence, err := store.VerifyPulledExportEvidence(ctx, key, args[6])
+		if err != nil {
+			return billingStorageError(err)
+		}
+		return json.NewEncoder(output).Encode(evidence)
 	case "billing-pull-source":
 		number, err := strconv.Atoi(args[7])
 		if err != nil || strconv.Itoa(number) != args[7] {

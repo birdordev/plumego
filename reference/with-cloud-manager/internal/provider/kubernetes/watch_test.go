@@ -2,9 +2,11 @@ package kubernetes
 
 import (
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -157,6 +159,97 @@ func TestWatchResumesAndRelistsExpiredCollections(t *testing.T) {
 	f.phase.Store(4)
 	if got, err := client.ObserveWorkloads(t.Context(), base); got.Items != nil || !provider.IsFailure(err, provider.InvalidResponse) {
 		t.Fatalf("cross-namespace watch event accepted: %+v, error=%v", got, err)
+	}
+}
+
+func TestWatchResumesAfterHTTP2StreamReset(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		progress bool
+	}{{name: "after-complete-event", progress: true}, {name: "before-first-event"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := workloadSource{"work", workloadCollections[0]}
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.ProtoMajor != 2 || r.URL.Path != source.path() {
+					t.Errorf("unexpected watch protocol or path: %s %s", r.Proto, r.URL.Path)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				switch rv := r.URL.Query().Get("resourceVersion"); rv {
+				case "1":
+					if tc.progress {
+						writeWatchFixture(t, w, map[string]any{"type": "ADDED",
+							"object": watchFixtureObject("committed", "uid-committed", "2", "work")})
+					}
+					if err := http.NewResponseController(w).Flush(); err != nil {
+						t.Error(err)
+					}
+					panic(http.ErrAbortHandler)
+				case "2":
+					writeWatchFixture(t, w, map[string]any{"type": "BOOKMARK",
+						"object": map[string]any{"metadata": map[string]string{"resourceVersion": "3"}}})
+				default:
+					t.Errorf("unexpected resource version: %q", rv)
+				}
+			}))
+			server.EnableHTTP2 = true
+			server.StartTLS()
+			t.Cleanup(server.Close)
+			cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+			client, err := NewClient(Config{Endpoint: server.URL, CA: string(cert), Token: testToken,
+				IdentityNamespace: "anchor", IdentityUID: "anchor-fixture-uid", Namespaces: []string{"work"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(client.CloseIdleConnections)
+
+			result, err := client.watch(t.Context(), source, collectionSnapshot{version: "1"}, nil)
+			if !tc.progress {
+				if !provider.IsFailure(err, provider.Transient) || result.version != "" {
+					t.Fatalf("reset before a complete event returned version %q and error %v", result.version, err)
+				}
+				return
+			}
+			if err != nil || result.version != "2" || len(result.items) != 1 || result.items[0].Name != "committed" {
+				t.Fatalf("reset discarded completed event: %+v %v", result, err)
+			}
+			resumed, err := client.watch(t.Context(), source, result, nil)
+			if err != nil || resumed.version != "3" || len(resumed.items) != 1 || resumed.items[0].Name != result.items[0].Name {
+				t.Fatalf("could not resume from checkpoint: %+v %v", resumed, err)
+			}
+		})
+	}
+}
+
+func TestWatchRejectsMalformedOrOverBudgetSuffix(t *testing.T) {
+	for _, tc := range []struct {
+		name, suffix string
+		bytes        int64
+	}{
+		{name: "malformed", suffix: "{bad}"},
+		{name: "per-stream-limit", suffix: `{"type":"` + strings.Repeat("x", maxPageBytes)},
+		{name: "shared-byte-limit", suffix: `{"type":"` + strings.Repeat("x", 500), bytes: 256},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := fixtureConfig(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				writeWatchFixture(t, w, map[string]any{"type": "BOOKMARK",
+					"object": map[string]any{"metadata": map[string]string{"resourceVersion": "2"}}})
+				_, _ = fmt.Fprint(w, tc.suffix)
+			}))
+			client, err := NewClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(client.CloseIdleConnections)
+			budget := newObservationBudget()
+			if tc.bytes != 0 {
+				budget.bytes.Store(tc.bytes)
+			}
+			result, err := client.watch(t.Context(), workloadSource{"work", workloadCollections[0]}, collectionSnapshot{version: "1"}, budget)
+			if !provider.IsFailure(err, provider.InvalidResponse) || result.version != "" {
+				t.Fatalf("invalid suffix advanced checkpoint to %q: %v", result.version, err)
+			}
+		})
 	}
 }
 

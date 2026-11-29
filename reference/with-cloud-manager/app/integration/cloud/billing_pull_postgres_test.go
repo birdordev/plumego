@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha1"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -28,6 +29,7 @@ import (
 	billingservice "with-cloud-manager/app/services/billing"
 	"with-cloud-manager/internal/billing"
 	"with-cloud-manager/internal/dbtest"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/publiccloud"
 )
@@ -265,16 +267,45 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 			if err != nil || !report.Current || report.Totals[0].Billed == "0.100000000000" {
 				t.Fatalf("current report incorrect after replay: %+v %v", report, err)
 			}
+			evidenceArgs := []string{"billing-pull-evidence", scope.Tenant, scope.Project, scope.Account, scope.Period, scope.Source, first.Observation}
+			if !cloudmanager.ValidCommand(evidenceArgs) || cloudmanager.ValidCommand(evidenceArgs[:6]) {
+				t.Fatal("archive evidence command has the wrong argument contract")
+			}
+			out.Reset()
+			if err := billingservice.RunBillingPull(ctx, db, evidenceArgs, "", &out, nil); err != nil {
+				t.Fatal(err)
+			}
+			var evidence billing.PullArchiveEvidence
+			if err := json.Unmarshal(out.Bytes(), &evidence); err != nil {
+				t.Fatal(err)
+			}
+			expected := billing.PullArchiveObject{Number: 1, Format: test.format, Bytes: len(baseline), SHA256: fmt.Sprintf("%x", sha256.Sum256(baseline))}
+			if evidence.Version != 1 || evidence.ObservationSHA256 != first.Observation || evidence.Tenant != scope.Tenant ||
+				evidence.Project != scope.Project || evidence.Report.Provider != test.vendor || evidence.Report.Revision != 1 ||
+				evidence.Report.Current || len(evidence.Objects) != 1 || evidence.Objects[0] != expected ||
+				strings.Contains(out.String(), fixtureLaunchSecret) || strings.Contains(out.String(), key) {
+				t.Fatalf("historical export evidence did not match the original: %+v", evidence)
+			}
 			scope.Project = "shared"
 			if _, err := ledger.PulledObject(ctx, scope, first.Observation, 1); err == nil {
 				t.Fatal("archive exposed to a different project")
 			}
+			out.Reset()
+			evidenceArgs[2] = scope.Project
+			if err := billingservice.RunBillingPull(ctx, db, evidenceArgs, "", &out, nil); !errors.Is(err, identity.ErrForbidden) || out.Len() != 0 {
+				t.Fatalf("another project received archive evidence: %v", err)
+			}
 			scope.Project = "finance"
+			evidenceArgs[2] = scope.Project
 			if _, err := db.ExecContext(ctx, "UPDATE cmp_billing_pull_objects SET raw=decode('00','hex') WHERE observation=$1", first.Observation); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := ledger.VerifyPulledExport(ctx, scope, first.Observation); !errors.Is(err, billing.ErrCorrupt) {
 				t.Fatalf("damaged vendor archive passed replay: %v", err)
+			}
+			out.Reset()
+			if err := billingservice.RunBillingPull(ctx, db, evidenceArgs, "", &out, nil); !errors.Is(err, billing.ErrCorrupt) || out.Len() != 0 {
+				t.Fatalf("damaged vendor archive emitted evidence: %v", err)
 			}
 		})
 	}

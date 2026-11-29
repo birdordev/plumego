@@ -19,7 +19,8 @@ import (
 const OperationBatchesRoute = "/v1/tenants/:tenant/projects/:project/operation-batches"
 const BatchBodyLimit = 32 << 10
 
-func OperationBatchHandler(store operations.Store, logger plumelog.StructuredLogger, preview bool) http.Handler {
+func OperationBatchHandler(store operations.Store, receipts ReceiptWriter, preview bool) http.Handler {
+	logger := receipts.logger
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, authenticated := transport.RequestCredential(r)
@@ -51,6 +52,9 @@ func OperationBatchHandler(store operations.Store, logger plumelog.StructuredLog
 			return
 		}
 		receipt, err := store.SubmitBatch(ctx, token, scope, keys[0], input)
+		if err == nil {
+			err = receipts.setReceiptHeaders(ctx, w.Header(), scope, receipt.ID, receipt.Operations)
+		}
 		if err == nil {
 			w.Header().Set("Location", "/v1/tenants/"+url.PathEscape(scope.Tenant)+"/projects/"+url.PathEscape(scope.Project)+"/operation-batches/"+receipt.ID)
 		}

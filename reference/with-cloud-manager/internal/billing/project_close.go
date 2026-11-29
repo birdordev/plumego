@@ -25,11 +25,12 @@ type ProjectCloseManifest struct {
 }
 
 type ProjectCloseAccount struct {
-	Account      string         `json:"account"`
-	Provider     string         `json:"provider"`
-	Revision     int64          `json:"revision,string"`
-	ReportSHA256 string         `json:"report_sha256"`
-	Totals       []CloseControl `json:"totals"`
+	Account      string             `json:"account"`
+	Provider     string             `json:"provider"`
+	Revision     int64              `json:"revision,string"`
+	ReportSHA256 string             `json:"report_sha256"`
+	PullEvidence *ClosePullEvidence `json:"pull_evidence,omitempty"`
+	Totals       []CloseControl     `json:"totals"`
 }
 
 type ProjectCloseReport struct {
@@ -60,7 +61,8 @@ func (m ProjectCloseManifest) approvedAccounts() (map[string]CloseManifest, erro
 	approved := make(map[string]CloseManifest, len(m.Accounts))
 	for _, account := range m.Accounts {
 		plan := CloseManifest{Version: m.Version, Tenant: m.Tenant, Project: m.Project, Period: m.Period, Source: m.Source,
-			Account: account.Account, Provider: account.Provider, Revision: account.Revision, ReportSHA256: account.ReportSHA256, Totals: account.Totals}
+			Account: account.Account, Provider: account.Provider, Revision: account.Revision, ReportSHA256: account.ReportSHA256,
+			PullEvidence: account.PullEvidence, Totals: account.Totals}
 		if _, exists := approved[plan.Account]; exists || !plan.valid() {
 			return nil, ErrInvalid
 		}
@@ -144,7 +146,7 @@ func verifyProjectCloseAccount(ctx context.Context, tx *sql.Tx, account ProjectR
 	case account.Report.Digest != plan.ReportSHA256:
 		result.Issue = "report_digest_mismatch"
 	default:
-		archived, err := verifyArchivedReport(ctx, tx, plan.key(), plan.Revision, budget)
+		archived, err := verifyArchivedReport(ctx, tx, plan.key(), plan.Revision, plan.PullEvidence, budget)
 		if errors.Is(err, ErrCorrupt) {
 			result.Issue = "archive_unverified"
 		} else if err != nil {

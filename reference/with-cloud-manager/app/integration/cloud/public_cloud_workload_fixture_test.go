@@ -27,6 +27,7 @@ const (
 )
 
 type workloadFixture struct {
+	http2       bool
 	mode        atomic.Int32
 	calls       atomic.Int32
 	lists       atomic.Int32
@@ -152,7 +153,9 @@ func saveWorkloadProfile(t *testing.T, path string, value any) {
 
 func prepareWorkloadFixture(t *testing.T, db *sql.DB, cluster *clusterFixture, f *workloadFixture) (func() error, func() error, string, string, cloud.ClusterWorkloadProfile) {
 	t.Helper()
-	kube := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
+	kube := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
+	kube.EnableHTTP2 = f.http2
+	kube.StartTLS()
 	t.Cleanup(kube.Close)
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { cluster.serve(t, w, r) }))
 	t.Cleanup(remote.Close)

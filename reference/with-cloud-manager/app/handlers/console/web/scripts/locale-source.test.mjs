@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
+import { loadLocaleCatalogs, startupMessageKeys } from './locale-catalogs.mjs'
 import { readLocaleRegistry } from './locale-registry.mjs'
 import { consoleMessages } from './locale-source.mjs'
 import { scaffoldLocale } from './scaffold-locale.mjs'
 import { resolveLocale, validateLocales } from '../src/shared/i18n/match-locale.mjs'
-import { hasMessageArity, renderMessage } from '../src/shared/i18n/message-template.mjs'
+import { messageArity, renderMessage } from '../src/shared/i18n/message-template.mjs'
 
 test('collects page message keys and interpolation arity', () => {
   const result = consoleMessages(`
@@ -144,12 +145,46 @@ test('registers new resource directories automatically with the default locale f
 
 test('validates and renders reordered or repeated positional placeholders', () => {
   const message = '{{1}}: {{0}} ({{1}})'
-  assert.equal(hasMessageArity(message, 2), true)
+  assert.equal(messageArity(message), 2)
   assert.equal(renderMessage(message, ['job-17', 'ready']), 'ready: job-17 (ready)')
-  assert.equal(hasMessageArity('Plain text', 0), true)
+  assert.equal(messageArity('Plain text'), 0)
   for (const invalid of ['{{name}} {{0}}', '{{00}}', '{{1}}', '{{{0}}}', '{{0}} {{']) {
-    assert.equal(hasMessageArity(invalid, 1), false, invalid)
+    assert.equal(messageArity(invalid), undefined, invalid)
   }
+})
+
+test('build and source checks reject the same incomplete or inconsistent language files', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'console-locale-catalogs-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const root = pathToFileURL(directory + '/')
+  for (const locale of ['en', 'fr-CA']) {
+    mkdirSync(new URL(locale + '/console/', root), { recursive: true })
+    writeFileSync(new URL(locale + '/startup.json', root),
+      JSON.stringify(Object.fromEntries(startupMessageKeys.map((key) => [key, 'Startup']))))
+  }
+  const check = () => loadLocaleCatalogs(readLocaleRegistry(root, 'en').resources)
+  const english = new URL('en/console/common.json', root)
+  const french = new URL('fr-CA/console/common.json', root)
+  writeFileSync(english, '{"ui.count":"Count {{0}} ({{1}})"}')
+  assert.throws(check, /fr-CA is missing business catalog common\.json/)
+
+  writeFileSync(french, '{"ui.count":""}')
+  assert.throws(check, /fr-CA.*common\.json is missing translation ui\.count/)
+  writeFileSync(french, '{"ui.count":"Nombre {{0}}"}')
+  assert.throws(check, /fr-CA.*interpolation count mismatch for ui\.count/)
+  writeFileSync(french, '{"ui.count":"Nombre {{0}} {{1}}","ui.count":"Nombre {{0}} {{1}}"}')
+  assert.throws(check, /fr-CA.*common\.json contains duplicate translation keys/)
+  writeFileSync(french, '{"ui.count":"Pour {{1}} : {{0}}"}')
+  const { startupMessages, businessMessages } = check()
+  assert.deepEqual(businessMessages, new Map([['ui.count', 2]]))
+  assert.deepEqual([...startupMessages.keys()], ['en', 'fr-CA'])
+  assert.equal(startupMessages.get('fr-CA')['console.title'], 'Startup')
+
+  writeFileSync(new URL('en/console/other.json', root), '{"console.title":"Duplicate title"}')
+  assert.throws(check, /other\.json translation already defined in another catalog console\.title/)
+  rmSync(new URL('en/console/other.json', root))
+  writeFileSync(new URL('fr-CA/startup.json', root), '{}')
+  assert.throws(check, /fr-CA.*startup\.json is missing startup translation console\.title/)
 })
 
 test('scaffolds only translation keys and registers the new locale without changes to code', (t) => {
@@ -163,11 +198,15 @@ test('scaffolds only translation keys and registers the new locale without chang
 
   assert.throws(() => scaffoldLocale('fr-ca', root, 'en'), /BCP 47/)
   assert.throws(() => scaffoldLocale('en', root, 'en'), /language already exists/)
+  assert.throws(() => scaffoldLocale('fr-CA', root, 'en'), /missing startup translation/)
   assert.deepEqual(readLocaleRegistry(root, 'en').resources.map(({ id }) => id), ['en'])
 
+  writeFileSync(new URL('en/startup.json', root),
+    JSON.stringify(Object.fromEntries(startupMessageKeys.map((key) => [key, 'Startup']))))
   const target = scaffoldLocale('fr-CA', root, 'en')
   assert.deepEqual(target, new URL('fr-CA/', root))
-  assert.deepEqual(JSON.parse(readFileSync(new URL('startup.json', target), 'utf8')), { 'console.title': '' })
+  assert.deepEqual(JSON.parse(readFileSync(new URL('startup.json', target), 'utf8')),
+    Object.fromEntries(startupMessageKeys.map((key) => [key, ''])))
   assert.deepEqual(JSON.parse(readFileSync(new URL('console/common.json', target), 'utf8')), { 'ui.welcome': '' })
   assert.deepEqual(JSON.parse(readFileSync(new URL('console/access.json', target), 'utf8')), { 'ui.sign_in': '' })
   assert.throws(() => scaffoldLocale('fr-CA', root, 'en'), /language already exists/)

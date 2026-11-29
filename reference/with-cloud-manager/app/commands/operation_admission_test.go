@@ -11,12 +11,15 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"with-cloud-manager/app/models"
 )
 
 const admissionTestToken = "fixture-admission-bearer"
 
 func TestOperationAdmissionTracksReceiptIntegrityAndHTTPFailures(t *testing.T) {
 	start := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
+	revision := strings.Repeat("a", 40)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/tenants/tenant/projects/project/instance-operations" ||
 			r.Header.Get("If-Match") != `"7"` || r.Header.Get("Authorization") != "Bearer "+admissionTestToken {
@@ -27,6 +30,7 @@ func TestOperationAdmissionTracksReceiptIntegrityAndHTTPFailures(t *testing.T) {
 		created := start.Add(time.Millisecond)
 		switch r.Header.Get("Idempotency-Key") {
 		case "key-throttled":
+			w.Header().Set(models.OperationReceiptAssuranceHeader, models.OperationReceiptStandbyAssurance)
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		case "key-unknown":
@@ -34,7 +38,15 @@ func TestOperationAdmissionTracksReceiptIntegrityAndHTTPFailures(t *testing.T) {
 			return
 		case "key-old":
 			created = start.Add(-time.Microsecond)
-		case "key-new", "key-duplicate":
+			w.Header().Set(models.OperationReceiptAssuranceHeader, models.OperationReceiptStandbyAssurance)
+			w.Header().Set(models.BuildRevisionHeader, revision)
+		case "key-new":
+			w.Header().Set(models.OperationReceiptAssuranceHeader, models.OperationReceiptStandbyAssurance)
+			w.Header().Set(models.BuildRevisionHeader, revision)
+		case "key-duplicate":
+			w.Header().Add(models.OperationReceiptAssuranceHeader, models.OperationReceiptStandbyAssurance)
+			w.Header().Add(models.OperationReceiptAssuranceHeader, models.OperationReceiptStandbyAssurance)
+			w.Header().Set(models.BuildRevisionHeader, "unexpected")
 		default:
 			t.Error("unexpected idempotency key")
 		}
@@ -58,6 +70,10 @@ func TestOperationAdmissionTracksReceiptIntegrityAndHTTPFailures(t *testing.T) {
 		if sample.Index != i+1 || sample.State != state || sample.SentAt == nil || sample.SentAt.Before(start) ||
 			sample.RTTMS <= 0 || sample.QueueMS < 0 {
 			t.Fatalf("submission %d not measured correctly: %+v", i, sample)
+		}
+		if (sample.APIStandbyReceipt != (i == 0)) || (i == 0 && sample.APIRevision != revision) ||
+			(i != 0 && sample.APIRevision != "") {
+			t.Fatalf("submission %d did not preserve valid evidence exclusively: %+v", i, sample)
 		}
 	}
 	if report.Samples[3].HTTPStatus != 429 || report.Samples[4].HTTPStatus != 502 ||

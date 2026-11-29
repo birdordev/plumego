@@ -166,6 +166,9 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		op.Responses["404"] = openapi.Response{Description: "Object bucket not visible or without valid observation"}
 		return op
 	}
+	receiptOp := func(id, description string) openapi.Op {
+		return describeOperationReceipt(accountOp(id, "202", description, true))
+	}
 	patchAccount := accountOp("changeCloudAccount", "200", "Changed account", true)
 	patchAccount.Body = &openapi.RequestBody{
 		Required:    true,
@@ -182,7 +185,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	ownership := accountOp("transferAssetOwnership", "200", "New project ownership of the resource", true)
 	ownership.Responses["412"] = openapi.Response{Description: "Current resource ownership revision required"}
 	ownership.Params = patchAccount.Params
-	submit := accountOp("submitInstanceOperation", "202", "Durably accepted instance operation", true)
+	submit := receiptOp("submitInstanceOperation", "Durably accepted instance operation")
 	submit.Responses["412"] = openapi.Response{Description: "Current resource revision required"}
 	submit.Responses["429"] = openapi.Response{Description: "Project pending-operation quota is exhausted"}
 	submit.Params = []openapi.Param{
@@ -193,7 +196,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object",
 			Properties: map[string]openapi.Schema{"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "action": openapi.String,
 				"volume_id": openapi.String, "volume_revision": openapi.Integer, "device": openapi.String, "guest_unmounted": {Type: "boolean"}}}}}}
-	retire := accountOp("retireTencentInstance", "202", "Tencent Cloud CVM, Alibaba Cloud ECS or Huawei Cloud ECS retirement registered; releases the instance and its system volume and requires independent approval", true)
+	retire := receiptOp("retireTencentInstance", "Tencent Cloud CVM, Alibaba Cloud ECS or Huawei Cloud ECS retirement registered; releases the instance and its system volume and requires independent approval")
 	retire.Params = submit.Params
 	retire.Responses["412"] = openapi.Response{Description: "Current instance ownership revision and inventoried system volume required"}
 	retire.Responses["429"] = submit.Responses["429"]
@@ -202,7 +205,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String,
 			"system_disk_id": openapi.String, "confirm_asset_id": openapi.String,
 		}}}}}
-	create := accountOp("createInstance", "202", "Creation intent and quota reservation durably accepted", true)
+	create := receiptOp("createInstance", "Creation intent and quota reservation durably accepted")
 	create.Responses["429"] = openapi.Response{Description: "Active operation or managed instance quota is exhausted"}
 	create.Params = []openapi.Param{{Name: "Idempotency-Key", In: "header", Required: true, Schema: openapi.String}}
 	createFields := map[string]openapi.Schema{}
@@ -239,7 +242,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	events := accountOp("listInstanceOperationEvents", "200", "Ordered project operation events and a continuation cursor. An applying event from a clean, stamped Worker may include dispatch_worker_revision.", false)
 	events.Responses["400"] = openapi.Response{Description: "Invalid event cursor or page size"}
 	events.Params = []openapi.Param{{Name: "after", In: "query", Schema: openapi.String}, {Name: "limit", In: "query", Schema: openapi.Integer}}
-	network := accountOp("createNetworkResource", "202", "Durably accepted network resource creation intent, including elastic IP allocation", true)
+	network := receiptOp("createNetworkResource", "Durably accepted network resource creation intent, including elastic IP allocation")
 	network.Responses["412"] = openapi.Response{Description: "Parent network or parent security group requires the current ownership revision"}
 	network.Responses["429"] = submit.Responses["429"]
 	network.Params = []openapi.Param{create.Params[0], {Name: "If-Match", In: "header", Schema: openapi.String}}
@@ -251,7 +254,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			Properties: map[string]openapi.Schema{"account": openapi.String, "region": openapi.String, "kind": openapi.String,
 				"name": openapi.String, "parent_id": openapi.String, "cidr": openapi.String, "zone": openapi.String, "rule": rule,
 				"bandwidth_mbps": openapi.Integer, "address_pool": openapi.String}}}}}
-	snapshot := accountOp("createVolumeSnapshot", "202", "Durably accepted Tencent Cloud, Alibaba Cloud or Huawei Cloud snapshot request requiring independent approval", true)
+	snapshot := receiptOp("createVolumeSnapshot", "Durably accepted Tencent Cloud, Alibaba Cloud or Huawei Cloud snapshot request requiring independent approval")
 	snapshot.Params = submit.Params
 	snapshot.Responses["412"] = openapi.Response{Description: "Missing the current source volume ownership revision, or the source volume ownership revision changed"}
 	snapshot.Responses["429"] = submit.Responses["429"]
@@ -260,7 +263,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object",
 			Properties: map[string]openapi.Schema{"account": openapi.String, "region": openapi.String, "volume_id": openapi.String,
 				"name": openapi.String, "allow_attached": {Type: "boolean"}}}}}}
-	deleteSnapshot := accountOp("deleteVolumeSnapshot", "202", "Durably accepted volume snapshot deletion request requiring independent approval", true)
+	deleteSnapshot := receiptOp("deleteVolumeSnapshot", "Durably accepted volume snapshot deletion request requiring independent approval")
 	deleteSnapshot.Params = submit.Params
 	deleteSnapshot.Responses["412"], deleteSnapshot.Responses["429"] = snapshot.Responses["412"], submit.Responses["429"]
 	deleteSnapshot.Body = &openapi.RequestBody{Required: true,
@@ -268,7 +271,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "volume_id": openapi.String,
 		}}}}}
-	restore := accountOp("restoreVolumeFromSnapshot", "202", "Durably accepted new data volume restore request requiring independent approval", true)
+	restore := receiptOp("restoreVolumeFromSnapshot", "Durably accepted new data volume restore request requiring independent approval")
 	restore.Params = submit.Params
 	restore.Responses["412"], restore.Responses["429"] = snapshot.Responses["412"], submit.Responses["429"]
 	restore.Body = &openapi.RequestBody{Required: true,
@@ -277,7 +280,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "volume_id": openapi.String,
 			"name": openapi.String, "zone": openapi.String, "disk_type": openapi.String, "size_gib": openapi.Integer, "encrypted": {Type: "boolean"},
 		}}}}}
-	rollback := accountOp("rollbackVolumeToSnapshot", "202", "Durably accepted original volume rollback request requiring independent approval", true)
+	rollback := receiptOp("rollbackVolumeToSnapshot", "Durably accepted original volume rollback request requiring independent approval")
 	rollback.Params = submit.Params
 	rollback.Responses["412"], rollback.Responses["429"] = snapshot.Responses["412"], submit.Responses["429"]
 	rollback.Body = &openapi.RequestBody{Required: true,
@@ -285,7 +288,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "volume_id": openapi.String, "confirm_overwrite": {Type: "boolean"},
 		}}}}}
-	imageCreation := accountOp("createSystemImage", "202", "Durably accepted system volume image request requiring independent approval", true)
+	imageCreation := receiptOp("createSystemImage", "Durably accepted system volume image request requiring independent approval")
 	imageCreation.Params = submit.Params
 	imageCreation.Responses["412"] = openapi.Response{Description: "Current source instance ownership revision required"}
 	imageCreation.Responses["429"] = submit.Responses["429"]
@@ -293,7 +296,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"account": openapi.String, "region": openapi.String, "instance_id": openapi.String, "name": openapi.String,
 		}}}}}
-	imageCopy := accountOp("copyPrivateImage", "202", "Durably accepted cross-region image copy request requiring independent approval", true)
+	imageCopy := receiptOp("copyPrivateImage", "Durably accepted cross-region image copy request requiring independent approval")
 	imageCopy.Params = submit.Params
 	imageCopy.Responses["412"] = openapi.Response{Description: "Current source image ownership revision required"}
 	imageCopy.Responses["429"] = submit.Responses["429"]
@@ -302,7 +305,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "name": openapi.String,
 			"destination_account": openapi.String, "destination_region": openapi.String,
 		}}}}}
-	imageDeletion := accountOp("deleteOwnedImage", "202", "Durably accepted owned image deletion request requiring independent approval", true)
+	imageDeletion := receiptOp("deleteOwnedImage", "Durably accepted owned image deletion request requiring independent approval")
 	imageDeletion.Params = submit.Params
 	imageDeletion.Responses["412"] = openapi.Response{Description: "Latest image ownership revision and valid account inventory required"}
 	imageDeletion.Responses["429"] = submit.Responses["429"]
@@ -310,11 +313,11 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String,
 		}}}}}
-	deleteNetwork := accountOp("deleteNetworkResource", "202", "Durably accepted VPC, subnet or security group deletion request requiring independent approval", true)
+	deleteNetwork := receiptOp("deleteNetworkResource", "Durably accepted VPC, subnet or security group deletion request requiring independent approval")
 	deleteNetwork.Params = submit.Params
 	deleteNetwork.Responses["412"] = openapi.Response{Description: "Valid ownership and inventory of the current asset and its parents required"}
 	deleteNetwork.Responses["429"] = submit.Responses["429"]
-	dnsRecordCreation := accountOp("createDNSRecord", "202", "Durably accepted public DNS record creation request requiring independent approval", true)
+	dnsRecordCreation := receiptOp("createDNSRecord", "Durably accepted public DNS record creation request requiring independent approval")
 	dnsRecordCreation.Params = submit.Params
 	dnsRecordCreation.Responses["412"] = openapi.Response{Description: "Current hosted zone ownership revision and record snapshot required"}
 	dnsRecordCreation.Responses["429"] = submit.Responses["429"]
@@ -324,7 +327,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"account": openapi.String, "asset_id": openapi.String, "observed_at": {Type: "string", Format: "date-time"},
 			"name": openapi.String, "type": openapi.String, "value": openapi.String, "ttl": openapi.Integer,
 		}}}}}
-	dnsRecordDeletion := accountOp("deleteDNSRecord", "202", "Durably accepted deletion request for a disabled public DNS record, requiring independent approval", true)
+	dnsRecordDeletion := receiptOp("deleteDNSRecord", "Durably accepted deletion request for a disabled public DNS record, requiring independent approval")
 	dnsRecordDeletion.Params = submit.Params
 	dnsRecordDeletion.Responses["412"] = openapi.Response{Description: "Current hosted zone ownership revision and record snapshot required"}
 	dnsRecordDeletion.Responses["429"] = submit.Responses["429"]
@@ -336,7 +339,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 				"account": openapi.String, "asset_id": openapi.String, "record_id": openapi.String, "observed_at": {Type: "string", Format: "date-time"},
 			},
 		}}}}
-	workloadScale := accountOp("scaleKubernetesWorkload", "202", "Durably accepted workload replica adjustment request requiring independent approval", true)
+	workloadScale := receiptOp("scaleKubernetesWorkload", "Durably accepted workload replica adjustment request requiring independent approval")
 	workloadScale.Params = submit.Params
 	workloadScale.Responses["412"] = openapi.Response{Description: "Current parent cluster ownership revision and workload snapshot required"}
 	workloadScale.Responses["429"] = submit.Responses["429"]
@@ -347,7 +350,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"uid": openapi.String, "namespace": openapi.String, "kind": openapi.String, "name": openapi.String, "replicas": openapi.Integer,
 		}}}}}
 
-	dnsRecordUpdate := accountOp("updateDNSRecord", "202", "Public DNS address and TTL modification accepted, requiring independent approval", true)
+	dnsRecordUpdate := receiptOp("updateDNSRecord", "Public DNS address and TTL modification accepted, requiring independent approval")
 	dnsRecordUpdate.Params = submit.Params
 	dnsRecordUpdate.Responses["412"] = openapi.Response{Description: "Current hosted zone ownership revision and record snapshot required"}
 	dnsRecordUpdate.Responses["429"] = submit.Responses["429"]
@@ -361,7 +364,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			},
 		}}},
 	}
-	dnsRecordStatus := accountOp("setDNSRecordStatus", "202", "Durably accepted public DNS enable or disable resolution request requiring independent approval", true)
+	dnsRecordStatus := receiptOp("setDNSRecordStatus", "Durably accepted public DNS enable or disable resolution request requiring independent approval")
 	dnsRecordStatus.Params = submit.Params
 	dnsRecordStatus.Responses["412"] = openapi.Response{Description: "Current hosted zone ownership revision and record snapshot required"}
 	dnsRecordStatus.Responses["429"] = submit.Responses["429"]
@@ -374,7 +377,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 				"observed_at": {Type: "string", Format: "date-time"}, "enabled": {Type: "boolean"},
 			},
 		}}}}
-	volumeCreate := accountOp("createVolume", "202", "Durably accepted standalone pay-as-you-go data volume creation request requiring independent approval", true)
+	volumeCreate := receiptOp("createVolume", "Durably accepted standalone pay-as-you-go data volume creation request requiring independent approval")
 	volumeCreate.Params = create.Params
 	volumeCreate.Responses["412"] = openapi.Response{Description: "The specified zone lacks a valid inventory for the current credential generation"}
 	volumeCreate.Responses["429"] = submit.Responses["429"]
@@ -395,7 +398,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		{Name: "region", In: "query", Required: true, Schema: openapi.String},
 		{Name: "asset_id", In: "query", Required: true, Schema: openapi.String},
 	}
-	volumeRelease := accountOp("releaseVolume", "202", "Durably accepted standalone pay-as-you-go data volume release request requiring independent approval", true)
+	volumeRelease := receiptOp("releaseVolume", "Durably accepted standalone pay-as-you-go data volume release request requiring independent approval")
 	volumeRelease.Params = submit.Params
 	volumeRelease.Responses["412"] = openapi.Response{Description: "Current volume capacity, ownership revision and valid inventory required"}
 	volumeRelease.Responses["429"] = submit.Responses["429"]
@@ -428,7 +431,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			op.Params = append(op.Params, openapi.Param{Name: name, In: "query", Required: true, Schema: openapi.String})
 		}
 	}
-	bucketEncryptionEnable := accountOp("enableBucketEncryption", "202", "Object bucket default AES256 encryption request accepted and awaiting independent approval", true)
+	bucketEncryptionEnable := receiptOp("enableBucketEncryption", "Object bucket default AES256 encryption request accepted and awaiting independent approval")
 	bucketEncryptionEnable.Params = submit.Params
 	bucketEncryptionEnable.Responses["412"] = openapi.Response{Description: "Current bucket ownership revision and an observation of unconfigured default encryption required"}
 	bucketEncryptionEnable.Responses["429"] = submit.Responses["429"]
@@ -440,7 +443,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			},
 		}}},
 	}
-	bucketVersioningChange := accountOp("setBucketVersioning", "202", "Object bucket versioning change accepted and awaiting independent approval", true)
+	bucketVersioningChange := receiptOp("setBucketVersioning", "Object bucket versioning change accepted and awaiting independent approval")
 	bucketVersioningChange.Params = submit.Params
 	bucketVersioningChange.Responses["412"] = openapi.Response{Description: "Current bucket ownership revision and a confirmed versioning state required"}
 	bucketVersioningChange.Responses["429"] = submit.Responses["429"]
@@ -452,8 +455,8 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			},
 		}}},
 	}
-	instanceResize := accountOp("resizeInstance", "202", "Durably accepted instance flavor change request requiring independent approval", true)
-	powerCorrection := accountOp("requestInstancePowerCorrection", "202", "Durably accepted power correction request requiring independent approval and pre-dispatch evidence.", true)
+	instanceResize := receiptOp("resizeInstance", "Durably accepted instance flavor change request requiring independent approval")
+	powerCorrection := receiptOp("requestInstancePowerCorrection", "Durably accepted power correction request requiring independent approval and pre-dispatch evidence.")
 	powerCorrection.Params = submit.Params
 	powerCorrection.Responses["412"] = openapi.Response{Description: "The instance ownership, expectation or observed drift evidence changed."}
 	powerCorrection.Responses["429"] = submit.Responses["429"]
@@ -478,7 +481,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 				"current_type": openapi.String, "target_type": openapi.String, "accept_auto_start": {Type: "boolean"},
 			},
 		}}}}
-	volumeResize := accountOp("resizeVolume", "202", "Durably accepted pay-as-you-go data volume expansion request requiring independent approval", true)
+	volumeResize := receiptOp("resizeVolume", "Durably accepted pay-as-you-go data volume expansion request requiring independent approval")
 	volumeResize.Params = submit.Params
 	volumeResize.Responses["412"] = openapi.Response{Description: "Current volume capacity, ownership revision and valid inventory required"}
 	volumeResize.Responses["429"] = submit.Responses["429"]
@@ -491,7 +494,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 				"current_gib": {Type: "integer"}, "target_gib": {Type: "integer"},
 			},
 		}}}}
-	databaseRename := accountOp("renameDatabaseInstance", "202", "Durably accepted managed database instance rename request requiring independent approval", true)
+	databaseRename := receiptOp("renameDatabaseInstance", "Durably accepted managed database instance rename request requiring independent approval")
 	databaseRename.Params = submit.Params
 	databaseRename.Responses["412"] = openapi.Response{Description: "Current database name, ownership revision and valid inventory required"}
 	databaseRename.Responses["429"] = submit.Responses["429"]
@@ -504,19 +507,19 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 				"current_name": openapi.String, "name": openapi.String,
 			},
 		}}}}
-	bareMetalPower := accountOp("requestBareMetalPower", "202", "Durably accepted bare metal power operation requiring independent approval", true)
+	bareMetalPower := receiptOp("requestBareMetalPower", "Durably accepted bare metal power operation requiring independent approval")
 	bareMetalPower.Params = submit.Params
 	bareMetalPower.Responses["412"] = openapi.Response{Description: "Current asset ownership revision and valid inventory required"}
 	bareMetalPower.Responses["429"] = submit.Responses["429"]
 	bareMetalPower.Body = transport.ServiceCatalogBody([]string{"account", "region", "asset_id", "action"}, false)
 	bareMetalPower.Body.Description = "Bare metal system UUID, site and account, plus power-on-bare-metal or shutdown-bare-metal."
-	bareMetalPXE := accountOp("requestBareMetalPXE", "202", "Durably accepted one-time bare metal PXE boot request requiring independent approval", true)
+	bareMetalPXE := receiptOp("requestBareMetalPXE", "Durably accepted one-time bare metal PXE boot request requiring independent approval")
 	bareMetalPXE.Params = submit.Params
 	bareMetalPXE.Responses["412"] = bareMetalPower.Responses["412"]
 	bareMetalPXE.Responses["429"] = submit.Responses["429"]
 	bareMetalPXE.Body = transport.ServiceCatalogBody([]string{"account", "region", "asset_id", "action"}, false)
 	bareMetalPXE.Body.Description = "Bare metal system UUID, site and account, plus stage-bare-metal-pxe or cancel-bare-metal-pxe."
-	cacheRename := accountOp("renameCacheInstance", "202", "Durably accepted managed cache instance rename request requiring independent approval", true)
+	cacheRename := receiptOp("renameCacheInstance", "Durably accepted managed cache instance rename request requiring independent approval")
 	cacheRename.Params = submit.Params
 	cacheRename.Responses["412"] = openapi.Response{Description: "Current cache name, ownership revision and valid inventory required"}
 	cacheRename.Responses["429"] = submit.Responses["429"]
@@ -529,7 +532,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 				"current_name": openapi.String, "name": openapi.String,
 			},
 		}}}}
-	balancerRename := accountOp("renameLoadBalancer", "202", "Durably accepted load balancer rename request requiring independent approval", true)
+	balancerRename := receiptOp("renameLoadBalancer", "Durably accepted load balancer rename request requiring independent approval")
 	balancerRename.Params = submit.Params
 	balancerRename.Responses["412"] = openapi.Response{Description: "Current resource name, ownership revision and valid inventory required"}
 	balancerRename.Responses["429"] = submit.Responses["429"]
@@ -539,7 +542,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String,
 			"name": openapi.String, "current_name": openapi.String,
 		}}}}}
-	listenerRename := accountOp("renameLoadBalancerListener", "202", "Durably accepted load balancer listener rename request requiring independent approval", true)
+	listenerRename := receiptOp("renameLoadBalancerListener", "Durably accepted load balancer listener rename request requiring independent approval")
 	listenerRename.Params = submit.Params
 	listenerRename.Responses["412"] = openapi.Response{Description: "Listener current name, parent instance ownership revision and current configuration snapshot required"}
 	listenerRename.Responses["429"] = submit.Responses["429"]
@@ -549,7 +552,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "listener_id": openapi.String,
 			"name": openapi.String, "current_name": openapi.String,
 		}}}}}
-	targetGroupRename := accountOp("renameLoadBalancerTargetGroup", "202", "Durably accepted load balancer target group rename request requiring independent approval", true)
+	targetGroupRename := receiptOp("renameLoadBalancerTargetGroup", "Durably accepted load balancer target group rename request requiring independent approval")
 	targetGroupRename.Params = submit.Params
 	targetGroupRename.Responses["412"] = openapi.Response{Description: "Target group current name, parent instance ownership revision and exclusive link snapshot required"}
 	targetGroupRename.Responses["429"] = submit.Responses["429"]
@@ -557,7 +560,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "target_group_id": openapi.String, "name": openapi.String, "current_name": openapi.String,
 		}}}}}
-	backendWeight := accountOp("setLoadBalancerBackendWeight", "202", "Durably accepted single backend member weight change requiring independent approval", true)
+	backendWeight := receiptOp("setLoadBalancerBackendWeight", "Durably accepted single backend member weight change requiring independent approval")
 	backendWeight.Params = submit.Params
 	backendWeight.Responses["412"] = openapi.Response{Description: "Current weight, exclusive backend group, member key and parent instance ownership revision required"}
 	backendWeight.Responses["429"] = submit.Responses["429"]
@@ -566,7 +569,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "target_group_id": openapi.String, "member_key": openapi.String,
 			"current_weight": openapi.Integer, "weight": openapi.Integer,
 		}}}}}
-	backendDetach := accountOp("detachLoadBalancerBackend", "202", "Durably accepted single backend member detach request requiring independent approval", true)
+	backendDetach := receiptOp("detachLoadBalancerBackend", "Durably accepted single backend member detach request requiring independent approval")
 	backendDetach.Params = submit.Params
 	backendDetach.Responses["412"] = openapi.Response{Description: "Zero-weight member, exclusive backend group and parent instance current ownership revision required"}
 	backendDetach.Responses["429"] = submit.Responses["429"]
@@ -575,7 +578,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "target_group_id": openapi.String, "member_key": openapi.String,
 			"confirm_detach": {Type: "boolean"},
 		}}}}}
-	backendAttach := accountOp("attachLoadBalancerBackend", "202", "Durably accepted single backend instance attach request requiring independent approval", true)
+	backendAttach := receiptOp("attachLoadBalancerBackend", "Durably accepted single backend instance attach request requiring independent approval")
 	backendAttach.Params = submit.Params
 	backendAttach.Responses["412"] = openapi.Response{Description: "Current instance and load balancer ownership revisions and an exclusive backend group snapshot required"}
 	backendAttach.Responses["429"] = submit.Responses["429"]
@@ -588,14 +591,14 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object",
 			Properties: map[string]openapi.Schema{"account": openapi.String, "region": openapi.String,
 				"asset_id": openapi.String, "kind": openapi.String, "confirm_rule_removal": {Type: "boolean"}}}}}}
-	revokeRule := accountOp("revokeSecurityGroupRule", "202", "Durably accepted security group rule revocation requiring independent approval", true)
+	revokeRule := receiptOp("revokeSecurityGroupRule", "Durably accepted security group rule revocation requiring independent approval")
 	revokeRule.Responses["412"], revokeRule.Responses["429"] = network.Responses["412"], submit.Responses["429"]
 	revokeRule.Params = submit.Params
 	revokeRule.Body = &openapi.RequestBody{Required: true, Description: "account, region, parent_id and rule_id are required. If-Match uses the parent security group's current ownership revision.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"account": openapi.String, "region": openapi.String, "parent_id": openapi.String, "rule_id": openapi.String,
 		}}}}}
-	releaseIP := accountOp("releaseElasticIP", "202", "Durably accepted elastic IP release requiring independent approval", true)
+	releaseIP := receiptOp("releaseElasticIP", "Durably accepted elastic IP release requiring independent approval")
 	releaseIP.Responses["412"] = openapi.Response{Description: "Missing a valid elastic IP ownership revision, or the revision changed"}
 	releaseIP.Responses["429"] = submit.Responses["429"]
 	releaseIP.Params = submit.Params
@@ -603,7 +606,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "public_address": {Type: "string", Format: "ipv4"},
 		}}}}}
-	bindIP := accountOp("bindElasticIP", "202", "Durably accepted elastic IP bind operation requiring independent approval", true)
+	bindIP := receiptOp("bindElasticIP", "Durably accepted elastic IP bind operation requiring independent approval")
 	bindIP.Responses["412"] = openapi.Response{Description: "The elastic IP or target instance ownership revision changed"}
 	bindIP.Responses["429"] = submit.Responses["429"]
 	bindIP.Params = submit.Params
@@ -613,7 +616,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "public_address": {Type: "string", Format: "ipv4"},
 			"instance_id": openapi.String, "instance_revision": openapi.Integer, "port_id": {Type: "string", Format: "uuid"},
 		}}}}}
-	unbindIP := accountOp("unbindElasticIP", "202", "Durably accepted elastic IP unbind operation requiring independent approval", true)
+	unbindIP := receiptOp("unbindElasticIP", "Durably accepted elastic IP unbind operation requiring independent approval")
 	unbindIP.Responses["412"], unbindIP.Responses["429"] = bindIP.Responses["412"], bindIP.Responses["429"]
 	unbindIP.Params, unbindIP.Body = bindIP.Params, bindIP.Body
 	networkApproval, networkReview, networkEvents, networkRetry := approval, review, events, retryObservation
@@ -652,7 +655,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	batchPreview := accountOp("previewOperationBatch", "200", "Per-item admission and approval state under the project snapshot", true)
 	batchPreview.Body = batchBody
 	delete(batchPreview.Responses, "409")
-	batchSubmit := accountOp("submitOperationBatch", "202", "A batch accepted in the same transaction and its operations in submission order", true)
+	batchSubmit := receiptOp("submitOperationBatch", "A batch accepted in the same transaction and its operations in submission order")
 	batchSubmit.Body = batchBody
 	batchSubmit.Params = []openapi.Param{{Name: "Idempotency-Key", In: "header", Required: true, Schema: openapi.String}}
 	batchSubmit.Responses["412"] = openapi.Response{Description: "At least one instance or volume ownership revision changed"}
@@ -829,6 +832,15 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	return err
 }
 
+func describeOperationReceipt(op openapi.Op) openapi.Op {
+	response := op.Responses["202"]
+	response.Description += " When physical standby verification is enabled the response includes " +
+		models.OperationReceiptAssuranceHeader + ": " + models.OperationReceiptStandbyAssurance +
+		". Clean Git builds include " + models.BuildRevisionHeader + "."
+	op.Responses["202"] = response
+	return op
+}
+
 func nativeOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op, console consolehttp.ConsoleConfig) {
 	list := operation("listConsoleGrants", "200", "Project native console access grant", false)
 	list.Params = []openapi.Param{{Name: "after", In: "query", Schema: openapi.String}, {Name: "limit", In: "query", Schema: openapi.Integer}}
@@ -934,7 +946,7 @@ func catalogOpenAPI(hints map[string]openapi.Op, operation func(string, string, 
 	}
 	delete(retire.Responses, "413")
 	delete(retire.Responses, "415")
-	launch := operation("launchServiceCatalogInstance", "202", "Durably accepted instance operation with the template origin", true)
+	launch := describeOperationReceipt(operation("launchServiceCatalogInstance", "202", "Durably accepted instance operation with the template origin", true))
 	launch.Params = []openapi.Param{{Name: "Idempotency-Key", In: "header", Required: true, Schema: openapi.String}}
 	launch.Body = transport.ServiceCatalogBody([]string{"version", "name"}, true)
 	launch.Responses["409"] = openapi.Response{Description: "Idempotency key already used by another request"}

@@ -22,8 +22,8 @@ import (
 const CatalogRoute = "/v1/tenants/:tenant/projects/:project/service-catalog"
 const CatalogItemRoute = CatalogRoute + "/:template"
 
-func RegisterCatalog(app *core.App, store operations.Store) error {
-	handler := catalogHTTP{store: store, logger: app.Logger()}
+func RegisterCatalog(app *core.App, store operations.Store, receipts operationhttp.ReceiptWriter) error {
+	handler := catalogHTTP{store: store, logger: app.Logger(), receipts: receipts}
 	return errors.Join(
 		app.Get(CatalogRoute, handler.endpoint(handler.list)),
 		app.Post(CatalogRoute, handler.endpoint(handler.change)),
@@ -36,8 +36,9 @@ func RegisterCatalog(app *core.App, store operations.Store) error {
 }
 
 type catalogHTTP struct {
-	store  operations.Store
-	logger plumelog.StructuredLogger
+	receipts operationhttp.ReceiptWriter
+	store    operations.Store
+	logger   plumelog.StructuredLogger
 }
 
 func (h catalogHTTP) endpoint(f func(context.Context, http.ResponseWriter, *http.Request, string, identity.Scope)) http.Handler {
@@ -175,7 +176,7 @@ func (h catalogHTTP) launch(ctx context.Context, w http.ResponseWriter, r *http.
 		h.writeError(w, r, err)
 		return
 	}
-	operationhttp.WriteOperationReceipt(w, r, scope, op, err, h.logger)
+	h.receipts.Write(ctx, w, r, scope, op, err)
 }
 
 func (h catalogHTTP) writeResult(w http.ResponseWriter, r *http.Request, result any, err error) {

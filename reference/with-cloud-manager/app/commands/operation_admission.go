@@ -33,16 +33,18 @@ type operationAdmissionReport struct {
 }
 
 type operationAdmissionSample struct {
-	Index        int        `json:"index"`
-	Case         string     `json:"case"`
-	State        string     `json:"state"`
-	SentAt       *time.Time `json:"sent_at,omitempty"`
-	QueueMS      float64    `json:"queue_wait_ms"`
-	RTTMS        float64    `json:"http_round_trip_ms"`
-	HTTPStatus   int        `json:"http_status,omitempty"`
-	BatchID      string     `json:"batch_id,omitempty"`
-	OperationIDs []string   `json:"operation_ids,omitempty"`
-	rtt          time.Duration
+	Index             int        `json:"index"`
+	Case              string     `json:"case"`
+	State             string     `json:"state"`
+	SentAt            *time.Time `json:"sent_at,omitempty"`
+	QueueMS           float64    `json:"queue_wait_ms"`
+	RTTMS             float64    `json:"http_round_trip_ms"`
+	HTTPStatus        int        `json:"http_status,omitempty"`
+	BatchID           string     `json:"batch_id,omitempty"`
+	OperationIDs      []string   `json:"operation_ids,omitempty"`
+	APIStandbyReceipt bool       `json:"api_standby_receipt,omitempty"`
+	APIRevision       string     `json:"api_revision,omitempty"`
+	rtt               time.Duration
 }
 
 type operationAdmissionOutcome struct {
@@ -109,7 +111,11 @@ func measureOperationAdmission(ctx context.Context, plan projecthttp.Request, re
 	started := now.UTC()
 	sample.SentAt, sample.QueueMS = &started, durationMS(now.Sub(at))
 	var output bytes.Buffer
-	err := projecthttp.Run(ctx, plan, token, nil, &output, transport)
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	evidence := admissionReceiptTransport{next: transport}
+	err := projecthttp.Run(ctx, plan, token, nil, &output, &evidence)
 	sample.rtt = time.Since(now)
 	sample.RTTMS = durationMS(sample.rtt)
 	if err != nil {
@@ -130,6 +136,27 @@ func measureOperationAdmission(ctx context.Context, plan projecthttp.Request, re
 		return
 	}
 	sample.State, sample.BatchID, sample.OperationIDs = "accepted", batch, ids
+	sample.APIStandbyReceipt, sample.APIRevision = evidence.standby, evidence.revision
+}
+
+type admissionReceiptTransport struct {
+	next     http.RoundTripper
+	standby  bool
+	revision string
+}
+
+func (t *admissionReceiptTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := t.next.RoundTrip(request)
+	if err != nil || response == nil || response.StatusCode != http.StatusAccepted {
+		return response, err
+	}
+	if values := response.Header.Values(models.OperationReceiptAssuranceHeader); len(values) == 1 {
+		t.standby = values[0] == models.OperationReceiptStandbyAssurance
+	}
+	if values := response.Header.Values(models.BuildRevisionHeader); len(values) == 1 && models.ValidBuildRevision(values[0]) {
+		t.revision = values[0]
+	}
+	return response, nil
 }
 
 type operationAdmissionReceipt struct {

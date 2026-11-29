@@ -338,6 +338,10 @@ func exerciseStaleArchiveWitness(t *testing.T, writer pgx.ConnConfig, promoted p
 	if err != nil || !reflect.DeepEqual(preserved, replayed) {
 		t.Fatalf("replay changed the archived evidence: %+v, %v", replayed, err)
 	}
+	exported, err := store.Export(t.Context(), binding.Source, pending.acceptedAt, pending.acceptedAt)
+	if err != nil || !reflect.DeepEqual(preserved, exported.Receipts) {
+		t.Fatalf("release export did not preserve standby evidence: %+v, %v", exported.Receipts, err)
+	}
 	t.Log("archive witness: missing body and missing confirmation both fail closed, replay succeeds after catch-up")
 }
 

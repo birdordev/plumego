@@ -220,3 +220,7 @@ commits headers. A handler can test the error with `errors.As` before
 emitting a canonical 500. The cause remains available through `Unwrap`.
 `contract.DecodeUniqueJSONRequest` rejects repeated object keys
 at any depth before decoding into the destination.
+
+External response conformance checks scan callers in the framework and reference
+applications. The scan checks representative paths in both groups and applies a
+150-file maintenance budget separately to each group.

@@ -7,7 +7,7 @@
 //   - Request/response modification
 //   - Path rewriting
 //   - Connection pooling and reuse
-//   - Automatic retries
+//   - Automatic retries for bodyless safe HTTP requests
 //   - WebSocket support
 //
 // Example usage:
@@ -54,6 +54,8 @@ type Proxy struct {
 	balancer  LoadBalancer
 	health    *HealthChecker
 
+	freshConnectionTransport *http.Transport
+
 	discoveryCancel context.CancelFunc
 	discoveryWG     sync.WaitGroup
 	closeOnce       sync.Once
@@ -84,6 +86,8 @@ func New(config Config) (*Proxy, error) {
 	}
 
 	transportPool := NewTransportPool(cfg.Transport)
+	freshConnectionTransport := transportPool.createTransport()
+	freshConnectionTransport.DisableKeepAlives = true
 
 	proxy := &Proxy{
 		config:      cfg,
@@ -91,6 +95,8 @@ func New(config Config) (*Proxy, error) {
 		transport:   transportPool,
 		balancer:    cfg.LoadBalancer,
 		copyBuffers: make(chan []byte, 4),
+
+		freshConnectionTransport: freshConnectionTransport,
 	}
 
 	if lcb, ok := cfg.LoadBalancer.(*LeastConnectionsBalancer); ok {
@@ -176,7 +182,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		lastErr = NewProxyError(backend.URL, result.err, attempt)
 
 		// Check if we should retry
-		if attempt >= p.config.RetryCount {
+		if !result.retryable || attempt >= p.config.RetryCount {
 			break
 		}
 
@@ -202,7 +208,21 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 type proxyRequestResult struct {
 	committed bool
+	retryable bool
 	err       error
+}
+
+func isSafeHTTPMethod(method string) bool {
+	switch method {
+	case "", http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+func hasRequestBody(r *http.Request) bool {
+	return r.Body != nil && r.Body != http.NoBody
 }
 
 // proxyRequest proxies a single HTTP request to the backend
@@ -211,12 +231,27 @@ func (p *Proxy) proxyRequest(w http.ResponseWriter, r *http.Request, backend *Ba
 	backendReq := p.createBackendRequest(r, backend)
 
 	// Apply request modifications
-	if err := p.applyRequestModifications(backendReq); err != nil {
-		return proxyRequestResult{err: err}
+	modifyErr := p.applyRequestModifications(backendReq)
+	safeUpstreamMethod := isSafeHTTPMethod(backendReq.Method)
+	safeMethods := isSafeHTTPMethod(r.Method) && safeUpstreamMethod
+	bodyless := !hasRequestBody(backendReq)
+	retryable := safeMethods && bodyless && !hasRequestBody(r)
+	if modifyErr != nil {
+		return proxyRequestResult{retryable: retryable, err: modifyErr}
+	}
+	if !safeMethods {
+		backendReq.GetBody = nil
 	}
 
-	// Get transport for this backend
-	transport := p.transport.Get(backend.URL)
+	var transport *http.Transport
+	_, idempotencyKey := backendReq.Header["Idempotency-Key"]
+	_, alternateKey := backendReq.Header["X-Idempotency-Key"]
+	if !safeMethods && bodyless && (safeUpstreamMethod || idempotencyKey || alternateKey) {
+		// net/http may replay safe or keyed bodyless requests on a reused connection.
+		transport = p.freshConnectionTransport
+	} else {
+		transport = p.transport.Get(backend.URL)
+	}
 	client := &http.Client{
 		Transport: transport,
 		Timeout:   p.config.Timeout,
@@ -235,14 +270,14 @@ func (p *Proxy) proxyRequest(w http.ResponseWriter, r *http.Request, backend *Ba
 	})
 
 	if err != nil {
-		return proxyRequestResult{err: err}
+		return proxyRequestResult{retryable: retryable, err: err}
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	// Apply response modifications
 	if p.config.ModifyResponse != nil {
 		if err := p.config.ModifyResponse(resp); err != nil {
-			return proxyRequestResult{err: err}
+			return proxyRequestResult{retryable: retryable, err: err}
 		}
 	}
 
@@ -528,6 +563,7 @@ func (p *Proxy) Close() {
 
 		// Close transport pool
 		p.transport.Close()
+		p.freshConnectionTransport.CloseIdleConnections()
 	})
 }
 

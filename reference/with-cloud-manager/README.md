@@ -49,6 +49,12 @@ go test -race -timeout 25m ./...
 
 高可用部署可使用写入端点，或在连接串中列出候选节点并设置 `target_session_attrs=read-write`。提升备库前先隔离旧主。发布前可执行 [PostgreSQL 同步备库提升演练](acceptance.md#postgresql-同步备库提升演练) 和 [PostgreSQL 时间点恢复演练](acceptance.md#postgresql-时间点恢复演练)。[PostgreSQL 连接属性](https://www.postgresql.org/docs/current/libpq-connect.html)
 
+API 可通过 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL` 启用操作受理备库核验。连接串指向操作主库的物理备库，可列出主备候选节点。备库角色只需对 `cmp_instance_operations`、`cmp_operation_batches` 和 `cmp_operation_batch_items` 具备 `SELECT` 权限。启用后，`/readyz` 同时检查备库连接的角色、持久化设置和读取权限。备库须保持恢复状态并启用 `fsync`。
+
+操作账本的单笔、服务目录发起和批次受理须从备库核对项目范围、操作标识、账号、地域、动作和受理时间后才返回 `202`。批次还须核对整批成员及顺序。备库未追平或不可用时，API 返回 `503`，主库可能已经提交并开始执行。保留原请求与 `Idempotency-Key` 重试即可继续取得同一回执。未配置此连接时沿用现有主库提交规则。[操作受理备库核验演练](acceptance.md#操作受理备库核验)
+
+通过备库核验的 `202` 带有 `X-Cloud-Manager-Operation-Receipt-Assurance: postgres-standby-v1`。受理接口从干净的版本工作区构建时，还返回 `X-Cloud-Manager-Build-Revision`。独立采集器在核对响应正文后，将证明标记和版本记入对应的客户端样本。
+
 发布候选 API 时，可用独立构建的基线与候选二进制在同一临时 PostgreSQL 上验证迁移、共存和应用回退。Linux 演练可启动两个版本各自的 Worker，覆盖三家优先云协议夹具中的只读冻结及任务接续。[API 滚动升级与回退演练](acceptance.md#api-滚动升级与回退演练)
 
 ## 控制台工作区
@@ -798,7 +804,7 @@ VALUES ('tenant-id', 'account-id', 'ap-guangzhou', 'kubernetes-workload-watch', 
 
 每个订阅控制器并行处理最多 4 个集群，每个集群最多保持 8 个集合连接。每次订阅请求向 API Server 请求 5 秒窗口，单轮上限为 3 分钟，租约为 4 分钟。成功后间隔 1 秒继续领取，`interval_seconds` 参与现有新鲜度告警阈值。失联、限流和连续失败使用各自计划的退避，普通盘点由独立进程领取。
 
-首次订阅逐集合读取完整列表，然后从各自的 `resourceVersion` 续订。支持 `ADDED`、`MODIFIED`、`DELETED` 和 `BOOKMARK`。连接截断时以最后一条完整事件为界处理。遇到 HTTP 410 或流内过期事件时，丢弃该集合本轮增量，重读该集合并从新版本订阅。需要恢复的集合和其他集合的结果一起通过校验后才提交。[Kubernetes 订阅语义](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)
+首次订阅逐集合读取完整列表，然后从各自的 `resourceVersion` 续订。支持 `ADDED`、`MODIFIED`、`DELETED` 和 `BOOKMARK`。连接截断或未压缩的 HTTP 流重置时，以最后一条完整且已校验的事件为界处理。首条事件前重置会保留旧检查点，并按失败退避。遇到无效事件或超出读取额度时丢弃本轮结果。遇到 HTTP 410 或流内过期事件时，丢弃该集合本轮增量，重读该集合并从新版本订阅。各集合及身份复核均通过后才提交。[Kubernetes 订阅语义](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)
 
 订阅检查点、公开快照和计划完成状态在同一事务中写入。提交时核对父集群、凭据版本、租约和读取时的快照基线。只有书签或游标变化时，保留公开快照标识和内容的 `observed_at`，避免在翻页中途无故换代。手动全量刷新会生成新快照，下一轮订阅重新建立检查点。持续订阅按端点、信任根、集群锚点和白名单识别检查点，同一采集身份的 Token 更新可继续使用原版本。
 
@@ -1974,11 +1980,11 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 
 语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理站点标题、品牌名称、语言名称和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈，共用文案放在 `common.json`。组件通过 `translate(key, value)` 读取文案，翻译中的 `{{0}}` 对应首个插值参数。日期、数字、百分比和界面列表通过 [src/shared/display](app/handlers/console/web/src/shared/display) 使用当前语言的 `Intl` 格式。
 
-在前端目录运行 `npm run locale:init -- fr` 可按默认语言的目录结构生成 `messages/fr/`，然后在生成的 JSON 中填写翻译。生成命令保留所有消息键，将译文留空，并拒绝覆盖已有语言。目录名使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。词库检查和 Vite 共用同一份语言及业务文件清单，自动生成启动页、语言下拉框和按语言懒加载的词库。
+在前端目录运行 `npm run locale:init -- fr` 可按默认语言的目录结构生成 `messages/fr/`，然后在生成的 JSON 中填写翻译。生成命令先校验默认词库，再保留所有消息键、将译文留空，并拒绝覆盖已有语言。目录名使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。脚手架、词库检查和 Vite 共用同一套词库校验。Vite 根据词库生成启动页、语言下拉框和按语言懒加载的词库。
 
 新增语言只需提交对应语言目录的 JSON。带动态值的句子、提示和无障碍标签统一在词库里声明，通过插值传入名称、状态、数量等值。操作或状态使用业务字段决定，并选择对应的消息键。显示数量先经过 `formatNumber`，标识和版本值保留原样。
 
-在前端目录运行 `npm run check:locales` 检查语言标签、业务文件、翻译键、插值以及 JSX 中的字面文案和直接拼接的文本属性。`npm run build` 也会执行该检查。翻译可调整 `{{0}}`、`{{1}}` 等插值的顺序或重复引用，须保留每个参数的编号。运行 `npm run check:locales -- --list` 可查看业务消息键及插值参数数量。默认语言排在首位，其余按语言标签排序。控制台依次尝试 URL 的 `lang` 参数、已保存的选择和浏览器语言，最后使用默认语言。匹配尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。新增、删除或重命名语言目录或业务词库文件后，重启正在运行的 Vite 开发服务器。
+在前端目录运行 `npm run check:locales` 校验全部词库，并核对源码中的翻译键、插值及 JSX 文案。`npm run build` 也会执行该检查。空译文、缺失的业务文件、重复键或插值不一致会报错。翻译可调整 `{{0}}`、`{{1}}` 等插值的顺序或重复引用，须保留每个参数的编号。运行 `npm run check:locales -- --list` 可查看业务消息键及插值参数数量。默认语言排在首位，其余按语言标签排序。控制台依次尝试 URL 的 `lang` 参数、已保存的选择和浏览器语言，最后使用默认语言。匹配尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。修改现有 JSON 后，刷新页面会重新校验。新增、删除或重命名语言目录或业务词库文件后，重启正在运行的 Vite 开发服务器。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -2086,6 +2092,10 @@ cloud-manager billing get tenant finance cloud-account 2026-11 native
   "provider": "alibaba-ecs",
   "revision": "3",
   "report_sha256": "替换为批准的账单归档摘要",
+  "pull_evidence": {
+    "observation_sha256": "替换为批准的拉取批次摘要",
+    "completion_sha256": "替换为批准的完成清单原件摘要"
+  },
   "totals": [{"currency": "CNY", "billed_cost": "1234.56", "effective_cost": "1100.80"}]
 }
 ```
@@ -2096,7 +2106,9 @@ cloud-manager billing-verify-close approved-close.json > close-evidence.json
 
 命令使用 `CLOUD_MANAGER_DATABASE_URL`，只读重放该版本的原始分卷并核对明细和汇总。该版本须仍为当前版本，厂商和归档摘要须与批准值一致。账单金额必填，摊销金额可按币种选填。指定摊销金额时，缺失摊销与金额不同都会失败。多出或缺少币种也会失败。按原币种比较十进制金额，保留退款负号和最多 12 位小数。报告保留控制值、观测值、批准文件 SHA-256 和差异，只有全部通过时才以零退出。账单追加新版本后需重新批准并核验。
 
-项目月结使用 `billing-verify-project-close`。批准文件的顶层保留 `version`、`tenant`、`project`、`period` 和 `source`，将单账号清单的 `account`、`provider`、`revision`、`report_sha256` 和 `totals` 放入 `accounts` 数组，每账号一项。命令按费用汇总的口径核对同一项目内已校验、当前可读的腾讯云、阿里云和华为云归属账号。在一个 PostgreSQL 只读快照内核对账号覆盖、所选来源的当前版本并逐一重放。报告记录快照时间、各账号当前版本和差异。漏报、多报、缺少该来源的账单、版本变化或任一对账失败都会返回非零状态。支持最多 64 个归属账号。
+从对象存储拉取且使用完成清单的账单可附带可选的 `pull_evidence`。`observation_sha256` 取已批准批次的拉取观察摘要，`completion_sha256` 取审核过的 `SHA256SUMS` 原件字节摘要。两个值均由 64 个小写十六进制字符组成。核验确认该批次属于同一账号、账期、来源和已批准版本，重放清单及全部对象，并将展开结果与账本原始分卷逐一比对。通过这部分核验时，报告返回 `verified_pull_evidence`。手工导入和历史无清单账单可省略该字段。
+
+项目月结使用 `billing-verify-project-close`。批准文件的顶层保留 `version`、`tenant`、`project`、`period` 和 `source`，将单账号清单的 `account`、`provider`、`revision`、`report_sha256`、可选的 `pull_evidence` 和 `totals` 放入 `accounts` 数组，每账号一项。命令按费用汇总的口径核对同一项目内已校验、当前可读的腾讯云、阿里云和华为云归属账号。在一个 PostgreSQL 只读快照内核对账号覆盖、所选来源的当前版本并逐一重放。报告记录快照时间、各账号当前版本和差异。漏报、多报、缺少该来源的账单、版本变化或任一对账失败都会返回非零状态。支持最多 64 个归属账号。
 
 ```sh
 cloud-manager billing-verify-project-close approved-project-close.json > project-close-evidence.json
@@ -2104,7 +2116,7 @@ cloud-manager billing-verify-project-close approved-project-close.json > project
 
 项目管理员也可在「费用 → 项目月结核验」上传同一份已批准的 JSON 文件。页面可查看各账号当前版本、按原币种比较批准金额与重放金额，并下载含原始清单 SHA-256 的核验证据。也可向 `POST /v1/tenants/{tenant}/projects/{project}/billing/close-verification` 提交清单。项目管理员的服务令牌或带 CSRF 证明的浏览器会话均可访问。有效清单即使有差异也返回 200，`passed` 和逐项结果给出结论。
 
-在线核验使用一个只读数据库快照。单个 API 副本同时执行一项，执行预算为 15 秒，输入清单上限 1 MiB。累计重放超过 16 MiB 原件或 50,000 条归档明细时返回 422，可用 CLI 核验。副本正在核验其他请求时返回 429 和 `Retry-After`。月结证据反映报告记录的快照时间，账单版本变化后应重新核验。
+在线核验使用一个只读数据库快照。单个 API 副本同时执行一项，执行预算为 15 秒，输入清单上限 1 MiB。账本分卷与获批批次的对象原件及完成清单共用 16 MiB 字节预算。超过字节预算或 50,000 条归档明细时返回 422，可用 CLI 核验。副本正在核验其他请求时返回 429 和 `Retry-After`。月结证据反映报告记录的快照时间，账单版本变化后应重新核验。
 
 ### 项目费用汇总
 
@@ -2152,7 +2164,7 @@ cloud-manager billing summary TENANT PROJECT 2026-01 2026-11 focus-1.0 USD \
 ]
 ```
 
-`objects` 支持 `csv`、单成员 `gzip` 和显式 CSV 成员列表的 `zip`。多对象配置应引用同一个已完成批次的不可变键。固定账期任务直接读取配置中的对象键和 ZIP 内部路径，可用 `sha256` 固定整个对象的摘要。改变同一账期任务的对象、解析规则或调度间隔时递增 `generation`，凭据轮换可以沿用任务代次。每次最多读取 64 MiB 厂商原件，展开后的 CSV 沿用账本分卷、大小和行数上限。
+`objects` 支持 `csv`、单成员 `gzip` 和显式 CSV 成员列表的 `zip`。多对象配置应引用同一个已完成批次的不可变键，或启用下述完成清单。固定账期任务直接读取配置中的对象键和 ZIP 内部路径，可用 `sha256` 固定整个对象的摘要。改变同一账期任务的对象、完成清单、解析规则或调度间隔时递增 `generation`，凭据轮换可以沿用任务代次。每次最多读取 64 MiB 原件和清单，展开后的 CSV 沿用账本分卷、大小和行数上限。
 
 订阅按账期使用可预测的对象键时，可将 `period` 替换为 `"month_window":{"utc_offset_minutes":480,"previous_months":1}`，对象键写成 `billing/{period}/export.zip` 或 `billing/{compact_period}/export.zip`。占位符分别展开为 `YYYY-MM` 和 `YYYYMM`，也可用于 ZIP 成员名。每个对象键都必须包含账期占位符。同一个租户、归属项目、账号和账单来源只能配置一个滚动任务，使用固定账期或滚动账期中的一种模式。需要用固定摘要或独立账期控制总额时，使用固定账期配置。
 
@@ -2164,9 +2176,20 @@ cloud-manager billing-pull tenant finance cloud-account 2026-11 native
 cloud-manager billing-pull-status tenant finance cloud-account 2026-11 native
 cloud-manager billing-pull-source tenant finance cloud-account 2026-11 native OBSERVATION_SHA256 1 > original.zip
 cloud-manager billing-pull-replay tenant finance cloud-account 2026-11 native OBSERVATION_SHA256
+cloud-manager billing-pull-evidence tenant finance cloud-account 2026-11 native OBSERVATION_SHA256 > pull-evidence.json
 ```
 
-独立控制器逐个领取到期任务，租约、失败状态和下次执行时间保存在 PostgreSQL。一次拉取先读对象元数据，下载使用对应 ETag 条件，发布前复核所有对象。重复观察到同一批次时只读元数据。获取失败、对象改版或分卷不完整会留下失败状态，已发布账本保持原版本。新账单、原件及拉取状态在同一事务发布。状态命令返回观察摘要及关联账单版本，原件按对象键排序编号。重放重新解压归档原件、校验摘要，并检查选中分卷生成的账本明细与汇总。
+独立控制器逐个领取到期任务，租约、失败状态和下次执行时间保存在 PostgreSQL。多个副本可同时发现新账期，同一作用域只登记一个任务，同一时点只授予一个有效租约。一次拉取先读对象元数据，下载使用对应 ETag 条件，发布前复核所有对象。重复观察到同一批次时只读元数据。获取失败、对象改版或分卷不完整会留下失败状态，已发布账本保持原版本。新账单、原件及拉取状态在同一事务发布。状态命令返回观察摘要及关联账单版本，原件按对象键排序编号。重放重新解压归档原件、校验摘要，并检查选中分卷生成的账本明细与汇总。
+
+##### 按完成清单发布账单
+
+导出系统分批更新对象时，先执行迁移 `0218_billing_pull_completion`，再给拉取任务设置 `"completion_manifest":"billing/2026-11/SHA256SUMS"`。滚动账期可用 `billing/{period}/SHA256SUMS` 或 `billing/{compact_period}/SHA256SUMS`。清单和分卷位于同一个配置桶，给读取身份授予清单的 `HEAD` 和 `GET` 权限。
+
+导出方在全部分卷就绪后上传清单。清单使用 `sha256sum` 格式，每行包含原件 SHA-256 和完整对象键。压缩分卷使用压缩原件的摘要。清单最多 64 KiB，须与 `objects` 一一对应，固定配置摘要也须一致。拉取时先取得清单，逐卷核对下载字节，发布前再次验证分卷和清单的 ETag。清单与分卷不匹配、对象缺失或拉取期间换版时保留上一次发布。
+
+清单原件与账本、分卷和拉取状态在同一事务归档。用 `billing-pull-source TENANT PROJECT ACCOUNT PERIOD SOURCE OBSERVATION_SHA256 0` 导出原清单。用 `billing-pull-replay` 核对原清单、全部原件和账本明细，再用结账命令与独立批准的控制总额对账。
+
+`billing-pull-evidence` 使用 `CLOUD_MANAGER_DATABASE_URL`，在同一个只读数据库快照中重放批次并输出验收清单。清单包括租户、项目、观察摘要、归档时间、核验时间及该快照中的账单版本和原币种汇总。用 `revision_text` 保留精确版本号。按 `objects` 中的 `number` 逐项用 `billing-pull-source` 导出原始字节，并核对 `bytes` 和 `sha256`。启用完成清单时，编号 0 的摘要和顶层 `observation_sha256` 可用于填写独立月结批准文件的 `pull_evidence`。历史批次仍可重放，`report.current` 标明它在该快照中是否为当前版本。原件、完成清单或账本核验失败时不生成验收清单。
 
 #### 三云账单读取预算
 
@@ -2816,7 +2839,7 @@ go run ./cmd/cloud-manager event-disable project-a-audit
 
 接收端应使用与云管恢复相互独立的存储。验证原始正文签名，并核对接收端、租户和项目后，按来源环境、租户、项目及 `admission_id` 去重，持久保存投递 ID 和正文摘要，然后返回 2xx。生成恢复清单时，用已归档的受理身份和 `accepted_at` 建立预期操作集合，分别从只读观测、终态回执或批准的处置记录核对预期终态。
 
-`202` 表示云管已提交本地受理。外部归档在接收端提交后才可作为独立证据。故障窗口包含尚未投递的记录时，继续使用独立的客户端受理记录和下游证据核对覆盖范围。首次登记只覆盖后续受理。
+`202` 表示云管已提交受理。配置操作备库核验时，操作 API 还会从备库核对受理记录。外部归档在接收端提交后可作为单独的时间点恢复证据。故障窗口包含尚未投递的记录时，继续使用独立的客户端受理记录和下游证据核对覆盖范围。首次登记只覆盖后续受理。
 
 #### 部署受理归档接收端
 
@@ -2904,7 +2927,7 @@ cloud-manager admission-archive audit production-region-a 2026-11-29T01:00:00Z \
 
 至少确认一笔操作、截止时点前确认的每笔受理均有同时点或更早的 `confirmed_at`、没有不确定请求且客户端采集未中断时，命令返回成功。覆盖不足时仍输出报告并返回非零。迟到重投或补齐确认后，原事故时点的覆盖结果继续失败。该报告对应独立客户端实际观测的请求范围。归档库自身的跨节点接管和故障域隔离仍按部署环境验证。解冻继续使用签名清单、恢复库和云端只读证据核验。
 
-发布策略可启用 `admission_coverage`。启用后，`operations verify-release` 从签名证据的负载清单、客户端报告和归档导出重新计算覆盖，并与已批准的终态集合和恢复账本比对。设置 `admission_coverage.require_standby_verification=true` 后，每笔计入覆盖的受理必须有不晚于故障截止点的 `standby_verified_at`。[发布验收流程](acceptance.md#高可用与恢复证据随操作发布核验)
+发布策略可启用 `admission_coverage`。`operations verify-release` 从签名证据的负载清单、客户端报告和归档导出重新计算覆盖，并与已批准的终态集合和恢复账本比对。`admission_coverage.require_api_standby_receipt=true` 要求故障前的受理响应有操作库备库核验标记，并带有批准的 API 构建版本。`admission_coverage.require_standby_verification=true` 要求每笔计入覆盖的归档回执有不晚于故障截止点的 `standby_verified_at`。两个选项可以同时启用。[发布验收流程](acceptance.md#高可用与恢复证据随操作发布核验)
 
 #### 恢复时核对接收方回执
 

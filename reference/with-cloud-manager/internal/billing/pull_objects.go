@@ -31,7 +31,8 @@ type PullObject struct {
 type pulledObject struct {
 	PullObject
 	provider.ObjectMeta
-	raw []byte
+	raw    []byte
+	digest string
 }
 
 func (o PullObject) valid() bool {
@@ -60,10 +61,19 @@ func (o PullObject) valid() bool {
 type expandedBill struct {
 	parts [][]byte
 	bytes int
+	limit int
+}
+
+func (bill *expandedBill) remaining() int {
+	limit := bill.limit
+	if limit == 0 {
+		limit = MaxTotalBytes
+	}
+	return limit - bill.bytes
 }
 
 func (bill *expandedBill) add(ctx context.Context, source io.Reader) error {
-	limit := min(MaxPartBytes, MaxTotalBytes-bill.bytes)
+	limit := min(MaxPartBytes, bill.remaining())
 	if limit < 1 || len(bill.parts) >= MaxParts {
 		return provider.ErrObjectSize
 	}
@@ -101,7 +111,7 @@ func (bill *expandedBill) appendObject(ctx context.Context, object pulledObject)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if len(bill.parts) >= MaxParts || len(object.raw) > MaxPartBytes || len(object.raw) > MaxTotalBytes-bill.bytes {
+		if len(bill.parts) >= MaxParts || len(object.raw) > MaxPartBytes || len(object.raw) > bill.remaining() {
 			return provider.ErrObjectSize
 		}
 		bill.bytes += len(object.raw)

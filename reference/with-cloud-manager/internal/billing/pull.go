@@ -13,10 +13,15 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+type pullObservation struct {
+	digest     string
+	objects    []pulledObject
+	completion *pullCompletion
+}
+
 type pulledReport struct {
-	observation string
-	objects     []pulledObject
-	prepared    preparedReport
+	pullObservation
+	prepared preparedReport
 }
 
 func (p Puller) RunOnce(ctx context.Context, force bool) (PullStatus, error) {
@@ -27,13 +32,13 @@ func (p Puller) RunOnce(ctx context.Context, force bool) (PullStatus, error) {
 	fetchCtx, cancel := context.WithTimeout(ctx, pullTimeout)
 	defer cancel()
 	p.reader = &budgetedPullReader{puller: p, claim: claim}
-	observation, objects, err := p.inspect(fetchCtx)
-	if err == nil && observation == claim.status.Observation {
+	observation, err := p.inspect(fetchCtx)
+	if err == nil && observation.digest == claim.status.Observation {
 		return p.finishWithoutReport(ctx, claim, "unchanged", nil)
 	}
 	if err == nil {
 		var report pulledReport
-		report, err = p.download(fetchCtx, claim, observation, objects)
+		report, err = p.download(fetchCtx, claim, observation)
 		if err == nil {
 			status, publishErr := p.publish(fetchCtx, claim, report)
 			if publishErr == nil {
@@ -58,31 +63,58 @@ func (p Puller) RunOnce(ctx context.Context, force bool) (PullStatus, error) {
 	return p.finishWithoutReport(ctx, claim, pullFailure(err), err)
 }
 
-func (p Puller) inspect(ctx context.Context) (string, []pulledObject, error) {
-	objects := make([]pulledObject, 0, len(p.job.Objects))
+func (p Puller) inspect(ctx context.Context) (pullObservation, error) {
+	result := pullObservation{objects: make([]pulledObject, 0, len(p.job.Objects))}
 	var size int64
+	if p.job.CompletionManifest != "" {
+		meta, err := p.reader.Head(ctx, p.job.CompletionManifest, "")
+		if err != nil {
+			return pullObservation{}, err
+		}
+		if meta.Bytes < 1 || meta.Bytes > maxCompletionBytes {
+			return pullObservation{}, provider.ErrObjectSize
+		}
+		if meta.ETag == "" {
+			return pullObservation{}, ErrPullArchive
+		}
+		result.completion = &pullCompletion{ObjectMeta: meta}
+		size = meta.Bytes
+	}
 	for _, object := range p.job.Objects {
 		meta, err := p.reader.Head(ctx, object.Key, "")
 		if err != nil {
-			return "", nil, err
+			return pullObservation{}, err
 		}
 		if meta.Bytes < 1 || meta.Bytes > MaxTotalBytes-size || (object.Format == pullCSV && meta.Bytes > MaxPartBytes) {
-			return "", nil, provider.ErrObjectSize
+			return pullObservation{}, provider.ErrObjectSize
 		}
 		size += meta.Bytes
-		objects = append(objects, pulledObject{PullObject: object, ObjectMeta: meta})
+		result.objects = append(result.objects, pulledObject{PullObject: object, ObjectMeta: meta})
 	}
-	data, err := json.Marshal(objects)
+	data, err := json.Marshal(result.objects)
 	if err != nil {
-		return "", nil, err
+		return pullObservation{}, err
 	}
-	return digestOf(append([]byte(p.digest+"\x00"), data...)), objects, nil
+	evidence := append([]byte(p.digest+"\x00"), data...)
+	if result.completion != nil {
+		marker, err := json.Marshal(result.completion.ObjectMeta)
+		if err != nil {
+			return pullObservation{}, err
+		}
+		evidence = append(append(evidence, 0), marker...)
+	}
+	result.digest = digestOf(evidence)
+	return result, nil
 }
 
-func (p Puller) download(ctx context.Context, claim pullClaim, observation string, objects []pulledObject) (pulledReport, error) {
+func (p Puller) download(ctx context.Context, claim pullClaim, observation pullObservation) (pulledReport, error) {
+	digests, err := p.readCompletion(ctx, observation)
+	if err != nil {
+		return pulledReport{}, err
+	}
 	var bill expandedBill
-	for i := range objects {
-		object := &objects[i]
+	for i := range observation.objects {
+		object := &observation.objects[i]
 		raw, err := p.reader.Read(ctx, object.Key, object.ObjectMeta, MaxTotalBytes)
 		if err != nil {
 			return pulledReport{}, err
@@ -90,20 +122,33 @@ func (p Puller) download(ctx context.Context, claim pullClaim, observation strin
 		if int64(len(raw)) != object.Bytes {
 			return pulledReport{}, provider.ErrObjectChanged
 		}
-		if object.SHA256 != "" && digestOf(raw) != object.SHA256 {
+		object.digest = digestOf(raw)
+		if object.SHA256 != "" && object.digest != object.SHA256 {
 			return pulledReport{}, ErrPullArchive
+		}
+		if digests != nil && object.digest != digests[object.Key] {
+			return pulledReport{}, provider.ErrObjectChanged
 		}
 		object.raw = raw
 		if err := bill.appendObject(ctx, *object); err != nil {
 			return pulledReport{}, err
 		}
 	}
-	for _, object := range objects {
+	for _, object := range observation.objects {
 		meta, err := p.reader.Head(ctx, object.Key, object.ETag)
 		if err != nil {
 			return pulledReport{}, err
 		}
 		if meta != object.ObjectMeta {
+			return pulledReport{}, provider.ErrObjectChanged
+		}
+	}
+	if marker := observation.completion; marker != nil {
+		meta, err := p.reader.Head(ctx, p.job.CompletionManifest, marker.ETag)
+		if err != nil {
+			return pulledReport{}, err
+		}
+		if meta != marker.ObjectMeta {
 			return pulledReport{}, provider.ErrObjectChanged
 		}
 	}
@@ -114,7 +159,7 @@ func (p Puller) download(ctx context.Context, claim pullClaim, observation strin
 	if prepared.rows == 0 {
 		return pulledReport{}, ErrPullArchive
 	}
-	return pulledReport{observation: observation, prepared: prepared, objects: objects}, nil
+	return pulledReport{pullObservation: observation, prepared: prepared}, nil
 }
 
 func (p Puller) publish(ctx context.Context, claim pullClaim, report pulledReport) (PullStatus, error) {
@@ -144,16 +189,24 @@ func (p Puller) publish(ctx context.Context, claim pullClaim, report pulledRepor
 		if !entry.report.Current {
 			outcome = "historical"
 		}
-		status, err = p.finishPull(ctx, tx, claim, outcome, p.job.IntervalSeconds, 0, report.observation, &entry.report.Revision)
+		status, err = p.finishPull(ctx, tx, claim, outcome, p.job.IntervalSeconds, 0, report.digest, &entry.report.Revision)
 		return err
 	})
 	return status, err
 }
 
 func (p Puller) archive(ctx context.Context, tx *sql.Tx, reportID string, report pulledReport) error {
-	result, err := tx.ExecContext(ctx, `INSERT INTO cmp_billing_pull_batches(job_id,observation,report_id,generation,region,bucket)
-		VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (job_id,observation) DO NOTHING`,
-		p.id, report.observation, reportID, p.job.Generation, p.job.Region, p.job.Bucket)
+	var completionETag, completionDigest string
+	var completionRaw []byte
+	if marker := report.completion; marker != nil {
+		completionETag, completionDigest, completionRaw = marker.ETag, digestOf(marker.raw), marker.raw
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO cmp_billing_pull_batches(job_id,observation,report_id,generation,region,bucket,
+		completion_key,completion_etag,completion_sha256,completion_raw)
+		VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),$10)
+		ON CONFLICT (job_id,observation) DO NOTHING`,
+		p.id, report.digest, reportID, p.job.Generation, p.job.Region, p.job.Bucket,
+		p.job.CompletionManifest, completionETag, completionDigest, completionRaw)
 	if err != nil {
 		return err
 	}
@@ -163,8 +216,9 @@ func (p Puller) archive(ctx context.Context, tx *sql.Tx, reportID string, report
 	}
 	if added == 0 {
 		var same bool
-		if err := tx.QueryRowContext(ctx, `SELECT report_id=$3::uuid FROM cmp_billing_pull_batches
-			WHERE (job_id,observation)=($1,$2)`, p.id, report.observation, reportID).Scan(&same); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT report_id=$3::uuid AND completion_sha256 IS NOT DISTINCT FROM NULLIF($4,'')
+			FROM cmp_billing_pull_batches WHERE (job_id,observation)=($1,$2)`,
+			p.id, report.digest, reportID, completionDigest).Scan(&same); err != nil {
 			return err
 		}
 		if !same {
@@ -179,8 +233,8 @@ func (p Puller) archive(ctx context.Context, tx *sql.Tx, reportID string, report
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO cmp_billing_pull_objects
 			(job_id,observation,object_no,object_key,format,etag,entries,digest,raw)
-			VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)`, p.id, report.observation, i+1, object.Key, object.Format,
-			object.ETag, entries, digestOf(object.raw), object.raw); err != nil {
+			VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)`, p.id, report.digest, i+1, object.Key, object.Format,
+			object.ETag, entries, object.digest, object.raw); err != nil {
 			return err
 		}
 	}

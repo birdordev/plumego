@@ -3,6 +3,7 @@ package billinghttp
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -39,7 +40,12 @@ func ProjectCloseHandler(verifier billingservice.ProjectCloseVerifier, logger pl
 				io.Closer
 			}{io.TeeReader(r.Body, digest), r.Body}
 		}
-		if err := contract.DecodeUniqueJSONRequest(r, &manifest, contract.JSONRequestOptions{MaxBytes: 1 << 20}); err != nil {
+		var raw json.RawMessage
+		if err := contract.DecodeJSONRequest(r, &raw, contract.JSONRequestOptions{MaxBytes: 1 << 20}); err != nil {
+			writeBillingError(w, r, err, logger)
+			return
+		}
+		if err := billingservice.DecodeCloseManifest(raw, &manifest); err != nil {
 			writeBillingError(w, r, err, logger)
 			return
 		}

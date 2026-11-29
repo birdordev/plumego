@@ -17,6 +17,7 @@ import (
 
 func TestBillingPullPlanMonthWindow(t *testing.T) {
 	profile := rollingBillingProfile(provider.TencentCVM, "tencent", "ap-guangzhou", "exports-1250000000")
+	profile.CompletionManifest = "exports/{compact_period}/SHA256SUMS"
 	profile.MonthWindow.PreviousMonths = 2
 	boundary := time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC)
 	plan, err := billingservice.LoadBillingPullPlan(billing.Store{}, writeBillingPullProfiles(t, profile), nil, boundary.Add(-time.Nanosecond))
@@ -84,6 +85,9 @@ func TestBillingPullPlanRejectsAmbiguousWindows(t *testing.T) {
 			p.Source, p.Manifest = billing.Focus, billing.Manifest{Provider: provider.TencentCVM}
 		}},
 		{"object key missing period", func(p *billingservice.BillingPullProfile) { p.Objects[0].Key = "export.csv" }},
+		{"completion key missing period", func(p *billingservice.BillingPullProfile) { p.CompletionManifest = "exports/SHA256SUMS" }},
+		{"completion key with unknown token", func(p *billingservice.BillingPullProfile) { p.CompletionManifest = "{period}/{other}" }},
+		{"completion key equals an export object", func(p *billingservice.BillingPullProfile) { p.CompletionManifest = p.Objects[0].Key }},
 		{"unknown template token", func(p *billingservice.BillingPullProfile) { p.Objects[0].Key += "{unexpected}" }},
 		{"fixed digest", func(p *billingservice.BillingPullProfile) { p.Objects[0].SHA256 = strings.Repeat("a", 64) }},
 		{"fixed control total", func(p *billingservice.BillingPullProfile) { p.Manifest.ExpectedBilled = map[string]string{"CNY": "42"} }},

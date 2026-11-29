@@ -14,6 +14,26 @@ import (
 
 const maxWatchEvents = 256
 
+var errWatchTransport = errors.New("watch transport interrupted")
+
+type watchStreamReader struct {
+	source      io.Reader
+	interrupted bool
+}
+
+func (r *watchStreamReader) Read(p []byte) (int, error) {
+	if r.interrupted {
+		return 0, errWatchTransport
+	}
+	n, err := r.source.Read(p)
+	if err != nil && err != io.EOF {
+		// Preserve the interruption if the JSON decoder first consumes buffered events.
+		r.interrupted = true
+		return n, errWatchTransport
+	}
+	return n, err
+}
+
 type watchEvent struct {
 	Type   string          `json:"type"`
 	Object json.RawMessage `json:"object"`
@@ -35,21 +55,31 @@ func (c *Client) watch(ctx context.Context, source workloadSource, base collecti
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	bounded := &io.LimitedReader{R: budget.reader(resp.Body), N: maxPageBytes + 1}
+	var stream io.Reader = resp.Body
+	if !resp.Uncompressed {
+		// Keep decompression errors distinct from transport interruptions.
+		stream = &watchStreamReader{source: stream}
+	}
+	bounded := &io.LimitedReader{R: budget.reader(stream), N: maxPageBytes + 1}
 	decoder := json.NewDecoder(bounded)
 	version := base.version
 	for i := 0; i < maxWatchEvents; i++ {
 		var event watchEvent
-		if err := decoder.Decode(&event); err != nil {
-			if ctx.Err() != nil {
-				return collectionSnapshot{}, ctx.Err()
-			}
-			if err == io.EOF || (i > 0 && errors.Is(err, io.ErrUnexpectedEOF)) {
-				break
-			}
-			return collectionSnapshot{}, invalid
+		err := decoder.Decode(&event)
+		if err != nil && ctx.Err() != nil {
+			return collectionSnapshot{}, ctx.Err()
 		}
 		if bounded.N == 0 {
+			return collectionSnapshot{}, invalid
+		}
+		if err != nil {
+			interrupted := err == errWatchTransport
+			if err == io.EOF || (i > 0 && (interrupted || errors.Is(err, io.ErrUnexpectedEOF))) {
+				break
+			}
+			if interrupted {
+				return collectionSnapshot{}, &provider.Failure{Kind: provider.Transient}
+			}
 			return collectionSnapshot{}, invalid
 		}
 		checkpoint, err := event.apply(source, items)

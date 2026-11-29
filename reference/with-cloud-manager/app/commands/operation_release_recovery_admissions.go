@@ -14,6 +14,7 @@ type releaseRecoveryAdmissionPolicy struct {
 	Source                     string `json:"source"`
 	WorkloadSHA256             string `json:"workload_sha256"`
 	RequireStandbyVerification bool   `json:"require_standby_verification,omitempty"`
+	RequireAPIStandbyReceipt   bool   `json:"require_api_standby_receipt,omitempty"`
 }
 
 func (p releaseRecoveryAdmissionPolicy) valid() bool {
@@ -55,6 +56,10 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 	}
 	result := newAdmissionArchiveAudit(report, approved.Source, digest, timeline.DisruptedAt)
 	result.StandbyVerificationRequired = approved.RequireStandbyVerification
+	result.APIStandbyReceiptRequired = approved.RequireAPIStandbyReceipt
+	if approved.RequireAPIStandbyReceipt && policy.RequireAPIRevision {
+		result.expectedAPIRevision = policy.Revision
+	}
 	expected, _, err := result.collect(report)
 	if err != nil {
 		return nil, invalid

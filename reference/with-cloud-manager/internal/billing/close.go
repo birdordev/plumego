@@ -11,16 +11,22 @@ import (
 var closeAmountFormat = regexp.MustCompile(`^[+-]?[0-9]{1,32}(\.[0-9]{1,12})?$`)
 
 type CloseManifest struct {
-	Version      int            `json:"version"`
-	Tenant       string         `json:"tenant"`
-	Project      string         `json:"project"`
-	Account      string         `json:"account"`
-	Period       string         `json:"period"`
-	Source       string         `json:"source"`
-	Provider     string         `json:"provider"`
-	Revision     int64          `json:"revision,string"`
-	ReportSHA256 string         `json:"report_sha256"`
-	Totals       []CloseControl `json:"totals"`
+	Version      int                `json:"version"`
+	Tenant       string             `json:"tenant"`
+	Project      string             `json:"project"`
+	Account      string             `json:"account"`
+	Period       string             `json:"period"`
+	Source       string             `json:"source"`
+	Provider     string             `json:"provider"`
+	Revision     int64              `json:"revision,string"`
+	ReportSHA256 string             `json:"report_sha256"`
+	PullEvidence *ClosePullEvidence `json:"pull_evidence,omitempty"`
+	Totals       []CloseControl     `json:"totals"`
+}
+
+type ClosePullEvidence struct {
+	ObservationSHA256 string `json:"observation_sha256"`
+	CompletionSHA256  string `json:"completion_sha256"`
 }
 
 type CloseControl struct {
@@ -30,13 +36,14 @@ type CloseControl struct {
 }
 
 type CloseReport struct {
-	Approved     CloseManifest   `json:"approved"`
-	ReportSHA256 string          `json:"report_sha256"`
-	Current      bool            `json:"current"`
-	Rows         int             `json:"rows"`
-	Currencies   []CloseCurrency `json:"currencies"`
-	Issues       []string        `json:"issues"`
-	Passed       bool            `json:"passed"`
+	Approved             CloseManifest      `json:"approved"`
+	ReportSHA256         string             `json:"report_sha256"`
+	Current              bool               `json:"current"`
+	Rows                 int                `json:"rows"`
+	Currencies           []CloseCurrency    `json:"currencies"`
+	VerifiedPullEvidence *ClosePullEvidence `json:"verified_pull_evidence,omitempty"`
+	Issues               []string           `json:"issues"`
+	Passed               bool               `json:"passed"`
 }
 
 type CloseCurrency struct {
@@ -50,6 +57,10 @@ func (m CloseManifest) valid() bool {
 	digest, err := hex.DecodeString(m.ReportSHA256)
 	if !m.key().Valid() || m.Version != 1 || m.Revision < 1 || focusProvider(m.Provider) == "" || err != nil || len(digest) != sha256.Size ||
 		hex.EncodeToString(digest) != m.ReportSHA256 || len(m.Totals) == 0 || len(m.Totals) > 64 {
+		return false
+	}
+	if m.PullEvidence != nil && (!observationDigest.MatchString(m.PullEvidence.ObservationSHA256) ||
+		!observationDigest.MatchString(m.PullEvidence.CompletionSHA256)) {
 		return false
 	}
 	seen := make(map[string]bool, len(m.Totals))
@@ -71,7 +82,7 @@ func (s Store) VerifyClose(ctx context.Context, m CloseManifest) (CloseReport, e
 	if !m.valid() {
 		return CloseReport{}, ErrInvalid
 	}
-	archived, err := s.Verify(ctx, m.key(), m.Revision)
+	archived, err := s.verifyRevision(ctx, m.key(), m.Revision, m.PullEvidence)
 	if err != nil {
 		return CloseReport{}, err
 	}
@@ -80,7 +91,7 @@ func (s Store) VerifyClose(ctx context.Context, m CloseManifest) (CloseReport, e
 
 func compareApprovedClose(m CloseManifest, archived Report) CloseReport {
 	result := CloseReport{Approved: m, ReportSHA256: archived.Digest, Current: archived.Current, Rows: archived.Rows,
-		Issues: []string{}, Currencies: make([]CloseCurrency, 0, len(m.Totals))}
+		Issues: []string{}, Currencies: make([]CloseCurrency, 0, len(m.Totals)), VerifiedPullEvidence: m.PullEvidence}
 	if !archived.Current {
 		result.Issues = append(result.Issues, "report_superseded")
 	}

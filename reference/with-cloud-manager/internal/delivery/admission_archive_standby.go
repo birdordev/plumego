@@ -5,15 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"with-cloud-manager/internal/pgstandby"
 )
 
 var errArchiveStandbyEvidence = errors.New("operation admission archive standby evidence is unavailable")
 
-const archiveStandbyAvailable = "pg_is_in_recovery() AND current_setting('fsync')='on'"
-
 func (a AdmissionArchive) standbyReady(ctx context.Context) error {
 	var ready bool
-	err := a.standby.QueryRowContext(ctx, `SELECT `+archiveStandbyAvailable+`
+	err := a.standby.QueryRowContext(ctx, `SELECT `+pgstandby.DurableRead+`
 		AND has_table_privilege('cmp_archived_admissions','SELECT')
 		AND has_table_privilege('cmp_archived_admission_confirmations','SELECT')`).Scan(&ready)
 	if err != nil || !ready {
@@ -40,7 +40,7 @@ func (a AdmissionArchive) verifyStandbyReceipt(ctx context.Context, source strin
 		return archiveConfirmation{}, errors.Join(errArchiveStandbyEvidence, err)
 	}
 	var matches bool
-	err := a.standby.QueryRowContext(ctx, "SELECT "+archiveStandbyAvailable+" AND EXISTS (SELECT 1 "+receipt+
+	err := a.standby.QueryRowContext(ctx, "SELECT "+pgstandby.DurableRead+" AND EXISTS (SELECT 1 "+receipt+
 		" AND received_at=$8 AND (NOT $7 OR confirmed_at=$9))",
 		source, event.OperationID, event.DeliveryID, digest, body, event.AcceptedAt, requireConfirmation, received, confirmation.at).Scan(&matches)
 	if err != nil || !matches {

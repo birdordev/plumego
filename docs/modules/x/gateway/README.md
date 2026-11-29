@@ -48,6 +48,14 @@ For WebSocket upgrades, HTTPS backends use TLS with the transport's
 `TLSClientConfig` and HTTP/1.1 ALPN. The upgrade uses the configured proxy
 timeout and validates the upstream certificate under the transport's TLS policy.
 
+For HTTP forwarding, `RetryCount` allows another attempt before the response
+is committed when both the incoming and forwarded requests are bodyless and
+use `GET`, `HEAD`, `OPTIONS`, or `TRACE`. A transport failure can leave an upstream
+write in an unknown state. An `Idempotency-Key` or `X-Idempotency-Key` is forwarded for the
+application to evaluate. A bodyless write uses a fresh upstream connection if
+it carries either key or is rewritten to a safe method. This prevents an
+implicit replay on a reused connection.
+
 ## Current test coverage
 
 - `newBackendCircuitBreaker`: nil-config defaults (closed state), explicit config, Trip/Reset lifecycle

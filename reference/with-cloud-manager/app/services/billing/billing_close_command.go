@@ -54,13 +54,23 @@ func readCloseManifest(path string, limit int, manifest any) (string, error) {
 	if err != nil {
 		return "", billingStorageError(err)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(manifest); err != nil || decoder.Decode(new(any)) != io.EOF {
-		return "", billing.ErrInvalid
+	if err := DecodeCloseManifest(raw, manifest); err != nil {
+		return "", err
 	}
 	digest := sha256.Sum256(raw)
 	return hex.EncodeToString(digest[:]), nil
+}
+
+func DecodeCloseManifest(raw []byte, manifest any) error {
+	if err := checkBillingJSONObject(raw); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(manifest); err != nil {
+		return billing.ErrInvalid
+	}
+	return nil
 }
 
 func writeCloseResult(output io.Writer, result any, passed bool) error {

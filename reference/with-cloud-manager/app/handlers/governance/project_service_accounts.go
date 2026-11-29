@@ -95,7 +95,16 @@ func administrationHandler(logger plumelog.StructuredLogger, serve func(context.
 			writeProjectMemberError(w, r, err, logger)
 			return
 		}
-		if err := contract.WriteResponse(w, r, status, value, nil); err != nil {
+		switch status {
+		case http.StatusOK:
+			err = contract.WriteResponse(w, r, http.StatusOK, value, nil)
+		case http.StatusCreated:
+			err = contract.WriteResponse(w, r, http.StatusCreated, value, nil)
+		default:
+			writeProjectMemberError(w, r, contract.NewErrorBuilder().Type(contract.TypeInternal).Build(), logger)
+			return
+		}
+		if err != nil {
 			logger.Warn("Administration response write failed", plumelog.Fields{})
 		}
 	})

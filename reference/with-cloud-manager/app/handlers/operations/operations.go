@@ -12,6 +12,7 @@ import (
 	"github.com/birdordev/plumego/router"
 
 	"with-cloud-manager/app/handlers/transport"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
@@ -48,7 +49,8 @@ const LoadBalancerBackendDetachRoute = "/v1/tenants/:tenant/projects/:project/lo
 const LoadBalancerBackendWeightRoute = "/v1/tenants/:tenant/projects/:project/load-balancers/backend-weight"
 const LoadBalancerTargetGroupRenameRoute = "/v1/tenants/:tenant/projects/:project/load-balancers/rename-target-group"
 
-func OperationHandler(store operations.Store, logger plumelog.StructuredLogger) http.Handler {
+func OperationHandler(store operations.Store, receipts ReceiptWriter) http.Handler {
+	logger := receipts.logger
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, authenticated := transport.RequestCredential(r)
@@ -60,7 +62,7 @@ func OperationHandler(store operations.Store, logger plumelog.StructuredLogger) 
 		defer cancel()
 		scope := identity.Scope{Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project")}
 		if r.Method == http.MethodPost {
-			submitOperation(ctx, w, r, store, token, scope, logger)
+			receipts.submitOperation(ctx, w, r, store, token, scope)
 			return
 		}
 		op, err := store.Get(ctx, token, scope, router.Param(r, "operation"))
@@ -74,7 +76,8 @@ func OperationHandler(store operations.Store, logger plumelog.StructuredLogger) 
 	})
 }
 
-func submitOperation(ctx context.Context, w http.ResponseWriter, r *http.Request, store operations.Store, token string, scope identity.Scope, logger plumelog.StructuredLogger) {
+func (writer ReceiptWriter) submitOperation(ctx context.Context, w http.ResponseWriter, r *http.Request, store operations.Store, token string, scope identity.Scope) {
+	logger := writer.logger
 	revision, ok := transport.AccountRevision(r)
 	if !ok {
 		transport.WriteAccountError(w, r, identity.ErrAccountStale, logger)
@@ -91,10 +94,11 @@ func submitOperation(ctx context.Context, w http.ResponseWriter, r *http.Request
 		return
 	}
 	op, err := store.Submit(ctx, token, scope, keys[0], revision, input)
-	WriteOperationReceipt(w, r, scope, op, err, logger)
+	writer.Write(ctx, w, r, scope, op, err)
 }
 
-func CreationHandler[T any](submit func(context.Context, string, identity.Scope, string, T) (operations.Operation, error), logger plumelog.StructuredLogger) http.Handler {
+func CreationHandler[T any](submit func(context.Context, string, identity.Scope, string, T) (operations.Operation, error), receipts ReceiptWriter) http.Handler {
+	logger := receipts.logger
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, authenticated := transport.RequestCredential(r)
@@ -116,7 +120,7 @@ func CreationHandler[T any](submit func(context.Context, string, identity.Scope,
 		defer cancel()
 		scope := identity.Scope{Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project")}
 		op, err := submit(ctx, token, scope, keys[0], input)
-		WriteOperationReceipt(w, r, scope, op, err, logger)
+		receipts.Write(ctx, w, r, scope, op, err)
 	})
 }
 
@@ -285,7 +289,18 @@ func writeBareMetalReclaim(w http.ResponseWriter, r *http.Request, status int, r
 	}
 }
 
-func WriteOperationReceipt(w http.ResponseWriter, r *http.Request, scope identity.Scope, op operations.Operation, err error, logger plumelog.StructuredLogger) {
+type ReceiptWriter struct {
+	standby  operations.AdmissionStandby
+	logger   plumelog.StructuredLogger
+	revision string
+}
+
+func NewReceiptWriter(standby operations.AdmissionStandby, logger plumelog.StructuredLogger, revision string) ReceiptWriter {
+	return ReceiptWriter{standby: standby, logger: logger, revision: revision}
+}
+
+func (writer ReceiptWriter) Write(ctx context.Context, w http.ResponseWriter, r *http.Request, scope identity.Scope, op operations.Operation, err error) {
+	logger := writer.logger
 	switch {
 	case errors.Is(err, operations.ErrVolumeStale):
 		err = VolumeRevisionError()
@@ -297,6 +312,10 @@ func WriteOperationReceipt(w http.ResponseWriter, r *http.Request, scope identit
 		err = contract.NewErrorBuilder().Type(contract.TypeRateLimited).Message("instance or active operation quota exhausted").Build()
 	}
 	if err != nil {
+		transport.WriteAccountError(w, r, err, logger)
+		return
+	}
+	if err := writer.setReceiptHeaders(ctx, w.Header(), scope, "", []operations.Operation{op}); err != nil {
 		transport.WriteAccountError(w, r, err, logger)
 		return
 	}
@@ -313,7 +332,22 @@ func WriteOperationReceipt(w http.ResponseWriter, r *http.Request, scope identit
 	}
 }
 
-func NetworkCreationHandler(store operations.Store, logger plumelog.StructuredLogger) http.Handler {
+func (writer ReceiptWriter) setReceiptHeaders(ctx context.Context, headers http.Header, scope identity.Scope, batchID string, receipts []operations.Operation) error {
+	if err := writer.standby.Verify(ctx, scope, batchID, receipts); err != nil {
+		return contract.NewErrorBuilder().Type(contract.TypeUnavailable).
+			Message("operation standby receipt is unavailable").Build()
+	}
+	if writer.standby.Enabled() {
+		headers.Set(models.OperationReceiptAssuranceHeader, models.OperationReceiptStandbyAssurance)
+	}
+	if writer.revision != "" {
+		headers.Set(models.BuildRevisionHeader, writer.revision)
+	}
+	return nil
+}
+
+func NetworkCreationHandler(store operations.Store, receipts ReceiptWriter) http.Handler {
+	logger := receipts.logger
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, authenticated := transport.RequestCredential(r)
@@ -350,14 +384,15 @@ func NetworkCreationHandler(store operations.Store, logger plumelog.StructuredLo
 		if errors.Is(err, identity.ErrAccountStale) {
 			err = NetworkRevisionError()
 		}
-		WriteOperationReceipt(w, r, scope, op, err, logger)
+		receipts.Write(ctx, w, r, scope, op, err)
 	})
 }
 
 func VersionedOperationHandler[T any](
 	submit func(context.Context, string, identity.Scope, string, int64, T) (operations.Operation, error),
-	revisionError func() error, logger plumelog.StructuredLogger,
+	revisionError func() error, receipts ReceiptWriter,
 ) http.Handler {
+	logger := receipts.logger
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, authenticated := transport.RequestCredential(r)
@@ -387,7 +422,7 @@ func VersionedOperationHandler[T any](
 		if errors.Is(err, identity.ErrAccountStale) {
 			err = revisionError()
 		}
-		WriteOperationReceipt(w, r, scope, op, err, logger)
+		receipts.Write(ctx, w, r, scope, op, err)
 	})
 }
 

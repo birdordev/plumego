@@ -60,7 +60,9 @@ type Config struct {
 	// Default: 30 seconds
 	Timeout time.Duration
 
-	// RetryCount is the number of retries on failure. Negative values are invalid.
+	// RetryCount is the maximum number of retries on failure.
+	// HTTP retries before a committed response require a bodyless safe method.
+	// Negative values are invalid.
 	// Default: 2
 	RetryCount int
 

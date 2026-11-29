@@ -64,7 +64,10 @@
 | 账单结账核验 | PostgreSQL 验证原始分卷重放、独立控制总额、退款与十二位小数、缺失摊销、缺失和多出币种、错误摘要及已换版账单拒绝。现场按每个批准账号、账期和来源归档原始账单、独立批准文件和 `billing-verify-close` 报告。 |
 | 项目月结核验 | PostgreSQL 验证三云归属账号覆盖、共享与停用账号隔离、零金额账单和精确版本。并发换版验证一次 `billing-verify-project-close` 只使用同一数据库快照，下次运行识别新版本。现场归档批准的项目、账期、来源、独立控制总额及核验报告。 |
 | 项目预算 | 验证三家云选定账号、来源和币种的完整性、事务提交期间重复领取、旧 ETag 拒绝、共享账号隔离、告警等级转换、补账与退款恢复。用告警发件箱失败检查事务回滚。验证控制台和 CLI 的相同配置合同与版本追溯。 |
-| 订阅账单滚动账期 | PostgreSQL 与 COS、OSS、OBS 签名 TLS 夹具验证两副本按 UTC 偏移跨年加入新账期、原领取计划保留、未发布对象、旧账回补、错误账期拒绝、原件和旧版本重放。目标订阅另核对路径模板、时区、迟到账单周期和源端授权。 |
+| 订阅账单滚动账期 | PostgreSQL 与 COS、OSS、OBS 签名 TLS 夹具验证两副本按 UTC 偏移跨年加入新账期、原领取计划保留、未发布对象、旧账回补、错误账期拒绝、原件和旧版本重放。另以 12 个并发领取者验证新账期只登记一个任务、只授予一个租约，并拒绝任务 ID 与账期作用域不一致的记录。目标订阅另核对路径模板、时区、迟到账单周期和源端授权。 |
+| 账单完成清单 | PostgreSQL 和三家对象存储签名 TLS 夹具验证清单按账期展开、迟到更新保留旧账、匹配摘要后发布和清单原件导出。另验证两个独立分卷的混批拒绝、清单最终复核失败及归档清单被替换后的重放拒绝。 |
+| 月结绑定拉取批次 | PostgreSQL 验证批准批次和完成清单摘要与当前账本同时重放，拒绝历史批次、错误摘要、重复字段和原件与账本不一致。三云滚动账期夹具验证项目月结 CLI 和在线证据，以及原件计入在线字节预算。 |
+| 拉取批次验收清单 | PostgreSQL 验证三家签名夹具的 CSV、ZIP 和 GZIP 原件，以及多分卷和完成清单的编号、字节数及 SHA-256。历史批次可独立归档，原件摘要不符、完成清单与分卷不一致或作用域不符时命令失败且无清单输出。现场将清单、逐件导出的原件、独立控制总额与月结核验报告归档。 |
 | 三云账单读取预算 | PostgreSQL 验证跨账期共享额度、叠加规则原子结算和失效租约拒绝。签名 TLS 夹具分别阻塞 HEAD 与 GET，核对已发布版本与失败计数保留，并用新控制器复核、下载、再次复核，验证每次请求都消耗额度。真实环境按对象数、请求间隔和账期验收完成时延。 |
 | 对象桶版本控制 | 三家厂商验证签名、地域端点、未开启、启用、暂停、限流、畸形响应和刷新中同名重建。真实 PostgreSQL 验证归属切换、凭据屏障、旧结果保留和并发更新顺序。真实沙箱核对桶权限及实际返回值。 |
 | 对象桶默认加密 | 三家厂商验证地域签名、最小读权限、算法、缺省配置、权限错误、无正文、限流、同名重建和旧快照保留。项目查询区分未配置和无观测，排除密钥标识、厂商原始字段和错误正文。真实沙箱核对阿里云有效配置的 HTTP 状态码及 XML，并验证三家厂商的授权。 |
@@ -165,6 +168,29 @@ CLOUD_MANAGER_TEST_FAILOVER=1 go test -race -count=1 -timeout=120s \
 演练启用同步流复制和 `remote_apply`。用腾讯云签名 TLS 夹具制造已确认开机和已在远端生效、仍等回执的关机。旧主停止且原连接失效后才提升备库。使用同一 API 服务与包含两个节点的读写连接池，记录就绪恢复时间，并核对已确认操作 ID、事件投递 ID 和在途租约。演练加速租约过期，验证新的只读 Worker 领取后旧持有者无法确认，迟到的旧执行者也无法覆盖结果，并单独记录只读结算耗时。[PostgreSQL 同步复制](https://www.postgresql.org/docs/current/warm-standby.html)
 
 现场验收须验证实际仲裁、带外隔离、连接端点或服务发现、复制延迟、旧主重新加入、厂商写入边界，以及部署的恢复时间和数据丢失指标。
+
+#### 操作受理备库核验
+
+沿用上述 PostgreSQL 工具，在云管模块运行以下命令。
+
+```sh
+CLOUD_MANAGER_TEST_FAILOVER=1 go test -race -count=1 -timeout=120s \
+  ./app/integration/cloud -run '^TestAcceptanceOperationStandbyAdmission$' -v
+```
+
+API 使用独立的只读角色读取物理备库。暂停备库 WAL 重放，并让写连接保持本地提交。暂停期间，主库受理单笔与两项批次，API 的两次响应均为 503，并省略证明标记。备库追平后沿用原幂等键取得 202，核对操作 ID、原受理时间、批次 ID、成员顺序和唯一的 `X-Cloud-Manager-Operation-Receipt-Assurance` 标记。错误项目和顺序不同的批次均无法通过核验。
+
+故障前保持发件箱未投递。停止并隔离旧主，提升备库，核对三笔操作、三项队列任务、一份完整批次及三条待投递归档记录。未重建备库时就绪探针返回 503。旧主端点以新数据目录重新加入为只读备库后，同一 API 恢复就绪并返回原回执。另用真实 TLS 客户端发起新单笔及两项批次，以 `remote_apply` 提交并确认两个样本含 `api_standby_receipt`，三个操作 ID 均能从替代备库读回。
+
+在同一环境中可使用待验收的云管二进制执行进程及入口演练。测试从环境变量装配备库连接，以本地 `x/gateway` HTTPS 入口访问真实 API 进程。
+
+```sh
+go build -o /tmp/cloud-manager-standby ./cmd/cloud-manager
+CLOUD_MANAGER_TEST_STANDBY_BINARY=/tmp/cloud-manager-standby go test -race -count=1 -timeout=120s \
+  ./app/integration/cloud -run '^TestAcceptanceOperationStandbyIngress$' -v
+```
+
+暂停重放期间网关返回 503，客户端即使带同名请求头也无法取得备库核验标记。追平后沿用原幂等键，网关返回原操作、`Location` 和唯一的核验标记，并保留候选二进制提供的干净 Git 构建版本。仅把主库配为备库时，存活检查成功，就绪和操作受理均返回 503。目标部署使用实际入口复验响应头和连接路由。
 
 #### 受理归档库切换与重投
 
@@ -385,7 +411,8 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
       "admission_coverage": {
         "source": "production-region-a",
         "workload_sha256": "替换为获批受理负载清单的SHA-256",
-        "require_standby_verification": true
+        "require_standby_verification": true,
+        "require_api_standby_receipt": true
       },
       "maximum_recovery_point_lag_ms": 30000,
       "maximum_api_recovery_ms": 60000,
@@ -436,6 +463,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 发布核验使用时间线的 `disrupted_at` 重新计算覆盖。故障前客户端确认的操作集合须与已批准终态集合一致。归档要核对每笔操作的项目、账号、地域和动作，两条代表操作的 `accepted_at` 还须匹配恢复库在线读取结果。迟到、未确认、缺失、不确定或其他不一致均使发布失败。报告的 `recovery[].admission_coverage` 记录重新计算的计数和差异。旧策略省略该字段时继续执行已批准的恢复时间线和终态回执核验。
 
 策略设置 `require_standby_verification` 时，归档必须提供每笔回执的 `standby_verified_at`，且该时间不得晚于 `disrupted_at`。发布报告分别标记 `archive_standby_unverified` 和 `archive_standby_after_cutoff`。时间等于截止点可计入覆盖。故障后补齐备库核验仍保留原截止点的失败结果。签名前使用目标环境的归档导出，并核对接收者、备库和客户端的 UTC 时钟及部署记录。
+
+策略设置 `require_api_standby_receipt` 时，故障前的每个受理响应均须有独立客户端采集的 `api_standby_receipt`，其 `api_revision` 须与批准的构建版本一致。批次成员共用同一个响应的证明。报告分别记录 `api_standby_receipts_by_cutoff` 和 `api_standby_receipts_unverified`，并定位缺失证明或构建版本不符的操作。在目标环境通过受信任的 HTTPS 入口采集。若由网关终止 TLS，须在验收中确认网关保留云管 API 的原始响应头。
 
 #### 混合容量证据随操作发布核验
 

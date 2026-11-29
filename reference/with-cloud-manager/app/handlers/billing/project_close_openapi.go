@@ -8,7 +8,7 @@ func ProjectCloseOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	}}
 	account := openapi.Schema{Type: "object",
 		Properties: map[string]openapi.Schema{"account": openapi.String, "provider": openapi.String, "revision": openapi.String,
-			"report_sha256": openapi.String, "totals": {Type: "array", Items: &control}},
+			"report_sha256": openapi.String, "pull_evidence": closePullEvidenceSchema(), "totals": {Type: "array", Items: &control}},
 	}
 	manifest := openapi.Schema{Type: "object",
 		Properties: map[string]openapi.Schema{"version": openapi.Integer, "tenant": openapi.String, "project": openapi.String,
@@ -48,6 +48,7 @@ func projectCloseEvidenceSchema() openapi.Schema {
 		"report": {Type: "object", Properties: map[string]openapi.Schema{
 			"approved": {Type: "object"}, "report_sha256": openapi.String, "current": openapi.Boolean, "rows": openapi.Integer,
 			"passed": openapi.Boolean, "issues": issues, "currencies": {Type: "array", Items: &currency},
+			"verified_pull_evidence": closePullEvidenceSchema(),
 		}},
 	}}
 	return openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
@@ -56,5 +57,11 @@ func projectCloseEvidenceSchema() openapi.Schema {
 			"as_of": {Type: "string", Format: "date-time"}, "manifest_sha256": openapi.String,
 			"eligible_accounts": openapi.Integer, "passed": openapi.Boolean, "accounts": {Type: "array", Items: &account},
 		}},
+	}}
+}
+
+func closePullEvidenceSchema() openapi.Schema {
+	return openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"observation_sha256": openapi.String, "completion_sha256": openapi.String,
 	}}
 }

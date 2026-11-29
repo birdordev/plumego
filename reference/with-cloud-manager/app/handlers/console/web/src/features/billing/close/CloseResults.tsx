@@ -61,11 +61,16 @@ export function CloseResults({ evidence }: { evidence: CloseEvidence }) {
 function CloseAccountResult({ result }: { result: CloseEvidence['accounts'][number] }) {
   const report = result.report
   const approved = new Map(report?.approved.totals.map((row) => [row.currency, row]))
+  const verifiedPull = report?.verified_pull_evidence
   return <section aria-labelledby="billing-close-account-title">
     <h2 id="billing-close-account-title">{translate('ui.billing_close_account_details', result.account)}</h2>
     <DetailFields fields={[
       [translate('ui.source_version'), result.current_report?.revision],
       [translate('ui.billing_close_report_digest'), result.current_report && <code>{result.current_report.sha256}</code>],
+      ...(verifiedPull ? [
+        [translate('ui.billing_close_pull_observation_digest'), <code>{verifiedPull.observation_sha256}</code>],
+        [translate('ui.billing_close_pull_completion_digest'), <code>{verifiedPull.completion_sha256}</code>],
+      ] as const : []),
     ]} />
     {result.issue && <p>{issueText([result.issue])}</p>}
     {report && <ConsoleTable columns={[translate('ui.original_currency'), translate('ui.billing_close_expected_billed'),

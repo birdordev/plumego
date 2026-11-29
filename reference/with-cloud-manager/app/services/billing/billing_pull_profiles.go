@@ -104,6 +104,10 @@ func newBillingPullSource(profile BillingPullProfile, transport http.RoundTrippe
 			return billingPullSource{}, ErrBillingPullProfiles
 		}
 	}
+	if profile.CompletionManifest != "" && !strings.Contains(profile.CompletionManifest, billingPeriodToken) &&
+		!strings.Contains(profile.CompletionManifest, billingCompactPeriodToken) {
+		return billingPullSource{}, ErrBillingPullProfiles
+	}
 	source.calendar = time.FixedZone("billing", window.UTCOffsetMinutes*60)
 	source.previous = window.PreviousMonths
 	return source, nil
@@ -150,6 +154,11 @@ func (source *billingPullSource) refresh(store billing.Store, now time.Time) err
 			job.Objects, err = ExpandBillingObjects(job.Objects, job.Period, period.Format("200601"))
 			if err != nil {
 				return err
+			}
+			job.CompletionManifest = strings.NewReplacer(billingPeriodToken, job.Period,
+				billingCompactPeriodToken, period.Format("200601")).Replace(job.CompletionManifest)
+			if strings.ContainsAny(job.CompletionManifest, "{}") {
+				return ErrBillingPullProfiles
 			}
 		}
 		index := slices.IndexFunc(source.Bills, func(existing ScheduledBill) bool { return existing.key == job.Key })

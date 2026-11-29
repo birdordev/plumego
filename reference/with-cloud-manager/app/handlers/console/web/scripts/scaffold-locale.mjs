@@ -1,7 +1,8 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { validateLocales } from '../src/shared/i18n/match-locale.mjs'
+import { loadLocaleCatalogs } from './locale-catalogs.mjs'
 import { readLocaleRegistry } from './locale-registry.mjs'
 
 export function scaffoldLocale(locale, directory, fallback) {
@@ -11,11 +12,11 @@ export function scaffoldLocale(locale, directory, fallback) {
 
   const [source] = resources
   const target = new URL(`../${locale}/`, source.startup)
+  const { startupMessages, layout } = loadLocaleCatalogs([source])
   const files = [
-    { name: 'startup.json', url: source.startup },
-    ...source.catalogs.map(({ name, url }) => ({ name: 'console/' + name, url })),
-  ].map(({ name, url }) => {
-    const keys = Object.keys(JSON.parse(readFileSync(url, 'utf8')))
+    { name: 'startup.json', keys: Object.keys(startupMessages.get(defaultLocale)) },
+    ...Array.from(layout, ([name, messages]) => ({ name: 'console/' + name, keys: [...messages.keys()] })),
+  ].map(({ name, keys }) => {
     const entries = Object.fromEntries(keys.map((key) => [key, '']))
     return { name, text: JSON.stringify(entries, null, 2) + '\n' }
   })

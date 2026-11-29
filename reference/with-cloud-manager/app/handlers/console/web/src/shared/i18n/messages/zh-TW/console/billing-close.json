@@ -24,6 +24,8 @@
   "ui.billing_close_manifest_too_large": "清單不可超過 1 MiB。",
   "ui.billing_close_passed": "月結驗證通過。",
   "ui.billing_close_provider_mismatch": "供應商與核准值不一致",
+  "ui.billing_close_pull_completion_digest": "已驗證完成清單 SHA-256",
+  "ui.billing_close_pull_observation_digest": "已驗證擷取批次 SHA-256",
   "ui.billing_close_report_digest": "目前帳單 SHA-256",
   "ui.billing_close_revision_mismatch": "目前帳單版本與核准版本不一致",
   "ui.billing_close_title": "專案月結驗證",

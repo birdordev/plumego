@@ -34,6 +34,7 @@ type watchRound struct {
 	expected, next string
 	change         bool
 	throttle       bool
+	reset          bool
 	relistFrom     string
 }
 
@@ -47,7 +48,7 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	seedSnapshotDeletion(t, db, &snapshotDeletionFixture{vendor: cluster.vendor, region: cluster.region,
 		volume: "fixture-volume", id: "fixture-snapshot", class: "standard"}, cluster.remoteIdentity(), actor, reviewer)
 	var phase atomic.Pointer[watchRound]
-	f := &workloadFixture{watch: func(w http.ResponseWriter, r *http.Request, kind string) {
+	f := &workloadFixture{http2: true, watch: func(w http.ResponseWriter, r *http.Request, kind string) {
 		round := phase.Load()
 		version := r.URL.Query().Get("resourceVersion")
 		if kind != "Deployment" {
@@ -81,6 +82,15 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		}
 		writeWorkloadFixture(t, w, map[string]any{"type": "BOOKMARK",
 			"object": map[string]any{"metadata": map[string]string{"resourceVersion": round.next}}})
+		if round.reset {
+			if r.ProtoMajor != 2 {
+				t.Error("watch fixture did not negotiate HTTP/2")
+			}
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Error(err)
+			}
+			panic(http.ErrAbortHandler)
+		}
 	}, listVersion: func(kind string) string {
 		if round := phase.Load(); kind == "Deployment" && round != nil && round.relistFrom != "" {
 			return round.relistFrom
@@ -122,7 +132,7 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		runClusterScheduleWith(t, db, plan, execute, outcome, failures, runRole)
 	}
 	before := f.lists.Load()
-	run(watchRound{expected: "3", next: "5", change: true})
+	run(watchRound{expected: "3", next: "5", change: true, reset: true})
 	if f.lists.Load() != before+6 {
 		t.Fatal("watch bootstrap did not list all five collections")
 	}

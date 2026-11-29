@@ -35,7 +35,7 @@ func (p Puller) claim(ctx context.Context, force bool) (pullClaim, error) {
 			(job_id,tenant_id,project_id,account_id,source,period,generation,profile_digest)
 			SELECT $1,$2,$3,$4,$5,$6::date,$7,$8
 			FROM cmp_cloud_accounts WHERE (tenant_id,project_id,account_id,provider)=($2,$3,$4,$9)
-			ON CONFLICT (job_id) DO NOTHING`,
+			ON CONFLICT DO NOTHING`,
 			p.id, job.Tenant, job.Project, job.Account, job.Source, job.Period+"-01", job.Generation, p.digest, job.Manifest.Provider); err != nil {
 			return err
 		}
@@ -43,7 +43,8 @@ func (p Puller) claim(ctx context.Context, force bool) (pullClaim, error) {
 		var leased, due bool
 		err := scanPullStatus(tx.QueryRowContext(ctx, "SELECT "+pullStatusFields+`,profile_digest,
 			COALESCE(lease_until>clock_timestamp(),false),next_at<=clock_timestamp()
-			FROM cmp_billing_pull_jobs WHERE job_id=$1 FOR UPDATE`, p.id), &claim.status, &profile, &leased, &due)
+			FROM cmp_billing_pull_jobs WHERE job_id=$1 AND (tenant_id,project_id,account_id,source,period)=($2,$3,$4,$5,$6::date)
+			FOR UPDATE`, p.id, job.Tenant, job.Project, job.Account, job.Source, job.Period+"-01"), &claim.status, &profile, &leased, &due)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity.ErrForbidden
 		}
@@ -131,7 +132,7 @@ func (s Store) PullStatus(ctx context.Context, key Key) (PullStatus, error) {
 }
 
 func (s Store) PulledObject(ctx context.Context, key Key, observation string, number int) ([]byte, error) {
-	if !key.Valid() || !observationDigest.MatchString(observation) || number < 1 || number > MaxParts {
+	if !key.Valid() || !observationDigest.MatchString(observation) || number < 0 || number > MaxParts {
 		return nil, ErrInvalid
 	}
 	var raw []byte
@@ -140,8 +141,15 @@ func (s Store) PulledObject(ctx context.Context, key Key, observation string, nu
 			return err
 		}
 		var digest string
-		err := tx.QueryRowContext(ctx, `SELECT raw,digest FROM cmp_billing_pull_objects
-			WHERE (job_id,observation,object_no)=($1,$2,$3)`, pullJobID(key), observation, number).Scan(&raw, &digest)
+		var row *sql.Row
+		if number == 0 {
+			row = tx.QueryRowContext(ctx, `SELECT completion_raw,completion_sha256 FROM cmp_billing_pull_batches
+				WHERE (job_id,observation)=($1,$2) AND completion_sha256 IS NOT NULL`, pullJobID(key), observation)
+		} else {
+			row = tx.QueryRowContext(ctx, `SELECT raw,digest FROM cmp_billing_pull_objects
+				WHERE (job_id,observation,object_no)=($1,$2,$3)`, pullJobID(key), observation, number)
+		}
+		err := row.Scan(&raw, &digest)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}

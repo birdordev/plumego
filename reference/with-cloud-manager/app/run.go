@@ -31,12 +31,13 @@ import (
 	"with-cloud-manager/internal/kvm"
 	"with-cloud-manager/internal/nativeconsole"
 	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/pgstandby"
 	"with-cloud-manager/internal/provider"
 )
 
 func Run(parent context.Context, args []string) (retErr error) {
 	if !ValidCommand(args) {
-		return errors.New("usage: cloud-manager billing COMMAND TENANT PROJECT ACCOUNT PERIOD SOURCE ...|billing-{import,replay,source,allocate,allocation-replay} TENANT PROJECT ACCOUNT PERIOD SOURCE ...|billing-verify-close MANIFEST|billing-verify-project-close MANIFEST|cmdb-migrate|cmdb-sync TENANT PROJECT [--max-removals COUNT] [--approve-removals FINGERPRINT] [--retain-change-generations COUNT]|cmdb-preview TENANT PROJECT|cmdb-status TENANT PROJECT|cmdb-changes TENANT PROJECT AFTER_GENERATION [--limit COUNT] [--after-change SEQUENCE]|cmdb-export TENANT PROJECT|cmdb-verify-export TENANT PROJECT FILE|cmdb-consumer-migrate|cmdb-consumer-restore TENANT PROJECT FILE|cmdb-consumer-rebase TENANT PROJECT FILE [--approve FINGERPRINT]|cmdb-consume TENANT PROJECT|cmdb-consumer-status TENANT PROJECT|kvm COMMAND TENANT PROJECT SITE|identity {bootstrap,register-human,human-get,human-set,tenant-admin-get,tenant-admin-set,history}|tenant COMMAND TENANT|migrate|api|controller|workload-controller|kvm-evacuation-controller|alert-controller|idle-controller|idle-schedule TENANT ACCOUNT REGION INSTANCE DURATION_OR_OFF|billing-pull-controller|billing-pull[-status|-source|-replay] TENANT PROJECT ACCOUNT PERIOD SOURCE ...|worker|operation-recovery {status,freeze,preview,thaw}|admission-archive {migrate,serve,export SOURCE FROM THROUGH,proof SOURCE,audit SOURCE CUTOFF}|sessions-purge|inventory-events-purge|operations COMMAND TENANT PROJECT|governance COMMAND TENANT PROJECT|cloud-accounts COMMAND TENANT PROJECT|audit {list,export} TENANT PROJECT|assets {list,changes,topology,export,desired-power,desired-power-set,power-drift} TENANT PROJECT|catalog COMMAND TENANT PROJECT|alerts COMMAND TENANT PROJECT|console-grants COMMAND TENANT PROJECT|event-publisher|event-{register,disable,failures,reconcile} SINK|event-retry SINK EVENT_ID|event-backfill-tickets SINK [--limit COUNT]|ticket-bridge|verify-{openstack,aws,tencent,alibaba,huawei,vsphere,redfish} TENANT ACCOUNT|scan-{openstack,aws,tencent,alibaba,huawei,vsphere,redfish} TENANT ACCOUNT REGION KIND (or append ASSET_ID for a public-cloud load-balancer, database-instance, cache-instance, kubernetes-cluster or object-bucket absence check)|refresh-{tencent,alibaba,huawei}-load-balancer TENANT ACCOUNT REGION ASSET_ID [--include-backends]|refresh-{tencent,alibaba,huawei}-database-{backups,restore-windows} TENANT ACCOUNT REGION ASSET_ID|refresh-{tencent,alibaba,huawei}-dns-zone TENANT ACCOUNT ZONE_ID|refresh-{tencent,alibaba,huawei}-bucket-{versioning,encryption} TENANT ACCOUNT ASSET_ID|refresh-{tencent,alibaba,huawei}-cluster-{node-pools,workloads} TENANT ACCOUNT REGION CLUSTER_ID")
+		return errors.New("usage: cloud-manager billing COMMAND TENANT PROJECT ACCOUNT PERIOD SOURCE ...|billing-{import,replay,source,allocate,allocation-replay} TENANT PROJECT ACCOUNT PERIOD SOURCE ...|billing-verify-close MANIFEST|billing-verify-project-close MANIFEST|cmdb-migrate|cmdb-sync TENANT PROJECT [--max-removals COUNT] [--approve-removals FINGERPRINT] [--retain-change-generations COUNT]|cmdb-preview TENANT PROJECT|cmdb-status TENANT PROJECT|cmdb-changes TENANT PROJECT AFTER_GENERATION [--limit COUNT] [--after-change SEQUENCE]|cmdb-export TENANT PROJECT|cmdb-verify-export TENANT PROJECT FILE|cmdb-consumer-migrate|cmdb-consumer-restore TENANT PROJECT FILE|cmdb-consumer-rebase TENANT PROJECT FILE [--approve FINGERPRINT]|cmdb-consume TENANT PROJECT|cmdb-consumer-status TENANT PROJECT|kvm COMMAND TENANT PROJECT SITE|identity {bootstrap,register-human,human-get,human-set,tenant-admin-get,tenant-admin-set,history}|tenant COMMAND TENANT|migrate|api|controller|workload-controller|kvm-evacuation-controller|alert-controller|idle-controller|idle-schedule TENANT ACCOUNT REGION INSTANCE DURATION_OR_OFF|billing-pull-controller|billing-pull[-status|-source|-replay|-evidence] TENANT PROJECT ACCOUNT PERIOD SOURCE ...|worker|operation-recovery {status,freeze,preview,thaw}|admission-archive {migrate,serve,export SOURCE FROM THROUGH,proof SOURCE,audit SOURCE CUTOFF}|sessions-purge|inventory-events-purge|operations COMMAND TENANT PROJECT|governance COMMAND TENANT PROJECT|cloud-accounts COMMAND TENANT PROJECT|audit {list,export} TENANT PROJECT|assets {list,changes,topology,export,desired-power,desired-power-set,power-drift} TENANT PROJECT|catalog COMMAND TENANT PROJECT|alerts COMMAND TENANT PROJECT|console-grants COMMAND TENANT PROJECT|event-publisher|event-{register,disable,failures,reconcile} SINK|event-retry SINK EVENT_ID|event-backfill-tickets SINK [--limit COUNT]|ticket-bridge|verify-{openstack,aws,tencent,alibaba,huawei,vsphere,redfish} TENANT ACCOUNT|scan-{openstack,aws,tencent,alibaba,huawei,vsphere,redfish} TENANT ACCOUNT REGION KIND (or append ASSET_ID for a public-cloud load-balancer, database-instance, cache-instance, kubernetes-cluster or object-bucket absence check)|refresh-{tencent,alibaba,huawei}-load-balancer TENANT ACCOUNT REGION ASSET_ID [--include-backends]|refresh-{tencent,alibaba,huawei}-database-{backups,restore-windows} TENANT ACCOUNT REGION ASSET_ID|refresh-{tencent,alibaba,huawei}-dns-zone TENANT ACCOUNT ZONE_ID|refresh-{tencent,alibaba,huawei}-bucket-{versioning,encryption} TENANT ACCOUNT ASSET_ID|refresh-{tencent,alibaba,huawei}-cluster-{node-pools,workloads} TENANT ACCOUNT REGION CLUSTER_ID")
 	}
 	if strings.HasPrefix(args[0], "cmdb-") {
 		return commands.RunCMDB(parent, args, os.Getenv, os.Stdout)
@@ -167,7 +168,20 @@ func Run(parent context.Context, args []string) (retErr error) {
 		if err := consolehttp.ConfigureNativeConsole(console, os.Getenv("CLOUD_MANAGER_NATIVE_CONSOLE_PROFILES"), parent.Done()); err != nil {
 			return err
 		}
-		app, err := routers.NewAPI(db, addr, console)
+		var standby *sql.DB
+		if dsn := os.Getenv("CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL"); dsn != "" {
+			cfg, err := pgx.ParseConfig(dsn)
+			if err != nil {
+				return errors.New("invalid operation standby database configuration")
+			}
+			standby = pgstandby.Open(*cfg)
+			defer func() {
+				if err := standby.Close(); err != nil {
+					retErr = errors.Join(retErr, errors.New("closing operation standby database failed"))
+				}
+			}()
+		}
+		app, err := routers.NewAPIWithAdmissionStandby(db, addr, console, operations.NewAdmissionStandby(standby))
 		if err != nil {
 			return err
 		}
@@ -472,7 +486,7 @@ func ValidCommand(args []string) bool {
 		return len(args) == 8
 	case "billing-pull", "billing-pull-status":
 		return len(args) == 6
-	case "billing-pull-replay":
+	case "billing-pull-replay", "billing-pull-evidence":
 		return len(args) == 7
 	case "billing-pull-source":
 		return len(args) == 8

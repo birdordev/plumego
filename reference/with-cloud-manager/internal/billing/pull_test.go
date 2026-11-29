@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -60,15 +61,69 @@ func requirePuller(t *testing.T, store Store, job PullJob, reader PullReader) Pu
 
 func preparePullFixture(t *testing.T, puller Puller, claim pullClaim) pulledReport {
 	t.Helper()
-	observation, objects, err := puller.inspect(t.Context())
+	observation, err := puller.inspect(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := puller.download(t.Context(), claim, observation, objects)
+	report, err := puller.download(t.Context(), claim, observation)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return report
+}
+
+func TestBillingPullConcurrentFirstClaim(t *testing.T) {
+	store, job, reader := pullDBFixture(t)
+	const replicas = 12
+	store.db.SetMaxIdleConns(replicas)
+	type result struct {
+		token string
+		err   error
+	}
+	for _, period := range []string{"2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"} {
+		job.Period = period
+		puller := requirePuller(t, store, job, reader)
+		start := make(chan struct{})
+		results := make(chan result, replicas)
+		for range replicas {
+			go func() {
+				<-start
+				claim, err := puller.claim(t.Context(), false)
+				results <- result{token: claim.token, err: err}
+			}()
+		}
+		close(start)
+		leases := 0
+		for range replicas {
+			result := <-results
+			if result.err != nil {
+				t.Errorf("%s first claim: %v", period, result.err)
+			}
+			if result.token != "" {
+				leases++
+			}
+		}
+		if leases != 1 {
+			t.Errorf("%s granted %d leases, want 1", period, leases)
+		}
+		var jobs int
+		err := store.db.QueryRowContext(t.Context(), "SELECT count(*) FROM cmp_billing_pull_jobs WHERE period=$1::date", period+"-01").Scan(&jobs)
+		if err != nil || jobs != 1 {
+			t.Errorf("%s registered %d jobs, want 1: %v", period, jobs, err)
+		}
+	}
+}
+
+func TestBillingPullClaimRequiresMatchingJobKey(t *testing.T) {
+	store, job, reader := pullDBFixture(t)
+	puller := requirePuller(t, store, job, reader)
+	if claim, err := puller.claim(t.Context(), false); err != nil || claim.token == "" {
+		t.Fatalf("first lease: %+v %v", claim, err)
+	}
+	puller.job.Period = "2026-12"
+	if claim, err := puller.claim(t.Context(), true); !errors.Is(err, identity.ErrForbidden) || claim.token != "" {
+		t.Fatalf("mismatched job key was not rejected: %+v %v", claim, err)
+	}
 }
 
 func TestBillingPullLeaseAndAccountGeneration(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/operations"
 )
@@ -19,6 +20,7 @@ var ErrAdmissionAuditIncomplete = errors.New("operation admission archive covera
 
 type admissionArchiveAudit struct {
 	StandbyVerificationRequired bool                  `json:"standby_verification_required,omitempty"`
+	APIStandbyReceiptRequired   bool                  `json:"api_standby_receipt_required,omitempty"`
 	Version                     int                   `json:"version"`
 	Source                      string                `json:"source"`
 	Tenant                      string                `json:"tenant"`
@@ -32,19 +34,22 @@ type admissionArchiveAudit struct {
 	Counts                      admissionAuditCounts  `json:"counts"`
 	Findings                    []admissionAuditEntry `json:"findings"`
 	Passed                      bool                  `json:"passed"`
+	expectedAPIRevision         string
 }
 
 type admissionAuditCounts struct {
-	ConfirmedBefore int `json:"confirmed_by_cutoff"`
-	ArchivedBefore  int `json:"archived_by_cutoff"`
-	ArchivedLate    int `json:"archived_after_cutoff"`
-	Unconfirmed     int `json:"archive_unconfirmed"`
-	Missing         int `json:"archive_missing"`
-	Conflicts       int `json:"archive_conflict"`
-	ConfirmedAfter  int `json:"confirmed_after_cutoff"`
-	Uncertain       int `json:"uncertain_requests"`
-	Rejected        int `json:"rejected_requests"`
-	NotAttempted    int `json:"not_attempted_requests"`
+	ConfirmedBefore      int `json:"confirmed_by_cutoff"`
+	ArchivedBefore       int `json:"archived_by_cutoff"`
+	APIStandbyBefore     int `json:"api_standby_receipts_by_cutoff,omitempty"`
+	APIStandbyUnverified int `json:"api_standby_receipts_unverified,omitempty"`
+	ArchivedLate         int `json:"archived_after_cutoff"`
+	Unconfirmed          int `json:"archive_unconfirmed"`
+	Missing              int `json:"archive_missing"`
+	Conflicts            int `json:"archive_conflict"`
+	ConfirmedAfter       int `json:"confirmed_after_cutoff"`
+	Uncertain            int `json:"uncertain_requests"`
+	Rejected             int `json:"rejected_requests"`
+	NotAttempted         int `json:"not_attempted_requests"`
 }
 
 type admissionAuditEntry struct {
@@ -105,7 +110,7 @@ func (r *admissionArchiveAudit) evaluate(expected []observedAdmission, byID map[
 		r.compare(item, receipt, found)
 	}
 	r.Passed = !r.ClientStopped && r.Counts.ConfirmedBefore > 0 &&
-		r.Counts.ConfirmedBefore == r.Counts.ArchivedBefore && r.Counts.Uncertain == 0
+		r.Counts.ConfirmedBefore == r.Counts.ArchivedBefore && r.Counts.Uncertain == 0 && r.Counts.APIStandbyUnverified == 0
 }
 
 func readClientAdmissionReport(in io.Reader, cutoff time.Time) (operationAdmissionReport, string, error) {
@@ -148,6 +153,7 @@ func (r *admissionArchiveAudit) collect(report operationAdmissionReport) ([]obse
 					continue
 				}
 				r.Counts.ConfirmedBefore++
+				r.recordAPIStandbyReceipt(sample, id)
 				expected = append(expected, observedAdmission{index: sample.Index, position: position, id: id})
 				ids = append(ids, id)
 			}
@@ -165,8 +171,32 @@ func (r *admissionArchiveAudit) collect(report operationAdmissionReport) ([]obse
 	return expected, ids, nil
 }
 
+func (r *admissionArchiveAudit) recordAPIStandbyReceipt(sample operationAdmissionSample, operationID string) {
+	if !r.APIStandbyReceiptRequired {
+		return
+	}
+	var issue string
+	switch {
+	case !sample.APIStandbyReceipt:
+		issue = "api_standby_receipt_unverified"
+	case r.expectedAPIRevision != "" && r.expectedAPIRevision != sample.APIRevision:
+		issue = "api_standby_receipt_revision_unverified"
+	default:
+		r.Counts.APIStandbyBefore++
+		return
+	}
+	r.Counts.APIStandbyUnverified++
+	r.Findings = append(r.Findings, admissionAuditEntry{Index: sample.Index, OperationID: operationID, State: issue})
+}
+
 func observedAdmissionResponse(report operationAdmissionReport, i int, sample operationAdmissionSample) (time.Time, bool) {
 	if sample.Index != i+1 || !releaseIdentifier(sample.Case) {
+		return time.Time{}, false
+	}
+	if (sample.APIStandbyReceipt || sample.APIRevision != "") && sample.State != "accepted" && sample.State != "duplicate_receipt" {
+		return time.Time{}, false
+	}
+	if sample.APIRevision != "" && !models.ValidBuildRevision(sample.APIRevision) {
 		return time.Time{}, false
 	}
 	if sample.State == "not_sent" || sample.State == "dropped" {

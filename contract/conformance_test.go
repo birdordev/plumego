@@ -227,23 +227,31 @@ func TestConformanceScanCoverageAndBudget(t *testing.T) {
 	if len(paths) == 0 {
 		t.Fatal("expected external contract conformance scan to find at least one caller")
 	}
-	if len(paths) > 150 {
-		t.Fatalf("external contract conformance scan covers %d files, above maintenance budget 150", len(paths))
-	}
-
 	required := map[string]bool{
 		"x/messaging/api.go":                        false,
 		"x/observability/ops/healthhttp/helpers.go": false,
+		"reference/with-cloud-manager/app/handlers/governance/project_service_accounts.go": false,
 	}
+	referenceFiles := 0
 	for _, path := range paths {
 		rel, err := filepath.Rel(repoRoot, path)
 		if err != nil {
 			continue
 		}
 		rel = filepath.ToSlash(rel)
+		if strings.HasPrefix(rel, "reference/") {
+			referenceFiles++
+		}
 		if _, ok := required[rel]; ok {
 			required[rel] = true
 		}
+	}
+	const fileBudget = 150
+	if frameworkFiles := len(paths) - referenceFiles; frameworkFiles > fileBudget {
+		t.Errorf("external contract conformance scan covers %d framework files, above maintenance budget %d", frameworkFiles, fileBudget)
+	}
+	if referenceFiles > fileBudget {
+		t.Errorf("external contract conformance scan covers %d reference files, above maintenance budget %d", referenceFiles, fileBudget)
 	}
 	var missing []string
 	for path, found := range required {

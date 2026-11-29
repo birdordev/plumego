@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"with-cloud-manager/internal/billing"
@@ -50,7 +51,7 @@ func readAllocationPolicy(path string) (billing.AllocationPolicy, error) {
 }
 
 func DecodeAllocationPolicy(data []byte) (billing.AllocationPolicy, error) {
-	if err := checkPolicyJSON(data); err != nil {
+	if err := checkBillingJSONObject(data); err != nil {
 		return billing.AllocationPolicy{}, err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -62,14 +63,14 @@ func DecodeAllocationPolicy(data []byte) (billing.AllocationPolicy, error) {
 	return policy, nil
 }
 
-func checkPolicyJSON(data []byte) error {
+func checkBillingJSONObject(data []byte) error {
 	if !utf8.Valid(data) {
 		return billing.ErrInvalid
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	root, err := decoder.Token()
-	if err != nil || root != json.Delim('{') || !uniquePolicyJSON(decoder, '{', 1, false) {
+	if err != nil || root != json.Delim('{') || !uniqueBillingJSON(decoder, '{', 1, false) {
 		return billing.ErrInvalid
 	}
 	if _, err := decoder.Token(); err != io.EOF {
@@ -78,7 +79,7 @@ func checkPolicyJSON(data []byte) error {
 	return nil
 }
 
-func uniquePolicyJSON(decoder *json.Decoder, open json.Delim, depth int, tags bool) bool {
+func uniqueBillingJSON(decoder *json.Decoder, open json.Delim, depth int, tags bool) bool {
 	if depth > 6 {
 		return false
 	}
@@ -92,6 +93,9 @@ func uniquePolicyJSON(decoder *json.Decoder, open json.Delim, depth int, tags bo
 				return false
 			}
 			if !tags {
+				if strings.IndexFunc(key, func(r rune) bool { return r > unicode.MaxASCII }) >= 0 {
+					return false
+				}
 				key = strings.ToLower(key)
 				nextTags = key == "tags"
 			}
@@ -104,7 +108,7 @@ func uniquePolicyJSON(decoder *json.Decoder, open json.Delim, depth int, tags bo
 		if err != nil {
 			return false
 		}
-		if child, ok := token.(json.Delim); ok && !uniquePolicyJSON(decoder, child, depth+1, nextTags) {
+		if child, ok := token.(json.Delim); ok && !uniqueBillingJSON(decoder, child, depth+1, nextTags) {
 			return false
 		}
 	}

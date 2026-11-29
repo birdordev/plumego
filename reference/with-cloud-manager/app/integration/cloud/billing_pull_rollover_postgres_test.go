@@ -3,7 +3,9 @@ package cloudtest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -31,6 +33,7 @@ func TestBillingPullControllerRollsPriorityCloudMonths(t *testing.T) {
 			profile := rollingBillingProfile(test.vendor, test.account, test.region, test.bucket)
 			profile.Objects[0].Key = "exports/{period}/bill-{compact_period}." + test.format
 			profile.Objects[0].Format = test.format
+			profile.CompletionManifest = "exports/{period}/SHA256SUMS"
 			if test.format == "zip" {
 				profile.Objects[0].Entries = []string{"first.csv", "second.csv"}
 			}
@@ -90,9 +93,18 @@ func verifyPriorityBillingRollover(t *testing.T, profile billingservice.BillingP
 	decemberRestated := makeExport(december, "0.2")
 	januaryBody := makeExport(january, "0.2")
 	var decemberMode, decemberGET, januaryGET atomic.Int32
+	var decemberMarkerGET, januaryMarkerGET atomic.Int32
+	var decemberCompleted atomic.Bool
 	pathFor := func(period string) string {
 		return "/exports/" + period + "/bill-" + strings.ReplaceAll(period, "-", "") + "." + profile.Objects[0].Format
 	}
+	markerFor := func(period string) string { return "/exports/" + period + "/SHA256SUMS" }
+	checksums := func(period string, body []byte) []byte {
+		return []byte(fmt.Sprintf("%x  %s\n", sha256.Sum256(body), strings.TrimPrefix(pathFor(period), "/")))
+	}
+	decemberExports := [][]byte{decemberBody, decemberWrong, decemberRestated}
+	decemberManifests := [][]byte{checksums(december, decemberBody), checksums(december, decemberWrong), checksums(december, decemberRestated)}
+	januaryManifest := checksums(january, januaryBody)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != endpointHost || r.URL.RawQuery != "" || !validBillingObjectSignature(r, profile.Manifest.Provider, profile.Region, profile.Bucket) {
 			t.Error("unexpected host or invalid object signature")
@@ -103,15 +115,24 @@ func verifyPriorityBillingRollover(t *testing.T, profile billingservice.BillingP
 		var etag string
 		var downloads *atomic.Int32
 		switch r.URL.Path {
-		case pathFor(november):
+		case pathFor(november), markerFor(november):
 			w.WriteHeader(http.StatusNotFound)
 			return
 		case pathFor(december):
 			mode := decemberMode.Load()
-			body = [][]byte{decemberBody, decemberWrong, decemberRestated}[mode]
+			body = decemberExports[mode]
 			etag, downloads = `"december-`+strconv.Itoa(int(mode))+`"`, &decemberGET
+		case markerFor(december):
+			mode := decemberMode.Load()
+			if mode == 2 && !decemberCompleted.Load() {
+				mode = 0
+			}
+			body = decemberManifests[mode]
+			etag, downloads = `"december-manifest-`+strconv.Itoa(int(mode))+`"`, &decemberMarkerGET
 		case pathFor(january):
 			body, etag, downloads = januaryBody, `"january-0"`, &januaryGET
+		case markerFor(january):
+			body, etag, downloads = januaryManifest, `"january-manifest-0"`, &januaryMarkerGET
 		default:
 			t.Errorf("unexpected resolved export key %q", r.URL.Path)
 			w.WriteHeader(http.StatusBadRequest)
@@ -156,13 +177,20 @@ func verifyPriorityBillingRollover(t *testing.T, profile billingservice.BillingP
 	clock.Store(boundary.Unix())
 	rolled := waitRollingBill(t, store, key(january), "published")
 	unchanged := waitRollingBill(t, store, key(december), "published")
-	if first.AttemptedAt == nil || unchanged.AttemptedAt == nil || !unchanged.AttemptedAt.Equal(*first.AttemptedAt) || decemberGET.Load() != 1 || januaryGET.Load() != 1 {
+	if first.AttemptedAt == nil || unchanged.AttemptedAt == nil || !unchanged.AttemptedAt.Equal(*first.AttemptedAt) ||
+		decemberGET.Load() != 1 || januaryGET.Load() != 1 || decemberMarkerGET.Load() != 1 || januaryMarkerGET.Load() != 1 {
 		t.Fatal("rollover repeated a leased download or reset an overlapping month")
 	}
 	if original, err := store.PulledObject(ctx, key(january), rolled.Observation, 1); err != nil || !bytes.Equal(original, januaryBody) {
 		t.Fatalf("new month archive differs from the source: %v", err)
 	}
 	var out bytes.Buffer
+	args := []string{"billing-pull-source", profile.Tenant, profile.Project, profile.Account, january, profile.Source, rolled.Observation, "0"}
+	if err := billingservice.RunBillingPull(ctx, db, args, "", &out, nil); err != nil || !bytes.Equal(out.Bytes(), januaryManifest) {
+		t.Fatalf("new month checksum archive differs from the source: %v", err)
+	}
+	checkPulledProjectClose(t, db, key(january), rolled.Observation, januaryManifest, januaryBody)
+	out.Reset()
 	decemberMode.Store(1)
 	if err := billingservice.PullConfiguredBill(ctx, store, profilePath, key(december), &out, transport, calendarNow()); err == nil || !strings.Contains(out.String(), `"outcome":"invalid_export"`) {
 		t.Fatalf("wrong period was not rejected: %s %v", out.String(), err)
@@ -172,6 +200,12 @@ func verifyPriorityBillingRollover(t *testing.T, profile billingservice.BillingP
 		t.Fatalf("wrong period replaced the published report: %+v %v", protected, err)
 	}
 	decemberMode.Store(2)
+	out.Reset()
+	if err := billingservice.PullConfiguredBill(ctx, store, profilePath, key(december), &out, transport, calendarNow()); err == nil ||
+		!strings.Contains(out.String(), `"outcome":"object_changed"`) || !strings.Contains(out.String(), `"report_revision":1`) {
+		t.Fatalf("restatement published without matching completion evidence: %s %v", out.String(), err)
+	}
+	decemberCompleted.Store(true)
 	out.Reset()
 	if err := billingservice.PullConfiguredBill(ctx, store, profilePath, key(december), &out, transport, calendarNow()); err != nil || !strings.Contains(out.String(), `"report_revision":2`) {
 		t.Fatalf("previous month could not be restated: %s %v", out.String(), err)

@@ -21,6 +21,23 @@ func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
 		finding     string
 	}{
 		{name: "binds-approved-workload-and-persisted-receipts"},
+		{name: "requires-both-api-and-archive-standby-proof", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireStandbyVerification()
+			f.requireAPIStandbyReceipt()
+		}},
+		{name: "api-standby-receipt-missing", issue: "recovery_admission_coverage_failed", finding: "api_standby_receipt_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireStandbyVerification()
+			f.requireAPIStandbyReceipt()
+			f.client.Samples[0].APIStandbyReceipt = false
+		}},
+		{name: "api-standby-receipt-from-other-build", issue: "recovery_admission_coverage_failed", finding: "api_standby_receipt_revision_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireAPIStandbyReceipt()
+			f.client.Samples[0].APIRevision = strings.Repeat("b", 40)
+		}},
+		{name: "api-standby-receipt-build-missing", issue: "recovery_admission_coverage_failed", finding: "api_standby_receipt_revision_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireAPIStandbyReceipt()
+			f.client.Samples[0].APIRevision = ""
+		}},
 		{name: "standby-proof-at-cutoff", edit: (*releaseRecoveryAdmissionFixture).requireStandbyVerification},
 		{name: "standby-proof-missing", issue: "recovery_admission_coverage_failed", finding: "archive_standby_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.requireStandbyVerification()
@@ -91,11 +108,16 @@ func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
 				recovery.AdmissionCoverage.Counts.ArchivedBefore != 2 || !recovery.AdmissionCoverage.CutoffAt.Equal(f.timeline.DisruptedAt)) {
 				t.Fatalf("coverage did not bind to the recovery incident: %+v", recovery.AdmissionCoverage)
 			}
+			if passed && f.apiStandby && (!recovery.AdmissionCoverage.APIStandbyReceiptRequired ||
+				recovery.AdmissionCoverage.Counts.APIStandbyBefore != 2) {
+				t.Fatalf("coverage did not include the API receipts: %+v", recovery.AdmissionCoverage)
+			}
 			if !passed && (!slices.Contains(recovery.Issues, tc.issue) ||
 				(recovery.AdmissionCoverage != nil && recovery.AdmissionCoverage.Passed)) {
 				t.Fatalf("expected %s: %+v", tc.issue, recovery)
 			}
-			if tc.finding != "" && (recovery.AdmissionCoverage == nil || !recovery.AdmissionCoverage.StandbyVerificationRequired ||
+			if tc.finding != "" && (recovery.AdmissionCoverage == nil ||
+				recovery.AdmissionCoverage.StandbyVerificationRequired != f.standby || recovery.AdmissionCoverage.APIStandbyReceiptRequired != f.apiStandby ||
 				len(recovery.AdmissionCoverage.Findings) != 1 || recovery.AdmissionCoverage.Findings[0].State != tc.finding) {
 				t.Fatalf("expected standby finding %s: %+v", tc.finding, recovery.AdmissionCoverage)
 			}
@@ -136,11 +158,12 @@ func TestOperationReleaseRecoveryRejectsUnapprovedAdmissionArchive(t *testing.T)
 
 type releaseRecoveryAdmissionFixture struct {
 	releaseRecoveryFixture
-	server   *httptest.Server
-	workload operationAdmissionManifest
-	client   operationAdmissionReport
-	export   delivery.AdmissionExport
-	standby  bool
+	server     *httptest.Server
+	workload   operationAdmissionManifest
+	client     operationAdmissionReport
+	export     delivery.AdmissionExport
+	standby    bool
+	apiStandby bool
 }
 
 func newReleaseRecoveryAdmissionFixture(t *testing.T) releaseRecoveryAdmissionFixture {
@@ -188,6 +211,14 @@ func (f *releaseRecoveryAdmissionFixture) requireStandbyVerification() {
 	}
 }
 
+func (f *releaseRecoveryAdmissionFixture) requireAPIStandbyReceipt() {
+	f.apiStandby = true
+	for i := range f.client.Samples {
+		f.client.Samples[i].APIStandbyReceipt = true
+		f.client.Samples[i].APIRevision = f.gate.policy.Revision
+	}
+}
+
 func (f *releaseRecoveryAdmissionFixture) write(t *testing.T) {
 	t.Helper()
 	f.writeArchive(t)
@@ -204,6 +235,7 @@ func (f *releaseRecoveryAdmissionFixture) write(t *testing.T) {
 	f.client.ManifestSHA256 = workload.SHA256
 	f.gate.policy.Recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionPolicy{
 		Source: "approved-archive", WorkloadSHA256: workload.SHA256, RequireStandbyVerification: f.standby,
+		RequireAPIStandbyReceipt: f.apiStandby,
 	}
 	f.gate.recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionArchive{
 		Workload: workload, ClientReport: write("recovery-client.json", f.client), ArchiveExport: write("recovery-admissions.json", f.export),

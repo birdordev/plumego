@@ -5,14 +5,6 @@ import { validateLocales } from '../src/shared/i18n/match-locale.mjs'
 
 const messageDirectory = new URL('../src/shared/i18n/messages/', import.meta.url)
 
-export const startupMessageKeys = Object.freeze([
-  'console.title',
-  'console.loadError',
-  'console.language',
-  'console.languageName',
-  'console.javascriptRequired',
-])
-
 function consoleCatalogs(directory) {
   return readdirSync(directory, { withFileTypes: true })
     .filter(({ name }) => name.toLowerCase().endsWith('.json'))

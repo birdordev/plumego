@@ -154,8 +154,14 @@ func checkProjectCloseBrowserCredential(t *testing.T, db *sql.DB, body []byte) {
 	}
 	op := spec.Paths["/v1/tenants/{tenant}/projects/{project}/billing/close-verification"].Post
 	if op == nil || op.OperationID != "verifyProjectBillingClose" || len(op.Security) != 2 || len(op.Security[1]) != 2 ||
-		op.Responses["429"].Description == "" || op.Responses["422"].Description == "" {
+		op.Responses["429"].Description == "" || op.Responses["422"].Description == "" || op.RequestBody == nil {
 		t.Fatalf("invalid billing close OpenAPI contract: %+v", op)
+	}
+	requestAccounts := op.RequestBody.Content["application/json"].Schema.Properties["accounts"].Items
+	responseAccounts := op.Responses["200"].Content["application/json"].Schema.Properties["data"].Properties["accounts"].Items
+	if requestAccounts == nil || requestAccounts.Properties["pull_evidence"].Properties["completion_sha256"].Type != "string" ||
+		responseAccounts == nil || responseAccounts.Properties["report"].Properties["verified_pull_evidence"].Properties["observation_sha256"].Type != "string" {
+		t.Fatal("billing close contract is missing pull evidence")
 	}
 }
 

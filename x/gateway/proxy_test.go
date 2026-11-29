@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -301,32 +303,128 @@ func TestProxyWebSocketDetection(t *testing.T) {
 	}
 }
 
-// TestProxyRetryOnFailure verifies that the proxy retries after backend failure.
-func TestProxyRetryOnFailure(t *testing.T) {
-	attempt := 0
-	backend := startBackend(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		attempt++
-		w.WriteHeader(http.StatusOK)
-	}))
+func TestProxyHTTPRetryAfterBackendDisconnect(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, body, rewrittenMethod string
+		retry                               bool
+	}{
+		{name: "bodyless-read", method: http.MethodGet, retry: true},
+		{name: "bodyless-head", method: http.MethodHead, retry: true},
+		{name: "bodyless-options", method: http.MethodOptions, retry: true},
+		{name: "bodyless-trace", method: http.MethodTrace, retry: true},
+		{name: "streamed-read", method: http.MethodGet, body: "stream"},
+		{name: "post", method: http.MethodPost, body: "submission"},
+		{name: "put", method: http.MethodPut},
+		{name: "patch", method: http.MethodPatch},
+		{name: "delete", method: http.MethodDelete},
+		{name: "rewritten-write", method: http.MethodGet, rewrittenMethod: http.MethodPost},
+		{name: "rewritten-read", method: http.MethodPost, rewrittenMethod: http.MethodGet},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var first, second atomic.Int32
+			broken := startBackend(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				if _, err := io.Copy(io.Discard, r.Body); err != nil {
+					t.Error(err)
+				}
+				first.Add(1)
+				panic(http.ErrAbortHandler)
+			}))
+			healthy := startBackend(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				second.Add(1)
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			proxy, err := New(Config{
+				Targets: []string{healthy.URL, broken.URL}, RetryCount: 1, RetryBackoff: time.Nanosecond,
+				ModifyRequest: func(r *http.Request) error {
+					if tc.rewrittenMethod != "" {
+						r.Method = tc.rewrittenMethod
+					}
+					return nil
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(proxy.Close)
 
-	proxy, err := New(Config{
-		Targets:      []string{backend.URL},
-		RetryCount:   2,
-		RetryBackoff: 0,
-		Timeout:      5 * time.Second,
-	})
-	if err != nil {
-		t.Fatal(err)
+			var body io.Reader
+			if tc.body != "" {
+				body = strings.NewReader(tc.body)
+			}
+			request := httptest.NewRequest(tc.method, "/", body)
+			w := httptest.NewRecorder()
+			proxy.ServeHTTP(w, request)
+			wantStatus, wantSecond := http.StatusBadGateway, int32(0)
+			if tc.retry {
+				wantStatus, wantSecond = http.StatusNoContent, 1
+			}
+			if w.Code != wantStatus || first.Load() != 1 || second.Load() != wantSecond {
+				t.Fatalf("status=%d first=%d second=%d; want %d, 1, %d", w.Code, first.Load(), second.Load(), wantStatus, wantSecond)
+			}
+		})
 	}
-	defer proxy.Close()
+}
 
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	proxy.ServeHTTP(w, r)
+func TestProxyDoesNotReplayWriteOnReusedConnection(t *testing.T) {
+	for _, tc := range []struct {
+		name, key, body, method string
+	}{
+		{name: "keyed", key: "Idempotency-Key", method: http.MethodPost},
+		{name: "alternate-key", key: "X-Idempotency-Key", method: http.MethodPost},
+		{name: "rewindable", key: "Idempotency-Key", body: "changes", method: http.MethodPost},
+		{name: "rewritten", method: http.MethodGet},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var writes atomic.Int32
+			backend := startBackend(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/changes" {
+					if r.Method != tc.method {
+						t.Errorf("forwarded method=%s, want %s", r.Method, tc.method)
+					}
+					if tc.key != "" && r.Header.Get(tc.key) != "fixture-key" {
+						t.Error("forwarded write lost its idempotency key")
+					}
+					if body, err := io.ReadAll(r.Body); err != nil || string(body) != tc.body {
+						t.Errorf("forwarded body=%q, want %q, err=%v", body, tc.body, err)
+					}
+					if writes.Add(1) == 1 {
+						panic(http.ErrAbortHandler)
+					}
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			proxy, err := New(Config{
+				Targets: []string{backend.URL}, RetryCount: 1, RetryBackoff: time.Nanosecond,
+				ModifyRequest: func(r *http.Request) error {
+					if r.URL.Path == "/changes" {
+						r.Method = tc.method
+					}
+					return nil
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(proxy.Close)
+			preflight := httptest.NewRecorder()
+			proxy.ServeHTTP(preflight, httptest.NewRequest(http.MethodGet, "/", nil))
+			if preflight.Code != http.StatusNoContent {
+				t.Fatalf("could not warm the upstream connection: %d", preflight.Code)
+			}
 
-	// First attempt should succeed
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200", w.Code)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://gateway.local/changes", strings.NewReader(tc.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.key != "" {
+				req.Header.Set(tc.key, "fixture-key")
+			}
+			w := httptest.NewRecorder()
+			proxy.ServeHTTP(w, req)
+			if w.Code != http.StatusBadGateway || writes.Load() != 1 {
+				t.Fatalf("write status=%d, upstream attempts=%d; want 502 and one attempt", w.Code, writes.Load())
+			}
+		})
 	}
 }
 

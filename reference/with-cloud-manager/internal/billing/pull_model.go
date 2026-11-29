@@ -17,20 +17,22 @@ var ErrPullProfile = errors.New("billing pull profile generation conflicts with 
 var ErrPullLease = errors.New("billing pull lease expired or was replaced")
 
 const (
-	MinPullInterval = 60
-	MaxPullInterval = 86400
-	pullTimeout     = 60 * time.Second
-	pullLease       = 90 * time.Second
+	MinPullInterval         = 60
+	MaxPullInterval         = 86400
+	PullCompletionMigration = "0218_billing_pull_completion"
+	pullTimeout             = 60 * time.Second
+	pullLease               = 90 * time.Second
 )
 
 type PullJob struct {
 	Key
-	Generation      int64        `json:"generation"`
-	IntervalSeconds int          `json:"interval_seconds"`
-	Region          string       `json:"region"`
-	Bucket          string       `json:"bucket"`
-	Manifest        Manifest     `json:"manifest"`
-	Objects         []PullObject `json:"objects"`
+	Generation         int64        `json:"generation"`
+	IntervalSeconds    int          `json:"interval_seconds"`
+	Region             string       `json:"region"`
+	Bucket             string       `json:"bucket"`
+	Manifest           Manifest     `json:"manifest"`
+	Objects            []PullObject `json:"objects"`
+	CompletionManifest string       `json:"completion_manifest,omitempty"`
 }
 
 type PullReader interface {
@@ -63,7 +65,10 @@ func MigratePulls(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ReadBudgetMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration)
+	if err := dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, PullCompletionMigration)
 }
 
 func pullJobID(key Key) string {
@@ -73,7 +78,7 @@ func pullJobID(key Key) string {
 func NewPuller(store Store, job PullJob, reader PullReader) (Puller, error) {
 	if !job.Valid() || job.Generation < 1 || job.IntervalSeconds < MinPullInterval || job.IntervalSeconds > MaxPullInterval ||
 		!validID(job.Region) || !validID(job.Bucket) || reader == nil || len(job.Objects) < 1 || len(job.Objects) > MaxParts ||
-		job.Manifest.validate(job.Source) != nil {
+		job.Manifest.validate(job.Source) != nil || job.CompletionManifest != "" && !provider.ValidObjectKey(job.CompletionManifest) {
 		return Puller{}, ErrInvalid
 	}
 	objects := slices.Clone(job.Objects)
@@ -81,7 +86,7 @@ func NewPuller(store Store, job PullJob, reader PullReader) (Puller, error) {
 	var parts int
 	for i := range objects {
 		object := &objects[i]
-		if !object.valid() || i > 0 && objects[i-1].Key == object.Key {
+		if !object.valid() || object.Key == job.CompletionManifest || i > 0 && objects[i-1].Key == object.Key {
 			return Puller{}, ErrInvalid
 		}
 		object.Entries = slices.Clone(object.Entries)

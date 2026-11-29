@@ -43,9 +43,32 @@ func TestAcceptanceAdmissionArchiveConfirmsLegacyReceiptOnRetry(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
+	if err := dbschema.Apply(ctx, db, admissionConfirmationMigration); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_archived_admissions
+		(source_id,operation_id,delivery_id,accepted_at,received_at,body_hash,body)
+		SELECT 'legacy-confirmed',operation_id,delivery_id,accepted_at,received_at,body_hash,body
+		FROM cmp_archived_admissions WHERE source_id=$1 AND operation_id=$2`, binding.Source, event.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	oldConfirmation := at.Add(time.Millisecond)
+	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_archived_admission_confirmations
+		(source_id,operation_id,confirmed_at) VALUES ('legacy-confirmed',$1,$2)`, event.OperationID, oldConfirmation); err != nil {
+		t.Fatal(err)
+	}
 	archive := NewAdmissionArchive(db)
 	if err := archive.Migrate(ctx); err != nil {
 		t.Fatal(err)
+	}
+	history, err := archive.Export(ctx, "legacy-confirmed", at, at)
+	if err != nil || len(history.Receipts) != 1 || history.Receipts[0].ConfirmedAt == nil ||
+		!history.Receipts[0].ConfirmedAt.Equal(oldConfirmation) || history.Receipts[0].StandbyVerifiedAt != nil {
+		t.Fatalf("migration changed the historical confirmation or invented standby verification: %+v, %v", history, err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE cmp_archived_admission_confirmations SET standby_verified_at=$2
+		WHERE source_id='legacy-confirmed' AND operation_id=$1`, event.OperationID, at); err == nil {
+		t.Fatal("archive accepted standby verification before the confirmation")
 	}
 	initial, err := archive.Lookup(ctx, binding.Source, []string{event.OperationID})
 	if err != nil || len(initial) != 1 || initial[0].ConfirmedAt != nil {
@@ -59,7 +82,7 @@ func TestAcceptanceAdmissionArchiveConfirmsLegacyReceiptOnRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := archive.Export(ctx, binding.Source, at, at)
-	if err != nil || len(out.Receipts) != 1 || out.Receipts[0].ConfirmedAt == nil ||
+	if err != nil || len(out.Receipts) != 1 || out.Receipts[0].ConfirmedAt == nil || out.Receipts[0].StandbyVerifiedAt != nil ||
 		!out.Receipts[0].ConfirmedAt.After(cutoff) || !out.Receipts[0].ReceivedAt.Equal(at) ||
 		out.Receipts[0].BodySHA256 != initial[0].BodySHA256 {
 		t.Fatalf("legacy retry did not preserve evidence while confirming it now: %+v, %v", out, err)

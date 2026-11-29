@@ -45,10 +45,14 @@ func (s Store) Verify(ctx context.Context, key Key, revision int64) (Report, err
 	if !key.Valid() || revision < 1 {
 		return Report{}, ErrInvalid
 	}
+	return s.verifyRevision(ctx, key, revision, nil)
+}
+
+func (s Store) verifyRevision(ctx context.Context, key Key, revision int64, evidence *ClosePullEvidence) (Report, error) {
 	var result Report
 	err := dbutil.WithTransaction(ctx, s.db, readOnly(), func(tx *sql.Tx) error {
 		var err error
-		result, err = verifyArchivedReport(ctx, tx, key, revision, nil)
+		result, err = verifyArchivedReport(ctx, tx, key, revision, evidence, nil)
 		return err
 	})
 	return result, err
@@ -77,7 +81,7 @@ func (b *archiveReplayBudget) reserve(report Report) error {
 	return nil
 }
 
-func verifyArchivedReport(ctx context.Context, tx *sql.Tx, key Key, revision int64, budget *archiveReplayBudget) (Report, error) {
+func verifyArchivedReport(ctx context.Context, tx *sql.Tx, key Key, revision int64, evidence *ClosePullEvidence, budget *archiveReplayBudget) (Report, error) {
 	bound, err := accountBinding(ctx, tx, key, false)
 	if err != nil {
 		return Report{}, err
@@ -101,6 +105,11 @@ func verifyArchivedReport(ctx context.Context, tx *sql.Tx, key Key, revision int
 	raw, err := readRawParts(ctx, tx, entry.id, report.Parts)
 	if err != nil {
 		return Report{}, err
+	}
+	if evidence != nil {
+		if err := verifyClosePullEvidence(ctx, tx, key, entry.id, report.Parts, evidence, budget); err != nil {
+			return Report{}, err
+		}
 	}
 	prepared, err := prepareReport(ctx, key, manifest, bound.remote, raw)
 	if err != nil {

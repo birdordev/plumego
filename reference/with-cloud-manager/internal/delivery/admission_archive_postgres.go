@@ -1,9 +1,7 @@
 package delivery
 
 import (
-	"context"
 	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -11,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
+
+	"with-cloud-manager/internal/pgstandby"
 )
 
 type archiveSyncWaits struct {
@@ -36,22 +36,9 @@ func OpenAdmissionArchive(config pgx.ConnConfig, standbyConfig *pgx.ConnConfig) 
 	db.SetMaxIdleConns(4)
 	archive := AdmissionArchive{db: db, syncWaits: waits}
 	if standbyConfig != nil {
-		archive.standby = openAdmissionStandby(*standbyConfig)
+		archive.standby = pgstandby.Open(*standbyConfig)
 	}
 	return archive
-}
-
-func openAdmissionStandby(config pgx.ConnConfig) *sql.DB {
-	config.ValidateConnect = pgconn.ValidateConnectTargetSessionAttrsStandby
-	db := stdlib.OpenDB(config, stdlib.OptionResetSession(func(ctx context.Context, conn *pgx.Conn) error {
-		if conn.PgConn().ParameterStatus("in_hot_standby") == "off" {
-			return driver.ErrBadConn
-		}
-		return nil
-	}))
-	db.SetMaxOpenConns(8)
-	db.SetMaxIdleConns(4)
-	return db
 }
 
 func (a AdmissionArchive) Close() error {
