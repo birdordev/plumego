@@ -149,6 +149,11 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 					w.WriteHeader(412)
 					return
 				}
+				if mode.Load() == 5 {
+					w.Header().Set("Retry-After", "420")
+					w.WriteHeader(http.StatusTooManyRequests)
+					return
+				}
 				w.Header().Set("ETag", etag)
 				w.Header().Set("Content-Length", strconv.Itoa(len(value)))
 				w.WriteHeader(http.StatusOK)
@@ -266,6 +271,22 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 			report, err := ledger.Verify(ctx, scope, 2)
 			if err != nil || !report.Current || report.Totals[0].Billed == "0.100000000000" {
 				t.Fatalf("current report incorrect after replay: %+v %v", report, err)
+			}
+			mode.Store(5)
+			beforeThrottle := time.Now()
+			throttled := pull("throttled", false)
+			if throttled.NextAt.Before(beforeThrottle.Add(419 * time.Second)) {
+				t.Fatalf("vendor retry deadline was shortened: %+v", throttled)
+			}
+			otherPeriod := profile
+			otherPeriod.Period = "2026-12"
+			otherArgs := []string{"billing-pull", scope.Tenant, scope.Project, scope.Account, otherPeriod.Period, scope.Source}
+			priorHeads := heads.Load()
+			out.Reset()
+			err = billingservice.RunBillingPull(ctx, db, otherArgs, writeBillingPullProfiles(t, profile, otherPeriod), &out, transport)
+			var cooldown *billing.PullAccountCooldown
+			if !errors.As(err, &cooldown) || cooldown.RetryAt.Before(throttled.NextAt) || heads.Load() != priorHeads || out.Len() != 0 {
+				t.Fatalf("vendor cooldown did not block another period before object access: %v", err)
 			}
 			evidenceArgs := []string{"billing-pull-evidence", scope.Tenant, scope.Project, scope.Account, scope.Period, scope.Source, first.Observation}
 			if !cloudmanager.ValidCommand(evidenceArgs) || cloudmanager.ValidCommand(evidenceArgs[:6]) {

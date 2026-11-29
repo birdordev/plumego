@@ -79,13 +79,18 @@ func (p Puller) claim(ctx context.Context, force bool) (pullClaim, error) {
 		}
 		// 取得账号行锁后再读取其他租约，确保能看到上一个领取事务已提交的变更。
 		var accountBusy bool
+		var retryAt sql.NullTime
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_billing_pull_jobs
-			WHERE (tenant_id,account_id)=($1,$2) AND job_id<>$3 AND lease_until>clock_timestamp())`,
-			job.Tenant, job.Account, p.id).Scan(&accountBusy); err != nil {
+			WHERE (tenant_id,account_id)=($1,$2) AND job_id<>$3 AND lease_until>clock_timestamp()),
+			(SELECT retry_at FROM cmp_billing_pull_cooldowns WHERE (tenant_id,account_id)=($1,$2) AND retry_at>clock_timestamp())`,
+			job.Tenant, job.Account, p.id).Scan(&accountBusy, &retryAt); err != nil {
 			return err
 		}
 		if accountBusy {
 			return ErrPullAccountBusy
+		}
+		if retryAt.Valid {
+			return &PullAccountCooldown{RetryAt: retryAt.Time}
 		}
 		claim.bound = bound
 		current, err := findReport(ctx, tx, job.Key, 0)

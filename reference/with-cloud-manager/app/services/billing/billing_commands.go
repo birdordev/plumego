@@ -105,7 +105,10 @@ func readBillingFile(name string, limit int) ([]byte, error) {
 }
 
 func billingStorageError(err error) error {
+	var cooldown *billing.PullAccountCooldown
 	switch {
+	case errors.As(err, &cooldown):
+		return cooldown
 	case errors.Is(err, billing.ErrInvalid), errors.Is(err, billing.ErrConflict), errors.Is(err, billing.ErrAllocationConflict),
 		errors.Is(err, billing.ErrPullProfile), errors.Is(err, billing.ErrPullLease), errors.Is(err, billing.ErrPullAccountBusy),
 		errors.Is(err, billing.ErrProjectCloseAccountLimit),

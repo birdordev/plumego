@@ -23,6 +23,7 @@ const (
 	MaxPullInterval           = 86400
 	PullCompletionMigration   = "0218_billing_pull_completion"
 	PullAccountLeaseMigration = "0230_billing_pull_account_lease"
+	PullCooldownMigration     = "0231_billing_pull_cooldown"
 	pullTimeout               = 60 * time.Second
 	pullLease                 = 90 * time.Second
 )
@@ -61,20 +62,20 @@ type PullStatus struct {
 	Failures       int        `json:"failures"`
 }
 
+type PullAccountCooldown struct{ RetryAt time.Time }
+
+func (e *PullAccountCooldown) Error() string {
+	return "billing account is cooling down until " + e.RetryAt.UTC().Format(time.RFC3339Nano)
+}
+
 func MigratePulls(ctx context.Context, db *sql.DB) error {
-	if err := dbschema.Apply(ctx, db, "0096_billing_pull"); err != nil {
-		return err
+	for _, version := range []string{"0096_billing_pull", ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
+		PullCompletionMigration, PullAccountLeaseMigration, PullCooldownMigration} {
+		if err := dbschema.Apply(ctx, db, version); err != nil {
+			return err
+		}
 	}
-	if err := dbschema.Apply(ctx, db, ReadBudgetMigration); err != nil {
-		return err
-	}
-	if err := dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration); err != nil {
-		return err
-	}
-	if err := dbschema.Apply(ctx, db, PullCompletionMigration); err != nil {
-		return err
-	}
-	return dbschema.Apply(ctx, db, PullAccountLeaseMigration)
+	return nil
 }
 
 func pullJobID(key Key) string {

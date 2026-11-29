@@ -24,9 +24,10 @@ func RunBillingPull(ctx context.Context, db *sql.DB, args []string, path string,
 		check, cancel := context.WithTimeout(ctx, time.Second)
 		var ready bool
 		claimsLease := args[0] == "billing-pull-controller" || args[0] == "billing-pull"
-		err := db.QueryRowContext(check, `SELECT count(*)=3 AND (NOT $4 OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$5))
+		err := db.QueryRowContext(check, `SELECT count(*)=3 AND (NOT $4 OR
+			(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($5,$6)))
 			FROM cmp_migrations WHERE version IN ($1,$2,$3)`, billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
-			billing.PullCompletionMigration, claimsLease, billing.PullAccountLeaseMigration).Scan(&ready)
+			billing.PullCompletionMigration, claimsLease, billing.PullAccountLeaseMigration, billing.PullCooldownMigration).Scan(&ready)
 		cancel()
 		if err != nil || !ready {
 			return errors.New("billing pull schema is unavailable; run cloud-manager migrate")

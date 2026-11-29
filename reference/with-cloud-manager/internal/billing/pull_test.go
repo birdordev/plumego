@@ -261,6 +261,10 @@ func TestBillingPullStaleAccountCannotSettleSchedule(t *testing.T) {
 	if _, err := puller.finishWithoutReport(ctx, claim, "throttled", throttled); !errors.Is(err, identity.ErrForbidden) {
 		t.Errorf("failure result from old credentials: %v", err)
 	}
+	var hasCooldown bool
+	if err := store.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM cmp_billing_pull_cooldowns)").Scan(&hasCooldown); err != nil || hasCooldown {
+		t.Fatalf("stale claim recorded an account cooldown: %t %v", hasCooldown, err)
+	}
 	if _, err := puller.deferRead(ctx, claim, published.NextAt.Add(time.Hour)); !errors.Is(err, identity.ErrForbidden) {
 		t.Errorf("read deferral from old credentials: %v", err)
 	}
@@ -350,6 +354,57 @@ func TestBillingPullRejectsWrongPinnedDigest(t *testing.T) {
 	}
 }
 
+func TestBillingPullThrottleBlocksOtherPeriods(t *testing.T) {
+	store, job, reader := pullDBFixture(t)
+	ctx := t.Context()
+	reader.err = &provider.Failure{Kind: provider.Throttled, RetryAfter: 5 * time.Minute}
+	first := requirePuller(t, store, job, reader)
+	status, err := first.RunOnce(ctx, false)
+	if err != nil || status.Outcome != "throttled" {
+		t.Fatalf("first pull did not record throttling: %+v %v", status, err)
+	}
+	job.Period = "2026-12"
+	second := requirePuller(t, store, job, reader)
+	deadline := status.NextAt
+	for _, puller := range []Puller{first, second} {
+		var cooldown *PullAccountCooldown
+		if _, err := puller.RunOnce(ctx, true); !errors.As(err, &cooldown) || cooldown.RetryAt.Before(deadline) {
+			t.Fatalf("manual pull bypassed the account retry window: %v", err)
+		}
+	}
+	if _, err := store.db.ExecContext(ctx, "UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1"); err != nil {
+		t.Fatal(err)
+	}
+	var cooldown *PullAccountCooldown
+	if _, err := second.RunOnce(ctx, false); !errors.As(err, &cooldown) || cooldown.RetryAt.Before(deadline) {
+		t.Fatalf("another period bypassed the account retry window after rotation: %v", err)
+	}
+	if _, err := store.PullStatus(ctx, job.Key); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deferred period unexpectedly started: %v", err)
+	}
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO cmp_cloud_accounts
+		(tenant_id,account_id,project_id,provider,remote_identity,credential_ref,mode)
+		VALUES ('tenant','peer','finance','alibaba-ecs','10003','fixture','read_only')`); err != nil {
+		t.Fatal(err)
+	}
+	job.Account = "peer"
+	if peer, err := requirePuller(t, store, job, reader).claim(ctx, false); err != nil || peer.token == "" {
+		t.Fatalf("another account could not claim during cooldown: %+v %v", peer, err)
+	}
+	if _, err := store.db.ExecContext(ctx, "UPDATE cmp_billing_pull_cooldowns SET retry_at=clock_timestamp()-interval '1 second'"); err != nil {
+		t.Fatal(err)
+	}
+	reader.err = &provider.Failure{Kind: provider.Throttled}
+	status, err = second.RunOnce(ctx, false)
+	if err != nil || status.Outcome != "throttled" || status.Failures != 1 {
+		t.Fatalf("period did not resume when the cooldown expired: %+v %v", status, err)
+	}
+	if _, err := second.RunOnce(ctx, true); !errors.As(err, &cooldown) || cooldown.RetryAt.Before(time.Now().Add(13*time.Second)) ||
+		cooldown.RetryAt.After(time.Now().Add(16*time.Second)) {
+		t.Fatalf("throttle without a Retry-After header did not apply the default delay: %v", err)
+	}
+}
+
 func TestBillingPullRollbackBackoffAndManualReportFence(t *testing.T) {
 	store, job, reader := pullDBFixture(t)
 	ctx := t.Context()
@@ -380,6 +435,7 @@ func TestBillingPullRollbackBackoffAndManualReportFence(t *testing.T) {
 	if err != nil || status.Outcome != "throttled" || status.NextAt.Before(time.Now().Add(4*time.Minute)) {
 		t.Fatalf("Retry-After not respected: %+v %v", status, err)
 	}
+	exec("UPDATE cmp_billing_pull_cooldowns SET retry_at=clock_timestamp()-interval '1 second'")
 	reader.err = nil
 	claim, err := poller.claim(ctx, true)
 	if err != nil || claim.token == "" {

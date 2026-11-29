@@ -250,13 +250,18 @@ func (p Puller) archive(ctx context.Context, tx *sql.Tx, reportID string, report
 
 func (p Puller) finishWithoutReport(ctx context.Context, claim pullClaim, outcome string, cause error) (PullStatus, error) {
 	delay, failures := p.job.IntervalSeconds, 0
+	var cooldown int
 	if cause != nil {
 		failures = min(claim.status.Failures, 30) + 1
 		delay = max(delay, min(3600, 30*(1<<min(failures, 7))))
 		var failure *provider.Failure
-		if errors.As(cause, &failure) && failure.RetryAfter > 0 {
-			retry := min(failure.RetryAfter, MaxPullInterval*time.Second)
-			delay = max(delay, int((retry+time.Second-1)/time.Second))
+		if errors.As(cause, &failure) {
+			retry := min(max(failure.RetryAfter, 0), MaxPullInterval*time.Second)
+			seconds := int((retry + time.Second - 1) / time.Second)
+			delay = max(delay, seconds)
+			if outcome == "throttled" {
+				cooldown = max(15, seconds)
+			}
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -268,6 +273,13 @@ func (p Puller) finishWithoutReport(ctx context.Context, claim pullClaim, outcom
 		}
 		var err error
 		status, err = p.finishPull(ctx, tx, claim, outcome, delay, failures, claim.status.Observation, claim.status.ReportRevision)
+		if err != nil || cooldown == 0 {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO cmp_billing_pull_cooldowns (tenant_id,account_id,retry_at)
+			VALUES ($1,$2,clock_timestamp()+make_interval(secs=>$3))
+			ON CONFLICT (tenant_id,account_id) DO UPDATE
+			SET retry_at=GREATEST(cmp_billing_pull_cooldowns.retry_at,EXCLUDED.retry_at)`, p.job.Tenant, p.job.Account, cooldown)
 		return err
 	})
 	return status, err
