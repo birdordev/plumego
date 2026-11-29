@@ -6,7 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"strconv"
+
+	"with-cloud-manager/internal/controller"
 )
 
 func (r *watchIsolationReport) readDispatch(ctx context.Context, capture io.Reader) error {
@@ -18,11 +19,11 @@ func (r *watchIsolationReport) readDispatch(ctx context.Context, capture io.Read
 		return err
 	}
 	r.DispatchLogSHA256 = hex.EncodeToString(digest.Sum(nil))
-	healthyID, err := strconv.ParseInt(r.Healthy.ScheduleID, 10, 64)
+	healthyID, err := controller.ParseScheduleID(r.Healthy.ScheduleID)
 	if err != nil {
 		return err
 	}
-	affectedID, err := strconv.ParseInt(r.Affected.ScheduleID, 10, 64)
+	affectedID, err := controller.ParseScheduleID(r.Affected.ScheduleID)
 	if err != nil {
 		return err
 	}
@@ -41,21 +42,22 @@ func (r *watchIsolationReport) readDispatch(ctx context.Context, capture io.Read
 	}
 
 	fault := dispatchStatsOptions{from: r.FaultStartedAt, until: r.FaultEndedAt, scheduleID: healthyID}
-	r.HealthyWait, r.HealthySuccessfulRounds, err = watchIsolationWindow(fault, claims, rounds)
+	healthyWait, healthyRounds, err := watchIsolationWindow(fault, claims, rounds)
 	if err != nil {
 		return err
 	}
 	fault.scheduleID = affectedID
-	for _, claim := range claims {
-		if fault.includes(claim.ScheduleID, claim.ClaimedAt) {
-			r.AffectedClaims++
-		}
-	}
-	recovery := dispatchStatsOptions{from: r.FaultEndedAt, until: r.RecoveryDeadline, scheduleID: affectedID}
-	_, r.RecoveryRounds, err = watchIsolationWindow(recovery, claims, rounds)
+	affectedWait, affectedRounds, err := watchIsolationWindow(fault, claims, rounds)
 	if err != nil {
 		return err
 	}
+	recovery := dispatchStatsOptions{from: r.FaultEndedAt, until: r.RecoveryDeadline, scheduleID: affectedID}
+	_, recoveryRounds, err := watchIsolationWindow(recovery, claims, rounds)
+	if err != nil {
+		return err
+	}
+	r.HealthyWait, r.HealthySuccessfulRounds = healthyWait, healthyRounds.successful
+	r.AffectedClaims, r.AffectedFailedRounds, r.RecoveryRounds = affectedWait.Claims, affectedRounds.failed, recoveryRounds.successful
 	if r.HealthySuccessfulRounds < r.HealthyMinRounds {
 		r.Issues = append(r.Issues, "healthy_successful_rounds_below_minimum")
 	}
@@ -64,6 +66,8 @@ func (r *watchIsolationReport) readDispatch(ctx context.Context, capture io.Read
 	}
 	if r.AffectedClaims == 0 {
 		r.Issues = append(r.Issues, "affected_fault_window_claim_missing")
+	} else if r.AffectedFailedRounds == 0 {
+		r.Issues = append(r.Issues, "affected_fault_window_failure_missing")
 	}
 	if r.RecoveryRounds == 0 {
 		r.Issues = append(r.Issues, "affected_recovery_round_missing")
@@ -73,7 +77,7 @@ func (r *watchIsolationReport) readDispatch(ctx context.Context, capture io.Read
 
 func watchIsolationWindow(window dispatchStatsOptions, claims map[dispatchClaimKey]dispatchClaim,
 	rounds map[dispatchClaimKey]dispatchWatchRound,
-) (DispatchWaitStats, int, error) {
+) (DispatchWaitStats, watchRoundCounts, error) {
 	read := make(map[dispatchClaimKey]dispatchClaim)
 	published := make(map[dispatchClaimKey]dispatchWatchRound)
 	var waits []int64
@@ -88,6 +92,6 @@ func watchIsolationWindow(window dispatchStatsOptions, claims map[dispatchClaimK
 			published[key] = round
 		}
 	}
-	successes, err := countSuccessfulWatchRounds(read, published)
-	return summarizeDispatchWaits(waits), successes, err
+	counts, err := countMatchedWatchRounds(read, published)
+	return summarizeDispatchWaits(waits), counts, err
 }

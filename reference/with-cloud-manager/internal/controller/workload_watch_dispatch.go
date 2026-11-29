@@ -15,6 +15,7 @@ const workloadWatchAccountLimit = 2
 
 const (
 	WorkloadWatchRoundEvent            = "workload_watch_round_committed"
+	WorkloadWatchRoundFailedEvent      = "workload_watch_round_failed"
 	WorkloadWatchRoundUnconfirmedEvent = "workload_watch_round_confirmation_unavailable"
 )
 
@@ -22,12 +23,16 @@ type WorkloadWatchRoundObservation struct {
 	Tenant, Account, Provider string
 	ScheduleID, Fence         int64
 	FinishedAt, CommittedBy   time.Time
+	Outcome                   string
 }
 
-func (s Store) reportWorkloadWatchRound(ctx context.Context, j job, finishedAt time.Time) {
+func (s Store) reportWorkloadWatchRound(ctx context.Context, j job, finishedAt time.Time, outcome string) {
+	if j.task.ScheduleKind != WorkloadWatchScheduleKind || s.observeWatchRound == nil {
+		return
+	}
 	event := WorkloadWatchRoundObservation{
 		Tenant: j.task.Key.Tenant, Account: j.task.Key.Account, Provider: j.task.Provider,
-		ScheduleID: j.id, Fence: j.fence, FinishedAt: finishedAt.UTC(),
+		ScheduleID: j.id, Fence: j.fence, FinishedAt: finishedAt.UTC(), Outcome: outcome,
 	}
 	// The clock read bounds the completed commit even if publication or commit waited on storage.
 	if err := s.db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&event.CommittedBy); err != nil ||

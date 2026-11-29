@@ -139,12 +139,12 @@ func RunDispatchStats(ctx context.Context, args []string, input io.Reader, outpu
 	}
 	report := summarizeDispatchClaims(options, claims)
 	if options.workloadWatch {
-		successes, err := countSuccessfulWatchRounds(claims, rounds)
+		counts, err := countMatchedWatchRounds(claims, rounds)
 		if err != nil {
 			return err
 		}
-		report.SuccessfulRounds, report.MinSuccessfulRounds = &successes, options.minRounds
-		report.ThresholdMet = report.ThresholdMet && successes >= options.minRounds
+		report.SuccessfulRounds, report.MinSuccessfulRounds = &counts.successful, options.minRounds
+		report.ThresholdMet = report.ThresholdMet && counts.successful >= options.minRounds
 	}
 	report.Duplicates = duplicates
 	report.InputDigest = hex.EncodeToString(digest.Sum(nil))
@@ -177,8 +177,9 @@ func readDispatchClaims(ctx context.Context, options dispatchStatsOptions, input
 		if err := json.Unmarshal(scanner.Bytes(), &header); err != nil || header == nil {
 			return nil, 0, fmt.Errorf("inventory dispatch log line %d: invalid log object", line)
 		}
-		if rounds != nil && header.Message == controller.WorkloadWatchRoundEvent {
-			if err := collectWatchRound(scanner.Bytes(), options, rounds); err != nil {
+		failedRound := header.Message == controller.WorkloadWatchRoundFailedEvent
+		if rounds != nil && (header.Message == controller.WorkloadWatchRoundEvent || failedRound) {
+			if err := collectWatchRound(scanner.Bytes(), options, rounds, failedRound); err != nil {
 				return nil, 0, fmt.Errorf("inventory dispatch log line %d: %w", line, err)
 			}
 			continue

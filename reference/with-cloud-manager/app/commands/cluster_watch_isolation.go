@@ -57,8 +57,10 @@ type watchIsolationReport struct {
 	HealthyWait             DispatchWaitStats `json:"healthy_wait"`
 	HealthySuccessfulRounds int               `json:"healthy_successful_rounds"`
 	AffectedClaims          int               `json:"affected_fault_window_claims"`
+	AffectedFailedRounds    int               `json:"affected_fault_window_failed_rounds"`
 	RecoveryRounds          int               `json:"affected_recovery_successful_rounds"`
 	AffectedSnapshot        string            `json:"affected_snapshot"`
+	ObservedSince           time.Time         `json:"observed_since"`
 	AffectedObservedAt      time.Time         `json:"affected_observed_at"`
 	RecoveryWatchStartedAt  *time.Time        `json:"recovery_watch_started_at,omitempty"`
 	Issues                  []string          `json:"issues"`
@@ -117,7 +119,7 @@ func runClusterWatchIsolation(ctx context.Context, base, project *url.URL, tenan
 	report := watchIsolationReport{
 		watchIsolationCoordinates: policy.watchIsolationCoordinates, Version: 1, APIBase: base.String(),
 		ManifestSHA256: releaseSHA256(raw), HealthyMinRounds: policy.HealthyMinRounds,
-		HealthyMaxWait: *policy.HealthyMaxWait, Issues: []string{},
+		HealthyMaxWait: *policy.HealthyMaxWait, ObservedSince: policy.ObservedSince.UTC(), Issues: []string{},
 	}
 	if err := report.readDispatch(ctx, capture); err != nil {
 		return err
@@ -127,7 +129,7 @@ func runClusterWatchIsolation(ctx context.Context, base, project *url.URL, tenan
 		transport = http.DefaultTransport
 	}
 	checked := &releaseRevisionTransport{next: transport, expected: policy.APIRevision}
-	if err := report.readLive(ctx, project, token, checked, expected, policy.ObservedSince); err != nil {
+	if err := report.readLive(ctx, project, token, checked, expected); err != nil {
 		return workloadVerificationReadError(err, checked)
 	}
 	report.ThresholdMet = len(report.Issues) == 0
@@ -135,13 +137,13 @@ func runClusterWatchIsolation(ctx context.Context, base, project *url.URL, tenan
 		return err
 	}
 	if !report.ThresholdMet {
-		return errors.New("Kubernetes watch isolation evidence did not meet the approved thresholds")
+		return errors.New("watch isolation evidence did not meet the approved thresholds")
 	}
 	return nil
 }
 
 func (r *watchIsolationReport) readLive(ctx context.Context, project *url.URL, token string, transport http.RoundTripper,
-	expected []provider.ClusterWorkload, observedSince time.Time,
+	expected []provider.ClusterWorkload,
 ) error {
 	healthy, err := readVerificationWatchStatus(ctx, r.scope(r.Healthy).target(project, "workloads/status"), token, transport)
 	if err != nil {
@@ -167,7 +169,7 @@ func (r *watchIsolationReport) readLive(ctx context.Context, project *url.URL, t
 		return err
 	}
 	r.AffectedSnapshot, r.AffectedObservedAt, r.RecoveryWatchStartedAt = snapshot.Snapshot, snapshot.ObservedAt.UTC(), started
-	if snapshot.ObservedAt.Before(observedSince) {
+	if snapshot.ObservedAt.Before(r.ObservedSince) {
 		r.Issues = append(r.Issues, "snapshot_before_minimum")
 	}
 	if !sameWorkloadIdentities(expected, observed) {

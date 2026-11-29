@@ -84,6 +84,7 @@ platform:
   inventory-dispatch-observation: opt-in-post-commit-structured-claims-with-database-due-and-claim-times
   inventory-dispatch-stats: offline-claim-evidence-with-replica-deduplication-and-per-tenant-provider-wait-thresholds
   kubernetes-workload-dispatch-observation: committed-claim-and-successful-round-evidence-in-one-window-by-schedule
+  kubernetes-workload-isolation-verification: approved-watch-plans-with-same-account-fault-window-and-verified-recovery
   inventory-freshness: project-visible-enabled-schedule-coverage-with-credential-bound-completions
   inventory-repeat-completion: approved-scope-fingerprint-and-two-committed-full-scans-under-current-credentials
   project-asset-capacity-probe: fixed-arrival-project-query-contract-with-workload-digest-and-per-case-p95

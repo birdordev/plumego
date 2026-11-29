@@ -15,6 +15,7 @@
 | 三云 Kubernetes 订阅恢复核验 | CLI 固定候选构建，核对工作负载分页和订阅状态是同一份快照，拒绝候选版本混读、旧轮次和退避。PostgreSQL 与三云协议夹具验证仅推进书签和历史过期重读后均可核验成功。 |
 | 三云 Kubernetes 订阅排队 | PostgreSQL 核对事件中的到期时间、领取时间及租约代次与已提交租约一致，空领取无事件。三云协议夹具验证独立订阅控制器可产生按计划 ID 核验的报告。离线命令隔离普通盘点事件并对副本采集去重。 |
 | 三云 Kubernetes 订阅窗口内完成 | PostgreSQL 验证过期租约的回滚省略成功事件，接管后只记录真正提交的轮次。三云协议夹具核对同一窗口的领取和完成记录。离线测试覆盖乱序、重复采集、跨代次、跨账号、时间失序和在窗口结束后才确认的提交。 |
+| 三云 Kubernetes 订阅隔离联合验收 | 三云协议夹具与 PostgreSQL 演练同账号的两个集群，一个集群断开时另一个继续完成订阅。CLI 核对真实计划映射、同窗等待与成功提交、恢复期限和恢复后快照。覆盖错误账号、计划错配、越过窗口和构建版本混读。 |
 | 持久盘点 | 真实 PostgreSQL 验证分页断电、同作用域并发扫描和重领。失败、权限收缩和迟到回包产生零误移除。重复扫描后资产唯一。 |
 | 盘点租约锁等待 | PostgreSQL 让已返回的末页等待范围锁、计划锁或资产锁，分别使手动扫描租约和定时计划租约在等待期间过期。验证整页回滚，原资产名称、缺失标记、分页游标和完整扫描时间保持原值。 |
 | 盘点缺失并发确认 | PostgreSQL 持有范围锁并提交一次恢复或移除，另一笔点查等待该锁。验证迟到的缺失结果无法再次移除已恢复资产，迟到的存在结果无法撤销已提交的移除。 |
@@ -713,7 +714,7 @@ cloud-manager governance inventory-dispatch-stats \
 
 ### 目标环境 Kubernetes 订阅排队验收
 
-为所有 `workload-controller` 副本设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。收集同一部署和同一数据库历史的 NDJSON 日志。订阅领取使用 `workload_watch_dispatch_claimed`，只在租约事务提交后输出。计划到期和领取时间来自 PostgreSQL，事件用计划 ID 和租约代次标识。成功发布观测后输出 `workload_watch_round_committed`。事件的 `finished_at` 是账本写入的轮次完成时间，`committed_by` 是事务提交后从 PostgreSQL 重新读取的确认时间。确认时间不可用时输出 `workload_watch_round_confirmation_unavailable`，该事件不计为成功证据。
+为所有 `workload-controller` 副本设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。收集同一部署和同一数据库历史的 NDJSON 日志。订阅领取使用 `workload_watch_dispatch_claimed`，只在租约事务提交后输出。计划到期和领取时间来自 PostgreSQL，事件用计划 ID 和租约代次标识。成功发布观测后输出 `workload_watch_round_committed`。账本提交的失败或限流结果使用 `workload_watch_round_failed`。轮次事件的 `finished_at` 是账本写入的完成时间，`committed_by` 是事务提交后从 PostgreSQL 重新读取的确认时间。确认时间不可用时输出 `workload_watch_round_confirmation_unavailable`，该事件不计入已验证轮次。
 
 用 `cloud-manager cloud-accounts schedules TENANT PROJECT ACCOUNT` 在演练前记录计划 ID 对应的账号、地域和集群。使用同一个实际故障窗口分别核验故障集群和健康的同账号集群。以下是健康集群的示例。
 
@@ -727,6 +728,41 @@ cloud-manager governance inventory-dispatch-stats --workload-watch --schedule-id
 指定 `--workload-watch` 时，统计只使用订阅事件。省略 `--schedule-id` 可汇总该窗口所有订阅。指定计划但窗口内没有匹配的领取时，报告以非零状态退出。`successful_rounds` 只计领取时间和提交确认时间都处于同一左闭右开窗口、计划与租约代次及作用域一致的轮次。`--min-successful-rounds` 与单个计划 ID 一起使用，数量不足时判定失败。
 
 归档原始日志、批准的计划映射、报告、故障时刻及负载。健康集群用同一故障窗口的等待时间和成功轮次数核验隔离。故障集群恢复后，用工作负载订阅核验和现场观测核对实际快照、恢复后的轮次和复原时间。
+
+### 目标环境 Kubernetes 订阅隔离联合验收
+
+为每个云账号的隔离演练准备批准清单。两条计划须分别对应同账号下的健康集群和受影响集群。清单固定厂商、Git 构建、故障开始和解除时刻、最晚恢复期限，以及恢复后可接受的工作负载集合。使用演练采集的控制器 NDJSON 和项目只读令牌。
+
+```json
+{
+  "version": 1,
+  "tenant": "lab",
+  "project": "compute",
+  "account": "tencent-lab",
+  "provider": "tencent-cvm",
+  "api_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "fault_started_at": "2026-11-28T08:00:00Z",
+  "fault_ended_at": "2026-11-28T08:03:00Z",
+  "recovery_deadline": "2026-11-28T08:05:00Z",
+  "healthy": {"region": "ap-guangzhou", "cluster": "cls-healthy", "schedule_id": "42"},
+  "affected": {"region": "ap-guangzhou", "cluster": "cls-affected", "schedule_id": "43"},
+  "healthy_min_successful_rounds": 3,
+  "healthy_max_p95_ms": 10000,
+  "observed_since": "2026-11-28T07:55:00Z",
+  "expected_affected_workloads": [
+    {"namespace":"approved","kind":"Deployment","name":"billing","uid":"2f505afd-940c-4e20-bd04-aa048665d329"}
+  ]
+}
+```
+
+```sh
+cloud-manager governance verify-cluster-watch-isolation lab compute \
+  --dispatch-log controller.ndjson < watch-isolation.json > watch-isolation-report.json
+```
+
+CLI 从两个集群的项目状态 API 核对 `watch.schedule_id` 与 `watch.provider`。每次读取必须来自批准的 `api_revision`。健康计划的成功轮次数和 p95 只使用故障开始至解除的记录。受影响计划须在故障窗口内有已提交的失败或限流轮次，解除后至恢复期限内至少有一个新的领取及配对的成功提交确认。两个窗口均为左闭右开。当前受影响集群须处于观测状态，最近轮次开始于故障解除后，工作负载快照须匹配清单并达到 `observed_since`。内容未变时，`observed_since` 可沿用故障前快照的门槛。
+
+报告包含清单和日志的 SHA-256、批准范围、等待统计、轮次数、当前快照和问题标识。作用域、计划映射、构建版本或日志结构有误时直接退出非零。有效证据未达到门槛时，报告给出失败项并退出非零。故障注入的时刻、手段与影响仍需存入现场原始记录。日志应来自同一部署及数据库历史。
 
 ### Kubernetes 订阅领取基准
 

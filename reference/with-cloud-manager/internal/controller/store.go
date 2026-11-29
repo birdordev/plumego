@@ -179,7 +179,10 @@ func scanLeasedSchedule(row *sql.Row, extra ...any) (job, error) {
 
 func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Duration, failures int, publish Publish) error {
 	if publish == nil && !j.accountLimited {
-		_, err := finishSchedule(ctx, s.db, j, outcome, delay, failures, false)
+		finished, err := finishSchedule(ctx, s.db, j, outcome, delay, failures, false)
+		if err == nil && (outcome == "failure" || outcome == "throttled") {
+			s.reportWorkloadWatchRound(ctx, j, finished.at, outcome)
+		}
 		return err
 	}
 	var finished scheduleFinish
@@ -208,8 +211,8 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 		}
 		return nil
 	})
-	if err == nil && publish != nil && outcome == "success" && j.task.ScheduleKind == WorkloadWatchScheduleKind && s.observeWatchRound != nil {
-		s.reportWorkloadWatchRound(ctx, j, finished.at)
+	if err == nil && publish != nil && outcome == "success" {
+		s.reportWorkloadWatchRound(ctx, j, finished.at, outcome)
 	}
 	return err
 }

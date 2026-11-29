@@ -30,6 +30,7 @@ func TestAcceptanceClusterWatchIsolation(t *testing.T) {
 		{name: "proves both clusters in approved windows"},
 		{name: "healthy commit crosses boundary", issue: "healthy_successful_rounds_below_minimum"},
 		{name: "missing attempt during fault", issue: "affected_fault_window_claim_missing"},
+		{name: "attempt with no verified failure", issue: "affected_fault_window_failure_missing"},
 		{name: "recovery commit at deadline", issue: "affected_recovery_round_missing"},
 		{name: "healthy p95 too high", issue: "healthy_p95_above_maximum"},
 		{name: "recovery snapshot too old", issue: "snapshot_before_minimum"},
@@ -75,6 +76,12 @@ func TestAcceptanceClusterWatchIsolation(t *testing.T) {
 			round(7, 1, account, healthyClaim, healthyCommit)
 			if tc.name != "missing attempt during fault" {
 				claim(9, 1, "cloud-account", affectedClaim, 0)
+			}
+			if tc.name != "attempt with no verified failure" && tc.name != "missing attempt during fault" {
+				record(9, 1, controller.WorkloadWatchRoundFailedEvent, "cloud-account", map[string]any{
+					"outcome": "failure", "finished_at": affectedClaim.Add(time.Millisecond),
+					"committed_by": affectedClaim.Add(time.Second),
+				})
 			}
 			claim(9, 2, "cloud-account", recoveryClaim, 0)
 			round(9, 2, "cloud-account", recoveryClaim, recoveryCommit)
@@ -163,7 +170,8 @@ func TestAcceptanceClusterWatchIsolation(t *testing.T) {
 				t.Fatalf("unexpected isolation report: %s %v %v", out.String(), err, parseErr)
 			}
 			if passed && (report.HealthyWait.Claims != 1 || report.HealthyWait.P95 != 5 ||
-				report.HealthySuccessfulRounds != 1 || report.AffectedClaims != 1 || report.RecoveryRounds != 1) {
+				report.HealthySuccessfulRounds != 1 || report.AffectedClaims != 1 ||
+				report.AffectedFailedRounds != 1 || report.RecoveryRounds != 1) {
 				t.Fatalf("incorrect cohort results: %+v", report)
 			}
 		})

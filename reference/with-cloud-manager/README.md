@@ -831,7 +831,9 @@ JSON
 
 每个订阅控制器并行处理最多 4 个集群，每个集群最多保持 8 个集合连接。每个租户下的单个云账号在所有地域和订阅副本中最多持有 2 份有效租约。到期队首受阻时，控制器在仍有容量的账号中按索引找到最早可锁定的计划，再按到期时间选取全局候选。同账号较早计划的行锁不会阻挡有空闲租约的后续集群。有效租约结束或过期后，同账号的其他计划可继续领取。普通盘点和实例闲置分析各用独立的领取规则。
 
-为 `workload-controller` 设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，可采集 `workload_watch_dispatch_claimed` 领取事件和 `workload_watch_round_committed` 观测提交事件。用 `cloud-manager governance inventory-dispatch-stats --workload-watch` 离线统计订阅等待时间。可用 `--schedule-id` 限定单个集群的订阅计划，并用 `--min-successful-rounds` 检查同一窗口内成功完成的轮次数。 [订阅排队验收](acceptance.md#目标环境-kubernetes-订阅排队验收)
+为 `workload-controller` 设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，可采集订阅领取、成功发布及失败轮次事件。用 `cloud-manager governance inventory-dispatch-stats --workload-watch` 离线统计订阅等待时间。可用 `--schedule-id` 限定单个集群的订阅计划，并用 `--min-successful-rounds` 检查同一窗口内成功完成的轮次数。 [订阅排队验收](acceptance.md#目标环境-kubernetes-订阅排队验收)
+
+`cloud-manager governance verify-cluster-watch-isolation TENANT PROJECT --dispatch-log controller.ndjson < watch-isolation.json` 联合核验同云账号下的两个集群。只读状态 API 提供计划归属和厂商，CLI 核对健康集群在故障窗口内的观测、受影响集群的恢复时限及当前工作负载快照。 [订阅隔离联合验收](acceptance.md#目标环境-kubernetes-订阅隔离联合验收)
 
 每次订阅请求向 API Server 请求 5 秒窗口，单轮上限为 3 分钟，租约为 4 分钟。成功后间隔 1 秒继续领取，`interval_seconds` 参与现有新鲜度告警阈值。失联、限流和连续失败使用各自计划的退避。
 

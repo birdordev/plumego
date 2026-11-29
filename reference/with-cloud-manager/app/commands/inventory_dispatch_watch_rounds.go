@@ -10,11 +10,12 @@ type dispatchWatchRound struct {
 	dispatchClaimKey
 	DispatchCohort
 	Account     string    `json:"account"`
+	Outcome     string    `json:"outcome,omitempty"`
 	FinishedAt  time.Time `json:"finished_at"`
 	CommittedBy time.Time `json:"committed_by"`
 }
 
-func collectWatchRound(line []byte, options dispatchStatsOptions, rounds map[dispatchClaimKey]dispatchWatchRound) error {
+func collectWatchRound(line []byte, options dispatchStatsOptions, rounds map[dispatchClaimKey]dispatchWatchRound, failed bool) error {
 	var record struct {
 		dispatchWatchRound
 		Schema int `json:"schema_version"`
@@ -24,6 +25,9 @@ func collectWatchRound(line []byte, options dispatchStatsOptions, rounds map[dis
 		!validDispatchStatsLabel(record.Account) || record.FinishedAt.IsZero() ||
 		record.CommittedBy.IsZero() || record.CommittedBy.Before(record.FinishedAt) {
 		return errors.New("invalid workload watch round")
+	}
+	if (failed && record.Outcome != "failure" && record.Outcome != "throttled") || (!failed && record.Outcome != "") {
+		return errors.New("invalid workload watch round outcome")
 	}
 	if !options.includes(record.ScheduleID, record.CommittedBy) {
 		return nil
@@ -43,17 +47,25 @@ func collectWatchRound(line []byte, options dispatchStatsOptions, rounds map[dis
 	return nil
 }
 
-func countSuccessfulWatchRounds(claims map[dispatchClaimKey]dispatchClaim, rounds map[dispatchClaimKey]dispatchWatchRound) (int, error) {
-	var successes int
+type watchRoundCounts struct {
+	successful, failed int
+}
+
+func countMatchedWatchRounds(claims map[dispatchClaimKey]dispatchClaim, rounds map[dispatchClaimKey]dispatchWatchRound) (watchRoundCounts, error) {
+	var counts watchRoundCounts
 	for key, round := range rounds {
 		claim, ok := claims[key]
 		if !ok {
 			continue
 		}
 		if round.DispatchCohort != claim.DispatchCohort || round.Account != claim.Account || round.FinishedAt.Before(claim.ClaimedAt) {
-			return 0, errors.New("workload watch round does not match the committed claim")
+			return watchRoundCounts{}, errors.New("workload watch round does not match the committed claim")
 		}
-		successes++
+		if round.Outcome != "" {
+			counts.failed++
+		} else {
+			counts.successful++
+		}
 	}
-	return successes, nil
+	return counts, nil
 }

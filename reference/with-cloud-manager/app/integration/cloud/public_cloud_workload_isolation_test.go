@@ -36,9 +36,12 @@ func testPublicCloudWorkloadIsolationEvidence(t *testing.T, cluster *clusterFixt
 	if err := cloudmanager.MigrateCloudManager(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	const actor, reviewer = "fixture-watch-window-operator", "fixture-watch-window-reviewer"
+	const actor, reviewer = "fixture-workload-isolation-read-token", "fixture-workload-isolation-reviewer-token"
 	seedSnapshotDeletion(t, db, &snapshotDeletionFixture{vendor: cluster.vendor, region: cluster.region,
 		volume: "fixture-volume", id: "fixture-snapshot", class: "standard"}, cluster.remoteIdentity(), actor, reviewer)
+	if _, err := db.ExecContext(ctx, "UPDATE cmp_memberships SET role='viewer' WHERE (tenant_id,project_id,principal_id)=('tenant','project','operator')"); err != nil {
+		t.Fatal(err)
+	}
 	bookmark := func(w http.ResponseWriter, _ *http.Request, _ string) {
 		writeWorkloadFixture(t, w, map[string]any{"type": "BOOKMARK",
 			"object": map[string]any{"metadata": map[string]string{"resourceVersion": "5"}}})
@@ -123,13 +126,14 @@ func testPublicCloudWorkloadIsolationEvidence(t *testing.T, cluster *clusterFixt
 	err = commands.RunGovernanceClient(ctx, []string{"verify-cluster-watch-isolation", "tenant", "project", "--dispatch-log", logPath},
 		api.URL, actor, bytes.NewReader(raw), &out, api.Client().Transport)
 	var report struct {
-		ThresholdMet   bool `json:"threshold_met"`
-		HealthyRounds  int  `json:"healthy_successful_rounds"`
-		AffectedClaims int  `json:"affected_fault_window_claims"`
-		RecoveryRounds int  `json:"affected_recovery_successful_rounds"`
+		ThresholdMet     bool `json:"threshold_met"`
+		HealthyRounds    int  `json:"healthy_successful_rounds"`
+		AffectedClaims   int  `json:"affected_fault_window_claims"`
+		AffectedFailures int  `json:"affected_fault_window_failed_rounds"`
+		RecoveryRounds   int  `json:"affected_recovery_successful_rounds"`
 	}
 	if err != nil || json.Unmarshal(out.Bytes(), &report) != nil || !report.ThresholdMet ||
-		report.HealthyRounds < 1 || report.AffectedClaims < 1 || report.RecoveryRounds < 1 {
+		report.HealthyRounds < 1 || report.AffectedClaims < 1 || report.AffectedFailures < 1 || report.RecoveryRounds < 1 {
 		t.Fatalf("could not verify the complete watch isolation window: %s %v", out.String(), err)
 	}
 }

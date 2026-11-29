@@ -98,6 +98,11 @@ func workloadWatchRoundLogger(logger plumelog.StructuredLogger) func(controller.
 			return
 		}
 		fields["committed_by"] = event.CommittedBy.Format(time.RFC3339Nano)
+		if event.Outcome == "failure" || event.Outcome == "throttled" {
+			fields["outcome"] = event.Outcome
+			logger.Info(controller.WorkloadWatchRoundFailedEvent, fields)
+			return
+		}
 		logger.Info(controller.WorkloadWatchRoundEvent, fields)
 	}
 }
