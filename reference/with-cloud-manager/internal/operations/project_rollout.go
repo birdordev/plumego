@@ -26,10 +26,15 @@ type ProjectRolloutSnapshot struct {
 }
 
 type AccountRollout struct {
-	Account  string `json:"account"`
-	Provider string `json:"provider"`
-	Shared   bool   `json:"shared"`
+	Account            string `json:"account"`
+	Provider           string `json:"provider"`
+	Shared             bool   `json:"shared"`
+	CredentialRevision int64  `json:"credential_revision,string"`
 	RolloutPolicy
+}
+
+func (a AccountRollout) Version() RolloutVersion {
+	return RolloutVersion{PolicyRevision: a.Revision, CredentialRevision: a.CredentialRevision}
 }
 
 func (r ProjectRolloutSnapshot) Validate() error {
@@ -43,7 +48,7 @@ func (r ProjectRolloutSnapshot) Validate() error {
 	total := 0
 	for _, a := range r.Accounts {
 		if !operationKey.MatchString(a.Account) || !publicCloudProvider(a.Provider) || seen[a.Account] ||
-			a.Revision < 0 || (a.Revision == 0 && len(a.Rules) != 0) {
+			a.CredentialRevision < 1 || a.Revision < 0 || (a.Revision == 0 && len(a.Rules) != 0) {
 			return ErrInvalidQuery
 		}
 		if _, err := normalizeRollout(a.Rules); err != nil {
@@ -79,7 +84,7 @@ func (s Store) ProjectRollout(ctx context.Context, token string, scope identity.
 
 func readProjectRollout(ctx context.Context, tx *sql.Tx, result *ProjectRolloutSnapshot) (retErr error) {
 	rows, err := tx.QueryContext(ctx, `SELECT a.account_id,a.provider,a.project_id<>$2,
-		COALESCE(p.revision,0),COALESCE(p.rules,'[]'::jsonb)
+		a.credential_revision,COALESCE(p.revision,0),COALESCE(p.rules,'[]'::jsonb)
 		FROM cmp_cloud_accounts AS a LEFT JOIN LATERAL (
 			SELECT revision,rules FROM cmp_account_operation_rollouts AS p WHERE (p.tenant_id,p.account_id)=(a.tenant_id,a.account_id)
 			ORDER BY revision DESC LIMIT 1
@@ -99,7 +104,7 @@ func readProjectRollout(ctx context.Context, tx *sql.Tx, result *ProjectRolloutS
 		}
 		var account AccountRollout
 		var data []byte
-		if err := rows.Scan(&account.Account, &account.Provider, &account.Shared, &account.Revision, &data); err != nil {
+		if err := rows.Scan(&account.Account, &account.Provider, &account.Shared, &account.CredentialRevision, &account.Revision, &data); err != nil {
 			return err
 		}
 		if err := json.Unmarshal(data, &account.Rules); err != nil {

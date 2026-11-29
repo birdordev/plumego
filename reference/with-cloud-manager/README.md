@@ -64,6 +64,7 @@ go test -race -timeout 25m ./...
 - 账号的远端身份一经校验即固定。凭据引用和账号模式变化会提高代次。项目成员撤销或角色变化也提高代次。
 - 盘点按租户、账号、地域和种类领取。空地域用于全局种类，具体映射由后续适配器提供。相同范围只允许一份有效租约。租约到期后保留游标并生成新代次，过期游标或凭据代次变化会重新扫描。
 - 每页事务同时保存资产和检查点。重复对象按外部 ID 合并，停滞和循环游标被拒绝。扫描有可核对的分页上限。
+- 变更 Worker 确认新资源时，与资产登记及终态事件一同使目标作用域的旧扫描失效。若已有扫描在读，迟到页会被拒绝，下一次领取从第一页开始。确认事务回滚时保留原扫描租约和检查点。
 - 完整扫描只产生缺失候选。点查明确确认缺失且候选和账号代次仍有效时，才保留本地移除记录。授权和限流失败保留既有资产。云适配器负责将权威缺失与暂时不可见区分。
 - 操作应用使用安装角色迁移。运行角色在完成权限定义后由各进程单独装配。产品以独立模块依赖 PostgreSQL 驱动。
 
@@ -100,7 +101,7 @@ cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state rea
 
 目标沙箱可并行运行 `cloud-manager operations measure-admission TENANT PROJECT < admission-workload.json`。命令向既有提交端点发送清单内的单项或批量请求，分开记录客户端排队、HTTP 受理往返和回执，并可用同一窗口关联操作延迟报告。[操作受理 API 往返验收](acceptance.md#操作受理-api-往返验收)
 
-发布策略可启用 `capacity`，将两份负载清单和两份报告纳入签名证据。`operations verify-release` 检查同一部署及窗口，并用实时账本的操作 ID 集合摘要逐组对账。启用 `require_worker_revision` 时，一并查询整组操作的 Worker 版本证据。资产负载清单包含 `inventory.repeat_since` 时，发布核验也重新检查每个批准范围的两轮盘点计数。[混合容量证据随操作发布核验](acceptance.md#混合容量证据随操作发布核验)
+发布策略可启用 `capacity`，将两份负载清单和两份报告纳入签名证据。`operations verify-release` 检查同一部署及窗口，并用实时账本的操作 ID 集合摘要逐组对账。启用 `require_worker_revision` 时，一并查询整组操作的 Worker 版本证据。资产负载清单包含 `inventory.repeat_since` 时，发布核验也重新检查每个批准范围的两轮盘点计数。启用 `capacity.inventory_dispatch` 后，从签名绑定的控制器日志重算同一窗口内批准租户和厂商的领取次数及等待 p95。[混合容量证据随操作发布核验](acceptance.md#混合容量证据随操作发布核验)
 
 目标环境可使用只读的 `inventory-sample` 收集发布证据。`--expected-scopes` 填该项目和厂商筛选下已批准的作用域数。
 
@@ -1550,6 +1551,8 @@ API 在 `/v1/tenants/{tenant}/projects/{project}/service-accounts` 提供列表�
 
 可选查询参数包括 `account`、`region`、`kind`、`q`、`limit` 和 `cursor`。默认每页 50 条，上限 200 条。翻页沿用前页筛选参数。返回厂商状态、本地盘点状态、观测时间及最近完整扫描时间。资源列表为实时分页，期间发生的资产变更可能出现在后续页。合同由 `GET /openapi.json` 提供。
 
+跨账号实例搜索的关键词达到三个 Unicode 字符时，`cloud-manager migrate` 并发构建的 GIN 索引可用于筛选候选资产。查询仍按完整关键词、租户和项目权限过滤，再按原顺序分页。`0202_inventory_instance_search_binding` 会先绑定索引函数的数据库依赖，随后执行或恢复 `0201_inventory_instance_search_index`。索引构建中断后可以重跑迁移，短关键词继续使用普通搜索路径。
+
 控制台「资源清单」提供资产变化记录、拓扑和 CSV 下载。入口使用已提交的搜索词、账号、地域及资源类型筛选。变化和拓扑在详情抽屉里独立分页，各自使用当前接口返回的游标。CSV 超过 2000 条时提示缩小筛选范围。
 
 配置 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN` 后，可以使用 CLI 执行同一查询。前三条命令输出单页 JSON，继续读取时保持筛选条件并把上一页的 `next` 传给 `--cursor`。拓扑每页最多 50 个源资产。导出命令直接输出 CSV，支持筛选参数。
@@ -1581,6 +1584,8 @@ VALUES ('tenant-id', 'account-id', 'RegionOne', 'instance', 600);
 ```
 
 `CLOUD_MANAGER_CONTROLLER_PROFILES` 指向私有 JSON 文件，格式为凭据引用到对应厂商私有配置文件路径的映射。以 `go run ./cmd/cloud-manager controller` 运行。每个控制器进程串行执行盘点，可由多个进程共享数据库领取不同计划。
+
+腾讯云、阿里云、华为云、AWS、OpenStack、vSphere 和 Redfish 的普通定时盘点均在读取及提交每一页时核对计划租约和凭据版本。停用、租约过期或接管后返回的页面会被拒绝。恢复计划后，同一凭据版本可从已经提交的游标续读。滚动升级时排空旧版控制器，确保所有副本执行相同的校验。
 
 应用 `0137_inventory_account_dispatch` 后，先排空旧版普通盘点控制器，再启动新版副本。同一租户的同一云账号在所有新版副本中同时领取至多一项普通盘点计划。空闲账号按最久未领取优先，账号内仍按计划到期时间领取。收到厂商限流后，该账号的其他普通计划也等待退避窗口，其他账号保持可领取。同一账号的节点池及工作负载周期快照也使用此限制。独立 CLI 扫描、闲置采集和 Kubernetes 实时订阅仍沿原执行路径。列表的 `next_at` 是单条计划的计划时间，实际领取还受共享冷却及当前租约约束。
 
@@ -1720,7 +1725,7 @@ cloud-manager cloud-accounts rollout TENANT PROJECT ACCOUNT
 cloud-manager cloud-accounts rollout-replace TENANT PROJECT ACCOUNT REVISION < rollout.json
 ```
 
-`cloud-manager operations rollout TENANT PROJECT` 按项目读取三云启写账号的放量快照，包含自有账号和可写共享账号。发布策略启用 `require_rollout_coverage` 后，核验会将当前开放的地域与动作逐条匹配已验证的成功用例，并记录各账号的策略版本。[放量范围验收](acceptance.md#核对当前三云放量范围)
+`cloud-manager operations rollout TENANT PROJECT` 按项目读取三云启写账号的放量快照，包含自有账号和可写共享账号，以及当前策略版本和凭据版本。发布策略启用 `require_rollout_coverage` 后，每条开放规则须有匹配当前两个版本的成功派发用例。操作详情的 `rollout_binding` 返回受理时保存的版本，跨地域镜像复制同时校验源端和目标端。 [放量范围验收](acceptance.md#核对当前三云放量范围)
 
 ## 资源归属
 
@@ -1965,9 +1970,11 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 
 控制台支持简体中文、繁体中文和英文。登录页及工作区可切换语言。首次访问按浏览器语言匹配，无法匹配时使用默认语言。选择会记录到当前浏览器，切换时保留当前项目和页面链接。
 
-语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 仅指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理站点标题、品牌名称、语言名称和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈，共用文案放在 `common.json`。组件通过 `translate(key, value)` 读取文案，翻译中的 `{{0}}` 对应首个插值参数。日期、数字和界面列表使用当前语言的 `Intl` 格式。
+语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理站点标题、品牌名称、语言名称和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈，共用文案放在 `common.json`。组件通过 `translate(key, value)` 读取文案，翻译中的 `{{0}}` 对应首个插值参数。日期、数字、百分比和界面列表通过 [src/shared/display](app/handlers/console/web/src/shared/display) 使用当前语言的 `Intl` 格式。
 
-新增语言时，只需按默认语言的目录结构建立 `messages/<locale>/` 并翻译文案，例如法语使用 `messages/fr/`。目录名须使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。运行 `npm run check` 核对语言标签、业务文件、翻译键和插值。检查也会定位直接写在 JSX 文本、标题、占位符和无障碍标签里的文案。`npm run build` 自动生成启动页和语言选项，默认语言排在首位，其余按语言标签排序。浏览器按当前语言加载页面词库，匹配时尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。新增目录后重启正在运行的 Vite 开发服务器。可在前端目录运行 `node scripts/check-locales.mjs --list` 查看业务消息键及插值参数数量。
+在前端目录运行 `npm run locale:init -- fr` 可按默认语言的目录结构生成 `messages/fr/`，然后在生成的 JSON 中填写翻译。生成命令保留所有消息键，将译文留空，并拒绝覆盖已有语言。目录名使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。词库检查和 Vite 共用同一份语言及业务文件清单，自动生成启动页、语言下拉框和按语言懒加载的词库。
+
+在前端目录运行 `npm run check:locales` 检查语言标签、业务文件、翻译键和插值，`npm run build` 也会执行该检查。翻译可调整 `{{0}}`、`{{1}}` 等插值的顺序或重复引用，须保留每个参数的编号。运行 `npm run check:locales -- --list` 可查看业务消息键及插值参数数量。默认语言排在首位，其余按语言标签排序。控制台依次尝试 URL 的 `lang` 参数、已保存的选择和浏览器语言，最后使用默认语言。匹配尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。新增、删除或重命名语言目录或业务词库文件后，重启正在运行的 Vite 开发服务器。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -2090,6 +2097,10 @@ cloud-manager billing-verify-close approved-close.json > close-evidence.json
 ```sh
 cloud-manager billing-verify-project-close approved-project-close.json > project-close-evidence.json
 ```
+
+项目管理员也可在「费用 → 项目月结核验」上传同一份已批准的 JSON 文件。页面可查看各账号当前版本、按原币种比较批准金额与重放金额，并下载含原始清单 SHA-256 的核验证据。也可向 `POST /v1/tenants/{tenant}/projects/{project}/billing/close-verification` 提交清单。项目管理员的服务令牌或带 CSRF 证明的浏览器会话均可访问。有效清单即使有差异也返回 200，`passed` 和逐项结果给出结论。
+
+在线核验使用一个只读数据库快照。单个 API 副本同时执行一项，执行预算为 15 秒，输入清单上限 1 MiB。累计重放超过 16 MiB 原件或 50,000 条归档明细时返回 422，可用 CLI 核验。副本正在核验其他请求时返回 429 和 `Retry-After`。月结证据反映报告记录的快照时间，账单版本变化后应重新核验。
 
 ### 项目费用汇总
 
@@ -2311,13 +2322,36 @@ go run ./cmd/cloud-manager governance ticket-policy-get TENANT PROJECT
 go run ./cmd/cloud-manager governance ticket-get TENANT PROJECT OPERATION
 ```
 
-在项目 Webhook 接收端 JSON 配置中设置 `"include_change_tickets": true`，重新执行 `event-register` 后即可接收新申请的签名事件 `change.ticket.requested`。订阅登记从后续事件生效。桥接器使用 `operation_id` 关联外部工单，按事件 `id` 去重，并校验签名、时间戳及正文的租户和项目。事件包含动作、资源类型、账号、地域、固定策略版本及可用的资源 ID。投递使用现有事务发件箱、退避、失败查询和人工重投。
+在项目 Webhook 接收端 JSON 配置中设置 `"include_change_tickets": true`，重新执行 `event-register` 后自动接收后续新申请的签名事件 `change.ticket.requested`。桥接器使用 `operation_id` 关联外部工单，按事件 `id` 去重，并校验签名、时间戳及正文的租户和项目。事件包含动作、资源类型、账号、地域、固定策略版本及可用的资源 ID。投递使用现有事务发件箱、退避、失败查询和人工重投。
+
+应用 `0209_change_ticket_request_payload` 后，可为晚登记的接收端补发尚待审批、未超期且尚未绑定外部工单的申请。命令使用 `CLOUD_MANAGER_EVENT_PROFILES` 中的接收端绑定，每批默认 100 条，上限 500 条。输出的 `queued` 是本批新增的投递数。重复运行会跳过该接收端已有的投递，投递失败可用 `event-retry` 恢复。如果同一申请已经排给其他接收端，补发沿用原事件 ID 和签名正文。桥接器在建立外部工单前按项目和 `operation_id` 核对已有工单。
+
+```sh
+cloud-manager event-backfill-tickets SINK --limit 100
+```
+
+分离数据库角色时，执行补发的管理角色需要锁定项目接收端和待审批操作，读取操作事件、工单绑定和审批期限，并有发件箱的读和插入权限。并发补发跳过正在处理的操作，可在同期管理事务结束后重复执行。
 
 外部系统核验工单后，桥接器以指定服务主体向 `POST /v1/tenants/{tenant}/projects/{project}/governance/change-tickets/{operation}` 登记结果。也可运行 `go run ./cmd/cloud-manager governance ticket-record TENANT PROJECT OPERATION < evidence.json`。正文包含不透明的 `ticket_id`、递增的十进制字符串 `source_revision`，以及 `decision`。有效的 `approved` 必须携带 24 小时内的 RFC 3339 `valid_until`，`revoked` 省略该字段。同一项目的工单 ID 只绑定一次操作。当前回执完全相同的重放返回已有状态，旧版本、同版本变更及更换工单 ID 返回 409。
 
 项目成员可用 GET 查询固定策略版本、最新证据和当前有效性。操作详情在外部批准有效后开放「批准」，独立审批人可在等待期间拒绝申请。外部批准失效时尝试平台批准返回 409，错误详情的 `reason` 为 `change_ticket_required`。Worker 在首次发送及 AWS 创建同键重放前复核有效期、最新回执和核验主体代次。批准撤回或失效后，已发送的请求继续只读对账，仍未发送的排队操作以 `dispatch_unavailable` 终结。恢复核验主体的权限后需要新的回执版本才能重新满足闸门。
 
 工单策略发布和工单回执与项目审计同事务提交。可用 `category=change_ticket` 筛选审计。企业特定工单系统的工作流映射、凭据轮换和生产投递由目标环境验收。
+
+应用 `0208_change_ticket_dispatch_receipts` 后，首次派发与 AWS 创建同键重放会在同一事务固定各自采用的外部回执版本和核验时间。工单详情 API、`governance ticket-get` 和控制台展示这些记录及相应回执的有效期。后续的核验或撤回保留原派发记录。历史操作仅展示实际捕获的证据。分离数据库角色时，派发 Worker 需能插入 `cmp_change_ticket_dispatch_receipts`，查询工单的 API 角色需有该表的读取权限。这些记录用于核对平台的派发授权，厂商实际受理仍查阅操作回执和后续观测。
+
+#### 运行参考工单桥接进程
+
+`cloud-manager ticket-bridge` 独立运行，每个实例绑定一个租户、项目和事件接收端，由 `CLOUD_MANAGER_TICKET_BRIDGE_PROFILE` 读取权限为 `0600` 的 JSON 配置。设置 `platform_url`、工单策略指定核验人的 `platform_token`、外部适配器的 `itsm_url` 和 `itsm_token`。两个上游都使用 HTTPS。配置还需要 `tenant`、`project`、`sink_id`、`request_secret`、`decision_secret` 和 `listen`。两个签名密钥须独立且各至少 32 字节。可在 TLS 入口后监听 `127.0.0.1:8091`，或配置 `certificate_file` 和 `private_key_file` 直接提供 TLS。
+
+将项目接收端指向桥接器的 `POST /events`，其签名密钥应与 `request_secret` 一致。桥接器校验原始正文、签名、五分钟时间窗及接收端和项目。对 `change.ticket.requested` 再向云管核对操作状态和固定策略。其他已验签的同项目事件返回 204，不触发建单。健康检查使用 `GET /healthz`。
+
+外部适配器实现以下两种方法，路径相对于 `itsm_url` 为 `/tenants/{tenant}/projects/{project}/change-tickets/{operation}`。
+
+- `PUT` 使用租户、项目和操作 ID 作为持久化唯一键，原子建立或返回同一工单。请求正文包含 `tenant`、`project`、`operation_id`、十进制字符串 `policy_revision`、`action`、`resource_kind`、`account`、`region` 和可用的 `asset_id`。同一键的内容冲突返回 409。
+- `GET` 读取该键的最新权威状态。两个方法成功均返回 HTTP 200 和 `{"data":{...}}`，内含租户、项目、操作 ID、策略版本、`ticket_id`、`decision` 和十进制字符串 `source_revision`。未决定时使用 `pending` 和 `"0"`，`approved` 带 `valid_until`，`revoked` 省略有效期。
+
+外部决策变更时，适配器向 `POST /decisions` 发送 `tenant`、`project`、`operation_id` 和 `ticket_id`。使用 `decision_secret` 计算 `X-Webhook-Signature: v1=<hex>`，算法为 HMAC-SHA256，输入为 Unix 秒的 `X-Webhook-Timestamp`、一个点和原始正文。通知触发回读权威状态，再经云管现有回执 API 提交。重试保持同一工单键，并重新签发时间戳。桥接器返回 204 确认成功或已过时的同一工单通知，临时上游失败返回 503。适配器需要持久化回调重试，并在目标 ITSM 上验证建单去重和版本映射。
 
 ### CMDB 资产同步
 
@@ -2367,6 +2401,41 @@ cloud-manager cmdb-verify-export TENANT PROJECT baseline.ndjson
 ```
 
 离线校验使用 `CLOUD_MANAGER_API_URL` 核对来源，并检查租户、项目、唯一资产坐标、记录数和摘要，无需连接数据库。完整应用通过校验的基线后，使用 `manifest.mirror.generation` 作为 `cmdb-changes` 的起始检查点。尚无任何发布的镜像可从代次 `0` 开始。下一批记录已过期或从未捕获时，消费端须放弃尚未完整应用的那一批并重建基线。镜像中的历史发布回执仍可用。
+
+#### PostgreSQL 消费端
+
+将 `CLOUD_MANAGER_CMDB_CONSUMER_DATABASE_URL` 指向独立消费库。从受信的镜像库导出全量基线，再加载到消费库。恢复命令在写入前校验来源 URL、租户、项目、资产坐标、记录数和文件摘要。镜像的来源标识继续使用 `CLOUD_MANAGER_API_URL`。
+
+```sh
+cloud-manager cmdb-consumer-migrate
+cloud-manager cmdb-export TENANT PROJECT > baseline.ndjson
+cloud-manager cmdb-consumer-restore TENANT PROJECT baseline.ndjson
+cloud-manager cmdb-consumer-status TENANT PROJECT
+cloud-manager cmdb-consume TENANT PROJECT
+```
+
+`cmdb-consume` 使用 `CLOUD_MANAGER_CMDB_DATABASE_URL` 指定镜像库。消费进程只需要读取镜像的 `cmp_cmdb_reconciliations` 和 `cmp_cmdb_asset_changes`。每次调用在镜像的单个只读快照中读取下一份已提交发布的所有页，在消费库的单个事务中应用整批变更并推进检查点。空批次也推进代次，追平时返回 `advanced: false`。同一来源、租户和项目的并发任务按检查点串行，可从调度器重复调用。每次调用最多消费一份发布，预算为 45 秒。
+
+应用前核对镜像中的前一代次摘要、捕获时间和资产数。镜像在发布事务中按变更序号生成 SHA-256 摘要，覆盖变更动作、资产坐标和 JSON 投影。消费端读完所有页后核对摘要和条数，再核对实际新增更新数、移除数及应用后的总资产数。核对失败时保留消费库原数据和检查点。
+
+升级时先在镜像库运行 `cmdb-migrate`，再启用新版发布与消费命令。增量批次已过期、未记录或由旧版发布且缺少变更摘要时，消费命令按断档处理。重新从当前镜像导出最新基线并执行 `cmdb-consumer-restore` 后，可继续消费后续带摘要的发布。同代次且资产一致的恢复会沿用已有检查点。更旧的基线或同代次的不同来源摘要会被拒绝。
+
+业务读取方可按 `source_url`、`tenant_id` 和 `project_id` 查询 `cmp_cmdb_consumer_assets` 的 JSONB 资产投影。从 `cmp_cmdb_consumer_checkpoints` 同时读取检查点时，使用同一个 `REPEATABLE READ` 只读事务。消费命令和基线恢复使用消费库写权限，业务读取方使用对应作用域的只读权限。
+
+#### 镜像从备份恢复后的消费重建
+
+当恢复的镜像缺少消费库当前检查点对应的回执，或同代次回执不同，先隔离原镜像的发布任务，并暂停该项目的增量消费。将 `CLOUD_MANAGER_CMDB_DATABASE_URL` 指向恢复后的镜像。从当前来源重新完成一次全量同步，其捕获时间须晚于消费库检查点。运行消费库迁移并导出恢复镜像当前基线。
+
+```sh
+cloud-manager cmdb-consumer-migrate
+cloud-manager cmdb-sync TENANT PROJECT --retain-change-generations 12
+cloud-manager cmdb-export TENANT PROJECT > recovery.ndjson
+cloud-manager cmdb-consumer-rebase TENANT PROJECT recovery.ndjson
+cloud-manager cmdb-consumer-rebase TENANT PROJECT recovery.ndjson --approve FINGERPRINT
+cloud-manager cmdb-consume TENANT PROJECT
+```
+
+预览返回原检查点、候选基线的代次和摘要、预计移除数与 `fingerprint`。核对后将该指纹传给 `--approve`。预览和执行均从在线镜像的同一只读快照核对最新回执与全量资产内容。若镜像换代或消费检查点变化，请重新导出或预览。资产替换、检查点更新和 `cmp_cmdb_consumer_rebases` 恢复凭据在同一事务提交。提交结果丢失时，用 `cmdb-consumer-status` 核对新检查点及恢复凭据后再续读。消费库角色需能向恢复凭据表插入记录，镜像读取角色需能读取 `cmp_cmdb_mirrors`、`cmp_cmdb_reconciliations` 和 `cmp_cmdb_assets`。普通保留窗口断档继续使用 `cmdb-consumer-restore`。
 
 ### 项目审计与导出
 
@@ -2590,6 +2659,8 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 Worker 发送前核对账号写权限、请求人的当前成员代次及实例归属版本，并提交 `applying`。启动、停止、重启和删除各发一次。厂商超时或领取到已进入 `applying` 的任务时，继续只读观测。启动或停止以目标状态确认为准。重启需要独立完成证据。Nova 支持操作详情和 2.51 微版本时，Worker 按厂商请求 ID 轮询完成事件。AWS 重启和缺失可信证据的 Nova 重启进入 `needs_review`。观测耗尽或原授权失效时进入待复核。旧租约无法提交结果。
 
+AWS 和 OpenStack 的 Worker 确认开关机目标状态后，会在同一事务发布资产状态、操作结果和终态事件，并使同作用域的旧盘点领取失效。
+
 `GET {Location}` 返回状态、最近转换时间、可用的厂商请求 ID 及结果原因。生产验证需在已授权的厂商沙箱验收。
 
 #### 腾讯云、阿里云和华为云实例电源操作
@@ -2742,15 +2813,19 @@ WHERE (s.tenant_id, s.account_id, s.region, s.kind, o.external_id) =
 
 - AWS 要求受验证的账号和实例、已识别的 EBS 根卷，以及所有返回的 EBS 映射明确标记保留。Worker 仅根据同账号、同区域、同 ID 的 `terminated` 状态自动确认完成。实例本地存储随实例终止而丢失。[EC2 终止实例](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/terminating-instances.html)
 - OpenStack 要求 Nova 2.51 实例详情返回准确的项目、实例和完整挂载卷保留策略。Worker 按厂商请求 ID 关联 `compute_terminate_instance` 完成事件。站点无法提供匹配证据时，操作进入人工复核。实例本地磁盘随删除回收。[Nova 实例详情](https://docs.openstack.org/api-ref/compute/#show-server-details) · [Nova 操作详情](https://docs.openstack.org/api-ref/compute/#show-server-action-details)
-- 阿里云仅释放已停止、按量付费且明确无操作锁的 ECS。Worker 校验完整的实例挂载清单、恰好一块系统盘和每块云盘的 `DeleteWithInstance=false`，然后以 `Force=false` 单次发送。厂商返回的请求 ID 供独立审批人核对完成证据。安全锁可能覆盖云盘保留策略。[阿里云 DeleteInstance](https://www.alibabacloud.com/help/zh/ecs/developer-reference/api-ecs-2014-05-26-deleteinstance) · [阿里云 DescribeDisks](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describedisks)
-- 华为云要求实例已关机、已在云端卸下云系统盘且明确未锁定。Worker 核对实例详情与挂载列表，确认余下云数据盘均标记保留，显式保留数据盘和弹性公网 IP。只有目标项目中、以原任务 ID 返回并匹配实例的删除成功任务可自动确认。[华为云卸载云硬盘](https://support.huaweicloud.com/intl/zh-cn/usermanual-evs/evs_01_0003.html) · [华为云 DeleteServers](https://support.huaweicloud.com/api-ecs/ecs_02_0103.html) · [华为云 ShowJob](https://support.huaweicloud.com/api-ecs/ecs_02_0901.html)
+- 阿里云仅释放已停止、按量付费且明确无操作锁的 ECS。Worker 交叉核对实例状态，确认完整挂载清单中恰好有一块系统盘及所有云盘的 `DeleteWithInstance=false`，将云盘 ID 和可用区与派发记录一起提交，再以 `Force=false` 单次发送。任一云盘仍挂载、缺失或无法确认时，平台保留待复核或继续只读观测。安全锁可能覆盖云盘保留策略。[阿里云 DeleteInstance](https://www.alibabacloud.com/help/zh/ecs/developer-reference/api-ecs-2014-05-26-deleteinstance) · [阿里云 DescribeDisks](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describedisks)
+- 华为云要求按量付费实例已关机、已在云端卸下云系统盘，且未锁定、无在途任务。Worker 核对实例详情和挂载列表，确认余下数据盘均标记保留，将可用区和原云盘清单与派发记录一同提交。删除请求显式保留数据盘和弹性公网 IP。自动结案要求连续两轮通过原 ECS 任务核对实例删除成功，通过 EVS 逐盘确认同项目、同可用区内的原盘仍在且已从该实例解绑。共享盘可以继续挂载到其他实例。云盘缺失或读回异常时，保留资产并继续只读观测或进入待复核。[华为云卸载云硬盘](https://support.huaweicloud.com/intl/zh-cn/usermanual-evs/evs_01_0003.html) · [华为云 DeleteServers](https://support.huaweicloud.com/api-ecs/ecs_02_0103.html) · [华为云 ShowJob](https://support.huaweicloud.com/api-ecs/ecs_02_0901.html) · [华为云 EVS 云盘详情](https://support.huaweicloud.com/intl/en-us/api-evs/evs_04_2007.html)
 - 腾讯云销毁 CVM 时会释放系统盘。当前保盘删除入口返回 `provider_supported=false`，单项和批量受理均拒绝该动作。[腾讯云销毁实例](https://cloud.tencent.com/document/product/213/15723) · [腾讯云实例生命周期](https://cloud.tencent.com/document/product/213/4856)
 
-厂商检查与删除是两个请求。应通过站点权限或变更窗口避免并发修改挂载与销毁策略。厂商断连、404 和本地盘点移除均不足以确认删除。Worker 核实厂商证据后，在同一事务写入操作结果和资产移除记录。后续扫描忽略该实例的迟到结果。人工处置记录账本结论，资产继续由盘点核实。
+厂商检查与删除是两个请求。应通过站点权限或变更窗口避免并发修改挂载与销毁策略。厂商断连、404 和本地盘点移除均不足以确认删除。Worker 在写入成功或失败终态前重新核对请求人的授权及账号和资产版本。授权失效时进入待复核，保留原厂商请求 ID。确认成功时，操作结果、资产移除记录和实例配额在同一事务结算，后续扫描忽略该实例的迟到结果。人工处置须由对当前资产及账号仍有访问权的项目独立审批人记录，资产继续由盘点核实。
+
+应用迁移 `0203_instance_deletion_observation`、`0206_instance_deletion_preservation` 和 `0210_huawei_deletion_preservation` 后，先升级 Worker，再部署 API。独立审批人可从操作详情恢复保盘删除的只读观测，或运行 `cloud-manager operations retry-observation TENANT PROJECT OPERATION --evidence-ref REF`。AWS 须读到同账号、同地域、同实例的明确 `terminated` 状态。OpenStack 须核对原 Nova 请求。华为云续查须保留原任务回执和派发前云盘清单，Worker 凭据须能读取 ECS 任务和 EVS 云盘详情。缺少原回执或旧操作缺少清单时进入人工复核。对于已记录派发且队列异常的受支持操作，可附加 `--repair-queue` 沿用原操作 ID 修复队列。旧版 Worker 无法领取新版华为云续查主题。账号冻结后，当前独立审批人仍可在凭据和资产归属可核对的情况下执行只读续查。
+
+阿里云 Worker 凭据须能读取完整挂盘清单，以及使用 `ecs:DescribeInstanceStatus` 查询状态。自动结案要求连续两轮确认原地域的实例明细和状态均为空，且清单中的每块云盘仍在原可用区、按量计费、处于 `Available` 并已解除挂载。派发响应丢失时使用原清单续查，清单内的盘未确认前无法登记成功。缺少派发前清单的旧操作沿用独立人工复核。云盘库存由盘点更新。[阿里云状态查询及 RAM 权限](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describeinstancestatus)
 
 ### 三家优先云单实例退役
 
-退役释放按量付费的腾讯云 CVM、阿里云 ECS 或华为云 ECS 及其系统盘。先备份需保留的数据和快照、停止实例并卸载数据盘。执行迁移 `0106_instance_retirement_reservations` 和 `0107_instance_retirement` 后，先升级 Worker，再开放新版 API 和控制台。账号须处于可写状态，目标账号的 Worker 凭据配置需单独开启 `allow_instance_retirement`，默认关闭。保盘删除与批量操作各有独立的配置和合同。[腾讯云退还实例](https://cloud.tencent.com/document/api/213/15723) · [阿里云释放实例](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-deleteinstance) · [华为云删除服务器](https://support.huaweicloud.com/api-ecs/ecs_02_0103.html)
+退役释放按量付费的腾讯云 CVM、阿里云 ECS 或华为云 ECS 及其系统盘。先备份需保留的数据和快照、停止实例并卸载数据盘。执行 `cloud-manager migrate` 应用 `0205_instance_retirement_evidence` 和 `0207_tencent_retirement_disk_evidence` 后升级 Worker，再部署新版 API。迁移拦截旧版 Worker 缺少新证据时的成功结案，已派发任务由新版 Worker 接续观测。账号须处于可写状态，目标账号的 Worker 凭据配置需单独开启 `allow_instance_retirement`，默认关闭。保盘删除与批量操作各有独立的配置和合同。[腾讯云退还实例](https://cloud.tencent.com/document/api/213/15723) · [阿里云释放实例](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-deleteinstance) · [华为云删除服务器](https://support.huaweicloud.com/api-ecs/ecs_02_0103.html)
 
 控制台在满足本地关机条件的已观测实例行提供「申请退役」。预览读取当前实例版本及唯一已盘点的关联盘，Worker 在发送前确认它是系统盘。阿里云和华为云应先盘点实例和云盘，预览可从云盘的反向挂载关系找到关联盘。申请人填写完整实例 ID 确认影响。HTTP 预览路径为 `GET /v1/tenants/{tenant}/projects/{project}/instance-operations/retirement-preview`，查询参数为 `account`、`region` 和 `asset_id`。提交将末尾的 `retirement-preview` 改为 `retire` 并使用 `POST`，`If-Match` 使用预览中的实例版本。
 
@@ -2765,13 +2840,15 @@ JSON
 
 受理固定实例、盘点系统盘及各自的归属版本。活动操作及待复核状态预约实例和系统盘，拦截归属转移以及冲突的挂盘和快照写入。单次发送前复核平台保护、当前授权、独立审批及适用的外部工单。各厂商核验和回查证据如下。
 
-| 厂商 | 派发前复核 | 接收回执后的每轮证据 |
+| 厂商 | 派发前复核 | 派发后的每轮证据 |
 | --- | --- | --- |
-| 腾讯云 | 实例关机，按小时计费，销毁保护明确关闭，只挂载确认过的 CBS 系统盘。单次调用 `TerminateInstances`，显式保留包年包月数据盘。 [实例点查](https://cloud.tencent.com/document/api/213/15728) · [CBS 磁盘点查](https://cloud.tencent.com/document/product/362/16315) | `DescribeInstances` 和 `DescribeInstancesStatus` 均返回完整空集。 [实例状态查询](https://cloud.tencent.com/document/api/213/15738) |
-| 阿里云 | 实例关机，按量付费，无操作锁，释放保护明确关闭。唯一系统盘为非共享云盘，随实例释放，自动快照设置为保留。单次调用 `DeleteInstance`，使用常规关机模式并保留订阅释放限制。 [实例点查](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describeinstances) · [云盘点查](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describedisks) | 逐个精确查询实例 ID 与系统盘 ID，两份结果均为空且没有后续页。 |
+| 腾讯云 | 实例关机，按小时计费，销毁保护明确关闭，只挂载确认过的 CBS 系统盘。单次调用 `TerminateInstances`，显式保留包年包月数据盘。 [实例点查](https://cloud.tencent.com/document/api/213/15728) | `DescribeInstances`、`DescribeInstancesStatus` 和按原 `DiskIds` 查询的 `DescribeDisks` 均返回完整空集。旧版观测记录无法抵扣这两轮证据。 [实例状态查询](https://cloud.tencent.com/document/api/213/15738) · [CBS 磁盘点查](https://cloud.tencent.com/document/product/362/16315) |
+| 阿里云 | 实例关机，按量付费，无操作锁，释放保护明确关闭。唯一系统盘为非共享云盘，随实例释放，自动快照设置为保留。还须通过 `DescribeInstanceStatus` 点查同一实例的关机状态。该 RAM 操作的资源范围为 `*`。单次调用 `DeleteInstance`，使用常规关机模式并保留订阅释放限制。 [实例点查](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describeinstances) · [云盘点查](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describedisks) | 实例明细、独立实例状态及系统盘按原地域和原 ID 查询，三份结果都须为空且完整。旧版观测记录无法抵扣这两轮证据。 [实例状态查询与 RAM 授权](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describeinstancestatus) |
 | 华为云 | 实例关机，按需付费，无锁且无进行中的任务。实例、挂载列表与 EVS 点查一致，唯一非共享启动盘设置为随实例删除。单次调用 `DeleteServers`，显式保留弹性公网 IP。 [实例点查](https://support.huaweicloud.com/api-ecs/ecs_02_0104.html) · [EVS 云盘点查](https://support.huaweicloud.com/api-evs/evs_04_2007.html) | 厂商任务成功且匹配实例 ID，ECS 和 EVS 点查均返回各自明确的资源不存在状态。 [任务状态](https://support.huaweicloud.com/api-ecs/ecs_02_0901.html) |
 
-收到厂商回执后需要连续两轮满足对应证据。回收态、资源仍存在、限流和部分结果会打断连续观测。确认事务记录实例移除、实例配额释放、操作终态、审计和发件箱。云盘库存随下一次盘点更新。回执丢失时进入待复核，由审批人核验厂商记录后登记处置。已有回执时可恢复只读观测。真实沙箱须验证实际权限、状态、回执和系统盘释放语义。
+自动结案要求连续两轮满足对应证据。回收态、资源仍存在、限流和部分结果都会打断连续观测。Worker 在读取前和结案时复核实例、系统盘及当前观测权限。确认事务记录实例移除、实例配额释放、操作终态、审计和发件箱。腾讯云和华为云的系统盘移除也在同一事务提交，并使旧云盘盘点租约失效。阿里云的云盘库存随盘点更新。
+
+腾讯云的已派发操作可在回执丢失后沿原实例和系统盘只读观测。若转为待复核，独立审批人可通过操作详情或 `cloud-manager operations retry-observation` 恢复。阿里云和华为云须持原回执恢复只读观测。真实沙箱须验证实际权限、状态、回执和系统盘释放语义。
 
 ### 卷挂载和卸载
 
@@ -2781,7 +2858,9 @@ JSON
 
 腾讯云、阿里云和华为云均要求实例和数据卷在同一可用区。Worker 读取云端卷和实例，再复核本地账号、资源及审批人代次。腾讯云使用 CBS 的非共享弹性数据盘，沿用经点查确认的卷保留设置。阿里云只挂载可独立卸载的非共享数据盘，显式提交卷保留和非启动属性。华为云使用项目内的 EVS 与 ECS 接口，挂载可提供 `/dev/sdf` 至 `/dev/sdp` 内的设备名，并从实例侧确认盘符及卷保留设置。卸载使用常规模式。 [腾讯云挂载](https://cloud.tencent.com/document/api/362/16313) · [腾讯云卸载](https://cloud.tencent.com/document/product/362/16316) · [阿里云挂载](https://www.alibabacloud.com/help/zh/ecs/developer-reference/api-ecs-2014-05-26-attachdisk) · [阿里云卸载](https://www.alibabacloud.com/help/zh/ecs/developer-reference/api-ecs-2014-05-26-detachdisk) · [华为云挂载](https://support.huaweicloud.com/api-ecs/ecs_02_0605.html) · [华为云卸载](https://support.huaweicloud.com/api-ecs/ecs_02_0606.html)
 
-挂载和卸载各最多发送一次。恢复时 Worker 只读核对厂商报告的挂载关系。卸载成功要求卷仍存在且处于可用状态。双向关联、卷状态及操作审计在同一事务保存，写入完成时会废止两个作用域正在使用的盘点租约。观测失败的操作保留互斥，等待独立审批人经 `/resolution` 处置。
+挂载和卸载各最多发送一次。恢复时 Worker 只读核对厂商报告的挂载关系。卸载成功要求卷仍存在且处于可用状态。双向关联、卷状态及操作审计在同一事务保存，写入完成时会废止两个作用域正在使用的盘点租约。观测失败的操作保留实例和卷的互斥。
+
+应用 `0204_volume_relationship_observation` 并升级 API 和 Worker 后，独立审批人可从操作详情选择恢复只读观测，或运行 `cloud-manager operations retry-observation TENANT PROJECT OPERATION --evidence-ref REF`。已派发操作出现队列异常时可附加 `--repair-queue`。账本保留原操作 ID、厂商回执和目标实例及云盘。新 Worker 在读厂商前和提交结果时都核对当前复核授权、两项资产的归属版本及账号凭据。写入冻结期间仍可独立续查，凭据换代要求重新评估。挂卸盘的成功结案须以厂商关系回读为依据，人工处置可登记失败证据。
 
 ### 创建 EC2 实例
 

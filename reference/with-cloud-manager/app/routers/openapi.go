@@ -212,13 +212,13 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	create.Body = &openapi.RequestBody{Required: true, Description: "Creates an instance in an AWS, OpenStack, Tencent Cloud, Alibaba Cloud or Huawei Cloud account with writes enabled. network_id uses the subnet ID for AWS, Tencent Cloud or Huawei Cloud, the vSwitch ID for Alibaba Cloud, or the Neutron network UUID for OpenStack. size uses the corresponding vendor flavor identifier.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: createFields}}}}
 	review := accountOp("resolveInstanceOperation", "200", "Independent approver decision recorded", true)
-	review.Body = &openapi.RequestBody{Required: true, Description: "Submit decision, evidence_ref and, when applicable, provider_request_id",
+	review.Body = &openapi.RequestBody{Required: true, Description: "Submit decision, evidence_ref and, when applicable, provider_request_id. Reviewing an instance deletion requires current access to the asset and its account. Volume attach and detach, and Alibaba Cloud instance deletion with a preserved disk set, require observation to confirm success.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"decision": openapi.String, "evidence_ref": openapi.String, "provider_request_id": openapi.String,
 		}}}}}
 	retryObservation := accountOp("retryInstanceCreationObservation", "200", "Read-only observation of the recovered operation", true)
 	retryObservation.Responses["412"] = openapi.Response{Description: "The re-observation authorization changed while processing"}
-	retryObservation.Body = &openapi.RequestBody{Required: true, Description: "An independent approver submits evidence_ref. repair_queue repairs only supported operations that were dispatched and have a queue anomaly, reusing the original operation ID. Restarting observation requires the original vendor receipt. Alibaba Cloud public DNS creation additionally requires provider_resource_id when the receipt is lost.",
+	retryObservation.Body = &openapi.RequestBody{Required: true, Description: "An independent approver submits evidence_ref. repair_queue repairs only supported operations that were dispatched and have a queue anomaly, reusing the original operation ID. Volume attach and detach recheck both assets and require an authoritative relationship readback. OpenStack and Huawei Cloud instance deletion require the original vendor receipt. AWS instance deletion requires an exact terminated state. Alibaba Cloud instance deletion requires the disk set recorded before dispatch and can resume without a receipt. Tencent Cloud retirement can resume after dispatch without a receipt, using the original instance and system disk. Alibaba Cloud public DNS creation requires provider_resource_id when the receipt is lost.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"evidence_ref": openapi.String, "provider_resource_id": openapi.String, "repair_queue": {Type: "boolean"},
 		}}}}}
@@ -741,7 +741,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + operationhttp.NetworkOperationsRoute + "/:operation/events":             networkEvents,
 		"POST " + operationhttp.NetworkOperationsRoute + "/:operation/retry-observation": networkRetry,
 		"GET " + operationhttp.ProjectOperationsRoute:                                    projectOperations,
-		"GET " + operationhttp.ProjectOperationsRoute + "/:operation":                    accountOp("getProjectOperation", "200", "Project operation status and applicable intent. approval_expires_at records a configured deadline; can_cancel_before_dispatch marks operations the caller can withdraw. dispatch_replayed marks an AWS launch replay and replay_worker_revision is included when its Worker build was stamped.", false),
+		"GET " + operationhttp.ProjectOperationsRoute + "/:operation":                    accountOp("getProjectOperation", "200", "Project operation status and applicable intent. approval_expires_at records a configured deadline; can_cancel_before_dispatch marks operations the caller can withdraw. dispatch_replayed marks an AWS launch replay and replay_worker_revision is included when its Worker build was stamped. rollout_binding includes captured rollout policy and credential revisions, with both sides for image copy when present.", false),
 		"GET " + operationhttp.ProjectOperationsRoute + "/:operation/events":             projectEvents,
 		"POST " + operationhttp.ProjectOperationsRoute + "/:operation/approval":          projectApproval,
 		"POST " + operationhttp.ProjectOperationsRoute + "/:operation/resolution":        projectReview,
@@ -755,6 +755,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + billinghttp.AllocationRoute:                                             billinghttp.AllocationOpenAPI(readAuth),
 		"GET " + billinghttp.BillingRoute:                                                billinghttp.BillingOpenAPI(readAuth),
 		"GET " + billinghttp.BillingSummaryRoute:                                         billinghttp.BillingSummaryOpenAPI(readAuth),
+		"POST " + billinghttp.ProjectCloseRoute:                                          billinghttp.ProjectCloseOpenAPI(writeAuth),
 		"GET " + governance.AuditRoute:                                                   auditList,
 		"GET " + governance.AuditRoute + "/export":                                       auditExport,
 		"GET /healthz": {Responses: map[string]openapi.Response{"200": {Description: "Process is alive"}}},

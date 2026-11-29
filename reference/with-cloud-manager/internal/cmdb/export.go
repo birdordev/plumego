@@ -24,28 +24,11 @@ func (s Store) Export(ctx context.Context, key MirrorKey, out io.Writer) error {
 	writer := NewSnapshotWriter(buffer, key.Scope)
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
 		args := []any{key.Source, key.Scope.Tenant, key.Scope.Project}
-		receipt, err := scanReceipt(tx.QueryRowContext(ctx, `SELECT `+receiptColumns+`
-			FROM cmp_cmdb_reconciliations WHERE (source_url,tenant_id,project_id)=($1,$2,$3)
-			AND generation=(SELECT published_generation FROM cmp_cmdb_mirrors
-				WHERE (source_url,tenant_id,project_id)=($1,$2,$3))`, args...), key.Scope)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNoReceipt
-		}
+		receipt, err := currentMirrorReceipt(ctx, tx, key.Scope, args)
 		if err != nil {
 			return err
 		}
-		manifest := Manifest{Project: key.Scope, SchemaVersion: SchemaVersion, CapturedAt: receipt.CapturedAt.UTC(),
-			Mirror: &MirrorBaseline{Source: key.Source, Generation: receipt.Generation, SourceSnapshotSHA256: receipt.SHA256}}
-		if err := writer.start(manifest); err != nil {
-			return err
-		}
-		if err := exportMirrorAssets(ctx, tx, args, writer); err != nil {
-			return err
-		}
-		if writer.count != receipt.Count {
-			return ErrInvalidSnapshot
-		}
-		return nil
+		return writeMirrorBaseline(ctx, tx, key, args, receipt, writer)
 	})
 	if err != nil {
 		return err
@@ -57,6 +40,32 @@ func (s Store) Export(ctx context.Context, key MirrorKey, out io.Writer) error {
 		return err
 	}
 	return buffer.Flush()
+}
+
+func currentMirrorReceipt(ctx context.Context, tx *sql.Tx, project Project, scope []any) (Receipt, error) {
+	receipt, err := scanReceipt(tx.QueryRowContext(ctx, `SELECT `+receiptColumns+`
+		FROM cmp_cmdb_reconciliations WHERE (source_url,tenant_id,project_id)=($1,$2,$3)
+		AND generation=(SELECT published_generation FROM cmp_cmdb_mirrors
+			WHERE (source_url,tenant_id,project_id)=($1,$2,$3))`, scope...), project)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNoReceipt
+	}
+	return receipt, err
+}
+
+func writeMirrorBaseline(ctx context.Context, tx *sql.Tx, key MirrorKey, scope []any, receipt Receipt, writer *SnapshotWriter) error {
+	manifest := Manifest{Project: key.Scope, SchemaVersion: SchemaVersion, CapturedAt: receipt.CapturedAt.UTC(),
+		Mirror: &MirrorBaseline{Source: key.Source, Generation: receipt.Generation, SourceSnapshotSHA256: receipt.SHA256}}
+	if err := writer.start(manifest); err != nil {
+		return err
+	}
+	if err := exportMirrorAssets(ctx, tx, scope, writer); err != nil {
+		return err
+	}
+	if writer.count != receipt.Count {
+		return ErrInvalidSnapshot
+	}
+	return nil
 }
 
 func exportMirrorAssets(ctx context.Context, tx *sql.Tx, scope []any, writer *SnapshotWriter) (retErr error) {
@@ -86,10 +95,7 @@ func exportMirrorAssets(ctx context.Context, tx *sql.Tx, scope []any, writer *Sn
 
 func VerifyExport(ctx context.Context, key MirrorKey, input io.Reader) (VerifiedExport, error) {
 	coordinates := make(map[[sha256.Size]byte]struct{})
-	manifest, summary, err := readSnapshotEnvelope(input, key.Scope, func(m Manifest) bool {
-		return m.Mirror != nil && m.Mirror.Source == key.Source && m.Mirror.Generation > 0 &&
-			validDigest(m.Mirror.SourceSnapshotSHA256)
-	}, func(asset inventory.CMDBAsset, _ int) error {
+	manifest, summary, err := readSnapshotEnvelope(input, key.Scope, key.validBaseline, func(asset inventory.CMDBAsset, _ int) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -108,6 +114,11 @@ func VerifyExport(ctx context.Context, key MirrorKey, input io.Reader) (Verified
 		return VerifiedExport{}, err
 	}
 	return VerifiedExport{Manifest: manifest, Summary: summary}, nil
+}
+
+func (key MirrorKey) validBaseline(m Manifest) bool {
+	return m.Mirror != nil && m.Mirror.Source == key.Source && m.Mirror.Generation > 0 &&
+		validDigest(m.Mirror.SourceSnapshotSHA256)
 }
 
 func coordinate(asset inventory.CMDBAsset) AssetKey {

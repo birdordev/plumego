@@ -165,6 +165,12 @@ func TestAcceptancePersistentInstanceCreation(t *testing.T) {
 	}
 	client.readError = nil
 	client.object = provider.Object{ID: "i-01234567", Name: config.Name, Status: "running"}
+	assets := inventory.NewStore(db)
+	key := inventory.Key{Tenant: scope.Tenant, Account: config.Account, Region: config.Region, Kind: provider.Instance}
+	scanning, err := assets.Claim(ctx, key, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
 	exec("UPDATE cmp_operation_tasks SET available_at=clock_timestamp() WHERE id=$1", op.ID)
 	exec("ALTER TABLE cmp_instance_operation_events ADD CONSTRAINT fail_create_result CHECK (status<>'succeeded') NOT VALID")
 	if did, err := store.step(ctx, connect); !did || err == nil {
@@ -175,6 +181,9 @@ func TestAcceptancePersistentInstanceCreation(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM cmp_inventory_objects WHERE external_id='i-01234567'").Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("failed completion leaked asset rows=%d error=%v", rows, err)
 	}
+	if _, err := assets.Claim(ctx, key, time.Minute); !errors.Is(err, inventory.ErrUnavailable) {
+		t.Fatalf("failed completion invalidated the live inventory lease: %v", err)
+	}
 	exec("ALTER TABLE cmp_instance_operation_events DROP CONSTRAINT fail_create_result")
 	exec(`INSERT INTO cmp_operation_event_sinks (sink_id,tenant_id,project_id,endpoint_hash)
 		VALUES ('creation-fixture','tenant','project',decode(repeat('00',32),'hex'))`)
@@ -182,6 +191,9 @@ func TestAcceptancePersistentInstanceCreation(t *testing.T) {
 	step()
 	if current := status(op.ID, "succeeded"); current.AssetID != client.object.ID || client.launches != 1 || client.discoveries != 3 {
 		t.Fatalf("unexpected convergence %+v writes=%d observations=%d", current, client.launches, client.discoveries)
+	}
+	if _, _, err := assets.ScanPage(ctx, scanning, lateInventoryPage{}); !errors.Is(err, inventory.ErrStale) {
+		t.Fatalf("committed creation did not invalidate the old inventory lease: %v", err)
 	}
 	var eventAsset, eventReason string
 	if err := db.QueryRowContext(ctx, `SELECT payload->>'asset_id',payload->>'reason' FROM (

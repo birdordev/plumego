@@ -12,6 +12,12 @@ import (
 	"with-cloud-manager/internal/inventory"
 )
 
+const (
+	DeletionObservationMigration = "0203_instance_deletion_observation"
+	deletionObservationTopic     = "cmp.instance.deletion-observation.v1"
+	deletionObservationRestarted = "instance_deletion_observation_restarted"
+)
+
 type DeletionPreview struct {
 	AssetID                 string `json:"asset_id"`
 	OwnershipRevision       int64  `json:"ownership_revision"`
@@ -94,24 +100,53 @@ func (s Store) PreviewDeletion(ctx context.Context, token string, scope identity
 	return result, err
 }
 
-func (s Store) confirmDeletion(ctx context.Context, task mq.Task, w work, reason string) error {
+func (s Store) settleInstanceDeletion(ctx context.Context, task mq.Task, w work, status, reason string) error {
 	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
-		if err := writeTransition(ctx, tx, task.ID, w.Status, "succeeded", reason, ""); err != nil {
-			return err
-		}
-		target, err := inventory.ResolveInstanceObservation(ctx, tx, w.actor, w.Account, w.Region, w.AssetID)
+		scopeID, err := instanceDeletionSettlementScope(ctx, tx, w)
 		if err != nil {
 			return err
 		}
-		if target.OwnershipRevision != w.ownership || target.CredentialRevision != w.credential || target.MembershipRevision != w.membership {
-			return identity.ErrForbidden
+		if status == "succeeded" {
+			if err := recordConfirmedInstanceDeletion(ctx, tx, scopeID, w.AssetID); err != nil {
+				return err
+			}
 		}
-		return recordConfirmedInstanceDeletion(ctx, tx, target.ScopeID, w.AssetID)
+		return writeTransition(ctx, tx, task.ID, w.Status, status, reason, "")
 	})
-	if errors.Is(err, identity.ErrForbidden) {
+	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)
 	}
 	return err
+}
+
+func instanceDeletionSettlementScope(ctx context.Context, tx *sql.Tx, w work) (int64, error) {
+	if reviewedInstanceObservation(w.Operation) {
+		scopeID, err := inventory.LockInstanceScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
+		if err != nil {
+			return 0, err
+		}
+		return scopeID, checkInstanceObservation(ctx, tx, &w)
+	}
+	target, err := inventory.ResolveInstanceObservation(ctx, tx, w.actor, w.Account, w.Region, w.AssetID)
+	if err != nil {
+		return 0, err
+	}
+	if target.OwnershipRevision != w.ownership || target.CredentialRevision != w.credential || target.MembershipRevision != w.membership {
+		return 0, identity.ErrAccountStale
+	}
+	revision, err := lockInstanceObservationMember(ctx, tx, w.actor)
+	if err == nil && revision != w.membership {
+		err = identity.ErrAccountStale
+	}
+	return target.ScopeID, err
+}
+
+func authorizeInstanceDeletionReview(ctx context.Context, tx *sql.Tx, actor identity.Scope, op Operation) (inventory.MutationTarget, error) {
+	target, err := inventory.ResolveInstanceDeletionReview(ctx, tx, actor, op.Account, op.Region, op.AssetID)
+	if err != nil {
+		return target, err
+	}
+	return target, checkObservationReviewer(ctx, tx, actor, target.MembershipRevision)
 }
 
 func recordConfirmedInstanceDeletion(ctx context.Context, tx *sql.Tx, scopeID int64, id string) error {

@@ -47,7 +47,7 @@ func TestAcceptanceProjectRolloutSnapshot(t *testing.T) {
 		return result
 	}
 	owned := read(path)
-	if len(owned.Accounts) != 2 || owned.Accounts[0].Account != "ali" || owned.Accounts[0].Revision != 2 ||
+	if len(owned.Accounts) != 2 || owned.Accounts[0].Account != "ali" || owned.Accounts[0].Revision != 2 || owned.Accounts[0].CredentialRevision != 1 ||
 		len(owned.Accounts[0].Rules) != 1 || owned.Accounts[0].Rules[0].Action != "start" || owned.Accounts[0].Shared ||
 		owned.Accounts[1].Account != "tc" || owned.Accounts[1].Revision != 1 || len(owned.Accounts[1].Rules) != 0 {
 		t.Fatalf("unexpected writable account snapshot: %+v", owned)
@@ -88,5 +88,9 @@ func assertRolloutSnapshotSurface(t *testing.T, handler http.Handler) {
 	op := spec.Paths["/v1/tenants/{tenant}/projects/{project}/operation-rollout"].Get
 	if op == nil || op.OperationID != "getProjectOperationRollout" || op.Responses["422"].Description == "" {
 		t.Fatalf("rollout snapshot is missing from the strict schema: %+v", op)
+	}
+	accounts := op.Responses["200"].Content["application/json"].Schema.Properties["data"].Properties["accounts"]
+	if accounts.Items == nil || accounts.Items.Properties["credential_revision"].Type != "string" {
+		t.Fatal("rollout snapshot schema must declare credential revisions as decimal strings")
 	}
 }

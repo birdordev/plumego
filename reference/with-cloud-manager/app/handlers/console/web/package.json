@@ -5,7 +5,9 @@
   "engines": { "node": "^20.19.0 || >=22.12.0" },
   "scripts": {
     "dev": "vite",
-    "check": "tsc --noEmit && node --test scripts/import-boundaries.test.mjs scripts/locale-source.test.mjs && node scripts/check-import-boundaries.mjs && node scripts/check-locales.mjs",
+    "locale:init": "node scripts/scaffold-locale.mjs",
+    "check:locales": "node scripts/check-locales.mjs",
+    "check": "tsc --noEmit && node --test scripts/import-boundaries.test.mjs scripts/locale-source.test.mjs && node scripts/check-import-boundaries.mjs && npm run check:locales",
     "build": "npm run check && vite build"
   },
   "dependencies": {

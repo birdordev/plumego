@@ -26,10 +26,18 @@ type TicketEvidence struct {
 	RecordedAt time.Time `json:"recorded_at"`
 }
 
+type TicketDispatchApproval struct {
+	Stage          string    `json:"stage"`
+	SourceRevision int64     `json:"source_revision,string"`
+	AuthorizedAt   time.Time `json:"authorized_at"`
+	ValidUntil     time.Time `json:"valid_until"`
+}
+
 type ChangeTicket struct {
-	PolicyRevision int64           `json:"policy_revision,string"`
-	Ready          bool            `json:"ready"`
-	Evidence       *TicketEvidence `json:"evidence,omitempty"`
+	PolicyRevision    int64                    `json:"policy_revision,string"`
+	Ready             bool                     `json:"ready"`
+	Evidence          *TicketEvidence          `json:"evidence,omitempty"`
+	DispatchApprovals []TicketDispatchApproval `json:"dispatch_approvals,omitempty"`
 }
 
 func (s Store) GetChangeTicket(ctx context.Context, token string, scope identity.Scope, id string) (ticket ChangeTicket, err error) {
@@ -158,7 +166,29 @@ func readChangeTicket(ctx context.Context, tx *sql.Tx, scope identity.Scope, id 
 	}
 	ticket.PolicyRevision = revision.Int64
 	ticket.Evidence, err = readTicketEvidence(ctx, tx, id)
+	if err == nil && ticket.Evidence != nil {
+		ticket.DispatchApprovals, err = readTicketDispatchApprovals(ctx, tx, id)
+	}
 	return ticket, err
+}
+
+func readTicketDispatchApprovals(ctx context.Context, tx *sql.Tx, id string) (_ []TicketDispatchApproval, retErr error) {
+	rows, err := tx.QueryContext(ctx, `SELECT d.stage,d.source_revision,d.authorized_at,r.valid_until
+		FROM cmp_change_ticket_dispatch_receipts AS d JOIN cmp_change_ticket_receipts AS r USING (operation_id,source_revision)
+		WHERE d.operation_id=$1 ORDER BY d.stage`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { retErr = errors.Join(retErr, rows.Close()) }()
+	var approvals []TicketDispatchApproval
+	for rows.Next() {
+		var approval TicketDispatchApproval
+		if err := rows.Scan(&approval.Stage, &approval.SourceRevision, &approval.AuthorizedAt, &approval.ValidUntil); err != nil {
+			return nil, err
+		}
+		approvals = append(approvals, approval)
+	}
+	return approvals, rows.Err()
 }
 
 func readTicketEvidence(ctx context.Context, tx *sql.Tx, id string) (*TicketEvidence, error) {

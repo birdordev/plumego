@@ -242,6 +242,15 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 	if detail.ImageCopyIntent == nil || detail.ImageCopyIntent.SourceRevision != 1 || detail.ImageCopyIntent.ImageCopy != input {
 		t.Fatalf("unexpected approval copy intent: %+v", detail)
 	}
+	destinationBinding := operations.RolloutVersion{PolicyRevision: 4, CredentialRevision: 1}
+	sourceBinding := destinationBinding
+	if input.Account != input.DestinationAccount {
+		// Editing the destination pair leaves the separate source account's rules at revision one.
+		sourceBinding.PolicyRevision = 1
+	}
+	if detail.RolloutBinding == nil || detail.RolloutBinding.Destination != destinationBinding || detail.RolloutBinding.Source != sourceBinding {
+		t.Fatalf("both ends must retain the original rollout and credential revisions: %+v", detail.RolloutBinding)
+	}
 	server := httptest.NewTLSServer(app)
 	defer server.Close()
 	var reply bytes.Buffer
@@ -312,7 +321,8 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 			t.Fatal(err)
 		}
 		success := wait(op, "succeeded")
-		if success.AssetID != f.target || f.writes.Load() != 1 {
+		if success.AssetID != f.target || f.writes.Load() != 1 || success.RolloutBinding == nil ||
+			*success.RolloutBinding != *detail.RolloutBinding {
 			t.Fatalf("copy result mismatch: %+v", success)
 		}
 		var created, events int

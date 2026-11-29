@@ -113,16 +113,29 @@ func (f *powerFixture) exerciseVolumeChanges(t *testing.T, db *sql.DB, store ope
 
 	f.volumeRoot.Store(false)
 	detach := submit("detach-volume", "detach")
-	if f.provider == provider.HuaweiECS {
-		f.heldAttachment.Store(true)
-	}
+	f.heldAttachment.Store(true)
 	approve(detach)
 	if observed := wait(detach.ID, "observing", false); observed.OutcomeReason != "submission_outcome_unknown" {
 		t.Fatalf("lost detach response was not observed: %+v", observed)
 	}
-	if f.provider == provider.HuaweiECS {
-		waitPendingCloudObservation(t, db, detach.ID)
-		f.heldAttachment.Store(false)
+	waitPendingCloudObservation(t, db, detach.ID)
+	if _, err := db.ExecContext(ctx, "UPDATE cmp_operation_tasks SET max_attempts=attempts+1 WHERE id=$1 AND status='queued'", detach.ID); err != nil {
+		t.Fatal(err)
+	}
+	pending := wait(detach.ID, "needs_review", true)
+	if !pending.CanRetryVolumeObservation || pending.ProviderRequestID != "" || f.volumeWrites.Load() != 2 {
+		t.Fatalf("lost receipt could not be recovered safely: %+v, writes=%d", pending, f.volumeWrites.Load())
+	}
+	projected(true)
+	f.heldAttachment.Store(false)
+	retry := httptest.NewRequest(http.MethodPost, "/v1/tenants/tenant/projects/project/instance-operations/"+detach.ID+"/retry-observation",
+		strings.NewReader(`{"evidence_ref":"fixture/volume-readback"}`))
+	retry.Header.Set("Authorization", "Bearer "+reviewer)
+	retry.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	app.ServeHTTP(response, retry)
+	if response.Code != http.StatusOK {
+		t.Fatalf("volume readback recovery returned %d: %s", response.Code, response.Body)
 	}
 	wait(detach.ID, "succeeded", true)
 	if f.volumeWrites.Load() != 2 || f.volumeAttached.Load() {
@@ -161,7 +174,7 @@ func (f *powerFixture) serveVolumeMutation(t *testing.T, w http.ResponseWriter, 
 		switch action := r.Header.Get("X-TC-Action"); action {
 		case "DescribeDisks":
 			state, host, usage := "UNATTACHED", "", "DATA_DISK"
-			if f.volumeAttached.Load() {
+			if f.volumeAttached.Load() || f.heldAttachment.Load() {
 				state, host = "ATTACHED", f.instance
 			}
 			if f.volumeRoot.Load() {
@@ -196,7 +209,7 @@ func (f *powerFixture) serveVolumeMutation(t *testing.T, w http.ResponseWriter, 
 				return bad()
 			}
 			state, host, usage := "Available", "", "data"
-			if f.volumeAttached.Load() {
+			if f.volumeAttached.Load() || f.heldAttachment.Load() {
 				state, host = "In_use", f.instance
 			}
 			if f.volumeRoot.Load() {

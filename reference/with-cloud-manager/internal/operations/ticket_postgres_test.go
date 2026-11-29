@@ -147,6 +147,19 @@ func TestAcceptanceChangeTicketDispatch(t *testing.T) {
 			t.Fatalf("independent approval: %+v %v", saved, err)
 		}
 	}
+	newer := evidence
+	newer.SourceRevision++
+	if got := record(ready.ID, newer); !got.Ready || len(got.DispatchApprovals) != 0 {
+		t.Fatalf("only dispatch may record a dispatch approval: %+v", got)
+	}
+	exec(`ALTER TABLE cmp_change_ticket_dispatch_receipts ADD CONSTRAINT fixture_reject_dispatch CHECK (false) NOT VALID`)
+	if _, err := db.ExecContext(ctx, "UPDATE cmp_instance_operations SET status='applying' WHERE operation_id=$1", ready.ID); err == nil {
+		t.Fatal("dispatch crossed a failed evidence write")
+	}
+	if got, err := store.Get(ctx, token("admin"), scope, ready.ID); err != nil || got.Status != "queued" {
+		t.Fatalf("failed evidence write changed the operation: %+v %v", got, err)
+	}
+	exec(`ALTER TABLE cmp_change_ticket_dispatch_receipts DROP CONSTRAINT fixture_reject_dispatch`)
 	verifierActor := token("verifier")
 	cancelled := TicketEvidenceInput{TicketID: revocable.TicketID, SourceRevision: 7, Decision: "revoked"}
 	if record(revoked.ID, cancelled).Ready {
@@ -173,6 +186,24 @@ func TestAcceptanceChangeTicketDispatch(t *testing.T) {
 	}
 	if fixture.sends != 1 {
 		t.Fatalf("expected exactly one cloud send, got %d", fixture.sends)
+	}
+	dispatchApprovals := func(id string) []TicketDispatchApproval {
+		t.Helper()
+		got, err := store.GetChangeTicket(ctx, token("admin"), scope, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.DispatchApprovals
+	}
+	if approvals := dispatchApprovals(ready.ID); len(approvals) != 1 || approvals[0].Stage != "first_dispatch" ||
+		approvals[0].SourceRevision != newer.SourceRevision || approvals[0].AuthorizedAt.IsZero() ||
+		!approvals[0].AuthorizedAt.Before(approvals[0].ValidUntil) {
+		t.Fatalf("dispatch did not retain its exact newer external approval: %+v", approvals)
+	}
+	for _, op := range []Operation{revoked, expired} {
+		if approvals := dispatchApprovals(op.ID); len(approvals) != 0 {
+			t.Fatalf("blocked operation recorded dispatch: %+v", approvals)
+		}
 	}
 	lateEvidence := evidence
 	lateEvidence.TicketID = "CHG-60"
@@ -238,5 +269,20 @@ func TestAcceptanceChangeTicketDispatch(t *testing.T) {
 	stepCreator()
 	if creator.launches != 1 || creator.discoveries != 1 {
 		t.Fatalf("revoked ticket changed creation recovery: launches=%d observations=%d", creator.launches, creator.discoveries)
+	}
+	if approvals := dispatchApprovals(op.ID); len(approvals) != 1 || approvals[0].Stage != "first_dispatch" ||
+		approvals[0].SourceRevision != launchEvidence.SourceRevision {
+		t.Fatalf("revocation changed the first dispatch record or authorized replay: %+v", approvals)
+	}
+	renewed := launchEvidence
+	renewed.SourceRevision = 8
+	record(op.ID, renewed)
+	exec("UPDATE cmp_operation_tasks SET available_at=clock_timestamp() WHERE id=$1", op.ID)
+	stepCreator()
+	if approvals := dispatchApprovals(op.ID); creator.launches != 2 || len(approvals) != 2 ||
+		approvals[0].Stage != "first_dispatch" || approvals[0].SourceRevision != launchEvidence.SourceRevision ||
+		approvals[1].Stage != "launch_replay" || approvals[1].SourceRevision != renewed.SourceRevision ||
+		approvals[1].AuthorizedAt.Before(approvals[0].AuthorizedAt) {
+		t.Fatalf("replay did not retain its separate approval: launches=%d %+v", creator.launches, approvals)
 	}
 }

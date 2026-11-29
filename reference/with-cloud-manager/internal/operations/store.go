@@ -47,6 +47,7 @@ type Input struct {
 }
 
 type Operation struct {
+	RolloutBinding                  *OperationRolloutBinding       `json:"rollout_binding,omitempty"`
 	PowerCorrectionIntent           *PowerCorrectionIntent         `json:"power_correction_intent,omitempty"`
 	BareMetalDeployment             *BareMetalDeploymentView       `json:"bare_metal_deployment,omitempty"`
 	InstanceRetirementIntent        *InstanceRetirementView        `json:"instance_retirement_intent,omitempty"`
@@ -76,7 +77,10 @@ type Operation struct {
 	ReplayWorkerRevision            string                         `json:"replay_worker_revision,omitempty"`
 	DispatchReplayed                bool                           `json:"dispatch_replayed,omitempty"`
 	QueueIssueReason                string                         `json:"queue_issue_reason,omitempty"`
+	CanRetryDeletionObservation     bool                           `json:"can_retry_deletion_observation,omitempty"`
+	RequiresDeletionDiskObservation bool                           `json:"requires_deletion_disk_observation,omitempty"`
 	CanRetryPowerObservation        bool                           `json:"can_retry_power_observation,omitempty"`
+	CanRetryVolumeObservation       bool                           `json:"can_retry_volume_observation,omitempty"`
 	CanCancelBeforeDispatch         bool                           `json:"can_cancel_before_dispatch,omitempty"`
 	ApprovalExpiresAt               *time.Time                     `json:"approval_expires_at,omitempty"`
 	CatalogTemplate                 string                         `json:"catalog_template,omitempty"`
@@ -363,7 +367,28 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, DispatchRevisionMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, RolloutCopyPairsMigration)
+	if err := dbschema.Apply(ctx, db, RolloutCopyPairsMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, DeletionObservationMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, VolumeObservationMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, RetirementEvidenceMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, DeletionPreservationMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, TencentRetirementEvidenceMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, "0208_change_ticket_dispatch_receipts"); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, HuaweiDeletionPreservationMigration)
 }
 
 const operationFields = "operation_id,account_id,region,COALESCE(external_id,''),action,status,created_at,updated_at,COALESCE(outcome_reason,''),COALESCE(provider_request_id,''),COALESCE(volume_id,''),device,resource_kind,COALESCE(catalog_id,''),COALESCE(catalog_version,0),COALESCE(ticket_policy_revision,0)"
@@ -408,21 +433,40 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			return err
 		}
 		var requester string
+		var destination, source RolloutVersion
 		err = scanOperation(tx.QueryRowContext(ctx, "SELECT "+operationFields+`,principal_id,
 			(SELECT expires_at FROM cmp_operation_approval_deadlines WHERE operation_id=$3),
-			replay.replayed_at IS NOT NULL,COALESCE(replay.replay_worker_revision,'')
+			replay.replayed_at IS NOT NULL,COALESCE(replay.replay_worker_revision,''),
+			COALESCE(o.rollout_revisions[1],0),o.credential_revision,COALESCE(o.rollout_revisions[2],0)
 			FROM cmp_instance_operations AS o LEFT JOIN LATERAL (
 				SELECT replayed_at,replay_worker_revision FROM cmp_instance_launches WHERE operation_id=o.operation_id
 			) AS replay ON true WHERE (tenant_id,project_id,operation_id)=($1,$2,$3)`,
-			actor.Tenant, actor.Project, id), &op, &requester, &op.ApprovalExpiresAt, &op.DispatchReplayed, &op.ReplayWorkerRevision)
+			actor.Tenant, actor.Project, id), &op, &requester, &op.ApprovalExpiresAt, &op.DispatchReplayed, &op.ReplayWorkerRevision,
+			&destination.PolicyRevision, &destination.CredentialRevision, &source.PolicyRevision)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity.ErrForbidden
 		}
 		if err == nil {
+			if destination.PolicyRevision > 0 {
+				op.RolloutBinding = &OperationRolloutBinding{Destination: destination}
+			}
 			op.QueueIssueReason, err = observationQueueIssue(ctx, tx, actor, op)
 		}
 		if err == nil {
-			op.CanRetryPowerObservation, err = canRetryPowerObservation(ctx, tx, actor, op)
+			switch {
+			case op.Action == "delete":
+				if op.Status == "needs_review" || op.QueueIssueReason != "" {
+					op.RequiresDeletionDiskObservation, err = hasDeletionPreservation(ctx, tx, op.ID)
+					if err != nil {
+						return err
+					}
+				}
+				op.CanRetryDeletionObservation, err = canRetryInstanceObservation(ctx, tx, actor, op)
+			case volumeAction(op.Action):
+				op.CanRetryVolumeObservation, err = canRetryInstanceObservation(ctx, tx, actor, op)
+			case instancePowerAction(op.Action):
+				op.CanRetryPowerObservation, err = canRetryInstanceObservation(ctx, tx, actor, op)
+			}
 		}
 		if err == nil && (op.ResourceKind == provider.SecurityGroupRule || op.ResourceKind == provider.Subnet ||
 			op.ResourceKind == provider.SecurityGroup || op.ResourceKind == provider.ElasticIP) {
@@ -457,14 +501,18 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 		if err == nil && op.Action == copyImage {
 			intent := ImageCopyView{ImageCopy: ImageCopy{DestinationAccount: op.Account, DestinationRegion: op.Region}}
 			if err := tx.QueryRowContext(ctx, `SELECT c.source_account,c.source_region,i.parent_id,i.parent_revision,i.name,
-				(a.provider<>'tencent-cvm' OR i.provider_resource_id<>'')
+				(a.provider<>'tencent-cvm' OR i.provider_resource_id<>''),c.source_credential_revision
 				FROM cmp_network_intents AS i JOIN cmp_image_copy_intents AS c USING(operation_id)
 				JOIN cmp_cloud_accounts AS a ON (a.tenant_id,a.account_id)=(c.tenant_id,c.source_account)
 				WHERE i.operation_id=$1`, id).
-				Scan(&intent.Account, &intent.Region, &intent.ImageID, &intent.SourceRevision, &intent.Name, &intent.CanRetryObservation); err != nil {
+				Scan(&intent.Account, &intent.Region, &intent.ImageID, &intent.SourceRevision, &intent.Name, &intent.CanRetryObservation,
+					&source.CredentialRevision); err != nil {
 				return err
 			}
 			op.ImageCopyIntent = &intent
+			if op.RolloutBinding != nil {
+				op.RolloutBinding.Source = source
+			}
 		}
 		if err == nil && op.Action == createImage {
 			var intent ImageCreationView
@@ -505,10 +553,18 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 		}
 		if err == nil && op.Action == retireInstance {
 			var intent InstanceRetirementView
-			if err := tx.QueryRowContext(ctx, `SELECT system_disk_id,disk_ownership_revision
-				FROM cmp_instance_retirement_intents WHERE operation_id=$1`, id).
-				Scan(&intent.SystemDiskID, &intent.DiskOwnershipRevision); err != nil {
+			var vendor string
+			if err := tx.QueryRowContext(ctx, `SELECT i.system_disk_id,i.disk_ownership_revision,a.provider
+				FROM cmp_instance_retirement_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
+				JOIN cmp_cloud_accounts AS a USING(tenant_id,account_id) WHERE i.operation_id=$1`, id).
+				Scan(&intent.SystemDiskID, &intent.DiskOwnershipRevision, &vendor); err != nil {
 				return err
+			}
+			if (op.Status == "needs_review" || op.QueueIssueReason != "") && canObserveRetirement(op, vendor) {
+				intent.CanRetryObservation, err = instanceDispatchRecorded(ctx, tx, op.ID)
+				if err != nil {
+					return err
+				}
 			}
 			op.InstanceRetirementIntent = &intent
 		}

@@ -6,77 +6,21 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"strings"
+	"slices"
 
 	"with-cloud-manager/internal/provider"
 )
 
 func (c *Client) PrepareInstanceDeletion(ctx context.Context, scope provider.Scope, id string) (func(context.Context) (string, error), error) {
-	if err := c.checkInstanceScope(scope, id); err != nil {
-		return nil, err
-	}
-	if c.name != provider.AlibabaECS && c.name != provider.HuaweiECS {
-		return nil, &provider.Failure{Kind: provider.Unsupported}
-	}
-	if !c.profile.AllowInstanceDelete {
-		return nil, &provider.Failure{Kind: provider.DeletionDisabled}
-	}
 	if c.name == provider.AlibabaECS {
-		if err := c.checkAlibabaDeletion(ctx, scope.Region, id); err != nil {
-			return nil, err
-		}
-		return func(ctx context.Context) (string, error) {
-			return c.deleteAlibabaInstance(ctx, scope.Region, id)
-		}, nil
+		_, send, err := (alibabaDeletionOperator{c}).PreparePreservingDeletion(ctx, scope, id)
+		return send, err
 	}
-	if err := c.checkHuaweiDeletion(ctx, scope.Region, id); err != nil {
-		return nil, err
+	if c.name == provider.HuaweiECS {
+		_, send, err := (huaweiOperator{rebootObserver{c}}).PreparePreservingDeletion(ctx, scope, id)
+		return send, err
 	}
-	return func(ctx context.Context) (string, error) {
-		return c.deleteHuaweiInstance(ctx, scope.Region, id)
-	}, nil
-}
-
-func (c *Client) checkAlibabaDeletion(ctx context.Context, region, id string) error {
-	instance, err := c.describeAlibabaInstance(ctx, region, id)
-	if err != nil {
-		return err
-	}
-	blocked := &provider.Failure{Kind: provider.DeletionBlocked}
-	if instance.Status != "Stopped" || instance.InstanceChargeType != "PostPaid" || instance.ZoneId == "" ||
-		instance.OperationLocks.LockReason == nil || len(instance.OperationLocks.LockReason) != 0 {
-		return blocked
-	}
-	disks, err := c.describeAlibabaDisks(ctx, region, url.Values{"InstanceId": {id}})
-	if err != nil {
-		return err
-	}
-	seen := make(map[string]struct{}, len(disks))
-	roots := 0
-	for _, disk := range disks {
-		if _, exists := seen[disk.DiskId]; exists {
-			return blocked
-		}
-		seen[disk.DiskId] = struct{}{}
-		hosts := disk.hosts()
-		if !strings.HasPrefix(disk.DiskId, "d-") || !resourceID.MatchString(disk.DiskId) ||
-			disk.RegionId != region || disk.ZoneId != instance.ZoneId || disk.Status != "In_use" ||
-			!disk.cloudDisk() || !disk.retained() || disk.MultiAttach != "Disabled" ||
-			len(hosts) != 1 || hosts[0] != id {
-			return blocked
-		}
-		switch disk.Type {
-		case "system":
-			roots++
-		case "data":
-		default:
-			return blocked
-		}
-	}
-	if roots != 1 {
-		return blocked
-	}
-	return nil
+	return nil, &provider.Failure{Kind: provider.Unsupported}
 }
 
 func (c *Client) deleteAlibabaInstance(ctx context.Context, region, id string) (string, error) {
@@ -91,24 +35,32 @@ func (c *Client) deleteAlibabaInstance(ctx context.Context, region, id string) (
 	return operationReceipt(response.RequestId)
 }
 
-func (c *Client) checkHuaweiDeletion(ctx context.Context, region, id string) error {
+func (c *Client) prepareHuaweiPreservedDisks(ctx context.Context, region, id string) (provider.PreservedDeletionDisks, error) {
 	instance, err := c.describeHuaweiInstance(ctx, region, id)
 	if err != nil {
-		return err
+		return provider.PreservedDeletionDisks{}, err
 	}
 	blocked := &provider.Failure{Kind: provider.DeletionBlocked}
-	if instance.Status != "SHUTOFF" || instance.Locked == nil || *instance.Locked || instance.Volumes == nil {
-		return blocked
+	if instance.Status != "SHUTOFF" || instance.Locked == nil || *instance.Locked || instance.Volumes == nil ||
+		instance.Metadata.ChargingMode != "0" || instance.TaskState != "" || len(instance.Zone) > 128 ||
+		!regionID.MatchString(instance.Zone) || len(instance.Volumes) > 100 {
+		return provider.PreservedDeletionDisks{}, blocked
 	}
+	plan := provider.PreservedDeletionDisks{Zone: instance.Zone, IDs: make([]string, 0, len(instance.Volumes))}
 	devices := make(map[string]string, len(instance.Volumes))
 	for _, disk := range instance.Volumes {
 		if !huaweiResourceID.MatchString(disk.ID) || disk.BootIndex != "-1" || disk.Device == "" ||
 			disk.Device == instance.RootDevice || !huaweiRetainsVolume(disk.DeleteOnTermination) || devices[disk.ID] != "" {
-			return blocked
+			return provider.PreservedDeletionDisks{}, blocked
 		}
 		devices[disk.ID] = disk.Device
+		plan.IDs = append(plan.IDs, disk.ID)
 	}
-	return c.checkHuaweiVolumeAttachments(ctx, region, id, devices)
+	if err := c.checkHuaweiVolumeAttachments(ctx, region, id, devices); err != nil {
+		return provider.PreservedDeletionDisks{}, err
+	}
+	slices.Sort(plan.IDs)
+	return plan, nil
 }
 
 func (c *Client) checkHuaweiVolumeAttachments(ctx context.Context, region, id string, devices map[string]string) error {
@@ -170,6 +122,65 @@ func (c *Client) deleteHuaweiInstance(ctx context.Context, region, id string) (s
 }
 
 type huaweiOperator struct{ rebootObserver }
+
+func (c huaweiOperator) PreparePreservingDeletion(ctx context.Context, scope provider.Scope, id string) (provider.PreservedDeletionDisks, func(context.Context) (string, error), error) {
+	if err := c.checkInstanceScope(scope, id); err != nil {
+		return provider.PreservedDeletionDisks{}, nil, err
+	}
+	if !c.profile.AllowInstanceDelete {
+		return provider.PreservedDeletionDisks{}, nil, &provider.Failure{Kind: provider.DeletionDisabled}
+	}
+	plan, err := c.prepareHuaweiPreservedDisks(ctx, scope.Region, id)
+	if err != nil {
+		return provider.PreservedDeletionDisks{}, nil, err
+	}
+	return plan, func(ctx context.Context) (string, error) {
+		return c.deleteHuaweiInstance(ctx, scope.Region, id)
+	}, nil
+}
+
+func (c huaweiOperator) ObservePreservingDeletion(ctx context.Context, scope provider.Scope, id, receipt string, plan provider.PreservedDeletionDisks) (provider.ActionResult, error) {
+	if !regionID.MatchString(plan.Zone) || plan.IDs == nil || len(plan.IDs) > 100 {
+		return "", &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	result, err := c.ObserveDeletion(ctx, scope, id, receipt)
+	if err != nil || result != provider.ActionSucceeded {
+		return result, err
+	}
+	for i, diskID := range plan.IDs {
+		if !huaweiResourceID.MatchString(diskID) || (i > 0 && plan.IDs[i-1] >= diskID) {
+			return "", &provider.Failure{Kind: provider.InvalidResponse}
+		}
+		disk, err := c.describeHuaweiDisk(ctx, scope.Region, diskID)
+		if err != nil {
+			return "", err
+		}
+		if disk.Zone != plan.Zone {
+			return "", &provider.Failure{Kind: provider.InvalidResponse}
+		}
+		if !huaweiDeletionDiskRetained(disk, id) {
+			return provider.ActionPending, nil
+		}
+	}
+	return provider.ActionSucceeded, nil
+}
+
+func huaweiDeletionDiskRetained(disk huaweiDiskObservation, instanceID string) bool {
+	if len(disk.Attachments) == 0 {
+		return disk.Status == "available"
+	}
+	if disk.Status != "in-use" || disk.Multiattach == nil || !*disk.Multiattach {
+		return false
+	}
+	servers := make(map[string]struct{}, len(disk.Attachments))
+	for _, attached := range disk.Attachments {
+		if attached.VolumeID != disk.ID || attached.ServerID == instanceID || !huaweiResourceID.MatchString(attached.ServerID) {
+			return false
+		}
+		servers[attached.ServerID] = struct{}{}
+	}
+	return len(servers) == len(disk.Attachments)
+}
 
 func (c huaweiOperator) ObserveDeletion(ctx context.Context, scope provider.Scope, id, receipt string) (provider.ActionResult, error) {
 	if err := c.checkInstanceScope(scope, id); err != nil {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
@@ -65,6 +66,25 @@ func manageEventSink(ctx context.Context, store delivery.Store, dest delivery.De
 		return json.NewEncoder(out).Encode(events)
 	case "event-reconcile":
 		return reconcileEventReceipts(ctx, store, dest, in, out)
+	case "event-backfill-tickets":
+		limit := delivery.TicketBackfillLimit
+		if len(args) != 2 {
+			if len(args) != 4 || args[2] != "--limit" {
+				return delivery.ErrTicketBackfillLimit
+			}
+			value, err := strconv.Atoi(args[3])
+			if err != nil {
+				return delivery.ErrTicketBackfillLimit
+			}
+			limit = value
+		}
+		queued, err := store.BackfillChangeTickets(ctx, dest, limit)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(struct {
+			Queued int64 `json:"queued"`
+		}{Queued: queued})
 	}
 	return errors.New("invalid event command")
 }
@@ -98,7 +118,7 @@ func reconcileEventReceipts(ctx context.Context, store delivery.Store, dest deli
 func safeDeliveryError(err error) error {
 	if err == nil || errors.Is(err, delivery.ErrBinding) || errors.Is(err, delivery.ErrNotFailed) ||
 		errors.Is(err, delivery.ErrReceiptManifest) || errors.Is(err, delivery.ErrReconcileWindowTooLarge) ||
-		errors.Is(err, ErrEventReconciliationIncomplete) {
+		errors.Is(err, delivery.ErrTicketBackfillLimit) || errors.Is(err, ErrEventReconciliationIncomplete) {
 		return err
 	}
 	return errors.New("event delivery is unavailable")

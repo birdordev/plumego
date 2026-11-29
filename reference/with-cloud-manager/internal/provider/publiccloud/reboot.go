@@ -16,6 +16,8 @@ func (c *Client) InstanceOperator() provider.InstanceOperator {
 		return rebootObserver{c}
 	case provider.HuaweiECS:
 		return huaweiOperator{rebootObserver{c}}
+	case provider.AlibabaECS:
+		return alibabaDeletionOperator{c}
 	default:
 		return c
 	}

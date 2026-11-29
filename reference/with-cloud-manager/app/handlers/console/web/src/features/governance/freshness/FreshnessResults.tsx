@@ -1,13 +1,13 @@
-import { consoleLocale, translate } from '../../../shared/i18n/runtime'
+import { translate } from '../../../shared/i18n/runtime'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { MetricStrip } from '../../../shared/components/MetricStrip'
 import { StateBadge } from '../../../shared/components/RowAction'
+import { formatPercent } from '../../../shared/display/number'
 import { providerName } from '../../../shared/display/providers'
 import { timestamp } from '../../../shared/display/time'
 import type { FreshnessReport } from './api'
 import { DispatchOverview, DispatchStateCell } from './DispatchStatus'
 import { freshnessStateLabels, freshnessStates } from './labels'
-const percent = new Intl.NumberFormat(consoleLocale, { style: 'percent', maximumFractionDigits: 1 })
 
 export function FreshnessResults({ report }: { report: FreshnessReport }) {
   const { summary, items } = report
@@ -20,7 +20,7 @@ export function FreshnessResults({ report }: { report: FreshnessReport }) {
       <MetricStrip values={[
         [translate('ui.enable_range'), summary.total],
         ...freshnessStates.map(([state, label]) => [label, summary[state]] as const),
-        [translate('ui.recent_completion_rate'), summary.total ? percent.format(summary.fresh / summary.total) : translate('ui.there_is_no_statistical_scope')],
+        [translate('ui.recent_completion_rate'), summary.total ? formatPercent(summary.fresh / summary.total) : translate('ui.there_is_no_statistical_scope')],
       ]} />
     </section>
     {report.dispatch_summary && <DispatchOverview summary={report.dispatch_summary} />}

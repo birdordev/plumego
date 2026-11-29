@@ -45,7 +45,7 @@ func TestSnapshotRequiresCompleteVerifiedStream(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			var seen []inventory.CMDBAsset
-			manifest, summary, err := readSnapshot(bytes.NewReader(tt.input), tt.project, func(asset inventory.CMDBAsset, _ int) error {
+			manifest, summary, err := readSnapshotEnvelope(bytes.NewReader(tt.input), tt.project, sourceSnapshot, func(asset inventory.CMDBAsset, _ int) error {
 				seen = append(seen, asset)
 				return nil
 			})
@@ -86,7 +86,7 @@ func TestMirrorExportFormatRejectsDuplicateAssetsAndSourceImports(t *testing.T) 
 		if count == 1 && (err != nil || result.Summary.Count != 1) || count == 2 && !errors.Is(err, ErrInvalidSnapshot) {
 			t.Fatalf("export verification of %d assets: %+v %v", count, result, err)
 		}
-		_, _, err = readSnapshot(bytes.NewReader(out.Bytes()), key.Scope, func(inventory.CMDBAsset, int) error { return nil })
+		_, _, err = readSnapshotEnvelope(bytes.NewReader(out.Bytes()), key.Scope, sourceSnapshot, func(inventory.CMDBAsset, int) error { return nil })
 		if !errors.Is(err, ErrInvalidSnapshot) {
 			t.Fatalf("mirror export passed source validation: %v", err)
 		}

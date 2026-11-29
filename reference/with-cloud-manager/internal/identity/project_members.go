@@ -63,7 +63,7 @@ func projectMemberAdmin(ctx context.Context, tx *sql.Tx, token string, scope Sco
 	return actor, err
 }
 
-// LockProjectAdmin 在项目管理事务中固定租户和项目授权。
+// LockProjectAdmin pins the tenant and project authorization inside the project-management transaction.
 func LockProjectAdmin(ctx context.Context, tx *sql.Tx, token string, scope Scope) (Scope, error) {
 	if _, err := projectMemberAdmin(ctx, tx, token, scope); err != nil {
 		return Scope{}, err

@@ -39,6 +39,16 @@ type RolloutPolicy struct {
 	Rules    []RolloutRule `json:"rules"`
 }
 
+type RolloutVersion struct {
+	PolicyRevision     int64 `json:"policy_revision,string"`
+	CredentialRevision int64 `json:"credential_revision,string"`
+}
+
+type OperationRolloutBinding struct {
+	Destination RolloutVersion `json:"destination"`
+	Source      RolloutVersion `json:"source,omitzero"`
+}
+
 func (s Store) AccountRollout(ctx context.Context, token string, scope identity.Scope, account string) (RolloutPolicy, error) {
 	var policy RolloutPolicy
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {

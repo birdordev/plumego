@@ -26,7 +26,7 @@ function report(message) {
 }
 
 for (const entry of [...featureEntrypoints, ...appFeatureEntrypoints]) {
-  if (!ts.sys.fileExists(resolve(source, 'features', entry))) report(`模块入口不存在：${entry}`)
+  if (!ts.sys.fileExists(resolve(source, 'features', entry))) report(`module entry does not exist: ${entry}`)
 }
 
 for (const file of project.fileNames) {
@@ -38,7 +38,7 @@ for (const file of project.fileNames) {
   for (const { name, line, kind } of moduleReferences(parsed)) {
     const location = `${relative(root, file)}:${line}`
     if (!name) {
-      report(`${location} 模块路径必须为显式的字符串字面量`)
+      report(`${location} module path must be an explicit string literal`)
       continue
     }
 
@@ -47,11 +47,11 @@ for (const file of project.fileNames) {
     const dependency = resolvedModule.resolvedFileName
     const target = sourceArea(source, dependency)
     if (!target) continue
-    if (!canImport(from, target, kind)) report(`${location} 导入 "${name}" 超出模块边界`)
+    if (!canImport(from, target, kind)) report(`${location} import "${name}" crosses a module boundary`)
     if (kind === 'static') dependencies.push(dependency)
   }
 }
 
 const cycle = firstImportCycle(runtimeImports)
-if (cycle) report(`检测到静态运行时循环依赖：${cycle.map((file) => relative(root, file)).join(' -> ')}`)
+if (cycle) report(`detected a static runtime import cycle: ${cycle.map((file) => relative(root, file)).join(' -> ')}`)
 if (violations) process.exitCode = 1

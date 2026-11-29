@@ -56,6 +56,28 @@ func (s Store) Resolve(ctx context.Context, token string, scope identity.Scope, 
 		if op.ProviderRequestID != "" && input.ProviderRequestID != op.ProviderRequestID {
 			return ErrConflict
 		}
+		if op.Action == "delete" {
+			if _, err := authorizeInstanceDeletionReview(ctx, tx, actor, op); err != nil {
+				return err
+			}
+			if input.Decision == "succeeded" {
+				preserved, err := hasDeletionPreservation(ctx, tx, op.ID)
+				if err != nil {
+					return err
+				}
+				if preserved {
+					return ErrConflict
+				}
+			}
+		}
+		if volumeAction(op.Action) {
+			if input.Decision == "succeeded" {
+				return ErrConflict
+			}
+			if _, err := identity.NewStore(tx).AuthorizeAccount(ctx, actor, op.Account, identity.View); err != nil {
+				return err
+			}
+		}
 		if op.ResourceKind == provider.BareMetal || op.Action == retireInstance || op.Action == rollbackSnapshot || op.Action == deleteImage || isNetworkDeletion(op.Action) || isLoadBalancerMutation(op.Action) || isDNSRecordMutation(op.Action) || op.Action == scaleWorkload || op.Action == renameDatabaseInstance || op.Action == recoverDatabaseInstance || op.Action == renameCacheInstance || op.Action == resizeVolume || op.Action == resizeInstance || isBucketSettingMutation(op.Action) || op.Action == releaseVolume {
 			if _, err := identity.NewStore(tx).AuthorizeAccount(ctx, actor, op.Account, identity.View); err != nil {
 				return err

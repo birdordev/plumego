@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/vsphere"
@@ -18,7 +19,11 @@ type VSphereProfile struct {
 	vsphere.Config
 }
 
-func RunVSphere(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper) (err error) {
+func RunVSphere(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper) error {
+	return runVSphere(ctx, db, args, path, transport, nil)
+}
+
+func runVSphere(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper, task *controller.Task) (err error) {
 	var region string
 	if len(args) == 5 {
 		region = args[3]
@@ -44,7 +49,7 @@ func RunVSphere(ctx context.Context, db *sql.DB, args []string, path string, tra
 			err = errors.Join(err, client.Close(cleanup))
 		}
 	}()
-	return runInventoryCommand(ctx, db, args, provider.VSphere, profile.Ref, func(connectCtx context.Context) (inventoryReader, error) {
+	return runInventoryCommand(ctx, db, args, provider.VSphere, profile.Ref, task, func(connectCtx context.Context) (inventoryReader, error) {
 		connect, err := vsphere.Connect(connectCtx, profile.Config, transport)
 		if err != nil {
 			return nil, err

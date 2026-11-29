@@ -200,6 +200,17 @@ func TestAcceptanceChangeTicketIntegration(t *testing.T) {
 		t.Fatalf("CLI cannot read verified evidence: %s %v", &cli, err)
 	}
 	assertStatus(request(http.MethodPost, path, "reviewer", "", "", `{"decision":"approve"}`), http.StatusOK)
+	exec("UPDATE cmp_instance_operations SET status='applying' WHERE operation_id=$1", receipt.Data.ID)
+	cli.Reset()
+	if err := commands.RunGovernanceClient(ctx, []string{"ticket-get", "tenant", "project", receipt.Data.ID}, api.URL, token("admin"),
+		nil, &cli, api.Client().Transport); err != nil {
+		t.Fatal(err)
+	}
+	var ticket operations.ChangeTicket
+	if err := json.Unmarshal(cli.Bytes(), &ticket); err != nil || len(ticket.DispatchApprovals) != 1 ||
+		ticket.DispatchApprovals[0].Stage != "first_dispatch" || ticket.DispatchApprovals[0].SourceRevision != 17 {
+		t.Fatalf("CLI cannot read the exact dispatch approval: %s %v", &cli, err)
+	}
 	res = request(http.MethodGet, project+"/audit?category=change_ticket", "admin", "", "", "")
 	assertStatus(res, http.StatusOK)
 	if strings.Count(res.Body.String(), `"action":"record_receipt"`) != 1 ||

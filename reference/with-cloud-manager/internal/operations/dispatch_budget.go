@@ -21,6 +21,7 @@ func takeDispatchBudget(ctx context.Context, tx *sql.Tx, w work) (retryAt time.T
 	if !publicCloudProvider(w.binding.Provider) || w.Action == scaleWorkload {
 		return time.Time{}, true, nil
 	}
+	// The negative-infinity initial value for new rules is only used in database comparison; approved dispatch carries no retry time.
 	var blocked sql.NullTime
 	err = tx.QueryRowContext(ctx, `WITH matched AS MATERIALIZED (
 		SELECT tenant_id,account_id,region,action,next_at FROM cmp_operation_dispatch_budgets
@@ -36,7 +37,7 @@ func takeDispatchBudget(ctx context.Context, tx *sql.Tx, w work) (retryAt time.T
 		WHERE b.provider=$1 AND (b.tenant_id,b.account_id,b.region,b.action)=(m.tenant_id,m.account_id,m.region,m.action)
 		  AND d.retry_at<=d.now
 	)
-	SELECT COALESCE(retry_at<=now,true),retry_at FROM decision`,
+	SELECT COALESCE(retry_at<=now,true),CASE WHEN retry_at>now THEN retry_at END FROM decision`,
 		w.binding.Provider, w.actor.Tenant, w.Account, w.Region, w.Action).Scan(&allowed, &blocked)
 	if err != nil {
 		return time.Time{}, false, err

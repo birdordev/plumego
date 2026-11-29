@@ -6,7 +6,7 @@ import { firstImportCycle } from './import-cycles.mjs'
 import { canImport, sourceArea } from './import-policy.mjs'
 import { moduleReferences } from './module-references.mjs'
 
-test('区分静态运行时导入、类型引用和延迟加载', () => {
+test('distinguishes static runtime imports, type references, and lazy loading', () => {
   const source = ts.createSourceFile('example.tsx', [
     "import { Component, type Props } from './component'",
     "import { type Model } from './model'",
@@ -30,7 +30,7 @@ test('区分静态运行时导入、类型引用和延迟加载', () => {
   ])
 })
 
-test('识别无法逐条验证的动态路径', () => {
+test('recognizes dynamic paths that cannot be validated line by line', () => {
   const source = ts.createSourceFile('example.ts', [
     "const load = (name: string) => import('./pages/' + name)",
     "const modules = import.meta.glob('./pages/*.tsx')",
@@ -42,7 +42,7 @@ test('识别无法逐条验证的动态路径', () => {
   ])
 })
 
-test('多处复用模块不会当作循环，真实循环按导入顺序定位', () => {
+test('shared reuse is not a cycle; a real cycle is located in import order', () => {
   const graph = new Map([
     ['main', ['page', 'api']],
     ['page', ['api']],
@@ -58,7 +58,7 @@ const sourceRoot = resolve('src')
 const area = (path) => sourceArea(sourceRoot, resolve(sourceRoot, path))
 const allowed = (from, to, kind = 'static') => canImport(area(from), area(to), kind)
 
-test('应用层可装配业务，共用层无法反向导入', () => {
+test('the app layer may assemble business features; shared layers cannot import upward', () => {
   assert.equal(allowed('main.tsx', 'app/App.tsx'), true)
   assert.equal(allowed('main.tsx', 'features/assets/inventory/AssetsPage.tsx'), false)
   assert.equal(allowed('app/App.tsx', 'features/session/login/LoginPage.tsx'), true)
@@ -69,7 +69,7 @@ test('应用层可装配业务，共用层无法反向导入', () => {
   assert.equal(area('../src-legacy/main.tsx'), undefined)
 })
 
-test('路由延迟加载页面或列表，工作区通过登记的入口装配', () => {
+test('routes lazy-load pages or lists; the workspace wires itself through registered entrypoints', () => {
   const route = 'app/routes/resources.ts'
   assert.equal(allowed(route, 'features/assets/inventory/AssetsPage.tsx', 'dynamic'), true)
   assert.equal(allowed(route, 'features/assets/inventory/AssetsPage.tsx'), false)
@@ -86,7 +86,7 @@ test('路由延迟加载页面或列表，工作区通过登记的入口装配',
   assert.equal(allowed(workspace, 'features/batches/receipt/api.ts', 'dynamic'), false)
 })
 
-test('业务域内可以共用实现，跨业务域只能导入已登记的入口', () => {
+test('business domains may share implementations; cross-domain imports only reach registered entrypoints', () => {
   const assets = 'features/assets/inventory/AssetsPage.tsx'
   assert.equal(allowed(assets, 'features/assets/instances/row-actions.ts'), true)
   assert.equal(allowed(assets, 'features/operations/forms/OperationForm.tsx'), true)

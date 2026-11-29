@@ -10,7 +10,7 @@ func alibabaInventoryNotice(event noticeObject, region, owner string) (string, e
 	if event.text("aliyunaccountid") != owner || !event.matchesIfPresent("aliyunoriginalaccountid", owner) {
 		return "", ErrForeignInventoryNotice
 	}
-	// 投递地域可能与资源地域不同。盘点范围使用事件主题中的资源地域。
+	// The delivery region may differ from the resource region; the inventory scope uses the resource region from the event topic.
 	subject := strings.Replace(event.text("subject"), "acs:ecs:", "acs.ecs:", 1)
 	parts := strings.SplitN(subject, ":", 4)
 	if len(parts) != 4 || parts[0] != "acs.ecs" || parts[3] == "" {

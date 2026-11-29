@@ -43,11 +43,12 @@ type operationReleaseReport struct {
 }
 
 type operationReleaseResult struct {
-	Case               operationReleaseCase `json:"case"`
-	Operation          string               `json:"operation_id"`
-	ProviderAPIVersion string               `json:"provider_api_version"`
-	Issues             []string             `json:"issues"`
-	Passed             bool                 `json:"passed"`
+	Case               operationReleaseCase                `json:"case"`
+	Operation          string                              `json:"operation_id"`
+	ProviderAPIVersion string                              `json:"provider_api_version"`
+	Issues             []string                            `json:"issues"`
+	Passed             bool                                `json:"passed"`
+	RolloutBinding     *operations.OperationRolloutBinding `json:"rollout_binding,omitempty"`
 }
 
 func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, token string,
@@ -116,14 +117,15 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		report.Passed = report.Capacity.Passed
 	}
 	providerScopes := make(map[[4]string]bool)
-	verifiedRollout := make(map[[4]string]bool)
-	verifiedCopies := make(map[releaseCopyPair]bool)
+	verifiedRollout := make(map[[4]string][]operations.RolloutVersion)
+	verifiedCopies := make(map[releaseCopyPair][]operations.OperationRolloutBinding)
 	for _, c := range policy.Cases {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		entry := records[c.Name]
 		issues := operationArtifactIssues(entry, archive)
+		var binding *operations.OperationRolloutBinding
 		if len(issues) == 0 {
 			ok, checked := providerScopes[c.scope()]
 			if !checked {
@@ -132,18 +134,28 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 			}
 			if !ok {
 				issues = append(issues, "provider_scope_unverified")
-			} else if issue := releaseOperationIssue(ctx, project, policy, c, entry, token, transport); issue != "" {
-				issues = append(issues, issue)
+			} else {
+				var issue string
+				binding, issue = releaseOperationIssue(ctx, project, policy, c, entry, token, transport)
+				if issue != "" {
+					issues = append(issues, issue)
+				}
 			}
 		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
-			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0})
+			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: binding})
 		report.Passed = report.Passed && len(issues) == 0
 		if policy.RequireRolloutCoverage && c.ExpectedStatus == "succeeded" && len(issues) == 0 {
+			bound := operations.OperationRolloutBinding{}
+			if binding != nil {
+				bound = *binding
+			}
 			if c.SourceAccount != "" {
-				verifiedCopies[releaseCopyPair{c.Provider, c.SourceAccount, c.SourceRegion, c.Account, c.Region}] = true
+				pair := releaseCopyPair{c.Provider, c.SourceAccount, c.SourceRegion, c.Account, c.Region}
+				verifiedCopies[pair] = append(verifiedCopies[pair], bound)
 			} else {
-				verifiedRollout[c.scope()] = true
+				scope := c.scope()
+				verifiedRollout[scope] = append(verifiedRollout[scope], bound.Destination)
 			}
 		}
 	}
@@ -203,24 +215,28 @@ func releaseScopeObserved(ctx context.Context, project *url.URL, policy operatio
 }
 
 func releaseOperationIssue(ctx context.Context, project *url.URL, policy operationReleasePolicy, c operationReleaseCase,
-	entry operationEvidenceRecord, token string, transport http.RoundTripper) string {
+	entry operationEvidenceRecord, token string, transport http.RoundTripper) (*operations.OperationRolloutBinding, string) {
 	target := project.JoinPath("operations", url.PathEscape(entry.Operation))
 	var op operations.Operation
 	if !readReleaseAPI(ctx, target, token, transport, &op) {
-		return "operation_unverified"
+		return nil, "operation_unverified"
 	}
 	if op.ID != entry.Operation || op.Account != c.Account || op.Region != c.Region || op.Action != c.Action ||
 		op.Status != c.ExpectedStatus || op.AssetID != entry.AssetID || op.ProviderRequestID != entry.ProviderRequestID ||
 		op.CreatedAt.Before(policy.From) || !op.CreatedAt.Before(policy.Until) || op.UpdatedAt == nil ||
 		op.UpdatedAt.Before(op.CreatedAt) || op.UpdatedAt.After(policy.Until) {
-		return "operation_mismatch"
+		return nil, "operation_mismatch"
 	}
 	if c.SourceAccount != "" && (op.ImageCopyIntent == nil || op.ImageCopyIntent.Account != c.SourceAccount ||
 		op.ImageCopyIntent.Region != c.SourceRegion || op.ImageCopyIntent.DestinationAccount != c.Account ||
 		op.ImageCopyIntent.DestinationRegion != c.Region) {
-		return "rollout_source_unverified"
+		return nil, "rollout_source_unverified"
 	}
-	return releaseOperationEventsIssue(ctx, target.JoinPath("events"), policy, c, op, token, transport)
+	issue := releaseOperationEventsIssue(ctx, target.JoinPath("events"), policy, c, op, token, transport)
+	if issue != "" || !policy.RequireRolloutCoverage {
+		return nil, issue
+	}
+	return op.RolloutBinding, ""
 }
 
 func releaseOperationEventsIssue(ctx context.Context, target *url.URL, policy operationReleasePolicy, c operationReleaseCase,
@@ -252,7 +268,13 @@ func releaseOperationEventsIssue(ctx context.Context, target *url.URL, policy op
 			if last.Status != op.Status || last.RecordedAt.Before(*op.UpdatedAt) {
 				return unverified
 			}
-			return releaseWorkerRevisionIssue(policy, c, op, dispatches, dispatchRevision)
+			if issue := releaseWorkerRevisionIssue(policy, c, op, dispatches, dispatchRevision); issue != "" {
+				return issue
+			}
+			if policy.RequireRolloutCoverage && c.ExpectedStatus == "succeeded" && op.RolloutBinding != nil && dispatches != 1 {
+				return "rollout_dispatch_unverified"
+			}
+			return ""
 		}
 	}
 	return unverified

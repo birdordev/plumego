@@ -12,4 +12,10 @@ export const changeTicketSchema = z.object({
     valid_until: time.optional(),
     recorded_at: time,
   }).optional(),
+  dispatch_approvals: z.array(z.object({
+    stage: z.enum(['first_dispatch', 'launch_replay']),
+    source_revision: revision,
+    authorized_at: time,
+    valid_until: time,
+  })).max(2).optional(),
 })

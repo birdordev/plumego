@@ -82,13 +82,15 @@ func TestAcceptanceLatencyCohortIndexUnderHistoryGrowth(t *testing.T) {
 	if _, err := tx.ExecContext(ctx, "SET LOCAL plan_cache_mode=force_generic_plan"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.ExecContext(ctx, `PREPARE cmp_latency_fixture (text,text,timestamptz,timestamptz,text,text,text,int,text,bool,text) AS `+
+	if _, err := tx.ExecContext(ctx, `PREPARE cmp_latency_fixture (text,text,timestamptz,timestamptz,text,text,text,int,text,bool,text,text,text,text,text) AS `+
 		latencyQuery(filter)); err != nil {
 		t.Fatal(err)
 	}
 	var plan string
 	err = tx.QueryRowContext(ctx, `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE cmp_latency_fixture
-		('tenant','project','2026-11-10T00:00:00Z','2026-11-15T00:00:00Z','cold','ap-test','start',10001,'cmp.instance.v1',true,'cmp.instance.power-correction.v1')`).Scan(&plan)
+		('tenant','project','2026-11-10T00:00:00Z','2026-11-15T00:00:00Z','cold','ap-test','start',10001,
+		 'cmp.instance.v1',true,'cmp.instance.power-correction.v1','cmp.instance.deletion-observation.v1','cmp.instance.volume-observation.v1',
+		 'cmp.instance.alibaba-deletion-observation.v1','cmp.instance.tencent-retirement-observation.v1')`).Scan(&plan)
 	if err != nil {
 		t.Fatal(err)
 	}

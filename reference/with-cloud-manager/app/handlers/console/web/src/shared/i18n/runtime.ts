@@ -1,9 +1,10 @@
-import { bootResources, catalogLoaders, defaultLocale, supportedLocales } from 'virtual:console-locales'
+import { defaultLocale, locales } from 'virtual:console-locales'
 import { resolveLocale } from './match-locale.mjs'
+import { renderMessage } from './message-template.mjs'
 
 const storageKey = 'cloud-manager.console.locale'
 export const localeQueryKey = 'lang'
-export { supportedLocales as consoleLocales }
+export const consoleLanguages = locales.map(({ id, startup }) => ({ id, label: startup['console.languageName'] }))
 
 function storedLocale() {
   try {
@@ -14,27 +15,22 @@ function storedLocale() {
 }
 
 const requestedLocale = new URLSearchParams(window.location.search).get(localeQueryKey)
-export const consoleLocale = resolveLocale(
-  [requestedLocale, storedLocale(), ...navigator.languages],
-  supportedLocales,
-  defaultLocale,
-)
+const localeIDs = locales.map(({ id }) => id)
+export const consoleLocale = resolveLocale([requestedLocale, storedLocale(), ...navigator.languages, navigator.language],
+  localeIDs, defaultLocale)
 
-let catalog = bootResources[consoleLocale]
+const selected = locales.find(({ id }) => id === consoleLocale)!
+let catalog = selected.startup
 
 export async function loadConsoleLocale() {
   document.documentElement.lang = consoleLocale
   document.title = translate('console.title')
-  const localized = await catalogLoaders[consoleLocale]()
-  catalog = { ...localized, ...catalog }
-}
-
-export function localeLabel(locale: string) {
-  return bootResources[locale]['console.languageName']
+  const localized = await selected.load()
+  catalog = { ...localized, ...selected.startup }
 }
 
 export function chooseConsoleLocale(locale: string) {
-  if (!supportedLocales.includes(locale) || locale === consoleLocale) return
+  if (!localeIDs.includes(locale) || locale === consoleLocale) return
   const target = new URL(window.location.href)
   try {
     window.localStorage.setItem(storageKey, locale)
@@ -51,6 +47,5 @@ export function chooseConsoleLocale(locale: string) {
 
 export function translate(key: string, ...values: unknown[]): string {
   const value = Object.hasOwn(catalog, key) ? catalog[key] : key
-  return value.replace(/\{\{(\d+)}}/g, (match, index: string) =>
-    Number(index) < values.length ? String(values[Number(index)]) : match)
+  return renderMessage(value, values)
 }

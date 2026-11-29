@@ -1,8 +1,8 @@
-import { chooseConsoleLocale, consoleLocale, consoleLocales, localeLabel, translate } from './runtime'
+import { chooseConsoleLocale, consoleLanguages, consoleLocale, translate } from './runtime'
 
 export function LanguageSelect() {
   return <select className="language-select" aria-label={translate('console.language')}
     value={consoleLocale} onChange={(event) => chooseConsoleLocale(event.target.value)}>
-    {consoleLocales.map((locale) => <option value={locale} key={locale} lang={locale}>{localeLabel(locale)}</option>)}
+    {consoleLanguages.map(({ id, label }) => <option value={id} key={id} lang={id}>{label}</option>)}
   </select>
 }

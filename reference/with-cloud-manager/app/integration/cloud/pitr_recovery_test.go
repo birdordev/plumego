@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,11 +15,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/birdordev/plumego/x/messaging/mq"
+	mqstore "github.com/birdordev/plumego/x/messaging/mq/store"
+
 	cloudmanager "with-cloud-manager/app"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/publiccloud"
@@ -64,10 +69,24 @@ func TestAcceptanceCloudManagerPointInTimeRecovery(t *testing.T) {
 	if os.Getenv("CLOUD_MANAGER_TEST_PITR") != "1" {
 		t.Skip("set CLOUD_MANAGER_TEST_PITR=1 to run the physical PostgreSQL recovery drill")
 	}
+	for _, target := range priorityRolloutTargets() {
+		t.Run(target.provider, func(t *testing.T) {
+			t.Parallel()
+			exercisePointInTimeRecovery(t, target)
+		})
+	}
+}
+
+func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
+	t.Helper()
 	primary, backup, archive := newPITRClusters(t)
 	source := primary.start(t)
-	fixture := seedPITRPower(t, source)
-	receiver := startPITREventReceiver(t, filepath.Dir(primary.data))
+	if err := cloudmanager.MigrateCloudManager(t.Context(), source); err != nil {
+		t.Fatal(err)
+	}
+	fixture := target.fixture()
+	seedPowerDrillData(t, source, fixture, target.parked)
+	receiver := startPITREventReceiver(t, filepath.Dir(primary.data), target)
 	if err := delivery.NewStore(source).Register(t.Context(), receiver.destination); err != nil {
 		t.Fatal(err)
 	}
@@ -84,10 +103,12 @@ func TestAcceptanceCloudManagerPointInTimeRecovery(t *testing.T) {
 	}
 	cloud := cloudFixtureTransport{endpoint, server.Client().Transport}
 	applied, acknowledge := make(chan struct{}), make(chan struct{})
+	signalApplied := sync.OnceFunc(func() { close(applied) })
 	sourceTransport := pitrPowerTransport(func(req *http.Request) (*http.Response, error) {
+		writes := fixture.writes.Load()
 		response, err := cloud.RoundTrip(req)
-		if req.Header.Get("X-TC-Action") == "StopInstances" && fixture.writes.Load() == 2 {
-			close(applied)
+		if writes == 1 && fixture.writes.Load() == 2 {
+			signalApplied()
 			select {
 			case <-acknowledge:
 			case <-req.Context().Done():
@@ -109,17 +130,16 @@ func TestAcceptanceCloudManagerPointInTimeRecovery(t *testing.T) {
 		t.Fatal("pre-target startup was not confirmed by the provider fixture")
 	}
 	pending := submitPITRPower(t, sourceAPI, fixture, "stop", "in-flight")
-	select {
-	case <-applied:
-	case <-time.After(8 * time.Second):
-		t.Fatal("provider fixture did not apply the in-flight stop")
-	}
+	waitLossStage(t, applied, "in-flight provider stop before the recovery point", 8*time.Second)
 	assertPITREvidence(t, source, pending.ID, "applying", "leased", false)
-	parked := submitFixturePower(t, sourceAPI, fixture.provider, fixture.region, pitrParkedInstance,
+	oldOwner, oldLeaseUntil := readWorkerLossLease(t, source, pending.ID)
+	parked := submitFixturePower(t, sourceAPI, fixture.provider, fixture.region, target.parked,
 		pitrServiceToken, "start", "parked-before-point", http.StatusAccepted)
 	pitrExec(t, source, "UPDATE cmp_operation_tasks SET available_at=clock_timestamp()+interval '1 hour' WHERE id=$1", parked.ID)
 	var markerFile string
-	if err := source.QueryRowContext(t.Context(), "SELECT pg_walfile_name(pg_create_restore_point($1))", pitrRestorePoint).Scan(&markerFile); err != nil {
+	var restorePointAt time.Time
+	if err := source.QueryRowContext(t.Context(), "SELECT pg_walfile_name(pg_create_restore_point($1)),clock_timestamp()", pitrRestorePoint).
+		Scan(&markerFile, &restorePointAt); err != nil {
 		t.Fatal(err)
 	}
 	close(acknowledge)
@@ -141,18 +161,38 @@ func TestAcceptanceCloudManagerPointInTimeRecovery(t *testing.T) {
 		{OperationID: pending.ID, Status: "succeeded"},
 	}
 	archivePITRTail(t, source, markerFile, archive)
+	staleConnection, err := source.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := staleConnection.Close(); err != nil && !errors.Is(err, sql.ErrConnDone) {
+			t.Error(err)
+		}
+	}()
+	disruptedAt := time.Now().UTC()
 	pitrCommand(t, "pg_ctl", "-D", primary.data, "-m", "fast", "-w", "stop")
+	assertCloudPrimaryStopped(t, primary)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	_, staleWrite := staleConnection.ExecContext(ctx, `UPDATE cmp_cloud_accounts SET mode='read_only' WHERE account_id=$1`, target.provider)
+	cancel()
+	if staleWrite == nil {
+		t.Fatal("stopped PITR source still accepted writes")
+	}
+	fencedAt := time.Now().UTC()
 
-	started := time.Now()
 	restored := backup.startRestore(t, archive)
 	restoredAPI := pitrAPI(t, restored)
-	t.Logf("physical restore to ready took %s", time.Since(started).Round(time.Millisecond))
+	readyAt := time.Now().UTC()
 	if got := assertPITREvidence(t, restored, prior.ID, "succeeded", "done", true); got != priorDelivery {
 		t.Fatal("pre-target delivery identity changed after recovery")
 	}
 	assertPITREvidence(t, restored, pending.ID, "applying", "leased", false)
+	if owner, leaseUntil := readWorkerLossLease(t, restored, pending.ID); owner != oldOwner || !leaseUntil.Equal(oldLeaseUntil) {
+		t.Fatal("the physical restore changed the in-flight lease")
+	}
 	assertPITREvidence(t, restored, parked.ID, "queued", "queued", false)
-	assertPITRProjection(t, restored, fixture.instance, "RUNNING")
+	assertPITRProjection(t, restored, fixture, "running")
 	var missing bool
 	if err := restored.QueryRowContext(t.Context(), `SELECT NOT EXISTS (SELECT 1 FROM cmp_instance_operations WHERE operation_id=$1)
 		AND NOT EXISTS (SELECT 1 FROM cmp_operation_tasks WHERE id=$1)
@@ -165,15 +205,15 @@ func TestAcceptanceCloudManagerPointInTimeRecovery(t *testing.T) {
 	if got := submitPITRPower(t, restoredAPI, fixture, "stop", "in-flight"); got.ID != pending.ID || got.Status != "applying" {
 		t.Fatalf("in-flight key changed after recovery: %+v", got)
 	}
-	reconcile := func() delivery.Reconciliation {
+	reconcile := func(manifest delivery.ReceiptManifest) delivery.Reconciliation {
 		t.Helper()
-		report, err := delivery.NewStore(restored).ReconcileTerminalReceipts(t.Context(), receiver.destination, receipts)
+		report, err := delivery.NewStore(restored).ReconcileTerminalReceipts(t.Context(), receiver.destination, manifest)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return report
 	}
-	if report := reconcile(); report.Clean || report.Counts["matched"] != 1 || report.Counts["source_unsettled"] != 1 ||
+	if report := reconcile(receipts); report.Clean || report.Counts["matched"] != 1 || report.Counts["source_unsettled"] != 1 ||
 		len(report.ExpectedEffects) != 2 || report.ExpectedEffects[0].State != "verified" || report.ExpectedEffects[1].State != "receipt_unverified" {
 		t.Fatalf("unexpected reconciliation before cloud readback: %+v", report)
 	}
@@ -183,8 +223,33 @@ func TestAcceptanceCloudManagerPointInTimeRecovery(t *testing.T) {
 	pitrExec(t, restored, "UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1 AND status='leased'", pending.ID)
 	pitrExec(t, restored, "UPDATE cmp_operation_tasks SET available_at=clock_timestamp()-interval '1 hour' WHERE id=$1", parked.ID)
 	readsBefore := fixture.reads.Load()
-	restoreWorker := startPITRWorker(t, restored, path, "observe-only", cloud)
+	observed, releaseObservation := make(chan struct{}), make(chan struct{})
+	signalObservation := sync.OnceFunc(func() { close(observed) })
+	observationTransport := pitrPowerTransport(func(req *http.Request) (*http.Response, error) {
+		response, err := cloud.RoundTrip(req)
+		if fixture.reads.Load() > readsBefore {
+			signalObservation()
+			select {
+			case <-releaseObservation:
+			case <-req.Context().Done():
+			}
+		}
+		return response, err
+	})
+	restoreWorker := startPITRWorker(t, restored, path, "observe-only", observationTransport)
+	waitLossStage(t, observed, "read-only observation after PITR", 8*time.Second)
+	takeoverAt := time.Now().UTC()
+	if owner := failoverLeaseOwner(t, restored, pending.ID); owner == oldOwner {
+		t.Fatal("PITR worker reused the source lease")
+	}
+	cfg := mqstore.DefaultSQLConfig()
+	cfg.Table = "cmp_operation_tasks"
+	if err := mqstore.NewSQL(restored, cfg).Ack(t.Context(), pending.ID, oldOwner, takeoverAt); !errors.Is(err, mq.ErrLeaseLost) {
+		t.Fatalf("the old lease could acknowledge the recovered operation: %v", err)
+	}
+	close(releaseObservation)
 	waitPITRDone(t, restored, pending.ID)
+	settledAt := time.Now().UTC()
 	restoreWorker()
 	if got := assertPITREvidence(t, restored, pending.ID, "succeeded", "done", true); got == pendingDelivery {
 		t.Fatal("recovery fixture did not regenerate the terminal delivery")
@@ -195,16 +260,29 @@ func TestAcceptanceCloudManagerPointInTimeRecovery(t *testing.T) {
 		Scan(&attempts); err != nil || attempts != 0 {
 		t.Fatalf("undispatched task consumed attempts: %d, %v", attempts, err)
 	}
-	assertPITRProjection(t, restored, fixture.instance, "STOPPED")
+	assertPITRProjection(t, restored, fixture, "stopped")
 	if fixture.writes.Load() != 2 || fixture.reads.Load() <= readsBefore || fixture.running.Load() {
 		t.Fatal("restored operation failed to observe the original effect without resending")
 	}
-	if report := reconcile(); !report.Clean || report.Counts["matched"] != 1 || report.Counts["regenerated"] != 1 ||
+	if report := reconcile(receipts); !report.Clean || report.Counts["matched"] != 1 || report.Counts["regenerated"] != 1 ||
 		len(report.ExpectedEffects) != 2 || report.ExpectedEffects[0].State != "verified" || report.ExpectedEffects[1].State != "verified" {
 		t.Fatalf("unexpected reconciliation before resuming delivery: %+v", report)
 	}
+	withLaterAdmission := receipts
+	withLaterAdmission.ExpectedEffects = append(append([]delivery.ExpectedTerminalEffect(nil), receipts.ExpectedEffects...),
+		delivery.ExpectedTerminalEffect{OperationID: later.ID, Status: "succeeded"})
+	if report := reconcile(withLaterAdmission); report.Clean || len(report.ExpectedEffects) != 3 ||
+		report.ExpectedEffects[2].OperationID != later.ID || report.ExpectedEffects[2].State != "receipt_missing" {
+		t.Fatalf("reconciliation accepted the missing post-point admission: %+v", report)
+	}
 	receiver.publish(t, restored)
 	receiver.assertEffects(t, prior.ID, pending.ID, 2)
+	logPITRRecovery(t, pitrRecoveryEvidence{
+		Provider: target.provider, Region: target.region, RestorePointAt: restorePointAt.UTC(),
+		DisruptedAt: disruptedAt, FencedAt: fencedAt, ReadyAt: readyAt, TakeoverAt: takeoverAt, SettledAt: settledAt,
+		ReconciledAt: time.Now().UTC(), ConfirmedOperation: prior.ID, RecoveredOperation: pending.ID,
+		MissingPostPointAdmission: later.ID, OriginalLeaseUntil: oldLeaseUntil.UTC(), ProviderWrites: fixture.writes.Load(),
+	})
 }
 
 type pitrPowerTransport func(*http.Request) (*http.Response, error)
@@ -348,11 +426,11 @@ func assertPITREvidence(t *testing.T, db *sql.DB, id, operationState, taskState 
 	return delivery.String
 }
 
-func assertPITRProjection(t *testing.T, db *sql.DB, instance, status string) {
+func assertPITRProjection(t *testing.T, db *sql.DB, fixture *powerFixture, status string) {
 	t.Helper()
 	var projected string
-	err := db.QueryRowContext(t.Context(), "SELECT status FROM cmp_inventory_objects WHERE external_id=$1", instance).Scan(&projected)
-	if err != nil || projected != status {
+	err := db.QueryRowContext(t.Context(), "SELECT status FROM cmp_inventory_objects WHERE external_id=$1", fixture.instance).Scan(&projected)
+	if err != nil || inventory.InstancePowerState(fixture.provider, projected) != status {
 		t.Fatalf("inventory status %q, want %q: %v", projected, status, err)
 	}
 }

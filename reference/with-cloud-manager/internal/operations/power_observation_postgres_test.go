@@ -48,7 +48,8 @@ func TestAcceptancePowerObservationAuthority(t *testing.T) {
 		INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
 		VALUES ('tenant','account','us-east-1','instance',1,now());
 		INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
-		SELECT scope_id,id,id,'stopped',1 FROM cmp_inventory_scopes CROSS JOIN (VALUES ('start'),('reboot'),('rotated')) AS f(id);`)
+		SELECT scope_id,id,id,'stopped',1 FROM cmp_inventory_scopes CROSS JOIN
+			(VALUES ('start'),('reboot'),('rotated'),('direct-success'),('direct-failure')) AS f(id);`)
 	const operator = "fixture-power-recovery-requester-token"
 	const reviewer = "fixture-power-recovery-reviewer-token"
 	const alternate = "fixture-power-recovery-alternate-token"
@@ -83,21 +84,42 @@ func TestAcceptancePowerObservationAuthority(t *testing.T) {
 			t.Fatal(err)
 		}
 		step(store)
-		exec("UPDATE cmp_operation_tasks SET status='dead' WHERE id=$1", op.ID)
 		return op
 	}
-	start, reboot, rotated := dispatch("start", "start"), dispatch("reboot", "reboot"), dispatch("rotated", "start")
-	changeFixtureWriteMode(t, db, scope, "account", "disable-write")
-	exec("UPDATE cmp_memberships SET active=false,revision=revision+1 WHERE principal_id='operator'")
-	readsUseFrozenAccount = true
-	observer := store.WithObservationOnly()
-	status := func(id, want, reason string) {
+	status := func(id, want, reason string) Operation {
 		t.Helper()
 		op, err := store.Get(ctx, alternate, scope, id)
 		if err != nil || op.Status != want || op.OutcomeReason != reason {
 			t.Fatalf("operation=%+v want status=%s reason=%s, %v", op, want, reason, err)
 		}
+		return op
 	}
+	for _, test := range []struct {
+		asset  string
+		result provider.ActionResult
+	}{
+		{"direct-success", provider.ActionSucceeded},
+		{"direct-failure", provider.ActionFailed},
+	} {
+		operation := dispatch(test.asset, "reboot")
+		client.result = test.result
+		client.beforeResult = func() {
+			exec("UPDATE cmp_memberships SET active=false,revision=revision+1 WHERE principal_id='operator'")
+		}
+		exec("UPDATE cmp_operation_tasks SET available_at=clock_timestamp() WHERE id=$1", operation.ID)
+		step(store)
+		if op := status(operation.ID, "needs_review", "observation_unavailable"); op.ProviderRequestID != "fixture-cloud-request" {
+			t.Fatalf("rejected observation lost the original provider receipt: %+v", op)
+		}
+		exec("UPDATE cmp_memberships SET active=true,revision=revision+1 WHERE principal_id='operator'")
+	}
+	client.result, client.beforeResult = provider.ActionSucceeded, nil
+	start, reboot, rotated := dispatch("start", "start"), dispatch("reboot", "reboot"), dispatch("rotated", "start")
+	exec("UPDATE cmp_operation_tasks SET status='dead' WHERE id IN ($1,$2,$3)", start.ID, reboot.ID, rotated.ID)
+	changeFixtureWriteMode(t, db, scope, "account", "disable-write")
+	exec("UPDATE cmp_memberships SET active=false,revision=revision+1 WHERE principal_id='operator'")
+	readsUseFrozenAccount = true
+	observer := store.WithObservationOnly()
 	approve := func(token, id, evidence string, repair bool) {
 		t.Helper()
 		op, err := store.RetryCreationObservation(ctx, token, scope, id, ObservationRetry{EvidenceRef: evidence, RepairQueue: repair})
@@ -127,7 +149,7 @@ func TestAcceptancePowerObservationAuthority(t *testing.T) {
 	approve(alternate, reboot.ID, "case/second-review", false)
 	step(observer)
 	status(reboot.ID, "succeeded", "provider_reboot_confirmed")
-	if client.sends != 3 || client.observations != 1 || client.checked != 2 {
+	if client.sends != 5 || client.observations != 1 || client.checked != 4 {
 		t.Fatalf("unexpected dispatch or observation counts: %d/%d/%d", client.sends, client.observations, client.checked)
 	}
 	account := identity.NewAccountAdmin(db)

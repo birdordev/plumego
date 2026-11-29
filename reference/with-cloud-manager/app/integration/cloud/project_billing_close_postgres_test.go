@@ -20,7 +20,7 @@ import (
 )
 
 func TestAcceptanceProjectBillingClose(t *testing.T) {
-	db, _ := setupBillingSummary(t)
+	db, api := setupBillingSummary(t)
 	seedBillingSummary(t, db)
 	store := billing.NewStore(db)
 	manifest := billing.ProjectCloseManifest{Version: 1, Tenant: "tenant", Project: "finance", Period: "2026-11", Source: billing.Native}
@@ -55,6 +55,7 @@ func TestAcceptanceProjectBillingClose(t *testing.T) {
 		result.Accounts[3].CurrentReport.Revision != "9007199254740993" {
 		t.Fatalf("zero invoice or exact version was lost: %+v", result.Accounts)
 	}
+	checkProjectCloseHTTP(t, db, api, manifest)
 
 	wrong := manifest
 	wrong.Accounts = slices.Clone(manifest.Accounts)

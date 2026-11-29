@@ -115,7 +115,7 @@ func submitInventoryEvent(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 		WHERE (tenant_id,account_id,region,kind,target_id)=($1,$2,$3,$4,'') AND enabled
 		FOR UPDATE`, actor.Tenant, account, event.Region, event.Kind).Scan(&scheduleID)
 	if errors.Is(err, sql.ErrNoRows) {
-		// 计划在等待锁期间可能停用。已成功提交的事件仍应返回原回执。
+		// The plan may be deactivated while waiting for the lock; an event that already committed still returns its original receipt.
 		if receipt, err := priorInventoryEvent(ctx, tx, actor, account, event); !errors.Is(err, sql.ErrNoRows) {
 			return receipt, err
 		}

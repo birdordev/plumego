@@ -192,6 +192,16 @@ type InstanceDeletionPreparer interface {
 	PrepareInstanceDeletion(context.Context, Scope, string) (func(context.Context) (string, error), error)
 }
 
+type PreservedDeletionDisks struct {
+	Zone string   `json:"zone"`
+	IDs  []string `json:"ids"`
+}
+
+type InstanceDeletionPreserver interface {
+	PreparePreservingDeletion(context.Context, Scope, string) (PreservedDeletionDisks, func(context.Context) (string, error), error)
+	ObservePreservingDeletion(ctx context.Context, scope Scope, id, receipt string, plan PreservedDeletionDisks) (ActionResult, error)
+}
+
 type InstanceSpec struct {
 	Name          string `json:"name"`
 	ImageID       string `json:"image_id"`

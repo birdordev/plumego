@@ -163,7 +163,7 @@ func TestAcceptanceCloudManagerDatabaseFailover(t *testing.T) {
 	close(releaseResponse)
 	stopOldWorker()
 	assertPITREvidence(t, writer, inflight.ID, "succeeded", "done", true)
-	assertPITRProjection(t, writer, cloud.instance, "STOPPED")
+	assertPITRProjection(t, writer, cloud, "stopped")
 	if cloud.writes.Load() != 2 || cloud.running.Load() {
 		t.Fatal("database failover repeated or lost a provider effect")
 	}

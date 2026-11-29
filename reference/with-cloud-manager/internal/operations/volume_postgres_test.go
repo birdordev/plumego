@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/birdordev/plumego/x/messaging/mq"
+
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
@@ -19,6 +21,7 @@ type fixtureVolumeOperator struct {
 	change        provider.VolumeChange
 	writtenError  error
 	reached       bool
+	beforeRead    func()
 }
 
 func (f *fixtureVolumeOperator) ApplyVolume(_ context.Context, _ provider.Scope, change provider.VolumeChange) (string, error) {
@@ -29,12 +32,16 @@ func (f *fixtureVolumeOperator) ApplyVolume(_ context.Context, _ provider.Scope,
 
 func (f *fixtureVolumeOperator) ObserveVolume(_ context.Context, _ provider.Scope, _ provider.VolumeChange) (bool, error) {
 	f.reads++
+	if f.beforeRead != nil {
+		f.beforeRead()
+	}
 	return f.reached, nil
 }
 
 func TestAcceptanceTransactionalVolumeOperations(t *testing.T) {
 	db, ctx := dbtest.Open(t), t.Context()
-	if err := errors.Join(identity.Migrate(ctx, db), identity.MigrateServiceTokens(ctx, db), inventory.Migrate(ctx, db), Migrate(ctx, db)); err != nil {
+	if err := errors.Join(identity.Migrate(ctx, db), identity.MigrateServiceTokens(ctx, db),
+		identity.MigrateAccounts(ctx, db), identity.MigrateAccountWriteMode(ctx, db), inventory.Migrate(ctx, db), Migrate(ctx, db)); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(query string, values ...any) {
@@ -46,9 +53,11 @@ func TestAcceptanceTransactionalVolumeOperations(t *testing.T) {
 	exec(`INSERT INTO cmp_tenants VALUES ('tenant');
 		INSERT INTO cmp_projects VALUES ('tenant','project'),('tenant','other');
 		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject) VALUES
-		('tenant','operator','service','fixture','operator'),('tenant','reviewer','service','fixture','reviewer');
+		('tenant','operator','service','fixture','operator'),('tenant','reviewer','service','fixture','reviewer'),
+		('tenant','administrator','service','fixture','administrator');
 		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role) VALUES
-		('tenant','project','operator','operator'),('tenant','project','reviewer','approver');
+		('tenant','project','operator','operator'),('tenant','project','reviewer','approver'),
+		('tenant','project','administrator','admin');
 		INSERT INTO cmp_cloud_accounts (tenant_id,account_id,project_id,provider,credential_ref,remote_identity,mode)
 		VALUES ('tenant','account','project','aws-ec2','fixture/ref','aws:fixture','write_enabled');
 		INSERT INTO cmp_inventory_scopes (tenant_id,account_id,region,kind,credential_revision,lease_until)
@@ -63,6 +72,7 @@ func TestAcceptanceTransactionalVolumeOperations(t *testing.T) {
 		exec("INSERT INTO cmp_service_tokens(token_hash,tenant_id,principal_id,expires_at) VALUES ($1,'tenant',$2,now()+interval '5 minutes')", hash[:], user)
 	}
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
+	registerWriteModeAdministrator(t, db)
 	store := NewStore(db)
 	submit := func(key string, input Input, want error) Operation {
 		t.Helper()
@@ -72,13 +82,17 @@ func TestAcceptanceTransactionalVolumeOperations(t *testing.T) {
 		}
 		return result
 	}
-	status := func(id, want string) Operation {
+	readStatus := func(readToken, id, want string) Operation {
 		t.Helper()
-		got, err := store.Get(ctx, token, scope, id)
+		got, err := store.Get(ctx, readToken, scope, id)
 		if err != nil || got.Status != want {
 			t.Fatalf("operation status=%s want=%s error=%v", got.Status, want, err)
 		}
 		return got
+	}
+	status := func(id, want string) Operation {
+		t.Helper()
+		return readStatus(token, id, want)
 	}
 	cloud := &fixtureVolumeOperator{writtenError: context.DeadlineExceeded}
 	connect := func(context.Context, identity.CloudAccountBinding) (provider.InstanceOperator, error) {
@@ -157,8 +171,61 @@ func TestAcceptanceTransactionalVolumeOperations(t *testing.T) {
 	}
 	cloud.writtenError = nil
 	step()
-	exec("UPDATE cmp_operation_tasks SET available_at=clock_timestamp() WHERE id=$1", detach.ID)
+	cloud.reached = false
+	exec("UPDATE cmp_operation_tasks SET available_at=clock_timestamp(),max_attempts=attempts+1 WHERE id=$1", detach.ID)
 	step()
+	if pending := status(detach.ID, "needs_review"); !pending.CanRetryVolumeObservation || pending.ProviderRequestID != "req-volume" {
+		t.Fatalf("detachment recovery was not offered: %+v", pending)
+	}
+	assertLinks(2)
+	if _, err := store.Resolve(ctx, reviewer, scope, detach.ID, Resolution{Decision: "succeeded",
+		EvidenceRef: "fixture/manual", ProviderRequestID: "req-volume"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("success without a relationship readback: %v", err)
+	}
+	changeFixtureWriteMode(t, db, scope, "account", "disable-write")
+	exec("UPDATE cmp_memberships SET active=false,revision=revision+1 WHERE principal_id='operator'")
+	if _, err := store.RetryCreationObservation(ctx, reviewer, scope, detach.ID, ObservationRetry{EvidenceRef: "fixture/volume"}); err != nil {
+		t.Fatalf("reviewer could not resume detachment readback: %v", err)
+	}
+	now, err := store.dbTime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := store.reserveWorkerTask(ctx, mq.ReserveOptions{Topics: []string{topic, powerCorrectionTopic, deletionObservationTopic},
+		Limit: 1, Lease: time.Minute, ConsumerID: "legacy", Now: now})
+	if err != nil || len(legacy) != 0 {
+		t.Fatalf("an older worker could lease the recovered detachment: %+v %v", legacy, err)
+	}
+	var queueState string
+	if err := db.QueryRowContext(ctx, "SELECT state FROM cmp_operation_queue_snapshot WHERE operation_id=$1", detach.ID).
+		Scan(&queueState); err != nil || queueState != "ready" {
+		t.Fatalf("recovered queue state=%q error=%v", queueState, err)
+	}
+	exec("UPDATE cmp_operation_tasks SET status='dead' WHERE id=$1", detach.ID)
+	if pending := readStatus(writeModeAdministratorToken, detach.ID, "observing"); !pending.CanRetryVolumeObservation || pending.QueueIssueReason != "dead_letter" {
+		t.Fatalf("damaged relationship queue was not reported: %+v", pending)
+	}
+	if _, err := store.RetryCreationObservation(ctx, reviewer, scope, detach.ID,
+		ObservationRetry{EvidenceRef: "fixture/volume-queue", RepairQueue: true}); err != nil {
+		t.Fatalf("volume observation queue could not be repaired: %v", err)
+	}
+	cloud.reached = true
+	cloud.beforeRead = func() {
+		exec("UPDATE cmp_memberships SET active=false,revision=revision+1 WHERE principal_id='reviewer'")
+	}
+	step()
+	if pending := readStatus(writeModeAdministratorToken, detach.ID, "needs_review"); pending.OutcomeReason != "observation_unavailable" {
+		t.Fatalf("revoked reviewer finalized detachment: %+v", pending)
+	}
+	assertLinks(2)
+	exec("UPDATE cmp_memberships SET active=true,revision=revision+1 WHERE principal_id='reviewer'")
+	cloud.beforeRead = nil
+	if _, err := store.RetryCreationObservation(ctx, reviewer, scope, detach.ID, ObservationRetry{EvidenceRef: "fixture/fresh-volume"}); err != nil {
+		t.Fatalf("current reviewer could not renew detachment readback: %v", err)
+	}
+	step()
+	changeFixtureWriteMode(t, db, scope, "account", "enable-write")
+	exec("UPDATE cmp_memberships SET active=true,revision=revision+1 WHERE principal_id='operator'")
 	status(detach.ID, "succeeded")
 	assertLinks(0)
 	if cloud.writes != 2 || cloud.change.Attach {
@@ -169,12 +236,16 @@ func TestAcceptanceTransactionalVolumeOperations(t *testing.T) {
 		op  Operation
 		err error
 	}
+	current, err := identity.NewStore(db).CloudAccountBinding(ctx, scope.Tenant, input.Account)
+	if err != nil {
+		t.Fatal(err)
+	}
 	results := make(chan admission, 2)
 	for _, instance := range []string{"vm-a", "vm-b"} {
 		go func() {
 			request := Input{Account: input.Account, Region: input.Region, AssetID: instance, Action: "attach-volume",
-				VolumeID: "vol-b", VolumeRevision: 1, Device: "/dev/sdf"}
-			op, err := store.Submit(ctx, token, scope, "concurrent-"+instance, 1, request)
+				VolumeID: "vol-b", VolumeRevision: current.Revision, Device: "/dev/sdf"}
+			op, err := store.Submit(ctx, token, scope, "concurrent-"+instance, current.Revision, request)
 			results <- admission{op, err}
 		}()
 	}

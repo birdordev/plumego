@@ -145,7 +145,7 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 	var bundle signedOperationEvidence
 	if !decodeUniqueObject(data, &bundle, true) || bundle.Version != 1 || bundle.PolicySHA256 != digest ||
 		len(bundle.Cases) != len(policy.Cases) || (bundle.Capacity == nil) != (policy.Capacity == nil) ||
-		(bundle.Capacity != nil && !bundle.Capacity.valid()) {
+		(bundle.Capacity != nil && !bundle.Capacity.valid(policy.Capacity.InventoryDispatch != nil)) {
 		return nil, nil, errors.New("operation release evidence does not match the approved policy")
 	}
 	result := make(map[string]operationEvidenceRecord, len(bundle.Cases))

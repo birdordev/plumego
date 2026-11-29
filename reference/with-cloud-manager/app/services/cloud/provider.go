@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
@@ -70,22 +71,30 @@ type inventoryReader interface {
 type connectReader func(context.Context) (inventoryReader, error)
 
 func RunOpenStack(parent context.Context, db *sql.DB, args []string, path string, httpClient *http.Client) error {
+	return runOpenStack(parent, db, args, path, httpClient, nil)
+}
+
+func runOpenStack(parent context.Context, db *sql.DB, args []string, path string, httpClient *http.Client, task *controller.Task) error {
 	var profile OpenStackProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return err
 	}
-	return runInventoryCommand(parent, db, args, openstack.Name, profile.Ref,
+	return runInventoryCommand(parent, db, args, openstack.Name, profile.Ref, task,
 		func(ctx context.Context) (inventoryReader, error) {
 			return openstack.Connect(ctx, profile.Config, httpClient)
 		})
 }
 
 func RunAWS(parent context.Context, db *sql.DB, args []string, path string) error {
+	return runAWS(parent, db, args, path, nil)
+}
+
+func runAWS(parent context.Context, db *sql.DB, args []string, path string, task *controller.Task) error {
 	var profile AWSProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return err
 	}
-	return runInventoryCommand(parent, db, args, awsec2.Name, profile.Ref,
+	return runInventoryCommand(parent, db, args, awsec2.Name, profile.Ref, task,
 		func(ctx context.Context) (inventoryReader, error) { return awsec2.Connect(ctx, profile.Config) })
 }
 
@@ -97,7 +106,7 @@ func RunPublicCloud(parent context.Context, db *sql.DB, args []string, name, pat
 	if strings.HasSuffix(args[0], "-cluster-workloads") {
 		return runClusterWorkloadRefresh(parent, db, args, name, profile)
 	}
-	return runInventoryCommand(parent, db, args, name, profile.Ref,
+	return runInventoryCommand(parent, db, args, name, profile.Ref, nil,
 		func(ctx context.Context) (inventoryReader, error) {
 			return publiccloud.Connect(ctx, name, profile.Config, transport)
 		})
@@ -119,7 +128,7 @@ func PublicCloudCommand(command string) (name, variable string) {
 	}
 }
 
-func runInventoryCommand(parent context.Context, db *sql.DB, args []string, providerName, reference string, connect connectReader) error {
+func runInventoryCommand(parent context.Context, db *sql.DB, args []string, providerName, reference string, task *controller.Task, connect connectReader) error {
 	verify := len(args) == 3
 	refreshLoadBalancer := args[0] == "refresh-tencent-load-balancer" || args[0] == "refresh-alibaba-load-balancer" || args[0] == "refresh-huawei-load-balancer"
 	refreshDatabaseBackups := strings.HasSuffix(args[0], "-database-backups")
@@ -165,6 +174,10 @@ func runInventoryCommand(parent context.Context, db *sql.DB, args []string, prov
 	if !verify && (binding.RemoteIdentity == "" || binding.Mode == "pending") {
 		return errors.New("provider account requires verification")
 	}
+	key := inventory.Key{Tenant: tenant, Account: account, Region: region, Kind: kind}
+	if task != nil && (task.Key != key || task.CredentialRevision != binding.Revision) {
+		return inventory.ErrStale
+	}
 	client, err := connect(ctx)
 	if err != nil {
 		return err
@@ -179,7 +192,9 @@ func runInventoryCommand(parent context.Context, db *sql.DB, args []string, prov
 		return nil
 	}
 	store := inventory.NewStore(db)
-	key := inventory.Key{Tenant: tenant, Account: account, Region: region, Kind: kind}
+	if task != nil {
+		return scanScheduledInventory(ctx, store, *task, client)
+	}
 	if refreshVersioning {
 		reader, ok := client.(provider.BucketVersioningReader)
 		if !ok {
@@ -257,7 +272,7 @@ func ScanInventoryPages(ctx context.Context, store inventory.Store, claim invent
 			cancel()
 			var failure *provider.Failure
 			var deferred *provider.InventoryReadDeferred
-			if !errors.As(err, &failure) && (!errors.As(err, &deferred) || releaseErr != nil) {
+			if !errors.Is(err, inventory.ErrStale) && !errors.As(err, &failure) && (!errors.As(err, &deferred) || releaseErr != nil) {
 				err = errors.New("provider inventory checkpoint failed")
 			}
 			if releaseErr != nil {

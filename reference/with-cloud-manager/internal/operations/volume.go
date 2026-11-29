@@ -18,12 +18,22 @@ import (
 var attachDevice = regexp.MustCompile(`^/dev/sd[f-p]$`)
 var ErrVolumeStale = fmt.Errorf("volume ownership revision changed: %w", identity.ErrAccountStale)
 
+const (
+	VolumeObservationMigration = "0204_volume_relationship_observation"
+	volumeObservationTopic     = "cmp.instance.volume-observation.v1"
+	volumeObservationRestarted = "volume_relationship_observation_restarted"
+)
+
 func migrateVolume(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, "0018_volume_operations")
 }
 
 func volumeAction(action string) bool {
 	return action == "attach-volume" || action == "detach-volume"
+}
+
+func supportsVolumeAction(vendor string) bool {
+	return vendor == "aws-ec2" || vendor == "openstack" || publicCloudProvider(vendor)
 }
 
 func validAction(input Input) bool {
@@ -47,7 +57,7 @@ func inspectOperationVolume(ctx context.Context, tx *sql.Tx, actor identity.Scop
 	if !volumeAction(input.Action) {
 		return inventory.MutationTarget{}, nil
 	}
-	if vendor != "aws-ec2" && vendor != "openstack" && !publicCloudProvider(vendor) {
+	if !supportsVolumeAction(vendor) {
 		return inventory.MutationTarget{}, ErrInvalid
 	}
 	if input.Action == "attach-volume" && vendor != provider.HuaweiECS &&
@@ -151,12 +161,21 @@ func (s Store) confirmVolume(ctx context.Context, task mq.Task, w work, attached
 		if err := checkOperationTarget(ctx, tx, &w); err != nil {
 			return err
 		}
+		if !reviewedInstanceObservation(w.Operation) {
+			revision, err := lockInstanceObservationMember(ctx, tx, w.actor)
+			if err != nil {
+				return err
+			}
+			if revision != w.membership {
+				return identity.ErrAccountStale
+			}
+		}
 		if err := inventory.RecordVolumeLink(ctx, tx, w.actor, w.Account, w.Region, w.AssetID, w.VolumeID, attached); err != nil {
 			return err
 		}
 		return writeTransition(ctx, tx, task.ID, w.Status, "succeeded", "volume_relationship_confirmed", "")
 	})
-	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) {
+	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)
 	}
 	return err

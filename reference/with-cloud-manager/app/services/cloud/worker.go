@@ -32,7 +32,7 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		return err
 	}
 	check, cancel := context.WithTimeout(ctx, time.Second)
-	var rotationReady, tenantReady, poolReady, budgetReady, readBudgetReady, dispatchRevisionReady, copyPairsReady bool
+	var rotationReady, tenantReady, poolReady, budgetReady, readBudgetReady, dispatchRevisionReady, copyPairsReady, instanceObservationReady bool
 	err = db.QueryRowContext(check, `SELECT
 		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($1,$2)),
 		$5='' OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$3),
@@ -40,11 +40,13 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$7),
 		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($8,$9)),
 		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$10),
-		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$11)`,
+		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$11),
+		(SELECT count(*)=6 FROM cmp_migrations WHERE version IN ($12,$13,$14,$15,$16,$17))`,
 		operations.WorkerRotationMigration, operations.AccountCooldownMigration, operations.WorkerTenantMigration, operations.WorkerPoolsMigration,
 		cfg.Tenant, cfg.Pool, operations.DispatchBudgetMigration, operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
-		operations.DispatchRevisionMigration, operations.RolloutCopyPairsMigration).
-		Scan(&rotationReady, &tenantReady, &poolReady, &budgetReady, &readBudgetReady, &dispatchRevisionReady, &copyPairsReady)
+		operations.DispatchRevisionMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration, operations.VolumeObservationMigration,
+		operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration, operations.TencentRetirementEvidenceMigration, operations.HuaweiDeletionPreservationMigration).
+		Scan(&rotationReady, &tenantReady, &poolReady, &budgetReady, &readBudgetReady, &dispatchRevisionReady, &copyPairsReady, &instanceObservationReady)
 	cancel()
 	if err != nil || !rotationReady {
 		return errors.New("operation worker rotation schema is unavailable; run cloud-manager migrate")
@@ -66,6 +68,9 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 	}
 	if !copyPairsReady {
 		return errors.New("image copy rollout schema is unavailable; run cloud-manager migrate")
+	}
+	if !instanceObservationReady {
+		return errors.New("instance operation observation schema is unavailable; run cloud-manager migrate")
 	}
 	var profiles map[string]string
 	if err := LoadPrivateProfile(cfg.Profiles, &profiles); err != nil {

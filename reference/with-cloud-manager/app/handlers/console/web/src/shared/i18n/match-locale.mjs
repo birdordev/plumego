@@ -11,7 +11,7 @@ export function validateLocales(defaultLocale, supported) {
     typeof id === 'string' && parseLocale(id)?.baseName === id) && new Set(supported).size === supported.length) {
     return supported
   }
-  throw new Error('语言清单须使用唯一、规范且无扩展的 BCP 47 标签，并包含默认语言')
+  throw new Error('supported locales must use unique, canonical, extension-free BCP 47 tags and include the default locale')
 }
 
 export function resolveLocale(requested, supported, fallback) {
@@ -27,8 +27,10 @@ export function resolveLocale(requested, supported, fallback) {
     if (exact) return exact.id
     const { language, script, region } = locale.maximize()
     const matches = locales.filter(({ expanded }) => expanded.language === language)
-    const match = matches.find(({ expanded }) => expanded.script === script && expanded.region === region) ??
-      matches.find(({ expanded }) => expanded.script === script)
+    const scriptMatches = matches.filter(({ expanded }) => expanded.script === script)
+    const match = scriptMatches.find(({ expanded }) => expanded.region === region) ??
+      scriptMatches.find(({ canonical }) => locale.script && canonical === `${language}-${locale.script}`) ??
+      scriptMatches.find(({ canonical }) => canonical === language) ?? scriptMatches[0]
     if (match) return match.id
     if (!locale.script && matches.length) return matches[0].id
   }

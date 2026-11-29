@@ -13,6 +13,7 @@ import (
 const maxProjectCloseAccounts = 64
 
 var ErrProjectCloseAccountLimit = errors.New("project billing close supports at most 64 eligible accounts")
+var ErrProjectCloseReplayLimit = errors.New("project billing close exceeds the online replay budget")
 
 type ProjectCloseManifest struct {
 	Version  int                   `json:"version"`
@@ -69,6 +70,17 @@ func (m ProjectCloseManifest) approvedAccounts() (map[string]CloseManifest, erro
 }
 
 func (s Store) VerifyProjectClose(ctx context.Context, m ProjectCloseManifest) (ProjectCloseReport, error) {
+	return s.verifyProjectClose(ctx, m, nil, nil)
+}
+
+func (s Store) VerifyProjectCloseAsAdmin(ctx context.Context, token string, m ProjectCloseManifest) (ProjectCloseReport, error) {
+	budget := archiveReplayBudget{bytes: 16 << 20, rows: 50_000}
+	return s.verifyProjectClose(ctx, m, &token, &budget)
+}
+
+func (s Store) verifyProjectClose(ctx context.Context, m ProjectCloseManifest, token *string,
+	budget *archiveReplayBudget,
+) (ProjectCloseReport, error) {
 	approved, err := m.approvedAccounts()
 	if err != nil {
 		return ProjectCloseReport{}, err
@@ -76,6 +88,11 @@ func (s Store) VerifyProjectClose(ctx context.Context, m ProjectCloseManifest) (
 	result := ProjectCloseReport{Tenant: m.Tenant, Project: m.Project, Period: m.Period, Source: m.Source,
 		Accounts: make([]ProjectCloseAccountResult, 0, len(approved)), Passed: true}
 	err = dbutil.WithTransaction(ctx, s.db, readOnly(), func(tx *sql.Tx) error {
+		if token != nil {
+			if _, err := authorizeBilling(ctx, tx, *token, Key{Tenant: m.Tenant, Project: m.Project}); err != nil {
+				return err
+			}
+		}
 		var snapshot ProjectSummary
 		// Reuse the account coverage of the cost summary. An empty currency only reads accounts and billing versions.
 		q := ProjectSummaryQuery{Tenant: m.Tenant, Project: m.Project, From: m.Period, Through: m.Period,
@@ -89,7 +106,7 @@ func (s Store) VerifyProjectClose(ctx context.Context, m ProjectCloseManifest) (
 		result.AsOf, result.EligibleAccounts = snapshot.AsOf.UTC(), len(snapshot.Accounts)
 		for _, account := range snapshot.Accounts {
 			plan, exists := approved[account.Account]
-			entry, err := verifyProjectCloseAccount(ctx, tx, account, plan, exists)
+			entry, err := verifyProjectCloseAccount(ctx, tx, account, plan, exists, budget)
 			if err != nil {
 				return err
 			}
@@ -112,7 +129,7 @@ func (s Store) VerifyProjectClose(ctx context.Context, m ProjectCloseManifest) (
 }
 
 func verifyProjectCloseAccount(ctx context.Context, tx *sql.Tx, account ProjectReportAccount,
-	plan CloseManifest, approved bool,
+	plan CloseManifest, approved bool, budget *archiveReplayBudget,
 ) (ProjectCloseAccountResult, error) {
 	result := ProjectCloseAccountResult{Account: account.Account, CurrentReport: account.Report}
 	switch {
@@ -127,7 +144,7 @@ func verifyProjectCloseAccount(ctx context.Context, tx *sql.Tx, account ProjectR
 	case account.Report.Digest != plan.ReportSHA256:
 		result.Issue = "report_digest_mismatch"
 	default:
-		archived, err := verifyArchivedReport(ctx, tx, plan.key(), plan.Revision)
+		archived, err := verifyArchivedReport(ctx, tx, plan.key(), plan.Revision, budget)
 		if errors.Is(err, ErrCorrupt) {
 			result.Issue = "archive_unverified"
 		} else if err != nil {

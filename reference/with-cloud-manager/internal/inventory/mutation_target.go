@@ -24,13 +24,24 @@ func ResolveInstanceObservation(ctx context.Context, tx *sql.Tx, actor identity.
 	return resolveMutation(ctx, tx, actor, account, region, id, provider.Instance, false, identity.Execute, true)
 }
 
-// ResolveInstancePowerObservation locks an instance still owned by the current project with a clear inventory state, for read-only reviewer reconciliation.
-func ResolveInstancePowerObservation(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string) (MutationTarget, error) {
+func ResolveInstanceDeletionReview(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string) (MutationTarget, error) {
+	return resolveMutation(ctx, tx, actor, account, region, id, provider.Instance, false, identity.View, true)
+}
+
+func ResolveOwnedInstanceObservation(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string) (MutationTarget, error) {
 	return resolveMutation(ctx, tx, actor, account, region, id, provider.Instance, true, identity.View, true)
 }
 
 func ResolveVolumeMutation(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string) (MutationTarget, error) {
 	return resolveMutation(ctx, tx, actor, account, region, id, provider.Volume, true, identity.Execute, true)
+}
+
+func ResolveOwnedVolumeObservation(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string) (MutationTarget, error) {
+	return resolveMutation(ctx, tx, actor, account, region, id, provider.Volume, true, identity.View, true)
+}
+
+func ResolveVolumeRemovalObservation(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string) (MutationTarget, error) {
+	return resolveMutation(ctx, tx, actor, account, region, id, provider.Volume, false, identity.View, true)
 }
 
 func ResolveMutationPreview(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string, kind provider.Kind) (MutationTarget, error) {

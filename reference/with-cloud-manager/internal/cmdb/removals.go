@@ -57,7 +57,7 @@ type RemovalPreview struct {
 func (s Store) preview(ctx context.Context, key MirrorKey, input io.Reader) (RemovalPreview, error) {
 	var result RemovalPreview
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
-		m, summary, err := stageSnapshot(ctx, tx, key.Scope, input)
+		m, summary, err := stageSnapshot(ctx, tx, key.Scope, input, sourceSnapshot)
 		if err != nil {
 			return err
 		}
@@ -99,7 +99,7 @@ func verifyRemovals(ctx context.Context, tx *sql.Tx, key MirrorKey, receipt Rece
 	if policy.Fingerprint == "" {
 		var count int64
 		err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (
-			SELECT 1 FROM cmp_cmdb_assets AS mirrored WHERE `+missingMirrorAsset+` LIMIT $4) AS removals`,
+			SELECT 1 FROM cmp_cmdb_assets AS mirrored WHERE `+missingStagedAsset+` LIMIT $4) AS removals`,
 			key.Source, key.Scope.Tenant, key.Scope.Project, *policy.MaxRemovals+1).Scan(&count)
 		if err == nil && count > *policy.MaxRemovals {
 			return ErrRemovalLimit
@@ -121,7 +121,7 @@ func verifyRemovals(ctx context.Context, tx *sql.Tx, key MirrorKey, receipt Rece
 
 func scanRemovals(ctx context.Context, tx *sql.Tx, key MirrorKey, base int64, sample bool) (result RemovalPreview, retErr error) {
 	rows, err := tx.QueryContext(ctx, `SELECT mirrored.account_id,mirrored.region,mirrored.kind,mirrored.asset_id
-		FROM cmp_cmdb_assets AS mirrored WHERE `+missingMirrorAsset+
+		FROM cmp_cmdb_assets AS mirrored WHERE `+missingStagedAsset+
 		` ORDER BY mirrored.account_id COLLATE "C",mirrored.region COLLATE "C",mirrored.kind COLLATE "C",mirrored.asset_id COLLATE "C"`,
 		key.Source, key.Scope.Tenant, key.Scope.Project)
 	if err != nil {

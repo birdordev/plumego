@@ -24,6 +24,7 @@ import (
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/publiccloud"
@@ -360,11 +361,21 @@ func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 				INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
 					SELECT scope_id,$3,$4,'CREATING',1 FROM early_scope`, fixture.vendor, fixture.region, fixture.first, fixtureVPCName)
 			}
-			fixture.visible.Store(true)
-			succeeded := wait(first, "succeeded", true)
-			if !fixture.matchesCreatedID(succeeded.AssetID, fixture.first) || fixture.writes.Load() != 1 {
-				t.Fatalf("loss recovery created a duplicate or wrong VPC: %+v", succeeded)
-			}
+			var succeeded operations.Operation
+			key := inventory.Key{Tenant: scope.Tenant, Account: fixture.vendor, Region: fixture.region, Kind: kind}
+			assertCreationFencesInventoryPage(t, db, key, func() provider.Object {
+				fixture.visible.Store(true)
+				succeeded = wait(first, "succeeded", true)
+				if !fixture.matchesCreatedID(succeeded.AssetID, fixture.first) || fixture.writes.Load() != 1 {
+					t.Fatalf("loss recovery created a duplicate or wrong resource: %+v", succeeded)
+				}
+				observation := provider.Object{ID: succeeded.AssetID, Name: fixtureVPCName, Status: "creating"}
+				if kind == provider.SecurityGroupRule {
+					observation = fixtureSecurityRule(firstCIDR).Asset(succeeded.AssetID, fixture.parent)
+					observation.Status = "creating"
+				}
+				return observation
+			})
 			var owned, delivered bool
 			if err := db.QueryRowContext(ctx, `SELECT
 				EXISTS(SELECT 1 FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING(scope_id)

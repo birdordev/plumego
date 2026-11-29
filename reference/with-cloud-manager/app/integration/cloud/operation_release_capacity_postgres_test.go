@@ -116,6 +116,7 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			badArgs, badEvidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, &bad, false)
 			verifyCapacityRelease(t, server, badArgs, badEvidence, "asset_report_mismatch")
 			checkSignedCapacityRepeat(t, server, target.provider, op, capacity, until)
+			checkSignedCapacityDispatch(t, server, target.provider, op, capacity, until)
 			path := filepath.Join(args[6], "admission-report.json")
 			if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
 				t.Fatal(err)
@@ -212,14 +213,15 @@ func runCapacityReleaseWorkloads(t *testing.T, server *httptest.Server, fixture 
 		AssetReport: assetReport.Bytes(), AdmissionReport: admissionReport.Bytes()}, report.Samples[0].OperationIDs[0]
 }
 
-func verifyCapacityRelease(t *testing.T, server *httptest.Server, args []string, evidence []byte, issue string) {
+func verifyCapacityRelease(t *testing.T, server *httptest.Server, args []string, evidence []byte, issue string) json.RawMessage {
 	t.Helper()
 	var output bytes.Buffer
 	err := commands.RunOperationsClient(t.Context(), args, server.URL, pitrServiceToken, bytes.NewReader(evidence), &output, server.Client().Transport)
 	var report struct {
 		Passed   bool `json:"passed"`
 		Capacity *struct {
-			Passed bool `json:"passed"`
+			Passed   bool            `json:"passed"`
+			Dispatch json.RawMessage `json:"inventory_dispatch"`
 		} `json:"capacity"`
 	}
 	if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil || report.Capacity == nil || report.Passed != (issue == "") ||
@@ -227,4 +229,5 @@ func verifyCapacityRelease(t *testing.T, server *httptest.Server, args []string,
 		strings.Contains(output.String(), pitrServiceToken) {
 		t.Fatalf("expected capacity issue %q, report=%s err=%v", issue, &output, err)
 	}
+	return report.Capacity.Dispatch
 }

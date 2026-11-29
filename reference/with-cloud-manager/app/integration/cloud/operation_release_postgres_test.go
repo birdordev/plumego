@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -47,6 +48,8 @@ func TestAcceptancePriorityCloudReleaseEvidence(t *testing.T) {
 			stop := startPITRWorker(t, db, profile, "dispatch", cloudFixtureTransport{endpoint, remote.Client().Transport})
 			defer stop()
 			api := pitrAPI(t, db)
+			setRollout := releaseRolloutEditor(t, api, target.provider, fixture.region)
+			setRollout(`"0"`, "start")
 			var from, until time.Time
 			if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&from); err != nil {
 				t.Fatal(err)
@@ -55,7 +58,8 @@ func TestAcceptancePriorityCloudReleaseEvidence(t *testing.T) {
 			waitPITRDone(t, db, accepted.ID)
 			stop()
 			op, err := operations.NewStore(db).Get(ctx, pitrServiceToken, identity.Scope{Tenant: "tenant", Project: "project"}, accepted.ID)
-			if err != nil || fixture.writes.Load() != 1 || op.Status != "succeeded" {
+			if err != nil || fixture.writes.Load() != 1 || op.Status != "succeeded" || op.RolloutBinding == nil ||
+				op.RolloutBinding.Destination != (operations.RolloutVersion{PolicyRevision: 1, CredentialRevision: 1}) {
 				t.Fatalf("fixture operation did not succeed once: %s %v", op.Status, err)
 			}
 			if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&until); err != nil {
@@ -81,7 +85,7 @@ func TestAcceptancePriorityCloudReleaseEvidence(t *testing.T) {
 				}
 			}
 			verify(true)
-			assertPriorityReleaseRollout(t, server, api, target.provider, op, from, until)
+			assertPriorityReleaseRollout(t, db, server, setRollout, target.provider, op, from, until)
 			pitrExec(t, db, "UPDATE cmp_memberships SET active=false WHERE (tenant_id,project_id,principal_id)=('tenant','project','operator')")
 			verify(false)
 		})
@@ -93,6 +97,8 @@ type capacityReleaseFixture struct {
 	AssetWorkload, AssetReport         []byte
 	AdmissionWorkload, AdmissionReport []byte
 	WorkerRevision                     string
+	DispatchCohorts                    []map[string]any
+	DispatchLog                        []byte
 }
 
 func operationReleaseFixture(t *testing.T, base, providerName string, op operations.Operation, from, until time.Time,
@@ -120,9 +126,13 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 		approved["require_api_revision"], approved["require_rollout_coverage"] = true, true
 	}
 	if capacity != nil {
-		approved["capacity"] = map[string]any{"from": capacity.From, "until": capacity.Until,
+		checks := map[string]any{"from": capacity.From, "until": capacity.Until,
 			"asset_workload_sha256":     fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(capacity.AssetWorkload))),
 			"admission_workload_sha256": fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(capacity.AdmissionWorkload)))}
+		if capacity.DispatchCohorts != nil {
+			checks["inventory_dispatch"] = map[string]any{"cohorts": capacity.DispatchCohorts}
+		}
+		approved["capacity"] = checks
 		if capacity.WorkerRevision != "" {
 			approved["revision"] = capacity.WorkerRevision
 			approved["require_api_revision"], approved["require_worker_revision"] = true, true
@@ -150,17 +160,22 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 		"failures": map[string]int{"cross_tenant_leaks": 0, "unintended_deletions": 0, "accepted_lost": 0, "duplicate_effects": 0, "stale_writer_success": 0},
 	}}}
 	if capacity != nil {
-		bundle["capacity"] = map[string]any{
+		files := map[string]any{
 			"asset_workload": artifact("asset-workload.json", capacity.AssetWorkload), "asset_report": artifact("asset-report.json", capacity.AssetReport),
 			"admission_workload": artifact("admission-workload.json", capacity.AdmissionWorkload), "admission_report": artifact("admission-report.json", capacity.AdmissionReport),
 		}
+		if capacity.DispatchLog != nil {
+			files["inventory_dispatch_log"] = artifact("dispatch.ndjson", capacity.DispatchLog)
+		}
+		bundle["capacity"] = files
 	}
 	evidence := marshal(bundle)
 	return []string{"verify-release", "tenant", "project", "--policy", write("policy.json", policy),
 		"--artifacts", dir, "--signature", write("evidence.sig", ed25519.Sign(private, evidence))}, evidence
 }
 
-func assertPriorityReleaseRollout(t *testing.T, server *httptest.Server, api http.Handler, provider string, op operations.Operation, from, until time.Time) {
+func assertPriorityReleaseRollout(t *testing.T, db *sql.DB, server *httptest.Server, set func(string, ...string),
+	provider string, op operations.Operation, from, until time.Time) {
 	t.Helper()
 	args, evidence := operationReleaseFixture(t, server.URL, provider, op, from, until, nil, true)
 	check := func(issue string, enabled int) {
@@ -180,13 +195,24 @@ func assertPriorityReleaseRollout(t *testing.T, server *httptest.Server, api htt
 			t.Fatalf("rollout coverage expected %q with %d enabled: %s %v", issue, enabled, &output, err)
 		}
 	}
-	check("rollout_allowlist_missing", 0)
-	path := rolloutProject + "/cloud-accounts/" + op.Account + "/operation-rollout"
-	set := func(version string, actions ...string) {
+	check("", 1)
+	pitrExec(t, db, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
+		WHERE (tenant_id,account_id)=('tenant',$1)`, op.Account)
+	check("rollout_revision_unverified", 1)
+	set(`"1"`, "start", "stop")
+	check("rollout_scope_unverified", 2)
+	set(`"2"`)
+	check("", 0)
+}
+
+func releaseRolloutEditor(t *testing.T, api http.Handler, account, region string) func(string, ...string) {
+	t.Helper()
+	path := rolloutProject + "/cloud-accounts/" + account + "/operation-rollout"
+	return func(version string, actions ...string) {
 		t.Helper()
 		rules := make([]operations.RolloutRule, 0, len(actions))
 		for _, action := range actions {
-			rules = append(rules, operations.RolloutRule{Region: op.Region, Action: action})
+			rules = append(rules, operations.RolloutRule{Region: region, Action: action})
 		}
 		body, err := json.Marshal(map[string]any{"rules": rules})
 		if err != nil {
@@ -194,10 +220,4 @@ func assertPriorityReleaseRollout(t *testing.T, server *httptest.Server, api htt
 		}
 		scheduleResponse(t, api, http.MethodPut, path, rolloutAuditToken, version, string(body), http.StatusOK)
 	}
-	set(`"0"`, "start")
-	check("", 1)
-	set(`"1"`, "start", "stop")
-	check("rollout_scope_unverified", 2)
-	set(`"2"`)
-	check("", 0)
 }

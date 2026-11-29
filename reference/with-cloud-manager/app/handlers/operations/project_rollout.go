@@ -31,7 +31,8 @@ func ProjectRolloutOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 		"copy_direction": openapi.String, "peer_account": openapi.String, "peer_region": openapi.String}}
 	account := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"account": openapi.String, "provider": openapi.String, "shared": openapi.Boolean, "revision": openapi.String,
-		"rules": {Type: "array", Items: &rule},
+		"credential_revision": openapi.String,
+		"rules":               {Type: "array", Items: &rule},
 	}}
 	snapshot := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"tenant": openapi.String, "project": openapi.String, "as_of": {Type: "string", Format: "date-time"},

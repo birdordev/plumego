@@ -1,17 +1,16 @@
-import { consoleLocale, translate } from '../../../shared/i18n/runtime'
+import { translate } from '../../../shared/i18n/runtime'
 import { DetailFields } from '../../../shared/components/DetailFields'
 import { openDetail } from '../../../shared/detail/store'
+import { formatDecimal, formatPrecisePercent } from '../../../shared/display/number'
 import { timestamp } from '../../../shared/display/time'
 import type { IdleInstance } from './schema'
 
-const number = new Intl.NumberFormat(consoleLocale, { maximumFractionDigits: 2 })
-
 export function formatNetwork(rate: number | undefined) {
-  return rate === undefined ? '—' : number.format(rate / 1024) + ' KiB/s'
+  return rate === undefined ? '—' : formatDecimal(rate / 1024) + ' KiB/s'
 }
 
 export function formatCPU(load: number | undefined) {
-  return load === undefined ? '—' : number.format(load) + '%'
+  return load === undefined ? '—' : formatPrecisePercent(load / 100)
 }
 
 export function showIdleEvidence(row: IdleInstance) {

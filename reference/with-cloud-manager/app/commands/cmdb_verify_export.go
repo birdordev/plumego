@@ -20,13 +20,9 @@ func cmdbVerifyExport(parent context.Context, args []string, address string, out
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(args[3])
-	if err != nil || !info.Mode().IsRegular() {
-		return errors.New("CMDB export file is unavailable")
-	}
-	file, err := os.Open(args[3])
+	file, err := openCMDBExportFile(args[3])
 	if err != nil {
-		return errors.New("CMDB export file is unavailable")
+		return err
 	}
 	defer func() { _ = file.Close() }()
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
@@ -37,4 +33,17 @@ func cmdbVerifyExport(parent context.Context, args []string, address string, out
 		return cmdbCommandError(err)
 	}
 	return json.NewEncoder(out).Encode(report)
+}
+
+func openCMDBExportFile(path string) (*os.File, error) {
+	unavailable := errors.New("CMDB export file is unavailable")
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, unavailable
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, unavailable
+	}
+	return file, nil
 }

@@ -1,4 +1,7 @@
 {
+  "operations.ticket.dispatchApproval": "Revision {{0}} · Authorized {{1}} · Valid until {{2}}",
+  "operations.ticket.firstDispatch": "First dispatch approval",
+  "operations.ticket.launchReplay": "Launch replay approval",
   "ui.account_0": "Account {{0}}",
   "ui.active_operational_occupancy_maximum": "Active Operational Occupancy / Maximum",
   "ui.active_operations_upper_limit": "Active Operations Upper limit",

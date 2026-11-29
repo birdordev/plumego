@@ -13,11 +13,13 @@ import (
 const stageBatchSize = 256
 const stageBatchBytes = 4 << 20
 
-const missingMirrorAsset = `(mirrored.source_url,mirrored.tenant_id,mirrored.project_id)=($1,$2,$3) AND NOT EXISTS (
+const missingStagedAsset = `(mirrored.source_url,mirrored.tenant_id,mirrored.project_id)=($1,$2,$3) AND NOT EXISTS (
 			SELECT 1 FROM pg_temp.cmp_cmdb_stage AS stage WHERE
 			(stage.account_id,stage.region,stage.kind,stage.asset_id)=(mirrored.account_id,mirrored.region,mirrored.kind,mirrored.asset_id))`
 
-func stageSnapshot(ctx context.Context, tx *sql.Tx, project Project, input io.Reader) (Manifest, Summary, error) {
+func stageSnapshot(ctx context.Context, tx *sql.Tx, project Project, input io.Reader,
+	validManifest func(Manifest) bool,
+) (Manifest, Summary, error) {
 	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE cmp_cmdb_stage (
 		account_id text NOT NULL, region text NOT NULL, kind text NOT NULL, asset_id text NOT NULL, asset jsonb NOT NULL,
 		PRIMARY KEY (account_id,region,kind,asset_id)) ON COMMIT DROP`); err != nil {
@@ -45,7 +47,10 @@ func stageSnapshot(ctx context.Context, tx *sql.Tx, project Project, input io.Re
 		batchBytes = 0
 		return err
 	}
-	manifest, summary, err := readSnapshot(input, project, func(asset inventory.CMDBAsset, size int) error {
+	manifest, summary, err := readSnapshotEnvelope(input, project, validManifest, func(asset inventory.CMDBAsset, size int) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if batchBytes+size > stageBatchBytes {
 			if err := flush(); err != nil {
 				return err
@@ -95,7 +100,7 @@ func publishSnapshot(ctx context.Context, tx *sql.Tx, key MirrorKey, receipt *Re
 		return err
 	}
 	removed, err := writeMirrorChanges(ctx, tx, params, generation, capture,
-		`DELETE FROM cmp_cmdb_assets AS mirrored WHERE `+missingMirrorAsset, "remove", "NULL::jsonb AS asset")
+		`DELETE FROM cmp_cmdb_assets AS mirrored WHERE `+missingStagedAsset, "remove", "NULL::jsonb AS asset")
 	if err != nil {
 		return err
 	}
@@ -103,11 +108,17 @@ func publishSnapshot(ctx context.Context, tx *sql.Tx, key MirrorKey, receipt *Re
 		return err
 	}
 	receipt.ChangesAvailable = capture
+	if capture {
+		receipt.changesSHA256, err = mirrorChangeDigest(ctx, tx, params, generation)
+		if err != nil {
+			return err
+		}
+	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO cmp_cmdb_reconciliations
-		(source_url,tenant_id,project_id,generation,captured_at,asset_count,upserted,removed,digest,changes_available)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING published_at`,
+		(source_url,tenant_id,project_id,generation,captured_at,asset_count,upserted,removed,digest,changes_available,changes_sha256)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,'')) RETURNING published_at`,
 		key.Source, key.Scope.Tenant, key.Scope.Project, generation, receipt.CapturedAt,
-		receipt.Count, receipt.Upserted, receipt.Removed, receipt.SHA256, capture).Scan(&receipt.PublishedAt)
+		receipt.Count, receipt.Upserted, receipt.Removed, receipt.SHA256, capture, receipt.changesSHA256).Scan(&receipt.PublishedAt)
 	if err != nil || !capture {
 		return err
 	}

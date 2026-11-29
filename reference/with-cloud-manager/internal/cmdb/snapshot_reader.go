@@ -14,9 +14,7 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func readSnapshot(input io.Reader, project Project, visit func(inventory.CMDBAsset, int) error) (Manifest, Summary, error) {
-	return readSnapshotEnvelope(input, project, func(m Manifest) bool { return m.Mirror == nil }, visit)
-}
+func sourceSnapshot(m Manifest) bool { return m.Mirror == nil }
 
 func readSnapshotEnvelope(input io.Reader, project Project, validManifest func(Manifest) bool,
 	visit func(inventory.CMDBAsset, int) error,

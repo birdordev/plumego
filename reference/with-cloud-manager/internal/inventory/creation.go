@@ -88,13 +88,19 @@ func CreationDependencies(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 
 func RegisterCreatedAsset(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string, kind provider.Kind, revision int64, object provider.Object) (int64, error) {
 	var scope, generation int64
+	var running bool
 	err := tx.QueryRowContext(ctx, `INSERT INTO cmp_inventory_scopes AS s
 		(tenant_id,account_id,region,kind,credential_revision,running,lease_until)
 		VALUES ($1,$2,$3,$4,$5,false,clock_timestamp())
 		ON CONFLICT (tenant_id,account_id,region,kind) DO UPDATE SET region=s.region
-		RETURNING scope_id,generation`, actor.Tenant, account, region, kind, revision).Scan(&scope, &generation)
+		RETURNING scope_id,generation,running`, actor.Tenant, account, region, kind, revision).Scan(&scope, &generation, &running)
 	if err != nil {
 		return 0, err
+	}
+	if running {
+		if err := restartActiveInventoryScan(ctx, tx, scope); err != nil {
+			return 0, err
+		}
 	}
 	if kind == provider.Snapshot {
 		return scope, registerCreatedSnapshot(ctx, tx, scope, generation, object)
@@ -116,9 +122,6 @@ func RegisterCreatedAsset(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 			return 0, identity.ErrForbidden
 		}
 		if err := upsert(ctx, tx, scope, generation, kind, []provider.Object{object}); err != nil {
-			return 0, err
-		}
-		if err := restartActiveInventoryScan(ctx, tx, scope); err != nil {
 			return 0, err
 		}
 	} else if kind == provider.Image {
@@ -208,10 +211,7 @@ func registerProvisionedVolume(ctx context.Context, tx *sql.Tx, scope, generatio
 	if conflict {
 		return identity.ErrForbidden
 	}
-	if err := upsert(ctx, tx, scope, generation, provider.Volume, []provider.Object{object}); err != nil {
-		return err
-	}
-	return restartActiveInventoryScan(ctx, tx, scope)
+	return upsert(ctx, tx, scope, generation, provider.Volume, []provider.Object{object})
 }
 
 func registerCreatedSnapshot(ctx context.Context, tx *sql.Tx, scope, generation int64, object provider.Object) error {
@@ -230,11 +230,6 @@ func registerCreatedSnapshot(ctx context.Context, tx *sql.Tx, scope, generation 
 	if errors.Is(err, sql.ErrNoRows) {
 		return identity.ErrForbidden
 	}
-	if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE cmp_inventory_scopes SET running=false,fence=fence+1,cursor='',pages=0
-		WHERE scope_id=$1 AND running`, scope)
 	return err
 }
 
@@ -262,10 +257,5 @@ func registerImageOrigin(ctx context.Context, tx *sql.Tx, scope, generation int6
 	if errors.Is(err, sql.ErrNoRows) {
 		return identity.ErrForbidden
 	}
-	if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE cmp_inventory_scopes SET running=false,fence=fence+1,cursor='',pages=0
-		WHERE scope_id=$1 AND running`, scope)
 	return err
 }

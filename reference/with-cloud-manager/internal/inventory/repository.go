@@ -159,7 +159,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, CMDBVisibilityRevisionMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, InstanceSearchTermsMigration)
+	if err := dbschema.Apply(ctx, db, InstanceSearchTermsMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, "0202_inventory_instance_search_binding")
 }
 
 func (s Store) Claim(ctx context.Context, key Key, lease time.Duration) (Claim, error) {

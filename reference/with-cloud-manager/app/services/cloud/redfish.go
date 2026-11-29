@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 
+	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
@@ -17,6 +18,10 @@ type RedfishProfile struct {
 }
 
 func RunRedfish(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper) error {
+	return runRedfish(ctx, db, args, path, transport, nil)
+}
+
+func runRedfish(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper, task *controller.Task) error {
 	var profile RedfishProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return err
@@ -39,7 +44,7 @@ func RunRedfish(ctx context.Context, db *sql.DB, args []string, path string, tra
 			client.Close()
 		}
 	}()
-	return runInventoryCommand(ctx, db, args, provider.Redfish, profile.Ref, func(connectCtx context.Context) (inventoryReader, error) {
+	return runInventoryCommand(ctx, db, args, provider.Redfish, profile.Ref, task, func(connectCtx context.Context) (inventoryReader, error) {
 		next, err := redfish.Connect(connectCtx, profile.Config, transport)
 		if err != nil {
 			return nil, err

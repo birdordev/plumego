@@ -206,20 +206,24 @@ const listAssetsPageEnd = `)
 	) AS page
 	ORDER BY s.account_id,s.region,s.kind,page.external_id LIMIT $11`
 
-// When the first scope cannot fill a page, batch-filter asset keys to avoid repeatedly visiting the same heap pages.
-const listAssetsSearchStart = `), matches AS MATERIALIZED (
-		SELECT o.scope_id,o.external_id
-		FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING (scope_id)
-		WHERE s.tenant_id=$1 AND o.removed_at IS NULL
+const assetFallbackNeeded = `(SELECT count(*) FROM first_scope)<$11`
+
+// Retrieve index candidates before joining inventory scopes, so the generic plan does not rescan assets per scope.
+const listInstanceCandidates = `, instance_candidates AS MATERIALIZED (
+		SELECT o.scope_id,o.external_id FROM cmp_inventory_objects AS o
+		WHERE o.removed_at IS NULL AND ` + assetFallbackNeeded + `
+		  AND cmp_inventory_instance_search_terms(o.name,o.external_id,o.public_addresses,o.instance_type)
+		      @> cmp_inventory_search_trigrams(` + foldedAssetSearch + `)`
+
+const listAssetsMatchStart = `, matches AS MATERIALIZED (
+		SELECT o.scope_id,o.external_id FROM `
+
+const listAssetsMatchScope = ` AS o JOIN cmp_inventory_scopes AS s USING (scope_id)
+		WHERE s.tenant_id=$1
 		  AND ($3='' OR s.account_id=$3) AND ($4='' OR s.region=$4) AND s.kind=$5
-		  AND ($7='' OR (s.account_id,s.region,s.kind,o.external_id)>($7,$8,$9,$10))
-	  AND (SELECT count(*) FROM first_scope)<$11`
+		  AND ($7='' OR (s.account_id,s.region,s.kind,o.external_id)>($7,$8,$9,$10))`
 
-const instanceSearchCandidates = ` AND cmp_inventory_instance_search_terms(o.name,o.external_id,o.public_addresses,o.instance_type)
-		@> cmp_inventory_search_trigrams(` + foldedAssetSearch + `)`
-
-const listAssetsSearchEnd = `)
-	), search_page AS (
+const listAssetsSearchEnd = `), search_page AS (
 		SELECT s.account_id,a.provider,s.region,s.kind,` + assetListProjection + `
 		FROM matches
 		JOIN cmp_inventory_scopes AS s USING (scope_id)
@@ -265,13 +269,15 @@ func listAssets(ctx context.Context, tx *sql.Tx, q Query, p position, result *As
 	}
 	query := assetSearchTerm + listAssetScopeStart + listAssetScopeEnd + metadata + listAssetsPageEnd
 	if q.Search != "" && q.Account == "" && q.Kind != "" && q.Kind != provider.Snapshot {
-		candidates := ""
-		if q.Kind == provider.Instance && utf8.RuneCountInString(q.Search) >= 3 {
-			candidates = instanceSearchCandidates
-		}
 		query = assetSearchTerm + `, first_scope AS MATERIALIZED (` + listAssetScopeStart + ` LIMIT 1` +
-			listAssetScopeEnd + metadata + listAssetsPageEnd + listAssetsSearchStart + candidates +
-			` AND (` + assetSearchText + metadata + listAssetsSearchEnd
+			listAssetScopeEnd + metadata + listAssetsPageEnd + `)`
+		exactMatch := ` AND (` + assetSearchText + metadata + `)`
+		source, filter := "cmp_inventory_objects", ` AND o.removed_at IS NULL AND `+assetFallbackNeeded+exactMatch
+		if q.Kind == provider.Instance && utf8.RuneCountInString(q.Search) >= 3 {
+			query += listInstanceCandidates + exactMatch + `)`
+			source, filter = "instance_candidates", ""
+		}
+		query += listAssetsMatchStart + source + listAssetsMatchScope + filter + listAssetsSearchEnd
 	}
 	rows, err := tx.QueryContext(ctx, query,
 		q.Tenant, q.Project, q.Account, q.Region, q.Kind, q.Search, p.Account, p.Region, p.Kind, p.ID, q.Limit+1)

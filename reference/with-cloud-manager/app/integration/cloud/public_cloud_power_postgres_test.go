@@ -81,6 +81,7 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 	} {
 		t.Run(item.name, func(t *testing.T) {
 			fixture := powerFixture{
+				deletionFixture: deletionFixture{deletionLedger: db},
 				publicCloudResourceFixture: publicCloudResourceFixture{
 					provider: item.name, account: item.account, region: item.region,
 					project: "abcdef1234567890abcdef1234567890", key: "fixture-key", secret: "fixture-secret",
@@ -636,7 +637,7 @@ func (f *powerFixture) instanceResponse() any {
 			status = "RUNNING"
 		}
 		row := map[string]any{"InstanceId": id, "InstanceState": status, "Placement": map[string]string{"Zone": f.region + "-1"}}
-		if f.volumeAttached.Load() {
+		if f.volumeAttached.Load() || f.heldAttachment.Load() {
 			device := "DataDisks"
 			if f.volumeRoot.Load() {
 				device = "SystemDisk"

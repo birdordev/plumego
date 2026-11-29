@@ -58,7 +58,9 @@ func (f *fixtureRebootEvidence) ObserveReboot(_ context.Context, _ provider.Scop
 
 type fixtureDeletionEvidence struct {
 	*fixtureOperator
-	checked int
+	checked      int
+	result       provider.ActionResult
+	beforeResult func()
 }
 
 func (f *fixtureDeletionEvidence) ObserveDeletion(_ context.Context, _ provider.Scope, _, request string) (provider.ActionResult, error) {
@@ -66,6 +68,12 @@ func (f *fixtureDeletionEvidence) ObserveDeletion(_ context.Context, _ provider.
 		return "", &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	f.checked++
+	if f.beforeResult != nil {
+		f.beforeResult()
+	}
+	if f.result != "" {
+		return f.result, nil
+	}
 	return provider.ActionSucceeded, nil
 }
 
@@ -376,6 +384,64 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 	var done int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM cmp_operation_tasks WHERE status='done' AND id<>$1", withdrawn.ID).Scan(&done); err != nil || done != 10 {
 		t.Fatalf("queue acknowledgments %d error=%v", done, err)
+	}
+	exec(`INSERT INTO cmp_projects VALUES ('tenant','other');
+		INSERT INTO cmp_inventory_objects (scope_id,external_id,name,status,seen_generation)
+		SELECT scope_id,'delete-late-failure','delete-late-failure','stopped',generation FROM cmp_inventory_scopes`)
+	late := queueDelete("delete-late-failure")
+	client.fail = nil
+	selected = &fixtureDeletionEvidence{fixtureOperator: client, result: provider.ActionFailed, beforeResult: func() {
+		exec("UPDATE cmp_memberships SET active=false,revision=revision+1 WHERE principal_id='operator'")
+	}}
+	step()
+	exec("UPDATE cmp_operation_tasks SET available_at=clock_timestamp() WHERE id=$1", late.ID)
+	step()
+	review, err := store.Get(ctx, reviewer, scope, late.ID)
+	if err != nil || review.Status != "needs_review" || review.OutcomeReason != "observation_unavailable" ||
+		review.ProviderRequestID != "fixture-cloud-request" {
+		t.Fatalf("late deletion result lost review status or receipt: %+v %v", review, err)
+	}
+	exec(`INSERT INTO cmp_asset_ownership (tenant_id,scope_id,external_id,project_id,revision)
+		SELECT tenant_id,scope_id,external_id,'other',2 FROM cmp_inventory_objects JOIN cmp_inventory_scopes USING(scope_id)
+		WHERE external_id='delete-late-failure'`)
+	decision := Resolution{Decision: "failed", EvidenceRef: "incident/delete-failure", ProviderRequestID: review.ProviderRequestID}
+	if _, err := store.Resolve(ctx, reviewer, scope, late.ID, decision); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("previous project could record a conclusion after ownership changed: %v", err)
+	}
+	exec("DELETE FROM cmp_asset_ownership WHERE external_id='delete-late-failure'")
+	if op, err := store.Resolve(ctx, reviewer, scope, late.ID, decision); err != nil || op.Status != "failed" {
+		t.Fatalf("current project could not record a conclusion: %+v %v", op, err)
+	}
+	exec("UPDATE cmp_memberships SET active=true,revision=revision+1 WHERE principal_id='operator'")
+	selected = client
+	recovery := status(unknown.ID, "needs_review")
+	if !recovery.CanRetryDeletionObservation {
+		t.Fatal("AWS deletion has no read-only recovery option")
+	}
+	if _, err := store.RetryCreationObservation(ctx, reviewer, scope, unknown.ID, ObservationRetry{
+		EvidenceRef: "incident/ec2-termination-check",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var queueState string
+	if err := db.QueryRowContext(ctx, "SELECT state FROM cmp_operation_queue_snapshot WHERE operation_id=$1", unknown.ID).
+		Scan(&queueState); err != nil || queueState != "ready" {
+		t.Fatalf("deletion recovery is missing from queue reporting: state=%s err=%v", queueState, err)
+	}
+	now, err = store.dbTime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldWorker, err := store.queue.Reserve(ctx, mq.ReserveOptions{Topics: []string{topic, powerCorrectionTopic},
+		Limit: 1, Lease: time.Minute, ConsumerID: "previous-version", Now: now})
+	if err != nil || len(oldWorker) != 0 {
+		t.Fatalf("previous worker could claim deletion recovery: %v %v", oldWorker, err)
+	}
+	sends := client.sends
+	client.state = "terminated"
+	step()
+	if op := status(unknown.ID, "succeeded"); op.OutcomeReason != "desired_state_observed" || client.sends != sends {
+		t.Fatalf("AWS deletion recovery did not settle from a point read: %+v", op)
 	}
 	exec(`INSERT INTO cmp_inventory_objects (scope_id,external_id,name,status,seen_generation)
 		SELECT scope_id,asset,asset,'stopped',generation FROM cmp_inventory_scopes

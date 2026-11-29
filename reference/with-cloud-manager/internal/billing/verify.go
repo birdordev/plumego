@@ -48,13 +48,36 @@ func (s Store) Verify(ctx context.Context, key Key, revision int64) (Report, err
 	var result Report
 	err := dbutil.WithTransaction(ctx, s.db, readOnly(), func(tx *sql.Tx) error {
 		var err error
-		result, err = verifyArchivedReport(ctx, tx, key, revision)
+		result, err = verifyArchivedReport(ctx, tx, key, revision, nil)
 		return err
 	})
 	return result, err
 }
 
-func verifyArchivedReport(ctx context.Context, tx *sql.Tx, key Key, revision int64) (Report, error) {
+type archiveReplayBudget struct {
+	bytes, rows int
+}
+
+func (b *archiveReplayBudget) reserve(report Report) error {
+	if b == nil {
+		return nil
+	}
+	if report.Rows > b.rows {
+		return ErrProjectCloseReplayLimit
+	}
+	size := 0
+	for _, part := range report.Parts {
+		size += part.Bytes
+	}
+	if size > b.bytes {
+		return ErrProjectCloseReplayLimit
+	}
+	b.bytes -= size
+	b.rows -= report.Rows
+	return nil
+}
+
+func verifyArchivedReport(ctx context.Context, tx *sql.Tx, key Key, revision int64, budget *archiveReplayBudget) (Report, error) {
 	bound, err := accountBinding(ctx, tx, key, false)
 	if err != nil {
 		return Report{}, err
@@ -71,6 +94,9 @@ func verifyArchivedReport(ctx context.Context, tx *sql.Tx, key Key, revision int
 	if err := json.Unmarshal(entry.manifest, &manifest); err != nil || manifest.validate(key.Source) != nil ||
 		manifest.Provider != bound.provider || report.Provider != bound.provider {
 		return Report{}, ErrCorrupt
+	}
+	if err := budget.reserve(report); err != nil {
+		return Report{}, err
 	}
 	raw, err := readRawParts(ctx, tx, entry.id, report.Parts)
 	if err != nil {

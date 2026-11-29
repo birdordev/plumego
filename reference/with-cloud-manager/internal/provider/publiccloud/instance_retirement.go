@@ -121,19 +121,19 @@ func (c *Client) ObserveInstanceRetirement(ctx context.Context, scope provider.S
 		}
 		return c.observeHuaweiRetirement(ctx, scope.Region, target, receipt)
 	default:
-		return c.observeTencentRetirement(ctx, scope.Region, target.InstanceID)
+		return c.observeTencentRetirement(ctx, scope.Region, target)
 	}
 }
 
-func (c *Client) observeTencentRetirement(ctx context.Context, region, id string) (provider.ActionResult, error) {
-	row, err := c.readTencentInstance(ctx, region, id)
+func (c *Client) observeTencentRetirement(ctx context.Context, region string, target provider.InstanceRetirement) (provider.ActionResult, error) {
+	row, err := c.readTencentInstance(ctx, region, target.InstanceID)
 	if err != nil {
 		return "", err
 	}
 	if row != nil {
 		return provider.ActionPending, nil
 	}
-	body, err := json.Marshal(struct{ InstanceIds []string }{[]string{id}})
+	body, err := json.Marshal(struct{ InstanceIds []string }{[]string{target.InstanceID}})
 	if err != nil {
 		return "", err
 	}
@@ -148,10 +148,20 @@ func (c *Client) observeTencentRetirement(ctx context.Context, region, id string
 		*result.TotalCount != len(result.InstanceStatusSet) || len(result.InstanceStatusSet) > 1 {
 		return "", &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	if len(result.InstanceStatusSet) == 0 {
+	if len(result.InstanceStatusSet) != 0 {
+		if result.InstanceStatusSet[0].InstanceId != target.InstanceID || result.InstanceStatusSet[0].InstanceState == "" {
+			return "", &provider.Failure{Kind: provider.InvalidResponse}
+		}
+		return provider.ActionPending, nil
+	}
+	disk, err := c.findTencentDisk(ctx, region, target.SystemDiskID)
+	if err != nil {
+		return "", err
+	}
+	if disk.DiskId == "" {
 		return provider.ActionSucceeded, nil
 	}
-	if result.InstanceStatusSet[0].InstanceId != id || result.InstanceStatusSet[0].InstanceState == "" {
+	if disk.DiskUsage != "SYSTEM_DISK" || disk.DiskState == "" {
 		return "", &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return provider.ActionPending, nil

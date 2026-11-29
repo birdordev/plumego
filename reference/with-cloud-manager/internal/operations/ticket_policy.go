@@ -38,7 +38,10 @@ func migrateChangeTickets(ctx context.Context, db *sql.DB) error {
 }
 
 func MigrateChangeTicketEvents(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, "0102_change_ticket_events")
+	if err := dbschema.Apply(ctx, db, "0102_change_ticket_events"); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, "0209_change_ticket_request_payload")
 }
 
 func (s Store) GetTicketPolicy(ctx context.Context, token string, scope identity.Scope, revision int64) (policy TicketPolicy, err error) {

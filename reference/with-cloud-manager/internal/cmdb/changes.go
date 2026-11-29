@@ -2,9 +2,12 @@ package cmdb
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"hash"
 	"strconv"
 
 	dbutil "github.com/birdordev/plumego/store/db"
@@ -55,9 +58,7 @@ func (s Store) Changes(ctx context.Context, key MirrorKey, q ChangeQuery) (Chang
 				return err
 			}
 		}
-		next, err := scanReceipt(tx.QueryRowContext(ctx, `SELECT `+receiptColumns+`
-			FROM cmp_cmdb_reconciliations WHERE (source_url,tenant_id,project_id)=($1,$2,$3)
-				AND generation>$4 ORDER BY generation LIMIT 1`, append(scope, q.AfterGeneration)...), key.Scope)
+		next, err := nextMirrorReceipt(ctx, tx, key.Scope, scope, q.AfterGeneration)
 		if errors.Is(err, sql.ErrNoRows) {
 			if q.AfterChange != 0 {
 				return ErrChangeCursor
@@ -71,12 +72,18 @@ func (s Store) Changes(ctx context.Context, key MirrorKey, q ChangeQuery) (Chang
 			return ErrChangeGap
 		}
 		page.Publication = &next
-		return readMirrorChangePage(ctx, tx, scope, q, &page)
+		return readMirrorChangePage(ctx, tx, scope, q, &page, nil)
 	})
 	if err != nil {
 		return ChangePage{}, err
 	}
 	return page, nil
+}
+
+func nextMirrorReceipt(ctx context.Context, tx *sql.Tx, project Project, scope []any, after int64) (Receipt, error) {
+	return scanReceipt(tx.QueryRowContext(ctx, `SELECT `+receiptColumns+`
+		FROM cmp_cmdb_reconciliations WHERE (source_url,tenant_id,project_id)=($1,$2,$3)
+		AND generation>$4 ORDER BY generation LIMIT 1`, append(scope, after)...), project)
 }
 
 func requireMirrorPosition(ctx context.Context, tx *sql.Tx, query string, args []any) error {
@@ -90,7 +97,32 @@ func requireMirrorPosition(ctx context.Context, tx *sql.Tx, query string, args [
 	return nil
 }
 
-func readMirrorChangePage(ctx context.Context, tx *sql.Tx, scope []any, q ChangeQuery, page *ChangePage) (retErr error) {
+// The publication digest is the SHA-256 over every fixed-length record digest joined in change ordinal order.
+const mirrorChangeRecordHash = `sha256(convert_to(jsonb_build_array(change_id,action,account_id,region,kind,asset_id,asset)::text,'UTF8'))`
+
+func mirrorChangeDigest(ctx context.Context, tx *sql.Tx, scope []any, generation int64) (_ string, retErr error) {
+	rows, err := tx.QueryContext(ctx, `SELECT `+mirrorChangeRecordHash+`
+		FROM cmp_cmdb_asset_changes WHERE (source_url,tenant_id,project_id,generation)=($1,$2,$3,$4)
+		ORDER BY change_id`, append(scope, generation)...)
+	if err != nil {
+		return "", err
+	}
+	defer func() { retErr = errors.Join(retErr, rows.Close()) }()
+	digest := sha256.New()
+	for rows.Next() {
+		var recordHash sql.RawBytes
+		if err := rows.Scan(&recordHash); err != nil {
+			return "", err
+		}
+		digest.Write(recordHash)
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
+}
+
+func readMirrorChangePage(ctx context.Context, tx *sql.Tx, scope []any, q ChangeQuery, page *ChangePage, digest hash.Hash) (retErr error) {
 	args := append(scope, page.Publication.Generation, q.AfterChange)
 	if q.AfterChange != 0 {
 		if err := requireMirrorPosition(ctx, tx, `SELECT EXISTS (SELECT 1 FROM cmp_cmdb_asset_changes
@@ -98,9 +130,10 @@ func readMirrorChangePage(ctx context.Context, tx *sql.Tx, scope []any, q Change
 			return err
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT change_id,action,account_id,region,kind,asset_id,asset
+	rows, err := tx.QueryContext(ctx, `SELECT change_id,action,account_id,region,kind,asset_id,asset,
+		CASE WHEN $7::boolean THEN `+mirrorChangeRecordHash+` END
 		FROM cmp_cmdb_asset_changes WHERE (source_url,tenant_id,project_id,generation)=($1,$2,$3,$4)
-			AND change_id>$5 ORDER BY change_id LIMIT $6`, append(args, q.Limit+1)...)
+			AND change_id>$5 ORDER BY change_id LIMIT $6`, append(args, q.Limit+1, digest != nil)...)
 	if err != nil {
 		return err
 	}
@@ -112,8 +145,12 @@ func readMirrorChangePage(ctx context.Context, tx *sql.Tx, scope []any, q Change
 		}
 		var change MirrorChange
 		var asset []byte
-		if err := rows.Scan(&change.Sequence, &change.Action, &change.Account, &change.Region, &change.Kind, &change.ID, &asset); err != nil {
+		var recordHash sql.RawBytes
+		if err := rows.Scan(&change.Sequence, &change.Action, &change.Account, &change.Region, &change.Kind, &change.ID, &asset, &recordHash); err != nil {
 			return err
+		}
+		if digest != nil {
+			digest.Write(recordHash)
 		}
 		change.Asset = asset
 		page.Changes = append(page.Changes, change)

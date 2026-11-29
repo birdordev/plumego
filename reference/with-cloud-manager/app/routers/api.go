@@ -21,6 +21,7 @@ import (
 	operationhttp "with-cloud-manager/app/handlers/operations"
 	kvmapp "with-cloud-manager/app/kvm"
 	"with-cloud-manager/app/models"
+	billingservice "with-cloud-manager/app/services/billing"
 	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/audit"
 	"with-cloud-manager/internal/billing"
@@ -58,7 +59,9 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 		operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, operations.DispatchRevisionMigration, identity.AccountWriteModeMigration, operations.BareMetalPowerMigration,
 		operations.BareMetalPXEMigration, operations.BareMetalDeploymentMigration, operations.BareMetalReclaimsMigration,
 		operations.BareMetalReclaimRecoveriesMigration, operations.ObservationWorkerMigration, operations.EffectIDMigration,
-		operations.TerminalEventTimeMigration, operations.OperationRolloutMigration, operations.RolloutCopyPairsMigration, inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration)
+		operations.TerminalEventTimeMigration, operations.OperationRolloutMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration,
+		operations.VolumeObservationMigration, operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration,
+		operations.TencentRetirementEvidenceMigration, operations.HuaweiDeletionPreservationMigration, inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration)
 	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration,
 		inventory.TagPolicyAlertsMigration, operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration,
 		operations.QueueFindingsMigration, operations.ObservationQueueRepairMigration, operations.PowerObservationMigration,
@@ -126,6 +129,7 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 		app.Get(assets.ClusterWorkloadsRoute, assets.ClusterWorkloadsHandler(store, app.Logger())),
 		app.Get(billinghttp.BillingRoute, billinghttp.BillingHandler(billingStore, app.Logger())),
 		app.Get(billinghttp.BillingSummaryRoute, billinghttp.BillingSummaryHandler(billingStore, app.Logger())),
+		app.Post(billinghttp.ProjectCloseRoute, billinghttp.ProjectCloseHandler(billingservice.NewProjectCloseVerifier(billingStore), app.Logger())),
 		app.Get(billinghttp.AllocationRoute, billinghttp.AllocationHandler(billingStore, app.Logger())),
 		app.Post(billinghttp.AllocationRoute, billinghttp.AllocationWriteHandler(billingStore, app.Logger(), false)),
 		app.Post(billinghttp.AllocationPreviewRoute, billinghttp.AllocationWriteHandler(billingStore, app.Logger(), true)),

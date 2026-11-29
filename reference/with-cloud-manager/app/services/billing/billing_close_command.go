@@ -45,10 +45,7 @@ func runBillingProjectClose(ctx context.Context, store billing.Store, path strin
 	if err != nil {
 		return billingStorageError(err)
 	}
-	result := struct {
-		billing.ProjectCloseReport
-		ManifestSHA256 string `json:"manifest_sha256"`
-	}{ProjectCloseReport: report, ManifestSHA256: digest}
+	result := ProjectCloseEvidence{ProjectCloseReport: report, ManifestSHA256: digest}
 	return writeCloseResult(output, result, report.Passed)
 }
 

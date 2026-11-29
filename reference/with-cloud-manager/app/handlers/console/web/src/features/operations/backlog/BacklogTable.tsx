@@ -1,16 +1,14 @@
-import { consoleLocale, translate } from '../../../shared/i18n/runtime'
+import { translate } from '../../../shared/i18n/runtime'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { providerName } from '../../../shared/display/providers'
-import { timestamp } from '../../../shared/display/time'
+import { compactTimestamp, timestamp } from '../../../shared/display/time'
 import type { BacklogCounts, BacklogReport } from './schema'
 import './styles.css'
-
-const compactTime = new Intl.DateTimeFormat(consoleLocale, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 function backlogCell(count: number, time?: string) {
   if (time === undefined) return count
   const full = timestamp(time)
-  return <>{count}<time className="minor" dateTime={time} title={full} aria-label={full}>{compactTime.format(new Date(time))}</time></>
+  return <>{count}<time className="minor" dateTime={time} title={full} aria-label={full}>{compactTimestamp(time)}</time></>
 }
 
 type StateTime = 'earliest_ready_at' | 'earliest_recovery_at' | 'next_deferred_at'

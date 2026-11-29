@@ -14,6 +14,7 @@ platform:
   project-billing-summary: owner-scoped-original-currency-monthly-coverage-with-exact-source-revisions
   billing-close-verification: approved-current-archive-replay-and-exact-billed-and-effective-controls-per-currency
   project-billing-close-verification: project-account-coverage-and-current-archive-replay-in-one-postgresql-snapshot
+  project-billing-close-console: admin-scoped-approved-manifest-upload-with-bounded-online-replay-and-native-currency-evidence-download
   project-billing-budgets: versioned-account-selection-complete-currency-coverage-and-transactional-project-alerts
   billing-pull-month-window: offset-based-calendar-rollover-with-per-period-leases-and-late-restatements
   priority-cloud-billing-read-budgets: shared-head-get-admission-with-lease-and-profile-generation-fences
@@ -41,16 +42,19 @@ platform:
   project-operation-queue-findings: scoped-keyset-pagination-with-typed-queue-reasons-and-alert-drilldown
   operation-observation-queue-repair: reviewer-authorized-transactional-task-repair-for-read-only-convergence
   power-observation-authority: exact-review-evidence-with-read-only-freeze-and-post-read-authorization
+  volume-relationship-observation: reviewer-authorized-readback-with-dual-ownership-fences-and-atomic-topology-settlement
   project-operation-latency: first-lease-transaction-evidence-and-provider-scoped-observed-success-distributions
   operation-latency-release-gate: approved-cohort-manifest-with-scope-verification-and-independent-success-coverage-p95-checks
   operation-release-evidence: signed-case-and-artifact-bindings-with-live-provider-scope-and-terminal-ledger-verification
   operation-release-api-revision: opt-in-clean-git-build-revision-verification-on-every-live-ledger-read
   operation-release-worker-revision: lease-fenced-first-dispatch-and-aws-launch-replay-build-provenance
-  operation-release-rollout-coverage: project-readable-active-allowlist-and-verified-release-scope-match
+  operation-release-rollout-coverage: project-readable-active-allowlist-and-verified-dispatch-with-current-policy-and-credential-revisions
   image-copy-rollout-pairs: direction-and-peer-bound-admission-approval-and-dispatch-with-signed-release-coverage
   operation-terminal-effect-id: signed-stable-effect-id-across-point-in-time-recovery-and-redelivery
   operation-receipt-reconciliation: read-only-destination-scoped-terminal-receipts-with-bidirectional-window-and-expected-effects
   priority-cloud-inventory-schedules: versioned-admin-control-and-lease-fenced-checkpoint-publication
+  scheduled-inventory-checkpoints: all-inventory-providers-lease-and-credential-fenced-page-publication
+  created-resource-inventory-checkpoints: atomic-registration-and-in-flight-scope-invalidation
   priority-cloud-inventory-event-refresh: account-scoped-service-grants-durable-deduplicated-delivery-and-coalesced-checkpoint-safe-refresh
   priority-cloud-native-inventory-notices: private-event-function-relay-and-verified-account-instance-scope-with-durable-receipts
   priority-cloud-instance-desired-power: ownership-bound-expectations-with-revision-audit-and-fresh-observation-drift
@@ -71,6 +75,7 @@ platform:
   project-mixed-capacity-probe: synchronized-asset-inventory-and-operation-qualification-with-optional-repeat-completion-and-per-cohort-thresholds
   project-operation-admission-probe: bounded-project-scoped-submissions-with-receipt-deduplication-and-independent-http-round-trip-evidence
   signed-mixed-capacity-release: approved-workload-and-report-bindings-with-live-operation-id-set-and-worker-revision-reconciliation
+  signed-inventory-dispatch-capacity: approved-cohort-minimum-claims-and-wait-p95-recomputed-from-signed-controller-log-bindings
   project-asset-discovery-clients: scoped-list-history-topology-and-csv-with-shared-console-filters
   priority-cloud-volume-release: revision-and-dependency-preview-with-independent-approval-and-double-absence
   priority-cloud-volume-creation: scoped-zone-approval-single-pay-as-you-go-disk-with-token-marker-and-atomic-registration
@@ -127,14 +132,17 @@ platform:
   kvm-target-environment: pending-physical-host-validation
   change-ticket-policy: versioned-project-policy-with-frozen-operation-binding
   change-ticket-delivery: signed-project-outbox-opt-in
+  change-ticket-backfill: bounded-unlinked-pending-project-requests-with-stable-delivery-identity
+  change-ticket-bridge: standalone-signed-webhook-to-idempotent-adapter-put-and-authoritative-decision-readback
   change-ticket-approval: monotonic-service-receipt-and-independent-local-approval
-  change-ticket-dispatch: current-receipt-and-verifier-required-before-send-and-aws-create-replay
+  change-ticket-dispatch: current-verifier-and-exact-receipt-audit-at-first-dispatch-and-aws-create-replay
   change-ticket-target-environment: pending-itsm-integration
   cmdb-source: project-scoped-inventory-and-topology-snapshot-v1
   cmdb-stream-authorization: transactional-account-visibility-revision-and-final-member-recheck
   cmdb-mirror: postgresql-atomic-reconciliation-and-versioned-receipts
   cmdb-incremental-consumption: optional-bounded-committed-generation-history-with-read-checkpoints-and-gap-detection
   cmdb-consumer-baseline: generation-bound-mirror-export-with-offline-integrity-and-scope-verification
+  cmdb-postgresql-consumer: scope-checked-baseline-restore-and-atomic-asset-and-checkpoint-application-of-receipt-bound-incremental-publications
   cmdb-removal-approval: full-snapshot-preview-with-budget-and-generation-bound-exact-removal-fingerprint
   cmdb-recovery: validated-sha256-stream-with-capture-and-generation-fences
   cmdb-target-environment: pending-target-system-mapping-and-capacity
@@ -198,7 +206,7 @@ providers:
     load-balancer-backend-attach: approved-owned-instance-in-same-vpc-with-zero-initial-weight
     instance-retirement: independently-approved-stopped-pay-as-you-go-with-system-disk-loss-confirmation
     instance-retirement-config: allow_instance_retirement
-    instance-retirement-observation: receipt-and-two-complete-cvm-detail-and-status-empty-results
+    instance-retirement-observation: two-fenced-cvm-detail-status-and-exact-cbs-absence-rounds-with-receipt-loss-recovery
     instance-retirement-local-evidence: tc3-signed-tls-fixture-and-postgresql
     instance-resize-config: instance_resize_sizes
     instance-resize-observation: latest-operation-and-target-type-with-provider-auto-start-consent
@@ -289,7 +297,8 @@ providers:
     instance-resize-config: instance_resize_sizes
     instance-resize-observation: same-zone-configured-type-observed-before-separate-start
     actions: [create-instance, resize-instance, start-instance, stop-instance, reboot-instance, retire-instance, attach-volume, detach-volume, create-volume, resize-volume, release-volume, delete-instance, create-network, delete-network, create-subnet, delete-subnet, create-security-group, delete-security-group, create-security-group-rule, revoke-security-group-rule, create-elastic-ip, bind-elastic-ip, unbind-elastic-ip, release-elastic-ip, create-snapshot, delete-snapshot, restore-snapshot, rollback-snapshot, create-image, copy-image, delete-image, rename-load-balancer, rename-load-balancer-listener, rename-load-balancer-target-group, set-load-balancer-backend-weight, detach-load-balancer-backend, attach-load-balancer-backend, set-dns-record-status, update-dns-record, create-dns-record, delete-dns-record, scale-workload, rename-database-instance, recover-database-instance, rename-cache-instance, set-bucket-versioning, enable-bucket-encryption]
-    instance-retirement-observation: ali-instance-and-system-disk-exact-empty-results
+    instance-retirement-observation: scoped-instance-detail-status-and-system-disk-absence-with-ledger-guard
+    instance-deletion-preservation: durable-disk-set-review-resume-and-two-scoped-instance-absence-and-disk-presence-rounds
     security-group-local-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
     elastic-ip-create-recovery: observe-scoped-allocation-marker-or-manual-review
     elastic-ip-release-confirmation: two-scoped-absence-observations
@@ -378,7 +387,7 @@ providers:
     instance-resize-config: instance_resize_sizes
     instance-resize-observation: scoped-job-and-stopped-target-type
     actions: [create-instance, resize-instance, start-instance, stop-instance, reboot-instance, retire-instance, attach-volume, detach-volume, create-volume, resize-volume, release-volume, delete-instance, create-network, delete-network, create-subnet, delete-subnet, create-security-group, delete-security-group, create-security-group-rule, revoke-security-group-rule, create-elastic-ip, bind-elastic-ip, unbind-elastic-ip, release-elastic-ip, create-snapshot, delete-snapshot, restore-snapshot, rollback-snapshot, create-image, copy-image, delete-image, rename-load-balancer, rename-load-balancer-listener, rename-load-balancer-target-group, set-load-balancer-backend-weight, detach-load-balancer-backend, attach-load-balancer-backend, set-dns-record-status, update-dns-record, create-dns-record, delete-dns-record, scale-workload, rename-database-instance, recover-database-instance, rename-cache-instance, set-bucket-versioning, enable-bucket-encryption]
-    instance-retirement-observation: target-bound-job-and-exact-ecs-evs-absence
+    instance-retirement-observation: target-bound-job-and-exact-ecs-evs-absence-with-atomic-system-disk-removal
     security-group-local-evidence: scoped-iam-tls-protocol-fixture-and-postgresql
     elastic-ip-create-recovery: observe-scoped-allocation-marker-or-manual-review
     elastic-ip-release-confirmation: two-scoped-absence-observations

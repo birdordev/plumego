@@ -134,8 +134,13 @@ func resolveApprovedAssetChange(ctx context.Context, tx *sql.Tx, w *work, scopeI
 	if err != nil {
 		return target, beforeWrite, err
 	}
-	if target.ScopeID != scopeID || target.OwnershipRevision != w.ownership ||
-		target.MembershipRevision != membership || target.CredentialRevision != credential {
+	if target.ScopeID != scopeID || target.MembershipRevision != membership || target.CredentialRevision != credential {
+		return target, beforeWrite, identity.ErrAccountStale
+	}
+	if w.Action == retireInstance && !beforeWrite && observer.principal != "" {
+		return target, beforeWrite, checkInstanceObservationOwnership(ctx, tx, actor, w.Account, target, w.ownership, w.credential)
+	}
+	if target.OwnershipRevision != w.ownership {
 		return target, beforeWrite, identity.ErrAccountStale
 	}
 	return target, beforeWrite, nil

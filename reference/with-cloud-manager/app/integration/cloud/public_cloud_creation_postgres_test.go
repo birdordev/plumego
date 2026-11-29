@@ -25,6 +25,7 @@ import (
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/publiccloud"
@@ -226,10 +227,14 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 				t.Fatalf("lost create response did not enter observation: %+v", observing)
 			}
 			waitPendingCloudObservation(t, db, launch.ID)
-			fixture.ready.Store(true)
-			if succeeded := wait(launch, "succeeded", true); succeeded.AssetID != tc.instance || fixture.writes.Load() != 1 {
-				t.Fatalf("creation did not reconcile exactly once: %+v", succeeded)
-			}
+			key := inventory.Key{Tenant: scope.Tenant, Account: tc.name, Region: tc.region, Kind: provider.Instance}
+			assertCreationFencesInventoryPage(t, db, key, func() provider.Object {
+				fixture.ready.Store(true)
+				if succeeded := wait(launch, "succeeded", true); succeeded.AssetID != tc.instance || fixture.writes.Load() != 1 {
+					t.Fatalf("creation did not reconcile exactly once: %+v", succeeded)
+				}
+				return provider.Object{ID: tc.instance, Name: input.Name, Status: "pending"}
+			})
 			var published, instanceLinked bool
 			if err := db.QueryRowContext(ctx, `SELECT
 				EXISTS(SELECT 1 FROM cmp_operation_event_outbox AS d JOIN cmp_instance_operation_events AS e ON e.event_id=d.sequence

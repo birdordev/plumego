@@ -45,9 +45,12 @@ func (s *SnapshotWriter) Asset(asset inventory.CMDBAsset) error {
 }
 
 func (s *SnapshotWriter) Finish() error {
-	return s.write(record{Type: "complete", Summary: &Summary{
-		Count: s.count, SHA256: hex.EncodeToString(s.digest.Sum(nil)),
-	}}, false)
+	summary := s.summary()
+	return s.write(record{Type: "complete", Summary: &summary}, false)
+}
+
+func (s *SnapshotWriter) summary() Summary {
+	return Summary{Count: s.count, SHA256: hex.EncodeToString(s.digest.Sum(nil))}
 }
 
 func (s *SnapshotWriter) write(entry record, hashed bool) error {

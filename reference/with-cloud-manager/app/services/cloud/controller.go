@@ -100,13 +100,13 @@ func InventoryScheduleExecutor(db *sql.DB, profiles map[string]string, transport
 		args := []string{"scan", key.Tenant, key.Account, region, string(key.Kind)}
 		switch task.Provider {
 		case awsec2.Name:
-			return nil, RunAWS(ctx, db, args, path)
+			return nil, runAWS(ctx, db, args, path, &task)
 		case provider.Redfish:
-			return nil, RunRedfish(ctx, db, args, path, transport)
+			return nil, runRedfish(ctx, db, args, path, transport, &task)
 		case provider.VSphere:
-			return nil, RunVSphere(ctx, db, args, path, transport)
+			return nil, runVSphere(ctx, db, args, path, transport, &task)
 		case openstack.Name:
-			return nil, RunOpenStack(ctx, db, args, path, nil)
+			return nil, runOpenStack(ctx, db, args, path, &http.Client{Transport: transport}, &task)
 		case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
 			return nil, scanScheduledPublicCloud(ctx, db, task, path, transport)
 		default:
@@ -121,12 +121,15 @@ func scanScheduledPublicCloud(ctx context.Context, db *sql.DB, task controller.T
 	if err != nil {
 		return err
 	}
-	store := inventory.NewStore(db)
+	return scanScheduledInventory(ctx, inventory.NewStore(db), task, scheduledDiscovery{Discovery: client, budget: budget})
+}
+
+func scanScheduledInventory(ctx context.Context, store inventory.Store, task controller.Task, reader provider.Discovery) error {
 	claim, err := store.ClaimScheduled(ctx, task.Key, 10*time.Minute, task.CredentialRevision, task.Lease)
 	if err != nil {
 		return err
 	}
-	return ScanInventoryPages(ctx, store, claim, scheduledDiscovery{Discovery: client, budget: budget})
+	return ScanInventoryPages(ctx, store, claim, reader)
 }
 
 func MigrateController(ctx context.Context, db *sql.DB) error {

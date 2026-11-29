@@ -1,40 +1,47 @@
 import { readFileSync } from 'node:fs'
-import type { Plugin } from 'vite'
-import { discoverLocales, messageDirectory } from './scripts/locale-registry.mjs'
-import localeConfig from './src/shared/i18n/locales.json' with { type: 'json' }
+import { relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { normalizePath, type Plugin } from 'vite'
+import { readLocaleRegistry } from './scripts/locale-registry.mjs'
 
-function localizedEntry(html: string, defaultLocale: string, locales: readonly string[]) {
-  const resources = new Map(locales.map((locale) => [locale, JSON.parse(readFileSync(
-    new URL(`${locale}/startup.json`, messageDirectory), 'utf8',
-  )) as Record<string, string>]))
+function localizedEntry(html: string, { defaultLocale, resources }: ReturnType<typeof readLocaleRegistry>) {
+  const startup = resources.map(({ id, startup }) => ({
+    id,
+    messages: JSON.parse(readFileSync(startup, 'utf8')) as Record<string, string>,
+  }))
   const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
   return html
     .replace('__CONSOLE_LOCALE__', () => escape(defaultLocale))
-    .replace('__CONSOLE_TITLE__', () => escape(resources.get(defaultLocale)!['console.title']))
-    .replace('__CONSOLE_NOSCRIPT__', () => locales.map((locale) =>
-      `<p lang="${escape(locale)}">${escape(resources.get(locale)!['console.javascriptRequired'])}</p>`).join(''))
+    .replace('__CONSOLE_TITLE__', () => escape(startup[0].messages['console.title']))
+    .replace('__CONSOLE_NOSCRIPT__', () => startup.map(({ id, messages }) =>
+      `<p lang="${escape(id)}">${escape(messages['console.javascriptRequired'])}</p>`).join(''))
 }
 
+const webDirectory = fileURLToPath(new URL('.', import.meta.url))
 const registryId = 'virtual:console-locales'
 const catalogPrefix = registryId + '/'
 
 export function consoleLocales(): Plugin {
-  const { defaultLocale } = localeConfig
-  const locales = discoverLocales(messageDirectory, defaultLocale)
-  const resourcePath = (locale: string, file: string) => JSON.stringify('/src/shared/i18n/messages/' + locale + '/' + file)
+  const localeRegistry = readLocaleRegistry()
+  const { defaultLocale, resources } = localeRegistry
+  const resourcePath = (url: URL) => JSON.stringify('/' + normalizePath(relative(webDirectory, fileURLToPath(url))))
   const registry = [
-    ...locales.map((locale, index) => 'import startup' + index + ' from ' + resourcePath(locale, 'startup.json')),
+    ...resources.map(({ startup }, index) => 'import startup' + index + ' from ' + resourcePath(startup)),
     'export const defaultLocale = ' + JSON.stringify(defaultLocale),
-    'export const supportedLocales = ' + JSON.stringify(locales),
-    'export const bootResources = {' + locales.map((locale, index) => JSON.stringify(locale) + ':startup' + index).join(',') + '}',
-    'export const catalogLoaders = {' + locales.map((locale) =>
-      JSON.stringify(locale) + ':()=>import(' + JSON.stringify(catalogPrefix + locale) + ').then((module)=>module.default)').join(',') + '}',
+    'export const locales = [',
+    ...resources.map(({ id }, index) =>
+      `{ id: ${JSON.stringify(id)}, startup: startup${index}, load: () => import(${JSON.stringify(catalogPrefix + id)}).then((module) => module.default) },`),
+    ']',
   ].join('\n')
 
-  const catalogs = new Map(locales.map((locale) => [catalogPrefix + locale, [
-    "const parts = import.meta.glob(" + resourcePath(locale, 'console/*.json') + ", { eager: true, import: 'default' })",
-    'export default Object.assign({}, ...Object.values(parts))',
-  ].join('\n')]))
+  const catalogs = new Map(resources.map(({ id, catalogs }) => {
+    const parts = catalogs.map(({ url }, index) => ({ name: 'part' + index, path: resourcePath(url) }))
+    const source = [
+      ...parts.map(({ name, path }) => `import ${name} from ${path}`),
+      `export default { ${parts.map(({ name }) => '...' + name).join(', ')} }`,
+    ].join('\n')
+    return [catalogPrefix + id, source]
+  }))
 
   return {
     name: 'cloud-manager-console-locales',
@@ -46,7 +53,7 @@ export function consoleLocales(): Plugin {
       if (id.startsWith('\0' + catalogPrefix)) return catalogs.get(id.slice(1))
     },
     transformIndexHtml(html) {
-      return localizedEntry(html, defaultLocale, locales)
+      return localizedEntry(html, localeRegistry)
     },
   }
 }

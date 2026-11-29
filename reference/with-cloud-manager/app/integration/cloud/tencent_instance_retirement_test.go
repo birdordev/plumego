@@ -179,14 +179,15 @@ func TestAcceptanceTencentInstanceRetirement(t *testing.T) {
 	f.dropReply.Store(true)
 	unknown := submit("lost-reply")
 	approve(unknown)
-	if result := wait(unknown, "needs_review"); result.OutcomeReason != "instance_retirement_receipt_required" ||
-		result.ProviderRequestID != "" || f.writes.Load() != 1 {
+	if result := wait(unknown, "observing"); result.OutcomeReason != "submission_outcome_unknown" {
+		t.Fatalf("lost reply did not enter observation: %+v", result)
+	}
+	retirementFixtureExec(t, db, `UPDATE cmp_operation_tasks SET max_attempts=attempts+1 WHERE id=$1`, unknown.ID)
+	if result := wait(unknown, "needs_review"); result.OutcomeReason != "instance_retirement_requires_evidence" ||
+		result.ProviderRequestID != "" || f.writes.Load() != 1 || result.InstanceRetirementIntent == nil || !result.InstanceRetirementIntent.CanRetryObservation {
 		t.Fatalf("lost reply was incorrectly retried or confirmed: %+v", result)
 	}
 	evidence := operations.ObservationRetry{EvidenceRef: "fixture/cam-audit"}
-	if _, err := store.RetryCreationObservation(ctx, retirementReviewer, scope, unknown.ID, evidence); !errors.Is(err, operations.ErrConflict) {
-		t.Fatalf("observation restarted without a receipt: %v", err)
-	}
 	if _, err := store.Resolve(ctx, retirementReviewer, scope, unknown.ID, operations.Resolution{
 		Decision: "failed", EvidenceRef: "fixture/no-effect-verified",
 	}); err != nil {
@@ -227,6 +228,8 @@ func TestAcceptanceTencentInstanceRetirement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.dropReply.Store(true)
+	f.acceptOnDrop.Store(true)
 	approve(op)
 	waitRetirementRound(t, db, op.ID, 1, 0)
 	waitRetirementRound(t, db, op.ID, 2, 0)
@@ -234,24 +237,47 @@ func TestAcceptanceTencentInstanceRetirement(t *testing.T) {
 	f.statusMode.Store(1)
 	waitRetirementRound(t, db, op.ID, 3, 0)
 	f.statusMode.Store(0)
-	waitRetirementRound(t, db, op.ID, 4, 1)
-	f.statusMode.Store(2)
-	waitRetirementRound(t, db, op.ID, 5, 0)
-	f.statusMode.Store(3)
+	f.diskMode.Store(1)
+	waitRetirementRound(t, db, op.ID, 4, 0)
+	assertLegacyRetirementCannotSettle(t, db, op.ID, 4)
+	f.diskMode.Store(0)
+	waitRetirementRound(t, db, op.ID, 5, 1)
+	f.diskMode.Store(2)
+	waitRetirementRound(t, db, op.ID, 6, 0)
+	f.diskMode.Store(3)
 	elapseOperationCooldown(t, db, op.ID)
 	op = wait(op, "needs_review")
-	if op.ProviderRequestID != retirementReceipt || op.InstanceRetirementIntent == nil || op.InstanceRetirementIntent.SystemDiskID != retirementDisk ||
-		op.InstanceRetirementIntent.DiskOwnershipRevision != 1 || f.writes.Load() != 2 {
+	if op.ProviderRequestID != "" || op.InstanceRetirementIntent == nil || op.InstanceRetirementIntent.SystemDiskID != retirementDisk ||
+		op.InstanceRetirementIntent.DiskOwnershipRevision != 1 || !op.InstanceRetirementIntent.CanRetryObservation || f.writes.Load() != 2 {
 		t.Fatalf("lost retirement evidence or repeated dispatch: %+v", op)
 	}
-	f.statusMode.Store(0)
+	f.diskMode.Store(0)
 	enabled.Store(false)
+	diskClaim, err := assets.Claim(ctx, inventory.Key{Tenant: "tenant", Account: f.vendor, Region: f.region, Kind: provider.Volume}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identity.NewAccountAdmin(db).Change(ctx, retirementRequester, scope, f.vendor, 1, identity.AccountChange{Action: "disable-write"}); err != nil {
+		t.Fatal(err)
+	}
+	var attempts int
+	if err := db.QueryRowContext(ctx, `SELECT attempts FROM cmp_operation_tasks WHERE id=$1`, op.ID).Scan(&attempts); err != nil {
+		t.Fatal(err)
+	}
 	retryRetirementObservation(t, store, scope, op.ID, evidence)
-	waitRetirementRound(t, db, op.ID, 1, 1)
+	waitRetirementRound(t, db, op.ID, attempts+1, 1)
+	var topic string
+	if err := db.QueryRowContext(ctx, `SELECT topic FROM cmp_operation_tasks WHERE id=$1`, op.ID).Scan(&topic); err != nil || topic != "cmp.instance.tencent-retirement-observation.v1" {
+		t.Fatalf("recovery leased by legacy workers: %q %v", topic, err)
+	}
 	wait(op, "succeeded")
 	if _, _, err := assets.ScanPage(ctx, claim, staleAssetDiscovery{item: provider.Object{ID: retirementInstance,
 		Name: "stale fixture", Status: "STOPPED"}}); err != nil && !errors.Is(err, inventory.ErrStale) {
 		t.Fatal(err)
+	}
+	if _, _, err := assets.ScanPage(ctx, diskClaim, staleAssetDiscovery{item: provider.Object{ID: retirementDisk,
+		Name: "stale fixture disk", Status: "ATTACHED"}}); !errors.Is(err, inventory.ErrStale) {
+		t.Fatalf("late disk scan could publish a retired system disk: %v", err)
 	}
 	assertRetirementPublished(t, db, op.ID)
 	if f.writes.Load() != 2 {

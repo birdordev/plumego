@@ -2,13 +2,11 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import config from '../src/shared/i18n/locales.json' with { type: 'json' }
-import { discoverLocales, messageDirectory } from './locale-registry.mjs'
+import { hasMessageArity } from '../src/shared/i18n/message-template.mjs'
+import { readLocaleRegistry, startupMessageKeys } from './locale-registry.mjs'
 import { consoleMessages } from './locale-source.mjs'
 
-const resourceRoot = fileURLToPath(messageDirectory)
-const startup = new Map(['console.title', 'console.loadError', 'console.language', 'console.languageName',
-  'console.javascriptRequired'].map((key) => [key, 0]))
+const startup = new Map(startupMessageKeys.map((key) => [key, 0]))
 
 async function collect() {
   const files = await readdir('src', { withFileTypes: true, recursive: true })
@@ -50,8 +48,7 @@ function checkCatalog(path, entries, expected) {
   for (const [key, arity] of expected) {
     const text = entries[key]
     if (typeof text !== 'string' || !text.trim()) throw new Error(path + ' is missing translation ' + key)
-    const placeholders = new Set([...text.matchAll(/\{\{(\d+)}}/g)].map((match) => Number(match[1])))
-    if (placeholders.size !== arity || [...placeholders].some((position) => position >= arity)) {
+    if (!hasMessageArity(text, arity)) {
       throw new Error(path + ' interpolation does not match the call for ' + key)
     }
   }
@@ -60,16 +57,11 @@ function checkCatalog(path, entries, expected) {
   }
 }
 
-async function loadConsoleParts(locale) {
-  const directory = join(resourceRoot, locale, 'console')
-  const parts = new Map()
-  for (const name of (await readdir(directory)).sort()) {
-    if (!name.endsWith('.json')) continue
-    const path = join(directory, name)
-    if (!/^[a-z][a-z0-9-]*\.json$/.test(name)) throw new Error(path + ' has an invalid business catalog filename')
-    parts.set(name, { path, entries: await readCatalog(path) })
-  }
-  return parts
+async function loadConsoleParts(resource) {
+  return new Map(await Promise.all(resource.catalogs.map(async ({ name, url }) => {
+    const path = fileURLToPath(url)
+    return [name, { path, entries: await readCatalog(path) }]
+  })))
 }
 
 function consoleLayout(parts, messages) {
@@ -107,14 +99,15 @@ const messages = await collect()
 if (process.argv[2] === '--list') {
   console.log(JSON.stringify(Object.fromEntries([...messages].sort()), null, 2))
 } else {
-  const locales = discoverLocales(messageDirectory, config.defaultLocale)
-  const defaultParts = await loadConsoleParts(config.defaultLocale)
+  const { resources } = readLocaleRegistry()
+  const [defaultResource] = resources
+  const defaultParts = await loadConsoleParts(defaultResource)
   const layout = consoleLayout(defaultParts, messages)
-  for (const locale of locales) {
-    const path = join(resourceRoot, locale, 'startup.json')
+  for (const resource of resources) {
+    const path = fileURLToPath(resource.startup)
     checkCatalog(path, await readCatalog(path), startup)
-    const parts = locale === config.defaultLocale ? defaultParts : await loadConsoleParts(locale)
-    checkConsoleParts(locale, parts, layout)
+    const parts = resource === defaultResource ? defaultParts : await loadConsoleParts(resource)
+    checkConsoleParts(resource.id, parts, layout)
   }
-  console.log(`Verified ${locales.length} locales and ${startup.size + messages.size} console messages`)
+  console.log(`Verified ${resources.length} locales and ${startup.size + messages.size} console messages`)
 }

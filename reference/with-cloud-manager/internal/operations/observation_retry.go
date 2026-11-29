@@ -18,6 +18,8 @@ type ObservationRetry struct {
 	RepairQueue        bool   `json:"repair_queue,omitempty"`
 }
 
+const observationRestarted = "observation_restarted"
+
 func (s Store) RetryCreationObservation(ctx context.Context, token string, scope identity.Scope, id string, request ObservationRetry) (Operation, error) {
 	if !operationKey.MatchString(id) || !evidenceReference.MatchString(request.EvidenceRef) ||
 		(request.ProviderResourceID != "" && !provider.ValidDNSRecordID(request.ProviderResourceID)) {
@@ -34,10 +36,10 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			return err
 		}
 		var requester string
-		var ownership, credential int64
-		err = scanOperation(tx.QueryRowContext(ctx, "SELECT "+operationFields+",principal_id,ownership_revision,credential_revision"+
+		var ownership, credential, volumeRevision int64
+		err = scanOperation(tx.QueryRowContext(ctx, "SELECT "+operationFields+",principal_id,ownership_revision,credential_revision,volume_revision"+
 			" FROM cmp_instance_operations WHERE (operation_id,tenant_id,project_id)=($1,$2,$3) FOR UPDATE", id, actor.Tenant, actor.Project),
-			&op, &requester, &ownership, &credential)
+			&op, &requester, &ownership, &credential, &volumeRevision)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity.ErrForbidden
 		}
@@ -66,9 +68,6 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 		if !supportsObservationRetry(op.Action) || (queueStatus == "" && !request.RepairQueue) {
 			return identity.ErrForbidden
 		}
-		if op.Action == retireInstance && !requestIDPattern.MatchString(op.ProviderRequestID) {
-			return ErrConflict
-		}
 		if request.RepairQueue {
 			issue, err := observationQueueIssue(ctx, tx, actor, op)
 			if err != nil {
@@ -81,16 +80,16 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			return ErrConflict
 		}
 		var access identity.AccountAccess
-		power := instancePowerAction(op.Action)
-		if power {
-			dispatched, dispatchErr := powerDispatchRecorded(ctx, tx, id)
+		instance := requiresInstanceObservationAuthority(op)
+		if instance {
+			dispatched, dispatchErr := instanceDispatchRecorded(ctx, tx, id)
 			if dispatchErr != nil {
 				return dispatchErr
 			}
 			if !dispatched {
 				return ErrConflict
 			}
-			access, err = authorizePowerObservation(ctx, tx, actor, op, ownership, credential)
+			access, err = authorizeInstanceObservation(ctx, tx, actor, op, ownership, credential, volumeRevision)
 		} else if op.ResourceKind == provider.BareMetal || op.Action == retireInstance || op.Action == revokeSecurityRule || op.Action == deleteImage || isNetworkDeletion(op.Action) || op.Action == deleteSnapshot || op.Action == rollbackSnapshot || op.Action == releaseElasticIP || isElasticIPBinding(op.Action) || isLoadBalancerMutation(op.Action) || isDNSRecordMutation(op.Action) || op.Action == scaleWorkload || op.Action == renameDatabaseInstance || op.Action == renameCacheInstance || op.Action == resizeVolume || op.Action == resizeInstance || isBucketSettingMutation(op.Action) || op.Action == releaseVolume {
 			access, err = identity.NewStore(tx).AuthorizeAccount(ctx, actor, op.Account, identity.View)
 		} else {
@@ -98,6 +97,18 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 		}
 		if err != nil {
 			return err
+		}
+		if op.Action == retireInstance {
+			if !canObserveRetirement(op, access.Provider) {
+				return ErrConflict
+			}
+			dispatched, err := instanceDispatchRecorded(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if !dispatched {
+				return ErrConflict
+			}
 		}
 		if op.Action == rollbackSnapshot && (access.Provider != provider.HuaweiECS || op.ProviderRequestID == "") {
 			return ErrConflict
@@ -123,7 +134,8 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 		}
 		if op.Action == retireInstance {
 			query = `UPDATE cmp_instance_retirement_intents SET observation_reviewer=$2,
-				observation_membership_revision=$3,observation_credential_revision=$4,absence_observations=0,last_absence_attempt=0 WHERE operation_id=$1`
+				observation_membership_revision=$3,observation_credential_revision=$4,
+				absence_observations=0,last_absence_attempt=0,last_scoped_status_attempt=0 WHERE operation_id=$1`
 		}
 		if op.Action == enableBucketEncryption {
 			query = `UPDATE cmp_bucket_encryption_intents SET observation_reviewer=$2,
@@ -221,9 +233,16 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			if _, err := inventory.ResolveBareMetalObservation(ctx, tx, actor, op.Account, op.Region, op.AssetID); err != nil {
 				return err
 			}
-		} else if !power {
+		} else if !instance {
 			if _, err := tx.ExecContext(ctx, query, id, actor.Principal,
 				access.MembershipRevision, access.CredentialRevision); err != nil {
+				return err
+			}
+		}
+		if op.Action == retireInstance {
+			readback := op
+			readback.Status = "observing"
+			if err := checkInstanceRetirement(ctx, tx, &work{Operation: readback, actor: actor, ownership: ownership, credential: credential}); err != nil {
 				return err
 			}
 		}
@@ -233,15 +252,27 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			access.MembershipRevision, access.CredentialRevision, request.ProviderResourceID, request.RepairQueue); err != nil {
 			return err
 		}
-		reason := "observation_restarted"
-		if power {
-			if err := bindPowerObservation(ctx, tx, id, actor.Principal, request.EvidenceRef); err != nil {
+		reason := observationRestarted
+		if instance {
+			if err := bindInstanceObservation(ctx, tx, id, actor.Principal, request.EvidenceRef); err != nil {
 				return err
 			}
 			reason = powerObservationRestarted
+			switch {
+			case op.Action == "delete":
+				reason = deletionObservationRestarted
+				if preservesDeletionDisks(access.Provider) {
+					if _, err := tx.ExecContext(ctx, `UPDATE cmp_instance_deletion_preservation SET complete_rounds=0,last_complete_attempt=0
+						WHERE operation_id=$1`, id); err != nil {
+						return err
+					}
+				}
+			case volumeAction(op.Action):
+				reason = volumeObservationRestarted
+			}
 		}
-		if request.RepairQueue || power {
-			if err := s.repairObservationTask(ctx, tx, actor, op, queueStatus == ""); err != nil {
+		if request.RepairQueue || instance || (op.Action == retireInstance && access.Provider == provider.TencentCVM) {
+			if err := s.repairObservationTask(ctx, tx, actor, op, access.Provider, queueStatus == ""); err != nil {
 				return err
 			}
 			if request.RepairQueue {

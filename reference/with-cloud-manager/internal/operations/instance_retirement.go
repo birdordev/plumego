@@ -35,6 +35,7 @@ type InstanceRetirementPreview struct {
 type InstanceRetirementView struct {
 	SystemDiskID          string `json:"system_disk_id"`
 	DiskOwnershipRevision int64  `json:"disk_ownership_revision"`
+	CanRetryObservation   bool   `json:"can_retry_observation"`
 }
 
 func (s Store) PreviewInstanceRetirement(ctx context.Context, token string, scope identity.Scope, account, region, id string) (InstanceRetirementPreview, error) {

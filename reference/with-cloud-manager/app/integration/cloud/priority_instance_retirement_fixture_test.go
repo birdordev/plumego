@@ -19,6 +19,8 @@ type priorityRetirementFixture struct {
 	diskAbsent           atomic.Bool
 	limited              atomic.Bool
 	badEvidence          atomic.Bool
+	statusDenied         atomic.Bool
+	statusStillVisible   atomic.Bool
 }
 
 func (f *priorityRetirementFixture) serveRetirement(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -59,6 +61,21 @@ func (f *priorityRetirementFixture) serveAlibabaRetirement(t *testing.T, w http.
 				"DeletionProtection": false, "OperationLocks": map[string]any{"LockReason": []any{}}})
 		}
 		testsupport.WriteJSON(t, w, map[string]any{"Instances": map[string]any{"Instance": rows}})
+	case "DescribeInstanceStatus":
+		if q.Get("RegionId") != f.region || q.Get("InstanceId.1") != f.instance || q.Get("PageNumber") != "1" || q.Get("PageSize") != "10" {
+			return false
+		}
+		if f.statusDenied.Load() {
+			w.WriteHeader(http.StatusForbidden)
+			testsupport.WriteJSON(t, w, map[string]string{"Code": "Forbidden.RAM"})
+			return true
+		}
+		rows := []map[string]string{}
+		if f.writes.Load() == 0 || f.statusStillVisible.Load() {
+			rows = append(rows, map[string]string{"InstanceId": f.instance, "Status": "Stopped"})
+		}
+		testsupport.WriteJSON(t, w, map[string]any{"TotalCount": len(rows), "PageNumber": 1, "PageSize": 10,
+			"InstanceStatuses": map[string]any{"InstanceStatus": rows}})
 	case "DescribeDisks":
 		if q.Get("RegionId") != f.region || (q.Has("InstanceId") && q.Get("InstanceId") != f.instance) ||
 			(q.Has("DiskIds") && q.Get("DiskIds") != diskArray) || (q.Has("InstanceId") && q.Has("DiskIds")) {

@@ -13,28 +13,38 @@ import (
 )
 
 type releaseCapacityPolicy struct {
-	From                    time.Time `json:"from"`
-	Until                   time.Time `json:"until"`
-	AssetWorkloadSHA256     string    `json:"asset_workload_sha256"`
-	AdmissionWorkloadSHA256 string    `json:"admission_workload_sha256"`
+	From                    time.Time              `json:"from"`
+	Until                   time.Time              `json:"until"`
+	AssetWorkloadSHA256     string                 `json:"asset_workload_sha256"`
+	AdmissionWorkloadSHA256 string                 `json:"admission_workload_sha256"`
+	InventoryDispatch       *releaseDispatchPolicy `json:"inventory_dispatch,omitempty"`
 }
 
 func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
 	window := operations.LatencyFilter{From: p.From, Until: p.Until}
 	return window.Valid() && p.Until.Sub(p.From) <= 600*time.Second && !p.From.Before(from) && !p.Until.After(until) &&
-		validReleaseHex(p.AssetWorkloadSHA256, 32) && validReleaseHex(p.AdmissionWorkloadSHA256, 32)
+		validReleaseHex(p.AssetWorkloadSHA256, 32) && validReleaseHex(p.AdmissionWorkloadSHA256, 32) &&
+		(p.InventoryDispatch == nil || p.InventoryDispatch.valid())
 }
 
 type releaseCapacityArchive struct {
-	AssetWorkload     releaseArtifact `json:"asset_workload"`
-	AssetReport       releaseArtifact `json:"asset_report"`
-	AdmissionWorkload releaseArtifact `json:"admission_workload"`
-	AdmissionReport   releaseArtifact `json:"admission_report"`
+	AssetWorkload        releaseArtifact  `json:"asset_workload"`
+	AssetReport          releaseArtifact  `json:"asset_report"`
+	AdmissionWorkload    releaseArtifact  `json:"admission_workload"`
+	AdmissionReport      releaseArtifact  `json:"admission_report"`
+	InventoryDispatchLog *releaseArtifact `json:"inventory_dispatch_log,omitempty"`
 }
 
-func (a releaseCapacityArchive) valid() bool {
-	seen := make(map[string]bool, 4)
-	for _, artifact := range []releaseArtifact{a.AssetWorkload, a.AssetReport, a.AdmissionWorkload, a.AdmissionReport} {
+func (a releaseCapacityArchive) valid(requireDispatch bool) bool {
+	if (a.InventoryDispatchLog != nil) != requireDispatch {
+		return false
+	}
+	artifacts := []releaseArtifact{a.AssetWorkload, a.AssetReport, a.AdmissionWorkload, a.AdmissionReport}
+	if a.InventoryDispatchLog != nil {
+		artifacts = append(artifacts, *a.InventoryDispatchLog)
+	}
+	seen := make(map[string]bool, len(artifacts))
+	for _, artifact := range artifacts {
 		if !artifact.valid() || seen[artifact.Path] {
 			return false
 		}
@@ -44,11 +54,12 @@ func (a releaseCapacityArchive) valid() bool {
 }
 
 type releaseCapacityResult struct {
-	From   time.Time                   `json:"from"`
-	Until  time.Time                   `json:"until"`
-	Cases  []releaseCapacityCaseResult `json:"cases,omitempty"`
-	Issues []string                    `json:"issues"`
-	Passed bool                        `json:"passed"`
+	From              time.Time                   `json:"from"`
+	Until             time.Time                   `json:"until"`
+	Cases             []releaseCapacityCaseResult `json:"cases,omitempty"`
+	InventoryDispatch *releaseDispatchResult      `json:"inventory_dispatch,omitempty"`
+	Issues            []string                    `json:"issues"`
+	Passed            bool                        `json:"passed"`
 }
 
 type releaseCapacityCaseResult struct {
@@ -110,6 +121,13 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 		return result
 	}
 	result.Passed = true
+	if window.InventoryDispatch != nil {
+		result.InventoryDispatch = verifyReleaseDispatch(ctx, archive, *window, *files.InventoryDispatchLog, assets.Inventory, policy.Tenant)
+		if !result.InventoryDispatch.Passed {
+			result.Issues = append(result.Issues, "capacity_dispatch_failed")
+			result.Passed = false
+		}
+	}
 	target := project.JoinPath("operation-latency")
 	gate := OperationLatencyGateManifest{Tenant: policy.Tenant, Project: policy.Project, From: saved.From, Until: saved.Until}
 	for _, resultCase := range saved.Cases {

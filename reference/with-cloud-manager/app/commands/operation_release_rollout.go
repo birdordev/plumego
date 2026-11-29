@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -13,12 +14,13 @@ import (
 )
 
 type releaseRolloutCoverage struct {
-	AsOf             *time.Time            `json:"as_of,omitempty"`
-	Accounts         int                   `json:"accounts"`
-	EnabledRules     int                   `json:"enabled_rules"`
-	AccountRevisions map[string]string     `json:"account_revisions,omitempty"`
-	Issues           []releaseRolloutIssue `json:"issues"`
-	Passed           bool                  `json:"passed"`
+	AsOf                *time.Time            `json:"as_of,omitempty"`
+	Accounts            int                   `json:"accounts"`
+	EnabledRules        int                   `json:"enabled_rules"`
+	AccountRevisions    map[string]string     `json:"account_revisions,omitempty"`
+	CredentialRevisions map[string]string     `json:"credential_revisions,omitempty"`
+	Issues              []releaseRolloutIssue `json:"issues"`
+	Passed              bool                  `json:"passed"`
 }
 
 type releaseRolloutIssue struct {
@@ -44,7 +46,8 @@ func validReleaseRolloutSource(policy operationReleasePolicy, c operationRelease
 	return source.Account != "" && source.Region != "" && source.Region != c.Region && source.Valid()
 }
 
-func verifyReleaseRollout(ctx context.Context, project *url.URL, policy operationReleasePolicy, verified map[[4]string]bool, copies map[releaseCopyPair]bool,
+func verifyReleaseRollout(ctx context.Context, project *url.URL, policy operationReleasePolicy, verified map[[4]string][]operations.RolloutVersion,
+	copies map[releaseCopyPair][]operations.OperationRolloutBinding,
 	token string, transport http.RoundTripper) *releaseRolloutCoverage {
 	result := &releaseRolloutCoverage{Issues: []releaseRolloutIssue{}}
 	var snapshot operations.ProjectRolloutSnapshot
@@ -58,8 +61,14 @@ func verifyReleaseRollout(ctx context.Context, project *url.URL, policy operatio
 	result.AsOf = &snapshot.AsOf
 	result.Accounts = len(snapshot.Accounts)
 	result.AccountRevisions = make(map[string]string, len(snapshot.Accounts))
+	result.CredentialRevisions = make(map[string]string, len(snapshot.Accounts))
+	accounts := make(map[string]operations.AccountRollout, len(snapshot.Accounts))
+	for _, account := range snapshot.Accounts {
+		accounts[account.Account] = account
+	}
 	for _, account := range snapshot.Accounts {
 		result.AccountRevisions[account.Account] = strconv.FormatInt(account.Revision, 10)
+		result.CredentialRevisions[account.Account] = strconv.FormatInt(account.CredentialRevision, 10)
 		result.EnabledRules += len(account.Rules)
 		if account.Revision == 0 {
 			result.Issues = append(result.Issues, releaseRolloutIssue{Code: "rollout_allowlist_missing", Account: account.Account, Provider: account.Provider})
@@ -68,9 +77,15 @@ func verifyReleaseRollout(ctx context.Context, project *url.URL, policy operatio
 		for _, rule := range account.Rules {
 			var issue string
 			if rule.Action == "copy-image" {
-				issue = releaseCopyRuleIssue(account, rule, copies)
-			} else if !verified[[4]string{account.Provider, account.Account, rule.Region, rule.Action}] {
-				issue = "rollout_scope_unverified"
+				issue = releaseCopyRuleIssue(account, rule, accounts, copies)
+			} else {
+				versions := verified[[4]string{account.Provider, account.Account, rule.Region, rule.Action}]
+				switch {
+				case len(versions) == 0:
+					issue = "rollout_scope_unverified"
+				case !slices.Contains(versions, account.Version()):
+					issue = "rollout_revision_unverified"
+				}
 			}
 			if issue != "" {
 				result.Issues = append(result.Issues, releaseRolloutIssue{Code: issue, Account: account.Account,
@@ -83,7 +98,8 @@ func verifyReleaseRollout(ctx context.Context, project *url.URL, policy operatio
 	return result
 }
 
-func releaseCopyRuleIssue(account operations.AccountRollout, rule operations.RolloutRule, verified map[releaseCopyPair]bool) string {
+func releaseCopyRuleIssue(account operations.AccountRollout, rule operations.RolloutRule, accounts map[string]operations.AccountRollout,
+	verified map[releaseCopyPair][]operations.OperationRolloutBinding) string {
 	if rule.CopyDirection == "" {
 		return "rollout_copy_pair_missing"
 	}
@@ -91,8 +107,17 @@ func releaseCopyRuleIssue(account operations.AccountRollout, rule operations.Rol
 	if rule.CopyDirection == "destination" {
 		pair = releaseCopyPair{account.Provider, rule.PeerAccount, rule.PeerRegion, account.Account, rule.Region}
 	}
-	if !verified[pair] {
+	versions := verified[pair]
+	source, destination := accounts[pair.SourceAccount], accounts[pair.DestinationAccount]
+	if len(versions) == 0 || source.Provider != pair.Provider || destination.Provider != pair.Provider ||
+		!slices.Contains(source.Rules, operations.RolloutRule{Action: "copy-image", CopyDirection: "source", Region: pair.SourceRegion,
+			PeerAccount: pair.DestinationAccount, PeerRegion: pair.DestinationRegion}) ||
+		!slices.Contains(destination.Rules, operations.RolloutRule{Action: "copy-image", CopyDirection: "destination", Region: pair.DestinationRegion,
+			PeerAccount: pair.SourceAccount, PeerRegion: pair.SourceRegion}) {
 		return "rollout_copy_pair_unverified"
+	}
+	if !slices.Contains(versions, operations.OperationRolloutBinding{Destination: destination.Version(), Source: source.Version()}) {
+		return "rollout_copy_revision_unverified"
 	}
 	return ""
 }

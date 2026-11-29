@@ -135,18 +135,18 @@ func retryRetirementObservation(t *testing.T, store operations.Store, scope iden
 
 func assertRetirementPublished(t *testing.T, db *sql.DB, id string) {
 	t.Helper()
-	var removed, diskConfirmed bool
+	var removed, diskRemoved bool
 	var events, audit, reservations int
 	err := db.QueryRowContext(t.Context(), `SELECT
 		(SELECT deletion_confirmed_at IS NOT NULL FROM cmp_inventory_objects WHERE external_id=$1),
-		(SELECT deletion_confirmed_at IS NOT NULL FROM cmp_inventory_objects WHERE external_id=$2),
+		(SELECT removed_at IS NOT NULL FROM cmp_inventory_objects WHERE external_id=$2),
 		(SELECT count(*) FROM cmp_operation_event_outbox AS box JOIN cmp_instance_operation_events AS e ON e.event_id=box.sequence
 		  WHERE e.operation_id=$3 AND box.event_type='instance.operation.succeeded'),
 		(SELECT count(*) FROM cmp_project_audit WHERE subject_id=$3 AND action='retire-instance' AND category='operation' AND outcome='succeeded'),
 		(SELECT count(*) FROM cmp_instance_retirement_reservations)`, retirementInstance, retirementDisk, id).
-		Scan(&removed, &diskConfirmed, &events, &audit, &reservations)
-	if err != nil || !removed || diskConfirmed || events != 1 || audit != 1 || reservations != 0 {
+		Scan(&removed, &diskRemoved, &events, &audit, &reservations)
+	if err != nil || !removed || !diskRemoved || events != 1 || audit != 1 || reservations != 0 {
 		t.Fatalf("inconsistent retirement publication: instance=%t disk=%t events=%d audit=%d reservations=%d error=%v",
-			removed, diskConfirmed, events, audit, reservations, err)
+			removed, diskRemoved, events, audit, reservations, err)
 	}
 }

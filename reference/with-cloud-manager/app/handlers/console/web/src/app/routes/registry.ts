@@ -21,6 +21,7 @@ export const routes = {
   audit: operationRoutes.audit,
   billing: billingRoutes.billing,
   'billing-summary': billingRoutes['billing-summary'],
+  'billing-close': billingRoutes['billing-close'],
   'billing-budget': billingRoutes['billing-budget'],
   'project-budget': billingRoutes['project-budget'],
   'idle-instances': governanceRoutes['idle-instances'],

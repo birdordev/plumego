@@ -34,31 +34,32 @@ type work struct {
 	volumeResize             provider.VolumeResize
 	workloadScale            provider.WorkloadScaleChange
 	Operation
-	actor                             identity.Scope
-	binding                           identity.CloudAccountBinding
-	ownership, credential, membership int64
-	volumeRevision                    int64
-	ruleScope                         int64
-	elasticIPScope                    int64
-	snapshotScope                     int64
-	restore                           provider.SnapshotRestoreSpec
-	snapshot                          provider.SnapshotTarget
-	elasticIP                         provider.ElasticIPBinding
-	launch                            launch
-	network                           networkIntent
-	networkDeletion                   provider.NetworkDeletionTarget
-	networkDeletionScope              int64
-	imageCopy                         imageCopyIntent
-	rename                            provider.LoadBalancerRename
-	backendWeight                     provider.LoadBalancerBackendWeight
-	backendDetach                     provider.LoadBalancerBackendTarget
-	backendDetachBinding              string
-	backendAttach                     provider.LoadBalancerBackendAttach
-	dnsDeletion                       provider.DNSRecordDeletion
-	dnsUpdate                         provider.DNSRecordUpdate
-	dnsStatus                         provider.DNSRecordStatusChange
-	dnsCreation                       dnsRecordCreation
-	backendAttachBinding              string
+	actor                                identity.Scope
+	binding                              identity.CloudAccountBinding
+	ownership, credential, membership    int64
+	volumeRevision                       int64
+	retirementScope, retirementDiskScope int64
+	ruleScope                            int64
+	elasticIPScope                       int64
+	snapshotScope                        int64
+	restore                              provider.SnapshotRestoreSpec
+	snapshot                             provider.SnapshotTarget
+	elasticIP                            provider.ElasticIPBinding
+	launch                               launch
+	network                              networkIntent
+	networkDeletion                      provider.NetworkDeletionTarget
+	networkDeletionScope                 int64
+	imageCopy                            imageCopyIntent
+	rename                               provider.LoadBalancerRename
+	backendWeight                        provider.LoadBalancerBackendWeight
+	backendDetach                        provider.LoadBalancerBackendTarget
+	backendDetachBinding                 string
+	backendAttach                        provider.LoadBalancerBackendAttach
+	dnsDeletion                          provider.DNSRecordDeletion
+	dnsUpdate                            provider.DNSRecordUpdate
+	dnsStatus                            provider.DNSRecordStatusChange
+	dnsCreation                          dnsRecordCreation
+	backendAttachBinding                 string
 }
 
 const accountingTimeout = 5 * time.Second
@@ -96,7 +97,9 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	tasks, err := s.reserveWorkerTask(ctx, mq.ReserveOptions{Topics: []string{topic, powerCorrectionTopic}, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
+	topics := []string{topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
+		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic}
+	tasks, err := s.reserveWorkerTask(ctx, mq.ReserveOptions{Topics: topics, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
 	if err != nil || len(tasks) == 0 {
 		return false, err
 	}
@@ -300,23 +303,24 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 		}
 		w.Status = "observing"
 	}
+	if w.Action == "delete" && preservesDeletionDisks(scope.Provider) {
+		return s.observePreservingDeletion(ctx, task, w, scope, client)
+	}
 	if w.Action == "delete" && w.ProviderRequestID != "" {
 		if observer, ok := client.(provider.DeletionObserver); ok {
 			return s.observeDeletion(ctx, task, w, scope, observer)
 		}
 	}
-	if w.Action == "delete" && publicCloudProvider(scope.Provider) {
+	if w.Action == "delete" && (publicCloudProvider(scope.Provider) ||
+		(reviewedInstanceObservation(w.Operation) && scope.Provider != "aws-ec2")) {
 		return false, s.transition(ctx, task, w.Status, "needs_review", "deletion_completion_requires_evidence", "")
 	}
 	object, err := client.Observe(ctx, scope, w.AssetID)
 	if err == nil && object.ID == w.AssetID && reached(w.Action, object.Status) {
 		if w.Action == "delete" {
-			return false, s.confirmDeletion(ctx, task, w, "desired_state_observed")
+			return false, s.settleInstanceDeletion(ctx, task, w, "succeeded", "desired_state_observed")
 		}
-		if publicCloudProvider(scope.Provider) || reviewedPowerObservation(w.Operation) {
-			return false, s.confirmInstancePower(ctx, task, w, object.Status)
-		}
-		return false, s.transition(ctx, task, w.Status, "succeeded", "desired_state_observed", "")
+		return false, s.confirmInstancePower(ctx, task, w, object.Status)
 	}
 	if task.Attempts >= task.MaxAttempts {
 		return false, s.transition(ctx, task, w.Status, "needs_review", "observation_budget_exhausted", "")
@@ -330,7 +334,20 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 	}
 	var prepareSend func() (func(context.Context) (string, error), error)
 	var remote provider.Object
-	if w.PowerCorrectionIntent != nil {
+	var preservedDisks *provider.PreservedDeletionDisks
+	if w.Action == "delete" && preservesDeletionDisks(scope.Provider) {
+		prepareSend = func() (func(context.Context) (string, error), error) {
+			preserver, ok := client.(provider.InstanceDeletionPreserver)
+			if !ok {
+				return nil, &provider.Failure{Kind: provider.Unsupported}
+			}
+			plan, send, err := preserver.PreparePreservingDeletion(ctx, scope, w.AssetID)
+			if err == nil {
+				preservedDisks = &plan
+			}
+			return send, err
+		}
+	} else if w.PowerCorrectionIntent != nil {
 		prepareSend = func() (func(context.Context) (string, error), error) {
 			preparer, ok := client.(provider.InstancePowerObservationPreparer)
 			if !ok {
@@ -379,7 +396,7 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 		send = prepared
 	}
 
-	armed, err := s.prepare(ctx, task, true)
+	armed, err := s.prepareMutation(ctx, task, true, preservedDisks)
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return false, s.endUnavailable(ctx, task, armed)
 	}
@@ -408,7 +425,7 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 			state, reason = "needs_review", "reboot_completion_requires_evidence"
 		}
 	}
-	if w.Action == "delete" && state == "observing" && publicCloudProvider(scope.Provider) {
+	if w.Action == "delete" && state == "observing" && publicCloudProvider(scope.Provider) && scope.Provider != provider.AlibabaECS {
 		_, observesDeletion := client.(provider.DeletionObserver)
 		if !observesDeletion || !requestIDPattern.MatchString(requestID) {
 			state, reason = "needs_review", "deletion_completion_requires_evidence"
@@ -451,9 +468,9 @@ func (s Store) observeDeletion(ctx context.Context, task mq.Task, w work, scope 
 	if err == nil {
 		switch result {
 		case provider.ActionSucceeded:
-			return false, s.confirmDeletion(ctx, task, w, "provider_deletion_confirmed")
+			return false, s.settleInstanceDeletion(ctx, task, w, "succeeded", "provider_deletion_confirmed")
 		case provider.ActionFailed:
-			return false, s.transition(ctx, task, w.Status, "failed", "provider_deletion_failed", "")
+			return false, s.settleInstanceDeletion(ctx, task, w, "failed", "provider_deletion_failed")
 		}
 	}
 	if task.Attempts >= task.MaxAttempts || provider.IsFailure(err, provider.InvalidResponse) ||
@@ -483,6 +500,10 @@ func (s Store) endUnavailable(ctx context.Context, task mq.Task, w work) error {
 }
 
 func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error) {
+	return s.prepareMutation(ctx, task, arm, nil)
+}
+
+func (s Store) prepareMutation(ctx context.Context, task mq.Task, arm bool, preservedDisks *provider.PreservedDeletionDisks) (work, error) {
 	w := work{queueTopic: task.Topic}
 	var deferred bool
 	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
@@ -499,6 +520,17 @@ func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error
 		}
 		if terminal(w.Status) {
 			return nil
+		}
+		if (task.Topic == deletionObservationTopic || task.Topic == alibabaDeletionObservationTopic || task.Topic == huaweiDeletionObservationTopic) &&
+			(arm || w.Action != "delete" || !reviewedInstanceObservation(w.Operation)) {
+			return mq.ErrLeaseLost
+		}
+		if task.Topic == volumeObservationTopic && (arm || !volumeAction(w.Action) || !reviewedInstanceObservation(w.Operation)) {
+			return mq.ErrLeaseLost
+		}
+		if task.Topic == tencentRetirementObservationTopic && (arm || w.Action != retireInstance || w.Status != "observing" ||
+			(w.OutcomeReason != observationRestarted && w.OutcomeReason != observationQueueRestarted)) {
+			return mq.ErrLeaseLost
 		}
 		if arm && w.Status != "queued" {
 			return mq.ErrLeaseLost
@@ -521,7 +553,19 @@ func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error
 		if err != nil {
 			return err
 		}
+		if task.Topic == alibabaDeletionObservationTopic && w.binding.Provider != provider.AlibabaECS {
+			return mq.ErrLeaseLost
+		}
+		if task.Topic == huaweiDeletionObservationTopic && w.binding.Provider != provider.HuaweiECS {
+			return mq.ErrLeaseLost
+		}
+		if task.Topic == tencentRetirementObservationTopic && w.binding.Provider != provider.TencentCVM {
+			return mq.ErrLeaseLost
+		}
 		if arm {
+			if (w.Action == "delete" && preservesDeletionDisks(w.binding.Provider)) != (preservedDisks != nil) {
+				return ErrConflict
+			}
 			retryAt, allowed, err := takeDispatchBudget(ctx, tx, w)
 			if err != nil {
 				return err
@@ -529,6 +573,11 @@ func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error
 			if !allowed {
 				deferred = true
 				return deferOperation(ctx, tx, task, retryAt)
+			}
+			if preservedDisks != nil {
+				if err := storeDeletionPreservation(ctx, tx, w.ID, *preservedDisks); err != nil {
+					return err
+				}
 			}
 			if err := writeOperationTransition(ctx, tx, task.ID, "queued", "applying", "dispatch_recorded", "", s.dispatchRevision); err != nil {
 				return err
@@ -552,8 +601,8 @@ func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error
 }
 
 func checkOperationTarget(ctx context.Context, tx *sql.Tx, w *work) error {
-	if reviewedPowerObservation(w.Operation) {
-		return checkPowerObservation(ctx, tx, w)
+	if reviewedInstanceObservation(w.Operation) {
+		return checkInstanceObservation(ctx, tx, w)
 	}
 	if w.ResourceKind == provider.BareMetal {
 		return checkBareMetalPower(ctx, tx, w)

@@ -170,6 +170,8 @@ func TestAcceptanceOperationDispatchBudget(t *testing.T) {
 
 	exec(`UPDATE cmp_operation_dispatch_budgets SET next_at='-infinity'
 		WHERE next_at<statement_timestamp()+interval '5 minutes'`)
+	// Simulate the deferred task reaching its retry time. Resetting budgets does not move scheduled tasks earlier.
+	exec(`UPDATE cmp_operation_tasks SET available_at=created_at WHERE id=$1`, deferred)
 	reclaimed := claim("rollback-worker")
 	if len(reclaimed) != 1 || reclaimed[0].ID != deferred || reclaimed[0].Attempts != 1 {
 		t.Fatalf("unexpected resumed lease: %+v", reclaimed)

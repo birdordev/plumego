@@ -23,26 +23,43 @@ import (
 const cmdbUsage = "usage: cloud-manager cmdb-migrate|cmdb-sync TENANT PROJECT [--max-removals COUNT] [--approve-removals FINGERPRINT] [--retain-change-generations COUNT]|cmdb-preview TENANT PROJECT|cmdb-status TENANT PROJECT|cmdb-changes TENANT PROJECT AFTER_GENERATION [--limit COUNT] [--after-change SEQUENCE]|cmdb-export TENANT PROJECT|cmdb-verify-export TENANT PROJECT FILE"
 
 func RunCMDB(ctx context.Context, args []string, getenv func(string) string, output io.Writer) (retErr error) {
-	if len(args) != 0 && args[0] == "cmdb-verify-export" {
-		return cmdbVerifyExport(ctx, args, getenv("CLOUD_MANAGER_API_URL"), output)
+	if len(args) == 0 {
+		return errors.New(cmdbUsage)
 	}
-	dsn := getenv("CLOUD_MANAGER_CMDB_DATABASE_URL")
+	switch args[0] {
+	case "cmdb-verify-export":
+		return cmdbVerifyExport(ctx, args, getenv("CLOUD_MANAGER_API_URL"), output)
+	case "cmdb-consumer-migrate", "cmdb-consumer-status", "cmdb-consumer-restore", "cmdb-consumer-rebase", "cmdb-consume":
+		return runCMDBConsumer(ctx, args, getenv, output)
+	}
+	db, err := openCMDBStorage(getenv, "CLOUD_MANAGER_CMDB_DATABASE_URL")
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, closeCMDBStorage(db)) }()
+	return RunCMDBCommand(ctx, db, args, getenv("CLOUD_MANAGER_API_URL"), getenv("CLOUD_MANAGER_API_TOKEN"), output, nil)
+}
+
+func openCMDBStorage(getenv func(string) string, variable string) (*sql.DB, error) {
+	dsn := getenv(variable)
 	if dsn == "" {
-		return errors.New("CLOUD_MANAGER_CMDB_DATABASE_URL is required")
+		return nil, errors.New(variable + " is required")
 	}
 	config, err := pgx.ParseConfig(dsn)
 	if err != nil {
-		return errors.New("invalid CMDB PostgreSQL configuration")
+		return nil, errors.New("invalid CMDB PostgreSQL configuration")
 	}
 	db := stdlib.OpenDB(*config)
 	db.SetMaxOpenConns(2)
 	db.SetMaxIdleConns(1)
-	defer func() {
-		if err := db.Close(); err != nil {
-			retErr = errors.Join(retErr, errors.New("closing CMDB storage connection failed"))
-		}
-	}()
-	return RunCMDBCommand(ctx, db, args, getenv("CLOUD_MANAGER_API_URL"), getenv("CLOUD_MANAGER_API_TOKEN"), output, nil)
+	return db, nil
+}
+
+func closeCMDBStorage(db *sql.DB) error {
+	if err := db.Close(); err != nil {
+		return errors.New("closing CMDB storage connection failed")
+	}
+	return nil
 }
 
 func RunCMDBCommand(parent context.Context, db *sql.DB, args []string, address, token string, output io.Writer, transport http.RoundTripper) error {
@@ -173,7 +190,8 @@ func cmdbCommandError(err error) error {
 	}
 	for _, public := range []error{cmdb.ErrSourceUnavailable, cmdb.ErrNoReceipt, cmdb.ErrInvalidSnapshot,
 		cmdb.ErrSnapshotLimit, cmdb.ErrStaleSnapshot, cmdb.ErrRemovalLimit, cmdb.ErrRemovalFingerprint,
-		cmdb.ErrChangeCursor, cmdb.ErrChangeGap,
+		cmdb.ErrChangeCursor, cmdb.ErrChangeGap, cmdb.ErrConsumerNeedsBaseline, cmdb.ErrConsumerDiverged,
+		cmdb.ErrConsumerRebaseUnneeded, cmdb.ErrConsumerRebaseBaseline, cmdb.ErrConsumerRebaseApproval,
 		context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, public) {
 			return public

@@ -20,16 +20,18 @@ const (
 
 type retirementFixture struct {
 	vpcCreationFixture
-	state      atomic.Value
-	writes     atomic.Int32
-	charge     atomic.Value
-	protected  atomic.Bool
-	extraDisk  atomic.Bool
-	dropReply  atomic.Bool
-	statusMode atomic.Int32
-	pauseDisk  atomic.Bool
-	diskRead   chan struct{}
-	resumeDisk chan struct{}
+	state        atomic.Value
+	writes       atomic.Int32
+	charge       atomic.Value
+	protected    atomic.Bool
+	extraDisk    atomic.Bool
+	dropReply    atomic.Bool
+	acceptOnDrop atomic.Bool
+	statusMode   atomic.Int32
+	diskMode     atomic.Int32
+	pauseDisk    atomic.Bool
+	diskRead     chan struct{}
+	resumeDisk   chan struct{}
 }
 
 func (f *retirementFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -47,6 +49,7 @@ func (f *retirementFixture) serve(t *testing.T, w http.ResponseWriter, r *http.R
 	}
 	var payload struct {
 		InstanceIds             []string
+		DiskIds                 []string
 		ReleasePrepaidDataDisks *bool
 		Filters                 []struct {
 			Name   string
@@ -95,11 +98,28 @@ func (f *retirementFixture) serve(t *testing.T, w http.ResponseWriter, r *http.R
 		send(map[string]any{"DiskSet": items, "TotalCount": count})
 	case action == "TerminateInstances" && cvm && payload.ReleasePrepaidDataDisks != nil && !*payload.ReleasePrepaidDataDisks:
 		f.writes.Add(1)
+		if !f.dropReply.Load() || f.acceptOnDrop.Load() {
+			f.state.Store("SHUTDOWN")
+		}
 		if f.dropReply.Load() {
 			panic(http.ErrAbortHandler)
 		}
-		f.state.Store("SHUTDOWN")
 		send(map[string]string{"RequestId": retirementReceipt})
+	case action == "DescribeDisks" && r.Host == "cbs.tencentcloudapi.com" &&
+		slices.Equal(payload.DiskIds, []string{retirementDisk}) && len(payload.Filters) == 0:
+		var count int
+		rows := []map[string]string{}
+		switch f.diskMode.Load() {
+		case 1:
+			count = 1
+			rows = append(rows, map[string]string{"DiskId": retirementDisk, "DiskUsage": "SYSTEM_DISK", "DiskState": "TORECYCLE"})
+		case 2:
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		case 3:
+			count = 1
+		}
+		send(map[string]any{"DiskSet": rows, "TotalCount": count})
 	case action == "DescribeInstancesStatus" && cvm:
 		rows := []map[string]string{}
 		switch f.statusMode.Load() {

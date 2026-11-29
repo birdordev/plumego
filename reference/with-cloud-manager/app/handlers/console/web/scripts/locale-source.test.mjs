@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { discoverLocales } from './locale-registry.mjs'
+import { pathToFileURL } from 'node:url'
+import { readLocaleRegistry } from './locale-registry.mjs'
 import { consoleMessages } from './locale-source.mjs'
+import { scaffoldLocale } from './scaffold-locale.mjs'
 import { resolveLocale, validateLocales } from '../src/shared/i18n/match-locale.mjs'
+import { hasMessageArity, renderMessage } from '../src/shared/i18n/message-template.mjs'
 
 test('collects page message keys and interpolation arity', () => {
   const result = consoleMessages(`
@@ -62,6 +65,15 @@ test('keeps an explicit script preference and lets a script-less tag match the s
   assert.equal(resolveLocale(['fr-CA-u-nu-latn', 'en'], supported, 'en'), 'fr')
 })
 
+test('prefers a matching language or script catalog to an unrelated region', () => {
+  const supported = ['es-MX', 'es', 'zh-TW', 'zh-Hant']
+  assert.equal(resolveLocale(['es-ES'], supported, 'es-MX'), 'es')
+  assert.equal(resolveLocale(['es-AR'], supported, 'es-MX'), 'es')
+  assert.equal(resolveLocale(['zh-Hant-HK'], supported, 'es-MX'), 'zh-Hant')
+  assert.equal(resolveLocale(['zh-Hant-HK'], [...supported, 'zh-HK'], 'es-MX'), 'zh-HK')
+  assert.equal(resolveLocale(['zh-TW'], supported, 'es-MX'), 'zh-TW')
+})
+
 test('build and check share the same catalog constraint', () => {
   const supported = ['zh-TW', 'fr-CA', 'en']
   assert.deepEqual(validateLocales('en', supported), supported)
@@ -73,16 +85,65 @@ test('build and check share the same catalog constraint', () => {
 test('registers new resource directories automatically with the default locale first', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'console-locales-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
-  for (const locale of ['zh-TW', 'en', 'zh-CN']) mkdirSync(join(directory, locale))
+  const root = pathToFileURL(directory + '/')
+  for (const locale of ['zh-TW', 'en', 'zh-CN']) mkdirSync(join(directory, locale, 'console'), { recursive: true })
   writeFileSync(join(directory, 'README.md'), '')
-  assert.deepEqual(discoverLocales(directory, 'zh-CN'), ['zh-CN', 'en', 'zh-TW'])
+  assert.deepEqual(readLocaleRegistry(root, 'zh-CN').resources.map(({ id }) => id), ['zh-CN', 'en', 'zh-TW'])
 
-  mkdirSync(join(directory, 'fr'))
-  const locales = discoverLocales(directory, 'zh-CN')
+  const french = join(directory, 'fr', 'console')
+  mkdirSync(french, { recursive: true })
+  for (const name of ['workspace.json', 'common.json', 'README.md']) writeFileSync(join(french, name), '')
+  const { defaultLocale, resources } = readLocaleRegistry(root, 'zh-CN')
+  const locales = resources.map(({ id }) => id)
   assert.deepEqual(locales, ['zh-CN', 'en', 'fr', 'zh-TW'])
-  assert.equal(resolveLocale(['fr-CA'], locales, 'zh-CN'), 'fr')
-  assert.throws(() => discoverLocales(directory, 'ja'), /BCP 47/)
+  assert.equal(resolveLocale(['fr-CA'], locales, defaultLocale), 'fr')
+  assert.deepEqual(resources[2], {
+    id: 'fr',
+    startup: new URL('fr/startup.json', root),
+    catalogs: [
+      { name: 'common.json', url: new URL('fr/console/common.json', root) },
+      { name: 'workspace.json', url: new URL('fr/console/workspace.json', root) },
+    ],
+  })
+  assert.throws(() => readLocaleRegistry(root, 'ja'), /BCP 47/)
+
+  const invalid = join(french, 'Extra.JSON')
+  writeFileSync(invalid, '')
+  assert.throws(() => readLocaleRegistry(root, 'zh-CN'), /Extra\.JSON is not a valid business catalog file/)
+  rmSync(invalid)
 
   mkdirSync(join(directory, 'fr-ca'))
-  assert.throws(() => discoverLocales(directory, 'zh-CN'), /BCP 47/)
+  assert.throws(() => readLocaleRegistry(root, 'zh-CN'), /BCP 47/)
+})
+
+test('validates and renders reordered or repeated positional placeholders', () => {
+  const message = '{{1}}: {{0}} ({{1}})'
+  assert.equal(hasMessageArity(message, 2), true)
+  assert.equal(renderMessage(message, ['job-17', 'ready']), 'ready: job-17 (ready)')
+  assert.equal(hasMessageArity('Plain text', 0), true)
+  for (const invalid of ['{{name}} {{0}}', '{{00}}', '{{1}}', '{{{0}}}', '{{0}} {{']) {
+    assert.equal(hasMessageArity(invalid, 1), false, invalid)
+  }
+})
+
+test('scaffolds only translation keys and registers the new locale without changes to code', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'console-locale-scaffold-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const root = pathToFileURL(directory + '/')
+  mkdirSync(new URL('en/console/', root), { recursive: true })
+  writeFileSync(new URL('en/startup.json', root), '{"console.title":"Workspace"}')
+  writeFileSync(new URL('en/console/common.json', root), '{"ui.welcome":"Welcome, {{0}}"}')
+  writeFileSync(new URL('en/console/access.json', root), '{"ui.sign_in":"Sign in"}')
+
+  assert.throws(() => scaffoldLocale('fr-ca', root, 'en'), /BCP 47/)
+  assert.throws(() => scaffoldLocale('en', root, 'en'), /language already exists/)
+  assert.deepEqual(readLocaleRegistry(root, 'en').resources.map(({ id }) => id), ['en'])
+
+  const target = scaffoldLocale('fr-CA', root, 'en')
+  assert.deepEqual(target, new URL('fr-CA/', root))
+  assert.deepEqual(JSON.parse(readFileSync(new URL('startup.json', target), 'utf8')), { 'console.title': '' })
+  assert.deepEqual(JSON.parse(readFileSync(new URL('console/common.json', target), 'utf8')), { 'ui.welcome': '' })
+  assert.deepEqual(JSON.parse(readFileSync(new URL('console/access.json', target), 'utf8')), { 'ui.sign_in': '' })
+  assert.throws(() => scaffoldLocale('fr-CA', root, 'en'), /language already exists/)
+  assert.deepEqual(readLocaleRegistry(root, 'en').resources.map(({ id }) => id), ['en', 'fr-CA'])
 })

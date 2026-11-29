@@ -23,7 +23,7 @@ export const computeIntents = {
     observed_at: time,
     source: z.enum(['inventory_snapshot', 'operation_readback']),
   }).optional(),
-  instance_retirement_intent: z.object({ system_disk_id: text, disk_ownership_revision: integer.positive() }).optional(),
+  instance_retirement_intent: z.object({ system_disk_id: text, disk_ownership_revision: integer.positive(), can_retry_observation: z.boolean().optional() }).optional(),
   workload_scale_intent: z.object({
     uid: text, namespace: text, kind: text, name: text, current_replicas: integer, replicas: integer,
   }).optional(),

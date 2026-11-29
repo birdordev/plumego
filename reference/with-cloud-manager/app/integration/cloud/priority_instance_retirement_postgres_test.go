@@ -20,6 +20,7 @@ import (
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/publiccloud"
@@ -126,6 +127,16 @@ func testPriorityInstanceRetirement(t *testing.T, f *priorityRetirementFixture) 
 		t.Fatal("unsafe disk policy allowed a write")
 	}
 	f.unsafeDisk.Store(false)
+	if f.vendor == provider.AlibabaECS {
+		f.statusDenied.Store(true)
+		denied := submit("status-permission-denied")
+		approve(denied)
+		failure := waitFixturePower(t, db, store, scope, retirementRequester, denied.ID, "failed", true)
+		if f.writes.Load() != 0 || failure.OutcomeReason != "instance_retirement_preflight_unavailable" {
+			t.Fatalf("status authorization failure permitted dispatch: %+v", failure)
+		}
+		f.statusDenied.Store(false)
+	}
 	op := submit("safe-retirement")
 	if replay := submit("safe-retirement"); replay.ID != op.ID {
 		t.Fatal("replay queued another retirement")
@@ -137,9 +148,22 @@ func testPriorityInstanceRetirement(t *testing.T, f *priorityRetirementFixture) 
 	waitRetirementRound(t, db, op.ID, 1, 0)
 	waitRetirementRound(t, db, op.ID, 2, 0)
 	f.diskAbsent.Store(true)
-	waitRetirementRound(t, db, op.ID, 3, 1)
+	firstAbsence := 3
+	if f.vendor == provider.AlibabaECS {
+		f.statusStillVisible.Store(true)
+		waitRetirementRound(t, db, op.ID, firstAbsence, 0)
+		assertLegacyRetirementCannotSettle(t, db, op.ID, firstAbsence)
+		retirementFixtureExec(t, db, `UPDATE cmp_instance_retirement_intents
+			SET absence_observations=1,last_absence_attempt=$2 WHERE operation_id=$1`, op.ID, firstAbsence)
+		f.statusStillVisible.Store(false)
+		firstAbsence++
+	}
+	waitRetirementRound(t, db, op.ID, firstAbsence, 1)
+	if f.vendor == provider.AlibabaECS {
+		assertLegacyRetirementCannotSettle(t, db, op.ID, firstAbsence)
+	}
 	f.limited.Store(true)
-	waitRetirementRound(t, db, op.ID, 4, 0)
+	waitRetirementRound(t, db, op.ID, firstAbsence+1, 0)
 	f.limited.Store(false)
 	f.badEvidence.Store(true)
 	elapseOperationCooldown(t, db, op.ID)
@@ -150,19 +174,63 @@ func testPriorityInstanceRetirement(t *testing.T, f *priorityRetirementFixture) 
 	f.badEvidence.Store(false)
 	retryRetirementObservation(t, store, scope, op.ID, operations.ObservationRetry{EvidenceRef: "fixture/approved-protocol-recheck"})
 	waitRetirementRound(t, db, op.ID, 1, 1)
+	assets := inventory.NewStore(db)
+	var previousScan inventory.Claim
+	if f.vendor == provider.HuaweiECS {
+		previousScan, err = assets.Claim(ctx, inventory.Key{Tenant: scope.Tenant, Account: f.vendor, Region: f.region, Kind: provider.Volume}, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	result := waitFixturePower(t, db, store, scope, retirementRequester, op.ID, "succeeded", true)
 	if result.ProviderRequestID != priorityRetirementReceipt || f.writes.Load() != 1 {
 		t.Fatalf("receipt or single-dispatch guarantee violated: %s writes=%d", result.ProviderRequestID, f.writes.Load())
 	}
-	var deleted bool
+	var deleted, diskRemoved bool
 	var reservations, delivered int
 	err = db.QueryRowContext(ctx, `SELECT
 		(SELECT deletion_confirmed_at IS NOT NULL FROM cmp_inventory_objects WHERE external_id=$1),
+		(SELECT removed_at IS NOT NULL FROM cmp_inventory_objects WHERE external_id=$3),
 		(SELECT count(*) FROM cmp_instance_retirement_reservations WHERE operation_id=$2),
 		(SELECT count(*) FROM cmp_operation_event_outbox AS box JOIN cmp_instance_operation_events AS e ON e.event_id=box.sequence
-			WHERE e.operation_id=$2 AND box.event_type='instance.operation.succeeded')`, f.instance, op.ID).Scan(&deleted, &reservations, &delivered)
-	if err != nil || !deleted || reservations != 0 || delivered != 1 {
-		t.Fatalf("retirement was not published atomically: deleted=%t reservations=%d delivered=%d error=%v", deleted, reservations, delivered, err)
+			WHERE e.operation_id=$2 AND box.event_type='instance.operation.succeeded')`, f.instance, op.ID, f.disk).
+		Scan(&deleted, &diskRemoved, &reservations, &delivered)
+	if err != nil || !deleted || diskRemoved != (f.vendor == provider.HuaweiECS) || reservations != 0 || delivered != 1 {
+		t.Fatalf("retirement settlement: instance deleted=%t disk removed=%t reservations=%d delivered=%d error=%v", deleted, diskRemoved, reservations, delivered, err)
+	}
+	if f.vendor == provider.HuaweiECS {
+		late := managedDiscovery(func(context.Context, string) (provider.Page, error) {
+			return provider.Page{Objects: []provider.Object{{ID: f.disk, Status: "in-use"}}}, nil
+		})
+		if _, _, err := assets.ScanPage(ctx, previousScan, late); !errors.Is(err, inventory.ErrStale) {
+			t.Fatalf("an old volume scan could restore the retired system disk: %v", err)
+		}
+	}
+}
+
+func assertLegacyRetirementCannotSettle(t *testing.T, db *sql.DB, id string, attempt int) {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE cmp_instance_retirement_intents
+		SET absence_observations=0,last_absence_attempt=0 WHERE operation_id=$1`, id); err != nil {
+		t.Fatal(errors.Join(err, tx.Rollback()))
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE cmp_instance_retirement_intents
+		SET absence_observations=2,last_absence_attempt=$2 WHERE operation_id=$1`, id, attempt); err != nil {
+		t.Fatal(errors.Join(err, tx.Rollback()))
+	}
+	var settled string
+	err = tx.QueryRowContext(ctx, `UPDATE cmp_instance_operations SET status='succeeded',outcome_reason='instance_retirement_observed'
+		WHERE operation_id=$1 AND status='observing' RETURNING operation_id`, id).Scan(&settled)
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("legacy retirement could settle without scoped status evidence: %v", err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
 	}
 }
 

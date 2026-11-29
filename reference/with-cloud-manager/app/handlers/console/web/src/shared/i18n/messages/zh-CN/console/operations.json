@@ -1,4 +1,7 @@
 {
+  "operations.ticket.dispatchApproval": "回执版本 {{0}} · 核验于 {{1}} · 有效至 {{2}}",
+  "operations.ticket.firstDispatch": "首次派发批准",
+  "operations.ticket.launchReplay": "创建重放批准",
   "ui.account_0": "账号 {{0}}",
   "ui.active_operational_occupancy_maximum": "活跃操作占用 / 上限",
   "ui.active_operations_upper_limit": "活跃操作上限",
