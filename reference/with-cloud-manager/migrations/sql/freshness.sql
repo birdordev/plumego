@@ -1,5 +1,5 @@
 WITH scoped AS (
-    SELECT s.schedule_id,s.account_id,a.provider,s.region,s.kind,s.next_at,i.scope_id,
+    SELECT s.schedule_id,s.account_id,a.provider,s.region,s.kind,s.next_at,i.scope_id,a.credential_revision,s.scheduled_at,
         CASE WHEN s.lease_until>transaction_timestamp() THEN s.lease_until END AS schedule_lease_until,
         CASE WHEN d.lease_until>transaction_timestamp() THEN d.lease_until END AS account_lease_until,
         CASE WHEN d.cooldown_until>transaction_timestamp() THEN d.cooldown_until END AS account_cooldown_until,

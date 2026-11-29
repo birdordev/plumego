@@ -132,6 +132,7 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			verifyCapacityRelease(t, server, args, evidence, "capacity_archive_unverified")
+			checkSignedCapacityInventoryContinuity(t, db, server, fixture, target.parked, op, capacity, since, until)
 		})
 	}
 }

@@ -13,11 +13,12 @@ import (
 )
 
 type releaseCapacityPolicy struct {
-	From                    time.Time              `json:"from"`
-	Until                   time.Time              `json:"until"`
-	AssetWorkloadSHA256     string                 `json:"asset_workload_sha256"`
-	AdmissionWorkloadSHA256 string                 `json:"admission_workload_sha256"`
-	InventoryDispatch       *releaseDispatchPolicy `json:"inventory_dispatch,omitempty"`
+	From                       time.Time              `json:"from"`
+	Until                      time.Time              `json:"until"`
+	AssetWorkloadSHA256        string                 `json:"asset_workload_sha256"`
+	AdmissionWorkloadSHA256    string                 `json:"admission_workload_sha256"`
+	InventoryDispatch          *releaseDispatchPolicy `json:"inventory_dispatch,omitempty"`
+	RequireInventoryContinuity bool                   `json:"require_inventory_continuity,omitempty"`
 }
 
 func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
@@ -54,12 +55,13 @@ func (a releaseCapacityArchive) valid(requireDispatch bool) bool {
 }
 
 type releaseCapacityResult struct {
-	From              time.Time                   `json:"from"`
-	Until             time.Time                   `json:"until"`
-	Cases             []releaseCapacityCaseResult `json:"cases,omitempty"`
-	InventoryDispatch *releaseDispatchResult      `json:"inventory_dispatch,omitempty"`
-	Issues            []string                    `json:"issues"`
-	Passed            bool                        `json:"passed"`
+	From                time.Time                        `json:"from"`
+	Until               time.Time                        `json:"until"`
+	Cases               []releaseCapacityCaseResult      `json:"cases,omitempty"`
+	InventoryDispatch   *releaseDispatchResult           `json:"inventory_dispatch,omitempty"`
+	InventoryContinuity []releaseInventoryContinuityCase `json:"inventory_continuity,omitempty"`
+	Issues              []string                         `json:"issues"`
+	Passed              bool                             `json:"passed"`
 }
 
 type releaseCapacityCaseResult struct {
@@ -106,11 +108,17 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 		result.Issues = append(result.Issues, "admission_workload_mismatch")
 		return result
 	}
-	saved, valid := releaseAssetReport(assetJSON, base, project, policy, assets)
+	monitor, err := prepareCapacityInventory(assets.Inventory, project, policy.Tenant, policy.Project, token, transport)
+	if err != nil {
+		result.Issues = append(result.Issues, "asset_workload_mismatch")
+		return result
+	}
+	assetReport, valid := releaseAssetReport(assetJSON, base, policy, assets, monitor)
 	if !valid {
 		result.Issues = append(result.Issues, "asset_report_mismatch")
 		return result
 	}
+	saved := assetReport.Operations
 	receipts, valid := releaseAdmissionIDs(admissionJSON, base, policy, admission)
 	if !valid {
 		result.Issues = append(result.Issues, "admission_report_mismatch")
@@ -121,6 +129,13 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 		return result
 	}
 	result.Passed = true
+	if window.RequireInventoryContinuity {
+		result.InventoryContinuity = verifyReleaseInventoryContinuity(ctx, monitor, assetReport.Inventory)
+		if slices.ContainsFunc(result.InventoryContinuity, func(check releaseInventoryContinuityCase) bool { return check.Issue != "" }) {
+			result.Issues = append(result.Issues, "capacity_inventory_continuity_failed")
+			result.Passed = false
+		}
+	}
 	if window.InventoryDispatch != nil {
 		result.InventoryDispatch = verifyReleaseDispatch(ctx, archive, *window, *files.InventoryDispatchLog, assets.Inventory, policy.Tenant)
 		if !result.InventoryDispatch.Passed {

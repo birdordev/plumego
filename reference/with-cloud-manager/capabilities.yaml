@@ -88,6 +88,7 @@ platform:
   kubernetes-workload-isolation-verification: approved-watch-plans-with-same-account-fault-window-and-deadline-bound-identity-evidence
   inventory-freshness: project-visible-enabled-schedule-coverage-with-credential-bound-completions
   inventory-repeat-completion: approved-scope-fingerprint-and-two-committed-full-scans-under-current-credentials
+  signed-inventory-continuity: archived-scope-binding-and-live-credential-and-schedule-reconciliation
   project-asset-capacity-probe: fixed-arrival-project-query-contract-with-workload-digest-and-per-case-p95
   project-mixed-capacity-probe: synchronized-asset-inventory-and-operation-qualification-with-optional-repeat-completion-and-per-cohort-thresholds
   project-operation-admission-probe: bounded-project-scoped-submissions-with-receipt-deduplication-and-independent-http-round-trip-evidence

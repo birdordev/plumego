@@ -110,6 +110,8 @@ cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state rea
 
 发布策略可启用 `capacity`，将两份负载清单和两份报告纳入签名证据。`operations verify-release` 检查同一部署及窗口，并用实时账本的操作 ID 集合摘要逐组对账。启用 `require_worker_revision` 时，一并查询整组操作的 Worker 版本证据。资产负载清单包含 `inventory.repeat_since` 时，发布核验也重新检查每个批准范围的两轮盘点计数。启用 `capacity.inventory_dispatch` 后，从签名绑定的控制器日志重算同一窗口内批准租户和厂商的领取次数及等待 p95。再启用 `require_scope_coverage` 时，发布项目所属租户仅统计清单内的账号、地域和资源类型，并须覆盖每个批准范围。[混合容量证据随操作发布核验](acceptance.md#混合容量证据随操作发布核验)
 
+启用 `capacity.require_inventory_continuity` 后，发布核验要求归档的各轮盘点使用相同的范围绑定摘要，并从批准的 API 构建回读当前摘要、新鲜度和两轮完成证据。凭据轮换或计划重新启用后，需要重新采集容量验收。[盘点连续性核验](acceptance.md#盘点连续性核验)
+
 混合负载采集和签名发布核验都检查数据库的观测时间。每个厂商须有负载前和负载结束后的快照，且至少有一轮采样的所有厂商快照都落在负载窗口内。
 
 目标环境可使用只读的 `inventory-sample` 收集发布证据。`--expected-scopes` 填该项目和厂商筛选下已批准的作用域数。
@@ -136,7 +138,7 @@ cloud-manager governance inventory-sample TENANT PROJECT --provider tencent-cvm 
 cloud-manager governance inventory-sample lab compute --provider tencent-cvm --scope-manifest < scopes.json > inventory.ndjson
 ```
 
-API 的 `scope_fingerprint=true` 返回同一数据库快照内完整可见范围的 `scope-v1:` 指纹。该值随范围成员变化，与明细分页、排序、新鲜度及调度状态无关。清单模式的样本同时记录预期和实际指纹。
+API 的 `scope_fingerprint=true` 返回同一数据库快照内完整可见范围的 `scope-v1:` 指纹。该值随范围成员变化，与明细分页、排序、新鲜度及调度状态无关。响应也提供 `scope_binding_fingerprint`，将范围绑定到当前凭据版本、计划 ID 和最近一次启用时刻。清单模式的样本记录预期和实际范围指纹，以及绑定摘要。
 
 验收两轮全量盘点时，给清单模式增加 `--repeat-since`，传入验收起点的 RFC 3339 时间。API 对应参数为 `repeat_since`，须与 `scope_fingerprint=true` 一起使用，时间最多精确到微秒。每个样本的 `repeat_summary` 分别统计在当前凭据版本下完成两轮、一轮和零轮的范围。计入的扫描须在验收起点或之后启动，并在观测快照前成功提交末页。最后一个样本必须覆盖清单中每个范围的两轮完成，同时所有样本仍须通过原有新鲜度门槛。结尾记录增加 `repeat_threshold_met`。
 

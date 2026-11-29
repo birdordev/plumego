@@ -29,14 +29,17 @@ func TestAcceptanceInventoryScopeFingerprint(t *testing.T) {
 		t.Fatal(err)
 	}
 	plain := getFreshnessReport(t, handler, freshnessPath)
-	if plain.ScopeFingerprint != "" {
+	if plain.ScopeFingerprint != "" || plain.ScopeBindingFingerprint != "" {
 		t.Fatalf("fingerprint requires an explicit opt-in: %s", plain.ScopeFingerprint)
 	}
+	var binding string
 	for _, query := range []string{"?scope_fingerprint=true", "?scope_fingerprint=true&state=fresh&dispatch_state=ready&limit=1"} {
 		report := getFreshnessReport(t, handler, freshnessPath+query)
-		if report.ScopeFingerprint != expected || report.Summary.Total != 3 {
+		if report.ScopeFingerprint != expected || report.Summary.Total != 3 || !inventory.ValidFreshnessScopeBindingFingerprint(report.ScopeBindingFingerprint) ||
+			(binding != "" && report.ScopeBindingFingerprint != binding) {
 			t.Fatalf("unexpected project fingerprint: %+v", report)
 		}
+		binding = report.ScopeBindingFingerprint
 	}
 	for _, query := range []string{"?scope_fingerprint=1", "?scope_fingerprint=true&scope_fingerprint=false"} {
 		requireFreshnessStatus(t, freshnessRequest(t, handler, freshnessPath+query, freshnessToken), http.StatusBadRequest)
@@ -54,6 +57,16 @@ func TestAcceptanceInventoryScopeFingerprint(t *testing.T) {
 	key := inventory.Key{Tenant: "lab", Account: "tc", Region: "ap-test", Kind: provider.Instance}
 	finishFreshnessScan(t, store, startFreshnessScan(t, store, key))
 	checkScopeManifestSample(t, handler, true)
+	unchanged := getFreshnessReport(t, handler, freshnessPath+"?scope_fingerprint=true")
+	if unchanged.ScopeBindingFingerprint != binding {
+		t.Fatal("ordinary inventory publication changed the schedule and credential binding")
+	}
+	execFreshness(t, db, `UPDATE cmp_inventory_schedules SET scheduled_at=clock_timestamp()
+		WHERE (tenant_id,account_id,region,kind)=('lab','tc','ap-test','instance')`)
+	reactivated := getFreshnessReport(t, handler, freshnessPath+"?scope_fingerprint=true")
+	if reactivated.ScopeFingerprint != expected || reactivated.ScopeBindingFingerprint == binding {
+		t.Fatal("schedule reactivation did not change the binding without changing the visible scope")
+	}
 
 	execFreshness(t, db, `UPDATE cmp_inventory_schedules SET region='ap-replacement'
 		WHERE (tenant_id,account_id,region,kind)=('lab','tc','ap-test','instance')`)

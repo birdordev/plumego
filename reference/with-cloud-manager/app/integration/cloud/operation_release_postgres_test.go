@@ -100,6 +100,7 @@ type capacityReleaseFixture struct {
 	DispatchCohorts                    []map[string]any
 	DispatchLog                        []byte
 	RequireDispatchScopeCoverage       bool
+	RequireInventoryContinuity         bool
 }
 
 type workloadIsolationReleaseFixture struct {
@@ -161,6 +162,10 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 		if capacity.DispatchCohorts != nil {
 			checks["inventory_dispatch"] = map[string]any{"cohorts": capacity.DispatchCohorts,
 				"require_scope_coverage": capacity.RequireDispatchScopeCoverage}
+		}
+		if capacity.RequireInventoryContinuity {
+			checks["require_inventory_continuity"] = true
+			approved["require_api_revision"] = true
 		}
 		approved["capacity"] = checks
 		if capacity.WorkerRevision != "" {

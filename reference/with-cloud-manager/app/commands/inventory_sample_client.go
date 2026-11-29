@@ -79,16 +79,17 @@ type inventorySampleScope struct {
 type InventorySample struct {
 	Type string `json:"type"`
 	inventorySampleScope
-	Number              int                                `json:"number"`
-	AsOf                time.Time                          `json:"as_of"`
-	Window              int                                `json:"window_seconds"`
-	ExpectedScopes      int64                              `json:"expected_scopes"`
-	ExpectedFingerprint string                             `json:"expected_scope_fingerprint,omitempty"`
-	ScopeFingerprint    string                             `json:"scope_fingerprint,omitempty"`
-	Summary             inventory.FreshnessSummary         `json:"summary"`
-	Dispatch            inventory.FreshnessDispatchSummary `json:"dispatch_summary"`
-	RepeatSummary       *inventory.FreshnessRepeatSummary  `json:"repeat_summary,omitempty"`
-	Passed              bool                               `json:"passed"`
+	Number                  int                                `json:"number"`
+	AsOf                    time.Time                          `json:"as_of"`
+	Window                  int                                `json:"window_seconds"`
+	ExpectedScopes          int64                              `json:"expected_scopes"`
+	ExpectedFingerprint     string                             `json:"expected_scope_fingerprint,omitempty"`
+	ScopeFingerprint        string                             `json:"scope_fingerprint,omitempty"`
+	ScopeBindingFingerprint string                             `json:"scope_binding_fingerprint,omitempty"`
+	Summary                 inventory.FreshnessSummary         `json:"summary"`
+	Dispatch                inventory.FreshnessDispatchSummary `json:"dispatch_summary"`
+	RepeatSummary           *inventory.FreshnessRepeatSummary  `json:"repeat_summary,omitempty"`
+	Passed                  bool                               `json:"passed"`
 }
 
 type InventorySampleResult struct {
@@ -158,12 +159,13 @@ func readInventorySample(ctx context.Context, plan projecthttp.Request, token st
 		return InventorySample{}, err
 	}
 	var snapshot struct {
-		AsOf             time.Time                           `json:"as_of"`
-		Window           int                                 `json:"window_seconds"`
-		Summary          *inventory.FreshnessSummary         `json:"summary"`
-		Dispatch         *inventory.FreshnessDispatchSummary `json:"dispatch_summary"`
-		ScopeFingerprint string                              `json:"scope_fingerprint"`
-		RepeatSummary    *inventory.FreshnessRepeatSummary   `json:"repeat_summary"`
+		AsOf                    time.Time                           `json:"as_of"`
+		Window                  int                                 `json:"window_seconds"`
+		Summary                 *inventory.FreshnessSummary         `json:"summary"`
+		Dispatch                *inventory.FreshnessDispatchSummary `json:"dispatch_summary"`
+		ScopeFingerprint        string                              `json:"scope_fingerprint"`
+		ScopeBindingFingerprint string                              `json:"scope_binding_fingerprint"`
+		RepeatSummary           *inventory.FreshnessRepeatSummary   `json:"repeat_summary"`
 	}
 	if err := json.Unmarshal(body.Bytes(), &snapshot); err != nil || snapshot.AsOf.IsZero() ||
 		!snapshot.AsOf.After(previous) || snapshot.Window != inventory.DefaultFreshnessWindow ||
@@ -172,6 +174,9 @@ func readInventorySample(ctx context.Context, plan projecthttp.Request, token st
 	}
 	if options.manifest && !inventory.ValidFreshnessScopeFingerprint(snapshot.ScopeFingerprint) {
 		return InventorySample{}, errors.New("inventory freshness snapshot has no valid scope fingerprint")
+	}
+	if snapshot.ScopeBindingFingerprint != "" && !inventory.ValidFreshnessScopeBindingFingerprint(snapshot.ScopeBindingFingerprint) {
+		return InventorySample{}, errors.New("invalid inventory scope binding fingerprint")
 	}
 	if !options.repeatSince.IsZero() {
 		if !validInventoryRepeatSummary(snapshot.RepeatSummary, options.repeatSince, snapshot.AsOf, snapshot.Summary.Total) {
@@ -183,7 +188,8 @@ func readInventorySample(ctx context.Context, plan projecthttp.Request, token st
 		(!options.manifest || snapshot.ScopeFingerprint == options.fingerprint)
 	return InventorySample{Type: "sample", inventorySampleScope: scope, Number: number, AsOf: snapshot.AsOf,
 		Window: snapshot.Window, ExpectedScopes: options.expected, ExpectedFingerprint: options.fingerprint,
-		ScopeFingerprint: snapshot.ScopeFingerprint, Summary: *snapshot.Summary, Dispatch: *snapshot.Dispatch,
+		ScopeFingerprint: snapshot.ScopeFingerprint, ScopeBindingFingerprint: snapshot.ScopeBindingFingerprint,
+		Summary: *snapshot.Summary, Dispatch: *snapshot.Dispatch,
 		RepeatSummary: snapshot.RepeatSummary, Passed: passed}, nil
 }
 

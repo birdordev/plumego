@@ -184,7 +184,7 @@ func InventoryFreshnessOpenAPI(readAuth []openapi.SecurityRequirement) openapi.O
 			"scheduled": openapi.Integer, "ready": openapi.Integer, "account_busy": openapi.Integer,
 			"cooldown": openapi.Integer, "leased": openapi.Integer, "longest_ready_overdue_seconds": openapi.Integer,
 		}},
-		"scope_fingerprint": openapi.String, "items": {Type: "array", Items: &item}, "next": openapi.String,
+		"scope_fingerprint": openapi.String, "scope_binding_fingerprint": openapi.String, "items": {Type: "array", Items: &item}, "next": openapi.String,
 		"repeat_summary": {Type: "object", Properties: map[string]openapi.Schema{
 			"since": dateTime, "window_basis": openapi.String,
 			"completed_twice": openapi.Integer, "completed_once": openapi.Integer, "pending": openapi.Integer,
@@ -199,7 +199,7 @@ func InventoryFreshnessOpenAPI(readAuth []openapi.SecurityRequirement) openapi.O
 		{Name: "window_seconds", In: "query", Schema: openapi.Integer, Description: "60 to 604800 seconds, default 900 seconds."},
 		{Name: "after", In: "query", Schema: openapi.String, Description: "Keep the filters and pass the next from the previous page."},
 		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
-		{Name: "scope_fingerprint", In: "query", Schema: openapi.Boolean, Description: "Returns the fingerprint of the complete visible scope under the same snapshot, independent of detail filters and pagination."},
+		{Name: "scope_fingerprint", In: "query", Schema: openapi.Boolean, Description: "Returns fingerprints of the complete visible scope and its current credential revisions and schedule activations, independent of detail filters and pagination."},
 		{Name: "repeat_since", In: "query", Schema: dateTime, Description: "Counts up to two full scans per visible scope that started on or after this instant and completed by the snapshot under the current credential revision. Requires scope_fingerprint=true and microsecond precision."},
 	}, Responses: map[string]openapi.Response{
 		"200": {Description: "Enabled inventory schedules visible to the project, dispatch state, and complete scan freshness. The summary covers all schedules matching the account and provider filters.",

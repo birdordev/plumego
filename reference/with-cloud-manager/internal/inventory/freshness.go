@@ -57,14 +57,15 @@ type FreshnessItem struct {
 }
 
 type FreshnessReport struct {
-	AsOf             time.Time                `json:"as_of"`
-	Window           int                      `json:"window_seconds"`
-	Summary          FreshnessSummary         `json:"summary"`
-	DispatchSummary  FreshnessDispatchSummary `json:"dispatch_summary"`
-	ScopeFingerprint string                   `json:"scope_fingerprint,omitempty"`
-	RepeatSummary    *FreshnessRepeatSummary  `json:"repeat_summary,omitempty"`
-	Items            []FreshnessItem          `json:"items"`
-	Next             string                   `json:"next,omitempty"`
+	AsOf                    time.Time                `json:"as_of"`
+	Window                  int                      `json:"window_seconds"`
+	Summary                 FreshnessSummary         `json:"summary"`
+	DispatchSummary         FreshnessDispatchSummary `json:"dispatch_summary"`
+	ScopeFingerprint        string                   `json:"scope_fingerprint,omitempty"`
+	ScopeBindingFingerprint string                   `json:"scope_binding_fingerprint,omitempty"`
+	RepeatSummary           *FreshnessRepeatSummary  `json:"repeat_summary,omitempty"`
+	Items                   []FreshnessItem          `json:"items"`
+	Next                    string                   `json:"next,omitempty"`
 }
 
 func (q FreshnessQuery) position() (int64, *time.Time, error) {
@@ -128,7 +129,7 @@ func (s Store) Freshness(ctx context.Context, token string, q FreshnessQuery) (F
 			return err
 		}
 		if q.ScopeFingerprint {
-			report.ScopeFingerprint, err = readFreshnessFingerprint(ctx, tx, args)
+			report.ScopeFingerprint, report.ScopeBindingFingerprint, err = readFreshnessFingerprints(ctx, tx, args)
 			if err != nil {
 				return err
 			}

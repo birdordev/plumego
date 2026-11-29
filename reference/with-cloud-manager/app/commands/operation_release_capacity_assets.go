@@ -10,12 +10,13 @@ import (
 
 func validReleaseAssetWorkload(assets AssetCapacityManifest, window releaseCapacityPolicy) bool {
 	return assets.Inventory != nil && assets.Operations != nil && assets.Operations.StartAt.Equal(window.From) &&
+		(!window.RequireInventoryContinuity || (assets.Inventory.RepeatSince != nil && !assets.Inventory.RepeatSince.IsZero())) &&
 		window.Until.Equal(window.From.Add(time.Duration(assets.DurationSeconds)*time.Second))
 }
 
-func releaseAssetReport(data []byte, base, project *url.URL, policy operationReleasePolicy,
-	assets AssetCapacityManifest,
-) (assetCapacityOperationsEvidence, bool) {
+func releaseAssetReport(data []byte, base *url.URL, policy operationReleasePolicy,
+	assets AssetCapacityManifest, monitor *assetCapacityInventoryMonitor,
+) (AssetCapacityEvidence, bool) {
 	window := policy.Capacity
 	var report AssetCapacityEvidence
 	plan := AssetArrivalPlan(assets.DurationSeconds, assets.Rate, assets.Workers, time.Duration(assets.MaxP95MS)*time.Millisecond)
@@ -24,25 +25,24 @@ func releaseAssetReport(data []byte, base, project *url.URL, policy operationRel
 		!report.StartedAt.Equal(window.From) || report.FinishedAt.After(policy.Until) || !report.ThresholdMet ||
 		report.Rate != assets.Rate || report.DurationSeconds != assets.DurationSeconds || report.Workers != assets.Workers ||
 		report.MaxP95MS != assets.MaxP95MS || report.QueueLimit != plan.waiting || len(report.Cases) != len(assets.Cases) {
-		return assetCapacityOperationsEvidence{}, false
+		return AssetCapacityEvidence{}, false
 	}
 	for i, sample := range report.Cases {
 		expected := (plan.Requests + len(assets.Cases) - 1 - i) / len(assets.Cases)
 		if sample.Name != assets.Cases[i].Name || sample.Scheduled != expected || sample.Succeeded != expected ||
 			sample.Failed != 0 || sample.Dropped != 0 || sample.PreflightError != "" || sample.FirstFailure != "" ||
 			sample.P95MS <= 0 || sample.P95MS > float64(assets.MaxP95MS) {
-			return assetCapacityOperationsEvidence{}, false
+			return AssetCapacityEvidence{}, false
 		}
 	}
-	monitor, err := prepareCapacityInventory(assets.Inventory, project, policy.Tenant, policy.Project, "", nil)
-	if err != nil || !releaseInventoryReport(report.Inventory, monitor, *window, report.FinishedAt) {
-		return assetCapacityOperationsEvidence{}, false
+	if !releaseInventoryReport(report.Inventory, monitor, *window, report.FinishedAt) {
+		return AssetCapacityEvidence{}, false
 	}
 	saved := report.Operations
 	if saved == nil || !saved.From.Equal(window.From) || !saved.Until.Equal(window.Until) || saved.Issue != "" || !saved.ThresholdMet ||
 		!saved.SettledAfter.Equal(window.Until.Add(time.Duration(assets.Operations.SettleSeconds)*time.Second)) ||
 		report.FinishedAt.Before(saved.SettledAfter) || len(saved.Cases) != len(assets.Operations.Cases) {
-		return assetCapacityOperationsEvidence{}, false
+		return AssetCapacityEvidence{}, false
 	}
 	vendors := make(map[string]bool, len(monitor.probes))
 	for _, probe := range monitor.probes {
@@ -53,10 +53,10 @@ func releaseAssetReport(data []byte, base, project *url.URL, policy operationRel
 			entry.AsOf == nil || entry.AsOf.Before(saved.SettledAfter) || entry.AsOf.After(policy.Until) ||
 			!entry.Passed || entry.RequestError != "" || len(entry.Issues) != 0 || entry.Observed == nil ||
 			!validLatencyTotals(*entry.Observed) || len(latencyGateIssues(entry.Case, *entry.Observed)) != 0 {
-			return assetCapacityOperationsEvidence{}, false
+			return AssetCapacityEvidence{}, false
 		}
 	}
-	return *saved, true
+	return report, true
 }
 
 func releaseInventoryReport(evidence *assetCapacityInventoryEvidence, monitor *assetCapacityInventoryMonitor,
@@ -70,6 +70,7 @@ func releaseInventoryReport(evidence *assetCapacityInventoryEvidence, monitor *a
 		return false
 	}
 	asOf := make([]time.Time, len(monitor.probes))
+	bindings := make([]string, len(monitor.probes))
 	for i, round := range evidence.Rounds {
 		if len(round.Providers) != len(monitor.probes) {
 			return false
@@ -89,6 +90,13 @@ func releaseInventoryReport(evidence *assetCapacityInventoryEvidence, monitor *a
 				(!validInventoryRepeatSummary(sample.RepeatSummary, since, sample.AsOf, sample.Summary.Total) ||
 					(round.Phase == "after" && !sample.completesRepeat())) {
 				return false
+			}
+			if window.RequireInventoryContinuity {
+				if !inventory.ValidFreshnessScopeBindingFingerprint(sample.ScopeBindingFingerprint) ||
+					(i > 0 && sample.ScopeBindingFingerprint != bindings[j]) {
+					return false
+				}
+				bindings[j] = sample.ScopeBindingFingerprint
 			}
 			asOf[j] = sample.AsOf
 		}

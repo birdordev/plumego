@@ -646,6 +646,12 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 资产负载清单设置 `inventory.repeat_since` 时，签名发布核验也复算两轮完整盘点门槛。批准策略中的资产清单摘要绑定起点及范围，签名证据绑定采样报告。核验检查每个厂商所有样本的起点、计数、范围与 `window_basis`，要求最终数据库快照达到负载窗口末尾，且每个批准范围在当前凭据版本下完成两轮窗口内开始并结束的扫描。报告缺少证明或重算失败时返回 `asset_report_mismatch`。
 
+##### 盘点连续性核验
+
+在发布策略设置 `require_api_revision: true` 和 `capacity.require_inventory_continuity: true`，并在资产负载清单填写 `inventory.repeat_since`。`inventory-freshness?scope_fingerprint=true` 在同一数据库快照生成范围指纹和绑定摘要。`scope_binding_fingerprint` 使用 `scope-binding-v1:`，按厂商、账号、地域和资源类型的字节顺序对范围排序。每行摘要输入依次包含这四项、计划 ID、当前凭据版本和最近一次启用的 UTC 时间。摘要中的内容不包含凭据原文或引用。
+
+每家厂商在归档的基线、中间和结束样本中须有同一个有效绑定摘要。门禁使用批准构建的 API 回读更新的快照，检查可见范围、新鲜度和同一验收起点以来的两轮完整盘点。当前摘要还须与归档一致。新增或撤销可见范围、凭据轮换、计划替换或重新启用后，即使当前盘点已恢复，也须在新绑定下重跑容量验收。核验报告在 `capacity.inventory_continuity` 逐厂商给出两份摘要和问题标识。缺少绑定摘要的历史报告可按原有策略验收。
+
 启用 `require_worker_revision` 时，容量操作组也逐笔核对版本。API 在生成操作 ID 摘要的同一个数据库快照中汇总 `worker_revision_evidence`。`matched` 表示唯一首次派发及适用的 AWS 创建重放版本均匹配。`not_dispatched` 仅计入已失败且没有派发事件、重放或厂商请求回执的操作。其余计为 `unverified`。任一组缺少证明、计数与受理数不符或含未核实操作，都会以 `capacity_worker_revision_unverified` 拒绝。原有时延和成功率门槛仍然适用。
 
 单独排查时，在 `operations latency` 同时指定 `--account`、`--region`、`--action`、`--operation-ids-sha256` 和 `--worker-revision REVISION`。`REVISION` 使用批准策略中的小写 Git 提交。API 版本由原有头字段核验，现场结果仍按签名材料审查。
