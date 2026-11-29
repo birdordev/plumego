@@ -81,6 +81,7 @@ platform:
   project-operation-review-queue: reviewer-bound-keyset-pages-ordered-by-active-deadline-then-age
   inventory-account-dispatch: cross-replica-single-account-lease-least-recently-claimed-priority-and-shared-throttle-cooldown
   inventory-tenant-dispatch: durable-least-recently-claimed-tenant-rotation-before-account-and-plan-priority
+  inventory-staleness-alerts: current-credential-full-scan-and-specialized-success-evidence
   priority-cloud-inventory-read-budgets: shared-per-request-pacing-with-fenced-checkpoint-resume
   inventory-dispatch-observation: opt-in-post-commit-structured-claims-with-database-due-and-claim-times
   inventory-dispatch-stats: offline-claim-evidence-with-replica-deduplication-and-per-tenant-provider-wait-thresholds

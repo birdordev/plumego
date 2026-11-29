@@ -7,7 +7,9 @@ WITH due AS (
     RETURNING c.tenant_id,c.project_id
 ), inventory_status AS (
     SELECT s.schedule_id,s.account_id,s.region,s.kind,s.failures,s.last_outcome,
-        GREATEST(s.scheduled_at,i.completed_at,s.last_success_at) AS fresh_at,
+        GREATEST(s.scheduled_at,
+            CASE WHEN i.completed_credential_revision=a.credential_revision THEN i.completed_at END,
+            CASE WHEN s.last_verified_success_revision=a.credential_revision THEN s.last_verified_success_at END) AS fresh_at,
         GREATEST(3*s.interval_seconds,900) AS max_age
     FROM project AS p
     JOIN cmp_cloud_accounts AS a USING (tenant_id,project_id)

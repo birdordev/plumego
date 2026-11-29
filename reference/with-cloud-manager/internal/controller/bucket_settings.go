@@ -60,7 +60,11 @@ func (s Store) PrepareBucketSettingSweep(ctx context.Context, task Task,
 				next_at=CASE WHEN $2<>'' AND last_outcome='success'
 					THEN LEAST(next_at,clock_timestamp()+interval '5 seconds') ELSE next_at END,
 				last_success_at=CASE WHEN $2='' AND last_outcome='success'
-					THEN last_finished_at ELSE last_success_at END
+					THEN last_finished_at ELSE last_success_at END,
+				last_verified_success_at=CASE WHEN $2='' AND last_outcome='success'
+					THEN last_finished_at ELSE last_verified_success_at END,
+				last_verified_success_revision=CASE WHEN $2='' AND last_outcome='success'
+					THEN $3 ELSE last_verified_success_revision END
 			WHERE schedule_id=$1`, task.Lease.ID, batch.Next, revision, rejected)
 		return err
 	}, err

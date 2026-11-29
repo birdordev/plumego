@@ -22,6 +22,7 @@ const DatabaseObservationScheduleMigration = "0170_database_observation_schedule
 const WorkloadWatchDispatchMigration = "0225_workload_watch_account_dispatch"
 const WorkloadWatchAccountDueMigration = "0226_workload_watch_account_due"
 const ScheduleFailureMigration = "0227_inventory_schedule_failure"
+const VerifiedSuccessMigration = "0228_inventory_verified_success"
 
 var ErrStale = errors.New("inventory schedule lease expired or was replaced")
 
@@ -98,7 +99,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, WorkloadWatchAccountDueMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, ScheduleFailureMigration)
+	if err := dbschema.Apply(ctx, db, ScheduleFailureMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, VerifiedSuccessMigration)
 }
 
 const (
@@ -240,6 +244,7 @@ type scheduleFinish struct {
 
 func finishSchedule(ctx context.Context, db scheduleQuerier, j job, result attemptResult, publishing bool) (scheduleFinish, error) {
 	var finished scheduleFinish
+	verifySuccess := result.outcome == "success" && j.task.TargetID != "" && (j.task.ScheduleKind != IdleScheduleKind || publishing)
 	err := db.QueryRowContext(ctx, `WITH locked AS MATERIALIZED (
 		SELECT schedule_id,lease_until FROM cmp_inventory_schedules
 		WHERE schedule_id=$1 AND fence=$2 AND enabled AND lease_until>clock_timestamp()
@@ -258,13 +263,14 @@ func finishSchedule(ctx context.Context, db scheduleQuerier, j job, result attem
 		                 ELSE stamp.at_time+$4*interval '1 millisecond' END,
 		    event_refresh_pending=event_refresh_pending AND $3<>'success',
 		    lease_until=NULL,failures=$5,
-		    last_success_at=CASE WHEN $3='success' AND target_id<>''
-		      AND (kind<>'instance-idle' OR $11) THEN stamp.at_time ELSE last_success_at END
+		    last_success_at=CASE WHEN $11 THEN stamp.at_time ELSE last_success_at END,
+		    last_verified_success_at=CASE WHEN $11 THEN stamp.at_time ELSE last_verified_success_at END,
+		    last_verified_success_revision=CASE WHEN $11 THEN $13 ELSE last_verified_success_revision END
 		FROM stamp
 		WHERE s.schedule_id=stamp.schedule_id AND stamp.lease_until>stamp.at_time
 		RETURNING stamp.lease_until,stamp.at_time`,
 		j.id, j.fence, result.outcome, result.delay.Milliseconds(), result.failures, j.task.Key.Tenant, j.task.Key.Account, j.task.Key.Region,
-		j.task.ScheduleKind, j.task.TargetID, publishing, result.reason, j.task.CredentialRevision).
+		j.task.ScheduleKind, j.task.TargetID, verifySuccess, result.reason, j.task.CredentialRevision).
 		Scan(&finished.expiry, &finished.at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return scheduleFinish{}, ErrStale

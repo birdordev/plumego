@@ -230,8 +230,8 @@ func TestAcceptanceProjectAlerts(t *testing.T) {
 	exec(`UPDATE cmp_instance_operations SET status='failed' WHERE operation_id='review-op';
 		UPDATE cmp_instance_operations SET status='observing',updated_at=now() WHERE operation_id IN ('queued-op','slow-approval');
 		UPDATE cmp_inventory_schedules SET failures=0,last_outcome='success' WHERE (account_id,kind)=('aws','instance');
-		INSERT INTO cmp_inventory_scopes (tenant_id,account_id,region,kind,credential_revision,lease_until,completed_at)
-		VALUES ('tenant','aws','us-east-1','instance',1,now(),now());`)
+		INSERT INTO cmp_inventory_scopes (tenant_id,account_id,region,kind,credential_revision,lease_until,completed_at,completed_credential_revision)
+		VALUES ('tenant','aws','us-east-1','instance',1,now(),now(),1);`)
 	evaluate(owner)
 	if p := page(collection+"?status=resolved", "viewer"); len(p.Items) != 5 {
 		t.Fatalf("unfinished recoveries: %+v", p)
