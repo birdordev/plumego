@@ -26,10 +26,17 @@ func (c *Client) readObjectStorageXML(req *http.Request, dst any, limit int64, a
 }
 
 func (c *Client) openObjectStorageXML(req *http.Request) (*http.Response, error) {
-	if err := c.checkReadBudget(req.Context()); err != nil {
+	req.Header.Set("Accept", "application/xml")
+	if req.Method == http.MethodPut {
+		if c.beforeWrite == nil {
+			return nil, &provider.Failure{Kind: provider.Unauthorized}
+		}
+		if err := c.beforeWrite(req.Context()); err != nil {
+			return nil, err
+		}
+	} else if err := c.checkReadBudget(req.Context()); err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/xml")
 	res, err := c.http.Do(req)
 	if err != nil {
 		if req.Context().Err() != nil {

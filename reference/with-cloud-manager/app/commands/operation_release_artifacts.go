@@ -18,6 +18,34 @@ type releaseArtifact struct {
 	SHA256 string `json:"sha256"`
 }
 
+func distinctReleaseCaseArtifacts(records []operationEvidenceRecord) bool {
+	type artifactUse struct {
+		role, digest string
+	}
+	paths := make(map[string]artifactUse, len(records)*3)
+	digests := make(map[string]string, len(records)*3)
+	for _, record := range records {
+		for _, file := range []struct {
+			role string
+			releaseArtifact
+		}{
+			{"load_profile", record.LoadProfile},
+			{"raw_result", record.RawResult},
+			{"rollback", record.Rollback},
+		} {
+			use := artifactUse{file.role, file.SHA256}
+			if prior, exists := paths[file.Path]; exists && (prior != use || file.role == "raw_result") {
+				return false
+			}
+			if prior, exists := digests[file.SHA256]; exists && (prior != file.role || file.role == "raw_result") {
+				return false
+			}
+			paths[file.Path], digests[file.SHA256] = use, file.role
+		}
+	}
+	return true
+}
+
 func (a releaseArtifact) valid() bool {
 	return len(a.Path) <= 512 && a.Path != "." && fs.ValidPath(a.Path) && !strings.Contains(a.Path, "\\") &&
 		strings.IndexFunc(a.Path, unicode.IsControl) < 0 && validReleaseHex(a.SHA256, sha256.Size)

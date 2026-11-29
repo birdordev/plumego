@@ -127,6 +127,9 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		}
 		entry := records[c.Name]
 		issues := operationArtifactIssues(entry, archive)
+		if c.ProviderAPIVersion != "" && entry.ProviderAPIVersion != c.ProviderAPIVersion {
+			issues = append(issues, "provider_api_version_mismatch")
+		}
 		var verified releaseVerifiedOperation
 		if len(issues) == 0 {
 			ok, checked := providerScopes[c.scope()]

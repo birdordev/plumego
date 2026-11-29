@@ -1,0 +1,9 @@
+{
+  "provider.alibaba_ecs": "Alibaba Cloud ECS",
+  "provider.aws_ec2": "AWS EC2",
+  "provider.huawei_ecs": "Huawei Cloud ECS",
+  "provider.openstack": "OpenStack",
+  "provider.redfish": "Redfish",
+  "provider.tencent_cvm": "Tencent Cloud CVM",
+  "provider.vmware_vsphere": "VMware vSphere"
+}

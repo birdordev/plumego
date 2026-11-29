@@ -1,4 +1,5 @@
 import type { Profile, Session } from '../../features/session/store'
+import { carryConsoleLocale } from '../../shared/i18n/runtime'
 import { canOpenView, routes, type View } from '../routes/registry'
 import { filterPrefix, workspaceHref } from '../../shared/navigation/workspace-link'
 import { filterQuery } from './workspace-filters'
@@ -28,7 +29,9 @@ export function updateWorkspaceLocation(project: string, view: View, filters: st
 
 export function clearWorkspaceLocation() {
   const url = new URL(window.location.href)
-  url.search = ''
+  const query = new URLSearchParams()
+  carryConsoleLocale(url.searchParams, query)
+  url.search = query.toString()
   url.hash = ''
   if (url.href !== window.location.href) window.history.replaceState(null, '', url.href)
 }

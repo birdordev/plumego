@@ -102,6 +102,9 @@ func (c PowerOperator) patchBoot(ctx context.Context, target *url.URL, etag stri
 	request.Header.Set("If-Match", etag)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("OData-Version", "4.0")
+	if err := c.verifyWrite(ctx); err != nil {
+		return err
+	}
 	response, err := c.http.Do(request)
 	if err != nil {
 		return &provider.Failure{Kind: provider.OutcomeUnknown}

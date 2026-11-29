@@ -106,7 +106,7 @@ cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state rea
 
 目标环境可通过 `cloud-manager governance asset-capacity TENANT PROJECT < workload.json` 验收项目资产查询。它使用同一个只读资产 API，按清单中的预期条数和资源作用域验证响应，并输出带清单摘要的固定到达率报告。清单可加入 `inventory`，采样三家优先云的盘点新鲜度与范围指纹。加入 `operations` 后，命令按预定时刻启动负载，并使用同一时间窗口核验操作受理数量、队列等待和云端收敛。配置和发布判定见[目标环境资产查询验收](acceptance.md#目标环境资产查询验收)。
 
-目标沙箱可并行运行 `cloud-manager operations measure-admission TENANT PROJECT < admission-workload.json`。命令向既有提交端点发送清单内的单项或批量请求，分开记录客户端排队、HTTP 受理往返和回执，并可用同一窗口关联操作延迟报告。[操作受理 API 往返验收](acceptance.md#操作受理-api-往返验收)
+目标沙箱可并行运行 `cloud-manager operations measure-admission TENANT PROJECT < admission-workload.json`。命令向既有提交端点发送清单内的单项或批量请求，错过完整到达时隙的请求计为丢弃。报告从 HTTP 传输交接起记录实际尝试，分开记录客户端排队、HTTP 受理往返和回执，并可用同一窗口关联操作延迟报告。[操作受理 API 往返验收](acceptance.md#操作受理-api-往返验收)
 
 发布策略可启用 `capacity`，将两份负载清单和两份报告纳入签名证据。`operations verify-release` 检查同一部署及窗口，并用实时账本的操作 ID 集合摘要逐组对账。启用 `require_worker_revision` 时，一并查询整组操作的 Worker 版本证据。资产负载清单包含 `inventory.repeat_since` 时，发布核验也重新检查每个批准范围的两轮盘点计数。启用 `capacity.inventory_dispatch` 后，从签名绑定的控制器日志重算同一窗口内批准租户和厂商的领取次数及等待 p95。[混合容量证据随操作发布核验](acceptance.md#混合容量证据随操作发布核验)
 
@@ -225,7 +225,7 @@ cloud-manager operations bare-metal-power TENANT PROJECT --idempotency-key KEY -
 {"account":"bmc-account","region":"site-a","asset_id":"11112222-3333-4444-8666-777788889999","action":"power-on-bare-metal"}
 ```
 
-动作包括 `power-on-bare-metal` 开机和 `shutdown-bare-metal` 优雅关机。须由独立审批人批准。队列派发前复核账号和资产代次、审批与工单，并检查同一物理系统 UUID、动作地址与允许的 ResetType。已经处于目标电源状态时只读确认。相同物理 UUID 同时只保留一项活动电源操作。
+动作包括 `power-on-bare-metal` 开机和 `shutdown-bare-metal` 优雅关机。须由独立审批人批准。队列派发前复核账号和资产代次、审批与工单，并检查同一物理系统 UUID、动作地址与允许的 ResetType。Redfish 完成最后一次设备和动作读取后，Worker 在发送写请求前再次复核租约、审批、工单、账号和资产授权、部署绑定及恢复冻结。持有效租约但复核未通过时，操作以 `dispatch_unavailable` 失败。租约已失效时，由接管的 Worker 对已登记的操作继续只读核对。已经处于目标电源状态时只读确认。相同物理 UUID 同时只保留一项活动电源操作。
 
 每个申请至多提交一次 BMC 写入。连接中断或异步受理后继续只读核对，确认同一系统达到目标状态时原子更新资产、操作状态和发件箱。观测耗尽则保留待复核状态。审批人可用现有 `/operations/{id}/retry-observation` 带证据引用恢复只读对账。真实 BMC 执行和访客关机仍待现场验收。[DMTF ComputerSystem Reset](https://redfish.dmtf.org/schemas/v1/DSP2046_2025.2.html)
 
@@ -241,7 +241,7 @@ cloud-manager operations bare-metal-pxe TENANT PROJECT --idempotency-key KEY --i
 {"account":"bmc-account","region":"site-a","asset_id":"11112222-3333-4444-8666-777788889999","action":"stage-bare-metal-pxe"}
 ```
 
-`stage-bare-metal-pxe` 设置下一次启动为 PXE，`cancel-bare-metal-pxe` 取消当前的一次性 PXE。Worker 仅在同一物理系统处于关机状态时处理。设置前须确认 BMC 声明支持 PXE，已有其他启动覆盖时拒绝变更。BMC 须提供强 ETag，更新携带 `If-Match`。目标状态已经满足时直接进入只读确认。PATCH 回执丢失时只观察，不重发。结果以关机状态下读回的启动配置为准。
+`stage-bare-metal-pxe` 设置下一次启动为 PXE，`cancel-bare-metal-pxe` 取消当前的一次性 PXE。Worker 仅在同一物理系统处于关机状态时处理。设置前须确认 BMC 声明支持 PXE，已有其他启动覆盖时拒绝变更。BMC 须提供强 ETag，更新携带 `If-Match`，并在发送前执行与裸金属电源操作相同的授权复核。目标状态已经满足时直接进入只读确认。PATCH 回执丢失时只观察，不重发。结果以关机状态下读回的启动配置为准。
 
 该操作的终态表示启动配置已核对。开机仍走独立的电源审批。站点部署方负责 PXE 服务、隔离网络和安装内容，系统安装结果与清理回收另行验收。[DMTF BootSourceOverride](https://redfish.dmtf.org/schemas/v1/DSP2046_2025.2.html)
 
@@ -440,7 +440,7 @@ cloud-manager operations set-bucket-versioning TENANT PROJECT --idempotency-key 
 
 应用迁移 `0163_bucket_versioning_change` 并更新 API 和 Worker。派发要求账号启用写入、Worker 私有配置设置 `allow_bucket_versioning_changes`，且请求获得独立审批。厂商凭据须允许在受管地域列举自有桶、读取桶版本控制和更新该配置。启用过的桶采用 `suspended` 暂停后续版本行为，已有对象版本按厂商规则保留。 [腾讯云 PUT Bucket versioning](https://cloud.tencent.com/document/product/436/19889) · [阿里云 PutBucketVersioning](https://help.aliyun.com/en/oss/developer-reference/putbucketversioning) · [华为云 SetBucketVersioning](https://support.huaweicloud.com/api-obs/obs_04_0037.html)
 
-平台在派发前复核远端桶身份和原状态，随后最多发送一次配置写入。桶标识包含创建时间，避免对已经观测到的同名重建桶发送旧请求。厂商写入接口按桶名寻址，应协调厂商侧并行变化。结果未知时只读对账，证据不足时进入待复核。确认目标状态后，版本控制观测、操作终态和事件发件箱同事务提交。版本控制观测服务与操作观测按采集开始时间排序，防止迟到结果覆盖较新观测。
+平台在登记派发前复核远端桶身份和原状态，并在获取所需临时凭据后完成最后一次列桶核对。这些请求使用操作读取预算及共享远端账号额度。当前尝试期限内无法取得额度时，任务在登记派发前延期并归还本次尝试次数。Worker 在发送 PUT 前复核当前租约、审批、工单、放量规则、账号及桶的写入授权、变更意图和恢复冻结，通过后最多发送一次 PUT。持有效租约但复核未通过时，以 `dispatch_unavailable` 失败。租约失效后，接管者对已登记的操作进行只读核对。厂商写入接口按桶名寻址，桶标识包含创建时间，现场仍需协调厂商侧并行变化。结果未知时只读对账，证据不足时进入待复核。确认目标状态后，版本控制观测、操作终态和事件发件箱同事务提交。版本控制观测服务与操作观测按采集开始时间排序，防止迟到结果覆盖较新观测。
 
 #### 对象桶默认加密
 
@@ -468,7 +468,7 @@ cloud-manager operations enable-bucket-encryption TENANT PROJECT --idempotency-k
 
 应用迁移 `0164_bucket_encryption_enable` 并升级 API 和 Worker。派发需要账号启用写入，并开启 Worker 私有配置 `allow_bucket_encryption_enable`。此开关默认为关闭。已设置发布规则的账号须允许 `global` 范围的 `enable-bucket-encryption` 动作。厂商授权包括列举自有桶、读取默认加密，以及目标桶的 `cos:PutBucketEncryption`、`oss:PutBucketEncryption` 或 `obs:bucket:PutEncryptionConfiguration`。华为云从 IAM 申请限制到目标桶和单一动作的临时凭据。 [腾讯云 COS](https://cloud.tencent.com/document/product/436/40136) · [阿里云 OSS](https://help.aliyun.com/en/oss/developer-reference/putbucketencryption) · [华为云 OBS](https://support.huaweicloud.com/api-obs/obs_04_0062.html)
 
-Worker 在审批后重读远端状态和创建时间，最多发送一次配置写入。厂商接口按桶名寻址，使用平台整改期间需协调外部写入和同名重建。回执丢失后继续只读对账。证据不足时保留待复核和同桶互斥。确认远端为 AES256 后，在同一事务中更新防护报告使用的观测、操作终态和发件箱。较晚开始的定时观测优先保留。
+Worker 在审批后重读远端状态和创建时间，沿用版本控制的最终写入复核，最多发送一次配置写入。厂商接口按桶名寻址，使用平台整改期间需协调外部写入和同名重建。回执丢失后继续只读对账。证据不足时保留待复核和同桶互斥。确认远端为 AES256 后，在同一事务中更新防护报告使用的观测、操作终态和发件箱。较晚开始的定时观测优先保留。
 
 #### 定时采集对象桶配置
 
@@ -824,9 +824,11 @@ VALUES ('tenant-id', 'account-id', 'ap-guangzhou', 'kubernetes-workload-watch', 
 
 每个订阅控制器并行处理最多 4 个集群，每个集群最多保持 8 个集合连接。每次订阅请求向 API Server 请求 5 秒窗口，单轮上限为 3 分钟，租约为 4 分钟。成功后间隔 1 秒继续领取，`interval_seconds` 参与现有新鲜度告警阈值。失联、限流和连续失败使用各自计划的退避，普通盘点由独立进程领取。
 
-首次订阅逐集合读取完整列表，然后从各自的 `resourceVersion` 续订。支持 `ADDED`、`MODIFIED`、`DELETED` 和 `BOOKMARK`。未压缩的 HTTP 流截断或重置时，以最后一条完整且已校验的事件为界处理。首条事件前重置会保留旧检查点，并按失败退避。gzip 响应即使达到单轮事件上限，也会在读取额度内核对压缩流尾部。压缩流截断、校验失败、无效事件或超出读取额度时丢弃本轮结果。遇到 HTTP 410 或流内过期事件时，丢弃该集合本轮增量，重读该集合并从新版本订阅。各集合及身份复核均通过后才提交。[Kubernetes 订阅语义](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)
+首次订阅逐集合读取完整列表，然后从各自的 `resourceVersion` 续订。支持 `ADDED`、`MODIFIED`、`DELETED` 和 `BOOKMARK`。未压缩的 HTTP 流截断或重置时，以最后一条完整且已校验的事件为界处理。首条事件前重置会保留旧检查点，并按失败退避。gzip 响应即使达到单轮事件上限，也会在读取额度内核对压缩流尾部。压缩流截断、校验失败、无效事件或超出读取额度时丢弃本轮结果。遇到 HTTP 410、流内过期或流内 `500 InternalError` 时，丢弃该集合本轮增量，重读一次该集合并从新版本订阅。etcd 压缩边界可能产生流内 `InternalError`，普通 HTTP 500 则按计划退避。各集合及身份复核均通过后才提交。[Kubernetes 订阅语义](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)
 
-订阅检查点、公开快照和计划完成状态在同一事务中写入。提交时核对父集群、凭据版本和读取时的快照基线，并在锁定计划后和提交前用数据库时钟复查租约。等待计划锁或工作负载锁期间到期时，整批回滚，接管控制器从最后提交的书签继续订阅。只有书签或游标变化时，保留公开快照标识和内容的 `observed_at`，避免在翻页中途无故换代。手动全量刷新会生成新快照，下一轮订阅重新建立检查点。持续订阅按端点、信任根、集群锚点和白名单识别检查点，同一采集身份的 Token 更新可继续使用原版本。
+订阅检查点、公开快照和计划完成状态在同一事务中写入。提交时核对父集群、凭据版本和读取时的快照基线，并在锁定计划后和提交前用数据库时钟复查租约。等待计划锁或工作负载锁期间到期时，整批回滚，接管控制器从最后提交的书签继续订阅。只有书签或游标变化时，保留公开快照标识和内容的 `observed_at`，避免在翻页中途无故换代。手动全量刷新会生成新快照，下一轮订阅重新建立检查点。
+
+持续订阅按端点、信任根、集群锚点、命名空间白名单及采集凭据指纹绑定检查点。升级后的首次订阅和 Bearer Token 更新后的首次订阅会逐集合重新获取完整列表，再正式续订。新令牌的 List 授权不足时，该轮失败并保留上一份完整快照。撤销旧授权或变更采集范围时，推进平台云账号凭据版本可立即隐藏旧快照，并屏蔽旧执行者发布。数据库保存绑定摘要，令牌保留在私有配置中。
 
 ##### 调整工作负载副本
 
@@ -1936,7 +1938,7 @@ go run ./cmd/cloud-manager operations latency tenant-id project-id \
 
 `cloud-manager operations verify-latency TENANT PROJECT < acceptance.json` 使用只读 API 核对批准清单。每项包含预期厂商、精确筛选和各自门槛。输出带清单 SHA-256 的报告，每项失败都使进程返回非零状态。清单及计算口径见[目标环境操作时延验收](acceptance.md#目标环境操作时延验收)。
 
-`cloud-manager operations verify-release TENANT PROJECT --policy FILE --artifacts DIR --signature FILE < evidence.json` 核对批准范围、独立签名、原始归档摘要及项目操作账本。签名证据包含每项的厂商 API 版本、负载档案、结果和回退记录。策略启用 `require_api_revision` 后，CLI 对每次账本读取检查 API 构建版本。再启用 `require_worker_revision` 可核对首次派发及 AWS 创建重放的 Worker 构建提交。报告按批准用例输出，全部通过时返回零。[目标环境操作发布证据](acceptance.md#目标环境操作发布证据)
+`cloud-manager operations verify-release TENANT PROJECT --policy FILE --artifacts DIR --signature FILE < evidence.json` 核对批准范围、独立签名、原始归档摘要及项目操作账本。签名证据包含每项的厂商 API 版本、负载档案、结果和回退记录。策略可按用例固定厂商 API 版本，门禁拒绝版本错配、原始结果复用及同一厂商账号和地域的重复回执。策略启用 `require_api_revision` 后，CLI 对每次账本读取检查 API 构建版本。再启用 `require_worker_revision` 可核对首次派发及 AWS 创建重放的 Worker 构建提交。报告按批准用例输出，全部通过时返回零。[目标环境操作发布证据](acceptance.md#目标环境操作发布证据)
 
 发布策略启用 `recovery` 后，同一命令分别检查恢复点滞后、API 恢复和云端对账耗时，并将旧主隔离至解冻的时间线与在线操作事件以及独立预期回执清单核对。两条代表操作的回执还须匹配在线动作、资源和事件时间。任何超限、缺失或错序都会导致恢复验收失败。[高可用与恢复证据](acceptance.md#高可用与恢复证据随操作发布核验)
 
@@ -1998,7 +2000,7 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 
 控制台支持简体中文、繁体中文和英文。登录页及工作区可切换语言。首次访问按浏览器语言匹配，无法匹配时使用默认语言。选择会记录到当前浏览器，切换时保留当前项目和页面链接。
 
-语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理站点标题、品牌名称、语言名称和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈，共用文案放在 `common.json`。组件通过 `translate(key, value)` 读取文案，翻译中的 `{{0}}` 对应首个插值参数。日期、数字、百分比和界面列表通过 [src/shared/display](app/handlers/console/web/src/shared/display) 使用当前语言的 `Intl` 格式。
+语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理站点标题、品牌名称、语言名称和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈。共用文案放在 `common.json`，云厂商显示名放在 `providers.json`，数据库引擎显示名放在 `assets-databases.json`。组件通过 `translate(key, value)` 读取文案，翻译中的 `{{0}}` 对应首个插值参数。日期、数字、百分比和界面列表通过 [src/shared/display](app/handlers/console/web/src/shared/display) 使用当前语言的 `Intl` 格式。
 
 在前端目录运行 `npm run locale:init -- fr`，可按默认语言的目录结构在 `src/shared/i18n/drafts/fr/` 生成待翻译的 JSON。草稿可随翻译进度提交，正式构建只加载 `messages/` 下的已发布语言。目录名使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。
 
@@ -2006,9 +2008,9 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 
 默认词库新增文案后，运行 `npm run locale:sync -- fr` 可补齐草稿缺少的文件和消息键。新增键的值留空，已有译文保留。发布前根据校验提示清理过期键并调整占位符。
 
-填完译文后运行 `npm run locale:publish -- fr`。发布命令使用与 Vite 相同的规则校验所有已发布词库和待发布草稿，通过后将整个草稿目录移到 `messages/fr/`。Vite 会自动登记该语言，并生成语言选项和按需加载的词库。新增语言只需提交对应语言目录的 JSON。带动态值的句子、提示和无障碍标签统一在词库里声明，通过插值传入名称、状态、数量等值。操作或状态使用业务字段决定，并选择对应的消息键。显示数量先经过 `formatNumber`，标识和版本值保留原样。
+填完译文后运行 `npm run locale:publish -- fr`。发布与构建共用词库和源码检查，核对已发布词库与草稿的文件结构、源码使用的翻译键和插值。全部通过后才将草稿移动到 `messages/fr/`，校验失败时可在原目录继续修改。Vite 会自动登记该语言，并生成语言选项和按需加载的词库。新增语言只需提交对应语言目录的 JSON。带动态值的句子、提示和无障碍标签统一在词库里声明，通过插值传入名称、状态、数量等值。操作或状态使用业务字段决定，并选择对应的消息键。显示数量先经过 `formatNumber`，标识和版本值保留原样。
 
-在前端目录运行 `npm run check:locales` 校验已发布词库，并核对源码中的翻译键、插值及 JSX 文案。`npm run build` 也会执行该检查。空译文、缺失的业务文件、重复键或插值不一致会报错。翻译可调整 `{{0}}`、`{{1}}` 等插值的顺序或重复引用，须保留每个参数的编号。运行 `npm run check:locales -- --list` 可查看业务消息键及插值参数数量。默认语言排在首位，其余按语言标签排序。控制台依次尝试 URL 的 `lang` 参数、已保存的选择和浏览器语言，最后使用默认语言。匹配尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。修改现有 JSON 后，刷新页面会重新校验。发布语言或变更已发布的语言目录及词库文件名后，重启正在运行的 Vite 开发服务器。
+在前端目录运行 `npm run check:locales` 校验已发布词库，并核对源码中的翻译键、插值及 JSX 文案。`npm run build` 也会执行该检查。空译文、缺失的业务文件、重复键或插值不一致会报错。翻译可调整 `{{0}}`、`{{1}}` 等插值的顺序或重复引用，须保留每个参数的编号。运行 `npm run check:locales -- --list` 可查看业务消息键及插值参数数量。默认语言排在首位，其余按语言标签排序。控制台依次尝试 URL 的 `lang` 参数、已保存的选择和浏览器语言，最后使用默认语言。匹配尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。工作区跳转和退出登录会保留 URL 指定的语言。修改现有 JSON 后，刷新页面会重新校验。发布语言或变更已发布的语言目录及词库文件名后，重启正在运行的 Vite 开发服务器。
 
 | 目录 | 职责 |
 | --- | --- |

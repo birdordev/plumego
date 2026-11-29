@@ -93,6 +93,17 @@ func TestAcceptanceOperationReleaseEvidence(t *testing.T) {
 			t.Fatalf("report was not bound to release evidence: %+v", report)
 		}
 	})
+	t.Run("approved-version-and-shared-supporting-files", func(t *testing.T) {
+		f := newReleaseGateFixture(t)
+		pinFixtureProviderVersion(&f)
+		f.records[1].LoadProfile = f.records[0].LoadProfile
+		f.records[1].Rollback = f.records[0].Rollback
+		report, err := f.run(t, serveReleaseFixture(t, f, nil), nil, nil)
+		if err != nil || !report.Passed || len(report.Cases) != 2 ||
+			report.Cases[0].Case.ProviderAPIVersion != f.records[0].ProviderAPIVersion {
+			t.Fatalf("release report did not retain the approved provider version: %+v, %v", report, err)
+		}
+	})
 
 	for _, scenario := range []struct {
 		name string
@@ -128,6 +139,10 @@ func TestAcceptanceOperationReleaseEvidence(t *testing.T) {
 			}
 			return http.StatusOK, data
 		}, want: "provider_scope_unverified"},
+		{name: "wrong-provider-version", edit: func(_ *testing.T, f *releaseGateFixture) {
+			pinFixtureProviderVersion(f)
+			f.records[0].ProviderAPIVersion = "2020-01-01"
+		}, want: "provider_api_version_mismatch"},
 		{name: "wrong-receipt", wire: func(_ *http.Request, data any) (int, any) {
 			if op, ok := data.(operations.Operation); ok {
 				op.ProviderRequestID = "unrelated-request"
@@ -184,11 +199,30 @@ func TestOperationReleaseEvidenceRejectsInvalidProvenance(t *testing.T) {
 		{name: "unexpected-image-source", edit: func(_ *testing.T, f *releaseGateFixture) {
 			f.policy.Cases[0].SourceAccount = "source-account"
 		}},
+		{name: "invalid-approved-provider-version", edit: func(_ *testing.T, f *releaseGateFixture) {
+			f.policy.Cases[0].ProviderAPIVersion = "v1 / v2"
+		}},
+		{name: "provider-version-without-successful-case", edit: func(_ *testing.T, f *releaseGateFixture) {
+			pinFixtureProviderVersion(f)
+			f.policy.Cases[1].ProviderAPIVersion = "2020-01-01"
+		}},
 		{name: "counter-unknown", edit: func(_ *testing.T, f *releaseGateFixture) {
 			f.records[0].Failures.CrossTenantLeaks = nil
 		}},
 		{name: "reused-operation", edit: func(_ *testing.T, f *releaseGateFixture) {
 			f.records[1].Operation = f.records[0].Operation
+		}},
+		{name: "reused-provider-receipt", edit: func(_ *testing.T, f *releaseGateFixture) {
+			f.records[1].ProviderRequestID = f.records[0].ProviderRequestID
+		}},
+		{name: "raw-result-reused-under-another-path", edit: func(t *testing.T, f *releaseGateFixture) {
+			copyReleaseFixtureArtifact(t, f.root, f.records[0].RawResult, &f.records[1].RawResult)
+		}},
+		{name: "raw-result-reused-as-rollback", edit: func(t *testing.T, f *releaseGateFixture) {
+			copyReleaseFixtureArtifact(t, f.root, f.records[0].RawResult, &f.records[1].Rollback)
+		}},
+		{name: "load-profile-reused-as-rollback", edit: func(t *testing.T, f *releaseGateFixture) {
+			copyReleaseFixtureArtifact(t, f.root, f.records[0].LoadProfile, &f.records[0].Rollback)
 		}},
 		{name: "path-traversal", edit: func(_ *testing.T, f *releaseGateFixture) {
 			f.records[0].RawResult.Path = "../raw.json"
@@ -214,6 +248,22 @@ func TestOperationReleaseEvidenceRejectsInvalidProvenance(t *testing.T) {
 			}
 		})
 	}
+}
+
+func pinFixtureProviderVersion(f *releaseGateFixture) {
+	for i := range f.policy.Cases {
+		f.policy.Cases[i].ProviderAPIVersion = f.records[i].ProviderAPIVersion
+	}
+}
+
+func copyReleaseFixtureArtifact(t *testing.T, root string, source releaseArtifact, destination *releaseArtifact) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, source.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeReleaseFixture(t, root, destination.Path, data)
+	destination.SHA256 = source.SHA256
 }
 
 func newReleaseGateFixture(t *testing.T) releaseGateFixture {

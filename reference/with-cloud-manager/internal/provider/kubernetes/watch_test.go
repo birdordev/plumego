@@ -164,6 +164,62 @@ func TestWatchResumesAndRelistsExpiredCollections(t *testing.T) {
 	}
 }
 
+func TestWatchRelistsAfterInStreamInternalError(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		httpOnly    bool
+		repeat      bool
+		wantLists   int32
+		wantWatches int32
+	}{
+		{name: "compaction-boundary", wantLists: 1, wantWatches: 2},
+		{name: "one-relist", repeat: true, wantLists: 1, wantWatches: 2},
+		{name: "http-500", httpOnly: true, wantWatches: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var lists, watches atomic.Int32
+			source := workloadSource{"work", workloadCollections[0]}
+			cfg := fixtureConfig(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Query().Get("watch") != "true" {
+					lists.Add(1)
+					writeWatchFixture(t, w, map[string]any{"kind": "DeploymentList", "apiVersion": "apps/v1",
+						"metadata": map[string]string{"resourceVersion": "5"},
+						"items":    []any{watchFixtureObject("from-list", "fresh-uid", "5", "work")}})
+					return
+				}
+				watches.Add(1)
+				if tc.httpOnly {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				if r.URL.Query().Get("resourceVersion") == "1" || tc.repeat {
+					writeWatchFixture(t, w, map[string]any{"type": "ADDED",
+						"object": watchFixtureObject("discarded-update", "partial-uid", "2", "work")})
+					writeWatchFixture(t, w, map[string]any{"type": "ERROR", "object": map[string]any{"kind": "Status",
+						"apiVersion": "v1", "code": 500, "reason": "InternalError", "message": testToken}})
+				}
+			}))
+			client, err := NewClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(client.CloseIdleConnections)
+			got, err := client.observeSource(t.Context(), source, collectionSnapshot{version: "1"}, newObservationBudget())
+			if tc.httpOnly || tc.repeat {
+				if !provider.IsFailure(err, provider.Transient) || got.version != "" || strings.Contains(err.Error(), testToken) {
+					t.Fatalf("unrecoverable watch returned %+v, %v", got, err)
+				}
+			} else if err != nil || got.version != "5" || len(got.items) != 1 || got.items[0].Name != "from-list" {
+				t.Fatalf("watch did not recover from the new list: %+v, %v", got, err)
+			}
+			if list, watch := lists.Load(), watches.Load(); list != tc.wantLists || watch != tc.wantWatches {
+				t.Fatalf("list=%d watch=%d, want %d and %d", list, watch, tc.wantLists, tc.wantWatches)
+			}
+		})
+	}
+}
+
 func TestWatchResumesAfterHTTP2StreamReset(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -324,17 +380,24 @@ func TestWatchVerifiesCompressedBodyBeforeAdvancing(t *testing.T) {
 	}
 }
 
-func TestWatchBindingKeepsTokenRotationAndDetectsScopeChanges(t *testing.T) {
+func TestWatchBindingDetectsCredentialAndScopeChanges(t *testing.T) {
 	cfg := fixtureConfig(t, http.NotFoundHandler())
+	cfg.Namespaces = []string{"work", "shared"}
 	first, err := NewClient(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.Namespaces = []string{"shared", "work"}
+	sameScope, err := NewClient(cfg)
+	if err != nil || first.ObservationBinding() != sameScope.ObservationBinding() {
+		t.Fatal("the same collection set and credential lost their checkpoint")
+	}
 	cfg.Token = "rotated-fixture-token"
 	second, err := NewClient(cfg)
-	if err != nil || first.ObservationBinding() != second.ObservationBinding() {
-		t.Fatal("credential refresh discarded a valid subscription")
+	if err != nil || first.ObservationBinding() == second.ObservationBinding() {
+		t.Fatal("a different collector credential reused a checkpoint")
 	}
+	cfg.Token = testToken
 	cfg.Namespaces = []string{"different"}
 	third, err := NewClient(cfg)
 	if err != nil || first.ObservationBinding() == third.ObservationBinding() {

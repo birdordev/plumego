@@ -9,6 +9,7 @@ import (
 
 type assetArrivalRate struct {
 	Requests, rate, workers, waiting int
+	dropElapsedSlots                 bool
 }
 
 func AssetLatencyP95(latencies []time.Duration) time.Duration {
@@ -51,18 +52,26 @@ func DriveAssetArrivals(ctx context.Context, start time.Time, plan assetArrivalR
 			}
 		})
 	}
-	timer := time.NewTimer(time.Until(start))
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
 	defer timer.Stop()
 schedule:
 	for i := range plan.Requests {
 		at := start.Add(time.Duration(i) * time.Second / time.Duration(plan.rate))
-		if i != 0 {
-			timer.Reset(time.Until(at))
+		if delay := time.Until(at); delay > 0 {
+			timer.Reset(delay)
+			select {
+			case <-ctx.Done():
+				break schedule
+			case <-timer.C:
+			}
 		}
-		select {
-		case <-ctx.Done():
-			break schedule
-		case <-timer.C:
+		if ctx.Err() != nil {
+			break
+		}
+		if plan.dropElapsedSlots && !time.Now().Before(start.Add(time.Duration(i+1)*time.Second/time.Duration(plan.rate))) {
+			results[i].Dropped = true
+			continue
 		}
 		select {
 		case queue <- arrival{i, at}:

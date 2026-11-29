@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -197,6 +198,27 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 	if got := wait(op, "failed"); got.OutcomeReason != "dispatch_unavailable" || fixture.writes.Load() != 0 {
 		t.Fatalf("revoked approval reached write: %+v", got)
 	}
+	op = submit("revoked-at-final-read", "power-on-bare-metal", 202)
+	fixture.changeDuringRead(db, op.ID, powerActionInfoPath, func(context.Context) error { return fixture.revokeApproval() })
+	approve(op)
+	if got := wait(op, "failed"); got.OutcomeReason != "dispatch_unavailable" || fixture.readHook.Load() != nil || fixture.writes.Load() != 0 {
+		t.Fatalf("approval changed after dispatch record: %+v, writes=%d", got, fixture.writes.Load())
+	}
+
+	op = submit("lease-expired-at-final-read", "power-on-bare-metal", 202)
+	expired := op.ID
+	fixture.changeDuringRead(db, op.ID, powerActionInfoPath, func(ctx context.Context) error {
+		_, err := db.ExecContext(ctx, `UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()-interval '1 second'
+			WHERE id=$1 AND status='leased'`, expired)
+		fixture.on.Store(true)
+		return err
+	})
+	approve(op)
+	if got := wait(op, "succeeded"); got.OutcomeReason != "desired_state_observed" || fixture.readHook.Load() != nil || fixture.writes.Load() != 0 {
+		t.Fatalf("expired lease wrote power instead of leaving readback to the new claimant: %+v, writes=%d", got, fixture.writes.Load())
+	}
+	fixture.on.Store(false)
+
 	op = submit("lost-receipt", "power-on-bare-metal", 202)
 	fixture.drop.Store(true)
 	approve(op)
@@ -274,6 +296,22 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 		return call(project, uri, token, verb, "", "", input, status)
 	}, submitAt, approve, wait)
 	checkBareMetalReclaim(t, db, fixture, reviewer, revision, dial, call, scan)
+	var ownership int64
+	if err := db.QueryRowContext(ctx, `SELECT revision FROM cmp_asset_ownership
+		WHERE (external_id,project_id)=($1,$2)`, powerSystem, project).Scan(&ownership); err != nil {
+		t.Fatal(err)
+	}
+	revision = strconv.Quote(strconv.FormatInt(ownership, 10))
+	op = submitAt("/bare-metal/pxe", "freeze-at-final-read", provider.StageBareMetalPXE, 202)
+	patches := fixture.pxeWrites.Load()
+	fixture.changeDuringRead(db, op.ID, powerSystemPath, func(ctx context.Context) error {
+		_, err := store.FreezeRecoveryDispatch(ctx, "fixture/redfish-final-read")
+		return err
+	})
+	approve(op)
+	if got := wait(op, "failed"); got.OutcomeReason != "dispatch_unavailable" || fixture.readHook.Load() != nil || fixture.pxeWrites.Load() != patches {
+		t.Fatalf("freeze changed after dispatch record: %+v, patches=%d", got, fixture.pxeWrites.Load()-patches)
+	}
 	current := call(project, "/cloud-accounts/bmc", actor, "GET", "", "", "", 200)
 	call(project, "/cloud-accounts/bmc", actor, "PATCH", current.Header().Get("ETag"), "",
 		`{"action":"disable-bare-metal-power"}`, 200)

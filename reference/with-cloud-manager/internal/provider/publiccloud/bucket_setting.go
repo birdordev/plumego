@@ -13,7 +13,24 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+func (c *Client) WithOperationWriteGuard(beforeWrite func(context.Context) error) provider.InstanceOperator {
+	operator := *c
+	operator.beforeWrite = beforeWrite
+	return operator.InstanceOperator()
+}
+
 func readBucketSetting[T ~string](ctx context.Context, c *Client, scope provider.Scope, id, region, query, obsAction string, read func(*http.Request) (T, error)) (T, error) {
+	state, err := readCurrentBucketSetting(ctx, c, scope, id, region, query, obsAction, read)
+	if err != nil {
+		return "", err
+	}
+	if err := c.checkBucketIncarnation(ctx, scope, id, region); err != nil {
+		return "", err
+	}
+	return state, nil
+}
+
+func readCurrentBucketSetting[T ~string](ctx context.Context, c *Client, scope provider.Scope, id, region, query, obsAction string, read func(*http.Request) (T, error)) (T, error) {
 	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {
 		return "", &provider.Failure{Kind: provider.Unauthorized}
 	}
@@ -29,42 +46,39 @@ func readBucketSetting[T ~string](ctx context.Context, c *Client, scope provider
 	if err != nil {
 		return "", err
 	}
-	state, err := read(req)
-	if err != nil {
-		return "", err
-	}
-	if err := c.checkBucketIncarnation(ctx, scope, id, region); err != nil {
-		return "", err
-	}
-	return state, nil
+	return read(req)
 }
 
 func prepareBucketSetting[T ~string](ctx context.Context, c *Client, scope provider.Scope, id, location string,
-	expected T, read func(context.Context, provider.Scope, string, string) (T, error),
-	query, obsAction string, body []byte, successStatus int,
+	expected T, read func(*http.Request) (T, error),
+	query, readAction, writeAction string, body []byte, successStatus int,
 ) (func(context.Context) (string, error), error) {
-	current, err := read(ctx, scope, id, location)
-	if provider.IsFailure(err, provider.Absent) {
-		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
-	}
+	current, err := readCurrentBucketSetting(ctx, c, scope, id, location, query, readAction, read)
 	if err != nil {
-		return nil, err
+		return nil, bucketWritePreflightError(err)
 	}
 	if current != expected {
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	name, _, _ := strings.Cut(id, "@")
+	req, err := c.bucketSettingRequest(ctx, http.MethodPut, name, location, query, writeAction, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.GetBody = nil
+	if err := c.checkBucketIncarnation(ctx, scope, id, location); err != nil {
+		return nil, bucketWritePreflightError(err)
+	}
 	return func(ctx context.Context) (string, error) {
-		req, err := c.bucketSettingRequest(ctx, http.MethodPut, name, location, query, obsAction, bytes.NewReader(body))
-		if err != nil {
-			return "", err
-		}
-		req.GetBody = nil
-		if err := c.checkBucketIncarnation(ctx, scope, id, location); err != nil {
-			return "", err
-		}
-		return c.putBucketSetting(req, successStatus)
+		return c.putBucketSetting(req.WithContext(ctx), successStatus)
 	}, nil
+}
+
+func bucketWritePreflightError(err error) error {
+	if provider.IsFailure(err, provider.Absent) {
+		return &provider.Failure{Kind: provider.PreconditionFailed}
+	}
+	return err
 }
 
 func (c *Client) putBucketSetting(req *http.Request, successStatus int) (string, error) {

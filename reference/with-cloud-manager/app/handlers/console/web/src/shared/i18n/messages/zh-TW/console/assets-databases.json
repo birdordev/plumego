@@ -1,4 +1,8 @@
 {
+  "database.engine.mariadb": "MariaDB",
+  "database.engine.mysql": "MySQL",
+  "database.engine.postgresql": "PostgreSQL",
+  "database.engine.sqlserver": "SQL Server",
   "ui.applications_are_subject_to_independent_approval": "申請需獨立審批。",
   "ui.auto": "自動",
   "ui.back_to_home": "返回首頁",

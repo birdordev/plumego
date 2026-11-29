@@ -40,15 +40,16 @@ type operationReleasePolicy struct {
 }
 
 type operationReleaseCase struct {
-	Name             string `json:"name"`
-	Provider         string `json:"provider"`
-	Account          string `json:"account"`
-	Region           string `json:"region"`
-	Action           string `json:"action"`
-	ExpectedStatus   string `json:"expected_status"`
-	ExpectNoDispatch bool   `json:"expect_no_dispatch,omitempty"`
-	SourceAccount    string `json:"source_account,omitempty"`
-	SourceRegion     string `json:"source_region,omitempty"`
+	Name               string `json:"name"`
+	Provider           string `json:"provider"`
+	Account            string `json:"account"`
+	Region             string `json:"region"`
+	Action             string `json:"action"`
+	ExpectedStatus     string `json:"expected_status"`
+	ProviderAPIVersion string `json:"provider_api_version,omitempty"`
+	ExpectNoDispatch   bool   `json:"expect_no_dispatch,omitempty"`
+	SourceAccount      string `json:"source_account,omitempty"`
+	SourceRegion       string `json:"source_region,omitempty"`
 }
 
 func (c operationReleaseCase) scope() [4]string {
@@ -114,22 +115,28 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		return policy, nil, invalid
 	}
 	names := make(map[string]bool, len(policy.Cases))
-	scopes := make(map[[4]string]bool)
+	type versionedScope struct {
+		scope   [4]string
+		version string
+	}
+	scopes := make(map[versionedScope]bool)
 	for _, c := range policy.Cases {
 		filter := operations.LatencyFilter{From: policy.From, Until: policy.Until,
 			BacklogFilter: operations.BacklogFilter{Account: c.Account, Region: c.Region}, Action: c.Action}
 		if names[c.Name] || !releaseIdentifier(c.Name) || !releaseIdentifier(c.Provider) || !filter.Valid() ||
 			c.Account == "" || c.Region == "" || c.Action == "" ||
+			(c.ProviderAPIVersion != "" && !releaseIdentifier(c.ProviderAPIVersion)) ||
 			(c.ExpectedStatus != "succeeded" && c.ExpectedStatus != "failed" && c.ExpectedStatus != "needs_review") ||
 			(c.ExpectNoDispatch && (!policy.RequireWorkerRevision || c.ExpectedStatus != "failed")) || !validReleaseRolloutSource(policy, c) {
 			return policy, nil, invalid
 		}
 		names[c.Name] = true
-		scopes[c.scope()] = scopes[c.scope()] || c.ExpectedStatus == "succeeded"
+		scope := versionedScope{c.scope(), c.ProviderAPIVersion}
+		scopes[scope] = scopes[scope] || c.ExpectedStatus == "succeeded"
 	}
 	for _, positiveCase := range scopes {
 		if !positiveCase {
-			return policy, nil, errors.New("each release scope requires a successful operation case")
+			return policy, nil, errors.New("each release scope and approved provider API version requires a successful operation case")
 		}
 	}
 	policy.From, policy.Until = policy.From.UTC(), policy.Until.UTC()
@@ -162,10 +169,22 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 		}
 		result[entry.Name], seenOperations[entry.Operation] = entry, true
 	}
+	seenReceipts := make(map[[4]string]bool, len(bundle.Cases))
 	for _, c := range policy.Cases {
-		if _, found := result[c.Name]; !found {
+		entry, found := result[c.Name]
+		if !found {
 			return nil, bundle, errors.New("operation release evidence does not cover every approved case")
 		}
+		if entry.ProviderRequestID != "" {
+			receipt := [4]string{c.Provider, c.Account, c.Region, entry.ProviderRequestID}
+			if seenReceipts[receipt] {
+				return nil, bundle, errors.New("operation release evidence reuses a scoped provider receipt")
+			}
+			seenReceipts[receipt] = true
+		}
+	}
+	if !distinctReleaseCaseArtifacts(bundle.Cases) {
+		return nil, bundle, errors.New("operation release evidence reuses an artifact across incompatible cases or roles")
 	}
 	return result, bundle, nil
 }

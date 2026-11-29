@@ -195,6 +195,17 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 			defer closer.Close()
 		}
 		scope.Kind = provider.BareMetal
+	}
+	if w.Status == "queued" && (scope.Kind == provider.BareMetal || w.Action == enableBucketEncryption || w.Action == setBucketVersioning) {
+		guard, ok := client.(provider.OperationWriteGuard)
+		if !ok {
+			return false, s.endUnavailable(ctx, task, w)
+		}
+		client = guard.WithOperationWriteGuard(func(ctx context.Context) error {
+			return s.authorizeOperationWrite(ctx, task, w)
+		})
+	}
+	if scope.Kind == provider.BareMetal {
 		return s.processBareMetalPower(ctx, task, w, client, scope)
 	}
 	if w.Action == retireInstance {
@@ -412,6 +423,8 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 	requestID, callErr := send(ctx)
 	state, reason := "observing", "provider_accepted"
 	switch {
+	case errors.Is(callErr, errOperationWriteDenied):
+		state, reason = "failed", "dispatch_unavailable"
 	case provider.IsFailure(callErr, provider.DeletionBlocked):
 		state, reason = "failed", "deletion_preconditions_unconfirmed"
 	case provider.IsFailure(callErr, provider.DeletionDisabled):
@@ -503,6 +516,17 @@ func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error
 	return s.prepareMutation(ctx, task, arm, nil)
 }
 
+func checkOperationDispatchPolicy(ctx context.Context, tx *sql.Tx, w *work) error {
+	if err := authorizeCapturedRollout(ctx, tx, w.ID); err != nil {
+		return err
+	}
+	err := requireChangeTicket(ctx, tx, w.actor, w.Operation)
+	if errors.Is(err, ErrTicketRequired) {
+		return identity.ErrForbidden
+	}
+	return err
+}
+
 func (s Store) prepareMutation(ctx context.Context, task mq.Task, arm bool, preservedDisks *provider.PreservedDeletionDisks) (work, error) {
 	w := work{queueTopic: task.Topic}
 	var deferred bool
@@ -536,13 +560,7 @@ func (s Store) prepareMutation(ctx context.Context, task mq.Task, arm bool, pres
 			return mq.ErrLeaseLost
 		}
 		if w.Status == "queued" {
-			if err := authorizeCapturedRollout(ctx, tx, w.ID); err != nil {
-				return err
-			}
-			if err := requireChangeTicket(ctx, tx, w.actor, w.Operation); err != nil {
-				if errors.Is(err, ErrTicketRequired) {
-					return identity.ErrForbidden
-				}
+			if err := checkOperationDispatchPolicy(ctx, tx, &w); err != nil {
 				return err
 			}
 		}
@@ -795,6 +813,9 @@ func (s Store) dispatchSingleMutation(ctx context.Context, task mq.Task, w work,
 	requestID, callErr := apply(ctx)
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
 	defer cancel()
+	if errors.Is(callErr, errOperationWriteDenied) {
+		return false, s.transition(cleanup, task, "applying", "failed", "dispatch_unavailable", "")
+	}
 	if w.Action == scaleWorkload && (provider.IsFailure(callErr, provider.PreconditionFailed) || provider.IsFailure(callErr, provider.Unauthorized)) {
 		return false, s.transition(cleanup, task, "applying", "failed", "workload_scale_rejected", "")
 	}

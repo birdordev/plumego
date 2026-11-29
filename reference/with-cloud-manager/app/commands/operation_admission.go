@@ -77,14 +77,15 @@ func runOperationAdmission(ctx context.Context, base *url.URL, tenant, project, 
 		return errors.New("operation admission workload start must be in the future")
 	}
 	arrivals := AssetArrivalPlan(manifest.DurationSeconds, manifest.Rate, manifest.Workers, time.Duration(maximumP95)*time.Millisecond)
+	arrivals.dropElapsedSlots = true
 	report := operationAdmissionReport{APIBase: base.String(), Version: 1, Tenant: tenant, Project: project, ManifestSHA256: digest, From: from, Until: until,
 		Rate: manifest.Rate, Workers: manifest.Workers, QueueLimit: arrivals.waiting, Samples: make([]operationAdmissionSample, len(plans))}
 	for i, req := range manifest.Requests {
 		report.Samples[i] = operationAdmissionSample{Index: i + 1, Case: req.Case, State: "not_sent"}
 	}
 	results, runErr := DriveAssetArrivals(ctx, from, arrivals, func(ctx context.Context, i int, at time.Time) error {
-		if now := time.Now(); now.Before(until) && ctx.Err() == nil {
-			measureOperationAdmission(ctx, plans[i], manifest.Requests[i], from, until, at, now, token, transport, &report.Samples[i])
+		if time.Now().Before(until) && ctx.Err() == nil {
+			measureOperationAdmission(ctx, plans[i], manifest.Requests[i], from, until, at, token, transport, &report.Samples[i])
 		}
 		return nil
 	})
@@ -106,17 +107,20 @@ func runOperationAdmission(ctx context.Context, base *url.URL, tenant, project, 
 }
 
 func measureOperationAdmission(ctx context.Context, plan projecthttp.Request, request operationAdmissionRequest,
-	from, until, at, now time.Time, token string, transport http.RoundTripper, sample *operationAdmissionSample,
+	from, until, at time.Time, token string, transport http.RoundTripper, sample *operationAdmissionSample,
 ) {
-	started := now.UTC()
-	sample.SentAt, sample.QueueMS = &started, durationMS(now.Sub(at))
 	var output bytes.Buffer
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	evidence := admissionReceiptTransport{next: transport}
+	evidence := admissionReceiptTransport{next: transport, plannedAt: at, until: until}
 	err := projecthttp.Run(ctx, plan, token, nil, &output, &evidence)
-	sample.rtt = time.Since(now)
+	if evidence.startedAt.IsZero() {
+		return
+	}
+	started := evidence.startedAt.UTC()
+	sample.SentAt, sample.QueueMS = &started, durationMS(evidence.startedAt.Sub(at))
+	sample.rtt = time.Since(evidence.startedAt)
 	sample.RTTMS = durationMS(sample.rtt)
 	if err != nil {
 		sample.State = "unknown"
@@ -140,12 +144,21 @@ func measureOperationAdmission(ctx context.Context, plan projecthttp.Request, re
 }
 
 type admissionReceiptTransport struct {
-	next     http.RoundTripper
-	standby  bool
-	revision string
+	next                        http.RoundTripper
+	plannedAt, until, startedAt time.Time
+	standby                     bool
+	revision                    string
 }
 
 func (t *admissionReceiptTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if err := request.Context().Err(); err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if now.Before(t.plannedAt) || !now.Before(t.until) {
+		return nil, errors.New("operation admission workload window is not active")
+	}
+	t.startedAt = now
 	response, err := t.next.RoundTrip(request)
 	if err != nil || response == nil || response.StatusCode != http.StatusAccepted {
 		return response, err

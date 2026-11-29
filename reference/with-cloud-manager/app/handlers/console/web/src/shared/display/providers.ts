@@ -1,12 +1,12 @@
 import { translate } from '../i18n/runtime'
 export const providerOptions = [
-  ['tencent-cvm', translate('ui.cvm')],
-  ['alibaba-ecs', translate('ui.ariane_ecs')],
-  ['huawei-ecs', translate('ui.the_clouds_the_ecs')],
-  ['aws-ec2', 'AWS EC2'],
-  ['openstack', 'OpenStack'],
-  ['vmware-vsphere', 'VMware vSphere'],
-  ['redfish', 'Redfish'],
+  ['tencent-cvm', translate('provider.tencent_cvm')],
+  ['alibaba-ecs', translate('provider.alibaba_ecs')],
+  ['huawei-ecs', translate('provider.huawei_ecs')],
+  ['aws-ec2', translate('provider.aws_ec2')],
+  ['openstack', translate('provider.openstack')],
+  ['vmware-vsphere', translate('provider.vmware_vsphere')],
+  ['redfish', translate('provider.redfish')],
 ] as const
 
 const names = new Map<string, string>(providerOptions)

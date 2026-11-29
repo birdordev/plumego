@@ -18,7 +18,22 @@ type resetAction struct {
 	Info   string   `json:"@Redfish.ActionInfo"`
 }
 
-type PowerOperator struct{ *Client }
+type PowerOperator struct {
+	*Client
+	beforeWrite func(context.Context) error
+}
+
+func (c PowerOperator) WithOperationWriteGuard(beforeWrite func(context.Context) error) provider.InstanceOperator {
+	c.beforeWrite = beforeWrite
+	return c
+}
+
+func (c PowerOperator) verifyWrite(ctx context.Context) error {
+	if c.beforeWrite == nil {
+		return &provider.Failure{Kind: provider.Unauthorized}
+	}
+	return c.beforeWrite(ctx)
+}
 
 func (c *Client) readSystem(ctx context.Context, target *url.URL) (system, error) {
 	var machine system
@@ -186,6 +201,9 @@ func (c PowerOperator) submitReset(ctx context.Context, target *url.URL, reset s
 	request.SetBasicAuth(c.config.User, c.config.Password)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("OData-Version", "4.0")
+	if err := c.verifyWrite(ctx); err != nil {
+		return err
+	}
 	response, err := c.http.Do(request)
 	if err != nil {
 		return &provider.Failure{Kind: provider.OutcomeUnknown}

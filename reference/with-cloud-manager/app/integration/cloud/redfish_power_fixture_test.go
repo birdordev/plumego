@@ -1,6 +1,8 @@
 package cloudtest
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +13,9 @@ import (
 const powerBMC = "0fea9bd0-98bf-49a1-ad93-a98567937e16"
 const powerSystem = "11112222-3333-4444-8666-777788889999"
 const powerSystemPath = "/redfish/v1/Systems/fixture"
+const powerActionInfoPath = powerSystemPath + "/ResetActionInfo"
+
+type redfishReadHook func(context.Context, string) error
 
 type redfishPowerFixture struct {
 	on, drop, unsafeTarget, revoke, pending atomic.Bool
@@ -19,6 +24,25 @@ type redfishPowerFixture struct {
 	bootMode                                atomic.Int32
 	weakETag, pxeConflict, dropPXE          atomic.Bool
 	revokeApproval                          func() error
+	readHook                                atomic.Pointer[redfishReadHook]
+}
+
+func (f *redfishPowerFixture) changeDuringRead(db *sql.DB, operationID, path string, change func(context.Context) error) {
+	var hook redfishReadHook
+	hook = func(ctx context.Context, requestPath string) error {
+		if requestPath != path {
+			return nil
+		}
+		var armed bool
+		if err := db.QueryRowContext(ctx, `SELECT status='applying' FROM cmp_instance_operations WHERE operation_id=$1`, operationID).Scan(&armed); err != nil {
+			return err
+		}
+		if armed && f.readHook.CompareAndSwap(&hook, nil) {
+			return change(ctx)
+		}
+		return nil
+	}
+	f.readHook.Store(&hook)
 }
 
 func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -33,6 +57,13 @@ func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http
 	if user, pass, ok := r.BasicAuth(); !ok || user != "user" || pass != "fake-password" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
+	}
+	if hook := f.readHook.Load(); r.Method == http.MethodGet && hook != nil {
+		if err := (*hook)(r.Context(), r.URL.Path); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 	}
 	switch r.URL.Path {
 	case "/redfish/v1/Systems":
@@ -70,8 +101,8 @@ func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http
 		w.Header().Set("ETag", etag)
 		f.respond(t, w, map[string]any{"Boot": map[string]any{"BootSourceOverrideEnabled": enabled, "BootSourceOverrideTarget": targetKind,
 			"BootSourceOverrideTarget@Redfish.AllowableValues": []string{"Hdd", "Pxe"}}, "@odata.id": powerSystemPath, "UUID": powerSystem, "Name": "server", "SystemType": "Physical", "PowerState": power,
-			"Actions": map[string]any{"#ComputerSystem.Reset": map[string]string{"target": target, "@Redfish.ActionInfo": powerSystemPath + "/ResetActionInfo"}}})
-	case powerSystemPath + "/ResetActionInfo":
+			"Actions": map[string]any{"#ComputerSystem.Reset": map[string]string{"target": target, "@Redfish.ActionInfo": powerActionInfoPath}}})
+	case powerActionInfoPath:
 		f.respond(t, w, map[string]any{"Parameters": []map[string]any{{"Name": "ResetType", "AllowableValues": []string{"On", "GracefulShutdown"}}}})
 	case powerSystemPath + "/Actions/ComputerSystem.Reset":
 		var payload map[string]string

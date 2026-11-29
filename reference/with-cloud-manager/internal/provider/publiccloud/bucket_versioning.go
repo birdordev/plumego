@@ -9,6 +9,9 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+const bucketVersioningQuery = "versioning"
+const bucketVersioningReadAction = "GetBucketVersioning"
+
 type bucketVersioningXML struct {
 	XMLName xml.Name `xml:"VersioningConfiguration"`
 	Text    string   `xml:",chardata"`
@@ -20,7 +23,7 @@ type bucketVersioningXML struct {
 }
 
 func (c *Client) ReadBucketVersioning(ctx context.Context, scope provider.Scope, id, location string) (provider.BucketVersioning, error) {
-	return readBucketSetting(ctx, c, scope, id, location, "versioning", "GetBucketVersioning", c.getBucketVersioning)
+	return readBucketSetting(ctx, c, scope, id, location, bucketVersioningQuery, bucketVersioningReadAction, c.getBucketVersioning)
 }
 
 func (c *Client) getBucketVersioning(req *http.Request) (provider.BucketVersioning, error) {

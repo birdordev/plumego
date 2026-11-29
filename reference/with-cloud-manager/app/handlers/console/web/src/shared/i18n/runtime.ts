@@ -3,7 +3,7 @@ import { resolveLocale } from './match-locale.mjs'
 import { renderMessage } from './message-template.mjs'
 
 const storageKey = 'cloud-manager.console.locale'
-export const localeQueryKey = 'lang'
+const localeQueryKey = 'lang'
 export const consoleLanguages = locales.map(({ id, direction, startup }) => ({ id, direction, label: startup['console.languageName'] }))
 
 function storedLocale() {
@@ -21,6 +21,10 @@ export const consoleLocale = resolveLocale([requestedLocale, storedLocale(), ...
 
 const selected = locales.find(({ id }) => id === consoleLocale)!
 let catalog = selected.startup
+
+export function carryConsoleLocale(source: URLSearchParams, target: URLSearchParams) {
+  if (source.has(localeQueryKey)) target.set(localeQueryKey, consoleLocale)
+}
 
 export async function loadConsoleLocale() {
   document.documentElement.lang = consoleLocale

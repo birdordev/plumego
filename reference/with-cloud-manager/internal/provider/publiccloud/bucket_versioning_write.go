@@ -23,6 +23,6 @@ func (c *Client) PrepareBucketVersioningChange(ctx context.Context, scope provid
 	if err != nil {
 		return nil, err
 	}
-	return prepareBucketSetting(ctx, c, scope, change.ID, change.Location, change.Current, c.ReadBucketVersioning,
-		"versioning", "PutBucketVersioning", body, http.StatusOK)
+	return prepareBucketSetting(ctx, c, scope, change.ID, change.Location, change.Current, c.getBucketVersioning,
+		bucketVersioningQuery, bucketVersioningReadAction, "PutBucketVersioning", body, http.StatusOK)
 }

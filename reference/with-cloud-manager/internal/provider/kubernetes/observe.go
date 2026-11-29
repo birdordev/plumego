@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -14,17 +15,19 @@ import (
 
 const parallelWorkloadWatches = 8
 
-// ObservationBinding restricts resume to the same endpoint, cluster anchor, trust root, and namespace set.
+// ObservationBinding restricts resume to the same endpoint, cluster anchor, trust root,
+// namespace set, and collection credential.
 func (c *Client) ObservationBinding() [32]byte {
 	namespaces := slices.Clone(c.config.Namespaces)
 	slices.Sort(namespaces)
-	fields := append([]string{c.endpoint, c.config.CA, c.config.IdentityNamespace, c.config.IdentityUID}, namespaces...)
+	fields := append([]string{"kubernetes-workload-watch/v2", c.endpoint, c.config.CA, c.config.IdentityNamespace, c.config.IdentityUID}, namespaces...)
 	var encoded []byte
 	for _, field := range fields {
 		encoded = binary.AppendUvarint(encoded, uint64(len(field)))
 		encoded = append(encoded, field...)
 	}
-	return sha256.Sum256(encoded)
+	credentialDigest := sha256.Sum256([]byte(c.config.Token))
+	return sha256.Sum256(append(encoded, credentialDigest[:]...))
 }
 
 type sourceKey struct{ namespace, kind string }
@@ -143,7 +146,7 @@ func (c *Client) observeSource(ctx context.Context, source workloadSource, base 
 	} else {
 		result, err = c.watch(ctx, source, base, budget)
 	}
-	if provider.IsFailure(err, provider.ExpiredCursor) {
+	if provider.IsFailure(err, provider.ExpiredCursor) || errors.Is(err, errWatchInternal) {
 		return start()
 	}
 	return result, err

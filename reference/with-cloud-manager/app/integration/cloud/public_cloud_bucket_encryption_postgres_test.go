@@ -2,6 +2,7 @@ package cloudtest
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -136,6 +137,22 @@ func testBucketEncryptionEnable(t *testing.T, f *bucketFixture) {
 		t.Fatal("preflight overwrote encryption configured by another writer")
 	}
 	f.encryptionMode.Store(2)
+	revoked := submit("project", "revoked-during-dispatch", "1", string(body), http.StatusAccepted)
+	f.changeDuringBucketRead(2, func(ctx context.Context) error {
+		_, err := db.ExecContext(ctx, `UPDATE cmp_memberships SET revision=revision+1
+			WHERE (tenant_id,project_id,principal_id)=('tenant','project','reviewer')`)
+		return err
+	})
+	approve(revoked)
+	if failed := wait(revoked, "failed"); failed.OutcomeReason != "dispatch_unavailable" ||
+		f.beforeList.Load() != nil || writes.Load() != 0 || f.encryptionMode.Load() != 2 {
+		t.Fatalf("revoked approval during final bucket read reached PUT: %+v, writes=%d", failed, writes.Load())
+	}
+	var dispatchRecorded bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_operation_events
+		WHERE operation_id=$1 AND status='applying')`, revoked.ID).Scan(&dispatchRecorded); err != nil || dispatchRecorded {
+		t.Fatalf("revoked approval recorded dispatch: %t, %v", dispatchRecorded, err)
+	}
 
 	var output bytes.Buffer
 	if err := commands.RunOperationsClient(ctx, []string{"enable-bucket-encryption", "tenant", "project", "--idempotency-key", "enable", "--if-match", "1"},

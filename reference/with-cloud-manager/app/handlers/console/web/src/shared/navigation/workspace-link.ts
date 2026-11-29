@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { consoleLocale, localeQueryKey } from '../i18n/runtime'
+import { carryConsoleLocale } from '../i18n/runtime'
 
 export type WorkspaceLink<View extends string> = (view: View, filters?: string) =>
   Pick<ComponentProps<'a'>, 'href' | 'onClick'>
@@ -13,7 +13,7 @@ export function tenantProjectsHref() {
   const query = new URLSearchParams({ view: tenantProjectsView })
   const tab = url.searchParams.get(tenantTabQuery)
   if (url.searchParams.get('view') === tenantProjectsView && tab) query.set(tenantTabQuery, tab)
-  if (url.searchParams.has(localeQueryKey)) query.set(localeQueryKey, consoleLocale)
+  carryConsoleLocale(url.searchParams, query)
   url.search = query.toString()
   url.hash = ''
   return url.href
@@ -22,7 +22,7 @@ export function tenantProjectsHref() {
 export function workspaceHref(project: string, view: string, filters = '') {
   const url = new URL(window.location.href)
   const query = new URLSearchParams({ project, view })
-  if (url.searchParams.has(localeQueryKey)) query.set(localeQueryKey, consoleLocale)
+  carryConsoleLocale(url.searchParams, query)
   for (const [name, value] of new URLSearchParams(filters)) query.set(filterPrefix + name, value)
   url.search = query.toString()
   url.hash = ''

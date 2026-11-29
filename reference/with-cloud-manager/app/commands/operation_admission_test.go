@@ -7,11 +7,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
 )
 
@@ -128,10 +130,68 @@ func TestOperationAdmissionArchivesInterruptedWork(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	start := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
-	report, output, err := runAdmissionFixture(t, ctx, server, admissionFixtureManifest(server.URL, start, "sent", "unsent"))
+	manifest := admissionFixtureManifest(server.URL, start, "sent", "unsent")
+	manifest.DurationSeconds, manifest.Rate = 2, 1
+	report, output, err := runAdmissionFixture(t, ctx, server, manifest)
 	if !errors.Is(err, context.Canceled) || !report.Interrupted || report.ThresholdMet || calls.Load() != 1 || len(report.Samples) != 2 ||
 		report.Samples[0].State != "unknown" || report.Samples[1].State != "not_sent" {
 		t.Fatalf("interruption lost evidence or sent another write: %s %v", output, err)
+	}
+}
+
+type admissionTestTransport func(*http.Request) (*http.Response, error)
+
+func (f admissionTestTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestOperationAdmissionRecordsOnlyTransportAttempts(t *testing.T) {
+	for _, scenario := range []struct {
+		name    string
+		expired bool
+		early   bool
+		cancel  bool
+		want    string
+	}{
+		{name: "context-canceled-before-transport", cancel: true, want: "not_sent"},
+		{name: "window-ended-before-transport", expired: true, want: "not_sent"},
+		{name: "before-planned-arrival", early: true, want: "not_sent"},
+		{name: "transport-error-after-handoff", want: "unknown"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if scenario.cancel {
+				cancel()
+			}
+			now := time.Now()
+			from, until := now.Add(-time.Minute), now.Add(time.Minute)
+			if scenario.expired {
+				until = now.Add(-time.Second)
+			}
+			at := from
+			if scenario.early {
+				at = now.Add(time.Second)
+			}
+			plan := projecthttp.Request{Target: &url.URL{Scheme: "https", Host: "fixture.example.test"}, Method: http.MethodPost,
+				Body: []byte(`{}`), Status: http.StatusAccepted}
+			var calls int
+			transport := admissionTestTransport(func(*http.Request) (*http.Response, error) {
+				calls++
+				return nil, errors.New("fixture transport error")
+			})
+			sample := operationAdmissionSample{State: "not_sent"}
+			measureOperationAdmission(ctx, plan, operationAdmissionRequest{}, from, until, at, admissionTestToken, transport, &sample)
+			if sample.State != scenario.want {
+				t.Fatalf("unexpected send evidence: %+v, calls=%d", sample, calls)
+			}
+			if scenario.want == "not_sent" && (calls != 0 || sample.SentAt != nil || sample.QueueMS != 0 || sample.RTTMS != 0) {
+				t.Fatalf("a request that never entered transport retained send evidence: %+v, calls=%d", sample, calls)
+			}
+			if scenario.want == "unknown" && (calls != 1 || sample.SentAt == nil || sample.RTTMS <= 0) {
+				t.Fatalf("an attempted request lost send evidence: %+v, calls=%d", sample, calls)
+			}
+		})
 	}
 }
 

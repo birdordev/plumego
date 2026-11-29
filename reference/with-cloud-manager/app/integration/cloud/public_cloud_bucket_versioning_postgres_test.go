@@ -156,7 +156,7 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 		t.Fatalf("self-approval was accepted: %v", err)
 	}
 	submit("project", "competing", "1", enable, http.StatusConflict)
-	approve(op)
+	verifyBucketWriteReadBudget(t, db, f, op.ID, &writes, func() { approve(op) })
 	done := wait(op, "succeeded")
 	if writes.Load() != 1 || done.BucketVersioningIntent == nil || done.BucketVersioningIntent.Location != f.location ||
 		done.BucketVersioningIntent.Target != provider.BucketVersioningEnabled || done.ProviderRequestID == "" {
@@ -201,6 +201,32 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 	if writes.Load() != 2 {
 		t.Fatal("same-name replacement received a write")
 	}
+	f.recreated.Store(false)
+	loseReceipt.Store(false)
+	pitrExec(t, db, `CREATE SEQUENCE fixture_bucket_arm_attempt;
+		CREATE FUNCTION fixture_record_bucket_arm() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			PERFORM nextval('fixture_bucket_arm_attempt');
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER a_fixture_record_bucket_arm BEFORE UPDATE OF status ON cmp_instance_operations
+		FOR EACH ROW WHEN (OLD.status='queued' AND NEW.status='applying') EXECUTE FUNCTION fixture_record_bucket_arm()`)
+	frozen := submit("project", "frozen-during-dispatch", "1", enable, http.StatusAccepted)
+	f.changeDuringBucketRead(2, func(ctx context.Context) error {
+		_, err := ops.FreezeRecoveryDispatch(ctx, "fixture/bucket-final-list")
+		return err
+	})
+	approve(frozen)
+	pitrWait(t, "worker to attempt dispatch with recovery frozen", func(ctx context.Context) (bool, error) {
+		var attempted bool
+		err := db.QueryRowContext(ctx, "SELECT is_called FROM fixture_bucket_arm_attempt").Scan(&attempted)
+		return attempted, err
+	})
+	canceled, err := ops.CancelBeforeDispatch(ctx, bucketVersionActor, scope, frozen.ID)
+	if err != nil || canceled.OutcomeReason != "canceled_before_dispatch" ||
+		f.beforeList.Load() != nil || writes.Load() != 2 || f.versionMode.Load() != 3 {
+		t.Fatalf("recovery freeze did not prevent dispatch: %+v, writes=%d, err=%v", canceled, writes.Load(), err)
+	}
 }
 
 func writeBucketMutationFixtureProfile(t *testing.T, f *bucketFixture, ref string, allowVersioning, allowEncryption bool) string {
@@ -228,6 +254,9 @@ func startBucketMutationFixtureWorker(t *testing.T, store operations.Store, prof
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	stopped := make(chan error, 1)
+	store = store.WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
+		return cloud.ConnectPublicCloudOperatorWithReadBudget(ctx, binding, profile, transport, beforeRead)
+	})
 	go func() {
 		stopped <- store.RunWorker(ctx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			return cloud.ConnectPublicCloudOperator(ctx, binding, profile, transport)

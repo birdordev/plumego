@@ -27,13 +27,14 @@ const (
 )
 
 type workloadFixture struct {
-	http2       bool
-	mode        atomic.Int32
-	calls       atomic.Int32
-	lists       atomic.Int32
-	watch       func(http.ResponseWriter, *http.Request, string)
-	listVersion func(string) string
-	mutation    func(http.ResponseWriter, *http.Request) bool
+	http2           bool
+	alternateBearer string
+	mode            atomic.Int32
+	calls           atomic.Int32
+	lists           atomic.Int32
+	watch           func(http.ResponseWriter, *http.Request, string)
+	listVersion     func(string) string
+	mutation        func(http.ResponseWriter, *http.Request) bool
 }
 
 const (
@@ -50,7 +51,8 @@ func (f *workloadFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Req
 	}
 	f.calls.Add(1)
 	w.Header().Set("Content-Type", "application/json")
-	if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+workloadBearer {
+	auth := r.Header.Get("Authorization")
+	if r.Method != http.MethodGet || (auth != "Bearer "+workloadBearer && (f.alternateBearer == "" || auth != "Bearer "+f.alternateBearer)) {
 		t.Error("unexpected Kubernetes request method or credential")
 		w.WriteHeader(http.StatusForbidden)
 		return

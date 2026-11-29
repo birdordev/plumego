@@ -105,6 +105,7 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 	capacity *capacityReleaseFixture, requireRollout bool,
 ) ([]string, []byte) {
 	t.Helper()
+	const providerAPIVersion = "fixture-v1"
 	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +121,8 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 	approved := map[string]any{"version": 1, "revision": strings.Repeat("a", 40), "environment": "tls-fixture",
 		"tenant": "tenant", "project": "project", "api_base": base, "reviewer_public_key": hex.EncodeToString(public),
 		"from": from.UTC(), "until": until.UTC(), "cases": []map[string]string{
-			{"name": "start", "provider": providerName, "account": op.Account, "region": op.Region, "action": op.Action, "expected_status": op.Status},
+			{"name": "start", "provider": providerName, "account": op.Account, "region": op.Region, "action": op.Action,
+				"expected_status": op.Status, "provider_api_version": providerAPIVersion},
 		}}
 	if requireRollout {
 		approved["require_api_revision"], approved["require_rollout_coverage"] = true, true
@@ -155,7 +157,7 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 	}
 	bundle := map[string]any{"version": 1, "policy_sha256": fmt.Sprintf("%x", sha256.Sum256(policy)), "cases": []map[string]any{{
 		"name": "start", "operation_id": op.ID, "asset_id": op.AssetID, "provider_request_id": op.ProviderRequestID,
-		"provider_api_version": "fixture-v1", "load_profile": artifact("load.json", []byte(`{"requests":1}`)),
+		"provider_api_version": providerAPIVersion, "load_profile": artifact("load.json", []byte(`{"requests":1}`)),
 		"raw_result": artifact("result.json", marshal(op)), "rollback": artifact("rollback.json", []byte(`{"fixture":"no live resources"}`)),
 		"failures": map[string]int{"cross_tenant_leaks": 0, "unintended_deletions": 0, "accepted_lost": 0, "duplicate_effects": 0, "stale_writer_success": 0},
 	}}}

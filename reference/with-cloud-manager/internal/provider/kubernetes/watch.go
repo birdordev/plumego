@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 const maxWatchEvents = 256
 
 var errWatchTransport = errors.New("watch transport interrupted")
+var errWatchInternal = fmt.Errorf("watch ended with an internal error: %w", &provider.Failure{Kind: provider.Transient})
 
 type watchStreamReader struct {
 	source      io.Reader
@@ -158,6 +160,10 @@ func watchStatusError(raw json.RawMessage) error {
 	switch status.Code {
 	case http.StatusGone:
 		return &provider.Failure{Kind: provider.ExpiredCursor}
+	case http.StatusInternalServerError:
+		if status.Reason == "InternalError" {
+			return errWatchInternal
+		}
 	case http.StatusTooManyRequests:
 		delay := time.Duration(max(0, min(status.Details.RetryAfterSeconds, 86400))) * time.Second
 		return &provider.Failure{Kind: provider.Throttled, RetryAfter: delay}

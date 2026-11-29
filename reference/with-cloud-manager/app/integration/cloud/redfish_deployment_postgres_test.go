@@ -1,6 +1,7 @@
 package cloudtest
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"net/http/httptest"
@@ -155,4 +156,20 @@ func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFix
 		t.Fatal(err)
 	}
 	call("project", path+"/"+d.ID+"/receipt", installer, "POST", payload, 412)
+
+	stage, boot = stageBoot("late-installer-revocation")
+	d = register(stage, boot, 201)
+	fixture.changeDuringRead(db, boot.ID, powerActionInfoPath, func(ctx context.Context) error {
+		_, err := db.ExecContext(ctx, `UPDATE cmp_memberships SET revision=revision+1
+			WHERE (tenant_id,project_id,principal_id)=('tenant','project','installer')`)
+		return err
+	})
+	call("project", "/operations/"+boot.ID+"/approval", reviewer, "POST", `{"decision":"approve","deployment_id":"`+d.ID+`"}`, 200)
+	if failed := wait(boot, "failed"); failed.OutcomeReason != "dispatch_unavailable" ||
+		fixture.readHook.Load() != nil || fixture.writes.Load() != before || fixture.bootMode.Load() != 1 {
+		t.Fatalf("installer revocation after dispatch record reached BMC: %+v, writes=%d", failed, fixture.writes.Load()-before)
+	}
+	cancelPXE := submit("/bare-metal/pxe", "cancel-after-installer-revocation", provider.CancelBareMetalPXE, 202)
+	approve(cancelPXE)
+	wait(cancelPXE, "succeeded")
 }

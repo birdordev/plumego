@@ -1,4 +1,8 @@
 {
+  "database.engine.mariadb": "MariaDB",
+  "database.engine.mysql": "MySQL",
+  "database.engine.postgresql": "PostgreSQL",
+  "database.engine.sqlserver": "SQL Server",
   "ui.applications_are_subject_to_independent_approval": "Applications are subject to independent approval.",
   "ui.auto": "Auto",
   "ui.back_to_home": "Back to Home",

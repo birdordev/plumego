@@ -94,6 +94,7 @@ type Config struct {
 type Client struct {
 	onThrottle                  func(time.Duration)
 	beforeRead                  func(context.Context, bool) error
+	beforeWrite                 func(context.Context) error
 	name, identity, projectName string
 	profile                     Config
 	http                        http.Client

@@ -39,6 +39,7 @@ type watchRound struct {
 	reset          bool
 	brokenGzip     bool
 	relistFrom     string
+	relistInternal bool
 }
 
 func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
@@ -48,10 +49,13 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		t.Fatal(err)
 	}
 	const actor, reviewer = "fixture-watch-inventory-operator", "fixture-watch-inventory-reviewer"
+	const rotated = "fixture-rotated-observation-bearer"
 	seedSnapshotDeletion(t, db, &snapshotDeletionFixture{vendor: cluster.vendor, region: cluster.region,
 		volume: "fixture-volume", id: "fixture-snapshot", class: "standard"}, cluster.remoteIdentity(), actor, reviewer)
 	var phase atomic.Pointer[watchRound]
-	f := &workloadFixture{http2: true, watch: func(w http.ResponseWriter, r *http.Request, kind string) {
+	var denyRotatedLists atomic.Bool
+	var rotatedWatches, rejectedLists atomic.Int32
+	f := &workloadFixture{http2: true, alternateBearer: rotated, watch: func(w http.ResponseWriter, r *http.Request, kind string) {
 		round := phase.Load()
 		version := r.URL.Query().Get("resourceVersion")
 		if kind != "Deployment" {
@@ -61,8 +65,12 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 			return
 		}
 		if round.relistFrom != "" && version == round.expected {
+			code, reason := http.StatusGone, "Expired"
+			if round.relistInternal {
+				code, reason = http.StatusInternalServerError, "InternalError"
+			}
 			writeWorkloadFixture(t, w, map[string]any{"type": "ERROR",
-				"object": map[string]any{"kind": "Status", "code": 410, "reason": "Expired"}})
+				"object": map[string]any{"kind": "Status", "code": code, "reason": reason}})
 			return
 		}
 		expected := round.expected
@@ -98,13 +106,25 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 			}
 			panic(http.ErrAbortHandler)
 		}
+	}, mutation: func(w http.ResponseWriter, r *http.Request) bool {
+		if _, _, found := workloadListType(r.URL.Path); !found || r.Header.Get("Authorization") != "Bearer "+rotated {
+			return false
+		}
+		if r.URL.Query().Get("watch") == "true" {
+			rotatedWatches.Add(1)
+		} else if denyRotatedLists.Load() {
+			rejectedLists.Add(1)
+			w.WriteHeader(http.StatusForbidden)
+			return true
+		}
+		return false
 	}, listVersion: func(kind string) string {
 		if round := phase.Load(); kind == "Deployment" && round != nil && round.relistFrom != "" {
 			return round.relistFrom
 		}
 		return "3"
 	}}
-	scan, refresh, profile, _, _ := prepareWorkloadFixture(t, db, cluster, f)
+	scan, refresh, profile, kubePath, credentials := prepareWorkloadFixture(t, db, cluster, f)
 	if err := scan(); err != nil {
 		t.Fatal(err)
 	}
@@ -193,10 +213,20 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		t.Fatalf("re-listed content not published: %+v error=%v", relisted, err)
 	}
 	checkStoredWorkloadCheckpoint(t, db, plan, "21", false)
-	query.Snapshot = relisted.Snapshot
+
+	before = f.lists.Load()
+	f.mode.Store(workloadHealthy)
+	run(watchRound{expected: "21", next: "34", relistFrom: "33", relistInternal: true})
+	checkStoredWorkloadCheckpoint(t, db, plan, "34", false)
+	recovered, err := store.ReadClusterWorkloads(ctx, actor, query)
+	if err != nil || len(recovered.Workloads) != 1 || recovered.Workloads[0].Name != "billing" ||
+		recovered.Snapshot == relisted.Snapshot || f.lists.Load() != before+2 {
+		t.Fatalf("watch compaction boundary did not publish the new collection: %+v, lists=%d error=%v",
+			recovered, f.lists.Load()-before, err)
+	}
+	query.Snapshot = recovered.Snapshot
 
 	phase.Store(&watchRound{})
-	f.mode.Store(workloadHealthy)
 	if err := refresh(); err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +239,63 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		t.Fatal("independent list left a detached watch cursor reusable")
 	}
 	checkStoredWorkloadCheckpoint(t, db, plan, "11", false)
+
+	query.Snapshot = ""
+	oldSnapshot, err := store.ReadClusterWorkloads(ctx, actor, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oldVersions []byte
+	if err := db.QueryRowContext(ctx, "SELECT watch_versions FROM cmp_cluster_workloads").Scan(&oldVersions); err != nil {
+		t.Fatal(err)
+	}
+	credentials.Token = rotated
+	saveWorkloadProfile(t, kubePath, credentials)
+	denyRotatedLists.Store(true)
+	phase.Store(&watchRound{expected: "11", next: "12"})
+	runClusterScheduleWith(t, db, plan, execute, "failure", 1, runRole)
+	if rejectedLists.Load() == 0 || rotatedWatches.Load() != 0 {
+		t.Fatalf("rotated credential watched the old collection without a complete list: denied=%d watches=%d", rejectedLists.Load(), rotatedWatches.Load())
+	}
+	var retainedVersions []byte
+	if err := db.QueryRowContext(ctx, "SELECT watch_versions FROM cmp_cluster_workloads").Scan(&retainedVersions); err != nil || !bytes.Equal(oldVersions, retainedVersions) {
+		t.Fatalf("denied rotation changed the checkpoint: %v", err)
+	}
+	query.Snapshot = oldSnapshot.Snapshot
+	retained, err := store.ReadClusterWorkloads(ctx, actor, query)
+	if err != nil || retained.Snapshot != oldSnapshot.Snapshot || !retained.ObservedAt.Equal(oldSnapshot.ObservedAt) {
+		t.Fatalf("denied rotation replaced the last complete snapshot: %+v err=%v", retained, err)
+	}
+
+	denyRotatedLists.Store(false)
+	f.mode.Store(workloadChanged)
+	before = f.lists.Load()
+	run(watchRound{expected: "3", next: "23"})
+	if f.lists.Load() != before+6 || rotatedWatches.Load() != 5 {
+		t.Fatalf("authorized credential did not rebuild all five collections: lists=%d watches=%d", f.lists.Load()-before, rotatedWatches.Load())
+	}
+	checkStoredWorkloadCheckpoint(t, db, plan, "23", false)
+	query.Snapshot = ""
+	replaced, err := store.ReadClusterWorkloads(ctx, actor, query)
+	if err != nil || replaced.Snapshot == oldSnapshot.Snapshot || len(replaced.Workloads) != 1 || replaced.Workloads[0].Name != "billing-updated" {
+		t.Fatalf("new credential did not publish the newly listed work: %+v error=%v", replaced, err)
+	}
+
+	phase.Store(&watchRound{expected: "23", next: "24"})
+	previousGeneration, err := execute(ctx, task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
+		WHERE (tenant_id,account_id)=('tenant',$1)`, cluster.vendor); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbutil.WithTransaction(ctx, db, nil, func(tx *sql.Tx) error { return previousGeneration(ctx, tx) }); !errors.Is(err, inventory.ErrStale) {
+		t.Fatalf("previous credential generation still published after rotation: %v", err)
+	}
+	if _, err := store.ReadClusterWorkloads(ctx, actor, query); !errors.Is(err, inventory.ErrClusterWorkloadsNotFound) {
+		t.Fatalf("previous credential generation remained visible: %v", err)
+	}
 }
 
 func writeTruncatedWatch(t *testing.T, w http.ResponseWriter, version string) {

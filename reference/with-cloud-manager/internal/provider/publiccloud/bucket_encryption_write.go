@@ -21,6 +21,6 @@ func (c *Client) PrepareBucketEncryptionEnable(ctx context.Context, scope provid
 	case provider.AlibabaECS:
 		body = "<ServerSideEncryptionRule>" + aes256EncryptionDefault + "</ServerSideEncryptionRule>"
 	}
-	return prepareBucketSetting(ctx, c, scope, id, location, provider.BucketEncryptionUnconfigured, c.ReadBucketEncryption,
-		"encryption", "PutEncryptionConfiguration", []byte(body), status)
+	return prepareBucketSetting(ctx, c, scope, id, location, provider.BucketEncryptionUnconfigured, c.getBucketEncryption,
+		bucketEncryptionQuery, bucketEncryptionReadAction, "PutEncryptionConfiguration", []byte(body), status)
 }

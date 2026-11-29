@@ -1,6 +1,7 @@
 package cloudtest
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -35,6 +36,7 @@ type bucketFixture struct {
 	vpcCreationFixture
 	command, product, name, location string
 	firstReads                       atomic.Int32
+	writeCredentials                 atomic.Int32
 	mode                             atomic.Int32
 	recreated                        atomic.Bool
 	versionMode                      atomic.Int32
@@ -43,6 +45,19 @@ type bucketFixture struct {
 	settingFault                     func(http.ResponseWriter, *http.Request, string) bool
 	putVersioning                    func(http.ResponseWriter, *http.Request)
 	putEncryption                    func(http.ResponseWriter, *http.Request)
+	beforeList                       atomic.Pointer[func(context.Context) error]
+}
+
+func (f *bucketFixture) changeDuringBucketRead(readNumber int32, change func(context.Context) error) {
+	initial := f.firstReads.Load()
+	var hook func(context.Context) error
+	hook = func(ctx context.Context) error {
+		if f.firstReads.Load() == initial+readNumber && f.beforeList.CompareAndSwap(&hook, nil) {
+			return change(ctx)
+		}
+		return nil
+	}
+	f.beforeList.Store(&hook)
 }
 
 func (f *bucketFixture) serveBuckets(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -55,19 +70,25 @@ func (f *bucketFixture) serveBuckets(t *testing.T, w http.ResponseWriter, r *htt
 
 	if f.vendor == provider.HuaweiECS && r.Host == "iam.myhuaweicloud.com" && r.URL.Path == "/v3.0/OS-CREDENTIAL/securitytokens" {
 		body, err := io.ReadAll(r.Body)
-		list := strings.Contains(string(body), `"Action":["obs:bucket:ListAllMyBuckets"],"Resource":["OBS:*:*:bucket:*"]`)
-		setting := slices.ContainsFunc(f.settingNames(), func(name string) bool {
-			return strings.Contains(string(body), `"Action":["obs:bucket:GetBucketVersioning"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
-				strings.Contains(string(body), `"Action":["obs:bucket:GetEncryptionConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
-				(f.putEncryption != nil && strings.Contains(string(body), `"Action":["obs:bucket:PutEncryptionConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`)) ||
-				(f.putVersioning != nil && strings.Contains(string(body), `"Action":["obs:bucket:PutBucketVersioning"],"Resource":["OBS:*:*:bucket:`+name+`"]`))
+		policy := string(body)
+		list := strings.Contains(policy, `"Action":["obs:bucket:ListAllMyBuckets"],"Resource":["OBS:*:*:bucket:*"]`)
+		readSetting := slices.ContainsFunc(f.settingNames(), func(name string) bool {
+			return strings.Contains(policy, `"Action":["obs:bucket:GetBucketVersioning"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
+				strings.Contains(policy, `"Action":["obs:bucket:GetEncryptionConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`)
+		})
+		writeSetting := slices.ContainsFunc(f.settingNames(), func(name string) bool {
+			return (f.putEncryption != nil && strings.Contains(policy, `"Action":["obs:bucket:PutEncryptionConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`)) ||
+				(f.putVersioning != nil && strings.Contains(policy, `"Action":["obs:bucket:PutBucketVersioning"],"Resource":["OBS:*:*:bucket:`+name+`"]`))
 		})
 		if err != nil || r.Method != http.MethodPost || r.Header.Get("X-Auth-Token") != fixtureHuaweiIAM ||
-			!strings.Contains(string(body), `"duration_seconds":900`) || strings.Count(string(body), `"Effect":"Allow"`) != 1 ||
-			(!list && !setting) {
+			!strings.Contains(policy, `"duration_seconds":900`) || strings.Count(policy, `"Effect":"Allow"`) != 1 ||
+			(!list && !readSetting && !writeSetting) {
 			t.Error("invalid OBS temporary credential request")
 			w.WriteHeader(http.StatusBadRequest)
 			return
+		}
+		if writeSetting {
+			f.writeCredentials.Add(1)
 		}
 		w.WriteHeader(http.StatusCreated)
 		testsupport.WriteJSON(t, w, map[string]any{"credential": map[string]string{
@@ -102,6 +123,13 @@ func (f *bucketFixture) serveBuckets(t *testing.T, w http.ResponseWriter, r *htt
 	}
 	if marker == "" {
 		f.firstReads.Add(1)
+		if hook := f.beforeList.Load(); hook != nil {
+			if err := (*hook)(r.Context()); err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+		}
 	}
 	mode := f.mode.Load()
 	if mode == 1 && (marker != "" || f.vendor == provider.HuaweiECS) {
