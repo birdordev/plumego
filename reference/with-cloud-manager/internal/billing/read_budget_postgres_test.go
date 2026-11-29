@@ -16,12 +16,6 @@ func TestBillingReadBudgetSharedAcrossPeriods(t *testing.T) {
 	if err != nil || firstClaim.token == "" {
 		t.Fatalf("first pull lease: %+v %v", firstClaim, err)
 	}
-	job.Period = "2026-12"
-	second := requirePuller(t, store, job, reader)
-	secondClaim, err := second.claim(ctx, false)
-	if err != nil || secondClaim.token == "" {
-		t.Fatalf("second pull lease: %+v %v", secondClaim, err)
-	}
 	if _, err := store.db.ExecContext(ctx, `INSERT INTO cmp_billing_read_budgets
 		(provider,tenant_id,account_id,region,source,method,min_interval_ms) VALUES
 		('alibaba-ecs','','','*','','*',60000),
@@ -29,39 +23,8 @@ func TestBillingReadBudgetSharedAcrossPeriods(t *testing.T) {
 		('alibaba-ecs','tenant','cloud','cn-hangzhou','native','get',30000)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := first.reserveReadRequest(ctx, secondClaim, "head"); !errors.Is(err, ErrPullLease) {
-		t.Fatalf("a lease from another period obtained a token: %v", err)
-	}
-	type reservation struct {
-		retry time.Time
-		wait  time.Duration
-		err   error
-	}
-	start := make(chan struct{})
-	results := make(chan reservation, 2)
-	reserve := func(p Puller, claim pullClaim) {
-		<-start
-		retry, wait, err := p.reserveReadRequest(ctx, claim, "head")
-		results <- reservation{retry: retry, wait: wait, err: err}
-	}
-	go reserve(first, firstClaim)
-	go reserve(second, secondClaim)
-	close(start)
-	allowed := 0
-	for range 2 {
-		got := <-results
-		switch {
-		case got.err != nil:
-			t.Fatal(got.err)
-		case got.retry.IsZero() && got.wait == 0:
-			allowed++
-		case !got.retry.IsZero() && got.wait > 50*time.Second:
-		default:
-			t.Fatalf("unexpected read budget decision: %+v", got)
-		}
-	}
-	if allowed != 1 {
-		t.Fatalf("shared vendor rule allowed %d concurrent requests", allowed)
+	if retry, wait, err := first.reserveReadRequest(ctx, firstClaim, "head"); err != nil || !retry.IsZero() || wait != 0 {
+		t.Fatalf("first read budget decision: %v %v %v", retry, wait, err)
 	}
 	var advanced int
 	if err := store.db.QueryRowContext(ctx, "SELECT count(*) FROM cmp_billing_read_budgets WHERE isfinite(next_at)").Scan(&advanced); err != nil || advanced != 2 {
@@ -75,6 +38,24 @@ func TestBillingReadBudgetSharedAcrossPeriods(t *testing.T) {
 	deferred, err := first.deferRead(ctx, firstClaim, scheduled.Add(-time.Minute))
 	if err != nil || !deferred.NextAt.Equal(scheduled) || deferred.Outcome != "deferred" || deferred.AttemptedAt != nil {
 		t.Fatalf("a forced deferral shortened the previous schedule: %+v %v", deferred, err)
+	}
+	job.Period = "2026-12"
+	second := requirePuller(t, store, job, reader)
+	secondClaim, err := second.claim(ctx, false)
+	if err != nil || secondClaim.token == "" {
+		t.Fatalf("second pull lease: %+v %v", secondClaim, err)
+	}
+	if _, _, err := first.reserveReadRequest(ctx, secondClaim, "head"); !errors.Is(err, ErrPullLease) {
+		t.Fatalf("a lease from another period obtained a token: %v", err)
+	}
+	if retry, wait, err := second.reserveReadRequest(ctx, secondClaim, "head"); err != nil || retry.IsZero() || wait <= 50*time.Second {
+		t.Fatalf("second period did not inherit the shared provider budget: %v %v %v", retry, wait, err)
+	}
+	if _, err := store.db.ExecContext(ctx, "DELETE FROM cmp_billing_read_budgets WHERE account_id=''"); err != nil {
+		t.Fatal(err)
+	}
+	if retry, wait, err := second.reserveReadRequest(ctx, secondClaim, "head"); err != nil || retry.IsZero() || wait <= 20*time.Second {
+		t.Fatalf("second period did not inherit the account budget: %v %v %v", retry, wait, err)
 	}
 	if _, err := store.db.ExecContext(ctx, "UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1"); err != nil {
 		t.Fatal(err)

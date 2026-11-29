@@ -94,6 +94,7 @@ func TestBillingPullConcurrentFirstClaim(t *testing.T) {
 		}
 		close(start)
 		leases := 0
+		var claimedToken string
 		for range replicas {
 			result := <-results
 			if result.err != nil {
@@ -101,6 +102,7 @@ func TestBillingPullConcurrentFirstClaim(t *testing.T) {
 			}
 			if result.token != "" {
 				leases++
+				claimedToken = result.token
 			}
 		}
 		if leases != 1 {
@@ -110,6 +112,12 @@ func TestBillingPullConcurrentFirstClaim(t *testing.T) {
 		err := store.db.QueryRowContext(t.Context(), "SELECT count(*) FROM cmp_billing_pull_jobs WHERE period=$1::date", period+"-01").Scan(&jobs)
 		if err != nil || jobs != 1 {
 			t.Errorf("%s registered %d jobs, want 1: %v", period, jobs, err)
+		}
+		if claimedToken != "" {
+			if _, err := store.db.ExecContext(t.Context(), `UPDATE cmp_billing_pull_jobs
+				SET lease_until=clock_timestamp()-interval '1 second' WHERE lease_token=$1::uuid`, claimedToken); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }
@@ -123,6 +131,55 @@ func TestBillingPullClaimRequiresMatchingJobKey(t *testing.T) {
 	puller.job.Period = "2026-12"
 	if claim, err := puller.claim(t.Context(), true); !errors.Is(err, identity.ErrForbidden) || claim.token != "" {
 		t.Fatalf("mismatched job key was not rejected: %+v %v", claim, err)
+	}
+}
+
+func TestBillingPullReplicasSerializeAccountAcrossScopes(t *testing.T) {
+	store, job, reader := pullDBFixture(t)
+	ctx := t.Context()
+	native := requirePuller(t, store, job, reader)
+	job.Period, job.Source = "2026-12", Focus
+	job.Manifest.Columns = nil
+	focus := requirePuller(t, store, job, reader)
+	type attempt struct {
+		puller Puller
+		claim  pullClaim
+		err    error
+	}
+	start, results := make(chan struct{}), make(chan attempt, 2)
+	for _, puller := range []Puller{native, focus} {
+		go func() {
+			<-start
+			claim, err := puller.claim(ctx, false)
+			results <- attempt{puller: puller, claim: claim, err: err}
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	if first.claim.token == "" {
+		first, second = second, first
+	}
+	if first.err != nil || first.claim.token == "" || second.claim.token != "" || !errors.Is(second.err, ErrPullAccountBusy) {
+		t.Fatalf("expected exactly one active lease, got %t (%v), %t (%v)",
+			first.claim.token != "", first.err, second.claim.token != "", second.err)
+	}
+	if forced, err := second.puller.claim(ctx, true); forced.token != "" || !errors.Is(err, ErrPullAccountBusy) {
+		t.Fatalf("manual pull bypassed active account lease: %v", err)
+	}
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO cmp_cloud_accounts
+		(tenant_id,account_id,project_id,provider,remote_identity,credential_ref,mode)
+		VALUES ('tenant','peer','finance','alibaba-ecs','10003','fixture','read_only')`); err != nil {
+		t.Fatal(err)
+	}
+	job.Account = "peer"
+	if peer, err := requirePuller(t, store, job, reader).claim(ctx, false); err != nil || peer.token == "" {
+		t.Fatalf("a different account could not claim concurrently: %+v %v", peer, err)
+	}
+	if err := first.puller.releasePull(ctx, first.claim); err != nil {
+		t.Fatal(err)
+	}
+	if replacement, err := second.puller.claim(ctx, false); err != nil || replacement.token == "" {
+		t.Fatalf("replacement could not claim after release: %+v %v", replacement, err)
 	}
 }
 

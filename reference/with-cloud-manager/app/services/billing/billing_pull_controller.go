@@ -100,6 +100,8 @@ func (r billingPullResult) reschedule(bills []ScheduledBill) error {
 	now := time.Now()
 	next := r.status.NextAt
 	switch {
+	case errors.Is(r.err, billing.ErrPullAccountBusy):
+		next = now.Add(billingPollInterval)
 	case errors.Is(r.err, identity.ErrForbidden), errors.Is(r.err, billing.ErrPullProfile), errors.Is(r.err, billing.ErrPullLease):
 		next = now.Add(time.Minute)
 	case r.err != nil:

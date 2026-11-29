@@ -16,13 +16,15 @@ import (
 var ErrPullProfile = errors.New("billing pull profile generation conflicts with the active configuration")
 var ErrPullLease = errors.New("billing pull lease expired or was replaced")
 var ErrPullRelease = errors.New("billing pull could not release its canceled lease")
+var ErrPullAccountBusy = errors.New("another billing pull is active for this account")
 
 const (
-	MinPullInterval         = 60
-	MaxPullInterval         = 86400
-	PullCompletionMigration = "0218_billing_pull_completion"
-	pullTimeout             = 60 * time.Second
-	pullLease               = 90 * time.Second
+	MinPullInterval           = 60
+	MaxPullInterval           = 86400
+	PullCompletionMigration   = "0218_billing_pull_completion"
+	PullAccountLeaseMigration = "0230_billing_pull_account_lease"
+	pullTimeout               = 60 * time.Second
+	pullLease                 = 90 * time.Second
 )
 
 type PullJob struct {
@@ -69,7 +71,10 @@ func MigratePulls(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, PullCompletionMigration)
+	if err := dbschema.Apply(ctx, db, PullCompletionMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, PullAccountLeaseMigration)
 }
 
 func pullJobID(key Key) string {

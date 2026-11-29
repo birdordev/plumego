@@ -3,6 +3,7 @@ package cloudtest
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -68,7 +69,8 @@ func verifyBillingPullControllerShutdown(t *testing.T, rejectRelease bool) {
 	})
 	store := billing.NewStore(db)
 	calendar := func() time.Time { return time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC) }
-	plan, err := billingservice.LoadBillingPullPlan(store, writeBillingPullProfiles(t, profiles...), transport, calendar())
+	profilePath := writeBillingPullProfiles(t, profiles...)
+	plan, err := billingservice.LoadBillingPullPlan(store, profilePath, transport, calendar())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +102,11 @@ func verifyBillingPullControllerShutdown(t *testing.T, rejectRelease bool) {
 	started := map[string]bool{nextRequest(): true, nextRequest(): true}
 	if len(started) != 2 || !started[slowPath] || !started[aliPath] {
 		t.Fatalf("unexpected initial accounts: %v", started)
+	}
+	manual := profiles[1].Key
+	args := []string{"billing-pull", manual.Tenant, manual.Project, manual.Account, manual.Period, manual.Source}
+	if err := billingservice.RunBillingPull(ctx, db, args, profilePath, io.Discard, transport); !errors.Is(err, billing.ErrPullAccountBusy) {
+		t.Fatalf("manual command could not detect the other period's lease: %v", err)
 	}
 	select {
 	case path := <-requested:

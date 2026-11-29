@@ -107,7 +107,7 @@ func readBillingFile(name string, limit int) ([]byte, error) {
 func billingStorageError(err error) error {
 	switch {
 	case errors.Is(err, billing.ErrInvalid), errors.Is(err, billing.ErrConflict), errors.Is(err, billing.ErrAllocationConflict),
-		errors.Is(err, billing.ErrPullProfile), errors.Is(err, billing.ErrPullLease),
+		errors.Is(err, billing.ErrPullProfile), errors.Is(err, billing.ErrPullLease), errors.Is(err, billing.ErrPullAccountBusy),
 		errors.Is(err, billing.ErrProjectCloseAccountLimit),
 		errors.Is(err, billing.ErrNotFound), errors.Is(err, billing.ErrCorrupt), errors.Is(err, identity.ErrForbidden),
 		errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

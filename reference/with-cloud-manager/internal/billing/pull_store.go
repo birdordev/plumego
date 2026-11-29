@@ -68,7 +68,7 @@ func (p Puller) claim(ctx context.Context, force bool) (pullClaim, error) {
 		if leased || !due && !force {
 			return nil
 		}
-		bound, err := accountBinding(ctx, tx, job.Key, false)
+		bound, err := accountBinding(ctx, tx, job.Key, true)
 		if errors.Is(err, identity.ErrForbidden) || err == nil && bound.provider != job.Manifest.Provider {
 			return scanPullStatus(tx.QueryRowContext(ctx, `UPDATE cmp_billing_pull_jobs SET outcome='account_unavailable',
 				next_at=clock_timestamp()+make_interval(secs=>$2), attempted_at=clock_timestamp(),
@@ -76,6 +76,16 @@ func (p Puller) claim(ctx context.Context, force bool) (pullClaim, error) {
 		}
 		if err != nil {
 			return err
+		}
+		// 取得账号行锁后再读取其他租约，确保能看到上一个领取事务已提交的变更。
+		var accountBusy bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_billing_pull_jobs
+			WHERE (tenant_id,account_id)=($1,$2) AND job_id<>$3 AND lease_until>clock_timestamp())`,
+			job.Tenant, job.Account, p.id).Scan(&accountBusy); err != nil {
+			return err
+		}
+		if accountBusy {
+			return ErrPullAccountBusy
 		}
 		claim.bound = bound
 		current, err := findReport(ctx, tx, job.Key, 0)
