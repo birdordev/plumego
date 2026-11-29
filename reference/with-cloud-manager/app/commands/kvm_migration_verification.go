@@ -155,7 +155,7 @@ func readKVMVerificationRecord[T any](ctx context.Context, base *url.URL, token 
 	}
 	var response bytes.Buffer
 	if err := projecthttp.Run(ctx, plan, token, nil, &response, transport); err != nil {
-		if transport.rejected.Load() {
+		if transport.hasRejected() {
 			return result, errors.New("live migration API build revision was not verified")
 		}
 		return result, err

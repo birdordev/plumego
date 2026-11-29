@@ -121,7 +121,7 @@ func runClusterWorkloadVerification(ctx context.Context, base, projectURL *url.U
 }
 
 func workloadVerificationReadError(err error, revision *releaseRevisionTransport) error {
-	if revision != nil && revision.rejected.Load() {
+	if revision != nil && revision.hasRejected() {
 		return errors.New("cluster workload API build revision was not verified")
 	}
 	return err

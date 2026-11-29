@@ -19,6 +19,7 @@ type releaseCapacityPolicy struct {
 	AdmissionWorkloadSHA256    string                 `json:"admission_workload_sha256"`
 	InventoryDispatch          *releaseDispatchPolicy `json:"inventory_dispatch,omitempty"`
 	RequireInventoryContinuity bool                   `json:"require_inventory_continuity,omitempty"`
+	RequireWorkloadAPIRevision bool                   `json:"require_workload_api_revision,omitempty"`
 }
 
 func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
@@ -60,6 +61,7 @@ type releaseCapacityResult struct {
 	Cases               []releaseCapacityCaseResult      `json:"cases,omitempty"`
 	InventoryDispatch   *releaseDispatchResult           `json:"inventory_dispatch,omitempty"`
 	InventoryContinuity []releaseInventoryContinuityCase `json:"inventory_continuity,omitempty"`
+	WorkloadAPIRevision string                           `json:"workload_api_revision,omitempty"`
 	Issues              []string                         `json:"issues"`
 	Passed              bool                             `json:"passed"`
 }
@@ -104,6 +106,10 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 		result.Issues = append(result.Issues, "admission_workload_mismatch")
 		return result
 	}
+	if window.RequireWorkloadAPIRevision && (assets.APIRevision != policy.Revision || admission.APIRevision != policy.Revision) {
+		result.Issues = append(result.Issues, "capacity_workload_api_revision_mismatch")
+		return result
+	}
 	if _, _, err := planOperationAdmission(admission, base, window.From, window.Until); err != nil {
 		result.Issues = append(result.Issues, "admission_workload_mismatch")
 		return result
@@ -127,6 +133,9 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 	if !capacityCoversCases(policy.Cases, records, saved.Cases, receipts) {
 		result.Issues = append(result.Issues, "capacity_scope_mismatch")
 		return result
+	}
+	if window.RequireWorkloadAPIRevision {
+		result.WorkloadAPIRevision = policy.Revision
 	}
 	result.Passed = true
 	if window.RequireInventoryContinuity {

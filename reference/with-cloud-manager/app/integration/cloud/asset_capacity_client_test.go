@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/commands"
+	"with-cloud-manager/app/models"
 )
 
 const assetCapacityWorkload = `{"tenant":"bench","project":"ops","requests_per_second":20,"duration_seconds":1,
@@ -68,6 +69,38 @@ func TestAssetCapacityClientTLS(t *testing.T) {
 		if strings.Contains(output, unmatched) {
 			t.Fatal("capacity report exposed credentials, query text, or response body")
 		}
+	}
+}
+
+func TestAssetCapacityClientChecksEveryBuildRevision(t *testing.T) {
+	revision := strings.Repeat("a", 40)
+	var requests atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch requests.Add(1) {
+		case 4:
+			w.Header().Set(models.BuildRevisionHeader, strings.Repeat("b", 40))
+		case 5:
+			w.Header().Add(models.BuildRevisionHeader, revision)
+			w.Header().Add(models.BuildRevisionHeader, revision)
+		case 6:
+		default:
+			w.Header().Set(models.BuildRevisionHeader, revision)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		body := capacityOwned
+		if r.URL.Query().Get("q") == "absent" {
+			body = capacityEmpty
+		}
+		if _, err := io.WriteString(w, body); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	manifest := strings.Replace(assetCapacityWorkload, "{", `{"api_revision":"`+revision+`",`, 1)
+	report, output, err := runAssetCapacityFixture(t.Context(), server, manifest)
+	evidence := report.APIRevisionEvidence
+	if err == nil || report.ThresholdMet || evidence == nil || evidence.Revision != revision || evidence.Unverified != 3 || evidence.Matched != 19 {
+		t.Fatalf("mixed build responses were not rejected individually: %s %v", output, err)
 	}
 }
 

@@ -1,10 +1,8 @@
 package commands
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/url"
@@ -21,6 +19,7 @@ import (
 type AssetCapacityManifest struct {
 	Tenant          string                           `json:"tenant"`
 	Project         string                           `json:"project"`
+	APIRevision     string                           `json:"api_revision,omitempty"`
 	Rate            int                              `json:"requests_per_second"`
 	DurationSeconds int                              `json:"duration_seconds"`
 	Workers         int                              `json:"workers"`
@@ -62,9 +61,8 @@ func ReadAssetCapacityManifest(input io.Reader, tenant, project string) (AssetCa
 	if err != nil {
 		return m, "", err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&m); err != nil || m.Tenant != tenant || m.Project != project ||
+	if !decodeUniqueObject(data, &m, false) || m.Tenant != tenant || m.Project != project ||
+		(m.APIRevision != "" && !models.ValidBuildRevision(m.APIRevision)) ||
 		m.Rate < 1 || m.Rate > 1000 || m.DurationSeconds < 1 || m.DurationSeconds > 600 ||
 		m.Rate*m.DurationSeconds > 120000 || m.Workers < 1 || m.Workers > 128 || m.MaxP95MS < 1 || m.MaxP95MS > 5000 ||
 		len(m.Cases) < 1 || len(m.Cases) > min(32, m.Rate*m.DurationSeconds) {

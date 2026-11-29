@@ -102,6 +102,7 @@ type capacityReleaseFixture struct {
 	RequireDispatchScopeCoverage       bool
 	RequireDispatchControllerRevision  bool
 	RequireInventoryContinuity         bool
+	RequireWorkloadAPIRevision         bool
 }
 
 type workloadIsolationReleaseFixture struct {
@@ -166,6 +167,10 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 		}
 		if capacity.RequireInventoryContinuity {
 			checks["require_inventory_continuity"] = true
+			approved["require_api_revision"] = true
+		}
+		if capacity.RequireWorkloadAPIRevision {
+			checks["require_workload_api_revision"] = true
 			approved["require_api_revision"] = true
 		}
 		approved["capacity"] = checks

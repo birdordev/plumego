@@ -15,21 +15,23 @@ import (
 )
 
 type operationAdmissionReport struct {
-	APIBase        string                      `json:"api_base"`
-	Version        int                         `json:"version"`
-	Tenant         string                      `json:"tenant"`
-	Project        string                      `json:"project"`
-	ManifestSHA256 string                      `json:"manifest_sha256"`
-	From           time.Time                   `json:"from"`
-	Until          time.Time                   `json:"until"`
-	FinishedAt     time.Time                   `json:"finished_at"`
-	Rate           int                         `json:"requests_per_second"`
-	Workers        int                         `json:"workers"`
-	QueueLimit     int                         `json:"queue_limit"`
-	Interrupted    bool                        `json:"interrupted"`
-	Cases          []operationAdmissionOutcome `json:"cases"`
-	Samples        []operationAdmissionSample  `json:"samples"`
-	ThresholdMet   bool                        `json:"threshold_met"`
+	APIBase                string                      `json:"api_base"`
+	APIRevision            string                      `json:"api_revision,omitempty"`
+	UnverifiedAPIResponses int                         `json:"unverified_api_responses,omitempty"`
+	Version                int                         `json:"version"`
+	Tenant                 string                      `json:"tenant"`
+	Project                string                      `json:"project"`
+	ManifestSHA256         string                      `json:"manifest_sha256"`
+	From                   time.Time                   `json:"from"`
+	Until                  time.Time                   `json:"until"`
+	FinishedAt             time.Time                   `json:"finished_at"`
+	Rate                   int                         `json:"requests_per_second"`
+	Workers                int                         `json:"workers"`
+	QueueLimit             int                         `json:"queue_limit"`
+	Interrupted            bool                        `json:"interrupted"`
+	Cases                  []operationAdmissionOutcome `json:"cases"`
+	Samples                []operationAdmissionSample  `json:"samples"`
+	ThresholdMet           bool                        `json:"threshold_met"`
 }
 
 type operationAdmissionSample struct {
@@ -78,7 +80,7 @@ func runOperationAdmission(ctx context.Context, base *url.URL, tenant, project, 
 	}
 	arrivals := AssetArrivalPlan(manifest.DurationSeconds, manifest.Rate, manifest.Workers, time.Duration(maximumP95)*time.Millisecond)
 	arrivals.dropElapsedSlots = true
-	report := operationAdmissionReport{APIBase: base.String(), Version: 1, Tenant: tenant, Project: project, ManifestSHA256: digest, From: from, Until: until,
+	report := operationAdmissionReport{APIBase: base.String(), APIRevision: manifest.APIRevision, Version: 1, Tenant: tenant, Project: project, ManifestSHA256: digest, From: from, Until: until,
 		Rate: manifest.Rate, Workers: manifest.Workers, QueueLimit: arrivals.waiting, Samples: make([]operationAdmissionSample, len(plans))}
 	for i, req := range manifest.Requests {
 		report.Samples[i] = operationAdmissionSample{Index: i + 1, Case: req.Case, State: "not_sent"}
@@ -166,9 +168,7 @@ func (t *admissionReceiptTransport) RoundTrip(request *http.Request) (*http.Resp
 	if values := response.Header.Values(models.OperationReceiptAssuranceHeader); len(values) == 1 {
 		t.standby = values[0] == models.OperationReceiptStandbyAssurance
 	}
-	if values := response.Header.Values(models.BuildRevisionHeader); len(values) == 1 && models.ValidBuildRevision(values[0]) {
-		t.revision = values[0]
-	}
+	t.revision = responseBuildRevision(response.Header)
 	return response, nil
 }
 
@@ -215,6 +215,7 @@ func durationMS(duration time.Duration) float64 { return float64(duration) / flo
 
 func (r *operationAdmissionReport) summarize(cases []operationAdmissionCase) {
 	r.ThresholdMet = !r.Interrupted
+	r.UnverifiedAPIResponses = 0
 	byCase := make(map[string][]*operationAdmissionSample, len(cases))
 	operationIDs, batchIDs := make(map[string]bool), make(map[string]bool)
 	for i := range r.Samples {
@@ -222,6 +223,10 @@ func (r *operationAdmissionReport) summarize(cases []operationAdmissionCase) {
 		byCase[sample.Case] = append(byCase[sample.Case], sample)
 		if sample.State != "accepted" {
 			continue
+		}
+		if r.APIRevision != "" && sample.APIRevision != r.APIRevision {
+			r.UnverifiedAPIResponses++
+			r.ThresholdMet = false
 		}
 		duplicate := batchIDs[sample.BatchID]
 		if sample.BatchID != "" {

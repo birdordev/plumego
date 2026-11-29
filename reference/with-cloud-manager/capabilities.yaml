@@ -93,6 +93,7 @@ platform:
   project-mixed-capacity-probe: synchronized-asset-inventory-and-operation-qualification-with-optional-repeat-completion-and-per-cohort-thresholds
   project-operation-admission-probe: bounded-project-scoped-submissions-with-receipt-deduplication-and-independent-http-round-trip-evidence
   signed-mixed-capacity-release: approved-workload-and-report-bindings-with-live-operation-id-set-and-worker-revision-reconciliation
+  signed-mixed-capacity-workload-api-revision: optional-build-verification-of-archived-reads-and-admission-receipts
   signed-inventory-dispatch-capacity: approved-cohort-minimum-claims-and-wait-p95-recomputed-from-signed-controller-log-bindings
   signed-inventory-dispatch-scope-coverage: optional-exact-approved-project-account-region-and-kind-with-missing-scope-evidence
   signed-inventory-dispatch-controller-revision: optional-approved-git-revision-with-unverified-claim-counts

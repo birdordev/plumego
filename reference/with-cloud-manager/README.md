@@ -114,6 +114,8 @@ cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state rea
 
 启用 `capacity.require_inventory_continuity` 后，发布核验要求归档的各轮盘点使用相同的范围绑定摘要，并从批准的 API 构建回读当前摘要、新鲜度和两轮完成证据。凭据轮换或计划重新启用后，需要重新采集容量验收。[盘点连续性核验](acceptance.md#盘点连续性核验)
 
+启用 `capacity.require_workload_api_revision` 和 `require_api_revision` 时，两份负载清单都须填写候选 `api_revision`。发布核验同时检查归档中的资产查询、盘点及结算读数、逐笔写入受理回执，以及当前 API 的构建版本。构建版本不符的受理回执仍随报告保存，供操作对账。[负载采集时的 API 构建核验](acceptance.md#负载采集时的-api-构建核验)
+
 混合负载采集和签名发布核验都检查数据库的观测时间。每个厂商须有负载前和负载结束后的快照，且至少有一轮采样的所有厂商快照都落在负载窗口内。
 
 目标环境可使用只读的 `inventory-sample` 收集发布证据。`--expected-scopes` 填该项目和厂商筛选下已批准的作用域数。

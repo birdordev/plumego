@@ -71,7 +71,7 @@ func runHostFenceEvidenceCheck(ctx context.Context, base *url.URL, args []string
 		transport = revisionCheck
 	}
 	if err := report.readEvents(ctx, plan, token, transport, *confirmation, *approval); err != nil {
-		if revisionCheck != nil && revisionCheck.rejected.Load() {
+		if revisionCheck != nil && revisionCheck.hasRejected() {
 			return errors.New("host fence API build revision was not verified")
 		}
 		return err

@@ -92,7 +92,7 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			capacity, id, dispatch := runCapacityReleaseWorkloads(t, db, server, fixture, since)
+			capacity, id, dispatch := runCapacityReleaseWorkloads(t, db, server, fixture, since, revision)
 			stop()
 			op, err := operations.NewStore(db).Get(ctx, pitrServiceToken, identity.Scope{Tenant: "tenant", Project: "project"}, id)
 			if err != nil || op.Status != "succeeded" || fixture.writes.Load() != 1 {
@@ -127,6 +127,7 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			checkSignedCapacityInventoryWindow(t, server, target.provider, op, capacity, until)
 			checkSignedCapacityDispatch(t, server, target.provider, op, capacity, until)
 			checkSignedCapacityDispatchScopes(t, server, target.provider, op, capacity, until, dispatch)
+			checkSignedWorkloadAPIRevision(t, server, target.provider, op, capacity, until, revision)
 			path := filepath.Join(args[6], "admission-report.json")
 			if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
 				t.Fatal(err)
@@ -198,7 +199,7 @@ func checkSignedCapacityInventoryWindow(t *testing.T, server *httptest.Server, v
 	verifyCapacityRelease(t, server, args, evidence, "asset_report_mismatch")
 }
 
-func runCapacityReleaseWorkloads(t *testing.T, db *sql.DB, server *httptest.Server, fixture *powerFixture, since time.Time) (capacityReleaseFixture, string, []byte) {
+func runCapacityReleaseWorkloads(t *testing.T, db *sql.DB, server *httptest.Server, fixture *powerFixture, since time.Time, revision string) (capacityReleaseFixture, string, []byte) {
 	t.Helper()
 	const duration = 1
 	start := time.Now().UTC().Add(2 * time.Second).Truncate(time.Microsecond)
@@ -206,7 +207,7 @@ func runCapacityReleaseWorkloads(t *testing.T, db *sql.DB, server *httptest.Serv
 	cohort.Region, cohort.MinimumAccepted, cohort.MinimumSuccessBPS = fixture.region, 1, 10000
 	cohort.Queue.MaximumP95MS, cohort.Convergence.MaximumP95MS = latencyGateNumber(12000), latencyGateNumber(22000)
 	count := 2
-	assets, err := json.Marshal(commands.AssetCapacityManifest{Tenant: "tenant", Project: "project", Workers: 2, Rate: 5,
+	assets, err := json.Marshal(commands.AssetCapacityManifest{Tenant: "tenant", Project: "project", APIRevision: revision, Workers: 2, Rate: 5,
 		DurationSeconds: duration, MaxP95MS: 1000,
 		Cases: []commands.AssetCapacityQueryCase{{Name: "instances", Kind: provider.Instance, Account: fixture.provider, Limit: 5, ExpectedItems: &count}},
 		Inventory: &commands.AssetCapacityInventoryManifest{RepeatSince: &since, Scopes: []inventory.FreshnessScopeKey{{Provider: fixture.provider,
@@ -217,7 +218,7 @@ func runCapacityReleaseWorkloads(t *testing.T, db *sql.DB, server *httptest.Serv
 	}
 	item := operations.Input{Account: fixture.provider, Region: fixture.region, AssetID: fixture.instance, Action: "start"}
 	admission, err := json.Marshal(map[string]any{
-		"api_base": server.URL, "tenant": "tenant", "project": "project", "start_at": start,
+		"api_base": server.URL, "api_revision": revision, "tenant": "tenant", "project": "project", "start_at": start,
 		"duration_seconds": duration, "requests_per_second": 1, "workers": 1,
 		"cases": []map[string]any{{"name": "single", "maximum_p95_ms": 1000}},
 		"requests": []map[string]any{{"case": "single", "command": "submit", "idempotency_key": "release-capacity", "if_match": 1,

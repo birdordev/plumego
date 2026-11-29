@@ -15,21 +15,28 @@ import (
 )
 
 type AssetCapacityEvidence struct {
-	APIBase         string                           `json:"api_base"`
-	Tenant          string                           `json:"tenant"`
-	Project         string                           `json:"project"`
-	ManifestSHA256  string                           `json:"manifest_sha256"`
-	Rate            int                              `json:"requests_per_second"`
-	DurationSeconds int                              `json:"duration_seconds"`
-	Workers         int                              `json:"workers"`
-	QueueLimit      int                              `json:"queue_limit"`
-	MaxP95MS        int                              `json:"maximum_p95_ms"`
-	StartedAt       *time.Time                       `json:"started_at,omitempty"`
-	FinishedAt      time.Time                        `json:"finished_at"`
-	Cases           []assetCapacityOutcome           `json:"cases"`
-	Inventory       *assetCapacityInventoryEvidence  `json:"inventory,omitempty"`
-	Operations      *assetCapacityOperationsEvidence `json:"operations,omitempty"`
-	ThresholdMet    bool                             `json:"threshold_met"`
+	APIBase             string                           `json:"api_base"`
+	Tenant              string                           `json:"tenant"`
+	Project             string                           `json:"project"`
+	ManifestSHA256      string                           `json:"manifest_sha256"`
+	Rate                int                              `json:"requests_per_second"`
+	DurationSeconds     int                              `json:"duration_seconds"`
+	Workers             int                              `json:"workers"`
+	QueueLimit          int                              `json:"queue_limit"`
+	MaxP95MS            int                              `json:"maximum_p95_ms"`
+	StartedAt           *time.Time                       `json:"started_at,omitempty"`
+	FinishedAt          time.Time                        `json:"finished_at"`
+	Cases               []assetCapacityOutcome           `json:"cases"`
+	Inventory           *assetCapacityInventoryEvidence  `json:"inventory,omitempty"`
+	Operations          *assetCapacityOperationsEvidence `json:"operations,omitempty"`
+	APIRevisionEvidence *assetCapacityRevisionEvidence   `json:"api_revision_evidence,omitempty"`
+	ThresholdMet        bool                             `json:"threshold_met"`
+}
+
+type assetCapacityRevisionEvidence struct {
+	Revision   string `json:"revision"`
+	Matched    int64  `json:"matched_responses"`
+	Unverified int64  `json:"unverified_responses"`
 }
 
 type assetCapacityOutcome struct {
@@ -53,10 +60,6 @@ func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tena
 	if err != nil {
 		return err
 	}
-	monitor, err := prepareCapacityInventory(manifest.Inventory, projectURL, tenant, project, token, transport)
-	if err != nil {
-		return err
-	}
 	operationEvidence, err := prepareCapacityOperations(manifest.Operations, manifest.DurationSeconds)
 	if err != nil {
 		return err
@@ -66,15 +69,27 @@ func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tena
 	report := AssetCapacityEvidence{APIBase: base.String(), Tenant: tenant, Project: project, ManifestSHA256: digest, Rate: manifest.Rate,
 		DurationSeconds: manifest.DurationSeconds, Workers: manifest.Workers, QueueLimit: arrivals.waiting,
 		MaxP95MS: manifest.MaxP95MS, Cases: make([]assetCapacityOutcome, len(manifest.Cases)), Operations: operationEvidence}
-	if monitor != nil {
-		report.Inventory = &monitor.evidence
-	}
 	if defaultTransport, ok := http.DefaultTransport.(*http.Transport); transport == nil && ok {
 		pool := defaultTransport.Clone()
 		pool.MaxIdleConns = max(pool.MaxIdleConns, manifest.Workers)
 		pool.MaxIdleConnsPerHost = max(pool.MaxIdleConnsPerHost, manifest.Workers)
 		defer pool.CloseIdleConnections()
 		transport = pool
+	}
+	var revisionCheck *releaseRevisionTransport
+	if manifest.APIRevision != "" {
+		if transport == nil {
+			transport = http.DefaultTransport
+		}
+		revisionCheck = &releaseRevisionTransport{next: transport, expected: manifest.APIRevision}
+		transport = revisionCheck
+	}
+	monitor, err := prepareCapacityInventory(manifest.Inventory, projectURL, tenant, project, token, transport)
+	if err != nil {
+		return err
+	}
+	if monitor != nil {
+		report.Inventory = &monitor.evidence
 	}
 	client := projecthttp.NewClient(transport)
 	target := projectURL.JoinPath("assets")
@@ -155,6 +170,11 @@ func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tena
 		monitor.evidence.ThresholdMet = monitor.evidence.ThresholdMet &&
 			inventoryCapacityTimeline(monitor.evidence.Rounds, operationEvidence.From, operationEvidence.Until, report.FinishedAt)
 		report.ThresholdMet = report.ThresholdMet && monitor.evidence.ThresholdMet
+	}
+	if revisionCheck != nil {
+		report.APIRevisionEvidence = &assetCapacityRevisionEvidence{Revision: revisionCheck.expected,
+			Matched: revisionCheck.matched.Load(), Unverified: revisionCheck.rejected.Load()}
+		report.ThresholdMet = report.ThresholdMet && revisionCheck.verified()
 	}
 	if err := json.NewEncoder(output).Encode(report); err != nil {
 		return err

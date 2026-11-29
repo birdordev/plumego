@@ -21,6 +21,7 @@ func releaseAdmissionIDs(data []byte, base *url.URL, policy operationReleasePoli
 	if !decodeUniqueObject(data, &report, false) || !matchesCapacityBase(report.APIBase, base) || report.Version != 1 ||
 		report.Tenant != policy.Tenant || report.Project != policy.Project || report.ManifestSHA256 != window.AdmissionWorkloadSHA256 ||
 		!report.From.Equal(window.From) || !report.Until.Equal(window.Until) || report.FinishedAt.After(policy.Until) ||
+		report.APIRevision != manifest.APIRevision || report.UnverifiedAPIResponses != 0 ||
 		report.Interrupted || !report.ThresholdMet || report.Rate != manifest.Rate || report.Workers != manifest.Workers ||
 		report.QueueLimit != plan.waiting || len(report.Samples) != len(manifest.Requests) {
 		return nil, false

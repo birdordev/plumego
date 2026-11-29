@@ -56,7 +56,25 @@ func releaseAssetReport(data []byte, base *url.URL, policy operationReleasePolic
 			return AssetCapacityEvidence{}, false
 		}
 	}
+	if !validReleaseAssetAPIRevision(report, assets.APIRevision, plan.Requests) {
+		return AssetCapacityEvidence{}, false
+	}
 	return report, true
+}
+
+func validReleaseAssetAPIRevision(report AssetCapacityEvidence, revision string, requests int) bool {
+	evidence := report.APIRevisionEvidence
+	if revision == "" {
+		return evidence == nil
+	}
+	minimum := len(report.Cases) + requests + len(report.Operations.Cases)
+	for _, round := range report.Inventory.Rounds {
+		minimum += len(round.Providers)
+	}
+	// 操作分组最多各补读一次，采样器也可能丢弃收尾竞争中多发出的一轮请求。
+	maximum := minimum + len(report.Operations.Cases) + len(report.Inventory.Rounds[0].Providers)
+	return evidence != nil && evidence.Revision == revision && evidence.Unverified == 0 &&
+		evidence.Matched >= int64(minimum) && evidence.Matched <= int64(maximum)
 }
 
 func releaseInventoryReport(evidence *assetCapacityInventoryEvidence, monitor *assetCapacityInventoryMonitor,

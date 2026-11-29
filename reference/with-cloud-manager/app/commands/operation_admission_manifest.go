@@ -19,6 +19,7 @@ import (
 
 type operationAdmissionManifest struct {
 	APIBase         string                      `json:"api_base"`
+	APIRevision     string                      `json:"api_revision,omitempty"`
 	Tenant          string                      `json:"tenant"`
 	Project         string                      `json:"project"`
 	StartAt         time.Time                   `json:"start_at"`
@@ -63,6 +64,7 @@ func readOperationAdmissionManifest(input io.Reader, base *url.URL, tenant, proj
 	}
 	approved, err := projecthttp.BaseURL(manifest.APIBase)
 	if err != nil || strings.TrimSuffix(approved.String(), "/") != strings.TrimSuffix(base.String(), "/") ||
+		(manifest.APIRevision != "" && !models.ValidBuildRevision(manifest.APIRevision)) ||
 		manifest.Tenant != tenant || manifest.Project != project || manifest.StartAt.IsZero() || manifest.StartAt.Nanosecond()%1000 != 0 ||
 		manifest.DurationSeconds < 1 || manifest.DurationSeconds > 600 || manifest.Rate < 1 || manifest.Rate > 1000 ||
 		manifest.Workers < 1 || manifest.Workers > 128 || len(manifest.Requests) != manifest.Rate*manifest.DurationSeconds ||

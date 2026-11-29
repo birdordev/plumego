@@ -93,6 +93,42 @@ func TestOperationAdmissionTracksReceiptIntegrityAndHTTPFailures(t *testing.T) {
 	}
 }
 
+func TestOperationAdmissionKeepsReceiptsWhenAPIRevisionDoesNotMatch(t *testing.T) {
+	start := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
+	revision := strings.Repeat("a", 40)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get("Idempotency-Key")
+		switch key {
+		case "key-old":
+			w.Header().Set(models.BuildRevisionHeader, strings.Repeat("b", 40))
+		case "key-duplicate":
+			w.Header().Add(models.BuildRevisionHeader, revision)
+			w.Header().Add(models.BuildRevisionHeader, revision)
+		case "key-candidate":
+			w.Header().Set(models.BuildRevisionHeader, revision)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": operationAdmissionReceipt{
+			ID: "op-" + key, CreatedAt: start.Add(time.Millisecond), operationAdmissionScope: admissionFixtureScope(),
+		}}); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	manifest := admissionFixtureManifest(server.URL, start, "candidate", "old", "duplicate", "missing")
+	manifest.APIRevision = revision
+	report, output, err := runAdmissionFixture(t, t.Context(), server, manifest)
+	if err == nil || report.ThresholdMet || report.APIRevision != revision || report.UnverifiedAPIResponses != 3 || len(report.Samples) != 4 {
+		t.Fatalf("mixed admission builds passed: %s %v", output, err)
+	}
+	for _, sample := range report.Samples {
+		if sample.State != "accepted" || len(sample.OperationIDs) != 1 {
+			t.Fatalf("receipt was lost after the API build check: %+v", sample)
+		}
+	}
+}
+
 func TestOperationAdmissionRejectsInvalidPlanBeforeTraffic(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

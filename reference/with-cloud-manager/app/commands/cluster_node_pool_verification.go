@@ -64,7 +64,7 @@ func runClusterNodePoolVerification(ctx context.Context, base, projectURL *url.U
 			return page.ClusterSnapshotInfo, page.Pools
 		})
 	if err != nil {
-		if checked.rejected.Load() {
+		if checked.hasRejected() {
 			return errors.New("cluster node pool API build revision was not verified")
 		}
 		return err

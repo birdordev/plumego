@@ -645,6 +645,14 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 发布核验报告包含容量窗口、各操作组数量与摘要及失败原因。原有 `cases` 继续核对终态、厂商回执和五类异常计数。签名审阅人仍需核对现场故障注入、厂商实际限额、计费和业务副作用。
 
+##### 负载采集时的 API 构建核验
+
+在发布策略启用顶层 `require_api_revision` 和 `capacity.require_workload_api_revision`。两份负载清单的顶层 `api_revision` 都填写策略批准的完整 Git 提交。代理须原样转发构建版本头。清单中的提交缺失或不符时，发布核验报告 `capacity_workload_api_revision_mismatch`。
+
+`asset-capacity` 对预检、负载查询、盘点采样和结算读回的每次 HTTP 200 都核对唯一版本头。报告中的 `api_revision_evidence` 包含提交、匹配数和未核验数。发布核验从批准的请求数、实际采样轮次和结算分组重算匹配数范围，并要求未核验数为零。计算范围允许结算补读及收尾时多触发的一轮采样。证据缺失或核对失败时报告 `asset_report_mismatch`。
+
+`measure-admission` 对每笔有效的 HTTP 202 回执记录实际 `api_revision`。缺失、重复或不匹配的版本头计入 `unverified_api_responses`，报告以非零状态退出。该请求仍保留原受理状态和操作 ID，值守可用它对账。发布核验逐笔复算，失败时报告 `admission_report_mismatch`。三云 PostgreSQL 与 TLS 夹具覆盖正确证据、错误清单版本、缺失资产证明以及重新签名后仍含错误构建回执的报告。
+
 资产负载清单设置 `inventory.repeat_since` 时，签名发布核验也复算两轮完整盘点门槛。批准策略中的资产清单摘要绑定起点及范围，签名证据绑定采样报告。核验检查每个厂商所有样本的起点、计数、范围与 `window_basis`，要求最终数据库快照达到负载窗口末尾，且每个批准范围在当前凭据版本下完成两轮窗口内开始并结束的扫描。报告缺少证明或重算失败时返回 `asset_report_mismatch`。
 
 ##### 盘点连续性核验

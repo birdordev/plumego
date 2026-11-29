@@ -9,25 +9,24 @@ import (
 	"with-cloud-manager/internal/operations"
 )
 
-// Verify each response page as it is read online, covering event pages answered by different API replicas.
+// 核对每个成功的读取响应，覆盖不同 API 副本返回的分页和采样。
 type releaseRevisionTransport struct {
 	next     http.RoundTripper
 	expected string
-	matched  atomic.Bool
-	rejected atomic.Bool
+	matched  atomic.Int64
+	rejected atomic.Int64
 }
 
 func (t *releaseRevisionTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	response, err := t.next.RoundTrip(request)
-	if err != nil || response.StatusCode != http.StatusOK {
+	if err != nil || response == nil || response.StatusCode != http.StatusOK {
 		return response, err
 	}
-	values := response.Header.Values(models.BuildRevisionHeader)
-	if len(values) == 1 && values[0] == t.expected {
-		t.matched.Store(true)
+	if revision := responseBuildRevision(response.Header); revision != "" && revision == t.expected {
+		t.matched.Add(1)
 		return response, nil
 	}
-	t.rejected.Store(true)
+	t.rejected.Add(1)
 	if response.Body != nil {
 		_ = response.Body.Close()
 	}
@@ -35,7 +34,18 @@ func (t *releaseRevisionTransport) RoundTrip(request *http.Request) (*http.Respo
 }
 
 func (t *releaseRevisionTransport) verified() bool {
-	return t.matched.Load() && !t.rejected.Load()
+	return t.matched.Load() > 0 && !t.hasRejected()
+}
+
+func (t *releaseRevisionTransport) hasRejected() bool {
+	return t.rejected.Load() > 0
+}
+
+func responseBuildRevision(header http.Header) string {
+	if values := header.Values(models.BuildRevisionHeader); len(values) == 1 && models.ValidBuildRevision(values[0]) {
+		return values[0]
+	}
+	return ""
 }
 
 func releaseWorkerRevisionIssue(policy operationReleasePolicy, c operationReleaseCase, op operations.Operation, dispatches int, revision string) string {
