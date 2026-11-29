@@ -9,7 +9,7 @@
     "locale:sync": "node scripts/locale-workflow.mjs sync",
     "locale:publish": "node scripts/locale-workflow.mjs publish",
     "check:locales": "node scripts/check-locales.mjs",
-    "check": "tsc --noEmit && node --test scripts/import-boundaries.test.mjs scripts/locale-source.test.mjs && node scripts/check-import-boundaries.mjs && npm run check:locales",
+    "check": "tsc --noEmit && node --test scripts/import-boundaries.test.mjs scripts/locale-source.test.mjs scripts/operation-event-stream.test.mjs && node scripts/check-import-boundaries.mjs && npm run check:locales",
     "build": "npm run check && vite build"
   },
   "dependencies": {

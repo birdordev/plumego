@@ -4,7 +4,8 @@ import { requestErrorMessage } from '../../../../shared/api/requests'
 import { statuses } from '../../../../shared/display/status-labels'
 import { timestamp } from '../../../../shared/display/time'
 import { readOperationEvents } from './api'
-import { operationEventSchema, type OperationEvent, type OperationEvents } from './schema'
+import type { OperationEvent, OperationEvents } from './schema'
+import { followOperationEvents } from './stream'
 
 export function OperationTimeline({ initial, target, signal, reload }: {
   initial: OperationEvents; target: string; signal: AbortSignal; reload: () => void
@@ -14,19 +15,23 @@ export function OperationTimeline({ initial, target, signal, reload }: {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [live, setLive] = useState('')
-  const source = useRef<EventSource>(null)
+  const source = useRef<AbortController>(null)
   const last = pages.at(-1)
   const latestStatus = (updates.at(-1) ?? last?.events.at(-1))?.status
   const finished = latestStatus === 'succeeded' || latestStatus === 'failed'
 
   useEffect(() => {
     function disconnect() {
-      source.current?.close()
+      source.current?.abort()
       source.current = null
     }
-    signal.addEventListener('abort', disconnect)
+    function onAbort() {
+      disconnect()
+      setLive('')
+    }
+    signal.addEventListener('abort', onAbort)
     return () => {
-      signal.removeEventListener('abort', disconnect)
+      signal.removeEventListener('abort', onAbort)
       disconnect()
     }
   }, [signal, target])
@@ -46,51 +51,37 @@ export function OperationTimeline({ initial, target, signal, reload }: {
   }
 
   function stop() {
-    source.current?.close()
+    source.current?.abort()
     source.current = null
     setLive('')
   }
 
-  function start() {
+  async function start() {
     if (!last || last.has_more || source.current || signal.aborted) return
-    let cursor = BigInt(updates.at(-1)?.sequence ?? last.next_after)
-    const url = target + '/events/stream?' + new URLSearchParams({ after: cursor.toString() })
-    const stream = new EventSource(url)
-    source.current = stream
+    const controller = new AbortController()
+    source.current = controller
     setError('')
     setLive(translate('ui.connecting'))
-    stream.onopen = () => { if (source.current === stream) setLive(translate('ui.tracking_new_events')) }
-    stream.onerror = () => {
-      if (source.current !== stream) return
-      if (stream.readyState === EventSource.CLOSED) {
-        stop()
-        setError(translate('ui.i_can_t_track_it_for_now_reopenable_or_read_the_latest_details'))
-      } else {
-        setLive(translate('ui.connection_aborted_continuing'))
-      }
+    try {
+      const result = await followOperationEvents({ target, after: updates.at(-1)?.sequence ?? last.next_after,
+        signal: AbortSignal.any([signal, controller.signal]),
+        onState: (state) => {
+          if (source.current === controller) setLive(state === 'connected'
+            ? translate('ui.tracking_new_events') : translate('ui.connection_aborted_continuing'))
+        },
+        onEvent: (event) => {
+          if (source.current === controller) setUpdates((previous) => [...previous, event])
+        },
+      })
+      if (source.current !== controller) return
+      if (result === 'access-revoked') setError(translate('ui.project_access_has_been_lost'))
+      if (result === 'invalid') setError(translate('ui.could_not_read_operation_event_reread_updated_details'))
+      if (result === 'unavailable') setError(translate('ui.i_can_t_track_it_for_now_reopenable_or_read_the_latest_details'))
+    } catch {
+      if (source.current === controller) setError(translate('ui.i_can_t_track_it_for_now_reopenable_or_read_the_latest_details'))
+    } finally {
+      if (source.current === controller) stop()
     }
-    stream.addEventListener('access-revoked', () => {
-      if (source.current !== stream) return
-      stop()
-      setError(translate('ui.project_access_has_been_lost'))
-    })
-    stream.addEventListener('operation', (message: MessageEvent<string>) => {
-      if (source.current !== stream) return
-      let event: OperationEvent
-      try {
-        event = operationEventSchema.parse(JSON.parse(message.data))
-        if (event.sequence !== message.lastEventId) throw new Error('mismatched event ID')
-      } catch {
-        stop()
-        setError(translate('ui.could_not_read_operation_event_reread_updated_details'))
-        return
-      }
-      const sequence = BigInt(event.sequence)
-      if (sequence <= cursor) return
-      cursor = sequence
-      setUpdates((previous) => [...previous, event])
-      if (event.status === 'succeeded' || event.status === 'failed') stop()
-    })
   }
 
   return <>
@@ -100,7 +91,7 @@ export function OperationTimeline({ initial, target, signal, reload }: {
     {last?.has_more ? <button type="button" disabled={loading} onClick={() => void loadMore()}>{translate('ui.load_more_events')}</button> : null}
     {!last?.has_more && (!finished || updates.length > 0) ? <div className="row-actions">
       {live ? <button type="button" onClick={stop}>{translate('ui.stop_tracking')}</button>
-        : !finished ? <button type="button" onClick={start}>{translate('ui.real_time_tracking')}</button> : null}
+        : !finished ? <button type="button" onClick={() => void start()}>{translate('ui.real_time_tracking')}</button> : null}
       {updates.length > 0 ? <button type="button" onClick={reload}>{translate('ui.read_the_latest_details')}</button> : null}
       {live ? <span role="status">{live}</span> : null}
     </div> : null}
