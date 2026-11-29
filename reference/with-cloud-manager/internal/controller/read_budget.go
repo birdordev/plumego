@@ -56,8 +56,17 @@ func (s Store) ReserveReadRequest(ctx context.Context, task Task, identityCheck 
 
 func (s Store) deferReadBudget(ctx context.Context, j job, retryAt time.Time) error {
 	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE cmp_inventory_schedules SET next_at=GREATEST(next_at,$3),lease_until=NULL
-			WHERE schedule_id=$1 AND fence=$2 AND enabled AND lease_until>clock_timestamp()`, j.id, j.fence, retryAt)
+		result, err := tx.ExecContext(ctx, `WITH locked AS MATERIALIZED (
+			SELECT schedule_id,lease_until FROM cmp_inventory_schedules
+			WHERE schedule_id=$1 AND fence=$2 AND enabled AND lease_until>clock_timestamp()
+			  AND (tenant_id,account_id)=($4,$5)
+			  AND EXISTS (SELECT 1 FROM cmp_cloud_accounts WHERE (tenant_id,account_id,credential_revision)=($4,$5,$6)
+			      AND mode IN ('read_only','write_enabled') FOR SHARE)
+			FOR UPDATE
+		)
+		UPDATE cmp_inventory_schedules AS s SET next_at=GREATEST(s.next_at,$3),lease_until=NULL
+		FROM locked WHERE s.schedule_id=locked.schedule_id AND locked.lease_until>clock_timestamp()`,
+			j.id, j.fence, retryAt, j.task.Key.Tenant, j.task.Key.Account, j.task.CredentialRevision)
 		if err != nil {
 			return err
 		}

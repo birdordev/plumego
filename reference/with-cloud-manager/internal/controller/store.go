@@ -244,6 +244,8 @@ func finishSchedule(ctx context.Context, db scheduleQuerier, j job, result attem
 		SELECT schedule_id,lease_until FROM cmp_inventory_schedules
 		WHERE schedule_id=$1 AND fence=$2 AND enabled AND lease_until>clock_timestamp()
 		  AND (tenant_id,account_id,region,kind,target_id)=($6,$7,$8,$9,$10)
+		  AND EXISTS (SELECT 1 FROM cmp_cloud_accounts WHERE (tenant_id,account_id,credential_revision)=($6,$7,$13)
+		      AND mode IN ('read_only','write_enabled') FOR SHARE)
 		FOR UPDATE
 	), stamp AS MATERIALIZED (
 		SELECT schedule_id,lease_until,clock_timestamp() AS at_time FROM locked
@@ -262,7 +264,7 @@ func finishSchedule(ctx context.Context, db scheduleQuerier, j job, result attem
 		WHERE s.schedule_id=stamp.schedule_id AND stamp.lease_until>stamp.at_time
 		RETURNING stamp.lease_until,stamp.at_time`,
 		j.id, j.fence, result.outcome, result.delay.Milliseconds(), result.failures, j.task.Key.Tenant, j.task.Key.Account, j.task.Key.Region,
-		j.task.ScheduleKind, j.task.TargetID, publishing, result.reason).
+		j.task.ScheduleKind, j.task.TargetID, publishing, result.reason, j.task.CredentialRevision).
 		Scan(&finished.expiry, &finished.at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return scheduleFinish{}, ErrStale
@@ -275,6 +277,19 @@ func (s Store) release(ctx context.Context, j job, cooldown time.Duration) error
 		return releaseSchedule(ctx, s.db, j)
 	}
 	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		if cooldown > 0 {
+			// 先锁定账号。旧凭据的反馈可以释放原租约，但不能延迟新凭据。
+			var current bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_cloud_accounts
+				WHERE (tenant_id,account_id,credential_revision)=($1,$2,$3)
+				  AND mode IN ('read_only','write_enabled') FOR SHARE)`, j.task.Key.Tenant, j.task.Key.Account, j.task.CredentialRevision).Scan(&current)
+			if err != nil {
+				return err
+			}
+			if !current {
+				cooldown = 0
+			}
+		}
 		if err := releaseSchedule(ctx, tx, j); err != nil {
 			return err
 		}
