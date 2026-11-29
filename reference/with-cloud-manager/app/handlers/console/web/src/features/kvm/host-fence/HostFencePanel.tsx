@@ -80,6 +80,6 @@ function FenceWorkspace({ history, context, stamp, signal, refresh }: Props & { 
         sitePath: context.sitePath, role: context.role, backLabel: translate('ui.back_to_host_fencing') }, id, refresh)}
       onCleanup={context.role === 'approver' && (host.fence_state === 'fenced' || host.fence_state === 'rejoin_pending')
         ? (vm, migration) => setIntent({ action: 'cleanup', vm, migration }) : undefined} />}
-    <FenceEvents events={history.events} />
+    <FenceEvents first={history} target={context.target} signal={signal} />
   </>
 }

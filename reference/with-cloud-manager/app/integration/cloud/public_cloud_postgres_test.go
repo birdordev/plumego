@@ -78,7 +78,7 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 		{provider.HuaweiECS, "huawei", domain, "cn-north-4", firstHuawei, domain + ":" + project},
 	} {
 		t.Run(item.cli, func(t *testing.T) {
-			var identityWrong, redirect, scopeWrong, ruleThrottled atomic.Bool
+			var identityWrong, redirect, scopeWrong, ruleThrottled, pageDenied atomic.Bool
 			var firstRulePage, resumedRulePage atomic.Int32
 			cloudResources := publicCloudResourceFixture{
 				provider: item.name, region: item.region, account: item.account, project: project,
@@ -172,6 +172,19 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 				if resumed && secondPage.Add(1) == 1 {
 					w.Header().Set("Retry-After", "5")
 					w.WriteHeader(http.StatusTooManyRequests)
+					return
+				}
+				if resumed && pageDenied.CompareAndSwap(true, false) {
+					switch item.name {
+					case provider.TencentCVM:
+						write(`{"Response":{"Error":{"Code":"AuthFailure.UnauthorizedOperation"}}}`)
+					case provider.AlibabaECS:
+						w.WriteHeader(http.StatusForbidden)
+						write(`{"Code":"Forbidden.RAM"}`)
+					case provider.HuaweiECS:
+						w.WriteHeader(http.StatusForbidden)
+						write(`{"error_code":"Ecs.0101","error_msg":"permission denied"}`)
+					}
 					return
 				}
 				position := 1
@@ -283,6 +296,9 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &assets); err != nil || w.Code != http.StatusOK || len(assets.Data.Items) != 2 || assets.Data.Items[0].Provider != item.name {
 				t.Fatalf("asset API mismatch %d %s: %v", w.Code, w.Body, err)
 			}
+			verifyInventoryAuthorizationRestart(t, db, item.cli, &pageDenied, &firstPage, &secondPage, func() error {
+				return cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport)
+			})
 			for _, kind := range []provider.Kind{provider.Network, provider.Subnet, provider.SecurityGroup, provider.Volume, provider.Image, provider.Zone} {
 				scan[4] = string(kind)
 				if !cloudmanager.ValidCommand(scan) {

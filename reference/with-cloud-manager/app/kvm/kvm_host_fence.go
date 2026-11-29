@@ -14,7 +14,11 @@ import (
 )
 
 func (h kvmHTTP) getHostFence(ctx context.Context, w http.ResponseWriter, r *http.Request, token string, scope identity.Scope, site string) error {
-	result, err := h.store.GetHostFence(ctx, token, scope, site, router.Param(r, "host"))
+	after, limit, err := hostFencePageQuery(r.URL.RawQuery, 20)
+	if err != nil {
+		return err
+	}
+	result, err := h.store.GetHostFence(ctx, token, scope, site, router.Param(r, "host"), after, limit)
 	if err != nil {
 		return err
 	}
@@ -23,28 +27,35 @@ func (h kvmHTTP) getHostFence(ctx context.Context, w http.ResponseWriter, r *htt
 }
 
 func (h kvmHTTP) listHostFenceWork(ctx context.Context, w http.ResponseWriter, r *http.Request, token string, scope identity.Scope, site string) error {
-	query, err := url.ParseQuery(r.URL.RawQuery)
+	after, limit, err := hostFencePageQuery(r.URL.RawQuery, 50)
 	if err != nil {
-		return kvm.ErrInvalid
+		return err
 	}
-	limit := 50
-	for key, values := range query {
-		if len(values) != 1 || values[0] == "" || (key != "after" && key != "limit") {
-			return kvm.ErrInvalid
-		}
-		if key == "limit" {
-			limit, err = strconv.Atoi(values[0])
-			if err != nil {
-				return kvm.ErrInvalid
-			}
-		}
-	}
-	result, err := h.store.ListHostFenceWork(ctx, token, scope, site, router.Param(r, "host"), query.Get("after"), limit)
+	result, err := h.store.ListHostFenceWork(ctx, token, scope, site, router.Param(r, "host"), after, limit)
 	if err != nil {
 		return err
 	}
 	h.write(w, r, http.StatusOK, result)
 	return nil
+}
+
+func hostFencePageQuery(raw string, limit int) (string, int, error) {
+	query, err := url.ParseQuery(raw)
+	if err != nil {
+		return "", 0, kvm.ErrInvalid
+	}
+	for key, values := range query {
+		if len(values) != 1 || values[0] == "" || (key != "after" && key != "limit") {
+			return "", 0, kvm.ErrInvalid
+		}
+		if key == "limit" {
+			limit, err = strconv.Atoi(values[0])
+			if err != nil {
+				return "", 0, kvm.ErrInvalid
+			}
+		}
+	}
+	return query.Get("after"), limit, nil
 }
 
 func (h kvmHTTP) changeHostFence(ctx context.Context, w http.ResponseWriter, r *http.Request, token string, scope identity.Scope, site string) error {

@@ -135,8 +135,10 @@ func verifyClosePullEvidence(ctx context.Context, tx *sql.Tx, key Key, reportID 
 		return ErrCorrupt
 	}
 	expandedLimit := 0
+	archivedParts := make(map[string]int, len(parts))
 	for _, part := range parts {
 		expandedLimit += part.Bytes
+		archivedParts[part.Digest] = part.Bytes
 	}
 	bill, err := batch.replay(ctx, tx, expandedLimit, budget)
 	if err != nil {
@@ -145,10 +147,14 @@ func verifyClosePullEvidence(ctx context.Context, tx *sql.Tx, key Key, reportID 
 	if len(bill.parts) != len(parts) {
 		return ErrCorrupt
 	}
-	for i, raw := range bill.parts {
-		if len(raw) != parts[i].Bytes || digestOf(raw) != parts[i].Digest {
+	// Objects and ZIP members are read by path; ledger volumes are numbered by content digest.
+	for _, raw := range bill.parts {
+		digest := digestOf(raw)
+		size, exists := archivedParts[digest]
+		if !exists || size != len(raw) {
 			return ErrCorrupt
 		}
+		delete(archivedParts, digest)
 	}
 	return nil
 }

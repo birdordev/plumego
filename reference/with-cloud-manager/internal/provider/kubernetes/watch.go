@@ -55,11 +55,7 @@ func (c *Client) watch(ctx context.Context, source workloadSource, base collecti
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	var stream io.Reader = resp.Body
-	if !resp.Uncompressed {
-		// Keep decompression errors distinct from transport interruptions.
-		stream = &watchStreamReader{source: stream}
-	}
+	stream := &watchStreamReader{source: resp.Body}
 	bounded := &io.LimitedReader{R: budget.reader(stream), N: maxPageBytes + 1}
 	decoder := json.NewDecoder(bounded)
 	version := base.version
@@ -74,6 +70,9 @@ func (c *Client) watch(ctx context.Context, source workloadSource, base collecti
 		}
 		if err != nil {
 			interrupted := err == errWatchTransport
+			if interrupted && resp.Uncompressed {
+				return collectionSnapshot{}, invalid
+			}
 			if err == io.EOF || (i > 0 && (interrupted || errors.Is(err, io.ErrUnexpectedEOF))) {
 				break
 			}
@@ -87,6 +86,17 @@ func (c *Client) watch(ctx context.Context, source workloadSource, base collecti
 			return collectionSnapshot{}, err
 		}
 		version = checkpoint
+	}
+	if resp.Uncompressed {
+		// Even when the event ceiling is reached, read the compressed stream to completion
+		// within the byte budget and validate its tail.
+		_, err := io.Copy(io.Discard, bounded)
+		if ctx.Err() != nil {
+			return collectionSnapshot{}, ctx.Err()
+		}
+		if err != nil || bounded.N == 0 {
+			return collectionSnapshot{}, invalid
+		}
 	}
 	updated := collectionSnapshot{version: version, items: make([]provider.ClusterWorkload, 0, len(items))}
 	for _, item := range items {

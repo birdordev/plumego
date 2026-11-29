@@ -110,7 +110,7 @@ func TestAcceptanceCMDBConsumerRebase(t *testing.T) {
 	file := save(recovery)
 	run(nil, nil, cmdb.ErrStaleSnapshot, "cmdb-consumer-restore", file)
 	run(recovered, nil, cmdb.ErrInvalidSnapshot, "cmdb-consumer-rebase", save(recovery[:len(recovery)-1]))
-	run(recovered, nil, cmdb.ErrConsumerRebaseBaseline, "cmdb-consumer-rebase", save(resealCMDBExport(t, key, recovery)))
+	run(recovered, nil, cmdb.ErrConsumerRebaseBaseline, "cmdb-consumer-rebase", save(resealCMDBExport(t, key, recovery, "new timeline")))
 	var preview cmdb.ConsumerRebase
 	run(recovered, &preview, nil, "cmdb-consumer-rebase", file)
 	if preview.Previous != old || preview.Applied != nil || preview.Removals != 1 || preview.Baseline.Summary.Count != 1 {
@@ -143,6 +143,29 @@ func TestAcceptanceCMDBConsumerRebase(t *testing.T) {
 	run(recovered, nil, cmdb.ErrConsumerRebaseUnneeded, "cmdb-consumer-rebase", newFile, "--approve", preview.Fingerprint)
 	run(nil, nil, cmdb.ErrStaleSnapshot, "cmdb-consumer-restore", oldFile)
 	run(original, nil, cmdb.ErrConsumerDiverged, "cmdb-consume")
+
+	publish(original, 8, "late original timeline", "departed")
+	lateFile := save(export(original))
+	run(nil, nil, cmdb.ErrConsumerRestoreMirror, "cmdb-consumer-restore", lateFile)
+	run(recovered, nil, cmdb.ErrConsumerDiverged, "cmdb-consumer-restore", lateFile)
+	run(original, nil, cmdb.ErrConsumerDiverged, "cmdb-consumer-restore", lateFile)
+	run(recovered, nil, cmdb.ErrConsumerDiverged, "cmdb-consumer-restore",
+		save(resealCMDBExport(t, key, export(recovered), "current recovery")))
+	var survivingName string
+	if err := target.QueryRowContext(ctx, `SELECT asset->>'name' FROM cmp_cmdb_consumer_assets
+		WHERE (source_url,tenant_id,project_id,asset_id)=($1,$2,$3,'keep')`,
+		key.Source, key.Scope.Tenant, key.Scope.Project).Scan(&survivingName); err != nil || survivingName != "current recovery" {
+		t.Fatalf("rejected restore altered the surviving asset: %q %v", survivingName, err)
+	}
+	run(recovered, &actual, nil, "cmdb-consumer-restore", newFile)
+	if actual != *applied.Applied {
+		t.Fatal("replaying the active baseline replaced an unchanged checkpoint")
+	}
+	run(nil, &actual, nil, "cmdb-consumer-status")
+	if actual != *applied.Applied || consumerAssetCount(t, target, "home") != 1 {
+		t.Fatal("the rejected old timeline changed the recovered consumer")
+	}
+
 	var previous, current string
 	if err := target.QueryRowContext(ctx, `SELECT evidence->'previous'->>'generation',evidence->'applied'->>'generation'
 		FROM cmp_cmdb_consumer_rebases WHERE fingerprint=$1`, preview.Fingerprint).Scan(&previous, &current); err != nil ||
@@ -177,13 +200,13 @@ func rebaseSourceSnapshot(t *testing.T, project cmdb.Project, captured time.Time
 	return output.Bytes()
 }
 
-func resealCMDBExport(t *testing.T, key cmdb.MirrorKey, original []byte) []byte {
+func resealCMDBExport(t *testing.T, key cmdb.MirrorKey, original []byte, name string) []byte {
 	t.Helper()
 	baseline, err := cmdb.VerifyExport(t.Context(), key, bytes.NewReader(original))
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed := bytes.Replace(original, []byte("new timeline"), []byte("forged projection"), 1)
+	changed := bytes.Replace(original, []byte(name), []byte("forged projection"), 1)
 	complete := bytes.LastIndex(changed, []byte("\n{\"type\":\"complete\"")) + 1
 	if complete == 0 || bytes.Equal(original, changed) {
 		t.Fatal("fixture did not modify an asset projection")

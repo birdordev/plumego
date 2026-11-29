@@ -4,8 +4,9 @@ import { cleanupReceipt, fenceHistory, workPage, type FenceAction } from './sche
 
 type HostAction = FenceAction | 'drain' | 'resume'
 
-export function readFence(target: string, signal: AbortSignal) {
-  return request(target + '/fence', { signal }, fenceHistory)
+export function readFence(target: string, signal: AbortSignal, after = '') {
+  const query = after ? '?' + new URLSearchParams({ after }) : ''
+  return request(target + '/fence' + query, { signal }, fenceHistory)
 }
 
 export function readFenceWork(target: string, signal: AbortSignal, after = '') {

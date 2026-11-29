@@ -32,7 +32,7 @@ func RunCMDB(ctx context.Context, args []string, getenv func(string) string, out
 	case "cmdb-consumer-migrate", "cmdb-consumer-status", "cmdb-consumer-restore", "cmdb-consumer-rebase", "cmdb-consume":
 		return runCMDBConsumer(ctx, args, getenv, output)
 	}
-	db, err := openCMDBStorage(getenv, "CLOUD_MANAGER_CMDB_DATABASE_URL")
+	db, err := openCMDBStorage(getenv, cmdbMirrorDatabaseURL)
 	if err != nil {
 		return err
 	}
@@ -191,6 +191,7 @@ func cmdbCommandError(err error) error {
 	for _, public := range []error{cmdb.ErrSourceUnavailable, cmdb.ErrNoReceipt, cmdb.ErrInvalidSnapshot,
 		cmdb.ErrSnapshotLimit, cmdb.ErrStaleSnapshot, cmdb.ErrRemovalLimit, cmdb.ErrRemovalFingerprint,
 		cmdb.ErrChangeCursor, cmdb.ErrChangeGap, cmdb.ErrConsumerNeedsBaseline, cmdb.ErrConsumerDiverged,
+		cmdb.ErrConsumerRestoreMirror,
 		cmdb.ErrConsumerRebaseUnneeded, cmdb.ErrConsumerRebaseBaseline, cmdb.ErrConsumerRebaseApproval,
 		context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, public) {

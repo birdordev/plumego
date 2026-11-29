@@ -24,6 +24,8 @@
   "ui.select_the_host_for_the_same_site_the_network_and_the_shared_stor": "選擇同站點、同網路和共享儲存池的宿主機。",
   "ui.source_has_left": "源端已離開",
   "ui.source_leave_time": "源端離開時間",
+  "ui.migration_prepared_source_uuid": "準備時驗證的來源主機 UUID",
+  "ui.migration_verified_source_uuid": "交接前複核的來源主機 UUID",
   "ui.target_reporting_lead_time": "目標報告準備時間",
   "ui.termination_of_evidence_sha_256": "終止證據 SHA-256",
   "ui.terminator": "終止人",

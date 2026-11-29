@@ -48,7 +48,10 @@ func TestBillingPullCompletionPreventsMixedVersions(t *testing.T) {
 	job.Manifest.ExpectedBilled = nil
 
 	oldFirst, oldSecond := partCSV("10002,2026-11,CNY,0.1,0.08"), partCSV("10002,2026-11,CNY,0.2,0.18")
-	newFirst, newSecond := partCSV("10002,2026-11,CNY,0.3,0.25"), partCSV("10002,2026-11,CNY,0.4,0.35")
+	newFirst, newSecond := partCSV("10002,2026-11,CNY,0.4,0.35"), partCSV("10002,2026-11,CNY,0.3,0.25")
+	if digestOf(newFirst) <= digestOf(newSecond) {
+		t.Fatal("fixture object order must differ from ledger digest order")
+	}
 	batch := func(one, two []byte) []byte {
 		return []byte(digestOf(one) + "  " + first + "\n" + digestOf(two) + " *" + second + "\n")
 	}
@@ -118,9 +121,10 @@ func TestBillingPullCompletionPreventsMixedVersions(t *testing.T) {
 		t.Fatalf("verified evidence did not cover the full batch: %+v %v", evidence, err)
 	}
 	proof := ClosePullEvidence{ObservationSHA256: final.Observation, CompletionSHA256: digestOf(newMarker)}
+	effective := "0.60"
 	approval := CloseManifest{Version: 1, Tenant: job.Tenant, Project: job.Project, Account: job.Account, Period: job.Period,
 		Source: job.Source, Provider: job.Manifest.Provider, Revision: 2, ReportSHA256: replayed.Digest,
-		PullEvidence: &proof, Totals: []CloseControl{{Currency: "CNY", Billed: "0.7"}}}
+		PullEvidence: &proof, Totals: []CloseControl{{Currency: "CNY", Billed: "0.7", Effective: &effective}}}
 	closed, err := store.VerifyClose(ctx, approval)
 	if err != nil || !closed.Passed || closed.VerifiedPullEvidence == nil || *closed.VerifiedPullEvidence != proof {
 		t.Fatalf("account close did not bind current pull evidence: %+v %v", closed, err)
@@ -140,18 +144,26 @@ func TestBillingPullCompletionPreventsMixedVersions(t *testing.T) {
 	if _, err := store.VerifyClose(ctx, approval); !errors.Is(err, ErrCorrupt) {
 		t.Fatalf("close accepted a substituted completion manifest: %v", err)
 	}
-	alternate := batch(oldFirst, newSecond)
-	if _, err := store.db.ExecContext(ctx, `UPDATE cmp_billing_pull_batches SET completion_raw=$2,completion_sha256=$3 WHERE observation=$1`,
-		final.Observation, alternate, digestOf(alternate)); err != nil {
+	for _, contents := range [][]byte{oldFirst, newSecond} {
+		alternate := batch(contents, newSecond)
+		if _, err := store.db.ExecContext(ctx, `UPDATE cmp_billing_pull_batches SET completion_raw=$2,completion_sha256=$3 WHERE observation=$1`,
+			final.Observation, alternate, digestOf(alternate)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.db.ExecContext(ctx, `UPDATE cmp_billing_pull_objects SET raw=$2,digest=$3 WHERE (observation,object_no)=($1,1)`,
+			final.Observation, contents, digestOf(contents)); err != nil {
+			t.Fatal(err)
+		}
+		approval.PullEvidence = &ClosePullEvidence{ObservationSHA256: final.Observation, CompletionSHA256: digestOf(alternate)}
+		if _, err := store.VerifyClose(ctx, approval); !errors.Is(err, ErrCorrupt) {
+			t.Fatalf("close accepted matching raw evidence for a different ledger: %v", err)
+		}
+	}
+	if _, err := store.db.ExecContext(ctx, `DELETE FROM cmp_billing_pull_objects WHERE (observation,object_no)=($1,2)`, final.Observation); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE cmp_billing_pull_objects SET raw=$2,digest=$3 WHERE (observation,object_no)=($1,1)`,
-		final.Observation, oldFirst, digestOf(oldFirst)); err != nil {
-		t.Fatal(err)
-	}
-	approval.PullEvidence = &ClosePullEvidence{ObservationSHA256: final.Observation, CompletionSHA256: digestOf(alternate)}
 	if _, err := store.VerifyClose(ctx, approval); !errors.Is(err, ErrCorrupt) {
-		t.Fatalf("close accepted matching raw evidence for a different ledger: %v", err)
+		t.Fatalf("close accepted an incomplete archive: %v", err)
 	}
 }
 

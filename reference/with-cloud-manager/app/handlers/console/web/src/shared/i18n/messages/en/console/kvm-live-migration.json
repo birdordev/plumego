@@ -24,6 +24,8 @@
   "ui.select_the_host_for_the_same_site_the_network_and_the_shared_stor": "Select the host for the same site, the network and the shared storage pool.",
   "ui.source_has_left": "Source has left",
   "ui.source_leave_time": "Source Leave Time",
+  "ui.migration_prepared_source_uuid": "Source UUID verified during preparation",
+  "ui.migration_verified_source_uuid": "Source UUID verified before handoff",
   "ui.target_reporting_lead_time": "Target reporting lead time",
   "ui.termination_of_evidence_sha_256": "Termination of evidence SHA-256",
   "ui.terminator": "Terminator",

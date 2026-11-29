@@ -17,7 +17,7 @@ import (
 )
 
 func TestAssetCapacityOperationsUsesScheduledWindow(t *testing.T) {
-	for _, mode := range []string{"pass", "below minimum", "other window", "unsettled"} {
+	for _, mode := range []string{"pass", "settlement retry", "below minimum", "other window", "unsettled", "stale clock"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			cohort := latencyGateFixtureCase("cold-tenant", "tencent-cvm")
@@ -43,7 +43,7 @@ func TestAssetCapacityOperationsUsesScheduledWindow(t *testing.T) {
 						_, _ = io.WriteString(w, capacityOwned)
 					}
 				case "/v1/tenants/bench/projects/ops/operation-latency":
-					operationReads.Add(1)
+					attempt := operationReads.Add(1)
 					q := r.URL.Query()
 					if q.Get("from") != start.Format(time.RFC3339Nano) || q.Get("until") != until.Format(time.RFC3339Nano) ||
 						q.Get("account") != cohort.Account || q.Get("region") != cohort.Region || q.Get("action") != cohort.Action ||
@@ -53,6 +53,10 @@ func TestAssetCapacityOperationsUsesScheduledWindow(t *testing.T) {
 					snapshot := latencyGateFixtureReport(commands.OperationLatencyGateManifest{Tenant: "bench", Project: "ops", From: start, Until: until}, cohort)
 					snapshot.AsOf = settledAfter
 					switch mode {
+					case "settlement retry":
+						if attempt == 1 {
+							snapshot.AsOf = settledAfter.Add(-100 * time.Millisecond)
+						}
 					case "below minimum":
 						snapshot.Summary = operations.LatencyTotals{}
 						snapshot.Providers = []operations.ProviderLatency{}
@@ -60,6 +64,8 @@ func TestAssetCapacityOperationsUsesScheduledWindow(t *testing.T) {
 						snapshot.From = snapshot.From.Add(time.Microsecond)
 					case "unsettled":
 						snapshot.AsOf = until
+					case "stale clock":
+						snapshot.AsOf = start.Add(-time.Second)
 					}
 					if err := json.NewEncoder(w).Encode(map[string]any{"data": snapshot}); err != nil {
 						t.Error(err)
@@ -72,13 +78,18 @@ func TestAssetCapacityOperationsUsesScheduledWindow(t *testing.T) {
 			t.Cleanup(server.Close)
 			manifest := capacityOperationsFixtureManifest(t, assetCapacityWorkload, start, 1, []commands.OperationLatencyGateCase{cohort})
 			report, output, err := runAssetCapacityFixture(t.Context(), server, manifest)
-			wantPassed := mode == "pass"
+			wantPassed := mode == "pass" || mode == "settlement retry"
+			wantReads := int32(1)
+			if mode == "settlement retry" || mode == "unsettled" {
+				wantReads = 2
+			}
 			if (err == nil) != wantPassed || report.ThresholdMet != wantPassed || report.StartedAt == nil ||
-				!report.StartedAt.Equal(start) || report.FinishedAt.Before(settledAfter) || operationReads.Load() != 1 ||
+				!report.StartedAt.Equal(start) || report.FinishedAt.Before(settledAfter) || operationReads.Load() != wantReads ||
 				!strings.Contains(output, `"operations":`) || strings.Contains(output, assetCapacityToken) {
 				t.Fatalf("operation capacity evidence did not cover the workload: %s %v", output, err)
 			}
-			issues := map[string]string{"below minimum": "accepted_below_minimum", "other window": "snapshot_invalid", "unsettled": "settlement_open"}
+			issues := map[string]string{"below minimum": "accepted_below_minimum", "other window": "snapshot_invalid",
+				"unsettled": "settlement_open", "stale clock": "window_open"}
 			if expected := issues[mode]; expected != "" && !strings.Contains(output, expected) {
 				t.Fatalf("missing operation capacity finding %q: %s", expected, output)
 			}

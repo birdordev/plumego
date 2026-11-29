@@ -426,6 +426,9 @@ func (s Store) confirmCreation(ctx context.Context, task mq.Task, w work, object
 		var linked string
 		reason := "created_resource_observed"
 		if w.ResourceKind == provider.Instance {
+			if err := inventory.RecordCreatedInstanceReadback(ctx, tx, scopeID, w.binding.Provider, object); err != nil {
+				return err
+			}
 			reason = "created_instance_observed"
 		}
 		err = tx.QueryRowContext(ctx, `UPDATE cmp_instance_operations SET scope_id=$2,external_id=$3,status='succeeded',

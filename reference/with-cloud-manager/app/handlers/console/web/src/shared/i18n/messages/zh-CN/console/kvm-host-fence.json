@@ -41,7 +41,7 @@
   "ui.reading_block": "正在读取阻塞项…",
   "ui.reading_recovery_evidence": "正在读取恢复证据…",
   "ui.real_time_migration_not_terminated": "实时迁移未结束",
-  "ui.recent_fencing_events": "最近的隔离事件",
+  "ui.fencing_history": "隔离历史",
   "ui.reception_of_new_placements_is_discontinued_and_existing_virtual": "停止接收新放置，现有虚拟机和预留仍保留。",
   "ui.recovered": "批准恢复",
   "ui.recovery_of_evidence_at_the_registration_site": "登记现场恢复证据",

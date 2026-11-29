@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -183,11 +185,46 @@ func TestBillingAPIAndStorageCommands(t *testing.T) {
 	get(allocations+query, token, http.StatusNotFound)
 	get(allocations+query+"&revision=1", token, http.StatusOK)
 	exerciseBillingAllocationPublication(t, db, server, common, tokens)
+	checkBillingAllocationArchive(t, db, commands("billing-allocation-replay", "1", "1"), allocation)
 	if _, err := db.ExecContext(ctx, "UPDATE cmp_cloud_accounts SET project_id='shared' WHERE account_id='cloud'"); err != nil {
 		t.Fatal(err)
 	}
 	get(path+query, token, http.StatusForbidden)
 	get(strings.Replace(path, "finance", "shared", 1)+query, token, http.StatusNotFound)
+}
+
+func checkBillingAllocationArchive(t *testing.T, db *sql.DB, args []string, original billing.Allocation) {
+	t.Helper()
+	ctx := t.Context()
+	var out bytes.Buffer
+	replay := func(want error) {
+		t.Helper()
+		out.Reset()
+		err := billingservice.RunBillingStorageCommand(ctx, db, args, &out)
+		if !errors.Is(err, want) || (want != nil && out.Len() != 0) {
+			t.Fatalf("allocation archive replay: %v, want %v, wrote %d bytes", err, want, out.Len())
+		}
+	}
+	replay(nil)
+	var old billing.AllocationReplay
+	if err := json.Unmarshal(out.Bytes(), &old); err != nil || old.ReportCurrent || old.ReportRevision != original.ReportRevision ||
+		old.Revision != original.Revision || old.ReportDigest != original.ReportDigest || !reflect.DeepEqual(old.Totals, original.Totals) {
+		t.Fatalf("billing correction changed historical allocation: %+v %v", old.Allocation, err)
+	}
+
+	const history = ` WHERE report_id=(SELECT id FROM cmp_billing_reports WHERE revision=1 AND project_id='finance' AND account_id='cloud')`
+	change := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query+history, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change(`UPDATE cmp_billing_lines SET resource_id=$1`, "changed-resource")
+	replay(billing.ErrCorrupt)
+	change(`UPDATE cmp_billing_lines SET resource_id=$1`, "test-sensitive-resource")
+	replay(nil)
+	change(`UPDATE cmp_billing_parts SET raw=set_byte(raw,0,88)`)
+	replay(billing.ErrCorrupt)
 }
 
 func checkBillingCloseMismatches(t *testing.T, db *sql.DB, approved billing.CloseManifest) {

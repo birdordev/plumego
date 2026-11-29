@@ -63,38 +63,21 @@ func releaseInventoryReport(evidence *assetCapacityInventoryEvidence, monitor *a
 	window releaseCapacityPolicy, finished time.Time,
 ) bool {
 	if evidence == nil || !evidence.ThresholdMet || evidence.IntervalSeconds != monitor.evidence.IntervalSeconds ||
-		evidence.MinimumFreshPercent != inventorySamplePercent || len(evidence.Rounds) < 3 ||
+		evidence.MinimumFreshPercent != inventorySamplePercent ||
 		(evidence.RepeatThresholdMet == nil) != (monitor.evidence.RepeatThresholdMet == nil) ||
-		(evidence.RepeatThresholdMet != nil && !*evidence.RepeatThresholdMet) {
+		(evidence.RepeatThresholdMet != nil && !*evidence.RepeatThresholdMet) ||
+		!inventoryCapacityTimeline(evidence.Rounds, window.From, window.Until, finished) {
 		return false
 	}
-	var previous time.Time
 	asOf := make([]time.Time, len(monitor.probes))
-	withinWindow := false
 	for i, round := range evidence.Rounds {
-		if !round.Passed || len(round.Providers) != len(monitor.probes) || round.StartedAt.IsZero() ||
-			round.StartedAt.Before(previous) || round.FinishedAt.Before(round.StartedAt) || round.FinishedAt.After(finished) {
+		if len(round.Providers) != len(monitor.probes) {
 			return false
-		}
-		switch i {
-		case 0:
-			if round.Phase != "before" || round.FinishedAt.After(window.From) {
-				return false
-			}
-		case len(evidence.Rounds) - 1:
-			if round.Phase != "after" || round.StartedAt.Before(window.Until) {
-				return false
-			}
-		default:
-			if round.Phase != "during" || round.StartedAt.Before(window.From) {
-				return false
-			}
-			withinWindow = withinWindow || round.StartedAt.Before(window.Until)
 		}
 		for j, observation := range round.Providers {
 			probe := monitor.probes[j]
 			sample := observation.Sample
-			if sample == nil || observation.Failure != "" || observation.Provider != probe.scope.Provider ||
+			if observation.Failure != "" || observation.Provider != probe.scope.Provider ||
 				sample.Type != "sample" || sample.inventorySampleScope != probe.scope || sample.Number != i+1 ||
 				!sample.Passed || sample.Window != inventory.DefaultFreshnessWindow || !sample.AsOf.After(asOf[j]) ||
 				sample.ExpectedScopes != probe.options.expected || sample.Summary.Total != probe.options.expected ||
@@ -104,12 +87,11 @@ func releaseInventoryReport(evidence *assetCapacityInventoryEvidence, monitor *a
 			}
 			if since := probe.options.repeatSince; !since.IsZero() &&
 				(!validInventoryRepeatSummary(sample.RepeatSummary, since, sample.AsOf, sample.Summary.Total) ||
-					(round.Phase == "after" && (sample.AsOf.Before(window.Until) || !sample.completesRepeat()))) {
+					(round.Phase == "after" && !sample.completesRepeat())) {
 				return false
 			}
 			asOf[j] = sample.AsOf
 		}
-		previous = round.FinishedAt
 	}
-	return withinWindow
+	return true
 }

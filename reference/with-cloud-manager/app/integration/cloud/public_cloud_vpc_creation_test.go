@@ -363,7 +363,7 @@ func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 			}
 			var succeeded operations.Operation
 			key := inventory.Key{Tenant: scope.Tenant, Account: fixture.vendor, Region: fixture.region, Kind: kind}
-			assertCreationFencesInventoryPage(t, db, key, func() provider.Object {
+			assertCreationFencesInventoryPage(t, db, key, nil, func() provider.Object {
 				fixture.visible.Store(true)
 				succeeded = wait(first, "succeeded", true)
 				if !fixture.matchesCreatedID(succeeded.AssetID, fixture.first) || fixture.writes.Load() != 1 {

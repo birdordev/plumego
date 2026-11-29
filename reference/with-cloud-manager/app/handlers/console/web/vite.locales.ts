@@ -2,15 +2,17 @@ import { relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizePath, type Plugin } from 'vite'
 import { loadLocaleCatalogs } from './scripts/locale-catalogs.mjs'
-import { readLocaleRegistry } from './scripts/locale-registry.mjs'
+import { readLocaleRegistry, type LocaleResource } from './scripts/locale-registry.mjs'
 
-function localizedEntry(html: string, defaultLocale: string, startup: ReturnType<typeof loadLocaleCatalogs>['startupMessages']) {
+function localizedEntry(html: string, resources: readonly LocaleResource[], startup: ReturnType<typeof loadLocaleCatalogs>['startupMessages']) {
+  const [defaultResource] = resources
   const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
   return html
-    .replace('__CONSOLE_LOCALE__', () => escape(defaultLocale))
-    .replace('__CONSOLE_TITLE__', () => escape(startup.get(defaultLocale)!['console.title']))
-    .replace('__CONSOLE_NOSCRIPT__', () => Array.from(startup, ([id, messages]) =>
-      `<p lang="${escape(id)}">${escape(messages['console.javascriptRequired'])}</p>`).join(''))
+    .replace('__CONSOLE_LOCALE__', () => escape(defaultResource.id))
+    .replace('__CONSOLE_DIRECTION__', () => defaultResource.direction)
+    .replace('__CONSOLE_TITLE__', () => escape(startup.get(defaultResource.id)!['console.title']))
+    .replace('__CONSOLE_NOSCRIPT__', () => resources.map(({ id, direction }) =>
+      `<p lang="${escape(id)}" dir="${direction}">${escape(startup.get(id)!['console.javascriptRequired'])}</p>`).join(''))
 }
 
 const webDirectory = fileURLToPath(new URL('.', import.meta.url))
@@ -25,8 +27,8 @@ export function consoleLocales(): Plugin {
     ...resources.map(({ startup }, index) => 'import startup' + index + ' from ' + resourcePath(startup)),
     'export const defaultLocale = ' + JSON.stringify(defaultLocale),
     'export const locales = [',
-    ...resources.map(({ id }, index) =>
-      `{ id: ${JSON.stringify(id)}, startup: startup${index}, load: () => import(${JSON.stringify(catalogPrefix + id)}).then((module) => module.default) },`),
+    ...resources.map(({ id, direction }, index) =>
+      `{ id: ${JSON.stringify(id)}, direction: ${JSON.stringify(direction)}, startup: startup${index}, load: () => import(${JSON.stringify(catalogPrefix + id)}).then((module) => module.default) },`),
     ']',
   ].join('\n')
 
@@ -50,7 +52,7 @@ export function consoleLocales(): Plugin {
     },
     transformIndexHtml(html, { server }) {
       const startup = server ? loadLocaleCatalogs(resources).startupMessages : startupMessages
-      return localizedEntry(html, defaultLocale, startup)
+      return localizedEntry(html, resources, startup)
     },
   }
 }

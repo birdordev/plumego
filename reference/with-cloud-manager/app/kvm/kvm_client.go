@@ -29,7 +29,7 @@ const kvmUsage = `usage: cloud-manager kvm COMMAND TENANT PROJECT SITE
   apply-network-dhcp HOST GENERATION NETWORK NETWORK_UUID
   get-host HOST
   change-host HOST REVISION < change.json
-  get-host-fence HOST
+  get-host-fence HOST [AFTER]
   list-host-fence-work HOST [AFTER]
   confirm-evacuation-cleanup HOST REVISION < cleanup.json
   request-evacuation-batch HOST REVISION < batch.json
@@ -212,8 +212,11 @@ func PlanKVMRequest(base *url.URL, args []string) (projecthttp.Request, error) {
 		}
 		return projecthttp.Request{Target: host, Method: http.MethodGet, Status: http.StatusOK}, nil
 	}
-	if args[0] == "list-host-fence-work" && (len(args) == 5 || len(args) == 6) {
-		target := host.JoinPath("fence", "work")
+	if (args[0] == "list-host-fence-work" || args[0] == "get-host-fence") && (len(args) == 5 || len(args) == 6) {
+		target := host.JoinPath("fence")
+		if args[0] == "list-host-fence-work" {
+			target = target.JoinPath("work")
+		}
 		if len(args) == 6 {
 			if !models.ValidRequestSegment(args[5]) {
 				return projecthttp.Request{}, usage
@@ -238,8 +241,6 @@ func PlanKVMRequest(base *url.URL, args []string) (projecthttp.Request, error) {
 			return projecthttp.Request{Target: site.JoinPath("vms", id, "cold-migration"), Method: http.MethodGet, Status: http.StatusOK}, nil
 		case "get-host":
 			return projecthttp.Request{Target: host, Method: http.MethodGet, Status: http.StatusOK}, nil
-		case "get-host-fence":
-			return projecthttp.Request{Target: host.JoinPath("fence"), Method: http.MethodGet, Status: http.StatusOK}, nil
 		case "report-capacity":
 			return projecthttp.Request{Target: host.JoinPath("capacity"), Method: http.MethodPut, Status: http.StatusOK, InputLimit: 16 << 10}, nil
 		case "reserve":

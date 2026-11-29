@@ -15,12 +15,16 @@ import (
 
 const BareMetalReclaimRecoveriesMigration = "0122_bare_metal_reclaim_recoveries"
 const RedfishAccountTransferMigration = "0221_redfish_account_transfer"
+const BareMetalRecoveryIsolationMigration = "0224_bare_metal_recovery_isolation"
 
 func MigrateBareMetalReclaimRecoveries(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, BareMetalReclaimRecoveriesMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, RedfishAccountTransferMigration)
+	if err := dbschema.Apply(ctx, db, RedfishAccountTransferMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, BareMetalRecoveryIsolationMigration)
 }
 
 type BareMetalReclaimRecoveryInput struct {
@@ -94,6 +98,9 @@ func (s Store) RequestBareMetalReclaimRecovery(ctx context.Context, token string
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		if input.IsolationSHA256 == input.EvidenceSHA256 {
+			return ErrInvalid
 		}
 		if r.State != "claimed" {
 			return ErrConflict

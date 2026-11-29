@@ -90,6 +90,12 @@ func verifyArchivedReport(ctx context.Context, tx *sql.Tx, key Key, revision int
 	if err != nil {
 		return Report{}, err
 	}
+	return verifyReportArchive(ctx, tx, key, bound, entry, evidence, budget)
+}
+
+func verifyReportArchive(ctx context.Context, tx *sql.Tx, key Key, bound binding, entry reportEntry,
+	evidence *ClosePullEvidence, budget *archiveReplayBudget,
+) (Report, error) {
 	report, err := loadReport(ctx, tx, entry)
 	if err != nil {
 		return Report{}, err

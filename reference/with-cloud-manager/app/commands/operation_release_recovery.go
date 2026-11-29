@@ -134,7 +134,8 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 		result.Issues = append(result.Issues, "recovery_timeline_unverified")
 		return result
 	}
-	if !timeline.matchesLedger(verified[c.ConfirmedCase], verified[c.RecoveredCase]) {
+	confirmed, recovered := verified[c.ConfirmedCase], verified[c.RecoveredCase]
+	if !timeline.matchesLedger(confirmed, recovered) {
 		result.Issues = append(result.Issues, "recovery_operation_unverified")
 	}
 	for _, counter := range timeline.Failures.counters() {
@@ -156,15 +157,16 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 	if reconciliationMS > c.MaximumReconciliationMS {
 		result.Issues = append(result.Issues, "recovery_reconciliation_threshold_failed")
 	}
-	expected := verifiedRecoveryReceipts(archive, file, timeline, c.ExpectedEffectsSHA256)
+	representatives := map[string]releaseVerifiedOperation{timeline.ConfirmedOperation: confirmed, timeline.RecoveredOperation: recovered}
+	expected := verifiedRecoveryReceipts(archive, file, timeline, c.ExpectedEffectsSHA256, representatives)
 	if expected == nil {
 		result.Issues = append(result.Issues, "recovery_receipts_unverified")
 	}
 	if c.AdmissionCoverage != nil && expected != nil {
 		var issue string
 		acceptedAt := map[string]time.Time{
-			timeline.ConfirmedOperation: verified[c.ConfirmedCase].createdAt,
-			timeline.RecoveredOperation: verified[c.RecoveredCase].createdAt,
+			timeline.ConfirmedOperation: confirmed.operation.CreatedAt,
+			timeline.RecoveredOperation: recovered.operation.CreatedAt,
 		}
 		result.AdmissionCoverage, issue = verifyRecoveryAdmission(archive, policy, timeline, *c.AdmissionCoverage, *file.AdmissionCoverage, expected, acceptedAt)
 		if issue != "" {
@@ -200,7 +202,7 @@ func (r releaseRecoveryTimeline) matches(policy operationReleasePolicy, c releas
 func (r releaseRecoveryTimeline) matchesLedger(confirmed, recovered releaseVerifiedOperation) bool {
 	return !confirmed.dispatchedAt.IsZero() && !confirmed.dispatchedAt.After(confirmed.terminalAt) &&
 		!confirmed.terminalAt.After(r.RecoveryPointAt) &&
-		!recovered.dispatchedAt.IsZero() && !recovered.dispatchedAt.After(r.RecoveryPointAt) && !recovered.replayed &&
-		recovered.outcomeReason != "" && recovered.outcomeReason != "manual_review" &&
+		!recovered.dispatchedAt.IsZero() && !recovered.dispatchedAt.After(r.RecoveryPointAt) && !recovered.operation.DispatchReplayed &&
+		recovered.operation.OutcomeReason != "" && recovered.operation.OutcomeReason != "manual_review" &&
 		!recovered.terminalAt.Before(r.APIReadyAt) && !recovered.terminalAt.After(r.CloudReconciledAt)
 }

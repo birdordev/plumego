@@ -36,7 +36,28 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 		map[string]openapi.Schema{"action": openapi.String, "uuid": openapi.String,
 			"evidence_sha256": openapi.String, "replacement_agent": openapi.String})
 	hints["POST "+kvmHostFenceRoute] = fence
-	hints["GET "+kvmHostFenceRoute] = operation("getKVMHostFence", "200", "The host's current state and the most recent 20 fence evidence events", false)
+	history := operation("getKVMHostFence", "200", "Current host state and fence evidence ordered by descending revision. snapshot_revision fixes the history range across pages. Returns next when more records follow.", false)
+	history.Params = []openapi.Param{
+		{Name: "after", In: "query", Description: "The next returned by the previous page for this host", Schema: openapi.String},
+		{Name: "limit", In: "query", Description: "1 to 100, default 20", Schema: openapi.Integer},
+	}
+	event := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"revision": openapi.Integer, "generation": openapi.Integer, "actor": openapi.String, "action": openapi.String,
+		"evidence_sha256": openapi.String, "replacement_agent": openapi.String,
+		"occurred_at": {Type: "string", Format: "date-time"},
+	}}
+	page := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"host": {Type: "object"}, "events": {Type: "array", Items: &event},
+		"snapshot_revision": openapi.Integer, "next": openapi.String,
+	}}
+	response := history.Responses["200"]
+	response.Content = map[string]openapi.MediaType{
+		"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{"data": page}}},
+	}
+	history.Responses["200"] = response
+	history.Responses["400"] = openapi.Response{Description: "Invalid pagination parameters"}
+	history.Responses["412"] = openapi.Response{Description: "The cursor does not match this host or the history snapshot is unavailable"}
+	hints["GET "+kvmHostFenceRoute] = history
 	work := operation("listKVMHostFenceWork", "200", "VM tasks blocking host re-admission and evacuation records still awaiting on-site cleanup", false)
 	work.Params = []openapi.Param{
 		{Name: "after", In: "query", Description: "The next returned by the previous page for the current fence generation", Schema: openapi.String},

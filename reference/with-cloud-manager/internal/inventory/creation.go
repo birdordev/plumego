@@ -186,6 +186,20 @@ func RegisterCreatedAsset(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	return scope, nil
 }
 
+func RecordCreatedInstanceReadback(ctx context.Context, tx *sql.Tx, scopeID int64, vendor string, object provider.Object) error {
+	buildState := provider.InstanceBuildState(vendor)
+	if buildState == "" {
+		return nil
+	}
+	// Only backfill creation-specific status, preserving observed post-run changes and the
+	// list inventory's other fields.
+	_, err := tx.ExecContext(ctx, `UPDATE cmp_inventory_objects SET name=$4,status=$5,
+		instance_type=COALESCE(NULLIF($6,''),instance_type),observed_at=statement_timestamp(),power_observation_source='operation_readback'
+		WHERE (scope_id,external_id,status)=($1,$2,$3) AND removed_at IS NULL AND missing_generation IS NULL AND deletion_confirmed_at IS NULL`,
+		scopeID, object.ID, buildState, object.Name, object.Status, object.InstanceType)
+	return err
+}
+
 func registerProvisionedVolume(ctx context.Context, tx *sql.Tx, scope, generation int64, object provider.Object) error {
 	if len(object.Links) == 0 || len(object.Links) > 2 || object.Links[0].Kind != provider.Zone || object.Links[0].Relation != "in_zone" {
 		return identity.ErrForbidden

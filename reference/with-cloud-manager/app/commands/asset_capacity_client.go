@@ -151,6 +151,11 @@ func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tena
 		}
 	}
 	report.FinishedAt = time.Now().UTC()
+	if monitor != nil && operationEvidence != nil {
+		monitor.evidence.ThresholdMet = monitor.evidence.ThresholdMet &&
+			inventoryCapacityTimeline(monitor.evidence.Rounds, operationEvidence.From, operationEvidence.Until, report.FinishedAt)
+		report.ThresholdMet = report.ThresholdMet && monitor.evidence.ThresholdMet
+	}
 	if err := json.NewEncoder(output).Encode(report); err != nil {
 		return err
 	}

@@ -13,7 +13,7 @@ export const startupMessageKeys = Object.freeze([
 
 const startupContract = new Map(startupMessageKeys.map((key) => [key, 0]))
 
-function readCatalog(url) {
+export function readCatalog(url) {
   const path = fileURLToPath(url)
   const source = readFileSync(url, 'utf8')
   let entries

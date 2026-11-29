@@ -16,36 +16,39 @@ type LiveMigrationInput struct {
 
 type LiveMigration struct {
 	LiveMigrationInput
-	VM               string     `json:"vm_id"`
-	Placement        string     `json:"placement_id"`
-	Source           string     `json:"source_host"`
-	SourceGeneration int64      `json:"source_generation"`
-	TargetGeneration int64      `json:"target_generation"`
-	VMRevision       int64      `json:"vm_revision"`
-	Revision         int64      `json:"revision"`
-	Status           string     `json:"status"`
-	Requester        string     `json:"requester"`
-	Reviewer         string     `json:"reviewer,omitempty"`
-	RequestedAt      time.Time  `json:"requested_at"`
-	ReviewedAt       *time.Time `json:"reviewed_at,omitempty"`
-	PreparedAt       *time.Time `json:"prepared_at,omitempty"`
-	DispatchedAt     *time.Time `json:"dispatched_at,omitempty"`
-	DepartedAt       *time.Time `json:"source_departed_at,omitempty"`
-	CompletedAt      *time.Time `json:"completed_at,omitempty"`
-	AbortedAt        *time.Time `json:"aborted_at,omitempty"`
-	AbortedBy        string     `json:"aborted_by,omitempty"`
-	AbortEvidence    string     `json:"abort_evidence_sha256,omitempty"`
-	NetworkSHA256    string     `json:"network_sha256,omitempty"`
-	MAC              string     `json:"source_mac,omitempty"`
-	requesterVersion int64
-	reviewerVersion  int64
+	VM                 string     `json:"vm_id"`
+	Placement          string     `json:"placement_id"`
+	Source             string     `json:"source_host"`
+	SourceGeneration   int64      `json:"source_generation"`
+	TargetGeneration   int64      `json:"target_generation"`
+	VMRevision         int64      `json:"vm_revision"`
+	Revision           int64      `json:"revision"`
+	Status             string     `json:"status"`
+	Requester          string     `json:"requester"`
+	Reviewer           string     `json:"reviewer,omitempty"`
+	RequestedAt        time.Time  `json:"requested_at"`
+	ReviewedAt         *time.Time `json:"reviewed_at,omitempty"`
+	PreparedAt         *time.Time `json:"prepared_at,omitempty"`
+	DispatchedAt       *time.Time `json:"dispatched_at,omitempty"`
+	DepartedAt         *time.Time `json:"source_departed_at,omitempty"`
+	CompletedAt        *time.Time `json:"completed_at,omitempty"`
+	AbortedAt          *time.Time `json:"aborted_at,omitempty"`
+	AbortedBy          string     `json:"aborted_by,omitempty"`
+	AbortEvidence      string     `json:"abort_evidence_sha256,omitempty"`
+	NetworkSHA256      string     `json:"network_sha256,omitempty"`
+	MAC                string     `json:"source_mac,omitempty"`
+	PreparedSourceUUID string     `json:"prepared_source_uuid,omitempty"`
+	VerifiedSourceUUID string     `json:"verified_source_uuid,omitempty"`
+	requesterVersion   int64
+	reviewerVersion    int64
 }
 
 const liveMigrationKey = `(tenant_id,project_id,site_id,vm_id,migration_id)=($1,$2,$3,$4::uuid,$5)`
 const liveMigrationColumns = `migration_id,target_host,vm_id::text,placement_id,source_host,source_generation,target_generation,
 	vm_revision,revision,status,requester_id,COALESCE(reviewer_id,''),requested_at,reviewed_at,prepared_at,
 	dispatched_at,source_departed_at,completed_at,network_sha256,source_mac,requester_revision,COALESCE(reviewer_revision,0),
-	aborted_at,COALESCE(aborted_by,''),abort_evidence`
+	aborted_at,COALESCE(aborted_by,''),abort_evidence,COALESCE(prepared_source_uuid::text,''),
+	COALESCE(verified_source_uuid::text,'')`
 const activeLiveMigration = `status IN ('pending','approved','dispatched','source_departed')`
 
 func scanLiveMigration(row interface{ Scan(...any) error }) (LiveMigration, error) {
@@ -53,7 +56,7 @@ func scanLiveMigration(row interface{ Scan(...any) error }) (LiveMigration, erro
 	err := row.Scan(&m.ID, &m.Target, &m.VM, &m.Placement, &m.Source, &m.SourceGeneration, &m.TargetGeneration,
 		&m.VMRevision, &m.Revision, &m.Status, &m.Requester, &m.Reviewer, &m.RequestedAt, &m.ReviewedAt, &m.PreparedAt,
 		&m.DispatchedAt, &m.DepartedAt, &m.CompletedAt, &m.NetworkSHA256, &m.MAC, &m.requesterVersion, &m.reviewerVersion,
-		&m.AbortedAt, &m.AbortedBy, &m.AbortEvidence)
+		&m.AbortedAt, &m.AbortedBy, &m.AbortEvidence, &m.PreparedSourceUUID, &m.VerifiedSourceUUID)
 	return m, err
 }
 

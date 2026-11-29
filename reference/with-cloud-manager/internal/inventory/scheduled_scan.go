@@ -19,13 +19,18 @@ func (s Store) ClaimScheduled(ctx context.Context, key Key, lease time.Duration,
 	}
 	var claim Claim
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		var scopeExpiry time.Time
 		var err error
-		claim, err = claimScope(ctx, tx, key, lease, revision)
+		claim, scopeExpiry, err = claimScope(ctx, tx, key, lease, revision)
 		if err != nil {
 			return err
 		}
 		claim.schedule, claim.key = schedule, key
-		return checkScheduleLease(ctx, tx, claim)
+		scheduleExpiry, err := lockScheduleLease(ctx, tx, claim)
+		if err != nil {
+			return err
+		}
+		return requireScanLease(ctx, tx, scopeExpiry, scheduleExpiry)
 	})
 	if err != nil {
 		return Claim{}, err
@@ -33,14 +38,16 @@ func (s Store) ClaimScheduled(ctx context.Context, key Key, lease time.Duration,
 	return claim, nil
 }
 
-func checkScheduleLease(ctx context.Context, db scopeQuerier, claim Claim) error {
-	var id int64
-	err := db.QueryRowContext(ctx, `SELECT schedule_id FROM cmp_inventory_schedules
+func lockScheduleLease(ctx context.Context, db scopeQuerier, claim Claim) (time.Time, error) {
+	var expiry time.Time
+	err := db.QueryRowContext(ctx, `WITH locked AS MATERIALIZED (
+		SELECT lease_until FROM cmp_inventory_schedules
 		WHERE schedule_id=$1 AND fence=$2 AND enabled AND lease_until>clock_timestamp() AND target_id=''
-		  AND (tenant_id,account_id,region,kind)=($3,$4,$5,$6) FOR SHARE`,
-		claim.schedule.ID, claim.schedule.Fence, claim.key.Tenant, claim.key.Account, claim.key.Region, claim.key.Kind).Scan(&id)
+		  AND (tenant_id,account_id,region,kind)=($3,$4,$5,$6) FOR SHARE
+	) SELECT lease_until FROM locked WHERE lease_until>clock_timestamp()`,
+		claim.schedule.ID, claim.schedule.Fence, claim.key.Tenant, claim.key.Account, claim.key.Region, claim.key.Kind).Scan(&expiry)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrStale
+		return time.Time{}, ErrStale
 	}
-	return err
+	return expiry, err
 }

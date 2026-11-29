@@ -46,6 +46,9 @@ func (s Store) ReviewBareMetalReclaimRecovery(ctx context.Context, token string,
 		r.Recovery, err = scanReclaimRecovery(tx.QueryRowContext(ctx, `UPDATE cmp_bare_metal_reclaim_recoveries
 			SET state=$3,reviewer_id=$4,reviewed_at=statement_timestamp() WHERE (reclaim_id,recovery_id)=($1,$2)
 			RETURNING `+recoveryColumns, id, input.ID, next, actor.Principal))
+		if reclaimArtifactConflict(err) {
+			return ErrConflict
+		}
 		if err != nil {
 			return err
 		}

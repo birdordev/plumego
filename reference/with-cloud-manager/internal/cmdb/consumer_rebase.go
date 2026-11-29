@@ -104,20 +104,13 @@ func verifyRecoveryBaseline(ctx context.Context, mirror Store, key MirrorKey, sc
 		if matches {
 			return ErrConsumerRebaseUnneeded
 		}
-		receipt, err := currentMirrorReceipt(ctx, tx, key.Scope, scope)
-		if err != nil {
-			return err
-		}
-		if !next.matchesReceipt(receipt) || !next.CapturedAt.After(current.CapturedAt) {
+		if !next.CapturedAt.After(current.CapturedAt) {
 			return ErrConsumerRebaseBaseline
 		}
-		writer := NewSnapshotWriter(io.Discard, key.Scope)
-		if err := writeMirrorBaseline(ctx, tx, key, scope, receipt, writer); err != nil {
-			return err
-		}
-		if writer.summary() != summary {
+		matches, err = matchesLiveBaseline(ctx, tx, key, scope, next, summary)
+		if err == nil && !matches {
 			return ErrConsumerRebaseBaseline
 		}
-		return nil
+		return err
 	})
 }

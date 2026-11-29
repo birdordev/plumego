@@ -124,7 +124,7 @@ func TestAcceptancePostgresInventory(t *testing.T) {
 	if _, err := store.Claim(ctx, key, time.Minute); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("live lease accepted twice: %v", err)
 	}
-	for _, kind := range []provider.FailureKind{provider.Unauthorized, provider.Throttled} {
+	for _, kind := range []provider.FailureKind{provider.Throttled, provider.Transient} {
 		if _, _, err := store.ScanPage(ctx, first, fail(kind)); !provider.IsFailure(err, kind) {
 			t.Fatalf("expected %s, got %v", kind, err)
 		}
@@ -214,10 +214,38 @@ func TestAcceptancePostgresInventory(t *testing.T) {
 	if rotated.cursor != "" || rotated.generation <= running.generation {
 		t.Fatalf("fresh start after rotation: %+v", rotated)
 	}
+	var successor Claim
+	_, _, err = store.ScanPage(ctx, rotated, fakeDiscovery(func(context.Context, provider.Scope, string) (provider.Page, error) {
+		if err := store.Yield(ctx, rotated); err != nil {
+			t.Fatal(err)
+		}
+		successor = claim()
+		return provider.Page{}, &provider.Failure{Kind: provider.Unauthorized, RemoteAuthorizationDenied: true}
+	}))
+	if !errors.Is(err, ErrStale) || !provider.IsFailure(err, provider.Unauthorized) {
+		t.Fatalf("late denial did not respect the new lease: %v", err)
+	}
+	if _, err := store.scope(ctx, successor); err != nil {
+		t.Fatalf("late denial invalidated the successor: %v", err)
+	}
 	run(`UPDATE cmp_cloud_accounts SET mode='suspended';
 		UPDATE cmp_cloud_accounts SET mode='read_only';`)
-	if _, _, err := store.ScanPage(ctx, rotated, page("", "old")); !errors.Is(err, ErrStale) {
+	if _, _, err := store.ScanPage(ctx, successor, page("", "old")); !errors.Is(err, ErrStale) {
 		t.Fatalf("pre-suspension claim reused after reactivation: %v", err)
+	}
+	denied := step(claim(), page("authorization", "fresh"), false)
+	request, cancel := context.WithCancel(ctx)
+	defer cancel()
+	_, _, err = store.ScanPage(request, denied, fakeDiscovery(func(context.Context, provider.Scope, string) (provider.Page, error) {
+		cancel()
+		return provider.Page{}, &provider.Failure{Kind: provider.Unauthorized, RemoteAuthorizationDenied: true}
+	}))
+	if !provider.IsFailure(err, provider.Unauthorized) || errors.Is(err, context.Canceled) {
+		t.Fatalf("request cancellation prevented checkpoint invalidation: %v", err)
+	}
+	recovered := claim()
+	if recovered.cursor != "" || recovered.generation <= denied.generation {
+		t.Fatalf("canceled request left a reusable checkpoint: %+v", recovered)
 	}
 	checkCounts(3, 0, 1)
 }

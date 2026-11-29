@@ -24,6 +24,8 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   verify-latency < acceptance.json
   measure-admission < workload.json
   verify-release --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
+  verify-live-migration --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
+  verify-host-fence-evidence SITE HOST --host-uuid UUID --fence-revision REV --rejoin-revision REV --artifacts DIRECTORY --isolation FILE --rejoin FILE [--api-revision COMMIT]
   get OPERATION
   events OPERATION [--after SEQUENCE] [--limit LIMIT]
   watch OPERATION [--after SEQUENCE] [--timeout DURATION]
@@ -104,6 +106,12 @@ func RunOperationsClient(ctx context.Context, args []string, address, token stri
 	}
 	if len(args) != 0 && args[0] == "verify-release" {
 		return runOperationReleaseGate(ctx, base, args[1:], token, input, output, transport)
+	}
+	if len(args) != 0 && args[0] == "verify-live-migration" {
+		return runLiveMigrationVerification(ctx, base, args[1:], token, input, output, transport)
+	}
+	if len(args) != 0 && args[0] == "verify-host-fence-evidence" {
+		return runHostFenceEvidenceCheck(ctx, base, args[1:], token, output, transport)
 	}
 	if len(args) != 0 && args[0] == "verify-reclaim-evidence" {
 		return runReclaimEvidenceCheck(ctx, base, args[1:], token, output, transport)

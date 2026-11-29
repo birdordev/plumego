@@ -24,6 +24,8 @@
   "ui.select_the_host_for_the_same_site_the_network_and_the_shared_stor": "选择同站点、同网络和共享存储池的宿主机。",
   "ui.source_has_left": "源端已离开",
   "ui.source_leave_time": "源端离开时间",
+  "ui.migration_prepared_source_uuid": "准备时核验的源宿主机 UUID",
+  "ui.migration_verified_source_uuid": "接管前复核的源宿主机 UUID",
   "ui.target_reporting_lead_time": "目标报告准备时间",
   "ui.termination_of_evidence_sha_256": "终止证据 SHA-256",
   "ui.terminator": "终止人",

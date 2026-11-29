@@ -68,10 +68,11 @@ API 可通过 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL` 启用操作受理�
 ## 资产盘点与恢复
 
 - 账号的远端身份一经校验即固定。凭据引用和账号模式变化会提高代次。项目成员撤销或角色变化也提高代次。
-- 盘点按租户、账号、地域和种类领取。空地域用于全局种类，具体映射由后续适配器提供。相同范围只允许一份有效租约。租约到期后保留游标并生成新代次，过期游标或凭据代次变化会重新扫描。
-- 每页事务同时保存资产和检查点。重复对象按外部 ID 合并，停滞和循环游标被拒绝。扫描有可核对的分页上限。
+- 盘点按租户、账号、地域和种类领取。空地域用于全局种类，具体映射由后续适配器提供。相同范围只允许一份有效租约。同凭据下接管到期租约会保留扫描代次和游标，并更新领取版本。游标过期或凭据代次变化会重新扫描。
+- 每页事务同时保存资产和检查点。取得行锁后和提交前都使用数据库时钟核对扫描租约，定时盘点还会核对计划租约。等待锁期间到期时整页回滚，保留最近成功提交的资产、游标和完整扫描时间。重复对象按外部 ID 合并，停滞和循环游标被拒绝。扫描有可核对的分页上限。
+- 游标失效时结束当前扫描代次，恢复后从首页重扫。腾讯云、阿里云和华为云的明确授权拒绝也走这条恢复路径。限流、临时故障和归属核验失败保留已提交检查点。旧租约收到的错误无法作废接管后的检查点。
 - 变更 Worker 确认新资源时，与资产登记及终态事件一同使目标作用域的旧扫描失效。若已有扫描在读，迟到页会被拒绝，下一次领取从第一页开始。确认事务回滚时保留原扫描租约和检查点。
-- 完整扫描只产生缺失候选。点查明确确认缺失且候选和账号代次仍有效时，才保留本地移除记录。授权和限流失败保留既有资产。云适配器负责将权威缺失与暂时不可见区分。
+- 完整扫描只产生缺失候选。点查回写在锁定盘点范围后锁住资产行，重新核对候选状态和账号代次。另一笔确认已恢复或移除该资产时，迟到回包会被判为过期。授权和限流失败保留既有资产。云适配器负责将权威缺失与暂时不可见区分。
 - 操作应用使用安装角色迁移。运行角色在完成权限定义后由各进程单独装配。产品以独立模块依赖 PostgreSQL 驱动。
 
 首发合同见 [范围](scope.md)、[能力矩阵](capabilities.yaml)、[提交边界](state-transitions.md) 和 [验收](acceptance.md)。
@@ -109,6 +110,8 @@ cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state rea
 
 发布策略可启用 `capacity`，将两份负载清单和两份报告纳入签名证据。`operations verify-release` 检查同一部署及窗口，并用实时账本的操作 ID 集合摘要逐组对账。启用 `require_worker_revision` 时，一并查询整组操作的 Worker 版本证据。资产负载清单包含 `inventory.repeat_since` 时，发布核验也重新检查每个批准范围的两轮盘点计数。启用 `capacity.inventory_dispatch` 后，从签名绑定的控制器日志重算同一窗口内批准租户和厂商的领取次数及等待 p95。[混合容量证据随操作发布核验](acceptance.md#混合容量证据随操作发布核验)
 
+混合负载采集和签名发布核验都检查数据库的观测时间。每个厂商须有负载前和负载结束后的快照，且至少有一轮采样的所有厂商快照都落在负载窗口内。
+
 目标环境可使用只读的 `inventory-sample` 收集发布证据。`--expected-scopes` 填该项目和厂商筛选下已批准的作用域数。
 
 ```sh
@@ -135,9 +138,9 @@ cloud-manager governance inventory-sample lab compute --provider tencent-cvm --s
 
 API 的 `scope_fingerprint=true` 返回同一数据库快照内完整可见范围的 `scope-v1:` 指纹。该值随范围成员变化，与明细分页、排序、新鲜度及调度状态无关。清单模式的样本同时记录预期和实际指纹。
 
-验收两轮全量盘点时，给清单模式增加 `--repeat-since`，传入验收起点的 RFC 3339 时间。API 对应参数为 `repeat_since`，须与 `scope_fingerprint=true` 一起使用，时间最多精确到微秒。每个样本的 `repeat_summary` 分别统计在当前凭据版本下完成两轮、一轮和零轮的范围。只有成功提交末页的完整扫描计入。最后一个样本必须覆盖清单中每个范围的两轮完成，同时所有样本仍须通过原有新鲜度门槛。结尾记录增加 `repeat_threshold_met`。
+验收两轮全量盘点时，给清单模式增加 `--repeat-since`，传入验收起点的 RFC 3339 时间。API 对应参数为 `repeat_since`，须与 `scope_fingerprint=true` 一起使用，时间最多精确到微秒。每个样本的 `repeat_summary` 分别统计在当前凭据版本下完成两轮、一轮和零轮的范围。计入的扫描须在验收起点或之后启动，并在观测快照前成功提交末页。最后一个样本必须覆盖清单中每个范围的两轮完成，同时所有样本仍须通过原有新鲜度门槛。结尾记录增加 `repeat_threshold_met`。
 
-升级时先运行 `cloud-manager migrate` 应用当前版本的迁移。盘点完成记录依赖 `0134_inventory_completion`，调度报告依赖 `0137_inventory_account_dispatch`。早期完成记录缺少凭据版本，升级后从应用新逻辑后的首次完整扫描开始统计。95% 目标须在真实厂商环境运行并采样。
+升级时先运行 `cloud-manager migrate` 应用当前版本的迁移。盘点完成记录依赖 `0134_inventory_completion`，调度报告依赖 `0137_inventory_account_dispatch`。窗口内两轮盘点依赖 `0223_inventory_repeat_window`，采样和发布核验要求 `window_basis` 为 `scan_started_and_completed`。缺少起始时间的历史扫描仍可为普通新鲜度提供基线。95% 目标须在真实厂商环境运行并采样。
 
 ## OpenStack 只读盘点
 
@@ -306,6 +309,8 @@ cloud-manager operations verify-reclaim-evidence TENANT PROJECT RECLAIM --system
 应用迁移 `0122_bare_metal_reclaim_recoveries`。若站点服务领取后失联，管理员须先使原服务授权代次失效，并取得现场证据，确认旧服务已隔离且对应物理设备已清理。管理员随后通过 `POST /{reclaim}/recovery` 登记 `recovery_id`、`system_id`、`isolation_sha256` 和 `evidence_sha256`。恢复 ID 由调用方生成。同一申请人以相同 ID 和正文重试会返回原记录。拒绝后可用新 ID 提交新证据。
 
 在申请后启动并完成一轮显示关机的站点盘点。独立审批人核对原始证据，通过 `POST /{reclaim}/recovery/approval` 提交该申请的 `recovery_id` 与 `decision`。批准时平台复核当前账号和申请人代次、原清理授权及关机盘点，并记录审批与证据摘要。查询回收时可读到最新恢复申请。恢复过程保持设备操作限制，经过验证的凭证由原归属转移流程消费。
+
+迁移 `0224_bare_metal_recovery_isolation` 将既有已批准恢复的隔离摘要加入原清理证据登记表。新恢复申请须提交不同的隔离和清理摘要。批准时，两份摘要均在同一事务内登记。同一租户使用已登记的摘要作为任一类证据时，回报或批准返回 409。拒绝和事务回滚均不占用摘要，原审批人的幂等重试仍返回原回执。部署时先迁移，再更新 API 副本。
 
 ```bash
 cloud-manager operations recover-reclaim TENANT PROJECT RECLAIM < recovery.json
@@ -677,7 +682,7 @@ cloud-manager scan-huawei tenant-id account-id cn-north-4 cache-instance
 
 控制台可筛选“托管缓存”。项目资产、差异、拓扑与导出接口使用 `kind=cache-instance`。库存的 `cache_instance` 保存产品、引擎、已知版本和以 MiB 表示的容量，拓扑显示项目可见的已纳管 VPC。列表和历史可按产品、引擎或版本搜索，CSV 追加 `product`、`engine`、`engine_version` 和 `capacity_mib`。连接地址、登录账号和连接配置不进入库存。
 
-厂商限流或请求失败后，扫描可以从已提交的检查点续跑。完整盘点后可在扫描命令末尾追加实例 ID，复核待确认缺失的资产。精确点查找到原实例时恢复观测状态。仅在确认服务身份具备同地域账号的完整查询权限，或华为云 IAM 项目内无企业项目裁剪的完整查询权限后，才在私有厂商配置中设置 `"cache_list_scope_wide": true`。此时同作用域的精确空页可移除库存记录。HTTP 404、授权失败和未启用完整权限声明的空页会保留待确认状态。
+厂商限流或临时失败后，扫描可以从已提交的检查点续跑。厂商确认未授权或游标失效时，下一次扫描从首页开始。完整盘点后可在扫描命令末尾追加实例 ID，复核待确认缺失的资产。精确点查找到原实例时恢复观测状态。仅在确认服务身份具备同地域账号的完整查询权限，或华为云 IAM 项目内无企业项目裁剪的完整查询权限后，才在私有厂商配置中设置 `"cache_list_scope_wide": true`。此时同作用域的精确空页可移除库存记录。HTTP 404、授权失败和未启用完整权限声明的空页会保留待确认状态。
 
 ```bash
 cloud-manager scan-alibaba tenant-id account-id cn-hangzhou cache-instance r-example
@@ -819,9 +824,9 @@ VALUES ('tenant-id', 'account-id', 'ap-guangzhou', 'kubernetes-workload-watch', 
 
 每个订阅控制器并行处理最多 4 个集群，每个集群最多保持 8 个集合连接。每次订阅请求向 API Server 请求 5 秒窗口，单轮上限为 3 分钟，租约为 4 分钟。成功后间隔 1 秒继续领取，`interval_seconds` 参与现有新鲜度告警阈值。失联、限流和连续失败使用各自计划的退避，普通盘点由独立进程领取。
 
-首次订阅逐集合读取完整列表，然后从各自的 `resourceVersion` 续订。支持 `ADDED`、`MODIFIED`、`DELETED` 和 `BOOKMARK`。连接截断或未压缩的 HTTP 流重置时，以最后一条完整且已校验的事件为界处理。首条事件前重置会保留旧检查点，并按失败退避。遇到无效事件或超出读取额度时丢弃本轮结果。遇到 HTTP 410 或流内过期事件时，丢弃该集合本轮增量，重读该集合并从新版本订阅。各集合及身份复核均通过后才提交。[Kubernetes 订阅语义](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)
+首次订阅逐集合读取完整列表，然后从各自的 `resourceVersion` 续订。支持 `ADDED`、`MODIFIED`、`DELETED` 和 `BOOKMARK`。未压缩的 HTTP 流截断或重置时，以最后一条完整且已校验的事件为界处理。首条事件前重置会保留旧检查点，并按失败退避。gzip 响应即使达到单轮事件上限，也会在读取额度内核对压缩流尾部。压缩流截断、校验失败、无效事件或超出读取额度时丢弃本轮结果。遇到 HTTP 410 或流内过期事件时，丢弃该集合本轮增量，重读该集合并从新版本订阅。各集合及身份复核均通过后才提交。[Kubernetes 订阅语义](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)
 
-订阅检查点、公开快照和计划完成状态在同一事务中写入。提交时核对父集群、凭据版本、租约和读取时的快照基线。只有书签或游标变化时，保留公开快照标识和内容的 `observed_at`，避免在翻页中途无故换代。手动全量刷新会生成新快照，下一轮订阅重新建立检查点。持续订阅按端点、信任根、集群锚点和白名单识别检查点，同一采集身份的 Token 更新可继续使用原版本。
+订阅检查点、公开快照和计划完成状态在同一事务中写入。提交时核对父集群、凭据版本和读取时的快照基线，并在锁定计划后和提交前用数据库时钟复查租约。等待计划锁或工作负载锁期间到期时，整批回滚，接管控制器从最后提交的书签继续订阅。只有书签或游标变化时，保留公开快照标识和内容的 `observed_at`，避免在翻页中途无故换代。手动全量刷新会生成新快照，下一轮订阅重新建立检查点。持续订阅按端点、信任根、集群锚点和白名单识别检查点，同一采集身份的 Token 更新可继续使用原版本。
 
 ##### 调整工作负载副本
 
@@ -1933,7 +1938,7 @@ go run ./cmd/cloud-manager operations latency tenant-id project-id \
 
 `cloud-manager operations verify-release TENANT PROJECT --policy FILE --artifacts DIR --signature FILE < evidence.json` 核对批准范围、独立签名、原始归档摘要及项目操作账本。签名证据包含每项的厂商 API 版本、负载档案、结果和回退记录。策略启用 `require_api_revision` 后，CLI 对每次账本读取检查 API 构建版本。再启用 `require_worker_revision` 可核对首次派发及 AWS 创建重放的 Worker 构建提交。报告按批准用例输出，全部通过时返回零。[目标环境操作发布证据](acceptance.md#目标环境操作发布证据)
 
-发布策略启用 `recovery` 后，同一命令分别检查恢复点滞后、API 恢复和云端对账耗时，并将旧主隔离至解冻的时间线与在线操作事件以及独立预期回执清单核对。任何超限、缺失或错序都会导致恢复验收失败。[高可用与恢复证据](acceptance.md#高可用与恢复证据随操作发布核验)
+发布策略启用 `recovery` 后，同一命令分别检查恢复点滞后、API 恢复和云端对账耗时，并将旧主隔离至解冻的时间线与在线操作事件以及独立预期回执清单核对。两条代表操作的回执还须匹配在线动作、资源和事件时间。任何超限、缺失或错序都会导致恢复验收失败。[高可用与恢复证据](acceptance.md#高可用与恢复证据随操作发布核验)
 
 ### CLI 变更与审批
 
@@ -1995,11 +2000,15 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 
 语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理站点标题、品牌名称、语言名称和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈，共用文案放在 `common.json`。组件通过 `translate(key, value)` 读取文案，翻译中的 `{{0}}` 对应首个插值参数。日期、数字、百分比和界面列表通过 [src/shared/display](app/handlers/console/web/src/shared/display) 使用当前语言的 `Intl` 格式。
 
-在前端目录运行 `npm run locale:init -- fr` 可按默认语言的目录结构生成 `messages/fr/`，然后在生成的 JSON 中填写翻译。生成命令先校验默认词库，再保留所有消息键、将译文留空，并拒绝覆盖已有语言。目录名使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。脚手架、词库检查和 Vite 共用同一套词库校验。Vite 根据词库生成启动页、语言下拉框和按语言懒加载的词库。
+在前端目录运行 `npm run locale:init -- fr`，可按默认语言的目录结构在 `src/shared/i18n/drafts/fr/` 生成待翻译的 JSON。草稿可随翻译进度提交，正式构建只加载 `messages/` 下的已发布语言。目录名使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。
 
-新增语言只需提交对应语言目录的 JSON。带动态值的句子、提示和无障碍标签统一在词库里声明，通过插值传入名称、状态、数量等值。操作或状态使用业务字段决定，并选择对应的消息键。显示数量先经过 `formatNumber`，标识和版本值保留原样。
+语言默认从左到右书写。添加阿拉伯语等从右到左书写的语言时，在对应草稿目录创建 `locale.json`，内容为 `{"direction":"rtl"}`。发布时会一同校验并转移此文件。页面、语言选项和无脚本提示都使用词库声明的方向。变更已发布语言的 `locale.json` 后，请重启正在运行的 Vite 开发服务器。
 
-在前端目录运行 `npm run check:locales` 校验全部词库，并核对源码中的翻译键、插值及 JSX 文案。`npm run build` 也会执行该检查。空译文、缺失的业务文件、重复键或插值不一致会报错。翻译可调整 `{{0}}`、`{{1}}` 等插值的顺序或重复引用，须保留每个参数的编号。运行 `npm run check:locales -- --list` 可查看业务消息键及插值参数数量。默认语言排在首位，其余按语言标签排序。控制台依次尝试 URL 的 `lang` 参数、已保存的选择和浏览器语言，最后使用默认语言。匹配尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。修改现有 JSON 后，刷新页面会重新校验。新增、删除或重命名语言目录或业务词库文件后，重启正在运行的 Vite 开发服务器。
+默认词库新增文案后，运行 `npm run locale:sync -- fr` 可补齐草稿缺少的文件和消息键。新增键的值留空，已有译文保留。发布前根据校验提示清理过期键并调整占位符。
+
+填完译文后运行 `npm run locale:publish -- fr`。发布命令使用与 Vite 相同的规则校验所有已发布词库和待发布草稿，通过后将整个草稿目录移到 `messages/fr/`。Vite 会自动登记该语言，并生成语言选项和按需加载的词库。新增语言只需提交对应语言目录的 JSON。带动态值的句子、提示和无障碍标签统一在词库里声明，通过插值传入名称、状态、数量等值。操作或状态使用业务字段决定，并选择对应的消息键。显示数量先经过 `formatNumber`，标识和版本值保留原样。
+
+在前端目录运行 `npm run check:locales` 校验已发布词库，并核对源码中的翻译键、插值及 JSX 文案。`npm run build` 也会执行该检查。空译文、缺失的业务文件、重复键或插值不一致会报错。翻译可调整 `{{0}}`、`{{1}}` 等插值的顺序或重复引用，须保留每个参数的编号。运行 `npm run check:locales -- --list` 可查看业务消息键及插值参数数量。默认语言排在首位，其余按语言标签排序。控制台依次尝试 URL 的 `lang` 参数、已保存的选择和浏览器语言，最后使用默认语言。匹配尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。修改现有 JSON 后，刷新页面会重新校验。发布语言或变更已发布的语言目录及词库文件名后，重启正在运行的 Vite 开发服务器。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -2121,7 +2130,7 @@ cloud-manager billing-verify-close approved-close.json > close-evidence.json
 
 命令使用 `CLOUD_MANAGER_DATABASE_URL`，只读重放该版本的原始分卷并核对明细和汇总。该版本须仍为当前版本，厂商和归档摘要须与批准值一致。账单金额必填，摊销金额可按币种选填。指定摊销金额时，缺失摊销与金额不同都会失败。多出或缺少币种也会失败。按原币种比较十进制金额，保留退款负号和最多 12 位小数。报告保留控制值、观测值、批准文件 SHA-256 和差异，只有全部通过时才以零退出。账单追加新版本后需重新批准并核验。
 
-从对象存储拉取且使用完成清单的账单可附带可选的 `pull_evidence`。`observation_sha256` 取已批准批次的拉取观察摘要，`completion_sha256` 取审核过的 `SHA256SUMS` 原件字节摘要。两个值均由 64 个小写十六进制字符组成。核验确认该批次属于同一账号、账期、来源和已批准版本，重放清单及全部对象，并将展开结果与账本原始分卷逐一比对。通过这部分核验时，报告返回 `verified_pull_evidence`。手工导入和历史无清单账单可省略该字段。
+从对象存储拉取且使用完成清单的账单可附带可选的 `pull_evidence`。`observation_sha256` 取已批准批次的拉取观察摘要，`completion_sha256` 取审核过的 `SHA256SUMS` 原件字节摘要。两个值均由 64 个小写十六进制字符组成。核验确认该批次属于同一账号、账期、来源和已批准版本，重放清单及全部对象，并按内容 SHA-256 和字节数将展开结果与账本原始分卷一一匹配。分卷的读取顺序可以不同，替换、遗漏或重复分卷会使核验失败。通过这部分核验时，报告返回 `verified_pull_evidence`。手工导入和历史无清单账单可省略该字段。
 
 项目月结使用 `billing-verify-project-close`。批准文件的顶层保留 `version`、`tenant`、`project`、`period` 和 `source`，将单账号清单的 `account`、`provider`、`revision`、`report_sha256`、可选的 `pull_evidence` 和 `totals` 放入 `accounts` 数组，每账号一项。命令按费用汇总的口径核对同一项目内已校验、当前可读的腾讯云、阿里云和华为云归属账号。在一个 PostgreSQL 只读快照内核对账号覆盖、所选来源的当前版本并逐一重放。报告记录快照时间、各账号当前版本和差异。漏报、多报、缺少该来源的账单、版本变化或任一对账失败都会返回非零状态。支持最多 64 个归属账号。
 
@@ -2266,7 +2275,7 @@ cloud-manager billing-allocation-replay tenant finance cloud-account 2026-11 nat
 
 按匹配规则和原币种先汇总，再按权重分摊。金额保留 12 位小数。余数按比例余量从大到小分配，余量相同时按成本中心名排序。退款保留负号，各币种合计与原账单一致。某成本中心涉及的记录缺少摊销成本或目录价时，对应总额显示为未提供。目录价可用时同时显示目录价减账单金额。参与行数可在多个成本中心重复出现，账单总行数单独显示。
 
-收据保存账单 SHA-256、规则 SHA-256 和算法版本。重放使用归档明细与规则核对所有成本中心和金额，并把保存的规则随复核结果输出给本地运维。可用 `billing-replay` 独立核对厂商原件和账本投影。
+收据保存账单 SHA-256、规则 SHA-256 和算法版本。分摊重放在同一个只读快照内校验指定账单版本的厂商原件、账本明细和汇总，再按归档规则重算各成本中心的原币种金额。任一校验失败时停止并返回错误。历史账单更正后，仍可指定原账单和原分摊版本进行复核。成功时随结果返回归档规则。只需核对账单时可用 `billing-replay`。
 
 ### 月度云预算
 
@@ -2446,7 +2455,7 @@ cloud-manager cmdb-verify-export TENANT PROJECT baseline.ndjson
 
 #### PostgreSQL 消费端
 
-将 `CLOUD_MANAGER_CMDB_CONSUMER_DATABASE_URL` 指向独立消费库。从受信的镜像库导出全量基线，再加载到消费库。恢复命令在写入前校验来源 URL、租户、项目、资产坐标、记录数和文件摘要。镜像的来源标识继续使用 `CLOUD_MANAGER_API_URL`。
+将 `CLOUD_MANAGER_CMDB_CONSUMER_DATABASE_URL` 指向独立消费库。从受信的镜像库导出全量基线，再加载到消费库。恢复命令在写入前校验来源 URL、租户、项目、资产坐标、记录数和文件摘要。镜像的来源标识继续使用 `CLOUD_MANAGER_API_URL`。首次加载可信基线可在离线环境执行。
 
 ```sh
 cloud-manager cmdb-consumer-migrate
@@ -2460,7 +2469,9 @@ cloud-manager cmdb-consume TENANT PROJECT
 
 应用前核对镜像中的前一代次摘要、捕获时间和资产数。镜像在发布事务中按变更序号生成 SHA-256 摘要，覆盖变更动作、资产坐标和 JSON 投影。消费端读完所有页后核对摘要和条数，再核对实际新增更新数、移除数及应用后的总资产数。核对失败时保留消费库原数据和检查点。
 
-升级时先在镜像库运行 `cmdb-migrate`，再启用新版发布与消费命令。增量批次已过期、未记录或由旧版发布且缺少变更摘要时，消费命令按断档处理。重新从当前镜像导出最新基线并执行 `cmdb-consumer-restore` 后，可继续消费后续带摘要的发布。同代次且资产一致的恢复会沿用已有检查点。更旧的基线或同代次的不同来源摘要会被拒绝。
+升级时先在镜像库运行 `cmdb-migrate`，再启用新版发布与消费命令。增量批次已过期、未记录或由旧版发布且缺少变更摘要时，消费命令按断档处理。重新从当前镜像导出最新基线并执行 `cmdb-consumer-restore` 后，可继续消费后续带摘要的发布。
+
+已有检查点的恢复要求通过 `CLOUD_MANAGER_CMDB_DATABASE_URL` 连接当前镜像。恢复在同一个只读快照中核对检查点对应的历史回执、最新回执及完整资产摘要。镜像角色需对 `cmp_cmdb_mirrors`、`cmp_cmdb_reconciliations` 和 `cmp_cmdb_assets` 有读取权限。同代次且资产一致的恢复会沿用已有检查点。旧镜像继续发布后产生的基线，即使代次更高、捕获时间更新，也会在历史或资产校验时被拒绝。
 
 业务读取方可按 `source_url`、`tenant_id` 和 `project_id` 查询 `cmp_cmdb_consumer_assets` 的 JSONB 资产投影。从 `cmp_cmdb_consumer_checkpoints` 同时读取检查点时，使用同一个 `REPEATABLE READ` 只读事务。消费命令和基线恢复使用消费库写权限，业务读取方使用对应作用域的只读权限。
 
@@ -2755,7 +2766,7 @@ cloud-manager operation-recovery thaw 1 incident-2026/recovered-writer incident-
 
 KVM 站点代理、事件发布器和独立直连云端的维护命令使用各自入口，恢复期间须分别隔离。演练步骤见 [PostgreSQL 时间点恢复演练](acceptance.md#postgresql-时间点恢复演练)。
 
-Worker 发送前核对账号写权限、请求人的当前成员代次及实例归属版本，并提交 `applying`。启动、停止、重启和删除各发一次。厂商超时或领取到已进入 `applying` 的任务时，继续只读观测。启动或停止以目标状态确认为准。重启需要独立完成证据。Nova 支持操作详情和 2.51 微版本时，Worker 按厂商请求 ID 轮询完成事件。AWS 重启和缺失可信证据的 Nova 重启进入 `needs_review`。观测耗尽或原授权失效时进入待复核。旧租约无法提交结果。
+Worker 发送前核对账号写权限、请求人的当前成员代次及实例归属版本，并提交 `applying`。启动、停止、重启和删除各发一次。厂商超时或领取到已进入 `applying` 的任务时，继续只读观测。启动或停止以目标状态确认为准。重启需要独立完成证据。Nova 支持操作详情和 2.51 微版本时，Worker 按厂商请求 ID 轮询完成事件。AWS 重启和缺失可信证据的 Nova 重启进入 `needs_review`。观测耗尽或原授权失效时进入待复核。Worker 在取得任务行锁后和事务提交前使用数据库时钟复查租约。等待任务行锁或操作行锁期间租约到期时，本次账本和回执写入会回滚，由新 Worker 接续。
 
 AWS 和 OpenStack 的 Worker 确认开关机目标状态后，会在同一事务发布资产状态、操作结果和终态事件，并使同作用域的旧盘点领取失效。
 
@@ -3110,6 +3121,8 @@ Worker 点查子网所属项目、VPC、Neutron 网络和 IPv4 子网，再复�
 
 收到任务回执时，先核对原任务 ID、创建任务类型和目标实例。响应丢失时，在原 IAM 项目按关联标签查找唯一结果。两条路径均点查运行中的实例和标签，核对镜像、机型、计费方式和安全组，并核对实际网卡的 Neutron 网络及 IPv4 子网。Worker 按同一创建意图只发一次写请求。证据不符时保留配额并进入人工复核。[华为云 ShowJob](https://support.huaweicloud.com/api-ecs/ecs_02_0901.html) · [华为云 ListServersDetails](https://support.huaweicloud.com/api-ecs/zh-cn_topic_0094148850.html) · [华为云 ListServerInterfaces](https://support.huaweicloud.com/api-ecs/ecs_02_0505.html)
 
+腾讯云、阿里云、华为云和 OpenStack 的创建点查确认实例运行后，如果库存仍记录该厂商的创建中状态，会在同一事务写入已核实的名称、运行状态和机型，并保存操作终态及发件箱。已经观测到的停止等其他生命周期状态保留。此前开始的盘点无法在创建确认后提交旧页。
+
 ### 恢复创建观测
 
 AWS、OpenStack、腾讯云、阿里云和华为云的独立审批人均可向 `{Location}/retry-observation` 提交 `{"evidence_ref":"case/123"}`，对原请求继续只读核实。续查使用同一云账号的当前凭据及审批授权，因此可以在凭据轮换或原申请人离开后继续。Worker 会再次检查该审批人和凭据的代次。相同审批人和证据引用可重放同一次决定。确认没有创建实例后可经 `/resolution` 记录失败并释放额度。
@@ -3286,7 +3299,9 @@ cloud-manager kvm release TENANT PROJECT SITE PLACEMENT
 
 应用迁移 `0123_kvm_host_fence`，升级处理 KVM 请求的 API 副本及宿主机代理。宿主机疑似失联或已有命令结果未知时，管理员向宿主机路径下的 `/fence` 提交 `action=request` 和物理宿主机 UUID。所有隔离变更需要当前宿主机版本 `If-Match`。申请会进入 `pending`，推进代理代次、清空容量样本并阻止放置、代理上报、DHCP 配置和 VM 派发。现有预留和未决 VM 状态继续保留。
 
-站点人员通过带外手段隔离原宿主机，保存可核验的证据原件。已经发到宿主机的命令仍可能完成。独立审批人核对物理身份和现场证据后提交 `action=confirm`、`uuid` 与 `evidence_sha256`，将状态推进为 `fenced`，供后续故障处置核对。项目成员可从 `GET /fence` 查询当前状态及最近 20 条事件。
+站点人员通过带外手段隔离原宿主机，保存可核验的证据原件。已经发到宿主机的命令仍可能完成。独立审批人核对物理身份和现场证据后提交 `action=confirm`、`uuid` 与 `evidence_sha256`，将状态推进为 `fenced`，供后续故障处置核对。
+
+项目成员可从 `GET /fence` 查询当前宿主机状态和隔离历史。事件按宿主机版本降序排列，`limit` 默认为 20，范围为 1–100。将上一页的 `next` 作为 `after` 继续读取，直到响应不再返回 `next`。历史上界由首页的 `snapshot_revision` 固定，后续页的 `host` 仍反映当前状态。其他宿主机的游标返回 412，每一页都重新校验项目访问权限。控制台的“隔离历史”支持上一页和下一页，刷新工作台可读取最新事件。启用翻页前先升级全部 KVM API 副本。
 
 项目成员可用 `GET /fence/work` 查看阻塞重新接入的虚拟机。清单包含宿主机 UUID、版本和隔离代次，以及各任务的 ID、版本、状态和适用的待审批恢复 ID。按虚拟机 ID 分页，`limit` 默认 50 条、最多 100 条。用 `next` 续读同一宿主机的当前代次，游标所属宿主机或代次不符时返回 412。分页读取实时状态，任务处理完毕后从首页复查。对仍在 `awaiting_approval` 或 `queued` 的创建任务，独立审批人可沿用原虚拟机审批入口拒绝并释放预留。
 
@@ -3311,11 +3326,14 @@ cloud-manager kvm release TENANT PROJECT SITE PLACEMENT
 ```bash
 cloud-manager kvm change-host-fence TENANT PROJECT SITE HOST REVISION < fence.json
 cloud-manager kvm get-host-fence TENANT PROJECT SITE HOST
+cloud-manager kvm get-host-fence TENANT PROJECT SITE HOST NEXT_CURSOR
 cloud-manager kvm list-host-fence-work TENANT PROJECT SITE HOST
 cloud-manager kvm get-vm-recovery TENANT PROJECT SITE VM
 cloud-manager kvm request-vm-recovery TENANT PROJECT SITE VM REVISION < recovery.json
 cloud-manager kvm review-vm-recovery TENANT PROJECT SITE VM REVISION < review.json
 ```
+
+站点验收可归档隔离原始记录和重新接入检查记录，并使用项目只读凭据校验它们与同一隔离代次的确认及独立批准记录。命令按宿主机 UUID 和事件版本定位历史并重新计算文件摘要。见 [KVM 隔离和重新接入证据核验](acceptance.md#kvm-隔离和重新接入证据核验)。
 
 ### 自有 KVM NFSv4 共享存储
 
@@ -3545,12 +3563,16 @@ cloud-manager kvm get-vm TENANT PROJECT SITE VM
 
 应用 `0132_kvm_live_migrations`，升级 KVM API 和两端宿主机代理。首条路径适用于同站点、同一已验证 NFSv4 池、同名 libvirt 池及同一个外部二层网络上的运行中 VM。两台宿主机的 libvirt 网络须是已激活且持久的外部 Linux 网桥，使用 `forward mode="bridge"`、同一网络 UUID、网桥名和端口隔离策略。省略 `port` 与 `<port isolated="no"/>` 等价。Open vSwitch、直连物理网卡、VLAN 和端口组会被拒绝。升级前先结算已派发且启用了端口隔离的迁移。升级两端代理后，对启用了端口隔离的待派发迁移重新运行目标代理，更新准备证据。地址由站点网络分配。此路径要求单个管理 raw 启动卷、明确的 `cache="none"`、兼容的 CPU、QEMU 及 libvirt 配置。 [libvirt 迁移前提](https://www.libvirt.org/manpages/virsh.html#migrate) · [libvirt 网络端口隔离](https://libvirt.org/formatnetwork.html#isolating-ports-from-one-another)
 
-站点为源、目标及源 libvirt 守护进程配置经过认证的 TLS 连接。源代理本地配置以目标宿主机 ID 映射 `qemu+tls://主机名/system`，目标代理可以使用空对象。源代理在派发前检查目标的 TLS 连接、libvirt 宿主机 UUID、桥接网络和域缺失状态。源派发及目标接管均核对虚拟机网卡的运行态与持久定义。网卡继承桥接网络的端口隔离策略，显式配置须与网络一致。迁移使用 libvirt TLS 隧道保护虚拟机内存数据。 [libvirt 对等迁移与隧道](https://libvirt.org/migration.html)
+站点为两端代理及 libvirt 守护进程配置经过认证的 TLS 连接。源代理用 `destinations` 将目标宿主机 ID 映射到其专用 `qemu+tls://主机名/system`。目标代理用 `sources` 配置源宿主机的只读端点，站点须验证该凭据可完整列出源端运行及持久域。源代理在派发前检查目标宿主机 UUID、桥接网络和域缺失状态。源派发及目标接管均核对虚拟机网卡的运行态与持久定义。网卡继承桥接网络的端口隔离策略，显式配置须与网络一致。迁移使用 libvirt TLS 隧道保护虚拟机内存数据。 [libvirt 对等迁移与隧道](https://libvirt.org/migration.html)
 
 两端使用已激活且持久的 libvirt 存储池。当前配置和下次启动配置须指向批准的 NFS 服务端及导出，并使用一致的本机池目录。两端代理各自核对本地 NFS 挂载和真实文件。源代理在登记派发前及调用迁移前，分别通过已验证的 TLS 连接复核目标池、raw 启动卷路径与容量，以及其他域是否引用该卷。登记后才发现漂移时，保留派发回执并禁止重发，按下述隔离与终止程序结算。 [libvirt 存储池和卷 XML](https://libvirt.org/formatstorage.html)
 
 ```json
 {"destinations":{"host-two":"qemu+tls://host-two.example.net/system"}}
+```
+
+```json
+{"sources":{"host-one":"qemu+tls://host-one.example.net/system"}}
 ```
 
 ```bash
@@ -3560,7 +3582,11 @@ cloud-manager kvm get-live-migration TENANT PROJECT SITE VM MIGRATION
 cloud-manager kvm run-live-migration TENANT PROJECT SITE HOST GENERATION VM MIGRATION < migration-agent.json
 ```
 
-管理员在申请正文提供 `migration_id` 和 `target_host`。独立审批人提交 `{"decision":"approve"}` 后，目标 CPU 和内存进入预留，磁盘继续沿用同一共享卷。先在目标运行代理完成本地检查，再在源运行代理派发。目标准备证据有效期为 90 秒，可再次采样。已派发的后续调用只进行观测。源代理报告原域已消失后，目标代理报告同一个 UUID、MAC 和持久域在运行。平台在同一事务切换宿主机归属和计算预留，保留 VM ID、放置 ID、启动卷和原创建请求的幂等记录。
+管理员在申请正文提供 `migration_id` 和 `target_host`。独立审批人提交 `{"decision":"approve"}` 后，目标 CPU 和内存进入预留，磁盘继续沿用同一共享卷。先在目标运行代理完成本地检查及源端身份核验，再在源运行代理派发。目标准备证据有效期为 90 秒，可再次采样。源代理登记派发后，完成第二轮探测，紧接着向控制面复核申请人和审批人权限、目标代理和容量、准备证据时效以及已登记的迁移版本。复核未通过时停止 libvirt 调用，保留派发回执和两端占用。随后重跑代理只进行观察。源代理报告原域已消失后，目标代理核对本地运行域及其持久定义的 UUID 和 MAC，经只读 TLS 验证源宿主机 UUID，并再次查询源端全部域。源端失联、身份错配或原域重新出现时，平台保留原归属和目标预留。复核通过后，平台在同一事务切换宿主机归属和计算预留，保留 VM ID、放置 ID、启动卷和原创建请求的幂等记录。
+
+暂停实时迁移代理与派发后，应用 `0222_kvm_live_migration_source_verification`，升级全部 KVM API 副本与两端代理，再启用作业。新派发要求源代理提交 `verify_before_write=true` 并调用 `verify`，旧代理的派发请求会被拒绝。已批准的旧准备回执需要在目标端刷新。已经派发的迁移可使用新代理按原记录继续只读观测。API、CLI 和控制台回执公布已登记的 `prepared_source_uuid` 与 `verified_source_uuid`。旧回执缺少现场复核记录时省略对应字段。
+
+现场验收可用 `cloud-manager operations verify-live-migration` 将已批准的采样阈值、来宾数据和回退原件与指定迁移回执核对。见 [KVM 实时迁移现场测量](acceptance.md#kvm-实时迁移现场测量)。
 
 在虚拟机 API 下，`GET .../vms/{vm}/live-migrations` 为项目成员提供申请记录，包含最近一次准备、派发和交接时间。`GET .../vms/{vm}/live-migration-targets` 为管理员提供同站点候选，按照池、网络、排空和隔离状态、上报新鲜度及报告容量初筛。候选查询不会预留容量。审批时根据实际占用重新计算，宿主机代理在执行时核验 TLS 与本地桥接。两个列表都支持 `limit` 和 `after`，默认 50 条且最多 100 条；有更多记录时返回 `data.next`。控制台在同一次确认的重试中沿用原申请 ID 与 VM 版本。
 

@@ -742,16 +742,29 @@ func (s Store) withLease(ctx context.Context, task mq.Task, fn func(*sql.Tx) err
 		return s.readBudget.blocked
 	}
 	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		var id string
-		err := tx.QueryRowContext(ctx, `SELECT id FROM cmp_operation_tasks WHERE id=$1 AND tenant_id=$2 AND lease_owner=$3
-			AND status='leased' AND lease_until>clock_timestamp() FOR UPDATE`, task.ID, task.TenantID, task.LeaseOwner).Scan(&id)
+		var expiry time.Time
+		err := tx.QueryRowContext(ctx, `WITH locked AS MATERIALIZED (
+			SELECT lease_until FROM cmp_operation_tasks WHERE (id,tenant_id,lease_owner)=($1,$2,$3)
+				AND status='leased' AND lease_until>clock_timestamp() FOR UPDATE
+		) SELECT lease_until FROM locked WHERE lease_until>clock_timestamp()`,
+			task.ID, task.TenantID, task.LeaseOwner).Scan(&expiry)
 		if errors.Is(err, sql.ErrNoRows) {
 			return mq.ErrLeaseLost
 		}
 		if err != nil {
 			return err
 		}
-		return fn(tx)
+		if err := fn(tx); err != nil {
+			return err
+		}
+		var active bool
+		if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp() < $1`, expiry).Scan(&active); err != nil {
+			return err
+		}
+		if !active {
+			return mq.ErrLeaseLost
+		}
+		return nil
 	})
 }
 

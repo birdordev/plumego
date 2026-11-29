@@ -14,6 +14,8 @@ import (
 
 const cmdbConsumerUsage = "usage: cloud-manager cmdb-consumer-migrate|cmdb-consumer-restore TENANT PROJECT FILE|cmdb-consumer-rebase TENANT PROJECT FILE [--approve FINGERPRINT]|cmdb-consume TENANT PROJECT|cmdb-consumer-status TENANT PROJECT"
 
+const cmdbMirrorDatabaseURL = "CLOUD_MANAGER_CMDB_DATABASE_URL"
+
 func runCMDBConsumer(ctx context.Context, args []string, getenv func(string) string, output io.Writer) (retErr error) {
 	if !ValidCMDBConsumerCommand(args) {
 		return errors.New(cmdbConsumerUsage)
@@ -24,8 +26,9 @@ func runCMDBConsumer(ctx context.Context, args []string, getenv func(string) str
 	}
 	defer func() { retErr = errors.Join(retErr, closeCMDBStorage(target)) }()
 	var mirror *sql.DB
-	if args[0] == "cmdb-consume" || args[0] == "cmdb-consumer-rebase" {
-		mirror, err = openCMDBStorage(getenv, "CLOUD_MANAGER_CMDB_DATABASE_URL")
+	if args[0] == "cmdb-consume" || args[0] == "cmdb-consumer-rebase" ||
+		(args[0] == "cmdb-consumer-restore" && getenv(cmdbMirrorDatabaseURL) != "") {
+		mirror, err = openCMDBStorage(getenv, cmdbMirrorDatabaseURL)
 		if err != nil {
 			return err
 		}
@@ -82,7 +85,7 @@ func RunCMDBConsumerCommand(parent context.Context, target, mirror *sql.DB, args
 		}
 		defer func() { _ = file.Close() }()
 		if args[0] == "cmdb-consumer-restore" {
-			result, err = store.Restore(ctx, key, file)
+			result, err = store.Restore(ctx, cmdb.NewStore(mirror), key, file)
 			break
 		}
 		if mirror == nil {

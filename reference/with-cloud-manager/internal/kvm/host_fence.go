@@ -30,8 +30,10 @@ type HostFenceEvent struct {
 }
 
 type HostFenceHistory struct {
-	Host   Host             `json:"host"`
-	Events []HostFenceEvent `json:"events"`
+	Host             Host             `json:"host"`
+	Events           []HostFenceEvent `json:"events"`
+	SnapshotRevision int64            `json:"snapshot_revision"`
+	Next             string           `json:"next,omitempty"`
 }
 
 type fenceTransition struct {

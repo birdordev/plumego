@@ -43,6 +43,59 @@ type assetCapacityInventorySample struct {
 	Failure  string           `json:"failure,omitempty"`
 }
 
+func inventoryCapacityTimeline(rounds []assetCapacityInventoryRound, from, until, finished time.Time) bool {
+	if len(rounds) < 3 {
+		return false
+	}
+	var previous time.Time
+	observedDuring := false
+	for i, round := range rounds {
+		if !round.Passed || len(round.Providers) == 0 || round.StartedAt.IsZero() || round.StartedAt.Before(previous) ||
+			round.FinishedAt.Before(round.StartedAt) || round.FinishedAt.After(finished) {
+			return false
+		}
+		switch i {
+		case 0:
+			if round.Phase != "before" || round.FinishedAt.After(from) {
+				return false
+			}
+		case len(rounds) - 1:
+			if round.Phase != "after" || round.StartedAt.Before(until) {
+				return false
+			}
+		default:
+			if round.Phase != "during" || round.StartedAt.Before(from) {
+				return false
+			}
+		}
+		withinWindow := round.Phase == "during" && round.StartedAt.Before(until)
+		for _, observation := range round.Providers {
+			sample := observation.Sample
+			if sample == nil || sample.AsOf.IsZero() || sample.AsOf.After(finished) {
+				return false
+			}
+			switch round.Phase {
+			case "before":
+				if !sample.AsOf.Before(from) {
+					return false
+				}
+			case "during":
+				if sample.AsOf.Before(from) {
+					return false
+				}
+				withinWindow = withinWindow && sample.AsOf.Before(until)
+			case "after":
+				if sample.AsOf.Before(until) {
+					return false
+				}
+			}
+		}
+		observedDuring = observedDuring || withinWindow
+		previous = round.FinishedAt
+	}
+	return observedDuring
+}
+
 type assetCapacityInventoryProbe struct {
 	scope   inventorySampleScope
 	options inventorySampleConfig

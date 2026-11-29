@@ -44,6 +44,7 @@ func NewStore(db *sql.DB) Store {
 
 const InventoryCompletionMigration = "0134_inventory_completion"
 const InventoryRepeatCompletionMigration = "0198_inventory_repeat_completion"
+const InventoryRepeatWindowMigration = "0223_inventory_repeat_window"
 const CMDBVisibilityRevisionMigration = "0199_cmdb_visibility_revision"
 const BareMetalScanProofMigration = "0220_bare_metal_scan_proof"
 
@@ -166,7 +167,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, "0202_inventory_instance_search_binding"); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, BareMetalScanProofMigration)
+	if err := dbschema.Apply(ctx, db, BareMetalScanProofMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, InventoryRepeatWindowMigration)
 }
 
 func (s Store) Claim(ctx context.Context, key Key, lease time.Duration) (Claim, error) {
@@ -174,20 +178,22 @@ func (s Store) Claim(ctx context.Context, key Key, lease time.Duration) (Claim, 
 }
 
 func (s Store) ClaimWithCredentialRevision(ctx context.Context, key Key, lease time.Duration, revision int64) (Claim, error) {
-	return claimScope(ctx, s.db, key, lease, revision)
+	claim, _, err := claimScope(ctx, s.db, key, lease, revision)
+	return claim, err
 }
 
 type scopeQuerier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func claimScope(ctx context.Context, db scopeQuerier, key Key, lease time.Duration, revision int64) (Claim, error) {
+func claimScope(ctx context.Context, db scopeQuerier, key Key, lease time.Duration, revision int64) (Claim, time.Time, error) {
 	if revision < 0 || lease < time.Millisecond || lease > 15*time.Minute || !key.Kind.Valid() ||
 		(key.Kind == provider.DNSZone && key.Region != provider.DNSGlobalScope) ||
 		(key.Kind == provider.ObjectBucket && key.Region != provider.ObjectBucketGlobalScope) {
-		return Claim{}, ErrUnavailable
+		return Claim{}, time.Time{}, ErrUnavailable
 	}
 	var claim Claim
+	var expiry time.Time
 	err := db.QueryRowContext(ctx, `
 		WITH account AS (
 			SELECT tenant_id,account_id,credential_revision FROM cmp_cloud_accounts
@@ -207,13 +213,13 @@ func claimScope(ctx context.Context, db scopeQuerier, key Key, lease time.Durati
 				THEN scope.pages ELSE 0 END
 		WHERE NOT scope.running OR scope.lease_until<=statement_timestamp()
 			OR scope.credential_revision<>EXCLUDED.credential_revision
-		RETURNING scope_id,fence,generation,cursor`,
+		RETURNING scope_id,fence,generation,cursor,lease_until`,
 		key.Tenant, key.Account, key.Region, key.Kind, lease.Milliseconds(), revision).
-		Scan(&claim.id, &claim.fence, &claim.generation, &claim.cursor)
+		Scan(&claim.id, &claim.fence, &claim.generation, &claim.cursor, &expiry)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Claim{}, ErrUnavailable
+		return Claim{}, time.Time{}, ErrUnavailable
 	}
-	return claim, err
+	return claim, expiry, err
 }
 
 const active = ` FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
@@ -223,7 +229,7 @@ const active = ` FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USI
 
 func (s Store) scope(ctx context.Context, claim Claim) (provider.Scope, error) {
 	if claim.schedule.ID != 0 {
-		if err := checkScheduleLease(ctx, s.db, claim); err != nil {
+		if _, err := lockScheduleLease(ctx, s.db, claim); err != nil {
 			return provider.Scope{}, err
 		}
 	}
@@ -242,8 +248,11 @@ func (s Store) advance(ctx context.Context, claim Claim, page provider.Page, res
 		var scopeID int64
 		var pages int
 		var kind provider.Kind
-		err := tx.QueryRowContext(ctx, "SELECT s.scope_id,s.pages,s.kind"+active+" FOR UPDATE OF s FOR SHARE OF a",
-			claim.id, claim.fence, claim.generation, claim.cursor).Scan(&scopeID, &pages, &kind)
+		var scopeExpiry, scheduleExpiry time.Time
+		err := tx.QueryRowContext(ctx, `WITH locked AS MATERIALIZED (SELECT s.scope_id,s.pages,s.kind,s.lease_until`+active+`
+			FOR UPDATE OF s FOR SHARE OF a)
+			SELECT scope_id,pages,kind,lease_until FROM locked WHERE lease_until>clock_timestamp()`,
+			claim.id, claim.fence, claim.generation, claim.cursor).Scan(&scopeID, &pages, &kind, &scopeExpiry)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrStale
 		}
@@ -251,7 +260,8 @@ func (s Store) advance(ctx context.Context, claim Claim, page provider.Page, res
 			return err
 		}
 		if claim.schedule.ID != 0 {
-			if err := checkScheduleLease(ctx, tx, claim); err != nil {
+			scheduleExpiry, err = lockScheduleLease(ctx, tx, claim)
+			if err != nil {
 				return err
 			}
 		}
@@ -294,13 +304,27 @@ func (s Store) advance(ctx context.Context, claim Claim, page provider.Page, res
 		if err != nil {
 			return err
 		}
-		return nil
+		return requireScanLease(ctx, tx, scopeExpiry, scheduleExpiry)
 	})
 	if err != nil {
 		return Claim{}, false, err
 	}
 	claim.cursor = page.Next
 	return claim, page.Next == "", nil
+}
+
+func requireScanLease(ctx context.Context, tx *sql.Tx, scopeExpiry, scheduleExpiry time.Time) error {
+	if !scheduleExpiry.IsZero() && scheduleExpiry.Before(scopeExpiry) {
+		scopeExpiry = scheduleExpiry
+	}
+	var valid bool
+	if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp() < $1`, scopeExpiry).Scan(&valid); err != nil {
+		return err
+	}
+	if !valid {
+		return ErrStale
+	}
+	return nil
 }
 
 func upsert(ctx context.Context, tx *sql.Tx, id, generation int64, kind provider.Kind, objects []provider.Object) error {

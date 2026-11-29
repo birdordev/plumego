@@ -10,6 +10,8 @@ import (
 	"with-cloud-manager/internal/operations"
 )
 
+const capacitySettlementRetryWindow = 2 * time.Second
+
 type AssetCapacityOperationsManifest struct {
 	StartAt       time.Time                  `json:"start_at"`
 	SettleSeconds int                        `json:"settle_seconds"`
@@ -52,7 +54,8 @@ func (r *assetCapacityOperationsEvidence) collect(ctx context.Context, manifest 
 	}
 	gate := OperationLatencyGateManifest{Tenant: manifest.Tenant, Project: manifest.Project,
 		From: r.From, Until: r.Until, Cases: manifest.Operations.Cases}
-	cases, passed, err := collectOperationLatencyCases(ctx, projectURL.JoinPath("operation-latency"), gate, r.SettledAfter, token, transport)
+	cases, passed, err := collectOperationLatencyCases(ctx, projectURL.JoinPath("operation-latency"), gate, r.SettledAfter,
+		capacitySettlementRetryWindow, token, transport)
 	r.Cases, r.ThresholdMet = cases, passed
 	return err
 }

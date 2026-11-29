@@ -2,6 +2,7 @@ package cloudtest
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -84,11 +85,94 @@ func TestAcceptanceInventoryRepeatCompletion(t *testing.T) {
 	assertInventoryRepeat(t, handler, repeatPath, since, 1, 0, 0)
 }
 
+func TestAcceptanceInventoryRepeatRejectsScansStartedBeforeWindow(t *testing.T) {
+	db, handler := prepareFreshnessReport(t)
+	store := inventory.NewStore(db)
+	keys := []inventory.Key{
+		{Tenant: "lab", Account: "tc", Region: "ap-test", Kind: provider.Instance},
+		{Tenant: "lab", Account: "ali", Region: "cn-test", Kind: provider.Instance},
+		{Tenant: "lab", Account: "hw", Region: "cn-test", Kind: provider.Instance},
+	}
+	partials := make([]inventory.Claim, len(keys))
+	for i, key := range keys {
+		partial, done, err := store.ScanPage(t.Context(), startFreshnessScan(t, store, key), freshnessDiscovery{next: "old-page"})
+		if err != nil || done {
+			t.Fatalf("could not prepare an earlier scan: done=%t error=%v", done, err)
+		}
+		partials[i] = partial
+	}
+	var since time.Time
+	if err := db.QueryRowContext(t.Context(), "SELECT clock_timestamp()").Scan(&since); err != nil {
+		t.Fatal(err)
+	}
+	since = since.UTC()
+	path := freshnessPath + "?scope_fingerprint=true&repeat_since=" + since.Format(time.RFC3339Nano)
+	for i, key := range keys {
+		if err := store.Yield(t.Context(), partials[i]); err != nil {
+			t.Fatal(err)
+		}
+		resumed := startFreshnessScan(t, store, key)
+		adapter := inventoryRepeatDiscovery(func(cursor string) (provider.Page, error) {
+			if cursor != "old-page" {
+				t.Fatalf("lease handoff lost its earlier checkpoint: %q", cursor)
+			}
+			return provider.Page{}, nil
+		})
+		if _, done, err := store.ScanPage(t.Context(), resumed, adapter); err != nil || !done {
+			t.Fatalf("resumed scan did not finish: done=%t error=%v", done, err)
+		}
+	}
+	report := assertInventoryRepeat(t, handler, path, since, 0, 0, 3)
+	if report.Summary.Fresh != 3 {
+		t.Fatalf("earlier scans should still establish ordinary freshness: %+v", report.Summary)
+	}
+	for _, key := range keys {
+		finishFreshnessScan(t, store, startFreshnessScan(t, store, key))
+	}
+	assertInventoryRepeat(t, handler, path, since, 0, 3, 0)
+
+	for _, key := range keys {
+		partial, done, err := store.ScanPage(t.Context(), startFreshnessScan(t, store, key), freshnessDiscovery{next: "expired-page"})
+		if err != nil || done {
+			t.Fatalf("could not prepare a cursor restart: done=%t error=%v", done, err)
+		}
+		expired := inventoryRepeatDiscovery(func(cursor string) (provider.Page, error) {
+			if cursor != "expired-page" {
+				t.Fatalf("unexpected expiration cursor: %q", cursor)
+			}
+			return provider.Page{}, &provider.Failure{Kind: provider.ExpiredCursor}
+		})
+		if _, _, err := store.ScanPage(t.Context(), partial, expired); !provider.IsFailure(err, provider.ExpiredCursor) {
+			t.Fatalf("expected expired cursor: %v", err)
+		}
+	}
+	assertInventoryRepeat(t, handler, path, since, 0, 3, 0)
+	for _, key := range keys {
+		restarted := inventoryRepeatDiscovery(func(cursor string) (provider.Page, error) {
+			if cursor != "" {
+				t.Fatalf("new generation kept the expired cursor: %q", cursor)
+			}
+			return provider.Page{}, nil
+		})
+		if _, done, err := store.ScanPage(t.Context(), startFreshnessScan(t, store, key), restarted); err != nil || !done {
+			t.Fatalf("restarted scan did not finish: done=%t error=%v", done, err)
+		}
+	}
+	assertInventoryRepeat(t, handler, path, since, 3, 0, 0)
+}
+
+type inventoryRepeatDiscovery func(string) (provider.Page, error)
+
+func (discover inventoryRepeatDiscovery) Discover(_ context.Context, _ provider.Scope, cursor string) (provider.Page, error) {
+	return discover(cursor)
+}
+
 func assertInventoryRepeat(t *testing.T, handler http.Handler, path string, since time.Time, twice, once, pending int64) inventory.FreshnessReport {
 	t.Helper()
 	report := getFreshnessReport(t, handler, path)
 	got := report.RepeatSummary
-	if got == nil || !got.Since.Equal(since) || got.CompletedTwice != twice || got.CompletedOnce != once || got.Pending != pending ||
+	if got == nil || got.WindowBasis != inventory.FreshnessRepeatWindowBasis || !got.Since.Equal(since) ||
+		got.CompletedTwice != twice || got.CompletedOnce != once || got.Pending != pending ||
 		report.Summary.Total != twice+once+pending {
 		t.Fatalf("unexpected repeat report: got %+v, want twice=%d once=%d pending=%d since=%s", got, twice, once, pending, since)
 	}

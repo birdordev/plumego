@@ -41,7 +41,7 @@
   "ui.reading_block": "Reading block...",
   "ui.reading_recovery_evidence": "Reading recovery evidence...",
   "ui.real_time_migration_not_terminated": "Real-time migration not terminated",
-  "ui.recent_fencing_events": "Recent fencing events",
+  "ui.fencing_history": "Fencing history",
   "ui.reception_of_new_placements_is_discontinued_and_existing_virtual": "Reception of new placements is discontinued and existing virtual machines and reservation are retained.",
   "ui.recovered": "Recovered",
   "ui.recovery_of_evidence_at_the_registration_site": "Recovery of evidence at the registration site",

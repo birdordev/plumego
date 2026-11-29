@@ -91,7 +91,9 @@ func verifyPriorityBillingRollover(t *testing.T, profile billingservice.BillingP
 	decemberBody := makeExport(december, "0.1")
 	decemberWrong := makeExport(january, "0.2")
 	decemberRestated := makeExport(december, "0.2")
-	januaryBody := makeExport(january, "0.2")
+	// The filename order inside the Tencent Cloud January ZIP is reversed relative to the
+	// digest order of the expanded CSVs.
+	januaryBody := makeExport(january, "0.1")
 	var decemberMode, decemberGET, januaryGET atomic.Int32
 	var decemberMarkerGET, januaryMarkerGET atomic.Int32
 	var decemberCompleted atomic.Bool

@@ -24,7 +24,7 @@ func kvmLiveMigrationHints(hints map[string]openapi.Op, operation func(string, s
 	request.Responses["412"] = openapi.Response{Description: "The current VM revision has changed"}
 	request.Body = transport.ServiceCatalogBody([]string{"migration_id", "target_host"}, false)
 	hints["POST "+kvmLiveMigrationsRoute] = request
-	hints["GET "+kvmLiveMigrationRoute] = operation("getKVMLiveMigration", "200", "Read the migration status and control-plane handoff timestamps", false)
+	hints["GET "+kvmLiveMigrationRoute] = operation("getKVMLiveMigration", "200", "Read the migration status, control-plane handoff timestamps, and the source UUIDs verified during target preparation and completion when present", false)
 	review := operation("reviewKVMLiveMigration", "200", "Independently approve and reserve target compute resources; may be rejected before dispatch", true)
 	review.Params = request.Params
 	review.Responses["412"] = request.Responses["412"]
@@ -38,8 +38,11 @@ func kvmLiveMigrationHints(hints map[string]openapi.Op, operation func(string, s
 	agent := operation("applyKVMLiveMigrationCommand", "200", "The bound source or target agent advances the same migration generation", true)
 	agent.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
 	agent.Responses["412"] = openapi.Response{Description: "The agent, host, VM, or migration revision has changed"}
-	agent.Body = transport.ServiceCatalogBody([]string{"uuid", "action", "network_sha256", "source_mac"}, false)
+	agent.Responses["409"] = openapi.Response{Description: "The source identity, stored preparation, or migration state does not permit this action"}
+	agent.Body = transport.ServiceCatalogBody([]string{"uuid", "action", "network_sha256", "source_mac", "source_uuid"}, false)
+	agent.Body.Description = "Source agents set verify_before_write=true on arm and must call verify with the armed revision, network digest and MAC immediately before invoking libvirt. Target agents submit source_uuid for prepare and complete after read-only TLS verification. Complete also requires the source domain to be absent."
 	properties := agent.Body.Content["application/json"].Schema.Properties
 	properties["generation"], properties["revision"] = openapi.Integer, openapi.Integer
+	properties["verify_before_write"] = openapi.Boolean
 	hints["POST "+kvmLiveMigrationAgentRoute] = agent
 }

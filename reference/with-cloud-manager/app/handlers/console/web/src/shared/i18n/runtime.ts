@@ -4,7 +4,7 @@ import { renderMessage } from './message-template.mjs'
 
 const storageKey = 'cloud-manager.console.locale'
 export const localeQueryKey = 'lang'
-export const consoleLanguages = locales.map(({ id, startup }) => ({ id, label: startup['console.languageName'] }))
+export const consoleLanguages = locales.map(({ id, direction, startup }) => ({ id, direction, label: startup['console.languageName'] }))
 
 function storedLocale() {
   try {
@@ -24,6 +24,7 @@ let catalog = selected.startup
 
 export async function loadConsoleLocale() {
   document.documentElement.lang = consoleLocale
+  document.documentElement.dir = selected.direction
   document.title = translate('console.title')
   const localized = await selected.load()
   catalog = { ...localized, ...selected.startup }

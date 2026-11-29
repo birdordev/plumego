@@ -31,6 +31,12 @@ type KVMLiveMigrationRunner struct {
 
 type kvmLiveMigrationProfile struct {
 	Destinations map[string]string `json:"destinations,omitempty"`
+	Sources      map[string]string `json:"sources,omitempty"`
+}
+
+type kvmLiveMigrationPeers struct {
+	destinations map[string]*url.URL
+	sources      map[string]*url.URL
 }
 
 var kvmMigrationDNSLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
@@ -46,22 +52,35 @@ func ParseKVMLiveMigrationTarget(args []string) (kvmLiveMigrationTarget, bool) {
 	return kvmLiveMigrationTarget{host: args[4], vm: args[6], migration: args[7], generation: generation}, true
 }
 
-func readKVMLiveProfile(input io.Reader) (map[string]*url.URL, error) {
+func readKVMLiveProfile(input io.Reader) (kvmLiveMigrationPeers, error) {
 	data, err := projecthttp.ReadInput(input, 16<<10)
 	if err != nil {
-		return nil, err
+		return kvmLiveMigrationPeers{}, err
 	}
 	var profile kvmLiveMigrationProfile
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&profile) != nil || decoder.Decode(new(any)) != io.EOF || len(profile.Destinations) > 64 {
-		return nil, errors.New("invalid local KVM migration profile")
+	if decoder.Decode(&profile) != nil || decoder.Decode(new(any)) != io.EOF {
+		return kvmLiveMigrationPeers{}, errors.New("invalid local KVM migration profile")
 	}
-	result := make(map[string]*url.URL, len(profile.Destinations))
-	for id, raw := range profile.Destinations {
+	destinations, err := parseKVMLivePeers(profile.Destinations)
+	if err != nil {
+		return kvmLiveMigrationPeers{}, err
+	}
+	sources, err := parseKVMLivePeers(profile.Sources)
+	return kvmLiveMigrationPeers{destinations: destinations, sources: sources}, err
+}
+
+func parseKVMLivePeers(peers map[string]string) (map[string]*url.URL, error) {
+	invalid := errors.New("invalid local KVM migration peer")
+	if len(peers) > 64 {
+		return nil, invalid
+	}
+	result := make(map[string]*url.URL, len(peers))
+	for id, raw := range peers {
 		target, err := parseKVMLiveDestination(raw)
 		if err != nil || !kvmUnitName.MatchString(id) {
-			return nil, errors.New("invalid local KVM migration destination")
+			return nil, invalid
 		}
 		result[id] = target
 	}
@@ -89,15 +108,15 @@ func parseKVMLiveDestination(raw string) (*url.URL, error) {
 }
 
 type kvmLiveMigrationAgent struct {
-	api          KVMVMAPI
-	target       *url.URL
-	host         kvm.Host
-	runner       KVMLiveMigrationRunner
-	destinations map[string]*url.URL
+	api    KVMVMAPI
+	target *url.URL
+	host   kvm.Host
+	runner KVMLiveMigrationRunner
+	peers  kvmLiveMigrationPeers
 }
 
 func RunKVMLiveMigration(ctx context.Context, api KVMVMAPI, target kvmLiveMigrationTarget, input io.Reader, output io.Writer, runner KVMLiveMigrationRunner) error {
-	destinations, err := readKVMLiveProfile(input)
+	peers, err := readKVMLiveProfile(input)
 	if err != nil {
 		return err
 	}
@@ -118,13 +137,16 @@ func RunKVMLiveMigration(ctx context.Context, api KVMVMAPI, target kvmLiveMigrat
 		return err
 	}
 	agent := kvmLiveMigrationAgent{api: api, target: api.Target.JoinPath("live-migrations", target.vm, target.migration),
-		host: host, runner: runner, destinations: destinations}
+		host: host, runner: runner, peers: peers}
 	work, err := agent.command(ctx, kvm.LiveMigrationCommand{Action: "inspect"})
 	if err != nil {
 		return err
 	}
 	m := work.Migration
 	if m.ID != target.migration || m.VM != target.vm || work.VM.ID != target.vm || (m.Source != host.ID && m.Target != host.ID) {
+		return ErrKVMUnsafeTarget
+	}
+	if (m.Source == host.ID && work.SourceUUID != host.UUID) || (m.Target == host.ID && work.TargetUUID != host.UUID) {
 		return ErrKVMUnsafeTarget
 	}
 	if m.Status == "pending" || m.Status == "completed" || m.Status == "rejected" || m.Status == "aborted" {
@@ -169,7 +191,7 @@ func (agent kvmLiveMigrationAgent) targetStep(ctx context.Context, work kvm.Live
 	if err := liveKVMVolume(ctx, agent.runner, vm); err != nil {
 		return kvm.LiveMigrationWork{}, err
 	}
-	cmd := kvm.LiveMigrationCommand{Revision: m.Revision, NetworkSHA256: network.digest}
+	cmd := kvm.LiveMigrationCommand{Revision: m.Revision, NetworkSHA256: network.digest, SourceUUID: work.SourceUUID}
 	switch m.Status {
 	case "approved":
 		absent, err := liveKVMAbsent(ctx, agent.runner.Read, vm.ID)
@@ -185,6 +207,9 @@ func (agent kvmLiveMigrationAgent) targetStep(ctx context.Context, work kvm.Live
 		cmd.Action = "complete"
 	default:
 		return kvm.LiveMigrationWork{}, ErrKVMUnsafeTarget
+	}
+	if err := agent.verifySourcePeer(ctx, work, cmd.Action == "complete"); err != nil {
+		return kvm.LiveMigrationWork{}, err
 	}
 	return agent.command(ctx, cmd)
 }
@@ -206,7 +231,10 @@ func (agent kvmLiveMigrationAgent) sourceStep(ctx context.Context, work kvm.Live
 	default:
 		return kvm.LiveMigrationWork{}, ErrKVMUnsafeTarget
 	}
-	destination := agent.destinations[m.Target]
+	if m.PreparedSourceUUID != work.SourceUUID {
+		return kvm.LiveMigrationWork{}, errors.New("KVM migration requires fresh target preparation with source verification")
+	}
+	destination := agent.peers.destinations[m.Target]
 	if destination == nil {
 		return kvm.LiveMigrationWork{}, errors.New("KVM target is missing from the local migration profile")
 	}
@@ -214,18 +242,20 @@ func (agent kvmLiveMigrationAgent) sourceStep(ctx context.Context, work kvm.Live
 	if err != nil {
 		return kvm.LiveMigrationWork{}, err
 	}
-	armed, err := agent.command(ctx, kvm.LiveMigrationCommand{Action: "arm", Revision: m.Revision, NetworkSHA256: m.NetworkSHA256, MAC: mac})
+	armed, err := agent.command(ctx, kvm.LiveMigrationCommand{Action: "arm", Revision: m.Revision,
+		NetworkSHA256: m.NetworkSHA256, MAC: mac, VerifyBeforeWrite: true})
 	if err != nil {
 		return kvm.LiveMigrationWork{}, err
 	}
 	if armed.Migration.ID != m.ID || armed.Migration.Status != "dispatched" || armed.Migration.Revision != m.Revision+1 ||
-		armed.Migration.MAC != mac || armed.VM != vm || armed.TargetUUID != work.TargetUUID {
+		armed.Migration.MAC != mac || armed.VM != vm || armed.SourceUUID != work.SourceUUID || armed.TargetUUID != work.TargetUUID {
 		return kvm.LiveMigrationWork{}, ErrKVMUnsafeTarget
 	}
 	if latest, err := agent.checkSourceDispatch(ctx, armed, destination); err != nil || latest != mac {
 		return armed, errors.Join(ErrKVMUnsafeTarget, err)
 	}
-	current, err := agent.command(ctx, kvm.LiveMigrationCommand{Action: "inspect"})
+	current, err := agent.command(ctx, kvm.LiveMigrationCommand{Action: "verify", Revision: armed.Migration.Revision,
+		NetworkSHA256: m.NetworkSHA256, MAC: mac})
 	if err != nil || current.Migration.ID != m.ID || current.Migration.Revision != armed.Migration.Revision ||
 		current.Migration.Status != "dispatched" || current.VM != vm {
 		return armed, errors.Join(ErrKVMUnsafeTarget, err)
@@ -244,14 +274,8 @@ func (agent kvmLiveMigrationAgent) checkSourceDispatch(ctx context.Context, work
 	if err != nil || local.digest != work.Migration.NetworkSHA256 {
 		return "", errors.Join(errKVMNetworkMapping, err)
 	}
-	remote := func(ctx context.Context, args ...string) ([]byte, error) {
-		return agent.runner.Remote(ctx, destination, args...)
-	}
-	caps, err := remote(ctx, "capabilities")
+	remote, err := agent.authenticatedPeer(ctx, destination, work.TargetUUID)
 	if err != nil {
-		return "", err
-	}
-	if _, err := readKVMMemory(caps, work.TargetUUID); err != nil {
 		return "", err
 	}
 	targetNetwork, err := liveKVMNetwork(ctx, remote, work.VM.Network)
@@ -266,6 +290,43 @@ func (agent kvmLiveMigrationAgent) checkSourceDispatch(ctx context.Context, work
 		return "", errors.Join(ErrKVMUnsafeTarget, err)
 	}
 	return liveKVMDomainMAC(ctx, agent.runner.Read, work.VM, local)
+}
+
+func (agent kvmLiveMigrationAgent) verifySourcePeer(ctx context.Context, work kvm.LiveMigrationWork, requireAbsence bool) error {
+	endpoint := agent.peers.sources[work.Migration.Source]
+	if endpoint == nil {
+		return errors.New("KVM source is missing from the local migration profile")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	source, err := agent.authenticatedPeer(ctx, endpoint, work.SourceUUID)
+	if err != nil {
+		return err
+	}
+	if requireAbsence {
+		absent, err := liveKVMAbsent(ctx, source, work.VM.ID)
+		if err != nil || !absent {
+			return errors.Join(ErrKVMUnsafeTarget, err)
+		}
+	}
+	return nil
+}
+
+func (agent kvmLiveMigrationAgent) authenticatedPeer(ctx context.Context, uri *url.URL, uuid string) (VirshReader, error) {
+	if uri == nil || agent.runner.Remote == nil || !kvmMachineUUID.MatchString(uuid) {
+		return nil, ErrKVMUnsafeTarget
+	}
+	read := func(ctx context.Context, args ...string) ([]byte, error) {
+		return agent.runner.Remote(ctx, uri, args...)
+	}
+	caps, err := read(ctx, "capabilities")
+	if err != nil {
+		return nil, errors.Join(ErrKVMUnsafeTarget, err)
+	}
+	if _, err := readKVMMemory(caps, uuid); err != nil {
+		return nil, err
+	}
+	return read, nil
 }
 
 func (agent kvmLiveMigrationAgent) observeDeparture(ctx context.Context, work kvm.LiveMigrationWork) (kvm.LiveMigrationWork, error) {

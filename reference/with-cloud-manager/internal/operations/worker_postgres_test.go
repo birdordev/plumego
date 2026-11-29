@@ -240,6 +240,15 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 	if _, err := store.CancelBeforeDispatch(ctx, token, scope, crashed.ID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("request withdrew an operation after dispatch was recorded: %v", err)
 	}
+	t.Run("task lock", func(t *testing.T) {
+		assertExpiredOperationReceiptRejected(t, db, store, old, `SELECT id FROM cmp_operation_tasks WHERE id=$1 FOR UPDATE`)
+	})
+	t.Run("operation lock", func(t *testing.T) {
+		assertExpiredOperationReceiptRejected(t, db, store, old, `SELECT operation_id FROM cmp_instance_operations WHERE operation_id=$1 FOR UPDATE`)
+	})
+	if op := status(crashed.ID, "applying"); op.ProviderRequestID != "" {
+		t.Fatalf("expired transitions left a provider receipt: %+v", op)
+	}
 	exec("UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1", crashed.ID)
 	if worked, err := store.WithDispatchRevision(strings.Repeat("b", 40)).WithObservationOnly().step(ctx, connect); !worked || err != nil {
 		t.Fatalf("read-only takeover processed=%t error=%v", worked, err)
@@ -473,6 +482,62 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 	}
 	if op := status(preflight.ID, "failed"); op.OutcomeReason != "dispatch_unavailable" || client.sends != previousSends {
 		t.Fatalf("freeze did not block a worker between claim and dispatch: %+v", op)
+	}
+}
+
+func assertExpiredOperationReceiptRejected(t *testing.T, db *sql.DB, store Store, task mq.Task, lockSQL string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	var expiry time.Time
+	if err := db.QueryRowContext(ctx, `UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()+interval '2 seconds'
+		WHERE id=$1 RETURNING lease_until`, task.ID).Scan(&expiry); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Rollback() }()
+	var id string
+	if err := lock.QueryRowContext(ctx, lockSQL, task.ID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	var blocker int
+	if err := lock.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&blocker); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		result <- store.transition(ctx, task, "applying", "observing", "provider_accepted", "late-expired-worker-receipt")
+	}()
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		var waiting bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))`,
+			blocker).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-result:
+			t.Fatalf("receipt accounting did not wait for the locked row: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-poll.C:
+		}
+	}
+	if _, err := lock.ExecContext(ctx, `SELECT pg_sleep_until($1)`, expiry); err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, mq.ErrLeaseLost) {
+		t.Fatalf("expired operation lease committed a receipt after the lock released: %v", err)
 	}
 }
 

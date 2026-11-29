@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
 
@@ -16,8 +17,12 @@ func (s Store) ScanPage(ctx context.Context, claim Claim, adapter provider.Disco
 		return Claim{}, false, err
 	}
 	page, err := adapter.Discover(ctx, scope, claim.cursor)
-	if provider.IsFailure(err, provider.ExpiredCursor) {
-		_, _, restartErr := s.advance(ctx, claim, provider.Page{}, true)
+	if provider.IsFailure(err, provider.ExpiredCursor) || provider.IsRemoteAuthorizationDenial(err) {
+		// Once a definitive vendor result has arrived, invalidate the checkpoint still owned by
+		// this claim within a bounded window even if the caller was cancelled.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		_, _, restartErr := s.advance(cleanup, claim, provider.Page{}, true)
 		return Claim{}, false, errors.Join(err, restartErr)
 	}
 	if err != nil {
@@ -121,6 +126,18 @@ func (s Store) ConfirmMissingWithCredentialRevision(ctx context.Context, key Key
 		err := tx.QueryRowContext(ctx, "SELECT s.scope_id"+missingCandidate+
 			" AND s.generation=$6 AND s.credential_revision=$7 FOR UPDATE OF s FOR SHARE OF a",
 			append(args, generation, revision)...).Scan(&scopeID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrStale
+		}
+		if err != nil {
+			return err
+		}
+		// Lock the asset row with the fresh snapshot after taking the scope lock, so confirmations
+		// committed while waiting for the lock are not overwritten.
+		var current int
+		err = tx.QueryRowContext(ctx, `SELECT 1 FROM cmp_inventory_objects
+			WHERE (scope_id,external_id)=($1,$2) AND missing_generation=$3 AND removed_at IS NULL
+			FOR UPDATE`, scopeID, id, generation).Scan(&current)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrStale
 		}

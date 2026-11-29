@@ -36,10 +36,11 @@ const fixtureLaunchTag = "plumego-cmp-launch"
 func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 	for _, tc := range []struct {
 		name, region, account, subnet, size, instance string
+		building, running                             string
 	}{
-		{provider.TencentCVM, "ap-guangzhou", "100000000001", "subnet-fixture", "S5.MEDIUM2", "ins-fixture"},
-		{provider.AlibabaECS, "cn-hangzhou", "1000000000000002", "vsw-fixture", "ecs.g7.large", "i-fixture"},
-		{provider.HuaweiECS, "cn-north-4", "1234567890abcdef1234567890abcdef", fixtureHuaweiNetwork, "s3.large.1", fixtureHuaweiFirst},
+		{provider.TencentCVM, "ap-guangzhou", "100000000001", "subnet-fixture", "S5.MEDIUM2", "ins-fixture", "PENDING", "RUNNING"},
+		{provider.AlibabaECS, "cn-hangzhou", "1000000000000002", "vsw-fixture", "ecs.g7.large", "i-fixture", "Pending", "Running"},
+		{provider.HuaweiECS, "cn-north-4", "1234567890abcdef1234567890abcdef", fixtureHuaweiNetwork, "s3.large.1", fixtureHuaweiFirst, "BUILD", "ACTIVE"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, db := t.Context(), dbtest.Open(t)
@@ -228,23 +229,28 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 			}
 			waitPendingCloudObservation(t, db, launch.ID)
 			key := inventory.Key{Tenant: scope.Tenant, Account: tc.name, Region: tc.region, Kind: provider.Instance}
-			assertCreationFencesInventoryPage(t, db, key, func() provider.Object {
+			before := provider.Object{ID: tc.instance, Name: "provisional instance", Status: tc.building}
+			before.Link(provider.Subnet, tc.subnet, "in_subnet")
+			assertCreationFencesInventoryPage(t, db, key, []provider.Object{before}, func() provider.Object {
 				fixture.ready.Store(true)
 				if succeeded := wait(launch, "succeeded", true); succeeded.AssetID != tc.instance || fixture.writes.Load() != 1 {
 					t.Fatalf("creation did not reconcile exactly once: %+v", succeeded)
 				}
-				return provider.Object{ID: tc.instance, Name: input.Name, Status: "pending"}
+				return before
 			})
 			var published, instanceLinked bool
+			var name, status, size string
 			if err := db.QueryRowContext(ctx, `SELECT
 				EXISTS(SELECT 1 FROM cmp_operation_event_outbox AS d JOIN cmp_instance_operation_events AS e ON e.event_id=d.sequence
 					WHERE d.event_type='instance.operation.succeeded' AND e.operation_id=$1
 					AND strpos(convert_from(d.body,'UTF8'),$5)=0),
-				o.links @> jsonb_build_array(jsonb_build_object('kind','subnet','id',$3::text,'relation','in_subnet'))
+				o.links @> jsonb_build_array(jsonb_build_object('kind','subnet','id',$3::text,'relation','in_subnet')),
+				o.name,o.status,o.instance_type
 				FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING(scope_id)
 				WHERE (s.account_id,s.kind,o.external_id)=($2,'instance',$4)`, launch.ID, tc.name, tc.subnet, tc.instance, *fixture.marker.Load()).
-				Scan(&published, &instanceLinked); err != nil || !instanceLinked || !published {
-				t.Fatalf("asset linkage %t, event %t, error %v", instanceLinked, published, err)
+				Scan(&published, &instanceLinked, &name, &status, &size); err != nil || !instanceLinked || !published ||
+				name != input.Name || status != tc.running || size != tc.size {
+				t.Fatalf("confirmed asset name=%q status=%q size=%q linkage=%t event=%t: %v", name, status, size, instanceLinked, published, err)
 			}
 			fixture.wrongResult.Store(true)
 			fixture.jobPending.Store(tc.name == provider.HuaweiECS)
@@ -260,13 +266,21 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 				t.Fatalf("remote mismatch accepted: %+v", review)
 			}
 			fixture.wrongResult.Store(false)
-			if _, err := store.RetryCreationObservation(ctx, reviewer, scope, mismatch.ID, operations.ObservationRetry{
-				EvidenceRef: "fixture/remote-evidence-verified",
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if succeeded := wait(mismatch, "succeeded", true); succeeded.AssetID != fixture.currentInstance() || fixture.writes.Load() != 2 {
-				t.Fatalf("read-only recovery changed write count or target: %+v", succeeded)
+			stopped := provider.Object{ID: fixture.currentInstance(), Name: input.Name, Status: provider.InstanceStoppedState(tc.name), InstanceType: tc.size}
+			assertCreationFencesInventoryPage(t, db, key, []provider.Object{stopped}, func() provider.Object {
+				if _, err := store.RetryCreationObservation(ctx, reviewer, scope, mismatch.ID, operations.ObservationRetry{
+					EvidenceRef: "fixture/remote-evidence-verified",
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if succeeded := wait(mismatch, "succeeded", true); succeeded.AssetID != stopped.ID || fixture.writes.Load() != 2 {
+					t.Fatalf("read-only recovery changed write count or target: %+v", succeeded)
+				}
+				return stopped
+			})
+			if err := db.QueryRowContext(ctx, `SELECT o.status FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING(scope_id)
+				WHERE (s.account_id,s.kind,o.external_id)=($1,'instance',$2)`, tc.name, stopped.ID).Scan(&status); err != nil || status != stopped.Status {
+				t.Fatalf("creation recovery replaced an observed lifecycle state: %q %v", status, err)
 			}
 		})
 	}

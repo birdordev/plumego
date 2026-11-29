@@ -1,6 +1,8 @@
 package kubernetes
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -248,6 +250,75 @@ func TestWatchRejectsMalformedOrOverBudgetSuffix(t *testing.T) {
 			result, err := client.watch(t.Context(), workloadSource{"work", workloadCollections[0]}, collectionSnapshot{version: "1"}, budget)
 			if !provider.IsFailure(err, provider.InvalidResponse) || result.version != "" {
 				t.Fatalf("invalid suffix advanced checkpoint to %q: %v", result.version, err)
+			}
+		})
+	}
+}
+
+func TestWatchVerifiesCompressedBodyBeforeAdvancing(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		messages    int
+		truncate    bool
+		badChecksum bool
+		excessBytes bool
+		want        string
+	}{
+		{name: "complete", messages: 1, want: "2"},
+		{name: "truncated-footer", messages: 1, truncate: true},
+		{name: "bad-checksum", messages: 1, badChecksum: true},
+		{name: "complete-at-cap", messages: maxWatchEvents + 1, want: strconv.Itoa(maxWatchEvents + 1)},
+		{name: "truncated-after-cap", messages: maxWatchEvents + 1, truncate: true},
+		{name: "bad-checksum-after-cap", messages: maxWatchEvents + 1, badChecksum: true},
+		{name: "over-budget-after-cap", messages: maxWatchEvents + 1, excessBytes: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var compressed bytes.Buffer
+			writer := gzip.NewWriter(&compressed)
+			for i := range tc.messages {
+				if err := json.NewEncoder(writer).Encode(map[string]any{"type": "BOOKMARK",
+					"object": map[string]any{"metadata": map[string]string{"resourceVersion": strconv.Itoa(i + 2)}}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.excessBytes {
+				if _, err := writer.Write([]byte(strings.Repeat(" ", maxPageBytes))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+			body := compressed.Bytes()
+			if tc.truncate {
+				body = body[:len(body)-1]
+			}
+			if tc.badChecksum {
+				body[len(body)-8] ^= 1
+			}
+			cfg := fixtureConfig(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Accept-Encoding") != "gzip" {
+					t.Error("watch did not negotiate gzip")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Content-Encoding", "gzip")
+				if _, err := w.Write(body); err != nil {
+					t.Error(err)
+				}
+			}))
+			client, err := NewClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(client.CloseIdleConnections)
+			result, err := client.watch(t.Context(), workloadSource{"work", workloadCollections[0]},
+				collectionSnapshot{version: "1"}, newObservationBudget())
+			if tc.want == "" {
+				if !provider.IsFailure(err, provider.InvalidResponse) || result.version != "" {
+					t.Fatalf("unverified gzip body advanced checkpoint to %q: %v", result.version, err)
+				}
+			} else if err != nil || result.version != tc.want {
+				t.Fatalf("verified gzip body advanced checkpoint to %q, want %q: %v", result.version, tc.want, err)
 			}
 		})
 	}

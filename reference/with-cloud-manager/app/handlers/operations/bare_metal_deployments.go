@@ -55,15 +55,15 @@ func BareMetalReclaimHints(hints map[string]openapi.Op, op func(string, string, 
 	receipt.Body = transport.ServiceCatalogBody([]string{"system_id", "evidence_sha256"}, false)
 	receipt.Security = claim.Security
 	receipt.Responses["412"] = stale
-	receipt.Responses["409"] = openapi.Response{Description: "Reclaim cannot be verified or the sanitization evidence was already used in this tenant"}
+	receipt.Responses["409"] = openapi.Response{Description: "Reclaim cannot be verified or the submitted digest was already used for reclaim evidence in this tenant"}
 	hints["POST "+ReclaimRoute+"/receipt"] = receipt
-	recovery := op("requestBareMetalReclaimRecovery", "200", "Record isolation and sanitization evidence pending independent approval", true)
+	recovery := op("requestBareMetalReclaimRecovery", "200", "Record distinct isolation and sanitization evidence pending independent approval", true)
 	recovery.Body = transport.ServiceCatalogBody([]string{"recovery_id", "system_id", "isolation_sha256", "evidence_sha256"}, false)
 	recovery.Responses["412"] = stale
 	hints["POST "+ReclaimRoute+"/recovery"] = recovery
 	decision := op("reviewBareMetalReclaimRecovery", "200", "Confirm recovery evidence or reject the request", true)
 	decision.Body = transport.ServiceCatalogBody([]string{"recovery_id", "decision"}, false)
 	decision.Responses["412"] = stale
-	decision.Responses["409"] = openapi.Response{Description: "Recovery cannot be approved or the sanitization evidence was already used in this tenant"}
+	decision.Responses["409"] = openapi.Response{Description: "Recovery cannot be approved or an isolation or sanitization digest was already used for reclaim evidence in this tenant"}
 	hints["POST "+ReclaimRoute+"/recovery/approval"] = decision
 }

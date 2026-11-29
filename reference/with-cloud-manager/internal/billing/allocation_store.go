@@ -135,7 +135,8 @@ func (s Store) VerifyAllocation(ctx context.Context, key Key, reportRevision, re
 	}
 	var result AllocationReplay
 	err := dbutil.WithTransaction(ctx, s.db, readOnly(), func(tx *sql.Tx) error {
-		if _, err := accountBinding(ctx, tx, key, false); err != nil {
+		bound, err := accountBinding(ctx, tx, key, false)
+		if err != nil {
 			return err
 		}
 		report, err := findReport(ctx, tx, key, reportRevision)
@@ -153,6 +154,9 @@ func (s Store) VerifyAllocation(ctx context.Context, key Key, reportRevision, re
 		canonical, encoded, err := canonicalPolicy(policy)
 		if err != nil || policyDigest(encoded) != entry.value.PolicyDigest {
 			return ErrCorrupt
+		}
+		if _, err := verifyReportArchive(ctx, tx, key, bound, report, nil, nil); err != nil {
+			return err
 		}
 		projection, err := computeAllocation(ctx, tx, report, canonical)
 		if err != nil {

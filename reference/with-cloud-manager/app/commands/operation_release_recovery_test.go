@@ -12,6 +12,7 @@ import (
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
 )
 
 func TestOperationReleaseRecoveryEvidence(t *testing.T) {
@@ -76,6 +77,34 @@ func TestOperationReleaseRecoveryEvidence(t *testing.T) {
 		{name: "confirmed-delivery-was-regenerated", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
 			f.report.Items[0].State, f.report.Items[0].SourceDelivery = "regenerated", "replacement-confirmed-delivery"
 			f.report.Counts = map[string]int{"regenerated": 2}
+		}},
+		{name: "preserves-earlier-original-for-regenerated-delivery", edit: func(f *releaseRecoveryFixture) {
+			stamp := f.dispatchedAt.Add(time.Second)
+			f.manifest.Receipts[1].OccurredAt = &stamp
+		}},
+		{name: "confirmed-receipt-has-wrong-event-time", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
+			stamp := f.manifest.Receipts[0].OccurredAt.Add(time.Microsecond)
+			f.manifest.Receipts[0].OccurredAt = &stamp
+		}},
+		{name: "regenerated-receipt-predates-dispatch", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
+			stamp := f.dispatchedAt.Add(-time.Microsecond)
+			f.manifest.Receipts[1].OccurredAt = &stamp
+		}},
+		{name: "regenerated-receipt-postdates-restored-terminal", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
+			stamp := f.finishedAt.Add(time.Microsecond)
+			f.manifest.Receipts[1].OccurredAt = &stamp
+		}},
+		{name: "receipt-uses-other-action", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.manifest.Receipts[1].Action = "stop"
+		}},
+		{name: "receipt-uses-other-asset", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.manifest.Receipts[0].Asset = "ins-other"
+		}},
+		{name: "receipt-uses-other-kind", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.manifest.Receipts[1].Type = "volume.operation.succeeded"
+		}},
+		{name: "receipt-uses-other-volume", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.manifest.Receipts[1].Volume = "vol-other"
 		}},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -168,7 +197,7 @@ func newReleaseRecoveryFixture(t *testing.T) releaseRecoveryFixture {
 		effect := delivery.ExpectedTerminalEffect{OperationID: id, Status: "succeeded"}
 		receipt := delivery.TerminalReceipt{DeliveryID: deliveryID, OperationID: id, EffectID: "cmp-op-final-v1:" + id,
 			Type: "instance.operation.succeeded", Action: "start", Account: f.timeline.Account, Region: f.timeline.Region,
-			BodySHA256: releaseSHA256([]byte(id)), OccurredAt: &occurred}
+			Asset: f.gate.records[i].AssetID, BodySHA256: releaseSHA256([]byte(id)), OccurredAt: &occurred}
 		f.manifest.Receipts = append(f.manifest.Receipts, receipt)
 		f.manifest.ExpectedEffects = append(f.manifest.ExpectedEffects, effect)
 		f.report.ExpectedEffects = append(f.report.ExpectedEffects, delivery.ExpectedTerminalEffectCheck{
@@ -205,6 +234,7 @@ func (f releaseRecoveryFixture) serve(t *testing.T) *httptest.Server {
 	wire := func(request *http.Request, data any) (int, any) {
 		switch value := data.(type) {
 		case operations.Operation:
+			value.ResourceKind = provider.Instance
 			if value.ID == "op-recovered" {
 				value.UpdatedAt = &f.finishedAt
 				value.OutcomeReason = f.outcomeReason

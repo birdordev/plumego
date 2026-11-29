@@ -153,8 +153,9 @@ const (
 )
 
 type Failure struct {
-	Kind       FailureKind
-	RetryAfter time.Duration
+	Kind                      FailureKind
+	RetryAfter                time.Duration
+	RemoteAuthorizationDenied bool `json:"-"`
 }
 
 func (f *Failure) Error() string {
@@ -164,6 +165,11 @@ func (f *Failure) Error() string {
 func IsFailure(err error, kind FailureKind) bool {
 	var failure *Failure
 	return errors.As(err, &failure) && failure.Kind == kind
+}
+
+func IsRemoteAuthorizationDenial(err error) bool {
+	var failure *Failure
+	return errors.As(err, &failure) && failure.Kind == Unauthorized && failure.RemoteAuthorizationDenied
 }
 
 func (k Kind) Valid() bool {
@@ -221,6 +227,19 @@ type InstanceCreationPreparer interface {
 
 type InstanceCreationReceiptObserver interface {
 	FindCreatedInstanceWithReceipt(context.Context, Scope, InstanceSpec, string, LaunchReceipt) (Object, error)
+}
+
+func InstanceBuildState(name string) string {
+	switch name {
+	case TencentCVM:
+		return "PENDING"
+	case AlibabaECS:
+		return "Pending"
+	case HuaweiECS, "openstack":
+		return "BUILD"
+	default:
+		return ""
+	}
 }
 
 type LaunchReceipt struct {

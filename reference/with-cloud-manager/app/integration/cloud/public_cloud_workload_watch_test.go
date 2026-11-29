@@ -1,6 +1,8 @@
 package cloudtest
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -35,6 +37,7 @@ type watchRound struct {
 	change         bool
 	throttle       bool
 	reset          bool
+	brokenGzip     bool
 	relistFrom     string
 }
 
@@ -72,6 +75,10 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		if round.throttle {
 			w.Header().Set("Retry-After", "37")
 			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		if round.brokenGzip {
+			writeTruncatedWatch(t, w, round.next)
 			return
 		}
 		if round.change {
@@ -129,6 +136,9 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		if round.throttle {
 			outcome, failures = "throttled", 1
 		}
+		if round.brokenGzip {
+			outcome, failures = "failure", 2
+		}
 		runClusterScheduleWith(t, db, plan, execute, outcome, failures, runRole)
 	}
 	before := f.lists.Load()
@@ -163,6 +173,13 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	}
 	run(watchRound{expected: "8", throttle: true})
 	checkStoredWorkloadCheckpoint(t, db, plan, "8", true)
+	run(watchRound{expected: "8", next: "9", brokenGzip: true})
+	query.Offset = 0
+	untouched, err := store.ReadClusterWorkloads(ctx, actor, query)
+	if err != nil || untouched.Snapshot != first.Snapshot || !untouched.ObservedAt.Equal(first.ObservedAt) ||
+		len(untouched.Workloads) != 1 || untouched.Workloads[0].Ready == nil || *untouched.Workloads[0].Ready != 2 {
+		t.Fatalf("truncated gzip changed last published workload snapshot: %+v err=%v", untouched, err)
+	}
 
 	before = f.lists.Load()
 	f.mode.Store(workloadChanged)
@@ -192,6 +209,27 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		t.Fatal("independent list left a detached watch cursor reusable")
 	}
 	checkStoredWorkloadCheckpoint(t, db, plan, "11", false)
+}
+
+func writeTruncatedWatch(t *testing.T, w http.ResponseWriter, version string) {
+	t.Helper()
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	if err := json.NewEncoder(writer).Encode(map[string]any{"type": "MODIFIED", "object": map[string]any{
+		"kind": "Deployment", "apiVersion": "apps/v1",
+		"metadata": map[string]string{"uid": "uid-billing", "name": "billing", "namespace": "allowed", "resourceVersion": version},
+		"status":   map[string]int{"readyReplicas": 99},
+	}}); err != nil {
+		t.Error(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Error(err)
+		return
+	}
+	w.Header().Set("Content-Encoding", "gzip")
+	if _, err := w.Write(compressed.Bytes()[:compressed.Len()-1]); err != nil {
+		t.Error(err)
+	}
 }
 
 func checkStoredWorkloadCheckpoint(t *testing.T, db *sql.DB, plan int64, want string, throttled bool) {

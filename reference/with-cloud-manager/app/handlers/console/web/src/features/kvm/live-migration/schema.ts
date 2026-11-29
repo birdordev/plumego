@@ -9,6 +9,7 @@ export const migrationSchema = z.object({
   requester: z.string().min(1), reviewer: z.string().min(1).optional(),
   requested_at: time, reviewed_at: time.optional(), prepared_at: time.optional(), dispatched_at: time.optional(),
   source_departed_at: time.optional(), completed_at: time.optional(), aborted_at: time.optional(),
+  prepared_source_uuid: z.guid().optional(), verified_source_uuid: z.guid().optional(),
   aborted_by: z.string().min(1).optional(), abort_evidence_sha256: z.string().optional(),
 })
 

@@ -171,10 +171,12 @@ func scanLeasedSchedule(row *sql.Row) (job, error) {
 
 func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Duration, failures int, publish Publish) error {
 	if publish == nil && !j.accountLimited {
-		return finishSchedule(ctx, s.db, j, outcome, delay, failures, false)
+		_, err := finishSchedule(ctx, s.db, j, outcome, delay, failures, false)
+		return err
 	}
 	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		if err := finishSchedule(ctx, tx, j, outcome, delay, failures, publish != nil); err != nil {
+		expiry, err := finishSchedule(ctx, tx, j, outcome, delay, failures, publish != nil)
+		if err != nil {
 			return err
 		}
 		if publish != nil {
@@ -183,19 +185,36 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 			}
 		}
 		if j.accountLimited {
-			return releaseAccountDispatch(ctx, tx, j, accountCooldown(outcome, delay))
+			if err := releaseAccountDispatch(ctx, tx, j, accountCooldown(outcome, delay)); err != nil {
+				return err
+			}
+		}
+		var active bool
+		if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp() < $1`, expiry).Scan(&active); err != nil {
+			return err
+		}
+		if !active {
+			return ErrStale
 		}
 		return nil
 	})
 }
 
-type scheduleExecutor interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
+type scheduleQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func finishSchedule(ctx context.Context, db scheduleExecutor, j job, outcome string, delay time.Duration, failures int, publishing bool) error {
-	res, err := db.ExecContext(ctx, `WITH stamp AS (SELECT clock_timestamp() AS at_time)
-		UPDATE cmp_inventory_schedules
+func finishSchedule(ctx context.Context, db scheduleQuerier, j job, outcome string, delay time.Duration, failures int, publishing bool) (time.Time, error) {
+	var expiry time.Time
+	err := db.QueryRowContext(ctx, `WITH locked AS MATERIALIZED (
+		SELECT schedule_id,lease_until FROM cmp_inventory_schedules
+		WHERE schedule_id=$1 AND fence=$2 AND enabled AND lease_until>clock_timestamp()
+		  AND (tenant_id,account_id,region,kind,target_id)=($6,$7,$8,$9,$10)
+		FOR UPDATE
+	), stamp AS MATERIALIZED (
+		SELECT schedule_id,lease_until,clock_timestamp() AS at_time FROM locked
+	)
+		UPDATE cmp_inventory_schedules AS s
 		SET last_outcome=$3,last_finished_at=stamp.at_time,
 		    next_at=CASE WHEN $3='success' AND event_refresh_pending THEN stamp.at_time
 		                 ELSE stamp.at_time+$4*interval '1 millisecond' END,
@@ -204,17 +223,13 @@ func finishSchedule(ctx context.Context, db scheduleExecutor, j job, outcome str
 		    last_success_at=CASE WHEN $3='success' AND target_id<>''
 		      AND (kind<>'instance-idle' OR $11) THEN stamp.at_time ELSE last_success_at END
 		FROM stamp
-		WHERE schedule_id=$1 AND fence=$2 AND enabled AND lease_until>clock_timestamp()
-		  AND (tenant_id,account_id,region,kind,target_id)=($6,$7,$8,$9,$10)`,
-		j.id, j.fence, outcome, delay.Milliseconds(), failures, j.task.Key.Tenant, j.task.Key.Account, j.task.Key.Region, j.task.ScheduleKind, j.task.TargetID, publishing)
-	if err != nil {
-		return err
+		WHERE s.schedule_id=stamp.schedule_id AND stamp.lease_until>stamp.at_time
+		RETURNING stamp.lease_until`,
+		j.id, j.fence, outcome, delay.Milliseconds(), failures, j.task.Key.Tenant, j.task.Key.Account, j.task.Key.Region, j.task.ScheduleKind, j.task.TargetID, publishing).Scan(&expiry)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, ErrStale
 	}
-	count, err := res.RowsAffected()
-	if err == nil && count != 1 {
-		return ErrStale
-	}
-	return err
+	return expiry, err
 }
 
 func (s Store) release(ctx context.Context, j job, cooldown time.Duration) error {
@@ -227,6 +242,10 @@ func (s Store) release(ctx context.Context, j job, cooldown time.Duration) error
 		}
 		return releaseAccountDispatch(ctx, tx, j, cooldown)
 	})
+}
+
+type scheduleExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
 func releaseSchedule(ctx context.Context, db scheduleExecutor, j job) error {

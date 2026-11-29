@@ -11,7 +11,7 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func assertCreationFencesInventoryPage(t *testing.T, db *sql.DB, key inventory.Key, confirm func() provider.Object) {
+func assertCreationFencesInventoryPage(t *testing.T, db *sql.DB, key inventory.Key, before []provider.Object, confirm func() provider.Object) {
 	t.Helper()
 	ctx := t.Context()
 	store := inventory.NewStore(db)
@@ -21,7 +21,7 @@ func assertCreationFencesInventoryPage(t *testing.T, db *sql.DB, key inventory.K
 	}
 	const cursor = "page-before-resource-creation"
 	claim, complete, err := store.ScanPage(ctx, claim, managedDiscovery(func(context.Context, string) (provider.Page, error) {
-		return provider.Page{Next: cursor}, nil
+		return provider.Page{Next: cursor, Objects: before}, nil
 	}))
 	if err != nil || complete {
 		t.Fatalf("could not save an inventory checkpoint: complete=%v err=%v", complete, err)

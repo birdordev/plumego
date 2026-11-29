@@ -9,7 +9,9 @@ import (
 	"with-cloud-manager/internal/delivery"
 )
 
-func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchive, timeline releaseRecoveryTimeline, expectedSHA256 string) map[string]string {
+func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchive, timeline releaseRecoveryTimeline, expectedSHA256 string,
+	representatives map[string]releaseVerifiedOperation,
+) map[string]string {
 	manifestData, manifestOK := archive.readVerified(files.ReceiptManifest)
 	reportData, reportOK := archive.readVerified(files.ReceiptReport)
 	var manifest delivery.ReceiptManifest
@@ -27,7 +29,7 @@ func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchi
 		len(report.ExpectedEffects) != len(manifest.ExpectedEffects) || len(report.Items) != len(manifest.Receipts) {
 		return nil
 	}
-	verified := verifiedRecoveryReceiptItems(manifest, report, timeline)
+	verified := verifiedRecoveryReceiptItems(manifest, report, timeline.ConfirmedOperation, representatives)
 	if verified == nil {
 		return nil
 	}
@@ -69,7 +71,9 @@ func validRecoveryReceiptWindow(manifest delivery.ReceiptManifest, report delive
 		report.CheckedAt.Before(timeline.ThawedAt)
 }
 
-func verifiedRecoveryReceiptItems(manifest delivery.ReceiptManifest, report delivery.Reconciliation, timeline releaseRecoveryTimeline) map[string]string {
+func verifiedRecoveryReceiptItems(manifest delivery.ReceiptManifest, report delivery.Reconciliation, confirmed string,
+	representatives map[string]releaseVerifiedOperation,
+) map[string]string {
 	seen := make(map[string]bool, len(manifest.Receipts))
 	counts := make(map[string]int)
 	verified := make(map[string]string, len(manifest.Receipts))
@@ -85,8 +89,7 @@ func verifiedRecoveryReceiptItems(manifest delivery.ReceiptManifest, report deli
 			(verified[item.OperationID] != "" && verified[item.OperationID] != status) {
 			return nil
 		}
-		if (item.OperationID == timeline.ConfirmedOperation || item.OperationID == timeline.RecoveredOperation) &&
-			(receipt.Account != timeline.Account || receipt.Region != timeline.Region) {
+		if observation, required := representatives[item.OperationID]; required && !matchesLiveRecoveryReceipt(receipt, item.State, observation) {
 			return nil
 		}
 		switch item.State {
@@ -95,7 +98,7 @@ func verifiedRecoveryReceiptItems(manifest delivery.ReceiptManifest, report deli
 				return nil
 			}
 		case "regenerated":
-			if item.SourceDelivery == item.DeliveryID || item.OperationID == timeline.ConfirmedOperation {
+			if item.SourceDelivery == item.DeliveryID || item.OperationID == confirmed {
 				return nil
 			}
 		default:
@@ -109,4 +112,18 @@ func verifiedRecoveryReceiptItems(manifest delivery.ReceiptManifest, report deli
 		return nil
 	}
 	return verified
+}
+
+func matchesLiveRecoveryReceipt(receipt delivery.TerminalReceipt, state string, observed releaseVerifiedOperation) bool {
+	op := observed.operation
+	if receipt.OperationID != op.ID || receipt.Account != op.Account || receipt.Region != op.Region || receipt.Action != op.Action ||
+		receipt.Asset != op.AssetID || receipt.Volume != op.VolumeID || receipt.Type != string(op.ResourceKind)+".operation."+op.Status {
+		return false
+	}
+	if state == "matched" {
+		return receipt.OccurredAt.Equal(observed.terminalAt)
+	}
+	// During recovery-reconstruction dispatch the original event may predate the recovery
+	// store's terminal state, but it must fall between first dispatch and that terminal state.
+	return !observed.dispatchedAt.IsZero() && !receipt.OccurredAt.Before(observed.dispatchedAt) && !receipt.OccurredAt.After(observed.terminalAt)
 }

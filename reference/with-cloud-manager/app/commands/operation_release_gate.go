@@ -224,10 +224,9 @@ func releaseScopeObserved(ctx context.Context, project *url.URL, policy operatio
 }
 
 type releaseVerifiedOperation struct {
-	binding                             *operations.OperationRolloutBinding
-	createdAt, dispatchedAt, terminalAt time.Time
-	outcomeReason                       string
-	replayed                            bool
+	operation                operations.Operation
+	binding                  *operations.OperationRolloutBinding
+	dispatchedAt, terminalAt time.Time
 }
 
 func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operationReleasePolicy, c operationReleaseCase,
@@ -250,7 +249,7 @@ func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operat
 		return verified, "rollout_source_unverified"
 	}
 	verified, issue := verifyReleaseOperationEvents(ctx, target.JoinPath("events"), policy, c, op, token, transport)
-	verified.createdAt = op.CreatedAt
+	verified.operation = op
 	if issue == "" && policy.RequireRolloutCoverage {
 		verified.binding = op.RolloutBinding
 	}
@@ -294,7 +293,7 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 			if policy.RequireRolloutCoverage && c.ExpectedStatus == "succeeded" && op.RolloutBinding != nil && dispatches != 1 {
 				return verified, "rollout_dispatch_unverified"
 			}
-			verified.terminalAt, verified.replayed, verified.outcomeReason = last.RecordedAt, op.DispatchReplayed, op.OutcomeReason
+			verified.terminalAt = last.RecordedAt
 			return verified, ""
 		}
 	}

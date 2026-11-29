@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,6 +27,7 @@ import (
 
 const testLiveMigrationID = "maintenance-1"
 const testLiveDestination = "qemu+tls://target.example.test/system"
+const testLiveSource = "qemu+tls://source.example.test/system"
 const testLiveMAC = "52:54:00:ab:cd:ef"
 const testLiveBridge = `<network><name>app</name><uuid>feaa8a19-4765-4bb4-a383-3a1011ba0088</uuid><forward mode="bridge"/><bridge name="br-prod"/></network>`
 const testLiveOtherVM = "b0113615-a49b-426a-9160-5742d69004ef"
@@ -73,6 +75,11 @@ func TestAcceptanceKVMLiveMigration(t *testing.T) {
 	if get("approved").PreparedAt != nil {
 		t.Fatal("source made a preparation receipt")
 	}
+	fixture.sourceProbeFault = "wrong-host"
+	if err := target(); err == nil || get("approved").PreparedAt != nil {
+		t.Fatalf("wrong source peer obtained preparation: %v", err)
+	}
+	fixture.sourceProbeFault = ""
 	fixture.targetBridge = strings.Replace(testLiveBridge, `mode="bridge"`, `mode="nat"`, 1)
 	if err := target(); err == nil || get("approved").PreparedAt != nil {
 		t.Fatalf("target presented an untrusted network: %v", err)
@@ -81,8 +88,26 @@ func TestAcceptanceKVMLiveMigration(t *testing.T) {
 	if err := target(); err != nil {
 		t.Fatal(err)
 	}
-	if get("approved").PreparedAt == nil {
+	prepared := get("approved")
+	if prepared.PreparedAt == nil || prepared.PreparedSourceUUID != fixtureKVMUUID {
 		t.Fatal("target did not prepare")
+	}
+	execEvacuationPlanSQL(t, db, `UPDATE cmp_kvm_live_migrations SET prepared_source_uuid=NULL`)
+	oldArm := kvm.LiveMigrationCommand{AgentIdentity: kvm.AgentIdentity{UUID: fixtureKVMUUID, Generation: 1},
+		Action: "arm", Revision: prepared.Revision, NetworkSHA256: prepared.NetworkSHA256, MAC: testLiveMAC, VerifyBeforeWrite: true}
+	sourceWork := fixtureVMHostPath + "/live-migrations/" + vm.ID + "/" + testLiveMigrationID
+	expectKVM(t, kvmRequest(t, second, fixtureKVMAgent, "POST", sourceWork, "", "", oldArm), 409, nil)
+	if err := source(); err == nil || fixture.writes != 0 || get("approved").DispatchedAt != nil {
+		t.Fatalf("old preparation bypassed source verification: %v", err)
+	}
+	if err := target(); err != nil || get("approved").PreparedSourceUUID != fixtureKVMUUID {
+		t.Fatalf("target could not refresh old preparation: %v", err)
+	}
+	legacyArm := oldArm
+	legacyArm.Revision, legacyArm.VerifyBeforeWrite = get("approved").Revision, false
+	expectKVM(t, kvmRequest(t, second, fixtureKVMAgent, "POST", sourceWork, "", "", legacyArm), 400, nil)
+	if get("approved").DispatchedAt != nil {
+		t.Fatal("legacy source agent could arm a new migration")
 	}
 	for _, fault := range []string{"wrong-export", "persistent-pool-drift", "wrong-volume-format", "wrong-volume-size", "volume-in-use"} {
 		fixture.targetStorageFault = fault
@@ -151,7 +176,24 @@ func TestAcceptanceKVMLiveMigration(t *testing.T) {
 	if err := source(); err != nil {
 		t.Fatal(err)
 	}
-	get("source_departed")
+	departed := get("source_departed")
+	targetWork := fixtureKVMSite + "/hosts/" + fixtureMigrationHost + "/live-migrations/" + vm.ID + "/" + testLiveMigrationID
+	complete := kvm.LiveMigrationCommand{AgentIdentity: kvm.AgentIdentity{UUID: fixtureMigrationUUID, Generation: 1},
+		Action: "complete", Revision: departed.Revision, NetworkSHA256: departed.NetworkSHA256, MAC: departed.MAC}
+	expectKVM(t, kvmRequest(t, second, fixtureKVMReplacement, "POST", targetWork, "", "", complete), 400, nil)
+	complete.SourceUUID = fixtureMigrationUUID
+	expectKVM(t, kvmRequest(t, second, fixtureKVMReplacement, "POST", targetWork, "", "", complete), 409, nil)
+	for _, fault := range []string{"wrong-host", "offline", "domain-returned", "invalid-list"} {
+		fixture.sourceProbeFault = fault
+		if err := target(); err == nil {
+			t.Fatalf("source fault %s allowed target completion", fault)
+		}
+		blocked := get("source_departed")
+		if blocked.Revision != departed.Revision || blocked.VerifiedSourceUUID != "" || fixture.writes != 1 {
+			t.Fatalf("source fault %s advanced migration or redelivered it: %+v", fault, blocked)
+		}
+	}
+	fixture.sourceProbeFault = ""
 	fixture.domain = badPortDomain
 	if err := target(); err == nil {
 		t.Fatal("target domain could override inherited port isolation")
@@ -173,7 +215,8 @@ func TestAcceptanceKVMLiveMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := get("completed")
-	if result.MAC != testLiveMAC || result.CompletedAt == nil || result.DepartedAt == nil {
+	if result.MAC != testLiveMAC || result.CompletedAt == nil || result.DepartedAt == nil ||
+		result.PreparedSourceUUID != fixtureKVMUUID || result.VerifiedSourceUUID != fixtureKVMUUID {
 		t.Fatalf("missing completion evidence: %+v", result)
 	}
 	var moved kvm.VM
@@ -193,6 +236,65 @@ func TestAcceptanceKVMLiveMigration(t *testing.T) {
 	}
 	checkLiveTargetCompute(t, second, storage, "charged-after-handoff")
 	checkLiveMigrationCLI(t, second, vm.ID)
+	verifyLiveMigrationMeasurementArchive(t, second, result)
+}
+
+func TestAcceptanceKVMLiveMigrationRechecksDispatchAuthority(t *testing.T) {
+	for _, tc := range []struct{ name, change, refused string }{
+		{"requester revoked", `UPDATE cmp_memberships SET active=false
+			WHERE (tenant_id,project_id,principal_id)=('lab','compute','administrator')`, "HTTP 403"},
+		{"reviewer revoked", `UPDATE cmp_memberships SET active=false
+			WHERE (tenant_id,project_id,principal_id)=('lab','compute','reviewer')`, "HTTP 403"},
+		{"preparation expired", `UPDATE cmp_kvm_live_migrations SET prepared_at=clock_timestamp()-interval '2 minutes'`, "HTTP 412"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db, first, second, storage, vm := prepareLiveMigration(t)
+			path := fixtureVMSitePath + "/" + vm.ID + "/live-migrations"
+			location := path + "/" + testLiveMigrationID
+			revision := strconv.Quote(strconv.FormatInt(vm.Revision, 10))
+			input := kvm.LiveMigrationInput{ID: testLiveMigrationID, Target: fixtureMigrationHost}
+			expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "POST", path, revision, "", input), 202, nil)
+			expectKVM(t, kvmRequest(t, second, fixtureKVMReviewer, "POST", location+"/review", revision, "",
+				kvm.VMReview{Decision: "approve"}), 200, nil)
+			runSource, runTarget, fixture := liveMigrationAgents(t, first, second, storage, vm)
+			if err := runTarget(); err != nil {
+				t.Fatal(err)
+			}
+			fixture.afterArm = func(ctx context.Context) error {
+				var dispatched bool
+				if err := db.QueryRowContext(ctx, `SELECT status='dispatched' FROM cmp_kvm_live_migrations WHERE migration_id=$1`,
+					testLiveMigrationID).Scan(&dispatched); err != nil || !dispatched {
+					return fmt.Errorf("second probe ran outside the dispatch window: %t %v", dispatched, err)
+				}
+				res, err := db.ExecContext(ctx, tc.change)
+				if err != nil {
+					return err
+				}
+				if count, err := res.RowsAffected(); err != nil || count != 1 {
+					return fmt.Errorf("dispatch fixture updated %d rows: %v", count, err)
+				}
+				return nil
+			}
+			if err := runSource(); err == nil || !strings.Contains(err.Error(), tc.refused) || fixture.writes != 0 || fixture.remotePoolChecks != 2 {
+				t.Fatalf("changed authority or preparation allowed a libvirt write: writes=%d checks=%d err=%v",
+					fixture.writes, fixture.remotePoolChecks, err)
+			}
+			var armed kvm.LiveMigration
+			expectKVM(t, kvmRequest(t, second, fixtureKVMOperator, "GET", location, "", "", nil), 200, &armed)
+			if armed.Status != "dispatched" || armed.DispatchedAt == nil {
+				t.Fatalf("blocked source lost its dispatch receipt: %+v", armed)
+			}
+			if err := runSource(); err != nil || fixture.writes != 0 {
+				t.Fatalf("source recovery attempted a write: %v", err)
+			}
+			var unchanged kvm.LiveMigration
+			expectKVM(t, kvmRequest(t, first, fixtureKVMOperator, "GET", location, "", "", nil), 200, &unchanged)
+			if unchanged.Revision != armed.Revision || unchanged.Status != "dispatched" {
+				t.Fatalf("read-only recovery changed the dispatch receipt without evidence: %+v", unchanged)
+			}
+		})
+	}
 }
 
 func TestAcceptanceKVMLiveMigrationFencedAbort(t *testing.T) {
@@ -210,7 +312,8 @@ func TestAcceptanceKVMLiveMigrationFencedAbort(t *testing.T) {
 	targetAgent := kvm.AgentIdentity{UUID: fixtureMigrationUUID, Generation: 1}
 	workPath := "/live-migrations/" + vm.ID + "/" + migration.ID
 	digest := strings.Repeat("a", 64)
-	prepare := kvm.LiveMigrationCommand{AgentIdentity: sourceAgent, Action: "prepare", NetworkSHA256: digest, Revision: approved.Revision}
+	prepare := kvm.LiveMigrationCommand{AgentIdentity: sourceAgent, Action: "prepare", NetworkSHA256: digest,
+		Revision: approved.Revision, SourceUUID: fixtureKVMUUID}
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAgent, "POST", fixtureVMHostPath+workPath, "", "", prepare), 409, nil)
 	runSource, runTarget, fixture := liveMigrationAgents(t, first, second, storage, vm)
 	if err := runTarget(); err != nil {
@@ -337,8 +440,10 @@ type liveMigrationFixture struct {
 	targetBridge       string
 	targetStorageFault string
 	driftAfterArm      bool
+	afterArm           func(context.Context) error
 	remotePoolChecks   int
 	wrongDestination   bool
+	sourceProbeFault   string
 	blockDeparture     bool
 	writes             int
 }
@@ -368,16 +473,39 @@ func liveMigrationAgents(t *testing.T, first, second http.Handler, storage kvm.S
 			return source.Read(ctx, args...)
 		}
 		data, err := target.Read(ctx, args...)
-		if err == nil && f.driftAfterArm && slices.Equal(args, []string{"pool-dumpxml", "--pool", vm.StoragePool, "--inactive"}) {
+		if err == nil && (f.driftAfterArm || f.afterArm != nil) && slices.Equal(args, []string{"pool-dumpxml", "--pool", vm.StoragePool, "--inactive"}) {
 			f.remotePoolChecks++
 			if f.remotePoolChecks == 2 {
-				return bytes.Replace(data, []byte(storage.Export), []byte("/wrong-export"), 1), nil
+				if f.driftAfterArm {
+					return bytes.Replace(data, []byte(storage.Export), []byte("/wrong-export"), 1), nil
+				}
+				return data, f.afterArm(ctx)
 			}
 		}
 		return data, err
 	}
+	target.Remote = func(ctx context.Context, uri *url.URL, args ...string) ([]byte, error) {
+		if uri.String() != testLiveSource {
+			t.Fatal("selected a source outside the site allowlist")
+		}
+		if f.sourceProbeFault == "offline" {
+			return nil, errors.New("fixture source is unavailable")
+		}
+		if f.sourceProbeFault == "wrong-host" && slices.Equal(args, []string{"capabilities"}) {
+			return target.Read(ctx, args...)
+		}
+		if slices.Equal(args, []string{"list", "--all", "--uuid"}) {
+			switch f.sourceProbeFault {
+			case "domain-returned":
+				return []byte(f.vm), nil
+			case "invalid-list":
+				return []byte("invalid domain UUID"), nil
+			}
+		}
+		return source.Read(ctx, args...)
+	}
 	return liveTestAgent(t, first, vm.ID, "host-one", fixtureKVMAgent, `{"destinations":{"host-two":"`+testLiveDestination+`"}}`, source),
-		liveTestAgent(t, second, vm.ID, fixtureMigrationHost, fixtureKVMReplacement, "{}", target), f
+		liveTestAgent(t, second, vm.ID, fixtureMigrationHost, fixtureKVMReplacement, `{"sources":{"host-one":"`+testLiveSource+`"}}`, target), f
 }
 
 func (f *liveMigrationFixture) runner(t *testing.T, root string, storage kvm.SharedStorageSpec, disk string, source bool) kvmapp.KVMLiveMigrationRunner {

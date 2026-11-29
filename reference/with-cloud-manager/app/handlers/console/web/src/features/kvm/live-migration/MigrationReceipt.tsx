@@ -29,6 +29,8 @@ function receiptFields(item: Migration): DetailField[] {
   ] as const) {
     if (value) fields.push([label, timestamp(value)])
   }
+  if (item.prepared_source_uuid) fields.push([translate('ui.migration_prepared_source_uuid'), item.prepared_source_uuid])
+  if (item.verified_source_uuid) fields.push([translate('ui.migration_verified_source_uuid'), item.verified_source_uuid])
   if (item.aborted_by) fields.push([translate('ui.terminator'), item.aborted_by], [translate('ui.termination_of_evidence_sha_256'), item.abort_evidence_sha256])
   return fields
 }

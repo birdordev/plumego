@@ -44,7 +44,7 @@ func runOperationLatencyGate(ctx context.Context, base *url.URL, tenant, project
 		return err
 	}
 	base = base.JoinPath("v1", "tenants", url.PathEscape(tenant), "projects", url.PathEscape(project), "operation-latency")
-	cases, passed, err := collectOperationLatencyCases(ctx, base, manifest, manifest.Until, token, transport)
+	cases, passed, err := collectOperationLatencyCases(ctx, base, manifest, manifest.Until, 0, token, transport)
 	if err != nil {
 		return err
 	}
@@ -60,12 +60,21 @@ func runOperationLatencyGate(ctx context.Context, base *url.URL, tenant, project
 }
 
 func collectOperationLatencyCases(ctx context.Context, base *url.URL, manifest OperationLatencyGateManifest,
-	settledAfter time.Time, token string, transport http.RoundTripper,
+	settledAfter time.Time, retryWindow time.Duration, token string, transport http.RoundTripper,
 ) ([]operationLatencyGateResult, bool, error) {
 	cases := make([]operationLatencyGateResult, 0, len(manifest.Cases))
 	passed := true
 	for _, cohort := range manifest.Cases {
 		result := checkOperationLatencyCase(ctx, base, manifest, cohort, settledAfter, token, transport)
+		if retryWindow > 0 && result.AsOf != nil {
+			lag := settledAfter.Sub(*result.AsOf)
+			if lag > 0 && lag <= retryWindow {
+				if err := waitForCapacityTime(ctx, time.Now().Add(lag+50*time.Millisecond)); err != nil {
+					return nil, false, err
+				}
+				result = checkOperationLatencyCase(ctx, base, manifest, cohort, settledAfter, token, transport)
+			}
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
 		}

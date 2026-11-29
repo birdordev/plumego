@@ -215,7 +215,8 @@ func checkFreshnessCLIAndSpec(t *testing.T, handler http.Handler) {
 		reportSchema.Properties["items"].Items.Properties["dispatch_state"].Type != "string" {
 		t.Fatal("freshness OpenAPI dispatch contract is incomplete")
 	}
-	if reportSchema.Properties["repeat_summary"].Properties["completed_twice"].Type != "integer" {
+	repeat := reportSchema.Properties["repeat_summary"].Properties
+	if repeat["completed_twice"].Type != "integer" || repeat["window_basis"].Type != "string" {
 		t.Fatal("freshness OpenAPI repeat completion contract is incomplete")
 	}
 }

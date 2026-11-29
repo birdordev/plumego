@@ -35,13 +35,17 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			}
 			fixture := target.fixture()
 			seedPowerDrillData(t, db, fixture, target.parked)
+			store := inventory.NewStore(db)
+			// First settle the in-flight scan in the seed data, then use two fresh scans to
+			// verify the approval window.
+			scanCapacityReleaseInventory(t, store, fixture, target.parked, 1)
 			var since time.Time
 			if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&since); err != nil {
 				t.Fatal(err)
 			}
 			pitrExec(t, db, `INSERT INTO cmp_inventory_schedules(tenant_id,account_id,region,kind,interval_seconds,next_at)
 				SELECT tenant_id,account_id,region,kind,300,clock_timestamp()+interval '5 minutes' FROM cmp_inventory_scopes;`)
-			scanCapacityReleaseInventory(t, inventory.NewStore(db), fixture, target.parked)
+			scanCapacityReleaseInventory(t, store, fixture, target.parked, 2)
 			remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
 			defer remote.Close()
 			endpoint, err := url.Parse(remote.URL)
@@ -116,6 +120,7 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			badArgs, badEvidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, &bad, false)
 			verifyCapacityRelease(t, server, badArgs, badEvidence, "asset_report_mismatch")
 			checkSignedCapacityRepeat(t, server, target.provider, op, capacity, until)
+			checkSignedCapacityInventoryWindow(t, server, target.provider, op, capacity, until)
 			checkSignedCapacityDispatch(t, server, target.provider, op, capacity, until)
 			path := filepath.Join(args[6], "admission-report.json")
 			if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
@@ -126,14 +131,14 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 	}
 }
 
-func scanCapacityReleaseInventory(t *testing.T, store inventory.Store, fixture *powerFixture, parked string) {
+func scanCapacityReleaseInventory(t *testing.T, store inventory.Store, fixture *powerFixture, parked string, rounds int) {
 	t.Helper()
 	key := inventory.Key{Tenant: "tenant", Account: fixture.provider, Region: fixture.region, Kind: provider.Instance}
 	discovery := freshnessDiscovery{objects: []provider.Object{
 		{ID: fixture.instance, Name: "fixture-instance", Status: "stopped"},
 		{ID: parked, Name: "fixture-instance", Status: "stopped"},
 	}}
-	for range 2 {
+	for range rounds {
 		claim := startFreshnessScan(t, store, key)
 		if _, done, err := store.ScanPage(t.Context(), claim, discovery); err != nil || !done {
 			t.Fatalf("could not complete release inventory scan: done=%t error=%v", done, err)
@@ -152,6 +157,31 @@ func checkSignedCapacityRepeat(t *testing.T, server *httptest.Server, vendor str
 		t.Fatalf("capacity report did not capture completed scans: %+v", summary)
 	} else {
 		summary.CompletedTwice, summary.CompletedOnce = 0, 1
+	}
+	assetJSON, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capacity.AssetReport = assetJSON
+	args, evidence := operationReleaseFixture(t, server.URL, vendor, op, capacity.From, until, &capacity, false)
+	verifyCapacityRelease(t, server, args, evidence, "asset_report_mismatch")
+}
+
+func checkSignedCapacityInventoryWindow(t *testing.T, server *httptest.Server, vendor string, op operations.Operation,
+	capacity capacityReleaseFixture, until time.Time,
+) {
+	t.Helper()
+	var report commands.AssetCapacityEvidence
+	if err := json.Unmarshal(capacity.AssetReport, &report); err != nil {
+		t.Fatal(err)
+	}
+	rounds := report.Inventory.Rounds
+	baseline := rounds[0].Providers[0].Sample.AsOf
+	for i := 1; i < len(rounds)-1; i++ {
+		// Keep the incremental relationships and already-approved scope digests, moving only the
+		// in-payload database observation ahead of the payload.
+		elapsed := capacity.From.Sub(baseline) * time.Duration(i) / time.Duration(len(rounds)-1)
+		rounds[i].Providers[0].Sample.AsOf = baseline.Add(elapsed)
 	}
 	assetJSON, err := json.Marshal(report)
 	if err != nil {

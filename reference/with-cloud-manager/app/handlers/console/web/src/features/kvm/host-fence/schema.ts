@@ -8,7 +8,10 @@ const event = z.object({
   evidence_sha256: z.union([evidenceSchema, z.literal('')]).optional(), replacement_agent: identifier.optional(),
 })
 
-export const fenceHistory = z.object({ host: hostDetail, events: z.array(event).max(20) })
+export const fenceHistory = z.object({
+  host: hostDetail, events: z.array(event).max(20),
+  snapshot_revision: revision.optional(), next: z.string().min(1).optional(),
+}).refine((page) => !page.next || page.snapshot_revision !== undefined)
 const workItem = z.object({
   vm_id: z.guid(), placement_id: z.string().min(1), vm_revision: revision, vm_generation: revision,
   state: z.string().min(1), observation: z.string(), pending_recovery_id: identifier.optional(),

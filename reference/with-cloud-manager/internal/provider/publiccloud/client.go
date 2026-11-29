@@ -435,6 +435,7 @@ func (c *Client) codeFailure(code string) error {
 }
 
 func (c *Client) reportFailure(failure *provider.Failure) error {
+	failure.RemoteAuthorizationDenied = failure.Kind == provider.Unauthorized
 	if c.onThrottle != nil && failure.Kind == provider.Throttled {
 		c.onThrottle(failure.RetryAfter)
 	}

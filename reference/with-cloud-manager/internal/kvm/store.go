@@ -28,6 +28,7 @@ const HostImageMigration = "0130_kvm_host_images"
 const SharedStorageMigration = "0131_kvm_shared_storage"
 const LiveMigrationVersion = "0132_kvm_live_migrations"
 const VolumeCleanupMigration = "0133_kvm_volume_cleanups"
+const LiveMigrationSourceVerificationMigration = "0222_kvm_live_migration_source_verification"
 
 func RequiredMigrations() []string {
 	return []string{
@@ -48,6 +49,7 @@ func RequiredMigrations() []string {
 		SharedStorageMigration,
 		LiveMigrationVersion,
 		VolumeCleanupMigration,
+		LiveMigrationSourceVerificationMigration,
 	}
 }
 

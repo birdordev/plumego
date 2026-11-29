@@ -193,7 +193,8 @@ func (s InventorySample) completesRepeat() bool {
 }
 
 func validInventoryRepeatSummary(repeat *inventory.FreshnessRepeatSummary, since, asOf time.Time, total int64) bool {
-	return repeat != nil && repeat.Since.Equal(since) && !since.After(asOf) &&
+	return repeat != nil && repeat.WindowBasis == inventory.FreshnessRepeatWindowBasis &&
+		repeat.Since.Equal(since) && !since.After(asOf) &&
 		matchesSampleTotal(total, repeat.CompletedTwice, repeat.CompletedOnce, repeat.Pending)
 }
 

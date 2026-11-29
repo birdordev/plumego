@@ -359,10 +359,35 @@ func TestAcceptancePersistentInstanceCreation(t *testing.T) {
 	}
 	expectedRef = "fixture/nova-v2"
 	client.object.Status = "ACTIVE"
+	exec(`WITH building AS (
+		INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
+		SELECT tenant_id,account_id,'RegionOne','instance',credential_revision,clock_timestamp()+interval '1 minute'
+		FROM cmp_cloud_accounts WHERE (tenant_id,account_id)=('tenant','nova') RETURNING scope_id
+	) INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
+		SELECT scope_id,$1,'provisional instance','BUILD',1 FROM building`, novaID)
+	checkNovaInventory := func(wantStatus string, wantRunning bool) {
+		t.Helper()
+		var savedStatus string
+		var running bool
+		if err := db.QueryRowContext(ctx, `SELECT o.status,s.running FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING(scope_id)
+			WHERE (s.account_id,s.kind,o.external_id)=('nova','instance',$1)`, novaID).Scan(&savedStatus, &running); err != nil ||
+			savedStatus != wantStatus || running != wantRunning {
+			t.Fatalf("Nova inventory status=%q running=%v, want %q/%v: %v", savedStatus, running, wantStatus, wantRunning, err)
+		}
+	}
+	exec("ALTER TABLE cmp_instance_operation_events ADD CONSTRAINT fail_nova_completion CHECK (status<>'succeeded') NOT VALID")
+	if did, err := store.step(ctx, connect); !did || err == nil {
+		t.Fatalf("injected Nova terminal event error processed=%t error=%v", did, err)
+	}
+	status(nova.ID, "observing")
+	checkNovaInventory("BUILD", true)
+	exec("ALTER TABLE cmp_instance_operation_events DROP CONSTRAINT fail_nova_completion")
+	exec("UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1", nova.ID)
 	step()
 	if op := status(nova.ID, "succeeded"); op.AssetID != novaID || client.observedID != "" || client.launches != 3 {
 		t.Fatalf("Nova did not recover by correlation: %+v", op)
 	}
+	checkNovaInventory("ACTIVE", false)
 	expectedRef = ""
 	changeFixtureWriteMode(t, db, scope, "nova", "enable-write")
 	exec(`UPDATE cmp_instance_operation_budgets SET max_managed_instances=3;
