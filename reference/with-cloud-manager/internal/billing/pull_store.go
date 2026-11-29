@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
+	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
 
@@ -108,6 +109,28 @@ func (p Puller) requireBoundClaim(ctx context.Context, tx *sql.Tx, claim pullCla
 		return identity.ErrForbidden
 	}
 	return nil
+}
+
+func (p Puller) releasePull(ctx context.Context, claim pullClaim) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	outcome := claim.status.Outcome
+	if outcome == "pulling" {
+		outcome = "pending"
+	}
+	return dbutil.WithTransaction(ctx, p.store.db, nil, func(tx *sql.Tx) error {
+		err := p.requireBoundClaim(ctx, tx, claim)
+		if errors.Is(err, ErrPullLease) || errors.Is(err, identity.ErrForbidden) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE cmp_billing_pull_jobs
+			SET lease_token=NULL,lease_until=NULL,outcome=$2,attempted_at=$3
+			WHERE job_id=$1 AND lease_until>clock_timestamp()`, p.id, outcome, claim.status.AttemptedAt)
+		return err
+	})
 }
 
 func (p Puller) finishPull(ctx context.Context, tx *sql.Tx, claim pullClaim, outcome string, delay, failures int, observation string, revision *int64) (PullStatus, error) {

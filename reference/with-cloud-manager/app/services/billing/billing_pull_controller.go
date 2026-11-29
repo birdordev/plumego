@@ -24,16 +24,22 @@ type billingPullResult struct {
 	err    error
 }
 
-func RunBillingPullController(ctx context.Context, plan billingPullPlan, calendarNow func() time.Time) error {
+func RunBillingPullController(ctx context.Context, plan billingPullPlan, calendarNow func() time.Time) (runErr error) {
 	ctx, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
+	results := make(chan billingPullResult, maxBillingPulls)
 	defer func() {
 		cancel()
 		workers.Wait()
+		close(results)
+		for result := range results {
+			if errors.Is(result.err, billing.ErrPullRelease) && !errors.Is(runErr, billing.ErrPullRelease) {
+				runErr = errors.Join(runErr, billing.ErrPullRelease)
+			}
+		}
 	}()
 	ticker := time.NewTicker(billingPollInterval)
 	defer ticker.Stop()
-	results := make(chan billingPullResult, maxBillingPulls)
 	active := make(map[billingPullAccount]struct{}, maxBillingPulls)
 	var cursor int
 	for ctx.Err() == nil {
@@ -64,6 +70,9 @@ func RunBillingPullController(ctx context.Context, plan billingPullPlan, calenda
 			return nil
 		case <-ticker.C:
 		case result := <-results:
+			if errors.Is(result.err, billing.ErrPullRelease) {
+				return billing.ErrPullRelease
+			}
 			if ctx.Err() != nil {
 				return nil
 			}

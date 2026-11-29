@@ -15,6 +15,7 @@ import (
 
 var ErrPullProfile = errors.New("billing pull profile generation conflicts with the active configuration")
 var ErrPullLease = errors.New("billing pull lease expired or was replaced")
+var ErrPullRelease = errors.New("billing pull could not release its canceled lease")
 
 const (
 	MinPullInterval         = 60

@@ -108,14 +108,14 @@ func (p Puller) reserveReadRequest(ctx context.Context, claim pullClaim, method 
 }
 
 func (p Puller) deferRead(ctx context.Context, claim pullClaim, retryAt time.Time) (PullStatus, error) {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var result PullStatus
-	err := dbutil.WithTransaction(cleanup, p.store.db, nil, func(tx *sql.Tx) error {
-		if err := p.requireBoundClaim(cleanup, tx, claim); err != nil {
+	err := dbutil.WithTransaction(ctx, p.store.db, nil, func(tx *sql.Tx) error {
+		if err := p.requireBoundClaim(ctx, tx, claim); err != nil {
 			return err
 		}
-		err := scanPullStatus(tx.QueryRowContext(cleanup, `UPDATE cmp_billing_pull_jobs
+		err := scanPullStatus(tx.QueryRowContext(ctx, `UPDATE cmp_billing_pull_jobs
 			SET next_at=GREATEST(next_at,clock_timestamp(),$2),lease_token=NULL,lease_until=NULL,outcome='deferred',
 				attempted_at=$3
 			WHERE job_id=$1 AND lease_until>clock_timestamp()

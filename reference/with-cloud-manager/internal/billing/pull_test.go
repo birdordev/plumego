@@ -154,6 +154,12 @@ func TestBillingPullLeaseAndAccountGeneration(t *testing.T) {
 	if _, err := first.publish(ctx, claim, report); !errors.Is(err, ErrPullLease) {
 		t.Fatalf("old profile published: %v", err)
 	}
+	if err := first.releasePull(ctx, claim); err != nil {
+		t.Fatalf("release with an obsolete lease: %v", err)
+	}
+	if active, err := second.claim(ctx, true); err != nil || active.token != "" {
+		t.Fatalf("old release cleared the replacement lease: %+v %v", active, err)
+	}
 	if _, err := first.claim(ctx, true); !errors.Is(err, ErrPullProfile) {
 		t.Fatalf("old generation reclaimed: %v", err)
 	}
@@ -212,6 +218,69 @@ func TestBillingPullStaleAccountCannotSettleSchedule(t *testing.T) {
 	status, err = puller.RunOnce(ctx, true)
 	if err != nil || status.Outcome != "unchanged" || status.ReportRevision == nil || *status.ReportRevision != *published.ReportRevision {
 		t.Fatalf("current credentials did not recover the expired claim: %+v %v", status, err)
+	}
+}
+
+type cancelablePullFixture struct {
+	*pullFixture
+	started chan struct{}
+}
+
+func (f cancelablePullFixture) Head(ctx context.Context, _ string, _ string) (provider.ObjectMeta, error) {
+	close(f.started)
+	<-ctx.Done()
+	return provider.ObjectMeta{}, ctx.Err()
+}
+
+func TestBillingPullCancellationAllowsImmediateTakeover(t *testing.T) {
+	store, job, reader := pullDBFixture(t)
+	ctx := t.Context()
+	reader.raw = partCSV("10002,2026-11,CNY,0.3,0.2", "10002,2026-11,USD,0,0")
+	replacement := requirePuller(t, store, job, reader)
+	published, err := replacement.RunOnce(ctx, false)
+	if err != nil || published.Outcome != "published" || published.ReportRevision == nil || published.AttemptedAt == nil {
+		t.Fatalf("initial report: %+v %v", published, err)
+	}
+	var due time.Time
+	if err := store.db.QueryRowContext(ctx, `UPDATE cmp_billing_pull_jobs
+		SET next_at=clock_timestamp()-interval '1 second',failures=2,outcome='transport_failed'
+		RETURNING next_at`).Scan(&due); err != nil {
+		t.Fatal(err)
+	}
+	blocked := cancelablePullFixture{pullFixture: reader, started: make(chan struct{})}
+	old := requirePuller(t, store, job, blocked)
+	attempt, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := old.RunOnce(attempt, false)
+		done <- err
+	}()
+	select {
+	case <-blocked.started:
+	case err := <-done:
+		t.Fatalf("attempt exited before object I/O: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("attempt never reached object storage")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("wrong cancellation result: %v", err)
+		}
+	case <-time.After(6 * time.Second):
+		t.Fatal("canceled pull did not exit")
+	}
+	status, err := store.PullStatus(ctx, job.Key)
+	if err != nil || status.Outcome != "transport_failed" || status.Failures != 2 || !status.NextAt.Equal(due) ||
+		status.AttemptedAt == nil || !status.AttemptedAt.Equal(*published.AttemptedAt) || status.Observation != published.Observation ||
+		status.ReportRevision == nil || *status.ReportRevision != *published.ReportRevision {
+		t.Fatalf("cancellation changed the previous outcome, schedule or report: %+v %v", status, err)
+	}
+	status, err = replacement.RunOnce(ctx, false)
+	if err != nil || status.Outcome != "unchanged" || status.ReportRevision == nil || *status.ReportRevision != *published.ReportRevision {
+		t.Fatalf("replacement could not immediately run the due pull: %+v %v", status, err)
 	}
 }
 

@@ -2,6 +2,7 @@ package cloudtest
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -15,6 +16,15 @@ import (
 )
 
 func TestBillingPullControllerIsolatesSlowAccounts(t *testing.T) {
+	verifyBillingPullControllerShutdown(t, false)
+}
+
+func TestBillingPullControllerReportsLeaseReleaseFailure(t *testing.T) {
+	verifyBillingPullControllerShutdown(t, true)
+}
+
+func verifyBillingPullControllerShutdown(t *testing.T, rejectRelease bool) {
+	t.Helper()
 	ctx := t.Context()
 	db := dbtest.Open(t)
 	if err := cloudmanager.MigrateCloudManager(ctx, db); err != nil {
@@ -73,9 +83,6 @@ func TestBillingPullControllerIsolatesSlowAccounts(t *testing.T) {
 	t.Cleanup(func() {
 		select {
 		case <-done:
-			if controllerErr != nil {
-				t.Error(controllerErr)
-			}
 		case <-time.After(5 * time.Second):
 			t.Error("billing controller did not exit")
 		}
@@ -104,6 +111,10 @@ func TestBillingPullControllerIsolatesSlowAccounts(t *testing.T) {
 		t.Fatalf("another period from the blocked account used a free slot: %s", path)
 	}
 	waitRollingBill(t, store, profiles[3].Key, "not_found")
+	if rejectRelease {
+		pitrExec(t, db, `ALTER TABLE cmp_billing_pull_jobs ADD CONSTRAINT reject_release
+			CHECK (lease_token IS NOT NULL) NOT VALID`)
+	}
 	cancel()
 	select {
 	case <-done:
@@ -114,6 +125,17 @@ func TestBillingPullControllerIsolatesSlowAccounts(t *testing.T) {
 	case <-slowCanceled:
 	default:
 		t.Fatal("controller returned with a live provider request")
+	}
+	status, err := store.PullStatus(ctx, profiles[0].Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rejectRelease {
+		if !errors.Is(controllerErr, billing.ErrPullRelease) || status.Outcome != "pulling" {
+			t.Fatalf("release failure was not reported or changed the active lease: %+v %v", status, controllerErr)
+		}
+	} else if controllerErr != nil || status.Outcome != "pending" || status.AttemptedAt != nil {
+		t.Fatalf("controller did not restore the canceled task: %+v %v", status, controllerErr)
 	}
 }
 

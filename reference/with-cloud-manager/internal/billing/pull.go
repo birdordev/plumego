@@ -26,9 +26,23 @@ type pulledReport struct {
 
 func (p Puller) RunOnce(ctx context.Context, force bool) (PullStatus, error) {
 	claim, err := p.claim(ctx, force)
-	if err != nil || claim.token == "" {
+	if claim.token == "" {
 		return claim.status, err
 	}
+	status := claim.status
+	if err == nil {
+		status, err = p.runClaim(ctx, claim)
+	}
+	if err == nil || ctx.Err() == nil {
+		return status, err
+	}
+	if releaseErr := p.releasePull(ctx, claim); releaseErr != nil {
+		return PullStatus{}, errors.Join(ctx.Err(), ErrPullRelease)
+	}
+	return PullStatus{}, ctx.Err()
+}
+
+func (p Puller) runClaim(ctx context.Context, claim pullClaim) (PullStatus, error) {
 	fetchCtx, cancel := context.WithTimeout(ctx, pullTimeout)
 	defer cancel()
 	p.reader = &budgetedPullReader{puller: p, claim: claim}
@@ -50,15 +64,15 @@ func (p Puller) RunOnce(ctx context.Context, force bool) (PullStatus, error) {
 			err = publishErr
 		}
 	}
+	if ctx.Err() != nil {
+		return PullStatus{}, ctx.Err()
+	}
 	var deferred *billingReadDeferred
 	if errors.As(err, &deferred) {
 		return p.deferRead(ctx, claim, deferred.retryAt)
 	}
 	if errors.Is(err, ErrPullLease) {
 		return PullStatus{}, err
-	}
-	if ctx.Err() != nil {
-		return PullStatus{}, ctx.Err()
 	}
 	return p.finishWithoutReport(ctx, claim, pullFailure(err), err)
 }
