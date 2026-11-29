@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -112,9 +113,28 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 
 	scheduleResponse(t, app, "PUT", memberPath, admin, `"2"`, `{"role":"viewer","active":true}`, 200)
 	afterLast := path + fmt.Sprintf("?after=%d", fixtureSequence+5)
+	const tenantLimit = 8
 	connections := make([]*http.Response, 0, 32)
-	for range cap(connections) {
+	for range tenantLimit {
 		connections = append(connections, call("GET", afterLast, freshnessToken, nil, 200))
+	}
+	limited := call("GET", afterLast, freshnessToken, nil, http.StatusTooManyRequests)
+	if limited.Header.Get("Retry-After") != "2" || limited.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("tenant rejection is missing retry or cache policy: %v", limited.Header)
+	}
+	execFreshness(t, db, `INSERT INTO cmp_instance_operations
+		(operation_id,tenant_id,project_id,principal_id,account_id,region,resource_kind,action,status,
+		 idempotency_key,request_hash,credential_revision,membership_revision,ownership_revision)
+		VALUES ('stream-shared','lab','shared','viewer','tc','ap-test','network','create-network','applying',
+		 'stream-shared',decode(repeat('00',32),'hex'),1,1,0)`)
+	call("GET", "/v1/tenants/lab/projects/shared/operations/stream-shared/events/stream", freshnessToken, nil, http.StatusTooManyRequests)
+	call("HEAD", afterLast, freshnessToken, nil, http.StatusOK)
+	call("GET", afterLast, "", nil, http.StatusUnauthorized)
+	for _, tenant := range []string{"foreign", "cold-one", "cold-two"} {
+		token, tenantPath := prepareOperationStreamTenant(t, db, tenant)
+		for range tenantLimit {
+			connections = append(connections, call("GET", tenantPath, token, nil, 200))
+		}
 	}
 	call("GET", afterLast, freshnessToken, nil, 503)
 	for _, res := range connections {
@@ -125,7 +145,7 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 	// Wait for cancellation to propagate and confirm the connection quota can be reused.
 	wait := time.Now().Add(2 * time.Second)
 	for {
-		req, err := http.NewRequestWithContext(t.Context(), "HEAD", server.URL+afterLast, nil)
+		req, err := http.NewRequestWithContext(t.Context(), "GET", server.URL+afterLast, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +158,7 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 		if res.StatusCode == 200 {
 			break
 		}
-		if res.StatusCode != 503 || time.Now().After(wait) {
+		if res.StatusCode != 503 && res.StatusCode != 429 || time.Now().After(wait) {
 			t.Fatalf("stream capacity did not recover: %d", res.StatusCode)
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -149,6 +169,29 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 	if err := server.Config.Shutdown(drain); err != nil {
 		t.Fatalf("open event stream prevented graceful shutdown: %v", err)
 	}
+}
+
+func prepareOperationStreamTenant(t *testing.T, db *sql.DB, tenant string) (token, path string) {
+	t.Helper()
+	operation := "stream-" + tenant
+	token = "fixture-operation-stream-viewer-" + tenant
+	digest := sha256.Sum256([]byte(token))
+	execFreshness(t, db, `INSERT INTO cmp_tenants VALUES ($1) ON CONFLICT DO NOTHING`, tenant)
+	execFreshness(t, db, `INSERT INTO cmp_projects VALUES ($1,'compute') ON CONFLICT DO NOTHING`, tenant)
+	execFreshness(t, db, `INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
+		VALUES ($1,'viewer','service','fixture','stream-viewer')`, tenant)
+	execFreshness(t, db, `INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role)
+		VALUES ($1,'compute','viewer','viewer')`, tenant)
+	execFreshness(t, db, `INSERT INTO cmp_cloud_accounts (tenant_id,account_id,project_id,provider,remote_identity,credential_ref,mode)
+		VALUES ($1,'stream-cloud','compute','tencent-cvm',$2,'fixture/private-stream','read_only')`, tenant, operation)
+	execFreshness(t, db, `INSERT INTO cmp_service_tokens (token_hash,tenant_id,principal_id,expires_at)
+		VALUES ($1,$2,'viewer',now()+interval '10 minutes')`, digest[:], tenant)
+	execFreshness(t, db, `INSERT INTO cmp_instance_operations
+		(operation_id,tenant_id,project_id,principal_id,account_id,region,resource_kind,action,status,
+		 idempotency_key,request_hash,credential_revision,membership_revision,ownership_revision)
+		VALUES ($1,$2,'compute','viewer','stream-cloud','ap-test','network','create-network','applying',
+		 $1,decode(repeat('00',32),'hex'),1,1,0)`, operation, tenant)
+	return token, "/v1/tenants/" + tenant + "/projects/compute/operations/" + operation + "/events/stream"
 }
 
 func readOperationStreamFrame(t *testing.T, reader *bufio.Reader) (id, event, data string) {

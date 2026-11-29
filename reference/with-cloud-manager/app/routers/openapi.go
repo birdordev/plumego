@@ -795,7 +795,9 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"200": {Description: "Bounded SSE. Each operation carries a decimal sequence and status. On access revocation you receive access-revoked.",
 				Content: map[string]openapi.MediaType{"text/event-stream": {Schema: openapi.String}}},
 			"400": {Description: "Invalid cursor"}, "401": {Description: "Missing or invalid credential"},
-			"403": {Description: "Project or operation not accessible"}, "503": {Description: "Connection limit reached or store unavailable"},
+			"403": {Description: "Project or operation not accessible"},
+			"429": {Description: "Tenant connection limit reached. Retry-After provides the retry interval in seconds."},
+			"503": {Description: "Process connection limit reached or store unavailable"},
 		},
 	}
 	hints["GET "+operationhttp.OperationBacklogRoute] = operationhttp.OperationBacklogOpenAPI(readAuth)

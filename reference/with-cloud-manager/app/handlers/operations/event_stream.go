@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 
+	"github.com/birdordev/plumego/contract"
 	plumelog "github.com/birdordev/plumego/log"
 	"github.com/birdordev/plumego/router"
 
@@ -22,12 +24,39 @@ import (
 const OperationEventStreamRoute = ProjectOperationsRoute + "/:operation/events/stream"
 
 const (
-	eventStreamLifetime = 8 * time.Second
-	eventStreamPoll     = 2 * time.Second
-	eventStreamPageSize = 100
+	eventStreamLifetime    = 8 * time.Second
+	eventStreamPoll        = 2 * time.Second
+	eventStreamPageSize    = 100
+	eventStreamTenantLimit = 8
 )
 
+type tenantEventStreams struct {
+	mu     sync.Mutex
+	active map[string]int
+}
+
+func (s *tenantEventStreams) acquire(tenant string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active[tenant] >= eventStreamTenantLimit {
+		return false
+	}
+	s.active[tenant]++
+	return true
+}
+
+func (s *tenantEventStreams) release(tenant string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active[tenant] == 1 {
+		delete(s.active, tenant)
+	} else {
+		s.active[tenant]--
+	}
+}
+
 func OperationEventStreamHandler(store operations.Store, logger plumelog.StructuredLogger) http.Handler {
+	slots := tenantEventStreams{active: make(map[string]int)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, ok := transport.RequestCredential(r)
@@ -64,6 +93,13 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 			return controller.SetWriteDeadline(limit)
 		}
 		if r.Method != http.MethodHead {
+			if !slots.acquire(scope.Tenant) {
+				w.Header().Set("Retry-After", strconv.FormatInt(int64(eventStreamPoll/time.Second), 10))
+				writeOperationEventError(w, r, contract.NewErrorBuilder().Type(contract.TypeRateLimited).
+					Message("tenant operation event stream capacity is busy").Build(), logger)
+				return
+			}
+			defer slots.release(scope.Tenant)
 			if err := setDeadline(); err != nil {
 				writeOperationEventError(w, r, err, logger)
 				return

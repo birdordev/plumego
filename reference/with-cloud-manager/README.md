@@ -1912,7 +1912,7 @@ cloud-manager audit list TENANT PROJECT --category operation_budget
 
 项目 API 提供 `GET /v1/tenants/{tenant}/projects/{project}/operations/{operation}/events/stream`。首次连接用 `after` 指定已读取序号，重连可发送 `Last-Event-ID`，它优先于查询参数。每个 `operation` 事件携带十进制字符串序号、状态和记录时间。`id` 对应相同序号。JSON 事件分页继续使用原路径。
 
-单次流最多持续 8 秒、最多返回 100 条事件。连接中每 2 秒查询一次事件并重新检查凭据和项目授权。连接建立后检测到撤权时发送 `access-revoked` 并关闭。原生 EventSource 使用服务端设置的 2 秒重连间隔。服务每进程最多同时处理 32 条流，满载时返回 503。反向代理需及时转发 `text/event-stream`，以免缓冲延迟。
+单次流最多持续 8 秒、最多返回 100 条事件。连接中每 2 秒查询一次事件并重新检查凭据和项目授权。连接建立后检测到撤权时发送 `access-revoked` 并关闭。原生 EventSource 使用服务端设置的 2 秒重连间隔。每个 API 进程最多同时处理 32 条流，满载时返回 503。同一租户在每个进程最多持有 8 条已授权实时流，跨项目共用。超过租户上限时返回 429 和 `Retry-After: 2`。HEAD 不占用租户实时流名额。反向代理需及时转发 `text/event-stream`，以免缓冲延迟。
 
 CLI 使用同一项目事件流，可从最近保存的序号继续。
 
