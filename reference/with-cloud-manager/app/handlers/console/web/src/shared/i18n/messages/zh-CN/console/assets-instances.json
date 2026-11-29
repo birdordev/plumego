@@ -1,6 +1,6 @@
 {
   "ui.alibaba_cloud_instances_must_use_standard_shutdown_mode_the_new_s": "阿里云实例须使用普通停机模式。变更后的规格在后续开机时生效。",
-  "ui.batch_operations_1": "批量操作（",
+  "ui.batch_operations_count": "批量操作（{{0}}）",
   "ui.check_instances": "核对实例",
   "ui.checking_current_attribution_and_inventory_disk": "正在核对当前归属和盘点系统盘…",
   "ui.confirm_instance_id": "确认实例 ID",

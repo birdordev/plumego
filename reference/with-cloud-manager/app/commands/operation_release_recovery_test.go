@@ -1,0 +1,222 @@
+package commands
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/delivery"
+	"with-cloud-manager/internal/operations"
+)
+
+func TestOperationReleaseRecoveryEvidence(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		issue string
+		edit  func(*releaseRecoveryFixture)
+	}{
+		{name: "pitr"},
+		{name: "failover", edit: func(f *releaseRecoveryFixture) {
+			f.gate.policy.Recovery[0].Kind, f.timeline.Kind = "failover", "failover"
+		}},
+		{name: "wrong-environment", issue: "recovery_timeline_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.timeline.Environment = "other"
+		}},
+		{name: "overlapping-write-authority", issue: "recovery_timeline_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.timeline.TargetWritableAt = f.timeline.SourceFencedAt
+		}},
+		{name: "thaw-before-cloud-reconciliation", issue: "recovery_timeline_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.timeline.ThawedAt = f.timeline.APIReadyAt
+		}},
+		{name: "early-recovery-claim", issue: "recovery_operation_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.finishedAt = f.timeline.APIReadyAt.Add(-time.Second)
+		}},
+		{name: "late-first-dispatch", issue: "recovery_operation_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.dispatchedAt = f.timeline.DisruptedAt
+		}},
+		{name: "manual-settlement", issue: "recovery_operation_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.outcomeReason = "manual_review"
+		}},
+		{name: "positive-lag-fails-zero-budget", issue: "recovery_point_threshold_failed", edit: func(f *releaseRecoveryFixture) {
+			*f.gate.policy.Recovery[0].MaximumRecoveryPointMS = 0
+		}},
+		{name: "api-over-threshold-by-one-nanosecond", issue: "recovery_api_threshold_failed", edit: func(f *releaseRecoveryFixture) {
+			f.timeline.APIReadyAt = f.timeline.APIReadyAt.Add(time.Nanosecond)
+		}},
+		{name: "slow-cloud-reconciliation", issue: "recovery_reconciliation_threshold_failed", edit: func(f *releaseRecoveryFixture) {
+			f.gate.policy.Recovery[0].MaximumReconciliationMS--
+		}},
+		{name: "duplicate-effect", issue: "duplicate_effects", edit: func(f *releaseRecoveryFixture) {
+			one := uint64(1)
+			f.timeline.Failures.DuplicateEffects = &one
+		}},
+		{name: "missing-zero-counter", issue: "stale_writer_success", edit: func(f *releaseRecoveryFixture) {
+			f.timeline.Failures.StaleWriterSuccess = nil
+		}},
+		{name: "missing-post-point-receipt", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.manifest.ExpectedEffects = append(f.manifest.ExpectedEffects, delivery.ExpectedTerminalEffect{OperationID: "op-post-point", Status: "succeeded"})
+			f.report.ExpectedEffects = append(f.report.ExpectedEffects, delivery.ExpectedTerminalEffectCheck{
+				ExpectedTerminalEffect: f.manifest.ExpectedEffects[2], State: "receipt_missing",
+			})
+			f.report.Clean = false
+		}},
+		{name: "clean-report-omits-approved-operation", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.gate.policy.Recovery[0].ExpectedEffectsSHA256 = recoveryExpectedEffectsSHA256(map[string]string{
+				"op-confirmed": "succeeded", "op-recovered": "succeeded", "op-post-point": "succeeded",
+			})
+		}},
+		{name: "report-generated-after-thaw", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.report.CheckedAt = f.timeline.ThawedAt.Add(time.Nanosecond)
+		}},
+		{name: "confirmed-delivery-was-regenerated", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.report.Items[0].State, f.report.Items[0].SourceDelivery = "regenerated", "replacement-confirmed-delivery"
+			f.report.Counts = map[string]int{"regenerated": 2}
+		}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			f := newReleaseRecoveryFixture(t)
+			if scenario.edit != nil {
+				scenario.edit(&f)
+			}
+			f.writeArchive(t)
+			report, err := f.run(t)
+			passed := scenario.issue == ""
+			if (err == nil) != passed || report.Passed != passed || len(report.Recovery) != 1 || report.Recovery[0].Passed != passed {
+				t.Fatalf("unexpected recovery gate result: %+v, error %v", report, err)
+			}
+			result := report.Recovery[0]
+			if !passed && !slices.Contains(result.Issues, scenario.issue) {
+				t.Fatalf("missing %s in %+v", scenario.issue, result)
+			}
+			if passed && (result.RecoveryPointLagMS == nil || *result.RecoveryPointLagMS != 1000 ||
+				result.APIRecoveryMS == nil || *result.APIRecoveryMS != 3000 || result.ReconciliationMS == nil || *result.ReconciliationMS != 2000) {
+				t.Fatalf("unexpected recovery measurements: %+v", result)
+			}
+		})
+	}
+}
+
+func TestOperationReleaseRecoveryRejectsIncompleteSignedArchives(t *testing.T) {
+	for _, scenario := range []struct {
+		name string
+		edit func(*releaseRecoveryFixture)
+	}{
+		{"missing-archive", func(f *releaseRecoveryFixture) { f.gate.recovery = nil }},
+		{"wrong-archive-name", func(f *releaseRecoveryFixture) { f.gate.recovery[0].Name = "other" }},
+		{"duplicate-artifact", func(f *releaseRecoveryFixture) { f.gate.recovery[0].ReceiptReport = f.gate.recovery[0].Timeline }},
+		{"no-build-provenance", func(f *releaseRecoveryFixture) { f.gate.policy.RequireWorkerRevision = false }},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			f := newReleaseRecoveryFixture(t)
+			f.writeArchive(t)
+			scenario.edit(&f)
+			if report, err := f.run(t); err == nil || report.Passed || len(report.Cases) != 0 {
+				t.Fatalf("invalid recovery material was accepted: %+v, error %v", report, err)
+			}
+		})
+	}
+}
+
+type releaseRecoveryFixture struct {
+	gate                     releaseGateFixture
+	timeline                 releaseRecoveryTimeline
+	manifest                 delivery.ReceiptManifest
+	report                   delivery.Reconciliation
+	finishedAt, dispatchedAt time.Time
+	outcomeReason            string
+}
+
+func newReleaseRecoveryFixture(t *testing.T) releaseRecoveryFixture {
+	t.Helper()
+	f := releaseRecoveryFixture{gate: newReleaseGateFixture(t)}
+	p := &f.gate.policy
+	start := p.From
+	p.RequireWorkerRevision, p.RequireAPIRevision = true, true
+	f.gate.headers = func(_ *http.Request, header http.Header) { header.Set(models.BuildRevisionHeader, p.Revision) }
+	for i, name := range []string{"confirmed", "recovered"} {
+		p.Cases[i].Name, p.Cases[i].ExpectedStatus = name, "succeeded"
+		f.gate.records[i].Name, f.gate.records[i].Operation = name, "op-"+name
+	}
+	pointBudget := int64(1000)
+	p.Recovery = []releaseRecoveryCase{{Name: "pg-recovery", Kind: "pitr", ConfirmedCase: "confirmed", RecoveredCase: "recovered",
+		MaximumRecoveryPointMS: &pointBudget, MaximumAPIRecoveryMS: 3000, MaximumReconciliationMS: 2000,
+		ExpectedEffectsSHA256: recoveryExpectedEffectsSHA256(map[string]string{"op-confirmed": "succeeded", "op-recovered": "succeeded"})}}
+	point := start.Add(3 * time.Minute)
+	f.timeline = releaseRecoveryTimeline{Version: 1, Name: "pg-recovery", Kind: "pitr", Revision: p.Revision, Environment: p.Environment,
+		Tenant: p.Tenant, Project: p.Project, Provider: p.Cases[0].Provider, Account: p.Cases[0].Account, Region: p.Cases[0].Region,
+		ConfirmedOperation: "op-confirmed", RecoveredOperation: "op-recovered", FrozenAt: point.Add(-time.Second), RecoveryPointAt: point,
+		DisruptedAt: point.Add(time.Second), SourceFencedAt: point.Add(2 * time.Second), TargetWritableAt: point.Add(3 * time.Second),
+		APIReadyAt: point.Add(4 * time.Second), CloudReconciledAt: point.Add(6 * time.Second), ThawedAt: point.Add(9 * time.Second),
+		Failures: f.gate.records[0].Failures}
+	f.finishedAt, f.dispatchedAt = point.Add(5*time.Second), start.Add(90*time.Second)
+	f.outcomeReason = "desired_state_observed"
+	coverage := &delivery.ReceiptCoverage{From: start, Until: point.Add(7 * time.Second)}
+	f.manifest = delivery.ReceiptManifest{Sink: "it-backup", Tenant: p.Tenant, Project: p.Project, Coverage: coverage}
+	f.report = delivery.Reconciliation{Sink: f.manifest.Sink, Tenant: p.Tenant, Project: p.Project, Coverage: coverage, CheckedAt: point.Add(8 * time.Second),
+		Clean: true, Counts: map[string]int{"matched": 1, "regenerated": 1}}
+	for i, id := range []string{"op-confirmed", "op-recovered"} {
+		deliveryID, state, source := id+"-event", "matched", id+"-event"
+		occurred := start.Add(2 * time.Minute)
+		if i == 1 {
+			state, source, occurred = "regenerated", id+"-regenerated", f.finishedAt
+		}
+		effect := delivery.ExpectedTerminalEffect{OperationID: id, Status: "succeeded"}
+		receipt := delivery.TerminalReceipt{DeliveryID: deliveryID, OperationID: id, EffectID: "cmp-op-final-v1:" + id,
+			Type: "instance.operation.succeeded", Action: "start", Account: f.timeline.Account, Region: f.timeline.Region,
+			BodySHA256: releaseSHA256([]byte(id)), OccurredAt: &occurred}
+		f.manifest.Receipts = append(f.manifest.Receipts, receipt)
+		f.manifest.ExpectedEffects = append(f.manifest.ExpectedEffects, effect)
+		f.report.ExpectedEffects = append(f.report.ExpectedEffects, delivery.ExpectedTerminalEffectCheck{
+			ExpectedTerminalEffect: effect, State: "verified", SourceStatus: "succeeded",
+		})
+		f.report.Items = append(f.report.Items, delivery.ReconciliationItem{EffectID: receipt.EffectID, OperationID: id,
+			DeliveryID: deliveryID, State: state, SourceStatus: "succeeded", SourceDelivery: source})
+	}
+	return f
+}
+
+func (f *releaseRecoveryFixture) writeArchive(t *testing.T) {
+	t.Helper()
+	write := func(name string, data any) releaseArtifact {
+		t.Helper()
+		serialized, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeReleaseFixture(t, f.gate.root, name, serialized)
+		return releaseArtifact{Path: name, SHA256: releaseSHA256(serialized)}
+	}
+	f.gate.recovery = []releaseRecoveryArchive{{Name: f.timeline.Name,
+		Timeline: write("timeline.json", f.timeline), ReceiptManifest: write("receipts.json", f.manifest), ReceiptReport: write("reconcile.json", f.report)}}
+}
+
+func (f releaseRecoveryFixture) run(t *testing.T) (operationReleaseReport, error) {
+	t.Helper()
+	wire := func(request *http.Request, data any) (int, any) {
+		switch value := data.(type) {
+		case operations.Operation:
+			if value.ID == "op-recovered" {
+				value.UpdatedAt = &f.finishedAt
+				value.OutcomeReason = f.outcomeReason
+			}
+			data = value
+		case operations.EventPage:
+			if request.URL.Query().Get("after") == "7" {
+				terminal := value.Events[0]
+				first := f.gate.policy.From.Add(80 * time.Second)
+				if strings.Contains(request.URL.Path, "/op-recovered/") {
+					terminal.RecordedAt, first = f.finishedAt, f.dispatchedAt
+				}
+				value.Events = []operations.OperationEvent{{Sequence: 8, Status: "applying", RecordedAt: first,
+					DispatchWorkerRevision: f.gate.policy.Revision}, terminal}
+				data = value
+			}
+		}
+		return http.StatusOK, data
+	}
+	return f.gate.run(t, serveReleaseFixture(t, f.gate, wire), nil, nil)
+}

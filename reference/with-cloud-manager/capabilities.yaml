@@ -27,6 +27,10 @@ platform:
   cloud-account-write-mode: verified-provider-mode-switch-with-versioned-dispatch-and-transactional-audit
   cloud-account-operation-rollout: priority-provider-account-region-action-allowlist-with-revision-fenced-dispatch-and-browser-administration
   operation-worker-observation-mode: recovery-readback-without-new-dispatch-or-aws-create-replay
+  operation-recovery-dispatch-fence: database-guarded-first-dispatch-and-replay-with-recovery-cutoff-and-audited-thaw
+  operation-recovery-thaw-proof: independent-signed-admissions-reconciled-bidirectionally-with-the-restored-ledger-in-the-thaw-transaction
+  operation-recovery-preview: signed-read-only-admission-findings-with-bounded-pagination-and-the-same-thaw-comparison
+  operation-admission-archive: opt-in-first-admission-webhooks-with-transactional-capture-and-stable-retry-identity
   operation-worker-tenant: optional-reserved-process-capacity-with-tenant-scoped-leasing-and-inline-expiration
   operation-worker-tenant-indexes: concurrent-index-build-with-interruption-recovery-and-startup-gate
   operation-worker-tenant-rotation: transactional-shared-worker-round-robin-with-eligibility-and-lock-contention-fallback
@@ -48,6 +52,7 @@ platform:
   operation-release-evidence: signed-case-and-artifact-bindings-with-live-provider-scope-and-terminal-ledger-verification
   operation-release-api-revision: opt-in-clean-git-build-revision-verification-on-every-live-ledger-read
   operation-release-worker-revision: lease-fenced-first-dispatch-and-aws-launch-replay-build-provenance
+  operation-release-recovery: signed-failover-and-pitr-timelines-with-live-operation-and-approved-terminal-effect-verification
   operation-release-rollout-coverage: project-readable-active-allowlist-and-verified-dispatch-with-current-policy-and-credential-revisions
   image-copy-rollout-pairs: direction-and-peer-bound-admission-approval-and-dispatch-with-signed-release-coverage
   operation-terminal-effect-id: signed-stable-effect-id-across-point-in-time-recovery-and-redelivery

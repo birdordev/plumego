@@ -1,5 +1,6 @@
 import { translate } from '../../../shared/i18n/runtime'
 import { formatList } from '../../../shared/display/list'
+import { formatNumber } from '../../../shared/display/number'
 import { kinds } from '../../assets/labels'
 import { TagComplianceReport } from './TagComplianceReport'
 import { TagPolicyEditor } from './TagPolicyEditor'
@@ -19,7 +20,8 @@ export default function TagCompliancePage({ base, admin }: { base: string; admin
     {result.state === 'error' ? <p role="alert" className="notice" data-error="true">{result.message}</p> : null}
     {canEdit ? <TagPolicyEditor key={policy?.revision ?? 0} policy={policy} save={save} /> : null}
     {policy ? <>
-      <p className="hint">{(translate('ui.rule_version') + ' ')}{policy.revision}{(translate('ui.the_evidence_is_valid_53461b46') + ' ')}{policy.max_age_seconds}{(' ' + translate('ui.sec_label_alert'))}{policy.alert_on_noncompliance && policy.rules.length ? translate('ui.enabled_dfb80223') : translate('ui.closed_6744b4c6')}。</p>
+      <p className="hint">{translate('ui.tag_policy_summary', policy.revision, formatNumber(policy.max_age_seconds),
+        policy.alert_on_noncompliance && policy.rules.length ? translate('ui.enabled_dfb80223') : translate('ui.closed_6744b4c6'))}</p>
       {policy.rules.length ? <ul>
         {policy.rules.map((rule) => <li key={rule.kind}>{kinds[rule.kind] ?? rule.kind} · {formatList(rule.required_keys)}</li>)}
       </ul> : <p>{translate('ui.label_assessment_is_disabled')}</p>}

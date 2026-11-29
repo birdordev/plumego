@@ -6,7 +6,6 @@
   "ui.change_images": "更换镜像",
   "ui.cold_migration_and_single_plane_evacuation": "冷迁移与单机疏散",
   "ui.confirm_kvm_operations": "确认 KVM 操作",
-  "ui.current_status_as": "当前状态为",
   "ui.kvm_host_details": "KVM 宿主机详情",
   "ui.kvm_virtual_machine_details": "KVM 虚拟机详情",
   "ui.loading_virtual_machines": "正在加载虚拟机…",
@@ -23,6 +22,7 @@
   "ui.size_bytes": "大小（字节）",
   "ui.upon_approval_the_host_agent_may_receive_the_corresponding_task_f": "批准后，宿主机代理可以领取此申请对应的任务。",
   "ui.view_retention_volume_cleanup_tasks": "查看保留卷清理任务",
+  "ui.vm_state_updated": "虚拟机当前状态：{{0}}。",
   "ui.when_rejected_the_agent_will_not_be_able_to_take_up_the_queued_ta": "拒绝后，代理将无法领取这条已排队的任务。",
   "ui.when_rejected_the_application_will_be_closed": "拒绝后，此申请将结束。"
 }

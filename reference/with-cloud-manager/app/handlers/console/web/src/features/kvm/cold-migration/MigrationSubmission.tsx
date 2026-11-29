@@ -59,7 +59,7 @@ export default function MigrationSubmission({ target, sitePath, keyName, attempt
       [translate('ui.target_reserved'), current.placement],
     ]} />
     <div className="row-actions">
-      <button type="button" disabled={busy} className="primary" onClick={confirm}>{translate('ui.confirm')}{source.mode === 'cold' ? translate('ui.request_for_cold_migration') : translate('ui.request_for_a_single_plane_evacuation')}</button>
+      <button type="button" disabled={busy} className="primary" onClick={confirm}>{source.mode === 'cold' ? translate('ui.confirm_cold_migration_request') : translate('ui.confirm_single_vm_evacuation_request')}</button>
       <button type="button" disabled={busy} onClick={back}>{translate('ui.return_migration_log')}</button>
       {(!current.started || failed) && <button type="button" disabled={busy} onClick={() => void run(async () => {
         if (current.placement) await releasePlacement(sitePath + '/placements/' + encodeURIComponent(current.placement), signal)

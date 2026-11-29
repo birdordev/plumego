@@ -1,6 +1,6 @@
 {
   "ui.alibaba_cloud_instances_must_use_standard_shutdown_mode_the_new_s": "Alibaba Cloud instances must use standard shutdown mode. The new specification takes effect on the next startup.",
-  "ui.batch_operations_1": "Batch Operations (%1)",
+  "ui.batch_operations_count": "Batch operations ({{0}})",
   "ui.check_instances": "Check Instances",
   "ui.checking_current_attribution_and_inventory_disk": "Checking current attribution and inventory disk...",
   "ui.confirm_instance_id": "Confirm Instance ID",

@@ -392,4 +392,14 @@ func TestAcceptancePersistentInstanceCreation(t *testing.T) {
 	if op := status(duplicate.ID, "needs_review"); op.OutcomeReason != "creation_asset_conflict" || op.AssetID != "" {
 		t.Fatalf("asset was assigned to more than one creation: %+v", op)
 	}
+	if _, err := store.FreezeRecoveryDispatch(ctx, "fixture/creation-replay/freeze"); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := db.ExecContext(ctx, `UPDATE cmp_instance_launches SET replayed_at=clock_timestamp() WHERE operation_id=$1`, crash.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count, err := claimed.RowsAffected(); err != nil || count != 0 {
+		t.Fatalf("legacy AWS launch replay bypassed the recovery freeze: rows=%d, error=%v", count, err)
+	}
 }

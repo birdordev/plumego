@@ -24,7 +24,10 @@ func (s Store) WithDispatchRevision(revision string) Store {
 }
 
 func migrateOutbox(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, "0019_operation_outbox")
+	if err := dbschema.Apply(ctx, db, "0019_operation_outbox"); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, dbschema.OperationAdmissionSinksMigration)
 }
 
 type OperationEvent struct {

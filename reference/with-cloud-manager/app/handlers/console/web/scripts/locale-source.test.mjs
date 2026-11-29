@@ -43,6 +43,17 @@ test('requires catalogs for visible JSX copy in any language', () => {
   assert.deepEqual([...result.messages], [['ui.open', 0]])
 })
 
+test('requires catalogs for localized punctuation around translated text and values', () => {
+  const result = consoleMessages(`
+    const summary = <p>{translate('ui.summary')}{count}）</p>
+    const receipt = translate('ui.receipt', receiptId) + '。'
+    const help = <p>{translate('ui.title', count)} · {receiptId}</p>
+    const data = record['项目（编号）']
+  `, 'feature.tsx')
+  assert.equal(result.errors.length, 2)
+  assert.deepEqual([...result.messages], [['ui.summary', 0], ['ui.receipt', 1], ['ui.title', 1]])
+})
+
 test('matches any catalog language by BCP 47 tag, script and preference order', () => {
   const supported = ['zh-CN', 'zh-TW', 'en', 'fr', 'pt-PT', 'pt-BR']
   const select = (...preferences) => resolveLocale(preferences, supported, 'zh-CN')

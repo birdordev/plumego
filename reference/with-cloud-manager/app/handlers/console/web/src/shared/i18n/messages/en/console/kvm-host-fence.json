@@ -64,6 +64,8 @@
   "ui.select_field_observations": "Select field observations",
   "ui.stop_new_placement": "Stop New Placement",
   "ui.submission_of_virtual_machine_restoration_request": "Submission of virtual machine restoration request",
+  "ui.submit_evacuation_source_cleanup": "Submit evacuation source cleanup confirmation",
+  "ui.submit_out_of_band_fence_confirmation": "Submit out-of-band fencing confirmation",
   "ui.substitute_61192975": "Substitute",
   "ui.task_status": "Task Status",
   "ui.task_version": "Task Version",

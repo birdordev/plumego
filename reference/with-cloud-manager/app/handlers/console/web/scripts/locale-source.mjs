@@ -2,6 +2,7 @@ import ts from 'typescript'
 
 const han = /\p{Script=Han}/u
 const letter = /\p{L}/u
+const cjkPunctuation = /[、。〈〉《》「」『』【】！（），：；？]/u
 const textAttributes = new Set([
   'alt', 'aria-description', 'aria-label', 'aria-roledescription', 'aria-valuetext', 'caption',
   'description', 'emptyText', 'heading', 'help', 'hint', 'label', 'message', 'placeholder', 'title',
@@ -43,7 +44,7 @@ export function consoleMessages(source, file) {
       }
     }
     if (isInlineJsxCopy(node) || ((ts.isJsxText(node) || ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) &&
-      han.test(node.text) && !isNamedLiteral(node))) {
+      (han.test(node.text) || cjkPunctuation.test(node.text)) && !isNamedLiteral(node))) {
       report(node, 'UI text must go into a language resource file')
     }
     ts.forEachChild(node, visit)

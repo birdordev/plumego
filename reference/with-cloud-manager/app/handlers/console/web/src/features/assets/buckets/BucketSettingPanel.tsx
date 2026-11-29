@@ -39,10 +39,10 @@ export default function BucketSettingPanel(props: Props) {
 function BucketSettingSnapshot({ target, name, setting, signal, mutation, stamp }: Props) {
   const result = useResourceRead<Snapshot>(target, readers[setting], signal)
   const heading = headings[setting]
-  if (result.state === 'loading') return <p role="status">{translate('ui.reading')}{heading}{translate('ui.status_253e210f')}</p>
+  if (result.state === 'loading') return <p role="status">{translate('ui.bucket_setting_loading', heading)}</p>
   if (result.state === 'error') {
     if (result.error instanceof ConsoleRequestError && result.error.status === 404) {
-      return <p role="status">{translate('ui.no_currently_available')}{heading}{translate('ui.observation')}</p>
+      return <p role="status">{translate('ui.bucket_setting_unavailable', heading)}</p>
     }
     return <p role="alert">{requestErrorMessage(result.error)}</p>
   }

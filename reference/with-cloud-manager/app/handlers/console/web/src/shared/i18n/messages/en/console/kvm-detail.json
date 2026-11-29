@@ -6,7 +6,6 @@
   "ui.change_images": "Change images",
   "ui.cold_migration_and_single_plane_evacuation": "Cold migration and single-plane evacuation",
   "ui.confirm_kvm_operations": "Confirm KVM Operations",
-  "ui.current_status_as": "Current Status As",
   "ui.kvm_host_details": "KVM Host Details",
   "ui.kvm_virtual_machine_details": "KVM Virtual Machine Details",
   "ui.loading_virtual_machines": "Loading virtual machines...",
@@ -23,6 +22,7 @@
   "ui.size_bytes": "Size (bytes)",
   "ui.upon_approval_the_host_agent_may_receive_the_corresponding_task_f": "Upon approval, the host agent may receive the corresponding task for the application.",
   "ui.view_retention_volume_cleanup_tasks": "View retention volume cleanup tasks",
+  "ui.vm_state_updated": "Current VM status: {{0}}.",
   "ui.when_rejected_the_agent_will_not_be_able_to_take_up_the_queued_ta": "When rejected, the agent will not be able to take up the queued task.",
   "ui.when_rejected_the_application_will_be_closed": "When rejected, the application will be closed."
 }

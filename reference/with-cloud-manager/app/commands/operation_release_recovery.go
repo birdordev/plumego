@@ -1,0 +1,185 @@
+package commands
+
+import (
+	"crypto/sha256"
+	"slices"
+	"time"
+)
+
+const maximumReleaseRecoveryCases = 16
+
+type releaseRecoveryCase struct {
+	Name                    string `json:"name"`
+	Kind                    string `json:"kind"`
+	ConfirmedCase           string `json:"confirmed_case"`
+	RecoveredCase           string `json:"recovered_case"`
+	ExpectedEffectsSHA256   string `json:"expected_effects_sha256"`
+	MaximumRecoveryPointMS  *int64 `json:"maximum_recovery_point_lag_ms"`
+	MaximumAPIRecoveryMS    int64  `json:"maximum_api_recovery_ms"`
+	MaximumReconciliationMS int64  `json:"maximum_reconciliation_ms"`
+}
+
+type releaseRecoveryArchive struct {
+	Name            string          `json:"name"`
+	Timeline        releaseArtifact `json:"timeline"`
+	ReceiptManifest releaseArtifact `json:"receipt_manifest"`
+	ReceiptReport   releaseArtifact `json:"receipt_report"`
+}
+
+type releaseRecoveryTimeline struct {
+	Name               string                 `json:"name"`
+	Kind               string                 `json:"kind"`
+	Revision           string                 `json:"revision"`
+	Environment        string                 `json:"environment"`
+	Tenant             string                 `json:"tenant"`
+	Project            string                 `json:"project"`
+	Provider           string                 `json:"provider"`
+	Account            string                 `json:"account"`
+	Region             string                 `json:"region"`
+	ConfirmedOperation string                 `json:"confirmed_operation"`
+	RecoveredOperation string                 `json:"recovered_operation"`
+	FrozenAt           time.Time              `json:"writes_frozen_at"`
+	RecoveryPointAt    time.Time              `json:"recovery_point_at"`
+	DisruptedAt        time.Time              `json:"disrupted_at"`
+	SourceFencedAt     time.Time              `json:"source_fenced_at"`
+	TargetWritableAt   time.Time              `json:"target_writable_at"`
+	APIReadyAt         time.Time              `json:"api_ready_at"`
+	CloudReconciledAt  time.Time              `json:"cloud_reconciled_at"`
+	ThawedAt           time.Time              `json:"writes_resumed_at"`
+	Failures           releaseFailureCounters `json:"failures"`
+	Version            int                    `json:"version"`
+}
+
+type releaseRecoveryResult struct {
+	Name               string   `json:"name"`
+	Kind               string   `json:"kind"`
+	RecoveryPointLagMS *int64   `json:"recovery_point_lag_ms,omitempty"`
+	APIRecoveryMS      *int64   `json:"api_recovery_ms,omitempty"`
+	ReconciliationMS   *int64   `json:"reconciliation_ms,omitempty"`
+	Issues             []string `json:"issues"`
+	Passed             bool     `json:"passed"`
+}
+
+func validReleaseRecoveryPolicy(policy operationReleasePolicy) bool {
+	if len(policy.Recovery) == 0 {
+		return true
+	}
+	if len(policy.Recovery) > maximumReleaseRecoveryCases || !policy.RequireWorkerRevision {
+		return false
+	}
+	operations := make(map[string]operationReleaseCase, len(policy.Cases))
+	for _, op := range policy.Cases {
+		operations[op.Name] = op
+	}
+	names := make(map[string]bool, len(policy.Recovery))
+	used := make(map[string]bool, len(policy.Recovery)*2)
+	for _, r := range policy.Recovery {
+		confirmed, recovered := operations[r.ConfirmedCase], operations[r.RecoveredCase]
+		if !releaseIdentifier(r.Name) || names[r.Name] || (r.Kind != "failover" && r.Kind != "pitr") ||
+			r.ConfirmedCase == r.RecoveredCase || used[r.ConfirmedCase] || used[r.RecoveredCase] ||
+			confirmed.ExpectedStatus != "succeeded" || recovered.ExpectedStatus != "succeeded" ||
+			confirmed.Provider != recovered.Provider || confirmed.Account != recovered.Account || confirmed.Region != recovered.Region ||
+			!validReleaseHex(r.ExpectedEffectsSHA256, sha256.Size) || r.MaximumRecoveryPointMS == nil || *r.MaximumRecoveryPointMS < 0 ||
+			r.MaximumAPIRecoveryMS <= 0 || r.MaximumReconciliationMS <= 0 {
+			return false
+		}
+		names[r.Name] = true
+		used[r.ConfirmedCase], used[r.RecoveredCase] = true, true
+	}
+	return true
+}
+
+func validReleaseRecoveryArchive(cases []releaseRecoveryCase, files []releaseRecoveryArchive) bool {
+	if len(cases) != len(files) {
+		return false
+	}
+	names := make(map[string]bool, len(cases))
+	for _, c := range cases {
+		names[c.Name] = true
+	}
+	paths := make(map[string]bool, len(files)*3)
+	for _, file := range files {
+		if !names[file.Name] {
+			return false
+		}
+		delete(names, file.Name)
+		for _, artifact := range [...]releaseArtifact{file.Timeline, file.ReceiptManifest, file.ReceiptReport} {
+			if !artifact.valid() || paths[artifact.Path] {
+				return false
+			}
+			paths[artifact.Path] = true
+		}
+	}
+	return true
+}
+
+func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy, c releaseRecoveryCase, files []releaseRecoveryArchive,
+	records map[string]operationEvidenceRecord, verified map[string]releaseVerifiedOperation,
+) releaseRecoveryResult {
+	result := releaseRecoveryResult{Name: c.Name, Kind: c.Kind, Issues: []string{}}
+	index := slices.IndexFunc(files, func(file releaseRecoveryArchive) bool { return file.Name == c.Name })
+	file := files[index]
+	timelineData, timelineOK := archive.readVerified(file.Timeline)
+	var timeline releaseRecoveryTimeline
+	if !timelineOK || !decodeUniqueObject(timelineData, &timeline, true) || !timeline.matches(policy, c, records) {
+		result.Issues = append(result.Issues, "recovery_timeline_unverified")
+		return result
+	}
+	if !timeline.matchesLedger(verified[c.ConfirmedCase], verified[c.RecoveredCase]) {
+		result.Issues = append(result.Issues, "recovery_operation_unverified")
+	}
+	for _, counter := range timeline.Failures.counters() {
+		if counter.value == nil || *counter.value != 0 {
+			result.Issues = append(result.Issues, counter.name)
+		}
+	}
+	pointLag := timeline.DisruptedAt.Sub(timeline.RecoveryPointAt)
+	apiRecovery := timeline.APIReadyAt.Sub(timeline.DisruptedAt)
+	reconciliation := timeline.CloudReconciledAt.Sub(timeline.APIReadyAt)
+	pointMS, apiMS, reconciliationMS := ceilDurationMS(pointLag), ceilDurationMS(apiRecovery), ceilDurationMS(reconciliation)
+	result.RecoveryPointLagMS, result.APIRecoveryMS, result.ReconciliationMS = &pointMS, &apiMS, &reconciliationMS
+	if pointMS > *c.MaximumRecoveryPointMS {
+		result.Issues = append(result.Issues, "recovery_point_threshold_failed")
+	}
+	if apiMS > c.MaximumAPIRecoveryMS {
+		result.Issues = append(result.Issues, "recovery_api_threshold_failed")
+	}
+	if reconciliationMS > c.MaximumReconciliationMS {
+		result.Issues = append(result.Issues, "recovery_reconciliation_threshold_failed")
+	}
+	if !verifiedRecoveryReceipts(archive, file, timeline, c.ExpectedEffectsSHA256) {
+		result.Issues = append(result.Issues, "recovery_receipts_unverified")
+	}
+	result.Passed = len(result.Issues) == 0
+	return result
+}
+
+func ceilDurationMS(d time.Duration) int64 {
+	milliseconds := d.Milliseconds()
+	if d%time.Millisecond != 0 {
+		milliseconds++
+	}
+	return milliseconds
+}
+
+func (r releaseRecoveryTimeline) matches(policy operationReleasePolicy, c releaseRecoveryCase, records map[string]operationEvidenceRecord) bool {
+	if r.Version != 1 || r.Name != c.Name || r.Kind != c.Kind || r.Revision != policy.Revision || r.Environment != policy.Environment ||
+		r.Tenant != policy.Tenant || r.Project != policy.Project || r.ConfirmedOperation != records[c.ConfirmedCase].Operation ||
+		r.RecoveredOperation != records[c.RecoveredCase].Operation || r.RecoveryPointAt.Before(policy.From) || r.FrozenAt.Before(policy.From) ||
+		r.RecoveryPointAt.After(r.DisruptedAt) || r.ThawedAt.After(policy.Until) {
+		return false
+	}
+	index := slices.IndexFunc(policy.Cases, func(op operationReleaseCase) bool { return op.Name == c.RecoveredCase })
+	scope := policy.Cases[index]
+	return r.Provider == scope.Provider && r.Account == scope.Account && r.Region == scope.Region &&
+		!r.DisruptedAt.Before(r.FrozenAt) && !r.SourceFencedAt.Before(r.DisruptedAt) && r.SourceFencedAt.Before(r.TargetWritableAt) &&
+		!r.APIReadyAt.Before(r.TargetWritableAt) && !r.CloudReconciledAt.Before(r.APIReadyAt) && r.CloudReconciledAt.Before(r.ThawedAt)
+}
+
+func (r releaseRecoveryTimeline) matchesLedger(confirmed, recovered releaseVerifiedOperation) bool {
+	return !confirmed.dispatchedAt.IsZero() && !confirmed.dispatchedAt.After(confirmed.terminalAt) &&
+		!confirmed.terminalAt.After(r.RecoveryPointAt) &&
+		!recovered.dispatchedAt.IsZero() && !recovered.dispatchedAt.After(r.RecoveryPointAt) && !recovered.replayed &&
+		recovered.outcomeReason != "" && recovered.outcomeReason != "manual_review" &&
+		!recovered.terminalAt.Before(r.APIReadyAt) && !recovered.terminalAt.After(r.CloudReconciledAt)
+}

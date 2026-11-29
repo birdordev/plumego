@@ -41,11 +41,12 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($8,$9)),
 		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$10),
 		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$11),
-		(SELECT count(*)=6 FROM cmp_migrations WHERE version IN ($12,$13,$14,$15,$16,$17))`,
+		(SELECT count(*)=7 FROM cmp_migrations WHERE version IN ($12,$13,$14,$15,$16,$17,$18))`,
 		operations.WorkerRotationMigration, operations.AccountCooldownMigration, operations.WorkerTenantMigration, operations.WorkerPoolsMigration,
 		cfg.Tenant, cfg.Pool, operations.DispatchBudgetMigration, operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
 		operations.DispatchRevisionMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration, operations.VolumeObservationMigration,
-		operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration, operations.TencentRetirementEvidenceMigration, operations.HuaweiDeletionPreservationMigration).
+		operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration, operations.TencentRetirementEvidenceMigration,
+		operations.HuaweiDeletionPreservationMigration, operations.RecoveryFenceMigration).
 		Scan(&rotationReady, &tenantReady, &poolReady, &budgetReady, &readBudgetReady, &dispatchRevisionReady, &copyPairsReady, &instanceObservationReady)
 	cancel()
 	if err != nil || !rotationReady {

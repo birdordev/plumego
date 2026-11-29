@@ -61,7 +61,9 @@ func NewAPI(db *sql.DB, addr string, console *consolehttp.ConsoleConfig) (*core.
 		operations.BareMetalReclaimRecoveriesMigration, operations.ObservationWorkerMigration, operations.EffectIDMigration,
 		operations.TerminalEventTimeMigration, operations.OperationRolloutMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration,
 		operations.VolumeObservationMigration, operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration,
-		operations.TencentRetirementEvidenceMigration, operations.HuaweiDeletionPreservationMigration, inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration)
+		operations.TencentRetirementEvidenceMigration, operations.HuaweiDeletionPreservationMigration, operations.RecoveryFenceMigration, operations.RecoveryProofMigration,
+		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
+		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration)
 	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration,
 		inventory.TagPolicyAlertsMigration, operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration,
 		operations.QueueFindingsMigration, operations.ObservationQueueRepairMigration, operations.PowerObservationMigration,

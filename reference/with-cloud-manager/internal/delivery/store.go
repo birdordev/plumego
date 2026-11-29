@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"with-cloud-manager/internal/dbschema"
 )
 
 const maxAttempts = 10
@@ -29,6 +31,7 @@ type Config struct {
 	Secret               string `json:"secret"`
 	IncludeAlerts        bool   `json:"include_alerts,omitempty"`
 	IncludeChangeTickets bool   `json:"include_change_tickets,omitempty"`
+	IncludeAdmissions    bool   `json:"include_admissions,omitempty"`
 }
 
 type Destination struct {
@@ -37,6 +40,7 @@ type Destination struct {
 	endpointHash         [32]byte
 	includeAlerts        bool
 	includeChangeTickets bool
+	includeAdmissions    bool
 }
 
 func NewDestination(cfg Config) (Destination, error) {
@@ -48,7 +52,7 @@ func NewDestination(cfg Config) (Destination, error) {
 		return Destination{}, ErrBinding
 	}
 	d := Destination{id: cfg.ID, tenant: cfg.Tenant, project: cfg.Project, endpoint: u.String(), secret: cfg.Secret,
-		includeAlerts: cfg.IncludeAlerts, includeChangeTickets: cfg.IncludeChangeTickets}
+		includeAlerts: cfg.IncludeAlerts, includeChangeTickets: cfg.IncludeChangeTickets, includeAdmissions: cfg.IncludeAdmissions}
 	d.endpointHash = sha256.Sum256([]byte(d.endpoint))
 	return d, nil
 }
@@ -60,11 +64,14 @@ func NewStore(db *sql.DB) Store { return Store{db: db} }
 func (s Store) Register(ctx context.Context, dest Destination) error {
 	var id string
 	err := s.db.QueryRowContext(ctx, `INSERT INTO cmp_operation_event_sinks AS existing
-		(sink_id,tenant_id,project_id,endpoint_hash,include_alerts,include_change_tickets)
-		SELECT $1,tenant_id,project_id,$4,$5,$6 FROM cmp_projects WHERE (tenant_id,project_id)=($2,$3)
-		ON CONFLICT (sink_id) DO UPDATE SET enabled=true,include_alerts=EXCLUDED.include_alerts,include_change_tickets=EXCLUDED.include_change_tickets
+		(sink_id,tenant_id,project_id,endpoint_hash,include_alerts,include_change_tickets,include_admissions)
+		SELECT $1,tenant_id,project_id,$4,$5,$6,$7 FROM cmp_projects WHERE (tenant_id,project_id)=($2,$3)
+		  AND (NOT $7::boolean OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$8))
+		ON CONFLICT (sink_id) DO UPDATE SET enabled=true,include_alerts=EXCLUDED.include_alerts,
+		    include_change_tickets=EXCLUDED.include_change_tickets,include_admissions=EXCLUDED.include_admissions
 		WHERE (existing.tenant_id,existing.project_id,existing.endpoint_hash)=(EXCLUDED.tenant_id,EXCLUDED.project_id,EXCLUDED.endpoint_hash)
-		RETURNING sink_id`, dest.id, dest.tenant, dest.project, dest.endpointHash[:], dest.includeAlerts, dest.includeChangeTickets).Scan(&id)
+		RETURNING sink_id`, dest.id, dest.tenant, dest.project, dest.endpointHash[:], dest.includeAlerts,
+		dest.includeChangeTickets, dest.includeAdmissions, dbschema.OperationAdmissionArchiveMigration).Scan(&id)
 	return bindingError(err)
 }
 

@@ -48,7 +48,7 @@ export function AccountChangeForm({ account, intent, target, projects, stamp, si
       {projects.map((id) => <option key={id} value={id}>{id}</option>)}
     </select></label>}
     <div className="row-actions">
-      <button className="primary" disabled={busy || !enabled}>{translate('ui.confirm')}{actions[action]}</button>
+      <button className="primary" disabled={busy || !enabled}>{translate('ui.confirm_named_action', actions[action])}</button>
       <button type="button" disabled={busy} onClick={cancel}>{translate('ui.cancel')}</button>
       <button type="button" disabled={busy} onClick={refresh}>{translate('ui.reread_accounts')}</button>
     </div>

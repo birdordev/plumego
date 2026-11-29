@@ -36,7 +36,7 @@ export default function VMPanel({ base, target, site, sitePath, role, stamp, sig
     setAction(undefined)
     void run(() => changeVM(target, next, vm.revision, signal), (updated) => {
       setSaved(updated)
-      setDetailNotice(stamp, translate('ui.current_status_as') + vmStatus(updated.state) + '。')
+      setDetailNotice(stamp, translate('ui.vm_state_updated', vmStatus(updated.state)))
       void onChanged()
     })
   }
@@ -52,7 +52,7 @@ export default function VMPanel({ base, target, site, sitePath, role, stamp, sig
     {action ? <section aria-label={translate('ui.confirm_kvm_operations')}>
       <p>{actionDescription(action, vm.state)}</p>
       <div className="row-actions">
-        <button className="primary" type="button" onClick={() => confirm(action)}>{translate('ui.confirm')}{actionLabels[action]}</button>
+        <button className="primary" type="button" onClick={() => confirm(action)}>{translate('ui.confirm_named_action', actionLabels[action])}</button>
         <button type="button" autoFocus onClick={() => setAction(undefined)}>{translate('ui.cancel')}</button>
       </div>
     </section> : <div className="row-actions">

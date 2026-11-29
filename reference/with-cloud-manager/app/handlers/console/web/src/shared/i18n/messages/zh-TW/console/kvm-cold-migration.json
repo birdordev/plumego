@@ -7,6 +7,8 @@
   "ui.check_kvm_migration_requests": "核對 KVM 遷移申請",
   "ui.checking_target_presets": "正在核對目標預留…",
   "ui.cold_migration": "冷遷移",
+  "ui.confirm_cold_migration_request": "確認提交冷遷移申請",
+  "ui.confirm_single_vm_evacuation_request": "確認提交單台虛擬機器疏散申請",
   "ui.discard_the_migration_draft": "放棄遷移草稿",
   "ui.end_failed_application_and_release_reservation": "結束失敗的申請並釋放預留",
   "ui.evacuate_site": "疏散選址",

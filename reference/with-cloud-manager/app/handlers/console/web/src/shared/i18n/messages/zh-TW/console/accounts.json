@@ -1,4 +1,5 @@
 {
+  "ui.account_transferred_to_project": "雲端帳號已轉移至專案 {{0}}。",
   "ui.rollout_copy_direction": "複製方向",
   "ui.rollout_copy_source": "作為來源端",
   "ui.rollout_copy_destination": "作為目的端",
@@ -12,7 +13,6 @@
   "ui.account_id": "賬號 ID",
   "ui.account_needs_recalibration_the_disabled_account_will_be_disabled": "賬號需要重新校驗身份。已停用的賬號會保持停用。",
   "ui.account_sharing_authorization": "賬號共享授權",
-  "ui.account_transferred_to_item": "賬號已轉移至專案",
   "ui.account_will_be_restored_to_read_only": "賬號將恢復為只讀。",
   "ui.achieved": "已達到",
   "ui.action_code": "動作程式碼",

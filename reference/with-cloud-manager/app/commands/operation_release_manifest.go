@@ -32,6 +32,7 @@ type operationReleasePolicy struct {
 	ReviewerPublicKey      string                 `json:"reviewer_public_key"`
 	Cases                  []operationReleaseCase `json:"cases"`
 	Capacity               *releaseCapacityPolicy `json:"capacity,omitempty"`
+	Recovery               []releaseRecoveryCase  `json:"recovery,omitempty"`
 	Version                int                    `json:"version"`
 	RequireAPIRevision     bool                   `json:"require_api_revision,omitempty"`
 	RequireWorkerRevision  bool                   `json:"require_worker_revision,omitempty"`
@@ -58,6 +59,7 @@ type signedOperationEvidence struct {
 	PolicySHA256 string                    `json:"policy_sha256"`
 	Cases        []operationEvidenceRecord `json:"cases"`
 	Capacity     *releaseCapacityArchive   `json:"capacity,omitempty"`
+	Recovery     []releaseRecoveryArchive  `json:"recovery,omitempty"`
 	Version      int                       `json:"version"`
 }
 
@@ -134,34 +136,38 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	if policy.Capacity != nil && !policy.Capacity.valid(policy.From, policy.Until) {
 		return policy, nil, invalid
 	}
+	if !validReleaseRecoveryPolicy(policy) {
+		return policy, nil, invalid
+	}
 	return policy, ed25519.PublicKey(key), nil
 }
 
 func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, digest string,
-	policy operationReleasePolicy) (map[string]operationEvidenceRecord, *releaseCapacityArchive, error) {
-	if !ed25519.Verify(key, data, signature) {
-		return nil, nil, errors.New("operation release evidence signature is invalid")
-	}
+	policy operationReleasePolicy) (map[string]operationEvidenceRecord, signedOperationEvidence, error) {
 	var bundle signedOperationEvidence
+	if !ed25519.Verify(key, data, signature) {
+		return nil, bundle, errors.New("operation release evidence signature is invalid")
+	}
 	if !decodeUniqueObject(data, &bundle, true) || bundle.Version != 1 || bundle.PolicySHA256 != digest ||
 		len(bundle.Cases) != len(policy.Cases) || (bundle.Capacity == nil) != (policy.Capacity == nil) ||
-		(bundle.Capacity != nil && !bundle.Capacity.valid(policy.Capacity.InventoryDispatch != nil)) {
-		return nil, nil, errors.New("operation release evidence does not match the approved policy")
+		(bundle.Capacity != nil && !bundle.Capacity.valid(policy.Capacity.InventoryDispatch != nil)) ||
+		!validReleaseRecoveryArchive(policy.Recovery, bundle.Recovery) {
+		return nil, bundle, errors.New("operation release evidence does not match the approved policy")
 	}
 	result := make(map[string]operationEvidenceRecord, len(bundle.Cases))
 	seenOperations := make(map[string]bool, len(bundle.Cases))
 	for _, entry := range bundle.Cases {
 		if _, exists := result[entry.Name]; exists || seenOperations[entry.Operation] || !entry.valid() {
-			return nil, nil, errors.New("invalid or duplicate operation release evidence record")
+			return nil, bundle, errors.New("invalid or duplicate operation release evidence record")
 		}
 		result[entry.Name], seenOperations[entry.Operation] = entry, true
 	}
 	for _, c := range policy.Cases {
 		if _, found := result[c.Name]; !found {
-			return nil, nil, errors.New("operation release evidence does not cover every approved case")
+			return nil, bundle, errors.New("operation release evidence does not cover every approved case")
 		}
 	}
-	return result, bundle.Capacity, nil
+	return result, bundle, nil
 }
 
 func (r operationEvidenceRecord) valid() bool {

@@ -1912,6 +1912,8 @@ go run ./cmd/cloud-manager operations latency tenant-id project-id \
 
 `cloud-manager operations verify-release TENANT PROJECT --policy FILE --artifacts DIR --signature FILE < evidence.json` 核对批准范围、独立签名、原始归档摘要及项目操作账本。签名证据包含每项的厂商 API 版本、负载档案、结果和回退记录。策略启用 `require_api_revision` 后，CLI 对每次账本读取检查 API 构建版本。再启用 `require_worker_revision` 可核对首次派发及 AWS 创建重放的 Worker 构建提交。报告按批准用例输出，全部通过时返回零。[目标环境操作发布证据](acceptance.md#目标环境操作发布证据)
 
+发布策略启用 `recovery` 后，同一命令分别检查恢复点滞后、API 恢复和云端对账耗时，并将旧主隔离至解冻的时间线与在线操作事件以及独立预期回执清单核对。任何超限、缺失或错序都会导致恢复验收失败。[高可用与恢复证据](acceptance.md#高可用与恢复证据随操作发布核验)
+
 ### CLI 变更与审批
 
 下列子命令沿用相同的 API 连接和 JSON 输出。所有命令的前两个位置参数均为租户和项目。
@@ -1973,6 +1975,8 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理站点标题、品牌名称、语言名称和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈，共用文案放在 `common.json`。组件通过 `translate(key, value)` 读取文案，翻译中的 `{{0}}` 对应首个插值参数。日期、数字、百分比和界面列表通过 [src/shared/display](app/handlers/console/web/src/shared/display) 使用当前语言的 `Intl` 格式。
 
 在前端目录运行 `npm run locale:init -- fr` 可按默认语言的目录结构生成 `messages/fr/`，然后在生成的 JSON 中填写翻译。生成命令保留所有消息键，将译文留空，并拒绝覆盖已有语言。目录名使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。词库检查和 Vite 共用同一份语言及业务文件清单，自动生成启动页、语言下拉框和按语言懒加载的词库。
+
+新增语言只需提交对应语言目录的 JSON。维护带动态值的文案时，将完整句子和标点写进词库，通过插值传入名称、状态、数量等值。操作或状态使用业务字段决定，并选择对应的消息键。显示数量先经过 `formatNumber`，标识和版本值保留原样。
 
 在前端目录运行 `npm run check:locales` 检查语言标签、业务文件、翻译键和插值，`npm run build` 也会执行该检查。翻译可调整 `{{0}}`、`{{1}}` 等插值的顺序或重复引用，须保留每个参数的编号。运行 `npm run check:locales -- --list` 可查看业务消息键及插值参数数量。默认语言排在首位，其余按语言标签排序。控制台依次尝试 URL 的 `lang` 参数、已保存的选择和浏览器语言，最后使用默认语言。匹配尊重显式声明的文字系统，例如 `zh-Hant` 匹配繁体中文。新增、删除或重命名语言目录或业务词库文件后，重启正在运行的 Vite 开发服务器。
 
@@ -2651,11 +2655,67 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 ### 恢复期间冻结云端派发
 
-应用 `0139_operation_observation_worker`。写入冻结期间先隔离旧 Worker，再以 `CLOUD_MANAGER_WORKER_MODE=observe-only` 启动所有操作 Worker 副本。分离数据库运行角色的部署，需向操作 Worker 授予 `cmp_operation_observation_blocked_claims` 的读取权限。
+应用 `0139_operation_observation_worker`、`0211_operation_recovery_fence` 和 `0212_operation_recovery_proofs`。恢复前先隔离旧主库和旧 Worker，停止它们继续发送已持久化的在途请求。恢复后，在接入任何能够派发的 Worker 前，使用连接**恢复库**的部署角色关闭派发。数据库角色负责运维授权，命令不使用项目 API 凭据。
+
+```sh
+cloud-manager operation-recovery status
+cloud-manager operation-recovery freeze incident-2026/recovered-writer
+cloud-manager operation-recovery preview --signature proof.sig < proof.json
+cloud-manager operation-recovery thaw 1 incident-2026/recovered-writer incident-2026/approved-readback \
+  --signature proof.sig < proof.json
+```
+
+`freeze` 使用数据库时间和当前非终态操作的最晚受理时间确定截止点，并增加恢复代次。即使时钟回拨，现有排队项也会纳入本次核对。已有的 `applying` 或 `observing` 操作可继续只读结算。冻结后即使普通 Worker 已领到任务，数据库也会拒绝新的派发记录和 AWS 创建重放。已提交派发的请求仍需通过停机和出站隔离收尾。也可将 Worker 设为 `CLOUD_MANAGER_WORKER_MODE=observe-only`，让进程只领取已派发的操作。
+
+`status` 返回冻结状态、截止点、代次、证据引用，以及截止点前未派发和待对账的数量。恢复库中看似尚未派发的旧任务，可能已在丢失的时间线上产生云端效果。截止点前的待审批项也会保留，审批自动超期不能消除待核对记录。请先按项目账本、独立受理清单、厂商回执和接收端回执逐项核对，再通过原操作的取消或复核流程登记处置。对已核实无云端效果且仍需执行的请求，取消原任务后，以新的幂等键按正常审批流程受理。
+
+`thaw` 必须提交当前代次、原冻结引用和独立审阅人签名的受理清单。命令使用部署端 `CLOUD_MANAGER_RECOVERY_REVIEWER_KEY_FILE` 指定的 Ed25519 公钥，文件内容为 32 字节公钥的十六进制编码。签名为对 `proof.json` 原始字节生成的 64 字节二进制分离签名。公钥由部署方预置，私钥由独立审阅人保管。命令在解冻事务内核对恢复库的待处置数量，以及清单中的操作 ID、作用域、受理时间、终态和已知厂商回执。缺失、冲突或漏列都会阻止解冻。
+
+```json
+{
+  "version": 1,
+  "generation": 1,
+  "freeze_evidence_ref": "incident-2026/recovered-writer",
+  "evidence_ref": "incident-2026/approved-readback",
+  "cutoff_at": "2026-11-28T10:00:00Z",
+  "coverage_from": "2026-11-28T08:00:00Z",
+  "expected_operations": [
+    {
+      "operation_id": "OPERATION-ID",
+      "tenant": "lab",
+      "project": "compute",
+      "account": "tencent-lab",
+      "region": "ap-guangzhou",
+      "action": "start",
+      "accepted_at": "2026-11-28T09:00:00Z",
+      "status": "succeeded",
+      "provider_request_id": "provider-request-id"
+    }
+  ]
+}
+```
+
+`cutoff_at` 沿用 `status` 返回的时间。`coverage_from` 使用独立受理档案确认的最早受影响时间，账本核验包含该时间和截止点。在冻结后处置的截止点前操作也必须列入清单。`accepted_at` 对应原始受理回执的 `created_at`，时间精度最多为微秒。终态可为 `succeeded` 或 `failed`。云端回执未知时省略 `provider_request_id`，已知无回执时可填空字符串。清单上限为 16 MiB 和 50,000 项。只有独立受理档案和恢复库都没有须核对的操作时才使用空数组。接收端回执及厂商效果仍按 [恢复证据验收](acceptance.md#高可用与恢复证据随操作发布核验) 由审阅人核对。
+
+`preview` 使用同一签名和比较规则。在一个只读快照内输出 `counts`、当前页 `findings`、核对时点、清单摘要和 `ready_to_thaw`。每页默认最多 100 条差异，可用 `--limit` 调整至 1–1000 条。设有 `next_after` 时，将其传给 `--after` 并沿用原签名和清单继续读取。每页重新核对恢复库的当前状态。命令成功输出报告即返回零，自动化以 `ready_to_thaw` 判断是否满足当前解冻条件。实际解冻会重新核对账本。
+
+| 状态 | 含义与处置 |
+| --- | --- |
+| `matched` | 已匹配签名清单，只计入总数。 |
+| `missing` | 清单中的受理 ID 在恢复库找不到。继续冻结，使用独立受理记录及 WAL 核实恢复范围。 |
+| `pending_readback` | 账本仍处于派发、观测或复核阶段。沿原操作只读查询云端，按支持的动作恢复观测。`provider_receipt_recorded` 仅表示账本是否已有回执。 |
+| `undispatched` | 恢复库仍显示未派发或待审批。先检查原时间线及云端证据，再按原任务的取消或复核流程处置。 |
+| `admission_mismatch` | ID 存在，但受理时间或作用域不符。报告保留签名清单中的坐标，供核对原受理记录。 |
+| `terminal_mismatch`、`receipt_mismatch` | 账本终态或厂商回执与清单不符。核对原操作和独立证据。 |
+| `uncovered` | 恢复库中有必须核对的操作，清单尚未列入。补齐原受理和处置证据后重新签名。 |
+
+通过后保存签名原文的 SHA-256、核对数量、数据库登录身份和时间。重复执行同一份已批准清单会返回原结果，改换清单或恢复代次会被拒绝。解除冻结后，截止点及其以前受理的旧任务仍无法首次派发或重放。冻结后新受理的操作可以排队，解冻后按常规规则派发。恢复库缺少原始受理时，保持冻结并核对 WAL 归档或独立受理与厂商证据，待修复后使用完整清单重验。
+
+分离数据库角色时，操作 Worker 须能读取 `cmp_operation_cooldown_blocked_claims`、`cmp_operation_observation_blocked_claims` 和 `cmp_operation_recovery_fence`，并持有后者 `singleton` 列的 `UPDATE` 权限以获取共享行锁。该列只能为 `true`。冻结状态、代次、截止点及审计的写权限留给部署角色。[PostgreSQL 行锁权限](https://www.postgresql.org/docs/17/sql-select.html)
 
 该模式只领取 `applying` 或 `observing` 的操作，使用只读查询确认远端状态，并按原有规则更新本地账本、资产、审计和发件箱。恢复库内仍为 `queued` 的任务保留原状态和尝试次数。AWS 创建的自动重发在该模式下暂停。
 
-切回默认的 `dispatch` 模式前，应对照厂商证据核对恢复点后的云端效果，特别是恢复库仍标记为 `queued` 的操作。KVM 站点代理和事件发布进程使用独立入口，需随恢复窗口单独隔离。演练步骤见 [PostgreSQL 时间点恢复演练](acceptance.md#postgresql-时间点恢复演练)。
+KVM 站点代理、事件发布器和独立直连云端的维护命令使用各自入口，恢复期间须分别隔离。演练步骤见 [PostgreSQL 时间点恢复演练](acceptance.md#postgresql-时间点恢复演练)。
 
 Worker 发送前核对账号写权限、请求人的当前成员代次及实例归属版本，并提交 `applying`。启动、停止、重启和删除各发一次。厂商超时或领取到已进入 `applying` 的任务时，继续只读观测。启动或停止以目标状态确认为准。重启需要独立完成证据。Nova 支持操作详情和 2.51 微版本时，Worker 按厂商请求 ID 轮询完成事件。AWS 重启和缺失可信证据的 Nova 重启进入 `needs_review`。观测耗尽或原授权失效时进入待复核。旧租约无法提交结果。
 
@@ -2747,6 +2807,16 @@ go run ./cmd/cloud-manager event-disable project-a-audit
 发布器使用至少一次投递。同一事件的 ID 和正文字节在重试时保持一致。接收端按 `X-Webhook-Timestamp` 与原始正文验证 `X-Webhook-Signature`，签名为 `v1=` 加 HMAC-SHA256 的十六进制编码，签名输入为 `timestamp.body`。接收端应限制时间戳偏差、校验签名正文中的项目，并在去重记录和业务效果持久提交后返回 2xx。`X-Webhook-Delivery` 等于正文 `id`。
 
 连接异常、408、429 和 5xx 进入退避重试。发布器遵守最长 10 分钟的 `Retry-After`，每轮最多尝试 10 次。重定向和其他拒绝转入失败记录。`event-failures` 展示最近 100 条失败的原因及可用的 HTTP 状态。人工重投保留同一事件 ID。发布器按租约并发领取，过期租约无法确认投递。数据库保留事件及每个目的地的最新投递状态。
+
+#### 独立归档受理回执
+
+运行 `cloud-manager migrate` 后，在项目接收端配置中设 `"include_admissions": true` 并执行 `event-register`。之后新操作的首次受理与 `operation.admission.accepted` 的发件箱记录在同一事务提交。首次状态可以是 `queued` 或 `awaiting_approval`。同键重试和审批后转队沿用首次受理。一笔待审批操作可同时生成工单和受理回执。将配置改回 `false` 再登记会停止新增回执，已入队记录继续投递。
+
+签名 JSON 使用 `schema_version: 1`，包含投递 `id`、事件 `sequence`、`type`、`occurred_at`、数据库受理时间 `accepted_at`、`operation_id`、`tenant`、`project`、`account`、`region`、`action`、`resource_kind` 和首次 `status`。`admission_id` 固定为 `cmp-op-admission-v1:<operation_id>`。正文省略幂等键、主体凭据、原始请求及厂商回执。
+
+接收端应使用与云管恢复相互独立的存储。验证原始正文签名，并核对接收端、租户和项目后，按来源环境、租户、项目及 `admission_id` 去重，持久保存投递 ID 和正文摘要，然后返回 2xx。生成恢复清单时，用已归档的受理身份和 `accepted_at` 建立预期操作集合，分别从只读观测、终态回执或批准的处置记录核对预期终态。
+
+`202` 表示云管已提交本地受理。外部归档在接收端提交后才可作为独立证据。故障窗口包含尚未投递的记录时，继续使用独立的客户端受理记录和下游证据核对覆盖范围。首次登记只覆盖后续受理。
 
 #### 恢复时核对接收方回执
 

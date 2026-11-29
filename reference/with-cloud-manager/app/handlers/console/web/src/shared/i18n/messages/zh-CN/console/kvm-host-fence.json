@@ -64,6 +64,8 @@
   "ui.select_field_observations": "选择现场观测",
   "ui.stop_new_placement": "停止新放置",
   "ui.submission_of_virtual_machine_restoration_request": "提交虚拟机恢复申请",
+  "ui.submit_evacuation_source_cleanup": "提交疏散源端清理确认",
+  "ui.submit_out_of_band_fence_confirmation": "提交带外隔离确认",
   "ui.substitute_61192975": "代次",
   "ui.task_status": "任务状态",
   "ui.task_version": "任务版本",

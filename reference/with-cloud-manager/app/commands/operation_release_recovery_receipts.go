@@ -1,0 +1,109 @@
+package commands
+
+import (
+	"crypto/sha256"
+	"maps"
+	"slices"
+	"strings"
+
+	"with-cloud-manager/internal/delivery"
+)
+
+func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchive, timeline releaseRecoveryTimeline, expectedSHA256 string) bool {
+	manifestData, manifestOK := archive.readVerified(files.ReceiptManifest)
+	reportData, reportOK := archive.readVerified(files.ReceiptReport)
+	var manifest delivery.ReceiptManifest
+	var report delivery.Reconciliation
+	if !manifestOK || !reportOK || !decodeUniqueObject(manifestData, &manifest, true) || !decodeUniqueObject(reportData, &report, true) {
+		return false
+	}
+	if !report.Clean || !releaseIdentifier(manifest.Sink) || manifest.Sink != report.Sink ||
+		manifest.Tenant != timeline.Tenant || manifest.Project != timeline.Project || report.Tenant != manifest.Tenant ||
+		report.Project != manifest.Project || !validRecoveryReceiptWindow(manifest, report, timeline) {
+		return false
+	}
+	if len(manifest.ExpectedEffects) < 2 || len(manifest.ExpectedEffects) > delivery.MaxReconcileReceipts ||
+		len(manifest.Receipts) < len(manifest.ExpectedEffects) || len(manifest.Receipts) > delivery.MaxReconcileReceipts ||
+		len(report.ExpectedEffects) != len(manifest.ExpectedEffects) || len(report.Items) != len(manifest.Receipts) {
+		return false
+	}
+	verified := verifiedRecoveryReceiptItems(manifest, report, timeline)
+	if verified == nil {
+		return false
+	}
+	expected := make(map[string]string, len(manifest.ExpectedEffects))
+	for i, effect := range manifest.ExpectedEffects {
+		check := report.ExpectedEffects[i]
+		if !releaseIdentifier(effect.OperationID) || expected[effect.OperationID] != "" ||
+			(effect.Status != "succeeded" && effect.Status != "failed") || check.ExpectedTerminalEffect != effect ||
+			check.State != "verified" || check.SourceStatus != effect.Status || verified[effect.OperationID] != effect.Status {
+			return false
+		}
+		expected[effect.OperationID] = effect.Status
+	}
+	return expected[timeline.ConfirmedOperation] == "succeeded" && expected[timeline.RecoveredOperation] == "succeeded" &&
+		recoveryExpectedEffectsSHA256(expected) == expectedSHA256
+}
+
+func recoveryExpectedEffectsSHA256(expected map[string]string) string {
+	var entries strings.Builder
+	for _, id := range slices.Sorted(maps.Keys(expected)) {
+		entries.WriteString(id)
+		entries.WriteByte('\t')
+		entries.WriteString(expected[id])
+		entries.WriteByte('\n')
+	}
+	return releaseSHA256([]byte(entries.String()))
+}
+
+func validRecoveryReceiptWindow(manifest delivery.ReceiptManifest, report delivery.Reconciliation, timeline releaseRecoveryTimeline) bool {
+	if manifest.Coverage == nil || report.Coverage == nil {
+		return false
+	}
+	from, until := manifest.Coverage.From, manifest.Coverage.Until
+	return !from.IsZero() && from.Before(until) && !from.After(timeline.RecoveryPointAt) && !until.Before(timeline.CloudReconciledAt) &&
+		report.Coverage.From.Equal(from) && report.Coverage.Until.Equal(until) && !report.CheckedAt.Before(until) &&
+		report.CheckedAt.Before(timeline.ThawedAt)
+}
+
+func verifiedRecoveryReceiptItems(manifest delivery.ReceiptManifest, report delivery.Reconciliation, timeline releaseRecoveryTimeline) map[string]string {
+	seen := make(map[string]bool, len(manifest.Receipts))
+	counts := make(map[string]int)
+	verified := make(map[string]string, len(manifest.Receipts))
+	for i, receipt := range manifest.Receipts {
+		item := report.Items[i]
+		kind, status, ok := strings.Cut(receipt.Type, ".operation.")
+		if !ok || !releaseIdentifier(kind) || (status != "succeeded" && status != "failed") ||
+			!releaseIdentifier(receipt.OperationID) || !releaseIdentifier(receipt.DeliveryID) || seen[receipt.DeliveryID] ||
+			receipt.EffectID != "cmp-op-final-v1:"+receipt.OperationID || !validReleaseHex(receipt.BodySHA256, sha256.Size) ||
+			receipt.OccurredAt == nil || receipt.OccurredAt.Before(manifest.Coverage.From) || !receipt.OccurredAt.Before(manifest.Coverage.Until) ||
+			item.OperationID != receipt.OperationID || item.EffectID != receipt.EffectID || item.DeliveryID != receipt.DeliveryID ||
+			item.SourceStatus != status || !releaseIdentifier(item.SourceDelivery) ||
+			(verified[item.OperationID] != "" && verified[item.OperationID] != status) {
+			return nil
+		}
+		if (item.OperationID == timeline.ConfirmedOperation || item.OperationID == timeline.RecoveredOperation) &&
+			(receipt.Account != timeline.Account || receipt.Region != timeline.Region) {
+			return nil
+		}
+		switch item.State {
+		case "matched":
+			if item.SourceDelivery != item.DeliveryID {
+				return nil
+			}
+		case "regenerated":
+			if item.SourceDelivery == item.DeliveryID || item.OperationID == timeline.ConfirmedOperation {
+				return nil
+			}
+		default:
+			return nil
+		}
+		seen[receipt.DeliveryID] = true
+		counts[item.State]++
+		verified[item.OperationID] = status
+	}
+	if !maps.Equal(counts, report.Counts) {
+		return nil
+	}
+	return verified
+}

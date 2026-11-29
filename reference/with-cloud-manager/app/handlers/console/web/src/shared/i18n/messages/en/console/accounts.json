@@ -1,4 +1,5 @@
 {
+  "ui.account_transferred_to_project": "Cloud account transferred to project {{0}}.",
   "ui.rollout_copy_direction": "Copy direction",
   "ui.rollout_copy_source": "Source",
   "ui.rollout_copy_destination": "Destination",
@@ -12,7 +13,6 @@
   "ui.account_id": "Account ID",
   "ui.account_needs_recalibration_the_disabled_account_will_be_disabled": "Account needs recalibration. The disabled account will be disabled.",
   "ui.account_sharing_authorization": "Account Sharing Authorization",
-  "ui.account_transferred_to_item": "Account transferred to item",
   "ui.account_will_be_restored_to_read_only": "Account will be restored to read-only.",
   "ui.achieved": "Achieved",
   "ui.action_code": "Action Code",

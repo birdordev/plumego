@@ -45,11 +45,11 @@ export function useClusterSnapshot<T>(base: string, cluster: ClusterAsset, read:
           setChanged(false)
         }
         if (failure.status === 404) {
-          setError(translate('ui.not_available_for_the_time_being') + label + translate('ui.quickshot'))
+          setError(translate('ui.cluster_snapshot_unavailable', label))
           return
         }
       }
-      setError(failure instanceof Error ? failure.message : translate('ui.read') + label + translate('ui.failure'))
+      setError(failure instanceof Error ? failure.message : translate('ui.cluster_snapshot_read_failed', label))
     } finally {
       if (!readSignal.aborted) setBusy(false)
     }

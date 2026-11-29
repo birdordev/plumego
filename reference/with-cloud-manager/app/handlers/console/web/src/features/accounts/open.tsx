@@ -19,7 +19,7 @@ export function openAccount(context: Context, id: string) {
           return
         }
         closeDetail()
-        setWorkspaceNotice((translate('ui.account_transferred_to_item') + ' ') + updated.project + '。')
+        setWorkspaceNotice(translate('ui.account_transferred_to_project', updated.project))
       }} />
   </Suspense>)
 }

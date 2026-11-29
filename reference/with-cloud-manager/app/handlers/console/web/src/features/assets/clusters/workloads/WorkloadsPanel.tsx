@@ -20,7 +20,7 @@ function workloadRow(item: Workload, action?: { enabled: boolean; run: () => voi
 
 export default function WorkloadsPanel({ base, cluster, signal, canExecute }: { base: string; signal: AbortSignal; cluster: WorkloadCluster; canExecute: boolean }) {
   const canScale = canExecute && cluster.ownership_revision > 0
-  return <ClusterSnapshotPanel base={base} signal={signal} cluster={cluster} label={translate('ui.task_load')} unit={translate('ui.item')} read={readWorkloads}>
+  return <ClusterSnapshotPanel base={base} signal={signal} cluster={cluster} label={translate('ui.task_load')} read={readWorkloads}>
     {(items, snapshot, usable) => <ConsoleTable columns={canScale ? [...columns, translate('ui.operation')] : columns}
       rows={items.map((item) => workloadRow(item, canScale
         ? { enabled: usable, run: () => showWorkloadScale(base, cluster, snapshot, item) } : undefined))} />}

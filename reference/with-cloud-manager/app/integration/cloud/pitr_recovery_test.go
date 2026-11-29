@@ -150,6 +150,7 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	assertPITREvidence(t, source, later.ID, "queued", "queued", false)
 	receiver.publish(t, source)
 	receiver.assertEffects(t, prior.ID, pending.ID, 1)
+	dispositions := map[string]string{prior.ID: "succeeded", pending.ID: "succeeded", parked.ID: "failed", later.ID: "failed"}
 	receipts := receiver.receiptManifest(t)
 	var evidenceUntil time.Time
 	if err := source.QueryRowContext(t.Context(), "SELECT clock_timestamp()").Scan(&evidenceUntil); err != nil {
@@ -184,6 +185,12 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	restored := backup.startRestore(t, archive)
 	restoredAPI := pitrAPI(t, restored)
 	readyAt := time.Now().UTC()
+	recoveryStore := operations.NewStore(restored)
+	const freezeRef = "fixture/pitr/restored-database"
+	fence, err := recoveryStore.FreezeRecoveryDispatch(t.Context(), freezeRef)
+	if err != nil || !fence.Frozen || fence.Undispatched != 1 || fence.PendingReadback != 1 {
+		t.Fatalf("restored queue was not fenced: %+v, error %v", fence, err)
+	}
 	if got := assertPITREvidence(t, restored, prior.ID, "succeeded", "done", true); got != priorDelivery {
 		t.Fatal("pre-target delivery identity changed after recovery")
 	}
@@ -204,6 +211,15 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	}
 	if got := submitPITRPower(t, restoredAPI, fixture, "stop", "in-flight"); got.ID != pending.ID || got.Status != "applying" {
 		t.Fatalf("in-flight key changed after recovery: %+v", got)
+	}
+	proof := operations.RecoveryProof{Version: 1, Generation: fence.Generation, FreezeEvidence: freezeRef,
+		Evidence: "fixture/pitr/reviewed-evidence", CutoffAt: *fence.CutoffAt, CoverageFrom: evidenceFrom.UTC(),
+		ExpectedOperations: receiver.archivedAdmissions(t, dispositions),
+	}
+	proofDigest := sha256.Sum256([]byte("fixture/pitr/reviewed-evidence"))
+	if preview, err := recoveryStore.PreviewRecoveryDispatch(t.Context(), proof, proofDigest, "", 10); err != nil ||
+		preview.ReadyToThaw || preview.Counts["pending_readback"] != 1 || preview.Counts["undispatched"] != 1 || preview.Counts["missing"] != 1 {
+		t.Fatalf("preview conflated the lost admission and the in-flight provider effect: %+v, error %v", preview, err)
 	}
 	reconcile := func(manifest delivery.ReceiptManifest) delivery.Reconciliation {
 		t.Helper()
@@ -236,7 +252,7 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 		}
 		return response, err
 	})
-	restoreWorker := startPITRWorker(t, restored, path, "observe-only", observationTransport)
+	restoreWorker := startPITRWorker(t, restored, path, "dispatch", observationTransport)
 	waitLossStage(t, observed, "read-only observation after PITR", 8*time.Second)
 	takeoverAt := time.Now().UTC()
 	if owner := failoverLeaseOwner(t, restored, pending.ID); owner == oldOwner {
@@ -264,6 +280,12 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	if fixture.writes.Load() != 2 || fixture.reads.Load() <= readsBefore || fixture.running.Load() {
 		t.Fatal("restored operation failed to observe the original effect without resending")
 	}
+	if state, err := recoveryStore.RecoveryFenceStatus(t.Context()); err != nil || !state.Frozen || state.Undispatched != 1 || state.PendingReadback != 0 {
+		t.Fatalf("read-only recovery did not preserve the undispatched hold: %+v, %v", state, err)
+	}
+	if _, err := recoveryStore.ThawRecoveryDispatch(t.Context(), proof, proofDigest); !errors.Is(err, operations.ErrRecoveryUnresolved) {
+		t.Fatalf("thaw accepted an ambiguous restored admission: %v", err)
+	}
 	if report := reconcile(receipts); !report.Clean || report.Counts["matched"] != 1 || report.Counts["regenerated"] != 1 ||
 		len(report.ExpectedEffects) != 2 || report.ExpectedEffects[0].State != "verified" || report.ExpectedEffects[1].State != "verified" {
 		t.Fatalf("unexpected reconciliation before resuming delivery: %+v", report)
@@ -277,10 +299,25 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	}
 	receiver.publish(t, restored)
 	receiver.assertEffects(t, prior.ID, pending.ID, 2)
+	receiver.archivedAdmissions(t, dispositions)
+	reconciledAt := time.Now().UTC()
+	if canceled, err := recoveryStore.CancelBeforeDispatch(t.Context(), pitrServiceToken, identity.Scope{Tenant: "tenant", Project: "project"}, parked.ID); err != nil || canceled.Status != "failed" {
+		t.Fatalf("could not dispose of the unchanged restored operation: %+v, %v", canceled, err)
+	}
+	if state, err := recoveryStore.RecoveryFenceStatus(t.Context()); err != nil || !state.Frozen || state.Undispatched != 0 || state.PendingReadback != 0 {
+		t.Fatalf("test requires an empty restored operational backlog: %+v, %v", state, err)
+	}
+	if preview, err := recoveryStore.PreviewRecoveryDispatch(t.Context(), proof, proofDigest, "", 10); err != nil ||
+		preview.ReadyToThaw || preview.Counts["matched"] != 3 || len(preview.Findings) != 1 || preview.Findings[0].ID != later.ID || preview.Findings[0].State != "missing" {
+		t.Fatalf("preview did not retain the exact missing admission after readback: %+v, error %v", preview, err)
+	}
+	if _, err := recoveryStore.ThawRecoveryDispatch(t.Context(), proof, proofDigest); !errors.Is(err, operations.ErrRecoveryAdmissionMissing) {
+		t.Fatalf("empty backlog concealed the lost post-point admission: %v", err)
+	}
 	logPITRRecovery(t, pitrRecoveryEvidence{
 		Provider: target.provider, Region: target.region, RestorePointAt: restorePointAt.UTC(),
 		DisruptedAt: disruptedAt, FencedAt: fencedAt, ReadyAt: readyAt, TakeoverAt: takeoverAt, SettledAt: settledAt,
-		ReconciledAt: time.Now().UTC(), ConfirmedOperation: prior.ID, RecoveredOperation: pending.ID,
+		ReconciledAt: reconciledAt, ConfirmedOperation: prior.ID, RecoveredOperation: pending.ID,
 		MissingPostPointAdmission: later.ID, OriginalLeaseUntil: oldLeaseUntil.UTC(), ProviderWrites: fixture.writes.Load(),
 	})
 }

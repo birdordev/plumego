@@ -14,10 +14,11 @@ export type BucketWriteTarget = {
 export function VersioningChangeForm({ mutation, current, stamp }:
   { mutation: BucketWriteTarget; current: BucketVersioning; stamp: number }) {
   const target = current === 'enabled' ? 'suspended' : 'enabled'
-  const action = current === 'enabled' ? translate('ui.pause') : current === 'suspended' ? translate('ui.restore') : translate('ui.enabled')
-  return <OperationForm stamp={stamp} target={mutation.url} revision={mutation.revision} submitLabel={translate('ui.applications') + action + translate('ui.version_control')}
+  const submitLabel = current === 'enabled' ? translate('ui.request_suspend_bucket_versioning')
+    : current === 'suspended' ? translate('ui.request_resume_bucket_versioning') : translate('ui.request_enable_bucket_versioning')
+  return <OperationForm stamp={stamp} target={mutation.url} revision={mutation.revision} submitLabel={submitLabel}
     payload={() => ({ account: mutation.account, asset_id: mutation.id, current_state: current, target_state: target })}>
-    <p>{translate('ui.change_to')}{bucketVersioningLabels[target]}{translate('ui.subject_to_independent_approval')}</p>
+    <p>{translate('ui.bucket_versioning_change_requires_approval', bucketVersioningLabels[target])}</p>
     <p className="hint">{target === 'suspended'
       ? translate('ui.the_suspension_changes_the_behaviour_of_the_version_written_by_th')
       : translate('ui.upon_opening_multiple_versions_of_subsequent_objects_may_incur_ad')}</p>

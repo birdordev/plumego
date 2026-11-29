@@ -25,7 +25,7 @@ export default function ReclaimPanel({ asset, project, session, stamp, signal, r
 
   return <>
     <p>{asset.name || asset.id} · {asset.account} / {asset.region} · <code>{asset.id}</code></p>
-    {transfer ? <p role="status">{(translate('ui.moved_to_project') + ' ')}{transfer.project}{(translate('ui.the_new_attribution_version') + ' ')}{transfer.revision}。</p> : <>
+    {transfer ? <p role="status">{translate('ui.bare_metal_transferred', transfer.project, transfer.revision)}</p> : <>
       <button type="button" onClick={reload}>{translate('ui.refresh_recovery_status')}</button>
       {result.state === 'loading' ? <p role="status">{translate('ui.reading_recovery_state')}</p> : null}
       {result.state === 'error' ? <p role="alert">{requestErrorMessage(result.error)}</p> : null}

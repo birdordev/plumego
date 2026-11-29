@@ -60,7 +60,9 @@ func TestAcceptanceChangeTicketBackfill(t *testing.T) {
 	defer receiver.Close()
 	base := delivery.Config{ID: "original", Tenant: "tenant", Project: "project", Endpoint: receiver.URL,
 		Secret: secret, IncludeChangeTickets: true}
-	configs := []delivery.Config{base}
+	original := base
+	original.IncludeAdmissions = true
+	configs := []delivery.Config{original}
 	for _, id := range []string{"recovery", "secondary", "disabled", "plain"} {
 		cfg := base
 		cfg.ID = id
@@ -92,6 +94,14 @@ func TestAcceptanceChangeTicketBackfill(t *testing.T) {
 	runOK("event-register", "original")
 	exec(`INSERT INTO cmp_instance_operation_events (operation_id,status)
 		VALUES ('reuse','awaiting_approval'),('reuse','awaiting_approval')`)
+	var paired int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_operation_event_outbox AS a
+		JOIN cmp_operation_event_outbox AS ticket ON (a.sink_id,a.admission_sequence)=(ticket.sink_id,ticket.sequence)
+		JOIN cmp_instance_operation_events AS event ON event.event_id=a.admission_sequence
+		WHERE a.sink_id='original' AND event.operation_id='reuse' AND a.event_type='operation.admission.accepted'
+		  AND ticket.event_type='change.ticket.requested' AND a.public_id<>ticket.public_id`).Scan(&paired); err != nil || paired != 1 {
+		t.Fatalf("one admission and one ticket should share the first event source: %d, %v", paired, err)
+	}
 	exec(`UPDATE cmp_operation_event_outbox SET delivered_at=clock_timestamp() WHERE sink_id='original'`)
 	for _, id := range []string{"recovery", "secondary", "disabled", "plain"} {
 		runOK("event-register", id)

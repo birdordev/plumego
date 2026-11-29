@@ -6,7 +6,6 @@
   "ui.change_images": "更換映象",
   "ui.cold_migration_and_single_plane_evacuation": "冷遷移與單機疏散",
   "ui.confirm_kvm_operations": "確認 KVM 操作",
-  "ui.current_status_as": "當前狀態為",
   "ui.kvm_host_details": "KVM 宿主機詳情",
   "ui.kvm_virtual_machine_details": "KVM 虛擬機器詳情",
   "ui.loading_virtual_machines": "正在載入虛擬機器…",
@@ -23,6 +22,7 @@
   "ui.size_bytes": "大小（位元組）",
   "ui.upon_approval_the_host_agent_may_receive_the_corresponding_task_f": "批准後，宿主機代理可以領取此申請對應的任務。",
   "ui.view_retention_volume_cleanup_tasks": "檢視保留卷清理任務",
+  "ui.vm_state_updated": "虛擬機器目前狀態：{{0}}。",
   "ui.when_rejected_the_agent_will_not_be_able_to_take_up_the_queued_ta": "拒絕後，代理將無法領取這條已排隊的任務。",
   "ui.when_rejected_the_application_will_be_closed": "拒絕後，此申請將結束。"
 }

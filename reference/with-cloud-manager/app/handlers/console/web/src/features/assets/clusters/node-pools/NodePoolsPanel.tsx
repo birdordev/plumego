@@ -21,7 +21,7 @@ function nodePoolRow(pool: NodePool) {
 }
 
 export default function NodePoolsPanel({ base, cluster, signal }: { base: string; signal: AbortSignal; cluster: ClusterAsset }) {
-  return <ClusterSnapshotPanel base={base} signal={signal} cluster={cluster} label={translate('ui.node_pool')} unit={translate('ui.one')} read={readNodePools}>
+  return <ClusterSnapshotPanel base={base} signal={signal} cluster={cluster} label={translate('ui.node_pool')} read={readNodePools}>
     {(items) => <ConsoleTable columns={columns} rows={items.map(nodePoolRow)} />}
   </ClusterSnapshotPanel>
 }

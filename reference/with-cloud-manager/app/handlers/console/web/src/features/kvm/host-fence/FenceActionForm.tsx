@@ -34,6 +34,8 @@ export function FenceActionForm({ intent, history: { host, events }, target, sta
   const { busy, run } = useDetailAction(stamp)
   const { action } = intent
   const label = action === 'cleanup' ? translate('ui.confirm_evacuation_source_cleanup') : labels[action]
+  const submitLabel = action === 'cleanup' ? translate('ui.submit_evacuation_source_cleanup')
+    : action === 'confirm' ? translate('ui.submit_out_of_band_fence_confirmation') : translate('ui.confirm_named_action', label)
   const evidenceRequired = action === 'confirm' || action === 'request-rejoin' || action === 'cleanup'
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -68,7 +70,7 @@ export function FenceActionForm({ intent, history: { host, events }, target, sta
         <label><input name="verified" value="yes" type="checkbox" required />{(' ' + translate('ui.i_ve_checked_the_evidence'))}</label>
       </>}
       <div className="row-actions">
-        <button className="primary" type="submit">{label.startsWith(translate('ui.confirm')) ? translate('ui.submit') + label : translate('ui.confirm') + label}</button>
+        <button className="primary" type="submit">{submitLabel}</button>
         <button type="button" autoFocus onClick={cancel}>{translate('ui.cancel')}</button>
       </div>
     </fieldset>

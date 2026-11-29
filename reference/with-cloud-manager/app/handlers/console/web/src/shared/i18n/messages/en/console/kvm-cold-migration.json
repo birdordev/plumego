@@ -7,6 +7,8 @@
   "ui.check_kvm_migration_requests": "Check KVM migration requests",
   "ui.checking_target_presets": "Checking target presets...",
   "ui.cold_migration": "Cold Migration",
+  "ui.confirm_cold_migration_request": "Confirm cold migration request",
+  "ui.confirm_single_vm_evacuation_request": "Confirm single-VM evacuation request",
   "ui.discard_the_migration_draft": "Discard the migration draft",
   "ui.end_failed_application_and_release_reservation": "End failed application and release reservation",
   "ui.evacuate_site": "Evacuate site",

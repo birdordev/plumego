@@ -41,6 +41,10 @@ func startPITREventReceiver(t *testing.T, root string, target rolloutPowerTarget
 	CREATE TABLE fixture_receipts (
 		delivery_id uuid PRIMARY KEY, effect_id text NOT NULL REFERENCES fixture_effects,
 		body_hash bytea NOT NULL, body bytea NOT NULL
+	);
+	CREATE TABLE fixture_admissions (
+		admission_id text PRIMARY KEY, delivery_id uuid UNIQUE NOT NULL,
+		body_hash bytea NOT NULL, body bytea NOT NULL
 	);`)
 	const secret = "fixture-pitr-event-key-with-more-than-32-bytes"
 	mux := http.NewServeMux()
@@ -54,6 +58,14 @@ func startPITREventReceiver(t *testing.T, root string, target rolloutPowerTarget
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if r.Header.Get("X-Webhook-Id") != "pitr-fixture" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if r.Header.Get("X-Webhook-Event") == admissionTopic {
+			archivePITRAdmission(t, db, target, w, r, verified.Body)
+			return
+		}
 		var event struct {
 			ID, Action, Status, Type, Tenant, Project, Account, Region string
 			Operation                                                  string `json:"operation_id"`
@@ -62,7 +74,7 @@ func startPITREventReceiver(t *testing.T, root string, target rolloutPowerTarget
 		}
 		if err := json.Unmarshal(verified.Body, &event); err != nil || event.ID == "" ||
 			event.ID != r.Header.Get("X-Webhook-Delivery") || event.Type != r.Header.Get("X-Webhook-Event") ||
-			r.Header.Get("X-Webhook-Id") != "pitr-fixture" || event.Tenant != "tenant" || event.Project != "project" ||
+			event.Tenant != "tenant" || event.Project != "project" ||
 			event.Status != "succeeded" || event.Type != "instance.operation.succeeded" || event.Asset != target.instance ||
 			event.Account != target.provider || event.Region != target.region ||
 			event.Operation == "" || event.Effect != "cmp-op-final-v1:"+event.Operation ||
@@ -101,6 +113,7 @@ func startPITREventReceiver(t *testing.T, root string, target rolloutPowerTarget
 	t.Cleanup(server.Close)
 	destination, err := delivery.NewDestination(delivery.Config{
 		ID: "pitr-fixture", Tenant: "tenant", Project: "project", Endpoint: server.URL + "/events", Secret: secret,
+		IncludeAdmissions: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -155,10 +168,11 @@ func (r pitrEventReceiver) publish(t *testing.T, source *sql.DB) {
 			t.Error("recovery publisher did not stop")
 		}
 	}()
-	pitrWait(t, "two settled webhook deliveries", func(ctx context.Context) (bool, error) {
-		var delivered int
-		err := source.QueryRowContext(ctx, "SELECT count(*) FROM cmp_operation_event_outbox WHERE delivered_at IS NOT NULL").Scan(&delivered)
-		return delivered == 2, err
+	pitrWait(t, "all archived webhook deliveries settled", func(ctx context.Context) (bool, error) {
+		var settled bool
+		err := source.QueryRowContext(ctx, `SELECT NOT EXISTS (
+			SELECT 1 FROM cmp_operation_event_outbox WHERE sink_id='pitr-fixture' AND delivered_at IS NULL)`).Scan(&settled)
+		return settled, err
 	})
 }
 

@@ -64,6 +64,8 @@
   "ui.select_field_observations": "選擇現場觀測",
   "ui.stop_new_placement": "停止新放置",
   "ui.submission_of_virtual_machine_restoration_request": "提交虛擬機器恢復申請",
+  "ui.submit_evacuation_source_cleanup": "提交疏散來源端清理確認",
+  "ui.submit_out_of_band_fence_confirmation": "提交頻外隔離確認",
   "ui.substitute_61192975": "代次",
   "ui.task_status": "任務狀態",
   "ui.task_version": "任務版本",

@@ -23,11 +23,12 @@ import (
 const releaseFixtureToken = "private-release-fixture-token"
 
 type releaseGateFixture struct {
-	policy  operationReleasePolicy
-	records []operationEvidenceRecord
-	root    string
-	headers func(*http.Request, http.Header)
-	rollout *operations.ProjectRolloutSnapshot
+	policy   operationReleasePolicy
+	records  []operationEvidenceRecord
+	recovery []releaseRecoveryArchive
+	root     string
+	headers  func(*http.Request, http.Header)
+	rollout  *operations.ProjectRolloutSnapshot
 }
 
 func TestOperationReleaseRequiresExpectedAPIRevisionOnEachRead(t *testing.T) {
@@ -322,7 +323,7 @@ func (f releaseGateFixture) run(t *testing.T, server *httptest.Server, editPaylo
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := json.Marshal(signedOperationEvidence{Version: 1, PolicySHA256: releaseSHA256(policy), Cases: f.records})
+	payload, err := json.Marshal(signedOperationEvidence{Version: 1, PolicySHA256: releaseSHA256(policy), Cases: f.records, Recovery: f.recovery})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -191,17 +191,27 @@ CLOUD_MANAGER_TEST_PITR=1 go test -race -count=1 -timeout=180s -parallel=3 \
   ./app/integration/cloud -run '^TestAcceptanceCloudManagerPointInTimeRecovery$' -v
 ```
 
-腾讯云、阿里云和华为云分别使用独立的物理基础备份、WAL 归档及接收端数据库，恢复到各自的命名标记。标记前已有一次启动成功，另一次关机在远端生效且本地仍持有派发租约，同时留有一项未派发的启动。标记后提交的另一项请求和原关机的后续终态都进入归档。恢复前停止源 Worker 和数据库，确认原数据库连接拒绝写入。恢复后沿用可写的厂商配置，以 `observe-only` 启动 Worker。接管前核对原租约及到期时间，接管时旧持有者确认任务须失败。关机须通过只读观测结算，远端写入次数保持两次，且排序更靠前的未派发任务仍为 `queued`、尝试次数为零。AWS 创建的自动重发冻结由 `TestAcceptancePersistentInstanceCreation` 验证。[PostgreSQL 归档与时间点恢复](https://www.postgresql.org/docs/current/continuous-archiving.html)
+腾讯云、阿里云和华为云分别使用独立的物理基础备份、WAL 归档及接收端数据库，恢复到各自的命名标记。标记前已有一次启动成功，另一次关机在远端生效且本地仍持有派发租约，同时留有一项未派发的启动。标记后提交的另一项请求和原关机的后续终态都进入归档。恢复前停止源 Worker 和数据库，确认原数据库连接拒绝写入。恢复后先启用恢复库派发冻结，再沿用可写的厂商配置和普通 Worker 进程验证数据库拦截。接管前核对原租约及到期时间，接管时旧持有者确认任务须失败。关机须通过只读观测结算，远端写入次数保持两次，且排序更靠前的未派发任务仍为 `queued`、尝试次数为零。未处置这项操作时，恢复库拒绝解除冻结。AWS 创建的自动重发冻结由 `TestAcceptancePersistentInstanceCreation` 验证。[PostgreSQL 归档与时间点恢复](https://www.postgresql.org/docs/current/continuous-archiving.html)
+
+`TestAcceptanceOperationRecoveryFence` 单独验证同引用重复调用、旧代次与错误恢复引用、持有旧快照的派发事务、恢复库内旧排队项的处置，以及解冻后只有截止点之后受理的新任务被发送。它还验证旧 CLI 无签名写入被数据库回滚、篡改签名原文、跨项目绑定、清单遗漏、清单摘要变更和已通过核对的审计记录。
+
+三云演练在只读回读前运行预览，须分别识别已在云端生效的在途操作、恢复库内未派发的旧任务，以及真正缺失的受理。回读及处置完成后重复预览，只剩原缺失 ID，解冻维持关闭。CLI 验收覆盖签名校验、全量计数、差异分页、无差异时的就绪标记，以及错误项目绑定时隐藏恢复库相关字段。
 
 源端结算后，发布器将两条成功事件送达独立的 PostgreSQL 接收库。恢复后的发布器重送原启动事件，并发送重新生成的关机事件。接收端验证 HMAC，检查前者的投递 ID 和正文摘要，后者使用新的投递 ID 以及原有效果标识。两条时间线合计应留下三条投递回执和两条业务效果记录。
+
+同一接收库还持久保存四条签名首次受理回执。恢复试验从独立归档读取受理身份和受理时间，并与预先选定的终态处置组合成解冻核验清单。重投恢复点前的回执须沿用原投递 ID 和正文，接收库始终保留四条受理。回执见于接收库而缺失于恢复库的操作必须阻止解冻。
+
+`TestAcceptanceOperationAdmissionArchive` 覆盖登记前的迁移检查、跨租户和项目隔离、审批转队、同键重试、入队失败回滚和关闭订阅。工单补发验收检查同一首次事件同时产生工单和受理回执。
 
 在恢复库启动发布器前，读取独立接收库持久化的终态回执。云端只读观测前，对账应将原启动标为 `matched`、关机标为 `source_unsettled`。只读结算后对账应报告一个 `matched` 和一个 `regenerated`。CLI 验收还覆盖缺失操作、跨项目隔离、摘要冲突和已结算但缺少发件箱记录。
 
 为接收端导出声明完整的 `coverage` 窗口后，核对另一侧的缺失回执。CLI 验收覆盖同一时刻的不同终态、窗口起止、本地四种投递状态、时间冲突、重新生成的投递、跨项目空清单，以及过大窗口拒绝。
 
-演练也独立保存预期结算的操作 ID 和预期终态，并通过 `expected_effects` 加入覆盖清单。只读接管前，应显示在途操作的回执尚未核实。接管结算后，原投递和重建投递对应的预期效果均应通过。将故意留在恢复点之后的已受理操作加入同一清单时，对账须报告该操作缺少回执，整份报告不通过。目标环境归档故障前的受理记录、预期终态和接收端实际导出，按相同窗口核对缺失与终态差异。
+演练也独立保存预期结算的操作 ID 和预期终态，并通过 `expected_effects` 加入覆盖清单。只读接管前，应显示在途操作的回执尚未核实。接管结算后，原投递和重建投递对应的预期效果均应通过。将故意留在恢复点之后的已受理操作加入同一清单时，对账须报告该操作缺少回执。处置完恢复库内所有旧任务后，带有这笔独立受理记录的解冻核验仍必须失败。目标环境归档故障前的受理记录、预期终态和接收端实际导出，按相同窗口核对缺失与终态差异。
 
 每家通过后输出一条 `physical_pitr` JSON，记录恢复点、停主、来源隔离、API 就绪、租约接管、云端结算以及回执对账完成的时间。`recovery_point_lag_ms` 是恢复点至停主的时间差，`api_recovery_ms`、`cloud_settlement_ms` 和 `receipt_reconciliation_ms` 分别记录三个恢复阶段的耗时。报告保留已确认、已接管和缺失的操作 ID，以便跟账本或外部清单关联。
+
+在 4 CPU 的 Linux arm64 容器内以 PostgreSQL 17 并行运行三家演练，API 恢复就绪耗时 620–629 毫秒，就绪至云端结算耗时 112–137 毫秒，结算至回执复核完成耗时 59–63 毫秒。每家预先留出一条恢复点后受理，三份含该受理的覆盖报告均标记回执缺失。
 
 目标环境验收还需核对存储和归档连续性、旧实例隔离、恢复点之后有无未入账的云端效果、对外发件箱接收方状态，以及实际 RTO 和 RPO。
 
@@ -333,6 +343,58 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
 成功的 `copy-image` 用例须额外在发布策略中提供 `source_account` 和 `source_region`。按 `0197_rollout_image_copy_pairs` 保存源端和目标端的定向规则。核验按同一成功用例匹配两个当前可写端点、方向、账号、地域及各自保存的策略和凭据版本。未定向的旧规则返回 `rollout_copy_pair_missing`，缺少对端规则或对应成功用例时返回 `rollout_copy_pair_unverified`，任一端的版本缺失或不匹配时返回 `rollout_copy_revision_unverified`。
 
 报告 `rollout_coverage` 保留快照时间、各账号策略和凭据版本、已启用规则数量及核验问题。通过账本核验的用例记录自己的 `rollout_binding`。可用 `cloud-manager operations rollout TENANT PROJECT` 查看完整快照。启用严格放量核验时，应先部署包含这些字段的 API。策略换版、凭据轮换或账号写入模式切换后，在新版本下采集成功用例。共享关系变化后，重新核验当前可写范围。
+
+#### 高可用与恢复证据随操作发布核验
+
+对要求主备切换或时间点恢复的发布，在策略的 `recovery` 指定验收。最多 16 项，`kind` 为 `failover` 或 `pitr`。必须同时开启 `require_api_revision` 和 `require_worker_revision`。两个引用的用例须属于同一厂商、账号和地域，终态均为 `succeeded`。前者应在恢复点前已经确认，后者应在恢复点前完成首次派发，恢复就绪后通过只读观测成功结算。每次演练选择独立操作 ID。
+
+```json
+{
+  "recovery": [
+    {
+      "name": "ecs-pitr",
+      "kind": "pitr",
+      "confirmed_case": "start-confirmed",
+      "recovered_case": "stop-recovered",
+      "expected_effects_sha256": "替换为独立预期清单摘要",
+      "maximum_recovery_point_lag_ms": 30000,
+      "maximum_api_recovery_ms": 60000,
+      "maximum_reconciliation_ms": 120000
+    }
+  ]
+}
+```
+
+用故障前独立留存的受理记录及批准的终态生成 `expected_effects`，明确包含两个引用用例以及窗口内须核对的其他操作。将操作 ID 按字典序排序，每行写入 ID、一个制表符、终态和换行，对这些原始字节计算 SHA-256。登记时即可固定预期效果集合，实际回执仍由接收端在演练期间导出。如下可用 `jq` 从包含这份独立清单的文件计算摘要。
+
+```sh
+jq -r '.expected_effects | sort_by(.operation_id)[] | [.operation_id, .status] | @tsv' expected.json | shasum -a 256
+```
+
+恢复操作结算后，在解除写入冻结前，使用目标环境的接收方归档及批准的独立 `expected_effects` 组成 `receipts.json`。要求包含完整的 `coverage` 窗口，从恢复点或更早开始，覆盖至云端对账完成。对恢复后的数据库执行只读回执对账，归档报告，归档时保留旧主隔离、接管、实际云端读回和解冻的原始记录。
+
+```sh
+cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
+```
+
+在 `timeline.json` 中记录 `version: 1`、策略中的 `name`、`kind`、`revision`、`environment`、`tenant`、`project`，以及两个用例的 `provider`、`account`、`region`、`confirmed_operation`、`recovered_operation`。记录 RFC 3339 时间 `writes_frozen_at`、`recovery_point_at`、`disrupted_at`、`source_fenced_at`、`target_writable_at`、`api_ready_at`、`cloud_reconciled_at` 和 `writes_resumed_at`。`failures` 使用发布用例的五项计数，覆盖整个演练，均须显式为零。故障前先冻结云端写入，旧主隔离时间须早于新主可写。云端对账完成后才能解除冻结，回执复核也须在解冻前完成。
+
+签名证据中的同名 `recovery` 项引用三份独立归档，并保存原始文件的 SHA-256。
+
+```json
+{
+  "recovery": [
+    {
+      "name": "ecs-pitr",
+      "timeline": {"path":"timeline.json","sha256":"替换为该文件的SHA-256"},
+      "receipt_manifest": {"path":"receipts.json","sha256":"替换为该文件的SHA-256"},
+      "receipt_report": {"path":"reconcile.json","sha256":"替换为该文件的SHA-256"}
+    }
+  ]
+}
+```
+
+`verify-release` 将时间线与在线读取的首次派发和终态事件比对，拒绝派发重放和以人工成功代替只读结算。它分别计算恢复点至故障、故障至 API 就绪、API 就绪至云端对账完成的耗时，按毫秒向上取整后校验批准上限。恢复前已确认的操作必须保留原始投递。只读恢复的操作允许使用重新生成的投递。接收端清单必须覆盖批准的全部预期终态，且每条投递都与恢复库对账报告一致。即使归档报告标记通过，缺少独立清单中的受理也会阻止发布。输出的 `recovery` 段列出各项耗时及具体失败原因。实际隔离动作和云端读回由签名审阅人依据现场原始记录核对。
 
 #### 混合容量证据随操作发布核验
 

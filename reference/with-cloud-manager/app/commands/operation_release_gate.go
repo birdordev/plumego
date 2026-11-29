@@ -35,6 +35,7 @@ type operationReleaseReport struct {
 	EvidenceSHA256         string                   `json:"evidence_sha256"`
 	Cases                  []operationReleaseResult `json:"cases"`
 	Capacity               *releaseCapacityResult   `json:"capacity,omitempty"`
+	Recovery               []releaseRecoveryResult  `json:"recovery,omitempty"`
 	RolloutCoverage        *releaseRolloutCoverage  `json:"rollout_coverage,omitempty"`
 	APIRevisionVerified    *bool                    `json:"api_revision_verified,omitempty"`
 	WorkerRevisionRequired bool                     `json:"worker_revision_required,omitempty"`
@@ -88,7 +89,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		return errors.New("cannot read bounded operation release evidence")
 	}
 	policyDigest := releaseSHA256(policyBytes)
-	records, capacity, err := readSignedOperationEvidence(payload, signature, key, policyDigest, policy)
+	records, bundle, err := readSignedOperationEvidence(payload, signature, key, policyDigest, policy)
 	if err != nil {
 		return err
 	}
@@ -112,20 +113,21 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		revisionCheck = &releaseRevisionTransport{next: transport, expected: policy.Revision}
 		transport = revisionCheck
 	}
-	if capacity != nil {
-		report.Capacity = verifyReleaseCapacity(ctx, archive, base, project, policy, *capacity, records, token, transport)
+	if bundle.Capacity != nil {
+		report.Capacity = verifyReleaseCapacity(ctx, archive, base, project, policy, *bundle.Capacity, records, token, transport)
 		report.Passed = report.Capacity.Passed
 	}
 	providerScopes := make(map[[4]string]bool)
 	verifiedRollout := make(map[[4]string][]operations.RolloutVersion)
 	verifiedCopies := make(map[releaseCopyPair][]operations.OperationRolloutBinding)
+	verifiedOperations := make(map[string]releaseVerifiedOperation, len(policy.Cases))
 	for _, c := range policy.Cases {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		entry := records[c.Name]
 		issues := operationArtifactIssues(entry, archive)
-		var binding *operations.OperationRolloutBinding
+		var verified releaseVerifiedOperation
 		if len(issues) == 0 {
 			ok, checked := providerScopes[c.scope()]
 			if !checked {
@@ -136,19 +138,21 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 				issues = append(issues, "provider_scope_unverified")
 			} else {
 				var issue string
-				binding, issue = releaseOperationIssue(ctx, project, policy, c, entry, token, transport)
+				verified, issue = verifyReleaseOperation(ctx, project, policy, c, entry, token, transport)
 				if issue != "" {
 					issues = append(issues, issue)
+				} else if len(policy.Recovery) != 0 {
+					verifiedOperations[c.Name] = verified
 				}
 			}
 		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
-			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: binding})
+			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding})
 		report.Passed = report.Passed && len(issues) == 0
 		if policy.RequireRolloutCoverage && c.ExpectedStatus == "succeeded" && len(issues) == 0 {
 			bound := operations.OperationRolloutBinding{}
-			if binding != nil {
-				bound = *binding
+			if verified.binding != nil {
+				bound = *verified.binding
 			}
 			if c.SourceAccount != "" {
 				pair := releaseCopyPair{c.Provider, c.SourceAccount, c.SourceRegion, c.Account, c.Region}
@@ -158,6 +162,11 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 				verifiedRollout[scope] = append(verifiedRollout[scope], bound.Destination)
 			}
 		}
+	}
+	for _, recovery := range policy.Recovery {
+		result := verifyReleaseRecovery(archive, policy, recovery, bundle.Recovery, records, verifiedOperations)
+		report.Recovery = append(report.Recovery, result)
+		report.Passed = report.Passed && result.Passed
 	}
 	if policy.RequireRolloutCoverage {
 		report.RolloutCoverage = verifyReleaseRollout(ctx, project, policy, verifiedRollout, verifiedCopies, token, transport)
@@ -214,34 +223,43 @@ func releaseScopeObserved(ctx context.Context, project *url.URL, policy operatio
 	return matchesOperationLatencyCase(snapshot, window, cohort) && !snapshot.AsOf.Before(policy.Until) && snapshot.Summary.Accepted > 0
 }
 
-func releaseOperationIssue(ctx context.Context, project *url.URL, policy operationReleasePolicy, c operationReleaseCase,
-	entry operationEvidenceRecord, token string, transport http.RoundTripper) (*operations.OperationRolloutBinding, string) {
+type releaseVerifiedOperation struct {
+	binding                  *operations.OperationRolloutBinding
+	dispatchedAt, terminalAt time.Time
+	outcomeReason            string
+	replayed                 bool
+}
+
+func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operationReleasePolicy, c operationReleaseCase,
+	entry operationEvidenceRecord, token string, transport http.RoundTripper) (releaseVerifiedOperation, string) {
+	var verified releaseVerifiedOperation
 	target := project.JoinPath("operations", url.PathEscape(entry.Operation))
 	var op operations.Operation
 	if !readReleaseAPI(ctx, target, token, transport, &op) {
-		return nil, "operation_unverified"
+		return verified, "operation_unverified"
 	}
 	if op.ID != entry.Operation || op.Account != c.Account || op.Region != c.Region || op.Action != c.Action ||
 		op.Status != c.ExpectedStatus || op.AssetID != entry.AssetID || op.ProviderRequestID != entry.ProviderRequestID ||
 		op.CreatedAt.Before(policy.From) || !op.CreatedAt.Before(policy.Until) || op.UpdatedAt == nil ||
 		op.UpdatedAt.Before(op.CreatedAt) || op.UpdatedAt.After(policy.Until) {
-		return nil, "operation_mismatch"
+		return verified, "operation_mismatch"
 	}
 	if c.SourceAccount != "" && (op.ImageCopyIntent == nil || op.ImageCopyIntent.Account != c.SourceAccount ||
 		op.ImageCopyIntent.Region != c.SourceRegion || op.ImageCopyIntent.DestinationAccount != c.Account ||
 		op.ImageCopyIntent.DestinationRegion != c.Region) {
-		return nil, "rollout_source_unverified"
+		return verified, "rollout_source_unverified"
 	}
-	issue := releaseOperationEventsIssue(ctx, target.JoinPath("events"), policy, c, op, token, transport)
-	if issue != "" || !policy.RequireRolloutCoverage {
-		return nil, issue
+	verified, issue := verifyReleaseOperationEvents(ctx, target.JoinPath("events"), policy, c, op, token, transport)
+	if issue == "" && policy.RequireRolloutCoverage {
+		verified.binding = op.RolloutBinding
 	}
-	return op.RolloutBinding, ""
+	return verified, issue
 }
 
-func releaseOperationEventsIssue(ctx context.Context, target *url.URL, policy operationReleasePolicy, c operationReleaseCase,
-	op operations.Operation, token string, transport http.RoundTripper) string {
+func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy operationReleasePolicy, c operationReleaseCase,
+	op operations.Operation, token string, transport http.RoundTripper) (releaseVerifiedOperation, string) {
 	const unverified = "terminal_event_unverified"
+	var verified releaseVerifiedOperation
 	var last operations.OperationEvent
 	var dispatches int
 	var dispatchRevision string
@@ -249,35 +267,37 @@ func releaseOperationEventsIssue(ctx context.Context, target *url.URL, policy op
 		target.RawQuery = url.Values{"after": {strconv.FormatInt(last.Sequence, 10)}, "limit": {"100"}}.Encode()
 		var page operations.EventPage
 		if !readReleaseAPI(ctx, target, token, transport, &page) || len(page.Events) == 0 || len(page.Events) > 100 {
-			return unverified
+			return verified, unverified
 		}
 		for _, event := range page.Events {
 			if event.Sequence <= last.Sequence || event.RecordedAt.Before(op.CreatedAt) || event.RecordedAt.After(policy.Until) {
-				return unverified
+				return verified, unverified
 			}
 			if event.Status == "applying" {
 				dispatches++
 				dispatchRevision = event.DispatchWorkerRevision
+				verified.dispatchedAt = event.RecordedAt
 			}
 			last = event
 		}
 		if page.NextAfter != last.Sequence {
-			return unverified
+			return verified, unverified
 		}
 		if !page.HasMore {
 			if last.Status != op.Status || last.RecordedAt.Before(*op.UpdatedAt) {
-				return unverified
+				return verified, unverified
 			}
 			if issue := releaseWorkerRevisionIssue(policy, c, op, dispatches, dispatchRevision); issue != "" {
-				return issue
+				return verified, issue
 			}
 			if policy.RequireRolloutCoverage && c.ExpectedStatus == "succeeded" && op.RolloutBinding != nil && dispatches != 1 {
-				return "rollout_dispatch_unverified"
+				return verified, "rollout_dispatch_unverified"
 			}
-			return ""
+			verified.terminalAt, verified.replayed, verified.outcomeReason = last.RecordedAt, op.DispatchReplayed, op.OutcomeReason
+			return verified, ""
 		}
 	}
-	return unverified
+	return verified, unverified
 }
 
 func readReleaseAPI(ctx context.Context, target *url.URL, token string, transport http.RoundTripper, result any) bool {
