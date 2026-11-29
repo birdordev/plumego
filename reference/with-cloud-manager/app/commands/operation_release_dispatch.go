@@ -10,8 +10,9 @@ import (
 const maximumReleaseDispatchCohorts = 64
 
 type releaseDispatchPolicy struct {
-	Cohorts              []releaseDispatchCohort `json:"cohorts"`
-	RequireScopeCoverage bool                    `json:"require_scope_coverage,omitempty"`
+	Cohorts                   []releaseDispatchCohort `json:"cohorts"`
+	RequireScopeCoverage      bool                    `json:"require_scope_coverage,omitempty"`
+	RequireControllerRevision bool                    `json:"require_controller_revision,omitempty"`
 }
 
 type releaseDispatchCohort struct {
@@ -36,17 +37,19 @@ func (p releaseDispatchPolicy) valid() bool {
 }
 
 type releaseDispatchResult struct {
-	InputSHA256 string                        `json:"input_sha256,omitempty"`
-	Cohorts     []releaseDispatchCohortResult `json:"cohorts,omitempty"`
-	Issue       string                        `json:"issue,omitempty"`
-	Passed      bool                          `json:"passed"`
+	InputSHA256        string                        `json:"input_sha256,omitempty"`
+	ControllerRevision string                        `json:"controller_revision,omitempty"`
+	Cohorts            []releaseDispatchCohortResult `json:"cohorts,omitempty"`
+	Issue              string                        `json:"issue,omitempty"`
+	Passed             bool                          `json:"passed"`
 }
 
 type releaseDispatchCohortResult struct {
-	Policy        releaseDispatchCohort         `json:"policy"`
-	Observed      DispatchWaitStats             `json:"observed"`
-	ScopeCoverage *releaseDispatchScopeCoverage `json:"scope_coverage,omitempty"`
-	Issues        []string                      `json:"issues"`
+	Policy                     releaseDispatchCohort         `json:"policy"`
+	Observed                   DispatchWaitStats             `json:"observed"`
+	ScopeCoverage              *releaseDispatchScopeCoverage `json:"scope_coverage,omitempty"`
+	UnverifiedControllerClaims int                           `json:"unverified_controller_claims,omitempty"`
+	Issues                     []string                      `json:"issues"`
 }
 
 type releaseDispatchScopeCoverage struct {
@@ -56,10 +59,13 @@ type releaseDispatchScopeCoverage struct {
 }
 
 func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window releaseCapacityPolicy, artifact releaseArtifact,
-	manifest *AssetCapacityInventoryManifest, tenant string,
+	manifest *AssetCapacityInventoryManifest, tenant, revision string,
 ) *releaseDispatchResult {
 	policy := window.InventoryDispatch
 	result := &releaseDispatchResult{}
+	if policy.RequireControllerRevision {
+		result.ControllerRevision = revision
+	}
 	if !releaseDispatchCoversProviders(policy.Cohorts, manifest, tenant) {
 		result.Issue = "inventory_dispatch_scope_mismatch"
 		return result
@@ -70,13 +76,14 @@ func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window r
 		return result
 	}
 	result.InputSHA256 = artifact.SHA256
-	options := dispatchStatsOptions{from: window.From.UTC(), until: window.Until.UTC()}
+	options := dispatchStatsOptions{from: window.From.UTC(), until: window.Until.UTC(), strictClaimFields: policy.RequireControllerRevision}
 	claims, _, err := readDispatchClaims(ctx, options, bytes.NewReader(data), nil)
 	if err != nil {
 		result.Issue = "inventory_dispatch_log_invalid"
 		return result
 	}
 	waits := make(map[DispatchCohort][]int64, len(policy.Cohorts))
+	unverified := make(map[DispatchCohort]int)
 	for _, c := range policy.Cohorts {
 		waits[c.DispatchCohort] = nil
 	}
@@ -92,11 +99,18 @@ func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window r
 		if !approved {
 			continue
 		}
-		if coverage != nil && claim.Tenant == tenant {
-			scope := inventory.FreshnessScopeKey{Provider: claim.Provider, Account: claim.Account, Region: claim.Region, Kind: claim.Kind}
+		checkScope := coverage != nil && claim.Tenant == tenant
+		scope := inventory.FreshnessScopeKey{Provider: claim.Provider, Account: claim.Account, Region: claim.Region, Kind: claim.Kind}
+		if checkScope {
 			if _, known := coverage[scope]; !claim.HasRegion || !known {
 				continue
 			}
+		}
+		if policy.RequireControllerRevision && claim.ControllerRevision != revision {
+			unverified[claim.DispatchCohort]++
+			continue
+		}
+		if checkScope {
 			coverage[scope] = true
 		}
 		waits[claim.DispatchCohort] = append(values, claim.ClaimedAt.Sub(claim.DueAt).Milliseconds())
@@ -105,7 +119,10 @@ func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window r
 	result.Cohorts = make([]releaseDispatchCohortResult, 0, len(policy.Cohorts))
 	for _, c := range policy.Cohorts {
 		observed := summarizeDispatchWaits(waits[c.DispatchCohort])
-		check := releaseDispatchCohortResult{Policy: c, Observed: observed, Issues: []string{}}
+		check := releaseDispatchCohortResult{Policy: c, Observed: observed, UnverifiedControllerClaims: unverified[c.DispatchCohort], Issues: []string{}}
+		if check.UnverifiedControllerClaims != 0 {
+			check.Issues = append(check.Issues, "inventory_dispatch_controller_revision_unverified")
+		}
 		if coverage != nil && c.Tenant == tenant {
 			check.ScopeCoverage = dispatchScopeCoverage(manifest.Scopes, coverage, c.Provider)
 			if len(check.ScopeCoverage.Missing) != 0 {

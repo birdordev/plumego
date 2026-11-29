@@ -41,9 +41,8 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	}
 	store := controller.NewStore(db)
 	if dispatchLog != nil {
-		logger := plumelog.NewLogger(plumelog.LoggerConfig{Format: plumelog.LoggerFormatJSON, Output: dispatchLog})
+		logger := newControllerLogger(dispatchLog, models.CurrentBuildRevision())
 		if watchOnly {
-			logger = workloadWatchLogger(logger, models.CurrentBuildRevision())
 			store = store.WithWorkloadWatchRoundObserver(workloadWatchRoundLogger(logger))
 		}
 		store = store.WithDispatchObserver(inventoryDispatchLogger(logger))
@@ -71,10 +70,11 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 }
 
 func InventoryDispatchLogger(output io.Writer) func(controller.DispatchObservation) {
-	return inventoryDispatchLogger(plumelog.NewLogger(plumelog.LoggerConfig{Format: plumelog.LoggerFormatJSON, Output: output}))
+	return inventoryDispatchLogger(newControllerLogger(output, models.CurrentBuildRevision()))
 }
 
-func workloadWatchLogger(logger plumelog.StructuredLogger, revision string) plumelog.StructuredLogger {
+func newControllerLogger(output io.Writer, revision string) plumelog.StructuredLogger {
+	logger := plumelog.NewLogger(plumelog.LoggerConfig{Format: plumelog.LoggerFormatJSON, Output: output})
 	if models.ValidBuildRevision(revision) {
 		return logger.WithFields(plumelog.Fields{"controller_revision": revision})
 	}

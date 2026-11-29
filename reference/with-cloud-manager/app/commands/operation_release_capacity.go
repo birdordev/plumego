@@ -137,7 +137,7 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 		}
 	}
 	if window.InventoryDispatch != nil {
-		result.InventoryDispatch = verifyReleaseDispatch(ctx, archive, *window, *files.InventoryDispatchLog, assets.Inventory, policy.Tenant)
+		result.InventoryDispatch = verifyReleaseDispatch(ctx, archive, *window, *files.InventoryDispatchLog, assets.Inventory, policy.Tenant, policy.Revision)
 		if !result.InventoryDispatch.Passed {
 			result.Issues = append(result.Issues, "capacity_dispatch_failed")
 			result.Passed = false

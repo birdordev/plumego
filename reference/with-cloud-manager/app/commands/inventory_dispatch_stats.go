@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -29,12 +30,13 @@ type DispatchCohort struct {
 }
 
 type dispatchStatsOptions struct {
-	from, until   time.Time
-	expected      map[DispatchCohort]bool
-	maxP95        int64
-	workloadWatch bool
-	scheduleID    int64
-	minRounds     int
+	from, until       time.Time
+	expected          map[DispatchCohort]bool
+	maxP95            int64
+	workloadWatch     bool
+	scheduleID        int64
+	minRounds         int
+	strictClaimFields bool
 }
 
 func parseDispatchStatsOptions(args []string) (dispatchStatsOptions, error) {
@@ -216,6 +218,9 @@ func readDispatchClaims(ctx context.Context, options dispatchStatsOptions, input
 }
 
 func decodeDispatchClaim(line []byte, options dispatchStatsOptions) (dispatchClaim, bool, error) {
+	if options.strictClaimFields && !uniqueJSONFields(json.NewDecoder(bytes.NewReader(line)), 0, true) {
+		return dispatchClaim{}, false, errors.New("ambiguous dispatch claim fields")
+	}
 	var record struct {
 		dispatchClaim
 		Schema       int     `json:"schema_version"`

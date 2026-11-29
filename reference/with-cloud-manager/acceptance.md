@@ -663,6 +663,7 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 {
   "inventory_dispatch": {
     "require_scope_coverage": true,
+    "require_controller_revision": true,
     "cohorts": [
       {"tenant":"lab","provider":"tencent-cvm","minimum_claims":40,"maximum_p95_ms":120000},
       {"tenant":"quiet","provider":"tencent-cvm","minimum_claims":4,"maximum_p95_ms":120000}
@@ -674,6 +675,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 将同一部署所有相关控制器副本的原始 NDJSON 保存到归档目录。在签名证据的 `capacity.inventory_dispatch_log` 使用 `{path, sha256}` 引用该文件，按完整文件字节计算摘要，沿用 16 MiB 归档上限。每个租户与厂商组合只登记一次，明确提供正整数最少领取数和非负的 p95 毫秒上限。启用后，未提供签名归档引用、文件摘要不符、日志损坏、厂商覆盖不符或任何已批准组合未达标，均会拒绝通过。
 
 核验使用容量窗口 `[from, until)` 内数据库计时的 `claimed_at`，按 `(schedule_id, fence)` 去重。报告列出批准的组合、门槛、领取次数、等待 p50、p95 和最大值。启用 `require_scope_coverage` 后，发布项目所属租户的领取必须匹配资产负载清单中的厂商、账号、地域和资源类型才计入。每个批准范围至少有一次领取，缺失的范围列在 `scope_coverage.missing`，并返回 `inventory_dispatch_scopes_missing`。其他已批准租户继续按租户和厂商汇总。控制器必须输出 `region` 字段，全局计划输出空字符串，缺少该字段的旧记录仍可用于普通汇总。归档时须结合部署记录核对控制器日志采集的完整性和实际厂商限额。
+
+`require_controller_revision` 使用顶层 `revision` 作为批准的控制器 Git 提交。使用干净工作区构建的普通盘点控制器会在领取日志中记录 `controller_revision`。参与核验的领取缺少版本或版本不符时，从领取数、等待 p95 和范围覆盖中排除，计入 `unverified_controller_claims` 并报告 `inventory_dispatch_controller_revision_unverified`。即使其余记录已达到门槛，同一范围混用构建仍会导致核验失败。有重复字段的领取日志在严格模式下报告 `inventory_dispatch_log_invalid`。腾讯云、阿里云、华为云的 PostgreSQL 与 TLS 夹具验证了这些情况。
 
 ### 目标环境操作时延验收
 

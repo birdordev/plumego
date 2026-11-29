@@ -110,6 +110,8 @@ cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state rea
 
 发布策略可启用 `capacity`，将两份负载清单和两份报告纳入签名证据。`operations verify-release` 检查同一部署及窗口，并用实时账本的操作 ID 集合摘要逐组对账。启用 `require_worker_revision` 时，一并查询整组操作的 Worker 版本证据。资产负载清单包含 `inventory.repeat_since` 时，发布核验也重新检查每个批准范围的两轮盘点计数。启用 `capacity.inventory_dispatch` 后，从签名绑定的控制器日志重算同一窗口内批准租户和厂商的领取次数及等待 p95。再启用 `require_scope_coverage` 时，发布项目所属租户仅统计清单内的账号、地域和资源类型，并须覆盖每个批准范围。[混合容量证据随操作发布核验](acceptance.md#混合容量证据随操作发布核验)
 
+在 `capacity.inventory_dispatch` 启用 `require_controller_revision` 可核对这批领取的控制器构建。部署使用干净 Git 工作区构建的候选控制器，并采集所有相关副本的领取日志。纳入验收的记录缺少 `controller_revision` 或与批准提交不符时，发布核验失败。报告按租户和厂商列出未核验的领取数。
+
 启用 `capacity.require_inventory_continuity` 后，发布核验要求归档的各轮盘点使用相同的范围绑定摘要，并从批准的 API 构建回读当前摘要、新鲜度和两轮完成证据。凭据轮换或计划重新启用后，需要重新采集容量验收。[盘点连续性核验](acceptance.md#盘点连续性核验)
 
 混合负载采集和签名发布核验都检查数据库的观测时间。每个厂商须有负载前和负载结束后的快照，且至少有一轮采样的所有厂商快照都落在负载窗口内。

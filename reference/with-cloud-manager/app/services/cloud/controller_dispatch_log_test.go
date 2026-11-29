@@ -16,7 +16,7 @@ func TestInventoryDispatchLogger(t *testing.T) {
 	var output bytes.Buffer
 	due := time.Date(2026, 10, 5, 10, 0, 0, 0, time.UTC)
 	claimed := due.Add(18250 * time.Millisecond)
-	InventoryDispatchLogger(&output)(controller.DispatchObservation{
+	inventoryDispatchLogger(newControllerLogger(&output, ""))(controller.DispatchObservation{
 		Tenant: "tenant-a", Account: "shared", Provider: "tencent-cvm", Region: "ap-test", Kind: "instance",
 		ScheduleID: 42, Fence: 3, DueAt: due, ClaimedAt: claimed,
 	})
@@ -67,19 +67,20 @@ func TestWorkloadWatchRoundLoggerDistinguishesUnconfirmedCommit(t *testing.T) {
 	}
 }
 
-func TestWorkloadWatchLoggerUsesOneBuildForClaimAndRounds(t *testing.T) {
+func TestControllerLoggerUsesOneBuildForClaimsAndWatchRounds(t *testing.T) {
 	commit := strings.Repeat("a", 40)
 	for _, revision := range []string{commit, "", "dirty"} {
 		var output bytes.Buffer
-		logger := workloadWatchLogger(plumelog.NewLogger(plumelog.LoggerConfig{Format: plumelog.LoggerFormatJSON, Output: &output}), revision)
+		logger := newControllerLogger(&output, revision)
 		at := time.Date(2026, 10, 5, 10, 0, 0, 0, time.UTC)
+		inventoryDispatchLogger(logger)(controller.DispatchObservation{Kind: "instance", DueAt: at, ClaimedAt: at})
 		inventoryDispatchLogger(logger)(controller.DispatchObservation{Kind: controller.WorkloadWatchScheduleKind, DueAt: at, ClaimedAt: at})
 		round := workloadWatchRoundLogger(logger)
 		round(controller.WorkloadWatchRoundObservation{FinishedAt: at, CommittedBy: at})
 		round(controller.WorkloadWatchRoundObservation{FinishedAt: at, CommittedBy: at, Outcome: "failure"})
 		round(controller.WorkloadWatchRoundObservation{FinishedAt: at})
 		decoder := json.NewDecoder(&output)
-		for _, event := range []string{controller.WorkloadWatchDispatchEvent, controller.WorkloadWatchRoundEvent,
+		for _, event := range []string{controller.InventoryDispatchEvent, controller.WorkloadWatchDispatchEvent, controller.WorkloadWatchRoundEvent,
 			controller.WorkloadWatchRoundFailedEvent, controller.WorkloadWatchRoundUnconfirmedEvent} {
 			var record struct {
 				Message  string  `json:"msg"`

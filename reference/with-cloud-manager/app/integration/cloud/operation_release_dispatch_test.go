@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +86,7 @@ func checkSignedCapacityDispatchScopes(t *testing.T, server *httptest.Server, pr
 ) {
 	t.Helper()
 	var outside bytes.Buffer
+	var approvedLine []byte
 	var allowedClaims, unrelatedClaims int
 	for line := range bytes.SplitSeq(bytes.TrimSpace(dispatch), []byte{'\n'}) {
 		var claim struct {
@@ -101,6 +103,7 @@ func checkSignedCapacityDispatchScopes(t *testing.T, server *httptest.Server, pr
 		switch claim.Account {
 		case op.Account:
 			allowedClaims++
+			approvedLine = line
 		case unrelatedCapacityDispatchAccount:
 			unrelatedClaims++
 			outside.Write(line)
@@ -139,4 +142,65 @@ func checkSignedCapacityDispatchScopes(t *testing.T, server *httptest.Server, pr
 	}
 	verify(dispatch, "", 1)
 	verify(outside.Bytes(), "inventory_dispatch_scopes_missing", 0)
+	checkSignedDispatchControllerRevision(t, server, provider, op, capacity, until, approvedLine, outside.Bytes())
+}
+
+func checkSignedDispatchControllerRevision(t *testing.T, server *httptest.Server, provider string, op operations.Operation,
+	capacity capacityReleaseFixture, until time.Time, approved, outside []byte,
+) {
+	t.Helper()
+	capacity.RequireDispatchControllerRevision = true
+	revision, oldRevision := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	claim := func(build string, replacement bool) []byte {
+		t.Helper()
+		var record map[string]json.RawMessage
+		if err := json.Unmarshal(approved, &record); err != nil {
+			t.Fatal(err)
+		}
+		delete(record, "controller_revision")
+		if build != "" {
+			record["controller_revision"] = json.RawMessage(strconv.Quote(build))
+		}
+		if replacement {
+			record["fence"] = json.RawMessage("10000")
+		}
+		var line bytes.Buffer
+		if err := json.NewEncoder(&line).Encode(record); err != nil {
+			t.Fatal(err)
+		}
+		return line.Bytes()
+	}
+	valid := claim(revision, false)
+	for _, tc := range []struct {
+		name                 string
+		log                  []byte
+		issue                string
+		verified, unverified int
+	}{
+		{name: "candidate", log: bytes.Join([][]byte{valid, outside}, nil), verified: 1},
+		{name: "missing build", log: claim("", false), issue: "inventory_dispatch_controller_revision_unverified", unverified: 1},
+		{name: "wrong build", log: claim(oldRevision, false), issue: "inventory_dispatch_controller_revision_unverified", unverified: 1},
+		{name: "mixed builds", log: bytes.Join([][]byte{valid, claim(oldRevision, true)}, nil), issue: "inventory_dispatch_controller_revision_unverified", verified: 1, unverified: 1},
+		{name: "ambiguous build", log: bytes.Replace(valid, []byte(`{"`), []byte(`{"CONTROLLER_REVISION":"`+oldRevision+`","`), 1), issue: "inventory_dispatch_log_invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			capacity.DispatchLog = tc.log
+			args, signed := operationReleaseFixture(t, server.URL, provider, op, capacity.From, until, operationReleaseFixtureOptions{Capacity: &capacity})
+			raw := verifyCapacityRelease(t, server, args, signed, tc.issue)
+			var report struct {
+				Revision string `json:"controller_revision"`
+				Cohorts  []struct {
+					Observed   commands.DispatchWaitStats `json:"observed"`
+					Unverified int                        `json:"unverified_controller_claims"`
+				} `json:"cohorts"`
+			}
+			if err := json.Unmarshal(raw, &report); err != nil || report.Revision != revision {
+				t.Fatalf("invalid dispatch controller revision report: %s %v", raw, err)
+			}
+			if tc.issue != "inventory_dispatch_log_invalid" && (len(report.Cohorts) != 1 ||
+				report.Cohorts[0].Observed.Claims != tc.verified || report.Cohorts[0].Unverified != tc.unverified) {
+				t.Fatalf("unexpected dispatch revision counts: %s", raw)
+			}
+		})
+	}
 }
