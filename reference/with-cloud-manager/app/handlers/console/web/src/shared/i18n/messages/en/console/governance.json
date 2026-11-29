@@ -59,7 +59,6 @@
   "ui.enter_the_verifier_principal_and_valid_actions_use_on_its_own_for": "Enter the verifier principal and valid actions. Use * on its own for all actions. Clear the published action list to disable the policy.",
   "ui.evaluating_labels": "Evaluating labels...",
   "ui.evidence": "Evidence",
-  "ui.expired_a81418d0": "Expired.",
   "ui.expires_at": "Expires at",
   "ui.expiry": "Expiry",
   "ui.first_plan_priority": "First plan priority",
@@ -115,7 +114,6 @@
   "ui.observation_duration_sec": "Observation duration (sec)",
   "ui.observation_expired": "Observation expired",
   "ui.observation_of_activities": "Observation of activities",
-  "ui.observations": "Observations",
   "ui.observations_6a5f8db0": "Observations",
   "ui.organization_hierarchy_conflict": "Check the parent hierarchy, active children, and assigned projects.",
   "ui.organization_id": "Organization ID",
@@ -142,7 +140,6 @@
   "ui.received": "Received",
   "ui.recent_backup_start": "Recent Backup Start",
   "ui.recent_recovery_time": "Recent Recovery Time",
-  "ui.recent_refresh": "Recent Refresh",
   "ui.refresh_inventory_status": "Refresh inventory status",
   "ui.register_account": "Register account",
   "ui.registered_identity_id": "Registered identity ID",
@@ -211,5 +208,13 @@
   "ui.version_control_not_enabled": "Version control not enabled",
   "ui.version_control_to_be_observed": "Version control to be observed",
   "ui.visible_database": "Visible Database",
-  "ui.visible_object_barrel": "Visible Object barrel"
+  "ui.visible_object_barrel": "Visible Object barrel",
+  "ui.governance_member_with_revision": "Identity {{0}} · Revision {{1}}",
+  "ui.governance_dispatch_deadline": "Deadline: {{0}}",
+  "ui.governance_rule_number": "Rule {{0}}",
+  "ui.governance_statistics_timestamp": "As of {{0}}",
+  "ui.governance_observed_timestamp": "Observed at {{0}}",
+  "ui.governance_stale_observation_timestamp": "Stale observation ({{0}})",
+  "ui.governance_refresh_outcome": "Last refresh: {{0}}",
+  "ui.governance_refresh_outcome_at": "Last refresh: {{0}} · {{1}}"
 }

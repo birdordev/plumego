@@ -49,7 +49,7 @@ export function showVolumeCreation(zone: Asset) {
         {choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
       </select></label>
       <label>{translate('ui.capacity_gib')}<input name="size_gib" type="number" min={minimum} max={32768} step={1} required /></label>
-      <label><input name="encrypted" type="checkbox" />{(' ' + translate('ui.synchronising_folder'))}</label>
+      <label><input name="encrypted" type="checkbox" />{translate('ui.synchronising_folder')}</label>
     </OperationForm>
   </>)
 }

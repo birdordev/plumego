@@ -3,7 +3,6 @@
   "database.engine.mysql": "MySQL",
   "database.engine.postgresql": "PostgreSQL",
   "database.engine.sqlserver": "SQL Server",
-  "ui.applications_are_subject_to_independent_approval": "Applications are subject to independent approval.",
   "ui.auto": "Auto",
   "ui.back_to_home": "Back to Home",
   "ui.backup_snapshot_updated": "Backup snapshot updated.",
@@ -53,5 +52,8 @@
   "ui.there_is_no_recovery_time_frame_for_the_manufacturer_s_current_re": "There is no recovery time frame for the manufacturer ' s current report.",
   "ui.variance": "Variance",
   "ui.view_backup": "View Backup",
-  "ui.view_recoverable_time": "View recoverable time"
+  "ui.view_recoverable_time": "View recoverable time",
+  "ui.database_backup_query_window": "{{0}} to {{1}}",
+  "ui.database_compute_capacity": "{{0}} vCPU · {{1}} MiB",
+  "ui.database_recovery_approval_hint": "{{0}} This request requires independent approval."
 }

@@ -20,7 +20,7 @@ export function showNetworkDeletion(asset: Asset) {
   const target = projectURL() + '/network-operations/delete'
   openDetail(title, (stamp) => <>
     <p>{asset.account} / {asset.region} · {asset.name || asset.id} · {asset.id}</p>
-    <p>{(translate('ui.ownership_revision') + ' ')}{asset.ownership_revision}</p>
+    <p>{translate('ui.network_ownership_revision', asset.ownership_revision)}</p>
     <p className="hint">{translate('ui.deletion_is_permanent_associated_resources_block_deletion_indepen')}</p>
     <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_a_request_for_deletion')}
       payload={(data) => ({ kind: asset.kind, account: asset.account, region: asset.region, asset_id: asset.id,

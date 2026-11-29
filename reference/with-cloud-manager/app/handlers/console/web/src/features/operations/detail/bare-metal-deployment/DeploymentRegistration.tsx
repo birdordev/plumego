@@ -1,4 +1,4 @@
-import { translate } from '../../../../shared/i18n/runtime'
+import { translate, translateRich } from '../../../../shared/i18n/runtime'
 import { DetailForm } from '../../../../shared/detail/DetailForm'
 import { formText } from '../../../../shared/detail/form-values'
 import { registerDeployment } from './api'
@@ -19,7 +19,7 @@ export function DeploymentRegistration({ project, stage, boot, stamp, reload }: 
   }
 
   return <>
-    <p>{(translate('ui.one_time_pxe_operation') + ' ')}<code>{stage}</code></p>
+    <p>{translateRich('ui.bare_metal_pxe_stage', <code>{stage}</code>)}</p>
     <p>{translate('ui.after_registration_an_independent_approver_verifies_and_approves')}</p>
     <DetailForm stamp={stamp} submitLabel={translate('ui.registration_and_deployment')} onSubmit={submit} onSaved={reload}>
       <label>{translate('ui.installer_service_subject_id')}<input name="installer" autoComplete="off" required maxLength={128} /></label>

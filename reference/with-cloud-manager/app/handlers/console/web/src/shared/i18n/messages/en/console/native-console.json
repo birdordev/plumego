@@ -16,7 +16,6 @@
   "ui.openssh_rsa_public_key_pub": "OpenSSH RSA public key (.pub)",
   "ui.please_use_the_corresponding_local_private_key_connection_immedia": "Please use the corresponding local private key connection immediately after the release.",
   "ui.public_key_fingerprints": "Public key fingerprints",
-  "ui.ssh_o_stricthostkeychecking_yes_o_identitiesonly_yes_i_local_priv": "ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i LOCAL_PRIVATE_KEY -p",
   "ui.submission_of_requests_for_visits": "Submission of requests for visits",
   "ui.the_attribution_of_instances_has_changed_and_please_update_the_li": "The attribution of instances has changed, and please update the list of assets.",
   "ui.use": "Use",

@@ -26,7 +26,6 @@
   "ui.i_ve_checked_the_host_s_isolation_the_location_of_the_collection": "I've checked the host's isolation, the location of the collection, and the evidence.",
   "ui.in_situ_observations": "In situ observations",
   "ui.isolation_virtual_machine_restored": "Isolation virtual machine restored.",
-  "ui.item_4d243d3d": "item.",
   "ui.loading_block": "Loading block...",
   "ui.loading_fencing_records": "Loading fencing records…",
   "ui.loading_fencing_workspace": "Loading fencing workspace…",
@@ -59,8 +58,6 @@
   "ui.restore_new_placements_the_new_agent_will_not_be_eligible_for_pla": "Restore new placements. The new agent will not be eligible for placement until the valid capacity report has been submitted.",
   "ui.restore_rejected": "Restore rejected",
   "ui.resume_approved": "Resume approved",
-  "ui.resumption_pending": "Resumption pending",
-  "ui.retention_rolls_sent_to_clean_up_task": "Retention rolls sent to clean-up task",
   "ui.select_field_observations": "Select field observations",
   "ui.stop_new_placement": "Stop New Placement",
   "ui.submission_of_virtual_machine_restoration_request": "Submission of virtual machine restoration request",
@@ -80,5 +77,8 @@
   "ui.verify_the_host_identity_on_site_and_confirm_that_the_source_host": "Verify the host identity on site and confirm that the source host and its network have been fenced out of band. Confirmation may activate a registered evacuation plan.",
   "ui.verify_the_on_site_evidence_and_enter_a_64_character_lowercase_sh": "Verify the on-site evidence and enter a 64-character lowercase SHA-256 digest.",
   "ui.view_blocked_retention_roll_cleanup": "View blocked retention roll cleanup",
-  "ui.view_real_time_migration_returns": "View real-time migration returns"
+  "ui.view_real_time_migration_returns": "View real-time migration returns",
+  "ui.fence_dispatched_volume_cleanup_count": "Retained-volume cleanup tasks dispatched: {{0}}",
+  "ui.fence_pending_recovery_reference": "Pending recovery: {{0}}",
+  "ui.fence_evacuation_reference": "Evacuation plan ID: {{0}}"
 }

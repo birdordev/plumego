@@ -59,7 +59,6 @@
   "ui.enter_the_verifier_principal_and_valid_actions_use_on_its_own_for": "请填写核验主体和有效的动作。全选使用单独的 *，已发布策略可清空动作停用。",
   "ui.evaluating_labels": "正在评估标签…",
   "ui.evidence": "证据",
-  "ui.expired_a81418d0": "已过期 ·",
   "ui.expires_at": "到期时间",
   "ui.expiry": "过期",
   "ui.first_plan_priority": "最早计划优先",
@@ -115,7 +114,6 @@
   "ui.observation_duration_sec": "观测有效期（秒）",
   "ui.observation_expired": "观测过期",
   "ui.observation_of_activities": "观察到活动",
-  "ui.observations": "观测",
   "ui.observations_6a5f8db0": "观测项",
   "ui.organization_hierarchy_conflict": "请检查上级组织、启用的子组织和关联项目。",
   "ui.organization_id": "组织标识",
@@ -142,7 +140,6 @@
   "ui.received": "已领取",
   "ui.recent_backup_start": "最近可用备份起始",
   "ui.recent_recovery_time": "最近可恢复时间",
-  "ui.recent_refresh": "最近刷新",
   "ui.refresh_inventory_status": "刷新盘点状态",
   "ui.register_account": "登记账号",
   "ui.registered_identity_id": "已登记的身份 ID",
@@ -211,5 +208,13 @@
   "ui.version_control_not_enabled": "版本控制未启用",
   "ui.version_control_to_be_observed": "版本控制待观测",
   "ui.visible_database": "可见数据库",
-  "ui.visible_object_barrel": "可见对象桶"
+  "ui.visible_object_barrel": "可见对象桶",
+  "ui.governance_member_with_revision": "身份 {{0}} · 版本 {{1}}",
+  "ui.governance_dispatch_deadline": "截止时间：{{0}}",
+  "ui.governance_rule_number": "规则 {{0}}",
+  "ui.governance_statistics_timestamp": "统计时间：{{0}}",
+  "ui.governance_observed_timestamp": "观测时间：{{0}}",
+  "ui.governance_stale_observation_timestamp": "观测已过期（{{0}}）",
+  "ui.governance_refresh_outcome": "最近刷新：{{0}}",
+  "ui.governance_refresh_outcome_at": "最近刷新：{{0}} · {{1}}"
 }

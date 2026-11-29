@@ -1,3 +1,4 @@
+import { formatNumber } from '../../../../shared/display/number'
 import { translate } from '../../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { openDetail } from '../../../../shared/detail/store'
@@ -14,8 +15,9 @@ export function showWorkloadScale(base: string, cluster: WorkloadCluster, snapsh
 }
 
 function ScaleForm({ base, cluster, snapshot, item, stamp }: Target & { stamp: number }) {
+  const currentReplicas = item.desired === undefined ? translate('ui.unknown') : formatNumber(item.desired)
   return <>
-    <p>{item.namespace} / {item.name}{(' ' + translate('ui.current_expected_copy') + ' ')}{item.desired}</p>
+    <p>{translate('ui.workload_replica_target', item.namespace, item.name, currentReplicas)}</p>
     <p className="hint">{translate('ui.once_submitted_independent_approval_is_required_and_the_actual_av')}</p>
     <OperationForm stamp={stamp} target={base + '/kubernetes-workloads/scale'} revision={cluster.ownership_revision}
       submitLabel={translate('ui.submission_of_a_copy_adjustment_request')} payload={(data) => {

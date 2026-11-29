@@ -11,12 +11,13 @@ import (
 	"os"
 	"time"
 
-	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 )
+
+const maxWatchIsolationManifest = 2 << 20
 
 type watchIsolationSite struct {
 	Region     string `json:"region"`
@@ -25,16 +26,19 @@ type watchIsolationSite struct {
 }
 
 type watchIsolationCoordinates struct {
-	Tenant           string             `json:"tenant"`
-	Project          string             `json:"project"`
-	Account          string             `json:"account"`
-	Provider         string             `json:"provider"`
-	APIRevision      string             `json:"api_revision"`
-	FaultStartedAt   time.Time          `json:"fault_started_at"`
-	FaultEndedAt     time.Time          `json:"fault_ended_at"`
-	RecoveryDeadline time.Time          `json:"recovery_deadline"`
-	Healthy          watchIsolationSite `json:"healthy"`
-	Affected         watchIsolationSite `json:"affected"`
+	Tenant                      string             `json:"tenant"`
+	Project                     string             `json:"project"`
+	Account                     string             `json:"account"`
+	Provider                    string             `json:"provider"`
+	APIRevision                 string             `json:"api_revision"`
+	ControllerRevision          string             `json:"controller_revision,omitempty"`
+	KubernetesVersion           string             `json:"kubernetes_version,omitempty"`
+	ClusterVersionObservedSince *time.Time         `json:"cluster_version_observed_since,omitempty"`
+	FaultStartedAt              time.Time          `json:"fault_started_at"`
+	FaultEndedAt                time.Time          `json:"fault_ended_at"`
+	RecoveryDeadline            time.Time          `json:"recovery_deadline"`
+	Healthy                     watchIsolationSite `json:"healthy"`
+	Affected                    watchIsolationSite `json:"affected"`
 }
 
 type watchIsolationPolicy struct {
@@ -48,23 +52,34 @@ type watchIsolationPolicy struct {
 
 type watchIsolationReport struct {
 	watchIsolationCoordinates
-	Version                 int               `json:"version"`
-	APIBase                 string            `json:"api_base"`
-	ManifestSHA256          string            `json:"manifest_sha256"`
-	DispatchLogSHA256       string            `json:"dispatch_log_sha256"`
-	HealthyMinRounds        int               `json:"healthy_min_successful_rounds"`
-	HealthyMaxWait          int64             `json:"healthy_max_p95_ms"`
-	HealthyWait             DispatchWaitStats `json:"healthy_wait"`
-	HealthySuccessfulRounds int               `json:"healthy_successful_rounds"`
-	AffectedClaims          int               `json:"affected_fault_window_claims"`
-	AffectedFailedRounds    int               `json:"affected_fault_window_failed_rounds"`
-	RecoveryRounds          int               `json:"affected_recovery_successful_rounds"`
-	AffectedSnapshot        string            `json:"affected_snapshot"`
-	ObservedSince           time.Time         `json:"observed_since"`
-	AffectedObservedAt      time.Time         `json:"affected_observed_at"`
-	RecoveryWatchStartedAt  *time.Time        `json:"recovery_watch_started_at,omitempty"`
-	Issues                  []string          `json:"issues"`
-	ThresholdMet            bool              `json:"threshold_met"`
+	Version                 int                                  `json:"version"`
+	APIBase                 string                               `json:"api_base"`
+	ManifestSHA256          string                               `json:"manifest_sha256"`
+	DispatchLogSHA256       string                               `json:"dispatch_log_sha256"`
+	HealthyMinRounds        int                                  `json:"healthy_min_successful_rounds"`
+	HealthyMaxWait          int64                                `json:"healthy_max_p95_ms"`
+	HealthyWait             DispatchWaitStats                    `json:"healthy_wait"`
+	HealthySuccessfulRounds int                                  `json:"healthy_successful_rounds"`
+	AffectedClaims          int                                  `json:"affected_fault_window_claims"`
+	AffectedFailedRounds    int                                  `json:"affected_fault_window_failed_rounds"`
+	RecoveryRounds          int                                  `json:"affected_recovery_successful_rounds"`
+	RecoveredSnapshot       *watchRecoverySnapshot               `json:"recovered_snapshot,omitempty"`
+	AffectedSnapshot        string                               `json:"affected_snapshot"`
+	HealthyClusterVersion   *inventory.ClusterVersionObservation `json:"healthy_cluster_version,omitempty"`
+	AffectedClusterVersion  *inventory.ClusterVersionObservation `json:"affected_cluster_version,omitempty"`
+	ObservedSince           time.Time                            `json:"observed_since"`
+	AffectedObservedAt      time.Time                            `json:"affected_observed_at"`
+	RecoveryWatchStartedAt  *time.Time                           `json:"recovery_watch_started_at,omitempty"`
+	Issues                  []string                             `json:"issues"`
+	ThresholdMet            bool                                 `json:"threshold_met"`
+}
+
+type watchRecoverySnapshot struct {
+	ID             string                               `json:"id"`
+	Fence          int64                                `json:"fence"`
+	ObservedAt     time.Time                            `json:"observed_at"`
+	CommittedBy    time.Time                            `json:"committed_by"`
+	ClusterVersion *inventory.ClusterVersionObservation `json:"cluster_version,omitempty"`
 }
 
 func (p watchIsolationCoordinates) scope(site watchIsolationSite) clusterVerificationScope {
@@ -80,11 +95,32 @@ func (p watchIsolationPolicy) valid(tenant, project string) bool {
 		return false
 	}
 	return p.Version == 1 && models.ValidBuildRevision(p.APIRevision) && p.scope(p.Healthy).valid(tenant, project) &&
+		(p.ControllerRevision == "" || models.ValidBuildRevision(p.ControllerRevision)) &&
 		p.scope(p.Affected).valid(tenant, project) && healthyErr == nil && affectedErr == nil &&
+		(p.KubernetesVersion == "" || releaseIdentifier(p.KubernetesVersion)) &&
+		(p.ClusterVersionObservedSince == nil || (p.KubernetesVersion != "" && !p.ClusterVersionObservedSince.IsZero() &&
+			!p.ClusterVersionObservedSince.After(p.FaultStartedAt))) &&
 		p.Healthy.ScheduleID != p.Affected.ScheduleID && (p.Healthy.Region != p.Affected.Region || p.Healthy.Cluster != p.Affected.Cluster) &&
 		!p.FaultStartedAt.IsZero() && p.FaultStartedAt.Before(p.FaultEndedAt) && p.FaultEndedAt.Before(p.RecoveryDeadline) &&
 		!p.ObservedSince.IsZero() && p.HealthyMinRounds > 0 && p.HealthyMinRounds <= maxDispatchStatsClaims &&
 		p.HealthyMaxWait != nil && *p.HealthyMaxWait >= 0
+}
+
+func readWatchIsolationPolicy(raw []byte, tenant, project string) (watchIsolationPolicy, []provider.ClusterWorkload, error) {
+	var policy watchIsolationPolicy
+	if len(raw) > maxWatchIsolationManifest || !decodeUniqueObject(raw, &policy, true) || !policy.valid(tenant, project) {
+		return policy, nil, errors.New("invalid Kubernetes watch isolation manifest")
+	}
+	expected, err := normalizeExpectedWorkloadIdentities(policy.Expected)
+	return policy, expected, err
+}
+
+func newWatchIsolationReport(base *url.URL, raw []byte, policy watchIsolationPolicy) watchIsolationReport {
+	return watchIsolationReport{
+		watchIsolationCoordinates: policy.watchIsolationCoordinates, Version: 1, APIBase: base.String(),
+		ManifestSHA256: releaseSHA256(raw), HealthyMinRounds: policy.HealthyMinRounds,
+		HealthyMaxWait: *policy.HealthyMaxWait, ObservedSince: policy.ObservedSince.UTC(), Issues: []string{},
+	}
 }
 
 func runClusterWatchIsolation(ctx context.Context, base, project *url.URL, tenant, projectID, token string,
@@ -96,15 +132,14 @@ func runClusterWatchIsolation(ctx context.Context, base, project *url.URL, tenan
 	if flags.Parse(args) != nil || flags.NArg() != 0 || *logPath == "" {
 		return errors.New(governanceUsage)
 	}
-	raw, err := projecthttp.ReadInput(input, 2<<20)
+	if input == nil {
+		return errors.New("a Kubernetes watch isolation manifest on standard input is required")
+	}
+	raw, err := io.ReadAll(io.LimitReader(input, maxWatchIsolationManifest+1))
 	if err != nil {
 		return err
 	}
-	var policy watchIsolationPolicy
-	if !decodeUniqueObject(raw, &policy, true) || !policy.valid(tenant, projectID) {
-		return errors.New("invalid Kubernetes watch isolation manifest")
-	}
-	expected, err := normalizeExpectedWorkloadIdentities(policy.Expected)
+	policy, expected, err := readWatchIsolationPolicy(raw, tenant, projectID)
 	if err != nil {
 		return err
 	}
@@ -116,12 +151,8 @@ func runClusterWatchIsolation(ctx context.Context, base, project *url.URL, tenan
 	defer func() { retErr = errors.Join(retErr, capture.Close()) }()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	report := watchIsolationReport{
-		watchIsolationCoordinates: policy.watchIsolationCoordinates, Version: 1, APIBase: base.String(),
-		ManifestSHA256: releaseSHA256(raw), HealthyMinRounds: policy.HealthyMinRounds,
-		HealthyMaxWait: *policy.HealthyMaxWait, ObservedSince: policy.ObservedSince.UTC(), Issues: []string{},
-	}
-	if err := report.readDispatch(ctx, capture); err != nil {
+	report := newWatchIsolationReport(base, raw, policy)
+	if err := report.readDispatch(ctx, capture, inventory.WorkloadIdentitiesDigest(expected)); err != nil {
 		return err
 	}
 
@@ -164,6 +195,13 @@ func (r *watchIsolationReport) readLive(ctx context.Context, project *url.URL, t
 	if !r.matchesPlan(status, r.Affected) {
 		return errors.New("affected watch plan does not match the approved cluster scope")
 	}
+	r.HealthyClusterVersion, r.AffectedClusterVersion = healthy.ClusterVersion, status.ClusterVersion
+	if !r.approvedClusterVersion(healthy.ClusterVersion, healthy.AsOf) {
+		r.Issues = append(r.Issues, "healthy_cluster_version_unverified")
+	}
+	if !r.approvedClusterVersion(status.ClusterVersion, status.AsOf) {
+		r.Issues = append(r.Issues, "affected_cluster_version_unverified")
+	}
 	started, issue, err := verifyClusterWorkloadWatch(status, snapshot, r.FaultEndedAt)
 	if err != nil {
 		return err
@@ -183,4 +221,9 @@ func (r *watchIsolationReport) readLive(ctx context.Context, project *url.URL, t
 
 func (r watchIsolationReport) matchesPlan(status inventory.ClusterWorkloadStatus, site watchIsolationSite) bool {
 	return status.Watch != nil && status.Watch.ScheduleID == site.ScheduleID && status.Watch.Provider == r.Provider
+}
+
+func (r watchIsolationReport) approvedClusterVersion(version *inventory.ClusterVersionObservation, at time.Time) bool {
+	return r.ClusterVersionObservedSince == nil || (version != nil && version.Version == r.KubernetesVersion &&
+		!version.ObservedAt.Before(*r.ClusterVersionObservedSince) && !version.ObservedAt.After(at))
 }

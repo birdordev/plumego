@@ -108,7 +108,7 @@ cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state rea
 
 目标沙箱可并行运行 `cloud-manager operations measure-admission TENANT PROJECT < admission-workload.json`。命令向既有提交端点发送清单内的单项或批量请求，错过完整到达时隙的请求计为丢弃。报告从 HTTP 传输交接起记录实际尝试，分开记录客户端排队、HTTP 受理往返和回执，并可用同一窗口关联操作延迟报告。[操作受理 API 往返验收](acceptance.md#操作受理-api-往返验收)
 
-发布策略可启用 `capacity`，将两份负载清单和两份报告纳入签名证据。`operations verify-release` 检查同一部署及窗口，并用实时账本的操作 ID 集合摘要逐组对账。启用 `require_worker_revision` 时，一并查询整组操作的 Worker 版本证据。资产负载清单包含 `inventory.repeat_since` 时，发布核验也重新检查每个批准范围的两轮盘点计数。启用 `capacity.inventory_dispatch` 后，从签名绑定的控制器日志重算同一窗口内批准租户和厂商的领取次数及等待 p95。[混合容量证据随操作发布核验](acceptance.md#混合容量证据随操作发布核验)
+发布策略可启用 `capacity`，将两份负载清单和两份报告纳入签名证据。`operations verify-release` 检查同一部署及窗口，并用实时账本的操作 ID 集合摘要逐组对账。启用 `require_worker_revision` 时，一并查询整组操作的 Worker 版本证据。资产负载清单包含 `inventory.repeat_since` 时，发布核验也重新检查每个批准范围的两轮盘点计数。启用 `capacity.inventory_dispatch` 后，从签名绑定的控制器日志重算同一窗口内批准租户和厂商的领取次数及等待 p95。再启用 `require_scope_coverage` 时，发布项目所属租户仅统计清单内的账号、地域和资源类型，并须覆盖每个批准范围。[混合容量证据随操作发布核验](acceptance.md#混合容量证据随操作发布核验)
 
 混合负载采集和签名发布核验都检查数据库的观测时间。每个厂商须有负载前和负载结束后的快照，且至少有一轮采样的所有厂商快照都落在负载窗口内。
 
@@ -833,7 +833,7 @@ JSON
 
 为 `workload-controller` 设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，可采集订阅领取、成功发布及失败轮次事件。用 `cloud-manager governance inventory-dispatch-stats --workload-watch` 离线统计订阅等待时间。可用 `--schedule-id` 限定单个集群的订阅计划，并用 `--min-successful-rounds` 检查同一窗口内成功完成的轮次数。 [订阅排队验收](acceptance.md#目标环境-kubernetes-订阅排队验收)
 
-`cloud-manager governance verify-cluster-watch-isolation TENANT PROJECT --dispatch-log controller.ndjson < watch-isolation.json` 联合核验同云账号下的两个集群。只读状态 API 提供计划归属和厂商，CLI 核对健康集群在故障窗口内的观测、受影响集群的恢复时限及当前工作负载快照。 [订阅隔离联合验收](acceptance.md#目标环境-kubernetes-订阅隔离联合验收)
+`cloud-manager governance verify-cluster-watch-isolation TENANT PROJECT --dispatch-log controller.ndjson < watch-isolation.json` 联合核验同云账号下的两个集群。只读状态 API 提供计划归属和厂商。CLI 核对健康集群在故障窗口内的观测、受影响集群在期限内提交的工作负载身份摘要，以及当前工作负载快照。 [订阅隔离联合验收](acceptance.md#目标环境-kubernetes-订阅隔离联合验收)
 
 每次订阅请求向 API Server 请求 5 秒窗口，单轮上限为 3 分钟，租约为 4 分钟。成功后间隔 1 秒继续领取，`interval_seconds` 参与现有新鲜度告警阈值。失联、限流和连续失败使用各自计划的退避。
 
@@ -893,6 +893,8 @@ cloud-manager operations scale-workload tenant-id project-id --idempotency-key s
 成功表示观测到期望副本数已调整。Pod 就绪度继续由采集更新。HPA 或 GitOps 控制器后续变更会作为新的观测进入库存。
 
 扩缩容的发布用例须批准侧固定父集群、工作负载身份、厂商 API 版本和前后副本数。发布门禁核对一次派发及已确认的回读结论。见[Kubernetes 工作负载扩缩容发布证据](acceptance.md#kubernetes-工作负载扩缩容发布证据)。
+
+启用 `require_workload_isolation` 后，每个成功扩缩容用例还须提供批准的订阅隔离清单、控制器日志和现场原始归档。门禁复算故障窗口和期限内的恢复快照，核对 API 和控制器的 Git 提交，并比对历史轮次和当前厂商盘点的版本及观测时间。见[订阅隔离发布验收](acceptance.md#将订阅隔离证据纳入扩缩容发布)。
 
 #### 公网 DNS 托管区与解析记录
 
@@ -1707,7 +1709,7 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 分离数据库角色时，三个后台角色须能执行 `cmp_reserve_cloud_read`、读取规则并更新 `next_at`。由部署角色管理规则。共享上限按各请求消耗，长任务和账单仍使用各自的执行池。混合负载验收时记录共享规则、各流程实际发出的请求、延期时间和恢复后的积压，再用目标云账号的实际限额定标。
 
-在每个普通盘点控制器上设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，可在标准输出采集 `inventory_dispatch_claimed` JSON 事件。事件在领取事务提交后输出，包含租户、账号、厂商、计划类型、计划 ID、租约代次及数据库给出的 `due_at` 和 `claimed_at`。`due_wait_ms` 是计划到期到领取之间的毫秒数，包含等待空闲执行能力、账号租约和厂商退避的时间。该设置默认关闭。日志只面向部署运维人员，采集端需持续读取标准输出并按账号标识管理访问权限。
+在每个普通盘点控制器上设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，可在标准输出采集 `inventory_dispatch_claimed` JSON 事件。事件在领取事务提交后输出，包含租户、账号、厂商、地域、计划类型、计划 ID、租约代次及数据库给出的 `due_at` 和 `claimed_at`。`due_wait_ms` 是计划到期到领取之间的毫秒数，包含等待空闲执行能力、账号租约和厂商退避的时间。该设置默认关闭。日志只面向部署运维人员，采集端需持续读取标准输出并按账号标识管理访问权限。
 
 合并同一部署的副本日志后，可离线运行 `cloud-manager governance inventory-dispatch-stats`。命令按厂商、租户及两者的组合统计领取次数与等待时间，支持检查低流量租户是否获得领取。窗口、阈值与现场归档步骤见[目标环境盘点采样](acceptance.md#目标环境盘点采样)。
 
@@ -2030,7 +2032,7 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 
 语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理站点标题、语言名称和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈。共用文案放在 `common.json`，云厂商显示名放在 `providers.json`，数据库引擎显示名放在 `assets-databases.json`。
 
-组件通过 `translate(key, value)` 读取文本。`translateRich(key, element, value)` 用于带有时间、强调等 React 元素的完整句子。词库中的 `{{0}}` 对应首个插值参数，译者可以按语言调整位置。两种调用共用消息键和占位符校验。日期、数字、百分比和界面列表通过 [src/shared/display](app/handlers/console/web/src/shared/display) 使用当前语言的 `Intl` 格式。
+组件通过 `translate(key, value)` 读取文本。`translateRich(key, element, value)` 用于带有命令、时间、强调等 React 元素的完整句子。词库中的 `{{0}}` 对应首个插值参数，译者可以按语言调整位置。两种调用共用消息键和占位符校验。源码检查覆盖正文、标题和无障碍文案中的译文拼接。日期、数字、百分比、秒数和界面列表通过 [src/shared/display](app/handlers/console/web/src/shared/display) 使用当前语言的 `Intl` 格式。
 
 在前端目录运行 `npm run locale:init -- fr`，可按默认语言的目录结构在 `src/shared/i18n/drafts/fr/` 生成待翻译的 JSON。草稿可随翻译进度提交，正式构建只加载 `messages/` 下的已发布语言。目录名使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。
 

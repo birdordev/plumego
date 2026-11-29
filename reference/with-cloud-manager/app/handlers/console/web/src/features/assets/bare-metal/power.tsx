@@ -8,11 +8,13 @@ type Action = 'power-on-bare-metal' | 'shutdown-bare-metal'
 
 export function showBareMetalPower(asset: Asset, action: Action) {
   const target = projectURL() + '/bare-metal/power'
-  const label = action === 'power-on-bare-metal' ? translate('ui.turn_it_on') : translate('ui.an_elegant_shutdown')
-  openDetail(translate('ui.application_for_nudity_metal') + label, (stamp) => <>
+  const powerOn = action === 'power-on-bare-metal'
+  const title = powerOn ? translate('ui.bare_metal_power_on_request') : translate('ui.bare_metal_shutdown_request')
+  const submitLabel = powerOn ? translate('ui.bare_metal_submit_power_on') : translate('ui.bare_metal_submit_shutdown')
+  openDetail(title, (stamp) => <>
     <p>{asset.name} · {asset.account} / {asset.region} · {asset.id}</p>
-    <p>{(translate('ui.ownership_revision') + ' ')}{asset.ownership_revision}{(' ' + translate('ui.account_power_access_and_independent_clearance_required'))}</p>
-    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submit') + label + translate('ui.applications')}
+    <p>{translate('ui.bare_metal_power_approval_hint', asset.ownership_revision)}</p>
+    <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={submitLabel}
       payload={() => ({ account: asset.account, region: asset.region, asset_id: asset.id, action })} />
   </>)
 }

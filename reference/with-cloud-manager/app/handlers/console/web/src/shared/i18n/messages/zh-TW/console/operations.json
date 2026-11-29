@@ -99,7 +99,6 @@
   "ui.netcard_port": "網絡卡埠",
   "ui.no_valid_approval_at_present": "當前無有效批准",
   "ui.not_specified": "未指定",
-  "ui.nuclear": "核 /",
   "ui.one_time_pxe_operation": "一次性 PXE 操作",
   "ui.operation_approval_deadline": "審批截止時間",
   "ui.operation_backlog_filtered_scope": "{{0}}範圍內的全部非終態操作。",

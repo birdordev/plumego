@@ -16,6 +16,6 @@ export function InstanceLookup({ label, ...options }: Props) {
     <label>{label}<input name="instance_id" value={value} required maxLength={128}
       onChange={(event) => edit(event.currentTarget.value)} /></label>
     <button type="button" disabled={busy} onClick={() => void verify()}>{translate('ui.check_instances')}</button>
-    {verified ? <p className="hint" role="status">{verified.name || verified.id}{(' ' + translate('ui.attribution_version') + ' ')}{verified.ownership_revision}</p> : null}
+    {verified ? <p className="hint" role="status">{translate('ui.instance_lookup_with_revision', verified.name || verified.id, verified.ownership_revision)}</p> : null}
   </>
 }

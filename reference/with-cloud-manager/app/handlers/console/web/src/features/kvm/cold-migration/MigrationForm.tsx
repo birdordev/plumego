@@ -70,8 +70,8 @@ export default function MigrationForm({ base, site, sitePath, source, keyName, s
     </section>}
     <SiteImagePicker sitePath={sitePath} signal={signal} chosen={image} choose={setImage} />
     <label>{translate('ui.on_site_evidence_sha_256')}<input name="evidence" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
-    <label><input name="verified" value="yes" type="checkbox" />{(' ' + translate('ui.require_target_to_have_current_valid_backup_checkback'))}</label>
-    <label><input name="confirmed" value="yes" type="checkbox" required />{(' ' + translate('ui.i_ve_checked_the_source_status_backup_and_recoverable_time_points'))}</label>
+    <label><input name="verified" value="yes" type="checkbox" />{translate('ui.require_target_to_have_current_valid_backup_checkback')}</label>
+    <label><input name="confirmed" value="yes" type="checkbox" required />{translate('ui.i_ve_checked_the_source_status_backup_and_recoverable_time_points')}</label>
     <div className="row-actions">
       <button type="submit" className="primary">{translate('ui.reconcile_migration_requests')}</button>
       <button type="button" onClick={back}>{translate('ui.return_migration_log')}</button>

@@ -27,7 +27,7 @@ test('rejects inline Chinese text and dynamic keys, keeps protocol keys', () => 
     const allowed = payload['协议字段']
     const header = <p aria-label="当前状态">详情</p>
     const title = translate(currentKey)
-    const invalid = translate('ui.open', count) + translate('ui.open')
+    const invalid = [translate('ui.open', count), translate('ui.open')]
   `, 'feature.tsx')
   assert.equal(result.errors.length, 4)
 })
@@ -67,8 +67,26 @@ test('requires catalogs for localized punctuation around translated text and val
     const help = <p>{translate('ui.title', count)} · {receiptId}</p>
     const data = record['项目（编号）']
   `, 'feature.tsx')
-  assert.equal(result.errors.length, 2)
+  assert.equal(result.errors.filter((error) => error.includes('language resource file')).length, 2)
+  assert.equal(result.errors.filter((error) => error.includes('with placeholders')).length, 3)
   assert.deepEqual([...result.messages], [['ui.summary', 0], ['ui.receipt', 1], ['ui.title', 1]])
+})
+
+test('requires one message for composed copy in body text and application fields', () => {
+  const result = consoleMessages(`
+    const body = <p>{(' ' + translate('ui.version'))}{revision}</p>
+    const status = revision + (current ? translate('ui.current') : translate('ui.historical'))
+    const transition = \`\${previous} → \${next || translate('ui.unknown')}\`
+    const title = translate('ui.action', identifier)
+    const ready = allowed && translate('ui.ready')
+    const text = translateRich('ui.command', <code>{command}</code>)
+    const children = <p role="status">{translate('ui.loading')}{name}…</p>
+    const field = <label>{translate('ui.name')}<input value={name} />{hint}</label>
+    const detail = <>{translate('ui.ready')}{showDetail && <span>{name}</span>}</>
+    const link = <a href={base + '/history'}>{translate('ui.history')}</a>
+  `, 'feature.tsx')
+  assert.equal(result.errors.length, 4)
+  assert(result.errors.every((error) => error.includes('with placeholders')))
 })
 
 test('matches any catalog language by BCP 47 tag, script and preference order', () => {

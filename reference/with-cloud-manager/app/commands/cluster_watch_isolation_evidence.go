@@ -10,7 +10,10 @@ import (
 	"with-cloud-manager/internal/controller"
 )
 
-func (r *watchIsolationReport) readDispatch(ctx context.Context, capture io.Reader) error {
+var errWatchControllerRevision = errors.New("workload watch controller build revision was not verified")
+var errWatchClusterVersion = errors.New("workload watch parent cluster version was not verified")
+
+func (r *watchIsolationReport) readDispatch(ctx context.Context, capture io.Reader, expectedDigest string) error {
 	digest := sha256.New()
 	window := dispatchStatsOptions{from: r.FaultStartedAt, until: r.RecoveryDeadline, workloadWatch: true}
 	rounds := make(map[dispatchClaimKey]dispatchWatchRound)
@@ -29,15 +32,28 @@ func (r *watchIsolationReport) readDispatch(ctx context.Context, capture io.Read
 	}
 	cohort := DispatchCohort{Tenant: r.Tenant, Provider: r.Provider}
 	for _, claim := range claims {
-		if (claim.ScheduleID == healthyID || claim.ScheduleID == affectedID) &&
-			(claim.DispatchCohort != cohort || claim.Account != r.Account) {
+		if claim.ScheduleID != healthyID && claim.ScheduleID != affectedID {
+			continue
+		}
+		if claim.DispatchCohort != cohort || claim.Account != r.Account {
 			return errors.New("watch dispatch claim is outside the approved account scope")
+		}
+		if r.ControllerRevision != "" && claim.ControllerRevision != r.ControllerRevision {
+			return errWatchControllerRevision
 		}
 	}
 	for _, round := range rounds {
-		if (round.ScheduleID == healthyID || round.ScheduleID == affectedID) &&
-			(round.DispatchCohort != cohort || round.Account != r.Account) {
+		if round.ScheduleID != healthyID && round.ScheduleID != affectedID {
+			continue
+		}
+		if round.DispatchCohort != cohort || round.Account != r.Account {
 			return errors.New("committed watch round is outside the approved account scope")
+		}
+		if r.ControllerRevision != "" && round.ControllerRevision != r.ControllerRevision {
+			return errWatchControllerRevision
+		}
+		if round.Outcome == "" && !r.approvedClusterVersion(&round.ClusterVersion, round.FinishedAt) {
+			return errWatchClusterVersion
 		}
 	}
 
@@ -71,8 +87,36 @@ func (r *watchIsolationReport) readDispatch(ctx context.Context, capture io.Read
 	}
 	if r.RecoveryRounds == 0 {
 		r.Issues = append(r.Issues, "affected_recovery_round_missing")
+	} else {
+		r.RecoveredSnapshot = r.matchRecoverySnapshot(recovery, claims, rounds, expectedDigest)
+		if r.RecoveredSnapshot == nil {
+			r.Issues = append(r.Issues, "affected_recovery_snapshot_unverified")
+		}
 	}
 	return nil
+}
+
+func (r *watchIsolationReport) matchRecoverySnapshot(window dispatchStatsOptions, claims map[dispatchClaimKey]dispatchClaim,
+	rounds map[dispatchClaimKey]dispatchWatchRound, expectedDigest string,
+) *watchRecoverySnapshot {
+	var first *watchRecoverySnapshot
+	for key, round := range rounds {
+		claim, ok := claims[key]
+		if !ok || round.Outcome != "" || round.IdentitiesSHA256 != expectedDigest ||
+			!window.includes(round.ScheduleID, round.CommittedBy) || !window.includes(claim.ScheduleID, claim.ClaimedAt) ||
+			round.SnapshotObservedAt.Before(r.ObservedSince) {
+			continue
+		}
+		if first == nil || round.CommittedBy.Before(first.CommittedBy) ||
+			(round.CommittedBy.Equal(first.CommittedBy) && round.Fence < first.Fence) {
+			first = &watchRecoverySnapshot{ID: round.SnapshotID, Fence: round.Fence,
+				ObservedAt: round.SnapshotObservedAt, CommittedBy: round.CommittedBy}
+			if round.ClusterVersion.Version != "" {
+				first.ClusterVersion = &round.ClusterVersion
+			}
+		}
+	}
+	return first
 }
 
 func watchIsolationWindow(window dispatchStatsOptions, claims map[dispatchClaimKey]dispatchClaim,

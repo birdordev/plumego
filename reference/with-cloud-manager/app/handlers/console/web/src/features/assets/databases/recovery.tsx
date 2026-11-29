@@ -17,7 +17,7 @@ export function showDatabaseRecovery(asset: Asset, snapshot: Snapshot, placement
   const schema = placementSchema(placement.fields)
   openDetail(translate('ui.request_to_resume_to_new_instance'), (stamp) => <>
     <p>{asset.name || asset.id} · {asset.account} / {asset.region}</p>
-    <p className="hint">{placement.policy}{translate('ui.applications_are_subject_to_independent_approval')}</p>
+    <p className="hint">{translate('ui.database_recovery_approval_hint', placement.policy)}</p>
     <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_a_request_for_reinstatement')}
       payload={(data) => {
         const name = formText(data, 'name')

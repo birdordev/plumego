@@ -62,7 +62,7 @@ export default function CleanupRequest({ target, sitePath, volume, stamp, signal
     ]} />
     <fieldset className="detail-form-fields" disabled={busy}>
       <label>{translate('ui.retain_strategic_evidence_sha_256')}<input name="proof" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
-      <label><input name="verified" value="yes" type="checkbox" required />{(' ' + translate('ui.i_ve_checked_the_stand_alone_backup_and_site_retention_strategy'))}</label>
+      <label><input name="verified" value="yes" type="checkbox" required />{translate('ui.i_ve_checked_the_stand_alone_backup_and_site_retention_strategy')}</label>
       <div className="row-actions">
         <button type="submit" className="primary">{translate('ui.confirm_the_clean_up_request')}</button>
         <button type="button" onClick={() => { setDetailNotice(stamp); setBackup(undefined) }}>{translate('ui.replace_backup')}</button>

@@ -35,7 +35,7 @@ export default function ConfigurationPanel({ target, asset, signal }: { target: 
   const editable = asset.ownership_revision > 0 && !classic && canExecute()
 
   return <>
-    <p>{asset.name || asset.id}{(' ' + translate('ui.time_for_collection') + ' ')}{timestamp(configuration.observed_at)}</p>
+    <p>{translate('ui.load_balancer_collection_timestamp', asset.name || asset.id, timestamp(configuration.observed_at))}</p>
     <h3>{translate('ui.listener')}</h3>
     {configuration.listeners.length ? <ul>{configuration.listeners.map((item) => {
       const ports = item.end_port && item.end_port !== item.port ? item.port + '–' + item.end_port : String(item.port)

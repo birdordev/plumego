@@ -46,7 +46,7 @@ export function CleanupResolution({ target, job, stamp, signal, cancel, onSaved 
       </select></label>
       <label>{translate('ui.on_site_evidence_sha_256')}<input name="evidence" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
       {observed === 'absent' && <label>{translate('ui.second_independent_evidence_sha_256')}<input name="second" required maxLength={64} pattern="[a-f0-9]{64}" /></label>}
-      <label><input type="checkbox" name="verified" value="yes" required />{(' ' + translate('ui.i_ve_checked_the_evidence_of_the_quarantine_the_process_and_the_f'))}</label>
+      <label><input type="checkbox" name="verified" value="yes" required />{translate('ui.i_ve_checked_the_evidence_of_the_quarantine_the_process_and_the_f')}</label>
       <div className="row-actions">
         <button type="submit" className="primary">{translate('ui.confirm_settlement_cleanup')}</button>
         <button type="button" onClick={cancel}>{translate('ui.cancel')}</button>

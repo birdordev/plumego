@@ -50,6 +50,7 @@ type operationReleaseResult struct {
 	Issues             []string                            `json:"issues"`
 	Passed             bool                                `json:"passed"`
 	RolloutBinding     *operations.OperationRolloutBinding `json:"rollout_binding,omitempty"`
+	WorkloadIsolation  *releaseWorkloadIsolationResult     `json:"workload_isolation,omitempty"`
 }
 
 func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, token string,
@@ -131,6 +132,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 			issues = append(issues, "provider_api_version_mismatch")
 		}
 		var verified releaseVerifiedOperation
+		var isolation *releaseWorkloadIsolationResult
 		if len(issues) == 0 {
 			ok, checked := providerScopes[c.scope()]
 			if !checked {
@@ -144,13 +146,21 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 				verified, issue = verifyReleaseOperation(ctx, project, policy, c, entry, token, transport)
 				if issue != "" {
 					issues = append(issues, issue)
-				} else if len(policy.Recovery) != 0 {
-					verifiedOperations[c.Name] = verified
 				}
 			}
 		}
+		if len(issues) == 0 && entry.WorkloadIsolation != nil {
+			isolation = verifyReleaseWorkloadIsolation(ctx, archive, base, project, token, transport, policy, c, *entry.WorkloadIsolation)
+			if !isolation.Passed {
+				issues = append(issues, isolation.Issue)
+			}
+		}
+		if len(issues) == 0 && len(policy.Recovery) != 0 {
+			verifiedOperations[c.Name] = verified
+		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
-			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding})
+			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
+			WorkloadIsolation: isolation})
 		report.Passed = report.Passed && len(issues) == 0
 		if policy.RequireRolloutCoverage && c.ExpectedStatus == "succeeded" && len(issues) == 0 {
 			bound := operations.OperationRolloutBinding{}

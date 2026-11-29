@@ -43,9 +43,11 @@
   "ui.select_the_vendor_specifications_that_you_can_apply_for": "请选择可申请的厂商规格。",
   "ui.submission_of_a_request_for_decommissioning": "提交退役申请",
   "ui.submission_of_request_for_change_of_specifications": "提交规格变更申请",
-  "ui.the_application_is_subject_to_independent_approval": "，申请需独立审批。",
   "ui.the_controller_is_still_searching_for_manufacturer_specifications": "控制器仍在查询厂商规格。",
-  "ui.the_instance_and_its_system_disk_will_be_permanently_released_bac": "实例及其系统盘将永久释放。请先备份所需数据及快照。待核对的盘点磁盘为",
   "ui.the_specifications_of_the_manufacturer_have_expired_and_should_be": "厂商规格已过期，请重新查询。",
-  "ui.we_agreed_to_start_the_case_after_the_change_of_the_cloud_was_com": "同意腾讯云变更完成后启动实例"
+  "ui.we_agreed_to_start_the_case_after_the_change_of_the_cloud_was_com": "同意腾讯云变更完成后启动实例",
+  "ui.instance_lookup_with_revision": "{{0}} · 归属版本 {{1}}",
+  "ui.instance_resize_approval_hint": "当前规格：{{0}}。此操作需要独立审批。",
+  "ui.instance_retirement_request_title": "申请退役 {{0}} 实例",
+  "ui.instance_retirement_approval_hint": "实例及其系统盘将永久释放。请先备份所需数据及快照。待核对的盘点磁盘：{{0}}。此申请需要独立审批。"
 }

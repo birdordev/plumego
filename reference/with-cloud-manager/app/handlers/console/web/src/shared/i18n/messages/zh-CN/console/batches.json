@@ -9,13 +9,11 @@
   "ui.batch_request_json": "批次请求 JSON",
   "ui.batch_volume_revision": "云盘版本 {{0}}",
   "ui.enter_1_25_operations_and_provide_the_asset_account_region_and_ow": "请填写 1 至 25 个操作及对应的资产、账号、地域和归属版本。",
-  "ui.external_change_tickets_and_independent_clearance_required": "，需要外部工单和独立审批",
   "ui.failed_to_submit_batch": "提交批次失败。",
   "ui.fill_in_the_selected_instance": "填入所选实例",
   "ui.instance_version_changed": "实例版本已变更",
   "ui.last_submission_pending_confirmation_retrieving_receipts_with_ori": "上次提交结果待确认。可用原幂等键重取收据。",
   "ui.maximum_25_items_per_batch_could_be_submitted_after_the_preview": "每批最多 25 项。预览通过后可提交。",
-  "ui.needs_approval": "，需要审批",
   "ui.please_deal_with_block_items_or_reduce_batches": "请处理阻塞项或缩小批次。",
   "ui.please_fill_in_a_valid_json": "请填写有效的 JSON。",
   "ui.preview_batch": "预览批次",
@@ -27,5 +25,7 @@
   "ui.the_batch_has_been_accepted_please_see_the_status": "批次已受理，请查看各项状态。",
   "ui.the_manufacturer_does_not_support_these_parameters": "厂商不支持这些参数",
   "ui.view_batch": "查看批次",
-  "ui.volume_version_changed": "卷版本已变更"
+  "ui.volume_version_changed": "卷版本已变更",
+  "ui.batch_item_requires_ticket_and_approval": "{{0}} · 需要外部变更工单和独立审批",
+  "ui.batch_item_requires_approval": "{{0}} · 需要审批"
 }

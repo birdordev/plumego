@@ -44,7 +44,7 @@ export function AbortMigrationForm({ item, sitePath, target, stamp, signal, canc
       <p>{translate('ui.on_site_evidence_must_confirm_that_migration_has_ended_and_the_ta')}</p>
       <fieldset className="detail-form-fields" disabled={busy}>
         <label>{translate('ui.on_site_evidence_sha_256')}<input name="evidence" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
-        <label><input type="checkbox" required />{(' ' + translate('ui.i_ve_checked_both_sides_of_the_quarantine_and_target_clearance_ev'))}</label>
+        <label><input type="checkbox" required />{translate('ui.i_ve_checked_both_sides_of_the_quarantine_and_target_clearance_ev')}</label>
         <div className="row-actions">
           <button type="submit" className="primary">{translate('ui.confirm_termination_of_relocation')}</button>
           <button type="button" onClick={cancel}>{translate('ui.cancel')}</button>

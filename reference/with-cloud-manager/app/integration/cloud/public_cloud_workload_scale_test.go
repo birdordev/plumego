@@ -186,7 +186,7 @@ func assertWorkloadScaleRelease(t *testing.T, db *sql.DB, server *httptest.Serve
 	}
 	verify := func(approved operations.Operation, issue string) {
 		t.Helper()
-		args, evidence := operationReleaseFixture(t, server.URL, vendor, approved, op.CreatedAt, until, nil, false)
+		args, evidence := operationReleaseFixture(t, server.URL, vendor, approved, op.CreatedAt, until, operationReleaseFixtureOptions{})
 		var output bytes.Buffer
 		err := commands.RunOperationsClient(ctx, args, server.URL, actor, bytes.NewReader(evidence), &output, server.Client().Transport)
 		var report struct {

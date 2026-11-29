@@ -10,8 +10,8 @@ export function AllocationResult({ value }: { value: Allocation }) {
   return <>
     <h2>{value.account} · {value.period}</h2>
     <DetailFields fields={[
-      [translate('ui.bill_version'), (value.report_revision_text ?? value.report_revision) + (value.report_current ? translate('ui.current') : translate('ui.history'))],
-      [translate('ui.scaled_version'), (value.revision_text ?? value.revision) + (value.current ? translate('ui.current') : translate('ui.history'))],
+      [translate('ui.bill_version'), value.report_current ? translate('ui.billing_current_revision', value.report_revision_text ?? value.report_revision) : translate('ui.billing_historical_revision', value.report_revision_text ?? value.report_revision)],
+      [translate('ui.scaled_version'), value.current ? translate('ui.billing_current_revision', value.revision_text ?? value.revision) : translate('ui.billing_historical_revision', value.revision_text ?? value.revision)],
       [translate('ui.billing_records'), value.source_rows], [translate('ui.generate_time'), timestamp(value.created_at)],
       [translate('ui.statement_sha_256_1f7edaab'), <code>{value.report_sha256}</code>],
       [translate('ui.rule_sha_256'), <code>{value.policy_sha256}</code>],

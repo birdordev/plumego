@@ -67,7 +67,7 @@ export function FenceActionForm({ intent, history: { host, events }, target, sta
       {action === 'request-rejoin' && <label>{translate('ui.replace_proxy_service_provider')}<input name="agent" required maxLength={64} pattern={siteIDPattern} /></label>}
       {evidenceRequired && <>
         <label>{translate('ui.on_site_evidence_sha_256')}<input name="evidence" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
-        <label><input name="verified" value="yes" type="checkbox" required />{(' ' + translate('ui.i_ve_checked_the_evidence'))}</label>
+        <label><input name="verified" value="yes" type="checkbox" required />{translate('ui.i_ve_checked_the_evidence')}</label>
       </>}
       <div className="row-actions">
         <button className="primary" type="submit">{submitLabel}</button>

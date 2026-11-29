@@ -16,17 +16,19 @@ export function AssetHistory({ page }: { page: AssetHistoryPage }) {
     <tbody>{page.items.map((row, index) => {
       const before = volumeSummaryText(row.previous_volume)
       const after = volumeSummaryText(row.volume)
-      const volume = before && before !== after ? `${before} → ${after || translate('ui.organisation')}` : after
+      const volume = before && before !== after ? translate('ui.inventory_value_change', before, after || translate('ui.organisation')) : after
       const type = row.previous_instance_type && row.previous_instance_type !== row.instance_type
-        ? `${row.previous_instance_type} → ${row.instance_type || translate('ui.no_specification_at_this_time')}` : row.instance_type
+        ? translate('ui.inventory_value_change', row.previous_instance_type, row.instance_type || translate('ui.no_specification_at_this_time')) : row.instance_type
       return <tr key={JSON.stringify([row.account, row.region, row.kind, row.asset_id, row.occurred_at, index])}>
         <td>{timestamp(row.occurred_at)}</td>
         <td>{changes[row.action] ?? row.action}</td>
-        <td>{row.previous_name && row.previous_name !== row.name ? `${row.previous_name} → ` : ''}{row.name || row.asset_id}
-          <div className="minor">{row.account} / {row.region || translate('ui.global')} · {row.asset_id}</div>
+        <td>{row.previous_name && row.previous_name !== row.name
+          ? translate('ui.inventory_value_change', row.previous_name, row.name || row.asset_id) : row.name || row.asset_id}
+          <div className="minor">{translate('ui.inventory_asset_reference', row.account, row.region || translate('ui.global'), row.asset_id)}</div>
           {volume ? <div className="minor">{volume}</div> : null}
           {type ? <div className="minor">{type}</div> : null}</td>
-        <td>{row.previous_status && row.previous_status !== row.status ? `${statuses[row.previous_status] ?? row.previous_status} → ` : ''}{(statuses[row.status] ?? row.status) || '—'}</td>
+        <td>{row.previous_status && row.previous_status !== row.status
+          ? translate('ui.inventory_value_change', statuses[row.previous_status] ?? row.previous_status, (statuses[row.status] ?? row.status) || '—') : (statuses[row.status] ?? row.status) || '—'}</td>
       </tr>
     })}</tbody>
   </table></div>
@@ -41,7 +43,7 @@ export function AssetTopology({ page }: { page: AssetTopologyPage }) {
   if (!page.nodes.length) return <p>{translate('ui.no_matching_assets')}</p>
   return <ul>{page.nodes.map(({ asset, links }) => <li key={JSON.stringify([asset.account, asset.region, asset.kind, asset.id])}>
     <strong>{asset.name || asset.id}</strong>
-    <div className="minor">{asset.account} / {asset.region || translate('ui.global')} · {asset.id}</div>
+    <div className="minor">{translate('ui.inventory_asset_reference', asset.account, asset.region || translate('ui.global'), asset.id)}</div>
     {links.length ? <ul>{links.map((link) => <li key={JSON.stringify([link.kind, link.id, link.relation])}>
       {relations[link.relation] ?? link.relation} · {kinds[link.kind] ?? link.kind} · {link.name || link.id}
       {link.name && link.name !== link.id ? <span className="minor">{link.id}</span> : null}

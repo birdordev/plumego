@@ -5,7 +5,7 @@ type Props = { parentID?: string; snapshot?: SnapshotSummaryData }
 
 export function SnapshotSummary({ parentID, snapshot }: Props) {
   const summary = [
-    parentID && (translate('ui.source_volume') + ' ') + parentID,
+    parentID && translate('ui.snapshot_source_volume', parentID),
     snapshot?.class,
     snapshot?.size_gib && snapshot.size_gib + ' GiB',
   ].filter(Boolean).join(' · ')

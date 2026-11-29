@@ -20,7 +20,7 @@ export const instanceRetirementActions: ListAssetActions = (asset, { canExecute 
 
 function showInstanceRetirement(asset: Asset) {
   const base = projectURL() + '/instance-operations'
-  openDetail(translate('ui.application_for_decommissioning') + providerName(asset.provider), (stamp, signal) =>
+  openDetail(translate('ui.instance_retirement_request_title', providerName(asset.provider)), (stamp, signal) =>
     <RetirementForm asset={asset} base={base} stamp={stamp} signal={signal} />)
 }
 
@@ -33,7 +33,7 @@ function RetirementForm({ asset, base, stamp, signal }: { asset: Asset; base: st
 
   return <>
     <p>{asset.account} / {asset.region} · {asset.id}</p>
-    <p>{(translate('ui.the_instance_and_its_system_disk_will_be_permanently_released_bac') + ' ')}{system_disk_id}{translate('ui.the_application_is_subject_to_independent_approval')}</p>
+    <p>{translate('ui.instance_retirement_approval_hint', system_disk_id)}</p>
     <OperationForm stamp={stamp} target={base + '/retire'} revision={ownership_revision} submitLabel={translate('ui.submission_of_a_request_for_decommissioning')}
       payload={(data) => {
         const confirm_asset_id = formText(data, 'confirm_asset_id')

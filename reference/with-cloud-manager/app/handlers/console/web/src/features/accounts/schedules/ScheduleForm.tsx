@@ -28,7 +28,9 @@ export function ScheduleForm({ target, current, readable, stamp, signal, saved, 
       : addSchedule(target, { ...settings, kind, region: regional ? region : global ? 'global' : '',
         target_id: targetLabel ? targetID : undefined }, signal), saved)
   }}>
-    {current ? <p>{scheduleKindLabel(current.kind)} · {scheduleRegionLabel(current.region)}{current.target_id && ' · ' + current.target_id}{(' ' + translate('ui.version') + ' ')}{current.revision}</p> : <>
+    {current ? <p>{current.target_id
+      ? translate('ui.schedule_target_reference_with_revision', scheduleKindLabel(current.kind), scheduleRegionLabel(current.region), current.target_id, current.revision)
+      : translate('ui.schedule_reference_with_revision', scheduleKindLabel(current.kind), scheduleRegionLabel(current.region), current.revision)}</p> : <>
       <label>{translate('ui.resource_type')}<select value={kind} onChange={(event) => {
         setKind(event.target.value)
         setTargetID('')
@@ -39,7 +41,7 @@ export function ScheduleForm({ target, current, readable, stamp, signal, saved, 
       {targetLabel && <label>{targetLabel}<input maxLength={128} required value={targetID} onChange={(event) => setTargetID(event.target.value)} /></label>}
     </>}
     <label>{scheduleIntervalLabel(kind)}<input type="number" min={60} max={604800} required value={interval} onChange={(event) => setInterval(event.target.value)} /></label>
-    <label><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />{(' ' + translate('ui.enable_schedule'))}</label>
+    <label><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />{translate('ui.enable_schedule')}</label>
     {!readable && <p>{translate('ui.the_plan_cannot_be_activated_until_the_cloud_account_identificati')}</p>}
     <div className="row-actions">
       <button className="primary" disabled={!valid || busy}>{translate('ui.save_inventory_schedule')}</button>

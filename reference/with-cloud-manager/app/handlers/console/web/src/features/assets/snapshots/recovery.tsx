@@ -15,7 +15,7 @@ export const restoreDiskTypes: Partial<Record<string, string[]>> = {
 export function showSnapshotRollback(asset: Asset) {
   const target = projectURL() + '/snapshots/rollback'
   openDetail(translate('ui.request_to_roll_back_the_clouds'), (stamp) => <>
-    <p>{asset.account} / {asset.region}{(' ' + translate('ui.quickshots') + ' ')}{asset.id}{(' ' + translate('ui.original_volume') + ' ')}{asset.parent_id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
+    <p>{translate('ui.snapshot_recovery_reference', asset.account, asset.region, asset.id, asset.parent_id, asset.ownership_revision)}</p>
     <p className="hint">{translate('ui.rollback_overwrites_all_writes_to_the_original_disk_since_the_sna')}</p>
     <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_roll_back_requests')}
       payload={(data) => ({ account: asset.account, region: asset.region, asset_id: asset.id, volume_id: asset.parent_id,
@@ -29,7 +29,7 @@ export function showSnapshotRestore(asset: Asset) {
   const target = projectURL() + '/snapshots/restore'
   const minimum = Math.max(10, asset.snapshot?.size_gib || 0)
   openDetail(translate('ui.back_from_the_snapshot_to_the_new_disk'), (stamp) => <>
-    <p>{asset.account} / {asset.region}{(' ' + translate('ui.quickshots') + ' ')}{asset.id}{(' ' + translate('ui.sources') + ' ')}{asset.parent_id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
+    <p>{translate('ui.snapshot_recovery_reference', asset.account, asset.region, asset.id, asset.parent_id, asset.ownership_revision)}</p>
     <p className="hint">{translate('ui.restoring_creates_a_separate_pay_as_you_go_data_disk_independent')}</p>
     <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_a_request_for_reinstatement')}
       payload={(data) => ({

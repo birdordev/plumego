@@ -6,7 +6,6 @@
   "ui.allocation_to_attribution": "分配歸屬",
   "ui.approval": "審批",
   "ui.asset_attribution": "資產歸屬",
-  "ui.associated_items": "關聯專案",
   "ui.bootstrap_project": "初始化專案",
   "ui.change_of_change_tickets": "變更工單",
   "ui.change_of_project_membership": "變更專案成員",
@@ -35,5 +34,6 @@
   "ui.system": "系統",
   "ui.transfer_of_attribution": "轉移歸屬",
   "ui.unshare": "取消共享",
-  "ui.update_inventory_schedule": "更新盤點計劃"
+  "ui.update_inventory_schedule": "更新盤點計劃",
+  "ui.related_project_reference": "關聯專案：{{0}}"
 }

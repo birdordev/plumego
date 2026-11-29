@@ -20,7 +20,6 @@
   "ui.cluster_snapshot_read_failed": "读取{{0}}快照失败。",
   "ui.cluster_snapshot_summary": "{{0}} · {{1}}数量：{{2}} · 采集于 {{3}}",
   "ui.cluster_snapshot_unavailable": "暂无可用的{{0}}快照。",
-  "ui.current_expected_copy": "· 当前期望副本",
   "ui.current_node": "当前节点",
   "ui.enter_an_integer_with_a_range_of_1_to_100_different_from_the_curr": "请输入与当前值不同的整数，范围为 1 至 100。",
   "ui.expectation_nodes": "期望节点",
@@ -28,7 +27,6 @@
   "ui.loading_task_load": "正在加载工作负载…",
   "ui.namespace": "命名空间",
   "ui.node_pool": "节点池",
-  "ui.nodes": "个节点",
   "ui.number_of_copies_of_target": "目标副本数",
   "ui.number_of_expectations": "期望数量",
   "ui.once_submitted_independent_approval_is_required_and_the_actual_av": "提交后需独立审批，实际可用副本由集群调度决定。",
@@ -37,5 +35,7 @@
   "ui.submission_of_a_copy_adjustment_request": "提交副本调整申请",
   "ui.the_service_returns_an_invalid_snapshot_break": "服务返回的快照分页无效。",
   "ui.view_node_pool": "查看节点池",
-  "ui.view_task_load": "查看工作负载"
+  "ui.view_task_load": "查看工作负载",
+  "ui.cluster_node_count": "节点数：{{0}}",
+  "ui.workload_replica_target": "{{0}} / {{1}} · 当前期望副本数：{{2}}"
 }

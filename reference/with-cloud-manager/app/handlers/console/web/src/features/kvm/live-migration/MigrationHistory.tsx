@@ -12,7 +12,7 @@ type Props = {
 
 export default function MigrationHistory({ context: { vm, target, role, backToVM }, signal, refresh, start, select }: Props) {
   return <>
-    <p>{(translate('ui.virtual_machine') + ' ')}{vm.id}</p>
+    <p>{translate('ui.migration_virtual_machine_reference', vm.id)}</p>
     <div className="row-actions">
       <button type="button" onClick={backToVM}>{translate('ui.return_virtual_machine')}</button>
       <button type="button" onClick={refresh}>{translate('ui.refresh_migration_record')}</button>

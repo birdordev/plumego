@@ -1,10 +1,7 @@
 {
   "ui.a_cloud_screenshot": "A cloud screenshot.",
-  "ui.applications": "Applications",
-  "ui.attribution_version": ":: Attribution version",
   "ui.capacity_gib": "Capacity (GiB)",
   "ui.creating": "Creating",
-  "ui.current_name": "Current Name",
   "ui.deleting": "Deleting",
   "ui.dns_trust_area": "DNS Trust Area",
   "ui.elastic_ip": "Elastic IP",
@@ -38,7 +35,8 @@
   "ui.submission_of_applications": "Submission of applications",
   "ui.subnet": "Subnet",
   "ui.the_observations_have_expired": "The observations have expired.",
-  "ui.time_for_collection": "• Time for collection",
   "ui.unusual": "Unusual",
-  "ui.volume": "Volume"
+  "ui.volume": "Volume",
+  "ui.asset_reference_with_revision": "{{0}} / {{1}} · {{2}} · Ownership revision {{3}}",
+  "ui.asset_name_approval_hint": "Current name: {{0}}. This action requires independent approval."
 }

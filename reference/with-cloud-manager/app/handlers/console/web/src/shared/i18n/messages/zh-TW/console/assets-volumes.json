@@ -8,13 +8,10 @@
   "ui.check_the_name_type_and_capacity_of_the_cloud": "請檢查名稱、雲盤型別及容量。",
   "ui.confirm_cloud_disc_id": "確認雲盤 ID",
   "ui.create_one_pay_as_you_go_data_disk_independent_approval_is_requir": "建立單塊按量資料盤，需獨立審批。建立後可在資產列表檢視容量和可用區。",
-  "ui.current_capacity": "當前容量",
   "ui.data_disk": "資料盤",
   "ui.data_remaining_on_the_disk_may_be_unrecoverable_after_release_bac": "釋放可能導致盤內資料無法恢復。請先備份。提交後需獨立審批，派發前還會核對廠商快照和掛載狀態。",
   "ui.enter_a_whole_number_capacity_between_0_and_1_gib": "請輸入 {{0}}–{{1}} GiB 的整數容量。",
   "ui.existence_of_a_console_active_operation": "存在同盤活動操作",
-  "ui.gib_independent_approval_required": "GiB · 需獨立審批",
-  "ui.gib_ownership_revision": "GiB · 歸屬版本",
   "ui.i_m_applying_for_an_expansion_of_the_cloud": "申請雲盤擴容",
   "ui.needs_an_inventoryed_disk": "需要已盤點的資料盤",
   "ui.please_enter_a_full_cloud_id_to_confirm_release": "請輸入完整雲盤 ID 確認釋放。",
@@ -30,5 +27,7 @@
   "ui.target_capacity_gib": "目標容量（GiB）",
   "ui.the_cloud_disk_is_mounted_or_not_released_in_its_current_state": "雲盤已掛載或當前狀態不可釋放",
   "ui.the_returning_cloud_disc_is_not_consistent_with_the_chosen_resour": "返回的雲盤與所選資源不一致。",
-  "ui.there_s_still_a_connection_snapshot_on_the_cloud": "雲盤仍有關聯快照"
+  "ui.there_s_still_a_connection_snapshot_on_the_cloud": "雲盤仍有關聯快照",
+  "ui.volume_release_reference": "{{0}} · {{1}} GiB · 歸屬版本 {{2}}",
+  "ui.volume_resize_approval_hint": "目前容量為 {{0}} GiB。此操作需要獨立審核。"
 }

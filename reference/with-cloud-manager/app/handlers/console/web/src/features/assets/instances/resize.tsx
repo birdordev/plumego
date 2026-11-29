@@ -45,7 +45,7 @@ function ResizeOptionsResult({ asset, base, stamp, signal, refresh }: Props & { 
   const autoStart = asset.provider === 'tencent-cvm'
   return <>
     <p>{asset.account} / {asset.region} · {asset.id} · {options.zone}</p>
-    <p>{(translate('ui.current_specification') + ' ')}{options.current_type}{(' ' + translate('ui.need_for_independent_approval'))}</p>
+    <p>{translate('ui.instance_resize_approval_hint', options.current_type)}</p>
     <OperationForm stamp={stamp} target={base + '/resize'} revision={options.ownership_revision} submitLabel={translate('ui.submission_of_request_for_change_of_specifications')}
       payload={(data) => {
         const target = formText(data, 'target_type')

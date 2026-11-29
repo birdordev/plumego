@@ -10,7 +10,7 @@ export function BillingReportView({ report }: { report: BillingReport }) {
   return <>
     <h2>{report.account} · {report.period}</h2>
     <DetailFields fields={[
-      [translate('ui.version_5f76b2bf'), report.revision + (report.current ? translate('ui.current') : translate('ui.history'))],
+      [translate('ui.version_5f76b2bf'), report.current ? translate('ui.billing_current_revision', report.revision) : translate('ui.billing_historical_revision', report.revision)],
       [translate('ui.published_in'), timestamp(report.imported_at)],
       [translate('ui.billing_records'), report.rows],
       [translate('ui.statement_sha_256'), <code>{report.sha256}</code>],

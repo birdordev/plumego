@@ -22,7 +22,7 @@ export function ProjectBudgetDetails({ budget, billLink }: { budget: ProjectBudg
     ]} />
     <ConsoleTable columns={[translate('ui.cloud_account'), translate('ui.bill_status'), translate('ui.bill_version'), translate('ui.costs')]} rows={budget.accounts.map((item) => ({
       key: item.account, cells: [item.account, accountStatus[item.state], item.report_revision
-        ? <a {...billLink({ account: item.account, period: budget.period, source: budget.source, revision: item.report_revision })}>{(translate('ui.view_version') + ' ')}{item.report_revision}
+        ? <a {...billLink({ account: item.account, period: budget.period, source: budget.source, revision: item.report_revision })}>{translate('ui.billing_view_revision', item.report_revision)}
         </a> : undefined, item.amount],
     }))} />
   </section>

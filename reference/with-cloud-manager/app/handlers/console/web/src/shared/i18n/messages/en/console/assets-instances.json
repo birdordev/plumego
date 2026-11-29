@@ -43,9 +43,11 @@
   "ui.select_the_vendor_specifications_that_you_can_apply_for": "Select the vendor specifications that you can apply for.",
   "ui.submission_of_a_request_for_decommissioning": "Submission of a request for decommissioning",
   "ui.submission_of_request_for_change_of_specifications": "Submission of request for change of specifications",
-  "ui.the_application_is_subject_to_independent_approval": "The application is subject to independent approval.",
   "ui.the_controller_is_still_searching_for_manufacturer_specifications": "The controller is still searching for manufacturer specifications.",
-  "ui.the_instance_and_its_system_disk_will_be_permanently_released_bac": "The instance and its system disk will be permanently released. Back up the data and snapshots you need first. Review the inventoried disk:",
   "ui.the_specifications_of_the_manufacturer_have_expired_and_should_be": "The specifications of the manufacturer have expired and should be re-examined.",
-  "ui.we_agreed_to_start_the_case_after_the_change_of_the_cloud_was_com": "We agreed to start the case after the change of the cloud was completed."
+  "ui.we_agreed_to_start_the_case_after_the_change_of_the_cloud_was_com": "We agreed to start the case after the change of the cloud was completed.",
+  "ui.instance_lookup_with_revision": "{{0}} · Ownership revision {{1}}",
+  "ui.instance_resize_approval_hint": "Current instance type: {{0}}. This action requires independent approval.",
+  "ui.instance_retirement_request_title": "Request retirement of a {{0}} instance",
+  "ui.instance_retirement_approval_hint": "The instance and its system disk will be permanently released. Back up required data and snapshots first. Verify inventory disk {{0}}. This request requires independent approval."
 }

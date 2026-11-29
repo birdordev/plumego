@@ -8,6 +8,7 @@ import (
 
 	dbutil "github.com/birdordev/plumego/store/db"
 
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/migrations"
 )
 
@@ -24,15 +25,16 @@ type WorkloadWatchRoundObservation struct {
 	ScheduleID, Fence         int64
 	FinishedAt, CommittedBy   time.Time
 	Outcome                   string
+	Snapshot                  *inventory.WorkloadWatchSnapshotEvidence
 }
 
-func (s Store) reportWorkloadWatchRound(ctx context.Context, j job, finishedAt time.Time, outcome string) {
+func (s Store) reportWorkloadWatchRound(ctx context.Context, j job, finishedAt time.Time, outcome string, snapshot *inventory.WorkloadWatchSnapshotEvidence) {
 	if j.task.ScheduleKind != WorkloadWatchScheduleKind || s.observeWatchRound == nil {
 		return
 	}
 	event := WorkloadWatchRoundObservation{
 		Tenant: j.task.Key.Tenant, Account: j.task.Key.Account, Provider: j.task.Provider,
-		ScheduleID: j.id, Fence: j.fence, FinishedAt: finishedAt.UTC(), Outcome: outcome,
+		ScheduleID: j.id, Fence: j.fence, FinishedAt: finishedAt.UTC(), Outcome: outcome, Snapshot: snapshot,
 	}
 	// The clock read bounds the completed commit even if publication or commit waited on storage.
 	if err := s.db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&event.CommittedBy); err != nil ||

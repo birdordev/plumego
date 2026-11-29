@@ -5,8 +5,6 @@
   "ui.confirm_the_data_overwhelming_the_original_cloud_disk": "Confirm the data overwhelming the original cloud disk",
   "ui.create_snapshot": "Create Snapshot",
   "ui.independent_approval_is_required_attached_volumes_support_crash_c": "Independent approval is required. Attached volumes support crash-consistent snapshots. Synchronize application writes before submitting if needed.",
-  "ui.original_volume": "• Original volume",
-  "ui.quickshots": "• Quickshots",
   "ui.request_for_deletion": "Request for deletion",
   "ui.request_to_delete_the_cloud_screenshot": "Request to delete the cloud screenshot",
   "ui.request_to_roll_back_the_clouds": "Request to roll back the clouds.",
@@ -15,10 +13,11 @@
   "ui.rollback_overwrites_all_writes_to_the_original_disk_since_the_sna": "Rollback overwrites all writes to the original disk since the snapshot. The source volume must be an unattached data disk. Independent approval is required.",
   "ui.select_the_disc_type": "Select the disc type",
   "ui.source_snapshot_encrypted": "Source snapshot encrypted",
-  "ui.source_volume": "Source Volume",
-  "ui.sources": "• Sources",
   "ui.submission_of_a_snapshot_application": "Submission of a snapshot application",
   "ui.submission_of_roll_back_requests": "Submission of roll-back requests",
   "ui.target_available_area": "Target available area",
-  "ui.target_disk_type": "Target Disk Type"
+  "ui.target_disk_type": "Target Disk Type",
+  "ui.snapshot_source_volume": "Source volume {{0}}",
+  "ui.snapshot_source_reference": "Source volume {{0}} · Ownership revision {{1}} · {{2}}",
+  "ui.snapshot_recovery_reference": "{{0}} / {{1}} · Snapshot {{2}} · Source volume {{3}} · Ownership revision {{4}}"
 }

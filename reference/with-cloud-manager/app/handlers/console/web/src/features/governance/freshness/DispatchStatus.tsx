@@ -28,6 +28,6 @@ export function DispatchStateCell({ item }: { item: FreshnessScope }) {
     : item.dispatch_state === 'leased' ? item.schedule_lease_until : undefined
   return <>
     {labels[item.dispatch_state]}
-    {deadline && <span className="minor">{(translate('ui.to') + ' ')}{timestamp(deadline)}</span>}
+    {deadline && <span className="minor">{translate('ui.governance_dispatch_deadline', timestamp(deadline))}</span>}
   </>
 }

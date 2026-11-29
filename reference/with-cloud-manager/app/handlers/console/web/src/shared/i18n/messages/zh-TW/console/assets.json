@@ -1,10 +1,7 @@
 {
   "ui.a_cloud_screenshot": "雲盤快照",
-  "ui.applications": "申請",
-  "ui.attribution_version": "· 歸屬版本",
   "ui.capacity_gib": "容量（GiB）",
   "ui.creating": "建立中",
-  "ui.current_name": "當前名稱",
   "ui.deleting": "刪除中",
   "ui.dns_trust_area": "公網 DNS 託管區",
   "ui.elastic_ip": "彈性公網 IP",
@@ -38,7 +35,8 @@
   "ui.submission_of_applications": "提交申請",
   "ui.subnet": "子網",
   "ui.the_observations_have_expired": "觀測已過期",
-  "ui.time_for_collection": "· 採集時間",
   "ui.unusual": "異常",
-  "ui.volume": "卷"
+  "ui.volume": "卷",
+  "ui.asset_reference_with_revision": "{{0}} / {{1}} · {{2}} · 歸屬版本 {{3}}",
+  "ui.asset_name_approval_hint": "目前名稱為 {{0}}。此操作需要獨立審核。"
 }

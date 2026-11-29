@@ -103,6 +103,12 @@ func TestAcceptanceWorkloadWatchRejectsExpiredPublicationBehindLocks(t *testing.
 				rounds[1].CommittedBy.Before(rounds[1].FinishedAt) {
 				t.Fatalf("takeover did not emit exactly one committed round: %+v", rounds)
 			}
+			saved := rounds[1].Snapshot
+			workloads := []provider.ClusterWorkload{{Namespace: "app", Kind: "Deployment", Name: "recovered", UID: "deployment"}}
+			if saved == nil || saved.ID != got.snapshot || !saved.ObservedAt.Equal(got.observed) ||
+				saved.IdentitiesSHA256 != inventory.WorkloadIdentitiesDigest(workloads) {
+				t.Fatalf("round evidence did not match the published snapshot: %+v", saved)
+			}
 		})
 	}
 }

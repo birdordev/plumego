@@ -70,7 +70,7 @@ func TestAcceptancePriorityCloudReleaseEvidence(t *testing.T) {
 				api.ServeHTTP(w, r)
 			}))
 			defer server.Close()
-			args, evidence := operationReleaseFixture(t, server.URL, target.provider, op, from, until, nil, false)
+			args, evidence := operationReleaseFixture(t, server.URL, target.provider, op, from, until, operationReleaseFixtureOptions{})
 			var output bytes.Buffer
 			verify := func(passed bool) {
 				t.Helper()
@@ -99,13 +99,28 @@ type capacityReleaseFixture struct {
 	WorkerRevision                     string
 	DispatchCohorts                    []map[string]any
 	DispatchLog                        []byte
+	RequireDispatchScopeCoverage       bool
+}
+
+type workloadIsolationReleaseFixture struct {
+	Revision                           string
+	Manifest, DispatchLog, FaultResult []byte
+}
+
+type operationReleaseFixtureOptions struct {
+	Capacity          *capacityReleaseFixture
+	RequireRollout    bool
+	WorkloadIsolation *workloadIsolationReleaseFixture
 }
 
 func operationReleaseFixture(t *testing.T, base, providerName string, op operations.Operation, from, until time.Time,
-	capacity *capacityReleaseFixture, requireRollout bool,
+	options operationReleaseFixtureOptions,
 ) ([]string, []byte) {
 	t.Helper()
-	const providerAPIVersion = "fixture-v1"
+	providerAPIVersion := "fixture-v1"
+	if options.WorkloadIsolation != nil {
+		providerAPIVersion = workloadIsolationKubernetesVersion
+	}
 	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -121,21 +136,31 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 	approvedCase := map[string]any{"name": "start", "provider": providerName, "account": op.Account, "region": op.Region,
 		"action": op.Action, "expected_status": op.Status, "provider_api_version": providerAPIVersion}
 	if intent := op.WorkloadScaleIntent; intent != nil {
-		approvedCase["workload_scale"] = map[string]any{"cluster_id": op.AssetID, "uid": intent.UID, "namespace": intent.Namespace,
+		workload := map[string]any{"cluster_id": op.AssetID, "uid": intent.UID, "namespace": intent.Namespace,
 			"kind": intent.Kind, "name": intent.Name, "current_replicas": intent.Current, "replicas": intent.Desired}
+		if isolation := options.WorkloadIsolation; isolation != nil {
+			workload["isolation_manifest_sha256"] = fmt.Sprintf("%x", sha256.Sum256(isolation.Manifest))
+		}
+		approvedCase["workload_scale"] = workload
 	}
 	approved := map[string]any{"version": 1, "revision": strings.Repeat("a", 40), "environment": "tls-fixture",
 		"tenant": "tenant", "project": "project", "api_base": base, "reviewer_public_key": hex.EncodeToString(public),
 		"from": from.UTC(), "until": until.UTC(), "cases": []map[string]any{approvedCase}}
-	if requireRollout {
+	if options.RequireRollout {
 		approved["require_api_revision"], approved["require_rollout_coverage"] = true, true
 	}
+	if options.WorkloadIsolation != nil {
+		approved["revision"] = options.WorkloadIsolation.Revision
+		approved["require_api_revision"], approved["require_workload_isolation"] = true, true
+	}
+	capacity := options.Capacity
 	if capacity != nil {
 		checks := map[string]any{"from": capacity.From, "until": capacity.Until,
 			"asset_workload_sha256":     fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(capacity.AssetWorkload))),
 			"admission_workload_sha256": fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(capacity.AdmissionWorkload)))}
 		if capacity.DispatchCohorts != nil {
-			checks["inventory_dispatch"] = map[string]any{"cohorts": capacity.DispatchCohorts}
+			checks["inventory_dispatch"] = map[string]any{"cohorts": capacity.DispatchCohorts,
+				"require_scope_coverage": capacity.RequireDispatchScopeCoverage}
 		}
 		approved["capacity"] = checks
 		if capacity.WorkerRevision != "" {
@@ -158,12 +183,20 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 		write(name, data)
 		return map[string]string{"path": name, "sha256": fmt.Sprintf("%x", sha256.Sum256(data))}
 	}
-	bundle := map[string]any{"version": 1, "policy_sha256": fmt.Sprintf("%x", sha256.Sum256(policy)), "cases": []map[string]any{{
+	signedCase := map[string]any{
 		"name": "start", "operation_id": op.ID, "asset_id": op.AssetID, "provider_request_id": op.ProviderRequestID,
 		"provider_api_version": providerAPIVersion, "load_profile": artifact("load.json", []byte(`{"requests":1}`)),
 		"raw_result": artifact("result.json", marshal(op)), "rollback": artifact("rollback.json", []byte(`{"fixture":"no live resources"}`)),
 		"failures": map[string]int{"cross_tenant_leaks": 0, "unintended_deletions": 0, "accepted_lost": 0, "duplicate_effects": 0, "stale_writer_success": 0},
-	}}}
+	}
+	if isolation := options.WorkloadIsolation; isolation != nil {
+		signedCase["workload_isolation"] = map[string]any{
+			"manifest":     artifact("isolation-manifest.json", isolation.Manifest),
+			"dispatch_log": artifact("isolation-dispatch.ndjson", isolation.DispatchLog),
+			"fault_result": artifact("isolation-fault.json", isolation.FaultResult),
+		}
+	}
+	bundle := map[string]any{"version": 1, "policy_sha256": fmt.Sprintf("%x", sha256.Sum256(policy)), "cases": []map[string]any{signedCase}}
 	if capacity != nil {
 		files := map[string]any{
 			"asset_workload": artifact("asset-workload.json", capacity.AssetWorkload), "asset_report": artifact("asset-report.json", capacity.AssetReport),
@@ -182,7 +215,7 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 func assertPriorityReleaseRollout(t *testing.T, db *sql.DB, server *httptest.Server, set func(string, ...string),
 	provider string, op operations.Operation, from, until time.Time) {
 	t.Helper()
-	args, evidence := operationReleaseFixture(t, server.URL, provider, op, from, until, nil, true)
+	args, evidence := operationReleaseFixture(t, server.URL, provider, op, from, until, operationReleaseFixtureOptions{RequireRollout: true})
 	check := func(issue string, enabled int) {
 		t.Helper()
 		var output bytes.Buffer

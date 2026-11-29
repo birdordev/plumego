@@ -48,7 +48,7 @@ export function RecoveryRequestForm({ target, host, vm, stamp, signal, cancel, o
       </select></label>
       <label>{translate('ui.first_evidence_sha_256')}<input name="evidence" required maxLength={64} pattern="[a-f0-9]{64}" /></label>
       {observation === 'absent' && <label>{translate('ui.second_independent_evidence_sha_256')}<input name="second" required maxLength={64} pattern="[a-f0-9]{64}" /></label>}
-      <label><input name="verified" type="checkbox" value="yes" required />{(' ' + translate('ui.i_ve_checked_the_host_s_isolation_the_location_of_the_collection'))}</label>
+      <label><input name="verified" type="checkbox" value="yes" required />{translate('ui.i_ve_checked_the_host_s_isolation_the_location_of_the_collection')}</label>
       <div className="row-actions">
         <button className="primary" type="submit">{translate('ui.submission_of_virtual_machine_restoration_request')}</button>
         <button type="button" onClick={cancel}>{translate('ui.cancel')}</button>

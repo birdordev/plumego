@@ -22,21 +22,22 @@ import (
 const maximumReleaseCases = 64
 
 type operationReleasePolicy struct {
-	From                   time.Time              `json:"from"`
-	Until                  time.Time              `json:"until"`
-	Revision               string                 `json:"revision"`
-	Environment            string                 `json:"environment"`
-	APIBase                string                 `json:"api_base"`
-	Tenant                 string                 `json:"tenant"`
-	Project                string                 `json:"project"`
-	ReviewerPublicKey      string                 `json:"reviewer_public_key"`
-	Cases                  []operationReleaseCase `json:"cases"`
-	Capacity               *releaseCapacityPolicy `json:"capacity,omitempty"`
-	Recovery               []releaseRecoveryCase  `json:"recovery,omitempty"`
-	Version                int                    `json:"version"`
-	RequireAPIRevision     bool                   `json:"require_api_revision,omitempty"`
-	RequireWorkerRevision  bool                   `json:"require_worker_revision,omitempty"`
-	RequireRolloutCoverage bool                   `json:"require_rollout_coverage,omitempty"`
+	From                     time.Time              `json:"from"`
+	Until                    time.Time              `json:"until"`
+	Revision                 string                 `json:"revision"`
+	Environment              string                 `json:"environment"`
+	APIBase                  string                 `json:"api_base"`
+	Tenant                   string                 `json:"tenant"`
+	Project                  string                 `json:"project"`
+	ReviewerPublicKey        string                 `json:"reviewer_public_key"`
+	Cases                    []operationReleaseCase `json:"cases"`
+	Capacity                 *releaseCapacityPolicy `json:"capacity,omitempty"`
+	Recovery                 []releaseRecoveryCase  `json:"recovery,omitempty"`
+	Version                  int                    `json:"version"`
+	RequireAPIRevision       bool                   `json:"require_api_revision,omitempty"`
+	RequireWorkerRevision    bool                   `json:"require_worker_revision,omitempty"`
+	RequireRolloutCoverage   bool                   `json:"require_rollout_coverage,omitempty"`
+	RequireWorkloadIsolation bool                   `json:"require_workload_isolation,omitempty"`
 }
 
 type operationReleaseCase struct {
@@ -66,15 +67,16 @@ type signedOperationEvidence struct {
 }
 
 type operationEvidenceRecord struct {
-	Name               string                 `json:"name"`
-	Operation          string                 `json:"operation_id"`
-	AssetID            string                 `json:"asset_id,omitempty"`
-	ProviderRequestID  string                 `json:"provider_request_id,omitempty"`
-	ProviderAPIVersion string                 `json:"provider_api_version"`
-	LoadProfile        releaseArtifact        `json:"load_profile"`
-	RawResult          releaseArtifact        `json:"raw_result"`
-	Rollback           releaseArtifact        `json:"rollback"`
-	Failures           releaseFailureCounters `json:"failures"`
+	Name               string                           `json:"name"`
+	Operation          string                           `json:"operation_id"`
+	AssetID            string                           `json:"asset_id,omitempty"`
+	ProviderRequestID  string                           `json:"provider_request_id,omitempty"`
+	ProviderAPIVersion string                           `json:"provider_api_version"`
+	LoadProfile        releaseArtifact                  `json:"load_profile"`
+	RawResult          releaseArtifact                  `json:"raw_result"`
+	Rollback           releaseArtifact                  `json:"rollback"`
+	WorkloadIsolation  *releaseWorkloadIsolationArchive `json:"workload_isolation,omitempty"`
+	Failures           releaseFailureCounters           `json:"failures"`
 }
 
 type releaseFailureCounters struct {
@@ -106,7 +108,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	if !decodeUniqueObject(data, &policy, true) || policy.Version != 1 || policy.Tenant != tenant || policy.Project != project ||
 		!releaseIdentifier(policy.Environment) || !models.ValidBuildRevision(policy.Revision) ||
 		len(policy.Cases) == 0 || len(policy.Cases) > maximumReleaseCases ||
-		((policy.RequireWorkerRevision || policy.RequireRolloutCoverage) && !policy.RequireAPIRevision) {
+		((policy.RequireWorkerRevision || policy.RequireRolloutCoverage || policy.RequireWorkloadIsolation) && !policy.RequireAPIRevision) {
 		return policy, nil, invalid
 	}
 	origin, err := projecthttp.BaseURL(policy.APIBase)
@@ -121,6 +123,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		version, cluster, workloadKind string
 	}
 	scopes := make(map[versionedScope]bool)
+	var isolatedWorkload bool
 	for _, c := range policy.Cases {
 		filter := operations.LatencyFilter{From: policy.From, Until: policy.Until,
 			BacklogFilter: operations.BacklogFilter{Account: c.Account, Region: c.Region}, Action: c.Action}
@@ -129,15 +132,19 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			(c.ProviderAPIVersion != "" && !releaseIdentifier(c.ProviderAPIVersion)) ||
 			(c.ExpectedStatus != "succeeded" && c.ExpectedStatus != "failed" && c.ExpectedStatus != "needs_review") ||
 			(c.ExpectNoDispatch && (!policy.RequireWorkerRevision || c.ExpectedStatus != "failed")) ||
-			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(c) {
+			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(policy, c) {
 			return policy, nil, invalid
 		}
 		names[c.Name] = true
 		scope := versionedScope{scope: c.scope(), version: c.ProviderAPIVersion}
 		if c.WorkloadScale != nil {
 			scope.cluster, scope.workloadKind = c.WorkloadScale.ClusterID, c.WorkloadScale.Kind
+			isolatedWorkload = isolatedWorkload || c.WorkloadScale.IsolationManifestSHA256 != ""
 		}
 		scopes[scope] = scopes[scope] || c.ExpectedStatus == "succeeded"
+	}
+	if policy.RequireWorkloadIsolation && !isolatedWorkload {
+		return policy, nil, invalid
 	}
 	for _, positiveCase := range scopes {
 		if !positiveCase {
@@ -183,6 +190,9 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 		if c.WorkloadScale != nil && entry.AssetID != c.WorkloadScale.ClusterID {
 			return nil, bundle, errors.New("operation release evidence does not match the approved workload cluster")
 		}
+		if !releaseWorkloadIsolationArchiveMatches(c, entry.WorkloadIsolation) {
+			return nil, bundle, errors.New("operation release evidence does not match the approved workload watch isolation manifest")
+		}
 		if entry.ProviderRequestID != "" {
 			receipt := [4]string{c.Provider, c.Account, c.Region, entry.ProviderRequestID}
 			if seenReceipts[receipt] {
@@ -201,7 +211,8 @@ func (r operationEvidenceRecord) valid() bool {
 	if !releaseIdentifier(r.Name) || !releaseIdentifier(r.Operation) || !releaseIdentifier(r.ProviderAPIVersion) ||
 		!validReleaseReceipt(r.AssetID) || !validReleaseReceipt(r.ProviderRequestID) ||
 		!r.LoadProfile.valid() || !r.RawResult.valid() || !r.Rollback.valid() || r.LoadProfile.Path == r.RawResult.Path ||
-		r.LoadProfile.Path == r.Rollback.Path || r.RawResult.Path == r.Rollback.Path {
+		r.LoadProfile.Path == r.Rollback.Path || r.RawResult.Path == r.Rollback.Path ||
+		(r.WorkloadIsolation != nil && !r.WorkloadIsolation.valid()) {
 		return false
 	}
 	for _, counter := range r.Failures.counters() {

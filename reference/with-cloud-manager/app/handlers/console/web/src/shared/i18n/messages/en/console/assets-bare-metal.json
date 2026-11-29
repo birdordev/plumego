@@ -1,8 +1,5 @@
 {
-  "ui.account_power_access_and_independent_clearance_required": ":: Account power access and independent clearance required",
   "ui.after_acceptance_power_and_pxe_changes_are_locked_while_the_reque": "After acceptance, power and PXE changes are locked while the request awaits independent approval and site cleanup.",
-  "ui.an_elegant_shutdown": "An elegant shutdown.",
-  "ui.application_for_nudity_metal": "Application for nudity metal",
   "ui.approval_decision": "Approval decision",
   "ui.authenticated": "Authenticated",
   "ui.bare_metal_transferred": "Transferred to project {{0}}. New ownership revision: {{1}}.",
@@ -18,7 +15,6 @@
   "ui.fencing_evidence_sha_256": "Fencing evidence SHA-256",
   "ui.loading_recycling_records": "Loading recycling records...",
   "ui.naked_metal_recovery_and_attribution": "Naked metal recovery and attribution",
-  "ui.need_for_shutdown_and_independent_clearance_this_application_only": ":: Need for shutdown and independent clearance. This application only changes the startup configuration.",
   "ui.please_complete_a_valid_summary_of_sha_256_for_both_certificates": "Please complete a valid summary of SHA-256 for both certificates.",
   "ui.please_fill_in_the_id_of_the_active_clearing_service": "Please fill in the ID of the active clearing service.",
   "ui.please_first_disable_the_authorization_of_the_old_service_and_obt": "Please first disable the authorization of the old service and obtain site isolation and media clean-up certificates.",
@@ -43,7 +39,13 @@
   "ui.the_transfer_will_consume_this_clearance_certificate": "The transfer will consume this clearance certificate.",
   "ui.there_are_no_other_projects_that_can_be_managed_by_the_current_id": "There are no other projects that can be managed by the current identity.",
   "ui.there_is_no_ongoing_recovery": "There is no ongoing recovery.",
-  "ui.turn_it_on": "Turn it on.",
   "ui.wait_for_station_to_collect": "Wait for station to collect",
-  "ui.waiting_for_site_returns": "Waiting for site returns"
+  "ui.waiting_for_site_returns": "Waiting for site returns",
+  "ui.bare_metal_power_on_request": "Request bare-metal power-on",
+  "ui.bare_metal_shutdown_request": "Request graceful bare-metal shutdown",
+  "ui.bare_metal_submit_power_on": "Submit power-on request",
+  "ui.bare_metal_submit_shutdown": "Submit shutdown request",
+  "ui.bare_metal_power_approval_hint": "Ownership revision {{0}}. The account must have power operations enabled, and the action requires independent approval.",
+  "ui.bare_metal_pxe_approval_hint": "Ownership revision {{0}}. The host must be shut down and the action requires independent approval. This request only sets the next boot to PXE.",
+  "ui.bare_metal_pxe_stage": "One-time PXE operation: {{0}}"
 }

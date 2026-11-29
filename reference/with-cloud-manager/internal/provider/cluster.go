@@ -21,6 +21,11 @@ type ClusterDetails struct {
 
 var clusterType = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,79}$`)
 
+// ValidClusterVersion checks a nonempty version reported by a managed Kubernetes provider.
+func ValidClusterVersion(version string) bool {
+	return engineVersion.MatchString(version)
+}
+
 func (o Object) ValidCluster() bool {
 	cluster := o.Cluster
 	if cluster == nil || !o.validRegionalTopology() || o.Tags != nil || o.Snapshot != nil ||
@@ -33,7 +38,7 @@ func (o Object) ValidCluster() bool {
 		return false
 	}
 	return clusterType.MatchString(cluster.Type) &&
-		(cluster.Version == "" || engineVersion.MatchString(cluster.Version)) &&
+		(cluster.Version == "" || ValidClusterVersion(cluster.Version)) &&
 		(cluster.NodeCount == nil || (*cluster.NodeCount >= 0 && *cluster.NodeCount <= 1_000_000))
 }
 

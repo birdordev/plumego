@@ -26,7 +26,6 @@
   "ui.i_ve_checked_the_host_s_isolation_the_location_of_the_collection": "我已核對宿主機隔離、採集的域狀態及證據",
   "ui.in_situ_observations": "現場觀測",
   "ui.isolation_virtual_machine_restored": "隔離虛擬機器恢復",
-  "ui.item_4d243d3d": "項。",
   "ui.loading_block": "正在載入阻塞項…",
   "ui.loading_fencing_records": "正在讀取隔離記錄…",
   "ui.loading_fencing_workspace": "正在載入隔離工作臺…",
@@ -59,8 +58,6 @@
   "ui.restore_new_placements_the_new_agent_will_not_be_eligible_for_pla": "恢復接收新放置。新代理提交有效容量報告後才具備放置資格。",
   "ui.restore_rejected": "恢復已拒絕",
   "ui.resume_approved": "恢復已批准",
-  "ui.resumption_pending": "恢復待審",
-  "ui.retention_rolls_sent_to_clean_up_task": "已派發的保留卷清理任務",
   "ui.select_field_observations": "選擇現場觀測",
   "ui.stop_new_placement": "停止新放置",
   "ui.submission_of_virtual_machine_restoration_request": "提交虛擬機器恢復申請",
@@ -80,5 +77,8 @@
   "ui.verify_the_host_identity_on_site_and_confirm_that_the_source_host": "請先在現場核對宿主機身份，以及原宿主機及其網路已透過帶外手段隔離。確認可能啟用已登記的疏散預案。",
   "ui.verify_the_on_site_evidence_and_enter_a_64_character_lowercase_sh": "請核對現場證據並填寫 64 位小寫 SHA-256 摘要。",
   "ui.view_blocked_retention_roll_cleanup": "檢視阻塞的保留卷清理",
-  "ui.view_real_time_migration_returns": "檢視實時遷移回執"
+  "ui.view_real_time_migration_returns": "檢視實時遷移回執",
+  "ui.fence_dispatched_volume_cleanup_count": "已派送的保留磁碟區清理工作數：{{0}}",
+  "ui.fence_pending_recovery_reference": "待復原單：{{0}}",
+  "ui.fence_evacuation_reference": "疏散計畫 ID：{{0}}"
 }

@@ -31,5 +31,6 @@
   "ui.terminator": "终止人",
   "ui.verify_fencing_and_stop": "核对隔离并终止",
   "ui.when_rejected_the_application_will_be_closed_and_the_targeted_res": "拒绝后将关闭申请并释放已预留的目标计算资源。",
-  "ui.you_can_stop_the_migration_only_after_both_hosts_confirm_their_ne": "两端都确认进入新的隔离代次后才能终止迁移。"
+  "ui.you_can_stop_the_migration_only_after_both_hosts_confirm_their_ne": "两端都确认进入新的隔离代次后才能终止迁移。",
+  "ui.migration_virtual_machine_reference": "虚拟机 {{0}}"
 }

@@ -5,8 +5,6 @@
   "ui.confirm_the_data_overwhelming_the_original_cloud_disk": "確認覆蓋原雲盤上的資料",
   "ui.create_snapshot": "建立快照",
   "ui.independent_approval_is_required_attached_volumes_support_crash_c": "申請需獨立審批。掛載中的卷支援崩潰一致性快照，應用可在提交前自行完成寫入同步。",
-  "ui.original_volume": "· 原卷",
-  "ui.quickshots": "· 快照",
   "ui.request_for_deletion": "申請刪除",
   "ui.request_to_delete_the_cloud_screenshot": "申請刪除雲盤快照",
   "ui.request_to_roll_back_the_clouds": "申請回滾原雲盤",
@@ -15,10 +13,11 @@
   "ui.rollback_overwrites_all_writes_to_the_original_disk_since_the_sna": "回滾會覆蓋原雲盤上快照之後的全部寫入。原卷鬚為未掛載的資料盤，提交後需獨立審批。",
   "ui.select_the_disc_type": "請選擇盤型",
   "ui.source_snapshot_encrypted": "源快照已加密",
-  "ui.source_volume": "源卷",
-  "ui.sources": "· 源卷",
   "ui.submission_of_a_snapshot_application": "提交快照申請",
   "ui.submission_of_roll_back_requests": "提交回滾申請",
   "ui.target_available_area": "目標可用區",
-  "ui.target_disk_type": "目標盤型"
+  "ui.target_disk_type": "目標盤型",
+  "ui.snapshot_source_volume": "來源雲端磁碟 {{0}}",
+  "ui.snapshot_source_reference": "來源雲端磁碟 {{0}} · 歸屬版本 {{1}} · {{2}}",
+  "ui.snapshot_recovery_reference": "{{0}} / {{1}} · 快照 {{2}} · 來源雲端磁碟 {{3}} · 歸屬版本 {{4}}"
 }

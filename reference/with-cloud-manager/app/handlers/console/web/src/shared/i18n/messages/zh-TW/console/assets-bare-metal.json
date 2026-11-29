@@ -1,8 +1,5 @@
 {
-  "ui.account_power_access_and_independent_clearance_required": "· 需啟用賬號電源許可權及獨立審批",
   "ui.after_acceptance_power_and_pxe_changes_are_locked_while_the_reque": "受理後將鎖定裝置的電源和 PXE 變更，等待獨立審批和站點清理。",
-  "ui.an_elegant_shutdown": "優雅關機",
-  "ui.application_for_nudity_metal": "申請裸金屬",
   "ui.approval_decision": "審批決定",
   "ui.authenticated": "已驗證",
   "ui.bare_metal_transferred": "已轉移至專案 {{0}}，新的歸屬版本為 {{1}}。",
@@ -18,7 +15,6 @@
   "ui.fencing_evidence_sha_256": "隔離證明 SHA-256",
   "ui.loading_recycling_records": "正在載入回收記錄…",
   "ui.naked_metal_recovery_and_attribution": "裸金屬回收與歸屬",
-  "ui.need_for_shutdown_and_independent_clearance_this_application_only": "· 需關機及獨立審批。本申請僅修改啟動配置。",
   "ui.please_complete_a_valid_summary_of_sha_256_for_both_certificates": "請為兩份證明填寫有效的 SHA-256 摘要。",
   "ui.please_fill_in_the_id_of_the_active_clearing_service": "請填寫有效的清理服務主體 ID。",
   "ui.please_first_disable_the_authorization_of_the_old_service_and_obt": "請先使舊服務的授權失效，並取得站點隔離和介質清理證明。",
@@ -43,7 +39,13 @@
   "ui.the_transfer_will_consume_this_clearance_certificate": "轉移會消費本次清理憑證。",
   "ui.there_are_no_other_projects_that_can_be_managed_by_the_current_id": "當前身份沒有可管理的其他專案。",
   "ui.there_is_no_ongoing_recovery": "當前沒有進行中的回收。",
-  "ui.turn_it_on": "開機",
   "ui.wait_for_station_to_collect": "等待站點領取",
-  "ui.waiting_for_site_returns": "等待站點回報"
+  "ui.waiting_for_site_returns": "等待站點回報",
+  "ui.bare_metal_power_on_request": "申請啟動裸機主機",
+  "ui.bare_metal_shutdown_request": "申請裸機主機正常關機",
+  "ui.bare_metal_submit_power_on": "送出啟動申請",
+  "ui.bare_metal_submit_shutdown": "送出關機申請",
+  "ui.bare_metal_power_approval_hint": "歸屬版本 {{0}}。須啟用帳號電源操作權限並取得獨立審核。",
+  "ui.bare_metal_pxe_approval_hint": "歸屬版本 {{0}}。主機必須關機且操作須經獨立審核。此申請僅設定一次性 PXE 開機。",
+  "ui.bare_metal_pxe_stage": "一次性 PXE 操作：{{0}}"
 }

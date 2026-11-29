@@ -1,9 +1,7 @@
 {
-  "ui.cache_time": "· 快取時間",
   "ui.check_the_full_record_name_address_type_and_ttl": "請核對完整記錄名稱、地址型別和 TTL。",
   "ui.check_the_ip_address_and_ttl_of_the_record_type": "請核對記錄型別對應的 IP 地址和 TTL。",
   "ui.could_not_initialise_bonobo": "申請啟用解析",
-  "ui.disabled_cache_time": "· 已停用 · 快取時間",
   "ui.dns_hidden_value_count": "已隱藏 {{0}} 個值",
   "ui.dns_snapshot_summary": "{{0}} · DNS 記錄 {{1}} 筆 · 採集於 {{2}}",
   "ui.full_name": "完整名稱",
@@ -12,7 +10,6 @@
   "ui.no_dns_snapshot_available_for_the_time_being": "暫時沒有可用的 DNS 快照。",
   "ui.public_network_dns_parsing_records": "公網 DNS 解析記錄",
   "ui.reading_dns_snapshot": "正在讀取 DNS 快照…",
-  "ui.record_id": "記錄 ID",
   "ui.request_for_deletion_resolution": "申請刪除解析",
   "ui.request_to_add_a_public_network_resolution_record": "申請新增公網解析記錄",
   "ui.request_to_add_a_record": "申請新增記錄",
@@ -22,7 +19,6 @@
   "ui.request_to_disable_public_network_resolution": "申請停用公網解析",
   "ui.request_to_disable_resolution": "申請停用解析",
   "ui.request_to_enable_public_network_resolution": "申請啟用公網解析",
-  "ui.seconds_independent_approval_required": "秒 · 需獨立審批",
   "ui.submission_of_request_for_correction": "提交解析修改申請",
   "ui.submit_a_creation_application": "提交建立申請",
   "ui.target_ip_address": "目標 IP 地址",
@@ -34,5 +30,10 @@
   "ui.this_record_is_deleted_after_independent_approval_recreate_the_re": "獨立審批透過後刪除此記錄。刪除後如需恢復，應重新建立記錄。",
   "ui.ttl_seconds": "TTL（秒）",
   "ui.view_parsing_records": "檢視解析記錄",
-  "ui.dns_address_with_ttl": "目前位址 {{0}} · TTL {{1}} 秒"
+  "ui.dns_address_with_ttl": "目前位址 {{0}} · TTL {{1}} 秒",
+  "ui.dns_record_create_approval_hint": "{{0}} · {{1}}。建立記錄需要獨立審核。",
+  "ui.dns_record_update_approval_hint": "{{0}} · {{1}}。修改記錄需要獨立審核。",
+  "ui.dns_record_status_approval_hint": "目前狀態：{{0}}。快取時間：{{1}}。此操作需要獨立審核。",
+  "ui.dns_record_delete_cache_hint": "記錄 ID：{{0}}。停用後快取時間：{{1}}。",
+  "ui.dns_ttl_value": "TTL {{0}}"
 }

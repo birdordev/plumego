@@ -45,7 +45,7 @@ function BackupPage({ target, name, signal, offset, move, restart }: Props &
   return <>
     <DetailFields fields={[
       [translate('ui.instances_of_databases'), name], [translate('ui.observation_time'), timestamp(page.observed_at)],
-      [translate('ui.query_range'), timestamp(page.window_start) + (' ' + translate('ui.to') + ' ') + timestamp(page.window_end)],
+      [translate('ui.query_range'), translate('ui.database_backup_query_window', timestamp(page.window_start), timestamp(page.window_end))],
       [translate('ui.number_of_backups'), page.total],
     ]} />
     {page.backups.length ? <ConsoleTable columns={[translate('ui.backup_id'), translate('ui.type'), translate('ui.modalities'), translate('ui.status'), translate('ui.start_time'), translate('ui.end_time_f5027644'), translate('ui.size')]}

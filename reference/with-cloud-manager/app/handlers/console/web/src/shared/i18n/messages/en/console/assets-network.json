@@ -6,5 +6,6 @@
   "ui.request_to_delete_subnet": "Request to delete subnet",
   "ui.request_to_delete_vpc": "Request to delete VPC",
   "ui.request_to_revoke_the_security_unit_rules": "Request to revoke the security unit rules.",
-  "ui.submission_of_an_application_for_setting_aside": "Submission of an application for setting aside"
+  "ui.submission_of_an_application_for_setting_aside": "Submission of an application for setting aside",
+  "ui.network_ownership_revision": "Ownership revision {{0}}"
 }

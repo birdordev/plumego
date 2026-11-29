@@ -43,9 +43,11 @@
   "ui.select_the_vendor_specifications_that_you_can_apply_for": "請選擇可申請的廠商規格。",
   "ui.submission_of_a_request_for_decommissioning": "提交退役申請",
   "ui.submission_of_request_for_change_of_specifications": "提交規格變更申請",
-  "ui.the_application_is_subject_to_independent_approval": "，申請需獨立審批。",
   "ui.the_controller_is_still_searching_for_manufacturer_specifications": "控制器仍在查詢廠商規格。",
-  "ui.the_instance_and_its_system_disk_will_be_permanently_released_bac": "例項及其系統盤將永久釋放。請先備份所需資料及快照。待核對的盤點磁碟為",
   "ui.the_specifications_of_the_manufacturer_have_expired_and_should_be": "廠商規格已過期，請重新查詢。",
-  "ui.we_agreed_to_start_the_case_after_the_change_of_the_cloud_was_com": "同意騰訊雲變更完成後啟動例項"
+  "ui.we_agreed_to_start_the_case_after_the_change_of_the_cloud_was_com": "同意騰訊雲變更完成後啟動例項",
+  "ui.instance_lookup_with_revision": "{{0}} · 歸屬版本 {{1}}",
+  "ui.instance_resize_approval_hint": "目前規格：{{0}}。此操作需要獨立審核。",
+  "ui.instance_retirement_request_title": "申請停用 {{0}} 執行個體",
+  "ui.instance_retirement_approval_hint": "執行個體及其系統磁碟將永久釋放。請先備份所需資料及快照。待核對的盤點磁碟：{{0}}。此申請需要獨立審核。"
 }

@@ -22,7 +22,7 @@ export function canDeleteImage(asset: Asset) {
 export function showImageCreation(asset: Asset) {
   const target = projectURL() + '/images'
   openDetail(translate('ui.production_of_system_disk_images'), (stamp) => <>
-    <p>{asset.account} / {asset.region} · {asset.id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
+    <p>{translate('ui.asset_reference_with_revision', asset.account, asset.region, asset.id, asset.ownership_revision)}</p>
     <p className="hint">{translate('ui.keep_the_source_instance_shut_down_independent_approval_is_requir')}</p>
     <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_image_production_applications')}
       payload={(data) => ({ account: asset.account, region: asset.region, instance_id: asset.id, name: formText(data, 'name').trim() })}>
@@ -35,7 +35,7 @@ export function showImageCopy(asset: Asset) {
   const target = projectURL() + '/images/copy'
   const needsTargetAccount = asset.provider === 'huawei-ecs'
   openDetail(translate('ui.application_for_cross_geographical_reproduction_images'), (stamp) => <>
-    <p>{asset.account} / {asset.region} · {asset.id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
+    <p>{translate('ui.asset_reference_with_revision', asset.account, asset.region, asset.id, asset.ownership_revision)}</p>
     <p className="hint">{translate('ui.both_the_target_account_and_the_source_image_must_be_part_of_the')}</p>
     <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_application_for_image_reproduction')}
       payload={(data) => {
@@ -54,7 +54,7 @@ export function showImageCopy(asset: Asset) {
 export function showImageDeletion(asset: Asset) {
   const target = projectURL() + '/images/delete'
   openDetail(translate('ui.request_to_delete_your_own_image'), (stamp) => <>
-    <p>{asset.name || asset.id}</p><p>{asset.account} / {asset.region} · {asset.id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
+    <p>{asset.name || asset.id}</p><p>{translate('ui.asset_reference_with_revision', asset.account, asset.region, asset.id, asset.ownership_revision)}</p>
     <p className="hint">{translate('ui.after_deletion_this_image_cannot_be_used_to_create_instances_inde')}</p>
     <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submit_image_removal_application')}
       payload={() => ({ account: asset.account, region: asset.region, asset_id: asset.id })} />

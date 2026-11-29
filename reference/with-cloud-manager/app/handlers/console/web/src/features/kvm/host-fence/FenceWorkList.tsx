@@ -1,3 +1,4 @@
+import { formatNumber } from '../../../shared/display/number'
 import { translate } from '../../../shared/i18n/runtime'
 import { useCallback, useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
@@ -54,7 +55,7 @@ function WorkPageTable({ page, host, after, next, previous, openVM, openMigratio
   if (!sameFenceSnapshot(host, page)) return <p role="alert">{translate('ui.the_host_version_or_subrogation_has_changed_please_update_the_iso')}</p>
   const nextCursor = page.next
   return <>
-    {page.dispatched_volume_cleanups > 0 && <p>{(translate('ui.retention_rolls_sent_to_clean_up_task') + ' ')}{page.dispatched_volume_cleanups}{(' ' + translate('ui.item_4d243d3d'))}</p>}
+    {page.dispatched_volume_cleanups > 0 && <p>{translate('ui.fence_dispatched_volume_cleanup_count', formatNumber(page.dispatched_volume_cleanups))}</p>}
     {page.items.length === 0 ? <p>{translate('ui.there_is_no_virtual_blockage_on_this_page')}</p> : <ConsoleTable
       columns={[translate('ui.virtual_machine'), translate('ui.status'), translate('ui.task_version'), translate('ui.observation_and_disposal')]}
       rows={page.items.map((item) => {
@@ -63,11 +64,11 @@ function WorkPageTable({ page, host, after, next, previous, openVM, openMigratio
           <button type="button" onClick={() => openVM(id)}>{id}</button>, itemStatus(item), item.vm_revision,
           <div>
             {item.observation && <span className="minor">{item.observation}</span>}
-            {item.pending_recovery_id && <span className="minor">{(translate('ui.resumption_pending') + ' ')}{item.pending_recovery_id}</span>}
+            {item.pending_recovery_id && <span className="minor">{translate('ui.fence_pending_recovery_reference', item.pending_recovery_id)}</span>}
             {(item.pending_recovery_id || observationsFor(item.state).length > 0) &&
               <button type="button" onClick={() => openRecovery(item)}>{translate('ui.check_for_restoration_and_live_evidence')}</button>}
             {migration && <button type="button" onClick={() => openMigration(id, migration)}>{translate('ui.view_real_time_migration_returns')}</button>}
-            {evacuation && <span className="minor">{(translate('ui.evacuate_id') + ' ')}{evacuation}</span>}
+            {evacuation && <span className="minor">{translate('ui.fence_evacuation_reference', evacuation)}</span>}
             {evacuation && onCleanup && <button type="button" onClick={() => onCleanup(id, evacuation)}>{translate('ui.register_source_clean_up_evidence')}</button>}
           </div>,
         ] }

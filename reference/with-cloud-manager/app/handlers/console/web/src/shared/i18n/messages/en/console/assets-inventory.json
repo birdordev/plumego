@@ -21,5 +21,7 @@
   "ui.subnets_owned_by": "Subnets owned by",
   "ui.use_disk": "Use disk",
   "ui.use_image": "Use image",
-  "ui.use_security_group": "Use Security Group"
+  "ui.use_security_group": "Use Security Group",
+  "ui.inventory_value_change": "{{0}} → {{1}}",
+  "ui.inventory_asset_reference": "{{0}} / {{1}} · {{2}}"
 }

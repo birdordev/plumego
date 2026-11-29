@@ -1,3 +1,4 @@
+import { formatNumber } from '../../../../shared/display/number'
 import { translate } from '../../../../shared/i18n/runtime'
 import type { DetailField } from '../../../../shared/components/DetailFields'
 import type { OperationDetail } from '../schema'
@@ -11,7 +12,7 @@ export function databaseRecoveryFields(operation: OperationDetail): DetailField[
     [translate('ui.target_vpc'), intent.vpc_id], [translate('ui.target_subnet'), intent.subnet_id],
     ...(intent.security_group_id ? [[translate('ui.target_security_team'), intent.security_group_id] as DetailField] : []),
     [translate('ui.target_areas_available_and_specifications'), intent.zone + ' / ' + intent.flavor],
-    ...(intent.cpu && intent.memory_mib ? [[translate('ui.target_cpu_and_memory'), intent.cpu + (' ' + translate('ui.nuclear') + ' ') + intent.memory_mib + ' MiB'] as DetailField] : []),
+    ...(intent.cpu && intent.memory_mib ? [[translate('ui.target_cpu_and_memory'), translate('ui.database_compute_capacity', formatNumber(intent.cpu), formatNumber(intent.memory_mib))] as DetailField] : []),
     [translate('ui.destination_storage'), intent.storage_type + ' / ' + intent.storage_gib + ' GiB'],
   ]
 }

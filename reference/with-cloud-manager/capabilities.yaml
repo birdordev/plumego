@@ -59,6 +59,7 @@ platform:
   operation-release-evidence: signed-case-and-artifact-bindings-with-live-provider-scope-and-terminal-ledger-verification
   operation-release-api-revision: opt-in-clean-git-build-revision-verification-on-every-live-ledger-read
   operation-release-worker-revision: lease-fenced-first-dispatch-and-aws-launch-replay-build-provenance
+  operation-release-workload-isolation: approved-manifest-with-build-bound-controller-rounds-and-fresh-provider-cluster-version-evidence
   operation-release-recovery: signed-failover-and-pitr-timelines-with-live-operation-and-approved-terminal-effect-verification
   operation-release-rollout-coverage: project-readable-active-allowlist-and-verified-dispatch-with-current-policy-and-credential-revisions
   image-copy-rollout-pairs: direction-and-peer-bound-admission-approval-and-dispatch-with-signed-release-coverage
@@ -84,7 +85,7 @@ platform:
   inventory-dispatch-observation: opt-in-post-commit-structured-claims-with-database-due-and-claim-times
   inventory-dispatch-stats: offline-claim-evidence-with-replica-deduplication-and-per-tenant-provider-wait-thresholds
   kubernetes-workload-dispatch-observation: committed-claim-and-successful-round-evidence-in-one-window-by-schedule
-  kubernetes-workload-isolation-verification: approved-watch-plans-with-same-account-fault-window-and-verified-recovery
+  kubernetes-workload-isolation-verification: approved-watch-plans-with-same-account-fault-window-and-deadline-bound-identity-evidence
   inventory-freshness: project-visible-enabled-schedule-coverage-with-credential-bound-completions
   inventory-repeat-completion: approved-scope-fingerprint-and-two-committed-full-scans-under-current-credentials
   project-asset-capacity-probe: fixed-arrival-project-query-contract-with-workload-digest-and-per-case-p95
@@ -92,6 +93,7 @@ platform:
   project-operation-admission-probe: bounded-project-scoped-submissions-with-receipt-deduplication-and-independent-http-round-trip-evidence
   signed-mixed-capacity-release: approved-workload-and-report-bindings-with-live-operation-id-set-and-worker-revision-reconciliation
   signed-inventory-dispatch-capacity: approved-cohort-minimum-claims-and-wait-p95-recomputed-from-signed-controller-log-bindings
+  signed-inventory-dispatch-scope-coverage: optional-exact-approved-project-account-region-and-kind-with-missing-scope-evidence
   project-asset-discovery-clients: scoped-list-history-topology-and-csv-with-shared-console-filters
   priority-cloud-volume-release: revision-and-dependency-preview-with-independent-approval-and-double-absence
   priority-cloud-volume-creation: scoped-zone-approval-single-pay-as-you-go-disk-with-token-marker-and-atomic-registration

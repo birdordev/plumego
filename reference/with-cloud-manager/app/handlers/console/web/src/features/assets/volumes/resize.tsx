@@ -1,3 +1,4 @@
+import { formatNumber } from '../../../shared/display/number'
 import { translate } from '../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { formText } from '../../../shared/detail/form-values'
@@ -13,8 +14,8 @@ export function showVolumeResize(asset: Asset, current: number) {
   const capacity = z.string().regex(/^[0-9]+$/).transform(Number)
     .pipe(z.number().int().min(current + 1).max(maxVolumeResizeGiB))
   openDetail(translate('ui.i_m_applying_for_an_expansion_of_the_cloud'), (stamp) => <>
-    <p>{asset.account} / {asset.region} · {asset.id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
-    <p>{(translate('ui.current_capacity') + ' ')}{current}{(' ' + translate('ui.gib_independent_approval_required'))}</p>
+    <p>{translate('ui.asset_reference_with_revision', asset.account, asset.region, asset.id, asset.ownership_revision)}</p>
+    <p>{translate('ui.volume_resize_approval_hint', formatNumber(current))}</p>
     <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_requests_for_extensions')}
       payload={(data) => {
         const result = capacity.safeParse(formText(data, 'target_gib'))

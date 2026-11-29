@@ -46,16 +46,37 @@ function isInlineJsxCopy(node) {
     letter.test(node.text) && jsxTextField(node) !== undefined
 }
 
-function isComposedTextAttribute(node) {
+function isTranslatedValue(node) {
+  if (isTranslationCall(node)) return true
+  if (ts.isParenthesizedExpression(node)) return isTranslatedValue(node.expression)
+  if (ts.isConditionalExpression(node)) return isTranslatedValue(node.whenTrue) || isTranslatedValue(node.whenFalse)
+  if (ts.isBinaryExpression(node)) {
+    const operator = node.operatorToken.kind
+    if (operator === ts.SyntaxKind.AmpersandAmpersandToken) return isTranslatedValue(node.right)
+    if (operator === ts.SyntaxKind.BarBarToken || operator === ts.SyntaxKind.QuestionQuestionToken) {
+      return isTranslatedValue(node.left) || isTranslatedValue(node.right)
+    }
+  }
+  return false
+}
+
+function isComposedTranslation(node) {
   const operands = ts.isTemplateExpression(node) ? node.templateSpans.map(({ expression }) => expression) :
     ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken ? [node.left, node.right] : []
-  const hasTranslation = operands.some((operand) => {
-    while (ts.isParenthesizedExpression(operand)) operand = operand.expression
-    return isTranslationCall(operand)
-  })
-  if (!hasTranslation) return false
-  const field = jsxTextField(node)
-  return field !== undefined && field !== 'children'
+  return operands.some(isTranslatedValue)
+}
+
+function containsMarkup(node) {
+  return ts.isJsxElement(node) || ts.isJsxFragment(node) || ts.isJsxSelfClosingElement(node) ||
+    ts.forEachChild(node, (child) => containsMarkup(child) || undefined)
+}
+
+function isComposedJSXMessage(node) {
+  if (!ts.isJsxElement(node) && !ts.isJsxFragment(node)) return false
+  if (!node.children.every((child) => ts.isJsxText(child) || ts.isJsxExpression(child))) return false
+  const values = node.children.flatMap((child) => ts.isJsxExpression(child) && child.expression && !containsMarkup(child.expression)
+    ? [child.expression] : [])
+  return values.length > 1 && values.some(isTranslatedValue)
 }
 
 export function consoleMessages(source, file) {
@@ -81,7 +102,9 @@ export function consoleMessages(source, file) {
       (han.test(node.text) || cjkPunctuation.test(node.text)) && !isNamedLiteral(node))) {
       report(node, 'UI text must go into a language resource file')
     }
-    if (isComposedTextAttribute(node)) report(node, 'use a translation key with placeholders for composed text attributes')
+    if (isComposedTranslation(node) || isComposedJSXMessage(node)) {
+      report(node, 'use a translation key with placeholders for composed messages')
+    }
     ts.forEachChild(node, visit)
   }
   visit(tree)

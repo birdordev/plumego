@@ -1,3 +1,4 @@
+import { formatNumber } from '../../../shared/display/number'
 import { translate } from '../../../shared/i18n/runtime'
 import { kinds } from '../../assets/labels'
 import { tagKinds } from './schema'
@@ -14,7 +15,7 @@ type Props = {
 
 export function TagPolicyRuleFields({ draft, index, disabled, onChange, onRemove }: Props) {
   return <fieldset disabled={disabled}>
-    <legend>{(translate('ui.rule') + ' ')}{index + 1}</legend>
+    <legend>{translate('ui.governance_rule_number', formatNumber(index + 1))}</legend>
     <label>{translate('ui.resource_type')}<select value={draft.kind} onChange={(event) => onChange({ ...draft, kind: event.target.value })}>
         {tagKinds.options.map((kind) => <option value={kind} key={kind}>{kinds[kind] ?? kind}</option>)}
       </select>

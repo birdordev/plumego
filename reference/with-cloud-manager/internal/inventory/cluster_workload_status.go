@@ -8,10 +8,16 @@ import (
 )
 
 type ClusterWorkloadStatus struct {
-	AsOf     time.Time                      `json:"as_of"`
-	State    string                         `json:"state"`
-	Snapshot *ClusterWorkloadStatusSnapshot `json:"snapshot,omitempty"`
-	Watch    *ClusterWorkloadStatusPlan     `json:"watch,omitempty"`
+	AsOf           time.Time                      `json:"as_of"`
+	State          string                         `json:"state"`
+	ClusterVersion *ClusterVersionObservation     `json:"cluster_version,omitempty"`
+	Snapshot       *ClusterWorkloadStatusSnapshot `json:"snapshot,omitempty"`
+	Watch          *ClusterWorkloadStatusPlan     `json:"watch,omitempty"`
+}
+
+type ClusterVersionObservation struct {
+	Version    string    `json:"version"`
+	ObservedAt time.Time `json:"observed_at"`
 }
 
 type ClusterWorkloadStatusSnapshot struct {
@@ -40,9 +46,11 @@ func (s Store) ReadClusterWorkloadStatus(ctx context.Context, token string, q Cl
 	err := s.readProject(ctx, token, Query{Tenant: q.Tenant, Project: q.Project}, func(tx *sql.Tx) error {
 		var snapshot ClusterWorkloadStatusSnapshot
 		var plan ClusterWorkloadStatusPlan
+		var version ClusterVersionObservation
 		var snapshotObserved *time.Time
 		var enabled *bool
-		err := tx.QueryRowContext(ctx, `SELECT transaction_timestamp(),COALESCE(w.snapshot_id::text,''),
+		err := tx.QueryRowContext(ctx, `SELECT transaction_timestamp(),COALESCE(o.kubernetes_cluster->>'version',''),o.observed_at,
+			COALESCE(w.snapshot_id::text,''),
 			COALESCE(jsonb_array_length(w.workloads),0),w.observed_at,
 			CASE WHEN w.watch_snapshot_id=w.snapshot_id AND w.refresh_started_at>=watch.scheduled_at
 				THEN w.refresh_started_at END,
@@ -61,13 +69,17 @@ func (s Store) ReadClusterWorkloadStatus(ctx context.Context, token string, q Cl
 			` WHERE s.tenant_id=$1 AND (s.account_id,s.region,o.external_id)=($3,$4,$5)
 			  AND `+currentCluster+" AND "+directAssetVisibility,
 			q.Tenant, q.Project, q.Account, q.Region, q.ID, DefaultFreshnessWindow).
-			Scan(&report.AsOf, &snapshot.ID, &snapshot.Total, &snapshotObserved, &snapshot.WatchRoundStartedAt,
+			Scan(&report.AsOf, &version.Version, &version.ObservedAt, &snapshot.ID, &snapshot.Total, &snapshotObserved, &snapshot.WatchRoundStartedAt,
 				&plan.ScheduleID, &plan.Provider, &enabled, &plan.Failures, &plan.FreshnessWindowSeconds, &plan.LastOutcome, &plan.LastFinishedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrClusterWorkloadsNotFound
 		}
 		if err != nil {
 			return err
+		}
+		if version.Version != "" {
+			version.ObservedAt = version.ObservedAt.UTC()
+			report.ClusterVersion = &version
 		}
 		if snapshotObserved != nil {
 			snapshot.ObservedAt = *snapshotObserved

@@ -12,10 +12,12 @@ export function showLoadBalancerRename(asset: Asset, component: { id: string; na
   const currentName = (component || asset).name || ''
   const suffix = component ? (isGroup ? 'rename-target-group' : 'rename-listener') : 'rename'
   const target = projectURL() + '/load-balancers/' + suffix
-  openDetail(translate('ui.applications') + label + translate('ui.change_name'), (stamp) => <>
-    <p>{asset.account} / {asset.region} · {asset.id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
-    <p>{(translate('ui.current_name') + ' ')}{currentName || translate('ui.unnamed')}{(' ' + translate('ui.need_for_independent_approval'))}</p>
-    {component ? <p>{label} {component.id}</p> : null}
+  const title = !component ? translate('ui.load_balancer_rename_request')
+    : isGroup ? translate('ui.load_balancer_backend_group_rename_request') : translate('ui.load_balancer_listener_rename_request')
+  openDetail(title, (stamp) => <>
+    <p>{translate('ui.asset_reference_with_revision', asset.account, asset.region, asset.id, asset.ownership_revision)}</p>
+    <p>{translate('ui.asset_name_approval_hint', currentName || translate('ui.unnamed'))}</p>
+    {component ? <p>{translate('ui.load_balancer_component_reference', label, component.id)}</p> : null}
     <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_a_request_for_a_change_of_name')}
       payload={(data) => {
         const name = formText(data, 'name')

@@ -3,12 +3,15 @@ package commands
 import (
 	"bytes"
 	"context"
+
+	"with-cloud-manager/internal/inventory"
 )
 
 const maximumReleaseDispatchCohorts = 64
 
 type releaseDispatchPolicy struct {
-	Cohorts []releaseDispatchCohort `json:"cohorts"`
+	Cohorts              []releaseDispatchCohort `json:"cohorts"`
+	RequireScopeCoverage bool                    `json:"require_scope_coverage,omitempty"`
 }
 
 type releaseDispatchCohort struct {
@@ -40,17 +43,24 @@ type releaseDispatchResult struct {
 }
 
 type releaseDispatchCohortResult struct {
-	Policy   releaseDispatchCohort `json:"policy"`
-	Observed DispatchWaitStats     `json:"observed"`
-	Issues   []string              `json:"issues"`
+	Policy        releaseDispatchCohort         `json:"policy"`
+	Observed      DispatchWaitStats             `json:"observed"`
+	ScopeCoverage *releaseDispatchScopeCoverage `json:"scope_coverage,omitempty"`
+	Issues        []string                      `json:"issues"`
+}
+
+type releaseDispatchScopeCoverage struct {
+	Expected int                           `json:"expected"`
+	Covered  int                           `json:"covered"`
+	Missing  []inventory.FreshnessScopeKey `json:"missing"`
 }
 
 func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window releaseCapacityPolicy, artifact releaseArtifact,
-	inventory *AssetCapacityInventoryManifest, tenant string,
+	manifest *AssetCapacityInventoryManifest, tenant string,
 ) *releaseDispatchResult {
 	policy := window.InventoryDispatch
 	result := &releaseDispatchResult{}
-	if !releaseDispatchCoversProviders(policy.Cohorts, inventory, tenant) {
+	if !releaseDispatchCoversProviders(policy.Cohorts, manifest, tenant) {
 		result.Issue = "inventory_dispatch_scope_mismatch"
 		return result
 	}
@@ -70,16 +80,38 @@ func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window r
 	for _, c := range policy.Cohorts {
 		waits[c.DispatchCohort] = nil
 	}
-	for _, claim := range claims {
-		if values, approved := waits[claim.DispatchCohort]; approved {
-			waits[claim.DispatchCohort] = append(values, claim.ClaimedAt.Sub(claim.DueAt).Milliseconds())
+	var coverage map[inventory.FreshnessScopeKey]bool
+	if policy.RequireScopeCoverage {
+		coverage = make(map[inventory.FreshnessScopeKey]bool, len(manifest.Scopes))
+		for _, scope := range manifest.Scopes {
+			coverage[scope] = false
 		}
+	}
+	for _, claim := range claims {
+		values, approved := waits[claim.DispatchCohort]
+		if !approved {
+			continue
+		}
+		if coverage != nil && claim.Tenant == tenant {
+			scope := inventory.FreshnessScopeKey{Provider: claim.Provider, Account: claim.Account, Region: claim.Region, Kind: claim.Kind}
+			if _, known := coverage[scope]; !claim.HasRegion || !known {
+				continue
+			}
+			coverage[scope] = true
+		}
+		waits[claim.DispatchCohort] = append(values, claim.ClaimedAt.Sub(claim.DueAt).Milliseconds())
 	}
 	result.Passed = true
 	result.Cohorts = make([]releaseDispatchCohortResult, 0, len(policy.Cohorts))
 	for _, c := range policy.Cohorts {
 		observed := summarizeDispatchWaits(waits[c.DispatchCohort])
 		check := releaseDispatchCohortResult{Policy: c, Observed: observed, Issues: []string{}}
+		if coverage != nil && c.Tenant == tenant {
+			check.ScopeCoverage = dispatchScopeCoverage(manifest.Scopes, coverage, c.Provider)
+			if len(check.ScopeCoverage.Missing) != 0 {
+				check.Issues = append(check.Issues, "inventory_dispatch_scopes_missing")
+			}
+		}
 		if observed.Claims < c.MinimumClaims {
 			check.Issues = append(check.Issues, "minimum_claims_not_met")
 		}
@@ -88,6 +120,22 @@ func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window r
 		}
 		result.Cohorts = append(result.Cohorts, check)
 		result.Passed = result.Passed && len(check.Issues) == 0
+	}
+	return result
+}
+
+func dispatchScopeCoverage(scopes []inventory.FreshnessScopeKey, covered map[inventory.FreshnessScopeKey]bool, provider string) *releaseDispatchScopeCoverage {
+	result := &releaseDispatchScopeCoverage{Missing: []inventory.FreshnessScopeKey{}}
+	for _, scope := range scopes {
+		if scope.Provider != provider {
+			continue
+		}
+		result.Expected++
+		if covered[scope] {
+			result.Covered++
+		} else {
+			result.Missing = append(result.Missing, scope)
+		}
 	}
 	return result
 }

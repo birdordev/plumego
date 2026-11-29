@@ -6,5 +6,6 @@
   "ui.request_to_delete_subnet": "申请删除子网",
   "ui.request_to_delete_vpc": "申请删除 VPC",
   "ui.request_to_revoke_the_security_unit_rules": "申请撤销安全组规则",
-  "ui.submission_of_an_application_for_setting_aside": "提交撤销申请"
+  "ui.submission_of_an_application_for_setting_aside": "提交撤销申请",
+  "ui.network_ownership_revision": "归属版本 {{0}}"
 }

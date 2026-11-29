@@ -1,3 +1,4 @@
+import { formatNumber } from '../../../shared/display/number'
 import { translate } from '../../../shared/i18n/runtime'
 import type { z } from 'zod'
 import type { Asset } from '../types'
@@ -11,7 +12,7 @@ const healthLabels: Partial<Record<string, string>> = {
 const roleLabels: Partial<Record<string, string>> = { primary: translate('ui.lord'), secondary: translate('ui.ready') }
 
 function portLabel(port: number) {
-  return port === 0 ? translate('ui.dynamic_port') : (translate('ui.port_e71ac32b') + ' ') + port
+  return port === 0 ? translate('ui.dynamic_port') : translate('ui.load_balancer_backend_port', port)
 }
 
 export function BackendSections({ asset, backends, groups, editable }:
@@ -23,7 +24,7 @@ export function BackendSections({ asset, backends, groups, editable }:
       const group = groupsByID.get(item.group_id)
       const port = group?.kind === 'default' && item.port === 0 ? translate('ui.port_is_configured_by_a_listening_device') : portLabel(item.port)
       return <li key={JSON.stringify([item.group_id, item.key, item.port])}>
-        {[item.group_id, item.key, roleLabels[item.role ?? ''], port, item.weight === undefined ? '' : (translate('ui.weights') + ' ') + item.weight].filter(Boolean).join(' · ')}
+        {[item.group_id, item.key, roleLabels[item.role ?? ''], port, item.weight === undefined ? '' : translate('ui.load_balancer_backend_weight', formatNumber(item.weight))].filter(Boolean).join(' · ')}
         {editable && item.weight_editable && group?.exclusive ? <>
           {' '}<button type="button" onClick={() => showLoadBalancerBackendWeight(asset, item)}>{translate('ui.request_to_modify_weight')}</button>
           {item.weight === 0 ? <> <button type="button" onClick={() => showLoadBalancerBackendDetach(asset, item)}>{translate('ui.application_for_release_of_a_member')}</button></> : null}
@@ -33,7 +34,7 @@ export function BackendSections({ asset, backends, groups, editable }:
     <h3>{translate('ui.reported_health_checkup')}</h3>
     {backends.checks.length ? <ul>{backends.checks.map((item) =>
       <li key={JSON.stringify([item.listener_id, item.listener_port, item.rule_id, item.group_id, item.key, item.port])}>
-        {[item.listener_id, item.listener_port && (translate('ui.listen_port') + ' ') + item.listener_port, item.rule_id, item.group_id,
+        {[item.listener_id, item.listener_port && translate('ui.load_balancer_listener_port', item.listener_port), item.rule_id, item.group_id,
           item.key, portLabel(item.port), healthLabels[item.status] || translate('ui.unknown')].filter(Boolean).join(' · ')}
       </li>,
     )}</ul> : <p>{translate('ui.no_health_results_reported')}</p>}

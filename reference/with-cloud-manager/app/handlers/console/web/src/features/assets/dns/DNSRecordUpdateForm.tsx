@@ -21,7 +21,7 @@ export function DNSRecordUpdateForm({ base, asset, record, observedAt, stamp }: 
       if (!input.success) throw new Error(translate('ui.check_the_ip_address_and_ttl_of_the_record_type'))
       return input.data
     }}>
-    <p>{record.name} · {record.type}{(' ' + translate('ui.need_for_independent_approval'))}</p>
+    <p>{translate('ui.dns_record_update_approval_hint', record.name, record.type)}</p>
     <p>{translate('ui.dns_address_with_ttl', formatList(existing), record.ttl)}</p>
     {multiple
       ? <label>{translate('ui.target_ip_address_one_per_line')}<textarea name="values" rows={3} defaultValue={existing.join('\n')} required /></label>

@@ -99,7 +99,6 @@
   "ui.netcard_port": "Netcard Port",
   "ui.no_valid_approval_at_present": "No valid approval at present",
   "ui.not_specified": "Not specified",
-  "ui.nuclear": "Nuclear /",
   "ui.one_time_pxe_operation": "One-time PXE operation",
   "ui.operation_approval_deadline": "Approval deadline",
   "ui.operation_backlog_filtered_scope": "All non-final operations for {{0}}.",

@@ -28,10 +28,15 @@ func TestAcceptanceClusterWatchIsolation(t *testing.T) {
 		name, issue, fatal string
 	}{
 		{name: "proves both clusters in approved windows"},
+		{name: "new live snapshot has the recovered identities"},
 		{name: "healthy commit crosses boundary", issue: "healthy_successful_rounds_below_minimum"},
 		{name: "missing attempt during fault", issue: "affected_fault_window_claim_missing"},
 		{name: "attempt with no verified failure", issue: "affected_fault_window_failure_missing"},
 		{name: "recovery commit at deadline", issue: "affected_recovery_round_missing"},
+		{name: "wrong workload set was published before deadline", issue: "affected_recovery_snapshot_unverified"},
+		{name: "legacy round lacks snapshot evidence", issue: "affected_recovery_snapshot_unverified"},
+		{name: "incomplete snapshot evidence", fatal: "invalid workload watch snapshot evidence"},
+		{name: "recovery snapshot was observed before the approved minimum", issue: "affected_recovery_snapshot_unverified"},
 		{name: "healthy p95 too high", issue: "healthy_p95_above_maximum"},
 		{name: "recovery snapshot too old", issue: "snapshot_before_minimum"},
 		{name: "past watch flipped to another deployment", fatal: "API build revision was not verified"},
@@ -42,6 +47,7 @@ func TestAcceptanceClusterWatchIsolation(t *testing.T) {
 			healthyCommit, recoveryCommit := healthyClaim.Add(time.Second), recoveryClaim.Add(time.Second)
 			healthyWait := 5 * time.Millisecond
 			account := "cloud-account"
+			archivedSnapshot := "c2e86da8-3105-437c-bfd9-3aca61388a1e"
 			switch tc.name {
 			case "healthy commit crosses boundary":
 				healthyCommit = faultEnd
@@ -51,6 +57,8 @@ func TestAcceptanceClusterWatchIsolation(t *testing.T) {
 				healthyWait = 50 * time.Millisecond
 			case "other account supplying evidence":
 				account = "foreign-account"
+			case "new live snapshot has the recovered identities":
+				archivedSnapshot = "9d7c38d0-3f09-4cc5-bdc1-af336b934e63"
 			}
 			var log bytes.Buffer
 			record := func(schedule, fence int, message, account string, stamps map[string]any) {
@@ -67,9 +75,25 @@ func TestAcceptanceClusterWatchIsolation(t *testing.T) {
 				})
 			}
 			round := func(schedule, fence int, account string, claimed, commit time.Time) {
-				record(schedule, fence, controller.WorkloadWatchRoundEvent, account, map[string]any{
+				fields := map[string]any{
 					"finished_at": claimed.Add(time.Millisecond), "committed_by": commit,
-				})
+				}
+				if tc.name != "legacy round lacks snapshot evidence" {
+					fields["snapshot_id"] = archivedSnapshot
+					fields["snapshot_observed_at"] = claimed
+					if tc.name == "recovery snapshot was observed before the approved minimum" {
+						fields["snapshot_observed_at"] = fault.Add(-time.Second)
+					}
+					digest := releaseSHA256([]byte("approved\nDeployment\nprivate-workload\nfixture-uid\n"))
+					if tc.name == "wrong workload set was published before deadline" {
+						digest = releaseSHA256([]byte("approved\nDeployment\nprivate-workload\nold-uid\n"))
+					}
+					fields["workload_identities_sha256"] = digest
+					if tc.name == "incomplete snapshot evidence" {
+						delete(fields, "snapshot_observed_at")
+					}
+				}
+				record(schedule, fence, controller.WorkloadWatchRoundEvent, account, fields)
 			}
 			round(7, 1, account, healthyClaim, healthyCommit)
 			claim(7, 1, account, healthyClaim, healthyWait)
@@ -101,7 +125,7 @@ func TestAcceptanceClusterWatchIsolation(t *testing.T) {
 				Expected: []workloadIdentity{{Namespace: "approved", Kind: "Deployment", Name: "private-workload", UID: "fixture-uid"}},
 			}
 			if tc.name == "recovery snapshot too old" {
-				policy.ObservedSince = deadline
+				policy.ObservedSince = recoveryClaim
 			}
 			snapshot := inventory.ClusterSnapshotInfo{Snapshot: "c2e86da8-3105-437c-bfd9-3aca61388a1e", ObservedAt: faultEnd, Total: 1}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -152,6 +176,7 @@ func TestAcceptanceClusterWatchIsolation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			raw = append(raw, '\n')
 			var out bytes.Buffer
 			err = RunGovernanceClient(t.Context(), []string{"verify-cluster-watch-isolation", "lab", "compute", "--dispatch-log", path},
 				server.URL, "project-reader", bytes.NewReader(raw), &out, nil)
@@ -171,7 +196,9 @@ func TestAcceptanceClusterWatchIsolation(t *testing.T) {
 			}
 			if passed && (report.HealthyWait.Claims != 1 || report.HealthyWait.P95 != 5 ||
 				report.HealthySuccessfulRounds != 1 || report.AffectedClaims != 1 ||
-				report.AffectedFailedRounds != 1 || report.RecoveryRounds != 1) {
+				report.AffectedFailedRounds != 1 || report.RecoveryRounds != 1 ||
+				report.RecoveredSnapshot == nil || report.RecoveredSnapshot.ID != archivedSnapshot ||
+				!report.RecoveredSnapshot.CommittedBy.Equal(recoveryCommit)) {
 				t.Fatalf("incorrect cohort results: %+v", report)
 			}
 		})

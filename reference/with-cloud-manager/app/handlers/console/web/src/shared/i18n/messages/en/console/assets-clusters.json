@@ -20,7 +20,6 @@
   "ui.cluster_snapshot_read_failed": "Could not read the snapshot for {{0}}.",
   "ui.cluster_snapshot_summary": "{{0}} · {{1}} count: {{2}} · Observed at {{3}}",
   "ui.cluster_snapshot_unavailable": "No snapshot is available for {{0}}.",
-  "ui.current_expected_copy": "• Current expected copy",
   "ui.current_node": "Current Node",
   "ui.enter_an_integer_with_a_range_of_1_to_100_different_from_the_curr": "Enter an integer with a range of 1 to 100 different from the current value.",
   "ui.expectation_nodes": "Expectation Nodes",
@@ -28,7 +27,6 @@
   "ui.loading_task_load": "Loading task load...",
   "ui.namespace": "Namespace",
   "ui.node_pool": "Node pool",
-  "ui.nodes": "Nodes",
   "ui.number_of_copies_of_target": "Number of copies of target",
   "ui.number_of_expectations": "Number of expectations",
   "ui.once_submitted_independent_approval_is_required_and_the_actual_av": "Once submitted, independent approval is required, and the actual available copy is determined by cluster movement.",
@@ -37,5 +35,7 @@
   "ui.submission_of_a_copy_adjustment_request": "Submission of a copy adjustment request",
   "ui.the_service_returns_an_invalid_snapshot_break": "The service returns an invalid snapshot break.",
   "ui.view_node_pool": "View Node Pool",
-  "ui.view_task_load": "View Task Load"
+  "ui.view_task_load": "View Task Load",
+  "ui.cluster_node_count": "Node count: {{0}}",
+  "ui.workload_replica_target": "{{0}} / {{1}} · Desired replicas: {{2}}"
 }

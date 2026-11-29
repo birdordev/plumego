@@ -12,9 +12,10 @@ export function SerialActivationForm({ target, revision, stamp }: { target: stri
     onSubmit={(data) => activateSerialKey(target, revision, formText(data, 'ssh_public_key').trim())} onSaved={({ ssh }) => {
     void grantsCollection.refresh()
     const { host, username, port, valid_until: until } = ssh
+    const command = `ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i /path/to/private-key -p ${port} ${username}@${host}`
     openDetail(translate('ui.aws_serial_console_public_key_issued'), () => <>
       <p>{translate('ui.serial_connection_deadline', clockTime(until))}</p>
-      <code>{(translate('ui.ssh_o_stricthostkeychecking_yes_o_identitiesonly_yes_i_local_priv') + ' ')}{port} {username}@{host}</code>
+      <code dir="ltr">{command}</code>
     </>)
   }}>
     <p>{translate('ui.please_use_the_corresponding_local_private_key_connection_immedia')}</p>

@@ -6,7 +6,6 @@
   "ui.allocation_to_attribution": "Allocation to attribution",
   "ui.approval": "Approval",
   "ui.asset_attribution": "Asset attribution",
-  "ui.associated_items": "Associated items",
   "ui.bootstrap_project": "Bootstrap project",
   "ui.change_of_change_tickets": "Change of change tickets",
   "ui.change_of_project_membership": "Change of project membership",
@@ -35,5 +34,6 @@
   "ui.system": "System",
   "ui.transfer_of_attribution": "Transfer of attribution",
   "ui.unshare": "Unshare",
-  "ui.update_inventory_schedule": "Update inventory schedule"
+  "ui.update_inventory_schedule": "Update inventory schedule",
+  "ui.related_project_reference": "Related project: {{0}}"
 }

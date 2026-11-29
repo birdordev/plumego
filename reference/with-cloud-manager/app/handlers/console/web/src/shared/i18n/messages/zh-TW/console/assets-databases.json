@@ -3,7 +3,6 @@
   "database.engine.mysql": "MySQL",
   "database.engine.postgresql": "PostgreSQL",
   "database.engine.sqlserver": "SQL Server",
-  "ui.applications_are_subject_to_independent_approval": "申請需獨立審批。",
   "ui.auto": "自動",
   "ui.back_to_home": "返回首頁",
   "ui.backup_snapshot_updated": "備份快照已更新。",
@@ -53,5 +52,8 @@
   "ui.there_is_no_recovery_time_frame_for_the_manufacturer_s_current_re": "廠商當前報告無可恢復時間段。",
   "ui.variance": "差異",
   "ui.view_backup": "檢視備份",
-  "ui.view_recoverable_time": "檢視可恢復時間"
+  "ui.view_recoverable_time": "檢視可恢復時間",
+  "ui.database_backup_query_window": "{{0}} 至 {{1}}",
+  "ui.database_compute_capacity": "{{0}} 核心 · {{1}} MiB",
+  "ui.database_recovery_approval_hint": "{{0}} 申請需要獨立審核。"
 }

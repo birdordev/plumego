@@ -1,4 +1,4 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate, translateRich } from '../../shared/i18n/runtime'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../shared/api/requests'
 import { useResourceRead } from '../../shared/api/useResourceRead'
@@ -59,7 +59,7 @@ function AccountWorkspace({ account, ...props }: Props & { account: Account }) {
       [translate('ui.account'), account.id], [translate('ui.provider'), providerName(account.provider)], [translate('ui.status'), modes[account.mode]], [translate('ui.owning_project'), account.project],
       [translate('ui.version_5f76b2bf'), account.revision],
     ]} />
-    {account.mode === 'pending' && command && <p>{(translate('ui.run_at_the_management_end') + ' ')}<code>{verificationCommand}</code>{(' ' + translate('ui.verify_finish_and_refresh_here'))}</p>}
+    {account.mode === 'pending' && command && <p>{translateRich('ui.account_verification_command_hint', <code>{verificationCommand}</code>)}</p>}
     <div className="row-actions">
       <button type="button" onClick={props.refresh}>{translate('ui.refresh_cloud_account')}</button>
       {priorityClouds.has(account.provider) && <>

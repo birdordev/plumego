@@ -70,7 +70,7 @@ function MemberEditor({ target, currentPrincipal, stamp, signal, saved, initial 
     saved()
   }}>
     {initial
-      ? <p>{(translate('ui.identity') + ' ')}{initial.principal}{(' ' + translate('ui.version') + ' ')}{initial.revision}</p>
+      ? <p>{translate('ui.governance_member_with_revision', initial.principal, initial.revision)}</p>
       : <label>{translate('ui.registered_identity_id')}<input name="principal" maxLength={256} required /></label>}
     <SelectField label={translate('ui.project_role')} name="role" options={roleOptions} initialValue={initial?.role} />
     {initial ? <label><input type="checkbox" name="active" defaultChecked={initial.active} />{translate('ui.allow_access_to_this_project')}</label> : null}

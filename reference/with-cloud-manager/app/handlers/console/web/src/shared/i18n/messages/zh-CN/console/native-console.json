@@ -16,7 +16,6 @@
   "ui.openssh_rsa_public_key_pub": "OpenSSH RSA 公钥（.pub）",
   "ui.please_use_the_corresponding_local_private_key_connection_immedia": "发放后请立即使用对应的本地私钥连接。",
   "ui.public_key_fingerprints": "公钥指纹",
-  "ui.ssh_o_stricthostkeychecking_yes_o_identitiesonly_yes_i_local_priv": "ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i 本地私钥 -p",
   "ui.submission_of_requests_for_visits": "提交访问申请",
   "ui.the_attribution_of_instances_has_changed_and_please_update_the_li": "实例归属已经变化，请刷新资产列表。",
   "ui.use": "用途",

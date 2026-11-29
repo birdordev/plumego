@@ -18,7 +18,7 @@ export function BucketProtectionResults({ report, assetLink }: { report: BucketP
         [translate('ui.visible_object_barrel'), summary.total], [translate('ui.asset_inventory_pending_confirmation'), summary.inventory_unavailable],
         [translate('ui.clear_unconfigured_default_encryption'), summary.encryption.flagged], [translate('ui.version_control_not_enabled'), summary.versioning.flagged],
       ]} />
-      <p className="minor">{(translate('ui.statistics_time') + ' ')}{timestamp(report.as_of)}</p>
+      <p className="minor">{translate('ui.governance_statistics_timestamp', timestamp(report.as_of))}</p>
       <ConsoleTable columns={[translate('ui.observations_6a5f8db0'), translate('ui.active'), translate('ui.expiry'), translate('ui.not_available_for_effective_observations')]} rows={[
         { key: 'encryption', cells: [translate('ui.default_encryption'), summary.encryption.fresh, summary.encryption.stale, summary.encryption.unobserved] },
         { key: 'versioning', cells: [translate('ui.version_control'), summary.versioning.fresh, summary.versioning.stale, summary.versioning.unobserved] },
@@ -42,6 +42,7 @@ type ObservationValue<State extends string> = { status: 'unobserved' } | { statu
 function Observation<State extends string>({ observation, labels }: { observation: ObservationValue<State>; labels: Record<State, string> }) {
   if (observation.status === 'unobserved') return <>{translate('ui.not_observed_at_present')}</>
   return <>{labels[observation.state]}<span className="minor">
-    {observation.status === 'stale' && (translate('ui.expired_a81418d0') + ' ')}{timestamp(observation.observed_at)}
+    {observation.status === 'stale'
+      ? translate('ui.governance_stale_observation_timestamp', timestamp(observation.observed_at)) : translate('ui.governance_observed_timestamp', timestamp(observation.observed_at))}
   </span></>
 }

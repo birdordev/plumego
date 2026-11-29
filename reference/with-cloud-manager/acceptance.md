@@ -15,7 +15,8 @@
 | 三云 Kubernetes 订阅恢复核验 | CLI 固定候选构建，核对工作负载分页和订阅状态是同一份快照，拒绝候选版本混读、旧轮次和退避。PostgreSQL 与三云协议夹具验证仅推进书签和历史过期重读后均可核验成功。 |
 | 三云 Kubernetes 订阅排队 | PostgreSQL 核对事件中的到期时间、领取时间及租约代次与已提交租约一致，空领取无事件。三云协议夹具验证独立订阅控制器可产生按计划 ID 核验的报告。离线命令隔离普通盘点事件并对副本采集去重。 |
 | 三云 Kubernetes 订阅窗口内完成 | PostgreSQL 验证过期租约的回滚省略成功事件，接管后只记录真正提交的轮次。三云协议夹具核对同一窗口的领取和完成记录。离线测试覆盖乱序、重复采集、跨代次、跨账号、时间失序和在窗口结束后才确认的提交。 |
-| 三云 Kubernetes 订阅隔离联合验收 | 三云协议夹具与 PostgreSQL 演练同账号的两个集群，一个集群断开时另一个继续完成订阅。CLI 核对真实计划映射、同窗等待与成功提交、恢复期限和恢复后快照。覆盖错误账号、计划错配、越过窗口和构建版本混读。 |
+| 三云 Kubernetes 订阅隔离联合验收 | 三云协议夹具与 PostgreSQL 演练同账号的两个集群，一个集群断开时另一个继续完成订阅。CLI 核对计划映射、健康集群同窗等待及提交、故障集群期限内发布的身份摘要和当前快照。覆盖错误账号、计划错配、越过窗口、身份迟到和构建版本混读。 |
+| 三云 Kubernetes 扩缩容发布门禁 | 在同一 PostgreSQL 数据库和两套集群协议夹具中演练订阅隔离、恢复和扩缩容。干净 Git 构建的 `workload-controller` 进程输出归档日志，只读 CLI 核对构建、厂商盘点版本、期限内的恢复快照和操作账本。缺少恢复轮次或厂商盘点已记录升级时拒绝放量。 |
 | 持久盘点 | 真实 PostgreSQL 验证分页断电、同作用域并发扫描和重领。失败、权限收缩和迟到回包产生零误移除。重复扫描后资产唯一。 |
 | 盘点租约锁等待 | PostgreSQL 让已返回的末页等待范围锁、计划锁或资产锁，分别使手动扫描租约和定时计划租约在等待期间过期。验证整页回滚，原资产名称、缺失标记、分页游标和完整扫描时间保持原值。 |
 | 盘点缺失并发确认 | PostgreSQL 持有范围锁并提交一次恢复或移除，另一笔点查等待该锁。验证迟到的缺失结果无法再次移除已恢复资产，迟到的存在结果无法撤销已提交的移除。 |
@@ -501,7 +502,7 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
   "region":"ap-guangzhou",
   "action":"scale-workload",
   "expected_status":"succeeded",
-  "provider_api_version":"v1.36.0",
+  "provider_api_version":"1.30.4",
   "workload_scale":{
     "cluster_id":"cls-example",
     "namespace":"checkout",
@@ -515,6 +516,27 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
 ```
 
 在签名证据中将 `asset_id` 填为父集群 ID。门禁从项目操作详情核对父集群、工作负载 UID、命名空间、类型、名称及两个副本数。成功用例须记录一次派发和 `workload_scale_observed` 回读结论。报告会定位 `workload_scale_intent_mismatch`、`workload_scale_dispatch_unverified` 或 `workload_scale_readback_unverified`。归档中仍须保留独立的厂商原始结果、API 版本及回退证据供审阅人签验。
+
+##### 将订阅隔离证据纳入扩缩容发布
+
+在批准策略中同时设置 `require_workload_isolation: true` 和 `require_api_revision: true`。每个预期成功的 `scale-workload` 用例须填写 `workload_scale.isolation_manifest_sha256`，取独立批准的[订阅隔离清单](#目标环境-kubernetes-订阅隔离联合验收)原始文件字节的 SHA-256。也可只给选定的成功用例填写该摘要，此时同样须启用 API 构建核验。
+
+在该用例的签名证据中填写 `workload_isolation`。其中 `manifest` 指向批准清单，`dispatch_log` 指向控制器 NDJSON，`fault_result` 指向故障注入的现场原始记录。三项均使用归档相对 `path` 和 `sha256`。清单上限为 2 MiB，其余两项各为 16 MiB。审阅人签名前核对现场记录中的断连方式、实际影响、厂商版本和解除时间。门禁验证原始记录的签名绑定和摘要，并从日志和只读 API 独立复算隔离结果。
+
+批准清单的 `kubernetes_version` 须等于扩缩容用例的 `provider_api_version`。清单须绑定同一租户、项目、云厂商、账号、受影响集群及地域，预期工作负载集合须包含扩缩容目标的命名空间、类型、名称和 UID。故障开始至恢复期限须处于批准的发布窗口内。通过操作账本核验后，门禁复算故障窗口内健康集群的观测和受影响集群的已提交失败轮次，再复算期限内的恢复快照并读取指定 API 构建的当前状态。结果记录在 `cases[].workload_isolation`。任一核验失败，该用例无法用于放量覆盖或恢复验收。
+
+清单中的 `api_revision` 和 `controller_revision` 均须等于批准的发布提交。批准窗口内两条计划的领取及已确认轮次缺少版本或来自其他版本时，门禁返回 `workload_isolation_controller_revision_unverified`。滚动部署完成后再采集这一窗口的证据。
+
+清单还须指定 `cluster_version_observed_since`，时间不得早于发布窗口起点或晚于故障开始。进入故障窗口前，先用厂商管理面盘点两个集群。成功轮次和当前状态记录的是厂商盘点得到的版本及观测时间。两处都须匹配 `kubernetes_version` 的原始版本字符串，观测时间须达到批准下限。历史证据缺失、过期或版本不同会触发 `workload_isolation_cluster_version_unverified`。当前健康或受影响集群不匹配时，证明分别报告 `healthy_cluster_version_unverified` 或 `affected_cluster_version_unverified`。
+
+三云集成测试可在隔离 PostgreSQL 上执行。将同一提交构建的 `cloud-manager` 传入测试，使订阅控制器以独立进程运行。该测试使用厂商协议夹具，真实厂商沙箱应采集各自的签名归档。
+
+```sh
+CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+  CLOUD_MANAGER_TEST_WORKLOAD_CONTROLLER_BINARY=/absolute/path/cloud-manager \
+  go -C reference/with-cloud-manager test -count=1 -timeout=90s -parallel=3 \
+  ./app/integration/cloud -run '^TestAcceptancePublicCloudWorkloadIsolationEvidence$' -v
+```
 
 #### 核对当前三云放量范围
 
@@ -633,6 +655,7 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 ```json
 {
   "inventory_dispatch": {
+    "require_scope_coverage": true,
     "cohorts": [
       {"tenant":"lab","provider":"tencent-cvm","minimum_claims":40,"maximum_p95_ms":120000},
       {"tenant":"quiet","provider":"tencent-cvm","minimum_claims":4,"maximum_p95_ms":120000}
@@ -643,7 +666,7 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 将同一部署所有相关控制器副本的原始 NDJSON 保存到归档目录。在签名证据的 `capacity.inventory_dispatch_log` 使用 `{path, sha256}` 引用该文件，按完整文件字节计算摘要，沿用 16 MiB 归档上限。每个租户与厂商组合只登记一次，明确提供正整数最少领取数和非负的 p95 毫秒上限。启用后，未提供签名归档引用、文件摘要不符、日志损坏、厂商覆盖不符或任何已批准组合未达标，均会拒绝通过。
 
-核验使用容量窗口 `[from, until)` 内数据库计时的 `claimed_at`，按 `(schedule_id, fence)` 去重。报告仅列出批准的组合、门槛、领取次数、等待 p50、p95 和最大值。尚未领取的范围继续用盘点新鲜度和积压核对。归档时须结合部署记录核对控制器日志采集的完整性和实际厂商限额。
+核验使用容量窗口 `[from, until)` 内数据库计时的 `claimed_at`，按 `(schedule_id, fence)` 去重。报告列出批准的组合、门槛、领取次数、等待 p50、p95 和最大值。启用 `require_scope_coverage` 后，发布项目所属租户的领取必须匹配资产负载清单中的厂商、账号、地域和资源类型才计入。每个批准范围至少有一次领取，缺失的范围列在 `scope_coverage.missing`，并返回 `inventory_dispatch_scopes_missing`。其他已批准租户继续按租户和厂商汇总。控制器必须输出 `region` 字段，全局计划输出空字符串，缺少该字段的旧记录仍可用于普通汇总。归档时须结合部署记录核对控制器日志采集的完整性和实际厂商限额。
 
 ### 目标环境操作时延验收
 
@@ -714,7 +737,11 @@ cloud-manager governance inventory-dispatch-stats \
 
 ### 目标环境 Kubernetes 订阅排队验收
 
-为所有 `workload-controller` 副本设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。收集同一部署和同一数据库历史的 NDJSON 日志。订阅领取使用 `workload_watch_dispatch_claimed`，只在租约事务提交后输出。计划到期和领取时间来自 PostgreSQL，事件用计划 ID 和租约代次标识。成功发布观测后输出 `workload_watch_round_committed`。账本提交的失败或限流结果使用 `workload_watch_round_failed`。轮次事件的 `finished_at` 是账本写入的完成时间，`committed_by` 是事务提交后从 PostgreSQL 重新读取的确认时间。确认时间不可用时输出 `workload_watch_round_confirmation_unavailable`，该事件不计入已验证轮次。
+为所有 `workload-controller` 副本设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。收集同一部署和同一数据库历史的 NDJSON 日志。订阅领取使用 `workload_watch_dispatch_claimed`，只在租约事务提交后输出。计划到期和领取时间来自 PostgreSQL，事件用计划 ID 和租约代次标识。成功发布观测后输出 `workload_watch_round_committed`，记录同一事务中读取的快照 ID、内容观测时间和工作负载身份 SHA-256。身份只包含命名空间、类型、名称和 UID，按规范顺序生成摘要。账本提交的失败或限流结果使用 `workload_watch_round_failed`。轮次事件的 `finished_at` 是账本写入的完成时间，`committed_by` 是事务提交后从 PostgreSQL 重新读取的确认时间。确认时间不可用时输出 `workload_watch_round_confirmation_unavailable`，该事件不计入已验证轮次。
+
+由干净 Git 工作区构建且带 VCS 元数据的订阅控制器会在以上事件中输出 `controller_revision`。同一领取与轮次的版本明确冲突时，离线统计拒绝该证据。旧日志仍可用于普通离线统计。
+
+已提交成功轮次还会记录发布事务中读取的 `cluster_version`，其中 `version` 和 `observed_at` 来自父集群的厂商管理面盘点。集群状态 API 返回同一结构的当前盘点值。字段缺省表示厂商未提供版本。
 
 用 `cloud-manager cloud-accounts schedules TENANT PROJECT ACCOUNT` 在演练前记录计划 ID 对应的账号、地域和集群。使用同一个实际故障窗口分别核验故障集群和健康的同账号集群。以下是健康集群的示例。
 
@@ -741,6 +768,9 @@ cloud-manager governance inventory-dispatch-stats --workload-watch --schedule-id
   "account": "tencent-lab",
   "provider": "tencent-cvm",
   "api_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "controller_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "kubernetes_version": "1.30.4",
+  "cluster_version_observed_since": "2026-11-28T07:58:00Z",
   "fault_started_at": "2026-11-28T08:00:00Z",
   "fault_ended_at": "2026-11-28T08:03:00Z",
   "recovery_deadline": "2026-11-28T08:05:00Z",
@@ -755,14 +785,16 @@ cloud-manager governance inventory-dispatch-stats --workload-watch --schedule-id
 }
 ```
 
+独立核验允许省略 `controller_revision` 和 `cluster_version_observed_since`。设置 `controller_revision` 后，CLI 要求批准窗口内两条计划的领取和已确认轮次均记录指定提交。设置 `cluster_version_observed_since` 时也须声明 `kubernetes_version`，CLI 据此核对历史成功轮次及两个集群的当前盘点。随扩缩容发布核验时须同时填写这三项。
+
 ```sh
 cloud-manager governance verify-cluster-watch-isolation lab compute \
   --dispatch-log controller.ndjson < watch-isolation.json > watch-isolation-report.json
 ```
 
-CLI 从两个集群的项目状态 API 核对 `watch.schedule_id` 与 `watch.provider`。每次读取必须来自批准的 `api_revision`。健康计划的成功轮次数和 p95 只使用故障开始至解除的记录。受影响计划须在故障窗口内有已提交的失败或限流轮次，解除后至恢复期限内至少有一个新的领取及配对的成功提交确认。两个窗口均为左闭右开。当前受影响集群须处于观测状态，最近轮次开始于故障解除后，工作负载快照须匹配清单并达到 `observed_since`。内容未变时，`observed_since` 可沿用故障前快照的门槛。
+CLI 从两个集群的项目状态 API 核对 `watch.schedule_id` 与 `watch.provider`。每次读取必须来自批准的 `api_revision`。健康计划的成功轮次数和 p95 只使用故障开始至解除的记录。受影响计划须在故障窗口内有已提交的失败或限流轮次，解除后至恢复期限内至少有一次新的领取及配对的成功提交确认。该轮次的身份摘要必须匹配清单，内容观测时间须达到 `observed_since`。两个窗口均为左闭右开。当前受影响集群须处于观测状态，最近轮次开始于故障解除后，工作负载身份和内容观测时间也须达到清单要求。内容未变时，`observed_since` 可沿用故障前快照的门槛。旧日志可用于领取和轮次统计，联合验收须重新采集带快照摘要的日志。
 
-报告包含清单和日志的 SHA-256、批准范围、等待统计、轮次数、当前快照和问题标识。作用域、计划映射、构建版本或日志结构有误时直接退出非零。有效证据未达到门槛时，报告给出失败项并退出非零。故障注入的时刻、手段与影响仍需存入现场原始记录。日志应来自同一部署及数据库历史。
+报告包含清单和日志原始字节的 SHA-256、批准范围、等待统计、轮次数、满足期限的首个快照、当前快照和问题标识。核对清单摘要时保留文件中的空白和末尾换行，使独立核验和发布核验使用同一份原件。期限内曾完成轮次但无法证明预期身份已发布时，报告 `affected_recovery_snapshot_unverified` 并退出非零。作用域、计划映射、构建版本或日志结构有误时直接退出非零。故障注入的时刻、手段与影响仍需存入现场原始记录。日志应来自同一部署及数据库历史。
 
 ### Kubernetes 订阅领取基准
 

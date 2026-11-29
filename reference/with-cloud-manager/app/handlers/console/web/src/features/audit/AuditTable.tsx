@@ -24,7 +24,7 @@ function AuditSubject({ event, nativeEnabled }: { event: AuditEvent; nativeEnabl
   else if (category === 'console_access' && nativeEnabled) open = () => showNativeGrant(subject_id)
   return <div>
     {open ? <RowAction onClick={open}>{subject_id}</RowAction> : subject_id}
-    {related_project ? <span className="minor">{(translate('ui.associated_items') + ' ')}{related_project}</span> : null}
+    {related_project ? <span className="minor">{translate('ui.related_project_reference', related_project)}</span> : null}
   </div>
 }
 

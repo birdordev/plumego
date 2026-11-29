@@ -1,3 +1,4 @@
+import { formatSeconds } from '../../../shared/display/number'
 import { translate } from '../../../shared/i18n/runtime'
 import { formatList } from '../../../shared/display/list'
 import { formatNumber } from '../../../shared/display/number'
@@ -40,7 +41,7 @@ export default function DNSRecordsPanel({ base, asset, signal }: { base: string;
           )
           return (
             <li key={record.id}>
-              {[record.name, record.type, 'TTL ' + record.ttl, record.status, record.line, values].filter(Boolean).join(' · ')}
+              {[record.name, record.type, translate('ui.dns_ttl_value', formatSeconds(record.ttl)), record.status, record.line, values].filter(Boolean).join(' · ')}
               {' '}
               {editable ? <button type="button" onClick={() => openDetail(
                 enabled ? translate('ui.request_to_disable_public_network_resolution') : translate('ui.request_to_enable_public_network_resolution'),

@@ -1,3 +1,4 @@
+import { formatNumber } from '../../../shared/display/number'
 import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { maxRolloutRules, rolloutRule, rolloutRulesConflict, rolloutValueLength, type RolloutRule } from './schema'
@@ -39,6 +40,6 @@ export function RolloutRuleForm({ rules, disabled, add }: { rules: RolloutRule[]
       : translate('ui.use_lowercase_letters_digits_or_hyphens_regions_start_with_a_lett')}</p>}
     {duplicate && <p role="status">{isCopy ? translate('ui.rollout_copy_rule_conflict')
       : translate('ui.there_are_rules_of_the_same_geography_and_movement')}</p>}
-    {full && <p role="status">{(translate('ui.achieved') + ' ')}{maxRolloutRules}{(' ' + translate('ui.maximum_rule'))}</p>}
+    {full && <p role="status">{translate('ui.rollout_rule_limit_reached', formatNumber(maxRolloutRules))}</p>}
   </form>
 }

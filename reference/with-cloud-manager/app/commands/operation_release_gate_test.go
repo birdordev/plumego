@@ -23,12 +23,13 @@ import (
 const releaseFixtureToken = "private-release-fixture-token"
 
 type releaseGateFixture struct {
-	policy   operationReleasePolicy
-	records  []operationEvidenceRecord
-	recovery []releaseRecoveryArchive
-	root     string
-	headers  func(*http.Request, http.Header)
-	rollout  *operations.ProjectRolloutSnapshot
+	policy         operationReleasePolicy
+	records        []operationEvidenceRecord
+	recovery       []releaseRecoveryArchive
+	root           string
+	headers        func(*http.Request, http.Header)
+	additionalRead func(*http.Request) any
+	rollout        *operations.ProjectRolloutSnapshot
 }
 
 func TestOperationReleaseRequiresExpectedAPIRevisionOnEachRead(t *testing.T) {
@@ -336,6 +337,9 @@ func serveReleaseFixture(t *testing.T, f releaseGateFixture, wire func(*http.Req
 						NextAfter: 9}
 				}
 			}
+		}
+		if data == nil && f.additionalRead != nil {
+			data = f.additionalRead(r)
 		}
 		if data == nil {
 			t.Errorf("unexpected release API path: %s", r.URL)

@@ -10,6 +10,7 @@ import (
 
 	plumelog "github.com/birdordev/plumego/log"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
@@ -41,10 +42,11 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	store := controller.NewStore(db)
 	if dispatchLog != nil {
 		logger := plumelog.NewLogger(plumelog.LoggerConfig{Format: plumelog.LoggerFormatJSON, Output: dispatchLog})
-		store = store.WithDispatchObserver(inventoryDispatchLogger(logger))
 		if watchOnly {
+			logger = workloadWatchLogger(logger, models.CurrentBuildRevision())
 			store = store.WithWorkloadWatchRoundObserver(workloadWatchRoundLogger(logger))
 		}
+		store = store.WithDispatchObserver(inventoryDispatchLogger(logger))
 	}
 	execute := InventoryScheduleExecutor(db, profiles, nil)
 	if watchOnly {
@@ -72,6 +74,13 @@ func InventoryDispatchLogger(output io.Writer) func(controller.DispatchObservati
 	return inventoryDispatchLogger(plumelog.NewLogger(plumelog.LoggerConfig{Format: plumelog.LoggerFormatJSON, Output: output}))
 }
 
+func workloadWatchLogger(logger plumelog.StructuredLogger, revision string) plumelog.StructuredLogger {
+	if models.ValidBuildRevision(revision) {
+		return logger.WithFields(plumelog.Fields{"controller_revision": revision})
+	}
+	return logger
+}
+
 func inventoryDispatchLogger(logger plumelog.StructuredLogger) func(controller.DispatchObservation) {
 	return func(event controller.DispatchObservation) {
 		message := controller.InventoryDispatchEvent
@@ -80,7 +89,7 @@ func inventoryDispatchLogger(logger plumelog.StructuredLogger) func(controller.D
 		}
 		logger.Info(message, plumelog.Fields{
 			"schema_version": 1, "tenant": event.Tenant, "account": event.Account,
-			"provider": event.Provider, "kind": event.Kind, "schedule_id": event.ScheduleID, "fence": event.Fence,
+			"provider": event.Provider, "region": event.Region, "kind": event.Kind, "schedule_id": event.ScheduleID, "fence": event.Fence,
 			"due_at": event.DueAt.Format(time.RFC3339Nano), "claimed_at": event.ClaimedAt.Format(time.RFC3339Nano),
 			"due_wait_ms": max(0, event.ClaimedAt.Sub(event.DueAt).Milliseconds()),
 		})
@@ -102,6 +111,15 @@ func workloadWatchRoundLogger(logger plumelog.StructuredLogger) func(controller.
 			fields["outcome"] = event.Outcome
 			logger.Info(controller.WorkloadWatchRoundFailedEvent, fields)
 			return
+		}
+		if event.Snapshot != nil {
+			fields["snapshot_id"] = event.Snapshot.ID
+			fields["snapshot_observed_at"] = event.Snapshot.ObservedAt.UTC().Format(time.RFC3339Nano)
+			fields["workload_identities_sha256"] = event.Snapshot.IdentitiesSHA256
+			if version := event.Snapshot.ClusterVersion; version.Version != "" {
+				version.ObservedAt = version.ObservedAt.UTC()
+				fields["cluster_version"] = version
+			}
 		}
 		logger.Info(controller.WorkloadWatchRoundEvent, fields)
 	}

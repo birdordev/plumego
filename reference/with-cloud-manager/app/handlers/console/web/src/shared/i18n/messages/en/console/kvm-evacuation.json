@@ -56,7 +56,6 @@
   "ui.status_of_approval": "Status of approval",
   "ui.storage_not_available_pending_retry": "Storage not available pending retry",
   "ui.submission_of_results_to_be_confirmed_retry_will_follow_the_origi": "Submission of results to be confirmed. Retry will follow the original ID, version and membership order.",
-  "ui.substitute": "• Substitute",
   "ui.synchronising_folder_a906fa0d": "Synchronising folder",
   "ui.target_fencing_generation": "Target fencing generation",
   "ui.target_not_eligible_for_backup_verification": "Target not eligible for backup verification",
@@ -79,5 +78,7 @@
   "ui.view_vm_migration_receipt": "View migration receipt for VM {{0}}",
   "ui.virtual_machine_or_backup_changed": "Virtual machine or backup changed",
   "ui.virtual_machine_version": "Virtual machine version",
-  "ui.waiting_for_independent_fencing_confirmation": "Waiting for independent fencing confirmation"
+  "ui.waiting_for_independent_fencing_confirmation": "Waiting for independent fencing confirmation",
+  "ui.evacuation_request_reference": "{{0}} · Fence generation {{1}} · {{2}}",
+  "ui.evacuation_plan_reference": "{{0}} · {{1}} · Fence generation {{2}} · {{3}}"
 }

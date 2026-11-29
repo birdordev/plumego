@@ -59,7 +59,6 @@
   "ui.enter_the_verifier_principal_and_valid_actions_use_on_its_own_for": "請填寫核驗主體和有效的動作。全選使用單獨的 *，已釋出策略可清空動作停用。",
   "ui.evaluating_labels": "正在評估標籤…",
   "ui.evidence": "證據",
-  "ui.expired_a81418d0": "已過期 ·",
   "ui.expires_at": "到期時間",
   "ui.expiry": "過期",
   "ui.first_plan_priority": "最早計劃優先",
@@ -115,7 +114,6 @@
   "ui.observation_duration_sec": "觀測有效期（秒）",
   "ui.observation_expired": "觀測過期",
   "ui.observation_of_activities": "觀察到活動",
-  "ui.observations": "觀測",
   "ui.observations_6a5f8db0": "觀測項",
   "ui.organization_hierarchy_conflict": "請檢查上層組織、啟用中的子組織及關聯專案。",
   "ui.organization_id": "組織識別碼",
@@ -142,7 +140,6 @@
   "ui.received": "已領取",
   "ui.recent_backup_start": "最近可用備份起始",
   "ui.recent_recovery_time": "最近可恢復時間",
-  "ui.recent_refresh": "最近重新整理",
   "ui.refresh_inventory_status": "重新整理盤點狀態",
   "ui.register_account": "登記賬號",
   "ui.registered_identity_id": "已登記的身份 ID",
@@ -211,5 +208,13 @@
   "ui.version_control_not_enabled": "版本控制未啟用",
   "ui.version_control_to_be_observed": "版本控制待觀測",
   "ui.visible_database": "可見資料庫",
-  "ui.visible_object_barrel": "可見物件桶"
+  "ui.visible_object_barrel": "可見物件桶",
+  "ui.governance_member_with_revision": "身分 {{0}} · 版本 {{1}}",
+  "ui.governance_dispatch_deadline": "截止時間：{{0}}",
+  "ui.governance_rule_number": "規則 {{0}}",
+  "ui.governance_statistics_timestamp": "統計時間：{{0}}",
+  "ui.governance_observed_timestamp": "觀測時間：{{0}}",
+  "ui.governance_stale_observation_timestamp": "觀測已過期（{{0}}）",
+  "ui.governance_refresh_outcome": "最近重新整理：{{0}}",
+  "ui.governance_refresh_outcome_at": "最近重新整理：{{0}} · {{1}}"
 }

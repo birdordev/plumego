@@ -1,9 +1,7 @@
 {
-  "ui.cache_time": "• Cache time",
   "ui.check_the_full_record_name_address_type_and_ttl": "Check the full record name, address type and TTL.",
   "ui.check_the_ip_address_and_ttl_of_the_record_type": "Check the IP address and TTL of the record type.",
   "ui.could_not_initialise_bonobo": "Could not initialise Bonobo",
-  "ui.disabled_cache_time": "• Disabled. Cache time",
   "ui.dns_hidden_value_count": "Hidden values: {{0}}",
   "ui.dns_snapshot_summary": "{{0}} · DNS records: {{1}} · Collected at {{2}}",
   "ui.full_name": "Full name",
@@ -12,7 +10,6 @@
   "ui.no_dns_snapshot_available_for_the_time_being": "No DNS snapshot available for the time being.",
   "ui.public_network_dns_parsing_records": "Public Network DNS Parsing Records",
   "ui.reading_dns_snapshot": "Reading DNS snapshot...",
-  "ui.record_id": "Record ID",
   "ui.request_for_deletion_resolution": "Request for deletion resolution",
   "ui.request_to_add_a_public_network_resolution_record": "Request to add a public network resolution record",
   "ui.request_to_add_a_record": "Request to add a record",
@@ -22,7 +19,6 @@
   "ui.request_to_disable_public_network_resolution": "Request to disable public network resolution",
   "ui.request_to_disable_resolution": "Request to disable resolution",
   "ui.request_to_enable_public_network_resolution": "Request to enable public network resolution",
-  "ui.seconds_independent_approval_required": "Seconds. Independent approval required.",
   "ui.submission_of_request_for_correction": "Submission of request for correction",
   "ui.submit_a_creation_application": "Submit a creation application",
   "ui.target_ip_address": "Target IP address",
@@ -34,5 +30,10 @@
   "ui.this_record_is_deleted_after_independent_approval_recreate_the_re": "This record is deleted after independent approval. Recreate the record if you need to restore it later.",
   "ui.ttl_seconds": "TTL (seconds)",
   "ui.view_parsing_records": "View Parsing Records",
-  "ui.dns_address_with_ttl": "Current addresses: {{0}} · TTL: {{1}} seconds"
+  "ui.dns_address_with_ttl": "Current addresses: {{0}} · TTL: {{1}} seconds",
+  "ui.dns_record_create_approval_hint": "{{0}} · {{1}}. Creating a record requires independent approval.",
+  "ui.dns_record_update_approval_hint": "{{0}} · {{1}}. Updating a record requires independent approval.",
+  "ui.dns_record_status_approval_hint": "Current status: {{0}}. Cache time: {{1}}. This action requires independent approval.",
+  "ui.dns_record_delete_cache_hint": "Record ID: {{0}}. Cache time after disabling: {{1}}.",
+  "ui.dns_ttl_value": "TTL {{0}}"
 }

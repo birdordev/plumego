@@ -181,11 +181,12 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 	if publish == nil && !j.accountLimited {
 		finished, err := finishSchedule(ctx, s.db, j, outcome, delay, failures, false)
 		if err == nil && (outcome == "failure" || outcome == "throttled") {
-			s.reportWorkloadWatchRound(ctx, j, finished.at, outcome)
+			s.reportWorkloadWatchRound(ctx, j, finished.at, outcome, nil)
 		}
 		return err
 	}
 	var finished scheduleFinish
+	var snapshot *inventory.WorkloadWatchSnapshotEvidence
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		var err error
 		finished, err = finishSchedule(ctx, tx, j, outcome, delay, failures, publish != nil)
@@ -195,6 +196,13 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 		if publish != nil {
 			if err := publish(ctx, tx); err != nil {
 				return err
+			}
+			if outcome == "success" && j.task.ScheduleKind == WorkloadWatchScheduleKind && s.observeWatchRound != nil {
+				published, err := inventory.ReadPublishedWorkloadWatch(ctx, tx, j.task.Key, j.task.TargetID, j.task.CredentialRevision)
+				if err != nil {
+					return err
+				}
+				snapshot = &published
 			}
 		}
 		if j.accountLimited {
@@ -211,8 +219,8 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 		}
 		return nil
 	})
-	if err == nil && publish != nil && outcome == "success" {
-		s.reportWorkloadWatchRound(ctx, j, finished.at, outcome)
+	if err == nil && snapshot != nil {
+		s.reportWorkloadWatchRound(ctx, j, finished.at, outcome, snapshot)
 	}
 	return err
 }

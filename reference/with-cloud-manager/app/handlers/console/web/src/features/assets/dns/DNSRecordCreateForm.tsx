@@ -8,7 +8,7 @@ type Props = { base: string; asset: DNSAsset; observedAt: string; stamp: number 
 export function DNSRecordCreateForm({ base, asset, observedAt, stamp }: Props) {
   const exampleRecordName = 'www.' + asset.name
   return <>
-    <p>{asset.account} · {asset.name}{(' ' + translate('ui.need_for_independent_approval'))}</p>
+    <p>{translate('ui.dns_record_create_approval_hint', asset.account, asset.name)}</p>
     <OperationForm stamp={stamp} target={base + '/dns-zones/records'} revision={asset.ownership_revision} submitLabel={translate('ui.submit_a_creation_application')}
       payload={(form) => {
         const input = dnsCreationInputSchema.safeParse({

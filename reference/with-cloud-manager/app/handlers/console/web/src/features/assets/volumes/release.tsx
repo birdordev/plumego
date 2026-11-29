@@ -1,3 +1,4 @@
+import { formatNumber } from '../../../shared/display/number'
 import { translate } from '../../../shared/i18n/runtime'
 import { z } from 'zod'
 import { requestErrorMessage } from '../../../shared/api/requests'
@@ -45,7 +46,7 @@ function VolumeReleaseForm({ asset, base, stamp, signal }:
   ].filter(Boolean)
   return <>
     <p>{asset.account} / {asset.region} · {asset.id}</p>
-    <p>{info.name || translate('ui.unnamed')} · {info.size_gib}{(' ' + translate('ui.gib_ownership_revision') + ' ')}{info.ownership_revision}</p>
+    <p>{translate('ui.volume_release_reference', info.name || translate('ui.unnamed'), formatNumber(info.size_gib), info.ownership_revision)}</p>
     {blockers.length ? <ul aria-label={translate('ui.release_block')}>
       {blockers.map((blocker) => <li key={String(blocker)}>{blocker}</li>)}
     </ul> : <>

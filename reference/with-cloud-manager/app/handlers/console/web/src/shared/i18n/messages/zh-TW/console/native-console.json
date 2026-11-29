@@ -16,7 +16,6 @@
   "ui.openssh_rsa_public_key_pub": "OpenSSH RSA 公鑰（.pub）",
   "ui.please_use_the_corresponding_local_private_key_connection_immedia": "發放後請立即使用對應的本地私鑰連線。",
   "ui.public_key_fingerprints": "公鑰指紋",
-  "ui.ssh_o_stricthostkeychecking_yes_o_identitiesonly_yes_i_local_priv": "ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i 本地私鑰 -p",
   "ui.submission_of_requests_for_visits": "提交訪問申請",
   "ui.the_attribution_of_instances_has_changed_and_please_update_the_li": "例項歸屬已經變化，請重新整理資產列表。",
   "ui.use": "用途",

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/commands"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 )
 
@@ -38,7 +39,7 @@ func checkSignedCapacityDispatch(t *testing.T, server *httptest.Server, provider
 	claim("quiet", 5, capacity.Until, time.Second)
 	capacity.DispatchCohorts = []map[string]any{cohort("tenant", 2, 30), cohort("quiet", 1, 20)}
 	capacity.DispatchLog = log.Bytes()
-	args, signed := operationReleaseFixture(t, server.URL, provider, op, capacity.From, until, &capacity, false)
+	args, signed := operationReleaseFixture(t, server.URL, provider, op, capacity.From, until, operationReleaseFixtureOptions{Capacity: &capacity})
 	result := verifyCapacityRelease(t, server, args, signed, "")
 	var report struct {
 		Cohorts []struct {
@@ -58,23 +59,84 @@ func checkSignedCapacityDispatch(t *testing.T, server *httptest.Server, provider
 
 	stricter := capacity
 	stricter.DispatchCohorts = []map[string]any{cohort("tenant", 3, 20), cohort("quiet", 2, 20)}
-	strictArgs, strictEvidence := operationReleaseFixture(t, server.URL, provider, op, capacity.From, until, &stricter, false)
+	strictArgs, strictEvidence := operationReleaseFixture(t, server.URL, provider, op, capacity.From, until, operationReleaseFixtureOptions{Capacity: &stricter})
 	result = verifyCapacityRelease(t, server, strictArgs, strictEvidence, "capacity_dispatch_failed")
 	if !bytes.Contains(result, []byte("minimum_claims_not_met")) || !bytes.Contains(result, []byte("maximum_p95_exceeded")) {
 		t.Fatalf("stricter policy did not report both failures: %s", result)
 	}
 	incomplete := capacity
 	incomplete.DispatchCohorts = []map[string]any{cohort("quiet", 1, 20)}
-	badArgs, badEvidence := operationReleaseFixture(t, server.URL, provider, op, capacity.From, until, &incomplete, false)
+	badArgs, badEvidence := operationReleaseFixture(t, server.URL, provider, op, capacity.From, until, operationReleaseFixtureOptions{Capacity: &incomplete})
 	verifyCapacityRelease(t, server, badArgs, badEvidence, "inventory_dispatch_scope_mismatch")
 
 	missing := capacity
 	missing.DispatchLog = nil
-	missingArgs, missingEvidence := operationReleaseFixture(t, server.URL, provider, op, capacity.From, until, &missing, false)
+	missingArgs, missingEvidence := operationReleaseFixture(t, server.URL, provider, op, capacity.From, until, operationReleaseFixtureOptions{Capacity: &missing})
 	var output bytes.Buffer
 	err := commands.RunOperationsClient(t.Context(), missingArgs, server.URL, pitrServiceToken,
 		bytes.NewReader(missingEvidence), &output, server.Client().Transport)
 	if err == nil || !strings.Contains(err.Error(), "does not match the approved policy") || output.Len() != 0 {
 		t.Fatalf("missing signed dispatch log was not rejected: %v %s", err, &output)
 	}
+}
+
+func checkSignedCapacityDispatchScopes(t *testing.T, server *httptest.Server, provider string, op operations.Operation,
+	capacity capacityReleaseFixture, until time.Time, dispatch []byte,
+) {
+	t.Helper()
+	var outside bytes.Buffer
+	var allowedClaims, unrelatedClaims int
+	for line := range bytes.SplitSeq(bytes.TrimSpace(dispatch), []byte{'\n'}) {
+		var claim struct {
+			Account  string    `json:"account"`
+			Region   string    `json:"region"`
+			Kind     string    `json:"kind"`
+			Provider string    `json:"provider"`
+			Claimed  time.Time `json:"claimed_at"`
+		}
+		if err := json.Unmarshal(line, &claim); err != nil || claim.Region != op.Region || claim.Provider != provider ||
+			claim.Kind != "instance" || claim.Claimed.Before(capacity.From) || !claim.Claimed.Before(capacity.Until) {
+			t.Fatalf("controller did not emit scoped dispatch in the load window: %+v %v", claim, err)
+		}
+		switch claim.Account {
+		case op.Account:
+			allowedClaims++
+		case unrelatedCapacityDispatchAccount:
+			unrelatedClaims++
+			outside.Write(line)
+			outside.WriteByte('\n')
+		default:
+			t.Fatalf("unexpected dispatch account %q", claim.Account)
+		}
+	}
+	if allowedClaims != 1 || unrelatedClaims != 1 {
+		t.Fatalf("wanted one claim for each project, got approved=%d unrelated=%d", allowedClaims, unrelatedClaims)
+	}
+	capacity.DispatchCohorts = []map[string]any{{"tenant": "tenant", "provider": provider, "minimum_claims": 1, "maximum_p95_ms": 3000}}
+	capacity.RequireDispatchScopeCoverage = true
+	verify := func(log []byte, issue string, covered int) {
+		t.Helper()
+		capacity.DispatchLog = log
+		args, signed := operationReleaseFixture(t, server.URL, provider, op, capacity.From, until, operationReleaseFixtureOptions{Capacity: &capacity})
+		raw := verifyCapacityRelease(t, server, args, signed, issue)
+		var report struct {
+			Cohorts []struct {
+				Observed commands.DispatchWaitStats `json:"observed"`
+				Coverage struct {
+					Expected int                           `json:"expected"`
+					Covered  int                           `json:"covered"`
+					Missing  []inventory.FreshnessScopeKey `json:"missing"`
+				} `json:"scope_coverage"`
+			} `json:"cohorts"`
+		}
+		if err := json.Unmarshal(raw, &report); err != nil || len(report.Cohorts) != 1 || bytes.Contains(raw, []byte(unrelatedCapacityDispatchAccount)) {
+			t.Fatalf("invalid scoped dispatch report: %s %v", raw, err)
+		}
+		group := report.Cohorts[0]
+		if group.Observed.Claims != covered || group.Coverage.Expected != 1 || group.Coverage.Covered != covered || len(group.Coverage.Missing) != 1-covered {
+			t.Fatalf("nonapproved schedule contributed to release evidence: %s", raw)
+		}
+	}
+	verify(dispatch, "", 1)
+	verify(outside.Bytes(), "inventory_dispatch_scopes_missing", 0)
 }

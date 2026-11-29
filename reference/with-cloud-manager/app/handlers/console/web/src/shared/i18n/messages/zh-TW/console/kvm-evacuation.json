@@ -56,7 +56,6 @@
   "ui.status_of_approval": "審批狀態",
   "ui.storage_not_available_pending_retry": "儲存暫不可用，等待重試",
   "ui.submission_of_results_to_be_confirmed_retry_will_follow_the_origi": "提交結果待確認。重試會沿用原 ID、版本和成員順序。",
-  "ui.substitute": "· 代次",
   "ui.synchronising_folder_a906fa0d": "返回候選清單",
   "ui.target_fencing_generation": "目標隔離代次",
   "ui.target_not_eligible_for_backup_verification": "暫無具備備份校驗條件的目標",
@@ -79,5 +78,7 @@
   "ui.view_vm_migration_receipt": "檢視虛擬機器 {{0}} 的移轉回執",
   "ui.virtual_machine_or_backup_changed": "虛擬機器或備份已變更",
   "ui.virtual_machine_version": "虛擬機器版本",
-  "ui.waiting_for_independent_fencing_confirmation": "等待獨立隔離確認"
+  "ui.waiting_for_independent_fencing_confirmation": "等待獨立隔離確認",
+  "ui.evacuation_request_reference": "{{0}} · 隔離代次 {{1}} · {{2}}",
+  "ui.evacuation_plan_reference": "{{0}} · {{1}} · 隔離代次 {{2}} · {{3}}"
 }

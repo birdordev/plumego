@@ -1,3 +1,4 @@
+import { formatNumber } from '../../../shared/display/number'
 import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { PagedResults } from '../../../shared/collection/PagedResults'
@@ -38,7 +39,7 @@ export function AccountSchedules({ account, target, stamp, signal, back }: {
           <>{scheduleKindLabel(item.kind)}{item.target_id && <span className="minor">{item.target_id}</span>}</>,
           scheduleRegionLabel(item.region), item.interval_seconds, item.enabled ? translate('ui.enabled_dfb80223') : translate('ui.disabled_a8c3698b'),
           <>{item.last_outcome === 'success' && item.bucket_batch_rejected ? translate('ui.garbage_not_updated') : item.last_outcome && outcomes[item.last_outcome]}
-            {item.bucket_batch_rejected != null && <span className="minor">{(translate('ui.most_recently_submitted_batch_not_updated') + ' ')}{item.bucket_batch_rejected}{(' ' + translate('ui.a_barrel'))}</span>}</>,
+            {item.bucket_batch_rejected != null && <span className="minor">{translate('ui.schedule_bucket_batch_rejected_count', formatNumber(item.bucket_batch_rejected))}</span>}</>,
           item.enabled ? timestamp(item.next_at) : undefined,
           <div className="row-actions">
             <button type="button" disabled={busy} onClick={() => setSelected(item)}>{translate('ui.edit')}</button>

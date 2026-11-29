@@ -42,12 +42,12 @@ export default function EvacuationWorkspace({ target, signal, initialTab, back, 
     </div>
     {tab === 'batch' ? <PagedResults key="batch" target={target} read={listBatches} signal={signal}>{(items) => items.length
       ? <ul className="evacuation-list">{items.map((item) => <li key={item.id}>
-        <span>{timestamp(item.recorded_at)}{(' ' + translate('ui.substitute') + ' ')}{item.source_fence_generation} · {item.requester}</span>
+        <span>{translate('ui.evacuation_request_reference', timestamp(item.recorded_at), item.source_fence_generation, item.requester)}</span>
         <button type="button" onClick={() => open('batch', item.id)}>{item.id}</button>
       </li>)}</ul> : <p>{translate('ui.there_were_no_evacuations')}</p>}</PagedResults>
       : <PagedResults key="plan" target={target} read={listPlans} signal={signal}>{(items) => items.length
         ? <ul className="evacuation-list">{items.map((item) => <li key={item.id}>
-          <span>{planLabels[item.status]} · {timestamp(item.recorded_at)}{(' ' + translate('ui.substitute') + ' ')}{item.source_fence_generation} · {item.requester}</span>
+          <span>{translate('ui.evacuation_plan_reference', planLabels[item.status], timestamp(item.recorded_at), item.source_fence_generation, item.requester)}</span>
           <button type="button" onClick={() => open('plan', item.id)}>{item.id}</button>
         </li>)}</ul> : <p>{translate('ui.there_are_no_evacuation_plans')}</p>}</PagedResults>}
   </>

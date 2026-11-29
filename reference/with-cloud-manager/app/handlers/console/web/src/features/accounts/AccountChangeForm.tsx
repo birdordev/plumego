@@ -39,7 +39,8 @@ export function AccountChangeForm({ account, intent, target, projects, stamp, si
     void run(() => changeAccount(target, account.revision, change, signal), onSaved)
   }}>
     <h3>{actions[action]}</h3>
-    <p>{account.id}{(' ' + translate('ui.version') + ' ')}{account.revision}{intent.project && ' · ' + intent.project}</p>
+    <p>{intent.project ? translate('ui.account_project_reference_with_revision', account.id, account.revision, intent.project)
+      : translate('ui.account_reference_with_revision', account.id, account.revision)}</p>
     <p>{effects[action]}</p>
     {action === 'rotate' && <label>{translate('ui.new_credential_reference')}<input type="password" autoComplete="off" value={ref} required
       pattern={credentialPattern} maxLength={256} disabled={busy} onChange={(event) => setRef(event.target.value)} /></label>}

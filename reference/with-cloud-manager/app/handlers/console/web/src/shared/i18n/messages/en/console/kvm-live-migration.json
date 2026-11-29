@@ -31,5 +31,6 @@
   "ui.terminator": "Terminator",
   "ui.verify_fencing_and_stop": "Verify fencing and stop",
   "ui.when_rejected_the_application_will_be_closed_and_the_targeted_res": "When rejected, the application will be closed and the targeted resources set aside will be released.",
-  "ui.you_can_stop_the_migration_only_after_both_hosts_confirm_their_ne": "You can stop the migration only after both hosts confirm their new fencing generations."
+  "ui.you_can_stop_the_migration_only_after_both_hosts_confirm_their_ne": "You can stop the migration only after both hosts confirm their new fencing generations.",
+  "ui.migration_virtual_machine_reference": "Virtual machine {{0}}"
 }

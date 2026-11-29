@@ -29,7 +29,7 @@ export function canDeleteSnapshot(asset: Asset) {
 export function showSnapshotCreation(asset: Asset) {
   const target = projectURL() + '/snapshots'
   openDetail(translate('ui.create_a_cloud_screenshot'), (stamp) => <>
-    <p>{asset.account} / {asset.region} · {asset.id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision}</p>
+    <p>{translate('ui.asset_reference_with_revision', asset.account, asset.region, asset.id, asset.ownership_revision)}</p>
     <p className="hint">{translate('ui.independent_approval_is_required_attached_volumes_support_crash_c')}</p>
     <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_a_snapshot_application')}
       payload={(data) => ({ account: asset.account, region: asset.region, volume_id: asset.id,
@@ -44,7 +44,7 @@ export function showSnapshotDeletion(asset: Asset) {
   const target = projectURL() + '/snapshots/delete'
   openDetail(translate('ui.request_to_delete_the_cloud_screenshot'), (stamp) => <>
     <p>{asset.account} / {asset.region} · {asset.name || asset.id} · {asset.id}</p>
-    <p>{(translate('ui.source_volume') + ' ')}{asset.parent_id}{(' ' + translate('ui.attribution_version') + ' ')}{asset.ownership_revision} · {asset.snapshot?.class ?? '—'}</p>
+    <p>{translate('ui.snapshot_source_reference', asset.parent_id, asset.ownership_revision, asset.snapshot?.class ?? '—')}</p>
     <p className="hint">{translate('ui.after_deletion_this_snapshot_can_no_longer_restore_data_independe')}</p>
     <OperationForm stamp={stamp} target={target} revision={asset.ownership_revision} submitLabel={translate('ui.submission_of_a_request_for_deletion')}
       payload={() => ({ account: asset.account, region: asset.region, asset_id: asset.id, volume_id: asset.parent_id })} />

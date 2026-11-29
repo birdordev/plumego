@@ -22,17 +22,26 @@ func distinctReleaseCaseArtifacts(records []operationEvidenceRecord) bool {
 	type artifactUse struct {
 		role, digest string
 	}
+	type artifactRole struct {
+		role string
+		releaseArtifact
+	}
 	paths := make(map[string]artifactUse, len(records)*3)
 	digests := make(map[string]string, len(records)*3)
 	for _, record := range records {
-		for _, file := range []struct {
-			role string
-			releaseArtifact
-		}{
+		files := []artifactRole{
 			{"load_profile", record.LoadProfile},
 			{"raw_result", record.RawResult},
 			{"rollback", record.Rollback},
-		} {
+		}
+		if record.WorkloadIsolation != nil {
+			files = append(files,
+				artifactRole{"workload_isolation_manifest", record.WorkloadIsolation.Manifest},
+				artifactRole{"workload_isolation_dispatch", record.WorkloadIsolation.DispatchLog},
+				artifactRole{"workload_isolation_fault", record.WorkloadIsolation.FaultResult},
+			)
+		}
+		for _, file := range files {
 			use := artifactUse{file.role, file.SHA256}
 			if prior, exists := paths[file.Path]; exists && (prior != use || file.role == "raw_result") {
 				return false

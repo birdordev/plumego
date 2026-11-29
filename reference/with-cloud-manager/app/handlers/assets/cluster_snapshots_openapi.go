@@ -29,6 +29,9 @@ func ClusterWorkloadStatusOpenAPI(readAuth []openapi.SecurityRequirement) openap
 	report := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"as_of": stamp,
 		"state": openapi.String,
+		"cluster_version": {Type: "object", Properties: map[string]openapi.Schema{
+			"version": openapi.String, "observed_at": stamp,
+		}},
 		"snapshot": {Type: "object", Properties: map[string]openapi.Schema{
 			"id": {Type: "string", Format: "uuid"}, "total": openapi.Integer, "observed_at": stamp, "watch_round_started_at": stamp,
 		}},
@@ -46,7 +49,7 @@ func ClusterWorkloadStatusOpenAPI(readAuth []openapi.SecurityRequirement) openap
 			{Name: "region", In: "query", Required: true, Schema: openapi.String},
 		},
 		Responses: map[string]openapi.Response{
-			"200": {Description: "Cluster workload status. State is not_configured, paused, pending, observing, retrying, or stale. Snapshot content is visible under the current credential revision. Watch round timestamps and outcomes are scoped to the current activation. Re-enabling the watch returns pending until a new round finishes.", Content: map[string]openapi.MediaType{
+			"200": {Description: "Cluster workload status. State is not_configured, paused, pending, observing, retrying, or stale. Cluster version comes from the last provider inventory observation, when available. Snapshot content is visible under the current credential revision. Watch round timestamps and outcomes are scoped to the current activation. Re-enabling the watch returns pending until a new round finishes.", Content: map[string]openapi.MediaType{
 				"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{"data": report}}},
 			}},
 			"400": {Description: "invalid query parameters"}, "401": {Description: "invalid service credentials"},

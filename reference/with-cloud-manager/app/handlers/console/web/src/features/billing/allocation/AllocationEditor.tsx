@@ -98,7 +98,7 @@ export function AllocationEditor({ base }: { base: string }) {
     {error ? <p role="alert" className="notice" data-error="true">{error}</p> : null}
     {reviewed ? <section aria-label={translate('ui.share_preview')}>
       <DetailFields fields={[
-        [translate('ui.bill_version'), reviewed.result.report_revision_text + (reviewed.result.report_current ? translate('ui.current') : translate('ui.history'))],
+        [translate('ui.bill_version'), reviewed.result.report_current ? translate('ui.billing_current_revision', reviewed.result.report_revision_text) : translate('ui.billing_historical_revision', reviewed.result.report_revision_text)],
         [translate('ui.current_distribution_version'), reviewed.result.current_revision_text],
         [translate('ui.rule_sha_256'), <code>{reviewed.result.policy_sha256}</code>],
         [translate('ui.bill_lines'), reviewed.result.source_rows],

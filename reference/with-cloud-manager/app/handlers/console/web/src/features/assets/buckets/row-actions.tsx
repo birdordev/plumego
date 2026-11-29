@@ -21,7 +21,7 @@ function showSetting(asset: Asset, setting: 'versioning' | 'encryption', title: 
     ? { url: base + '/object-buckets/' + setting, account: asset.account, id: asset.id, revision: asset.ownership_revision }
     : undefined
   openDetail(title, (stamp, signal) => (
-    <Suspense fallback={<p role="status">{translate('ui.loading')}{title}…</p>}>
+    <Suspense fallback={<p role="status">{translate('ui.bucket_setting_loading', title)}</p>}>
       <BucketSettingPanel target={target} name={asset.name} signal={signal} setting={setting} mutation={mutation} stamp={stamp} />
     </Suspense>
   ))

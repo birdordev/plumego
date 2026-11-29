@@ -1,10 +1,7 @@
 {
   "ui.a_cloud_screenshot": "云盘快照",
-  "ui.applications": "申请",
-  "ui.attribution_version": "· 归属版本",
   "ui.capacity_gib": "容量（GiB）",
   "ui.creating": "创建中",
-  "ui.current_name": "当前名称",
   "ui.deleting": "删除中",
   "ui.dns_trust_area": "公网 DNS 托管区",
   "ui.elastic_ip": "弹性公网 IP",
@@ -38,7 +35,8 @@
   "ui.submission_of_applications": "提交申请",
   "ui.subnet": "子网",
   "ui.the_observations_have_expired": "观测已过期",
-  "ui.time_for_collection": "· 采集时间",
   "ui.unusual": "异常",
-  "ui.volume": "卷"
+  "ui.volume": "卷",
+  "ui.asset_reference_with_revision": "{{0}} / {{1}} · {{2}} · 归属版本 {{3}}",
+  "ui.asset_name_approval_hint": "当前名称为 {{0}}。此操作需要独立审批。"
 }

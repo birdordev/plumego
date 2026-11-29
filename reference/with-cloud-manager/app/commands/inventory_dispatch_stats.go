@@ -86,10 +86,13 @@ type dispatchClaimKey struct {
 type dispatchClaim struct {
 	dispatchClaimKey
 	DispatchCohort
-	Account   string    `json:"account"`
-	Kind      string    `json:"kind"`
-	DueAt     time.Time `json:"due_at"`
-	ClaimedAt time.Time `json:"claimed_at"`
+	Account            string    `json:"account"`
+	Kind               string    `json:"kind"`
+	Region             string    `json:"-"`
+	HasRegion          bool      `json:"-"`
+	ControllerRevision string    `json:"controller_revision"`
+	DueAt              time.Time `json:"due_at"`
+	ClaimedAt          time.Time `json:"claimed_at"`
 }
 
 type DispatchWaitStats struct {
@@ -215,16 +218,22 @@ func readDispatchClaims(ctx context.Context, options dispatchStatsOptions, input
 func decodeDispatchClaim(line []byte, options dispatchStatsOptions) (dispatchClaim, bool, error) {
 	var record struct {
 		dispatchClaim
-		Schema int    `json:"schema_version"`
-		Wait   *int64 `json:"due_wait_ms"`
+		Schema       int     `json:"schema_version"`
+		Wait         *int64  `json:"due_wait_ms"`
+		LoggedRegion *string `json:"region"`
 	}
 	if err := json.Unmarshal(line, &record); err != nil || record.Schema != 1 || record.ScheduleID < 1 || record.Fence < 1 ||
 		!validDispatchStatsLabel(record.Tenant) || !validDispatchStatsLabel(record.Provider) ||
 		!validDispatchStatsLabel(record.Account) || !validDispatchStatsLabel(record.Kind) ||
 		(record.Kind == controller.WorkloadWatchScheduleKind) != options.workloadWatch ||
+		(record.LoggedRegion != nil && *record.LoggedRegion != "" && !validDispatchStatsLabel(*record.LoggedRegion)) ||
+		(record.ControllerRevision != "" && !models.ValidBuildRevision(record.ControllerRevision)) ||
 		record.DueAt.IsZero() || record.ClaimedAt.IsZero() || record.ClaimedAt.Before(record.DueAt) ||
 		record.Wait == nil || *record.Wait != record.ClaimedAt.Sub(record.DueAt).Milliseconds() {
 		return dispatchClaim{}, false, errors.New("invalid dispatch claim")
+	}
+	if record.LoggedRegion != nil {
+		record.Region, record.HasRegion = *record.LoggedRegion, true
 	}
 	record.DueAt, record.ClaimedAt = record.DueAt.UTC(), record.ClaimedAt.UTC()
 	included := options.includes(record.ScheduleID, record.ClaimedAt)

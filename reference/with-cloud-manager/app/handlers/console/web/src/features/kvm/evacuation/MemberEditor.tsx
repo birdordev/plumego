@@ -31,7 +31,7 @@ export function MemberEditor({ candidate, sitePath, signal, onAdd, back }: {
     <label>{translate('ui.on_site_evidence_sha_256')}<input value={evidence} onChange={(event) => setEvidence(event.target.value)} autoComplete="off"
         maxLength={64} pattern="[0-9A-Fa-f]{64}" required />
     </label>
-    <label><input type="checkbox" checked={verified} onChange={(event) => setVerified(event.target.checked)} />{(' ' + translate('ui.request_a_valid_backup_reply'))}</label>
+    <label><input type="checkbox" checked={verified} onChange={(event) => setVerified(event.target.checked)} />{translate('ui.request_a_valid_backup_reply')}</label>
     <div className="row-actions">
       <button className="primary" disabled={!image || needsSpace || !evidenceSchema.safeParse(evidence.toLowerCase()).success}>{translate('ui.accession_list')}</button>
       <button type="button" onClick={back}>{translate('ui.synchronising_folder_a906fa0d')}</button>

@@ -21,5 +21,7 @@
   "ui.subnets_owned_by": "所屬子網",
   "ui.use_disk": "使用磁碟",
   "ui.use_image": "使用映象",
-  "ui.use_security_group": "使用安全組"
+  "ui.use_security_group": "使用安全組",
+  "ui.inventory_value_change": "{{0}} → {{1}}",
+  "ui.inventory_asset_reference": "{{0}} / {{1}} · {{2}}"
 }

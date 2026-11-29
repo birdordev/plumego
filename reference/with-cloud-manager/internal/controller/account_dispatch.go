@@ -18,9 +18,9 @@ const (
 
 // DispatchObservation records a committed schedule claim. The timestamps come from the same database.
 type DispatchObservation struct {
-	Tenant, Account, Provider, Kind string
-	ScheduleID, Fence               int64
-	DueAt, ClaimedAt                time.Time
+	Tenant, Account, Provider, Region, Kind string
+	ScheduleID, Fence                       int64
+	DueAt, ClaimedAt                        time.Time
 }
 
 // WithDispatchObserver sets an observer invoked synchronously after the claim transaction commits.
@@ -149,6 +149,7 @@ func (s Store) reportDispatch(j job, dueAt, claimedAt time.Time) {
 	if s.observeDispatch != nil {
 		s.observeDispatch(DispatchObservation{
 			Tenant: j.task.Key.Tenant, Account: j.task.Key.Account, Provider: j.task.Provider, Kind: j.task.ScheduleKind,
+			Region:     j.task.Key.Region,
 			ScheduleID: j.id, Fence: j.fence, DueAt: dueAt.UTC(), ClaimedAt: claimedAt.UTC(),
 		})
 	}
