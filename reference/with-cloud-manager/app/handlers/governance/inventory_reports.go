@@ -200,7 +200,7 @@ func InventoryFreshnessOpenAPI(readAuth []openapi.SecurityRequirement) openapi.O
 		{Name: "after", In: "query", Schema: openapi.String, Description: "Keep the filters and pass the next from the previous page."},
 		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
 		{Name: "scope_fingerprint", In: "query", Schema: openapi.Boolean, Description: "Returns fingerprints of the complete visible scope and its current credential revisions and schedule activations, independent of detail filters and pagination."},
-		{Name: "repeat_since", In: "query", Schema: dateTime, Description: "Counts up to two full scans per visible scope that started on or after this instant and completed by the snapshot under the current credential revision. Requires scope_fingerprint=true and microsecond precision."},
+		{Name: "repeat_since", In: "query", Schema: dateTime, Description: "Counts up to two full scans per visible scope that started on or after both this instant and the current schedule activation. Scans must complete by the snapshot under the current credential revision. Requires scope_fingerprint=true and microsecond precision."},
 	}, Responses: map[string]openapi.Response{
 		"200": {Description: "Enabled inventory schedules visible to the project, dispatch state, and complete scan freshness. The summary covers all schedules matching the account and provider filters.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{

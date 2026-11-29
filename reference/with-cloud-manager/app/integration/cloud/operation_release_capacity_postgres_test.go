@@ -155,6 +155,11 @@ func scanCapacityReleaseInventory(t *testing.T, store inventory.Store, fixture *
 
 func checkSignedCapacityRepeat(t *testing.T, server *httptest.Server, vendor string, op operations.Operation, capacity capacityReleaseFixture, until time.Time) {
 	t.Helper()
+	legacy := capacity
+	legacy.AssetReport = bytes.ReplaceAll(capacity.AssetReport, []byte(`"`+inventory.FreshnessRepeatWindowBasis+`"`), []byte(`"scan_started_and_completed"`))
+	legacyArgs, legacyEvidence := operationReleaseFixture(t, server.URL, vendor, op, legacy.From, until, operationReleaseFixtureOptions{Capacity: &legacy})
+	verifyCapacityRelease(t, server, legacyArgs, legacyEvidence, "asset_report_mismatch")
+
 	var report commands.AssetCapacityEvidence
 	if err := json.Unmarshal(capacity.AssetReport, &report); err != nil {
 		t.Fatal(err)

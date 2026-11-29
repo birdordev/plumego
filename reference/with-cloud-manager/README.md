@@ -146,9 +146,9 @@ cloud-manager governance inventory-sample lab compute --provider tencent-cvm --s
 
 API 的 `scope_fingerprint=true` 返回同一数据库快照内完整可见范围的 `scope-v1:` 指纹。该值随范围成员变化，与明细分页、排序、新鲜度及调度状态无关。响应也提供 `scope_binding_fingerprint`，将范围绑定到当前凭据版本、计划 ID 和最近一次启用时刻。清单模式的样本记录预期和实际范围指纹，以及绑定摘要。
 
-验收两轮全量盘点时，给清单模式增加 `--repeat-since`，传入验收起点的 RFC 3339 时间。API 对应参数为 `repeat_since`，须与 `scope_fingerprint=true` 一起使用，时间最多精确到微秒。每个样本的 `repeat_summary` 分别统计在当前凭据版本下完成两轮、一轮和零轮的范围。计入的扫描须在验收起点或之后启动，并在观测快照前成功提交末页。最后一个样本必须覆盖清单中每个范围的两轮完成，同时所有样本仍须通过原有新鲜度门槛。结尾记录增加 `repeat_threshold_met`。
+验收两轮全量盘点时，给清单模式增加 `--repeat-since`，传入验收起点的 RFC 3339 时间。API 对应参数为 `repeat_since`，须与 `scope_fingerprint=true` 一起使用，时间最多精确到微秒。每个样本的 `repeat_summary` 分别统计在当前凭据版本下完成两轮、一轮和零轮的范围。扫描须从验收起点与当前计划启用时间中较晚的时刻起启动，并在观测快照前成功提交末页。计划重新启用后，验收从新启用时刻重新累计。最后一个样本必须覆盖清单中每个范围的两轮完成，同时所有样本仍须通过原有新鲜度门槛。结尾记录增加 `repeat_threshold_met`。
 
-升级时先运行 `cloud-manager migrate` 应用当前版本的迁移。盘点完成记录依赖 `0134_inventory_completion`，调度报告依赖 `0137_inventory_account_dispatch`。窗口内两轮盘点依赖 `0223_inventory_repeat_window`，采样和发布核验要求 `window_basis` 为 `scan_started_and_completed`。缺少起始时间的历史扫描仍可为普通新鲜度提供基线。95% 目标须在真实厂商环境运行并采样。
+升级时先运行 `cloud-manager migrate` 应用当前版本的迁移。盘点完成记录依赖 `0134_inventory_completion`，调度报告依赖 `0137_inventory_account_dispatch`。窗口内两轮盘点依赖 `0223_inventory_repeat_window`。升级 API 和验收 CLI 后重新采集 `window_basis` 为 `scan_started_and_completed_since_activation` 的报告。缺少起始时间的历史扫描仍可为普通新鲜度提供基线。95% 目标须在真实厂商环境运行并采样。
 
 ## OpenStack 只读盘点
 

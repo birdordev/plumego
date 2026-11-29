@@ -739,7 +739,7 @@ cloud-manager governance inventory-sample lab compute --provider tencent-cvm \
   < scopes.json > inventory.ndjson
 ```
 
-检查末行的 `repeat_threshold_met` 和 `threshold_met` 均为 `true`，最后一个样本的 `repeat_summary.completed_twice` 等于清单大小。每个样本必须包含 `window_basis: scan_started_and_completed`，旧格式归档须重采。扫描必须在验收起点或之后启动，并在对应快照前完成。租约交接保留原开始时间，游标过期后从首页重扫才登记新代次。历史记录可继续提供新鲜度基线。凭据轮换后从新版本重新累计。翻页检查点、失败重试和反复读取同一完成记录均不增加计数。
+检查末行的 `repeat_threshold_met` 和 `threshold_met` 均为 `true`，最后一个样本的 `repeat_summary.completed_twice` 等于清单大小。每个样本必须包含 `window_basis: scan_started_and_completed_since_activation`，旧格式归档须重采。每个范围的扫描从验收起点与当前计划启用时间中较晚的时刻起纳入统计，并须在对应快照前完成。租约交接保留原开始时间，游标过期后从首页重扫才登记新代次。历史记录可继续提供新鲜度基线。凭据轮换或计划重新启用后重新累计，跨启用时间才完成的旧扫描留作普通新鲜度证据。翻页检查点、失败重试和反复读取同一完成记录均不增加计数。
 
 在同一测试窗口为全部普通盘点控制器启用 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。将同一部署、同一数据库历史的副本标准输出提取为逐行原始 JSON 对象，允许乱序和重复采集。按部署批准的窗口、低流量租户及等待门槛运行，以下参数为示例。
 

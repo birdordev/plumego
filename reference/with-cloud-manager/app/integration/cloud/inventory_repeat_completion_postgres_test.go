@@ -3,10 +3,12 @@ package cloudtest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -157,6 +159,69 @@ func TestAcceptanceInventoryRepeatRejectsScansStartedBeforeWindow(t *testing.T) 
 		if _, done, err := store.ScanPage(t.Context(), startFreshnessScan(t, store, key), restarted); err != nil || !done {
 			t.Fatalf("restarted scan did not finish: done=%t error=%v", done, err)
 		}
+	}
+	assertInventoryRepeat(t, handler, path, since, 3, 0, 0)
+}
+
+func TestAcceptanceInventoryRepeatRestartsAtScheduleActivation(t *testing.T) {
+	db, handler := prepareFreshnessReport(t)
+	hash := sha256.Sum256([]byte(inventoryAdminToken))
+	execFreshness(t, db, `INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
+		VALUES ('lab','activation-admin','service','fixture','activation-admin');
+		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role)
+		VALUES ('lab','compute','activation-admin','admin')`)
+	execFreshness(t, db, `INSERT INTO cmp_service_tokens (token_hash,tenant_id,principal_id,expires_at)
+		VALUES ($1,'lab','activation-admin',now()+interval '10 minutes')`, hash[:])
+	var since time.Time
+	if err := db.QueryRowContext(t.Context(), "SELECT clock_timestamp()").Scan(&since); err != nil {
+		t.Fatal(err)
+	}
+	since = since.UTC()
+	path := freshnessPath + "?scope_fingerprint=true&repeat_since=" + since.Format(time.RFC3339Nano)
+	keys := []inventory.Key{
+		{Tenant: "lab", Account: "tc", Region: "ap-test", Kind: provider.Instance},
+		{Tenant: "lab", Account: "ali", Region: "cn-test", Kind: provider.Instance},
+		{Tenant: "lab", Account: "hw", Region: "cn-test", Kind: provider.Instance},
+	}
+	store := inventory.NewStore(db)
+	for _, key := range keys {
+		for range 2 {
+			finishFreshnessScan(t, store, startFreshnessScan(t, store, key))
+		}
+	}
+	before := assertInventoryRepeat(t, handler, path, since, 3, 0, 0)
+	var partials []inventory.Claim
+	for _, key := range keys {
+		claim, done, err := store.ScanPage(t.Context(), startFreshnessScan(t, store, key), freshnessDiscovery{next: "previous-plan"})
+		if err != nil || done {
+			t.Fatalf("could not start scan before schedule activation: %t %v", done, err)
+		}
+		partials = append(partials, claim)
+	}
+	for _, key := range keys {
+		var id int64
+		if err := db.QueryRowContext(t.Context(), `SELECT schedule_id FROM cmp_inventory_schedules
+			WHERE (tenant_id,account_id,region,kind)=($1,$2,$3,$4) AND target_id=''`, key.Tenant, key.Account, key.Region, key.Kind).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		route := "/v1/tenants/lab/projects/compute/cloud-accounts/" + key.Account + "/inventory-schedules/" + strconv.FormatInt(id, 10)
+		scheduleResponse(t, handler, "PATCH", route, inventoryAdminToken, `"1"`, `{"interval_seconds":60,"enabled":false}`, 200)
+		scheduleResponse(t, handler, "PATCH", route, inventoryAdminToken, `"2"`, `{"interval_seconds":60,"enabled":true}`, 200)
+	}
+	after := assertInventoryRepeat(t, handler, path, since, 0, 0, 3)
+	if after.ScopeFingerprint != before.ScopeFingerprint || after.ScopeBindingFingerprint == before.ScopeBindingFingerprint || after.Summary.Fresh != 3 {
+		t.Fatalf("activation did not preserve ordinary freshness and rebind the evidence: %+v", after)
+	}
+	for _, partial := range partials {
+		finishFreshnessScan(t, store, partial)
+	}
+	assertInventoryRepeat(t, handler, path, since, 0, 0, 3)
+	for _, key := range keys {
+		finishFreshnessScan(t, store, startFreshnessScan(t, store, key))
+	}
+	assertInventoryRepeat(t, handler, path, since, 0, 3, 0)
+	for _, key := range keys {
+		finishFreshnessScan(t, store, startFreshnessScan(t, store, key))
 	}
 	assertInventoryRepeat(t, handler, path, since, 3, 0, 0)
 }

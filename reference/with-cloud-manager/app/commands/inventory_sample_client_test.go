@@ -14,6 +14,10 @@ func TestInventoryRepeatRequiresFullWindowEvidence(t *testing.T) {
 	if validInventoryRepeatSummary(&repeat, since, asOf, 2) {
 		t.Fatal("accepted a completion-only report without full-window evidence")
 	}
+	repeat.WindowBasis = "scan_started_and_completed"
+	if validInventoryRepeatSummary(&repeat, since, asOf, 2) {
+		t.Fatal("accepted a report that does not bind scan start to schedule activation")
+	}
 	repeat.WindowBasis = inventory.FreshnessRepeatWindowBasis
 	if !validInventoryRepeatSummary(&repeat, since, asOf, 2) {
 		t.Fatal("rejected a consistent full-window report")
