@@ -2818,6 +2818,85 @@ go run ./cmd/cloud-manager event-disable project-a-audit
 
 `202` 表示云管已提交本地受理。外部归档在接收端提交后才可作为独立证据。故障窗口包含尚未投递的记录时，继续使用独立的客户端受理记录和下游证据核对覆盖范围。首次登记只覆盖后续受理。
 
+#### 部署受理归档接收端
+
+将 `CLOUD_MANAGER_ADMISSION_ARCHIVE_DATABASE_URL` 指向独立故障域的 PostgreSQL。先用迁移角色执行 `admission-archive migrate`，再用服务角色运行接收进程。PostgreSQL 需要启用 `fsync`。服务角色需要对 `cmp_archived_admissions` 和 `cmp_archived_admission_confirmations` 的 `SELECT`、`INSERT` 权限，对确认表 `confirmed_at` 列的 `UPDATE` 权限，以及对迁移账本的 `SELECT` 权限。导出、清单草稿和核对用只读角色，该角色仅需读取归档表及确认表。
+
+将以下配置保存在权限为 `0600` 或更严格的 JSON 文件中，并将 `CLOUD_MANAGER_ADMISSION_ARCHIVE_PROFILE` 指向该文件。各项目的 `sink` 与对应发布端配置的 `id` 一致，`secret` 使用该接收端的独立签名密钥。同一云管环境的项目绑定使用同一个 `source`，不同环境使用不同的 `source`。直连使用 TLS。由受信任的反向代理终止 TLS 时，接收进程可以监听回环地址。
+
+```json
+{
+  "listen": "127.0.0.1:8098",
+  "certificate_file": "/etc/cloud-manager/receiver.crt",
+  "private_key_file": "/etc/cloud-manager/receiver.key",
+  "bindings": [
+    {
+      "source": "production-region-a",
+      "sink": "project-a-audit",
+      "tenant": "tenant-id",
+      "project": "project-a",
+      "secret": "<与对应发布端一致的签名密钥>"
+    }
+  ]
+}
+```
+
+```sh
+cloud-manager admission-archive migrate
+cloud-manager admission-archive serve
+cloud-manager admission-archive export production-region-a \
+  2026-11-29T00:00:00Z 2026-11-29T01:00:00Z > admissions.json
+```
+
+接收路径为 `POST /events`。归档事务同步提交后，接收端另起事务记录确认时间。两个事务都启用 WAL 刷盘，原有更严格的同步复制级别继续生效。确认提交后才返回 204。同一来源的原样重投保留正文、写入时间和已生成的确认，投递身份或正文冲突返回 409。通过校验的同范围其他事件返回 204，独立终态归档由相应接收端维护。`/readyz` 检查迁移、写权限和 PostgreSQL 持久化设置，`/healthz` 检查进程。
+
+`export` 按 `source` 和 `accepted_at` 读取已落库的回执，包含两个时间端点。时间参数采用微秒精度的 RFC 3339 格式。单次导出最多 50,000 笔，超出时缩小窗口。导出时重新核对原始正文和摘要。`received_at` 是首次写入时间，`confirmed_at` 是归档事务完成 WAL 刷盘后取得的时间上界。历史回执和未完成确认的回执可能缺少 `confirmed_at`。原样重投可为它们生成当时的新确认。归档中的 `status` 是首次受理状态。恢复清单中的 `expected_operations[].status` 由审阅人使用后续证据填写，之后按恢复流程签名。
+
+#### 用归档生成恢复清单草稿
+
+`admission-archive proof SOURCE` 使用归档库的只读凭据。从恢复库的 `operation-recovery status` 取冻结代次、引用和截止点，并从下游回执或已审阅的处置记录取终态。把这些信息组织为下列审阅输入。归档库按所选来源提供操作的租户、项目、账号、地域、动作和原受理时间。
+
+```json
+{
+  "version": 1,
+  "generation": 1,
+  "freeze_evidence_ref": "incident-2026/recovered-writer",
+  "evidence_ref": "incident-2026/approved-readback",
+  "coverage_from": "2026-11-28T08:00:00Z",
+  "cutoff_at": "2026-11-28T10:00:00Z",
+  "outcomes": [
+    {
+      "operation_id": "OPERATION-ID",
+      "tenant": "lab",
+      "project": "compute",
+      "status": "succeeded",
+      "provider_request_id": "provider-request-id"
+    }
+  ]
+}
+```
+
+```sh
+cloud-manager admission-archive proof production-region-a < review.json > proof.json
+```
+
+命令核对覆盖窗口内的所有回执，包含两个时间端点。审阅输入显式列出的更早操作也会纳入，例如冻结后才结算的历史操作。清单中缺少归档记录、缺少终态、重复 ID、越过截止点或租户项目不一致时，命令失败并且不写出草稿。先保留独立归档和原审阅材料，再由独立审阅人核对覆盖范围、签署 `proof.json` 并执行 [恢复预览](#恢复期间冻结云端派发)。未送达归档的受理须凭其他独立证据按同一格式审核。
+
+#### 核对故障时点的受理归档覆盖
+
+保留独立客户端运行 `operations measure-admission` 生成的报告，用实际事故或演练故障时点作为截止时间。客户端、云管源库、归档库和故障时点记录方应使用同步时钟。归档核对使用归档库的只读凭据。
+
+```sh
+cloud-manager admission-archive audit production-region-a 2026-11-29T01:00:00Z \
+  < admission.json > archive-audit.json
+```
+
+报告将截止时点前客户端确认受理的操作按 ID 核对，分别统计按时确认、迟到、缺少持久化确认、缺失，以及作用域或受理时间冲突。批量提交按操作计数。截止时点后才收到的 202 单独统计。截止前已发出但结果不明、回执无效或重复的请求单独列为不确定。报告附客户端文件及原负载清单的 SHA-256。
+
+至少确认一笔操作、截止时点前确认的每笔受理均有同时点或更早的 `confirmed_at`、没有不确定请求且客户端采集未中断时，命令返回成功。覆盖不足时仍输出报告并返回非零。迟到重投或补齐确认后，原事故时点的覆盖结果继续失败。该报告对应独立客户端实际观测的请求范围。归档库自身的跨节点接管和故障域隔离仍按部署环境验证。解冻继续使用签名清单、恢复库和云端只读证据核验。
+
+发布策略可启用 `admission_coverage`。启用后，`operations verify-release` 从签名证据的负载清单、客户端报告和归档导出重新计算覆盖，并与已批准的终态集合和恢复账本比对。 [发布验收流程](acceptance.md#高可用与恢复证据随操作发布核验)
+
 #### 恢复时核对接收方回执
 
 隔离旧发布器并保持恢复库的云端写入冻结时，可用接收系统已验签、已提交的终态回执核对恢复库。命令使用 `CLOUD_MANAGER_DATABASE_URL` 和 `CLOUD_MANAGER_EVENT_PROFILES` 中已绑定的接收端。

@@ -64,6 +64,15 @@ func TestOperationAdmissionTracksReceiptIntegrityAndHTTPFailures(t *testing.T) {
 		strings.Contains(output, admissionTestToken) || strings.Contains(output, "key-throttled") || strings.Contains(output, "asset-private") {
 		t.Fatalf("missing HTTP status or unsafe evidence: %s", output)
 	}
+	decoded, _, err := readClientAdmissionReport(strings.NewReader(output), report.FinishedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	audit := admissionArchiveAudit{CutoffAt: report.FinishedAt}
+	if _, ids, err := audit.collect(decoded); err != nil || len(ids) != 1 || ids[0] != "operation-1" ||
+		audit.Counts.Uncertain != 3 || audit.Counts.Rejected != 1 {
+		t.Fatalf("archive audit could not use the client report: %+v %v", audit.Counts, err)
+	}
 }
 
 func TestOperationAdmissionRejectsInvalidPlanBeforeTraffic(t *testing.T) {

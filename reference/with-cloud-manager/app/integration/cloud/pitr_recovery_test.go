@@ -146,9 +146,14 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	waitPITRDone(t, source, pending.ID)
 	sourceWorker()
 	pendingDelivery := assertPITREvidence(t, source, pending.ID, "succeeded", "done", true)
+	sentAt := time.Now()
 	later := submitPITRPower(t, sourceAPI, fixture, "start", "after-point")
+	clientReceivedAt := time.Now()
+	clientEvidence := pitrClientAdmissionEvidence(t, sentAt, clientReceivedAt, later)
 	assertPITREvidence(t, source, later.ID, "queued", "queued", false)
+	receiver.assertAdmissionArchiveGap(t, clientEvidence, clientReceivedAt, later.ID, "archive_missing")
 	receiver.publish(t, source)
+	receiver.assertAdmissionArchiveGap(t, clientEvidence, clientReceivedAt, later.ID, "archived_after_cutoff")
 	receiver.assertEffects(t, prior.ID, pending.ID, 1)
 	dispositions := map[string]string{prior.ID: "succeeded", pending.ID: "succeeded", parked.ID: "failed", later.ID: "failed"}
 	receipts := receiver.receiptManifest(t)
@@ -212,14 +217,12 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	if got := submitPITRPower(t, restoredAPI, fixture, "stop", "in-flight"); got.ID != pending.ID || got.Status != "applying" {
 		t.Fatalf("in-flight key changed after recovery: %+v", got)
 	}
-	proof := operations.RecoveryProof{Version: 1, Generation: fence.Generation, FreezeEvidence: freezeRef,
-		Evidence: "fixture/pitr/reviewed-evidence", CutoffAt: *fence.CutoffAt, CoverageFrom: evidenceFrom.UTC(),
-		ExpectedOperations: receiver.archivedAdmissions(t, dispositions),
-	}
-	proofDigest := sha256.Sum256([]byte("fixture/pitr/reviewed-evidence"))
-	if preview, err := recoveryStore.PreviewRecoveryDispatch(t.Context(), proof, proofDigest, "", 10); err != nil ||
-		preview.ReadyToThaw || preview.Counts["pending_readback"] != 1 || preview.Counts["undispatched"] != 1 || preview.Counts["missing"] != 1 {
-		t.Fatalf("preview conflated the lost admission and the in-flight provider effect: %+v, error %v", preview, err)
+	coverageFrom := prior.CreatedAt.Add(time.Microsecond)
+	proof, proofRaw := receiver.archiveProof(t, coverageFrom, fence, dispositions)
+	proofDigest := sha256.Sum256(proofRaw)
+	if preview := previewSignedArchiveProof(t, recoveryStore, proofRaw); preview.ReadyToThaw ||
+		preview.Counts["pending_readback"] != 1 || preview.Counts["undispatched"] != 1 || preview.Counts["missing"] != 1 {
+		t.Fatalf("preview conflated the lost admission and the in-flight provider effect: %+v", preview)
 	}
 	reconcile := func(manifest delivery.ReceiptManifest) delivery.Reconciliation {
 		t.Helper()
@@ -299,7 +302,9 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	}
 	receiver.publish(t, restored)
 	receiver.assertEffects(t, prior.ID, pending.ID, 2)
-	receiver.archivedAdmissions(t, dispositions)
+	if _, replay := receiver.archiveProof(t, coverageFrom, fence, dispositions); sha256.Sum256(replay) != proofDigest {
+		t.Fatal("replayed deliveries changed the recovery draft")
+	}
 	reconciledAt := time.Now().UTC()
 	if canceled, err := recoveryStore.CancelBeforeDispatch(t.Context(), pitrServiceToken, identity.Scope{Tenant: "tenant", Project: "project"}, parked.ID); err != nil || canceled.Status != "failed" {
 		t.Fatalf("could not dispose of the unchanged restored operation: %+v, %v", canceled, err)

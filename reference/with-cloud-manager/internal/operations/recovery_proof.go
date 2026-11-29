@@ -11,7 +11,7 @@ import (
 
 const RecoveryProofMigration = "0212_operation_recovery_proofs"
 
-const maxRecoveryProofOperations = 50000
+const MaxRecoveryProofOperations = 50000
 
 var ErrRecoveryAdmissionMissing = errors.New("recovery proof contains an admission missing from the restored ledger")
 var ErrRecoveryAdmissionMismatch = errors.New("recovery proof conflicts with a restored admission or terminal outcome")
@@ -39,13 +39,13 @@ type RecoveryAdmission struct {
 	ProviderRequestID *string   `json:"provider_request_id,omitempty"`
 }
 
-func (p RecoveryProof) valid(digest [sha256.Size]byte) bool {
+func (p RecoveryProof) Validate() error {
 	if p.Version != 1 || p.Generation <= 0 || !evidenceReference.MatchString(p.FreezeEvidence) ||
 		!evidenceReference.MatchString(p.Evidence) || p.FreezeEvidence == p.Evidence ||
 		p.CoverageFrom.IsZero() || !p.CoverageFrom.Before(p.CutoffAt) ||
 		!p.CoverageFrom.Equal(p.CoverageFrom.Truncate(time.Microsecond)) || !p.CutoffAt.Equal(p.CutoffAt.Truncate(time.Microsecond)) ||
-		p.ExpectedOperations == nil || len(p.ExpectedOperations) > maxRecoveryProofOperations || digest == ([sha256.Size]byte{}) {
-		return false
+		p.ExpectedOperations == nil || len(p.ExpectedOperations) > MaxRecoveryProofOperations {
+		return ErrInvalid
 	}
 	seen := make(map[string]bool, len(p.ExpectedOperations))
 	for _, item := range p.ExpectedOperations {
@@ -55,11 +55,11 @@ func (p RecoveryProof) valid(digest [sha256.Size]byte) bool {
 			item.AcceptedAt.IsZero() || item.AcceptedAt.After(p.CutoffAt) || !item.AcceptedAt.Equal(item.AcceptedAt.Truncate(time.Microsecond)) ||
 			(item.Status != "succeeded" && item.Status != "failed") ||
 			(item.ProviderRequestID != nil && *item.ProviderRequestID != "" && !requestIDPattern.MatchString(*item.ProviderRequestID)) {
-			return false
+			return ErrInvalid
 		}
 		seen[item.ID] = true
 	}
-	return true
+	return nil
 }
 
 func (p RecoveryProof) matchesFence(fence RecoveryFence) bool {
@@ -68,7 +68,7 @@ func (p RecoveryProof) matchesFence(fence RecoveryFence) bool {
 }
 
 func recoveryProofInput(proof RecoveryProof, digest [sha256.Size]byte) (string, error) {
-	if !proof.valid(digest) {
+	if digest == ([sha256.Size]byte{}) || proof.Validate() != nil {
 		return "", ErrInvalid
 	}
 	expected, err := json.Marshal(proof.ExpectedOperations)

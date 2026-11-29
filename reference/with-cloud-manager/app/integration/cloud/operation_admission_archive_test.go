@@ -99,23 +99,23 @@ func TestAcceptanceOperationAdmissionArchive(t *testing.T) {
 	var deliveryID, sequence string
 	err = db.QueryRowContext(ctx, `SELECT o.body,o.public_id::text,e.event_id::text
 		FROM cmp_operation_event_outbox o JOIN cmp_instance_operation_events e ON e.event_id=o.admission_sequence
-		WHERE o.sink_id='archive' AND o.event_type=$1 AND e.operation_id=$2`, admissionTopic, op.ID).Scan(&body, &deliveryID, &sequence)
+		WHERE o.sink_id='archive' AND o.event_type=$1 AND e.operation_id=$2`, delivery.AdmissionTopic, op.ID).Scan(&body, &deliveryID, &sequence)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var event admissionDelivery
+	var event delivery.AdmissionEvent
 	if err := json.Unmarshal(body, &event); err != nil {
 		t.Fatal(err)
 	}
-	if event.ID != op.ID || event.AdmissionID != "cmp-op-admission-v1:"+op.ID ||
-		event.DeliveryID != deliveryID || event.Sequence != sequence || event.Type != admissionTopic || event.SchemaVersion != 1 ||
+	if event.OperationID != op.ID || event.AdmissionID != "cmp-op-admission-v1:"+op.ID ||
+		event.DeliveryID != deliveryID || event.Sequence != sequence || event.Type != delivery.AdmissionTopic || event.SchemaVersion != 1 ||
 		event.Tenant != scope.Tenant || event.Project != scope.Project || event.Status != "awaiting_approval" ||
 		event.Account != op.Account || event.Region != op.Region || event.Action != op.Action ||
 		event.ResourceKind != string(op.ResourceKind) || !event.AcceptedAt.Equal(op.CreatedAt) || event.OccurredAt.Before(op.CreatedAt) {
 		t.Fatalf("incorrect admission event: %+v", event)
 	}
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil || len(fields) != 15 || event.ProviderRequestID != nil {
+	if err := json.Unmarshal(body, &fields); err != nil || len(fields) != 15 {
 		t.Fatalf("unexpected admission payload fields: %d, %v", len(fields), err)
 	}
 }

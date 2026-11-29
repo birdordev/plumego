@@ -3,6 +3,7 @@ package commands
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -196,6 +197,11 @@ func (f *releaseRecoveryFixture) writeArchive(t *testing.T) {
 
 func (f releaseRecoveryFixture) run(t *testing.T) (operationReleaseReport, error) {
 	t.Helper()
+	return f.gate.run(t, f.serve(t), nil, nil)
+}
+
+func (f releaseRecoveryFixture) serve(t *testing.T) *httptest.Server {
+	t.Helper()
 	wire := func(request *http.Request, data any) (int, any) {
 		switch value := data.(type) {
 		case operations.Operation:
@@ -218,5 +224,5 @@ func (f releaseRecoveryFixture) run(t *testing.T) (operationReleaseReport, error
 		}
 		return http.StatusOK, data
 	}
-	return f.gate.run(t, serveReleaseFixture(t, f.gate, wire), nil, nil)
+	return serveReleaseFixture(t, f.gate, wire)
 }

@@ -9,27 +9,27 @@ import (
 	"with-cloud-manager/internal/delivery"
 )
 
-func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchive, timeline releaseRecoveryTimeline, expectedSHA256 string) bool {
+func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchive, timeline releaseRecoveryTimeline, expectedSHA256 string) map[string]string {
 	manifestData, manifestOK := archive.readVerified(files.ReceiptManifest)
 	reportData, reportOK := archive.readVerified(files.ReceiptReport)
 	var manifest delivery.ReceiptManifest
 	var report delivery.Reconciliation
 	if !manifestOK || !reportOK || !decodeUniqueObject(manifestData, &manifest, true) || !decodeUniqueObject(reportData, &report, true) {
-		return false
+		return nil
 	}
 	if !report.Clean || !releaseIdentifier(manifest.Sink) || manifest.Sink != report.Sink ||
 		manifest.Tenant != timeline.Tenant || manifest.Project != timeline.Project || report.Tenant != manifest.Tenant ||
 		report.Project != manifest.Project || !validRecoveryReceiptWindow(manifest, report, timeline) {
-		return false
+		return nil
 	}
 	if len(manifest.ExpectedEffects) < 2 || len(manifest.ExpectedEffects) > delivery.MaxReconcileReceipts ||
 		len(manifest.Receipts) < len(manifest.ExpectedEffects) || len(manifest.Receipts) > delivery.MaxReconcileReceipts ||
 		len(report.ExpectedEffects) != len(manifest.ExpectedEffects) || len(report.Items) != len(manifest.Receipts) {
-		return false
+		return nil
 	}
 	verified := verifiedRecoveryReceiptItems(manifest, report, timeline)
 	if verified == nil {
-		return false
+		return nil
 	}
 	expected := make(map[string]string, len(manifest.ExpectedEffects))
 	for i, effect := range manifest.ExpectedEffects {
@@ -37,12 +37,15 @@ func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchi
 		if !releaseIdentifier(effect.OperationID) || expected[effect.OperationID] != "" ||
 			(effect.Status != "succeeded" && effect.Status != "failed") || check.ExpectedTerminalEffect != effect ||
 			check.State != "verified" || check.SourceStatus != effect.Status || verified[effect.OperationID] != effect.Status {
-			return false
+			return nil
 		}
 		expected[effect.OperationID] = effect.Status
 	}
-	return expected[timeline.ConfirmedOperation] == "succeeded" && expected[timeline.RecoveredOperation] == "succeeded" &&
-		recoveryExpectedEffectsSHA256(expected) == expectedSHA256
+	if expected[timeline.ConfirmedOperation] != "succeeded" || expected[timeline.RecoveredOperation] != "succeeded" ||
+		recoveryExpectedEffectsSHA256(expected) != expectedSHA256 {
+		return nil
+	}
+	return expected
 }
 
 func recoveryExpectedEffectsSHA256(expected map[string]string) string {

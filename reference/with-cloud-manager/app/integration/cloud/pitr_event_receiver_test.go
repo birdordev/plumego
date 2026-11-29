@@ -17,6 +17,7 @@ import (
 	dbutil "github.com/birdordev/plumego/store/db"
 	"github.com/birdordev/plumego/x/messaging/webhook"
 
+	"with-cloud-manager/app/handlers/admissionarchive"
 	"with-cloud-manager/internal/delivery"
 )
 
@@ -35,20 +36,29 @@ func startPITREventReceiver(t *testing.T, root string, target rolloutPowerTarget
 	pitrCommand(t, "initdb", "-D", cluster.data, "-U", "postgres", "--no-locale", "--auth-local=trust", "--auth-host=reject")
 	cluster.configure(t, "\nlisten_addresses = ''\nunix_socket_directories = "+pitrSetting(cluster.socket)+"\n")
 	db := cluster.start(t)
+	if err := delivery.MigrateAdmissionArchive(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	pitrExec(t, db, `CREATE TABLE fixture_effects (
 		effect_id text PRIMARY KEY, action text NOT NULL, asset text NOT NULL, status text NOT NULL
 	);
 	CREATE TABLE fixture_receipts (
 		delivery_id uuid PRIMARY KEY, effect_id text NOT NULL REFERENCES fixture_effects,
 		body_hash bytea NOT NULL, body bytea NOT NULL
-	);
-	CREATE TABLE fixture_admissions (
-		admission_id text PRIMARY KEY, delivery_id uuid UNIQUE NOT NULL,
-		body_hash bytea NOT NULL, body bytea NOT NULL
 	);`)
 	const secret = "fixture-pitr-event-key-with-more-than-32-bytes"
+	admissions, err := admissionarchive.New(delivery.NewAdmissionArchive(db), []delivery.ArchiveBinding{{
+		Source: pitrArchiveSource, Sink: "pitr-fixture", Tenant: "tenant", Project: "project", Secret: secret,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /events", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Webhook-Event") == delivery.AdmissionTopic {
+			admissions.ServeHTTP(w, r)
+			return
+		}
 		verified, err := webhook.VerifyHMAC(r, webhook.HMACConfig{
 			Secret: []byte(secret), Header: "X-Webhook-Signature", Prefix: "v1=", MaxBody: 8192,
 			SignedFormat: webhook.PayloadTimestampBody, Replay: webhook.HMACReplayConfig{TimestampHeader: "X-Webhook-Timestamp"},
@@ -60,10 +70,6 @@ func startPITREventReceiver(t *testing.T, root string, target rolloutPowerTarget
 		}
 		if r.Header.Get("X-Webhook-Id") != "pitr-fixture" {
 			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		if r.Header.Get("X-Webhook-Event") == admissionTopic {
-			archivePITRAdmission(t, db, target, w, r, verified.Body)
 			return
 		}
 		var event struct {

@@ -31,6 +31,11 @@ platform:
   operation-recovery-thaw-proof: independent-signed-admissions-reconciled-bidirectionally-with-the-restored-ledger-in-the-thaw-transaction
   operation-recovery-preview: signed-read-only-admission-findings-with-bounded-pagination-and-the-same-thaw-comparison
   operation-admission-archive: opt-in-first-admission-webhooks-with-transactional-capture-and-stable-retry-identity
+  operation-admission-receiver: independent-verified-receipt-storage-with-source-bound-retry-and-time-window-export
+  operation-admission-proof-draft: read-only-archive-and-reviewed-outcome-reconciliation-for-external-signing
+  operation-admission-coverage-audit: client-confirmed-receipt-reconciliation-at-an-incident-cutoff-with-late-and-unknown-classification
+  operation-admission-durability: synchronous-archive-wal-commit-with-a-separate-confirmation-before-acknowledgement
+  operation-release-admission-coverage: signed-workload-and-archive-evidence-reconciliation-at-the-recovery-disruption-boundary
   operation-worker-tenant: optional-reserved-process-capacity-with-tenant-scoped-leasing-and-inline-expiration
   operation-worker-tenant-indexes: concurrent-index-build-with-interruption-recovery-and-startup-gate
   operation-worker-tenant-rotation: transactional-shared-worker-round-robin-with-eligibility-and-lock-contention-fallback

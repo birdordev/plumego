@@ -1,0 +1,133 @@
+package commands
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"time"
+
+	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/internal/delivery"
+	"with-cloud-manager/internal/operations"
+)
+
+type releaseRecoveryAdmissionPolicy struct {
+	Source         string `json:"source"`
+	WorkloadSHA256 string `json:"workload_sha256"`
+}
+
+func (p releaseRecoveryAdmissionPolicy) valid() bool {
+	return releaseIdentifier(p.Source) && validReleaseHex(p.WorkloadSHA256, sha256.Size)
+}
+
+type releaseRecoveryAdmissionArchive struct {
+	Workload      releaseArtifact `json:"workload"`
+	ClientReport  releaseArtifact `json:"client_report"`
+	ArchiveExport releaseArtifact `json:"archive_export"`
+}
+
+func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePolicy, timeline releaseRecoveryTimeline,
+	approved releaseRecoveryAdmissionPolicy, files releaseRecoveryAdmissionArchive, effects map[string]string, acceptedAt map[string]time.Time,
+) (*admissionArchiveAudit, string) {
+	const invalid = "recovery_admission_unverified"
+	workload, workloadOK := archive.readVerified(files.Workload)
+	clientReport, clientOK := archive.readVerified(files.ClientReport)
+	archiveExport, exportOK := archive.readVerified(files.ArchiveExport)
+	if !workloadOK || !clientOK || !exportOK {
+		return nil, invalid
+	}
+	report, digest, err := readClientAdmissionReport(bytes.NewReader(clientReport), timeline.DisruptedAt)
+	if err != nil || report.ManifestSHA256 != approved.WorkloadSHA256 || report.Tenant != timeline.Tenant ||
+		report.Project != timeline.Project || report.From.Before(policy.From) || report.From.After(timeline.RecoveryPointAt) ||
+		report.Until.After(policy.Until) || !report.FinishedAt.Before(timeline.ThawedAt) {
+		return nil, invalid
+	}
+	base, err := projecthttp.BaseURL(policy.APIBase)
+	if err != nil || !matchesCapacityBase(report.APIBase, base) {
+		return nil, invalid
+	}
+	manifest, manifestDigest, err := readOperationAdmissionManifest(bytes.NewReader(workload), base, timeline.Tenant, timeline.Project)
+	if err != nil || manifestDigest != approved.WorkloadSHA256 || !validRecoveryAdmissionPlan(manifest, report) {
+		return nil, invalid
+	}
+	if _, _, err := planOperationAdmission(manifest, base, report.From, report.Until); err != nil {
+		return nil, invalid
+	}
+	result := newAdmissionArchiveAudit(report, approved.Source, digest, timeline.DisruptedAt)
+	expected, _, err := result.collect(report)
+	if err != nil {
+		return nil, invalid
+	}
+	receipts, valid := readRecoveryArchiveExport(archiveExport, approved.Source, report, timeline.DisruptedAt)
+	if !valid {
+		return nil, invalid
+	}
+	result.evaluate(expected, receipts)
+	if !result.Passed {
+		return &result, "recovery_admission_coverage_failed"
+	}
+	if len(expected) != len(effects) {
+		result.Passed = false
+		return &result, "recovery_admission_operation_set_mismatch"
+	}
+	for _, item := range expected {
+		if effects[item.id] == "" {
+			result.Passed = false
+			return &result, "recovery_admission_operation_set_mismatch"
+		}
+		receipt := receipts[item.id]
+		scope := manifest.Requests[item.index-1].Expected[item.position]
+		if receipt.Account != scope.Account || receipt.Region != scope.Region || receipt.Action != scope.Action {
+			result.Passed = false
+			return &result, "recovery_admission_scope_mismatch"
+		}
+		if liveTime, required := acceptedAt[item.id]; required && !receipt.AcceptedAt.Equal(liveTime) {
+			result.Passed = false
+			return &result, "recovery_admission_timestamp_mismatch"
+		}
+	}
+	return &result, ""
+}
+
+func validRecoveryAdmissionPlan(manifest operationAdmissionManifest, report operationAdmissionReport) bool {
+	if !report.From.Equal(manifest.StartAt) || !report.Until.Equal(manifest.StartAt.Add(time.Duration(manifest.DurationSeconds)*time.Second)) ||
+		report.Rate != manifest.Rate || report.Workers != manifest.Workers || len(report.Samples) != len(manifest.Requests) {
+		return false
+	}
+	for i, sample := range report.Samples {
+		request := manifest.Requests[i]
+		at := report.From.Add(time.Duration(i) * time.Second / time.Duration(manifest.Rate))
+		if sample.Case != request.Case || (sample.SentAt != nil && sample.SentAt.Before(at)) {
+			return false
+		}
+		if (sample.State == "accepted" || sample.State == "duplicate_receipt") &&
+			(len(sample.OperationIDs) != len(request.Expected) || (sample.BatchID != "") != (request.Command == "submit-batch")) {
+			return false
+		}
+	}
+	return true
+}
+
+func readRecoveryArchiveExport(data []byte, source string, report operationAdmissionReport, cutoff time.Time) (map[string]delivery.ArchivedAdmission, bool) {
+	var document delivery.AdmissionExport
+	through := report.Until
+	if cutoff.Before(through) {
+		through = cutoff
+	}
+	if !decodeUniqueObject(data, &document, true) || document.Version != 1 || document.Source != source ||
+		document.From.IsZero() || document.From.After(report.From) || document.Through.Before(through) ||
+		document.Receipts == nil || len(document.Receipts) > operations.MaxRecoveryProofOperations {
+		return nil, false
+	}
+	receipts := make(map[string]delivery.ArchivedAdmission, len(document.Receipts))
+	deliveries := make(map[string]bool, len(document.Receipts))
+	for _, receipt := range document.Receipts {
+		if !receipt.Valid() || !validReleaseHex(receipt.BodySHA256, sha256.Size) ||
+			receipt.AcceptedAt.Before(document.From) || receipt.AcceptedAt.After(document.Through) || receipt.ReceivedAt.IsZero() ||
+			(receipt.ConfirmedAt != nil && receipt.ConfirmedAt.Before(receipt.ReceivedAt)) ||
+			receipts[receipt.OperationID].OperationID != "" || deliveries[receipt.DeliveryID] {
+			return nil, false
+		}
+		receipts[receipt.OperationID], deliveries[receipt.DeliveryID] = receipt, true
+	}
+	return receipts, true
+}

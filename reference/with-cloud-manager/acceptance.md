@@ -201,7 +201,17 @@ CLOUD_MANAGER_TEST_PITR=1 go test -race -count=1 -timeout=180s -parallel=3 \
 
 同一接收库还持久保存四条签名首次受理回执。恢复试验从独立归档读取受理身份和受理时间，并与预先选定的终态处置组合成解冻核验清单。重投恢复点前的回执须沿用原投递 ID 和正文，接收库始终保留四条受理。回执见于接收库而缺失于恢复库的操作必须阻止解冻。
 
-`TestAcceptanceOperationAdmissionArchive` 覆盖登记前的迁移检查、跨租户和项目隔离、审批转队、同键重试、入队失败回滚和关闭订阅。工单补发验收检查同一首次事件同时产生工单和受理回执。
+`admission-archive proof` 验收包括窗口两端、显式纳入的历史受理、超出截止点、不同来源和项目、缺失项、重复项以及审阅顺序。三云物理恢复演练通过该命令生成草稿，对原字节签名后调用恢复预览。恢复点前回执重投后，重新生成的草稿须与原草稿字节一致。
+
+`admission-archive audit` 以独立客户端的 202 和归档持久化确认核对故障时点覆盖。在三云物理演练中，针对同一笔已返回 202 的操作，发布器启动前报告缺失。回执到达后重新使用相同截止点，报告改为迟到并继续失败。验收还覆盖写入早于截止点而确认迟到、旧记录缺少确认、批量计数、截止时点相等、响应跨过截止点、结果不确定和跨项目字段隐藏。
+
+`TestAcceptanceOperationAdmissionArchive` 覆盖登记前的迁移检查、跨租户和项目隔离、审批转队、同键重试、入队失败回滚和关闭订阅。工单补发验收检查同一首次事件同时产生工单和受理回执。三云物理恢复使用可部署的归档接收处理器和导出仓储。接收端验收另外覆盖过期签名、正文身份冲突、重复 JSON 字段、不同来源的相同操作 ID、导出时间端点、存储损坏和数据库故障。
+
+独立进程验收在空库上重复迁移，接收角色只具有归档和确认所需的权限，并发重投同一回执只保存一行。进程收到 SIGTERM 后完成排空，随后用只读角色执行 CLI 导出。归档库未创建云管操作账本。
+
+持久化确认验收将数据库会话默认设为异步提交，并在归档表和确认表的写入触发器核对当前事务采用同步提交。确认事务注入失败后接收端返回 503，已经持久化的原正文仍可查到，确认时间留空。原样重投补齐确认并保留首次写入时间，历史截止点判为迟到。
+
+在独立 PostgreSQL 17 归档库中复现相同故障，收到 503 后立即中止 PostgreSQL。数据库崩溃恢复后仍保留正文和待确认记录，重投得到 204，原截止点的覆盖核对继续失败。关闭 `fsync` 时，就绪探针和签名回执接收均返回 503。
 
 在恢复库启动发布器前，读取独立接收库持久化的终态回执。云端只读观测前，对账应将原启动标为 `matched`、关机标为 `source_unsettled`。只读结算后对账应报告一个 `matched` 和一个 `regenerated`。CLI 验收还覆盖缺失操作、跨项目隔离、摘要冲突和已结算但缺少发件箱记录。
 
@@ -211,7 +221,7 @@ CLOUD_MANAGER_TEST_PITR=1 go test -race -count=1 -timeout=180s -parallel=3 \
 
 每家通过后输出一条 `physical_pitr` JSON，记录恢复点、停主、来源隔离、API 就绪、租约接管、云端结算以及回执对账完成的时间。`recovery_point_lag_ms` 是恢复点至停主的时间差，`api_recovery_ms`、`cloud_settlement_ms` 和 `receipt_reconciliation_ms` 分别记录三个恢复阶段的耗时。报告保留已确认、已接管和缺失的操作 ID，以便跟账本或外部清单关联。
 
-在 4 CPU 的 Linux arm64 容器内以 PostgreSQL 17 并行运行三家演练，API 恢复就绪耗时 620–629 毫秒，就绪至云端结算耗时 112–137 毫秒，结算至回执复核完成耗时 59–63 毫秒。每家预先留出一条恢复点后受理，三份含该受理的覆盖报告均标记回执缺失。
+在 4 CPU 的 Linux arm64 容器内以 PostgreSQL 17 并行运行三家演练，API 恢复就绪耗时 428–526 毫秒，就绪至云端结算耗时 105–134 毫秒，结算至回执复核完成耗时 59–62 毫秒。每家预先留出一条恢复点后受理，三份含该受理的覆盖报告均标记回执缺失。
 
 目标环境验收还需核对存储和归档连续性、旧实例隔离、恢复点之后有无未入账的云端效果、对外发件箱接收方状态，以及实际 RTO 和 RPO。
 
@@ -357,6 +367,10 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
       "confirmed_case": "start-confirmed",
       "recovered_case": "stop-recovered",
       "expected_effects_sha256": "替换为独立预期清单摘要",
+      "admission_coverage": {
+        "source": "production-region-a",
+        "workload_sha256": "替换为获批受理负载清单的SHA-256"
+      },
       "maximum_recovery_point_lag_ms": 30000,
       "maximum_api_recovery_ms": 60000,
       "maximum_reconciliation_ms": 120000
@@ -388,13 +402,22 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
       "name": "ecs-pitr",
       "timeline": {"path":"timeline.json","sha256":"替换为该文件的SHA-256"},
       "receipt_manifest": {"path":"receipts.json","sha256":"替换为该文件的SHA-256"},
-      "receipt_report": {"path":"reconcile.json","sha256":"替换为该文件的SHA-256"}
+      "receipt_report": {"path":"reconcile.json","sha256":"替换为该文件的SHA-256"},
+      "admission_coverage": {
+        "workload": {"path":"admission-workload.json","sha256":"替换为该文件的SHA-256"},
+        "client_report": {"path":"admission-client.json","sha256":"替换为该文件的SHA-256"},
+        "archive_export": {"path":"admission-archive.json","sha256":"替换为该文件的SHA-256"}
+      }
     }
   ]
 }
 ```
 
 `verify-release` 将时间线与在线读取的首次派发和终态事件比对，拒绝派发重放和以人工成功代替只读结算。它分别计算恢复点至故障、故障至 API 就绪、API 就绪至云端对账完成的耗时，按毫秒向上取整后校验批准上限。恢复前已确认的操作必须保留原始投递。只读恢复的操作允许使用重新生成的投递。接收端清单必须覆盖批准的全部预期终态，且每条投递都与恢复库对账报告一致。即使归档报告标记通过，缺少独立清单中的受理也会阻止发布。输出的 `recovery` 段列出各项耗时及具体失败原因。实际隔离动作和云端读回由签名审阅人依据现场原始记录核对。
+
+在要求独立受理归档覆盖的恢复用例中启用 `admission_coverage`，预先批准归档来源及受理负载摘要。策略摘要按负载文件去除首尾空白后的原始字节计算，签名证据引用的各文件摘要使用完整原始字节。归档三个原始文件。负载来自获批的 `measure-admission` 输入，客户端报告由独立客户端保存，归档导出由对应来源的 `admission-archive export` 产生，覆盖客户端负载窗口截至故障点的部分。
+
+发布核验使用时间线的 `disrupted_at` 重新计算覆盖。故障前客户端确认的操作集合须与已批准终态集合一致。归档要核对每笔操作的项目、账号、地域和动作，两条代表操作的 `accepted_at` 还须匹配恢复库在线读取结果。迟到、未确认、缺失、不确定或其他不一致均使发布失败。报告的 `recovery[].admission_coverage` 记录重新计算的计数和差异。旧策略省略该字段时继续执行已批准的恢复时间线和终态回执核验。
 
 #### 混合容量证据随操作发布核验
 

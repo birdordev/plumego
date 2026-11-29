@@ -1,0 +1,177 @@
+package commands
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"with-cloud-manager/internal/delivery"
+	"with-cloud-manager/internal/operations"
+)
+
+func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		name, issue string
+		edit        func(*releaseRecoveryAdmissionFixture)
+	}{
+		{name: "binds-approved-workload-and-persisted-receipts"},
+		{name: "late-confirmation", issue: "recovery_admission_coverage_failed", edit: func(f *releaseRecoveryAdmissionFixture) {
+			late := f.timeline.DisruptedAt.Add(time.Microsecond)
+			f.export.Receipts[0].ConfirmedAt = &late
+		}},
+		{name: "unconfirmed", issue: "recovery_admission_coverage_failed", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.export.Receipts[0].ConfirmedAt = nil
+		}},
+		{name: "missing-admission", issue: "recovery_admission_coverage_failed", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.export.Receipts = f.export.Receipts[1:]
+		}},
+		{name: "unknown-client-result", issue: "recovery_admission_coverage_failed", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.client.Samples[1].State, f.client.Samples[1].OperationIDs, f.client.Samples[1].HTTPStatus = "unknown", nil, 502
+		}},
+		{name: "approved-effect-omitted", issue: "recovery_admission_operation_set_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.client.Samples[1] = operationAdmissionSample{Index: 2, Case: "start", State: "not_sent"}
+		}},
+		{name: "wrong-account", issue: "recovery_admission_scope_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.export.Receipts[1].Account = "other-account"
+		}},
+		{name: "wrong-accepted-time", issue: "recovery_admission_timestamp_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.export.Receipts[1].AcceptedAt = f.export.Receipts[1].AcceptedAt.Add(-time.Microsecond)
+		}},
+		{name: "wrong-source", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.export.Source = "other-environment"
+		}},
+		{name: "wrong-origin", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.client.APIBase = "https://other.example.test"
+		}},
+		{name: "short-archive-window", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.export.Through = f.export.Through.Add(-time.Microsecond)
+		}},
+		{name: "receipt-identity-reused", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.export.Receipts[1].DeliveryID = f.export.Receipts[0].DeliveryID
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReleaseRecoveryAdmissionFixture(t)
+			if tc.edit != nil {
+				tc.edit(&f)
+			}
+			f.write(t)
+			report, err := f.gate.run(t, f.server, nil, nil)
+			passed := tc.issue == ""
+			if (err == nil) != passed || report.Passed != passed || len(report.Recovery) != 1 || report.Recovery[0].Passed != passed {
+				t.Fatalf("unexpected release result: %+v %v", report, err)
+			}
+			recovery := report.Recovery[0]
+			if passed && (recovery.AdmissionCoverage == nil || !recovery.AdmissionCoverage.Passed ||
+				recovery.AdmissionCoverage.Counts.ArchivedBefore != 2 || !recovery.AdmissionCoverage.CutoffAt.Equal(f.timeline.DisruptedAt)) {
+				t.Fatalf("coverage did not bind to the recovery incident: %+v", recovery.AdmissionCoverage)
+			}
+			if !passed && (!slices.Contains(recovery.Issues, tc.issue) ||
+				(recovery.AdmissionCoverage != nil && recovery.AdmissionCoverage.Passed)) {
+				t.Fatalf("expected %s: %+v", tc.issue, recovery)
+			}
+		})
+	}
+}
+
+func TestOperationReleaseRecoveryRejectsUnapprovedAdmissionArchive(t *testing.T) {
+	for _, tc := range []string{"missing-archive", "reused-path", "different-workload", "tampered-export"} {
+		t.Run(tc, func(t *testing.T) {
+			f := newReleaseRecoveryAdmissionFixture(t)
+			f.write(t)
+			coverage := f.gate.recovery[0].AdmissionCoverage
+			switch tc {
+			case "missing-archive":
+				f.gate.recovery[0].AdmissionCoverage = nil
+			case "reused-path":
+				coverage.ArchiveExport = coverage.ClientReport
+			case "different-workload":
+				f.gate.policy.Recovery[0].AdmissionCoverage.WorkloadSHA256 = strings.Repeat("b", 64)
+			case "tampered-export":
+				writeReleaseFixture(t, f.gate.root, coverage.ArchiveExport.Path, []byte("{}"))
+			}
+			report, err := f.gate.run(t, f.server, nil, nil)
+			if err == nil || report.Passed {
+				t.Fatalf("release accepted unapproved evidence: %+v %v", report, err)
+			}
+			if tc == "different-workload" || tc == "tampered-export" {
+				if len(report.Recovery) != 1 || !slices.Contains(report.Recovery[0].Issues, "recovery_admission_unverified") {
+					t.Fatalf("expected an artifact verification issue: %+v", report)
+				}
+			} else if len(report.Cases) != 0 {
+				t.Fatalf("invalid signed archive was used for API evaluation: %+v", report)
+			}
+		})
+	}
+}
+
+type releaseRecoveryAdmissionFixture struct {
+	releaseRecoveryFixture
+	server   *httptest.Server
+	workload operationAdmissionManifest
+	client   operationAdmissionReport
+	export   delivery.AdmissionExport
+}
+
+func newReleaseRecoveryAdmissionFixture(t *testing.T) releaseRecoveryAdmissionFixture {
+	t.Helper()
+	f := releaseRecoveryAdmissionFixture{releaseRecoveryFixture: newReleaseRecoveryFixture(t)}
+	f.server = f.serve(t)
+	policy := f.gate.policy
+	accepted := policy.From.Add(time.Minute)
+	start, end := accepted.Add(-time.Second), accepted.Add(time.Second)
+	base := f.server.URL + "/prefix"
+	f.workload = operationAdmissionManifest{APIBase: base, Tenant: policy.Tenant, Project: policy.Project, StartAt: start,
+		DurationSeconds: 2, Rate: 1, Workers: 1, Cases: []operationAdmissionCase{{Name: "start", MaxP95MS: 3000}}}
+	f.client = operationAdmissionReport{Version: 1, APIBase: base, Tenant: policy.Tenant, Project: policy.Project,
+		From: start, Until: end, FinishedAt: end.Add(time.Second), Rate: 1, Workers: 1, ThresholdMet: true}
+	f.export = delivery.AdmissionExport{Version: 1, Source: "approved-archive", From: start, Through: end}
+	for i, record := range f.gate.records {
+		awaited := policy.Cases[i]
+		scope := operationAdmissionScope{Account: awaited.Account, Region: awaited.Region, Action: awaited.Action, AssetID: record.AssetID}
+		body, err := json.Marshal(operations.Input{Account: scope.Account, Region: scope.Region, Action: scope.Action, AssetID: scope.AssetID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.workload.Requests = append(f.workload.Requests, operationAdmissionRequest{Case: "start", Command: "submit",
+			Revision: 1, Key: fmt.Sprintf("fixture-key-%d", i), Body: body, Expected: []operationAdmissionScope{scope}})
+		sent := start.Add(time.Duration(i) * time.Second)
+		f.client.Samples = append(f.client.Samples, operationAdmissionSample{Index: i + 1, Case: "start", State: "accepted",
+			HTTPStatus: http.StatusAccepted, SentAt: &sent, RTTMS: durationMS(accepted.Add(10 * time.Millisecond).Sub(sent)),
+			OperationIDs: []string{record.Operation}})
+		confirmedAt := accepted.Add(20 * time.Millisecond)
+		f.export.Receipts = append(f.export.Receipts, delivery.ArchivedAdmission{
+			AdmissionEvent: delivery.AdmissionEvent{DeliveryID: fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1),
+				Sequence: fmt.Sprint(i + 1), SchemaVersion: 1, Type: delivery.AdmissionTopic, OccurredAt: accepted, AcceptedAt: accepted,
+				Tenant: policy.Tenant, Project: policy.Project, OperationID: record.Operation, AdmissionID: "cmp-op-admission-v1:" + record.Operation,
+				Account: scope.Account, Region: scope.Region, ResourceKind: "instance", Action: scope.Action, Status: "queued"},
+			BodySHA256: releaseSHA256([]byte(record.Operation)), ReceivedAt: accepted.Add(15 * time.Millisecond), ConfirmedAt: &confirmedAt,
+		})
+	}
+	return f
+}
+
+func (f *releaseRecoveryAdmissionFixture) write(t *testing.T) {
+	t.Helper()
+	f.writeArchive(t)
+	write := func(name string, data any) releaseArtifact {
+		t.Helper()
+		serialized, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeReleaseFixture(t, f.gate.root, name, serialized)
+		return releaseArtifact{Path: name, SHA256: releaseSHA256(serialized)}
+	}
+	workload := write("recovery-workload.json", f.workload)
+	f.client.ManifestSHA256 = workload.SHA256
+	f.gate.policy.Recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionPolicy{Source: "approved-archive", WorkloadSHA256: workload.SHA256}
+	f.gate.recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionArchive{
+		Workload: workload, ClientReport: write("recovery-client.json", f.client), ArchiveExport: write("recovery-admissions.json", f.export),
+	}
+}

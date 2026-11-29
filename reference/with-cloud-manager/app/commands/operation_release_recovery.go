@@ -9,21 +9,23 @@ import (
 const maximumReleaseRecoveryCases = 16
 
 type releaseRecoveryCase struct {
-	Name                    string `json:"name"`
-	Kind                    string `json:"kind"`
-	ConfirmedCase           string `json:"confirmed_case"`
-	RecoveredCase           string `json:"recovered_case"`
-	ExpectedEffectsSHA256   string `json:"expected_effects_sha256"`
-	MaximumRecoveryPointMS  *int64 `json:"maximum_recovery_point_lag_ms"`
-	MaximumAPIRecoveryMS    int64  `json:"maximum_api_recovery_ms"`
-	MaximumReconciliationMS int64  `json:"maximum_reconciliation_ms"`
+	Name                    string                          `json:"name"`
+	Kind                    string                          `json:"kind"`
+	ConfirmedCase           string                          `json:"confirmed_case"`
+	RecoveredCase           string                          `json:"recovered_case"`
+	ExpectedEffectsSHA256   string                          `json:"expected_effects_sha256"`
+	MaximumRecoveryPointMS  *int64                          `json:"maximum_recovery_point_lag_ms"`
+	MaximumAPIRecoveryMS    int64                           `json:"maximum_api_recovery_ms"`
+	MaximumReconciliationMS int64                           `json:"maximum_reconciliation_ms"`
+	AdmissionCoverage       *releaseRecoveryAdmissionPolicy `json:"admission_coverage,omitempty"`
 }
 
 type releaseRecoveryArchive struct {
-	Name            string          `json:"name"`
-	Timeline        releaseArtifact `json:"timeline"`
-	ReceiptManifest releaseArtifact `json:"receipt_manifest"`
-	ReceiptReport   releaseArtifact `json:"receipt_report"`
+	Name              string                           `json:"name"`
+	Timeline          releaseArtifact                  `json:"timeline"`
+	ReceiptManifest   releaseArtifact                  `json:"receipt_manifest"`
+	ReceiptReport     releaseArtifact                  `json:"receipt_report"`
+	AdmissionCoverage *releaseRecoveryAdmissionArchive `json:"admission_coverage,omitempty"`
 }
 
 type releaseRecoveryTimeline struct {
@@ -51,13 +53,14 @@ type releaseRecoveryTimeline struct {
 }
 
 type releaseRecoveryResult struct {
-	Name               string   `json:"name"`
-	Kind               string   `json:"kind"`
-	RecoveryPointLagMS *int64   `json:"recovery_point_lag_ms,omitempty"`
-	APIRecoveryMS      *int64   `json:"api_recovery_ms,omitempty"`
-	ReconciliationMS   *int64   `json:"reconciliation_ms,omitempty"`
-	Issues             []string `json:"issues"`
-	Passed             bool     `json:"passed"`
+	Name               string                 `json:"name"`
+	Kind               string                 `json:"kind"`
+	RecoveryPointLagMS *int64                 `json:"recovery_point_lag_ms,omitempty"`
+	APIRecoveryMS      *int64                 `json:"api_recovery_ms,omitempty"`
+	ReconciliationMS   *int64                 `json:"reconciliation_ms,omitempty"`
+	AdmissionCoverage  *admissionArchiveAudit `json:"admission_coverage,omitempty"`
+	Issues             []string               `json:"issues"`
+	Passed             bool                   `json:"passed"`
 }
 
 func validReleaseRecoveryPolicy(policy operationReleasePolicy) bool {
@@ -80,7 +83,8 @@ func validReleaseRecoveryPolicy(policy operationReleasePolicy) bool {
 			confirmed.ExpectedStatus != "succeeded" || recovered.ExpectedStatus != "succeeded" ||
 			confirmed.Provider != recovered.Provider || confirmed.Account != recovered.Account || confirmed.Region != recovered.Region ||
 			!validReleaseHex(r.ExpectedEffectsSHA256, sha256.Size) || r.MaximumRecoveryPointMS == nil || *r.MaximumRecoveryPointMS < 0 ||
-			r.MaximumAPIRecoveryMS <= 0 || r.MaximumReconciliationMS <= 0 {
+			r.MaximumAPIRecoveryMS <= 0 || r.MaximumReconciliationMS <= 0 ||
+			(r.AdmissionCoverage != nil && !r.AdmissionCoverage.valid()) {
 			return false
 		}
 		names[r.Name] = true
@@ -95,15 +99,20 @@ func validReleaseRecoveryArchive(cases []releaseRecoveryCase, files []releaseRec
 	}
 	names := make(map[string]bool, len(cases))
 	for _, c := range cases {
-		names[c.Name] = true
+		names[c.Name] = c.AdmissionCoverage != nil
 	}
 	paths := make(map[string]bool, len(files)*3)
 	for _, file := range files {
-		if !names[file.Name] {
+		requireCoverage, known := names[file.Name]
+		if !known || requireCoverage != (file.AdmissionCoverage != nil) {
 			return false
 		}
 		delete(names, file.Name)
-		for _, artifact := range [...]releaseArtifact{file.Timeline, file.ReceiptManifest, file.ReceiptReport} {
+		artifacts := []releaseArtifact{file.Timeline, file.ReceiptManifest, file.ReceiptReport}
+		if file.AdmissionCoverage != nil {
+			artifacts = append(artifacts, file.AdmissionCoverage.Workload, file.AdmissionCoverage.ClientReport, file.AdmissionCoverage.ArchiveExport)
+		}
+		for _, artifact := range artifacts {
 			if !artifact.valid() || paths[artifact.Path] {
 				return false
 			}
@@ -147,8 +156,20 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 	if reconciliationMS > c.MaximumReconciliationMS {
 		result.Issues = append(result.Issues, "recovery_reconciliation_threshold_failed")
 	}
-	if !verifiedRecoveryReceipts(archive, file, timeline, c.ExpectedEffectsSHA256) {
+	expected := verifiedRecoveryReceipts(archive, file, timeline, c.ExpectedEffectsSHA256)
+	if expected == nil {
 		result.Issues = append(result.Issues, "recovery_receipts_unverified")
+	}
+	if c.AdmissionCoverage != nil && expected != nil {
+		var issue string
+		acceptedAt := map[string]time.Time{
+			timeline.ConfirmedOperation: verified[c.ConfirmedCase].createdAt,
+			timeline.RecoveredOperation: verified[c.RecoveredCase].createdAt,
+		}
+		result.AdmissionCoverage, issue = verifyRecoveryAdmission(archive, policy, timeline, *c.AdmissionCoverage, *file.AdmissionCoverage, expected, acceptedAt)
+		if issue != "" {
+			result.Issues = append(result.Issues, issue)
+		}
 	}
 	result.Passed = len(result.Issues) == 0
 	return result
