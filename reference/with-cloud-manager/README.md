@@ -2176,7 +2176,7 @@ cloud-manager billing-verify-close approved-close.json > close-evidence.json
 
 命令使用 `CLOUD_MANAGER_DATABASE_URL`，只读重放该版本的原始分卷并核对明细和汇总。该版本须仍为当前版本，厂商和归档摘要须与批准值一致。账单金额必填，摊销金额可按币种选填。指定摊销金额时，缺失摊销与金额不同都会失败。多出或缺少币种也会失败。按原币种比较十进制金额，保留退款负号和最多 12 位小数。报告保留控制值、观测值、批准文件 SHA-256 和差异，只有全部通过时才以零退出。账单追加新版本后需重新批准并核验。
 
-从对象存储拉取且使用完成清单的账单可附带可选的 `pull_evidence`。`observation_sha256` 取已批准批次的拉取观察摘要，`completion_sha256` 取审核过的 `SHA256SUMS` 原件字节摘要。两个值均由 64 个小写十六进制字符组成。核验确认该批次属于同一账号、账期、来源和已批准版本，重放清单及全部对象，并按内容 SHA-256 和字节数将展开结果与账本原始分卷一一匹配。分卷的读取顺序可以不同，替换、遗漏或重复分卷会使核验失败。通过这部分核验时，报告返回 `verified_pull_evidence`。手工导入和历史无清单账单可省略该字段。
+从对象存储拉取的账单可附带 `pull_evidence`。`observation_sha256` 取已批准批次的拉取观察摘要。再提供至少一种批准摘要，`completion_sha256` 对应 `SHA256SUMS` 原件，`archive_sha256` 对应整批归档对象，可用于没有完成清单的账单。两种摘要同时提供时须全部通过。每个摘要为 64 个小写十六进制字符。核验确认批次属于同一账号、账期、来源和批准的账单版本，重放全部对象，并按 SHA-256 和字节数将展开结果与账本分卷一一匹配。替换、遗漏或重复分卷会使核验失败。核验通过时，报告返回 `verified_pull_evidence`。手工导入可省略该字段。
 
 项目月结使用 `billing-verify-project-close`。批准文件的顶层保留 `version`、`tenant`、`project`、`period` 和 `source`，将单账号清单的 `account`、`provider`、`revision`、`report_sha256`、可选的 `pull_evidence` 和 `totals` 放入 `accounts` 数组，每账号一项。命令按费用汇总的口径核对同一项目内已校验、当前可读的腾讯云、阿里云和华为云归属账号。在一个 PostgreSQL 只读快照内核对账号覆盖、所选来源的当前版本并逐一重放。报告记录快照时间、各账号当前版本和差异。漏报、多报、缺少该来源的账单、版本变化或任一对账失败都会返回非零状态。支持最多 64 个归属账号。
 
@@ -2263,7 +2263,9 @@ cloud-manager billing-pull-evidence tenant finance cloud-account 2026-11 native 
 
 清单原件与账本、分卷和拉取状态在同一事务归档。用 `billing-pull-source TENANT PROJECT ACCOUNT PERIOD SOURCE OBSERVATION_SHA256 0` 导出原清单。用 `billing-pull-replay` 核对原清单、全部原件和账本明细，再用结账命令与独立批准的控制总额对账。
 
-`billing-pull-evidence` 使用 `CLOUD_MANAGER_DATABASE_URL`，在同一个只读数据库快照中重放批次并输出验收清单。清单包括租户、项目、观察摘要、归档时间、核验时间及该快照中的账单版本和原币种汇总。用 `revision_text` 保留精确版本号。按 `objects` 中的 `number` 逐项用 `billing-pull-source` 导出原始字节，并核对 `bytes` 和 `sha256`。启用完成清单时，编号 0 的摘要和顶层 `observation_sha256` 可用于填写独立月结批准文件的 `pull_evidence`。历史批次仍可重放，`report.current` 标明它在该快照中是否为当前版本。原件、完成清单或账本核验失败时不生成验收清单。
+`billing-pull-evidence` 使用 `CLOUD_MANAGER_DATABASE_URL`，在同一个只读数据库快照中重放批次并输出验收清单。清单包括租户、项目、观察摘要、归档时间、核验时间及该快照中的账单版本和原币种汇总。用 `revision_text` 保留精确版本号。按 `objects` 中的 `number` 逐项用 `billing-pull-source` 导出原始字节，并核对 `bytes` 和 `sha256`。独立审核原件后，可将顶层 `archive_sha256` 和 `observation_sha256` 写入月结批准文件。启用完成清单时，也可使用编号 0 的 SHA-256 作为 `completion_sha256`。历史批次仍可重放，`report.current` 标明它在该快照中是否为当前版本。原件、完成清单或账本核验失败时不生成验收清单。
+
+独立复算 `archive_sha256` 时，对 UTF-8 文本做 SHA-256。首行是固定标识 `plumego-billing-pull-archive-v1`。之后按 `number` 升序，每个对象一行，依次用制表符分隔十进制 `number`、`format`、十进制原件字节数 `bytes` 和原件小写 `sha256`。每行以 LF 结尾，包括首行和最后一行。存在完成清单时包含编号 0，压缩对象使用压缩原件的字节数和摘要。
 
 应用 `0232_billing_pull_archive_profile` 并升级拉取进程后，新批次会留存生成观察摘要时使用的非凭据配置。重放和月结会用该批次的配置、对象 ETag 和大小、完成清单元数据重新计算摘要，后续配置换代不会影响旧批次核验。`observation_verified: true` 表示已完成复算。升级前未留存配置的批次仍按原件和账本重放规则验证，标记为 `false`。配置快照只保存在数据库内。
 

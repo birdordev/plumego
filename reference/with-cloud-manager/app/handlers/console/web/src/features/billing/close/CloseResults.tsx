@@ -69,7 +69,12 @@ function CloseAccountResult({ result }: { result: CloseEvidence['accounts'][numb
       [translate('ui.billing_close_report_digest'), result.current_report && <code>{result.current_report.sha256}</code>],
       ...(verifiedPull ? [
         [translate('ui.billing_close_pull_observation_digest'), <code>{verifiedPull.observation_sha256}</code>],
+      ] as const : []),
+      ...(verifiedPull?.completion_sha256 ? [
         [translate('ui.billing_close_pull_completion_digest'), <code>{verifiedPull.completion_sha256}</code>],
+      ] as const : []),
+      ...(verifiedPull?.archive_sha256 ? [
+        [translate('ui.billing_close_pull_archive_digest'), <code>{verifiedPull.archive_sha256}</code>],
       ] as const : []),
     ]} />
     {result.issue && <p>{issueText([result.issue])}</p>}

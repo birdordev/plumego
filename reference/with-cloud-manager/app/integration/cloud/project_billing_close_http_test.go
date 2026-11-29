@@ -160,7 +160,9 @@ func checkProjectCloseBrowserCredential(t *testing.T, db *sql.DB, body []byte) {
 	requestAccounts := op.RequestBody.Content["application/json"].Schema.Properties["accounts"].Items
 	responseAccounts := op.Responses["200"].Content["application/json"].Schema.Properties["data"].Properties["accounts"].Items
 	if requestAccounts == nil || requestAccounts.Properties["pull_evidence"].Properties["completion_sha256"].Type != "string" ||
-		responseAccounts == nil || responseAccounts.Properties["report"].Properties["verified_pull_evidence"].Properties["observation_sha256"].Type != "string" {
+		requestAccounts.Properties["pull_evidence"].Properties["archive_sha256"].Type != "string" ||
+		responseAccounts == nil || responseAccounts.Properties["report"].Properties["verified_pull_evidence"].Properties["observation_sha256"].Type != "string" ||
+		responseAccounts.Properties["report"].Properties["verified_pull_evidence"].Properties["archive_sha256"].Type != "string" {
 		t.Fatal("billing close contract is missing pull evidence")
 	}
 }

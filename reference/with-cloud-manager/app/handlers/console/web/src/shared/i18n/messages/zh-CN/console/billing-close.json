@@ -24,6 +24,7 @@
   "ui.billing_close_manifest_too_large": "清单不能超过 1 MiB。",
   "ui.billing_close_passed": "月结核验通过。",
   "ui.billing_close_provider_mismatch": "厂商与批准值不一致",
+  "ui.billing_close_pull_archive_digest": "已核验整批归档 SHA-256",
   "ui.billing_close_pull_completion_digest": "已核验完成清单 SHA-256",
   "ui.billing_close_pull_observation_digest": "已核验拉取批次 SHA-256",
   "ui.billing_close_report_digest": "当前账单 SHA-256",

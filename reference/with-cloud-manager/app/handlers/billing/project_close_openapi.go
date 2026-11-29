@@ -18,7 +18,7 @@ func ProjectCloseOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 		OperationID: "verifyProjectBillingClose",
 		Summary:     "Replay approved project billing archives in one read-only snapshot",
 		Security:    auth,
-		Body: &openapi.RequestBody{Required: true, Description: "Approved version 1 billing close manifest with original currency amounts and revision strings",
+		Body: &openapi.RequestBody{Required: true, Description: "Approved version 1 billing close manifest with original currency amounts and revision strings. Each pull_evidence requires observation_sha256 and at least one of completion_sha256 or archive_sha256. Both are verified if supplied.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: manifest}}},
 		Responses: map[string]openapi.Response{
 			"200": {Description: "Project close evidence with passed=false for reconciliation differences",
@@ -62,6 +62,6 @@ func projectCloseEvidenceSchema() openapi.Schema {
 
 func closePullEvidenceSchema() openapi.Schema {
 	return openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
-		"observation_sha256": openapi.String, "completion_sha256": openapi.String,
+		"observation_sha256": openapi.String, "completion_sha256": openapi.String, "archive_sha256": openapi.String,
 	}}
 }

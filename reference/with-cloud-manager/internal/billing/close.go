@@ -26,7 +26,14 @@ type CloseManifest struct {
 
 type ClosePullEvidence struct {
 	ObservationSHA256 string `json:"observation_sha256"`
-	CompletionSHA256  string `json:"completion_sha256"`
+	CompletionSHA256  string `json:"completion_sha256,omitempty"`
+	ArchiveSHA256     string `json:"archive_sha256,omitempty"`
+}
+
+func (e ClosePullEvidence) valid() bool {
+	return observationDigest.MatchString(e.ObservationSHA256) && (e.CompletionSHA256 != "" || e.ArchiveSHA256 != "") &&
+		(e.CompletionSHA256 == "" || observationDigest.MatchString(e.CompletionSHA256)) &&
+		(e.ArchiveSHA256 == "" || observationDigest.MatchString(e.ArchiveSHA256))
 }
 
 type CloseControl struct {
@@ -59,8 +66,7 @@ func (m CloseManifest) valid() bool {
 		hex.EncodeToString(digest) != m.ReportSHA256 || len(m.Totals) == 0 || len(m.Totals) > 64 {
 		return false
 	}
-	if m.PullEvidence != nil && (!observationDigest.MatchString(m.PullEvidence.ObservationSHA256) ||
-		!observationDigest.MatchString(m.PullEvidence.CompletionSHA256)) {
+	if m.PullEvidence != nil && !m.PullEvidence.valid() {
 		return false
 	}
 	seen := make(map[string]bool, len(m.Totals))

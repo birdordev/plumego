@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"time"
@@ -20,6 +21,7 @@ type PullArchiveEvidence struct {
 	Project             string              `json:"project"`
 	ObservationSHA256   string              `json:"observation_sha256"`
 	ObservationVerified bool                `json:"observation_verified"`
+	ArchiveSHA256       string              `json:"archive_sha256"`
 	Generation          int64               `json:"generation,string"`
 	ArchivedAt          time.Time           `json:"archived_at"`
 	VerifiedAt          time.Time           `json:"verified_at"`
@@ -33,6 +35,14 @@ type PullArchiveObject struct {
 	Format string `json:"format"`
 	Bytes  int    `json:"bytes"`
 	SHA256 string `json:"sha256"`
+}
+
+func pullArchiveDigest(objects []PullArchiveObject) string {
+	data := []byte("plumego-billing-pull-archive-v1\n")
+	for _, object := range objects {
+		data = fmt.Appendf(data, "%d\t%s\t%d\t%s\n", object.Number, object.Format, object.Bytes, object.SHA256)
+	}
+	return digestOf(data)
 }
 
 func (s Store) VerifyPulledExport(ctx context.Context, key Key, observation string) (Report, error) {
@@ -91,8 +101,8 @@ func (s Store) VerifyPulledExportEvidence(ctx context.Context, key Key, observat
 		}
 		result = PullArchiveEvidence{
 			Version: 1, Tenant: key.Tenant, Project: key.Project, ObservationSHA256: observation,
-			ObservationVerified: batch.profile != nil,
-			Generation:          batch.generation, ArchivedAt: batch.archivedAt.UTC(), VerifiedAt: batch.verifiedAt.UTC(),
+			ObservationVerified: batch.profile != nil, ArchiveSHA256: pullArchiveDigest(bill.objects),
+			Generation: batch.generation, ArchivedAt: batch.archivedAt.UTC(), VerifiedAt: batch.verifiedAt.UTC(),
 			RevisionText: strconv.FormatInt(report.Revision, 10), Report: report, Objects: bill.objects,
 		}
 		return nil
@@ -159,7 +169,8 @@ func verifyClosePullEvidence(ctx context.Context, tx *sql.Tx, key Key, reportID 
 	if err != nil {
 		return err
 	}
-	if batch.reportID != reportID || !batch.completionDigest.Valid || batch.completionDigest.String != evidence.CompletionSHA256 {
+	if batch.reportID != reportID || evidence.CompletionSHA256 != "" &&
+		(!batch.completionDigest.Valid || batch.completionDigest.String != evidence.CompletionSHA256) {
 		return ErrCorrupt
 	}
 	expandedLimit := 0
@@ -172,7 +183,7 @@ func verifyClosePullEvidence(ctx context.Context, tx *sql.Tx, key Key, reportID 
 	if err != nil {
 		return err
 	}
-	if len(bill.parts) != len(parts) {
+	if len(bill.parts) != len(parts) || evidence.ArchiveSHA256 != "" && pullArchiveDigest(bill.objects) != evidence.ArchiveSHA256 {
 		return ErrCorrupt
 	}
 	// Objects and ZIP members are read by path; ledger volumes are numbered by content digest.

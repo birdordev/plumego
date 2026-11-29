@@ -4,7 +4,11 @@ import { billingAmount, billingDigest, billingRevision, period, source } from '.
 
 const currency = z.string().regex(/^[A-Z]{3}$/)
 const approvedAmount = z.string().regex(/^[+-]?[0-9]{1,32}(\.[0-9]{1,12})?$/)
-const pullEvidence = z.strictObject({ observation_sha256: billingDigest, completion_sha256: billingDigest })
+const pullEvidence = z.strictObject({
+  observation_sha256: billingDigest,
+  completion_sha256: billingDigest.optional(),
+  archive_sha256: billingDigest.optional(),
+}).refine(({ completion_sha256, archive_sha256 }) => completion_sha256 !== undefined || archive_sha256 !== undefined)
 const approval = z.strictObject({
   account, provider: z.enum(['tencent-cvm', 'alibaba-ecs', 'huawei-ecs']),
   revision: billingRevision, report_sha256: billingDigest,
@@ -29,7 +33,8 @@ const accountResult = z.object({
   }).refine(({ approved, verified_pull_evidence: verified }) =>
     approved.pull_evidence
       ? verified?.observation_sha256 === approved.pull_evidence.observation_sha256 &&
-        verified?.completion_sha256 === approved.pull_evidence.completion_sha256
+        verified?.completion_sha256 === approved.pull_evidence.completion_sha256 &&
+        verified?.archive_sha256 === approved.pull_evidence.archive_sha256
       : verified === undefined).optional(),
 })
 

@@ -20,12 +20,13 @@ import (
 func checkPulledProjectClose(t *testing.T, db *sql.DB, key billing.Key, observation string, marker, original []byte) {
 	t.Helper()
 	ctx := t.Context()
-	report, err := billing.NewStore(db).Verify(ctx, key, 1)
+	evidence, err := billing.NewStore(db).VerifyPulledExportEvidence(ctx, key, observation)
 	if err != nil {
 		t.Fatal(err)
 	}
-	approval := projectCloseApproval(report)
-	proof := billing.ClosePullEvidence{ObservationSHA256: observation, CompletionSHA256: fmt.Sprintf("%x", sha256.Sum256(marker))}
+	approval := projectCloseApproval(evidence.Report)
+	proof := billing.ClosePullEvidence{ObservationSHA256: observation, CompletionSHA256: fmt.Sprintf("%x", sha256.Sum256(marker)),
+		ArchiveSHA256: evidence.ArchiveSHA256}
 	approval.PullEvidence = &proof
 	manifest := billing.ProjectCloseManifest{Version: 1, Tenant: key.Tenant, Project: key.Project,
 		Period: key.Period, Source: key.Source, Accounts: []billing.ProjectCloseAccount{approval}}
@@ -56,18 +57,32 @@ func checkPulledProjectClose(t *testing.T, db *sql.DB, key billing.Key, observat
 	if err != nil {
 		t.Fatal(err)
 	}
-	verifyOnline := func() {
+	verifyOnline := func(body []byte, expected billing.ClosePullEvidence) {
 		t.Helper()
 		var result billingservice.ProjectCloseEvidence
 		testsupport.DecodeProjectData(t, post(body, http.StatusOK), &result)
 		if !result.Passed || len(result.Accounts) != 1 || result.Accounts[0].Report == nil ||
-			result.Accounts[0].Report.VerifiedPullEvidence == nil || *result.Accounts[0].Report.VerifiedPullEvidence != proof {
+			result.Accounts[0].Report.VerifiedPullEvidence == nil || *result.Accounts[0].Report.VerifiedPullEvidence != expected {
 			t.Fatalf("online evidence did not identify the approved pull: %+v", result)
 		}
 	}
-	verifyOnline()
+	verifyOnline(body, proof)
 	duplicate := bytes.Replace(body, []byte(`"pull_evidence":{`), []byte(`"PULL_EVIDENCE":null,"pull_evidence":{`), 1)
 	post(duplicate, http.StatusBadRequest)
+	archiveOnly := proof
+	archiveOnly.CompletionSHA256 = ""
+	manifest.Accounts[0].PullEvidence = &archiveOnly
+	archiveBody, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifyOnline(archiveBody, archiveOnly)
+	runProjectClose(t, db, manifest, "", "")
+
+	wrongArchive := proof
+	wrongArchive.ArchiveSHA256 = strings.Repeat("f", 64)
+	manifest.Accounts[0].PullEvidence = &wrongArchive
+	runProjectClose(t, db, manifest, key.Account, "archive_unverified")
 
 	manifest.Accounts[0].PullEvidence = &billing.ClosePullEvidence{ObservationSHA256: observation,
 		CompletionSHA256: strings.Repeat("f", 64)}
@@ -77,5 +92,5 @@ func checkPulledProjectClose(t *testing.T, db *sql.DB, key billing.Key, observat
 		WHERE observation=$1`, observation)
 	post(body, http.StatusUnprocessableEntity)
 	execBillingSummary(t, db, "UPDATE cmp_billing_pull_objects SET raw=$2 WHERE observation=$1", observation, original)
-	verifyOnline()
+	verifyOnline(body, proof)
 }

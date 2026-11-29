@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -384,6 +385,54 @@ func TestBillingPullReplayRejectsChangedArchiveETag(t *testing.T) {
 	}
 	if evidence, err := store.VerifyPulledExportEvidence(ctx, job.Key, newer.Observation); err != nil || evidence.ObservationVerified || evidence.Report.Revision != 1 {
 		t.Fatalf("legacy archive did not retain its report and evidence status: %+v %v", evidence, err)
+	}
+}
+
+func TestBillingCloseBindsPulledBytesWithoutCompletionManifest(t *testing.T) {
+	store, job, reader := pullDBFixture(t)
+	ctx := t.Context()
+	job.Objects[0] = PullObject{Key: "bill.csv.gz", Format: pullGzip}
+	var encoded bytes.Buffer
+	writer := gzip.NewWriter(&encoded)
+	if _, err := writer.Write(partCSV("10002,2026-11,CNY,0.3,0.2", "10002,2026-11,USD,0,0")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reader.raw = encoded.Bytes()
+	status, err := requirePuller(t, store, job, reader).RunOnce(ctx, false)
+	if err != nil || status.Outcome != "published" {
+		t.Fatalf("initial pull: %+v %v", status, err)
+	}
+	evidence, err := store.VerifyPulledExportEvidence(ctx, job.Key, status.Observation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approvedDigest := digestOf(fmt.Appendf(nil, "plumego-billing-pull-archive-v1\n1\tgzip\t%d\t%s\n", len(reader.raw), digestOf(reader.raw)))
+	if evidence.ArchiveSHA256 != approvedDigest {
+		t.Fatalf("archive digest mismatch: %s", evidence.ArchiveSHA256)
+	}
+	approval := CloseManifest{Version: 1, Tenant: job.Tenant, Project: job.Project, Account: job.Account, Period: job.Period,
+		Source: job.Source, Provider: job.Manifest.Provider, Revision: evidence.Report.Revision, ReportSHA256: evidence.Report.Digest,
+		Totals: []CloseControl{{Currency: "CNY", Billed: "0.3"}, {Currency: "USD", Billed: "0"}}}
+	proof := ClosePullEvidence{ObservationSHA256: status.Observation, ArchiveSHA256: approvedDigest}
+	approval.PullEvidence = &proof
+	if report, err := store.VerifyClose(ctx, approval); err != nil || !report.Passed {
+		t.Fatalf("close rejected the approved native archive: %+v %v", report, err)
+	}
+	alternate := bytes.Clone(reader.raw)
+	alternate[9] ^= 1
+	if _, err := store.db.ExecContext(ctx, `UPDATE cmp_billing_pull_objects SET raw=$2,digest=$3 WHERE observation=$1`,
+		status.Observation, alternate, digestOf(alternate)); err != nil {
+		t.Fatal(err)
+	}
+	modified, err := store.VerifyPulledExportEvidence(ctx, job.Key, status.Observation)
+	if err != nil || !modified.ObservationVerified || modified.Report.Digest != evidence.Report.Digest || modified.ArchiveSHA256 == approvedDigest {
+		t.Fatalf("alternate compression did not preserve the ledger or change the archive digest: %+v %v", modified, err)
+	}
+	if report, err := store.VerifyClose(ctx, approval); !errors.Is(err, ErrCorrupt) || report.Passed {
+		t.Fatalf("close accepted alternate original bytes: %+v %v", report, err)
 	}
 }
 
