@@ -87,12 +87,17 @@ func inventoryDispatchLogger(logger plumelog.StructuredLogger) func(controller.D
 		if event.Kind == controller.WorkloadWatchScheduleKind {
 			message = controller.WorkloadWatchDispatchEvent
 		}
-		logger.Info(message, plumelog.Fields{
+		fields := plumelog.Fields{
 			"schema_version": 1, "tenant": event.Tenant, "account": event.Account,
 			"provider": event.Provider, "region": event.Region, "kind": event.Kind, "schedule_id": event.ScheduleID, "fence": event.Fence,
 			"due_at": event.DueAt.Format(time.RFC3339Nano), "claimed_at": event.ClaimedAt.Format(time.RFC3339Nano),
 			"due_wait_ms": max(0, event.ClaimedAt.Sub(event.DueAt).Milliseconds()),
-		})
+		}
+		if event.CredentialRevision > 0 && !event.ScheduleActivatedAt.IsZero() {
+			fields["credential_revision"] = event.CredentialRevision
+			fields["schedule_activated_at"] = event.ScheduleActivatedAt.Format(time.RFC3339Nano)
+		}
+		logger.Info(message, fields)
 	}
 }
 

@@ -143,6 +143,7 @@ func checkSignedCapacityDispatchScopes(t *testing.T, server *httptest.Server, pr
 	verify(dispatch, "", 1)
 	verify(outside.Bytes(), "inventory_dispatch_scopes_missing", 0)
 	checkSignedDispatchControllerRevision(t, server, provider, op, capacity, until, approvedLine, outside.Bytes())
+	checkSignedDispatchScopeBinding(t, server, provider, op, capacity, until, approvedLine, outside.Bytes())
 }
 
 func checkSignedDispatchControllerRevision(t *testing.T, server *httptest.Server, provider string, op operations.Operation,

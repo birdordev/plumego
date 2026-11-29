@@ -26,7 +26,7 @@ func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
 	window := operations.LatencyFilter{From: p.From, Until: p.Until}
 	return window.Valid() && p.Until.Sub(p.From) <= 600*time.Second && !p.From.Before(from) && !p.Until.After(until) &&
 		validReleaseHex(p.AssetWorkloadSHA256, 32) && validReleaseHex(p.AdmissionWorkloadSHA256, 32) &&
-		(p.InventoryDispatch == nil || p.InventoryDispatch.valid())
+		(p.InventoryDispatch == nil || (p.InventoryDispatch.valid() && (!p.InventoryDispatch.RequireScopeBinding || p.RequireInventoryContinuity)))
 }
 
 type releaseCapacityArchive struct {
@@ -146,7 +146,15 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 		}
 	}
 	if window.InventoryDispatch != nil {
-		result.InventoryDispatch = verifyReleaseDispatch(ctx, archive, *window, *files.InventoryDispatchLog, assets.Inventory, policy.Tenant, policy.Revision)
+		var bindings map[string]string
+		if window.InventoryDispatch.RequireScopeBinding {
+			last := assetReport.Inventory.Rounds[len(assetReport.Inventory.Rounds)-1]
+			bindings = make(map[string]string, len(last.Providers))
+			for _, provider := range last.Providers {
+				bindings[provider.Provider] = provider.Sample.ScopeBindingFingerprint
+			}
+		}
+		result.InventoryDispatch = verifyReleaseDispatch(ctx, archive, *window, *files.InventoryDispatchLog, assets.Inventory, policy.Tenant, policy.Revision, bindings)
 		if !result.InventoryDispatch.Passed {
 			result.Issues = append(result.Issues, "capacity_dispatch_failed")
 			result.Passed = false

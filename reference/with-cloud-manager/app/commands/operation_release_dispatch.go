@@ -12,6 +12,7 @@ const maximumReleaseDispatchCohorts = 64
 type releaseDispatchPolicy struct {
 	Cohorts                   []releaseDispatchCohort `json:"cohorts"`
 	RequireScopeCoverage      bool                    `json:"require_scope_coverage,omitempty"`
+	RequireScopeBinding       bool                    `json:"require_scope_binding,omitempty"`
 	RequireControllerRevision bool                    `json:"require_controller_revision,omitempty"`
 }
 
@@ -22,7 +23,7 @@ type releaseDispatchCohort struct {
 }
 
 func (p releaseDispatchPolicy) valid() bool {
-	if len(p.Cohorts) == 0 || len(p.Cohorts) > maximumReleaseDispatchCohorts {
+	if len(p.Cohorts) == 0 || len(p.Cohorts) > maximumReleaseDispatchCohorts || (p.RequireScopeBinding && !p.RequireScopeCoverage) {
 		return false
 	}
 	seen := make(map[DispatchCohort]bool, len(p.Cohorts))
@@ -48,6 +49,7 @@ type releaseDispatchCohortResult struct {
 	Policy                     releaseDispatchCohort         `json:"policy"`
 	Observed                   DispatchWaitStats             `json:"observed"`
 	ScopeCoverage              *releaseDispatchScopeCoverage `json:"scope_coverage,omitempty"`
+	ScopeBinding               *releaseDispatchScopeBinding  `json:"scope_binding,omitempty"`
 	UnverifiedControllerClaims int                           `json:"unverified_controller_claims,omitempty"`
 	Issues                     []string                      `json:"issues"`
 }
@@ -59,7 +61,7 @@ type releaseDispatchScopeCoverage struct {
 }
 
 func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window releaseCapacityPolicy, artifact releaseArtifact,
-	manifest *AssetCapacityInventoryManifest, tenant, revision string,
+	manifest *AssetCapacityInventoryManifest, tenant, revision string, expectedBindings map[string]string,
 ) *releaseDispatchResult {
 	policy := window.InventoryDispatch
 	result := &releaseDispatchResult{}
@@ -76,7 +78,7 @@ func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window r
 		return result
 	}
 	result.InputSHA256 = artifact.SHA256
-	options := dispatchStatsOptions{from: window.From.UTC(), until: window.Until.UTC(), strictClaimFields: policy.RequireControllerRevision}
+	options := dispatchStatsOptions{from: window.From.UTC(), until: window.Until.UTC(), strictClaimFields: policy.RequireControllerRevision || policy.RequireScopeBinding}
 	claims, _, err := readDispatchClaims(ctx, options, bytes.NewReader(data), nil)
 	if err != nil {
 		result.Issue = "inventory_dispatch_log_invalid"
@@ -94,6 +96,10 @@ func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window r
 			coverage[scope] = false
 		}
 	}
+	bindings := dispatchBindingObservations{
+		byScope:    make(map[inventory.FreshnessScopeKey]dispatchObservedBinding),
+		unverified: make(map[string]int),
+	}
 	for _, claim := range claims {
 		values, approved := waits[claim.DispatchCohort]
 		if !approved {
@@ -108,6 +114,9 @@ func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window r
 		}
 		if policy.RequireControllerRevision && claim.ControllerRevision != revision {
 			unverified[claim.DispatchCohort]++
+			continue
+		}
+		if checkScope && policy.RequireScopeBinding && !bindings.record(scope, claim) {
 			continue
 		}
 		if checkScope {
@@ -127,6 +136,12 @@ func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window r
 			check.ScopeCoverage = dispatchScopeCoverage(manifest.Scopes, coverage, c.Provider)
 			if len(check.ScopeCoverage.Missing) != 0 {
 				check.Issues = append(check.Issues, "inventory_dispatch_scopes_missing")
+			}
+			if policy.RequireScopeBinding {
+				check.ScopeBinding = bindings.verify(manifest.Scopes, c.Provider, expectedBindings[c.Provider])
+				if !check.ScopeBinding.Verified {
+					check.Issues = append(check.Issues, "inventory_dispatch_binding_unverified")
+				}
 			}
 		}
 		if observed.Claims < c.MinimumClaims {

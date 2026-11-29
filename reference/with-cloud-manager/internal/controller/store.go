@@ -125,6 +125,7 @@ type job struct {
 	interval       time.Duration
 	failures       int
 	accountLimited bool
+	activatedAt    time.Time
 }
 
 type Store struct {

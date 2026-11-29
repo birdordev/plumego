@@ -112,6 +112,8 @@ cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state rea
 
 在 `capacity.inventory_dispatch` 启用 `require_controller_revision` 可核对这批领取的控制器构建。部署使用干净 Git 工作区构建的候选控制器，并采集所有相关副本的领取日志。纳入验收的记录缺少 `controller_revision` 或与批准提交不符时，发布核验失败。报告按租户和厂商列出未核验的领取数。
 
+使用 `capacity.inventory_dispatch.require_scope_binding` 可把领取日志与盘点采样的同一计划和凭据代次绑定。须同时启用 `require_scope_coverage` 与 `capacity.require_inventory_continuity`。发布核验按当前项目下的每家厂商重算摘要，并拒绝混用不同计划、凭据代次或启用时间的证据。
+
 启用 `capacity.require_inventory_continuity` 后，发布核验要求归档的各轮盘点使用相同的范围绑定摘要，并从批准的 API 构建回读当前摘要、新鲜度和两轮完成证据。凭据轮换或计划重新启用后，需要重新采集容量验收。[盘点连续性核验](acceptance.md#盘点连续性核验)
 
 启用 `capacity.require_workload_api_revision` 和 `require_api_revision` 时，两份负载清单都须填写候选 `api_revision`。发布核验同时检查归档中的资产查询、盘点及结算读数、逐笔写入受理回执，以及当前 API 的构建版本。构建版本不符的受理回执仍随报告保存，供操作对账。[负载采集时的 API 构建核验](acceptance.md#负载采集时的-api-构建核验)

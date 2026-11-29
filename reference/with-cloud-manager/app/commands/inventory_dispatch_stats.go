@@ -88,13 +88,15 @@ type dispatchClaimKey struct {
 type dispatchClaim struct {
 	dispatchClaimKey
 	DispatchCohort
-	Account            string    `json:"account"`
-	Kind               string    `json:"kind"`
-	Region             string    `json:"-"`
-	HasRegion          bool      `json:"-"`
-	ControllerRevision string    `json:"controller_revision"`
-	DueAt              time.Time `json:"due_at"`
-	ClaimedAt          time.Time `json:"claimed_at"`
+	Account             string    `json:"account"`
+	Kind                string    `json:"kind"`
+	Region              string    `json:"-"`
+	HasRegion           bool      `json:"-"`
+	ControllerRevision  string    `json:"controller_revision"`
+	CredentialRevision  int64     `json:"credential_revision"`
+	ScheduleActivatedAt time.Time `json:"schedule_activated_at"`
+	DueAt               time.Time `json:"due_at"`
+	ClaimedAt           time.Time `json:"claimed_at"`
 }
 
 type DispatchWaitStats struct {
@@ -233,6 +235,7 @@ func decodeDispatchClaim(line []byte, options dispatchStatsOptions) (dispatchCla
 		(record.Kind == controller.WorkloadWatchScheduleKind) != options.workloadWatch ||
 		(record.LoggedRegion != nil && *record.LoggedRegion != "" && !validDispatchStatsLabel(*record.LoggedRegion)) ||
 		(record.ControllerRevision != "" && !models.ValidBuildRevision(record.ControllerRevision)) ||
+		record.CredentialRevision < 0 || record.ScheduleActivatedAt.After(record.ClaimedAt) ||
 		record.DueAt.IsZero() || record.ClaimedAt.IsZero() || record.ClaimedAt.Before(record.DueAt) ||
 		record.Wait == nil || *record.Wait != record.ClaimedAt.Sub(record.DueAt).Milliseconds() {
 		return dispatchClaim{}, false, errors.New("invalid dispatch claim")
@@ -241,6 +244,7 @@ func decodeDispatchClaim(line []byte, options dispatchStatsOptions) (dispatchCla
 		record.Region, record.HasRegion = *record.LoggedRegion, true
 	}
 	record.DueAt, record.ClaimedAt = record.DueAt.UTC(), record.ClaimedAt.UTC()
+	record.ScheduleActivatedAt = record.ScheduleActivatedAt.UTC()
 	included := options.includes(record.ScheduleID, record.ClaimedAt)
 	return record.dispatchClaim, included, nil
 }

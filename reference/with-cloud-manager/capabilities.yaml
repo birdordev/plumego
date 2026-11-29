@@ -96,6 +96,7 @@ platform:
   signed-mixed-capacity-workload-api-revision: optional-build-verification-of-archived-reads-and-admission-receipts
   signed-inventory-dispatch-capacity: approved-cohort-minimum-claims-and-wait-p95-recomputed-from-signed-controller-log-bindings
   signed-inventory-dispatch-scope-coverage: optional-exact-approved-project-account-region-and-kind-with-missing-scope-evidence
+  signed-inventory-dispatch-scope-binding: optional-plan-and-credential-binding-to-archived-and-current-inventory-snapshots
   signed-inventory-dispatch-controller-revision: optional-approved-git-revision-with-unverified-claim-counts
   project-asset-discovery-clients: scoped-list-history-topology-and-csv-with-shared-console-filters
   priority-cloud-volume-release: revision-and-dependency-preview-with-independent-approval-and-double-absence

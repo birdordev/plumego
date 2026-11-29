@@ -686,6 +686,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 `require_controller_revision` 使用顶层 `revision` 作为批准的控制器 Git 提交。使用干净工作区构建的普通盘点控制器会在领取日志中记录 `controller_revision`。参与核验的领取缺少版本或版本不符时，从领取数、等待 p95 和范围覆盖中排除，计入 `unverified_controller_claims` 并报告 `inventory_dispatch_controller_revision_unverified`。即使其余记录已达到门槛，同一范围混用构建仍会导致核验失败。有重复字段的领取日志在严格模式下报告 `inventory_dispatch_log_invalid`。腾讯云、阿里云、华为云的 PostgreSQL 与 TLS 夹具验证了这些情况。
 
+启用 `require_scope_binding` 时，同时启用 `require_scope_coverage`、`capacity.require_inventory_continuity` 和顶层 `require_api_revision`。普通盘点控制器从领取事务读取 `schedule_id`、`credential_revision` 和 `schedule_activated_at` 并写入日志。CLI 按当前项目所属租户的批准范围重算每家厂商的 `scope-binding-v1:` 摘要，与归档采样摘要对照，实时回读也须通过盘点连续性核验。字段缺失、同范围出现多份绑定或摘要不符均报告 `inventory_dispatch_binding_unverified`。`scope_binding` 给出预期摘要、可重算的实际摘要、缺字段的领取数和冲突范围数。其他批准租户继续使用各自的领取与时延门槛。三云 PostgreSQL 与 TLS 夹具覆盖计划替换、凭据代次变化、重新启用和混合日志。
+
 ### 目标环境操作时延验收
 
 发布候选前执行 `cloud-manager migrate`。在线迁移 `0182_operation_latency_cohort_index` 为同时指定账号、地域和动作的时延查询建立组合索引，保留按租户、项目及受理窗口的过滤。迁移期间已有查询可继续运行。迁移中断后可重跑。大账本回归用例 `TestAcceptanceLatencyCohortIndexUnderHistoryGrowth` 在 20 万条同项目历史下强制 PostgreSQL 使用通用预编译计划，并核对索引范围、受理统计和操作 ID 摘要。

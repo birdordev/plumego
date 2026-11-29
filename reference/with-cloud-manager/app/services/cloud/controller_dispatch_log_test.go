@@ -19,6 +19,7 @@ func TestInventoryDispatchLogger(t *testing.T) {
 	inventoryDispatchLogger(newControllerLogger(&output, ""))(controller.DispatchObservation{
 		Tenant: "tenant-a", Account: "shared", Provider: "tencent-cvm", Region: "ap-test", Kind: "instance",
 		ScheduleID: 42, Fence: 3, DueAt: due, ClaimedAt: claimed,
+		CredentialRevision: 7, ScheduleActivatedAt: due.Add(-time.Minute),
 	})
 	var record map[string]json.RawMessage
 	if err := json.Unmarshal(output.Bytes(), &record); err != nil || bytes.Count(output.Bytes(), []byte{'\n'}) != 1 {
@@ -29,6 +30,7 @@ func TestInventoryDispatchLogger(t *testing.T) {
 		"tenant": `"tenant-a"`, "account": `"shared"`, "provider": `"tencent-cvm"`, "region": `"ap-test"`, "kind": `"instance"`,
 		"schedule_id": "42", "fence": "3", "due_at": `"2026-10-05T10:00:00Z"`,
 		"claimed_at": `"2026-10-05T10:00:18.25Z"`, "due_wait_ms": "18250",
+		"credential_revision": "7", "schedule_activated_at": `"2026-10-05T09:59:00Z"`,
 	}
 	var loggedAt time.Time
 	if len(record) != len(expected)+1 || json.Unmarshal(record["time"], &loggedAt) != nil || loggedAt.IsZero() {

@@ -20,7 +20,8 @@ const (
 type DispatchObservation struct {
 	Tenant, Account, Provider, Region, Kind string
 	ScheduleID, Fence                       int64
-	DueAt, ClaimedAt                        time.Time
+	CredentialRevision                      int64
+	DueAt, ClaimedAt, ScheduleActivatedAt   time.Time
 }
 
 // WithDispatchObserver sets an observer invoked synchronously after the claim transaction commits.
@@ -81,6 +82,7 @@ func (s Store) claimAccountSchedule(ctx context.Context, lease time.Duration) (j
 func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job, error) {
 	var j job
 	var dueAt, claimedAt time.Time
+	var activatedAt sql.NullTime
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		var id, turn int64
 		var eligible bool
@@ -110,7 +112,8 @@ func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job
 			return err
 		}
 
-		// After taking the tenant and account locks, re-verify the claim turn, account lease, and cooldown window against the new snapshot.
+		// 取得租户和账号锁后重新核对领取顺序、账号租约和冷却窗口。
+		// scheduled_at 由告警迁移提供，仅在启用领取日志时读取兼容字段。
 		err = tx.QueryRowContext(ctx, `
 			WITH leased AS (
 				INSERT INTO cmp_inventory_account_dispatch AS d
@@ -129,9 +132,10 @@ func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job
 				ON CONFLICT (tenant_id) DO UPDATE SET last_turn=EXCLUDED.last_turn WHERE t.last_turn=$2
 				RETURNING tenant_id
 			)
-			SELECT s.next_at,l.last_claimed_at
+			SELECT s.next_at,l.last_claimed_at,
+			       CASE WHEN $3 THEN (to_jsonb(s)->>'scheduled_at')::timestamptz END
 			FROM leased AS l JOIN turned USING (tenant_id)
-			JOIN cmp_inventory_schedules AS s ON s.schedule_id=$1`, id, turn).Scan(&dueAt, &claimedAt)
+			JOIN cmp_inventory_schedules AS s ON s.schedule_id=$1`, id, turn, s.observeDispatch != nil).Scan(&dueAt, &claimedAt, &activatedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errDispatchContended
 		}
@@ -141,6 +145,7 @@ func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job
 		return job{}, err
 	}
 	j.accountLimited = true
+	j.activatedAt = activatedAt.Time
 	s.reportDispatch(j, dueAt, claimedAt)
 	return j, nil
 }
@@ -151,6 +156,7 @@ func (s Store) reportDispatch(j job, dueAt, claimedAt time.Time) {
 			Tenant: j.task.Key.Tenant, Account: j.task.Key.Account, Provider: j.task.Provider, Kind: j.task.ScheduleKind,
 			Region:     j.task.Key.Region,
 			ScheduleID: j.id, Fence: j.fence, DueAt: dueAt.UTC(), ClaimedAt: claimedAt.UTC(),
+			CredentialRevision: j.task.CredentialRevision, ScheduleActivatedAt: j.activatedAt.UTC(),
 		})
 	}
 }

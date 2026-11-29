@@ -21,6 +21,12 @@ type FreshnessScopeKey struct {
 	Kind     string `json:"kind"`
 }
 
+type FreshnessScopeBinding struct {
+	FreshnessScopeKey
+	ScheduleID, CredentialRevision int64
+	ActivatedAt                    time.Time
+}
+
 const (
 	freshnessFingerprintVersion        = "scope-v1:"
 	freshnessBindingFingerprintVersion = "scope-binding-v1:"
@@ -28,10 +34,7 @@ const (
 
 func FreshnessScopeFingerprint(scopes []FreshnessScopeKey) (string, error) {
 	keys := slices.Clone(scopes)
-	slices.SortFunc(keys, func(a, b FreshnessScopeKey) int {
-		return cmp.Or(cmp.Compare(a.Provider, b.Provider), cmp.Compare(a.Account, b.Account),
-			cmp.Compare(a.Region, b.Region), cmp.Compare(a.Kind, b.Kind))
-	})
+	slices.SortFunc(keys, compareFreshnessScopes)
 	hash := sha256.New()
 	encoder := json.NewEncoder(hash)
 	for i, key := range keys {
@@ -43,6 +46,31 @@ func FreshnessScopeFingerprint(scopes []FreshnessScopeKey) (string, error) {
 		}
 	}
 	return freshnessFingerprintVersion + hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func FreshnessScopeBindingFingerprint(scopes []FreshnessScopeBinding) (string, error) {
+	bindings := slices.Clone(scopes)
+	slices.SortFunc(bindings, func(a, b FreshnessScopeBinding) int {
+		return compareFreshnessScopes(a.FreshnessScopeKey, b.FreshnessScopeKey)
+	})
+	hash := sha256.New()
+	encoder := json.NewEncoder(hash)
+	for i, binding := range bindings {
+		key := binding.FreshnessScopeKey
+		if key.Provider == "" || key.Account == "" || key.Kind == "" || binding.ScheduleID <= 0 ||
+			binding.CredentialRevision <= 0 || binding.ActivatedAt.IsZero() || (i > 0 && key == bindings[i-1].FreshnessScopeKey) {
+			return "", ErrInvalidQuery
+		}
+		if err := encodeFreshnessBinding(encoder, binding); err != nil {
+			return "", err
+		}
+	}
+	return freshnessBindingFingerprintVersion + hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func compareFreshnessScopes(a, b FreshnessScopeKey) int {
+	return cmp.Or(cmp.Compare(a.Provider, b.Provider), cmp.Compare(a.Account, b.Account),
+		cmp.Compare(a.Region, b.Region), cmp.Compare(a.Kind, b.Kind))
 }
 
 func ValidFreshnessScopeFingerprint(value string) bool {
@@ -67,6 +95,11 @@ func encodeFreshnessScope(encoder *json.Encoder, key FreshnessScopeKey) error {
 	return encoder.Encode([4]string{key.Provider, key.Account, key.Region, key.Kind})
 }
 
+func encodeFreshnessBinding(encoder *json.Encoder, binding FreshnessScopeBinding) error {
+	return encoder.Encode([7]any{binding.Provider, binding.Account, binding.Region, binding.Kind,
+		binding.ScheduleID, binding.CredentialRevision, binding.ActivatedAt.UTC()})
+}
+
 func readFreshnessFingerprints(ctx context.Context, tx *sql.Tx, args []any) (string, string, error) {
 	// C collation matches Go byte ordering so that verifying the same manifest from different sites yields the same fingerprint.
 	rows, err := tx.QueryContext(ctx, migrations.Freshness()+`
@@ -79,16 +112,15 @@ func readFreshnessFingerprints(ctx context.Context, tx *sql.Tx, args []any) (str
 	scopeHash, bindingHash := sha256.New(), sha256.New()
 	scopeEncoder, bindingEncoder := json.NewEncoder(scopeHash), json.NewEncoder(bindingHash)
 	for rows.Next() {
-		var key FreshnessScopeKey
-		var scheduleID, credentialRevision int64
-		var activatedAt time.Time
-		if err := rows.Scan(&key.Provider, &key.Account, &key.Region, &key.Kind, &scheduleID, &credentialRevision, &activatedAt); err != nil {
+		var binding FreshnessScopeBinding
+		if err := rows.Scan(&binding.Provider, &binding.Account, &binding.Region, &binding.Kind,
+			&binding.ScheduleID, &binding.CredentialRevision, &binding.ActivatedAt); err != nil {
 			return "", "", err
 		}
-		if err := encodeFreshnessScope(scopeEncoder, key); err != nil {
+		if err := encodeFreshnessScope(scopeEncoder, binding.FreshnessScopeKey); err != nil {
 			return "", "", err
 		}
-		if err := bindingEncoder.Encode([7]any{key.Provider, key.Account, key.Region, key.Kind, scheduleID, credentialRevision, activatedAt.UTC()}); err != nil {
+		if err := encodeFreshnessBinding(bindingEncoder, binding); err != nil {
 			return "", "", err
 		}
 	}

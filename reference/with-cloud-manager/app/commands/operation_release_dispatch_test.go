@@ -77,7 +77,7 @@ func TestReleaseDispatchCoverageBindsExactScopes(t *testing.T) {
 				},
 			}}
 			files := releaseArtifact{Path: "scoped.ndjson", SHA256: releaseSHA256(log.Bytes())}
-			result := verifyReleaseDispatch(t.Context(), releaseArchive{root: root}, window, files, workload, "primary", "")
+			result := verifyReleaseDispatch(t.Context(), releaseArchive{root: root}, window, files, workload, "primary", "", nil)
 			if result.Passed != (len(tc.missing) == 0) || len(result.Cohorts) != 2 {
 				t.Fatalf("unexpected dispatch result: %+v", result)
 			}

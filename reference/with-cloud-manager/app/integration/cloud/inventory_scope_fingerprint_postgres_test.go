@@ -28,6 +28,21 @@ func TestAcceptanceInventoryScopeFingerprint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var bindings []inventory.FreshnessScopeBinding
+	for _, k := range keys {
+		binding := inventory.FreshnessScopeBinding{FreshnessScopeKey: k}
+		if err := db.QueryRowContext(t.Context(), `SELECT schedule_id,credential_revision,scheduled_at
+			FROM cmp_inventory_schedules JOIN cmp_cloud_accounts USING (tenant_id,account_id)
+			WHERE (tenant_id,account_id,region,kind)=('lab',$1,$2,$3)`, k.Account, k.Region, k.Kind).
+			Scan(&binding.ScheduleID, &binding.CredentialRevision, &binding.ActivatedAt); err != nil {
+			t.Fatal(err)
+		}
+		bindings = append(bindings, binding)
+	}
+	expectedBinding, err := inventory.FreshnessScopeBindingFingerprint(bindings)
+	if err != nil {
+		t.Fatal(err)
+	}
 	plain := getFreshnessReport(t, handler, freshnessPath)
 	if plain.ScopeFingerprint != "" || plain.ScopeBindingFingerprint != "" {
 		t.Fatalf("fingerprint requires an explicit opt-in: %s", plain.ScopeFingerprint)
@@ -35,7 +50,7 @@ func TestAcceptanceInventoryScopeFingerprint(t *testing.T) {
 	var binding string
 	for _, query := range []string{"?scope_fingerprint=true", "?scope_fingerprint=true&state=fresh&dispatch_state=ready&limit=1"} {
 		report := getFreshnessReport(t, handler, freshnessPath+query)
-		if report.ScopeFingerprint != expected || report.Summary.Total != 3 || !inventory.ValidFreshnessScopeBindingFingerprint(report.ScopeBindingFingerprint) ||
+		if report.ScopeFingerprint != expected || report.Summary.Total != 3 || report.ScopeBindingFingerprint != expectedBinding ||
 			(binding != "" && report.ScopeBindingFingerprint != binding) {
 			t.Fatalf("unexpected project fingerprint: %+v", report)
 		}
