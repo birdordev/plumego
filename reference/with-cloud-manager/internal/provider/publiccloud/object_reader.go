@@ -2,6 +2,7 @@ package publiccloud
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
 	"io"
 	"net/http"
@@ -133,9 +134,36 @@ func (s *ObjectReader) open(ctx context.Context, method, key, match string) (*ht
 		if res.StatusCode == http.StatusNotFound {
 			return nil, &provider.Failure{Kind: provider.Absent}
 		}
-		return nil, s.client.httpFailure(res)
+		return nil, s.readFailure(res)
 	}
 	return res, nil
+}
+
+func (s *ObjectReader) readFailure(res *http.Response) error {
+	if res.StatusCode != http.StatusServiceUnavailable {
+		return s.client.httpFailure(res)
+	}
+	failure := &provider.Failure{Kind: provider.Transient, RetryAfter: parseRetryAfter(res.Header.Get("Retry-After"))}
+	var response struct {
+		XMLName xml.Name `xml:"Error"`
+		Codes   []string `xml:"Code"`
+	}
+	if err := decodeObjectStorageXML(res.Body, &response, 16<<10, false); err == nil &&
+		len(response.Codes) == 1 && objectReadThrottle(s.client.name, response.Codes[0]) {
+		failure.Kind = provider.Throttled
+	}
+	return s.client.reportFailure(failure)
+}
+
+func objectReadThrottle(vendor, code string) bool {
+	switch vendor {
+	case provider.TencentCVM, provider.HuaweiECS:
+		return code == "SlowDown"
+	case provider.AlibabaECS:
+		return code == "TotalQpsLimitExceeded" || code == "ActiveRequestLimitExceeded"
+	default:
+		return false
+	}
 }
 
 func objectMeta(res *http.Response, match string) (provider.ObjectMeta, error) {

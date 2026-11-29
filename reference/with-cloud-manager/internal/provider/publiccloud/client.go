@@ -422,13 +422,19 @@ func (c *Client) httpFailure(res *http.Response) error {
 		}
 	}
 	if failure.Kind == provider.Throttled {
-		if delay, err := strconv.ParseInt(res.Header.Get("Retry-After"), 10, 32); err == nil && delay > 0 {
-			failure.RetryAfter = time.Duration(delay) * time.Second
-		} else if when, err := http.ParseTime(res.Header.Get("Retry-After")); err == nil {
-			failure.RetryAfter = max(time.Until(when), 0)
-		}
+		failure.RetryAfter = parseRetryAfter(res.Header.Get("Retry-After"))
 	}
 	return c.reportFailure(failure)
+}
+
+func parseRetryAfter(value string) time.Duration {
+	if delay, err := strconv.ParseInt(value, 10, 32); err == nil && delay > 0 {
+		return time.Duration(delay) * time.Second
+	}
+	if when, err := http.ParseTime(value); err == nil {
+		return max(time.Until(when), 0)
+	}
+	return 0
 }
 
 func (c *Client) codeFailure(code string) error {

@@ -154,6 +154,22 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 					w.WriteHeader(http.StatusTooManyRequests)
 					return
 				}
+				if mode.Load() == 6 && r.Method == http.MethodGet {
+					code := "SlowDown"
+					if test.vendor == provider.AlibabaECS {
+						code = "TotalQpsLimitExceeded"
+					}
+					w.Header().Set("Content-Type", "application/xml")
+					w.Header().Set("Retry-After", "420")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = fmt.Fprintf(w, `<Error><Code>%s</Code><Message>fixture detail</Message></Error>`, code)
+					return
+				}
+				if mode.Load() == 7 {
+					w.Header().Set("Retry-After", "420")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
 				w.Header().Set("ETag", etag)
 				w.Header().Set("Content-Length", strconv.Itoa(len(value)))
 				w.WriteHeader(http.StatusOK)
@@ -272,21 +288,35 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 			if err != nil || !report.Current || report.Totals[0].Billed == "0.100000000000" {
 				t.Fatalf("current report incorrect after replay: %+v %v", report, err)
 			}
-			mode.Store(5)
-			beforeThrottle := time.Now()
-			throttled := pull("throttled", false)
-			if throttled.NextAt.Before(beforeThrottle.Add(419 * time.Second)) {
-				t.Fatalf("vendor retry deadline was shortened: %+v", throttled)
-			}
 			otherPeriod := profile
 			otherPeriod.Period = "2026-12"
 			otherArgs := []string{"billing-pull", scope.Tenant, scope.Project, scope.Account, otherPeriod.Period, scope.Source}
-			priorHeads := heads.Load()
-			out.Reset()
-			err = billingservice.RunBillingPull(ctx, db, otherArgs, writeBillingPullProfiles(t, profile, otherPeriod), &out, transport)
-			var cooldown *billing.PullAccountCooldown
-			if !errors.As(err, &cooldown) || cooldown.RetryAt.Before(throttled.NextAt) || heads.Load() != priorHeads || out.Len() != 0 {
-				t.Fatalf("vendor cooldown did not block another period before object access: %v", err)
+			crossPeriodPath := writeBillingPullProfiles(t, profile, otherPeriod)
+			body.Store(&next)
+			mode.Store(7)
+			beforeUnavailable := time.Now()
+			unavailable := pull("transport_failed", false)
+			var cooledDown bool
+			err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_billing_pull_cooldowns
+				WHERE (tenant_id,account_id)=($1,$2))`, scope.Tenant, scope.Account).Scan(&cooledDown)
+			if err != nil || cooledDown || unavailable.NextAt.Before(beforeUnavailable.Add(419*time.Second)) {
+				t.Fatalf("bodyless 503 did not preserve the job-only retry: %+v %v", unavailable, err)
+			}
+			for _, throttleMode := range []int32{6, 5} {
+				mode.Store(throttleMode)
+				beforeThrottle := time.Now()
+				throttled := pull("throttled", false)
+				if throttled.NextAt.Before(beforeThrottle.Add(419 * time.Second)) {
+					t.Fatalf("vendor retry deadline was shortened: %+v", throttled)
+				}
+				priorHeads := heads.Load()
+				out.Reset()
+				var cooldown *billing.PullAccountCooldown
+				err := billingservice.RunBillingPull(ctx, db, otherArgs, crossPeriodPath, &out, transport)
+				if !errors.As(err, &cooldown) || cooldown.RetryAt.Before(throttled.NextAt) || heads.Load() != priorHeads || out.Len() != 0 {
+					t.Fatalf("vendor cooldown did not block another period before object access: %v", err)
+				}
+				pitrExec(t, db, "UPDATE cmp_billing_pull_cooldowns SET retry_at=clock_timestamp() WHERE account_id=$1", scope.Account)
 			}
 			evidenceArgs := []string{"billing-pull-evidence", scope.Tenant, scope.Project, scope.Account, scope.Period, scope.Source, first.Observation}
 			if !cloudmanager.ValidCommand(evidenceArgs) || cloudmanager.ValidCommand(evidenceArgs[:6]) {

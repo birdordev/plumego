@@ -2285,6 +2285,8 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 应用 `0231_billing_pull_cooldown` 并排空旧版拉取进程后，COS、OSS 或 OBS 返回 HTTP 429 等可识别的限流响应时，会同时更新当前账单的重试计划和该租户下的账号级退避。账号的所有账期、来源和控制器副本共享此期限，手动拉取会返回最早可重试时间。账号退避最短 15 秒，最长 24 小时。已登记的退避在凭据轮换后继续生效，其他账号仍可运行。
 
+对象读取也识别 HTTP 503 XML 中 COS 和 OBS 的 `SlowDown`，以及 OSS 的 `TotalQpsLimitExceeded` 和 `ActiveRequestLimitExceeded`。503 缺少明确限流码时（例如 HEAD 返回空正文），只按当前账单的失败规则重试，仍遵守有效的 `Retry-After`。 [COS 错误码](https://cloud.tencent.com/document/api/436/7730) · [OSS 503 错误码](https://www.alibabacloud.com/help/en/oss/user-guide/http-status-code-503) · [OBS 错误码](https://support.huaweicloud.com/intl/th-th/ae-ad-1-utiltg-obs/obs_27_1601.html)
+
 记录账单未变化、失败退避或额度延期时，拉取进程会在同一数据库事务中复核租约及当前账号绑定。拉取期间轮换凭据、暂停账号或转移所属项目后，旧租约持有者无法改写拉取结果或下一次执行时间。旧租约到期且账号恢复可读后，控制器会按现有调度继续拉取。
 
 ### 账单费用分摊
