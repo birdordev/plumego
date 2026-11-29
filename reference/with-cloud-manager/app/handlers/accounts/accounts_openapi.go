@@ -5,7 +5,7 @@ import (
 )
 
 func InventoryScheduleOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
-	list := operation("listInventorySchedules", "200", "Inventory, object-bucket configuration, database, and Kubernetes collection schedules for the current cloud account. The target_id is the instance ID for database schedules and the parent cluster ID for Kubernetes collection. last_failure_reason is a stable code for the last finished failed or throttled attempt, when available. For object-bucket schedules, bucket_batch_rejected counts observations that could not be updated in the last submitted batch.", false)
+	list := operation("listInventorySchedules", "200", "Inventory, object-bucket configuration, database, and Kubernetes collection schedules for the current cloud account. The target_id is the instance ID for database schedules and the parent cluster ID for Kubernetes collection. failures counts consecutive verified failed or throttled attempts under the current credentials since re-enabling the plan. last_failure_reason is a stable code for the latest verified failure, when available. For object-bucket schedules, bucket_batch_rejected counts observations that could not be updated in the last submitted batch.", false)
 	list.Params = []openapi.Param{
 		{Name: "after", In: "query", Schema: openapi.String, Description: "next returned by the previous page"},
 		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100"},

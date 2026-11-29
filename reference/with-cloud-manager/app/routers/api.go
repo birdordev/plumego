@@ -58,7 +58,8 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 	})
 	additionalVersions := append(kvm.RequiredMigrations(), controller.RedfishScheduleMigration, controller.ScheduleConfigMigration,
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.BucketSettingScheduleMigration, controller.DatabaseObservationScheduleMigration,
-		controller.WorkloadWatchDispatchMigration, controller.WorkloadWatchAccountDueMigration, controller.ScheduleFailureMigration, controller.VerifiedSuccessMigration,
+		controller.WorkloadWatchDispatchMigration, controller.WorkloadWatchAccountDueMigration, controller.ScheduleFailureMigration,
+		controller.VerifiedSuccessMigration, controller.VerifiedFailureMigration,
 		inventory.InventoryCompletionMigration, inventory.InventoryRepeatCompletionMigration, inventory.InventoryRepeatWindowMigration,
 		inventory.BareMetalScanProofMigration, inventory.CMDBVisibilityRevisionMigration, inventory.InstanceDesiredPowerMigration,
 		inventory.InstanceSearchTermsMigration,

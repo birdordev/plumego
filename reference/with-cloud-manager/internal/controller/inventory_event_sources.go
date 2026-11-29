@@ -28,7 +28,7 @@ func (s Store) ListInventoryEventSources(ctx context.Context, token string, scop
 		return identity.AccountPage[InventoryEventSource]{}, identity.ErrAccountInvalid
 	}
 	result := identity.AccountPage[InventoryEventSource]{Items: make([]InventoryEventSource, 0, query.Limit)}
-	err := s.scheduleAccount(ctx, token, scope, account, false, func(tx *sql.Tx, actor identity.Scope, _ bool) (retErr error) {
+	err := s.scheduleAccount(ctx, token, scope, account, false, func(tx *sql.Tx, actor identity.Scope, _ scheduleAccountBinding) (retErr error) {
 		rows, err := tx.QueryContext(ctx, `SELECT principal_id,active,revision FROM cmp_inventory_event_sources
 			WHERE (tenant_id,project_id,account_id)=($1,$2,$3) AND principal_id>$4 ORDER BY principal_id LIMIT $5`,
 			actor.Tenant, actor.Project, account, query.After, query.Limit+1)
@@ -57,7 +57,7 @@ func (s Store) InventoryEventSource(ctx context.Context, token string, scope ide
 		return InventoryEventSource{}, identity.ErrAccountInvalid
 	}
 	source := InventoryEventSource{Principal: principal}
-	err := s.scheduleAccount(ctx, token, scope, account, false, func(tx *sql.Tx, actor identity.Scope, _ bool) error {
+	err := s.scheduleAccount(ctx, token, scope, account, false, func(tx *sql.Tx, actor identity.Scope, _ scheduleAccountBinding) error {
 		found, err := readInventoryEventSource(ctx, tx, actor, account, &source, false)
 		if err == nil && !found {
 			return identity.ErrForbidden
@@ -88,7 +88,7 @@ func (s Store) SetInventoryEventSource(ctx context.Context, token string, scope 
 		return InventoryEventSource{}, identity.ErrAccountInvalid
 	}
 	source := InventoryEventSource{Principal: principal, Active: *input.Active}
-	err := s.scheduleAccount(ctx, token, scope, account, true, func(tx *sql.Tx, actor identity.Scope, _ bool) error {
+	err := s.scheduleAccount(ctx, token, scope, account, true, func(tx *sql.Tx, actor identity.Scope, _ scheduleAccountBinding) error {
 		if source.Active {
 			member := identity.Scope{Tenant: actor.Tenant, Project: actor.Project, Principal: source.Principal}
 			if err := requireInventoryEventMember(ctx, tx, member); err != nil {

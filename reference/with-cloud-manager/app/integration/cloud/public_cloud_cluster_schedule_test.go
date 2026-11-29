@@ -18,8 +18,9 @@ func runClusterScheduleWith(t *testing.T, db *sql.DB, id int64, execute controll
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	if _, err := db.ExecContext(ctx, `UPDATE cmp_inventory_schedules
-		SET next_at=clock_timestamp(),last_finished_at=NULL WHERE schedule_id=$1`, id); err != nil {
+	var previousFinish sql.NullTime
+	if err := db.QueryRowContext(ctx, `UPDATE cmp_inventory_schedules
+		SET next_at=clock_timestamp() WHERE schedule_id=$1 RETURNING last_finished_at`, id).Scan(&previousFinish); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -36,8 +37,8 @@ func runClusterScheduleWith(t *testing.T, db *sql.DB, id int64, execute controll
 		var outcome sql.NullString
 		var retries int
 		var released bool
-		err := db.QueryRowContext(ctx, `SELECT CASE WHEN last_finished_at IS NOT NULL THEN last_outcome END, failures, lease_until IS NULL
-			FROM cmp_inventory_schedules WHERE schedule_id=$1`, id).Scan(&outcome, &retries, &released)
+		err := db.QueryRowContext(ctx, `SELECT CASE WHEN last_finished_at IS DISTINCT FROM $2::timestamptz THEN last_outcome END,
+			failures, lease_until IS NULL FROM cmp_inventory_schedules WHERE schedule_id=$1`, id, previousFinish).Scan(&outcome, &retries, &released)
 		if err != nil {
 			t.Fatal(err)
 		}

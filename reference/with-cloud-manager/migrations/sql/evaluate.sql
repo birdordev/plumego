@@ -6,7 +6,9 @@ WITH due AS (
     FROM due WHERE (c.tenant_id,c.project_id)=(due.tenant_id,due.project_id)
     RETURNING c.tenant_id,c.project_id
 ), inventory_status AS (
-    SELECT s.schedule_id,s.account_id,s.region,s.kind,s.failures,s.last_outcome,
+    SELECT s.schedule_id,s.account_id,s.region,s.kind,s.last_outcome,
+        CASE WHEN s.last_verified_failure_revision=a.credential_revision
+            AND s.last_verified_failure_at=s.last_finished_at THEN s.failures ELSE 0 END AS failures,
         GREATEST(s.scheduled_at,
             CASE WHEN i.completed_credential_revision=a.credential_revision THEN i.completed_at END,
             CASE WHEN s.last_verified_success_revision=a.credential_revision THEN s.last_verified_success_at END) AS fresh_at,

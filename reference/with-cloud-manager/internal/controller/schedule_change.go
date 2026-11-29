@@ -13,8 +13,8 @@ func (s Store) RegisterSchedule(ctx context.Context, token string, scope identit
 		return Schedule{}, identity.ErrAccountInvalid
 	}
 	var item Schedule
-	err := s.scheduleAccount(ctx, token, scope, account, true, func(tx *sql.Tx, actor identity.Scope, readable bool) error {
-		if *input.Enabled && !readable {
+	err := s.scheduleAccount(ctx, token, scope, account, true, func(tx *sql.Tx, actor identity.Scope, binding scheduleAccountBinding) error {
+		if *input.Enabled && !binding.readable() {
 			return identity.ErrAccountConflict
 		}
 		if err := checkScheduleTarget(ctx, tx, actor, account, input.Region, input.TargetID, input.Kind); err != nil {
@@ -24,7 +24,7 @@ func (s Store) RegisterSchedule(ctx context.Context, token string, scope identit
 		item, err = scanSchedule(tx.QueryRowContext(ctx, `INSERT INTO cmp_inventory_schedules
 			(tenant_id,account_id,region,kind,interval_seconds,enabled,target_id) VALUES ($1,$2,$3,$4,$5,$6,$7)
 			ON CONFLICT (tenant_id,account_id,region,kind,target_id) DO NOTHING RETURNING `+scheduleFields,
-			actor.Tenant, account, input.Region, input.Kind, input.Interval, *input.Enabled, input.TargetID))
+			actor.Tenant, account, input.Region, input.Kind, input.Interval, *input.Enabled, input.TargetID), binding.credentialRevision)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity.ErrAccountConflict
 		}
@@ -42,11 +42,11 @@ func (s Store) ChangeSchedule(ctx context.Context, token string, scope identity.
 		return Schedule{}, identity.ErrAccountInvalid
 	}
 	var item Schedule
-	err := s.scheduleAccount(ctx, token, scope, account, true, func(tx *sql.Tx, actor identity.Scope, readable bool) error {
+	err := s.scheduleAccount(ctx, token, scope, account, true, func(tx *sql.Tx, actor identity.Scope, binding scheduleAccountBinding) error {
 		var err error
 		item, err = scanSchedule(tx.QueryRowContext(ctx, "SELECT "+scheduleFields+`
 			FROM cmp_inventory_schedules WHERE (tenant_id,account_id,schedule_id)=($1,$2,$3) AND `+manageableSchedule+`
-			FOR UPDATE`, actor.Tenant, account, id))
+			FOR UPDATE`, actor.Tenant, account, id), binding.credentialRevision)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity.ErrForbidden
 		}
@@ -56,7 +56,7 @@ func (s Store) ChangeSchedule(ctx context.Context, token string, scope identity.
 		if item.Revision != revision {
 			return identity.ErrAccountStale
 		}
-		if *input.Enabled && !readable {
+		if *input.Enabled && !binding.readable() {
 			return identity.ErrAccountConflict
 		}
 		if *input.Enabled {
@@ -71,8 +71,11 @@ func (s Store) ChangeSchedule(ctx context.Context, token string, scope identity.
 			SET interval_seconds=$2,enabled=$3,config_revision=config_revision+1,fence=fence+1,lease_until=NULL,
 				event_refresh_pending=event_refresh_pending AND $3,
 				next_at=CASE WHEN $3 THEN statement_timestamp() ELSE next_at END,
-				scheduled_at=CASE WHEN $3 AND NOT enabled THEN statement_timestamp() ELSE scheduled_at END
-			WHERE schedule_id=$1 RETURNING `+scheduleFields, id, input.Interval, *input.Enabled))
+				scheduled_at=CASE WHEN $3 AND NOT enabled THEN statement_timestamp() ELSE scheduled_at END,
+				failures=CASE WHEN $3 AND NOT enabled THEN 0 ELSE failures END,
+				last_verified_failure_at=CASE WHEN NOT ($3 AND NOT enabled) THEN last_verified_failure_at END,
+				last_verified_failure_revision=CASE WHEN NOT ($3 AND NOT enabled) THEN last_verified_failure_revision END
+			WHERE schedule_id=$1 RETURNING `+scheduleFields, id, input.Interval, *input.Enabled), binding.credentialRevision)
 		if err != nil {
 			return err
 		}

@@ -2591,7 +2591,7 @@ go run ./cmd/cloud-manager catalog retire tenant-id project-id linux-small --if-
 | `operation_delayed` | 当前 `queued` 状态持续至少 10 分钟，或 `awaiting_approval`、`applying`、`observing` 持续至少 30 分钟 |
 | `operation_queue_recovery` | 活动操作的任务达到可接管条件后至少 2 分钟仍待接管 |
 | `operation_queue_anomaly` | 活动操作缺少队列记录，或队列记录已超期、进入死信或已结束 |
-| `scan_failures` | 同一启用的盘点计划连续失败或限流至少 3 次 |
+| `scan_failures` | 同一启用的盘点计划在当前凭据代次下连续失败或限流至少 3 次 |
 | `scan_stale` | 距计划启用时间与当前凭据代次最近一次有效完成时间中的较晚者达到 `max(3 × 扫描间隔, 15 分钟)` |
 | `database_backup_coverage` | 启用备份采集的实例，经新鲜观测确认近期备份证据缺失或过旧 |
 | `database_restore_coverage` | 启用恢复窗口采集的实例，经新鲜观测确认最近可恢复时间缺失或过旧 |
@@ -2600,6 +2600,8 @@ go run ./cmd/cloud-manager catalog retire tenant-id project-id linux-small --if-
 盘点告警归当前云账号所属项目，只评估启用计划和可读账号。每条规则对同一对象至多保留一条未恢复告警。确认记录管理员及时间，条件解除时评估器自动恢复。恢复后同一问题再次出现时生成新的告警 ID。触发、确认和恢复均写入项目审计。操作超时使用当前状态的最后更新时间，首次受理状态使用创建时间。
 
 使用 `migrate` 应用 `0228_inventory_verified_success`，升级盘点控制器、工作负载控制器和告警评估器。普通盘点使用完整扫描的凭据代次，专项采集在成功结算时写入完成时间与凭据代次。对象桶配置只在整轮采集完成后更新该时间。旧版时间戳保留供回退，缺少代次的专项历史需由新控制器完成一次采集才能计为新鲜。凭据轮换后按当前代次重新评估过期状态。
+
+应用 `0229_inventory_verified_failure` 后升级 API、盘点控制器、工作负载控制器和告警评估器。失败退避、计划 API 的 `failures` 和连续失败告警共用有凭据代次的结算记录。凭据轮换、通过计划接口重新启用或升级后缺少有效失败证据时，下一次失败从第 1 次累计。计划 API 的 `last_outcome` 和 `last_finished_at` 可继续查看最近的历史结算，当前代次有失败证据时才返回 `last_failure_reason`。工作负载订阅状态使用当前启用期和当前凭据的结算。
 
 两条队列规则与项目操作积压报告共用状态判定，按操作所属项目和云账号聚合所有地域。每个账号每条规则最多保留一条未恢复告警。待审批、待人工复核、租约有效和延后执行的操作不触发这两条规则。同一账号对应的问题全部解除后自动恢复。控制台可从告警详情打开该账号的积压汇总，或按规则查看当前受影响的操作及具体原因。
 

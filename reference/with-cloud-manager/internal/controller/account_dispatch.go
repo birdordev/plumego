@@ -104,7 +104,7 @@ func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job
 			  AND a.mode IN ('read_only','write_enabled') AND s.enabled AND s.next_at<=statement_timestamp()
 			  AND (s.lease_until IS NULL OR s.lease_until<=statement_timestamp())
 			RETURNING s.schedule_id,s.fence,s.tenant_id,s.account_id,s.region,s.kind,s.target_id,
-				a.provider,a.credential_ref,a.credential_revision,s.interval_seconds,s.failures`, id, lease.Milliseconds()))
+				a.provider,a.credential_ref,a.credential_revision,s.interval_seconds,s.failures,`+verifiedFailureRevision, id, lease.Milliseconds()))
 		if errors.Is(err, sql.ErrNoRows) {
 			return errDispatchContended
 		}

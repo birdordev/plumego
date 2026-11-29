@@ -23,6 +23,7 @@ const WorkloadWatchDispatchMigration = "0225_workload_watch_account_dispatch"
 const WorkloadWatchAccountDueMigration = "0226_workload_watch_account_due"
 const ScheduleFailureMigration = "0227_inventory_schedule_failure"
 const VerifiedSuccessMigration = "0228_inventory_verified_success"
+const VerifiedFailureMigration = "0229_inventory_verified_failure"
 
 var ErrStale = errors.New("inventory schedule lease expired or was replaced")
 
@@ -102,7 +103,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ScheduleFailureMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, VerifiedSuccessMigration)
+	if err := dbschema.Apply(ctx, db, VerifiedSuccessMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, VerifiedFailureMigration)
 }
 
 const (
@@ -158,17 +162,24 @@ func (s Store) claim(ctx context.Context, lease time.Duration, pool schedulePool
 	SET fence=s.fence+1,lease_until=clock_timestamp()+$1*interval '1 millisecond'
 	FROM due WHERE s.schedule_id=due.schedule_id
 	RETURNING s.schedule_id,s.fence,s.tenant_id,s.account_id,s.region,s.kind,s.target_id,
-		due.provider,due.credential_ref,due.credential_revision,s.interval_seconds,s.failures`, lease.Milliseconds()))
+		due.provider,due.credential_ref,due.credential_revision,s.interval_seconds,s.failures,`+verifiedFailureRevision, lease.Milliseconds()))
 }
+
+// 版本回退期间，旧进程写的新完成时间不能沿用之前的失败凭据代次。
+const verifiedFailureRevision = `CASE WHEN last_verified_failure_at=last_finished_at THEN last_verified_failure_revision END`
 
 func scanLeasedSchedule(row *sql.Row, extra ...any) (job, error) {
 	var j job
 	var period int64
+	var failedRevision sql.NullInt64
 	destinations := []any{&j.id, &j.fence, &j.task.Key.Tenant, &j.task.Key.Account, &j.task.Key.Region, &j.task.ScheduleKind,
-		&j.task.TargetID, &j.task.Provider, &j.task.CredentialRef, &j.task.CredentialRevision, &period, &j.failures}
+		&j.task.TargetID, &j.task.Provider, &j.task.CredentialRef, &j.task.CredentialRevision, &period, &j.failures, &failedRevision}
 	err := row.Scan(append(destinations, extra...)...)
 	if err != nil {
 		return job{}, err
+	}
+	if !failedRevision.Valid || failedRevision.Int64 != j.task.CredentialRevision {
+		j.failures = 0
 	}
 	j.task.Key.Kind = provider.Kind(j.task.ScheduleKind)
 	switch j.task.ScheduleKind {
@@ -259,6 +270,8 @@ func finishSchedule(ctx context.Context, db scheduleQuerier, j job, result attem
 		SET last_outcome=$3,last_finished_at=stamp.at_time,
 		    last_failure_reason=NULLIF($12,''),
 		    last_failure_at=CASE WHEN $12<>'' THEN stamp.at_time END,
+		    last_verified_failure_at=CASE WHEN $5>0 THEN stamp.at_time END,
+		    last_verified_failure_revision=CASE WHEN $5>0 THEN $13 END,
 		    next_at=CASE WHEN $3='success' AND event_refresh_pending THEN stamp.at_time
 		                 ELSE stamp.at_time+$4*interval '1 millisecond' END,
 		    event_refresh_pending=event_refresh_pending AND $3<>'success',

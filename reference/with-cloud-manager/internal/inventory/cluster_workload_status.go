@@ -55,17 +55,23 @@ func (s Store) ReadClusterWorkloadStatus(ctx context.Context, token string, q Cl
 			CASE WHEN w.watch_snapshot_id=w.snapshot_id AND w.refresh_started_at>=watch.scheduled_at
 				THEN w.refresh_started_at END,
 			COALESCE(watch.schedule_id::text,''),a.provider,watch.enabled,
-			CASE WHEN watch.last_finished_at>=watch.scheduled_at THEN watch.failures ELSE 0 END,
+			CASE WHEN feedback.current AND watch.last_outcome IN ('failure','throttled') THEN watch.failures ELSE 0 END,
 			GREATEST(3*watch.interval_seconds,$6),
-			CASE WHEN watch.last_finished_at>=watch.scheduled_at THEN COALESCE(watch.last_outcome,'') ELSE '' END,
-			CASE WHEN watch.last_finished_at>=watch.scheduled_at THEN watch.last_finished_at END
+			CASE WHEN feedback.current THEN COALESCE(watch.last_outcome,'') ELSE '' END,
+			CASE WHEN feedback.current THEN watch.last_finished_at END
 			FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 			JOIN cmp_inventory_objects AS o USING (scope_id)
 			LEFT JOIN cmp_cluster_workloads AS w ON (w.scope_id,w.external_id)=(s.scope_id,o.external_id)
 				AND w.credential_revision=a.credential_revision
 			LEFT JOIN cmp_inventory_schedules AS watch
 				ON (watch.tenant_id,watch.account_id,watch.region,watch.target_id)=(s.tenant_id,s.account_id,s.region,o.external_id)
-				AND watch.kind='kubernetes-workload-watch'`+directInventoryOwnershipJoins+
+				AND watch.kind='kubernetes-workload-watch'
+			LEFT JOIN LATERAL (SELECT watch.last_finished_at>=watch.scheduled_at AND CASE
+				WHEN watch.last_outcome='success' THEN watch.last_verified_success_revision=a.credential_revision
+					AND watch.last_verified_success_at=watch.last_finished_at
+				WHEN watch.last_outcome IN ('failure','throttled') THEN watch.last_verified_failure_revision=a.credential_revision
+					AND watch.last_verified_failure_at=watch.last_finished_at
+				ELSE false END AS current) AS feedback ON true`+directInventoryOwnershipJoins+
 			` WHERE s.tenant_id=$1 AND (s.account_id,s.region,o.external_id)=($3,$4,$5)
 			  AND `+currentCluster+" AND "+directAssetVisibility,
 			q.Tenant, q.Project, q.Account, q.Region, q.ID, DefaultFreshnessWindow).

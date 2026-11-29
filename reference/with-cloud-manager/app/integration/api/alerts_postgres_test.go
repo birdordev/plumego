@@ -66,6 +66,8 @@ func TestAcceptanceProjectAlerts(t *testing.T) {
 		  ('tenant','aws','us-east-1','instance',120,now()-interval '60 minutes',3,'throttled'),
 		  ('tenant','aws','us-east-1','volume',120,now(),0,NULL),
 		  ('tenant','paused','region','image',120,now()-interval '60 minutes',4,'failure');
+		UPDATE cmp_inventory_schedules SET last_finished_at=statement_timestamp(),
+		  last_verified_failure_at=statement_timestamp(),last_verified_failure_revision=1 WHERE failures>0;
 		INSERT INTO cmp_instance_operations
 		    (operation_id,tenant_id,project_id,principal_id,account_id,region,action,status,idempotency_key,request_hash,
 		     credential_revision,membership_revision,ownership_revision,created_at,updated_at)
@@ -255,7 +257,8 @@ func TestAcceptanceProjectAlerts(t *testing.T) {
 	if p := page(collection+"?rule=operation_review", "viewer"); len(p.Items) != 1 || p.Items[0].ID == id {
 		t.Fatalf("recurrent issue reused an old alert: %+v", p)
 	}
-	exec("UPDATE cmp_inventory_schedules SET failures=3,last_outcome='failure' WHERE (account_id,kind)=('aws','instance')")
+	exec(`UPDATE cmp_inventory_schedules SET failures=3,last_outcome='failure',last_finished_at=statement_timestamp(),
+		last_verified_failure_at=statement_timestamp(),last_verified_failure_revision=1 WHERE (account_id,kind)=('aws','instance')`)
 	evaluate(owner)
 	if p := page(collection+"?rule=scan_failures", "viewer"); len(p.Items) != 1 {
 		t.Fatalf("original owner did not receive inventory alert: %+v", p)

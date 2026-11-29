@@ -83,8 +83,9 @@ func TestAcceptanceSignedAlertDelivery(t *testing.T) {
 		INSERT INTO cmp_projects VALUES ('tenant','project');
 		INSERT INTO cmp_cloud_accounts (tenant_id,account_id,project_id,provider,credential_ref,remote_identity,mode)
 		VALUES ('tenant','acct','project','aws-ec2','fixture/do-not-transmit','aws:alerts','read_only');
-		INSERT INTO cmp_inventory_schedules (tenant_id,account_id,region,kind,interval_seconds,failures,last_outcome)
-		VALUES ('tenant','acct','us-east-1','instance',300,3,'failure');`)
+		INSERT INTO cmp_inventory_schedules (tenant_id,account_id,region,kind,interval_seconds,failures,last_outcome,
+			last_finished_at,last_verified_failure_at,last_verified_failure_revision)
+		VALUES ('tenant','acct','us-east-1','instance',300,3,'failure',statement_timestamp(),statement_timestamp(),1);`)
 	const key = "fixture-alert-destination-signing-secret"
 	var requests atomic.Int32
 	type delivered struct {
@@ -194,7 +195,8 @@ func TestAcceptanceSignedAlertDelivery(t *testing.T) {
 		t.Fatalf("legacy sink or duplicate delivery remained: worked=%t err=%v", worked, err)
 	}
 	subscribe("alerts", false)
-	exec(`UPDATE cmp_inventory_schedules SET failures=3,last_outcome='failure';
+	exec(`UPDATE cmp_inventory_schedules SET failures=3,last_outcome='failure',last_finished_at=statement_timestamp(),
+		last_verified_failure_at=statement_timestamp(),last_verified_failure_revision=1;
 	      UPDATE cmp_project_alert_checks SET next_at=statement_timestamp();`)
 	evaluate()
 	if worked, err := publisher.step(ctx); err != nil || worked {

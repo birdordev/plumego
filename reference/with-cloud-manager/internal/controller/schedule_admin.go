@@ -17,7 +17,7 @@ import (
 // 旧版控制器只写完成时间。核对时间可避免把上一次的失败原因关联到它结算的新结果。
 const scheduleFailureField = `CASE WHEN last_outcome IN ('failure','throttled') AND last_failure_at=last_finished_at
 	THEN COALESCE(last_failure_reason,'') ELSE '' END`
-const scheduleFields = "schedule_id::text,region,kind,target_id,interval_seconds,enabled,config_revision,next_at,failures,COALESCE(last_outcome,''),last_finished_at,bucket_batch_rejected," + scheduleFailureField
+const scheduleFields = "schedule_id::text,region,kind,target_id,interval_seconds,enabled,config_revision,next_at,failures,COALESCE(last_outcome,''),last_finished_at,bucket_batch_rejected," + scheduleFailureField + "," + verifiedFailureRevision
 const manageableSchedule = `(target_id='' OR kind IN ('database-backups','database-restore-windows',
 	'kubernetes-node-pools','kubernetes-workloads','kubernetes-workload-watch'))`
 
@@ -102,8 +102,12 @@ func ParseScheduleID(raw string) (int64, error) {
 }
 
 func (s Store) scheduleAccount(ctx context.Context, token string, scope identity.Scope, account string, write bool,
-	work func(*sql.Tx, identity.Scope, bool) error) error {
-	return dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: !write}, func(tx *sql.Tx) error {
+	work func(*sql.Tx, identity.Scope, scheduleAccountBinding) error) error {
+	options := sql.TxOptions{ReadOnly: !write}
+	if !write {
+		options.Isolation = sql.LevelRepeatableRead
+	}
+	return dbutil.WithTransaction(ctx, s.db, &options, func(tx *sql.Tx) error {
 		auth := identity.NewStore(tx)
 		actor, err := auth.AuthenticateRequest(ctx, token)
 		if err != nil {
@@ -120,12 +124,13 @@ func (s Store) scheduleAccount(ctx context.Context, token string, scope identity
 		if err != nil {
 			return err
 		}
-		return work(tx, actor, binding.readable())
+		return work(tx, actor, binding)
 	})
 }
 
 type scheduleAccountBinding struct {
 	provider, remoteIdentity, mode string
+	credentialRevision             int64
 }
 
 func (b scheduleAccountBinding) readable() bool {
@@ -134,11 +139,12 @@ func (b scheduleAccountBinding) readable() bool {
 
 func readScheduleAccount(ctx context.Context, tx *sql.Tx, actor identity.Scope, account string, lock bool) (scheduleAccountBinding, error) {
 	var binding scheduleAccountBinding
-	query := `SELECT provider,COALESCE(remote_identity,''),mode FROM cmp_cloud_accounts WHERE (tenant_id,project_id,account_id)=($1,$2,$3)`
+	query := `SELECT provider,COALESCE(remote_identity,''),mode,credential_revision FROM cmp_cloud_accounts WHERE (tenant_id,project_id,account_id)=($1,$2,$3)`
 	if lock {
 		query += " FOR SHARE"
 	}
-	err := tx.QueryRowContext(ctx, query, actor.Tenant, actor.Project, account).Scan(&binding.provider, &binding.remoteIdentity, &binding.mode)
+	err := tx.QueryRowContext(ctx, query, actor.Tenant, actor.Project, account).
+		Scan(&binding.provider, &binding.remoteIdentity, &binding.mode, &binding.credentialRevision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return scheduleAccountBinding{}, identity.ErrForbidden
 	}
@@ -153,10 +159,15 @@ func readScheduleAccount(ctx context.Context, tx *sql.Tx, actor identity.Scope, 
 	}
 }
 
-func scanSchedule(row interface{ Scan(...any) error }) (Schedule, error) {
+func scanSchedule(row interface{ Scan(...any) error }, credentialRevision int64) (Schedule, error) {
 	var item Schedule
+	var failedRevision sql.NullInt64
 	err := row.Scan(&item.ID, &item.Region, &item.Kind, &item.TargetID, &item.Interval, &item.Enabled, &item.Revision,
-		&item.NextAt, &item.Failures, &item.LastOutcome, &item.LastFinished, &item.BucketBatchRejected, &item.LastFailureReason)
+		&item.NextAt, &item.Failures, &item.LastOutcome, &item.LastFinished, &item.BucketBatchRejected, &item.LastFailureReason, &failedRevision)
+	if !failedRevision.Valid || failedRevision.Int64 != credentialRevision {
+		item.Failures = 0
+		item.LastFailureReason = ""
+	}
 	return item, err
 }
 
@@ -166,7 +177,7 @@ func (s Store) ListSchedules(ctx context.Context, token string, scope identity.S
 		return identity.AccountPage[Schedule]{}, identity.ErrAccountInvalid
 	}
 	page := identity.AccountPage[Schedule]{Items: make([]Schedule, 0, limit)}
-	err := s.scheduleAccount(ctx, token, scope, account, false, func(tx *sql.Tx, actor identity.Scope, _ bool) error {
+	err := s.scheduleAccount(ctx, token, scope, account, false, func(tx *sql.Tx, actor identity.Scope, binding scheduleAccountBinding) error {
 		rows, err := tx.QueryContext(ctx, "SELECT "+scheduleFields+`
 			FROM cmp_inventory_schedules AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 			WHERE (s.tenant_id,a.project_id,s.account_id)=($1,$2,$3) AND `+manageableSchedule+` AND s.schedule_id>$4
@@ -180,7 +191,7 @@ func (s Store) ListSchedules(ctx context.Context, token string, scope identity.S
 				page.Next = page.Items[limit-1].ID
 				break
 			}
-			item, err := scanSchedule(rows)
+			item, err := scanSchedule(rows, binding.credentialRevision)
 			if err != nil {
 				return err
 			}

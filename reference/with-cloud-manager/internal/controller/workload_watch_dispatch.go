@@ -89,7 +89,7 @@ func (s Store) tryWorkloadWatch(ctx context.Context, lease time.Duration) (job, 
 				OFFSET $1
 			  )
 			RETURNING s.schedule_id,s.fence,s.tenant_id,s.account_id,s.region,s.kind,s.target_id,
-				a.provider,a.credential_ref,a.credential_revision,s.interval_seconds,s.failures,s.next_at,stamp.claimed_at`,
+				a.provider,a.credential_ref,a.credential_revision,s.interval_seconds,s.failures,`+verifiedFailureRevision+`,s.next_at,stamp.claimed_at`,
 			workloadWatchAccountLimit-1, id, lease.Milliseconds()), &dueAt, &claimedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errDispatchContended

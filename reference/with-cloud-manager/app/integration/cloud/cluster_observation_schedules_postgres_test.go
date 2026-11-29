@@ -136,6 +136,14 @@ func TestAcceptancePublicCloudClusterScheduleAdministration(t *testing.T) {
 				if before.State != state || before.Snapshot == nil || before.Snapshot.WatchRoundStartedAt == nil {
 					t.Fatalf("unexpected state before pausing: %+v", before)
 				}
+				if state == "retrying" {
+					pitrExec(t, db, `UPDATE cmp_inventory_schedules SET last_finished_at=last_finished_at+interval '1 microsecond'
+						WHERE schedule_id=$1`, plan)
+					status := probe.read(t, "project", "", http.StatusOK)
+					if status.State != "observing" || status.Watch == nil || status.Watch.Failures != 0 || status.Watch.LastOutcome != "" {
+						t.Fatalf("legacy failure advanced the observed watch status: %+v", status)
+					}
+				}
 				change(pause, http.StatusOK)
 				if status := probe.read(t, "project", "", http.StatusOK); status.State != "paused" {
 					t.Fatalf("watch pause was not visible: %+v", status)
