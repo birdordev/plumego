@@ -12,6 +12,7 @@
   "ui.bill_status": "账单状态",
   "ui.bill_version": "账单版本",
   "ui.billed_amount_0": "账单金额（{{0}}）",
+  "ui.billing_allocation_invalid_tag_count": "标签格式无法匹配规则的账单记录：{{0}} 条。",
   "ui.billing_original_files_count": "原始归档（{{0}}）",
   "ui.billing_records": "账单记录",
   "ui.budget_account_one_per_line": "预算账号（每行一个）",
@@ -95,7 +96,6 @@
   "ui.the_budget_results_were_not_consistent_with_the_query_conditions": "预算结果与查询条件不一致。",
   "ui.the_budget_was_not_consistent_with_the_query_conditions": "预算与查询条件不一致。",
   "ui.the_costs_are_summarized_on_the_basis_of_published_bills": "。费用按已发布账单汇总。",
-  "ui.the_label_format_of_the_entry_cannot_match_the_rule": "条记录的标签格式无法匹配规则。",
   "ui.the_level_must_be_positive_with_an_early_warning_ratio_of_1_to_99": "额度必须为正数，预警比例为 1 至 99。",
   "ui.the_receipt_does_not_match_the_preview_please_check_for_confirmat": "发布回执与预览不一致，请查询原账单确认。",
   "ui.the_results_of_the_preview_were_not_consistent_with_the_selected": "预览结果与所选账单不一致。",
@@ -108,7 +108,6 @@
   "ui.vendor_bill_amount": "厂商账单金额",
   "ui.view_original_currency": "查看原币种",
   "ui.waiting_for_full_cost": "等待完整费用",
-  "ui.yeah": "有",
   "ui.billing_currency_placeholder": "示例：CNY",
   "ui.billing_period_placeholder": "YYYY-MM",
   "ui.focus_billing_source": "FOCUS 1.0"

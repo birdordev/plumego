@@ -136,7 +136,7 @@ func Run(parent context.Context, args []string) (retErr error) {
 	if args[0] == "controller" || args[0] == "workload-controller" {
 		watchOnly := args[0] == "workload-controller"
 		var dispatchLog io.Writer
-		if !watchOnly && os.Getenv("CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG") == "1" {
+		if os.Getenv("CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG") == "1" {
 			dispatchLog = os.Stdout
 		}
 		return cloud.RunController(parent, db, os.Getenv("CLOUD_MANAGER_CONTROLLER_PROFILES"), watchOnly, dispatchLog)

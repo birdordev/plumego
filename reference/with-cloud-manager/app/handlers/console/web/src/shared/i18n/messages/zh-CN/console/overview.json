@@ -1,11 +1,11 @@
 {
   "ui.all_inventory_scopes": "全部盘点范围",
+  "ui.inventory_completion_rate": "近期完成比例：{{0}}",
   "ui.loading_inventory_coverage": "正在读取盘点覆盖…",
   "ui.no_operational_records_are_available_for_the_current_project": "当前项目暂无操作记录。",
   "ui.open_alerts": "未恢复告警",
   "ui.recent_operations": "近期操作",
   "ui.refresh_overview": "刷新总览",
-  "ui.statistics_on": "统计于",
   "ui.the_current_project_does_not_have_a_fully_fledged_inventory_plan": "当前项目暂无启用的全量盘点计划。",
   "ui.there_are_no_open_alerts_in_this_project": "当前项目没有未恢复告警。",
   "ui.to_be_allocated": "待分配资源",

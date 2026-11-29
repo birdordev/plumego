@@ -65,6 +65,8 @@ platform:
   operation-terminal-effect-id: signed-stable-effect-id-across-point-in-time-recovery-and-redelivery
   operation-receipt-reconciliation: read-only-destination-scoped-terminal-receipts-with-bidirectional-window-and-expected-effects
   priority-cloud-inventory-schedules: versioned-admin-control-and-lease-fenced-checkpoint-publication
+  priority-cloud-kubernetes-node-pool-verification: approved-full-projection-with-snapshot-and-api-build-revision-per-page
+  priority-cloud-kubernetes-workload-verification: approved-workload-set-with-optional-build-revision-and-snapshot-bound-watch-progress
   scheduled-inventory-checkpoints: all-inventory-providers-lease-and-credential-fenced-page-publication
   created-resource-inventory-checkpoints: atomic-registration-and-in-flight-scope-invalidation
   priority-cloud-inventory-event-refresh: account-scoped-service-grants-durable-deduplicated-delivery-and-coalesced-checkpoint-safe-refresh
@@ -81,6 +83,7 @@ platform:
   priority-cloud-inventory-read-budgets: shared-per-request-pacing-with-fenced-checkpoint-resume
   inventory-dispatch-observation: opt-in-post-commit-structured-claims-with-database-due-and-claim-times
   inventory-dispatch-stats: offline-claim-evidence-with-replica-deduplication-and-per-tenant-provider-wait-thresholds
+  kubernetes-workload-dispatch-observation: committed-claim-and-successful-round-evidence-in-one-window-by-schedule
   inventory-freshness: project-visible-enabled-schedule-coverage-with-credential-bound-completions
   inventory-repeat-completion: approved-scope-fingerprint-and-two-committed-full-scans-under-current-credentials
   project-asset-capacity-probe: fixed-arrival-project-query-contract-with-workload-digest-and-per-case-p95

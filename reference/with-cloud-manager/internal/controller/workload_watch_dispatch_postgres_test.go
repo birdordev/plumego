@@ -45,12 +45,27 @@ func TestAcceptanceWorkloadWatchIsolatesCloudAccountsAcrossReplicas(t *testing.T
 		}
 		return j
 	}
-	first := claim(primary, "hot-1")
+	var observations int
+	observed := primary.WithDispatchObserver(func(event DispatchObservation) {
+		observations++
+		var dueAt, expiry time.Time
+		var fence int64
+		err := db.QueryRowContext(ctx, "SELECT next_at,lease_until,fence FROM cmp_inventory_schedules WHERE schedule_id=$1",
+			event.ScheduleID).Scan(&dueAt, &expiry, &fence)
+		if err != nil || event.Fence != fence || !event.DueAt.Equal(dueAt) || event.ClaimedAt.Before(dueAt) ||
+			!event.ClaimedAt.Add(time.Minute).Equal(expiry) || event.Account != "hot" || event.Kind != WorkloadWatchScheduleKind {
+			t.Fatalf("watch evidence did not match the committed lease: %+v %v", event, err)
+		}
+	})
+	first := claim(observed, "hot-1")
 	second := claim(secondary, "hot-2")
 	healthy := claim(primary, "healthy")
 	other := claim(secondary, "different-tenant")
-	if _, err := primary.claim(ctx, time.Minute, workloadWatchPool); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := observed.claim(ctx, time.Minute, workloadWatchPool); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("saturated account admitted another watch across regions: %v", err)
+	}
+	if observations != 1 {
+		t.Fatalf("expected one observation for one committed claim, got %d", observations)
 	}
 	normal, err := secondary.claim(ctx, time.Minute, inventoryPool)
 	if err != nil || normal.task.Key.Account != "hot" || normal.task.ScheduleKind != "instance" {
@@ -122,13 +137,21 @@ func TestAcceptanceWorkloadWatchIsolatesCloudAccountsAcrossReplicas(t *testing.T
 			t.Fatal(err)
 		}
 	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_inventory_schedules (tenant_id,account_id,region,kind,target_id,interval_seconds,next_at)
+		SELECT tenant_id,account_id,region_override,kind,sibling,interval_seconds,next_at+seconds*interval '1 second'
+		FROM cmp_inventory_schedules CROSS JOIN (VALUES ('cn-beijing','locked-sibling',1),('cn-shanghai','available-sibling',2))
+			AS additional(region_override,sibling,seconds) WHERE schedule_id=$1`, healthy.id); err != nil {
+		t.Fatal(err)
+	}
 	lock, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = lock.Rollback() }()
-	if _, err := lock.ExecContext(ctx, "SELECT schedule_id FROM cmp_inventory_schedules WHERE schedule_id=$1 FOR UPDATE", healthy.id); err != nil {
+	if _, err := lock.ExecContext(ctx, `SELECT schedule_id FROM cmp_inventory_schedules
+		WHERE schedule_id=$1 OR target_id='locked-sibling' FOR UPDATE`, healthy.id); err != nil {
 		t.Fatal(err)
 	}
+	claim(secondary, "available-sibling")
 	claim(secondary, "different-tenant")
 }

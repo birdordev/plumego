@@ -12,10 +12,12 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
 
 	cloudmanager "with-cloud-manager/app"
+	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/dbtest"
@@ -160,8 +162,9 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	manifest := filepath.Join(t.TempDir(), "controller.json")
 	saveWorkloadProfile(t, manifest, profiles)
 	execute := cloud.InventoryScheduleExecutor(db, profiles, nil)
+	var dispatchLog bytes.Buffer
 	runRole := func(ctx context.Context, _ controller.Execute) error {
-		return cloud.RunController(ctx, db, manifest, true, nil)
+		return cloud.RunController(ctx, db, manifest, true, &dispatchLog)
 	}
 	run := func(round watchRound) {
 		t.Helper()
@@ -176,9 +179,24 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		runClusterScheduleWith(t, db, plan, execute, outcome, failures, runRole)
 	}
 	before := f.lists.Load()
+	dispatchStart := postgresDispatchTime(t, db)
 	run(watchRound{expected: "3", next: "5", change: true, reset: true})
 	if f.lists.Load() != before+6 {
 		t.Fatal("watch bootstrap did not list all five collections")
+	}
+	dispatchEnd := postgresDispatchTime(t, db)
+	var dispatchReport bytes.Buffer
+	if err := commands.RunDispatchStats(ctx, []string{"--from", dispatchStart.Format(time.RFC3339Nano),
+		"--until", dispatchEnd.Format(time.RFC3339Nano), "--workload-watch", "--schedule-id", strconv.FormatInt(plan, 10),
+		"--min-successful-rounds", "1",
+		"--expect", "tenant/" + cluster.vendor}, bytes.NewReader(dispatchLog.Bytes()), &dispatchReport); err != nil {
+		t.Fatalf("watch controller did not emit usable dispatch evidence: %s %v", dispatchReport.String(), err)
+	}
+	var dispatch commands.DispatchStatsReport
+	if err := json.Unmarshal(dispatchReport.Bytes(), &dispatch); err != nil || !dispatch.ThresholdMet ||
+		dispatch.ScheduleID != plan || !dispatch.WorkloadWatch || dispatch.Claims < 1 ||
+		dispatch.SuccessfulRounds == nil || *dispatch.SuccessfulRounds < 1 {
+		t.Fatalf("unexpected watch dispatch report: %s %v", dispatchReport.String(), err)
 	}
 	store := inventory.NewStore(db)
 	query := inventory.ClusterSnapshotQuery{Tenant: "tenant", Project: "project", Account: cluster.vendor, Region: cluster.region, ID: cluster.id, Limit: 1}
@@ -199,6 +217,8 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		t.Fatalf("bookmark did not advance watch verification independently of content: %+v", verified)
 	}
 	probe.checkCLI(t, first.Snapshot)
+	minimumRound := observing.Snapshot.WatchRoundStartedAt.Add(time.Microsecond)
+	probe.verifyWatch(t, first.ClusterSnapshotInfo, minimumRound, "", "")
 	query.Snapshot, query.Offset = first.Snapshot, first.NextOffset
 	second, err := store.ReadClusterWorkloads(ctx, actor, query)
 	if err != nil || second.Snapshot != first.Snapshot || !second.ObservedAt.Equal(first.ObservedAt) ||
@@ -223,6 +243,7 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	if retrying.State != "retrying" || retrying.Watch == nil || retrying.Watch.LastOutcome != "throttled" || retrying.Snapshot == nil {
 		t.Fatalf("backoff did not retain the verified snapshot: %+v", retrying)
 	}
+	probe.verifyWatch(t, first.ClusterSnapshotInfo, minimumRound, "", "watch_round_unverified")
 	run(watchRound{expected: "8", next: "9", brokenGzip: true})
 	query.Offset = 0
 	untouched, err := store.ReadClusterWorkloads(ctx, actor, query)
@@ -230,7 +251,10 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		len(untouched.Workloads) != 1 || untouched.Workloads[0].Ready == nil || *untouched.Workloads[0].Ready != 2 {
 		t.Fatalf("truncated gzip changed last published workload snapshot: %+v err=%v", untouched, err)
 	}
-	if _, err := db.ExecContext(ctx, "UPDATE cmp_cluster_workloads SET refresh_started_at=clock_timestamp()-interval '16 minutes'"); err != nil {
+	if _, err := db.ExecContext(ctx, `WITH activation AS (
+		UPDATE cmp_inventory_schedules SET scheduled_at=clock_timestamp()-interval '1 hour' WHERE schedule_id=$1
+	)
+	UPDATE cmp_cluster_workloads SET refresh_started_at=clock_timestamp()-interval '16 minutes'`, plan); err != nil {
 		t.Fatal(err)
 	}
 	staleStatus := probe.read(t, "project", "", http.StatusOK)
@@ -260,6 +284,7 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 		t.Fatalf("re-listed content not published: %+v error=%v", relisted, err)
 	}
 	checkStoredWorkloadCheckpoint(t, db, plan, "21", false)
+	probe.verifyWatch(t, relisted.ClusterSnapshotInfo, retrying.AsOf, "-updated", "")
 
 	before = f.lists.Load()
 	f.mode.Store(workloadHealthy)

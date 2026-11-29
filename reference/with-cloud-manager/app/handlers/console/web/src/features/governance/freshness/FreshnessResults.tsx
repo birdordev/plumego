@@ -1,8 +1,8 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate, translateRich } from '../../../shared/i18n/runtime'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { MetricStrip } from '../../../shared/components/MetricStrip'
 import { StateBadge } from '../../../shared/components/RowAction'
-import { formatPercent } from '../../../shared/display/number'
+import { formatNumber, formatPercent } from '../../../shared/display/number'
 import { providerName } from '../../../shared/display/providers'
 import { timestamp } from '../../../shared/display/time'
 import type { FreshnessReport } from './api'
@@ -15,7 +15,8 @@ export function FreshnessResults({ report }: { report: FreshnessReport }) {
     <section className="panel report-panel" aria-labelledby="freshness-summary-title">
       <header className="report-heading">
         <h2 id="freshness-summary-title">{translate('ui.inventory_freshness_summary')}</h2>
-        <p className="hint">{(translate('ui.observes') + ' ')}{timestamp(report.as_of)}{(' ' + translate('ui.window') + ' ')}{report.window_seconds}{(' ' + translate('ui.sec'))}</p>
+        <p className="hint">{translateRich('ui.inventory_observation_window',
+          <time dateTime={report.as_of}>{timestamp(report.as_of)}</time>, formatNumber(report.window_seconds))}</p>
       </header>
       <MetricStrip values={[
         [translate('ui.enable_range'), summary.total],

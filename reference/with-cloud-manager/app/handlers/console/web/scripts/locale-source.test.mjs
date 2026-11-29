@@ -9,14 +9,15 @@ import { readLocaleRegistry } from './locale-registry.mjs'
 import { consoleMessages } from './locale-source.mjs'
 import { publishLocale, scaffoldLocale, syncLocale } from './locale-workflow.mjs'
 import { resolveLocale, validateLocales } from '../src/shared/i18n/match-locale.mjs'
-import { messageArity, renderMessage } from '../src/shared/i18n/message-template.mjs'
+import { messageArity, renderMessage, renderMessageParts } from '../src/shared/i18n/message-template.mjs'
 
 test('collects page message keys and interpolation arity', () => {
   const result = consoleMessages(`
     const button = <button aria-label={translate('ui.open')}>{translate('ui.open')}</button>
     const status = translate('ui.version', version, statusLabel)
+    const details = <p>{translateRich('ui.details', <time>{date}</time>, statusLabel)}</p>
   `, 'feature.tsx')
-  assert.deepEqual([...result.messages], [['ui.open', 0], ['ui.version', 2]])
+  assert.deepEqual([...result.messages], [['ui.open', 0], ['ui.version', 2], ['ui.details', 2]])
   assert.deepEqual(result.errors, [])
 })
 
@@ -164,6 +165,10 @@ test('validates and renders reordered or repeated positional placeholders', () =
   const message = '{{1}}: {{0}} ({{1}})'
   assert.equal(messageArity(message), 2)
   assert.equal(renderMessage(message, ['job-17', 'ready']), 'ready: job-17 (ready)')
+  const date = { type: 'time' }
+  assert.deepEqual(renderMessageParts(message, ['job-17', date]), [date, ': ', 'job-17', ' (', date, ')'])
+  assert.deepEqual(renderMessageParts('{{0}}{{1}}', [date]), [date, '{{1}}'])
+  assert.deepEqual(renderMessageParts('Plain text', []), ['Plain text'])
   assert.equal(messageArity('Plain text'), 0)
   for (const invalid of ['{{name}} {{0}}', '{{00}}', '{{1}}', '{{{0}}}', '{{0}} {{']) {
     assert.equal(messageArity(invalid), undefined, invalid)

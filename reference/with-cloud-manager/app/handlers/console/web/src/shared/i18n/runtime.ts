@@ -1,6 +1,7 @@
+import { createElement, Fragment, type ReactElement } from 'react'
 import { defaultLocale, locales } from 'virtual:console-locales'
 import { resolveLocale } from './match-locale.mjs'
-import { renderMessage } from './message-template.mjs'
+import { renderMessage, renderMessageParts } from './message-template.mjs'
 
 const storageKey = 'cloud-manager.console.locale'
 const localeQueryKey = 'lang'
@@ -50,7 +51,15 @@ export function chooseConsoleLocale(locale: string) {
   }
 }
 
+function message(key: string): string {
+  return Object.hasOwn(catalog, key) ? catalog[key] : key
+}
+
 export function translate(key: string, ...values: unknown[]): string {
-  const value = Object.hasOwn(catalog, key) ? catalog[key] : key
-  return renderMessage(value, values)
+  return renderMessage(message(key), values)
+}
+
+export function translateRich(key: string, ...values: (string | number | ReactElement)[]) {
+  return renderMessageParts(message(key), values).map((part, index) =>
+    typeof part === 'object' ? createElement(Fragment, { key: index }, part) : part)
 }

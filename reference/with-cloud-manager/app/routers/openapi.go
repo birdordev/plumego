@@ -803,7 +803,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	hints["GET "+operationhttp.OperationLatencyRoute] = operationhttp.OperationLatencyOpenAPI(readAuth)
 	hints["GET "+operationhttp.ProjectRolloutRoute] = operationhttp.ProjectRolloutOpenAPI(readAuth)
 	for _, route := range []string{operationhttp.OperationLatencyRoute, operationhttp.ProjectRolloutRoute, operationhttp.ProjectOperationsRoute + "/:operation",
-		operationhttp.ProjectOperationsRoute + "/:operation/events"} {
+		operationhttp.ProjectOperationsRoute + "/:operation/events", assets.ClusterNodePoolsRoute, assets.ClusterWorkloadsRoute, assets.ClusterWorkloadStatusRoute} {
 		key := "GET " + route
 		op := hints[key]
 		op.Responses = maps.Clone(op.Responses)

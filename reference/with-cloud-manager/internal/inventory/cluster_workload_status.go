@@ -22,6 +22,8 @@ type ClusterWorkloadStatusSnapshot struct {
 }
 
 type ClusterWorkloadStatusPlan struct {
+	ScheduleID             string     `json:"schedule_id"`
+	Provider               string     `json:"provider"`
 	Enabled                bool       `json:"enabled"`
 	Failures               int        `json:"failures"`
 	FreshnessWindowSeconds int        `json:"freshness_window_seconds"`
@@ -29,7 +31,7 @@ type ClusterWorkloadStatusPlan struct {
 	LastFinishedAt         *time.Time `json:"last_finished_at,omitempty"`
 }
 
-// ReadClusterWorkloadStatus returns the visible collection and the state of the committed watch round.
+// ReadClusterWorkloadStatus returns the visible collection and the watch state since the plan was last enabled.
 func (s Store) ReadClusterWorkloadStatus(ctx context.Context, token string, q ClusterSnapshotQuery) (ClusterWorkloadStatus, error) {
 	if !validClusterScope(q.Tenant, q.Account, q.Region, q.ID) || !validConfigurationQueryValue(q.Project, 256) {
 		return ClusterWorkloadStatus{}, ErrInvalidQuery
@@ -42,9 +44,13 @@ func (s Store) ReadClusterWorkloadStatus(ctx context.Context, token string, q Cl
 		var enabled *bool
 		err := tx.QueryRowContext(ctx, `SELECT transaction_timestamp(),COALESCE(w.snapshot_id::text,''),
 			COALESCE(jsonb_array_length(w.workloads),0),w.observed_at,
-			CASE WHEN w.watch_snapshot_id=w.snapshot_id THEN w.refresh_started_at END,
-			watch.enabled,COALESCE(watch.failures,0),GREATEST(3*watch.interval_seconds,$6),
-			COALESCE(watch.last_outcome,''),watch.last_finished_at
+			CASE WHEN w.watch_snapshot_id=w.snapshot_id AND w.refresh_started_at>=watch.scheduled_at
+				THEN w.refresh_started_at END,
+			COALESCE(watch.schedule_id::text,''),a.provider,watch.enabled,
+			CASE WHEN watch.last_finished_at>=watch.scheduled_at THEN watch.failures ELSE 0 END,
+			GREATEST(3*watch.interval_seconds,$6),
+			CASE WHEN watch.last_finished_at>=watch.scheduled_at THEN COALESCE(watch.last_outcome,'') ELSE '' END,
+			CASE WHEN watch.last_finished_at>=watch.scheduled_at THEN watch.last_finished_at END
 			FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 			JOIN cmp_inventory_objects AS o USING (scope_id)
 			LEFT JOIN cmp_cluster_workloads AS w ON (w.scope_id,w.external_id)=(s.scope_id,o.external_id)
@@ -56,7 +62,7 @@ func (s Store) ReadClusterWorkloadStatus(ctx context.Context, token string, q Cl
 			  AND `+currentCluster+" AND "+directAssetVisibility,
 			q.Tenant, q.Project, q.Account, q.Region, q.ID, DefaultFreshnessWindow).
 			Scan(&report.AsOf, &snapshot.ID, &snapshot.Total, &snapshotObserved, &snapshot.WatchRoundStartedAt,
-				&enabled, &plan.Failures, &plan.FreshnessWindowSeconds, &plan.LastOutcome, &plan.LastFinishedAt)
+				&plan.ScheduleID, &plan.Provider, &enabled, &plan.Failures, &plan.FreshnessWindowSeconds, &plan.LastOutcome, &plan.LastFinishedAt)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrClusterWorkloadsNotFound
 		}

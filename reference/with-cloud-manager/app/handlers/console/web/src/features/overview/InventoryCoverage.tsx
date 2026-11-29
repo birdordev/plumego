@@ -1,4 +1,4 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate, translateRich } from '../../shared/i18n/runtime'
 import { requestErrorMessage } from '../../shared/api/requests'
 import { ConsoleIcon } from '../../shared/components/ConsoleIcon'
 import { formatNumber, formatPercent } from '../../shared/display/number'
@@ -15,7 +15,8 @@ export function InventoryCoverage({ result, link }: { result: OverviewFreshness;
   return <section className="overview-coverage" aria-labelledby="coverage-title">
     <div className="overview-heading">
       <h2 id="coverage-title"><ConsoleIcon name="time" />{translate('ui.asset_inventory')}</h2>
-      {report && <p className="hint">{(translate('ui.statistics_on') + ' ')}<time dateTime={report.as_of}>{timestamp(report.as_of)}</time>{(' ' + translate('ui.window') + ' ')}{formatNumber(report.window_seconds)}{(' ' + translate('ui.sec'))}</p>}
+      {report && <p className="hint">{translateRich('ui.inventory_observation_window',
+        <time dateTime={report.as_of}>{timestamp(report.as_of)}</time>, formatNumber(report.window_seconds))}</p>}
     </div>
     {result.state === 'loading' && <p className="hint" role="status">{translate('ui.loading_inventory_coverage')}</p>}
     {result.state === 'error' && <p className="overview-error" role="alert">{requestErrorMessage(result.error)}</p>}
@@ -31,7 +32,7 @@ export function InventoryCoverage({ result, link }: { result: OverviewFreshness;
         ))}
       </div>
       {coverage !== undefined ? <label className="overview-coverage-track">
-        <span className="hint">{(translate('ui.recent_completion_rate') + ' ')}<strong>{formatPercent(coverage)}</strong></span>
+        <span className="hint">{translateRich('ui.inventory_completion_rate', <strong>{formatPercent(coverage)}</strong>)}</span>
         <meter min={0} max={1} value={coverage} />
       </label> : <p className="hint">{translate('ui.the_current_project_does_not_have_a_fully_fledged_inventory_plan')}</p>}
     </>}

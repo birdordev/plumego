@@ -2,6 +2,7 @@ import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { DetailFields } from '../../../shared/components/DetailFields'
+import { formatNumber } from '../../../shared/display/number'
 import { timestamp } from '../../../shared/display/time'
 import type { Allocation } from './schema'
 
@@ -15,7 +16,7 @@ export function AllocationResult({ value }: { value: Allocation }) {
       [translate('ui.statement_sha_256_1f7edaab'), <code>{value.report_sha256}</code>],
       [translate('ui.rule_sha_256'), <code>{value.policy_sha256}</code>],
     ]} />
-    {value.invalid_tag_rows > 0 ? <p>{(translate('ui.yeah') + ' ')}{value.invalid_tag_rows}{(' ' + translate('ui.the_label_format_of_the_entry_cannot_match_the_rule'))}</p> : null}
+    {value.invalid_tag_rows > 0 && <p>{translate('ui.billing_allocation_invalid_tag_count', formatNumber(value.invalid_tag_rows))}</p>}
     <AllocationTotals totals={value.totals} />
   </>
 }

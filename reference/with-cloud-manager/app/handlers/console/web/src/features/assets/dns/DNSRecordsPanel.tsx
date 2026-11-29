@@ -1,5 +1,6 @@
 import { translate } from '../../../shared/i18n/runtime'
 import { formatList } from '../../../shared/display/list'
+import { formatNumber } from '../../../shared/display/number'
 import { canExecute } from '../../session/project'
 import { openDetail } from '../../../shared/detail/store'
 import { timestamp } from '../../../shared/display/time'
@@ -15,7 +16,8 @@ export default function DNSRecordsPanel({ base, asset, signal }: { base: string;
   const mayApply = asset.ownership_revision > 0 && canExecute()
   return (
     <>
-      {snapshot.observedAt ? <p>{asset.name} · {snapshot.total}{(' ' + translate('ui.article_time_of_collection') + ' ')}{timestamp(snapshot.observedAt)}</p> : null}
+      {snapshot.observedAt && <p>{translate('ui.dns_snapshot_summary',
+        asset.name, formatNumber(snapshot.total), timestamp(snapshot.observedAt))}</p>}
       {loading ? <p role="status">{translate('ui.reading_dns_snapshot')}</p> : null}
       {error ? <p role="alert" className="notice" data-error="true">{error}</p> : null}
       {changed ? <p role="status">{translate('ui.the_snapshot_has_been_updated_please_reload')}</p> : null}
@@ -27,7 +29,8 @@ export default function DNSRecordsPanel({ base, asset, signal }: { base: string;
       ) : null}
       <ul>
         {snapshot.records.map((record) => {
-          const values = (record.values && formatList(record.values)) || (record.value_count ? record.value_count + (' ' + translate('ui.number_of_values_hidden')) : '')
+          const values = (record.values && formatList(record.values)) ||
+            (record.value_count ? translate('ui.dns_hidden_value_count', formatNumber(record.value_count)) : '')
           const enabled = record.status === 'active' || record.status === 'enable'
           const editable = mayApply && !changed && !error && (enabled || record.status === 'disable') &&
             (record.type === 'A' || record.type === 'AAAA') && Boolean(record.values?.length)

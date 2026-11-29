@@ -1,0 +1,171 @@
+package commands
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/controller"
+	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/provider"
+)
+
+func TestAcceptanceClusterWatchIsolation(t *testing.T) {
+	const root = "/v1/tenants/lab/projects/compute/assets/kubernetes-clusters/"
+	build := strings.Repeat("a", 40)
+	fault := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	faultEnd, deadline := fault.Add(time.Minute), fault.Add(2*time.Minute)
+	healthyClaim, affectedClaim, recoveryClaim := fault.Add(time.Second), fault.Add(2*time.Second), faultEnd.Add(time.Second)
+	for _, tc := range []struct {
+		name, issue, fatal string
+	}{
+		{name: "proves both clusters in approved windows"},
+		{name: "healthy commit crosses boundary", issue: "healthy_successful_rounds_below_minimum"},
+		{name: "missing attempt during fault", issue: "affected_fault_window_claim_missing"},
+		{name: "recovery commit at deadline", issue: "affected_recovery_round_missing"},
+		{name: "healthy p95 too high", issue: "healthy_p95_above_maximum"},
+		{name: "recovery snapshot too old", issue: "snapshot_before_minimum"},
+		{name: "past watch flipped to another deployment", fatal: "API build revision was not verified"},
+		{name: "healthy plan substituted", fatal: "healthy watch plan does not match"},
+		{name: "other account supplying evidence", fatal: "outside the approved account scope"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			healthyCommit, recoveryCommit := healthyClaim.Add(time.Second), recoveryClaim.Add(time.Second)
+			healthyWait := 5 * time.Millisecond
+			account := "cloud-account"
+			switch tc.name {
+			case "healthy commit crosses boundary":
+				healthyCommit = faultEnd
+			case "recovery commit at deadline":
+				recoveryCommit = deadline
+			case "healthy p95 too high":
+				healthyWait = 50 * time.Millisecond
+			case "other account supplying evidence":
+				account = "foreign-account"
+			}
+			var log bytes.Buffer
+			record := func(schedule, fence int, message, account string, stamps map[string]any) {
+				t.Helper()
+				stamps["msg"], stamps["schema_version"], stamps["tenant"] = message, 1, "lab"
+				stamps["schedule_id"], stamps["fence"], stamps["account"], stamps["provider"] = schedule, fence, account, provider.TencentCVM
+				if err := json.NewEncoder(&log).Encode(stamps); err != nil {
+					t.Fatal(err)
+				}
+			}
+			claim := func(schedule, fence int, account string, claimed time.Time, wait time.Duration) {
+				record(schedule, fence, controller.WorkloadWatchDispatchEvent, account, map[string]any{
+					"kind": controller.WorkloadWatchScheduleKind, "claimed_at": claimed, "due_at": claimed.Add(-wait), "due_wait_ms": wait.Milliseconds(),
+				})
+			}
+			round := func(schedule, fence int, account string, claimed, commit time.Time) {
+				record(schedule, fence, controller.WorkloadWatchRoundEvent, account, map[string]any{
+					"finished_at": claimed.Add(time.Millisecond), "committed_by": commit,
+				})
+			}
+			round(7, 1, account, healthyClaim, healthyCommit)
+			claim(7, 1, account, healthyClaim, healthyWait)
+			round(7, 1, account, healthyClaim, healthyCommit)
+			if tc.name != "missing attempt during fault" {
+				claim(9, 1, "cloud-account", affectedClaim, 0)
+			}
+			claim(9, 2, "cloud-account", recoveryClaim, 0)
+			round(9, 2, "cloud-account", recoveryClaim, recoveryCommit)
+			path := filepath.Join(t.TempDir(), "watch.ndjson")
+			if err := os.WriteFile(path, log.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+			maxWait := int64(20)
+			policy := watchIsolationPolicy{
+				watchIsolationCoordinates: watchIsolationCoordinates{
+					Tenant: "lab", Project: "compute", Account: "cloud-account", Provider: provider.TencentCVM, APIRevision: build,
+					FaultStartedAt: fault, FaultEndedAt: faultEnd, RecoveryDeadline: deadline,
+					Healthy:  watchIsolationSite{Region: "region-west", Cluster: "healthy-cluster", ScheduleID: "7"},
+					Affected: watchIsolationSite{Region: "region-east", Cluster: "affected-cluster", ScheduleID: "9"},
+				},
+				Version: 1, HealthyMinRounds: 1, HealthyMaxWait: &maxWait, ObservedSince: fault,
+				Expected: []workloadIdentity{{Namespace: "approved", Kind: "Deployment", Name: "private-workload", UID: "fixture-uid"}},
+			}
+			if tc.name == "recovery snapshot too old" {
+				policy.ObservedSince = deadline
+			}
+			snapshot := inventory.ClusterSnapshotInfo{Snapshot: "c2e86da8-3105-437c-bfd9-3aca61388a1e", ObservedAt: faultEnd, Total: 1}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				params := r.URL.Query()
+				if r.Method != http.MethodGet || params.Get("account") != policy.Account || r.Header.Get("Authorization") != "Bearer project-reader" {
+					t.Error("request escaped the approved scope")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set(models.BuildRevisionHeader, build)
+				status := inventory.ClusterWorkloadStatus{State: "observing", AsOf: deadline,
+					Snapshot: &inventory.ClusterWorkloadStatusSnapshot{
+						ID: snapshot.Snapshot, Total: snapshot.Total, ObservedAt: snapshot.ObservedAt, WatchRoundStartedAt: &recoveryClaim,
+					}, Watch: &inventory.ClusterWorkloadStatusPlan{Enabled: true, Provider: provider.TencentCVM}}
+				var data any
+				site := policy.Affected
+				switch r.URL.Path {
+				case root + site.Cluster + "/workloads":
+					data = inventory.ClusterWorkloadsPage{ClusterSnapshotInfo: snapshot, Workloads: []provider.ClusterWorkload{
+						{Namespace: "approved", Kind: "Deployment", Name: "private-workload", UID: "fixture-uid"},
+					}}
+				case root + site.Cluster + "/workloads/status":
+					if tc.name == "past watch flipped to another deployment" {
+						w.Header().Set(models.BuildRevisionHeader, strings.Repeat("b", 40))
+					}
+					status.Watch.ScheduleID = site.ScheduleID
+					data = status
+				case root + policy.Healthy.Cluster + "/workloads/status":
+					site = policy.Healthy
+					status.Watch.ScheduleID = site.ScheduleID
+					if tc.name == "healthy plan substituted" {
+						status.Watch.ScheduleID = "8"
+					}
+					data = status
+				default:
+					t.Errorf("unexpected API path %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if params.Get("region") != site.Region {
+					t.Error("request changed the approved region")
+				}
+				if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+					t.Error(err)
+				}
+			}))
+			t.Cleanup(server.Close)
+			raw, err := json.Marshal(policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			err = RunGovernanceClient(t.Context(), []string{"verify-cluster-watch-isolation", "lab", "compute", "--dispatch-log", path},
+				server.URL, "project-reader", bytes.NewReader(raw), &out, nil)
+			if tc.fatal != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.fatal) || out.Len() != 0 {
+					t.Fatalf("invalid evidence produced output %q %v", out.String(), err)
+				}
+				return
+			}
+			passed := tc.issue == ""
+			var report watchIsolationReport
+			if parseErr := json.Unmarshal(out.Bytes(), &report); parseErr != nil || (err == nil) != passed ||
+				report.ThresholdMet != passed || report.DispatchLogSHA256 != releaseSHA256(log.Bytes()) ||
+				report.ManifestSHA256 != releaseSHA256(raw) || report.AffectedSnapshot != snapshot.Snapshot ||
+				strings.Contains(out.String(), "private-workload") || (!passed && !slices.Equal(report.Issues, []string{tc.issue})) {
+				t.Fatalf("unexpected isolation report: %s %v %v", out.String(), err, parseErr)
+			}
+			if passed && (report.HealthyWait.Claims != 1 || report.HealthyWait.P95 != 5 ||
+				report.HealthySuccessfulRounds != 1 || report.AffectedClaims != 1 || report.RecoveryRounds != 1) {
+				t.Fatalf("incorrect cohort results: %+v", report)
+			}
+		})
+	}
+}

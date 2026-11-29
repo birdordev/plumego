@@ -37,11 +37,22 @@ func BenchmarkWorkloadWatchCandidate(b *testing.B) {
 	}
 	for _, tc := range []struct{ name, expected string }{
 		{"uncontended", "waiting-1"},
+		{"locked-head", "waiting-2"},
 		{"saturated-account", "healthy-2"},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			ctx := b.Context()
-			if tc.name == "saturated-account" {
+			switch tc.name {
+			case "locked-head":
+				tx, err := db.BeginTx(ctx, nil)
+				if err != nil {
+					b.Fatal(err)
+				}
+				b.Cleanup(func() { _ = tx.Rollback() })
+				if _, err := tx.ExecContext(ctx, "SELECT schedule_id FROM cmp_inventory_schedules WHERE target_id='waiting-1' FOR UPDATE"); err != nil {
+					b.Fatal(err)
+				}
+			case "saturated-account":
 				if _, err := db.ExecContext(ctx, `UPDATE cmp_inventory_schedules SET lease_until=clock_timestamp()+interval '1 hour'
 					WHERE account_id='account-1' AND target_id IN ('waiting-1','waiting-2');
 					ANALYZE cmp_inventory_schedules`); err != nil {

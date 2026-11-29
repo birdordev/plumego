@@ -763,6 +763,8 @@ JSON
 
 项目 API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/node-pools?account=…&region=…`。第一页返回 `snapshot`、`observed_at` 和可选的 `next_offset`。续页使用同一 `snapshot` 和 `offset`。快照已替换时返回 409，调用方从第一页重读。父集群不可见、凭据已轮换或暂未刷新时返回 404。控制台在父集群行提供“查看节点池”。
 
+现场可用 `cloud-manager governance verify-cluster-node-pools TENANT PROJECT < node-pool-scope.json` 比对完整节点池快照。命令逐页检查部署提交，并核对节点数、自动伸缩设置和节点池标识，报告只记录作用域、摘要、条数和结论。清单格式见[目标环境 Kubernetes 节点池验收](acceptance.md#目标环境-kubernetes-节点池验收)。
+
 只公开节点池 ID、名称、已知类型和状态、节点数和自动伸缩配置。数值采用各厂商定义，已知零与未知值分别显示。用户脚本、认证配置、标签和任意注解不进入快照。单个集群最多接收 1000 个节点池。
 
 #### Kubernetes 工作负载
@@ -809,7 +811,7 @@ JSON
 
 项目接口为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/workloads?account=…&region=…`。返回 `workloads`、`observed_at`、`snapshot` 和分页信息。续页携带同一个 `snapshot`，遇到 409 从第一页读取。父集群不可见、凭据代次过期或尚无完整快照时返回 404。控制台在集群资产行提供“查看工作负载”。
 
-目标环境可用 `cloud-manager governance verify-cluster-workloads TENANT PROJECT < workload-scope.json` 核对项目可见的完整快照。命令逐页固定同一个快照，与批准清单中的工作负载身份逐项匹配，并输出清单摘要及核验结果。现场用例和归档字段见[目标环境 Kubernetes 工作负载验收](acceptance.md#目标环境-kubernetes-工作负载验收)。
+目标环境可用 `cloud-manager governance verify-cluster-workloads TENANT PROJECT < workload-scope.json` 核对项目可见的完整快照。命令逐页固定同一个快照，与批准清单中的工作负载身份逐项匹配，并输出清单摘要及核验结果。清单可固定 API 构建提交，并验证指定时刻之后提交的订阅轮次仍对应同一快照。现场用例和归档字段见[目标环境 Kubernetes 工作负载验收](acceptance.md#目标环境-kubernetes-工作负载验收)。
 
 快照公开工作负载 UID、名称、命名空间、类型和已知计数或暂停状态。采集凭据、Pod 模板、环境变量、日志、容器镜像、任意标签及注解不入库。
 
@@ -827,7 +829,9 @@ cloud-manager cloud-accounts schedule-add tenant-id project-id account-id <<'JSO
 JSON
 ```
 
-每个订阅控制器并行处理最多 4 个集群，每个集群最多保持 8 个集合连接。每个租户下的单个云账号在所有地域和订阅副本中最多持有 2 份有效租约。到期队首受阻时，控制器从仍有容量的账号中按索引选取候选。有效租约结束或过期后，同账号的其他计划可继续领取。普通盘点和实例闲置分析各用独立的领取规则。
+每个订阅控制器并行处理最多 4 个集群，每个集群最多保持 8 个集合连接。每个租户下的单个云账号在所有地域和订阅副本中最多持有 2 份有效租约。到期队首受阻时，控制器在仍有容量的账号中按索引找到最早可锁定的计划，再按到期时间选取全局候选。同账号较早计划的行锁不会阻挡有空闲租约的后续集群。有效租约结束或过期后，同账号的其他计划可继续领取。普通盘点和实例闲置分析各用独立的领取规则。
+
+为 `workload-controller` 设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，可采集 `workload_watch_dispatch_claimed` 领取事件和 `workload_watch_round_committed` 观测提交事件。用 `cloud-manager governance inventory-dispatch-stats --workload-watch` 离线统计订阅等待时间。可用 `--schedule-id` 限定单个集群的订阅计划，并用 `--min-successful-rounds` 检查同一窗口内成功完成的轮次数。 [订阅排队验收](acceptance.md#目标环境-kubernetes-订阅排队验收)
 
 每次订阅请求向 API Server 请求 5 秒窗口，单轮上限为 3 分钟，租约为 4 分钟。成功后间隔 1 秒继续领取，`interval_seconds` 参与现有新鲜度告警阈值。失联、限流和连续失败使用各自计划的退避。
 
@@ -844,7 +848,7 @@ cloud-manager assets cluster-workload-status tenant-id project-id cls-example \
   --account account-id --region ap-guangzhou
 ```
 
-状态按数据库时间计算。`not_configured` 表示未登记订阅，`paused` 表示已停用，`pending` 表示等待当前快照关联的首次成功订阅，`observing` 表示有已提交且仍在新鲜度窗口内的观测。最近一轮失败或限流时返回 `retrying`，最近已提交轮次超过新鲜度窗口时返回 `stale`。窗口取订阅计划间隔的三倍与 900 秒的较大值。没有当前凭据代次下的快照时省略 `snapshot`，有效的空快照返回 `total: 0`。项目不可见的集群返回 404。
+状态按数据库时间计算。`not_configured` 表示未登记订阅，`paused` 表示已停用，`pending` 表示等待当前快照关联的首次成功订阅，`observing` 表示有已提交且仍在新鲜度窗口内的观测。最近一轮失败或限流时返回 `retrying`，最近已提交轮次超过新鲜度窗口时返回 `stale`。窗口取订阅计划间隔的三倍与 900 秒的较大值。重新启用计划后，沿用仍可读的快照内容，状态先进入 `pending`。轮次时间和最新结果只使用本次启用后的记录。没有当前凭据代次下的快照时省略 `snapshot`，有效的空快照返回 `total: 0`。项目不可见的集群返回 404。
 
 `observed_at` 是快照内容的观测时刻。`watch_round_started_at` 是当前快照关联的最新已提交订阅轮次的起点。仅推进书签时，后者更新，内容的观测时刻和快照标识保持原值。报告包含计划最近结果和失败次数。暂停或退避时，仍可读取当前凭据代次下的完整快照。
 
@@ -2022,7 +2026,9 @@ go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 
 控制台支持简体中文、繁体中文和英文。登录页及工作区可切换语言。首次访问按浏览器语言匹配，无法匹配时使用默认语言。选择会记录到当前浏览器，切换时保留当前项目和页面链接。
 
-语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理站点标题、品牌名称、语言名称和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈。共用文案放在 `common.json`，云厂商显示名放在 `providers.json`，数据库引擎显示名放在 `assets-databases.json`。组件通过 `translate(key, value)` 读取文案，翻译中的 `{{0}}` 对应首个插值参数。日期、数字、百分比和界面列表通过 [src/shared/display](app/handlers/console/web/src/shared/display) 使用当前语言的 `Intl` 格式。
+语言配置集中在 [src/shared/i18n](app/handlers/console/web/src/shared/i18n)。`locales.json` 指定默认语言，`messages/` 下的目录名决定支持哪些语言。每种语言的 `messages/<locale>/startup.json` 管理站点标题、语言名称和启动反馈。`messages/<locale>/console/` 按业务管理页面、表单和操作反馈。共用文案放在 `common.json`，云厂商显示名放在 `providers.json`，数据库引擎显示名放在 `assets-databases.json`。
+
+组件通过 `translate(key, value)` 读取文本。`translateRich(key, element, value)` 用于带有时间、强调等 React 元素的完整句子。词库中的 `{{0}}` 对应首个插值参数，译者可以按语言调整位置。两种调用共用消息键和占位符校验。日期、数字、百分比和界面列表通过 [src/shared/display](app/handlers/console/web/src/shared/display) 使用当前语言的 `Intl` 格式。
 
 在前端目录运行 `npm run locale:init -- fr`，可按默认语言的目录结构在 `src/shared/i18n/drafts/fr/` 生成待翻译的 JSON。草稿可随翻译进度提交，正式构建只加载 `messages/` 下的已发布语言。目录名使用规范的 BCP 47 语言标签，`startup.json` 中的 `console.languageName` 使用该语言自己的名称。
 

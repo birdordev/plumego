@@ -42,6 +42,8 @@ const governanceUsage = `usage: cloud-manager governance COMMAND TENANT PROJECT
   bucket-protection [--provider PROVIDER] [--account ACCOUNT] [--location REGION] [--finding FINDING] [--window-seconds SECONDS] [--after CURSOR] [--limit LIMIT]
   inventory-sample {--expected-scopes COUNT|--scope-manifest < scopes.json} [--provider PROVIDER] [--account ACCOUNT] [--samples COUNT] [--interval DURATION] [--repeat-since TIME]
   verify-cluster-workloads < workload-scope.json
+  verify-cluster-watch-isolation --dispatch-log PATH < watch-isolation.json
+  verify-cluster-node-pools < node-pool-scope.json
   asset-capacity < workload.json
 ` + dispatchStatsUsage
 
@@ -164,6 +166,13 @@ func RunGovernanceClient(ctx context.Context, args []string, address, token stri
 			return usage
 		}
 		return runClusterWorkloadVerification(ctx, base, project, args[1], args[2], token, input, output, transport)
+	case "verify-cluster-node-pools":
+		if len(args) != 3 {
+			return usage
+		}
+		return runClusterNodePoolVerification(ctx, base, project, args[1], args[2], token, input, output, transport)
+	case "verify-cluster-watch-isolation":
+		return runClusterWatchIsolation(ctx, base, project, args[1], args[2], token, args[3:], input, output, transport)
 	case "asset-capacity":
 		if len(args) != 3 {
 			return usage

@@ -21,8 +21,7 @@ WITH first_due AS MATERIALIZED (
       )
     FOR NO KEY UPDATE OF a, s SKIP LOCKED
 ), available AS MATERIALIZED (
-    -- When the head is blocked, pick accounts that still have capacity, then take each
-	-- account's earliest-due schedule via the account index.
+    -- Exclude saturated accounts before considering more due schedules.
     SELECT a.tenant_id, a.account_id
     FROM cmp_cloud_accounts AS a
     WHERE EXISTS (SELECT 1 FROM first_due) AND NOT EXISTS (SELECT 1 FROM first_locked)
@@ -35,7 +34,8 @@ WITH first_due AS MATERIALIZED (
           OFFSET $1
       )
 ), next_locked AS (
-    SELECT s.schedule_id
+    -- Let each eligible account contribute its first lockable schedule to the global order.
+    SELECT head.schedule_id
     FROM available
     CROSS JOIN LATERAL (
         SELECT s.schedule_id, s.next_at
@@ -45,10 +45,10 @@ WITH first_due AS MATERIALIZED (
           AND s.next_at <= statement_timestamp()
           AND (s.lease_until IS NULL OR s.lease_until <= statement_timestamp())
         ORDER BY s.next_at, s.schedule_id LIMIT 1
+        FOR NO KEY UPDATE OF s SKIP LOCKED
     ) AS head
-    JOIN cmp_inventory_schedules AS s USING (schedule_id)
     JOIN cmp_cloud_accounts AS a ON (a.tenant_id, a.account_id) = (available.tenant_id, available.account_id)
     ORDER BY head.next_at, head.schedule_id LIMIT 1
-    FOR NO KEY UPDATE OF a, s SKIP LOCKED
+    FOR NO KEY UPDATE OF a SKIP LOCKED
 )
 SELECT schedule_id FROM first_locked UNION ALL SELECT schedule_id FROM next_locked

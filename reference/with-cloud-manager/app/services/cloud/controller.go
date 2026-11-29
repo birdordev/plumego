@@ -39,8 +39,12 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 		}
 	}
 	store := controller.NewStore(db)
-	if !watchOnly && dispatchLog != nil {
-		store = store.WithDispatchObserver(InventoryDispatchLogger(dispatchLog))
+	if dispatchLog != nil {
+		logger := plumelog.NewLogger(plumelog.LoggerConfig{Format: plumelog.LoggerFormatJSON, Output: dispatchLog})
+		store = store.WithDispatchObserver(inventoryDispatchLogger(logger))
+		if watchOnly {
+			store = store.WithWorkloadWatchRoundObserver(workloadWatchRoundLogger(logger))
+		}
 	}
 	execute := InventoryScheduleExecutor(db, profiles, nil)
 	if watchOnly {
@@ -65,14 +69,36 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 }
 
 func InventoryDispatchLogger(output io.Writer) func(controller.DispatchObservation) {
-	logger := plumelog.NewLogger(plumelog.LoggerConfig{Format: plumelog.LoggerFormatJSON, Output: output})
+	return inventoryDispatchLogger(plumelog.NewLogger(plumelog.LoggerConfig{Format: plumelog.LoggerFormatJSON, Output: output}))
+}
+
+func inventoryDispatchLogger(logger plumelog.StructuredLogger) func(controller.DispatchObservation) {
 	return func(event controller.DispatchObservation) {
-		logger.Info("inventory_dispatch_claimed", plumelog.Fields{
+		message := controller.InventoryDispatchEvent
+		if event.Kind == controller.WorkloadWatchScheduleKind {
+			message = controller.WorkloadWatchDispatchEvent
+		}
+		logger.Info(message, plumelog.Fields{
 			"schema_version": 1, "tenant": event.Tenant, "account": event.Account,
 			"provider": event.Provider, "kind": event.Kind, "schedule_id": event.ScheduleID, "fence": event.Fence,
 			"due_at": event.DueAt.Format(time.RFC3339Nano), "claimed_at": event.ClaimedAt.Format(time.RFC3339Nano),
 			"due_wait_ms": max(0, event.ClaimedAt.Sub(event.DueAt).Milliseconds()),
 		})
+	}
+}
+
+func workloadWatchRoundLogger(logger plumelog.StructuredLogger) func(controller.WorkloadWatchRoundObservation) {
+	return func(event controller.WorkloadWatchRoundObservation) {
+		fields := plumelog.Fields{
+			"schema_version": 1, "tenant": event.Tenant, "account": event.Account, "provider": event.Provider,
+			"schedule_id": event.ScheduleID, "fence": event.Fence, "finished_at": event.FinishedAt.Format(time.RFC3339Nano),
+		}
+		if event.CommittedBy.IsZero() {
+			logger.Warn(controller.WorkloadWatchRoundUnconfirmedEvent, fields)
+			return
+		}
+		fields["committed_by"] = event.CommittedBy.Format(time.RFC3339Nano)
+		logger.Info(controller.WorkloadWatchRoundEvent, fields)
 	}
 }
 

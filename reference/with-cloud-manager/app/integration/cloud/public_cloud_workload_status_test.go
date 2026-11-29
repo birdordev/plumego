@@ -9,11 +9,14 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/provider"
 )
 
 type workloadStatusProbe struct {
@@ -61,5 +64,49 @@ func (p workloadStatusProbe) checkCLI(t *testing.T, snapshot string) {
 	if err != nil || json.Unmarshal(output.Bytes(), &status) != nil || status.State != "observing" || status.Snapshot == nil ||
 		status.Snapshot.ID != snapshot || status.Snapshot.WatchRoundStartedAt == nil {
 		t.Fatalf("CLI failed to read the current workload status: %s %v", output.String(), err)
+	}
+}
+
+func (p workloadStatusProbe) verifyWatch(t *testing.T, snapshot inventory.ClusterSnapshotInfo, since time.Time, suffix, issue string) {
+	t.Helper()
+	revision := strings.Repeat("a", 40)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(models.BuildRevisionHeader, revision)
+		p.app.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	expected := []provider.ClusterWorkload{
+		{Namespace: "allowed", Kind: "Deployment", Name: "billing" + suffix, UID: "uid-billing" + suffix},
+		{Namespace: "allowed", Kind: "Deployment", Name: "payments" + suffix, UID: "uid-payments" + suffix},
+	}
+	raw, err := json.Marshal(map[string]any{
+		"version": 1, "tenant": "tenant", "project": "project", "account": p.cluster.vendor,
+		"region": p.cluster.region, "cluster": p.cluster.id, "api_revision": revision,
+		"observed_since": snapshot.ObservedAt, "watch_round_since": since, "expected_workloads": expected,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	err = commands.RunGovernanceClient(t.Context(), []string{"verify-cluster-workloads", "tenant", "project"},
+		server.URL, p.token, bytes.NewReader(raw), &output, server.Client().Transport)
+	var report struct {
+		Snapshot   string     `json:"snapshot"`
+		ObservedAt time.Time  `json:"observed_at"`
+		Started    *time.Time `json:"watch_round_started_at"`
+		Passed     bool       `json:"threshold_met"`
+		Issues     []string   `json:"issues"`
+	}
+	passed := issue == ""
+	if (err == nil) != passed || json.Unmarshal(output.Bytes(), &report) != nil || report.Passed != passed ||
+		report.Snapshot != snapshot.Snapshot || !report.ObservedAt.Equal(snapshot.ObservedAt) ||
+		strings.Contains(output.String(), "uid-payments") || strings.Contains(output.String(), workloadBearer) {
+		t.Fatalf("unexpected CLI watch evidence: %s %v", output.String(), err)
+	}
+	if passed && (report.Started == nil || report.Started.Before(since)) {
+		t.Fatalf("watch reported success without the committed round: %s", output.String())
+	}
+	if !passed && (len(report.Issues) != 1 || report.Issues[0] != issue) {
+		t.Fatalf("unexpected watch failure: %s", output.String())
 	}
 }

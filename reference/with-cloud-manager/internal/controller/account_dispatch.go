@@ -11,7 +11,12 @@ import (
 
 var errDispatchContended = errors.New("inventory dispatch candidate changed or is locked")
 
-// DispatchObservation records a committed regular inventory claim. The timestamps come from the same database.
+const (
+	InventoryDispatchEvent     = "inventory_dispatch_claimed"
+	WorkloadWatchDispatchEvent = "workload_watch_dispatch_claimed"
+)
+
+// DispatchObservation records a committed schedule claim. The timestamps come from the same database.
 type DispatchObservation struct {
 	Tenant, Account, Provider, Kind string
 	ScheduleID, Fence               int64
@@ -136,13 +141,17 @@ func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job
 		return job{}, err
 	}
 	j.accountLimited = true
+	s.reportDispatch(j, dueAt, claimedAt)
+	return j, nil
+}
+
+func (s Store) reportDispatch(j job, dueAt, claimedAt time.Time) {
 	if s.observeDispatch != nil {
 		s.observeDispatch(DispatchObservation{
 			Tenant: j.task.Key.Tenant, Account: j.task.Key.Account, Provider: j.task.Provider, Kind: j.task.ScheduleKind,
 			ScheduleID: j.id, Fence: j.fence, DueAt: dueAt.UTC(), ClaimedAt: claimedAt.UTC(),
 		})
 	}
-	return j, nil
 }
 
 func accountCooldown(outcome string, delay time.Duration) time.Duration {

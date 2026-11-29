@@ -124,8 +124,9 @@ type job struct {
 }
 
 type Store struct {
-	db              *sql.DB
-	observeDispatch func(DispatchObservation)
+	db                *sql.DB
+	observeDispatch   func(DispatchObservation)
+	observeWatchRound func(WorkloadWatchRoundObservation)
 }
 
 func NewStore(db *sql.DB) Store { return Store{db: db} }
@@ -151,11 +152,12 @@ func (s Store) claim(ctx context.Context, lease time.Duration, pool schedulePool
 		due.provider,due.credential_ref,due.credential_revision,s.interval_seconds,s.failures`, lease.Milliseconds()))
 }
 
-func scanLeasedSchedule(row *sql.Row) (job, error) {
+func scanLeasedSchedule(row *sql.Row, extra ...any) (job, error) {
 	var j job
 	var period int64
-	err := row.Scan(&j.id, &j.fence, &j.task.Key.Tenant, &j.task.Key.Account, &j.task.Key.Region, &j.task.ScheduleKind, &j.task.TargetID,
-		&j.task.Provider, &j.task.CredentialRef, &j.task.CredentialRevision, &period, &j.failures)
+	destinations := []any{&j.id, &j.fence, &j.task.Key.Tenant, &j.task.Key.Account, &j.task.Key.Region, &j.task.ScheduleKind,
+		&j.task.TargetID, &j.task.Provider, &j.task.CredentialRef, &j.task.CredentialRevision, &period, &j.failures}
+	err := row.Scan(append(destinations, extra...)...)
 	if err != nil {
 		return job{}, err
 	}
@@ -180,8 +182,10 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 		_, err := finishSchedule(ctx, s.db, j, outcome, delay, failures, false)
 		return err
 	}
-	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		expiry, err := finishSchedule(ctx, tx, j, outcome, delay, failures, publish != nil)
+	var finished scheduleFinish
+	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		var err error
+		finished, err = finishSchedule(ctx, tx, j, outcome, delay, failures, publish != nil)
 		if err != nil {
 			return err
 		}
@@ -196,7 +200,7 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 			}
 		}
 		var active bool
-		if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp() < $1`, expiry).Scan(&active); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp() < $1`, finished.expiry).Scan(&active); err != nil {
 			return err
 		}
 		if !active {
@@ -204,14 +208,22 @@ func (s Store) finish(ctx context.Context, j job, outcome string, delay time.Dur
 		}
 		return nil
 	})
+	if err == nil && publish != nil && outcome == "success" && j.task.ScheduleKind == WorkloadWatchScheduleKind && s.observeWatchRound != nil {
+		s.reportWorkloadWatchRound(ctx, j, finished.at)
+	}
+	return err
 }
 
 type scheduleQuerier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func finishSchedule(ctx context.Context, db scheduleQuerier, j job, outcome string, delay time.Duration, failures int, publishing bool) (time.Time, error) {
-	var expiry time.Time
+type scheduleFinish struct {
+	expiry, at time.Time
+}
+
+func finishSchedule(ctx context.Context, db scheduleQuerier, j job, outcome string, delay time.Duration, failures int, publishing bool) (scheduleFinish, error) {
+	var finished scheduleFinish
 	err := db.QueryRowContext(ctx, `WITH locked AS MATERIALIZED (
 		SELECT schedule_id,lease_until FROM cmp_inventory_schedules
 		WHERE schedule_id=$1 AND fence=$2 AND enabled AND lease_until>clock_timestamp()
@@ -230,12 +242,13 @@ func finishSchedule(ctx context.Context, db scheduleQuerier, j job, outcome stri
 		      AND (kind<>'instance-idle' OR $11) THEN stamp.at_time ELSE last_success_at END
 		FROM stamp
 		WHERE s.schedule_id=stamp.schedule_id AND stamp.lease_until>stamp.at_time
-		RETURNING stamp.lease_until`,
-		j.id, j.fence, outcome, delay.Milliseconds(), failures, j.task.Key.Tenant, j.task.Key.Account, j.task.Key.Region, j.task.ScheduleKind, j.task.TargetID, publishing).Scan(&expiry)
+		RETURNING stamp.lease_until,stamp.at_time`,
+		j.id, j.fence, outcome, delay.Milliseconds(), failures, j.task.Key.Tenant, j.task.Key.Account, j.task.Key.Region, j.task.ScheduleKind, j.task.TargetID, publishing).
+		Scan(&finished.expiry, &finished.at)
 	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, ErrStale
+		return scheduleFinish{}, ErrStale
 	}
-	return expiry, err
+	return finished, err
 }
 
 func (s Store) release(ctx context.Context, j job, cooldown time.Duration) error {

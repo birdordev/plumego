@@ -1,9 +1,11 @@
 package cloudtest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,9 +13,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	cloudmanager "with-cloud-manager/app"
+	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbtest"
@@ -127,6 +133,7 @@ func testClusterNodePools(t *testing.T, cluster *clusterFixture) {
 		t.Fatalf("bad node pool projection: %+v", first)
 	}
 	get("other", "", http.StatusNotFound)
+	verifyNodePoolFixture(t, app, cluster, actor, first.ObservedAt, first.Snapshot)
 	get("project", "&offset=1", http.StatusBadRequest)
 	get("project", "&account=duplicate", http.StatusBadRequest)
 	after := "&offset=1&snapshot=" + url.QueryEscape(first.Snapshot)
@@ -245,4 +252,62 @@ func testClusterNodePools(t *testing.T, cluster *clusterFixture) {
 		}
 	})
 	get("other", "", http.StatusNotFound)
+}
+
+func verifyNodePoolFixture(t *testing.T, app http.Handler, cluster *clusterFixture, actor string, since time.Time, snapshot string) {
+	t.Helper()
+	revision := strings.Repeat("a", 40)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(models.BuildRevisionHeader, revision)
+		app.ServeHTTP(w, r)
+	}))
+	t.Cleanup(api.Close)
+	zero, ten, off := 0, 10, false
+	one, two, four, on := 1, 2, 4, true
+	pools := make([]provider.ClusterNodePool, 51)
+	for i := range pools {
+		pool := provider.ClusterNodePool{ID: fmt.Sprintf("np-pool-%03d", i), Name: fmt.Sprintf("pool-%03d", i),
+			CurrentNodes: &zero, DesiredNodes: &zero, MinNodes: &zero, MaxNodes: &ten, Autoscaling: &off}
+		switch cluster.vendor {
+		case provider.TencentCVM:
+			pool.Type, pool.Status = "Regular", "normal"
+			if i == 1 {
+				pool.Type, pool.Status = "Native", "Running"
+				pool.CurrentNodes, pool.DesiredNodes, pool.MinNodes, pool.MaxNodes, pool.Autoscaling = nil, &two, &one, &four, &on
+			}
+		case provider.AlibabaECS:
+			pool.Type, pool.Status = "ess", "active"
+		case provider.HuaweiECS:
+			pool.Type = "vm"
+		}
+		pools[i] = pool
+	}
+	verify := func(project string) (string, error) {
+		args := []string{"governance", "verify-cluster-node-pools", "tenant", project}
+		if !cloudmanager.ValidCommand(args) {
+			t.Fatal("CLI did not accept the node pool verifier")
+		}
+		raw, err := json.Marshal(map[string]any{
+			"version": 1, "tenant": "tenant", "project": project, "account": cluster.vendor, "region": cluster.region,
+			"cluster": cluster.id, "api_revision": revision, "observed_since": since, "expected_node_pools": pools,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var output bytes.Buffer
+		err = commands.RunGovernanceClient(t.Context(), args[1:], api.URL, actor, bytes.NewReader(raw), &output, nil)
+		return output.String(), err
+	}
+	if output, err := verify("project"); err != nil || !strings.Contains(output, `"threshold_met":true`) ||
+		!strings.Contains(output, `"snapshot":"`+snapshot+`"`) || strings.Contains(output, "np-pool-") {
+		t.Fatalf("node pool evidence rejected: %s, %v", output, err)
+	}
+	if output, err := verify("other"); output != "" || !statusMatches(err, http.StatusNotFound) {
+		t.Fatalf("hidden project returned node pool evidence: %s, %v", output, err)
+	}
+}
+
+func statusMatches(err error, expected int) bool {
+	var status *projecthttp.StatusError
+	return errors.As(err, &status) && status.Status == expected
 }

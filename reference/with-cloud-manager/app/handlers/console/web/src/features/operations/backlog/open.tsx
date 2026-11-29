@@ -29,7 +29,7 @@ function BacklogDrawer({ target, signal, account, region }: {
   const [refresh, setRefresh] = useState(0)
   const scope = formatList([account && translate('ui.account_0', account), region && translate('ui.region_0', region)].filter((label) => label !== null))
   return <>
-    <p>{scope || translate('ui.total_project_account_and_geographical_area')}{translate('ui.all_non_final_operations')}</p>
+    <p>{scope ? translate('ui.operation_backlog_filtered_scope', scope) : translate('ui.operation_backlog_project_scope')}</p>
     <BacklogContent key={refresh} target={target} signal={signal} onRefresh={() => setRefresh((value) => value + 1)} />
   </>
 }
@@ -43,7 +43,7 @@ function BacklogContent({ target, signal, onRefresh }: { target: string; signal:
   </>
   return <>
     <div className="row-actions">
-      <p>{(translate('ui.observation_time') + ' ')}{timestamp(result.data.as_of)}</p>
+      <p>{translate('ui.operation_backlog_observed_at', timestamp(result.data.as_of))}</p>
       <button type="button" onClick={onRefresh}>{translate('ui.refresh_snapshot')}</button>
     </div>
     <BacklogTable report={result.data} />

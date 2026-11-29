@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	cloudmanager "with-cloud-manager/app"
@@ -47,7 +48,13 @@ func TestAcceptancePublicCloudClusterScheduleAdministration(t *testing.T) {
 			}
 			scheduleResponse(t, app, http.MethodPost, root, actor, "", watchBody, http.StatusForbidden)
 
+			var throttle atomic.Bool
 			fixture := &workloadFixture{watch: func(w http.ResponseWriter, _ *http.Request, _ string) {
+				if throttle.Load() {
+					w.Header().Set("Retry-After", "37")
+					w.WriteHeader(http.StatusTooManyRequests)
+					return
+				}
 				writeWorkloadFixture(t, w, map[string]any{"type": "BOOKMARK",
 					"object": map[string]any{"metadata": map[string]string{"resourceVersion": "9"}}})
 			}}
@@ -109,12 +116,50 @@ func TestAcceptancePublicCloudClusterScheduleAdministration(t *testing.T) {
 			execute := cloud.InventoryScheduleExecutor(db, map[string]string{workloadRef: profile}, nil)
 			runClusterScheduleWith(t, db, plan, execute, "success", 0, controller.NewStore(db).RunWorkloadWatch)
 			checkStoredWorkloadCheckpoint(t, db, plan, "9", false)
+
+			probe := workloadStatusProbe{app: app, cluster: cluster, token: actor}
+			revision := int64(3)
+			change := func(body string, status int) {
+				t.Helper()
+				scheduleResponse(t, app, http.MethodPatch, path, actor, strconv.Quote(strconv.FormatInt(revision, 10)), body, status)
+				if status == http.StatusOK {
+					revision++
+				}
+			}
+			for _, state := range []string{"observing", "retrying"} {
+				if state == "retrying" {
+					throttle.Store(true)
+					runClusterScheduleWith(t, db, plan, execute, "throttled", 1, controller.NewStore(db).RunWorkloadWatch)
+					throttle.Store(false)
+				}
+				before := probe.read(t, "project", "", http.StatusOK)
+				if before.State != state || before.Snapshot == nil || before.Snapshot.WatchRoundStartedAt == nil {
+					t.Fatalf("unexpected state before pausing: %+v", before)
+				}
+				change(pause, http.StatusOK)
+				if status := probe.read(t, "project", "", http.StatusOK); status.State != "paused" {
+					t.Fatalf("watch pause was not visible: %+v", status)
+				}
+				change(resume, http.StatusOK)
+				pending := probe.read(t, "project", "", http.StatusOK)
+				if pending.State != "pending" || pending.Snapshot == nil || pending.Snapshot.ID != before.Snapshot.ID ||
+					!pending.Snapshot.ObservedAt.Equal(before.Snapshot.ObservedAt) || pending.Snapshot.WatchRoundStartedAt != nil ||
+					pending.Watch == nil || pending.Watch.LastOutcome != "" || pending.Watch.LastFinishedAt != nil || pending.Watch.Failures != 0 {
+					t.Fatalf("resumed watch credited a previous activation: %+v (watch=%+v snapshot=%+v)", pending, pending.Watch, pending.Snapshot)
+				}
+				runClusterScheduleWith(t, db, plan, execute, "success", 0, controller.NewStore(db).RunWorkloadWatch)
+				current := probe.read(t, "project", "", http.StatusOK)
+				if current.State != "observing" || current.Snapshot == nil || current.Snapshot.ID != before.Snapshot.ID ||
+					current.Snapshot.WatchRoundStartedAt == nil || !current.Snapshot.WatchRoundStartedAt.After(*before.Snapshot.WatchRoundStartedAt) {
+					t.Fatalf("first round of the resumed watch was not verified: %+v", current)
+				}
+			}
 			if _, err := db.ExecContext(ctx, `INSERT INTO cmp_asset_ownership(tenant_id,scope_id,external_id,project_id,revision)
 				SELECT tenant_id,scope_id,$1,'other',2 FROM cmp_inventory_scopes WHERE kind='kubernetes-cluster'`, cluster.id); err != nil {
 				t.Fatal(err)
 			}
-			scheduleResponse(t, app, http.MethodPatch, path, actor, `"3"`, pause, http.StatusOK)
-			scheduleResponse(t, app, http.MethodPatch, path, actor, `"4"`, resume, http.StatusForbidden)
+			change(pause, http.StatusOK)
+			change(resume, http.StatusForbidden)
 		})
 	}
 }

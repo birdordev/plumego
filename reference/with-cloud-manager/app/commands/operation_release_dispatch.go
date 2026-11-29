@@ -61,7 +61,7 @@ func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window r
 	}
 	result.InputSHA256 = artifact.SHA256
 	options := dispatchStatsOptions{from: window.From.UTC(), until: window.Until.UTC()}
-	claims, _, err := readDispatchClaims(ctx, options, bytes.NewReader(data))
+	claims, _, err := readDispatchClaims(ctx, options, bytes.NewReader(data), nil)
 	if err != nil {
 		result.Issue = "inventory_dispatch_log_invalid"
 		return result

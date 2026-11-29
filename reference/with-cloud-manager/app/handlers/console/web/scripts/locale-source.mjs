@@ -3,6 +3,7 @@ import ts from 'typescript'
 const han = /\p{Script=Han}/u
 const letter = /\p{L}/u
 const cjkPunctuation = /[、。〈〉《》「」『』【】！（），：；？]/u
+const translationFunctions = new Set(['translate', 'translateRich'])
 const textAttributes = new Set([
   'alt', 'aria-description', 'aria-label', 'aria-roledescription', 'aria-valuetext', 'caption',
   'description', 'emptyText', 'heading', 'help', 'hint', 'label', 'message', 'placeholder', 'title',
@@ -15,7 +16,7 @@ function isNamedLiteral(node) {
 }
 
 function isTranslationCall(node) {
-  return ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'translate'
+  return ts.isCallExpression(node) && ts.isIdentifier(node.expression) && translationFunctions.has(node.expression.text)
 }
 
 function jsxTextField(node) {

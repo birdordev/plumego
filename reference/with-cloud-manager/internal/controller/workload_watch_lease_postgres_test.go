@@ -39,7 +39,10 @@ func TestAcceptanceWorkloadWatchRejectsExpiredPublicationBehindLocks(t *testing.
 				SELECT scope_id,'cluster','cluster','running',1,'{}'::jsonb FROM cmp_inventory_scopes`); err != nil {
 				t.Fatal(err)
 			}
-			store := NewStore(db)
+			var rounds []WorkloadWatchRoundObservation
+			store := NewStore(db).WithWorkloadWatchRoundObserver(func(event WorkloadWatchRoundObservation) {
+				rounds = append(rounds, event)
+			})
 			assets := inventory.NewStore(db)
 			claim := func() job {
 				t.Helper()
@@ -72,9 +75,16 @@ func TestAcceptanceWorkloadWatchRejectsExpiredPublicationBehindLocks(t *testing.
 				t.Fatal(err)
 			}
 			before := readWorkloadPublication(t, db, baseline.id)
+			if len(rounds) != 1 || rounds[0].ScheduleID != baseline.id || rounds[0].Fence != baseline.fence ||
+				!rounds[0].FinishedAt.Equal(before.finished) || rounds[0].CommittedBy.Before(rounds[0].FinishedAt) {
+				t.Fatalf("initial committed round did not match stored completion: %+v", rounds)
+			}
 			stale := claim()
 			publish := observe(stale, "100", "101", "late")
 			assertLateWorkloadPublicationRejected(t, store, stale, tc.lockSQL, publish)
+			if len(rounds) != 1 {
+				t.Fatalf("a rolled back watch publication produced completion evidence: %+v", rounds)
+			}
 			if got := readWorkloadPublication(t, db, stale.id); got != before {
 				t.Fatalf("stale publication did not roll back plan and snapshot: got %+v want %+v", got, before)
 			}
@@ -88,6 +98,10 @@ func TestAcceptanceWorkloadWatchRejectsExpiredPublicationBehindLocks(t *testing.
 			got := readWorkloadPublication(t, db, current.id)
 			if got.version != "102" || got.name != "recovered" || got.snapshot == before.snapshot || !got.finished.After(before.finished) {
 				t.Fatalf("valid takeover did not publish all its state: %+v", got)
+			}
+			if len(rounds) != 2 || rounds[1].Fence != current.fence || !rounds[1].FinishedAt.Equal(got.finished) ||
+				rounds[1].CommittedBy.Before(rounds[1].FinishedAt) {
+				t.Fatalf("takeover did not emit exactly one committed round: %+v", rounds)
 			}
 		})
 	}
