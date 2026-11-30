@@ -183,11 +183,21 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 		t.Fatalf("wrong terminal response: %v", ended.Header)
 	}
 	call("GET", afterLast, "", nil, http.StatusUnauthorized, terminalPreference)
-	call("HEAD", path+fmt.Sprintf("?after=%d", fixtureSequence+6), freshnessToken, nil, http.StatusOK, terminalPreference)
+	call("HEAD", path+fmt.Sprintf("?after=%d", fixtureSequence+6), freshnessToken, nil, http.StatusOK)
 	unfinished := call("GET", path+fmt.Sprintf("?after=%d", fixtureSequence+4), freshnessToken, nil, http.StatusOK, terminalPreference)
 	checkEvent(bufio.NewReader(unfinished.Body), 5, "succeeded")
 	if err := unfinished.Body.Close(); err != nil {
 		t.Fatal(err)
+	}
+	execFreshness(t, db, `DELETE FROM cmp_instance_operation_events WHERE operation_id='stream-fixture' AND event_id=$1`, fixtureSequence+5)
+	restored := call("GET", path+firstPage, freshnessToken, []string{strconv.FormatInt(fixtureSequence+5, 10)}, http.StatusConflict, terminalPreference)
+	if restored.Header.Get("Operation-Event-Last-Sequence") != strconv.FormatInt(fixtureSequence+4, 10) ||
+		restored.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("cursor conflict was missing the restored event position: %v", restored.Header)
+	}
+	denied := call("GET", strings.Replace(path, "/compute/", "/shared/", 1)+"?after=9007199254740997", freshnessToken, nil, http.StatusForbidden, terminalPreference)
+	if denied.Header.Get("Operation-Event-Last-Sequence") != "" {
+		t.Fatal("unauthorized request received an operation cursor")
 	}
 	call("GET", afterLast, freshnessToken, nil, 200)
 	drain, cancel := context.WithTimeout(t.Context(), 10*time.Second)

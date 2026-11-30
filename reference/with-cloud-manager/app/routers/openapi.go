@@ -798,6 +798,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"204": {Description: "The requested cursor is exactly the last event for a terminal operation. Operation-Status reports succeeded or failed."},
 			"400": {Description: "Invalid cursor"}, "401": {Description: "Missing or invalid credential"},
 			"403": {Description: "Project or operation not accessible"},
+			"409": {Description: "The negotiated resume cursor is ahead of available history. Operation-Event-Last-Sequence reports the last available sequence."},
 			"429": {Description: "Tenant connection limit reached. Retry-After provides the retry interval in seconds."},
 			"503": {Description: "Process connection limit reached or store unavailable"},
 		},

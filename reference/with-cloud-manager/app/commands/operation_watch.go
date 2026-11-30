@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -111,6 +112,19 @@ func connectOperationWatch(ctx context.Context, client *http.Client, target *url
 		default:
 			return false, errInvalidWatchStream
 		}
+	case http.StatusConflict:
+		values := response.Header.Values("Operation-Event-Last-Sequence")
+		if len(values) == 0 {
+			return false, &projecthttp.StatusError{Status: response.StatusCode}
+		}
+		if len(values) != 1 {
+			return false, errInvalidWatchStream
+		}
+		latest, err := strconv.ParseInt(values[0], 10, 64)
+		if err != nil || latest < 0 || latest >= *cursor || strconv.FormatInt(latest, 10) != values[0] {
+			return false, errInvalidWatchStream
+		}
+		return false, fmt.Errorf("operation event cursor %d is ahead of available history (last sequence %d). Reread operation history before resuming", *cursor, latest)
 	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return false, nil
 	default:

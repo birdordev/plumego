@@ -135,6 +135,22 @@ func TestOperationWatchReturnsPreviouslyConsumedTerminalResult(t *testing.T) {
 	}
 }
 
+func TestOperationWatchReportsCursorAheadOfRestoredHistory(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Operation-Event-Last-Sequence", "9007199254740992")
+		w.WriteHeader(http.StatusConflict)
+	}))
+	defer server.Close()
+	var output bytes.Buffer
+	args := []string{"watch", "tenant", "project", "op", "--after", "9007199254740993", "--timeout", "1s"}
+	err := RunOperationsClient(t.Context(), args, server.URL, watchFixtureToken, nil, &output, server.Client().Transport)
+	if err == nil || !strings.Contains(err.Error(), "9007199254740992") || output.Len() != 0 || calls.Load() != 1 {
+		t.Fatalf("watch made %d requests, wrote %d bytes and returned %v", calls.Load(), output.Len(), err)
+	}
+}
+
 func TestOperationWatchStopsOnCancellationAndShortWrite(t *testing.T) {
 	started, ended := make(chan struct{}), make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

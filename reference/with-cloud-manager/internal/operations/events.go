@@ -44,6 +44,12 @@ type EventPage struct {
 	TerminalStatus string           `json:"-"`
 }
 
+type EventCursorAhead struct{ LastSequence int64 }
+
+func (*EventCursorAhead) Error() string {
+	return "operation event cursor is ahead of available history"
+}
+
 func (s Store) Events(ctx context.Context, token string, scope identity.Scope, id string, after int64, limit int) (EventPage, error) {
 	return s.events(ctx, token, scope, id, after, limit, false)
 }
@@ -52,7 +58,7 @@ func (s Store) StreamEvents(ctx context.Context, token string, scope identity.Sc
 	return s.events(ctx, token, scope, id, after, limit, true)
 }
 
-func (s Store) events(ctx context.Context, token string, scope identity.Scope, id string, after int64, limit int, checkTerminal bool) (EventPage, error) {
+func (s Store) events(ctx context.Context, token string, scope identity.Scope, id string, after int64, limit int, checkCursor bool) (EventPage, error) {
 	if !operationKey.MatchString(id) || after < 0 || limit < 1 || limit > 100 {
 		return EventPage{}, ErrInvalid
 	}
@@ -62,18 +68,25 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, `SELECT CASE WHEN $4 AND $5::bigint>0 AND o.status IN ('succeeded','failed') AND o.status=(
-			SELECT CASE WHEN e.event_id=$5 THEN e.status END FROM cmp_instance_operation_events e
-			WHERE e.operation_id=o.operation_id ORDER BY e.event_id DESC LIMIT 1
-		) THEN o.status ELSE '' END FROM cmp_instance_operations o
-			WHERE (o.tenant_id,o.project_id,o.operation_id)=($1,$2,$3)`, actor.Tenant, actor.Project, id, checkTerminal, after).Scan(&page.TerminalStatus)
+		var status, lastStatus string
+		var lastSequence int64
+		err = tx.QueryRowContext(ctx, `SELECT o.status,COALESCE(last.event_id,0),COALESCE(last.status,'')
+			FROM cmp_instance_operations o LEFT JOIN LATERAL (
+				SELECT e.event_id,e.status FROM cmp_instance_operation_events e WHERE $4 AND e.operation_id=o.operation_id
+				ORDER BY e.event_id DESC LIMIT 1
+			) last ON true WHERE (o.tenant_id,o.project_id,o.operation_id)=($1,$2,$3)`,
+			actor.Tenant, actor.Project, id, checkCursor && after > 0).Scan(&status, &lastSequence, &lastStatus)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity.ErrForbidden
 		}
 		if err != nil {
 			return err
 		}
-		if page.TerminalStatus != "" {
+		if checkCursor && after > lastSequence {
+			return &EventCursorAhead{LastSequence: lastSequence}
+		}
+		if after > 0 && after == lastSequence && status == lastStatus && (status == "succeeded" || status == "failed") {
+			page.TerminalStatus = status
 			return nil
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT event_id,status,recorded_at,COALESCE(dispatch_worker_revision,'') FROM cmp_instance_operation_events

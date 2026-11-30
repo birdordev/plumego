@@ -121,3 +121,19 @@ test('operation stream stops without replaying a terminal event already at the c
   assert.deepEqual(events, [])
   assert.deepEqual(states, [])
 })
+
+test('an ahead-of-history cursor stops streaming without resetting the request', async (t) => {
+  const latest = ['9007199254740991', initial, '0', null]
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(url.searchParams.get('after'), initial)
+    const value = latest.shift()
+    return new Response(null, { status: 409, headers: value === null ? {} : { 'Operation-Event-Last-Sequence': value } })
+  })
+  const states = [], events = []
+  for (const expected of ['cursor-ahead', 'invalid', 'cursor-ahead', 'unavailable']) {
+    assert.equal(await follow(new AbortController().signal, states, events), expected)
+  }
+  assert.equal(fetch.mock.callCount(), 4)
+  assert.deepEqual(states, [])
+  assert.deepEqual(events, [])
+})

@@ -1918,6 +1918,8 @@ cloud-manager audit list TENANT PROJECT --category operation_budget
 
 CLI 和控制台发送 `Prefer: operation-terminal-status`。如果续读序号正好等于最后一条事件，并且该事件与操作账本均为同一终态，API 返回 204，`Operation-Status` 给出 `succeeded` 或 `failed`。客户端直接停止。CLI 按该终态返回退出码，且不会重复输出已经读过的事件。较早的游标仍会收到尚未读取的事件。
 
+使用该偏好时，如果请求游标超过操作当前可见的最后事件，API 返回 409，`Operation-Event-Last-Sequence` 给出该操作在当前快照中的最后序号。没有事件时为 `0`。CLI 返回非零并报告两个序号。控制台停止跟踪，并提供重新读取详情的入口。恢复后先核对已保存的事件与当前账本，再决定从哪个游标继续。
+
 CLI 使用同一项目事件流，可从最近保存的序号继续。
 
 ```sh

@@ -101,6 +101,7 @@
   "ui.not_specified": "未指定",
   "ui.one_time_pxe_operation": "一次性 PXE 操作",
   "ui.operation_approval_deadline": "審批截止時間",
+  "ui.operation_event_cursor_ahead": "目前的事件歷史早於已儲存的進度。請重新讀取最新詳情，核對事件後再繼續追蹤。",
   "ui.operation_backlog_filtered_scope": "{{0}}範圍內的全部非終態操作。",
   "ui.operation_backlog_observed_at": "觀測於 {{0}}",
   "ui.operation_backlog_project_scope": "專案所有帳號和區域內的全部非終態操作。",

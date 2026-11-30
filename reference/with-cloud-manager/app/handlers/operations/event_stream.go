@@ -84,6 +84,12 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 		}
 		page, err := read()
 		if err != nil {
+			var ahead *operations.EventCursorAhead
+			if errors.As(err, &ahead) {
+				w.Header().Set("Operation-Event-Last-Sequence", strconv.FormatInt(ahead.LastSequence, 10))
+				w.Header().Set("Preference-Applied", "operation-terminal-status")
+				err = contract.NewErrorBuilder().Type(contract.TypeConflict).Message(ahead.Error()).Build()
+			}
 			writeOperationEventError(w, r, err, logger)
 			return
 		}

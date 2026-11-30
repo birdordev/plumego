@@ -5,9 +5,10 @@ const defaultRetry = 2000
 const maxRetry = 60_000
 const attemptTimeout = 12_000
 const retriableStatuses = new Set([408, 429, 502, 503, 504])
+const eventSequence = /^(0|[1-9][0-9]{0,18})$/
 
 type StreamState = 'connected' | 'retrying'
-type StreamResult = 'stopped' | 'finished' | 'access-revoked' | 'unavailable' | 'invalid'
+type StreamResult = 'stopped' | 'finished' | 'access-revoked' | 'unavailable' | 'invalid' | 'cursor-ahead'
 
 type StreamOptions = {
   target: string
@@ -19,7 +20,7 @@ type StreamOptions = {
 
 export async function followOperationEvents({ target, after, signal, onState, onEvent }: StreamOptions): Promise<StreamResult> {
   const url = new URL(target + '/events/stream', location.origin)
-  if (!target.startsWith('/') || url.origin !== location.origin || !/^(0|[1-9][0-9]{0,18})$/.test(after)) return 'invalid'
+  if (!target.startsWith('/') || url.origin !== location.origin || !eventSequence.test(after)) return 'invalid'
   url.search = new URLSearchParams({ after }).toString()
   const initial = BigInt(after)
   if (initial > 9223372036854775807n) return 'invalid'
@@ -57,6 +58,10 @@ export async function followOperationEvents({ target, after, signal, onState, on
     } else if (response) {
       await response.body?.cancel().catch(() => undefined)
       if (response.status === 401 || response.status === 403) return 'access-revoked'
+      if (response.status === 409) {
+        const latest = response.headers.get('Operation-Event-Last-Sequence')
+        if (latest !== null) return eventSequence.test(latest) && BigInt(latest) < cursor ? 'cursor-ahead' : 'invalid'
+      }
       if (!retriableStatuses.has(response.status)) return 'unavailable'
       delay = retryDelay(response.headers.get('Retry-After'))
     }

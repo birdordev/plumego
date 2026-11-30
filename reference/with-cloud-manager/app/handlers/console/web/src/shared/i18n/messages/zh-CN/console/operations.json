@@ -101,6 +101,7 @@
   "ui.not_specified": "未指定",
   "ui.one_time_pxe_operation": "一次性 PXE 操作",
   "ui.operation_approval_deadline": "审批截止时间",
+  "ui.operation_event_cursor_ahead": "当前事件历史早于已保存的进度。请重新读取最新详情，核对事件后再继续跟踪。",
   "ui.operation_backlog_filtered_scope": "{{0}}范围内的全部非终态操作。",
   "ui.operation_backlog_observed_at": "观测于 {{0}}",
   "ui.operation_backlog_project_scope": "项目所有账号和地域内的全部非终态操作。",
