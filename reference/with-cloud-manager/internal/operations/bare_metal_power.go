@@ -161,7 +161,8 @@ func (s Store) processBareMetalPower(ctx context.Context, task mq.Task, w work, 
 }
 
 func (s Store) confirmBareMetalPower(ctx context.Context, task mq.Task, w work, status string) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	const reason = "desired_state_observed"
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockBareMetalScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -172,7 +173,7 @@ func (s Store) confirmBareMetalPower(ctx context.Context, task mq.Task, w work, 
 		if err := inventory.RecordObservedAssetStatus(ctx, tx, scopeID, w.AssetID, status); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, task.ID, w.Status, "succeeded", "desired_state_observed", "")
+		return writeTransition(ctx, tx, task.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)

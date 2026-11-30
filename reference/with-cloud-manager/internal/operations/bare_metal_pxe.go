@@ -36,11 +36,12 @@ func (s Store) observeBareMetalPXE(ctx context.Context, task mq.Task, w work, cl
 	}
 	matches, err := operator.ObserveBareMetalPXE(ctx, scope, w.AssetID, w.Action)
 	if err == nil && matches {
-		err = s.withLease(ctx, task, func(tx *sql.Tx) error {
+		const reason = "desired_boot_override_observed"
+		err = s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 			if err := checkBareMetalPower(ctx, tx, &w); err != nil {
 				return err
 			}
-			return writeTransition(ctx, tx, task.ID, w.Status, "succeeded", "desired_boot_override_observed", "")
+			return writeTransition(ctx, tx, task.ID, w.Status, "succeeded", reason, "")
 		})
 		if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 			return false, s.endUnavailable(ctx, task, w)

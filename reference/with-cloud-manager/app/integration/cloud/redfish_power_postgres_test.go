@@ -150,6 +150,7 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 	call("other", "/operations/"+op.ID, actor, "GET", "", "", "", 403)
 	call(project, "/operations/"+op.ID+"/approval", actor, "POST", "", "", `{"decision":"approve"}`, 403)
 	store := operations.NewStore(db)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
 	scope := identity.Scope{Tenant: "tenant", Project: project}
 	approve := func(op operations.Operation) {
 		t.Helper()
@@ -160,7 +161,7 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+		done <- operations.NewStore(workerDB).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			return cloud.ConnectOperator(ctx, binding, path)
 		})
 	}()
@@ -219,18 +220,58 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 	}
 	fixture.on.Store(false)
 
+	pitrExec(t, db, `CREATE SEQUENCE fixture_redfish_confirmation_conflict;
+		CREATE FUNCTION fixture_redfish_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.outcome_reason IN ('desired_state_observed','desired_boot_override_observed')
+				AND NOT (SELECT is_called FROM fixture_redfish_confirmation_conflict) THEN
+				PERFORM nextval('fixture_redfish_confirmation_conflict');
+				RAISE EXCEPTION 'fixture Redfish confirmation serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_redfish_confirmation_retry BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_redfish_confirmation_retry();`)
+	armConfirmation := func(op operations.Operation) {
+		t.Helper()
+		pitrExec(t, db, `SELECT setval('fixture_redfish_confirmation_conflict',1,false)`)
+		fault.replyLost.Store(false)
+		var hook redfishReadHook
+		hook = func(ctx context.Context, path string) error {
+			if path != powerSystemPath {
+				return nil
+			}
+			var observing bool
+			if err := db.QueryRowContext(ctx, `SELECT status='observing' FROM cmp_instance_operations WHERE operation_id=$1`, op.ID).Scan(&observing); err != nil {
+				return err
+			}
+			if observing && fixture.readHook.CompareAndSwap(&hook, nil) {
+				fault.armed.Store(true)
+			}
+			return nil
+		}
+		fixture.readHook.Store(&hook)
+	}
+	assertConfirmation := func(op operations.Operation) {
+		t.Helper()
+		waitPITRDone(t, db, op.ID)
+		var conflict bool
+		var events int
+		err := db.QueryRowContext(ctx, `SELECT (SELECT is_called FROM fixture_redfish_confirmation_conflict),count(*)
+			FROM cmp_instance_operation_events AS e JOIN cmp_operation_event_outbox AS b ON b.sequence=e.event_id
+			WHERE e.operation_id=$1 AND b.event_type='bare-metal.operation.succeeded'`, op.ID).Scan(&conflict, &events)
+		if err != nil || !conflict || !fault.replyLost.Load() || fixture.readHook.Load() != nil || events != 1 {
+			t.Fatalf("Redfish confirmation: conflict=%t lost_reply=%t events=%d err=%v", conflict, fault.replyLost.Load(), events, err)
+		}
+	}
 	op = submit("lost-receipt", "power-on-bare-metal", 202)
 	fixture.drop.Store(true)
+	armConfirmation(op)
 	approve(op)
 	wait(op, "succeeded")
+	assertConfirmation(op)
 	if !fixture.on.Load() || fixture.writes.Load() != 1 {
 		t.Fatal("lost receipt was not recovered through a single write")
-	}
-	var events int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_operation_event_outbox AS b
-		JOIN cmp_instance_operation_events AS e ON b.sequence=e.event_id
-		WHERE e.operation_id=$1 AND b.event_type='bare-metal.operation.succeeded'`, op.ID).Scan(&events); err != nil || events != 1 {
-		t.Fatalf("wrong succeeded outbox count %d: %v", events, err)
 	}
 	op = submit("graceful-shutdown", "shutdown-bare-metal", 202)
 	approve(op)
@@ -284,7 +325,7 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 		saveProfile()
 	}, func(key, action string, status int) operations.Operation {
 		return submitAt("/bare-metal/pxe", key, action, status)
-	}, approve, wait)
+	}, approve, wait, armConfirmation, assertConfirmation)
 	dial := func(args []string, token, input string, result any) error {
 		var output bytes.Buffer
 		if err := commands.RunOperationsClient(ctx, args, api.URL, token, strings.NewReader(input), &output, nil); err != nil {

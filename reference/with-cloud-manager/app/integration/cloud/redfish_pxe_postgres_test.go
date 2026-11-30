@@ -10,16 +10,21 @@ import (
 
 func checkRedfishPXE(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, enable func(),
 	submit func(string, string, int) operations.Operation, approve func(operations.Operation),
-	wait func(operations.Operation, string) operations.Operation) {
+	wait func(operations.Operation, string) operations.Operation, armConfirmation, assertConfirmation func(operations.Operation)) {
 	t.Helper()
 	stage, cancel := provider.StageBareMetalPXE, provider.CancelBareMetalPXE
 	submit("invalid-pxe-action", "power-on-bare-metal", 400)
-	run := func(key, action, end string) operations.Operation {
+	submitPending := func(key, action string) operations.Operation {
 		t.Helper()
 		op := submit(key, action, 202)
 		if op.Status != "awaiting_approval" {
 			t.Fatalf("PXE operation skipped approval: %+v", op)
 		}
+		return op
+	}
+	run := func(key, action, end string) operations.Operation {
+		t.Helper()
+		op := submitPending(key, action)
 		approve(op)
 		if end == "needs_review" {
 			wait(op, "observing")
@@ -28,6 +33,15 @@ func checkRedfishPXE(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, ena
 			}
 		}
 		return wait(op, end)
+	}
+	runWithCommitFault := func(key, action string) operations.Operation {
+		t.Helper()
+		op := submitPending(key, action)
+		armConfirmation(op)
+		approve(op)
+		settled := wait(op, "succeeded")
+		assertConfirmation(settled)
+		return settled
 	}
 	if got := run("pxe-disabled", stage, "failed"); got.OutcomeReason != "bare_metal_pxe_disabled" {
 		t.Fatalf("wrong disabled result: %+v", got)
@@ -46,7 +60,7 @@ func checkRedfishPXE(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, ena
 		t.Fatal("rejected requests reached PATCH")
 	}
 	fixture.dropPXE.Store(true)
-	got := run("pxe-lost-receipt", stage, "succeeded")
+	got := runWithCommitFault("pxe-lost-receipt", stage)
 	if got.OutcomeReason != "desired_boot_override_observed" || fixture.pxeWrites.Load() != 1 || fixture.bootMode.Load() != 1 {
 		t.Fatalf("lost response did not converge with one write: %+v", got)
 	}
@@ -57,7 +71,7 @@ func checkRedfishPXE(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, ena
 	if fixture.pxeWrites.Load() != 1 {
 		t.Fatal("existing one-time boot override was written again")
 	}
-	run("cancel-pxe", cancel, "succeeded")
+	runWithCommitFault("cancel-pxe", cancel)
 	if fixture.pxeWrites.Load() != 2 || fixture.bootMode.Load() != 0 || fixture.on.Load() {
 		t.Fatal("cancellation changed power or did not disable the boot override")
 	}
