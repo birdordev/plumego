@@ -40,6 +40,9 @@ public_entrypoints:
   - Kubernetes
   - KubernetesConfig
   - NewKubernetes
+  - DNS
+  - DNSConfig
+  - NewDNS
 
 allowed_imports:
   - contract
@@ -73,3 +76,4 @@ landing_zones:
   consul: consul.go
   kubernetes: kubernetes.go
   static: static.go
+  dns: dns.go

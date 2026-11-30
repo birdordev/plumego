@@ -166,6 +166,16 @@ func watchBackendLists(
 	resolve func(context.Context, string) ([]string, error),
 	interval, timeout time.Duration,
 ) (<-chan []string, error) {
+	return startBackendListWatch(ctx, lifetime, serviceName, resolve, interval, timeout, false)
+}
+
+func startBackendListWatch(
+	ctx, lifetime context.Context,
+	serviceName string,
+	resolve func(context.Context, string) ([]string, error),
+	interval, timeout time.Duration,
+	startUnresolved bool,
+) (<-chan []string, error) {
 	updates := make(chan []string, 1)
 	if err := lifetime.Err(); err != nil {
 		close(updates)
@@ -174,15 +184,19 @@ func watchBackendLists(
 
 	watchCtx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(lifetime, cancel)
-	initial, err := resolve(watchCtx, serviceName)
-	if err != nil && !errors.Is(err, ErrNoInstances) {
-		stop()
-		cancel()
-		close(updates)
-		return updates, err
-	}
-	if len(initial) > 0 {
-		updates <- slices.Clone(initial)
+	var initial []string
+	if !startUnresolved {
+		var err error
+		initial, err = resolve(watchCtx, serviceName)
+		if err != nil && !errors.Is(err, ErrNoInstances) {
+			stop()
+			cancel()
+			close(updates)
+			return updates, err
+		}
+		if len(initial) > 0 {
+			updates <- slices.Clone(initial)
+		}
 	}
 
 	go func() {
@@ -192,27 +206,32 @@ func watchBackendLists(
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 
-		last := initial
+		last, known := initial, !startUnresolved
+		poll := func() {
+			pollCtx, cancelPoll := context.WithTimeout(watchCtx, timeout)
+			current, err := resolve(pollCtx, serviceName)
+			cancelPoll()
+			current, valid := resolvedBackends(current, err)
+			if !valid || (known && stringSlicesEqual(current, last)) {
+				return
+			}
+			// 当前 goroutine 是唯一的发送方，丢弃排队的旧值可为新快照腾出空间。
+			select {
+			case <-updates:
+			default:
+			}
+			updates <- slices.Clone(current)
+			last, known = current, true
+		}
+		if startUnresolved {
+			poll()
+		}
 		for {
 			select {
 			case <-watchCtx.Done():
 				return
 			case <-ticker.C:
-				pollCtx, cancelPoll := context.WithTimeout(watchCtx, timeout)
-				current, err := resolve(pollCtx, serviceName)
-				cancelPoll()
-				current, valid := resolvedBackends(current, err)
-				if !valid || stringSlicesEqual(current, last) {
-					continue
-				}
-				// This goroutine is the only sender. Dropping the pending
-				// snapshot guarantees space even if a receiver reads it first.
-				select {
-				case <-updates:
-				default:
-				}
-				updates <- slices.Clone(current)
-				last = current
+				poll()
 			}
 		}
 	}()

@@ -126,6 +126,7 @@ Public constructors:
 - `NewConsul`
 - `NewKubernetes`
 - `NewEtcd`
+- `NewDNS`
 
 Available backends:
 
@@ -135,14 +136,19 @@ Available backends:
 | `Consul` | `NewConsul(address, ConsulConfig)` | HashiCorp Consul health API with long-poll watching |
 | `Kubernetes` | `NewKubernetes(KubernetesConfig)` | Kubernetes Endpoints API with in-cluster credential auto-detection |
 | `Etcd` | `NewEtcd(endpoints, EtcdConfig)` | etcd v3 HTTP gateway with explicit registration and health updates |
+| `DNS` | `NewDNS(DNSConfig)` | 按服务名称轮询 A/AAAA 地址，适用于返回各副本 IP 的 DNS |
 
-All backends implement the `Discovery` interface. `Resolve` returns ready
-backend URLs and `Watch` delivers backend-list updates. The proxy applies the
+All backends implement the `Discovery` interface. `Resolve` returns backend
+URLs and `Watch` delivers backend-list updates. The proxy applies the
 same circuit breaker configuration to static and discovered backends. A
 discovery snapshot retains health and breaker state for URLs still present;
 removing a URL discards its state. `Register`,
-`Deregister`, and `Health` are supported by etcd. Static and Kubernetes return
+`Deregister`, and `Health` are supported by etcd. Static, Kubernetes, and DNS return
 `ErrNotSupported` for unsupported mutation operations.
+
+在云管 API 的 Compose 网络内，用 `discovery.NewDNS(discovery.DNSConfig{Port: 8096})` 创建发现实例，把它传入 `GatewayConfig.Discovery`，并把 `ServiceName` 设为 `api`。同时启用 `RequireInitialHealth` 和 `HealthCheck: &gateway.HealthCheckConfig{Path: "/readyz"}`，让新发现的后端地址先通过主动检查再接收流量。关闭时先关闭网关，再关闭发现实例。
+
+轮询默认每 5 秒一次，单次解析默认最多 2 秒。DNS 暂时不可用时保留最近一次确认的地址，查询确认无地址时清空后端，后续轮询仍继续。此方式需要 DNS 直接返回各副本 IP。两个轮询之间若有副本复用同一 IP，则由定期健康检查判断该地址是否就绪。上游使用 HTTPS 或 WSS 时，通过 `Transport.TLSClientConfig.ServerName` 指定证书中的服务名，并使用相应的受信任 CA。
 
 Validate narrow discovery work with:
 
