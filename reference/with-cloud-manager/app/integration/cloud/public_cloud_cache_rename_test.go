@@ -60,7 +60,8 @@ func testPublicCloudCacheRename(t *testing.T, f *cacheRenameFixture) {
 	t.Cleanup(local.Close)
 	store, assets := operations.NewStore(db), inventory.NewStore(db)
 	var enabled atomic.Bool
-	startCacheRenameWorker(t, store, f, transport, &enabled)
+	workerStore, workerTransport, assertRecovered := managedRenameConfirmationFault(t, db, transport, &f.writes)
+	startCacheRenameWorker(t, workerStore, f, workerTransport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	payload := func(current, desired string) []byte {
 		t.Helper()
@@ -156,7 +157,8 @@ func testPublicCloudCacheRename(t *testing.T, f *cacheRenameFixture) {
 	}
 	approve(first)
 	first = wait(first, "succeeded")
-	if first.ProviderRequestID != fixtureCacheRenameReceipt || first.CacheRenameIntent == nil ||
+	assertRecovered(first.ID)
+	if first.OutcomeReason != "cache_name_observed" || first.ProviderRequestID != fixtureCacheRenameReceipt || first.CacheRenameIntent == nil ||
 		first.CacheRenameIntent.Product != f.product || first.CacheRenameIntent.CurrentName != "original-name" ||
 		first.CacheRenameIntent.Name != "renamed-cache" || first.CacheRenameIntent.OwnershipRevision != 1 {
 		t.Fatalf("wrong intent or receipt: %+v", first)

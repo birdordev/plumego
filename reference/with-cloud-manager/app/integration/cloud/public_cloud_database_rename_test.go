@@ -2,11 +2,13 @@ package cloudtest
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,6 +28,48 @@ const (
 	databaseRenameReviewer = "fixture-database-rename-reviewer"
 	databaseRenameBase     = "/v1/tenants/tenant/projects/"
 )
+
+func managedRenameConfirmationFault(t *testing.T, db *sql.DB, transport http.RoundTripper, writes *atomic.Int32) (operations.Store, http.RoundTripper, func(string)) {
+	t.Helper()
+	pitrExec(t, db, `CREATE SEQUENCE fixture_managed_rename_confirmation_conflict;
+		CREATE FUNCTION fixture_managed_rename_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.outcome_reason IN ('database_name_observed','cache_name_observed')
+				AND NOT (SELECT is_called FROM fixture_managed_rename_confirmation_conflict) THEN
+				PERFORM nextval('fixture_managed_rename_confirmation_conflict');
+				RAISE EXCEPTION 'fixture managed rename serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_managed_rename_confirmation_retry BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_managed_rename_confirmation_retry();`)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	arm := sync.OnceFunc(func() { fault.armed.Store(true) })
+	workerTransport := pitrPowerTransport(func(r *http.Request) (*http.Response, error) {
+		// 派发请求结束后的首次厂商读取属于只读结案尝试。
+		observing := writes.Load() == 1
+		res, err := transport.RoundTrip(r)
+		if err == nil && observing {
+			arm()
+		}
+		return res, err
+	})
+	return operations.NewStore(workerDB), workerTransport, func(id string) {
+		t.Helper()
+		waitPITRDone(t, db, id)
+		var attempts, events int
+		var conflict bool
+		err := db.QueryRowContext(t.Context(), `SELECT attempts,
+			(SELECT count(*) FROM cmp_operation_event_outbox AS box JOIN cmp_instance_operation_events AS ev ON ev.event_id=box.sequence
+			 WHERE ev.operation_id=$1 AND ev.status='succeeded'),
+			(SELECT is_called FROM fixture_managed_rename_confirmation_conflict)
+			FROM cmp_operation_tasks WHERE id=$1`, id).Scan(&attempts, &events, &conflict)
+		if err != nil || !conflict || !fault.replyLost.Load() || writes.Load() != 1 || attempts != 2 || events != 1 {
+			t.Fatalf("managed rename recovery: conflict=%t lost_reply=%t writes=%d attempts=%d events=%d err=%v",
+				conflict, fault.replyLost.Load(), writes.Load(), attempts, events, err)
+		}
+	}
+}
 
 func TestAcceptancePublicCloudDatabaseRename(t *testing.T) {
 	for _, target := range []struct{ vendor, account, region, product, id string }{
@@ -68,7 +112,8 @@ func testPublicCloudDatabaseRename(t *testing.T, f *databaseRenameFixture) {
 	t.Cleanup(local.Close)
 	store, assets := operations.NewStore(db), inventory.NewStore(db)
 	var enabled atomic.Bool
-	startDatabaseRenameWorker(t, store, f, transport, &enabled)
+	workerStore, workerTransport, assertRecovered := managedRenameConfirmationFault(t, db, transport, &f.writes)
+	startDatabaseRenameWorker(t, workerStore, f, workerTransport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	payload := func(current, desired string) []byte {
 		t.Helper()
@@ -164,7 +209,8 @@ func testPublicCloudDatabaseRename(t *testing.T, f *databaseRenameFixture) {
 	}
 	approve(first)
 	first = wait(first, "succeeded")
-	if first.ProviderRequestID != fixtureDatabaseReceipt || first.DatabaseRenameIntent == nil ||
+	assertRecovered(first.ID)
+	if first.OutcomeReason != "database_name_observed" || first.ProviderRequestID != fixtureDatabaseReceipt || first.DatabaseRenameIntent == nil ||
 		first.DatabaseRenameIntent.Product != f.product || first.DatabaseRenameIntent.CurrentName != "original_name" ||
 		first.DatabaseRenameIntent.Name != "Renamed_Database" || first.DatabaseRenameIntent.OwnershipRevision != 1 {
 		t.Fatalf("wrong intent or receipt: %+v", first)

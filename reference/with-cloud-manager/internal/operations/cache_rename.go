@@ -129,7 +129,8 @@ func (s Store) processCacheRename(ctx context.Context, task mq.Task, w work, cli
 }
 
 func (s Store) confirmCacheRename(ctx context.Context, task mq.Task, w work) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	const reason = "cache_name_observed"
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockCacheScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -141,7 +142,7 @@ func (s Store) confirmCacheRename(ctx context.Context, task mq.Task, w work) err
 		if err := inventory.RecordObservedAssetName(ctx, tx, scopeID, change.ID, change.CurrentName, change.Name); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "cache_name_observed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)
