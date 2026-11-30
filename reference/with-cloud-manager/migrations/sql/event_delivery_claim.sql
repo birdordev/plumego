@@ -1,24 +1,29 @@
 WITH receiver AS MATERIALIZED (
     SELECT turn.sink_id,turn.is_terminal_backfill,s.tenant_id,s.project_id,s.endpoint_hash
     FROM cmp_event_receiver_turns AS turn JOIN cmp_operation_event_sinks AS s USING (sink_id)
+    CROSS JOIN LATERAL (
+        SELECT 1 FROM cmp_operation_event_outbox AS pending
+        WHERE (pending.sink_id,pending.is_terminal_backfill)=(turn.sink_id,turn.is_terminal_backfill)
+          AND pending.delivered_at IS NULL AND pending.failed_at IS NULL
+          AND pending.available_at<=statement_timestamp()
+          AND (pending.lease_until IS NULL OR pending.lease_until<=statement_timestamp())
+        ORDER BY pending.available_at,pending.sequence NULLS LAST,pending.public_id
+        LIMIT 1
+    ) AS ready
     WHERE s.enabled AND turn.sink_id=ANY($1::text[]) AND turn.is_terminal_backfill=$4
       AND (turn.lease_until IS NULL OR turn.lease_until<=statement_timestamp())
-      AND EXISTS (
-          SELECT 1 FROM cmp_operation_event_outbox AS pending
-          WHERE (pending.sink_id,pending.is_terminal_backfill)=(turn.sink_id,turn.is_terminal_backfill)
-            AND pending.delivered_at IS NULL AND pending.failed_at IS NULL
-            AND pending.available_at<=statement_timestamp()
-            AND (pending.lease_until IS NULL OR pending.lease_until<=statement_timestamp())
-      )
     ORDER BY turn.last_claimed_at NULLS FIRST,turn.sink_id
     LIMIT 1 FOR NO KEY UPDATE OF turn SKIP LOCKED FOR SHARE OF s SKIP LOCKED
 ), due AS MATERIALIZED (
-    SELECT o.sink_id,o.public_id,r.is_terminal_backfill,r.tenant_id,r.project_id,r.endpoint_hash
-    FROM receiver AS r JOIN cmp_operation_event_outbox AS o USING (sink_id,is_terminal_backfill)
-    WHERE o.delivered_at IS NULL AND o.failed_at IS NULL AND o.available_at<=statement_timestamp()
-      AND (o.lease_until IS NULL OR o.lease_until<=statement_timestamp())
-    ORDER BY o.available_at,o.sequence NULLS LAST,o.public_id
-    LIMIT 1 FOR UPDATE OF o SKIP LOCKED
+    SELECT r.sink_id,eligible.public_id,r.is_terminal_backfill,r.tenant_id,r.project_id,r.endpoint_hash
+    FROM receiver AS r CROSS JOIN LATERAL (
+        SELECT o.public_id FROM cmp_operation_event_outbox AS o
+        WHERE (o.sink_id,o.is_terminal_backfill)=(r.sink_id,r.is_terminal_backfill)
+          AND o.delivered_at IS NULL AND o.failed_at IS NULL AND o.available_at<=statement_timestamp()
+          AND (o.lease_until IS NULL OR o.lease_until<=statement_timestamp())
+        ORDER BY o.available_at,o.sequence NULLS LAST,o.public_id
+        LIMIT 1 FOR UPDATE OF o SKIP LOCKED
+    ) AS eligible
 ), claimed AS (
     UPDATE cmp_operation_event_outbox AS o SET
         attempts=LEAST(o.attempts+1,$2),

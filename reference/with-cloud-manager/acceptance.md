@@ -179,6 +179,17 @@ PostgreSQL 17 验证从旧版迁移后，新派发固定外部回执版本，历
 
 使用同一数据库配置运行 `go test ./app/integration/api -run '^TestAcceptanceChangeTicketBridge$' -count=1 -v`。测试使用实际发件箱和签名投递器，经 HTTPS 桥接器向工单适配器夹具建单，验证建单后响应丢失时发件箱重投一次并成功结算。另核对跨投递标识去重、未决定工单、新批准、撤回和过时状态回读。实际命令验证无数据库连接时可独立启动，并在 SIGTERM 后关闭监听。目标 ITSM 仍需用实际持久化建单键及决策版本验收。
 
+### 事件领取积压验收
+
+PostgreSQL 的通用预编译计划按接收端和投递类别查找第一条符合条件的事件。就绪探测和锁定领取使用相同的索引顺序。将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向可创建临时 schema 的测试库，即可运行下列回归命令。
+
+```sh
+go -C reference/with-cloud-manager test -race ./internal/delivery \
+  -run '^TestAcceptancePublisher(ClaimPlanWithHotBacklog|RotatesReadyReceivers|IsolatesLiveReceiver)$' -count=1
+```
+
+回归用例填充 2 万条热接收端记录，核对冷接收端、单一热接收端及空回补类别的实际领取结果和发件箱扫描行数。另在本地 PostgreSQL 18 的 50 个接收端夹具中填充 20 万条热积压和 1 条冷事件。通用执行计划下，冷接收端领取从扫描 200,001 行变为先按索引探测可用记录，再按索引定向领取并通过主键更新。共享缓冲页访问从 2,898 降至 30。单次执行观测从 30.9 毫秒降至 0.17 毫秒。该样本仅测数据库领取语句，线上吞吐和延迟仍须按实际积压、并发发布器和接收端响应验证。
+
 ### CMDB 消费端本地验收
 
 在云管模块运行 `go test ./app/integration/api -run '^TestAcceptanceCMDBConsumer$' -count=1 -v`，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。测试通过 HTTPS 来源、镜像库和消费库核对多页变更、后续页内容被改写但条数相同时拒绝应用、检查点事务失败、双副本竞争及断档恢复。
