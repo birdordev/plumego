@@ -46,15 +46,22 @@ func validReleaseRolloutSource(policy operationReleasePolicy, c operationRelease
 	return source.Account != "" && source.Region != "" && source.Region != c.Region && source.Valid()
 }
 
-func verifyReleaseRollout(ctx context.Context, project *url.URL, policy operationReleasePolicy, verified map[[4]string][]operations.RolloutVersion,
-	copies map[releaseCopyPair][]operations.OperationRolloutBinding,
-	token string, transport http.RoundTripper) *releaseRolloutCoverage {
-	result := &releaseRolloutCoverage{Issues: []releaseRolloutIssue{}}
+func readReleaseRollout(ctx context.Context, project *url.URL, policy operationReleasePolicy, token string,
+	transport http.RoundTripper) *operations.ProjectRolloutSnapshot {
 	var snapshot operations.ProjectRolloutSnapshot
 	plan := projecthttp.Request{Target: project.JoinPath(operationhttp.ProjectRolloutPath), Method: http.MethodGet,
 		Status: http.StatusOK, ResponseLimit: operationhttp.ProjectRolloutResponseLimit}
 	if !readReleaseRequest(ctx, plan, token, transport, &snapshot) ||
 		snapshot.Tenant != policy.Tenant || snapshot.Project != policy.Project || snapshot.AsOf.Before(policy.Until) || snapshot.Validate() != nil {
+		return nil
+	}
+	return &snapshot
+}
+
+func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, verified map[[4]string][]operations.RolloutVersion,
+	copies map[releaseCopyPair][]operations.OperationRolloutBinding) *releaseRolloutCoverage {
+	result := &releaseRolloutCoverage{Issues: []releaseRolloutIssue{}}
+	if snapshot == nil {
 		result.Issues = append(result.Issues, releaseRolloutIssue{Code: "rollout_snapshot_unverified"})
 		return result
 	}

@@ -119,15 +119,6 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		report.Capacity = verifyReleaseCapacity(ctx, archive, base, project, policy, *bundle.Capacity, records, token, transport)
 		report.Passed = report.Capacity.Passed
 	}
-	preflightArchives := make(map[string]releaseCloudPreflightArchive, len(bundle.CloudPreflight))
-	for _, entry := range bundle.CloudPreflight {
-		preflightArchives[entry.Name] = entry
-	}
-	for _, approved := range policy.CloudPreflight {
-		result := verifyReleaseCloudPreflight(archive, policy, approved, preflightArchives[approved.Name])
-		report.CloudPreflight = append(report.CloudPreflight, result)
-		report.Passed = report.Passed && result.Passed
-	}
 	providerScopes := make(map[[4]string]bool)
 	verifiedRollout := make(map[[4]string][]operations.RolloutVersion)
 	verifiedCopies := make(map[releaseCopyPair][]operations.OperationRolloutBinding)
@@ -191,8 +182,26 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		report.Recovery = append(report.Recovery, result)
 		report.Passed = report.Passed && result.Passed
 	}
+	var rollout *operations.ProjectRolloutSnapshot
+	var rolloutRead bool
+	currentRollout := func() *operations.ProjectRolloutSnapshot {
+		if !rolloutRead {
+			rollout = readReleaseRollout(ctx, project, policy, token, transport)
+			rolloutRead = true
+		}
+		return rollout
+	}
+	preflightArchives := make(map[string]releaseCloudPreflightArchive, len(bundle.CloudPreflight))
+	for _, entry := range bundle.CloudPreflight {
+		preflightArchives[entry.Name] = entry
+	}
+	for _, approved := range policy.CloudPreflight {
+		result := verifyReleaseCloudPreflight(archive, policy, approved, preflightArchives[approved.Name], currentRollout)
+		report.CloudPreflight = append(report.CloudPreflight, result)
+		report.Passed = report.Passed && result.Passed
+	}
 	if policy.RequireRolloutCoverage {
-		report.RolloutCoverage = verifyReleaseRollout(ctx, project, policy, verifiedRollout, verifiedCopies, token, transport)
+		report.RolloutCoverage = verifyReleaseRollout(currentRollout(), verifiedRollout, verifiedCopies)
 		report.Passed = report.Passed && report.RolloutCoverage.Passed
 	}
 	if revisionCheck != nil {

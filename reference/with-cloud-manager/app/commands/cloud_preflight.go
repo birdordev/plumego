@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -26,12 +27,15 @@ var errPreflightBudget = errors.New("cloud preflight request budget exhausted")
 
 type cloudPreflightManifest struct {
 	Version int                  `json:"version"`
+	Tenant  string               `json:"tenant,omitempty"`
+	Project string               `json:"project,omitempty"`
 	Cases   []cloudPreflightCase `json:"cases"`
 }
 
 type cloudPreflightCase struct {
 	Name             string        `json:"name"`
 	Provider         string        `json:"provider"`
+	Account          string        `json:"account,omitempty"`
 	CredentialRef    string        `json:"credential_ref,omitempty"`
 	ExpectedIdentity string        `json:"expected_identity"`
 	Region           string        `json:"region"`
@@ -63,17 +67,24 @@ type cloudPreflightResult struct {
 }
 
 type cloudPreflightReport struct {
-	Version        int                    `json:"version"`
-	ManifestSHA256 string                 `json:"manifest_sha256"`
-	BuildRevision  string                 `json:"build_revision,omitempty"`
-	StartedAt      time.Time              `json:"started_at"`
-	FinishedAt     time.Time              `json:"finished_at"`
-	Cases          []cloudPreflightResult `json:"cases"`
-	Passed         bool                   `json:"passed"`
+	Version        int                           `json:"version"`
+	ManifestSHA256 string                        `json:"manifest_sha256"`
+	BuildRevision  string                        `json:"build_revision,omitempty"`
+	StartedAt      time.Time                     `json:"started_at"`
+	FinishedAt     time.Time                     `json:"finished_at"`
+	Cases          []cloudPreflightResult        `json:"cases"`
+	Passed         bool                          `json:"passed"`
+	Binding        *cloudPreflightProjectBinding `json:"binding,omitempty"`
+	BindingIssue   string                        `json:"binding_issue,omitempty"`
 }
 
 // RunCloudPreflight 使用现有三云适配器验证批准的只读盘点范围。
 func RunCloudPreflight(parent context.Context, getenv func(string) string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
+	return runCloudPreflight(parent, getenv, input, output, transport, nil)
+}
+
+func runCloudPreflight(parent context.Context, getenv func(string) string, input io.Reader, output io.Writer, transport http.RoundTripper,
+	project *cloudPreflightBindingSource) error {
 	if input == nil {
 		return errors.New("cloud preflight manifest is required on standard input")
 	}
@@ -85,15 +96,40 @@ func RunCloudPreflight(parent context.Context, getenv func(string) string, input
 	if err != nil {
 		return err
 	}
+	if (manifest.Version == 3) != (project != nil) ||
+		(project != nil && (project.scope.Tenant != manifest.Tenant || project.scope.Project != manifest.Project)) {
+		return errors.New("cloud preflight manifest does not match the command project scope")
+	}
 	ctx, cancel := context.WithTimeout(parent, 9*time.Minute)
 	defer cancel()
 	report := cloudPreflightReport{Version: 1, ManifestSHA256: releaseSHA256(payload), BuildRevision: models.CurrentBuildRevision(),
 		StartedAt: time.Now().UTC(), Cases: make([]cloudPreflightResult, 0, len(manifest.Cases)), Passed: true}
-	profiles := loadCloudPreflightProfiles(ctx, manifest, getenv)
-	for _, entry := range manifest.Cases {
-		result := checkCloudPreflight(ctx, profiles[entry.profileKey()], entry, transport)
-		report.Cases = append(report.Cases, result)
-		report.Passed = report.Passed && result.Passed
+	var before map[string]identity.CloudAccountBinding
+	var accounts []string
+	if project != nil {
+		accounts = manifest.accounts()
+		before, err = project.read(ctx, accounts)
+		if err != nil || !manifest.matchesAccountBindings(before) {
+			report.BindingIssue = "account_binding_unverified"
+			report.Passed = false
+		}
+	}
+	if report.Passed {
+		profiles := loadCloudPreflightProfiles(ctx, manifest, getenv)
+		for _, entry := range manifest.Cases {
+			result := checkCloudPreflight(ctx, profiles[entry.profileKey()], entry, transport)
+			report.Cases = append(report.Cases, result)
+			report.Passed = report.Passed && result.Passed
+		}
+	}
+	if project != nil && report.Passed {
+		after, err := project.read(ctx, accounts)
+		if err == nil && maps.Equal(before, after) {
+			report.Binding = makeCloudPreflightProjectBinding(project.scope, before)
+		} else {
+			report.BindingIssue = "account_binding_changed"
+			report.Passed = false
+		}
 	}
 	report.FinishedAt = time.Now().UTC()
 	if err := json.NewEncoder(output).Encode(report); err != nil {
@@ -108,16 +144,34 @@ func RunCloudPreflight(parent context.Context, getenv func(string) string, input
 func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) {
 	var manifest cloudPreflightManifest
 	invalid := errors.New("invalid cloud preflight manifest")
-	if !decodeUniqueObject(payload, &manifest, true) || (manifest.Version != 1 && manifest.Version != 2) ||
+	if !decodeUniqueObject(payload, &manifest, true) || manifest.Version < 1 || manifest.Version > 3 ||
 		len(manifest.Cases) == 0 || len(manifest.Cases) > 64 {
+		return cloudPreflightManifest{}, invalid
+	}
+	if manifest.Version == 3 {
+		if !releaseIdentifier(manifest.Tenant) || !releaseIdentifier(manifest.Project) {
+			return cloudPreflightManifest{}, invalid
+		}
+	} else if manifest.Tenant != "" || manifest.Project != "" {
 		return cloudPreflightManifest{}, invalid
 	}
 	names := make(map[string]bool, len(manifest.Cases))
 	scopes := make(map[[3]string]bool, len(manifest.Cases))
 	bindings := make(map[string][2]string, len(manifest.Cases))
+	accountBindings := make(map[string][3]string, len(manifest.Cases))
 	for _, c := range manifest.Cases {
 		key := c.profileKey()
 		scope := [3]string{key, c.Region, string(c.Kind)}
+		if manifest.Version == 3 {
+			scope[0] = c.Account
+			binding := [3]string{c.Provider, c.ExpectedIdentity, c.CredentialRef}
+			if previous, exists := accountBindings[c.Account]; !releaseIdentifier(c.Account) || (exists && previous != binding) {
+				return cloudPreflightManifest{}, invalid
+			}
+			accountBindings[c.Account] = binding
+		} else if c.Account != "" {
+			return cloudPreflightManifest{}, invalid
+		}
 		global := c.Kind == provider.DNSZone || c.Kind == provider.ObjectBucket
 		if preflightProfileEnv(c.Provider) == "" || !models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
 			!releaseIdentifier(c.ExpectedIdentity) || !c.Kind.Valid() || c.Kind == provider.Region || c.Kind == provider.BareMetal ||
@@ -126,7 +180,7 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 			names[c.Name] || scopes[scope] {
 			return cloudPreflightManifest{}, invalid
 		}
-		if manifest.Version == 2 {
+		if manifest.Version >= 2 {
 			if !identity.ValidCredentialReference(c.CredentialRef) {
 				return cloudPreflightManifest{}, invalid
 			}
@@ -170,7 +224,7 @@ func loadCloudPreflightProfiles(ctx context.Context, manifest cloudPreflightMani
 		return profiles
 	}
 	var paths map[string]string
-	if manifest.Version == 2 {
+	if manifest.Version >= 2 {
 		if err := cloud.LoadPrivateProfile(getenv(cloud.ControllerProfilesEnv), &paths); err != nil {
 			paths = nil
 		}

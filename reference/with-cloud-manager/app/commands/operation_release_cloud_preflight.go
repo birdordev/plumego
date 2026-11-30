@@ -3,6 +3,7 @@ package commands
 import (
 	"crypto/sha256"
 
+	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -20,11 +21,12 @@ type releaseCloudPreflightArchive struct {
 }
 
 type releaseCloudPreflightResult struct {
-	Name           string `json:"name"`
-	ManifestSHA256 string `json:"manifest_sha256"`
-	VerifiedCases  int    `json:"verified_cases"`
-	Issue          string `json:"issue,omitempty"`
-	Passed         bool   `json:"passed"`
+	Name             string `json:"name"`
+	ManifestSHA256   string `json:"manifest_sha256"`
+	VerifiedCases    int    `json:"verified_cases"`
+	Issue            string `json:"issue,omitempty"`
+	Passed           bool   `json:"passed"`
+	BindingsVerified *bool  `json:"account_bindings_verified,omitempty"`
 }
 
 func validReleaseCloudPreflightPolicy(policy operationReleasePolicy) bool {
@@ -64,7 +66,7 @@ func validReleaseCloudPreflightArchive(approved []releaseCloudPreflightPolicy, a
 }
 
 func verifyReleaseCloudPreflight(archive releaseArchive, policy operationReleasePolicy, approved releaseCloudPreflightPolicy,
-	files releaseCloudPreflightArchive) releaseCloudPreflightResult {
+	files releaseCloudPreflightArchive, currentRollout func() *operations.ProjectRolloutSnapshot) releaseCloudPreflightResult {
 	result := releaseCloudPreflightResult{Name: approved.Name, ManifestSHA256: approved.ManifestSHA256}
 	manifestBytes, manifestOK := archive.readVerifiedWithin(files.Manifest, maxCloudPreflightManifest)
 	reportBytes, reportOK := archive.readVerifiedWithin(files.Report, maxCloudPreflightReport)
@@ -77,11 +79,15 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 		result.Issue = "cloud_preflight_manifest_invalid"
 		return result
 	}
+	if manifest.Version == 3 && (manifest.Tenant != policy.Tenant || manifest.Project != policy.Project) {
+		result.Issue = "cloud_preflight_manifest_scope_mismatch"
+		return result
+	}
 	var report cloudPreflightReport
 	if !decodeUniqueObject(reportBytes, &report, true) || report.Version != 1 || report.ManifestSHA256 != approved.ManifestSHA256 ||
 		report.BuildRevision != policy.Revision || len(report.Cases) != len(manifest.Cases) || report.StartedAt.IsZero() ||
 		report.StartedAt.Before(policy.From) || !report.StartedAt.Before(policy.Until) || report.FinishedAt.Before(report.StartedAt) ||
-		report.FinishedAt.After(policy.Until) {
+		report.FinishedAt.After(policy.Until) || (manifest.Version < 3 && (report.Binding != nil || report.BindingIssue != "")) {
 		result.Issue = "cloud_preflight_report_mismatch"
 		return result
 	}
@@ -93,8 +99,42 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 	result.Passed = report.Passed && result.VerifiedCases == len(manifest.Cases)
 	if !result.Passed {
 		result.Issue = "cloud_preflight_cases_unverified"
+	} else if manifest.Version == 3 {
+		verified := report.BindingIssue == "" && verifyPreflightProjectBinding(manifest, report.Binding, currentRollout)
+		result.BindingsVerified = &verified
+		result.Passed = verified
+		if !verified {
+			result.Issue = "cloud_preflight_account_bindings_unverified"
+		}
 	}
 	return result
+}
+
+func verifyPreflightProjectBinding(manifest cloudPreflightManifest, binding *cloudPreflightProjectBinding,
+	currentRollout func() *operations.ProjectRolloutSnapshot) bool {
+	if binding == nil || binding.Tenant != manifest.Tenant || binding.Project != manifest.Project || len(binding.Revisions) != len(manifest.accounts()) {
+		return false
+	}
+	for _, entry := range manifest.Cases {
+		if binding.Revisions[entry.Account] <= 0 {
+			return false
+		}
+	}
+	snapshot := currentRollout()
+	if snapshot == nil {
+		return false
+	}
+	accounts := make(map[string]operations.AccountRollout, len(snapshot.Accounts))
+	for _, account := range snapshot.Accounts {
+		accounts[account.Account] = account
+	}
+	for _, entry := range manifest.Cases {
+		current := accounts[entry.Account]
+		if current.Provider != entry.Provider || current.CredentialRevision != binding.Revisions[entry.Account] {
+			return false
+		}
+	}
+	return true
 }
 
 func cloudPreflightCaseVerified(expected cloudPreflightCase, actual cloudPreflightResult) bool {

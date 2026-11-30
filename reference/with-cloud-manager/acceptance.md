@@ -821,6 +821,18 @@ cloud-manager preflight-cloud < approved-cloud-scopes.json > cloud-preflight.jso
 
 门禁先核对签名、批次覆盖和清单摘要，再读取归档。报告的构建提交须与批准策略一致，开始及结束须落在发布窗口内，且须按清单顺序覆盖全部用例。每项必须通过身份核验、读到末页，并满足批准的调用预算与最低唯一对象数。失败批次会阻止发布，`cloud_preflight` 输出逐批核实的用例数及问题码。此项可随原有操作、容量和恢复证据一起核验。
 
+##### 核对已纳管账号及凭据代次
+
+对已纳管的账号使用 `version: 3`。在版本 2 清单的基础上，顶层填写 `tenant`、`project`，每项增加 `account`，值为项目内可见的云管账号 ID。同一账号在所有用例中的厂商、凭据引用和远端身份须一致。
+
+```sh
+cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cloud-preflight.json
+```
+
+命令使用 `CLOUD_MANAGER_DATABASE_URL` 或 `CLOUD_MANAGER_DATABASE_URL_FILE` 连接云管数据库，并用 `CLOUD_MANAGER_API_TOKEN` 验证项目查看权限。建议给该命令提供只读数据库连接。项目自有及获共享读取授权的账号均可用，账号需处于 `read_only` 或 `write_enabled`。在访问厂商前，命令在同一个只读数据库快照内核对所有账号的授权、云厂商、远端身份和凭据引用。任何一项不匹配均报告 `account_binding_unverified`，发出零次厂商请求。读取完成后重新取快照，期间轮换、停用或失去授权会报告 `account_binding_changed`。成功报告的 `binding` 只包含租户、项目、云管账号 ID 及凭据代次。
+
+将版本 3 清单和报告登记到签名归档后，`verify-release` 还会核对批准项目，并使用该项目的放量快照确认各账号仍有写权限且凭据代次与预检一致。多批预检和放量覆盖核验共用一份快照。启写、停用、撤销共享写权限或凭据轮换后，先确认账号具备当前发布所需权限，再重跑预检并签发新证据。报告使用 `account_bindings_verified` 表示在线核对结果。
+
 #### 已纳管范围采样
 
 按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。
