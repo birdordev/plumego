@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,9 @@ import (
 
 	cloudmanager "with-cloud-manager/app"
 	"with-cloud-manager/internal/dbtest"
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
 )
 
 func TestAcceptancePriorityCloudWorkerDatabaseRecovery(t *testing.T) {
@@ -84,6 +88,49 @@ func TestAcceptancePriorityCloudWorkerDatabaseRecovery(t *testing.T) {
 	}
 }
 
+func TestAcceptanceWorkerClaimCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		cancel    bool
+		wantError error
+	}{
+		{name: "canceled", cancel: true},
+		{name: "active", wantError: sql.ErrTxDone},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := dbtest.Open(t)
+			if err := cloudmanager.MigrateCloudManager(t.Context(), db); err != nil {
+				t.Fatal(err)
+			}
+			target := priorityRolloutTargets()[0]
+			fixture := target.fixture()
+			seedPowerDrillData(t, db, fixture, target.parked)
+			op := submitPITRPower(t, pitrAPI(t, db), fixture, "start", "claim-cancellation")
+			workerDB, fault := workerDBWithLostCommitReply(t, db)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			fault.interruptCommit = func() {
+				if tc.cancel {
+					cancel()
+				}
+			}
+			err := operations.NewStore(workerDB).RunWorker(ctx, func(context.Context, identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+				t.Fatal("rolled-back claim reached the provider connector")
+				return nil, nil
+			})
+			if !errors.Is(err, tc.wantError) {
+				t.Errorf("worker claim returned %v, want %v", err, tc.wantError)
+			}
+			var status string
+			var attempts int
+			err = db.QueryRowContext(t.Context(), `SELECT status,attempts FROM cmp_operation_tasks WHERE id=$1`, op.ID).Scan(&status, &attempts)
+			if err != nil || status != "queued" || attempts != 0 {
+				t.Fatalf("rolled-back claim: status=%q attempts=%d error=%v", status, attempts, err)
+			}
+		})
+	}
+}
+
 func workerDBWithLostCommitReply(t *testing.T, db *sql.DB) (*sql.DB, *commitReplyFault) {
 	t.Helper()
 	var schema string
@@ -107,6 +154,7 @@ func workerDBWithLostCommitReply(t *testing.T, db *sql.DB) (*sql.DB, *commitRepl
 
 type commitReplyFault struct {
 	driver.Connector
+	interruptCommit  func()
 	armed, replyLost atomic.Bool
 }
 
@@ -145,6 +193,13 @@ type commitReplyFaultTx struct {
 }
 
 func (tx *commitReplyFaultTx) Commit() error {
+	if interrupt := tx.fault.interruptCommit; interrupt != nil {
+		if err := tx.Rollback(); err != nil {
+			return err
+		}
+		interrupt()
+		return sql.ErrTxDone
+	}
 	if err := tx.Tx.Commit(); err != nil {
 		return err
 	}
