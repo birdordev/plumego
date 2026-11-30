@@ -31,6 +31,7 @@ type ConsoleConfig struct {
 	Origin, issuer, proxyDNS string
 	CertFile, KeyFile        string
 	clientCAs                *x509.CertPool
+	bindProxySubject         bool
 	NativeConnect            nativeConnector
 	NativeSerial             nativeSerialConnector
 	NativeTransport          http.RoundTripper
@@ -45,7 +46,11 @@ func LoadConsoleConfig(getenv func(string) string) (*ConsoleConfig, error) {
 	caFile := getenv("CLOUD_MANAGER_CONSOLE_PROXY_CA")
 	cert := getenv("CLOUD_MANAGER_CONSOLE_CERT")
 	key := getenv("CLOUD_MANAGER_CONSOLE_KEY")
-	if rawOrigin == "" && issuer == "" && proxyDNS == "" && caFile == "" && cert == "" && key == "" {
+	binding := getenv("CLOUD_MANAGER_CONSOLE_SESSION_BINDING")
+	if binding != "" && binding != "proxy-subject" {
+		return nil, errors.New("CLOUD_MANAGER_CONSOLE_SESSION_BINDING must be empty or proxy-subject")
+	}
+	if rawOrigin == "" && issuer == "" && proxyDNS == "" && caFile == "" && cert == "" && key == "" && binding == "" {
 		return nil, nil
 	}
 	origin, err := projecthttp.BaseURL(rawOrigin)
@@ -68,7 +73,7 @@ func LoadConsoleConfig(getenv func(string) string) (*ConsoleConfig, error) {
 		return nil, errors.New("invalid console proxy CA")
 	}
 	return &ConsoleConfig{Origin: strings.TrimRight(origin.String(), "/"), issuer: issuer,
-		proxyDNS: proxyDNS, CertFile: cert, KeyFile: key, clientCAs: roots}, nil
+		proxyDNS: proxyDNS, CertFile: cert, KeyFile: key, clientCAs: roots, bindProxySubject: binding == "proxy-subject"}, nil
 }
 
 func (c ConsoleConfig) ConfigureTLS(app *core.App) error {
@@ -122,7 +127,13 @@ func (c ConsoleConfig) apiSession(logger plumelog.StructuredLogger) func(http.Ha
 					transport.WriteAccountError(w, r, identity.ErrForbidden, logger)
 					return
 				}
-				r = r.WithContext(identity.WithBrowserSession(r.Context(), credential))
+				ctx, err := c.sessionContext(r)
+				if err != nil {
+					w.Header().Set("Cache-Control", "no-store")
+					transport.WriteAccountError(w, r, err, logger)
+					return
+				}
+				r = r.WithContext(identity.WithBrowserSession(ctx, credential))
 			}
 			next.ServeHTTP(w, r)
 		})
@@ -139,6 +150,17 @@ func (c ConsoleConfig) gatewaySubject(r *http.Request) string {
 		return ""
 	}
 	return subject[0]
+}
+
+func (c ConsoleConfig) sessionContext(r *http.Request) (context.Context, error) {
+	if !c.bindProxySubject {
+		return r.Context(), nil
+	}
+	subject := c.gatewaySubject(r)
+	if subject == "" {
+		return nil, identity.ErrUnauthenticated
+	}
+	return identity.WithBrowserSubject(r.Context(), c.issuer, subject), nil
 }
 
 func consoleSetCookie(w http.ResponseWriter, credential string, maxAge int) {
@@ -183,7 +205,12 @@ func consoleProfile(sessions identity.BrowserSessions, cfg ConsoleConfig, logger
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		credential := consoleCredential(r)
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		sessionCtx, err := cfg.sessionContext(r)
+		if err != nil {
+			transport.WriteAccountError(w, r, err, logger)
+			return
+		}
+		ctx, cancel := context.WithTimeout(sessionCtx, 3*time.Second)
 		defer cancel()
 		profile, err := sessions.Profile(ctx, credential)
 		if err != nil {
@@ -210,7 +237,12 @@ func (c ConsoleConfig) logout(sessions identity.BrowserSessions, logger plumelog
 			transport.WriteAccountError(w, r, identity.ErrForbidden, logger)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		sessionCtx, err := c.sessionContext(r)
+		if err != nil {
+			transport.WriteAccountError(w, r, err, logger)
+			return
+		}
+		ctx, cancel := context.WithTimeout(sessionCtx, 3*time.Second)
 		defer cancel()
 		if err := sessions.Logout(ctx, credential); err != nil {
 			transport.WriteAccountError(w, r, err, logger)

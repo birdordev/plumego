@@ -76,9 +76,9 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 	badGateway := pki.Client(pki.WrongDNS)
 	direct := pki.Client(tls.Certificate{})
 	const projectPath = "/v1/tenants/tenant/projects/project"
-	req := func(client *http.Client, site, method, path, body string, cookie *http.Cookie, headers http.Header, want int) ([]byte, http.Header) {
+	request := func(t *testing.T, client *http.Client, site, method, path, body string, cookie *http.Cookie, headers http.Header, want int) ([]byte, http.Header) {
 		t.Helper()
-		request, err := http.NewRequestWithContext(ctx, method, site+path, strings.NewReader(body))
+		request, err := http.NewRequestWithContext(t.Context(), method, site+path, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,6 +102,10 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 			t.Fatalf("%s %s status=%d wanted=%d error=%v", method, path, response.StatusCode, want, err)
 		}
 		return data, response.Header
+	}
+	req := func(client *http.Client, site, method, path, body string, cookie *http.Cookie, headers http.Header, want int) ([]byte, http.Header) {
+		t.Helper()
+		return request(t, client, site, method, path, body, cookie, headers, want)
 	}
 
 	app, err := routers.NewAPI(db, "", nil)
@@ -223,6 +227,67 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 	if removed, err := identity.NewBrowserSessions(db).PurgeExpired(ctx); err != nil || removed != 1 {
 		t.Fatalf("expired cleanup count=%d error=%v", removed, err)
 	}
+
+	t.Run("bind session to the current OIDC subject", func(t *testing.T) {
+		const secondSubject = "second-person"
+		exec(`INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
+			VALUES ('tenant','second-operator','human',$1,$2)`, issuer, secondSubject)
+		exec(`INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role)
+			VALUES ('tenant','admin-sandbox','second-operator','viewer')`)
+		env["CLOUD_MANAGER_CONSOLE_SESSION_BINDING"] = "proxy-subject"
+		strict, err := consolehttp.LoadConsoleConfig(func(key string) string { return env[key] })
+		if err != nil || strict == nil {
+			t.Fatalf("subject-bound console configuration: %v", err)
+		}
+		boundFirst := serveConsoleReplica(t, db, *strict)
+		boundSecond := serveConsoleReplica(t, db, *strict)
+		_, signedIn := request(t, trusted, boundFirst, http.MethodPost, "/console/login", loginBody, nil, loginHeaders, http.StatusOK)
+		issued := (&http.Response{Header: signedIn}).Cookies()
+		if len(issued) != 1 {
+			t.Fatal("bound login did not issue a cookie")
+		}
+		original := issued[0]
+		assets := "/v1/tenants/tenant/projects/admin-sandbox/assets"
+		request(t, trusted, boundSecond, http.MethodGet, "/console/session", "", original, loginHeaders, http.StatusOK)
+		request(t, trusted, boundSecond, http.MethodGet, assets, "", original, loginHeaders, http.StatusOK)
+		request(t, direct, boundSecond, http.MethodGet, assets, "", original, loginHeaders, http.StatusUnauthorized)
+		request(t, badGateway, boundSecond, http.MethodGet, assets, "", original, loginHeaders, http.StatusUnauthorized)
+		request(t, trusted, boundSecond, http.MethodGet, "/console/session", "", original, nil, http.StatusUnauthorized)
+		duplicate := loginHeaders.Clone()
+		duplicate.Add(consolehttp.ConsoleSubjectHeader, secondSubject)
+		request(t, trusted, boundSecond, http.MethodGet, assets, "", original, duplicate, http.StatusUnauthorized)
+		changed := loginHeaders.Clone()
+		changed.Set(consolehttp.ConsoleSubjectHeader, secondSubject)
+		changed.Set(consolehttp.ConsoleCSRFHeader, consolehttp.ConsoleCSRF(original.Value))
+		changed.Set("Idempotency-Key", "previous-oidc-batch")
+		request(t, trusted, boundSecond, http.MethodGet, "/console/session", "", original, changed, http.StatusUnauthorized)
+		request(t, trusted, boundSecond, http.MethodGet, assets, "", original, changed, http.StatusUnauthorized)
+		request(t, trusted, boundSecond, http.MethodPost, "/v1/tenants/tenant/projects/admin-sandbox/operation-batches", mutation, original, changed, http.StatusUnauthorized)
+		var count int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM cmp_operation_batches WHERE idempotency_key='previous-oidc-batch'").Scan(&count); err != nil || count != 0 {
+			t.Fatalf("the previous identity admitted %d batches, error=%v", count, err)
+		}
+		request(t, trusted, boundSecond, http.MethodPost, "/console/logout", "", original, changed, http.StatusUnauthorized)
+		request(t, trusted, boundFirst, http.MethodGet, "/console/session", "", original, loginHeaders, http.StatusOK)
+		wrongIssuer := identity.WithBrowserSubject(ctx, "https://other-issuer.example.test", subject)
+		if _, err := identity.NewBrowserSessions(db).Profile(wrongIssuer, original.Value); !errors.Is(err, identity.ErrUnauthenticated) {
+			t.Fatalf("matching subject from a different issuer: %v", err)
+		}
+		_, reissued := request(t, trusted, boundSecond, http.MethodPost, "/console/login", loginBody, original, changed, http.StatusOK)
+		cookies := (&http.Response{Header: reissued}).Cookies()
+		if len(cookies) != 1 || cookies[0].Value == original.Value {
+			t.Fatal("switching identities did not rotate the session")
+		}
+		request(t, trusted, boundFirst, http.MethodGet, "/console/session", "", original, loginHeaders, http.StatusUnauthorized)
+		profile, _ := request(t, trusted, boundFirst, http.MethodGet, "/console/session", "", cookies[0], changed, http.StatusOK)
+		var switched struct{ Data identity.BrowserProfile }
+		if err := json.Unmarshal(profile, &switched); err != nil || switched.Data.Principal != "second-operator" {
+			t.Fatal("the replacement session belongs to the wrong principal")
+		}
+		changed.Set(consolehttp.ConsoleCSRFHeader, consolehttp.ConsoleCSRF(cookies[0].Value))
+		request(t, trusted, boundSecond, http.MethodPost, "/console/logout", "", cookies[0], changed, http.StatusOK)
+		request(t, trusted, boundFirst, http.MethodGet, "/console/session", "", cookies[0], changed, http.StatusUnauthorized)
+	})
 }
 
 func serveConsoleReplica(t *testing.T, db *sql.DB, cfg consolehttp.ConsoleConfig) string {

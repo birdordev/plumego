@@ -17,6 +17,21 @@ import (
 const BrowserSessionTTL = time.Hour
 
 type browserSessionKey struct{}
+type browserSubjectKey struct{}
+
+type browserSubject struct {
+	issuer  string
+	subject string
+}
+
+func WithBrowserSubject(ctx context.Context, issuer, subject string) context.Context {
+	return context.WithValue(ctx, browserSubjectKey{}, browserSubject{issuer: issuer, subject: subject})
+}
+
+func BrowserSubjectFromContext(ctx context.Context) (issuer, subject string, ok bool) {
+	binding, ok := ctx.Value(browserSubjectKey{}).(browserSubject)
+	return binding.issuer, binding.subject, ok
+}
 
 func WithBrowserSession(ctx context.Context, credential string) context.Context {
 	return context.WithValue(ctx, browserSessionKey{}, credential)
@@ -52,11 +67,13 @@ func (s Store) authenticateBrowser(ctx context.Context, credential string) (Scop
 		return Scope{}, ErrUnauthenticated
 	}
 	digest := sha256.Sum256([]byte(credential))
+	issuer, subject, bound := BrowserSubjectFromContext(ctx)
 	var scope Scope
 	err := s.db.QueryRowContext(ctx, `SELECT session.tenant_id,session.principal_id
 		FROM cmp_browser_sessions AS session JOIN cmp_principals AS p USING (tenant_id,principal_id)
-		WHERE session.session_hash=$1 AND session.expires_at>statement_timestamp() AND p.active AND p.kind='human'`,
-		digest[:]).Scan(&scope.Tenant, &scope.Principal)
+		WHERE session.session_hash=$1 AND session.expires_at>statement_timestamp() AND p.active AND p.kind='human'
+		AND (NOT $2::boolean OR (p.issuer,p.subject)=($3,$4))`,
+		digest[:], bound, issuer, subject).Scan(&scope.Tenant, &scope.Principal)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Scope{}, ErrUnauthenticated
 	}
@@ -114,7 +131,18 @@ func (s BrowserSessions) Logout(ctx context.Context, credential string) error {
 		return ErrUnauthenticated
 	}
 	digest := sha256.Sum256([]byte(credential))
-	_, err := s.db.ExecContext(ctx, "DELETE FROM cmp_browser_sessions WHERE session_hash=$1", digest[:])
+	issuer, subject, bound := BrowserSubjectFromContext(ctx)
+	result, err := s.db.ExecContext(ctx, `DELETE FROM cmp_browser_sessions AS session WHERE session.session_hash=$1
+		AND (NOT $2::boolean OR EXISTS (
+			SELECT 1 FROM cmp_principals AS p WHERE (p.tenant_id,p.principal_id)=(session.tenant_id,session.principal_id)
+			AND (p.issuer,p.subject)=($3,$4)))`, digest[:], bound, issuer, subject)
+	if err != nil || !bound {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 0 {
+		return ErrUnauthenticated
+	}
 	return err
 }
 
