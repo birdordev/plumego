@@ -43,6 +43,6 @@ func ProjectRolloutOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 			Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{"data": snapshot}}}}},
 		"400": {Description: "Unexpected query parameters"}, "401": {Description: "Credentials missing or invalid"},
 		"403": {Description: "Project not accessible"}, "422": {Description: "Project rollout snapshot exceeds its limits"},
-		"503": {Description: "Operation ledger unavailable"},
+		"503": {Description: "Operation ledger unavailable or connected to a PostgreSQL standby"},
 	}}
 }

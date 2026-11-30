@@ -437,7 +437,7 @@ go run ./cmd/cloud-manager scan-openstack tenant-id openstack-account RegionOne 
 
 ## 腾讯云、阿里云和华为云只读盘点
 
-正式纳管前可运行 `cloud-manager preflight-cloud`，按批准的账号、地域、资源类型和请求预算验证厂商读取权限。单账号清单使用下表的私有配置，多账号清单按凭据引用复用 `CLOUD_MANAGER_CONTROLLER_PROFILES` 映射。已纳管的账号可使用 `cloud-manager preflight-cloud TENANT PROJECT` 只读核对项目授权和凭据代次，并在发布时在线复核。[只读预检与报告](acceptance.md#三云只读盘点预检)
+正式纳管前可运行 `cloud-manager preflight-cloud`，按批准的账号、地域、资源类型和请求预算验证厂商读取权限。单账号清单使用下表的私有配置，多账号清单按凭据引用复用 `CLOUD_MANAGER_CONTROLLER_PROFILES` 映射。已纳管的账号可使用 `cloud-manager preflight-cloud TENANT PROJECT` 在 PostgreSQL 主库上只读核对项目授权和凭据代次，并在发布时在线复核。连接到热备时，项目预检在访问厂商前失败。[只读预检与报告](acceptance.md#三云只读盘点预检)
 
 登记账号时，腾讯云使用 `tencent-cvm`，阿里云使用 `alibaba-ecs`，华为云使用 `huawei-ecs`。三者使用现有账号登记 API、凭据代次、持久分页及项目资产 API。区域内可盘点 `zone`、`instance`、`network`、`subnet`、`security-group`、`security-group-rule`、`volume` 和 `image`。使用 `- region` 查看配置的地域范围。
 
@@ -1873,7 +1873,7 @@ cloud-manager cloud-accounts rollout TENANT PROJECT ACCOUNT
 cloud-manager cloud-accounts rollout-replace TENANT PROJECT ACCOUNT REVISION < rollout.json
 ```
 
-`cloud-manager operations rollout TENANT PROJECT` 按项目读取三云启写账号的放量快照，包含自有账号和可写共享账号，以及当前策略版本和凭据版本。发布策略启用 `require_rollout_coverage` 后，每条开放规则须有匹配当前两个版本的成功派发用例。操作详情的 `rollout_binding` 返回受理时保存的版本，跨地域镜像复制同时校验源端和目标端。 [放量范围验收](acceptance.md#核对当前三云放量范围)
+`cloud-manager operations rollout TENANT PROJECT` 从 PostgreSQL 主库读取三云启写账号的放量快照，包含自有账号和可写共享账号，以及当前策略版本和凭据版本。API 连接到热备时返回 503。发布策略启用 `require_rollout_coverage` 后，每条开放规则须有匹配当前两个版本的成功派发用例。操作详情的 `rollout_binding` 返回受理时保存的版本，跨地域镜像复制同时校验源端和目标端。[放量范围验收](acceptance.md#核对当前三云放量范围)
 
 ## 资源归属
 

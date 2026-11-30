@@ -10,6 +10,7 @@ import (
 	dbutil "github.com/birdordev/plumego/store/db"
 
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/pgstandby"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -66,6 +67,9 @@ func (r ProjectRolloutSnapshot) Validate() error {
 func (s Store) ProjectRollout(ctx context.Context, token string, scope identity.Scope) (ProjectRolloutSnapshot, error) {
 	var result ProjectRolloutSnapshot
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+		if err := pgstandby.RequirePrimary(ctx, tx); err != nil {
+			return err
+		}
 		actor, err := operationActor(ctx, tx, token, scope, identity.View)
 		if err != nil {
 			return err

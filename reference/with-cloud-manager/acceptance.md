@@ -572,13 +572,22 @@ CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
 
 #### 核对当前三云放量范围
 
-`require_rollout_coverage` 与 `require_api_revision` 一起启用。`verify-release` 使用同一只读项目凭据，读取 `/v1/tenants/{tenant}/projects/{project}/operation-rollout`。快照覆盖腾讯云、阿里云和华为云当前启写的项目自有账号及可写共享账号，采用数据库时间。项目上限为 128 个账号、4,096 条规则。超出时 API 返回 422，核验失败。
+`require_rollout_coverage` 与 `require_api_revision` 一起启用。`verify-release` 使用同一只读项目凭据，读取 `/v1/tenants/{tenant}/projects/{project}/operation-rollout`。快照覆盖腾讯云、阿里云和华为云当前启写的项目自有账号及可写共享账号，采用数据库时间。API 在读取授权和账号状态前确认 PostgreSQL 连接已退出备库恢复模式。连接到热备时返回 503，核验报告 `rollout_snapshot_unverified`。项目上限为 128 个账号、4,096 条规则。超出时 API 返回 422，核验失败。
 
 每条生效规则都须对应通过核验的成功用例，按厂商、账号、地域、动作精确匹配。操作的 `rollout_binding` 须同时匹配当前策略版本和凭据版本，事件账本须有唯一的首次派发记录。未登记策略的启写账号返回 `rollout_allowlist_missing`。已显式冻结的账号允许保留零条规则。未覆盖的规则返回 `rollout_scope_unverified`，缺少或不匹配的版本返回 `rollout_revision_unverified`。用例缺少唯一派发时返回 `rollout_dispatch_unverified`。
 
 成功的 `copy-image` 用例须额外在发布策略中提供 `source_account` 和 `source_region`。按 `0197_rollout_image_copy_pairs` 保存源端和目标端的定向规则。核验按同一成功用例匹配两个当前可写端点、方向、账号、地域及各自保存的策略和凭据版本。未定向的旧规则返回 `rollout_copy_pair_missing`，缺少对端规则或对应成功用例时返回 `rollout_copy_pair_unverified`，任一端的版本缺失或不匹配时返回 `rollout_copy_revision_unverified`。
 
 报告 `rollout_coverage` 保留快照时间、各账号策略和凭据版本、已启用规则数量及核验问题。通过账本核验的用例记录自己的 `rollout_binding`。可用 `cloud-manager operations rollout TENANT PROJECT` 查看完整快照。启用严格放量核验时，应先部署包含这些字段的 API。策略换版、凭据轮换或账号写入模式切换后，在新版本下采集成功用例。共享关系变化后，重新核验当前可写范围。
+
+沿用同步备库提升演练的 PostgreSQL 工具和 Unix 套接字环境，验证发布门禁与凭据预检在备库延迟时的行为。
+
+```sh
+CLOUD_MANAGER_TEST_FAILOVER=1 go -C reference/with-cloud-manager test -race -count=1 -timeout=120s \
+  ./app/integration/cloud -run '^TestAcceptanceReleaseRolloutRejectsLaggingStandby$' -v
+```
+
+腾讯云协议夹具先执行一次开机，核对主库和签名归档通过放量门禁。暂停备库 WAL 回放后在主库推进账号凭据代次，备库仍保留旧代次。此时旧操作账本用例仍可核验，但放量快照和已纳管账号预检绑定均拒绝使用备库。回放追平、旧主停止且备库提升后，同一 API 恢复返回当前快照。预检可以读取新代次，旧派发证据以 `rollout_revision_unverified` 拒绝。现场须验证数据库路由和旧主隔离。
 
 #### 高可用与恢复证据随操作发布核验
 
@@ -851,7 +860,7 @@ cloud-manager preflight-cloud < approved-cloud-scopes.json > cloud-preflight.jso
 cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cloud-preflight.json
 ```
 
-命令使用 `CLOUD_MANAGER_DATABASE_URL` 或 `CLOUD_MANAGER_DATABASE_URL_FILE` 连接云管数据库，并用 `CLOUD_MANAGER_API_TOKEN` 验证项目查看权限。建议给该命令提供只读数据库连接。项目自有及获共享读取授权的账号均可用，账号需处于 `read_only` 或 `write_enabled`。在访问厂商前，命令在同一个只读数据库快照内核对所有账号的授权、云厂商、远端身份和凭据引用。任何一项不匹配均报告 `account_binding_unverified`，发出零次厂商请求。读取完成后重新取快照，期间轮换、停用或失去授权会报告 `account_binding_changed`。成功报告的 `binding` 只包含租户、项目、云管账号 ID 及凭据代次。
+命令使用 `CLOUD_MANAGER_DATABASE_URL` 或 `CLOUD_MANAGER_DATABASE_URL_FILE` 连接当前 PostgreSQL 主库，并用 `CLOUD_MANAGER_API_TOKEN` 验证项目查看权限。数据库账号可只授予读取权限。项目自有及获共享读取授权的账号均可用，账号需处于 `read_only` 或 `write_enabled`。在访问厂商前，命令在同一个只读数据库快照内核对所有账号的授权、云厂商、远端身份和凭据引用。连接到热备或任一匹配失败均报告 `account_binding_unverified`，发出零次厂商请求。读取完成后重新取主库快照，期间轮换、停用或失去授权会报告 `account_binding_changed`。成功报告的 `binding` 只包含租户、项目、云管账号 ID 及凭据代次。
 
 将版本 3 清单和报告登记到签名归档后，`verify-release` 还会核对批准项目，并使用该项目的放量快照确认各账号仍有写权限且凭据代次与预检一致。多批预检和放量覆盖核验共用一份快照。启写、停用、撤销共享写权限或凭据轮换后，先确认账号具备当前发布所需权限，再重跑预检并签发新证据。报告使用 `account_bindings_verified` 表示在线核对结果。
 
