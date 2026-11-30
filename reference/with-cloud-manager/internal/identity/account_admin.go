@@ -23,6 +23,11 @@ var (
 var accountIdentifier = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 var credentialReference = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,255}$`)
 
+// ValidCredentialReference 校验云账号与私有配置映射使用的凭据引用。
+func ValidCredentialReference(value string) bool {
+	return credentialReference.MatchString(value)
+}
+
 type Account struct {
 	ID       string `json:"id"`
 	Project  string `json:"project"`
@@ -96,7 +101,7 @@ func (a AccountAdmin) Get(ctx context.Context, token string, scope Scope, id str
 }
 
 func (a AccountAdmin) Register(ctx context.Context, token string, scope Scope, input AccountInput) (Account, error) {
-	if !accountIdentifier.MatchString(input.ID) || !credentialReference.MatchString(input.CredentialRef) ||
+	if !accountIdentifier.MatchString(input.ID) || !ValidCredentialReference(input.CredentialRef) ||
 		!supportedAccountProvider(input.Provider) {
 		return Account{}, ErrAccountInvalid
 	}
@@ -156,7 +161,7 @@ func (a AccountAdmin) Change(ctx context.Context, token string, scope Scope, id 
 func validAccountChange(change AccountChange) bool {
 	switch change.Action {
 	case "rotate":
-		return change.TargetProject == "" && credentialReference.MatchString(change.CredentialRef)
+		return change.TargetProject == "" && ValidCredentialReference(change.CredentialRef)
 	case "suspend", "resume", "enable-write", "disable-write", "enable-bare-metal-power", "disable-bare-metal-power":
 		return change.TargetProject == "" && change.CredentialRef == ""
 	case "transfer", "share", "unshare":

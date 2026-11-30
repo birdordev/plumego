@@ -437,7 +437,7 @@ go run ./cmd/cloud-manager scan-openstack tenant-id openstack-account RegionOne 
 
 ## 腾讯云、阿里云和华为云只读盘点
 
-正式纳管前可运行 `cloud-manager preflight-cloud`，按批准的账号、地域、资源类型和请求预算验证厂商读取权限。命令直接使用下表的私有配置，无需数据库连接。[只读预检与报告](acceptance.md#三云只读盘点预检)
+正式纳管前可运行 `cloud-manager preflight-cloud`，按批准的账号、地域、资源类型和请求预算验证厂商读取权限。单账号清单可直接使用下表的私有配置，多账号清单按凭据引用复用 `CLOUD_MANAGER_CONTROLLER_PROFILES` 映射。两种清单的预检均无需数据库连接。[只读预检与报告](acceptance.md#三云只读盘点预检)
 
 登记账号时，腾讯云使用 `tencent-cvm`，阿里云使用 `alibaba-ecs`，华为云使用 `huawei-ecs`。三者使用现有账号登记 API、凭据代次、持久分页及项目资产 API。区域内可盘点 `zone`、`instance`、`network`、`subnet`、`security-group`、`security-group-rule`、`volume` 和 `image`。使用 `- region` 查看配置的地域范围。
 

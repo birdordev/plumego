@@ -755,7 +755,7 @@ cloud-manager operations verify-latency lab compute < acceptance.json > operatio
 
 #### 三云只读盘点预检
 
-由验收负责人先固定账号身份、地域、资源种类、最低唯一资源数及请求预算。使用只读厂商主体。腾讯云和阿里云填写对应 STS 主账号 ID，华为云填写 IAM Domain ID 与项目 ID，格式为 `domain_id:project_id`。预检使用既有的 `CLOUD_MANAGER_TENCENT_PROFILE`、`CLOUD_MANAGER_ALIBABA_PROFILE` 和 `CLOUD_MANAGER_HUAWEI_PROFILE` 私有配置。
+由验收负责人先固定账号身份、地域、资源种类、最低唯一资源数及请求预算。使用只读厂商主体。腾讯云和阿里云填写对应 STS 主账号 ID，华为云填写 IAM Domain ID 与项目 ID，格式为 `domain_id:project_id`。以下单账号模式使用既有的 `CLOUD_MANAGER_TENCENT_PROFILE`、`CLOUD_MANAGER_ALIBABA_PROFILE` 和 `CLOUD_MANAGER_HUAWEI_PROFILE` 私有配置。
 
 ```json
 {
@@ -772,9 +772,23 @@ cloud-manager operations verify-latency lab compute < acceptance.json > operatio
 cloud-manager preflight-cloud < approved-cloud-scopes.json > cloud-preflight.json
 ```
 
-命令在访问厂商前校验整份清单及每项配置的账号和地域。每项先调用厂商身份 API，再按原作用域读到末页。请求预算包含适配器的身份核验和列表读取尝试。清单支持 1 至 64 项，每项预算为 2 至 256 次，共用 9 分钟期限。对象桶和 DNS 使用 `global`，区域配置清单 `region` 由本地生成，不能作为厂商读取证据。各厂商使用本次运行配置的一份账号凭据。
+命令在访问厂商前校验整份清单及每项配置的账号和地域。每项先调用厂商身份 API，再按原作用域读到末页。请求预算包含适配器的身份核验和列表读取尝试。清单支持 1 至 64 项，每项预算为 2 至 256 次，共用 9 分钟期限。对象桶和 DNS 使用 `global`，区域配置清单 `region` 由本地生成，不能作为厂商读取证据。上述 `version: 1` 清单中，每家厂商使用一份账号凭据。
 
-报告保留清单摘要、可识别的构建版本、时间窗、每项调用次数、页数和唯一对象数。身份错配、权限拒绝、限流、游标停滞、超出预算或唯一对象数低于门槛都会以非零状态退出。清单和报告须按批准作用域归档。预检完成后再按既有 `verify-*`、`scan-*` 和下方采样流程完成账号纳管及落库验收。
+同厂商纳管多个账号时，使用 `version: 2` 并为每项填写 `credential_ref`。将 `CLOUD_MANAGER_CONTROLLER_PROFILES` 指向目标部署盘点控制器的私有映射文件。映射键使用账号登记时的凭据引用，值为对应的私有配置文件路径。两个文件均须为权限 `0600` 或更严格的普通文件。每个引用只能对应一个厂商和远端身份。允许不同引用在同一地域盘点相同资源类型，每个引用、地域、资源类型组合仅登记一次。
+
+```json
+{
+  "version": 2,
+  "cases": [
+    {"name":"tencent-team-a","provider":"tencent-cvm","credential_ref":"tencent/team-a/reader/v1","expected_identity":"100000000001","region":"ap-guangzhou","kind":"instance","minimum_objects":1,"max_requests":24},
+    {"name":"tencent-team-b","provider":"tencent-cvm","credential_ref":"tencent/team-b/reader/v1","expected_identity":"100000000002","region":"ap-guangzhou","kind":"instance","minimum_objects":1,"max_requests":24}
+  ]
+}
+```
+
+版本 2 只使用控制器映射。预检在首个厂商请求前读取所有批准的配置，同一引用只读取一次。映射或配置不可用时，该项报告 `profile_unavailable`，配置文件中的引用和映射键不一致时报告 `profile_reference_mismatch`。这些项均会以零厂商请求失败。凭据轮换后，用最新批准清单重新预检。
+
+报告保留清单摘要、可识别的构建版本、时间窗、每项调用次数、页数和唯一对象数。使用用例名称和清单摘要对应批准范围，报告省略凭据引用、远端账号 ID 和私有配置路径。身份错配、权限拒绝、限流、游标停滞、超出预算或唯一对象数低于门槛都会以非零状态退出。清单和报告须按批准作用域归档。预检完成后再按既有 `verify-*`、`scan-*` 和下方采样流程完成账号纳管及落库验收。
 
 #### 已纳管范围采样
 

@@ -12,6 +12,7 @@ import (
 
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/services/cloud"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/publiccloud"
 )
@@ -20,14 +21,27 @@ const maxPreflightObjects = 100_000
 
 var errPreflightBudget = errors.New("cloud preflight request budget exhausted")
 
+type cloudPreflightManifest struct {
+	Version int                  `json:"version"`
+	Cases   []cloudPreflightCase `json:"cases"`
+}
+
 type cloudPreflightCase struct {
 	Name             string        `json:"name"`
 	Provider         string        `json:"provider"`
+	CredentialRef    string        `json:"credential_ref,omitempty"`
 	ExpectedIdentity string        `json:"expected_identity"`
 	Region           string        `json:"region"`
 	Kind             provider.Kind `json:"kind"`
 	MinimumObjects   *int          `json:"minimum_objects"`
 	MaxRequests      int           `json:"max_requests"`
+}
+
+func (c cloudPreflightCase) profileKey() string {
+	if c.CredentialRef != "" {
+		return c.CredentialRef
+	}
+	return c.Provider
 }
 
 type cloudPreflightResult struct {
@@ -65,16 +79,17 @@ func RunCloudPreflight(parent context.Context, getenv func(string) string, input
 	if err != nil || len(payload) > limit {
 		return errors.New("cannot read bounded cloud preflight manifest")
 	}
-	cases, err := readCloudPreflightCases(payload)
+	manifest, err := readCloudPreflightManifest(payload)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(parent, 9*time.Minute)
 	defer cancel()
 	report := cloudPreflightReport{Version: 1, ManifestSHA256: releaseSHA256(payload), BuildRevision: models.CurrentBuildRevision(),
-		StartedAt: time.Now().UTC(), Cases: make([]cloudPreflightResult, 0, len(cases)), Passed: true}
-	for _, entry := range cases {
-		result := checkCloudPreflight(ctx, getenv, entry, transport)
+		StartedAt: time.Now().UTC(), Cases: make([]cloudPreflightResult, 0, len(manifest.Cases)), Passed: true}
+	profiles := loadCloudPreflightProfiles(ctx, manifest, getenv)
+	for _, entry := range manifest.Cases {
+		result := checkCloudPreflight(ctx, profiles[entry.profileKey()], entry, transport)
 		report.Cases = append(report.Cases, result)
 		report.Passed = report.Passed && result.Passed
 	}
@@ -88,30 +103,42 @@ func RunCloudPreflight(parent context.Context, getenv func(string) string, input
 	return nil
 }
 
-func readCloudPreflightCases(payload []byte) ([]cloudPreflightCase, error) {
-	var manifest struct {
-		Version int                  `json:"version"`
-		Cases   []cloudPreflightCase `json:"cases"`
-	}
+func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) {
+	var manifest cloudPreflightManifest
 	invalid := errors.New("invalid cloud preflight manifest")
-	if !decodeUniqueObject(payload, &manifest, true) || manifest.Version != 1 || len(manifest.Cases) == 0 || len(manifest.Cases) > 64 {
-		return nil, invalid
+	if !decodeUniqueObject(payload, &manifest, true) || (manifest.Version != 1 && manifest.Version != 2) ||
+		len(manifest.Cases) == 0 || len(manifest.Cases) > 64 {
+		return cloudPreflightManifest{}, invalid
 	}
 	names := make(map[string]bool, len(manifest.Cases))
 	scopes := make(map[[3]string]bool, len(manifest.Cases))
+	bindings := make(map[string][2]string, len(manifest.Cases))
 	for _, c := range manifest.Cases {
-		scope := [3]string{c.Provider, c.Region, string(c.Kind)}
+		key := c.profileKey()
+		scope := [3]string{key, c.Region, string(c.Kind)}
 		global := c.Kind == provider.DNSZone || c.Kind == provider.ObjectBucket
 		if preflightProfileEnv(c.Provider) == "" || !models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
 			!releaseIdentifier(c.ExpectedIdentity) || !c.Kind.Valid() || c.Kind == provider.Region || c.Kind == provider.BareMetal ||
 			global != (c.Region == provider.DNSGlobalScope) || c.MaxRequests < 2 || c.MaxRequests > 256 ||
 			c.MinimumObjects == nil || *c.MinimumObjects < 0 || *c.MinimumObjects > maxPreflightObjects ||
 			names[c.Name] || scopes[scope] {
-			return nil, invalid
+			return cloudPreflightManifest{}, invalid
+		}
+		if manifest.Version == 2 {
+			if !identity.ValidCredentialReference(c.CredentialRef) {
+				return cloudPreflightManifest{}, invalid
+			}
+			binding := [2]string{c.Provider, c.ExpectedIdentity}
+			if previous, exists := bindings[key]; exists && previous != binding {
+				return cloudPreflightManifest{}, invalid
+			}
+			bindings[key] = binding
+		} else if c.CredentialRef != "" {
+			return cloudPreflightManifest{}, invalid
 		}
 		names[c.Name], scopes[scope] = true, true
 	}
-	return manifest.Cases, nil
+	return manifest, nil
 }
 
 func preflightProfileEnv(vendor string) string {
@@ -130,18 +157,57 @@ func preflightProfileEnv(vendor string) string {
 	}
 }
 
-func checkCloudPreflight(ctx context.Context, getenv func(string) string, c cloudPreflightCase, transport http.RoundTripper) cloudPreflightResult {
+type preflightProfile struct {
+	config cloud.PublicCloudProfile
+	issue  string
+}
+
+func loadCloudPreflightProfiles(ctx context.Context, manifest cloudPreflightManifest, getenv func(string) string) map[string]preflightProfile {
+	profiles := make(map[string]preflightProfile)
+	if ctx.Err() != nil {
+		return profiles
+	}
+	var paths map[string]string
+	if manifest.Version == 2 {
+		if err := cloud.LoadPrivateProfile(getenv(cloud.ControllerProfilesEnv), &paths); err != nil {
+			paths = nil
+		}
+	}
+	for _, entry := range manifest.Cases {
+		if ctx.Err() != nil {
+			break
+		}
+		key := entry.profileKey()
+		if _, loaded := profiles[key]; loaded {
+			continue
+		}
+		path := paths[key]
+		if manifest.Version == 1 {
+			path = getenv(preflightProfileEnv(entry.Provider))
+		}
+		var profile preflightProfile
+		if path == "" || cloud.LoadPrivateProfile(path, &profile.config) != nil {
+			profile.issue = "profile_unavailable"
+		} else if entry.CredentialRef != "" && profile.config.Ref != entry.CredentialRef {
+			profile.issue = "profile_reference_mismatch"
+		}
+		profiles[key] = profile
+	}
+	return profiles
+}
+
+func checkCloudPreflight(ctx context.Context, selected preflightProfile, c cloudPreflightCase, transport http.RoundTripper) cloudPreflightResult {
 	result := cloudPreflightResult{Name: c.Name, Provider: c.Provider, Region: c.Region, Kind: c.Kind,
 		MaxRequests: c.MaxRequests, MinimumObjects: *c.MinimumObjects}
 	if err := ctx.Err(); err != nil {
 		result.Issue = preflightIssue(err)
 		return result
 	}
-	var profile cloud.PublicCloudProfile
-	if err := cloud.LoadPrivateProfile(getenv(preflightProfileEnv(c.Provider)), &profile); err != nil {
-		result.Issue = "profile_unavailable"
+	if selected.issue != "" {
+		result.Issue = selected.issue
 		return result
 	}
+	profile := selected.config
 	expected := profile.AccountID
 	if c.Provider == provider.HuaweiECS {
 		expected += ":" + profile.ProjectID

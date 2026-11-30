@@ -21,6 +21,8 @@ import (
 	"with-cloud-manager/internal/provider/publiccloud"
 )
 
+const ControllerProfilesEnv = "CLOUD_MANAGER_CONTROLLER_PROFILES"
+
 func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool, dispatchLog io.Writer) error {
 	var profiles map[string]string
 	if err := LoadPrivateProfile(path, &profiles); err != nil {

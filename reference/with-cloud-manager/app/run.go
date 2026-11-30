@@ -152,7 +152,7 @@ func Run(parent context.Context, args []string) (retErr error) {
 		if os.Getenv("CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG") == "1" {
 			dispatchLog = os.Stdout
 		}
-		return cloud.RunController(parent, db, os.Getenv("CLOUD_MANAGER_CONTROLLER_PROFILES"), watchOnly, dispatchLog)
+		return cloud.RunController(parent, db, os.Getenv(cloud.ControllerProfilesEnv), watchOnly, dispatchLog)
 	}
 	if strings.HasPrefix(args[0], "billing-pull") {
 		return billingservice.RunBillingPull(parent, db, args, os.Getenv(billingservice.BillingPullProfiles), os.Stdout, nil)
