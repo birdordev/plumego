@@ -168,7 +168,8 @@ func testLoadBalancerBackendWeight(t *testing.T, f *backendWeightFixture) {
 	}
 	store := operations.NewStore(db)
 	var confirmationReady atomic.Bool
-	workerDB, workerTransport, assertRecovered := backendConfirmationFault(t, db, transport, &confirmationReady)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	workerTransport, assertRecovered := backendConfirmationFault(t, db, transport, fault, &confirmationReady)
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	var enabled atomic.Bool
@@ -352,7 +353,7 @@ func testLoadBalancerBackendWeight(t *testing.T, f *backendWeightFixture) {
 	}
 }
 
-func backendConfirmationFault(t *testing.T, db *sql.DB, transport http.RoundTripper, ready *atomic.Bool) (*sql.DB, http.RoundTripper, func(string)) {
+func backendConfirmationFault(t *testing.T, db *sql.DB, transport http.RoundTripper, fault *commitReplyFault, ready *atomic.Bool) (http.RoundTripper, func(string)) {
 	t.Helper()
 	pitrExec(t, db, `CREATE SEQUENCE fixture_backend_confirmation_conflict;
 		CREATE FUNCTION fixture_backend_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -366,20 +367,17 @@ func backendConfirmationFault(t *testing.T, db *sql.DB, transport http.RoundTrip
 		END $$;
 		CREATE TRIGGER fixture_backend_confirmation_retry BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
 			FOR EACH ROW EXECUTE FUNCTION fixture_backend_confirmation_retry();`)
-	workerDB, fault := workerDBWithLostCommitReply(t, db)
 	arm := sync.OnceFunc(func() { fault.armed.Store(true) })
 	var memberReads atomic.Int32
 	workerTransport := pitrPowerTransport(func(r *http.Request) (*http.Response, error) {
 		res, err := transport.RoundTrip(r)
-		if err == nil && ready.Load() && (r.Header.Get("X-TC-Action") == "DescribeTargetGroupInstances" ||
-			r.Header.Get("X-ACS-Action") == "ListServerGroupServers" ||
-			r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/members")) {
+		if err == nil && ready.Load() && backendMemberRead(r) {
 			memberReads.Add(1)
 			arm()
 		}
 		return res, err
 	})
-	return workerDB, workerTransport, func(id string) {
+	return workerTransport, func(id string) {
 		t.Helper()
 		waitPITRDone(t, db, id)
 		ready.Store(false)

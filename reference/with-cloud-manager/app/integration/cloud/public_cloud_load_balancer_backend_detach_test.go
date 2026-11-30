@@ -96,13 +96,15 @@ func testLoadBalancerBackendDetach(t *testing.T, f *backendWeightFixture) {
 	}
 	var enabled atomic.Bool
 	store := operations.NewStore(db)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	workerTransport, armBinding, assertBindingRecovered := backendBindingFault(t, db, "cmp_load_balancer_backend_detach_intents", fault, transport)
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+		done <- operations.NewStore(workerDB).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			config := profile
 			config.AllowLoadBalancerBackendDetach = enabled.Load()
-			client, err := publiccloud.Connect(ctx, binding.Provider, config, transport)
+			client, err := publiccloud.Connect(ctx, binding.Provider, config, workerTransport)
 			if err != nil {
 				return nil, err
 			}
@@ -188,6 +190,12 @@ func testLoadBalancerBackendDetach(t *testing.T, f *backendWeightFixture) {
 	approve(shared)
 	wait(shared, "failed")
 	f.wrongTarget.Store(false)
+	staleBinding := submit("project", "stale-binding", `"1"`, body, http.StatusAccepted)
+	pitrExec(t, db, `UPDATE cmp_load_balancer_backend_detach_intents SET binding_key=repeat('a',32) WHERE operation_id=$1`, staleBinding.ID)
+	approve(staleBinding)
+	if failed := wait(staleBinding, "failed"); failed.OutcomeReason != "dispatch_unavailable" {
+		t.Fatalf("wrong stale binding result: %+v", failed)
+	}
 	if f.writes.Load() != 0 {
 		t.Fatal("unavailable operation reached cloud mutation")
 	}
@@ -227,8 +235,10 @@ func testLoadBalancerBackendDetach(t *testing.T, f *backendWeightFixture) {
 		t.Fatal("stale refresh did not reach provider")
 	}
 	f.dropReply.Store(f.vendor == provider.TencentCVM)
+	armBinding()
 	approve(op)
 	wait(op, "observing")
+	assertBindingRecovered(op.ID)
 	waitPendingCloudObservation(t, db, op.ID)
 	f.settled.Store(true)
 	f.changedMemberAttributes.Store(true)

@@ -145,7 +145,7 @@ func (s Store) processLoadBalancerBackendAttach(ctx context.Context, task mq.Tas
 			if plan.Apply == nil || !provider.ValidLoadBalancerBackendKey(plan.BindingKey) {
 				return s.dispatchSingleMutation(ctx, task, w, nil, &provider.Failure{Kind: provider.InvalidResponse}, "load_balancer_backend_attach")
 			}
-			if err := s.recordBackendBinding(ctx, task, w.ID, w.Action, plan.BindingKey); err != nil {
+			if err := s.recordBackendBinding(ctx, task, w.Action, plan.BindingKey); err != nil {
 				if errors.Is(err, identity.ErrAccountStale) {
 					return false, s.endUnavailable(ctx, task, w)
 				}

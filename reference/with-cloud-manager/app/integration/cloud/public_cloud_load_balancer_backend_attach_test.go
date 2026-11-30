@@ -90,7 +90,9 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 	var enabled atomic.Bool
 	store := operations.NewStore(db)
 	var confirmationReady atomic.Bool
-	workerDB, workerTransport, assertRecovered := backendConfirmationFault(t, db, transport, &confirmationReady)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	bindingTransport, armBinding, assertBindingRecovered := backendBindingFault(t, db, "cmp_load_balancer_backend_attach_intents", fault, transport)
+	workerTransport, assertRecovered := backendConfirmationFault(t, db, bindingTransport, fault, &confirmationReady)
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
@@ -182,6 +184,12 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 	approve(duplicate)
 	wait(duplicate, "failed")
 	f.removed.Store(true)
+	staleBinding := submit("project", "stale-binding", `"1"`, body, http.StatusAccepted)
+	pitrExec(t, db, `UPDATE cmp_load_balancer_backend_attach_intents SET binding_key=repeat('a',32) WHERE operation_id=$1`, staleBinding.ID)
+	approve(staleBinding)
+	if failed := wait(staleBinding, "failed"); failed.OutcomeReason != "dispatch_unavailable" {
+		t.Fatalf("wrong stale binding result: %+v", failed)
+	}
 	if f.writes.Load() != 0 {
 		t.Fatal("failed precondition reached provider mutation")
 	}
@@ -231,8 +239,10 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 		t.Fatal("stale refresh did not reach reader")
 	}
 	f.dropReply.Store(f.vendor == provider.TencentCVM)
+	armBinding()
 	approve(op)
 	wait(op, "observing")
+	assertBindingRecovered(op.ID)
 	waitPendingCloudObservation(t, db, op.ID)
 	if f.vendor == provider.HuaweiECS {
 		f.changedAddress.Store(true)

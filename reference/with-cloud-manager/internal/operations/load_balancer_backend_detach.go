@@ -11,6 +11,7 @@ import (
 
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -87,23 +88,27 @@ func checkLoadBalancerBackendDetach(ctx context.Context, tx *sql.Tx, w *work) (i
 	return resource.CredentialRevision, nil
 }
 
-func (s Store) recordBackendBinding(ctx context.Context, task mq.Task, opID, action, binding string) error {
+func (s Store) recordBackendBinding(ctx context.Context, task mq.Task, action, binding string) error {
 	table := "cmp_load_balancer_backend_detach_intents"
 	if action == attachLoadBalancerBackend {
 		table = "cmp_load_balancer_backend_attach_intents"
 	}
-	return s.withLease(ctx, task, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE `+table+` AS i SET binding_key=$2
+	ctx, cancel := context.WithTimeout(ctx, accountingTimeout)
+	defer cancel()
+	return pgretry.Retry(ctx, func(ctx context.Context) error {
+		return s.withLease(ctx, task, func(tx *sql.Tx) error {
+			result, err := tx.ExecContext(ctx, `UPDATE `+table+` AS i SET binding_key=$2
    FROM cmp_instance_operations AS o WHERE i.operation_id=$1 AND i.operation_id=o.operation_id
-     AND o.status='queued' AND i.binding_key IN ('',$2)`, opID, binding)
-		if err != nil {
+     AND o.status='queued' AND i.binding_key IN ('',$2)`, task.ID, binding)
+			if err != nil {
+				return err
+			}
+			count, err := result.RowsAffected()
+			if err == nil && count != 1 {
+				return identity.ErrAccountStale
+			}
 			return err
-		}
-		count, err := result.RowsAffected()
-		if err == nil && count != 1 {
-			return identity.ErrAccountStale
-		}
-		return err
+		})
 	})
 }
 
@@ -119,7 +124,7 @@ func (s Store) processLoadBalancerBackendDetach(ctx context.Context, task mq.Tas
 			if plan.Apply == nil || !provider.ValidLoadBalancerBackendKey(plan.BindingKey) {
 				return s.dispatchSingleMutation(ctx, task, w, nil, &provider.Failure{Kind: provider.InvalidResponse}, "load_balancer_backend_detach")
 			}
-			if err := s.recordBackendBinding(ctx, task, w.ID, w.Action, plan.BindingKey); err != nil {
+			if err := s.recordBackendBinding(ctx, task, w.Action, plan.BindingKey); err != nil {
 				if errors.Is(err, identity.ErrAccountStale) {
 					return false, s.endUnavailable(ctx, task, w)
 				}
