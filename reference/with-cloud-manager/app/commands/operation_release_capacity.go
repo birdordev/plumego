@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"net/http"
 	"net/url"
 	"slices"
@@ -13,13 +14,14 @@ import (
 )
 
 type releaseCapacityPolicy struct {
-	From                       time.Time              `json:"from"`
-	Until                      time.Time              `json:"until"`
-	AssetWorkloadSHA256        string                 `json:"asset_workload_sha256"`
-	AdmissionWorkloadSHA256    string                 `json:"admission_workload_sha256"`
-	InventoryDispatch          *releaseDispatchPolicy `json:"inventory_dispatch,omitempty"`
-	RequireInventoryContinuity bool                   `json:"require_inventory_continuity,omitempty"`
-	RequireWorkloadAPIRevision bool                   `json:"require_workload_api_revision,omitempty"`
+	From                          time.Time              `json:"from"`
+	Until                         time.Time              `json:"until"`
+	AssetWorkloadSHA256           string                 `json:"asset_workload_sha256"`
+	AdmissionWorkloadSHA256       string                 `json:"admission_workload_sha256"`
+	InventoryDispatch             *releaseDispatchPolicy `json:"inventory_dispatch,omitempty"`
+	RequireInventoryContinuity    bool                   `json:"require_inventory_continuity,omitempty"`
+	RequireWorkloadAPIRevision    bool                   `json:"require_workload_api_revision,omitempty"`
+	RequireOperationTargetBinding bool                   `json:"require_operation_target_binding,omitempty"`
 }
 
 func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
@@ -69,6 +71,7 @@ type releaseCapacityResult struct {
 type releaseCapacityCaseResult struct {
 	Name                   string                             `json:"name"`
 	OperationIDsSHA256     string                             `json:"operation_ids_sha256"`
+	OperationTargetsSHA256 string                             `json:"operation_targets_sha256,omitempty"`
 	Accepted               int                                `json:"accepted"`
 	Issue                  string                             `json:"issue,omitempty"`
 	WorkerRevisionEvidence *operations.WorkerRevisionEvidence `json:"worker_revision_evidence,omitempty"`
@@ -102,7 +105,7 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 	}
 	admission, digest, err := readOperationAdmissionManifest(bytes.NewReader(admissionData), base, policy.Tenant, policy.Project)
 	if err != nil || digest != window.AdmissionWorkloadSHA256 || !admission.StartAt.Equal(window.From) ||
-		admission.DurationSeconds != assets.DurationSeconds {
+		admission.DurationSeconds != assets.DurationSeconds || (window.RequireOperationTargetBinding && !admission.hasExplicitTargets()) {
 		result.Issues = append(result.Issues, "admission_workload_mismatch")
 		return result
 	}
@@ -125,7 +128,7 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 		return result
 	}
 	saved := assetReport.Operations
-	receipts, valid := releaseAdmissionIDs(admissionJSON, base, policy, admission)
+	receipts, valid := releaseAdmissionReceipts(admissionJSON, base, policy, admission)
 	if !valid {
 		result.Issues = append(result.Issues, "admission_report_mismatch")
 		return result
@@ -164,12 +167,14 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 	gate := OperationLatencyGateManifest{Tenant: policy.Tenant, Project: policy.Project, From: saved.From, Until: saved.Until}
 	for _, resultCase := range saved.Cases {
 		cohort := resultCase.Case
-		ids := receipts[capacityCohortKey(cohort.Account, cohort.Region, cohort.Action)]
-		slices.Sort(ids)
-		check := releaseCapacityCaseResult{Name: cohort.Name, Accepted: len(ids), OperationIDsSHA256: releaseSHA256([]byte(strings.Join(ids, "\n")))}
+		cohortReceipts := receipts[capacityCohortKey(cohort.Account, cohort.Region, cohort.Action)]
+		check := releaseCapacityCaseEvidence(cohort.Name, cohortReceipts, window.RequireOperationTargetBinding)
 		query := cohort.Target(target, gate.From, gate.Until)
 		params := query.Query()
 		params.Set("operation_ids_sha256", "true")
+		if window.RequireOperationTargetBinding {
+			params.Set("operation_targets_sha256", "true")
+		}
 		if policy.RequireWorkerRevision {
 			params.Set("worker_revision", policy.Revision)
 		}
@@ -178,8 +183,12 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 		switch {
 		case !readReleaseAPI(ctx, query, token, transport, &current) || !matchesOperationLatencyCase(current, gate, cohort) || current.AsOf.Before(saved.SettledAfter):
 			check.Issue = "capacity_ledger_unverified"
-		case resultCase.Observed.Accepted != int64(len(ids)) || current.Summary.Accepted != int64(len(ids)) || current.OperationIDsSHA256 != check.OperationIDsSHA256:
+		case resultCase.Observed.Accepted != int64(check.Accepted) || current.Summary.Accepted != int64(check.Accepted) || current.OperationIDsSHA256 != check.OperationIDsSHA256:
 			check.Issue = "capacity_operation_set_mismatch"
+		case window.RequireOperationTargetBinding && !validReleaseHex(current.OperationTargetsSHA256, 32):
+			check.Issue = "capacity_operation_target_unverified"
+		case window.RequireOperationTargetBinding && current.OperationTargetsSHA256 != check.OperationTargetsSHA256:
+			check.Issue = "capacity_operation_target_mismatch"
 		case len(latencyGateIssues(cohort, current.Summary)) != 0:
 			check.Issue = "capacity_ledger_threshold_failed"
 		case policy.RequireWorkerRevision:
@@ -190,6 +199,23 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 		}
 		result.Cases = append(result.Cases, check)
 		result.Passed = result.Passed && check.Issue == ""
+	}
+	return result
+}
+
+func releaseCapacityCaseEvidence(name string, receipts []releaseCapacityReceipt, bindTargets bool) releaseCapacityCaseResult {
+	slices.SortFunc(receipts, func(a, b releaseCapacityReceipt) int { return strings.Compare(a.id, b.id) })
+	ids := make([]string, len(receipts))
+	for i, receipt := range receipts {
+		ids[i] = receipt.id
+	}
+	result := releaseCapacityCaseResult{Name: name, Accepted: len(ids), OperationIDsSHA256: releaseSHA256([]byte(strings.Join(ids, "\n")))}
+	if bindTargets {
+		bindings := make([]string, len(receipts))
+		for i, receipt := range receipts {
+			bindings[i] = receipt.id + ":" + hex.EncodeToString([]byte(receipt.assetID))
+		}
+		result.OperationTargetsSHA256 = releaseSHA256([]byte(strings.Join(bindings, "\n")))
 	}
 	return result
 }
@@ -210,20 +236,20 @@ func capacityCohortKey(account, region, action string) [3]string {
 }
 
 func capacityCoversCases(policy []operationReleaseCase, records map[string]operationEvidenceRecord,
-	capacity []operationLatencyGateResult, receipts map[[3]string][]string,
+	capacity []operationLatencyGateResult, receipts map[[3]string][]releaseCapacityReceipt,
 ) bool {
 	if len(receipts) != len(capacity) {
 		return false
 	}
 	for _, entry := range capacity {
 		c := entry.Case
-		ids := receipts[capacityCohortKey(c.Account, c.Region, c.Action)]
-		if len(ids) == 0 {
+		cohortReceipts := receipts[capacityCohortKey(c.Account, c.Region, c.Action)]
+		if len(cohortReceipts) == 0 {
 			return false
 		}
 		approved := slices.ContainsFunc(policy, func(p operationReleaseCase) bool {
 			return p.Provider == c.Provider && p.Account == c.Account && p.Region == c.Region && p.Action == c.Action &&
-				p.ExpectedStatus == "succeeded" && slices.Contains(ids, records[p.Name].Operation)
+				p.ExpectedStatus == "succeeded" && slices.ContainsFunc(cohortReceipts, func(r releaseCapacityReceipt) bool { return r.id == records[p.Name].Operation })
 		})
 		if !approved {
 			return false

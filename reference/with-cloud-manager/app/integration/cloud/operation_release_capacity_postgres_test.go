@@ -59,13 +59,14 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			stop := startPITRWorker(t, db, pitrWorkerProfile(t, fixture), "dispatch", cloudFixtureTransport{endpoint, remote.Client().Transport})
 			defer stop()
 			api := pitrAPI(t, db)
-			var substitute, omitWorkerEvidence atomic.Bool
+			var substitute, omitWorkerEvidence, omitTargetEvidence atomic.Bool
 			revision := strings.Repeat("a", 40)
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set(models.BuildRevisionHeader, revision)
 				replaceHash := substitute.Load() && r.URL.Query().Get("operation_ids_sha256") == "true"
 				dropAssessment := omitWorkerEvidence.Load() && r.URL.Query().Get("worker_revision") == revision
-				if !replaceHash && !dropAssessment {
+				dropTargets := omitTargetEvidence.Load() && r.URL.Query().Get("operation_targets_sha256") == "true"
+				if !replaceHash && !dropAssessment && !dropTargets {
 					api.ServeHTTP(w, r)
 					return
 				}
@@ -86,6 +87,9 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 				if dropAssessment {
 					report.Data.WorkerRevisionEvidence = nil
 				}
+				if dropTargets {
+					report.Data.OperationTargetsSHA256 = ""
+				}
 				w.Header().Set("Content-Type", "application/json")
 				if err := json.NewEncoder(w).Encode(report); err != nil {
 					t.Error(err)
@@ -104,6 +108,7 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			}
 			args, evidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, operationReleaseFixtureOptions{Capacity: &capacity})
 			verifyCapacityRelease(t, server, args, evidence, "")
+			checkSignedCapacityTargetBinding(t, server, target.provider, op, capacity, until, &omitTargetEvidence)
 			checkSignedCapacityAdmissionTimeline(t, server, target.provider, op, capacity, until)
 			substitute.Store(true)
 			verifyCapacityRelease(t, server, args, evidence, "capacity_operation_set_mismatch")

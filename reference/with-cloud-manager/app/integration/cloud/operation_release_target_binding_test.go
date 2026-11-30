@@ -1,0 +1,59 @@
+package cloudtest
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"net/http/httptest"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"with-cloud-manager/internal/operations"
+)
+
+func checkSignedCapacityTargetBinding(t *testing.T, server *httptest.Server, vendor string, op operations.Operation,
+	capacity capacityReleaseFixture, until time.Time, omitTargetEvidence *atomic.Bool,
+) {
+	t.Helper()
+	verify := func(fixture capacityReleaseFixture, issue string) {
+		t.Helper()
+		args, signed := operationReleaseFixture(t, server.URL, vendor, op, fixture.From, until, operationReleaseFixtureOptions{Capacity: &fixture})
+		verifyCapacityRelease(t, server, args, signed, issue)
+	}
+	capacity.RequireOperationTargetBinding = true
+	verify(capacity, "")
+	omitTargetEvidence.Store(true)
+	verify(capacity, "capacity_operation_target_unverified")
+	omitTargetEvidence.Store(false)
+
+	changed := capacity
+	asset := []byte(strconv.Quote(op.AssetID))
+	if bytes.Count(capacity.AdmissionWorkload, asset) != 2 {
+		t.Fatal("expected the admitted asset in both the request and expected operation")
+	}
+	changed.AdmissionWorkload = bytes.ReplaceAll(capacity.AdmissionWorkload, asset, []byte(`"different-approved-asset"`))
+	changed.AdmissionReport = reportForChangedAdmissionWorkload(t, capacity, changed.AdmissionWorkload)
+	verify(changed, "capacity_operation_target_mismatch")
+
+	marker := []byte(`"expected_operations":`)
+	request, expected, ok := bytes.Cut(capacity.AdmissionWorkload, marker)
+	if !ok || bytes.Count(expected, asset) != 1 {
+		t.Fatal("expected an explicit receipt target in the fixture")
+	}
+	missing := capacity
+	missing.AdmissionWorkload = bytes.Join([][]byte{request, marker, bytes.Replace(expected, asset, []byte(`""`), 1)}, nil)
+	missing.AdmissionReport = reportForChangedAdmissionWorkload(t, capacity, missing.AdmissionWorkload)
+	verify(missing, "admission_workload_mismatch")
+}
+
+func reportForChangedAdmissionWorkload(t *testing.T, original capacityReleaseFixture, workload []byte) []byte {
+	t.Helper()
+	previous := []byte(fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(original.AdmissionWorkload))))
+	if bytes.Count(original.AdmissionReport, previous) != 1 {
+		t.Fatal("admission report does not bind the fixture workload")
+	}
+	next := []byte(fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(workload))))
+	return bytes.Replace(original.AdmissionReport, previous, next, 1)
+}

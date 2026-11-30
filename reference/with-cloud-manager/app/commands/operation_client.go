@@ -20,7 +20,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   rollout
   budget
   set-budget --if-match REVISION < limits.json
-  latency --from TIME --until TIME [--account ACCOUNT] [--region REGION] [--action ACTION] [--operation-ids-sha256] [--worker-revision REVISION]
+  latency --from TIME --until TIME [--account ACCOUNT] [--region REGION] [--action ACTION] [--operation-ids-sha256] [--operation-targets-sha256] [--worker-revision REVISION]
   verify-latency < acceptance.json
   measure-admission < workload.json
   verify-release --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json

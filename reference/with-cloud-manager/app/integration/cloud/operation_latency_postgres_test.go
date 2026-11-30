@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -67,12 +68,15 @@ func TestAcceptanceProjectOperationLatency(t *testing.T) {
 	get(strings.Replace(path, "/compute/", "/hidden/", 1)+window, token, http.StatusForbidden)
 	for _, invalid := range []string{"", "?until=no-date", window + "&from=" + params.Get("from"), window + "&region=", window + "&limit=1",
 		window + "&operation_ids_sha256=1", window + "&operation_ids_sha256=true&operation_ids_sha256=false",
+		window + "&operation_targets_sha256=true", window + "&operation_ids_sha256=true&operation_targets_sha256=true",
+		window + "&account=tc&region=latency-test&action=start&operation_targets_sha256=true",
+		window + "&account=tc&region=latency-test&action=start&operation_ids_sha256=true&operation_targets_sha256=1",
 		"?from=2026-01-01T00:00:00Z&until=2026-02-03T00:00:00Z", "?from=2026-01-01T00:00:00.000000001Z&until=2026-01-01T00:00:01Z"} {
 		get(path+invalid, token, http.StatusBadRequest)
 	}
 	report := read(path + window)
 	summary := report.Summary
-	if report.OperationIDsSHA256 != "" || summary.Accepted != 9 || summary.Enqueued != 7 || summary.Succeeded != 5 || summary.Failed != 1 ||
+	if report.OperationIDsSHA256 != "" || report.OperationTargetsSHA256 != "" || summary.Accepted != 9 || summary.Enqueued != 7 || summary.Succeeded != 5 || summary.Failed != 1 ||
 		summary.NeedsReview != 1 || summary.Pending != 2 || len(report.Providers) != 3 {
 		t.Fatalf("incorrect complete cohort: %+v", report)
 	}
@@ -85,7 +89,7 @@ func TestAcceptanceProjectOperationLatency(t *testing.T) {
 	}
 	filtered := read(path + window + "&account=tc&region=latency-test&action=start&operation_ids_sha256=true")
 	if len(filtered.Providers) != 1 || filtered.Summary.Accepted != 2 || filtered.Summary.Succeeded != 2 ||
-		filtered.OperationIDsSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("tc-one\ntc-two"))) {
+		filtered.OperationIDsSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("tc-one\ntc-two"))) || filtered.OperationTargetsSHA256 != "" {
 		t.Fatalf("filters did not constrain the cohort: %+v", filtered)
 	}
 	emptyPath := strings.Replace(path, "/compute/", "/empty/", 1)
@@ -105,6 +109,16 @@ func TestAcceptanceProjectOperationLatency(t *testing.T) {
 	if cli.Scope != (operations.LatencyScope{Tenant: "lab", Project: "compute", Action: "start"}) {
 		t.Fatalf("latency snapshot did not bind the authorized filters: %+v", cli.Scope)
 	}
+	out.Reset()
+	cli = operations.LatencyReport{}
+	err = commands.RunOperationsClient(t.Context(), []string{"latency", "lab", "compute", "--from", params.Get("from"), "--until", params.Get("until"),
+		"--account", "tc", "--region", "latency-test", "--action", "start", "--operation-ids-sha256", "--operation-targets-sha256"},
+		server.URL, token, nil, &out, server.Client().Transport)
+	const targetBindings = "tc-one:74632d6f6e65\ntc-two:74632d74776f"
+	if err != nil || json.Unmarshal(out.Bytes(), &cli) != nil || cli.Summary.Accepted != 2 || cli.OperationIDsSHA256 != filtered.OperationIDsSHA256 ||
+		cli.OperationTargetsSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(targetBindings))) || strings.Contains(out.String(), "tc-one") {
+		t.Fatalf("latency CLI did not return a private target digest: %s, %v", &out, err)
+	}
 	checkProjectLatencyGate(t, server, token, from, until)
 	var document openapi.Document
 	if err := json.Unmarshal(get("/openapi.json", token, http.StatusOK).Body.Bytes(), &document); err != nil {
@@ -113,6 +127,10 @@ func TestAcceptanceProjectOperationLatency(t *testing.T) {
 	op := document.Paths["/v1/tenants/{tenant}/projects/{project}/operation-latency"].Get
 	if op == nil || op.OperationID != "getProjectOperationLatency" || len(op.Security) != 1 || op.Responses["422"].Description == "" {
 		t.Fatalf("missing latency OpenAPI contract: %+v", op)
+	}
+	if !slices.ContainsFunc(op.Parameters, func(p openapi.Param) bool { return p.Name == "operation_targets_sha256" && p.In == "query" }) ||
+		op.Responses["200"].Content["application/json"].Schema.Properties["data"].Properties["operation_targets_sha256"].Type != "string" {
+		t.Fatalf("missing latency target digest OpenAPI contract: %+v", op)
 	}
 	checkLatencyWorkerVersions(t, db, from, path, window, token, read, get)
 	pitrExec(t, db, `INSERT INTO cmp_instance_operations (operation_id,tenant_id,project_id,principal_id,account_id,

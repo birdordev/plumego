@@ -743,6 +743,10 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 受理核验根据每笔的发送时刻和往返耗时重算响应读完的时间。该时间须早于容量窗口终点，并且不得晚于受理报告的生成时刻。三家云的 PostgreSQL 与 TLS 验收覆盖重新签名的迟到响应，以及报告先于响应读完的时间线，两种情况均返回 `admission_report_mismatch`。
 
+对于目标资产已知的负载，在策略顶层启用 `require_api_revision: true`，并设置 `capacity.require_operation_target_binding: true`。受理清单中每条 `expected_operations` 都须有 `asset_id`，批量请求也按原项目顺序逐项填写。缺少目标时返回 `admission_workload_mismatch`。适用于受理前即可明确目标 ID 的操作。目标 ID 要到创建完成后才由厂商分配的请求可继续使用原有容量策略。
+
+启用后，在同一次项目账本查询中核对操作 ID 集合及逐笔目标。API 按操作 ID 的字节顺序排序，将每笔编码为操作 ID、一个冒号、目标 ID 的 UTF-8 字节经小写十六进制编码，再用换行连接并计算 SHA-256。结果在各组的 `operation_targets_sha256` 中给出摘要。缺少有效摘要返回 `capacity_operation_target_unverified`，摘要不符返回 `capacity_operation_target_mismatch`。三云 PostgreSQL 与 TLS 夹具覆盖正常放行、报告与清单重新签名后目标替换、缺少目标和实时证明缺失。单独排查时，在 `operations latency` 指定 `--account`、`--region`、`--action`、`--operation-ids-sha256` 和 `--operation-targets-sha256`。
+
 盘点时序以数据库快照的 `as_of` 复核。每个厂商的基线都须早于负载起点，结束样本须达到负载终点。至少一轮中间采样须让全部批准厂商的快照落入同一个负载窗口，窗口含起点、不含终点。签名、范围和计数正确的报告如果只包含窗口外数据库观测，仍返回 `asset_report_mismatch`。三家云的 PostgreSQL 与 TLS 验收分别覆盖正常报告和重新签名的窗口外报告。
 
 发布核验报告包含容量窗口、各操作组数量与摘要及失败原因。原有 `cases` 继续核对终态、厂商回执和五类异常计数。签名审阅人仍需核对现场故障注入、厂商实际限额、计费和业务副作用。

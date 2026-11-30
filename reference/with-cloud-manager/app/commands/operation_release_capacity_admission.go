@@ -9,9 +9,24 @@ import (
 	"with-cloud-manager/app/models"
 )
 
-func releaseAdmissionIDs(data []byte, base *url.URL, policy operationReleasePolicy,
+type releaseCapacityReceipt struct {
+	id, assetID string
+}
+
+func (m operationAdmissionManifest) hasExplicitTargets() bool {
+	for _, request := range m.Requests {
+		for _, expected := range request.Expected {
+			if expected.AssetID == "" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func releaseAdmissionReceipts(data []byte, base *url.URL, policy operationReleasePolicy,
 	manifest operationAdmissionManifest,
-) (map[[3]string][]string, bool) {
+) (map[[3]string][]releaseCapacityReceipt, bool) {
 	window := policy.Capacity
 	var report operationAdmissionReport
 	maxP95 := 0
@@ -27,7 +42,7 @@ func releaseAdmissionIDs(data []byte, base *url.URL, policy operationReleasePoli
 		report.QueueLimit != plan.waiting || len(report.Samples) != len(manifest.Requests) {
 		return nil, false
 	}
-	idsByCohort := make(map[[3]string][]string)
+	receipts := make(map[[3]string][]releaseCapacityReceipt)
 	for i, request := range manifest.Requests {
 		sample := &report.Samples[i]
 		at := window.From.Add(time.Duration(i) * time.Second / time.Duration(manifest.Rate))
@@ -47,11 +62,11 @@ func releaseAdmissionIDs(data []byte, base *url.URL, policy operationReleasePoli
 			}
 			expected := request.Expected[j]
 			key := capacityCohortKey(expected.Account, expected.Region, expected.Action)
-			idsByCohort[key] = append(idsByCohort[key], id)
+			receipts[key] = append(receipts[key], releaseCapacityReceipt{id: id, assetID: expected.AssetID})
 		}
 	}
 	saved := report.Cases
 	report.Cases = nil
 	report.summarize(manifest.Cases)
-	return idsByCohort, report.ThresholdMet && slices.Equal(report.Cases, saved)
+	return receipts, report.ThresholdMet && slices.Equal(report.Cases, saved)
 }
