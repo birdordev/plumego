@@ -111,7 +111,18 @@ docker compose -f "$compose" up -d --wait --scale controller=2 --scale worker-sh
 
 四个运行角色只在迁移服务成功退出后启动。基础清单通过 Compose 网络提供 `api:8096`，可在同一网络中接入反向代理并扩容 API。[Compose 依赖启动顺序](https://docs.docker.com/compose/how-tos/startup-order/)
 
-只需在本机访问时，改用回环端口清单和单个 API 副本。该清单绑定 `127.0.0.1`，可用 `CLOUD_MANAGER_API_PORT` 修改主机端口。
+需要在本机访问多个 API 副本时，叠加 API 入口清单。
+
+```sh
+ingress=reference/with-cloud-manager/deploy/container/compose.ingress.yaml
+docker compose -f "$compose" -f "$ingress" up -d --wait --scale api=2
+```
+
+入口使用镜像中的 `cloud-manager ingress`，监听主机回环地址 `127.0.0.1`，端口由 `CLOUD_MANAGER_API_PORT` 指定，默认 8096。它每 5 秒查询 Compose 中 `api` 服务的 DNS 记录，后端地址须通过 `/readyz` 才接收流量。入口自己的 `/healthz` 检查进程存活，Compose 的 `--wait` 通过入口的 `/readyz` 等待首次可导流。没有就绪副本时，API 请求收到 503。停机时入口先停止接收请求，再最多等待 10 秒排空。
+
+该清单用于 Bearer API、`/openapi.json` 和健康探针。客户端可通过同一入口续读操作事件流。转发时会移除浏览器 Cookie 和客户端提交的代理身份头。上游默认是 Compose 私有网络上的 `http://api:8096`。如需加密上游，在入口服务环境中设置 `CLOUD_MANAGER_INGRESS_UPSTREAM=https://api:8096`，让 API 证书包含 DNS 名 `api`，并在使用私有 CA 时挂载 PEM 文件及设置 `CLOUD_MANAGER_INGRESS_UPSTREAM_CA`。跨主机访问时，在回环入口前配置受信任的 HTTPS 反向代理。浏览器控制台及 OIDC 登录沿用[控制台身份和入口配置](#浏览器控制台)里的 mTLS 链路。
+
+访问单个 API 副本时，也可以使用直接绑定主机回环端口的清单。两个覆盖清单各自占用同一个主机端口。
 
 ```sh
 loopback=reference/with-cloud-manager/deploy/container/compose.loopback.yaml
