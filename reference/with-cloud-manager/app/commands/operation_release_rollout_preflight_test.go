@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
@@ -118,18 +119,35 @@ func TestReleaseRolloutPreflightRequiresPostThawReport(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		fromThaw time.Duration
-		want     bool
+		issue    string
 	}{
-		{"before thaw", -time.Second, false},
-		{"at thaw", 0, false},
-		{"after thaw", time.Second, true},
+		{"before thaw", -time.Second, "cloud_preflight_before_recovery_thaw"},
+		{"at thaw", 0, "cloud_preflight_before_recovery_thaw"},
+		{"after thaw", time.Second, ""},
+		{"missing recovery", time.Second, "cloud_preflight_recovery_binding_unverified"},
+		{"old generation", time.Second, "cloud_preflight_recovery_binding_unverified"},
+		{"same generation on a different restore", time.Second, "cloud_preflight_recovery_binding_unverified"},
+		{"during freeze", time.Second, "cloud_preflight_recovery_binding_unverified"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := rolloutPreflightFixture(t)
 			thawedAt := f.policy.From.Add(time.Minute)
-			f.rollout.Recovery = &operations.RolloutRecovery{Generation: 1, ThawedAt: &thawedAt}
+			current := dbschema.OperationRecoveryState{Generation: 1, ThawedAt: thawedAt}
+			archived := current
+			f.rollout.Recovery = &archived
+			switch tc.name {
+			case "missing recovery":
+				f.rollout.Recovery = nil
+			case "old generation":
+				archived = dbschema.OperationRecoveryState{}
+			case "same generation on a different restore":
+				archived.ThawedAt = thawedAt.Add(-time.Second)
+			case "during freeze":
+				archived = dbschema.OperationRecoveryState{Generation: 1, Frozen: true}
+			}
 			c := f.policy.Cases[0]
 			addRolloutPreflightArchive(t, &f, "inventory", 3, releasePreflightScope{c.Provider, c.Account, c.Region, provider.Instance}, thawedAt.Add(tc.fromThaw))
+			f.rollout.Recovery = &current
 			binding := operations.OperationRolloutBinding{Destination: f.rollout.Accounts[0].Version()}
 			server := serveReleaseFixture(t, f, func(_ *http.Request, data any) (int, any) {
 				if op, ok := data.(operations.Operation); ok && op.Status == "succeeded" {
@@ -139,11 +157,12 @@ func TestReleaseRolloutPreflightRequiresPostThawReport(t *testing.T) {
 				return http.StatusOK, withRolloutDispatch(data)
 			})
 			report, err := f.run(t, server, nil, nil)
-			if (err == nil) != tc.want || report.Passed != tc.want || len(report.CloudPreflight) != 1 {
+			want := tc.issue == ""
+			if (err == nil) != want || report.Passed != want || len(report.CloudPreflight) != 1 {
 				t.Fatalf("unexpected post-thaw report: %+v, error = %v", report, err)
 			}
 			batch := report.CloudPreflight[0]
-			if batch.Passed != tc.want || (!tc.want && batch.Issue != "cloud_preflight_before_recovery_thaw") ||
+			if batch.Passed != want || batch.Issue != tc.issue ||
 				batch.BindingsVerified == nil || !*batch.BindingsVerified {
 				t.Fatalf("unexpected preflight verification: %+v", batch)
 			}
@@ -157,7 +176,7 @@ func rolloutPreflightFixture(t *testing.T) releaseGateFixture {
 	f.policy.RequireAPIRevision, f.policy.RequireRolloutCoverage, f.policy.RequireRolloutPreflightCoverage = true, true, true
 	c := f.policy.Cases[0]
 	f.rollout = &operations.ProjectRolloutSnapshot{AsOf: f.policy.Until, Tenant: f.policy.Tenant, Project: f.policy.Project,
-		Recovery: &operations.RolloutRecovery{},
+		Recovery: &dbschema.OperationRecoveryState{},
 		Accounts: []operations.AccountRollout{{Account: c.Account, Provider: c.Provider, CredentialRevision: 7,
 			RolloutPolicy: operations.RolloutPolicy{Revision: 2, Rules: []operations.RolloutRule{{Region: c.Region, Action: c.Action}}}}}}
 	f.headers = func(_ *http.Request, header http.Header) { header.Set(models.BuildRevisionHeader, f.policy.Revision) }
@@ -175,7 +194,8 @@ func addRolloutPreflightArchive(t *testing.T, f *releaseGateFixture, name string
 			Pages: 1, Objects: 1, MinimumObjects: minimum, Completed: true, Passed: true}}}
 	if version == 3 {
 		manifest.Tenant, manifest.Project, manifest.Cases[0].Account = f.policy.Tenant, f.policy.Project, scope.account
-		report.Binding = &cloudPreflightProjectBinding{Tenant: manifest.Tenant, Project: manifest.Project, Revisions: map[string]int64{scope.account: 7}}
+		report.Binding = &cloudPreflightProjectBinding{Tenant: manifest.Tenant, Project: manifest.Project,
+			Revisions: map[string]int64{scope.account: 7}, Recovery: f.rollout.Recovery}
 	}
 	input := marshalReleasePreflightFixture(t, manifest)
 	report.ManifestSHA256 = releaseSHA256(input)

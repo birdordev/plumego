@@ -104,14 +104,16 @@ func runCloudPreflight(parent context.Context, getenv func(string) string, input
 	defer cancel()
 	report := cloudPreflightReport{Version: 1, ManifestSHA256: releaseSHA256(payload), BuildRevision: models.CurrentBuildRevision(),
 		StartedAt: time.Now().UTC(), Cases: make([]cloudPreflightResult, 0, len(manifest.Cases)), Passed: true}
-	var before map[string]identity.CloudAccountBinding
+	var before identity.CloudAccountBindingSnapshot
 	var accounts []string
 	if project != nil {
 		accounts = manifest.accounts()
 		before, err = project.read(ctx, accounts)
-		if err != nil || !manifest.matchesAccountBindings(before) {
+		if err != nil || !manifest.matchesAccountBindings(before.Accounts) {
 			report.BindingIssue = "account_binding_unverified"
 			report.Passed = false
+		} else {
+			report.StartedAt = before.AsOf
 		}
 	}
 	if report.Passed {
@@ -124,14 +126,22 @@ func runCloudPreflight(parent context.Context, getenv func(string) string, input
 	}
 	if project != nil && report.Passed {
 		after, err := project.read(ctx, accounts)
-		if err == nil && maps.Equal(before, after) {
-			report.Binding = makeCloudPreflightProjectBinding(project.scope, before)
-		} else {
-			report.BindingIssue = "account_binding_changed"
-			report.Passed = false
+		if err == nil {
+			report.FinishedAt = after.AsOf
 		}
+		switch {
+		case err != nil || !maps.Equal(before.Accounts, after.Accounts):
+			report.BindingIssue = "account_binding_changed"
+		case !before.Recovery.Equal(after.Recovery) || after.AsOf.Before(before.AsOf):
+			report.BindingIssue = "recovery_binding_changed"
+		default:
+			report.Binding = makeCloudPreflightProjectBinding(project.scope, before)
+		}
+		report.Passed = report.BindingIssue == ""
 	}
-	report.FinishedAt = time.Now().UTC()
+	if report.FinishedAt.IsZero() {
+		report.FinishedAt = time.Now().UTC()
+	}
 	if err := json.NewEncoder(output).Encode(report); err != nil {
 		return err
 	}

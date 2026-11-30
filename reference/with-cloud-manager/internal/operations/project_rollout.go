@@ -9,6 +9,7 @@ import (
 
 	dbutil "github.com/birdordev/plumego/store/db"
 
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/pgstandby"
 	"with-cloud-manager/internal/provider"
@@ -20,30 +21,11 @@ const maxProjectRolloutRules = 4096
 var ErrRolloutSnapshotTooLarge = errors.New("project rollout snapshot is too large")
 
 type ProjectRolloutSnapshot struct {
-	AsOf     time.Time        `json:"as_of"`
-	Tenant   string           `json:"tenant"`
-	Project  string           `json:"project"`
-	Accounts []AccountRollout `json:"accounts"`
-	Recovery *RolloutRecovery `json:"recovery"`
-}
-
-type RolloutRecovery struct {
-	Generation int64      `json:"generation,string"`
-	Frozen     bool       `json:"frozen"`
-	ThawedAt   *time.Time `json:"thawed_at,omitempty"`
-}
-
-func (r RolloutRecovery) valid(asOf time.Time) bool {
-	switch {
-	case r.Generation < 0:
-		return false
-	case r.Generation == 0:
-		return !r.Frozen && r.ThawedAt == nil
-	case r.Frozen:
-		return r.ThawedAt == nil
-	default:
-		return r.ThawedAt != nil && !r.ThawedAt.IsZero() && !r.ThawedAt.After(asOf)
-	}
+	AsOf     time.Time                        `json:"as_of"`
+	Tenant   string                           `json:"tenant"`
+	Project  string                           `json:"project"`
+	Accounts []AccountRollout                 `json:"accounts"`
+	Recovery *dbschema.OperationRecoveryState `json:"recovery"`
 }
 
 type AccountRollout struct {
@@ -60,7 +42,7 @@ func (a AccountRollout) Version() RolloutVersion {
 
 func (r ProjectRolloutSnapshot) Validate() error {
 	if r.AsOf.IsZero() || r.Accounts == nil || !operationKey.MatchString(r.Tenant) || !operationKey.MatchString(r.Project) ||
-		r.Recovery == nil || !r.Recovery.valid(r.AsOf) {
+		r.Recovery == nil || !r.Recovery.ValidAt(r.AsOf) {
 		return ErrInvalidQuery
 	}
 	if len(r.Accounts) > maxProjectRolloutAccounts {
@@ -95,13 +77,11 @@ func (s Store) ProjectRollout(ctx context.Context, token string, scope identity.
 		if err != nil {
 			return err
 		}
-		result = ProjectRolloutSnapshot{Tenant: actor.Tenant, Project: actor.Project, Accounts: []AccountRollout{}, Recovery: &RolloutRecovery{}}
-		if err := tx.QueryRowContext(ctx, `SELECT transaction_timestamp(),f.generation,f.frozen,thaw.recorded_at
-			FROM cmp_operation_recovery_fence AS f
-			LEFT JOIN cmp_operation_recovery_fence_events AS thaw ON thaw.generation=f.generation AND thaw.action='thaw'
-			WHERE f.singleton`).Scan(&result.AsOf, &result.Recovery.Generation, &result.Recovery.Frozen, &result.Recovery.ThawedAt); err != nil {
+		recovery, at, err := dbschema.ReadOperationRecovery(ctx, tx)
+		if err != nil {
 			return err
 		}
+		result = ProjectRolloutSnapshot{Tenant: actor.Tenant, Project: actor.Project, Accounts: []AccountRollout{}, Recovery: &recovery, AsOf: at}
 		return readProjectRollout(ctx, tx, &result)
 	})
 	if err != nil {

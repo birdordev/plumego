@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/operations"
 )
 
@@ -29,7 +30,7 @@ func TestOperationReleaseChecksLiveCloudPreflightBindings(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			f := newCloudPreflightReleaseGateFixture(t, nil)
 			rollout := operations.ProjectRolloutSnapshot{Tenant: f.policy.Tenant, Project: f.policy.Project, AsOf: f.policy.Until,
-				Recovery: &operations.RolloutRecovery{}}
+				Recovery: &dbschema.OperationRecoveryState{}}
 			for i := range f.cloudPreflight {
 				accounts := bindPreflightReleaseFixture(t, &f, i, scenario.name)
 				rollout.Accounts = append(rollout.Accounts, accounts...)

@@ -869,7 +869,7 @@ cloud-manager preflight-cloud < approved-cloud-scopes.json > cloud-preflight.jso
 cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cloud-preflight.json
 ```
 
-命令使用 `CLOUD_MANAGER_DATABASE_URL` 或 `CLOUD_MANAGER_DATABASE_URL_FILE` 连接当前 PostgreSQL 主库，并用 `CLOUD_MANAGER_API_TOKEN` 验证项目查看权限。数据库账号可只授予读取权限。项目自有及获共享读取授权的账号均可用，账号需处于 `read_only` 或 `write_enabled`。在访问厂商前，命令在同一个只读数据库快照内核对所有账号的授权、云厂商、远端身份和凭据引用。连接到热备或任一匹配失败均报告 `account_binding_unverified`，发出零次厂商请求。读取完成后重新取主库快照，期间轮换、停用或失去授权会报告 `account_binding_changed`。成功报告的 `binding` 只包含租户、项目、云管账号 ID 及凭据代次。
+命令使用 `CLOUD_MANAGER_DATABASE_URL` 或 `CLOUD_MANAGER_DATABASE_URL_FILE` 连接当前 PostgreSQL 主库，并用 `CLOUD_MANAGER_API_TOKEN` 验证项目查看权限。数据库账号可只授予读取权限。项目自有及获共享读取授权的账号均可用，账号需处于 `read_only` 或 `write_enabled`。在访问厂商前，命令在同一个只读数据库快照内核对所有账号的授权、云厂商、远端身份、凭据引用和恢复状态。连接到热备或任一匹配失败均报告 `account_binding_unverified`，发出零次厂商请求。读取完成后重新取主库快照，期间轮换、停用或失去授权会报告 `account_binding_changed`，跨越冻结或解冻会报告 `recovery_binding_changed`。成功报告使用两次数据库快照的时间，`binding` 保存租户、项目、云管账号 ID、凭据代次和恢复状态。冻结状态持续不变时，仍可执行只读预检以收集恢复证据。
 
 将版本 3 清单和报告登记到签名归档后，`verify-release` 还会核对批准项目，并使用该项目的放量快照确认各账号仍有写权限且凭据代次与预检一致。多批预检和放量覆盖核验共用一份快照。启写、停用、撤销共享写权限或凭据轮换后，先确认账号具备当前发布所需权限，再重跑预检并签发新证据。报告使用 `account_bindings_verified` 表示在线核对结果。
 
@@ -879,7 +879,7 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 
 旧版清单的归档仍可一并核验。放量覆盖只计入已通过账号绑定复核的版本 3 清单。缺项时，`rollout_coverage.issues` 返回 `rollout_preflight_scope_unverified`，并给出对应账号、地域、动作、资源类型及适用的复制方向。当前版本的成功操作缺少可识别的资源类型时，返回 `rollout_preflight_kind_unverified`。
 
-在恢复解冻后，重新采集用于严格放量覆盖的版本 3 预检。预检报告的开始时间须严格晚于快照中的解冻时间，旧报告会返回 `cloud_preflight_before_recovery_thaw`。
+严格放量覆盖要求版本 3 报告绑定当前未冻结的恢复代次和解冻记录。缺少绑定、代次不同或同代次的解冻记录不同均返回 `cloud_preflight_recovery_binding_unverified`。解冻后，报告的数据库开始时间须严格晚于解冻时间，时间未达要求会返回 `cloud_preflight_before_recovery_thaw`。早期版本 3 报告可以作为历史归档在独立核验中使用。
 
 #### 已纳管范围采样
 

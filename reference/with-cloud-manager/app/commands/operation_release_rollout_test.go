@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
@@ -23,7 +24,7 @@ func TestReleaseRolloutCoverageUsesVerifiedCopySource(t *testing.T) {
 			c := &f.policy.Cases[0]
 			c.SourceAccount, c.SourceRegion = "shared-source", "ap-shanghai"
 			f.rollout = &operations.ProjectRolloutSnapshot{AsOf: f.policy.Until, Tenant: f.policy.Tenant, Project: f.policy.Project,
-				Recovery: &operations.RolloutRecovery{},
+				Recovery: &dbschema.OperationRecoveryState{},
 				Accounts: []operations.AccountRollout{
 					{Account: c.Account, Provider: c.Provider, CredentialRevision: 4, RolloutPolicy: operations.RolloutPolicy{Revision: 2,
 						Rules: []operations.RolloutRule{{Region: c.Region, Action: c.Action, CopyDirection: "destination",
@@ -59,7 +60,7 @@ func TestReleaseRolloutCoverageUsesVerifiedCopySource(t *testing.T) {
 				f.rollout.Recovery = nil
 			case "pre-thaw-copy":
 				thawedAt := f.policy.From.Add(2 * time.Minute)
-				f.rollout.Recovery = &operations.RolloutRecovery{Generation: 1, ThawedAt: &thawedAt}
+				f.rollout.Recovery = &dbschema.OperationRecoveryState{Generation: 1, ThawedAt: thawedAt}
 			}
 			server := serveReleaseFixture(t, f, func(_ *http.Request, data any) (int, any) {
 				if op, ok := data.(operations.Operation); ok && op.Status == "succeeded" {
@@ -139,7 +140,7 @@ func TestReleaseRolloutRequiresCurrentPolicyAndCredentials(t *testing.T) {
 					}
 					c := f.policy.Cases[0]
 					f.rollout = &operations.ProjectRolloutSnapshot{AsOf: f.policy.Until, Tenant: f.policy.Tenant, Project: f.policy.Project,
-						Recovery: &operations.RolloutRecovery{},
+						Recovery: &dbschema.OperationRecoveryState{},
 						Accounts: []operations.AccountRollout{{Account: c.Account, Provider: vendor, CredentialRevision: scenario.currentCredential,
 							RolloutPolicy: operations.RolloutPolicy{Revision: scenario.currentPolicy,
 								Rules: []operations.RolloutRule{{Region: c.Region, Action: c.Action}}}}}}

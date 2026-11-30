@@ -144,7 +144,7 @@ func TestAcceptanceReleaseRolloutRejectsLaggingStandby(t *testing.T) {
 	pitrCommand(t, "pg_ctl", "-D", standby.data, "-w", "-t", "20", "promote")
 	verify(t, replicaAPI, "rollout_revision_unverified")
 	bindings, err := identity.NewAccountAdmin(replica).ReadCloudAccountBindings(ctx, pitrServiceToken, scope, []string{cloud.provider})
-	if err != nil || bindings[cloud.provider].Revision != 2 {
+	if err != nil || bindings.Accounts[cloud.provider].Revision != 2 {
 		t.Fatalf("promoted primary did not supply the current credential revision: %v", err)
 	}
 }

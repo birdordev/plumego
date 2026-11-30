@@ -114,8 +114,13 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 		if !verified {
 			result.Issue = "cloud_preflight_account_bindings_unverified"
 		} else if covered != nil {
-			if thawedAt := snapshot.Recovery.ThawedAt; thawedAt != nil && !report.StartedAt.After(*thawedAt) {
+			if thawedAt := snapshot.Recovery.ThawedAt; !thawedAt.IsZero() && !report.StartedAt.After(thawedAt) {
 				result.Issue = "cloud_preflight_before_recovery_thaw"
+				result.Passed = false
+				return result
+			}
+			if binding := report.Binding.Recovery; binding == nil || binding.Frozen || !binding.Equal(*snapshot.Recovery) {
+				result.Issue = "cloud_preflight_recovery_binding_unverified"
 				result.Passed = false
 				return result
 			}

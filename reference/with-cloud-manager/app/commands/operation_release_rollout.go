@@ -10,19 +10,20 @@ import (
 
 	"with-cloud-manager/app/clients/projecthttp"
 	operationhttp "with-cloud-manager/app/handlers/operations"
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
 
 type releaseRolloutCoverage struct {
-	AsOf                *time.Time                  `json:"as_of,omitempty"`
-	Accounts            int                         `json:"accounts"`
-	EnabledRules        int                         `json:"enabled_rules"`
-	AccountRevisions    map[string]string           `json:"account_revisions,omitempty"`
-	CredentialRevisions map[string]string           `json:"credential_revisions,omitempty"`
-	Recovery            *operations.RolloutRecovery `json:"recovery,omitempty"`
-	Issues              []releaseRolloutIssue       `json:"issues"`
-	Passed              bool                        `json:"passed"`
+	AsOf                *time.Time                       `json:"as_of,omitempty"`
+	Accounts            int                              `json:"accounts"`
+	EnabledRules        int                              `json:"enabled_rules"`
+	AccountRevisions    map[string]string                `json:"account_revisions,omitempty"`
+	CredentialRevisions map[string]string                `json:"credential_revisions,omitempty"`
+	Recovery            *dbschema.OperationRecoveryState `json:"recovery,omitempty"`
+	Issues              []releaseRolloutIssue            `json:"issues"`
+	Passed              bool                             `json:"passed"`
 }
 
 type releaseRolloutIssue struct {
@@ -131,13 +132,13 @@ func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, cases []o
 	return result
 }
 
-func releaseRolloutProofs(cases []operationReleaseCase, verified map[string]releaseVerifiedOperation, thawedAt *time.Time) (
+func releaseRolloutProofs(cases []operationReleaseCase, verified map[string]releaseVerifiedOperation, thawedAt time.Time) (
 	map[[4]string][]releaseRolloutProof, map[releaseCopyPair][]operations.OperationRolloutBinding) {
 	proofs := make(map[[4]string][]releaseRolloutProof)
 	copies := make(map[releaseCopyPair][]operations.OperationRolloutBinding)
 	for _, c := range cases {
 		op, ok := verified[c.Name]
-		if !ok || c.ExpectedStatus != "succeeded" || (thawedAt != nil && !op.dispatchEvent.RecordedAt.After(*thawedAt)) {
+		if !ok || c.ExpectedStatus != "succeeded" || (!thawedAt.IsZero() && !op.dispatchEvent.RecordedAt.After(thawedAt)) {
 			continue
 		}
 		var binding operations.OperationRolloutBinding

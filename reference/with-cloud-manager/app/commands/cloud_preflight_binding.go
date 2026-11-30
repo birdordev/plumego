@@ -8,24 +8,26 @@ import (
 	"slices"
 	"time"
 
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
 )
 
 type cloudPreflightBindingSource struct {
 	scope identity.Scope
-	read  func(context.Context, []string) (map[string]identity.CloudAccountBinding, error)
+	read  func(context.Context, []string) (identity.CloudAccountBindingSnapshot, error)
 }
 
 type cloudPreflightProjectBinding struct {
-	Tenant    string           `json:"tenant"`
-	Project   string           `json:"project"`
-	Revisions map[string]int64 `json:"account_revisions"`
+	Tenant    string                           `json:"tenant"`
+	Project   string                           `json:"project"`
+	Revisions map[string]int64                 `json:"account_revisions"`
+	Recovery  *dbschema.OperationRecoveryState `json:"recovery,omitempty"`
 }
 
 // RunProjectCloudPreflight 将厂商读取绑定到项目可见的云账号及当前代次。
 func RunProjectCloudPreflight(ctx context.Context, admin identity.AccountAdmin, scope identity.Scope, token string,
 	getenv func(string) string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
-	source := cloudPreflightBindingSource{scope: scope, read: func(ctx context.Context, accounts []string) (map[string]identity.CloudAccountBinding, error) {
+	source := cloudPreflightBindingSource{scope: scope, read: func(ctx context.Context, accounts []string) (identity.CloudAccountBindingSnapshot, error) {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		return admin.ReadCloudAccountBindings(ctx, token, scope, accounts)
@@ -52,9 +54,10 @@ func (m cloudPreflightManifest) matchesAccountBindings(bindings map[string]ident
 	return true
 }
 
-func makeCloudPreflightProjectBinding(scope identity.Scope, accounts map[string]identity.CloudAccountBinding) *cloudPreflightProjectBinding {
-	binding := &cloudPreflightProjectBinding{Tenant: scope.Tenant, Project: scope.Project, Revisions: make(map[string]int64, len(accounts))}
-	for id, account := range accounts {
+func makeCloudPreflightProjectBinding(scope identity.Scope, snapshot identity.CloudAccountBindingSnapshot) *cloudPreflightProjectBinding {
+	binding := &cloudPreflightProjectBinding{Tenant: scope.Tenant, Project: scope.Project, Recovery: &snapshot.Recovery,
+		Revisions: make(map[string]int64, len(snapshot.Accounts))}
+	for id, account := range snapshot.Accounts {
 		binding.Revisions[id] = account.Revision
 	}
 	return binding
