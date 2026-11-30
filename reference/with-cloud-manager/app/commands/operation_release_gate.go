@@ -25,22 +25,23 @@ const (
 )
 
 type operationReleaseReport struct {
-	From                   time.Time                `json:"from"`
-	Until                  time.Time                `json:"until"`
-	Revision               string                   `json:"revision"`
-	Environment            string                   `json:"environment"`
-	Tenant                 string                   `json:"tenant"`
-	Project                string                   `json:"project"`
-	PolicySHA256           string                   `json:"policy_sha256"`
-	EvidenceSHA256         string                   `json:"evidence_sha256"`
-	Cases                  []operationReleaseResult `json:"cases"`
-	Capacity               *releaseCapacityResult   `json:"capacity,omitempty"`
-	Recovery               []releaseRecoveryResult  `json:"recovery,omitempty"`
-	RolloutCoverage        *releaseRolloutCoverage  `json:"rollout_coverage,omitempty"`
-	APIRevisionVerified    *bool                    `json:"api_revision_verified,omitempty"`
-	WorkerRevisionRequired bool                     `json:"worker_revision_required,omitempty"`
-	Version                int                      `json:"version"`
-	Passed                 bool                     `json:"passed"`
+	From                   time.Time                     `json:"from"`
+	Until                  time.Time                     `json:"until"`
+	Revision               string                        `json:"revision"`
+	Environment            string                        `json:"environment"`
+	Tenant                 string                        `json:"tenant"`
+	Project                string                        `json:"project"`
+	PolicySHA256           string                        `json:"policy_sha256"`
+	EvidenceSHA256         string                        `json:"evidence_sha256"`
+	Cases                  []operationReleaseResult      `json:"cases"`
+	Capacity               *releaseCapacityResult        `json:"capacity,omitempty"`
+	CloudPreflight         []releaseCloudPreflightResult `json:"cloud_preflight,omitempty"`
+	Recovery               []releaseRecoveryResult       `json:"recovery,omitempty"`
+	RolloutCoverage        *releaseRolloutCoverage       `json:"rollout_coverage,omitempty"`
+	APIRevisionVerified    *bool                         `json:"api_revision_verified,omitempty"`
+	WorkerRevisionRequired bool                          `json:"worker_revision_required,omitempty"`
+	Version                int                           `json:"version"`
+	Passed                 bool                          `json:"passed"`
 }
 
 type operationReleaseResult struct {
@@ -117,6 +118,15 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 	if bundle.Capacity != nil {
 		report.Capacity = verifyReleaseCapacity(ctx, archive, base, project, policy, *bundle.Capacity, records, token, transport)
 		report.Passed = report.Capacity.Passed
+	}
+	preflightArchives := make(map[string]releaseCloudPreflightArchive, len(bundle.CloudPreflight))
+	for _, entry := range bundle.CloudPreflight {
+		preflightArchives[entry.Name] = entry
+	}
+	for _, approved := range policy.CloudPreflight {
+		result := verifyReleaseCloudPreflight(archive, policy, approved, preflightArchives[approved.Name])
+		report.CloudPreflight = append(report.CloudPreflight, result)
+		report.Passed = report.Passed && result.Passed
 	}
 	providerScopes := make(map[[4]string]bool)
 	verifiedRollout := make(map[[4]string][]operations.RolloutVersion)

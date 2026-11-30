@@ -790,6 +790,37 @@ cloud-manager preflight-cloud < approved-cloud-scopes.json > cloud-preflight.jso
 
 报告保留清单摘要、可识别的构建版本、时间窗、每项调用次数、页数和唯一对象数。使用用例名称和清单摘要对应批准范围，报告省略凭据引用、远端账号 ID 和私有配置路径。身份错配、权限拒绝、限流、游标停滞、超出预算或唯一对象数低于门槛都会以非零状态退出。清单和报告须按批准作用域归档。预检完成后再按既有 `verify-*`、`scan-*` 和下方采样流程完成账号纳管及落库验收。
 
+##### 纳入签名发布验收
+
+在 `operations verify-release` 的批准策略中启用 `require_api_revision`，并加入 `cloud_preflight`。每批使用唯一名称和批准清单的 SHA-256，最多 64 批。按清单的完整字节计算摘要，包含换行和首尾空白。
+
+```json
+{
+  "require_api_revision": true,
+  "cloud_preflight": [
+    {"name":"priority-cloud-inventory","manifest_sha256":"批准清单完整字节的SHA-256"}
+  ]
+}
+```
+
+在发布窗口内，使用候选提交的干净 Git 构建运行 `preflight-cloud`，将原样清单和原样报告放入归档。清单最大 64 KiB，报告最大 256 KiB。签名前，审阅人应核对使用的是批准环境的实际厂商和只读配置。归档只收录清单和脱敏报告，私有配置文件留在凭据挂载处。
+
+在签名证据的顶层加入 `cloud_preflight`，逐批使用与策略相同的名称，并按完整字节登记两个归档引用。
+
+```json
+{
+  "cloud_preflight": [
+    {
+      "name":"priority-cloud-inventory",
+      "manifest":{"path":"preflight/approved-scopes.json","sha256":"批准清单完整字节的SHA-256"},
+      "report":{"path":"preflight/cloud-preflight.json","sha256":"报告完整字节的SHA-256"}
+    }
+  ]
+}
+```
+
+门禁先核对签名、批次覆盖和清单摘要，再读取归档。报告的构建提交须与批准策略一致，开始及结束须落在发布窗口内，且须按清单顺序覆盖全部用例。每项必须通过身份核验、读到末页，并满足批准的调用预算与最低唯一对象数。失败批次会阻止发布，`cloud_preflight` 输出逐批核实的用例数及问题码。此项可随原有操作、容量和恢复证据一起核验。
+
 #### 已纳管范围采样
 
 按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。

@@ -26,6 +26,7 @@ type releaseGateFixture struct {
 	policy         operationReleasePolicy
 	records        []operationEvidenceRecord
 	recovery       []releaseRecoveryArchive
+	cloudPreflight []releaseCloudPreflightArchive
 	root           string
 	headers        func(*http.Request, http.Header)
 	additionalRead func(*http.Request) any
@@ -377,7 +378,8 @@ func (f releaseGateFixture) run(t *testing.T, server *httptest.Server, editPaylo
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := json.Marshal(signedOperationEvidence{Version: 1, PolicySHA256: releaseSHA256(policy), Cases: f.records, Recovery: f.recovery})
+	payload, err := json.Marshal(signedOperationEvidence{Version: 1, PolicySHA256: releaseSHA256(policy), Cases: f.records,
+		Recovery: f.recovery, CloudPreflight: f.cloudPreflight})
 	if err != nil {
 		t.Fatal(err)
 	}

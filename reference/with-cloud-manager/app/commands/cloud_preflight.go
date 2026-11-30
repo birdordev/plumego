@@ -17,7 +17,10 @@ import (
 	"with-cloud-manager/internal/provider/publiccloud"
 )
 
-const maxPreflightObjects = 100_000
+const (
+	maxCloudPreflightManifest = 64 << 10
+	maxPreflightObjects       = 100_000
+)
 
 var errPreflightBudget = errors.New("cloud preflight request budget exhausted")
 
@@ -71,12 +74,11 @@ type cloudPreflightReport struct {
 
 // RunCloudPreflight 使用现有三云适配器验证批准的只读盘点范围。
 func RunCloudPreflight(parent context.Context, getenv func(string) string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
-	const limit = 64 << 10
 	if input == nil {
 		return errors.New("cloud preflight manifest is required on standard input")
 	}
-	payload, err := io.ReadAll(io.LimitReader(input, limit+1))
-	if err != nil || len(payload) > limit {
+	payload, err := io.ReadAll(io.LimitReader(input, maxCloudPreflightManifest+1))
+	if err != nil || len(payload) > maxCloudPreflightManifest {
 		return errors.New("cannot read bounded cloud preflight manifest")
 	}
 	manifest, err := readCloudPreflightManifest(payload)

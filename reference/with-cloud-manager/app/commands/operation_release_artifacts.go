@@ -75,7 +75,7 @@ func (a releaseArchive) verify(artifact releaseArtifact) bool {
 }
 
 func (a releaseArchive) hashFile(path string) string {
-	f, size := a.openFile(path)
+	f, size := a.openFile(path, maxReleaseArtifact)
 	if f == nil {
 		return ""
 	}
@@ -89,18 +89,22 @@ func (a releaseArchive) hashFile(path string) string {
 }
 
 func (a releaseArchive) readVerified(artifact releaseArtifact) ([]byte, bool) {
-	f, size := a.openFile(artifact.Path)
+	return a.readVerifiedWithin(artifact, maxReleaseArtifact)
+}
+
+func (a releaseArchive) readVerifiedWithin(artifact releaseArtifact, limit int64) ([]byte, bool) {
+	f, size := a.openFile(artifact.Path, limit)
 	if f == nil {
 		return nil, false
 	}
 	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, maxReleaseArtifact+1))
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	return data, err == nil && int64(len(data)) == size && releaseSHA256(data) == artifact.SHA256
 }
 
-func (a releaseArchive) openFile(path string) (*os.File, int64) {
+func (a releaseArchive) openFile(path string, limit int64) (*os.File, int64) {
 	info, err := a.root.Lstat(path)
-	if err != nil || !validReleaseFile(info, maxReleaseArtifact) {
+	if err != nil || !validReleaseFile(info, limit) {
 		return nil, 0
 	}
 	f, err := a.root.Open(path)
@@ -108,7 +112,7 @@ func (a releaseArchive) openFile(path string) (*os.File, int64) {
 		return nil, 0
 	}
 	opened, err := f.Stat()
-	if err != nil || !validReleaseFile(opened, maxReleaseArtifact) || !os.SameFile(info, opened) {
+	if err != nil || !validReleaseFile(opened, limit) || !os.SameFile(info, opened) {
 		_ = f.Close()
 		return nil, 0
 	}
