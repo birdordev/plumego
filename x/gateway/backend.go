@@ -6,6 +6,11 @@ import (
 	"sync/atomic"
 )
 
+const (
+	backendHealthy uint32 = 1 << iota
+	backendActiveProbeFailed
+)
+
 // Backend represents a backend server
 type Backend struct {
 	// URL is the backend URL (e.g., "http://localhost:8080")
@@ -23,7 +28,7 @@ type Backend struct {
 	Metadata map[string]string
 
 	// Health status
-	healthy       atomic.Bool
+	health        atomic.Uint32
 	probeSequence atomic.Uint64
 	probeMu       sync.Mutex
 	appliedProbe  uint64 // Guarded by probeMu.
@@ -57,24 +62,24 @@ func newBackend(urlStr string, parsedURL *url.URL) *Backend {
 	}
 
 	// Mark as healthy by default
-	backend.healthy.Store(true)
+	backend.health.Store(backendHealthy)
 
 	return backend
 }
 
 // IsHealthy returns whether the backend is healthy
 func (b *Backend) IsHealthy() bool {
-	return b.healthy.Load()
+	return b.health.Load() == backendHealthy
 }
 
-// SetHealthy sets the backend health status
+// SetHealthy 显式设置后端状态。设为健康时同时解除主动探测失败造成的阻断。
 func (b *Backend) SetHealthy(healthy bool) {
-	b.healthy.Store(healthy)
-
-	// Reset consecutive failures on recovery
 	if healthy {
 		b.consecutiveFailures.Store(0)
+		b.health.Store(backendHealthy)
+		return
 	}
+	b.health.And(^backendHealthy)
 }
 
 // SetCircuitBreaker sets the circuit breaker for this backend
@@ -103,8 +108,8 @@ func (b *Backend) RecordSuccess() {
 	b.totalSuccesses.Add(1)
 	b.consecutiveFailures.Store(0)
 
-	// Auto-recover after successful request
-	b.SetHealthy(true)
+	// 在途请求成功只能解除被动故障，不能覆盖主动探测结果。
+	b.health.Or(backendHealthy)
 }
 
 // RecordFailure records a failed request

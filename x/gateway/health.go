@@ -158,7 +158,11 @@ func (h *HealthChecker) updateHealth(ctx context.Context, backend *Backend, sequ
 	wasHealthy := backend.IsHealthy()
 
 	backend.appliedProbe = sequence
-	backend.SetHealthy(healthy)
+	if healthy {
+		backend.SetHealthy(true)
+	} else {
+		backend.health.Or(backendActiveProbeFailed)
+	}
 	backend.probeMu.Unlock()
 	h.mu.Unlock()
 

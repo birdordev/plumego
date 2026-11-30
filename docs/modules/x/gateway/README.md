@@ -56,6 +56,8 @@ application to evaluate. A bodyless write uses a fresh upstream connection if
 it carries either key or is rewritten to a safe method. This prevents an
 implicit replay on a reused connection.
 
+主动健康检查失败后，网关停止选择该后端。先前发出的请求仍可完成并计入统计，其结果不会解除主动探测造成的阻断。后续主动探测成功或显式调用 `SetHealthy(true)` 后，后端可重新接收流量。
+
 ## Current test coverage
 
 - `newBackendCircuitBreaker`: nil-config defaults (closed state), explicit config, Trip/Reset lifecycle
