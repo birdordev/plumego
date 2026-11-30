@@ -13,6 +13,7 @@ import (
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/delivery"
+	"with-cloud-manager/internal/pgstandby"
 )
 
 func RunEventCommand(ctx context.Context, db *sql.DB, args []string, profile string, in io.Reader, out io.Writer) error {
@@ -121,6 +122,9 @@ func reconcileEventReceipts(ctx context.Context, store delivery.Store, dest deli
 }
 
 func safeDeliveryError(err error) error {
+	if errors.Is(err, pgstandby.ErrPrimaryRequired) {
+		return pgstandby.ErrPrimaryRequired
+	}
 	if err == nil || errors.Is(err, delivery.ErrBinding) || errors.Is(err, delivery.ErrNotFailed) ||
 		errors.Is(err, delivery.ErrReceiptManifest) || errors.Is(err, delivery.ErrReconcileWindowTooLarge) ||
 		errors.Is(err, delivery.ErrTicketBackfillLimit) || errors.Is(err, delivery.ErrTerminalBackfillInput) || errors.Is(err, ErrEventReconciliationIncomplete) {

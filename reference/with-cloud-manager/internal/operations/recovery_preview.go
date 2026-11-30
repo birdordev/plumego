@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	dbutil "github.com/birdordev/plumego/store/db"
+	"with-cloud-manager/internal/pgstandby"
 )
 
 const MaxRecoveryPreviewPageSize = 1000
@@ -47,7 +47,7 @@ func (s Store) PreviewRecoveryDispatch(ctx context.Context, proof RecoveryProof,
 		return RecoveryPreview{}, err
 	}
 	report := RecoveryPreview{CoverageFrom: proof.CoverageFrom.UTC(), Evidence: proof.Evidence, ProofSHA256: hex.EncodeToString(digest[:])}
-	err = dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err = pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) error {
 		fence, err := readRecoveryFence(ctx, tx)
 		if err != nil {
 			return err

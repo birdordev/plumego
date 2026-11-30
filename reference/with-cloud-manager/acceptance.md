@@ -638,7 +638,7 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 jq -r '.expected_effects | sort_by(.operation_id)[] | [.operation_id, .status] | @tsv' expected.json | shasum -a 256
 ```
 
-恢复操作结算后，在解除写入冻结前，使用目标环境的接收方归档及批准的独立 `expected_effects` 组成 `receipts.json`。要求包含完整的 `coverage` 窗口，从恢复点或更早开始，覆盖至云端对账完成。对恢复后的数据库执行只读回执对账，归档报告，归档时保留旧主隔离、接管、实际云端读回和解冻的原始记录。
+恢复操作结算后，在解除写入冻结前，使用目标环境的接收方归档及批准的独立 `expected_effects` 组成 `receipts.json`。要求包含完整的 `coverage` 窗口，从恢复点或更早开始，覆盖至云端对账完成。对已提升为主库的恢复节点执行只读回执对账，归档报告，归档时保留旧主隔离、接管、实际云端读回和解冻的原始记录。`operation-recovery status`、`operation-recovery preview` 和 `event-reconcile` 均拒绝在热备节点生成报告。
 
 ```sh
 cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json

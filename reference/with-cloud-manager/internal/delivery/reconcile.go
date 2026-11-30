@@ -12,8 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	dbutil "github.com/birdordev/plumego/store/db"
-
+	"with-cloud-manager/internal/pgstandby"
 	"with-cloud-manager/migrations"
 )
 
@@ -127,7 +126,7 @@ func (s Store) ReconcileTerminalReceipts(ctx context.Context, dest Destination, 
 	}
 	result := Reconciliation{Sink: dest.id, Tenant: dest.tenant, Project: dest.project, Clean: true,
 		Counts: make(map[string]int), Items: make([]ReconciliationItem, 0, len(manifest.Receipts))}
-	err = dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err = pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) error {
 		if err := checkDestinationBinding(ctx, tx, dest); err != nil {
 			return err
 		}

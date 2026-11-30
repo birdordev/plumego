@@ -9,6 +9,8 @@ import (
 	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
+
+	"with-cloud-manager/internal/pgstandby"
 )
 
 const RecoveryFenceMigration = "0211_operation_recovery_fence"
@@ -28,7 +30,16 @@ type RecoveryFence struct {
 }
 
 func (s Store) RecoveryFenceStatus(ctx context.Context) (RecoveryFence, error) {
-	return readRecoveryFence(ctx, s.db)
+	var state RecoveryFence
+	err := pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) error {
+		var err error
+		state, err = readRecoveryFence(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return RecoveryFence{}, err
+	}
+	return state, nil
 }
 
 func (s Store) FreezeRecoveryDispatch(ctx context.Context, evidence string) (RecoveryFence, error) {

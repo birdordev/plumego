@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/pgstandby"
 )
 
 const RecoveryReviewerKeyFile = "CLOUD_MANAGER_RECOVERY_REVIEWER_KEY_FILE"
@@ -77,6 +78,8 @@ func RunOperationRecovery(ctx context.Context, store operations.Store, args []st
 
 func operationRecoveryError(err error) error {
 	switch {
+	case errors.Is(err, pgstandby.ErrPrimaryRequired):
+		return pgstandby.ErrPrimaryRequired
 	case errors.Is(err, operations.ErrInvalid):
 		return errRecoveryProof
 	case errors.Is(err, operations.ErrConflict):
