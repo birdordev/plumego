@@ -212,6 +212,17 @@ go -C reference/with-cloud-manager test -race ./internal/controller \
 
 领取阶段注入主库切换时的只读错误，提交观测结果时注入序列化冲突。解除故障后核对原代次的结果只提交一次，计划与账号租约均释放，采集只执行一次。
 
+### 操作 Worker 数据库恢复验收
+
+将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。
+
+```sh
+go -C reference/with-cloud-manager test -race ./app/integration/cloud \
+  -run '^TestAcceptancePriorityCloudWorkerDatabaseRecovery$' -count=1
+```
+
+分别用腾讯云、阿里云和华为云的实例启动协议夹具验证领取只读错误、回执事务序列化冲突、已提交回执的响应丢失和队列确认冲突。核对每个厂商只接收一次启动请求，账本保留原回执，派发、观测和成功事件各一条。
+
 ### CMDB 消费端本地验收
 
 在云管模块运行 `go test ./app/integration/api -run '^TestAcceptanceCMDBConsumer$' -count=1 -v`，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。测试通过 HTTPS 来源、镜像库和消费库核对多页变更、后续页内容被改写但条数相同时拒绝应用、检查点事务失败、双副本竞争及断档恢复。

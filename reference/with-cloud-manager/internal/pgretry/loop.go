@@ -46,6 +46,11 @@ func Run(ctx context.Context, component string, step func(context.Context) (bool
 func Settle(parent context.Context, commit func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), QueryTimeout)
 	defer cancel()
+	return Retry(ctx, commit)
+}
+
+// Retry 在调用方的期限内重试可重复提交的数据库操作。
+func Retry(ctx context.Context, commit func(context.Context) error) error {
 	for attempt := 1; ; attempt++ {
 		err := commit(ctx)
 		if !Retryable(err) || !wait(ctx, retryDelay(attempt, 100*time.Millisecond, 500*time.Millisecond)) {

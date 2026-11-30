@@ -375,7 +375,7 @@ func (s Store) recordLaunchReceipt(ctx context.Context, task mq.Task, kind provi
 	if kind == provider.DNSZone && !provider.ValidDNSRecordID(receipt.ResourceID) {
 		receipt.ResourceID = ""
 	}
-	return s.withLease(ctx, task, func(tx *sql.Tx) error {
+	return s.recordWorkerResult(ctx, task, workerResult{status: to, reason: reason, requestID: receipt.RequestID}, func(ctx context.Context, tx *sql.Tx) error {
 		if requestIDPattern.MatchString(receipt.ResourceID) {
 			var id string
 			query := `UPDATE cmp_instance_launches SET provider_instance_id=$2

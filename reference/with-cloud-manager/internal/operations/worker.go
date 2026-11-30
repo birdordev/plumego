@@ -14,6 +14,7 @@ import (
 
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -62,28 +63,12 @@ type work struct {
 	backendAttachBinding                 string
 }
 
-const accountingTimeout = 5 * time.Second
+const accountingTimeout = pgretry.QueryTimeout
 
 func (s Store) RunWorker(ctx context.Context, connect ConnectOperator) error {
-	idle := time.NewTicker(time.Second)
-	defer idle.Stop()
-	for ctx.Err() == nil {
-		worked, err := s.step(ctx, connect)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return err
-		}
-		if !worked {
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-idle.C:
-			}
-		}
-	}
-	return nil
+	return pgretry.Run(ctx, "operation worker", func(ctx context.Context) (bool, error) {
+		return s.step(ctx, connect)
+	})
 }
 
 func (s Store) dbTime(ctx context.Context) (time.Time, error) {
@@ -93,13 +78,16 @@ func (s Store) dbTime(ctx context.Context) (time.Time, error) {
 }
 
 func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) {
-	now, err := s.dbTime(ctx)
+	claim, cancelClaim := context.WithTimeout(ctx, pgretry.QueryTimeout)
+	now, err := s.dbTime(claim)
 	if err != nil {
+		cancelClaim()
 		return false, err
 	}
 	topics := []string{topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
 		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic}
-	tasks, err := s.reserveWorkerTask(ctx, mq.ReserveOptions{Topics: topics, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
+	tasks, err := s.reserveWorkerTask(claim, mq.ReserveOptions{Topics: topics, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
+	cancelClaim()
 	if err != nil || len(tasks) == 0 {
 		return false, err
 	}
@@ -121,7 +109,10 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
 	defer stop()
 	if len(throttles) != 0 {
-		if cooldownErr := s.recordAccountCooldowns(cleanup, task, throttles); cooldownErr != nil {
+		cooldownErr := pgretry.Retry(cleanup, func(ctx context.Context) error {
+			return s.recordAccountCooldowns(ctx, task, throttles)
+		})
+		if cooldownErr != nil {
 			if errors.Is(cooldownErr, mq.ErrLeaseLost) {
 				return true, nil
 			}
@@ -130,8 +121,10 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	}
 	var deferred *operationReadDeferred
 	if errors.As(err, &deferred) {
-		err := s.withLease(cleanup, task, func(tx *sql.Tx) error {
-			return deferOperation(cleanup, tx, task, deferred.retryAt)
+		err := pgretry.Retry(cleanup, func(ctx context.Context) error {
+			return s.withLease(ctx, task, func(tx *sql.Tx) error {
+				return deferOperation(ctx, tx, task, deferred.retryAt)
+			})
 		})
 		if errors.Is(err, mq.ErrLeaseLost) {
 			err = nil
@@ -144,19 +137,24 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 		}
 		retry = true
 	}
-	now, err = s.dbTime(cleanup)
-	if err != nil {
-		return true, err
-	}
-	if retry {
-		err = s.queue.Release(cleanup, task.ID, task.LeaseOwner, mq.ReleaseOptions{Now: now, RetryAt: now.Add(15 * time.Second)})
-	} else {
-		err = s.queue.Ack(cleanup, task.ID, task.LeaseOwner, now)
-	}
+	err = pgretry.Retry(cleanup, func(ctx context.Context) error {
+		return s.finishWorkerTask(ctx, task, retry)
+	})
 	if errors.Is(err, mq.ErrLeaseLost) {
 		return true, nil
 	}
 	return true, err
+}
+
+func (s Store) finishWorkerTask(ctx context.Context, task mq.Task, retry bool) error {
+	now, err := s.dbTime(ctx)
+	if err != nil {
+		return err
+	}
+	if retry {
+		return s.queue.Release(ctx, task.ID, task.LeaseOwner, mq.ReleaseOptions{Now: now, RetryAt: now.Add(15 * time.Second)})
+	}
+	return s.queue.Ack(ctx, task.ID, task.LeaseOwner, now)
 }
 
 func (s Store) reserveWorkerTask(ctx context.Context, opts mq.ReserveOptions) ([]mq.Task, error) {
@@ -843,7 +841,7 @@ func (s Store) transition(ctx context.Context, task mq.Task, from, to, reason, r
 	if !requestIDPattern.MatchString(requestID) {
 		requestID = ""
 	}
-	return s.withLease(ctx, task, func(tx *sql.Tx) error {
+	return s.recordWorkerResult(ctx, task, workerResult{status: to, reason: reason, requestID: requestID}, func(ctx context.Context, tx *sql.Tx) error {
 		return writeTransition(ctx, tx, task.ID, from, to, reason, requestID)
 	})
 }
