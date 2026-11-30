@@ -48,6 +48,11 @@ For WebSocket upgrades, HTTPS backends use TLS with the transport's
 `TLSClientConfig` and HTTP/1.1 ALPN. The upgrade uses the configured proxy
 timeout and validates the upstream certificate under the transport's TLS policy.
 
+WebSocket 升级沿用 HTTP 请求修改器，转发 Cookie、Origin 等端到端头，并移除
+`Connection` 指定的逐跳头。应用拒绝升级时，网关转发原来的 HTTP 状态及响应，
+已发送的升级请求不会重试，因为上游可能已经消费一次性凭据。关闭网关会结束
+仍在运行的 WebSocket 隧道。
+
 For HTTP forwarding, `RetryCount` allows another attempt before the response
 is committed when both the incoming and forwarded requests are bodyless and
 use `GET`, `HEAD`, `OPTIONS`, or `TRACE`. A transport failure can leave an upstream

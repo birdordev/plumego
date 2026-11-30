@@ -16,6 +16,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -25,158 +26,148 @@ import (
 	"github.com/birdordev/plumego/internal/httputil"
 )
 
-// handleWebSocketProxy handles WebSocket proxying
-// This is a raw TCP proxy that handles the WebSocket upgrade and bidirectional copying
-func (p *Proxy) handleWebSocketProxy(w http.ResponseWriter, r *http.Request, backend *Backend) (hijacked bool, err error) {
-	// Build backend WebSocket URL
-	backendURL := &url.URL{
-		Scheme:   getWebSocketScheme(backend.ParsedURL.Scheme),
-		Host:     backend.ParsedURL.Host,
-		Path:     r.URL.Path,
-		RawQuery: r.URL.RawQuery,
+func (p *Proxy) handleWebSocketProxy(w http.ResponseWriter, r *http.Request, backend *Backend) proxyRequestResult {
+	backendReq := p.createBackendRequest(r, backend)
+	if err := p.applyRequestModifications(backendReq); err != nil {
+		return proxyRequestResult{err: err}
 	}
-
-	// Apply path rewriting if configured
-	if p.config.PathRewrite != nil {
-		backendURL.Path = p.config.PathRewrite(backendURL.Path)
+	if backendReq.Method != http.MethodGet || hasRequestBody(backendReq) {
+		return proxyRequestResult{err: ErrWebSocketUpgrade}
 	}
+	backendReq.Header.Set("Connection", "Upgrade")
+	backendReq.Header.Set("Upgrade", "websocket")
+	backendReq.Close = false
 
-	backendConn, backendReader, response, err := p.dialBackend(backendURL, r)
+	handshakeCtx, finishHandshake := context.WithTimeout(r.Context(), p.config.Timeout)
+	defer finishHandshake()
+	backendConn, err := p.dialWebSocket(handshakeCtx, backendReq.URL)
 	if err != nil {
-		return false, err
+		return proxyRequestResult{retryable: true, err: err}
 	}
 	defer func() { _ = backendConn.Close() }()
+	stopBackend := context.AfterFunc(r.Context(), func() { _ = backendConn.Close() })
+	defer stopBackend()
+
+	deadline, _ := handshakeCtx.Deadline()
+	if err := backendConn.SetDeadline(deadline); err != nil {
+		return proxyRequestResult{retryable: true, err: err}
+	}
+	// 一次性控制台授权可能在握手响应到达前已消费。
+	if err := backendReq.Write(backendConn); err != nil {
+		return proxyRequestResult{err: err}
+	}
+
+	// 限制握手响应头，保留已读入缓冲区的响应正文或首批帧。
+	const maxUpgradeResponseBytes = 64 << 10
+	bounded := &io.LimitedReader{R: backendConn, N: maxUpgradeResponseBytes}
+	reader := bufio.NewReader(bounded)
+	resp, err := readWebSocketResponse(reader, backendReq)
+	if err != nil {
+		return proxyRequestResult{err: err}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	bounded.N = math.MaxInt64
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		removeHopByHopHeaders(resp.Header)
+		return p.writeBackendResponse(w, resp)
+	}
+	if p.config.ModifyResponse != nil {
+		if err := p.config.ModifyResponse(resp); err != nil {
+			return proxyRequestResult{err: err}
+		}
+	}
+	if !validWebSocketResponse(resp, r.Header.Get("Sec-WebSocket-Key")) {
+		return proxyRequestResult{err: ErrWebSocketUpgrade}
+	}
+	if err := backendConn.SetDeadline(time.Time{}); err != nil {
+		return proxyRequestResult{err: err}
+	}
+	finishHandshake()
 
 	clientConn, clientBuffer, err := httputil.HijackIfSupported(w)
 	if err != nil {
-		return false, err
+		return proxyRequestResult{err: err}
 	}
 	defer func() { _ = clientConn.Close() }()
+	stopClient := context.AfterFunc(r.Context(), func() { _ = clientConn.Close() })
+	defer stopClient()
 
-	if err := sendUpgradeResponse(clientBuffer.Writer, response); err != nil {
-		return true, err
+	if err := sendUpgradeResponse(clientBuffer.Writer, resp.Header); err != nil {
+		return proxyRequestResult{committed: true, err: err}
 	}
-	return true, p.bidirectionalCopy(clientConn, backendConn, clientBuffer.Reader, backendReader)
+	if err := clientConn.SetDeadline(time.Time{}); err != nil {
+		return proxyRequestResult{committed: true, err: err}
+	}
+	return proxyRequestResult{committed: true, err: copyWebSocket(clientConn, backendConn, clientBuffer.Reader, reader)}
 }
 
-// dialBackend opens the upstream connection and reads the upgrade response.
-func (p *Proxy) dialBackend(backendURL *url.URL, r *http.Request) (net.Conn, io.Reader, *http.Response, error) {
-	dialer := &net.Dialer{Timeout: p.config.Timeout, KeepAlive: 30 * time.Second}
-
-	host := backendURL.Host
-	if backendURL.Port() == "" {
+func (p *Proxy) dialWebSocket(ctx context.Context, target *url.URL) (net.Conn, error) {
+	config := p.transport.config
+	dialer := &net.Dialer{Timeout: config.DialTimeout, KeepAlive: config.DialKeepAlive}
+	secure := target.Scheme == "https" || target.Scheme == "wss"
+	host := target.Host
+	if target.Port() == "" {
 		port := "80"
-		if backendURL.Scheme == "wss" {
+		if secure {
 			port = "443"
 		}
-		host = net.JoinHostPort(backendURL.Hostname(), port)
+		host = net.JoinHostPort(target.Hostname(), port)
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), p.config.Timeout)
-	defer cancel()
-	dial := dialer.DialContext
-	if backendURL.Scheme == "wss" {
-		tlsConfig := &tls.Config{}
-		if p.config.Transport != nil && p.config.Transport.TLSClientConfig != nil {
-			tlsConfig = p.config.Transport.TLSClientConfig.Clone()
-		}
-		tlsConfig.NextProtos = []string{"http/1.1"}
-		dial = (&tls.Dialer{NetDialer: dialer, Config: tlsConfig}).DialContext
+	if !secure {
+		return dialer.DialContext(ctx, "tcp", host)
 	}
-	conn, err := dial(ctx, "tcp", host)
-	if err != nil {
-		return nil, nil, nil, err
+	tlsConfig := config.TLSClientConfig.Clone()
+	if tlsConfig == nil {
+		tlsConfig = &tls.Config{}
 	}
-
-	deadline, _ := ctx.Deadline()
-	if err := conn.SetDeadline(deadline); err != nil {
-		_ = conn.Close()
-		return nil, nil, nil, err
-	}
-	if err := p.sendBackendUpgrade(conn, backendURL, r); err != nil {
-		_ = conn.Close()
-		return nil, nil, nil, err
-	}
-
-	// Keep one reader across the upgrade so any buffered frame bytes survive.
-	const maxUpgradeResponseBytes = 64 << 10
-	bounded := &io.LimitedReader{R: conn, N: maxUpgradeResponseBytes}
-	reader := bufio.NewReader(bounded)
-	response, err := http.ReadResponse(reader, r)
-	if err != nil || response.StatusCode != http.StatusSwitchingProtocols ||
-		!strings.EqualFold(response.Header.Get("Upgrade"), "websocket") ||
-		response.Header.Get("Sec-WebSocket-Accept") != computeAcceptKey(r.Header.Get("Sec-WebSocket-Key")) {
-		_ = conn.Close()
-		return nil, nil, nil, ErrWebSocketUpgrade
-	}
-	if err := conn.SetDeadline(time.Time{}); err != nil {
-		_ = conn.Close()
-		return nil, nil, nil, err
-	}
-	return conn, io.MultiReader(io.LimitReader(reader, int64(reader.Buffered())), conn), response, nil
+	tlsConfig.NextProtos = []string{"http/1.1"}
+	return (&tls.Dialer{NetDialer: dialer, Config: tlsConfig}).DialContext(ctx, "tcp", host)
 }
 
-// sendBackendUpgrade sends the WebSocket upgrade request to the backend
-func (p *Proxy) sendBackendUpgrade(conn net.Conn, backendURL *url.URL, r *http.Request) error {
-	// Build upgrade request
-	var sb strings.Builder
-	sb.WriteString("GET ")
-	sb.WriteString(backendURL.RequestURI())
-	sb.WriteString(" HTTP/1.1\r\n")
-	sb.WriteString("Host: ")
-	sb.WriteString(backendURL.Host)
-	sb.WriteString("\r\n")
-
-	// Copy relevant headers from client request
-	headers := []string{
-		"Upgrade",
-		"Connection",
-		"Sec-WebSocket-Key",
-		"Sec-WebSocket-Version",
-		"Sec-WebSocket-Protocol",
-		"Sec-WebSocket-Extensions",
-	}
-
-	for _, header := range headers {
-		if value := r.Header.Get(header); value != "" {
-			sb.WriteString(header)
-			sb.WriteString(": ")
-			sb.WriteString(value)
-			sb.WriteString("\r\n")
+func readWebSocketResponse(reader *bufio.Reader, request *http.Request) (*http.Response, error) {
+	for {
+		resp, err := http.ReadResponse(reader, request)
+		if err != nil {
+			return nil, err
 		}
+		if resp.StatusCode == http.StatusSwitchingProtocols || resp.StatusCode >= http.StatusOK {
+			return resp, nil
+		}
+		_ = resp.Body.Close()
 	}
-
-	// Apply request modifications if configured
-	if p.config.AddForwardedHeaders {
-		// Add X-Forwarded headers
-		clientIP := httputil.ClientIP(r)
-		sb.WriteString("X-Forwarded-For: ")
-		sb.WriteString(clientIP)
-		sb.WriteString("\r\n")
-		sb.WriteString("X-Real-IP: ")
-		sb.WriteString(clientIP)
-		sb.WriteString("\r\n")
-	}
-
-	sb.WriteString("\r\n")
-
-	// Send request
-	_, err := conn.Write([]byte(sb.String()))
-	return err
 }
 
-// sendUpgradeResponse forwards the negotiated WebSocket response headers.
-func sendUpgradeResponse(w *bufio.Writer, upstream *http.Response) error {
+func hasConnectionToken(header http.Header, want string) bool {
+	for _, value := range header.Values("Connection") {
+		for token := range strings.SplitSeq(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), want) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func validWebSocketResponse(resp *http.Response, key string) bool {
+	upgrade := resp.Header.Values("Upgrade")
+	accept := resp.Header.Values("Sec-WebSocket-Accept")
+	return resp.StatusCode == http.StatusSwitchingProtocols && len(upgrade) == 1 &&
+		strings.EqualFold(upgrade[0], "websocket") && len(accept) == 1 && accept[0] == computeAcceptKey(key) &&
+		hasConnectionToken(resp.Header, "upgrade") && !hasConnectionToken(resp.Header, "sec-websocket-accept")
+}
+
+func sendUpgradeResponse(w *bufio.Writer, upstream http.Header) error {
+	header := upstream.Clone()
+	removeHopByHopHeaders(header)
+	header.Del("Content-Length")
+	header.Set("Connection", "Upgrade")
+	header.Set("Upgrade", "websocket")
 	response := &http.Response{
 		StatusCode: http.StatusSwitchingProtocols,
 		ProtoMajor: 1,
 		ProtoMinor: 1,
-		Header:     http.Header{"Connection": {"Upgrade"}, "Upgrade": {"websocket"}},
-	}
-	for _, name := range []string{"Sec-WebSocket-Accept", "Sec-WebSocket-Protocol", "Sec-WebSocket-Extensions"} {
-		for _, value := range upstream.Header.Values(name) {
-			response.Header.Add(name, value)
-		}
+		Header:     header,
 	}
 	if err := response.Write(w); err != nil {
 		return err
@@ -184,39 +175,24 @@ func sendUpgradeResponse(w *bufio.Writer, upstream *http.Response) error {
 	return w.Flush()
 }
 
-// bidirectionalCopy uses the readers left by both handshakes.
-func (p *Proxy) bidirectionalCopy(client, backend net.Conn, clientReader, backendReader io.Reader) error {
+// copyWebSocket uses the readers left by both handshakes.
+func copyWebSocket(client, backend net.Conn, clientReader, backendReader io.Reader) error {
 	errChan := make(chan error, 2)
 
-	// Copy client -> backend
 	go func() {
 		_, err := io.Copy(backend, clientReader)
 		errChan <- err
 	}()
-
-	// Copy backend -> client
 	go func() {
 		_, err := io.Copy(client, backendReader)
 		errChan <- err
 	}()
 
-	// Wait for one direction to complete
 	err := <-errChan
-
-	// Close both connections to terminate the other goroutine
 	_ = client.Close()
 	_ = backend.Close()
 	<-errChan
-
 	return err
-}
-
-// getWebSocketScheme converts HTTP scheme to WebSocket scheme
-func getWebSocketScheme(httpScheme string) string {
-	if httpScheme == "https" {
-		return "wss"
-	}
-	return "ws"
 }
 
 // computeAcceptKey computes the Sec-WebSocket-Accept value

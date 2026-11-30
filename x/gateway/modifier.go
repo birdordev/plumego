@@ -20,7 +20,7 @@ var hopByHopHeaders = []string{
 	"Proxy-Authenticate",
 	"Proxy-Authorization",
 	"Te",
-	"Trailers",
+	"Trailer",
 	"Transfer-Encoding",
 	"Upgrade",
 }
@@ -63,20 +63,21 @@ func AddForwardedHeaders() RequestModifier {
 // RemoveHopByHopHeaders removes hop-by-hop headers from the request
 func RemoveHopByHopHeaders() RequestModifier {
 	return func(r *http.Request) error {
-		for _, h := range hopByHopHeaders {
-			r.Header.Del(h)
-		}
+		removeHopByHopHeaders(r.Header)
+		return nil
+	}
+}
 
-		// Also remove any headers listed in Connection header
-		if c := r.Header.Get("Connection"); c != "" {
-			for _, f := range strings.Split(c, ",") {
-				if f = strings.TrimSpace(f); f != "" {
-					r.Header.Del(f)
-				}
+func removeHopByHopHeaders(header http.Header) {
+	for _, value := range header.Values("Connection") {
+		for field := range strings.SplitSeq(value, ",") {
+			if field = strings.TrimSpace(field); field != "" {
+				header.Del(field)
 			}
 		}
-
-		return nil
+	}
+	for _, name := range hopByHopHeaders {
+		header.Del(name)
 	}
 }
 

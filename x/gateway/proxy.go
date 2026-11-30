@@ -58,6 +58,8 @@ type Proxy struct {
 
 	discoveryCancel context.CancelFunc
 	discoveryWG     sync.WaitGroup
+	websocketCtx    context.Context
+	websocketCancel context.CancelFunc
 	closeOnce       sync.Once
 	copyBuffers     chan []byte
 
@@ -101,6 +103,9 @@ func New(config Config) (*Proxy, error) {
 
 	if lcb, ok := cfg.LoadBalancer.(*LeastConnectionsBalancer); ok {
 		proxy.lcBalancer = lcb
+	}
+	if cfg.WebSocketEnabled {
+		proxy.websocketCtx, proxy.websocketCancel = context.WithCancel(context.Background())
 	}
 
 	for _, backend := range pool.Backends() {
@@ -288,10 +293,15 @@ func (p *Proxy) proxyRequest(w http.ResponseWriter, r *http.Request, backend *Ba
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	// Apply response modifications
+	result := p.writeBackendResponse(w, resp)
+	result.retryable = retryable
+	return result
+}
+
+func (p *Proxy) writeBackendResponse(w http.ResponseWriter, resp *http.Response) proxyRequestResult {
 	if p.config.ModifyResponse != nil {
 		if err := p.config.ModifyResponse(resp); err != nil {
-			return proxyRequestResult{retryable: retryable, err: err}
+			return proxyRequestResult{err: err}
 		}
 	}
 
@@ -317,8 +327,7 @@ func (p *Proxy) proxyRequest(w http.ResponseWriter, r *http.Request, backend *Ba
 				return proxyRequestResult{committed: committed, err: err}
 			}
 		}
-		_, err = p.copyResponse(dst, resp.Body)
-		if err != nil {
+		if _, err := p.copyResponse(dst, resp.Body); err != nil {
 			return proxyRequestResult{committed: committed, err: err}
 		}
 	}
@@ -426,12 +435,23 @@ func (p *Proxy) copyResponse(w io.Writer, src io.Reader) (int64, error) {
 
 // isWebSocketRequest checks if the request is a WebSocket upgrade request
 func isWebSocketRequest(r *http.Request) bool {
-	return strings.ToLower(r.Header.Get("Connection")) == "upgrade" &&
-		strings.ToLower(r.Header.Get("Upgrade")) == "websocket"
+	upgrade := r.Header.Values("Upgrade")
+	return r.Method == http.MethodGet && !hasRequestBody(r) &&
+		len(upgrade) == 1 && strings.EqualFold(upgrade[0], "websocket") && hasConnectionToken(r.Header, "upgrade")
 }
 
 // handleWebSocket handles WebSocket proxying
 func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request) {
+	if p.websocketCtx.Err() != nil {
+		p.config.ErrorHandler(w, r, ErrNoHealthyBackends)
+		return
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	stop := context.AfterFunc(p.websocketCtx, cancel)
+	defer stop()
+	r = r.WithContext(ctx)
+
 	var lastErr error
 	attempt := 0
 
@@ -445,23 +465,22 @@ func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Proxy WebSocket connection
-		hijacked, err := p.handleWebSocketProxy(w, r, backend)
+		result := p.handleWebSocketProxy(w, r, backend)
 
-		if err == nil {
+		if result.err == nil {
 			// Success!
 			backend.RecordSuccess()
 			return
 		}
 
-		// Record failure
-		backend.RecordFailure(p.config.FailureThreshold)
-		if hijacked {
+		if result.committed || ctx.Err() != nil {
 			return
 		}
-		lastErr = NewProxyError(backend.URL, err, attempt)
+		backend.RecordFailure(p.config.FailureThreshold)
+		lastErr = NewProxyError(backend.URL, result.err, attempt)
 
-		// Check if we should retry
-		if attempt >= p.config.RetryCount {
+		// 请求写给上游后，一次性会话凭据可能已经消费。
+		if !result.retryable || attempt >= p.config.RetryCount {
 			break
 		}
 
@@ -573,6 +592,9 @@ func (p *Proxy) applyDiscoverySnapshot(urls []string) {
 // Close closes the proxy and cleans up resources
 func (p *Proxy) Close() {
 	p.closeOnce.Do(func() {
+		if p.websocketCancel != nil {
+			p.websocketCancel()
+		}
 		if p.discoveryCancel != nil {
 			p.discoveryCancel()
 			p.discoveryWG.Wait()
