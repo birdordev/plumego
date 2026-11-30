@@ -105,7 +105,8 @@ func (s Store) processBucketEncryption(ctx context.Context, task mq.Task, w work
 }
 
 func (s Store) confirmBucketEncryption(ctx context.Context, task mq.Task, w work, started time.Time) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	const reason = "bucket_encryption_observed"
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		target, err := checkBucketEncryption(ctx, tx, &w)
 		if err != nil {
 			return err
@@ -113,7 +114,7 @@ func (s Store) confirmBucketEncryption(ctx context.Context, task mq.Task, w work
 		if err := inventory.RecordObservedBucketEncryption(ctx, tx, target, w.AssetID, w.bucketEncryptionLocation, started); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "bucket_encryption_observed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)

@@ -96,7 +96,7 @@ func testBucketEncryptionEnable(t *testing.T, f *bucketFixture) {
 	run("scan-"+f.command, "tenant", f.vendor, "global", "object-bucket")
 	run("refresh-"+f.command+"-bucket-versioning", "tenant", f.vendor, id)
 	ops := operations.NewStore(db)
-	startBucketMutationFixtureWorker(t, ops, profile, transport)
+	assertRecovered := startBucketMutationFixtureWorker(t, db, profile, "encryption", transport, &writes)
 	app, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -175,6 +175,7 @@ func testBucketEncryptionEnable(t *testing.T, f *bucketFixture) {
 	}, http.StatusConflict)
 	approve(op)
 	done := wait(op, "succeeded")
+	assertRecovered(op.ID)
 	if writes.Load() != 1 || done.BucketEncryptionIntent == nil || done.BucketEncryptionIntent.Location != f.location ||
 		done.BucketEncryptionIntent.Target != provider.BucketEncryptionAES256 || done.ProviderRequestID == "" {
 		t.Fatalf("incomplete enable: %+v writes=%d", done, writes.Load())

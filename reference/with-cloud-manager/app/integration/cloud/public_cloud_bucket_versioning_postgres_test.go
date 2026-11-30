@@ -3,6 +3,7 @@ package cloudtest
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -117,7 +119,7 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 	}
 
 	ops := operations.NewStore(db)
-	startBucketMutationFixtureWorker(t, ops, profile, transport)
+	assertRecovered := startBucketMutationFixtureWorker(t, db, profile, "versioning", transport, &writes)
 	app, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -158,6 +160,7 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 	submit("project", "competing", "1", enable, http.StatusConflict)
 	verifyBucketWriteReadBudget(t, db, f, op.ID, &writes, func() { approve(op) })
 	done := wait(op, "succeeded")
+	assertRecovered(op.ID)
 	if writes.Load() != 1 || done.BucketVersioningIntent == nil || done.BucketVersioningIntent.Location != f.location ||
 		done.BucketVersioningIntent.Target != provider.BucketVersioningEnabled || done.ProviderRequestID == "" {
 		t.Fatalf("incomplete enable: %+v writes=%d", done, writes.Load())
@@ -250,16 +253,45 @@ func writeBucketMutationFixtureProfile(t *testing.T, f *bucketFixture, ref strin
 	return path
 }
 
-func startBucketMutationFixtureWorker(t *testing.T, store operations.Store, profile string, transport http.RoundTripper) {
+func startBucketMutationFixtureWorker(t *testing.T, db *sql.DB, profile, setting string, transport http.RoundTripper, writes *atomic.Int32) func(string) {
 	t.Helper()
+	pitrExec(t, db, `CREATE SEQUENCE fixture_bucket_confirmation_conflict;
+		CREATE FUNCTION fixture_bucket_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.outcome_reason IN ('bucket_versioning_observed','bucket_encryption_observed')
+				AND NOT (SELECT is_called FROM fixture_bucket_confirmation_conflict) THEN
+				PERFORM nextval('fixture_bucket_confirmation_conflict');
+				RAISE EXCEPTION 'fixture bucket confirmation serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_bucket_confirmation_retry BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_bucket_confirmation_retry();`)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	arm := sync.OnceFunc(func() { fault.armed.Store(true) })
+	var settingReads atomic.Int32
+	var checkingIncarnation atomic.Bool
+	workerTransport := pitrPowerTransport(func(r *http.Request) (*http.Response, error) {
+		res, err := transport.RoundTrip(r)
+		if err == nil && writes.Load() == 1 && r.Method == http.MethodGet && r.URL.Path == "/" {
+			if r.URL.RawQuery == setting {
+				settingReads.Add(1)
+				checkingIncarnation.Store(true)
+			} else if checkingIncarnation.Swap(false) {
+				// 配置点查之后还要列桶复核归属，读取预算在发出该请求前已提交。
+				arm()
+			}
+		}
+		return res, err
+	})
 	ctx, cancel := context.WithCancel(t.Context())
 	stopped := make(chan error, 1)
-	store = store.WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
-		return cloud.ConnectPublicCloudOperatorWithReadBudget(ctx, binding, profile, transport, beforeRead)
+	store := operations.NewStore(workerDB).WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
+		return cloud.ConnectPublicCloudOperatorWithReadBudget(ctx, binding, profile, workerTransport, beforeRead)
 	})
 	go func() {
 		stopped <- store.RunWorker(ctx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
-			return cloud.ConnectPublicCloudOperator(ctx, binding, profile, transport)
+			return cloud.ConnectPublicCloudOperator(ctx, binding, profile, workerTransport)
 		})
 	}()
 	t.Cleanup(func() {
@@ -273,6 +305,15 @@ func startBucketMutationFixtureWorker(t *testing.T, store operations.Store, prof
 			t.Error("bucket mutation worker did not stop")
 		}
 	})
+	return func(id string) {
+		t.Helper()
+		waitPITRDone(t, db, id)
+		var conflict bool
+		err := db.QueryRowContext(t.Context(), `SELECT is_called FROM fixture_bucket_confirmation_conflict`).Scan(&conflict)
+		if err != nil || !conflict || !fault.replyLost.Load() || settingReads.Load() != 1 {
+			t.Fatalf("bucket confirmation recovery: conflict=%t lost_reply=%t provider_reads=%d err=%v", conflict, fault.replyLost.Load(), settingReads.Load(), err)
+		}
+	}
 }
 
 func submitFixtureBucketVersioning(t *testing.T, app http.Handler, project, key, revision string, input operations.BucketVersioningInput, expected int) operations.Operation {
