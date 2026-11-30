@@ -83,6 +83,7 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	server := httptest.NewTLSServer(app)
 	t.Cleanup(server.Close)
 	store := operations.NewStore(db)
+	installDNSConfirmationConflict(t, db)
 	var allowWrite atomic.Bool
 	startDNSUpdateFixtureWorker(t, store, cfg.Config, transport, &allowWrite)
 
@@ -200,6 +201,7 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	}, http.StatusConflict)
 	approve(op)
 	done := wait(op, "succeeded")
+	assertDNSConfirmationRecovered(t, db, op.ID)
 	intent := done.DNSRecordUpdateIntent
 	if f.updateWrites.Load() != 1 || intent == nil || intent.Record.TTL != 60 || intent.TTL != update.TTL ||
 		!slices.Equal(intent.Values, update.Values) || (f.vendor == provider.HuaweiECS && !f.seenPending.Load()) {

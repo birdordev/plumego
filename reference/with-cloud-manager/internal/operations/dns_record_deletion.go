@@ -129,36 +129,45 @@ func (s Store) processDNSRecordDeletion(ctx context.Context, task mq.Task, w wor
 }
 
 func (s Store) recordDNSDeletionObservation(ctx context.Context, task mq.Task, w work, status provider.ActionResult, observeErr error) (bool, error) {
+	const successReason = "dns_record_absence_confirmed"
+	const reviewReason = "dns_record_deletion_requires_evidence"
+	absent := observeErr == nil && status == provider.ActionSucceeded
+	review := status == provider.ActionFailed || task.Attempts >= task.MaxAttempts ||
+		provider.IsFailure(observeErr, provider.InvalidResponse) || provider.IsFailure(observeErr, provider.Unauthorized) ||
+		provider.IsFailure(observeErr, provider.Unsupported) || provider.IsFailure(observeErr, provider.PreconditionFailed)
+	result := workerResult{status: "succeeded", reason: successReason}
+	if review {
+		result.fallbackStatus, result.fallbackReason = "needs_review", reviewReason
+	}
 	var terminal bool
 	accounting, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
 	defer cancel()
-	err := s.withLease(accounting, task, func(tx *sql.Tx) error {
-		scopeID, err := checkDNSRecordDeletion(accounting, tx, &w)
+	err := s.recordWorkerResult(accounting, task, result, func(ctx context.Context, tx *sql.Tx) error {
+		terminal = false
+		scopeID, err := checkDNSRecordDeletion(ctx, tx, &w)
 		if err != nil {
 			return err
 		}
 		var observations int16
-		// Lease reclamation increases the attempt number so two observations that straddle an incomplete read are not counted as consecutive.
-		if err := tx.QueryRowContext(accounting, `UPDATE cmp_dns_record_deletion_intents SET
-			absence_observations=CASE WHEN NOT $2::bool THEN 0 WHEN last_absence_attempt=$3::integer-1
-				THEN LEAST(absence_observations+1,2) ELSE 1 END,
+		// 重试落库沿用本轮证据，只有相邻的独立尝试才能递增计数。
+		if err := tx.QueryRowContext(ctx, `UPDATE cmp_dns_record_deletion_intents SET
+			absence_observations=CASE WHEN NOT $2::bool THEN 0
+				WHEN last_absence_attempt=$3::integer THEN absence_observations
+				WHEN last_absence_attempt=$3::integer-1 THEN LEAST(absence_observations+1,2) ELSE 1 END,
 			last_absence_attempt=CASE WHEN $2::bool THEN $3::integer ELSE 0 END
-			WHERE operation_id=$1 RETURNING absence_observations`, w.ID,
-			observeErr == nil && status == provider.ActionSucceeded, task.Attempts).Scan(&observations); err != nil {
+			WHERE operation_id=$1 RETURNING absence_observations`, w.ID, absent, task.Attempts).Scan(&observations); err != nil {
 			return err
 		}
 		if observations == 2 {
 			terminal = true
-			if err := inventory.InvalidateDNSRecords(accounting, tx, scopeID, w.AssetID); err != nil {
+			if err := inventory.InvalidateDNSRecords(ctx, tx, scopeID, w.AssetID); err != nil {
 				return err
 			}
-			return writeTransition(accounting, tx, w.ID, w.Status, "succeeded", "dns_record_absence_confirmed", "")
+			return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", successReason, "")
 		}
-		if status == provider.ActionFailed || task.Attempts >= task.MaxAttempts ||
-			provider.IsFailure(observeErr, provider.InvalidResponse) || provider.IsFailure(observeErr, provider.Unauthorized) ||
-			provider.IsFailure(observeErr, provider.Unsupported) || provider.IsFailure(observeErr, provider.PreconditionFailed) {
+		if review {
 			terminal = true
-			return writeTransition(accounting, tx, w.ID, w.Status, "needs_review", "dns_record_deletion_requires_evidence", "")
+			return writeTransition(ctx, tx, w.ID, w.Status, "needs_review", reviewReason, "")
 		}
 		return nil
 	})

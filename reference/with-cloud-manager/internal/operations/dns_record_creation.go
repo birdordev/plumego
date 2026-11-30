@@ -166,13 +166,16 @@ func (s Store) processDNSRecordCreation(ctx context.Context, task mq.Task, w wor
 }
 
 func (s Store) confirmDNSRecordCreation(ctx context.Context, task mq.Task, w work, recordID string) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	const successReason = "dns_record_creation_observed"
+	const mismatchReason = "creation_receipt_mismatch"
+	result := workerResult{status: "succeeded", reason: successReason, fallbackStatus: "needs_review", fallbackReason: mismatchReason}
+	err := s.recordWorkerResult(ctx, task, result, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := checkDNSRecordCreation(ctx, tx, &w)
 		if err != nil {
 			return err
 		}
 		if w.dnsCreation.recordID != "" && w.dnsCreation.recordID != recordID {
-			return writeTransition(ctx, tx, w.ID, w.Status, "needs_review", "creation_receipt_mismatch", "")
+			return writeTransition(ctx, tx, w.ID, w.Status, "needs_review", mismatchReason, "")
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE cmp_dns_record_creation_intents SET record_id=$2 WHERE operation_id=$1`, w.ID, recordID); err != nil {
 			return err
@@ -180,7 +183,7 @@ func (s Store) confirmDNSRecordCreation(ctx context.Context, task mq.Task, w wor
 		if err := inventory.InvalidateDNSRecords(ctx, tx, scopeID, w.AssetID); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "dns_record_creation_observed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", successReason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)

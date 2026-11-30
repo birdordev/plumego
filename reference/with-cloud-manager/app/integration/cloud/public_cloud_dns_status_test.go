@@ -158,6 +158,7 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 	submit("other", "other-project", startBody, http.StatusForbidden)
 
 	store := operations.NewStore(db)
+	installDNSConfirmationConflict(t, db)
 	var writeAccess atomic.Bool
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
@@ -245,6 +246,7 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 			return nil, err
 		}
 		confirmed := wait(op, "succeeded")
+		assertDNSConfirmationRecovered(t, db, op.ID)
 		if confirmed.OutcomeReason != "dns_record_status_observed" || f.writes.Load() != 1 {
 			t.Fatalf("observation retry repeated write: %+v", confirmed)
 		}

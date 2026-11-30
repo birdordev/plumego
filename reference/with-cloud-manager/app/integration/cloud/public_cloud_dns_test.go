@@ -2,6 +2,7 @@ package cloudtest
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +28,31 @@ import (
 )
 
 const dnsFixtureSecret = "dns-ownership-token-from-cloud"
+
+func installDNSConfirmationConflict(t *testing.T, db *sql.DB) {
+	t.Helper()
+	pitrExec(t, db, `CREATE SEQUENCE fixture_dns_confirmation_conflict;
+		CREATE FUNCTION fixture_dns_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.outcome_reason IN ('dns_record_creation_observed','dns_record_update_observed','dns_record_status_observed')
+				AND NOT (SELECT is_called FROM fixture_dns_confirmation_conflict) THEN
+				PERFORM nextval('fixture_dns_confirmation_conflict');
+				RAISE EXCEPTION 'fixture DNS confirmation serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_dns_confirmation_retry BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_dns_confirmation_retry();`)
+}
+
+func assertDNSConfirmationRecovered(t *testing.T, db *sql.DB, id string) {
+	t.Helper()
+	waitPITRDone(t, db, id)
+	var injected bool
+	if err := db.QueryRowContext(t.Context(), `SELECT is_called FROM fixture_dns_confirmation_conflict`).Scan(&injected); err != nil || !injected {
+		t.Fatalf("DNS confirmation conflict injected=%t: %v", injected, err)
+	}
+}
 
 type dnsFixture struct {
 	vpcCreationFixture

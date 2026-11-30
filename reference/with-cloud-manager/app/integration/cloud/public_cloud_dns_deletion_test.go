@@ -167,17 +167,29 @@ func testPublicCloudDNSDeletion(t *testing.T, f *dnsDeletionFixture) {
 	submit("other", "wrong-project", snapshot.ObservedAt, http.StatusForbidden)
 
 	store := operations.NewStore(db)
-	var writeAccess, interruptedAttempt atomic.Bool
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	var writeAccess, interruptedAttempt, firstReplyLost atomic.Bool
+	var loseReplyAtPage atomic.Int32
+	workerTransport := pitrPowerTransport(func(r *http.Request) (*http.Response, error) {
+		response, err := transport.RoundTrip(r)
+		page := loseReplyAtPage.Load()
+		if err == nil && page != 0 && f.latePages.Load() == page && loseReplyAtPage.CompareAndSwap(page, 0) {
+			fault.armed.Store(true)
+		}
+		return response, err
+	})
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+		done <- operations.NewStore(workerDB).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			if f.latePages.Load() == 5 && interruptedAttempt.CompareAndSwap(false, true) {
+				firstReplyLost.Store(fault.replyLost.Swap(false))
+				loseReplyAtPage.Store(7)
 				return nil, &provider.Failure{Kind: provider.Transient}
 			}
 			profile := config.Config
 			profile.AllowDNSRecordDeletion = writeAccess.Load()
-			client, err := publiccloud.Connect(ctx, binding.Provider, profile, transport)
+			client, err := publiccloud.Connect(ctx, binding.Provider, profile, workerTransport)
 			if err != nil {
 				return nil, err
 			}
@@ -250,11 +262,16 @@ func testPublicCloudDNSDeletion(t *testing.T, f *dnsDeletionFixture) {
 		intent.Record.Status != "disable" || len(intent.Record.Values) != 1 || intent.Record.Values[0] != "192.0.2.42" {
 		t.Fatalf("approval missing exact DNS record: %+v", intent)
 	}
+	loseReplyAtPage.Store(4)
 	approve(op)
 
 	paused := wait(op, "needs_review")
 	if paused.OutcomeReason != "dns_record_deletion_requires_evidence" || f.deletions.Load() != 1 || f.latePages.Load() != 4 {
 		t.Fatalf("incomplete pagination ended incorrectly: %+v writes=%d attempts=%d", paused, f.deletions.Load(), f.latePages.Load())
+	}
+	waitPITRDone(t, db, op.ID)
+	if !fault.replyLost.Swap(false) {
+		t.Fatal("review commit reply was not lost")
 	}
 	if _, err := store.Resolve(ctx, reviewer, scope, op.ID, operations.Resolution{Decision: "succeeded", EvidenceRef: "fixture/asserted"}); !errors.Is(err, operations.ErrConflict) {
 		t.Fatalf("manual success bypassed cloud evidence: %v", err)
@@ -269,12 +286,17 @@ func testPublicCloudDNSDeletion(t *testing.T, f *dnsDeletionFixture) {
 	inv := inventory.NewStore(db)
 	key := inventory.Key{Tenant: "tenant", Account: f.vendor, Region: provider.DNSGlobalScope, Kind: provider.DNSZone}
 	err = inv.RefreshDNSRecords(ctx, key, f.id, 1, dnsTestReaderFunc(func(context.Context, provider.Scope, provider.DNSZoneRef) ([]provider.DNSRecord, error) {
+		loseReplyAtPage.Store(5)
 		if _, err := store.RetryCreationObservation(ctx, reviewer, scope, op.ID, operations.ObservationRetry{EvidenceRef: "fixture/read-only-recheck"}); err != nil {
 			return nil, err
 		}
 		confirmed := wait(op, "succeeded")
 		if confirmed.OutcomeReason != "dns_record_absence_confirmed" || f.deletions.Load() != 1 || f.latePages.Load() != 7 || !interruptedAttempt.Load() {
 			t.Fatalf("deletion was not confirmed twice without resubmission: %+v writes=%d reads=%d", confirmed, f.deletions.Load(), f.latePages.Load())
+		}
+		waitPITRDone(t, db, op.ID)
+		if !firstReplyLost.Load() || !fault.replyLost.Load() {
+			t.Fatal("first absence or successful commit reply was not lost")
 		}
 		return snapshot.Records, nil
 	}))

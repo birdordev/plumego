@@ -167,6 +167,7 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	submit("other", "not-owned", base, http.StatusForbidden)
 
 	store := operations.NewStore(db)
+	installDNSConfirmationConflict(t, db)
 	var writeEnabled atomic.Bool
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
@@ -260,6 +261,7 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 		request(http.MethodPost, root+"project/operations/"+op.ID+"/retry-observation", reviewer, "", otherEvidence, http.StatusConflict)
 	}
 	final := wait(op, "succeeded")
+	assertDNSConfirmationRecovered(t, db, op.ID)
 	if final.DNSRecordCreationIntent == nil || final.DNSRecordCreationIntent.RecordID != f.createdRecordID() ||
 		final.OutcomeReason != "dns_record_creation_observed" || f.writes.Load() != 1 {
 		t.Fatalf("creation was not verified with one dispatched write: %+v, writes=%d", final, f.writes.Load())
