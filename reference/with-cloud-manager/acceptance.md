@@ -225,6 +225,8 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 用同一数据库配置运行 `go -C reference/with-cloud-manager test -race ./app/integration/cloud -run '^TestAcceptancePublicCloudElasticIPCreation$' -count=1`。三云弹性公网 IP 释放夹具丢弃一次已提交观测的响应，并模拟一次消耗队列尝试号但未提交观测的接管。核对同一观测只计一次，缺口两侧的证据无法触发结案，后续独立复核及连续有效证据可完成释放。
 
+阿里云和华为云退役夹具在提交待复核和成功后丢弃数据库响应。阿里云保盘删除夹具在第二轮完整观测落库时注入序列化冲突。验收要求 Worker 在原租约内确认队列，核对厂商派发次数、库存和预留结算，并检查成功通知只有一条。
+
 ### CMDB 消费端本地验收
 
 在云管模块运行 `go test ./app/integration/api -run '^TestAcceptanceCMDBConsumer$' -count=1 -v`，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。测试通过 HTTPS 来源、镜像库和消费库核对多页变更、后续页内容被改写但条数相同时拒绝应用、检查点事务失败、双副本竞争及断档恢复。

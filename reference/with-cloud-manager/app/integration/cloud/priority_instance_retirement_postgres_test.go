@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,11 +64,20 @@ func testPriorityInstanceRetirement(t *testing.T, f *priorityRetirementFixture) 
 		}
 	}
 	store := operations.NewStore(db)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	var loseCommit atomic.Bool
+	workerTransport := pitrPowerTransport(func(r *http.Request) (*http.Response, error) {
+		response, err := transport.RoundTrip(r)
+		if err == nil && loseCommit.Swap(false) {
+			fault.armed.Store(true)
+		}
+		return response, err
+	})
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
-			return cloud.ConnectPublicCloudOperator(ctx, binding, path, transport)
+		done <- operations.NewStore(workerDB).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+			return cloud.ConnectPublicCloudOperator(ctx, binding, path, workerTransport)
 		})
 	}()
 	t.Cleanup(func() {
@@ -166,8 +176,13 @@ func testPriorityInstanceRetirement(t *testing.T, f *priorityRetirementFixture) 
 	waitRetirementRound(t, db, op.ID, firstAbsence+1, 0)
 	f.limited.Store(false)
 	f.badEvidence.Store(true)
+	loseCommit.Store(true)
 	elapseOperationCooldown(t, db, op.ID)
 	review := waitFixturePower(t, db, store, scope, retirementRequester, op.ID, "needs_review", true)
+	waitPITRDone(t, db, op.ID)
+	if !fault.replyLost.Swap(false) {
+		t.Fatal("review commit reply was not lost")
+	}
 	if review.ProviderRequestID != priorityRetirementReceipt || f.writes.Load() != 1 {
 		t.Fatal("invalid absence evidence lost the receipt or repeated dispatch")
 	}
@@ -182,7 +197,12 @@ func testPriorityInstanceRetirement(t *testing.T, f *priorityRetirementFixture) 
 			t.Fatal(err)
 		}
 	}
+	loseCommit.Store(true)
 	result := waitFixturePower(t, db, store, scope, retirementRequester, op.ID, "succeeded", true)
+	waitPITRDone(t, db, op.ID)
+	if !fault.replyLost.Load() {
+		t.Fatal("success commit reply was not lost")
+	}
 	if result.ProviderRequestID != priorityRetirementReceipt || f.writes.Load() != 1 {
 		t.Fatalf("receipt or single-dispatch guarantee violated: %s writes=%d", result.ProviderRequestID, f.writes.Load())
 	}

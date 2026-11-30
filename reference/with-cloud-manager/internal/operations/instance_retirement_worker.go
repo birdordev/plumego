@@ -129,8 +129,14 @@ func (s Store) processInstanceRetirement(ctx context.Context, task mq.Task, w wo
 }
 
 func (s Store) recordInstanceRetirementObservation(ctx context.Context, task mq.Task, w work, absent, review bool) (bool, error) {
+	const successReason = "instance_retirement_observed"
+	const reviewReason = "instance_retirement_requires_evidence"
 	finished := false
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	result := workerResult{status: "succeeded", reason: successReason}
+	if review {
+		result.fallbackStatus, result.fallbackReason = "needs_review", reviewReason
+	}
+	err := s.recordWorkerResult(ctx, task, result, func(ctx context.Context, tx *sql.Tx) error {
 		if err := inventory.LockVolumeScopes(ctx, tx, w.actor, w.Account, w.Region); err != nil {
 			return err
 		}
@@ -160,11 +166,11 @@ func (s Store) recordInstanceRetirementObservation(ctx context.Context, task mq.
 					return err
 				}
 			}
-			return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "instance_retirement_observed", "")
+			return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", successReason, "")
 		}
 		if review {
 			finished = true
-			return writeTransition(ctx, tx, w.ID, w.Status, "needs_review", "instance_retirement_requires_evidence", "")
+			return writeTransition(ctx, tx, w.ID, w.Status, "needs_review", reviewReason, "")
 		}
 		return nil
 	})

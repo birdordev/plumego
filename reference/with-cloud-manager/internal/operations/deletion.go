@@ -101,7 +101,7 @@ func (s Store) PreviewDeletion(ctx context.Context, token string, scope identity
 }
 
 func (s Store) settleInstanceDeletion(ctx context.Context, task mq.Task, w work, status, reason string) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	err := s.recordWorkerResult(ctx, task, workerResult{status: status, reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := instanceDeletionSettlementScope(ctx, tx, w)
 		if err != nil {
 			return err

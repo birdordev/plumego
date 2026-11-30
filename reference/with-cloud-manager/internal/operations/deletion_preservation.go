@@ -71,8 +71,10 @@ func (s Store) observePreservingDeletion(ctx context.Context, task mq.Task, w wo
 }
 
 func (s Store) recordDeletionPreservation(ctx context.Context, task mq.Task, w work, complete bool, state, reason string) (bool, error) {
+	const successReason = "provider_deletion_confirmed"
 	done := false
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	result := workerResult{status: "succeeded", reason: successReason, fallbackStatus: state, fallbackReason: reason}
+	err := s.recordWorkerResult(ctx, task, result, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := instanceDeletionSettlementScope(ctx, tx, w)
 		if err != nil {
 			return err
@@ -91,7 +93,7 @@ func (s Store) recordDeletionPreservation(ctx context.Context, task mq.Task, w w
 			if err := recordConfirmedInstanceDeletion(ctx, tx, scopeID, w.AssetID); err != nil {
 				return err
 			}
-			return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "provider_deletion_confirmed", "")
+			return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", successReason, "")
 		}
 		if state != "" {
 			done = true

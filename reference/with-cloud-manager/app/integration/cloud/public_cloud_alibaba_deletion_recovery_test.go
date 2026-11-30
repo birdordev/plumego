@@ -54,16 +54,29 @@ func (f *powerFixture) recoverAlibabaDeletion(t *testing.T, db *sql.DB, store op
 	f.deletionDiskMissing.Store(true)
 	waitPreservationRound(t, db, operation, attempt+3, 0)
 	f.deletionDiskMissing.Store(false)
+	pitrExec(t, db, `CREATE SEQUENCE fixture_preservation_conflict;
+		CREATE FUNCTION fixture_preservation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.complete_rounds=2 AND NOT (SELECT is_called FROM fixture_preservation_conflict) THEN
+				PERFORM nextval('fixture_preservation_conflict');
+				RAISE EXCEPTION 'fixture preservation serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_preservation_retry BEFORE UPDATE OF complete_rounds ON cmp_instance_deletion_preservation
+			FOR EACH ROW EXECUTE FUNCTION fixture_preservation_retry();`)
 	settled := waitFixturePower(t, db, store, scope, actor, operation, "succeeded", true)
+	waitPITRDone(t, db, operation)
 	if settled.OutcomeReason != "provider_deletion_confirmed" || settled.ProviderRequestID != "" || f.deletionWrites.Load() != 1 {
 		t.Fatalf("Alibaba preservation recovery did not settle exactly once: %+v, writes=%d", settled, f.deletionWrites.Load())
 	}
 	var notifications int
-	err = db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_operation_event_outbox AS box
+	var conflictInjected bool
+	err = db.QueryRowContext(ctx, `SELECT count(*),(SELECT is_called FROM fixture_preservation_conflict) FROM cmp_operation_event_outbox AS box
 		JOIN cmp_instance_operation_events AS e ON e.event_id=box.sequence
-		WHERE e.operation_id=$1 AND box.event_type='instance.operation.succeeded'`, operation).Scan(&notifications)
-	if err != nil || notifications != 1 {
-		t.Fatalf("confirmed Alibaba deletion emitted %d terminal effects: %v", notifications, err)
+		WHERE e.operation_id=$1 AND box.event_type='instance.operation.succeeded'`, operation).Scan(&notifications, &conflictInjected)
+	if err != nil || notifications != 1 || !conflictInjected {
+		t.Fatalf("confirmed Alibaba deletion emitted %d terminal effects after serialization failure=%t: %v", notifications, conflictInjected, err)
 	}
 }
 

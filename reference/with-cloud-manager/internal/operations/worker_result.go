@@ -10,7 +10,8 @@ import (
 )
 
 type workerResult struct {
-	status, reason, requestID string
+	status, reason, requestID      string
+	fallbackStatus, fallbackReason string
 }
 
 // recordWorkerResult 只重试已取得的结果，不重复执行厂商请求。
@@ -24,9 +25,10 @@ func (s Store) recordWorkerResult(ctx context.Context, task mq.Task, result work
 				// COMMIT 的响应可能丢失。原租约下已有相同结果时直接采用账本记录。
 				var recorded bool
 				err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM cmp_instance_operations
-					WHERE (operation_id,tenant_id,status,outcome_reason)=($1,$2,$3,$4)
+					WHERE (operation_id,tenant_id)=($1,$2)
+					  AND ((status,outcome_reason)=($3,$4) OR ($6<>'' AND (status,outcome_reason)=($6,$7)))
 					  AND ($5='' OR provider_request_id=$5))`,
-					task.ID, task.TenantID, result.status, result.reason, result.requestID).Scan(&recorded)
+					task.ID, task.TenantID, result.status, result.reason, result.requestID, result.fallbackStatus, result.fallbackReason).Scan(&recorded)
 				if err != nil || recorded {
 					return err
 				}
