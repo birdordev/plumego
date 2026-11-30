@@ -129,6 +129,47 @@ func TestOperationAdmissionKeepsReceiptsWhenAPIRevisionDoesNotMatch(t *testing.T
 	}
 }
 
+func TestOperationAdmissionKeepsLateReceiptForReconciliation(t *testing.T) {
+	start := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
+	until := start.Add(time.Second)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := waitForCapacityTime(r.Context(), until); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": operationAdmissionReceipt{
+			ID: "operation-late", CreatedAt: start.Add(time.Millisecond), operationAdmissionScope: admissionFixtureScope(),
+		}}); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	manifest := admissionFixtureManifest(server.URL, start, "late")
+	manifest.Cases[0].MaxP95MS = 3000
+	report, output, err := runAdmissionFixture(t, t.Context(), server, manifest)
+	if err == nil || report.ThresholdMet || report.Interrupted || len(report.Cases) != 1 || report.Cases[0].Accepted != 1 ||
+		report.Cases[0].LateReceipts != 1 || report.Cases[0].Passed {
+		t.Fatalf("late receipt qualified for capacity or was discarded: %s %v", output, err)
+	}
+	if len(report.Samples) != 1 || report.Samples[0].State != "accepted" || strings.Join(report.Samples[0].OperationIDs, ",") != "operation-late" {
+		t.Fatalf("late operation ID was lost: %s", output)
+	}
+	decoded, _, err := readClientAdmissionReport(strings.NewReader(output), until)
+	if err != nil {
+		t.Fatal(err)
+	}
+	audit := admissionArchiveAudit{CutoffAt: until}
+	if _, _, err := audit.collect(decoded); err != nil || audit.Counts.ConfirmedAfter != 1 || audit.Counts.Uncertain != 0 {
+		t.Fatalf("recovery audit misclassified the late receipt: %+v %v", audit.Counts, err)
+	}
+}
+
 func TestOperationAdmissionRejectsInvalidPlanBeforeTraffic(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

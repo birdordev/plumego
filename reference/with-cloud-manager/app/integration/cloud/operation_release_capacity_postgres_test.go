@@ -104,6 +104,7 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			}
 			args, evidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, operationReleaseFixtureOptions{Capacity: &capacity})
 			verifyCapacityRelease(t, server, args, evidence, "")
+			checkSignedCapacityAdmissionTimeline(t, server, target.provider, op, capacity, until)
 			substitute.Store(true)
 			verifyCapacityRelease(t, server, args, evidence, "capacity_operation_set_mismatch")
 			substitute.Store(false)

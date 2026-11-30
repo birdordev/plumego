@@ -50,13 +50,14 @@ type operationAdmissionSample struct {
 }
 
 type operationAdmissionOutcome struct {
-	Name       string  `json:"name"`
-	MaxP95MS   int     `json:"maximum_p95_ms"`
-	Planned    int     `json:"planned"`
-	Accepted   int     `json:"accepted"`
-	Operations int     `json:"operations"`
-	P95MS      float64 `json:"http_round_trip_p95_ms,omitempty"`
-	Passed     bool    `json:"passed"`
+	Name         string  `json:"name"`
+	MaxP95MS     int     `json:"maximum_p95_ms"`
+	Planned      int     `json:"planned"`
+	Accepted     int     `json:"accepted"`
+	Operations   int     `json:"operations"`
+	LateReceipts int     `json:"late_receipts,omitempty"`
+	P95MS        float64 `json:"http_round_trip_p95_ms,omitempty"`
+	Passed       bool    `json:"passed"`
 }
 
 func runOperationAdmission(ctx context.Context, base *url.URL, tenant, project, token string, input io.Reader, output io.Writer,
@@ -248,11 +249,14 @@ func (r *operationAdmissionReport) summarize(cases []operationAdmissionCase) {
 			if sample.State == "accepted" {
 				latencies = append(latencies, sample.rtt)
 				outcome.Operations += len(sample.OperationIDs)
+				if !sample.SentAt.Add(sample.rtt).Before(r.Until) {
+					outcome.LateReceipts++
+				}
 			}
 		}
 		outcome.Accepted = len(latencies)
 		outcome.P95MS = durationMS(AssetLatencyP95(latencies))
-		outcome.Passed = outcome.Accepted == outcome.Planned && outcome.P95MS > 0 && outcome.P95MS <= float64(c.MaxP95MS)
+		outcome.Passed = outcome.Accepted == outcome.Planned && outcome.LateReceipts == 0 && outcome.P95MS > 0 && outcome.P95MS <= float64(c.MaxP95MS)
 		r.Cases = append(r.Cases, outcome)
 		r.ThresholdMet = r.ThresholdMet && outcome.Passed
 	}

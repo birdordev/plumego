@@ -2,7 +2,6 @@ package commands
 
 import (
 	"math"
-	"net/http"
 	"net/url"
 	"slices"
 	"time"
@@ -32,15 +31,16 @@ func releaseAdmissionIDs(data []byte, base *url.URL, policy operationReleasePoli
 	for i, request := range manifest.Requests {
 		sample := &report.Samples[i]
 		at := window.From.Add(time.Duration(i) * time.Second / time.Duration(manifest.Rate))
-		if sample.Index != i+1 || sample.Case != request.Case || sample.State != "accepted" || sample.HTTPStatus != http.StatusAccepted ||
-			sample.SentAt == nil || sample.SentAt.Before(at) || !sample.SentAt.Before(window.Until) ||
-			report.FinishedAt.Before(*sample.SentAt) || math.Abs(sample.QueueMS-durationMS(sample.SentAt.Sub(at))) > 0.001 ||
-			sample.RTTMS <= 0 || sample.RTTMS > durationMS(time.Hour) || len(sample.OperationIDs) != len(request.Expected) ||
+		if sample.Case != request.Case || sample.State != "accepted" || len(sample.OperationIDs) != len(request.Expected) ||
 			(request.Command == "submit-batch" && !releaseIdentifier(sample.BatchID)) ||
 			(request.Command != "submit-batch" && sample.BatchID != "") {
 			return nil, false
 		}
-		sample.rtt = time.Duration(math.Round(sample.RTTMS * float64(time.Millisecond)))
+		observedAt, valid := observedAdmissionResponse(report, i, *sample)
+		if !valid || sample.SentAt.Before(at) || math.Abs(sample.QueueMS-durationMS(sample.SentAt.Sub(at))) > 0.001 {
+			return nil, false
+		}
+		sample.rtt = observedAt.Sub(*sample.SentAt)
 		for j, id := range sample.OperationIDs {
 			if !releaseIdentifier(id) {
 				return nil, false
