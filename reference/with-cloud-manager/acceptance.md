@@ -190,6 +190,17 @@ go -C reference/with-cloud-manager test -race ./internal/delivery \
 
 回归用例填充 2 万条热接收端记录，核对冷接收端、单一热接收端及空回补类别的实际领取结果和发件箱扫描行数。另在本地 PostgreSQL 18 的 50 个接收端夹具中填充 20 万条热积压和 1 条冷事件。通用执行计划下，冷接收端领取从扫描 200,001 行变为先按索引探测可用记录，再按索引定向领取并通过主键更新。共享缓冲页访问从 2,898 降至 30。单次执行观测从 30.9 毫秒降至 0.17 毫秒。该样本仅测数据库领取语句，线上吞吐和延迟仍须按实际积压、并发发布器和接收端响应验证。
 
+### 事件发布器数据库恢复验收
+
+将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许当前角色创建临时 schema 和终止自身会话的测试库。
+
+```sh
+go -C reference/with-cloud-manager test -race ./internal/delivery \
+  -run '^TestAcceptancePublisherRecoversDatabaseWithoutResending$' -count=1
+```
+
+领取事务更新时终止其 PostgreSQL 连接，确认发布器保持运行且接收端尚未收到请求。解除领取故障后，HTTPS 接收端返回 204，结算事务暂时返回只读错误。故障解除后核对原投递结算成功、投递租约释放、事件尝试次数和接收端请求次数均为 1。目标环境的主备切换及超出结算窗口后的回执对账仍须在部署环境验收。
+
 ### CMDB 消费端本地验收
 
 在云管模块运行 `go test ./app/integration/api -run '^TestAcceptanceCMDBConsumer$' -count=1 -v`，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。测试通过 HTTPS 来源、镜像库和消费库核对多页变更、后续页内容被改写但条数相同时拒绝应用、检查点事务失败、双副本竞争及断档恢复。

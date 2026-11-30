@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -14,6 +15,7 @@ import (
 )
 
 const sendTimeout = 8 * time.Second
+const publisherQueryTimeout = 5 * time.Second
 const maxDelay = 10 * time.Minute
 const workersPerLane = 2
 
@@ -86,26 +88,40 @@ func (p *Publisher) runWorkers(ctx context.Context, lanes ...PublisherLane) erro
 }
 
 func (p *Publisher) runWorker(ctx context.Context, lane PublisherLane) error {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
+	retries := 0
 	for ctx.Err() == nil {
 		worked, err := p.step(ctx, lane)
-		if err != nil && ctx.Err() == nil {
-			return err
-		}
-		if !worked {
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-ticker.C:
+		if err != nil {
+			if ctx.Err() != nil {
+				break
 			}
+			if !retryablePublisherDatabaseError(err) {
+				return err
+			}
+			if retries == 0 {
+				slog.WarnContext(ctx, "event publisher waiting for database recovery", "lane", string(lane))
+			}
+			retries = min(retries+1, 6)
+			if !waitPublisher(ctx, publisherDatabaseDelay(retries, 250*time.Millisecond, 5*time.Second)) {
+				break
+			}
+			continue
+		}
+		if retries != 0 {
+			retries = 0
+			slog.InfoContext(ctx, "event publisher database access recovered", "lane", string(lane))
+		}
+		if !worked && !waitPublisher(ctx, time.Second) {
+			break
 		}
 	}
 	return nil
 }
 
 func (p *Publisher) step(ctx context.Context, lane PublisherLane) (bool, error) {
-	c, err := p.store.claim(ctx, p.sinkIDs, lane)
+	query, cancelQuery := context.WithTimeout(ctx, publisherQueryTimeout)
+	c, err := p.store.claim(query, p.sinkIDs, lane)
+	cancelQuery()
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -122,10 +138,7 @@ func (p *Publisher) step(ctx context.Context, lane PublisherLane) (bool, error) 
 	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	result := p.send(sendCtx, destination, c)
 	cancel()
-	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer stop()
-	_, err = p.store.settle(cleanup, c, result)
-	return true, err
+	return true, p.settleDelivery(ctx, c, result)
 }
 
 func (p *Publisher) send(ctx context.Context, d Destination, c claim) settlement {
