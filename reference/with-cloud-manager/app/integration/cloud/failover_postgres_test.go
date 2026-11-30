@@ -3,13 +3,11 @@ package cloudtest
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -19,7 +17,6 @@ import (
 
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/internal/delivery"
-	"with-cloud-manager/internal/operations"
 )
 
 func TestAcceptanceCloudManagerDatabaseFailover(t *testing.T) {
@@ -85,8 +82,8 @@ func TestAcceptanceCloudManagerDatabaseFailover(t *testing.T) {
 	confirmed := submitPITRPower(t, api, cloud, "start", "before-failover")
 	waitPITRDone(t, writer, confirmed.ID)
 	confirmedDelivery := assertPITREvidence(t, writer, confirmed.ID, "succeeded", "done", true)
-	confirmedEvent := failoverTerminalEvent(t, api, confirmed.ID)
-	requireFailoverEventAnchor(t, api, confirmed.ID, confirmedEvent)
+	confirmedEvent := readRecoveryTerminalEvent(t, api, confirmed.ID)
+	requireRecoveryEventAnchor(t, api, confirmed.ID, confirmedEvent)
 	inflight := submitPITRPower(t, api, cloud, "stop", "during-failover")
 	select {
 	case <-effectApplied:
@@ -124,7 +121,7 @@ func TestAcceptanceCloudManagerDatabaseFailover(t *testing.T) {
 	apiRecovery := time.Since(disruptedAt)
 	requireFailoverProbe(t, standbyAPI, "/readyz", http.StatusOK)
 	assertCloudPrimaryStopped(t, primary)
-	requireFailoverEventAnchor(t, api, confirmed.ID, confirmedEvent)
+	requireRecoveryEventAnchor(t, api, confirmed.ID, confirmedEvent)
 	if got := submitPITRPower(t, api, cloud, "start", "before-failover"); got.ID != confirmed.ID || got.Status != "succeeded" {
 		t.Fatalf("confirmed operation identity changed: %+v", got)
 	}
@@ -175,41 +172,6 @@ func TestAcceptanceCloudManagerDatabaseFailover(t *testing.T) {
 	}
 	t.Logf("confirmed operations lost=0, duplicate cloud effects=0, API recovery=%s, read-only settlement=%s",
 		apiRecovery.Round(time.Millisecond), outcomeRecovery.Round(time.Millisecond))
-}
-
-func failoverTerminalEvent(t *testing.T, handler http.Handler, id string) operations.OperationEvent {
-	t.Helper()
-	w := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, rolloutProject+"/operations/"+id+"/events", nil)
-	req.Header.Set("Authorization", "Bearer "+pitrServiceToken)
-	handler.ServeHTTP(w, req)
-	var page struct {
-		Data operations.EventPage `json:"data"`
-	}
-	err := json.NewDecoder(w.Body).Decode(&page)
-	if w.Code != http.StatusOK || err != nil || page.Data.HasMore || len(page.Data.Events) == 0 {
-		t.Fatalf("could not save the pre-failover event: HTTP %d, %v", w.Code, err)
-	}
-	event := page.Data.Events[len(page.Data.Events)-1]
-	if event.Status != "succeeded" || !operations.ValidEventCursorFingerprint(event.CursorFingerprint) {
-		t.Fatal("pre-failover terminal event did not carry a fingerprint")
-	}
-	return event
-}
-
-func requireFailoverEventAnchor(t *testing.T, handler http.Handler, id string, event operations.OperationEvent) {
-	t.Helper()
-	w := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodHead, rolloutProject+"/operations/"+id+"/events/stream", nil)
-	req.Header.Set("Authorization", "Bearer "+pitrServiceToken)
-	req.Header.Set("Prefer", "operation-terminal-status")
-	req.Header.Set("Last-Event-ID", strconv.FormatInt(event.Sequence, 10))
-	req.Header.Set("Operation-Event-Cursor-Fingerprint", event.CursorFingerprint)
-	handler.ServeHTTP(w, req)
-	if w.Code != http.StatusNoContent || w.Header().Get("Operation-Status") != event.Status ||
-		w.Header().Get("Operation-Event-Cursor-Verified") != "true" {
-		t.Fatalf("synchronously replicated event could not be verified: HTTP %d, %v", w.Code, w.Header())
-	}
 }
 
 func requireFailoverProbe(t *testing.T, handler http.Handler, path string, status int) {

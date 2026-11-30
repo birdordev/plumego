@@ -25,6 +25,15 @@ type pitrRecoveryEvidence struct {
 	APIRecoveryMS             int64     `json:"api_recovery_ms"`
 	CloudSettlementMS         int64     `json:"cloud_settlement_ms"`
 	ReceiptReconciliationMS   int64     `json:"receipt_reconciliation_ms"`
+
+	EventContinuity pitrEventContinuity `json:"event_continuity"`
+}
+
+type pitrEventContinuity struct {
+	RetainedSequence  int64 `json:"retained_sequence,string"`
+	DiscardedSequence int64 `json:"discarded_sequence,string"`
+	RewoundSequence   int64 `json:"rewound_sequence,string"`
+	RecoveredSequence int64 `json:"recovered_sequence,string"`
 }
 
 func logPITRRecovery(t *testing.T, evidence pitrRecoveryEvidence) {

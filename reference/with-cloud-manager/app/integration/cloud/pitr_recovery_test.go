@@ -126,6 +126,7 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	prior := submitPITRPower(t, sourceAPI, fixture, "start", "before-point")
 	waitPITRDone(t, source, prior.ID)
 	priorDelivery := assertPITREvidence(t, source, prior.ID, "succeeded", "done", true)
+	priorEvent := readRecoveryTerminalEvent(t, sourceAPI, prior.ID)
 	if fixture.writes.Load() != 1 || !fixture.running.Load() {
 		t.Fatal("pre-target startup was not confirmed by the provider fixture")
 	}
@@ -146,6 +147,8 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	waitPITRDone(t, source, pending.ID)
 	sourceWorker()
 	pendingDelivery := assertPITREvidence(t, source, pending.ID, "succeeded", "done", true)
+	discardedEvent := readRecoveryTerminalEvent(t, sourceAPI, pending.ID)
+	requireRecoveryEventAnchor(t, sourceAPI, pending.ID, discardedEvent)
 	sentAt := time.Now()
 	later := submitPITRPower(t, sourceAPI, fixture, "start", "after-point")
 	clientReceivedAt := time.Now()
@@ -199,6 +202,8 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	if got := assertPITREvidence(t, restored, prior.ID, "succeeded", "done", true); got != priorDelivery {
 		t.Fatal("pre-target delivery identity changed after recovery")
 	}
+	requireRecoveryEventAnchor(t, restoredAPI, prior.ID, priorEvent)
+	rewoundSequence := requirePITREwoundEventAnchor(t, restoredAPI, pending.ID, discardedEvent)
 	assertPITREvidence(t, restored, pending.ID, "applying", "leased", false)
 	if owner, leaseUntil := readWorkerLossLease(t, restored, pending.ID); owner != oldOwner || !leaseUntil.Equal(oldLeaseUntil) {
 		t.Fatal("the physical restore changed the in-flight lease")
@@ -273,6 +278,13 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	if got := assertPITREvidence(t, restored, pending.ID, "succeeded", "done", true); got == pendingDelivery {
 		t.Fatal("recovery fixture did not regenerate the terminal delivery")
 	}
+	recoveredEvent := readRecoveryTerminalEvent(t, restoredAPI, pending.ID)
+	if recoveredEvent.Sequence < discardedEvent.Sequence || recoveredEvent.CursorFingerprint == discardedEvent.CursorFingerprint {
+		t.Fatal("recovered terminal event did not exercise history diverging at or beyond the discarded cursor")
+	}
+	requirePITRDivergedEventAnchor(t, restoredAPI, pending.ID, discardedEvent, recoveredEvent)
+	requireRecoveryEventAnchor(t, restoredAPI, pending.ID, recoveredEvent)
+	requirePITRWatchCursors(t, restoredAPI, pending.ID, discardedEvent, recoveredEvent)
 	assertPITREvidence(t, restored, parked.ID, "queued", "queued", false)
 	var attempts int
 	if err := restored.QueryRowContext(t.Context(), "SELECT attempts FROM cmp_operation_tasks WHERE id=$1", parked.ID).
@@ -324,6 +336,10 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 		DisruptedAt: disruptedAt, FencedAt: fencedAt, ReadyAt: readyAt, TakeoverAt: takeoverAt, SettledAt: settledAt,
 		ReconciledAt: reconciledAt, ConfirmedOperation: prior.ID, RecoveredOperation: pending.ID,
 		MissingPostPointAdmission: later.ID, OriginalLeaseUntil: oldLeaseUntil.UTC(), ProviderWrites: fixture.writes.Load(),
+		EventContinuity: pitrEventContinuity{
+			RetainedSequence: priorEvent.Sequence, DiscardedSequence: discardedEvent.Sequence,
+			RewoundSequence: rewoundSequence, RecoveredSequence: recoveredEvent.Sequence,
+		},
 	})
 }
 
