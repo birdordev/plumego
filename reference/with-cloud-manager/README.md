@@ -978,6 +978,8 @@ cloud-manager operations scale-workload tenant-id project-id --idempotency-key s
 
 成功表示观测到期望副本数已调整。Pod 就绪度继续由采集更新。HPA 或 GitOps 控制器后续变更会作为新的观测进入库存。
 
+Worker 以数据库时间记录伸缩读回的起点。结案时若已发布的较新盘点与目标副本数冲突，保留该盘点并进入待复核。短暂数据库故障时，Worker 在原租约内沿用同一读回证据和时间重试。提交响应丢失时先核对账本，再结算队列。
+
 扩缩容的发布用例须批准侧固定父集群、工作负载身份、厂商 API 版本和前后副本数。发布门禁核对一次派发及已确认的回读结论。见[Kubernetes 工作负载扩缩容发布证据](acceptance.md#kubernetes-工作负载扩缩容发布证据)。
 
 启用 `require_workload_isolation` 后，每个成功扩缩容用例还须提供批准的订阅隔离清单、控制器日志和现场原始归档。门禁复算故障窗口和期限内的恢复快照，核对 API 和控制器的 Git 提交，并比对历史轮次和当前厂商盘点的版本及观测时间。见[订阅隔离发布验收](acceptance.md#将订阅隔离证据纳入扩缩容发布)。

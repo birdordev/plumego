@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,7 +50,16 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 		t.Fatal(err)
 	}
 	kube := &scaleFixture{}
-	collector := &workloadFixture{mutation: func(w http.ResponseWriter, r *http.Request) bool { return kube.serve(t, w, r) }}
+	var nextScaleRead atomic.Pointer[func()]
+	collector := &workloadFixture{mutation: func(w http.ResponseWriter, r *http.Request) bool {
+		handled := kube.serve(t, w, r)
+		if handled && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/scale") {
+			if hook := nextScaleRead.Swap(nil); hook != nil {
+				(*hook)()
+			}
+		}
+		return handled
+	}}
 	scan, refresh, profilePath, readerPath, credentials := prepareWorkloadFixture(t, db, cluster, collector)
 	if err := scan(); err != nil {
 		t.Fatal(err)
@@ -61,7 +72,8 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	saveWorkloadProfile(t, writerPath, cloud.WorkloadScaleProfile{ClusterWorkloadProfile: credentials, MaxReplicas: 8})
 	manifest := filepath.Join(t.TempDir(), "worker.json")
 	saveWorkloadProfile(t, manifest, map[string]string{workloadRef: profilePath})
-	cancel := startWorkloadScaleWorker(t, db, manifest)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	cancel := startWorkloadScaleWorker(t, workerDB, manifest)
 	defer cancel()
 
 	app, err := routers.NewAPI(db, "", nil)
@@ -140,9 +152,13 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	}
 
 	kube.mode.Store(scaleFixtureLoseReceipt)
-	late, err := inventory.NewStore(db).PrepareClusterWorkloads(ctx, inventory.Key{
+	key := inventory.Key{
 		Tenant: scope.Tenant, Account: scope.Account, Region: scope.Region, Kind: provider.KubernetesCluster,
-	}, cluster.id, 1, func(context.Context) ([]provider.ClusterWorkload, error) { return snapshot.Workloads, nil })
+	}
+	late, err := inventory.NewStore(db).PrepareClusterWorkloads(ctx, key, cluster.id, 1,
+		func(context.Context) ([]provider.ClusterWorkload, error) {
+			return slices.Clone(snapshot.Workloads), nil
+		})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,13 +175,61 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	workloadScaleHTTP(t, app, http.MethodPost, operationsPath+op.ID+"/resolution", reviewer, "", "",
 		map[string]string{"decision": "succeeded", "evidence_ref": "kubernetes/unverified"}, http.StatusConflict)
 	kube.mode.Store(scaleFixtureReady)
+	publishNewerSnapshot := func() {
+		commit, err := inventory.NewStore(db).PrepareClusterWorkloads(ctx, key, cluster.id, 1,
+			func(context.Context) ([]provider.ClusterWorkload, error) {
+				return slices.Clone(snapshot.Workloads), nil
+			})
+		if err == nil {
+			err = dbutil.WithTransaction(ctx, db, nil, func(tx *sql.Tx) error { return commit(ctx, tx) })
+		}
+		if err != nil {
+			t.Errorf("publish workload snapshot during scale readback: %v", err)
+		}
+	}
+	nextScaleRead.Store(&publishNewerSnapshot)
+	workloadScaleHTTP(t, app, http.MethodPost, operationsPath+op.ID+"/retry-observation", reviewer, "", "",
+		map[string]string{"evidence_ref": "kubernetes/concurrent-snapshot"}, http.StatusOK)
+	if reason := waitWorkloadScale(t, db, op.ID, "needs_review"); reason != "observation_unavailable" {
+		t.Fatalf("conflicting newer snapshot returned %q", reason)
+	}
+	newer, err := inventory.NewStore(db).ReadClusterWorkloads(ctx, actor, scope)
+	if err != nil || len(newer.Workloads) != 1 || newer.Workloads[0].Desired == nil ||
+		*newer.Workloads[0].Desired != 0 || newer.Snapshot == snapshot.Snapshot {
+		t.Fatalf("newer workload snapshot was not preserved: %+v %v", newer, err)
+	}
+	pitrExec(t, db, `CREATE SEQUENCE fixture_scale_confirmation_conflict;
+		CREATE FUNCTION fixture_retry_scale_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.outcome_reason='workload_scale_observed' AND NOT (SELECT is_called FROM fixture_scale_confirmation_conflict) THEN
+				PERFORM nextval('fixture_scale_confirmation_conflict');
+				RAISE EXCEPTION 'fixture scale confirmation serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_retry_scale_confirmation BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_retry_scale_confirmation();`)
+	loseConfirmationReply := func() { fault.armed.Store(true) }
+	nextScaleRead.Store(&loseConfirmationReply)
 	workloadScaleHTTP(t, app, http.MethodPost, operationsPath+op.ID+"/retry-observation", reviewer, "", "",
 		map[string]string{"evidence_ref": "kubernetes/scale-readback"}, http.StatusOK)
 	waitWorkloadScale(t, db, op.ID, "succeeded")
 	if kube.writes.Load() != 2 {
 		t.Fatalf("ambiguous submission was resent: %d writes", kube.writes.Load())
 	}
-	verifyConfirmedWorkloadScale(t, db, scope, actor, op.ID, snapshot.Snapshot)
+	var attempts int
+	var generation int64
+	var conflict bool
+	if err := db.QueryRowContext(ctx, `SELECT t.attempts,asset.workload_change_generation,
+		(SELECT is_called FROM fixture_scale_confirmation_conflict)
+		FROM cmp_instance_operations AS o JOIN cmp_operation_tasks AS t ON t.id=o.operation_id
+		JOIN cmp_inventory_objects AS asset ON (asset.scope_id,asset.external_id)=(o.scope_id,o.external_id)
+		WHERE o.operation_id=$1`, op.ID).Scan(&attempts, &generation, &conflict); err != nil ||
+		!conflict || !fault.replyLost.Load() || attempts != 1 || generation != 1 {
+		t.Fatalf("scale confirmation recovery: conflict=%t lost_reply=%t attempts=%d generation=%d err=%v",
+			conflict, fault.replyLost.Load(), attempts, generation, err)
+	}
+	verifyConfirmedWorkloadScale(t, db, scope, actor, op.ID, newer.Snapshot)
 	assertWorkloadScaleRelease(t, db, httpAPI, app, cluster.vendor, actor, operationsPath+op.ID)
 	if err := dbutil.WithTransaction(ctx, db, nil, func(tx *sql.Tx) error { return late(ctx, tx) }); !errors.Is(err, inventory.ErrStale) {
 		t.Fatalf("older workload refresh overwrote confirmed scale: %v", err)

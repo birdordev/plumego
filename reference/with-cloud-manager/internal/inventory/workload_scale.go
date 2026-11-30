@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/provider"
@@ -40,18 +41,19 @@ func workloadChangeActive(ctx context.Context, tx *sql.Tx, scopeID int64, id str
 	return active, err
 }
 
-// RecordWorkloadScale writes the verified desired value and prevents a collection started earlier from overwriting the result.
-func RecordWorkloadScale(ctx context.Context, tx *sql.Tx, scope MutationTarget, id string, change provider.WorkloadScaleChange) error {
+// RecordWorkloadScale 用本轮读回更新副本数，并拒绝覆盖冲突的较新盘点。
+func RecordWorkloadScale(ctx context.Context, tx *sql.Tx, scope MutationTarget, id string, change provider.WorkloadScaleChange, readStarted time.Time) error {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT workloads FROM cmp_cluster_workloads
+	var snapshotStarted time.Time
+	err := tx.QueryRowContext(ctx, `SELECT workloads,refresh_started_at FROM cmp_cluster_workloads
 		WHERE (scope_id,external_id,credential_revision)=($1,$2,$3) FOR UPDATE`,
-		scope.ScopeID, id, scope.CredentialRevision).Scan(&raw)
+		scope.ScopeID, id, scope.CredentialRevision).Scan(&raw, &snapshotStarted)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
 		return err
 	default:
-		if err := updateWorkloadScaleSnapshot(ctx, tx, scope.ScopeID, id, raw, change); err != nil {
+		if err := updateWorkloadScaleSnapshot(ctx, tx, scope.ScopeID, id, raw, change, snapshotStarted.After(readStarted), readStarted); err != nil {
 			return err
 		}
 	}
@@ -60,7 +62,9 @@ func RecordWorkloadScale(ctx context.Context, tx *sql.Tx, scope MutationTarget, 
 	return err
 }
 
-func updateWorkloadScaleSnapshot(ctx context.Context, tx *sql.Tx, scopeID int64, id string, raw []byte, change provider.WorkloadScaleChange) error {
+func updateWorkloadScaleSnapshot(ctx context.Context, tx *sql.Tx, scopeID int64, id string, raw []byte,
+	change provider.WorkloadScaleChange, newerSnapshot bool, readStarted time.Time,
+) error {
 	var items []provider.ClusterWorkload
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return err
@@ -73,7 +77,7 @@ func updateWorkloadScaleSnapshot(ctx context.Context, tx *sql.Tx, scopeID int64,
 		if item.Desired != nil && *item.Desired == change.Desired {
 			return nil
 		}
-		if item.Desired == nil || *item.Desired != change.Current {
+		if newerSnapshot || item.Desired == nil || *item.Desired != change.Current {
 			return identity.ErrAccountStale
 		}
 		item.Desired, item.Ready = &change.Desired, nil
@@ -82,9 +86,9 @@ func updateWorkloadScaleSnapshot(ctx context.Context, tx *sql.Tx, scopeID int64,
 			return err
 		}
 		return requireClusterWrite(tx.ExecContext(ctx, `UPDATE cmp_cluster_workloads SET workloads=$3::jsonb,
-			snapshot_id=gen_random_uuid(),observed_at=clock_timestamp(),refresh_started_at=clock_timestamp(),
+			snapshot_id=gen_random_uuid(),observed_at=clock_timestamp(),refresh_started_at=$4,
 			watch_snapshot_id=NULL,watch_binding=NULL,watch_versions=NULL WHERE (scope_id,external_id)=($1,$2)`,
-			scopeID, id, encoded))
+			scopeID, id, encoded, readStarted))
 	}
 	return identity.ErrAccountStale
 }

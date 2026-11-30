@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/birdordev/plumego/x/messaging/mq"
 
@@ -119,9 +120,13 @@ func (s Store) processWorkloadScale(ctx context.Context, task mq.Task, w work) (
 		}
 		w.Status = "observing"
 	}
+	readStarted, err := s.dbTime(ctx)
+	if err != nil {
+		return false, err
+	}
 	result, err := client.ObserveWorkloadScale(ctx, w.workloadScale)
 	if err == nil && result == provider.ActionSucceeded {
-		return false, s.confirmWorkloadScale(ctx, task, w)
+		return false, s.confirmWorkloadScale(ctx, task, w, readStarted)
 	}
 	if task.Attempts >= task.MaxAttempts || (err != nil && !remotePreflightRetryable(err)) {
 		return false, s.transition(ctx, task, w.Status, "needs_review", "workload_scale_requires_evidence", "")
@@ -129,16 +134,17 @@ func (s Store) processWorkloadScale(ctx context.Context, task mq.Task, w work) (
 	return true, nil
 }
 
-func (s Store) confirmWorkloadScale(ctx context.Context, task mq.Task, w work) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+func (s Store) confirmWorkloadScale(ctx context.Context, task mq.Task, w work, readStarted time.Time) error {
+	const reason = "workload_scale_observed"
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		target, err := checkWorkloadScale(ctx, tx, &w)
 		if err != nil {
 			return err
 		}
-		if err := inventory.RecordWorkloadScale(ctx, tx, target, w.AssetID, w.workloadScale); err != nil {
+		if err := inventory.RecordWorkloadScale(ctx, tx, target, w.AssetID, w.workloadScale, readStarted); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "workload_scale_observed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)
