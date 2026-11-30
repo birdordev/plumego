@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +127,62 @@ func TestOperationReleaseRecoveryEvidence(t *testing.T) {
 				result.APIRecoveryMS == nil || *result.APIRecoveryMS != 3000 || result.ReconciliationMS == nil || *result.ReconciliationMS != 2000) {
 				t.Fatalf("unexpected recovery measurements: %+v", result)
 			}
+			if result.EventContinuityVerified != nil {
+				t.Fatal("legacy evidence reported event continuity without an event anchor")
+			}
+		})
+	}
+}
+
+func TestOperationReleaseRecoveryEventContinuity(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		issue string
+		edit  func(*releaseRecoveryFixture)
+	}{
+		{name: "preserved"},
+		{name: "also checks submitted optional evidence", edit: func(f *releaseRecoveryFixture) {
+			f.gate.policy.Recovery[0].RequireEventContinuity = false
+		}},
+		{name: "rejects mismatching optional evidence", issue: "recovery_dispatch_event_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.gate.policy.Recovery[0].RequireEventContinuity = false
+			f.timeline.EventContinuity.RecoveredDispatch = f.timeline.EventContinuity.ConfirmedTerminal
+		}},
+		{name: "missing signed event anchors", issue: "recovery_event_continuity_missing", edit: func(f *releaseRecoveryFixture) {
+			f.timeline.EventContinuity = nil
+		}},
+		{name: "retained terminal replaced at same sequence and time", issue: "recovery_confirmed_terminal_event_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.liveEventContinuity.ConfirmedTerminal.Fingerprint = strings.Repeat("d", 64)
+		}},
+		{name: "dispatch sequence differs by one", issue: "recovery_dispatch_event_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.timeline.EventContinuity.RecoveredDispatch.Sequence = "9007199254740992"
+		}},
+		{name: "older API omits fingerprint", issue: "recovery_settlement_event_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.liveEventContinuity.RecoveredTerminal.Fingerprint = ""
+		}},
+		{name: "signed anchor has malformed fingerprint", issue: "recovery_settlement_event_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.timeline.EventContinuity.RecoveredTerminal.Fingerprint = strings.Repeat("C", 64)
+		}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			f := newReleaseRecoveryFixture(t)
+			want := f.liveEventContinuity
+			f.timeline.EventContinuity = &want
+			f.gate.policy.Recovery[0].RequireEventContinuity = true
+			if scenario.edit != nil {
+				scenario.edit(&f)
+			}
+			f.writeArchive(t)
+			report, err := f.run(t)
+			passed := scenario.issue == ""
+			if (err == nil) != passed || report.Passed != passed || len(report.Recovery) != 1 {
+				t.Fatalf("unexpected recovery report: %+v, %v", report, err)
+			}
+			result := report.Recovery[0]
+			if result.EventContinuityVerified == nil || *result.EventContinuityVerified != passed ||
+				result.Passed != passed || (!passed && !slices.Contains(result.Issues, scenario.issue)) {
+				t.Fatalf("unexpected event continuity result: %+v", result)
+			}
 		})
 	}
 }
@@ -158,7 +215,10 @@ type releaseRecoveryFixture struct {
 	report                   delivery.Reconciliation
 	finishedAt, dispatchedAt time.Time
 	outcomeReason            string
+	liveEventContinuity      releaseRecoveryEventContinuity
 }
+
+const recoveryDispatchSequence = int64(9007199254740993)
 
 func newReleaseRecoveryFixture(t *testing.T) releaseRecoveryFixture {
 	t.Helper()
@@ -184,6 +244,11 @@ func newReleaseRecoveryFixture(t *testing.T) releaseRecoveryFixture {
 		Failures: f.gate.records[0].Failures}
 	f.finishedAt, f.dispatchedAt = point.Add(5*time.Second), start.Add(90*time.Second)
 	f.outcomeReason = "desired_state_observed"
+	f.liveEventContinuity = releaseRecoveryEventContinuity{
+		ConfirmedTerminal: releaseRecoveryEventAnchor{Sequence: "9", Fingerprint: strings.Repeat("a", 64)},
+		RecoveredDispatch: releaseRecoveryEventAnchor{Sequence: strconv.FormatInt(recoveryDispatchSequence, 10), Fingerprint: strings.Repeat("b", 64)},
+		RecoveredTerminal: releaseRecoveryEventAnchor{Sequence: strconv.FormatInt(recoveryDispatchSequence+1, 10), Fingerprint: strings.Repeat("c", 64)},
+	}
 	coverage := &delivery.ReceiptCoverage{From: start, Until: point.Add(7 * time.Second)}
 	f.manifest = delivery.ReceiptManifest{Sink: "it-backup", Tenant: p.Tenant, Project: p.Project, Coverage: coverage}
 	f.report = delivery.Reconciliation{Sink: f.manifest.Sink, Tenant: p.Tenant, Project: p.Project, Coverage: coverage, CheckedAt: point.Add(8 * time.Second),
@@ -244,11 +309,18 @@ func (f releaseRecoveryFixture) serve(t *testing.T) *httptest.Server {
 			if request.URL.Query().Get("after") == "7" {
 				terminal := value.Events[0]
 				first := f.gate.policy.From.Add(80 * time.Second)
+				dispatch := operations.OperationEvent{Sequence: 8, Status: "applying", DispatchWorkerRevision: f.gate.policy.Revision}
+				terminal.CursorFingerprint = f.liveEventContinuity.ConfirmedTerminal.Fingerprint
 				if strings.Contains(request.URL.Path, "/op-recovered/") {
 					terminal.RecordedAt, first = f.finishedAt, f.dispatchedAt
+					dispatch.Sequence = recoveryDispatchSequence
+					dispatch.CursorFingerprint = f.liveEventContinuity.RecoveredDispatch.Fingerprint
+					terminal.Sequence = recoveryDispatchSequence + 1
+					terminal.CursorFingerprint = f.liveEventContinuity.RecoveredTerminal.Fingerprint
 				}
-				value.Events = []operations.OperationEvent{{Sequence: 8, Status: "applying", RecordedAt: first,
-					DispatchWorkerRevision: f.gate.policy.Revision}, terminal}
+				dispatch.RecordedAt = first
+				value.Events = []operations.OperationEvent{dispatch, terminal}
+				value.NextAfter = terminal.Sequence
 				data = value
 			}
 		}

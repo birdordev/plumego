@@ -121,9 +121,10 @@ func matchesLiveRecoveryReceipt(receipt delivery.TerminalReceipt, state string, 
 		return false
 	}
 	if state == "matched" {
-		return receipt.OccurredAt.Equal(observed.terminalAt)
+		return receipt.OccurredAt.Equal(observed.terminalEvent.RecordedAt)
 	}
 	// During recovery-reconstruction dispatch the original event may predate the recovery
 	// store's terminal state, but it must fall between first dispatch and that terminal state.
-	return !observed.dispatchedAt.IsZero() && !receipt.OccurredAt.Before(observed.dispatchedAt) && !receipt.OccurredAt.After(observed.terminalAt)
+	dispatchedAt := observed.dispatchEvent.RecordedAt
+	return !dispatchedAt.IsZero() && !receipt.OccurredAt.Before(dispatchedAt) && !receipt.OccurredAt.After(observed.terminalEvent.RecordedAt)
 }

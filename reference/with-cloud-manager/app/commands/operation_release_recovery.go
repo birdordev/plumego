@@ -3,7 +3,10 @@ package commands
 import (
 	"crypto/sha256"
 	"slices"
+	"strconv"
 	"time"
+
+	"with-cloud-manager/internal/operations"
 )
 
 const maximumReleaseRecoveryCases = 16
@@ -18,6 +21,7 @@ type releaseRecoveryCase struct {
 	MaximumAPIRecoveryMS    int64                           `json:"maximum_api_recovery_ms"`
 	MaximumReconciliationMS int64                           `json:"maximum_reconciliation_ms"`
 	AdmissionCoverage       *releaseRecoveryAdmissionPolicy `json:"admission_coverage,omitempty"`
+	RequireEventContinuity  bool                            `json:"require_event_continuity,omitempty"`
 }
 
 type releaseRecoveryArchive struct {
@@ -50,6 +54,24 @@ type releaseRecoveryTimeline struct {
 	ThawedAt           time.Time              `json:"writes_resumed_at"`
 	Failures           releaseFailureCounters `json:"failures"`
 	Version            int                    `json:"version"`
+
+	EventContinuity *releaseRecoveryEventContinuity `json:"event_continuity,omitempty"`
+}
+
+type releaseRecoveryEventContinuity struct {
+	ConfirmedTerminal releaseRecoveryEventAnchor `json:"confirmed_terminal"`
+	RecoveredDispatch releaseRecoveryEventAnchor `json:"recovered_dispatch"`
+	RecoveredTerminal releaseRecoveryEventAnchor `json:"recovered_terminal"`
+}
+
+type releaseRecoveryEventAnchor struct {
+	Sequence    string `json:"sequence"`
+	Fingerprint string `json:"cursor_fingerprint"`
+}
+
+func (a releaseRecoveryEventAnchor) matches(event operations.OperationEvent) bool {
+	return event.Sequence > 0 && a.Sequence == strconv.FormatInt(event.Sequence, 10) &&
+		operations.ValidEventCursorFingerprint(a.Fingerprint) && a.Fingerprint == event.CursorFingerprint
 }
 
 type releaseRecoveryResult struct {
@@ -61,6 +83,8 @@ type releaseRecoveryResult struct {
 	AdmissionCoverage  *admissionArchiveAudit `json:"admission_coverage,omitempty"`
 	Issues             []string               `json:"issues"`
 	Passed             bool                   `json:"passed"`
+
+	EventContinuityVerified *bool `json:"event_continuity_verified,omitempty"`
 }
 
 func validReleaseRecoveryPolicy(policy operationReleasePolicy) bool {
@@ -138,6 +162,12 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 	if !timeline.matchesLedger(confirmed, recovered) {
 		result.Issues = append(result.Issues, "recovery_operation_unverified")
 	}
+	if c.RequireEventContinuity || timeline.EventContinuity != nil {
+		issues := timeline.EventContinuity.issues(confirmed, recovered)
+		verified := len(issues) == 0
+		result.EventContinuityVerified = &verified
+		result.Issues = append(result.Issues, issues...)
+	}
 	for _, counter := range timeline.Failures.counters() {
 		if counter.value == nil || *counter.value != 0 {
 			result.Issues = append(result.Issues, counter.name)
@@ -200,9 +230,28 @@ func (r releaseRecoveryTimeline) matches(policy operationReleasePolicy, c releas
 }
 
 func (r releaseRecoveryTimeline) matchesLedger(confirmed, recovered releaseVerifiedOperation) bool {
-	return !confirmed.dispatchedAt.IsZero() && !confirmed.dispatchedAt.After(confirmed.terminalAt) &&
-		!confirmed.terminalAt.After(r.RecoveryPointAt) &&
-		!recovered.dispatchedAt.IsZero() && !recovered.dispatchedAt.After(r.RecoveryPointAt) && !recovered.operation.DispatchReplayed &&
+	confirmedDispatch, confirmedTerminal := confirmed.dispatchEvent.RecordedAt, confirmed.terminalEvent.RecordedAt
+	recoveredDispatch, recoveredTerminal := recovered.dispatchEvent.RecordedAt, recovered.terminalEvent.RecordedAt
+	return !confirmedDispatch.IsZero() && !confirmedDispatch.After(confirmedTerminal) &&
+		!confirmedTerminal.After(r.RecoveryPointAt) &&
+		!recoveredDispatch.IsZero() && !recoveredDispatch.After(r.RecoveryPointAt) && !recovered.operation.DispatchReplayed &&
 		recovered.operation.OutcomeReason != "" && recovered.operation.OutcomeReason != "manual_review" &&
-		!recovered.terminalAt.Before(r.APIReadyAt) && !recovered.terminalAt.After(r.CloudReconciledAt)
+		!recoveredTerminal.Before(r.APIReadyAt) && !recoveredTerminal.After(r.CloudReconciledAt)
+}
+
+func (c *releaseRecoveryEventContinuity) issues(confirmed, recovered releaseVerifiedOperation) []string {
+	if c == nil {
+		return []string{"recovery_event_continuity_missing"}
+	}
+	var issues []string
+	if !c.ConfirmedTerminal.matches(confirmed.terminalEvent) {
+		issues = append(issues, "recovery_confirmed_terminal_event_unverified")
+	}
+	if !c.RecoveredDispatch.matches(recovered.dispatchEvent) {
+		issues = append(issues, "recovery_dispatch_event_unverified")
+	}
+	if !c.RecoveredTerminal.matches(recovered.terminalEvent) {
+		issues = append(issues, "recovery_settlement_event_unverified")
+	}
+	return issues
 }

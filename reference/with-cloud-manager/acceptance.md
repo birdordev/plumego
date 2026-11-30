@@ -571,6 +571,7 @@ CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
       "confirmed_case": "start-confirmed",
       "recovered_case": "stop-recovered",
       "expected_effects_sha256": "替换为独立预期清单摘要",
+      "require_event_continuity": true,
       "admission_coverage": {
         "source": "production-region-a",
         "workload_sha256": "替换为获批受理负载清单的SHA-256",
@@ -598,6 +599,20 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 ```
 
 在 `timeline.json` 中记录 `version: 1`、策略中的 `name`、`kind`、`revision`、`environment`、`tenant`、`project`，以及两个用例的 `provider`、`account`、`region`、`confirmed_operation`、`recovered_operation`。记录 RFC 3339 时间 `writes_frozen_at`、`recovery_point_at`、`disrupted_at`、`source_fenced_at`、`target_writable_at`、`api_ready_at`、`cloud_reconciled_at` 和 `writes_resumed_at`。`failures` 使用发布用例的五项计数，覆盖整个演练，均须显式为零。故障前先冻结云端写入，旧主隔离时间须早于新主可写。云端对账完成后才能解除冻结，回执复核也须在解冻前完成。
+
+启用 `require_event_continuity` 时，使用 `cloud-manager operations events TENANT PROJECT OPERATION` 从故障前的源库保存已确认操作的终态事件和在途操作的唯一 `applying` 事件。从恢复库保存只读结算后的终态事件。签名前将三条事件各自的 `sequence` 和 `cursor_fingerprint` 原样放入 `timeline.json` 的 `event_continuity`。序号保持十进制字符串。将原始事件分页输出随演练材料保存，供审阅人核对采集时点。
+
+```json
+{
+  "event_continuity": {
+    "confirmed_terminal": {"sequence":"4","cursor_fingerprint":"替换为故障前已确认终态的指纹"},
+    "recovered_dispatch": {"sequence":"6","cursor_fingerprint":"替换为故障前在途操作的派发指纹"},
+    "recovered_terminal": {"sequence":"35","cursor_fingerprint":"替换为恢复后只读结算的终态指纹"}
+  }
+}
+```
+
+`verify-release` 将三条记录与指定构建版本的在线事件账本逐条比对。序号或指纹不符、API 未提供指纹，或策略要求时证据缺失，都会阻止发布。报告给出 `event_continuity_verified` 和对应问题码。旧策略及归档都未使用本字段时，沿用原恢复核验。有提供证据的归档始终接受比对。
 
 签名证据中的同名 `recovery` 项引用三份独立归档，并保存原始文件的 SHA-256。
 
