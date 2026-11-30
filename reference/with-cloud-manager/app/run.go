@@ -84,9 +84,13 @@ func Run(parent context.Context, args []string) (retErr error) {
 	if args[0] == "console-grants" {
 		return commands.RunNativeClient(parent, args[1:], os.Getenv("CLOUD_MANAGER_API_URL"), os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Stdout, nil)
 	}
-	dsn := os.Getenv("CLOUD_MANAGER_DATABASE_URL")
+	const databaseVariable = "CLOUD_MANAGER_DATABASE_URL"
+	dsn, err := databaseURL(os.Getenv, databaseVariable)
+	if err != nil {
+		return err
+	}
 	if dsn == "" {
-		return errors.New("CLOUD_MANAGER_DATABASE_URL is required")
+		return errors.New("CLOUD_MANAGER_DATABASE_URL or CLOUD_MANAGER_DATABASE_URL_FILE is required")
 	}
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
@@ -169,7 +173,11 @@ func Run(parent context.Context, args []string) (retErr error) {
 			return err
 		}
 		var standby *sql.DB
-		if dsn := os.Getenv("CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL"); dsn != "" {
+		dsn, err := databaseURL(os.Getenv, "CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL")
+		if err != nil {
+			return err
+		}
+		if dsn != "" {
 			cfg, err := pgx.ParseConfig(dsn)
 			if err != nil {
 				return errors.New("invalid operation standby database configuration")

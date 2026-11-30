@@ -39,9 +39,12 @@ type admissionArchiveProfile struct {
 }
 
 func runAdmissionArchive(parent context.Context, args []string, getenv func(string) string, in io.Reader, out io.Writer) (retErr error) {
-	dsn := getenv(archiveDatabaseVariable)
+	dsn, err := databaseURL(getenv, archiveDatabaseVariable)
+	if err != nil {
+		return err
+	}
 	if dsn == "" {
-		return errors.New(archiveDatabaseVariable + " is required")
+		return errors.New(archiveDatabaseVariable + " or " + archiveDatabaseVariable + "_FILE is required")
 	}
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
@@ -58,9 +61,12 @@ func runAdmissionArchive(parent context.Context, args []string, getenv func(stri
 	}
 	var standby *pgx.ConnConfig
 	if profile.RequireSynchronousStandby {
-		dsn := getenv(archiveStandbyDatabaseVariable)
+		dsn, err := databaseURL(getenv, archiveStandbyDatabaseVariable)
+		if err != nil {
+			return err
+		}
 		if dsn == "" {
-			return errors.New(archiveStandbyDatabaseVariable + " is required for synchronous admission archives")
+			return errors.New(archiveStandbyDatabaseVariable + " or " + archiveStandbyDatabaseVariable + "_FILE is required for synchronous admission archives")
 		}
 		standby, err = pgx.ParseConfig(dsn)
 		if err != nil {

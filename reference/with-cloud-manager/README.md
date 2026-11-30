@@ -45,11 +45,13 @@ go test -race -timeout 25m ./...
 
 迁移读取 `CLOUD_MANAGER_DATABASE_URL`，集成测试读取 `CLOUD_MANAGER_TEST_DATABASE_URL`。同一数据库可重复执行迁移。API 默认监听 `127.0.0.1:8096`，可用 `CLOUD_MANAGER_LISTEN_ADDR` 设置。`/healthz` 报告进程状态，`/readyz` 同时检查迁移、主库角色和当前连接的读写状态。测试输出中的 `TestAcceptancePostgresAuthorization` 和 `TestAcceptancePostgresInventory` 应为通过，跳过无法证明 PostgreSQL 语义。
 
+使用私有文件交付主库连接串时，将 `CLOUD_MANAGER_DATABASE_URL_FILE` 设为文件路径。每个连接只设置直接变量或 `_FILE` 变量之一。文件须为采用 POSIX 私有权限的常规文件，例如 `0400` 或 `0600`，由运行用户读取。文件最多 16 KiB，内容为单行 PostgreSQL 连接串，可带一个末尾换行。应用会拒绝 URI 中无法解析的查询参数，避免静默忽略 TLS 等连接选项。应用在进程启动时读取，更新文件后重启对应进程以应用新连接。文件异常或两个来源同时设置都会阻止启动。
+
 模块的 SQL 源文件集中在 [migrations/sql](migrations/sql)。编号文件用于版本化迁移，`queue.sql` 随操作迁移执行，其余命名文件由各业务组件用于运行时查询。SQL 随二进制嵌入，部署只需运行原有迁移命令。
 
 高可用部署可使用写入端点，或在连接串中列出候选节点并设置 `target_session_attrs=read-write`。提升备库前先隔离旧主。发布前可执行 [PostgreSQL 同步备库提升演练](acceptance.md#postgresql-同步备库提升演练) 和 [PostgreSQL 时间点恢复演练](acceptance.md#postgresql-时间点恢复演练)。[PostgreSQL 连接属性](https://www.postgresql.org/docs/current/libpq-connect.html)
 
-API 可通过 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL` 启用操作受理备库核验。连接串指向操作主库的物理备库，可列出主备候选节点。备库角色只需对 `cmp_instance_operations`、`cmp_operation_batches` 和 `cmp_operation_batch_items` 具备 `SELECT` 权限。启用后，`/readyz` 同时检查备库连接的角色、持久化设置和读取权限。备库须保持恢复状态并启用 `fsync`。
+API 可通过 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL` 或 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL_FILE` 启用操作受理备库核验。连接串指向操作主库的物理备库，可列出主备候选节点。备库角色只需对 `cmp_instance_operations`、`cmp_operation_batches` 和 `cmp_operation_batch_items` 具备 `SELECT` 权限。启用后，`/readyz` 同时检查备库连接的角色、持久化设置和读取权限。备库须保持恢复状态并启用 `fsync`。
 
 操作账本的单笔、服务目录发起和批次受理须从备库核对项目范围、操作标识、账号、地域、动作和受理时间后才返回 `202`。批次还须核对整批成员及顺序。备库未追平或不可用时，API 返回 `503`，主库可能已经提交并开始执行。保留原请求与 `Idempotency-Key` 重试即可继续取得同一回执。未配置此连接时沿用现有主库提交规则。[操作受理备库核验演练](acceptance.md#操作受理备库核验)
 
@@ -91,7 +93,9 @@ sh reference/with-cloud-manager/deploy/container/build-image.sh "$image"
 | 短操作 Worker | `worker-short.env` | `worker-short/profiles.json` 及对应的厂商配置 |
 | 长操作 Worker | `worker-long.env` | `worker-long/profiles.json` 及对应的厂商配置 |
 
-每份环境文件至少包含一行 `CLOUD_MANAGER_DATABASE_URL=连接串`，可设置该角色的连接池、TLS 或 Worker 模式。环境文件按原样读取，使用无引号的 `KEY=value` 行并限制主机读取权限。连接串会作为容器环境传入，能够检查容器的 Docker 管理员也能读取它。各配置目录须预先创建，在对应容器内挂载为 `/run/cloud-manager`。私有 JSON 及其引用文件需要由 UID `65532` 读取，文件权限设为 `0600`。映射中应引用挂载后的路径，例如 `/run/cloud-manager/tencent-reader.json`。
+各配置目录须预先创建，在对应容器内挂载为 `/run/cloud-manager`。将该角色的连接串放在其私有目录中的 `database-url` 文件，再在对应环境文件中添加 `CLOUD_MANAGER_DATABASE_URL_FILE=/run/cloud-manager/database-url`。连接串文件、私有 JSON 及其引用文件须由容器 UID `65532` 读取，文件权限设为 `0600`。映射中应引用挂载后的路径，例如 `/run/cloud-manager/tencent-reader.json`。
+
+环境文件按原样读取，使用无引号的 `KEY=value` 行，限制主机读取权限，并可设置该角色的连接池、TLS 或 Worker 模式。现有部署也可继续直接设置 `CLOUD_MANAGER_DATABASE_URL`。选择文件方式后，容器环境只含连接串路径。
 
 从仓库根目录运行，使用已构建的镜像或获批的镜像摘要。
 
@@ -3000,7 +3004,7 @@ go run ./cmd/cloud-manager event-disable project-a-audit
 
 #### 部署受理归档接收端
 
-将 `CLOUD_MANAGER_ADMISSION_ARCHIVE_DATABASE_URL` 指向独立故障域的 PostgreSQL。部署或升级时，先用迁移角色执行 `admission-archive migrate`，再用服务角色运行接收进程。PostgreSQL 需要启用 `fsync`。服务角色需要对 `cmp_archived_admissions` 和 `cmp_archived_admission_confirmations` 的 `SELECT`、`INSERT` 权限，对确认表 `confirmed_at` 列的 `UPDATE` 权限，以及对迁移账本的 `SELECT` 权限。启用严格模式时，还须授予确认表 `standby_verified_at` 列的 `UPDATE` 权限。导出、清单草稿和核对用只读角色，该角色仅需读取归档表及确认表。
+使用 `CLOUD_MANAGER_ADMISSION_ARCHIVE_DATABASE_URL` 或 `CLOUD_MANAGER_ADMISSION_ARCHIVE_DATABASE_URL_FILE` 连接独立故障域的 PostgreSQL。部署或升级时，先用迁移角色执行 `admission-archive migrate`，再用服务角色运行接收进程。PostgreSQL 需要启用 `fsync`。服务角色需要对 `cmp_archived_admissions` 和 `cmp_archived_admission_confirmations` 的 `SELECT`、`INSERT` 权限，对确认表 `confirmed_at` 列的 `UPDATE` 权限，以及对迁移账本的 `SELECT` 权限。启用严格模式时，还须授予确认表 `standby_verified_at` 列的 `UPDATE` 权限。导出、清单草稿和核对用只读角色，该角色仅需读取归档表及确认表。
 
 将以下配置保存在权限为 `0600` 或更严格的 JSON 文件中，并将 `CLOUD_MANAGER_ADMISSION_ARCHIVE_PROFILE` 指向该文件。各项目的 `sink` 与对应发布端配置的 `id` 一致，`secret` 使用该接收端的独立签名密钥。同一云管环境的项目绑定使用同一个 `source`，不同环境使用不同的 `source`。直连使用 TLS。由受信任的反向代理终止 TLS 时，接收进程可以监听回环地址。
 
@@ -3033,7 +3037,7 @@ cloud-manager admission-archive export production-region-a \
 
 多节点归档部署用 `synchronous_standby_names` 配置同步备库，以便确认等待备库刷盘。连接串可使用高可用写入端点，或列出候选节点并设置 `target_session_attrs=read-write`。隔离旧主后提升备库，并重建同步组。
 
-启用 `require_synchronous_standby` 时，同时设置 `CLOUD_MANAGER_ADMISSION_ARCHIVE_STANDBY_DATABASE_URL`，使用对两张归档表仅具备 `SELECT` 权限的角色，连接独立故障域的物理备库。可在读写连接串和备库连接串中列出相同候选节点。备库连接只接受 PostgreSQL 恢复中的节点，并要求启用 `fsync`。在发布验收窗口开始前，为全部归档接收实例启用同一保护策略。
+启用 `require_synchronous_standby` 时，再通过 `CLOUD_MANAGER_ADMISSION_ARCHIVE_STANDBY_DATABASE_URL` 或 `CLOUD_MANAGER_ADMISSION_ARCHIVE_STANDBY_DATABASE_URL_FILE` 连接独立故障域的物理备库。备库角色对两张归档表只需 `SELECT` 权限。可在读写连接串和备库连接串中列出相同候选节点。备库连接只接受 PostgreSQL 恢复中的节点，并要求启用 `fsync`。在发布验收窗口开始前，为全部归档接收实例启用同一保护策略。
 
 严格模式使用 `remote_apply`。每笔新回执先从备库核对原始正文、摘要和受理时间，再记录确认时间。首次投递和重投都须从备库读回相同确认，且首次核验时间 `standby_verified_at` 已同步提交，才返回 204。同步组为空、提交期间配置重载或备库尚未读到相同回执时返回 503，发布端可按原投递身份重试。缺少同步组或备库连接不可读时 `/readyz` 返回 503。备库可读但落后时，每笔投递仍按实际读回结果决定。省略开关时沿用现有单节点和多节点提交规则。上线前在目标故障域运行[受理归档库切换与重投演练](acceptance.md#受理归档库切换与重投)。[PostgreSQL 同步复制](https://www.postgresql.org/docs/17/warm-standby.html#SYNCHRONOUS-REPLICATION)
 
