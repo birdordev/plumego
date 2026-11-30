@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -67,8 +68,15 @@ func testPublicCloudVolumeCreation(t *testing.T, f *volumeCreationFixture) {
 	local := httptest.NewTLSServer(app)
 	t.Cleanup(local.Close)
 	store, assets := operations.NewStore(db), inventory.NewStore(db)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	installCreationConfirmationFault(t, db)
+	armConfirmation := sync.OnceFunc(func() { fault.armed.Store(true) })
 	var capGiB atomic.Int32
-	startVolumeCreationWorker(t, store, f, &capGiB)
+	startVolumeCreationWorker(t, operations.NewStore(workerDB), f, &capGiB, func() {
+		if f.sends.Load() == 1 {
+			armConfirmation()
+		}
+	})
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	input := operations.VolumeCreationInput{Account: f.vendor, Region: f.region,
 		VolumeSpec: provider.VolumeSpec{Name: volumeCreationName, Zone: f.zone, DiskType: f.class, SizeGiB: 40, Encrypted: true}}
@@ -150,8 +158,9 @@ func testPublicCloudVolumeCreation(t *testing.T, f *volumeCreationFixture) {
 	}
 	approve(first)
 	op := wait(first, "succeeded")
-	if op.ProviderRequestID != "fixture-create" || op.AssetID != f.firstID || op.VolumeCreationIntent == nil || *op.VolumeCreationIntent != input.VolumeSpec {
-		t.Fatalf("incorrect observed creation %+v", op)
+	assertCreationConfirmationRecovered(t, db, first.ID, fault)
+	if op.ProviderRequestID != "fixture-create" || op.AssetID != f.firstID || op.VolumeCreationIntent == nil || *op.VolumeCreationIntent != input.VolumeSpec || f.sends.Load() != 1 {
+		t.Fatalf("incorrect observed creation %+v sends=%d", op, f.sends.Load())
 	}
 	if _, _, err := assets.ScanPage(ctx, early, staleAssetDiscovery{item: provider.Object{ID: f.firstID}}); !errors.Is(err, inventory.ErrStale) {
 		t.Fatalf("older scan could change new volume: %v", err)
@@ -174,7 +183,7 @@ func testPublicCloudVolumeCreation(t *testing.T, f *volumeCreationFixture) {
 	assertCreatedVolume(t, db, op, f)
 }
 
-func startVolumeCreationWorker(t *testing.T, store operations.Store, f *volumeCreationFixture, maxGiB *atomic.Int32) {
+func startVolumeCreationWorker(t *testing.T, store operations.Store, f *volumeCreationFixture, maxGiB *atomic.Int32, connected func()) {
 	t.Helper()
 	cloud := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serveVolume(t, w, r) }))
 	t.Cleanup(cloud.Close)
@@ -200,6 +209,7 @@ func startVolumeCreationWorker(t *testing.T, store operations.Store, f *volumeCr
 			if client.Identity() != binding.RemoteIdentity {
 				return nil, identity.ErrForbidden
 			}
+			connected()
 			return client.InstanceOperator(), nil
 		})
 	}()

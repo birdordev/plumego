@@ -408,7 +408,11 @@ func (s Store) confirmCreation(ctx context.Context, task mq.Task, w work, object
 	if err := (provider.Page{Objects: []provider.Object{object}}).Validate(""); err != nil {
 		return s.transition(ctx, task, w.Status, "needs_review", "creation_requires_evidence", "")
 	}
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	reason := "created_resource_observed"
+	if w.ResourceKind == provider.Instance {
+		reason = "created_instance_observed"
+	}
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		var current string
 		if err := tx.QueryRowContext(ctx, "SELECT status FROM cmp_instance_operations WHERE operation_id=$1 FOR UPDATE", w.ID).Scan(&current); err != nil {
 			return err
@@ -424,12 +428,10 @@ func (s Store) confirmCreation(ctx context.Context, task mq.Task, w work, object
 			return err
 		}
 		var linked string
-		reason := "created_resource_observed"
 		if w.ResourceKind == provider.Instance {
 			if err := inventory.RecordCreatedInstanceReadback(ctx, tx, scopeID, w.binding.Provider, object); err != nil {
 				return err
 			}
-			reason = "created_instance_observed"
 		}
 		err = tx.QueryRowContext(ctx, `UPDATE cmp_instance_operations SET scope_id=$2,external_id=$3,status='succeeded',
 			outcome_reason=$4,updated_at=statement_timestamp()

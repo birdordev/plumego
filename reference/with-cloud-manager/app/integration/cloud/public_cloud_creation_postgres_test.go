@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,6 +34,32 @@ import (
 )
 
 const fixtureLaunchTag = "plumego-cmp-launch"
+
+func installCreationConfirmationFault(t *testing.T, db *sql.DB) {
+	t.Helper()
+	pitrExec(t, db, `CREATE SEQUENCE fixture_creation_confirmation_conflict;
+		CREATE FUNCTION fixture_creation_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.outcome_reason IN ('created_instance_observed','created_resource_observed')
+				AND NOT (SELECT is_called FROM fixture_creation_confirmation_conflict) THEN
+				PERFORM nextval('fixture_creation_confirmation_conflict');
+				RAISE EXCEPTION 'fixture creation confirmation serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_creation_confirmation_retry BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_creation_confirmation_retry();`)
+}
+
+func assertCreationConfirmationRecovered(t *testing.T, db *sql.DB, id string, fault *commitReplyFault) {
+	t.Helper()
+	waitPITRDone(t, db, id)
+	var conflict bool
+	err := db.QueryRowContext(t.Context(), `SELECT is_called FROM fixture_creation_confirmation_conflict`).Scan(&conflict)
+	if err != nil || !conflict || !fault.replyLost.Load() {
+		t.Fatalf("creation confirmation: conflict=%t lost_reply=%t error=%v", conflict, fault.replyLost.Load(), err)
+	}
+}
 
 func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 	for _, tc := range []struct {
@@ -146,15 +174,22 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 			deny, allow := save("deny.json", nil), save("allow.json", []string{tc.size})
 			var enabled atomic.Bool
 			store := operations.NewStore(db)
+			workerDB, fault := workerDBWithLostCommitReply(t, db)
+			installCreationConfirmationFault(t, db)
+			armConfirmation := sync.OnceFunc(func() { fault.armed.Store(true) })
 			worker, cancel := context.WithCancel(ctx)
 			done := make(chan error, 1)
 			go func() {
-				done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+				done <- operations.NewStore(workerDB).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 					path := deny
 					if enabled.Load() {
 						path = allow
 					}
-					return cloud.ConnectPublicCloudOperator(ctx, binding, path, transport)
+					client, err := cloud.ConnectPublicCloudOperator(ctx, binding, path, transport)
+					if err == nil && fixture.ready.Load() {
+						armConfirmation()
+					}
+					return client, err
 				})
 			}()
 			defer func() {
@@ -238,19 +273,21 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 				}
 				return before
 			})
-			var published, instanceLinked bool
+			assertCreationConfirmationRecovered(t, db, launch.ID, fault)
+			var published int
+			var instanceLinked bool
 			var name, status, size string
 			if err := db.QueryRowContext(ctx, `SELECT
-				EXISTS(SELECT 1 FROM cmp_operation_event_outbox AS d JOIN cmp_instance_operation_events AS e ON e.event_id=d.sequence
+				(SELECT count(*) FROM cmp_operation_event_outbox AS d JOIN cmp_instance_operation_events AS e ON e.event_id=d.sequence
 					WHERE d.event_type='instance.operation.succeeded' AND e.operation_id=$1
 					AND strpos(convert_from(d.body,'UTF8'),$5)=0),
 				o.links @> jsonb_build_array(jsonb_build_object('kind','subnet','id',$3::text,'relation','in_subnet')),
 				o.name,o.status,o.instance_type
 				FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING(scope_id)
 				WHERE (s.account_id,s.kind,o.external_id)=($2,'instance',$4)`, launch.ID, tc.name, tc.subnet, tc.instance, *fixture.marker.Load()).
-				Scan(&published, &instanceLinked, &name, &status, &size); err != nil || !instanceLinked || !published ||
+				Scan(&published, &instanceLinked, &name, &status, &size); err != nil || !instanceLinked || published != 1 ||
 				name != input.Name || status != tc.running || size != tc.size {
-				t.Fatalf("confirmed asset name=%q status=%q size=%q linkage=%t event=%t: %v", name, status, size, instanceLinked, published, err)
+				t.Fatalf("confirmed asset name=%q status=%q size=%q linkage=%t events=%d: %v", name, status, size, instanceLinked, published, err)
 			}
 			fixture.wrongResult.Store(true)
 			fixture.jobPending.Store(tc.name == provider.HuaweiECS)

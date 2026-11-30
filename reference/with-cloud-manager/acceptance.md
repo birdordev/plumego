@@ -223,6 +223,8 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 分别用腾讯云、阿里云和华为云的实例启动协议夹具验证领取只读错误、回执事务序列化冲突、已提交回执的响应丢失和队列确认冲突。核对每个厂商只接收一次启动请求，账本保留原回执，派发、观测和成功事件各一条。
 
+用同一数据库配置运行 `go -C reference/with-cloud-manager test -race ./app/integration/cloud -run '^TestAcceptancePublicCloud(Instance|Volume)Creation$' -count=1`。三云实例和云盘创建夹具在资产登记事务中先注入序列化冲突，再丢弃成功提交的响应。验收核对队列结算、原云端写入次数、资产归属、迟到盘点拒绝和成功事件唯一性。
+
 用同一数据库配置运行 `go -C reference/with-cloud-manager test -race ./app/integration/cloud -run '^TestAcceptancePublicCloudElasticIPCreation$' -count=1`。三云弹性公网 IP 释放夹具丢弃一次已提交观测的响应，并模拟一次消耗队列尝试号但未提交观测的接管。核对同一观测只计一次，缺口两侧的证据无法触发结案，后续独立复核及连续有效证据可完成释放。
 
 阿里云和华为云退役夹具在提交待复核和成功后丢弃数据库响应。阿里云保盘删除夹具在第二轮完整观测落库时注入序列化冲突。验收要求 Worker 在原租约内确认队列，核对厂商派发次数、库存和预留结算，并检查成功通知只有一条。
