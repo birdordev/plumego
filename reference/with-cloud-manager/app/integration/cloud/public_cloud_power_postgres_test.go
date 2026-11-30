@@ -65,6 +65,23 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	exec(`CREATE SEQUENCE fixture_reboot_confirmation;
+		CREATE FUNCTION fixture_retry_reboot_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.outcome_reason IN ('provider_reboot_confirmed','provider_reboot_failed')
+				AND NOT (SELECT is_called FROM fixture_reboot_confirmation) THEN
+				PERFORM nextval('fixture_reboot_confirmation');
+				RAISE EXCEPTION 'fixture reboot confirmation conflict' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_retry_reboot_confirmation BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_retry_reboot_confirmation();`)
+	shortDB, rebootFault := workerDBWithLostCommitReply(t, db)
+	short, err := cloud.ConfiguredOperationWorkerStore(shortDB, cloud.WorkerConfig{Mode: "dispatch", Tenant: "tenant", Pool: "short"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	installComputeConfirmationConflict(t, db)
 	longDB, volumeFault := workerDBWithLostCommitReply(t, db)
 	long, err := cloud.ConfiguredOperationWorkerStore(longDB, cloud.WorkerConfig{Mode: "dispatch", Tenant: "tenant", Pool: "long"})
@@ -163,7 +180,16 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 			}
 			var armedAfterWrites atomic.Int32
 			var attachReplyLost atomic.Bool
-			go func() { workerDone <- store.RunWorker(workerCtx, connect) }()
+			var loseRebootReply atomic.Bool
+			go func() {
+				workerDone <- short.RunWorker(workerCtx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+					client, err := connect(ctx, binding)
+					if err == nil && fixture.rebootReady.Load() && loseRebootReply.Swap(false) {
+						rebootFault.armed.Store(true)
+					}
+					return client, err
+				})
+			}()
 			go func() {
 				workerDone <- long.RunWorker(workerCtx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 					client, err := connect(ctx, binding)
@@ -263,6 +289,28 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 				t.Fatalf("independent reboot guard: %+v", failed)
 			}
 			rebootEnabled.Store(true)
+			confirmReboot := func(op operations.Operation, status, reason string) {
+				t.Helper()
+				observation := wait(op.ID, "observing", false)
+				if observation.ProviderRequestID != fixture.rebootReceipt() {
+					t.Fatalf("lost correlated reboot receipt: %+v", observation)
+				}
+				waitPendingCloudObservation(t, db, op.ID)
+				pitrExec(t, db, `SELECT setval('fixture_reboot_confirmation',1,false)`)
+				rebootFault.replyLost.Store(false)
+				loseRebootReply.Store(true)
+				fixture.rebootReady.Store(true)
+				result := wait(op.ID, status, true)
+				waitPITRDone(t, db, op.ID)
+				var conflict bool
+				var events int
+				err := db.QueryRowContext(ctx, `SELECT (SELECT is_called FROM fixture_reboot_confirmation),count(*)
+					FROM cmp_instance_operation_events WHERE operation_id=$1 AND status=$2`, op.ID, status).Scan(&conflict, &events)
+				if err != nil || !conflict || !rebootFault.replyLost.Load() || events != 1 ||
+					result.OutcomeReason != reason || result.ProviderRequestID != observation.ProviderRequestID {
+					t.Fatalf("reboot confirmation: conflict=%t lost_reply=%t events=%d result=%+v err=%v", conflict, rebootFault.replyLost.Load(), events, result, err)
+				}
+			}
 			reboot := submit("reboot", item.name+"-reboot", http.StatusAccepted)
 			if fixture.reboots.Load() != 0 {
 				t.Fatal("reboot dispatched before approval")
@@ -288,17 +336,22 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 				if _, err := store.Resolve(ctx, reviewerToken, scope, reboot.ID, resolution); err != nil {
 					t.Fatal(err)
 				}
+				wait(reboot.ID, "succeeded", true)
 			} else {
-				observation := wait(reboot.ID, "observing", false)
-				if observation.ProviderRequestID != fixtureRebootReceipt {
-					t.Fatalf("lost correlated reboot receipt: %+v", observation)
-				}
-				waitPendingCloudObservation(t, db, reboot.ID)
-				fixture.rebootReady.Store(true)
+				confirmReboot(reboot, "succeeded", "provider_reboot_confirmed")
 			}
-			wait(reboot.ID, "succeeded", true)
 			if fixture.reboots.Load() != 1 {
 				t.Fatalf("reboot request sent %d times", fixture.reboots.Load())
+			}
+			if item.name == provider.HuaweiECS {
+				fixture.rebootReady.Store(false)
+				fixture.rebootFailed.Store(true)
+				failedReboot := submit("reboot", item.name+"-reboot-native-failure", http.StatusAccepted)
+				approve(failedReboot)
+				confirmReboot(failedReboot, "failed", "provider_reboot_failed")
+				if fixture.reboots.Load() != 2 {
+					t.Fatalf("failed reboot was dispatched more than once: %d total requests", fixture.reboots.Load())
+				}
 			}
 
 			fixture.exerciseVolumeChanges(t, db, store, app, scope, actorToken, reviewerToken)
@@ -501,10 +554,17 @@ type powerFixture struct {
 	publicCloudResourceFixture
 	volumeMutationFixture
 	deletionFixture
-	instance                                       string
-	beforeRead                                     func(context.Context) error
-	running, wrongScope, revokeOnRead, rebootReady atomic.Bool
-	writes, reads, reboots                         atomic.Int32
+	instance                                                     string
+	beforeRead                                                   func(context.Context) error
+	running, wrongScope, revokeOnRead, rebootReady, rebootFailed atomic.Bool
+	writes, reads, reboots                                       atomic.Int32
+}
+
+func (f *powerFixture) rebootReceipt() string {
+	if f.rebootFailed.Load() {
+		return "fixture-reboot-failed-receipt"
+	}
+	return fixtureRebootReceipt
 }
 
 func (f *powerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -590,12 +650,16 @@ func (f *powerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 			return
 		case r.Method == http.MethodGet && r.URL.Path == base+f.instance:
 			action = "DescribeInstances"
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/"+f.project+"/jobs/"+fixtureRebootReceipt:
-			result := map[string]any{"job_id": fixtureRebootReceipt, "status": "RUNNING"}
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/"+f.project+"/jobs/"+f.rebootReceipt():
+			result := map[string]any{"job_id": f.rebootReceipt(), "status": "RUNNING"}
 			if f.rebootReady.Load() {
-				result["status"] = "SUCCESS"
+				status := "SUCCESS"
+				if f.rebootFailed.Load() {
+					status = "FAIL"
+				}
+				result["status"] = status
 				result["entities"] = map[string]any{"sub_jobs_total": 1, "sub_jobs": []any{map[string]any{
-					"status": "SUCCESS", "entities": map[string]string{"server_id": f.instance},
+					"status": status, "entities": map[string]string{"server_id": f.instance},
 				}}}
 			}
 			write(result)
@@ -654,7 +718,7 @@ func (f *powerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 		case provider.AlibabaECS:
 			write(map[string]string{"RequestId": fixtureRebootReceipt})
 		case provider.HuaweiECS:
-			write(map[string]string{"job_id": fixtureRebootReceipt})
+			write(map[string]string{"job_id": f.rebootReceipt()})
 		}
 	case "StopInstances", "StopInstance", "os-stop":
 		f.writes.Add(1)

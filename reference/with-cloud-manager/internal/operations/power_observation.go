@@ -198,7 +198,8 @@ func checkInstanceObservation(ctx context.Context, tx *sql.Tx, w *work) error {
 }
 
 func (s Store) settleRebootObservation(ctx context.Context, task mq.Task, w work, status, reason string) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	result := workerResult{status: status, reason: reason, requestID: w.ProviderRequestID}
+	err := s.recordWorkerResult(ctx, task, result, func(ctx context.Context, tx *sql.Tx) error {
 		if err := checkOperationTarget(ctx, tx, &w); err != nil {
 			return err
 		}

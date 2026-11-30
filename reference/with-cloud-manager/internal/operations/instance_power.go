@@ -12,7 +12,11 @@ import (
 )
 
 func (s Store) confirmInstancePower(ctx context.Context, task mq.Task, w work, status string) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	reason := "desired_state_observed"
+	if w.Status == "queued" && w.PowerCorrectionIntent != nil {
+		reason = "already_at_expected_power"
+	}
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockInstanceScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -22,10 +26,6 @@ func (s Store) confirmInstancePower(ctx context.Context, task mq.Task, w work, s
 		}
 		if err := inventory.RecordObservedAssetStatus(ctx, tx, scopeID, w.AssetID, status); err != nil {
 			return err
-		}
-		reason := "desired_state_observed"
-		if w.Status == "queued" && w.PowerCorrectionIntent != nil {
-			reason = "already_at_expected_power"
 		}
 		return writeTransition(ctx, tx, task.ID, w.Status, "succeeded", reason, "")
 	})

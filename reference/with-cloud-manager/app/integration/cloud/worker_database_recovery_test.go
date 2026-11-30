@@ -42,11 +42,22 @@ func TestAcceptancePriorityCloudWorkerDatabaseRecovery(t *testing.T) {
 			}
 			workerDB, fault := workerDBWithLostCommitReply(t, db)
 			upstream := cloudFixtureTransport{endpoint, remote.Client().Transport}
-			arm := sync.OnceFunc(func() { fault.armed.Store(true) })
+			armReceipt := sync.OnceFunc(func() { fault.armed.Store(true) })
+			var receiptReplyLost atomic.Bool
+			armConfirmation := sync.OnceFunc(func() {
+				receiptReplyLost.Store(fault.replyLost.Swap(false))
+				fault.armed.Store(true)
+			})
 			stop := startPITRWorker(t, workerDB, pitrWorkerProfile(t, fixture), "dispatch", pitrPowerTransport(func(r *http.Request) (*http.Response, error) {
+				afterDispatch := fixture.writes.Load() != 0
 				response, err := upstream.RoundTrip(r)
-				if err == nil && fixture.writes.Load() != 0 {
-					arm()
+				if err == nil {
+					switch {
+					case afterDispatch:
+						armConfirmation()
+					case fixture.writes.Load() != 0:
+						armReceipt()
+					}
 				}
 				return response, err
 			}))
@@ -59,14 +70,15 @@ func TestAcceptancePriorityCloudWorkerDatabaseRecovery(t *testing.T) {
 				count(*) FILTER (WHERE e.status='applying'),count(*) FILTER (WHERE e.status='observing'),
 				count(*) FILTER (WHERE e.status='succeeded'),
 				(SELECT is_called FROM fixture_claim) AND (SELECT is_called FROM fixture_receipt) AND (SELECT is_called FROM fixture_ack)
+				AND (SELECT is_called FROM fixture_confirmation)
 				FROM cmp_instance_operations o JOIN cmp_operation_tasks q ON q.id=o.operation_id
 				JOIN cmp_instance_operation_events e USING (operation_id)
 				WHERE o.operation_id=$1 GROUP BY o.status,o.provider_request_id,q.attempts`, accepted.ID).
 				Scan(&status, &receipt, &attempts, &applying, &observing, &succeeded, &faultsInjected)
 			if err != nil || status != "succeeded" || receipt != "fixture-power-receipt" || attempts != 2 ||
-				applying != 1 || observing != 1 || succeeded != 1 || !faultsInjected || !fault.replyLost.Load() || fixture.writes.Load() != 1 {
-				t.Fatalf("unexpected recovery ledger: status=%q receipt=%q attempts=%d applying=%d observing=%d succeeded=%d faults=%t lost_commit_reply=%t writes=%d error=%v",
-					status, receipt, attempts, applying, observing, succeeded, faultsInjected, fault.replyLost.Load(), fixture.writes.Load(), err)
+				applying != 1 || observing != 1 || succeeded != 1 || !faultsInjected || !receiptReplyLost.Load() || !fault.replyLost.Load() || fixture.writes.Load() != 1 {
+				t.Fatalf("unexpected recovery ledger: status=%q receipt=%q attempts=%d applying=%d observing=%d succeeded=%d faults=%t lost_receipt_commit=%t lost_confirmation_commit=%t writes=%d error=%v",
+					status, receipt, attempts, applying, observing, succeeded, faultsInjected, receiptReplyLost.Load(), fault.replyLost.Load(), fixture.writes.Load(), err)
 			}
 		})
 	}
@@ -147,6 +159,7 @@ func installWorkerDatabaseFaults(t *testing.T, db *sql.DB) {
 	t.Helper()
 	pitrExec(t, db, `CREATE SEQUENCE fixture_claim;
 		CREATE SEQUENCE fixture_receipt;
+		CREATE SEQUENCE fixture_confirmation;
 		CREATE SEQUENCE fixture_ack;
 		CREATE FUNCTION fixture_fail_worker_queue() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
@@ -165,6 +178,10 @@ func installWorkerDatabaseFaults(t *testing.T, db *sql.DB) {
 			IF OLD.status='applying' AND NEW.status='observing' AND NOT (SELECT is_called FROM fixture_receipt) THEN
 				PERFORM nextval('fixture_receipt');
 				RAISE EXCEPTION 'fixture worker receipt conflict' USING ERRCODE='40001';
+			END IF;
+			IF NEW.outcome_reason='desired_state_observed' AND NOT (SELECT is_called FROM fixture_confirmation) THEN
+				PERFORM nextval('fixture_confirmation');
+				RAISE EXCEPTION 'fixture worker power confirmation conflict' USING ERRCODE='40001';
 			END IF;
 			RETURN NEW;
 		END $$;
