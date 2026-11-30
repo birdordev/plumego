@@ -1,0 +1,81 @@
+x-container: &container
+  image: "${CLOUD_MANAGER_IMAGE:?set CLOUD_MANAGER_IMAGE}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 30s
+
+x-running-role: &running-role
+  <<: *container
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+x-private-directory: &private-directory
+  type: bind
+  target: /run/cloud-manager
+  read_only: true
+  bind:
+    create_host_path: false
+
+services:
+  migrate:
+    <<: *container
+    command: [migrate]
+    env_file:
+      - path: "${CLOUD_MANAGER_ENV_DIR:?set CLOUD_MANAGER_ENV_DIR}/migrate.env"
+        format: raw
+    volumes:
+      - <<: *private-directory
+        source: "${CLOUD_MANAGER_RUNTIME_DIR:?set CLOUD_MANAGER_RUNTIME_DIR}/migrate"
+
+  api:
+    <<: *running-role
+    command: [api]
+    env_file:
+      - path: "${CLOUD_MANAGER_ENV_DIR:?set CLOUD_MANAGER_ENV_DIR}/api.env"
+        format: raw
+    environment:
+      CLOUD_MANAGER_LISTEN_ADDR: "0.0.0.0:8096"
+    volumes:
+      - <<: *private-directory
+        source: "${CLOUD_MANAGER_RUNTIME_DIR:?set CLOUD_MANAGER_RUNTIME_DIR}/api"
+
+  controller:
+    <<: *running-role
+    command: [controller]
+    env_file:
+      - path: "${CLOUD_MANAGER_ENV_DIR:?set CLOUD_MANAGER_ENV_DIR}/controller.env"
+        format: raw
+    environment:
+      CLOUD_MANAGER_CONTROLLER_PROFILES: /run/cloud-manager/profiles.json
+    volumes:
+      - <<: *private-directory
+        source: "${CLOUD_MANAGER_RUNTIME_DIR:?set CLOUD_MANAGER_RUNTIME_DIR}/controller"
+
+  worker-short:
+    <<: *running-role
+    command: [worker]
+    env_file:
+      - path: "${CLOUD_MANAGER_ENV_DIR:?set CLOUD_MANAGER_ENV_DIR}/worker-short.env"
+        format: raw
+    environment:
+      CLOUD_MANAGER_WORKER_POOL: short
+      CLOUD_MANAGER_WORKER_PROFILES: /run/cloud-manager/profiles.json
+    volumes:
+      - <<: *private-directory
+        source: "${CLOUD_MANAGER_RUNTIME_DIR:?set CLOUD_MANAGER_RUNTIME_DIR}/worker-short"
+
+  worker-long:
+    <<: *running-role
+    command: [worker]
+    env_file:
+      - path: "${CLOUD_MANAGER_ENV_DIR:?set CLOUD_MANAGER_ENV_DIR}/worker-long.env"
+        format: raw
+    environment:
+      CLOUD_MANAGER_WORKER_POOL: long
+      CLOUD_MANAGER_WORKER_PROFILES: /run/cloud-manager/profiles.json
+    volumes:
+      - <<: *private-directory
+        source: "${CLOUD_MANAGER_RUNTIME_DIR:?set CLOUD_MANAGER_RUNTIME_DIR}/worker-long"

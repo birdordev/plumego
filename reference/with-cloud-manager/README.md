@@ -79,6 +79,43 @@ sh reference/with-cloud-manager/deploy/container/build-image.sh "$image"
 
 入口进程直接接收容器停止信号。发布时按环境分配连接预算、TLS 和外部 PostgreSQL，先迁移，再部署 API 与后台角色。启用浏览器控制台时，按[控制台身份和入口配置](#浏览器控制台)挂载证书及代理信任，并使用 HTTPS 入口。发布归档记录实际镜像摘要和 Git 提交。
 
+### 使用 Docker Compose 部署
+
+使用 Docker Compose 2.30 或更新版本。准备同一外部 PostgreSQL 的安装角色和各进程运行角色，按表配置五组文件。`CLOUD_MANAGER_ENV_DIR` 是 Compose 客户端读取的环境文件目录。`CLOUD_MANAGER_RUNTIME_DIR` 是 Docker 守护进程可读取的配置目录，同机部署可以指向同一根目录。
+
+| 角色 | 环境文件 | 挂载目录内的配置 |
+| --- | --- | --- |
+| 迁移 | `migrate.env` | `migrate/` 中放数据库 TLS CA 等安装配置 |
+| API | `api.env` | `api/` 中放数据库 TLS CA、控制台证书和代理信任 |
+| 盘点控制器 | `controller.env` | `controller/profiles.json` 及对应的只读厂商配置 |
+| 短操作 Worker | `worker-short.env` | `worker-short/profiles.json` 及对应的厂商配置 |
+| 长操作 Worker | `worker-long.env` | `worker-long/profiles.json` 及对应的厂商配置 |
+
+每份环境文件至少包含一行 `CLOUD_MANAGER_DATABASE_URL=连接串`，可设置该角色的连接池、TLS 或 Worker 模式。环境文件按原样读取，使用无引号的 `KEY=value` 行并限制主机读取权限。连接串会作为容器环境传入，能够检查容器的 Docker 管理员也能读取它。各配置目录须预先创建，在对应容器内挂载为 `/run/cloud-manager`。私有 JSON 及其引用文件需要由 UID `65532` 读取，文件权限设为 `0600`。映射中应引用挂载后的路径，例如 `/run/cloud-manager/tencent-reader.json`。
+
+从仓库根目录运行，使用已构建的镜像或获批的镜像摘要。
+
+```sh
+export CLOUD_MANAGER_IMAGE=cloud-manager:候选标签
+export CLOUD_MANAGER_ENV_DIR=/srv/cloud-manager/env
+export CLOUD_MANAGER_RUNTIME_DIR=/srv/cloud-manager/config
+compose=reference/with-cloud-manager/deploy/container/compose.yaml
+
+docker compose -f "$compose" config --quiet
+docker compose -f "$compose" up -d --scale controller=2 --scale worker-short=2
+```
+
+四个运行角色只在迁移服务成功退出后启动。基础清单通过 Compose 网络提供 `api:8096`，可在同一网络中接入反向代理并扩容 API。[Compose 依赖启动顺序](https://docs.docker.com/compose/how-tos/startup-order/)
+
+只需在本机访问时，改用回环端口清单和单个 API 副本。该清单绑定 `127.0.0.1`，可用 `CLOUD_MANAGER_API_PORT` 修改主机端口。
+
+```sh
+loopback=reference/with-cloud-manager/deploy/container/compose.loopback.yaml
+docker compose -f "$compose" -f "$loopback" up -d --scale api=1
+```
+
+导流时使用 `/readyz` 核对数据库和迁移状态。首发容量、滚动发布和数据库切换按[目标环境验收](acceptance.md)核对。
+
 ## 控制台工作区
 
 登录后进入项目总览。页内并行读取资产盘点覆盖、最近五条操作和最近五条未恢复告警。可从盘点统计进入对应筛选，或直接打开操作与告警详情。三个区域独立报告加载和查询失败，刷新总览会重新读取当前项目。

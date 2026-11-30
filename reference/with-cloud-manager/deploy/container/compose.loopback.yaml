@@ -1,0 +1,6 @@
+services:
+  api:
+    ports:
+      - target: 8096
+        published: "${CLOUD_MANAGER_API_PORT:-8096}"
+        host_ip: "127.0.0.1"
