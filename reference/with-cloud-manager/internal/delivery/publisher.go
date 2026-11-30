@@ -16,6 +16,15 @@ import (
 const sendTimeout = 8 * time.Second
 const maxDelay = 10 * time.Minute
 
+type PublisherLane string
+
+const (
+	PublisherLive     PublisherLane = "live"
+	PublisherBackfill PublisherLane = "backfill"
+)
+
+func (lane PublisherLane) Valid() bool { return lane == PublisherLive || lane == PublisherBackfill }
+
 type Publisher struct {
 	store   Store
 	client  http.Client
@@ -46,10 +55,25 @@ func NewPublisher(ctx context.Context, store Store, destinations []Destination, 
 }
 
 func (p *Publisher) Run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan error, 2)
+	go func() { results <- p.RunLane(ctx, PublisherLive) }()
+	go func() { results <- p.RunLane(ctx, PublisherBackfill) }()
+	first := <-results
+	cancel()
+	return errors.Join(first, <-results)
+}
+
+// RunLane 为独立部署的发布器运行单类事件投递。
+func (p *Publisher) RunLane(ctx context.Context, lane PublisherLane) error {
+	if !lane.Valid() {
+		return errors.New("invalid event publisher lane")
+	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		worked, err := p.step(ctx)
+		worked, err := p.step(ctx, lane)
 		if err != nil && ctx.Err() == nil {
 			return err
 		}
@@ -64,8 +88,8 @@ func (p *Publisher) Run(ctx context.Context) error {
 	return nil
 }
 
-func (p *Publisher) step(ctx context.Context) (bool, error) {
-	c, err := p.store.claim(ctx, p.sinkIDs)
+func (p *Publisher) step(ctx context.Context, lane PublisherLane) (bool, error) {
+	c, err := p.store.claim(ctx, p.sinkIDs, lane)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

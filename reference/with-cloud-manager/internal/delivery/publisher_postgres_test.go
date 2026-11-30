@@ -179,7 +179,7 @@ func TestAcceptanceOperationOutboxRecovery(t *testing.T) {
 	}
 	step := func(want bool) {
 		t.Helper()
-		worked, err := publisher.step(ctx)
+		worked, err := publisher.step(ctx, PublisherLive)
 		if err != nil || worked != want {
 			t.Fatalf("delivery worked=%t expected=%t err=%v", worked, want, err)
 		}
@@ -233,7 +233,7 @@ func TestAcceptanceOperationOutboxRecovery(t *testing.T) {
 	leases := make(chan leaseResult, 2)
 	for range 2 {
 		go func() {
-			lease, err := store.claim(ctx, []string{"secondary"})
+			lease, err := store.claim(ctx, []string{"secondary"}, PublisherLive)
 			leases <- leaseResult{lease, err}
 		}()
 	}
@@ -246,7 +246,7 @@ func TestAcceptanceOperationOutboxRecovery(t *testing.T) {
 	}
 	old := firstLease.lease
 	exec("UPDATE cmp_operation_event_outbox SET lease_until=statement_timestamp()-interval '1 second' WHERE sink_id='secondary'")
-	replacement, err := store.claim(ctx, []string{"secondary"})
+	replacement, err := store.claim(ctx, []string{"secondary"}, PublisherLive)
 	if err != nil || replacement.id != old.id || replacement.token == old.token {
 		t.Fatalf("wrong lease takeover: %v", err)
 	}

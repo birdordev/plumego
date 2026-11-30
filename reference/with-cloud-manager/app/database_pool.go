@@ -16,7 +16,7 @@ func configureDatabasePool(db *sql.DB, command, override string) error {
 		open = 4
 	case command == "workload-controller":
 		open, idle = 8, 4
-	case command == "kvm-evacuation-controller":
+	case command == "kvm-evacuation-controller", command == "event-publisher":
 		open = 2
 	}
 	if override != "" {

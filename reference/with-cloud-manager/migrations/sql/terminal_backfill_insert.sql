@@ -12,7 +12,7 @@ WITH deliveries AS MATERIALIZED (
     ) AS original ON true
     WHERE e.event_id=ANY($4::bigint[]) AND (o.tenant_id,o.project_id)=($2,$3) AND e.status=o.status
 )
-INSERT INTO cmp_operation_event_outbox (sink_id,sequence,public_id,event_type,body)
-SELECT $1,(event).event_id,public_id,topic,COALESCE(body,cmp_operation_delivery_body(operation,event,public_id))
+INSERT INTO cmp_operation_event_outbox (sink_id,sequence,public_id,event_type,body,is_terminal_backfill)
+SELECT $1,(event).event_id,public_id,topic,COALESCE(body,cmp_operation_delivery_body(operation,event,public_id)),true
 FROM deliveries
 ON CONFLICT (sink_id,sequence) WHERE sequence IS NOT NULL DO NOTHING

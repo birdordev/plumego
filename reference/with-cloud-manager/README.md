@@ -2844,7 +2844,7 @@ ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i ~/.ssh/serial -p 22 \
 
 两个池按原操作账本识别任务归属，使用同一队列与租约协议。租约接管和超期清理也受池范围约束。两个池均支持独立副本数、租户专用 Worker 和只读恢复模式。分离数据库角色时，短池和长池的 Worker 分别需要读取 `cmp_operation_short_tasks` 和 `cmp_operation_long_tasks`。升级时先运行迁移，启动两个专用池后排空共享 Worker。回退时排空专用池，再恢复共享 Worker。
 
-盘点、短操作、长操作和账单使用独立进程，各自配置 `CLOUD_MANAGER_DB_MAX_OPEN_CONNS`。该值限制单进程的 PostgreSQL 打开连接数，须为正整数。未设置时，操作 Worker 默认 2 条，普通盘点控制器和账单控制器默认各 4 条，实时工作负载控制器默认 8 条。项目 API 的数据库池可用同一变量独立配置。部署容量按各进程上限乘以副本数求和，并为滚动发布额外预留新旧副本的并发连接。
+盘点、短操作、长操作和账单使用独立进程，各自配置 `CLOUD_MANAGER_DB_MAX_OPEN_CONNS`。该值限制单进程的 PostgreSQL 打开连接数，须为正整数。未设置时，操作 Worker 和事件发布器默认各 2 条，普通盘点控制器和账单控制器默认各 4 条，实时工作负载控制器默认 8 条。项目 API 的数据库池可用同一变量独立配置。部署容量按各进程上限乘以副本数求和，并为滚动发布额外预留新旧副本的并发连接。
 
 #### 三云写入派发预算
 
@@ -3029,7 +3029,7 @@ go run ./cmd/cloud-manager event-disable project-a-audit
 
 接收端 ID 持久绑定租户、项目和 URL。登记后自动接收新事件。暂停后停止新增投递和领取，已领取的事件仍可能发送并完成。以原配置登记可继续处理积压。更换目的地使用新 ID。轮换签名密钥时停止旧发布进程，更新接收端和发布配置后重启。
 
-应用 `0233_terminal_delivery_body` 后，可用以下命令补回晚登记或暂停期间漏掉的成功、失败终态。窗口按账本事件时间计算，包含 `--from` 并排除 `--until`，时间精度最多为微秒，终点须已到达。命令只补当前启用且绑定一致的接收端。
+运行 `cloud-manager migrate` 后，可用以下命令补回晚登记或暂停期间漏掉的成功、失败终态。窗口按账本事件时间计算，包含 `--from` 并排除 `--until`，时间精度最多为微秒，终点须已到达。命令只补当前启用且绑定一致的接收端。
 
 ```sh
 cloud-manager event-backfill-terminal project-a-audit \
@@ -3037,6 +3037,8 @@ cloud-manager event-backfill-terminal project-a-audit \
 ```
 
 每批默认 100 条，上限 500 条。输出 `queued` 为本批新增投递数。重复运行会跳过已有投递，保留其当前状态。同一终态已有其他接收端的投递时，复用原投递 ID 和正文字节。首次补入时沿用实时投递的正文格式及稳定 `effect_id`。命令只写发件箱，由现有发布器签名发送。若同窗有并发补入或迟提交的事件，等相关事务结束后用同一窗口复跑，再以接收端回执对账确认结果。
+
+`0234_event_delivery_lanes` 为新补入的终态保存投递分类，`0235_event_delivery_lane_index` 在线建立领取索引。升级发布器后，`event-publisher` 默认分别运行一个实时发送循环和一个终态回补发送循环。需要独立控制副本数时，可分别运行 `event-publisher live` 和 `event-publisher backfill`。历史接收端的慢响应和重试只占用回补槽位，实时事件仍可领取和发送。旧发布器按原规则领取两类事件，完成滚动升级后所有副本采用独立领取。升级前已经入队的记录继续由实时循环处理，新补投记录在失败、退避及人工重投期间保留原分类。
 
 发布器使用至少一次投递。同一事件的 ID 和正文字节在重试时保持一致。接收端按 `X-Webhook-Timestamp` 与原始正文验证 `X-Webhook-Signature`，签名为 `v1=` 加 HMAC-SHA256 的十六进制编码，签名输入为 `timestamp.body`。接收端应限制时间戳偏差、校验签名正文中的项目，并在去重记录和业务效果持久提交后返回 2xx。`X-Webhook-Delivery` 等于正文 `id`。
 

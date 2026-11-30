@@ -157,7 +157,7 @@ func TestAcceptanceSignedAlertDelivery(t *testing.T) {
 	}
 	step := func() receipt {
 		t.Helper()
-		worked, err := publisher.step(ctx)
+		worked, err := publisher.step(ctx, PublisherLive)
 		if !worked || err != nil {
 			t.Fatalf("publisher worked=%t err=%v", worked, err)
 		}
@@ -191,7 +191,7 @@ func TestAcceptanceSignedAlertDelivery(t *testing.T) {
 		recovery.event.ID == initial.event.ID || recovery.event.Revision != 2 {
 		t.Fatalf("inconsistent recovery: %+v", recovery.event)
 	}
-	if worked, err := publisher.step(ctx); err != nil || worked {
+	if worked, err := publisher.step(ctx, PublisherLive); err != nil || worked {
 		t.Fatalf("legacy sink or duplicate delivery remained: worked=%t err=%v", worked, err)
 	}
 	subscribe("alerts", false)
@@ -199,7 +199,7 @@ func TestAcceptanceSignedAlertDelivery(t *testing.T) {
 		last_verified_failure_at=statement_timestamp(),last_verified_failure_revision=1;
 	      UPDATE cmp_project_alert_checks SET next_at=statement_timestamp();`)
 	evaluate()
-	if worked, err := publisher.step(ctx); err != nil || worked {
+	if worked, err := publisher.step(ctx, PublisherLive); err != nil || worked {
 		t.Fatalf("delivery after opt-out: worked=%t err=%v", worked, err)
 	}
 }

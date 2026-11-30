@@ -147,12 +147,12 @@ func TestAcceptanceTerminalBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	disable(late)
-	if worked, err := publisher.step(ctx); err != nil || worked {
+	if worked, err := publisher.step(ctx, PublisherBackfill); err != nil || worked {
 		t.Fatalf("disabled sink processed backlog: worked = %t, error = %v", worked, err)
 	}
 	register(late)
 	for range 2 {
-		if worked, err := publisher.step(ctx); err != nil || !worked {
+		if worked, err := publisher.step(ctx, PublisherBackfill); err != nil || !worked {
 			t.Fatalf("publisher did not deliver: worked = %t, error = %v", worked, err)
 		}
 	}

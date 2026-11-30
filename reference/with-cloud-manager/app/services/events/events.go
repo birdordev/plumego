@@ -41,6 +41,9 @@ func RunEventCommand(ctx context.Context, db *sql.DB, args []string, profile str
 		if err != nil {
 			return safeDeliveryError(err)
 		}
+		if len(args) == 2 {
+			return safeDeliveryError(publisher.RunLane(ctx, delivery.PublisherLane(args[1])))
+		}
 		return safeDeliveryError(publisher.Run(ctx))
 	}
 	dest, exists := configured[args[1]]
