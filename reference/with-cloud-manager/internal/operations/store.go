@@ -394,7 +394,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, RecoveryFenceMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, RecoveryProofMigration)
+	if err := dbschema.Apply(ctx, db, RecoveryProofMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, "0233_terminal_delivery_body")
 }
 
 const operationFields = "operation_id,account_id,region,COALESCE(external_id,''),action,status,created_at,updated_at,COALESCE(outcome_reason,''),COALESCE(provider_request_id,''),COALESCE(volume_id,''),device,resource_kind,COALESCE(catalog_id,''),COALESCE(catalog_version,0),COALESCE(ticket_policy_revision,0)"

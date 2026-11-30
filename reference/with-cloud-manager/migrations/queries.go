@@ -67,6 +67,16 @@ var reconcileCoverageSQL string
 
 func ReconcileCoverage() string { return reconcileCoverageSQL }
 
+//go:embed sql/terminal_backfill_select.sql
+var terminalBackfillSelectSQL string
+
+func TerminalBackfillSelect() string { return terminalBackfillSelectSQL }
+
+//go:embed sql/terminal_backfill_insert.sql
+var terminalBackfillInsertSQL string
+
+func TerminalBackfillInsert() string { return terminalBackfillInsertSQL }
+
 //go:embed sql/tag_compliance.sql
 var tagComplianceSQL string
 

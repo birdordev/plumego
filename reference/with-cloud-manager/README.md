@@ -3027,7 +3027,16 @@ go run ./cmd/cloud-manager event-retry project-a-audit EVENT_ID
 go run ./cmd/cloud-manager event-disable project-a-audit
 ```
 
-接收端 ID 持久绑定租户、项目和 URL。登记仅适用于之后产生的事件。暂停后停止新增投递和领取，已领取的事件仍可能发送并完成。以原配置登记可继续处理积压。更换目的地使用新 ID。轮换签名密钥时停止旧发布进程，更新接收端和发布配置后重启。
+接收端 ID 持久绑定租户、项目和 URL。登记后自动接收新事件。暂停后停止新增投递和领取，已领取的事件仍可能发送并完成。以原配置登记可继续处理积压。更换目的地使用新 ID。轮换签名密钥时停止旧发布进程，更新接收端和发布配置后重启。
+
+应用 `0233_terminal_delivery_body` 后，可用以下命令补回晚登记或暂停期间漏掉的成功、失败终态。窗口按账本事件时间计算，包含 `--from` 并排除 `--until`，时间精度最多为微秒，终点须已到达。命令只补当前启用且绑定一致的接收端。
+
+```sh
+cloud-manager event-backfill-terminal project-a-audit \
+  --from 2026-11-28T08:00:00Z --until 2026-11-28T09:00:00Z --limit 100
+```
+
+每批默认 100 条，上限 500 条。输出 `queued` 为本批新增投递数。重复运行会跳过已有投递，保留其当前状态。同一终态已有其他接收端的投递时，复用原投递 ID 和正文字节。首次补入时沿用实时投递的正文格式及稳定 `effect_id`。命令只写发件箱，由现有发布器签名发送。若同窗有并发补入或迟提交的事件，等相关事务结束后用同一窗口复跑，再以接收端回执对账确认结果。
 
 发布器使用至少一次投递。同一事件的 ID 和正文字节在重试时保持一致。接收端按 `X-Webhook-Timestamp` 与原始正文验证 `X-Webhook-Signature`，签名为 `v1=` 加 HMAC-SHA256 的十六进制编码，签名输入为 `timestamp.body`。接收端应限制时间戳偏差、校验签名正文中的项目，并在去重记录和业务效果持久提交后返回 2xx。`X-Webhook-Delivery` 等于正文 `id`。
 
@@ -3149,11 +3158,11 @@ cloud-manager event-reconcile project-a-audit < receipts.json
 | `source_missing` | 当前项目缺少回执对应的操作记录。 |
 | `outbox_missing` | 操作终态一致，当前接收端缺少本地投递记录。 |
 | `conflict` | 操作、资源、终态或相同投递 ID 的正文摘要不一致。 |
-| `receiver_missing` | 声明窗口内，本地有终态投递，接收端清单缺少对应业务效果。 |
+| `receiver_missing` | 声明窗口内，本地账本有终态，接收端清单缺少对应业务效果。 |
 
 应用 `0141_operation_terminal_event_time` 后，可在清单增加 `coverage` 对象，声明接收端完整导出的 `from` 和 `until`。两者均为 RFC 3339 时间，包含起点并排除终点。每条回执同时携带签名正文里的 `occurred_at`，清单窗口按该时间导出，终点须在数据库观测时间之前或与之相等。相同投递的时间也参与一致性核对。接收端在该窗内没有终态回执时使用 `"receipts": []`。
 
-带覆盖窗口时，命令还会核对该接收端在同一窗口内的本地终态发件箱。对账按 `effect_id` 识别重新生成的投递。报告在清单结果后按事件发生时间和序号列出缺少回执的记录，并区分本地已投递、失败、已领取和待投递。若缺失超过 1,000 条，命令返回错误，需缩小窗口后复跑。
+带覆盖窗口时，命令读取当前项目的终态账本，再匹配该接收端的发件箱。对账按 `effect_id` 识别重新生成的投递。报告在清单结果后按事件发生时间和序号列出缺少回执的记录，并区分本地已投递、失败、已领取、待投递及从未入队的 `not_enqueued`。若缺失超过 1,000 条，命令返回错误，需缩小窗口后复跑。
 
 可在带 `coverage` 的清单中增加 `expected_effects`，纳入从故障前受理记录及独立核对结果留存的操作。例如 `"expected_effects": [{"operation_id": "op-123", "status": "succeeded"}]`。最多 1,000 项，操作 ID 须唯一，状态为 `succeeded` 或 `failed`。每项须有窗口内的接收端回执，且恢复库确认同一效果和预期终态。报告的 `expected_effects` 逐项给出 `verified`、`receipt_missing`、`receipt_unverified` 或 `status_mismatch`。只要有一项未核实，命令便以非零状态退出，即使两边都已丢失该操作。
 

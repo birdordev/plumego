@@ -66,6 +66,8 @@ func manageEventSink(ctx context.Context, store delivery.Store, dest delivery.De
 		return json.NewEncoder(out).Encode(events)
 	case "event-reconcile":
 		return reconcileEventReceipts(ctx, store, dest, in, out)
+	case "event-backfill-terminal":
+		return backfillTerminal(ctx, store, dest, args[2:], out)
 	case "event-backfill-tickets":
 		limit := delivery.TicketBackfillLimit
 		if len(args) != 2 {
@@ -118,7 +120,7 @@ func reconcileEventReceipts(ctx context.Context, store delivery.Store, dest deli
 func safeDeliveryError(err error) error {
 	if err == nil || errors.Is(err, delivery.ErrBinding) || errors.Is(err, delivery.ErrNotFailed) ||
 		errors.Is(err, delivery.ErrReceiptManifest) || errors.Is(err, delivery.ErrReconcileWindowTooLarge) ||
-		errors.Is(err, delivery.ErrTicketBackfillLimit) || errors.Is(err, ErrEventReconciliationIncomplete) {
+		errors.Is(err, delivery.ErrTicketBackfillLimit) || errors.Is(err, delivery.ErrTerminalBackfillInput) || errors.Is(err, ErrEventReconciliationIncomplete) {
 		return err
 	}
 	return errors.New("event delivery is unavailable")
