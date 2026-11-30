@@ -833,6 +833,12 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 
 将版本 3 清单和报告登记到签名归档后，`verify-release` 还会核对批准项目，并使用该项目的放量快照确认各账号仍有写权限且凭据代次与预检一致。多批预检和放量覆盖核验共用一份快照。启写、停用、撤销共享写权限或凭据轮换后，先确认账号具备当前发布所需权限，再重跑预检并签发新证据。报告使用 `account_bindings_verified` 表示在线核对结果。
 
+##### 覆盖当前放量规则
+
+要把预检设为放量条件，在批准策略中同时启用 `require_api_revision`、`require_rollout_coverage` 和 `require_rollout_preflight_coverage`，并登记至少一批 `cloud_preflight` 签名归档。门禁按快照中的每条生效规则，核对版本匹配的成功操作与通过核验的版本 3 预检。厂商、账号、地域、资源类型必须完全匹配。普通操作的资源类型来自账本，镜像复制的源端和目标端分别需要各自地域的 `image` 预检。已显式冻结且没有生效规则的账号没有预检覆盖要求。
+
+旧版清单的归档仍可一并核验。放量覆盖只计入已通过账号绑定复核的版本 3 清单。缺项时，`rollout_coverage.issues` 返回 `rollout_preflight_scope_unverified`，并给出对应账号、地域、动作、资源类型及适用的复制方向。当前版本的成功操作缺少可识别的资源类型时，返回 `rollout_preflight_kind_unverified`。
+
 #### 已纳管范围采样
 
 按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。

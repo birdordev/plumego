@@ -29,8 +29,14 @@ type releaseCloudPreflightResult struct {
 	BindingsVerified *bool  `json:"account_bindings_verified,omitempty"`
 }
 
+type releasePreflightScope struct {
+	provider, account, region string
+	kind                      provider.Kind
+}
+
 func validReleaseCloudPreflightPolicy(policy operationReleasePolicy) bool {
-	if len(policy.CloudPreflight) > maximumReleaseCases || (len(policy.CloudPreflight) != 0 && !policy.RequireAPIRevision) {
+	if len(policy.CloudPreflight) > maximumReleaseCases || (len(policy.CloudPreflight) != 0 && !policy.RequireAPIRevision) ||
+		(policy.RequireRolloutPreflightCoverage && (!policy.RequireRolloutCoverage || len(policy.CloudPreflight) == 0)) {
 		return false
 	}
 	names := make(map[string]bool, len(policy.CloudPreflight))
@@ -66,7 +72,8 @@ func validReleaseCloudPreflightArchive(approved []releaseCloudPreflightPolicy, a
 }
 
 func verifyReleaseCloudPreflight(archive releaseArchive, policy operationReleasePolicy, approved releaseCloudPreflightPolicy,
-	files releaseCloudPreflightArchive, currentRollout func() *operations.ProjectRolloutSnapshot) releaseCloudPreflightResult {
+	files releaseCloudPreflightArchive, currentRollout func() *operations.ProjectRolloutSnapshot,
+	covered map[releasePreflightScope]bool) releaseCloudPreflightResult {
 	result := releaseCloudPreflightResult{Name: approved.Name, ManifestSHA256: approved.ManifestSHA256}
 	manifestBytes, manifestOK := archive.readVerifiedWithin(files.Manifest, maxCloudPreflightManifest)
 	reportBytes, reportOK := archive.readVerifiedWithin(files.Report, maxCloudPreflightReport)
@@ -105,6 +112,10 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 		result.Passed = verified
 		if !verified {
 			result.Issue = "cloud_preflight_account_bindings_unverified"
+		} else if covered != nil {
+			for _, entry := range manifest.Cases {
+				covered[releasePreflightScope{entry.Provider, entry.Account, entry.Region, entry.Kind}] = true
+			}
 		}
 	}
 	return result

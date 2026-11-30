@@ -120,7 +120,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		report.Passed = report.Capacity.Passed
 	}
 	providerScopes := make(map[[4]string]bool)
-	verifiedRollout := make(map[[4]string][]operations.RolloutVersion)
+	verifiedRollout := make(map[[4]string][]releaseRolloutProof)
 	verifiedCopies := make(map[releaseCopyPair][]operations.OperationRolloutBinding)
 	verifiedOperations := make(map[string]releaseVerifiedOperation, len(policy.Cases))
 	for _, c := range policy.Cases {
@@ -173,7 +173,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 				verifiedCopies[pair] = append(verifiedCopies[pair], bound)
 			} else {
 				scope := c.scope()
-				verifiedRollout[scope] = append(verifiedRollout[scope], bound.Destination)
+				verifiedRollout[scope] = append(verifiedRollout[scope], releaseRolloutProof{version: bound.Destination, kind: verified.operation.ResourceKind})
 			}
 		}
 	}
@@ -195,13 +195,17 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 	for _, entry := range bundle.CloudPreflight {
 		preflightArchives[entry.Name] = entry
 	}
+	var coveredPreflight map[releasePreflightScope]bool
+	if policy.RequireRolloutPreflightCoverage {
+		coveredPreflight = make(map[releasePreflightScope]bool)
+	}
 	for _, approved := range policy.CloudPreflight {
-		result := verifyReleaseCloudPreflight(archive, policy, approved, preflightArchives[approved.Name], currentRollout)
+		result := verifyReleaseCloudPreflight(archive, policy, approved, preflightArchives[approved.Name], currentRollout, coveredPreflight)
 		report.CloudPreflight = append(report.CloudPreflight, result)
 		report.Passed = report.Passed && result.Passed
 	}
 	if policy.RequireRolloutCoverage {
-		report.RolloutCoverage = verifyReleaseRollout(currentRollout(), verifiedRollout, verifiedCopies)
+		report.RolloutCoverage = verifyReleaseRollout(currentRollout(), verifiedRollout, verifiedCopies, coveredPreflight)
 		report.Passed = report.Passed && report.RolloutCoverage.Passed
 	}
 	if revisionCheck != nil {

@@ -22,23 +22,24 @@ import (
 const maximumReleaseCases = 64
 
 type operationReleasePolicy struct {
-	From                     time.Time                     `json:"from"`
-	Until                    time.Time                     `json:"until"`
-	Revision                 string                        `json:"revision"`
-	Environment              string                        `json:"environment"`
-	APIBase                  string                        `json:"api_base"`
-	Tenant                   string                        `json:"tenant"`
-	Project                  string                        `json:"project"`
-	ReviewerPublicKey        string                        `json:"reviewer_public_key"`
-	Cases                    []operationReleaseCase        `json:"cases"`
-	Capacity                 *releaseCapacityPolicy        `json:"capacity,omitempty"`
-	CloudPreflight           []releaseCloudPreflightPolicy `json:"cloud_preflight,omitempty"`
-	Recovery                 []releaseRecoveryCase         `json:"recovery,omitempty"`
-	Version                  int                           `json:"version"`
-	RequireAPIRevision       bool                          `json:"require_api_revision,omitempty"`
-	RequireWorkerRevision    bool                          `json:"require_worker_revision,omitempty"`
-	RequireRolloutCoverage   bool                          `json:"require_rollout_coverage,omitempty"`
-	RequireWorkloadIsolation bool                          `json:"require_workload_isolation,omitempty"`
+	From                            time.Time                     `json:"from"`
+	Until                           time.Time                     `json:"until"`
+	Revision                        string                        `json:"revision"`
+	Environment                     string                        `json:"environment"`
+	APIBase                         string                        `json:"api_base"`
+	Tenant                          string                        `json:"tenant"`
+	Project                         string                        `json:"project"`
+	ReviewerPublicKey               string                        `json:"reviewer_public_key"`
+	Cases                           []operationReleaseCase        `json:"cases"`
+	Capacity                        *releaseCapacityPolicy        `json:"capacity,omitempty"`
+	CloudPreflight                  []releaseCloudPreflightPolicy `json:"cloud_preflight,omitempty"`
+	Recovery                        []releaseRecoveryCase         `json:"recovery,omitempty"`
+	Version                         int                           `json:"version"`
+	RequireAPIRevision              bool                          `json:"require_api_revision,omitempty"`
+	RequireWorkerRevision           bool                          `json:"require_worker_revision,omitempty"`
+	RequireRolloutCoverage          bool                          `json:"require_rollout_coverage,omitempty"`
+	RequireRolloutPreflightCoverage bool                          `json:"require_rollout_preflight_coverage,omitempty"`
+	RequireWorkloadIsolation        bool                          `json:"require_workload_isolation,omitempty"`
 }
 
 type operationReleaseCase struct {

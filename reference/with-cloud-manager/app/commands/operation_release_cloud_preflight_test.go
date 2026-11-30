@@ -84,6 +84,11 @@ func TestOperationReleaseRejectsMissingOrUnapprovedCloudPreflight(t *testing.T) 
 		{"wrong-manifest", func(f *releaseGateFixture) { f.cloudPreflight[0].Manifest.SHA256 = strings.Repeat("b", 64) }},
 		{"reused-archive-file", func(f *releaseGateFixture) { f.cloudPreflight[0].Report.Path = f.cloudPreflight[1].Report.Path }},
 		{"api-revision-unpinned", func(f *releaseGateFixture) { f.policy.RequireAPIRevision = false }},
+		{"rollout-preflight-without-rollout-gate", func(f *releaseGateFixture) { f.policy.RequireRolloutPreflightCoverage = true }},
+		{"rollout-preflight-without-approved-batches", func(f *releaseGateFixture) {
+			f.policy.RequireRolloutCoverage, f.policy.RequireRolloutPreflightCoverage = true, true
+			f.policy.CloudPreflight, f.cloudPreflight = nil, nil
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCloudPreflightReleaseGateFixture(t, nil)

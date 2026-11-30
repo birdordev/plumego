@@ -11,6 +11,7 @@ import (
 	"with-cloud-manager/app/clients/projecthttp"
 	operationhttp "with-cloud-manager/app/handlers/operations"
 	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
 )
 
 type releaseRolloutCoverage struct {
@@ -24,14 +25,20 @@ type releaseRolloutCoverage struct {
 }
 
 type releaseRolloutIssue struct {
-	Code          string `json:"code"`
-	Account       string `json:"account,omitempty"`
-	Provider      string `json:"provider,omitempty"`
-	Region        string `json:"region,omitempty"`
-	Action        string `json:"action,omitempty"`
-	CopyDirection string `json:"copy_direction,omitempty"`
-	PeerAccount   string `json:"peer_account,omitempty"`
-	PeerRegion    string `json:"peer_region,omitempty"`
+	Code          string        `json:"code"`
+	Account       string        `json:"account,omitempty"`
+	Provider      string        `json:"provider,omitempty"`
+	Region        string        `json:"region,omitempty"`
+	Action        string        `json:"action,omitempty"`
+	Kind          provider.Kind `json:"kind,omitempty"`
+	CopyDirection string        `json:"copy_direction,omitempty"`
+	PeerAccount   string        `json:"peer_account,omitempty"`
+	PeerRegion    string        `json:"peer_region,omitempty"`
+}
+
+type releaseRolloutProof struct {
+	version operations.RolloutVersion
+	kind    provider.Kind
 }
 
 type releaseCopyPair struct {
@@ -58,8 +65,8 @@ func readReleaseRollout(ctx context.Context, project *url.URL, policy operationR
 	return &snapshot
 }
 
-func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, verified map[[4]string][]operations.RolloutVersion,
-	copies map[releaseCopyPair][]operations.OperationRolloutBinding) *releaseRolloutCoverage {
+func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, verified map[[4]string][]releaseRolloutProof,
+	copies map[releaseCopyPair][]operations.OperationRolloutBinding, preflight map[releasePreflightScope]bool) *releaseRolloutCoverage {
 	result := &releaseRolloutCoverage{Issues: []releaseRolloutIssue{}}
 	if snapshot == nil {
 		result.Issues = append(result.Issues, releaseRolloutIssue{Code: "rollout_snapshot_unverified"})
@@ -82,27 +89,57 @@ func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, verified 
 			continue
 		}
 		for _, rule := range account.Rules {
+			scope := releaseRolloutIssue{Account: account.Account, Provider: account.Provider, Region: rule.Region, Action: rule.Action,
+				CopyDirection: rule.CopyDirection, PeerAccount: rule.PeerAccount, PeerRegion: rule.PeerRegion}
 			var issue string
+			var kinds []provider.Kind
 			if rule.Action == "copy-image" {
 				issue = releaseCopyRuleIssue(account, rule, accounts, copies)
+				kinds = []provider.Kind{provider.Image}
 			} else {
-				versions := verified[[4]string{account.Provider, account.Account, rule.Region, rule.Action}]
+				proofs := verified[[4]string{account.Provider, account.Account, rule.Region, rule.Action}]
+				for _, proof := range proofs {
+					if proof.version == account.Version() && !slices.Contains(kinds, proof.kind) {
+						kinds = append(kinds, proof.kind)
+					}
+				}
 				switch {
-				case len(versions) == 0:
+				case len(proofs) == 0:
 					issue = "rollout_scope_unverified"
-				case !slices.Contains(versions, account.Version()):
+				case len(kinds) == 0:
 					issue = "rollout_revision_unverified"
 				}
 			}
 			if issue != "" {
-				result.Issues = append(result.Issues, releaseRolloutIssue{Code: issue, Account: account.Account,
-					Provider: account.Provider, Region: rule.Region, Action: rule.Action, CopyDirection: rule.CopyDirection,
-					PeerAccount: rule.PeerAccount, PeerRegion: rule.PeerRegion})
+				scope.Code = issue
+				result.Issues = append(result.Issues, scope)
+				continue
+			}
+			if preflight != nil {
+				result.Issues = appendReleaseRolloutPreflightIssues(result.Issues, scope, kinds, preflight)
 			}
 		}
 	}
 	result.Passed = len(result.Issues) == 0
 	return result
+}
+
+func appendReleaseRolloutPreflightIssues(issues []releaseRolloutIssue, scope releaseRolloutIssue, kinds []provider.Kind,
+	verified map[releasePreflightScope]bool) []releaseRolloutIssue {
+	for _, kind := range kinds {
+		missing := scope
+		switch {
+		case !kind.Valid():
+			missing.Code = "rollout_preflight_kind_unverified"
+		case !verified[releasePreflightScope{scope.Provider, scope.Account, scope.Region, kind}]:
+			missing.Code = "rollout_preflight_scope_unverified"
+			missing.Kind = kind
+		default:
+			continue
+		}
+		issues = append(issues, missing)
+	}
+	return issues
 }
 
 func releaseCopyRuleIssue(account operations.AccountRollout, rule operations.RolloutRule, accounts map[string]operations.AccountRollout,
