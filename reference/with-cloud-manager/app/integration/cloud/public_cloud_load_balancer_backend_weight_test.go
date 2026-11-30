@@ -3,6 +3,7 @@ package cloudtest
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -165,14 +167,16 @@ func testLoadBalancerBackendWeight(t *testing.T, f *backendWeightFixture) {
 		profile.AccessKeyID, profile.AccessKeySecret, profile.SecurityToken = fixtureLaunchKey, fixtureLaunchSecret, fixtureLaunchSession
 	}
 	store := operations.NewStore(db)
+	var confirmationReady atomic.Bool
+	workerDB, workerTransport, assertRecovered := backendConfirmationFault(t, db, transport, &confirmationReady)
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	var enabled atomic.Bool
 	go func() {
-		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+		done <- operations.NewStore(workerDB).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			config := profile
 			config.AllowLoadBalancerBackendWeight = enabled.Load()
-			client, err := publiccloud.Connect(ctx, binding.Provider, config, transport)
+			client, err := publiccloud.Connect(ctx, binding.Provider, config, workerTransport)
 			if err != nil {
 				return nil, err
 			}
@@ -304,8 +308,10 @@ func testLoadBalancerBackendWeight(t *testing.T, f *backendWeightFixture) {
 	approve(first)
 	wait(first, "observing")
 	waitPendingCloudObservation(t, db, first.ID)
+	confirmationReady.Store(true)
 	f.settled.Store(true)
 	op := wait(first, "succeeded")
+	assertRecovered(first.ID)
 	if op.ProviderRequestID != fixtureLoadBalancerReceipt || op.LoadBalancerBackendWeightIntent == nil ||
 		op.LoadBalancerBackendWeightIntent.MemberKey != memberKey || op.LoadBalancerBackendWeightIntent.Weight != 0 {
 		t.Fatalf("missing member evidence: %+v", op)
@@ -343,6 +349,45 @@ func testLoadBalancerBackendWeight(t *testing.T, f *backendWeightFixture) {
 	var events int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_operation_event_outbox WHERE event_type='load-balancer.operation.succeeded'`).Scan(&events); err != nil || events != 2 {
 		t.Fatalf("unexpected outbox: %d %v", events, err)
+	}
+}
+
+func backendConfirmationFault(t *testing.T, db *sql.DB, transport http.RoundTripper, ready *atomic.Bool) (*sql.DB, http.RoundTripper, func(string)) {
+	t.Helper()
+	pitrExec(t, db, `CREATE SEQUENCE fixture_backend_confirmation_conflict;
+		CREATE FUNCTION fixture_backend_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.outcome_reason IN ('load_balancer_backend_attachment_observed','load_balancer_backend_weight_observed')
+				AND NOT (SELECT is_called FROM fixture_backend_confirmation_conflict) THEN
+				PERFORM nextval('fixture_backend_confirmation_conflict');
+				RAISE EXCEPTION 'fixture backend confirmation serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_backend_confirmation_retry BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_backend_confirmation_retry();`)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	arm := sync.OnceFunc(func() { fault.armed.Store(true) })
+	var memberReads atomic.Int32
+	workerTransport := pitrPowerTransport(func(r *http.Request) (*http.Response, error) {
+		res, err := transport.RoundTrip(r)
+		if err == nil && ready.Load() && (r.Header.Get("X-TC-Action") == "DescribeTargetGroupInstances" ||
+			r.Header.Get("X-ACS-Action") == "ListServerGroupServers" ||
+			r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/members")) {
+			memberReads.Add(1)
+			arm()
+		}
+		return res, err
+	})
+	return workerDB, workerTransport, func(id string) {
+		t.Helper()
+		waitPITRDone(t, db, id)
+		ready.Store(false)
+		var conflict bool
+		err := db.QueryRowContext(t.Context(), `SELECT is_called FROM fixture_backend_confirmation_conflict`).Scan(&conflict)
+		if err != nil || !conflict || !fault.replyLost.Load() || memberReads.Load() != 1 {
+			t.Fatalf("backend confirmation recovery: conflict=%t lost_reply=%t provider_reads=%d err=%v", conflict, fault.replyLost.Load(), memberReads.Load(), err)
+		}
 	}
 }
 

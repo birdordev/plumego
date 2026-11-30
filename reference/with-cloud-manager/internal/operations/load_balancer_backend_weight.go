@@ -120,7 +120,8 @@ func (s Store) processLoadBalancerBackendWeight(ctx context.Context, task mq.Tas
 		}
 		return true, nil
 	}
-	err = s.withLease(ctx, task, func(tx *sql.Tx) error {
+	const reason = "load_balancer_backend_weight_observed"
+	err = s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockLoadBalancerScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -132,7 +133,7 @@ func (s Store) processLoadBalancerBackendWeight(ctx context.Context, task mq.Tas
 		if err := inventory.RecordLoadBalancerBackendWeight(ctx, tx, scopeID, credential, w.backendWeight); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "load_balancer_backend_weight_observed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return false, s.endUnavailable(ctx, task, w)

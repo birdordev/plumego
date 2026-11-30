@@ -89,13 +89,15 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 	}
 	var enabled atomic.Bool
 	store := operations.NewStore(db)
+	var confirmationReady atomic.Bool
+	workerDB, workerTransport, assertRecovered := backendConfirmationFault(t, db, transport, &confirmationReady)
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+		done <- operations.NewStore(workerDB).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			config := profile
 			config.AllowLoadBalancerBackendAttach = enabled.Load()
-			client, err := publiccloud.Connect(ctx, binding.Provider, config, transport)
+			client, err := publiccloud.Connect(ctx, binding.Provider, config, workerTransport)
 			if err != nil {
 				return nil, err
 			}
@@ -232,13 +234,18 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 	approve(op)
 	wait(op, "observing")
 	waitPendingCloudObservation(t, db, op.ID)
+	if f.vendor == provider.HuaweiECS {
+		f.changedAddress.Store(true)
+	} else {
+		confirmationReady.Store(true)
+	}
 	f.removed.Store(false)
 	f.settled.Store(true)
 	if f.vendor == provider.HuaweiECS {
-		f.changedAddress.Store(true)
 		wait(op, "needs_review")
 		f.changedAddress.Store(false)
 		enabled.Store(false)
+		confirmationReady.Store(true)
 		retryCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 		defer cancel()
 		for {
@@ -257,6 +264,7 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 		}
 	}
 	op = wait(op, "succeeded")
+	assertRecovered(op.ID)
 	close(release)
 	if err := <-result; !errors.Is(err, inventory.ErrStale) {
 		t.Fatalf("old refresh erased confirmed backend: %v", err)

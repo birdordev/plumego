@@ -168,7 +168,8 @@ func (s Store) processLoadBalancerBackendAttach(ctx context.Context, task mq.Tas
 		}
 		return true, nil
 	}
-	err = s.withLease(ctx, task, func(tx *sql.Tx) error {
+	const reason = "load_balancer_backend_attachment_observed"
+	err = s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockLoadBalancerScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -183,7 +184,7 @@ func (s Store) processLoadBalancerBackendAttach(ctx context.Context, task mq.Tas
 		if _, err := tx.ExecContext(ctx, `UPDATE cmp_load_balancer_backend_attach_intents SET member_key=$2 WHERE operation_id=$1`, w.ID, result.MemberKey); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "load_balancer_backend_attachment_observed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return false, s.endUnavailable(ctx, task, w)
