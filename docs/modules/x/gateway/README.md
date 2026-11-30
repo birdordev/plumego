@@ -58,6 +58,8 @@ implicit replay on a reused connection.
 
 主动健康检查失败后，网关停止选择该后端。先前发出的请求仍可完成并计入统计，其结果不会解除主动探测造成的阻断。后续主动探测成功或显式调用 `SetHealthy(true)` 后，后端可重新接收流量。
 
+对滚动切换或扩容时需要先验证就绪的网关，将 `GatewayConfig.RequireInitialHealth` 设为 `true`，并配置 `HealthCheck`，例如将检查路径设为 `/readyz`。静态和新发现的后端均须先通过主动检查，全部不可用时返回 503。发现新地址会触发一轮检查。已保留的后端继续使用现有健康状态。此模式下，探测与转发使用相同的上游传输配置，包括私有 TLS 信任。WebSocket 地址分别以对应的 HTTP 或 HTTPS 协议探测。自定义负载均衡器应从健康后端中选择。该选项默认关闭。
+
 ## Current test coverage
 
 - `newBackendCircuitBreaker`: nil-config defaults (closed state), explicit config, Trip/Reset lifecycle

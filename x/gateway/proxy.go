@@ -109,6 +109,12 @@ func New(config Config) (*Proxy, error) {
 
 	if cfg.HealthCheck != nil {
 		proxy.health = NewHealthChecker(pool, cfg.HealthCheck)
+		if cfg.RequireInitialHealth {
+			proxy.health.client.Transport = transportPool.createTransport()
+			if cfg.Discovery != nil {
+				proxy.health.rescan = make(chan struct{}, 1)
+			}
+		}
 		proxy.health.Start()
 	}
 
@@ -146,6 +152,14 @@ func (p *Proxy) Middleware() func(http.Handler) http.Handler {
 	}
 }
 
+func (p *Proxy) nextBackend() (*Backend, error) {
+	backend, err := p.balancer.Next(p.pool)
+	if err == nil && p.config.RequireInitialHealth && (backend == nil || !backend.IsHealthy()) {
+		return nil, ErrNoHealthyBackends
+	}
+	return backend, err
+}
+
 // handleHTTP handles HTTP requests
 func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	var lastErr error
@@ -154,7 +168,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	// Retry loop
 	for attempt <= p.config.RetryCount {
 		// Select backend
-		backend, err := p.balancer.Next(p.pool)
+		backend, err := p.nextBackend()
 		if err != nil {
 			p.config.ErrorHandler(w, r, err)
 			return
@@ -424,7 +438,7 @@ func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// Retry loop
 	for attempt <= p.config.RetryCount {
 		// Select backend
-		backend, err := p.balancer.Next(p.pool)
+		backend, err := p.nextBackend()
 		if err != nil {
 			p.config.ErrorHandler(w, r, err)
 			return
@@ -502,6 +516,9 @@ func (p *Proxy) watchServiceDiscovery(ctx context.Context) {
 }
 
 func (p *Proxy) configureBackend(backend *Backend) {
+	if p.config.RequireInitialHealth {
+		backend.health.Or(backendActiveProbeFailed)
+	}
 	if p.config.CircuitBreakerEnabled {
 		backend.SetCircuitBreaker(newBackendCircuitBreaker(backend.URL, p.config.CircuitBreakerConfig))
 	}
@@ -518,6 +535,7 @@ func (p *Proxy) applyDiscoverySnapshot(urls []string) {
 
 	next := make([]*Backend, 0, len(urls))
 	membershipChanged := len(current) != len(urls)
+	added := false
 	for _, target := range urls {
 		parsed, err := url.Parse(target)
 		if err != nil || parsed.Hostname() == "" {
@@ -540,11 +558,15 @@ func (p *Proxy) applyDiscoverySnapshot(urls []string) {
 		p.configureBackend(backend)
 		next = append(next, backend)
 		membershipChanged = true
+		added = true
 	}
 
 	p.pool.replaceBackends(next)
 	if membershipChanged {
 		p.balancer.Reset()
+	}
+	if added && p.config.RequireInitialHealth {
+		p.health.requestCheck()
 	}
 }
 
@@ -559,6 +581,9 @@ func (p *Proxy) Close() {
 		// Stop health checker
 		if p.health != nil {
 			p.health.Stop()
+			if p.config.RequireInitialHealth {
+				p.health.client.CloseIdleConnections()
+			}
 		}
 
 		// Close transport pool

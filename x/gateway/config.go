@@ -51,6 +51,10 @@ type Config struct {
 	// Default: nil (disabled)
 	HealthCheck *HealthCheckConfig
 
+	// RequireInitialHealth 要求静态和动态发现的后端先通过主动检查，再接收流量。
+	// 启用时须配置 HealthCheck。
+	RequireInitialHealth bool
+
 	// FailureThreshold is the number of consecutive failures
 	// before marking a backend as unhealthy
 	// Default: 3
@@ -102,6 +106,9 @@ type Config struct {
 // Validate validates the proxy configuration
 func (c *Config) Validate() error {
 	if c.RetryCount < 0 || c.Timeout < 0 || (c.HealthCheck != nil && c.HealthCheck.Interval < 0) {
+		return ErrInvalidConfig
+	}
+	if c.RequireInitialHealth && c.HealthCheck == nil {
 		return ErrInvalidConfig
 	}
 

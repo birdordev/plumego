@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,6 +15,7 @@ type HealthChecker struct {
 	pool   *BackendPool
 	config *HealthCheckConfig
 	client *http.Client
+	rescan chan struct{}
 
 	mu      sync.Mutex
 	started bool
@@ -40,6 +42,13 @@ func NewHealthChecker(pool *BackendPool, config *HealthCheckConfig) *HealthCheck
 		},
 		ctx:    ctx,
 		cancel: cancel,
+	}
+}
+
+func (h *HealthChecker) requestCheck() {
+	select {
+	case h.rescan <- struct{}{}:
+	default:
 	}
 }
 
@@ -77,6 +86,8 @@ func (h *HealthChecker) run() {
 	for {
 		select {
 		case <-ticker.C:
+			h.checkAll(h.ctx)
+		case <-h.rescan:
 			h.checkAll(h.ctx)
 		case <-h.ctx.Done():
 			return
@@ -117,6 +128,14 @@ func (h *HealthChecker) checkBackend(parent context.Context, backend *Backend) {
 
 	// Build health check URL
 	healthURL := backend.URL + h.config.Path
+	if scheme, rest, ok := strings.Cut(healthURL, "://"); ok {
+		switch strings.ToLower(scheme) {
+		case "ws":
+			healthURL = "http://" + rest
+		case "wss":
+			healthURL = "https://" + rest
+		}
+	}
 
 	// Create request
 	req, err := http.NewRequestWithContext(ctx, h.config.Method, healthURL, nil)
