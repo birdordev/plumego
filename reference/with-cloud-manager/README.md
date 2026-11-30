@@ -2219,6 +2219,8 @@ docker compose -f "$compose" -f "$ingress" -f "$console_ingress" up -d --wait --
 
 业务路径要求 OIDC 网关通过证书授权。入口只在 `POST /console/login` 转发网关写入的身份头，并保留 Cookie、Origin、CSRF 和 WebSocket 升级。使用原生控制台时，OIDC 网关到入口这一段也须以 HTTP/1.1 转发升级。回环探针使用 HTTPS，`/readyz` 通过入口的上游证书访问 API。一个浏览器会话可在不同副本完成登录、读写和退出，原生控制台的已升级连接持续使用建立该连接的副本。
 
+主机上的 [Nginx 与 OAuth2 Proxy 配置](deploy/oidc-gateway/README.md)提供 OIDC 登录、主体转发、上游双向 TLS 和验收步骤。
+
 登录使用租户、发行者与主体标识匹配已经登记的 `human` 主体。浏览器得到有效期一小时的 Secure、HttpOnly、SameSite=Strict Cookie，共用 PostgreSQL 的 API 副本可以读取或撤销该会话。写请求须同时提供同源 `Origin` 和会话 CSRF 头。项目权限随请求重新校验。退出撤销本地会话，网关和身份提供方的退出由各自管理。CLI 继续支持 Bearer 调用。可定期运行 `go run ./cmd/cloud-manager sessions-purge` 清理过期会话，每次最多清理 1000 条。
 
 ### 云账单归档与对账

@@ -1,0 +1,28 @@
+provider = "oidc"
+oidc_issuer_url = "https://id.example.com/realms/cloud-manager"
+client_id = "cloud-manager-console"
+client_secret_file = "/etc/cloud-manager/oidc-gateway/client.secret"
+redirect_url = "https://console.example.com/oauth2/callback"
+scope = "openid email profile"
+email_domains = ["example.com"]
+oidc_email_claim = "email"
+skip_claims_from_profile_url = true
+insecure_oidc_skip_nonce = false
+code_challenge_method = "S256"
+
+http_address = "127.0.0.1:4180"
+upstreams = ["static://202"]
+reverse_proxy = true
+trusted_proxy_ips = ["127.0.0.1/32"]
+set_xauthrequest = true
+skip_provider_button = true
+request_logging = false
+
+cookie_name = "__Host-cmp_oidc"
+cookie_secret_file = "/etc/cloud-manager/oidc-gateway/cookie.secret"
+cookie_path = "/"
+cookie_secure = true
+cookie_httponly = true
+cookie_samesite = "lax"
+cookie_expire = "1h"
+cookie_refresh = "0s"
