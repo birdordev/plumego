@@ -43,7 +43,9 @@ func TestConsoleIngressVerifiesBothTLSHops(t *testing.T) {
 		}
 		applications.Add(1)
 		wantSubject := ""
-		if r.Method == http.MethodPost && r.URL.Path == "/console/login" {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /console/login", "POST /console/logout", "GET /console/session", "HEAD /console/session",
+			"POST /v1/fixtures", "GET /v1/fixtures/stream":
 			wantSubject = subject
 		}
 		if r.Header.Get(consolehttp.ConsoleSubjectHeader) != wantSubject || r.Header.Get("Origin") != origin ||
@@ -143,9 +145,17 @@ func TestConsoleIngressVerifiesBothTLSHops(t *testing.T) {
 		t.Fatal("untrusted callers reached the API replicas")
 	}
 	trusted := frontPKI.Client(frontPKI.Gateway)
-	for _, path := range []string{"/console/login", "/console/session", "/v1/fixtures"} {
-		if status := request(trusted, http.MethodPost, path); status != http.StatusNoContent {
-			t.Fatalf("trusted caller to %s returned %d", path, status)
+	for _, call := range []struct{ method, path string }{
+		{http.MethodPost, "/console/login"},
+		{http.MethodGet, "/console/session"},
+		{http.MethodHead, "/console/session"},
+		{http.MethodPost, "/console/logout"},
+		{http.MethodGet, "/console/assets/fixture.js"},
+		{http.MethodGet, "/openapi.json"},
+		{http.MethodPost, "/v1/fixtures"},
+	} {
+		if status := request(trusted, call.method, call.path); status != http.StatusNoContent {
+			t.Fatalf("trusted %s %s returned %d", call.method, call.path, status)
 		}
 	}
 	streamCtx, cancel := context.WithTimeout(t.Context(), 3*time.Second)

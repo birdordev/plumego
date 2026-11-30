@@ -83,10 +83,14 @@ func (c *consoleIngress) requireProxy(next http.Handler, logger plumelog.Structu
 }
 
 func consoleIngressRequest(r *http.Request) error {
-	if r.Method != http.MethodPost || r.URL.Path != "/console/login" {
+	path := r.URL.Path
+	sessionRead := path == "/console/session" && (r.Method == http.MethodGet || r.Method == http.MethodHead)
+	sessionWrite := (path == "/console/login" || path == "/console/logout") && r.Method == http.MethodPost
+	browserAPI := strings.HasPrefix(path, "/v1/") && len(r.Header.Values("Authorization")) == 0
+	if !sessionRead && !sessionWrite && !browserAPI {
 		r.Header.Del(consolehttp.ConsoleSubjectHeader)
 	}
-	if r.URL.Path == "/readyz" {
+	if path == "/readyz" {
 		r.Header.Del("Cookie")
 		r.Header.Del("Authorization")
 	}
