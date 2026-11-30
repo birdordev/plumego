@@ -46,7 +46,7 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 	t.Cleanup(server.Close)
 	server.Client().Timeout = 12 * time.Second
 	const path = "/v1/tenants/lab/projects/compute/operations/stream-fixture/events/stream"
-	call := func(method, path, token string, headers []string, status int) *http.Response {
+	call := func(method, path, token string, headers []string, status int, preferences ...string) *http.Response {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, nil)
 		if err != nil {
@@ -57,6 +57,9 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 		}
 		for _, value := range headers {
 			req.Header.Add("Last-Event-ID", value)
+		}
+		for _, value := range preferences {
+			req.Header.Add("Prefer", value)
 		}
 		res, err := server.Client().Do(req)
 		if err != nil {
@@ -162,6 +165,29 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 			t.Fatalf("stream capacity did not recover: %d", res.StatusCode)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	const terminalPreference = "operation-terminal-status"
+	call("HEAD", afterLast, freshnessToken, nil, http.StatusOK, terminalPreference)
+	execFreshness(t, db, `WITH scope AS (
+		INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until,running)
+		VALUES ('lab','ali','cn-test','network',1,now(),false) RETURNING scope_id
+	), asset AS (
+		INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
+		SELECT scope_id,'vpc-stream','stream fixture','available',1 FROM scope RETURNING scope_id,external_id
+	)
+	UPDATE cmp_instance_operations AS o SET status='succeeded',scope_id=asset.scope_id,external_id=asset.external_id
+	FROM asset WHERE o.operation_id='stream-fixture'`)
+	ended := call("GET", path+firstPage, freshnessToken, []string{strconv.FormatInt(fixtureSequence+5, 10)}, http.StatusNoContent, terminalPreference)
+	if ended.Header.Get("Operation-Status") != "succeeded" || ended.Header.Get("Preference-Applied") != terminalPreference ||
+		ended.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("wrong terminal response: %v", ended.Header)
+	}
+	call("GET", afterLast, "", nil, http.StatusUnauthorized, terminalPreference)
+	call("HEAD", path+fmt.Sprintf("?after=%d", fixtureSequence+6), freshnessToken, nil, http.StatusOK, terminalPreference)
+	unfinished := call("GET", path+fmt.Sprintf("?after=%d", fixtureSequence+4), freshnessToken, nil, http.StatusOK, terminalPreference)
+	checkEvent(bufio.NewReader(unfinished.Body), 5, "succeeded")
+	if err := unfinished.Body.Close(); err != nil {
+		t.Fatal(err)
 	}
 	call("GET", afterLast, freshnessToken, nil, 200)
 	drain, cancel := context.WithTimeout(t.Context(), 10*time.Second)

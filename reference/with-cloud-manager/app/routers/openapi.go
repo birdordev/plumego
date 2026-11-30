@@ -790,10 +790,12 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		Params: []openapi.Param{
 			{Name: "after", In: "query", Description: "Last-read sequence for the initial connection.", Schema: openapi.String},
 			{Name: "Last-Event-ID", In: "header", Description: "Resume sequence. Takes precedence over after when present.", Schema: openapi.String},
+			{Name: "Prefer", In: "header", Description: "Use operation-terminal-status to return the already consumed terminal result without opening a stream.", Schema: openapi.String},
 		},
 		Responses: map[string]openapi.Response{
 			"200": {Description: "Bounded SSE. Each operation carries a decimal sequence and status. On access revocation you receive access-revoked.",
 				Content: map[string]openapi.MediaType{"text/event-stream": {Schema: openapi.String}}},
+			"204": {Description: "The requested cursor is exactly the last event for a terminal operation. Operation-Status reports succeeded or failed."},
 			"400": {Description: "Invalid cursor"}, "401": {Description: "Missing or invalid credential"},
 			"403": {Description: "Project or operation not accessible"},
 			"429": {Description: "Tenant connection limit reached. Retry-After provides the retry interval in seconds."},

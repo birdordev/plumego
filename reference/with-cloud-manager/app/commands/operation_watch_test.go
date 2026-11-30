@@ -111,6 +111,30 @@ func TestOperationWatchStopsOnDeniedOrInvalidStream(t *testing.T) {
 	}
 }
 
+func TestOperationWatchReturnsPreviouslyConsumedTerminalResult(t *testing.T) {
+	for _, status := range []string{"succeeded", "failed", "queued", ""} {
+		t.Run(status, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.URL.Query().Get("after") != "9007199254740993" || r.Header.Get("Prefer") != "operation-terminal-status" {
+					t.Error("watch did not send the consumed terminal cursor")
+				}
+				w.Header().Set("Operation-Status", status)
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer server.Close()
+			var output bytes.Buffer
+			args := []string{"watch", "tenant", "project", "op", "--after", "9007199254740993", "--timeout", "1s"}
+			err := RunOperationsClient(t.Context(), args, server.URL, watchFixtureToken, nil, &output, server.Client().Transport)
+			want := map[string]error{"succeeded": nil, "failed": errWatchedOperationFailed, "queued": errInvalidWatchStream, "": errInvalidWatchStream}[status]
+			if err != want || output.Len() != 0 || calls.Load() != 1 {
+				t.Fatalf("terminal watch made %d requests, wrote %d bytes and returned %v, want %v", calls.Load(), output.Len(), err, want)
+			}
+		})
+	}
+}
+
 func TestOperationWatchStopsOnCancellationAndShortWrite(t *testing.T) {
 	started, ended := make(chan struct{}), make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

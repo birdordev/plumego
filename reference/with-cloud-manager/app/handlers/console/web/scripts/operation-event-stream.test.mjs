@@ -106,3 +106,18 @@ test('aborting operation tracking clears a pending retry', async (t) => {
   t.mock.timers.tick(60_000)
   assert.equal(fetch.mock.callCount(), 1)
 })
+
+test('operation stream stops without replaying a terminal event already at the cursor', async (t) => {
+  const statuses = ['succeeded', 'failed', 'queued', '']
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    assert.equal(options.headers.get('Prefer'), 'operation-terminal-status')
+    return new Response(null, { status: 204, headers: { 'Operation-Status': statuses.shift() } })
+  })
+  const states = [], events = []
+  for (const expected of ['finished', 'finished', 'invalid', 'invalid']) {
+    assert.equal(await follow(new AbortController().signal, states, events), expected)
+  }
+  assert.equal(fetch.mock.callCount(), 4)
+  assert.deepEqual(events, [])
+  assert.deepEqual(states, [])
+})

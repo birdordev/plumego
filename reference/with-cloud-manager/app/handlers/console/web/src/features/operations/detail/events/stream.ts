@@ -25,11 +25,15 @@ export async function followOperationEvents({ target, after, signal, onState, on
   if (initial > 9223372036854775807n) return 'invalid'
   let cursor = initial
   while (!signal.aborted) {
-    const headers = new Headers({ Accept: 'text/event-stream' })
+    const headers = new Headers({ Accept: 'text/event-stream', Prefer: 'operation-terminal-status' })
     if (cursor !== initial) headers.set('Last-Event-ID', cursor.toString())
     const response = await fetch(url, { headers, signal: AbortSignal.any([signal, AbortSignal.timeout(attemptTimeout)]),
       credentials: 'same-origin', redirect: 'error', cache: 'no-store' }).catch(() => undefined)
     let delay = defaultRetry
+    if (response?.status === 204) {
+      const status = response.headers.get('Operation-Status')
+      return cursor > 0n && (status === 'succeeded' || status === 'failed') ? 'finished' : 'invalid'
+    }
     if (response?.status === 200) {
       const media = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase()
       if (media !== 'text/event-stream' || !response.body) {

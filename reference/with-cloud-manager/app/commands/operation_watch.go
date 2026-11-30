@@ -83,6 +83,7 @@ func connectOperationWatch(ctx context.Context, client *http.Client, target *url
 	}
 	request.Header.Set("Accept", "text/event-stream")
 	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Prefer", "operation-terminal-status")
 	if *cursor > initial {
 		request.Header.Set("Last-Event-ID", strconv.FormatInt(*cursor, 10))
 	}
@@ -97,6 +98,19 @@ func connectOperationWatch(ctx context.Context, client *http.Client, target *url
 	defer func() { _ = response.Body.Close() }()
 	switch response.StatusCode {
 	case http.StatusOK:
+	case http.StatusNoContent:
+		statuses := response.Header.Values("Operation-Status")
+		if *cursor == 0 || len(statuses) != 1 {
+			return false, errInvalidWatchStream
+		}
+		switch statuses[0] {
+		case "succeeded":
+			return true, nil
+		case "failed":
+			return false, errWatchedOperationFailed
+		default:
+			return false, errInvalidWatchStream
+		}
 	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return false, nil
 	default:

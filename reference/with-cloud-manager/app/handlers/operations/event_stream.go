@@ -73,14 +73,24 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 		defer cancel()
 		scope := identity.Scope{Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project")}
 		id := router.Param(r, "operation")
+		terminalStatusPreferred := r.Header.Get("Prefer") == "operation-terminal-status"
 		read := func() (operations.EventPage, error) {
 			queryCtx, cancel := context.WithTimeout(ctx, eventStreamPoll)
 			defer cancel()
+			if terminalStatusPreferred {
+				return store.StreamEvents(queryCtx, token, scope, id, cursor, eventStreamPageSize)
+			}
 			return store.Events(queryCtx, token, scope, id, cursor, eventStreamPageSize)
 		}
 		page, err := read()
 		if err != nil {
 			writeOperationEventError(w, r, err, logger)
+			return
+		}
+		if page.TerminalStatus != "" {
+			w.Header().Set("Operation-Status", page.TerminalStatus)
+			w.Header().Set("Preference-Applied", "operation-terminal-status")
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		controller := http.NewResponseController(w)
@@ -147,6 +157,9 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 				if errors.Is(err, identity.ErrUnauthenticated) || errors.Is(err, identity.ErrForbidden) {
 					send("event: access-revoked\ndata: {}\n\n")
 				}
+				return
+			}
+			if page.TerminalStatus != "" {
 				return
 			}
 		}

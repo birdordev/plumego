@@ -1916,6 +1916,8 @@ cloud-manager audit list TENANT PROJECT --category operation_budget
 
 控制台遇到断线、429 或 503 时自动续读。重连携带最后一条完整接收的事件序号，跳过重复事件，未收齐的事件留到下一次连接。默认每 2 秒重试，服务端提供 `Retry-After` 时在 2 至 60 秒范围内调整。收到 401、403 或 `access-revoked` 时停止跟踪。主动停止或离开操作详情会中止连接和等待中的重试。
 
+CLI 和控制台发送 `Prefer: operation-terminal-status`。如果续读序号正好等于最后一条事件，并且该事件与操作账本均为同一终态，API 返回 204，`Operation-Status` 给出 `succeeded` 或 `failed`。客户端直接停止。CLI 按该终态返回退出码，且不会重复输出已经读过的事件。较早的游标仍会收到尚未读取的事件。
+
 CLI 使用同一项目事件流，可从最近保存的序号继续。
 
 ```sh
