@@ -191,7 +191,14 @@ func (s Store) processLoadBalancerRename(ctx context.Context, task mq.Task, w wo
 }
 
 func (s Store) confirmLoadBalancerRename(ctx context.Context, task mq.Task, w work) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	reason := "load_balancer_name_observed"
+	switch {
+	case w.rename.TargetGroupID != "":
+		reason = "load_balancer_target_group_name_observed"
+	case w.rename.ListenerID != "":
+		reason = "load_balancer_listener_name_observed"
+	}
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockLoadBalancerScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -203,16 +210,10 @@ func (s Store) confirmLoadBalancerRename(ctx context.Context, task mq.Task, w wo
 			if err := inventory.RecordLoadBalancerComponentName(ctx, tx, scopeID, w.rename); err != nil {
 				return err
 			}
-			reason := "load_balancer_listener_name_observed"
-			if w.rename.TargetGroupID != "" {
-				reason = "load_balancer_target_group_name_observed"
-			}
-			return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
-		}
-		if err := inventory.RecordObservedAssetName(ctx, tx, scopeID, w.AssetID, w.rename.CurrentName, w.rename.Name); err != nil {
+		} else if err := inventory.RecordObservedAssetName(ctx, tx, scopeID, w.AssetID, w.rename.CurrentName, w.rename.Name); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "load_balancer_name_observed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)

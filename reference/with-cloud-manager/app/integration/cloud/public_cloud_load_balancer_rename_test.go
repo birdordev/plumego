@@ -97,6 +97,7 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 	ctx, db := t.Context(), dbtest.Open(t)
 	seedLoadBalancerConfiguration(t, db, &f.loadBalancerConfigurationFixture)
 	action, suffix := "rename-load-balancer", "rename"
+	reason := "load_balancer_name_observed"
 	component := f.listener != "" || f.group != ""
 	const otherParent = "alternate-parent"
 	inventoryStore := inventory.NewStore(db)
@@ -120,8 +121,10 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 	switch {
 	case f.listener != "":
 		action, suffix = "rename-load-balancer-listener", "rename-listener"
+		reason = "load_balancer_listener_name_observed"
 	case f.group != "":
 		action, suffix = "rename-load-balancer-target-group", "rename-target-group"
+		reason = "load_balancer_target_group_name_observed"
 	}
 	if component {
 		if err := inventoryStore.RefreshLoadBalancerConfiguration(ctx, inventoryKey, configRequest, 1, loadBalancerConfigurationReaderFunc(readConfig)); err != nil {
@@ -160,13 +163,27 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 		profile.AccessKeyID, profile.AccessKeySecret, profile.SecurityToken = fixtureLaunchKey, fixtureLaunchSecret, fixtureLaunchSession
 	}
 	store := operations.NewStore(db)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	pitrExec(t, db, `CREATE SEQUENCE fixture_lb_rename_confirmation_conflict;
+		CREATE FUNCTION fixture_lb_rename_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.outcome_reason IN ('load_balancer_name_observed','load_balancer_listener_name_observed','load_balancer_target_group_name_observed')
+				AND NOT (SELECT is_called FROM fixture_lb_rename_confirmation_conflict) THEN
+				PERFORM nextval('fixture_lb_rename_confirmation_conflict');
+				RAISE EXCEPTION 'fixture load balancer rename serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_lb_rename_confirmation_retry BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_lb_rename_confirmation_retry();`)
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	var enabled atomic.Bool
 	var pauseDispatch atomic.Bool
+	var loseConfirmationReply atomic.Bool
 	checked, resume := make(chan struct{}), make(chan struct{})
 	go func() {
-		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+		done <- operations.NewStore(workerDB).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			if pauseDispatch.CompareAndSwap(true, false) {
 				close(checked)
 				select {
@@ -185,6 +202,9 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 			}
 			if client.Identity() != binding.RemoteIdentity {
 				return nil, identity.ErrForbidden
+			}
+			if f.settled.Load() && loseConfirmationReply.Swap(false) {
+				fault.armed.Store(true)
 			}
 			return client.InstanceOperator(), nil
 		})
@@ -366,9 +386,23 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 	approve(first)
 	wait(first, "observing")
 	waitPendingCloudObservation(t, db, first.ID)
+	var pendingAttempts int
+	if err := db.QueryRowContext(ctx, `SELECT attempts FROM cmp_operation_tasks WHERE id=$1`, first.ID).Scan(&pendingAttempts); err != nil {
+		t.Fatal(err)
+	}
+	loseConfirmationReply.Store(true)
 	f.settled.Store(true)
 	first = wait(first, "succeeded")
-	if first.LoadBalancerRenameIntent == nil || first.LoadBalancerRenameIntent.Name != "north-edge" ||
+	waitPITRDone(t, db, first.ID)
+	var finalAttempts int
+	var conflict bool
+	if err := db.QueryRowContext(ctx, `SELECT attempts,(SELECT is_called FROM fixture_lb_rename_confirmation_conflict)
+		FROM cmp_operation_tasks WHERE id=$1`, first.ID).Scan(&finalAttempts, &conflict); err != nil ||
+		finalAttempts != pendingAttempts+1 || !conflict || !fault.replyLost.Load() {
+		t.Fatalf("rename confirmation recovery: attempts=%d want=%d conflict=%t lost_reply=%t err=%v",
+			finalAttempts, pendingAttempts+1, conflict, fault.replyLost.Load(), err)
+	}
+	if first.OutcomeReason != reason || first.LoadBalancerRenameIntent == nil || first.LoadBalancerRenameIntent.Name != "north-edge" ||
 		first.LoadBalancerRenameIntent.CurrentName != "balancer" || first.LoadBalancerRenameIntent.ListenerID != f.listener || first.LoadBalancerRenameIntent.TargetGroupID != f.group || first.ProviderRequestID != fixtureLoadBalancerReceipt {
 		t.Fatalf("bad confirmed operation: %+v", first)
 	}
