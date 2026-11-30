@@ -57,6 +57,28 @@ API 可通过 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL` 启用操作受理�
 
 发布候选 API 时，可用独立构建的基线与候选二进制在同一临时 PostgreSQL 上验证迁移、共存和应用回退。Linux 演练可启动两个版本各自的 Worker，覆盖三家优先云协议夹具中的只读冻结及任务接续。[API 滚动升级与回退演练](acceptance.md#api-滚动升级与回退演练)
 
+## 容器构建与进程角色
+
+从仓库根目录用 Git 和启用 BuildKit 的 Docker 构建镜像。脚本使用当前 `HEAD` 的浅克隆作为上下文，构建前端和 Go 二进制，并核对二进制中的干净 Git 提交与 OCI 版本标签一致。构建完成后清理临时克隆。提交候选源码后再运行脚本。[构建入口](deploy/container/build-image.sh)
+
+```sh
+image="cloud-manager:$(git rev-parse --short HEAD)"
+sh reference/with-cloud-manager/deploy/container/build-image.sh "$image"
+```
+
+构建环境可通过 `CLOUD_MANAGER_NODE_IMAGE`、`CLOUD_MANAGER_GO_IMAGE` 指定受信镜像仓库或固定摘要。Go 模块可使用构建环境指定的 `GOPROXY`，继续执行校验和检查。
+
+镜像默认以 UID/GID `65532:65532` 运行 API，监听容器的 `8096`。运行时通过部署平台注入各进程自己的数据库连接和私有配置。文件型配置须对容器运行用户可读，并满足其权限检查。将同一镜像作为不同工作负载运行。
+
+| 角色 | 镜像参数 | 装配 |
+| --- | --- | --- |
+| 数据库迁移 | `migrate` | 使用安装角色的 `CLOUD_MANAGER_DATABASE_URL`，作为独立任务先执行 |
+| API | `api` | 使用 API 运行角色连接串，使用 `/healthz` 与 `/readyz` 进行探测 |
+| 盘点控制器 | `controller` | 挂载独立的只读云凭据配置，并设置 `CLOUD_MANAGER_CONTROLLER_PROFILES` |
+| 操作 Worker | `worker` | 挂载操作凭据配置，并设置 `CLOUD_MANAGER_WORKER_PROFILES`，可用 `CLOUD_MANAGER_WORKER_POOL` 分离长短任务 |
+
+入口进程直接接收容器停止信号。发布时按环境分配连接预算、TLS 和外部 PostgreSQL，先迁移，再部署 API 与后台角色。启用浏览器控制台时，按[控制台身份和入口配置](#浏览器控制台)挂载证书及代理信任，并使用 HTTPS 入口。发布归档记录实际镜像摘要和 Git 提交。
+
 ## 控制台工作区
 
 登录后进入项目总览。页内并行读取资产盘点覆盖、最近五条操作和最近五条未恢复告警。可从盘点统计进入对应筛选，或直接打开操作与告警详情。三个区域独立报告加载和查询失败，刷新总览会重新读取当前项目。
