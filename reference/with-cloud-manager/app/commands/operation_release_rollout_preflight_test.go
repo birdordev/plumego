@@ -9,6 +9,7 @@ import (
 
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/dbschema"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
@@ -124,6 +125,7 @@ func TestReleaseRolloutPreflightRequiresPostThawReport(t *testing.T) {
 		{"before thaw", -time.Second, "cloud_preflight_before_recovery_thaw"},
 		{"at thaw", 0, "cloud_preflight_before_recovery_thaw"},
 		{"after thaw", time.Second, ""},
+		{"missing account proof", time.Second, "cloud_preflight_account_bindings_unverified"},
 		{"missing recovery", time.Second, "cloud_preflight_recovery_binding_unverified"},
 		{"old generation", time.Second, "cloud_preflight_recovery_binding_unverified"},
 		{"same generation on a different restore", time.Second, "cloud_preflight_recovery_binding_unverified"},
@@ -147,6 +149,9 @@ func TestReleaseRolloutPreflightRequiresPostThawReport(t *testing.T) {
 			}
 			c := f.policy.Cases[0]
 			addRolloutPreflightArchive(t, &f, "inventory", 3, releasePreflightScope{c.Provider, c.Account, c.Region, provider.Instance}, thawedAt.Add(tc.fromThaw))
+			if tc.name == "missing account proof" {
+				f.rollout.Accounts[0].BindingFingerprint = ""
+			}
 			f.rollout.Recovery = &current
 			binding := operations.OperationRolloutBinding{Destination: f.rollout.Accounts[0].Version()}
 			server := serveReleaseFixture(t, f, func(_ *http.Request, data any) (int, any) {
@@ -163,7 +168,7 @@ func TestReleaseRolloutPreflightRequiresPostThawReport(t *testing.T) {
 			}
 			batch := report.CloudPreflight[0]
 			if batch.Passed != want || batch.Issue != tc.issue ||
-				batch.BindingsVerified == nil || !*batch.BindingsVerified {
+				batch.BindingsVerified == nil || *batch.BindingsVerified != (tc.issue != "cloud_preflight_account_bindings_unverified") {
 				t.Fatalf("unexpected preflight verification: %+v", batch)
 			}
 		})
@@ -197,6 +202,12 @@ func addRolloutPreflightArchive(t *testing.T, f *releaseGateFixture, name string
 		manifest.Tenant, manifest.Project, manifest.Cases[0].Account = f.policy.Tenant, f.policy.Project, scope.account
 		report.Binding = &cloudPreflightProjectBinding{Tenant: manifest.Tenant, Project: manifest.Project,
 			Revisions: map[string]int64{scope.account: 7}, Recovery: f.rollout.Recovery}
+		binding := identity.CloudAccountBinding{Provider: entry.Provider, RemoteIdentity: entry.ExpectedIdentity, CredentialRef: entry.CredentialRef}
+		for i := range f.rollout.Accounts {
+			if f.rollout.Accounts[i].Account == scope.account {
+				f.rollout.Accounts[i].BindingFingerprint = binding.Fingerprint()
+			}
+		}
 	}
 	input := marshalReleasePreflightFixture(t, manifest)
 	report.ManifestSHA256 = releaseSHA256(input)

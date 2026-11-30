@@ -31,6 +31,7 @@ type AccountRollout struct {
 	Provider           string `json:"provider"`
 	Shared             bool   `json:"shared"`
 	CredentialRevision int64  `json:"credential_revision,string"`
+	BindingFingerprint string `json:"binding_fingerprint,omitempty"`
 	RolloutPolicy
 }
 
@@ -87,7 +88,7 @@ func (s Store) ProjectRollout(ctx context.Context, token string, scope identity.
 
 func readProjectRollout(ctx context.Context, tx *sql.Tx, result *ProjectRolloutSnapshot) (retErr error) {
 	rows, err := tx.QueryContext(ctx, `SELECT a.account_id,a.provider,a.project_id<>$2,
-		a.credential_revision,COALESCE(p.revision,0),COALESCE(p.rules,'[]'::jsonb)
+		a.credential_revision,COALESCE(a.remote_identity,''),a.credential_ref,COALESCE(p.revision,0),COALESCE(p.rules,'[]'::jsonb)
 		FROM cmp_cloud_accounts AS a LEFT JOIN LATERAL (
 			SELECT revision,rules FROM cmp_account_operation_rollouts AS p WHERE (p.tenant_id,p.account_id)=(a.tenant_id,a.account_id)
 			ORDER BY revision DESC LIMIT 1
@@ -106,10 +107,14 @@ func readProjectRollout(ctx context.Context, tx *sql.Tx, result *ProjectRolloutS
 			return ErrRolloutSnapshotTooLarge
 		}
 		var account AccountRollout
+		var binding identity.CloudAccountBinding
 		var data []byte
-		if err := rows.Scan(&account.Account, &account.Provider, &account.Shared, &account.CredentialRevision, &account.Revision, &data); err != nil {
+		if err := rows.Scan(&account.Account, &account.Provider, &account.Shared, &account.CredentialRevision,
+			&binding.RemoteIdentity, &binding.CredentialRef, &account.Revision, &data); err != nil {
 			return err
 		}
+		binding.Provider = account.Provider
+		account.BindingFingerprint = binding.Fingerprint()
 		if err := json.Unmarshal(data, &account.Rules); err != nil {
 			return err
 		}

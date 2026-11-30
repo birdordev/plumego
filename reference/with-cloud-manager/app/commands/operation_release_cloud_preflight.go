@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
@@ -109,7 +110,7 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 		result.Issue = "cloud_preflight_cases_unverified"
 	} else if manifest.Version == 3 {
 		snapshot := currentRollout()
-		verified := report.BindingIssue == "" && verifyPreflightProjectBinding(manifest, report.Binding, snapshot)
+		verified := report.BindingIssue == "" && verifyPreflightProjectBinding(manifest, report.Binding, snapshot, covered != nil)
 		result.BindingsVerified = &verified
 		result.Passed = verified
 		if !verified {
@@ -134,7 +135,7 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 }
 
 func verifyPreflightProjectBinding(manifest cloudPreflightManifest, binding *cloudPreflightProjectBinding,
-	snapshot *operations.ProjectRolloutSnapshot) bool {
+	snapshot *operations.ProjectRolloutSnapshot, requireFingerprint bool) bool {
 	if binding == nil || binding.Tenant != manifest.Tenant || binding.Project != manifest.Project || len(binding.Revisions) != len(manifest.accounts()) {
 		return false
 	}
@@ -147,13 +148,21 @@ func verifyPreflightProjectBinding(manifest cloudPreflightManifest, binding *clo
 		return false
 	}
 	accounts := make(map[string]operations.AccountRollout, len(snapshot.Accounts))
+	checkFingerprint := requireFingerprint
 	for _, account := range snapshot.Accounts {
 		accounts[account.Account] = account
+		checkFingerprint = checkFingerprint || account.BindingFingerprint != ""
 	}
 	for _, entry := range manifest.Cases {
 		current := accounts[entry.Account]
 		if current.Provider != entry.Provider || current.CredentialRevision != binding.Revisions[entry.Account] {
 			return false
+		}
+		if checkFingerprint {
+			expected := identity.CloudAccountBinding{Provider: entry.Provider, RemoteIdentity: entry.ExpectedIdentity, CredentialRef: entry.CredentialRef}
+			if current.BindingFingerprint != expected.Fingerprint() {
+				return false
+			}
 		}
 	}
 	return true

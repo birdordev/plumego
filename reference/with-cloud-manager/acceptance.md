@@ -915,13 +915,15 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 
 将版本 3 清单和报告登记到签名归档后，`verify-release` 还会核对批准项目，并使用该项目的放量快照确认各账号仍有写权限且凭据代次与预检一致。多批预检和放量覆盖核验共用一份快照。启写、停用、撤销共享写权限或凭据轮换后，先确认账号具备当前发布所需权限，再重跑预检并签发新证据。报告使用 `account_bindings_verified` 表示在线核对结果。
 
+当前放量快照还从同一个主库视图为每个可写账号生成 `binding_fingerprint`，绑定厂商、远端账号身份和凭据引用。`verify-release` 按批准清单重算摘要。同名账号及凭据代次相同，摘要不符也返回 `cloud_preflight_account_bindings_unverified`。快照只公开摘要，省略远端账号 ID 和凭据引用原文。完全不含摘要的旧快照仍可用于独立历史归档核验。快照含有摘要时，所有参与核验的账号都须提供匹配的摘要。
+
 ##### 覆盖当前放量规则
 
 要把预检设为放量条件，在批准策略中同时启用 `require_api_revision`、`require_rollout_coverage` 和 `require_rollout_preflight_coverage`，并登记至少一批 `cloud_preflight` 签名归档。门禁按快照中的每条生效规则，核对版本匹配的成功操作与通过核验的版本 3 预检。厂商、账号、地域、资源类型必须完全匹配。普通操作的资源类型来自账本，镜像复制的源端和目标端分别需要各自地域的 `image` 预检。已显式冻结且没有生效规则的账号没有预检覆盖要求。
 
 旧版清单的归档仍可一并核验。放量覆盖只计入已通过账号绑定复核的版本 3 清单。缺项时，`rollout_coverage.issues` 返回 `rollout_preflight_scope_unverified`，并给出对应账号、地域、动作、资源类型及适用的复制方向。当前版本的成功操作缺少可识别的资源类型时，返回 `rollout_preflight_kind_unverified`。
 
-严格放量覆盖要求版本 3 报告绑定当前未冻结的恢复代次和解冻记录。缺少绑定、代次不同或同代次的解冻记录不同均返回 `cloud_preflight_recovery_binding_unverified`。解冻后，报告的数据库开始时间须严格晚于解冻时间，时间未达要求会返回 `cloud_preflight_before_recovery_thaw`。早期版本 3 报告可以作为历史归档在独立核验中使用。
+严格放量覆盖要求快照提供且匹配每个版本 3 清单账号的 `binding_fingerprint`，缺失时返回 `cloud_preflight_account_bindings_unverified`。报告还须绑定当前未冻结的恢复代次和解冻记录。缺少恢复绑定、代次不同或同代次的解冻记录不同均返回 `cloud_preflight_recovery_binding_unverified`。解冻后，报告的数据库开始时间须严格晚于解冻时间，时间未达要求会返回 `cloud_preflight_before_recovery_thaw`。早期版本 3 报告可以作为历史归档在独立核验中使用。
 
 #### 已纳管范围采样
 

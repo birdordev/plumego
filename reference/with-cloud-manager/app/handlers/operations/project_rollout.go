@@ -32,6 +32,7 @@ func ProjectRolloutOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	account := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"account": openapi.String, "provider": openapi.String, "shared": openapi.Boolean, "revision": openapi.String,
 		"credential_revision": openapi.String,
+		"binding_fingerprint": openapi.String,
 		"rules":               {Type: "array", Items: &rule},
 	}}
 	snapshot := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{

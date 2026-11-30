@@ -2,8 +2,11 @@ package identity
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"strconv"
 )
 
 type CloudAccountBinding struct {
@@ -12,6 +15,20 @@ type CloudAccountBinding struct {
 	CredentialRef  string
 	Revision       int64
 	Mode           string
+}
+
+// Fingerprint 将厂商身份及配置引用绑定到不可直接读出原值的稳定摘要。
+func (b CloudAccountBinding) Fingerprint() string {
+	if b.Provider == "" || b.RemoteIdentity == "" || b.CredentialRef == "" {
+		return ""
+	}
+	const version = "cloud-account-binding-v1"
+	encoded := []byte(version)
+	for _, field := range []string{b.Provider, b.RemoteIdentity, b.CredentialRef} {
+		encoded = strconv.AppendQuote(append(encoded, '\n'), field)
+	}
+	digest := sha256.Sum256(encoded)
+	return version + ":" + hex.EncodeToString(digest[:])
 }
 
 func (s Store) CloudAccountBinding(ctx context.Context, tenant, account string) (CloudAccountBinding, error) {

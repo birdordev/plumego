@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"with-cloud-manager/internal/dbschema"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 )
 
@@ -21,6 +22,10 @@ func TestOperationReleaseChecksLiveCloudPreflightBindings(t *testing.T) {
 	}{
 		{name: "current"},
 		{name: "new-credential", issue: "cloud_preflight_account_bindings_unverified"},
+		{name: "same-revision-other-identity", issue: "cloud_preflight_account_bindings_unverified"},
+		{name: "same-revision-other-reference", issue: "cloud_preflight_account_bindings_unverified"},
+		{name: "partial-snapshot-fingerprints", issue: "cloud_preflight_account_bindings_unverified"},
+		{name: "legacy-snapshot-without-fingerprints"},
 		{name: "account-no-longer-writable", issue: "cloud_preflight_account_bindings_unverified"},
 		{name: "stale-read-replica", issue: "cloud_preflight_account_bindings_unverified"},
 		{name: "wrong-report-project", issue: "cloud_preflight_account_bindings_unverified"},
@@ -88,8 +93,21 @@ func bindPreflightReleaseFixture(t *testing.T, f *releaseGateFixture, index int,
 		entry := &manifest.Cases[i]
 		entry.Account = entry.Name + "-account"
 		report.Binding.Revisions[entry.Account] = 8
+		current := identity.CloudAccountBinding{Provider: entry.Provider, RemoteIdentity: entry.ExpectedIdentity, CredentialRef: entry.CredentialRef}
+		if index == 0 && i == 0 {
+			switch scenario {
+			case "same-revision-other-identity":
+				current.RemoteIdentity = "different-remote-identity"
+			case "same-revision-other-reference":
+				current.CredentialRef = "different/reader/profile"
+			}
+		}
+		fingerprint := current.Fingerprint()
+		if scenario == "legacy-snapshot-without-fingerprints" || (scenario == "partial-snapshot-fingerprints" && index == 0 && i == 0) {
+			fingerprint = ""
+		}
 		accounts = append(accounts, operations.AccountRollout{Account: entry.Account, Provider: entry.Provider, CredentialRevision: 8,
-			RolloutPolicy: operations.RolloutPolicy{Rules: []operations.RolloutRule{}}})
+			BindingFingerprint: fingerprint, RolloutPolicy: operations.RolloutPolicy{Rules: []operations.RolloutRule{}}})
 	}
 	if index == 0 {
 		switch scenario {
