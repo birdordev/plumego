@@ -67,8 +67,9 @@ func testPublicCloudVolumeResize(t *testing.T, f *volumeResizeFixture) {
 	local := httptest.NewTLSServer(app)
 	t.Cleanup(local.Close)
 	store, assets := operations.NewStore(db), inventory.NewStore(db)
+	workerStore, fault := setupStorageConfirmationFault(t, db)
 	var enabled atomic.Bool
-	startVolumeResizeWorker(t, store, f, &enabled)
+	startVolumeResizeWorker(t, workerStore, f, &enabled, fault)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	payload := func(current, target int) []byte {
 		t.Helper()
@@ -164,9 +165,11 @@ func testPublicCloudVolumeResize(t *testing.T, f *volumeResizeFixture) {
 		t.Fatalf("wrong first dispatch: %+v", op)
 	}
 	waitPendingCloudObservation(t, db, first.ID)
+	fault.loseNext.Store(true)
 	f.holdAfterWrite.Store(false)
 	f.pending.Store(false)
 	result := wait(first, "succeeded")
+	fault.assertRecovered(t, db, first.ID)
 	if result.VolumeResizeIntent == nil || result.VolumeResizeIntent.CurrentGiB != 60 || result.VolumeResizeIntent.TargetGiB != 120 {
 		t.Fatalf("wrong persisted intent: %+v", result.VolumeResizeIntent)
 	}
@@ -196,7 +199,7 @@ func testPublicCloudVolumeResize(t *testing.T, f *volumeResizeFixture) {
 	assertVolumeResizePublication(t, db, second.ID, f.id, 120, 180)
 }
 
-func startVolumeResizeWorker(t *testing.T, store operations.Store, f *volumeResizeFixture, enabled *atomic.Bool) {
+func startVolumeResizeWorker(t *testing.T, store operations.Store, f *volumeResizeFixture, enabled *atomic.Bool, fault *storageConfirmationFault) {
 	t.Helper()
 	cloud := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serveResize(t, w, r) }))
 	t.Cleanup(cloud.Close)
@@ -222,6 +225,7 @@ func startVolumeResizeWorker(t *testing.T, store operations.Store, f *volumeResi
 			if client.Identity() != binding.RemoteIdentity {
 				return nil, identity.ErrForbidden
 			}
+			fault.onConnected()
 			return client.InstanceOperator(), nil
 		})
 	}()
@@ -236,6 +240,45 @@ func startVolumeResizeWorker(t *testing.T, store operations.Store, f *volumeResi
 			t.Error("volume resize worker did not stop")
 		}
 	})
+}
+
+type storageConfirmationFault struct {
+	commit   *commitReplyFault
+	loseNext atomic.Bool
+}
+
+func setupStorageConfirmationFault(t *testing.T, db *sql.DB) (operations.Store, *storageConfirmationFault) {
+	t.Helper()
+	pitrExec(t, db, `CREATE SEQUENCE fixture_storage_confirmation_conflict;
+		CREATE FUNCTION fixture_storage_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.outcome_reason IN ('volume_capacity_observed','snapshot_rollback_job_succeeded','snapshot_rollback_job_failed')
+				AND NOT (SELECT is_called FROM fixture_storage_confirmation_conflict) THEN
+				PERFORM nextval('fixture_storage_confirmation_conflict');
+				RAISE EXCEPTION 'fixture storage confirmation serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_storage_confirmation_retry BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_storage_confirmation_retry();`)
+	workerDB, commit := workerDBWithLostCommitReply(t, db)
+	return operations.NewStore(workerDB), &storageConfirmationFault{commit: commit}
+}
+
+func (f *storageConfirmationFault) onConnected() {
+	if f.loseNext.Swap(false) {
+		f.commit.armed.Store(true)
+	}
+}
+
+func (f *storageConfirmationFault) assertRecovered(t *testing.T, db *sql.DB, id string) {
+	t.Helper()
+	waitPITRDone(t, db, id)
+	var conflict bool
+	err := db.QueryRowContext(t.Context(), `SELECT is_called FROM fixture_storage_confirmation_conflict`).Scan(&conflict)
+	if err != nil || !conflict || !f.commit.replyLost.Load() {
+		t.Fatalf("storage confirmation recovery: conflict=%t lost_reply=%t err=%v", conflict, f.commit.replyLost.Load(), err)
+	}
 }
 
 func assertVolumeResizePublication(t *testing.T, db *sql.DB, operationID, diskID string, current, target int) {

@@ -39,11 +39,14 @@ func TestAcceptancePublicCloudSnapshotRollback(t *testing.T) {
 	}
 	for i := range fixtures {
 		source := &fixtures[i]
-		t.Run(source.vendor+"/"+source.class, func(t *testing.T) { testPublicCloudSnapshotRollback(t, source) })
+		t.Run(source.vendor+"/"+source.class, func(t *testing.T) { testPublicCloudSnapshotRollback(t, source, false) })
+		if source.vendor == provider.HuaweiECS && source.class == "standard" {
+			t.Run(source.vendor+"/standard-job-failed", func(t *testing.T) { testPublicCloudSnapshotRollback(t, source, true) })
+		}
 	}
 }
 
-func testPublicCloudSnapshotRollback(t *testing.T, source *snapshotDeletionFixture) {
+func testPublicCloudSnapshotRollback(t *testing.T, source *snapshotDeletionFixture, failCloudJob bool) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	if err := cloudmanager.MigrateCloudManager(ctx, db); err != nil {
@@ -90,16 +93,21 @@ func testPublicCloudSnapshotRollback(t *testing.T, source *snapshotDeletionFixtu
 	}
 	var enabled atomic.Bool
 	store := operations.NewStore(db)
+	workerStore, fault := setupStorageConfirmationFault(t, db)
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+		done <- workerStore.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			if binding.Provider != source.vendor || binding.RemoteIdentity != identityFixture.remoteIdentity() {
 				return nil, identity.ErrForbidden
 			}
 			profile := config
 			profile.AllowSnapshotRollback = enabled.Load()
-			return publiccloud.Connect(ctx, binding.Provider, profile, cloudFixtureTransport{endpoint, cloud.Client().Transport})
+			client, err := publiccloud.Connect(ctx, binding.Provider, profile, cloudFixtureTransport{endpoint, cloud.Client().Transport})
+			if err == nil {
+				fault.onConnected()
+			}
+			return client, err
 		})
 	}()
 	defer func() {
@@ -234,6 +242,7 @@ func testPublicCloudSnapshotRollback(t *testing.T, source *snapshotDeletionFixtu
 	}
 	waitSnapshotDeletionEvidence(t, db, op.ID, 0, "done")
 	retry := operations.ObservationRetry{EvidenceRef: "incident/rollback"}
+	terminalStatus := "succeeded"
 	if standardHuawei {
 		f.jobState.Store(3)
 		missingTarget := operations.ObservationRetry{EvidenceRef: "incident/rollback-missing-target"}
@@ -244,13 +253,20 @@ func testPublicCloudSnapshotRollback(t *testing.T, source *snapshotDeletionFixtu
 			t.Fatalf("missing Huawei job target prevented further observation: %+v", pending)
 		}
 		waitSnapshotDeletionEvidence(t, db, op.ID, 0, "done")
+		reason := "snapshot_rollback_job_succeeded"
 		f.jobState.Store(2)
+		if failCloudJob {
+			terminalStatus, reason = "failed", "snapshot_rollback_job_failed"
+			f.jobState.Store(4)
+		}
+		fault.loseNext.Store(true)
 		if _, err := store.RetryCreationObservation(ctx, reviewer, scope, op.ID, retry); err != nil {
 			t.Fatal(err)
 		}
-		if completed := wait(op, "succeeded"); completed.OutcomeReason != "snapshot_rollback_job_succeeded" {
+		if completed := wait(op, terminalStatus); completed.OutcomeReason != reason {
 			t.Fatalf("valid Huawei job did not confirm completion: %+v", completed)
 		}
+		fault.assertRecovered(t, db, op.ID)
 	} else {
 		if _, err := store.RetryCreationObservation(ctx, reviewer, scope, op.ID, retry); !errors.Is(err, operations.ErrConflict) {
 			t.Fatalf("non-job receipt allowed a task retry: %v", err)
@@ -269,9 +285,12 @@ func testPublicCloudSnapshotRollback(t *testing.T, source *snapshotDeletionFixtu
 	}
 	assertSnapshotTombstone(t, db, source.id, false)
 	assertSnapshotTombstone(t, db, source.volume, false)
-	var events int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_operation_event_outbox WHERE event_type='snapshot.operation.succeeded'`).Scan(&events); err != nil || events != 1 {
-		t.Fatalf("rollback terminal event: count=%d err=%v", events, err)
+	var events, matching int
+	if err := db.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE box.event_type=$2)
+		FROM cmp_operation_event_outbox AS box JOIN cmp_instance_operation_events AS ev ON ev.event_id=box.sequence
+		WHERE ev.operation_id=$1 AND ev.status IN ('succeeded','failed')`, op.ID, "snapshot.operation."+terminalStatus).
+		Scan(&events, &matching); err != nil || events != 1 || matching != 1 {
+		t.Fatalf("rollback terminal event: count=%d matching=%d err=%v", events, matching, err)
 	}
 }
 
@@ -384,6 +403,8 @@ func (f *snapshotRollbackFixture) serve(t *testing.T, w http.ResponseWriter, r *
 			case 3:
 				send(map[string]string{"job_id": fixtureRollbackReceipt, "status": "SUCCESS"})
 				return true
+			case 4:
+				status = "FAIL"
 			}
 			send(map[string]any{"job_id": fixtureRollbackReceipt, "status": status, "entities": map[string]string{"volume_id": target}})
 		default:
