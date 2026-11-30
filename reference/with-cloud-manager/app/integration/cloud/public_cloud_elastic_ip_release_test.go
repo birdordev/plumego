@@ -2,6 +2,7 @@ package cloudtest
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -119,12 +120,29 @@ func (f *vpcCreationFixture) exerciseElasticIPRelease(t *testing.T, db *sql.DB, 
 		t.Fatalf("release did not retain ambiguous outcome: %+v", observing)
 	}
 
+	f.loseReleaseCommit.Store(true)
 	f.visible.Store(false)
 	waitPendingCloudObservation(t, db, op.ID)
 	var observations int
 	if err := db.QueryRowContext(ctx, "SELECT absence_observations FROM cmp_network_intents WHERE operation_id=$1", op.ID).
-		Scan(&observations); err != nil || observations != 1 {
-		t.Fatalf("first complete absence evidence: %d %v", observations, err)
+		Scan(&observations); err != nil || observations != 1 || !f.releaseCommitFault.replyLost.Load() {
+		t.Fatalf("first complete absence evidence after lost commit response: %d %v", observations, err)
+	}
+	var pendingAttempt int
+	if err := db.QueryRowContext(ctx, `UPDATE cmp_operation_tasks SET attempts=attempts+1,available_at=clock_timestamp()
+		WHERE id=$1 AND status='queued' RETURNING attempts+1`, op.ID).Scan(&pendingAttempt); err != nil {
+		t.Fatal(err)
+	}
+	pitrWait(t, "first completed observation following a lost attempt", func(ctx context.Context) (bool, error) {
+		var checked bool
+		err := db.QueryRowContext(ctx, `SELECT attempts >= $2 AND status <> 'leased' FROM cmp_operation_tasks WHERE id=$1`,
+			op.ID, pendingAttempt).Scan(&checked)
+		return checked, err
+	})
+	var observingStatus string
+	if err := db.QueryRowContext(ctx, `SELECT o.status,i.absence_observations FROM cmp_instance_operations o
+		JOIN cmp_network_intents i USING (operation_id) WHERE o.operation_id=$1`, op.ID).Scan(&observingStatus, &observations); err != nil || observingStatus != "observing" || observations != 1 {
+		t.Fatalf("observations on opposite sides of a lost attempt settled release: status=%s count=%d err=%v", observingStatus, observations, err)
 	}
 	f.invalidAbsence.Store(true)
 	if review := wait(op, "needs_review", true); review.OutcomeReason != "elastic_ip_release_requires_evidence" {

@@ -134,25 +134,25 @@ func matchesElasticIPBinding(vendor string, binding provider.ElasticIPBinding, o
 }
 
 func (s Store) recordBindingEvidence(ctx context.Context, task mq.Task, w work, object provider.Object, confirmed bool) (bool, error) {
+	reason := "elastic_ip_unbinding_confirmed"
+	if w.elasticIP.Bind {
+		reason = "elastic_ip_binding_confirmed"
+	}
 	var observations int16
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		if err := inventory.LockElasticIPScope(ctx, tx, w.elasticIPScope); err != nil {
 			return err
 		}
 		if err := checkElasticIPChange(ctx, tx, &w); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, `UPDATE cmp_network_intents SET binding_observations=CASE WHEN $2::bool
-			THEN LEAST(binding_observations+1,2) ELSE 0 END WHERE operation_id=$1 RETURNING binding_observations`,
-			w.ID, confirmed).Scan(&observations); err != nil || observations < 2 {
+		var err error
+		observations, err = recordConsecutiveEvidence(ctx, tx, task, elasticIPBindingEvidence, confirmed)
+		if err != nil || observations < 2 {
 			return err
 		}
 		if err := inventory.RecordElasticIPBinding(ctx, tx, w.elasticIPScope, object); err != nil {
 			return err
-		}
-		reason := "elastic_ip_unbinding_confirmed"
-		if w.elasticIP.Bind {
-			reason = "elastic_ip_binding_confirmed"
 		}
 		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})

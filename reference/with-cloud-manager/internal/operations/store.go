@@ -404,7 +404,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, "0234_event_delivery_lanes"); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, "0236_event_receiver_turns")
+	if err := dbschema.Apply(ctx, db, "0236_event_receiver_turns"); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, ConsecutiveEvidenceMigration)
 }
 
 const operationFields = "operation_id,account_id,region,COALESCE(external_id,''),action,status,created_at,updated_at,COALESCE(outcome_reason,''),COALESCE(provider_request_id,''),COALESCE(volume_id,''),device,resource_kind,COALESCE(catalog_id,''),COALESCE(catalog_version,0),COALESCE(ticket_policy_revision,0)"

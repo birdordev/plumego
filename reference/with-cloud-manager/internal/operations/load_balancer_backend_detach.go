@@ -135,8 +135,9 @@ func (s Store) processLoadBalancerBackendDetach(ctx context.Context, task mq.Tas
 		w.Status = "observing"
 	}
 	state, observeErr := detacher.ObserveLoadBalancerBackendDetach(ctx, scope, w.backendDetach, w.backendDetachBinding, w.ProviderRequestID)
+	const reason = "load_balancer_backend_absence_confirmed"
 	var observations int16
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockLoadBalancerScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -145,15 +146,14 @@ func (s Store) processLoadBalancerBackendDetach(ctx context.Context, task mq.Tas
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, `UPDATE cmp_load_balancer_backend_detach_intents
-    SET absence_observations=CASE WHEN $2::bool THEN LEAST(absence_observations+1,2) ELSE 0 END
-    WHERE operation_id=$1 RETURNING absence_observations`, w.ID, observeErr == nil && state == provider.ActionSucceeded).Scan(&observations); err != nil || observations < 2 {
+		observations, err = recordConsecutiveEvidence(ctx, tx, task, backendAbsenceEvidence, observeErr == nil && state == provider.ActionSucceeded)
+		if err != nil || observations < 2 {
 			return err
 		}
 		if err := inventory.RecordLoadBalancerBackendDetach(ctx, tx, scopeID, credential, w.backendDetach); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "load_balancer_backend_absence_confirmed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return false, s.endUnavailable(ctx, task, w)

@@ -145,13 +145,14 @@ func (s Store) processNetworkDeletion(ctx context.Context, task mq.Task, w work,
 		w.Status = "observing"
 	}
 	result, err := deleter.ObserveNetworkDeletion(ctx, scope, w.networkDeletion)
+	const reason = "network_absence_confirmed"
 	var observations int16
-	settleErr := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	settleErr := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		if targetErr := checkNetworkDeletion(ctx, tx, &w); targetErr != nil {
 			return targetErr
 		}
 		var targetErr error
-		observations, targetErr = recordAbsenceObservation(ctx, tx, w.ID, err == nil && result == provider.ActionSucceeded)
+		observations, targetErr = recordConsecutiveEvidence(ctx, tx, task, resourceAbsenceEvidence, err == nil && result == provider.ActionSucceeded)
 		if targetErr != nil || observations < 2 {
 			return targetErr
 		}
@@ -163,7 +164,7 @@ func (s Store) processNetworkDeletion(ctx context.Context, task mq.Task, w work,
 				return err
 			}
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "network_absence_confirmed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(settleErr, identity.ErrForbidden) || errors.Is(settleErr, identity.ErrAccountStale) {
 		return false, s.endUnavailable(ctx, task, w)

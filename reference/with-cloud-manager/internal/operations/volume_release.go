@@ -173,8 +173,9 @@ func (s Store) processVolumeRelease(ctx context.Context, task mq.Task, w work, c
 		w.Status = "observing"
 	}
 	status, observationErr := releaser.ObserveVolumeRelease(ctx, scope, w.volumeRelease, w.ProviderRequestID)
+	const reason = "volume_inventory_absence_confirmed"
 	var observations int16
-	settleErr := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	settleErr := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockVolumeScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -182,14 +183,14 @@ func (s Store) processVolumeRelease(ctx context.Context, task mq.Task, w work, c
 		if err := checkVolumeRelease(ctx, tx, &w); err != nil {
 			return err
 		}
-		observations, err = recordAbsenceObservation(ctx, tx, w.ID, observationErr == nil && status == provider.ActionSucceeded)
+		observations, err = recordConsecutiveEvidence(ctx, tx, task, resourceAbsenceEvidence, observationErr == nil && status == provider.ActionSucceeded)
 		if err != nil || observations < 2 {
 			return err
 		}
 		if err := inventory.MarkVolumeReleased(ctx, tx, scopeID, w.AssetID); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "volume_inventory_absence_confirmed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(settleErr, identity.ErrForbidden) || errors.Is(settleErr, identity.ErrAccountStale) {
 		return false, s.endUnavailable(ctx, task, w)

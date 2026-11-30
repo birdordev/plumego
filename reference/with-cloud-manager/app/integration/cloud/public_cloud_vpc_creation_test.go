@@ -173,11 +173,26 @@ func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 			}
 			var enabled, revocationEnabled atomic.Bool
 			store := operations.NewStore(db)
+			worker := store
+			var transport http.RoundTripper = cloudFixtureTransport{endpoint, server.Client().Transport}
+			if kind == provider.ElasticIP {
+				workerDB, fault := workerDBWithLostCommitReply(t, db)
+				worker = operations.NewStore(workerDB)
+				fixture.releaseCommitFault = fault
+				upstream := transport
+				transport = pitrPowerTransport(func(r *http.Request) (*http.Response, error) {
+					response, err := upstream.RoundTrip(r)
+					if err == nil && fixture.loseReleaseCommit.Swap(false) {
+						fault.armed.Store(true)
+					}
+					return response, err
+				})
+			}
 			scope := identity.Scope{Tenant: "tenant", Project: "project"}
 			workerCtx, cancel := context.WithCancel(ctx)
 			done := make(chan error, 1)
 			go func() {
-				done <- store.RunWorker(workerCtx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+				done <- worker.RunWorker(workerCtx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 					profile := deny
 					if enabled.Load() {
 						profile = allow
@@ -185,7 +200,7 @@ func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 					if revocationEnabled.Load() {
 						profile = revokeProfile
 					}
-					return cloud.ConnectPublicCloudOperator(ctx, binding, profile, cloudFixtureTransport{endpoint, server.Client().Transport})
+					return cloud.ConnectPublicCloudOperator(ctx, binding, profile, transport)
 				})
 			}()
 			defer func() {
@@ -459,6 +474,8 @@ type vpcCreationFixture struct {
 	duplicateRule                          atomic.Bool
 	writes, revokes                        atomic.Int32
 	releaseMode                            atomic.Bool
+	loseReleaseCommit                      atomic.Bool
+	releaseCommitFault                     *commitReplyFault
 	binding                                *elasticIPBindingFixture
 	protectedIP                            atomic.Bool
 	releases                               atomic.Int32

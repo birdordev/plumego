@@ -827,14 +827,6 @@ func (s Store) dispatchSingleMutation(ctx context.Context, task mq.Task, w work,
 	return true, s.transition(cleanup, task, "applying", "observing", reason, requestID)
 }
 
-func recordAbsenceObservation(ctx context.Context, tx *sql.Tx, operationID string, absent bool) (int16, error) {
-	var observations int16
-	err := tx.QueryRowContext(ctx, `UPDATE cmp_network_intents SET absence_observations=CASE WHEN $2::bool
-		THEN LEAST(absence_observations+1,2) ELSE 0 END WHERE operation_id=$1 RETURNING absence_observations`,
-		operationID, absent).Scan(&observations)
-	return observations, err
-}
-
 var requestIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,128}$`)
 
 func (s Store) transition(ctx context.Context, task mq.Task, from, to, reason, requestID string) error {

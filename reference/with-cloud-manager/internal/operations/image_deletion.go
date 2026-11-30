@@ -186,20 +186,21 @@ func (s Store) processImageDeletion(ctx context.Context, task mq.Task, w work, c
 		w.Status = "observing"
 	}
 	result, err := deleter.ObserveImageDeletion(ctx, scope, w.AssetID)
+	const reason = "image_absence_confirmed"
 	var observations int16
-	settleErr := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	settleErr := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, targetErr := checkImageDeletion(ctx, tx, w)
 		if targetErr != nil {
 			return targetErr
 		}
-		observations, targetErr = recordAbsenceObservation(ctx, tx, w.ID, err == nil && result == provider.ActionSucceeded)
+		observations, targetErr = recordConsecutiveEvidence(ctx, tx, task, resourceAbsenceEvidence, err == nil && result == provider.ActionSucceeded)
 		if targetErr != nil || observations < 2 {
 			return targetErr
 		}
 		if targetErr := inventory.MarkResourceDeleted(ctx, tx, scopeID, w.AssetID); targetErr != nil {
 			return targetErr
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "image_absence_confirmed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(settleErr, identity.ErrForbidden) || errors.Is(settleErr, identity.ErrAccountStale) {
 		return false, s.endUnavailable(ctx, task, w)

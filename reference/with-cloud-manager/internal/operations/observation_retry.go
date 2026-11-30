@@ -130,7 +130,8 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			observation_membership_revision=$3,observation_credential_revision=$4 WHERE operation_id=$1`
 		if isResourceCreation(op.Action) || op.Action == releaseVolume || op.Action == revokeSecurityRule || op.Action == deleteImage || isNetworkDeletion(op.Action) || op.Action == deleteSnapshot || op.Action == rollbackSnapshot || op.Action == releaseElasticIP || isElasticIPBinding(op.Action) {
 			query = `UPDATE cmp_network_intents SET observation_reviewer=$2,
-				observation_membership_revision=$3,observation_credential_revision=$4,absence_observations=0,binding_observations=0 WHERE operation_id=$1`
+				observation_membership_revision=$3,observation_credential_revision=$4,absence_observations=0,
+				binding_observations=0,last_confirmation_attempt=0 WHERE operation_id=$1`
 		}
 		if op.Action == retireInstance {
 			query = `UPDATE cmp_instance_retirement_intents SET observation_reviewer=$2,
@@ -185,7 +186,7 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 		}
 		if op.Action == detachLoadBalancerBackend {
 			query = `UPDATE cmp_load_balancer_backend_detach_intents SET observation_reviewer=$2,
-    observation_membership_revision=$3,observation_credential_revision=$4,absence_observations=0 WHERE operation_id=$1`
+    observation_membership_revision=$3,observation_credential_revision=$4,absence_observations=0,last_confirmation_attempt=0 WHERE operation_id=$1`
 		}
 		if op.Action == attachLoadBalancerBackend {
 			query = `UPDATE cmp_load_balancer_backend_attach_intents SET observation_reviewer=$2,

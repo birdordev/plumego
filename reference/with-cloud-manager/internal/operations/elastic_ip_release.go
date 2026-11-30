@@ -231,20 +231,21 @@ func (s Store) processElasticIPChange(ctx context.Context, task mq.Task, w work,
 }
 
 func (s Store) recordReleaseEvidence(ctx context.Context, task mq.Task, w work, absent bool) (bool, error) {
+	const reason = "elastic_ip_absence_confirmed"
 	var observations int16
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		if err := checkElasticIPChange(ctx, tx, &w); err != nil {
 			return err
 		}
 		var err error
-		observations, err = recordAbsenceObservation(ctx, tx, w.ID, absent)
+		observations, err = recordConsecutiveEvidence(ctx, tx, task, resourceAbsenceEvidence, absent)
 		if err != nil || observations < 2 {
 			return err
 		}
 		if err := inventory.MarkResourceDeleted(ctx, tx, w.elasticIPScope, w.AssetID); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "elastic_ip_absence_confirmed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return true, s.endUnavailable(ctx, task, w)

@@ -239,20 +239,21 @@ func (s Store) dispatchSecurityRuleRevocation(ctx context.Context, task mq.Task,
 }
 
 func (s Store) recordSecurityRuleEvidence(ctx context.Context, task mq.Task, w work, confirmed bool) (bool, error) {
+	const reason = "security_rule_absence_confirmed"
 	var observations int16
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		if err := checkSecurityRuleRevocation(ctx, tx, &w); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, `UPDATE cmp_network_intents SET absence_observations=CASE WHEN $2::bool
-			THEN LEAST(absence_observations+1,2) ELSE 0 END WHERE operation_id=$1 RETURNING absence_observations`,
-			w.ID, confirmed).Scan(&observations); err != nil || observations < 2 {
+		var err error
+		observations, err = recordConsecutiveEvidence(ctx, tx, task, resourceAbsenceEvidence, confirmed)
+		if err != nil || observations < 2 {
 			return err
 		}
 		if err := inventory.MarkResourceDeleted(ctx, tx, w.ruleScope, w.AssetID); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "security_rule_absence_confirmed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) {
 		return true, s.endUnavailable(ctx, task, w)
