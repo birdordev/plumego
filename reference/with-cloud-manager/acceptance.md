@@ -753,6 +753,31 @@ cloud-manager operations verify-latency lab compute < acceptance.json > operatio
 
 ### 目标环境盘点采样
 
+#### 三云只读盘点预检
+
+由验收负责人先固定账号身份、地域、资源种类、最低唯一资源数及请求预算。使用只读厂商主体。腾讯云和阿里云填写对应 STS 主账号 ID，华为云填写 IAM Domain ID 与项目 ID，格式为 `domain_id:project_id`。预检使用既有的 `CLOUD_MANAGER_TENCENT_PROFILE`、`CLOUD_MANAGER_ALIBABA_PROFILE` 和 `CLOUD_MANAGER_HUAWEI_PROFILE` 私有配置。
+
+```json
+{
+  "version": 1,
+  "cases": [
+    {"name":"tencent-instances","provider":"tencent-cvm","expected_identity":"100000000001","region":"ap-guangzhou","kind":"instance","minimum_objects":1,"max_requests":24},
+    {"name":"alibaba-instances","provider":"alibaba-ecs","expected_identity":"100000000002","region":"cn-hangzhou","kind":"instance","minimum_objects":1,"max_requests":24},
+    {"name":"huawei-instances","provider":"huawei-ecs","expected_identity":"0123456789abcdef0123456789abcdef:abcdef0123456789abcdef0123456789","region":"cn-north-4","kind":"instance","minimum_objects":1,"max_requests":24}
+  ]
+}
+```
+
+```sh
+cloud-manager preflight-cloud < approved-cloud-scopes.json > cloud-preflight.json
+```
+
+命令在访问厂商前校验整份清单及每项配置的账号和地域。每项先调用厂商身份 API，再按原作用域读到末页。请求预算包含适配器的身份核验和列表读取尝试。清单支持 1 至 64 项，每项预算为 2 至 256 次，共用 9 分钟期限。对象桶和 DNS 使用 `global`，区域配置清单 `region` 由本地生成，不能作为厂商读取证据。各厂商使用本次运行配置的一份账号凭据。
+
+报告保留清单摘要、可识别的构建版本、时间窗、每项调用次数、页数和唯一对象数。身份错配、权限拒绝、限流、游标停滞、超出预算或唯一对象数低于门槛都会以非零状态退出。清单和报告须按批准作用域归档。预检完成后再按既有 `verify-*`、`scan-*` 和下方采样流程完成账号纳管及落库验收。
+
+#### 已纳管范围采样
+
 按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。
 
 复验完整盘点时，先应用 `0223_inventory_repeat_window` 并升级 API 与验收 CLI，记录现场验收起点，再为各厂商分别采样。冷启动环境先等首轮扫描建立新鲜度基线，采样时仍使用原来的验收起点。以下时间是示例，现场使用实际起点并按全量扫描周期调整采样长度。
