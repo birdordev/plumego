@@ -97,7 +97,7 @@ sh reference/with-cloud-manager/deploy/container/build-image.sh "$image"
 
 环境文件按原样读取，使用无引号的 `KEY=value` 行，限制主机读取权限，并可设置该角色的连接池、TLS 或 Worker 模式。现有部署也可继续直接设置 `CLOUD_MANAGER_DATABASE_URL`。选择文件方式后，容器环境只含连接串路径。
 
-从仓库根目录运行，使用已构建的镜像或获批的镜像摘要。
+从仓库根目录运行，使用与部署清单同一提交构建的镜像或获批的镜像摘要。
 
 ```sh
 export CLOUD_MANAGER_IMAGE=cloud-manager:候选标签
@@ -106,7 +106,7 @@ export CLOUD_MANAGER_RUNTIME_DIR=/srv/cloud-manager/config
 compose=reference/with-cloud-manager/deploy/container/compose.yaml
 
 docker compose -f "$compose" config --quiet
-docker compose -f "$compose" up -d --scale controller=2 --scale worker-short=2
+docker compose -f "$compose" up -d --wait --scale controller=2 --scale worker-short=2
 ```
 
 四个运行角色只在迁移服务成功退出后启动。基础清单通过 Compose 网络提供 `api:8096`，可在同一网络中接入反向代理并扩容 API。[Compose 依赖启动顺序](https://docs.docker.com/compose/how-tos/startup-order/)
@@ -115,8 +115,10 @@ docker compose -f "$compose" up -d --scale controller=2 --scale worker-short=2
 
 ```sh
 loopback=reference/with-cloud-manager/deploy/container/compose.loopback.yaml
-docker compose -f "$compose" -f "$loopback" up -d --scale api=1
+docker compose -f "$compose" -f "$loopback" up -d --wait --scale api=1
 ```
+
+API 容器使用镜像里的 `cloud-manager probe ready` 检查 `/readyz`，`up --wait` 等待就绪。排查进程存活可运行 `docker compose -f "$compose" exec api /bin/cloud-manager probe live`。探测只访问容器回环地址，以 HTTP 200 为成功。启用控制台 TLS 后，使用 `CLOUD_MANAGER_CONSOLE_CERT` 的首张叶证书校验 HTTPS。证书更新后重启 API，使探测和服务端使用同一份证书。[Compose 等待选项](https://docs.docker.com/reference/cli/docker/compose/up/#options)
 
 导流时使用 `/readyz` 核对数据库和迁移状态。首发容量、滚动发布和数据库切换按[目标环境验收](acceptance.md)核对。
 

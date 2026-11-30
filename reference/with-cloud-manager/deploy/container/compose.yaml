@@ -33,6 +33,12 @@ services:
   api:
     <<: *running-role
     command: [api]
+    healthcheck:
+      test: ["CMD", "/bin/cloud-manager", "probe", "ready"]
+      interval: 10s
+      timeout: 3s
+      start_period: 15s
+      retries: 3
     env_file:
       - path: "${CLOUD_MANAGER_ENV_DIR:?set CLOUD_MANAGER_ENV_DIR}/api.env"
         format: raw
