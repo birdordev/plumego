@@ -74,7 +74,7 @@ func TestAcceptanceAlibabaDatabaseRecovery(t *testing.T) {
 	t.Cleanup(local.Close)
 	store := operations.NewStore(db)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
-	startDatabaseRecoveryWorker(t, store, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+	loseConfirmationReply, assertRecovered := startDatabaseRecoveryWorker(t, db, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 		client, err := connect(ctx)
 		if err != nil {
 			return nil, err
@@ -156,8 +156,10 @@ func TestAcceptanceAlibabaDatabaseRecovery(t *testing.T) {
 	}
 	assertAlibabaRecoveryInventory(t, db, op.ID, false)
 	f.mode.Store(0)
+	loseConfirmationReply()
 	retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "evidence/valid-protection")
 	op = wait(op, "succeeded")
+	assertRecovered(op)
 	assertAlibabaRecoveryInventory(t, db, op.ID, true)
 	detail := scheduleResponse(t, app, http.MethodGet, "/v1/tenants/tenant/projects/project/operations/"+op.ID, recoveryActor, "", "", http.StatusOK)
 	if strings.Contains(detail.Body.String(), alibabaRecoveryKey) || strings.Contains(detail.Body.String(), fixtureDatabaseHost) ||

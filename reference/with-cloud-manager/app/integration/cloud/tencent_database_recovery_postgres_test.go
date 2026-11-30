@@ -69,7 +69,7 @@ func TestAcceptanceTencentDatabaseRecovery(t *testing.T) {
 		DatabaseRecovery: provider.DatabaseRecovery{SourceID: f.id, Name: recoveryName, RestoreTime: point, DatabaseRecoveryPlacement: f.placement}}
 	store := operations.NewStore(db)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
-	startDatabaseRecoveryWorker(t, store, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+	loseConfirmationReply, assertRecovered := startDatabaseRecoveryWorker(t, db, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 		client, err := connect(ctx)
 		if err != nil {
 			return nil, err
@@ -128,8 +128,10 @@ func TestAcceptanceTencentDatabaseRecovery(t *testing.T) {
 	retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "native/history-second-page")
 	wait(op, "needs_review")
 	f.mode.Store(tencentRecoveryNormal)
+	loseConfirmationReply()
 	retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "native/unique-clone-history")
 	op = wait(op, "succeeded")
+	assertRecovered(op)
 	assertTencentRecoveryRegistered(t, db, op, tencentRecoveryTarget)
 
 	f.mode.Store(tencentRecoveryLostReceipt)

@@ -80,7 +80,7 @@ func TestAcceptanceHuaweiDatabaseRecovery(t *testing.T) {
 	store := operations.NewStore(db)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	var enabled atomic.Bool
-	startDatabaseRecoveryWorker(t, store, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+	loseConfirmationReply, assertRecovered := startDatabaseRecoveryWorker(t, db, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 		client, err := connect(ctx, enabled.Load())
 		if err != nil {
 			return nil, err
@@ -184,8 +184,10 @@ func TestAcceptanceHuaweiDatabaseRecovery(t *testing.T) {
 		t.Fatalf("unconfirmed target entered inventory: %t %v", visible, err)
 	}
 	f.mode.Store(0)
+	loseConfirmationReply()
 	retryNameChangeObservation(t, store, scope, recoveryReviewer, op.ID)
 	op = wait(op, "succeeded")
+	assertRecovered(op)
 	assertDatabaseRecoveryRegistered(t, db, op)
 	detail := scheduleResponse(t, app, http.MethodGet, "/v1/tenants/tenant/projects/project/operations/"+op.ID, recoveryActor, "", "", http.StatusOK)
 	if strings.Contains(detail.Body.String(), recoveryKeyID) {
@@ -244,11 +246,33 @@ func seedDatabaseRecovery(t *testing.T, db *sql.DB, f *databaseRecoveryFixture) 
 	}
 }
 
-func startDatabaseRecoveryWorker(t *testing.T, store operations.Store, connect func(context.Context, identity.CloudAccountBinding) (provider.InstanceOperator, error)) {
+func startDatabaseRecoveryWorker(t *testing.T, db *sql.DB, connect func(context.Context, identity.CloudAccountBinding) (provider.InstanceOperator, error)) (func(), func(operations.Operation)) {
 	t.Helper()
+	pitrExec(t, db, `CREATE SEQUENCE fixture_database_recovery_confirmation_conflict;
+		CREATE FUNCTION fixture_database_recovery_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.outcome_reason='database_recovery_observed'
+				AND NOT (SELECT is_called FROM fixture_database_recovery_confirmation_conflict) THEN
+				PERFORM nextval('fixture_database_recovery_confirmation_conflict');
+				RAISE EXCEPTION 'fixture database recovery serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_database_recovery_confirmation_retry BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_database_recovery_confirmation_retry();`)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	var loseReply atomic.Bool
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- store.RunWorker(ctx, connect) }()
+	go func() {
+		done <- operations.NewStore(workerDB).RunWorker(ctx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+			client, err := connect(ctx, binding)
+			if err == nil && loseReply.Swap(false) {
+				fault.armed.Store(true)
+			}
+			return client, err
+		})
+	}()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -260,6 +284,18 @@ func startDatabaseRecoveryWorker(t *testing.T, store operations.Store, connect f
 			t.Error("recovery worker did not stop")
 		}
 	})
+	return func() { loseReply.Store(true) }, func(op operations.Operation) {
+		t.Helper()
+		waitPITRDone(t, db, op.ID)
+		var attempts int
+		var conflict bool
+		err := db.QueryRowContext(t.Context(), `SELECT attempts,(SELECT is_called FROM fixture_database_recovery_confirmation_conflict)
+			FROM cmp_operation_tasks WHERE id=$1`, op.ID).Scan(&attempts, &conflict)
+		if err != nil || !conflict || !fault.replyLost.Load() || attempts != 1 || op.OutcomeReason != "database_recovery_observed" {
+			t.Fatalf("database recovery confirmation: conflict=%t lost_reply=%t attempts=%d reason=%q err=%v",
+				conflict, fault.replyLost.Load(), attempts, op.OutcomeReason, err)
+		}
+	}
 }
 
 func assertDatabaseRecoveryRegistered(t *testing.T, db *sql.DB, op operations.Operation) {

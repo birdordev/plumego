@@ -162,7 +162,8 @@ func (s Store) processDatabaseRecovery(ctx context.Context, task mq.Task, w work
 }
 
 func (s Store) confirmDatabaseRecovery(ctx context.Context, task mq.Task, w work, object provider.Object) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	const reason = "database_recovery_observed"
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockDatabaseScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -190,7 +191,7 @@ func (s Store) confirmDatabaseRecovery(ctx context.Context, task mq.Task, w work
 			w.ID, registered, object.ID, w.binding.Provider == provider.TencentCVM).Scan(&id); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "database_recovery_observed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, ErrConflict) || errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) {
 		return s.transition(ctx, task, w.Status, "needs_review", "database_recovery_requires_evidence", "")
