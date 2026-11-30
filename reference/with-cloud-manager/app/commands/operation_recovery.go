@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/pgstandby"
 )
@@ -135,7 +136,7 @@ func readOperationRecoveryProof(reviewerKeyPath, signaturePath string, input io.
 	}
 	raw, err := io.ReadAll(io.LimitReader(input, maxReleaseArtifact+1))
 	if err != nil || len(raw) == 0 || len(raw) > maxReleaseArtifact || !ed25519.Verify(ed25519.PublicKey(key), raw, signature) ||
-		!decodeUniqueObject(raw, &proof, true) {
+		!models.DecodeUniqueJSONObject(raw, &proof, true) {
 		return proof, digest, errRecoveryProof
 	}
 	return proof, sha256.Sum256(raw), nil

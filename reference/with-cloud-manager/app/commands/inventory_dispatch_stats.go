@@ -220,7 +220,7 @@ func readDispatchClaims(ctx context.Context, options dispatchStatsOptions, input
 }
 
 func decodeDispatchClaim(line []byte, options dispatchStatsOptions) (dispatchClaim, bool, error) {
-	if options.strictClaimFields && !uniqueJSONFields(json.NewDecoder(bytes.NewReader(line)), 0, true) {
+	if options.strictClaimFields && !models.UniqueJSONFields(json.NewDecoder(bytes.NewReader(line)), true) {
 		return dispatchClaim{}, false, errors.New("ambiguous dispatch claim fields")
 	}
 	var record struct {

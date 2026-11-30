@@ -1,18 +1,14 @@
 package commands
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/url"
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
@@ -108,7 +104,7 @@ func (f releaseFailureCounters) counters() [5]releaseCounter {
 func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project string) (operationReleasePolicy, ed25519.PublicKey, error) {
 	var policy operationReleasePolicy
 	invalid := errors.New("invalid operation release policy or scope")
-	if !decodeUniqueObject(data, &policy, true) || policy.Version != 1 || policy.Tenant != tenant || policy.Project != project ||
+	if !models.DecodeUniqueJSONObject(data, &policy, true) || policy.Version != 1 || policy.Tenant != tenant || policy.Project != project ||
 		!releaseIdentifier(policy.Environment) || !models.ValidBuildRevision(policy.Revision) ||
 		len(policy.Cases) == 0 || len(policy.Cases) > maximumReleaseCases ||
 		((policy.RequireWorkerRevision || policy.RequireRolloutCoverage || policy.RequireWorkloadIsolation) && !policy.RequireAPIRevision) {
@@ -171,7 +167,7 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 	if !ed25519.Verify(key, data, signature) {
 		return nil, bundle, errors.New("operation release evidence signature is invalid")
 	}
-	if !decodeUniqueObject(data, &bundle, true) || bundle.Version != 1 || bundle.PolicySHA256 != digest ||
+	if !models.DecodeUniqueJSONObject(data, &bundle, true) || bundle.Version != 1 || bundle.PolicySHA256 != digest ||
 		len(bundle.Cases) != len(policy.Cases) || (bundle.Capacity == nil) != (policy.Capacity == nil) ||
 		(bundle.Capacity != nil && !bundle.Capacity.valid(policy.Capacity.InventoryDispatch != nil)) ||
 		!validReleaseCloudPreflightArchive(policy.CloudPreflight, bundle.CloudPreflight) ||
@@ -247,59 +243,4 @@ func validReleaseHex(value string, size int) bool {
 func releaseSHA256(data []byte) string {
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])
-}
-
-func decodeUniqueObject(data []byte, result any, strictFieldNames bool) bool {
-	data = bytes.TrimSpace(data)
-	if len(data) == 0 || data[0] != '{' || !utf8.Valid(data) {
-		return false
-	}
-	shape := json.NewDecoder(bytes.NewReader(data))
-	if !uniqueJSONFields(shape, 0, strictFieldNames) {
-		return false
-	}
-	if _, err := shape.Token(); err != io.EOF {
-		return false
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(result) == nil
-}
-
-func uniqueJSONFields(decoder *json.Decoder, depth int, strictFieldNames bool) bool {
-	token, err := decoder.Token()
-	if err != nil || depth > 32 {
-		return false
-	}
-	if token != json.Delim('{') && token != json.Delim('[') {
-		return true
-	}
-	var keys map[string]bool
-	if token == json.Delim('{') {
-		keys = make(map[string]bool)
-	}
-	for decoder.More() {
-		if keys != nil {
-			field, err := decoder.Token()
-			name, ok := field.(string)
-			if err != nil || !ok {
-				return false
-			}
-			if strictFieldNames {
-				name = strings.ToLower(name)
-				if strings.IndexFunc(name, func(r rune) bool { return r > unicode.MaxASCII }) >= 0 {
-					return false
-				}
-			}
-			if keys[name] {
-				return false
-			}
-			keys[name] = true
-		}
-		if !uniqueJSONFields(decoder, depth+1, strictFieldNames) {
-			return false
-		}
-	}
-	_, err = decoder.Token()
-	return err == nil
 }

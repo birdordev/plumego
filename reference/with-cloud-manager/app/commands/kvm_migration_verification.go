@@ -81,7 +81,7 @@ func runLiveMigrationVerification(ctx context.Context, base *url.URL, args []str
 	}
 	digest := releaseSHA256(rawPolicy)
 	var evidence signedMigrationMeasurements
-	if !decodeUniqueObject(payload, &evidence, true) || !evidence.valid(digest, policy.IntegritySHA256) {
+	if !models.DecodeUniqueJSONObject(payload, &evidence, true) || !evidence.valid(digest, policy.IntegritySHA256) {
 		return errors.New("live migration evidence does not match the approved policy")
 	}
 	root, err := os.OpenRoot(*archivePath)

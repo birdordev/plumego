@@ -70,7 +70,7 @@ type migrationTraceSummary struct {
 func readMigrationVerificationPolicy(raw []byte, base *url.URL, tenant, project string) (migrationVerificationPolicy, ed25519.PublicKey, error) {
 	var p migrationVerificationPolicy
 	invalid := errors.New("invalid live migration verification policy or scope")
-	if !decodeUniqueObject(raw, &p, true) || p.Version != 1 || p.Tenant != tenant || p.Project != project ||
+	if !models.DecodeUniqueJSONObject(raw, &p, true) || p.Version != 1 || p.Tenant != tenant || p.Project != project ||
 		!releaseIdentifier(p.Site) || !releaseIdentifier(p.Migration) || !releaseIdentifier(p.SourceHost) ||
 		!releaseIdentifier(p.TargetHost) || p.SourceHost == p.TargetHost ||
 		!validMigrationUUID(p.VM) || !validMigrationUUID(p.SourceUUID) || !validMigrationUUID(p.TargetUUID) ||
@@ -112,7 +112,7 @@ func (e signedMigrationMeasurements) valid(policyHash, integrityHash string) boo
 func summarizeMigrationTrace(raw []byte, policy migrationVerificationPolicy, dispatched, completed time.Time) (migrationTraceSummary, error) {
 	var trace migrationTrace
 	var summary migrationTraceSummary
-	if !decodeUniqueObject(raw, &trace, true) || trace.Version != 1 || trace.VM != policy.VM ||
+	if !models.DecodeUniqueJSONObject(raw, &trace, true) || trace.Version != 1 || trace.VM != policy.VM ||
 		trace.Migration != policy.Migration || len(trace.Samples) < 2 {
 		return summary, errors.New("invalid or mismatched live migration probe trace")
 	}

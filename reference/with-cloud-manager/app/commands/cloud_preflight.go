@@ -154,7 +154,7 @@ func runCloudPreflight(parent context.Context, getenv func(string) string, input
 func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) {
 	var manifest cloudPreflightManifest
 	invalid := errors.New("invalid cloud preflight manifest")
-	if !decodeUniqueObject(payload, &manifest, true) || manifest.Version < 1 || manifest.Version > 3 ||
+	if !models.DecodeUniqueJSONObject(payload, &manifest, true) || manifest.Version < 1 || manifest.Version > 3 ||
 		len(manifest.Cases) == 0 || len(manifest.Cases) > 64 {
 		return cloudPreflightManifest{}, invalid
 	}

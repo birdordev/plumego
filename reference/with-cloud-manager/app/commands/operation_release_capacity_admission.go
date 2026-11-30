@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"slices"
 	"time"
+
+	"with-cloud-manager/app/models"
 )
 
 func releaseAdmissionIDs(data []byte, base *url.URL, policy operationReleasePolicy,
@@ -18,7 +20,7 @@ func releaseAdmissionIDs(data []byte, base *url.URL, policy operationReleasePoli
 		maxP95 = max(maxP95, c.MaxP95MS)
 	}
 	plan := AssetArrivalPlan(manifest.DurationSeconds, manifest.Rate, manifest.Workers, time.Duration(maxP95)*time.Millisecond)
-	if !decodeUniqueObject(data, &report, false) || !matchesCapacityBase(report.APIBase, base) || report.Version != 1 ||
+	if !models.DecodeUniqueJSONObject(data, &report, false) || !matchesCapacityBase(report.APIBase, base) || report.Version != 1 ||
 		report.Tenant != policy.Tenant || report.Project != policy.Project || report.ManifestSHA256 != window.AdmissionWorkloadSHA256 ||
 		!report.From.Equal(window.From) || !report.Until.Equal(window.Until) || report.FinishedAt.After(policy.Until) ||
 		report.APIRevision != manifest.APIRevision || report.UnverifiedAPIResponses != 0 ||

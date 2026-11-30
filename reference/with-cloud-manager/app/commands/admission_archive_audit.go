@@ -119,7 +119,7 @@ func readClientAdmissionReport(in io.Reader, cutoff time.Time) (operationAdmissi
 		return report, "", errInvalidAdmissionAudit
 	}
 	raw, err := io.ReadAll(io.LimitReader(in, maxReleaseArtifact+1))
-	if err != nil || len(raw) > maxReleaseArtifact || !decodeUniqueObject(raw, &report, true) || report.Version != 1 ||
+	if err != nil || len(raw) > maxReleaseArtifact || !models.DecodeUniqueJSONObject(raw, &report, true) || report.Version != 1 ||
 		!releaseIdentifier(report.Tenant) || !releaseIdentifier(report.Project) || !validReleaseHex(report.ManifestSHA256, 32) ||
 		report.From.IsZero() || !report.From.Before(report.Until) || cutoff.Before(report.From) ||
 		report.Until.Sub(report.From) > 10*time.Minute || report.FinishedAt.IsZero() ||

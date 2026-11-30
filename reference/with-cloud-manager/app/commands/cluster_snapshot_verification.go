@@ -52,7 +52,7 @@ func readVerifiedClusterPages[T, Page any](ctx context.Context, target *url.URL,
 			return inventory.ClusterSnapshotInfo{}, nil, err
 		}
 		var page Page
-		if !decodeUniqueObject(payload.Bytes(), &page, true) {
+		if !models.DecodeUniqueJSONObject(payload.Bytes(), &page, true) {
 			return inventory.ClusterSnapshotInfo{}, nil, invalid
 		}
 		info, rows := unpack(page)

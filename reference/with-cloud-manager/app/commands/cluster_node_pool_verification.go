@@ -47,7 +47,7 @@ func runClusterNodePoolVerification(ctx context.Context, base, projectURL *url.U
 		return err
 	}
 	var manifest nodePoolVerificationManifest
-	if !decodeUniqueObject(raw, &manifest, true) || manifest.Version != 1 ||
+	if !models.DecodeUniqueJSONObject(raw, &manifest, true) || manifest.Version != 1 ||
 		!manifest.valid(tenant, project) || !models.ValidBuildRevision(manifest.APIRevision) ||
 		manifest.ObservedSince.IsZero() || provider.NormalizeClusterNodePools(manifest.Expected) != nil {
 		return errors.New("invalid cluster node pool verification manifest or scope")

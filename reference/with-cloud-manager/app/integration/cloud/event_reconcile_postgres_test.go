@@ -137,7 +137,33 @@ func TestAcceptanceEventReconciliation(t *testing.T) {
 		t.Fatalf("reconciliation modified queue or delivery state: %v", err)
 	}
 	verifyExpectedTerminalEffects(t, receipt, regenerated, lost, runManifest)
+	verifyAmbiguousReceiptManifest(t, db, profile, receipt)
 	verifyReceiptCoverage(t, db, receipt, runManifest)
+}
+
+func verifyAmbiguousReceiptManifest(t *testing.T, db *sql.DB, profile string, receipt delivery.TerminalReceipt) {
+	t.Helper()
+	from := receipt.OccurredAt.UTC()
+	manifest := delivery.ReceiptManifest{Sink: "primary", Tenant: "tenant", Project: "project",
+		Coverage: &delivery.ReceiptCoverage{From: from, Until: from.Add(time.Microsecond)}, Receipts: []delivery.TerminalReceipt{receipt},
+		ExpectedEffects: []delivery.ExpectedTerminalEffect{{OperationID: receipt.OperationID, Status: "failed"}}}
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, payload string }{
+		{"duplicate expectation", string(raw[:len(raw)-1]) + `,"expected_effects":null}`},
+		{"case insensitive duplicate", string(raw[:len(raw)-1]) + `,"Expected_Effects":null}`},
+		{"duplicate nested status", strings.Replace(string(raw), `"status":"failed"`, `"status":"failed","status":"succeeded"`, 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			err := events.RunEventCommand(t.Context(), db, []string{"event-reconcile", "primary"}, profile, strings.NewReader(tc.payload), &output)
+			if !errors.Is(err, delivery.ErrReceiptManifest) || output.Len() != 0 {
+				t.Fatalf("ambiguous manifest returned output %q, error = %v", &output, err)
+			}
+		})
+	}
 }
 
 func verifyExpectedTerminalEffects(t *testing.T, receipt, regenerated, lost delivery.TerminalReceipt,

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/delivery"
 )
 
@@ -16,7 +17,7 @@ func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchi
 	reportData, reportOK := archive.readVerified(files.ReceiptReport)
 	var manifest delivery.ReceiptManifest
 	var report delivery.Reconciliation
-	if !manifestOK || !reportOK || !decodeUniqueObject(manifestData, &manifest, true) || !decodeUniqueObject(reportData, &report, true) {
+	if !manifestOK || !reportOK || !models.DecodeUniqueJSONObject(manifestData, &manifest, true) || !models.DecodeUniqueJSONObject(reportData, &report, true) {
 		return nil
 	}
 	if !report.Clean || !releaseIdentifier(manifest.Sink) || manifest.Sink != report.Sink ||

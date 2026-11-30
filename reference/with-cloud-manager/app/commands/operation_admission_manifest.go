@@ -59,7 +59,7 @@ func readOperationAdmissionManifest(input io.Reader, base *url.URL, tenant, proj
 		return manifest, "", err
 	}
 	invalid := errors.New("invalid operation admission workload or target")
-	if !decodeUniqueObject(data, &manifest, false) {
+	if !models.DecodeUniqueJSONObject(data, &manifest, false) {
 		return manifest, "", invalid
 	}
 	approved, err := projecthttp.BaseURL(manifest.APIBase)

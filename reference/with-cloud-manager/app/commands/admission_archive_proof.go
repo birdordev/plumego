@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/operations"
 )
@@ -107,7 +108,7 @@ func readAdmissionReview(input io.Reader) (admissionReview, error) {
 		return review, errInvalidAdmissionReview
 	}
 	raw, err := io.ReadAll(io.LimitReader(input, maxReleaseArtifact+1))
-	if err != nil || len(raw) > maxReleaseArtifact || !decodeUniqueObject(raw, &review, true) ||
+	if err != nil || len(raw) > maxReleaseArtifact || !models.DecodeUniqueJSONObject(raw, &review, true) ||
 		review.Outcomes == nil || len(review.Outcomes) > operations.MaxRecoveryProofOperations {
 		return admissionReview{}, errInvalidAdmissionReview
 	}

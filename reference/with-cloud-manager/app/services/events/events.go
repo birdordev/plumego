@@ -1,7 +1,6 @@
 package events
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/pgstandby"
@@ -103,9 +103,7 @@ func reconcileEventReceipts(ctx context.Context, store delivery.Store, dest deli
 		return delivery.ErrReceiptManifest
 	}
 	var manifest delivery.ReceiptManifest
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&manifest); err != nil {
+	if !models.DecodeUniqueJSONObject(raw, &manifest, true) {
 		return delivery.ErrReceiptManifest
 	}
 	report, err := store.ReconcileTerminalReceipts(ctx, dest, manifest)

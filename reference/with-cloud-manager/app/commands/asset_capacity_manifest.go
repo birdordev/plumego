@@ -61,7 +61,7 @@ func ReadAssetCapacityManifest(input io.Reader, tenant, project string) (AssetCa
 	if err != nil {
 		return m, "", err
 	}
-	if !decodeUniqueObject(data, &m, false) || m.Tenant != tenant || m.Project != project ||
+	if !models.DecodeUniqueJSONObject(data, &m, false) || m.Tenant != tenant || m.Project != project ||
 		(m.APIRevision != "" && !models.ValidBuildRevision(m.APIRevision)) ||
 		m.Rate < 1 || m.Rate > 1000 || m.DurationSeconds < 1 || m.DurationSeconds > 600 ||
 		m.Rate*m.DurationSeconds > 120000 || m.Workers < 1 || m.Workers > 128 || m.MaxP95MS < 1 || m.MaxP95MS > 5000 ||

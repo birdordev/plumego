@@ -108,7 +108,7 @@ func (p watchIsolationPolicy) valid(tenant, project string) bool {
 
 func readWatchIsolationPolicy(raw []byte, tenant, project string) (watchIsolationPolicy, []provider.ClusterWorkload, error) {
 	var policy watchIsolationPolicy
-	if len(raw) > maxWatchIsolationManifest || !decodeUniqueObject(raw, &policy, true) || !policy.valid(tenant, project) {
+	if len(raw) > maxWatchIsolationManifest || !models.DecodeUniqueJSONObject(raw, &policy, true) || !policy.valid(tenant, project) {
 		return policy, nil, errors.New("invalid Kubernetes watch isolation manifest")
 	}
 	expected, err := normalizeExpectedWorkloadIdentities(policy.Expected)

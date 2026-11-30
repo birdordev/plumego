@@ -3,6 +3,7 @@ package commands
 import (
 	"crypto/sha256"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
@@ -91,7 +92,7 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 		return result
 	}
 	var report cloudPreflightReport
-	if !decodeUniqueObject(reportBytes, &report, true) || report.Version != 1 || report.ManifestSHA256 != approved.ManifestSHA256 ||
+	if !models.DecodeUniqueJSONObject(reportBytes, &report, true) || report.Version != 1 || report.ManifestSHA256 != approved.ManifestSHA256 ||
 		report.BuildRevision != policy.Revision || len(report.Cases) != len(manifest.Cases) || report.StartedAt.IsZero() ||
 		report.StartedAt.Before(policy.From) || !report.StartedAt.Before(policy.Until) || report.FinishedAt.Before(report.StartedAt) ||
 		report.FinishedAt.After(policy.Until) || (manifest.Version < 3 && (report.Binding != nil || report.BindingIssue != "")) {

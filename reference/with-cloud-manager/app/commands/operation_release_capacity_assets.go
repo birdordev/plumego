@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"time"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/inventory"
 )
 
@@ -20,7 +21,7 @@ func releaseAssetReport(data []byte, base *url.URL, policy operationReleasePolic
 	window := policy.Capacity
 	var report AssetCapacityEvidence
 	plan := AssetArrivalPlan(assets.DurationSeconds, assets.Rate, assets.Workers, time.Duration(assets.MaxP95MS)*time.Millisecond)
-	if !decodeUniqueObject(data, &report, false) || !matchesCapacityBase(report.APIBase, base) || report.Tenant != policy.Tenant ||
+	if !models.DecodeUniqueJSONObject(data, &report, false) || !matchesCapacityBase(report.APIBase, base) || report.Tenant != policy.Tenant ||
 		report.Project != policy.Project || report.ManifestSHA256 != window.AssetWorkloadSHA256 || report.StartedAt == nil ||
 		!report.StartedAt.Equal(window.From) || report.FinishedAt.After(policy.Until) || !report.ThresholdMet ||
 		report.Rate != assets.Rate || report.DurationSeconds != assets.DurationSeconds || report.Workers != assets.Workers ||

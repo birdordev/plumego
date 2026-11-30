@@ -57,7 +57,7 @@ func runClusterWorkloadVerification(ctx context.Context, base, projectURL *url.U
 		return err
 	}
 	var manifest workloadVerificationManifest
-	if !decodeUniqueObject(raw, &manifest, true) || manifest.Version != 1 ||
+	if !models.DecodeUniqueJSONObject(raw, &manifest, true) || manifest.Version != 1 ||
 		!manifest.valid(tenant, project) || manifest.ObservedSince.IsZero() ||
 		(manifest.APIRevision != "" && !models.ValidBuildRevision(manifest.APIRevision)) ||
 		(manifest.WatchRoundSince != nil && (manifest.WatchRoundSince.IsZero() || manifest.APIRevision == "")) ||
@@ -134,7 +134,7 @@ func readVerificationWatchStatus(ctx context.Context, target *url.URL, token str
 		return inventory.ClusterWorkloadStatus{}, err
 	}
 	var status inventory.ClusterWorkloadStatus
-	if !decodeUniqueObject(payload.Bytes(), &status, true) || status.AsOf.IsZero() {
+	if !models.DecodeUniqueJSONObject(payload.Bytes(), &status, true) || status.AsOf.IsZero() {
 		return inventory.ClusterWorkloadStatus{}, errors.New("invalid cluster workload status")
 	}
 	return status, nil

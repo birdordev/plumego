@@ -3160,7 +3160,7 @@ cloud-manager admission-archive audit production-region-a 2026-11-29T01:00:00Z \
 cloud-manager event-reconcile project-a-audit < receipts.json
 ```
 
-清单是一个 JSON 对象，包含 `sink`、`tenant`、`project` 和 `receipts`。每个回执提供 `delivery_id`、`operation_id`、`effect_id`、`body_sha256`、`type`、`action` 和 `account`。有值时同时提供 `region`、`asset_id` 和 `volume_id`。从接收端保存的原正文计算小写十六进制 SHA-256，`delivery_id` 取正文的 `id`。历史终态可以按上文规则补算 `effect_id`。每批最多 1,000 条且 JSON 最大 1 MiB。
+清单是一个 UTF-8 JSON 对象，包含 `sink`、`tenant`、`project` 和 `receipts`。所有层级都拒绝重复字段，只有大小写不同的字段也视为重复。每个回执提供 `delivery_id`、`operation_id`、`effect_id`、`body_sha256`、`type`、`action` 和 `account`。有值时同时提供 `region`、`asset_id` 和 `volume_id`。从接收端保存的原正文计算小写十六进制 SHA-256，`delivery_id` 取正文的 `id`。历史终态可以按上文规则补算 `effect_id`。每批最多 1,000 条且 JSON 最大 1 MiB。
 
 | 报告状态 | 含义 |
 |---|---|

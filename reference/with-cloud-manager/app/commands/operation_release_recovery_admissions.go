@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/operations"
 )
@@ -120,7 +121,7 @@ func readRecoveryArchiveExport(data []byte, source string, report operationAdmis
 	if cutoff.Before(through) {
 		through = cutoff
 	}
-	if !decodeUniqueObject(data, &document, true) || document.Version != 1 || document.Source != source ||
+	if !models.DecodeUniqueJSONObject(data, &document, true) || document.Version != 1 || document.Source != source ||
 		document.From.IsZero() || document.From.After(report.From) || document.Through.Before(through) ||
 		document.Receipts == nil || len(document.Receipts) > operations.MaxRecoveryProofOperations {
 		return nil, false

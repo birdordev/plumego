@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/operations"
 )
 
@@ -154,7 +155,7 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 	file := files[index]
 	timelineData, timelineOK := archive.readVerified(file.Timeline)
 	var timeline releaseRecoveryTimeline
-	if !timelineOK || !decodeUniqueObject(timelineData, &timeline, true) || !timeline.matches(policy, c, records) {
+	if !timelineOK || !models.DecodeUniqueJSONObject(timelineData, &timeline, true) || !timeline.matches(policy, c, records) {
 		result.Issues = append(result.Issues, "recovery_timeline_unverified")
 		return result
 	}
