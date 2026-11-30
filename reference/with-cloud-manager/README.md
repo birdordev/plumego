@@ -3003,6 +3003,8 @@ cloud-manager operations resize-instance-options TENANT PROJECT --account ACCOUN
 
 项目成员可通过 `GET {Location}/events?after=0&limit=50` 查询该操作的状态记录。响应包含 `events`、`next_after` 和 `has_more`。首次查询可省略 `after`，后续通读或轮询复用 `next_after`。序号用十进制字符串编码，页大小为 1 至 100。
 
+需确认跨页连续性时，同时传入上一页末条事件的 `after` 和 `after_fingerprint`。指纹取自该事件的 `cursor_fingerprint`。也可用 `operations events TENANT PROJECT OPERATION --after SEQUENCE --after-fingerprint SHA256`。验证成功的响应含 `verified_after_fingerprint`。历史回退或该序号对应的事件改变时返回 409。
+
 为项目登记接收端后，`succeeded`、`failed` 和 `needs_review` 会与操作状态、审计和资产变更同事务写入发件箱。Webhook 正文为 UTF-8 JSON，包含 `schema_version`、`id`、`sequence`、`type`、`tenant`、`project`、`operation_id`、`action`、`status`、`occurred_at`，以及适用的 `asset_id`、`volume_id` 和 `reason`。新事件附带 `resource_kind`。事件类型示例包括 `instance.operation.succeeded`、`network.operation.succeeded`、`subnet.operation.succeeded` 和 `security-group.operation.succeeded`。接收端按 `sequence` 核对同一操作的事件顺序，按 `id` 去重。
 
 应用 `0140_operation_effect_id` 后，新生成的 `succeeded` 和 `failed` 事件在签名正文中包含 `effect_id`，格式为 `cmp-op-final-v1:<operation_id>`。恢复时，同一操作的终态可生成新的投递 `id`，其 `effect_id` 保持一致。接收端在验签及校验项目后，按来源环境、租户、项目和 `effect_id` 建立唯一约束，在登记处理结果的同一事务应用业务变更。相同效果标识的状态、动作或资源归属发生冲突时应拒绝并进入对账。

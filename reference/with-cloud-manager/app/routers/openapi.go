@@ -240,10 +240,12 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	}
 	retirementPreview := accountOp("previewTencentInstanceRetirement", "200", "Ownership revision of currently stopped instances across the three preferred clouds and inventoried disk IDs pending vendor verification", true)
 	retirementPreview.Params = preview.Params
-	events := accountOp("listInstanceOperationEvents", "200", "Ordered project operation events from the PostgreSQL primary and a continuation cursor. Each event carries a cursor_fingerprint for verified stream resumption. An applying event from a clean, stamped Worker may include dispatch_worker_revision.", false)
+	events := accountOp("listInstanceOperationEvents", "200", "Ordered project operation events from the PostgreSQL primary and a continuation cursor. Each event carries a cursor_fingerprint. Verified pagination returns verified_after_fingerprint. An applying event from a clean, stamped Worker may include dispatch_worker_revision.", false)
 	events.Responses["503"] = openapi.Response{Description: "Operation ledger unavailable or connected to a PostgreSQL standby"}
 	events.Responses["400"] = openapi.Response{Description: "Invalid event cursor or page size"}
-	events.Params = []openapi.Param{{Name: "after", In: "query", Schema: openapi.String}, {Name: "limit", In: "query", Schema: openapi.Integer}}
+	events.Responses["409"] = openapi.Response{Description: "The requested cursor is ahead of available history or its event fingerprint changed"}
+	events.Params = []openapi.Param{{Name: "after", In: "query", Schema: openapi.String}, {Name: "limit", In: "query", Schema: openapi.Integer},
+		{Name: "after_fingerprint", In: "query", Schema: openapi.String, Description: "Fingerprint of the previous page's event at the nonzero after sequence."}}
 	network := receiptOp("createNetworkResource", "Durably accepted network resource creation intent, including elastic IP allocation")
 	network.Responses["412"] = openapi.Response{Description: "Parent network or parent security group requires the current ownership revision"}
 	network.Responses["429"] = submit.Responses["429"]

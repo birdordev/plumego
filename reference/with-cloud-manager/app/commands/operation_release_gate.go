@@ -289,9 +289,14 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 	var dispatches int
 	var dispatchRevision string
 	for range 8 {
-		target.RawQuery = url.Values{"after": {strconv.FormatInt(last.Sequence, 10)}, "limit": {"100"}}.Encode()
+		query := url.Values{"after": {strconv.FormatInt(last.Sequence, 10)}, "limit": {"100"}}
+		if last.CursorFingerprint != "" {
+			query.Set("after_fingerprint", last.CursorFingerprint)
+		}
+		target.RawQuery = query.Encode()
 		var page operations.EventPage
-		if !readReleaseAPI(ctx, target, token, transport, &page) || len(page.Events) == 0 || len(page.Events) > 100 {
+		if !readReleaseAPI(ctx, target, token, transport, &page) || len(page.Events) == 0 || len(page.Events) > 100 ||
+			page.VerifiedAfterFingerprint != last.CursorFingerprint {
 			return verified, unverified
 		}
 		for _, event := range page.Events {
@@ -323,6 +328,9 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 			}
 			verified.terminalEvent = last
 			return verified, ""
+		}
+		if !operations.ValidEventCursorFingerprint(last.CursorFingerprint) {
+			return verified, unverified
 		}
 	}
 	return verified, unverified

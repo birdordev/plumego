@@ -25,7 +25,7 @@ func OperationEventsHandler(store operations.Store, logger plumelog.StructuredLo
 			transport.WriteAccountError(w, r, identity.ErrUnauthenticated, logger)
 			return
 		}
-		after, limit, err := eventQuery(r.URL.RawQuery)
+		cursor, limit, err := eventQuery(r.URL.RawQuery)
 		if err != nil {
 			transport.WriteAccountError(w, r, err, logger)
 			return
@@ -33,7 +33,7 @@ func OperationEventsHandler(store operations.Store, logger plumelog.StructuredLo
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 		scope := identity.Scope{Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project")}
-		value, err := store.Events(ctx, token, scope, router.Param(r, "operation"), after, limit)
+		value, err := store.Events(ctx, token, scope, router.Param(r, "operation"), cursor, limit)
 		if err != nil {
 			writeOperationEventError(w, r, err, logger)
 			return
@@ -45,41 +45,51 @@ func OperationEventsHandler(store operations.Store, logger plumelog.StructuredLo
 }
 
 func writeOperationEventError(w http.ResponseWriter, r *http.Request, err error, logger plumelog.StructuredLogger) {
+	var conflict *operations.EventCursorConflict
 	if errors.Is(err, operations.ErrInvalid) {
 		err = identity.ErrAccountInvalid
+	} else if errors.As(err, &conflict) {
+		err = contract.NewErrorBuilder().Type(contract.TypeConflict).Message(conflict.Error()).Build()
 	}
 	transport.WriteAccountError(w, r, err, logger)
 }
 
-func eventQuery(raw string) (int64, int, error) {
+func eventQuery(raw string) (operations.EventCursor, int, error) {
+	var cursor operations.EventCursor
 	if len(raw) > 1024 {
-		return 0, 0, identity.ErrAccountInvalid
+		return cursor, 0, identity.ErrAccountInvalid
 	}
 	query, err := url.ParseQuery(raw)
 	if err != nil {
-		return 0, 0, identity.ErrAccountInvalid
+		return cursor, 0, identity.ErrAccountInvalid
 	}
-	var after int64
 	limit := 50
 	for key, values := range query {
 		if len(values) != 1 {
-			return 0, 0, identity.ErrAccountInvalid
+			return operations.EventCursor{}, 0, identity.ErrAccountInvalid
+		}
+		if key == "after_fingerprint" {
+			if !operations.ValidEventCursorFingerprint(values[0]) {
+				return operations.EventCursor{}, 0, identity.ErrAccountInvalid
+			}
+			cursor.Fingerprint = values[0]
+			continue
 		}
 		n, err := strconv.ParseUint(values[0], 10, 63)
 		if err != nil {
-			return 0, 0, identity.ErrAccountInvalid
+			return operations.EventCursor{}, 0, identity.ErrAccountInvalid
 		}
 		switch key {
 		case "after":
-			after = int64(n)
+			cursor.Sequence = int64(n)
 		case "limit":
 			if n < 1 || n > 100 {
-				return 0, 0, identity.ErrAccountInvalid
+				return operations.EventCursor{}, 0, identity.ErrAccountInvalid
 			}
 			limit = int(n)
 		default:
-			return 0, 0, identity.ErrAccountInvalid
+			return operations.EventCursor{}, 0, identity.ErrAccountInvalid
 		}
 	}
-	return after, limit, nil
+	return cursor, limit, nil
 }

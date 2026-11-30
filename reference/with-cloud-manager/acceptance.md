@@ -449,6 +449,8 @@ cloud-manager operations verify-live-migration lab compute \
 
 时延统计、操作详情和事件页分别从 PostgreSQL 主库读取。每个请求在自己的只读事务内确认数据库角色，连到热备则返回 503。即使策略未启用严格放量覆盖，任一账本读回失败也会阻止发布。环境使用多个 API 副本时，启用 `require_api_revision` 核对每次成功响应的候选构建。
 
+跨页读取时，发布核验把上一页末条事件的序号和 `cursor_fingerprint` 一起提交。当前主库在读取下一页的同一事务中核对锚点，并在响应回传 `verified_after_fingerprint`。锚点在恢复后消失或被替换时返回 409。核验命令在锚点冲突、指纹缺失或回传不一致时报告 `terminal_event_unverified`。跨页发布核验需部署支持指纹分页的 API。
+
 ```json
 {
   "version": 1,

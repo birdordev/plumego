@@ -89,7 +89,7 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 			if terminalStatusPreferred {
 				return store.StreamEvents(queryCtx, token, scope, id, cursor, eventStreamPageSize)
 			}
-			return store.Events(queryCtx, token, scope, id, cursor.Sequence, eventStreamPageSize)
+			return store.Events(queryCtx, token, scope, id, cursor, eventStreamPageSize)
 		}
 		page, err := read()
 		if err != nil {

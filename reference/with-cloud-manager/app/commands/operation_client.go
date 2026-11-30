@@ -27,7 +27,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   verify-live-migration --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
   verify-host-fence-evidence SITE HOST --host-uuid UUID --fence-revision REV --rejoin-revision REV --artifacts DIRECTORY --isolation FILE --rejoin FILE [--api-revision COMMIT]
   get OPERATION
-  events OPERATION [--after SEQUENCE] [--limit LIMIT]
+  events OPERATION [--after SEQUENCE] [--after-fingerprint SHA256] [--limit LIMIT]
   watch OPERATION [--after SEQUENCE] [--after-fingerprint SHA256] [--timeout DURATION]
   preview-delete --account ACCOUNT --region REGION --asset-id ID
   submit --idempotency-key KEY --if-match REVISION < request.json
@@ -148,12 +148,18 @@ func readOperationTarget(target *url.URL, args []string) (*url.URL, error) {
 		flags := flag.NewFlagSet("operations events", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
 		after := flags.Int64("after", 0, "")
+		fingerprint := flags.String("after-fingerprint", "", "")
 		limit := flags.Int("limit", 50, "")
-		if flags.Parse(args[4:]) != nil || flags.NArg() != 0 || *after < 0 || *limit < 1 || *limit > 100 {
+		if flags.Parse(args[4:]) != nil || flags.NArg() != 0 || *after < 0 || *limit < 1 || *limit > 100 ||
+			(*fingerprint != "" && (*after == 0 || !operations.ValidEventCursorFingerprint(*fingerprint))) {
 			return nil, usage
 		}
 		target = target.JoinPath("events")
-		target.RawQuery = url.Values{"after": {strconv.FormatInt(*after, 10)}, "limit": {strconv.Itoa(*limit)}}.Encode()
+		query := url.Values{"after": {strconv.FormatInt(*after, 10)}, "limit": {strconv.Itoa(*limit)}}
+		if *fingerprint != "" {
+			query.Set("after_fingerprint", *fingerprint)
+		}
+		target.RawQuery = query.Encode()
 		return target, nil
 	}
 	return nil, usage

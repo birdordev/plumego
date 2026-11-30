@@ -197,15 +197,20 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The same event from the JSON history must anchor a fresh connection.
-	history := call("GET", strings.TrimSuffix(path, "/stream")+fourthPath[len(path):], freshnessToken, nil, http.StatusOK)
+	historyPath := strings.TrimSuffix(path, "/stream")
+	pagedFromFourth := historyPath + fourthPath[len(path):] + "&after_fingerprint=" + fourth.CursorFingerprint
+	history := call("GET", pagedFromFourth, freshnessToken, nil, http.StatusOK)
 	var envelope struct {
 		Data operations.EventPage `json:"data"`
 	}
 	if err := json.NewDecoder(history.Body).Decode(&envelope); err != nil || len(envelope.Data.Events) != 1 ||
-		envelope.Data.Events[0].CursorFingerprint != fifth.CursorFingerprint {
+		envelope.Data.Events[0].CursorFingerprint != fifth.CursorFingerprint || envelope.Data.VerifiedAfterFingerprint != fourth.CursorFingerprint {
 		t.Fatalf("paginated event did not match its streamed counterpart: %+v, %v", envelope, err)
 	}
 	lastID := []string{strconv.FormatInt(fixtureSequence+5, 10)}
+	pagedFromFifth := historyPath + "?after=" + lastID[0] + "&after_fingerprint=" + fifth.CursorFingerprint
+	call("GET", historyPath+"?after_fingerprint="+fifth.CursorFingerprint, freshnessToken, nil, http.StatusBadRequest)
+	call("GET", pagedFromFifth+"&after_fingerprint="+fifth.CursorFingerprint, freshnessToken, nil, http.StatusBadRequest)
 	ended := call("GET", path+firstPage, freshnessToken, lastID, http.StatusNoContent, prefer, anchor(fifth.CursorFingerprint))
 	if ended.Header.Get("Operation-Status") != "succeeded" || ended.Header.Get("Preference-Applied") != terminalPreference ||
 		ended.Header.Get("Cache-Control") != "no-store" || ended.Header.Get("Operation-Event-Cursor-Verified") != "true" {
@@ -223,6 +228,7 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 		restored.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("cursor conflict was missing the restored event position: %v", restored.Header)
 	}
+	call("GET", pagedFromFifth, freshnessToken, nil, http.StatusConflict)
 	insert(6, "succeeded")
 	checkDiverged := func() {
 		t.Helper()
@@ -234,9 +240,12 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 		}
 	}
 	checkDiverged()
+	call("GET", pagedFromFifth, freshnessToken, nil, http.StatusConflict)
 	execFreshness(t, db, `INSERT INTO cmp_instance_operation_events (event_id,operation_id,status,recorded_at)
 		OVERRIDING SYSTEM VALUE VALUES ($1,'stream-fixture','succeeded',$2)`, fifth.Sequence, fifth.RecordedAt.Add(time.Microsecond))
 	checkDiverged()
+	call("GET", pagedFromFifth, freshnessToken, nil, http.StatusConflict)
+	call("GET", strings.Replace(pagedFromFifth, "/compute/", "/shared/", 1), freshnessToken, nil, http.StatusForbidden)
 	denied := call("GET", strings.Replace(path, "/compute/", "/shared/", 1)+"?after=9007199254740997",
 		freshnessToken, nil, http.StatusForbidden, prefer, anchor(fifth.CursorFingerprint))
 	if denied.Header.Get("Operation-Event-Last-Sequence") != "" || denied.Header.Get("Operation-Event-Cursor-Conflict") != "" {

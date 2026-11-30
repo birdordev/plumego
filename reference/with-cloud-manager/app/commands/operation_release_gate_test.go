@@ -180,6 +180,40 @@ func TestAcceptanceOperationReleaseEvidence(t *testing.T) {
 	}
 }
 
+func TestOperationReleaseRejectsUnanchoredEventPage(t *testing.T) {
+	for _, scenario := range []string{"missing cursor", "missing acknowledgement", "different acknowledgement", "changed cursor"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newReleaseGateFixture(t)
+			server := serveReleaseFixture(t, f, func(r *http.Request, data any) (int, any) {
+				page, ok := data.(operations.EventPage)
+				if !ok || !strings.HasSuffix(r.URL.Path, "/op-succeeded/events") {
+					return http.StatusOK, data
+				}
+				if page.HasMore {
+					if scenario == "missing cursor" {
+						page.Events[0].CursorFingerprint = ""
+					}
+					return http.StatusOK, page
+				}
+				switch scenario {
+				case "missing acknowledgement":
+					page.VerifiedAfterFingerprint = ""
+				case "different acknowledgement":
+					page.VerifiedAfterFingerprint = strings.Repeat("b", 64)
+				case "changed cursor":
+					return http.StatusConflict, "event history diverged"
+				}
+				return http.StatusOK, page
+			})
+			report, err := f.run(t, server, nil, nil)
+			if err == nil || report.Passed || len(report.Cases) != 2 ||
+				!slices.Equal(report.Cases[0].Issues, []string{"terminal_event_unverified"}) || !report.Cases[1].Passed {
+				t.Fatalf("release accepted an event page without a verified cursor: %+v, error = %v", report, err)
+			}
+		})
+	}
+}
+
 func TestOperationReleaseEvidenceRejectsInvalidProvenance(t *testing.T) {
 	for _, scenario := range []struct {
 		name     string
@@ -330,12 +364,18 @@ func serveReleaseFixture(t *testing.T, f releaseGateFixture, wire func(*http.Req
 				data = operations.Operation{ID: entry.Operation, AssetID: entry.AssetID, ProviderRequestID: entry.ProviderRequestID,
 					Account: c.Account, Region: c.Region, Action: c.Action, Status: c.ExpectedStatus, CreatedAt: created, UpdatedAt: &updated}
 			case "operations/" + entry.Operation + "/events":
+				fingerprint := strings.Repeat("a", 64)
 				if r.URL.Query().Get("after") == "0" {
-					data = operations.EventPage{Events: []operations.OperationEvent{{Sequence: 7, Status: "queued", RecordedAt: created}},
+					data = operations.EventPage{Events: []operations.OperationEvent{{Sequence: 7, Status: "queued", RecordedAt: created, CursorFingerprint: fingerprint}},
 						NextAfter: 7, HasMore: true}
 				} else if r.URL.Query().Get("after") == "7" {
+					if !slices.Equal(r.URL.Query()["after_fingerprint"], []string{fingerprint}) {
+						t.Error("release continued without the previous event fingerprint")
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
 					data = operations.EventPage{Events: []operations.OperationEvent{{Sequence: 9, Status: c.ExpectedStatus, RecordedAt: updated}},
-						NextAfter: 9}
+						NextAfter: 9, VerifiedAfterFingerprint: fingerprint}
 				}
 			}
 		}

@@ -254,7 +254,7 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 		t.Fatalf("read-only takeover processed=%t error=%v", worked, err)
 	}
 	status(crashed.ID, "succeeded")
-	page, err := store.Events(ctx, token, scope, crashed.ID, 0, 100)
+	page, err := store.Events(ctx, token, scope, crashed.ID, EventCursor{}, 100)
 	if err != nil {
 		t.Fatal(err)
 	}

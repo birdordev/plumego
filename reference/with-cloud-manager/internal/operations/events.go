@@ -41,10 +41,11 @@ type OperationEvent struct {
 }
 
 type EventPage struct {
-	Events         []OperationEvent `json:"events"`
-	NextAfter      int64            `json:"next_after,string"`
-	HasMore        bool             `json:"has_more"`
-	TerminalStatus string           `json:"-"`
+	Events                   []OperationEvent `json:"events"`
+	NextAfter                int64            `json:"next_after,string"`
+	HasMore                  bool             `json:"has_more"`
+	VerifiedAfterFingerprint string           `json:"verified_after_fingerprint,omitempty"`
+	TerminalStatus           string           `json:"-"`
 }
 
 type EventCursor struct {
@@ -82,15 +83,15 @@ func (e OperationEvent) fingerprint(operation string) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func (s Store) Events(ctx context.Context, token string, scope identity.Scope, id string, after int64, limit int) (EventPage, error) {
-	return s.events(ctx, token, scope, id, EventCursor{Sequence: after}, limit, false)
+func (s Store) Events(ctx context.Context, token string, scope identity.Scope, id string, cursor EventCursor, limit int) (EventPage, error) {
+	return s.events(ctx, token, scope, id, cursor, limit, false)
 }
 
 func (s Store) StreamEvents(ctx context.Context, token string, scope identity.Scope, id string, cursor EventCursor, limit int) (EventPage, error) {
 	return s.events(ctx, token, scope, id, cursor, limit, true)
 }
 
-func (s Store) events(ctx context.Context, token string, scope identity.Scope, id string, cursor EventCursor, limit int, checkCursor bool) (EventPage, error) {
+func (s Store) events(ctx context.Context, token string, scope identity.Scope, id string, cursor EventCursor, limit int, streamTerminalStatus bool) (EventPage, error) {
 	after := cursor.Sequence
 	if !operationKey.MatchString(id) || after < 0 || limit < 1 || limit > 100 {
 		return EventPage{}, ErrInvalid
@@ -99,6 +100,7 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 		return EventPage{}, ErrInvalid
 	}
 	page := EventPage{Events: []OperationEvent{}, NextAfter: after}
+	checkCursor := streamTerminalStatus || cursor.Fingerprint != ""
 	err := pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) (retErr error) {
 		actor, err := operationActor(ctx, tx, token, scope, identity.View)
 		if err != nil {
@@ -132,8 +134,9 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 			if err != nil || event.fingerprint(id) != cursor.Fingerprint {
 				return &EventCursorConflict{LastSequence: lastSequence, Diverged: true}
 			}
+			page.VerifiedAfterFingerprint = cursor.Fingerprint
 		}
-		if after > 0 && after == lastSequence && status == lastStatus && (status == "succeeded" || status == "failed") {
+		if streamTerminalStatus && after > 0 && after == lastSequence && status == lastStatus && (status == "succeeded" || status == "failed") {
 			page.TerminalStatus = status
 			return nil
 		}
