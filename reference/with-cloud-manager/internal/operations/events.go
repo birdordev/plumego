@@ -2,8 +2,11 @@ package operations
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
@@ -35,6 +38,7 @@ type OperationEvent struct {
 	Status                 string    `json:"status"`
 	RecordedAt             time.Time `json:"recorded_at"`
 	DispatchWorkerRevision string    `json:"dispatch_worker_revision,omitempty"`
+	CursorFingerprint      string    `json:"cursor_fingerprint,omitempty"`
 }
 
 type EventPage struct {
@@ -44,22 +48,55 @@ type EventPage struct {
 	TerminalStatus string           `json:"-"`
 }
 
-type EventCursorAhead struct{ LastSequence int64 }
+type EventCursor struct {
+	Sequence    int64
+	Fingerprint string
+}
 
-func (*EventCursorAhead) Error() string {
+type EventCursorConflict struct {
+	LastSequence int64
+	Diverged     bool
+}
+
+func (e *EventCursorConflict) Error() string {
+	if e.Diverged {
+		return "operation event cursor does not match available history"
+	}
 	return "operation event cursor is ahead of available history"
 }
 
+func ValidEventCursorFingerprint(value string) bool {
+	if len(value) != sha256.Size*2 {
+		return false
+	}
+	for _, c := range value {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func (e OperationEvent) fingerprint(operation string) string {
+	digest := sha256.Sum256(fmt.Appendf(nil, "operation-event-v1\n%s\n%d\n%s\n%d\n%s",
+		operation, e.Sequence, e.Status, e.RecordedAt.UnixMicro(), e.DispatchWorkerRevision))
+	return hex.EncodeToString(digest[:])
+}
+
 func (s Store) Events(ctx context.Context, token string, scope identity.Scope, id string, after int64, limit int) (EventPage, error) {
-	return s.events(ctx, token, scope, id, after, limit, false)
+	return s.events(ctx, token, scope, id, EventCursor{Sequence: after}, limit, false)
 }
 
-func (s Store) StreamEvents(ctx context.Context, token string, scope identity.Scope, id string, after int64, limit int) (EventPage, error) {
-	return s.events(ctx, token, scope, id, after, limit, true)
+func (s Store) StreamEvents(ctx context.Context, token string, scope identity.Scope, id string, cursor EventCursor, limit int) (EventPage, error) {
+	return s.events(ctx, token, scope, id, cursor, limit, true)
 }
 
-func (s Store) events(ctx context.Context, token string, scope identity.Scope, id string, after int64, limit int, checkCursor bool) (EventPage, error) {
+func (s Store) events(ctx context.Context, token string, scope identity.Scope, id string, cursor EventCursor, limit int, checkCursor bool) (EventPage, error) {
+	after := cursor.Sequence
 	if !operationKey.MatchString(id) || after < 0 || limit < 1 || limit > 100 {
+		return EventPage{}, ErrInvalid
+	}
+	if cursor.Fingerprint != "" && (after == 0 || !ValidEventCursorFingerprint(cursor.Fingerprint)) {
 		return EventPage{}, ErrInvalid
 	}
 	page := EventPage{Events: []OperationEvent{}, NextAfter: after}
@@ -83,7 +120,19 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 			return err
 		}
 		if checkCursor && after > lastSequence {
-			return &EventCursorAhead{LastSequence: lastSequence}
+			return &EventCursorConflict{LastSequence: lastSequence}
+		}
+		if cursor.Fingerprint != "" {
+			event := OperationEvent{Sequence: after}
+			err := tx.QueryRowContext(ctx, `SELECT status,recorded_at,COALESCE(dispatch_worker_revision,'')
+				FROM cmp_instance_operation_events WHERE operation_id=$1 AND event_id=$2`, id, after).
+				Scan(&event.Status, &event.RecordedAt, &event.DispatchWorkerRevision)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err != nil || event.fingerprint(id) != cursor.Fingerprint {
+				return &EventCursorConflict{LastSequence: lastSequence, Diverged: true}
+			}
 		}
 		if after > 0 && after == lastSequence && status == lastStatus && (status == "succeeded" || status == "failed") {
 			page.TerminalStatus = status
@@ -104,6 +153,7 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 			if err := rows.Scan(&event.Sequence, &event.Status, &event.RecordedAt, &event.DispatchWorkerRevision); err != nil {
 				return err
 			}
+			event.CursorFingerprint = event.fingerprint(id)
 			page.Events = append(page.Events, event)
 			page.NextAfter = event.Sequence
 		}

@@ -15,7 +15,7 @@ export function OperationTimeline({ initial, target, signal, reload }: {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [live, setLive] = useState('')
-  const [cursorAhead, setCursorAhead] = useState(false)
+  const [cursorConflict, setCursorConflict] = useState(false)
   const source = useRef<AbortController>(null)
   const last = pages.at(-1)
   const latestStatus = (updates.at(-1) ?? last?.events.at(-1))?.status
@@ -58,13 +58,15 @@ export function OperationTimeline({ initial, target, signal, reload }: {
   }
 
   async function start() {
-    if (!last || last.has_more || source.current || signal.aborted) return
+    if (!last || last.has_more || source.current || cursorConflict || signal.aborted) return
     const controller = new AbortController()
     source.current = controller
     setError('')
     setLive(translate('ui.connecting'))
     try {
-      const result = await followOperationEvents({ target, after: updates.at(-1)?.sequence ?? last.next_after,
+      const latest = updates.at(-1) ?? last.events.at(-1)
+      const result = await followOperationEvents({ target, after: latest?.sequence ?? last.next_after,
+        fingerprint: latest?.cursor_fingerprint,
         signal: AbortSignal.any([signal, controller.signal]),
         onState: (state) => {
           if (source.current === controller) setLive(state === 'connected'
@@ -78,9 +80,11 @@ export function OperationTimeline({ initial, target, signal, reload }: {
       if (result === 'access-revoked') setError(translate('ui.project_access_has_been_lost'))
       if (result === 'invalid') setError(translate('ui.could_not_read_operation_event_reread_updated_details'))
       if (result === 'unavailable') setError(translate('ui.i_can_t_track_it_for_now_reopenable_or_read_the_latest_details'))
-      if (result === 'cursor-ahead') {
-        setCursorAhead(true)
-        setError(translate('ui.operation_event_cursor_ahead'))
+      if (result === 'cursor-ahead' || result === 'cursor-diverged') {
+        setCursorConflict(true)
+        setError(result === 'cursor-ahead'
+          ? translate('ui.operation_event_cursor_ahead')
+          : translate('ui.operation_event_cursor_diverged'))
       }
     } catch {
       if (source.current === controller) setError(translate('ui.i_can_t_track_it_for_now_reopenable_or_read_the_latest_details'))
@@ -96,8 +100,8 @@ export function OperationTimeline({ initial, target, signal, reload }: {
     {last?.has_more ? <button type="button" disabled={loading} onClick={() => void loadMore()}>{translate('ui.load_more_events')}</button> : null}
     {!last?.has_more && (!finished || updates.length > 0) ? <div className="row-actions">
       {live ? <button type="button" onClick={stop}>{translate('ui.stop_tracking')}</button>
-        : !finished && !cursorAhead ? <button type="button" onClick={() => void start()}>{translate('ui.real_time_tracking')}</button> : null}
-      {cursorAhead || updates.length > 0 ? <button type="button" onClick={reload}>{translate('ui.read_the_latest_details')}</button> : null}
+        : !finished && !cursorConflict ? <button type="button" onClick={() => void start()}>{translate('ui.real_time_tracking')}</button> : null}
+      {cursorConflict || updates.length > 0 ? <button type="button" onClick={reload}>{translate('ui.read_the_latest_details')}</button> : null}
       {live ? <span role="status">{live}</span> : null}
     </div> : null}
     {error ? <p role="alert" className="notice" data-error="true">{error}</p> : null}

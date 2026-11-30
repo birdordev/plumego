@@ -28,7 +28,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   verify-host-fence-evidence SITE HOST --host-uuid UUID --fence-revision REV --rejoin-revision REV --artifacts DIRECTORY --isolation FILE --rejoin FILE [--api-revision COMMIT]
   get OPERATION
   events OPERATION [--after SEQUENCE] [--limit LIMIT]
-  watch OPERATION [--after SEQUENCE] [--timeout DURATION]
+  watch OPERATION [--after SEQUENCE] [--after-fingerprint SHA256] [--timeout DURATION]
   preview-delete --account ACCOUNT --region REGION --asset-id ID
   submit --idempotency-key KEY --if-match REVISION < request.json
   create-instance --idempotency-key KEY < request.json

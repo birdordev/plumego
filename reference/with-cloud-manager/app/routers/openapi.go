@@ -240,7 +240,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	}
 	retirementPreview := accountOp("previewTencentInstanceRetirement", "200", "Ownership revision of currently stopped instances across the three preferred clouds and inventoried disk IDs pending vendor verification", true)
 	retirementPreview.Params = preview.Params
-	events := accountOp("listInstanceOperationEvents", "200", "Ordered project operation events and a continuation cursor. An applying event from a clean, stamped Worker may include dispatch_worker_revision.", false)
+	events := accountOp("listInstanceOperationEvents", "200", "Ordered project operation events and a continuation cursor. Each event carries a cursor_fingerprint for verified stream resumption. An applying event from a clean, stamped Worker may include dispatch_worker_revision.", false)
 	events.Responses["400"] = openapi.Response{Description: "Invalid event cursor or page size"}
 	events.Params = []openapi.Param{{Name: "after", In: "query", Schema: openapi.String}, {Name: "limit", In: "query", Schema: openapi.Integer}}
 	network := receiptOp("createNetworkResource", "Durably accepted network resource creation intent, including elastic IP allocation")
@@ -790,15 +790,16 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		Params: []openapi.Param{
 			{Name: "after", In: "query", Description: "Last-read sequence for the initial connection.", Schema: openapi.String},
 			{Name: "Last-Event-ID", In: "header", Description: "Resume sequence. Takes precedence over after when present.", Schema: openapi.String},
+			{Name: "Operation-Event-Cursor-Fingerprint", In: "header", Description: "Saved cursor_fingerprint for the effective nonzero sequence, used with Prefer: operation-terminal-status. Successful verification is confirmed by Operation-Event-Cursor-Verified: true.", Schema: openapi.String},
 			{Name: "Prefer", In: "header", Description: "Use operation-terminal-status to return the already consumed terminal result without opening a stream.", Schema: openapi.String},
 		},
 		Responses: map[string]openapi.Response{
-			"200": {Description: "Bounded SSE. Each operation carries a decimal sequence and status. On access revocation you receive access-revoked.",
+			"200": {Description: "Bounded SSE. Each event carries a decimal sequence, status, recorded time, and cursor_fingerprint. On access revocation you receive access-revoked.",
 				Content: map[string]openapi.MediaType{"text/event-stream": {Schema: openapi.String}}},
 			"204": {Description: "The requested cursor is exactly the last event for a terminal operation. Operation-Status reports succeeded or failed."},
 			"400": {Description: "Invalid cursor"}, "401": {Description: "Missing or invalid credential"},
 			"403": {Description: "Project or operation not accessible"},
-			"409": {Description: "The negotiated resume cursor is ahead of available history. Operation-Event-Last-Sequence reports the last available sequence."},
+			"409": {Description: "The resume cursor is ahead of available history or its fingerprint no longer matches the event. Operation-Event-Last-Sequence reports the last available sequence. Operation-Event-Cursor-Conflict is diverged for a missing or changed event that is at or before that sequence."},
 			"429": {Description: "Tenant connection limit reached. Retry-After provides the retry interval in seconds."},
 			"503": {Description: "Process connection limit reached or store unavailable"},
 		},

@@ -74,26 +74,41 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 		scope := identity.Scope{Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project")}
 		id := router.Param(r, "operation")
 		terminalStatusPreferred := r.Header.Get("Prefer") == "operation-terminal-status"
+		fingerprints := r.Header.Values("Operation-Event-Cursor-Fingerprint")
+		if len(fingerprints) != 0 {
+			if len(fingerprints) != 1 || !terminalStatusPreferred || cursor.Sequence == 0 ||
+				!operations.ValidEventCursorFingerprint(fingerprints[0]) {
+				writeOperationEventError(w, r, operations.ErrInvalid, logger)
+				return
+			}
+			cursor.Fingerprint = fingerprints[0]
+		}
 		read := func() (operations.EventPage, error) {
 			queryCtx, cancel := context.WithTimeout(ctx, eventStreamPoll)
 			defer cancel()
 			if terminalStatusPreferred {
 				return store.StreamEvents(queryCtx, token, scope, id, cursor, eventStreamPageSize)
 			}
-			return store.Events(queryCtx, token, scope, id, cursor, eventStreamPageSize)
+			return store.Events(queryCtx, token, scope, id, cursor.Sequence, eventStreamPageSize)
 		}
 		page, err := read()
 		if err != nil {
-			var ahead *operations.EventCursorAhead
-			if errors.As(err, &ahead) {
-				w.Header().Set("Operation-Event-Last-Sequence", strconv.FormatInt(ahead.LastSequence, 10))
+			var conflict *operations.EventCursorConflict
+			if errors.As(err, &conflict) {
+				w.Header().Set("Operation-Event-Last-Sequence", strconv.FormatInt(conflict.LastSequence, 10))
+				if conflict.Diverged {
+					w.Header().Set("Operation-Event-Cursor-Conflict", "diverged")
+				}
 				w.Header().Set("Preference-Applied", "operation-terminal-status")
-				err = contract.NewErrorBuilder().Type(contract.TypeConflict).Message(ahead.Error()).Build()
+				err = contract.NewErrorBuilder().Type(contract.TypeConflict).Message(conflict.Error()).Build()
 			}
 			writeOperationEventError(w, r, err, logger)
 			return
 		}
 		if page.TerminalStatus != "" {
+			if cursor.Fingerprint != "" {
+				w.Header().Set("Operation-Event-Cursor-Verified", "true")
+			}
 			w.Header().Set("Operation-Status", page.TerminalStatus)
 			w.Header().Set("Preference-Applied", "operation-terminal-status")
 			w.WriteHeader(http.StatusNoContent)
@@ -121,6 +136,9 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 				return
 			}
 		}
+		if cursor.Fingerprint != "" {
+			w.Header().Set("Operation-Event-Cursor-Verified", "true")
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("X-Accel-Buffering", "no")
 		if r.Method == http.MethodHead {
@@ -147,7 +165,7 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 				if err != nil || !send(fmt.Sprintf("id: %d\nevent: operation\ndata: %s\n\n", event.Sequence, data)) {
 					return
 				}
-				cursor = event.Sequence
+				cursor = operations.EventCursor{Sequence: event.Sequence, Fingerprint: event.CursorFingerprint}
 				written++
 				if written >= eventStreamPageSize {
 					return
@@ -172,31 +190,31 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 	})
 }
 
-func operationStreamCursor(r *http.Request) (int64, error) {
+func operationStreamCursor(r *http.Request) (operations.EventCursor, error) {
+	var cursor operations.EventCursor
 	if len(r.URL.RawQuery) > 32 {
-		return 0, operations.ErrInvalid
+		return cursor, operations.ErrInvalid
 	}
 	values, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return 0, operations.ErrInvalid
+		return cursor, operations.ErrInvalid
 	}
 	after := values["after"]
 	if len(values) > 1 || (r.URL.RawQuery != "" && len(after) != 1) {
-		return 0, operations.ErrInvalid
+		return cursor, operations.ErrInvalid
 	}
-	var cursor int64
 	for _, field := range [][]string{after, r.Header.Values("Last-Event-ID")} {
 		if len(field) == 0 {
 			continue
 		}
 		if len(field) != 1 || len(field[0]) > 19 {
-			return 0, operations.ErrInvalid
+			return cursor, operations.ErrInvalid
 		}
 		parsed, err := strconv.ParseUint(field[0], 10, 63)
 		if err != nil || strconv.FormatUint(parsed, 10) != field[0] {
-			return 0, operations.ErrInvalid
+			return cursor, operations.ErrInvalid
 		}
-		cursor = int64(parsed)
+		cursor.Sequence = int64(parsed)
 	}
 	return cursor, nil
 }

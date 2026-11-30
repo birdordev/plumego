@@ -46,7 +46,7 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 	t.Cleanup(server.Close)
 	server.Client().Timeout = 12 * time.Second
 	const path = "/v1/tenants/lab/projects/compute/operations/stream-fixture/events/stream"
-	call := func(method, path, token string, headers []string, status int, preferences ...string) *http.Response {
+	call := func(method, path, token string, headers []string, status int, extras ...http.Header) *http.Response {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, nil)
 		if err != nil {
@@ -58,8 +58,12 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 		for _, value := range headers {
 			req.Header.Add("Last-Event-ID", value)
 		}
-		for _, value := range preferences {
-			req.Header.Add("Prefer", value)
+		for _, extra := range extras {
+			for key, values := range extra {
+				for _, value := range values {
+					req.Header.Add(key, value)
+				}
+			}
 		}
 		res, err := server.Client().Do(req)
 		if err != nil {
@@ -72,14 +76,16 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 		}
 		return res
 	}
-	checkEvent := func(read *bufio.Reader, offset int64, status string) {
+	checkEvent := func(read *bufio.Reader, offset int64, status string) operations.OperationEvent {
 		t.Helper()
 		id, event, data := readOperationStreamFrame(t, read)
 		var value operations.OperationEvent
 		if err := json.Unmarshal([]byte(data), &value); err != nil || event != "operation" ||
-			id != strconv.FormatInt(fixtureSequence+offset, 10) || value.Sequence != fixtureSequence+offset || value.Status != status {
+			id != strconv.FormatInt(fixtureSequence+offset, 10) || value.Sequence != fixtureSequence+offset || value.Status != status ||
+			!operations.ValidEventCursorFingerprint(value.CursorFingerprint) {
 			t.Fatalf("unexpected stream event: id=%s event=%s data=%s err=%v", id, event, data, err)
 		}
+		return value
 	}
 	call("GET", path, "", nil, 401)
 	call("GET", strings.Replace(path, "/compute/", "/shared/", 1), freshnessToken, nil, 403)
@@ -105,7 +111,7 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 	reader := bufio.NewReader(reconnected.Body)
 	checkEvent(reader, 3, "observing")
 	insert(4, "needs_review")
-	checkEvent(reader, 4, "needs_review")
+	fourth := checkEvent(reader, 4, "needs_review")
 	const memberPath = "/v1/tenants/lab/projects/compute/members/viewer"
 	scheduleResponse(t, app, "PUT", memberPath, admin, `"1"`, `{"role":"viewer","active":false}`, 200)
 	insert(5, "succeeded")
@@ -167,7 +173,11 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	const terminalPreference = "operation-terminal-status"
-	call("HEAD", afterLast, freshnessToken, nil, http.StatusOK, terminalPreference)
+	prefer := http.Header{"Prefer": {terminalPreference}}
+	anchor := func(fingerprint string) http.Header {
+		return http.Header{"Operation-Event-Cursor-Fingerprint": {fingerprint}}
+	}
+	call("HEAD", afterLast, freshnessToken, nil, http.StatusOK, prefer)
 	execFreshness(t, db, `WITH scope AS (
 		INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until,running)
 		VALUES ('lab','ali','cn-test','network',1,now(),false) RETURNING scope_id
@@ -177,26 +187,59 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 	)
 	UPDATE cmp_instance_operations AS o SET status='succeeded',scope_id=asset.scope_id,external_id=asset.external_id
 	FROM asset WHERE o.operation_id='stream-fixture'`)
-	ended := call("GET", path+firstPage, freshnessToken, []string{strconv.FormatInt(fixtureSequence+5, 10)}, http.StatusNoContent, terminalPreference)
-	if ended.Header.Get("Operation-Status") != "succeeded" || ended.Header.Get("Preference-Applied") != terminalPreference ||
-		ended.Header.Get("Cache-Control") != "no-store" {
-		t.Fatalf("wrong terminal response: %v", ended.Header)
+	fourthPath := path + fmt.Sprintf("?after=%d", fixtureSequence+4)
+	unfinished := call("GET", fourthPath, freshnessToken, nil, http.StatusOK, prefer, anchor(fourth.CursorFingerprint))
+	if unfinished.Header.Get("Operation-Event-Cursor-Verified") != "true" {
+		t.Fatal("stream did not confirm a matching event fingerprint")
 	}
-	call("GET", afterLast, "", nil, http.StatusUnauthorized, terminalPreference)
-	call("HEAD", path+fmt.Sprintf("?after=%d", fixtureSequence+6), freshnessToken, nil, http.StatusOK)
-	unfinished := call("GET", path+fmt.Sprintf("?after=%d", fixtureSequence+4), freshnessToken, nil, http.StatusOK, terminalPreference)
-	checkEvent(bufio.NewReader(unfinished.Body), 5, "succeeded")
+	fifth := checkEvent(bufio.NewReader(unfinished.Body), 5, "succeeded")
 	if err := unfinished.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// The same event from the JSON history must anchor a fresh connection.
+	history := call("GET", strings.TrimSuffix(path, "/stream")+fourthPath[len(path):], freshnessToken, nil, http.StatusOK)
+	var envelope struct {
+		Data operations.EventPage `json:"data"`
+	}
+	if err := json.NewDecoder(history.Body).Decode(&envelope); err != nil || len(envelope.Data.Events) != 1 ||
+		envelope.Data.Events[0].CursorFingerprint != fifth.CursorFingerprint {
+		t.Fatalf("paginated event did not match its streamed counterpart: %+v, %v", envelope, err)
+	}
+	lastID := []string{strconv.FormatInt(fixtureSequence+5, 10)}
+	ended := call("GET", path+firstPage, freshnessToken, lastID, http.StatusNoContent, prefer, anchor(fifth.CursorFingerprint))
+	if ended.Header.Get("Operation-Status") != "succeeded" || ended.Header.Get("Preference-Applied") != terminalPreference ||
+		ended.Header.Get("Cache-Control") != "no-store" || ended.Header.Get("Operation-Event-Cursor-Verified") != "true" {
+		t.Fatalf("wrong terminal response: %v", ended.Header)
+	}
+	call("GET", afterLast, "", nil, http.StatusUnauthorized, prefer)
+	call("HEAD", afterLast, freshnessToken, nil, http.StatusBadRequest, anchor(fifth.CursorFingerprint))
+	call("HEAD", path, freshnessToken, nil, http.StatusBadRequest, prefer, anchor(fifth.CursorFingerprint))
+	call("HEAD", afterLast, freshnessToken, nil, http.StatusBadRequest, prefer, anchor("wrong"))
+	call("HEAD", afterLast, freshnessToken, nil, http.StatusBadRequest, prefer, anchor(fifth.CursorFingerprint), anchor(fifth.CursorFingerprint))
+	call("HEAD", path+fmt.Sprintf("?after=%d", fixtureSequence+6), freshnessToken, nil, http.StatusOK)
 	execFreshness(t, db, `DELETE FROM cmp_instance_operation_events WHERE operation_id='stream-fixture' AND event_id=$1`, fixtureSequence+5)
-	restored := call("GET", path+firstPage, freshnessToken, []string{strconv.FormatInt(fixtureSequence+5, 10)}, http.StatusConflict, terminalPreference)
+	restored := call("GET", path+firstPage, freshnessToken, lastID, http.StatusConflict, prefer, anchor(fifth.CursorFingerprint))
 	if restored.Header.Get("Operation-Event-Last-Sequence") != strconv.FormatInt(fixtureSequence+4, 10) ||
 		restored.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("cursor conflict was missing the restored event position: %v", restored.Header)
 	}
-	denied := call("GET", strings.Replace(path, "/compute/", "/shared/", 1)+"?after=9007199254740997", freshnessToken, nil, http.StatusForbidden, terminalPreference)
-	if denied.Header.Get("Operation-Event-Last-Sequence") != "" {
+	insert(6, "succeeded")
+	checkDiverged := func() {
+		t.Helper()
+		conflict := call("GET", path+firstPage, freshnessToken, lastID, http.StatusConflict, prefer, anchor(fifth.CursorFingerprint))
+		if conflict.Header.Get("Operation-Event-Cursor-Conflict") != "diverged" ||
+			conflict.Header.Get("Operation-Event-Last-Sequence") != strconv.FormatInt(fixtureSequence+6, 10) ||
+			conflict.Header.Get("Operation-Event-Cursor-Verified") != "" {
+			t.Fatalf("stream failed to report divergent history: %v", conflict.Header)
+		}
+	}
+	checkDiverged()
+	execFreshness(t, db, `INSERT INTO cmp_instance_operation_events (event_id,operation_id,status,recorded_at)
+		OVERRIDING SYSTEM VALUE VALUES ($1,'stream-fixture','succeeded',$2)`, fifth.Sequence, fifth.RecordedAt.Add(time.Microsecond))
+	checkDiverged()
+	denied := call("GET", strings.Replace(path, "/compute/", "/shared/", 1)+"?after=9007199254740997",
+		freshnessToken, nil, http.StatusForbidden, prefer, anchor(fifth.CursorFingerprint))
+	if denied.Header.Get("Operation-Event-Last-Sequence") != "" || denied.Header.Get("Operation-Event-Cursor-Conflict") != "" {
 		t.Fatal("unauthorized request received an operation cursor")
 	}
 	call("GET", afterLast, freshnessToken, nil, 200)

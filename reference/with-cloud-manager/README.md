@@ -1920,13 +1920,15 @@ CLI 和控制台发送 `Prefer: operation-terminal-status`。如果续读序号�
 
 使用该偏好时，如果请求游标超过操作当前可见的最后事件，API 返回 409，`Operation-Event-Last-Sequence` 给出该操作在当前快照中的最后序号。没有事件时为 `0`。CLI 返回非零并报告两个序号。控制台停止跟踪，并提供重新读取详情的入口。恢复后先核对已保存的事件与当前账本，再决定从哪个游标继续。
 
+事件分页和 SSE 都提供 `cursor_fingerprint`。用 `Operation-Event-Cursor-Fingerprint` 原样发送对应当前有效续读序号的 64 位小写十六进制指纹，并同时发送上述偏好。API 在同一授权快照中核对该事件，验证成功的 200 和 204 都带 `Operation-Event-Cursor-Verified: true`。即使恢复后新序号已经追上旧游标，原事件缺失或内容不同也会返回 409，并带 `Operation-Event-Cursor-Conflict: diverged`。带指纹的 CLI 和控制台会拒绝缺少验证确认的成功响应。仅有历史序号的客户端可继续按序号续读。
+
 CLI 使用同一项目事件流，可从最近保存的序号继续。
 
 ```sh
 cloud-manager operations watch TENANT PROJECT OPERATION --after 0 --timeout 10m
 ```
 
-命令按序逐条输出 NDJSON，每行包含 `sequence`、`status` 和 `recorded_at`。序号保持十进制字符串。断连或暂时不可用时每 2 秒重连，`Last-Event-ID` 始终取最后完整写出的一条，重复事件会被跳过。收到 `succeeded` 后成功退出。收到 `failed` 时先输出终态再返回非零。收到撤权、认证失败或无效协议响应时停止跟踪。总超时默认 10 分钟，可用 `--timeout` 调整，也可用 Ctrl+C 中断。重新启动进程时，`--after` 填下游已保存的最后序号。
+命令按序逐条输出 NDJSON，每行包含 `sequence`、`status`、`recorded_at` 和当前服务提供的 `cursor_fingerprint`。序号保持十进制字符串。断连或暂时不可用时每 2 秒重连，使用最后完整写出的一条的序号和可用指纹，跳过重复事件。收到 `succeeded` 后成功退出。收到 `failed` 时先输出终态再返回非零。收到撤权、认证失败或无效协议响应时停止跟踪。总超时默认 10 分钟，可用 `--timeout` 调整，也可用 Ctrl+C 中断。重新启动进程时，`--after` 填下游已保存的最后序号，并用 `--after-fingerprint` 提供同一条事件的指纹以核对连续性。
 
 ### 操作积压
 

@@ -200,6 +200,8 @@ CLOUD_MANAGER_TEST_FAILOVER=1 go test -race -count=1 -timeout=120s \
 
 演练启用同步流复制和 `remote_apply`。用腾讯云签名 TLS 夹具制造已确认开机和已在远端生效、仍等回执的关机。旧主停止且原连接失效后才提升备库。使用同一 API 服务与包含两个节点的读写连接池，记录就绪恢复时间，并核对已确认操作 ID、事件投递 ID 和在途租约。演练加速租约过期，验证新的只读 Worker 领取后旧持有者无法确认，迟到的旧执行者也无法覆盖结果，并单独记录只读结算耗时。[PostgreSQL 同步复制](https://www.postgresql.org/docs/current/warm-standby.html)
 
+切换前保存已确认操作的终态事件序号和指纹。提升同步备库后，同一 API 用原指纹续读，仍须返回 204 和验证确认。`TestAcceptanceProjectOperationEventStream` 在独立 PostgreSQL 夹具中移除原事件并发布更高序号，再模拟序号被不同事件重复使用。两种分叉均须返回 409。缺少项目授权时不得返回历史序号或冲突细节。
+
 现场验收须验证实际仲裁、带外隔离、连接端点或服务发现、复制延迟、旧主重新加入、厂商写入边界，以及部署的恢复时间和数据丢失指标。
 
 #### 操作受理备库核验

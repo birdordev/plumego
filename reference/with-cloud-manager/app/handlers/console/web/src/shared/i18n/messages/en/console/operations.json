@@ -102,6 +102,7 @@
   "ui.one_time_pxe_operation": "One-time PXE operation",
   "ui.operation_approval_deadline": "Approval deadline",
   "ui.operation_event_cursor_ahead": "The available event history is behind the saved position. Reload the operation details and review the events before continuing.",
+  "ui.operation_event_cursor_diverged": "The saved event no longer matches the available history. Reload the operation details and review the events before continuing.",
   "ui.operation_backlog_filtered_scope": "All non-final operations for {{0}}.",
   "ui.operation_backlog_observed_at": "Observed at {{0}}",
   "ui.operation_backlog_project_scope": "All non-final operations across the project’s accounts and regions.",

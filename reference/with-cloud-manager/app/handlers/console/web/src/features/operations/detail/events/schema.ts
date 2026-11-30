@@ -1,10 +1,13 @@
 import { z } from 'zod'
 import { time } from '../../../../shared/api/fields'
 
+export const eventCursorFingerprint = /^[a-f0-9]{64}$/
+
 export const operationEventSchema = z.object({
   sequence: z.string().regex(/^[1-9][0-9]{0,18}$/),
   recorded_at: time,
   status: z.string(),
+  cursor_fingerprint: z.string().regex(eventCursorFingerprint).optional(),
 })
 
 export const operationEventsSchema = z.object({

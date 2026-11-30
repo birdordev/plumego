@@ -21,6 +21,7 @@ const watchFixtureToken = "fixture-operation-watch-token"
 
 func TestAcceptanceOperationWatchRecoversFromDisconnectAndUnavailable(t *testing.T) {
 	const after = int64(9007199254740993)
+	fingerprint := strings.Repeat("a", 64)
 	var count atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/prefix/v1/tenants/tenant/projects/project/operations/op/events/stream" ||
@@ -31,22 +32,25 @@ func TestAcceptanceOperationWatchRecoversFromDisconnectAndUnavailable(t *testing
 			return
 		}
 		attempt := count.Add(1)
-		cursor := ""
+		cursor, anchor := "", ""
 		if attempt > 1 {
 			cursor = strconv.FormatInt(after+1, 10)
+			anchor = fingerprint
 		}
-		if r.Header.Get("Last-Event-ID") != cursor {
+		if r.Header.Get("Last-Event-ID") != cursor || r.Header.Get("Operation-Event-Cursor-Fingerprint") != anchor {
 			t.Errorf("attempt %d used a different resume cursor", attempt)
 		}
 		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 		switch attempt {
 		case 1:
-			writeWatchFixture(t, w, "retry: 2000\r\n: connected\r\n\r\n"+watchFixtureFrame(after+1, "applying")+
-				strings.TrimSuffix(watchFixtureFrame(after+2, "observing"), "\n"))
+			writeWatchFixture(t, w, "retry: 2000\r\n: connected\r\n\r\n"+watchFixtureFrame(after+1, "applying", fingerprint)+
+				strings.TrimSuffix(watchFixtureFrame(after+2, "observing", strings.Repeat("b", 64)), "\n"))
 		case 2:
 			w.WriteHeader(http.StatusServiceUnavailable)
 		case 3:
-			writeWatchFixture(t, w, watchFixtureFrame(after+1, "applying")+watchFixtureFrame(after+2, "observing")+watchFixtureFrame(after+3, "succeeded"))
+			w.Header().Set("Operation-Event-Cursor-Verified", "true")
+			writeWatchFixture(t, w, watchFixtureFrame(after+1, "applying", fingerprint)+watchFixtureFrame(after+2, "observing", strings.Repeat("b", 64))+
+				watchFixtureFrame(after+3, "succeeded", strings.Repeat("c", 64)))
 		default:
 			t.Error("watch reconnected after a terminal event")
 			w.WriteHeader(http.StatusBadRequest)
@@ -65,7 +69,8 @@ func TestAcceptanceOperationWatchRecoversFromDisconnectAndUnavailable(t *testing
 	}
 	for i, status := range []string{"applying", "observing", "succeeded"} {
 		var event operations.OperationEvent
-		if err := json.Unmarshal([]byte(lines[i]), &event); err != nil || event.Sequence != after+int64(i)+1 || event.Status != status {
+		if err := json.Unmarshal([]byte(lines[i]), &event); err != nil || event.Sequence != after+int64(i)+1 || event.Status != status ||
+			!operations.ValidEventCursorFingerprint(event.CursorFingerprint) {
 			t.Fatalf("wrong event at index %d: %+v, %v", i, event, err)
 		}
 	}
@@ -151,6 +156,41 @@ func TestOperationWatchReportsCursorAheadOfRestoredHistory(t *testing.T) {
 	}
 }
 
+func TestOperationWatchRequiresVerificationOfSavedEvent(t *testing.T) {
+	const saved = "9007199254740993"
+	fingerprint := strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		name, want string
+		status     int
+	}{
+		{"diverged", "does not match available history", http.StatusConflict},
+		{"old-api-stream", "verification was not confirmed", http.StatusOK},
+		{"old-api-terminal", "verification was not confirmed", http.StatusNoContent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("after") != saved || r.Header.Get("Operation-Event-Cursor-Fingerprint") != fingerprint {
+					t.Error("saved cursor and fingerprint were not sent together")
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Header().Set("Operation-Status", "succeeded")
+				if tc.status == http.StatusConflict {
+					w.Header().Set("Operation-Event-Last-Sequence", "9007199254740994")
+					w.Header().Set("Operation-Event-Cursor-Conflict", "diverged")
+				}
+				w.WriteHeader(tc.status)
+			}))
+			defer server.Close()
+			var output bytes.Buffer
+			args := []string{"watch", "tenant", "project", "op", "--after", saved, "--after-fingerprint", fingerprint, "--timeout", "1s"}
+			err := RunOperationsClient(t.Context(), args, server.URL, watchFixtureToken, nil, &output, server.Client().Transport)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || output.Len() != 0 {
+				t.Fatalf("saved event verification returned %v after writing %d bytes", err, output.Len())
+			}
+		})
+	}
+}
+
 func TestOperationWatchStopsOnCancellationAndShortWrite(t *testing.T) {
 	started, ended := make(chan struct{}), make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -212,8 +252,13 @@ type watchShortWriter struct{}
 
 func (watchShortWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
 
-func watchFixtureFrame(sequence int64, status string) string {
-	return fmt.Sprintf("id: %d\nevent: operation\ndata: {\"sequence\":\"%d\",\"status\":%q,\"recorded_at\":\"2026-11-28T09:00:00Z\"}\n\n", sequence, sequence, status)
+func watchFixtureFrame(sequence int64, status string, fingerprints ...string) string {
+	event := operations.OperationEvent{Sequence: sequence, Status: status, RecordedAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)}
+	if len(fingerprints) != 0 {
+		event.CursorFingerprint = fingerprints[0]
+	}
+	data, _ := json.Marshal(event)
+	return fmt.Sprintf("id: %d\nevent: operation\ndata: %s\n\n", sequence, data)
 }
 
 func writeWatchFixture(t *testing.T, w io.Writer, data string) {
