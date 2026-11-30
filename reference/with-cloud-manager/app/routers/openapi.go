@@ -240,7 +240,8 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	}
 	retirementPreview := accountOp("previewTencentInstanceRetirement", "200", "Ownership revision of currently stopped instances across the three preferred clouds and inventoried disk IDs pending vendor verification", true)
 	retirementPreview.Params = preview.Params
-	events := accountOp("listInstanceOperationEvents", "200", "Ordered project operation events and a continuation cursor. Each event carries a cursor_fingerprint for verified stream resumption. An applying event from a clean, stamped Worker may include dispatch_worker_revision.", false)
+	events := accountOp("listInstanceOperationEvents", "200", "Ordered project operation events from the PostgreSQL primary and a continuation cursor. Each event carries a cursor_fingerprint for verified stream resumption. An applying event from a clean, stamped Worker may include dispatch_worker_revision.", false)
+	events.Responses["503"] = openapi.Response{Description: "Operation ledger unavailable or connected to a PostgreSQL standby"}
 	events.Responses["400"] = openapi.Response{Description: "Invalid event cursor or page size"}
 	events.Params = []openapi.Param{{Name: "after", In: "query", Schema: openapi.String}, {Name: "limit", In: "query", Schema: openapi.Integer}}
 	network := receiptOp("createNetworkResource", "Durably accepted network resource creation intent, including elastic IP allocation")
@@ -722,7 +723,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + operationhttp.OperationsRoute + "/retirement-preview":                   retirementPreview,
 		"GET " + operationhttp.OperationsRoute + "/deletion-preview":                     preview,
 		"POST " + operationhttp.OperationsRoute:                                          submit,
-		"GET " + operationhttp.OperationsRoute + "/:operation":                           accountOp("getInstanceOperation", "200", "Project operation status", false),
+		"GET " + operationhttp.OperationsRoute + "/:operation":                           accountOp("getInstanceOperation", "200", "Project operation status read from the PostgreSQL primary.", false),
 		"POST " + operationhttp.OperationsRoute + "/:operation/approval":                 approval,
 		"POST " + operationhttp.OperationsRoute + "/:operation/resolution":               review,
 		"GET " + operationhttp.OperationsRoute + "/:operation/events":                    events,
@@ -746,7 +747,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + operationhttp.NetworkOperationsRoute + "/:operation/events":             networkEvents,
 		"POST " + operationhttp.NetworkOperationsRoute + "/:operation/retry-observation": networkRetry,
 		"GET " + operationhttp.ProjectOperationsRoute:                                    projectOperations,
-		"GET " + operationhttp.ProjectOperationsRoute + "/:operation":                    accountOp("getProjectOperation", "200", "Project operation status and applicable intent. approval_expires_at records a configured deadline; can_cancel_before_dispatch marks operations the caller can withdraw. dispatch_replayed marks an AWS launch replay and replay_worker_revision is included when its Worker build was stamped. rollout_binding includes captured rollout policy and credential revisions, with both sides for image copy when present.", false),
+		"GET " + operationhttp.ProjectOperationsRoute + "/:operation":                    accountOp("getProjectOperation", "200", "Project operation status and applicable intent read from the PostgreSQL primary. approval_expires_at records a configured deadline; can_cancel_before_dispatch marks operations the caller can withdraw. dispatch_replayed marks an AWS launch replay and replay_worker_revision is included when its Worker build was stamped. rollout_binding includes captured rollout policy and credential revisions, with both sides for image copy when present.", false),
 		"GET " + operationhttp.ProjectOperationsRoute + "/:operation/events":             projectEvents,
 		"POST " + operationhttp.ProjectOperationsRoute + "/:operation/approval":          projectApproval,
 		"POST " + operationhttp.ProjectOperationsRoute + "/:operation/resolution":        projectReview,
@@ -801,7 +802,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			"403": {Description: "Project or operation not accessible"},
 			"409": {Description: "The resume cursor is ahead of available history or its fingerprint no longer matches the event. Operation-Event-Last-Sequence reports the last available sequence. Operation-Event-Cursor-Conflict is diverged for a missing or changed event that is at or before that sequence."},
 			"429": {Description: "Tenant connection limit reached. Retry-After provides the retry interval in seconds."},
-			"503": {Description: "Process connection limit reached or store unavailable"},
+			"503": {Description: "Process connection limit reached, operation ledger unavailable, or connected to a PostgreSQL standby"},
 		},
 	}
 	hints["GET "+operationhttp.OperationBacklogRoute] = operationhttp.OperationBacklogOpenAPI(readAuth)

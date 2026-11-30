@@ -9,10 +9,9 @@ import (
 	"fmt"
 	"time"
 
-	dbutil "github.com/birdordev/plumego/store/db"
-
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/pgstandby"
 )
 
 const EffectIDMigration = "0140_operation_effect_id"
@@ -100,7 +99,7 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 		return EventPage{}, ErrInvalid
 	}
 	page := EventPage{Events: []OperationEvent{}, NextAfter: after}
-	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) (retErr error) {
+	err := pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) (retErr error) {
 		actor, err := operationActor(ctx, tx, token, scope, identity.View)
 		if err != nil {
 			return err

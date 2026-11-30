@@ -18,6 +18,7 @@ import (
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/pgstandby"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -442,7 +443,7 @@ func lockProjectRole(ctx context.Context, tx *sql.Tx, actor identity.Scope, id, 
 
 func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id string) (Operation, error) {
 	var op Operation
-	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err := pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) error {
 		actor, err := operationActor(ctx, tx, token, scope, identity.View)
 		if err != nil {
 			return err

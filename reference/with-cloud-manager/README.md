@@ -1992,6 +1992,8 @@ cloud-manager audit list TENANT PROJECT --category operation_budget
 
 项目 API 提供 `GET /v1/tenants/{tenant}/projects/{project}/operations/{operation}/events/stream`。首次连接用 `after` 指定已读取序号，重连可发送 `Last-Event-ID`，它优先于查询参数。每个 `operation` 事件携带十进制字符串序号、状态和记录时间。`id` 对应相同序号。JSON 事件分页继续使用原路径。
 
+操作详情、JSON 事件页和实时续读使用 PostgreSQL 主库。连接到热备时，详情、事件页和新建续读请求返回 503，等待主库可用后再读。
+
 单次流最多持续 8 秒、最多返回 100 条事件。连接中每 2 秒查询一次事件并重新检查凭据和项目授权。连接建立后检测到撤权时发送 `access-revoked` 并关闭。每个 API 进程最多同时处理 32 条流，满载时返回 503。同一租户在每个进程最多持有 8 条已授权实时流，跨项目共用。超过租户上限时返回 429 和 `Retry-After: 2`。HEAD 不占用租户实时流名额。反向代理需及时转发 `text/event-stream`，以免缓冲延迟。
 
 控制台遇到断线、429 或 503 时自动续读。重连携带最后一条完整接收的事件序号，跳过重复事件，未收齐的事件留到下一次连接。默认每 2 秒重试，服务端提供 `Retry-After` 时在 2 至 60 秒范围内调整。收到 401、403 或 `access-revoked` 时停止跟踪。主动停止或离开操作详情会中止连接和等待中的重试。
@@ -2055,7 +2057,7 @@ Worker 在查询厂商状态前和提交结果前复核绑定的审批代次、�
 
 `GET /v1/tenants/{tenant}/projects/{project}/operation-latency` 按操作受理时间选择 `[from, until)`，以同一数据库快照的 `as_of` 返回项目汇总及厂商分组。`from` 和 `until` 必填，使用带时区、至多微秒精度的 RFC 3339。每个窗口至多 31 天和 10,000 条操作。可用 `account`、`region`、`action` 收窄范围。窗口超出操作上限时返回 422。
 
-`scope` 回显已授权的租户、项目及生效的账号、地域和动作筛选，供自动化核对证据归属。
+`scope` 回显已授权的租户、项目及生效的账号、地域和动作筛选，供自动化核对证据归属。时延统计使用 PostgreSQL 主库，连接到热备时返回 503。
 
 - `enqueue_to_first_lease` 从队列任务创建到首次成功领取。迁移 `0150_operation_first_lease` 随领取事务写入时间，重新领取沿用首次值，历史数据中缺少领取时间的记录省略耗时样本。
 - `dispatch_to_observed_success` 从首次持久化派发标记 `applying` 到平台记录自动确认成功，包含发送、轮询和结算时间。人工结案、经过待复核阶段或缺少有效事件的操作只计入相应结果数量。

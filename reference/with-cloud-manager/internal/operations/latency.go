@@ -6,9 +6,8 @@ import (
 	"errors"
 	"time"
 
-	dbutil "github.com/birdordev/plumego/store/db"
-
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/pgstandby"
 )
 
 const FirstLeaseMigration = "0150_operation_first_lease"
@@ -79,7 +78,7 @@ func (s Store) Latency(ctx context.Context, token string, scope identity.Scope, 
 		return LatencyReport{}, ErrInvalidQuery
 	}
 	report := LatencyReport{From: filter.From.UTC(), Until: filter.Until.UTC(), Providers: []ProviderLatency{}}
-	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err := pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) error {
 		actor, err := operationActor(ctx, tx, token, scope, identity.View)
 		if err != nil {
 			return err

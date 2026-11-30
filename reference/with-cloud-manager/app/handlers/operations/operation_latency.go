@@ -119,6 +119,6 @@ func OperationLatencyOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 			}}}},
 		"400": {Description: "Invalid filter or a time window longer than 31 days"}, "401": {Description: "Missing, expired or invalid credential"},
 		"403": {Description: "Insufficient project permission"}, "422": {Description: "Window contains more than 10000 operations"},
-		"503": {Description: "Operation ledger unavailable"},
+		"503": {Description: "Operation ledger unavailable or connected to a PostgreSQL standby"},
 	}}
 }

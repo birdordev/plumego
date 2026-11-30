@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"time"
 
-	dbutil "github.com/birdordev/plumego/store/db"
-
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/pgstandby"
 )
@@ -23,10 +21,7 @@ func (a AccountAdmin) ReadCloudAccountBindings(ctx context.Context, token string
 		return CloudAccountBindingSnapshot{}, ErrAccountInvalid
 	}
 	snapshot := CloudAccountBindingSnapshot{Accounts: make(map[string]CloudAccountBinding, len(accounts))}
-	err := dbutil.WithTransaction(ctx, a.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
-		if err := pgstandby.RequirePrimary(ctx, tx); err != nil {
-			return err
-		}
+	err := pgstandby.WithPrimaryRead(ctx, a.db, func(tx *sql.Tx) error {
 		store := NewStore(tx)
 		actor, err := store.AuthenticateRequest(ctx, token)
 		if err != nil {

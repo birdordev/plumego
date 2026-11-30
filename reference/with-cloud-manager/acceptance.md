@@ -447,6 +447,8 @@ cloud-manager operations verify-live-migration lab compute \
 
 发布负责人直接保存批准策略。策略固定候选源码 Git 提交、沙箱环境、API 地址、租户项目及验收时间窗口，并登记证据审阅人的 Ed25519 公钥。列出此次发布允许的全部厂商、账号、地域及动作，并为每个组合至少指定一项成功用例。故障注入可增加预期为 `failed` 或 `needs_review` 的用例。单个策略支持 1 至 64 项。使用数据库可表示的微秒精度，窗口最长 31 天。
 
+时延统计、操作详情和事件页分别从 PostgreSQL 主库读取。每个请求在自己的只读事务内确认数据库角色，连到热备则返回 503。即使策略未启用严格放量覆盖，任一账本读回失败也会阻止发布。环境使用多个 API 副本时，启用 `require_api_revision` 核对每次成功响应的候选构建。
+
 ```json
 {
   "version": 1,
@@ -589,7 +591,7 @@ CLOUD_MANAGER_TEST_FAILOVER=1 go -C reference/with-cloud-manager test -race -cou
   ./app/integration/cloud -run '^TestAcceptanceReleaseRolloutRejectsLaggingStandby$' -v
 ```
 
-腾讯云协议夹具先执行一次开机，核对主库和签名归档通过放量门禁。暂停备库 WAL 回放后在主库推进账号凭据代次，备库仍保留旧代次。此时旧操作账本用例仍可核验，但放量快照和已纳管账号预检绑定均拒绝使用备库。回放追平、旧主停止且备库提升后，同一 API 恢复返回当前快照。预检可以读取新代次，旧派发证据以 `rollout_revision_unverified` 拒绝。现场须验证数据库路由和旧主隔离。
+腾讯云协议夹具先执行一次开机，核对主库和签名归档通过放量门禁。暂停备库 WAL 回放后在主库推进账号凭据代次，备库仍保留旧代次。放量快照和已纳管账号预检绑定拒绝使用备库。再分别将时延、详情或事件页请求单独路由到备库，保持其他请求访问主库，核对基础门禁分别报告 `provider_scope_unverified`、`operation_unverified` 或 `terminal_event_unverified`。回放追平、旧主停止且备库提升后，同一 API 恢复账本读取并返回当前快照。预检可以读取新代次，旧派发证据以 `rollout_revision_unverified` 拒绝。现场须验证数据库路由和旧主隔离。
 
 将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库，运行恢复前后签名门禁回归。夹具保持相同账号、凭据和策略版本，先验证旧派发，再冻结、核对账本并解冻。旧派发只通过历史用例验证，解冻后的新派发恢复放量覆盖。
 

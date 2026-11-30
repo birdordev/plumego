@@ -58,7 +58,7 @@ func TestAcceptanceReleaseRolloutRejectsLaggingStandby(t *testing.T) {
 	if err := source.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&until); err != nil {
 		t.Fatal(err)
 	}
-	verify := func(t *testing.T, handler http.Handler, issue string) {
+	verify := func(t *testing.T, handler http.Handler, requireRollout bool, caseIssue, rolloutIssue string) {
 		t.Helper()
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(models.BuildRevisionHeader, strings.Repeat("a", 40))
@@ -66,14 +66,15 @@ func TestAcceptanceReleaseRolloutRejectsLaggingStandby(t *testing.T) {
 		}))
 		defer server.Close()
 		args, evidence := operationReleaseFixture(t, server.URL, cloud.provider, op, from, until,
-			operationReleaseFixtureOptions{RequireRollout: true})
+			operationReleaseFixtureOptions{RequireRollout: requireRollout})
 		var out bytes.Buffer
 		err := commands.RunOperationsClient(t.Context(), args, server.URL, pitrServiceToken,
 			bytes.NewReader(evidence), &out, server.Client().Transport)
 		var result struct {
 			Passed bool `json:"passed"`
 			Cases  []struct {
-				Passed bool `json:"passed"`
+				Passed bool     `json:"passed"`
+				Issues []string `json:"issues"`
 			} `json:"cases"`
 			Rollout struct {
 				Issues []struct {
@@ -81,16 +82,19 @@ func TestAcceptanceReleaseRolloutRejectsLaggingStandby(t *testing.T) {
 				} `json:"issues"`
 			} `json:"rollout_coverage"`
 		}
-		passed := issue == ""
+		passed := caseIssue == "" && rolloutIssue == ""
 		if json.Unmarshal(out.Bytes(), &result) != nil || result.Passed != passed || (err == nil) != passed ||
-			len(result.Cases) != 1 || !result.Cases[0].Passed {
-			t.Fatalf("release verification expected %q, got %s, error = %v", issue, &out, err)
+			len(result.Cases) != 1 || result.Cases[0].Passed != (caseIssue == "") {
+			t.Fatalf("release verification expected case %q and rollout %q, got %s, error = %v", caseIssue, rolloutIssue, &out, err)
 		}
-		if !passed && (len(result.Rollout.Issues) != 1 || result.Rollout.Issues[0].Code != issue) {
-			t.Fatalf("release verification missing %q: %s", issue, &out)
+		if caseIssue != "" && (len(result.Cases[0].Issues) != 1 || result.Cases[0].Issues[0] != caseIssue) {
+			t.Fatalf("release verification missing case issue %q: %s", caseIssue, &out)
+		}
+		if rolloutIssue != "" && (len(result.Rollout.Issues) != 1 || result.Rollout.Issues[0].Code != rolloutIssue) {
+			t.Fatalf("release verification missing rollout issue %q: %s", rolloutIssue, &out)
 		}
 	}
-	verify(t, api, "")
+	verify(t, api, true, "", "")
 
 	replica := startCloudFailoverReplica(t, primary, standby, "rollout_evidence")
 	replicaAPI, err := routers.NewAPI(replica, "", nil)
@@ -109,8 +113,27 @@ func TestAcceptanceReleaseRolloutRejectsLaggingStandby(t *testing.T) {
 	t.Run("signed release", func(t *testing.T) {
 		res := freshnessRequest(t, replicaAPI, rolloutProject+"/operation-rollout", pitrServiceToken)
 		requireFreshnessStatus(t, res, http.StatusServiceUnavailable)
-		verify(t, replicaAPI, "rollout_snapshot_unverified")
+		verify(t, replicaAPI, true, "provider_scope_unverified", "rollout_snapshot_unverified")
 	})
+	operationPath := rolloutProject + "/operations/" + op.ID
+	for _, tc := range []struct{ name, path, issue string }{
+		{"standby latency", rolloutProject + "/operation-latency", "provider_scope_unverified"},
+		{"standby detail", operationPath, "operation_unverified"},
+		{"standby events", operationPath + "/events", "terminal_event_unverified"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mixed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == tc.path {
+					replicaAPI.ServeHTTP(w, r)
+					return
+				}
+				api.ServeHTTP(w, r)
+			})
+			verify(t, mixed, false, tc.issue, "")
+		})
+	}
+	res := freshnessRequest(t, replicaAPI, operationPath+"/events/stream", pitrServiceToken)
+	requireFreshnessStatus(t, res, http.StatusServiceUnavailable)
 	t.Run("preflight binding", func(t *testing.T) {
 		manifest := fmt.Sprintf(`{"version":3,"tenant":"tenant","project":"project","cases":[{"name":"instances",
 			"provider":%q,"account":%q,"credential_ref":"fixture/pitr","expected_identity":%q,
@@ -142,7 +165,7 @@ func TestAcceptanceReleaseRolloutRejectsLaggingStandby(t *testing.T) {
 	pitrCommand(t, "pg_ctl", "-D", primary.data, "-m", "fast", "-w", "stop")
 	assertCloudPrimaryStopped(t, primary)
 	pitrCommand(t, "pg_ctl", "-D", standby.data, "-w", "-t", "20", "promote")
-	verify(t, replicaAPI, "rollout_revision_unverified")
+	verify(t, replicaAPI, true, "", "rollout_revision_unverified")
 	bindings, err := identity.NewAccountAdmin(replica).ReadCloudAccountBindings(ctx, pitrServiceToken, scope, []string{cloud.provider})
 	if err != nil || bindings.Accounts[cloud.provider].Revision != 2 {
 		t.Fatalf("promoted primary did not supply the current credential revision: %v", err)
