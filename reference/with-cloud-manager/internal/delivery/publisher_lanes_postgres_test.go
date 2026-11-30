@@ -11,6 +11,15 @@ import (
 )
 
 func TestAcceptancePublisherIsolatesTerminalBackfill(t *testing.T) {
+	testPublisherIsolatesSlowReceiver(t, PublisherBackfill)
+}
+
+func TestAcceptancePublisherIsolatesLiveReceiver(t *testing.T) {
+	testPublisherIsolatesSlowReceiver(t, PublisherLive)
+}
+
+func testPublisherIsolatesSlowReceiver(t *testing.T, slowLane PublisherLane) {
+	t.Helper()
 	db, ctx := openDeliveryTestDB(t), t.Context()
 	if err := MigrateDeliveryLaneIndex(ctx, db); err != nil {
 		t.Fatal(err)
@@ -39,7 +48,7 @@ func TestAcceptancePublisherIsolatesTerminalBackfill(t *testing.T) {
 		id, attempt string
 		body        []byte
 	}
-	history := make(chan request, 2)
+	slow := make(chan request, 2)
 	live := make(chan request, 1)
 	releaseSlow := make(chan struct{})
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +60,7 @@ func TestAcceptancePublisherIsolatesTerminalBackfill(t *testing.T) {
 		}
 		item := request{id: r.Header.Get("X-Webhook-Delivery"), attempt: r.Header.Get("X-Webhook-Attempt"), body: body}
 		if r.URL.Path == "/hot" {
-			history <- item
+			slow <- item
 			if item.attempt == "1" {
 				select {
 				case <-r.Context().Done():
@@ -81,17 +90,30 @@ func TestAcceptancePublisherIsolatesTerminalBackfill(t *testing.T) {
 		return dest
 	}
 	from := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
-	exec(`INSERT INTO cmp_instance_operation_events (operation_id,status,recorded_at) VALUES ('hot','succeeded',$1)`, from)
+	recordSlow := func() {
+		exec(`INSERT INTO cmp_instance_operation_events (operation_id,status,recorded_at) VALUES ('hot','succeeded',$1)`, from)
+	}
+	if slowLane == PublisherBackfill {
+		recordSlow()
+	}
 	hot, quiet := register("hot"), register("quiet")
-	if count, err := store.BackfillTerminalEvents(ctx, hot, ReceiptCoverage{From: from, Until: from.Add(time.Minute)}, 1); err != nil || count != 1 {
-		t.Fatalf("queued = %d, error = %v", count, err)
+	if slowLane == PublisherBackfill {
+		if count, err := store.BackfillTerminalEvents(ctx, hot, ReceiptCoverage{From: from, Until: from.Add(time.Minute)}, 1); err != nil || count != 1 {
+			t.Fatalf("queued = %d, error = %v", count, err)
+		}
+	} else {
+		recordSlow()
 	}
 	publisher, err := NewPublisher(ctx, store, []Destination{hot, quiet}, server.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if worked, err := publisher.step(ctx, PublisherLive); err != nil || worked {
-		t.Fatalf("live lane claimed a terminal backfill: worked = %t, error = %v", worked, err)
+	otherLane := PublisherLive
+	if slowLane == PublisherLive {
+		otherLane = PublisherBackfill
+	}
+	if worked, err := publisher.step(ctx, otherLane); err != nil || worked {
+		t.Fatalf("other lane claimed the slow delivery: worked = %t, error = %v", worked, err)
 	}
 	run, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -107,7 +129,7 @@ func TestAcceptancePublisherIsolatesTerminalBackfill(t *testing.T) {
 			return request{}
 		}
 	}
-	first := receive(history)
+	first := receive(slow)
 	exec(`INSERT INTO cmp_instance_operation_events (operation_id,status) VALUES ('quiet','succeeded')`)
 	if event := receive(live); event.attempt != "1" || event.id == first.id {
 		t.Fatalf("incorrect real-time delivery: id = %q, attempt = %q", event.id, event.attempt)
@@ -144,17 +166,17 @@ func TestAcceptancePublisherIsolatesTerminalBackfill(t *testing.T) {
 	}
 	var historical, delivered bool
 	if err := db.QueryRowContext(ctx, `SELECT is_terminal_backfill,delivered_at IS NOT NULL
-		FROM cmp_operation_event_outbox WHERE (sink_id,public_id)=('hot',$1::uuid)`, first.id).Scan(&historical, &delivered); err != nil || !historical || delivered {
-		t.Fatalf("backfill lost its class on retry: historical = %t, delivered = %t, error = %v", historical, delivered, err)
+		FROM cmp_operation_event_outbox WHERE (sink_id,public_id)=('hot',$1::uuid)`, first.id).Scan(&historical, &delivered); err != nil || historical != (slowLane == PublisherBackfill) || delivered {
+		t.Fatalf("delivery lost its class on retry: historical = %t, delivered = %t, error = %v", historical, delivered, err)
 	}
 	exec(`UPDATE cmp_operation_event_outbox SET available_at=clock_timestamp() WHERE sink_id='hot'`)
-	if worked, err := publisher.step(ctx, PublisherLive); err != nil || worked {
-		t.Fatalf("live lane claimed a retry from the backfill lane: worked = %t, error = %v", worked, err)
+	if worked, err := publisher.step(ctx, otherLane); err != nil || worked {
+		t.Fatalf("other lane claimed the retry: worked = %t, error = %v", worked, err)
 	}
-	if worked, err := publisher.step(ctx, PublisherBackfill); err != nil || !worked {
-		t.Fatalf("backfill retry failed: worked = %t, error = %v", worked, err)
+	if worked, err := publisher.step(ctx, slowLane); err != nil || !worked {
+		t.Fatalf("retry failed: worked = %t, error = %v", worked, err)
 	}
-	if retried := receive(history); retried.id != first.id || retried.attempt != "2" || !bytes.Equal(retried.body, first.body) {
-		t.Fatalf("backfill retry changed identity or content: id = %q, attempt = %q", retried.id, retried.attempt)
+	if retried := receive(slow); retried.id != first.id || retried.attempt != "2" || !bytes.Equal(retried.body, first.body) {
+		t.Fatalf("retry changed identity or content: id = %q, attempt = %q", retried.id, retried.attempt)
 	}
 }

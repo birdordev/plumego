@@ -15,6 +15,7 @@ import (
 
 const sendTimeout = 8 * time.Second
 const maxDelay = 10 * time.Minute
+const workersPerLane = 2
 
 type PublisherLane string
 
@@ -55,14 +56,7 @@ func NewPublisher(ctx context.Context, store Store, destinations []Destination, 
 }
 
 func (p *Publisher) Run(ctx context.Context) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	results := make(chan error, 2)
-	go func() { results <- p.RunLane(ctx, PublisherLive) }()
-	go func() { results <- p.RunLane(ctx, PublisherBackfill) }()
-	first := <-results
-	cancel()
-	return errors.Join(first, <-results)
+	return p.runWorkers(ctx, PublisherLive, PublisherBackfill)
 }
 
 // RunLane 为独立部署的发布器运行单类事件投递。
@@ -70,6 +64,28 @@ func (p *Publisher) RunLane(ctx context.Context, lane PublisherLane) error {
 	if !lane.Valid() {
 		return errors.New("invalid event publisher lane")
 	}
+	return p.runWorkers(ctx, lane)
+}
+
+func (p *Publisher) runWorkers(ctx context.Context, lanes ...PublisherLane) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	workerCount := len(lanes) * workersPerLane
+	results := make(chan error, workerCount)
+	for _, lane := range lanes {
+		for range workersPerLane {
+			go func() { results <- p.runWorker(ctx, lane) }()
+		}
+	}
+	result := <-results
+	cancel()
+	for range workerCount - 1 {
+		result = errors.Join(result, <-results)
+	}
+	return result
+}
+
+func (p *Publisher) runWorker(ctx context.Context, lane PublisherLane) error {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {

@@ -246,12 +246,18 @@ func TestAcceptanceOperationOutboxRecovery(t *testing.T) {
 	}
 	old := firstLease.lease
 	exec("UPDATE cmp_operation_event_outbox SET lease_until=statement_timestamp()-interval '1 second' WHERE sink_id='secondary'")
+	exec("UPDATE cmp_event_receiver_turns SET lease_until=statement_timestamp()-interval '1 second' WHERE sink_id='secondary' AND NOT is_terminal_backfill")
 	replacement, err := store.claim(ctx, []string{"secondary"}, PublisherLive)
 	if err != nil || replacement.id != old.id || replacement.token == old.token {
 		t.Fatalf("wrong lease takeover: %v", err)
 	}
 	if settled, err := store.settle(ctx, old, settlement{state: "delivered"}); err != nil || settled {
 		t.Fatalf("old claim could settle: %t %v", settled, err)
+	}
+	var currentToken string
+	if err := db.QueryRowContext(ctx, `SELECT lease_token FROM cmp_event_receiver_turns WHERE sink_id='secondary' AND NOT is_terminal_backfill`).
+		Scan(&currentToken); err != nil || currentToken != replacement.token {
+		t.Fatalf("stale settlement changed the receiver lease: %v", err)
 	}
 	if settled, err := store.settle(ctx, replacement, settlement{state: "delivered"}); err != nil || !settled {
 		t.Fatalf("replacement settlement: %t %v", settled, err)

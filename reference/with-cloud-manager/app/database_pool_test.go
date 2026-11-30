@@ -24,7 +24,7 @@ func TestDatabasePoolDefaults(t *testing.T) {
 		{command: "billing-pull-controller", open: 4},
 		{command: "idle-schedule", open: 4},
 		{command: "kvm-evacuation-controller", open: 2},
-		{command: "event-publisher", open: 2},
+		{command: "event-publisher", open: 4},
 		{command: "worker", override: "7", open: 7},
 	} {
 		if err := configureDatabasePool(db, tc.command, tc.override); err != nil || db.Stats().MaxOpenConnections != tc.open {

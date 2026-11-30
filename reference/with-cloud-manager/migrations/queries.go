@@ -2,6 +2,16 @@ package migrations
 
 import _ "embed"
 
+//go:embed sql/event_delivery_claim.sql
+var eventDeliveryClaimSQL string
+
+func EventDeliveryClaim() string { return eventDeliveryClaimSQL }
+
+//go:embed sql/event_delivery_settle.sql
+var eventDeliverySettleSQL string
+
+func EventDeliverySettle() string { return eventDeliverySettleSQL }
+
 //go:embed sql/bucket_protection.sql
 var bucketProtectionSQL string
 
