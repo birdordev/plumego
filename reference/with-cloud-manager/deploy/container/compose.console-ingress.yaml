@@ -1,0 +1,14 @@
+services:
+  ingress:
+    env_file:
+      - path: "${CLOUD_MANAGER_ENV_DIR:?set CLOUD_MANAGER_ENV_DIR}/ingress-console.env"
+        format: raw
+    environment:
+      CLOUD_MANAGER_INGRESS_MODE: console
+    volumes:
+      - type: bind
+        source: "${CLOUD_MANAGER_RUNTIME_DIR:?set CLOUD_MANAGER_RUNTIME_DIR}/ingress-console"
+        target: /run/cloud-manager
+        read_only: true
+        bind:
+          create_host_path: false

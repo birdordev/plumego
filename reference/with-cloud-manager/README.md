@@ -2198,6 +2198,27 @@ npm run build
 
 由 OIDC 网关执行登录流程，保护 `GET /console` 和 `POST /console/login`。网关验证用户身份后，从已验证的身份取得稳定 `sub`，覆盖上游登录请求的 `X-CMP-Subject`。网关须移除来自客户端的同名头，并使用配置的客户端证书通过 HTTPS 连接 API，同时验证 API 服务端证书。使用 Nginx 与 OAuth2 Proxy 时，可通过 `auth_request` 取得经过验证的用户标识。部署时需确认代理发出的标识确实对应 `sub`。浏览器访问路径保留原始 `Origin`。[OAuth2 Proxy 网关集成](https://oauth2-proxy.github.io/oauth2-proxy/7.11.x/configuration/integration/) · [Nginx 上游双向 TLS](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_ssl_certificate)
 
+### Compose 多副本浏览器入口
+
+向基础和 API 入口清单追加浏览器覆盖清单。OIDC 网关连接主机回环入口，验证入口服务端证书，并使用自己的客户端证书。入口向 API 副本出示另一张客户端证书，并核验 API 服务端证书中的服务名。API 副本共享 PostgreSQL 中的浏览器会话和控制台授权。
+
+```sh
+console_ingress=reference/with-cloud-manager/deploy/container/compose.console-ingress.yaml
+docker compose -f "$compose" -f "$ingress" -f "$console_ingress" up -d --wait --scale api=2
+```
+
+在 `CLOUD_MANAGER_ENV_DIR/ingress-console.env` 设置入口配置，证书挂载到 `CLOUD_MANAGER_RUNTIME_DIR/ingress-console` 对应的容器路径 `/run/cloud-manager`。入口和 API 各有自己的证书目录，私钥仅授予对应运行身份读取权限。
+
+| 入口变量 | 用途 |
+| --- | --- |
+| `CLOUD_MANAGER_CONSOLE_CERT` 和 `CLOUD_MANAGER_CONSOLE_KEY` | 入口服务端证书和私钥，OIDC 网关需信任证书并匹配名称 |
+| `CLOUD_MANAGER_CONSOLE_PROXY_CA` 和 `CLOUD_MANAGER_CONSOLE_PROXY_DNS` | 入口验证 OIDC 网关客户端证书的 CA 和确切 DNS SAN |
+| `CLOUD_MANAGER_INGRESS_UPSTREAM` | HTTPS 上游，默认 `https://api:8096`。API 服务端证书须覆盖该名称 |
+| `CLOUD_MANAGER_INGRESS_UPSTREAM_CA` | API 服务端证书使用私有 CA 时设置 |
+| `CLOUD_MANAGER_INGRESS_UPSTREAM_CERT` 和 `CLOUD_MANAGER_INGRESS_UPSTREAM_KEY` | 入口连接 API 所用的客户端证书和私钥。API 的 `CLOUD_MANAGER_CONSOLE_PROXY_CA` 和 `CLOUD_MANAGER_CONSOLE_PROXY_DNS` 对应这张证书 |
+
+业务路径要求 OIDC 网关通过证书授权。入口只在 `POST /console/login` 转发网关写入的身份头，并保留 Cookie、Origin、CSRF 和 WebSocket 升级。使用原生控制台时，OIDC 网关到入口这一段也须以 HTTP/1.1 转发升级。回环探针使用 HTTPS，`/readyz` 通过入口的上游证书访问 API。一个浏览器会话可在不同副本完成登录、读写和退出，原生控制台的已升级连接持续使用建立该连接的副本。
+
 登录使用租户、发行者与主体标识匹配已经登记的 `human` 主体。浏览器得到有效期一小时的 Secure、HttpOnly、SameSite=Strict Cookie，共用 PostgreSQL 的 API 副本可以读取或撤销该会话。写请求须同时提供同源 `Origin` 和会话 CSRF 头。项目权限随请求重新校验。退出撤销本地会话，网关和身份提供方的退出由各自管理。CLI 继续支持 Bearer 调用。可定期运行 `go run ./cmd/cloud-manager sessions-purge` 清理过期会话，每次最多清理 1000 条。
 
 ### 云账单归档与对账

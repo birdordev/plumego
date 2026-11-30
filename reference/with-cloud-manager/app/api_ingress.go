@@ -31,9 +31,16 @@ func runAPIIngress(ctx context.Context, getenv func(string) string) error {
 }
 
 func newAPIIngress(getenv func(string) string) (*core.App, func(), error) {
+	console, err := loadConsoleIngress(getenv)
+	if err != nil {
+		return nil, nil, err
+	}
 	address := getenv(ingressUpstreamVar)
 	if address == "" {
 		address = "http://api:8096"
+		if console != nil {
+			address = "https://api:8096"
+		}
 	}
 	upstream, err := url.Parse(address)
 	invalid := errors.New(ingressUpstreamVar + " requires an HTTP(S) origin with an explicit port")
@@ -51,6 +58,14 @@ func newAPIIngress(getenv func(string) string) (*core.App, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	modifyRequest := resetIngressForwarding
+	if console != nil {
+		if transport.TLSClientConfig == nil {
+			return nil, nil, errors.New("console ingress requires an HTTPS upstream")
+		}
+		transport.TLSClientConfig.Certificates = []tls.Certificate{console.upstreamClient}
+		modifyRequest = consoleIngressRequest
+	}
 
 	resolver, err := discovery.NewDNS(discovery.DNSConfig{Scheme: upstream.Scheme, Port: int(port)})
 	if err != nil {
@@ -63,7 +78,8 @@ func newAPIIngress(getenv func(string) string) (*core.App, func(), error) {
 		RequireInitialHealth: true,
 		HealthCheck:          &gateway.HealthCheckConfig{Path: "/readyz", Interval: 2 * time.Second, Timeout: 2 * time.Second},
 		PreserveHost:         true,
-		ModifyRequest:        resetIngressForwarding,
+		ModifyRequest:        modifyRequest,
+		WebSocketEnabled:     console != nil,
 	})
 	if err != nil {
 		_ = resolver.Close()
@@ -78,15 +94,28 @@ func newAPIIngress(getenv func(string) string) (*core.App, func(), error) {
 	cfg.Addr = apiListenAddress(getenv)
 	cfg.WriteTimeout = 35 * time.Second
 	cfg.Router.MethodNotAllowed = true
+	if console != nil {
+		cfg.TLS = console.listenerTLS
+	}
 	server := core.New(cfg, core.AppDependencies{})
+	var application http.Handler = proxy
+	if console != nil {
+		application = console.requireProxy(proxy, server.Logger())
+	}
 	if err := errors.Join(
-		server.Any("/v1/*path", proxy),
-		server.Get("/openapi.json", proxy),
+		server.Any("/v1/*path", application),
+		server.Get("/openapi.json", application),
 		server.Get("/readyz", proxy),
 		server.Get("/healthz", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })),
 	); err != nil {
 		closeIngress()
 		return nil, nil, err
+	}
+	if console != nil {
+		if err := console.configure(server, application); err != nil {
+			closeIngress()
+			return nil, nil, err
+		}
 	}
 	return server, closeIngress, nil
 }
@@ -117,6 +146,10 @@ func ingressTransport(upstream *url.URL, caFile string) (*gateway.TransportConfi
 func resetIngressForwarding(r *http.Request) error {
 	r.Header.Del("Cookie")
 	r.Header.Del(consolehttp.ConsoleSubjectHeader)
+	return resetIngressForwardedHeaders(r)
+}
+
+func resetIngressForwardedHeaders(r *http.Request) error {
 	r.Header.Del("Forwarded")
 	r.Header.Del("X-Real-IP")
 	for name := range r.Header {
