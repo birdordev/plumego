@@ -1,8 +1,9 @@
-package delivery
+package pgretry
 
 import (
 	"context"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-func TestRetryablePublisherDatabaseError(t *testing.T) {
+func TestRetryableDatabaseError(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -28,14 +29,14 @@ func TestRetryablePublisherDatabaseError(t *testing.T) {
 		{"recovery", &pgconn.PgError{Code: "57P03"}, true},
 		{"transaction conflict", &pgconn.PgError{Code: "40001"}, true},
 		{"shutdown", context.Canceled, false},
-		{"invalid binding", ErrBinding, false},
+		{"invalid binding", errors.New("invalid binding"), false},
 		{"authentication", &pgconn.PgError{Code: "28P01"}, false},
 		{"permissions", &pgconn.PgError{Code: "42501"}, false},
 		{"schema", &pgconn.PgError{Code: "42P01"}, false},
 		{"protocol violation", &pgconn.PgError{Code: "08P01"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := retryablePublisherDatabaseError(fmt.Errorf("query failed: %w", tc.err)); got != tc.want {
+			if got := Retryable(fmt.Errorf("query failed: %w", tc.err)); got != tc.want {
 				t.Fatalf("retry = %t, want %t", got, tc.want)
 			}
 		})

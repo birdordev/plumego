@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
 )
 
-// Publish writes lease-protected results in the same transaction. The vendor request runs
-// inside Execute.
+// Publish 在租约保护下提交结果。重试事务时可再次调用，厂商请求在 Execute 内完成。
 type Publish func(context.Context, *sql.Tx) error
 
 type Execute func(context.Context, Task) (Publish, error)
@@ -53,25 +53,9 @@ func (s Store) RunWorkloadWatch(parent context.Context, execute Execute) error {
 }
 
 func (s Store) run(ctx context.Context, execute Execute, pool schedulePool) error {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		worked, err := s.step(ctx, execute, pool)
-		if err != nil {
-			if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-				return nil
-			}
-			return err
-		}
-		if !worked {
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-ticker.C:
-			}
-		}
-	}
-	return nil
+	return pgretry.Run(ctx, "inventory scheduler", func(ctx context.Context) (bool, error) {
+		return s.step(ctx, execute, pool)
+	})
 }
 
 func (s Store) step(ctx context.Context, execute Execute, pool schedulePool) (bool, error) {
@@ -82,7 +66,9 @@ func (s Store) step(ctx context.Context, execute Execute, pool schedulePool) (bo
 	case idleAnalysisPool:
 		lease, timeout = 2*time.Minute, 90*time.Second
 	}
-	j, err := s.claim(ctx, lease, pool)
+	claim, cancelClaim := context.WithTimeout(ctx, pgretry.QueryTimeout)
+	j, err := s.claim(claim, lease, pool)
+	cancelClaim()
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -99,29 +85,33 @@ func (s Store) step(ctx context.Context, execute Execute, pool schedulePool) (bo
 		publish = nil
 	}
 	cancel()
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
+	return true, pgretry.Settle(ctx, func(cleanup context.Context) error {
+		return s.settleAttempt(cleanup, ctx.Err() != nil, j, executionErr, publish)
+	})
+}
+
+func (s Store) settleAttempt(ctx context.Context, stopping bool, j job, executionErr error, publish Publish) error {
 	var deferred *provider.InventoryReadDeferred
 	if errors.As(executionErr, &deferred) && !provider.IsFailure(executionErr, provider.Throttled) {
-		if err := s.deferReadBudget(cleanup, j, deferred.RetryAt); errors.Is(err, ErrStale) {
-			return true, s.release(cleanup, j, 0)
+		if err := s.deferReadBudget(ctx, j, deferred.RetryAt); errors.Is(err, ErrStale) {
+			return s.release(ctx, j, 0)
 		} else {
-			return true, err
+			return err
 		}
 	}
 	result := nextAttempt(j, executionErr)
-	if ctx.Err() != nil {
-		return true, s.release(cleanup, j, accountCooldown(result.outcome, result.delay))
+	if stopping {
+		return s.release(ctx, j, accountCooldown(result.outcome, result.delay))
 	}
-	err = s.finish(cleanup, j, result, publish)
+	err := s.finish(ctx, j, result, publish)
 	if publish != nil && errors.Is(err, inventory.ErrStale) {
 		result = nextAttempt(j, err)
-		err = s.finish(cleanup, j, result, nil)
+		err = s.finish(ctx, j, result, nil)
 	}
 	if errors.Is(err, ErrStale) {
-		return true, s.release(cleanup, j, accountCooldown(result.outcome, result.delay))
+		return s.release(ctx, j, accountCooldown(result.outcome, result.delay))
 	}
-	return true, err
+	return err
 }
 
 type attemptResult struct {

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/birdordev/plumego/x/messaging/webhook"
+
+	"with-cloud-manager/internal/pgretry"
 )
 
 const sendTimeout = 8 * time.Second
@@ -95,7 +97,7 @@ func (p *Publisher) runWorker(ctx context.Context, lane PublisherLane) error {
 			if ctx.Err() != nil {
 				break
 			}
-			if !retryablePublisherDatabaseError(err) {
+			if !pgretry.Retryable(err) {
 				return err
 			}
 			if retries == 0 {

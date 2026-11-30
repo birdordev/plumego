@@ -11,6 +11,7 @@ import (
 	dbutil "github.com/birdordev/plumego/store/db"
 
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -29,26 +30,15 @@ type resizeOptionsTask struct {
 }
 
 func (s Store) RunInstanceResizeOptions(ctx context.Context, read ReadResizeOptions) error {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		worked, err := s.CollectInstanceResizeOptions(ctx, read)
-		if err != nil && ctx.Err() == nil {
-			return err
-		}
-		if !worked {
-			select {
-			case <-ctx.Done():
-			case <-ticker.C:
-			}
-		}
-	}
-	return nil
+	return pgretry.Run(ctx, "instance resize options", func(ctx context.Context) (bool, error) {
+		return s.CollectInstanceResizeOptions(ctx, read)
+	})
 }
 
 func (s Store) CollectInstanceResizeOptions(ctx context.Context, read ReadResizeOptions) (bool, error) {
 	var task resizeOptionsTask
-	err := s.db.QueryRowContext(ctx, `WITH next AS (
+	claim, cancelClaim := context.WithTimeout(ctx, pgretry.QueryTimeout)
+	err := s.db.QueryRowContext(claim, `WITH next AS (
 		SELECT c.scope_id,c.external_id,s.tenant_id,s.account_id,s.region
 		FROM cmp_instance_resize_options AS c JOIN cmp_inventory_scopes AS s USING (scope_id)
 		WHERE c.state='pending' AND c.due_at<=statement_timestamp()
@@ -60,6 +50,7 @@ func (s Store) CollectInstanceResizeOptions(ctx context.Context, read ReadResize
 		c.credential_revision,c.ownership_revision,next.tenant_id,next.account_id,next.region`).
 		Scan(&task.scopeID, &task.id, &task.fence, &task.actor.Project, &task.actor.Principal, &task.current,
 			&task.credential, &task.ownership, &task.actor.Tenant, &task.account, &task.region)
+	cancelClaim()
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -123,6 +114,12 @@ func (task resizeOptionsTask) validate(ctx context.Context, tx *sql.Tx, lock boo
 }
 
 func (s Store) finishResizeOptions(ctx context.Context, task resizeOptionsTask, options provider.InstanceResizeOptions) error {
+	return pgretry.Settle(ctx, func(ctx context.Context) error {
+		return s.storeResizeOptions(ctx, task, options)
+	})
+}
+
+func (s Store) storeResizeOptions(ctx context.Context, task resizeOptionsTask, options provider.InstanceResizeOptions) error {
 	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		ready := resizeOptionKey.MatchString(options.Zone) && len(options.Types) <= 128 && slices.IsSorted(options.Types)
 		if ready {
