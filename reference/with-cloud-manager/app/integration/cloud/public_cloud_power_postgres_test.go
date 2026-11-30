@@ -65,7 +65,9 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	long, err := cloud.ConfiguredOperationWorkerStore(db, cloud.WorkerConfig{Mode: "dispatch", Tenant: "tenant", Pool: "long"})
+	installComputeConfirmationConflict(t, db)
+	longDB, volumeFault := workerDBWithLostCommitReply(t, db)
+	long, err := cloud.ConfiguredOperationWorkerStore(longDB, cloud.WorkerConfig{Mode: "dispatch", Tenant: "tenant", Pool: "long"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +82,9 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 		{provider.HuaweiECS, "cn-north-4", "1234567890abcdef1234567890abcdef", "00000000-0000-4000-8000-000000000001"},
 	} {
 		t.Run(item.name, func(t *testing.T) {
+			pitrExec(t, db, `SELECT setval('fixture_compute_confirmation_conflict',1,false),
+				setval('fixture_volume_detach_confirmation_conflict',1,false)`)
+			volumeFault.replyLost.Store(false)
 			fixture := powerFixture{
 				deletionFixture: deletionFixture{deletionLedger: db},
 				publicCloudResourceFixture: publicCloudResourceFixture{
@@ -156,9 +161,28 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 				}
 				return cloud.ConnectPublicCloudOperator(ctx, binding, path, transport)
 			}
-			for _, worker := range []operations.Store{store, long} {
-				go func() { workerDone <- worker.RunWorker(workerCtx, connect) }()
-			}
+			var armedAfterWrites atomic.Int32
+			var attachReplyLost atomic.Bool
+			go func() { workerDone <- store.RunWorker(workerCtx, connect) }()
+			go func() {
+				workerDone <- long.RunWorker(workerCtx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+					client, err := connect(ctx, binding)
+					if err == nil {
+						switch fixture.volumeWrites.Load() {
+						case 1:
+							if armedAfterWrites.CompareAndSwap(0, 1) {
+								volumeFault.armed.Store(true)
+							}
+						case 2:
+							if !fixture.heldAttachment.Load() && armedAfterWrites.CompareAndSwap(1, 2) {
+								attachReplyLost.Store(volumeFault.replyLost.Swap(false))
+								volumeFault.armed.Store(true)
+							}
+						}
+					}
+					return client, err
+				})
+			}()
 			defer func() {
 				cancel()
 				for range 2 {
@@ -278,6 +302,21 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 			}
 
 			fixture.exerciseVolumeChanges(t, db, store, app, scope, actorToken, reviewerToken)
+			for _, action := range []string{"attach-volume", "detach-volume"} {
+				var id string
+				if err := db.QueryRowContext(ctx, `SELECT operation_id FROM cmp_instance_operations
+					WHERE (tenant_id,account_id,action,status)=('tenant',$1,$2,'succeeded')`, item.name, action).Scan(&id); err != nil {
+					t.Fatal(err)
+				}
+				waitPITRDone(t, db, id)
+			}
+			var attachConflict, detachConflict bool
+			if err := db.QueryRowContext(ctx, `SELECT (SELECT is_called FROM fixture_compute_confirmation_conflict),
+				(SELECT is_called FROM fixture_volume_detach_confirmation_conflict)`).Scan(&attachConflict, &detachConflict); err != nil ||
+				!attachConflict || !detachConflict || !attachReplyLost.Load() || !volumeFault.replyLost.Load() {
+				t.Fatalf("volume confirmation recovery: conflicts=%t/%t lost_replies=%t/%t err=%v",
+					attachConflict, detachConflict, attachReplyLost.Load(), volumeFault.replyLost.Load(), err)
+			}
 
 			stop := submit("stop", item.name+"-stop", http.StatusAccepted)
 			if fixture.writes.Load() != 1 {

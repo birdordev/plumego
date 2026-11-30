@@ -144,7 +144,8 @@ func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, 
 }
 
 func (s Store) confirmInstanceResize(ctx context.Context, task mq.Task, w work, observed string) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	const reason = "instance_type_observed"
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockInstanceScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -155,7 +156,7 @@ func (s Store) confirmInstanceResize(ctx context.Context, task mq.Task, w work, 
 		if err := inventory.RecordObservedInstanceType(ctx, tx, scopeID, w.instanceResize, observed); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", "instance_type_observed", "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)

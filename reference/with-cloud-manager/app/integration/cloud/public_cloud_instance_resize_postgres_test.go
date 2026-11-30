@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -52,7 +53,14 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	seedSnapshotDeletion(t, db, &snapshotDeletionFixture{vendor: f.vendor, region: f.region, volume: "seed-disk", id: "seed-snapshot", class: "standard"},
 		f.remoteIdentity(), instanceResizeActor, instanceResizeReviewer)
 	ops, assets := operations.NewStore(db), inventory.NewStore(db)
-	connect := startInstanceResizeWorker(t, ops, f)
+	installComputeConfirmationConflict(t, db)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	var loseConfirmationReply atomic.Bool
+	connect := startInstanceResizeWorker(t, operations.NewStore(workerDB), f, func() {
+		if loseConfirmationReply.Swap(false) {
+			fault.armed.Store(true)
+		}
+	})
 	client, err := connect(ctx, identity.CloudAccountBinding{Provider: f.vendor, RemoteIdentity: f.remoteIdentity()})
 	if err != nil {
 		t.Fatal(err)
@@ -198,6 +206,7 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 			t.Fatalf("manual success bypassed evidence: %v", err)
 		}
 		f.wrongRead.Store(false)
+		loseConfirmationReply.Store(true)
 		f.pending.Store(false)
 		retryNameChangeObservation(t, ops, project, instanceResizeReviewer, op.ID)
 	} else {
@@ -208,10 +217,16 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 		if _, err := db.ExecContext(ctx, `UPDATE cmp_inventory_objects SET status='RESIZE' WHERE external_id=$1`, f.id); err != nil {
 			t.Fatal(err)
 		}
+		loseConfirmationReply.Store(true)
 		f.pending.Store(false)
 	}
 
 	done := wait(op, "succeeded")
+	waitPITRDone(t, db, op.ID)
+	var conflict bool
+	if err := db.QueryRowContext(ctx, `SELECT is_called FROM fixture_compute_confirmation_conflict`).Scan(&conflict); err != nil || !conflict || !fault.replyLost.Load() {
+		t.Fatalf("instance resize recovery: conflict=%t lost_reply=%t err=%v", conflict, fault.replyLost.Load(), err)
+	}
 	intent := done.InstanceResizeIntent
 	if intent == nil || intent.CurrentType != f.original || intent.TargetType != f.target ||
 		intent.AcceptAutoStart != input.AcceptAutoStart || intent.OwnershipRevision != 2 || f.sends.Load() != 1 {
@@ -234,7 +249,7 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	assertInstanceResizePublication(t, db, op.ID)
 }
 
-func startInstanceResizeWorker(t *testing.T, store operations.Store, f *instanceResizeFixture) func(context.Context, identity.CloudAccountBinding) (*publiccloud.Client, error) {
+func startInstanceResizeWorker(t *testing.T, store operations.Store, f *instanceResizeFixture, onConnected func()) func(context.Context, identity.CloudAccountBinding) (*publiccloud.Client, error) {
 	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.handle(t, w, r) }))
 	t.Cleanup(server.Close)
@@ -270,6 +285,7 @@ func startInstanceResizeWorker(t *testing.T, store operations.Store, f *instance
 			if err != nil {
 				return nil, err
 			}
+			onConnected()
 			return client.InstanceOperator(), nil
 		})
 	}()
@@ -285,6 +301,28 @@ func startInstanceResizeWorker(t *testing.T, store operations.Store, f *instance
 		}
 	})
 	return connect
+}
+
+func installComputeConfirmationConflict(t *testing.T, db *sql.DB) {
+	t.Helper()
+	pitrExec(t, db, `CREATE SEQUENCE fixture_compute_confirmation_conflict;
+		CREATE SEQUENCE fixture_volume_detach_confirmation_conflict;
+		CREATE FUNCTION fixture_compute_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.action='detach-volume' AND NEW.outcome_reason='volume_relationship_confirmed'
+				AND NOT (SELECT is_called FROM fixture_volume_detach_confirmation_conflict) THEN
+				PERFORM nextval('fixture_volume_detach_confirmation_conflict');
+				RAISE EXCEPTION 'fixture volume detach serialization failure' USING ERRCODE='40001';
+			ELSIF NEW.action IN ('resize-instance','attach-volume')
+				AND NEW.outcome_reason IN ('instance_type_observed','volume_relationship_confirmed')
+				AND NOT (SELECT is_called FROM fixture_compute_confirmation_conflict) THEN
+				PERFORM nextval('fixture_compute_confirmation_conflict');
+				RAISE EXCEPTION 'fixture compute confirmation serialization failure' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_compute_confirmation_retry BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
+			FOR EACH ROW EXECUTE FUNCTION fixture_compute_confirmation_retry();`)
 }
 
 func assertInstanceResizePublication(t *testing.T, db *sql.DB, id string) {

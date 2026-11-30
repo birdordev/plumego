@@ -154,7 +154,8 @@ func (s Store) dispatchVolume(ctx context.Context, task mq.Task, w work, operato
 }
 
 func (s Store) confirmVolume(ctx context.Context, task mq.Task, w work, attached bool) error {
-	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
+	const reason = "volume_relationship_confirmed"
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		if err := inventory.LockVolumeScopes(ctx, tx, w.actor, w.Account, w.Region); err != nil {
 			return err
 		}
@@ -173,7 +174,7 @@ func (s Store) confirmVolume(ctx context.Context, task mq.Task, w work, attached
 		if err := inventory.RecordVolumeLink(ctx, tx, w.actor, w.Account, w.Region, w.AssetID, w.VolumeID, attached); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, task.ID, w.Status, "succeeded", "volume_relationship_confirmed", "")
+		return writeTransition(ctx, tx, task.ID, w.Status, "succeeded", reason, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)
