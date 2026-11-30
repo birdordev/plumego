@@ -15,13 +15,14 @@ import (
 )
 
 type releaseRolloutCoverage struct {
-	AsOf                *time.Time            `json:"as_of,omitempty"`
-	Accounts            int                   `json:"accounts"`
-	EnabledRules        int                   `json:"enabled_rules"`
-	AccountRevisions    map[string]string     `json:"account_revisions,omitempty"`
-	CredentialRevisions map[string]string     `json:"credential_revisions,omitempty"`
-	Issues              []releaseRolloutIssue `json:"issues"`
-	Passed              bool                  `json:"passed"`
+	AsOf                *time.Time                  `json:"as_of,omitempty"`
+	Accounts            int                         `json:"accounts"`
+	EnabledRules        int                         `json:"enabled_rules"`
+	AccountRevisions    map[string]string           `json:"account_revisions,omitempty"`
+	CredentialRevisions map[string]string           `json:"credential_revisions,omitempty"`
+	Recovery            *operations.RolloutRecovery `json:"recovery,omitempty"`
+	Issues              []releaseRolloutIssue       `json:"issues"`
+	Passed              bool                        `json:"passed"`
 }
 
 type releaseRolloutIssue struct {
@@ -65,8 +66,8 @@ func readReleaseRollout(ctx context.Context, project *url.URL, policy operationR
 	return &snapshot
 }
 
-func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, verified map[[4]string][]releaseRolloutProof,
-	copies map[releaseCopyPair][]operations.OperationRolloutBinding, preflight map[releasePreflightScope]bool) *releaseRolloutCoverage {
+func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, cases []operationReleaseCase,
+	operationsByCase map[string]releaseVerifiedOperation, preflight map[releasePreflightScope]bool) *releaseRolloutCoverage {
 	result := &releaseRolloutCoverage{Issues: []releaseRolloutIssue{}}
 	if snapshot == nil {
 		result.Issues = append(result.Issues, releaseRolloutIssue{Code: "rollout_snapshot_unverified"})
@@ -74,6 +75,12 @@ func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, verified 
 	}
 	result.AsOf = &snapshot.AsOf
 	result.Accounts = len(snapshot.Accounts)
+	result.Recovery = snapshot.Recovery
+	if snapshot.Recovery.Frozen {
+		result.Issues = append(result.Issues, releaseRolloutIssue{Code: "rollout_recovery_frozen"})
+		return result
+	}
+	verified, copies := releaseRolloutProofs(cases, operationsByCase, snapshot.Recovery.ThawedAt)
 	result.AccountRevisions = make(map[string]string, len(snapshot.Accounts))
 	result.CredentialRevisions = make(map[string]string, len(snapshot.Accounts))
 	accounts := make(map[string]operations.AccountRollout, len(snapshot.Accounts))
@@ -122,6 +129,30 @@ func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, verified 
 	}
 	result.Passed = len(result.Issues) == 0
 	return result
+}
+
+func releaseRolloutProofs(cases []operationReleaseCase, verified map[string]releaseVerifiedOperation, thawedAt *time.Time) (
+	map[[4]string][]releaseRolloutProof, map[releaseCopyPair][]operations.OperationRolloutBinding) {
+	proofs := make(map[[4]string][]releaseRolloutProof)
+	copies := make(map[releaseCopyPair][]operations.OperationRolloutBinding)
+	for _, c := range cases {
+		op, ok := verified[c.Name]
+		if !ok || c.ExpectedStatus != "succeeded" || (thawedAt != nil && !op.dispatchEvent.RecordedAt.After(*thawedAt)) {
+			continue
+		}
+		var binding operations.OperationRolloutBinding
+		if op.binding != nil {
+			binding = *op.binding
+		}
+		if c.SourceAccount != "" {
+			pair := releaseCopyPair{c.Provider, c.SourceAccount, c.SourceRegion, c.Account, c.Region}
+			copies[pair] = append(copies[pair], binding)
+		} else {
+			scope := c.scope()
+			proofs[scope] = append(proofs[scope], releaseRolloutProof{version: binding.Destination, kind: op.operation.ResourceKind})
+		}
+	}
+	return proofs, copies
 }
 
 func appendReleaseRolloutPreflightIssues(issues []releaseRolloutIssue, scope releaseRolloutIssue, kinds []provider.Kind,

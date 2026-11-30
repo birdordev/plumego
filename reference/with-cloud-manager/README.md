@@ -1875,6 +1875,8 @@ cloud-manager cloud-accounts rollout-replace TENANT PROJECT ACCOUNT REVISION < r
 
 `cloud-manager operations rollout TENANT PROJECT` 从 PostgreSQL 主库读取三云启写账号的放量快照，包含自有账号和可写共享账号，以及当前策略版本和凭据版本。API 连接到热备时返回 503。发布策略启用 `require_rollout_coverage` 后，每条开放规则须有匹配当前两个版本的成功派发用例。操作详情的 `rollout_binding` 返回受理时保存的版本，跨地域镜像复制同时校验源端和目标端。[放量范围验收](acceptance.md#核对当前三云放量范围)
 
+放量快照还返回恢复状态。全局派发冻结期间严格放量门禁失败。解冻后重新采集实时派发证据，以及启用严格预检覆盖时所需的预检报告。[恢复后的放量验收](acceptance.md#核对当前三云放量范围)
+
 ## 资源归属
 
 资产列表返回 `project`、`ownership_revision` 和 `ownership_source`。默认归属继承云账号所属项目，其版本随账号版本变化。项目管理员可通过 `PATCH /v1/tenants/{tenant}/projects/{project}/assets/ownership` 将资源转给同租户的目标项目。使用属性 `account`、`region`、`kind`、`asset_id`、`target_project` 和当前的强 `If-Match`。来源是资源当前归属项目，调用方需同时具有双方管理权。

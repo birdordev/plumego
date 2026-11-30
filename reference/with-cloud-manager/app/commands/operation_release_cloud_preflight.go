@@ -107,12 +107,18 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 	if !result.Passed {
 		result.Issue = "cloud_preflight_cases_unverified"
 	} else if manifest.Version == 3 {
-		verified := report.BindingIssue == "" && verifyPreflightProjectBinding(manifest, report.Binding, currentRollout)
+		snapshot := currentRollout()
+		verified := report.BindingIssue == "" && verifyPreflightProjectBinding(manifest, report.Binding, snapshot)
 		result.BindingsVerified = &verified
 		result.Passed = verified
 		if !verified {
 			result.Issue = "cloud_preflight_account_bindings_unverified"
 		} else if covered != nil {
+			if thawedAt := snapshot.Recovery.ThawedAt; thawedAt != nil && !report.StartedAt.After(*thawedAt) {
+				result.Issue = "cloud_preflight_before_recovery_thaw"
+				result.Passed = false
+				return result
+			}
 			for _, entry := range manifest.Cases {
 				covered[releasePreflightScope{entry.Provider, entry.Account, entry.Region, entry.Kind}] = true
 			}
@@ -122,7 +128,7 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 }
 
 func verifyPreflightProjectBinding(manifest cloudPreflightManifest, binding *cloudPreflightProjectBinding,
-	currentRollout func() *operations.ProjectRolloutSnapshot) bool {
+	snapshot *operations.ProjectRolloutSnapshot) bool {
 	if binding == nil || binding.Tenant != manifest.Tenant || binding.Project != manifest.Project || len(binding.Revisions) != len(manifest.accounts()) {
 		return false
 	}
@@ -131,7 +137,6 @@ func verifyPreflightProjectBinding(manifest cloudPreflightManifest, binding *clo
 			return false
 		}
 	}
-	snapshot := currentRollout()
 	if snapshot == nil {
 		return false
 	}

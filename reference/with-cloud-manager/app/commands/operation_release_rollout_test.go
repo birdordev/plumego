@@ -12,7 +12,7 @@ import (
 
 func TestReleaseRolloutCoverageUsesVerifiedCopySource(t *testing.T) {
 	for _, variant := range []string{"match", "changed-source-policy", "rotated-source-credential", "missing-peer", "different-source",
-		"reverse-pair", "legacy-rule", "stale-snapshot", "other-project", "duplicate-account"} {
+		"reverse-pair", "legacy-rule", "stale-snapshot", "other-project", "duplicate-account", "missing-recovery", "pre-thaw-copy"} {
 		t.Run(variant, func(t *testing.T) {
 			f := newReleaseGateFixture(t)
 			f.policy.RequireRolloutCoverage = true
@@ -23,6 +23,7 @@ func TestReleaseRolloutCoverageUsesVerifiedCopySource(t *testing.T) {
 			c := &f.policy.Cases[0]
 			c.SourceAccount, c.SourceRegion = "shared-source", "ap-shanghai"
 			f.rollout = &operations.ProjectRolloutSnapshot{AsOf: f.policy.Until, Tenant: f.policy.Tenant, Project: f.policy.Project,
+				Recovery: &operations.RolloutRecovery{},
 				Accounts: []operations.AccountRollout{
 					{Account: c.Account, Provider: c.Provider, CredentialRevision: 4, RolloutPolicy: operations.RolloutPolicy{Revision: 2,
 						Rules: []operations.RolloutRule{{Region: c.Region, Action: c.Action, CopyDirection: "destination",
@@ -54,6 +55,11 @@ func TestReleaseRolloutCoverageUsesVerifiedCopySource(t *testing.T) {
 				f.rollout.Project = "wrong-project"
 			case "duplicate-account":
 				f.rollout.Accounts = append(f.rollout.Accounts, f.rollout.Accounts[0])
+			case "missing-recovery":
+				f.rollout.Recovery = nil
+			case "pre-thaw-copy":
+				thawedAt := f.policy.From.Add(2 * time.Minute)
+				f.rollout.Recovery = &operations.RolloutRecovery{Generation: 1, ThawedAt: &thawedAt}
 			}
 			server := serveReleaseFixture(t, f, func(_ *http.Request, data any) (int, any) {
 				if op, ok := data.(operations.Operation); ok && op.Status == "succeeded" {
@@ -87,6 +93,11 @@ func TestReleaseRolloutCoverageUsesVerifiedCopySource(t *testing.T) {
 				if issues := report.RolloutCoverage.Issues; len(issues) != 2 || issues[0].Code != "rollout_copy_pair_unverified" ||
 					issues[1].Code != "rollout_copy_pair_unverified" || !report.Cases[0].Passed {
 					t.Fatalf("unverified reverse path passed: %+v", report)
+				}
+			case "pre-thaw-copy":
+				if issues := report.RolloutCoverage.Issues; len(issues) != 2 || issues[0].Code != "rollout_copy_pair_unverified" ||
+					issues[1].Code != "rollout_copy_pair_unverified" || !report.Cases[0].Passed {
+					t.Fatalf("pre-thaw copy covered current rollout scopes: %+v", report)
 				}
 			case "missing-peer":
 				if issues := report.RolloutCoverage.Issues; len(issues) != 1 || issues[0].Code != "rollout_copy_pair_unverified" {
@@ -128,6 +139,7 @@ func TestReleaseRolloutRequiresCurrentPolicyAndCredentials(t *testing.T) {
 					}
 					c := f.policy.Cases[0]
 					f.rollout = &operations.ProjectRolloutSnapshot{AsOf: f.policy.Until, Tenant: f.policy.Tenant, Project: f.policy.Project,
+						Recovery: &operations.RolloutRecovery{},
 						Accounts: []operations.AccountRollout{{Account: c.Account, Provider: vendor, CredentialRevision: scenario.currentCredential,
 							RolloutPolicy: operations.RolloutPolicy{Revision: scenario.currentPolicy,
 								Rules: []operations.RolloutRule{{Region: c.Region, Action: c.Action}}}}}}

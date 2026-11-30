@@ -24,6 +24,26 @@ type ProjectRolloutSnapshot struct {
 	Tenant   string           `json:"tenant"`
 	Project  string           `json:"project"`
 	Accounts []AccountRollout `json:"accounts"`
+	Recovery *RolloutRecovery `json:"recovery"`
+}
+
+type RolloutRecovery struct {
+	Generation int64      `json:"generation,string"`
+	Frozen     bool       `json:"frozen"`
+	ThawedAt   *time.Time `json:"thawed_at,omitempty"`
+}
+
+func (r RolloutRecovery) valid(asOf time.Time) bool {
+	switch {
+	case r.Generation < 0:
+		return false
+	case r.Generation == 0:
+		return !r.Frozen && r.ThawedAt == nil
+	case r.Frozen:
+		return r.ThawedAt == nil
+	default:
+		return r.ThawedAt != nil && !r.ThawedAt.IsZero() && !r.ThawedAt.After(asOf)
+	}
 }
 
 type AccountRollout struct {
@@ -39,7 +59,8 @@ func (a AccountRollout) Version() RolloutVersion {
 }
 
 func (r ProjectRolloutSnapshot) Validate() error {
-	if r.AsOf.IsZero() || r.Accounts == nil || !operationKey.MatchString(r.Tenant) || !operationKey.MatchString(r.Project) {
+	if r.AsOf.IsZero() || r.Accounts == nil || !operationKey.MatchString(r.Tenant) || !operationKey.MatchString(r.Project) ||
+		r.Recovery == nil || !r.Recovery.valid(r.AsOf) {
 		return ErrInvalidQuery
 	}
 	if len(r.Accounts) > maxProjectRolloutAccounts {
@@ -74,8 +95,11 @@ func (s Store) ProjectRollout(ctx context.Context, token string, scope identity.
 		if err != nil {
 			return err
 		}
-		result = ProjectRolloutSnapshot{Tenant: actor.Tenant, Project: actor.Project, Accounts: []AccountRollout{}}
-		if err := tx.QueryRowContext(ctx, `SELECT transaction_timestamp()`).Scan(&result.AsOf); err != nil {
+		result = ProjectRolloutSnapshot{Tenant: actor.Tenant, Project: actor.Project, Accounts: []AccountRollout{}, Recovery: &RolloutRecovery{}}
+		if err := tx.QueryRowContext(ctx, `SELECT transaction_timestamp(),f.generation,f.frozen,thaw.recorded_at
+			FROM cmp_operation_recovery_fence AS f
+			LEFT JOIN cmp_operation_recovery_fence_events AS thaw ON thaw.generation=f.generation AND thaw.action='thaw'
+			WHERE f.singleton`).Scan(&result.AsOf, &result.Recovery.Generation, &result.Recovery.Frozen, &result.Recovery.ThawedAt); err != nil {
 			return err
 		}
 		return readProjectRollout(ctx, tx, &result)

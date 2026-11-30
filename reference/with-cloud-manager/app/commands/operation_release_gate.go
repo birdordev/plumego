@@ -120,8 +120,6 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		report.Passed = report.Capacity.Passed
 	}
 	providerScopes := make(map[[4]string]bool)
-	verifiedRollout := make(map[[4]string][]releaseRolloutProof)
-	verifiedCopies := make(map[releaseCopyPair][]operations.OperationRolloutBinding)
 	verifiedOperations := make(map[string]releaseVerifiedOperation, len(policy.Cases))
 	for _, c := range policy.Cases {
 		if err := ctx.Err(); err != nil {
@@ -156,26 +154,13 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 				issues = append(issues, isolation.Issue)
 			}
 		}
-		if len(issues) == 0 && len(policy.Recovery) != 0 {
+		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0) {
 			verifiedOperations[c.Name] = verified
 		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
 			WorkloadIsolation: isolation})
 		report.Passed = report.Passed && len(issues) == 0
-		if policy.RequireRolloutCoverage && c.ExpectedStatus == "succeeded" && len(issues) == 0 {
-			bound := operations.OperationRolloutBinding{}
-			if verified.binding != nil {
-				bound = *verified.binding
-			}
-			if c.SourceAccount != "" {
-				pair := releaseCopyPair{c.Provider, c.SourceAccount, c.SourceRegion, c.Account, c.Region}
-				verifiedCopies[pair] = append(verifiedCopies[pair], bound)
-			} else {
-				scope := c.scope()
-				verifiedRollout[scope] = append(verifiedRollout[scope], releaseRolloutProof{version: bound.Destination, kind: verified.operation.ResourceKind})
-			}
-		}
 	}
 	for _, recovery := range policy.Recovery {
 		result := verifyReleaseRecovery(archive, policy, recovery, bundle.Recovery, records, verifiedOperations)
@@ -205,7 +190,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		report.Passed = report.Passed && result.Passed
 	}
 	if policy.RequireRolloutCoverage {
-		report.RolloutCoverage = verifyReleaseRollout(currentRollout(), verifiedRollout, verifiedCopies, coveredPreflight)
+		report.RolloutCoverage = verifyReleaseRollout(currentRollout(), policy.Cases, verifiedOperations, coveredPreflight)
 		report.Passed = report.Passed && report.RolloutCoverage.Passed
 	}
 	if revisionCheck != nil {

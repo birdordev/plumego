@@ -576,6 +576,8 @@ CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
 
 每条生效规则都须对应通过核验的成功用例，按厂商、账号、地域、动作精确匹配。操作的 `rollout_binding` 须同时匹配当前策略版本和凭据版本，事件账本须有唯一的首次派发记录。未登记策略的启写账号返回 `rollout_allowlist_missing`。已显式冻结的账号允许保留零条规则。未覆盖的规则返回 `rollout_scope_unverified`，缺少或不匹配的版本返回 `rollout_revision_unverified`。用例缺少唯一派发时返回 `rollout_dispatch_unverified`。
 
+快照和 `rollout_coverage` 一并返回全局恢复代次、冻结状态和本代次的解冻时间。恢复冻结期间，严格放量核验返回 `rollout_recovery_frozen`。解冻后，只有首次派发时间严格晚于解冻记录的用例能覆盖生效规则。历史用例仍可核验终态并作为恢复归档。证据仅覆盖解冻前的派发时，规则会显示缺少覆盖。严格放量核验需要支持恢复字段的 API。
+
 成功的 `copy-image` 用例须额外在发布策略中提供 `source_account` 和 `source_region`。按 `0197_rollout_image_copy_pairs` 保存源端和目标端的定向规则。核验按同一成功用例匹配两个当前可写端点、方向、账号、地域及各自保存的策略和凭据版本。未定向的旧规则返回 `rollout_copy_pair_missing`，缺少对端规则或对应成功用例时返回 `rollout_copy_pair_unverified`，任一端的版本缺失或不匹配时返回 `rollout_copy_revision_unverified`。
 
 报告 `rollout_coverage` 保留快照时间、各账号策略和凭据版本、已启用规则数量及核验问题。通过账本核验的用例记录自己的 `rollout_binding`。可用 `cloud-manager operations rollout TENANT PROJECT` 查看完整快照。启用严格放量核验时，应先部署包含这些字段的 API。策略换版、凭据轮换或账号写入模式切换后，在新版本下采集成功用例。共享关系变化后，重新核验当前可写范围。
@@ -588,6 +590,13 @@ CLOUD_MANAGER_TEST_FAILOVER=1 go -C reference/with-cloud-manager test -race -cou
 ```
 
 腾讯云协议夹具先执行一次开机，核对主库和签名归档通过放量门禁。暂停备库 WAL 回放后在主库推进账号凭据代次，备库仍保留旧代次。此时旧操作账本用例仍可核验，但放量快照和已纳管账号预检绑定均拒绝使用备库。回放追平、旧主停止且备库提升后，同一 API 恢复返回当前快照。预检可以读取新代次，旧派发证据以 `rollout_revision_unverified` 拒绝。现场须验证数据库路由和旧主隔离。
+
+将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库，运行恢复前后签名门禁回归。夹具保持相同账号、凭据和策略版本，先验证旧派发，再冻结、核对账本并解冻。旧派发只通过历史用例验证，解冻后的新派发恢复放量覆盖。
+
+```sh
+go -C reference/with-cloud-manager test -race ./app/integration/cloud \
+  -run '^TestAcceptanceReleaseRolloutAfterRecovery$' -count=1
+```
 
 #### 高可用与恢复证据随操作发布核验
 
@@ -869,6 +878,8 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 要把预检设为放量条件，在批准策略中同时启用 `require_api_revision`、`require_rollout_coverage` 和 `require_rollout_preflight_coverage`，并登记至少一批 `cloud_preflight` 签名归档。门禁按快照中的每条生效规则，核对版本匹配的成功操作与通过核验的版本 3 预检。厂商、账号、地域、资源类型必须完全匹配。普通操作的资源类型来自账本，镜像复制的源端和目标端分别需要各自地域的 `image` 预检。已显式冻结且没有生效规则的账号没有预检覆盖要求。
 
 旧版清单的归档仍可一并核验。放量覆盖只计入已通过账号绑定复核的版本 3 清单。缺项时，`rollout_coverage.issues` 返回 `rollout_preflight_scope_unverified`，并给出对应账号、地域、动作、资源类型及适用的复制方向。当前版本的成功操作缺少可识别的资源类型时，返回 `rollout_preflight_kind_unverified`。
+
+在恢复解冻后，重新采集用于严格放量覆盖的版本 3 预检。预检报告的开始时间须严格晚于快照中的解冻时间，旧报告会返回 `cloud_preflight_before_recovery_thaw`。
 
 #### 已纳管范围采样
 

@@ -37,6 +37,9 @@ func ProjectRolloutOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	snapshot := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"tenant": openapi.String, "project": openapi.String, "as_of": {Type: "string", Format: "date-time"},
 		"accounts": {Type: "array", Items: &account},
+		"recovery": {Type: "object", Properties: map[string]openapi.Schema{
+			"generation": openapi.String, "frozen": openapi.Boolean, "thawed_at": {Type: "string", Format: "date-time"},
+		}},
 	}}
 	return openapi.Op{OperationID: "getProjectOperationRollout", Security: auth, Responses: map[string]openapi.Response{
 		"200": {Description: "Current rollout policies for writable Tencent Cloud, Alibaba Cloud, and Huawei Cloud accounts available to this project. Revision zero means unrestricted by rollout. A positive revision with no rules means frozen.",

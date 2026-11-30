@@ -43,7 +43,7 @@ func TestReleaseRolloutPreflightMatchesActiveScopes(t *testing.T) {
 			case "unknown-ledger-kind":
 				ledgerKind = ""
 			}
-			addRolloutPreflightArchive(t, &f, "inventory", version, entry)
+			addRolloutPreflightArchive(t, &f, "inventory", version, entry, f.policy.From)
 			binding := operations.OperationRolloutBinding{Destination: f.rollout.Accounts[0].Version()}
 			server := serveReleaseFixture(t, f, func(_ *http.Request, data any) (int, any) {
 				if op, ok := data.(operations.Operation); ok && op.Status == "succeeded" {
@@ -78,10 +78,10 @@ func TestReleaseRolloutPreflightRequiresBothCopyEndpoints(t *testing.T) {
 					Region: c.SourceRegion, Action: c.Action, CopyDirection: "source", PeerAccount: c.Account, PeerRegion: c.Region,
 				}}}})
 			if missing != "source" {
-				addRolloutPreflightArchive(t, &f, "source", 3, releasePreflightScope{c.Provider, c.SourceAccount, c.SourceRegion, provider.Image})
+				addRolloutPreflightArchive(t, &f, "source", 3, releasePreflightScope{c.Provider, c.SourceAccount, c.SourceRegion, provider.Image}, f.policy.From)
 			}
 			if missing != "destination" {
-				addRolloutPreflightArchive(t, &f, "destination", 3, releasePreflightScope{c.Provider, c.Account, c.Region, provider.Image})
+				addRolloutPreflightArchive(t, &f, "destination", 3, releasePreflightScope{c.Provider, c.Account, c.Region, provider.Image}, f.policy.From)
 			}
 			var reads atomic.Int32
 			binding := operations.OperationRolloutBinding{Destination: f.rollout.Accounts[0].Version(), Source: f.rollout.Accounts[1].Version()}
@@ -114,25 +114,63 @@ func TestReleaseRolloutPreflightRequiresBothCopyEndpoints(t *testing.T) {
 	}
 }
 
+func TestReleaseRolloutPreflightRequiresPostThawReport(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		fromThaw time.Duration
+		want     bool
+	}{
+		{"before thaw", -time.Second, false},
+		{"at thaw", 0, false},
+		{"after thaw", time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := rolloutPreflightFixture(t)
+			thawedAt := f.policy.From.Add(time.Minute)
+			f.rollout.Recovery = &operations.RolloutRecovery{Generation: 1, ThawedAt: &thawedAt}
+			c := f.policy.Cases[0]
+			addRolloutPreflightArchive(t, &f, "inventory", 3, releasePreflightScope{c.Provider, c.Account, c.Region, provider.Instance}, thawedAt.Add(tc.fromThaw))
+			binding := operations.OperationRolloutBinding{Destination: f.rollout.Accounts[0].Version()}
+			server := serveReleaseFixture(t, f, func(_ *http.Request, data any) (int, any) {
+				if op, ok := data.(operations.Operation); ok && op.Status == "succeeded" {
+					op.ResourceKind, op.RolloutBinding = provider.Instance, &binding
+					data = op
+				}
+				return http.StatusOK, withRolloutDispatch(data)
+			})
+			report, err := f.run(t, server, nil, nil)
+			if (err == nil) != tc.want || report.Passed != tc.want || len(report.CloudPreflight) != 1 {
+				t.Fatalf("unexpected post-thaw report: %+v, error = %v", report, err)
+			}
+			batch := report.CloudPreflight[0]
+			if batch.Passed != tc.want || (!tc.want && batch.Issue != "cloud_preflight_before_recovery_thaw") ||
+				batch.BindingsVerified == nil || !*batch.BindingsVerified {
+				t.Fatalf("unexpected preflight verification: %+v", batch)
+			}
+		})
+	}
+}
+
 func rolloutPreflightFixture(t *testing.T) releaseGateFixture {
 	t.Helper()
 	f := newReleaseGateFixture(t)
 	f.policy.RequireAPIRevision, f.policy.RequireRolloutCoverage, f.policy.RequireRolloutPreflightCoverage = true, true, true
 	c := f.policy.Cases[0]
 	f.rollout = &operations.ProjectRolloutSnapshot{AsOf: f.policy.Until, Tenant: f.policy.Tenant, Project: f.policy.Project,
+		Recovery: &operations.RolloutRecovery{},
 		Accounts: []operations.AccountRollout{{Account: c.Account, Provider: c.Provider, CredentialRevision: 7,
 			RolloutPolicy: operations.RolloutPolicy{Revision: 2, Rules: []operations.RolloutRule{{Region: c.Region, Action: c.Action}}}}}}
 	f.headers = func(_ *http.Request, header http.Header) { header.Set(models.BuildRevisionHeader, f.policy.Revision) }
 	return f
 }
 
-func addRolloutPreflightArchive(t *testing.T, f *releaseGateFixture, name string, version int, scope releasePreflightScope) {
+func addRolloutPreflightArchive(t *testing.T, f *releaseGateFixture, name string, version int, scope releasePreflightScope, at time.Time) {
 	t.Helper()
 	minimum := 1
 	entry := cloudPreflightCase{Name: name, Provider: scope.provider, CredentialRef: "private/" + scope.account, ExpectedIdentity: "100000000001",
 		Region: scope.region, Kind: scope.kind, MinimumObjects: &minimum, MaxRequests: 2}
 	manifest := cloudPreflightManifest{Version: version, Cases: []cloudPreflightCase{entry}}
-	report := cloudPreflightReport{Version: 1, BuildRevision: f.policy.Revision, StartedAt: f.policy.From, FinishedAt: f.policy.From.Add(time.Second), Passed: true,
+	report := cloudPreflightReport{Version: 1, BuildRevision: f.policy.Revision, StartedAt: at, FinishedAt: at.Add(time.Second), Passed: true,
 		Cases: []cloudPreflightResult{{Name: name, Provider: scope.provider, Region: scope.region, Kind: scope.kind, Requests: 2, MaxRequests: 2,
 			Pages: 1, Objects: 1, MinimumObjects: minimum, Completed: true, Passed: true}}}
 	if version == 3 {
