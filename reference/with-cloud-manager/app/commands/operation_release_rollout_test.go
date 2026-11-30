@@ -16,6 +16,7 @@ func TestReleaseRolloutCoverageUsesVerifiedCopySource(t *testing.T) {
 		"reverse-pair", "legacy-rule", "stale-snapshot", "other-project", "duplicate-account", "missing-recovery", "pre-thaw-copy"} {
 		t.Run(variant, func(t *testing.T) {
 			f := newReleaseGateFixture(t)
+			f.customDispatch = true
 			f.policy.RequireRolloutCoverage = true
 			f.policy.RequireAPIRevision = true
 			for i := range f.policy.Cases {
@@ -134,6 +135,7 @@ func TestReleaseRolloutRequiresCurrentPolicyAndCredentials(t *testing.T) {
 			} {
 				t.Run(scenario.name, func(t *testing.T) {
 					f := newReleaseGateFixture(t)
+					f.customDispatch = true
 					f.policy.RequireAPIRevision, f.policy.RequireRolloutCoverage = true, true
 					for i := range f.policy.Cases {
 						f.policy.Cases[i].Provider = vendor

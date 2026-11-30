@@ -134,7 +134,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			c.Account == "" || c.Region == "" || c.Action == "" ||
 			(c.ProviderAPIVersion != "" && !releaseIdentifier(c.ProviderAPIVersion)) ||
 			(c.ExpectedStatus != "succeeded" && c.ExpectedStatus != "failed" && c.ExpectedStatus != "needs_review") ||
-			(c.ExpectNoDispatch && (!policy.RequireWorkerRevision || c.ExpectedStatus != "failed")) ||
+			(c.ExpectNoDispatch && c.ExpectedStatus != "failed") ||
 			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(policy, c) {
 			return policy, nil, invalid
 		}

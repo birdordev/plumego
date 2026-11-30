@@ -48,21 +48,33 @@ func responseBuildRevision(header http.Header) string {
 	return ""
 }
 
-func releaseWorkerRevisionIssue(policy operationReleasePolicy, c operationReleaseCase, op operations.Operation, dispatches int, revision string) string {
-	if !policy.RequireWorkerRevision {
-		return ""
-	}
+func releaseOperationDispatchIssue(policy operationReleasePolicy, c operationReleaseCase, op operations.Operation, dispatches int, revision string) string {
 	if c.ExpectNoDispatch {
 		if dispatches != 0 || op.DispatchReplayed || op.ReplayWorkerRevision != "" || op.ProviderRequestID != "" {
 			return "unexpected_operation_dispatch"
 		}
 		return ""
 	}
-	if dispatches != 1 || revision != policy.Revision {
+	if policy.RequireWorkerRevision && (dispatches != 1 || revision != policy.Revision) {
 		return "dispatch_worker_revision_unverified"
 	}
-	if (op.DispatchReplayed && (c.Provider != "aws-ec2" || c.Action != "create" || op.ReplayWorkerRevision != policy.Revision)) ||
-		(!op.DispatchReplayed && op.ReplayWorkerRevision != "") {
+	if dispatches != 1 {
+		if policy.RequireRolloutCoverage && c.ExpectedStatus == "succeeded" && op.RolloutBinding != nil {
+			return "rollout_dispatch_unverified"
+		}
+		if dispatches == 0 {
+			return "operation_dispatch_missing"
+		}
+		return "operation_dispatch_repeated"
+	}
+	if !op.DispatchReplayed {
+		if op.ReplayWorkerRevision != "" {
+			return "replay_worker_revision_unverified"
+		}
+		return ""
+	}
+	if c.Provider != "aws-ec2" || c.Action != "create" || (policy.RequireWorkerRevision && op.ReplayWorkerRevision != policy.Revision) ||
+		(op.ReplayWorkerRevision != "" && !models.ValidBuildRevision(op.ReplayWorkerRevision)) {
 		return "replay_worker_revision_unverified"
 	}
 	return ""

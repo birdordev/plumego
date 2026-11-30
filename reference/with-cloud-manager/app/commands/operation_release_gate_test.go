@@ -31,6 +31,7 @@ type releaseGateFixture struct {
 	headers        func(*http.Request, http.Header)
 	additionalRead func(*http.Request) any
 	rollout        *operations.ProjectRolloutSnapshot
+	customDispatch bool
 }
 
 func TestOperationReleaseRequiresExpectedAPIRevisionOnEachRead(t *testing.T) {
@@ -214,6 +215,47 @@ func TestOperationReleaseRejectsUnanchoredEventPage(t *testing.T) {
 	}
 }
 
+func TestOperationReleaseVerifiesDispatchWithoutWorkerRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		count int
+		issue string
+	}{
+		{"missing dispatch", 0, "operation_dispatch_missing"},
+		{"one dispatch", 1, ""},
+		{"duplicate dispatch", 2, "operation_dispatch_repeated"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReleaseGateFixture(t)
+			f.customDispatch = true
+			server := serveReleaseFixture(t, f, func(r *http.Request, data any) (int, any) {
+				page, ok := data.(operations.EventPage)
+				if ok && !page.HasMore && strings.HasSuffix(r.URL.Path, "/op-succeeded/events") {
+					terminal := page.Events[len(page.Events)-1]
+					page.Events = nil
+					for i := range tc.count {
+						page.Events = append(page.Events, operations.OperationEvent{Status: "applying",
+							Sequence: int64(8 + i), RecordedAt: terminal.RecordedAt})
+					}
+					terminal.Sequence = int64(8 + tc.count)
+					page.Events = append(page.Events, terminal)
+					page.NextAfter = terminal.Sequence
+					data = page
+				}
+				return http.StatusOK, data
+			})
+			report, err := f.run(t, server, nil, nil)
+			wantPass := tc.issue == ""
+			if (err == nil) != wantPass || report.Passed != wantPass || len(report.Cases) != 2 || !report.Cases[1].Passed {
+				t.Fatalf("unexpected dispatch verification: %+v, error = %v", report, err)
+			}
+			if !wantPass && !slices.Equal(report.Cases[0].Issues, []string{tc.issue}) {
+				t.Fatalf("missing %q: %+v", tc.issue, report.Cases[0])
+			}
+		})
+	}
+}
+
 func TestOperationReleaseEvidenceRejectsInvalidProvenance(t *testing.T) {
 	for _, scenario := range []struct {
 		name     string
@@ -309,7 +351,8 @@ func newReleaseGateFixture(t *testing.T) releaseGateFixture {
 		Tenant: "lab", Project: "compute", Environment: "sandbox-tc", From: start, Until: start.Add(time.Hour)}}
 	var zero uint64
 	for i, status := range []string{"succeeded", "failed"} {
-		c := operationReleaseCase{Name: status, Provider: "tencent-cvm", Account: "acct", Region: "ap-guangzhou", Action: "start", ExpectedStatus: status}
+		c := operationReleaseCase{Name: status, Provider: "tencent-cvm", Account: "acct", Region: "ap-guangzhou", Action: "start",
+			ExpectedStatus: status, ExpectNoDispatch: status == "failed"}
 		record := operationEvidenceRecord{Name: c.Name, Operation: "op-" + status, AssetID: "ins-fixture", ProviderRequestID: "req-" + status,
 			ProviderAPIVersion: "2017-03-12", Failures: releaseFailureCounters{&zero, &zero, &zero, &zero, &zero}}
 		for _, item := range []struct {
@@ -366,8 +409,11 @@ func serveReleaseFixture(t *testing.T, f releaseGateFixture, wire func(*http.Req
 			case "operations/" + entry.Operation + "/events":
 				fingerprint := strings.Repeat("a", 64)
 				if r.URL.Query().Get("after") == "0" {
-					data = operations.EventPage{Events: []operations.OperationEvent{{Sequence: 7, Status: "queued", RecordedAt: created, CursorFingerprint: fingerprint}},
-						NextAfter: 7, HasMore: true}
+					first := operations.OperationEvent{Sequence: 7, Status: "queued", RecordedAt: created, CursorFingerprint: fingerprint}
+					if !f.customDispatch && !c.ExpectNoDispatch {
+						first.Status, first.DispatchWorkerRevision = "applying", f.policy.Revision
+					}
+					data = operations.EventPage{Events: []operations.OperationEvent{first}, NextAfter: 7, HasMore: true}
 				} else if r.URL.Query().Get("after") == "7" {
 					if !slices.Equal(r.URL.Query()["after_fingerprint"], []string{fingerprint}) {
 						t.Error("release continued without the previous event fingerprint")

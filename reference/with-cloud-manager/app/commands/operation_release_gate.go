@@ -320,11 +320,8 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 			if issue := releaseWorkloadDispatchIssue(c, op, dispatches); issue != "" {
 				return verified, issue
 			}
-			if issue := releaseWorkerRevisionIssue(policy, c, op, dispatches, dispatchRevision); issue != "" {
+			if issue := releaseOperationDispatchIssue(policy, c, op, dispatches, dispatchRevision); issue != "" {
 				return verified, issue
-			}
-			if policy.RequireRolloutCoverage && c.ExpectedStatus == "succeeded" && op.RolloutBinding != nil && dispatches != 1 {
-				return verified, "rollout_dispatch_unverified"
 			}
 			verified.terminalEvent = last
 			return verified, ""

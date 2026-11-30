@@ -173,6 +173,7 @@ func TestReleaseRolloutPreflightRequiresPostThawReport(t *testing.T) {
 func rolloutPreflightFixture(t *testing.T) releaseGateFixture {
 	t.Helper()
 	f := newReleaseGateFixture(t)
+	f.customDispatch = true
 	f.policy.RequireAPIRevision, f.policy.RequireRolloutCoverage, f.policy.RequireRolloutPreflightCoverage = true, true, true
 	c := f.policy.Cases[0]
 	f.rollout = &operations.ProjectRolloutSnapshot{AsOf: f.policy.Until, Tenant: f.policy.Tenant, Project: f.policy.Project,

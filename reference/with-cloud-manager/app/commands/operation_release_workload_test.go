@@ -116,6 +116,7 @@ func TestOperationReleaseRejectsUnapprovedWorkloadScopes(t *testing.T) {
 func workloadReleaseFixture(t *testing.T) releaseGateFixture {
 	t.Helper()
 	f := newReleaseGateFixture(t)
+	f.customDispatch = true
 	for i := range f.policy.Cases {
 		c := &f.policy.Cases[i]
 		c.Action, c.ProviderAPIVersion = "scale-workload", "v1.36.0"

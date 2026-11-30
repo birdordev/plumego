@@ -223,12 +223,14 @@ const recoveryDispatchSequence = int64(9007199254740993)
 func newReleaseRecoveryFixture(t *testing.T) releaseRecoveryFixture {
 	t.Helper()
 	f := releaseRecoveryFixture{gate: newReleaseGateFixture(t)}
+	f.gate.customDispatch = true
 	p := &f.gate.policy
 	start := p.From
 	p.RequireWorkerRevision, p.RequireAPIRevision = true, true
 	f.gate.headers = func(_ *http.Request, header http.Header) { header.Set(models.BuildRevisionHeader, p.Revision) }
 	for i, name := range []string{"confirmed", "recovered"} {
 		p.Cases[i].Name, p.Cases[i].ExpectedStatus = name, "succeeded"
+		p.Cases[i].ExpectNoDispatch = false
 		f.gate.records[i].Name, f.gate.records[i].Operation = name, "op-"+name
 	}
 	pointBudget := int64(1000)

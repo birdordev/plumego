@@ -512,11 +512,13 @@ cloud-manager operations verify-release lab compute \
 
 验收时 `CLOUD_MANAGER_API_URL` 须与批准策略匹配。命令核对作用域与窗口已结束、操作终态、资产和回执，以及同一窗口内的最后一条操作事件。策略、签名或完整性合同无效时返回非零状态。可查证的用例按批准顺序输出结果和问题编号，任一失败都会返回非零。归档策略、签名、证据、原始文件和核验报告。报告中的签名覆盖及账本匹配证明材料关联。云端实际效果、负载和回退结论由签名审阅人根据现场原始证据核实。
 
+所有用例都核对账本派发次数。普通用例须有且仅有一条 `applying` 事件。审批拒绝、取消等派发前失败，须将预期状态设为 `failed` 并在批准策略中声明 `expect_no_dispatch: true`。这些用例要求无派发事件、重放和厂商请求回执。AWS 创建的幂等重放沿用原首次派发标记。升级核验 CLI 后，须重新审批此前未声明的派发前失败用例。
+
 启用 `require_api_revision` 时，从干净的 Git 工作区运行 `make cloud-manager-console`，再运行 `go -C reference/with-cloud-manager build -buildvcs=true -o /absolute/path/cloud-manager ./cmd/cloud-manager`。应让代理原样转发 `X-Cloud-Manager-Build-Revision`。CLI 对每次成功的时延查询、操作详情和事件分页响应验证一个版本头，值必须与策略的 `revision` 完全一致。缺失、重复或命中其他版本的副本会令 `api_revision_verified` 为 `false` 并拒绝通过。未启用的旧策略沿用原合同，报告省略该字段。版本头证明核验时响应 API 的提交。
 
 `require_worker_revision` 须与 `require_api_revision` 一起启用。部署先运行 `cloud-manager migrate` 应用 `0196_operation_dispatch_revisions`，再升级 API 和 Worker，并用干净的候选提交构建两者。Worker 在既有租约事务为首次派发写入 `applying` 事件及 `dispatch_worker_revision`。AWS 创建发生幂等重放时，操作详情的 `dispatch_replayed` 标记重放，`replay_worker_revision` 记录当时的 Worker 提交。只读接管沿用原始证据。旧记录及缺少有效构建信息的 Worker 保留未知版本，不参与严格版本验收。
 
-启用后，每个普通用例须有唯一的首次派发事件，其版本须等于 `revision`。AWS 创建发生重放时，也须匹配重放版本。预期为 `failed` 的派发前失败用例可在策略中设置 `expect_no_dispatch: true`，门禁要求没有派发事件、重放或厂商请求回执。报告通过 `worker_revision_required` 标明启用状态，并为对应失败用例输出 `dispatch_worker_revision_unverified`、`replay_worker_revision_unverified` 或 `unexpected_operation_dispatch`。这些记录关联的是获准派发的提交。实际网络送达、厂商结果、运行二进制摘要和回退版本仍由签名审阅人根据现场记录核实。
+启用后，普通用例的首次派发版本须等于 `revision`。AWS 创建发生重放时，也须匹配重放版本。报告通过 `worker_revision_required` 标明启用状态，并为对应失败用例输出 `dispatch_worker_revision_unverified` 或 `replay_worker_revision_unverified`。这些记录关联获准派发的提交。实际网络送达、厂商结果、运行二进制摘要和回退版本由签名审阅人根据现场记录核实。
 
 在带 PostgreSQL 工具的非 root Linux 环境，可用干净构建运行本地进程验收。该用例为三家云分别启动独立 API、Worker 和临时数据库，核对厂商 TLS 夹具只接到一次写入，事件账本记录同一构建提交。
 

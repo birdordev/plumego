@@ -28,6 +28,7 @@ func TestOperationReleaseRequiresWorkerDispatchEvidence(t *testing.T) {
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			f := newReleaseGateFixture(t)
+			f.customDispatch = true
 			f.policy.RequireAPIRevision = true
 			f.policy.RequireWorkerRevision = true
 			f.policy.Cases[1].ExpectNoDispatch = true
