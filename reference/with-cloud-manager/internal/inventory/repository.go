@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	dbutil "github.com/birdordev/plumego/store/db"
 
 	"with-cloud-manager/internal/dbschema"
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -45,6 +47,7 @@ func NewStore(db *sql.DB) Store {
 const InventoryCompletionMigration = "0134_inventory_completion"
 const InventoryRepeatCompletionMigration = "0198_inventory_repeat_completion"
 const InventoryRepeatWindowMigration = "0223_inventory_repeat_window"
+const InventoryPageWriteIDMigration = "0238_inventory_page_write_id"
 const CMDBVisibilityRevisionMigration = "0199_cmdb_visibility_revision"
 const BareMetalScanProofMigration = "0220_bare_metal_scan_proof"
 
@@ -170,7 +173,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, BareMetalScanProofMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, InventoryRepeatWindowMigration)
+	if err := dbschema.Apply(ctx, db, InventoryRepeatWindowMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, InventoryPageWriteIDMigration)
 }
 
 func (s Store) Claim(ctx context.Context, key Key, lease time.Duration) (Claim, error) {
@@ -205,6 +211,7 @@ func claimScope(ctx context.Context, db scopeQuerier, key Key, lease time.Durati
 		ON CONFLICT (tenant_id,account_id,region,kind) DO UPDATE SET
 			fence=scope.fence+1, running=true, lease_until=EXCLUDED.lease_until,
 			credential_revision=EXCLUDED.credential_revision,
+			last_page_write_id=NULL,
 			generation=CASE WHEN scope.running AND scope.credential_revision=EXCLUDED.credential_revision
 				THEN scope.generation ELSE scope.generation+1 END,
 			cursor=CASE WHEN scope.running AND scope.credential_revision=EXCLUDED.credential_revision
@@ -222,10 +229,11 @@ func claimScope(ctx context.Context, db scopeQuerier, key Key, lease time.Durati
 	return claim, expiry, err
 }
 
-const active = ` FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
-	WHERE s.scope_id=$1 AND s.fence=$2 AND s.generation=$3 AND s.running
-	  AND s.cursor=$4 AND s.lease_until>clock_timestamp()
+const currentScope = ` FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
+	WHERE s.scope_id=$1 AND s.fence=$2 AND s.generation=$3 AND s.lease_until>clock_timestamp()
 	  AND a.mode IN ('read_only','write_enabled') AND a.credential_revision=s.credential_revision`
+
+const active = currentScope + " AND s.running AND s.cursor=$4"
 
 func (s Store) scope(ctx context.Context, claim Claim) (provider.Scope, error) {
 	if claim.schedule.ID != 0 {
@@ -244,15 +252,37 @@ func (s Store) scope(ctx context.Context, claim Claim) (provider.Scope, error) {
 }
 
 func (s Store) advance(ctx context.Context, claim Claim, page provider.Page, restart bool) (Claim, bool, error) {
-	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+	writeID := rand.Text()
+	err := s.writePage(ctx, claim, page, restart, writeID, false)
+	if pgretry.Retryable(err) {
+		retry, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
+		defer cancel()
+		err = pgretry.Retry(retry, func(ctx context.Context) error {
+			return s.writePage(ctx, claim, page, restart, writeID, true)
+		})
+	}
+	if err != nil {
+		return Claim{}, false, err
+	}
+	claim.cursor = page.Next
+	return claim, page.Next == "", nil
+}
+
+func (s Store) writePage(ctx context.Context, claim Claim, page provider.Page, restart bool, writeID string, retry bool) error {
+	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		var scopeID int64
 		var pages int
+		var committed bool
 		var kind provider.Kind
 		var scopeExpiry, scheduleExpiry time.Time
-		err := tx.QueryRowContext(ctx, `WITH locked AS MATERIALIZED (SELECT s.scope_id,s.pages,s.kind,s.lease_until`+active+`
+		err := tx.QueryRowContext(ctx, `WITH locked AS MATERIALIZED (
+			SELECT s.scope_id,s.pages,s.kind,s.lease_until,COALESCE(s.last_page_write_id=$5,false) AS committed`+currentScope+`
+			AND ((s.running AND s.cursor=$4) OR
+			     ($6 AND s.last_page_write_id=$5 AND s.cursor=$7 AND s.running=($7<>'')))
 			FOR UPDATE OF s FOR SHARE OF a)
-			SELECT scope_id,pages,kind,lease_until FROM locked WHERE lease_until>clock_timestamp()`,
-			claim.id, claim.fence, claim.generation, claim.cursor).Scan(&scopeID, &pages, &kind, &scopeExpiry)
+			SELECT scope_id,pages,kind,lease_until,committed FROM locked WHERE lease_until>clock_timestamp()`,
+			claim.id, claim.fence, claim.generation, claim.cursor, writeID, retry, page.Next).
+			Scan(&scopeID, &pages, &kind, &scopeExpiry, &committed)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrStale
 		}
@@ -264,6 +294,9 @@ func (s Store) advance(ctx context.Context, claim Claim, page provider.Page, res
 			if err != nil {
 				return err
 			}
+		}
+		if committed {
+			return requireScanLease(ctx, tx, scopeExpiry, scheduleExpiry)
 		}
 		if claim.cursor == "" {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM cmp_inventory_cursors WHERE scope_id=$1", scopeID); err != nil {
@@ -295,22 +328,17 @@ func (s Store) advance(ctx context.Context, claim Claim, page provider.Page, res
 		}
 		switch {
 		case restart:
-			_, err = tx.ExecContext(ctx, "UPDATE cmp_inventory_scopes SET running=false,cursor='' WHERE scope_id=$1", scopeID)
+			_, err = tx.ExecContext(ctx, "UPDATE cmp_inventory_scopes SET running=false,cursor='',last_page_write_id=$2 WHERE scope_id=$1", scopeID, writeID)
 		case page.Next != "":
-			_, err = tx.ExecContext(ctx, "UPDATE cmp_inventory_scopes SET cursor=$2,pages=pages+1 WHERE scope_id=$1", scopeID, page.Next)
+			_, err = tx.ExecContext(ctx, "UPDATE cmp_inventory_scopes SET cursor=$2,pages=pages+1,last_page_write_id=$3 WHERE scope_id=$1", scopeID, page.Next, writeID)
 		default:
-			err = complete(ctx, tx, scopeID, claim.generation)
+			err = complete(ctx, tx, scopeID, claim.generation, writeID)
 		}
 		if err != nil {
 			return err
 		}
 		return requireScanLease(ctx, tx, scopeExpiry, scheduleExpiry)
 	})
-	if err != nil {
-		return Claim{}, false, err
-	}
-	claim.cursor = page.Next
-	return claim, page.Next == "", nil
 }
 
 func requireScanLease(ctx context.Context, tx *sql.Tx, scopeExpiry, scheduleExpiry time.Time) error {
@@ -416,7 +444,7 @@ func verifySnapshotOrigins(ctx context.Context, tx *sql.Tx, scopeID int64, data 
 	return nil
 }
 
-func complete(ctx context.Context, tx *sql.Tx, id, generation int64) error {
+func complete(ctx context.Context, tx *sql.Tx, id, generation int64, writeID string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE cmp_inventory_objects SET missing_generation=$2
 		WHERE scope_id=$1 AND seen_generation<$2 AND removed_at IS NULL`, id, generation); err != nil {
 		return err
@@ -425,8 +453,8 @@ func complete(ctx context.Context, tx *sql.Tx, id, generation int64) error {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE cmp_inventory_scopes SET
-		running=false,cursor='',completed_at=statement_timestamp(),completed_credential_revision=credential_revision
-		WHERE scope_id=$1`, id)
+		running=false,cursor='',completed_at=statement_timestamp(),completed_credential_revision=credential_revision,last_page_write_id=$2
+		WHERE scope_id=$1`, id, writeID)
 	return err
 }
 

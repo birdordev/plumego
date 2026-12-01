@@ -34,11 +34,11 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	if !watchOnly {
 		check, cancel := context.WithTimeout(ctx, time.Second)
 		var ready bool
-		err := db.QueryRowContext(check, "SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($1,$2)",
-			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration).Scan(&ready)
+		err := db.QueryRowContext(check, "SELECT count(*)=3 FROM cmp_migrations WHERE version IN ($1,$2,$3)",
+			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, inventory.InventoryPageWriteIDMigration).Scan(&ready)
 		cancel()
 		if err != nil || !ready {
-			return errors.New("inventory read budget schema is unavailable; run cloud-manager migrate")
+			return errors.New("inventory controller schema is unavailable; run cloud-manager migrate")
 		}
 	}
 	store := controller.NewStore(db)

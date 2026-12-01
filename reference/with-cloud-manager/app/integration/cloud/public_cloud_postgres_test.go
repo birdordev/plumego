@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -300,6 +301,9 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 			verifyInventoryAuthorizationRestart(t, db, item.cli, &pageDenied, &firstPage, &secondPage, func() error {
 				return cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport)
 			})
+			verifyInventoryPageCommitRecovery(t, db, item.cli, &firstPage, &secondPage, transport, func(db *sql.DB, transport http.RoundTripper) error {
+				return cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport)
+			})
 			if item.name == provider.AlibabaECS || item.name == provider.HuaweiECS {
 				beforeFirst, beforeSecond := firstPage.Load(), secondPage.Load()
 				pageRepeats.Store(true)
@@ -429,6 +433,54 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func verifyInventoryPageCommitRecovery(t *testing.T, db *sql.DB, account string, firstPage, secondPage *atomic.Int32,
+	upstream http.RoundTripper, scan func(*sql.DB, http.RoundTripper) error) {
+	t.Helper()
+	pitrExec(t, db, `CREATE SEQUENCE fixture_inventory_commit_conflict;
+		CREATE FUNCTION fixture_fail_inventory_page() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NOT (SELECT is_called FROM fixture_inventory_commit_conflict) THEN
+				PERFORM nextval('fixture_inventory_commit_conflict');
+				RAISE EXCEPTION 'fixture inventory page commit conflict' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE CONSTRAINT TRIGGER fixture_inventory_page AFTER UPDATE ON cmp_inventory_scopes
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.cursor<>'' AND NEW.cursor<>OLD.cursor)
+			EXECUTE FUNCTION fixture_fail_inventory_page();`)
+	defer pitrExec(t, db, `DROP TRIGGER fixture_inventory_page ON cmp_inventory_scopes;
+		DROP FUNCTION fixture_fail_inventory_page();
+		DROP SEQUENCE fixture_inventory_commit_conflict;`)
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	beforeFirst, beforeSecond := firstPage.Load(), secondPage.Load()
+	lostReplies := 0
+	err := scan(workerDB, pitrPowerTransport(func(req *http.Request) (*http.Response, error) {
+		pages := firstPage.Load() + secondPage.Load()
+		response, err := upstream.RoundTrip(req)
+		if err == nil && firstPage.Load()+secondPage.Load() != pages {
+			if fault.replyLost.Swap(false) {
+				lostReplies++
+			}
+			fault.armed.Store(true)
+		}
+		return response, err
+	}))
+	if fault.replyLost.Load() {
+		lostReplies++
+	}
+	if err != nil || lostReplies != 2 || firstPage.Load() != beforeFirst+1 || secondPage.Load() != beforeSecond+1 {
+		t.Fatalf("inventory page recovery: first=%d second=%d lost_commit_replies=%d error=%v",
+			firstPage.Load()-beforeFirst, secondPage.Load()-beforeSecond, lostReplies, err)
+	}
+	var complete, conflicted bool
+	err = db.QueryRowContext(t.Context(), `SELECT NOT running AND cursor='' AND completed_at IS NOT NULL
+		AND completed_credential_revision=credential_revision, (SELECT is_called FROM fixture_inventory_commit_conflict)
+		FROM cmp_inventory_scopes WHERE (tenant_id,account_id,kind)=('tenant',$1,'instance')`, account).Scan(&complete, &conflicted)
+	if err != nil || !complete || !conflicted {
+		t.Fatalf("inventory completion: complete=%t conflict=%t error=%v", complete, conflicted, err)
 	}
 }
 

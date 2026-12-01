@@ -212,6 +212,10 @@ go -C reference/with-cloud-manager test -race ./internal/controller \
 
 领取阶段注入主库切换时的只读错误，提交观测结果时注入序列化冲突。解除故障后核对原代次的结果只提交一次，计划与账号租约均释放，采集只执行一次。
 
+`cloud-manager migrate` 应用 `0238_inventory_page_write_id` 后，普通盘点控制器可启动新版分页写入。每页数据和提交标识在同一事务落库。数据库短暂失败时复用已读取的厂商响应。提交响应丢失时，重试按原盘点代次、租约、凭据和提交标识核对结果，已完成的末页保持完成状态。
+
+运行 `go -C reference/with-cloud-manager test -race ./app/integration/cloud -run '^TestAcceptancePublicCloudInventory$' -count=1`。三云协议夹具在首页提交时注入序列化冲突，再丢弃首页和末页各自的成功提交响应。验收要求两页各读取一次，扫描以当前凭据代次完成。
+
 ### 操作 Worker 数据库恢复验收
 
 将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。
