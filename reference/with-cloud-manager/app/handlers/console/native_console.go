@@ -378,17 +378,20 @@ func (h nativeHTTP) stream(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithDeadline(r.Context(), deadline)
 	defer cancel()
 	go h.monitor(ctx, cancel, scope, id)
+	verify := func() error { return h.check(ctx, scope, id) }
 	dial, stop := context.WithTimeout(ctx, 10*time.Second)
 	target, err := h.cfg.NativeConnect(dial, session)
 	stop()
 	if err == nil {
-		err = h.check(ctx, scope, id)
+		err = verify()
 	}
 	if err != nil || target == nil || target.Scheme != "https" || target.Host == "" || target.User != nil || target.Fragment != "" {
 		writeNativeError(w, r, err, h.logger)
 		return
 	}
-	h.proxy(target, r, &connected).ServeHTTP(w, r.WithContext(ctx))
+	relay := nativeRelayWriter{ResponseWriter: w, ctx: ctx}
+	defer relay.stopWatching()
+	h.proxy(target, r, verify, &connected).ServeHTTP(&relay, r.WithContext(ctx))
 }
 
 func (h nativeHTTP) check(ctx context.Context, scope identity.Scope, id string) error {
@@ -416,7 +419,7 @@ func (h nativeHTTP) monitor(ctx context.Context, cancel context.CancelFunc, scop
 	}
 }
 
-func (h nativeHTTP) proxy(target *url.URL, r *http.Request, connected *bool) *httputil.ReverseProxy {
+func (h nativeHTTP) proxy(target *url.URL, r *http.Request, verify func() error, connected *bool) *httputil.ReverseProxy {
 	key := r.Header.Get("Sec-WebSocket-Key")
 	protocol := r.Header.Get("Sec-WebSocket-Protocol") == "binary"
 	// RFC 6455 requires the WebSocket handshake answer to be computed with SHA-1.
@@ -444,6 +447,9 @@ func (h nativeHTTP) proxy(target *url.URL, r *http.Request, connected *bool) *ht
 			if resp.StatusCode != http.StatusSwitchingProtocols || !strings.EqualFold(resp.Header.Get("Upgrade"), "websocket") ||
 				resp.Header.Get("Sec-WebSocket-Accept") != accept || (selected != "" && (!protocol || selected != "binary")) {
 				return errors.New("upstream console did not upgrade")
+			}
+			if err := verify(); err != nil {
+				return err
 			}
 			resp.Status = "101 Switching Protocols"
 			resp.Header = make(http.Header)

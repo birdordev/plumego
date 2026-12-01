@@ -49,3 +49,15 @@ CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
 ```
 
 用例在第一个 API 读入多条事件后暂停发送，在第二个 API 撤销读取者的项目成员权限。发送恢复时，已过期的授权快照必须停止发送剩余事件，重连返回 403。恢复成员权限后，用客户端最后完整接收的游标续读，第一条事件必须是原快照中尚未送达的下一条。
+
+## 原生控制台中转撤权
+
+使用独立的 PostgreSQL 测试连接运行 OpenStack 和三家优先云的回归。
+
+```sh
+CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+  go -C reference/with-cloud-manager test -race ./app/integration/console \
+  -run '^TestAcceptance(OpenStack|PriorityCloud)NativeConsole$' -count=1
+```
+
+测试先建立真实的本地 TLS 和 WebSocket 中转，并在浏览器侧阻塞厂商数据的写入。第二个 API 实例提交撤权后，两端均须关闭，数据库须记录中转已结束。另一个场景在厂商返回 101 后、浏览器升级前提交撤权，浏览器须收到 412，未转发的厂商连接也须关闭。

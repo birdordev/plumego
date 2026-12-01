@@ -899,7 +899,7 @@ func nativeOpenAPI(hints map[string]openapi.Op, operation func(string, string, s
 			availability.Params = append(availability.Params, openapi.Param{Name: name, In: "query", Required: true, Schema: openapi.String})
 		}
 		hints["GET "+consolehttp.NativeRoute+"/availability"] = availability
-		stream := operation("streamNativeInstanceConsole", "101", "Same-origin WebSocket relay consuming a single-use approved OpenStack or three-cloud noVNC grant", false)
+		stream := operation("streamNativeInstanceConsole", "101", "Same-origin WebSocket relay consuming a single-use approved OpenStack or three-cloud noVNC grant. The relay rechecks authorization after the provider handshake and closes both connections when it detects revoked access.", false)
 		stream.Security = []openapi.SecurityRequirement{{"consoleSession": {}}}
 		stream.Responses["400"] = openapi.Response{Description: "Invalid WebSocket handshake"}
 		stream.Responses["412"] = openapi.Response{Description: "Access grant expired, already used or revoked"}

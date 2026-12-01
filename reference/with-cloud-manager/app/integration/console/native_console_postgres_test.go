@@ -104,6 +104,8 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 	pki := testsupport.NewConsolePKI(t, "fixture-gateway.example")
 	console := consolehttp.ConsoleConfig{Origin: origin, CertFile: pki.CertFile, KeyFile: pki.KeyFile}
 	fixture := target.configure(t, &console)
+	upgrade := nativeRelayFixtureTransport{RoundTripper: console.NativeTransport}
+	console.NativeTransport = &upgrade
 	app, err := routers.NewAPI(db, "", &console)
 	if err != nil {
 		t.Fatal(err)
@@ -111,9 +113,20 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 	if err := app.Prepare(); err != nil {
 		t.Fatal(err)
 	}
-	front.Config.Handler = app
+	replica, err := routers.NewAPI(db, "", &console)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replica.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	pressure := nativeRelayPressure{blocked: make(chan struct{}, 1), release: make(chan struct{})}
+	front.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		app.ServeHTTP(nativeRelayFixtureWriter{ResponseWriter: w, pressure: &pressure}, r)
+	})
 	front.StartTLS()
 	defer front.Close()
+	defer close(pressure.release)
 	headers := func(cookie string) http.Header {
 		h := http.Header{"Cookie": {consolehttp.ConsoleCookie + "=" + cookie}, "Origin": {origin}}
 		h.Set(consolehttp.ConsoleCSRFHeader, consolehttp.ConsoleCSRF(cookie))
@@ -213,7 +226,14 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 			HTTPClient: front.Client(), HTTPHeader: h, Subprotocols: []string{"binary"},
 		})
 		if res == nil || res.StatusCode != want || (want == http.StatusSwitchingProtocols) != (err == nil) {
-			t.Fatalf("unexpected console handshake: response=%v err=%v", res != nil, err)
+			if conn != nil {
+				_ = conn.Close()
+			}
+			status := 0
+			if res != nil {
+				status = res.StatusCode
+			}
+			t.Fatalf("console handshake status %d, want %d: %v", status, want, err)
 		}
 		if res.Header.Get("X-Fixture-Private") != "" || res.Header.Get("Set-Cookie") != "" {
 			t.Fatal("upstream console header leaked to the browser")
@@ -271,6 +291,15 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 	if op, security, err := conn.ReadMessage(); err != nil || op != 2 || !bytes.Equal(security, []byte{1, 1}) {
 		t.Fatalf("browser frame was not relayed: opcode=%d data=%v err=%v", op, security, err)
 	}
+	pressure.enabled.Store(true)
+	if err := conn.WriteMessage(2, []byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-pressure.blocked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("browser was not blocked while forwarding a vendor frame")
+	}
 	dial(headers(operator), 412)
 	if fixture.mints.Load() != 1 {
 		t.Fatalf("expected one session allocation, got %d", fixture.mints.Load())
@@ -279,14 +308,45 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 		setManagement("lifecycle", `"1"`, 409)
 	}
 	send("POST", detail+"/revoke", admin, `"2"`, "", "", 412)
-	send("POST", detail+"/revoke", admin, `"3"`, "", "", 200)
+	revokeOnReplica := func(path string) error {
+		r := httptest.NewRequestWithContext(ctx, http.MethodPost, path+"/revoke", nil)
+		r.Header = headers(admin)
+		r.Header.Set("If-Match", `"3"`)
+		w := httptest.NewRecorder()
+		replica.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			return fmt.Errorf("revoke on replica returned %d", w.Code)
+		}
+		return nil
+	}
+	if err := revokeOnReplica(detail); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-fixture.ended:
 	case <-time.After(5 * time.Second):
 		t.Fatal("revoked console socket remained open")
 	}
+	waitNativeRelayClosed(t, db, grant.ID)
+	pressure.enabled.Store(false)
+
+	late := create("revoked-during-upgrade")
+	approve(late.ID, true)
+	lateDetail := collection + "/" + late.ID
+	revokeDuringUpgrade := func() error { return revokeOnReplica(lateDetail) }
+	upgrade.beforeUpgrade.Store(&revokeDuringUpgrade)
+	stream = lateDetail + "/stream"
+	dial(headers(operator), 412)
+	if upgrade.beforeUpgrade.Load() != nil {
+		t.Fatal("the upstream upgrade did not reach the authorization check")
+	}
+	select {
+	case <-fixture.ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("upstream connection was left open after the browser upgrade was denied")
+	}
+	waitNativeRelayClosed(t, db, late.ID)
 	if managed {
-		waitNativeRelayClosed(t, db, grant.ID)
 		// 验证撤销已提交但中转尚未确认关闭的状态。
 		exec("UPDATE cmp_instance_console_grants SET relay_open=true WHERE grant_id=$1::uuid", grant.ID)
 		setManagement("lifecycle", `"1"`, 409)
@@ -340,6 +400,10 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 		t.Fatalf("missing native console next page: %+v", page)
 	}
 	testsupport.DecodeProjectData(t, send("GET", collection+"?limit=1&after="+page.Next, admin, "", "", "", 200), &page)
+	if len(page.Items) != 1 || page.Items[0].ID != late.ID || page.Next != late.ID {
+		t.Fatalf("invalid native console second page: %+v", page)
+	}
+	testsupport.DecodeProjectData(t, send("GET", collection+"?limit=1&after="+page.Next, admin, "", "", "", 200), &page)
 	if len(page.Items) != 1 || page.Items[0].ID != grant.ID {
 		t.Fatalf("invalid native console next page: %+v", page)
 	}
@@ -363,8 +427,8 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 		stream = collection + "/" + mismatch.ID + "/stream"
 		dial(headers(operator), 403)
 	}
-	if fixture.mints.Load() != 1 {
-		t.Fatalf("expired, withdrawn or wrong-account grants reached the provider: %d allocations", fixture.mints.Load())
+	if fixture.mints.Load() != 2 {
+		t.Fatalf("unexpected provider allocations: %d", fixture.mints.Load())
 	}
 }
 
