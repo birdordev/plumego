@@ -344,6 +344,7 @@ providers:
     load-balancer-backend-detach: approved-drained-member-and-two-complete-absence-observations
     load-balancer-classic-virtual-group-detach: fixed-port-ecs-eni-eci-with-two-complete-absence-observations
     load-balancer-backend-attach: approved-owned-instance-in-same-vpc-with-zero-initial-weight
+    load-balancer-classic-virtual-group-attach: same-vpc-running-ecs-fixed-port-zero-weight-with-readback
     instance-resize-config: instance_resize_sizes
     instance-resize-observation: same-zone-configured-type-observed-before-separate-start
     actions: [create-instance, resize-instance, start-instance, stop-instance, reboot-instance, retire-instance, attach-volume, detach-volume, create-volume, resize-volume, release-volume, delete-instance, create-network, delete-network, create-subnet, delete-subnet, create-security-group, delete-security-group, create-security-group-rule, revoke-security-group-rule, create-elastic-ip, bind-elastic-ip, unbind-elastic-ip, release-elastic-ip, create-snapshot, delete-snapshot, restore-snapshot, rollback-snapshot, create-image, copy-image, delete-image, rename-load-balancer, rename-load-balancer-listener, rename-load-balancer-target-group, set-load-balancer-backend-weight, detach-load-balancer-backend, attach-load-balancer-backend, set-dns-record-status, update-dns-record, create-dns-record, delete-dns-record, scale-workload, rename-database-instance, recover-database-instance, rename-cache-instance, set-bucket-versioning, enable-bucket-encryption]

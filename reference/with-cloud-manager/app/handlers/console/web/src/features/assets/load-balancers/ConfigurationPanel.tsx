@@ -50,11 +50,12 @@ export default function ConfigurationPanel({ target, asset, signal }: { target: 
     })}</ul> : <p>{translate('ui.no_record')}</p>}
     <h3>{translate('ui.backend_group')}</h3>
     {configuration.target_groups.length ? <ul>{configuration.target_groups.map((item) => {
-      const classicRename = product === 'alibaba-clb' && item.kind === 'virtual'
+      const classicVirtualGroup = canRequestChanges && product === 'alibaba-clb' && item.kind === 'virtual'
+      const groupEditable = classicVirtualGroup || (editable && item.exclusive)
       return <li key={item.id}>
         {[item.name, groupTypes[item.kind ?? ''], item.id, item.protocol, item.algorithm].filter(Boolean).join(' · ')}
-        {canRequestChanges && (classicRename || (editable && item.exclusive)) ? <> <button type="button" onClick={() => showLoadBalancerRename(asset, item, true)}>{translate('ui.request_for_a_change_of_name_for_the_backend_group')}</button></> : null}
-        {editable && item.exclusive && configuration.backends ? <> <button type="button" onClick={() => showLoadBalancerBackendAttach(asset, item)}>{translate('ui.request_to_add_backend')}</button></> : null}
+        {groupEditable ? <> <button type="button" onClick={() => showLoadBalancerRename(asset, item, true)}>{translate('ui.request_for_a_change_of_name_for_the_backend_group')}</button></> : null}
+        {groupEditable && configuration.backends ? <> <button type="button" onClick={() => showLoadBalancerBackendAttach(asset, item)}>{translate('ui.request_to_add_backend')}</button></> : null}
       </li>
     })}</ul> : <p>{translate('ui.no_record')}</p>}
     {configuration.backends ? <BackendSections asset={asset} editable={editable} backends={configuration.backends}

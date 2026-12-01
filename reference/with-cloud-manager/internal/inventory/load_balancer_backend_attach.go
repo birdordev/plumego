@@ -17,9 +17,10 @@ func LoadBalancerBackendAttachTarget(ctx context.Context, tx *sql.Tx, target Mut
 	var eligible bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(
   SELECT 1 FROM cmp_load_balancer_configurations AS c WHERE (c.scope_id,c.external_id,c.credential_revision)=($1,$2,$3)
-    AND c.configuration->'target_groups' @> jsonb_build_array(jsonb_build_object('id',$4::text,'exclusive',true))
+    AND c.configuration->'target_groups' @> jsonb_build_array(CASE WHEN $5='alibaba-clb'
+        THEN jsonb_build_object('id',$4::text,'kind','virtual') ELSE jsonb_build_object('id',$4::text,'exclusive',true) END)
     AND jsonb_typeof(c.configuration->'backends')='object')`,
-		target.ScopeID, change.ParentID, target.CredentialRevision, change.GroupID).Scan(&eligible)
+		target.ScopeID, change.ParentID, target.CredentialRevision, change.GroupID, change.Product).Scan(&eligible)
 	if err == nil && !eligible {
 		return identity.ErrAccountStale
 	}
@@ -51,10 +52,11 @@ func RecordLoadBalancerBackendAttach(ctx context.Context, tx *sql.Tx, scopeID, c
      UNION ALL SELECT jsonb_build_object('group_id',$4::text,'key',$5::text,'port',$6::int,'weight',0,'weight_editable',true)) AS projection
   ))
   WHERE (c.scope_id,c.external_id,c.credential_revision)=($1,$2,$3)
-    AND c.configuration->'target_groups' @> jsonb_build_array(jsonb_build_object('id',$4::text,'exclusive',true))
+    AND c.configuration->'target_groups' @> jsonb_build_array(CASE WHEN $8='alibaba-clb'
+        THEN jsonb_build_object('id',$4::text,'kind','virtual') ELSE jsonb_build_object('id',$4::text,'exclusive',true) END)
     AND jsonb_typeof(c.configuration->'backends')='object'
     AND jsonb_array_length(c.configuration#>'{backends,members}')+jsonb_array_length(c.configuration#>'{backends,checks}')<$7
     AND NOT c.configuration#>'{backends,members}' @> jsonb_build_array(jsonb_build_object('group_id',$4::text,'key',$5::text))`,
-		scopeID, change.ParentID, credentialRevision, change.GroupID, key, change.Port, provider.MaxLoadBalancerBackendRecords)
+		scopeID, change.ParentID, credentialRevision, change.GroupID, key, change.Port, provider.MaxLoadBalancerBackendRecords, change.Product)
 	return err
 }

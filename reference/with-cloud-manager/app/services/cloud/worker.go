@@ -45,7 +45,7 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$10),
 		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$11),
 		(SELECT count(*)=13 FROM cmp_migrations WHERE version IN ($12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)),
-		(SELECT count(*)=4 FROM cmp_migrations WHERE version IN ($25,$26,$27,$28))`,
+		(SELECT count(*)=5 FROM cmp_migrations WHERE version IN ($25,$26,$27,$28,$29))`,
 		operations.WorkerRotationMigration, operations.AccountCooldownMigration, operations.WorkerTenantMigration, operations.WorkerPoolsMigration,
 		cfg.Tenant, cfg.Pool, operations.DispatchBudgetMigration, operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
 		operations.DispatchRevisionMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration, operations.VolumeObservationMigration,
@@ -53,7 +53,8 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		operations.HuaweiDeletionPreservationMigration, operations.RecoveryFenceMigration, operations.ConsecutiveEvidenceMigration,
 		inventory.InstancePowerManagementMigration, inventory.InstanceManagementCoverageMigration, inventory.AssetManagementMigration,
 		operations.LaunchNetworkPolicyMigration, operations.OperationPowerEvidenceMigration, operations.AlibabaClassicListenerRenameMigration,
-		operations.AlibabaClassicTargetGroupRenameMigration, operations.AlibabaClassicBackendWeightMigration, operations.AlibabaClassicBackendDetachMigration).
+		operations.AlibabaClassicTargetGroupRenameMigration, operations.AlibabaClassicBackendWeightMigration, operations.AlibabaClassicBackendDetachMigration,
+		operations.AlibabaClassicBackendAttachMigration).
 		Scan(&rotationReady, &tenantReady, &poolReady, &budgetReady, &readBudgetReady, &dispatchRevisionReady, &copyPairsReady, &instanceObservationReady, &classicLoadBalancerReady)
 	cancel()
 	if err != nil || !rotationReady {

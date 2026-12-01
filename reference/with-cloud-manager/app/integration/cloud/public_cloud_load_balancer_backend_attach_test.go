@@ -46,6 +46,8 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 	f.name.Store("group")
 	f.removed.Store(true)
 	f.settled.Store(true)
+	classic := f.product == "alibaba-clb"
+	checkEndpointDrift := classic || f.vendor == provider.HuaweiECS
 	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
   VALUES ('tenant',$1,$2,'instance',1,now()) ON CONFLICT DO NOTHING`, f.vendor, f.region); err != nil {
 		t.Fatal(err)
@@ -60,7 +62,11 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 	q := inventory.LoadBalancerConfigurationQuery{Tenant: "tenant", Project: "project", Account: f.vendor, Region: f.region, ID: f.id}
 	read := func(_ context.Context, _ provider.Scope, req provider.LoadBalancerConfigurationRequest) (provider.LoadBalancerConfiguration, error) {
 		sibling := f.memberKey(req.BackendSecret, f.other, weightEndpointSibling)
-		return provider.LoadBalancerConfiguration{TargetGroups: []provider.LoadBalancerTargetGroup{{ID: f.group, Name: "group", Exclusive: true}},
+		group := provider.LoadBalancerTargetGroup{ID: f.group, Name: "group", Exclusive: true}
+		if classic {
+			group.Kind, group.Exclusive = provider.LoadBalancerVirtualGroup, false
+		}
+		return provider.LoadBalancerConfiguration{TargetGroups: []provider.LoadBalancerTargetGroup{group},
 			Backends: &provider.LoadBalancerBackendSnapshot{Members: []provider.LoadBalancerBackendMember{{Key: sibling, GroupID: f.group, Port: weightEndpointPort,
 				Weight: new(100), WeightEditable: true}}}}, nil
 	}
@@ -156,6 +162,13 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 		if _, err := store.Approve(ctx, lbConfigurationReviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
+		if classic {
+			var topic string
+			if err := db.QueryRowContext(ctx, `SELECT topic FROM cmp_operation_tasks WHERE id=$1`, op.ID).Scan(&topic); err != nil ||
+				topic != "cmp.load-balancer.alibaba-classic-backend-attach.v1" {
+				t.Fatalf("classic attach operation entered the wrong queue: %s %v", topic, err)
+			}
+		}
 	}
 	wait := func(op operations.Operation, state string) operations.Operation {
 		t.Helper()
@@ -179,6 +192,13 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 	approve(mismatch)
 	wait(mismatch, "failed")
 	f.differentVPC.Store(false)
+	if classic {
+		wrongParent := submit("project", "wrong-remote-parent", `"1"`, body, http.StatusAccepted)
+		f.wrongTarget.Store(true)
+		approve(wrongParent)
+		wait(wrongParent, "failed")
+		f.wrongTarget.Store(false)
+	}
 	duplicate := submit("project", "existing-binding", `"1"`, body, http.StatusAccepted)
 	f.removed.Store(false)
 	approve(duplicate)
@@ -238,20 +258,20 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("stale refresh did not reach reader")
 	}
-	f.dropReply.Store(f.vendor == provider.TencentCVM)
+	f.dropReply.Store(f.vendor == provider.TencentCVM || classic)
 	armBinding()
 	approve(op)
 	wait(op, "observing")
 	assertBindingRecovered(op.ID)
 	waitPendingCloudObservation(t, db, op.ID)
-	if f.vendor == provider.HuaweiECS {
+	if checkEndpointDrift {
 		f.changedAddress.Store(true)
 	} else {
 		confirmationReady.Store(true)
 	}
 	f.removed.Store(false)
 	f.settled.Store(true)
-	if f.vendor == provider.HuaweiECS {
+	if checkEndpointDrift {
 		wait(op, "needs_review")
 		f.changedAddress.Store(false)
 		enabled.Store(false)
@@ -338,6 +358,10 @@ func (f *backendAttachFixture) serveAttach(t *testing.T, w http.ResponseWriter, 
 		if f.alibabaAttachWrite(t, w, r) {
 			return
 		}
+	case f.product == "alibaba-clb" && (ali == "AddVServerGroupBackendServers" || ali == "DescribeLoadBalancers"):
+		if f.alibabaClassicAttach(t, w, r, ali) {
+			return
+		}
 	case r.Method == http.MethodPost && f.vendor == provider.HuaweiECS && strings.HasSuffix(r.URL.Path, "/members"):
 		if f.huaweiAttachWrite(t, w, r) {
 			return
@@ -378,9 +402,13 @@ func (f *backendAttachFixture) alibabaAttachSource(t *testing.T, w http.Response
 	if f.differentVPC.Load() {
 		network = "vpc-unrelated"
 	}
+	address := weightEndpointMember
+	if f.changedAddress.Load() {
+		address = "10.20.0.9"
+	}
 	return sendNetworkFixture(t, w, map[string]any{"Instances": map[string]any{"Instance": []map[string]any{{
 		"InstanceId": f.member, "RegionId": f.region, "Status": "Running", "VpcAttributes": map[string]any{
-			"VpcId": network, "PrivateIpAddress": map[string]any{"IpAddress": []string{weightEndpointMember}},
+			"VpcId": network, "PrivateIpAddress": map[string]any{"IpAddress": []string{address}},
 		},
 	}}}})
 }

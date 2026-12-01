@@ -290,7 +290,7 @@ Worker 根据组内点查结果用匿名标识确认成员，平台无需保存�
 
 ## 添加实例到后端组
 
-执行 `cloud-manager migrate` 后，使用 `--include-backends` 刷新父负载均衡的配置快照。独占组支持从同项目、同账号和同地域选择一台已盘点实例。当前入口要求实例运行中、仅有一个可定位的私网 IPv4 地址，且与负载均衡和后端组在同一个 VPC。新成员初始权重固定为 0，可在验证后通过权重调整流程引流。写入默认关闭，启用需要账号写入模式、Worker 私有凭据中的 `"allow_load_balancer_backend_attach": true` 以及独立审批。
+执行 `cloud-manager migrate` 后，使用 `--include-backends` 刷新父负载均衡的配置快照。通用型产品的独占组及阿里云传统 CLB 的虚拟组支持从同项目、同账号和同地域选择一台已盘点实例。当前入口要求实例运行中、仅有一个可定位的私网 IPv4 地址，且与负载均衡使用同一个 VPC。厂商单独返回组 VPC 时也会核对。新成员初始权重固定为 0，可在验证后通过权重调整流程引流。写入默认关闭，启用需要账号写入模式、Worker 私有凭据中的 `"allow_load_balancer_backend_attach": true` 以及独立审批。
 
 ```sh
 cloud-manager operations attach-load-balancer-backend TENANT PROJECT --idempotency-key REQUEST_KEY --if-match 7 < attach-backend.json
@@ -306,9 +306,12 @@ API 为 `POST /v1/tenants/{tenant}/projects/{project}/load-balancers/attach-back
 | --- | --- |
 | 腾讯云通用 CLB | CVM `DescribeInstances` 读取私网地址，CLB `RegisterTargetGroupInstances` 添加固定端口成员，`DescribeTaskStatus` 检查异步任务。 [注册目标组服务器](https://cloud.tencent.com/document/api/214/40549) |
 | 阿里云 ALB/NLB | ECS `DescribeInstances` 核对实例 VPC 和私网地址，`AddServersToServerGroup` 添加 ECS 成员。ALB 使用 `ListAsynJobs`，NLB 使用 `GetJobStatus`。 [ALB 添加](https://www.alibabacloud.com/help/en/slb/application-load-balancer/developer-reference/api-alb-2020-06-16-addserverstoservergroup) · [NLB 添加](https://www.alibabacloud.com/help/en/slb/network-load-balancer/developer-reference/api-nlb-2022-04-30-addserverstoservergroup) |
+| 阿里云传统 CLB | `DescribeLoadBalancers` 核对父实例状态和 VPC，`DescribeVServerGroupAttribute` 核对归属和组成员。通过 `AddVServerGroupBackendServers` 绑定单台 ECS 的固定端口。 [绑定虚拟组成员](https://www.alibabacloud.com/help/en/slb/classic-load-balancer/developer-reference/api-slb-2014-05-15-addvservergroupbackendservers) |
 | 华为云 ELB V3 | 点查 ECS 及网卡固定 IPv4 地址和子网，使用 `CreateMember` 添加成员。支持轮询或最少连接的同 VPC 后端组。 [创建后端服务器](https://support.huaweicloud.com/api-elb/CreateMember.html) |
 
 Worker 复核独占关系、实例归属、VPC、私网地址和候选绑定是否已存在。发送前保存源端点摘要，平台无需持久化私网 IP 或原始成员 ID。一次发送后只读核查实际出现的单一目标及零权重，地址变化等不匹配情况转入复核。确认终态、快照及事件在同一事务提交，晚到的旧快照结果无法覆盖确认结果。真实厂商沙箱仍待验收。
+
+应用 `0258_alibaba_classic_backend_attach` 并升级 API 和长操作 Worker 后，可从控制台、CLI 或 API 为传统 CLB 虚拟组申请挂载 ECS。父实例须报告可用的 VPC 归属。源端点摘要同时绑定 VPC 与私网地址，任一发生变化时转待复核。挂载使用独立队列，回退到旧 Worker 前先停止受理并排空。
 
 ## 解绑已排空的后端成员
 

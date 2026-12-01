@@ -1,6 +1,9 @@
 package provider
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 type LoadBalancerBackendAttach struct {
 	ParentID, Product, GroupID, InstanceID string
@@ -9,7 +12,8 @@ type LoadBalancerBackendAttach struct {
 }
 
 func (target LoadBalancerBackendAttach) ValidFor(vendor string) bool {
-	return validLoadBalancerProduct(vendor, target.Product) && target.Product != "alibaba-clb" &&
+	return validLoadBalancerProduct(vendor, target.Product) &&
+		(target.Product != "alibaba-clb" || (strings.HasPrefix(target.GroupID, "rsp-") && len(target.GroupID) > len("rsp-"))) &&
 		validLoadBalancerComponentID(target.ParentID) && ValidLoadBalancerTargetGroupID(target.GroupID) &&
 		validLoadBalancerComponentID(target.InstanceID) && target.Port > 0 && target.Port <= 65535 && len(target.Secret) == 32
 }

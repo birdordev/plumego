@@ -17,17 +17,18 @@ const alibabaMemberAttach = "AddServersToServerGroup"
 type backendAttachmentEndpoint struct {
 	address netip.Addr
 	subnet  string
+	network string
 }
 
 func (c *Client) PrepareLoadBalancerBackendAttach(ctx context.Context, scope provider.Scope, target provider.LoadBalancerBackendAttach) (provider.LoadBalancerBackendPlan, error) {
 	if !c.profile.AllowLoadBalancerBackendAttach {
 		return provider.LoadBalancerBackendPlan{}, &provider.Failure{Kind: provider.Unsupported}
 	}
-	endpoint, group, err := c.resolveBackendAttachment(ctx, scope, target)
+	endpoint, ready, err := c.resolveBackendAttachment(ctx, scope, target)
 	if err != nil {
 		return provider.LoadBalancerBackendPlan{}, err
 	}
-	if !group.ready {
+	if !ready {
 		return provider.LoadBalancerBackendPlan{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	member, err := c.observeBackendAttachment(ctx, scope.Region, target, endpoint)
@@ -52,7 +53,7 @@ func (c *Client) PrepareLoadBalancerBackendAttach(ctx context.Context, scope pro
 }
 
 func (c *Client) ObserveLoadBalancerBackendAttach(ctx context.Context, scope provider.Scope, target provider.LoadBalancerBackendAttach, bindingKey, receipt string) (provider.LoadBalancerBackendAttached, error) {
-	endpoint, group, err := c.resolveBackendAttachment(ctx, scope, target)
+	endpoint, ready, err := c.resolveBackendAttachment(ctx, scope, target)
 	if err != nil {
 		return provider.LoadBalancerBackendAttached{}, err
 	}
@@ -67,28 +68,35 @@ func (c *Client) ObserveLoadBalancerBackendAttach(ctx context.Context, scope pro
 	if err != nil || status != provider.ActionSucceeded {
 		return provider.LoadBalancerBackendAttached{Status: status}, err
 	}
-	if !group.ready || member.Status != provider.ActionSucceeded {
+	if !ready || member.Status != provider.ActionSucceeded {
 		return provider.LoadBalancerBackendAttached{Status: provider.ActionPending}, nil
 	}
 	return member, nil
 }
 
 func backendAttachmentKey(target provider.LoadBalancerBackendAttach, endpoint backendAttachmentEndpoint) string {
-	return newLoadBalancerBackendRead(target.Secret).keyFor("attach\x00" + target.Product + "\x00" + target.GroupID + "\x00" +
-		target.InstanceID + "\x00" + endpoint.address.String() + "\x00" + endpoint.subnet + "\x00" + strconv.Itoa(target.Port))
+	coordinates := "attach\x00" + target.Product + "\x00" + target.GroupID + "\x00" +
+		target.InstanceID + "\x00" + endpoint.address.String() + "\x00" + endpoint.subnet + "\x00" + strconv.Itoa(target.Port)
+	if endpoint.network != "" {
+		coordinates += "\x00" + endpoint.network
+	}
+	return newLoadBalancerBackendRead(target.Secret).keyFor(coordinates)
 }
 
-func (c *Client) resolveBackendAttachment(ctx context.Context, scope provider.Scope, target provider.LoadBalancerBackendAttach) (backendAttachmentEndpoint, exclusiveLoadBalancerGroup, error) {
+func (c *Client) resolveBackendAttachment(ctx context.Context, scope provider.Scope, target provider.LoadBalancerBackendAttach) (backendAttachmentEndpoint, bool, error) {
 	if !target.ValidFor(c.name) {
-		return backendAttachmentEndpoint{}, exclusiveLoadBalancerGroup{}, &provider.Failure{Kind: provider.Unsupported}
+		return backendAttachmentEndpoint{}, false, &provider.Failure{Kind: provider.Unsupported}
+	}
+	if target.Product == "alibaba-clb" {
+		return c.resolveAlibabaClassicBackendAttachment(ctx, scope, target)
 	}
 	group, err := c.readExclusiveLoadBalancerGroup(ctx, scope, target.ParentID, target.Product, target.GroupID)
 	if err != nil {
-		return backendAttachmentEndpoint{}, group, err
+		return backendAttachmentEndpoint{}, false, err
 	}
 	if group.network == "" || !group.supportsMemberWeight || (c.name == provider.AlibabaECS && group.backendType != "Instance") ||
 		(c.name == provider.HuaweiECS && group.backendType == "ip") {
-		return backendAttachmentEndpoint{}, group, &provider.Failure{Kind: provider.PreconditionFailed}
+		return backendAttachmentEndpoint{}, false, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	var endpoint backendAttachmentEndpoint
 	switch c.name {
@@ -97,16 +105,16 @@ func (c *Client) resolveBackendAttachment(ctx context.Context, scope provider.Sc
 	case provider.AlibabaECS:
 		parent, readErr := c.observeLoadBalancer(ctx, scope, target.ParentID)
 		if readErr != nil {
-			return endpoint, group, readErr
+			return endpoint, false, readErr
 		}
 		if parent.LoadBalancer.Product != target.Product || matchingBackendNetwork(parent, group.network) == "" {
-			return endpoint, group, &provider.Failure{Kind: provider.PreconditionFailed}
+			return endpoint, false, &provider.Failure{Kind: provider.PreconditionFailed}
 		}
 		endpoint, err = c.readAlibabaBackendEndpoint(ctx, scope.Region, target.InstanceID, group.network)
 	case provider.HuaweiECS:
 		endpoint, err = c.readHuaweiBackendEndpoint(ctx, scope.Region, target.InstanceID, group.network)
 	}
-	return endpoint, group, err
+	return endpoint, group.ready, err
 }
 
 func privateBackendIPv4(values []string) (netip.Addr, error) {
@@ -258,6 +266,10 @@ func (c *Client) observeBackendAttachment(ctx context.Context, region string, ta
 			}
 		}
 	case provider.AlibabaECS:
+		if target.Product == "alibaba-clb" {
+			err := c.observeAlibabaClassicBackendAttachment(ctx, region, target, endpoint, record)
+			return selected, err
+		}
 		rows, err := c.alibabaLoadBalancerMemberRows(ctx, region, alibabaLoadBalancerGroupProduct(target.Product), target.GroupID, reader)
 		if err != nil {
 			return selected, err
@@ -327,6 +339,10 @@ func (c *Client) attachTencentBackend(ctx context.Context, region string, target
 }
 
 func (c *Client) attachAlibabaBackend(ctx context.Context, region string, target provider.LoadBalancerBackendAttach, endpoint backendAttachmentEndpoint) (string, error) {
+	if target.Product == "alibaba-clb" {
+		selector := alibabaClassicBackendSelector{ServerID: target.InstanceID, Type: "ecs", Port: strconv.Itoa(target.Port)}
+		return c.writeAlibabaClassicBackendMember(ctx, region, target.GroupID, "AddVServerGroupBackendServers", selector, "0")
+	}
 	product := alibabaLoadBalancerGroupProduct(target.Product)
 	host, version := alibabaModernLBEndpoint(region, product)
 	query := url.Values{"ServerGroupId": {target.GroupID}}

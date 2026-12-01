@@ -15,6 +15,7 @@ import (
 )
 
 const attachLoadBalancerBackend = "attach-load-balancer-backend"
+const AlibabaClassicBackendAttachMigration = "0258_alibaba_classic_backend_attach"
 
 type LoadBalancerBackendAttachInput struct {
 	Account          string `json:"account"`
@@ -116,7 +117,8 @@ func checkLoadBalancerBackendAttach(ctx context.Context, tx *sql.Tx, w *work) (i
 	if err := inventory.LoadBalancerBackendAttachTarget(ctx, tx, resource, target, beforeWrite); err != nil {
 		return 0, err
 	}
-	if target.Product != product || !target.ValidFor(resource.Provider) || (!beforeWrite && !provider.ValidLoadBalancerBackendKey(w.backendAttachBinding)) {
+	if (w.queueTopic != "" && w.queueTopic != loadBalancerTaskTopic(w.Action, product)) || target.Product != product ||
+		!target.ValidFor(resource.Provider) || (!beforeWrite && !provider.ValidLoadBalancerBackendKey(w.backendAttachBinding)) {
 		return 0, identity.ErrAccountStale
 	}
 	actor := w.actor
