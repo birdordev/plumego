@@ -82,9 +82,6 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 			if !cloudmanager.ValidCommand(schedule) || !cloudmanager.ValidCommand([]string{"idle-controller"}) {
 				t.Fatal("idle commands unavailable")
 			}
-			if err := cloud.RunIdleCommand(t.Context(), db, schedule, "", nil); err != nil {
-				t.Fatal(err)
-			}
 			controllerDB, fault := workerDBWithLostCommitReply(t, db)
 			armClaim := sync.OnceFunc(func() { fault.armed.Store(true) })
 			fault.afterQuery = func(query string) {
@@ -127,7 +124,23 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 				}
 				return page.Items[0]
 			}
-			current("insufficient", "metrics_missing")
+			checkCollection := func(item inventory.IdleInstance, status string, future bool) {
+				t.Helper()
+				if item.Collection == nil || item.Collection.Status != status || (item.Collection.NextAt != nil) != future {
+					t.Fatalf("collection status should be %q: %+v", status, item.Collection)
+				}
+				if future && !item.Collection.NextAt.After(time.Now()) {
+					t.Fatalf("collection eligibility time is in the past: %v", item.Collection.NextAt)
+				}
+			}
+			checkCollection(current("insufficient", "metrics_missing"), "not_configured", false)
+			if err := cloud.RunIdleCommand(t.Context(), db, schedule, "", nil); err != nil {
+				t.Fatal(err)
+			}
+			checkCollection(current("insufficient", "metrics_missing"), "queued", false)
+			exec(`UPDATE cmp_inventory_schedules SET lease_until=clock_timestamp()+interval '2 minutes' WHERE account_id=$1 AND kind='instance-idle'`, row.alias)
+			checkCollection(current("insufficient", "metrics_missing"), "collecting", false)
+			exec(`UPDATE cmp_inventory_schedules SET lease_until=NULL WHERE account_id=$1 AND kind='instance-idle'`, row.alias)
 			get(strings.Replace(query, "tenants/tenant/", "tenants/external/", 1), 403)
 			if items := get(strings.Replace(query, "/ops/", "/other/", 1), 200).Items; len(items) != 0 {
 				t.Fatalf("other project can read the evidence: %+v", items)
@@ -143,6 +156,7 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 				t.Fatal("idle claim did not lose its commit reply")
 			}
 			candidate := current("candidate", "")
+			checkCollection(candidate, "scheduled", true)
 			if candidate.Evidence == nil || candidate.Evidence.Expected != row.samples ||
 				candidate.Evidence.CPU != row.samples || candidate.Evidence.Network != row.samples ||
 				candidate.Evidence.CPUPeak == nil || *candidate.Evidence.CPUPeak != 2 ||
@@ -152,7 +166,8 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 			}
 			var out bytes.Buffer
 			args := []string{"idle", "tenant", "ops", "--account", row.alias, "--state", "candidate"}
-			if err := commands.RunGovernanceClient(ctx, args, server.URL, token, nil, &out, nil); err != nil || !strings.Contains(out.String(), candidate.Evidence.EvidenceSHA256) {
+			if err := commands.RunGovernanceClient(ctx, args, server.URL, token, nil, &out, nil); err != nil ||
+				!strings.Contains(out.String(), candidate.Evidence.EvidenceSHA256) || !strings.Contains(out.String(), `"status":"scheduled"`) {
 				t.Fatalf("idle CLI failed: %s %v", out.String(), err)
 			}
 			verifyIdleReadBudget(t, db, controllerDB, profiles, transport, row.alias, f)
@@ -161,6 +176,7 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 			}
 			start(idleForeign, "failure", 55)
 			start(idleThrottled, "throttled", 75)
+			checkCollection(current("candidate", ""), "cooldown", true)
 			var cooled bool
 			if err := db.QueryRowContext(ctx, `SELECT cooldown_until>statement_timestamp()+interval '60 seconds'
 				FROM cmp_idle_read_cooldowns WHERE (provider,remote_identity)=($1,$2)`, row.vendor, f.remoteIdentity()).Scan(&cooled); err != nil || !cooled {
@@ -204,6 +220,10 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 					t.Fatalf("preparing evidence for ownership race: %v", err)
 				}
 				exec(`INSERT INTO cmp_cloud_account_grants(tenant_id,account_id,project_id) VALUES ('tenant','tx','other')`)
+				shared := get(strings.Replace(query, "/ops/", "/other/", 1), 200).Items
+				if len(shared) != 1 || shared[0].Evidence == nil || shared[0].Collection != nil {
+					t.Fatalf("the shared asset must keep its evidence without disclosing the plan: %+v", shared)
+				}
 				exec(`INSERT INTO cmp_asset_ownership(tenant_id,scope_id,external_id,project_id,revision)
 					SELECT 'tenant',scope_id,$1,'other',2 FROM cmp_inventory_scopes WHERE account_id='tx'`, row.id)
 				tx, err := db.BeginTx(ctx, nil)
@@ -218,7 +238,7 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 					t.Fatal(err)
 				}
 				other := get(strings.Replace(query, "/ops/", "/other/", 1), 200).Items
-				if len(other) != 1 || other[0].Reason != "binding_changed" || other[0].Evidence != nil || len(get(query, 200).Items) != 0 {
+				if len(other) != 1 || other[0].Reason != "binding_changed" || other[0].Evidence != nil || other[0].Collection != nil || len(get(query, 200).Items) != 0 {
 					t.Fatalf("previous owner evidence is visible after transfer: %+v", other)
 				}
 				exec(`UPDATE cmp_asset_ownership SET project_id='ops',revision=3 WHERE external_id=$1`, row.id)
@@ -258,6 +278,7 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 			if err := cloud.RunIdleCommand(t.Context(), db, off, "", nil); err != nil {
 				t.Fatal(err)
 			}
+			checkCollection(current("insufficient", "inventory_stale"), "disabled", false)
 		})
 	}
 }

@@ -225,6 +225,22 @@ func IdleInstancesHandler(store inventory.Store, logger plumelog.StructuredLogge
 }
 
 func IdleReportOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
+	stamp := openapi.Schema{Type: "string", Format: "date-time"}
+	number := openapi.Schema{Type: "number"}
+	item := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"account": openapi.String, "region": openapi.String, "provider": openapi.String, "id": openapi.String,
+		"name": openapi.String, "state": openapi.String, "reason": openapi.String,
+		"evidence": {Type: "object", Properties: map[string]openapi.Schema{
+			"from": stamp, "until": stamp, "period_seconds": openapi.Integer, "expected_samples": openapi.Integer,
+			"cpu_samples": openapi.Integer, "network_samples": openapi.Integer, "cpu_peak_percent": number,
+			"network_peak_bytes_per_second": number, "evidence_sha256": openapi.String,
+		}},
+		"collection": {Type: "object", Properties: map[string]openapi.Schema{"status": openapi.String, "next_at": stamp}},
+	}}
+	page := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"items": {Type: "array", Items: &item}, "next": openapi.String, "cpu_threshold_percent": openapi.Integer,
+		"network_threshold_bytes_per_second": openapi.Integer,
+	}}
 	return openapi.Op{OperationID: "listIdleInstances", Security: readAuth,
 		Params: []openapi.Param{
 			{Name: "state", In: "query", Schema: openapi.String, Description: "candidate, active, insufficient, or not_running"},
@@ -233,7 +249,8 @@ func IdleReportOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
 			{Name: "cursor", In: "query", Schema: openapi.String},
 			{Name: "limit", In: "query", Schema: openapi.Integer},
 		}, Responses: map[string]openapi.Response{
-			"200": {Description: "Seven-day instance utilization analysis within the project, sample coverage, metric peaks, decision thresholds, and the continuation cursor"},
+			"200": {Description: "Seven-day instance utilization analysis and optional collection status for a project that owns both the account and the asset",
+				Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{"data": page}}}}},
 			"400": {Description: "invalid filters or cursor"},
 			"401": {Description: "credentials missing, expired, or invalid"},
 			"403": {Description: "insufficient project permission"},

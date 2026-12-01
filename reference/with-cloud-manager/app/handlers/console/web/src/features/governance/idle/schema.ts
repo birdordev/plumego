@@ -15,6 +15,10 @@ const instance = z.object({
   state: z.enum(['candidate', 'active', 'insufficient', 'not_running']),
   reason: z.enum(['inventory_stale', 'instance_not_running', 'metrics_missing', 'binding_changed', 'metrics_stale', 'incomplete_metrics']).optional(),
   evidence: evidence.optional(),
+  collection: z.object({
+    status: z.enum(['not_configured', 'disabled', 'cooldown', 'collecting', 'scheduled', 'queued']),
+    next_at: z.iso.datetime({ offset: true }).optional(),
+  }).optional(),
 })
 
 export const idlePageSchema = pageSchema(instance).extend({

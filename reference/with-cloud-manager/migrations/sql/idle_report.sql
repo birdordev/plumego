@@ -1,5 +1,7 @@
 SELECT o.external_id,o.name,e.window_start,e.window_end,e.period_seconds,e.cpu_samples,
     e.network_samples,e.cpu_peak,e.network_peak,e.fingerprint,
+    a.remote_identity AS collection_remote_identity,
+    a.project_id=$2 AND (/* PROJECT_OWNER */)=$2 AND (/* OWNERSHIP_SOURCE */)<>'pending' AS collection_visible,
     CASE
         WHEN o.missing_generation IS NOT NULL OR a.mode NOT IN ('read_only','write_enabled')
              OR a.credential_revision<>s.credential_revision OR o.seen_generation<>s.generation

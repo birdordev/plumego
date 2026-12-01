@@ -2538,13 +2538,15 @@ cloud-manager idle-schedule TENANT ACCOUNT REGION INSTANCE off
 
 每次身份校验和指标请求发送前，控制器核对租约及当前凭据，并申请共享读取预算。可在 `cmp_inventory_read_budgets` 使用 `schedule_kind='instance-idle'` 为闲置采集单独设限。首个身份或指标请求受限，或者同一轮采集无法在等待期限内恢复额度时，控制器释放租约，按可用时刻重新安排，保留失败次数和上一份已核验的证据。
 
-`0241_idle_read_cooldowns` 将厂商限流退避按厂商和远端账号保存。退避期间同账号的闲置计划跨地域暂停领取，已持租约的副本也须在下一次出站前检查。其他账号和普通盘点继续独立运行。轮换凭据或失去租约的旧请求无法延长退避。升级前先执行 `cloud-manager migrate`。分离数据库角色时，普通盘点和闲置采集角色须能读取 `cmp_idle_read_cooldowns`，闲置采集角色还须能插入和更新。
+`0241_idle_read_cooldowns` 将厂商限流退避按厂商和远端账号保存。退避期间同账号的闲置计划跨地域暂停领取，已持租约的副本也须在下一次出站前检查。其他账号和普通盘点继续独立运行。轮换凭据或失去租约的旧请求无法延长退避。升级前先执行 `cloud-manager migrate`。分离数据库角色时，API、普通盘点和闲置采集角色须能读取 `cmp_idle_read_cooldowns`，闲置采集角色还须能插入和更新。
 
 分析窗口为结束于上一完整 UTC 小时边界的七天时段，预留至少一小时给厂商上报。腾讯云采用主机基础 CPU 与内外网双向小时最大值。阿里云通过 ECS 实例监控读取十分钟样本，将双向内外网流量换算为字节每秒。华为云使用 CES 的 ECS 小时最大值。窗口中任何已知 CPU 样本超过 5%，或任何已知网络样本超过 64 KiB/s，结果为「观察到活动」。只有 CPU 和网络样本全部存在且均未超过阈值，才列为「低活动候选」。未采样、过期盘点、归属或凭据变化以及数据有缺口时显示「证据不足」。本地确认未运行的实例单独显示。
 
 结果用于人工核查。腾讯云公网指标覆盖厂商提供的 IPv4 统计，阿里云的网络速率是十分钟区间平均值。查询同时返回厂商、窗口、采样间隔、样本覆盖、峰值和规范采样摘要。只保存每个实例最新采集窗口的摘要及其校验指纹。采集失败保留上一份证据，窗口结束超过 30 小时后停止用于判断。
 
 项目成员可使用「实例闲置分析」控制台、CLI，或调用 `GET /v1/tenants/{tenant}/projects/{project}/governance/idle-instances`。列表复用当前资产可见性，支持账号、地域、结果状态和游标筛选。结果不会触发云端停机或回收。
+
+同时拥有云账号和实例的项目还会看到 `collection`。它区分未配置、已停用、厂商退避、采集中、已安排和已到期待采集。已知的未来可领取时刻以 `next_at` 返回，实际领取还受预算和租约约束。采集状态和指标结论分别展示，退避期间仍可查看有效的历史指标。仅通过共享获得访问权的项目继续按原授权读取指标证据。
 
 腾讯云与阿里云均限制监控接口调用量，腾讯云超出免费额度时需要开通计费。各厂商的真实凭据、地域覆盖、指标口径和调用预算仍需针对目标环境验收。[腾讯云监控 API](https://cloud.tencent.com/document/api/248/31014) · [腾讯云 CVM 指标](https://cloud.tencent.com/document/product/248/6843//) · [阿里云实例监控](https://help.aliyun.com/en/ecs/developer-reference/api-ecs-2014-05-26-describeinstancemonitordata) · [华为云 CES API](https://support.huaweicloud.com/intl/zh-cn/api-ces/ces_03_0034.html) · [华为云 ECS 基础指标](https://support.huaweicloud.com/intl/zh-cn/usermanual-ecs/ecs_03_1002.html)
 

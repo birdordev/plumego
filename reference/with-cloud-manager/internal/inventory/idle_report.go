@@ -30,14 +30,20 @@ type IdleEvidenceView struct {
 }
 
 type IdleInstance struct {
-	Account  string            `json:"account"`
-	Region   string            `json:"region"`
-	Provider string            `json:"provider"`
-	ID       string            `json:"id"`
-	Name     string            `json:"name"`
-	State    string            `json:"state"`
-	Reason   string            `json:"reason,omitempty"`
-	Evidence *IdleEvidenceView `json:"evidence,omitempty"`
+	Account    string              `json:"account"`
+	Region     string              `json:"region"`
+	Provider   string              `json:"provider"`
+	ID         string              `json:"id"`
+	Name       string              `json:"name"`
+	State      string              `json:"state"`
+	Reason     string              `json:"reason,omitempty"`
+	Evidence   *IdleEvidenceView   `json:"evidence,omitempty"`
+	Collection *IdleCollectionView `json:"collection,omitempty"`
+}
+
+type IdleCollectionView struct {
+	Status string     `json:"status"`
+	NextAt *time.Time `json:"next_at,omitempty"`
 }
 
 type IdleInstances struct {
@@ -72,6 +78,7 @@ func (s Store) IdleInstances(ctx context.Context, token string, q IdleQuery) (Id
 
 var idleReportFacts = strings.NewReplacer(
 	"/* PROJECT_OWNER */", projectedOwner, "/* OWNERSHIP_VERSION */", projectedRevision,
+	"/* OWNERSHIP_SOURCE */", ownershipSource,
 ).Replace(migrations.IdleReport())
 
 const idleScopeFilter = `s.tenant_id=$1 AND s.kind='instance' AND a.provider IN ('tencent-cvm','alibaba-ecs','huawei-ecs')
@@ -85,7 +92,7 @@ const idleEvidenceJoin = directInventoryOwnershipJoins + `
 	LEFT JOIN cmp_instance_idle_evidence AS e ON (e.scope_id,e.external_id)=(o.scope_id,o.external_id)`
 
 const idleReportResult = `
-	SELECT account_id,region,provider,external_id,name,state,reason,
+	SELECT p.account_id,p.region,p.provider,p.external_id,p.name,p.state,p.reason,
 		CASE WHEN reason IN ('','incomplete_metrics') THEN window_start END,
 		CASE WHEN reason IN ('','incomplete_metrics') THEN window_end END,
 		CASE WHEN reason IN ('','incomplete_metrics') THEN period_seconds END,
@@ -93,8 +100,23 @@ const idleReportResult = `
 		CASE WHEN reason IN ('','incomplete_metrics') THEN network_samples END,
 		CASE WHEN reason IN ('','incomplete_metrics') THEN cpu_peak END,
 		CASE WHEN reason IN ('','incomplete_metrics') THEN network_peak END,
-		CASE WHEN reason IN ('','incomplete_metrics') THEN encode(fingerprint,'hex') END
-	FROM page ORDER BY account_id,region,external_id`
+		CASE WHEN reason IN ('','incomplete_metrics') THEN encode(fingerprint,'hex') END,
+		CASE WHEN p.collection_visible THEN CASE
+			WHEN plan.schedule_id IS NULL THEN 'not_configured'
+			WHEN NOT plan.enabled THEN 'disabled'
+			WHEN cooldown.cooldown_until>statement_timestamp() THEN 'cooldown'
+			WHEN plan.lease_until>statement_timestamp() THEN 'collecting'
+			WHEN plan.next_at>statement_timestamp() THEN 'scheduled'
+			ELSE 'queued' END
+		END,
+		CASE WHEN plan.enabled AND GREATEST(plan.next_at,cooldown.cooldown_until)>statement_timestamp()
+			THEN GREATEST(plan.next_at,cooldown.cooldown_until) END
+	FROM page AS p
+	LEFT JOIN cmp_inventory_schedules AS plan ON p.collection_visible
+		AND (plan.tenant_id,plan.account_id,plan.region,plan.kind,plan.target_id)=($1,p.account_id,p.region,'instance-idle',p.external_id)
+	LEFT JOIN cmp_idle_read_cooldowns AS cooldown ON plan.enabled
+		AND (cooldown.provider,cooldown.remote_identity)=(p.provider,p.collection_remote_identity)
+	ORDER BY p.account_id,p.region,p.external_id`
 
 var idleScopedReport = `WITH page AS (
 	SELECT s.account_id,s.region,a.provider,candidate.*
@@ -122,13 +144,13 @@ var idleScopedReport = `WITH page AS (
 // Insufficient evidence is usually sparse. Use a set join to find candidates instead of probing an index for every scope.
 var idleInsufficientReport = `WITH scopes AS MATERIALIZED (
 	SELECT s.scope_id,s.tenant_id,s.account_id,s.region,s.kind,s.credential_revision,s.generation,
-		a.provider,a.mode,a.project_id,a.credential_revision AS account_revision
+		a.provider,a.mode,a.project_id,a.remote_identity,a.credential_revision AS account_revision
 	FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 	WHERE ` + idleScopeFilter + `
 ), page AS (
 	SELECT s.account_id,s.region,s.provider,facts.*,'insufficient' AS state
 	FROM scopes AS s
-	CROSS JOIN LATERAL (SELECT s.mode,s.project_id,s.account_revision AS credential_revision) AS a
+	CROSS JOIN LATERAL (SELECT s.mode,s.project_id,s.remote_identity,s.account_revision AS credential_revision) AS a
 	JOIN cmp_inventory_objects AS o USING (scope_id)` + idleEvidenceJoin + `
 	CROSS JOIN LATERAL (` + idleReportFacts + `) AS facts
 	WHERE ` + idleInstanceFilter + `
@@ -154,8 +176,10 @@ func listIdleInstances(ctx context.Context, tx *sql.Tx, q IdleQuery, p position,
 		var period, cpu, network *int
 		var cpuPeak, netPeak *float64
 		var fingerprint *string
+		var collectionStatus *string
+		var collectionNext *time.Time
 		if err := rows.Scan(&row.Account, &row.Region, &row.Provider, &row.ID, &row.Name, &row.State, &row.Reason,
-			&start, &end, &period, &cpu, &network, &cpuPeak, &netPeak, &fingerprint); err != nil {
+			&start, &end, &period, &cpu, &network, &cpuPeak, &netPeak, &fingerprint, &collectionStatus, &collectionNext); err != nil {
 			return err
 		}
 		if len(result.Items) == q.Limit {
@@ -171,6 +195,9 @@ func listIdleInstances(ctx context.Context, tx *sql.Tx, q IdleQuery, p position,
 			row.Evidence = &IdleEvidenceView{From: *start, Until: *end, PeriodSeconds: *period,
 				Expected: int(provider.IdleWindow/time.Second) / *period, CPU: *cpu, Network: *network,
 				CPUPeak: cpuPeak, NetworkPeak: netPeak, EvidenceSHA256: *fingerprint}
+		}
+		if collectionStatus != nil {
+			row.Collection = &IdleCollectionView{Status: *collectionStatus, NextAt: collectionNext}
 		}
 		result.Items = append(result.Items, row)
 	}
