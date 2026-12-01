@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"net/http"
 	"time"
 
@@ -225,7 +224,7 @@ func observedAdmissionResponse(report operationAdmissionReport, i int, sample op
 		sample.RTTMS <= 0 || sample.RTTMS > durationMS(time.Hour) {
 		return time.Time{}, false
 	}
-	observedAt := sample.SentAt.Add(time.Duration(math.Round(sample.RTTMS * float64(time.Millisecond))))
+	observedAt := sample.observedAt()
 	if observedAt.After(report.FinishedAt) {
 		return time.Time{}, false
 	}

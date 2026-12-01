@@ -178,6 +178,54 @@ func TestOperationAdmissionKeepsLateReceiptForReconciliation(t *testing.T) {
 	}
 }
 
+func TestOperationAdmissionFinishCoversRecordedResponses(t *testing.T) {
+	from := time.Date(2026, time.November, 29, 4, 10, 0, 0, time.UTC)
+	cutoff := from.Add(time.Second)
+	firstSend, lastSend := from.Add(time.Millisecond), cutoff.Add(-time.Millisecond)
+	lateRTT := 2*time.Millisecond + 173*time.Nanosecond
+	report := operationAdmissionReport{Version: 1, APIBase: "https://cloud.example.test", Tenant: "tenant", Project: "project",
+		ManifestSHA256: strings.Repeat("a", 64), From: from, Until: cutoff,
+		Samples: []operationAdmissionSample{
+			{Index: 1, Case: "power", State: "accepted", SentAt: &firstSend, RTTMS: 1, HTTPStatus: http.StatusAccepted,
+				OperationIDs: []string{"early"}, rtt: time.Millisecond},
+			{Index: 2, Case: "power", State: "accepted", SentAt: &lastSend, RTTMS: durationMS(lateRTT), HTTPStatus: http.StatusAccepted,
+				OperationIDs: []string{"late"}, rtt: lateRTT},
+			{Index: 3, Case: "power", State: "dropped"},
+		}}
+	report.summarize([]operationAdmissionCase{{Name: "power", MaxP95MS: 3000}})
+	if report.ThresholdMet || report.Cases[0].LateReceipts != 1 {
+		t.Fatalf("unexpected workload qualification: %+v", report.Cases)
+	}
+	latest := lastSend.Add(lateRTT)
+	report.FinishedAt = latest.Add(-time.Nanosecond)
+	audit := admissionArchiveAudit{CutoffAt: cutoff}
+	if _, _, err := audit.collect(report); !errors.Is(err, errInvalidAdmissionAudit) {
+		t.Fatalf("reader accepted a response outside the reported range: %v", err)
+	}
+	report.finish(report.FinishedAt)
+	if !report.FinishedAt.Equal(latest) {
+		t.Fatalf("report ended at %v, want latest response %v", report.FinishedAt, latest)
+	}
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, _, err := readClientAdmissionReport(bytes.NewReader(raw), cutoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	audit = admissionArchiveAudit{CutoffAt: cutoff}
+	if _, ids, err := audit.collect(decoded); err != nil || len(ids) != 1 || ids[0] != "early" ||
+		audit.Counts.ConfirmedBefore != 1 || audit.Counts.ConfirmedAfter != 1 || audit.Counts.NotAttempted != 1 {
+		t.Fatalf("replay changed the cutoff classification: ids=%v counts=%+v error=%v", ids, audit.Counts, err)
+	}
+	wallEnd := latest.Add(time.Second)
+	report.finish(wallEnd)
+	if !report.FinishedAt.Equal(wallEnd) {
+		t.Fatalf("normal report end changed: %v", report.FinishedAt)
+	}
+}
+
 func TestOperationAdmissionRejectsInvalidPlanBeforeTraffic(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

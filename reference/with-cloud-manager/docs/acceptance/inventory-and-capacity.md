@@ -241,6 +241,8 @@ cloud-manager operations measure-admission lab compute < admission-workload.json
 
 有效受理响应会记录与 `operation_ids` 顺序相同的 `receipt_sha256` 数组，批次逐一记录每个成员。摘要以 `cloud-manager/operation-admission-receipt/v1` 的 ASCII 字节和一个零字节为前缀，随后依次编码 HTTP 回执中的操作 ID、账号、地域、动作、资源类型、资产 ID、云盘 ID 和转为 UTC 的 `created_at`（RFC 3339，省略小数秒末尾的零）。每个字段以无符号 LEB128 表示 UTF-8 字节长度，再跟字段字节。空字段的长度为零。结果为小写 SHA-256 十六进制字符串。
 
+HTTP 往返时延使用单调时钟。发布验收和恢复审计按 `sent_at` 加上往返时延重建每条响应的观测时刻。报告的 `finished_at` 取客户端结束时的 UTC 时间与最晚观测时刻中的较晚者，确保校时回拨时仍保留完整的响应时间线。负载窗口和恢复审计截止点继续使用各自批准的 UTC 时间。
+
 ## 项目资产查询基准
 
 将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试数据库。构建控制台资源后，在云管模块运行基准。

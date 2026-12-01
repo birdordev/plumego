@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"time"
@@ -101,7 +102,7 @@ func runOperationAdmission(ctx context.Context, base *url.URL, tenant, project, 
 	}
 	report.Interrupted = runErr != nil
 	report.summarize(manifest.Cases)
-	report.FinishedAt = time.Now().UTC()
+	report.finish(time.Now())
 	if err := json.NewEncoder(output).Encode(report); err != nil || runErr != nil {
 		return errors.Join(err, runErr)
 	}
@@ -229,6 +230,22 @@ func readAdmissionReceipt(data []byte, request operationAdmissionRequest, from, 
 
 func durationMS(duration time.Duration) float64 { return float64(duration) / float64(time.Millisecond) }
 
+func (s operationAdmissionSample) observedAt() time.Time {
+	return s.SentAt.Add(time.Duration(math.Round(s.RTTMS * float64(time.Millisecond))))
+}
+
+func (r *operationAdmissionReport) finish(now time.Time) {
+	r.FinishedAt = now.UTC()
+	for _, sample := range r.Samples {
+		if sample.SentAt == nil {
+			continue
+		}
+		if observed := sample.observedAt(); observed.After(r.FinishedAt) {
+			r.FinishedAt = observed
+		}
+	}
+}
+
 func (r *operationAdmissionReport) summarize(cases []operationAdmissionCase) {
 	r.ThresholdMet = !r.Interrupted
 	r.UnverifiedAPIResponses = 0
@@ -264,7 +281,7 @@ func (r *operationAdmissionReport) summarize(cases []operationAdmissionCase) {
 			if sample.State == "accepted" {
 				latencies = append(latencies, sample.rtt)
 				outcome.Operations += len(sample.OperationIDs)
-				if !sample.SentAt.Add(sample.rtt).Before(r.Until) {
+				if !sample.observedAt().Before(r.Until) {
 					outcome.LateReceipts++
 				}
 			}
