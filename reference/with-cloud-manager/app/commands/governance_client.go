@@ -19,6 +19,7 @@ import (
 )
 
 const governanceUsage = `usage: cloud-manager governance COMMAND TENANT PROJECT
+       cloud-manager governance verify-project-isolation < isolation.json
   policy-get [REVISION]
   policy-create < policy.json
   policy-update REVISION < policy.json

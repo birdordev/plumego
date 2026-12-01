@@ -183,6 +183,7 @@
 
 ## 验收手册
 
+- [目标环境双租户隔离验收](docs/acceptance/project-isolation.md)
 - [本地恢复、高可用与回退演练](docs/acceptance/local-recovery.md)
 - [KVM 隔离、重新接入与迁移验收](docs/acceptance/virtualization.md)
 - [目标环境发布证据和操作时延](docs/acceptance/release.md)

@@ -1,5 +1,6 @@
 # Initial-release procurement and acceptance scope; go-live is authorized by actual vendor evidence.
 platform:
+  target-project-isolation-verification: paired-read-only-tenant-witnesses-and-bidirectional-http-checks-with-sse-history-binding
   tenant-organizations: tenant-scoped-hierarchy-and-project-placement-with-revision-and-transactional-audit
   priority-cloud-database-backups: credential-fenced-instance-snapshot-with-scope-and-pagination-evidence
   priority-cloud-database-restore-windows: provider-reported-utc-windows-with-credential-fenced-project-read
