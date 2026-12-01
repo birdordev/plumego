@@ -762,6 +762,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 发布核验使用时间线的 `disrupted_at` 重新计算覆盖。故障前客户端确认的操作集合须与已批准终态集合一致。门禁逐笔核对独立受理归档与终态回执的账号、地域、动作和资源类型，并将归档的 `accepted_at` 与恢复库对账的受理时间比较。两条代表操作还以在线账本核对受理时间。同一业务效果有多次投递时，这些字段和终态必须一致。迟到、未确认、缺失、不确定或其他不一致均使发布失败。报告的 `recovery[].admission_coverage` 记录重新计算的计数，并为受理时间或作用域差异列出请求序号和操作 ID。旧策略省略该字段时继续执行已批准的恢复时间线和终态回执核验。
 
+独立受理归档中的每条回执须属于批准的租户和项目。发布核验将 `expected_operations` 中已声明的 `asset_id` 与终态回执逐笔比较。声明 `resource_kind` 时，同时比较资源类型和 `volume_id`。启用 `admission_coverage.require_resource_binding: true` 可要求所有受理请求显式声明这些目标。挂盘和卸盘须填写 `volume_id`。任务创建后才能确定资产 ID 时，可沿用原策略。目标差异返回 `recovery_admission_target_mismatch`，并给出请求序号和操作 ID。同一操作的多份终态投递也必须具有相同的资产和云盘，否则返回 `recovery_receipts_unverified`。
+
 策略设置 `require_standby_verification` 时，归档必须提供每笔回执的 `standby_verified_at`，且该时间不得晚于 `disrupted_at`。发布报告分别标记 `archive_standby_unverified` 和 `archive_standby_after_cutoff`。时间等于截止点可计入覆盖。故障后补齐备库核验仍保留原截止点的失败结果。签名前使用目标环境的归档导出，并核对接收者、备库和客户端的 UTC 时钟及部署记录。
 
 策略设置 `require_api_standby_receipt` 时，故障前的每个受理响应均须有独立客户端采集的 `api_standby_receipt`，其 `api_revision` 须与批准的构建版本一致。批次成员共用同一个响应的证明。报告分别记录 `api_standby_receipts_by_cutoff` 和 `api_standby_receipts_unverified`，并定位缺失证明或构建版本不符的操作。在目标环境通过受信任的 HTTPS 入口采集。若由网关终止 TLS，须在验收中确认网关保留云管 API 的原始响应头。

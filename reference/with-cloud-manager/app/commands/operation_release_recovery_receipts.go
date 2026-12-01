@@ -12,8 +12,8 @@ import (
 )
 
 type verifiedRecoveryEffect struct {
-	status, account, region, action, resourceKind string
-	acceptedAt                                    time.Time
+	status, account, region, action, resourceKind, assetID, volumeID string
+	acceptedAt                                                       time.Time
 }
 
 func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchive, timeline releaseRecoveryTimeline, expectedSHA256 string,
@@ -126,7 +126,7 @@ func verifiedRecoveryReceiptItems(manifest delivery.ReceiptManifest, report deli
 			return nil
 		}
 		effect := verifiedRecoveryEffect{status: status, account: receipt.Account, region: receipt.Region,
-			action: receipt.Action, resourceKind: kind, acceptedAt: acceptedAt.UTC()}
+			action: receipt.Action, resourceKind: kind, assetID: receipt.Asset, volumeID: receipt.Volume, acceptedAt: acceptedAt.UTC()}
 		if previous, exists := verified[item.OperationID]; exists && previous != effect {
 			return nil
 		}

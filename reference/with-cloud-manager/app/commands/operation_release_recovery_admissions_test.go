@@ -12,6 +12,7 @@ import (
 
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
 )
 
 func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
@@ -21,6 +22,9 @@ func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
 		finding     string
 	}{
 		{name: "binds-approved-workload-and-persisted-receipts"},
+		{name: "resource binding requires declared kinds", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.resources = true
+		}},
 		{name: "requires-both-api-and-archive-standby-proof", edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.requireStandbyVerification()
 			f.requireAPIStandbyReceipt()
@@ -82,6 +86,12 @@ func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
 		{name: "wrong-source", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.export.Source = "other-environment"
 		}},
+		{name: "wrong-archive-tenant", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.export.Receipts[1].Tenant = "other-tenant"
+		}},
+		{name: "wrong-archive-project", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.export.Receipts[1].Project = "other-project"
+		}},
 		{name: "wrong-origin", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.client.APIBase = "https://other.example.test"
 		}},
@@ -129,6 +139,7 @@ func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
 	for _, tc := range []struct {
 		name, issue string
 		edit        func(*releaseRecoveryAdmissionFixture)
+		volume      bool
 	}{
 		{name: "matches archived admission"},
 		{name: "reconciliation acceptance differs", issue: "recovery_admission_timestamp_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
@@ -151,6 +162,22 @@ func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
 		{name: "terminal resource kind differs", issue: "recovery_admission_scope_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.manifest.Receipts[2].Type = "volume.operation.succeeded"
 		}},
+		{name: "terminal asset differs", issue: "recovery_admission_target_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.manifest.Receipts[2].Asset = "other-instance"
+		}},
+		{name: "matches the approved volume", volume: true, edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.resources = true
+			for i := range f.workload.Requests {
+				f.workload.Requests[i].Expected[0].ResourceKind = provider.Instance
+			}
+		}},
+		{name: "terminal volume differs", volume: true, issue: "recovery_admission_target_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.manifest.Receipts[2].Volume = "other-disk"
+		}},
+		{name: "redelivery disagrees on volume", volume: true, issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.addSupplementalRedelivery()
+			f.manifest.Receipts[3].Volume = "other-disk"
+		}},
 		{name: "consistent redelivery", edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.addSupplementalRedelivery()
 		}},
@@ -163,6 +190,9 @@ func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newReleaseRecoveryAdmissionFixture(t)
 			f.addSupplementalAdmission()
+			if tc.volume {
+				f.bindSupplementalVolume(t)
+			}
 			if tc.edit != nil {
 				tc.edit(&f)
 			}
@@ -179,7 +209,7 @@ func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
 			if !passed && !slices.Contains(recovery.Issues, tc.issue) {
 				t.Fatalf("expected %s: %+v", tc.issue, recovery)
 			}
-			if tc.issue == "recovery_admission_timestamp_mismatch" || tc.issue == "recovery_admission_scope_mismatch" {
+			if tc.issue == "recovery_admission_timestamp_mismatch" || tc.issue == "recovery_admission_scope_mismatch" || tc.issue == "recovery_admission_target_mismatch" {
 				coverage := recovery.AdmissionCoverage
 				if coverage == nil || coverage.Passed || len(coverage.Findings) != 1 || coverage.Findings[0].Index != 3 ||
 					coverage.Findings[0].OperationID != f.export.Receipts[2].OperationID || coverage.Findings[0].State != tc.issue {
@@ -188,6 +218,21 @@ func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (f *releaseRecoveryAdmissionFixture) bindSupplementalVolume(t *testing.T) {
+	t.Helper()
+	request := &f.workload.Requests[2]
+	target := request.Expected[0]
+	target.Action, target.ResourceKind, target.VolumeID = "attach-volume", provider.Instance, "disk-approved"
+	body, err := json.Marshal(operations.Input{Account: target.Account, Region: target.Region, AssetID: target.AssetID,
+		Action: target.Action, VolumeID: target.VolumeID, VolumeRevision: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Body, request.Expected = body, []operationAdmissionScope{target}
+	f.export.Receipts[2].Action = target.Action
+	f.manifest.Receipts[2].Action, f.manifest.Receipts[2].Volume = target.Action, target.VolumeID
 }
 
 func TestOperationReleaseRecoveryRejectsUnapprovedAdmissionArchive(t *testing.T) {
@@ -229,6 +274,7 @@ type releaseRecoveryAdmissionFixture struct {
 	export     delivery.AdmissionExport
 	standby    bool
 	apiStandby bool
+	resources  bool
 }
 
 func newReleaseRecoveryAdmissionFixture(t *testing.T) releaseRecoveryAdmissionFixture {
@@ -334,7 +380,7 @@ func (f *releaseRecoveryAdmissionFixture) write(t *testing.T) {
 	f.client.ManifestSHA256 = workload.SHA256
 	f.gate.policy.Recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionPolicy{
 		Source: "approved-archive", WorkloadSHA256: workload.SHA256, RequireStandbyVerification: f.standby,
-		RequireAPIStandbyReceipt: f.apiStandby,
+		RequireAPIStandbyReceipt: f.apiStandby, RequireResourceBinding: f.resources,
 	}
 	f.gate.recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionArchive{
 		Workload: workload, ClientReport: write("recovery-client.json", f.client), ArchiveExport: write("recovery-admissions.json", f.export),

@@ -9,6 +9,7 @@ import (
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
 )
 
 type releaseRecoveryAdmissionPolicy struct {
@@ -16,6 +17,7 @@ type releaseRecoveryAdmissionPolicy struct {
 	WorkloadSHA256             string `json:"workload_sha256"`
 	RequireStandbyVerification bool   `json:"require_standby_verification,omitempty"`
 	RequireAPIStandbyReceipt   bool   `json:"require_api_standby_receipt,omitempty"`
+	RequireResourceBinding     bool   `json:"require_resource_binding,omitempty"`
 }
 
 func (p releaseRecoveryAdmissionPolicy) valid() bool {
@@ -49,7 +51,8 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 		return nil, invalid
 	}
 	manifest, manifestDigest, err := readOperationAdmissionManifest(bytes.NewReader(workload), base, timeline.Tenant, timeline.Project)
-	if err != nil || manifestDigest != approved.WorkloadSHA256 || !validRecoveryAdmissionPlan(manifest, report) {
+	if err != nil || manifestDigest != approved.WorkloadSHA256 || !validRecoveryAdmissionPlan(manifest, report) ||
+		(approved.RequireResourceBinding && !manifest.hasExplicitTargets(true)) {
 		return nil, invalid
 	}
 	if _, _, err := planOperationAdmission(manifest, base, report.From, report.Until); err != nil {
@@ -85,6 +88,8 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 		}
 		receipt := receipts[item.id]
 		scope := manifest.Requests[item.index-1].Expected[item.position]
+		terminalScope := operationAdmissionScope{Account: effect.account, Region: effect.region, Action: effect.action,
+			AssetID: effect.assetID, ResourceKind: provider.Kind(effect.resourceKind), VolumeID: effect.volumeID}
 		var issue string
 		switch {
 		case receipt.Account != scope.Account || receipt.Region != scope.Region || receipt.Action != scope.Action ||
@@ -92,6 +97,8 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 			issue = "recovery_admission_scope_mismatch"
 		case !receipt.AcceptedAt.Equal(effect.acceptedAt):
 			issue = "recovery_admission_timestamp_mismatch"
+		case !scope.matches(terminalScope):
+			issue = "recovery_admission_target_mismatch"
 		}
 		if issue != "" {
 			result.Passed = false
@@ -135,7 +142,7 @@ func readRecoveryArchiveExport(data []byte, source string, report operationAdmis
 	receipts := make(map[string]delivery.ArchivedAdmission, len(document.Receipts))
 	deliveries := make(map[string]bool, len(document.Receipts))
 	for _, receipt := range document.Receipts {
-		if !receipt.Valid() || !validReleaseHex(receipt.BodySHA256, sha256.Size) ||
+		if !receipt.Valid() || receipt.Tenant != report.Tenant || receipt.Project != report.Project || !validReleaseHex(receipt.BodySHA256, sha256.Size) ||
 			receipt.AcceptedAt.Before(document.From) || receipt.AcceptedAt.After(document.Through) || receipt.ReceivedAt.IsZero() ||
 			(receipt.ConfirmedAt != nil && receipt.ConfirmedAt.Before(receipt.ReceivedAt)) ||
 			(receipt.StandbyVerifiedAt != nil && (receipt.ConfirmedAt == nil || receipt.StandbyVerifiedAt.Before(*receipt.ConfirmedAt))) ||
