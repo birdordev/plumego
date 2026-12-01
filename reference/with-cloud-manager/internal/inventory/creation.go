@@ -18,6 +18,7 @@ func CreationDependencies(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 		networkKind = provider.Network
 	}
 	regionalGroup := providerName == provider.TencentCVM || providerName == provider.HuaweiECS
+	managedNetwork := SupportsAssetManagement(providerName)
 	for i, dependency := range []struct {
 		kind provider.Kind
 		id   string
@@ -64,15 +65,19 @@ func CreationDependencies(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 			}
 		}
 		var project, source string
-		err = tx.QueryRowContext(ctx, `SELECT `+projectedOwner+`,`+projectedRevision+`,`+ownershipSource+`
+		var management ManagementMode
+		checkManagement := managedNetwork && (dependency.kind == provider.Subnet || dependency.kind == provider.SecurityGroup)
+		// 先锁定资产行，再用新语句快照读取归属及管理模式。
+		err = tx.QueryRowContext(ctx, `SELECT `+projectedOwner+`,`+projectedRevision+`,`+ownershipSource+`,COALESCE(m.mode,'account')
 			FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 			LEFT JOIN cmp_asset_ownership AS own ON (own.scope_id,own.external_id)=(s.scope_id,$2)
 			LEFT JOIN cmp_asset_tag_assignments AS rule ON (rule.scope_id,rule.external_id)=(s.scope_id,$2)
-			WHERE s.scope_id=$1`, scopeID, dependency.id).Scan(&project, &revisions[i], &source)
+			LEFT JOIN cmp_asset_management_modes AS m ON $3 AND (m.scope_id,m.external_id)=(s.scope_id,$2)
+			WHERE s.scope_id=$1`, scopeID, dependency.id, checkManagement).Scan(&project, &revisions[i], &source, &management.Mode)
 		if err != nil {
 			return revisions, err
 		}
-		if project != actor.Project || source == "pending" {
+		if project != actor.Project || source == "pending" || !management.AllowsWrite() {
 			return revisions, identity.ErrForbidden
 		}
 		if networkKind == provider.Subnet && dependency.kind != provider.Image &&

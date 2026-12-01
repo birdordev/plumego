@@ -2741,7 +2741,7 @@ go run ./cmd/cloud-manager audit export tenant-id project-id --from 2026-01-01T0
 
 ### 项目服务目录
 
-项目管理员可以发布 AWS EC2 或 OpenStack 的实例模板。成员可在控制台「服务目录」查看启用中的模板，具备执行权限的操作者只需提交模板版本和实例名称。管理员可同时查看停用模板、查询历史版本和发布新版本。
+项目管理员可以发布腾讯云 CVM、阿里云 ECS、华为云 ECS、AWS EC2 或 OpenStack 的实例模板。成员可在控制台「服务目录」查看启用中的模板，具备执行权限的操作者只需提交模板版本和实例名称。管理员可同时查看停用模板、查询历史版本和发布新版本。
 
 以下路径以 `/v1/tenants/{tenant}/projects/{project}/service-catalog` 为前缀。
 
@@ -3415,6 +3415,8 @@ AWS、OpenStack、腾讯云、阿里云和华为云的独立审批人均可向 `
 腾讯云、阿里云和华为云的 VPC、子网、安全组、弹性公网 IP、负载均衡和公网 DNS 托管区可在「资源清单 → 网络资源管理模式」切换为 `observe`（仅观察）、`platform`（平台管理）或 `external`（外部系统管理）。未配置的资源继续沿用账号策略。启用前先更新所有 API 和操作 Worker，存储复用 `0245_asset_management_modes`。
 
 策略在受理、审批及派发前复核。VPC 策略约束直接子网和安全组的创建与删除，安全组策略同时约束规则创建与撤销。弹性公网 IP 策略约束绑定、解绑和释放。负载均衡的策略覆盖实例、监听器和目标组改名，以及后端成员挂载、摘除和权重调整。公网 DNS 按托管区应用策略，覆盖记录新增、更新、启停和删除。涉及目标资源或父资源的相关写入尚未结清时，切换模式返回 409。盘点和已派发操作的结果回读可继续。
+
+三云直接创建实例以及通过项目服务目录发起的创建均受目标子网和安全组策略约束。发布模板、新申请受理和批准时，任一依赖处于仅观察或外部管理即返回 `403`。Worker 派发前复核同一条件。尚未结清的创建会使这两项依赖的模式切换返回 `409`。只读回执查询和已派发创建的结果观测继续可用。
 
 使用 `GET /v1/tenants/{tenant}/projects/{project}/assets/network-resources/{kind}/{asset}/management?account=ACCOUNT&region=REGION` 读取。通过同路径 PUT 设置，携带当前 ETag 和 `ownership_revision`。首次配置使用 `If-Match: "0"`。允许的 `kind` 为 `network`、`subnet`、`security-group`、`elastic-ip`、`load-balancer` 和 `dns-zone`。公网 DNS 托管区使用 `region=global`。
 

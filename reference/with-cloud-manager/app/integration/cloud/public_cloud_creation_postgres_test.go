@@ -272,6 +272,10 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 				t.Fatalf("lost create response did not enter observation: %+v", observing)
 			}
 			waitPendingCloudObservation(t, db, launch.ID)
+			// 模拟旧部署在云端已受理后收紧网络模式，确认只读对账仍能完成。
+			exec(`INSERT INTO cmp_asset_management_modes(scope_id,external_id,mode)
+				SELECT scope_id,$3,'external' FROM cmp_inventory_scopes
+				WHERE (tenant_id,account_id,region,kind)=('tenant',$1,$2,'subnet')`, tc.name, tc.region, tc.subnet)
 			key := inventory.Key{Tenant: scope.Tenant, Account: tc.name, Region: tc.region, Kind: provider.Instance}
 			before := provider.Object{ID: tc.instance, Name: "provisional instance", Status: tc.building}
 			before.Link(provider.Subnet, tc.subnet, "in_subnet")
@@ -283,6 +287,9 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 				return before
 			})
 			assertCreationConfirmationRecovered(t, db, launch.ID, fault)
+			dbtest.LegacyManagementMutation(t, db, "cmp_asset_management_modes", `DELETE FROM cmp_asset_management_modes AS m
+				USING cmp_inventory_scopes AS s WHERE m.scope_id=s.scope_id AND (s.tenant_id,s.account_id,s.region,s.kind,m.external_id)=
+				('tenant',$1,$2,'subnet',$3)`, tc.name, tc.region, tc.subnet)
 			var published int
 			var instanceLinked bool
 			var name, status, size string

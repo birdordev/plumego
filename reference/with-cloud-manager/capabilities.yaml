@@ -79,6 +79,7 @@ platform:
   priority-cloud-console-management: lifecycle-mode-authorization-and-revoked-relay-drain-before-restriction
   priority-cloud-volume-management: explicit-asset-mode-with-fences-for-attachment-resize-release-rollback-retirement-and-preserving-deletion
   priority-cloud-network-management: explicit-asset-and-parent-mode-for-network-topology-security-rules-and-elastic-ip-writes
+  priority-cloud-launch-network-management: subnet-and-security-group-mode-checks-for-direct-and-catalog-instance-launches-with-in-flight-mode-lock
   priority-cloud-routing-management: parent-asset-mode-for-load-balancer-configuration-and-global-dns-record-writes
   priority-cloud-managed-service-management: asset-mode-for-database-cache-object-bucket-and-kubernetes-with-shared-asset-api
   priority-cloud-recovery-asset-management: snapshot-and-image-modes-with-source-volume-and-instance-management-fences
