@@ -195,11 +195,7 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 	}
 	if c.AdmissionCoverage != nil && expected != nil {
 		var issue string
-		acceptedAt := map[string]time.Time{
-			timeline.ConfirmedOperation: confirmed.operation.CreatedAt,
-			timeline.RecoveredOperation: recovered.operation.CreatedAt,
-		}
-		result.AdmissionCoverage, issue = verifyRecoveryAdmission(archive, policy, timeline, *c.AdmissionCoverage, *file.AdmissionCoverage, expected, acceptedAt)
+		result.AdmissionCoverage, issue = verifyRecoveryAdmission(archive, policy, timeline, *c.AdmissionCoverage, *file.AdmissionCoverage, expected)
 		if issue != "" {
 			result.Issues = append(result.Issues, issue)
 		}

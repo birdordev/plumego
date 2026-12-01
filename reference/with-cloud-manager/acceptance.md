@@ -750,7 +750,7 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 在要求独立受理归档覆盖的恢复用例中启用 `admission_coverage`，预先批准归档来源及受理负载摘要。策略摘要按负载文件去除首尾空白后的原始字节计算，签名证据引用的各文件摘要使用完整原始字节。归档三个原始文件。负载来自获批的 `measure-admission` 输入，客户端报告由独立客户端保存，归档导出由对应来源的 `admission-archive export` 产生，覆盖客户端负载窗口截至故障点的部分。
 
-发布核验使用时间线的 `disrupted_at` 重新计算覆盖。故障前客户端确认的操作集合须与已批准终态集合一致。归档要核对每笔操作的项目、账号、地域和动作，两条代表操作的 `accepted_at` 还须匹配恢复库在线读取结果。迟到、未确认、缺失、不确定或其他不一致均使发布失败。报告的 `recovery[].admission_coverage` 记录重新计算的计数和差异。旧策略省略该字段时继续执行已批准的恢复时间线和终态回执核验。
+发布核验使用时间线的 `disrupted_at` 重新计算覆盖。故障前客户端确认的操作集合须与已批准终态集合一致。门禁逐笔核对独立受理归档与终态回执的账号、地域、动作和资源类型，并将归档的 `accepted_at` 与恢复库对账的受理时间比较。两条代表操作还以在线账本核对受理时间。同一业务效果有多次投递时，这些字段和终态必须一致。迟到、未确认、缺失、不确定或其他不一致均使发布失败。报告的 `recovery[].admission_coverage` 记录重新计算的计数，并为受理时间或作用域差异列出请求序号和操作 ID。旧策略省略该字段时继续执行已批准的恢复时间线和终态回执核验。
 
 策略设置 `require_standby_verification` 时，归档必须提供每笔回执的 `standby_verified_at`，且该时间不得晚于 `disrupted_at`。发布报告分别标记 `archive_standby_unverified` 和 `archive_standby_after_cutoff`。时间等于截止点可计入覆盖。故障后补齐备库核验仍保留原截止点的失败结果。签名前使用目标环境的归档导出，并核对接收者、备库和客户端的 UTC 时钟及部署记录。
 

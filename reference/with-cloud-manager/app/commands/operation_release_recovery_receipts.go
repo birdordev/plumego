@@ -5,14 +5,20 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/delivery"
 )
 
+type verifiedRecoveryEffect struct {
+	status, account, region, action, resourceKind string
+	acceptedAt                                    time.Time
+}
+
 func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchive, timeline releaseRecoveryTimeline, expectedSHA256 string,
 	representatives map[string]releaseVerifiedOperation,
-) map[string]string {
+) map[string]verifiedRecoveryEffect {
 	manifestData, manifestOK := archive.readVerified(files.ReceiptManifest)
 	reportData, reportOK := archive.readVerified(files.ReceiptReport)
 	var manifest delivery.ReceiptManifest
@@ -39,7 +45,7 @@ func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchi
 		check := report.ExpectedEffects[i]
 		if !releaseIdentifier(effect.OperationID) || expected[effect.OperationID] != "" ||
 			(effect.Status != "succeeded" && effect.Status != "failed") || check.ExpectedTerminalEffect != effect ||
-			check.State != "verified" || check.SourceStatus != effect.Status || verified[effect.OperationID] != effect.Status {
+			check.State != "verified" || check.SourceStatus != effect.Status || verified[effect.OperationID].status != effect.Status {
 			return nil
 		}
 		expected[effect.OperationID] = effect.Status
@@ -48,7 +54,12 @@ func verifiedRecoveryReceipts(archive releaseArchive, files releaseRecoveryArchi
 		recoveryExpectedEffectsSHA256(expected) != expectedSHA256 {
 		return nil
 	}
-	return expected
+	for operationID := range verified {
+		if _, approved := expected[operationID]; !approved {
+			delete(verified, operationID)
+		}
+	}
+	return verified
 }
 
 func recoveryExpectedEffectsSHA256(expected map[string]string) string {
@@ -74,10 +85,10 @@ func validRecoveryReceiptWindow(manifest delivery.ReceiptManifest, report delive
 
 func verifiedRecoveryReceiptItems(manifest delivery.ReceiptManifest, report delivery.Reconciliation, confirmed string,
 	representatives map[string]releaseVerifiedOperation,
-) map[string]string {
+) map[string]verifiedRecoveryEffect {
 	seen := make(map[string]bool, len(manifest.Receipts))
 	counts := make(map[string]int)
-	verified := make(map[string]string, len(manifest.Receipts))
+	verified := make(map[string]verifiedRecoveryEffect, len(manifest.Receipts))
 	for i, receipt := range manifest.Receipts {
 		item := report.Items[i]
 		kind, status, ok := strings.Cut(receipt.Type, ".operation.")
@@ -86,8 +97,7 @@ func verifiedRecoveryReceiptItems(manifest delivery.ReceiptManifest, report deli
 			receipt.EffectID != "cmp-op-final-v1:"+receipt.OperationID || !validReleaseHex(receipt.BodySHA256, sha256.Size) ||
 			receipt.OccurredAt == nil || receipt.OccurredAt.Before(manifest.Coverage.From) || !receipt.OccurredAt.Before(manifest.Coverage.Until) ||
 			item.OperationID != receipt.OperationID || item.EffectID != receipt.EffectID || item.DeliveryID != receipt.DeliveryID ||
-			item.SourceStatus != status || !releaseIdentifier(item.SourceDelivery) ||
-			(verified[item.OperationID] != "" && verified[item.OperationID] != status) {
+			item.SourceStatus != status || !releaseIdentifier(item.SourceDelivery) {
 			return nil
 		}
 		acceptedAt, terminalAt := item.SourceAcceptedAt, item.SourceOccurredAt
@@ -115,9 +125,14 @@ func verifiedRecoveryReceiptItems(manifest delivery.ReceiptManifest, report deli
 		default:
 			return nil
 		}
+		effect := verifiedRecoveryEffect{status: status, account: receipt.Account, region: receipt.Region,
+			action: receipt.Action, resourceKind: kind, acceptedAt: acceptedAt.UTC()}
+		if previous, exists := verified[item.OperationID]; exists && previous != effect {
+			return nil
+		}
 		seen[receipt.DeliveryID] = true
 		counts[item.State]++
-		verified[item.OperationID] = status
+		verified[item.OperationID] = effect
 	}
 	if !maps.Equal(counts, report.Counts) {
 		return nil

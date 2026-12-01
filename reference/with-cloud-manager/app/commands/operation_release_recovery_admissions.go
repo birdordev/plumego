@@ -29,7 +29,7 @@ type releaseRecoveryAdmissionArchive struct {
 }
 
 func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePolicy, timeline releaseRecoveryTimeline,
-	approved releaseRecoveryAdmissionPolicy, files releaseRecoveryAdmissionArchive, effects map[string]string, acceptedAt map[string]time.Time,
+	approved releaseRecoveryAdmissionPolicy, files releaseRecoveryAdmissionArchive, effects map[string]verifiedRecoveryEffect,
 ) (*admissionArchiveAudit, string) {
 	const invalid = "recovery_admission_unverified"
 	workload, workloadOK := archive.readVerified(files.Workload)
@@ -78,19 +78,25 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 		return &result, "recovery_admission_operation_set_mismatch"
 	}
 	for _, item := range expected {
-		if effects[item.id] == "" {
+		effect, found := effects[item.id]
+		if !found {
 			result.Passed = false
 			return &result, "recovery_admission_operation_set_mismatch"
 		}
 		receipt := receipts[item.id]
 		scope := manifest.Requests[item.index-1].Expected[item.position]
-		if receipt.Account != scope.Account || receipt.Region != scope.Region || receipt.Action != scope.Action {
-			result.Passed = false
-			return &result, "recovery_admission_scope_mismatch"
+		var issue string
+		switch {
+		case receipt.Account != scope.Account || receipt.Region != scope.Region || receipt.Action != scope.Action ||
+			receipt.Account != effect.account || receipt.Region != effect.region || receipt.Action != effect.action || receipt.ResourceKind != effect.resourceKind:
+			issue = "recovery_admission_scope_mismatch"
+		case !receipt.AcceptedAt.Equal(effect.acceptedAt):
+			issue = "recovery_admission_timestamp_mismatch"
 		}
-		if liveTime, required := acceptedAt[item.id]; required && !receipt.AcceptedAt.Equal(liveTime) {
+		if issue != "" {
 			result.Passed = false
-			return &result, "recovery_admission_timestamp_mismatch"
+			result.Findings = append(result.Findings, admissionAuditEntry{Index: item.index, OperationID: item.id, State: issue})
+			return &result, issue
 		}
 	}
 	return &result, ""

@@ -125,6 +125,71 @@ func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
 	}
 }
 
+func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name, issue string
+		edit        func(*releaseRecoveryAdmissionFixture)
+	}{
+		{name: "matches archived admission"},
+		{name: "reconciliation acceptance differs", issue: "recovery_admission_timestamp_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			changed := f.report.Items[2].SourceAcceptedAt.Add(time.Microsecond)
+			f.report.Items[2].SourceAcceptedAt = &changed
+		}},
+		{name: "archived acceptance differs", issue: "recovery_admission_timestamp_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.export.Receipts[2].AcceptedAt = f.export.Receipts[2].AcceptedAt.Add(time.Microsecond)
+			f.export.Receipts[2].OccurredAt = f.export.Receipts[2].AcceptedAt
+		}},
+		{name: "terminal account differs", issue: "recovery_admission_scope_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.manifest.Receipts[2].Account = "other-account"
+		}},
+		{name: "terminal region differs", issue: "recovery_admission_scope_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.manifest.Receipts[2].Region = "other-region"
+		}},
+		{name: "terminal action differs", issue: "recovery_admission_scope_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.manifest.Receipts[2].Action = "stop"
+		}},
+		{name: "terminal resource kind differs", issue: "recovery_admission_scope_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.manifest.Receipts[2].Type = "volume.operation.succeeded"
+		}},
+		{name: "consistent redelivery", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.addSupplementalRedelivery()
+		}},
+		{name: "redelivery disagrees on source acceptance", issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.addSupplementalRedelivery()
+			changed := f.report.Items[3].SourceAcceptedAt.Add(time.Microsecond)
+			f.report.Items[3].SourceAcceptedAt = &changed
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReleaseRecoveryAdmissionFixture(t)
+			f.addSupplementalAdmission()
+			if tc.edit != nil {
+				tc.edit(&f)
+			}
+			f.write(t)
+			report, err := f.gate.run(t, f.server, nil, nil)
+			passed := tc.issue == ""
+			if (err == nil) != passed || report.Passed != passed || len(report.Recovery) != 1 || report.Recovery[0].Passed != passed {
+				t.Fatalf("unexpected release result: %+v %v", report, err)
+			}
+			recovery := report.Recovery[0]
+			if passed && (recovery.AdmissionCoverage == nil || !recovery.AdmissionCoverage.Passed || recovery.AdmissionCoverage.Counts.ArchivedBefore != 3) {
+				t.Fatalf("supplemental receipt was not covered: %+v", recovery)
+			}
+			if !passed && !slices.Contains(recovery.Issues, tc.issue) {
+				t.Fatalf("expected %s: %+v", tc.issue, recovery)
+			}
+			if tc.issue == "recovery_admission_timestamp_mismatch" || tc.issue == "recovery_admission_scope_mismatch" {
+				coverage := recovery.AdmissionCoverage
+				if coverage == nil || coverage.Passed || len(coverage.Findings) != 1 || coverage.Findings[0].Index != 3 ||
+					coverage.Findings[0].OperationID != f.export.Receipts[2].OperationID || coverage.Findings[0].State != tc.issue {
+					t.Fatalf("missing supplemental admission finding: %+v", coverage)
+				}
+			}
+		})
+	}
+}
+
 func TestOperationReleaseRecoveryRejectsUnapprovedAdmissionArchive(t *testing.T) {
 	for _, tc := range []string{"missing-archive", "reused-path", "different-workload", "tampered-export"} {
 		t.Run(tc, func(t *testing.T) {
@@ -209,6 +274,40 @@ func (f *releaseRecoveryAdmissionFixture) requireStandbyVerification() {
 	for i := range f.export.Receipts {
 		f.export.Receipts[i].StandbyVerifiedAt = &f.timeline.DisruptedAt
 	}
+}
+
+func (f *releaseRecoveryAdmissionFixture) addSupplementalAdmission() {
+	f.addSupplementalReceipt("regenerated")
+	operationID := f.manifest.Receipts[2].OperationID
+	request := f.workload.Requests[1]
+	request.Key = "fixture-key-2"
+	f.workload.Requests = append(f.workload.Requests, request)
+	f.workload.DurationSeconds++
+	sent := f.client.Until
+	accepted := sent.Add(10 * time.Millisecond)
+	f.client.Until = f.client.Until.Add(time.Second)
+	f.client.FinishedAt = f.client.FinishedAt.Add(time.Second)
+	f.client.Samples = append(f.client.Samples, operationAdmissionSample{Index: 3, Case: request.Case, State: "accepted",
+		HTTPStatus: http.StatusAccepted, SentAt: &sent, RTTMS: 20, OperationIDs: []string{operationID}})
+	archive := f.export.Receipts[1]
+	archive.OperationID, archive.AdmissionID = operationID, "cmp-op-admission-v1:"+operationID
+	archive.Sequence, archive.DeliveryID = "3", "00000000-0000-4000-8000-000000000003"
+	archive.AcceptedAt, archive.OccurredAt = accepted, accepted
+	archive.ReceivedAt = accepted.Add(15 * time.Millisecond)
+	confirmed := accepted.Add(20 * time.Millisecond)
+	archive.ConfirmedAt, archive.BodySHA256 = &confirmed, releaseSHA256([]byte(operationID))
+	f.export.Through = f.client.Until
+	f.export.Receipts = append(f.export.Receipts, archive)
+	f.report.Items[2].SourceAcceptedAt = &accepted
+}
+
+func (f *releaseRecoveryAdmissionFixture) addSupplementalRedelivery() {
+	receipt, item := f.manifest.Receipts[2], f.report.Items[2]
+	receipt.DeliveryID = "supplemental-redelivery"
+	item.DeliveryID = receipt.DeliveryID
+	f.manifest.Receipts = append(f.manifest.Receipts, receipt)
+	f.report.Items = append(f.report.Items, item)
+	f.report.Counts[item.State]++
 }
 
 func (f *releaseRecoveryAdmissionFixture) requireAPIStandbyReceipt() {
