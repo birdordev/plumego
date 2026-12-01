@@ -73,6 +73,9 @@ func (s Store) submitElasticIPChange(ctx context.Context, token string, scope id
 		if target.OwnershipRevision != revision {
 			return identity.ErrAccountStale
 		}
+		if err := checkAssetManagement(ctx, tx, target.ScopeID, input.AssetID); err != nil {
+			return err
+		}
 		name, err := elasticIPInventoryName(ctx, tx, target, address, true)
 		if err != nil {
 			return err
@@ -179,6 +182,11 @@ func checkElasticIPChange(ctx context.Context, tx *sql.Tx, w *work) error {
 	if target.ScopeID != scopeID || target.OwnershipRevision != w.ownership ||
 		target.CredentialRevision != credentialRevision || target.MembershipRevision != memberRevision {
 		return identity.ErrAccountStale
+	}
+	if beforeWrite {
+		if err := checkAssetManagement(ctx, tx, target.ScopeID, w.AssetID); err != nil {
+			return err
+		}
 	}
 	currentName, err := elasticIPInventoryName(ctx, tx, target, w.elasticIP, beforeWrite)
 	if err != nil {

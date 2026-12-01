@@ -24,8 +24,9 @@ function readManagement(target: string, signal: AbortSignal) {
   return request(target, { signal }, schema)
 }
 
-export default function VolumeManagementPanel({ target, stamp, signal, admin }: {
+export default function ManagementPanel({ target, stamp, signal, admin, title, help, save, invalid }: {
   target: string; stamp: number; signal: AbortSignal; admin: boolean
+  title: string; help: string; save: string; invalid: string
 }) {
   const [saved, setSaved] = useState<Management>()
   const initial = useResourceRead(target, readManagement, signal)
@@ -34,19 +35,19 @@ export default function VolumeManagementPanel({ target, stamp, signal, admin }: 
   const value = saved ?? initial.data
   return <>
     <DetailFields fields={[
-      [translate('ui.volume_management'), labels[value.mode]],
+      [title, labels[value.mode]],
       [translate('ui.version_5f76b2bf'), value.revision],
     ]} />
-    <p>{translate('ui.volume_management_help')}</p>
-    {admin && <DetailForm key={value.revision} stamp={stamp} submitLabel={translate('ui.volume_management_save')}
+    <p>{help}</p>
+    {admin && <DetailForm key={value.revision} stamp={stamp} submitLabel={save}
       onSaved={setSaved} onSubmit={(form) => {
         const parsed = editable.safeParse(form.get('mode'))
-        if (!parsed.success) throw new Error(translate('ui.volume_management_invalid'))
+        if (!parsed.success) throw new Error(invalid)
         return request(target, { method: 'PUT', match: value.revision, signal,
           body: JSON.stringify({ mode: parsed.data, ownership_revision: value.ownership_revision }),
         }, schema)
       }}>
-      <label>{translate('ui.volume_management')}<select name="mode" defaultValue={value.mode}>
+      <label>{title}<select name="mode" defaultValue={value.mode}>
         {value.mode === 'account' && <option value="account" disabled>{labels.account}</option>}
         {editable.options.map((mode) => <option key={mode} value={mode}>{labels[mode]}</option>)}
       </select></label>

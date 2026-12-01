@@ -165,7 +165,7 @@ func previewBatchItem(ctx context.Context, tx *sql.Tx, actor identity.Scope, ite
 	}
 	result.VolumeRevision = volume.OwnershipRevision
 	if volumeAction(item.Action) {
-		if err := checkVolumeManagement(ctx, tx, volume.ScopeID, item.VolumeID); err != nil {
+		if err := checkAssetManagement(ctx, tx, volume.ScopeID, item.VolumeID); err != nil {
 			if errors.Is(err, ErrConflict) {
 				result.Reason = "protected"
 				return result, nil

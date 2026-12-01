@@ -67,12 +67,8 @@ func (s Store) SubmitSecurityRuleRevocation(ctx context.Context, token string, s
 		if parent.Provider != "aws-ec2" && parent.Provider != "openstack" && !publicCloudProvider(parent.Provider) {
 			return ErrInvalid
 		}
-		deleting, err := inventory.NetworkDeletionActive(ctx, tx, parent.ScopeID, input.ParentID)
-		if err != nil {
+		if err := checkNetworkParentWrite(ctx, tx, parent.ScopeID, input.ParentID); err != nil {
 			return err
-		}
-		if deleting {
-			return ErrConflict
 		}
 		assetScope, name, err := lookupSecurityRule(ctx, tx, actor.Tenant, input, true)
 		if err != nil {
@@ -162,12 +158,8 @@ func checkSecurityRuleRevocation(ctx context.Context, tx *sql.Tx, w *work) error
 		return identity.ErrAccountStale
 	}
 	if beforeWrite {
-		active, err := inventory.NetworkDeletionActive(ctx, tx, parent.ScopeID, intent.ParentID)
-		if err != nil {
+		if err := checkNetworkParentWrite(ctx, tx, parent.ScopeID, intent.ParentID); err != nil {
 			return err
-		}
-		if active {
-			return ErrConflict
 		}
 	}
 	assetScope, name, err := lookupSecurityRule(ctx, tx, actor.Tenant, RuleRevocation{w.Account, w.Region, intent.ParentID, w.AssetID}, beforeWrite)

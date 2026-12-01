@@ -203,6 +203,11 @@ func resolveNetworkDeletion(ctx context.Context, tx *sql.Tx, actor identity.Scop
 	if err != nil {
 		return target, parent, "", err
 	}
+	if beforeWrite {
+		if err := checkAssetManagement(ctx, tx, target.ScopeID, input.AssetID); err != nil {
+			return target, parent, "", err
+		}
+	}
 	if input.Kind != provider.Network {
 		lockedParent, err := inventory.NetworkParentID(ctx, tx, actor.Tenant, input.Account, input.Region, input.AssetID, input.Kind)
 		if err != nil {
@@ -212,12 +217,8 @@ func resolveNetworkDeletion(ctx context.Context, tx *sql.Tx, actor identity.Scop
 			return target, parent, "", identity.ErrAccountStale
 		}
 		if beforeWrite && parentID != "" {
-			blocked, err := inventory.NetworkDeletionActive(ctx, tx, parent.ScopeID, parentID)
-			if err != nil {
+			if err := checkNetworkParentWrite(ctx, tx, parent.ScopeID, parentID); err != nil {
 				return target, parent, "", err
-			}
-			if blocked {
-				return target, parent, "", ErrConflict
 			}
 		}
 	}

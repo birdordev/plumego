@@ -158,7 +158,7 @@ func resolveRetirementDisk(ctx context.Context, tx *sql.Tx, actor identity.Scope
 	if err != nil {
 		return disk, err
 	}
-	if err := checkVolumeManagement(ctx, tx, disk.ScopeID, id); err != nil {
+	if err := checkAssetManagement(ctx, tx, disk.ScopeID, id); err != nil {
 		return disk, err
 	}
 	var active bool

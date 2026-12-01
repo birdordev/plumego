@@ -1,4 +1,8 @@
 {
+  "ui.network_management": "網路資源管理模式",
+  "ui.network_management_help": "僅觀察和外部管理模式會阻止平台寫入設定。切換前須處理尚未結束的寫入。",
+  "ui.network_management_save": "儲存網路資源管理模式",
+  "ui.network_management_invalid": "請選擇網路資源管理模式。",
   "ui.application_for_withdrawal": "申請撤銷",
   "ui.confirm_that_all_rules_within_the_security_team_are_deleted_at_th": "確認同時刪除安全組內的所有規則",
   "ui.deletion_is_permanent_associated_resources_block_deletion_indepen": "刪除不可恢復。存在關聯資源時會阻止刪除，提交後需獨立審批。",

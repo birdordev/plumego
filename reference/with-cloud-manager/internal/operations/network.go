@@ -240,12 +240,8 @@ func validateNetworkParent(ctx context.Context, tx *sql.Tx, actor identity.Scope
 		return 0, identity.ErrAccountStale
 	}
 	if parentKind == provider.Network || parentKind == provider.SecurityGroup {
-		active, err := inventory.NetworkDeletionActive(ctx, tx, parent.ScopeID, input.ParentID)
-		if err != nil {
+		if err := checkNetworkParentWrite(ctx, tx, parent.ScopeID, input.ParentID); err != nil {
 			return 0, err
-		}
-		if active {
-			return 0, ErrConflict
 		}
 	}
 	const releasedIntent = `op.status='succeeded' AND EXISTS (
@@ -282,6 +278,17 @@ func validateNetworkParent(ctx context.Context, tx *sql.Tx, actor identity.Scope
 		return 0, ErrConflict
 	}
 	return parent.ScopeID, err
+}
+
+func checkNetworkParentWrite(ctx context.Context, tx *sql.Tx, scopeID int64, id string) error {
+	if err := checkAssetManagement(ctx, tx, scopeID, id); err != nil {
+		return err
+	}
+	active, err := inventory.NetworkDeletionActive(ctx, tx, scopeID, id)
+	if err == nil && active {
+		return ErrConflict
+	}
+	return err
 }
 
 func checkNetworkIntent(ctx context.Context, tx *sql.Tx, w *work, beforeWrite bool) error {

@@ -13,6 +13,14 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+func checkAssetManagement(ctx context.Context, tx *sql.Tx, scopeID int64, id string) error {
+	mode, err := inventory.ReadAssetManagement(ctx, tx, scopeID, id)
+	if err == nil && !mode.AllowsWrite() {
+		return ErrConflict
+	}
+	return err
+}
+
 func (s Store) submitApprovedAssetChange(ctx context.Context, token string, scope identity.Scope, key string, revision int64, kind provider.Kind,
 	account, region, assetID, action, groupID string, digest [32]byte, prepareIntent func(context.Context, *sql.Tx, identity.Scope, inventory.MutationTarget) (func(string) error, error)) (Operation, error) {
 	validAsset := operationKey.MatchString(assetID)
@@ -68,7 +76,7 @@ func (s Store) submitApprovedAssetChange(ctx context.Context, token string, scop
 			return identity.ErrAccountStale
 		}
 		if kind == provider.Volume {
-			if err := checkVolumeManagement(ctx, tx, target.ScopeID, assetID); err != nil {
+			if err := checkAssetManagement(ctx, tx, target.ScopeID, assetID); err != nil {
 				return err
 			}
 		}
@@ -149,7 +157,7 @@ func resolveApprovedAssetChange(ctx context.Context, tx *sql.Tx, w *work, scopeI
 		return target, beforeWrite, identity.ErrAccountStale
 	}
 	if kind == provider.Volume && beforeWrite {
-		return target, beforeWrite, checkVolumeManagement(ctx, tx, target.ScopeID, w.AssetID)
+		return target, beforeWrite, checkAssetManagement(ctx, tx, target.ScopeID, w.AssetID)
 	}
 	return target, beforeWrite, nil
 }

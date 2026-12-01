@@ -3410,6 +3410,21 @@ Worker 点查子网所属项目、VPC、Neutron 网络和 IPv4 子网，再复�
 
 AWS、OpenStack、腾讯云、阿里云和华为云的独立审批人均可向 `{Location}/retry-observation` 提交 `{"evidence_ref":"case/123"}`，对原请求继续只读核实。续查使用同一云账号的当前凭据及审批授权，因此可以在凭据轮换或原申请人离开后继续。Worker 会再次检查该审批人和凭据的代次。相同审批人和证据引用可重放同一次决定。确认没有创建实例后可经 `/resolution` 记录失败并释放额度。
 
+### 网络资源管理模式
+
+腾讯云、阿里云和华为云的 VPC、子网、安全组和弹性公网 IP 可在「资源清单 → 网络资源管理模式」切换为 `observe`（仅观察）、`platform`（平台管理）或 `external`（外部系统管理）。未配置的资源继续沿用账号策略。启用前先更新所有 API 和操作 Worker，存储复用 `0245_asset_management_modes`。
+
+策略在受理、审批及派发前复核。VPC 策略约束直接子网和安全组的创建与删除，安全组策略同时约束规则创建与撤销。弹性公网 IP 策略约束绑定、解绑和释放。涉及目标资源或父资源的相关写入尚未结清时，切换模式返回 409。盘点和已派发操作的结果回读可继续。
+
+使用 `GET /v1/tenants/{tenant}/projects/{project}/assets/network-resources/{kind}/{asset}/management?account=ACCOUNT&region=REGION` 读取。通过同路径 PUT 设置，携带当前 ETag 和 `ownership_revision`。首次配置使用 `If-Match: "0"`。允许的 `kind` 为 `network`、`subnet`、`security-group` 和 `elastic-ip`。
+
+```sh
+cloud-manager assets network-management TENANT PROJECT ACCOUNT REGION network VPC_ID
+cloud-manager assets network-management-set TENANT PROJECT ACCOUNT REGION network VPC_ID 0 <<'JSON'
+{"mode":"external","ownership_revision":"1"}
+JSON
+```
+
 ### 创建网络和 IPv4 子网
 
 `POST /v1/tenants/{tenant}/projects/{project}/network-operations` 接受严格 JSON 正文与单个 `Idempotency-Key`，返回 202 和操作 `Location`。`account`、`region`、`kind`、`name` 必填。网络使用 `kind: network`，子网使用 `kind: subnet`。

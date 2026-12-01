@@ -1,4 +1,8 @@
 {
+  "ui.network_management": "Network resource management mode",
+  "ui.network_management_help": "Observe-only and external modes block platform configuration writes. Settle pending writes before switching modes.",
+  "ui.network_management_save": "Save network management mode",
+  "ui.network_management_invalid": "Select a network management mode.",
   "ui.application_for_withdrawal": "Application for withdrawal",
   "ui.confirm_that_all_rules_within_the_security_team_are_deleted_at_th": "Confirm that all rules within the security team are deleted at the same time.",
   "ui.deletion_is_permanent_associated_resources_block_deletion_indepen": "Deletion is permanent. Associated resources block deletion. Independent approval is required after submission.",

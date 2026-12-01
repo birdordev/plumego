@@ -11,6 +11,8 @@ import (
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/handlers/assets"
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/provider"
 )
 
 const desiredPowerUsage = `usage: cloud-manager assets desired-power TENANT PROJECT ACCOUNT REGION INSTANCE
@@ -32,12 +34,26 @@ const volumeManagementUsage = `usage: cloud-manager assets volume-management TEN
 
 func RunVolumeManagementClient(ctx context.Context, args []string, address, token string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
 	command := versionedAssetCommand{resource: "volumes", path: "management", name: "volume-management",
-		inputLimit: assets.VolumeManagementInputLimit, usage: volumeManagementUsage}
+		inputLimit: assets.AssetManagementInputLimit, usage: volumeManagementUsage}
 	return runVersionedAssetClient(ctx, args, address, token, input, output, transport, command)
+}
+
+const networkManagementUsage = `usage: cloud-manager assets network-management TENANT PROJECT ACCOUNT REGION KIND ASSET
+       cloud-manager assets network-management-set TENANT PROJECT ACCOUNT REGION KIND ASSET REVISION < mode.json`
+
+func RunNetworkManagementClient(ctx context.Context, args []string, address, token string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
+	if len(args) < 7 || !inventory.SupportsNetworkManagement(provider.Kind(args[5])) {
+		return errors.New(networkManagementUsage)
+	}
+	command := versionedAssetCommand{resource: "network-resources", kind: args[5], path: "management", name: "network-management",
+		inputLimit: assets.AssetManagementInputLimit, usage: networkManagementUsage}
+	assetArgs := append(append([]string(nil), args[:5]...), args[6:]...)
+	return runVersionedAssetClient(ctx, assetArgs, address, token, input, output, transport, command)
 }
 
 type versionedAssetCommand struct {
 	resource, path, name, usage string
+	kind                        string
 	inputLimit                  int
 }
 
@@ -56,11 +72,11 @@ func runVersionedAssetClient(ctx context.Context, args []string, address, token 
 	if err != nil {
 		return err
 	}
-	plan := projecthttp.Request{
-		Method: http.MethodGet, Status: http.StatusOK,
-		Target: base.JoinPath("v1", "tenants", url.PathEscape(args[1]), "projects", url.PathEscape(args[2]), "assets", command.resource,
-			url.PathEscape(args[5]), command.path),
+	target := base.JoinPath("v1", "tenants", url.PathEscape(args[1]), "projects", url.PathEscape(args[2]), "assets", command.resource)
+	if command.kind != "" {
+		target = target.JoinPath(command.kind)
 	}
+	plan := projecthttp.Request{Method: http.MethodGet, Status: http.StatusOK, Target: target.JoinPath(url.PathEscape(args[5]), command.path)}
 	plan.Target.RawQuery = url.Values{"account": {args[3]}, "region": {args[4]}}.Encode()
 	switch args[0] {
 	case command.name:

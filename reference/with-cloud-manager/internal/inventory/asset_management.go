@@ -60,14 +60,14 @@ func (s Store) SetAssetManagement(ctx context.Context, token string, scope ident
 		if result.Mode == input.Mode {
 			return nil
 		}
-		return writeVolumeManagement(ctx, tx, actor, target, binding.ScopeID, input.Mode, &result)
+		return writeAssetManagement(ctx, tx, actor, target, binding.ScopeID, input.Mode, &result)
 	})
 	return result, err
 }
 
 func (s Store) withAssetManagement(ctx context.Context, token string, scope identity.Scope, target AssetManagementTarget, write bool,
 	work func(*sql.Tx, identity.Scope, MutationTarget) error) error {
-	if target.Kind != provider.Volume || !validRegionalAsset(target.Account, target.Region, target.ID) {
+	if (target.Kind != provider.Volume && !SupportsNetworkManagement(target.Kind)) || !validRegionalAsset(target.Account, target.Region, target.ID) {
 		return identity.ErrAccountInvalid
 	}
 	options := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
@@ -109,10 +109,27 @@ func (m ManagementMode) AllowsWrite() bool {
 	return m.Mode == "account" || m.Mode == "platform"
 }
 
-func writeVolumeManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope, target AssetManagementTarget, scopeID int64,
+func SupportsNetworkManagement(kind provider.Kind) bool {
+	switch kind {
+	case provider.Network, provider.Subnet, provider.SecurityGroup, provider.ElasticIP:
+		return true
+	default:
+		return false
+	}
+}
+
+func writeAssetManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope, target AssetManagementTarget, scopeID int64,
 	mode string, result *ManagementMode) error {
-	// 调用方已持有云盘行锁，与操作受理和派发串行。
-	active, err := activeVolumeWrites(ctx, tx, actor.Tenant, target, scopeID)
+	// 调用方已持有资产行锁，与操作受理和派发串行。
+	var active bool
+	var err error
+	action := "set-network-management"
+	if target.Kind == provider.Volume {
+		action = "set-volume-management"
+		active, err = activeVolumeWrites(ctx, tx, actor.Tenant, target, scopeID)
+	} else {
+		active, err = activeNetworkWrites(ctx, tx, scopeID, target.ID)
+	}
 	if err != nil {
 		return err
 	}
@@ -128,7 +145,7 @@ func writeVolumeManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO cmp_project_audit
 		(tenant_id,project_id,category,action,subject_id,resource_kind,account_id,region,actor_id,outcome,revision,occurred_at)
-		VALUES ($1,$2,'ownership','set-volume-management',$3,'volume',$4,$5,$6,$7,$8,statement_timestamp())`,
-		actor.Tenant, actor.Project, target.ID, target.Account, target.Region, actor.Principal, result.Mode, result.Revision)
+		VALUES ($1,$2,'ownership',$3,$4,$5,$6,$7,$8,$9,$10,statement_timestamp())`,
+		actor.Tenant, actor.Project, action, target.ID, target.Kind, target.Account, target.Region, actor.Principal, result.Mode, result.Revision)
 	return err
 }

@@ -52,6 +52,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	get("/openapi.json", http.StatusOK, `"getInstancePowerManagement"`)
 	get("/openapi.json", http.StatusOK, `"setInstancePowerManagement"`)
 	get("/openapi.json", http.StatusOK, `"setVolumeManagement"`)
+	get("/openapi.json", http.StatusOK, `"setNetworkManagement"`)
 	get("/openapi.json", http.StatusOK, `"createVolume"`)
 	get("/openapi.json", http.StatusOK, `"releaseVolume"`)
 	get("/openapi.json", http.StatusOK, `"listKVMHostFenceWork"`)

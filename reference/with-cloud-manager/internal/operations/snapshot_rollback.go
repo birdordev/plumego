@@ -32,7 +32,7 @@ func resolveSnapshotWrite(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 		if err != nil {
 			return inventory.SnapshotMutationTarget{}, err
 		}
-		if err := checkVolumeManagement(ctx, tx, volume.ScopeID, volumeID); err != nil {
+		if err := checkAssetManagement(ctx, tx, volume.ScopeID, volumeID); err != nil {
 			return inventory.SnapshotMutationTarget{}, err
 		}
 		var busy bool

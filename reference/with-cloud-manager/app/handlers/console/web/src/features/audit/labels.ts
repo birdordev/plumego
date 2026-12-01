@@ -22,6 +22,7 @@ export const auditActions: Readonly<Partial<Record<string, string>>> = {
   'set-instance-power-management': translate('ui.instance_power_management_save'),
   'set-instance-lifecycle-management': translate('ui.instance_lifecycle_management_save'),
   'set-volume-management': translate('ui.volume_management_save'),
+  'set-network-management': translate('ui.network_management_save'),
   register: translate('ui.registration'),
   'set-project-member': translate('ui.change_of_project_membership'),
   'create-tenant-project': translate('ui.create_tenant_project'),
