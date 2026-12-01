@@ -7,8 +7,6 @@ import (
 	"errors"
 	"time"
 
-	dbutil "github.com/birdordev/plumego/store/db"
-
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
@@ -186,51 +184,13 @@ func (p Puller) download(ctx context.Context, claim pullClaim, observation pullO
 }
 
 func (p Puller) publish(ctx context.Context, claim pullClaim, report pulledReport) (PullStatus, error) {
-	var status PullStatus
-	err := pgretry.Retry(ctx, func(ctx context.Context) error {
-		var err error
-		status, err = p.publishOnce(ctx, claim, report)
-		if err == nil || status.Outcome == "" || !pgretry.Retryable(err) {
-			return err
-		}
-		// 完成行已读回，只有提交结果不确定。先核对原结算再考虑重试事务。
-		var committed bool
-		verifyErr := pgretry.Retry(ctx, func(ctx context.Context) error {
-			var primary bool
-			readErr := p.store.db.QueryRowContext(ctx, `SELECT NOT pg_is_in_recovery(), EXISTS (
-				SELECT 1 FROM cmp_billing_pull_jobs
-				WHERE (job_id,generation,profile_digest,observation,report_revision)=($1,$2,$3,$4,$5)
-				  AND (outcome,next_at,attempted_at)=($6,$7,$8) AND lease_token IS NULL
-			)`, p.id, status.Generation, p.digest, status.Observation, status.ReportRevision,
-				status.Outcome, status.NextAt, status.AttemptedAt).Scan(&primary, &committed)
-			if readErr != nil {
-				return readErr
-			}
-			if !primary {
-				return err
-			}
-			return nil
-		})
-		if verifyErr != nil || !committed {
-			return errors.Join(err, verifyErr)
-		}
-		return nil
-	})
-	return status, err
-}
-
-func (p Puller) publishOnce(ctx context.Context, claim pullClaim, report pulledReport) (PullStatus, error) {
-	var status PullStatus
-	err := dbutil.WithTransaction(ctx, p.store.db, nil, func(tx *sql.Tx) error {
-		if err := p.requireBoundClaim(ctx, tx, claim); err != nil {
-			return err
-		}
+	return p.settle(ctx, claim, func(ctx context.Context, tx *sql.Tx) (PullStatus, error) {
 		entry, err := publishReport(ctx, tx, p.job.Key, claim.bound.provider, claim.expected, report.prepared)
 		if err != nil {
-			return err
+			return PullStatus{}, err
 		}
 		if err := p.archive(ctx, tx, entry.id, report); err != nil {
-			return err
+			return PullStatus{}, err
 		}
 		outcome := "published"
 		if entry.report.Replayed {
@@ -239,13 +199,8 @@ func (p Puller) publishOnce(ctx context.Context, claim pullClaim, report pulledR
 		if !entry.report.Current {
 			outcome = "historical"
 		}
-		finished, err := p.finishPull(ctx, tx, claim, outcome, p.job.IntervalSeconds, 0, report.digest, &entry.report.Revision)
-		if err == nil {
-			status = finished
-		}
-		return err
+		return p.finishPull(ctx, tx, claim, outcome, p.job.IntervalSeconds, 0, report.digest, &entry.report.Revision)
 	})
-	return status, err
 }
 
 func (p Puller) archive(ctx context.Context, tx *sql.Tx, reportID string, report pulledReport) error {
@@ -310,25 +265,19 @@ func (p Puller) finishWithoutReport(ctx context.Context, claim pullClaim, outcom
 			}
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
 	defer cancel()
-	var status PullStatus
-	err := dbutil.WithTransaction(ctx, p.store.db, nil, func(tx *sql.Tx) error {
-		if err := p.requireBoundClaim(ctx, tx, claim); err != nil {
-			return err
-		}
-		var err error
-		status, err = p.finishPull(ctx, tx, claim, outcome, delay, failures, claim.status.Observation, claim.status.ReportRevision)
+	return p.settle(ctx, claim, func(ctx context.Context, tx *sql.Tx) (PullStatus, error) {
+		status, err := p.finishPull(ctx, tx, claim, outcome, delay, failures, claim.status.Observation, claim.status.ReportRevision)
 		if err != nil || cooldown == 0 {
-			return err
+			return status, err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO cmp_billing_pull_cooldowns (tenant_id,account_id,retry_at)
 			VALUES ($1,$2,clock_timestamp()+make_interval(secs=>$3))
 			ON CONFLICT (tenant_id,account_id) DO UPDATE
 			SET retry_at=GREATEST(cmp_billing_pull_cooldowns.retry_at,EXCLUDED.retry_at)`, p.job.Tenant, p.job.Account, cooldown)
-		return err
+		return status, err
 	})
-	return status, err
 }
 
 func pullFailure(err error) string {

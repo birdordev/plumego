@@ -53,7 +53,17 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 		END $$;
 		CREATE TRIGGER fixture_bill_publish_conflict BEFORE UPDATE ON cmp_billing_pull_jobs
 			FOR EACH ROW WHEN (NEW.outcome='published' AND NEW.report_revision=2)
-			EXECUTE FUNCTION fixture_bill_publish_conflict()`)
+			EXECUTE FUNCTION fixture_bill_publish_conflict();
+		CREATE SEQUENCE fixture_billing_cooldown;
+		CREATE FUNCTION fixture_bill_cooldown_conflict() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF nextval('fixture_billing_cooldown')=1 THEN
+				RAISE EXCEPTION 'fixture cooldown conflict' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_bill_cooldown_conflict BEFORE INSERT ON cmp_billing_pull_cooldowns
+			FOR EACH ROW EXECUTE FUNCTION fixture_bill_cooldown_conflict()`)
 	domain, project := strings.Repeat("a", 32), strings.Repeat("b", 32)
 	for _, test := range []struct{ vendor, alias, remote, region, bucket, source, format string }{
 		{provider.TencentCVM, "tencent", "10001", "ap-guangzhou", "exports-1250000000", billing.Native, "zip"},
@@ -259,8 +269,21 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 			if err := billingservice.RunBillingPull(ctx, db, replay, "", &out, nil); err != nil || !strings.Contains(out.String(), `"revision":1`) {
 				t.Fatalf("compressed source replay: %s %v", out.String(), err)
 			}
+			settleDB, settleFault := workerDBWithLostCommitReply(t, db)
+			var lostSettlements atomic.Int32
+			settleFault.onReplyLoss = func() { lostSettlements.Add(1) }
+			settleFault.afterQuery = func(query string) {
+				if strings.Contains(query, "outcome='deferred'") || strings.Contains(query, "observation=NULLIF($7,'')") {
+					settleFault.armed.Store(true)
+				}
+			}
 			body.Store(&next)
+			pullDB = settleDB
 			verifyBillingReadDeferral(t, db, profile, unchanged, pull, &heads, &downloads)
+			pullDB = db
+			if lostSettlements.Load() != 2 {
+				t.Fatalf("lost deferral replies=%d, want 2", lostSettlements.Load())
+			}
 			for i, outcome := range []string{"object_changed", "invalid_export", "object_changed", "transport_failed"} {
 				mode.Store(int32(i + 1))
 				receipt := pull(outcome, false)
@@ -349,14 +372,19 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 			if err != nil || cooledDown || unavailable.NextAt.Before(beforeUnavailable.Add(419*time.Second)) {
 				t.Fatalf("bodyless 503 did not preserve the job-only retry: %+v %v", unavailable, err)
 			}
-			for _, throttleMode := range []int32{6, 5} {
-				mode.Store(throttleMode)
+			pitrExec(t, db, "ALTER SEQUENCE fixture_billing_cooldown RESTART")
+			pullDB = settleDB
+			for _, throttle := range []struct{ mode, gets int32 }{{6, 1}, {5, 0}} {
+				mode.Store(throttle.mode)
 				beforeThrottle := time.Now()
-				throttled := pull("throttled", false)
-				if throttled.NextAt.Before(beforeThrottle.Add(419 * time.Second)) {
-					t.Fatalf("vendor retry deadline was shortened: %+v", throttled)
-				}
 				priorHeads := heads.Load()
+				priorDownloads := downloads.Load()
+				throttled := pull("throttled", false)
+				if throttled.NextAt.Before(beforeThrottle.Add(419*time.Second)) || heads.Load() != priorHeads+1 || downloads.Load() != priorDownloads+throttle.gets {
+					t.Fatalf("throttle recovery changed the retry deadline or object access: %+v HEAD=%d GET=%d",
+						throttled, heads.Load()-priorHeads, downloads.Load()-priorDownloads)
+				}
+				priorHeads = heads.Load()
 				out.Reset()
 				var cooldown *billing.PullAccountCooldown
 				err := billingservice.RunBillingPull(ctx, db, otherArgs, crossPeriodPath, &out, transport)
@@ -365,6 +393,24 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 				}
 				pitrExec(t, db, "UPDATE cmp_billing_pull_cooldowns SET retry_at=clock_timestamp() WHERE account_id=$1", scope.Account)
 			}
+			pullDB = db
+			var cooldownAttempts int
+			if err := db.QueryRowContext(ctx, `SELECT last_value FROM fixture_billing_cooldown`).Scan(&cooldownAttempts); err != nil ||
+				cooldownAttempts != 3 || lostSettlements.Load() != 4 {
+				t.Fatalf("cooldown was not settled across both faults: attempts=%d lost settlements=%d err=%v", cooldownAttempts, lostSettlements.Load(), err)
+			}
+			pitrExec(t, db, `INSERT INTO cmp_billing_read_budgets(provider,method,min_interval_ms,next_at)
+				VALUES ($1,'head',60000,clock_timestamp()+interval '1 minute')`, test.vendor)
+			beforeHeads, beforeDownloads = heads.Load(), downloads.Load()
+			out.Reset()
+			err = billingservice.RunBillingPull(ctx, settleDB, otherArgs, crossPeriodPath, &out, transport)
+			var firstDeferral billing.PullStatus
+			if decodeErr := json.Unmarshal(out.Bytes(), &firstDeferral); decodeErr != nil || err == nil || firstDeferral.Outcome != "deferred" ||
+				firstDeferral.AttemptedAt != nil || firstDeferral.ReportRevision != nil || firstDeferral.Observation != "" || firstDeferral.Failures != 0 ||
+				lostSettlements.Load() != 5 || heads.Load() != beforeHeads || downloads.Load() != beforeDownloads {
+				t.Fatalf("first deferral did not recover its empty ledger state: %+v decode=%v err=%v", firstDeferral, decodeErr, err)
+			}
+			pitrExec(t, db, "DELETE FROM cmp_billing_read_budgets WHERE provider=$1 AND method='head'", test.vendor)
 			evidenceArgs := []string{"billing-pull-evidence", scope.Tenant, scope.Project, scope.Account, scope.Period, scope.Source, first.Observation}
 			if !cloudmanager.ValidCommand(evidenceArgs) || cloudmanager.ValidCommand(evidenceArgs[:6]) {
 				t.Fatal("archive evidence command has the wrong argument contract")

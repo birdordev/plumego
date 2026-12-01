@@ -6,9 +6,8 @@ import (
 	"errors"
 	"time"
 
-	dbutil "github.com/birdordev/plumego/store/db"
-
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -108,22 +107,18 @@ func (p Puller) reserveReadRequest(ctx context.Context, claim pullClaim, method 
 }
 
 func (p Puller) deferRead(ctx context.Context, claim pullClaim, retryAt time.Time) (PullStatus, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
 	defer cancel()
-	var result PullStatus
-	err := dbutil.WithTransaction(ctx, p.store.db, nil, func(tx *sql.Tx) error {
-		if err := p.requireBoundClaim(ctx, tx, claim); err != nil {
-			return err
-		}
+	return p.settle(ctx, claim, func(ctx context.Context, tx *sql.Tx) (PullStatus, error) {
+		var result PullStatus
 		err := scanPullStatus(tx.QueryRowContext(ctx, `UPDATE cmp_billing_pull_jobs
 			SET next_at=GREATEST(next_at,clock_timestamp(),$2),lease_token=NULL,lease_until=NULL,outcome='deferred',
 				attempted_at=$3
 			WHERE job_id=$1 AND lease_until>clock_timestamp()
 			RETURNING `+pullStatusFields, p.id, retryAt, claim.status.AttemptedAt), &result)
 		if errors.Is(err, sql.ErrNoRows) {
-			return ErrPullLease
+			return PullStatus{}, ErrPullLease
 		}
-		return err
+		return result, err
 	})
-	return result, err
 }

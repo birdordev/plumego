@@ -181,6 +181,50 @@ func (p Puller) releasePull(ctx context.Context, claim pullClaim) error {
 	})
 }
 
+func (p Puller) settle(ctx context.Context, claim pullClaim, finish func(context.Context, *sql.Tx) (PullStatus, error)) (PullStatus, error) {
+	var status PullStatus
+	err := pgretry.Retry(ctx, func(ctx context.Context) error {
+		status = PullStatus{}
+		err := dbutil.WithTransaction(ctx, p.store.db, nil, func(tx *sql.Tx) error {
+			if err := p.requireBoundClaim(ctx, tx, claim); err != nil {
+				return err
+			}
+			finished, err := finish(ctx, tx)
+			if err == nil {
+				status = finished
+			}
+			return err
+		})
+		if err == nil || status.Outcome == "" || !pgretry.Retryable(err) {
+			return err
+		}
+		// 结算的所有写入已完成。先核对主库的提交结果，再重试原租约下的事务。
+		var committed bool
+		verifyErr := pgretry.Retry(ctx, func(ctx context.Context) error {
+			var primary bool
+			readErr := p.store.db.QueryRowContext(ctx, `SELECT NOT pg_is_in_recovery(), EXISTS (
+				SELECT 1 FROM cmp_billing_pull_jobs
+				WHERE (job_id,generation,profile_digest,outcome,next_at,failures)=($1,$2,$3,$4,$5,$6)
+				  AND COALESCE(observation,'')=$7 AND report_revision IS NOT DISTINCT FROM $8
+				  AND attempted_at IS NOT DISTINCT FROM $9 AND lease_token IS NULL AND lease_until IS NULL
+			)`, p.id, status.Generation, p.digest, status.Outcome, status.NextAt, status.Failures,
+				status.Observation, status.ReportRevision, status.AttemptedAt).Scan(&primary, &committed)
+			if readErr != nil {
+				return readErr
+			}
+			if !primary {
+				return err
+			}
+			return nil
+		})
+		if verifyErr != nil || !committed {
+			return errors.Join(err, verifyErr)
+		}
+		return nil
+	})
+	return status, err
+}
+
 func (p Puller) finishPull(ctx context.Context, tx *sql.Tx, claim pullClaim, outcome string, delay, failures int, observation string, revision *int64) (PullStatus, error) {
 	var status PullStatus
 	err := scanPullStatus(tx.QueryRowContext(ctx, `UPDATE cmp_billing_pull_jobs SET
