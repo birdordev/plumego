@@ -114,6 +114,11 @@ func seedTakeoverRollout(t *testing.T, db *sql.DB, target rolloutPowerTarget) {
 		VALUES ('tenant',$1,$2,'volume',1,now())`, target.provider, target.region)
 	pitrExec(t, db, `INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
 		SELECT scope_id,$2,'fixture-volume','available',generation FROM cmp_inventory_scopes WHERE account_id=$1 AND kind='volume'`, target.provider, target.parked)
+	seedRolloutManagementReviewer(t, db)
+}
+
+func seedRolloutManagementReviewer(t *testing.T, db *sql.DB) {
+	t.Helper()
 	pitrExec(t, db, `INSERT INTO cmp_principals(tenant_id,principal_id,kind,issuer,subject)
 		VALUES ('tenant','takeover-reviewer','service','fixture','takeover-reviewer');
 		INSERT INTO cmp_memberships(tenant_id,project_id,principal_id,role)

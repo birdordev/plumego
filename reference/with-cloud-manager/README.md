@@ -3418,6 +3418,8 @@ AWS、OpenStack、腾讯云、阿里云和华为云的独立审批人均可向 `
 
 三云直接创建实例以及通过项目服务目录发起的创建均受目标子网和安全组策略约束。发布模板、新申请受理和批准时，任一依赖处于仅观察或外部管理即返回 `403`。Worker 派发前复核同一条件。尚未结清的创建会使这两项依赖的模式切换返回 `409`。只读回执查询和已派发创建的结果观测继续可用。
 
+应用 `0250_launch_network_policy` 后，数据库在模板入库、创建意图入库、审批、首次派发登记及模式写入时复核限制。混合部署和应用回退期间保留该迁移，旧版 API 遇到数据库拒绝时返回 `503`。旧版 Worker 被拦截后继续轮询，保留被拦截任务的租约和原操作回执，现版 Worker 在租约到期后结案。切换前排空已登记派发的旧 Worker，已派发操作继续按原流程对账。[实例网络策略回退演练](acceptance.md#实例网络策略回退演练)
+
 使用 `GET /v1/tenants/{tenant}/projects/{project}/assets/network-resources/{kind}/{asset}/management?account=ACCOUNT&region=REGION` 读取。通过同路径 PUT 设置，携带当前 ETag 和 `ownership_revision`。首次配置使用 `If-Match: "0"`。允许的 `kind` 为 `network`、`subnet`、`security-group`、`elastic-ip`、`load-balancer` 和 `dns-zone`。公网 DNS 托管区使用 `region=global`。
 
 ```sh

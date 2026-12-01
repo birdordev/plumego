@@ -26,7 +26,7 @@ const rolloutWorkerApp = "cloud-manager-rollout-worker-"
 
 func rolloutWorkerProcesses(t *testing.T, dsn, profile string, fixture *powerFixture, hosts []string) func(string, string) func() {
 	t.Helper()
-	start := rolloutWorkerProcessStarter(t, dsn, profile, hosts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	start := rolloutWorkerProcessStarter(t, dsn, profile, "short", hosts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fixture.serve(t, w, r)
 	}))
 	return func(binary, mode string) func() {
@@ -35,7 +35,7 @@ func rolloutWorkerProcesses(t *testing.T, dsn, profile string, fixture *powerFix
 	}
 }
 
-func rolloutWorkerProcessStarter(t *testing.T, dsn, profile string, hosts []string, handler http.Handler) func(string, string, string) func(bool) {
+func rolloutWorkerProcessStarter(t *testing.T, dsn, profile, pool string, hosts []string, handler http.Handler) func(string, string, string) func(bool) {
 	t.Helper()
 	manifest, err := json.Marshal(map[string]string{"fixture/pitr": profile})
 	if err != nil {
@@ -46,7 +46,7 @@ func rolloutWorkerProcessStarter(t *testing.T, dsn, profile string, hosts []stri
 		t.Fatal(err)
 	}
 	env := append(rolloutProviderProcessEnv(t, dsn, hosts, handler),
-		"CLOUD_MANAGER_WORKER_PROFILES="+path, "CLOUD_MANAGER_WORKER_POOL=short",
+		"CLOUD_MANAGER_WORKER_PROFILES="+path, "CLOUD_MANAGER_WORKER_POOL="+pool,
 		"CLOUD_MANAGER_DB_MAX_OPEN_CONNS=1")
 	return func(binary, mode, name string) func(bool) {
 		processEnv := append(slices.Clone(env), "CLOUD_MANAGER_WORKER_MODE="+mode, "PGAPPNAME="+name)

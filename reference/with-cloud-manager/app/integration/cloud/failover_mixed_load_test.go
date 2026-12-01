@@ -59,7 +59,7 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary string, target rolloutPo
 	dsn := cloudFailoverDSN(t, primary, standby)
 	api := startRolloutAPI(t, binary, dsn, rolloutAddress(t))
 	api.waitProbe(t, "/readyz", http.StatusOK)
-	workers := rolloutWorkerProcessStarter(t, dsn, pitrWorkerProfile(t, gate.primary), target.hosts, handler)
+	workers := rolloutWorkerProcessStarter(t, dsn, pitrWorkerProfile(t, gate.primary), "short", target.hosts, handler)
 	stopOriginal := workers(binary, "dispatch", "cmp-mixed-failover-original")
 	waitCapacityWorker(t, source, "cmp-mixed-failover-original", true)
 

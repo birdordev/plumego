@@ -273,7 +273,7 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 			}
 			waitPendingCloudObservation(t, db, launch.ID)
 			// 模拟旧部署在云端已受理后收紧网络模式，确认只读对账仍能完成。
-			exec(`INSERT INTO cmp_asset_management_modes(scope_id,external_id,mode)
+			dbtest.LegacyLaunchNetworkMutation(t, db, `INSERT INTO cmp_asset_management_modes(scope_id,external_id,mode)
 				SELECT scope_id,$3,'external' FROM cmp_inventory_scopes
 				WHERE (tenant_id,account_id,region,kind)=('tenant',$1,$2,'subnet')`, tc.name, tc.region, tc.subnet)
 			key := inventory.Key{Tenant: scope.Tenant, Account: tc.name, Region: tc.region, Kind: provider.Instance}

@@ -433,6 +433,23 @@ CLOUD_MANAGER_TEST_TAKEOVER_ROLLOUT_CANDIDATE=/absolute/path/candidate/cloud-man
 
 本地 macOS arm64 使用 PostgreSQL 18.4，以 `2edc0f102` 为基线、`9ba9e35e2` 为候选，在竞态检测下通过三家用例。迁移期间腾讯云、阿里云和华为云的基线分别完成 84、123 和 76 轮就绪与策略读取，全部返回成功。目标环境使用拟上线和可回退版本复跑，验证生产负载下的迁移等待时间，以及负载均衡是否将审批流量路由到现版 API。
 
+### 实例网络策略回退演练
+
+使用 `d8dce585d` 为基线，按 API 滚动升级演练的方法构建两版 Linux 二进制。在同一个 Linux 环境准备 PostgreSQL 工具，并以非 root 用户在隔离网络运行。
+
+```sh
+CLOUD_MANAGER_TEST_LAUNCH_ROLLOUT_BASELINE=/absolute/path/baseline/cloud-manager \
+CLOUD_MANAGER_TEST_LAUNCH_ROLLOUT_CANDIDATE=/absolute/path/candidate/cloud-manager \
+  go test -count=1 -timeout=200s -v ./app/integration/cloud \
+  -run '^TestAcceptanceCloudManagerLaunchNetworkRollback$'
+```
+
+三家优先云分别在迁移前创建一笔已排队和一笔待审批的实例操作，并使用旧版设置外部管理。保留 `0250_launch_network_policy` 回退 API 后，数据库拦截旧版的模板发布、直接创建、模板启动、审批和未结操作涉及的模式切换。同键重试可读取原回执。验收同时核对拒绝的事务没有新增模板、操作或审批记录。
+
+启动旧版 Worker，观察其尝试派发登记并返回队列轮询，核对任务保留租约、操作仍为排队且厂商夹具写入为零。停止旧版 Worker 后用测试时钟边界模拟租约到期，启动候选 Worker，核对原操作以 `dispatch_unavailable` 结案、配额预留释放且没有派发登记。目标环境用拟上线及可回退版本复跑，并核对实际派发排空和迁移期间的锁等待。
+
+断网 Linux arm64 容器使用 PostgreSQL 17，腾讯云、阿里云和华为云各自的子网、安全组用例共六组全部通过。每组核对两个版本各自的 Worker 过程以及厂商 TLS 夹具的零写入计数。
+
 ### 盘点跨版本接续与回退
 
 使用 `51bf88c02` 为基线，并按上一节的方法构建基线和候选 Linux 二进制。在同一个 Linux 环境准备 PostgreSQL 工具和两份产物，再运行三云数据库盘点演练。测试为每个厂商建立独立的临时数据库，TLS 代理仅访问该厂商对应的回环夹具。

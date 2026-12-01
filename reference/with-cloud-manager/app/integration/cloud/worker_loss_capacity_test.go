@@ -61,7 +61,7 @@ func exerciseWorkerLossUnderLoad(t *testing.T, binary string, target rolloutPowe
 		SELECT tenant_id,account_id,region,kind,300,clock_timestamp()+interval '5 minutes' FROM cmp_inventory_scopes`)
 	api := startRolloutAPI(t, binary, primary.dsn(), rolloutAddress(t))
 	api.waitProbe(t, "/readyz", http.StatusOK)
-	workers := rolloutWorkerProcessStarter(t, primary.dsn(), pitrWorkerProfile(t, gate.primary), target.hosts, handler)
+	workers := rolloutWorkerProcessStarter(t, primary.dsn(), pitrWorkerProfile(t, gate.primary), "short", target.hosts, handler)
 	defer gate.releaseMissingResponse()
 	defer gate.releaseRecoveryRead()
 	const lost, alive = "cmp-mixed-loss-original", "cmp-mixed-loss-survivor"

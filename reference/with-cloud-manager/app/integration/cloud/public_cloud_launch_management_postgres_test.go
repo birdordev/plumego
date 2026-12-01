@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
@@ -92,7 +93,7 @@ func verifyLaunchNetworkManagement(t *testing.T, db *sql.DB, api http.Handler, a
 	write(group, `"2"`, "external", groupOwner, http.StatusConflict)
 	decision(direct, "approve", http.StatusOK)
 	// 模拟旧部署在未结实例操作期间提交网络模式变更。
-	execFreshness(t, db, `UPDATE cmp_asset_management_modes AS m SET mode='external',revision=revision+1
+	dbtest.LegacyLaunchNetworkMutation(t, db, `UPDATE cmp_asset_management_modes AS m SET mode='external',revision=revision+1
 		FROM cmp_inventory_scopes AS s WHERE m.scope_id=s.scope_id AND (s.tenant_id,s.account_id,s.region,s.kind,m.external_id)=
 		('tenant',$1,$2,'security-group',$3)`, account, region, input.SecurityGroup)
 	decision(fromCatalog, "approve", http.StatusForbidden)

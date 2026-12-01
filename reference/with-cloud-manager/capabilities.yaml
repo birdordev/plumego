@@ -80,6 +80,7 @@ platform:
   priority-cloud-volume-management: explicit-asset-mode-with-fences-for-attachment-resize-release-rollback-retirement-and-preserving-deletion
   priority-cloud-network-management: explicit-asset-and-parent-mode-for-network-topology-security-rules-and-elastic-ip-writes
   priority-cloud-launch-network-management: subnet-and-security-group-mode-checks-for-direct-and-catalog-instance-launches-with-in-flight-mode-lock
+  priority-cloud-launch-network-rollout: transactional-database-guards-for-catalog-admission-approval-dispatch-and-policy-writes-across-api-and-worker-rollback
   priority-cloud-routing-management: parent-asset-mode-for-load-balancer-configuration-and-global-dns-record-writes
   priority-cloud-managed-service-management: asset-mode-for-database-cache-object-bucket-and-kubernetes-with-shared-asset-api
   priority-cloud-recovery-asset-management: snapshot-and-image-modes-with-source-volume-and-instance-management-fences

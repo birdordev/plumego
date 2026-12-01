@@ -27,6 +27,8 @@ type CreateInput struct {
 	provider.InstanceSpec
 }
 
+const LaunchNetworkPolicyMigration = "0250_launch_network_policy"
+
 type launch struct {
 	provider.InstanceSpec
 	token      string

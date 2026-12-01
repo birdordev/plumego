@@ -13,19 +13,30 @@ func LegacyManagementMutation(t *testing.T, db *sql.DB, table, statement string,
 	default:
 		t.Fatalf("unsupported management fixture table: %q", table)
 	}
+	legacyManagementMutation(t, db, table, "cmp_enforce_management_takeover", statement, args...)
+}
+
+// LegacyLaunchNetworkMutation 为隔离测试保留升级前可能存在的创建依赖状态。
+func LegacyLaunchNetworkMutation(t *testing.T, db *sql.DB, statement string, args ...any) {
+	t.Helper()
+	legacyManagementMutation(t, db, "cmp_asset_management_modes", "cmp_guard_launch_network_policy", statement, args...)
+}
+
+func legacyManagementMutation(t *testing.T, db *sql.DB, table, trigger, statement string, args ...any) {
+	t.Helper()
 	ctx := t.Context()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `ALTER TABLE `+table+` DISABLE TRIGGER cmp_enforce_management_takeover`); err != nil {
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE `+table+` DISABLE TRIGGER `+trigger); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.ExecContext(ctx, statement, args...); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.ExecContext(ctx, `ALTER TABLE `+table+` ENABLE TRIGGER cmp_enforce_management_takeover`); err != nil {
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE `+table+` ENABLE TRIGGER `+trigger); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
