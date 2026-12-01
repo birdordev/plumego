@@ -17,6 +17,7 @@ import (
 )
 
 const ManagementTakeoverRoute = AssetManagementRoute + "/takeover"
+const codeManagementTakeoverRequired = "management_takeover_required"
 
 func ManagementTakeoverHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -35,50 +36,53 @@ func ManagementTakeoverHandler(store inventory.Store, logger plumelog.Structured
 		defer cancel()
 		scope := identity.Scope{Tenant: query.Tenant, Project: query.Project}
 		target := inventory.AssetManagementTarget{Account: query.Account, Region: query.Region, ID: query.ID, Kind: provider.Kind(router.Param(r, "kind"))}
-		result, status, err := handleManagementTakeover(ctx, r, store, token, scope, target)
+		result, err := handleManagementTakeover(ctx, r, store, token, scope, target)
 		if err != nil {
 			transport.WriteAccountError(w, r, err, logger)
 			return
 		}
-		if err := contract.WriteResponse(w, r, status, result, nil); err != nil {
+		if r.Method == http.MethodPost {
+			err = contract.WriteResponse(w, r, http.StatusAccepted, result, nil)
+		} else {
+			err = contract.WriteResponse(w, r, http.StatusOK, result, nil)
+		}
+		if err != nil {
 			logger.Warn("management takeover response write failed", plumelog.Fields{})
 		}
 	})
 }
 
 func handleManagementTakeover(ctx context.Context, r *http.Request, store inventory.Store, token string,
-	scope identity.Scope, target inventory.AssetManagementTarget) (any, int, error) {
+	scope identity.Scope, target inventory.AssetManagementTarget) (any, error) {
 	options := contract.JSONRequestOptions{MaxBytes: AssetManagementInputLimit}
 	switch r.Method {
 	case http.MethodPost:
 		revision, ok := transport.MinimumAccountRevision(r, 0)
 		if !ok {
-			return nil, 0, identity.ErrAccountStale
+			return nil, identity.ErrAccountStale
 		}
 		var input inventory.PowerManagementInput
 		if err := contract.DecodeUniqueJSONRequest(r, &input, options); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
-		result, err := store.RequestManagementTakeover(ctx, token, scope, target, revision, input)
-		return result, http.StatusAccepted, err
+		return store.RequestManagementTakeover(ctx, token, scope, target, revision, input)
 	case http.MethodPatch:
 		var input inventory.ManagementTakeoverReview
 		if err := contract.DecodeUniqueJSONRequest(r, &input, options); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
-		result, err := store.ReviewManagementTakeover(ctx, token, scope, target, input)
-		return result, http.StatusOK, err
+		return store.ReviewManagementTakeover(ctx, token, scope, target, input)
 	default:
 		result, err := store.PendingManagementTakeover(ctx, token, scope, target)
 		return struct {
 			Pending *inventory.ManagementTakeover `json:"pending"`
-		}{Pending: result}, http.StatusOK, err
+		}{Pending: result}, err
 	}
 }
 
 func writeManagementError(w http.ResponseWriter, r *http.Request, err error, logger plumelog.StructuredLogger) {
 	if errors.Is(err, inventory.ErrManagementTakeoverRequired) {
-		err = contract.NewErrorBuilder().Type(contract.TypeConflict).Code("management_takeover_required").
+		err = contract.NewErrorBuilder().Type(contract.TypeConflict).Code(codeManagementTakeoverRequired).
 			Message("restoring platform write authority requires independent takeover approval").Build()
 	}
 	transport.WriteAccountError(w, r, err, logger)

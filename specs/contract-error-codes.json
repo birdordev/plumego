@@ -1,6 +1,11 @@
 {
   "extension_codes": [
     {
+      "path": "reference/with-cloud-manager/app/handlers/assets/management_takeover.go",
+      "symbol": "codeManagementTakeoverRequired",
+      "type": "TypeConflict"
+    },
+    {
       "path": "internal/config/validator.go",
       "symbol": "codeConfigRequired",
       "type": "TypeRequired"
