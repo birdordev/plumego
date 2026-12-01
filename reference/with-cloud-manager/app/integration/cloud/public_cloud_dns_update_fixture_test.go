@@ -56,28 +56,42 @@ func (f *dnsUpdateFixture) writeUpdate(t *testing.T, w http.ResponseWriter, r *h
 		body, err := io.ReadAll(r.Body)
 		var input map[string]json.RawMessage
 		var fields []struct{ Key, Value string }
+		fieldCount := 2
+		if f.mx {
+			fieldCount++
+		}
 		valid = err == nil && json.Unmarshal(body, &input) == nil && len(input) == 4 &&
-			json.Unmarshal(input["FieldList"], &fields) == nil && len(fields) == 2 &&
+			json.Unmarshal(input["FieldList"], &fields) == nil && len(fields) == fieldCount &&
 			fields[0].Key == "value" && fields[1].Key == "ttl" &&
 			string(input["DomainId"]) == f.id && string(input["RecordId"]) == recordID && string(input["Domain"]) == `"example.test"` &&
 			r.Method == http.MethodPost && r.Host == "dnspod.tencentcloudapi.com" && r.Header.Get("X-TC-Version") == "2021-03-23" &&
 			r.Header.Get("X-TC-Token") == fixtureLaunchSession && validFixtureTencentSignature(r, body, fixtureLaunchKey, fixtureLaunchSecret)
 		if valid {
 			value := fields[0].Value
-			if f.alias {
+			if f.alias || f.mx {
 				valid = strings.HasSuffix(value, ".")
 				value = strings.TrimSuffix(value, ".")
+			}
+			if f.mx {
+				valid = valid && fields[2].Key == "mx"
+				value = fields[2].Value + " " + value
 			}
 			update.values = []string{value}
 			update.ttl, _ = strconv.Atoi(fields[1].Value)
 		}
 	case provider.AlibabaECS:
 		q := r.URL.Query()
-		valid = len(q) == 6 && q.Get("RecordId") == recordID && q.Get("RR") == "www-100" &&
+		fieldCount := 6
+		value := q.Get("Value")
+		if f.mx {
+			fieldCount++
+			value = q.Get("Priority") + " " + value
+		}
+		valid = len(q) == fieldCount && q.Get("RecordId") == recordID && q.Get("RR") == "www-100" &&
 			q.Get("Type") == f.recordType() && q.Get("Line") == "default" && r.Host == "alidns.aliyuncs.com" && r.Method == http.MethodPost &&
 			r.Header.Get("X-ACS-Version") == "2015-01-09" && r.Header.Get("X-ACS-Security-Token") == fixtureLaunchSession &&
 			validFixtureAlibabaSignature(r, fixtureLaunchKey, fixtureLaunchSecret)
-		update.values = []string{q.Get("Value")}
+		update.values = []string{value}
 		update.ttl, _ = strconv.Atoi(q.Get("TTL"))
 	case provider.HuaweiECS:
 		var input struct {
@@ -91,6 +105,12 @@ func (f *dnsUpdateFixture) writeUpdate(t *testing.T, w http.ResponseWriter, r *h
 			r.Host == "dns.cn-north-4.myhuaweicloud.com" && r.Header.Get("X-Auth-Token") == fixtureHuaweiIAM &&
 			r.Header.Get("Content-Type") == "application/json"
 		update.values, update.ttl = input.Records, input.TTL
+		if f.mx {
+			for i, value := range update.values {
+				valid = valid && strings.HasSuffix(value, ".")
+				update.values[i] = strings.TrimSuffix(value, ".")
+			}
+		}
 	}
 	if !valid || len(update.values) == 0 || update.ttl <= 0 {
 		t.Error("invalid native DNS record update")
@@ -134,18 +154,20 @@ func (f *dnsUpdateFixture) readUpdatedRecord(t *testing.T, w http.ResponseWriter
 			return
 		}
 		domain, _ := strconv.Atoi(f.id)
-		testsupport.WriteJSON(t, w, map[string]any{"Response": map[string]any{"RecordInfo": map[string]any{
-			"Id": 101, "DomainId": domain, "SubDomain": "www-100", "RecordType": f.recordType(), "RecordLineId": "90=0",
-			"Enabled": 1, "TTL": state.ttl, "Value": state.values[0],
-		}}})
+		fields := fixtureDNSValueFields(map[string]any{
+			"Id": 101, "DomainId": domain, "SubDomain": "www-100", "RecordType": f.recordType(), "RecordLineId": f.tencentRecordLine(),
+			"Enabled": 1, "TTL": state.ttl,
+		}, f.recordType(), state.values[0], f.vendor)
+		testsupport.WriteJSON(t, w, map[string]any{"Response": map[string]any{"RecordInfo": fields}})
 	case provider.AlibabaECS:
 		if !validFixtureAlibabaSignature(r, fixtureLaunchKey, fixtureLaunchSecret) || r.URL.Query().Get("RecordId") != recordID {
 			t.Error("invalid Alibaba DNS read signature or target")
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		testsupport.WriteJSON(t, w, map[string]any{"DomainId": f.id, "RecordId": recordID, "RR": "www-100", "Type": f.recordType(),
-			"Status": "Enable", "Line": "default", "TTL": state.ttl, "Value": state.values[0], "Locked": false})
+		fields := fixtureDNSValueFields(map[string]any{"DomainId": f.id, "RecordId": recordID, "RR": "www-100", "Type": f.recordType(),
+			"Status": "Enable", "Line": "default", "TTL": state.ttl, "Locked": false}, f.recordType(), state.values[0], f.vendor)
+		testsupport.WriteJSON(t, w, fields)
 	case provider.HuaweiECS:
 		if r.Method != http.MethodGet || r.Header.Get("X-Auth-Token") != fixtureHuaweiIAM {
 			t.Error("unscoped Huawei DNS record read")

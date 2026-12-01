@@ -193,7 +193,7 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 		if _, err := store.Approve(ctx, reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
-		assertDNSRecordTaskTopic(t, db, op.ID, f.alias)
+		assertDNSRecordTaskTopic(t, db, op.ID, f.recordType())
 	}
 	wait := func(op operations.Operation, state string) operations.Operation {
 		t.Helper()
@@ -296,11 +296,15 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 			t.Fatalf("remote alias loop reached the write: %+v", done)
 		}
 		f.loopTarget.Store(nil)
-		op := submit("project", "enable-alias", body(f.recordID(), snapshot.ObservedAt, true), http.StatusAccepted)
+	}
+	if f.alias || f.mx {
+		f.enable.Store(true)
+		writeAccess.Store(true)
+		op := submit("project", "enable-record", body(f.recordID(), snapshot.ObservedAt, true), http.StatusAccepted)
 		approve(op)
 		wait(op, "succeeded")
 		if f.writes.Load() != 2 || f.lastDisabled.Load() {
-			t.Fatal("enabling the alias did not converge with a single write")
+			t.Fatal("enabling the record did not converge with a single write")
 		}
 	}
 }
@@ -348,9 +352,10 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 				enabled = 0
 			}
 			zone, _ := strconv.Atoi(f.id)
-			testsupport.WriteJSON(t, w, map[string]any{"Response": map[string]any{"RecordInfo": map[string]any{
-				"Id": 101, "DomainId": zone, "SubDomain": "www-100", "RecordType": f.recordType(), "RecordLineId": "90=0",
-				"Enabled": enabled, "Value": value, "TTL": 60}}})
+			fields := fixtureDNSValueFields(map[string]any{
+				"Id": 101, "DomainId": zone, "SubDomain": "www-100", "RecordType": f.recordType(), "RecordLineId": f.tencentRecordLine(),
+				"Enabled": enabled, "TTL": 60}, f.recordType(), value, f.vendor)
+			testsupport.WriteJSON(t, w, map[string]any{"Response": map[string]any{"RecordInfo": fields}})
 			return
 		}
 	case r.Host == "alidns.aliyuncs.com" && (r.Header.Get("X-ACS-Action") == "DescribeDomainRecordInfo" || r.Header.Get("X-ACS-Action") == "SetDomainRecordStatus"):
@@ -368,8 +373,9 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 			if f.lastDisabled.Load() {
 				state = "Disable"
 			}
-			testsupport.WriteJSON(t, w, map[string]any{"DomainId": f.id, "RecordId": recordID, "RR": "www-100",
-				"Type": f.recordType(), "Status": state, "Line": "default", "TTL": 60, "Value": value, "Locked": false})
+			fields := fixtureDNSValueFields(map[string]any{"DomainId": f.id, "RecordId": recordID, "RR": "www-100",
+				"Type": f.recordType(), "Status": state, "Line": "default", "TTL": 60, "Locked": false}, f.recordType(), value, f.vendor)
+			testsupport.WriteJSON(t, w, fields)
 			return
 		}
 	case r.Host == "dns.cn-north-4.myhuaweicloud.com" &&
@@ -388,7 +394,7 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 			}
 		} else {
 			version := "/v2"
-			if f.alias {
+			if f.alias || f.mx {
 				version = "/v2.1"
 			}
 			if r.Method != http.MethodGet || r.URL.Path != version+"/zones/"+f.id+"/recordsets/"+recordID {

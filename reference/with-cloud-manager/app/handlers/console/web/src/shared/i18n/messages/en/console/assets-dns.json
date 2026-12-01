@@ -36,5 +36,8 @@
   "ui.dns_record_delete_cache_hint": "Record ID: {{0}}. Cache time after disabling: {{1}}.",
   "ui.dns_ttl_value": "TTL {{0}}",
   "ui.dns_record_value": "Record value",
-  "ui.dns_target_domain": "Target domain"
+  "ui.dns_target_domain": "Target domain",
+  "ui.dns_mx_value": "MX value (priority and mail server hostname)",
+  "ui.dns_mx_value_per_line": "MX values (one priority and mail server hostname per line)",
+  "ui.dns_mx_value_example": "10 mail.example.com"
 }

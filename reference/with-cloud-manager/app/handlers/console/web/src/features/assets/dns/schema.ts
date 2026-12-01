@@ -15,19 +15,40 @@ export const dnsPageSchema = z.object({
 })
 
 const dnsRecordTarget = { account, asset_id: zoneId, record_id: zoneId, observed_at: time }
-export const dnsRecordTypes = { ipv4: 'A', ipv6: 'AAAA', cname: 'CNAME' } as const
+export const dnsRecordTypes = { ipv4: 'A', ipv6: 'AAAA', cname: 'CNAME', mx: 'MX' } as const
 
 const aliasTarget = z.string().max(254)
   .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i)
   .refine((value) => value.replace(/\.$/, '').length <= 253 && !z.ipv4().safeParse(value.replace(/\.$/, '')).success)
 
+function mailExchange(provider: string) {
+  const [min, max] = provider === 'alibaba-ecs' ? [1, 50] : [0, 65535]
+  return z.string().max(260).refine((value) => {
+    const [priority = '', host, extra] = value.trim().split(/\s+/)
+    const rank = Number(priority)
+    return !extra && /^\d+$/.test(priority) && rank >= min && rank <= max && aliasTarget.safeParse(host).success
+  })
+}
+
 export const dnsDeletionInputSchema = z.strictObject(dnsRecordTarget)
-export function dnsUpdateInputSchema(type: string, limit: number) {
-  const value = type === dnsRecordTypes.cname ? aliasTarget : type === dnsRecordTypes.ipv4 ? z.ipv4() : z.ipv6()
+export function dnsUpdateInputSchema(type: string, provider: string) {
+  const schemas: Record<string, z.ZodType<string>> = {
+    [dnsRecordTypes.cname]: aliasTarget,
+    [dnsRecordTypes.ipv4]: z.ipv4(),
+    [dnsRecordTypes.ipv6]: z.ipv6(),
+    [dnsRecordTypes.mx]: mailExchange(provider),
+  }
+  const value = schemas[type] ?? z.never()
+  const limit = dnsValueLimit(type, provider)
   return z.strictObject({
-    ...dnsRecordTarget, values: z.array(value).min(1).max(type === dnsRecordTypes.cname ? 1 : limit),
+    ...dnsRecordTarget, values: z.array(value).min(1).max(limit),
     ttl: z.number().int().min(1).max(604800),
   })
+}
+
+export function dnsValueLimit(type: string, provider: string) {
+  if (type === dnsRecordTypes.cname || provider !== 'huawei-ecs') return 1
+  return type === dnsRecordTypes.mx ? 50 : 128
 }
 
 export const dnsStatusInputSchema = z.strictObject({ ...dnsRecordTarget, enabled: z.boolean() })
@@ -36,8 +57,11 @@ const dnsCreationFields = {
   account, asset_id: zoneId, observed_at: time,
   name: z.string().trim().min(1).max(254), ttl: z.number().int().min(1).max(604800),
 }
-export const dnsCreationInputSchema = z.discriminatedUnion('type', [
-  z.strictObject({ ...dnsCreationFields, type: z.literal(dnsRecordTypes.ipv4), value: z.ipv4() }),
-  z.strictObject({ ...dnsCreationFields, type: z.literal(dnsRecordTypes.ipv6), value: z.ipv6() }),
-  z.strictObject({ ...dnsCreationFields, type: z.literal(dnsRecordTypes.cname), value: aliasTarget }),
-])
+export function dnsCreationInputSchema(provider: string) {
+  return z.discriminatedUnion('type', [
+    z.strictObject({ ...dnsCreationFields, type: z.literal(dnsRecordTypes.ipv4), value: z.ipv4() }),
+    z.strictObject({ ...dnsCreationFields, type: z.literal(dnsRecordTypes.ipv6), value: z.ipv6() }),
+    z.strictObject({ ...dnsCreationFields, type: z.literal(dnsRecordTypes.cname), value: aliasTarget }),
+    z.strictObject({ ...dnsCreationFields, type: z.literal(dnsRecordTypes.mx), value: mailExchange(provider) }),
+  ])
+}

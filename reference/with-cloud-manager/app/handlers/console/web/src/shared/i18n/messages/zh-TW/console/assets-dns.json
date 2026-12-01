@@ -36,5 +36,8 @@
   "ui.dns_record_delete_cache_hint": "記錄 ID：{{0}}。停用後快取時間：{{1}}。",
   "ui.dns_ttl_value": "TTL {{0}}",
   "ui.dns_record_value": "記錄值",
-  "ui.dns_target_domain": "目標網域"
+  "ui.dns_target_domain": "目標網域",
+  "ui.dns_mx_value": "MX 值（優先順序 郵件伺服器網域）",
+  "ui.dns_mx_value_per_line": "MX 值（每行填寫優先順序與郵件伺服器網域）",
+  "ui.dns_mx_value_example": "10 mail.example.com"
 }

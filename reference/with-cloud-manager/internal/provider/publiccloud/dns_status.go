@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -61,7 +62,8 @@ func (c *Client) readDNSStatusTarget(ctx context.Context, scope provider.Scope, 
 	if !change.ValidFor(c.name) {
 		return provider.DNSRecord{}, &provider.Failure{Kind: provider.Unsupported}
 	}
-	return c.readDNSRecordMatchingData(ctx, scope, change.Zone, change.Record, change.Record.Type == "CNAME")
+	restrictedHuawei := change.Record.Type == "CNAME" || change.Record.Type == "MX"
+	return c.readDNSRecordMatchingData(ctx, scope, change.Zone, change.Record, restrictedHuawei)
 }
 
 func (c *Client) readDNSRecordMatchingData(ctx context.Context, scope provider.Scope, zone provider.DNSZoneRef, expected provider.DNSRecord, restrictedHuawei bool) (provider.DNSRecord, error) {
@@ -128,13 +130,15 @@ func (c *Client) tencentDNSRecord(ctx context.Context, zone provider.DNSZoneRef,
 			Enabled                             *int
 			Value                               *string
 			TTL                                 *int
+			MX                                  *int
 		}
 	}
 	if err := c.tencentDNS(ctx, "DescribeRecord", params, &result); err != nil {
 		return provider.DNSRecord{}, err
 	}
 	row := result.RecordInfo
-	if row.Id != params.RecordID || row.DomainId != params.DomainID || row.Value == nil || row.Enabled == nil || (*row.Enabled != 0 && *row.Enabled != 1) {
+	if row.Id != params.RecordID || row.DomainId != params.DomainID || row.Value == nil || row.Enabled == nil || (*row.Enabled != 0 && *row.Enabled != 1) ||
+		(strings.EqualFold(row.RecordType, "MX") && row.MX == nil) {
 		return provider.DNSRecord{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	state := "disable"
@@ -142,7 +146,7 @@ func (c *Client) tencentDNSRecord(ctx context.Context, zone provider.DNSZoneRef,
 		state = "enable"
 	}
 	return newDNSRecord(id, provider.DNSRecordOwner(zone.Name, row.SubDomain),
-		row.RecordType, state, row.RecordLineId, row.TTL, nil, []string{*row.Value})
+		row.RecordType, state, row.RecordLineId, row.TTL, row.MX, []string{*row.Value})
 }
 
 func (c *Client) changeTencentDNSStatus(ctx context.Context, change provider.DNSRecordStatusChange) (string, error) {
@@ -169,6 +173,7 @@ func (c *Client) alibabaDNSRecord(ctx context.Context, zone provider.DNSZoneRef,
 	var result struct {
 		DomainId, RecordId, RR, Type, Status, Line string
 		TTL                                        *int
+		Priority                                   *int
 		Value                                      *string
 		Locked                                     *bool
 	}
@@ -176,14 +181,15 @@ func (c *Client) alibabaDNSRecord(ctx context.Context, zone provider.DNSZoneRef,
 	if err := c.alibaba(ctx, alibabaDNSHost, "DescribeDomainRecordInfo", alibabaDNSVersion, query, &result); err != nil {
 		return provider.DNSRecord{}, err
 	}
-	if result.DomainId != zone.ID || result.RecordId != id || result.Value == nil || result.Locked == nil {
+	if result.DomainId != zone.ID || result.RecordId != id || result.Value == nil || result.Locked == nil ||
+		(strings.EqualFold(result.Type, "MX") && result.Priority == nil) {
 		return provider.DNSRecord{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if *result.Locked {
 		return provider.DNSRecord{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return newDNSRecord(result.RecordId, provider.DNSRecordOwner(zone.Name, result.RR), result.Type, result.Status, result.Line,
-		result.TTL, nil, []string{*result.Value})
+		result.TTL, result.Priority, []string{*result.Value})
 }
 
 func (c *Client) changeAlibabaDNSStatus(ctx context.Context, change provider.DNSRecordStatusChange) (string, error) {

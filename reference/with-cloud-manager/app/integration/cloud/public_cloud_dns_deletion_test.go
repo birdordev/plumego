@@ -215,7 +215,7 @@ func testPublicCloudDNSDeletion(t *testing.T, f *dnsDeletionFixture) {
 		if _, err := store.Approve(ctx, reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
-		assertDNSRecordTaskTopic(t, db, op.ID, f.alias)
+		assertDNSRecordTaskTopic(t, db, op.ID, f.recordType())
 	}
 	wait := func(op operations.Operation, state string) operations.Operation {
 		t.Helper()

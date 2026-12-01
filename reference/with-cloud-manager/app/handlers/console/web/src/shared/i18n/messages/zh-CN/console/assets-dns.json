@@ -36,5 +36,8 @@
   "ui.dns_record_delete_cache_hint": "记录 ID：{{0}}。停用后缓存时间：{{1}}。",
   "ui.dns_ttl_value": "TTL {{0}}",
   "ui.dns_record_value": "记录值",
-  "ui.dns_target_domain": "目标域名"
+  "ui.dns_target_domain": "目标域名",
+  "ui.dns_mx_value": "MX 值（优先级 邮件服务器域名）",
+  "ui.dns_mx_value_per_line": "MX 值（每行填写优先级和邮件服务器域名）",
+  "ui.dns_mx_value_example": "10 mail.example.com"
 }

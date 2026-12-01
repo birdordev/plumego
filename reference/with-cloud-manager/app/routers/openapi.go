@@ -326,7 +326,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	dnsRecordCreation.Responses["412"] = openapi.Response{Description: "Current hosted zone ownership revision and record snapshot required"}
 	dnsRecordCreation.Responses["429"] = submit.Responses["429"]
 	dnsRecordCreation.Body = &openapi.RequestBody{Required: true,
-		Description: "account, asset_id, observed_at, name, type, value and ttl are required. name is the fully qualified name within the hosted zone, type supports A, AAAA and CNAME, and If-Match uses the hosted zone ownership revision.",
+		Description: "account, asset_id, observed_at, name, type, value and ttl are required. name is the fully qualified name within the hosted zone, type supports A, AAAA, CNAME and MX. MX value uses the format priority mail.example.com. If-Match uses the hosted zone ownership revision.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"account": openapi.String, "asset_id": openapi.String, "observed_at": {Type: "string", Format: "date-time"},
 			"name": openapi.String, "type": openapi.String, "value": openapi.String, "ttl": openapi.Integer,
@@ -359,7 +359,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	dnsRecordUpdate.Responses["412"] = openapi.Response{Description: "Current hosted zone ownership revision and record snapshot required"}
 	dnsRecordUpdate.Responses["429"] = submit.Responses["429"]
 	dnsRecordUpdate.Body = &openapi.RequestBody{Required: true,
-		Description: "account, asset_id, record_id, observed_at, values and ttl are required. Only enabled public A, AAAA and CNAME records may be modified. CNAME requires one target name.",
+		Description: "account, asset_id, record_id, observed_at, values and ttl are required. Only enabled public A, AAAA, CNAME and MX records may be modified. CNAME requires one target name. MX values use the format priority mail.example.com.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 			Type: "object", Properties: map[string]openapi.Schema{
 				"account": openapi.String, "asset_id": openapi.String, "record_id": openapi.String,

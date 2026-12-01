@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -82,6 +83,11 @@ func (c *Client) updateTencentDNSRecord(ctx context.Context, change provider.DNS
 		tencentDNSRecordInput
 		FieldList []field
 	}{target, []field{{"value", tencentDNSRecordValue(change.Record.Type, change.Values[0])}, {"ttl", strconv.Itoa(change.TTL)}}}
+	if change.Record.Type == "MX" {
+		priority, host, _ := strings.Cut(change.Values[0], " ")
+		params.FieldList[0].Value = host + "."
+		params.FieldList = append(params.FieldList, field{"mx", priority})
+	}
 	var result struct {
 		RecordId  uint64
 		RequestId string
@@ -100,6 +106,11 @@ func (c *Client) updateAlibabaDNSRecord(ctx context.Context, change provider.DNS
 		"RecordId": {change.Record.ID}, "RR": {dnsRelativeName(change.Zone.Name, change.Record.Name)},
 		"Type": {change.Record.Type}, "Line": {change.Record.Line}, "Value": {change.Values[0]}, "TTL": {strconv.Itoa(change.TTL)},
 	}
+	if change.Record.Type == "MX" {
+		priority, host, _ := strings.Cut(change.Values[0], " ")
+		query.Set("Priority", priority)
+		query.Set("Value", host)
+	}
 	var result struct{ RecordId, RequestId string }
 	if err := c.alibaba(ctx, alibabaDNSHost, "UpdateDomainRecord", alibabaDNSVersion, query, &result); err != nil {
 		return "", err
@@ -117,7 +128,7 @@ func (c *Client) updateHuaweiDNSRecord(ctx context.Context, change provider.DNSR
 		Type    string   `json:"type"`
 		TTL     int      `json:"ttl"`
 		Records []string `json:"records"`
-	}{change.Record.Name + ".", change.Record.Type, change.TTL, change.Values})
+	}{change.Record.Name + ".", change.Record.Type, change.TTL, huaweiDNSRecordValues(change.Record.Type, change.Values)})
 	if err != nil {
 		return "", err
 	}

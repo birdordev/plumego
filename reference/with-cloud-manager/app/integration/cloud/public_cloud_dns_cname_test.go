@@ -36,11 +36,14 @@ func TestAcceptancePublicCloudDNSCNAME(t *testing.T) {
 	}
 }
 
-func assertDNSRecordTaskTopic(t *testing.T, db *sql.DB, id string, alias bool) {
+func assertDNSRecordTaskTopic(t *testing.T, db *sql.DB, id, recordType string) {
 	t.Helper()
 	expected := "cmp.instance.v1"
-	if alias {
+	switch recordType {
+	case "CNAME":
 		expected = "cmp.dns.cname.v1"
+	case "MX":
+		expected = "cmp.dns.mx.v1"
 	}
 	var topic string
 	if err := db.QueryRowContext(t.Context(), `SELECT topic FROM cmp_operation_tasks WHERE id=$1`, id).Scan(&topic); err != nil || topic != expected {

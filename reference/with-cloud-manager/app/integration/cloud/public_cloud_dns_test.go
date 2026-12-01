@@ -58,6 +58,7 @@ type dnsFixture struct {
 	vpcCreationFixture
 	command, id  string
 	alias        bool
+	mx           bool
 	mode         atomic.Int32
 	infoReads    atomic.Int32
 	lastDisabled atomic.Bool
@@ -380,6 +381,9 @@ type dnsFixtureUpdateRecord struct {
 }
 
 func (f *dnsFixture) recordType() string {
+	if f.mx {
+		return "MX"
+	}
 	if f.alias {
 		return "CNAME"
 	}
@@ -387,6 +391,9 @@ func (f *dnsFixture) recordType() string {
 }
 
 func (f *dnsFixture) recordValue(address string) string {
+	if f.mx {
+		return "10 mx-" + address[strings.LastIndexByte(address, '.')+1:] + ".example.net"
+	}
 	if f.alias {
 		return "edge-" + address[strings.LastIndexByte(address, '.')+1:] + ".example.net"
 	}
@@ -426,7 +433,7 @@ func (f *dnsFixture) recordsPage(offset int) any {
 		status, huaweiStatus, line := "Enable", "ACTIVE", "0"
 		if i == 100 {
 			typ, value = f.recordType(), f.recordValue("192.0.2.42")
-			line = "90=0"
+			line = f.tencentRecordLine()
 			if f.lastDisabled.Load() {
 				status, huaweiStatus = "Disable", "DISABLE"
 			}
@@ -445,9 +452,9 @@ func (f *dnsFixture) recordsPage(offset int) any {
 		}
 		switch f.vendor {
 		case provider.TencentCVM:
-			rows = append(rows, map[string]any{"RecordId": id, "Name": rr, "Type": typ, "Value": value, "Status": strings.ToUpper(status), "LineId": line, "TTL": ttl, "Remark": marker})
+			rows = append(rows, fixtureDNSValueFields(map[string]any{"RecordId": id, "Name": rr, "Type": typ, "Status": strings.ToUpper(status), "LineId": line, "TTL": ttl, "Remark": marker}, typ, value, f.vendor))
 		case provider.AlibabaECS:
-			rows = append(rows, map[string]any{"RecordId": strconv.Itoa(id), "RR": rr, "Type": typ, "Value": value, "Status": status, "TTL": ttl, "Line": "default"})
+			rows = append(rows, fixtureDNSValueFields(map[string]any{"RecordId": strconv.Itoa(id), "RR": rr, "Type": typ, "Status": status, "TTL": ttl, "Line": "default"}, typ, value, f.vendor))
 		case provider.HuaweiECS:
 			rows = append(rows, map[string]any{"id": fmt.Sprintf("%032x", id), "name": rr + ".example.test.", "type": typ, "records": values,
 				"status": huaweiStatus, "ttl": ttl, "description": marker, "zone_id": f.id, "zone_name": "example.test.", "project_id": fixtureHuaweiProject})

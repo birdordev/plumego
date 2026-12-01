@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { translate } from '../../../shared/i18n/runtime'
 import { OperationForm } from '../../operations/forms/OperationForm'
 import { dnsRecordTypes, dnsCreationInputSchema } from './schema'
@@ -7,11 +8,13 @@ type Props = { base: string; asset: DNSAsset; observedAt: string; stamp: number 
 
 export function DNSRecordCreateForm({ base, asset, observedAt, stamp }: Props) {
   const exampleRecordName = 'www.' + asset.name
+  const [type, setType] = useState<string>(dnsRecordTypes.ipv4)
+  const isMX = type === dnsRecordTypes.mx
   return <>
     <p>{translate('ui.dns_record_create_approval_hint', asset.account, asset.name)}</p>
     <OperationForm stamp={stamp} target={base + '/dns-zones/records'} revision={asset.ownership_revision} submitLabel={translate('ui.submit_a_creation_application')}
       payload={(form) => {
-        const input = dnsCreationInputSchema.safeParse({
+        const input = dnsCreationInputSchema(asset.provider).safeParse({
           account: asset.account, asset_id: asset.id, observed_at: observedAt,
           name: form.get('name'), type: form.get('type'), value: String(form.get('value') ?? '').trim(),
           ttl: Number(form.get('ttl')),
@@ -20,10 +23,12 @@ export function DNSRecordCreateForm({ base, asset, observedAt, stamp }: Props) {
         return input.data
       }}>
       <label>{translate('ui.full_name')}<input name="name" required maxLength={254} placeholder={exampleRecordName} /></label>
-      <label>{translate('ui.type')}<select name="type">
+      <label>{translate('ui.type')}<select name="type" value={type} onChange={(event) => setType(event.target.value)}>
         {Object.values(dnsRecordTypes).map((type) => <option key={type} value={type}>{type}</option>)}
       </select></label>
-      <label>{translate('ui.dns_record_value')}<input name="value" required maxLength={254} /></label>
+      <label>{isMX ? translate('ui.dns_mx_value') : translate('ui.dns_record_value')}
+        <input name="value" required maxLength={isMX ? 260 : 254} placeholder={isMX ? translate('ui.dns_mx_value_example') : undefined} />
+      </label>
       <label>{translate('ui.ttl_seconds')}<input name="ttl" type="number" min={1} max={604800} defaultValue={600} required /></label>
     </OperationForm>
   </>

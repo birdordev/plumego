@@ -127,7 +127,7 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 		if _, err := store.Approve(ctx, reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
-		assertDNSRecordTaskTopic(t, db, op.ID, f.alias)
+		assertDNSRecordTaskTopic(t, db, op.ID, f.recordType())
 	}
 	wait := func(op operations.Operation, status string) operations.Operation {
 		t.Helper()
@@ -137,7 +137,7 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	update := operations.DNSRecordUpdateInput{Account: f.vendor, AssetID: f.id, RecordID: f.recordID(),
 		ObservedAt: snapshot.ObservedAt, Values: []string{f.recordValue("192.0.2.44")}, TTL: 300}
 	if f.vendor == provider.HuaweiECS && !f.alias {
-		update.Values = append(update.Values, "192.0.2.43")
+		update.Values = append(update.Values, f.recordValue("192.0.2.43"))
 	}
 	send := func(key string, payload operations.DNSRecordUpdateInput, status int) operations.Operation {
 		t.Helper()
@@ -156,6 +156,17 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 		send("self-reference", invalid, http.StatusBadRequest)
 		invalid.Values = []string{"one.example.net", "two.example.net"}
 		send("multiple-alias-targets", invalid, http.StatusBadRequest)
+	}
+	if f.mx {
+		invalid.Values = []string{"15 mx.example.net", "15 MX.EXAMPLE.NET."}
+		send("duplicated-exchange", invalid, http.StatusBadRequest)
+		invalid.Values = []string{"15 192.0.2.42"}
+		send("ip-exchange", invalid, http.StatusBadRequest)
+		if f.vendor == provider.AlibabaECS {
+			invalid.Values = []string{"0 mx.example.net"}
+			send("priority-out-of-range", invalid, http.StatusBadRequest)
+		}
+		update.Values[0] = strings.Replace(update.Values[0], "10 ", "20 ", 1)
 	}
 	invalid.Values, invalid.TTL = snapshot.Records[0].Values, snapshot.Records[0].TTL
 	send("no-change", invalid, http.StatusBadRequest)
@@ -218,11 +229,15 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 		t.Fatalf("invalid CLI receipt: %s %v", output.String(), err)
 	}
 	if f.vendor == provider.HuaweiECS && !f.alias {
-		update.Values = []string{"192.0.2.43", "192.0.2.44"}
+		slices.Sort(update.Values)
 	}
 	replayInput := update
 	if f.alias {
 		replayInput.Values = []string{strings.ToUpper(update.Values[0]) + "."}
+	}
+	if f.mx {
+		replayInput.Values = slices.Clone(update.Values)
+		replayInput.Values[0] = strings.ToUpper(replayInput.Values[0]) + "."
 	}
 	if replay := send("begin", replayInput, http.StatusAccepted); replay.ID != op.ID || op.Status != "awaiting_approval" {
 		t.Fatalf("wrong idempotent receipt: %+v %+v", op, replay)

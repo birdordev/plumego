@@ -15,22 +15,33 @@ type DNSRecordSpec struct {
 func (s DNSRecordSpec) Normalize() (DNSRecordSpec, bool) {
 	s.Name = DNSName(s.Name, true)
 	s.Type = strings.ToUpper(s.Type)
-	if s.Name == "" || (s.Type != "A" && s.Type != "AAAA" && s.Type != "CNAME") || s.TTL < 1 || s.TTL > 604800 {
+	if s.Name == "" || (s.Type != "A" && s.Type != "AAAA" && s.Type != "CNAME" && s.Type != "MX") || s.TTL < 1 || s.TTL > 604800 {
 		return DNSRecordSpec{}, false
 	}
 	if s.Type == "CNAME" {
 		s.Value = dnsAliasTarget(s.Value)
 		return s, s.Value != "" && s.Value != s.Name
 	}
+	if s.Type == "MX" {
+		s.Value = NormalizeDNSMailExchange(s.Value)
+		return s, s.Value != ""
+	}
 	s.Value = dnsValue(s.Type, s.Value, nil)
 	return s, s.Value != ""
+}
+
+func (s DNSRecordSpec) ValidFor(vendor string) bool {
+	return s.Type != "MX" || DNSMailExchangeWritable(vendor, s.Value)
 }
 
 func (s DNSRecordSpec) InZone(zone DNSZoneRef) bool {
 	return zone.Valid() && ((s.Name == zone.Name && s.Type != "CNAME") || strings.HasSuffix(s.Name, "."+zone.Name))
 }
 
-func (s DNSRecordSpec) ConflictsWith(zone DNSZoneRef, record DNSRecord) bool {
+func (s DNSRecordSpec) ConflictsWith(zone DNSZoneRef, vendor string, record DNSRecord) bool {
+	if record.Name == s.Name && record.Type == "MX" && s.Type == "MX" {
+		return s.conflictsWithMailExchange(vendor, record)
+	}
 	if record.Name == s.Name && (record.Type == s.Type || record.Type == "CNAME" || s.Type == "CNAME") {
 		return true
 	}

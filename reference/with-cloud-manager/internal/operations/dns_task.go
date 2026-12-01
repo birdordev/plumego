@@ -10,9 +10,15 @@ import (
 
 const DNSCNAMEMigration = "0259_dns_cname_operations"
 const dnsCNAMETopic = "cmp.dns.cname.v1"
+const DNSMXMigration = "0260_dns_mx_operations"
+const dnsMXTopic = "cmp.dns.mx.v1"
 
 func MigrateDNSCNAME(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, DNSCNAMEMigration)
+}
+
+func MigrateDNSMX(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, DNSMXMigration)
 }
 
 func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
@@ -48,10 +54,14 @@ func dnsEnqueueTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, err
 }
 
 func dnsRecordTaskTopic(recordType string) string {
-	if recordType == "CNAME" {
+	switch recordType {
+	case "CNAME":
 		return dnsCNAMETopic
+	case "MX":
+		return dnsMXTopic
+	default:
+		return topic
 	}
-	return topic
 }
 
 func dnsTaskMatches(w *work, recordType string) bool {

@@ -10,6 +10,17 @@ import (
 
 const huaweiDNSHost = "dns.cn-north-4.myhuaweicloud.com"
 
+func huaweiDNSRecordValues(recordType string, values []string) []string {
+	if recordType != "MX" {
+		return values
+	}
+	qualified := make([]string, len(values))
+	for i, value := range values {
+		qualified[i] = value + "."
+	}
+	return qualified
+}
+
 type huaweiDNSMetadata struct {
 	Total *int `json:"total_count"`
 }

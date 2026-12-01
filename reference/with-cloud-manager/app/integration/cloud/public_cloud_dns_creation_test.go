@@ -166,7 +166,18 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	}
 	base := body(spec, snapshot.ObservedAt)
 	submit("project", "stale", body(spec, snapshot.ObservedAt.Add(time.Second)), http.StatusPreconditionFailed)
-	submit("project", "conflict", body(provider.DNSRecordSpec{Name: "www-100.example.test", Type: "A", Value: "192.0.2.43", TTL: 60}, snapshot.ObservedAt), http.StatusConflict)
+	conflict := provider.DNSRecordSpec{Name: "www-100.example.test", Type: "A", Value: "192.0.2.43", TTL: 60}
+	if f.mx {
+		conflict.Type, conflict.Value = "MX", f.recordValue("192.0.2.42")
+		invalid := spec
+		invalid.Value = "0 ."
+		submit("project", "null-mx", body(invalid, snapshot.ObservedAt), http.StatusBadRequest)
+		if f.vendor == provider.AlibabaECS {
+			invalid.Value = "51 mx.example.net"
+			submit("project", "priority-out-of-range", body(invalid, snapshot.ObservedAt), http.StatusBadRequest)
+		}
+	}
+	submit("project", "conflict", body(conflict, snapshot.ObservedAt), http.StatusConflict)
 	if f.alias {
 		conflicting := spec
 		conflicting.Name = "www-099.example.test"
@@ -214,7 +225,7 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 		if _, err := store.Approve(ctx, reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
-		assertDNSRecordTaskTopic(t, db, op.ID, f.alias)
+		assertDNSRecordTaskTopic(t, db, op.ID, spec.Type)
 	}
 	wait := func(op operations.Operation, state string) operations.Operation {
 		t.Helper()
@@ -261,7 +272,7 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	if replayed := submit("project", "create", base, http.StatusAccepted); replayed.ID != op.ID {
 		t.Fatal("idempotent replay did not return the same operation")
 	}
-	if f.alias {
+	if f.alias || f.mx {
 		alternate := spec
 		alternate.Value = strings.ToUpper(spec.Value) + "."
 		if replayed := submit("project", "create", body(alternate, snapshot.ObservedAt), http.StatusAccepted); replayed.ID != op.ID {
@@ -342,6 +353,9 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 }
 
 func (f *dnsCreationFixture) spec() provider.DNSRecordSpec {
+	if f.mx {
+		return provider.DNSRecordSpec{Name: "www-new.example.test", Type: "MX", Value: "20 mx-new.example.net", TTL: 600}
+	}
 	if f.alias {
 		return provider.DNSRecordSpec{Name: "www-new.example.test", Type: "CNAME", Value: "edge-new.example.net", TTL: 600}
 	}
@@ -368,6 +382,7 @@ func (f *dnsCreationFixture) serveCreation(t *testing.T, w http.ResponseWriter, 
 			DomainId                                                               int
 			Domain, SubDomain, RecordType, RecordLine, RecordLineId, Value, Remark string
 			TTL                                                                    int
+			MX                                                                     *int
 		}
 		body, err := io.ReadAll(r.Body)
 		if err != nil || json.Unmarshal(body, &payload) != nil ||
@@ -378,7 +393,16 @@ func (f *dnsCreationFixture) serveCreation(t *testing.T, w http.ResponseWriter, 
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
-		actual = dnsFixtureCreatedRecord{provider.DNSRecordSpec{Name: payload.SubDomain + "." + payload.Domain, Type: payload.RecordType, Value: strings.TrimSuffix(payload.Value, "."), TTL: payload.TTL}, payload.Remark}
+		value := strings.TrimSuffix(payload.Value, ".")
+		if f.mx {
+			if payload.MX == nil || !strings.HasSuffix(payload.Value, ".") {
+				t.Error("missing MX priority or absolute hostname")
+				http.Error(w, "invalid request", http.StatusBadRequest)
+				return
+			}
+			value = strconv.Itoa(*payload.MX) + " " + value
+		}
+		actual = dnsFixtureCreatedRecord{provider.DNSRecordSpec{Name: payload.SubDomain + "." + payload.Domain, Type: payload.RecordType, Value: value, TTL: payload.TTL}, payload.Remark}
 	case r.Host == "alidns.aliyuncs.com" && r.Header.Get("X-ACS-Action") == "AddDomainRecord":
 		query := r.URL.Query()
 		ttl, err := strconv.Atoi(query.Get("TTL"))
@@ -388,7 +412,11 @@ func (f *dnsCreationFixture) serveCreation(t *testing.T, w http.ResponseWriter, 
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
-		actual.DNSRecordSpec = provider.DNSRecordSpec{Name: query.Get("RR") + "." + query.Get("DomainName"), Type: query.Get("Type"), Value: query.Get("Value"), TTL: ttl}
+		value := query.Get("Value")
+		if f.mx {
+			value = query.Get("Priority") + " " + value
+		}
+		actual.DNSRecordSpec = provider.DNSRecordSpec{Name: query.Get("RR") + "." + query.Get("DomainName"), Type: query.Get("Type"), Value: value, TTL: ttl}
 	case r.Host == "dns.cn-north-4.myhuaweicloud.com" && r.Method == http.MethodPost && r.URL.Path == "/v2/zones/"+f.id+"/recordsets":
 		var payload struct {
 			Name, Type, Description string
@@ -401,7 +429,14 @@ func (f *dnsCreationFixture) serveCreation(t *testing.T, w http.ResponseWriter, 
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
-		actual = dnsFixtureCreatedRecord{provider.DNSRecordSpec{Name: strings.TrimSuffix(payload.Name, "."), Type: payload.Type, Value: payload.Records[0], TTL: payload.TTL}, payload.Description}
+		value := payload.Records[0]
+		if f.mx {
+			if !strings.HasSuffix(value, ".") {
+				t.Error("missing absolute MX hostname")
+			}
+			value = strings.TrimSuffix(value, ".")
+		}
+		actual = dnsFixtureCreatedRecord{provider.DNSRecordSpec{Name: strings.TrimSuffix(payload.Name, "."), Type: payload.Type, Value: value, TTL: payload.TTL}, payload.Description}
 	default:
 		f.serveDNS(t, w, r)
 		return

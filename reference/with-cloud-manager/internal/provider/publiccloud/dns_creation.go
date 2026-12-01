@@ -27,7 +27,7 @@ func (c *Client) PrepareDNSRecordCreation(ctx context.Context, scope provider.Sc
 	if !c.profile.AllowDNSRecordCreation {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
-	if err := validateDNSCreation(zone, spec, operation); err != nil {
+	if err := c.validateDNSCreation(zone, spec, operation); err != nil {
 		return nil, err
 	}
 	records, err := c.ReadDNSRecords(ctx, scope, zone)
@@ -35,7 +35,7 @@ func (c *Client) PrepareDNSRecordCreation(ctx context.Context, scope provider.Sc
 		return nil, err
 	}
 	for _, record := range records {
-		if spec.ConflictsWith(zone, record) {
+		if spec.ConflictsWith(zone, c.name, record) {
 			return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 		}
 	}
@@ -61,7 +61,7 @@ func (c *Client) PrepareDNSRecordCreation(ctx context.Context, scope provider.Sc
 }
 
 func (c *Client) ObserveDNSRecordCreation(ctx context.Context, scope provider.Scope, zone provider.DNSZoneRef, spec provider.DNSRecordSpec, operation, receiptID string) (string, error) {
-	if err := validateDNSCreation(zone, spec, operation); err != nil {
+	if err := c.validateDNSCreation(zone, spec, operation); err != nil {
 		return "", err
 	}
 	if (receiptID != "" && !provider.ValidDNSRecordID(receiptID)) || (c.name == provider.AlibabaECS && receiptID == "") {
@@ -91,7 +91,7 @@ func (c *Client) ObserveDNSRecordCreation(ctx context.Context, scope provider.Sc
 			found = record
 			continue
 		}
-		if spec.ConflictsWith(zone, *record) {
+		if spec.ConflictsWith(zone, c.name, *record) {
 			return "", &provider.Failure{Kind: provider.PreconditionFailed}
 		}
 	}
@@ -110,9 +110,9 @@ func (c *Client) ObserveDNSRecordCreation(ctx context.Context, scope provider.Sc
 	return "", nil
 }
 
-func validateDNSCreation(zone provider.DNSZoneRef, spec provider.DNSRecordSpec, operation string) error {
+func (c *Client) validateDNSCreation(zone provider.DNSZoneRef, spec provider.DNSRecordSpec, operation string) error {
 	if normalized, ok := spec.Normalize(); !ok || normalized != spec ||
-		!spec.InZone(zone) || !provider.ValidDNSRecordID(operation) {
+		!spec.InZone(zone) || !spec.ValidFor(c.name) || !provider.ValidDNSRecordID(operation) {
 		return &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return nil
@@ -144,9 +144,18 @@ func (c *Client) createTencentDNSRecord(ctx context.Context, zone provider.DNSZo
 		Domain, SubDomain, RecordType, RecordLine, RecordLineId string
 		Value, Remark                                           string
 		TTL                                                     int
+		MX                                                      *int `json:",omitempty"`
 	}{
 		DomainID: id, Domain: zone.Name, SubDomain: dnsRelativeName(zone.Name, spec.Name), RecordType: spec.Type,
 		RecordLine: "默认", RecordLineId: "0", Value: tencentDNSRecordValue(spec.Type, spec.Value), Remark: marker, TTL: spec.TTL,
+	}
+	if spec.Type == "MX" {
+		priority, host, _ := strings.Cut(spec.Value, " ")
+		rank, err := strconv.Atoi(priority)
+		if err != nil {
+			return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.PreconditionFailed}
+		}
+		params.MX, params.Value = &rank, host+"."
 	}
 	var result struct {
 		RecordId  uint64
@@ -166,6 +175,11 @@ func (c *Client) createAlibabaDNSRecord(ctx context.Context, zone provider.DNSZo
 		"DomainName": {zone.Name}, "RR": {dnsRelativeName(zone.Name, spec.Name)}, "Type": {spec.Type},
 		"Value": {spec.Value}, "Line": {"default"}, "TTL": {strconv.Itoa(spec.TTL)},
 	}
+	if spec.Type == "MX" {
+		priority, host, _ := strings.Cut(spec.Value, " ")
+		query.Set("Priority", priority)
+		query.Set("Value", host)
+	}
 	var result struct{ RecordId, RequestId string }
 	if err := c.alibaba(ctx, alibabaDNSHost, "AddDomainRecord", alibabaDNSVersion, query, &result); err != nil {
 		return provider.LaunchReceipt{}, err
@@ -184,7 +198,7 @@ func (c *Client) createHuaweiDNSRecord(ctx context.Context, zone provider.DNSZon
 		Description string   `json:"description"`
 		TTL         int      `json:"ttl"`
 		Records     []string `json:"records"`
-	}{spec.Name + ".", spec.Type, marker, spec.TTL, []string{spec.Value}})
+	}{spec.Name + ".", spec.Type, marker, spec.TTL, huaweiDNSRecordValues(spec.Type, []string{spec.Value})})
 	if err != nil {
 		return provider.LaunchReceipt{}, err
 	}

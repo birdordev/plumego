@@ -23,10 +23,14 @@ func NormalizeDNSUpdateValues(raw []string) ([]string, bool) {
 		return nil, false
 	}
 	values := make([]string, len(raw))
-	for i, address := range raw {
-		value, err := netip.ParseAddr(address)
+	for i, input := range raw {
+		if mx := NormalizeDNSMailExchange(input); mx != "" {
+			values[i] = mx
+			continue
+		}
+		value, err := netip.ParseAddr(input)
 		if err != nil && len(raw) == 1 {
-			alias := dnsAliasTarget(address)
+			alias := dnsAliasTarget(input)
 			if alias != "" {
 				return []string{alias}, true
 			}
@@ -58,7 +62,8 @@ func (c DNSRecordUpdate) ValidFor(vendor string) bool {
 	}
 	values, ok := NormalizeDNSUpdateValues(c.Values)
 	target := c.Target()
-	return ok && slices.Equal(values, c.Values) && validDNSManagedRecord(c.Zone, target) && !c.Record.MatchesData(target)
+	return ok && slices.Equal(values, c.Values) && validDNSManagedRecord(c.Zone, target) && !c.Record.MatchesData(target) &&
+		(c.Record.Type != "MX" || validDNSMailExchanges(vendor, c.Values))
 }
 
 func (c DNSRecordUpdate) Target() DNSRecord {

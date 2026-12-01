@@ -34,7 +34,8 @@ export default function DNSRecordsPanel({ base, asset, signal }: { base: string;
           const values = (record.values && formatList(record.values)) ||
             (record.value_count ? translate('ui.dns_hidden_value_count', formatNumber(record.value_count)) : '')
           const enabled = record.status === 'active' || record.status === 'enable'
-          const validType = record.type === dnsRecordTypes.ipv4 || record.type === dnsRecordTypes.ipv6 ||
+          const isMX = record.type === dnsRecordTypes.mx
+          const validType = isMX || record.type === dnsRecordTypes.ipv4 || record.type === dnsRecordTypes.ipv6 ||
             (record.type === dnsRecordTypes.cname && record.name !== asset.name && record.values?.length === 1 && record.values[0] !== record.name)
           const editable = mayApply && !changed && !error && (enabled || record.status === 'disable') &&
             validType && Boolean(record.values?.length)
@@ -46,7 +47,7 @@ export default function DNSRecordsPanel({ base, asset, signal }: { base: string;
             <li key={record.id}>
               {[record.name, record.type, translate('ui.dns_ttl_value', formatSeconds(record.ttl)), record.status, record.line, values].filter(Boolean).join(' · ')}
               {' '}
-              {editable ? <button type="button" onClick={() => openDetail(
+              {editable && (enabled || !isMX || !record.values?.includes('0 .')) ? <button type="button" onClick={() => openDetail(
                 enabled ? translate('ui.request_to_disable_public_network_resolution') : translate('ui.request_to_enable_public_network_resolution'),
                 (stamp) => <DNSRecordStatusForm asset={asset} base={base} record={record} observedAt={snapshot.observedAt}
                   enabled={!enabled} stamp={stamp} />,

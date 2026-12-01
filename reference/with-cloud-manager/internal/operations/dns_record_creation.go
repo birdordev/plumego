@@ -61,10 +61,10 @@ func (s Store) SubmitDNSRecordCreation(ctx context.Context, token string, scope 
 			if err != nil {
 				return nil, err
 			}
-			if !publicCloudProvider(target.Provider) || !spec.InZone(zone) {
+			if !publicCloudProvider(target.Provider) || !spec.InZone(zone) || !spec.ValidFor(target.Provider) {
 				return nil, ErrInvalid
 			}
-			if err := ensureDNSRecordVacant(zone, spec, records); err != nil {
+			if err := ensureDNSRecordVacant(zone, target.Provider, spec, records); err != nil {
 				return nil, err
 			}
 			if err := checkDNSAliasSnapshot(ctx, tx, target, zone, spec.AliasChange(target.Provider, ""), input.ObservedAt); err != nil {
@@ -82,9 +82,9 @@ func (s Store) SubmitDNSRecordCreation(ctx context.Context, token string, scope 
 		})
 }
 
-func ensureDNSRecordVacant(zone provider.DNSZoneRef, spec provider.DNSRecordSpec, records []provider.DNSRecord) error {
+func ensureDNSRecordVacant(zone provider.DNSZoneRef, vendor string, spec provider.DNSRecordSpec, records []provider.DNSRecord) error {
 	for _, record := range records {
-		if spec.ConflictsWith(zone, record) {
+		if spec.ConflictsWith(zone, vendor, record) {
 			return ErrConflict
 		}
 	}
@@ -113,7 +113,7 @@ func checkDNSRecordCreation(ctx context.Context, tx *sql.Tx, w *work) (int64, er
 		return 0, err
 	}
 	if normalized, ok := change.spec.Normalize(); !ok || normalized != change.spec ||
-		!publicCloudProvider(target.Provider) || !change.spec.InZone(change.zone) || !dnsTaskMatches(w, change.spec.Type) {
+		!publicCloudProvider(target.Provider) || !change.spec.InZone(change.zone) || !change.spec.ValidFor(target.Provider) || !dnsTaskMatches(w, change.spec.Type) {
 		return 0, identity.ErrAccountStale
 	}
 	if err := inventory.CheckDNSZoneName(ctx, tx, scopeID, change.zone); err != nil {
@@ -127,7 +127,7 @@ func checkDNSRecordCreation(ctx context.Context, tx *sql.Tx, w *work) (int64, er
 		if zone != change.zone {
 			return 0, identity.ErrAccountStale
 		}
-		if err := ensureDNSRecordVacant(zone, change.spec, records); err != nil {
+		if err := ensureDNSRecordVacant(zone, target.Provider, change.spec, records); err != nil {
 			return 0, err
 		}
 		if err := checkDNSAliasSnapshot(ctx, tx, target, zone, change.spec.AliasChange(target.Provider, ""), time.Time{}); err != nil {
