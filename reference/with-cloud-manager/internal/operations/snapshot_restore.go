@@ -69,7 +69,7 @@ func (s Store) SubmitSnapshotRestore(ctx context.Context, token string, scope id
 		if err := checkBudget(ctx, tx, actor); err != nil {
 			return err
 		}
-		target, err := inventory.ResolveSnapshotMutation(ctx, tx, actor, input.Account, input.Region, input.AssetID, input.VolumeID, identity.Execute, true)
+		target, err := resolveSnapshotWrite(ctx, tx, actor, input.Account, input.Region, input.AssetID, input.VolumeID, restoreSnapshot)
 		if err != nil {
 			return err
 		}
@@ -156,6 +156,9 @@ func checkSnapshotRestore(ctx context.Context, tx *sql.Tx, w *work) error {
 	if target.ScopeID != snapshotScope || target.VolumeScopeID != volumeScope || target.OwnershipRevision != volumeRevision ||
 		target.Class != spec.Class || volumeRevision != w.ownership {
 		return identity.ErrAccountStale
+	}
+	if beforeWrite {
+		return checkAssetManagement(ctx, tx, target.ScopeID, spec.ID)
 	}
 	return nil
 }

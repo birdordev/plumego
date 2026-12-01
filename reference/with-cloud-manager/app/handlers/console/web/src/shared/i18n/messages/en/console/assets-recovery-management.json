@@ -1,0 +1,6 @@
+{
+  "ui.recovery_asset_management": "Snapshot and image management mode",
+  "ui.recovery_asset_management_help": "Observe-only and external modes block platform deletion, copying, restoration, and rollback. Settle pending operations involving this asset before switching modes.",
+  "ui.recovery_asset_management_save": "Save snapshot and image management mode",
+  "ui.recovery_asset_management_invalid": "Select a snapshot and image management mode."
+}

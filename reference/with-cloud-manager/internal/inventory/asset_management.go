@@ -84,7 +84,12 @@ func (s Store) withAssetManagement(ctx context.Context, token string, scope iden
 		if err != nil {
 			return err
 		}
-		binding, err := resolveMutation(ctx, tx, actor, target.Account, target.Region, target.ID, target.Kind, true, identity.View, write)
+		var binding MutationTarget
+		if target.Kind == provider.Snapshot {
+			binding, err = resolveSnapshotManagement(ctx, tx, actor, target, write)
+		} else {
+			binding, err = resolveMutation(ctx, tx, actor, target.Account, target.Region, target.ID, target.Kind, true, identity.View, write)
+		}
 		if err != nil {
 			return err
 		}
@@ -129,6 +134,8 @@ func assetManagementClass(kind provider.Kind) string {
 		return "network"
 	case provider.DatabaseInstance, provider.CacheInstance, provider.ObjectBucket, provider.KubernetesCluster:
 		return "service"
+	case provider.Snapshot, provider.Image:
+		return "artifact"
 	default:
 		return ""
 	}
@@ -148,6 +155,8 @@ func writeAssetManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	case "service":
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_operations
 			WHERE (scope_id,external_id)=($1,$2) AND status IN `+activeAssetWriteStatuses+`)`, scopeID, target.ID).Scan(&active)
+	case "artifact":
+		active, err = activeArtifactWrites(ctx, tx, actor.Tenant, target, scopeID)
 	default:
 		return identity.ErrAccountInvalid
 	}

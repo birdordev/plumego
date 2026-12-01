@@ -138,7 +138,7 @@ func writePowerManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 			    OR (op.action='resize-instance' AND resize.accept_auto_start)))
 		OR ($3 AND EXISTS (SELECT 1 FROM cmp_network_intents AS intent
 			JOIN cmp_instance_operations AS op USING (operation_id)
-			WHERE (intent.parent_scope_id,intent.parent_id)=($1,$2) AND intent.binding_address IS NOT NULL
+			WHERE (intent.parent_scope_id,intent.parent_id)=($1,$2) AND (intent.binding_address IS NOT NULL OR op.action='create-image')
 			AND op.status IN ('awaiting_approval','queued','applying','observing','needs_review')))
 		OR ($4 AND EXISTS (SELECT 1 FROM cmp_instance_console_grants
 			WHERE (scope_id,asset_id)=($1,$2) AND expires_at>statement_timestamp()

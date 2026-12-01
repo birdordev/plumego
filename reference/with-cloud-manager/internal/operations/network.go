@@ -253,6 +253,9 @@ func validateNetworkParent(ctx context.Context, tx *sql.Tx, actor identity.Scope
 	var conflict bool
 	switch input.Kind {
 	case provider.Image:
+		if err := checkInstanceManagement(ctx, tx, parent.ScopeID, input.ParentID, false); err != nil {
+			return 0, err
+		}
 		conflict, err = inventory.InstanceImageCreationActive(ctx, tx, parent.ScopeID, input.ParentID, opID)
 		if err == nil && !conflict {
 			err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_operations
@@ -260,6 +263,9 @@ func validateNetworkParent(ctx context.Context, tx *sql.Tx, actor identity.Scope
 				parent.ScopeID, input.ParentID).Scan(&conflict)
 		}
 	case provider.Snapshot:
+		if err := checkAssetManagement(ctx, tx, parent.ScopeID, input.ParentID); err != nil {
+			return 0, err
+		}
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS (
 			SELECT 1 FROM cmp_instance_operations
 			WHERE (volume_scope_id,volume_id)=($1,$2) AND status IN `+activeOperationStatuses+`

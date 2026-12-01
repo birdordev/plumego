@@ -19,6 +19,10 @@ const labels = new Map([
     title: translate('ui.service_management'), help: translate('ui.service_management_help'),
     save: translate('ui.service_management_save'), invalid: translate('ui.service_management_invalid'),
   }],
+  ['artifact', {
+    title: translate('ui.recovery_asset_management'), help: translate('ui.recovery_asset_management_help'),
+    save: translate('ui.recovery_asset_management_save'), invalid: translate('ui.recovery_asset_management_invalid'),
+  }],
 ])
 
 export const assetManagementActions: ListAssetActions = (asset) => {

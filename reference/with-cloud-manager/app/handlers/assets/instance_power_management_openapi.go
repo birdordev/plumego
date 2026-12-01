@@ -48,7 +48,7 @@ func NetworkManagementOpenAPI(hints map[string]openapi.Op, operation func(string
 
 func AssetManagementOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
 	assetManagementOpenAPI(hints, operation, AssetManagementRoute, "Asset", "asset",
-		"volume, database-instance, cache-instance, object-bucket, kubernetes-cluster, "+networkManagementKinds+" object-bucket also requires region=global.")
+		"volume, snapshot, image, database-instance, cache-instance, object-bucket, kubernetes-cluster, "+networkManagementKinds+" object-bucket also requires region=global.")
 }
 
 func assetManagementOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op, route, name, resource, kinds string) {

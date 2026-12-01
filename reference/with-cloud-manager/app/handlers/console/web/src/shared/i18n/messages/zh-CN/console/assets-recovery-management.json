@@ -1,0 +1,6 @@
+{
+  "ui.recovery_asset_management": "快照与镜像管理模式",
+  "ui.recovery_asset_management_help": "仅观察和外部管理模式会阻止平台发起删除、复制、恢复或回滚。切换前须处置涉及此资产的未结操作。",
+  "ui.recovery_asset_management_save": "保存快照与镜像管理模式",
+  "ui.recovery_asset_management_invalid": "请选择快照与镜像管理模式。"
+}

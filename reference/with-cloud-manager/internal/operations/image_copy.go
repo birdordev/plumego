@@ -91,6 +91,9 @@ func (s Store) SubmitImageCopy(ctx context.Context, token string, scope identity
 			image.CredentialRevision != source.CredentialRevision {
 			return identity.ErrAccountStale
 		}
+		if err := checkAssetManagement(ctx, tx, image.ScopeID, input.ImageID); err != nil {
+			return err
+		}
 		if err := checkCopySourceAvailable(ctx, tx, image.ScopeID, input.ImageID); err != nil {
 			return err
 		}
@@ -206,6 +209,11 @@ func checkImageCopy(ctx context.Context, tx *sql.Tx, w *work) error {
 	if source.ScopeID != n.parentScope || source.OwnershipRevision != expectedRevision || source.CredentialRevision != sourceRevision ||
 		source.MembershipRevision != destination.MembershipRevision || !copyAccountsMatch(source.AccountAccess, destination, i.account == w.Account) {
 		return identity.ErrAccountStale
+	}
+	if before {
+		if err := checkAssetManagement(ctx, tx, source.ScopeID, n.ParentID); err != nil {
+			return err
+		}
 	}
 	if w.Status == "queued" {
 		if err := checkDispatchApproval(ctx, tx, w, true); err != nil {

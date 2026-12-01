@@ -46,7 +46,11 @@ func resolveSnapshotWrite(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 			return inventory.SnapshotMutationTarget{}, ErrConflict
 		}
 	}
-	return inventory.ResolveSnapshotMutation(ctx, tx, actor, account, region, snapshotID, volumeID, identity.Execute, true)
+	target, err := inventory.ResolveSnapshotMutation(ctx, tx, actor, account, region, snapshotID, volumeID, identity.Execute, true)
+	if err != nil {
+		return target, err
+	}
+	return target, checkAssetManagement(ctx, tx, target.ScopeID, snapshotID)
 }
 
 func (s Store) processSnapshotRollback(ctx context.Context, task mq.Task, w work, client provider.InstanceOperator, scope provider.Scope) (bool, error) {

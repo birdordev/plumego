@@ -24,6 +24,7 @@ export const auditActions: Readonly<Partial<Record<string, string>>> = {
   'set-volume-management': translate('ui.volume_management_save'),
   'set-network-management': translate('ui.network_management_save'),
   'set-service-management': translate('ui.service_management_save'),
+  'set-artifact-management': translate('ui.recovery_asset_management_save'),
   register: translate('ui.registration'),
   'set-project-member': translate('ui.change_of_project_membership'),
   'create-tenant-project': translate('ui.create_tenant_project'),

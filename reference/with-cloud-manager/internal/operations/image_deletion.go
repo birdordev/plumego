@@ -101,6 +101,9 @@ func (s Store) SubmitImageDeletion(ctx context.Context, token string, scope iden
 }
 
 func checkImageDependencies(ctx context.Context, tx *sql.Tx, tenant string, input ImageDeletion, target inventory.MutationTarget, operationID string) error {
+	if err := checkAssetManagement(ctx, tx, target.ScopeID, input.AssetID); err != nil {
+		return err
+	}
 	var current, blocked bool
 	err := tx.QueryRowContext(ctx, `SELECT s.credential_revision=$6, EXISTS (
 		SELECT 1 FROM cmp_image_copy_reservations WHERE (scope_id,image_id)=($1,$5)

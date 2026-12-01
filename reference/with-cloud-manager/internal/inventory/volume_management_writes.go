@@ -15,7 +15,7 @@ func activeVolumeWrites(ctx context.Context, tx *sql.Tx, tenant string, target A
 			WHERE op.status IN `+active+` AND (op.scope_id,op.external_id)=($1,$2)
 			AND op.action IN ('resize-volume','release-volume'))
 		OR EXISTS (SELECT 1 FROM cmp_network_intents AS intent JOIN cmp_instance_operations AS op USING(operation_id)
-			WHERE (intent.parent_scope_id,intent.parent_id)=($1,$2) AND op.action='rollback-snapshot' AND op.status IN `+active+`)
+			WHERE (intent.parent_scope_id,intent.parent_id)=($1,$2) AND op.action IN ('create-snapshot','rollback-snapshot') AND op.status IN `+active+`)
 		OR EXISTS (SELECT 1 FROM cmp_instance_retirement_reservations AS reservation JOIN cmp_instance_operations AS op USING(operation_id)
 			WHERE (reservation.disk_scope,reservation.disk_id)=($1,$2) AND op.status IN `+active+`)
 		OR EXISTS (SELECT 1 FROM cmp_instance_deletion_preservation AS plan JOIN cmp_instance_operations AS op USING(operation_id)

@@ -1,0 +1,6 @@
+{
+  "ui.recovery_asset_management": "快照與映像管理模式",
+  "ui.recovery_asset_management_help": "僅觀察和外部管理模式會阻止平台發起刪除、複製、還原或回復。切換前須處理涉及此資產的未結操作。",
+  "ui.recovery_asset_management_save": "儲存快照與映像管理模式",
+  "ui.recovery_asset_management_invalid": "請選擇快照與映像管理模式。"
+}
