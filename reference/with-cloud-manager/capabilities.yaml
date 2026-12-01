@@ -168,6 +168,7 @@ platform:
   kvm-fenced-vm-recovery-console: phase-specific-observation-and-two-proof-absence-with-independent-review
   kvm-vm-shutdown: independent-approval-single-acpi-dispatch-and-persistent-offline-evidence
   kvm-vm-start: independent-approval-single-start-dispatch-and-persistent-running-evidence
+  kvm-vm-history: scoped-versioned-lifecycle-events-across-placements-with-api-cli-and-console
   kvm-vm-retirement: admin-and-independent-approval-two-absence-observations-and-retained-boot-volume
   kvm-retained-volume-cleanup: exact-backup-verification-single-dispatch-double-absence-and-fenced-resolution
   kvm-retained-volume-console: historical-placement-and-cleanup-history-with-backup-preview-independent-review-and-fenced-resolution

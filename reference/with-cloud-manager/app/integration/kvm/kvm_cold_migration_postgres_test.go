@@ -96,6 +96,14 @@ func TestAcceptanceKVMColdMigration(t *testing.T) {
 		queued.Placement != target.ID || queued.ImageSHA256 != image.SHA256 {
 		t.Fatalf("wrong migration handoff: %+v", queued)
 	}
+	var history kvm.VMHistory
+	expectKVM(t, kvmRequest(t, second, fixtureKVMOperator, "GET", path+"/history", "", "", nil), 200, &history)
+	if len(history.Events) < 2 || history.Events[0].Action != "vm_cold_handoff" ||
+		history.Events[0].Host != queued.Host || history.Events[0].Placement != target.ID ||
+		history.Events[0].Revision != queued.Revision || history.Events[0].State != "queued" ||
+		history.Events[len(history.Events)-1].Placement != source.ID {
+		t.Fatalf("history did not follow the VM while retaining its original placement: %+v", history)
+	}
 	var listed kvm.InventoryPage[kvm.VMSummary]
 	expectKVM(t, kvmRequest(t, second, fixtureKVMOperator, "GET", fixtureKVMProject+"/vms", "", "", nil), 200, &listed)
 	if len(listed.Items) != 1 || listed.Items[0].ID != vm.ID || listed.Items[0].Host != queued.Host || listed.Items[0].State != queued.State {

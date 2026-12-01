@@ -286,6 +286,17 @@ cloud-manager kvm get-vm TENANT PROJECT SITE VM
 
 登记写入授权前可驳回申请。登记后状态为 `powering_on`，后续轮询通过只读核对确认同一持久域已运行。域缺失、不符或仍关机时继续保留预留并等待核对，期间禁止代理换绑。需要现场处理时，可经宿主机隔离后独立核对域状态。已确认隔离且源域缺失的虚拟机可走故障疏散。
 
+## 虚拟机生命周期历史
+
+应用 `0263_kvm_vm_history` 后升级 API 副本。项目成员可在虚拟机详情选择「生命周期历史」，也可读取 `GET /v1/tenants/{tenant}/projects/{project}/kvm/sites/{site}/vms/{vm}/history`。返回创建、审批、开关机、退役、隔离恢复、冷迁移交接和实时迁移完成等已提交的状态变更。记录按同一 VM ID 保留，并携带当时的宿主机、放置、操作者、状态、观测和时间。一次性写入记录表示 API 已授权代理派发。运行或关机等终态为代理回报或现场审批后的结果。
+
+```bash
+cloud-manager kvm list-vm-history TENANT PROJECT SITE VM
+cloud-manager kvm list-vm-history TENANT PROJECT SITE VM AFTER
+```
+
+以响应的 `next` 续读时固定起始快照。事件版本 `revision` 和快照版本 `snapshot_revision` 使用十进制字符串，保留完整精度。API 默认每页 20 项，最多 100 项。迁移前及旧副本产生的审计记录保留在原账本中。从副本升级后开始关联精确的虚拟机版本，历史应允许出现版本间隔和空页。
+
 ## 自有 KVM 虚拟机退役
 
 执行 `cloud-manager migrate` 应用 `0114_kvm_vm_retirement`，更新 API 副本和宿主机代理。项目管理员可对已确认关机的 VM 提交退役。API 为 `POST /v1/tenants/{tenant}/projects/{project}/kvm/sites/{site}/vms/{vm}/retirement`，使用当前 VM 版本作为 `If-Match`，持久受理返回 202 和 VM 地址。独立审批人批准后，现有 `run-vm` 代理才可领取任务。登记写入授权前可拒绝申请并返回 `stopped`。

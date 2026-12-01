@@ -243,8 +243,10 @@ func completeLiveMigration(ctx context.Context, tx *sql.Tx, actor identity.Scope
 		WHERE vm_id=$1::uuid`, m.VM); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE cmp_kvm_live_migrations
+	if _, err := tx.ExecContext(ctx, `UPDATE cmp_kvm_live_migrations
 		SET status='completed',completed_at=clock_timestamp(),verified_source_uuid=$6::uuid,revision=revision+1 WHERE `+liveMigrationKey,
-		actor.Tenant, actor.Project, site, m.VM, m.ID, work.source.UUID)
-	return err
+		actor.Tenant, actor.Project, site, m.VM, m.ID, work.source.UUID); err != nil {
+		return err
+	}
+	return recordVMEvent(ctx, tx, actor, site, m.VM, "vm_live_migrated")
 }

@@ -1,0 +1,22 @@
+{
+  "kvm.history.back": "Back to VM details",
+  "kvm.history.cold_handoff": "Cold migration handed off",
+  "kvm.history.create_approved": "Creation approved",
+  "kvm.history.create_rejected": "Creation rejected",
+  "kvm.history.create_requested": "Creation requested",
+  "kvm.history.define_dispatched": "Domain definition authorized",
+  "kvm.history.empty": "No linked lifecycle events yet.",
+  "kvm.history.live_migrated": "Live migration completed",
+  "kvm.history.recovered": "Fenced host recovery confirmed",
+  "kvm.history.retire_approved": "Retirement approved",
+  "kvm.history.retire_rejected": "Retirement rejected",
+  "kvm.history.shutdown_approved": "Shutdown approved",
+  "kvm.history.shutdown_dispatched": "Shutdown authorized",
+  "kvm.history.shutdown_rejected": "Shutdown rejected",
+  "kvm.history.stage_dispatched": "Boot volume staging authorized",
+  "kvm.history.start_approved": "Start approved",
+  "kvm.history.start_dispatched": "Start authorized",
+  "kvm.history.start_rejected": "Start rejected",
+  "kvm.history.title": "Lifecycle history",
+  "kvm.history.undefine_dispatched": "Domain removal authorized"
+}

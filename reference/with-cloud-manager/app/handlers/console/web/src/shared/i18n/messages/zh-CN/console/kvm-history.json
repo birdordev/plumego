@@ -1,0 +1,22 @@
+{
+  "kvm.history.back": "返回虚拟机详情",
+  "kvm.history.cold_handoff": "已交接冷迁移",
+  "kvm.history.create_approved": "已批准创建",
+  "kvm.history.create_rejected": "已拒绝创建",
+  "kvm.history.create_requested": "已申请创建",
+  "kvm.history.define_dispatched": "已授权定义虚拟机",
+  "kvm.history.empty": "当前没有已关联的生命周期记录。",
+  "kvm.history.live_migrated": "已完成实时迁移",
+  "kvm.history.recovered": "已确认隔离后恢复结果",
+  "kvm.history.retire_approved": "已批准退役",
+  "kvm.history.retire_rejected": "已拒绝退役",
+  "kvm.history.shutdown_approved": "已批准关机",
+  "kvm.history.shutdown_dispatched": "已授权关机",
+  "kvm.history.shutdown_rejected": "已拒绝关机",
+  "kvm.history.stage_dispatched": "已授权准备启动卷",
+  "kvm.history.start_approved": "已批准开机",
+  "kvm.history.start_dispatched": "已授权开机",
+  "kvm.history.start_rejected": "已拒绝开机",
+  "kvm.history.title": "生命周期历史",
+  "kvm.history.undefine_dispatched": "已授权移除域定义"
+}

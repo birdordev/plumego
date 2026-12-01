@@ -83,7 +83,7 @@ func (s Store) ReviewVM(ctx context.Context, token string, scope identity.Scope,
 		if err != nil {
 			return err
 		}
-		return recordEvent(ctx, tx, actor, site, v.Host, event, v.Placement)
+		return recordVMEvent(ctx, tx, actor, site, id, event)
 	})
 	return result.VM, err
 }

@@ -32,6 +32,7 @@ func kvmVMHints(hints map[string]openapi.Op, operation func(string, string, stri
 	hints["POST "+kvmVMRetirementRoute] = retirement
 	hints["POST "+kvmVMsRoute] = submit
 	hints["GET "+kvmVMRoute] = operation("getKVMVM", "200", "The project VM's task state and observation", false)
+	hints["GET "+kvmVMHistoryRoute] = kvmVMHistoryHint(operation)
 	hints["POST "+kvmVMRoute+"/review"] = review
 	fenced := operation("requestKVMFencedVMRecovery", "202", "Record an outstanding on-site observation for a VM on a fenced host", true)
 	fenced.Params = review.Params

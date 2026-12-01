@@ -47,7 +47,7 @@ func (s Store) RequestVMStart(ctx context.Context, token string, scope identity.
 		if err != nil {
 			return err
 		}
-		return recordEvent(ctx, tx, actor, site, v.Host, "vm_start_request", v.Placement)
+		return recordVMEvent(ctx, tx, actor, site, id, "vm_start_request")
 	})
 	return result.VM, err
 }
@@ -73,7 +73,7 @@ func reviewVMStart(ctx context.Context, tx *sql.Tx, actor identity.Scope, site s
 	} else if err := settleVMStart(ctx, tx, v.ID, "stopped", v.Observation); err != nil {
 		return err
 	}
-	return recordEvent(ctx, tx, actor, site, v.Host, event, v.Placement)
+	return recordVMEvent(ctx, tx, actor, site, v.ID, event)
 }
 
 func settleVMStart(ctx context.Context, tx *sql.Tx, id, state, evidence string) error {

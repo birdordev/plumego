@@ -14,7 +14,7 @@ import (
 )
 
 func (h kvmHTTP) getHostFence(ctx context.Context, w http.ResponseWriter, r *http.Request, token string, scope identity.Scope, site string) error {
-	after, limit, err := hostFencePageQuery(r.URL.RawQuery, 20)
+	after, limit, err := kvmHistoryPageQuery(r.URL.RawQuery, 20)
 	if err != nil {
 		return err
 	}
@@ -27,7 +27,7 @@ func (h kvmHTTP) getHostFence(ctx context.Context, w http.ResponseWriter, r *htt
 }
 
 func (h kvmHTTP) listHostFenceWork(ctx context.Context, w http.ResponseWriter, r *http.Request, token string, scope identity.Scope, site string) error {
-	after, limit, err := hostFencePageQuery(r.URL.RawQuery, 50)
+	after, limit, err := kvmHistoryPageQuery(r.URL.RawQuery, 50)
 	if err != nil {
 		return err
 	}
@@ -39,7 +39,7 @@ func (h kvmHTTP) listHostFenceWork(ctx context.Context, w http.ResponseWriter, r
 	return nil
 }
 
-func hostFencePageQuery(raw string, limit int) (string, int, error) {
+func kvmHistoryPageQuery(raw string, limit int) (string, int, error) {
 	query, err := url.ParseQuery(raw)
 	if err != nil {
 		return "", 0, kvm.ErrInvalid

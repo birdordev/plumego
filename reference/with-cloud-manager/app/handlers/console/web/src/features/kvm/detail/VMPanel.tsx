@@ -8,6 +8,7 @@ import { useDetailAction } from '../../../shared/detail/useDetailAction'
 import type { Project } from '../../session/store'
 import { changeVM, readVM, type VMAction } from '../api'
 import { openColdMigrations } from '../cold-migration/open'
+import { openVMHistory } from '../history/open'
 import { vmStatus } from '../labels'
 import { openLiveMigrations } from '../live-migration/open'
 import type { VMDetail } from '../schema'
@@ -65,6 +66,7 @@ export default function VMPanel({ base, target, site, sitePath, role, stamp, sig
         backToVM: () => { void onChanged(); reload() },
       })}>{translate('ui.cold_migration_and_single_plane_evacuation')}</button>
       <button type="button" disabled={busy} onClick={() => openVMVolumes({ target, sitePath, role, back: reload })}>{translate('ui.retain_volume_and_clean_history')}</button>
+      <button type="button" disabled={busy} onClick={() => openVMHistory(target, vm.id, reload)}>{translate('kvm.history.title')}</button>
       <button type="button" disabled={busy} onClick={reload}>{translate('ui.refresh_details')}</button>
       {back && <button type="button" disabled={busy} onClick={back}>{translate('ui.back_to_host_fencing')}</button>}
     </div>}

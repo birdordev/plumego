@@ -35,7 +35,7 @@ func (s Store) RequestVMShutdown(ctx context.Context, token string, scope identi
 		if err != nil {
 			return err
 		}
-		return recordEvent(ctx, tx, actor, site, v.Host, "vm_shutdown_request", v.Placement)
+		return recordVMEvent(ctx, tx, actor, site, id, "vm_shutdown_request")
 	})
 	return result.VM, err
 }
@@ -63,5 +63,5 @@ func reviewVMShutdown(ctx context.Context, tx *sql.Tx, actor identity.Scope, sit
 		revision=revision+1,updated_at=clock_timestamp() WHERE vm_id=$1::uuid`, v.ID); err != nil {
 		return err
 	}
-	return recordEvent(ctx, tx, actor, site, v.Host, event, v.Placement)
+	return recordVMEvent(ctx, tx, actor, site, v.ID, event)
 }

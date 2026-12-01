@@ -66,6 +66,7 @@ const kvmUsage = `usage: cloud-manager kvm COMMAND TENANT PROJECT SITE
   run-volume-cleanup HOST GENERATION PLACEMENT CLEANUP < agent.json
   shutdown-vm VM REVISION
   start-vm VM REVISION
+  list-vm-history VM [AFTER]
   retire-vm VM REVISION
   review-vm VM REVISION < review.json
   run-vm HOST GENERATION < agent.json`
@@ -150,6 +151,16 @@ func PlanKVMRequest(base *url.URL, args []string) (projecthttp.Request, error) {
 		return projecthttp.Request{}, usage
 	}
 	id := url.PathEscape(args[4])
+	if args[0] == "list-vm-history" && kvmMachineUUID.MatchString(args[4]) && (len(args) == 5 || len(args) == 6) {
+		target := site.JoinPath("vms", id, "history")
+		if len(args) == 6 {
+			if !models.ValidRequestSegment(args[5]) {
+				return projecthttp.Request{}, usage
+			}
+			target.RawQuery = url.Values{"after": {args[5]}}.Encode()
+		}
+		return projecthttp.Request{Target: target, Method: http.MethodGet, Status: http.StatusOK}, nil
+	}
 	host := site.JoinPath("hosts", id)
 	placement := site.JoinPath("placements", id)
 	switch args[0] {

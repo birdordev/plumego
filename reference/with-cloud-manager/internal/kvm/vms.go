@@ -163,7 +163,7 @@ func (s Store) SubmitVM(ctx context.Context, token string, scope identity.Scope,
 		if err != nil {
 			return err
 		}
-		return recordEvent(ctx, tx, actor, site, p.Host, "vm_submit", p.ID)
+		return recordVMEvent(ctx, tx, actor, site, id, "vm_submit")
 	})
 	return result.VM, err
 }

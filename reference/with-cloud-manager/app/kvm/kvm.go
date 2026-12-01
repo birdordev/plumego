@@ -80,6 +80,7 @@ func Register(app *core.App, store kvm.Store) error {
 		app.Post(kvmVolumeCleanupAgentRoute, h.endpoint(h.applyVolumeCleanup)),
 		app.Post(kvmVMsRoute, h.endpoint(h.submitVM)),
 		app.Get(kvmVMRoute, h.endpoint(h.getVM)),
+		app.Get(kvmVMHistoryRoute, h.endpoint(h.listVMHistory)),
 		app.Get(kvmFencedVMRecoveryRoute, h.endpoint(h.getFencedVMRecovery)),
 		app.Post(kvmFencedVMRecoveryRoute, h.endpoint(h.requestFencedVMRecovery)),
 		app.Post(kvmFencedVMRecoveryRoute+"/review", h.endpoint(h.reviewFencedVMRecovery)),

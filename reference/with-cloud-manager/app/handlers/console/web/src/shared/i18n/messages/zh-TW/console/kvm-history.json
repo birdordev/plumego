@@ -1,0 +1,22 @@
+{
+  "kvm.history.back": "返回虛擬機器詳情",
+  "kvm.history.cold_handoff": "已交接冷遷移",
+  "kvm.history.create_approved": "已批准建立",
+  "kvm.history.create_rejected": "已拒絕建立",
+  "kvm.history.create_requested": "已申請建立",
+  "kvm.history.define_dispatched": "已授權定義虛擬機器",
+  "kvm.history.empty": "目前沒有已關聯的生命週期記錄。",
+  "kvm.history.live_migrated": "已完成即時遷移",
+  "kvm.history.recovered": "已確認隔離後復原結果",
+  "kvm.history.retire_approved": "已批准退役",
+  "kvm.history.retire_rejected": "已拒絕退役",
+  "kvm.history.shutdown_approved": "已批准關機",
+  "kvm.history.shutdown_dispatched": "已授權關機",
+  "kvm.history.shutdown_rejected": "已拒絕關機",
+  "kvm.history.stage_dispatched": "已授權準備開機磁碟",
+  "kvm.history.start_approved": "已批准開機",
+  "kvm.history.start_dispatched": "已授權開機",
+  "kvm.history.start_rejected": "已拒絕開機",
+  "kvm.history.title": "生命週期歷程",
+  "kvm.history.undefine_dispatched": "已授權移除網域定義"
+}

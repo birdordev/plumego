@@ -152,7 +152,7 @@ func (s Store) ArmVM(ctx context.Context, token string, scope identity.Scope, si
 		if err != nil {
 			return err
 		}
-		return recordEvent(ctx, tx, actor, site, hostID, event, v.Placement)
+		return recordVMEvent(ctx, tx, actor, site, id, event)
 	})
 	return result.VM, err
 }
@@ -240,7 +240,7 @@ func (s Store) ObserveVM(ctx context.Context, token string, scope identity.Scope
 		if err != nil || next == v.State {
 			return err
 		}
-		return recordEvent(ctx, tx, actor, site, hostID, "vm_"+next, v.Placement)
+		return recordVMEvent(ctx, tx, actor, site, id, "vm_"+next)
 	})
 	return result.VM, err
 }

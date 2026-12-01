@@ -62,6 +62,9 @@ func (s Store) ReviewFencedVMRecovery(ctx context.Context, token string, scope i
 			if err := applyFencedVMRecovery(ctx, tx, v, r, state, actor.Principal, member.Revision); err != nil {
 				return err
 			}
+			if err := recordVMEvent(ctx, tx, actor, site, id, "vm_recovered"); err != nil {
+				return err
+			}
 		}
 		result, err = scanFencedVMRecovery(tx.QueryRowContext(ctx, `UPDATE cmp_kvm_fenced_vm_recoveries
 			SET status=$3,result_state=$4,reviewer_id=$5,reviewer_revision=$6,reviewed_at=clock_timestamp()
