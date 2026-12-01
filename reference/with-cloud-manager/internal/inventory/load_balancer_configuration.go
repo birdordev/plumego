@@ -195,7 +195,8 @@ func LoadBalancerComponentName(ctx context.Context, tx *sql.Tx, target MutationT
   CROSS JOIN LATERAL jsonb_array_elements(c.configuration->$5::text) AS component(item)
   WHERE (c.scope_id,c.external_id,c.credential_revision)=($1,$2,$3)
     AND item->>'id'=$4 AND o.load_balancer->>'product' IS NOT NULL
-      AND (NOT $6::boolean OR item->'exclusive'='true'::jsonb)`,
+      AND (NOT $6::boolean OR CASE WHEN o.load_balancer->>'product'='alibaba-clb'
+            THEN item->>'kind'='virtual' ELSE item->'exclusive'='true'::jsonb END)`,
 		target.ScopeID, rename.ID, target.CredentialRevision, id, section, exclusive).Scan(&name, &product)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", identity.ErrAccountStale
@@ -214,9 +215,10 @@ func RecordLoadBalancerComponentName(ctx context.Context, tx *sql.Tx, scopeID in
     CROSS JOIN LATERAL jsonb_array_elements(saved.configuration->$6::text) WITH ORDINALITY AS component(item,position)
     WHERE (saved.scope_id,saved.external_id)=($1,$2)
       AND item->>'id'=$3 AND COALESCE(item->>'name','') IN ($4,$5::text)
-      AND (NOT $7::boolean OR item->'exclusive'='true'::jsonb)
+      AND (NOT $7::boolean OR CASE WHEN $8='alibaba-clb'
+            THEN item->>'kind'='virtual' ELSE item->'exclusive'='true'::jsonb END)
   ) AS selected
-  WHERE (c.scope_id,c.external_id)=($1,$2)`, scopeID, rename.ID, id, rename.CurrentName, rename.Name, section, exclusive)
+  WHERE (c.scope_id,c.external_id)=($1,$2)`, scopeID, rename.ID, id, rename.CurrentName, rename.Name, section, exclusive, rename.Product)
 	if err != nil {
 		return err
 	}

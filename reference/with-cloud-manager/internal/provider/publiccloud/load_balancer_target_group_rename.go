@@ -85,6 +85,9 @@ func (c *Client) readExclusiveLoadBalancerGroup(ctx context.Context, scope provi
 		return exclusiveLoadBalancerGroup{}, &provider.Failure{Kind: provider.Unsupported}
 	}
 	if c.name == provider.AlibabaECS {
+		if product == "alibaba-clb" {
+			return c.readAlibabaClassicTargetGroup(ctx, scope.Region, parentID, groupID)
+		}
 		return c.readAlibabaTargetGroup(ctx, scope.Region, parentID, product, groupID)
 	}
 	parent, err := c.observeLoadBalancer(ctx, scope, parentID)
@@ -166,6 +169,9 @@ func (c *Client) readAlibabaTargetGroup(ctx context.Context, region, parentID, p
 }
 
 func (c *Client) renameAlibabaTargetGroup(ctx context.Context, region string, target provider.LoadBalancerRename) (string, error) {
+	if target.Product == "alibaba-clb" {
+		return c.renameAlibabaClassicTargetGroup(ctx, region, target)
+	}
 	product := alibabaLoadBalancerGroupProduct(target.Product)
 	host, version := alibabaModernLBEndpoint(region, product)
 	query := url.Values{"ServerGroupId": {target.TargetGroupID}, "ServerGroupName": {target.Name}}

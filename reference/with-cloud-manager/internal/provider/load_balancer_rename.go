@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"regexp"
+	"strings"
 )
 
 type LoadBalancerRename struct {
@@ -34,8 +35,13 @@ func (target LoadBalancerRename) ValidFor(vendor string) bool {
 			return false
 		}
 	}
-	if target.TargetGroupID != "" && (target.ListenerID != "" || !ValidLoadBalancerTargetGroupID(target.TargetGroupID) || target.Product == "alibaba-clb") {
-		return false
+	if target.TargetGroupID != "" {
+		if target.ListenerID != "" || !ValidLoadBalancerTargetGroupID(target.TargetGroupID) {
+			return false
+		}
+		if target.Product == "alibaba-clb" && (!strings.HasPrefix(target.TargetGroupID, "rsp-") || len(target.TargetGroupID) == len("rsp-")) {
+			return false
+		}
 	}
 	return validLoadBalancerProduct(vendor, target.Product)
 }

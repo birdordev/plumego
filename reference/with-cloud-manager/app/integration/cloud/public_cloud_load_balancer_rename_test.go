@@ -31,6 +31,7 @@ type loadBalancerRenameFixture struct {
 	loadBalancerConfigurationFixture
 	classicProtocol string
 	name            atomic.Value
+	previousName    atomic.Value
 	writes          atomic.Int32
 	jobReads        atomic.Int32
 	settled         atomic.Bool
@@ -100,18 +101,29 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 	action, suffix := "rename-load-balancer", "rename"
 	reason := "load_balancer_name_observed"
 	component := f.listener != "" || f.group != ""
+	classicGroup := f.product == "alibaba-clb" && f.group != ""
+	classicTopic := ""
+	switch {
+	case classicGroup:
+		classicTopic = "cmp.load-balancer.alibaba-classic-target-group-rename.v1"
+	case f.classicProtocol != "":
+		classicTopic = "cmp.load-balancer.alibaba-classic-listener-rename.v1"
+	}
 	const otherParent = "alternate-parent"
 	inventoryStore := inventory.NewStore(db)
 	inventoryKey := inventory.Key{Tenant: "tenant", Account: f.vendor, Region: f.region, Kind: provider.LoadBalancer}
 	configRequest := provider.LoadBalancerConfigurationRequest{ID: f.id}
 	readConfig := func(context.Context, provider.Scope, provider.LoadBalancerConfigurationRequest) (provider.LoadBalancerConfiguration, error) {
 		if f.group != "" {
+			group := provider.LoadBalancerTargetGroup{ID: f.group, Name: "balancer", Algorithm: "round-robin", Exclusive: true}
+			other := provider.LoadBalancerTargetGroup{ID: "shared-group", Name: "shared"}
+			if classicGroup {
+				group.Kind, group.Exclusive = provider.LoadBalancerVirtualGroup, false
+				other.ID, other.Kind = "rsp-primary-secondary", provider.LoadBalancerPrimarySecondaryGroup
+			}
 			return provider.LoadBalancerConfiguration{
-				Listeners: []provider.LoadBalancerListener{{ID: "fixture-listener", Name: "routing", Protocol: "TCP", Port: 443, TargetGroupIDs: []string{f.group}}},
-				TargetGroups: []provider.LoadBalancerTargetGroup{
-					{ID: f.group, Name: "balancer", Algorithm: "round-robin", Exclusive: true},
-					{ID: "shared-group", Name: "shared"},
-				},
+				Listeners:    []provider.LoadBalancerListener{{ID: "fixture-listener", Name: "routing", Protocol: "TCP", Port: 443, TargetGroupIDs: []string{f.group}}},
+				TargetGroups: []provider.LoadBalancerTargetGroup{group, other},
 			}, nil
 		}
 		protocol := "TCP"
@@ -271,11 +283,11 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 		if _, err := store.Approve(ctx, lbConfigurationReviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
-		if f.classicProtocol != "" {
+		if classicTopic != "" {
 			var topic string
 			if err := db.QueryRowContext(ctx, `SELECT topic FROM cmp_operation_tasks WHERE id=$1`, op.ID).Scan(&topic); err != nil ||
-				topic != "cmp.load-balancer.alibaba-classic-listener-rename.v1" {
-				t.Fatalf("classic listener operation entered the wrong queue: %s %v", topic, err)
+				topic != classicTopic {
+				t.Fatalf("classic rename operation entered the wrong queue: %s %v", topic, err)
 			}
 		}
 	}
@@ -293,7 +305,11 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 		submit("project", "invalid-listener", `"1"`, bytes.Replace(request, []byte(f.listener), []byte("../unexpected"), 1), http.StatusBadRequest)
 	}
 	if f.group != "" {
-		submit("project", "shared-group", `"1"`, bytes.Replace(request, []byte(f.group), []byte("shared-group"), 1), http.StatusPreconditionFailed)
+		ineligible := "shared-group"
+		if classicGroup {
+			ineligible = "rsp-primary-secondary"
+		}
+		submit("project", "ineligible-group", `"1"`, bytes.Replace(payload("shared", "north-edge"), []byte(f.group), []byte(ineligible), 1), http.StatusPreconditionFailed)
 	}
 	disabled := submit("project", "disabled", `"1"`, request, http.StatusAccepted)
 	if disabled.Status != "awaiting_approval" {
@@ -344,28 +360,28 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 			t.Fatal(err)
 		}
 	}
-	if f.classicProtocol == "TCP" {
+	if f.classicProtocol == "TCP" || classicGroup {
 		canceled := submit("project", "cancel-before-dispatch", `"1"`, request, http.StatusAccepted)
 		pauseDispatch.Store(true)
 		approve(canceled)
 		select {
 		case <-checked:
 		case <-time.After(5 * time.Second):
-			t.Fatal("worker did not claim the classic listener operation")
+			t.Fatal("worker did not claim the classic rename operation")
 		}
 		var queueState string
 		if err := db.QueryRowContext(ctx, `SELECT state FROM cmp_operation_queue_snapshot WHERE operation_id=$1`, canceled.ID).
 			Scan(&queueState); err != nil || queueState != "leased" {
-			t.Fatalf("classic listener lease not visible in queue snapshot: %s %v", queueState, err)
+			t.Fatalf("classic rename lease not visible in queue snapshot: %s %v", queueState, err)
 		}
 		op, err := store.CancelBeforeDispatch(ctx, lbConfigurationActor, scope, canceled.ID)
 		if err != nil || op.OutcomeReason != "canceled_before_dispatch" {
-			t.Fatalf("classic listener cancellation: %+v %v", op, err)
+			t.Fatalf("classic rename cancellation: %+v %v", op, err)
 		}
 		close(resume)
 		waitPITRDone(t, db, canceled.ID)
 		if f.writes.Load() != 0 {
-			t.Fatal("canceled classic listener operation reached the vendor")
+			t.Fatal("canceled classic rename operation reached the vendor")
 		}
 	}
 
@@ -442,11 +458,11 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 		first.LoadBalancerRenameIntent.CurrentName != "balancer" || first.LoadBalancerRenameIntent.ListenerID != f.listener || first.LoadBalancerRenameIntent.TargetGroupID != f.group || first.ProviderRequestID != fixtureLoadBalancerReceipt {
 		t.Fatalf("bad confirmed operation: %+v", first)
 	}
-	if f.classicProtocol != "" {
+	if classicTopic != "" {
 		var firstLeaseRecorded bool
 		if err := db.QueryRowContext(ctx, `SELECT first_lease_at IS NOT NULL FROM cmp_operation_tasks WHERE id=$1`, first.ID).
 			Scan(&firstLeaseRecorded); err != nil || !firstLeaseRecorded {
-			t.Fatalf("classic listener queue lost first lease evidence: %t %v", firstLeaseRecorded, err)
+			t.Fatalf("classic rename queue lost first lease evidence: %t %v", firstLeaseRecorded, err)
 		}
 	}
 	if !component {
@@ -486,7 +502,7 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 		}
 		if f.group != "" {
 			if len(cfg.Listeners) != 1 || len(cfg.TargetGroups) != 2 || cfg.Listeners[0].Name != "routing" ||
-				cfg.TargetGroups[0].Name != "south-edge" || cfg.TargetGroups[0].Algorithm != "ROUND-ROBIN" || !cfg.TargetGroups[0].Exclusive ||
+				cfg.TargetGroups[0].Name != "south-edge" || cfg.TargetGroups[0].Algorithm != "ROUND-ROBIN" || cfg.TargetGroups[0].Exclusive == classicGroup ||
 				cfg.TargetGroups[1].Name != "shared" || cfg.TargetGroups[1].Exclusive {
 				t.Fatalf("target group projection incomplete: %+v", cfg)
 			}
@@ -580,6 +596,7 @@ func (f *loadBalancerRenameFixture) acceptRename(t *testing.T, w http.ResponseWr
 		return false
 	}
 	f.writes.Add(1)
+	f.previousName.Store(f.name.Load())
 	f.name.Store(desired)
 	f.settled.Store(false)
 	if f.dropReply.Load() {
@@ -696,6 +713,9 @@ func (f *loadBalancerRenameFixture) alibabaRename(t *testing.T, w http.ResponseW
 	}
 	if f.classicProtocol != "" {
 		return f.alibabaClassicListenerRename(t, w, action, q)
+	}
+	if f.product == "alibaba-clb" && f.group != "" {
+		return f.alibabaClassicTargetGroupRename(t, w, action, q)
 	}
 	status := "Active"
 	if !f.settled.Load() && (f.product != "alibaba-nlb" || f.dropReply.Load()) {

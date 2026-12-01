@@ -239,7 +239,7 @@ Worker 在写入前校验批准记录、账号代次、父实例归属和云端�
 
 ## 负载均衡后端组改名
 
-迁移 `0062_load_balancer_target_group_rename` 后重新刷新目标负载均衡的配置快照。云端关联清单确认后端组仅属于该实例时，快照返回 `exclusive: true`，控制台为该组提供“申请后端组改名”。API 为 `POST /v1/tenants/{tenant}/projects/{project}/load-balancers/rename-target-group`，受理后返回 `202` 和操作地址。需要账号写入模式、Worker 私有凭据配置 `"allow_load_balancer_target_group_rename": true` 及独立审批。
+迁移 `0062_load_balancer_target_group_rename` 后重新刷新目标负载均衡的配置快照。控制台为快照中带有 `exclusive: true` 的通用型后端组提供改名入口。应用传统 CLB 专用迁移后，阿里云 `kind: virtual` 的虚拟服务器组也可提交。API 为 `POST /v1/tenants/{tenant}/projects/{project}/load-balancers/rename-target-group`，受理后返回 `202` 和操作地址。需要账号写入模式、Worker 私有凭据配置 `"allow_load_balancer_target_group_rename": true` 及独立审批。
 
 ```sh
 cloud-manager operations rename-load-balancer-target-group TENANT PROJECT --idempotency-key REQUEST_KEY --if-match 7 < rename-target-group.json
@@ -249,16 +249,19 @@ cloud-manager operations rename-load-balancer-target-group TENANT PROJECT --idem
 {"account":"prod-cloud","region":"cn-hangzhou","asset_id":"nlb-example","target_group_id":"sgp-example","current_name":"group-old","name":"group-new"}
 ```
 
-`If-Match` 使用父负载均衡归属版本。`current_name` 使用最近一次有效配置快照中的组名，名称规则与实例改名相同。共享组、独占证据缺失的组和传统负载均衡的默认、主备及虚拟组暂不可通过此入口修改。同一账号和地域下，同一个后端组只允许一条活动改名申请。
+`If-Match` 使用父负载均衡归属版本。`current_name` 使用最近一次有效配置快照中的组名，名称规则与实例改名相同。通用型产品须有独占关联证据。传统型产品仅支持阿里云虚拟服务器组的名称变更，默认组和主备组不可提交。同一账号和地域下，同一个后端组只允许一条活动改名申请。
 
 | 产品 | 点查、修改及任务证据 |
 | --- | --- |
 | 腾讯云通用 CLB | `DescribeLoadBalancers`、`DescribeTargetGroups`、`ModifyTargetGroupAttribute`。以组名、完整关联及父实例状态核对结果。 [目标组属性](https://cloud.tencent.com/document/product/214/40552) |
 | 阿里云 ALB | `ListServerGroups`、`UpdateServerGroupAttribute`、`ListAsynJobs`。点查关联清单和组状态，核对任务关联的后端组。 [更新后端组](https://www.alibabacloud.com/help/en/slb/application-load-balancer/developer-reference/api-alb-2020-06-16-updateservergroupattribute) |
 | 阿里云 NLB | `ListServerGroups`、`UpdateServerGroupAttribute`、`GetJobStatus`。点查关联清单和组状态，核对回执及任务状态。 [更新后端组](https://www.alibabacloud.com/help/en/slb/network-load-balancer/developer-reference/api-nlb-2022-04-30-updateservergroupattribute) |
+| 阿里云传统 CLB | `DescribeVServerGroupAttribute` 返回的父实例 ID 和虚拟服务器组 ID 须与申请一致。`SetVServerGroupAttribute` 只传地域、组 ID 和新名称。 [查询虚拟服务器组](https://www.alibabacloud.com/help/en/slb/classic-load-balancer/developer-reference/api-slb-2014-05-15-describevservergroupattribute) · [更新虚拟服务器组](https://www.alibabacloud.com/help/en/slb/classic-load-balancer/developer-reference/api-slb-2014-05-15-setvservergroupattribute) |
 | 华为云 ELB V3 | `ListLoadBalancers`、`ShowPool`、`UpdatePool`。核对所用云项目、后端组和父实例。 [查询后端组](https://support.huaweicloud.com/api-elb/ShowPool.html) · [更新后端组](https://support.huaweicloud.com/api-elb/UpdatePool.html) |
 
 Worker 在发送前复核审批、归属版本及云端关联。只发送名称更新，回执丢失后进行只读对账。只有同一后端组仍独占关联且名称已确认时，平台才原子更新快照和成功事件，并阻止此前开始的刷新覆盖变更。厂商接口没有按父实例做条件更新，平台外创建关联仍可能发生在点查和发送之间。真实厂商沙箱仍待验收。
+
+启用传统 CLB 虚拟组改名时，先应用 `0255_alibaba_classic_target_group_rename`，再升级 API 和长操作 Worker。该操作沿用后端组改名开关，使用独立队列主题。回退到旧 Worker 前，停止受理并排空虚拟组改名任务。
 
 ## 调整后端成员权重
 

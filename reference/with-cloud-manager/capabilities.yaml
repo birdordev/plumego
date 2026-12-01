@@ -338,6 +338,7 @@ providers:
     load-balancer-rename: independently-approved-and-scoped-name-observation
     load-balancer-listener-rename: [alibaba-alb, alibaba-nlb, alibaba-clb]
     load-balancer-target-group-rename: independently-approved-with-exclusive-association
+    load-balancer-classic-virtual-group-rename: name-only-with-parent-and-group-readback
     load-balancer-backend-weight: independently-approved-single-member-in-exclusive-group
     load-balancer-backend-detach: approved-drained-member-and-two-complete-absence-observations
     load-balancer-backend-attach: approved-owned-instance-in-same-vpc-with-zero-initial-weight
