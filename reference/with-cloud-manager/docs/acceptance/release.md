@@ -137,6 +137,54 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
 
 门禁从候选 API 的主库事件分页读取一次派发登记、一次回执未知观测和只读成功结案，分别要求 `dispatch_recorded`、`submission_outcome_unknown` 和 `desired_state_observed`。三个时点均须明确记录没有厂商回执，且事件顺序、时间和目标一致。缺少历史快照、已有回执、额外观测或重新派发证据均无法通过。该核验确认平台经无回执的只读路径收敛。将厂商收到一次请求及断连时点的独立记录一起纳入签名用例的原始结果。
 
+#### 独立观测厂商受理与断连
+
+需要机器核验厂商收到了写请求时，在上述用例中同时固定 `provider_api_version` 和 `receipt_loss_witness_public_key`。观测公钥填写独立观测器的 32 字节 Ed25519 公钥，编码为 64 个小写十六进制字符。该公钥须与策略中的审阅公钥不同。
+
+由独立观测器在获批的沙箱出口采集。观测窗口须覆盖平台派发登记至终态，记录同一厂商、账号、地域、实例和动作的全部出站写入。只有读到厂商受理响应及有效回执后，才记录受理。故障注入器丢弃回执时记录时间，并保留后续只读状态查询的时间。平台和观测器使用同步时钟。报告里的时间为观测器记录的 UTC 时间。
+
+将下列格式的 JSON 作为该用例的 `raw_result`。摘要为 SHA-256 小写十六进制。`policy_sha256` 对批准策略的完整文件计算，`request_sha256` 对观测器的脱敏请求记录计算，`provider_receipt_sha256` 对厂商回执标识的原始 UTF-8 字节计算。报告省略认证头、凭据、完整请求和回执标识。
+
+```json
+{
+  "version": 1,
+  "policy_sha256": "<批准策略的 SHA-256>",
+  "case": "tencent-start-after-disconnect",
+  "operation_id": "op-sandbox",
+  "provider": "tencent-cvm",
+  "account": "tc-sandbox",
+  "region": "ap-guangzhou",
+  "action": "start",
+  "asset_id": "ins-sandbox",
+  "provider_api_version": "2017-03-12",
+  "observed_from": "2026-11-12T01:00:00Z",
+  "observed_until": "2026-11-12T01:02:00Z",
+  "write_attempts": [
+    {
+      "request_sha256": "<脱敏写请求的 SHA-256>",
+      "provider_receipt_sha256": "<厂商回执标识的 SHA-256>",
+      "requested_at": "2026-11-12T01:00:10Z",
+      "provider_accepted_at": "2026-11-12T01:00:11Z",
+      "reply_discarded_at": "2026-11-12T01:00:12Z"
+    }
+  ],
+  "readback": {
+    "requested_at": "2026-11-12T01:00:20Z",
+    "observed_at": "2026-11-12T01:00:21Z",
+    "power_state": "running"
+  }
+}
+```
+
+观测器用独立私钥签名报告原始字节。将 64 字节二进制分离签名放入归档，并在审阅人签名的用例条目中将其登记为 `receipt_loss_witness_signature`，填写相对路径和 SHA-256。报告上限为 16 KiB。签名完成后保留文件原字节。OpenSSL 3 可用以下命令生成分离签名。
+
+```sh
+openssl pkeyutl -sign -rawin -inkey observer-private.pem \
+  -in receipt-observer.json -out receipt-observer.sig
+```
+
+门禁同时核对签名和在线事件。必须只有一次写入，顺序为平台派发登记、观测器发出请求、厂商受理、丢弃回执、平台登记回执未知、只读请求、读回目标电源状态、平台结案。开机读回 `running`，关机读回 `stopped`。同一厂商账号和地域的回执摘要只能覆盖一个用例。通过结果记录在 `receipt_loss_witness.passed`。观测到的厂商事实由策略批准的独立观测器签署。
+
 ### Kubernetes 工作负载扩缩容发布证据
 
 `scale-workload` 用例须在批准策略中指定实际的 `provider_api_version`，并填写 `workload_scale`。以下示例批准在某个集群中将指定 Deployment 从 0 调整为 4。每个已批准的厂商、账号、地域、版本、父集群和工作负载类型组合都须有通过门禁的成功用例。

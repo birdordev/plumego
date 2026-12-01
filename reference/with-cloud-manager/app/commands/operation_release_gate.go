@@ -53,6 +53,7 @@ type operationReleaseResult struct {
 	Passed             bool                                `json:"passed"`
 	RolloutBinding     *operations.OperationRolloutBinding `json:"rollout_binding,omitempty"`
 	WorkloadIsolation  *releaseWorkloadIsolationResult     `json:"workload_isolation,omitempty"`
+	ReceiptLossWitness *releaseReceiptLossWitnessResult    `json:"receipt_loss_witness,omitempty"`
 }
 
 func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, token string,
@@ -126,6 +127,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		report.Passed = report.Passed && result.Passed
 	}
 	providerScopes := make(map[[4]string]bool)
+	providerReceipts := releaseRecordedProviderReceipts(policy.Cases, records)
 	verifiedOperations := make(map[string]releaseVerifiedOperation, len(policy.Cases))
 	for _, c := range policy.Cases {
 		if err := ctx.Err(); err != nil {
@@ -138,6 +140,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		}
 		var verified releaseVerifiedOperation
 		var isolation *releaseWorkloadIsolationResult
+		var receiptLossWitness *releaseReceiptLossWitnessResult
 		if len(issues) == 0 {
 			ok, checked := providerScopes[c.scope()]
 			if !checked {
@@ -160,12 +163,19 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 				issues = append(issues, isolation.Issue)
 			}
 		}
+		if len(issues) == 0 && entry.ReceiptLossWitnessSignature != nil {
+			checked := verifyReleaseReceiptLossWitness(archive, policyDigest, policy, c, entry, verified, providerReceipts)
+			receiptLossWitness = &checked
+			if !checked.Passed {
+				issues = append(issues, checked.Issue)
+			}
+		}
 		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0) {
 			verifiedOperations[c.Name] = verified
 		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
-			WorkloadIsolation: isolation})
+			WorkloadIsolation: isolation, ReceiptLossWitness: receiptLossWitness})
 		report.Passed = report.Passed && len(issues) == 0
 	}
 	var rollout *operations.ProjectRolloutSnapshot
@@ -255,10 +265,11 @@ func releaseScopeObserved(ctx context.Context, project *url.URL, policy operatio
 }
 
 type releaseVerifiedOperation struct {
-	operation     operations.Operation
-	binding       *operations.OperationRolloutBinding
-	dispatchEvent operations.OperationEvent
-	terminalEvent operations.OperationEvent
+	operation        operations.Operation
+	binding          *operations.OperationRolloutBinding
+	dispatchEvent    operations.OperationEvent
+	terminalEvent    operations.OperationEvent
+	receiptLossEvent operations.OperationEvent
 }
 
 func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operationReleasePolicy, c operationReleaseCase,
@@ -342,8 +353,11 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 			if issue := releaseOperationDispatchIssue(policy, c, op, dispatches, dispatchRevision); issue != "" {
 				return verified, issue
 			}
-			if c.RequireReceiptLossReadback && !readback.verified(op, verified.dispatchEvent, last) {
-				return verified, "receipt_loss_readback_unverified"
+			if c.RequireReceiptLossReadback {
+				if !readback.verified(op, verified.dispatchEvent, last) {
+					return verified, "receipt_loss_readback_unverified"
+				}
+				verified.receiptLossEvent = readback.observing
 			}
 			verified.terminalEvent = last
 			return verified, ""

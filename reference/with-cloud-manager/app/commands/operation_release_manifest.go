@@ -52,6 +52,7 @@ type operationReleaseCase struct {
 	ProviderAPIVersion         string                    `json:"provider_api_version,omitempty"`
 	ExpectNoDispatch           bool                      `json:"expect_no_dispatch,omitempty"`
 	RequireReceiptLossReadback bool                      `json:"require_receipt_loss_readback,omitempty"`
+	ReceiptLossWitnessKey      string                    `json:"receipt_loss_witness_public_key,omitempty"`
 	SourceAccount              string                    `json:"source_account,omitempty"`
 	SourceRegion               string                    `json:"source_region,omitempty"`
 }
@@ -84,16 +85,17 @@ type signedOperationEvidence struct {
 }
 
 type operationEvidenceRecord struct {
-	Name               string                           `json:"name"`
-	Operation          string                           `json:"operation_id"`
-	AssetID            string                           `json:"asset_id,omitempty"`
-	ProviderRequestID  string                           `json:"provider_request_id,omitempty"`
-	ProviderAPIVersion string                           `json:"provider_api_version"`
-	LoadProfile        releaseArtifact                  `json:"load_profile"`
-	RawResult          releaseArtifact                  `json:"raw_result"`
-	Rollback           releaseArtifact                  `json:"rollback"`
-	WorkloadIsolation  *releaseWorkloadIsolationArchive `json:"workload_isolation,omitempty"`
-	Failures           releaseFailureCounters           `json:"failures"`
+	Name                        string                           `json:"name"`
+	Operation                   string                           `json:"operation_id"`
+	AssetID                     string                           `json:"asset_id,omitempty"`
+	ProviderRequestID           string                           `json:"provider_request_id,omitempty"`
+	ProviderAPIVersion          string                           `json:"provider_api_version"`
+	LoadProfile                 releaseArtifact                  `json:"load_profile"`
+	RawResult                   releaseArtifact                  `json:"raw_result"`
+	Rollback                    releaseArtifact                  `json:"rollback"`
+	WorkloadIsolation           *releaseWorkloadIsolationArchive `json:"workload_isolation,omitempty"`
+	ReceiptLossWitnessSignature *releaseArtifact                 `json:"receipt_loss_witness_signature,omitempty"`
+	Failures                    releaseFailureCounters           `json:"failures"`
 }
 
 type releaseFailureCounters struct {
@@ -151,7 +153,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			(c.ExpectNoDispatch && c.ExpectedStatus != "failed") ||
 			(c.Target != nil && !c.Target.valid(c.Action)) ||
 			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(policy, c) ||
-			!validReleaseReceiptLossCase(policy, c) {
+			!validReleaseReceiptLossCase(policy, c) || !validReleaseReceiptLossWitnessPolicy(policy, c) {
 			return policy, nil, invalid
 		}
 		names[c.Name] = true
@@ -220,6 +222,9 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 		if c.RequireReceiptLossReadback && entry.ProviderRequestID != "" {
 			return nil, bundle, errors.New("receipt loss readback evidence cannot contain a provider receipt")
 		}
+		if (c.ReceiptLossWitnessKey == "") != (entry.ReceiptLossWitnessSignature == nil) {
+			return nil, bundle, errors.New("receipt loss witness signature does not match the approved policy")
+		}
 		if entry.ProviderRequestID != "" {
 			receipt := [4]string{c.Provider, c.Account, c.Region, entry.ProviderRequestID}
 			if seenReceipts[receipt] {
@@ -239,7 +244,8 @@ func (r operationEvidenceRecord) valid() bool {
 		!validReleaseReceipt(r.AssetID) || !validReleaseReceipt(r.ProviderRequestID) ||
 		!r.LoadProfile.valid() || !r.RawResult.valid() || !r.Rollback.valid() || r.LoadProfile.Path == r.RawResult.Path ||
 		r.LoadProfile.Path == r.Rollback.Path || r.RawResult.Path == r.Rollback.Path ||
-		(r.WorkloadIsolation != nil && !r.WorkloadIsolation.valid()) {
+		(r.WorkloadIsolation != nil && !r.WorkloadIsolation.valid()) ||
+		(r.ReceiptLossWitnessSignature != nil && !r.ReceiptLossWitnessSignature.valid()) {
 		return false
 	}
 	for _, counter := range r.Failures.counters() {
