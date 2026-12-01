@@ -108,6 +108,10 @@ func (c *Client) openJSON(ctx context.Context, path string, query url.Values) (*
 }
 
 func (c *Client) sendJSON(ctx context.Context, method, path string, query url.Values, body []byte) (*http.Response, error) {
+	return c.sendJSONExpect(ctx, method, path, query, body, http.StatusOK)
+}
+
+func (c *Client) sendJSONExpect(ctx context.Context, method, path string, query url.Values, body []byte, status int) (*http.Response, error) {
 	target := c.endpoint + path
 	if len(query) != 0 {
 		target += "?" + query.Encode()
@@ -133,7 +137,7 @@ func (c *Client) sendJSON(ctx context.Context, method, path string, query url.Va
 		}
 		return nil, &provider.Failure{Kind: provider.Transient}
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != status {
 		_ = resp.Body.Close()
 		if method == http.MethodPut && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusConflict ||
 			resp.StatusCode == http.StatusUnprocessableEntity || resp.StatusCode == http.StatusBadRequest) {
@@ -155,7 +159,11 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, limit i
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	reader := &io.LimitedReader{R: budget.reader(resp.Body), N: limit + 1}
+	return decodeKubernetesJSON(budget.reader(resp.Body), limit, result)
+}
+
+func decodeKubernetesJSON(body io.Reader, limit int64, result any) error {
+	reader := &io.LimitedReader{R: body, N: limit + 1}
 	decoder := json.NewDecoder(reader)
 	if err := decoder.Decode(result); err != nil {
 		return &provider.Failure{Kind: provider.InvalidResponse}

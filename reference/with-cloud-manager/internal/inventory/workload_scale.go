@@ -12,16 +12,34 @@ import (
 )
 
 func WorkloadScaleTarget(ctx context.Context, tx *sql.Tx, scope MutationTarget, id, snapshot string, target provider.WorkloadScaleTarget) (provider.ClusterWorkload, error) {
+	return readWorkloadScaleTarget(ctx, tx, scope, id, snapshot, target, true)
+}
+
+func PreviewWorkloadScaleTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id, snapshot string,
+	target provider.WorkloadScaleTarget) (MutationTarget, provider.ClusterWorkload, error) {
+	scope, err := resolveMutation(ctx, tx, actor, account, region, id, provider.KubernetesCluster, true, identity.View, false)
+	if err != nil {
+		return MutationTarget{}, provider.ClusterWorkload{}, err
+	}
+	item, err := readWorkloadScaleTarget(ctx, tx, scope, id, snapshot, target, false)
+	return scope, item, err
+}
+
+func readWorkloadScaleTarget(ctx context.Context, tx *sql.Tx, scope MutationTarget, id, snapshot string,
+	target provider.WorkloadScaleTarget, lock bool) (provider.ClusterWorkload, error) {
 	if snapshot != "" && !clusterSnapshotID.MatchString(snapshot) {
 		return provider.ClusterWorkload{}, identity.ErrAccountInvalid
 	}
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT item.value FROM cmp_cluster_workloads AS snapshot
+	query := `SELECT item.value FROM cmp_cluster_workloads AS snapshot
 		CROSS JOIN LATERAL jsonb_array_elements(snapshot.workloads) AS item(value)
 		WHERE (snapshot.scope_id,snapshot.external_id,snapshot.credential_revision)=($1,$2,$3)
 		  AND ($4='' OR snapshot.snapshot_id::text=$4)
-		  AND (item.value->>'uid',item.value->>'namespace',item.value->>'kind',item.value->>'name')=($5,$6,$7,$8)
-		FOR SHARE OF snapshot`,
+		  AND (item.value->>'uid',item.value->>'namespace',item.value->>'kind',item.value->>'name')=($5,$6,$7,$8)`
+	if lock {
+		query += " FOR SHARE OF snapshot"
+	}
+	err := tx.QueryRowContext(ctx, query,
 		scope.ScopeID, id, scope.CredentialRevision, snapshot, target.UID, target.Namespace, target.Kind, target.Name).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return provider.ClusterWorkload{}, identity.ErrAccountStale

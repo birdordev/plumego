@@ -82,17 +82,8 @@ func validateScale(scale scaleObject, change provider.WorkloadScaleChange) error
 }
 
 func (c *ScaleClient) PrepareWorkloadScale(ctx context.Context, change provider.WorkloadScaleChange) (func(context.Context) (string, error), error) {
-	if change.Desired > c.maxReplicas {
-		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
-	}
-	path, scale, err := c.readScale(ctx, change)
+	path, scale, err := c.checkManualScale(ctx, change)
 	if err != nil {
-		return nil, err
-	}
-	if *scale.Spec.Replicas != change.Current {
-		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
-	}
-	if err := c.client.requireManualScale(ctx, change.WorkloadScaleTarget); err != nil {
 		return nil, err
 	}
 	scale.Spec.Replicas = &change.Desired
@@ -115,6 +106,23 @@ func (c *ScaleClient) PrepareWorkloadScale(ctx context.Context, change provider.
 		}
 		return "", nil
 	}, nil
+}
+
+func (c *ScaleClient) checkManualScale(ctx context.Context, change provider.WorkloadScaleChange) (string, scaleObject, error) {
+	if change.Desired > c.maxReplicas {
+		return "", scaleObject{}, &provider.Failure{Kind: provider.PreconditionFailed}
+	}
+	path, scale, err := c.readScale(ctx, change)
+	if err != nil {
+		return "", scaleObject{}, err
+	}
+	if *scale.Spec.Replicas != change.Current {
+		return "", scaleObject{}, &provider.Failure{Kind: provider.PreconditionFailed}
+	}
+	if err := c.client.requireManualScale(ctx, change.WorkloadScaleTarget); err != nil {
+		return "", scaleObject{}, err
+	}
+	return path, scale, nil
 }
 
 func (c *ScaleClient) ObserveWorkloadScale(ctx context.Context, change provider.WorkloadScaleChange) (provider.ActionResult, error) {

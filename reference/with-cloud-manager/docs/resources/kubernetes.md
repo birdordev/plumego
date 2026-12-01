@@ -193,6 +193,18 @@ Worker 在登记派发前读取目标命名空间的 `autoscaling/v1` HPA 列表
 
 成功表示观测到期望副本数已调整。Pod 就绪度继续由采集更新。HPA 列表与 `/scale` 是 Kubernetes 的独立请求。检查结束后登记的 HPA 或 GitOps 控制器仍可能改变副本数，其变更会作为新的观测进入库存。
 
+### 扩缩容前核对 Worker 权限
+
+在持有候选 Worker 私有配置的受控环境执行。配置 `CLOUD_MANAGER_WORKER_PROFILES`、主库连接和具有目标项目管理员权限的 `CLOUD_MANAGER_API_TOKEN`。输入沿用扩缩容请求正文，并增加整数 `ownership_revision`，取当前项目资产版本。账号可以保持只读。切换读写模式会推进凭据代次。切换后更新集群读写配置，重新盘点和采集快照，再运行预检。
+
+```sh
+cloud-manager preflight-workload-scale TENANT PROJECT < scale-preflight.json > scale-preflight-report.json
+```
+
+命令用当前主库校验项目归属、工作负载快照和账号凭据代次，然后用 Worker 实际配置的身份核对集群锚点、目标 UID、当前副本数、上限及 HPA。最后向 Kubernetes 提交 `SelfSubjectAccessReview`，审查是否允许更新指定命名空间、名称和资源类型的 `scale` 子资源。集群必须允许该身份发起自查。命令仅读取工作负载和 HPA，并进行授权查询。 [Kubernetes SelfSubjectAccessReview](https://kubernetes.io/docs/reference/kubernetes-api/definitions/self-subject-access-review-v1-authorization/)
+
+报告用 `live_target` 和 `update_authorization` 区分失败位置。权限拒绝、响应错配和求值异常返回非零退出码。核验前后发现项目权限、归属、快照或凭据代次变化时，拒绝输出当次报告。成功报告包含绑定代次及检查时间，供验收归档。实际提交仍需独立审批，并由 Worker 重新核对派发条件。
+
 Worker 以数据库时间记录伸缩读回的起点。结案时若已发布的较新盘点与目标副本数冲突，保留该盘点并进入待复核。短暂数据库故障时，Worker 在原租约内沿用同一读回证据和时间重试。提交响应丢失时先核对账本，再结算队列。
 
 扩缩容的发布用例须批准侧固定父集群、工作负载身份、厂商 API 版本和前后副本数。发布门禁核对一次派发及已确认的回读结论。见[Kubernetes 工作负载扩缩容发布证据](../acceptance/release.md#kubernetes-工作负载扩缩容发布证据)。

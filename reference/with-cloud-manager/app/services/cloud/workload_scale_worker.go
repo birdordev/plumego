@@ -16,7 +16,7 @@ type WorkloadScaleProfile struct {
 	MaxReplicas int `json:"max_replicas"`
 }
 
-func connectWorkloadScaler(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string) (provider.WorkloadScaler, error) {
+func connectWorkloadScaler(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string) (*kubernetes.ScaleClient, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

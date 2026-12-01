@@ -4,6 +4,7 @@ platform:
   signed-project-isolation-release-evidence: approved-tenant-pair-manifest-window-build-and-complete-probe-matrix
   priority-cloud-credential-mismatch-evidence: approved-alternate-identity-with-identity-only-probe-and-live-binding-verification
   priority-cloud-workload-scale-hpa-guard: target-namespace-paginated-autoscaler-preflight-before-dispatch
+  priority-cloud-workload-scale-access-preflight: project-owned-snapshot-and-worker-bound-kubernetes-update-authorization-review
   signed-workload-hpa-block-evidence: approved-worker-revision-and-anchored-terminal-reason-with-zero-dispatch
   signed-power-receipt-loss-readback: ordered-ledger-evidence-for-one-dispatch-and-read-only-start-or-stop-convergence
   signed-power-receipt-loss-provider-witness: independent-provider-acceptance-discard-timeline-and-scoped-receipt-deduplication
