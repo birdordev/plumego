@@ -1755,6 +1755,8 @@ VALUES ('tenant-id', 'account-id', 'RegionOne', 'instance', 600);
 
 收到事件时，当前盘点仍使用原租约和检查点。若盘点在运行或有待恢复的检查点，控制器完成本轮后合并安排一次后续盘点。失败或限流后保留待刷新标记和已有退避。事件只安排控制器盘点，资产变化由厂商读取和原有盘点规则确认。
 
+数据库短暂失败时，受理在请求期限内重试并重新核对来源授权。如果已提交但数据库响应丢失，重新核对后返回原回执，`duplicate` 为 `true`。授权在重试前已撤销时，返回 403，先前已受理的刷新仍按原计划执行。
+
 ```sh
 cloud-manager cloud-accounts inventory-event-sources TENANT PROJECT ACCOUNT
 cloud-manager cloud-accounts inventory-event-source-get TENANT PROJECT ACCOUNT PRINCIPAL

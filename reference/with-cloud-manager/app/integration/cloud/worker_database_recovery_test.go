@@ -210,6 +210,7 @@ type commitReplyFault struct {
 	driver.Connector
 	interruptCommit  func()
 	afterLostCommit  func()
+	onReplyLoss      func()
 	armed, replyLost atomic.Bool
 }
 
@@ -267,6 +268,9 @@ func (tx *commitReplyFaultTx) Commit() error {
 	}
 	if tx.fault.armed.Swap(false) {
 		tx.fault.replyLost.Store(true)
+		if tx.fault.onReplyLoss != nil {
+			tx.fault.onReplyLoss()
+		}
 		return io.ErrUnexpectedEOF
 	}
 	return nil

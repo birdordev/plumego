@@ -16,6 +16,7 @@ import (
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/routers"
 	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/identity"
 )
@@ -41,9 +42,11 @@ func TestAcceptancePriorityCloudInventoryEvents(t *testing.T) {
 	verifyConcurrentEventReceipt(t, app)
 	verifyInventoryEventRollback(t, db, app)
 	verifyInventoryEventCLI(t, app)
+	verifyInventoryEventAdmissionRecovery(t, db, app)
 	verifyInventoryEventRevocation(t, db, app)
 	verifyInventoryEventRetention(t, db, app)
 	verifyInventoryEventOpenAPI(t, app)
+	verifyInventoryEventRecoveryRechecksGrant(t, db, app)
 }
 
 func inventoryEventRoot(account string) string {
@@ -122,6 +125,82 @@ func verifyInventoryEventRollback(t *testing.T, db *sql.DB, app http.Handler) {
 	execFreshness(t, db, "ALTER TABLE cmp_inventory_schedules DROP CONSTRAINT reject_hint_for_test")
 	if receipt := postInventoryEvent(t, app, path, body); receipt.Duplicate {
 		t.Fatalf("uncommitted scheduling request left its receipt: %+v", receipt)
+	}
+}
+
+func verifyInventoryEventAdmissionRecovery(t *testing.T, db *sql.DB, app http.Handler) {
+	t.Helper()
+	execFreshness(t, db, `CREATE SEQUENCE fixture_inventory_event_conflict;
+		CREATE TABLE fixture_event_schedule_updates (account_id text NOT NULL);
+		CREATE FUNCTION fixture_record_event_schedule_update() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			INSERT INTO fixture_event_schedule_updates VALUES (NEW.account_id);
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_inventory_event_schedule_update AFTER UPDATE OF next_at,event_refresh_pending ON cmp_inventory_schedules
+			FOR EACH ROW EXECUTE FUNCTION fixture_record_event_schedule_update();
+		CREATE FUNCTION fixture_fail_inventory_event_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NOT (SELECT is_called FROM fixture_inventory_event_conflict) THEN
+				PERFORM nextval('fixture_inventory_event_conflict');
+				RAISE EXCEPTION 'fixture inventory event commit conflict' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE CONSTRAINT TRIGGER fixture_inventory_event_commit AFTER INSERT ON cmp_inventory_event_receipts
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.event_id='admission-recovery')
+			EXECUTE FUNCTION fixture_fail_inventory_event_commit();`)
+	faultDB, fault := workerDBWithLostCommitReply(t, db)
+	handler, err := routers.NewAPI(faultDB, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, vendor := range []struct{ account, region string }{{"tc", "ap-test"}, {"ali", "cn-test"}, {"hw", "cn-test"}} {
+		t.Run(vendor.account+"-admission-recovery", func(t *testing.T) {
+			execFreshness(t, db, "ALTER SEQUENCE fixture_inventory_event_conflict RESTART WITH 1")
+			path := inventoryEventRoot(vendor.account) + "/inventory-events"
+			body := fmt.Sprintf(`{"id":"admission-recovery","region":"%s","kind":"instance"}`, vendor.region)
+			fault.replyLost.Store(false)
+			fault.armed.Store(true)
+			receipt := postInventoryEvent(t, handler, path, body)
+			replay := postInventoryEvent(t, app, path, body)
+			var conflicted bool
+			var receipts, scheduleUpdates int
+			err := db.QueryRowContext(t.Context(), `SELECT is_called,
+				(SELECT count(*) FROM cmp_inventory_event_receipts WHERE account_id=$1 AND event_id='admission-recovery'),
+				(SELECT count(*) FROM fixture_event_schedule_updates WHERE account_id=$1)
+				FROM fixture_inventory_event_conflict`, vendor.account).Scan(&conflicted, &receipts, &scheduleUpdates)
+			if err != nil || !conflicted || !fault.replyLost.Load() || !receipt.Duplicate || !replay.Duplicate ||
+				receipt.ScheduleID != replay.ScheduleID || !receipt.AcceptedAt.Equal(replay.AcceptedAt) ||
+				receipts != 1 || scheduleUpdates != 1 {
+				t.Fatalf("inventory event recovery: receipt=%+v replay=%+v conflict=%t lost_reply=%t receipts=%d schedule_updates=%d error=%v",
+					receipt, replay, conflicted, fault.replyLost.Load(), receipts, scheduleUpdates, err)
+			}
+		})
+	}
+}
+
+func verifyInventoryEventRecoveryRechecksGrant(t *testing.T, db *sql.DB, app http.Handler) {
+	t.Helper()
+	faultDB, fault := workerDBWithLostCommitReply(t, db)
+	handler, err := routers.NewAPI(faultDB, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fault.onReplyLoss = func() {
+		execFreshness(t, db, `UPDATE cmp_inventory_event_sources SET active=false,revision=revision+1
+			WHERE (tenant_id,project_id,account_id,principal_id)=('lab','compute','hw','bridge')`)
+	}
+	fault.armed.Store(true)
+	path := inventoryEventRoot("hw") + "/inventory-events"
+	const body = `{"id":"commit-before-revocation","region":"cn-test","kind":"instance"}`
+	scheduleResponse(t, handler, "POST", path, inventoryEventBridgeToken, "", body, http.StatusForbidden)
+	scheduleResponse(t, app, "POST", path, inventoryEventBridgeToken, "", body, http.StatusForbidden)
+	var accepted bool
+	err = db.QueryRowContext(t.Context(), `SELECT EXISTS (SELECT FROM cmp_inventory_event_receipts
+		WHERE account_id='hw' AND event_id='commit-before-revocation')`).Scan(&accepted)
+	if err != nil || !fault.replyLost.Load() || !accepted {
+		t.Fatalf("revocation race did not preserve the accepted event: receipt=%t lost_reply=%t error=%v", accepted, fault.replyLost.Load(), err)
 	}
 }
 

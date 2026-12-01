@@ -11,6 +11,7 @@ import (
 	dbutil "github.com/birdordev/plumego/store/db"
 
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/publiccloud"
 )
@@ -59,20 +60,27 @@ func (s Store) SubmitNativeInventoryEvent(ctx context.Context, token string, sco
 
 func (s Store) acceptInventoryEvent(ctx context.Context, token string, scope identity.Scope, account string,
 	resolve func(scheduleAccountBinding) (InventoryEvent, error)) (InventoryEventReceipt, error) {
+	ctx, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
+	defer cancel()
 	var receipt InventoryEventReceipt
-	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		actor, binding, err := authorizeInventoryEvent(ctx, tx, token, scope, account)
-		if err != nil {
+	err := pgretry.Retry(ctx, func(ctx context.Context) error {
+		return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+			actor, binding, err := authorizeInventoryEvent(ctx, tx, token, scope, account)
+			if err != nil {
+				return err
+			}
+			event, err := resolve(binding)
+			if err != nil {
+				return err
+			}
+			receipt, err = submitInventoryEvent(ctx, tx, actor, account, event)
 			return err
-		}
-		event, err := resolve(binding)
-		if err != nil {
-			return err
-		}
-		receipt, err = submitInventoryEvent(ctx, tx, actor, account, event)
-		return err
+		})
 	})
-	return receipt, err
+	if err != nil {
+		return InventoryEventReceipt{}, err
+	}
+	return receipt, nil
 }
 
 func authorizeInventoryEvent(ctx context.Context, tx *sql.Tx, token string, scope identity.Scope, account string) (identity.Scope, scheduleAccountBinding, error) {
