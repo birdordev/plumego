@@ -14,11 +14,26 @@ import (
 )
 
 func WriteAssetCSV(w http.ResponseWriter, r *http.Request, assets []inventory.Asset) error {
+	setCSVDownloadHeaders(w)
+	out := csv.NewWriter(w)
+	kind := provider.Kind(r.URL.Query().Get("kind"))
+	if err := writeAssetCSVHeader(out, kind); err != nil {
+		return err
+	}
+	if err := writeAssetCSVRows(out, kind, assets); err != nil {
+		return err
+	}
+	out.Flush()
+	return out.Error()
+}
+
+func setCSVDownloadHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="assets.csv"`)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	out := csv.NewWriter(w)
-	kind := provider.Kind(r.URL.Query().Get("kind"))
+}
+
+func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind) error {
 	loadBalancers := kind == provider.LoadBalancer
 	addresses := kind == provider.ElasticIP || loadBalancers
 	snapshots := kind == provider.Snapshot
@@ -52,9 +67,18 @@ func WriteAssetCSV(w http.ResponseWriter, r *http.Request, assets []inventory.As
 	if buckets {
 		columns = append(columns, "product", "location", "storage_class", "created_at")
 	}
-	if err := out.Write(columns); err != nil {
-		return err
-	}
+	return out.Write(columns)
+}
+
+func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, assets []inventory.Asset) error {
+	loadBalancers := kind == provider.LoadBalancer
+	addresses := kind == provider.ElasticIP || loadBalancers
+	snapshots := kind == provider.Snapshot
+	volumes := kind == provider.Volume
+	databases := kind == provider.DatabaseInstance
+	caches := kind == provider.CacheInstance
+	clusters := kind == provider.KubernetesCluster
+	buckets := kind == provider.ObjectBucket
 	for _, asset := range assets {
 		last := ""
 		if asset.LastFullSync != nil {
@@ -137,8 +161,7 @@ func WriteAssetCSV(w http.ResponseWriter, r *http.Request, assets []inventory.As
 			return err
 		}
 	}
-	out.Flush()
-	return out.Error()
+	return nil
 }
 
 func SafeCSVCell(value string) string {

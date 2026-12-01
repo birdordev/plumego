@@ -134,6 +134,16 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 `GET /v1/tenants/{tenant}/projects/{project}/assets/export` 支持 `account`、`region`、`kind` 和 `q`。导出按当前项目授权返回一个已提交的本地资产快照。单次最多 2000 条，超过上限返回 422，可使用筛选条件缩小范围。文本字段会处理电子表格可能识别为公式的前缀。
 
+### 大批量资产导出
+
+`GET /v1/tenants/{tenant}/projects/{project}/assets/export-large` 沿用相同筛选、列和公式防护。上限为 20 万条或 128 MiB，超过任一上限返回 422。API 在同一个 PostgreSQL 快照中生成整份 CSV，逐页写入权限受限的临时文件。生成结束后重新验证请求凭据、项目成员权限及可见性变化，之后才发送下载内容。普通盘点更新不会混入已打开的快照。同一 API 副本同时处理两份导出，容量用完时返回 429 和 `Retry-After`。
+
+```sh
+cloud-manager assets export-large TENANT PROJECT --kind instance --output assets.csv
+```
+
+CLI 使用 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN`，先写入目标文件所在目录的私有暂存文件，核对 `Content-Length` 和 `X-Cloud-Manager-Export-Sha256` 后发布完整文件。目标目录须支持硬链接，已存在的文件不会被覆盖。HTTP 客户端可另外读取 `X-Cloud-Manager-Export-Rows`，计数不含 CSV 表头。`HEAD` 验证访问权限及筛选参数，可用于探测接口。下载应核对完整字节数和摘要，尤其是经反向代理转发时。
+
 ## 项目资产拓扑
 
 `GET /v1/tenants/{tenant}/projects/{project}/assets/topology` 沿用资产筛选和游标，每页最多 50 个源资产。每个节点返回资产及其已解析的出向关系。关系来自厂商响应中可用的稳定引用，例如实例所在网络和子网、关联磁盘、镜像和安全组。不同厂商公开的关系字段各有差异。

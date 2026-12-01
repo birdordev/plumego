@@ -119,20 +119,30 @@ func (s Store) List(ctx context.Context, token string, q Query) (Assets, error) 
 
 func (s Store) readProject(ctx context.Context, token string, q Query, fn func(*sql.Tx) error) error {
 	return dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
-		auth := identity.NewStore(tx)
-		scope, err := auth.AuthenticateRequest(ctx, token)
-		if err != nil {
-			return err
-		}
-		if scope.Tenant != q.Tenant {
-			return identity.ErrForbidden
-		}
-		scope.Project = q.Project
-		if _, err := auth.AuthorizeProject(ctx, scope, identity.View); err != nil {
+		if _, err := readInventoryViewer(ctx, tx, token, q); err != nil {
 			return err
 		}
 		return fn(tx)
 	})
+}
+
+type inventoryViewer struct {
+	principal  string
+	membership identity.Membership
+}
+
+func readInventoryViewer(ctx context.Context, tx *sql.Tx, token string, q Query) (inventoryViewer, error) {
+	auth := identity.NewStore(tx)
+	scope, err := auth.AuthenticateRequest(ctx, token)
+	if err != nil {
+		return inventoryViewer{}, err
+	}
+	if scope.Tenant != q.Tenant {
+		return inventoryViewer{}, identity.ErrForbidden
+	}
+	scope.Project = q.Project
+	member, err := auth.AuthorizeProject(ctx, scope, identity.View)
+	return inventoryViewer{principal: scope.Principal, membership: member}, err
 }
 
 const assetSearchTerm = `WITH search_term AS MATERIALIZED (SELECT lower($6) AS needle)`

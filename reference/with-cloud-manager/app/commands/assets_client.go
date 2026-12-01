@@ -18,6 +18,7 @@ import (
 const assetsUsage = `usage: cloud-manager assets {list,changes,topology,export} TENANT PROJECT
   [--account ACCOUNT] [--region REGION] [--kind KIND] [--q TEXT]
   list, changes and topology also accept --limit COUNT and --cursor CURSOR
+  cloud-manager assets export-large TENANT PROJECT --output FILE [--account ACCOUNT] [--region REGION] [--kind KIND] [--q TEXT]
   cloud-manager assets power-drift TENANT PROJECT [--account ACCOUNT] [--region REGION] [--limit COUNT] [--cursor CURSOR]
   cloud-manager assets database-backups TENANT PROJECT ASSET --account ACCOUNT --region REGION [--limit COUNT] [--offset OFFSET --observed-at TIME]
   cloud-manager assets database-restore-windows TENANT PROJECT ASSET --account ACCOUNT --region REGION
@@ -37,7 +38,7 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 	command := args[0]
 	maximum, cursorLimit := 200, 4096
 	switch command {
-	case "list", "export", "power-drift":
+	case "list", "export", models.AssetExportLargePath, "power-drift":
 	case "changes":
 		cursorLimit = 1024
 	case "topology":
@@ -54,14 +55,19 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 		flags.StringVar(&search, "q", "", "")
 	}
 	var limit int
-	var cursor string
-	export := command == "export"
+	var cursor, outputPath string
+	largeExport := command == models.AssetExportLargePath
+	export := command == "export" || largeExport
+	if largeExport {
+		flags.StringVar(&outputPath, "output", "", "")
+	}
 	if !export {
 		flags.IntVar(&limit, "limit", 50, "")
 		flags.StringVar(&cursor, "cursor", "", "")
 	}
 	if flags.Parse(args[3:]) != nil || flags.NArg() != 0 ||
 		(kind != "" && !provider.Kind(kind).Valid()) ||
+		(largeExport && (outputPath == "" || outputPath == "-")) ||
 		(!export && (limit < 1 || limit > maximum || len(cursor) > cursorLimit)) {
 		return usage
 	}
@@ -93,6 +99,9 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 		target = target.JoinPath(command)
 	}
 	target.RawQuery = query.Encode()
+	if largeExport {
+		return downloadLargeAssetExport(ctx, target, token, outputPath, transport)
+	}
 	return projecthttp.Run(ctx, projecthttp.Request{Target: target, Method: http.MethodGet, Status: http.StatusOK,
 		CSV: export, ResponseLimit: 16 << 20}, token, nil, output, transport)
 }

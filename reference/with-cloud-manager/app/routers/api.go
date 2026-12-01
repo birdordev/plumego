@@ -142,6 +142,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Get(assets.AssetsRoute, assets.AssetHandler(store.List, app.Logger())),
 		app.Get(assets.AssetsRoute+"/changes", assets.AssetHandler(store.History, app.Logger())),
 		app.Get(assets.AssetsRoute+"/export", assets.InventoryHandler(store.Export, assets.WriteAssetCSV, true, app.Logger())),
+		app.Get(assets.LargeAssetExportRoute, assets.LargeAssetExportHandler(store, app.Logger())),
 		app.Get(assets.AssetsRoute+"/topology", assets.AssetHandler(store.Topology, app.Logger())),
 		app.Get(assets.LoadBalancerConfigurationRoute, assets.LoadBalancerConfigurationHandler(store, app.Logger())),
 		app.Get(assets.DatabaseBackupsRoute, assets.DatabaseBackupsHandler(store, app.Logger())),

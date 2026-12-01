@@ -681,6 +681,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + assets.AssetsRoute:                                                      list,
 		"GET " + assets.AssetsRoute + "/changes":                                         history,
 		"GET " + assets.AssetsRoute + "/export":                                          export,
+		"GET " + assets.LargeAssetExportRoute:                                            assets.LargeAssetExportOpenAPI(readAuth, export.Params),
 		"PATCH " + assets.AssetsRoute + "/ownership":                                     ownership,
 		"GET " + assets.AssetsRoute + "/topology":                                        topology,
 		"GET " + assets.DatabaseBackupsRoute:                                             assets.DatabaseBackupsOpenAPI(readAuth),

@@ -54,7 +54,7 @@ func (s Store) StreamCMDB(ctx context.Context, token string, scope identity.Scop
 			return err
 		}
 		if write != nil {
-			visibility, err = readCMDBVisibilityRevision(ctx, tx, scope.Tenant)
+			visibility, err = readInventoryVisibilityRevision(ctx, tx, scope.Tenant, "")
 			if err != nil {
 				return err
 			}
@@ -95,7 +95,7 @@ func (s Store) StreamCMDB(ctx context.Context, token string, scope identity.Scop
 		if err != nil {
 			return err
 		}
-		revision, err := readCMDBVisibilityRevision(ctx, tx, scope.Tenant)
+		revision, err := readInventoryVisibilityRevision(ctx, tx, scope.Tenant, "")
 		if err == nil && (viewer != current || visibility != revision) {
 			return identity.ErrForbidden
 		}
@@ -103,9 +103,10 @@ func (s Store) StreamCMDB(ctx context.Context, token string, scope identity.Scop
 	})
 }
 
-func readCMDBVisibilityRevision(ctx context.Context, tx *sql.Tx, tenant string) (string, error) {
+func readInventoryVisibilityRevision(ctx context.Context, tx *sql.Tx, tenant, account string) (string, error) {
 	var revision string
-	err := tx.QueryRowContext(ctx, "SELECT COALESCE(sum(revision),0)::text FROM cmp_cmdb_visibility_revisions WHERE tenant_id=$1", tenant).Scan(&revision)
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(sum(revision),0)::text FROM cmp_cmdb_visibility_revisions
+		WHERE tenant_id=$1 AND ($2='' OR account_id=$2)`, tenant, account).Scan(&revision)
 	return revision, err
 }
 
