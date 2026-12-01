@@ -15,6 +15,7 @@ import (
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
@@ -156,7 +157,7 @@ func verifyRestrictedServiceDispatch(t *testing.T, db *sql.DB, id, reviewer stri
 	t.Helper()
 	// 模拟旧版受理与审批绕过管理策略后留下的队列。
 	setMode := func(mode string) {
-		execFreshness(t, db, `UPDATE cmp_asset_management_modes SET mode=$2 WHERE (scope_id,external_id)=(
+		dbtest.LegacyManagementMutation(t, db, "cmp_asset_management_modes", `UPDATE cmp_asset_management_modes SET mode=$2 WHERE (scope_id,external_id)=(
 			SELECT scope_id,external_id FROM cmp_instance_operations WHERE operation_id=$1)`, id, mode)
 	}
 	store := operations.NewStore(db)

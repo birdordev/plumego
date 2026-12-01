@@ -235,14 +235,14 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 		// 模拟旧部署已存下授权后才遇到更严格的模式。
 		exec("UPDATE cmp_instance_power_management SET coverage='lifecycle' WHERE external_id=$1", target.asset)
 		approve(grant.ID, false)
-		exec("UPDATE cmp_instance_power_management SET coverage='power' WHERE external_id=$1", target.asset)
+		dbtest.LegacyManagementMutation(t, db, "cmp_instance_power_management", "UPDATE cmp_instance_power_management SET coverage='power' WHERE external_id=$1", target.asset)
 	}
 	approve(grant.ID, true)
 	if managed {
 		setManagement("lifecycle", `"1"`, 409)
 		exec("UPDATE cmp_instance_power_management SET coverage='lifecycle' WHERE external_id=$1", target.asset)
 		dial(headers(operator), 403)
-		exec("UPDATE cmp_instance_power_management SET coverage='power' WHERE external_id=$1", target.asset)
+		dbtest.LegacyManagementMutation(t, db, "cmp_instance_power_management", "UPDATE cmp_instance_power_management SET coverage='power' WHERE external_id=$1", target.asset)
 	}
 	dial(headers(second), 403)
 	wrongOrigin := headers(operator)

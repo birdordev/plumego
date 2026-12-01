@@ -9,6 +9,8 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+const TakeoverConstraintMigration = "0249_management_takeover_constraint"
+
 func (s Store) ReviewManagementTakeover(ctx context.Context, token string, scope identity.Scope, target AssetManagementTarget,
 	input ManagementTakeoverReview) (ManagementTakeover, error) {
 	if !validTakeoverID(input.ID) || (input.Decision != "approve" && input.Decision != "reject") {
@@ -42,11 +44,6 @@ func (s Store) ReviewManagementTakeover(ctx context.Context, token string, scope
 		if request.modeRevision != current.Revision || request.ownership != binding.OwnershipRevision || request.credential != binding.CredentialRevision {
 			return identity.ErrAccountStale
 		}
-		if input.Decision == "approve" {
-			if err := applyManagementTakeover(ctx, tx, actor, target, binding, current, request); err != nil {
-				return err
-			}
-		}
 		result, err = scanManagementTakeover(tx.QueryRowContext(ctx, `UPDATE cmp_asset_management_takeovers
 			SET status=$2,reviewer_id=$3,reviewed_at=statement_timestamp()
 			WHERE request_id=$1 AND status='pending' AND expires_at>statement_timestamp() RETURNING `+takeoverProjection,
@@ -56,6 +53,11 @@ func (s Store) ReviewManagementTakeover(ctx context.Context, token string, scope
 		}
 		if err != nil {
 			return err
+		}
+		if input.Decision == "approve" {
+			if err := applyManagementTakeover(ctx, tx, actor, target, binding, current, request); err != nil {
+				return err
+			}
 		}
 		return auditManagementTakeover(ctx, tx, actor, target, result, "review-management-takeover")
 	})
@@ -79,8 +81,8 @@ func applyManagementTakeover(ctx context.Context, tx *sql.Tx, actor identity.Sco
 	}
 	if target.Kind == provider.Instance {
 		instance := InstancePowerTarget{Account: target.Account, Region: target.Region, ID: target.ID}
-		return writePowerManagement(ctx, tx, actor, instance, binding.ScopeID, input, &current)
+		return writePowerManagement(ctx, tx, actor, instance, binding.ScopeID, input, request.ID, &current)
 	}
 	asset := ManagementMode{Mode: current.Mode, Revision: current.Revision, OwnershipRevision: current.OwnershipRevision}
-	return writeAssetManagement(ctx, tx, actor, target, binding.ScopeID, input.Mode, &asset)
+	return writeAssetManagement(ctx, tx, actor, target, binding.ScopeID, input.Mode, request.ID, &asset)
 }

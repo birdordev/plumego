@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
@@ -116,7 +117,7 @@ func (f *powerFixture) exerciseDeletion(t *testing.T, db *sql.DB, store operatio
 		t.Fatalf("provider-confirmed protected disk did not block deletion: %+v", got)
 	}
 	checkAsset(false)
-	execFreshness(t, db, `DELETE FROM cmp_asset_management_modes WHERE external_id=$1`, f.volumeID())
+	dbtest.LegacyManagementMutation(t, db, "cmp_asset_management_modes", `DELETE FROM cmp_asset_management_modes WHERE external_id=$1`, f.volumeID())
 
 	f.deletionMode.Store(deletionFixtureLost)
 	if f.provider == provider.AlibabaECS {

@@ -13,6 +13,7 @@ import (
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
@@ -78,7 +79,7 @@ func TestAcceptanceRoutingManagement(t *testing.T) {
 				var op operations.Operation
 				testsupport.DecodeProjectData(t, response, &op)
 				setMode := func(m string) {
-					execFreshness(t, db, `UPDATE cmp_asset_management_modes SET mode=$2 WHERE (scope_id,external_id)=(
+					dbtest.LegacyManagementMutation(t, db, "cmp_asset_management_modes", `UPDATE cmp_asset_management_modes SET mode=$2 WHERE (scope_id,external_id)=(
 						SELECT scope_id,external_id FROM cmp_instance_operations WHERE operation_id=$1)`, op.ID, m)
 				}
 				scope := identity.Scope{Tenant: "tenant", Project: "source"}

@@ -86,7 +86,7 @@ func (s Store) SetInstancePowerManagement(ctx context.Context, token string, sco
 		if result.requiresTakeover(input) {
 			return ErrManagementTakeoverRequired
 		}
-		return writePowerManagement(ctx, tx, actor, target, binding.ScopeID, input, &result)
+		return writePowerManagement(ctx, tx, actor, target, binding.ScopeID, input, "", &result)
 	})
 	return result, err
 }
@@ -135,7 +135,7 @@ func (m PowerManagement) requiresTakeover(input PowerManagementInput) bool {
 }
 
 func writePowerManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope, target InstancePowerTarget, scopeID int64,
-	input PowerManagementInput, result *PowerManagement) error {
+	input PowerManagementInput, takeoverID string, result *PowerManagement) error {
 	// 调用方已持有操作受理和派发共用的资产行锁。
 	var active bool
 	lifecycle := result.Coverage == lifecycleManagementCoverage || input.Coverage == lifecycleManagementCoverage
@@ -162,10 +162,11 @@ func writePowerManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	if active || result.Revision == math.MaxInt64 {
 		return identity.ErrAccountConflict
 	}
-	err = tx.QueryRowContext(ctx, `INSERT INTO cmp_instance_power_management AS current (scope_id,external_id,mode,coverage)
-		VALUES ($1,$2,$3,$4) ON CONFLICT (scope_id,external_id) DO UPDATE
-		SET mode=EXCLUDED.mode,coverage=EXCLUDED.coverage,revision=current.revision+1 RETURNING mode,coverage,revision`,
-		scopeID, target.ID, input.Mode, input.Coverage).Scan(&result.Mode, &result.Coverage, &result.Revision)
+	err = tx.QueryRowContext(ctx, `INSERT INTO cmp_instance_power_management AS current (scope_id,external_id,mode,coverage,takeover_request_id)
+		VALUES ($1,$2,$3,$4,NULLIF($5,'')) ON CONFLICT (scope_id,external_id) DO UPDATE
+		SET mode=EXCLUDED.mode,coverage=EXCLUDED.coverage,revision=current.revision+1,takeover_request_id=EXCLUDED.takeover_request_id
+		RETURNING mode,coverage,revision`, scopeID, target.ID, input.Mode, input.Coverage, takeoverID).
+		Scan(&result.Mode, &result.Coverage, &result.Revision)
 	if err != nil {
 		return err
 	}

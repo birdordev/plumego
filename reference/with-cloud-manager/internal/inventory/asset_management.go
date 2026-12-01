@@ -65,7 +65,7 @@ func (s Store) SetAssetManagement(ctx context.Context, token string, scope ident
 		if !result.AllowsWrite() && (ManagementMode{Mode: input.Mode}).AllowsWrite() {
 			return ErrManagementTakeoverRequired
 		}
-		return writeAssetManagement(ctx, tx, actor, target, binding.ScopeID, input.Mode, &result)
+		return writeAssetManagement(ctx, tx, actor, target, binding.ScopeID, input.Mode, "", &result)
 	})
 	return result, err
 }
@@ -155,7 +155,7 @@ func assetManagementClass(kind provider.Kind) string {
 }
 
 func writeAssetManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope, target AssetManagementTarget, scopeID int64,
-	mode string, result *ManagementMode) error {
+	mode, takeoverID string, result *ManagementMode) error {
 	// 调用方已持有资产行锁，与操作受理和派发串行。
 	var active bool
 	var err error
@@ -179,10 +179,10 @@ func writeAssetManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	if active || result.Revision == math.MaxInt64 {
 		return identity.ErrAccountConflict
 	}
-	err = tx.QueryRowContext(ctx, `INSERT INTO cmp_asset_management_modes AS current (scope_id,external_id,mode)
-		VALUES ($1,$2,$3) ON CONFLICT (scope_id,external_id) DO UPDATE
-		SET mode=EXCLUDED.mode,revision=current.revision+1 RETURNING mode,revision`,
-		scopeID, target.ID, mode).Scan(&result.Mode, &result.Revision)
+	err = tx.QueryRowContext(ctx, `INSERT INTO cmp_asset_management_modes AS current (scope_id,external_id,mode,takeover_request_id)
+		VALUES ($1,$2,$3,NULLIF($4,'')) ON CONFLICT (scope_id,external_id) DO UPDATE
+		SET mode=EXCLUDED.mode,revision=current.revision+1,takeover_request_id=EXCLUDED.takeover_request_id RETURNING mode,revision`,
+		scopeID, target.ID, mode, takeoverID).Scan(&result.Mode, &result.Revision)
 	if err != nil {
 		return err
 	}
