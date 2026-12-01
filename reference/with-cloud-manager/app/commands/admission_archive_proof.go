@@ -23,13 +23,14 @@ var (
 )
 
 type admissionReview struct {
-	Version        int               `json:"version"`
-	Generation     int64             `json:"generation"`
-	FreezeEvidence string            `json:"freeze_evidence_ref"`
-	Evidence       string            `json:"evidence_ref"`
-	CutoffAt       time.Time         `json:"cutoff_at"`
-	CoverageFrom   time.Time         `json:"coverage_from"`
-	Outcomes       []reviewedOutcome `json:"outcomes"`
+	Version                       int               `json:"version"`
+	Generation                    int64             `json:"generation"`
+	FreezeEvidence                string            `json:"freeze_evidence_ref"`
+	Evidence                      string            `json:"evidence_ref"`
+	CutoffAt                      time.Time         `json:"cutoff_at"`
+	CoverageFrom                  time.Time         `json:"coverage_from"`
+	Outcomes                      []reviewedOutcome `json:"outcomes"`
+	RequireArchiveResourceBinding bool              `json:"require_archive_resource_binding,omitempty"`
 }
 
 type reviewedOutcome struct {
@@ -45,9 +46,12 @@ func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArc
 	if err != nil {
 		return err
 	}
-	proof := operations.RecoveryProof{Version: operations.RecoveryProofVersion, Generation: review.Generation, FreezeEvidence: review.FreezeEvidence,
+	proof := operations.RecoveryProof{Version: operations.RecoveryProofResourceKindVersion, Generation: review.Generation, FreezeEvidence: review.FreezeEvidence,
 		Evidence: review.Evidence, CutoffAt: review.CutoffAt.UTC(), CoverageFrom: review.CoverageFrom.UTC(),
-		ExpectedOperations: []operations.RecoveryAdmission{}}
+		ExpectedOperations: []operations.RecoveryAdmission{}, RequireArchiveResourceBinding: review.RequireArchiveResourceBinding}
+	if review.RequireArchiveResourceBinding {
+		proof.Version = operations.RecoveryProofVersion
+	}
 	if proof.Validate() != nil {
 		return errInvalidAdmissionReview
 	}
@@ -78,10 +82,13 @@ func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArc
 		if receipt.Tenant != outcome.Tenant || receipt.Project != outcome.Project {
 			return fmt.Errorf("%w: %s", errReviewScopeMismatch, receipt.OperationID)
 		}
+		if receipt.AssetID != nil {
+			proof.Version = operations.RecoveryProofVersion
+		}
 		proof.ExpectedOperations = append(proof.ExpectedOperations, operations.RecoveryAdmission{
 			ID: receipt.OperationID, Tenant: receipt.Tenant, Project: receipt.Project, Account: receipt.Account,
 			Region: receipt.Region, ResourceKind: receipt.ResourceKind, Action: receipt.Action, AcceptedAt: receipt.AcceptedAt.UTC(),
-			Status: outcome.Status, ProviderRequestID: outcome.ProviderRequestID,
+			Status: outcome.Status, ProviderRequestID: outcome.ProviderRequestID, AssetID: receipt.AssetID, VolumeID: receipt.VolumeID,
 		})
 		delete(outcomes, receipt.OperationID)
 	}

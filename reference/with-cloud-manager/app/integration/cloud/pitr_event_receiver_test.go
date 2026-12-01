@@ -119,7 +119,7 @@ func startPITREventReceiver(t *testing.T, root string, target rolloutPowerTarget
 	t.Cleanup(server.Close)
 	destination, err := delivery.NewDestination(delivery.Config{
 		ID: "pitr-fixture", Tenant: "tenant", Project: "project", Endpoint: server.URL + "/events", Secret: secret,
-		IncludeAdmissions: true,
+		IncludeAdmissions: true, AdmissionSchemaVersion: 2,
 	})
 	if err != nil {
 		t.Fatal(err)

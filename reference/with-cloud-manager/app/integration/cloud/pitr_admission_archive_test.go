@@ -38,8 +38,14 @@ func (r pitrEventReceiver) archiveProof(t *testing.T, from time.Time, fence oper
 	if err := json.Unmarshal(output.Bytes(), &proof); err != nil {
 		t.Fatal(err)
 	}
-	if len(proof.ExpectedOperations) != len(dispositions) || !proof.ExpectedOperations[0].AcceptedAt.Before(from) {
+	if proof.Version != operations.RecoveryProofVersion || len(proof.ExpectedOperations) != len(dispositions) ||
+		!proof.ExpectedOperations[0].AcceptedAt.Before(from) {
 		t.Fatal("draft did not include the reviewed operation admitted before the coverage window")
+	}
+	for _, item := range proof.ExpectedOperations {
+		if item.AssetID == nil || *item.AssetID == "" || item.VolumeID == nil || *item.VolumeID != "" {
+			t.Fatal("signed archive proof lost the original target")
+		}
 	}
 	return proof, output.Bytes()
 }

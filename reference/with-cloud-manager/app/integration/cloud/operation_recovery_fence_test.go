@@ -36,6 +36,7 @@ func TestAcceptanceOperationRecoveryFence(t *testing.T) {
 	seedPowerDrillData(t, db, fixture, target.parked)
 	api := pitrAPI(t, db)
 	store := operations.NewStore(db)
+	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	command := func(args ...string) operations.RecoveryFence {
 		t.Helper()
 		if !cloudmanager.ValidCommand(append([]string{"operation-recovery"}, args...)) {
@@ -54,7 +55,23 @@ func TestAcceptanceOperationRecoveryFence(t *testing.T) {
 	if got := command("status"); got.Frozen || got.Generation != 0 || got.CutoffAt != nil {
 		t.Fatalf("unexpected initial recovery fence: %+v", got)
 	}
-	old := submitPITRPower(t, api, fixture, "start", "restored-queued")
+	pitrExec(t, db, `WITH s AS (
+		INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
+		VALUES ('tenant',$1,$2,'volume',1,now()) RETURNING scope_id
+	) INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
+	SELECT scope_id,disk,'fixture-volume','available',1 FROM s CROSS JOIN unnest(ARRAY[$3,$4]::text[]) AS disk`,
+		fixture.provider, fixture.region, fixture.volumeID(), "disk-other")
+	oldInput := operations.Input{Account: fixture.provider, Region: fixture.region, AssetID: fixture.instance,
+		Action: "attach-volume", VolumeID: fixture.volumeID(), VolumeRevision: 1}
+	submitOld := func() operations.Operation {
+		t.Helper()
+		op, err := store.Submit(ctx, pitrServiceToken, scope, "restored-queued", 1, oldInput)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return op
+	}
+	old := submitOld()
 	pitrExec(t, db, `UPDATE cmp_operation_tasks SET status='leased',lease_owner='pre-restore-worker',
 		lease_until=clock_timestamp()+interval '1 minute',attempts=1 WHERE id=$1`, old.ID)
 	previousSnapshot, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
@@ -112,11 +129,10 @@ func TestAcceptanceOperationRecoveryFence(t *testing.T) {
 			t.Fatalf("unexpected thaw response: %v, want %v", err, attempt.want)
 		}
 	}
-	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	if canceled, err := store.CancelBeforeDispatch(ctx, pitrServiceToken, scope, old.ID); err != nil || canceled.Status != "failed" {
 		t.Fatalf("could not dispose of the quarantined operation: %+v, %v", canceled, err)
 	}
-	if replay := submitPITRPower(t, api, fixture, "start", "restored-queued"); replay.ID != old.ID || replay.Status != "failed" {
+	if replay := submitOld(); replay.ID != old.ID || replay.Status != "failed" {
 		t.Fatalf("the original idempotency key recreated a canceled task: %+v", replay)
 	}
 	newOperation := submitPITRPower(t, api, fixture, "start", "new-after-restore")
@@ -289,7 +305,7 @@ func TestAcceptanceOperationRecoveryFence(t *testing.T) {
 	if _, err := runThaw(proof, true); err == nil || !strings.Contains(err.Error(), "proof or signature") || !command("status").Frozen {
 		t.Fatalf("tampered signed bytes opened recovery: %v", err)
 	}
-	proof.Version = operations.RecoveryProofVersion
+	proof.Version = operations.RecoveryProofResourceKindVersion
 	if output, err := runSigned(proof, false, "preview"); err == nil || len(output) != 0 {
 		t.Fatalf("typed proof accepted a missing resource kind: %v", err)
 	}
@@ -305,6 +321,26 @@ func TestAcceptanceOperationRecoveryFence(t *testing.T) {
 	if report := runPreview(proof); !report.ReadyToThaw || report.Counts["matched"] != 1 {
 		t.Fatalf("correct resource kind did not match: %+v", report)
 	}
+	proof.Version, proof.RequireArchiveResourceBinding = operations.RecoveryProofVersion, true
+	if output, err := runSigned(proof, false, "preview"); err == nil || len(output) != 0 {
+		t.Fatalf("strict proof accepted an admission without archived targets: %v", err)
+	}
+	proof.ExpectedOperations[0].AssetID, proof.ExpectedOperations[0].VolumeID = &oldInput.AssetID, &oldInput.VolumeID
+	pitrExec(t, db, `UPDATE cmp_instance_operations SET volume_id='disk-other' WHERE operation_id=$1`, old.ID)
+	if report := runPreview(proof); report.ReadyToThaw || report.Counts["admission_mismatch"] != 1 ||
+		len(report.Findings) != 1 || report.Findings[0].RestoredStatus != "" {
+		t.Fatalf("the restored volume substitution did not invalidate the preview: %+v", report)
+	}
+	if _, err := runThaw(proof, false); !errors.Is(err, operations.ErrRecoveryAdmissionMismatch) || !command("status").Frozen {
+		t.Fatalf("restored volume substitution opened dispatch: %v", err)
+	}
+	pitrExec(t, db, `UPDATE cmp_instance_operations SET volume_id=$2 WHERE operation_id=$1`, old.ID, oldInput.VolumeID)
+	wrongAsset := "unrelated-instance"
+	proof.ExpectedOperations[0].AssetID = &wrongAsset
+	if _, err := runThaw(proof, false); !errors.Is(err, operations.ErrRecoveryAdmissionMismatch) || !command("status").Frozen {
+		t.Fatalf("instance substitution opened dispatch: %v", err)
+	}
+	proof.ExpectedOperations[0].AssetID = &oldInput.AssetID
 	opened, err := runThaw(proof, false)
 	rawProof, marshalErr := json.Marshal(proof)
 	if marshalErr != nil {

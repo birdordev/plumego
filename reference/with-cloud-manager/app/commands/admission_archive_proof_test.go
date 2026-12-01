@@ -32,12 +32,15 @@ func TestAcceptanceAdmissionArchiveProof(t *testing.T) {
 		Secret: "fixture-admission-proof-signing-material"}
 	start := time.Date(2026, 11, 29, 1, 0, 0, 0, time.UTC)
 	end := start.Add(time.Minute)
-	seed := func(source delivery.ArchiveBinding, number int, id, resourceKind string, at time.Time) {
+	seed := func(source delivery.ArchiveBinding, number int, id, resourceKind string, at time.Time, targets ...[2]string) {
 		t.Helper()
 		event := delivery.AdmissionEvent{DeliveryID: fmt.Sprintf("00000000-0000-4000-8000-%012x", number),
 			Sequence: fmt.Sprint(number), SchemaVersion: 1, Type: delivery.AdmissionTopic, OccurredAt: at, AcceptedAt: at,
 			Tenant: source.Tenant, Project: source.Project, OperationID: id, AdmissionID: "cmp-op-admission-v1:" + id,
 			Account: "account", Region: "region", ResourceKind: resourceKind, Action: "start", Status: "queued"}
+		if len(targets) != 0 {
+			event.SchemaVersion, event.Action, event.AssetID, event.VolumeID = 2, "attach-volume", &targets[0][0], &targets[0][1]
+		}
 		raw, err := json.Marshal(event)
 		if err != nil {
 			t.Fatal(err)
@@ -64,15 +67,18 @@ func TestAcceptanceAdmissionArchiveProof(t *testing.T) {
 	last.Status, last.ProviderRequestID = "succeeded", &requestID
 	review := admissionReview{Version: 1, Generation: 4, FreezeEvidence: "test/freeze", Evidence: "test/readback",
 		CoverageFrom: start, CutoffAt: end, Outcomes: []reviewedOutcome{last, outcome("older-selected"), outcome("first")}}
-	draft := func(review admissionReview) ([]byte, error) {
+	draftFor := func(source string, review admissionReview) ([]byte, error) {
 		t.Helper()
 		data, err := json.Marshal(review)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var out bytes.Buffer
-		err = RunAdmissionArchiveProof(ctx, archive, binding.Source, bytes.NewReader(data), &out)
+		err = RunAdmissionArchiveProof(ctx, archive, source, bytes.NewReader(data), &out)
 		return out.Bytes(), err
+	}
+	draft := func(review admissionReview) ([]byte, error) {
+		return draftFor(binding.Source, review)
 	}
 	body, err := draft(review)
 	if err != nil {
@@ -122,4 +128,33 @@ func TestAcceptanceAdmissionArchiveProof(t *testing.T) {
 	if reordered, err := draft(review); err != nil || !bytes.Equal(body, reordered) {
 		t.Fatalf("review order changed the draft: %v", err)
 	}
+	mixed := binding
+	mixed.Source = "mixed"
+	seed(mixed, 7, "typed-target", "instance", start, [2]string{"ins-original", "disk-original"})
+	seed(mixed, 8, "legacy-target", "instance", end)
+	review.Outcomes = []reviewedOutcome{outcome("typed-target"), outcome("legacy-target")}
+	checkTargets := func(want int) {
+		t.Helper()
+		body, err := draftFor(mixed.Source, review)
+		var proof operations.RecoveryProof
+		if decodeErr := json.Unmarshal(body, &proof); err != nil || decodeErr != nil || proof.Validate() != nil ||
+			proof.Version != operations.RecoveryProofVersion || len(proof.ExpectedOperations) != want ||
+			proof.RequireArchiveResourceBinding != review.RequireArchiveResourceBinding {
+			t.Fatalf("resource proof did not match the review: %v %v", err, decodeErr)
+		}
+		typed := proof.ExpectedOperations[0]
+		if typed.AssetID == nil || *typed.AssetID != "ins-original" || typed.VolumeID == nil || *typed.VolumeID != "disk-original" {
+			t.Fatal("draft dropped the archived targets")
+		}
+		if want == 2 && (proof.ExpectedOperations[1].AssetID != nil || proof.ExpectedOperations[1].VolumeID != nil) {
+			t.Fatal("draft invented targets for the legacy record")
+		}
+	}
+	checkTargets(2)
+	review.RequireArchiveResourceBinding = true
+	if body, err := draftFor(mixed.Source, review); !errors.Is(err, errInvalidAdmissionReview) || len(body) != 0 {
+		t.Fatalf("strict draft accepted the legacy record: %v", err)
+	}
+	review.Outcomes, review.CutoffAt = review.Outcomes[:1], start.Add(time.Second)
+	checkTargets(1)
 }

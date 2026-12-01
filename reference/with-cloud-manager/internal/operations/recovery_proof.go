@@ -6,12 +6,17 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
+	"unicode"
+
+	"with-cloud-manager/internal/provider"
 )
 
 const RecoveryProofMigration = "0212_operation_recovery_proofs"
 
-const RecoveryProofVersion = 2
+const RecoveryProofResourceKindVersion = 2
+const RecoveryProofVersion = 3
 const MaxRecoveryProofOperations = 50000
 
 var ErrRecoveryAdmissionMissing = errors.New("recovery proof contains an admission missing from the restored ledger")
@@ -19,13 +24,14 @@ var ErrRecoveryAdmissionMismatch = errors.New("recovery proof conflicts with a r
 var ErrRecoveryAdmissionUncovered = errors.New("restored ledger contains an admission missing from the recovery proof")
 
 type RecoveryProof struct {
-	Version            int                 `json:"version"`
-	Generation         int64               `json:"generation"`
-	FreezeEvidence     string              `json:"freeze_evidence_ref"`
-	Evidence           string              `json:"evidence_ref"`
-	CutoffAt           time.Time           `json:"cutoff_at"`
-	CoverageFrom       time.Time           `json:"coverage_from"`
-	ExpectedOperations []RecoveryAdmission `json:"expected_operations"`
+	Version                       int                 `json:"version"`
+	Generation                    int64               `json:"generation"`
+	FreezeEvidence                string              `json:"freeze_evidence_ref"`
+	Evidence                      string              `json:"evidence_ref"`
+	CutoffAt                      time.Time           `json:"cutoff_at"`
+	CoverageFrom                  time.Time           `json:"coverage_from"`
+	ExpectedOperations            []RecoveryAdmission `json:"expected_operations"`
+	RequireArchiveResourceBinding bool                `json:"require_archive_resource_binding,omitempty"`
 }
 
 type RecoveryAdmission struct {
@@ -39,10 +45,13 @@ type RecoveryAdmission struct {
 	AcceptedAt        time.Time `json:"accepted_at"`
 	Status            string    `json:"status"`
 	ProviderRequestID *string   `json:"provider_request_id,omitempty"`
+	AssetID           *string   `json:"asset_id,omitempty"`
+	VolumeID          *string   `json:"volume_id,omitempty"`
 }
 
 func (p RecoveryProof) Validate() error {
-	if (p.Version != 1 && p.Version != RecoveryProofVersion) || p.Generation <= 0 || !evidenceReference.MatchString(p.FreezeEvidence) ||
+	if p.Version < 1 || p.Version > RecoveryProofVersion || (p.RequireArchiveResourceBinding && p.Version != RecoveryProofVersion) ||
+		p.Generation <= 0 || !evidenceReference.MatchString(p.FreezeEvidence) ||
 		!evidenceReference.MatchString(p.Evidence) || p.FreezeEvidence == p.Evidence ||
 		p.CoverageFrom.IsZero() || !p.CoverageFrom.Before(p.CutoffAt) ||
 		!p.CoverageFrom.Equal(p.CoverageFrom.Truncate(time.Microsecond)) || !p.CutoffAt.Equal(p.CutoffAt.Truncate(time.Microsecond)) ||
@@ -54,7 +63,9 @@ func (p RecoveryProof) Validate() error {
 		if !operationKey.MatchString(item.ID) || seen[item.ID] || !operationKey.MatchString(item.Tenant) ||
 			!operationKey.MatchString(item.Project) || !operationKey.MatchString(item.Account) ||
 			(item.Region != "" && !operationKey.MatchString(item.Region)) || !operationKey.MatchString(item.Action) ||
-			(p.Version == 1 && item.ResourceKind != "") || (p.Version == RecoveryProofVersion && !operationKey.MatchString(item.ResourceKind)) ||
+			(p.Version == 1 && item.ResourceKind != "") ||
+			(p.Version >= RecoveryProofResourceKindVersion && !operationKey.MatchString(item.ResourceKind)) ||
+			!item.validRecoveryTargets(p.Version, p.RequireArchiveResourceBinding) ||
 			item.AcceptedAt.IsZero() || item.AcceptedAt.After(p.CutoffAt) || !item.AcceptedAt.Equal(item.AcceptedAt.Truncate(time.Microsecond)) ||
 			(item.Status != "succeeded" && item.Status != "failed") ||
 			(item.ProviderRequestID != nil && *item.ProviderRequestID != "" && !requestIDPattern.MatchString(*item.ProviderRequestID)) {
@@ -63,6 +74,21 @@ func (p RecoveryProof) Validate() error {
 		seen[item.ID] = true
 	}
 	return nil
+}
+
+func (a RecoveryAdmission) validRecoveryTargets(version int, required bool) bool {
+	if a.AssetID == nil && a.VolumeID == nil {
+		return !required
+	}
+	if version != RecoveryProofVersion || a.AssetID == nil || a.VolumeID == nil ||
+		!validRecoveryTargetID(*a.AssetID) || !validRecoveryTargetID(*a.VolumeID) {
+		return false
+	}
+	return !volumeAction(a.Action) || *a.AssetID != "" && *a.VolumeID != ""
+}
+
+func validRecoveryTargetID(value string) bool {
+	return len(value) <= provider.MaxObjectIDSize && !strings.ContainsFunc(value, unicode.IsControl)
 }
 
 func (p RecoveryProof) matchesFence(fence RecoveryFence) bool {
@@ -83,7 +109,8 @@ func recoveryProofInput(proof RecoveryProof, digest [sha256.Size]byte) (string, 
 
 const recoveryAdmissionComparisonSQL = `WITH expected AS MATERIALIZED (
 		SELECT * FROM jsonb_to_recordset($1::jsonb) AS expected(operation_id text,tenant text,project text,
-			account text,region text,resource_kind text,action text,accepted_at timestamptz,status text,provider_request_id text)
+			account text,region text,resource_kind text,action text,accepted_at timestamptz,status text,provider_request_id text,
+			asset_id text,volume_id text)
 	), compared AS MATERIALIZED (
 		SELECT e.operation_id,e.tenant,e.project,e.account,e.region,e.action,e.status AS expected_status,
 			CASE WHEN scope.matches THEN o.status ELSE '' END AS restored_status,
@@ -100,7 +127,9 @@ const recoveryAdmissionComparisonSQL = `WITH expected AS MATERIALIZED (
 		FROM expected AS e LEFT JOIN cmp_instance_operations AS o USING(operation_id)
 		CROSS JOIN LATERAL (SELECT (o.tenant_id,o.project_id,o.account_id,o.region,o.action,o.created_at)
 			IS NOT DISTINCT FROM (e.tenant,e.project,e.account,e.region,e.action,e.accepted_at)
-			AND (e.resource_kind IS NULL OR e.resource_kind=o.resource_kind) AS matches) AS scope
+			AND (e.resource_kind IS NULL OR e.resource_kind=o.resource_kind)
+			AND (e.asset_id IS NULL OR e.asset_id='' OR e.asset_id=COALESCE(o.external_id,''))
+			AND (e.volume_id IS NULL OR e.volume_id=COALESCE(o.volume_id,'')) AS matches) AS scope
 		LEFT JOIN LATERAL (
 			SELECT event.status,event.recorded_at FROM cmp_instance_operation_events AS event
 			WHERE event.operation_id=o.operation_id AND scope.matches AND o.status=e.status
