@@ -38,6 +38,7 @@ type operationReleasePolicy struct {
 	RequireRolloutCoverage          bool                           `json:"require_rollout_coverage,omitempty"`
 	RequireRolloutPreflightCoverage bool                           `json:"require_rollout_preflight_coverage,omitempty"`
 	RequireWorkloadIsolation        bool                           `json:"require_workload_isolation,omitempty"`
+	RequireWorkloadAccessPreflight  bool                           `json:"require_workload_access_preflight,omitempty"`
 }
 
 type operationReleaseCase struct {
@@ -95,6 +96,7 @@ type operationEvidenceRecord struct {
 	RawResult                   releaseArtifact                  `json:"raw_result"`
 	Rollback                    releaseArtifact                  `json:"rollback"`
 	WorkloadIsolation           *releaseWorkloadIsolationArchive `json:"workload_isolation,omitempty"`
+	WorkloadAccessPreflight     *releaseArtifact                 `json:"workload_access_preflight,omitempty"`
 	ReceiptLossWitnessSignature *releaseArtifact                 `json:"receipt_loss_witness_signature,omitempty"`
 	Failures                    releaseFailureCounters           `json:"failures"`
 }
@@ -128,7 +130,8 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	if !models.DecodeUniqueJSONObject(data, &policy, true) || policy.Version != 1 || policy.Tenant != tenant || policy.Project != project ||
 		!releaseIdentifier(policy.Environment) || !models.ValidBuildRevision(policy.Revision) ||
 		len(policy.Cases) == 0 || len(policy.Cases) > maximumReleaseCases ||
-		((policy.RequireWorkerRevision || policy.RequireRolloutCoverage || policy.RequireWorkloadIsolation) && !policy.RequireAPIRevision) {
+		((policy.RequireWorkerRevision || policy.RequireRolloutCoverage || policy.RequireWorkloadIsolation) && !policy.RequireAPIRevision) ||
+		(policy.RequireWorkloadAccessPreflight && !policy.RequireWorkerRevision) {
 		return policy, nil, invalid
 	}
 	origin, err := projecthttp.BaseURL(policy.APIBase)
@@ -143,7 +146,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		version, cluster, workloadKind string
 	}
 	scopes := make(map[versionedScope]bool)
-	var isolatedWorkload bool
+	var isolatedWorkload, preflightWorkload bool
 	for _, c := range policy.Cases {
 		filter := operations.LatencyFilter{From: policy.From, Until: policy.Until,
 			BacklogFilter: operations.BacklogFilter{Account: c.Account, Region: c.Region}, Action: c.Action}
@@ -163,10 +166,11 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		if c.WorkloadScale != nil {
 			scope.cluster, scope.workloadKind = c.WorkloadScale.ClusterID, c.WorkloadScale.Kind
 			isolatedWorkload = isolatedWorkload || c.WorkloadScale.IsolationManifestSHA256 != ""
+			preflightWorkload = preflightWorkload || requiresWorkloadAccessPreflight(policy, c)
 		}
 		scopes[scope] = scopes[scope] || c.ExpectedStatus == "succeeded"
 	}
-	if policy.RequireWorkloadIsolation && !isolatedWorkload {
+	if (policy.RequireWorkloadIsolation && !isolatedWorkload) || (policy.RequireWorkloadAccessPreflight && !preflightWorkload) {
 		return policy, nil, invalid
 	}
 	for _, positiveCase := range scopes {
@@ -227,6 +231,9 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 		if !releaseWorkloadIsolationArchiveMatches(c, entry.WorkloadIsolation) {
 			return nil, bundle, errors.New("operation release evidence does not match the approved workload watch isolation manifest")
 		}
+		if (entry.WorkloadAccessPreflight != nil) != requiresWorkloadAccessPreflight(policy, c) {
+			return nil, bundle, errors.New("workload access preflight evidence does not match the approved case")
+		}
 		if c.RequireReceiptLossReadback && entry.ProviderRequestID != "" {
 			return nil, bundle, errors.New("receipt loss readback evidence cannot contain a provider receipt")
 		}
@@ -253,6 +260,7 @@ func (r operationEvidenceRecord) valid() bool {
 		!r.LoadProfile.valid() || !r.RawResult.valid() || !r.Rollback.valid() || r.LoadProfile.Path == r.RawResult.Path ||
 		r.LoadProfile.Path == r.Rollback.Path || r.RawResult.Path == r.Rollback.Path ||
 		(r.WorkloadIsolation != nil && !r.WorkloadIsolation.valid()) ||
+		(r.WorkloadAccessPreflight != nil && !r.WorkloadAccessPreflight.valid()) ||
 		(r.ReceiptLossWitnessSignature != nil && !r.ReceiptLossWitnessSignature.valid()) {
 		return false
 	}

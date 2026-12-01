@@ -18,25 +18,6 @@ type workloadScalePreflightInput struct {
 	OwnershipRevision int64 `json:"ownership_revision"`
 }
 
-type workloadScalePreflightReport struct {
-	Version            int                          `json:"version"`
-	Tenant             string                       `json:"tenant"`
-	Project            string                       `json:"project"`
-	Provider           string                       `json:"provider"`
-	Account            string                       `json:"account"`
-	Region             string                       `json:"region"`
-	Cluster            string                       `json:"cluster_id"`
-	Snapshot           string                       `json:"snapshot"`
-	CredentialRevision int64                        `json:"credential_revision"`
-	OwnershipRevision  int64                        `json:"ownership_revision"`
-	Change             provider.WorkloadScaleChange `json:"workload_scale"`
-	BuildRevision      string                       `json:"build_revision,omitempty"`
-	CheckedAt          time.Time                    `json:"checked_at"`
-	Passed             bool                         `json:"passed"`
-	Check              string                       `json:"check"`
-	Failure            provider.FailureKind         `json:"failure,omitempty"`
-}
-
 // RunWorkloadScalePreflight 复用 Worker 的私有配置及现场检查，直接返回预检报告。
 func RunWorkloadScalePreflight(parent context.Context, store operations.Store, project identity.Scope, token, profilesPath string,
 	input io.Reader, output io.Writer) error {
@@ -71,10 +52,14 @@ func RunWorkloadScalePreflight(parent context.Context, store operations.Store, p
 	if err != nil || before != after {
 		return errors.New("workload scale preflight target or authorization changed during verification")
 	}
-	report := workloadScalePreflightReport{Version: 1, Tenant: project.Tenant, Project: project.Project, Provider: before.Binding.Provider,
+	report := operations.WorkloadScalePreflightReport{Version: 1, Tenant: project.Tenant, Project: project.Project, Provider: before.Binding.Provider,
 		Account: request.Account, Region: request.Region, Cluster: request.AssetID, Snapshot: request.Snapshot,
-		CredentialRevision: before.Binding.Revision, OwnershipRevision: request.OwnershipRevision, Change: before.Change,
+		CredentialRevision: before.Binding.Revision, OwnershipRevision: request.OwnershipRevision,
+		Change:        operations.WorkloadScalePreflightChange{WorkloadScaleTarget: before.Change.WorkloadScaleTarget, Current: &before.Change.Current, Desired: before.Change.Desired},
 		BuildRevision: models.CurrentBuildRevision(), CheckedAt: time.Now().UTC(), Passed: checkErr == nil, Check: check}
+	if before.ClusterVersion.Version != "" {
+		report.ClusterVersion = &before.ClusterVersion
+	}
 	if checkErr != nil {
 		var failure *provider.Failure
 		report.Failure = provider.Transient

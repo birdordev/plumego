@@ -25,6 +25,15 @@ func PreviewWorkloadScaleTarget(ctx context.Context, tx *sql.Tx, actor identity.
 	return scope, item, err
 }
 
+func ReadWorkloadScaleClusterVersion(ctx context.Context, tx *sql.Tx, target MutationTarget, id string) (ClusterVersionObservation, error) {
+	var version ClusterVersionObservation
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(kubernetes_cluster->>'version',''),observed_at
+		FROM cmp_inventory_objects WHERE (scope_id,external_id)=($1,$2)`, target.ScopeID, id).
+		Scan(&version.Version, &version.ObservedAt)
+	version.ObservedAt = version.ObservedAt.UTC()
+	return version, err
+}
+
 func readWorkloadScaleTarget(ctx context.Context, tx *sql.Tx, scope MutationTarget, id, snapshot string,
 	target provider.WorkloadScaleTarget, lock bool) (provider.ClusterWorkload, error) {
 	if snapshot != "" && !clusterSnapshotID.MatchString(snapshot) {

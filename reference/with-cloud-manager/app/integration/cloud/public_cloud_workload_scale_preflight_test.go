@@ -141,9 +141,12 @@ func testPublicCloudWorkloadScalePreflight(t *testing.T, cluster *clusterFixture
 	if _, err := store.ReadWorkloadScalePreview(ctx, actor, scope, input.OwnershipRevision, input.WorkloadScaleInput); err != nil {
 		t.Fatalf("read-only account did not produce an authorized preview: %v", err)
 	}
-	if got, err := run(scope, actor); err != nil || !strings.Contains(got, `"passed":true`) ||
-		!strings.Contains(got, `"provider":"`+cluster.vendor+`"`) || reviews.Load() != 1 {
-		t.Fatalf("unexpected preflight receipt: %s %v", got, err)
+	got, err := run(scope, actor)
+	var report operations.WorkloadScalePreflightReport
+	if err != nil || json.Unmarshal([]byte(got), &report) != nil || !report.Passed || report.Provider != cluster.vendor ||
+		report.ClusterVersion == nil || report.ClusterVersion.Version != "1.30.4" ||
+		report.ClusterVersion.ObservedAt.IsZero() || report.ClusterVersion.ObservedAt.After(report.CheckedAt) || reviews.Load() != 1 {
+		t.Fatalf("unexpected preflight receipt: %+v %v", report, err)
 	}
 	for _, tc := range []struct {
 		reviewMode, kubeMode int32

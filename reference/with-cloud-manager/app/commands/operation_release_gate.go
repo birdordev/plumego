@@ -46,14 +46,15 @@ type operationReleaseReport struct {
 }
 
 type operationReleaseResult struct {
-	Case               operationReleaseCase                `json:"case"`
-	Operation          string                              `json:"operation_id"`
-	ProviderAPIVersion string                              `json:"provider_api_version"`
-	Issues             []string                            `json:"issues"`
-	Passed             bool                                `json:"passed"`
-	RolloutBinding     *operations.OperationRolloutBinding `json:"rollout_binding,omitempty"`
-	WorkloadIsolation  *releaseWorkloadIsolationResult     `json:"workload_isolation,omitempty"`
-	ReceiptLossWitness *releaseReceiptLossWitnessResult    `json:"receipt_loss_witness,omitempty"`
+	Case                    operationReleaseCase                `json:"case"`
+	Operation               string                              `json:"operation_id"`
+	ProviderAPIVersion      string                              `json:"provider_api_version"`
+	Issues                  []string                            `json:"issues"`
+	Passed                  bool                                `json:"passed"`
+	RolloutBinding          *operations.OperationRolloutBinding `json:"rollout_binding,omitempty"`
+	WorkloadIsolation       *releaseWorkloadIsolationResult     `json:"workload_isolation,omitempty"`
+	WorkloadAccessPreflight *releaseWorkloadPreflightResult     `json:"workload_access_preflight,omitempty"`
+	ReceiptLossWitness      *releaseReceiptLossWitnessResult    `json:"receipt_loss_witness,omitempty"`
 }
 
 func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, token string,
@@ -140,6 +141,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		}
 		var verified releaseVerifiedOperation
 		var isolation *releaseWorkloadIsolationResult
+		var preflight *releaseWorkloadPreflightResult
 		var receiptLossWitness *releaseReceiptLossWitnessResult
 		if len(issues) == 0 {
 			ok, checked := providerScopes[c.scope()]
@@ -163,6 +165,13 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 				issues = append(issues, isolation.Issue)
 			}
 		}
+		if len(issues) == 0 && entry.WorkloadAccessPreflight != nil {
+			checked := verifyWorkloadAccessPreflight(archive, policy, c, *entry.WorkloadAccessPreflight, verified.operation)
+			preflight = &checked
+			if !checked.Passed {
+				issues = append(issues, checked.Issue)
+			}
+		}
 		if len(issues) == 0 && entry.ReceiptLossWitnessSignature != nil {
 			checked := verifyReleaseReceiptLossWitness(archive, policyDigest, policy, c, entry, verified, providerReceipts)
 			receiptLossWitness = &checked
@@ -175,7 +184,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
-			WorkloadIsolation: isolation, ReceiptLossWitness: receiptLossWitness})
+			WorkloadIsolation: isolation, WorkloadAccessPreflight: preflight, ReceiptLossWitness: receiptLossWitness})
 		report.Passed = report.Passed && len(issues) == 0
 	}
 	var rollout *operations.ProjectRolloutSnapshot

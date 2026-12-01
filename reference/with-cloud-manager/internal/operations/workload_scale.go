@@ -52,10 +52,15 @@ func (s Store) SubmitWorkloadScale(ctx context.Context, token string, scope iden
 			if item.Desired == nil || *item.Desired == input.Replicas {
 				return nil, ErrInvalid
 			}
+			version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, input.AssetID)
+			if err != nil {
+				return nil, err
+			}
 			return func(id string) error {
 				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_workload_scale_intents
-					(operation_id,uid,namespace,kind,name,current_replicas,replicas) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-					id, item.UID, item.Namespace, item.Kind, item.Name, *item.Desired, input.Replicas)
+					(operation_id,uid,namespace,kind,name,current_replicas,replicas,admission_snapshot_id,admission_cluster_version)
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8::uuid,NULLIF($9,''))`,
+					id, item.UID, item.Namespace, item.Kind, item.Name, *item.Desired, input.Replicas, input.Snapshot, version.Version)
 				return err
 			}, nil
 		})

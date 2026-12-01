@@ -118,6 +118,14 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 		t.Fatal("scale contract missing from OpenAPI")
 	}
 	op := submit("disabled")
+	var admitted operations.Operation
+	testsupport.DecodeProjectData(t, workloadScaleHTTP(t, app, http.MethodGet, operationsPath+op.ID, actor, "", "", nil, http.StatusOK), &admitted)
+	wantAdmission := operations.WorkloadScaleAdmission{Snapshot: input.Snapshot, KubernetesVersion: "1.30.4",
+		CredentialRevision: 1, OwnershipRevision: 1}
+	if admitted.WorkloadScaleAdmission == nil || *admitted.WorkloadScaleAdmission != wantAdmission ||
+		admitted.WorkloadScaleIntent == nil || admitted.WorkloadScaleIntent.UID != input.UID {
+		t.Fatalf("operation detail did not retain its submission evidence: %+v", admitted)
+	}
 	httpAPI := httptest.NewTLSServer(app)
 	defer httpAPI.Close()
 	var receipt bytes.Buffer
@@ -128,6 +136,15 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	}
 	approve(op.ID)
 	waitWorkloadScale(t, db, op.ID, "failed")
+	if _, err := db.ExecContext(ctx, `UPDATE cmp_workload_scale_intents SET admission_snapshot_id=NULL,admission_cluster_version=NULL
+		WHERE operation_id=$1`, op.ID); err != nil {
+		t.Fatal(err)
+	}
+	var legacy operations.Operation
+	testsupport.DecodeProjectData(t, workloadScaleHTTP(t, app, http.MethodGet, operationsPath+op.ID, actor, "", "", nil, http.StatusOK), &legacy)
+	if legacy.WorkloadScaleAdmission != nil || legacy.WorkloadScaleIntent == nil || *legacy.WorkloadScaleIntent != *admitted.WorkloadScaleIntent {
+		t.Fatalf("existing scale operation could not read its original intent: %+v", legacy)
+	}
 	if kube.writes.Load() != 0 {
 		t.Fatal("missing writer config allowed a scale")
 	}

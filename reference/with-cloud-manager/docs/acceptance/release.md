@@ -249,7 +249,13 @@ openssl pkeyutl -sign -rawin -inkey observer-private.pem \
 
 在签名证据中将 `asset_id` 填为父集群 ID。门禁从项目操作详情核对父集群、工作负载 UID、命名空间、类型、名称及两个副本数。成功用例须记录一次派发和 `workload_scale_observed` 回读结论。报告会定位 `workload_scale_intent_mismatch`、`workload_scale_dispatch_unverified` 或 `workload_scale_readback_unverified`。归档中仍须保留独立的厂商原始结果、API 版本及回退证据供审阅人签验。
 
-放量前可用同一候选 Worker 的私有配置执行[扩缩容权限预检](../resources/kubernetes.md#扩缩容前核对-worker-权限)。把输出与实际请求清单一同归档，核对报告中的集群、目标 UID、归属版本、凭据代次及构建提交。该报告证明检查时点的目标状态与 Kubernetes 授权，成功用例仍需上述派发、回读和回退证据。
+#### 将扩缩容权限预检纳入签名验收
+
+先应用 `0264_workload_scale_admission` 并升级 API 副本。已受理操作保留原有意图，新申请的详情增加 `workload_scale_admission`，记录提交时的工作负载快照、盘点所得 Kubernetes 版本、凭据代次和归属版本。
+
+批准策略设置 `require_workload_access_preflight: true`，并启用 `require_api_revision`、`require_worker_revision`。每个预期成功的 `scale-workload` 用例须使用同一候选构建及 Worker 私有配置执行[扩缩容权限预检](../resources/kubernetes.md#扩缩容前核对-worker-权限)。在对应签名记录中填写 `workload_access_preflight`，值为报告的归档相对 `path` 和 `sha256`。每项成功用例使用自己的报告。
+
+发布门禁验证归档摘要、候选构建、租户项目、厂商账号、地域、集群与工作负载目标，以及申请前后的账本关联。报告中的厂商盘点版本须同时匹配策略的 `provider_api_version` 和操作详情中的受理版本。盘点时间和预检时间须在批准窗口内，盘点先于或等于预检，预检完成须早于操作受理。快照、凭据代次或归属版本发生变化时，使用当前状态重新预检再申请。诊断记录在 `cases[].workload_access_preflight`。审阅人签名前需核对目标环境的原始报告，成功用例还需通过派发、回读及回退验收。
 
 #### 验证 HPA 托管目标在派发前被拒绝
 

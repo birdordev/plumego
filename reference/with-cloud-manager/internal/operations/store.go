@@ -62,6 +62,7 @@ type Operation struct {
 	DatabaseRenameIntent            *DatabaseRenameView            `json:"database_rename_intent,omitempty"`
 	DatabaseRecoveryIntent          *DatabaseRecoveryView          `json:"database_recovery_intent,omitempty"`
 	WorkloadScaleIntent             *provider.WorkloadScaleChange  `json:"workload_scale_intent,omitempty"`
+	WorkloadScaleAdmission          *WorkloadScaleAdmission        `json:"workload_scale_admission,omitempty"`
 	ID                              string                         `json:"id"`
 	Account                         string                         `json:"account"`
 	Region                          string                         `json:"region"`
@@ -420,6 +421,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, WorkloadHPAPreflightEvidenceMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, WorkloadScaleAdmissionMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, AlibabaClassicListenerRenameMigration); err != nil {
 		return err
 	}
@@ -767,13 +771,9 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			}
 		}
 		if err == nil && op.Action == scaleWorkload {
-			var change provider.WorkloadScaleChange
-			if err := tx.QueryRowContext(ctx, `SELECT uid,namespace,kind,name,current_replicas,replicas
-				FROM cmp_workload_scale_intents WHERE operation_id=$1`, op.ID).
-				Scan(&change.UID, &change.Namespace, &change.Kind, &change.Name, &change.Current, &change.Desired); err != nil {
+			if err := readWorkloadScaleAdmission(ctx, tx, &op); err != nil {
 				return err
 			}
-			op.WorkloadScaleIntent = &change
 		}
 		if err == nil && op.Action == attachLoadBalancerBackend {
 			var intent LoadBalancerBackendAttachView

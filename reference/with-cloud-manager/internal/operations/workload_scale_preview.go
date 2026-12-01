@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
@@ -11,10 +12,41 @@ import (
 )
 
 type WorkloadScalePreview struct {
-	Binding identity.CloudAccountBinding
-	Change  provider.WorkloadScaleChange
-	actor   string
-	target  inventory.MutationTarget
+	Binding        identity.CloudAccountBinding
+	Change         provider.WorkloadScaleChange
+	ClusterVersion inventory.ClusterVersionObservation
+	actor          string
+	target         inventory.MutationTarget
+}
+
+type WorkloadScalePreflightReport struct {
+	Version            int                                  `json:"version"`
+	Tenant             string                               `json:"tenant"`
+	Project            string                               `json:"project"`
+	Provider           string                               `json:"provider"`
+	Account            string                               `json:"account"`
+	Region             string                               `json:"region"`
+	Cluster            string                               `json:"cluster_id"`
+	Snapshot           string                               `json:"snapshot"`
+	CredentialRevision int64                                `json:"credential_revision"`
+	OwnershipRevision  int64                                `json:"ownership_revision"`
+	ClusterVersion     *inventory.ClusterVersionObservation `json:"cluster_version,omitempty"`
+	Change             WorkloadScalePreflightChange         `json:"workload_scale"`
+	BuildRevision      string                               `json:"build_revision,omitempty"`
+	CheckedAt          time.Time                            `json:"checked_at"`
+	Passed             bool                                 `json:"passed"`
+	Check              string                               `json:"check"`
+	Failure            provider.FailureKind                 `json:"failure,omitempty"`
+}
+
+type WorkloadScalePreflightChange struct {
+	provider.WorkloadScaleTarget
+	Current *int `json:"current_replicas"`
+	Desired int  `json:"replicas"`
+}
+
+func (c WorkloadScalePreflightChange) Matches(change provider.WorkloadScaleChange) bool {
+	return c.Current != nil && *c.Current == change.Current && c.Desired == change.Desired && c.WorkloadScaleTarget == change.WorkloadScaleTarget
 }
 
 func (s Store) ReadWorkloadScalePreview(ctx context.Context, token string, project identity.Scope, revision int64, input WorkloadScaleInput) (WorkloadScalePreview, error) {
@@ -48,7 +80,11 @@ func (s Store) ReadWorkloadScalePreview(ctx context.Context, token string, proje
 		if err != nil {
 			return err
 		}
-		preview = WorkloadScalePreview{Binding: binding, Change: change, actor: actor.Principal, target: target}
+		version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, input.AssetID)
+		if err != nil {
+			return err
+		}
+		preview = WorkloadScalePreview{Binding: binding, Change: change, ClusterVersion: version, actor: actor.Principal, target: target}
 		return nil
 	})
 	if err != nil {
