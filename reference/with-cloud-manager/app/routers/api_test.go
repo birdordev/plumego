@@ -260,7 +260,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		kvm.HostImageMigration, kvm.SharedStorageMigration, kvm.LiveMigrationVersion, kvm.VolumeCleanupMigration,
 		inventory.InventoryCompletionMigration, inventory.InventoryRepeatCompletionMigration, inventory.InventoryRepeatWindowMigration,
 		inventory.CMDBVisibilityRevisionMigration, inventory.InstanceDesiredPowerMigration,
-		inventory.InstancePowerManagementMigration,
+		inventory.InstancePowerManagementMigration, inventory.InstanceManagementCoverageMigration,
 		inventory.InstanceSearchTermsMigration,
 		operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, operations.DispatchRevisionMigration, identity.AccountWriteModeMigration, controller.ScheduleConfigMigration,
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.DatabaseObservationScheduleMigration, operations.ObservationWorkerMigration,

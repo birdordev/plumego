@@ -78,7 +78,7 @@ func TestAcceptanceInstancePowerManagement(t *testing.T) {
 			if tc.account == "tc" {
 				var accepted operations.Operation
 				testsupport.DecodeProjectData(t, admitted, &accepted)
-				verifyManagedPowerDispatch(t, db, accepted.ID)
+				verifyManagedInstanceDispatch(t, db, accepted.ID)
 			}
 		})
 	}
@@ -99,7 +99,7 @@ func requestPowerOperation(t *testing.T, api http.Handler, path, key, revision, 
 	return response
 }
 
-func verifyManagedPowerDispatch(t *testing.T, db *sql.DB, id string) {
+func verifyManagedInstanceDispatch(t *testing.T, db *sql.DB, id string) {
 	t.Helper()
 	// 模拟旧版受理路径在未校验管理模式时写入队列。
 	execFreshness(t, db, `UPDATE cmp_instance_power_management SET mode='external' WHERE scope_id=(

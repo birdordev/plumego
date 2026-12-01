@@ -70,6 +70,11 @@ func (s Store) SubmitInstanceResize(ctx context.Context, token string, scope ide
 }
 
 func checkInstanceResizeTarget(ctx context.Context, tx *sql.Tx, target inventory.MutationTarget, change provider.InstanceResize, beforeWrite bool) error {
+	if beforeWrite {
+		if err := checkInstanceManagement(ctx, tx, target.ScopeID, change.ID, change.AcceptAutoStart); err != nil {
+			return err
+		}
+	}
 	size, state, err := inventory.InstanceResizeTarget(ctx, tx, target, change.ID)
 	if err != nil {
 		return err

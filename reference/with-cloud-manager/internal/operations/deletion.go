@@ -36,14 +36,8 @@ const activeElasticIPBinding = `EXISTS(SELECT 1 FROM cmp_network_intents AS i JO
 	WHERE (i.parent_scope_id,i.parent_id)=($1,$2) AND i.binding_address IS NOT NULL AND o.status IN ` + activeOperationStatuses + `)`
 
 func checkInstanceMutationProtection(ctx context.Context, tx *sql.Tx, scopeID int64, id, action string) error {
-	if instancePowerAction(action) {
-		mode, err := inventory.ReadPowerManagement(ctx, tx, scopeID, id)
-		if err != nil {
-			return err
-		}
-		if !mode.AllowsPowerWrite() {
-			return ErrConflict
-		}
+	if err := checkInstanceManagement(ctx, tx, scopeID, id, instancePowerAction(action)); err != nil {
+		return err
 	}
 	active, err := inventory.InstanceImageCreationActive(ctx, tx, scopeID, id, "")
 	if err != nil {
@@ -72,6 +66,14 @@ func checkInstanceMutationProtection(ctx context.Context, tx *sql.Tx, scopeID in
 	return nil
 }
 
+func checkInstanceManagement(ctx context.Context, tx *sql.Tx, scopeID int64, id string, changesPower bool) error {
+	mode, err := inventory.ReadPowerManagement(ctx, tx, scopeID, id)
+	if err == nil && !mode.AllowsInstanceWrite(changesPower) {
+		return ErrConflict
+	}
+	return err
+}
+
 func (s Store) PreviewDeletion(ctx context.Context, token string, scope identity.Scope, input Input) (DeletionPreview, error) {
 	if !operationKey.MatchString(input.Account) || !operationKey.MatchString(input.Region) || !operationKey.MatchString(input.AssetID) {
 		return DeletionPreview{}, ErrInvalid
@@ -94,6 +96,11 @@ func (s Store) PreviewDeletion(ctx context.Context, token string, scope identity
 			Scan(&result.Protected, &result.ActiveElasticIPBinding); err != nil {
 			return err
 		}
+		mode, err := inventory.ReadPowerManagement(ctx, tx, target.ScopeID, input.AssetID)
+		if err != nil {
+			return err
+		}
+		result.Protected = result.Protected || !mode.AllowsInstanceWrite(false)
 		result.ActiveImageCreation, err = inventory.InstanceImageCreationActive(ctx, tx, target.ScopeID, input.AssetID, "")
 		if err != nil {
 			return err

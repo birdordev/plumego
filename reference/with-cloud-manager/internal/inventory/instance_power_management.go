@@ -13,15 +13,21 @@ import (
 )
 
 const InstancePowerManagementMigration = "0242_instance_power_management"
+const InstanceManagementCoverageMigration = "0243_instance_management_coverage"
+
+const powerManagementCoverage = "power"
+const lifecycleManagementCoverage = "lifecycle"
 
 type PowerManagement struct {
 	Mode              string `json:"mode"`
+	Coverage          string `json:"coverage"`
 	Revision          int64  `json:"revision,string"`
 	OwnershipRevision int64  `json:"ownership_revision,string"`
 }
 
 type PowerManagementInput struct {
 	Mode              string `json:"mode"`
+	Coverage          string `json:"coverage,omitempty"`
 	OwnershipRevision int64  `json:"ownership_revision,string"`
 }
 
@@ -49,6 +55,7 @@ func (s Store) InstancePowerManagement(ctx context.Context, token string, scope 
 func (s Store) SetInstancePowerManagement(ctx context.Context, token string, scope identity.Scope, target InstancePowerTarget,
 	expected int64, input PowerManagementInput) (PowerManagement, error) {
 	if !target.valid() || expected < 0 || input.OwnershipRevision < 1 ||
+		(input.Coverage != "" && input.Coverage != powerManagementCoverage && input.Coverage != lifecycleManagementCoverage) ||
 		(input.Mode != "observe" && input.Mode != "platform" && input.Mode != "external") {
 		return PowerManagement{}, identity.ErrAccountInvalid
 	}
@@ -70,10 +77,13 @@ func (s Store) SetInstancePowerManagement(ctx context.Context, token string, sco
 		if result.Revision != expected || result.OwnershipRevision != input.OwnershipRevision {
 			return identity.ErrAccountStale
 		}
-		if result.Mode == input.Mode {
+		if input.Coverage == "" {
+			input.Coverage = result.Coverage
+		}
+		if result.Mode == input.Mode && result.Coverage == input.Coverage {
 			return nil
 		}
-		return writePowerManagement(ctx, tx, actor, target, binding.ScopeID, input.Mode, &result)
+		return writePowerManagement(ctx, tx, actor, target, binding.ScopeID, input, &result)
 	})
 	return result, err
 }
@@ -91,41 +101,55 @@ func powerManagementTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope
 
 func ReadPowerManagement(ctx context.Context, tx *sql.Tx, scopeID int64, id string) (PowerManagement, error) {
 	var result PowerManagement
-	err := tx.QueryRowContext(ctx, `SELECT mode,revision FROM cmp_instance_power_management
-		WHERE (scope_id,external_id)=($1,$2)`, scopeID, id).Scan(&result.Mode, &result.Revision)
+	err := tx.QueryRowContext(ctx, `SELECT mode,coverage,revision FROM cmp_instance_power_management
+		WHERE (scope_id,external_id)=($1,$2)`, scopeID, id).Scan(&result.Mode, &result.Coverage, &result.Revision)
 	if errors.Is(err, sql.ErrNoRows) {
-		return PowerManagement{Mode: "account"}, nil
+		return PowerManagement{Mode: "account", Coverage: powerManagementCoverage}, nil
 	}
 	return result, err
 }
 
-func (m PowerManagement) AllowsPowerWrite() bool {
-	return m.Mode == "account" || m.Mode == "platform"
+func (m PowerManagement) AllowsInstanceWrite(changesPower bool) bool {
+	return m.Mode == "account" || m.Mode == "platform" || (m.Coverage == powerManagementCoverage && !changesPower)
 }
 
 func writePowerManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope, target InstancePowerTarget, scopeID int64,
-	mode string, result *PowerManagement) error {
+	input PowerManagementInput, result *PowerManagement) error {
 	// 调用方已持有操作受理和派发共用的资产行锁。
 	var active bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_operations
-		WHERE (scope_id,external_id)=($1,$2) AND action IN ('start','stop','reboot')
-		  AND status IN ('awaiting_approval','queued','applying','observing','needs_review'))`, scopeID, target.ID).Scan(&active)
+	lifecycle := result.Coverage == lifecycleManagementCoverage || input.Coverage == lifecycleManagementCoverage
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_operations AS op
+			LEFT JOIN cmp_instance_resize_intents AS resize USING (operation_id)
+			WHERE (op.scope_id,op.external_id)=($1,$2)
+			AND op.status IN ('awaiting_approval','queued','applying','observing','needs_review')
+			AND (op.action IN ('start','stop','reboot')
+			    OR ($3 AND op.action IN ('delete','retire-instance','resize-instance','attach-volume','detach-volume'))
+			    OR (op.action='resize-instance' AND resize.accept_auto_start)))
+		OR ($3 AND EXISTS (SELECT 1 FROM cmp_network_intents AS intent
+			JOIN cmp_instance_operations AS op USING (operation_id)
+			WHERE (intent.parent_scope_id,intent.parent_id)=($1,$2) AND intent.binding_address IS NOT NULL
+			AND op.status IN ('awaiting_approval','queued','applying','observing','needs_review')))`,
+		scopeID, target.ID, lifecycle).Scan(&active)
 	if err != nil {
 		return err
 	}
 	if active || result.Revision == math.MaxInt64 {
 		return identity.ErrAccountConflict
 	}
-	err = tx.QueryRowContext(ctx, `INSERT INTO cmp_instance_power_management AS current (scope_id,external_id,mode)
-		VALUES ($1,$2,$3) ON CONFLICT (scope_id,external_id) DO UPDATE
-		SET mode=EXCLUDED.mode,revision=current.revision+1 RETURNING mode,revision`,
-		scopeID, target.ID, mode).Scan(&result.Mode, &result.Revision)
+	err = tx.QueryRowContext(ctx, `INSERT INTO cmp_instance_power_management AS current (scope_id,external_id,mode,coverage)
+		VALUES ($1,$2,$3,$4) ON CONFLICT (scope_id,external_id) DO UPDATE
+		SET mode=EXCLUDED.mode,coverage=EXCLUDED.coverage,revision=current.revision+1 RETURNING mode,coverage,revision`,
+		scopeID, target.ID, input.Mode, input.Coverage).Scan(&result.Mode, &result.Coverage, &result.Revision)
 	if err != nil {
 		return err
 	}
+	action := "set-instance-power-management"
+	if result.Coverage == lifecycleManagementCoverage {
+		action = "set-instance-lifecycle-management"
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO cmp_project_audit
 		(tenant_id,project_id,category,action,subject_id,resource_kind,account_id,region,actor_id,outcome,revision,occurred_at)
-		VALUES ($1,$2,'ownership','set-instance-power-management',$3,'instance',$4,$5,$6,$7,$8,statement_timestamp())`,
-		actor.Tenant, actor.Project, target.ID, target.Account, target.Region, actor.Principal, result.Mode, result.Revision)
+		VALUES ($1,$2,'ownership',$3,$4,'instance',$5,$6,$7,$8,$9,statement_timestamp())`,
+		actor.Tenant, actor.Project, action, target.ID, target.Account, target.Region, actor.Principal, result.Mode, result.Revision)
 	return err
 }

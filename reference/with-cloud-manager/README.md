@@ -1902,18 +1902,18 @@ VALUES ('tenant-id', 'account-id', 'team', 'ops', 'ops');
 
 AWS 使用受支持资源的标签。OpenStack 使用返回的 `key=value` 字符串标签。Nova 支持 2.26 微版本的站点可在账号配置中设置 `"nova_tags": true`。厂商标签仅用于和配置的规则匹配。资产 API 返回归属来源及版本。
 
-### 实例电源管理模式
+### 实例管理模式
 
-运行 `cloud-manager migrate` 应用 `0242_instance_power_management`，先排空旧版操作 Worker，再更新 API 和 Worker。腾讯云、阿里云和华为云的实例归属项目可在「资源清单 → 电源管理模式」查看当前配置。项目管理员可选择 `observe`（仅观察）、`platform`（由平台管理）或 `external`（由外部系统管理）。
+运行 `cloud-manager migrate` 应用 `0242_instance_power_management` 和 `0243_instance_management_coverage`。排空旧版 API 实例和操作 Worker，再启用生命周期覆盖。腾讯云、阿里云和华为云的实例归属项目可在「资源清单 → 实例管理模式」查看配置。项目管理员可选择 `observe`（仅观察）、`platform`（由平台管理）或 `external`（由外部系统管理）。
 
-仅观察和外部管理都阻止平台提交和执行开机、关机、重启及电源漂移纠正。盘点、状态查询和漂移检测继续运行。平台管理模式仍受账号写权限、审批和放量策略约束。尚未显式配置的实例显示 `account`，沿用账号策略。模式随实例保留，切换需要当前归属和模式版本。存在待审批、排队、执行、观测或待人工复核的电源操作时，先处置该操作，再切换管理模式。
+仅观察和外部管理会阻止所选范围内的平台写入。`power` 覆盖开机、关机、重启、电源漂移纠正和需要自动启动实例的变配。`lifecycle` 还覆盖其他变配、删除、退役、挂卸盘及弹性公网 IP 绑定或解绑。盘点、状态查询和已派发变更的结果观测仍可运行。平台管理受账号写权限、审批和放量策略约束。尚未显式配置的实例显示 `account`，沿用账号策略，已有配置默认保留 `power`。模式随实例保留。切换时，当前或目标覆盖范围内存在尚未结束的操作会返回 409。
 
-控制台、CLI 与 HTTP 使用同一接口。通过 `GET /v1/tenants/{tenant}/projects/{project}/assets/instances/{asset}/power-management?account=ACCOUNT&region=REGION` 读取，通过同路径的 PUT 设置。将读取到的模式版本放在强 `If-Match` 中，首次为 `"0"`，同时随请求提交 `ownership_revision`。切换和审计在同一事务内提交。
+控制台、CLI 与 HTTP 使用同一接口。通过 `GET /v1/tenants/{tenant}/projects/{project}/assets/instances/{asset}/power-management?account=ACCOUNT&region=REGION` 读取，通过同路径的 PUT 设置。将读取到的模式版本放在强 `If-Match` 中，首次为 `"0"`，同时随请求提交 `ownership_revision`。省略 `coverage` 会沿用当前覆盖范围。切换和审计在同一事务内提交。
 
 ```sh
 cloud-manager assets power-management TENANT PROJECT ACCOUNT REGION INSTANCE
 cloud-manager assets power-management-set TENANT PROJECT ACCOUNT REGION INSTANCE 0 <<'JSON'
-{"mode":"external","ownership_revision":"1"}
+{"mode":"external","coverage":"lifecycle","ownership_revision":"1"}
 JSON
 ```
 

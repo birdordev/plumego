@@ -70,6 +70,9 @@ func resolveBindingInstance(ctx context.Context, tx *sql.Tx, actor identity.Scop
 	if !beforeWrite {
 		return target.ScopeID, nil
 	}
+	if err := checkInstanceManagement(ctx, tx, target.ScopeID, binding.InstanceID, false); err != nil {
+		return 0, err
+	}
 	var observedCredential int64
 	var busy bool
 	err = tx.QueryRowContext(ctx, `SELECT credential_revision,

@@ -762,13 +762,15 @@ func checkOperationTarget(ctx context.Context, tx *sql.Tx, w *work) error {
 			return err
 		}
 	}
+	if w.Status == "queued" || w.Status == "awaiting_approval" {
+		if err := checkInstanceMutationProtection(ctx, tx, target.ScopeID, w.AssetID, w.Action); err != nil {
+			return err
+		}
+	}
 	if volumeAction(w.Action) {
 		_, err := resolveOperationVolume(ctx, tx, w.actor, Input{Account: w.Account, Region: w.Region, Action: w.Action,
 			VolumeID: w.VolumeID, Device: w.Device, VolumeRevision: w.volumeRevision}, target.Provider)
 		return err
-	}
-	if w.Status == "queued" || w.Status == "awaiting_approval" {
-		return checkInstanceMutationProtection(ctx, tx, target.ScopeID, w.AssetID, w.Action)
 	}
 	return nil
 }
