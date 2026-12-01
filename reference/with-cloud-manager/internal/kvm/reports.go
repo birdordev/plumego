@@ -61,11 +61,15 @@ func (s Store) Report(ctx context.Context, token string, scope identity.Scope, s
 			result = host
 			return nil
 		}
+		emptyInventory := host.Draining && report.Inventory != nil && report.Inventory.Domains != nil && len(report.Inventory.Domains) == 0 &&
+			report.Capacity.VCPU > 0 && report.Capacity.MemoryMiB > 0 && report.Capacity.DiskMiB > 0
 		result, err = scanHost(tx.QueryRowContext(ctx, `UPDATE cmp_kvm_hosts
-			SET sequence=$5,reported_at=clock_timestamp(),vcpu=$6,memory_mib=$7,disk_mib=$8,gpu=$9
+			SET sequence=$5,reported_at=clock_timestamp(),vcpu=$6,memory_mib=$7,disk_mib=$8,gpu=$9,
+				empty_inventory_sequence=CASE WHEN $10 THEN $5::bigint END,
+				empty_inventory_revision=CASE WHEN $10 THEN revision END
 			WHERE (tenant_id,project_id,site_id,host_id)=($1,$2,$3,$4) RETURNING `+hostColumns,
 			actor.Tenant, actor.Project, site, id, report.Sequence, report.Capacity.VCPU, report.Capacity.MemoryMiB,
-			report.Capacity.DiskMiB, report.Capacity.GPU))
+			report.Capacity.DiskMiB, report.Capacity.GPU, emptyInventory))
 		return err
 	})
 	return result, err

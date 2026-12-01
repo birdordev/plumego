@@ -45,6 +45,11 @@ func TestAcceptanceKVMLiveMigration(t *testing.T) {
 	if pending.Status != "pending" || register.Header().Get("Location") != location {
 		t.Fatalf("unexpected submission: %+v", pending)
 	}
+	sourceReadiness := kvmMaintenanceFixture(t, second, fixtureVMHostPath)
+	targetReadiness := kvmMaintenanceFixture(t, second, fixtureKVMSite+"/hosts/"+fixtureMigrationHost)
+	if sourceReadiness.ActiveVMs != 1 || sourceReadiness.LiveMigrations != 1 || targetReadiness.ActiveVMs != 0 || targetReadiness.LiveMigrations != 1 {
+		t.Fatalf("live migration not counted on both hosts: %+v %+v", sourceReadiness, targetReadiness)
+	}
 	var replay kvm.LiveMigration
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAdmin, "POST", path, revision, "", input), 202, &replay)
 	if !replay.RequestedAt.Equal(pending.RequestedAt) {

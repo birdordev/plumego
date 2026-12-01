@@ -1,0 +1,16 @@
+{
+  "ui.kvm_maintenance_readiness": "維護就緒檢查",
+  "ui.kvm_maintenance_loading": "正在檢查維護就緒狀態…",
+  "ui.kvm_maintenance_refresh": "檢查期間宿主機狀態已變更，請重新整理詳情。",
+  "ui.kvm_maintenance_ready": "檢查時已就緒",
+  "ui.kvm_maintenance_blocked": "尚未就緒",
+  "ui.kvm_maintenance_checked": "檢查時間",
+  "ui.kvm_maintenance_empty_inventory": "libvirt 空清單觀測時間",
+  "ui.kvm_maintenance_missing_inventory": "等待新的空清單觀測",
+  "ui.kvm_maintenance_vms": "仍分配到此宿主機的虛擬機",
+  "ui.kvm_maintenance_placements": "未結放置保留",
+  "ui.kvm_maintenance_live_migrations": "未結即時遷移",
+  "ui.kvm_maintenance_cold_migrations": "未結冷遷移",
+  "ui.kvm_maintenance_evacuation_cleanup": "待完成的疏散來源端清理",
+  "ui.kvm_maintenance_volume_cleanup": "未結保留磁碟區清理"
+}

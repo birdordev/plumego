@@ -28,6 +28,7 @@ const kvmUsage = `usage: cloud-manager kvm COMMAND TENANT PROJECT SITE
   plan-network-dhcp HOST GENERATION NETWORK NETWORK_UUID
   apply-network-dhcp HOST GENERATION NETWORK NETWORK_UUID
   get-host HOST
+  get-host-maintenance HOST
   change-host HOST REVISION < change.json
   get-host-fence HOST [AFTER]
   list-host-fence-work HOST [AFTER]
@@ -241,6 +242,8 @@ func PlanKVMRequest(base *url.URL, args []string) (projecthttp.Request, error) {
 			return projecthttp.Request{Target: site.JoinPath("vms", id, "cold-migration"), Method: http.MethodGet, Status: http.StatusOK}, nil
 		case "get-host":
 			return projecthttp.Request{Target: host, Method: http.MethodGet, Status: http.StatusOK}, nil
+		case "get-host-maintenance":
+			return projecthttp.Request{Target: host.JoinPath("maintenance-readiness"), Method: http.MethodGet, Status: http.StatusOK}, nil
 		case "report-capacity":
 			return projecthttp.Request{Target: host.JoinPath("capacity"), Method: http.MethodPut, Status: http.StatusOK, InputLimit: 16 << 10}, nil
 		case "reserve":

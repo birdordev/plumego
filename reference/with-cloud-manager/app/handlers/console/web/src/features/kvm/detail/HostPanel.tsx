@@ -6,6 +6,7 @@ import { DetailFields } from '../../../shared/components/DetailFields'
 import { timestamp } from '../../../shared/display/time'
 import { readHost } from '../api'
 import { hostStatus } from '../labels'
+import { MaintenanceReadiness } from '../maintenance/MaintenanceReadiness'
 import { capacityFields } from './capacity'
 
 export default function HostPanel({ target, signal, reload, onFence, onCleanups }: {
@@ -26,6 +27,7 @@ export default function HostPanel({ target, signal, reload, onFence, onCleanups 
       [translate('ui.network'), formatList(host.networks)], [translate('ui.local_storage_pool'), host.storage_pool], [translate('ui.shared_storage_pool'), host.shared_storage_pool_id],
       ...capacityFields(host.capacity),
     ]} />
+    {host.draining && !host.fence_state && <MaintenanceReadiness target={target} host={host} signal={signal} />}
     <div className="row-actions">
       <button type="button" onClick={onFence}>{translate('ui.host_fencing_and_rejoin')}</button>
       <button type="button" onClick={onCleanups}>{translate('ui.view_retention_volume_cleanup_tasks')}</button>

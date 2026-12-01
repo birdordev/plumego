@@ -63,6 +63,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	get("/openapi.json", http.StatusOK, `"createVolume"`)
 	get("/openapi.json", http.StatusOK, `"releaseVolume"`)
 	get("/openapi.json", http.StatusOK, `"listKVMHostFenceWork"`)
+	get("/openapi.json", http.StatusOK, `"getKVMHostMaintenance"`)
 	get("/openapi.json", http.StatusOK, `"reviewKVMColdMigration"`)
 	get("/openapi.json", http.StatusOK, `"cancelKVMEvacuationPlan"`)
 	get("/openapi.json", http.StatusOK, `"reportKVMHostImage"`)

@@ -52,6 +52,9 @@ func TestAcceptanceKVMColdMigration(t *testing.T) {
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "POST", migration, `"1"`, "", input), 412, nil)
 	var submitted, replay kvm.ColdMigration
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAdmin, "POST", migration, rev, "", input), 202, &submitted)
+	if sourceReadiness, targetReadiness := kvmMaintenanceFixture(t, first, fixtureVMHostPath), kvmMaintenanceFixture(t, second, destination); sourceReadiness.ColdMigrations != 1 || targetReadiness.ColdMigrations != 1 {
+		t.Fatalf("cold migration not counted on both hosts: %+v %+v", sourceReadiness, targetReadiness)
+	}
 	assertColdMigrationEligibility(t, first, path, vm, "unavailable", 0)
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "POST", migration, rev, "", input), 202, &replay)
 	changed := input

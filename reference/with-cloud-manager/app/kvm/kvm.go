@@ -40,6 +40,7 @@ func Register(app *core.App, store kvm.Store) error {
 		app.Get(kvmProvisioningHostsRoute, h.endpoint(h.listProvisioningHosts)),
 		app.Post(kvmHostsRoute, h.endpoint(h.registerHost)),
 		app.Get(kvmHostRoute, h.endpoint(h.getHost)),
+		app.Get(kvmHostMaintenanceRoute, h.endpoint(h.hostMaintenance)),
 		app.Patch(kvmHostRoute, h.endpoint(h.changeHost)),
 		app.Get(kvmHostFenceRoute, h.endpoint(h.getHostFence)),
 		app.Get(kvmHostFenceWorkRoute, h.endpoint(h.listHostFenceWork)),

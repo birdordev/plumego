@@ -1,0 +1,16 @@
+{
+  "ui.kvm_maintenance_readiness": "维护就绪检查",
+  "ui.kvm_maintenance_loading": "正在检查维护就绪状态…",
+  "ui.kvm_maintenance_refresh": "检查期间宿主机状态已变化，请刷新详情。",
+  "ui.kvm_maintenance_ready": "检查时已就绪",
+  "ui.kvm_maintenance_blocked": "尚未就绪",
+  "ui.kvm_maintenance_checked": "检查时间",
+  "ui.kvm_maintenance_empty_inventory": "libvirt 空清单观测时间",
+  "ui.kvm_maintenance_missing_inventory": "等待新的空清单观测",
+  "ui.kvm_maintenance_vms": "仍分配到此宿主机的虚拟机",
+  "ui.kvm_maintenance_placements": "未结放置预留",
+  "ui.kvm_maintenance_live_migrations": "未结实时迁移",
+  "ui.kvm_maintenance_cold_migrations": "未结冷迁移",
+  "ui.kvm_maintenance_evacuation_cleanup": "待完成的疏散源端清理",
+  "ui.kvm_maintenance_volume_cleanup": "未结保留卷清理"
+}

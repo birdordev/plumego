@@ -96,6 +96,9 @@ func TestAcceptanceKVMEvacuation(t *testing.T) {
 		work.Items[0].VM != vm.ID || work.Items[0].EvacuationID != input.ID {
 		t.Fatalf("evacuation omitted the cleanup blocker: %+v", work)
 	}
+	if state := kvmMaintenanceFixture(t, second, fixtureVMHostPath); state.Ready || state.EvacuationCleanup != 1 {
+		t.Fatalf("maintenance omitted outstanding source cleanup: %+v", state)
+	}
 	proof := kvm.EvacuationCleanup{VM: vm.ID, ID: input.ID, Evidence: strings.Repeat("d", 64)}
 	expectKVM(t, kvmRequest(t, first, fixtureKVMReviewer, "POST", fencePath+"/cleanup", `"3"`, "", proof), 412, nil)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAdmin, "POST", fencePath+"/cleanup", `"4"`, "", proof), 403, nil)
@@ -104,6 +107,9 @@ func TestAcceptanceKVMEvacuation(t *testing.T) {
 	expectKVM(t, kvmRequest(t, first, fixtureKVMReviewer, "GET", fencePath+"/work", "", "", nil), 200, &work)
 	if len(work.Items) != 0 {
 		t.Fatalf("source cleanup still prevents rejoin: %+v", work)
+	}
+	if state := kvmMaintenanceFixture(t, second, fixtureVMHostPath); state.Ready || state.EvacuationCleanup != 0 {
+		t.Fatalf("fenced host or settled cleanup reported incorrectly: %+v", state)
 	}
 	fence(fixtureKVMReviewer, `"4"`, "approve-rejoin", "", "", 200)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMReviewer, "POST", fencePath+"/cleanup", `"4"`, "", proof), 412, nil)

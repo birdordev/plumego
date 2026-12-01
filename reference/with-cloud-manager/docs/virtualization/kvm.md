@@ -20,6 +20,16 @@
 
 虚拟机详情中的“保留卷与清理历史”按原放置显示退役卷、迁移源卷及清理回执。宿主机详情和隔离工作台可进入进行中的保留卷清理列表。
 
+### 宿主机计划维护就绪检查
+
+应用 `0252_kvm_host_maintenance` 并升级 API。管理员排空宿主机以停止新放置，通过已有实时迁移、冷迁移或退役流程处理留在该宿主机的虚拟机。排空后保持 `observe-host` 采样运行。在宿主机详情查看「维护就绪检查」。项目成员也可调用 `GET /v1/tenants/{tenant}/projects/{project}/kvm/sites/{site}/hosts/{host}/maintenance-readiness`。
+
+```bash
+cloud-manager kvm get-host-maintenance TENANT PROJECT SITE HOST
+```
+
+报告只在宿主机已排空、无隔离状态、当前版本有 90 秒内的 libvirt 空清单证据，且控制面无未结任务时返回 `ready: true`。未结项分别统计仍分配的虚拟机、有效放置预留、实时和冷迁移、待确认的疏散源端清理与保留卷清理。代理换绑、撤权、重新排空或新报告缺失有效空清单会使旧证据失效。报告以 `checked_at` 为准。执行维护前刷新报告，并在宿主机现场复核，维护期间保持排空。磁盘上的已保留卷继续按其清理流程处理。
+
 API 提供 `GET /v1/tenants/{tenant}/projects/{project}/kvm/hosts` 和 `GET /v1/tenants/{tenant}/projects/{project}/kvm/vms`。两者需要项目查看权限，按站点和资源 ID 排序，默认 50 条且最多 100 条。可传 `site` 限定站点。存在后续记录时，将响应 `data.next` 原样传给同一列表的 `after`，并保留原站点筛选。虚拟机清单使用稳定的 VM ID，放置迁移后仍显示该 VM 的当前宿主机。
 
 ## 自有 KVM 站点与宿主机放置

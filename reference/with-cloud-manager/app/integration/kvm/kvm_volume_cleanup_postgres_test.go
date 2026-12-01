@@ -38,6 +38,9 @@ func TestAcceptanceKVMVolumeCleanup(t *testing.T) {
 	register := kvmRequest(t, second, fixtureKVMAdmin, "POST", path, `"1"`, "", input)
 	var firstReceipt kvm.VolumeCleanup
 	expectKVM(t, register, 202, &firstReceipt)
+	if state := kvmMaintenanceFixture(t, second, fixtureVMHostPath); state.VolumeCleanups != 1 || state.ActiveVMs != 0 {
+		t.Fatalf("pending retained-volume cleanup omitted: %+v", state)
+	}
 	location := path + "/" + input.ID
 	if register.Header().Get("Location") != location || firstReceipt.VM != vm.ID || firstReceipt.Placement != vm.Placement {
 		t.Fatalf("request did not freeze the retained disk: %+v", firstReceipt)
@@ -143,6 +146,9 @@ func TestAcceptanceKVMVolumeCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	get("completed")
+	if state := kvmMaintenanceFixture(t, second, fixtureVMHostPath); state.VolumeCleanups != 0 {
+		t.Fatalf("completed retained-volume cleanup still counted: %+v", state)
+	}
 	assertKVMSharedUsage(t, second, storage, 0, 0)
 	if err := run(); err != nil || fixture.deletions != 1 {
 		t.Fatalf("completion replay wrote again: %v", err)

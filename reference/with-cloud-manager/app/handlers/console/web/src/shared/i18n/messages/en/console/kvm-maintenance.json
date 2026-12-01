@@ -1,0 +1,16 @@
+{
+  "ui.kvm_maintenance_readiness": "Maintenance readiness",
+  "ui.kvm_maintenance_loading": "Checking maintenance readiness…",
+  "ui.kvm_maintenance_refresh": "The host changed during the check. Refresh its details.",
+  "ui.kvm_maintenance_ready": "Ready at time of check",
+  "ui.kvm_maintenance_blocked": "Not ready",
+  "ui.kvm_maintenance_checked": "Checked at",
+  "ui.kvm_maintenance_empty_inventory": "Empty libvirt inventory observed at",
+  "ui.kvm_maintenance_missing_inventory": "Waiting for a fresh empty inventory",
+  "ui.kvm_maintenance_vms": "VMs still assigned",
+  "ui.kvm_maintenance_placements": "Open placement reservations",
+  "ui.kvm_maintenance_live_migrations": "Open live migrations",
+  "ui.kvm_maintenance_cold_migrations": "Open cold migrations",
+  "ui.kvm_maintenance_evacuation_cleanup": "Pending evacuation cleanups",
+  "ui.kvm_maintenance_volume_cleanup": "Open volume cleanups"
+}

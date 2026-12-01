@@ -185,6 +185,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 
 	hints["POST "+kvmHostsRoute] = register
 	hints["GET "+kvmHostRoute] = operation("getKVMHost", "200", "Project host and its most recent capacity observation", false)
+	hints["GET "+kvmHostMaintenanceRoute] = kvmHostMaintenanceHint(operation)
 	hints["PATCH "+kvmHostRoute] = change
 	hints["PUT "+kvmCapacityRoute] = report
 	hints["POST "+kvmVMInventoryRoute] = inventory
