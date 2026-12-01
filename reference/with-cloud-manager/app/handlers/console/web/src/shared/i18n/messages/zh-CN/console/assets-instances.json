@@ -9,7 +9,7 @@
   "ui.instance_power_mode_observe": "仅观察",
   "ui.instance_power_mode_platform": "由平台管理",
   "ui.instance_power_mode_external": "由外部系统管理",
-  "ui.instance_power_management_help": "仅观察和外部管理模式会阻止所选范围内的平台写入。实例生命周期还包括变配、删除、退役、挂卸盘及公网 IP 绑定或解绑。切换前须处置范围内尚未结束的操作。",
+  "ui.instance_power_management_help": "仅观察和外部管理模式会阻止所选范围内的平台写入。实例生命周期还包括变配、删除、退役、挂卸盘、公网 IP 绑定或解绑及原生控制台访问。收紧权限前须结清范围内的操作及控制台授权。",
   "ui.instance_power_management_save": "保存电源管理模式",
   "ui.instance_power_management_invalid": "请选择管理模式和写入覆盖范围。",
   "ui.alibaba_cloud_instances_must_use_standard_shutdown_mode_the_new_s": "阿里云实例须使用普通停机模式。变更后的规格在后续开机时生效。",

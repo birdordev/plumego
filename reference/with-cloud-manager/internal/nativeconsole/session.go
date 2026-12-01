@@ -93,8 +93,9 @@ func (s Store) claim(ctx context.Context, scope identity.Scope, id string, acces
 			return err
 		}
 		err = scanGrant(tx.QueryRowContext(ctx, `UPDATE cmp_instance_console_grants
-			SET status='in_use',revision=revision+1,actor_id=requester_id,expires_at=statement_timestamp()+interval '5 minutes'
-			WHERE grant_id=$1::uuid AND expires_at>statement_timestamp() RETURNING `+grantFields, id), &session.Grant)
+			SET status='in_use',revision=revision+1,actor_id=requester_id,expires_at=statement_timestamp()+interval '5 minutes',
+				relay_open=$2
+			WHERE grant_id=$1::uuid AND expires_at>statement_timestamp() RETURNING `+grantFields, id, access.vnc), &session.Grant)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrStale
 		}
@@ -137,8 +138,12 @@ func (s Store) Finish(ctx context.Context, scope identity.Scope, id string, conn
 	if connected {
 		status = "closed"
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE cmp_instance_console_grants SET status=$4,revision=revision+1,actor_id=NULL
-		WHERE (tenant_id,project_id,grant_id)=($1,$2,$3::uuid) AND ssh_key_hash IS NULL AND status='in_use'`, scope.Tenant, scope.Project, id, status)
+	_, err := s.db.ExecContext(ctx, `UPDATE cmp_instance_console_grants SET relay_open=false,
+		status=CASE WHEN status='in_use' THEN $4 ELSE status END,
+		revision=revision+CASE WHEN status='in_use' THEN 1 ELSE 0 END,
+		actor_id=CASE WHEN status='in_use' THEN NULL ELSE actor_id END
+		WHERE (tenant_id,project_id,grant_id)=($1,$2,$3::uuid) AND ssh_key_hash IS NULL
+			AND (status='in_use' OR (status='revoked' AND relay_open))`, scope.Tenant, scope.Project, id, status)
 	return err
 }
 

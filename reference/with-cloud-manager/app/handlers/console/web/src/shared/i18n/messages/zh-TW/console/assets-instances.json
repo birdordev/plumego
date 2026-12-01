@@ -9,7 +9,7 @@
   "ui.instance_power_mode_observe": "僅觀察",
   "ui.instance_power_mode_platform": "由平台管理",
   "ui.instance_power_mode_external": "由外部系統管理",
-  "ui.instance_power_management_help": "僅觀察和外部管理模式會阻止所選範圍內的平台寫入。執行個體生命週期還包括變更規格、刪除、退役、掛載或卸載磁碟及公用 IP 繫結或解除繫結。切換前須處理範圍內尚未結束的操作。",
+  "ui.instance_power_management_help": "僅觀察和外部管理模式會阻止所選範圍內的平台寫入。執行個體生命週期還包括變更規格、刪除、退役、掛載或卸載磁碟、公用 IP 繫結或解除繫結及原生主控台存取。收緊權限前須結清範圍內的操作及主控台授權。",
   "ui.instance_power_management_save": "儲存電源管理模式",
   "ui.instance_power_management_invalid": "請選擇管理模式和寫入涵蓋範圍。",
   "ui.alibaba_cloud_instances_must_use_standard_shutdown_mode_the_new_s": "阿里雲例項須使用普通停機模式。變更後的規格在後續開機時生效。",

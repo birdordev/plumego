@@ -9,7 +9,7 @@
   "ui.instance_power_mode_observe": "Observe only",
   "ui.instance_power_mode_platform": "Platform managed",
   "ui.instance_power_mode_external": "Managed externally",
-  "ui.instance_power_management_help": "Observe-only and external modes block writes covered by the selected scope. Lifecycle also includes resizing, deletion, retirement, disk attachments and public IP binding. Settle any active covered operation before switching.",
+  "ui.instance_power_management_help": "Observe-only and external modes block writes covered by the selected scope. Lifecycle also includes resizing, deletion, retirement, disk attachments, public IP binding, and native console access. Settle covered operations and revoke or finish active console grants before restricting access.",
   "ui.instance_power_management_save": "Save power management mode",
   "ui.instance_power_management_invalid": "Select a management mode and write coverage.",
   "ui.alibaba_cloud_instances_must_use_standard_shutdown_mode_the_new_s": "Alibaba Cloud instances must use standard shutdown mode. The new specification takes effect on the next startup.",

@@ -28,6 +28,7 @@ import (
 	"with-cloud-manager/internal/audit"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/nativeconsole"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/openstack"
@@ -142,6 +143,13 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 	}
 	const base = "/v1/tenants/tenant/projects/project"
 	const collection = base + "/console-grants"
+	managed := inventory.SupportsInstanceManagement(target.provider)
+	managementPath := base + "/assets/instances/" + target.asset + "/power-management?" +
+		url.Values{"account": {"account"}, "region": {target.region}}.Encode()
+	setManagement := func(coverage, match string, status int) {
+		t.Helper()
+		send("PUT", managementPath, admin, match, "", fmt.Sprintf(`{"mode":"external","coverage":%q,"ownership_revision":"1"}`, coverage), status)
+	}
 	payload := fmt.Sprintf(`{"account":"account","region":%q,"asset_id":%q,"purpose":"troubleshoot"}`, target.region, target.asset)
 	targetQuery := url.Values{"account": {"account"}, "region": {target.region}, "asset_id": {target.asset}}.Encode()
 	availability := collection + "/availability?" + targetQuery
@@ -170,6 +178,10 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 	send("POST", collection, "", `"1"`, "first", payload, 401)
 	send("POST", collection, operator, `"99"`, "first", payload, 412)
 	assetETag := `"1"`
+	if managed {
+		setManagement("power", `"0"`, 200)
+		send("GET", availability, operator, "", "", "", 200)
+	}
 	create := func(key string) nativeconsole.Grant {
 		t.Helper()
 		var g nativeconsole.Grant
@@ -181,6 +193,9 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 		return g
 	}
 	grant := create("first")
+	if managed {
+		setManagement("lifecycle", `"1"`, 409)
+	}
 	if replay := create("first"); grant.ID != replay.ID {
 		t.Fatal("console request replay created another grant")
 	}
@@ -216,7 +231,19 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 			t.Fatalf("approve expected success=%t err=%v", expected, err)
 		}
 	}
+	if managed {
+		// 模拟旧部署已存下授权后才遇到更严格的模式。
+		exec("UPDATE cmp_instance_power_management SET coverage='lifecycle' WHERE external_id=$1", target.asset)
+		approve(grant.ID, false)
+		exec("UPDATE cmp_instance_power_management SET coverage='power' WHERE external_id=$1", target.asset)
+	}
 	approve(grant.ID, true)
+	if managed {
+		setManagement("lifecycle", `"1"`, 409)
+		exec("UPDATE cmp_instance_power_management SET coverage='lifecycle' WHERE external_id=$1", target.asset)
+		dial(headers(operator), 403)
+		exec("UPDATE cmp_instance_power_management SET coverage='power' WHERE external_id=$1", target.asset)
+	}
 	dial(headers(second), 403)
 	wrongOrigin := headers(operator)
 	wrongOrigin.Set("Origin", "https://offsite.example")
@@ -248,12 +275,35 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 	if fixture.mints.Load() != 1 {
 		t.Fatalf("expected one session allocation, got %d", fixture.mints.Load())
 	}
+	if managed {
+		setManagement("lifecycle", `"1"`, 409)
+	}
 	send("POST", detail+"/revoke", admin, `"2"`, "", "", 412)
 	send("POST", detail+"/revoke", admin, `"3"`, "", "", 200)
 	select {
 	case <-fixture.ended:
 	case <-time.After(5 * time.Second):
 		t.Fatal("revoked console socket remained open")
+	}
+	if managed {
+		waitNativeRelayClosed(t, db, grant.ID)
+		// 验证撤销已提交但中转尚未确认关闭的状态。
+		exec("UPDATE cmp_instance_console_grants SET relay_open=true WHERE grant_id=$1::uuid", grant.ID)
+		setManagement("lifecycle", `"1"`, 409)
+		scope := identity.Scope{Tenant: "tenant", Project: "project"}
+		store := nativeconsole.NewStore(db)
+		if err := store.Finish(ctx, scope, grant.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		setManagement("lifecycle", `"1"`, 200)
+		send("GET", availability, operator, "", "", "", 403)
+		send("POST", collection, operator, `"1"`, "external-management", payload, 403)
+		_, err := store.Request(identity.WithBrowserSession(ctx, operator), "", scope, "direct-external-management",
+			1, 1, nativeconsole.Request{Account: "account", Region: target.region, AssetID: target.asset, Purpose: "maintenance"})
+		if !errors.Is(err, identity.ErrForbidden) {
+			t.Fatalf("transactional request bypassed management mode: %v", err)
+		}
+		setManagement("power", `"2"`, 200)
 	}
 	var events audit.Page
 	testsupport.DecodeProjectData(t, send("GET", base+"/audit?category=console_access&subject_id="+grant.ID, admin, "", "", "", 200), &events)

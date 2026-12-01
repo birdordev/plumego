@@ -19,6 +19,7 @@ import (
 
 const SessionLimit = 5 * time.Minute
 const PriorityVNCGrantMigration = "0183_priority_cloud_console_grants"
+const ManagementBoundaryMigration = "0244_console_management_boundary"
 
 var (
 	ErrInvalid        = errors.New("invalid instance console request")
@@ -79,7 +80,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, "0030_aws_serial_console"); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, PriorityVNCGrantMigration)
+	if err := dbschema.Apply(ctx, db, PriorityVNCGrantMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, ManagementBoundaryMigration)
 }
 
 func SupportsVNC(name string) bool {
@@ -226,6 +230,9 @@ func (s Store) Request(ctx context.Context, token string, scope identity.Scope, 
 		}
 		if target.OwnershipRevision != assetRevision || (credentialRevision != 0 && target.CredentialRevision != credentialRevision) {
 			return ErrStale
+		}
+		if err := authorizeConsoleManagement(ctx, tx, target, req.AssetID); err != nil {
+			return err
 		}
 		err = scanGrant(tx.QueryRowContext(ctx, `INSERT INTO cmp_instance_console_grants
 			(tenant_id,project_id,requester_id,account_id,region,scope_id,asset_id,purpose,idempotency_key,
@@ -383,5 +390,16 @@ func validateTarget(ctx context.Context, tx *sql.Tx, scope identity.Scope, rec r
 		target.MembershipRevision != rec.requesterRevision || target.CredentialRevision != rec.credentialRevision || target.Provider != rec.Provider {
 		return target, ErrStale
 	}
-	return target, nil
+	return target, authorizeConsoleManagement(ctx, tx, target, rec.AssetID)
+}
+
+func authorizeConsoleManagement(ctx context.Context, tx *sql.Tx, target inventory.MutationTarget, assetID string) error {
+	if !inventory.SupportsInstanceManagement(target.Provider) {
+		return nil
+	}
+	mode, err := inventory.ReadPowerManagement(ctx, tx, target.ScopeID, assetID)
+	if err == nil && !mode.AllowsInstanceWrite(false) {
+		return identity.ErrForbidden
+	}
+	return err
 }

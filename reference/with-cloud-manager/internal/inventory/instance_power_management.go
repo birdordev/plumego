@@ -93,10 +93,19 @@ func powerManagementTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope
 	if err != nil {
 		return binding, err
 	}
-	if provider.InstanceStoppedState(binding.Provider) == "" {
+	if !SupportsInstanceManagement(binding.Provider) {
 		return MutationTarget{}, identity.ErrAccountInvalid
 	}
 	return binding, nil
+}
+
+func SupportsInstanceManagement(vendor string) bool {
+	switch vendor {
+	case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
+		return true
+	default:
+		return false
+	}
 }
 
 func ReadPowerManagement(ctx context.Context, tx *sql.Tx, scopeID int64, id string) (PowerManagement, error) {
@@ -118,6 +127,8 @@ func writePowerManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	// 调用方已持有操作受理和派发共用的资产行锁。
 	var active bool
 	lifecycle := result.Coverage == lifecycleManagementCoverage || input.Coverage == lifecycleManagementCoverage
+	requested := PowerManagement{Mode: input.Mode, Coverage: input.Coverage}
+	restrictConsole := result.AllowsInstanceWrite(false) && !requested.AllowsInstanceWrite(false)
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_operations AS op
 			LEFT JOIN cmp_instance_resize_intents AS resize USING (operation_id)
 			WHERE (op.scope_id,op.external_id)=($1,$2)
@@ -128,8 +139,11 @@ func writePowerManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 		OR ($3 AND EXISTS (SELECT 1 FROM cmp_network_intents AS intent
 			JOIN cmp_instance_operations AS op USING (operation_id)
 			WHERE (intent.parent_scope_id,intent.parent_id)=($1,$2) AND intent.binding_address IS NOT NULL
-			AND op.status IN ('awaiting_approval','queued','applying','observing','needs_review')))`,
-		scopeID, target.ID, lifecycle).Scan(&active)
+			AND op.status IN ('awaiting_approval','queued','applying','observing','needs_review')))
+		OR ($4 AND EXISTS (SELECT 1 FROM cmp_instance_console_grants
+			WHERE (scope_id,asset_id)=($1,$2) AND expires_at>statement_timestamp()
+			AND (status IN ('awaiting_approval','approved','in_use') OR (status='revoked' AND relay_open))))`,
+		scopeID, target.ID, lifecycle, restrictConsole).Scan(&active)
 	if err != nil {
 		return err
 	}

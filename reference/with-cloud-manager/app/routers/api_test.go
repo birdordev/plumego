@@ -261,6 +261,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		inventory.InventoryCompletionMigration, inventory.InventoryRepeatCompletionMigration, inventory.InventoryRepeatWindowMigration,
 		inventory.CMDBVisibilityRevisionMigration, inventory.InstanceDesiredPowerMigration,
 		inventory.InstancePowerManagementMigration, inventory.InstanceManagementCoverageMigration,
+		nativeconsole.ManagementBoundaryMigration,
 		inventory.InstanceSearchTermsMigration,
 		operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, operations.DispatchRevisionMigration, identity.AccountWriteModeMigration, controller.ScheduleConfigMigration,
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.DatabaseObservationScheduleMigration, operations.ObservationWorkerMigration,

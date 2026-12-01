@@ -76,6 +76,7 @@ platform:
   priority-cloud-instance-desired-power: ownership-bound-expectations-with-revision-audit-and-fresh-observation-drift
   priority-cloud-instance-power-management: per-instance-writer-mode-with-admin-audit-and-power-admission-and-dispatch-fences
   priority-cloud-instance-lifecycle-management: explicit-write-coverage-for-resize-deletion-retirement-volume-and-public-ip-association
+  priority-cloud-console-management: lifecycle-mode-authorization-and-revoked-relay-drain-before-restriction
   priority-cloud-instance-power-drift: project-owned-confirmed-drift-with-account-region-filters-and-keyset-pagination
   priority-cloud-instance-power-drift-alerts: project-deduplicated-drift-alerts-with-fresh-recovery-and-transactional-notification
   priority-cloud-instance-power-correction: independent-approval-and-versioned-observed-drift-with-worker-dispatch-fence

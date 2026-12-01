@@ -371,7 +371,11 @@ func (h nativeHTTP) stream(w http.ResponseWriter, r *http.Request) {
 			h.logger.Warn("native console closure record failed", plumelog.Fields{})
 		}
 	}()
-	ctx, cancel := context.WithTimeout(r.Context(), nativeconsole.SessionLimit)
+	deadline := session.ExpiresAt
+	if limit := time.Now().Add(nativeconsole.SessionLimit); limit.Before(deadline) {
+		deadline = limit
+	}
+	ctx, cancel := context.WithDeadline(r.Context(), deadline)
 	defer cancel()
 	go h.monitor(ctx, cancel, scope, id)
 	dial, stop := context.WithTimeout(ctx, 10*time.Second)

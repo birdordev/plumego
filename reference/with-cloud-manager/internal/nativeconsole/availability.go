@@ -41,6 +41,9 @@ func (s Store) VNCRequestTarget(ctx context.Context, token string, scope identit
 		if _, err := grantKeyHash(ctx, target.Provider, req); err != nil {
 			return err
 		}
+		if err := authorizeConsoleManagement(ctx, tx, target, req.AssetID); err != nil {
+			return err
+		}
 		result.OwnershipRevision = target.OwnershipRevision
 		result.Binding, err = identity.NewStore(tx).CloudAccountBinding(ctx, scope.Tenant, req.Account)
 		return err
