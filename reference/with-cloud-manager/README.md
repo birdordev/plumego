@@ -1345,6 +1345,21 @@ cloud-manager operations create-volume TENANT PROJECT --idempotency-key REQUEST_
 
 申请可指定必须加密。省略时沿用厂商默认规则。Worker 在发送前复核授权、凭据代次和可用区。持久登记后最多发送一次。回执丢失或规格冲突时只读回查，独立审批人可提交证据后续查。确认时在同一事务登记项目归属、云盘容量和可用区拓扑、操作终态与发件箱，并使早期扫描失效。真实厂商沙箱仍需核对可用区、规格、计费和加密。
 
+#### 云盘管理模式
+
+运行 `cloud-manager migrate` 应用 `0245_asset_management_modes`，并更新所有 API 和操作 Worker。腾讯云、阿里云和华为云的实例数据盘和系统盘可在「资源清单 → 云盘管理模式」设置为 `observe`（仅观察）、`platform`（平台管理）或 `external`（外部系统管理）。未配置的云盘显示 `account`，沿用云账号策略。
+
+仅观察和外部管理会阻止挂载、卸载、扩容、释放和原盘快照回滚。实例退役会核对要移除的系统盘。阿里云和华为云的保盘删除在发送前按厂商核实的磁盘清单逐盘检查，受保护的云盘会阻止删除派发。盘点、读取和已派发操作的只读对账继续运行。涉及该云盘的写入尚未结束时，切换模式返回 409。
+
+HTTP 使用 `GET /v1/tenants/{tenant}/projects/{project}/assets/volumes/{asset}/management?account=ACCOUNT&region=REGION` 读取，同路径的 PUT 设置。写入时携带当前 ETag 和 `ownership_revision`，首次 ETag 为 `"0"`。模式变更与审计同事务提交。
+
+```sh
+cloud-manager assets volume-management TENANT PROJECT ACCOUNT REGION VOLUME
+cloud-manager assets volume-management-set TENANT PROJECT ACCOUNT REGION VOLUME 0 <<'JSON'
+{"mode":"external","ownership_revision":"1"}
+JSON
+```
+
 #### 云盘扩容
 
 应用迁移 `0157_volume_resize` 并升级 API 和所有共享操作队列的 Worker。隔离沙箱验收后，在账号凭据配置启用 `"allow_volume_resize": true`，并按既有账号写入模式与动作放量规则开放。凭据开关默认关闭。

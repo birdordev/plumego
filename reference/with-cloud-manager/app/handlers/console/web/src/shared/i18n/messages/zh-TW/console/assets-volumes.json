@@ -1,4 +1,8 @@
 {
+  "ui.volume_management": "雲端磁碟管理模式",
+  "ui.volume_management_help": "僅觀察和外部管理模式會阻止寫入雲端磁碟。切換前須處理尚未結束的寫入。",
+  "ui.volume_management_save": "儲存雲端磁碟管理模式",
+  "ui.volume_management_invalid": "請選擇雲端磁碟管理模式。",
   "ui.a_cloud_release_preview": "雲盤釋放預覽",
   "ui.activable": "可啟動",
   "ui.application_for_an_independent_cloud": "申請獨立雲盤",

@@ -394,7 +394,7 @@ func validateTarget(ctx context.Context, tx *sql.Tx, scope identity.Scope, rec r
 }
 
 func authorizeConsoleManagement(ctx context.Context, tx *sql.Tx, target inventory.MutationTarget, assetID string) error {
-	if !inventory.SupportsInstanceManagement(target.Provider) {
+	if !inventory.SupportsAssetManagement(target.Provider) {
 		return nil
 	}
 	mode, err := inventory.ReadPowerManagement(ctx, tx, target.ScopeID, assetID)

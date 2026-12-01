@@ -164,6 +164,15 @@ func previewBatchItem(ctx context.Context, tx *sql.Tx, actor identity.Scope, ite
 		return result, nil
 	}
 	result.VolumeRevision = volume.OwnershipRevision
+	if volumeAction(item.Action) {
+		if err := checkVolumeManagement(ctx, tx, volume.ScopeID, item.VolumeID); err != nil {
+			if errors.Is(err, ErrConflict) {
+				result.Reason = "protected"
+				return result, nil
+			}
+			return result, err
+		}
+	}
 	if err := checkInstanceMutationProtection(ctx, tx, target.ScopeID, item.AssetID, item.Action); err != nil {
 		if errors.Is(err, ErrConflict) {
 			result.Reason = "protected"
@@ -278,7 +287,7 @@ func lockBatchVolumes(ctx context.Context, tx *sql.Tx, actor identity.Scope, ite
 	})
 	volumes := make([]inventory.MutationTarget, len(items))
 	for _, index := range order {
-		volume, err := resolveOperationVolume(ctx, tx, actor, items[index].Input, targets[index].Provider)
+		volume, err := resolveOperationVolume(ctx, tx, actor, items[index].Input, targets[index].Provider, true)
 		if err != nil {
 			return nil, BatchItemError{Index: index, Cause: err}
 		}

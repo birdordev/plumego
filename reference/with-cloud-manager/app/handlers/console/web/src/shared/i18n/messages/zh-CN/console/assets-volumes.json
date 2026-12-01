@@ -1,4 +1,8 @@
 {
+  "ui.volume_management": "云盘管理模式",
+  "ui.volume_management_help": "仅观察和外部管理模式会阻止云盘写入。切换前须处置尚未结束的写入。",
+  "ui.volume_management_save": "保存云盘管理模式",
+  "ui.volume_management_invalid": "请选择云盘管理模式。",
   "ui.a_cloud_release_preview": "云盘释放预览",
   "ui.activable": "可启动",
   "ui.application_for_an_independent_cloud": "申请独立云盘",

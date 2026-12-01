@@ -395,6 +395,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			},
 		}}}}
 	volumeReleasePreview := accountOp("previewVolumeRelease", "200", "Local dependency preview including volume capacity, ownership revision, snapshots and active operations", false)
+	volumeReleasePreview.Responses["409"] = openapi.Response{Description: "The volume management mode prevents platform release"}
 	volumeReleasePreview.Responses["400"] = openapi.Response{Description: "Invalid query parameter"}
 	volumeReleasePreview.Responses["412"] = openapi.Response{Description: "Valid inventory for the current credential generation required"}
 	volumeReleasePreview.Params = []openapi.Param{
@@ -830,6 +831,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	accounts.InventoryEventsOpenAPI(hints, accountOp)
 	assets.InstanceDesiredPowerOpenAPI(hints, accountOp)
 	assets.InstancePowerManagementOpenAPI(hints, accountOp)
+	assets.VolumeManagementOpenAPI(hints, accountOp)
 	assets.InstancePowerDriftOpenAPI(hints, accountOp)
 	accounts.AccountRolloutOpenAPI(hints, accountOp)
 	operationhttp.BareMetalDeploymentHints(hints, accountOp)

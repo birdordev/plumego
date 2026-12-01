@@ -1,0 +1,134 @@
+package inventory
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"math"
+
+	dbutil "github.com/birdordev/plumego/store/db"
+
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/provider"
+)
+
+const AssetManagementMigration = "0245_asset_management_modes"
+
+type AssetManagementTarget struct {
+	Account, Region, ID string
+	Kind                provider.Kind
+}
+
+type ManagementMode struct {
+	Mode              string `json:"mode"`
+	Revision          int64  `json:"revision,string"`
+	OwnershipRevision int64  `json:"ownership_revision,string"`
+}
+
+type ManagementModeInput struct {
+	Mode              string `json:"mode"`
+	OwnershipRevision int64  `json:"ownership_revision,string"`
+}
+
+func (s Store) AssetManagement(ctx context.Context, token string, scope identity.Scope, target AssetManagementTarget) (ManagementMode, error) {
+	var result ManagementMode
+	err := s.withAssetManagement(ctx, token, scope, target, false, func(tx *sql.Tx, _ identity.Scope, binding MutationTarget) error {
+		var err error
+		result, err = ReadAssetManagement(ctx, tx, binding.ScopeID, target.ID)
+		result.OwnershipRevision = binding.OwnershipRevision
+		return err
+	})
+	return result, err
+}
+
+func (s Store) SetAssetManagement(ctx context.Context, token string, scope identity.Scope, target AssetManagementTarget,
+	expected int64, input ManagementModeInput) (ManagementMode, error) {
+	if expected < 0 || input.OwnershipRevision < 1 || !validManagementMode(input.Mode) {
+		return ManagementMode{}, identity.ErrAccountInvalid
+	}
+	var result ManagementMode
+	err := s.withAssetManagement(ctx, token, scope, target, true, func(tx *sql.Tx, actor identity.Scope, binding MutationTarget) error {
+		var err error
+		result, err = ReadAssetManagement(ctx, tx, binding.ScopeID, target.ID)
+		if err != nil {
+			return err
+		}
+		result.OwnershipRevision = binding.OwnershipRevision
+		if result.Revision != expected || result.OwnershipRevision != input.OwnershipRevision {
+			return identity.ErrAccountStale
+		}
+		if result.Mode == input.Mode {
+			return nil
+		}
+		return writeVolumeManagement(ctx, tx, actor, target, binding.ScopeID, input.Mode, &result)
+	})
+	return result, err
+}
+
+func (s Store) withAssetManagement(ctx context.Context, token string, scope identity.Scope, target AssetManagementTarget, write bool,
+	work func(*sql.Tx, identity.Scope, MutationTarget) error) error {
+	if target.Kind != provider.Volume || !validRegionalAsset(target.Account, target.Region, target.ID) {
+		return identity.ErrAccountInvalid
+	}
+	options := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
+	authorize := authorizeAssetView
+	if write {
+		options, authorize = nil, identity.LockProjectAdmin
+	}
+	return dbutil.WithTransaction(ctx, s.db, options, func(tx *sql.Tx) error {
+		actor, err := authorize(ctx, tx, token, scope)
+		if err != nil {
+			return err
+		}
+		binding, err := resolveMutation(ctx, tx, actor, target.Account, target.Region, target.ID, target.Kind, true, identity.View, write)
+		if err != nil {
+			return err
+		}
+		if !SupportsAssetManagement(binding.Provider) {
+			return identity.ErrAccountInvalid
+		}
+		return work(tx, actor, binding)
+	})
+}
+
+func validManagementMode(mode string) bool {
+	return mode == "observe" || mode == "platform" || mode == "external"
+}
+
+func ReadAssetManagement(ctx context.Context, tx *sql.Tx, scopeID int64, id string) (ManagementMode, error) {
+	var result ManagementMode
+	err := tx.QueryRowContext(ctx, `SELECT mode,revision FROM cmp_asset_management_modes
+		WHERE (scope_id,external_id)=($1,$2)`, scopeID, id).Scan(&result.Mode, &result.Revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ManagementMode{Mode: "account"}, nil
+	}
+	return result, err
+}
+
+func (m ManagementMode) AllowsWrite() bool {
+	return m.Mode == "account" || m.Mode == "platform"
+}
+
+func writeVolumeManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope, target AssetManagementTarget, scopeID int64,
+	mode string, result *ManagementMode) error {
+	// 调用方已持有云盘行锁，与操作受理和派发串行。
+	active, err := activeVolumeWrites(ctx, tx, actor.Tenant, target, scopeID)
+	if err != nil {
+		return err
+	}
+	if active || result.Revision == math.MaxInt64 {
+		return identity.ErrAccountConflict
+	}
+	err = tx.QueryRowContext(ctx, `INSERT INTO cmp_asset_management_modes AS current (scope_id,external_id,mode)
+		VALUES ($1,$2,$3) ON CONFLICT (scope_id,external_id) DO UPDATE
+		SET mode=EXCLUDED.mode,revision=current.revision+1 RETURNING mode,revision`,
+		scopeID, target.ID, mode).Scan(&result.Mode, &result.Revision)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO cmp_project_audit
+		(tenant_id,project_id,category,action,subject_id,resource_kind,account_id,region,actor_id,outcome,revision,occurred_at)
+		VALUES ($1,$2,'ownership','set-volume-management',$3,'volume',$4,$5,$6,$7,$8,statement_timestamp())`,
+		actor.Tenant, actor.Project, target.ID, target.Account, target.Region, actor.Principal, result.Mode, result.Revision)
+	return err
+}

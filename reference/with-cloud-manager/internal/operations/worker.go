@@ -611,7 +611,7 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 				return deferOperation(ctx, tx, task, retryAt)
 			}
 			if preservedDisks != nil {
-				if err := storeDeletionPreservation(ctx, tx, w.ID, *preservedDisks); err != nil {
+				if err := storeDeletionPreservation(ctx, tx, w, *preservedDisks); err != nil {
 					return err
 				}
 			}
@@ -769,7 +769,7 @@ func checkOperationTarget(ctx context.Context, tx *sql.Tx, w *work) error {
 	}
 	if volumeAction(w.Action) {
 		_, err := resolveOperationVolume(ctx, tx, w.actor, Input{Account: w.Account, Region: w.Region, Action: w.Action,
-			VolumeID: w.VolumeID, Device: w.Device, VolumeRevision: w.volumeRevision}, target.Provider)
+			VolumeID: w.VolumeID, Device: w.Device, VolumeRevision: w.volumeRevision}, target.Provider, w.Status == "queued" || w.Status == "awaiting_approval")
 		return err
 	}
 	return nil

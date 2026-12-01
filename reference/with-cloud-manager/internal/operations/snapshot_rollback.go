@@ -32,6 +32,9 @@ func resolveSnapshotWrite(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 		if err != nil {
 			return inventory.SnapshotMutationTarget{}, err
 		}
+		if err := checkVolumeManagement(ctx, tx, volume.ScopeID, volumeID); err != nil {
+			return inventory.SnapshotMutationTarget{}, err
+		}
 		var busy bool
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS (
 			SELECT 1 FROM cmp_instance_operations WHERE (volume_scope_id,volume_id)=($1,$2)

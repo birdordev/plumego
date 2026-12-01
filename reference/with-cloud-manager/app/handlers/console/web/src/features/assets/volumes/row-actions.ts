@@ -1,4 +1,8 @@
+import { createElement, lazy, Suspense } from 'react'
+import { openDetail } from '../../../shared/detail/store'
 import { translate } from '../../../shared/i18n/runtime'
+import { projectPath } from '../../session/project'
+import { sessionSnapshot } from '../../session/store'
 import type { Asset } from '../types'
 import type { ListAssetActions } from '../row-action'
 import { showVolumeCreation, supportsVolumeCreation } from './create'
@@ -10,6 +14,20 @@ function hasObservedDisk(asset: Asset) {
 }
 
 const detachedStates = new Map([['tencent-cvm', 'UNATTACHED'], ['alibaba-ecs', 'Available'], ['huawei-ecs', 'available']])
+const ManagementPanel = lazy(() => import('./VolumeManagementPanel'))
+
+export const volumeManagementActions: ListAssetActions = (asset) => {
+  const session = sessionSnapshot()
+  if (!session || session.project.id !== asset.project || asset.ownership_source === 'pending' ||
+      asset.inventory_state !== 'observed' || !detachedStates.has(asset.provider)) return []
+  return [{ label: translate('ui.volume_management'), run: () => {
+    const query = new URLSearchParams({ account: asset.account, region: asset.region })
+    const target = projectPath(session) + '/assets/volumes/' + encodeURIComponent(asset.id) + '/management?' + query
+    openDetail(translate('ui.volume_management'), (stamp, signal) =>
+      createElement(Suspense, { fallback: createElement('p', { role: 'status' }, translate('ui.loading_page')) },
+        createElement(ManagementPanel, { target, stamp, signal, admin: session.project.role === 'admin' })))
+  } }]
+}
 
 function isPublicDataDisk(asset: Asset) {
   return detachedStates.has(asset.provider) &&

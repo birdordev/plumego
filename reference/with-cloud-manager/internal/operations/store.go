@@ -808,7 +808,7 @@ func (s Store) Submit(ctx context.Context, token string, scope identity.Scope, k
 		if !supportsInstanceAction(target.Provider, input.Action) {
 			return ErrInvalid
 		}
-		volume, err := resolveOperationVolume(ctx, tx, actor, input, target.Provider)
+		volume, err := resolveOperationVolume(ctx, tx, actor, input, target.Provider, true)
 		if err != nil {
 			return err
 		}

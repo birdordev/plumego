@@ -100,6 +100,24 @@ func (f *powerFixture) exerciseDeletion(t *testing.T, db *sql.DB, store operatio
 		checkAsset(false)
 	}
 
+	result, err := db.ExecContext(ctx, `INSERT INTO cmp_asset_management_modes(scope_id,external_id,mode)
+		SELECT o.scope_id,o.external_id,'external' FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING (scope_id)
+		WHERE (s.tenant_id,s.account_id,s.region,s.kind,o.external_id)=('tenant',$1,$2,'volume',$3)`, f.provider, f.region, f.volumeID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count, err := result.RowsAffected(); err != nil || count != 1 {
+		t.Fatalf("protected preservation disk fixture missing: %d %v", count, err)
+	}
+	f.deletionMode.Store(deletionFixtureReady)
+	protected := submit("externally-managed-disk", http.StatusAccepted)
+	approve(protected, 0)
+	if got := wait(protected.ID, "failed", false); got.OutcomeReason != "dispatch_unavailable" || f.deletionWrites.Load() != 0 {
+		t.Fatalf("provider-confirmed protected disk did not block deletion: %+v", got)
+	}
+	checkAsset(false)
+	execFreshness(t, db, `DELETE FROM cmp_asset_management_modes WHERE external_id=$1`, f.volumeID())
+
 	f.deletionMode.Store(deletionFixtureLost)
 	if f.provider == provider.AlibabaECS {
 		if _, err := db.ExecContext(ctx, `INSERT INTO cmp_operation_event_sinks(sink_id,tenant_id,project_id,endpoint_hash)

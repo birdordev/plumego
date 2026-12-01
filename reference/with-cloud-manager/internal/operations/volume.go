@@ -49,8 +49,20 @@ func validAction(input Input) bool {
 	return false
 }
 
-func resolveOperationVolume(ctx context.Context, tx *sql.Tx, actor identity.Scope, input Input, vendor string) (inventory.MutationTarget, error) {
-	return inspectOperationVolume(ctx, tx, actor, input, vendor, true)
+func resolveOperationVolume(ctx context.Context, tx *sql.Tx, actor identity.Scope, input Input, vendor string, beforeWrite bool) (inventory.MutationTarget, error) {
+	target, err := inspectOperationVolume(ctx, tx, actor, input, vendor, true)
+	if err == nil && beforeWrite && volumeAction(input.Action) {
+		err = checkVolumeManagement(ctx, tx, target.ScopeID, input.VolumeID)
+	}
+	return target, err
+}
+
+func checkVolumeManagement(ctx context.Context, tx *sql.Tx, scopeID int64, id string) error {
+	mode, err := inventory.ReadAssetManagement(ctx, tx, scopeID, id)
+	if err == nil && !mode.AllowsWrite() {
+		return ErrConflict
+	}
+	return err
 }
 
 func inspectOperationVolume(ctx context.Context, tx *sql.Tx, actor identity.Scope, input Input, vendor string, lock bool) (inventory.MutationTarget, error) {

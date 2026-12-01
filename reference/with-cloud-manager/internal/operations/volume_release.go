@@ -66,6 +66,9 @@ func (s Store) PreviewVolumeRelease(ctx context.Context, token string, scope ide
 		if err != nil {
 			return err
 		}
+		if err := checkVolumeManagement(ctx, tx, target.ScopeID, id); err != nil {
+			return err
+		}
 		preview, err = volumeReleasePreview(ctx, tx, target, id, "")
 		return err
 	})

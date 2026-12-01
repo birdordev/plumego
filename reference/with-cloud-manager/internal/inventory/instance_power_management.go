@@ -37,7 +37,7 @@ func (s Store) InstancePowerManagement(ctx context.Context, token string, scope 
 	}
 	var result PowerManagement
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
-		actor, err := authorizePowerSpec(ctx, tx, token, scope)
+		actor, err := authorizeAssetView(ctx, tx, token, scope)
 		if err != nil {
 			return err
 		}
@@ -56,7 +56,7 @@ func (s Store) SetInstancePowerManagement(ctx context.Context, token string, sco
 	expected int64, input PowerManagementInput) (PowerManagement, error) {
 	if !target.valid() || expected < 0 || input.OwnershipRevision < 1 ||
 		(input.Coverage != "" && input.Coverage != powerManagementCoverage && input.Coverage != lifecycleManagementCoverage) ||
-		(input.Mode != "observe" && input.Mode != "platform" && input.Mode != "external") {
+		!validManagementMode(input.Mode) {
 		return PowerManagement{}, identity.ErrAccountInvalid
 	}
 	var result PowerManagement
@@ -93,13 +93,13 @@ func powerManagementTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope
 	if err != nil {
 		return binding, err
 	}
-	if !SupportsInstanceManagement(binding.Provider) {
+	if !SupportsAssetManagement(binding.Provider) {
 		return MutationTarget{}, identity.ErrAccountInvalid
 	}
 	return binding, nil
 }
 
-func SupportsInstanceManagement(vendor string) bool {
+func SupportsAssetManagement(vendor string) bool {
 	switch vendor {
 	case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
 		return true

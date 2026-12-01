@@ -143,7 +143,7 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 	}
 	const base = "/v1/tenants/tenant/projects/project"
 	const collection = base + "/console-grants"
-	managed := inventory.SupportsInstanceManagement(target.provider)
+	managed := inventory.SupportsAssetManagement(target.provider)
 	managementPath := base + "/assets/instances/" + target.asset + "/power-management?" +
 		url.Values{"account": {"account"}, "region": {target.region}}.Encode()
 	setManagement := func(coverage, match string, status int) {

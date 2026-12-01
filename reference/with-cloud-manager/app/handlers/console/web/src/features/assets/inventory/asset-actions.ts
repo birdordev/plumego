@@ -15,7 +15,7 @@ import { networkActions } from '../network/row-actions'
 import type { AssetActionContext, ListAssetActions } from '../row-action'
 import { snapshotCreationActions, snapshotActions } from '../snapshots/row-actions'
 import type { Asset } from '../types'
-import { volumeCreationActions, volumeReleaseActions, volumeResizeActions } from '../volumes/row-actions'
+import { volumeCreationActions, volumeManagementActions, volumeReleaseActions, volumeResizeActions } from '../volumes/row-actions'
 
 const actions: Partial<Record<string, ListAssetActions>> = {
   'kubernetes-cluster': clusterActions,
@@ -27,7 +27,8 @@ const actions: Partial<Record<string, ListAssetActions>> = {
   'elastic-ip': elasticIPActions,
   'load-balancer': loadBalancerActions,
   zone: volumeCreationActions,
-  volume: (asset, context) => [...snapshotCreationActions(asset, context), ...volumeResizeActions(asset, context), ...volumeReleaseActions(asset, context)],
+  volume: (asset, context) => [...snapshotCreationActions(asset, context), ...volumeResizeActions(asset, context),
+    ...volumeReleaseActions(asset, context), ...volumeManagementActions(asset, context)],
   snapshot: snapshotActions,
   image: imageActions,
   instance: (asset, context) => [

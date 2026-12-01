@@ -1,4 +1,8 @@
 {
+  "ui.volume_management": "Volume management mode",
+  "ui.volume_management_help": "Observe-only and external modes block changes to the volume. Settle active writes before switching modes.",
+  "ui.volume_management_save": "Save volume management mode",
+  "ui.volume_management_invalid": "Select a volume management mode.",
   "ui.a_cloud_release_preview": "A cloud release preview",
   "ui.activable": "Activable",
   "ui.application_for_an_independent_cloud": "Application for an independent cloud",

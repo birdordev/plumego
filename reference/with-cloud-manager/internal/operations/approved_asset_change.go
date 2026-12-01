@@ -67,6 +67,11 @@ func (s Store) submitApprovedAssetChange(ctx context.Context, token string, scop
 		if target.OwnershipRevision != revision {
 			return identity.ErrAccountStale
 		}
+		if kind == provider.Volume {
+			if err := checkVolumeManagement(ctx, tx, target.ScopeID, assetID); err != nil {
+				return err
+			}
+		}
 		var persistIntent func(string) error
 		if prepareIntent != nil {
 			persistIntent, err = prepareIntent(ctx, tx, actor, target)
@@ -142,6 +147,9 @@ func resolveApprovedAssetChange(ctx context.Context, tx *sql.Tx, w *work, scopeI
 	}
 	if target.OwnershipRevision != w.ownership {
 		return target, beforeWrite, identity.ErrAccountStale
+	}
+	if kind == provider.Volume && beforeWrite {
+		return target, beforeWrite, checkVolumeManagement(ctx, tx, target.ScopeID, w.AssetID)
 	}
 	return target, beforeWrite, nil
 }

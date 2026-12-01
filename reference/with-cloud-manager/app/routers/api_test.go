@@ -51,6 +51,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	get("/openapi.json", http.StatusOK, `"refreshInstanceResizeOptions"`)
 	get("/openapi.json", http.StatusOK, `"getInstancePowerManagement"`)
 	get("/openapi.json", http.StatusOK, `"setInstancePowerManagement"`)
+	get("/openapi.json", http.StatusOK, `"setVolumeManagement"`)
 	get("/openapi.json", http.StatusOK, `"createVolume"`)
 	get("/openapi.json", http.StatusOK, `"releaseVolume"`)
 	get("/openapi.json", http.StatusOK, `"listKVMHostFenceWork"`)
@@ -261,6 +262,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		inventory.InventoryCompletionMigration, inventory.InventoryRepeatCompletionMigration, inventory.InventoryRepeatWindowMigration,
 		inventory.CMDBVisibilityRevisionMigration, inventory.InstanceDesiredPowerMigration,
 		inventory.InstancePowerManagementMigration, inventory.InstanceManagementCoverageMigration,
+		inventory.AssetManagementMigration,
 		nativeconsole.ManagementBoundaryMigration,
 		inventory.InstanceSearchTermsMigration,
 		operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, operations.DispatchRevisionMigration, identity.AccountWriteModeMigration, controller.ScheduleConfigMigration,

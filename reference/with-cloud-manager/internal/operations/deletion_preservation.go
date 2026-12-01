@@ -22,13 +22,42 @@ func preservesDeletionDisks(providerName string) bool {
 	return providerName == provider.AlibabaECS || providerName == provider.HuaweiECS
 }
 
-func storeDeletionPreservation(ctx context.Context, tx *sql.Tx, id string, plan provider.PreservedDeletionDisks) error {
+func storeDeletionPreservation(ctx context.Context, tx *sql.Tx, w work, plan provider.PreservedDeletionDisks) error {
 	disks, err := json.Marshal(plan.IDs)
 	if err != nil {
 		return err
 	}
+	if len(plan.IDs) > 0 {
+		if err := checkPreservedDiskManagement(ctx, tx, w, string(disks)); err != nil {
+			return err
+		}
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO cmp_instance_deletion_preservation(operation_id,zone,disk_ids)
-		VALUES ($1,$2,$3::jsonb)`, id, plan.Zone, string(disks))
+		VALUES ($1,$2,$3::jsonb)`, w.ID, plan.Zone, string(disks))
+	return err
+}
+
+func checkPreservedDiskManagement(ctx context.Context, tx *sql.Tx, w work, disks string) error {
+	const targets = `(s.tenant_id,s.account_id,s.region,s.kind)=($1,$2,$3,'volume')
+		AND o.external_id IN (SELECT jsonb_array_elements_text($4::jsonb))`
+	var locked int
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM (
+		SELECT o.external_id FROM cmp_inventory_scopes AS s JOIN cmp_inventory_objects AS o USING (scope_id)
+		WHERE `+targets+` ORDER BY o.external_id COLLATE "C" FOR UPDATE OF o) AS disks`,
+		w.actor.Tenant, w.Account, w.Region, disks).Scan(&locked)
+	if err != nil || locked == 0 {
+		return err
+	}
+	// 取得云盘行锁后重新读取策略，包含等待锁期间提交的管理模式变更。
+	var protected bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM cmp_inventory_scopes AS s JOIN cmp_inventory_objects AS o USING (scope_id)
+		JOIN cmp_asset_management_modes AS m ON (m.scope_id,m.external_id)=(o.scope_id,o.external_id)
+		WHERE `+targets+` AND m.mode IN ('observe','external'))`,
+		w.actor.Tenant, w.Account, w.Region, disks).Scan(&protected)
+	if err == nil && protected {
+		return ErrConflict
+	}
 	return err
 }
 

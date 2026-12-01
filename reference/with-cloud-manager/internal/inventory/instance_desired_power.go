@@ -28,7 +28,7 @@ func (s Store) DesiredInstancePower(ctx context.Context, token string, scope ide
 	}
 	var report InstancePowerReport
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
-		actor, err := authorizePowerSpec(ctx, tx, token, scope)
+		actor, err := authorizeAssetView(ctx, tx, token, scope)
 		if err != nil {
 			return err
 		}
@@ -66,9 +66,13 @@ func (s Store) SetDesiredInstancePower(ctx context.Context, token string, scope 
 }
 
 func (target InstancePowerTarget) valid() bool {
-	return target.Account != "" && len(target.Account) <= 256 && target.Region != "" && len(target.Region) <= 256 &&
-		target.ID != "" && len(target.ID) <= provider.MaxObjectIDSize &&
-		validInventoryText(target.Account) && validInventoryText(target.Region) && validInventoryText(target.ID)
+	return validRegionalAsset(target.Account, target.Region, target.ID)
+}
+
+func validRegionalAsset(account, region, id string) bool {
+	return account != "" && len(account) <= 256 && region != "" && len(region) <= 256 &&
+		id != "" && len(id) <= provider.MaxObjectIDSize &&
+		validInventoryText(account) && validInventoryText(region) && validInventoryText(id)
 }
 
 func (input DesiredPowerInput) valid() bool {
@@ -76,7 +80,7 @@ func (input DesiredPowerInput) valid() bool {
 		input.MaxAgeSeconds >= 60 && input.MaxAgeSeconds <= 604800 && input.OwnershipRevision > 0
 }
 
-func authorizePowerSpec(ctx context.Context, tx *sql.Tx, token string, scope identity.Scope) (identity.Scope, error) {
+func authorizeAssetView(ctx context.Context, tx *sql.Tx, token string, scope identity.Scope) (identity.Scope, error) {
 	auth := identity.NewStore(tx)
 	actor, err := auth.AuthenticateRequest(ctx, token)
 	if err != nil {

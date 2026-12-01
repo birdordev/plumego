@@ -104,6 +104,11 @@ func verifyManagedInstanceDispatch(t *testing.T, db *sql.DB, id string) {
 	// 模拟旧版受理路径在未校验管理模式时写入队列。
 	execFreshness(t, db, `UPDATE cmp_instance_power_management SET mode='external' WHERE scope_id=(
 		SELECT scope_id FROM cmp_instance_operations WHERE operation_id=$1)`, id)
+	assertManagedDispatchBlocked(t, db, id)
+}
+
+func assertManagedDispatchBlocked(t *testing.T, db *sql.DB, id string) {
+	t.Helper()
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	var connections atomic.Int64

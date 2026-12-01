@@ -158,6 +158,9 @@ func resolveRetirementDisk(ctx context.Context, tx *sql.Tx, actor identity.Scope
 	if err != nil {
 		return disk, err
 	}
+	if err := checkVolumeManagement(ctx, tx, disk.ScopeID, id); err != nil {
+		return disk, err
+	}
 	var active bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(
 		SELECT 1 FROM cmp_instance_operations WHERE status IN `+activeOperationStatuses+`
