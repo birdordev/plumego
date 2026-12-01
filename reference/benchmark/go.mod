@@ -3,10 +3,10 @@ module benchmark
 go 1.26.0
 
 require (
+	github.com/birdordev/plumego v0.0.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-chi/chi/v5 v5.5.0
-	github.com/labstack/echo/v4 v4.16.3
-	github.com/birdordev/plumego v0.0.0
+	github.com/labstack/echo/v4 v4.16.6
 )
 
 require (
