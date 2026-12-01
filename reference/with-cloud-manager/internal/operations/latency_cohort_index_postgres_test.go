@@ -64,12 +64,13 @@ func TestAcceptanceLatencyCohortIndexUnderHistoryGrowth(t *testing.T) {
 	exec("ANALYZE cmp_instance_operations")
 
 	filter := LatencyFilter{
-		BacklogFilter:        BacklogFilter{Account: "cold", Region: "ap-test"},
-		Action:               "start",
-		From:                 time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC),
-		Until:                time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC),
-		OperationIDsHash:     true,
-		OperationTargetsHash: true,
+		BacklogFilter:          BacklogFilter{Account: "cold", Region: "ap-test"},
+		Action:                 "start",
+		From:                   time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC),
+		Until:                  time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC),
+		OperationIDsHash:       true,
+		OperationTargetsHash:   true,
+		OperationResourcesHash: true,
 	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
@@ -91,7 +92,7 @@ func TestAcceptanceLatencyCohortIndexUnderHistoryGrowth(t *testing.T) {
 	err = tx.QueryRowContext(ctx, `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE cmp_latency_fixture
 		('tenant','project','2026-11-10T00:00:00Z','2026-11-15T00:00:00Z','cold','ap-test','start',10001,
 		 'cmp.instance.v1',true,'cmp.instance.power-correction.v1','cmp.instance.deletion-observation.v1','cmp.instance.volume-observation.v1',
-		 'cmp.instance.alibaba-deletion-observation.v1','cmp.instance.tencent-retirement-observation.v1','cmp.instance.huawei-deletion-observation.v1',true)`).Scan(&plan)
+		 'cmp.instance.alibaba-deletion-observation.v1','cmp.instance.tencent-retirement-observation.v1','cmp.instance.huawei-deletion-observation.v1',true,true)`).Scan(&plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +128,8 @@ func TestAcceptanceLatencyCohortIndexUnderHistoryGrowth(t *testing.T) {
 		t.Fatal(err)
 	}
 	if report.Summary.Accepted != 12 || report.Summary.Failed != 12 || report.Summary.Pending != 0 ||
-		len(report.Providers) != 1 || report.Providers[0].Provider != "tencent-cvm" || len(report.OperationIDsSHA256) != 64 || len(report.OperationTargetsSHA256) != 64 {
+		len(report.Providers) != 1 || report.Providers[0].Provider != "tencent-cvm" || len(report.OperationIDsSHA256) != 64 ||
+		len(report.OperationTargetsSHA256) != 64 || len(report.OperationResourcesSHA256) != 64 {
 		t.Fatalf("cohort report included unrelated history or lost its digest: %+v", report)
 	}
 	evidence, err := readWorkerRevisionEvidence(ctx, tx, identity.Scope{Tenant: "tenant", Project: "project"}, filter)

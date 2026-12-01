@@ -875,6 +875,8 @@ cloud-manager operations verify-latency lab compute < acceptance.json > operatio
 
 每项查询使用同一受理窗口和精确作用域，报告保存各次数据库观测时间。观测时间应达到窗口结束，API 回显须匹配清单和厂商。成功率以受理数为分母，首次领取样本覆盖以已入队数为分母，自动收敛样本覆盖以成功数为分母。比率门槛用基点表示，`10000` 代表 100%。无可核对样本时覆盖检查失败。需要单独限制未完成或待复核操作时，填写 `maximum_pending` 和 `maximum_needs_review`。
 
+通过 `GET /v1/tenants/{tenant}/projects/{project}/operation-latency` 查询完整的资源绑定时，指定 `from`、`until`、`account`、`region`、`action`、`operation_ids_sha256=true` 和 `operation_resources_sha256=true`。API 与时延统计一起从同一个主库账本快照计算摘要。先按操作 ID 的字节顺序排列。每条记录依次将操作 ID、资源类型、资产 ID 和云盘 ID 的 UTF-8 字节编码为小写十六进制，再用冒号连接四段。缺少资产或云盘时对应段为空。将各条记录用 LF 连接，无尾随换行，再计算 SHA-256。空集合取空字节串的摘要。该字段仅在显式请求时返回，可以与原 `operation_targets_sha256` 同时取得。
+
 报告归档清单去除首尾空白后的 SHA-256、每项门槛、有效快照及原因。任何门槛失败、作用域不一致、窗口未结束或查询出错均返回非零状态，同一项目中的其他用例仍会完成检查。退出成功且 `threshold_met` 为 `true` 时，归档报告、批准清单、候选版本及同一负载窗口的厂商副作用对账和回退记录。
 
 ### 目标环境盘点采样

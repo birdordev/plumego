@@ -39,14 +39,18 @@ func parseLatencyQuery(raw string) (operations.LatencyFilter, error) {
 			filter.Action = list[0]
 		case "worker_revision":
 			filter.WorkerRevision = list[0]
-		case "operation_ids_sha256", "operation_targets_sha256":
+		case "operation_ids_sha256", "operation_targets_sha256", "operation_resources_sha256":
 			if list[0] != "true" && list[0] != "false" {
 				return filter, operations.ErrInvalidQuery
 			}
-			if name == "operation_ids_sha256" {
-				filter.OperationIDsHash = list[0] == "true"
-			} else {
-				filter.OperationTargetsHash = list[0] == "true"
+			enabled := list[0] == "true"
+			switch name {
+			case "operation_ids_sha256":
+				filter.OperationIDsHash = enabled
+			case "operation_targets_sha256":
+				filter.OperationTargetsHash = enabled
+			case "operation_resources_sha256":
+				filter.OperationResourcesHash = enabled
 			}
 		default:
 			return filter, operations.ErrInvalidQuery
@@ -106,6 +110,7 @@ func OperationLatencyOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	report := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"as_of": date, "from": date, "until": date, "summary": {Type: "object", Properties: properties()},
 		"providers": {Type: "array", Items: &provider}, "operation_ids_sha256": openapi.String, "operation_targets_sha256": openapi.String,
+		"operation_resources_sha256": openapi.String,
 		"worker_revision_evidence": {Type: "object", Properties: map[string]openapi.Schema{
 			"revision": openapi.String, "matched": openapi.Integer, "not_dispatched": openapi.Integer, "unverified": openapi.Integer,
 		}},
@@ -119,6 +124,7 @@ func OperationLatencyOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 		{Name: "action", In: "query", Schema: openapi.String},
 		{Name: "operation_ids_sha256", In: "query", Schema: openapi.Boolean, Description: "SHA-256 of the operation IDs selected by acceptance time, sorted by byte order and newline-separated"},
 		{Name: "operation_targets_sha256", In: "query", Schema: openapi.Boolean, Description: "SHA-256 of operation ID and asset ID bindings from the same cohort snapshot. Requires account, region, action and operation_ids_sha256=true."},
+		{Name: "operation_resources_sha256", In: "query", Schema: openapi.Boolean, Description: "SHA-256 of operation ID, resource kind, asset ID and volume ID from the same cohort snapshot. Requires account, region, action and operation_ids_sha256=true."},
 		{Name: "worker_revision", In: "query", Schema: openapi.String, Description: "Expected lowercase Git commit for the entire cohort. Requires account, region, action and operation_ids_sha256=true."},
 	}, Responses: map[string]openapi.Response{
 		"200": {Description: "Selects operations by acceptance time and summarizes first claim plus automatic success convergence latency; millisecond percentiles cover only samples with evidence.",

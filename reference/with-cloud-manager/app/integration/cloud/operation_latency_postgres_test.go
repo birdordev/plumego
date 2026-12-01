@@ -71,6 +71,10 @@ func TestAcceptanceProjectOperationLatency(t *testing.T) {
 		window + "&operation_targets_sha256=true", window + "&operation_ids_sha256=true&operation_targets_sha256=true",
 		window + "&account=tc&region=latency-test&action=start&operation_targets_sha256=true",
 		window + "&account=tc&region=latency-test&action=start&operation_ids_sha256=true&operation_targets_sha256=1",
+		window + "&operation_ids_sha256=true&operation_resources_sha256=true",
+		window + "&account=tc&region=latency-test&action=start&operation_resources_sha256=true",
+		window + "&account=tc&region=latency-test&action=start&operation_ids_sha256=true&operation_resources_sha256=1",
+		window + "&account=tc&region=latency-test&action=start&operation_ids_sha256=true&operation_resources_sha256=true&operation_resources_sha256=false",
 		"?from=2026-01-01T00:00:00Z&until=2026-02-03T00:00:00Z", "?from=2026-01-01T00:00:00.000000001Z&until=2026-01-01T00:00:01Z"} {
 		get(path+invalid, token, http.StatusBadRequest)
 	}
@@ -132,6 +136,11 @@ func TestAcceptanceProjectOperationLatency(t *testing.T) {
 		op.Responses["200"].Content["application/json"].Schema.Properties["data"].Properties["operation_targets_sha256"].Type != "string" {
 		t.Fatalf("missing latency target digest OpenAPI contract: %+v", op)
 	}
+	if !slices.ContainsFunc(op.Parameters, func(p openapi.Param) bool { return p.Name == "operation_resources_sha256" && p.In == "query" }) ||
+		op.Responses["200"].Content["application/json"].Schema.Properties["data"].Properties["operation_resources_sha256"].Type != "string" {
+		t.Fatal("missing latency resource digest OpenAPI contract")
+	}
+	checkLatencyResourceBindings(t, db, from, path, window, token, get)
 	checkLatencyWorkerVersions(t, db, from, path, window, token, read, get)
 	pitrExec(t, db, `INSERT INTO cmp_instance_operations (operation_id,tenant_id,project_id,principal_id,account_id,
 		region,resource_kind,action,status,idempotency_key,request_hash,credential_revision,membership_revision,ownership_revision,created_at)
@@ -140,6 +149,61 @@ func TestAcceptanceProjectOperationLatency(t *testing.T) {
 	get(emptyPath+window, token, http.StatusUnprocessableEntity)
 	pitrExec(t, db, `UPDATE cmp_memberships SET active=false WHERE (tenant_id,project_id)=('lab','compute')`)
 	get(path+window, token, http.StatusForbidden)
+}
+
+func checkLatencyResourceBindings(t *testing.T, db *sql.DB, from time.Time, path, window, token string,
+	get func(string, string, int) *httptest.ResponseRecorder) {
+	t.Helper()
+	pitrExec(t, db, `INSERT INTO cmp_inventory_scopes (tenant_id,account_id,region,kind,credential_revision,lease_until)
+		SELECT 'lab',account_id,'latency-test','volume',1,now() FROM cmp_cloud_accounts WHERE tenant_id='lab';
+		INSERT INTO cmp_inventory_objects (scope_id,external_id,name,status,seen_generation)
+		SELECT scope_id,id,id,'available',1 FROM cmp_inventory_scopes CROSS JOIN (VALUES ('disk:left'),('disk:right')) AS v(id)
+		WHERE kind='volume' AND region='latency-test';`)
+	pitrExec(t, db, `INSERT INTO cmp_instance_operations (operation_id,tenant_id,project_id,principal_id,account_id,region,
+		resource_kind,scope_id,external_id,volume_scope_id,volume_id,volume_revision,action,status,idempotency_key,
+		request_hash,credential_revision,membership_revision,ownership_revision,created_at)
+		SELECT o.account_id||'-'||i.rank,o.tenant_id,o.project_id,o.principal_id,o.account_id,o.region,
+			'instance',o.scope_id,o.external_id,s.scope_id,i.disk,1,'attach-volume','failed',o.account_id||'-'||i.rank,
+			o.request_hash,1,1,1,$1 FROM cmp_instance_operations AS o
+		JOIN cmp_inventory_scopes AS s USING (tenant_id,account_id,region)
+		CROSS JOIN (VALUES ('b','disk:right'),('a','disk:left')) AS i(rank,disk)
+		WHERE o.operation_id IN ('tc-one','ali-manual','hw-review') AND s.kind='volume'`, from)
+	query := path + window + "&account=tc&region=latency-test&action=attach-volume&operation_ids_sha256=true&operation_targets_sha256=true"
+	read := func(target string) (string, string, string) {
+		t.Helper()
+		w := get(target, token, http.StatusOK)
+		var response struct {
+			Data struct {
+				IDs       string                   `json:"operation_ids_sha256"`
+				Targets   string                   `json:"operation_targets_sha256"`
+				Resources string                   `json:"operation_resources_sha256"`
+				Summary   operations.LatencyTotals `json:"summary"`
+			}
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.Data.Summary.Accepted != 2 ||
+			strings.Contains(w.Body.String(), "tc-one") || strings.Contains(w.Body.String(), "disk:") {
+			t.Fatalf("invalid resource evidence: %s, %v", w.Body, err)
+		}
+		return response.Data.IDs, response.Data.Targets, response.Data.Resources
+	}
+	digest := func(leftDisk string) string {
+		text := fmt.Sprintf("%x:%x:%x:%x\n%x:%x:%x:%x", "tc-a", "instance", "tc-one", leftDisk, "tc-b", "instance", "tc-one", "disk:right")
+		return fmt.Sprintf("%x", sha256.Sum256([]byte(text)))
+	}
+	ids, targets, absent := read(query)
+	if ids == "" || targets == "" || absent != "" {
+		t.Fatal("ordinary digest response changed")
+	}
+	query += "&operation_resources_sha256=true"
+	beforeIDs, beforeTargets, before := read(query)
+	if beforeIDs != ids || beforeTargets != targets || before != digest("disk:left") {
+		t.Fatalf("unexpected resource digest: %s", before)
+	}
+	pitrExec(t, db, `UPDATE cmp_instance_operations SET volume_id='disk:right' WHERE operation_id='tc-a'`)
+	afterIDs, afterTargets, after := read(query)
+	if afterIDs != ids || afterTargets != targets || after != digest("disk:right") || after == before {
+		t.Fatalf("disk substitution was not detected: %s", after)
+	}
 }
 
 func checkLatencyWorkerVersions(t *testing.T, db *sql.DB, from time.Time, path, window, token string,

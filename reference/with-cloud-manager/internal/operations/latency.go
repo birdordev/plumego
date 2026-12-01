@@ -17,17 +17,19 @@ var ErrLatencyWindowTooLarge = errors.New("operation latency window contains too
 
 type LatencyFilter struct {
 	BacklogFilter
-	From, Until          time.Time
-	Action               string
-	OperationIDsHash     bool
-	OperationTargetsHash bool
-	WorkerRevision       string
+	From, Until            time.Time
+	Action                 string
+	OperationIDsHash       bool
+	OperationTargetsHash   bool
+	OperationResourcesHash bool
+	WorkerRevision         string
 }
 
 func (f LatencyFilter) Valid() bool {
 	fullCohort := f.OperationIDsHash && f.Account != "" && f.Region != "" && f.Action != ""
 	return f.BacklogFilter.Valid() && (f.Action == "" || operationKey.MatchString(f.Action)) &&
-		(!f.OperationTargetsHash || fullCohort) && (f.WorkerRevision == "" || fullCohort && dispatchRevisionPattern.MatchString(f.WorkerRevision)) &&
+		(fullCohort || !f.OperationTargetsHash && !f.OperationResourcesHash) &&
+		(f.WorkerRevision == "" || fullCohort && dispatchRevisionPattern.MatchString(f.WorkerRevision)) &&
 		!f.From.IsZero() && f.From.Before(f.Until) && f.Until.Sub(f.From) <= 31*24*time.Hour &&
 		f.From.Nanosecond()%1000 == 0 && f.Until.Nanosecond()%1000 == 0
 }
@@ -64,15 +66,16 @@ type LatencyScope struct {
 }
 
 type LatencyReport struct {
-	AsOf                   time.Time               `json:"as_of"`
-	From                   time.Time               `json:"from"`
-	Until                  time.Time               `json:"until"`
-	Scope                  LatencyScope            `json:"scope"`
-	Summary                LatencyTotals           `json:"summary"`
-	Providers              []ProviderLatency       `json:"providers"`
-	OperationIDsSHA256     string                  `json:"operation_ids_sha256,omitempty"`
-	OperationTargetsSHA256 string                  `json:"operation_targets_sha256,omitempty"`
-	WorkerRevisionEvidence *WorkerRevisionEvidence `json:"worker_revision_evidence,omitempty"`
+	AsOf                     time.Time               `json:"as_of"`
+	From                     time.Time               `json:"from"`
+	Until                    time.Time               `json:"until"`
+	Scope                    LatencyScope            `json:"scope"`
+	Summary                  LatencyTotals           `json:"summary"`
+	Providers                []ProviderLatency       `json:"providers"`
+	OperationIDsSHA256       string                  `json:"operation_ids_sha256,omitempty"`
+	OperationTargetsSHA256   string                  `json:"operation_targets_sha256,omitempty"`
+	OperationResourcesSHA256 string                  `json:"operation_resources_sha256,omitempty"`
+	WorkerRevisionEvidence   *WorkerRevisionEvidence `json:"worker_revision_evidence,omitempty"`
 }
 
 func (s Store) Latency(ctx context.Context, token string, scope identity.Scope, filter LatencyFilter) (LatencyReport, error) {
@@ -104,7 +107,10 @@ const latencyCohortScopeSQL = `
 `
 
 const latencyCohortSQL = `WITH cohort AS MATERIALIZED (
-	SELECT o.operation_id,o.account_id,o.status,o.outcome_reason,CASE WHEN $17::boolean THEN o.external_id END AS external_id` + latencyCohortScopeSQL
+	SELECT o.operation_id,o.account_id,o.status,o.outcome_reason,
+		CASE WHEN $17::boolean OR $18::boolean THEN o.external_id END AS external_id,
+		CASE WHEN $18::boolean THEN o.resource_kind END AS resource_kind,
+		CASE WHEN $18::boolean THEN o.volume_id END AS volume_id` + latencyCohortScopeSQL
 
 const latencyFullScopeSQL = "AND o.account_id=$5 AND o.region=$6 AND o.action=$7\n"
 
@@ -115,7 +121,11 @@ const latencyReportSQL = latencyCohortLimitSQL + `
 ), cohort_size AS (SELECT count(*) AS total FROM cohort), operation_hashes AS (
 	SELECT encode(sha256(convert_to(COALESCE(string_agg(operation_id,E'\n' ORDER BY operation_id COLLATE "C"),''),'UTF8')),'hex') AS ids,
 		encode(sha256(convert_to(COALESCE(string_agg(operation_id||':'||encode(convert_to(COALESCE(external_id,''),'UTF8'),'hex'),
-			E'\n' ORDER BY operation_id COLLATE "C") FILTER (WHERE $17::boolean),''),'UTF8')),'hex') AS targets
+			E'\n' ORDER BY operation_id COLLATE "C") FILTER (WHERE $17::boolean),''),'UTF8')),'hex') AS targets,
+		encode(sha256(convert_to(COALESCE(string_agg(
+			encode(convert_to(operation_id,'UTF8'),'hex')||':'||encode(convert_to(resource_kind,'UTF8'),'hex')||':'||
+			encode(convert_to(COALESCE(external_id,''),'UTF8'),'hex')||':'||encode(convert_to(COALESCE(volume_id,''),'UTF8'),'hex'),
+			E'\n' ORDER BY operation_id COLLATE "C") FILTER (WHERE $18::boolean),''),'UTF8')),'hex') AS resources
 	FROM cohort WHERE $10::boolean AND (SELECT total FROM cohort_size)<$8
 ), timings AS (
 	SELECT a.provider,o.status,t.id IS NOT NULL AS enqueued,
@@ -141,6 +151,7 @@ const latencyReportSQL = latencyCohortLimitSQL + `
 SELECT statement_timestamp(),(SELECT total FROM cohort_size),GROUPING(provider),COALESCE(provider,''),
 	CASE WHEN $10 AND GROUPING(provider)=1 THEN (SELECT ids FROM operation_hashes) ELSE '' END,
 	CASE WHEN $17 AND GROUPING(provider)=1 THEN (SELECT targets FROM operation_hashes) ELSE '' END,
+	CASE WHEN $18 AND GROUPING(provider)=1 THEN (SELECT resources FROM operation_hashes) ELSE '' END,
 	count(*),count(*) FILTER (WHERE enqueued),count(*) FILTER (WHERE status='succeeded'),
 	count(*) FILTER (WHERE status='failed'),count(*) FILTER (WHERE status='needs_review'),
 	count(*) FILTER (WHERE status NOT IN ('succeeded','failed','needs_review')),
@@ -161,7 +172,8 @@ func latencyQuery(filter LatencyFilter) string {
 func readLatency(ctx context.Context, tx *sql.Tx, actor identity.Scope, filter LatencyFilter, report *LatencyReport) (retErr error) {
 	rows, err := tx.QueryContext(ctx, latencyQuery(filter), actor.Tenant, actor.Project, filter.From, filter.Until,
 		filter.Account, filter.Region, filter.Action, LatencyLimit+1, topic, filter.OperationIDsHash, powerCorrectionTopic, deletionObservationTopic,
-		volumeObservationTopic, alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, filter.OperationTargetsHash)
+		volumeObservationTopic, alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic,
+		filter.OperationTargetsHash, filter.OperationResourcesHash)
 	if err != nil {
 		return err
 	}
@@ -169,9 +181,9 @@ func readLatency(ctx context.Context, tx *sql.Tx, actor identity.Scope, filter L
 	for rows.Next() {
 		var group, total int
 		var row ProviderLatency
-		var ids, targets string
+		var ids, targets, resources string
 		queue, converge := &row.QueueWait, &row.Convergence
-		if err := rows.Scan(&report.AsOf, &total, &group, &row.Provider, &ids, &targets, &row.Accepted, &row.Enqueued, &row.Succeeded,
+		if err := rows.Scan(&report.AsOf, &total, &group, &row.Provider, &ids, &targets, &resources, &row.Accepted, &row.Enqueued, &row.Succeeded,
 			&row.Failed, &row.NeedsReview, &row.Pending, &queue.Samples, &queue.P50MS, &queue.P95MS, &queue.MaxMS,
 			&converge.Samples, &converge.P50MS, &converge.P95MS, &converge.MaxMS); err != nil {
 			return err
@@ -183,6 +195,7 @@ func readLatency(ctx context.Context, tx *sql.Tx, actor identity.Scope, filter L
 			report.Summary = row.LatencyTotals
 			report.OperationIDsSHA256 = ids
 			report.OperationTargetsSHA256 = targets
+			report.OperationResourcesSHA256 = resources
 		} else {
 			report.Providers = append(report.Providers, row)
 		}
