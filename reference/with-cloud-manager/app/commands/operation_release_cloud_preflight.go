@@ -2,6 +2,7 @@ package commands
 
 import (
 	"crypto/sha256"
+	"slices"
 
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/identity"
@@ -110,7 +111,10 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 		result.Issue = "cloud_preflight_cases_unverified"
 	} else if manifest.Version == 3 {
 		snapshot := currentRollout()
-		verified := report.BindingIssue == "" && verifyPreflightProjectBinding(manifest, report.Binding, snapshot, covered != nil)
+		requireFingerprint := covered != nil || slices.ContainsFunc(manifest.Cases, func(entry cloudPreflightCase) bool {
+			return entry.MismatchedCredentialCase != ""
+		})
+		verified := report.BindingIssue == "" && verifyPreflightProjectBinding(manifest, report.Binding, snapshot, requireFingerprint)
 		result.BindingsVerified = &verified
 		result.Passed = verified
 		if !verified {
@@ -169,6 +173,15 @@ func verifyPreflightProjectBinding(manifest cloudPreflightManifest, binding *clo
 }
 
 func cloudPreflightCaseVerified(expected cloudPreflightCase, actual cloudPreflightResult) bool {
+	rejection := actual.CredentialRejection
+	if expected.MismatchedCredentialCase == "" {
+		if rejection != nil {
+			return false
+		}
+	} else if rejection == nil || rejection.CredentialCase != expected.MismatchedCredentialCase ||
+		rejection.IdentityRequests != 1 || !rejection.Passed || rejection.Issue != "" {
+		return false
+	}
 	return actual.Name == expected.Name && actual.Provider == expected.Provider && actual.Region == expected.Region && actual.Kind == expected.Kind &&
 		actual.Completed && actual.Passed && actual.Issue == "" && actual.MinimumObjects == *expected.MinimumObjects &&
 		actual.MaxRequests == expected.MaxRequests && actual.Requests <= expected.MaxRequests && actual.Pages > 0 && actual.Pages < actual.Requests &&

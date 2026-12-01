@@ -176,7 +176,7 @@ func connect(ctx context.Context, name string, profile Config, transport http.Ro
 			return nil, err
 		}
 		if found != profile.AccountID {
-			return nil, &provider.Failure{Kind: provider.Unauthorized}
+			return nil, &identityMismatch{observed: found}
 		}
 		c.identity = found
 	case provider.HuaweiECS:

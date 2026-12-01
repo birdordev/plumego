@@ -6,7 +6,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -36,8 +39,9 @@ func TestProjectCloudPreflightChecksBindingBeforeAndAfterScan(t *testing.T) {
 			('lab','shared','reader','viewer'),('lab','denied','reader','viewer');
 		INSERT INTO cmp_cloud_accounts (tenant_id,account_id,project_id,provider,remote_identity,credential_ref,mode,credential_revision) VALUES
 			('lab','account-a','owner','tencent-cvm','100000000001','private-tc','read_only',41),
+			('lab','account-b','owner','tencent-cvm','100000000005','private-tc-alternate','read_only',12),
 			('other','account-a','shared','tencent-cvm','100000000003','private-third','read_only',82);
-		INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('lab','account-a','shared');`); err != nil {
+		INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('lab','account-a','shared'),('lab','account-b','shared');`); err != nil {
 		t.Fatal(err)
 	}
 	const token = "private-project-preflight-fixture-token"
@@ -145,6 +149,85 @@ func TestProjectCloudPreflightChecksBindingBeforeAndAfterScan(t *testing.T) {
 			}
 			if strings.Contains(output.String(), "private-") || strings.Contains(output.String(), candidate.ExpectedIdentity) {
 				t.Fatal("report leaked a private binding")
+			}
+		})
+	}
+	testProjectPreflightCredentialBinding(t, db, token, entry)
+}
+
+func testProjectPreflightCredentialBinding(t *testing.T, db *sql.DB, token string, entry cloudPreflightCase) {
+	t.Helper()
+	// 前一组用例已换绑主账号，重新建立本组批准的基线。
+	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_cloud_accounts SET credential_ref='private-tc',mode='read_only'
+		WHERE tenant_id='lab' AND account_id='account-a'`); err != nil {
+		t.Fatal(err)
+	}
+	scope := identity.Scope{Tenant: "lab", Project: "shared"}
+	alternate := entry
+	alternate.Name, alternate.Account, alternate.CredentialRef, alternate.ExpectedIdentity =
+		"alternate", "account-b", "private-tc-alternate", "100000000005"
+	entry.MismatchedCredentialCase = alternate.Name
+	const alternateProfile = `{"credential_ref":"private-tc-alternate","account_id":"100000000005","regions":["ap-guangzhou"],
+		"access_key_id":"fixture-alternate-key","access_key_secret":"private-fixture-alternate-key"}`
+	profilePath := filepath.Join(t.TempDir(), "alternate.json")
+	if err := os.WriteFile(profilePath, []byte(alternateProfile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	getenv := preflightControllerProfiles(t, map[string]string{
+		entry.CredentialRef: preflightFixtureProfiles(t)("CLOUD_MANAGER_TENCENT_PROFILE"), alternate.CredentialRef: profilePath,
+	})
+	payload := marshalReleasePreflightFixture(t, cloudPreflightManifest{Version: 3, Tenant: scope.Tenant, Project: scope.Project, Cases: []cloudPreflightCase{entry, alternate}})
+	for _, scenario := range []struct {
+		name, issue string
+		calls       int
+	}{
+		{"approved-alternate", "", 5},
+		{"alternate-rotated-during-identity-probe", "account_binding_changed", 5},
+		{"stale-alternate-reference", "account_binding_unverified", 0},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			calls := 0
+			vendor := preflightFixtureTransport(t, "", nil)
+			wire := preflightRoundTrip(func(req *http.Request) (*http.Response, error) {
+				calls++
+				key := strings.Contains(req.Header.Get("Authorization"), "Credential=fixture-alternate-key/")
+				action := req.Header.Get("X-TC-Action")
+				if calls == 5 {
+					if !key || action != "GetCallerIdentity" {
+						t.Fatal("mismatched credential probe contacted a non-identity API")
+					}
+					if scenario.name == "alternate-rotated-during-identity-probe" {
+						if _, err := db.ExecContext(req.Context(), `UPDATE cmp_cloud_accounts
+							SET credential_ref='private-rotated-alternate', credential_revision=credential_revision+1
+							WHERE tenant_id='lab' AND account_id='account-b'`); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				if key && action == "GetCallerIdentity" {
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header),
+						Body: io.NopCloser(strings.NewReader(fixtureIdentityResponse(provider.TencentCVM, alternate.ExpectedIdentity, false)))}, nil
+				}
+				return vendor.RoundTrip(req)
+			})
+			var output bytes.Buffer
+			err := RunProjectCloudPreflight(t.Context(), identity.NewAccountAdmin(db), scope, token, getenv, bytes.NewReader(payload), &output, wire)
+			var report cloudPreflightReport
+			passed := scenario.issue == ""
+			if json.Unmarshal(output.Bytes(), &report) != nil || (err == nil) != passed || report.Passed != passed ||
+				report.BindingIssue != scenario.issue || calls != scenario.calls {
+				t.Fatalf("report = %+v, requests = %d, error = %v", report, calls, err)
+			}
+			if calls > 0 {
+				probe := report.Cases[0].CredentialRejection
+				if probe == nil || !probe.Passed || probe.IdentityRequests != 1 || probe.CredentialCase != alternate.Name ||
+					report.Cases[1].CredentialRejection != nil {
+					t.Fatalf("missing exact credential pairing: %+v", probe)
+				}
+			}
+			if (report.Binding != nil) != passed || strings.Contains(output.String(), alternate.ExpectedIdentity) ||
+				strings.Contains(output.String(), alternate.CredentialRef) || strings.Contains(output.String(), "fixture-alternate-key") {
+				t.Fatal("binding was recorded on failure or the report leaked private data")
 			}
 		})
 	}

@@ -86,6 +86,26 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 
 当前放量快照还从同一个主库视图为每个可写账号生成 `binding_fingerprint`，绑定厂商、远端账号身份和凭据引用。`verify-release` 按批准清单重算摘要。同名账号及凭据代次相同，摘要不符也返回 `cloud_preflight_account_bindings_unverified`。快照只公开摘要，省略远端账号 ID 和凭据引用原文。完全不含摘要的旧快照仍可用于独立历史归档核验。快照含有摘要时，所有参与核验的账号都须提供匹配的摘要。
 
+#### 验证误配凭据被拒绝
+
+版本 3 清单支持在正向用例填写 `mismatched_credential_case`。值是同一清单中另一条正向用例的名称。两项须属于同一家厂商、不同云管账号，具有不同的远端身份和凭据引用。两个账号都须在该项目中获准读取。对腾讯云、阿里云和华为云分别选择已批准的隔离沙箱账号和有效的只读厂商凭据。华为云可使用同一个 IAM Domain 下两个不同的项目。
+
+```json
+{
+  "version": 3,
+  "tenant": "lab",
+  "project": "compute",
+  "cases": [
+    {"name":"tencent-primary","account":"tc-lab-a","provider":"tencent-cvm","credential_ref":"lab/tc/a","expected_identity":"100000000001","region":"ap-guangzhou","kind":"instance","minimum_objects":1,"max_requests":3,"mismatched_credential_case":"tencent-alternate"},
+    {"name":"tencent-alternate","account":"tc-lab-b","provider":"tencent-cvm","credential_ref":"lab/tc/b","expected_identity":"100000000002","region":"ap-guangzhou","kind":"instance","minimum_objects":1,"max_requests":3}
+  ]
+}
+```
+
+所有正向盘点通过后，验收器使用对照凭据，把主用例身份作为本地预期值，额外调用一次 STS 或 IAM。只在适配器收到对照账号的有效身份并拒绝建立主账号客户端时计为通过。通用鉴权拒绝、过期令牌、无效响应和第三个账号的身份都无法作为通过证据。该轮仅调用身份端点，单独计入 `credential_rejection.identity_requests`，不会访问资源 API。报告只记录对照用例名、调用次数、通过状态和问题码。主账号与对照账号的绑定都在探测前后核对，期间换绑的报告无法用于发布。
+
+归档时沿用同一 `cloud_preflight` 签名合同。对带误配验证的归档，发布门禁要求所有批准的探测各有一次对应的身份请求，并核对实时快照中的账号凭据代次和绑定摘要。参与签名放量的账号沿用版本 3 的可写范围要求。独立的只读预检也可采集此项证据。
+
 #### 覆盖当前放量规则
 
 要把预检设为放量条件，在批准策略中同时启用 `require_api_revision`、`require_rollout_coverage` 和 `require_rollout_preflight_coverage`，并登记至少一批 `cloud_preflight` 签名归档。门禁按快照中的每条生效规则，核对版本匹配的成功操作与通过核验的版本 3 预检。厂商、账号、地域、资源类型必须完全匹配。普通操作的资源类型来自账本，镜像复制的源端和目标端分别需要各自地域的 `image` 预检。已显式冻结且没有生效规则的账号没有预检覆盖要求。

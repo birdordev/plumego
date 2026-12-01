@@ -33,15 +33,16 @@ type cloudPreflightManifest struct {
 }
 
 type cloudPreflightCase struct {
-	Name             string        `json:"name"`
-	Provider         string        `json:"provider"`
-	Account          string        `json:"account,omitempty"`
-	CredentialRef    string        `json:"credential_ref,omitempty"`
-	ExpectedIdentity string        `json:"expected_identity"`
-	Region           string        `json:"region"`
-	Kind             provider.Kind `json:"kind"`
-	MinimumObjects   *int          `json:"minimum_objects"`
-	MaxRequests      int           `json:"max_requests"`
+	Name                     string        `json:"name"`
+	Provider                 string        `json:"provider"`
+	Account                  string        `json:"account,omitempty"`
+	CredentialRef            string        `json:"credential_ref,omitempty"`
+	ExpectedIdentity         string        `json:"expected_identity"`
+	Region                   string        `json:"region"`
+	Kind                     provider.Kind `json:"kind"`
+	MinimumObjects           *int          `json:"minimum_objects"`
+	MaxRequests              int           `json:"max_requests"`
+	MismatchedCredentialCase string        `json:"mismatched_credential_case,omitempty"`
 }
 
 func (c cloudPreflightCase) profileKey() string {
@@ -52,18 +53,19 @@ func (c cloudPreflightCase) profileKey() string {
 }
 
 type cloudPreflightResult struct {
-	Name           string        `json:"name"`
-	Provider       string        `json:"provider"`
-	Region         string        `json:"region"`
-	Kind           provider.Kind `json:"kind"`
-	Requests       int           `json:"requests"`
-	MaxRequests    int           `json:"max_requests"`
-	Pages          int           `json:"pages"`
-	Objects        int           `json:"objects"`
-	MinimumObjects int           `json:"minimum_objects"`
-	Completed      bool          `json:"completed"`
-	Passed         bool          `json:"passed"`
-	Issue          string        `json:"issue,omitempty"`
+	Name                string                             `json:"name"`
+	Provider            string                             `json:"provider"`
+	Region              string                             `json:"region"`
+	Kind                provider.Kind                      `json:"kind"`
+	Requests            int                                `json:"requests"`
+	MaxRequests         int                                `json:"max_requests"`
+	Pages               int                                `json:"pages"`
+	Objects             int                                `json:"objects"`
+	MinimumObjects      int                                `json:"minimum_objects"`
+	Completed           bool                               `json:"completed"`
+	Passed              bool                               `json:"passed"`
+	Issue               string                             `json:"issue,omitempty"`
+	CredentialRejection *cloudPreflightCredentialRejection `json:"credential_rejection,omitempty"`
 }
 
 type cloudPreflightReport struct {
@@ -123,6 +125,9 @@ func runCloudPreflight(parent context.Context, getenv func(string) string, input
 			report.Cases = append(report.Cases, result)
 			report.Passed = report.Passed && result.Passed
 		}
+		if report.Passed {
+			report.Passed = verifyCloudPreflightCredentialRejections(ctx, manifest, profiles, report.Cases, transport)
+		}
 	}
 	if project != nil && report.Passed {
 		after, err := project.read(ctx, accounts)
@@ -165,11 +170,12 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 	} else if manifest.Tenant != "" || manifest.Project != "" {
 		return cloudPreflightManifest{}, invalid
 	}
-	names := make(map[string]bool, len(manifest.Cases))
+	casesByName := make(map[string]cloudPreflightCase, len(manifest.Cases))
 	scopes := make(map[[3]string]bool, len(manifest.Cases))
 	bindings := make(map[string][2]string, len(manifest.Cases))
 	accountBindings := make(map[string][3]string, len(manifest.Cases))
 	for _, c := range manifest.Cases {
+		_, duplicateName := casesByName[c.Name]
 		key := c.profileKey()
 		scope := [3]string{key, c.Region, string(c.Kind)}
 		if manifest.Version == 3 {
@@ -187,7 +193,7 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 			!releaseIdentifier(c.ExpectedIdentity) || !c.Kind.Valid() || c.Kind == provider.Region || c.Kind == provider.BareMetal ||
 			global != (c.Region == provider.DNSGlobalScope) || c.MaxRequests < 2 || c.MaxRequests > 256 ||
 			c.MinimumObjects == nil || *c.MinimumObjects < 0 || *c.MinimumObjects > maxPreflightObjects ||
-			names[c.Name] || scopes[scope] {
+			duplicateName || scopes[scope] {
 			return cloudPreflightManifest{}, invalid
 		}
 		if manifest.Version >= 2 {
@@ -202,7 +208,17 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 		} else if c.CredentialRef != "" {
 			return cloudPreflightManifest{}, invalid
 		}
-		names[c.Name], scopes[scope] = true, true
+		casesByName[c.Name], scopes[scope] = c, true
+	}
+	for _, c := range manifest.Cases {
+		if c.MismatchedCredentialCase == "" {
+			continue
+		}
+		alternate := casesByName[c.MismatchedCredentialCase]
+		if manifest.Version != 3 || alternate.Provider != c.Provider || alternate.Account == c.Account ||
+			alternate.ExpectedIdentity == c.ExpectedIdentity || alternate.CredentialRef == c.CredentialRef {
+			return cloudPreflightManifest{}, invalid
+		}
 	}
 	return manifest, nil
 }

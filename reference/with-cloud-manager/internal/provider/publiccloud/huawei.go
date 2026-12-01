@@ -44,8 +44,11 @@ func (c *Client) verifyHuawei(ctx context.Context) error {
 	if err := c.request(req, &result); err != nil {
 		return err
 	}
-	if result.Token.Project.ID != c.profile.ProjectID || result.Token.Project.Domain.ID != c.profile.AccountID || !result.Token.Expires.After(time.Now()) {
+	if !result.Token.Expires.After(time.Now()) {
 		return &provider.Failure{Kind: provider.Unauthorized}
+	}
+	if result.Token.Project.ID != c.profile.ProjectID || result.Token.Project.Domain.ID != c.profile.AccountID {
+		return &identityMismatch{observed: result.Token.Project.Domain.ID + ":" + result.Token.Project.ID}
 	}
 	c.projectName = result.Token.Project.Name
 	return nil
