@@ -270,6 +270,17 @@ CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
 
 ### 核对当前三云放量范围
 
+在启写规则配置完成后、提交演练操作前，使用批准策略核对候选环境。
+
+```sh
+cloud-manager operations check-release-plan lab compute \
+  --policy approved-policy.json > release-plan-check.json
+```
+
+策略须启用 `require_rollout_coverage` 和 `require_api_revision`，并包含至少一项三云成功用例。命令通过与批准策略匹配的 `CLOUD_MANAGER_API_URL` 和只读项目凭据读取主库放量快照。可在批准窗口开始前运行，要求命令和候选数据库的时间与读取区间相差至多 30 秒，且批准窗口尚未结束。
+
+每项三云成功用例都需匹配已启用的厂商、账号、地域和动作。镜像复制同时匹配两端的定向规则。缺少规则时，`rollout_rule_not_enabled` 给出对应的用例名。存在额外启用规则时，`rollout_rule_unplanned` 给出实际启用的范围。报告还记录策略摘要、候选 API 版本、数据库时间、恢复代次、账号策略和凭据版本。任一检查失败返回非零。厂商只读能力仍由凭据预检验证。演练结束后继续运行 `verify-release`，核对实际派发、收敛结果和签名归档。
+
 `require_rollout_coverage` 与 `require_api_revision` 一起启用。`verify-release` 使用同一只读项目凭据，读取 `/v1/tenants/{tenant}/projects/{project}/operation-rollout`。快照覆盖腾讯云、阿里云和华为云当前启写的项目自有账号及可写共享账号，采用数据库时间。API 在读取授权和账号状态前确认 PostgreSQL 连接已退出备库恢复模式。连接到热备时返回 503，核验报告 `rollout_snapshot_unverified`。项目上限为 128 个账号、4,096 条规则。超出时 API 返回 422，核验失败。
 
 每条生效规则都须对应通过核验的成功用例，按厂商、账号、地域、动作精确匹配。操作的 `rollout_binding` 须同时匹配当前策略版本和凭据版本，事件账本须有唯一的首次派发记录。未登记策略的启写账号返回 `rollout_allowlist_missing`。已显式冻结的账号允许保留零条规则。未覆盖的规则返回 `rollout_scope_unverified`，缺少或不匹配的版本返回 `rollout_revision_unverified`。用例缺少唯一派发时返回 `rollout_dispatch_unverified`。

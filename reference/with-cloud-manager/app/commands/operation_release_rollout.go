@@ -28,6 +28,7 @@ type releaseRolloutCoverage struct {
 
 type releaseRolloutIssue struct {
 	Code          string        `json:"code"`
+	Case          string        `json:"case,omitempty"`
 	Account       string        `json:"account,omitempty"`
 	Provider      string        `json:"provider,omitempty"`
 	Region        string        `json:"region,omitempty"`
@@ -57,11 +58,20 @@ func validReleaseRolloutSource(policy operationReleasePolicy, c operationRelease
 
 func readReleaseRollout(ctx context.Context, project *url.URL, policy operationReleasePolicy, token string,
 	transport http.RoundTripper) *operations.ProjectRolloutSnapshot {
+	snapshot := readBoundReleaseRollout(ctx, project, policy, token, transport)
+	if snapshot == nil || snapshot.AsOf.Before(policy.Until) {
+		return nil
+	}
+	return snapshot
+}
+
+func readBoundReleaseRollout(ctx context.Context, project *url.URL, policy operationReleasePolicy, token string,
+	transport http.RoundTripper) *operations.ProjectRolloutSnapshot {
 	var snapshot operations.ProjectRolloutSnapshot
 	plan := projecthttp.Request{Target: project.JoinPath(operationhttp.ProjectRolloutPath), Method: http.MethodGet,
 		Status: http.StatusOK, ResponseLimit: operationhttp.ProjectRolloutResponseLimit}
 	if !readReleaseRequest(ctx, plan, token, transport, &snapshot) ||
-		snapshot.Tenant != policy.Tenant || snapshot.Project != policy.Project || snapshot.AsOf.Before(policy.Until) || snapshot.Validate() != nil {
+		snapshot.Tenant != policy.Tenant || snapshot.Project != policy.Project || snapshot.Validate() != nil {
 		return nil
 	}
 	return &snapshot

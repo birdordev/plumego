@@ -2,16 +2,21 @@ package cloudtest
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/birdordev/plumego/x/openapi"
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 )
@@ -80,10 +85,52 @@ func TestAcceptanceProjectRolloutSnapshot(t *testing.T) {
 			t.Fatalf("wrong binding fingerprint for %s", account.Provider)
 		}
 	}
+	assertReleasePlanSnapshot(t, db, handler)
 	execFreshness(t, db, `INSERT INTO cmp_cloud_accounts (tenant_id,account_id,project_id,provider,remote_identity,credential_ref,mode)
 		SELECT 'lab','many-'||n,'compute','tencent-cvm','fixture-many-'||n,'fixture/private-many','write_enabled'
 		FROM generate_series(1,129) n`)
 	requireFreshnessStatus(t, freshnessRequest(t, handler, path, freshnessToken), http.StatusUnprocessableEntity)
+}
+
+func assertReleasePlanSnapshot(t *testing.T, db *sql.DB, handler http.Handler) {
+	t.Helper()
+	execFreshness(t, db, `INSERT INTO cmp_account_operation_rollouts (tenant_id,account_id,revision,rules) VALUES
+		('lab','tc',2,'[{"region":"cn-test","action":"start"}]'),
+		('lab','hw',1,'[{"region":"cn-test","action":"start"}]')`)
+	revision := strings.Repeat("f", 40)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(models.BuildRevisionHeader, revision)
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	var cases []map[string]string
+	for _, entry := range []struct{ account, provider string }{{"ali", "alibaba-ecs"}, {"tc", "tencent-cvm"}, {"hw", "huawei-ecs"}} {
+		cases = append(cases, map[string]string{"name": entry.account + "-start", "provider": entry.provider, "account": entry.account, "region": "cn-test",
+			"action": "start", "expected_status": "succeeded"})
+	}
+	raw, err := json.Marshal(map[string]any{"version": 1, "revision": revision, "environment": "fixture", "api_base": server.URL,
+		"tenant": "lab", "project": "compute", "from": now.Add(time.Minute), "until": now.Add(time.Hour),
+		"reviewer_public_key": strings.Repeat("a", 64), "require_api_revision": true, "require_rollout_coverage": true, "cases": cases})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "release-policy.json")
+	if err := os.WriteFile(file, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"check-release-plan", "lab", "compute", "--policy", file}
+	var out bytes.Buffer
+	if err := commands.RunOperationsClient(t.Context(), args, server.URL, freshnessToken, nil, &out, server.Client().Transport); err != nil ||
+		!strings.Contains(out.String(), `"passed":true`) {
+		t.Fatalf("approved plan did not match the primary database: %s %v", out.String(), err)
+	}
+	execFreshness(t, db, `UPDATE cmp_cloud_accounts SET mode='read_only' WHERE (tenant_id,account_id)=('lab','hw')`)
+	out.Reset()
+	if err := commands.RunOperationsClient(t.Context(), args, server.URL, freshnessToken, nil, &out, server.Client().Transport); err == nil ||
+		!strings.Contains(out.String(), `"code":"rollout_rule_not_enabled","case":"hw-start"`) {
+		t.Fatalf("plan did not detect that the approved account became read-only: %s %v", out.String(), err)
+	}
 }
 
 func assertRolloutSnapshotSurface(t *testing.T, handler http.Handler) {
