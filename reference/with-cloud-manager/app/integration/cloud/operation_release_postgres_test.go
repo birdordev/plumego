@@ -23,6 +23,7 @@ import (
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
 )
 
 func TestAcceptancePriorityCloudReleaseEvidence(t *testing.T) {
@@ -116,6 +117,13 @@ type operationReleaseFixtureOptions struct {
 	Capacity          *capacityReleaseFixture
 	RequireRollout    bool
 	WorkloadIsolation *workloadIsolationReleaseFixture
+	Target            *releaseTargetFixture
+}
+
+type releaseTargetFixture struct {
+	AssetID      string        `json:"asset_id"`
+	ResourceKind provider.Kind `json:"resource_kind"`
+	VolumeID     string        `json:"volume_id,omitempty"`
 }
 
 func operationReleaseFixture(t *testing.T, base, providerName string, op operations.Operation, from, until time.Time,
@@ -140,6 +148,9 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 	}
 	approvedCase := map[string]any{"name": "start", "provider": providerName, "account": op.Account, "region": op.Region,
 		"action": op.Action, "expected_status": op.Status, "provider_api_version": providerAPIVersion}
+	if options.Target != nil {
+		approvedCase["target"] = options.Target
+	}
 	if intent := op.WorkloadScaleIntent; intent != nil {
 		workload := map[string]any{"cluster_id": op.AssetID, "uid": intent.UID, "namespace": intent.Namespace,
 			"kind": intent.Kind, "name": intent.Name, "current_replicas": intent.Current, "replicas": intent.Desired}

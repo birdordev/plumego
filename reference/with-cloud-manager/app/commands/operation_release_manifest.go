@@ -13,6 +13,7 @@ import (
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
 )
 
 const maximumReleaseCases = 64
@@ -40,6 +41,7 @@ type operationReleasePolicy struct {
 
 type operationReleaseCase struct {
 	WorkloadScale      *releaseWorkloadScaleCase `json:"workload_scale,omitempty"`
+	Target             *releaseOperationTarget   `json:"target,omitempty"`
 	Name               string                    `json:"name"`
 	Provider           string                    `json:"provider"`
 	Account            string                    `json:"account"`
@@ -50,6 +52,19 @@ type operationReleaseCase struct {
 	ExpectNoDispatch   bool                      `json:"expect_no_dispatch,omitempty"`
 	SourceAccount      string                    `json:"source_account,omitempty"`
 	SourceRegion       string                    `json:"source_region,omitempty"`
+}
+
+type releaseOperationTarget struct {
+	AssetID      string        `json:"asset_id"`
+	ResourceKind provider.Kind `json:"resource_kind"`
+	VolumeID     string        `json:"volume_id,omitempty"`
+}
+
+func (t releaseOperationTarget) valid(action string) bool {
+	return t.ResourceKind.Valid() && t.AssetID != "" && strings.TrimSpace(t.AssetID) == t.AssetID &&
+		validReleaseReceipt(t.AssetID) && strings.TrimSpace(t.VolumeID) == t.VolumeID &&
+		validCapacityText(t.VolumeID, provider.MaxObjectIDSize) &&
+		(t.VolumeID != "" || (action != "attach-volume" && action != "detach-volume"))
 }
 
 func (c operationReleaseCase) scope() [4]string {
@@ -131,6 +146,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			(c.ProviderAPIVersion != "" && !releaseIdentifier(c.ProviderAPIVersion)) ||
 			(c.ExpectedStatus != "succeeded" && c.ExpectedStatus != "failed" && c.ExpectedStatus != "needs_review") ||
 			(c.ExpectNoDispatch && c.ExpectedStatus != "failed") ||
+			(c.Target != nil && !c.Target.valid(c.Action)) ||
 			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(policy, c) {
 			return policy, nil, invalid
 		}

@@ -265,6 +265,10 @@ func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operat
 		op.UpdatedAt.Before(op.CreatedAt) || op.UpdatedAt.After(policy.Until) {
 		return verified, "operation_mismatch"
 	}
+	if target := c.Target; target != nil &&
+		(op.ResourceKind != target.ResourceKind || op.AssetID != target.AssetID || op.VolumeID != target.VolumeID) {
+		return verified, "operation_target_mismatch"
+	}
 	if c.SourceAccount != "" && (op.ImageCopyIntent == nil || op.ImageCopyIntent.Account != c.SourceAccount ||
 		op.ImageCopyIntent.Region != c.SourceRegion || op.ImageCopyIntent.DestinationAccount != c.Account ||
 		op.ImageCopyIntent.DestinationRegion != c.Region) {

@@ -542,6 +542,10 @@ cloud-manager operations verify-live-migration lab compute \
 
 在策略用例中填写 `provider_api_version`，即可固定批准版本。每个厂商、账号、地域、动作及已配置版本组合须有成功用例。签名证据中的版本与策略不一致时，核验报告返回 `provider_api_version_mismatch`。旧策略可省略该字段，此时继续记录签名证据中的实际版本。
 
+对于审批时已知的资源，在用例中填写 `target`。例如，挂盘和卸盘用例应指定 `{"resource_kind":"instance","asset_id":"ins-example","volume_id":"disk-example"}`。启用后，命令逐项核对批准策略和在线操作账本的资源类型、资产 ID 与云盘 ID。挂卸盘的 `target` 必须包含 `volume_id`。其他用例省略 `volume_id` 时，账本的云盘 ID 须为空。即使签名有效，且操作 ID、终态和厂商回执都匹配，只要目标有差异就会报告 `operation_target_mismatch`。资源 ID 在执行后才由厂商分配时，可省略 `target`，继续核对签名回执与账本中的资产 ID。
+
+`TestAcceptancePublicCloudInstancePower` 使用本地 PostgreSQL 和三家云的签名 TLS 夹具执行挂卸盘，并通过发布 CLI 核对匹配及替换实例、资源类型或云盘的策略。现场仍须结合厂商原始结果核对实际挂载关系和回退。
+
 文件路径相对于归档目录，SHA-256 对原始文件字节计算。每个文件须为非空常规文件，最大 16 MiB。每项用例的原始结果须由独立路径和摘要标识。多个用例可在同一用途下共享负载档案或回退文件。对于这些用例材料，门禁拒绝跨用途复用文件或摘要，也拒绝同一路径声明不同摘要。将待核对文件冻结在归档目录中。
 
 ```json

@@ -1,6 +1,7 @@
 package cloudtest
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -11,7 +12,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"with-cloud-manager/app/commands"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
@@ -100,7 +103,7 @@ func (f *powerFixture) exerciseVolumeChanges(t *testing.T, db *sql.DB, store ope
 	if observed := wait(attach.ID, "observing", false); observed.ProviderRequestID != receipt {
 		t.Fatalf("attach receipt lost: %+v", observed)
 	}
-	wait(attach.ID, "succeeded", true)
+	attached := wait(attach.ID, "succeeded", true)
 	projected(true)
 
 	f.volumeRoot.Store(true)
@@ -137,11 +140,60 @@ func (f *powerFixture) exerciseVolumeChanges(t *testing.T, db *sql.DB, store ope
 	if response.Code != http.StatusOK {
 		t.Fatalf("volume readback recovery returned %d: %s", response.Code, response.Body)
 	}
-	wait(detach.ID, "succeeded", true)
+	detached := wait(detach.ID, "succeeded", true)
 	if f.volumeWrites.Load() != 2 || f.volumeAttached.Load() {
 		t.Fatalf("volume mutations repeated, writes %d", f.volumeWrites.Load())
 	}
 	projected(false)
+	var until time.Time
+	if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&until); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(app)
+	defer server.Close()
+	for _, op := range []operations.Operation{attached, detached} {
+		verifyVolumeReleaseTarget(t, server, actor, f.provider, op, f.instance, f.volumeID(), until)
+	}
+}
+
+func verifyVolumeReleaseTarget(t *testing.T, server *httptest.Server, token, vendor string,
+	op operations.Operation, instance, volume string, until time.Time,
+) {
+	t.Helper()
+	const invalidPolicy = "invalid operation release policy or scope"
+	for _, test := range []struct {
+		name, issue string
+		target      releaseTargetFixture
+	}{
+		{"matching-target", "", releaseTargetFixture{AssetID: instance, ResourceKind: provider.Instance, VolumeID: volume}},
+		{"different-disk", "operation_target_mismatch", releaseTargetFixture{AssetID: instance, ResourceKind: provider.Instance, VolumeID: volume + "-other"}},
+		{"different-instance", "operation_target_mismatch", releaseTargetFixture{AssetID: instance + "-other", ResourceKind: provider.Instance, VolumeID: volume}},
+		{"different-kind", "operation_target_mismatch", releaseTargetFixture{AssetID: instance, ResourceKind: provider.Volume, VolumeID: volume}},
+		{"missing-disk", invalidPolicy, releaseTargetFixture{AssetID: instance, ResourceKind: provider.Instance}},
+	} {
+		t.Run(op.Action+"/"+test.name, func(t *testing.T) {
+			args, evidence := operationReleaseFixture(t, server.URL, vendor, op, op.CreatedAt, until, operationReleaseFixtureOptions{Target: &test.target})
+			var output bytes.Buffer
+			err := commands.RunOperationsClient(t.Context(), args, server.URL, token, bytes.NewReader(evidence), &output, server.Client().Transport)
+			if test.issue == invalidPolicy {
+				if err == nil || err.Error() != invalidPolicy || output.Len() != 0 {
+					t.Fatalf("approval without a volume was accepted: %v", err)
+				}
+				return
+			}
+			var report struct {
+				Passed bool `json:"passed"`
+				Cases  []struct {
+					Issues []string `json:"issues"`
+				} `json:"cases"`
+			}
+			pass := test.issue == ""
+			if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil || (err == nil) != pass ||
+				report.Passed != pass || len(report.Cases) != 1 || !pass && !slices.Equal(report.Cases[0].Issues, []string{test.issue}) {
+				t.Fatalf("volume release result=%+v decode=%v err=%v", report, decodeErr, err)
+			}
+		})
+	}
 }
 
 func (f *powerFixture) serveVolumeMutation(t *testing.T, w http.ResponseWriter, r *http.Request) bool {
