@@ -36,6 +36,13 @@ func TestAcceptanceOperationStandbyAdmission(t *testing.T) {
 	pitrExec(t, source, `INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
 		SELECT scope_id,fixture.asset,fixture.asset,'stopped',1
 		FROM cmp_inventory_scopes CROSS JOIN unnest($1::text[]) AS fixture(asset)`, append([]string{extra}, clientAssets...))
+	const replacementVolume = "alternate-witness-disk"
+	pitrExec(t, source, `WITH s AS (
+		INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
+		VALUES ('tenant',$1,$2,'volume',1,now()) RETURNING scope_id
+	) INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
+	SELECT scope_id,disk,'fixture-volume','available',1 FROM s CROSS JOIN unnest(ARRAY[$3,$4]::text[]) AS disk`,
+		cloud.provider, cloud.region, cloud.volumeID(), replacementVolume)
 	pitrExec(t, source, `CREATE ROLE admission_reader LOGIN;
 		GRANT USAGE ON SCHEMA public TO admission_reader;
 		GRANT SELECT ON cmp_instance_operations, cmp_operation_batches, cmp_operation_batch_items TO admission_reader`)
@@ -75,14 +82,15 @@ func TestAcceptanceOperationStandbyAdmission(t *testing.T) {
 			if len(header) != 1 || header[0] != models.OperationReceiptStandbyAssurance {
 				t.Fatalf("verified receipt is missing evidence: %v", header)
 			}
-		} else if len(header) != 0 {
-			t.Fatalf("unsuccessful receipt included standby evidence: %v", header)
+		} else if len(header) != 0 || response.Header.Get("Location") != "" {
+			t.Fatalf("unsuccessful receipt included standby evidence %v or an operation location", header)
 		}
 	})
 
 	batchInput := operations.BatchInput{Items: []operations.BatchItem{
 		{Input: operations.Input{Account: cloud.provider, Region: cloud.region, AssetID: pitrParkedInstance, Action: "start"}, Revision: 1},
-		{Input: operations.Input{Account: cloud.provider, Region: cloud.region, AssetID: extra, Action: "start"}, Revision: 1},
+		{Input: operations.Input{Account: cloud.provider, Region: cloud.region, AssetID: extra, Action: "attach-volume",
+			VolumeID: cloud.volumeID(), VolumeRevision: 1}, Revision: 1},
 	}}
 	const singleKey, batchKey = "witness-single", "witness-batch"
 	pauseArchiveWitness(t, replica)
@@ -106,6 +114,29 @@ func TestAcceptanceOperationStandbyAdmission(t *testing.T) {
 	}
 	if err := verifier.Verify(t.Context(), scope, batch.ID, []operations.Operation{batch.Operations[1], batch.Operations[0]}); err == nil {
 		t.Fatal("standby proved a batch with reordered membership")
+	}
+	pauseArchiveWitness(t, replica)
+	pitrExec(t, writer, `UPDATE cmp_instance_operations SET external_id=$2 WHERE operation_id=$1`, one.ID, clientAssets[0])
+	pitrExec(t, writer, `UPDATE cmp_instance_operations SET volume_id=$2 WHERE operation_id=$1`, batch.Operations[1].ID, replacementVolume)
+	submitFixturePower(t, checkedAPI, cloud.provider, cloud.region, cloud.instance, pitrServiceToken, "start", singleKey, http.StatusServiceUnavailable)
+	submitStandbyBatch(t, checkedAPI, batchKey, batchInput, http.StatusServiceUnavailable)
+	pitrExec(t, writer, `UPDATE cmp_instance_operations SET external_id=$2 WHERE operation_id=$1`, one.ID, cloud.instance)
+	pitrExec(t, writer, `UPDATE cmp_instance_operations SET volume_id=$2 WHERE operation_id=$1`, batch.Operations[1].ID, cloud.volumeID())
+	var restoredLSN string
+	if err := source.QueryRowContext(t.Context(), `SELECT pg_current_wal_lsn()::text`).Scan(&restoredLSN); err != nil {
+		t.Fatal(err)
+	}
+	pitrExec(t, replica, `SELECT pg_wal_replay_resume()`)
+	pitrWait(t, "restored admission targets to replay", func(ctx context.Context) (bool, error) {
+		var restored bool
+		err := replica.QueryRowContext(ctx, `SELECT pg_last_wal_replay_lsn()>=$1::pg_lsn`, restoredLSN).Scan(&restored)
+		return restored, err
+	})
+	if replay := submitPITRPower(t, checkedAPI, cloud, "start", singleKey); !reflect.DeepEqual(replay, one) {
+		t.Fatal("single receipt changed after the correct asset was restored")
+	}
+	if replay := submitStandbyBatch(t, checkedAPI, batchKey, batchInput, http.StatusAccepted); !reflect.DeepEqual(replay, batch) {
+		t.Fatal("batch receipt changed after the correct volume was restored")
 	}
 	pitrCommand(t, "pg_ctl", "-D", primary.data, "-m", "immediate", "-w", "stop")
 	assertCloudPrimaryStopped(t, primary)

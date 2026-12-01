@@ -53,7 +53,7 @@ go test -race -timeout 25m ./...
 
 API 可通过 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL` 或 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL_FILE` 启用操作受理备库核验。连接串指向操作主库的物理备库，可列出主备候选节点。备库角色只需对 `cmp_instance_operations`、`cmp_operation_batches` 和 `cmp_operation_batch_items` 具备 `SELECT` 权限。启用后，`/readyz` 同时检查备库连接的角色、持久化设置和读取权限。备库须保持恢复状态并启用 `fsync`。
 
-操作账本的单笔、服务目录发起和批次受理须从备库核对项目范围、操作标识、账号、地域、动作和受理时间后才返回 `202`。批次还须核对整批成员及顺序。备库未追平或不可用时，API 返回 `503`，主库可能已经提交并开始执行。保留原请求与 `Idempotency-Key` 重试即可继续取得同一回执。未配置此连接时沿用现有主库提交规则。[操作受理备库核验演练](acceptance.md#操作受理备库核验)
+操作账本的单笔、服务目录发起和批次受理须从备库核对项目范围、操作标识、账号、地域、资源类型、动作、受理时间及目标云盘后才返回 `202`。回执已包含资产 ID 时，备库也必须确认该 ID。创建时尚未分配资产 ID 的回执允许备库已重放后续的分配结果。批次还须核对整批成员及顺序。备库未追平、记录不一致或备库不可用时，API 返回 `503`，主库可能已经提交并开始执行。保留原请求与 `Idempotency-Key` 重试即可继续取得同一回执。未配置此连接时沿用现有主库提交规则。[操作受理备库核验演练](acceptance.md#操作受理备库核验)
 
 通过备库核验的 `202` 带有 `X-Cloud-Manager-Operation-Receipt-Assurance: postgres-standby-v1`。受理接口从干净的版本工作区构建时，还返回 `X-Cloud-Manager-Build-Revision`。独立采集器在核对响应正文后，将证明标记和版本记入对应的客户端样本。
 
