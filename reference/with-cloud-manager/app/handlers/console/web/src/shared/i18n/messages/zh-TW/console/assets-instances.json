@@ -1,4 +1,12 @@
 {
+  "ui.instance_power_management": "電源管理模式",
+  "ui.instance_power_mode_account": "繼承帳號策略",
+  "ui.instance_power_mode_observe": "僅觀察",
+  "ui.instance_power_mode_platform": "由平台管理",
+  "ui.instance_power_mode_external": "由外部系統管理",
+  "ui.instance_power_management_help": "僅觀察和外部管理模式會阻止平台執行開機、關機和重新啟動。切換前須先處理尚未結束的電源操作。",
+  "ui.instance_power_management_save": "儲存電源管理模式",
+  "ui.instance_power_management_invalid": "請選擇電源管理模式。",
   "ui.alibaba_cloud_instances_must_use_standard_shutdown_mode_the_new_s": "阿里雲例項須使用普通停機模式。變更後的規格在後續開機時生效。",
   "ui.batch_operations_count": "批次操作（{{0}}）",
   "ui.check_instances": "核對例項",

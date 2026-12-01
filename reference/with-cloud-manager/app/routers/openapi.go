@@ -829,6 +829,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	accounts.InventoryScheduleOpenAPI(hints, accountOp)
 	accounts.InventoryEventsOpenAPI(hints, accountOp)
 	assets.InstanceDesiredPowerOpenAPI(hints, accountOp)
+	assets.InstancePowerManagementOpenAPI(hints, accountOp)
 	assets.InstancePowerDriftOpenAPI(hints, accountOp)
 	accounts.AccountRolloutOpenAPI(hints, accountOp)
 	operationhttp.BareMetalDeploymentHints(hints, accountOp)

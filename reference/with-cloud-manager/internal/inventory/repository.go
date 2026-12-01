@@ -179,7 +179,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, InventoryPageWriteIDMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, "0239_inventory_missing_confirmation")
+	if err := dbschema.Apply(ctx, db, "0239_inventory_missing_confirmation"); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, InstancePowerManagementMigration)
 }
 
 func (s Store) Claim(ctx context.Context, key Key, lease time.Duration) (Claim, error) {

@@ -19,6 +19,7 @@ export const auditKinds: Readonly<Partial<Record<string, string>>> = {
 
 export const auditActions: Readonly<Partial<Record<string, string>>> = {
   'set-instance-desired-power': translate('ui.instance_power_save'),
+  'set-instance-power-management': translate('ui.instance_power_management_save'),
   register: translate('ui.registration'),
   'set-project-member': translate('ui.change_of_project_membership'),
   'create-tenant-project': translate('ui.create_tenant_project'),
@@ -66,4 +67,7 @@ export const auditOutcomes: Readonly<Partial<Record<string, string>>> = {
   revoked: translate('ui.withdrawn'),
   restricted: translate('ui.other_organiser_c42412f0'),
   frozen: translate('ui.frozen_writing'),
+  observe: translate('ui.instance_power_mode_observe'),
+  platform: translate('ui.instance_power_mode_platform'),
+  external: translate('ui.instance_power_mode_external'),
 }

@@ -36,6 +36,15 @@ const activeElasticIPBinding = `EXISTS(SELECT 1 FROM cmp_network_intents AS i JO
 	WHERE (i.parent_scope_id,i.parent_id)=($1,$2) AND i.binding_address IS NOT NULL AND o.status IN ` + activeOperationStatuses + `)`
 
 func checkInstanceMutationProtection(ctx context.Context, tx *sql.Tx, scopeID int64, id, action string) error {
+	if instancePowerAction(action) {
+		mode, err := inventory.ReadPowerManagement(ctx, tx, scopeID, id)
+		if err != nil {
+			return err
+		}
+		if !mode.AllowsPowerWrite() {
+			return ErrConflict
+		}
+	}
 	active, err := inventory.InstanceImageCreationActive(ctx, tx, scopeID, id, "")
 	if err != nil {
 		return err

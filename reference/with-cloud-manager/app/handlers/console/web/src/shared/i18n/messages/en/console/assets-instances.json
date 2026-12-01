@@ -1,4 +1,12 @@
 {
+  "ui.instance_power_management": "Power management mode",
+  "ui.instance_power_mode_account": "Inherit account policy",
+  "ui.instance_power_mode_observe": "Observe only",
+  "ui.instance_power_mode_platform": "Platform managed",
+  "ui.instance_power_mode_external": "Managed externally",
+  "ui.instance_power_management_help": "Observe-only and external modes block platform start, stop and reboot operations. Settle any active power operation before changing modes.",
+  "ui.instance_power_management_save": "Save power management mode",
+  "ui.instance_power_management_invalid": "Select a power management mode.",
   "ui.alibaba_cloud_instances_must_use_standard_shutdown_mode_the_new_s": "Alibaba Cloud instances must use standard shutdown mode. The new specification takes effect on the next startup.",
   "ui.batch_operations_count": "Batch operations ({{0}})",
   "ui.check_instances": "Check Instances",

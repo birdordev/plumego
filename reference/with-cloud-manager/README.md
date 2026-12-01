@@ -1902,6 +1902,21 @@ VALUES ('tenant-id', 'account-id', 'team', 'ops', 'ops');
 
 AWS 使用受支持资源的标签。OpenStack 使用返回的 `key=value` 字符串标签。Nova 支持 2.26 微版本的站点可在账号配置中设置 `"nova_tags": true`。厂商标签仅用于和配置的规则匹配。资产 API 返回归属来源及版本。
 
+### 实例电源管理模式
+
+运行 `cloud-manager migrate` 应用 `0242_instance_power_management`，先排空旧版操作 Worker，再更新 API 和 Worker。腾讯云、阿里云和华为云的实例归属项目可在「资源清单 → 电源管理模式」查看当前配置。项目管理员可选择 `observe`（仅观察）、`platform`（由平台管理）或 `external`（由外部系统管理）。
+
+仅观察和外部管理都阻止平台提交和执行开机、关机、重启及电源漂移纠正。盘点、状态查询和漂移检测继续运行。平台管理模式仍受账号写权限、审批和放量策略约束。尚未显式配置的实例显示 `account`，沿用账号策略。模式随实例保留，切换需要当前归属和模式版本。存在待审批、排队、执行、观测或待人工复核的电源操作时，先处置该操作，再切换管理模式。
+
+控制台、CLI 与 HTTP 使用同一接口。通过 `GET /v1/tenants/{tenant}/projects/{project}/assets/instances/{asset}/power-management?account=ACCOUNT&region=REGION` 读取，通过同路径的 PUT 设置。将读取到的模式版本放在强 `If-Match` 中，首次为 `"0"`，同时随请求提交 `ownership_revision`。切换和审计在同一事务内提交。
+
+```sh
+cloud-manager assets power-management TENANT PROJECT ACCOUNT REGION INSTANCE
+cloud-manager assets power-management-set TENANT PROJECT ACCOUNT REGION INSTANCE 0 <<'JSON'
+{"mode":"external","ownership_revision":"1"}
+JSON
+```
+
 ### 实例期望电源状态
 
 运行 `cloud-manager migrate` 应用 `0192_instance_desired_power`，再更新 API、盘点控制器及操作 Worker。腾讯云、阿里云和华为云的实例归属项目可在「资源清单 → 期望电源状态」查看最近观测和对照结果。项目管理员可设置期望运行、期望停止或清除期望。期望记录、版本与项目审计同事务提交。云端开关机沿用原有的操作受理和审批入口。

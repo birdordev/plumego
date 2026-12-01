@@ -74,6 +74,7 @@ platform:
   priority-cloud-inventory-event-refresh: account-scoped-service-grants-durable-deduplicated-delivery-and-coalesced-checkpoint-safe-refresh
   priority-cloud-native-inventory-notices: private-event-function-relay-and-verified-account-instance-scope-with-durable-receipts
   priority-cloud-instance-desired-power: ownership-bound-expectations-with-revision-audit-and-fresh-observation-drift
+  priority-cloud-instance-power-management: per-instance-writer-mode-with-admin-audit-and-power-admission-and-dispatch-fences
   priority-cloud-instance-power-drift: project-owned-confirmed-drift-with-account-region-filters-and-keyset-pagination
   priority-cloud-instance-power-drift-alerts: project-deduplicated-drift-alerts-with-fresh-recovery-and-transactional-notification
   priority-cloud-instance-power-correction: independent-approval-and-versioned-observed-drift-with-worker-dispatch-fence
