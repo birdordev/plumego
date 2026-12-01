@@ -18,39 +18,45 @@ type WorkloadScaleProfile struct {
 }
 
 func connectWorkloadScaler(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string) (*kubernetes.ScaleClient, error) {
-	if err := ctx.Err(); err != nil {
+	_, writer, err := workloadScaleProfiles(ctx, binding, path, region, cluster)
+	if err != nil {
 		return nil, err
 	}
+	return kubernetes.NewScaleClient(writer.Config, writer.MaxReplicas, writer.AllowScaleToZero)
+}
+
+func workloadScaleProfiles(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string) (reader ClusterWorkloadProfile, writer WorkloadScaleProfile, err error) {
+	if err := ctx.Err(); err != nil {
+		return reader, writer, err
+	}
 	if binding.Provider != provider.TencentCVM && binding.Provider != provider.AlibabaECS && binding.Provider != provider.HuaweiECS {
-		return nil, &provider.Failure{Kind: provider.Unsupported}
+		return reader, writer, &provider.Failure{Kind: provider.Unsupported}
 	}
 	// Read-only follow-up queries may continue after the account's write access is frozen; the pre-send transaction separately rechecks the account mode.
 	if binding.RemoteIdentity == "" || binding.CredentialRef == "" {
-		return nil, identity.ErrForbidden
+		return reader, writer, identity.ErrForbidden
 	}
 	var profile PublicCloudProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
-		return nil, err
+		return reader, writer, err
 	}
 	scope := region + "/" + cluster
 	readerPath, writerPath := profile.KubernetesWorkloads[scope], profile.KubernetesWorkloadWriters[scope]
 	if profile.Ref != binding.CredentialRef || !filepath.IsAbs(readerPath) || !filepath.IsAbs(writerPath) || readerPath == writerPath {
-		return nil, identity.ErrForbidden
+		return reader, writer, identity.ErrForbidden
 	}
-	var reader ClusterWorkloadProfile
 	if err := LoadPrivateProfile(readerPath, &reader); err != nil {
-		return nil, err
+		return reader, writer, err
 	}
-	var writer WorkloadScaleProfile
 	if err := LoadPrivateProfile(writerPath, &writer); err != nil {
-		return nil, err
+		return reader, writer, err
 	}
 	if reader.CloudIdentity != binding.RemoteIdentity || writer.CloudIdentity != binding.RemoteIdentity ||
 		reader.CredentialRevision != binding.Revision || writer.CredentialRevision != binding.Revision ||
 		!workloadScaleBindingMatches(reader.Config, writer.Config) {
-		return nil, identity.ErrForbidden
+		return reader, writer, identity.ErrForbidden
 	}
-	return kubernetes.NewScaleClient(writer.Config, writer.MaxReplicas, writer.AllowScaleToZero)
+	return reader, writer, nil
 }
 
 func workloadScaleBindingMatches(reader, writer kubernetes.Config) bool {

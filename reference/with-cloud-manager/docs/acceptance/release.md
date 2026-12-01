@@ -251,6 +251,12 @@ openssl pkeyutl -sign -rawin -inkey observer-private.pem \
 
 缩至零的用例明确填写 `"replicas": 0` 和原正副本数，并使用支持该动作的 [Worker 配置](../resources/kubernetes.md#缩至零副本及恢复运行)。受理及回读条件与正副本用例一致，可把从零恢复至原副本数的操作独立归档。
 
+#### 将 Pod 停运及恢复纳入签名验收
+
+在批准策略中启用 `require_workload_convergence`、`require_worker_revision` 和 `require_api_revision`。每项预期成功的 `scale-workload` 用例先等到终态事件，再使用同一候选构建执行 `verify-workload-convergence`。将通过的报告归档，在对应签名记录的 `workload_convergence` 中填写相对 `path` 和 `sha256`。缩至零后先完成该用例的报告采集，再恢复，并为恢复操作单独采集报告。 [只读核对命令](../resources/kubernetes.md#核对-pod-停运与恢复)
+
+门禁绑定候选构建、操作 ID、项目、厂商账号、地域、集群、工作负载 UID、期望副本数、受理时的快照和授权代次。它还核对版本盘点时间、终态事件与观测窗口，以及报告中的显式 Pod 数量、就绪数和终止数。诊断见 `cases[].workload_convergence`。现场审阅应核对厂商原始结果、应用探针和回退记录。账号凭据或归属在采集前发生变化时，重新安排用例并取得新证据。
+
 #### 将扩缩容权限预检纳入签名验收
 
 先应用 `0264_workload_scale_admission` 并升级 API 副本。已受理操作保留原有意图，新申请的详情增加 `workload_scale_admission`，记录提交时的工作负载快照、盘点所得 Kubernetes 版本、凭据代次和归属版本。

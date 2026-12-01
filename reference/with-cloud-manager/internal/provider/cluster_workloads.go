@@ -29,6 +29,18 @@ var workloadUID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 func ValidWorkloadNamespace(name string) bool { return workloadLabel.MatchString(name) }
 func ValidWorkloadUID(uid string) bool        { return workloadUID.MatchString(uid) }
 
+func ValidWorkloadName(name string) bool {
+	if name == "" || len(name) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(name, ".") {
+		if !workloadNamePart.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
 func NormalizeClusterWorkloads(items []ClusterWorkload) error {
 	invalid := &Failure{Kind: InvalidResponse}
 	if items == nil || len(items) > MaxClusterWorkloads {
@@ -58,13 +70,8 @@ func compareWorkloads(a, b ClusterWorkload) int {
 }
 
 func (w ClusterWorkload) Valid() bool {
-	if !ValidWorkloadNamespace(w.Namespace) || !ValidWorkloadUID(w.UID) || w.Name == "" || len(w.Name) > 253 {
+	if !ValidWorkloadNamespace(w.Namespace) || !ValidWorkloadUID(w.UID) || !ValidWorkloadName(w.Name) {
 		return false
-	}
-	for label := range strings.SplitSeq(w.Name, ".") {
-		if !workloadNamePart.MatchString(label) {
-			return false
-		}
 	}
 	switch w.Kind {
 	case "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob":

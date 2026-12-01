@@ -50,8 +50,12 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 		t.Fatal(err)
 	}
 	kube := &scaleFixture{}
+	convergence := &convergenceFixture{scale: kube}
 	var nextScaleRead atomic.Pointer[func()]
 	collector := &workloadFixture{mutation: func(w http.ResponseWriter, r *http.Request) bool {
+		if convergence.serve(t, w, r) {
+			return true
+		}
 		handled := kube.serve(t, w, r)
 		if handled && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/scale") {
 			if hook := nextScaleRead.Swap(nil); hook != nil {
@@ -316,6 +320,7 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 		t.Fatalf("zero write was resent or not observed: %d writes, %d replicas", kube.writes.Load(), kube.replicas.Load())
 	}
 	assertWorkloadScaleRelease(t, db, httpAPI, app, cluster.vendor, actor, operationsPath+zero.ID)
+	assertWorkloadConvergence(t, db, convergence, manifest, actor, reviewer, zero.ID, 0, int(convergenceTerminating), 1, 0, 1)
 
 	input.Snapshot, input.Replicas = readReplicaSnapshot(0), new(4)
 	kube.expectedReplicas.Store(nil)
@@ -328,6 +333,8 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	if kube.writes.Load() != 4 || kube.replicas.Load() != 4 {
 		t.Fatalf("resume did not restore the original replica count: %d writes, %d replicas", kube.writes.Load(), kube.replicas.Load())
 	}
+	assertWorkloadConvergence(t, db, convergence, manifest, actor, reviewer, resume.ID, 4, int(convergenceUnready), 4, 3, 0)
+	assertSupersededWorkloadConvergence(t, db, manifest, actor, op.ID)
 }
 
 func assertWorkloadScalePreflightRejected(t *testing.T, db *sql.DB, kube *scaleFixture, id, want string) {

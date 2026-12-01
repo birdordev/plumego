@@ -44,12 +44,16 @@ func distinctReleaseCaseArtifacts(records []operationEvidenceRecord) bool {
 		if record.WorkloadAccessPreflight != nil {
 			files = append(files, artifactRole{"workload_access_preflight", *record.WorkloadAccessPreflight})
 		}
+		if record.WorkloadConvergence != nil {
+			files = append(files, artifactRole{"workload_convergence", *record.WorkloadConvergence})
+		}
 		if record.ReceiptLossWitnessSignature != nil {
 			files = append(files, artifactRole{"receipt_loss_witness_signature", *record.ReceiptLossWitnessSignature})
 		}
 		for _, file := range files {
 			use := artifactUse{file.role, file.SHA256}
-			unique := file.role == "raw_result" || file.role == "receipt_loss_witness_signature" || file.role == "workload_access_preflight"
+			unique := file.role == "raw_result" || file.role == "receipt_loss_witness_signature" ||
+				file.role == "workload_access_preflight" || file.role == "workload_convergence"
 			if prior, exists := paths[file.Path]; exists && (prior != use || unique) {
 				return false
 			}

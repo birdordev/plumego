@@ -199,6 +199,20 @@ Worker 在登记派发前读取目标命名空间的 `autoscaling/v1` HPA 列表
 
 成功表示观测到期望副本数已调整。Pod 就绪度继续由采集更新。HPA 列表与 `/scale` 是 Kubernetes 的独立请求。检查结束后登记的 HPA 或 GitOps 控制器仍可能改变副本数，其变更会作为新的观测进入库存。
 
+#### 核对 Pod 停运与恢复
+
+在终态 `succeeded` 后、对同一工作负载发起下一次变更前，用对应操作 ID 执行只读验收。缩至零和恢复各采集一份报告。
+
+```sh
+cloud-manager verify-workload-convergence tenant-id project-id operation-id > workload-convergence.json
+```
+
+命令读取主库和 `CLOUD_MANAGER_WORKER_PROFILES`，由项目管理员使用 `CLOUD_MANAGER_API_TOKEN` 执行。它使用绑定到当前账号、地域、集群和凭据代次的 Kubernetes 只读角色。该角色在目标命名空间需要 `get` 对应的 `deployments` 或 `statefulsets`、`list` `pods`，Deployment 还需要 `list` `replicasets`。继续使用既有的集群标识命名空间权限。分页在目标命名空间内执行，报告只包含授权范围、目标、计数和时间。 [Kubernetes API 分页](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)
+
+命令核对工作负载的 UID、资源版本及控制器观测代次，按控制者 UID 归属 Pod。Deployment 通过 ReplicaSet 追溯，StatefulSet 直接关联。仍在终止的 Pod 计入总数，且排除在就绪数之外。缩至零要求总数为零。恢复时要求目标数量的 Pod 均为 `Running` 且 `Ready`。遇到控制器尚未追上、分页过期、归属不明、目标变动或权限不足，命令返回非零。状态稳定后可重新采集。 [Deployment 状态](https://kubernetes.io/docs/reference/kubernetes-api/apps/deployment-v1/#DeploymentStatus) · [StatefulSet 状态](https://kubernetes.io/docs/reference/kubernetes-api/apps/stateful-set-v1/#StatefulSetStatus) · [ReplicaSet 所有权](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#how-a-replicaset-works)
+
+报告记录 Kubernetes API 可见的控制器和所属 Pod 状态。应用流量恢复、节点上的进程退出和应急回退结果通过现场探针与节点证据独立归档。 [签名发布门禁](../acceptance/release.md#将-pod-停运及恢复纳入签名验收)
+
 ### 扩缩容前核对 Worker 权限
 
 在持有候选 Worker 私有配置的受控环境执行。配置 `CLOUD_MANAGER_WORKER_PROFILES`、主库连接和具有目标项目管理员权限的 `CLOUD_MANAGER_API_TOKEN`。输入沿用扩缩容请求正文，并增加整数 `ownership_revision`，取当前项目资产版本。账号可以保持只读。切换读写模式会推进凭据代次。切换后更新集群读写配置，重新盘点和采集快照，再运行预检。

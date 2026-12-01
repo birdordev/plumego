@@ -1,0 +1,115 @@
+package commands
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
+)
+
+func TestAcceptanceOperationReleaseBindsWorkloadConvergence(t *testing.T) {
+	for _, tc := range []struct {
+		name, issue string
+		edit        func(*operations.WorkloadConvergenceReport)
+	}{
+		{name: "zero Pods"},
+		{name: "positive Ready Pods"},
+		{name: "terminating Pod", issue: "workload_convergence_observation_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.Observation.Terminating = new(1) }},
+		{name: "omitted zero count", issue: "workload_convergence_observation_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.Observation.Pods = nil }},
+		{name: "old controller generation", issue: "workload_convergence_observation_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.Observation.ObservedGeneration-- }},
+		{name: "before operation terminal", issue: "workload_convergence_window_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.StartedAt = r.StartedAt.Add(-time.Minute) }},
+		{name: "wrong operation", issue: "workload_convergence_target_mismatch", edit: func(r *operations.WorkloadConvergenceReport) { r.Operation = "op-other" }},
+		{name: "wrong build", issue: "workload_convergence_build_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.BuildRevision = strings.Repeat("c", 40) }},
+		{name: "wrong version", issue: "workload_convergence_version_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.ClusterVersion.Version = "v1.34.0" }},
+		{name: "changed ownership", issue: "workload_convergence_admission_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.Admission.OwnershipRevision++ }},
+		{name: "tampered evidence", issue: "workload_convergence_artifact_unverified"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, report, admission := workloadConvergenceReleaseFixture(t, tc.name != "positive Ready Pods")
+			if tc.edit != nil {
+				tc.edit(&report)
+			}
+			writeWorkloadConvergenceArtifact(t, &f, report)
+			if tc.name == "tampered evidence" {
+				writeReleaseFixture(t, f.root, f.records[0].WorkloadConvergence.Path, []byte(`{}`))
+			}
+			server := serveReleaseFixture(t, f, func(_ *http.Request, payload any) (int, any) {
+				if op, ok := payload.(operations.Operation); ok {
+					c := f.policy.Cases[0]
+					if op.Status == "failed" {
+						c = f.policy.Cases[1]
+					}
+					change := c.WorkloadScale.change()
+					op.ResourceKind, op.OutcomeReason = provider.KubernetesCluster, "workload_scale_observed"
+					op.WorkloadScaleIntent, op.WorkloadScaleAdmission = &change, &admission
+					payload = op
+				}
+				return http.StatusOK, payload
+			})
+			got, err := f.run(t, server, nil, nil)
+			passed := tc.issue == ""
+			if (err == nil) != passed || got.Passed != passed || len(got.Cases) != 2 || !got.Cases[1].Passed ||
+				got.Cases[0].WorkloadConvergence == nil || got.Cases[0].WorkloadConvergence.Passed != passed ||
+				got.Cases[0].WorkloadConvergence.Issue != tc.issue {
+				t.Fatalf("unexpected signed workload convergence release: %+v %v", got, err)
+			}
+		})
+	}
+}
+
+func TestOperationReleaseRequiresWorkloadConvergenceForSuccessOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*releaseGateFixture)
+	}{
+		{"unsigned observation", func(f *releaseGateFixture) { f.records[0].WorkloadConvergence = nil }},
+		{"unapproved observation", func(f *releaseGateFixture) { f.policy.RequireWorkloadConvergence = false }},
+		{"failed operation", func(f *releaseGateFixture) { f.records[1].WorkloadConvergence = f.records[0].WorkloadConvergence }},
+		{"reused evidence", func(f *releaseGateFixture) { f.records[0].RawResult = *f.records[0].WorkloadConvergence }},
+		{"unverified worker build", func(f *releaseGateFixture) { f.policy.RequireWorkerRevision = false }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, report, _ := workloadConvergenceReleaseFixture(t, true)
+			writeWorkloadConvergenceArtifact(t, &f, report)
+			tc.edit(&f)
+			got, err := f.run(t, serveReleaseFixture(t, f, nil), nil, nil)
+			if err == nil || got.Version != 0 {
+				t.Fatalf("invalid signed workload convergence evidence accepted: %+v %v", got, err)
+			}
+		})
+	}
+}
+
+func workloadConvergenceReleaseFixture(t *testing.T, zero bool) (releaseGateFixture, operations.WorkloadConvergenceReport, operations.WorkloadScaleAdmission) {
+	t.Helper()
+	f, preflight, admission := workloadAccessReleaseFixture(t)
+	f.policy.RequireWorkloadAccessPreflight, f.policy.RequireWorkloadConvergence = false, true
+	c := f.policy.Cases[0]
+	if zero {
+		c.WorkloadScale.CurrentReplicas, c.WorkloadScale.Replicas = new(3), new(0)
+		preflight.Change.Current, preflight.Change.Desired = c.WorkloadScale.CurrentReplicas, c.WorkloadScale.Replicas
+	}
+	started := f.policy.From.Add(2*time.Minute + time.Second)
+	report := operations.WorkloadConvergenceReport{Version: 1, Tenant: f.policy.Tenant, Project: f.policy.Project, Operation: f.records[0].Operation,
+		Provider: c.Provider, Account: c.Account, Region: c.Region, Cluster: c.WorkloadScale.ClusterID, Admission: admission,
+		Change: preflight.Change, ClusterVersion: *preflight.ClusterVersion, BuildRevision: f.policy.Revision,
+		StartedAt: started, CheckedAt: started.Add(2 * time.Second), Passed: true,
+		Observation: &provider.WorkloadConvergence{Generation: 5, ObservedGeneration: 5, Desired: c.WorkloadScale.Replicas,
+			Pods: c.WorkloadScale.Replicas, Ready: c.WorkloadScale.Replicas, Terminating: new(0)}}
+	return f, report, admission
+}
+
+func writeWorkloadConvergenceArtifact(t *testing.T, f *releaseGateFixture, report operations.WorkloadConvergenceReport) {
+	t.Helper()
+	data, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "workload-convergence.json"
+	writeReleaseFixture(t, f.root, name, data)
+	f.records[0].WorkloadConvergence = &releaseArtifact{Path: name, SHA256: releaseSHA256(data)}
+}
