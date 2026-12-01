@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
@@ -160,7 +161,8 @@ func checkSnapshotExportResponse(t *testing.T, server *httptest.Server, method, 
 	if err := errors.Join(readErr, response.Body.Close()); err != nil || response.StatusCode != status {
 		t.Fatalf("%s %s status=%d want=%d err=%v body=%s", method, path, response.StatusCode, status, err, data)
 	}
-	if status == http.StatusTooManyRequests && (response.Header.Get("Retry-After") != "2" || response.Header.Get("Content-Disposition") != "") {
+	if status == http.StatusTooManyRequests && (response.Header.Get("Retry-After") != "2" || response.Header.Get("Content-Disposition") != "" ||
+		response.Header.Get(models.AssetExportAdmission) != models.AssetExportBusy) {
 		t.Fatal("snapshot contention returned invalid retry headers")
 	}
 }

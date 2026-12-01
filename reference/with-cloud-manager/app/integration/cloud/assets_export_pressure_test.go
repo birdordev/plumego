@@ -170,13 +170,14 @@ func seedExportPressureTenant(t *testing.T, db *sql.DB) {
 		INSERT INTO cmp_principals(tenant_id,principal_id,kind,issuer,subject) VALUES ('exports','reader','service','capacity','reader');
 		INSERT INTO cmp_memberships(tenant_id,project_id,principal_id,role) VALUES ('exports','heavy','reader','viewer');
 		INSERT INTO cmp_cloud_accounts(tenant_id,account_id,project_id,provider,remote_identity,credential_ref,mode)
-			SELECT 'exports',account_id,'heavy',provider,'exports-'||account_id,credential_ref,'read_only'
+			SELECT 'exports','export-'||account_id,'heavy',provider,'exports-'||account_id,credential_ref,'read_only'
 			FROM cmp_cloud_accounts WHERE tenant_id='bench';
 		INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,running,lease_until,completed_at)
-			SELECT 'exports',account_id,region,kind,1,false,now(),now() FROM cmp_inventory_scopes WHERE tenant_id='bench';
+			SELECT 'exports','export-'||account_id,region,kind,1,false,now(),now() FROM cmp_inventory_scopes WHERE tenant_id='bench';
 		INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
 			SELECT dst.scope_id,o.external_id,'export tenant '||o.name,o.status,1
-			FROM cmp_inventory_scopes AS dst JOIN cmp_inventory_scopes AS src USING(account_id,region,kind)
+			FROM cmp_inventory_scopes AS dst JOIN cmp_inventory_scopes AS src
+				ON dst.account_id='export-'||src.account_id AND dst.region=src.region AND dst.kind=src.kind
 			JOIN cmp_inventory_objects AS o ON o.scope_id=src.scope_id WHERE dst.tenant_id='exports' AND src.tenant_id='bench';
 		ANALYZE cmp_tenants;
 		ANALYZE cmp_cloud_accounts;

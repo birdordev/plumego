@@ -166,7 +166,7 @@ func LargeAssetExportOpenAPI(security []openapi.SecurityRequirement, params []op
 			"401": {Description: "Missing or expired credential"},
 			"403": {Description: "Project access is unavailable or changed during export"},
 			"422": {Description: "The export would exceed the row or byte limit"},
-			"429": {Description: "The tenant is exporting a snapshot or this replica has no free CSV download slot. Retry using Retry-After."},
+			"429": {Description: "The tenant is exporting a snapshot or this replica has no free CSV download slot. Includes Retry-After and X-Cloud-Manager-Export-Admission: busy."},
 			"503": {Description: "The export could not be prepared"},
 		}}
 }

@@ -105,6 +105,7 @@ type capacityReleaseFixture struct {
 	RequireDispatchControllerRevision  bool
 	RequireInventoryContinuity         bool
 	RequireWorkloadAPIRevision         bool
+	RequireExportPressure              bool
 	RequireOperationTargetBinding      bool
 	RequireOperationResourceBinding    bool
 }
@@ -187,6 +188,9 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 		if capacity.RequireWorkloadAPIRevision {
 			checks["require_workload_api_revision"] = true
 			approved["require_api_revision"] = true
+		}
+		if capacity.RequireExportPressure {
+			checks["require_export_pressure"] = true
 		}
 		if capacity.RequireOperationTargetBinding {
 			checks["require_operation_target_binding"] = true

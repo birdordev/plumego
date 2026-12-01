@@ -16,6 +16,14 @@ import (
 
 func sourceSnapshot(m Manifest) bool { return m.Mirror == nil }
 
+// VerifySourceSnapshot 验证项目快照的边界和摘要，并将资产逐条交给调用方核对。
+func VerifySourceSnapshot(input io.Reader, project Project, visit func(inventory.CMDBAsset) error) (Summary, error) {
+	_, summary, err := readSnapshotEnvelope(input, project, sourceSnapshot, func(asset inventory.CMDBAsset, _ int) error {
+		return visit(asset)
+	})
+	return summary, err
+}
+
 func readSnapshotEnvelope(input io.Reader, project Project, validManifest func(Manifest) bool,
 	visit func(inventory.CMDBAsset, int) error,
 ) (Manifest, Summary, error) {

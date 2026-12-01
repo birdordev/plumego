@@ -69,8 +69,12 @@ func Run(parent context.Context, args []string) (retErr error) {
 		return commands.RunBillingClient(parent, args[1:], os.Getenv("CLOUD_MANAGER_API_URL"), os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Stdin, os.Stdout, nil)
 	}
 	if args[0] == "governance" {
-		if args[1] == "verify-project-isolation" {
+		switch args[1] {
+		case "verify-project-isolation":
 			return commands.RunProjectIsolation(parent, args[2:], os.Getenv("CLOUD_MANAGER_API_URL"), os.Getenv("CLOUD_MANAGER_API_TOKEN"),
+				os.Getenv("CLOUD_MANAGER_PEER_API_TOKEN"), os.Stdin, os.Stdout, nil)
+		case "asset-capacity":
+			return commands.RunAssetCapacityClient(parent, args[2:], os.Getenv("CLOUD_MANAGER_API_URL"), os.Getenv("CLOUD_MANAGER_API_TOKEN"),
 				os.Getenv("CLOUD_MANAGER_PEER_API_TOKEN"), os.Stdin, os.Stdout, nil)
 		}
 		return commands.RunGovernanceClient(parent, args[1:], os.Getenv("CLOUD_MANAGER_API_URL"), os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Stdin, os.Stdout, nil)

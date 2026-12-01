@@ -6,9 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 )
@@ -42,7 +41,7 @@ func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind) error {
 	caches := kind == provider.CacheInstance
 	clusters := kind == provider.KubernetesCluster
 	buckets := kind == provider.ObjectBucket
-	columns := []string{"account", "region", "kind", "id", "name", "status", "inventory_state", "observed_at", "last_full_sync"}
+	columns := models.AssetCSVColumns()
 	if addresses {
 		columns = append(columns, "public_addresses")
 	}
@@ -85,27 +84,27 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, assets []inventory.A
 			last = asset.LastFullSync.UTC().Format(time.RFC3339Nano)
 		}
 		record := []string{
-			SafeCSVCell(asset.Account), SafeCSVCell(asset.Region), string(asset.Kind), SafeCSVCell(asset.ID),
-			SafeCSVCell(asset.Name), SafeCSVCell(asset.Status), asset.State,
+			models.SafeCSVCell(asset.Account), models.SafeCSVCell(asset.Region), string(asset.Kind), models.SafeCSVCell(asset.ID),
+			models.SafeCSVCell(asset.Name), models.SafeCSVCell(asset.Status), asset.State,
 			asset.ObservedAt.UTC().Format(time.RFC3339Nano), last,
 		}
 		if addresses {
-			record = append(record, SafeCSVCell(strings.Join(asset.PublicAddresses, " ")))
+			record = append(record, models.SafeCSVCell(strings.Join(asset.PublicAddresses, " ")))
 		}
 		if snapshots {
 			class, size := "", ""
 			if asset.Snapshot != nil {
-				class = SafeCSVCell(asset.Snapshot.Class)
+				class = models.SafeCSVCell(asset.Snapshot.Class)
 				if asset.Snapshot.SizeGiB != 0 {
 					size = strconv.FormatInt(asset.Snapshot.SizeGiB, 10)
 				}
 			}
-			record = append(record, SafeCSVCell(asset.ParentID), class, size)
+			record = append(record, models.SafeCSVCell(asset.ParentID), class, size)
 		}
 		if volumes {
 			size, class, usage, bootable := "", "", "", ""
 			if volume := asset.Volume; volume != nil {
-				class, usage = SafeCSVCell(volume.StorageClass), volume.Usage
+				class, usage = models.SafeCSVCell(volume.StorageClass), volume.Usage
 				if volume.SizeGiB != nil {
 					size = strconv.Itoa(*volume.SizeGiB)
 				}
@@ -121,14 +120,14 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, assets []inventory.A
 				product, addressType, dns = lb.Product, lb.AddressType, lb.DNSName
 				private = strings.Join(lb.PrivateAddresses, " ")
 			}
-			record = append(record, SafeCSVCell(product), SafeCSVCell(addressType), SafeCSVCell(dns), SafeCSVCell(private))
+			record = append(record, models.SafeCSVCell(product), models.SafeCSVCell(addressType), models.SafeCSVCell(dns), models.SafeCSVCell(private))
 		}
 		if databases {
 			product, engine, version := "", "", ""
 			if db := asset.Database; db != nil {
 				product, engine, version = db.Product, db.Engine, db.Version
 			}
-			record = append(record, SafeCSVCell(product), SafeCSVCell(engine), SafeCSVCell(version))
+			record = append(record, models.SafeCSVCell(product), models.SafeCSVCell(engine), models.SafeCSVCell(version))
 		}
 		if caches {
 			product, engine, version, capacity := "", "", "", ""
@@ -138,7 +137,7 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, assets []inventory.A
 					capacity = strconv.FormatFloat(cache.CapacityMiB, 'f', -1, 64)
 				}
 			}
-			record = append(record, SafeCSVCell(product), SafeCSVCell(engine), SafeCSVCell(version), capacity)
+			record = append(record, models.SafeCSVCell(product), models.SafeCSVCell(engine), models.SafeCSVCell(version), capacity)
 		}
 		if clusters {
 			product, clusterType, version, nodeCount := "", "", "", ""
@@ -148,32 +147,18 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, assets []inventory.A
 					nodeCount = strconv.Itoa(*cluster.NodeCount)
 				}
 			}
-			record = append(record, SafeCSVCell(product), SafeCSVCell(clusterType), SafeCSVCell(version), nodeCount)
+			record = append(record, models.SafeCSVCell(product), models.SafeCSVCell(clusterType), models.SafeCSVCell(version), nodeCount)
 		}
 		if buckets {
 			product, location, class, created := "", "", "", ""
 			if bucket := asset.Bucket; bucket != nil {
 				product, location, class, created = bucket.Product, bucket.Location, bucket.StorageClass, bucket.CreatedAt.UTC().Format(time.RFC3339Nano)
 			}
-			record = append(record, SafeCSVCell(product), SafeCSVCell(location), SafeCSVCell(class), created)
+			record = append(record, models.SafeCSVCell(product), models.SafeCSVCell(location), models.SafeCSVCell(class), created)
 		}
 		if err := out.Write(record); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func SafeCSVCell(value string) string {
-	trimmed := strings.TrimLeftFunc(value, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
-	})
-	if strings.HasPrefix(value, "\t") || strings.HasPrefix(value, "\r") || strings.HasPrefix(value, "\n") {
-		return "'" + value
-	}
-	first, _ := utf8.DecodeRuneInString(trimmed)
-	if strings.ContainsRune("=+-@＝＋－＠", first) {
-		return "'" + value
-	}
-	return value
 }

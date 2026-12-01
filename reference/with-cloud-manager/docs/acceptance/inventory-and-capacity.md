@@ -184,6 +184,43 @@ cloud-manager governance asset-capacity lab compute < workload.json > asset-capa
 
 归档负载清单、命令结果、候选版本、部署环境及同一窗口的盘点压力。分别记录空闲和实际盘点写入时的结果，并用现场资产范围与清单中的正负用例核对租户隔离。
 
+### 同窗双租户全量导出
+
+在负载清单顶层加入 `export_pressure`，并将 `api_revision` 填为候选构建的完整 Git 提交摘要。沿用 `governance asset-capacity` 命令。用环境变量 `CLOUD_MANAGER_PEER_API_TOKEN` 提供另一个租户的独立项目只读令牌。两租户共享已批准的 API 地址。导出范围按两个项目各自可见的资产填写，示例中的账号、项目、条数及资产标记需替换为部署环境的实际验收数据。
+
+```json
+{
+  "export_pressure": {
+    "peer_tenant": "load-lab",
+    "peer_project": "exports",
+    "primary": {
+      "expected_csv_rows": 98000, "expected_cmdb_rows": 98000,
+      "allowed_accounts": ["sandbox-1"], "allowed_projects": ["compute"],
+      "required_asset": {"account":"sandbox-1","region":"ap-guangzhou","kind":"instance","id":"ins-sentinel","name":"capacity-sentinel"}
+    },
+    "peer": {
+      "expected_csv_rows": 100000, "expected_cmdb_rows": 100000,
+      "allowed_accounts": ["export-sandbox"], "allowed_projects": ["exports"],
+      "required_asset": {"account":"export-sandbox","region":"cn-hangzhou","kind":"instance","id":"i-sentinel","name":"export-sentinel"}
+    },
+    "cases": [
+      {"name":"primary-csv","actor":"primary","format":"csv","offset_ms":1000},
+      {"name":"peer-csv-a","actor":"peer","format":"csv","offset_ms":1000},
+      {"name":"peer-csv-b","actor":"peer","format":"csv","offset_ms":1000},
+      {"name":"primary-cmdb","actor":"primary","format":"cmdb","offset_ms":6500},
+      {"name":"peer-cmdb-a","actor":"peer","format":"cmdb","offset_ms":6500},
+      {"name":"peer-cmdb-b","actor":"peer","format":"cmdb","offset_ms":6500}
+    ]
+  }
+}
+```
+
+两租户的账号集合必须互斥，以便逐条校验 CSV 的归属范围。CMDB 额外校验快照租户、项目和资产归属项目。资产标记在两种格式中都须恰好出现一次，并使用 CSV 转义后保持原值的字段。预检用 HEAD 分别核对两种下载的本租户 200、互换令牌的 403 及候选构建。八项预检全部通过后，才在查询窗口内按毫秒偏移发出 5–32 次已批准的 GET。
+
+主租户的每次导出都须成功，并与另一个租户同格式的成功下载重叠。另一个租户须完成两种导出，并在至少一次同格式成功请求期间收到导出专用 429、`X-Cloud-Manager-Export-Admission: busy` 和有效的 `Retry-After`。所有请求都须在窗口内完成。压测客户端流式核对完整 CSV 的长度、条数和 SHA-256，以及 CMDB 的结束帧、条数和 SHA-256；报告只记录结果、用例、时段及构建版本。根据现场单次耗时调整偏移，给两种格式分别保留完成窗口。
+
+签名发布策略可设置 `capacity.require_export_pressure: true`，同时启用 `capacity.require_workload_api_revision`。门禁按已绑定摘要的资产负载清单复核两组范围、计划与报告的对应关系、探测状态、候选构建、条数、经过校验的摘要和时间重叠。要证明请求实际经过不同 API 副本，另行留存同窗的部署和代理分发记录。
+
 在负载清单顶层加入 `inventory` 可联合验收查询容量与多云盘点。`scopes` 必须列出参与验收的每个厂商在该项目内全部启用的普通盘点范围。以下为三家云各含一个范围的示例。`sample_interval_seconds` 默认 5 秒，支持 1 至 60 秒，每份清单最多包含 8 个厂商。
 
 ```json
@@ -309,5 +346,12 @@ CLOUD_MANAGER_TEST_ASSET_TARGET_RATE=1 go test ./app/integration/cloud \
 先运行 30 秒查询基线，再保持 200 次/秒查询负载运行 30 秒混合窗口。四个客户端跨两个 API 实例反复申请全量 CSV 和 CMDB 快照，以产生可观察的租户竞争。查询租户在同一个混合窗口内分别下载 CSV 和 CMDB 快照。验收要求每轮 6,000 次查询全部成功，六类查询各自的 p95 不超过 250 毫秒。同时核对 429 的重试头、两种完整导出、项目可见范围、条数和 SHA-256，以及查询租户的两次导出均与另一租户的成功请求重叠。时间窗结束时仍在运行的导出单独计数。
 
 在 macOS arm64、PostgreSQL 18.4 和 `-cpu=4` 的一次运行中，两轮查询分别完成 6,000 次，失败和丢弃均为零。基线六类查询 p95 为 5–9 毫秒，混合窗口为 4–7 毫秒。集中导出的租户完成 2 个 CSV 和 4 个 CMDB 快照，收到 352 次 429。窗口结束时取消 2 个在途请求。查询租户的两份 98,000 条导出分别用时约 0.76 秒和 8.55 秒。结果为本地样本，目标环境仍需使用实际代理、授权分布和远端盘点负载验收。
+
+可用相同 PostgreSQL 夹具跑目标命令入口，同时经过本机 TLS 及两个 API 实例。
+
+```sh
+CLOUD_MANAGER_TEST_ASSET_TARGET_RATE=1 go test -race ./app/integration/cloud \
+  -run '^TestAssetCapacityClientWithExportPressure$' -cpu=4 -count=1 -v
+```
 
 可单独运行 `go test ./internal/inventory -run '^TestAcceptanceInstanceSearchIndex$' -count=1 -v` 验证独立 schema 中的索引构建和并发重建，以及字符边界、短关键词、大小写、地址、分页和权限过滤。

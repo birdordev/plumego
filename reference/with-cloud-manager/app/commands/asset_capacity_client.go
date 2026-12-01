@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/models"
 )
 
 type AssetCapacityEvidence struct {
@@ -29,6 +30,7 @@ type AssetCapacityEvidence struct {
 	Cases               []assetCapacityOutcome           `json:"cases"`
 	Inventory           *assetCapacityInventoryEvidence  `json:"inventory,omitempty"`
 	Operations          *assetCapacityOperationsEvidence `json:"operations,omitempty"`
+	ExportPressure      *assetCapacityExportEvidence     `json:"export_pressure,omitempty"`
 	APIRevisionEvidence *assetCapacityRevisionEvidence   `json:"api_revision_evidence,omitempty"`
 	ThresholdMet        bool                             `json:"threshold_met"`
 }
@@ -50,7 +52,21 @@ type assetCapacityOutcome struct {
 	FirstFailure   string  `json:"first_failure,omitempty"`
 }
 
-func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tenant, project, token string,
+func RunAssetCapacityClient(ctx context.Context, args []string, address, token, peerToken string,
+	input io.Reader, output io.Writer, transport http.RoundTripper,
+) error {
+	if len(args) != 2 || !models.ValidRequestSegment(args[0]) || !models.ValidRequestSegment(args[1]) {
+		return errors.New(governanceUsage)
+	}
+	base, err := projecthttp.BaseURL(address)
+	if err != nil {
+		return err
+	}
+	project := base.JoinPath("v1", "tenants", url.PathEscape(args[0]), "projects", url.PathEscape(args[1]))
+	return runAssetCapacityClient(ctx, base, project, args[0], args[1], token, peerToken, input, output, transport)
+}
+
+func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tenant, project, token, peerToken string,
 	input io.Reader, output io.Writer, transport http.RoundTripper,
 ) error {
 	if !projecthttp.ValidToken(token) {
@@ -92,6 +108,13 @@ func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tena
 		report.Inventory = &monitor.evidence
 	}
 	client := projecthttp.NewClient(transport)
+	exports, err := prepareCapacityExports(manifest, base, projectURL, token, peerToken, client)
+	if err != nil {
+		return err
+	}
+	if exports != nil {
+		report.ExportPressure = &exports.evidence
+	}
 	target := projectURL.JoinPath("assets")
 	requests := make([]*http.Request, len(manifest.Cases))
 	preflightPassed := true
@@ -121,6 +144,12 @@ func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tena
 			return err
 		}
 	}
+	if preflightPassed && exports != nil {
+		preflightPassed = exports.preflight(ctx)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 	if preflightPassed && operationEvidence != nil && !time.Now().Before(operationEvidence.From) {
 		operationEvidence.Issue = "start_missed"
 		preflightPassed = false
@@ -138,7 +167,7 @@ func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tena
 		startedAt := start.UTC()
 		report.StartedAt = &startedAt
 		var results []assetArrivalResult
-		err := monitor.measure(ctx, until, func() error {
+		load := func(ctx context.Context) error {
 			var err error
 			results, err = DriveAssetArrivals(ctx, start, arrivals, func(ctx context.Context, i int, at time.Time) error {
 				if operationEvidence != nil && !time.Now().Before(operationEvidence.Until) {
@@ -153,11 +182,15 @@ func runAssetCapacityClient(ctx context.Context, base, projectURL *url.URL, tena
 				return err
 			}
 			return waitForCapacityTime(ctx, operationEvidence.Until)
+		}
+		err := monitor.measure(ctx, until, func() error {
+			return exports.measure(ctx, start, start.Add(time.Duration(manifest.DurationSeconds)*time.Second), load)
 		})
 		if err != nil {
 			return err
 		}
-		report.ThresholdMet = summarizeAssetCapacity(results, report.Cases, maxP95) && (monitor == nil || monitor.evidence.ThresholdMet)
+		report.ThresholdMet = summarizeAssetCapacity(results, report.Cases, maxP95) && (monitor == nil || monitor.evidence.ThresholdMet) &&
+			(exports == nil || exports.evidence.ThresholdMet)
 		if operationEvidence != nil {
 			if err := operationEvidence.collect(ctx, manifest, projectURL, token, transport); err != nil {
 				return err

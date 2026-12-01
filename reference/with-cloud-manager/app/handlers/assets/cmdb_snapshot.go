@@ -12,12 +12,13 @@ import (
 	"github.com/birdordev/plumego/x/openapi"
 
 	"with-cloud-manager/app/handlers/transport"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/cmdb"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 )
 
-const CMDBSnapshotRoute = transport.GovernanceRoute + "/cmdb-snapshot"
+const CMDBSnapshotRoute = transport.GovernanceRoute + "/" + models.CMDBSnapshotPath
 
 func CMDBSnapshotHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
 	slots := snapshotExportSlots{tenants: make(map[string]struct{})}
@@ -90,7 +91,7 @@ func CMDBSnapshotOpenAPI() openapi.Op {
 			"400": {Description: "unsupported query parameters present"},
 			"401": {Description: "service credentials missing, invalid, expired, or revoked"},
 			"403": {Description: "no project read permission"},
-			"429": {Description: "The tenant is exporting a snapshot or this replica has no free CMDB download slot. Retry using Retry-After."},
+			"429": {Description: "The tenant is exporting a snapshot or this replica has no free CMDB download slot. Includes Retry-After and X-Cloud-Manager-Export-Admission: busy."},
 			"503": {Description: "unable to start reading the snapshot"},
 		}}
 }

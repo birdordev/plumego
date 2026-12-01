@@ -27,6 +27,7 @@ type AssetCapacityManifest struct {
 	Cases           []AssetCapacityQueryCase         `json:"cases"`
 	Inventory       *AssetCapacityInventoryManifest  `json:"inventory,omitempty"`
 	Operations      *AssetCapacityOperationsManifest `json:"operations,omitempty"`
+	ExportPressure  *assetCapacityExportManifest     `json:"export_pressure,omitempty"`
 }
 
 type AssetCapacityQueryCase struct {
@@ -70,6 +71,9 @@ func ReadAssetCapacityManifest(input io.Reader, tenant, project string) (AssetCa
 	}
 	if m.Operations != nil && !m.Operations.valid(m.DurationSeconds) {
 		return AssetCapacityManifest{}, "", errors.New("invalid asset capacity operation workload")
+	}
+	if m.ExportPressure != nil && (m.APIRevision == "" || !m.ExportPressure.valid(m.Tenant, m.DurationSeconds)) {
+		return AssetCapacityManifest{}, "", errors.New("invalid asset capacity export workload")
 	}
 	if m.Inventory != nil && m.Inventory.RepeatSince != nil {
 		since := *m.Inventory.RepeatSince

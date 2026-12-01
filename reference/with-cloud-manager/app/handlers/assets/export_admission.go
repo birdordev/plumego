@@ -8,6 +8,7 @@ import (
 	plumelog "github.com/birdordev/plumego/log"
 
 	"with-cloud-manager/app/handlers/transport"
+	"with-cloud-manager/app/models"
 )
 
 const snapshotExportReplicaLimit = 2
@@ -34,6 +35,7 @@ func (s *snapshotExportSlots) release(tenant string) {
 }
 
 func writeSnapshotExportBusy(w http.ResponseWriter, r *http.Request, logger plumelog.StructuredLogger) {
+	w.Header().Set(models.AssetExportAdmission, models.AssetExportBusy)
 	w.Header().Set("Retry-After", "2")
 	transport.WriteAccountError(w, r, contract.NewErrorBuilder().Type(contract.TypeRateLimited).
 		Message("inventory snapshot export capacity is busy").Build(), logger)

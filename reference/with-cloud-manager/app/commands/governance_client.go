@@ -53,6 +53,9 @@ func RunGovernanceClient(ctx context.Context, args []string, address, token stri
 	if len(args) > 0 && args[0] == "inventory-dispatch-stats" {
 		return RunDispatchStats(ctx, args[1:], input, output)
 	}
+	if len(args) > 0 && args[0] == "asset-capacity" {
+		return RunAssetCapacityClient(ctx, args[1:], address, token, "", input, output, transport)
+	}
 	usage := errors.New(governanceUsage)
 	if len(args) < 3 || !models.ValidRequestSegment(args[1]) || !models.ValidRequestSegment(args[2]) {
 		return usage
@@ -182,11 +185,6 @@ func RunGovernanceClient(ctx context.Context, args []string, address, token stri
 		return runClusterNodePoolVerification(ctx, base, project, args[1], args[2], token, input, output, transport)
 	case "verify-cluster-watch-isolation":
 		return runClusterWatchIsolation(ctx, base, project, args[1], args[2], token, args[3:], input, output, transport)
-	case "asset-capacity":
-		if len(args) != 3 {
-			return usage
-		}
-		return runAssetCapacityClient(ctx, base, project, args[1], args[2], token, input, output, transport)
 	default:
 		return usage
 	}

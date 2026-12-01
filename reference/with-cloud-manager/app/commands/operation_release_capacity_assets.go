@@ -12,6 +12,7 @@ import (
 func validReleaseAssetWorkload(assets AssetCapacityManifest, window releaseCapacityPolicy) bool {
 	return assets.Inventory != nil && assets.Operations != nil && assets.Operations.StartAt.Equal(window.From) &&
 		(!window.RequireInventoryContinuity || (assets.Inventory.RepeatSince != nil && !assets.Inventory.RepeatSince.IsZero())) &&
+		(!window.RequireExportPressure || assets.ExportPressure != nil) &&
 		window.Until.Equal(window.From.Add(time.Duration(assets.DurationSeconds)*time.Second))
 }
 
@@ -57,7 +58,9 @@ func releaseAssetReport(data []byte, base *url.URL, policy operationReleasePolic
 			return AssetCapacityEvidence{}, false
 		}
 	}
-	if !validReleaseAssetAPIRevision(report, assets.APIRevision, plan.Requests) {
+	if (report.ExportPressure != nil && !report.ExportPressure.ThresholdMet) ||
+		!validCapacityExportEvidence(assets.ExportPressure, report.ExportPressure, window.From, window.Until, assets.APIRevision) ||
+		!validReleaseAssetAPIRevision(report, assets.APIRevision, plan.Requests) {
 		return AssetCapacityEvidence{}, false
 	}
 	return report, true
@@ -68,7 +71,7 @@ func validReleaseAssetAPIRevision(report AssetCapacityEvidence, revision string,
 	if revision == "" {
 		return evidence == nil
 	}
-	minimum := len(report.Cases) + requests + len(report.Operations.Cases)
+	minimum := len(report.Cases) + requests + len(report.Operations.Cases) + report.ExportPressure.verifiedResponses()
 	for _, round := range report.Inventory.Rounds {
 		minimum += len(round.Providers)
 	}

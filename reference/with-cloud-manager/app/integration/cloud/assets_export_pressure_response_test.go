@@ -52,7 +52,7 @@ func (r snapshotPressureRequest) run(ctx context.Context, server *httptest.Serve
 	}
 	defer func() { retErr = errors.Join(retErr, response.Body.Close()) }()
 	if response.StatusCode == http.StatusTooManyRequests {
-		if response.Header.Get("Retry-After") != "2" {
+		if response.Header.Get("Retry-After") != "2" || response.Header.Get(models.AssetExportAdmission) != models.AssetExportBusy {
 			return result, errors.New("throttled download omitted its retry delay")
 		}
 		result.throttled = true
@@ -88,12 +88,16 @@ func (r snapshotPressureRequest) verifyCSV(response *http.Response) (int, error)
 	if err != nil || len(header) != 9 || header[0] != "account" || header[4] != "name" {
 		return 0, errors.New("CSV header does not match the asset export")
 	}
+	prefix := "account-"
+	if r.heavy {
+		prefix = "export-account-"
+	}
 	for row := range r.rows {
 		fields, err := input.Read()
 		if err != nil {
 			return row, err
 		}
-		if fields[2] != "instance" || !strings.HasPrefix(fields[0], "account-") || (!r.heavy && fields[0] == "account-49") ||
+		if fields[2] != "instance" || !strings.HasPrefix(fields[0], prefix) || (!r.heavy && fields[0] == "account-49") ||
 			(strings.HasPrefix(fields[4], "export tenant ") != r.heavy) {
 			return row, errors.New("CSV returned an asset outside the approved fixture scope")
 		}

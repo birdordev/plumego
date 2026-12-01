@@ -13,8 +13,8 @@ import (
 	plumelog "github.com/birdordev/plumego/log"
 	"github.com/birdordev/plumego/router"
 
-	"with-cloud-manager/app/handlers/assets"
 	"with-cloud-manager/app/handlers/transport"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/audit"
 	"with-cloud-manager/internal/identity"
 )
@@ -135,9 +135,9 @@ func writeAuditCSV(w http.ResponseWriter, rows []audit.Event) error {
 		if row.Revision > 0 {
 			revision = strconv.FormatInt(row.Revision, 10)
 		}
-		if err := out.Write([]string{row.ID, row.OccurredAt.UTC().Format(time.RFC3339Nano), row.Category, assets.SafeCSVCell(row.Action),
-			assets.SafeCSVCell(row.SubjectID), assets.SafeCSVCell(row.ResourceKind), assets.SafeCSVCell(row.Account), assets.SafeCSVCell(row.Region),
-			assets.SafeCSVCell(row.Actor), assets.SafeCSVCell(row.RelatedProject), assets.SafeCSVCell(row.Outcome), revision}); err != nil {
+		if err := out.Write([]string{row.ID, row.OccurredAt.UTC().Format(time.RFC3339Nano), row.Category, models.SafeCSVCell(row.Action),
+			models.SafeCSVCell(row.SubjectID), models.SafeCSVCell(row.ResourceKind), models.SafeCSVCell(row.Account), models.SafeCSVCell(row.Region),
+			models.SafeCSVCell(row.Actor), models.SafeCSVCell(row.RelatedProject), models.SafeCSVCell(row.Outcome), revision}); err != nil {
 			return err
 		}
 	}

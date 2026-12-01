@@ -22,6 +22,7 @@ type releaseCapacityPolicy struct {
 	InventoryDispatch               *releaseDispatchPolicy `json:"inventory_dispatch,omitempty"`
 	RequireInventoryContinuity      bool                   `json:"require_inventory_continuity,omitempty"`
 	RequireWorkloadAPIRevision      bool                   `json:"require_workload_api_revision,omitempty"`
+	RequireExportPressure           bool                   `json:"require_export_pressure,omitempty"`
 	RequireOperationTargetBinding   bool                   `json:"require_operation_target_binding,omitempty"`
 	RequireOperationResourceBinding bool                   `json:"require_operation_resource_binding,omitempty"`
 }
@@ -30,6 +31,7 @@ func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
 	window := operations.LatencyFilter{From: p.From, Until: p.Until}
 	return window.Valid() && p.Until.Sub(p.From) <= 600*time.Second && !p.From.Before(from) && !p.Until.After(until) &&
 		validReleaseHex(p.AssetWorkloadSHA256, 32) && validReleaseHex(p.AdmissionWorkloadSHA256, 32) &&
+		(!p.RequireExportPressure || p.RequireWorkloadAPIRevision) &&
 		(p.InventoryDispatch == nil || (p.InventoryDispatch.valid() && (!p.InventoryDispatch.RequireScopeBinding || p.RequireInventoryContinuity)))
 }
 
@@ -66,6 +68,7 @@ type releaseCapacityResult struct {
 	InventoryDispatch   *releaseDispatchResult           `json:"inventory_dispatch,omitempty"`
 	InventoryContinuity []releaseInventoryContinuityCase `json:"inventory_continuity,omitempty"`
 	WorkloadAPIRevision string                           `json:"workload_api_revision,omitempty"`
+	ExportPressure      *assetCapacityExportEvidence     `json:"export_pressure,omitempty"`
 	Issues              []string                         `json:"issues"`
 	Passed              bool                             `json:"passed"`
 }
@@ -144,6 +147,7 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 	if window.RequireWorkloadAPIRevision {
 		result.WorkloadAPIRevision = policy.Revision
 	}
+	result.ExportPressure = assetReport.ExportPressure
 	result.Passed = true
 	if window.RequireInventoryContinuity {
 		result.InventoryContinuity = verifyReleaseInventoryContinuity(ctx, monitor, assetReport.Inventory)

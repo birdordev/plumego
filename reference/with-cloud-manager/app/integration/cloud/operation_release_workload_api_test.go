@@ -23,6 +23,11 @@ func checkSignedWorkloadAPIRevision(t *testing.T, server *httptest.Server, vendo
 		verifyCapacityRelease(t, server, args, signed, issue)
 	}
 	verify(t, capacity, "")
+	t.Run("signed export pressure requires a planned workload", func(t *testing.T) {
+		required := capacity
+		required.RequireExportPressure = true
+		verify(t, required, "asset_workload_mismatch")
+	})
 	for _, test := range []struct {
 		name, issue string
 		alter       func(*testing.T, capacityReleaseFixture) capacityReleaseFixture
