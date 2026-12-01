@@ -204,7 +204,7 @@ func readAdmissionReceipt(data []byte, request operationAdmissionRequest, from, 
 	ids := make([]string, len(received))
 	for i, op := range received {
 		if !models.ValidRequestSegment(op.ID) || op.CreatedAt.Before(from) || !op.CreatedAt.Before(until) ||
-			!request.Expected[i].matches(op.Account, op.Region, op.Action, op.AssetID) {
+			!request.Expected[i].matches(op.operationAdmissionScope) {
 			return "", nil, false
 		}
 		ids[i] = op.ID

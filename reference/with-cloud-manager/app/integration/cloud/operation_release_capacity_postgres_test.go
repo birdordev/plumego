@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +28,7 @@ import (
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
+	"with-cloud-manager/internal/provider/publiccloud"
 )
 
 func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
@@ -39,6 +41,11 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			}
 			fixture := target.fixture()
 			seedPowerDrillData(t, db, fixture, target.parked)
+			pitrExec(t, db, `WITH scope AS (
+				INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
+				VALUES ('tenant',$1,$2,'volume',1,now()) RETURNING scope_id
+			) INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
+			SELECT scope_id,$3,'fixture-volume','available',1 FROM scope`, fixture.provider, fixture.region, fixture.volumeID())
 			store := inventory.NewStore(db)
 			// First settle the in-flight scan in the seed data, then use two fresh scans to
 			// verify the approval window.
@@ -48,7 +55,7 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			pitrExec(t, db, `INSERT INTO cmp_inventory_schedules(tenant_id,account_id,region,kind,interval_seconds,next_at)
-				SELECT tenant_id,account_id,region,kind,300,clock_timestamp()+interval '5 minutes' FROM cmp_inventory_scopes;`)
+				SELECT tenant_id,account_id,region,kind,300,clock_timestamp()+interval '5 minutes' FROM cmp_inventory_scopes WHERE kind='instance';`)
 			scanCapacityReleaseInventory(t, store, fixture, target.parked, 2)
 			remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
 			defer remote.Close()
@@ -56,17 +63,26 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			stop := startPITRWorker(t, db, pitrWorkerProfile(t, fixture), "dispatch", cloudFixtureTransport{endpoint, remote.Client().Transport})
+			stop := startPITRWorker(t, db, capacityVolumeWorkerProfile(t, fixture), "dispatch", cloudFixtureTransport{endpoint, remote.Client().Transport})
 			defer stop()
 			api := pitrAPI(t, db)
-			var substitute, omitWorkerEvidence, omitTargetEvidence atomic.Bool
+			var substitute, omitWorkerEvidence, omitTargetEvidence, omitResourceEvidence atomic.Bool
+			dispatchReady := make(chan struct{})
 			revision := strings.Repeat("a", 40)
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					select {
+					case <-dispatchReady:
+					case <-r.Context().Done():
+						return
+					}
+				}
 				w.Header().Set(models.BuildRevisionHeader, revision)
 				replaceHash := substitute.Load() && r.URL.Query().Get("operation_ids_sha256") == "true"
 				dropAssessment := omitWorkerEvidence.Load() && r.URL.Query().Get("worker_revision") == revision
 				dropTargets := omitTargetEvidence.Load() && r.URL.Query().Get("operation_targets_sha256") == "true"
-				if !replaceHash && !dropAssessment && !dropTargets {
+				dropResources := omitResourceEvidence.Load() && r.URL.Query().Get("operation_resources_sha256") == "true"
+				if !replaceHash && !dropAssessment && !dropTargets && !dropResources {
 					api.ServeHTTP(w, r)
 					return
 				}
@@ -90,16 +106,19 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 				if dropTargets {
 					report.Data.OperationTargetsSHA256 = ""
 				}
+				if dropResources {
+					report.Data.OperationResourcesSHA256 = ""
+				}
 				w.Header().Set("Content-Type", "application/json")
 				if err := json.NewEncoder(w).Encode(report); err != nil {
 					t.Error(err)
 				}
 			}))
 			defer server.Close()
-			capacity, id, dispatch := runCapacityReleaseWorkloads(t, db, server, fixture, since, revision)
+			capacity, id, dispatch := runCapacityReleaseWorkloads(t, db, server, fixture, since, revision, dispatchReady)
 			stop()
 			op, err := operations.NewStore(db).Get(ctx, pitrServiceToken, identity.Scope{Tenant: "tenant", Project: "project"}, id)
-			if err != nil || op.Status != "succeeded" || fixture.writes.Load() != 1 {
+			if err != nil || op.Status != "succeeded" || op.VolumeID != fixture.volumeID() || fixture.volumeWrites.Load() != 1 {
 				t.Fatalf("submitted operation did not converge exactly once: %s %v", op.Status, err)
 			}
 			var until time.Time
@@ -109,6 +128,7 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			args, evidence := operationReleaseFixture(t, server.URL, target.provider, op, capacity.From, until, operationReleaseFixtureOptions{Capacity: &capacity})
 			verifyCapacityRelease(t, server, args, evidence, "")
 			checkSignedCapacityTargetBinding(t, server, target.provider, op, capacity, until, &omitTargetEvidence)
+			checkSignedCapacityResourceBinding(t, server, target.provider, op, capacity, until, &omitResourceEvidence)
 			checkSignedCapacityAdmissionTimeline(t, server, target.provider, op, capacity, until)
 			substitute.Store(true)
 			verifyCapacityRelease(t, server, args, evidence, "capacity_operation_set_mismatch")
@@ -142,6 +162,27 @@ func TestAcceptancePriorityCloudCapacityReleaseEvidence(t *testing.T) {
 			checkSignedCapacityInventoryContinuity(t, db, server, fixture, target.parked, op, capacity, since, until)
 		})
 	}
+}
+
+func capacityVolumeWorkerProfile(t *testing.T, f *powerFixture) string {
+	t.Helper()
+	profile := cloud.PublicCloudProfile{Ref: "fixture/pitr", Config: publiccloud.Config{
+		Regions: []string{f.region}, AccountID: f.account, AllowVolumeChanges: true,
+	}}
+	if f.provider == provider.HuaweiECS {
+		profile.ProjectID, profile.IAMToken = f.project, f.token
+	} else {
+		profile.AccessKeyID, profile.AccessKeySecret, profile.SecurityToken = f.key, f.secret, f.session
+	}
+	data, err := json.Marshal(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "profile.json")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func scanCapacityReleaseInventory(t *testing.T, store inventory.Store, fixture *powerFixture, parked string, rounds int) {
@@ -210,11 +251,14 @@ func checkSignedCapacityInventoryWindow(t *testing.T, server *httptest.Server, v
 	verifyCapacityRelease(t, server, args, evidence, "asset_report_mismatch")
 }
 
-func runCapacityReleaseWorkloads(t *testing.T, db *sql.DB, server *httptest.Server, fixture *powerFixture, since time.Time, revision string) (capacityReleaseFixture, string, []byte) {
+func runCapacityReleaseWorkloads(t *testing.T, db *sql.DB, server *httptest.Server, fixture *powerFixture, since time.Time,
+	revision string, dispatchReady chan<- struct{},
+) (capacityReleaseFixture, string, []byte) {
 	t.Helper()
 	const duration = 1
 	start := time.Now().UTC().Add(2 * time.Second).Truncate(time.Microsecond)
 	cohort := latencyGateFixtureCase(fixture.provider, fixture.provider)
+	cohort.Action = "attach-volume"
 	cohort.Region, cohort.MinimumAccepted, cohort.MinimumSuccessBPS = fixture.region, 1, 10000
 	cohort.Queue.MaximumP95MS, cohort.Convergence.MaximumP95MS = latencyGateNumber(12000), latencyGateNumber(22000)
 	count := 2
@@ -227,19 +271,25 @@ func runCapacityReleaseWorkloads(t *testing.T, db *sql.DB, server *httptest.Serv
 	if err != nil {
 		t.Fatal(err)
 	}
-	item := operations.Input{Account: fixture.provider, Region: fixture.region, AssetID: fixture.instance, Action: "start"}
+	item := operations.Input{Account: fixture.provider, Region: fixture.region, AssetID: fixture.instance, Action: cohort.Action,
+		VolumeID: fixture.volumeID(), VolumeRevision: 1}
+	if fixture.provider == provider.HuaweiECS {
+		item.Device = "/dev/sdf"
+	}
+	expected := map[string]any{"account": item.Account, "region": item.Region, "action": item.Action, "asset_id": item.AssetID,
+		"resource_kind": provider.Instance, "volume_id": item.VolumeID}
 	admission, err := json.Marshal(map[string]any{
 		"api_base": server.URL, "api_revision": revision, "tenant": "tenant", "project": "project", "start_at": start,
 		"duration_seconds": duration, "requests_per_second": 1, "workers": 1,
 		"cases": []map[string]any{{"name": "single", "maximum_p95_ms": 1000}},
 		"requests": []map[string]any{{"case": "single", "command": "submit", "idempotency_key": "release-capacity", "if_match": 1,
-			"body": item, "expected_operations": []operations.Input{item}}},
+			"body": item, "expected_operations": []map[string]any{expected}}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var dispatch bytes.Buffer
-	joinDispatch := startCapacityDispatchFixture(t, db, fixture, start, &dispatch)
+	joinDispatch := startCapacityDispatchFixture(t, db, fixture, start, &dispatch, dispatchReady)
 	var assetReport, admissionReport bytes.Buffer
 	done := make(chan error, 1)
 	go func() {
@@ -267,7 +317,7 @@ func runCapacityReleaseWorkloads(t *testing.T, db *sql.DB, server *httptest.Serv
 
 const unrelatedCapacityDispatchAccount = "fixture-unrelated-dispatch-account"
 
-func startCapacityDispatchFixture(t *testing.T, db *sql.DB, fixture *powerFixture, start time.Time, output *bytes.Buffer) func() {
+func startCapacityDispatchFixture(t *testing.T, db *sql.DB, fixture *powerFixture, start time.Time, output *bytes.Buffer, ready chan<- struct{}) func() {
 	t.Helper()
 	pitrExec(t, db, `INSERT INTO cmp_projects VALUES ('tenant','dispatch-other')`)
 	pitrExec(t, db, `INSERT INTO cmp_cloud_accounts (tenant_id,account_id,project_id,provider,remote_identity,credential_ref,mode)
@@ -288,13 +338,21 @@ func startCapacityDispatchFixture(t *testing.T, db *sql.DB, fixture *powerFixtur
 			return
 		case <-timer.C:
 		}
-		store := controller.NewStore(db).WithDispatchObserver(cloud.InventoryDispatchLogger(output))
+		logClaim := cloud.InventoryDispatchLogger(output)
+		var claims int
+		store := controller.NewStore(db).WithDispatchObserver(func(observation controller.DispatchObservation) {
+			logClaim(observation)
+			claims++
+			if claims == 2 {
+				close(ready)
+			}
+		})
 		done <- store.Run(ctx, func(context.Context, controller.Task) (controller.Publish, error) { return nil, nil })
 	}()
 	return func() {
 		t.Helper()
 		cancel()
-		if err := <-done; err != nil {
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
 	}

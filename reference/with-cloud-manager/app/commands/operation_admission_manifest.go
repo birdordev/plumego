@@ -45,10 +45,12 @@ type operationAdmissionRequest struct {
 }
 
 type operationAdmissionScope struct {
-	Account string `json:"account"`
-	Region  string `json:"region"`
-	Action  string `json:"action"`
-	AssetID string `json:"asset_id,omitempty"`
+	Account      string        `json:"account"`
+	Region       string        `json:"region"`
+	Action       string        `json:"action"`
+	AssetID      string        `json:"asset_id,omitempty"`
+	ResourceKind provider.Kind `json:"resource_kind,omitempty"`
+	VolumeID     string        `json:"volume_id,omitempty"`
 }
 
 func readOperationAdmissionManifest(input io.Reader, base *url.URL, tenant, project string) (operationAdmissionManifest, string, error) {
@@ -92,7 +94,7 @@ func (r operationAdmissionRequest) plan(base *url.URL, tenant, project string, f
 			return plan, false
 		}
 		for index, item := range batch.Items {
-			if !r.Expected[index].matches(item.Account, item.Region, item.Action, item.AssetID) {
+			if !r.Expected[index].matchesInput(item.Input) {
 				return plan, false
 			}
 		}
@@ -100,14 +102,15 @@ func (r operationAdmissionRequest) plan(base *url.URL, tenant, project string, f
 		return plan, false
 	} else if r.Command == "submit" {
 		var item operations.Input
-		if err := json.Unmarshal(body, &item); err != nil || !r.Expected[0].matches(item.Account, item.Region, item.Action, item.AssetID) {
+		if err := json.Unmarshal(body, &item); err != nil || !r.Expected[0].matchesInput(item) {
 			return plan, false
 		}
 	}
 	for _, expected := range r.Expected {
 		filter := operations.LatencyFilter{BacklogFilter: operations.BacklogFilter{Account: expected.Account, Region: expected.Region},
 			Action: expected.Action, From: from, Until: until}
-		if expected.Account == "" || expected.Action == "" || !filter.Valid() || !validCapacityText(expected.AssetID, provider.MaxObjectIDSize) {
+		if expected.Account == "" || expected.Action == "" || !filter.Valid() || !validCapacityText(expected.AssetID, provider.MaxObjectIDSize) ||
+			(expected.ResourceKind != "" && !expected.validResourceTarget()) {
 			return plan, false
 		}
 	}
@@ -115,8 +118,19 @@ func (r operationAdmissionRequest) plan(base *url.URL, tenant, project string, f
 	return plan, true
 }
 
-func (s operationAdmissionScope) matches(account, region, action, assetID string) bool {
-	return s.Account == account && s.Region == region && s.Action == action && (s.AssetID == "" || s.AssetID == assetID)
+func (s operationAdmissionScope) matchesInput(input operations.Input) bool {
+	return s.matches(operationAdmissionScope{Account: input.Account, Region: input.Region, Action: input.Action,
+		AssetID: input.AssetID, ResourceKind: provider.Instance, VolumeID: input.VolumeID})
+}
+
+func (s operationAdmissionScope) matches(received operationAdmissionScope) bool {
+	return s.Account == received.Account && s.Region == received.Region && s.Action == received.Action &&
+		(s.AssetID == "" || s.AssetID == received.AssetID) &&
+		(s.ResourceKind == "" || s.ResourceKind == received.ResourceKind && s.VolumeID == received.VolumeID)
+}
+
+func (s operationAdmissionScope) validResourceTarget() bool {
+	return (releaseOperationTarget{AssetID: s.AssetID, ResourceKind: s.ResourceKind, VolumeID: s.VolumeID}).valid(s.Action)
 }
 
 func planOperationAdmission(m operationAdmissionManifest, base *url.URL, from, until time.Time) ([]projecthttp.Request, int, error) {

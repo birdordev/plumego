@@ -10,13 +10,14 @@ import (
 )
 
 type releaseCapacityReceipt struct {
-	id, assetID string
+	id string
+	operationAdmissionScope
 }
 
-func (m operationAdmissionManifest) hasExplicitTargets() bool {
+func (m operationAdmissionManifest) hasExplicitTargets(bindResources bool) bool {
 	for _, request := range m.Requests {
 		for _, expected := range request.Expected {
-			if expected.AssetID == "" {
+			if expected.AssetID == "" || (bindResources && !expected.validResourceTarget()) {
 				return false
 			}
 		}
@@ -62,7 +63,7 @@ func releaseAdmissionReceipts(data []byte, base *url.URL, policy operationReleas
 			}
 			expected := request.Expected[j]
 			key := capacityCohortKey(expected.Account, expected.Region, expected.Action)
-			receipts[key] = append(receipts[key], releaseCapacityReceipt{id: id, assetID: expected.AssetID})
+			receipts[key] = append(receipts[key], releaseCapacityReceipt{id: id, operationAdmissionScope: expected})
 		}
 	}
 	saved := report.Cases

@@ -57,3 +57,33 @@ func reportForChangedAdmissionWorkload(t *testing.T, original capacityReleaseFix
 	next := []byte(fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(workload))))
 	return bytes.Replace(original.AdmissionReport, previous, next, 1)
 }
+
+func checkSignedCapacityResourceBinding(t *testing.T, server *httptest.Server, vendor string, op operations.Operation,
+	capacity capacityReleaseFixture, until time.Time, omitResourceEvidence *atomic.Bool,
+) {
+	t.Helper()
+	capacity.RequireOperationResourceBinding = true
+	verify := func(fixture capacityReleaseFixture, issue string) {
+		t.Helper()
+		args, signed := operationReleaseFixture(t, server.URL, vendor, op, fixture.From, until, operationReleaseFixtureOptions{Capacity: &fixture})
+		verifyCapacityRelease(t, server, args, signed, issue)
+	}
+	verify(capacity, "")
+	omitResourceEvidence.Store(true)
+	verify(capacity, "capacity_operation_resource_unverified")
+	omitResourceEvidence.Store(false)
+	disk := []byte(strconv.Quote(op.VolumeID))
+	request, expected, ok := bytes.Cut(capacity.AdmissionWorkload, []byte(`"expected_operations":`))
+	if !ok || bytes.Count(request, disk) != 1 || bytes.Count(expected, disk) != 1 {
+		t.Fatal("fixture must bind the same disk in the request and expected operation")
+	}
+	changed := capacity
+	changed.AdmissionWorkload = bytes.ReplaceAll(capacity.AdmissionWorkload, disk, []byte(`"different-approved-disk"`))
+	changed.AdmissionReport = reportForChangedAdmissionWorkload(t, capacity, changed.AdmissionWorkload)
+	verify(changed, "capacity_operation_resource_mismatch")
+	for _, replacement := range []string{`""`, `"different-approved-disk"`} {
+		changed.AdmissionWorkload = bytes.Join([][]byte{request, []byte(`"expected_operations":`), bytes.Replace(expected, disk, []byte(replacement), 1)}, nil)
+		changed.AdmissionReport = reportForChangedAdmissionWorkload(t, capacity, changed.AdmissionWorkload)
+		verify(changed, "admission_workload_mismatch")
+	}
+}

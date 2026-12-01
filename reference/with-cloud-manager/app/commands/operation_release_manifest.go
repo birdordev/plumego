@@ -168,7 +168,8 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	}
 	policy.From, policy.Until = policy.From.UTC(), policy.Until.UTC()
 	if policy.Capacity != nil && (!policy.Capacity.valid(policy.From, policy.Until) ||
-		((policy.Capacity.RequireInventoryContinuity || policy.Capacity.RequireWorkloadAPIRevision || policy.Capacity.RequireOperationTargetBinding) && !policy.RequireAPIRevision)) {
+		((policy.Capacity.RequireInventoryContinuity || policy.Capacity.RequireWorkloadAPIRevision ||
+			policy.Capacity.RequireOperationTargetBinding || policy.Capacity.RequireOperationResourceBinding) && !policy.RequireAPIRevision)) {
 		return policy, nil, invalid
 	}
 	if !validReleaseRecoveryPolicy(policy) || !validReleaseCloudPreflightPolicy(policy) {
