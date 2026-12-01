@@ -90,7 +90,7 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	const operationsPath = root + "project/operations/"
 	path := root + "project/kubernetes-workloads/scale"
 	input := operations.WorkloadScaleInput{Account: cluster.vendor, Region: cluster.region, AssetID: cluster.id, Snapshot: snapshot.Snapshot,
-		WorkloadScaleTarget: provider.WorkloadScaleTarget{UID: "uid-billing", Namespace: "allowed", Kind: "Deployment", Name: "billing"}, Replicas: 4}
+		WorkloadScaleTarget: provider.WorkloadScaleTarget{UID: "uid-billing", Namespace: "allowed", Kind: "Deployment", Name: "billing"}, Replicas: new(4)}
 	submit := func(key string) operations.Operation {
 		var op operations.Operation
 		receipt := workloadScaleHTTP(t, app, http.MethodPost, path, actor, key, `"1"`, input, http.StatusAccepted)
@@ -111,7 +111,7 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	workloadScaleHTTP(t, app, http.MethodPost, root+"other/kubernetes-workloads/scale", actor, "other", `"1"`, input, http.StatusForbidden)
 	workloadScaleHTTP(t, app, http.MethodPost, path, actor, "revision", `"9"`, input, http.StatusPreconditionFailed)
 	bad = input
-	bad.Replicas = 0
+	bad.Replicas = nil
 	workloadScaleHTTP(t, app, http.MethodPost, path, actor, "zero", `"1"`, bad, http.StatusBadRequest)
 
 	if r := workloadScaleHTTP(t, app, http.MethodGet, "/openapi.json", actor, "", "", nil, http.StatusOK); !strings.Contains(r.Body.String(), "scaleKubernetesWorkload") {
@@ -282,6 +282,51 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	assertWorkloadScaleRelease(t, db, httpAPI, app, cluster.vendor, actor, operationsPath+op.ID)
 	if err := dbutil.WithTransaction(ctx, db, nil, func(tx *sql.Tx) error { return late(ctx, tx) }); !errors.Is(err, inventory.ErrStale) {
 		t.Fatalf("older workload refresh overwrote confirmed scale: %v", err)
+	}
+	readReplicaSnapshot := func(want int) string {
+		t.Helper()
+		current, err := inventory.NewStore(db).ReadClusterWorkloads(ctx, actor, scope)
+		if err != nil || len(current.Workloads) != 1 || current.Workloads[0].Desired == nil ||
+			*current.Workloads[0].Desired != want {
+			t.Fatalf("expected snapshot to contain %d replicas: %+v %v", want, current, err)
+		}
+		return current.Snapshot
+	}
+	input.Snapshot, input.Replicas = readReplicaSnapshot(4), new(0)
+	kube.mode.Store(scaleFixtureReady)
+	disabledZero := submit("zero-disabled")
+	approve(disabledZero.ID)
+	if reason := waitWorkloadScale(t, db, disabledZero.ID, "failed"); reason != "workload_scale_zero_disabled" || kube.writes.Load() != 2 {
+		t.Fatalf("default writer permitted zero replicas: %q %d writes", reason, kube.writes.Load())
+	}
+	saveWorkloadProfile(t, writerPath, cloud.WorkloadScaleProfile{ClusterWorkloadProfile: credentials, MaxReplicas: 8, AllowScaleToZero: true})
+	kube.expectedReplicas.Store(new(int32(0)))
+	kube.mode.Store(scaleFixtureLoseReceipt)
+	zero := submit("zero-ambiguous-receipt")
+	if replay := submit("zero-ambiguous-receipt"); replay.ID != zero.ID {
+		t.Fatal("zero replica request was duplicated")
+	}
+	approve(zero.ID)
+	waitWorkloadScale(t, db, zero.ID, "observing")
+	saveWorkloadProfile(t, writerPath, cloud.WorkloadScaleProfile{ClusterWorkloadProfile: credentials, MaxReplicas: 8})
+	kube.mode.Store(scaleFixtureReady)
+	expediteWorkloadScale(t, db, zero.ID)
+	waitWorkloadScale(t, db, zero.ID, "succeeded")
+	if kube.writes.Load() != 3 || kube.replicas.Load() != 0 {
+		t.Fatalf("zero write was resent or not observed: %d writes, %d replicas", kube.writes.Load(), kube.replicas.Load())
+	}
+	assertWorkloadScaleRelease(t, db, httpAPI, app, cluster.vendor, actor, operationsPath+zero.ID)
+
+	input.Snapshot, input.Replicas = readReplicaSnapshot(0), new(4)
+	kube.expectedReplicas.Store(nil)
+	resume := submit("resume-after-zero")
+	approve(resume.ID)
+	waitWorkloadScale(t, db, resume.ID, "observing")
+	expediteWorkloadScale(t, db, resume.ID)
+	waitWorkloadScale(t, db, resume.ID, "succeeded")
+	readReplicaSnapshot(4)
+	if kube.writes.Load() != 4 || kube.replicas.Load() != 4 {
+		t.Fatalf("resume did not restore the original replica count: %d writes, %d replicas", kube.writes.Load(), kube.replicas.Load())
 	}
 }
 

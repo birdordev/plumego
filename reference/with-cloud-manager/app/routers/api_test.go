@@ -293,7 +293,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		operations.VolumeObservationMigration, operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration,
 		operations.TencentRetirementEvidenceMigration, operations.HuaweiDeletionPreservationMigration, operations.RecoveryFenceMigration, operations.RecoveryProofMigration,
 		operations.ConsecutiveEvidenceMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.WorkloadHPAPreflightEvidenceMigration,
-		operations.WorkloadScaleAdmissionMigration,
+		operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
 		alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration, inventory.TagPolicyAlertsMigration,
 		operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration, operations.QueueFindingsMigration,

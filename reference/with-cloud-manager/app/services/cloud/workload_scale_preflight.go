@@ -55,7 +55,7 @@ func RunWorkloadScalePreflight(parent context.Context, store operations.Store, p
 	report := operations.WorkloadScalePreflightReport{Version: 1, Tenant: project.Tenant, Project: project.Project, Provider: before.Binding.Provider,
 		Account: request.Account, Region: request.Region, Cluster: request.AssetID, Snapshot: request.Snapshot,
 		CredentialRevision: before.Binding.Revision, OwnershipRevision: request.OwnershipRevision,
-		Change:        operations.WorkloadScalePreflightChange{WorkloadScaleTarget: before.Change.WorkloadScaleTarget, Current: &before.Change.Current, Desired: before.Change.Desired},
+		Change:        operations.WorkloadScalePreflightChange{WorkloadScaleTarget: before.Change.WorkloadScaleTarget, Current: &before.Change.Current, Desired: &before.Change.Desired},
 		BuildRevision: models.CurrentBuildRevision(), CheckedAt: time.Now().UTC(), Passed: checkErr == nil, Check: check}
 	if before.ClusterVersion.Version != "" {
 		report.ClusterVersion = &before.ClusterVersion

@@ -114,7 +114,7 @@ func testPublicCloudWorkloadScalePreflight(t *testing.T, cluster *clusterFixture
 		operations.WorkloadScaleInput
 		OwnershipRevision int64 `json:"ownership_revision"`
 	}{operations.WorkloadScaleInput{Account: cluster.vendor, Region: cluster.region, AssetID: cluster.id, Snapshot: snapshot.Snapshot,
-		WorkloadScaleTarget: provider.WorkloadScaleTarget{UID: "uid-billing", Namespace: "allowed", Kind: "Deployment", Name: "billing"}, Replicas: 4}, credentials.CredentialRevision}
+		WorkloadScaleTarget: provider.WorkloadScaleTarget{UID: "uid-billing", Namespace: "allowed", Kind: "Deployment", Name: "billing"}, Replicas: new(4)}, credentials.CredentialRevision}
 	store := operations.NewStore(db)
 	run := func(project identity.Scope, token string) (string, error) {
 		var output bytes.Buffer

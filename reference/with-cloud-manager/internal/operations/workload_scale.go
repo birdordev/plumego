@@ -17,6 +17,7 @@ import (
 
 const scaleWorkload = "scale-workload"
 const WorkloadScaleManagedByHPA = "workload_scale_managed_by_hpa"
+const WorkloadScaleZeroMigration = "0265_workload_scale_zero"
 
 type WorkloadScaleInput struct {
 	Account  string `json:"account"`
@@ -24,11 +25,15 @@ type WorkloadScaleInput struct {
 	AssetID  string `json:"asset_id"`
 	Snapshot string `json:"snapshot"`
 	provider.WorkloadScaleTarget
-	Replicas int `json:"replicas"`
+	Replicas *int `json:"replicas"`
+}
+
+func (i WorkloadScaleInput) valid() bool {
+	return i.Valid() && i.Snapshot != "" && i.Replicas != nil && *i.Replicas >= 0 && *i.Replicas <= provider.MaxWorkloadScaleReplicas
 }
 
 func (s Store) SubmitWorkloadScale(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input WorkloadScaleInput) (Operation, error) {
-	if !input.Valid() || input.Snapshot == "" || input.Replicas < 1 || input.Replicas > provider.MaxWorkloadScaleReplicas {
+	if !input.valid() {
 		return Operation{}, ErrInvalid
 	}
 	body, err := json.Marshal(struct {
@@ -49,7 +54,7 @@ func (s Store) SubmitWorkloadScale(ctx context.Context, token string, scope iden
 			if err != nil {
 				return nil, err
 			}
-			if item.Desired == nil || *item.Desired == input.Replicas {
+			if item.Desired == nil || *item.Desired == *input.Replicas {
 				return nil, ErrInvalid
 			}
 			version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, input.AssetID)
@@ -60,7 +65,7 @@ func (s Store) SubmitWorkloadScale(ctx context.Context, token string, scope iden
 				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_workload_scale_intents
 					(operation_id,uid,namespace,kind,name,current_replicas,replicas,admission_snapshot_id,admission_cluster_version)
 					VALUES ($1,$2,$3,$4,$5,$6,$7,$8::uuid,NULLIF($9,''))`,
-					id, item.UID, item.Namespace, item.Kind, item.Name, *item.Desired, input.Replicas, input.Snapshot, version.Version)
+					id, item.UID, item.Namespace, item.Kind, item.Name, *item.Desired, *input.Replicas, input.Snapshot, version.Version)
 				return err
 			}, nil
 		})
@@ -118,12 +123,17 @@ func (s Store) processWorkloadScale(ctx context.Context, task mq.Task, w work) (
 	defer client.CloseIdleConnections()
 	if w.Status == "queued" {
 		apply, err := client.PrepareWorkloadScale(ctx, w.workloadScale)
-		if provider.IsFailure(err, provider.WorkloadManagedByHPA) {
+		switch {
+		case provider.IsFailure(err, provider.WorkloadManagedByHPA):
 			var event operationEventWrite
 			if s.dispatchRevision != "" {
 				event.preflight = OperationEventPreflightEvidence{OutcomeReason: WorkloadScaleManagedByHPA, WorkerRevision: s.dispatchRevision}
 			}
 			return false, s.transitionWithEvent(ctx, task, w.Status, "failed", WorkloadScaleManagedByHPA, "", event)
+		case provider.IsFailure(err, provider.WorkloadScaleZeroDisabled):
+			return false, s.transition(ctx, task, w.Status, "failed", string(provider.WorkloadScaleZeroDisabled), "")
+		case provider.IsFailure(err, provider.WorkloadScaleVolumeRetentionUnsafe):
+			return false, s.transition(ctx, task, w.Status, "failed", string(provider.WorkloadScaleVolumeRetentionUnsafe), "")
 		}
 		return s.dispatchSingleMutation(ctx, task, w, apply, err, "workload_scale")
 	}

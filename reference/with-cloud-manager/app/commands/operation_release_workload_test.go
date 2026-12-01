@@ -121,7 +121,7 @@ func workloadReleaseFixture(t *testing.T) releaseGateFixture {
 		c := &f.policy.Cases[i]
 		c.Action, c.ProviderAPIVersion = "scale-workload", "v1.36.0"
 		zero := 0
-		c.WorkloadScale = &releaseWorkloadScaleCase{ClusterID: "cls-release", CurrentReplicas: &zero, Replicas: 3,
+		c.WorkloadScale = &releaseWorkloadScaleCase{ClusterID: "cls-release", CurrentReplicas: &zero, Replicas: new(3),
 			WorkloadScaleTarget: provider.WorkloadScaleTarget{UID: "approved-uid", Namespace: "approved", Kind: "Deployment", Name: "billing"}}
 		f.records[i].AssetID, f.records[i].ProviderAPIVersion, f.records[i].ProviderRequestID = "cls-release", c.ProviderAPIVersion, ""
 	}

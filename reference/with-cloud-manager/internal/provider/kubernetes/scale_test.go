@@ -47,7 +47,7 @@ func TestScaleStatefulSetChecksNamespaceAndLimits(t *testing.T) {
 			"metadata": map[string]string{"name": "queue", "namespace": "work", "uid": "uid-fixture", "resourceVersion": "52"},
 			"spec":     map[string]int32{"replicas": replicas.Load()}})
 	}))
-	client, err := NewScaleClient(cfg, 4)
+	client, err := NewScaleClient(cfg, 4, false)
 	if err != nil {
 		t.Fatal(err)
 	}

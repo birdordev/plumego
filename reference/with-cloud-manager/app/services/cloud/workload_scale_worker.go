@@ -13,7 +13,8 @@ import (
 
 type WorkloadScaleProfile struct {
 	ClusterWorkloadProfile
-	MaxReplicas int `json:"max_replicas"`
+	MaxReplicas      int  `json:"max_replicas"`
+	AllowScaleToZero bool `json:"allow_scale_to_zero,omitempty"`
 }
 
 func connectWorkloadScaler(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string) (*kubernetes.ScaleClient, error) {
@@ -49,7 +50,7 @@ func connectWorkloadScaler(ctx context.Context, binding identity.CloudAccountBin
 		!workloadScaleBindingMatches(reader.Config, writer.Config) {
 		return nil, identity.ErrForbidden
 	}
-	return kubernetes.NewScaleClient(writer.Config, writer.MaxReplicas)
+	return kubernetes.NewScaleClient(writer.Config, writer.MaxReplicas, writer.AllowScaleToZero)
 }
 
 func workloadScaleBindingMatches(reader, writer kubernetes.Config) bool {

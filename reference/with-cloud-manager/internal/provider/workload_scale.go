@@ -5,6 +5,8 @@ import "context"
 const MaxWorkloadScaleReplicas = 100
 
 const WorkloadManagedByHPA FailureKind = "workload_managed_by_hpa"
+const WorkloadScaleZeroDisabled FailureKind = "workload_scale_zero_disabled"
+const WorkloadScaleVolumeRetentionUnsafe FailureKind = "workload_scale_volume_retention_unsafe"
 
 type WorkloadScaleTarget struct {
 	UID       string `json:"uid"`
@@ -26,7 +28,7 @@ type WorkloadScaleChange struct {
 
 func (c WorkloadScaleChange) Valid() bool {
 	return c.WorkloadScaleTarget.Valid() && c.Current >= 0 && c.Current <= 1_000_000 &&
-		c.Desired > 0 && c.Desired <= MaxWorkloadScaleReplicas && c.Current != c.Desired
+		c.Desired >= 0 && c.Desired <= MaxWorkloadScaleReplicas && c.Current != c.Desired
 }
 
 type WorkloadScaler interface {

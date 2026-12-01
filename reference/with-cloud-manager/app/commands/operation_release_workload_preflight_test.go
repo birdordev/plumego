@@ -20,6 +20,8 @@ func TestAcceptanceOperationReleaseBindsWorkloadAccessPreflight(t *testing.T) {
 		edit        func(*operations.WorkloadScalePreflightReport)
 	}{
 		{name: "approved report"},
+		{name: "explicit zero"},
+		{name: "omitted target is not zero", issue: "workload_access_preflight_target_mismatch"},
 		{name: "wrong build", issue: "workload_access_preflight_build_unverified", edit: func(r *operations.WorkloadScalePreflightReport) { r.BuildRevision = strings.Repeat("b", 40) }},
 		{name: "wrong project", issue: "workload_access_preflight_target_mismatch", edit: func(r *operations.WorkloadScalePreflightReport) { r.Project = "other" }},
 		{name: "wrong workload UID", issue: "workload_access_preflight_target_mismatch", edit: func(r *operations.WorkloadScalePreflightReport) { r.Change.UID = "different-uid" }},
@@ -38,6 +40,13 @@ func TestAcceptanceOperationReleaseBindsWorkloadAccessPreflight(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, report, binding := workloadAccessReleaseFixture(t)
+			if tc.name == "explicit zero" || tc.name == "omitted target is not zero" {
+				f.policy.Cases[0].WorkloadScale.CurrentReplicas, f.policy.Cases[0].WorkloadScale.Replicas = new(3), new(0)
+				report.Change.Current, report.Change.Desired = new(3), new(0)
+				if tc.name == "omitted target is not zero" {
+					report.Change.Desired = nil
+				}
+			}
 			if tc.edit != nil {
 				tc.edit(&report)
 			}
@@ -47,7 +56,11 @@ func TestAcceptanceOperationReleaseBindsWorkloadAccessPreflight(t *testing.T) {
 			}
 			server := serveReleaseFixture(t, f, func(_ *http.Request, payload any) (int, any) {
 				if op, ok := payload.(operations.Operation); ok {
-					change := f.policy.Cases[0].WorkloadScale.change()
+					approved := f.policy.Cases[0]
+					if op.Status == "failed" {
+						approved = f.policy.Cases[1]
+					}
+					change := approved.WorkloadScale.change()
 					op.ResourceKind, op.WorkloadScaleIntent = provider.KubernetesCluster, &change
 					op.OutcomeReason = "workload_scale_observed"
 					if tc.name != "legacy operation no admission" {
@@ -79,6 +92,7 @@ func TestOperationReleaseRequiresScopedWorkloadAccessPreflight(t *testing.T) {
 		}},
 		{"no approved worker revision", func(f *releaseGateFixture) { f.policy.RequireWorkerRevision = false }},
 		{"unapproved report", func(f *releaseGateFixture) { f.policy.RequireWorkloadAccessPreflight = false }},
+		{"missing target replicas", func(f *releaseGateFixture) { f.policy.Cases[0].WorkloadScale.Replicas = nil }},
 		{"report reused as another artifact", func(f *releaseGateFixture) { f.records[0].LoadProfile = *f.records[0].WorkloadAccessPreflight }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

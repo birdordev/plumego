@@ -23,6 +23,7 @@ const (
 
 type scaleFixture struct {
 	mode, writes, replicas, autoscalerLists atomic.Int32
+	expectedReplicas                        atomic.Pointer[int32]
 }
 
 func (f *scaleFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) bool {
@@ -56,6 +57,10 @@ func (f *scaleFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 	}
 	if r.Method == http.MethodPut {
 		f.writes.Add(1)
+		expected := int32(4)
+		if override := f.expectedReplicas.Load(); override != nil {
+			expected = *override
+		}
 		var body struct {
 			Kind     string            `json:"kind"`
 			Version  string            `json:"apiVersion"`
@@ -66,7 +71,7 @@ func (f *scaleFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 		if err != nil || body.Kind != "Scale" || body.Version != "autoscaling/v1" ||
 			body.Metadata["uid"] != uid || body.Metadata["resourceVersion"] != "100" ||
 			body.Metadata["name"] != "billing" || body.Metadata["namespace"] != "allowed" ||
-			body.Spec["replicas"] != 4 || r.Header.Get("Content-Type") != "application/json" {
+			body.Spec["replicas"] != expected || r.Header.Get("Content-Type") != "application/json" {
 			t.Errorf("incorrect scale PUT precondition or spec: %v", err)
 			w.WriteHeader(http.StatusBadRequest)
 			return true

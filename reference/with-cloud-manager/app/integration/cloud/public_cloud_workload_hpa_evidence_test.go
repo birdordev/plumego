@@ -59,7 +59,7 @@ func testPublicCloudWorkloadHPAEvidence(t *testing.T, cluster *clusterFixture) {
 	}
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	input := operations.WorkloadScaleInput{Account: cluster.vendor, Region: cluster.region, AssetID: cluster.id, Snapshot: snapshot.Snapshot,
-		WorkloadScaleTarget: provider.WorkloadScaleTarget{UID: "uid-billing", Namespace: "allowed", Kind: "Deployment", Name: "billing"}, Replicas: 4}
+		WorkloadScaleTarget: provider.WorkloadScaleTarget{UID: "uid-billing", Namespace: "allowed", Kind: "Deployment", Name: "billing"}, Replicas: new(4)}
 	revision := strings.Repeat("a", 40)
 	store := operations.NewStore(db).WithDispatchRevision(revision)
 	op, err := store.SubmitWorkloadScale(ctx, actor, scope, "hpa-preflight-evidence", 1, input)
@@ -78,7 +78,7 @@ func testPublicCloudWorkloadHPAEvidence(t *testing.T, cluster *clusterFixture) {
 			if binding.RemoteIdentity != cluster.remoteIdentity() || region != cluster.region || id != cluster.id {
 				return nil, identity.ErrForbidden
 			}
-			return kubernetes.NewScaleClient(credentials.Config, 8)
+			return kubernetes.NewScaleClient(credentials.Config, 8, false)
 		})
 	}()
 	defer func() {

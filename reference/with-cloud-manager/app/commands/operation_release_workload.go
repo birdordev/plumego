@@ -13,13 +13,13 @@ type releaseWorkloadScaleCase struct {
 	provider.WorkloadScaleTarget
 	ClusterID               string `json:"cluster_id"`
 	CurrentReplicas         *int   `json:"current_replicas"`
-	Replicas                int    `json:"replicas"`
+	Replicas                *int   `json:"replicas"`
 	IsolationManifestSHA256 string `json:"isolation_manifest_sha256,omitempty"`
 	RequireHPABlock         bool   `json:"require_hpa_block,omitempty"`
 }
 
 func (c releaseWorkloadScaleCase) change() provider.WorkloadScaleChange {
-	return provider.WorkloadScaleChange{WorkloadScaleTarget: c.WorkloadScaleTarget, Current: *c.CurrentReplicas, Desired: c.Replicas}
+	return provider.WorkloadScaleChange{WorkloadScaleTarget: c.WorkloadScaleTarget, Current: *c.CurrentReplicas, Desired: *c.Replicas}
 }
 
 func validReleaseWorkloadCase(policy operationReleasePolicy, c operationReleaseCase) bool {
@@ -27,7 +27,7 @@ func validReleaseWorkloadCase(policy operationReleasePolicy, c operationReleaseC
 		return c.WorkloadScale == nil
 	}
 	p := c.WorkloadScale
-	if p == nil || c.ProviderAPIVersion == "" || !releaseIdentifier(p.ClusterID) || p.CurrentReplicas == nil || !p.change().Valid() {
+	if p == nil || c.ProviderAPIVersion == "" || !releaseIdentifier(p.ClusterID) || p.CurrentReplicas == nil || p.Replicas == nil || !p.change().Valid() {
 		return false
 	}
 	if p.RequireHPABlock && (!policy.RequireWorkerRevision || c.ExpectedStatus != "failed" || !c.ExpectNoDispatch) {

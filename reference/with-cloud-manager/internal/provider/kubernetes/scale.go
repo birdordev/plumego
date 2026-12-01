@@ -12,11 +12,12 @@ import (
 )
 
 type ScaleClient struct {
-	client      *Client
-	maxReplicas int
+	client           *Client
+	maxReplicas      int
+	allowScaleToZero bool
 }
 
-func NewScaleClient(cfg Config, maxReplicas int) (*ScaleClient, error) {
+func NewScaleClient(cfg Config, maxReplicas int, allowScaleToZero bool) (*ScaleClient, error) {
 	if maxReplicas < 1 || maxReplicas > provider.MaxWorkloadScaleReplicas {
 		return nil, errors.New("invalid Kubernetes workload scale limit")
 	}
@@ -24,7 +25,7 @@ func NewScaleClient(cfg Config, maxReplicas int) (*ScaleClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ScaleClient{client: client, maxReplicas: maxReplicas}, nil
+	return &ScaleClient{client: client, maxReplicas: maxReplicas, allowScaleToZero: allowScaleToZero}, nil
 }
 
 func (c *ScaleClient) CloseIdleConnections() { c.client.CloseIdleConnections() }
@@ -112,6 +113,9 @@ func (c *ScaleClient) checkManualScale(ctx context.Context, change provider.Work
 	if change.Desired > c.maxReplicas {
 		return "", scaleObject{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
+	if change.Desired == 0 && !c.allowScaleToZero {
+		return "", scaleObject{}, &provider.Failure{Kind: provider.WorkloadScaleZeroDisabled}
+	}
 	path, scale, err := c.readScale(ctx, change)
 	if err != nil {
 		return "", scaleObject{}, err
@@ -121,6 +125,11 @@ func (c *ScaleClient) checkManualScale(ctx context.Context, change provider.Work
 	}
 	if err := c.client.requireManualScale(ctx, change.WorkloadScaleTarget); err != nil {
 		return "", scaleObject{}, err
+	}
+	if change.Desired == 0 && change.Kind == "StatefulSet" {
+		if err := c.client.checkStatefulSetVolumeRetention(ctx, path, scale.Metadata); err != nil {
+			return "", scaleObject{}, err
+		}
 	}
 	return path, scale, nil
 }

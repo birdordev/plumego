@@ -424,6 +424,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, WorkloadScaleAdmissionMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, WorkloadScaleZeroMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, AlibabaClassicListenerRenameMigration); err != nil {
 		return err
 	}

@@ -5,6 +5,7 @@ platform:
   priority-cloud-credential-mismatch-evidence: approved-alternate-identity-with-identity-only-probe-and-live-binding-verification
   priority-cloud-workload-scale-hpa-guard: target-namespace-paginated-autoscaler-preflight-before-dispatch
   priority-cloud-workload-scale-access-preflight: project-owned-snapshot-and-worker-bound-kubernetes-update-authorization-review
+  priority-cloud-workload-scale-to-zero: explicit-worker-opt-in-independent-review-and-statefulset-claim-retention-check
   signed-workload-access-preflight: approved-build-and-provider-version-bound-to-operation-admission-snapshot-and-revisions
   signed-workload-hpa-block-evidence: approved-worker-revision-and-anchored-terminal-reason-with-zero-dispatch
   signed-power-receipt-loss-readback: ordered-ledger-evidence-for-one-dispatch-and-read-only-start-or-stop-convergence

@@ -348,7 +348,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	workloadScale.Responses["412"] = openapi.Response{Description: "Current parent cluster ownership revision and workload snapshot required"}
 	workloadScale.Responses["429"] = submit.Responses["429"]
 	workloadScale.Body = &openapi.RequestBody{Required: true,
-		Description: "Provide the account, region, cluster ID, snapshot ID, workload UID, namespace, kind, name and target replica count. kind is Deployment or StatefulSet, and the replica count ranges from 1 to 100. If-Match uses the parent cluster ownership revision.",
+		Description: "Provide the account, region, cluster ID, snapshot ID, workload UID, namespace, kind, name and target replica count from 0 to 100. Zero requires explicit Worker permission and retained volume claims for StatefulSet. If-Match uses the parent cluster ownership revision.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "snapshot": {Type: "string", Format: "uuid"},
 			"uid": openapi.String, "namespace": openapi.String, "kind": openapi.String, "name": openapi.String, "replicas": openapi.Integer,

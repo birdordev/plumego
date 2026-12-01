@@ -42,17 +42,17 @@ type WorkloadScalePreflightReport struct {
 type WorkloadScalePreflightChange struct {
 	provider.WorkloadScaleTarget
 	Current *int `json:"current_replicas"`
-	Desired int  `json:"replicas"`
+	Desired *int `json:"replicas"`
 }
 
 func (c WorkloadScalePreflightChange) Matches(change provider.WorkloadScaleChange) bool {
-	return c.Current != nil && *c.Current == change.Current && c.Desired == change.Desired && c.WorkloadScaleTarget == change.WorkloadScaleTarget
+	return c.Current != nil && *c.Current == change.Current && c.Desired != nil && *c.Desired == change.Desired &&
+		c.WorkloadScaleTarget == change.WorkloadScaleTarget
 }
 
 func (s Store) ReadWorkloadScalePreview(ctx context.Context, token string, project identity.Scope, revision int64, input WorkloadScaleInput) (WorkloadScalePreview, error) {
 	if revision < 1 || !operationKey.MatchString(input.Account) || !operationKey.MatchString(input.Region) ||
-		!operationKey.MatchString(input.AssetID) || !input.Valid() || input.Snapshot == "" ||
-		input.Replicas < 1 || input.Replicas > provider.MaxWorkloadScaleReplicas {
+		!operationKey.MatchString(input.AssetID) || !input.valid() {
 		return WorkloadScalePreview{}, ErrInvalid
 	}
 	var preview WorkloadScalePreview
@@ -72,7 +72,7 @@ func (s Store) ReadWorkloadScalePreview(ctx context.Context, token string, proje
 		if !publicCloudProvider(target.Provider) || (item.Desired == nil) {
 			return ErrInvalid
 		}
-		change := provider.WorkloadScaleChange{WorkloadScaleTarget: input.WorkloadScaleTarget, Current: *item.Desired, Desired: input.Replicas}
+		change := provider.WorkloadScaleChange{WorkloadScaleTarget: input.WorkloadScaleTarget, Current: *item.Desired, Desired: *input.Replicas}
 		if !change.Valid() {
 			return ErrInvalid
 		}

@@ -214,7 +214,7 @@ func scaleAfterWatchRecovery(t *testing.T, db *sql.DB, api *httptest.Server, pro
 	stop := startWorkloadScaleWorker(t, db, profiles)
 	defer stop()
 	input := operations.WorkloadScaleInput{Account: cluster.vendor, Region: cluster.region, AssetID: cluster.id, Snapshot: snapshot,
-		WorkloadScaleTarget: provider.WorkloadScaleTarget{UID: "uid-billing", Namespace: "allowed", Kind: "Deployment", Name: "billing"}, Replicas: 4}
+		WorkloadScaleTarget: provider.WorkloadScaleTarget{UID: "uid-billing", Namespace: "allowed", Kind: "Deployment", Name: "billing"}, Replicas: new(4)}
 	var accepted operations.Operation
 	testsupport.DecodeProjectData(t, workloadScaleHTTP(t, api.Config.Handler, http.MethodPost, base+"kubernetes-workloads/scale", actor,
 		"scale-after-watch-recovery", `"1"`, input, http.StatusAccepted), &accepted)

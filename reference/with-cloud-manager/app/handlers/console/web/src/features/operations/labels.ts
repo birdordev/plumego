@@ -5,6 +5,8 @@ export function operationOutcomeLabel(reason?: string) {
     case 'canceled_before_dispatch': return translate('ui.operation_withdrawn_before_dispatch')
     case 'approval_expired': return translate('ui.operation_approval_expired')
     case 'workload_scale_managed_by_hpa': return translate('ui.workload_scale_managed_by_hpa')
+    case 'workload_scale_zero_disabled': return translate('kubernetes.scale.zero_disabled')
+    case 'workload_scale_volume_retention_unsafe': return translate('kubernetes.scale.volume_retention_unsafe')
     default: return undefined
   }
 }
