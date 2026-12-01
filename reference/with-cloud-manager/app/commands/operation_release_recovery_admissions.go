@@ -124,6 +124,10 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 			return &result, issue
 		}
 	}
+	if approved.RequireClientReceiptBinding {
+		// 解冻证明记录嵌入对象的字节。归档引用的完整文件摘要仍单独核对。
+		result.clientReportObjectSHA256 = releaseSHA256(bytes.TrimSpace(clientReport))
+	}
 	return &result, ""
 }
 

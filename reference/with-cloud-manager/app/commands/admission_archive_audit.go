@@ -39,6 +39,7 @@ type admissionArchiveAudit struct {
 	Findings                       []admissionAuditEntry `json:"findings"`
 	Passed                         bool                  `json:"passed"`
 	expectedAPIRevision            string
+	clientReportObjectSHA256       string
 }
 
 type admissionAuditCounts struct {

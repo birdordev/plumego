@@ -200,18 +200,27 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 	if expected == nil {
 		result.Issues = append(result.Issues, "recovery_receipts_unverified")
 	}
-	if c.RequireLiveThawProof {
-		issue := verifyLiveThawProof(archive, *file.ThawProof, timeline, snapshot, expected)
-		passed := issue == ""
-		result.ThawProofVerified = &passed
-		if !passed {
-			result.Issues = append(result.Issues, issue)
-		}
-	}
 	if c.AdmissionCoverage != nil && expected != nil {
 		var issue string
 		result.AdmissionCoverage, issue = verifyRecoveryAdmission(archive, policy, timeline, *c.AdmissionCoverage, *file.AdmissionCoverage, expected)
 		if issue != "" {
+			result.Issues = append(result.Issues, issue)
+		}
+	}
+	if c.RequireLiveThawProof {
+		clientReportDigests, issue := verifyLiveThawProof(archive, *file.ThawProof, timeline, snapshot, expected)
+		if issue == "" && c.AdmissionCoverage != nil && c.AdmissionCoverage.RequireClientReceiptBinding {
+			coverage := result.AdmissionCoverage
+			switch {
+			case coverage == nil || !coverage.Passed || coverage.clientReportObjectSHA256 == "":
+				issue = "recovery_thaw_client_report_unverified"
+			case !slices.Contains(clientReportDigests, coverage.clientReportObjectSHA256):
+				issue = "recovery_thaw_client_report_mismatch"
+			}
+		}
+		passed := issue == ""
+		result.ThawProofVerified = &passed
+		if !passed {
 			result.Issues = append(result.Issues, issue)
 		}
 	}
@@ -221,15 +230,15 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 
 func verifyLiveThawProof(archive releaseArchive, artifact releaseArtifact, timeline releaseRecoveryTimeline,
 	snapshot *operations.ProjectRolloutSnapshot, effects map[string]verifiedRecoveryEffect,
-) string {
+) ([]string, string) {
 	data, verified := archive.readVerified(artifact)
 	var proof operations.RecoveryProof
 	if !verified || !models.DecodeUniqueJSONObject(data, &proof, true) || proof.Validate() != nil || proof.CutoffAt.After(timeline.ThawedAt) {
-		return "recovery_thaw_proof_unverified"
+		return nil, "recovery_thaw_proof_unverified"
 	}
 	if snapshot == nil || snapshot.Recovery.Frozen || snapshot.Recovery.Generation != proof.Generation ||
 		!snapshot.Recovery.ThawedAt.Equal(timeline.ThawedAt) || snapshot.ThawProofSHA256 != artifact.SHA256 {
-		return "recovery_live_thaw_mismatch"
+		return nil, "recovery_live_thaw_mismatch"
 	}
 	matched := 0
 	for _, item := range proof.ExpectedOperations {
@@ -241,14 +250,14 @@ func verifyLiveThawProof(archive releaseArchive, artifact releaseArtifact, timel
 			item.Action != effect.action || item.Status != effect.status || item.ResourceKind != effect.resourceKind ||
 			!item.AcceptedAt.Equal(effect.acceptedAt) || item.AssetID == nil || item.VolumeID == nil || *item.VolumeID != effect.volumeID ||
 			(*item.AssetID != "" && *item.AssetID != effect.assetID) {
-			return "recovery_thaw_effect_mismatch"
+			return nil, "recovery_thaw_effect_mismatch"
 		}
 		matched++
 	}
 	if len(effects) == 0 || matched != len(effects) {
-		return "recovery_thaw_effect_mismatch"
+		return nil, "recovery_thaw_effect_mismatch"
 	}
-	return ""
+	return proof.ClientReportSHA256, ""
 }
 
 func ceilDurationMS(d time.Duration) int64 {

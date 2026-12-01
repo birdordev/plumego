@@ -10,10 +10,102 @@ import (
 	"testing"
 	"time"
 
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
+
+func TestOperationReleaseRecoveryBindsSameClientReportAtThaw(t *testing.T) {
+	for _, tc := range []struct {
+		name, issue string
+		strict      bool
+		alter       bool
+		omit        bool
+		pad         bool
+		unverified  bool
+	}{
+		{name: "same report", strict: true},
+		{name: "line ending surrounding report", strict: true, pad: true},
+		{name: "same receipts from another client report", strict: true, alter: true, issue: "recovery_thaw_client_report_mismatch"},
+		{name: "proof omits the report", strict: true, omit: true, issue: "recovery_thaw_client_report_mismatch"},
+		{name: "same report without verified receipts", strict: true, unverified: true, issue: "recovery_thaw_client_report_unverified"},
+		{name: "legacy receipt policy", omit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReleaseRecoveryAdmissionFixture(t)
+			f.requireArchiveTargets()
+			f.clientTargets = tc.strict
+			f.gate.policy.Recovery[0].RequireLiveThawProof = true
+			for i := range f.client.Samples {
+				f.bindClientReceipt(i, nil)
+			}
+			if tc.unverified {
+				f.client.Samples[0].ReceiptSHA256 = nil
+			}
+			rollout := make(chan operations.ProjectRolloutSnapshot, 1)
+			f.gate.additionalRead = func(r *http.Request) any {
+				if strings.HasSuffix(r.URL.Path, "/operation-rollout") {
+					return <-rollout
+				}
+				return nil
+			}
+			server := f.serve(t)
+			f.client.APIBase, f.workload.APIBase = server.URL+"/prefix", server.URL+"/prefix"
+			f.write(t)
+			clientBody, err := json.Marshal(f.client)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.pad {
+				padded := []byte("\r\n " + string(clientBody) + "\r\n")
+				artifact := &f.gate.recovery[0].AdmissionCoverage.ClientReport
+				writeReleaseFixture(t, f.gate.root, artifact.Path, padded)
+				artifact.SHA256 = releaseSHA256(padded)
+			}
+			proof := operations.RecoveryProof{Version: operations.RecoveryProofVersion, Generation: 2, FreezeEvidence: "fixture/freeze",
+				Evidence: "fixture/readback", CoverageFrom: f.gate.policy.From, CutoffAt: f.timeline.DisruptedAt, RequireArchiveResourceBinding: true}
+			for _, receipt := range f.export.Receipts {
+				proof.ExpectedOperations = append(proof.ExpectedOperations, operations.RecoveryAdmission{ID: receipt.OperationID,
+					Tenant: receipt.Tenant, Project: receipt.Project, Account: receipt.Account, Region: receipt.Region,
+					Action: receipt.Action, ResourceKind: receipt.ResourceKind, AcceptedAt: receipt.AcceptedAt,
+					Status: "succeeded", AssetID: receipt.AssetID, VolumeID: receipt.VolumeID})
+			}
+			if tc.alter {
+				otherClient := f.client
+				otherClient.FinishedAt = otherClient.FinishedAt.Add(time.Microsecond)
+				clientBody, err = json.Marshal(otherClient)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !tc.omit {
+				proof.ClientReportSHA256 = []string{releaseSHA256(clientBody)}
+			}
+			proofBody, err := json.Marshal(proof)
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest := releaseSHA256(proofBody)
+			writeReleaseFixture(t, f.gate.root, "thaw.json", proofBody)
+			f.gate.recovery[0].ThawProof = &releaseArtifact{Path: "thaw.json", SHA256: digest}
+			rollout <- operations.ProjectRolloutSnapshot{Tenant: f.timeline.Tenant, Project: f.timeline.Project, AsOf: f.gate.policy.Until,
+				Accounts: []operations.AccountRollout{}, ThawProofSHA256: digest,
+				Recovery: &dbschema.OperationRecoveryState{Generation: proof.Generation, ThawedAt: f.timeline.ThawedAt}}
+			close(rollout)
+			report, err := f.gate.run(t, server, nil, nil)
+			passed := tc.issue == ""
+			if (err == nil) != passed || report.Passed != passed || len(report.Recovery) != 1 {
+				t.Fatalf("expected %q, got release result %+v (%v)", tc.issue, report, err)
+			}
+			result := report.Recovery[0]
+			if result.AdmissionCoverage == nil || result.AdmissionCoverage.Passed != !tc.unverified || result.ThawProofVerified == nil ||
+				*result.ThawProofVerified != passed || (!passed && !slices.Contains(result.Issues, tc.issue)) {
+				t.Fatalf("unexpected thaw and admission result: %+v", result)
+			}
+		})
+	}
+}
 
 func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
 	for _, tc := range []struct {

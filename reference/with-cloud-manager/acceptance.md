@@ -686,6 +686,8 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 核验目标环境最近一次实际解冻时，在相应 `recovery` 策略项开启 `require_live_thaw_proof: true`，并在同名签名证据项提供 `thaw_proof` 的 `{path, sha256}`。保留已通过 `operation-recovery thaw` 的签名证明原始字节。门禁读取当前项目的主库放量快照，核对解冻代次、实际解冻时刻以及主库提交的证明摘要，并逐笔比较批准操作的作用域、终态、受理时间和资源目标。受理时尚未分配的资产 ID 可沿用证明中的空字符串。新一轮冻结、当前证明缺失或与时间线不符时，报告 `recovery_live_thaw_mismatch`。证明本身无效或操作对不上时，分别报告 `recovery_thaw_proof_unverified`、`recovery_thaw_effect_mismatch`。历史演练可继续使用原有时间线规则。
 
+同时启用 `require_live_thaw_proof` 和 `admission_coverage.require_client_receipt_binding` 时，发布使用的客户端报告须与当时解冻证明签入的报告一致。将客户端报告对象原样嵌入解冻审阅的 `client_reports`，并将同一原始报告文件纳入发布归档。门禁比较 JSON 对象原文的 SHA-256，忽略对象外围的换行和空白，保留对象内的字段顺序和缩进。两份报告即使确认的是同一批操作，原文不同时也会返回 `recovery_thaw_client_report_mismatch`。客户端受理覆盖本身未通过时，返回 `recovery_thaw_client_report_unverified`。
+
 ```json
 {
   "recovery": [
