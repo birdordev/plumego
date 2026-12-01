@@ -115,6 +115,7 @@ type NetworkSpecView struct {
 type Store struct {
 	connectWorkloadScaler ConnectWorkloadScaler
 	connectBudgeted       ConnectBudgetedOperator
+	observePower          PowerOperationObserver
 	readBudget            *operationReadBudget
 	db                    *sql.DB
 	queue                 *mqstore.SQLStore

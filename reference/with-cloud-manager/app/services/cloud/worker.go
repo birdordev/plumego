@@ -21,10 +21,11 @@ import (
 )
 
 type WorkerConfig struct {
-	Profiles string
-	Mode     string
-	Tenant   string
-	Pool     string
+	PowerWitness *PowerReceiptCapture
+	Profiles     string
+	Mode         string
+	Tenant       string
+	Pool         string
 }
 
 func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
@@ -106,8 +107,20 @@ func ConfiguredOperationWorkerStore(db *sql.DB, cfg WorkerConfig) (operations.St
 	}
 	switch cfg.Mode {
 	case "", "dispatch":
+		if cfg.PowerWitness != nil {
+			if cfg.Tenant == "" || cfg.Tenant != cfg.PowerWitness.target.Tenant {
+				return operations.Store{}, errors.New("receipt capture requires the approved worker tenant")
+			}
+			if cfg.Pool == "long" {
+				return operations.Store{}, errors.New("receipt capture requires the short or shared worker pool")
+			}
+			store = store.WithPowerOperationObserver(cfg.PowerWitness.ObserveOperation)
+		}
 		return store, nil
 	case "observe-only":
+		if cfg.PowerWitness != nil {
+			return operations.Store{}, errors.New("receipt capture requires a dispatch worker")
+		}
 		return store.WithObservationOnly(), nil
 	default:
 		return operations.Store{}, errors.New("CLOUD_MANAGER_WORKER_MODE must be dispatch or observe-only")

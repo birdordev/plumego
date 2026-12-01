@@ -198,7 +198,18 @@ cloud-manager operations build-receipt-witness TENANT PROJECT \
   < observer-trace.json > receipt-observer.json
 ```
 
-调用方沿用 `CLOUD_MANAGER_API_URL` 与 `CLOUD_MANAGER_API_TOKEN`，使用能读取操作与事件的身份。命令只读取候选 API 并将待签名报告写入标准输出。沙箱出口观测、断连注入和独立签名由验收环境负责。
+调用方沿用 `CLOUD_MANAGER_API_URL` 与 `CLOUD_MANAGER_API_TOKEN`，使用能读取操作与事件的身份。报告生成命令只读取候选 API 并将待签名报告写入标准输出。
+
+如果独立观测方控制一个隔离的验收租户和唯一可写的 Worker，可用采集子命令生成事件文件。先隔离其他持有同一目标写权限的 Worker 和云端客户端，再在候选 API 提交一个仍处于 `queued` 的开机或关机操作。策略版本须与干净源码构建的候选 API、Worker 一致。腾讯云 CVM 使用 `2017-03-12`，阿里云 ECS 使用 `2014-05-26`，华为云 ECS 使用 `v1`。
+
+```sh
+CLOUD_MANAGER_WORKER_TENANT=TENANT cloud-manager worker receipt-witness TENANT PROJECT OPERATION \
+  --policy release-policy.json --case tencent-start-after-disconnect > observer-trace.json
+```
+
+采集子命令沿用 Worker 的数据库、凭据、预算和范围配置，并在启动前核对候选 API 上的待执行操作。使用 `short` 或共享执行池。适配器仅为匹配租户、项目、操作、厂商、账号、地域、动作及实例的任务记录 HTTP 请求与响应。它在解析到有效厂商回执后丢弃一次回执，Worker 按未知结果继续只读确认。请求摘要取厂商、地域、API 版本、厂商动作与脱敏业务载荷按换行连接后的 SHA-256，回执摘要取回执标识原始字节的 SHA-256。
+
+确认操作结案后，在策略窗口结束前正常停止采集 Worker。命令在退出时输出完整事件。没有受理回执、没有后续读回、重复派发或到期时，命令失败。改用独立出口观测可覆盖其他 Worker 或客户端的出站请求，并可验证网络层断连。本机子命令只覆盖被观测 Worker 中选定操作的适配器调用。
 
 观测器用独立私钥签名报告原始字节。将 64 字节二进制分离签名放入归档，并在审阅人签名的用例条目中将其登记为 `receipt_loss_witness_signature`，填写相对路径和 SHA-256。报告上限为 16 KiB。签名完成后保留文件原字节。OpenSSL 3 可用以下命令生成分离签名。
 

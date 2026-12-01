@@ -32,6 +32,19 @@ func (r InstanceResize) ValidFor(name string) bool {
 	}
 }
 
+func InstanceRunningState(name string) string {
+	switch name {
+	case TencentCVM:
+		return "RUNNING"
+	case AlibabaECS:
+		return "Running"
+	case HuaweiECS:
+		return "ACTIVE"
+	default:
+		return ""
+	}
+}
+
 func InstanceStoppedState(name string) string {
 	switch name {
 	case TencentCVM:

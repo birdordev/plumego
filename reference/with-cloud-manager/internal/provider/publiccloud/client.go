@@ -92,6 +92,8 @@ type Config struct {
 }
 
 type Client struct {
+	powerObserver               *powerExchangeObserver
+	powerWire                   *powerExchangeWire
 	onThrottle                  func(time.Duration)
 	beforeRead                  func(context.Context, bool) error
 	beforeWrite                 func(context.Context) error
@@ -364,6 +366,9 @@ func (c *Client) requestStatus(req *http.Request, dst any, alsoAccept ...int) (i
 		return 0, err
 	}
 	req.Header.Set("Accept", "application/json")
+	if c.powerWire != nil {
+		c.powerWire.recordRequest()
+	}
 	res, err := c.http.Do(req)
 	if err != nil {
 		if req.Context().Err() != nil {

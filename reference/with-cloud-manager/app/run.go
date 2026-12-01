@@ -158,12 +158,17 @@ func Run(parent context.Context, args []string) (retErr error) {
 		return cloud.RunPublicCloud(parent, db, args, name, os.Getenv(variable), nil)
 	}
 	if args[0] == "worker" {
-		return cloud.RunWorker(parent, db, cloud.WorkerConfig{
+		cfg := cloud.WorkerConfig{
 			Profiles: os.Getenv("CLOUD_MANAGER_WORKER_PROFILES"),
 			Mode:     os.Getenv("CLOUD_MANAGER_WORKER_MODE"),
 			Tenant:   os.Getenv("CLOUD_MANAGER_WORKER_TENANT"),
 			Pool:     os.Getenv("CLOUD_MANAGER_WORKER_POOL"),
-		})
+		}
+		if len(args) > 1 {
+			return commands.RunReceiptWitnessWorker(parent, db, cfg, args[2:], os.Getenv("CLOUD_MANAGER_API_URL"),
+				os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Stdout)
+		}
+		return cloud.RunWorker(parent, db, cfg)
 	}
 	if args[0] == "controller" || args[0] == "workload-controller" {
 		watchOnly := args[0] == "workload-controller"
@@ -502,7 +507,9 @@ func ValidCommand(args []string) bool {
 		return validAdmissionArchiveCommand(args[1:])
 	case "operation-recovery":
 		return commands.ValidOperationRecoveryCommand(args[1:])
-	case "migrate", "api", "ingress", "controller", "workload-controller", "kvm-evacuation-controller", "alert-controller", "idle-controller", "billing-pull-controller", "worker", "ticket-bridge", "sessions-purge", "inventory-events-purge":
+	case "worker":
+		return len(args) == 1 || (len(args) >= 5 && args[1] == "receipt-witness")
+	case "migrate", "api", "ingress", "controller", "workload-controller", "kvm-evacuation-controller", "alert-controller", "idle-controller", "billing-pull-controller", "ticket-bridge", "sessions-purge", "inventory-events-purge":
 		return len(args) == 1
 	case "event-publisher":
 		return len(args) == 1 || (len(args) == 2 && delivery.PublisherLane(args[1]).Valid())

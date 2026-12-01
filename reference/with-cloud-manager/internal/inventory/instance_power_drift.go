@@ -123,7 +123,7 @@ func instancePowerArgs(tenant, project string) []any {
 	args := make([]any, 0, 16)
 	args = append(args, tenant, project)
 	for _, name := range [...]string{provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS} {
-		args = append(args, name, instanceRunningState(name), provider.InstanceStoppedState(name))
+		args = append(args, name, provider.InstanceRunningState(name), provider.InstanceStoppedState(name))
 	}
 	return args
 }

@@ -142,21 +142,8 @@ func InstancePowerState(name, status string) string {
 	if status == provider.InstanceStoppedState(name) {
 		return "stopped"
 	}
-	if status == instanceRunningState(name) {
+	if status == provider.InstanceRunningState(name) {
 		return "running"
 	}
 	return ""
-}
-
-func instanceRunningState(name string) string {
-	switch name {
-	case provider.TencentCVM:
-		return "RUNNING"
-	case provider.AlibabaECS:
-		return "Running"
-	case provider.HuaweiECS:
-		return "ACTIVE"
-	default:
-		return ""
-	}
 }

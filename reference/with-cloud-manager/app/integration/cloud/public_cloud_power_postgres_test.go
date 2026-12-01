@@ -556,6 +556,7 @@ type powerFixture struct {
 	deletionFixture
 	instance                                                     string
 	dropStartReceipt                                             bool
+	returnStopReceipt                                            bool
 	beforeRead                                                   func(context.Context) error
 	running, wrongScope, revokeOnRead, rebootReady, rebootFailed atomic.Bool
 	writes, reads, reboots                                       atomic.Int32
@@ -706,15 +707,7 @@ func (f *powerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 			interruptFixtureResponse(t, w)
 			return
 		}
-		const receipt = "fixture-power-receipt"
-		switch f.provider {
-		case provider.TencentCVM:
-			write(map[string]any{"Response": map[string]string{"RequestId": receipt}})
-		case provider.AlibabaECS:
-			write(map[string]string{"RequestId": receipt})
-		case provider.HuaweiECS:
-			write(map[string]string{"job_id": receipt})
-		}
+		write(f.powerReceiptResponse("fixture-power-receipt"))
 	case "RebootInstances", "RebootInstance", "reboot":
 		f.reboots.Add(1)
 		switch f.provider {
@@ -728,9 +721,24 @@ func (f *powerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 	case "StopInstances", "StopInstance", "os-stop":
 		f.writes.Add(1)
 		f.running.Store(false)
+		if f.returnStopReceipt {
+			write(f.powerReceiptResponse("fixture-stop-receipt"))
+			return
+		}
 		interruptFixtureResponse(t, w)
 	default:
 		bad()
+	}
+}
+
+func (f *powerFixture) powerReceiptResponse(receipt string) any {
+	switch f.provider {
+	case provider.TencentCVM:
+		return map[string]any{"Response": map[string]string{"RequestId": receipt}}
+	case provider.AlibabaECS:
+		return map[string]string{"RequestId": receipt}
+	default:
+		return map[string]string{"job_id": receipt}
 	}
 }
 

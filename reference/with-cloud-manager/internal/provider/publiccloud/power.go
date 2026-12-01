@@ -50,6 +50,15 @@ func (c *Client) Observe(ctx context.Context, scope provider.Scope, id string) (
 	case provider.ObjectBucket:
 		return c.observeBucket(ctx, scope, id)
 	}
+	client := c.observePowerWire(scope, id)
+	object, err := client.observeInstance(ctx, scope, id)
+	if wire := client.powerWire; wire != nil && wire.sent {
+		wire.recordReadResult(object.Status)
+	}
+	return object, err
+}
+
+func (c *Client) observeInstance(ctx context.Context, scope provider.Scope, id string) (provider.Object, error) {
 	if err := c.checkInstanceScope(scope, id); err != nil {
 		return provider.Object{}, err
 	}
@@ -95,7 +104,7 @@ func (c *Client) PrepareObservedInstancePower(ctx context.Context, scope provide
 	if !enabled {
 		return provider.Object{}, nil, &provider.Failure{Kind: provider.PowerDisabled}
 	}
-	observation, err := c.Observe(ctx, scope, id)
+	observation, err := c.observeInstance(ctx, scope, id)
 	if err != nil {
 		return provider.Object{}, nil, err
 	}
@@ -173,7 +182,7 @@ func (c *Client) readTencentInstance(ctx context.Context, region, id string) (*t
 		TotalCount  *int
 		InstanceSet []tencentInstanceObservation
 	}
-	if err := c.tencent(ctx, "cvm", region, "DescribeInstances", "2017-03-12", body, &response); err != nil {
+	if err := c.tencent(ctx, "cvm", region, "DescribeInstances", tencentInstancePowerVersion, body, &response); err != nil {
 		return nil, err
 	}
 	if response.InstanceSet == nil || response.TotalCount == nil ||
@@ -240,7 +249,7 @@ func (c *Client) readAlibabaInstance(ctx context.Context, region, id string) (*a
 			Instance []alibabaInstanceObservation
 		}
 	}
-	if err := c.alibaba(ctx, "ecs."+region+".aliyuncs.com", "DescribeInstances", "2014-05-26", query, &response); err != nil {
+	if err := c.alibaba(ctx, "ecs."+region+".aliyuncs.com", "DescribeInstances", alibabaInstancePowerVersion, query, &response); err != nil {
 		return nil, err
 	}
 	if response.Code != "" {
@@ -293,7 +302,7 @@ func (c *Client) observeHuaweiInstance(ctx context.Context, region, id string) (
 
 func (c *Client) describeHuaweiInstance(ctx context.Context, region, id string) (huaweiInstanceObservation, error) {
 	u := url.URL{Scheme: "https", Host: "ecs." + region + ".myhuaweicloud.com",
-		Path: "/v1/" + c.profile.ProjectID + "/cloudservers/" + id}
+		Path: "/" + huaweiInstancePowerVersion + "/" + c.profile.ProjectID + "/cloudservers/" + id}
 	var response struct{ Server huaweiInstanceObservation }
 	if err := c.readHuawei(ctx, u, &response); err != nil {
 		return huaweiInstanceObservation{}, err
@@ -325,10 +334,11 @@ func (c *Client) tencentPower(ctx context.Context, region, id, action string) (s
 		return "", err
 	}
 	var response struct{ RequestId string }
-	if err := c.tencent(ctx, "cvm", region, api, "2017-03-12", body, &response); err != nil {
+	client := c.writePowerWire(region, id, action, api, body)
+	if err := client.tencent(ctx, "cvm", region, api, tencentInstancePowerVersion, body, &response); err != nil {
 		return "", err
 	}
-	return operationReceipt(response.RequestId)
+	return client.completePowerWrite(response.RequestId)
 }
 
 func (c *Client) alibabaPower(ctx context.Context, region, id, action string) (string, error) {
@@ -344,13 +354,17 @@ func (c *Client) alibabaPower(ctx context.Context, region, id, action string) (s
 		query.Set("ForceStop", "false")
 	}
 	var response struct{ RequestId, Code string }
-	if err := c.alibaba(ctx, "ecs."+region+".aliyuncs.com", api, "2014-05-26", query, &response); err != nil {
+	client := c
+	if c.powerObserver != nil {
+		client = c.writePowerWire(region, id, action, api, []byte(query.Encode()))
+	}
+	if err := client.alibaba(ctx, "ecs."+region+".aliyuncs.com", api, alibabaInstancePowerVersion, query, &response); err != nil {
 		return "", err
 	}
 	if response.Code != "" {
 		return "", c.codeFailure(response.Code)
 	}
-	return operationReceipt(response.RequestId)
+	return client.completePowerWrite(response.RequestId)
 }
 
 func (c *Client) huaweiPower(ctx context.Context, region, id, action string) (string, error) {
@@ -373,7 +387,7 @@ func (c *Client) huaweiPower(ctx context.Context, region, id, action string) (st
 		return "", err
 	}
 	u := url.URL{Scheme: "https", Host: "ecs." + region + ".myhuaweicloud.com",
-		Path: "/v1/" + c.profile.ProjectID + "/cloudservers/action"}
+		Path: "/" + huaweiInstancePowerVersion + "/" + c.profile.ProjectID + "/cloudservers/action"}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
 	if err != nil {
 		return "", &provider.Failure{Kind: provider.InvalidResponse}
@@ -383,10 +397,11 @@ func (c *Client) huaweiPower(ctx context.Context, region, id, action string) (st
 	var result struct {
 		JobID string `json:"job_id"`
 	}
-	if err := c.request(req, &result); err != nil {
+	client := c.writePowerWire(region, id, action, operation, body)
+	if err := client.request(req, &result); err != nil {
 		return "", err
 	}
-	return operationReceipt(result.JobID)
+	return client.completePowerWrite(result.JobID)
 }
 
 func operationReceipt(id string) (string, error) {
