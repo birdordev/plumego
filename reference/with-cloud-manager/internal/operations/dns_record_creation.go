@@ -67,6 +67,9 @@ func (s Store) SubmitDNSRecordCreation(ctx context.Context, token string, scope 
 			if err := ensureDNSRecordVacant(zone, spec, records); err != nil {
 				return nil, err
 			}
+			if err := checkDNSAliasSnapshot(ctx, tx, target, zone, spec.AliasChange(target.Provider, ""), input.ObservedAt); err != nil {
+				return nil, err
+			}
 			encoded, err := json.Marshal(spec)
 			if err != nil {
 				return nil, err
@@ -125,6 +128,9 @@ func checkDNSRecordCreation(ctx context.Context, tx *sql.Tx, w *work) (int64, er
 			return 0, identity.ErrAccountStale
 		}
 		if err := ensureDNSRecordVacant(zone, change.spec, records); err != nil {
+			return 0, err
+		}
+		if err := checkDNSAliasSnapshot(ctx, tx, target, zone, change.spec.AliasChange(target.Provider, ""), time.Time{}); err != nil {
 			return 0, err
 		}
 	}

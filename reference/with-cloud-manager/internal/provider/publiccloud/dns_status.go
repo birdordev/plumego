@@ -22,6 +22,11 @@ func (c *Client) PrepareDNSRecordStatus(ctx context.Context, scope provider.Scop
 	if found.Status != change.Record.Status {
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
+	if change.Enabled {
+		if err := c.checkDNSAliasChain(ctx, scope, change.Zone, found.AliasChange(), found); err != nil {
+			return nil, err
+		}
+	}
 	return func(ctx context.Context) (string, error) {
 		switch c.name {
 		case provider.TencentCVM:
@@ -42,6 +47,11 @@ func (c *Client) ObserveDNSRecordStatus(ctx context.Context, scope provider.Scop
 		return "", err
 	}
 	if record.Status == change.DesiredStatus(c.name) {
+		if change.Enabled {
+			if err := c.checkDNSAliasChain(ctx, scope, change.Zone, record.AliasChange(), record); err != nil {
+				return "", err
+			}
+		}
 		return provider.ActionSucceeded, nil
 	}
 	return provider.ActionPending, nil

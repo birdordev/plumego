@@ -39,6 +39,9 @@ func (c *Client) PrepareDNSRecordCreation(ctx context.Context, scope provider.Sc
 			return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 		}
 	}
+	if spec.AliasChange(c.name, "").HasLoop(zone, c.name, records) {
+		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
+	}
 	switch c.name {
 	case provider.TencentCVM:
 		return func(ctx context.Context) (provider.LaunchReceipt, error) {
@@ -95,10 +98,13 @@ func (c *Client) ObserveDNSRecordCreation(ctx context.Context, scope provider.Sc
 	if found == nil {
 		return "", nil
 	}
-	if !spec.Matches(*found) || found.Line != defaultDNSLine(c.name) {
+	if !spec.Matches(*found) || found.Line != provider.DNSDefaultRecordLine(c.name) {
 		return "", &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	if enabled, _ := provider.DNSRecordEnabled(c.name, found.Status); enabled {
+		if found.AliasChange().HasLoop(zone, c.name, records) {
+			return "", &provider.Failure{Kind: provider.PreconditionFailed}
+		}
 		return receiptID, nil
 	}
 	return "", nil
@@ -110,17 +116,6 @@ func validateDNSCreation(zone provider.DNSZoneRef, spec provider.DNSRecordSpec, 
 		return &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return nil
-}
-
-func defaultDNSLine(vendor string) string {
-	switch vendor {
-	case provider.TencentCVM:
-		return "0"
-	case provider.AlibabaECS:
-		return "default"
-	default:
-		return ""
-	}
 }
 
 func dnsCreationMarker(operation string) string { return "plumego-dns:" + operation }

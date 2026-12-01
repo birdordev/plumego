@@ -169,6 +169,26 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 		t.Fatalf("unexpected disabled result: %+v", done)
 	}
 	allowWrite.Store(true)
+	if f.alias {
+		update.Values = []string{"www-099.example.test"}
+		back := "www-100.example.test"
+		f.loopTarget.Store(&back)
+		refresh()
+		snapshot = read()
+		update.ObservedAt = snapshot.ObservedAt
+		send("snapshot-alias-loop", update, http.StatusConflict)
+		f.loopTarget.Store(nil)
+		refresh()
+		snapshot = read()
+		update.ObservedAt = snapshot.ObservedAt
+		loop := send("remote-alias-loop", update, http.StatusAccepted)
+		f.loopTarget.Store(&back)
+		approve(loop)
+		if done := wait(loop, "failed"); done.OutcomeReason != "dns_record_update_preconditions_unconfirmed" || f.updateWrites.Load() != 0 {
+			t.Fatalf("remote alias loop reached the write: %+v", done)
+		}
+		f.loopTarget.Store(nil)
+	}
 	f.drift.Store(true)
 	stale := send("remote-drift", update, http.StatusAccepted)
 	approve(stale)

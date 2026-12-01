@@ -57,6 +57,25 @@ func DNSCreationTarget(ctx context.Context, tx *sql.Tx, target MutationTarget, z
 	return zone, records, err
 }
 
+func DNSAliasSnapshot(ctx context.Context, tx *sql.Tx, target MutationTarget, zone provider.DNSZoneRef, observed time.Time) ([]provider.DNSRecord, error) {
+	var encoded []byte
+	err := tx.QueryRowContext(ctx, `SELECT snapshot.records
+		FROM cmp_dns_zone_records AS snapshot JOIN cmp_inventory_objects AS o USING(scope_id,external_id)
+		WHERE (snapshot.scope_id,snapshot.external_id,snapshot.credential_revision,snapshot.zone_name)=($1,$2,$3,$4)
+		  AND NOT snapshot.invalidated AND snapshot.zone_name=o.name
+		  AND ($5::timestamptz IS NULL OR snapshot.observed_at=$5)`, target.ScopeID, zone.ID, target.CredentialRevision, zone.Name,
+		sql.NullTime{Time: observed, Valid: !observed.IsZero()}).Scan(&encoded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, identity.ErrAccountStale
+	}
+	if err != nil {
+		return nil, err
+	}
+	var records []provider.DNSRecord
+	err = json.Unmarshal(encoded, &records)
+	return records, err
+}
+
 func CheckDNSZoneName(ctx context.Context, tx *sql.Tx, scopeID int64, zone provider.DNSZoneRef) error {
 	var found bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cmp_inventory_objects

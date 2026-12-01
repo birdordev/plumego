@@ -227,6 +227,27 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	approve(disabled)
 	wait(disabled, "failed")
 	writeEnabled.Store(true)
+	if f.alias {
+		loop := spec
+		loop.Value = "www-099.example.test"
+		f.loopTarget.Store(&spec.Name)
+		if err := refresh(); err != nil {
+			t.Fatal(err)
+		}
+		testsupport.DecodeProjectData(t, request(http.MethodGet, recordsPath, actor, "", nil, http.StatusOK), &snapshot)
+		submit("project", "snapshot-alias-loop", body(loop, snapshot.ObservedAt), http.StatusConflict)
+		f.loopTarget.Store(nil)
+		if err := refresh(); err != nil {
+			t.Fatal(err)
+		}
+		testsupport.DecodeProjectData(t, request(http.MethodGet, recordsPath, actor, "", nil, http.StatusOK), &snapshot)
+		externalLoop := submit("project", "remote-alias-loop", body(loop, snapshot.ObservedAt), http.StatusAccepted)
+		f.loopTarget.Store(&spec.Name)
+		approve(externalLoop)
+		wait(externalLoop, "failed")
+		f.loopTarget.Store(nil)
+		base = body(spec, snapshot.ObservedAt)
+	}
 	drifted := submit("project", "drifted", base, http.StatusAccepted)
 	f.created.Store(&dnsFixtureCreatedRecord{DNSRecordSpec: spec})
 	approve(drifted)

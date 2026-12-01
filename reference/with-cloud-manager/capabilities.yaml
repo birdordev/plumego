@@ -13,6 +13,7 @@ platform:
   priority-cloud-database-protection-alerts: per-owned-instance-backup-and-restore-coverage-alerts-from-enabled-schedules-and-transactional-notification
   billing-allocation-publication: owner-admin-preview-report-and-policy-digest-revision-fence-and-transactional-audit
   priority-cloud-dns-record-update: approved-active-address-and-ttl-update-with-exact-readback
+  priority-cloud-dns-cname-cycle-check: same-zone-snapshot-and-provider-readback-on-create-update-enable
   priority-cloud-bucket-encryption-enable: approved-unconfigured-to-provider-managed-aes256-with-authoritative-observation
   priority-cloud-bucket-versioning-change: approved-incarnation-scoped-single-dispatch-and-authoritative-observation
   priority-cloud-instance-retirement: independently-approved-system-disk-bound-single-dispatch-and-two-evidence-rounds

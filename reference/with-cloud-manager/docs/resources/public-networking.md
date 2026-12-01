@@ -34,6 +34,8 @@ cloud-manager refresh-huawei-dns-zone tenant-id account-id zone-id
 
 管理 CNAME 前应用 `0259_dns_cname_operations` 并升级 API 和长操作 Worker。CNAME 创建、修改、启停和删除使用独立队列。回退到旧 Worker 前，停止受理并排空该队列。
 
+创建、修改或启用指向同一托管区的 CNAME 时，API 使用完整的记录快照检查目标链，发现环路返回 `409 Conflict`。Worker 在派发前复核当前快照和厂商记录列表，观察到写入结果后再次检查。检查会考虑托管区内的通配符、记录线路和默认线路回落，在子区委派、DNAME 重定向或托管区边界处停止。Worker 凭据需要同时具备该区域的完整记录列表读取权限。可通过停用或删除已有记录解除环路。通配符匹配及别名链规则参见 [RFC 4592](https://www.rfc-editor.org/rfc/rfc4592.html#section-3.3.1) 和 [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html#section-3.6.2)。
+
 ## 创建公网 DNS 记录
 
 运行 `cloud-manager migrate` 后，从已刷新的托管区快照选择“申请添加记录”。入口在默认解析线路创建单地址 A、AAAA 记录或单目标 CNAME。CNAME 使用完整 ASCII 域名或 Punycode，大小写及尾点会归一化。托管区顶点、指向自身及同名已有记录的 CNAME 创建会被拒绝。同名同类型记录、CNAME 冲突及子域委派会阻止提交或云端写入。TTL 接受 1 至 604800 秒，厂商套餐可能进一步限制取值。

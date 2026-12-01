@@ -276,6 +276,26 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 	if f.alias {
 		f.enable.Store(true)
 		writeAccess.Store(true)
+		f.lastUpdate.Store(&dnsFixtureUpdateRecord{values: []string{"www-099.example.test"}, ttl: 60})
+		back := "www-100.example.test"
+		f.loopTarget.Store(&back)
+		if err := refresh(); err != nil {
+			t.Fatal(err)
+		}
+		testsupport.DecodeProjectData(t, request(http.MethodGet, recordsPath, actor, "", "", nil, http.StatusOK), &snapshot)
+		submit("project", "snapshot-alias-loop", body(f.recordID(), snapshot.ObservedAt, true), http.StatusConflict)
+		f.loopTarget.Store(nil)
+		if err := refresh(); err != nil {
+			t.Fatal(err)
+		}
+		testsupport.DecodeProjectData(t, request(http.MethodGet, recordsPath, actor, "", "", nil, http.StatusOK), &snapshot)
+		loop := submit("project", "remote-alias-loop", body(f.recordID(), snapshot.ObservedAt, true), http.StatusAccepted)
+		f.loopTarget.Store(&back)
+		approve(loop)
+		if done := wait(loop, "failed"); done.OutcomeReason != "dns_record_status_preconditions_unconfirmed" || f.writes.Load() != 1 {
+			t.Fatalf("remote alias loop reached the write: %+v", done)
+		}
+		f.loopTarget.Store(nil)
 		op := submit("project", "enable-alias", body(f.recordID(), snapshot.ObservedAt, true), http.StatusAccepted)
 		approve(op)
 		wait(op, "succeeded")
@@ -296,6 +316,9 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 	t.Helper()
 	recordID := f.recordID()
 	value := f.recordValue("192.0.2.42")
+	if update := f.lastUpdate.Load(); update != nil {
+		value = update.values[0]
+	}
 	if f.drift.Load() {
 		value = f.recordValue("192.0.2.43")
 	}

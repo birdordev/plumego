@@ -64,6 +64,7 @@ type dnsFixture struct {
 	lastDeleted  atomic.Bool
 	created      atomic.Pointer[dnsFixtureCreatedRecord]
 	lastUpdate   atomic.Pointer[dnsFixtureUpdateRecord]
+	loopTarget   atomic.Pointer[string]
 }
 
 func TestAcceptancePublicCloudDNS(t *testing.T) {
@@ -414,6 +415,9 @@ func (f *dnsFixture) recordsPage(offset int) any {
 		rr, typ, value := fmt.Sprintf("www-%03d", i), "A", "192.0.2.42"
 		if i == 0 {
 			rr, typ, value = "_verification", "TXT", dnsFixtureSecret
+		}
+		if target := f.loopTarget.Load(); i == 99 && target != nil {
+			typ, value = "CNAME", *target
 		}
 		id := i + 1
 		if i == 100 && f.mode.Load() == 3 {
