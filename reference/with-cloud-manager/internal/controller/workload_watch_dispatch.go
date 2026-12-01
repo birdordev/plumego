@@ -9,6 +9,7 @@ import (
 	dbutil "github.com/birdordev/plumego/store/db"
 
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/migrations"
 )
 
@@ -26,6 +27,18 @@ type WorkloadWatchRoundObservation struct {
 	FinishedAt, CommittedBy   time.Time
 	Outcome                   string
 	Snapshot                  *inventory.WorkloadWatchSnapshotEvidence
+}
+
+func (s Store) workloadWatchRoundCommitted(ctx context.Context, j job, finishedAt time.Time, outcome string) (bool, error) {
+	var committed bool
+	err := pgretry.Retry(ctx, func(ctx context.Context) error {
+		return s.db.QueryRowContext(ctx, `SELECT NOT pg_is_in_recovery() AND EXISTS (
+			SELECT 1 FROM cmp_inventory_schedules
+			WHERE schedule_id=$1 AND fence=$2 AND lease_until IS NULL
+			  AND last_finished_at=$3 AND last_outcome=$4
+		)`, j.id, j.fence, finishedAt, outcome).Scan(&committed)
+	})
+	return committed, err
 }
 
 func (s Store) reportWorkloadWatchRound(ctx context.Context, j job, finishedAt time.Time, outcome string, snapshot *inventory.WorkloadWatchSnapshotEvidence) {

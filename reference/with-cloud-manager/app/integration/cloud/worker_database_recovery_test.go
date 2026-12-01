@@ -211,6 +211,7 @@ type commitReplyFault struct {
 	interruptCommit  func()
 	afterLostCommit  func()
 	onReplyLoss      func()
+	afterQuery       func(string)
 	armed, replyLost atomic.Bool
 }
 
@@ -239,7 +240,11 @@ func (c *commitReplyFaultConn) QueryContext(ctx context.Context, query string, a
 	if c.fault.afterLostCommit != nil && query == "SELECT clock_timestamp()" && c.fault.replyLost.Load() {
 		c.fault.afterLostCommit()
 	}
-	return c.workerTestConn.QueryContext(ctx, query, args)
+	rows, err := c.workerTestConn.QueryContext(ctx, query, args)
+	if err == nil && c.fault.afterQuery != nil {
+		c.fault.afterQuery(query)
+	}
+	return rows, err
 }
 
 func (c *commitReplyFaultConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {

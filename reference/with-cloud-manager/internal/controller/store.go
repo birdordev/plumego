@@ -10,6 +10,7 @@ import (
 
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -198,15 +199,15 @@ func scanLeasedSchedule(row *sql.Row, extra ...any) (job, error) {
 }
 
 func (s Store) finish(ctx context.Context, j job, result attemptResult, publish Publish) error {
-	if publish == nil && !j.accountLimited {
-		finished, err := finishSchedule(ctx, s.db, j, result, false)
-		if err == nil && (result.outcome == "failure" || result.outcome == "throttled") {
-			s.reportWorkloadWatchRound(ctx, j, finished.at, result.outcome, nil)
-		}
+	observeWatch := j.task.ScheduleKind == WorkloadWatchScheduleKind && s.observeWatchRound != nil
+	reportFailure := observeWatch && (result.outcome == "failure" || result.outcome == "throttled")
+	if publish == nil && !j.accountLimited && !reportFailure {
+		_, err := finishSchedule(ctx, s.db, j, result, false)
 		return err
 	}
 	var finished scheduleFinish
 	var snapshot *inventory.WorkloadWatchSnapshotEvidence
+	var preparedToCommit bool
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		var err error
 		finished, err = finishSchedule(ctx, tx, j, result, publish != nil)
@@ -217,7 +218,7 @@ func (s Store) finish(ctx context.Context, j job, result attemptResult, publish 
 			if err := publish(ctx, tx); err != nil {
 				return err
 			}
-			if result.outcome == "success" && j.task.ScheduleKind == WorkloadWatchScheduleKind && s.observeWatchRound != nil {
+			if observeWatch && result.outcome == "success" {
 				published, err := inventory.ReadPublishedWorkloadWatch(ctx, tx, j.task.Key, j.task.TargetID, j.task.CredentialRevision)
 				if err != nil {
 					return err
@@ -237,12 +238,23 @@ func (s Store) finish(ctx context.Context, j job, result attemptResult, publish 
 		if !active {
 			return ErrStale
 		}
+		preparedToCommit = true
 		return nil
 	})
-	if err == nil && snapshot != nil {
-		s.reportWorkloadWatchRound(ctx, j, finished.at, result.outcome, snapshot)
+	if snapshot == nil && !reportFailure {
+		return err
 	}
-	return err
+	if err != nil {
+		if !preparedToCommit || !pgretry.Retryable(err) {
+			return err
+		}
+		committed, verifyErr := s.workloadWatchRoundCommitted(ctx, j, finished.at, result.outcome)
+		if !committed || verifyErr != nil {
+			return errors.Join(err, verifyErr)
+		}
+	}
+	s.reportWorkloadWatchRound(ctx, j, finished.at, result.outcome, snapshot)
+	return nil
 }
 
 type scheduleQuerier interface {

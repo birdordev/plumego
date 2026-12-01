@@ -985,6 +985,8 @@ cloud-manager governance inventory-dispatch-stats \
 
 由干净 Git 工作区构建且带 VCS 元数据的订阅控制器会在以上事件中输出 `controller_revision`。同一领取与轮次的版本明确冲突时，离线统计拒绝该证据。旧日志仍可用于普通离线统计。
 
+提交响应丢失时，控制器在 PostgreSQL 主库核对同一计划的租约代次、完成时间和结算结果。匹配时使用原轮次的快照或失败结果输出证据。`TestAcceptancePublicCloudWorkloadWatch` 使用腾讯云、阿里云和华为云协议夹具丢弃成功发布和限流轮次的提交响应，核对快照、退避和各轮仅输出一次的日志。
+
 已提交成功轮次还会记录发布事务中读取的 `cluster_version`，其中 `version` 和 `observed_at` 来自父集群的厂商管理面盘点。集群状态 API 返回同一结构的当前盘点值。字段缺省表示厂商未提供版本。
 
 用 `cloud-manager cloud-accounts schedules TENANT PROJECT ACCOUNT` 在演练前记录计划 ID 对应的账号、地域和集群。使用同一个实际故障窗口分别核验故障集群和健康的同账号集群。以下是健康集群的示例。

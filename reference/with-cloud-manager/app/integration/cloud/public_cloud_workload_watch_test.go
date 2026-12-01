@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -162,9 +163,17 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	manifest := filepath.Join(t.TempDir(), "controller.json")
 	saveWorkloadProfile(t, manifest, profiles)
 	execute := cloud.InventoryScheduleExecutor(db, profiles, nil)
+	controllerDB, fault := workerDBWithLostCommitReply(t, db)
+	var loseNextWatchCommit atomic.Bool
+	loseNextWatchCommit.Store(true)
+	fault.afterQuery = func(query string) {
+		if strings.Contains(query, "RETURNING stamp.lease_until,stamp.at_time") && loseNextWatchCommit.Swap(false) {
+			fault.armed.Store(true)
+		}
+	}
 	var dispatchLog bytes.Buffer
 	runRole := func(ctx context.Context, _ controller.Execute) error {
-		return cloud.RunController(ctx, db, manifest, true, &dispatchLog)
+		return cloud.RunController(ctx, controllerDB, manifest, true, &dispatchLog)
 	}
 	run := func(round watchRound) {
 		t.Helper()
@@ -181,6 +190,9 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	before := f.lists.Load()
 	dispatchStart := postgresDispatchTime(t, db)
 	run(watchRound{expected: "3", next: "5", change: true, reset: true})
+	if !fault.replyLost.Load() {
+		t.Fatal("watch publication did not lose its commit reply")
+	}
 	if f.lists.Load() != before+6 {
 		t.Fatal("watch bootstrap did not list all five collections")
 	}
@@ -195,7 +207,7 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	var dispatch commands.DispatchStatsReport
 	if err := json.Unmarshal(dispatchReport.Bytes(), &dispatch); err != nil || !dispatch.ThresholdMet ||
 		dispatch.ScheduleID != plan || !dispatch.WorkloadWatch || dispatch.Claims < 1 ||
-		dispatch.SuccessfulRounds == nil || *dispatch.SuccessfulRounds < 1 {
+		dispatch.SuccessfulRounds == nil || *dispatch.SuccessfulRounds != 1 {
 		t.Fatalf("unexpected watch dispatch report: %s %v", dispatchReport.String(), err)
 	}
 	store := inventory.NewStore(db)
@@ -237,7 +249,12 @@ func testPublicCloudWorkloadWatch(t *testing.T, cluster *clusterFixture) {
 	if err := dbutil.WithTransaction(ctx, db, nil, func(tx *sql.Tx) error { return stale(ctx, tx) }); !errors.Is(err, inventory.ErrStale) {
 		t.Fatalf("same-content stale checkpoint replaced the newer cursor: %v", err)
 	}
+	fault.replyLost.Store(false)
+	loseNextWatchCommit.Store(true)
 	run(watchRound{expected: "8", throttle: true})
+	if !fault.replyLost.Load() || bytes.Count(dispatchLog.Bytes(), []byte(controller.WorkloadWatchRoundFailedEvent)) != 1 {
+		t.Fatal("throttled watch did not emit exactly one failed-round event after losing its commit reply")
+	}
 	checkStoredWorkloadCheckpoint(t, db, plan, "8", true)
 	retrying := probe.read(t, "project", "", http.StatusOK)
 	if retrying.State != "retrying" || retrying.Watch == nil || retrying.Watch.LastOutcome != "throttled" || retrying.Snapshot == nil {
