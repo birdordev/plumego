@@ -111,7 +111,7 @@ func TestAcceptanceLargeAssetExportUsesOneSnapshotAndRechecksGrants(t *testing.T
 	store := inventory.NewStore(db)
 	q := inventory.Query{Tenant: "tenant", Project: "home", Account: "shared", Limit: 50}
 	pages := 0
-	count, err := store.BuildAssetExport(t.Context(), largeAssetToken, q, func(items []inventory.Asset) error {
+	count, err := store.BuildAssetExport(t.Context(), largeAssetToken, q, nil, func(items []inventory.Asset) error {
 		pages++
 		if pages == 1 {
 			_, err := db.ExecContext(t.Context(), `UPDATE cmp_inventory_objects SET name='after snapshot'
@@ -127,7 +127,7 @@ func TestAcceptanceLargeAssetExportUsesOneSnapshotAndRechecksGrants(t *testing.T
 		t.Fatalf("unexpected export snapshot: %d rows over %d pages, %v", count, pages, err)
 	}
 	pages = 0
-	count, err = store.BuildAssetExport(t.Context(), largeAssetToken, q, func(_ []inventory.Asset) error {
+	count, err = store.BuildAssetExport(t.Context(), largeAssetToken, q, nil, func(_ []inventory.Asset) error {
 		pages++
 		if pages != 1 {
 			return nil

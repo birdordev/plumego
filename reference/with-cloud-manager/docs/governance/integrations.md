@@ -56,7 +56,7 @@ go run ./cmd/cloud-manager cmdb-sync TENANT PROJECT
 go run ./cmd/cloud-manager cmdb-status TENANT PROJECT
 ```
 
-`cmdb-sync` 可以作为调度器中的单次任务运行。每次从 `GET /v1/tenants/{tenant}/projects/{project}/governance/cmdb-snapshot` 读取当前项目的完整清单。接口只接受服务凭据，每个 API 副本最多同时读取两个快照，读取预算为 25 秒。繁忙时返回 429 和 `Retry-After`。CLI 单次运行的预算为 45 秒。
+`cmdb-sync` 可以作为调度器中的单次任务运行。每次从 `GET /v1/tenants/{tenant}/projects/{project}/governance/cmdb-snapshot` 读取当前项目的完整清单。接口只接受服务凭据，每个 API 副本最多同时处理两个不同租户的快照请求，读取预算为 25 秒。同一租户的 CMDB 与大批量 CSV 共享数据库读取名额，适用于连接同一 PostgreSQL 主库并使用同一数据库模式的 API 副本。繁忙时返回 429 和 `Retry-After`。CLI 单次运行的预算为 45 秒。 [快照生成和下载名额](../inventory/project-assets.md#大批量资产导出)
 
 响应媒体类型为 `application/x-ndjson`。首行 `manifest` 含租户、项目、`schema_version=1` 和数据库快照时间。之后每行 `asset` 含资产稳定坐标、厂商、名称、状态、归属版本及项目可见的拓扑边。凭据、网络地址和原始标签留在来源系统。末行 `complete` 含资产条数和此前所有行原始字节的 SHA-256，哈希包含每行的换行符。单次快照上限为 25 万条资产、256 MiB，每行上限为 256 KiB。服务在写末行前于同一新快照复核服务凭据、成员代次和租户资产可见范围。读取期间提交的账号变更、共享撤销或资产归属调整会使该轮快照缺少末行，接收端保留上次发布。其他租户的变更不影响该轮。升级来源库时先应用迁移 `0199_cmdb_visibility_revision`。
 

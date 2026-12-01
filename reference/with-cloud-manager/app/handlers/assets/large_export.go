@@ -25,7 +25,7 @@ import (
 const LargeAssetExportRoute = AssetsRoute + "/" + models.AssetExportLargePath
 
 func LargeAssetExportHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
-	slots := make(chan struct{}, 2)
+	slots := snapshotExportSlots{tenants: make(map[string]struct{})}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store, no-transform")
 		token, ok := transport.RequestCredential(r)
@@ -41,7 +41,7 @@ func LargeAssetExportHandler(store inventory.Store, logger plumelog.StructuredLo
 		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 		defer cancel()
 		if r.Method == http.MethodHead {
-			if _, err := store.BuildAssetExport(ctx, token, query, nil); err != nil {
+			if _, err := store.BuildAssetExport(ctx, token, query, nil, nil); err != nil {
 				writeLargeExportError(w, r, err, logger)
 				return
 			}
@@ -49,32 +49,26 @@ func LargeAssetExportHandler(store inventory.Store, logger plumelog.StructuredLo
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		select {
-		case slots <- struct{}{}:
-			defer func() { <-slots }()
-		default:
-			w.Header().Set("Retry-After", "2")
-			transport.WriteAccountError(w, r, contract.NewErrorBuilder().Type(contract.TypeRateLimited).
-				Message("asset export capacity is busy").Build(), logger)
-			return
-		}
-		writeLargeAssetExport(ctx, w, r, store, token, query, logger)
+		writeLargeAssetExport(ctx, w, r, store, token, query, &slots, logger)
 	})
 }
 
 func writeLargeAssetExport(ctx context.Context, w http.ResponseWriter, r *http.Request, store inventory.Store, token string,
-	query inventory.Query, logger plumelog.StructuredLogger,
+	query inventory.Query, slots *snapshotExportSlots, logger plumelog.StructuredLogger,
 ) {
-	file, err := os.CreateTemp("", "cloud-manager-asset-export-*")
-	if err != nil {
-		writeLargeExportError(w, r, err, logger)
-		return
-	}
-	name := file.Name()
-	if err := os.Remove(name); err == nil {
-		name = ""
-	}
+	var file *os.File
+	var name string
+	var writer *csv.Writer
+	var admitted bool
+	digest := sha256.New()
+	sink := boundedAssetExport{remaining: models.AssetExportMaxBytes}
 	defer func() {
+		if admitted {
+			defer slots.release(query.Tenant)
+		}
+		if file == nil {
+			return
+		}
 		err := file.Close()
 		if name != "" {
 			err = errors.Join(err, os.Remove(name))
@@ -83,9 +77,31 @@ func writeLargeAssetExport(ctx context.Context, w http.ResponseWriter, r *http.R
 			logger.Warn("asset export temporary file cleanup failed", plumelog.Fields{})
 		}
 	}()
-	digest := sha256.New()
-	sink := &boundedAssetExport{output: io.MultiWriter(file, digest), remaining: models.AssetExportMaxBytes}
-	rows, err := stageAssetCSV(ctx, store, token, query, sink)
+	start := func() error {
+		admitted = slots.acquire(query.Tenant)
+		if !admitted {
+			return inventory.ErrSnapshotExportBusy
+		}
+		var err error
+		file, err = os.CreateTemp("", "cloud-manager-asset-export-*")
+		if err != nil {
+			return err
+		}
+		name = file.Name()
+		if err := os.Remove(name); err == nil {
+			name = ""
+		}
+		sink.output = io.MultiWriter(file, digest)
+		writer = csv.NewWriter(&sink)
+		return writeAssetCSVHeader(writer, query.Kind)
+	}
+	rows, err := store.BuildAssetExport(ctx, token, query, start, func(items []inventory.Asset) error {
+		if err := writeAssetCSVRows(writer, query.Kind, items); err != nil {
+			return err
+		}
+		writer.Flush()
+		return writer.Error()
+	})
 	if err == nil {
 		_, err = file.Seek(0, io.SeekStart)
 	}
@@ -112,20 +128,6 @@ func writeLargeAssetExport(ctx context.Context, w http.ResponseWriter, r *http.R
 	}
 }
 
-func stageAssetCSV(ctx context.Context, store inventory.Store, token string, query inventory.Query, output io.Writer) (int, error) {
-	writer := csv.NewWriter(output)
-	if err := writeAssetCSVHeader(writer, query.Kind); err != nil {
-		return 0, err
-	}
-	return store.BuildAssetExport(ctx, token, query, func(items []inventory.Asset) error {
-		if err := writeAssetCSVRows(writer, query.Kind, items); err != nil {
-			return err
-		}
-		writer.Flush()
-		return writer.Error()
-	})
-}
-
 type boundedAssetExport struct {
 	output    io.Writer
 	remaining int64
@@ -142,6 +144,9 @@ func (b *boundedAssetExport) Write(p []byte) (int, error) {
 
 func writeLargeExportError(w http.ResponseWriter, r *http.Request, err error, logger plumelog.StructuredLogger) {
 	switch {
+	case errors.Is(err, inventory.ErrSnapshotExportBusy):
+		writeSnapshotExportBusy(w, r, logger)
+		return
 	case errors.Is(err, inventory.ErrInvalidQuery):
 		err = contract.NewErrorBuilder().Type(contract.TypeBadRequest).Message("invalid asset export query").Build()
 	case errors.Is(err, inventory.ErrExportTooLarge):
@@ -161,7 +166,7 @@ func LargeAssetExportOpenAPI(security []openapi.SecurityRequirement, params []op
 			"401": {Description: "Missing or expired credential"},
 			"403": {Description: "Project access is unavailable or changed during export"},
 			"422": {Description: "The export would exceed the row or byte limit"},
-			"429": {Description: "Both download slots on this replica are in use"},
+			"429": {Description: "The tenant is exporting a snapshot or this replica has no free CSV download slot. Retry using Retry-After."},
 			"503": {Description: "The export could not be prepared"},
 		}}
 }

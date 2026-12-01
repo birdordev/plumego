@@ -18,8 +18,9 @@ type inventoryExportAccess struct {
 }
 
 // BuildAssetExport 在单个快照内逐页写入暂存目标，并在完成后重新校验可见性。
+// 获得项目权限和数据库租户名额后才调用 admit。stage 为空时只检查权限。
 // 调用者只能在成功返回后发布暂存内容。
-func (s Store) BuildAssetExport(ctx context.Context, token string, q Query, stage func([]Asset) error) (int, error) {
+func (s Store) BuildAssetExport(ctx context.Context, token string, q Query, admit func() error, stage func([]Asset) error) (int, error) {
 	if q.Cursor != "" {
 		return 0, ErrInvalidQuery
 	}
@@ -32,10 +33,22 @@ func (s Store) BuildAssetExport(ctx context.Context, token string, q Query, stag
 	count := 0
 	opts := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
 	err = dbutil.WithTransaction(ctx, s.db, opts, func(tx *sql.Tx) error {
+		if stage == nil {
+			_, err := readInventoryViewer(ctx, tx, token, q)
+			return err
+		}
 		var err error
 		initial, err = readInventoryExportAccess(ctx, tx, token, q)
-		if err != nil || stage == nil {
+		if err != nil {
 			return err
+		}
+		if err := admitSnapshotExport(ctx, tx, q.Tenant); err != nil {
+			return err
+		}
+		if admit != nil {
+			if err := admit(); err != nil {
+				return err
+			}
 		}
 		page := Assets{Items: make([]Asset, 0, q.Limit)}
 		for {

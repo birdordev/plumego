@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/birdordev/plumego/contract"
 	plumelog "github.com/birdordev/plumego/log"
 	"github.com/birdordev/plumego/router"
 	"github.com/birdordev/plumego/x/openapi"
@@ -21,7 +20,7 @@ import (
 const CMDBSnapshotRoute = transport.GovernanceRoute + "/cmdb-snapshot"
 
 func CMDBSnapshotHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
-	slots := make(chan struct{}, 2)
+	slots := snapshotExportSlots{tenants: make(map[string]struct{})}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, ok := transport.RequestCredential(r)
@@ -33,23 +32,25 @@ func CMDBSnapshotHandler(store inventory.Store, logger plumelog.StructuredLogger
 			transport.WriteAccountError(w, r, identity.ErrAccountInvalid, logger)
 			return
 		}
-		select {
-		case slots <- struct{}{}:
-			defer func() { <-slots }()
-		default:
-			w.Header().Set("Retry-After", "2")
-			transport.WriteAccountError(w, r, contract.NewErrorBuilder().Type(contract.TypeRateLimited).
-				Message("CMDB snapshot capacity is busy").Build(), logger)
-			return
-		}
-
 		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 		defer cancel()
 		scope := identity.Scope{Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project")}
 		buffer := bufio.NewWriterSize(w, 32<<10)
 		stream := cmdb.NewSnapshotWriter(buffer, cmdb.Project{Tenant: scope.Tenant, Project: scope.Project})
 		started := false
+		admitted := false
+		defer func() {
+			if admitted {
+				slots.release(scope.Tenant)
+			}
+		}()
 		start := func(captured time.Time) error {
+			if r.Method != http.MethodHead {
+				admitted = slots.acquire(scope.Tenant)
+				if !admitted {
+					return inventory.ErrSnapshotExportBusy
+				}
+			}
 			w.Header().Set("Content-Type", cmdb.MediaType+"; charset=utf-8")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.WriteHeader(http.StatusOK)
@@ -64,6 +65,10 @@ func CMDBSnapshotHandler(store inventory.Store, logger plumelog.StructuredLogger
 			write = nil
 		}
 		err := store.StreamCMDB(ctx, token, scope, start, write)
+		if errors.Is(err, inventory.ErrSnapshotExportBusy) && !started {
+			writeSnapshotExportBusy(w, r, logger)
+			return
+		}
 		if err != nil && !started {
 			transport.WriteAccountError(w, r, err, logger)
 			return
@@ -85,7 +90,7 @@ func CMDBSnapshotOpenAPI() openapi.Op {
 			"400": {Description: "unsupported query parameters present"},
 			"401": {Description: "service credentials missing, invalid, expired, or revoked"},
 			"403": {Description: "no project read permission"},
-			"429": {Description: "snapshot concurrency capacity for this API replica is full"},
+			"429": {Description: "The tenant is exporting a snapshot or this replica has no free CMDB download slot. Retry using Retry-After."},
 			"503": {Description: "unable to start reading the snapshot"},
 		}}
 }

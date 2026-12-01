@@ -54,6 +54,9 @@ func (s Store) StreamCMDB(ctx context.Context, token string, scope identity.Scop
 			return err
 		}
 		if write != nil {
+			if err := admitSnapshotExport(ctx, tx, scope.Tenant); err != nil {
+				return err
+			}
 			visibility, err = readInventoryVisibilityRevision(ctx, tx, scope.Tenant, "")
 			if err != nil {
 				return err

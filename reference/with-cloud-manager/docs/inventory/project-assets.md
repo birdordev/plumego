@@ -136,7 +136,9 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 ### 大批量资产导出
 
-`GET /v1/tenants/{tenant}/projects/{project}/assets/export-large` 沿用相同筛选、列和公式防护。上限为 20 万条或 128 MiB，超过任一上限返回 422。API 在同一个 PostgreSQL 快照中生成整份 CSV，逐页写入权限受限的临时文件。生成结束后重新验证请求凭据、项目成员权限及可见性变化，之后才发送下载内容。普通盘点更新不会混入已打开的快照。同一 API 副本同时处理两份导出，容量用完时返回 429 和 `Retry-After`。
+`GET /v1/tenants/{tenant}/projects/{project}/assets/export-large` 沿用相同筛选、列和公式防护。上限为 20 万条或 128 MiB，超过任一上限返回 422。API 在同一个 PostgreSQL 快照中生成整份 CSV，逐页写入权限受限的临时文件。生成结束后重新验证请求凭据、项目成员权限及可见性变化，之后才发送下载内容。普通盘点更新不会混入已打开的快照。
+
+每个 API 副本可同时处理两个不同租户的大批量 CSV 请求。同一租户在该副本最多占一份下载名额，直到响应结束或断开。连接同一 PostgreSQL 主库并使用同一数据库模式的 API 副本还共享按租户的生成名额。CSV 和 CMDB 快照的读取事务共用该名额，事务结束时释放。名额不足时返回 429 和 `Retry-After`。`HEAD` 只执行授权和查询检查。 [PostgreSQL 事务级锁](https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS)
 
 控制台的大批量导出使用同源会话。浏览器有文件保存对话框时，可选择文件位置、查看进度或取消，控制台核对响应字节数后完成文件写入。切换项目或提交新筛选时会取消进行中的控制台写入。其他浏览器通过原生下载管理器保存文件，并可在那里取消下载。反向代理应保留 `Content-Length`，并遵守该路由的 `Cache-Control: no-store, no-transform`。
 
