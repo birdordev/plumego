@@ -58,6 +58,6 @@ export default function ConfigurationPanel({ target, asset, signal }: { target: 
       </li>
     })}</ul> : <p>{translate('ui.no_record')}</p>}
     {configuration.backends ? <BackendSections asset={asset} editable={editable} backends={configuration.backends}
-      classicWeightEditable={canRequestChanges && product === 'alibaba-clb'} groups={configuration.target_groups} /> : null}
+      classicMembersEditable={canRequestChanges && product === 'alibaba-clb'} groups={configuration.target_groups} /> : null}
   </>
 }

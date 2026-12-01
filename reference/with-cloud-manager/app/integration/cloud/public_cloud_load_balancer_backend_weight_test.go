@@ -449,14 +449,14 @@ func (f *backendWeightFixture) serveWeight(t *testing.T, w http.ResponseWriter, 
 	t.Helper()
 	action := r.Header.Get("X-TC-Action")
 	aliAction := r.Header.Get("X-ACS-Action")
-	if f.memberListUnavailable.Load() && (action == "DescribeTargetGroupInstances" || aliAction == "ListServerGroupServers" ||
+	if f.memberListUnavailable.Load() && (action == "DescribeTargetGroupInstances" || aliAction == "ListServerGroupServers" || aliAction == "DescribeVServerGroupAttribute" ||
 		(strings.HasSuffix(r.URL.Path, "/members") && r.Method == http.MethodGet)) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	switch {
-	case f.product == "alibaba-clb" && (aliAction == "DescribeVServerGroupAttribute" || aliAction == "SetVServerGroupAttribute"):
-		if f.alibabaClassicWeight(t, w, r, aliAction) {
+	case f.product == "alibaba-clb" && (aliAction == "DescribeVServerGroupAttribute" || aliAction == "SetVServerGroupAttribute" || aliAction == "RemoveVServerGroupBackendServers"):
+		if f.alibabaClassicMember(t, w, r, aliAction) {
 			return
 		}
 	case action == "DescribeTargetGroupInstances" || action == "ModifyTargetGroupInstancesWeight" || action == "DeregisterTargetGroupInstances":

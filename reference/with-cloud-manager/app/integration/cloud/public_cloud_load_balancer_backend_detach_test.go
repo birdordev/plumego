@@ -35,15 +35,20 @@ func testLoadBalancerBackendDetach(t *testing.T, f *backendWeightFixture) {
 	seedLoadBalancerConfiguration(t, db, &f.loadBalancerConfigurationFixture)
 	f.name.Store("group")
 	f.settled.Store(true)
+	classic := f.product == "alibaba-clb"
 	inv := inventory.NewStore(db)
 	k := inventory.Key{Tenant: "tenant", Account: f.vendor, Region: f.region, Kind: provider.LoadBalancer}
 	q := inventory.LoadBalancerConfigurationQuery{Tenant: "tenant", Project: "project", Account: f.vendor, Region: f.region, ID: f.id}
 	read := func(_ context.Context, _ provider.Scope, req provider.LoadBalancerConfigurationRequest) (provider.LoadBalancerConfiguration, error) {
 		target := f.memberKey(req.BackendSecret, f.member, weightEndpointMember)
 		sibling := f.memberKey(req.BackendSecret, f.other, weightEndpointSibling)
+		group := provider.LoadBalancerTargetGroup{ID: f.group, Name: "group", Exclusive: true}
+		if classic {
+			group.Kind, group.Exclusive = provider.LoadBalancerVirtualGroup, false
+		}
 		return provider.LoadBalancerConfiguration{
 			Listeners:    []provider.LoadBalancerListener{{ID: "listener", Protocol: "TCP", Port: 443, TargetGroupIDs: []string{f.group}}},
-			TargetGroups: []provider.LoadBalancerTargetGroup{{ID: f.group, Name: "group", Exclusive: true}},
+			TargetGroups: []provider.LoadBalancerTargetGroup{group},
 			Backends: &provider.LoadBalancerBackendSnapshot{
 				Members: []provider.LoadBalancerBackendMember{
 					{Key: target, GroupID: f.group, Port: weightEndpointPort, Weight: new(0), WeightEditable: true},
@@ -162,6 +167,13 @@ func testLoadBalancerBackendDetach(t *testing.T, f *backendWeightFixture) {
 		if _, err := store.Approve(ctx, lbConfigurationReviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
+		if classic {
+			var topic string
+			if err := db.QueryRowContext(ctx, `SELECT topic FROM cmp_operation_tasks WHERE id=$1`, op.ID).Scan(&topic); err != nil ||
+				topic != "cmp.load-balancer.alibaba-classic-backend-detach.v1" {
+				t.Fatalf("classic detach operation entered the wrong queue: %s %v", topic, err)
+			}
+		}
 	}
 	wait := func(op operations.Operation, state string) operations.Operation {
 		t.Helper()
@@ -234,7 +246,7 @@ func testLoadBalancerBackendDetach(t *testing.T, f *backendWeightFixture) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("stale refresh did not reach provider")
 	}
-	f.dropReply.Store(f.vendor == provider.TencentCVM)
+	f.dropReply.Store(f.vendor == provider.TencentCVM || (classic && f.member == "i-weight"))
 	armBinding()
 	approve(op)
 	wait(op, "observing")

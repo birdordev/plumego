@@ -29,7 +29,7 @@ func (c *Client) PrepareLoadBalancerBackendWeight(ctx context.Context, scope pro
 	if !c.profile.AllowLoadBalancerBackendWeight || !target.ValidFor(c.name) {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
-	found, err := c.readLoadBalancerBackendWeight(ctx, scope, target)
+	found, err := c.readLoadBalancerBackendMember(ctx, scope, target.LoadBalancerBackendTarget, "")
 	if provider.IsFailure(err, provider.Absent) || (err == nil && (!found.present || !found.ready || found.weight != target.Current)) {
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
@@ -45,7 +45,7 @@ func (c *Client) ObserveLoadBalancerBackendWeight(ctx context.Context, scope pro
 	if !target.ValidFor(c.name) {
 		return "", &provider.Failure{Kind: provider.Unsupported}
 	}
-	found, err := c.readLoadBalancerBackendWeight(ctx, scope, target)
+	found, err := c.readLoadBalancerBackendMember(ctx, scope, target.LoadBalancerBackendTarget, "")
 	if err != nil {
 		return "", err
 	}
@@ -56,13 +56,6 @@ func (c *Client) ObserveLoadBalancerBackendWeight(ctx context.Context, scope pro
 		return provider.ActionSucceeded, nil
 	}
 	return provider.ActionPending, nil
-}
-
-func (c *Client) readLoadBalancerBackendWeight(ctx context.Context, scope provider.Scope, target provider.LoadBalancerBackendWeight) (backendMemberRead, error) {
-	if target.Product == "alibaba-clb" {
-		return c.readAlibabaClassicBackendWeight(ctx, scope, target.LoadBalancerBackendTarget)
-	}
-	return c.readLoadBalancerBackendMember(ctx, scope, target.LoadBalancerBackendTarget, "")
 }
 
 func (c *Client) observeBackendMemberJob(ctx context.Context, region string, product, groupID, receipt, alibabaAction string) (provider.ActionResult, error) {
@@ -86,6 +79,9 @@ func (c *Client) observeBackendMemberJob(ctx context.Context, region string, pro
 func (c *Client) readLoadBalancerBackendMember(ctx context.Context, scope provider.Scope, target provider.LoadBalancerBackendTarget, bindingKey string) (backendMemberRead, error) {
 	if !target.ValidFor(c.name) {
 		return backendMemberRead{}, &provider.Failure{Kind: provider.Unsupported}
+	}
+	if target.Product == "alibaba-clb" {
+		return c.readAlibabaClassicBackendMember(ctx, scope, target, bindingKey)
 	}
 	group, err := c.readExclusiveLoadBalancerGroup(ctx, scope, target.ParentID, target.Product, target.GroupID)
 	if err != nil {

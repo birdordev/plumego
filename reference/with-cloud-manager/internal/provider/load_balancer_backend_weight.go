@@ -11,11 +11,8 @@ type LoadBalancerBackendTarget struct {
 }
 
 func (target LoadBalancerBackendTarget) ValidFor(vendor string) bool {
-	return target.Product != "alibaba-clb" && target.validMember(vendor)
-}
-
-func (target LoadBalancerBackendTarget) validMember(vendor string) bool {
 	return validLoadBalancerProduct(vendor, target.Product) &&
+		(target.Product != "alibaba-clb" || (strings.HasPrefix(target.GroupID, "rsp-") && len(target.GroupID) > len("rsp-"))) &&
 		validLoadBalancerComponentID(target.ParentID) && ValidLoadBalancerTargetGroupID(target.GroupID) &&
 		ValidLoadBalancerBackendKey(target.MemberKey) && len(target.Secret) == 32
 }
@@ -26,8 +23,7 @@ type LoadBalancerBackendWeight struct {
 }
 
 func (target LoadBalancerBackendWeight) ValidFor(vendor string) bool {
-	return target.validMember(vendor) && (target.Product != "alibaba-clb" || (strings.HasPrefix(target.GroupID, "rsp-") && len(target.GroupID) > len("rsp-"))) &&
-		target.Current >= 0 && target.Current <= 100 &&
+	return target.LoadBalancerBackendTarget.ValidFor(vendor) && target.Current >= 0 && target.Current <= 100 &&
 		target.Desired >= 0 && target.Desired <= 100 && target.Current != target.Desired
 }
 

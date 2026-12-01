@@ -312,7 +312,7 @@ Worker 复核独占关系、实例归属、VPC、私网地址和候选绑定是�
 
 ## 解绑已排空的后端成员
 
-迁移 `0065_load_balancer_backend_detach` 后，可通过控制台、CLI 或 API 申请解绑单个成员。当前入口适用于腾讯云通用 CLB、阿里云 ALB/NLB 和华为云 ELB V3 的独占组固定端口成员，要求云端权重已为 0。请确认存量连接已按业务要求排空。解绑移除负载均衡成员的绑定，云服务器仍归所属项目管理。云端写入默认关闭，启用需要账号处于写入模式、Worker 配置 `"allow_load_balancer_backend_detach": true`，每个申请仍须独立审批。
+迁移 `0065_load_balancer_backend_detach` 后，可通过控制台、CLI 或 API 申请解绑单个成员。当前入口适用于腾讯云通用 CLB、阿里云 ALB/NLB 和华为云 ELB V3 的独占组，以及阿里云传统 CLB 的虚拟组，要求成员有固定端口且云端权重已为 0。请确认存量连接已按业务要求排空。解绑移除负载均衡成员的绑定，云服务器仍归所属项目管理。云端写入默认关闭，启用需要账号处于写入模式、Worker 配置 `"allow_load_balancer_backend_detach": true`，每个申请仍须独立审批。
 
 ```sh
 cloud-manager operations detach-load-balancer-backend TENANT PROJECT --idempotency-key REQUEST_KEY --if-match 7 < detach-backend.json
@@ -328,9 +328,12 @@ API 为 `POST /v1/tenants/{tenant}/projects/{project}/load-balancers/detach-back
 | --- | --- |
 | 腾讯云通用 CLB | `DeregisterTargetGroupInstances`，异步任务用 `DescribeTaskStatus` 查询。 [解绑目标组服务器](https://cloud.tencent.com/document/product/214/40557) |
 | 阿里云 ALB 与 NLB | `RemoveServersFromServerGroup`，ALB 核对 `ListAsynJobs` 返回的任务，NLB 核对 `GetJobStatus`。 [ALB 解绑](https://www.alibabacloud.com/help/en/slb/application-load-balancer/developer-reference/api-alb-2020-06-16-removeserversfromservergroup) · [NLB 解绑](https://www.alibabacloud.com/help/en/slb/network-load-balancer/developer-reference/api-nlb-2022-04-30-removeserversfromservergroup) |
+| 阿里云传统 CLB | `RemoveVServerGroupBackendServers` 按组、类型、端口和适用的 IP 摘除一个成员。用 `DescribeVServerGroupAttribute` 核对父实例和完整成员列表。 [解绑虚拟组成员](https://www.alibabacloud.com/help/en/slb/classic-load-balancer/developer-reference/api-slb-2014-05-15-removevservergroupbackendservers) |
 | 华为云 ELB V3 | 按 IAM 项目、组和成员调用 `DeleteMember`，通过同组完整成员列表确认解绑。 [删除后端服务器](https://support.huaweicloud.com/api-elb/DeleteMember.html) |
 
 Worker 发送前复核审批、归属、独占关联、成员当前权重和唯一身份，并保存厂商实际绑定标识的摘要。结果未知时只读核对。错误、成员仍存在或异步任务未结束都会中断连续缺失证据。连续两次完整观测确认同一绑定已消失后，平台在同一事务清理该成员及能归属到它的健康记录、拦截此前启动的刷新并写入成功事件。真实厂商沙箱仍待验收。
+
+应用 `0257_alibaba_classic_backend_detach` 并升级 API 和长操作 Worker 后，可申请从传统 CLB 虚拟组摘除已排空的 ECS、ENI 和 ECI 成员。ECS 的绑定摘要使用实例 ID 和端口，成员地址变化时仍追踪原绑定。ENI 和 ECI 的摘要包含具体 IP。该动作使用独立队列，回退到旧 Worker 前先停止受理并排空。
 
 ## 弹性公网 IP 盘点
 

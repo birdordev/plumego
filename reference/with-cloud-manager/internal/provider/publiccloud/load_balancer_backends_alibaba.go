@@ -219,7 +219,7 @@ func (c *Client) alibabaClassicLBMembers(ctx context.Context, region, parent, gr
 		if err != nil {
 			return err
 		}
-		selector, ok := row.weightSelector()
+		selector, ok := row.selector()
 		editable := dst.stable && ok && counts[selector] == 1 && row.Weight != nil
 		if err := dst.addMember(provider.LoadBalancerBackendMember{Key: key, GroupID: group, Port: row.Port, Weight: row.Weight, WeightEditable: editable}); err != nil {
 			return err

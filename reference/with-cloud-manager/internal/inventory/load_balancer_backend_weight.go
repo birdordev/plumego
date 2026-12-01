@@ -19,7 +19,7 @@ func loadBalancerBackendIdentity(ctx context.Context, tx *sql.Tx, scopeID int64,
 	return
 }
 
-func LoadBalancerBackendMutationTarget(ctx context.Context, tx *sql.Tx, target MutationTarget, change *provider.LoadBalancerBackendTarget, currentWeight int, beforeWrite, weightChange bool) error {
+func LoadBalancerBackendMutationTarget(ctx context.Context, tx *sql.Tx, target MutationTarget, change *provider.LoadBalancerBackendTarget, currentWeight int, beforeWrite bool) error {
 	var err error
 	change.Product, change.Secret, err = loadBalancerBackendIdentity(ctx, tx, target.ScopeID, change.ParentID)
 	if err != nil || !beforeWrite {
@@ -31,10 +31,10 @@ func LoadBalancerBackendMutationTarget(ctx context.Context, tx *sql.Tx, target M
   SELECT 1 FROM cmp_load_balancer_configurations AS c
   CROSS JOIN LATERAL jsonb_array_elements(c.configuration#>'{backends,members}') AS m(item)
   WHERE (c.scope_id,c.external_id,c.credential_revision)=($1,$2,$3)
-    AND c.configuration->'target_groups' @> jsonb_build_array(CASE WHEN $7::boolean AND $8='alibaba-clb'
+    AND c.configuration->'target_groups' @> jsonb_build_array(CASE WHEN $7='alibaba-clb'
         THEN jsonb_build_object('id',$4::text,'kind','virtual') ELSE jsonb_build_object('id',$4::text,'exclusive',true) END)
     AND m.item @> jsonb_build_object('group_id',$4::text,'key',$5::text,'weight',$6::int,'weight_editable',true))`,
-		target.ScopeID, change.ParentID, target.CredentialRevision, change.GroupID, change.MemberKey, currentWeight, weightChange, change.Product).Scan(&eligible)
+		target.ScopeID, change.ParentID, target.CredentialRevision, change.GroupID, change.MemberKey, currentWeight, change.Product).Scan(&eligible)
 	if err == nil && !eligible {
 		return identity.ErrAccountStale
 	}
@@ -79,7 +79,8 @@ func RecordLoadBalancerBackendDetach(ctx context.Context, tx *sql.Tx, scopeID, c
    WHERE NOT item @> jsonb_build_object('group_id',$4::text,'key',$5::text)
   ),'[]'::jsonb))
   WHERE (c.scope_id,c.external_id,c.credential_revision)=($1,$2,$3)
-   AND c.configuration->'target_groups' @> jsonb_build_array(jsonb_build_object('id',$4::text,'exclusive',true))
-   AND jsonb_typeof(c.configuration->'backends')='object'`, scopeID, change.ParentID, credentialRevision, change.GroupID, change.MemberKey)
+   AND c.configuration->'target_groups' @> jsonb_build_array(CASE WHEN $6='alibaba-clb'
+       THEN jsonb_build_object('id',$4::text,'kind','virtual') ELSE jsonb_build_object('id',$4::text,'exclusive',true) END)
+   AND jsonb_typeof(c.configuration->'backends')='object'`, scopeID, change.ParentID, credentialRevision, change.GroupID, change.MemberKey, change.Product)
 	return err
 }

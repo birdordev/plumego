@@ -16,6 +16,7 @@ import (
 )
 
 const detachLoadBalancerBackend = "detach-load-balancer-backend"
+const AlibabaClassicBackendDetachMigration = "0257_alibaba_classic_backend_detach"
 
 type LoadBalancerBackendDetachInput struct {
 	Account       string `json:"account"`
@@ -48,7 +49,7 @@ func (s Store) SubmitLoadBalancerBackendDetach(ctx context.Context, token string
 	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.LoadBalancer, input.Account, input.Region, input.AssetID, detachLoadBalancerBackend, input.TargetGroupID, digest,
 		func(ctx context.Context, tx *sql.Tx, _ identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
 			change := provider.LoadBalancerBackendTarget{ParentID: input.AssetID, GroupID: input.TargetGroupID, MemberKey: input.MemberKey}
-			if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, target, &change, 0, true, false); err != nil {
+			if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, target, &change, 0, true); err != nil {
 				return nil, err
 			}
 			if !change.ValidFor(target.Provider) {
@@ -79,10 +80,11 @@ func checkLoadBalancerBackendDetach(ctx context.Context, tx *sql.Tx, w *work) (i
 	if err != nil {
 		return 0, err
 	}
-	if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, resource, target, 0, beforeWrite, false); err != nil {
+	if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, resource, target, 0, beforeWrite); err != nil {
 		return 0, err
 	}
-	if target.Product != product || !target.ValidFor(resource.Provider) || (!beforeWrite && !provider.ValidLoadBalancerBackendKey(w.backendDetachBinding)) {
+	if (w.queueTopic != "" && w.queueTopic != loadBalancerTaskTopic(w.Action, product)) || target.Product != product ||
+		!target.ValidFor(resource.Provider) || (!beforeWrite && !provider.ValidLoadBalancerBackendKey(w.backendDetachBinding)) {
 		return 0, identity.ErrAccountStale
 	}
 	return resource.CredentialRevision, nil

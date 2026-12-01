@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -23,7 +24,7 @@ type alibabaClassicBackendSelector struct {
 	Port     string `json:"Port"`
 }
 
-func (row alibabaClassicBackend) weightSelector() (alibabaClassicBackendSelector, bool) {
+func (row alibabaClassicBackend) selector() (alibabaClassicBackendSelector, bool) {
 	if row.Port < 1 || row.Port > 65535 {
 		return alibabaClassicBackendSelector{}, false
 	}
@@ -47,14 +48,18 @@ func (row alibabaClassicBackend) weightSelector() (alibabaClassicBackendSelector
 func alibabaClassicBackendSelectors(rows []alibabaClassicBackend) map[alibabaClassicBackendSelector]int {
 	counts := make(map[alibabaClassicBackendSelector]int, len(rows))
 	for _, row := range rows {
-		if selector, ok := row.weightSelector(); ok {
+		if selector, ok := row.selector(); ok {
 			counts[selector]++
 		}
 	}
 	return counts
 }
 
-func (c *Client) readAlibabaClassicBackendWeight(ctx context.Context, scope provider.Scope, target provider.LoadBalancerBackendTarget) (backendMemberRead, error) {
+func (selector alibabaClassicBackendSelector) bindingKey(reader *loadBalancerBackendRead) string {
+	return reader.keyFor("alibaba-classic-binding\x00" + strings.Join([]string{selector.Type, selector.ServerID, selector.ServerIP, selector.Port}, "\x00"))
+}
+
+func (c *Client) readAlibabaClassicBackendMember(ctx context.Context, scope provider.Scope, target provider.LoadBalancerBackendTarget, bindingKey string) (backendMemberRead, error) {
 	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {
 		return backendMemberRead{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
@@ -70,6 +75,17 @@ func (c *Client) readAlibabaClassicBackendWeight(ctx context.Context, scope prov
 		return backendMemberRead{}, invalidLoadBalancerBackend()
 	}
 	reader := newLoadBalancerBackendRead(target.Secret)
+	if bindingKey != "" {
+		present := false
+		for _, row := range rows {
+			selector, ok := row.selector()
+			if !ok {
+				return backendMemberRead{}, invalidLoadBalancerBackend()
+			}
+			present = present || selector.bindingKey(reader) == bindingKey
+		}
+		return backendMemberRead{present: present, ready: true}, nil
+	}
 	counts := alibabaClassicBackendSelectors(rows)
 	var found backendMemberRead
 	for _, row := range rows {
@@ -80,29 +96,33 @@ func (c *Client) readAlibabaClassicBackendWeight(ctx context.Context, scope prov
 		if key != target.MemberKey {
 			continue
 		}
-		selector, ok := row.weightSelector()
+		selector, ok := row.selector()
 		if found.present || !ok || counts[selector] != 1 || row.Weight == nil || *row.Weight < 0 || *row.Weight > 100 {
 			return backendMemberRead{}, invalidLoadBalancerBackend()
 		}
 		found = backendMemberRead{present: true, ready: true, weight: *row.Weight,
+			bindingKey: selector.bindingKey(reader),
 			setWeight: func(ctx context.Context, weight int) (string, error) {
-				return c.setAlibabaClassicBackendWeight(ctx, scope.Region, target.GroupID, selector, weight)
+				return c.writeAlibabaClassicBackendMember(ctx, scope.Region, target.GroupID, "SetVServerGroupAttribute", selector, strconv.Itoa(weight))
+			},
+			detach: func(ctx context.Context) (string, error) {
+				return c.writeAlibabaClassicBackendMember(ctx, scope.Region, target.GroupID, "RemoveVServerGroupBackendServers", selector, "")
 			}}
 	}
 	return found, nil
 }
 
-func (c *Client) setAlibabaClassicBackendWeight(ctx context.Context, region, groupID string, selector alibabaClassicBackendSelector, weight int) (string, error) {
+func (c *Client) writeAlibabaClassicBackendMember(ctx context.Context, region, groupID, action string, selector alibabaClassicBackendSelector, weight string) (string, error) {
 	body, err := json.Marshal([]struct {
 		alibabaClassicBackendSelector
-		Weight string
-	}{{selector, strconv.Itoa(weight)}})
+		Weight string `json:",omitempty"`
+	}{{selector, weight}})
 	if err != nil {
 		return "", err
 	}
 	query := url.Values{"RegionId": {region}, "VServerGroupId": {groupID}, "BackendServers": {string(body)}}
 	var result struct{ Code, RequestId, VServerGroupId string }
-	if err := c.alibaba(ctx, alibabaClassicLBEndpoint(region), "SetVServerGroupAttribute", "2014-05-15", query, &result); err != nil {
+	if err := c.alibaba(ctx, alibabaClassicLBEndpoint(region), action, "2014-05-15", query, &result); err != nil {
 		return "", err
 	}
 	if result.Code != "" {

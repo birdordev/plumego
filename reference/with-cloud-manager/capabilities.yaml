@@ -342,6 +342,7 @@ providers:
     load-balancer-backend-weight: independently-approved-single-member-in-exclusive-group
     load-balancer-classic-virtual-group-weight: fixed-port-ecs-eni-eci-with-exact-member-readback
     load-balancer-backend-detach: approved-drained-member-and-two-complete-absence-observations
+    load-balancer-classic-virtual-group-detach: fixed-port-ecs-eni-eci-with-two-complete-absence-observations
     load-balancer-backend-attach: approved-owned-instance-in-same-vpc-with-zero-initial-weight
     instance-resize-config: instance_resize_sizes
     instance-resize-observation: same-zone-configured-type-observed-before-separate-start
