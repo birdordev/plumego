@@ -16,6 +16,7 @@ type releaseWorkloadScaleCase struct {
 	Replicas                *int   `json:"replicas"`
 	IsolationManifestSHA256 string `json:"isolation_manifest_sha256,omitempty"`
 	RequireHPABlock         bool   `json:"require_hpa_block,omitempty"`
+	RestoreCase             string `json:"restore_case,omitempty"`
 }
 
 func (c releaseWorkloadScaleCase) change() provider.WorkloadScaleChange {

@@ -257,6 +257,12 @@ openssl pkeyutl -sign -rawin -inkey observer-private.pem \
 
 门禁绑定候选构建、操作 ID、项目、厂商账号、地域、集群、工作负载 UID、期望副本数、受理时的快照和授权代次。它还核对版本盘点时间、终态事件与观测窗口，以及报告中的显式 Pod 数量、就绪数和终止数。诊断见 `cases[].workload_convergence`。现场审阅应核对厂商原始结果、应用探针和回退记录。账号凭据或归属在采集前发生变化时，重新安排用例并取得新证据。
 
+#### 将缩至零与恢复绑定到同一次演练
+
+在已启用 `require_workload_convergence` 的批准策略中设置 `require_workload_zero_restore: true`。每个预期成功的缩至零用例都必须在 `workload_scale.restore_case` 填写一个独立恢复用例的 `name`。恢复用例指定同一厂商、账号、地域、Kubernetes 版本、集群、命名空间、类型、名称和 UID，填写 `current_replicas: 0`，将 `replicas` 设为停运前的副本数。单个恢复用例只可对应一次停运。在仍启用 `require_workload_convergence` 的策略内，也可以仅为指定的缩至零用例填写 `restore_case`。
+
+先归档缩至零的 Pod 观测报告，再提交恢复申请。恢复用例须使用新的受理快照，并保持凭据和归属代次一致。完成恢复后采集第二份 Pod 观测报告。门禁根据签名报告和当前只读操作账本核对两次操作的顺序，以及恢复时已推进的工作负载代次。配对结果在缩至零用例的 `cases[].workload_restore` 中列出恢复用例和操作 ID。 [Kubernetes 对象代次](https://kubernetes.io/docs/reference/kubernetes-api/definitions/object-meta-v1-meta/)
+
 #### 将扩缩容权限预检纳入签名验收
 
 先应用 `0264_workload_scale_admission` 并升级 API 副本。已受理操作保留原有意图，新申请的详情增加 `workload_scale_admission`，记录提交时的工作负载快照、盘点所得 Kubernetes 版本、凭据代次和归属版本。

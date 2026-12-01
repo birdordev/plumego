@@ -55,6 +55,7 @@ type operationReleaseResult struct {
 	WorkloadIsolation       *releaseWorkloadIsolationResult     `json:"workload_isolation,omitempty"`
 	WorkloadAccessPreflight *releaseWorkloadPreflightResult     `json:"workload_access_preflight,omitempty"`
 	WorkloadConvergence     *releaseWorkloadConvergenceResult   `json:"workload_convergence,omitempty"`
+	WorkloadRestore         *releaseWorkloadRestoreResult       `json:"workload_restore,omitempty"`
 	ReceiptLossWitness      *releaseReceiptLossWitnessResult    `json:"receipt_loss_witness,omitempty"`
 }
 
@@ -188,13 +189,16 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 				issues = append(issues, checked.Issue)
 			}
 		}
-		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0) {
+		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0 || policy.RequireWorkloadConvergence) {
 			verifiedOperations[c.Name] = verified
 		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
 			WorkloadIsolation: isolation, WorkloadAccessPreflight: preflight, WorkloadConvergence: convergence, ReceiptLossWitness: receiptLossWitness})
 		report.Passed = report.Passed && len(issues) == 0
+	}
+	if policy.RequireWorkloadConvergence && !verifyWorkloadRestorations(report.Cases, verifiedOperations) {
+		report.Passed = false
 	}
 	var rollout *operations.ProjectRolloutSnapshot
 	var rolloutRead bool

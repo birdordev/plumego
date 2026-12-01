@@ -40,6 +40,7 @@ type operationReleasePolicy struct {
 	RequireWorkloadIsolation        bool                           `json:"require_workload_isolation,omitempty"`
 	RequireWorkloadAccessPreflight  bool                           `json:"require_workload_access_preflight,omitempty"`
 	RequireWorkloadConvergence      bool                           `json:"require_workload_convergence,omitempty"`
+	RequireWorkloadZeroRestore      bool                           `json:"require_workload_zero_restore,omitempty"`
 }
 
 type operationReleaseCase struct {
@@ -187,6 +188,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		((policy.Capacity.RequireInventoryContinuity || policy.Capacity.RequireWorkloadAPIRevision ||
 			policy.Capacity.RequireOperationTargetBinding || policy.Capacity.RequireOperationResourceBinding) && !policy.RequireAPIRevision)) {
 		return policy, nil, invalid
+	}
+	if !validReleaseWorkloadRestorePolicy(policy) {
+		return policy, nil, errors.New("invalid workload zero restore policy")
 	}
 	if !validReleaseRecoveryPolicy(policy) || !validReleaseCloudPreflightPolicy(policy) ||
 		(policy.ProjectIsolation != nil && !policy.ProjectIsolation.valid(policy)) {

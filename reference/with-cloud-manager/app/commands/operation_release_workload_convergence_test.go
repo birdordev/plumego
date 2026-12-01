@@ -33,7 +33,7 @@ func TestAcceptanceOperationReleaseBindsWorkloadConvergence(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(&report)
 			}
-			writeWorkloadConvergenceArtifact(t, &f, report)
+			writeWorkloadConvergenceArtifact(t, &f, 0, report)
 			if tc.name == "tampered evidence" {
 				writeReleaseFixture(t, f.root, f.records[0].WorkloadConvergence.Path, []byte(`{}`))
 			}
@@ -74,7 +74,7 @@ func TestOperationReleaseRequiresWorkloadConvergenceForSuccessOnly(t *testing.T)
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, report, _ := workloadConvergenceReleaseFixture(t, true)
-			writeWorkloadConvergenceArtifact(t, &f, report)
+			writeWorkloadConvergenceArtifact(t, &f, 0, report)
 			tc.edit(&f)
 			got, err := f.run(t, serveReleaseFixture(t, f, nil), nil, nil)
 			if err == nil || got.Version != 0 {
@@ -103,13 +103,13 @@ func workloadConvergenceReleaseFixture(t *testing.T, zero bool) (releaseGateFixt
 	return f, report, admission
 }
 
-func writeWorkloadConvergenceArtifact(t *testing.T, f *releaseGateFixture, report operations.WorkloadConvergenceReport) {
+func writeWorkloadConvergenceArtifact(t *testing.T, f *releaseGateFixture, index int, report operations.WorkloadConvergenceReport) {
 	t.Helper()
 	data, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const name = "workload-convergence.json"
+	name := f.records[index].Name + "-workload-convergence.json"
 	writeReleaseFixture(t, f.root, name, data)
-	f.records[0].WorkloadConvergence = &releaseArtifact{Path: name, SHA256: releaseSHA256(data)}
+	f.records[index].WorkloadConvergence = &releaseArtifact{Path: name, SHA256: releaseSHA256(data)}
 }
