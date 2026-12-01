@@ -155,7 +155,7 @@ var _ mq.TaskStore = (*SQLStore)(nil)
 func TestSQLReserveIncludesExpiredLeases(t *testing.T) {
 	store := NewSQL(nil, DefaultSQLConfig())
 	now := time.Unix(12345, 0)
-	query, _, args := store.buildReserveSelect(mq.ReserveOptions{Topics: []string{"send"}, Limit: 2}, now, "", false)
+	query, _, args := store.buildReserveSelect(mq.ReserveOptions{Topics: []string{"send"}, Limit: 2}, now, reservationTarget{}, false)
 	if !strings.Contains(query, "WHERE (status = 'queued' OR (status = 'leased' AND lease_until < $1))") ||
 		!strings.Contains(query, "AND available_at <= $1 AND (expires_at IS NULL OR expires_at > $1)") ||
 		!strings.Contains(query, "AND topic IN ($2)") ||
@@ -176,7 +176,7 @@ func TestSQLTenantRotationKeepsEligibilityAndAging(t *testing.T) {
 	cfg.PriorityAging = time.Minute
 	s := NewSQL(nil, cfg)
 	now := time.Unix(12345, 0)
-	query, nextTenant, args := s.buildReserveSelect(mq.ReserveOptions{Topics: []string{"first", "second"}, Limit: 2}, now, "", true)
+	query, nextTenant, args := s.buildReserveSelect(mq.ReserveOptions{Topics: []string{"first", "second"}, Limit: 2}, now, reservationTarget{}, true)
 	for _, predicate := range []string{"topic IN ($3, $4)", "b.task_id = mq_tasks.id", "scope.task_id = mq_tasks.id", "available_at <= $1"} {
 		if !strings.Contains(query, predicate) || !strings.Contains(nextTenant, predicate) {
 			t.Fatalf("tenant and task selection must share %q: %s %s", predicate, nextTenant, query)
@@ -185,6 +185,29 @@ func TestSQLTenantRotationKeepsEligibilityAndAging(t *testing.T) {
 	if !strings.Contains(query, "<= $2") || !strings.HasSuffix(query, "LIMIT $5 FOR UPDATE SKIP LOCKED") ||
 		!slices.Equal(args, []any{now, now.Add(-time.Minute), "first", "second", 2}) {
 		t.Fatalf("aging and rotation arguments: %s %v", query, args)
+	}
+}
+
+func TestSQLTargetedReservationBindsTenantAndTask(t *testing.T) {
+	now := time.Unix(12345, 0)
+	for _, dialect := range []Dialect{DialectPostgres, DialectMySQL} {
+		t.Run(string(dialect), func(t *testing.T) {
+			cfg := DefaultSQLConfig()
+			cfg.Dialect = dialect
+			cfg.ReservationScopeTable = "short_tasks"
+			s := NewSQL(nil, cfg)
+			target := reservationTarget{tenant: "tenant", taskID: "task-'quoted"}
+			query, nextTenant, args := s.buildReserveSelect(mq.ReserveOptions{Topics: []string{"send"}, Limit: 4}, now, target, false)
+			expected := []any{now, "send", target.tenant, target.taskID, 4}
+			predicate := "tenant_id = $3 AND id = $4"
+			if dialect == DialectMySQL {
+				expected = []any{mq.TaskStatusQueued, mq.TaskStatusLeased, now, now, now, "send", target.tenant, target.taskID, 4}
+				predicate = "tenant_id = ? AND id = ?"
+			}
+			if !strings.Contains(query, predicate) || strings.Contains(query, target.taskID) || nextTenant != "" || !slices.Equal(args, expected) {
+				t.Fatalf("targeted reservation predicate or arguments mismatch: %s %v", query, args)
+			}
+		})
 	}
 }
 

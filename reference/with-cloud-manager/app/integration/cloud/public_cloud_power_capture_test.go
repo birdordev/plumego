@@ -54,6 +54,9 @@ func TestAcceptancePriorityCloudPowerCapture(t *testing.T) {
 			transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
 			profile := pitrWorkerProfile(t, fixture)
 			from := time.Now().UTC().Add(-time.Minute)
+			parked := submitFixturePower(t, api, fixture.provider, fixture.region, target.parked, pitrServiceToken, "start",
+				"pending-outside-capture", http.StatusAccepted)
+			pitrExec(t, db, `UPDATE cmp_operation_tasks SET priority=100 WHERE id=$1`, parked.ID)
 			for i, action := range []string{"start", "stop"} {
 				op := submitPITRPower(t, api, fixture, action, "observed-"+action)
 				scope := cloud.PowerReceiptCaptureTarget{Tenant: "tenant", Project: "project", Operation: op.ID, Case: action,
@@ -65,6 +68,12 @@ func TestAcceptancePriorityCloudPowerCapture(t *testing.T) {
 					t.Fatal(err)
 				}
 				runCaptureWorker(t, db, profile, revision, op.ID, capture, transport)
+				var parkedStatus string
+				var parkedAttempts int
+				if err := db.QueryRowContext(t.Context(), `SELECT status,attempts FROM cmp_operation_tasks WHERE id=$1`, parked.ID).
+					Scan(&parkedStatus, &parkedAttempts); err != nil || parkedStatus != "queued" || parkedAttempts != 0 {
+					t.Fatalf("capture touched an unrelated task: %s %d %v", parkedStatus, parkedAttempts, err)
+				}
 				verifyReceiptLossEventPages(t, api, op.ID)
 				if fixture.writes.Load() != int32(i+1) {
 					t.Fatalf("%s made %d total provider writes", action, fixture.writes.Load())

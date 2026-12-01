@@ -162,6 +162,9 @@ func (s Store) finishWorkerTask(ctx context.Context, task mq.Task, retry bool) e
 }
 
 func (s Store) reserveWorkerTask(ctx context.Context, opts mq.ReserveOptions) ([]mq.Task, error) {
+	if s.powerObservation != nil {
+		return s.queue.ReserveTenantTask(ctx, opts, s.workerTenant, s.powerObservation.operation)
+	}
 	if s.workerTenant != "" {
 		return s.queue.ReserveTenant(ctx, opts, s.workerTenant)
 	}
@@ -192,8 +195,9 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 		return true, nil
 	}
 	scope := provider.Scope{Provider: w.binding.Provider, RemoteIdentity: w.binding.RemoteIdentity, Region: w.Region, Kind: provider.Instance}
-	if s.observePower != nil && w.ResourceKind == provider.Instance && (w.Action == "start" || w.Action == "stop") {
-		client = s.observePower(w.actor, w.Operation, scope.Provider, client)
+	if observation := s.powerObservation; observation != nil && w.ID == observation.operation &&
+		w.ResourceKind == provider.Instance && (w.Action == "start" || w.Action == "stop") {
+		client = observation.observe(w.actor, w.Operation, scope.Provider, client)
 	}
 	if w.ResourceKind == provider.BareMetal {
 		if closer, ok := client.(interface{ Close() }); ok {

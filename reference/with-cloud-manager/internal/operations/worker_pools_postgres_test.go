@@ -14,6 +14,7 @@ import (
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/provider"
 )
 
 func TestAcceptanceOperationWorkerPools(t *testing.T) {
@@ -151,5 +152,50 @@ func TestAcceptanceOperationWorkerPools(t *testing.T) {
 		if err != nil || !at.Equal(tc.want) {
 			t.Fatalf("next available crossed pools: got %s %v, want %s", at, err, tc.want)
 		}
+	}
+
+	seed("quiet", "capture", "start", 1, 1, now)
+	seed("quiet", "capture-sibling", "start", 1, 100, now)
+	seed("quiet", "capture-expiring", "start", 2, 10, now)
+	exec(`UPDATE cmp_operation_tasks SET expires_at=$1 WHERE id LIKE 'capture-expiring-%'`, now)
+	targeted := func(tenant, id string) Store {
+		t.Helper()
+		store, err := short.WithWorkerTenant(tenant).WithPowerOperationObserver(id,
+			func(_ identity.Scope, _ Operation, _ string, client provider.InstanceOperator) provider.InstanceOperator {
+				return client
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store
+	}
+	if tasks := claim(targeted("hot", "capture-1"), now, "other-tenant"); len(tasks) != 0 {
+		t.Fatalf("targeted worker crossed tenant: %+v", tasks)
+	}
+	if tasks := claim(targeted("hot", "older-long-1"), now.Add(2*time.Minute), "other-pool"); len(tasks) != 0 {
+		t.Fatalf("targeted worker crossed pool: %+v", tasks)
+	}
+	worker := targeted("quiet", "capture-1")
+	if tasks := claim(worker, now, "capture"); len(tasks) != 1 || tasks[0].ID != "capture-1" {
+		t.Fatalf("targeted worker claimed a different task: %+v", tasks)
+	}
+	if tasks := claim(worker, now, "capture-duplicate"); len(tasks) != 0 {
+		t.Fatalf("targeted worker crossed an active lease: %+v", tasks)
+	}
+	if tasks := claim(worker, now.Add(time.Minute+time.Microsecond), "capture-takeover"); len(tasks) != 1 || tasks[0].ID != "capture-1" || tasks[0].Attempts != 2 {
+		t.Fatalf("targeted worker did not reclaim its expired lease: %+v", tasks)
+	}
+	if tasks := claim(targeted("quiet", "capture-expiring-1"), now, "capture-expiration"); len(tasks) != 0 {
+		t.Fatalf("targeted worker reserved an expired task: %+v", tasks)
+	}
+	var sibling, expiredTarget, expiredSibling string
+	if err := db.QueryRowContext(ctx, `SELECT
+		(SELECT status FROM cmp_operation_tasks WHERE id='capture-sibling-1'),
+		(SELECT status FROM cmp_operation_tasks WHERE id='capture-expiring-1'),
+		(SELECT status FROM cmp_operation_tasks WHERE id='capture-expiring-2')`).Scan(&sibling, &expiredTarget, &expiredSibling); err != nil {
+		t.Fatal(err)
+	}
+	if sibling != "queued" || expiredTarget != "expired" || expiredSibling != "queued" {
+		t.Fatalf("targeted worker crossed the approved task: %s %s %s", sibling, expiredTarget, expiredSibling)
 	}
 }

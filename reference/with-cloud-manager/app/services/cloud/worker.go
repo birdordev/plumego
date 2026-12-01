@@ -114,7 +114,7 @@ func ConfiguredOperationWorkerStore(db *sql.DB, cfg WorkerConfig) (operations.St
 			if cfg.Pool == "long" {
 				return operations.Store{}, errors.New("receipt capture requires the short or shared worker pool")
 			}
-			store = store.WithPowerOperationObserver(cfg.PowerWitness.ObserveOperation)
+			return store.WithPowerOperationObserver(cfg.PowerWitness.target.Operation, cfg.PowerWitness.ObserveOperation)
 		}
 		return store, nil
 	case "observe-only":
