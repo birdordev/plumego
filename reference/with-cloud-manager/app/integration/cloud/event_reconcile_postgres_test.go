@@ -181,6 +181,7 @@ func verifyRegeneratedReceiptTime(t *testing.T, db *sql.DB, regenerated delivery
 		}
 		report := run("primary", manifest, wantErr, map[string]int{state: 1})
 		if len(report.ExpectedEffects) != 1 || report.ExpectedEffects[0].State != check ||
+			report.Items[0].SourceAcceptedAt == nil || !report.Items[0].SourceAcceptedAt.Equal(accepted) ||
 			report.Items[0].SourceOccurredAt == nil || !report.Items[0].SourceOccurredAt.Equal(terminal) {
 			t.Fatalf("unexpected terminal time evidence: %+v", report)
 		}

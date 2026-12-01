@@ -90,16 +90,26 @@ func verifiedRecoveryReceiptItems(manifest delivery.ReceiptManifest, report deli
 			(verified[item.OperationID] != "" && verified[item.OperationID] != status) {
 			return nil
 		}
-		if observation, required := representatives[item.OperationID]; required && !matchesLiveRecoveryReceipt(receipt, item.State, observation) {
+		acceptedAt, terminalAt := item.SourceAcceptedAt, item.SourceOccurredAt
+		if observation, required := representatives[item.OperationID]; required {
+			if !matchesLiveRecoveryReceipt(receipt, item.State, observation) ||
+				(acceptedAt != nil && !acceptedAt.Equal(observation.operation.CreatedAt)) ||
+				(terminalAt != nil && !terminalAt.Equal(observation.terminalEvent.RecordedAt)) {
+				return nil
+			}
+			acceptedAt, terminalAt = &observation.operation.CreatedAt, &observation.terminalEvent.RecordedAt
+		}
+		if acceptedAt == nil || terminalAt == nil || acceptedAt.IsZero() || terminalAt.IsZero() ||
+			terminalAt.After(report.CheckedAt) || receipt.OccurredAt.Before(*acceptedAt) {
 			return nil
 		}
 		switch item.State {
 		case "matched":
-			if item.SourceDelivery != item.DeliveryID {
+			if item.SourceDelivery != item.DeliveryID || !receipt.OccurredAt.Equal(*terminalAt) {
 				return nil
 			}
 		case "regenerated":
-			if item.SourceDelivery == item.DeliveryID || item.OperationID == confirmed {
+			if item.SourceDelivery == item.DeliveryID || item.OperationID == confirmed || receipt.OccurredAt.After(*terminalAt) {
 				return nil
 			}
 		default:
@@ -121,11 +131,10 @@ func matchesLiveRecoveryReceipt(receipt delivery.TerminalReceipt, state string, 
 		receipt.Asset != op.AssetID || receipt.Volume != op.VolumeID || receipt.Type != string(op.ResourceKind)+".operation."+op.Status {
 		return false
 	}
-	if state == "matched" {
-		return receipt.OccurredAt.Equal(observed.terminalEvent.RecordedAt)
+	if state != "regenerated" {
+		return true
 	}
-	// During recovery-reconstruction dispatch the original event may predate the recovery
-	// store's terminal state, but it must fall between first dispatch and that terminal state.
+	// 代表操作还要核对原始派发时间，本地终态上限由逐条回执校验处理。
 	dispatchedAt := observed.dispatchEvent.RecordedAt
-	return !dispatchedAt.IsZero() && !receipt.OccurredAt.Before(dispatchedAt) && !receipt.OccurredAt.After(observed.terminalEvent.RecordedAt)
+	return !dispatchedAt.IsZero() && !receipt.OccurredAt.Before(dispatchedAt)
 }

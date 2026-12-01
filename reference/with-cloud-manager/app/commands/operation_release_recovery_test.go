@@ -134,6 +134,74 @@ func TestOperationReleaseRecoveryEvidence(t *testing.T) {
 	}
 }
 
+func TestOperationReleaseRecoveryReceiptTimes(t *testing.T) {
+	const issue = "recovery_receipts_unverified"
+	for _, tc := range []struct {
+		name, state, issue string
+		edit               func(*releaseRecoveryFixture)
+	}{
+		{name: "legacy representative report"},
+		{name: "representative times match live API", edit: func(f *releaseRecoveryFixture) {
+			accepted := f.gate.policy.From.Add(time.Minute)
+			for i := range f.report.Items {
+				f.report.Items[i].SourceAcceptedAt = &accepted
+				f.report.Items[i].SourceOccurredAt = f.manifest.Receipts[i].OccurredAt
+			}
+		}},
+		{name: "additional matched", state: "matched"},
+		{name: "additional regenerated", state: "regenerated"},
+		{name: "additional missing admission", state: "regenerated", issue: issue, edit: func(f *releaseRecoveryFixture) {
+			f.report.Items[2].SourceAcceptedAt = nil
+		}},
+		{name: "additional missing terminal", state: "matched", issue: issue, edit: func(f *releaseRecoveryFixture) {
+			f.report.Items[2].SourceOccurredAt = nil
+		}},
+		{name: "additional matched time differs", state: "matched", issue: issue, edit: func(f *releaseRecoveryFixture) {
+			different := f.manifest.Receipts[2].OccurredAt.Add(-time.Microsecond)
+			f.manifest.Receipts[2].OccurredAt = &different
+		}},
+		{name: "additional original predates admission", state: "regenerated", issue: issue, edit: func(f *releaseRecoveryFixture) {
+			early := f.report.Items[2].SourceAcceptedAt.Add(-time.Microsecond)
+			f.manifest.Receipts[2].OccurredAt = &early
+		}},
+		{name: "additional original postdates terminal", state: "regenerated", issue: issue, edit: func(f *releaseRecoveryFixture) {
+			late := f.report.Items[2].SourceOccurredAt.Add(time.Microsecond)
+			f.manifest.Receipts[2].OccurredAt = &late
+		}},
+		{name: "additional terminal postdates report", state: "regenerated", issue: issue, edit: func(f *releaseRecoveryFixture) {
+			late := f.report.CheckedAt.Add(time.Microsecond)
+			f.report.Items[2].SourceOccurredAt = &late
+		}},
+		{name: "representative admission differs from live API", issue: issue, edit: func(f *releaseRecoveryFixture) {
+			changed := f.gate.policy.From.Add(time.Minute + time.Microsecond)
+			f.report.Items[0].SourceAcceptedAt = &changed
+		}},
+		{name: "representative terminal differs from live API", issue: issue, edit: func(f *releaseRecoveryFixture) {
+			changed := f.finishedAt.Add(time.Microsecond)
+			f.report.Items[1].SourceOccurredAt = &changed
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReleaseRecoveryFixture(t)
+			if tc.state != "" {
+				f.addSupplementalReceipt(tc.state)
+			}
+			if tc.edit != nil {
+				tc.edit(&f)
+			}
+			f.writeArchive(t)
+			report, err := f.run(t)
+			passed := tc.issue == ""
+			if (err == nil) != passed || report.Passed != passed || len(report.Recovery) != 1 || report.Recovery[0].Passed != passed {
+				t.Fatalf("unexpected recovery gate result: %+v, error %v", report, err)
+			}
+			if !passed && !slices.Contains(report.Recovery[0].Issues, tc.issue) {
+				t.Fatalf("missing %s in %+v", tc.issue, report.Recovery[0])
+			}
+		})
+	}
+}
+
 func TestOperationReleaseRecoveryEventContinuity(t *testing.T) {
 	for _, scenario := range []struct {
 		name  string
@@ -296,6 +364,34 @@ func (f *releaseRecoveryFixture) writeArchive(t *testing.T) {
 	}
 	f.gate.recovery = []releaseRecoveryArchive{{Name: f.timeline.Name,
 		Timeline: write("timeline.json", f.timeline), ReceiptManifest: write("receipts.json", f.manifest), ReceiptReport: write("reconcile.json", f.report)}}
+}
+
+func (f *releaseRecoveryFixture) addSupplementalReceipt(state string) {
+	const operationID = "op-supplemental"
+	receipt := f.manifest.Receipts[1]
+	receipt.OperationID, receipt.EffectID, receipt.DeliveryID = operationID, "cmp-op-final-v1:"+operationID, "supplemental-delivery"
+	accepted, terminal := f.gate.policy.From.Add(time.Minute), *receipt.OccurredAt
+	item := delivery.ReconciliationItem{
+		EffectID: receipt.EffectID, OperationID: receipt.OperationID, DeliveryID: receipt.DeliveryID,
+		State: state, SourceStatus: "succeeded", SourceDelivery: receipt.DeliveryID,
+		SourceAcceptedAt: &accepted, SourceOccurredAt: &terminal,
+	}
+	if state == "regenerated" {
+		item.SourceDelivery = "supplemental-replacement"
+		original := terminal.Add(-time.Microsecond)
+		receipt.OccurredAt = &original
+	}
+	effect := delivery.ExpectedTerminalEffect{OperationID: operationID, Status: "succeeded"}
+	f.manifest.Receipts = append(f.manifest.Receipts, receipt)
+	f.manifest.ExpectedEffects = append(f.manifest.ExpectedEffects, effect)
+	f.report.ExpectedEffects = append(f.report.ExpectedEffects, delivery.ExpectedTerminalEffectCheck{
+		ExpectedTerminalEffect: effect, State: "verified", SourceStatus: "succeeded",
+	})
+	f.report.Items = append(f.report.Items, item)
+	f.report.Counts[state]++
+	f.gate.policy.Recovery[0].ExpectedEffectsSHA256 = recoveryExpectedEffectsSHA256(map[string]string{
+		f.timeline.ConfirmedOperation: "succeeded", f.timeline.RecoveredOperation: "succeeded", operationID: "succeeded",
+	})
 }
 
 func (f releaseRecoveryFixture) run(t *testing.T) (operationReleaseReport, error) {

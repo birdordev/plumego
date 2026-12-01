@@ -69,6 +69,7 @@ type ReconciliationItem struct {
 	SourceStatus        string     `json:"source_status,omitempty"`
 	SourceDelivery      string     `json:"source_delivery_id,omitempty"`
 	SourceDeliveryState string     `json:"source_delivery_state,omitempty"`
+	SourceAcceptedAt    *time.Time `json:"source_accepted_at,omitempty"`
 	SourceOccurredAt    *time.Time `json:"source_occurred_at,omitempty"`
 }
 
@@ -185,6 +186,10 @@ func (r *Reconciliation) reconcileProvided(ctx context.Context, tx *sql.Tx, dest
 		item := ReconciliationItem{
 			EffectID: receipt.EffectID, OperationID: receipt.OperationID, DeliveryID: receipt.DeliveryID,
 			State: state, SourceStatus: local.status, SourceDelivery: local.delivery,
+		}
+		if local.createdAt.Valid {
+			acceptedAt := local.createdAt.Time.UTC()
+			item.SourceAcceptedAt = &acceptedAt
 		}
 		if local.occurredAt.Valid && local.deliveryOperation == receipt.OperationID {
 			occurredAt := local.occurredAt.Time.UTC()
