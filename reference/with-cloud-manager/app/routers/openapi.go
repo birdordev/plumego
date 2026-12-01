@@ -788,6 +788,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	operationhttp.ChangeTicketOpenAPI(hints, readAuth, writeAuth)
 	hints["GET "+assets.CMDBSnapshotRoute] = assets.CMDBSnapshotOpenAPI()
 	hints["GET "+governance.IdleInstancesRoute] = governance.IdleReportOpenAPI(readAuth)
+	hints["GET "+governance.IdleResourcesRoute] = governance.IdleResourcesOpenAPI(readAuth)
 	hints["GET "+governance.InventoryFreshnessRoute] = governance.InventoryFreshnessOpenAPI(readAuth)
 	hints["GET "+operationhttp.OperationEventStreamRoute] = openapi.Op{
 		OperationID: "streamProjectOperationEvents", Summary: "Realtime continuation of project operation events", Security: readAuth,

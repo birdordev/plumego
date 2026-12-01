@@ -142,6 +142,7 @@ func (r huaweiElasticIP) asset() (provider.Object, error) {
 	if err != nil {
 		return provider.Object{}, err
 	}
+	object.IdleCandidate = r.Type == "EIP" && r.unbound() && inventoryIPv4(ipv4) && r.IPv6 == ""
 	if r.Status == "ACTIVE" && r.AssociatedType == "PORT" && r.Vnic != nil &&
 		huaweiResourceID.MatchString(r.Vnic.PortID) && huaweiResourceID.MatchString(r.AssociatedID) &&
 		(r.AssociatedID == r.Vnic.PortID || r.AssociatedID == r.Vnic.DeviceID) {
@@ -153,6 +154,10 @@ func (r huaweiElasticIP) asset() (provider.Object, error) {
 		}
 	}
 	return object, nil
+}
+
+func (r huaweiElasticIP) unbound() bool {
+	return r.Status == "DOWN" && r.AssociatedID == "" && r.AssociatedType == "" && r.Vnic == nil
 }
 
 func huaweiElasticIPTags(values []string) []*tag {

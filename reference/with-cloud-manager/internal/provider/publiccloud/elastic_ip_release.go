@@ -80,7 +80,7 @@ func (c *Client) readElasticIPState(ctx context.Context, region string, target p
 			return elasticIPState{}, invalid
 		}
 		state := elasticIPState{status: row.AddressStatus,
-			unbound:      row.AddressStatus == "UNBIND" && row.InstanceId == "" && row.NetworkInterfaceId == "",
+			unbound:      row.unbound(),
 			bindingReady: row.IsArrears != nil && !*row.IsArrears && row.IsBlocked != nil && !*row.IsBlocked,
 			preservesIP:  row.CascadeRelease != nil && !*row.CascadeRelease,
 		}
@@ -110,7 +110,7 @@ func (c *Client) readElasticIPState(ctx context.Context, region string, target p
 			return elasticIPState{}, invalid
 		}
 		state := elasticIPState{status: row.Status,
-			unbound: row.Status == "Available" && row.InstanceId == "" && row.VpcId == "",
+			unbound: row.unbound(),
 			bindingReady: row.ServiceManaged != nil && *row.ServiceManaged == 0 &&
 				row.SegmentInstanceId == "" && row.BusinessStatus == "Normal",
 			preservesIP: true,
@@ -142,7 +142,7 @@ func (c *Client) readElasticIPState(ctx context.Context, region string, target p
 			return elasticIPState{}, invalid
 		}
 		state := elasticIPState{status: row.Status,
-			unbound:      row.Status == "DOWN" && row.AssociatedID == "" && row.AssociatedType == "" && row.Vnic == nil,
+			unbound:      row.unbound(),
 			bindingReady: row.LockStatus == "", preservesIP: true,
 		}
 		if row.Status == "ACTIVE" && row.AssociatedType == "PORT" && row.Vnic != nil && row.AssociatedID == row.Vnic.PortID &&

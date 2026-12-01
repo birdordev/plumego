@@ -53,6 +53,7 @@ type Object struct {
 	Cluster         *ClusterDetails      `json:"kubernetes_cluster,omitempty"`
 	Snapshot        *SnapshotDetails     `json:"snapshot,omitempty"`
 	Volume          *VolumeDetails       `json:"volume,omitempty"`
+	IdleCandidate   bool                 `json:"idle_candidate,omitempty"`
 }
 
 type Link struct {

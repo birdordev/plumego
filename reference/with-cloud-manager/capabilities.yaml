@@ -19,6 +19,7 @@ platform:
   billing-pull-month-window: offset-based-calendar-rollover-with-per-period-leases-and-late-restatements
   priority-cloud-billing-read-budgets: shared-head-get-admission-with-lease-and-profile-generation-fences
   priority-cloud-shared-read-budgets: remote-identity-scoped-atomic-read-admission-across-inventory-idle-analysis-operations-and-billing
+  priority-cloud-idle-resources: read-only-project-inventory-of-detached-data-volumes-and-unbound-ipv4-addresses-with-live-permission-and-completed-scan-evidence
   object-bucket-protection-report: project-scoped-sse-and-versioning-freshness-with-independent-summary-and-keyset-pagination
   object-bucket-protection-alerts: scheduled-owned-bucket-evidence-with-per-account-rule-deduplication-and-transactional-notification
   tag-compliance-alerts: revision-scoped-opt-in-with-owned-assets-and-fresh-evidence

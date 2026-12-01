@@ -37,6 +37,7 @@ const governanceUsage = `usage: cloud-manager governance COMMAND TENANT PROJECT
   service-credential-revoke PRINCIPAL CREDENTIAL
   compliance KIND [--state STATE] [--account ACCOUNT] [--region REGION] [--cursor CURSOR] [--limit LIMIT]
   idle [--state STATE] [--account ACCOUNT] [--region REGION] [--cursor CURSOR] [--limit LIMIT]
+  idle-resources [--kind volume|elastic-ip] [--account ACCOUNT] [--region REGION] [--cursor CURSOR] [--limit LIMIT]
   inventory-freshness [--provider PROVIDER] [--account ACCOUNT] [--state STATE] [--dispatch-state STATE] [--order next_at] [--window-seconds SECONDS] [--after CURSOR] [--limit LIMIT]
   database-protection [--provider PROVIDER] [--account ACCOUNT] [--region REGION] [--finding FINDING] [--window-seconds SECONDS] [--max-age-seconds SECONDS] [--after CURSOR] [--limit COUNT]
   bucket-protection [--provider PROVIDER] [--account ACCOUNT] [--location REGION] [--finding FINDING] [--window-seconds SECONDS] [--after CURSOR] [--limit LIMIT]
@@ -110,7 +111,7 @@ func RunGovernanceClient(ctx context.Context, args []string, address, token stri
 		if len(args) < 4 || !provider.Kind(args[3]).Valid() {
 			return usage
 		}
-		query, ok := governanceReportOptions(args[4:], "compliant", "noncompliant", "unknown")
+		query, ok := governanceReportOptions(args[4:], false, "compliant", "noncompliant", "unknown")
 		if !ok {
 			return usage
 		}
@@ -118,11 +119,18 @@ func RunGovernanceClient(ctx context.Context, args []string, address, token stri
 		plan.Target = target.JoinPath("tag-compliance")
 		plan.Target.RawQuery = query.Encode()
 	case "idle":
-		query, ok := governanceReportOptions(args[3:], "candidate", "active", "insufficient", "not_running")
+		query, ok := governanceReportOptions(args[3:], false, "candidate", "active", "insufficient", "not_running")
 		if !ok {
 			return usage
 		}
 		plan.Target = target.JoinPath("idle-instances")
+		plan.Target.RawQuery = query.Encode()
+	case "idle-resources":
+		query, ok := governanceReportOptions(args[3:], true)
+		if !ok {
+			return usage
+		}
+		plan.Target = target.JoinPath("idle-resources")
 		plan.Target.RawQuery = query.Encode()
 	case "inventory-freshness":
 		query, ok := inventoryFreshnessOptions(args[3:])
@@ -238,7 +246,7 @@ func validTagRevision(value string) bool {
 	return err == nil && revision > 0 && strconv.FormatInt(revision, 10) == value
 }
 
-func governanceReportOptions(args []string, states ...string) (url.Values, bool) {
+func governanceReportOptions(args []string, allowKind bool, states ...string) (url.Values, bool) {
 	flags := flag.NewFlagSet("governance-report", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	state := flags.String("state", "", "")
@@ -246,12 +254,17 @@ func governanceReportOptions(args []string, states ...string) (url.Values, bool)
 	region := flags.String("region", "", "")
 	cursor := flags.String("cursor", "", "")
 	limit := flags.Int("limit", 50, "")
+	var kind string
+	if allowKind {
+		flags.StringVar(&kind, "kind", "", "")
+	}
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *limit < 1 || *limit > 200 ||
-		(*state != "" && !slices.Contains(states, *state)) {
+		(*state != "" && !slices.Contains(states, *state)) ||
+		(kind != "" && provider.Kind(kind) != provider.Volume && provider.Kind(kind) != provider.ElasticIP) {
 		return nil, false
 	}
 	query := url.Values{"limit": {strconv.Itoa(*limit)}}
-	for key, value := range map[string]string{"state": *state, "account": *account, "region": *region, "cursor": *cursor} {
+	for key, value := range map[string]string{"state": *state, "account": *account, "region": *region, "cursor": *cursor, "kind": kind} {
 		if value != "" {
 			query.Set(key, value)
 		}

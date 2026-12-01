@@ -38,6 +38,10 @@ type tencentElasticIP struct {
 	TagSet                                                                                  []*tag
 }
 
+func (r tencentElasticIP) unbound() bool {
+	return r.AddressStatus == "UNBIND" && r.InstanceId == "" && r.NetworkInterfaceId == ""
+}
+
 type tencentElasticIPQuery struct {
 	Offset, Limit int
 	AddressIds    []string               `json:",omitempty"`
@@ -94,6 +98,7 @@ func (c *Client) tencentElasticIPs(ctx context.Context, region, cursor string) (
 		if row.AddressStatus == "BIND" && row.InstanceType == "CVM" && validLaunchID(row.InstanceId, "ins-") {
 			object.Link(provider.Instance, row.InstanceId, "bound_to")
 		}
+		object.IdleCandidate = row.AddressType == "EIP" && row.unbound() && inventoryIPv4(row.AddressIp)
 		page.Objects = append(page.Objects, object)
 	}
 	return page, nil
@@ -106,6 +111,15 @@ type alibabaElasticIP struct {
 	DeletionProtection                                                                                 *bool
 	ServiceManaged                                                                                     *int
 	Tags                                                                                               struct{ Tag []*tag }
+}
+
+func (r alibabaElasticIP) unbound() bool {
+	return r.Status == "Available" && r.InstanceId == "" && r.VpcId == ""
+}
+
+func inventoryIPv4(value string) bool {
+	addr, err := netip.ParseAddr(value)
+	return err == nil && addr.Is4()
 }
 
 type alibabaElasticIPList struct {
@@ -164,6 +178,7 @@ func (c *Client) alibabaElasticIPs(ctx context.Context, region, cursor string) (
 				object.Link(provider.Network, row.VpcId, "in_network")
 			}
 		}
+		object.IdleCandidate = row.unbound() && row.ServiceManaged != nil && *row.ServiceManaged == 0 && row.SegmentInstanceId == "" && inventoryIPv4(row.IpAddress)
 		page.Objects = append(page.Objects, object)
 	}
 	return page, nil

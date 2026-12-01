@@ -1,0 +1,10 @@
+{
+  "ui.idle_resource_analysis": "閒置資源",
+  "ui.idle_resource_capacity": "容量（GiB）",
+  "ui.idle_resource_data_volume": "未掛載資料磁碟",
+  "ui.idle_resource_elastic_ip": "未綁定彈性公網 IP",
+  "ui.idle_resource_full_scan": "完整盤點完成時間",
+  "ui.idle_resource_intro": "查看各雲端帳號的未掛載資料磁碟與未綁定 IPv4 彈性公網 IP。",
+  "ui.idle_resource_observed_at": "觀測時間",
+  "ui.idle_resource_review_hint": "候選項目來自近期完整盤點。回收資源前請核對雲端最新狀態。"
+}

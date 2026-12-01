@@ -27,6 +27,7 @@ func (c *Client) tencentVolumes(ctx context.Context, region, cursor string) (pro
 			DiskId, DiskName, DiskState, InstanceId string
 			DiskType, DiskUsage                     string
 			DiskSize                                *int
+			Attached                                *bool
 			Placement                               struct{ Zone string }
 			InstanceIdList                          []string
 			Tags                                    []*tag
@@ -56,6 +57,8 @@ func (c *Client) tencentVolumes(ctx context.Context, region, cursor string) (pro
 			usage = "data"
 		}
 		item.Volume = volumeInventoryDetails(row.DiskSize, row.DiskType, usage, nil)
+		item.IdleCandidate = row.DiskState == "UNATTACHED" && usage == "data" && row.Attached != nil && !*row.Attached &&
+			row.InstanceId == "" && len(row.InstanceIdList) == 0
 		item.Link(provider.Zone, row.Placement.Zone, "in_zone")
 		linkVolumeInstances(&item, append(row.InstanceIdList, row.InstanceId))
 		page.Objects = append(page.Objects, item)
@@ -108,6 +111,7 @@ func (c *Client) alibabaVolumes(ctx context.Context, region, cursor string) (pro
 			instances = append(instances, mount.InstanceId)
 		}
 		linkVolumeInstances(&item, instances)
+		item.IdleCandidate = row.Status == "Available" && usage == "data" && row.InstanceId == "" && len(row.MountInstances.MountInstance) == 0
 		page.Objects = append(page.Objects, item)
 	}
 	return page, nil
@@ -179,6 +183,7 @@ func (c *Client) huaweiVolumes(ctx context.Context, region, cursor string) (prov
 			instances = append(instances, attachment.ServerID)
 		}
 		linkVolumeInstances(&item, instances)
+		item.IdleCandidate = row.Status == "available" && bootable != nil && !*bootable && row.Attachments != nil && len(row.Attachments) == 0
 		page.Objects = append(page.Objects, item)
 	}
 	for _, link := range result.Links {

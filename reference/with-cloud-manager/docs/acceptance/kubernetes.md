@@ -1,0 +1,148 @@
+# Kubernetes 订阅、节点池和工作负载验收
+
+[返回验收目录](../../acceptance.md)
+
+## 目标环境 Kubernetes 订阅排队验收
+
+为所有 `workload-controller` 副本设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。收集同一部署和同一数据库历史的 NDJSON 日志。订阅领取使用 `workload_watch_dispatch_claimed`，只在租约事务提交后输出。计划到期和领取时间来自 PostgreSQL，事件用计划 ID 和租约代次标识。成功发布观测后输出 `workload_watch_round_committed`，记录同一事务中读取的快照 ID、内容观测时间和工作负载身份 SHA-256。身份只包含命名空间、类型、名称和 UID，按规范顺序生成摘要。账本提交的失败或限流结果使用 `workload_watch_round_failed`。轮次事件的 `finished_at` 是账本写入的完成时间，`committed_by` 是事务提交后从 PostgreSQL 重新读取的确认时间。确认时间不可用时输出 `workload_watch_round_confirmation_unavailable`，该事件不计入已验证轮次。
+
+由干净 Git 工作区构建且带 VCS 元数据的订阅控制器会在以上事件中输出 `controller_revision`。同一领取与轮次的版本明确冲突时，离线统计拒绝该证据。旧日志仍可用于普通离线统计。
+
+提交响应丢失时，控制器在 PostgreSQL 主库核对同一计划的租约代次、完成时间和结算结果。匹配时使用原轮次的快照或失败结果输出证据。`TestAcceptancePublicCloudWorkloadWatch` 使用腾讯云、阿里云和华为云协议夹具丢弃成功发布和限流轮次的提交响应，核对快照、退避和各轮仅输出一次的日志。
+
+已提交成功轮次还会记录发布事务中读取的 `cluster_version`，其中 `version` 和 `observed_at` 来自父集群的厂商管理面盘点。集群状态 API 返回同一结构的当前盘点值。字段缺省表示厂商未提供版本。
+
+用 `cloud-manager cloud-accounts schedules TENANT PROJECT ACCOUNT` 在演练前记录计划 ID 对应的账号、地域和集群。使用同一个实际故障窗口分别核验故障集群和健康的同账号集群。以下是健康集群的示例。
+
+```sh
+cloud-manager governance inventory-dispatch-stats --workload-watch --schedule-id 42 \
+  --from 2026-11-28T08:00:00Z --until 2026-11-28T08:15:00Z \
+  --expect lab/tencent-cvm --max-p95-ms 10000 --min-successful-rounds 3 \
+  < controller.ndjson > watch-dispatch.json
+```
+
+指定 `--workload-watch` 时，统计只使用订阅事件。省略 `--schedule-id` 可汇总该窗口所有订阅。指定计划但窗口内没有匹配的领取时，报告以非零状态退出。`successful_rounds` 只计领取时间和提交确认时间都处于同一左闭右开窗口、计划与租约代次及作用域一致的轮次。`--min-successful-rounds` 与单个计划 ID 一起使用，数量不足时判定失败。
+
+归档原始日志、批准的计划映射、报告、故障时刻及负载。健康集群用同一故障窗口的等待时间和成功轮次数核验隔离。故障集群恢复后，用工作负载订阅核验和现场观测核对实际快照、恢复后的轮次和复原时间。
+
+## 目标环境 Kubernetes 订阅隔离联合验收
+
+为每个云账号的隔离演练准备批准清单。两条计划须分别对应同账号下的健康集群和受影响集群。清单固定厂商、Git 构建、故障开始和解除时刻、最晚恢复期限，以及恢复后可接受的工作负载集合。使用演练采集的控制器 NDJSON 和项目只读令牌。
+
+```json
+{
+  "version": 1,
+  "tenant": "lab",
+  "project": "compute",
+  "account": "tencent-lab",
+  "provider": "tencent-cvm",
+  "api_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "controller_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "kubernetes_version": "1.30.4",
+  "cluster_version_observed_since": "2026-11-28T07:58:00Z",
+  "fault_started_at": "2026-11-28T08:00:00Z",
+  "fault_ended_at": "2026-11-28T08:03:00Z",
+  "recovery_deadline": "2026-11-28T08:05:00Z",
+  "healthy": {"region": "ap-guangzhou", "cluster": "cls-healthy", "schedule_id": "42"},
+  "affected": {"region": "ap-guangzhou", "cluster": "cls-affected", "schedule_id": "43"},
+  "healthy_min_successful_rounds": 3,
+  "healthy_max_p95_ms": 10000,
+  "observed_since": "2026-11-28T07:55:00Z",
+  "expected_affected_workloads": [
+    {"namespace":"approved","kind":"Deployment","name":"billing","uid":"2f505afd-940c-4e20-bd04-aa048665d329"}
+  ]
+}
+```
+
+独立核验允许省略 `controller_revision` 和 `cluster_version_observed_since`。设置 `controller_revision` 后，CLI 要求批准窗口内两条计划的领取和已确认轮次均记录指定提交。设置 `cluster_version_observed_since` 时也须声明 `kubernetes_version`，CLI 据此核对历史成功轮次及两个集群的当前盘点。随扩缩容发布核验时须同时填写这三项。
+
+```sh
+cloud-manager governance verify-cluster-watch-isolation lab compute \
+  --dispatch-log controller.ndjson < watch-isolation.json > watch-isolation-report.json
+```
+
+CLI 从两个集群的项目状态 API 核对 `watch.schedule_id` 与 `watch.provider`。每次读取必须来自批准的 `api_revision`。健康计划的成功轮次数和 p95 只使用故障开始至解除的记录。受影响计划须在故障窗口内有已提交的失败或限流轮次，解除后至恢复期限内至少有一次新的领取及配对的成功提交确认。该轮次的身份摘要必须匹配清单，内容观测时间须达到 `observed_since`。两个窗口均为左闭右开。当前受影响集群须处于观测状态，最近轮次开始于故障解除后，工作负载身份和内容观测时间也须达到清单要求。内容未变时，`observed_since` 可沿用故障前快照的门槛。旧日志可用于领取和轮次统计，联合验收须重新采集带快照摘要的日志。
+
+报告包含清单和日志原始字节的 SHA-256、批准范围、等待统计、轮次数、满足期限的首个快照、当前快照和问题标识。核对清单摘要时保留文件中的空白和末尾换行，使独立核验和发布核验使用同一份原件。期限内曾完成轮次但无法证明预期身份已发布时，报告 `affected_recovery_snapshot_unverified` 并退出非零。作用域、计划映射、构建版本或日志结构有误时直接退出非零。故障注入的时刻、手段与影响仍需存入现场原始记录。日志应来自同一部署及数据库历史。
+
+## Kubernetes 订阅领取基准
+
+将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向隔离的 PostgreSQL 测试库后，运行以下基准。夹具包含 100 个账号，一个账号有 50,000 条到期计划。分别验证正常领取、队首行被锁及两份租约已满时，候选 SQL 均选中预期计划。基准测量本机数据库往返及候选查询的时间。
+
+```sh
+go -C reference/with-cloud-manager test ./internal/controller \
+  -run '^$' -bench '^BenchmarkWorkloadWatchCandidate$' -benchtime=2s
+```
+
+引入账号索引时，在本机 PostgreSQL 17 对相同数据各执行七次 `EXPLAIN ANALYZE`。账号租约已满时，候选 SQL 中位执行时间由 52.864 ms 降至 0.685 ms。队首可领取时，由 0.152 ms 增至 0.288 ms。
+
+加入行锁跳过后的 Linux arm64 与 PostgreSQL 17 基准每组运行三次，每次标定 600 毫秒。正常领取、队首行被锁和账号满载三组的每次操作耗时分别为 0.38–0.43、0.84–1.02 和 0.64–0.87 毫秒。备用查询每个可用账号最多暂锁一条候选，领取事务结束即释放这些行锁。现场验收另行记录多副本完整领取、排队和云端响应时延。
+
+## 目标环境 Kubernetes 节点池验收
+
+为 TKE、ACK、CCE 的每个待验收集群分别准备清单。通过独立只读途径记录稳定窗口内批准范围的完整节点池投影。候选 API 服务须从干净的 Git 工作区构建，清单的 `api_revision` 使用候选部署的完整小写 Git 提交。
+
+```json
+{
+  "version": 1,
+  "tenant": "lab",
+  "project": "compute",
+  "account": "tencent-lab",
+  "region": "ap-guangzhou",
+  "cluster": "cls-example",
+  "api_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "observed_since": "2026-11-29T08:00:00Z",
+  "expected_node_pools": [
+    {
+      "id": "np-example",
+      "name": "worker",
+      "type": "Regular",
+      "status": "normal",
+      "current_nodes": 0,
+      "desired_nodes": 0,
+      "min_nodes": 0,
+      "max_nodes": 10,
+      "autoscaling": false
+    }
+  ]
+}
+```
+
+```sh
+cloud-manager governance verify-cluster-node-pools lab compute \
+  < node-pool-scope.json > node-pool-verification.json
+```
+
+命令使用 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN` 中的项目读取凭据，最多读取 1,000 个节点池。每页响应须带唯一的 `X-Cloud-Manager-Build-Revision`，并匹配批准提交、首个快照标识、观测时刻及总数。完整读取后按节点池 ID 比对字段，忽略清单顺序。未提供的可选字段表示未知，零节点和关闭自动伸缩须显式填写。验收空快照时填写 `[]`。
+
+报告记录清单 SHA-256、作用域、已核验的 API 提交、快照、观测时刻、条数和判定。观测早于门槛时报告 `snapshot_before_minimum`，快照与清单有差异时报告 `node_pool_projection_mismatch`。两者均退出非零。错版本、缺页、快照换代和项目访问失败直接退出非零。归档厂商实际 API 版本、批准范围、现场原始结果、清单和 CLI 报告。再分别验证限流保留上轮结果、凭据轮换和未共享项目无法读取。三云 TLS 夹具和 PostgreSQL 用于验证本地链路，最终厂商证据由现场环境提供。
+
+## 目标环境 Kubernetes 工作负载验收
+
+为 TKE、ACK、CCE 的每个待验收账号、地域和集群保存各自的批准清单。使用负责验收的独立只读途径记录批准命名空间内的全部工作负载身份。清单绑定租户、项目、账号、地域、集群和最早可接受的内容观测时刻。验收空快照时显式填写 `[]`。
+
+```json
+{
+  "version": 1,
+  "tenant": "lab",
+  "project": "compute",
+  "account": "tencent-lab",
+  "region": "ap-guangzhou",
+  "cluster": "cls-example",
+  "observed_since": "2026-11-28T08:00:00Z",
+  "expected_workloads": [
+    {"namespace":"approved","kind":"Deployment","name":"billing","uid":"2f505afd-940c-4e20-bd04-aa048665d329"}
+  ]
+}
+```
+
+```sh
+cloud-manager governance verify-cluster-workloads lab compute \
+  < workload-scope.json > workload-verification.json
+```
+
+命令通过 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN` 中的项目只读凭据访问现有工作负载接口，最多读取 5,000 条记录。所有页须匹配首个快照标识、观测时刻及总数。完整读取后按命名空间、类型、名称和 UID 核对精确集合，忽略清单的条目顺序。报告记录 API 地址、作用域、时间门槛、快照标识、条数及去除首尾空白后的清单 SHA-256。缺少或额外的工作负载、同名资源换 UID、观测时间早于门槛均使 `threshold_met` 为 `false` 并返回非零。报告省略工作负载明细和凭据。访问被拒或分页时快照换代，命令会输出对应的 HTTP 状态错误并以非零退出。快照换代后重新运行整条命令。
+
+在发布候选环境的清单中填写 `api_revision`，使用干净 Git 构建的完整小写提交。启用后，每个成功响应必须包含唯一且匹配的 `X-Cloud-Manager-Build-Revision`。核验订阅恢复时同时填写 `watch_round_since`，值为已记录的故障发生时刻。命令核对订阅状态与分页结果的快照标识、内容观测时刻和条数完全一致，并确认已启用的订阅处于 `observing` 且提交的轮次起点达到门槛。滚动部署混读和快照换代直接退出非零。轮次未验证或早于门槛分别报告 `watch_round_unverified` 或 `watch_round_before_minimum` 并退出非零。
+
+归档批准清单、报告、部署提交、厂商及 Kubernetes 版本、授权范围和现场原始结果。分别核对基线、限制范围的替代令牌、断流或历史过期后的恢复。验证仅推进书签时，沿用原内容时间门槛并比较两份报告的快照标识，订阅轮次单独使用故障时刻。验收重读后的新内容时，同时更新预期集合和 `observed_since`。对有独立项目读取权限但看不到目标集群的项目，使用该项目和对应清单验证 404。采集端的故障类型、重读集合以及其他站点是否正常由现场控制器日志和观测记录核对。

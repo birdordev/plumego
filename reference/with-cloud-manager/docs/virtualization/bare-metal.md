@@ -1,0 +1,134 @@
+# Redfish 裸金属管理
+
+[返回云管文档目录](../../README.md)
+
+## Redfish 裸金属只读盘点
+
+执行 `cloud-manager migrate` 应用 `0117_redfish_schedules`。通过项目云账号 API 登记 `redfish`，用 `CLOUD_MANAGER_REDFISH_PROFILE` 指向私有 JSON 文件。站点运维在受控管理网配置 BMC 的 HTTPS 地址、专用只读账号、已知服务 UUID 和站点标识。凭据文件使用 `0600` 或更严格的权限，私有证书链通过 `ca_pem` 配置。
+
+```json
+{
+  "credential_ref": "redfish/site-a/reader",
+  "endpoint": "https://bmc-site-a.example.net",
+  "service_uuid": "6dfa9bd0-98bf-49a1-ad93-a98567937e16",
+  "site": "site-a",
+  "username": "inventory-reader",
+  "password": "<BMC 只读账号密码>"
+}
+```
+
+```bash
+cloud-manager verify-redfish tenant-id bmc-account
+cloud-manager scan-redfish tenant-id bmc-account - region
+cloud-manager scan-redfish tenant-id bmc-account site-a bare-metal
+```
+
+先用 TLS 读取服务根并核对 UUID，再发送 HTTP Basic 凭据给同源资源。校验账号时还核对是否能完整读取 Systems 集合。已校验的账号同时绑定服务 UUID 与站点，变更其中任一字段会被拒绝。适配器只跟随同源的 Redfish 路径，拒绝重定向。资产只纳入 `SystemType=Physical`，以系统 UUID 标识，显示电源状态，使用资产的地域字段记录站点。[DMTF Redfish 协议](https://www.dmtf.org/sites/default/files/standards/documents/DSP0266_1.21.0.pdf)
+
+单个 BMC 每轮至多接受 64 页、1,000 个 Systems 集合成员。所有页和成员都通过检查后，才向资产盘点提交一批结果。响应失败、重复成员或集合计数不一致时保留原资产。可在持久控制器配置同一凭据引用，并为账号及站点安排 `bare-metal` 类型的扫描。项目资产 API 和控制台可按裸金属类型筛选。真实设备兼容性与管理网验收仍待完成。
+
+### 裸金属电源操作
+
+先应用迁移 `0118_bare_metal_power` 并更新 API 和 Worker。管理员使用账号当前 ETag 对 `/cloud-accounts/{account}` 提交 `{"action":"enable-bare-metal-power"}`，再对该站点执行完整盘点。账号初次校验、凭据轮换和恢复后进入待校验或只读状态，需重新启用。可用 `disable-bare-metal-power` 关闭派发。两种操作均递增账号代次并记录审计。
+
+将同一凭据引用配置到 `CLOUD_MANAGER_WORKER_PROFILES`，指向启用了 `"allow_power":true` 的私有配置。Worker 配置使用 BMC 上具备相应电源权限的专用主体，盘点配置可继续使用只读主体。控制台资产行或 `POST /v1/tenants/{tenant}/projects/{project}/bare-metal/power` 受理申请。使用资产归属版本作为 `If-Match`，并提供 `Idempotency-Key`。
+
+```bash
+cloud-manager operations bare-metal-power TENANT PROJECT --idempotency-key KEY --if-match REVISION < power.json
+```
+
+```json
+{"account":"bmc-account","region":"site-a","asset_id":"11112222-3333-4444-8666-777788889999","action":"power-on-bare-metal"}
+```
+
+动作包括 `power-on-bare-metal` 开机和 `shutdown-bare-metal` 优雅关机。须由独立审批人批准。队列派发前复核账号和资产代次、审批与工单，并检查同一物理系统 UUID、动作地址与允许的 ResetType。Redfish 完成最后一次设备和动作读取后，Worker 在发送写请求前再次复核租约、审批、工单、账号和资产授权、部署绑定及恢复冻结。持有效租约但复核未通过时，操作以 `dispatch_unavailable` 失败。租约已失效时，由接管的 Worker 对已登记的操作继续只读核对。已经处于目标电源状态时只读确认。相同物理 UUID 同时只保留一项活动电源操作。
+
+每个申请至多提交一次 BMC 写入。连接中断或异步受理后继续只读核对，确认同一系统达到目标状态时原子更新资产、操作状态和发件箱。观测耗尽则保留待复核状态。审批人可用现有 `/operations/{id}/retry-observation` 带证据引用恢复只读对账。真实 BMC 执行和访客关机仍待现场验收。[DMTF ComputerSystem Reset](https://redfish.dmtf.org/schemas/v1/DSP2046_2025.2.html)
+
+### 裸金属一次性 PXE 启动配置
+
+应用 `0119_bare_metal_pxe` 并更新 API 和 Worker。沿用裸金属账号写入开关，在 Worker 的私有 BMC 配置中设置 `"allow_pxe":true`。控制台可从关机资产提交申请，API 为 `POST /v1/tenants/{tenant}/projects/{project}/bare-metal/pxe`。提交使用资产归属版本、幂等键和独立审批。
+
+```bash
+cloud-manager operations bare-metal-pxe TENANT PROJECT --idempotency-key KEY --if-match REVISION < pxe.json
+```
+
+```json
+{"account":"bmc-account","region":"site-a","asset_id":"11112222-3333-4444-8666-777788889999","action":"stage-bare-metal-pxe"}
+```
+
+`stage-bare-metal-pxe` 设置下一次启动为 PXE，`cancel-bare-metal-pxe` 取消当前的一次性 PXE。Worker 仅在同一物理系统处于关机状态时处理。设置前须确认 BMC 声明支持 PXE，已有其他启动覆盖时拒绝变更。BMC 须提供强 ETag，更新携带 `If-Match`，并在发送前执行与裸金属电源操作相同的授权复核。目标状态已经满足时直接进入只读确认。PATCH 回执丢失时只观察，不重发。结果以关机状态下读回的启动配置为准。
+
+该操作的终态表示启动配置已核对。开机仍走独立的电源审批。站点部署方负责 PXE 服务、隔离网络和安装内容，系统安装结果与清理回收另行验收。[DMTF BootSourceOverride](https://redfish.dmtf.org/schemas/v1/DSP2046_2025.2.html)
+
+### 裸金属部署与安装收据
+
+应用迁移 `0120_bare_metal_deployments`。先确认一次性 PXE 配置成功，再提交开机申请。在独立开机审批前，由项目管理员关联这两项操作、已选安装镜像的 SHA-256，以及本项目具有只读成员身份的专用安装器服务主体。两个操作必须属于同一账号、站点、物理 UUID 和资产代次。
+
+项目管理员从操作记录打开待审批的裸金属开机，在「裸金属部署」核对系统与预填的 PXE 操作，输入安装器服务主体 ID 和镜像摘要。项目成员可在同一详情刷新部署状态，独立审批人在批准前核对系统 UUID、PXE 操作、安装器和镜像摘要。安装器回报后，详情显示证据摘要和收到回报的时间。
+
+```bash
+cloud-manager operations register-deployment TENANT PROJECT < deployment.json
+cloud-manager operations approve TENANT PROJECT BOOT_OPERATION --decision approve --deployment-id DEPLOYMENT
+cloud-manager operations get-deployment TENANT PROJECT DEPLOYMENT
+cloud-manager operations report-deployment TENANT PROJECT DEPLOYMENT < receipt.json
+```
+
+登记字段为 `stage_operation`、`boot_operation`、`image_sha256`、`installer_id`。安装器使用自己的服务令牌提交 `system_id`、`image_sha256`、`result` 和 `evidence_sha256`。结果为 `installed` 或 `failed`。API 集合路径为 `/v1/tenants/{tenant}/projects/{project}/bare-metal/deployments`，收据写入路径为 `/{deployment}/receipt`。
+
+项目操作详情的可选字段 `bare_metal_deployment` 包含管理员可登记的 `stage_operation` 或已关联的 `deployment`。批准已关联部署的开机操作时，在 `POST /operations/{operation}/approval` 的正文提供已核对的 `deployment_id`。遗漏、ID 不匹配或待审批部署已过期会返回 409。控制台会随批准发送 ID。
+
+登记保留两小时。Worker 开机前再次校验安装器代次和一次性 PXE 设置，确认同机上电且一次性覆盖已消费才完成开机操作。部署等待安装回报期间，其他平台电源或 PXE 变更及资产归属转移被拒绝。开机明确失败时展示 `boot_failed` 并解除部署保留；待回报任务到期显示 `expired`。开机确认后，指定安装器可登记终态。重复提交相同结果与证据摘要返回原回执，冲突结果被拒绝。账号、资产或安装器代次变化会拦截回报。
+
+站点部署方负责 PXE 网络、镜像供给和安装器。安装收据记录由已绑定安装器提交的证据摘要，现场验收还需核对实际介质、网络隔离、系统启动和清理回收。
+
+### 裸金属清理与回收
+
+应用迁移 `0121_bare_metal_reclaims` 后更新 API 和 Worker。平台开机操作一旦进入派发或确认成功，即使派发之后超时或结果未知，设备的每次跨项目转移都要取得本次清理凭证。管理员先关机并确认当前站点盘点显示关机，随后提交账号、地域、物理 UUID 和站点清理服务主体。后者须是项目内启用的只读服务主体。申请需要当前资产归属版本和幂等键。
+
+项目独立审批人批准后，指定服务在 30 分钟内领取一次授权。领取请求与证据回报均携带同一物理 UUID，并使用该服务主体的 Bearer 凭据。站点执行全盘清理及网络隔离，保存可供核验的证据原件，再触发一次同账号、同站点的完整关机盘点。用于回报的盘点须在领取后启动并完整结束。服务端校验关机证据和当前授权代次，登记证据 SHA-256。重复提交相同证据返回原记录。
+
+应用迁移 `0220_bare_metal_scan_proof` 并升级 API 后，为待处理的裸金属回收执行一次新的完整盘点。迁移开始前已有的扫描代次没有新的开始和完成凭证，未完成或中断的代次也无法用于领取、核验和转移。数据库角色分离时，处理盘点的角色须有 `cmp_bare_metal_scan_proofs` 的读取、插入及更新权限，核验回收的角色须有读取权限。
+
+迁移 `0219_bare_metal_reclaim_evidence` 将已验证的历史摘要登记为已使用，并保留历史回收记录。同一租户的其他回收使用相同摘要时，正常回报和恢复审批均返回 409，设备转移后也继续保留摘要。站点按每轮回收归档含回收 ID、物理 UUID 和清理结果的原件，再从原始字节计算摘要。数据库角色分离时，允许处理回收验证的 API 角色向 `cmp_bare_metal_reclaim_evidence` 插入记录。
+
+申请至归属转移完成期间，平台阻止该物理 UUID 的电源和 PXE 变更。独立审批人在领取前可拒绝。授权被领取后，失败或回报缺失会继续保留操作限制，不能通过再次领取解除。所有裸金属归属转移均须有当前可读账号代次下、最近 10 分钟内的完整关机盘点，包括没有平台开机历史的设备。需要清理凭证时，转移与消费凭证在同一事务完成。转移失败保留原凭证和归属。
+
+应用迁移 `0221_redfish_account_transfer` 后，转移已绑定的 Redfish 账号前，先将该账号已盘点过的设备逐台转入目标项目，并确保当前凭据的完整盘点在最近 10 分钟内完成。未明确归入目标项目的历史设备，以及未结算的设备操作、安装或回收都会使账号转移返回 409。未绑定 BMC 的账号可按原流程转移。数据库角色分离时，账号变更角色须能读取库存作用域、库存对象、盘点凭证、资产归属及裸金属任务表。
+
+在控制台的资产列表打开裸金属行的「回收与归属」。项目成员可查看当前回收和证据摘要，管理员可发起回收或登记恢复申请，独立审批人可提交相应决定。凭证验证后，管理员可选择自己同样有管理权限的目标项目并确认转移。转移成功后刷新原项目资产列表。
+
+```bash
+cloud-manager operations request-reclaim TENANT PROJECT --idempotency-key KEY --if-match REVISION < request.json
+cloud-manager operations current-reclaim TENANT PROJECT --account ACCOUNT --region SITE --system-id UUID
+cloud-manager operations review-reclaim TENANT PROJECT RECLAIM < decision.json
+cloud-manager operations claim-reclaim TENANT PROJECT RECLAIM < claim.json
+cloud-manager operations report-reclaim TENANT PROJECT RECLAIM < receipt.json
+cloud-manager operations get-reclaim TENANT PROJECT RECLAIM
+```
+
+API 集合路径为 `/v1/tenants/{tenant}/projects/{project}/bare-metal/reclaims`。用 `POST` 申请并用 `GET /{reclaim}` 查询。审批、领取和回报依次用 `POST /{reclaim}/approval`、`POST /{reclaim}/claim`、`POST /{reclaim}/receipt`。申请正文包含 `account`、`region`、`system_id`、`sanitizer_id`。审批正文包含 `decision`，值为 `approve` 或 `reject`。领取正文包含 `system_id`，回报正文包含 `system_id` 和 `evidence_sha256`。平台记录站点服务的清理回报与关机观测。站点须保管证据并验证实际擦除和网络隔离。
+
+用 `GET /current?account=ACCOUNT&region=SITE&system_id=UUID` 查询设备当前的回收。仅当前归属项目可查询，设备没有活动记录时返回 `{"reclaim":null}`。已消费的回收可继续用原 ID 在来源项目追溯。
+
+现场审核时，用有权读取原项目回收记录的令牌核对归档原件。指定现场确认的设备 UUID、该轮回收 ID 及原件的相对路径。普通回收只填 `--evidence`，经过恢复审批的记录同时提供 `--isolation`。原件须位于归档目录内，为非空常规文件，单个不超过 16 MiB。
+
+```bash
+cloud-manager operations verify-reclaim-evidence TENANT PROJECT RECLAIM --system-id UUID \
+  --artifacts ./archive --evidence erase-report.log --isolation isolation-report.log > reclaim-verification.json
+```
+
+核验读取平台的 `verified` 或 `consumed` 回执，按原始字节比对清理及适用的隔离摘要。全部匹配后输出供归档的 JSON，包含项目、设备、回收记录及各原件的摘要。现场审核人仍须结合原件确认擦除范围和网络隔离结果。
+
+#### 恢复已领取的回收任务
+
+应用迁移 `0122_bare_metal_reclaim_recoveries`。若站点服务领取后失联，管理员须先使原服务授权代次失效，并取得现场证据，确认旧服务已隔离且对应物理设备已清理。管理员随后通过 `POST /{reclaim}/recovery` 登记 `recovery_id`、`system_id`、`isolation_sha256` 和 `evidence_sha256`。恢复 ID 由调用方生成。同一申请人以相同 ID 和正文重试会返回原记录。拒绝后可用新 ID 提交新证据。
+
+在申请后启动并完成一轮显示关机的站点盘点。独立审批人核对原始证据，通过 `POST /{reclaim}/recovery/approval` 提交该申请的 `recovery_id` 与 `decision`。批准时平台复核当前账号和申请人代次、原清理授权及关机盘点，并记录审批与证据摘要。查询回收时可读到最新恢复申请。恢复过程保持设备操作限制，经过验证的凭证由原归属转移流程消费。
+
+迁移 `0224_bare_metal_recovery_isolation` 将既有已批准恢复的隔离摘要加入原清理证据登记表。新恢复申请须提交不同的隔离和清理摘要。批准时，两份摘要均在同一事务内登记。同一租户使用已登记的摘要作为任一类证据时，回报或批准返回 409。拒绝和事务回滚均不占用摘要，原审批人的幂等重试仍返回原回执。部署时先迁移，再更新 API 副本。
+
+```bash
+cloud-manager operations recover-reclaim TENANT PROJECT RECLAIM < recovery.json
+cloud-manager operations review-reclaim-recovery TENANT PROJECT RECLAIM < decision.json
+```

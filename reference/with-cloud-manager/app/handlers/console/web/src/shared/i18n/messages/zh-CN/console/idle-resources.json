@@ -1,0 +1,10 @@
+{
+  "ui.idle_resource_analysis": "闲置资源",
+  "ui.idle_resource_capacity": "容量（GiB）",
+  "ui.idle_resource_data_volume": "未挂载数据盘",
+  "ui.idle_resource_elastic_ip": "未绑定弹性公网 IP",
+  "ui.idle_resource_full_scan": "完整盘点完成时间",
+  "ui.idle_resource_intro": "查看各云账号的未挂载数据盘和未绑定 IPv4 弹性公网 IP。",
+  "ui.idle_resource_observed_at": "观测时间",
+  "ui.idle_resource_review_hint": "候选来自近期完整盘点。回收资源前请核对云端最新状态。"
+}

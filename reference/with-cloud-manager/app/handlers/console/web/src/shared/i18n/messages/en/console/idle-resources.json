@@ -1,0 +1,10 @@
+{
+  "ui.idle_resource_analysis": "Idle resources",
+  "ui.idle_resource_capacity": "Capacity (GiB)",
+  "ui.idle_resource_data_volume": "Detached data volume",
+  "ui.idle_resource_elastic_ip": "Unbound elastic IP",
+  "ui.idle_resource_full_scan": "Full inventory completed",
+  "ui.idle_resource_intro": "Review detached data volumes and unbound IPv4 elastic IPs across cloud accounts.",
+  "ui.idle_resource_observed_at": "Observed at",
+  "ui.idle_resource_review_hint": "Candidates come from recent completed inventory. Verify current cloud state before reclaiming a resource."
+}

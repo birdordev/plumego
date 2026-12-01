@@ -9,6 +9,7 @@ const fields: Partial<Record<View, readonly string[]>> = {
   alerts: ['status', 'rule'],
   audit: ['category', 'account', 'subject_id', 'from', 'until'],
   'idle-instances': ['state', 'account', 'region'],
+  'idle-resources': ['kind', 'account', 'region'],
   'inventory-freshness': ['provider', 'account', 'state', 'dispatch_state', 'order', 'window_seconds'],
   'power-drift': ['account', 'region'],
   'bucket-protection': ['provider', 'account', 'location', 'finding', 'window_seconds'],

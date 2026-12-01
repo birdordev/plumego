@@ -33,6 +33,11 @@ export const governanceRoutes = {
   'idle-instances': projectPage(translate('ui.idle_instance_analysis'), () => import('../../features/governance/idle/IdleInstancesPage'), noProps, {
     loadCollection: () => import('../../features/governance/idle/collection').then(({ idleCollection }) => idleCollection),
   }),
+  'idle-resources': projectPage(translate('ui.idle_resource_analysis'), () => import('../../features/governance/idle-resources/IdleResourcesPage'),
+    (context) => ({ assetLink: ({ id, account, region, kind }: { id: string; account: string; region: string; kind: string }) =>
+      context.link('assets', new URLSearchParams({ q: id, account, region, kind }).toString()) }), {
+    loadCollection: () => import('../../features/governance/idle-resources/collection').then(({ idleResourceCollection }) => idleResourceCollection),
+  }),
   'tag-compliance': projectPage(translate('ui.tag_compliance'), () => import('../../features/governance/tags/TagCompliancePage'),
     (context) => ({ ...projectProps(context), ...adminProps(context) })),
   'ticket-policy': projectPage(translate('ui.change_ticket_policy'), () => import('../../features/governance/change-tickets/TicketPolicyPage'),

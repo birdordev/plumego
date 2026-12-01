@@ -1,0 +1,276 @@
+# 盘点、资产查询和操作受理容量验收
+
+[返回验收目录](../../acceptance.md)
+
+## 目标环境盘点采样
+
+### 三云只读盘点预检
+
+由验收负责人先固定账号身份、地域、资源种类、最低唯一资源数及请求预算。使用只读厂商主体。腾讯云和阿里云填写对应 STS 主账号 ID，华为云填写 IAM Domain ID 与项目 ID，格式为 `domain_id:project_id`。以下单账号模式使用既有的 `CLOUD_MANAGER_TENCENT_PROFILE`、`CLOUD_MANAGER_ALIBABA_PROFILE` 和 `CLOUD_MANAGER_HUAWEI_PROFILE` 私有配置。
+
+```json
+{
+  "version": 1,
+  "cases": [
+    {"name":"tencent-instances","provider":"tencent-cvm","expected_identity":"100000000001","region":"ap-guangzhou","kind":"instance","minimum_objects":1,"max_requests":24},
+    {"name":"alibaba-instances","provider":"alibaba-ecs","expected_identity":"100000000002","region":"cn-hangzhou","kind":"instance","minimum_objects":1,"max_requests":24},
+    {"name":"huawei-instances","provider":"huawei-ecs","expected_identity":"0123456789abcdef0123456789abcdef:abcdef0123456789abcdef0123456789","region":"cn-north-4","kind":"instance","minimum_objects":1,"max_requests":24}
+  ]
+}
+```
+
+```sh
+cloud-manager preflight-cloud < approved-cloud-scopes.json > cloud-preflight.json
+```
+
+命令在访问厂商前校验整份清单及每项配置的账号和地域。每项先调用厂商身份 API，再按原作用域读到末页。请求预算包含适配器的身份核验和列表读取尝试。清单支持 1 至 64 项，每项预算为 2 至 256 次，共用 9 分钟期限。对象桶和 DNS 使用 `global`，区域配置清单 `region` 由本地生成，不能作为厂商读取证据。上述 `version: 1` 清单中，每家厂商使用一份账号凭据。
+
+同厂商纳管多个账号时，使用 `version: 2` 并为每项填写 `credential_ref`。将 `CLOUD_MANAGER_CONTROLLER_PROFILES` 指向目标部署盘点控制器的私有映射文件。映射键使用账号登记时的凭据引用，值为对应的私有配置文件路径。两个文件均须为权限 `0600` 或更严格的普通文件。每个引用只能对应一个厂商和远端身份。允许不同引用在同一地域盘点相同资源类型，每个引用、地域、资源类型组合仅登记一次。
+
+```json
+{
+  "version": 2,
+  "cases": [
+    {"name":"tencent-team-a","provider":"tencent-cvm","credential_ref":"tencent/team-a/reader/v1","expected_identity":"100000000001","region":"ap-guangzhou","kind":"instance","minimum_objects":1,"max_requests":24},
+    {"name":"tencent-team-b","provider":"tencent-cvm","credential_ref":"tencent/team-b/reader/v1","expected_identity":"100000000002","region":"ap-guangzhou","kind":"instance","minimum_objects":1,"max_requests":24}
+  ]
+}
+```
+
+版本 2 只使用控制器映射。预检在首个厂商请求前读取所有批准的配置，同一引用只读取一次。映射或配置不可用时，该项报告 `profile_unavailable`，配置文件中的引用和映射键不一致时报告 `profile_reference_mismatch`。这些项均会以零厂商请求失败。凭据轮换后，用最新批准清单重新预检。
+
+报告保留清单摘要、可识别的构建版本、时间窗、每项调用次数、页数和唯一对象数。使用用例名称和清单摘要对应批准范围，报告省略凭据引用、远端账号 ID 和私有配置路径。身份错配、权限拒绝、限流、游标停滞、超出预算或唯一对象数低于门槛都会以非零状态退出。清单和报告须按批准作用域归档。预检完成后再按既有 `verify-*`、`scan-*` 和下方采样流程完成账号纳管及落库验收。
+
+#### 纳入签名发布验收
+
+在 `operations verify-release` 的批准策略中启用 `require_api_revision`，并加入 `cloud_preflight`。每批使用唯一名称和批准清单的 SHA-256，最多 64 批。按清单的完整字节计算摘要，包含换行和首尾空白。
+
+```json
+{
+  "require_api_revision": true,
+  "cloud_preflight": [
+    {"name":"priority-cloud-inventory","manifest_sha256":"批准清单完整字节的SHA-256"}
+  ]
+}
+```
+
+在发布窗口内，使用候选提交的干净 Git 构建运行 `preflight-cloud`，将原样清单和原样报告放入归档。清单最大 64 KiB，报告最大 256 KiB。签名前，审阅人应核对使用的是批准环境的实际厂商和只读配置。归档只收录清单和脱敏报告，私有配置文件留在凭据挂载处。
+
+在签名证据的顶层加入 `cloud_preflight`，逐批使用与策略相同的名称，并按完整字节登记两个归档引用。
+
+```json
+{
+  "cloud_preflight": [
+    {
+      "name":"priority-cloud-inventory",
+      "manifest":{"path":"preflight/approved-scopes.json","sha256":"批准清单完整字节的SHA-256"},
+      "report":{"path":"preflight/cloud-preflight.json","sha256":"报告完整字节的SHA-256"}
+    }
+  ]
+}
+```
+
+门禁先核对签名、批次覆盖和清单摘要，再读取归档。报告的构建提交须与批准策略一致，开始及结束须落在发布窗口内，且须按清单顺序覆盖全部用例。每项必须通过身份核验、读到末页，并满足批准的调用预算与最低唯一对象数。失败批次会阻止发布，`cloud_preflight` 输出逐批核实的用例数及问题码。此项可随原有操作、容量和恢复证据一起核验。
+
+#### 核对已纳管账号及凭据代次
+
+对已纳管的账号使用 `version: 3`。在版本 2 清单的基础上，顶层填写 `tenant`、`project`，每项增加 `account`，值为项目内可见的云管账号 ID。同一账号在所有用例中的厂商、凭据引用和远端身份须一致。
+
+```sh
+cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cloud-preflight.json
+```
+
+命令使用 `CLOUD_MANAGER_DATABASE_URL` 或 `CLOUD_MANAGER_DATABASE_URL_FILE` 连接当前 PostgreSQL 主库，并用 `CLOUD_MANAGER_API_TOKEN` 验证项目查看权限。数据库账号可只授予读取权限。项目自有及获共享读取授权的账号均可用，账号需处于 `read_only` 或 `write_enabled`。在访问厂商前，命令在同一个只读数据库快照内核对所有账号的授权、云厂商、远端身份、凭据引用和恢复状态。连接到热备或任一匹配失败均报告 `account_binding_unverified`，发出零次厂商请求。读取完成后重新取主库快照，期间轮换、停用或失去授权会报告 `account_binding_changed`，跨越冻结或解冻会报告 `recovery_binding_changed`。成功报告使用两次数据库快照的时间，`binding` 保存租户、项目、云管账号 ID、凭据代次和恢复状态。冻结状态持续不变时，仍可执行只读预检以收集恢复证据。
+
+将版本 3 清单和报告登记到签名归档后，`verify-release` 还会核对批准项目，并使用该项目的放量快照确认各账号仍有写权限且凭据代次与预检一致。多批预检和放量覆盖核验共用一份快照。启写、停用、撤销共享写权限或凭据轮换后，先确认账号具备当前发布所需权限，再重跑预检并签发新证据。报告使用 `account_bindings_verified` 表示在线核对结果。
+
+当前放量快照还从同一个主库视图为每个可写账号生成 `binding_fingerprint`，绑定厂商、远端账号身份和凭据引用。`verify-release` 按批准清单重算摘要。同名账号及凭据代次相同，摘要不符也返回 `cloud_preflight_account_bindings_unverified`。快照只公开摘要，省略远端账号 ID 和凭据引用原文。完全不含摘要的旧快照仍可用于独立历史归档核验。快照含有摘要时，所有参与核验的账号都须提供匹配的摘要。
+
+#### 覆盖当前放量规则
+
+要把预检设为放量条件，在批准策略中同时启用 `require_api_revision`、`require_rollout_coverage` 和 `require_rollout_preflight_coverage`，并登记至少一批 `cloud_preflight` 签名归档。门禁按快照中的每条生效规则，核对版本匹配的成功操作与通过核验的版本 3 预检。厂商、账号、地域、资源类型必须完全匹配。普通操作的资源类型来自账本，镜像复制的源端和目标端分别需要各自地域的 `image` 预检。已显式冻结且没有生效规则的账号没有预检覆盖要求。
+
+旧版清单的归档仍可一并核验。放量覆盖只计入已通过账号绑定复核的版本 3 清单。缺项时，`rollout_coverage.issues` 返回 `rollout_preflight_scope_unverified`，并给出对应账号、地域、动作、资源类型及适用的复制方向。当前版本的成功操作缺少可识别的资源类型时，返回 `rollout_preflight_kind_unverified`。
+
+严格放量覆盖要求快照提供且匹配每个版本 3 清单账号的 `binding_fingerprint`，缺失时返回 `cloud_preflight_account_bindings_unverified`。报告还须绑定当前未冻结的恢复代次和解冻记录。缺少恢复绑定、代次不同或同代次的解冻记录不同均返回 `cloud_preflight_recovery_binding_unverified`。解冻后，报告的数据库开始时间须严格晚于解冻时间，时间未达要求会返回 `cloud_preflight_before_recovery_thaw`。早期版本 3 报告可以作为历史归档在独立核验中使用。
+
+### 已纳管范围采样
+
+按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。
+
+复验完整盘点时，先应用 `0223_inventory_repeat_window` 并升级 API 与验收 CLI，记录现场验收起点，再为各厂商分别采样。冷启动环境先等首轮扫描建立新鲜度基线，采样时仍使用原来的验收起点。以下时间是示例，现场使用实际起点并按全量扫描周期调整采样长度。
+
+```sh
+cloud-manager governance inventory-sample lab compute --provider tencent-cvm \
+  --scope-manifest --repeat-since 2026-11-28T08:00:00Z --samples 31 --interval 30s \
+  < scopes.json > inventory.ndjson
+```
+
+检查末行的 `repeat_threshold_met` 和 `threshold_met` 均为 `true`，最后一个样本的 `repeat_summary.completed_twice` 等于清单大小。每个样本必须包含 `window_basis: scan_started_and_completed_since_activation`，旧格式归档须重采。每个范围的扫描从验收起点与当前计划启用时间中较晚的时刻起纳入统计，并须在对应快照前完成。租约交接保留原开始时间，游标过期后从首页重扫才登记新代次。历史记录可继续提供新鲜度基线。凭据轮换或计划重新启用后重新累计，跨启用时间才完成的旧扫描留作普通新鲜度证据。翻页检查点、失败重试和反复读取同一完成记录均不增加计数。
+
+在同一测试窗口为全部普通盘点控制器启用 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。将同一部署、同一数据库历史的副本标准输出提取为逐行原始 JSON 对象，允许乱序和重复采集。按部署批准的窗口、低流量租户及等待门槛运行，以下参数为示例。
+
+```sh
+cloud-manager governance inventory-dispatch-stats \
+  --from 2026-11-28T08:00:00Z --until 2026-11-28T08:15:00Z \
+  --expect lab/tencent-cvm --expect lab/alibaba-ecs --expect lab/huawei-ecs \
+  --expect quiet/tencent-cvm --max-p95-ms 120000 \
+  < controller.ndjson > dispatch-stats.json
+```
+
+命令离线读取日志，无须数据库连接、API 地址或令牌。窗口按数据库 `claimed_at` 取左闭右开区间，按 `(schedule_id, fence)` 去重。报告包含输入 SHA-256、重复数，以及按厂商、租户和租户／厂商组合汇总的领取数、最近秩 p50、p95 和最大等待毫秒。`--expect` 可重复，声明应有领取的组合。`--max-p95-ms` 可选，按每个有领取的组合检查。窗口没有领取、预期组合缺失或 p95 超限时会输出 `threshold_met: false` 并以非零状态退出。日志损坏、领取内容冲突或窗口超过 25 万条唯一领取时退出并省略报告。
+
+归档原始日志、窗口参数和报告。按厂商退避发生的时段重跑同一命令。使用盘点采样和调度积压核对仍未领取的到期范围，并用各副本采集状态核对退出、重启和丢失区间。领取统计只覆盖成功采集的领取事件。
+
+普通盘点和 Kubernetes 订阅领取的提交响应丢失时，控制器在主库核对原事务写入的计划行版本、未到期的计划租约和当前凭据代次。普通盘点还核对同一事务提交的账号租约。核验通过后沿用原领取时间和租约代次，继续执行并输出一次领取日志。`TestAcceptanceControllerResumesCommittedClaim` 在 PostgreSQL 上覆盖两类领取。提交后重写计划行或轮换凭据时，控制器跳过该次采集和领取日志，并继续轮询。
+
+独立运行的 `idle-controller` 也会在领取提交响应丢失时核验计划行版本、租约和当前凭据，核验通过后以原租约采集。`TestAcceptanceIdleAnalysis` 在首次指标读取前丢弃领取提交响应，检查腾讯云、阿里云和华为云夹具的请求数及最终闲置分析证据。`TestAcceptanceControllerResumesCommittedClaim` 另验证领取提交后停用闲置计划时，控制器跳过采集并继续轮询。
+
+同一用例对三家云分别阻塞远端账号的身份及控制读取预算。身份预算阻塞时没有任何出站请求。首个指标请求受限时仅执行身份核验。腾讯云和阿里云的多请求采集还会在首个指标请求之后阻塞预算，核对后续请求延期。计划保留失败次数、结果和上一份证据，额度恢复后继续采集。
+
+三云夹具返回 `429` 和 `Retry-After` 后，验收检查共享退避已持久化。`TestAcceptanceIdleReadCooldown` 验证同账号其他地域的已领取计划和新计划遵守期限、同厂商其他账号及普通盘点继续运行、进程停机保留已取得的退避反馈，以及旧租约和过期凭据无法重新延长退避。
+
+`TestAcceptanceIdleAnalysis` 核对 API 中的六种采集状态、CLI 的计划状态输出、退避时仍有效的指标证据，以及共享项目可读证据但看不到计划。控制台使用简体中文、繁体中文和英文的统一词典呈现采集状态。
+
+## 目标环境资产查询验收
+
+在已批准的目标环境准备资产清单和只读项目令牌。将 `CLOUD_MANAGER_API_URL`、`CLOUD_MANAGER_API_TOKEN` 指向该环境。按实际资产和授权编写负载文件，至少覆盖首页、账号筛选、可辨识的稀有命中，以及预期空结果。测试共享场景时，在对应查询的 `allowed_projects` 显式列出允许返回的归属项目。以下示例采用每秒 200 次、30 秒和 250 毫秒的初始门槛，账号、地域、资产 ID、关键词及期望条数须换成目标环境的值。
+
+```json
+{
+  "tenant": "lab",
+  "project": "compute",
+  "requests_per_second": 200,
+  "duration_seconds": 30,
+  "workers": 16,
+  "maximum_p95_ms": 250,
+  "cases": [
+    {"name":"first","kind":"instance","limit":50,"expected_items":50},
+    {"name":"account","kind":"instance","account":"sandbox-1","limit":50,"expected_items":50},
+    {"name":"rare","kind":"instance","q":"capacity-sentinel","limit":50,"expected_items":1,
+     "required_asset":{"project":"compute","account":"sandbox-1","region":"ap-guangzhou","id":"ins-sentinel"}},
+    {"name":"empty","kind":"instance","q":"private-project-sentinel","limit":50,"expected_items":0}
+  ]
+}
+```
+
+```sh
+cloud-manager governance asset-capacity lab compute < workload.json > asset-capacity.json
+```
+
+每条查询先验证一次返回合同，预检失败时输出失败报告，不进入正式测量。测量轮转各查询，从计划到达时刻开始计时，包含排队、传输和响应校验。执行槽位、排队数量和每次请求从计划时刻起的 10 秒期限均有上限。报告逐条记录计划数、成功数、失败数、丢弃数及成功响应的 p95。任何失败、丢弃或单条查询超出 p95 门槛都会使 `threshold_met` 为 `false`，命令以非零状态退出。报告记录用例名称和检查结果。清单去除首尾空白后计算 SHA-256，报告省略查询参数和资产内容。
+
+归档负载清单、命令结果、候选版本、部署环境及同一窗口的盘点压力。分别记录空闲和实际盘点写入时的结果，并用现场资产范围与清单中的正负用例核对租户隔离。
+
+在负载清单顶层加入 `inventory` 可联合验收查询容量与多云盘点。`scopes` 必须列出参与验收的每个厂商在该项目内全部启用的普通盘点范围。以下为三家云各含一个范围的示例。`sample_interval_seconds` 默认 5 秒，支持 1 至 60 秒，每份清单最多包含 8 个厂商。
+
+```json
+{
+  "inventory": {
+    "sample_interval_seconds": 5,
+    "scopes": [
+      {"provider":"tencent-cvm","account":"tencent-lab","region":"ap-guangzhou","kind":"instance"},
+      {"provider":"alibaba-ecs","account":"alibaba-lab","region":"cn-hangzhou","kind":"instance"},
+      {"provider":"huawei-ecs","account":"huawei-lab","region":"cn-north-4","kind":"instance"}
+    ]
+  }
+}
+```
+
+同一次命令在相同项目 API 上按厂商分组采样。`before` 基线通过后启动负载，记录 `during` 样本，负载结束后再取 `after` 样本。每轮必须满足每个厂商的范围总数、范围指纹和 900 秒窗口内至少 95% 新鲜三项要求。相同数量和新鲜度的范围替换也会使验收失败。报告中的 `inventory.rounds` 留存采样时段、预期与观测指纹、调度积压和失败原因。任一采样或查询不达标，整体退出状态为非零。单独的 `inventory-sample` 继续用于更长窗口的盘点趋势和调度验收。
+
+同时配置 `operations` 时，`asset-capacity` 会按同一时序规则检查实际数据库快照。采样请求跨过负载终点时，可保留该轮记录，但该轮无法替代完整的窗口内采样。
+
+可选的 `inventory.repeat_since` 使用 RFC 3339，最多精确到微秒。它须早于基线采样及已配置的操作窗口起点。启用后，每个厂商的样本包括 `repeat_summary`，最终 `after` 样本中所有范围都须通过两轮盘点，报告以 `inventory.repeat_threshold_met` 记录结果。起点可早于正式负载，让两轮扫描按现场调度周期完成。
+
+### 同窗操作验收
+
+在同一负载文件的顶层加入 `operations`。使用已批准、尚未到达的 `start_at`，采用 RFC 3339 和不超过微秒的精度。确认负载客户端和数据库所在主机的时钟已同步，为预检预留时间。操作组沿用 `operations verify-latency` 的用例字段，可配置 1 到 32 个不同账号、地域、动作组合。例如以下低流量账号用例。
+
+```json
+{
+  "operations": {
+    "start_at": "2026-11-28T08:00:00Z",
+    "settle_seconds": 120,
+    "cases": [
+      {"name":"quiet-start","provider":"tencent-cvm","account":"quiet","region":"ap-guangzhou","action":"start",
+       "minimum_accepted":10,"minimum_success_bps":10000,"maximum_pending":0,"maximum_needs_review":0,
+       "queue":{"minimum_coverage_bps":10000,"maximum_p95_ms":5000},
+       "convergence":{"minimum_coverage_bps":10000,"maximum_p95_ms":60000}}
+    ]
+  }
+}
+```
+
+查询按计划起点发出，调度和等待耗时计入查询时延。受理窗口为 `[start_at, start_at + duration_seconds)`，以持久操作账本的 `created_at` 选取用例。过了窗口末尾才获得执行槽位的查询计为失败。预检错过起点时报告 `start_missed`，不补发负载。`settle_seconds` 默认为零，范围为 0 到 86400 秒。命令在窗口结束并经过该等待期后读取延迟报表。若首个快照的 `as_of` 早于结算时刻且差额不超过 2 秒，稍等后补采一次。仍须以达到原结算时刻的快照核对受理数、成功数、样本数、队列等待、云端收敛 p95 和覆盖率门槛。资产查询、已配置的盘点采样及每个操作用例都通过才以零状态退出。
+
+命令使用项目只读令牌。不同租户可使用各自令牌和相同起止时间运行，保留每份报告及其清单摘要。操作提交可使用下述受理负载命令。账单拉取、Worker 下线、数据库降级和其他故障注入由已批准的现场负载组织执行。留存厂商限额、后台压力、实例数量和故障注入时间，核对与报告窗口的对应关系。
+
+### 操作受理 API 往返验收
+
+`cloud-manager operations measure-admission TENANT PROJECT` 使用项目操作令牌，把已批准的有限请求清单发到现有受理 API。清单的 `api_base`、租户和项目须与命令参数及 `CLOUD_MANAGER_API_URL` 一致。调整示例的目标、版本和时间，使用本轮专用、从未使用过的幂等键。与 `asset-capacity` 并行时，两份清单使用相同起点和持续时间。
+
+```json
+{
+  "api_base": "https://sandbox.example.test",
+  "tenant": "lab",
+  "project": "compute",
+  "start_at": "2026-11-28T08:00:00Z",
+  "duration_seconds": 1,
+  "requests_per_second": 1,
+  "workers": 1,
+  "cases": [{"name": "quiet-start", "maximum_p95_ms": 250}],
+  "requests": [{
+    "case": "quiet-start",
+    "command": "submit",
+    "idempotency_key": "release-window-quiet-01",
+    "if_match": 7,
+    "body": {"account": "quiet", "region": "ap-guangzhou", "action": "start", "asset_id": "ins-approved"},
+    "expected_operations": [{"account": "quiet", "region": "ap-guangzhou", "action": "start", "asset_id": "ins-approved"}]
+  }]
+}
+```
+
+```sh
+cloud-manager operations measure-admission lab compute < admission-workload.json > admission.json
+```
+
+`requests` 按顺序分配计划到达时隙，条数须等于每秒速率乘以持续时间，最多 10,000 条。错过整个时隙或等待队列满的请求记为 `dropped`。每条沿用常规操作提交命令的正文和 `If-Match` 语义。`submit-batch` 按批次项顺序列出每项预期操作，用一次 HTTP 往返和多条操作回执计数。排队至窗口结束的请求，以及取消时仍未调度或仍在排队的请求，记为 `not_sent`。工作窗口内交给 HTTP 传输层的请求沿用现有客户端超时。
+
+报告按请求索引记录客户端排队时延、HTTP 往返时延、状态及可验证的操作 ID。客户端排队从计划到达计到交给 HTTP 传输层，HTTP 往返从交接计到读取并检查响应。队列等待和云端收敛由独立报表计算。门槛要求每条请求在窗口结束前读完有效的 `202` 响应、作用域与预期一致且无重复回执，并满足每组成功往返 p95。对于已在窗口内受理、到窗口结束时仍未读完的有效回执，报告保留 `accepted` 状态和操作 ID，按组记录 `late_receipts` 并以非零状态退出，以便和归档库对账。窗口外才受理、拒绝和结果不明同样无法达标。取消时仍输出已经尝试的请求证据。命令不自动重投。对结果不明的请求，按报告索引和值守保存的原始清单核对账本，再按原幂等键处置。报告包含清单 SHA-256，省略令牌、幂等键、请求正文与响应原文。
+
+有效受理响应会记录与 `operation_ids` 顺序相同的 `receipt_sha256` 数组，批次逐一记录每个成员。摘要以 `cloud-manager/operation-admission-receipt/v1` 的 ASCII 字节和一个零字节为前缀，随后依次编码 HTTP 回执中的操作 ID、账号、地域、动作、资源类型、资产 ID、云盘 ID 和转为 UTC 的 `created_at`（RFC 3339，省略小数秒末尾的零）。每个字段以无符号 LEB128 表示 UTF-8 字节长度，再跟字段字节。空字段的长度为零。结果为小写 SHA-256 十六进制字符串。
+
+## 项目资产查询基准
+
+将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试数据库。构建控制台资源后，在云管模块运行基准。
+
+```sh
+go test ./app/integration/cloud -run '^$' -bench '^BenchmarkProjectAssets$' -benchtime=96x -cpu=4 -count=1
+```
+
+基准生成三家优先厂商共 50 个云账号，每账号 4 个地域，每地域 500 条实例资产。8 路请求混合查询普通首页、指定账号、稀有关键词和零匹配。基准检查 HTTP 状态和返回行数，分别记录四类请求的 p95 和总吞吐。
+
+使用同一数据集运行 30 秒固定到达率验收。
+
+```sh
+CLOUD_MANAGER_TEST_ASSET_TARGET_RATE=1 go test ./app/integration/cloud \
+  -run '^TestCapacityProjectAssetsAtTargetRate$' -cpu=4 -count=1 -v
+```
+
+每 5 毫秒安排一个请求，共 6,000 个。负载发生器使用 16 个执行槽位，排队上限为 250 毫秒的计划请求数减去执行槽位，共 34 个。队列满计为丢弃。延迟从计划时刻开始计算，包含排队时间。验收要求全部请求成功、四类查询的 p95 均不超过 250 毫秒，且三家厂商的 200 个盘点范围通过联合采样。目标环境放行还需覆盖实际授权分布、资源类型及盘点写入竞争。
+
+使用同一固定到达率验证查询与盘点并行。
+
+```sh
+CLOUD_MANAGER_TEST_ASSET_TARGET_RATE=1 go test ./app/integration/cloud \
+  -run '^TestCapacityProjectAssetsWithInventoryWrites$' -cpu=4 -count=1 -v
+```
+
+主租户包含共享与私有云账号，第二个租户包含同名账号和实例。查询增加共享及私有账号两组，稀有关键词在三个授权域中各有一条记录，用于检验只返回项目可见的实例。四个普通调度循环驱动 204 个范围，每个范围通过两页本地发现并实际提交 PostgreSQL。验收要求六类读取 p95 均不超过 250 毫秒且 6,000 次读取全部成功，并在 30 秒窗口内完成至少 95% 的范围。每个完成范围校验凭据代次、两页共 500 个资产和 100 个状态更新。真实远端响应时间及限流另在厂商沙箱取样。
+
+在限额 4 CPU 的 Linux arm64 容器中使用 PostgreSQL 17 运行上述两组验收，均完成 6,000 次查询，无失败或丢弃。只读负载各类 p95 为 4.2–8.5 毫秒。混合负载各类 p95 为 4–20 毫秒，204 个盘点范围全部完成。与索引已建成、仍在连接盘点范围时筛选候选的版本相比，混合负载丢弃从 567 次降至零，稀有词和零匹配查询的 p95 从 691 和 755 毫秒降至 10 和 20 毫秒。此结果覆盖本地夹具和本地盘点写入。
+
+在 macOS arm64 与 PostgreSQL 18.4 上，Go 测试进程以 `-cpu=4` 复跑混合负载。30 秒内完成 6,000 次查询，失败与丢弃均为零。六类查询 p95 为 4–24 毫秒，204 个本地盘点范围全部完成。
+
+可单独运行 `go test ./internal/inventory -run '^TestAcceptanceInstanceSearchIndex$' -count=1 -v` 验证独立 schema 中的索引构建和并发重建，以及字符边界、短关键词、大小写、地址、分页和权限过滤。

@@ -7,7 +7,7 @@ export const navigationGroups = [
   { label: translate('ui.resources'), views: ['assets', 'cloud-accounts', 'kvm', 'service-catalog', 'console-grants'] },
   { label: translate('ui.operations'), views: ['operations', 'management-takeovers', 'management-takeover-history', 'batch', 'alerts', 'inventory-freshness', 'idle-instances'] },
   { label: translate('ui.governance'), views: ['power-drift', 'bucket-protection', 'database-protection', 'tag-compliance', 'ticket-policy', 'project-members', 'service-accounts', 'audit'] },
-  { label: translate('ui.costs'), views: ['billing-summary', 'billing', 'billing-close', 'project-budget', 'billing-budget', 'billing-allocation'] },
+  { label: translate('ui.costs'), views: ['billing-summary', 'billing', 'billing-close', 'project-budget', 'billing-budget', 'billing-allocation', 'idle-resources'] },
 ] as const satisfies readonly { label?: string; views: readonly View[] }[]
 
 export const viewPresentation = {
@@ -25,6 +25,7 @@ export const viewPresentation = {
   'inventory-freshness': { icon: 'time', intro: translate('ui.view_inventory_coverage_scheduling_backlog_and_the_last_completio') },
   'power-drift': { icon: 'activity', intro: translate('ui.project_instance_power_drift_intro') },
   'idle-instances': { icon: 'gauge', intro: translate('ui.check_for_recent_loads_and_sample_overlays_and_identify_inactive') },
+  'idle-resources': { icon: 'gauge', intro: translate('ui.idle_resource_intro') },
   'tag-compliance': { icon: 'shield', intro: translate('ui.checks_by_resource_type_must_include_labels_and_observational_evi') },
   'bucket-protection': { icon: 'shield', intro: translate('ui.view_default_encryption_version_control_and_observation_coverage') },
   'database-protection': { icon: 'shield', intro: translate('ui.check_for_backup_freshness_recovery_time_and_refreshing_failed') },

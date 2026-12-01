@@ -27,6 +27,7 @@ export const routes = {
   'billing-budget': billingRoutes['billing-budget'],
   'project-budget': billingRoutes['project-budget'],
   'idle-instances': governanceRoutes['idle-instances'],
+  'idle-resources': governanceRoutes['idle-resources'],
   'tag-compliance': governanceRoutes['tag-compliance'],
   'ticket-policy': governanceRoutes['ticket-policy'],
   'project-members': governanceRoutes['project-members'],

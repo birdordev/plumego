@@ -1,0 +1,387 @@
+# 目标环境发布证据和操作时延
+
+[返回验收目录](../../acceptance.md)
+
+## 目标环境操作发布证据
+
+发布负责人直接保存批准策略。策略固定候选源码 Git 提交、沙箱环境、API 地址、租户项目及验收时间窗口，并登记证据审阅人的 Ed25519 公钥。列出此次发布允许的全部厂商、账号、地域及动作，并为每个组合至少指定一项成功用例。故障注入可增加预期为 `failed` 或 `needs_review` 的用例。单个策略支持 1 至 64 项。使用数据库可表示的微秒精度，窗口最长 31 天。
+
+时延统计、操作详情和事件页分别从 PostgreSQL 主库读取。每个请求在自己的只读事务内确认数据库角色，连到热备则返回 503。即使策略未启用严格放量覆盖，任一账本读回失败也会阻止发布。环境使用多个 API 副本时，启用 `require_api_revision` 核对每次成功响应的候选构建。
+
+跨页读取时，发布核验把上一页末条事件的序号和 `cursor_fingerprint` 一起提交。当前主库在读取下一页的同一事务中核对锚点，并在响应回传 `verified_after_fingerprint`。锚点在恢复后消失或被替换时返回 409。核验命令在锚点冲突、指纹缺失或回传不一致时报告 `terminal_event_unverified`。跨页发布核验需部署支持指纹分页的 API。
+
+```json
+{
+  "version": 1,
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "require_api_revision": true,
+  "require_worker_revision": true,
+  "require_rollout_coverage": true,
+  "environment": "tencent-sandbox",
+  "api_base": "https://cloud-sandbox.example.test",
+  "tenant": "lab",
+  "project": "compute",
+  "reviewer_public_key": "替换为32字节Ed25519公钥的十六进制",
+  "from": "2026-11-28T08:00:00Z",
+  "until": "2026-11-28T09:00:00Z",
+  "cases": [
+    {"name":"start-normal","provider":"tencent-cvm","account":"tencent-lab",
+     "region":"ap-guangzhou","action":"start","expected_status":"succeeded","provider_api_version":"2017-03-12"}
+  ]
+}
+```
+
+在批准窗口内运行真实厂商用例并归档负载档案、原始结果和回退记录。每项填写实际 API 版本、平台操作 ID、资产 ID、厂商请求 ID 和五类异常计数。账本无资产 ID 或厂商请求 ID 时，对应字段可省略。同一厂商、账号和地域下的非空厂商请求 ID 只可用于一项验收。计数按现场证据填报，五项均须明确为零才能通过。
+
+在策略用例中填写 `provider_api_version`，即可固定批准版本。每个厂商、账号、地域、动作及已配置版本组合须有成功用例。签名证据中的版本与策略不一致时，核验报告返回 `provider_api_version_mismatch`。旧策略可省略该字段，此时继续记录签名证据中的实际版本。
+
+对于审批时已知的资源，在用例中填写 `target`。例如，挂盘和卸盘用例应指定 `{"resource_kind":"instance","asset_id":"ins-example","volume_id":"disk-example"}`。启用后，命令逐项核对批准策略和在线操作账本的资源类型、资产 ID 与云盘 ID。挂卸盘的 `target` 必须包含 `volume_id`。其他用例省略 `volume_id` 时，账本的云盘 ID 须为空。即使签名有效，且操作 ID、终态和厂商回执都匹配，只要目标有差异就会报告 `operation_target_mismatch`。资源 ID 在执行后才由厂商分配时，可省略 `target`，继续核对签名回执与账本中的资产 ID。
+
+`TestAcceptancePublicCloudInstancePower` 使用本地 PostgreSQL 和三家云的签名 TLS 夹具执行挂卸盘，并通过发布 CLI 核对匹配及替换实例、资源类型或云盘的策略。现场仍须结合厂商原始结果核对实际挂载关系和回退。
+
+文件路径相对于归档目录，SHA-256 对原始文件字节计算。每个文件须为非空常规文件，最大 16 MiB。每项用例的原始结果须由独立路径和摘要标识。多个用例可在同一用途下共享负载档案或回退文件。对于这些用例材料，门禁拒绝跨用途复用文件或摘要，也拒绝同一路径声明不同摘要。将待核对文件冻结在归档目录中。
+
+```json
+{
+  "version": 1,
+  "policy_sha256": "替换为批准策略原始字节的SHA-256",
+  "cases": [
+    {
+      "name": "start-normal",
+      "operation_id": "替换为实际操作ID",
+      "asset_id": "替换为实际资产ID",
+      "provider_request_id": "替换为实际厂商请求ID",
+      "provider_api_version": "2017-03-12",
+      "load_profile": {"path":"load.json","sha256":"替换为该文件的SHA-256"},
+      "raw_result": {"path":"start-result.json","sha256":"替换为该文件的SHA-256"},
+      "rollback": {"path":"start-rollback.json","sha256":"替换为该文件的SHA-256"},
+      "failures": {
+        "cross_tenant_leaks": 0, "unintended_deletions": 0, "accepted_lost": 0,
+        "duplicate_effects": 0, "stale_writer_success": 0
+      }
+    }
+  ]
+}
+```
+
+审阅人核对现场结果和回退记录后，对 `evidence.json` 的原始字节生成 64 字节 Ed25519 分离签名。以下为 OpenSSL 3 示例。验证进程只使用批准策略中的公钥及只读项目凭据。
+
+```sh
+openssl pkeyutl -sign -rawin -inkey "$REVIEW_KEY" -in evidence.json -out evidence.sig
+cloud-manager operations verify-release lab compute \
+  --policy approved-policy.json --artifacts ./archive --signature evidence.sig \
+  < evidence.json > release-verification.json
+```
+
+验收时 `CLOUD_MANAGER_API_URL` 须与批准策略匹配。命令核对作用域与窗口已结束、操作终态、资产和回执，以及同一窗口内的最后一条操作事件。策略、签名或完整性合同无效时返回非零状态。可查证的用例按批准顺序输出结果和问题编号，任一失败都会返回非零。归档策略、签名、证据、原始文件和核验报告。报告中的签名覆盖及账本匹配证明材料关联。云端实际效果、负载和回退结论由签名审阅人根据现场原始证据核实。
+
+所有用例都核对账本派发次数。普通用例须有且仅有一条 `applying` 事件。审批拒绝、取消等派发前失败，须将预期状态设为 `failed` 并在批准策略中声明 `expect_no_dispatch: true`。这些用例要求无派发事件、重放和厂商请求回执。AWS 创建的幂等重放沿用原首次派发标记。升级核验 CLI 后，须重新审批此前未声明的派发前失败用例。
+
+启用 `require_api_revision` 时，从干净的 Git 工作区运行 `make cloud-manager-console`，再运行 `go -C reference/with-cloud-manager build -buildvcs=true -o /absolute/path/cloud-manager ./cmd/cloud-manager`。应让代理原样转发 `X-Cloud-Manager-Build-Revision`。CLI 对每次成功的时延查询、操作详情和事件分页响应验证一个版本头，值必须与策略的 `revision` 完全一致。缺失、重复或命中其他版本的副本会令 `api_revision_verified` 为 `false` 并拒绝通过。未启用的旧策略沿用原合同，报告省略该字段。版本头证明核验时响应 API 的提交。
+
+`require_worker_revision` 须与 `require_api_revision` 一起启用。部署先运行 `cloud-manager migrate` 应用 `0196_operation_dispatch_revisions`，再升级 API 和 Worker，并用干净的候选提交构建两者。Worker 在既有租约事务为首次派发写入 `applying` 事件及 `dispatch_worker_revision`。AWS 创建发生幂等重放时，操作详情的 `dispatch_replayed` 标记重放，`replay_worker_revision` 记录当时的 Worker 提交。只读接管沿用原始证据。旧记录及缺少有效构建信息的 Worker 保留未知版本，不参与严格版本验收。
+
+启用后，普通用例的首次派发版本须等于 `revision`。AWS 创建发生重放时，也须匹配重放版本。报告通过 `worker_revision_required` 标明启用状态，并为对应失败用例输出 `dispatch_worker_revision_unverified` 或 `replay_worker_revision_unverified`。这些记录关联获准派发的提交。实际网络送达、厂商结果、运行二进制摘要和回退版本由签名审阅人根据现场记录核实。
+
+在带 PostgreSQL 工具的非 root Linux 环境，可用干净构建运行本地进程验收。该用例为三家云分别启动独立 API、Worker 和临时数据库，核对厂商 TLS 夹具只接到一次写入，事件账本记录同一构建提交。
+
+```sh
+CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
+  go -C reference/with-cloud-manager test -count=1 -timeout=90s -parallel=3 \
+  ./app/integration/cloud -run '^TestAcceptancePriorityCloudWorkerRevision$' -v
+```
+
+### Kubernetes 工作负载扩缩容发布证据
+
+`scale-workload` 用例须在批准策略中指定实际的 `provider_api_version`，并填写 `workload_scale`。以下示例批准在某个集群中将指定 Deployment 从 0 调整为 4。每个已批准的厂商、账号、地域、版本、父集群和工作负载类型组合都须有通过门禁的成功用例。
+
+```json
+{
+  "name":"payments-scale",
+  "provider":"tencent-cvm",
+  "account":"tencent-lab",
+  "region":"ap-guangzhou",
+  "action":"scale-workload",
+  "expected_status":"succeeded",
+  "provider_api_version":"1.30.4",
+  "workload_scale":{
+    "cluster_id":"cls-example",
+    "namespace":"checkout",
+    "kind":"Deployment",
+    "name":"payments",
+    "uid":"fixture-approved-uid",
+    "current_replicas":0,
+    "replicas":4
+  }
+}
+```
+
+在签名证据中将 `asset_id` 填为父集群 ID。门禁从项目操作详情核对父集群、工作负载 UID、命名空间、类型、名称及两个副本数。成功用例须记录一次派发和 `workload_scale_observed` 回读结论。报告会定位 `workload_scale_intent_mismatch`、`workload_scale_dispatch_unverified` 或 `workload_scale_readback_unverified`。归档中仍须保留独立的厂商原始结果、API 版本及回退证据供审阅人签验。
+
+#### 将订阅隔离证据纳入扩缩容发布
+
+在批准策略中同时设置 `require_workload_isolation: true` 和 `require_api_revision: true`。每个预期成功的 `scale-workload` 用例须填写 `workload_scale.isolation_manifest_sha256`，取独立批准的[订阅隔离清单](kubernetes.md#目标环境-kubernetes-订阅隔离联合验收)原始文件字节的 SHA-256。也可只给选定的成功用例填写该摘要，此时同样须启用 API 构建核验。
+
+在该用例的签名证据中填写 `workload_isolation`。其中 `manifest` 指向批准清单，`dispatch_log` 指向控制器 NDJSON，`fault_result` 指向故障注入的现场原始记录。三项均使用归档相对 `path` 和 `sha256`。清单上限为 2 MiB，其余两项各为 16 MiB。审阅人签名前核对现场记录中的断连方式、实际影响、厂商版本和解除时间。门禁验证原始记录的签名绑定和摘要，并从日志和只读 API 独立复算隔离结果。
+
+批准清单的 `kubernetes_version` 须等于扩缩容用例的 `provider_api_version`。清单须绑定同一租户、项目、云厂商、账号、受影响集群及地域，预期工作负载集合须包含扩缩容目标的命名空间、类型、名称和 UID。故障开始至恢复期限须处于批准的发布窗口内。通过操作账本核验后，门禁复算故障窗口内健康集群的观测和受影响集群的已提交失败轮次，再复算期限内的恢复快照并读取指定 API 构建的当前状态。结果记录在 `cases[].workload_isolation`。任一核验失败，该用例无法用于放量覆盖或恢复验收。
+
+清单中的 `api_revision` 和 `controller_revision` 均须等于批准的发布提交。批准窗口内两条计划的领取及已确认轮次缺少版本或来自其他版本时，门禁返回 `workload_isolation_controller_revision_unverified`。滚动部署完成后再采集这一窗口的证据。
+
+清单还须指定 `cluster_version_observed_since`，时间不得早于发布窗口起点或晚于故障开始。进入故障窗口前，先用厂商管理面盘点两个集群。成功轮次和当前状态记录的是厂商盘点得到的版本及观测时间。两处都须匹配 `kubernetes_version` 的原始版本字符串，观测时间须达到批准下限。历史证据缺失、过期或版本不同会触发 `workload_isolation_cluster_version_unverified`。当前健康或受影响集群不匹配时，证明分别报告 `healthy_cluster_version_unverified` 或 `affected_cluster_version_unverified`。
+
+三云集成测试可在隔离 PostgreSQL 上执行。将同一提交构建的 `cloud-manager` 传入测试，使订阅控制器以独立进程运行。该测试使用厂商协议夹具，真实厂商沙箱应采集各自的签名归档。
+
+```sh
+CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+  CLOUD_MANAGER_TEST_WORKLOAD_CONTROLLER_BINARY=/absolute/path/cloud-manager \
+  go -C reference/with-cloud-manager test -count=1 -timeout=90s -parallel=3 \
+  ./app/integration/cloud -run '^TestAcceptancePublicCloudWorkloadIsolationEvidence$' -v
+```
+
+### 核对当前三云放量范围
+
+`require_rollout_coverage` 与 `require_api_revision` 一起启用。`verify-release` 使用同一只读项目凭据，读取 `/v1/tenants/{tenant}/projects/{project}/operation-rollout`。快照覆盖腾讯云、阿里云和华为云当前启写的项目自有账号及可写共享账号，采用数据库时间。API 在读取授权和账号状态前确认 PostgreSQL 连接已退出备库恢复模式。连接到热备时返回 503，核验报告 `rollout_snapshot_unverified`。项目上限为 128 个账号、4,096 条规则。超出时 API 返回 422，核验失败。
+
+每条生效规则都须对应通过核验的成功用例，按厂商、账号、地域、动作精确匹配。操作的 `rollout_binding` 须同时匹配当前策略版本和凭据版本，事件账本须有唯一的首次派发记录。未登记策略的启写账号返回 `rollout_allowlist_missing`。已显式冻结的账号允许保留零条规则。未覆盖的规则返回 `rollout_scope_unverified`，缺少或不匹配的版本返回 `rollout_revision_unverified`。用例缺少唯一派发时返回 `rollout_dispatch_unverified`。
+
+快照和 `rollout_coverage` 一并返回全局恢复代次、冻结状态和本代次的解冻时间。恢复冻结期间，严格放量核验返回 `rollout_recovery_frozen`。解冻后，只有首次派发时间严格晚于解冻记录的用例能覆盖生效规则。历史用例仍可核验终态并作为恢复归档。证据仅覆盖解冻前的派发时，规则会显示缺少覆盖。严格放量核验需要支持恢复字段的 API。
+
+成功的 `copy-image` 用例须额外在发布策略中提供 `source_account` 和 `source_region`。按 `0197_rollout_image_copy_pairs` 保存源端和目标端的定向规则。核验按同一成功用例匹配两个当前可写端点、方向、账号、地域及各自保存的策略和凭据版本。未定向的旧规则返回 `rollout_copy_pair_missing`，缺少对端规则或对应成功用例时返回 `rollout_copy_pair_unverified`，任一端的版本缺失或不匹配时返回 `rollout_copy_revision_unverified`。
+
+报告 `rollout_coverage` 保留快照时间、各账号策略和凭据版本、已启用规则数量及核验问题。通过账本核验的用例记录自己的 `rollout_binding`。可用 `cloud-manager operations rollout TENANT PROJECT` 查看完整快照。启用严格放量核验时，应先部署包含这些字段的 API。策略换版、凭据轮换或账号写入模式切换后，在新版本下采集成功用例。共享关系变化后，重新核验当前可写范围。
+
+沿用同步备库提升演练的 PostgreSQL 工具和 Unix 套接字环境，验证发布门禁与凭据预检在备库延迟时的行为。
+
+```sh
+CLOUD_MANAGER_TEST_FAILOVER=1 go -C reference/with-cloud-manager test -race -count=1 -timeout=120s \
+  ./app/integration/cloud -run '^TestAcceptanceReleaseRolloutRejectsLaggingStandby$' -v
+```
+
+腾讯云协议夹具先执行一次开机，核对主库和签名归档通过放量门禁。暂停备库 WAL 回放后在主库推进账号凭据代次，备库仍保留旧代次。放量快照和已纳管账号预检绑定拒绝使用备库。再分别将时延、详情或事件页请求单独路由到备库，保持其他请求访问主库，核对基础门禁分别报告 `provider_scope_unverified`、`operation_unverified` 或 `terminal_event_unverified`。回放追平、旧主停止且备库提升后，同一 API 恢复账本读取并返回当前快照。预检可以读取新代次，旧派发证据以 `rollout_revision_unverified` 拒绝。现场须验证数据库路由和旧主隔离。
+
+将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库，运行恢复前后签名门禁回归。夹具保持相同账号、凭据和策略版本，先验证旧派发，再冻结、核对账本并解冻。旧派发只通过历史用例验证，解冻后的新派发恢复放量覆盖。
+
+```sh
+go -C reference/with-cloud-manager test -race ./app/integration/cloud \
+  -run '^TestAcceptanceReleaseRolloutAfterRecovery$' -count=1
+```
+
+### 高可用与恢复证据随操作发布核验
+
+对要求主备切换或时间点恢复的发布，在策略的 `recovery` 指定验收。最多 16 项，`kind` 为 `failover` 或 `pitr`。必须同时开启 `require_api_revision` 和 `require_worker_revision`。两个引用的用例须属于同一厂商、账号和地域，终态均为 `succeeded`。前者应在恢复点前已经确认，后者应在恢复点前完成首次派发，恢复就绪后通过只读观测成功结算。每次演练选择独立操作 ID。
+
+核验目标环境最近一次实际解冻时，在相应 `recovery` 策略项开启 `require_live_thaw_proof: true`，并在同名签名证据项提供 `thaw_proof` 的 `{path, sha256}`。保留已通过 `operation-recovery thaw` 的签名证明原始字节。门禁读取当前项目的主库放量快照，核对解冻代次、实际解冻时刻以及主库提交的证明摘要，并逐笔比较批准操作的作用域、终态、受理时间和资源目标。受理时尚未分配的资产 ID 可沿用证明中的空字符串。新一轮冻结、当前证明缺失或与时间线不符时，报告 `recovery_live_thaw_mismatch`。证明本身无效或操作对不上时，分别报告 `recovery_thaw_proof_unverified`、`recovery_thaw_effect_mismatch`。历史演练可继续使用原有时间线规则。
+
+同时启用 `require_live_thaw_proof` 和 `admission_coverage.require_client_receipt_binding` 时，发布使用的客户端报告须与当时解冻证明签入的报告一致。将客户端报告对象原样嵌入解冻审阅的 `client_reports`，并将同一原始报告文件纳入发布归档。门禁比较 JSON 对象原文的 SHA-256，忽略对象外围的换行和空白，保留对象内的字段顺序和缩进。两份报告即使确认的是同一批操作，原文不同时也会返回 `recovery_thaw_client_report_mismatch`。客户端受理覆盖本身未通过时，返回 `recovery_thaw_client_report_unverified`。
+
+```json
+{
+  "recovery": [
+    {
+      "name": "ecs-pitr",
+      "kind": "pitr",
+      "confirmed_case": "start-confirmed",
+      "recovered_case": "stop-recovered",
+      "expected_effects_sha256": "替换为独立预期清单摘要",
+      "require_event_continuity": true,
+      "admission_coverage": {
+        "source": "production-region-a",
+        "workload_sha256": "替换为获批受理负载清单的SHA-256",
+        "require_standby_verification": true,
+        "require_api_standby_receipt": true
+      },
+      "maximum_recovery_point_lag_ms": 30000,
+      "maximum_api_recovery_ms": 60000,
+      "maximum_reconciliation_ms": 120000
+    }
+  ]
+}
+```
+
+用故障前独立留存的受理记录及批准的终态生成 `expected_effects`，明确包含两个引用用例以及窗口内须核对的其他操作。将操作 ID 按字典序排序，每行写入 ID、一个制表符、终态和换行，对这些原始字节计算 SHA-256。登记时即可固定预期效果集合，实际回执仍由接收端在演练期间导出。如下可用 `jq` 从包含这份独立清单的文件计算摘要。
+
+```sh
+jq -r '.expected_effects | sort_by(.operation_id)[] | [.operation_id, .status] | @tsv' expected.json | shasum -a 256
+```
+
+恢复操作结算后，在解除写入冻结前，使用目标环境的接收方归档及批准的独立 `expected_effects` 组成 `receipts.json`。要求包含完整的 `coverage` 窗口，从恢复点或更早开始，覆盖至云端对账完成。对已提升为主库的恢复节点执行只读回执对账，归档报告，归档时保留旧主隔离、接管、实际云端读回和解冻的原始记录。`operation-recovery status`、`operation-recovery preview` 和 `event-reconcile` 均拒绝在热备节点生成报告。
+
+```sh
+cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
+```
+
+在 `timeline.json` 中记录 `version: 1`、策略中的 `name`、`kind`、`revision`、`environment`、`tenant`、`project`，以及两个用例的 `provider`、`account`、`region`、`confirmed_operation`、`recovered_operation`。记录 RFC 3339 时间 `writes_frozen_at`、`recovery_point_at`、`disrupted_at`、`source_fenced_at`、`target_writable_at`、`api_ready_at`、`cloud_reconciled_at` 和 `writes_resumed_at`。`failures` 使用发布用例的五项计数，覆盖整个演练，均须显式为零。故障前先冻结云端写入，旧主隔离时间须早于新主可写。云端对账完成后才能解除冻结，回执复核也须在解冻前完成。
+
+启用 `require_event_continuity` 时，使用 `cloud-manager operations events TENANT PROJECT OPERATION` 从故障前的源库保存已确认操作的终态事件和在途操作的唯一 `applying` 事件。从恢复库保存只读结算后的终态事件。签名前将三条事件各自的 `sequence` 和 `cursor_fingerprint` 原样放入 `timeline.json` 的 `event_continuity`。序号保持十进制字符串。将原始事件分页输出随演练材料保存，供审阅人核对采集时点。
+
+```json
+{
+  "event_continuity": {
+    "confirmed_terminal": {"sequence":"4","cursor_fingerprint":"替换为故障前已确认终态的指纹"},
+    "recovered_dispatch": {"sequence":"6","cursor_fingerprint":"替换为故障前在途操作的派发指纹"},
+    "recovered_terminal": {"sequence":"35","cursor_fingerprint":"替换为恢复后只读结算的终态指纹"}
+  }
+}
+```
+
+`verify-release` 将三条记录与指定构建版本的在线事件账本逐条比对。命令用操作 ID、事件序号、状态、微秒精度时间和派发 Worker 版本重新计算指纹，核对在线响应与签名归档。序号或指纹不符、API 未提供指纹，或策略要求时证据缺失，都会阻止发布。报告给出 `event_continuity_verified` 和对应问题码。旧策略及归档都未使用本字段时，沿用原恢复核验。有提供证据的归档始终接受比对。
+
+签名证据中的同名 `recovery` 项引用三份独立归档，并保存原始文件的 SHA-256。
+
+```json
+{
+  "recovery": [
+    {
+      "name": "ecs-pitr",
+      "timeline": {"path":"timeline.json","sha256":"替换为该文件的SHA-256"},
+      "receipt_manifest": {"path":"receipts.json","sha256":"替换为该文件的SHA-256"},
+      "receipt_report": {"path":"reconcile.json","sha256":"替换为该文件的SHA-256"},
+      "admission_coverage": {
+        "workload": {"path":"admission-workload.json","sha256":"替换为该文件的SHA-256"},
+        "client_report": {"path":"admission-client.json","sha256":"替换为该文件的SHA-256"},
+        "archive_export": {"path":"admission-archive.json","sha256":"替换为该文件的SHA-256"}
+      }
+    }
+  ]
+}
+```
+
+`verify-release` 将时间线与在线读取的首次派发和终态事件比对，拒绝派发重放和以人工成功代替只读结算。它分别计算恢复点至故障、故障至 API 就绪、API 就绪至云端对账完成的耗时，按毫秒向上取整后校验批准上限。恢复前已确认的操作必须保留原始投递。只读恢复的操作允许使用重新生成的投递。接收端清单必须覆盖批准的全部预期终态，且每条投递都与恢复库对账报告一致。即使归档报告标记通过，缺少独立清单中的受理也会阻止发布。输出的 `recovery` 段列出各项耗时及具体失败原因。实际隔离动作和云端读回由签名审阅人依据现场原始记录核对。
+
+`verify-release` 逐条核对 `reconcile.json` 中账本受理时间 `source_accepted_at` 和终态时间 `source_occurred_at`。终态时间不得晚于报告观测时间，原始投递的 `occurred_at` 须等于账本终态。重建投递的原回执时间须介于受理和终态之间，含两个端点。
+
+两条代表操作还须匹配在线账本的账号、地域、动作、资源类型、资产和云盘。报告提供的受理及终态时间须与在线记录一致。重建投递还会核对原首次派发时间。代表操作的旧报告缺少时间时使用在线账本，其余操作须在签名报告中携带这两个字段。即使签名有效且报告标记 `clean`，时间证明缺失或不一致仍返回 `recovery_receipts_unverified`。
+
+生成和核验新报告时使用同一构建版本。旧版 `verify-release` 的严格解码会拒绝新增的 `source_accepted_at` 字段。
+
+在要求独立受理归档覆盖的恢复用例中启用 `admission_coverage`，预先批准归档来源及受理负载摘要。策略摘要按负载文件去除首尾空白后的原始字节计算，签名证据引用的各文件摘要使用完整原始字节。归档三个原始文件。负载来自获批的 `measure-admission` 输入，客户端报告由独立客户端保存，归档导出由对应来源的 `admission-archive export` 产生，覆盖客户端负载窗口截至故障点的部分。
+
+发布核验使用时间线的 `disrupted_at` 重新计算覆盖。故障前客户端确认的操作集合须与已批准终态集合一致。门禁逐笔核对独立受理归档与终态回执的账号、地域、动作和资源类型，并将归档的 `accepted_at` 与恢复库对账的受理时间比较。两条代表操作还以在线账本核对受理时间。同一业务效果有多次投递时，这些字段和终态必须一致。迟到、未确认、缺失、不确定或其他不一致均使发布失败。报告的 `recovery[].admission_coverage` 记录重新计算的计数，并为受理时间或作用域差异列出请求序号和操作 ID。旧策略省略该字段时继续执行已批准的恢复时间线和终态回执核验。
+
+独立受理归档中的每条回执须属于批准的租户和项目。发布核验将 `expected_operations` 中已声明的 `asset_id` 与终态回执逐笔比较。声明 `resource_kind` 时，同时比较资源类型和 `volume_id`。启用 `admission_coverage.require_resource_binding: true` 可要求所有受理请求显式声明这些目标。挂盘和卸盘须填写 `volume_id`。任务创建后才能确定资产 ID 时，可沿用原策略。目标差异返回 `recovery_admission_target_mismatch`，并给出请求序号和操作 ID。同一操作的多份终态投递也必须具有相同的资产和云盘，否则返回 `recovery_receipts_unverified`。
+
+对于已归档的版本 2 受理回执，发布门禁核对故障前回执与恢复后终态中的云盘 ID，以及受理时已知的资产 ID。批准清单给出资产 ID 时，归档回执须携带相同资产。创建操作在受理时尚未分配 ID、且批准清单也未指定 ID 时，回执可记录空资产 ID。启用 `admission_coverage.require_archive_resource_binding: true` 可要求纳入恢复覆盖的每笔回执均使用版本 2。旧版本回执在此模式下报 `recovery_admission_archive_target_unverified`，目标不一致报 `recovery_admission_archive_target_mismatch`。报告标记 `archive_resource_binding_required`，并给出失败请求序号和操作 ID。目标环境应在演练窗口开始前启用版本 2 受理回执。
+
+启用 `admission_coverage.require_client_receipt_binding: true` 时，故障前的每笔确认须同时具备客户端 `receipt_sha256` 和版本 2 归档回执。门禁使用归档的受理时间及已核对的作用域和目标重算摘要。创建操作在归档时尚未分配资产 ID 的，客户端回执可保留空 ID，或使用与恢复终态吻合的 ID。缺证报 `recovery_admission_client_receipt_unverified`，摘要不符报 `recovery_admission_client_receipt_mismatch`，并给出请求序号和操作 ID。省略该选项时，兼容旧客户端报告和版本 1 归档。两侧证据齐全时始终重算摘要。
+
+策略设置 `require_standby_verification` 时，归档必须提供每笔回执的 `standby_verified_at`，且该时间不得晚于 `disrupted_at`。发布报告分别标记 `archive_standby_unverified` 和 `archive_standby_after_cutoff`。时间等于截止点可计入覆盖。故障后补齐备库核验仍保留原截止点的失败结果。签名前使用目标环境的归档导出，并核对接收者、备库和客户端的 UTC 时钟及部署记录。
+
+策略设置 `require_api_standby_receipt` 时，故障前的每个受理响应均须有独立客户端采集的 `api_standby_receipt`，其 `api_revision` 须与批准的构建版本一致。批次成员共用同一个响应的证明。报告分别记录 `api_standby_receipts_by_cutoff` 和 `api_standby_receipts_unverified`，并定位缺失证明或构建版本不符的操作。在目标环境通过受信任的 HTTPS 入口采集。若由网关终止 TLS，须在验收中确认网关保留云管 API 的原始响应头。
+
+### 混合容量证据随操作发布核验
+
+在批准策略顶层加入 `capacity`，指定整体发布窗口内更短的负载窗口。整体发布窗口应覆盖负载后结算、报告生成和终态记录。`asset_workload_sha256` 和 `admission_workload_sha256` 按各清单去除首尾空白后的原始字节计算。资产清单启用 `inventory` 和 `operations`，受理清单与其使用相同起点和持续时间。
+
+```json
+{
+  "capacity": {
+    "from": "2026-11-28T08:10:00Z",
+    "until": "2026-11-28T08:10:30Z",
+    "asset_workload_sha256": "替换为资产负载清单摘要",
+    "admission_workload_sha256": "替换为受理负载清单摘要"
+  }
+}
+```
+
+签名证据也加入 `capacity`，包含四个互不相同的归档引用。字段为 `asset_workload`、`asset_report`、`admission_workload` 和 `admission_report`，每项使用现有的 `{path, sha256}` 格式，按归档文件的完整字节校验。`asset_report` 和 `admission_report` 分别采用 `asset-capacity` 与 `measure-admission` 的原始 JSON 输出。每个容量操作组以厂商、账号、地域、动作匹配批准策略，并至少包含一个签名的成功操作用例。
+
+`verify-release` 检查两份报告的部署地址、租户、项目、负载清单摘要和时间窗口。它核对资产查询次数和 p95、盘点前中后各次采样的范围指纹和新鲜度，并从受理逐条记录重新计算往返 p95、确认回执唯一性。按操作组将报告中的 ID 按字节排序，以换行分隔后计算 SHA-256，与实时账本同窗口、同作用域的 `operation_ids_sha256` 比较。验收同时检查归档与实时账本的队列等待、收敛门槛。摘要不匹配时，即使账本条数相同，命令也以非零状态退出。单独排查可在 `operations latency` 加 `--operation-ids-sha256`。
+
+受理核验根据每笔的发送时刻和往返耗时重算响应读完的时间。该时间须早于容量窗口终点，并且不得晚于受理报告的生成时刻。三家云的 PostgreSQL 与 TLS 验收覆盖重新签名的迟到响应，以及报告先于响应读完的时间线，两种情况均返回 `admission_report_mismatch`。
+
+对于目标资产已知的负载，在策略顶层启用 `require_api_revision: true`，并设置 `capacity.require_operation_target_binding: true`。受理清单中每条 `expected_operations` 都须有 `asset_id`，批量请求也按原项目顺序逐项填写。缺少目标时返回 `admission_workload_mismatch`。适用于受理前即可明确目标 ID 的操作。目标 ID 要到创建完成后才由厂商分配的请求可继续使用原有容量策略。
+
+启用后，在同一次项目账本查询中核对操作 ID 集合及逐笔目标。API 按操作 ID 的字节顺序排序，将每笔编码为操作 ID、一个冒号、目标 ID 的 UTF-8 字节经小写十六进制编码，再用换行连接并计算 SHA-256。结果在各组的 `operation_targets_sha256` 中给出摘要。缺少有效摘要返回 `capacity_operation_target_unverified`，摘要不符返回 `capacity_operation_target_mismatch`。三云 PostgreSQL 与 TLS 夹具覆盖正常放行、报告与清单重新签名后目标替换、缺少目标和实时证明缺失。单独排查时，在 `operations latency` 指定 `--account`、`--region`、`--action`、`--operation-ids-sha256` 和 `--operation-targets-sha256`。
+
+当负载需要核对云盘等附加目标时，设置顶层 `require_api_revision: true` 和 `capacity.require_operation_resource_binding: true`。在每条 `expected_operations` 中填写 `resource_kind` 和 `asset_id`，挂盘及卸盘还须填写 `volume_id`。普通和批量提交的预期值须与请求正文逐项一致。`measure-admission` 在提供资源类型时同步核对受理回执中的资源类型和云盘 ID。未涉及云盘的回执应保留空值。资源 ID 在受理后才能确定的负载可使用原策略。
+
+发布门禁按受理回执顺序将每个操作 ID 绑定到相应的批准目标，再按操作 ID 排序，按照下方时延 API 的编码规则重算 `operation_resources_sha256`。来自同一主库查询的摘要缺失或格式无效时报告 `capacity_operation_resource_unverified`，与批准摘要不同则报告 `capacity_operation_resource_mismatch`。缺少资源目标或与请求不符时报告 `admission_workload_mismatch`。启用此设置需要支持该摘要的候选 API。原 `require_operation_target_binding` 仍可单独使用，也可与资源绑定同时启用。
+
+盘点时序以数据库快照的 `as_of` 复核。每个厂商的基线都须早于负载起点，结束样本须达到负载终点。至少一轮中间采样须让全部批准厂商的快照落入同一个负载窗口，窗口含起点、不含终点。签名、范围和计数正确的报告如果只包含窗口外数据库观测，仍返回 `asset_report_mismatch`。三家云的 PostgreSQL 与 TLS 验收分别覆盖正常报告和重新签名的窗口外报告。
+
+发布核验报告包含容量窗口、各操作组数量与摘要及失败原因。原有 `cases` 继续核对终态、厂商回执和五类异常计数。签名审阅人仍需核对现场故障注入、厂商实际限额、计费和业务副作用。
+
+#### 负载采集时的 API 构建核验
+
+在发布策略启用顶层 `require_api_revision` 和 `capacity.require_workload_api_revision`。两份负载清单的顶层 `api_revision` 都填写策略批准的完整 Git 提交。代理须原样转发构建版本头。清单中的提交缺失或不符时，发布核验报告 `capacity_workload_api_revision_mismatch`。
+
+`asset-capacity` 对预检、负载查询、盘点采样和结算读回的每次 HTTP 200 都核对唯一版本头。报告中的 `api_revision_evidence` 包含提交、匹配数和未核验数。发布核验从批准的请求数、实际采样轮次和结算分组重算匹配数范围，并要求未核验数为零。计算范围允许结算补读及收尾时多触发的一轮采样。证据缺失或核对失败时报告 `asset_report_mismatch`。
+
+`measure-admission` 对每笔有效的 HTTP 202 回执记录实际 `api_revision`。缺失、重复或不匹配的版本头计入 `unverified_api_responses`，报告以非零状态退出。该请求仍保留原受理状态和操作 ID，值守可用它对账。发布核验逐笔复算，失败时报告 `admission_report_mismatch`。三云 PostgreSQL 与 TLS 夹具覆盖正确证据、错误清单版本、缺失资产证明以及重新签名后仍含错误构建回执的报告。
+
+资产负载清单设置 `inventory.repeat_since` 时，签名发布核验也复算两轮完整盘点门槛。批准策略中的资产清单摘要绑定起点及范围，签名证据绑定采样报告。核验检查每个厂商所有样本的起点、计数、范围与 `window_basis`，要求最终数据库快照达到负载窗口末尾，且每个批准范围在当前凭据版本下完成两轮窗口内开始并结束的扫描。报告缺少证明或重算失败时返回 `asset_report_mismatch`。
+
+#### 盘点连续性核验
+
+在发布策略设置 `require_api_revision: true` 和 `capacity.require_inventory_continuity: true`，并在资产负载清单填写 `inventory.repeat_since`。`inventory-freshness?scope_fingerprint=true` 在同一数据库快照生成范围指纹和绑定摘要。`scope_binding_fingerprint` 使用 `scope-binding-v1:`，按厂商、账号、地域和资源类型的字节顺序对范围排序。每行摘要输入依次包含这四项、计划 ID、当前凭据版本和最近一次启用的 UTC 时间。摘要中的内容不包含凭据原文或引用。
+
+每家厂商在归档的基线、中间和结束样本中须有同一个有效绑定摘要。门禁使用批准构建的 API 回读更新的快照，检查可见范围、新鲜度和同一验收起点以来的两轮完整盘点。当前摘要还须与归档一致。新增或撤销可见范围、凭据轮换、计划替换或重新启用后，即使当前盘点已恢复，也须在新绑定下重跑容量验收。核验报告在 `capacity.inventory_continuity` 逐厂商给出两份摘要和问题标识。缺少绑定摘要的历史报告可按原有策略验收。
+
+启用 `require_worker_revision` 时，容量操作组也逐笔核对版本。API 在生成操作 ID 摘要的同一个数据库快照中汇总 `worker_revision_evidence`。`matched` 表示唯一首次派发及适用的 AWS 创建重放版本均匹配。`not_dispatched` 仅计入已失败且没有派发事件、重放或厂商请求回执的操作。其余计为 `unverified`。任一组缺少证明、计数与受理数不符或含未核实操作，都会以 `capacity_worker_revision_unverified` 拒绝。原有时延和成功率门槛仍然适用。
+
+单独排查时，在 `operations latency` 同时指定 `--account`、`--region`、`--action`、`--operation-ids-sha256` 和 `--worker-revision REVISION`。`REVISION` 使用批准策略中的小写 Git 提交。API 版本由原有头字段核验，现场结果仍按签名材料审查。
+
+在批准策略的 `capacity` 下加入 `inventory_dispatch`，可将盘点公平性纳入同一发布门禁。应用于三云时，为资产负载清单涉及的每家厂商登记当前项目所属租户，另外按实际负载登记低流量租户。以下示例为单厂商验收。
+
+```json
+{
+  "inventory_dispatch": {
+    "require_scope_coverage": true,
+    "require_controller_revision": true,
+    "cohorts": [
+      {"tenant":"lab","provider":"tencent-cvm","minimum_claims":40,"maximum_p95_ms":120000},
+      {"tenant":"quiet","provider":"tencent-cvm","minimum_claims":4,"maximum_p95_ms":120000}
+    ]
+  }
+}
+```
+
+将同一部署所有相关控制器副本的原始 NDJSON 保存到归档目录。在签名证据的 `capacity.inventory_dispatch_log` 使用 `{path, sha256}` 引用该文件，按完整文件字节计算摘要，沿用 16 MiB 归档上限。每个租户与厂商组合只登记一次，明确提供正整数最少领取数和非负的 p95 毫秒上限。启用后，未提供签名归档引用、文件摘要不符、日志损坏、厂商覆盖不符或任何已批准组合未达标，均会拒绝通过。
+
+核验使用容量窗口 `[from, until)` 内数据库计时的 `claimed_at`，按 `(schedule_id, fence)` 去重。报告列出批准的组合、门槛、领取次数、等待 p50、p95 和最大值。启用 `require_scope_coverage` 后，发布项目所属租户的领取必须匹配资产负载清单中的厂商、账号、地域和资源类型才计入。每个批准范围至少有一次领取，缺失的范围列在 `scope_coverage.missing`，并返回 `inventory_dispatch_scopes_missing`。其他已批准租户继续按租户和厂商汇总。控制器必须输出 `region` 字段，全局计划输出空字符串，缺少该字段的旧记录仍可用于普通汇总。归档时须结合部署记录核对控制器日志采集的完整性和实际厂商限额。
+
+`require_controller_revision` 使用顶层 `revision` 作为批准的控制器 Git 提交。使用干净工作区构建的普通盘点控制器会在领取日志中记录 `controller_revision`。参与核验的领取缺少版本或版本不符时，从领取数、等待 p95 和范围覆盖中排除，计入 `unverified_controller_claims` 并报告 `inventory_dispatch_controller_revision_unverified`。即使其余记录已达到门槛，同一范围混用构建仍会导致核验失败。有重复字段的领取日志在严格模式下报告 `inventory_dispatch_log_invalid`。腾讯云、阿里云、华为云的 PostgreSQL 与 TLS 夹具验证了这些情况。
+
+启用 `require_scope_binding` 时，同时启用 `require_scope_coverage`、`capacity.require_inventory_continuity` 和顶层 `require_api_revision`。普通盘点控制器从领取事务读取 `schedule_id`、`credential_revision` 和 `schedule_activated_at` 并写入日志。CLI 按当前项目所属租户的批准范围重算每家厂商的 `scope-binding-v1:` 摘要，与归档采样摘要对照，实时回读也须通过盘点连续性核验。字段缺失、同范围出现多份绑定或摘要不符均报告 `inventory_dispatch_binding_unverified`。`scope_binding` 给出预期摘要、可重算的实际摘要、缺字段的领取数和冲突范围数。其他批准租户继续使用各自的领取与时延门槛。三云 PostgreSQL 与 TLS 夹具覆盖计划替换、凭据代次变化、重新启用和混合日志。
+
+## 目标环境操作时延验收
+
+发布候选前执行 `cloud-manager migrate`。在线迁移 `0182_operation_latency_cohort_index` 为同时指定账号、地域和动作的时延查询建立组合索引，保留按租户、项目及受理窗口的过滤。迁移期间已有查询可继续运行。迁移中断后可重跑。大账本回归用例 `TestAcceptanceLatencyCohortIndexUnderHistoryGrowth` 在 20 万条同项目历史下强制 PostgreSQL 使用通用预编译计划，并核对索引范围、受理统计和操作 ID 摘要。
+
+使用目标环境的只读项目凭据，对每个已批准的厂商、账号、地域和动作声明门槛。以下为单项示例，同一窗口内可列出最多 32 个不同的账号、地域和动作组合。阈值按实际放量档案填写。
+
+```json
+{
+  "version": 1,
+  "tenant": "lab",
+  "project": "compute",
+  "from": "2026-11-28T08:00:00Z",
+  "until": "2026-11-28T08:15:00Z",
+  "cases": [
+    {
+      "name": "tencent-start",
+      "provider": "tencent-cvm",
+      "account": "tencent-lab",
+      "region": "ap-guangzhou",
+      "action": "start",
+      "minimum_accepted": 100,
+      "minimum_success_bps": 9900,
+      "maximum_pending": 0,
+      "maximum_needs_review": 0,
+      "queue": {"minimum_coverage_bps": 10000, "maximum_p95_ms": 30000},
+      "convergence": {"minimum_coverage_bps": 10000, "maximum_p95_ms": 120000}
+    }
+  ]
+}
+```
+
+```sh
+cloud-manager operations verify-latency lab compute < acceptance.json > operation-acceptance.json
+```
+
+每项查询使用同一受理窗口和精确作用域，报告保存各次数据库观测时间。观测时间应达到窗口结束，API 回显须匹配清单和厂商。成功率以受理数为分母，首次领取样本覆盖以已入队数为分母，自动收敛样本覆盖以成功数为分母。比率门槛用基点表示，`10000` 代表 100%。无可核对样本时覆盖检查失败。需要单独限制未完成或待复核操作时，填写 `maximum_pending` 和 `maximum_needs_review`。
+
+通过 `GET /v1/tenants/{tenant}/projects/{project}/operation-latency` 查询完整的资源绑定时，指定 `from`、`until`、`account`、`region`、`action`、`operation_ids_sha256=true` 和 `operation_resources_sha256=true`。API 与时延统计一起从同一个主库账本快照计算摘要。先按操作 ID 的字节顺序排列。每条记录依次将操作 ID、资源类型、资产 ID 和云盘 ID 的 UTF-8 字节编码为小写十六进制，再用冒号连接四段。缺少资产或云盘时对应段为空。将各条记录用 LF 连接，无尾随换行，再计算 SHA-256。空集合取空字节串的摘要。该字段仅在显式请求时返回，可以与原 `operation_targets_sha256` 同时取得。
+
+报告归档清单去除首尾空白后的 SHA-256、每项门槛、有效快照及原因。任何门槛失败、作用域不一致、窗口未结束或查询出错均返回非零状态，同一项目中的其他用例仍会完成检查。退出成功且 `threshold_met` 为 `true` 时，归档报告、批准清单、候选版本及同一负载窗口的厂商副作用对账和回退记录。
