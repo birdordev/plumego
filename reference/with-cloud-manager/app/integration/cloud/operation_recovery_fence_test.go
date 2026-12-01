@@ -289,6 +289,22 @@ func TestAcceptanceOperationRecoveryFence(t *testing.T) {
 	if _, err := runThaw(proof, true); err == nil || !strings.Contains(err.Error(), "proof or signature") || !command("status").Frozen {
 		t.Fatalf("tampered signed bytes opened recovery: %v", err)
 	}
+	proof.Version = operations.RecoveryProofVersion
+	if output, err := runSigned(proof, false, "preview"); err == nil || len(output) != 0 {
+		t.Fatalf("typed proof accepted a missing resource kind: %v", err)
+	}
+	proof.ExpectedOperations[0].ResourceKind = "volume"
+	if report := runPreview(proof); report.ReadyToThaw || report.Counts["admission_mismatch"] != 1 ||
+		len(report.Findings) != 1 || report.Findings[0].RestoredStatus != "" {
+		t.Fatalf("incorrect resource kind was not treated as a scope mismatch: %+v", report)
+	}
+	if _, err := runThaw(proof, false); !errors.Is(err, operations.ErrRecoveryAdmissionMismatch) || !command("status").Frozen {
+		t.Fatalf("incorrect resource kind did not block thaw: %v", err)
+	}
+	proof.ExpectedOperations[0].ResourceKind = string(old.ResourceKind)
+	if report := runPreview(proof); !report.ReadyToThaw || report.Counts["matched"] != 1 {
+		t.Fatalf("correct resource kind did not match: %+v", report)
+	}
 	opened, err := runThaw(proof, false)
 	rawProof, marshalErr := json.Marshal(proof)
 	if marshalErr != nil {

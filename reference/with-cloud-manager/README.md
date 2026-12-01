@@ -2920,7 +2920,7 @@ cloud-manager operation-recovery thaw 1 incident-2026/recovered-writer incident-
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "generation": 1,
   "freeze_evidence_ref": "incident-2026/recovered-writer",
   "evidence_ref": "incident-2026/approved-readback",
@@ -2933,6 +2933,7 @@ cloud-manager operation-recovery thaw 1 incident-2026/recovered-writer incident-
       "project": "compute",
       "account": "tencent-lab",
       "region": "ap-guangzhou",
+      "resource_kind": "instance",
       "action": "start",
       "accepted_at": "2026-11-28T09:00:00Z",
       "status": "succeeded",
@@ -2943,6 +2944,8 @@ cloud-manager operation-recovery thaw 1 incident-2026/recovered-writer incident-
 ```
 
 `cutoff_at` 沿用 `status` 返回的时间。`coverage_from` 使用独立受理档案确认的最早受影响时间，账本核验包含该时间和截止点。在冻结后处置的截止点前操作也必须列入清单。`accepted_at` 对应原始受理回执的 `created_at`，时间精度最多为微秒。终态可为 `succeeded` 或 `failed`。云端回执未知时省略 `provider_request_id`，已知无回执时可填空字符串。清单上限为 16 MiB 和 50,000 项。只有独立受理档案和恢复库都没有须核对的操作时才使用空数组。接收端回执及厂商效果仍按 [恢复证据验收](acceptance.md#高可用与恢复证据随操作发布核验) 由审阅人核对。
+
+第 2 版清单的每笔操作必须携带 `resource_kind`，预览和实际解冻都将它与恢复库比对。类型不符报告为 `admission_mismatch`。已有第 1 版签名清单仍按原字段核验。使用支持第 2 版的 `cloud-manager` 生成、预览和提交新清单。
 
 `preview` 使用同一签名和比较规则。在一个只读快照内输出 `counts`、当前页 `findings`、核对时点、清单摘要和 `ready_to_thaw`。每页默认最多 100 条差异，可用 `--limit` 调整至 1–1000 条。设有 `next_after` 时，将其传给 `--after` 并沿用原签名和清单继续读取。每页重新核对恢复库的当前状态。命令成功输出报告即返回零，自动化以 `ready_to_thaw` 判断是否满足当前解冻条件。实际解冻会重新核对账本。
 
@@ -3128,7 +3131,7 @@ cloud-manager admission-archive export production-region-a \
 
 #### 用归档生成恢复清单草稿
 
-`admission-archive proof SOURCE` 使用归档库的只读凭据。从恢复库的 `operation-recovery status` 取冻结代次、引用和截止点，并从下游回执或已审阅的处置记录取终态。把这些信息组织为下列审阅输入。归档库按所选来源提供操作的租户、项目、账号、地域、动作和原受理时间。
+`admission-archive proof SOURCE` 使用归档库的只读凭据。从恢复库的 `operation-recovery status` 取冻结代次、引用和截止点，并从下游回执或已审阅的处置记录取终态。审阅输入使用第 1 版格式，命令输出第 2 版清单草稿。操作的租户、项目、账号、地域、资源类型、动作和原受理时间均取自归档。
 
 ```json
 {

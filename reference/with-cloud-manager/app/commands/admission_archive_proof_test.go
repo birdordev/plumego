@@ -32,12 +32,12 @@ func TestAcceptanceAdmissionArchiveProof(t *testing.T) {
 		Secret: "fixture-admission-proof-signing-material"}
 	start := time.Date(2026, 11, 29, 1, 0, 0, 0, time.UTC)
 	end := start.Add(time.Minute)
-	seed := func(source delivery.ArchiveBinding, number int, id string, at time.Time) {
+	seed := func(source delivery.ArchiveBinding, number int, id, resourceKind string, at time.Time) {
 		t.Helper()
 		event := delivery.AdmissionEvent{DeliveryID: fmt.Sprintf("00000000-0000-4000-8000-%012x", number),
 			Sequence: fmt.Sprint(number), SchemaVersion: 1, Type: delivery.AdmissionTopic, OccurredAt: at, AcceptedAt: at,
 			Tenant: source.Tenant, Project: source.Project, OperationID: id, AdmissionID: "cmp-op-admission-v1:" + id,
-			Account: "account", Region: "region", ResourceKind: "instance", Action: "start", Status: "queued"}
+			Account: "account", Region: "region", ResourceKind: resourceKind, Action: "start", Status: "queued"}
 		raw, err := json.Marshal(event)
 		if err != nil {
 			t.Fatal(err)
@@ -46,15 +46,15 @@ func TestAcceptanceAdmissionArchiveProof(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	seed(binding, 1, "older-selected", start.Add(-time.Second))
-	seed(binding, 2, "older-ignored", start.Add(-time.Second))
-	seed(binding, 3, "first", start)
-	seed(binding, 4, "last", end)
-	seed(binding, 5, "future", end.Add(time.Microsecond))
+	seed(binding, 1, "older-selected", "instance", start.Add(-time.Second))
+	seed(binding, 2, "older-ignored", "instance", start.Add(-time.Second))
+	seed(binding, 3, "first", "instance", start)
+	seed(binding, 4, "last", "volume", end)
+	seed(binding, 5, "future", "instance", end.Add(time.Microsecond))
 	foreign := binding
 	foreign.Source, foreign.Project = "foreign", "elsewhere"
-	seed(foreign, 4, "last", end)
-	seed(foreign, 6, "foreign-only", start)
+	seed(foreign, 4, "last", "instance", end)
+	seed(foreign, 6, "foreign-only", "instance", start)
 
 	outcome := func(id string) reviewedOutcome {
 		return reviewedOutcome{OperationID: id, Tenant: binding.Tenant, Project: binding.Project, Status: "failed"}
@@ -83,12 +83,18 @@ func TestAcceptanceAdmissionArchiveProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	ops := proof.ExpectedOperations
-	if proof.Validate() != nil || proof.Generation != 4 || len(ops) != 3 ||
+	if proof.Validate() != nil || proof.Version != 2 || proof.Generation != 4 || len(ops) != 3 ||
 		ops[0].ID != "older-selected" || !ops[0].AcceptedAt.Before(start) ||
 		ops[1].ID != "first" || !ops[1].AcceptedAt.Equal(start) ||
 		ops[2].ID != "last" || !ops[2].AcceptedAt.Equal(end) || ops[2].Status != "succeeded" ||
+		ops[0].ResourceKind != "instance" || ops[1].ResourceKind != "instance" || ops[2].ResourceKind != "volume" ||
 		ops[2].Project != binding.Project || ops[2].ProviderRequestID == nil || *ops[2].ProviderRequestID != requestID {
 		t.Fatalf("unexpected proof draft: %+v", proof)
+	}
+	invalidVersion := review
+	invalidVersion.Version = 2
+	if body, err := draft(invalidVersion); !errors.Is(err, errInvalidAdmissionReview) || len(body) != 0 {
+		t.Fatalf("review input unexpectedly used the draft version: %v", err)
 	}
 	otherProject := outcome("first")
 	otherProject.Project = "wrong"

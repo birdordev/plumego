@@ -45,7 +45,7 @@ func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArc
 	if err != nil {
 		return err
 	}
-	proof := operations.RecoveryProof{Version: review.Version, Generation: review.Generation, FreezeEvidence: review.FreezeEvidence,
+	proof := operations.RecoveryProof{Version: operations.RecoveryProofVersion, Generation: review.Generation, FreezeEvidence: review.FreezeEvidence,
 		Evidence: review.Evidence, CutoffAt: review.CutoffAt.UTC(), CoverageFrom: review.CoverageFrom.UTC(),
 		ExpectedOperations: []operations.RecoveryAdmission{}}
 	if proof.Validate() != nil {
@@ -80,7 +80,7 @@ func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArc
 		}
 		proof.ExpectedOperations = append(proof.ExpectedOperations, operations.RecoveryAdmission{
 			ID: receipt.OperationID, Tenant: receipt.Tenant, Project: receipt.Project, Account: receipt.Account,
-			Region: receipt.Region, Action: receipt.Action, AcceptedAt: receipt.AcceptedAt.UTC(),
+			Region: receipt.Region, ResourceKind: receipt.ResourceKind, Action: receipt.Action, AcceptedAt: receipt.AcceptedAt.UTC(),
 			Status: outcome.Status, ProviderRequestID: outcome.ProviderRequestID,
 		})
 		delete(outcomes, receipt.OperationID)
@@ -108,7 +108,7 @@ func readAdmissionReview(input io.Reader) (admissionReview, error) {
 		return review, errInvalidAdmissionReview
 	}
 	raw, err := io.ReadAll(io.LimitReader(input, maxReleaseArtifact+1))
-	if err != nil || len(raw) > maxReleaseArtifact || !models.DecodeUniqueJSONObject(raw, &review, true) ||
+	if err != nil || len(raw) > maxReleaseArtifact || !models.DecodeUniqueJSONObject(raw, &review, true) || review.Version != 1 ||
 		review.Outcomes == nil || len(review.Outcomes) > operations.MaxRecoveryProofOperations {
 		return admissionReview{}, errInvalidAdmissionReview
 	}
