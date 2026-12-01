@@ -3483,7 +3483,7 @@ cloud-manager assets takeover-history TENANT PROJECT --status approved --limit 5
 cloud-manager assets takeover-get TENANT PROJECT REQUEST_ID
 ```
 
-应用 `0249_management_takeover_constraint` 后，数据库会拦截旧版 API 直接恢复平台写权限或缩小实例限制范围的写入。现版 API 在审批事务中消耗与资产、目标模式、覆盖范围和原版本绑定的一次性审批凭据。旧审批保持已使用状态，模式更新失败时回滚审批决定。混合版本期间由现版 API 处理接管审批，仍可设置更严格的策略。
+应用 `0249_management_takeover_constraint` 后，数据库会拦截旧版 API 直接恢复平台写权限或缩小实例限制范围的写入。现版 API 在审批事务中消耗与资产、目标模式、覆盖范围和原版本绑定的一次性审批凭据。旧审批保持已使用状态，模式更新失败时回滚审批决定。混合版本期间由现版 API 处理接管审批，仍可设置更严格的策略。[资产接管滚动升级与回退](acceptance.md#资产接管滚动升级与回退)
 
 ### 创建网络和 IPv4 子网
 
