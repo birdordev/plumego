@@ -3,19 +3,27 @@ package billingservice
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
 	"with-cloud-manager/internal/billing"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/pgretry"
 )
 
 const (
-	billingPollInterval = 2 * time.Second
-	maxBillingPulls     = 2
+	billingPollInterval       = 2 * time.Second
+	maxBillingDatabaseBackoff = 16 * time.Second
+	maxBillingPulls           = 2
 )
 
 type billingPullAccount struct{ tenant, account string }
+
+type billingDatabaseRetry struct {
+	nextAt time.Time
+	delay  time.Duration
+}
 
 type billingPullResult struct {
 	source int
@@ -41,6 +49,7 @@ func RunBillingPullController(ctx context.Context, plan billingPullPlan, calenda
 	ticker := time.NewTicker(billingPollInterval)
 	defer ticker.Stop()
 	active := make(map[billingPullAccount]struct{}, maxBillingPulls)
+	databaseRetries := make(map[billingPullAccount]billingDatabaseRetry)
 	var cursor int
 	for ctx.Err() == nil {
 		if err := plan.Refresh(calendarNow()); err != nil {
@@ -53,6 +62,9 @@ func RunBillingPullController(ctx context.Context, plan billingPullPlan, calenda
 			source := &plan.Sources[index]
 			account := billingPullAccount{tenant: source.job.Tenant, account: source.job.Account}
 			if _, running := active[account]; running {
+				continue
+			}
+			if now.Before(databaseRetries[account].nextAt) {
 				continue
 			}
 			job, due := nextBillingPull(source.Bills, now)
@@ -76,9 +88,24 @@ func RunBillingPullController(ctx context.Context, plan billingPullPlan, calenda
 			if ctx.Err() != nil {
 				return nil
 			}
-			delete(active, billingPullAccount{tenant: result.key.Tenant, account: result.key.Account})
+			account := billingPullAccount{tenant: result.key.Tenant, account: result.key.Account}
+			delete(active, account)
+			if pgretry.Retryable(result.err) {
+				if len(databaseRetries) == 0 {
+					slog.WarnContext(ctx, "billing pulls deferred by database errors")
+				}
+				delay := min(max(billingPollInterval, databaseRetries[account].delay*2), maxBillingDatabaseBackoff)
+				databaseRetries[account] = billingDatabaseRetry{nextAt: time.Now().Add(delay), delay: delay}
+				continue
+			}
 			if err := result.reschedule(plan.Sources[result.source].Bills); err != nil {
 				return err
+			}
+			if _, backingOff := databaseRetries[account]; backingOff {
+				delete(databaseRetries, account)
+				if len(databaseRetries) == 0 {
+					slog.InfoContext(ctx, "billing database access recovered")
+				}
 			}
 		}
 	}

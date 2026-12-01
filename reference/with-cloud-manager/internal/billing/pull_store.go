@@ -30,6 +30,8 @@ func scanPullStatus(scanner interface{ Scan(...any) error }, status *PullStatus,
 }
 
 func (p Puller) claim(ctx context.Context, force bool) (pullClaim, error) {
+	ctx, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
+	defer cancel()
 	var claim pullClaim
 	err := dbutil.WithTransaction(ctx, p.store.db, nil, func(tx *sql.Tx) error {
 		job := p.job
@@ -108,14 +110,18 @@ func (p Puller) claim(ctx context.Context, force bool) (pullClaim, error) {
 		claim.token = token
 		return nil
 	})
-	if err == nil || claim.token == "" || !pgretry.Retryable(err) {
+	if err == nil {
+		return claim, nil
+	}
+	if ctx.Err() != nil {
+		return claim, errors.Join(err, ctx.Err())
+	}
+	if claim.token == "" || !pgretry.Retryable(err) {
 		return claim, err
 	}
 	// 已读回租约标识。提交响应丢失时只沿用主库确认仍有效的原租约。
-	verifyCtx, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
-	defer cancel()
 	var active bool
-	verifyErr := pgretry.Retry(verifyCtx, func(ctx context.Context) error {
+	verifyErr := pgretry.Retry(ctx, func(ctx context.Context) error {
 		var primary bool
 		readErr := p.store.db.QueryRowContext(ctx, `SELECT NOT pg_is_in_recovery(), EXISTS (
 			SELECT 1 FROM cmp_billing_pull_jobs AS j JOIN cmp_cloud_accounts AS a USING (tenant_id,project_id,account_id)
