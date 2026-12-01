@@ -17,12 +17,16 @@ import (
 	"with-cloud-manager/app/models"
 )
 
-const isolationBodyLimit = 1 << 20
+const (
+	isolationBodyLimit            = 1 << 20
+	projectIsolationManifestLimit = 16 << 10
+)
 
 type projectIsolationManifest struct {
-	Version int                     `json:"version"`
-	APIBase string                  `json:"api_base"`
-	Targets []projectIsolationScope `json:"targets"`
+	Version     int                     `json:"version"`
+	APIBase     string                  `json:"api_base"`
+	APIRevision string                  `json:"api_revision,omitempty"`
+	Targets     []projectIsolationScope `json:"targets"`
 }
 
 type projectIsolationScope struct {
@@ -46,18 +50,20 @@ func (s projectIsolationScope) valid() bool {
 }
 
 type projectIsolationResult struct {
-	Tenant  string `json:"tenant"`
-	Project string `json:"project"`
-	Surface string `json:"surface"`
-	Probe   string `json:"probe"`
-	Status  int    `json:"status,omitempty"`
-	Passed  bool   `json:"passed"`
-	Issue   string `json:"issue,omitempty"`
+	Tenant      string `json:"tenant"`
+	Project     string `json:"project"`
+	Surface     string `json:"surface"`
+	Probe       string `json:"probe"`
+	APIRevision string `json:"api_revision,omitempty"`
+	Status      int    `json:"status,omitempty"`
+	Passed      bool   `json:"passed"`
+	Issue       string `json:"issue,omitempty"`
 }
 
 type projectIsolationReport struct {
 	Results        []projectIsolationResult `json:"results"`
 	APIBase        string                   `json:"api_base"`
+	APIRevision    string                   `json:"api_revision,omitempty"`
 	ManifestSHA256 string                   `json:"manifest_sha256"`
 	StartedAt      time.Time                `json:"started_at"`
 	FinishedAt     time.Time                `json:"finished_at"`
@@ -74,30 +80,19 @@ func RunProjectIsolation(ctx context.Context, args []string, address, token, pee
 	if err != nil {
 		return err
 	}
-	raw, err := projecthttp.ReadInput(input, 16<<10)
-	var manifest projectIsolationManifest
-	if err != nil || !models.DecodeUniqueJSONObject(raw, &manifest, true) || manifest.Version != 1 ||
-		!matchesCapacityBase(manifest.APIBase, base) || len(manifest.Targets) != 2 ||
-		!manifest.Targets[0].valid() || !manifest.Targets[1].valid() || !distinctIsolationTargets(manifest.Targets[0], manifest.Targets[1]) {
+	raw, err := projecthttp.ReadInput(input, projectIsolationManifestLimit)
+	manifest, valid := readProjectIsolationManifest(raw, base)
+	if err != nil || !valid {
 		return errors.New("invalid project isolation manifest or mismatched API base")
 	}
 	tokens := [...]string{token, peerToken}
-	report := projectIsolationReport{APIBase: base.String(), ManifestSHA256: releaseSHA256(raw), Version: 1, Passed: true, StartedAt: time.Now().UTC()}
+	report := projectIsolationReport{APIBase: base.String(), APIRevision: manifest.APIRevision,
+		ManifestSHA256: releaseSHA256(raw), Version: 1, Passed: true, StartedAt: time.Now().UTC()}
 	client := projecthttp.NewClient(transport)
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	for index, target := range manifest.Targets {
-		project := base.JoinPath("v1", "tenants", url.PathEscape(target.Tenant), "projects", url.PathEscape(target.Project))
-		other := manifest.Targets[1-index]
-		for _, check := range projectIsolationChecks(project, target, other) {
-			report.add(runIsolationProbe(ctx, client, target, check, tokens[index], "own"))
-			report.add(runIsolationProbe(ctx, client, target, check, tokens[1-index], "foreign_token"))
-		}
-		for _, check := range projectIsolationChecks(project, other, target) {
-			if check.member {
-				report.add(runIsolationProbe(ctx, client, target, check, tokens[index], "foreign_object"))
-			}
-		}
+	for probe := range projectIsolationProbes(base, manifest) {
+		report.add(runIsolationProbe(ctx, client, probe, tokens[probe.tokenIndex], manifest.APIRevision))
 	}
 	report.FinishedAt = time.Now().UTC()
 	if err := json.NewEncoder(output).Encode(report); err != nil {
@@ -107,6 +102,15 @@ func RunProjectIsolation(ctx context.Context, args []string, address, token, pee
 		return errors.New("project isolation was not demonstrated")
 	}
 	return nil
+}
+
+func readProjectIsolationManifest(raw []byte, base *url.URL) (projectIsolationManifest, bool) {
+	var manifest projectIsolationManifest
+	valid := models.DecodeUniqueJSONObject(raw, &manifest, true) && manifest.Version == 1 &&
+		(manifest.APIRevision == "" || models.ValidBuildRevision(manifest.APIRevision)) &&
+		matchesCapacityBase(manifest.APIBase, base) && len(manifest.Targets) == 2 &&
+		manifest.Targets[0].valid() && manifest.Targets[1].valid() && distinctIsolationTargets(manifest.Targets[0], manifest.Targets[1])
+	return manifest, valid
 }
 
 func distinctIsolationTargets(a, b projectIsolationScope) bool {
@@ -126,8 +130,9 @@ type projectIsolationCheck struct {
 	verify      func(io.Reader) bool
 }
 
-func runIsolationProbe(ctx context.Context, client *http.Client, scope projectIsolationScope, check projectIsolationCheck, token, probe string) projectIsolationResult {
-	result := projectIsolationResult{Tenant: scope.Tenant, Project: scope.Project, Surface: check.name, Probe: probe}
+func runIsolationProbe(ctx context.Context, client *http.Client, probe projectIsolationProbe, token, expectedRevision string) projectIsolationResult {
+	check := probe.check
+	result := projectIsolationResult{Tenant: probe.scope.Tenant, Project: probe.scope.Project, Surface: check.name, Probe: probe.kind}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, check.target.String(), nil)
@@ -144,14 +149,21 @@ func runIsolationProbe(ctx context.Context, client *http.Client, scope projectIs
 	}
 	defer func() { _ = response.Body.Close() }()
 	result.Status = response.StatusCode
+	if expectedRevision != "" {
+		result.APIRevision = responseBuildRevision(response.Header)
+		if result.APIRevision != expectedRevision {
+			result.Issue = "api_revision_unverified"
+			return result
+		}
+	}
 	media, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	if probe == "own" {
-		result.Passed = response.StatusCode == http.StatusOK && err == nil && media == check.media && check.verify(response.Body)
+	if probe.kind == isolationOwn {
+		result.Passed = response.StatusCode == probe.status && err == nil && media == check.media && check.verify(response.Body)
 		if !result.Passed {
 			result.Issue = "witness_not_verified"
 		}
 	} else {
-		result.Passed = response.StatusCode == http.StatusForbidden && err == nil && media == "application/json" && isolationForbidden(response.Body)
+		result.Passed = response.StatusCode == probe.status && err == nil && media == "application/json" && isolationForbidden(response.Body)
 		if !result.Passed {
 			result.Issue = "isolation_not_verified"
 		}

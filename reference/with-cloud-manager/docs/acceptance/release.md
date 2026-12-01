@@ -91,6 +91,33 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
   ./app/integration/cloud -run '^TestAcceptancePriorityCloudWorkerRevision$' -v
 ```
 
+### 双租户隔离发布证据
+
+需要在发布时验证只读租户隔离时，先按[目标环境双租户隔离验收](project-isolation.md)准备清单和实际样本。清单的 `api_base` 与 `api_revision` 分别填写候选 API 地址及策略批准的 Git 提交。第一项必须对应发布策略的 `tenant` 和 `project`，第二项填写不同租户的对照项目。审阅人启用 `require_api_revision`，并在策略中批准对照项目和清单原始字节的 SHA-256。
+
+```json
+{
+  "project_isolation": {
+    "peer_tenant": "lab-b",
+    "peer_project": "sandbox",
+    "manifest_sha256": "<清单原始字节的 SHA-256>"
+  }
+}
+```
+
+把双租户验收的原始清单和输出报告存入归档，并在签名前将两个归档引用加入证据包。
+
+```json
+{
+  "project_isolation": {
+    "manifest": {"path": "isolation/manifest.json", "sha256": "<清单的 SHA-256>"},
+    "report": {"path": "isolation/report.json", "sha256": "<报告的 SHA-256>"}
+  }
+}
+```
+
+`operations verify-release` 校验签名和文件摘要，核对报告的目标环境、时间窗、清单及候选构建，再重建两侧应有的 48 项探测。每个项目对资产、操作、事件、批次和控制台授权必须有完整的正向或跨边界结果。正向须为 200，跨边界须为 403，每条须有一致的候选版本和通过结论。缺失、重复、额外作用域、失败记录或版本不一致均会阻止发布。发布报告的 `project_isolation` 给出已核对的探测数和失败原因。双租户凭据只在采集报告时使用。
+
 ### Kubernetes 工作负载扩缩容发布证据
 
 `scale-workload` 用例须在批准策略中指定实际的 `provider_api_version`，并填写 `workload_scale`。以下示例批准在某个集群中将指定 Deployment 从 0 调整为 4。每个已批准的厂商、账号、地域、版本、父集群和工作负载类型组合都须有通过门禁的成功用例。

@@ -10,6 +10,7 @@
 {
   "version": 1,
   "api_base": "https://cloud-sandbox.example.test",
+  "api_revision": "0123456789abcdef0123456789abcdef01234567",
   "targets": [
     {
       "tenant": "lab-a", "project": "sandbox", "account": "primary", "region": "ap-guangzhou",
@@ -33,4 +34,6 @@ cloud-manager governance verify-project-isolation < isolation.json > isolation-r
 
 每个项目先验证自己的资产列表、搜索、CSV 导出、实例详情、操作详情、事件历史、SSE 首帧、批次回执和控制台授权详情。正向结果须含有预先登记的样本。SSE 首帧须与同一操作的历史首条事件一致。随后用另一侧凭据访问同一资源，再在自己的项目路径中访问另一侧的资源标识。拒绝须返回标准的 403 响应，且响应只包含通用错误信息。跳转、缺失、请求失败、意外放行和拒绝响应夹带数据都会令命令返回非零。
 
-归档原始清单、带清单 SHA-256 的结果、候选部署版本及验收窗口。结果只记录租户、项目、探测项、方向、HTTP 状态及验证结论。该命令验收指定样本的只读隔离。写入隔离、厂商控制台交互和容灾仍按各自的现场用例验证。
+独立诊断时可省略 `api_revision`。用于发布时填入候选构建的完整 Git 提交，并由代理原样转发 `X-Cloud-Manager-Build-Revision`。验收器逐条核对 200 和 403 响应的版本头。缺失、重复或值不一致时，该条结果记录 `api_revision_unverified`，命令返回非零。
+
+归档清单原始字节与验收结果。结果记录清单的 SHA-256、采集起止时间，以及每条探测的租户、项目、探测项、方向、HTTP 状态、构建版本和验证结论。将两份文件接入[签名发布门禁](release.md#双租户隔离发布证据)。该命令验收指定样本的只读隔离。写入隔离、厂商控制台交互和容灾仍按各自的现场用例验证。

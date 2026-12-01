@@ -18,6 +18,7 @@ import (
 	"with-cloud-manager/app/commands"
 	consolehttp "with-cloud-manager/app/handlers/console"
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/nativeconsole"
@@ -36,13 +37,16 @@ type projectIsolationTargetFixture struct {
 }
 
 type projectIsolationReportFixture struct {
-	Passed  bool `json:"passed"`
-	Results []struct {
-		Tenant  string `json:"tenant"`
-		Probe   string `json:"probe"`
-		Surface string `json:"surface"`
-		Status  int    `json:"status"`
-		Passed  bool   `json:"passed"`
+	Passed   bool   `json:"passed"`
+	Revision string `json:"api_revision"`
+	Results  []struct {
+		Tenant   string `json:"tenant"`
+		Probe    string `json:"probe"`
+		Surface  string `json:"surface"`
+		Revision string `json:"api_revision"`
+		Issue    string `json:"issue"`
+		Status   int    `json:"status"`
+		Passed   bool   `json:"passed"`
 	} `json:"results"`
 	SHA256 string `json:"manifest_sha256"`
 }
@@ -77,7 +81,9 @@ func TestAcceptanceTargetProjectIsolation(t *testing.T) {
 	seedProjectIsolationTarget(t, db, api, &targets[1], peer, "100000000002")
 	var redirectDestination atomic.Int32
 	var fault atomic.Value
+	revision := strings.Repeat("a", 40)
 	proxy := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(models.BuildRevisionHeader, revision)
 		if r.Method != http.MethodGet {
 			t.Error("isolation check sent a write request")
 		}
@@ -102,17 +108,23 @@ func TestAcceptanceTargetProjectIsolation(t *testing.T) {
 			case "redirect":
 				http.Redirect(w, r, "/redirect-destination", http.StatusFound)
 				return
+			case "stale_revision":
+				w.Header().Set(models.BuildRevisionHeader, strings.Repeat("b", 40))
+			case "duplicate_revision":
+				w.Header().Add(models.BuildRevisionHeader, revision)
+			case "missing_revision":
+				w.Header().Del(models.BuildRevisionHeader)
 			}
 		}
 		api.ServeHTTP(w, r)
 	}))
 	t.Cleanup(proxy.Close)
-	raw, err := json.Marshal(map[string]any{"version": 1, "api_base": proxy.URL, "targets": targets})
+	raw, err := json.Marshal(map[string]any{"version": 1, "api_base": proxy.URL, "api_revision": revision, "targets": targets})
 	if err != nil {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256(raw)
-	for _, scenario := range []string{"clean", "leak", "redirect", "mixed_inventory"} {
+	for _, scenario := range []string{"clean", "leak", "redirect", "mixed_inventory", "stale_revision", "duplicate_revision", "missing_revision"} {
 		t.Run(scenario, func(t *testing.T) {
 			fault.Store(scenario)
 			var out bytes.Buffer
@@ -122,16 +134,20 @@ func TestAcceptanceTargetProjectIsolation(t *testing.T) {
 			if decodeErr := json.Unmarshal(out.Bytes(), &result); decodeErr != nil || (err == nil) != want || result.Passed != want || len(result.Results) != 48 {
 				t.Fatalf("unexpected verification outcome: %v %v %s", err, decodeErr, out.Bytes())
 			}
-			if result.SHA256 != hex.EncodeToString(digest[:]) || strings.Contains(out.String(), inventoryAdminToken) || strings.Contains(out.String(), peer) ||
+			if result.Revision != revision || result.SHA256 != hex.EncodeToString(digest[:]) || strings.Contains(out.String(), inventoryAdminToken) || strings.Contains(out.String(), peer) ||
 				strings.Contains(out.String(), targets[0].Instance) || strings.Contains(out.String(), "fixture-private-csv") || redirectDestination.Load() != 0 {
 				t.Fatal("verification lost its binding, returned private data, or followed a redirect")
 			}
 			streamWitnesses, failed := 0, 0
 			for _, probe := range result.Results {
-				injected := (scenario == "leak" || scenario == "redirect") && probe.Tenant == "foreign" && probe.Surface == "asset_export" && probe.Probe == "foreign_token"
+				buildFault := strings.HasSuffix(scenario, "_revision") && probe.Tenant == "foreign" && probe.Surface == "asset_export" && probe.Probe == "foreign_token"
+				injected := buildFault || (scenario == "leak" || scenario == "redirect") && probe.Tenant == "foreign" && probe.Surface == "asset_export" && probe.Probe == "foreign_token"
 				injected = injected || (scenario == "mixed_inventory" && probe.Tenant == "tenant" && probe.Surface == "asset_list" && probe.Probe == "own")
 				if probe.Passed == injected {
 					t.Fatalf("misclassified probe: %+v", probe)
+				}
+				if (probe.Issue == "api_revision_unverified") != buildFault || (!buildFault && probe.Revision != revision) {
+					t.Fatalf("misclassified build revision: %+v", probe)
 				}
 				if probe.Probe == "own" && probe.Surface == "operation_stream" && probe.Passed {
 					streamWitnesses++

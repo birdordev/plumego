@@ -19,24 +19,25 @@ import (
 const maximumReleaseCases = 64
 
 type operationReleasePolicy struct {
-	From                            time.Time                     `json:"from"`
-	Until                           time.Time                     `json:"until"`
-	Revision                        string                        `json:"revision"`
-	Environment                     string                        `json:"environment"`
-	APIBase                         string                        `json:"api_base"`
-	Tenant                          string                        `json:"tenant"`
-	Project                         string                        `json:"project"`
-	ReviewerPublicKey               string                        `json:"reviewer_public_key"`
-	Cases                           []operationReleaseCase        `json:"cases"`
-	Capacity                        *releaseCapacityPolicy        `json:"capacity,omitempty"`
-	CloudPreflight                  []releaseCloudPreflightPolicy `json:"cloud_preflight,omitempty"`
-	Recovery                        []releaseRecoveryCase         `json:"recovery,omitempty"`
-	Version                         int                           `json:"version"`
-	RequireAPIRevision              bool                          `json:"require_api_revision,omitempty"`
-	RequireWorkerRevision           bool                          `json:"require_worker_revision,omitempty"`
-	RequireRolloutCoverage          bool                          `json:"require_rollout_coverage,omitempty"`
-	RequireRolloutPreflightCoverage bool                          `json:"require_rollout_preflight_coverage,omitempty"`
-	RequireWorkloadIsolation        bool                          `json:"require_workload_isolation,omitempty"`
+	From                            time.Time                      `json:"from"`
+	Until                           time.Time                      `json:"until"`
+	Revision                        string                         `json:"revision"`
+	Environment                     string                         `json:"environment"`
+	APIBase                         string                         `json:"api_base"`
+	Tenant                          string                         `json:"tenant"`
+	Project                         string                         `json:"project"`
+	ReviewerPublicKey               string                         `json:"reviewer_public_key"`
+	Cases                           []operationReleaseCase         `json:"cases"`
+	Capacity                        *releaseCapacityPolicy         `json:"capacity,omitempty"`
+	ProjectIsolation                *releaseProjectIsolationPolicy `json:"project_isolation,omitempty"`
+	CloudPreflight                  []releaseCloudPreflightPolicy  `json:"cloud_preflight,omitempty"`
+	Recovery                        []releaseRecoveryCase          `json:"recovery,omitempty"`
+	Version                         int                            `json:"version"`
+	RequireAPIRevision              bool                           `json:"require_api_revision,omitempty"`
+	RequireWorkerRevision           bool                           `json:"require_worker_revision,omitempty"`
+	RequireRolloutCoverage          bool                           `json:"require_rollout_coverage,omitempty"`
+	RequireRolloutPreflightCoverage bool                           `json:"require_rollout_preflight_coverage,omitempty"`
+	RequireWorkloadIsolation        bool                           `json:"require_workload_isolation,omitempty"`
 }
 
 type operationReleaseCase struct {
@@ -72,12 +73,13 @@ func (c operationReleaseCase) scope() [4]string {
 }
 
 type signedOperationEvidence struct {
-	PolicySHA256   string                         `json:"policy_sha256"`
-	Cases          []operationEvidenceRecord      `json:"cases"`
-	Capacity       *releaseCapacityArchive        `json:"capacity,omitempty"`
-	CloudPreflight []releaseCloudPreflightArchive `json:"cloud_preflight,omitempty"`
-	Recovery       []releaseRecoveryArchive       `json:"recovery,omitempty"`
-	Version        int                            `json:"version"`
+	PolicySHA256     string                          `json:"policy_sha256"`
+	Cases            []operationEvidenceRecord       `json:"cases"`
+	Capacity         *releaseCapacityArchive         `json:"capacity,omitempty"`
+	ProjectIsolation *releaseProjectIsolationArchive `json:"project_isolation,omitempty"`
+	CloudPreflight   []releaseCloudPreflightArchive  `json:"cloud_preflight,omitempty"`
+	Recovery         []releaseRecoveryArchive        `json:"recovery,omitempty"`
+	Version          int                             `json:"version"`
 }
 
 type operationEvidenceRecord struct {
@@ -172,7 +174,8 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			policy.Capacity.RequireOperationTargetBinding || policy.Capacity.RequireOperationResourceBinding) && !policy.RequireAPIRevision)) {
 		return policy, nil, invalid
 	}
-	if !validReleaseRecoveryPolicy(policy) || !validReleaseCloudPreflightPolicy(policy) {
+	if !validReleaseRecoveryPolicy(policy) || !validReleaseCloudPreflightPolicy(policy) ||
+		(policy.ProjectIsolation != nil && !policy.ProjectIsolation.valid(policy)) {
 		return policy, nil, invalid
 	}
 	return policy, ed25519.PublicKey(key), nil
@@ -187,6 +190,7 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 	if !models.DecodeUniqueJSONObject(data, &bundle, true) || bundle.Version != 1 || bundle.PolicySHA256 != digest ||
 		len(bundle.Cases) != len(policy.Cases) || (bundle.Capacity == nil) != (policy.Capacity == nil) ||
 		(bundle.Capacity != nil && !bundle.Capacity.valid(policy.Capacity.InventoryDispatch != nil)) ||
+		!bundle.ProjectIsolation.matches(policy.ProjectIsolation) ||
 		!validReleaseCloudPreflightArchive(policy.CloudPreflight, bundle.CloudPreflight) ||
 		!validReleaseRecoveryArchive(policy.Recovery, bundle.Recovery) {
 		return nil, bundle, errors.New("operation release evidence does not match the approved policy")

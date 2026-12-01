@@ -111,6 +111,11 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 	auditStore := audit.NewStore(db)
 	operationStore := operations.NewStore(db)
 	buildRevision := models.CurrentBuildRevision()
+	if buildRevision != "" {
+		if err := app.Use(projectReadBuildRevision(buildRevision)); err != nil {
+			return nil, err
+		}
+	}
 	receipts := operationhttp.NewReceiptWriter(standby, app.Logger(), buildRevision)
 	stream := concurrencylimit.Middleware(concurrencylimit.DefaultConfig(32))(operationhttp.OperationEventStreamHandler(operationStore, app.Logger()))
 	operationBudget := operationhttp.OperationBudgetHandler(operationStore, app.Logger())
@@ -143,9 +148,9 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Post(operationhttp.BucketEncryptionEnableRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitBucketEncryption, operationhttp.BucketEncryptionRevisionError, receipts)),
 		app.Post(operationhttp.BucketVersioningChangeRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitBucketVersioning, operationhttp.BucketVersioningRevisionError, receipts)),
 		app.Get(assets.BucketEncryptionRoute, assets.BucketSettingHandler(store.ReadBucketEncryption, app.Logger())),
-		app.Get(assets.ClusterNodePoolsRoute, withBuildRevision(buildRevision, assets.ClusterNodePoolsHandler(store, app.Logger()))),
-		app.Get(assets.ClusterWorkloadsRoute, withBuildRevision(buildRevision, assets.ClusterWorkloadsHandler(store, app.Logger()))),
-		app.Get(assets.ClusterWorkloadStatusRoute, withBuildRevision(buildRevision, assets.ClusterWorkloadStatusHandler(store, app.Logger()))),
+		app.Get(assets.ClusterNodePoolsRoute, assets.ClusterNodePoolsHandler(store, app.Logger())),
+		app.Get(assets.ClusterWorkloadsRoute, assets.ClusterWorkloadsHandler(store, app.Logger())),
+		app.Get(assets.ClusterWorkloadStatusRoute, assets.ClusterWorkloadStatusHandler(store, app.Logger())),
 		app.Get(billinghttp.BillingRoute, billinghttp.BillingHandler(billingStore, app.Logger())),
 		app.Get(billinghttp.BillingSummaryRoute, billinghttp.BillingSummaryHandler(billingStore, app.Logger())),
 		app.Post(billinghttp.ProjectCloseRoute, billinghttp.ProjectCloseHandler(billingservice.NewProjectCloseVerifier(billingStore), app.Logger())),
@@ -251,11 +256,11 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Get(operationhttp.OperationBudgetRoute, operationBudget),
 		app.Put(operationhttp.OperationBudgetRoute, operationBudget),
 		app.Get(operationhttp.OperationBacklogRoute, operationhttp.OperationBacklogHandler(operationStore, app.Logger())),
-		app.Get(operationhttp.OperationLatencyRoute, withBuildRevision(buildRevision, operationhttp.OperationLatencyHandler(operationStore, app.Logger()))),
-		app.Get(operationhttp.ProjectRolloutRoute, withBuildRevision(buildRevision, operationhttp.ProjectRolloutHandler(operationStore, app.Logger()))),
-		app.Get(operationhttp.ProjectOperationsRoute+"/:operation", withBuildRevision(buildRevision, instanceOps)),
+		app.Get(operationhttp.OperationLatencyRoute, operationhttp.OperationLatencyHandler(operationStore, app.Logger())),
+		app.Get(operationhttp.ProjectRolloutRoute, operationhttp.ProjectRolloutHandler(operationStore, app.Logger())),
+		app.Get(operationhttp.ProjectOperationsRoute+"/:operation", instanceOps),
 		app.Get(operationhttp.OperationEventStreamRoute, stream),
-		app.Get(operationhttp.ProjectOperationsRoute+"/:operation/events", withBuildRevision(buildRevision, operationhttp.OperationEventsHandler(operationStore, app.Logger()))),
+		app.Get(operationhttp.ProjectOperationsRoute+"/:operation/events", operationhttp.OperationEventsHandler(operationStore, app.Logger())),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/approval", approve),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/resolution", resolve),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/retry-observation", retryObservation),
