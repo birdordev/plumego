@@ -83,15 +83,21 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 			}
 			cursor.Fingerprint = fingerprints[0]
 		}
-		read := func() (operations.EventPage, error) {
+		readEvents := store.Events
+		if terminalStatusPreferred {
+			readEvents = store.StreamEvents
+		}
+		read := func() (operations.EventPage, time.Time, error) {
 			queryCtx, cancel := context.WithTimeout(ctx, eventStreamPoll)
 			defer cancel()
-			if terminalStatusPreferred {
-				return store.StreamEvents(queryCtx, token, scope, id, cursor, eventStreamPageSize)
+			until, _ := queryCtx.Deadline()
+			page, err := readEvents(queryCtx, token, scope, id, cursor, eventStreamPageSize)
+			if err == nil && !time.Now().Before(until) {
+				err = context.DeadlineExceeded
 			}
-			return store.Events(queryCtx, token, scope, id, cursor, eventStreamPageSize)
+			return page, until, err
 		}
-		page, err := read()
+		page, authorizedUntil, err := read()
 		if err != nil {
 			var conflict *operations.EventCursorConflict
 			if errors.As(err, &conflict) {
@@ -115,14 +121,6 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 			return
 		}
 		controller := http.NewResponseController(w)
-		setDeadline := func() error {
-			end, _ := ctx.Deadline()
-			limit := time.Now().Add(eventStreamPoll)
-			if end.Before(limit) {
-				limit = end
-			}
-			return controller.SetWriteDeadline(limit)
-		}
 		if r.Method != http.MethodHead {
 			if !slots.acquire(scope.Tenant) {
 				w.Header().Set("Retry-After", strconv.FormatInt(int64(eventStreamPoll/time.Second), 10))
@@ -131,7 +129,7 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 				return
 			}
 			defer slots.release(scope.Tenant)
-			if err := setDeadline(); err != nil {
+			if err := controller.SetWriteDeadline(authorizedUntil); err != nil {
 				writeOperationEventError(w, r, err, logger)
 				return
 			}
@@ -145,8 +143,8 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		send := func(frame string) bool {
-			if ctx.Err() != nil || setDeadline() != nil {
+		send := func(frame string, until time.Time) bool {
+			if ctx.Err() != nil || !time.Now().Before(until) || controller.SetWriteDeadline(until) != nil {
 				return false
 			}
 			if _, err := io.WriteString(w, frame); err != nil || controller.Flush() != nil {
@@ -154,15 +152,15 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 			}
 			return controller.SetWriteDeadline(time.Time{}) == nil
 		}
-		if !send("retry: 2000\n: connected\n\n") {
+		if !send("retry: 2000\n: connected\n\n", authorizedUntil) {
 			return
 		}
-		ticker := time.NewTicker(eventStreamPoll)
-		defer ticker.Stop()
+		reauthorize := time.NewTimer(time.Until(authorizedUntil))
+		defer reauthorize.Stop()
 		for written := 0; ; {
 			for _, event := range page.Events {
 				data, err := json.Marshal(event)
-				if err != nil || !send(fmt.Sprintf("id: %d\nevent: operation\ndata: %s\n\n", event.Sequence, data)) {
+				if err != nil || !send(fmt.Sprintf("id: %d\nevent: operation\ndata: %s\n\n", event.Sequence, data), authorizedUntil) {
 					return
 				}
 				cursor = operations.EventCursor{Sequence: event.Sequence, Fingerprint: event.CursorFingerprint}
@@ -174,18 +172,19 @@ func OperationEventStreamHandler(store operations.Store, logger plumelog.Structu
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case <-reauthorize.C:
 			}
-			page, err = read()
+			page, authorizedUntil, err = read()
 			if err != nil {
 				if errors.Is(err, identity.ErrUnauthenticated) || errors.Is(err, identity.ErrForbidden) {
-					send("event: access-revoked\ndata: {}\n\n")
+					send("event: access-revoked\ndata: {}\n\n", authorizedUntil)
 				}
 				return
 			}
 			if page.TerminalStatus != "" {
 				return
 			}
+			reauthorize.Reset(time.Until(authorizedUntil))
 		}
 	})
 }

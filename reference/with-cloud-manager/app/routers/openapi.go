@@ -799,7 +799,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			{Name: "Prefer", In: "header", Description: "Use operation-terminal-status to return the already consumed terminal result without opening a stream.", Schema: openapi.String},
 		},
 		Responses: map[string]openapi.Response{
-			"200": {Description: "Bounded SSE. Each event carries a decimal sequence, status, recorded time, and cursor_fingerprint. On access revocation you receive access-revoked.",
+			"200": {Description: "Bounded SSE. Each event carries a decimal sequence, status, recorded time, and cursor_fingerprint. The stream sends access-revoked when reauthorization detects revoked access. If delivery stalls past the page authorization deadline, the stream closes and clients can resume from their last complete event.",
 				Content: map[string]openapi.MediaType{"text/event-stream": {Schema: openapi.String}}},
 			"204": {Description: "The requested cursor is exactly the last event for a terminal operation. Operation-Status reports succeeded or failed."},
 			"400": {Description: "Invalid cursor"}, "401": {Description: "Missing or invalid credential"},

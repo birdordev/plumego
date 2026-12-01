@@ -37,3 +37,15 @@ cloud-manager governance verify-project-isolation < isolation.json > isolation-r
 独立诊断时可省略 `api_revision`。用于发布时填入候选构建的完整 Git 提交，并由代理原样转发 `X-Cloud-Manager-Build-Revision`。验收器逐条核对 200 和 403 响应的版本头。缺失、重复或值不一致时，该条结果记录 `api_revision_unverified`，命令返回非零。
 
 归档清单原始字节与验收结果。结果记录清单的 SHA-256、采集起止时间，以及每条探测的租户、项目、探测项、方向、HTTP 状态、构建版本和验证结论。将两份文件接入[签名发布门禁](release.md#双租户隔离发布证据)。该命令验收指定样本的只读隔离。写入隔离、厂商控制台交互和容灾仍按各自的现场用例验证。
+
+## 在途操作事件撤权
+
+使用独立的 PostgreSQL 测试连接运行双 API 实例回归。
+
+```sh
+CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+  go -C reference/with-cloud-manager test -race ./app/integration/cloud \
+  -run '^TestAcceptanceOperationEventPageExpiresUnderBackpressure$' -count=1
+```
+
+用例在第一个 API 读入多条事件后暂停发送，在第二个 API 撤销读取者的项目成员权限。发送恢复时，已过期的授权快照必须停止发送剩余事件，重连返回 403。恢复成员权限后，用客户端最后完整接收的游标续读，第一条事件必须是原快照中尚未送达的下一条。

@@ -18,12 +18,17 @@ import (
 	"with-cloud-manager/internal/operations"
 )
 
-const fixtureSequence = int64(9007199254740992)
+const (
+	fixtureSequence        = int64(9007199254740992)
+	eventStreamAdmin       = "fixture-operation-stream-project-admin"
+	eventStreamFixturePath = "/v1/tenants/lab/projects/compute/operations/stream-fixture/events/stream"
+	eventStreamMemberPath  = "/v1/tenants/lab/projects/compute/members/viewer"
+)
 
-func TestAcceptanceProjectOperationEventStream(t *testing.T) {
+func prepareProjectOperationEventStream(t *testing.T) (*sql.DB, http.Handler) {
+	t.Helper()
 	db, app := prepareFreshnessReport(t)
-	const admin = "fixture-operation-stream-project-admin"
-	digest := sha256.Sum256([]byte(admin))
+	digest := sha256.Sum256([]byte(eventStreamAdmin))
 	execFreshness(t, db, `INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
 		VALUES ('lab','stream-admin','service','fixture','stream-admin');
 		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role)
@@ -35,6 +40,12 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 		 idempotency_key,request_hash,credential_revision,membership_revision,ownership_revision)
 		VALUES ('stream-fixture','lab','compute','viewer','ali','cn-test','network','create-network','applying',
 		 'stream-fixture',decode(repeat('00',32),'hex'),1,1,0)`)
+	return db, app
+}
+
+func TestAcceptanceProjectOperationEventStream(t *testing.T) {
+	db, app := prepareProjectOperationEventStream(t)
+	const admin = eventStreamAdmin
 	insert := func(offset int64, status string) {
 		t.Helper()
 		execFreshness(t, db, `INSERT INTO cmp_instance_operation_events (event_id,operation_id,status)
@@ -45,7 +56,7 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 	server := httptest.NewServer(app)
 	t.Cleanup(server.Close)
 	server.Client().Timeout = 12 * time.Second
-	const path = "/v1/tenants/lab/projects/compute/operations/stream-fixture/events/stream"
+	const path = eventStreamFixturePath
 	call := func(method, path, token string, headers []string, status int, extras ...http.Header) *http.Response {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, nil)
@@ -112,7 +123,7 @@ func TestAcceptanceProjectOperationEventStream(t *testing.T) {
 	checkEvent(reader, 3, "observing")
 	insert(4, "needs_review")
 	fourth := checkEvent(reader, 4, "needs_review")
-	const memberPath = "/v1/tenants/lab/projects/compute/members/viewer"
+	const memberPath = eventStreamMemberPath
 	scheduleResponse(t, app, "PUT", memberPath, admin, `"1"`, `{"role":"viewer","active":false}`, 200)
 	insert(5, "succeeded")
 	if _, event, _ := readOperationStreamFrame(t, reader); event != "access-revoked" {
