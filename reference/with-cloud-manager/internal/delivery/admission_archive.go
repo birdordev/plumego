@@ -12,8 +12,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"with-cloud-manager/internal/dbschema"
+	"with-cloud-manager/internal/provider"
 )
 
 const AdmissionTopic = "operation.admission.accepted"
@@ -62,17 +64,40 @@ type AdmissionEvent struct {
 	ResourceKind  string    `json:"resource_kind"`
 	Action        string    `json:"action"`
 	Status        string    `json:"status"`
+	AssetID       *string   `json:"asset_id,omitempty"`
+	VolumeID      *string   `json:"volume_id,omitempty"`
 }
 
 func (e AdmissionEvent) Valid() bool {
 	sequence, err := strconv.ParseInt(e.Sequence, 10, 64)
 	return publicID.MatchString(e.DeliveryID) && err == nil && sequence > 0 && strconv.FormatInt(sequence, 10) == e.Sequence &&
-		e.SchemaVersion == 1 && e.Type == AdmissionTopic && identifier.MatchString(e.Tenant) && identifier.MatchString(e.Project) &&
+		e.validTargets() && e.Type == AdmissionTopic && identifier.MatchString(e.Tenant) && identifier.MatchString(e.Project) &&
 		admissionField.MatchString(e.OperationID) && e.AdmissionID == "cmp-op-admission-v1:"+e.OperationID &&
 		admissionField.MatchString(e.Account) && (e.Region == "" || admissionField.MatchString(e.Region)) &&
 		identifier.MatchString(e.ResourceKind) && admissionField.MatchString(e.Action) &&
 		archiveTimestamp(e.AcceptedAt) && archiveTimestamp(e.OccurredAt) && !e.OccurredAt.Before(e.AcceptedAt) &&
 		(e.Status == "queued" || e.Status == "awaiting_approval")
+}
+
+func (e AdmissionEvent) validTargets() bool {
+	switch e.SchemaVersion {
+	case 1:
+		return e.AssetID == nil && e.VolumeID == nil
+	case 2:
+		if e.AssetID == nil || e.VolumeID == nil || !validAdmissionTargetID(*e.AssetID) || !validAdmissionTargetID(*e.VolumeID) {
+			return false
+		}
+		if e.Action == "attach-volume" || e.Action == "detach-volume" {
+			return *e.AssetID != "" && *e.VolumeID != ""
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func validAdmissionTargetID(value string) bool {
+	return len(value) <= provider.MaxObjectIDSize && !strings.ContainsFunc(value, unicode.IsControl)
 }
 
 func archiveTimestamp(t time.Time) bool {
@@ -206,7 +231,7 @@ func readArchivedAdmissions(rows *sql.Rows, limit int) (_ []ArchivedAdmission, r
 		if err := json.Unmarshal(body, &receipt.AdmissionEvent); err != nil {
 			return nil, err
 		}
-		if receipt.OperationID != operationID || receipt.DeliveryID != deliveryID || !receipt.AcceptedAt.Equal(acceptedAt) {
+		if !receipt.Valid() || receipt.OperationID != operationID || receipt.DeliveryID != deliveryID || !receipt.AcceptedAt.Equal(acceptedAt) {
 			return nil, ErrArchiveConflict
 		}
 		receipt.BodySHA256 = hex.EncodeToString(digest)

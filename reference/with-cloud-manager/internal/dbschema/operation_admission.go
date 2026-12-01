@@ -2,3 +2,4 @@ package dbschema
 
 const OperationAdmissionSinksMigration = "0213_operation_admission_sinks"
 const OperationAdmissionArchiveMigration = "0214_operation_admission_archive"
+const OperationAdmissionTargetsMigration = "0240_operation_admission_targets"

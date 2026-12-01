@@ -1,12 +1,15 @@
 package cloudtest
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"with-cloud-manager/app/handlers/admissionarchive"
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/delivery"
@@ -117,5 +120,96 @@ func TestAcceptanceOperationAdmissionArchive(t *testing.T) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil || len(fields) != 15 {
 		t.Fatalf("unexpected admission payload fields: %d, %v", len(fields), err)
+	}
+}
+
+func TestAcceptanceOperationAdmissionResourceEvents(t *testing.T) {
+	ctx, db := t.Context(), dbtest.Open(t)
+	fixture := seedPITRPower(t, db)
+	archiveDB := dbtest.Open(t)
+	archive := delivery.NewAdmissionArchive(archiveDB)
+	if err := archive.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	binding := delivery.ArchiveBinding{Source: "resource-fixture", Sink: "pitr-fixture", Tenant: "tenant", Project: "project",
+		Secret: "fixture-admission-target-key-more-than-32-bytes"}
+	handler, err := admissionarchive.New(archive, []delivery.ArchiveBinding{binding})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(handler)
+	defer server.Close()
+	config := delivery.Config{ID: binding.Sink, Tenant: binding.Tenant, Project: binding.Project,
+		Endpoint: server.URL + "/events", Secret: binding.Secret, IncludeAdmissions: true}
+	store := delivery.NewStore(db)
+	register := func(version int, want error) delivery.Destination {
+		t.Helper()
+		config.AdmissionSchemaVersion = version
+		dest, err := delivery.NewDestination(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Register(ctx, dest); !errors.Is(err, want) {
+			t.Fatalf("register schema %d: %v, want %v", version, err, want)
+		}
+		return dest
+	}
+	register(0, nil)
+	legacy := submitPITRPower(t, pitrAPI(t, db), fixture, "start", "legacy-admission")
+	body := func(id string) []byte {
+		t.Helper()
+		var raw []byte
+		if err := db.QueryRowContext(ctx, `SELECT o.body FROM cmp_operation_event_outbox AS o
+			JOIN cmp_instance_operation_events AS e ON e.event_id=o.admission_sequence
+			WHERE o.sink_id=$1 AND e.operation_id=$2`, binding.Sink, id).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	legacyBody := body(legacy.ID)
+	pitrExec(t, db, "DELETE FROM cmp_migrations WHERE version=$1", dbschema.OperationAdmissionTargetsMigration)
+	register(2, delivery.ErrBinding)
+	pitrExec(t, db, "INSERT INTO cmp_migrations(version) VALUES ($1)", dbschema.OperationAdmissionTargetsMigration)
+	register(2, nil)
+	register(0, nil)
+	pitrExec(t, db, `WITH s AS (
+		INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
+		VALUES ('tenant',$1,$2,'volume',1,now()) RETURNING scope_id
+	) INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
+	SELECT scope_id,$3,'fixture-volume','available',1 FROM s`, fixture.provider, fixture.region, fixture.volumeID())
+	operationsStore := operations.NewStore(db)
+	scope := identity.Scope{Tenant: binding.Tenant, Project: binding.Project}
+	input := operations.Input{Account: fixture.provider, Region: fixture.region, Action: "attach-volume", AssetID: pitrParkedInstance,
+		VolumeID: fixture.volumeID(), VolumeRevision: 1}
+	op, err := operationsStore.Submit(ctx, pitrServiceToken, scope, "typed-admission", 1, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := operationsStore.Submit(ctx, pitrServiceToken, scope, "typed-admission", 1, input); err != nil || replay.ID != op.ID {
+		t.Fatalf("resource admission was not idempotent: %v", err)
+	}
+	resourceBody := body(op.ID)
+	dest := register(1, nil)
+	if !bytes.Equal(body(legacy.ID), legacyBody) || !bytes.Equal(body(op.ID), resourceBody) {
+		t.Fatal("changing the sink version modified queued admission bodies")
+	}
+	receiver := pitrEventReceiver{db: archiveDB, server: server, destination: dest}
+	receiver.publish(t, db)
+	archived, err := archive.Lookup(ctx, binding.Source, []string{legacy.ID, op.ID})
+	if err != nil || len(archived) != 2 {
+		t.Fatalf("could not read both schema versions: count=%d err=%v", len(archived), err)
+	}
+	for _, receipt := range archived {
+		if receipt.ConfirmedAt == nil || receipt.AdmissionID != "cmp-op-admission-v1:"+receipt.OperationID {
+			t.Fatal("archived evidence lost its stable admission identity or durability confirmation")
+		}
+		if receipt.OperationID == legacy.ID {
+			if receipt.SchemaVersion != 1 || receipt.AssetID != nil || receipt.VolumeID != nil {
+				t.Fatal("legacy event acquired new fields after registration")
+			}
+		} else if receipt.OperationID != op.ID || receipt.SchemaVersion != 2 || receipt.Action != input.Action ||
+			receipt.AssetID == nil || *receipt.AssetID != input.AssetID || receipt.VolumeID == nil || *receipt.VolumeID != input.VolumeID {
+			t.Fatal("archive lost the original instance or volume binding")
+		}
 	}
 }

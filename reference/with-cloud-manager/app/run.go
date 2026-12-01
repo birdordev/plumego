@@ -454,6 +454,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, dbschema.OperationAdmissionArchiveMigration); err != nil {
 		return errors.New("operation admission archive migration failed")
 	}
+	if err := dbschema.Apply(ctx, db, dbschema.OperationAdmissionTargetsMigration); err != nil {
+		return errors.New("operation admission targets migration failed")
+	}
 	return nil
 }
 

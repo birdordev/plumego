@@ -136,6 +136,14 @@ func TestAcceptanceAdmissionArchiveReceiver(t *testing.T) {
 	changed = event
 	changed.Type = "instance.operation.succeeded"
 	deliver(binding, changed, encode(changed), 0, nil, http.StatusNoContent)
+	changed = event
+	changed.SchemaVersion = 2
+	deliver(binding, changed, encode(changed), 0, nil, http.StatusBadRequest)
+	asset, emptyVolume := "fixture-instance", ""
+	changed.Action, changed.AssetID, changed.VolumeID = "attach-volume", &asset, &emptyVolume
+	deliver(binding, changed, encode(changed), 0, nil, http.StatusBadRequest)
+	changed.SchemaVersion, changed.Action = 1, "start"
+	deliver(binding, changed, encode(changed), 0, nil, http.StatusBadRequest)
 
 	exported, err := archive.Export(ctx, binding.Source, at, at)
 	digest := sha256.Sum256(raw)

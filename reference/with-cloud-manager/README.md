@@ -3084,6 +3084,8 @@ cloud-manager event-backfill-terminal project-a-audit \
 
 签名 JSON 使用 `schema_version: 1`，包含投递 `id`、事件 `sequence`、`type`、`occurred_at`、数据库受理时间 `accepted_at`、`operation_id`、`tenant`、`project`、`account`、`region`、`action`、`resource_kind` 和首次 `status`。`admission_id` 固定为 `cmp-op-admission-v1:<operation_id>`。正文省略幂等键、主体凭据、原始请求及厂商回执。
 
+需要独立留存受理目标时，先升级接收端以及导出和核验归档的 CLI，再对发送端执行 `cloud-manager migrate` 应用 `0240_operation_admission_targets`。在已启用受理回执的项目接收端配置中设置 `"admission_schema_version": 2` 并执行 `event-register`。之后新受理事件包含 `asset_id` 和 `volume_id`，两字段均明确给出，受理时尚无对应资源则为空字符串。挂盘和卸盘均须携带实例和云盘 ID。两个版本共用同一事件主题、HMAC 格式和受理标识，发布器按发件箱中已保存的正文字节投递。新接收端支持同时归档两个版本。新登记的目的地默认选择版本 1。已登记的目的地省略此项时使用上次选择的版本。重新登记版本 1 可让后续受理采用原格式。
+
 接收端应使用与云管恢复相互独立的存储。验证原始正文签名，并核对接收端、租户和项目后，按来源环境、租户、项目及 `admission_id` 去重，持久保存投递 ID 和正文摘要，然后返回 2xx。生成恢复清单时，用已归档的受理身份和 `accepted_at` 建立预期操作集合，分别从只读观测、终态回执或批准的处置记录核对预期终态。
 
 `202` 表示云管已提交受理。配置操作备库核验时，操作 API 还会从备库核对受理记录。外部归档在接收端提交后可作为单独的时间点恢复证据。故障窗口包含尚未投递的记录时，继续使用独立的客户端受理记录和下游证据核对覆盖范围。首次登记只覆盖后续受理。

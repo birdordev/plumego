@@ -187,9 +187,11 @@ func requireStandbyAdmissionClientReport(t *testing.T, api http.Handler, standby
 			t.Fatalf("sample %d is missing verified receipt evidence: %+v", i+1, sample)
 		}
 		for j, id := range sample.OperationIDs {
-			operation, err := store.Get(t.Context(), pitrServiceToken, scope, id)
-			if err != nil || operation.AssetID != assets[i+j] {
-				t.Fatalf("sample %d receipt %d does not match the replacement standby: asset=%q err=%v", i+1, j+1, operation.AssetID, err)
+			var assetID string
+			err := standby.QueryRowContext(t.Context(), `SELECT external_id FROM cmp_instance_operations
+				WHERE pg_is_in_recovery() AND (tenant_id,project_id,operation_id)=($1,$2,$3)`, scope.Tenant, scope.Project, id).Scan(&assetID)
+			if err != nil || assetID != assets[i+j] {
+				t.Fatalf("sample %d receipt %d does not match the replacement standby: asset=%q err=%v", i+1, j+1, assetID, err)
 			}
 		}
 	}

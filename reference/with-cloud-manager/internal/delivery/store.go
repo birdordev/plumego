@@ -28,23 +28,25 @@ var ErrBinding = errors.New("event destination binding is unavailable or does no
 var ErrNotFailed = errors.New("failed event is unavailable")
 
 type Config struct {
-	ID                   string `json:"id"`
-	Tenant               string `json:"tenant"`
-	Project              string `json:"project"`
-	Endpoint             string `json:"endpoint"`
-	Secret               string `json:"secret"`
-	IncludeAlerts        bool   `json:"include_alerts,omitempty"`
-	IncludeChangeTickets bool   `json:"include_change_tickets,omitempty"`
-	IncludeAdmissions    bool   `json:"include_admissions,omitempty"`
+	ID                     string `json:"id"`
+	Tenant                 string `json:"tenant"`
+	Project                string `json:"project"`
+	Endpoint               string `json:"endpoint"`
+	Secret                 string `json:"secret"`
+	IncludeAlerts          bool   `json:"include_alerts,omitempty"`
+	IncludeChangeTickets   bool   `json:"include_change_tickets,omitempty"`
+	IncludeAdmissions      bool   `json:"include_admissions,omitempty"`
+	AdmissionSchemaVersion int    `json:"admission_schema_version,omitempty"`
 }
 
 type Destination struct {
-	id, tenant, project  string
-	endpoint, secret     string
-	endpointHash         [32]byte
-	includeAlerts        bool
-	includeChangeTickets bool
-	includeAdmissions    bool
+	id, tenant, project    string
+	endpoint, secret       string
+	endpointHash           [32]byte
+	includeAlerts          bool
+	includeChangeTickets   bool
+	includeAdmissions      bool
+	admissionSchemaVersion int
 }
 
 func NewDestination(cfg Config) (Destination, error) {
@@ -52,11 +54,13 @@ func NewDestination(cfg Config) (Destination, error) {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.Fragment != "" ||
 		u.RawQuery != "" || u.ForceQuery || strings.Contains(cfg.Endpoint, "#") || len(cfg.Endpoint) > 2048 ||
 		!identifier.MatchString(cfg.ID) || !identifier.MatchString(cfg.Tenant) || !identifier.MatchString(cfg.Project) ||
-		len(cfg.Secret) < 32 || len(cfg.Secret) > 512 || strings.TrimSpace(cfg.Secret) != cfg.Secret {
+		len(cfg.Secret) < 32 || len(cfg.Secret) > 512 || strings.TrimSpace(cfg.Secret) != cfg.Secret ||
+		cfg.AdmissionSchemaVersion < 0 || cfg.AdmissionSchemaVersion > 2 {
 		return Destination{}, ErrBinding
 	}
 	d := Destination{id: cfg.ID, tenant: cfg.Tenant, project: cfg.Project, endpoint: u.String(), secret: cfg.Secret,
-		includeAlerts: cfg.IncludeAlerts, includeChangeTickets: cfg.IncludeChangeTickets, includeAdmissions: cfg.IncludeAdmissions}
+		includeAlerts: cfg.IncludeAlerts, includeChangeTickets: cfg.IncludeChangeTickets, includeAdmissions: cfg.IncludeAdmissions,
+		admissionSchemaVersion: cfg.AdmissionSchemaVersion}
 	d.endpointHash = sha256.Sum256([]byte(d.endpoint))
 	return d, nil
 }
@@ -66,16 +70,30 @@ type Store struct{ db *sql.DB }
 func NewStore(db *sql.DB) Store { return Store{db: db} }
 
 func (s Store) Register(ctx context.Context, dest Destination) error {
+	args := []any{dest.id, dest.tenant, dest.project, dest.endpointHash[:], dest.includeAlerts,
+		dest.includeChangeTickets, dest.includeAdmissions, dbschema.OperationAdmissionArchiveMigration}
+	var column, value, assignment string
+	if dest.admissionSchemaVersion != 0 {
+		var applied bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$1)`,
+			dbschema.OperationAdmissionTargetsMigration).Scan(&applied); err != nil {
+			return err
+		}
+		if !applied {
+			return ErrBinding
+		}
+		column, value, assignment = ",admission_schema_version", ",$9", ",admission_schema_version=EXCLUDED.admission_schema_version"
+		args = append(args, dest.admissionSchemaVersion)
+	}
 	var id string
 	err := s.db.QueryRowContext(ctx, `INSERT INTO cmp_operation_event_sinks AS existing
-		(sink_id,tenant_id,project_id,endpoint_hash,include_alerts,include_change_tickets,include_admissions)
-		SELECT $1,tenant_id,project_id,$4,$5,$6,$7 FROM cmp_projects WHERE (tenant_id,project_id)=($2,$3)
+		(sink_id,tenant_id,project_id,endpoint_hash,include_alerts,include_change_tickets,include_admissions`+column+`)
+		SELECT $1,tenant_id,project_id,$4,$5,$6,$7`+value+` FROM cmp_projects WHERE (tenant_id,project_id)=($2,$3)
 		  AND (NOT $7::boolean OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$8))
 		ON CONFLICT (sink_id) DO UPDATE SET enabled=true,include_alerts=EXCLUDED.include_alerts,
-		    include_change_tickets=EXCLUDED.include_change_tickets,include_admissions=EXCLUDED.include_admissions
+		    include_change_tickets=EXCLUDED.include_change_tickets,include_admissions=EXCLUDED.include_admissions`+assignment+`
 		WHERE (existing.tenant_id,existing.project_id,existing.endpoint_hash)=(EXCLUDED.tenant_id,EXCLUDED.project_id,EXCLUDED.endpoint_hash)
-		RETURNING sink_id`, dest.id, dest.tenant, dest.project, dest.endpointHash[:], dest.includeAlerts,
-		dest.includeChangeTickets, dest.includeAdmissions, dbschema.OperationAdmissionArchiveMigration).Scan(&id)
+		RETURNING sink_id`, args...).Scan(&id)
 	return bindingError(err)
 }
 
