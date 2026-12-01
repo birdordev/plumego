@@ -216,6 +216,8 @@ go -C reference/with-cloud-manager test -race ./internal/controller \
 
 运行 `go -C reference/with-cloud-manager test -race ./app/integration/cloud -run '^TestAcceptancePublicCloudInventory$' -count=1`。三云协议夹具在首页提交时注入序列化冲突，再丢弃首页和末页各自的成功提交响应。验收要求两页各读取一次，扫描以当前凭据代次完成。
 
+应用 `0239_inventory_missing_confirmation` 后，缺失候选点查要求当前凭据已完成全量盘点。命令复用已取得的点查结果重试数据库事务，并在作用域代次、隔离代次和凭据全部匹配时核对提交标识。运行 `go -C reference/with-cloud-manager test -race ./app/integration/cloud -run '^TestAcceptancePublicCloudDatabaseInventory$' -count=1`，验证三云数据库资产的缺失确认和存在恢复各只点查一次。提交响应丢失后只保留一条对应的状态变更历史，旧作用域的点查结果被拒绝。
+
 ### 操作 Worker 数据库恢复验收
 
 将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。

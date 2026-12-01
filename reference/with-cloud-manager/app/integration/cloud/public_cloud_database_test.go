@@ -2,8 +2,10 @@ package cloudtest
 
 import (
 	"context"
+	"database/sql"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -210,14 +212,100 @@ func testPublicCloudDatabaseInventory(t *testing.T, f *databaseFixture) {
 	}
 	checkCandidate(true)
 	f.observation.Store(2)
-	if err := confirm(); err != nil {
+	pitrExec(t, db, "UPDATE cmp_inventory_scopes SET completed_credential_revision=NULL WHERE kind='database-instance'")
+	if err := confirm(); !errors.Is(err, inventory.ErrStale) {
+		t.Fatalf("point lookup accepted unverified completed credentials: %v", err)
+	}
+	pitrExec(t, db, "UPDATE cmp_inventory_scopes SET completed_credential_revision=credential_revision WHERE kind='database-instance'")
+
+	key := inventory.Key{Tenant: "tenant", Account: f.vendor, Region: f.region, Kind: provider.DatabaseInstance}
+	removed, err := inventory.NewStore(db).ConfirmMissing(ctx, key, f.id, missingDatabaseObserver(func(ctx context.Context, _ provider.Scope, _ string) (provider.Object, error) {
+		_, err := db.ExecContext(ctx, "UPDATE cmp_inventory_scopes SET fence=fence+1 WHERE kind='database-instance'")
+		if err != nil {
+			return provider.Object{}, err
+		}
+		return provider.Object{}, &provider.Failure{Kind: provider.Absent}
+	}))
+	if removed || !errors.Is(err, inventory.ErrStale) {
+		t.Fatalf("point lookup published after its scope fence changed: removed=%t error=%v", removed, err)
+	}
+	checkCandidate(true)
+	verifyMissingDatabaseCommitRecovery(t, db, func(db *sql.DB, armFault func()) error {
+		removed, err := inventory.NewStore(db).ConfirmMissing(ctx, key, f.id, missingDatabaseObserver(func(context.Context, provider.Scope, string) (provider.Object, error) {
+			armFault()
+			object := provider.Object{ID: f.id, Name: "point-readback", Status: "available",
+				Database: &provider.DatabaseDetails{Product: f.product, Engine: "mysql", Version: fixtureDatabaseNext}}
+			object.Link(provider.Network, f.databaseVPC(), "in_network")
+			return object, nil
+		}))
+		if removed {
+			t.Error("presence lookup confirmed a removal")
+		}
+		return err
+	})
+	checkCandidate(false)
+	if err := scan(ctx); err != nil {
 		t.Fatal(err)
 	}
+	checkCandidate(true)
+	verifyMissingDatabaseCommitRecovery(t, db, func(db *sql.DB, armFault func()) error {
+		return cloud.RunPublicCloud(ctx, db, point, f.vendor, path, pitrPowerTransport(func(req *http.Request) (*http.Response, error) {
+			response, err := transport.RoundTrip(req)
+			if err == nil && !strings.HasPrefix(req.URL.Host, "sts.") && req.URL.Path != "/v3/auth/tokens" {
+				armFault()
+			}
+			return response, err
+		}))
+	})
 	checkCandidate(false)
 	testsupport.DecodeProjectData(t, get("project", "/changes"+filter+"&limit=100"), &history)
-	if !slices.ContainsFunc(history.Items, func(change inventory.Change) bool {
-		return change.AssetID == f.id && change.Action == "removed"
-	}) {
-		t.Fatal("precise absence did not record asset removal")
+	var removals, restorations int
+	for _, change := range history.Items {
+		if change.AssetID == f.id {
+			switch change.Action {
+			case "removed":
+				removals++
+			case "restored":
+				restorations++
+			}
+		}
+	}
+	if removals != 1 || restorations != 1 {
+		t.Fatalf("point confirmations recorded %d removals and %d restorations, want one each", removals, restorations)
+	}
+}
+
+type missingDatabaseObserver func(context.Context, provider.Scope, string) (provider.Object, error)
+
+func (observe missingDatabaseObserver) Observe(ctx context.Context, scope provider.Scope, id string) (provider.Object, error) {
+	return observe(ctx, scope, id)
+}
+
+func verifyMissingDatabaseCommitRecovery(t *testing.T, db *sql.DB, confirm func(*sql.DB, func()) error) {
+	t.Helper()
+	pitrExec(t, db, `CREATE SEQUENCE fixture_missing_commit_conflict;
+		CREATE FUNCTION fixture_fail_missing_confirmation() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NOT (SELECT is_called FROM fixture_missing_commit_conflict) THEN
+				PERFORM nextval('fixture_missing_commit_conflict');
+				RAISE EXCEPTION 'fixture missing confirmation commit conflict' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE CONSTRAINT TRIGGER fixture_missing_confirmation AFTER UPDATE ON cmp_inventory_objects
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.missing_generation IS NOT NULL AND OLD.removed_at IS NULL
+				AND (NEW.removed_at IS NOT NULL OR NEW.missing_generation IS NULL))
+			EXECUTE FUNCTION fixture_fail_missing_confirmation();`)
+	defer pitrExec(t, db, `DROP TRIGGER fixture_missing_confirmation ON cmp_inventory_objects;
+		DROP FUNCTION fixture_fail_missing_confirmation();
+		DROP SEQUENCE fixture_missing_commit_conflict;`)
+	faultDB, fault := workerDBWithLostCommitReply(t, db)
+	reads := 0
+	err := confirm(faultDB, func() {
+		reads++
+		fault.armed.Store(true)
+	})
+	if err != nil || reads != 1 || !fault.replyLost.Load() {
+		t.Fatalf("missing confirmation: reads=%d lost_commit=%t error=%v", reads, fault.replyLost.Load(), err)
 	}
 }

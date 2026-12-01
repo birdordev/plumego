@@ -176,7 +176,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, InventoryRepeatWindowMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, InventoryPageWriteIDMigration)
+	if err := dbschema.Apply(ctx, db, InventoryPageWriteIDMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, "0239_inventory_missing_confirmation")
 }
 
 func (s Store) Claim(ctx context.Context, key Key, lease time.Duration) (Claim, error) {

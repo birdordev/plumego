@@ -2,12 +2,14 @@ package inventory
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
 
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -78,13 +80,22 @@ func validateObservationPage(kind provider.Kind, page provider.Page, cursor stri
 	return nil
 }
 
+const confirmationScope = `NOT s.running AND s.completed_credential_revision=s.credential_revision
+	AND a.mode IN ('read_only','write_enabled') AND a.credential_revision=s.credential_revision`
+
 const missingCandidate = ` FROM cmp_inventory_objects AS o
 	JOIN cmp_inventory_scopes AS s USING (scope_id)
 	JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 	WHERE s.tenant_id=$1 AND s.account_id=$2 AND s.region=$3 AND s.kind=$4 AND o.external_id=$5
-	  AND NOT s.running AND s.completed_at IS NOT NULL
-	  AND o.missing_generation=s.generation AND o.removed_at IS NULL
-	  AND a.mode IN ('read_only','write_enabled') AND a.credential_revision=s.credential_revision`
+	  AND o.missing_generation=s.generation AND o.removed_at IS NULL AND ` + confirmationScope
+
+type missingConfirmation struct {
+	object                               provider.Object
+	scope                                provider.Scope
+	id, writeID                          string
+	scopeID, generation, fence, revision int64
+	absent                               bool
+}
 
 // ConfirmMissing marks the asset removed only after the authorized point lookup confirms it is missing.
 func (s Store) ConfirmMissing(ctx context.Context, key Key, id string, adapter provider.Observer) (bool, error) {
@@ -95,26 +106,27 @@ func (s Store) ConfirmMissingWithCredentialRevision(ctx context.Context, key Key
 	if id == "" || len(id) > provider.MaxObjectIDSize || expected < 0 {
 		return false, ErrStale
 	}
-	var scope provider.Scope
-	var generation, revision int64
-	args := []any{key.Tenant, key.Account, key.Region, key.Kind, id}
-	err := s.db.QueryRowContext(ctx, "SELECT a.provider,a.remote_identity,s.region,s.kind,s.generation,s.credential_revision"+missingCandidate, args...).
-		Scan(&scope.Provider, &scope.RemoteIdentity, &scope.Region, &scope.Kind, &generation, &revision)
+	confirmation := missingConfirmation{id: id}
+	scope := &confirmation.scope
+	err := s.db.QueryRowContext(ctx, "SELECT a.provider,a.remote_identity,s.region,s.kind,s.scope_id,s.generation,s.fence,s.credential_revision"+missingCandidate,
+		key.Tenant, key.Account, key.Region, key.Kind, id).
+		Scan(&scope.Provider, &scope.RemoteIdentity, &scope.Region, &scope.Kind,
+			&confirmation.scopeID, &confirmation.generation, &confirmation.fence, &confirmation.revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, ErrStale
 	}
 	if err != nil {
 		return false, err
 	}
-	if expected != 0 && expected != revision {
+	if expected != 0 && expected != confirmation.revision {
 		return false, ErrStale
 	}
-	object, err := adapter.Observe(ctx, scope, id)
-	absent := provider.IsFailure(err, provider.Absent)
-	if err != nil && !absent {
+	object, err := adapter.Observe(ctx, *scope, id)
+	confirmation.absent = provider.IsFailure(err, provider.Absent)
+	if err != nil && !confirmation.absent {
 		return false, err
 	}
-	if !absent {
+	if !confirmation.absent {
 		if object.ID != id {
 			return false, &provider.Failure{Kind: provider.InvalidResponse}
 		}
@@ -123,42 +135,73 @@ func (s Store) ConfirmMissingWithCredentialRevision(ctx context.Context, key Key
 		}
 	}
 
-	err = dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		var scopeID int64
-		err := tx.QueryRowContext(ctx, "SELECT s.scope_id"+missingCandidate+
-			" AND s.generation=$6 AND s.credential_revision=$7 FOR UPDATE OF s FOR SHARE OF a",
-			append(args, generation, revision)...).Scan(&scopeID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrStale
-		}
-		if err != nil {
-			return err
-		}
-		// Lock the asset row with the fresh snapshot after taking the scope lock, so confirmations
-		// committed while waiting for the lock are not overwritten.
-		var current int
-		err = tx.QueryRowContext(ctx, `SELECT 1 FROM cmp_inventory_objects
-			WHERE (scope_id,external_id)=($1,$2) AND missing_generation=$3 AND removed_at IS NULL
-			FOR UPDATE`, scopeID, id, generation).Scan(&current)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrStale
-		}
-		if err != nil {
-			return err
-		}
-		if absent {
-			_, err = tx.ExecContext(ctx, "UPDATE cmp_inventory_objects SET removed_at=statement_timestamp() WHERE scope_id=$1 AND external_id=$2",
-				scopeID, id)
-		} else {
-			err = upsert(ctx, tx, scopeID, generation, scope.Kind, []provider.Object{object})
-		}
-		if err != nil {
-			return err
-		}
-		return nil
-	})
-	if err != nil {
-		return false, err
+	confirmation.object, confirmation.writeID = object, rand.Text()
+	err = s.writeMissingConfirmation(ctx, confirmation, false)
+	if pgretry.Retryable(err) {
+		retry, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
+		defer cancel()
+		err = pgretry.Retry(retry, func(ctx context.Context) error {
+			return s.writeMissingConfirmation(ctx, confirmation, true)
+		})
 	}
-	return absent, nil
+	return err == nil && confirmation.absent, err
+}
+
+func (s Store) writeMissingConfirmation(ctx context.Context, confirmation missingConfirmation, retry bool) error {
+	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		var current int
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM cmp_inventory_scopes s
+			JOIN cmp_cloud_accounts a USING (tenant_id,account_id)
+			WHERE (s.scope_id,s.generation,s.fence,s.credential_revision)=($1,$2,$3,$4) AND `+confirmationScope+
+			" FOR UPDATE OF s FOR SHARE OF a",
+			confirmation.scopeID, confirmation.generation, confirmation.fence, confirmation.revision).Scan(&current)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrStale
+		}
+		if err != nil {
+			return err
+		}
+		// 获取作用域锁后再读资产，以当前行核对候选状态或本次已提交的确认。
+		var candidate, committed bool
+		err = tx.QueryRowContext(ctx, `SELECT missing_generation IS NOT DISTINCT FROM $3::bigint AND removed_at IS NULL,
+			COALESCE(last_missing_confirmation_id=$4 AND
+				CASE WHEN $5 THEN removed_at IS NOT NULL AND missing_generation=$3
+				ELSE removed_at IS NULL AND missing_generation IS NULL AND seen_generation=$3 END,false)
+			FROM cmp_inventory_objects WHERE (scope_id,external_id)=($1,$2) FOR UPDATE`,
+			confirmation.scopeID, confirmation.id, confirmation.generation, confirmation.writeID, confirmation.absent).
+			Scan(&candidate, &committed)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrStale
+		}
+		if err != nil {
+			return err
+		}
+		if retry && committed {
+			return nil
+		}
+		if !candidate {
+			return ErrStale
+		}
+		return saveMissingConfirmation(ctx, tx, confirmation)
+	})
+}
+
+func saveMissingConfirmation(ctx context.Context, tx *sql.Tx, confirmation missingConfirmation) error {
+	if confirmation.absent {
+		_, err := tx.ExecContext(ctx, `UPDATE cmp_inventory_objects
+			SET removed_at=statement_timestamp(),last_missing_confirmation_id=$3
+			WHERE (scope_id,external_id)=($1,$2)`, confirmation.scopeID, confirmation.id, confirmation.writeID)
+		return err
+	}
+	if err := upsert(ctx, tx, confirmation.scopeID, confirmation.generation, confirmation.scope.Kind, []provider.Object{confirmation.object}); err != nil {
+		return err
+	}
+	var recorded int
+	err := tx.QueryRowContext(ctx, `UPDATE cmp_inventory_objects SET last_missing_confirmation_id=$3
+		WHERE (scope_id,external_id)=($1,$2) AND seen_generation=$4 AND missing_generation IS NULL AND removed_at IS NULL
+		RETURNING 1`, confirmation.scopeID, confirmation.id, confirmation.writeID, confirmation.generation).Scan(&recorded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrStale
+	}
+	return err
 }
