@@ -28,7 +28,9 @@ export const desiredPowerActions: ListAssetActions = (asset, { canExecute }) => 
   } }, { label: translate('ui.instance_power_management'), run: () => {
     openDetail(translate('ui.instance_power_management'), (stamp, signal) =>
       <Suspense fallback={<p role="status">{translate('ui.loading_page')}</p>}>
-        <Management target={target('power-management')} stamp={stamp} signal={signal} admin={admin} />
+        <Management target={target('power-management')}
+          takeoverPath={projectPath(session) + '/assets/instance/' + encodeURIComponent(asset.id) + '/management/takeover?' + new URLSearchParams({ account: asset.account, region: asset.region })}
+          stamp={stamp} signal={signal} role={session.project.role} />
       </Suspense>)
   } }]
 }

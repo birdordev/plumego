@@ -15,6 +15,7 @@ import (
 
 func TestAcceptanceInstanceLifecycleManagement(t *testing.T) {
 	db, api, _ := setupAccountInventory(t)
+	seedManagementReviewer(t, db)
 	const project = "/v1/tenants/tenant/projects/source"
 	const instanceOps = project + "/instance-operations"
 	for _, tc := range []struct {
@@ -101,7 +102,7 @@ func TestAcceptanceInstanceLifecycleManagement(t *testing.T) {
 			bind := fmt.Sprintf(`{"account":%q,"region":%q,"asset_id":"eip-lifecycle","public_address":"203.0.113.2",
 				"instance_id":%q,"instance_revision":%s,"port_id":%q}`, tc.account, tc.region, tc.vm, revision, tc.port)
 			requestPowerOperation(t, api, bindPath, "bind-"+tc.account, revision, bind, 409)
-			change("platform", "lifecycle", `"3"`, 200)
+			approveManagementChange(t, api, path, `"3"`, fmt.Sprintf(`{"mode":"platform","coverage":"lifecycle","ownership_revision":%q}`, revision))
 			admitted := requestPowerOperation(t, api, instanceOps, "platform-attach-"+tc.account, revision, attach, 202)
 			change("observe", "power", `"4"`, 409)
 			var auditCount int
@@ -114,7 +115,7 @@ func TestAcceptanceInstanceLifecycleManagement(t *testing.T) {
 				var accepted operations.Operation
 				testsupport.DecodeProjectData(t, admitted, &accepted)
 				verifyManagedInstanceDispatch(t, db, accepted.ID)
-				change("platform", "lifecycle", `"4"`, 200)
+				approveManagementChange(t, api, path, `"4"`, fmt.Sprintf(`{"mode":"platform","coverage":"lifecycle","ownership_revision":%q}`, revision))
 				requestPowerOperation(t, api, bindPath, "platform-bind-"+tc.account, revision, bind, 202)
 				change("external", "lifecycle", `"5"`, 409)
 			}

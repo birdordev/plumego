@@ -82,6 +82,7 @@ platform:
   priority-cloud-routing-management: parent-asset-mode-for-load-balancer-configuration-and-global-dns-record-writes
   priority-cloud-managed-service-management: asset-mode-for-database-cache-object-bucket-and-kubernetes-with-shared-asset-api
   priority-cloud-recovery-asset-management: snapshot-and-image-modes-with-source-volume-and-instance-management-fences
+  priority-cloud-management-takeover: independently-approved-restoration-of-platform-write-authority-bound-to-current-revisions
   priority-cloud-instance-power-drift: project-owned-confirmed-drift-with-account-region-filters-and-keyset-pagination
   priority-cloud-instance-power-drift-alerts: project-deduplicated-drift-alerts-with-fresh-recovery-and-transactional-notification
   priority-cloud-instance-power-correction: independent-approval-and-versioned-observed-drift-with-worker-dispatch-fence

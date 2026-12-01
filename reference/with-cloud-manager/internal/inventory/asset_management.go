@@ -14,6 +14,8 @@ import (
 
 const AssetManagementMigration = "0245_asset_management_modes"
 
+var ErrManagementTakeoverRequired = errors.New("asset management takeover requires approval")
+
 type AssetManagementTarget struct {
 	Account, Region, ID string
 	Kind                provider.Kind
@@ -60,6 +62,9 @@ func (s Store) SetAssetManagement(ctx context.Context, token string, scope ident
 		if result.Mode == input.Mode {
 			return nil
 		}
+		if !result.AllowsWrite() && (ManagementMode{Mode: input.Mode}).AllowsWrite() {
+			return ErrManagementTakeoverRequired
+		}
 		return writeAssetManagement(ctx, tx, actor, target, binding.ScopeID, input.Mode, &result)
 	})
 	return result, err
@@ -67,11 +72,7 @@ func (s Store) SetAssetManagement(ctx context.Context, token string, scope ident
 
 func (s Store) withAssetManagement(ctx context.Context, token string, scope identity.Scope, target AssetManagementTarget, write bool,
 	work func(*sql.Tx, identity.Scope, MutationTarget) error) error {
-	if !SupportsAssetKindManagement(target.Kind) || !validRegionalAsset(target.Account, target.Region, target.ID) {
-		return identity.ErrAccountInvalid
-	}
-	if (target.Kind == provider.DNSZone && target.Region != provider.DNSGlobalScope) ||
-		(target.Kind == provider.ObjectBucket && target.Region != provider.ObjectBucketGlobalScope) {
+	if !SupportsAssetKindManagement(target.Kind) || !validManagementLocation(target) {
 		return identity.ErrAccountInvalid
 	}
 	options := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
@@ -84,20 +85,32 @@ func (s Store) withAssetManagement(ctx context.Context, token string, scope iden
 		if err != nil {
 			return err
 		}
-		var binding MutationTarget
-		if target.Kind == provider.Snapshot {
-			binding, err = resolveSnapshotManagement(ctx, tx, actor, target, write)
-		} else {
-			binding, err = resolveMutation(ctx, tx, actor, target.Account, target.Region, target.ID, target.Kind, true, identity.View, write)
-		}
+		binding, err := resolveManagementTarget(ctx, tx, actor, target, write)
 		if err != nil {
 			return err
 		}
-		if !SupportsAssetManagement(binding.Provider) {
-			return identity.ErrAccountInvalid
-		}
 		return work(tx, actor, binding)
 	})
+}
+
+func validManagementLocation(target AssetManagementTarget) bool {
+	return validRegionalAsset(target.Account, target.Region, target.ID) &&
+		(target.Kind != provider.DNSZone || target.Region == provider.DNSGlobalScope) &&
+		(target.Kind != provider.ObjectBucket || target.Region == provider.ObjectBucketGlobalScope)
+}
+
+func resolveManagementTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, target AssetManagementTarget, lock bool) (MutationTarget, error) {
+	var binding MutationTarget
+	var err error
+	if target.Kind == provider.Snapshot {
+		binding, err = resolveSnapshotManagement(ctx, tx, actor, target, lock)
+	} else {
+		binding, err = resolveMutation(ctx, tx, actor, target.Account, target.Region, target.ID, target.Kind, true, identity.View, lock)
+	}
+	if err == nil && !SupportsAssetManagement(binding.Provider) {
+		err = identity.ErrAccountInvalid
+	}
+	return binding, err
 }
 
 func validManagementMode(mode string) bool {

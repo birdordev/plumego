@@ -834,6 +834,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	assets.VolumeManagementOpenAPI(hints, accountOp)
 	assets.NetworkManagementOpenAPI(hints, accountOp)
 	assets.AssetManagementOpenAPI(hints, accountOp)
+	assets.ManagementTakeoverOpenAPI(hints, accountOp)
 	assets.InstancePowerDriftOpenAPI(hints, accountOp)
 	accounts.AccountRolloutOpenAPI(hints, accountOp)
 	operationhttp.BareMetalDeploymentHints(hints, accountOp)

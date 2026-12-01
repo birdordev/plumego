@@ -83,6 +83,9 @@ func (s Store) SetInstancePowerManagement(ctx context.Context, token string, sco
 		if result.Mode == input.Mode && result.Coverage == input.Coverage {
 			return nil
 		}
+		if result.requiresTakeover(input) {
+			return ErrManagementTakeoverRequired
+		}
 		return writePowerManagement(ctx, tx, actor, target, binding.ScopeID, input, &result)
 	})
 	return result, err
@@ -120,6 +123,15 @@ func ReadPowerManagement(ctx context.Context, tx *sql.Tx, scopeID int64, id stri
 
 func (m PowerManagement) AllowsInstanceWrite(changesPower bool) bool {
 	return m.Mode == "account" || m.Mode == "platform" || (m.Coverage == powerManagementCoverage && !changesPower)
+}
+
+func (m PowerManagement) requiresTakeover(input PowerManagementInput) bool {
+	next := PowerManagement{Mode: input.Mode, Coverage: input.Coverage}
+	if m.Coverage == "" {
+		return !(ManagementMode{Mode: m.Mode}).AllowsWrite() && (ManagementMode{Mode: next.Mode}).AllowsWrite()
+	}
+	return (!m.AllowsInstanceWrite(true) && next.AllowsInstanceWrite(true)) ||
+		(!m.AllowsInstanceWrite(false) && next.AllowsInstanceWrite(false))
 }
 
 func writePowerManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope, target InstancePowerTarget, scopeID int64,

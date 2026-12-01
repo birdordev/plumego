@@ -22,6 +22,7 @@ const routingProject = "/v1/tenants/tenant/projects/source"
 
 func TestAcceptanceRoutingManagement(t *testing.T) {
 	db, api, _ := setupAccountInventory(t)
+	seedManagementReviewer(t, db)
 	server := httptest.NewTLSServer(api)
 	t.Cleanup(server.Close)
 	const reviewer = "fixture-routing-management-reviewer-token"
@@ -70,7 +71,7 @@ func TestAcceptanceRoutingManagement(t *testing.T) {
 			}
 			scheduleResponse(t, api, "PUT", dns, inventoryAdminToken, `"0"`, mode("platform"), 412)
 			rename := verifyRoutingWritesBlocked(t, api, tc.account, tc.region, tc.lb, revision)
-			scheduleResponse(t, api, "PUT", lb, inventoryAdminToken, `"1"`, mode("platform"), 200)
+			approveManagementChange(t, api, lb, `"1"`, mode("platform"))
 			response := requestPowerOperation(t, api, routingProject+"/load-balancers/rename", "platform-"+tc.account, revision, rename, 202)
 			scheduleResponse(t, api, "PUT", lb, inventoryAdminToken, `"2"`, mode("observe"), 409)
 			if tc.account == "tc" {

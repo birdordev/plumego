@@ -29,6 +29,7 @@ type recoveryManagementFixture struct {
 
 func TestAcceptanceRecoveryAssetManagement(t *testing.T) {
 	db, api, _ := setupAccountInventory(t)
+	seedManagementReviewer(t, db)
 	server := httptest.NewTLSServer(api)
 	t.Cleanup(server.Close)
 	const reviewer = "fixture-recovery-management-reviewer-token"
@@ -114,21 +115,21 @@ func (f recoveryManagementFixture) verifyManagement(t *testing.T, db *sql.DB, ap
 	} {
 		requestPowerOperation(t, api, recoveryManagementProject+op.path, op.key+"-"+f.account, revision, op.body, 409)
 	}
-	scheduleResponse(t, api, "PUT", snapshot, inventoryAdminToken, `"1"`, platform, 200)
+	approveManagementChange(t, api, snapshot, `"1"`, platform)
 	admitted := requestPowerOperation(t, api, recoveryManagementProject+"/snapshots/restore", "restore-admit-"+f.account, revision, restore, 202)
 	scheduleResponse(t, api, "PUT", snapshot, inventoryAdminToken, `"2"`, external, 409)
-	scheduleResponse(t, api, "PUT", image, inventoryAdminToken, `"1"`, platform, 200)
+	approveManagementChange(t, api, image, `"1"`, platform)
 	requestPowerOperation(t, api, recoveryManagementProject+"/images/copy", "copy-admit-"+f.account, revision, copy, 202)
 	scheduleResponse(t, api, "PUT", image, inventoryAdminToken, `"2"`, external, 409)
 	instancePowerOnly := strings.Replace(lifecycle, `"lifecycle"`, `"power"`, 1)
-	scheduleResponse(t, api, "PUT", instance, inventoryAdminToken, `"1"`, instancePowerOnly, 200)
+	approveManagementChange(t, api, instance, `"1"`, instancePowerOnly)
 	requestPowerOperation(t, api, recoveryManagementProject+"/images", "image-admit-"+f.account, revision, createImage, 202)
 	scheduleResponse(t, api, "PUT", instance, inventoryAdminToken, `"2"`, lifecycle, 409)
 	if f.account == "tc" {
 		var op operations.Operation
 		testsupport.DecodeProjectData(t, admitted, &op)
 		verifyRestrictedRestoreDispatch(t, db, op.ID, reviewer)
-		scheduleResponse(t, api, "PUT", disk, inventoryAdminToken, `"1"`, platform, 200)
+		approveManagementChange(t, api, disk, `"1"`, platform)
 		requestPowerOperation(t, api, recoveryManagementProject+"/snapshots", "snapshot-admit-"+f.account, revision, createSnapshot, 202)
 		scheduleResponse(t, api, "PUT", disk, inventoryAdminToken, `"2"`, external, 409)
 	}

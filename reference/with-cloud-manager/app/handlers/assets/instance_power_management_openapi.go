@@ -24,7 +24,7 @@ func InstancePowerManagementOpenAPI(hints map[string]openapi.Op, operation func(
 		op.Responses["400"] = openapi.Response{Description: "Invalid asset reference or management mode"}
 		if write {
 			op.Params = append(op.Params, openapi.Param{Name: "If-Match", In: "header", Required: true, Schema: openapi.String})
-			op.Responses["409"] = openapi.Response{Description: "The instance has an unsettled covered operation, or active console access prevents restricting lifecycle writes"}
+			op.Responses["409"] = openapi.Response{Description: "Unsettled operation, active console access, or independent takeover approval required"}
 			op.Responses["412"] = openapi.Response{Description: "The mode or ownership revision changed"}
 			op.Body = &openapi.RequestBody{Required: true, Description: "Use observe, platform, or external. Supply ownership_revision as a decimal string. Coverage is power or lifecycle. Omit coverage to retain its current value.",
 				Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
@@ -78,7 +78,7 @@ func assetManagementOpenAPI(hints map[string]openapi.Op, operation func(string, 
 		op.Responses["400"] = openapi.Response{Description: "Invalid " + resource + " reference or management mode"}
 		if write {
 			op.Params = append(op.Params, openapi.Param{Name: "If-Match", In: "header", Required: true, Schema: openapi.String})
-			op.Responses["409"] = openapi.Response{Description: "A write involving the " + resource + " is still unsettled"}
+			op.Responses["409"] = openapi.Response{Description: "An unsettled write involving the " + resource + " or independent takeover approval required"}
 			op.Responses["412"] = openapi.Response{Description: "The mode or ownership revision changed"}
 			op.Body = &openapi.RequestBody{Required: true, Description: "Use observe, platform, or external. Supply ownership_revision as a decimal string.",
 				Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{

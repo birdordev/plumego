@@ -18,6 +18,7 @@ import (
 
 func TestAcceptanceNetworkManagement(t *testing.T) {
 	db, api, _ := setupAccountInventory(t)
+	seedManagementReviewer(t, db)
 	server := httptest.NewTLSServer(api)
 	t.Cleanup(server.Close)
 	const project = "/v1/tenants/tenant/projects/source"
@@ -74,7 +75,7 @@ func TestAcceptanceNetworkManagement(t *testing.T) {
 					fmt.Sprintf(`{%s,"kind":"security-group","parent_id":%q,"name":"managed-group"}`, asset, tc.vpc), 409)
 			}
 			requestPowerOperation(t, api, operationsPath+"/delete", "parent-delete-"+tc.account, revision, deleteSubnet, 409)
-			scheduleResponse(t, api, "PUT", vpc, inventoryAdminToken, `"1"`, mode("platform"), 200)
+			approveManagementChange(t, api, vpc, `"1"`, mode("platform"))
 			scheduleResponse(t, api, "PUT", management("subnet", tc.subnet), inventoryAdminToken, `"0"`, mode("observe"), 200)
 			requestPowerOperation(t, api, operationsPath+"/delete", "direct-delete-"+tc.account, revision, deleteSubnet, 409)
 			scheduleResponse(t, api, "PUT", management("security-group", tc.group), inventoryAdminToken, `"0"`, mode("external"), 200)
@@ -107,8 +108,8 @@ func TestAcceptanceNetworkManagement(t *testing.T) {
 				execFreshness(t, db, `UPDATE cmp_asset_management_modes SET mode='external' WHERE scope_id=(
 					SELECT parent_scope_id FROM cmp_network_intents WHERE operation_id=$1)`, operation.ID)
 				assertManagedDispatchBlocked(t, db, operation.ID)
-				scheduleResponse(t, api, "PUT", vpc, inventoryAdminToken, `"2"`, mode("platform"), 200)
-				scheduleResponse(t, api, "PUT", management("subnet", tc.subnet), inventoryAdminToken, `"1"`, mode("platform"), 200)
+				approveManagementChange(t, api, vpc, `"2"`, mode("platform"))
+				approveManagementChange(t, api, management("subnet", tc.subnet), `"1"`, mode("platform"))
 				requestPowerOperation(t, api, operationsPath+"/delete", "platform-delete-subnet", revision, deleteSubnet, 202)
 				scheduleResponse(t, api, "PUT", vpc, inventoryAdminToken, `"3"`, mode("observe"), 409)
 				expectedAudit += 2

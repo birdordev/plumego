@@ -60,7 +60,7 @@ func assetManagementHandler(store inventory.Store, logger plumelog.StructuredLog
 		target := inventory.AssetManagementTarget{Account: query.Account, Region: query.Region, ID: query.ID, Kind: kind}
 		report, err := handleAssetManagement(ctx, r, store, token, scope, target)
 		if err != nil {
-			transport.WriteAccountError(w, r, err, logger)
+			writeManagementError(w, r, err, logger)
 			return
 		}
 		w.Header().Set("ETag", strconv.Quote(strconv.FormatInt(report.Revision, 10)))

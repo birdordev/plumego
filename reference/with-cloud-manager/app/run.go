@@ -90,6 +90,8 @@ func Run(parent context.Context, args []string) (retErr error) {
 			return commands.RunNetworkManagementClient(parent, args[1:], os.Getenv("CLOUD_MANAGER_API_URL"), os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Stdin, os.Stdout, nil)
 		case "management", "management-set":
 			return commands.RunAssetManagementClient(parent, args[1:], os.Getenv("CLOUD_MANAGER_API_URL"), os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Stdin, os.Stdout, nil)
+		case "takeover", "takeover-request", "takeover-review":
+			return commands.RunManagementTakeoverClient(parent, args[1:], os.Getenv("CLOUD_MANAGER_API_URL"), os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Stdin, os.Stdout, nil)
 		}
 		return commands.RunAssetsClient(parent, args[1:], os.Getenv("CLOUD_MANAGER_API_URL"), os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Stdout, nil)
 	}

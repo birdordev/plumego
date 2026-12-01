@@ -1,0 +1,11 @@
+{
+  "ui.management_takeover": "Management takeover",
+  "ui.management_takeover_pending": "Awaiting independent approval",
+  "ui.management_takeover_approved": "Approved and applied",
+  "ui.management_takeover_rejected": "Rejected",
+  "ui.management_takeover_target": "Requested management mode",
+  "ui.management_takeover_review": "Submit takeover decision",
+  "ui.management_takeover_choose": "Select a decision",
+  "ui.management_takeover_reject": "Reject",
+  "ui.management_takeover_help": "Changes that restore platform write access are submitted for independent approval. The current settings stay in effect until approval."
+}

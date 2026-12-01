@@ -1,0 +1,11 @@
+{
+  "ui.management_takeover": "接管申请",
+  "ui.management_takeover_pending": "待独立审批",
+  "ui.management_takeover_approved": "已批准并生效",
+  "ui.management_takeover_rejected": "已拒绝",
+  "ui.management_takeover_target": "申请的管理模式",
+  "ui.management_takeover_review": "提交接管审批决定",
+  "ui.management_takeover_choose": "请选择审批决定",
+  "ui.management_takeover_reject": "拒绝",
+  "ui.management_takeover_help": "恢复平台写权限的变更会提交独立审批。审批前继续应用当前设置。"
+}

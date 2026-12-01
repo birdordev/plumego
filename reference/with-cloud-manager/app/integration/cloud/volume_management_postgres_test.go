@@ -16,6 +16,7 @@ import (
 
 func TestAcceptanceVolumeManagement(t *testing.T) {
 	db, api, _ := setupAccountInventory(t)
+	seedManagementReviewer(t, db)
 	server := httptest.NewTLSServer(api)
 	t.Cleanup(server.Close)
 	const project = "/v1/tenants/tenant/projects/source"
@@ -72,7 +73,7 @@ func TestAcceptanceVolumeManagement(t *testing.T) {
 				fmt.Sprintf(`{%s,"system_disk_id":%q,"confirm_asset_id":%q}`, asset, tc.disk, tc.vm), 409)
 			scheduleResponse(t, api, "PUT", path, inventoryAdminToken, `"1"`, input("observe"), 200)
 			requestPowerOperation(t, api, project+"/instance-operations", "observe-"+tc.account, revision, attach, 409)
-			scheduleResponse(t, api, "PUT", path, inventoryAdminToken, `"2"`, input("platform"), 200)
+			approveManagementChange(t, api, path, `"2"`, input("platform"))
 			admitted := requestPowerOperation(t, api, project+"/instance-operations", "platform-"+tc.account, revision, attach, 202)
 			scheduleResponse(t, api, "PUT", path, inventoryAdminToken, `"3"`, input("observe"), 409)
 			var audited int

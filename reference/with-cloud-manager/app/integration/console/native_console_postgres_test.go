@@ -303,7 +303,20 @@ func exerciseNativeConsole(t *testing.T, target nativeConsoleTarget) {
 		if !errors.Is(err, identity.ErrForbidden) {
 			t.Fatalf("transactional request bypassed management mode: %v", err)
 		}
-		setManagement("power", `"2"`, 200)
+		setManagement("power", `"2"`, 409)
+		takeover := base + "/assets/instance/" + target.asset + "/management/takeover?" +
+			url.Values{"account": {"account"}, "region": {target.region}}.Encode()
+		var pending inventory.ManagementTakeover
+		testsupport.DecodeProjectData(t, send("POST", takeover, admin, `"2"`, "",
+			`{"mode":"external","coverage":"power","ownership_revision":"1"}`, 202), &pending)
+		send("GET", availability, operator, "", "", "", 403)
+		output.Reset()
+		decision := strings.NewReader(fmt.Sprintf(`{"id":%q,"decision":"approve"}`, pending.ID))
+		if err := commands.RunManagementTakeoverClient(ctx, []string{"takeover-review", "tenant", "project", "account", target.region, "instance", target.asset},
+			front.URL, reviewerToken, decision, &output, front.Client().Transport); err != nil {
+			t.Fatalf("review management takeover: %v", err)
+		}
+		send("GET", availability, operator, "", "", "", 200)
 	}
 	var events audit.Page
 	testsupport.DecodeProjectData(t, send("GET", base+"/audit?category=console_access&subject_id="+grant.ID, admin, "", "", "", 200), &events)

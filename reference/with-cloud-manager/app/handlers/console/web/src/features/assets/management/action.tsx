@@ -35,7 +35,7 @@ export const assetManagementActions: ListAssetActions = (asset) => {
     const target = projectPath(session) + '/assets/' + encodeURIComponent(asset.kind) + '/' + encodeURIComponent(asset.id) + '/management?' + query
     openDetail(copy.title, (stamp, signal) =>
       <Suspense fallback={<p role="status">{translate('ui.loading_page')}</p>}>
-        <Panel {...copy} target={target} stamp={stamp} signal={signal} admin={session.project.role === 'admin'} />
+        <Panel {...copy} target={target} stamp={stamp} signal={signal} role={session.project.role} />
       </Suspense>)
   } }]
 }

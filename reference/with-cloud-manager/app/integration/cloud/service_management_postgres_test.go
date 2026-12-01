@@ -29,6 +29,7 @@ type serviceManagementFixture struct {
 
 func TestAcceptanceServiceManagement(t *testing.T) {
 	db, api, _ := setupAccountInventory(t)
+	seedManagementReviewer(t, db)
 	server := httptest.NewTLSServer(api)
 	t.Cleanup(server.Close)
 	const reviewer = "fixture-service-management-reviewer-token"
@@ -53,7 +54,7 @@ func TestAcceptanceServiceManagement(t *testing.T) {
 			cacheRename := fixture.verifyRestrictedWrites(t, api, revision)
 			cache := fixture.target("cache-instance", "cache-policy", fixture.region)
 			platform := fmt.Sprintf(`{"mode":"platform","ownership_revision":%q}`, revision)
-			scheduleResponse(t, api, "PUT", cache, inventoryAdminToken, `"1"`, platform, 200)
+			approveManagementChange(t, api, cache, `"1"`, platform)
 			response := requestPowerOperation(t, api, serviceManagementProject+"/caches/rename", "admitted-"+fixture.account, revision, cacheRename, 202)
 			observe := fmt.Sprintf(`{"mode":"observe","ownership_revision":%q}`, revision)
 			scheduleResponse(t, api, "PUT", cache, inventoryAdminToken, `"2"`, observe, 409)

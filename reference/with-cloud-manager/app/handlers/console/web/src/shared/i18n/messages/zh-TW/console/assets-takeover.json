@@ -1,0 +1,11 @@
+{
+  "ui.management_takeover": "接管申請",
+  "ui.management_takeover_pending": "等待獨立審批",
+  "ui.management_takeover_approved": "已核准並生效",
+  "ui.management_takeover_rejected": "已拒絕",
+  "ui.management_takeover_target": "申請的管理模式",
+  "ui.management_takeover_review": "提交接管審批決定",
+  "ui.management_takeover_choose": "請選擇審批決定",
+  "ui.management_takeover_reject": "拒絕",
+  "ui.management_takeover_help": "恢復平台寫入權限的變更會提交獨立審批。核准前繼續套用目前的設定。"
+}

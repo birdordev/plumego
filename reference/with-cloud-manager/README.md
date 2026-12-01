@@ -3450,6 +3450,22 @@ cloud-manager assets management TENANT PROJECT ACCOUNT REGION snapshot SNAPSHOT_
 cloud-manager assets management TENANT PROJECT ACCOUNT REGION image IMAGE_ID
 ```
 
+### 独立审批接管
+
+应用 `0246_asset_management_takeover` 并升级全部 API 副本后，通过资产详情恢复平台写权限时，项目管理员提交接管申请，项目审批人独立批准或拒绝。任何恢复原本受限写权限的直接修改，包括缩小实例限制范围，都会使原管理接口返回 `409 management_takeover_required`。管理员可直接设置更严格的策略。申请待定时继续执行原策略。
+
+统一路径为 `/v1/tenants/{tenant}/projects/{project}/assets/{kind}/{asset}/management/takeover?account=ACCOUNT&region=REGION`，实例使用 `kind=instance`。`GET` 返回当前有效的 `pending` 或 `null`。`POST` 携带管理模式 ETag、目标 `mode`、`ownership_revision`，实例可附 `coverage`。`PATCH` 由独立审批人提交申请 `id` 和 `decision`（`approve` 或 `reject`）。批准时复核申请人与审批人角色、管理模式、资产归属和云账号凭据版本，以及未结操作和实例控制台限制。申请 24 小时后过期。已失效的申请可按当前版本重新提出。批准与模式更新同事务提交，同一审批人重放相同决定会返回已记录的结果。
+
+```sh
+cloud-manager assets takeover-request TENANT PROJECT ACCOUNT REGION volume VOLUME_ID 2 <<'JSON'
+{"mode":"platform","ownership_revision":"1"}
+JSON
+cloud-manager assets takeover TENANT PROJECT ACCOUNT REGION volume VOLUME_ID
+cloud-manager assets takeover-review TENANT PROJECT ACCOUNT REGION volume VOLUME_ID <<'JSON'
+{"id":"REQUEST_ID","decision":"approve"}
+JSON
+```
+
 ### 创建网络和 IPv4 子网
 
 `POST /v1/tenants/{tenant}/projects/{project}/network-operations` 接受严格 JSON 正文与单个 `Idempotency-Key`，返回 202 和操作 `Location`。`account`、`region`、`kind`、`name` 必填。网络使用 `kind: network`，子网使用 `kind: subnet`。

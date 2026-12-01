@@ -36,7 +36,7 @@ func InstancePowerManagementHandler(store inventory.Store, logger plumelog.Struc
 		target := inventory.InstancePowerTarget{Account: query.Account, Region: query.Region, ID: query.ID}
 		report, err := handlePowerManagement(ctx, r, store, token, scope, target)
 		if err != nil {
-			transport.WriteAccountError(w, r, err, logger)
+			writeManagementError(w, r, err, logger)
 			return
 		}
 		w.Header().Set("ETag", strconv.Quote(strconv.FormatInt(report.Revision, 10)))

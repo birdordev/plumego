@@ -50,6 +50,10 @@ func MigrateProjectMemberAdmin(ctx context.Context, db *sql.DB) error {
 }
 
 func projectMemberAdmin(ctx context.Context, tx *sql.Tx, token string, scope Scope) (Scope, error) {
+	return projectActor(ctx, tx, token, scope, Manage)
+}
+
+func projectActor(ctx context.Context, tx *sql.Tx, token string, scope Scope, permission Permission) (Scope, error) {
 	store := NewStore(tx)
 	actor, err := store.AuthenticateRequest(ctx, token)
 	if err != nil {
@@ -59,13 +63,17 @@ func projectMemberAdmin(ctx context.Context, tx *sql.Tx, token string, scope Sco
 		return Scope{}, ErrForbidden
 	}
 	actor.Project = scope.Project
-	_, err = store.AuthorizeProject(ctx, actor, Manage)
+	_, err = store.AuthorizeProject(ctx, actor, permission)
 	return actor, err
 }
 
 // LockProjectAdmin pins the tenant and project authorization inside the project-management transaction.
 func LockProjectAdmin(ctx context.Context, tx *sql.Tx, token string, scope Scope) (Scope, error) {
-	if _, err := projectMemberAdmin(ctx, tx, token, scope); err != nil {
+	return LockProjectPermission(ctx, tx, token, scope, Manage)
+}
+
+func LockProjectPermission(ctx context.Context, tx *sql.Tx, token string, scope Scope, permission Permission) (Scope, error) {
+	if _, err := projectActor(ctx, tx, token, scope, permission); err != nil {
 		return Scope{}, err
 	}
 	// Tenant-level identity operations and project authorization are mutually exclusive; authorizations for distinct projects may run in parallel.
@@ -77,7 +85,7 @@ func LockProjectAdmin(ctx context.Context, tx *sql.Tx, token string, scope Scope
 		WHERE (tenant_id,project_id)=($1,$2) FOR NO KEY UPDATE`, scope.Tenant, scope.Project).Scan(&locked); err != nil {
 		return Scope{}, err
 	}
-	return projectMemberAdmin(ctx, tx, token, scope)
+	return projectActor(ctx, tx, token, scope, permission)
 }
 
 const projectMemberFields = "m.principal_id,p.kind,p.active,m.role,m.active,m.revision"

@@ -22,6 +22,7 @@ import (
 
 func TestAcceptanceInstancePowerManagement(t *testing.T) {
 	db, api, _ := setupAccountInventory(t)
+	seedManagementReviewer(t, db)
 	server := httptest.NewTLSServer(api)
 	t.Cleanup(server.Close)
 	const project = "/v1/tenants/tenant/projects/source"
@@ -66,7 +67,7 @@ func TestAcceptanceInstancePowerManagement(t *testing.T) {
 			requestPowerOperation(t, api, project+"/instances/power-correction", "external-correction-"+tc.account, revision, correction, 409)
 			scheduleResponse(t, api, "PUT", path, inventoryAdminToken, `"1"`, observe, 200)
 			requestPowerOperation(t, api, project+"/instance-operations", "observe-"+tc.account, revision, operation, 409)
-			scheduleResponse(t, api, "PUT", path, inventoryAdminToken, `"2"`, platform, 200)
+			approveManagementChange(t, api, path, `"2"`, platform)
 			admitted := requestPowerOperation(t, api, project+"/instance-operations", "platform-"+tc.account, revision, operation, 202)
 			scheduleResponse(t, api, "PUT", path, inventoryAdminToken, `"3"`, observe, 409)
 			var audits int
