@@ -12,7 +12,10 @@ import (
 	"strings"
 	"time"
 
+	dbutil "github.com/birdordev/plumego/store/db"
+
 	"with-cloud-manager/internal/dbschema"
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/migrations"
 )
 
@@ -119,9 +122,38 @@ func (c claim) matches(d Destination) bool {
 
 func (s Store) claim(ctx context.Context, sinks []string, lane PublisherLane) (claim, error) {
 	c := claim{token: rand.Text()}
-	err := s.db.QueryRowContext(ctx, migrations.EventDeliveryClaim(),
-		sinks, maxAttempts, c.token, lane == PublisherBackfill).Scan(&c.id, &c.sink, &c.body, &c.eventType, &c.attempts, &c.tenant, &c.project, &c.endpointHash, &c.exhausted)
-	return c, err
+	backfill := lane == PublisherBackfill
+	var preparedToCommit bool
+	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, migrations.EventDeliveryClaim(), sinks, maxAttempts, c.token, backfill).
+			Scan(&c.id, &c.sink, &c.body, &c.eventType, &c.attempts, &c.tenant, &c.project, &c.endpointHash, &c.exhausted)
+		preparedToCommit = err == nil
+		return err
+	})
+	if err == nil {
+		return c, nil
+	}
+	if !preparedToCommit || c.exhausted || !pgretry.Retryable(err) {
+		return claim{}, err
+	}
+	// 用主键核对原事件和接收端租约，避免在积压中查找或重新领取。
+	var active bool
+	verifyErr := pgretry.Retry(ctx, func(ctx context.Context) error {
+		return s.db.QueryRowContext(ctx, `SELECT NOT pg_is_in_recovery() AND EXISTS (
+			SELECT 1 FROM cmp_operation_event_outbox AS o
+			JOIN cmp_event_receiver_turns AS turn USING (sink_id,is_terminal_backfill)
+			JOIN cmp_operation_event_sinks AS sink USING (sink_id)
+			WHERE (o.sink_id,o.public_id,o.lease_token)=($1,$2::uuid,$3)
+			  AND o.is_terminal_backfill=$4 AND o.lease_until>clock_timestamp()
+			  AND (turn.lease_token,turn.lease_until)=(o.lease_token,o.lease_until)
+			  AND sink.enabled AND (sink.tenant_id,sink.project_id,sink.endpoint_hash)=($5,$6,$7)
+			  AND o.delivered_at IS NULL AND o.failed_at IS NULL
+		)`, c.sink, c.id, c.token, backfill, c.tenant, c.project, c.endpointHash).Scan(&active)
+	})
+	if verifyErr != nil || !active {
+		return claim{}, errors.Join(err, verifyErr)
+	}
+	return c, nil
 }
 
 type settlement struct {

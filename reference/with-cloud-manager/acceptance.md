@@ -197,10 +197,12 @@ go -C reference/with-cloud-manager test -race ./internal/delivery \
 
 ```sh
 go -C reference/with-cloud-manager test -race ./internal/delivery \
-  -run '^TestAcceptancePublisherRecoversDatabaseWithoutResending$' -count=1
+  -run '^TestAcceptancePublisher(RecoversDatabaseWithoutResending|ResumesCommittedClaim)$' -count=1
 ```
 
 领取事务更新时终止其 PostgreSQL 连接，确认发布器保持运行且接收端尚未收到请求。解除领取故障后，HTTPS 接收端返回 204，结算事务暂时返回只读错误。故障解除后核对原投递结算成功、投递租约释放、事件尝试次数和接收端请求次数均为 1。目标环境的主备切换及超出结算窗口后的回执对账仍须在部署环境验收。
+
+在实时和历史回补投递中分别丢弃已提交领取的响应。发布器在主库核对原事件及同类别接收端的活动租约和绑定后，以原投递 ID、正文和尝试次数发送。HTTPS 夹具核对只收到一次请求，且结算释放两个租约。提交后停用接收端或替换接收端租约时，发布器拒绝发送该次投递。
 
 ### 盘点调度器数据库恢复验收
 
