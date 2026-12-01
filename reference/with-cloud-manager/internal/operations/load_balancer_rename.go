@@ -20,6 +20,9 @@ const (
 	renameLoadBalancerTargetGroup = "rename-load-balancer-target-group"
 )
 
+const AlibabaClassicListenerRenameMigration = "0254_alibaba_classic_listener_rename"
+const alibabaClassicListenerRenameTopic = "cmp.load-balancer.alibaba-classic-listener-rename.v1"
+
 func isLoadBalancerRename(action string) bool {
 	return action == renameLoadBalancer || action == renameLoadBalancerListener || action == renameLoadBalancerTargetGroup
 }
@@ -147,6 +150,10 @@ func checkLoadBalancerRename(ctx context.Context, tx *sql.Tx, w *work) error {
 		WHERE operation_id=$1`, w.ID).Scan(&scopeID, &w.rename.Product, &w.rename.CurrentName, &w.rename.Name, &w.rename.ListenerID, &w.rename.TargetGroupID,
 		&observer.principal, &observer.membership, &observer.credential); err != nil {
 		return err
+	}
+	if w.queueTopic != "" && (w.queueTopic == alibabaClassicListenerRenameTopic) !=
+		(w.rename.Product == "alibaba-clb" && w.rename.ListenerID != "") {
+		return identity.ErrAccountStale
 	}
 	target, beforeWrite, err := resolveApprovedAssetChange(ctx, tx, w, scopeID, observer, provider.LoadBalancer)
 	if err != nil {

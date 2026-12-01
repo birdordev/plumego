@@ -230,9 +230,12 @@ cloud-manager operations rename-load-balancer-listener TENANT PROJECT --idempote
 | 腾讯云通用 CLB | `DescribeLoadBalancers`、`DescribeListeners`、`ModifyListener`、`DescribeTaskStatus`。 [监听器点查](https://cloud.tencent.com/document/api/214/30686) · [监听器改名](https://cloud.tencent.com/document/product/214/30681) |
 | 阿里云 ALB | `GetListenerAttribute`、`UpdateListenerAttribute`、`ListAsynJobs`。 [监听器改名](https://www.alibabacloud.com/help/zh/slb/application-load-balancer/developer-reference/api-alb-2020-06-16-updatelistenerattribute) · [任务状态](https://www.alibabacloud.com/help/en/slb/application-load-balancer/developer-reference/api-alb-2020-06-16-listasynjobs) |
 | 阿里云 NLB | `GetListenerAttribute`、`UpdateListenerAttribute`、`GetJobStatus`。 [监听器改名](https://www.alibabacloud.com/help/en/slb/network-load-balancer/developer-reference/api-nlb-2022-04-30-updatelistenerattribute) |
+| 阿里云传统 CLB | 按 TCP、UDP、HTTP、HTTPS 分别调用 `DescribeLoadBalancer*ListenerAttribute` 和 `SetLoadBalancer*ListenerAttribute`。更新使用父实例 ID、前端端口与新 `Description`。 [接口清单](https://www.alibabacloud.com/help/en/slb/classic-load-balancer/developer-reference/api-slb-2014-05-15-overview) |
 | 华为云 ELB V3 | `ListLoadBalancers`、`ShowListener`、`UpdateListener`。 [监听器点查](https://support.huaweicloud.com/api-elb/ShowListener.html) · [监听器改名](https://support.huaweicloud.com/api-elb/UpdateListener.html) |
 
-Worker 在写入前校验批准记录、账号代次、父实例归属和云端旧名称。请求只修改名称。结果不明时走只读对账。云端名称确认后，平台在同一事务更新指定监听器的快照字段并写入成功事件。此前启动的刷新无法覆盖新名称。腾讯云传统型 CLB 和阿里云传统型 CLB 的监听器写入暂未开放。真实厂商沙箱仍待验收。
+Worker 在写入前校验批准记录、账号代次、父实例归属和云端旧名称。结果不明时走只读对账。云端名称确认后，平台在同一事务更新指定监听器的快照字段并写入成功事件。此前启动的刷新无法覆盖新名称。腾讯云传统型 CLB 继续按厂商接口能力仅提供监听器盘点。[腾讯云 ModifyListener 合同](https://cloud.tencent.com/document/api/214/30681)
+
+阿里云传统 CLB 改名前，先应用 `0254_alibaba_classic_listener_rename` 并升级 API 与长操作 Worker。监听器沿用盘点中的 `父实例ID.协议.端口` 标识，例如 `lb-example.https.443`。Worker 复核父实例、端口和只读状态后派发一次描述更新，收到请求 ID 后继续点查实际名称。该操作使用独立队列主题，旧 Worker 不会领取。回退到旧 Worker 前，先停止受理并排空这类任务。真实厂商沙箱仍须核对各协议的 RAM 权限、名称回读及监听配置保持。
 
 ## 负载均衡后端组改名
 

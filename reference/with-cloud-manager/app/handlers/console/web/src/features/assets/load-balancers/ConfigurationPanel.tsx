@@ -14,6 +14,7 @@ import { configurationSchema } from './schema'
 const groupTypes: Partial<Record<string, string>> = {
   default: translate('ui.default_backend_group'), 'primary-secondary': translate('ui.main_backend_group'), virtual: translate('ui.virtual_server_group'), direct: translate('ui.direct_binding'),
 }
+const classicListenerProtocols = new Set(['TCP', 'UDP', 'HTTP', 'HTTPS'])
 
 function readConfiguration(target: string, signal: AbortSignal) {
   return request(target, { signal }, configurationSchema)
@@ -32,16 +33,19 @@ export default function ConfigurationPanel({ target, asset, signal }: { target: 
   const product = asset.load_balancer?.product
   const classic = product === 'alibaba-clb' || (product === 'tencent-clb' &&
     configuration.target_groups.some((group) => group.kind === 'default'))
-  const editable = asset.ownership_revision > 0 && !classic && canExecute()
+  const canRequestChanges = asset.ownership_revision > 0 && canExecute()
+  const editable = canRequestChanges && !classic
 
   return <>
     <p>{translate('ui.load_balancer_collection_timestamp', asset.name || asset.id, timestamp(configuration.observed_at))}</p>
     <h3>{translate('ui.listener')}</h3>
     {configuration.listeners.length ? <ul>{configuration.listeners.map((item) => {
       const ports = item.end_port && item.end_port !== item.port ? item.port + '–' + item.end_port : String(item.port)
+      const classicRename = product === 'alibaba-clb' && classicListenerProtocols.has(item.protocol) &&
+        item.id === asset.id + '.' + item.protocol.toLowerCase() + '.' + item.port
       return <li key={item.id}>
         {[item.name || item.id, item.protocol + ' ' + ports, item.target_group_ids && formatList(item.target_group_ids)].filter(Boolean).join(' · ')}
-        {editable ? <> <button type="button" onClick={() => showLoadBalancerRename(asset, item)}>{translate('ui.request_to_change_the_name_of_the_listening_device')}</button></> : null}
+        {editable || (canRequestChanges && classicRename) ? <> <button type="button" onClick={() => showLoadBalancerRename(asset, item)}>{translate('ui.request_to_change_the_name_of_the_listening_device')}</button></> : null}
       </li>
     })}</ul> : <p>{translate('ui.no_record')}</p>}
     <h3>{translate('ui.backend_group')}</h3>

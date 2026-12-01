@@ -26,8 +26,13 @@ func (target LoadBalancerRename) ValidFor(vendor string) bool {
 		!validLoadBalancerComponentText(target.CurrentName, 1024) || !validLoadBalancerComponentID(target.ID) {
 		return false
 	}
-	if target.ListenerID != "" && (!ValidLoadBalancerListenerID(target.ListenerID) || target.Product == "alibaba-clb") {
+	if target.ListenerID != "" && !ValidLoadBalancerListenerID(target.ListenerID) {
 		return false
+	}
+	if target.ListenerID != "" && target.Product == "alibaba-clb" {
+		if _, _, ok := AlibabaClassicListenerAddress(target.ID, target.ListenerID); !ok {
+			return false
+		}
 	}
 	if target.TargetGroupID != "" && (target.ListenerID != "" || !ValidLoadBalancerTargetGroupID(target.TargetGroupID) || target.Product == "alibaba-clb") {
 		return false

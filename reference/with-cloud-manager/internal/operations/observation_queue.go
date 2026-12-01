@@ -33,9 +33,9 @@ func lockObservationTask(ctx context.Context, tx *sql.Tx, actor identity.Scope, 
 	var status string
 	err := tx.QueryRowContext(ctx, `SELECT t.status FROM cmp_operation_tasks AS t
 		JOIN cmp_instance_operations AS o ON (t.tenant_id,t.id)=(o.tenant_id,o.operation_id)
-		WHERE (o.tenant_id,o.project_id,o.operation_id)=($1,$2,$3) AND t.topic IN ($4,$5,$6,$7,$8,$9,$10) FOR UPDATE OF t`,
+		WHERE (o.tenant_id,o.project_id,o.operation_id)=($1,$2,$3) AND t.topic IN ($4,$5,$6,$7,$8,$9,$10,$11) FOR UPDATE OF t`,
 		actor.Tenant, actor.Project, id, topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
-		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic).Scan(&status)
+		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, alibabaClassicListenerRenameTopic).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -82,8 +82,8 @@ func (s Store) repairObservationTask(ctx context.Context, tx *sql.Tx, actor iden
 		topic=COALESCE(NULLIF($11::text,''),t.topic),
 		attempts=GREATEST(t.attempts,p.last_attempt),max_attempts=GREATEST(t.attempts,p.last_attempt)+$4,
 		available_at=statement_timestamp(),updated_at=statement_timestamp(),lease_owner=NULL,lease_until=NULL,expires_at=NULL
-	FROM previous AS p WHERE (t.id,t.tenant_id)=($1,$2) AND t.topic IN ($3,$5,$6,$7,$8,$9,$10)`,
+	FROM previous AS p WHERE (t.id,t.tenant_id)=($1,$2) AND t.topic IN ($3,$5,$6,$7,$8,$9,$10,$12)`,
 		op.ID, actor.Tenant, topic, operationAttemptBudget(op.Action), powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
-		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, observationTopic)
+		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, observationTopic, alibabaClassicListenerRenameTopic)
 	return err
 }

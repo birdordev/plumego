@@ -336,7 +336,7 @@ providers:
     load-balancer-backends: [alb-server-group-members, nlb-server-group-members, clb-default-members, clb-primary-secondary-members, clb-vserver-group-members, alb-reported-health-checks, nlb-reported-health-checks, clb-health-checks]
     load-balancer-missing-evidence: complete-exact-scope-list
     load-balancer-rename: independently-approved-and-scoped-name-observation
-    load-balancer-listener-rename: [alibaba-alb, alibaba-nlb]
+    load-balancer-listener-rename: [alibaba-alb, alibaba-nlb, alibaba-clb]
     load-balancer-target-group-rename: independently-approved-with-exclusive-association
     load-balancer-backend-weight: independently-approved-single-member-in-exclusive-group
     load-balancer-backend-detach: approved-drained-member-and-two-complete-absence-observations

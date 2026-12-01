@@ -414,7 +414,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, LaunchNetworkPolicyMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, OperationPowerEvidenceMigration)
+	if err := dbschema.Apply(ctx, db, OperationPowerEvidenceMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, AlibabaClassicListenerRenameMigration)
 }
 
 const operationFields = "operation_id,account_id,region,COALESCE(external_id,''),action,status,created_at,updated_at,COALESCE(outcome_reason,''),COALESCE(provider_request_id,''),COALESCE(volume_id,''),device,resource_kind,COALESCE(catalog_id,''),COALESCE(catalog_version,0),COALESCE(ticket_policy_revision,0)"
@@ -952,7 +955,14 @@ func (s Store) enqueue(ctx context.Context, tx *sql.Tx, tenant string, op Operat
 	if op.UpdatedAt != nil {
 		stamp = *op.UpdatedAt
 	}
-	return s.queue.InsertTx(ctx, tx, mq.Task{ID: op.ID, TenantID: tenant, Topic: topic, Payload: []byte(op.ID),
+	queueTopic := topic
+	if op.Action == renameLoadBalancerListener {
+		if err := tx.QueryRowContext(ctx, `SELECT CASE WHEN product='alibaba-clb' THEN $2 ELSE $3 END
+			FROM cmp_load_balancer_rename_intents WHERE operation_id=$1`, op.ID, alibabaClassicListenerRenameTopic, topic).Scan(&queueTopic); err != nil {
+			return err
+		}
+	}
+	return s.queue.InsertTx(ctx, tx, mq.Task{ID: op.ID, TenantID: tenant, Topic: queueTopic, Payload: []byte(op.ID),
 		MaxAttempts: operationAttemptBudget(op.Action), AvailableAt: stamp, CreatedAt: stamp, UpdatedAt: stamp})
 }
 

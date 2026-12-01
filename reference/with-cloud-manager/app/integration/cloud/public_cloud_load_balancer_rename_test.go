@@ -29,12 +29,13 @@ const fixtureLoadBalancerReceipt = "cf4ccf28-62ba-47d7-8498-884dd29143f2"
 
 type loadBalancerRenameFixture struct {
 	loadBalancerConfigurationFixture
-	name        atomic.Value
-	writes      atomic.Int32
-	jobReads    atomic.Int32
-	settled     atomic.Bool
-	dropReply   atomic.Bool
-	wrongTarget atomic.Bool
+	classicProtocol string
+	name            atomic.Value
+	writes          atomic.Int32
+	jobReads        atomic.Int32
+	settled         atomic.Bool
+	dropReply       atomic.Bool
+	wrongTarget     atomic.Bool
 }
 
 func TestAcceptancePublicCloudLoadBalancerRename(t *testing.T) {
@@ -113,8 +114,12 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 				},
 			}, nil
 		}
+		protocol := "TCP"
+		if f.classicProtocol != "" {
+			protocol = f.classicProtocol
+		}
 		return provider.LoadBalancerConfiguration{Listeners: []provider.LoadBalancerListener{
-			{ID: f.listener, Name: "balancer", Protocol: "TCP", Port: 443, TargetGroupIDs: []string{"group-one"}},
+			{ID: f.listener, Name: "balancer", Protocol: protocol, Port: 443, TargetGroupIDs: []string{"group-one"}},
 			{ID: "sibling", Name: "untouched", Protocol: "HTTP", Port: 80},
 		}, TargetGroups: []provider.LoadBalancerTargetGroup{{ID: "group-one", Name: "backend"}}}, nil
 	}
@@ -266,6 +271,13 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 		if _, err := store.Approve(ctx, lbConfigurationReviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
+		if f.classicProtocol != "" {
+			var topic string
+			if err := db.QueryRowContext(ctx, `SELECT topic FROM cmp_operation_tasks WHERE id=$1`, op.ID).Scan(&topic); err != nil ||
+				topic != "cmp.load-balancer.alibaba-classic-listener-rename.v1" {
+				t.Fatalf("classic listener operation entered the wrong queue: %s %v", topic, err)
+			}
+		}
 	}
 	wait := func(op operations.Operation, state string) operations.Operation {
 		t.Helper()
@@ -330,6 +342,30 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 		}
 		if _, err := db.ExecContext(ctx, `UPDATE cmp_memberships SET active=true,revision=revision+1 WHERE principal_id='reviewer'`); err != nil {
 			t.Fatal(err)
+		}
+	}
+	if f.classicProtocol == "TCP" {
+		canceled := submit("project", "cancel-before-dispatch", `"1"`, request, http.StatusAccepted)
+		pauseDispatch.Store(true)
+		approve(canceled)
+		select {
+		case <-checked:
+		case <-time.After(5 * time.Second):
+			t.Fatal("worker did not claim the classic listener operation")
+		}
+		var queueState string
+		if err := db.QueryRowContext(ctx, `SELECT state FROM cmp_operation_queue_snapshot WHERE operation_id=$1`, canceled.ID).
+			Scan(&queueState); err != nil || queueState != "leased" {
+			t.Fatalf("classic listener lease not visible in queue snapshot: %s %v", queueState, err)
+		}
+		op, err := store.CancelBeforeDispatch(ctx, lbConfigurationActor, scope, canceled.ID)
+		if err != nil || op.OutcomeReason != "canceled_before_dispatch" {
+			t.Fatalf("classic listener cancellation: %+v %v", op, err)
+		}
+		close(resume)
+		waitPITRDone(t, db, canceled.ID)
+		if f.writes.Load() != 0 {
+			t.Fatal("canceled classic listener operation reached the vendor")
 		}
 	}
 
@@ -406,6 +442,13 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 		first.LoadBalancerRenameIntent.CurrentName != "balancer" || first.LoadBalancerRenameIntent.ListenerID != f.listener || first.LoadBalancerRenameIntent.TargetGroupID != f.group || first.ProviderRequestID != fixtureLoadBalancerReceipt {
 		t.Fatalf("bad confirmed operation: %+v", first)
 	}
+	if f.classicProtocol != "" {
+		var firstLeaseRecorded bool
+		if err := db.QueryRowContext(ctx, `SELECT first_lease_at IS NOT NULL FROM cmp_operation_tasks WHERE id=$1`, first.ID).
+			Scan(&firstLeaseRecorded); err != nil || !firstLeaseRecorded {
+			t.Fatalf("classic listener queue lost first lease evidence: %t %v", firstLeaseRecorded, err)
+		}
+	}
 	if !component {
 		if _, _, err := inventoryStore.ScanPage(ctx, claimed, staleAssetDiscovery{}); !errors.Is(err, inventory.ErrStale) {
 			t.Fatalf("late scan could overwrite confirmed rename: %v", err)
@@ -457,7 +500,7 @@ func testLoadBalancerRename(t *testing.T, f *loadBalancerRenameFixture) {
 		Scan(&actualName, &events); err != nil || actualName != expectedName || events != 2 {
 		t.Fatalf("rename and outbox did not converge together: name=%q events=%d err=%v", actualName, events, err)
 	}
-	if f.product == "tencent-clb" || f.group != "" {
+	if f.product == "tencent-clb" || f.group != "" || f.classicProtocol != "" {
 		retry := submit("project", "rename-retry-observation", `"1"`, payload("south-edge", "retry-edge"), http.StatusAccepted)
 		approve(retry)
 		wait(retry, "observing")
@@ -650,6 +693,9 @@ func (f *loadBalancerRenameFixture) alibabaRename(t *testing.T, w http.ResponseW
 	if r.Host != host || version != requiredVersion ||
 		(f.product != "alibaba-alb" && q.Get("RegionId") != f.region) {
 		return false
+	}
+	if f.classicProtocol != "" {
+		return f.alibabaClassicListenerRename(t, w, action, q)
 	}
 	status := "Active"
 	if !f.settled.Load() && (f.product != "alibaba-nlb" || f.dropReply.Load()) {

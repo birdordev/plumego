@@ -85,7 +85,7 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 		return false, err
 	}
 	topics := []string{topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
-		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic}
+		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, alibabaClassicListenerRenameTopic}
 	tasks, err := s.reserveWorkerTask(claim, mq.ReserveOptions{Topics: topics, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
 	if claimErr := claim.Err(); claimErr != nil && errors.Is(err, sql.ErrTxDone) {
 		// 取消可能先触发 database/sql 自动回滚，再由提交返回已结束事务。
@@ -562,6 +562,9 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 		}
 		if w.actor.Tenant != task.TenantID || string(task.Payload) != task.ID {
 			return mq.ErrLeaseLost
+		}
+		if task.Topic == alibabaClassicListenerRenameTopic && w.Action != renameLoadBalancerListener {
+			return ErrConflict
 		}
 		if s.observationOnly && (arm || (w.Status != "applying" && w.Status != "observing")) {
 			return mq.ErrLeaseLost

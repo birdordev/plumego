@@ -122,6 +122,29 @@ func ValidLoadBalancerListenerID(id string) bool {
 		validLoadBalancerComponentID(base) && err == nil && strconv.FormatUint(number, 10) == port
 }
 
+// AlibabaClassicListenerAddress 从盘点标识中提取同一传统 CLB 下的协议和前端端口。
+func AlibabaClassicListenerAddress(parent, id string) (string, int, bool) {
+	if !strings.HasPrefix(parent, "lb-") || len(parent) == len("lb-") || len(parent) > 128 ||
+		!loadBalancerCharacters(parent, "-_") || !ValidLoadBalancerListenerID(id) {
+		return "", 0, false
+	}
+	suffix, matched := strings.CutPrefix(id, parent+".")
+	protocol, port, hasPort := strings.Cut(suffix, ".")
+	if !matched || !hasPort {
+		return "", 0, false
+	}
+	switch protocol {
+	case "tcp", "udp", "http", "https":
+	default:
+		return "", 0, false
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || number == 0 || strconv.FormatUint(number, 10) != port {
+		return "", 0, false
+	}
+	return strings.ToUpper(protocol), int(number), true
+}
+
 func ValidLoadBalancerTargetGroupID(id string) bool {
 	return validLoadBalancerComponentID(id)
 }

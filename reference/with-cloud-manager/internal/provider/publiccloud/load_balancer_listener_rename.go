@@ -141,6 +141,9 @@ func (c *Client) renameTencentListener(ctx context.Context, region string, targe
 
 func (c *Client) readAlibabaListener(ctx context.Context, region string, target provider.LoadBalancerRename) (string, bool, error) {
 	product := alibabaLBProduct(strings.TrimPrefix(target.Product, "alibaba-"))
+	if product == alibabaCLB {
+		return c.readAlibabaClassicListener(ctx, region, target)
+	}
 	if !validAlibabaLoadBalancerListenerID(product, target.ListenerID) || !validLaunchID(target.ID, string(product)+"-") {
 		return "", false, &provider.Failure{Kind: provider.Unsupported}
 	}
@@ -168,6 +171,9 @@ func (c *Client) readAlibabaListener(ctx context.Context, region string, target 
 
 func (c *Client) renameAlibabaListener(ctx context.Context, region string, target provider.LoadBalancerRename) (string, error) {
 	product := alibabaLBProduct(strings.TrimPrefix(target.Product, "alibaba-"))
+	if product == alibabaCLB {
+		return c.renameAlibabaClassicListener(ctx, region, target)
+	}
 	host, version := alibabaModernLBEndpoint(region, product)
 	query := url.Values{"ListenerId": {target.ListenerID}, "ListenerDescription": {target.Name}}
 	call := c.alibaba
