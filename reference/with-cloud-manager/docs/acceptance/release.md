@@ -176,6 +176,30 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
 }
 ```
 
+观测器也可导出按时间排序的脱敏事件，由 CLI 生成上述报告。导出文件保留上述 JSON 的版本、策略摘要、用例、操作、目标作用域、厂商版本和观测窗口字段，使用 `events` 替换 `write_attempts` 和 `readback`。事件格式如下。
+
+```json
+{
+  "events": [
+    {"kind":"write_requested","at":"2026-11-12T01:00:10Z","sha256":"<脱敏写请求的 SHA-256>"},
+    {"kind":"write_accepted","at":"2026-11-12T01:00:11Z","sha256":"<厂商回执标识的 SHA-256>"},
+    {"kind":"reply_discarded","at":"2026-11-12T01:00:12Z"},
+    {"kind":"read_requested","at":"2026-11-12T01:00:20Z"},
+    {"kind":"read_observed","at":"2026-11-12T01:00:21Z","power_state":"running"}
+  ]
+}
+```
+
+输入上限为 64 KiB。写入阶段依序导出一次请求、受理和回执丢弃。丢弃后每次只读查询按请求、结果成对记录，结果归一化为 `running`、`stopped`、`transitioning` 或 `unknown`。CLI 读取候选 API 的操作和事件分页，核对 API 与派发 Worker 的版本，并选择回执未知之后、平台结案之前的首个目标状态读回。重复写入、缺失的事件、超出观测窗口、作用域不符或账本不符时命令失败。保留独立出口的原始观测记录，以便追溯报告来源。
+
+```sh
+cloud-manager operations build-receipt-witness TENANT PROJECT \
+  --policy release-policy.json --case tencent-start-after-disconnect \
+  < observer-trace.json > receipt-observer.json
+```
+
+调用方沿用 `CLOUD_MANAGER_API_URL` 与 `CLOUD_MANAGER_API_TOKEN`，使用能读取操作与事件的身份。命令只读取候选 API 并将待签名报告写入标准输出。沙箱出口观测、断连注入和独立签名由验收环境负责。
+
 观测器用独立私钥签名报告原始字节。将 64 字节二进制分离签名放入归档，并在审阅人签名的用例条目中将其登记为 `receipt_loss_witness_signature`，填写相对路径和 SHA-256。报告上限为 16 KiB。签名完成后保留文件原字节。OpenSSL 3 可用以下命令生成分离签名。
 
 ```sh
