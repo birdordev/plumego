@@ -14,6 +14,7 @@ import (
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
 )
 
 var errInvalidAdmissionAudit = errors.New("invalid client operation admission report or audit cutoff")
@@ -41,18 +42,19 @@ type admissionArchiveAudit struct {
 }
 
 type admissionAuditCounts struct {
-	ConfirmedBefore      int `json:"confirmed_by_cutoff"`
-	ArchivedBefore       int `json:"archived_by_cutoff"`
-	APIStandbyBefore     int `json:"api_standby_receipts_by_cutoff,omitempty"`
-	APIStandbyUnverified int `json:"api_standby_receipts_unverified,omitempty"`
-	ArchivedLate         int `json:"archived_after_cutoff"`
-	Unconfirmed          int `json:"archive_unconfirmed"`
-	Missing              int `json:"archive_missing"`
-	Conflicts            int `json:"archive_conflict"`
-	ConfirmedAfter       int `json:"confirmed_after_cutoff"`
-	Uncertain            int `json:"uncertain_requests"`
-	Rejected             int `json:"rejected_requests"`
-	NotAttempted         int `json:"not_attempted_requests"`
+	ClientReceiptsMatched int `json:"client_receipts_matched,omitempty"`
+	ConfirmedBefore       int `json:"confirmed_by_cutoff"`
+	ArchivedBefore        int `json:"archived_by_cutoff"`
+	APIStandbyBefore      int `json:"api_standby_receipts_by_cutoff,omitempty"`
+	APIStandbyUnverified  int `json:"api_standby_receipts_unverified,omitempty"`
+	ArchivedLate          int `json:"archived_after_cutoff"`
+	Unconfirmed           int `json:"archive_unconfirmed"`
+	Missing               int `json:"archive_missing"`
+	Conflicts             int `json:"archive_conflict"`
+	ConfirmedAfter        int `json:"confirmed_after_cutoff"`
+	Uncertain             int `json:"uncertain_requests"`
+	Rejected              int `json:"rejected_requests"`
+	NotAttempted          int `json:"not_attempted_requests"`
 }
 
 type admissionAuditEntry struct {
@@ -65,9 +67,10 @@ type admissionAuditEntry struct {
 }
 
 type observedAdmission struct {
-	index    int
-	position int
-	id       string
+	index        int
+	position     int
+	id           string
+	clientDigest string
 }
 
 func RunAdmissionArchiveAudit(ctx context.Context, archive delivery.AdmissionArchive, source string, cutoff time.Time, in io.Reader, out io.Writer) error {
@@ -91,7 +94,7 @@ func RunAdmissionArchiveAudit(ctx context.Context, archive delivery.AdmissionArc
 	for _, receipt := range saved {
 		byID[receipt.OperationID] = receipt
 	}
-	result.evaluate(expected, byID)
+	result.evaluate(expected, byID, true)
 	if err := json.NewEncoder(out).Encode(result); err != nil {
 		return err
 	}
@@ -107,10 +110,10 @@ func newAdmissionArchiveAudit(report operationAdmissionReport, source, digest st
 		ClientStopped: report.Interrupted, Findings: []admissionAuditEntry{}}
 }
 
-func (r *admissionArchiveAudit) evaluate(expected []observedAdmission, byID map[string]delivery.ArchivedAdmission) {
+func (r *admissionArchiveAudit) evaluate(expected []observedAdmission, byID map[string]delivery.ArchivedAdmission, compareClientReceipts bool) {
 	for _, item := range expected {
 		receipt, found := byID[item.id]
-		r.compare(item, receipt, found)
+		r.compare(item, receipt, found, compareClientReceipts)
 	}
 	r.Passed = !r.ClientStopped && r.Counts.ConfirmedBefore > 0 &&
 		r.Counts.ConfirmedBefore == r.Counts.ArchivedBefore && r.Counts.Uncertain == 0 && r.Counts.APIStandbyUnverified == 0
@@ -157,7 +160,11 @@ func (r *admissionArchiveAudit) collect(report operationAdmissionReport) ([]obse
 				}
 				r.Counts.ConfirmedBefore++
 				r.recordAPIStandbyReceipt(sample, id)
-				expected = append(expected, observedAdmission{index: sample.Index, position: position, id: id})
+				item := observedAdmission{index: sample.Index, position: position, id: id}
+				if len(sample.ReceiptSHA256) != 0 {
+					item.clientDigest = sample.ReceiptSHA256[position]
+				}
+				expected = append(expected, item)
 				ids = append(ids, id)
 			}
 		case "unknown", "invalid_receipt", "duplicate_receipt":
@@ -236,7 +243,7 @@ func observedAdmissionResponse(report operationAdmissionReport, i int, sample op
 	return time.Time{}, false
 }
 
-func (r *admissionArchiveAudit) compare(item observedAdmission, receipt delivery.ArchivedAdmission, found bool) {
+func (r *admissionArchiveAudit) compare(item observedAdmission, receipt delivery.ArchivedAdmission, found, compareClientReceipts bool) {
 	finding := admissionAuditEntry{Index: item.index, OperationID: item.id}
 	switch {
 	case !found:
@@ -260,8 +267,22 @@ func (r *admissionArchiveAudit) compare(item observedAdmission, receipt delivery
 		finding.State, finding.ReceivedAt, finding.ConfirmedAt = "archive_standby_after_cutoff", &receipt.ReceivedAt, receipt.ConfirmedAt
 		finding.StandbyVerifiedAt = receipt.StandbyVerifiedAt
 	default:
+		if compareClientReceipts && item.clientDigest != "" && receipt.AssetID != nil {
+			if archivedOperationReceipt(receipt.AdmissionEvent).digest() != item.clientDigest {
+				r.Counts.Conflicts++
+				finding.State = "archive_client_receipt_mismatch"
+				break
+			}
+			r.Counts.ClientReceiptsMatched++
+		}
 		r.Counts.ArchivedBefore++
 		return
 	}
 	r.Findings = append(r.Findings, finding)
+}
+
+func archivedOperationReceipt(event delivery.AdmissionEvent) operationAdmissionReceipt {
+	return operationAdmissionReceipt{ID: event.OperationID, CreatedAt: event.AcceptedAt,
+		operationAdmissionScope: operationAdmissionScope{Account: event.Account, Region: event.Region, Action: event.Action,
+			ResourceKind: provider.Kind(event.ResourceKind), AssetID: *event.AssetID, VolumeID: *event.VolumeID}}
 }

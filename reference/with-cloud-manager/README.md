@@ -3176,6 +3176,8 @@ cloud-manager admission-archive audit production-region-a 2026-11-29T01:00:00Z \
 
 报告将截止时点前客户端确认受理的操作按 ID 核对，分别统计按时确认、迟到、缺少持久化确认、缺失，以及作用域或受理时间冲突。批量提交按操作计数。截止时点后才收到的 202 单独统计。截止前已发出但结果不明、回执无效或重复的请求单独列为不确定。报告附客户端文件及原负载清单的 SHA-256。
 
+客户端报告含 `receipt_sha256` 且对应版本 2 归档按时确认时，命令重算摘要。匹配计入 `client_receipts_matched`。实例、云盘、受理时间或作用域有差异时，报告 `archive_client_receipt_mismatch`，并以非零退出。旧报告或版本 1 归档仍可核对覆盖时间。若创建操作归档时尚无资产 ID，而客户端在重放时已读到新 ID，独立审计会报告摘要差异。恢复发布门禁可结合恢复终态核对该 ID。
+
 至少确认一笔操作、截止时点前确认的每笔受理均有同时点或更早的 `confirmed_at`、没有不确定请求且客户端采集未中断时，命令返回成功。覆盖不足时仍输出报告并返回非零。迟到重投或补齐确认后，原事故时点的覆盖结果继续失败。该报告对应独立客户端实际观测的请求范围。归档库自身的跨节点接管和故障域隔离仍按部署环境验证。解冻继续使用签名清单、恢复库和云端只读证据核验。
 
 发布策略可启用 `admission_coverage`。`operations verify-release` 从签名证据的负载清单、客户端报告和归档导出重新计算覆盖，并与已批准的终态集合和恢复账本比对。`admission_coverage.require_api_standby_receipt=true` 要求故障前的受理响应有操作库备库核验标记，并带有批准的 API 构建版本。`admission_coverage.require_standby_verification=true` 要求每笔计入覆盖的归档回执有不晚于故障截止点的 `standby_verified_at`。两个选项可以同时启用。[发布验收流程](acceptance.md#高可用与恢复证据随操作发布核验)

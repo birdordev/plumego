@@ -12,6 +12,7 @@ import (
 
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/delivery"
+	"with-cloud-manager/internal/provider"
 )
 
 func TestAcceptanceAdmissionArchiveAudit(t *testing.T) {
@@ -23,7 +24,7 @@ func TestAcceptanceAdmissionArchiveAudit(t *testing.T) {
 	from := time.Date(2026, 11, 29, 4, 10, 0, 0, time.UTC)
 	cutoff, until := from.Add(5*time.Second), from.Add(10*time.Second)
 	binding := delivery.ArchiveBinding{Source: "source", Sink: "sink", Tenant: "tenant", Project: "project", Secret: strings.Repeat("x", 32)}
-	save := func(id, project string, n int, confirmed time.Time) {
+	save := func(t *testing.T, id, project string, n int, confirmed time.Time, operation ...operationAdmissionScope) {
 		t.Helper()
 		scope := binding
 		scope.Project = project
@@ -31,6 +32,11 @@ func TestAcceptanceAdmissionArchiveAudit(t *testing.T) {
 			Type: delivery.AdmissionTopic, SchemaVersion: 1, OccurredAt: from, AcceptedAt: from,
 			Tenant: scope.Tenant, Project: scope.Project, OperationID: id, AdmissionID: "cmp-op-admission-v1:" + id,
 			Account: "sample", Region: "region", ResourceKind: "instance", Action: "start", Status: "queued"}
+		if len(operation) != 0 {
+			target := operation[0]
+			event.SchemaVersion, event.Action = 2, target.Action
+			event.AssetID, event.VolumeID = &target.AssetID, &target.VolumeID
+		}
 		raw, err := json.Marshal(event)
 		if err != nil {
 			t.Fatal(err)
@@ -45,10 +51,10 @@ func TestAcceptanceAdmissionArchiveAudit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	save("ontime", binding.Project, 1, cutoff)
-	save("late", binding.Project, 2, cutoff.Add(time.Microsecond))
-	save("other-scope", "foreign-private-project", 3, cutoff.Add(-time.Second))
-	save("unconfirmed", binding.Project, 5, cutoff)
+	save(t, "ontime", binding.Project, 1, cutoff)
+	save(t, "late", binding.Project, 2, cutoff.Add(time.Microsecond))
+	save(t, "other-scope", "foreign-private-project", 3, cutoff.Add(-time.Second))
+	save(t, "unconfirmed", binding.Project, 5, cutoff)
 	if _, err := db.ExecContext(ctx, "UPDATE cmp_archived_admission_confirmations SET confirmed_at=NULL WHERE operation_id='unconfirmed'"); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +71,7 @@ func TestAcceptanceAdmissionArchiveAudit(t *testing.T) {
 			{Index: 6, Case: "power", State: "rejected", SentAt: &early, RTTMS: 2, HTTPStatus: http.StatusTooManyRequests},
 			{Index: 7, Case: "power", State: "dropped"},
 		}}
-	run := func(r operationAdmissionReport) (admissionArchiveAudit, string, error) {
+	run := func(t *testing.T, r operationAdmissionReport) (admissionArchiveAudit, string, error) {
 		t.Helper()
 		raw, err := json.Marshal(r)
 		if err != nil {
@@ -84,7 +90,7 @@ func TestAcceptanceAdmissionArchiveAudit(t *testing.T) {
 		}
 		return result, out.String(), err
 	}
-	result, raw, err := run(report)
+	result, raw, err := run(t, report)
 	want := admissionAuditCounts{ConfirmedBefore: 5, ArchivedBefore: 1, ArchivedLate: 1, Missing: 1, Conflicts: 1, Unconfirmed: 1,
 		ConfirmedAfter: 1, Uncertain: 3, Rejected: 1, NotAttempted: 1}
 	if !errors.Is(err, ErrAdmissionAuditIncomplete) || result.Passed || result.Counts != want || len(result.Findings) != 7 ||
@@ -98,25 +104,64 @@ func TestAcceptanceAdmissionArchiveAudit(t *testing.T) {
 		result.Findings[6].State != "archive_unconfirmed" || result.Findings[6].ConfirmedAt != nil {
 		t.Fatalf("unexpected finding evidence: %+v", result.Findings)
 	}
-	save("missing", binding.Project, 4, cutoff.Add(time.Second))
-	result, _, err = run(report)
+	save(t, "missing", binding.Project, 4, cutoff.Add(time.Second))
+	result, _, err = run(t, report)
 	if !errors.Is(err, ErrAdmissionAuditIncomplete) || result.Counts.Missing != 0 || result.Counts.ArchivedLate != 2 {
 		t.Fatalf("a replay erased the historical coverage gap: %+v %v", result, err)
 	}
 
 	report.Samples = []operationAdmissionSample{report.Samples[0]}
 	report.Samples[0].OperationIDs = []string{"ontime"}
-	result, _, err = run(report)
+	result, _, err = run(t, report)
 	if err != nil || !result.Passed || result.Counts.ArchivedBefore != 1 {
 		t.Fatalf("fully covered client receipt did not pass: %+v %v", result, err)
 	}
+	t.Run("client receipt must agree with version two archive", func(t *testing.T) {
+		target := operationAdmissionScope{Account: "sample", Region: "region", Action: "attach-volume",
+			ResourceKind: provider.Instance, AssetID: "instance-private", VolumeID: "disk-private"}
+		save(t, "typed", binding.Project, 6, cutoff, target)
+		typedReport := report
+		typedReport.Samples = []operationAdmissionSample{report.Samples[0]}
+		typedReport.Samples[0].OperationIDs = []string{"typed"}
+		receipt := operationAdmissionReceipt{ID: "typed", CreatedAt: from, operationAdmissionScope: target}
+		for _, change := range []struct {
+			name string
+			edit func(*operationAdmissionReceipt)
+		}{
+			{name: "match"},
+			{name: "different instance", edit: func(r *operationAdmissionReceipt) { r.AssetID = "other-instance" }},
+			{name: "different disk", edit: func(r *operationAdmissionReceipt) { r.VolumeID = "other-disk" }},
+			{name: "different time", edit: func(r *operationAdmissionReceipt) { r.CreatedAt = r.CreatedAt.Add(time.Microsecond) }},
+		} {
+			t.Run(change.name, func(t *testing.T) {
+				observed := receipt
+				if change.edit != nil {
+					change.edit(&observed)
+				}
+				typedReport.Samples[0].ReceiptSHA256 = []string{observed.digest()}
+				result, raw, err := run(t, typedReport)
+				if change.edit == nil {
+					if err != nil || !result.Passed || result.Counts.ArchivedBefore != 1 || result.Counts.ClientReceiptsMatched != 1 {
+						t.Fatalf("matching client receipt did not pass: %s %v", raw, err)
+					}
+					return
+				}
+				if !errors.Is(err, ErrAdmissionAuditIncomplete) || result.Passed || result.Counts.ArchivedBefore != 0 ||
+					result.Counts.Conflicts != 1 || len(result.Findings) != 1 || result.Findings[0].Index != 1 ||
+					result.Findings[0].OperationID != "typed" || result.Findings[0].State != "archive_client_receipt_mismatch" ||
+					strings.Contains(raw, target.AssetID) || strings.Contains(raw, target.VolumeID) {
+					t.Fatalf("conflicting client receipt passed or exposed targets: %s %v", raw, err)
+				}
+			})
+		}
+	})
 	report.Interrupted = true
-	result, _, err = run(report)
+	result, _, err = run(t, report)
 	if !errors.Is(err, ErrAdmissionAuditIncomplete) || result.Passed {
 		t.Fatalf("interrupted evidence passed: %+v %v", result, err)
 	}
 	report.Samples[0].SentAt = nil
-	if _, raw, err := run(report); !errors.Is(err, errInvalidAdmissionAudit) || raw != "" {
+	if _, raw, err := run(t, report); !errors.Is(err, errInvalidAdmissionAudit) || raw != "" {
 		t.Fatalf("invalid evidence produced a report: %s %v", raw, err)
 	}
 }

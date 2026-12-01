@@ -354,6 +354,8 @@ CLOUD_MANAGER_TEST_PITR=1 go test -race -count=1 -timeout=180s -parallel=3 \
 
 `admission-archive audit` 以独立客户端的 202 和归档持久化确认核对故障时点覆盖。在三云物理演练中，针对同一笔已返回 202 的操作，发布器启动前报告缺失。回执到达后重新使用相同截止点，报告改为迟到并继续失败。验收还覆盖写入早于截止点而确认迟到、旧记录缺少确认、批量计数、截止时点相等、响应跨过截止点、结果不确定和跨项目字段隐藏。
 
+`TestAcceptanceAdmissionArchiveAudit` 使用真实 PostgreSQL 核对版本 2 归档与客户端摘要。正确匹配计入 `client_receipts_matched`。分别替换客户端实例、云盘或受理时间时，审计失败并返回请求序号、操作 ID 和 `archive_client_receipt_mismatch`。
+
 `TestAcceptanceOperationAdmissionArchive` 覆盖登记前的迁移检查、跨租户和项目隔离、审批转队、同键重试、入队失败回滚和关闭订阅。工单补发验收检查同一首次事件同时产生工单和受理回执。三云物理恢复使用可部署的归档接收处理器和导出仓储。接收端验收另外覆盖过期签名、正文身份冲突、重复 JSON 字段、不同来源的相同操作 ID、导出时间端点、存储损坏和数据库故障。
 
 独立进程验收在空库上重复迁移，接收角色只具有归档和确认所需的权限，并发重投同一回执只保存一行。进程收到 SIGTERM 后完成排空，随后用只读角色执行 CLI 导出。归档库未创建云管操作账本。

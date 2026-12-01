@@ -76,7 +76,8 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 	if !valid {
 		return nil, invalid
 	}
-	result.evaluate(expected, receipts)
+	// 发布门禁需要同时核对恢复终态，以便验证创建操作后续分配的目标。
+	result.evaluate(expected, receipts, false)
 	if !result.Passed {
 		return &result, "recovery_admission_coverage_failed"
 	}
@@ -91,7 +92,6 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 			return &result, "recovery_admission_operation_set_mismatch"
 		}
 		receipt := receipts[item.id]
-		clientDigests := report.Samples[item.index-1].ReceiptSHA256
 		scope := manifest.Requests[item.index-1].Expected[item.position]
 		terminalScope := operationAdmissionScope{Account: effect.account, Region: effect.region, Action: effect.action,
 			AssetID: effect.assetID, ResourceKind: provider.Kind(effect.resourceKind), VolumeID: effect.volumeID}
@@ -109,10 +109,14 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 		case receipt.AssetID != nil && (*receipt.VolumeID != effect.volumeID ||
 			((*receipt.AssetID != "" || scope.AssetID != "") && *receipt.AssetID != effect.assetID)):
 			issue = "recovery_admission_archive_target_mismatch"
-		case approved.RequireClientReceiptBinding && (len(clientDigests) == 0 || receipt.AssetID == nil):
+		case approved.RequireClientReceiptBinding && (item.clientDigest == "" || receipt.AssetID == nil):
 			issue = "recovery_admission_client_receipt_unverified"
-		case len(clientDigests) > 0 && receipt.AssetID != nil && !matchesRecoveryClientReceipt(clientDigests[item.position], receipt, terminalScope):
-			issue = "recovery_admission_client_receipt_mismatch"
+		case item.clientDigest != "" && receipt.AssetID != nil:
+			if matchesRecoveryClientReceipt(item.clientDigest, receipt, effect.assetID) {
+				result.Counts.ClientReceiptsMatched++
+			} else {
+				issue = "recovery_admission_client_receipt_mismatch"
+			}
 		}
 		if issue != "" {
 			result.Passed = false
@@ -123,14 +127,14 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 	return &result, ""
 }
 
-func matchesRecoveryClientReceipt(digest string, archive delivery.ArchivedAdmission, terminal operationAdmissionScope) bool {
-	receipt := operationAdmissionReceipt{ID: archive.OperationID, CreatedAt: archive.AcceptedAt, operationAdmissionScope: terminal}
+func matchesRecoveryClientReceipt(digest string, archive delivery.ArchivedAdmission, terminalAssetID string) bool {
+	receipt := archivedOperationReceipt(archive.AdmissionEvent)
 	if receipt.digest() == digest {
 		return true
 	}
-	// 创建的原始回执可能尚无资产 ID。非空归档目标已与终态核对。
-	if *archive.AssetID == "" && receipt.AssetID != "" {
-		receipt.AssetID = ""
+	// 归档早于创建分配资产 ID 时，也允许使用经恢复终态核验的实际 ID。
+	if receipt.AssetID == "" && terminalAssetID != "" {
+		receipt.AssetID = terminalAssetID
 		return receipt.digest() == digest
 	}
 	return false
