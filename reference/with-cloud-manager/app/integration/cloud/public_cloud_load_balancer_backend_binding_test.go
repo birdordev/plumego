@@ -11,6 +11,7 @@ import (
 func backendMemberRead(r *http.Request) bool {
 	return r.Header.Get("X-TC-Action") == "DescribeTargetGroupInstances" ||
 		r.Header.Get("X-ACS-Action") == "ListServerGroupServers" ||
+		r.Header.Get("X-ACS-Action") == "DescribeVServerGroupAttribute" ||
 		r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/members")
 }
 

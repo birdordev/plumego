@@ -80,12 +80,17 @@ func testLoadBalancerBackendWeight(t *testing.T, f *backendWeightFixture) {
 	f.name.Store("group")
 	f.settled.Store(true)
 	f.weight.Store(20)
+	classic := f.product == "alibaba-clb"
 	localInventory := inventory.NewStore(db)
 	k := inventory.Key{Tenant: "tenant", Account: f.vendor, Region: f.region, Kind: provider.LoadBalancer}
 	q := inventory.LoadBalancerConfigurationQuery{Tenant: "tenant", Project: "project", Account: f.vendor, Region: f.region, ID: f.id}
 	read := func(_ context.Context, _ provider.Scope, r provider.LoadBalancerConfigurationRequest) (provider.LoadBalancerConfiguration, error) {
+		group := provider.LoadBalancerTargetGroup{ID: f.group, Name: "group", Exclusive: true}
+		if classic {
+			group.Kind, group.Exclusive = provider.LoadBalancerVirtualGroup, false
+		}
 		return provider.LoadBalancerConfiguration{
-			TargetGroups: []provider.LoadBalancerTargetGroup{{ID: f.group, Name: "group", Exclusive: true}},
+			TargetGroups: []provider.LoadBalancerTargetGroup{group},
 			Backends: &provider.LoadBalancerBackendSnapshot{Members: []provider.LoadBalancerBackendMember{
 				{Key: f.memberKey(r.BackendSecret, f.member, weightEndpointMember), GroupID: f.group, Port: weightEndpointPort, Weight: new(20), WeightEditable: true},
 				{Key: f.memberKey(r.BackendSecret, f.other, weightEndpointSibling), GroupID: f.group, Port: weightEndpointPort, Weight: new(100), WeightEditable: true},
@@ -237,6 +242,13 @@ func testLoadBalancerBackendWeight(t *testing.T, f *backendWeightFixture) {
 		if _, err := store.Approve(ctx, lbConfigurationReviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
+		if classic {
+			var topic string
+			if err := db.QueryRowContext(ctx, `SELECT topic FROM cmp_operation_tasks WHERE id=$1`, op.ID).Scan(&topic); err != nil ||
+				topic != "cmp.load-balancer.alibaba-classic-backend-weight.v1" {
+				t.Fatalf("classic weight operation entered the wrong queue: %s %v", topic, err)
+			}
+		}
 	}
 	wait := func(op operations.Operation, status string) operations.Operation {
 		t.Helper()
@@ -268,6 +280,13 @@ func testLoadBalancerBackendWeight(t *testing.T, f *backendWeightFixture) {
 	approve(shared)
 	wait(shared, "failed")
 	f.wrongTarget.Store(false)
+	if classic {
+		ambiguous := submit("project", "ambiguous-selector", body, http.StatusAccepted)
+		f.changedMemberAttributes.Store(true)
+		approve(ambiguous)
+		wait(ambiguous, "failed")
+		f.changedMemberAttributes.Store(false)
+	}
 	if f.writes.Load() != 0 {
 		t.Fatalf("precondition leaked %d cloud writes", f.writes.Load())
 	}
@@ -309,6 +328,15 @@ func testLoadBalancerBackendWeight(t *testing.T, f *backendWeightFixture) {
 	approve(first)
 	wait(first, "observing")
 	waitPendingCloudObservation(t, db, first.ID)
+	if classic {
+		var firstLease bool
+		var state string
+		if err := db.QueryRowContext(ctx, `SELECT t.first_lease_at IS NOT NULL,q.state
+			FROM cmp_operation_tasks AS t JOIN cmp_operation_queue_snapshot AS q ON q.operation_id=t.id
+			WHERE t.id=$1`, first.ID).Scan(&firstLease, &state); err != nil || !firstLease || state == "anomaly" {
+			t.Fatalf("classic backend weight queue evidence: first_lease=%t state=%s err=%v", firstLease, state, err)
+		}
+	}
 	confirmationReady.Store(true)
 	f.settled.Store(true)
 	op := wait(first, "succeeded")
@@ -327,7 +355,7 @@ func testLoadBalancerBackendWeight(t *testing.T, f *backendWeightFixture) {
 	if got, err := readWeight(otherKey); err != nil || got != 100 {
 		t.Fatalf("unrelated member weight %d: %v", got, err)
 	}
-	if f.vendor != provider.HuaweiECS && f.jobReads.Load() < 2 {
+	if f.vendor != provider.HuaweiECS && !classic && f.jobReads.Load() < 2 {
 		t.Fatal("async receipt bypassed job observation")
 	}
 
@@ -427,6 +455,10 @@ func (f *backendWeightFixture) serveWeight(t *testing.T, w http.ResponseWriter, 
 		return
 	}
 	switch {
+	case f.product == "alibaba-clb" && (aliAction == "DescribeVServerGroupAttribute" || aliAction == "SetVServerGroupAttribute"):
+		if f.alibabaClassicWeight(t, w, r, aliAction) {
+			return
+		}
 	case action == "DescribeTargetGroupInstances" || action == "ModifyTargetGroupInstancesWeight" || action == "DeregisterTargetGroupInstances":
 		if f.tencentWeight(t, w, r, action) {
 			return

@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	fixtureAlibabaClassicBackend  = "i-classic-backend"
 	fixtureBackendIP              = "10.0.91.27"
 	fixtureBackendServer          = "ins-secret-backend"
 	fixtureUnmonitoredServer      = "ins-unmonitored-backend"
@@ -191,8 +192,12 @@ func (f *loadBalancerConfigurationFixture) alibabaClassicBackends(t *testing.T, 
 		if q.Get("VServerGroupId") != f.group || q.Has("LoadBalancerId") {
 			return false
 		}
-		return sendNetworkFixture(t, w, map[string]any{"VServerGroupId": f.group, "BackendServers": map[string]any{
-			"BackendServer": []map[string]any{{"ServerId": fixtureBackendServer, "ServerIp": fixtureBackendIP, "Port": 8080, "Weight": 0}},
+		parent := f.id
+		if f.backendFailure.Load() == 5 {
+			parent = "lb-unrelated"
+		}
+		return sendNetworkFixture(t, w, map[string]any{"VServerGroupId": f.group, "LoadBalancerId": parent, "BackendServers": map[string]any{
+			"BackendServer": []map[string]any{{"ServerId": fixtureAlibabaClassicBackend, "Type": "ecs", "ServerIp": fixtureBackendIP, "Port": 8080, "Weight": 0}},
 		}})
 	case "DescribeHealthStatus":
 		if q.Get("LoadBalancerId") != f.id || q.Get("ListenerProtocol") != "tcp" {
@@ -212,7 +217,7 @@ func (f *loadBalancerConfigurationFixture) alibabaClassicBackends(t *testing.T, 
 			port = 80
 		}
 		return sendNetworkFixture(t, w, map[string]any{"BackendServers": map[string]any{
-			"BackendServer": []map[string]any{{"ServerId": fixtureBackendServer, "ServerIp": fixtureBackendIP, "Port": 8080,
+			"BackendServer": []map[string]any{{"ServerId": fixtureAlibabaClassicBackend, "ServerIp": fixtureBackendIP, "Port": 8080,
 				"ListenerPort": port, "ServerHealthStatus": "abnormal"}},
 		}})
 	case "DescribeMasterSlaveServerGroups":
@@ -267,13 +272,18 @@ func validateAlibabaClassicGroups(t *testing.T, configuration *inventory.LoadBal
 		t.Fatalf("missing explicit primary group binding: %+v", configuration.Listeners)
 	}
 	if !slices.ContainsFunc(configuration.Backends.Members, func(member provider.LoadBalancerBackendMember) bool {
-		return member.GroupID == defaultID && member.Port == 0 && member.Weight != nil && *member.Weight == 37
+		return member.GroupID == defaultID && member.Port == 0 && member.Weight != nil && *member.Weight == 37 && !member.WeightEditable
 	}) {
 		t.Fatalf("missing unmonitored default member: %+v", configuration.Backends.Members)
 	}
+	if !slices.ContainsFunc(configuration.Backends.Members, func(member provider.LoadBalancerBackendMember) bool {
+		return member.GroupID == "rsp-fixture" && member.WeightEditable
+	}) {
+		t.Fatalf("missing editable virtual group member: %+v", configuration.Backends.Members)
+	}
 	for _, role := range []string{"primary", "secondary"} {
 		if !slices.ContainsFunc(configuration.Backends.Members, func(member provider.LoadBalancerBackendMember) bool {
-			return member.GroupID == fixtureAlibabaPrimaryGroup && member.Role == role && member.Port > 0
+			return member.GroupID == fixtureAlibabaPrimaryGroup && member.Role == role && member.Port > 0 && !member.WeightEditable
 		}) {
 			t.Fatalf("missing member role %s: %+v", role, configuration.Backends.Members)
 		}

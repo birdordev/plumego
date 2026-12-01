@@ -265,7 +265,7 @@ Worker 在发送前复核审批、归属版本及云端关联。只发送名称�
 
 ## 调整后端成员权重
 
-执行迁移 `0063_load_balancer_backend_keys` 和 `0064_load_balancer_backend_weight` 后，使用 `--include-backends` 刷新父负载均衡。独占后端组内具有固定端口、已知权重及可唯一定位的成员可提交申请。控制台显示“申请修改权重”，CLI 和 REST API 使用相同审批流程。云端写入默认关闭，启用需要账号处于写入模式，且 Worker 私有凭据配置为 `"allow_load_balancer_backend_weight": true`。
+执行迁移 `0063_load_balancer_backend_keys` 和 `0064_load_balancer_backend_weight` 后，使用 `--include-backends` 刷新父负载均衡。通用产品的独占后端组和阿里云传统 CLB 的虚拟组中，具有固定端口、已知权重及可唯一定位的成员可提交申请。控制台显示“申请修改权重”，CLI 和 REST API 使用相同审批流程。云端写入默认关闭，启用需要账号处于写入模式，且 Worker 私有凭据配置为 `"allow_load_balancer_backend_weight": true`。
 
 ```sh
 cloud-manager operations set-load-balancer-backend-weight TENANT PROJECT --idempotency-key REQUEST_KEY --if-match 7 < backend-weight.json
@@ -281,9 +281,12 @@ API 为 `POST /v1/tenants/{tenant}/projects/{project}/load-balancers/backend-wei
 | --- | --- |
 | 腾讯云通用 CLB | `DescribeTargetGroupInstances`、`ModifyTargetGroupInstancesWeight`、`DescribeTaskStatus`。在组内用地址和端口核对唯一目标。 [更新权重](https://cloud.tencent.com/document/api/214/40550) |
 | 阿里云 ALB 与 NLB | `ListServerGroupServers`、`UpdateServerGroupServersAttribute`，ALB 使用 `ListAsynJobs`，NLB 使用 `GetJobStatus`。支持固定端口的 ECS、ENI、ECI 或 IP 成员。 [ALB 更新](https://www.alibabacloud.com/help/en/slb/application-load-balancer/developer-reference/api-alb-2020-06-16-updateservergroupserversattribute) · [NLB 更新](https://www.alibabacloud.com/help/en/slb/network-load-balancer/developer-reference/api-nlb-2022-04-30-updateservergroupserversattribute) |
+| 阿里云传统 CLB | `DescribeVServerGroupAttribute` 核对父实例和组内成员，`SetVServerGroupAttribute` 提交单个成员的权重。ECS 以实例 ID 和端口寻址，ENI 与 ECI 还要核对明确的 IP。 [更新虚拟组成员权重](https://www.alibabacloud.com/help/en/slb/classic-load-balancer/developer-reference/api-slb-2014-05-15-setvservergroupattribute) |
 | 华为云 ELB V3 | `ListMembers`、`UpdateMember`。目前为轮询和最少连接算法的独占组开放。 [更新成员](https://support.huaweicloud.com/api-elb/UpdateMember.html) |
 
 Worker 根据组内点查结果用匿名标识确认成员，平台无需保存云端成员地址或原始 ID。发送前复核审批、归属代次、组的独占关联和当前权重。发送后用厂商状态和同一成员的实际权重确认结果。回执丢失后只读对账。确认成功与发件箱事件同事务保存，晚到的旧快照无法覆盖该权重。厂商的并发外部变更仍可能发生在预检与发送之间。真实厂商沙箱仍待验收。
+
+应用 `0256_alibaba_classic_backend_weight` 并升级 API、盘点控制器和长操作 Worker 后，重新采集传统 CLB 的后端成员快照。控制台仅为具备唯一云端定位证据的虚拟组成员显示权重入口。该动作使用独立队列主题，回退到旧 Worker 前先停止受理并排空这类操作。
 
 ## 添加实例到后端组
 

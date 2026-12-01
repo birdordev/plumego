@@ -1,0 +1,43 @@
+package operations
+
+import (
+	"context"
+	"database/sql"
+)
+
+const (
+	alibabaClassicListenerRenameTopic    = "cmp.load-balancer.alibaba-classic-listener-rename.v1"
+	alibabaClassicTargetGroupRenameTopic = "cmp.load-balancer.alibaba-classic-target-group-rename.v1"
+	alibabaClassicBackendWeightTopic     = "cmp.load-balancer.alibaba-classic-backend-weight.v1"
+)
+
+func loadBalancerTaskTopic(action, product string) string {
+	if product == "alibaba-clb" {
+		switch action {
+		case renameLoadBalancerListener:
+			return alibabaClassicListenerRenameTopic
+		case renameLoadBalancerTargetGroup:
+			return alibabaClassicTargetGroupRenameTopic
+		case setLoadBalancerBackendWeight:
+			return alibabaClassicBackendWeightTopic
+		}
+	}
+	return topic
+}
+
+func loadBalancerEnqueueTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
+	var query string
+	switch op.Action {
+	case renameLoadBalancerListener, renameLoadBalancerTargetGroup:
+		query = "SELECT product FROM cmp_load_balancer_rename_intents WHERE operation_id=$1"
+	case setLoadBalancerBackendWeight:
+		query = "SELECT product FROM cmp_load_balancer_backend_weight_intents WHERE operation_id=$1"
+	default:
+		return topic, nil
+	}
+	var product string
+	if err := tx.QueryRowContext(ctx, query, op.ID).Scan(&product); err != nil {
+		return "", err
+	}
+	return loadBalancerTaskTopic(op.Action, product), nil
+}

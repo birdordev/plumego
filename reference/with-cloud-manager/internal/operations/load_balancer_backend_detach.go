@@ -48,7 +48,7 @@ func (s Store) SubmitLoadBalancerBackendDetach(ctx context.Context, token string
 	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.LoadBalancer, input.Account, input.Region, input.AssetID, detachLoadBalancerBackend, input.TargetGroupID, digest,
 		func(ctx context.Context, tx *sql.Tx, _ identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
 			change := provider.LoadBalancerBackendTarget{ParentID: input.AssetID, GroupID: input.TargetGroupID, MemberKey: input.MemberKey}
-			if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, target, &change, 0, true); err != nil {
+			if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, target, &change, 0, true, false); err != nil {
 				return nil, err
 			}
 			if !change.ValidFor(target.Provider) {
@@ -79,7 +79,7 @@ func checkLoadBalancerBackendDetach(ctx context.Context, tx *sql.Tx, w *work) (i
 	if err != nil {
 		return 0, err
 	}
-	if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, resource, target, 0, beforeWrite); err != nil {
+	if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, resource, target, 0, beforeWrite, false); err != nil {
 		return 0, err
 	}
 	if target.Product != product || !target.ValidFor(resource.Provider) || (!beforeWrite && !provider.ValidLoadBalancerBackendKey(w.backendDetachBinding)) {

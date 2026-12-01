@@ -148,3 +148,27 @@ func (c *Client) alibabaClassicPrimarySecondaryMembers(ctx context.Context, regi
 	}
 	return nil
 }
+
+type alibabaClassicGroupDetails struct {
+	Code, LoadBalancerId, VServerGroupId string
+	VServerGroupName                     *string
+	BackendServers                       struct{ BackendServer []alibabaClassicBackend }
+}
+
+func (c *Client) describeAlibabaClassicTargetGroup(ctx context.Context, region, parentID, groupID string) (alibabaClassicGroupDetails, error) {
+	if !validLaunchID(parentID, "lb-") || !validLaunchID(groupID, "rsp-") {
+		return alibabaClassicGroupDetails{}, &provider.Failure{Kind: provider.Unsupported}
+	}
+	query := url.Values{"RegionId": {region}, "VServerGroupId": {groupID}}
+	var result alibabaClassicGroupDetails
+	if err := c.alibaba(ctx, alibabaClassicLBEndpoint(region), "DescribeVServerGroupAttribute", "2014-05-15", query, &result); err != nil {
+		return alibabaClassicGroupDetails{}, err
+	}
+	if result.Code != "" {
+		return alibabaClassicGroupDetails{}, c.codeFailure(result.Code)
+	}
+	if result.LoadBalancerId != parentID || result.VServerGroupId != groupID || len(result.BackendServers.BackendServer) > provider.MaxLoadBalancerBackendRecords {
+		return alibabaClassicGroupDetails{}, invalidLoadBalancerBackend()
+	}
+	return result, nil
+}

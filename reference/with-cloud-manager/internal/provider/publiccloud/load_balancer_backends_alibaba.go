@@ -201,30 +201,27 @@ func addAlibabaHealthGroups(listener, rule string, listenerPort int, allowed []s
 	return nil
 }
 
-func (c *Client) alibabaClassicLBMembers(ctx context.Context, region, group string, dst *loadBalancerBackendRead) error {
+func (c *Client) alibabaClassicLBMembers(ctx context.Context, region, parent, group string, dst *loadBalancerBackendRead) error {
 	if err := dst.request(); err != nil {
 		return err
 	}
-	var result struct {
-		Code, VServerGroupId string
-		BackendServers       struct{ BackendServer []alibabaLBServer }
-	}
-	if err := c.alibaba(ctx, alibabaClassicLBEndpoint(region), "DescribeVServerGroupAttribute", "2014-05-15",
-		url.Values{"RegionId": {region}, "VServerGroupId": {group}}, &result); err != nil {
+	result, err := c.describeAlibabaClassicTargetGroup(ctx, region, parent, group)
+	if err != nil {
 		return err
 	}
-	if result.Code != "" {
-		return c.codeFailure(result.Code)
-	}
-	if result.VServerGroupId != group || result.BackendServers.BackendServer == nil {
+	rows := result.BackendServers.BackendServer
+	if rows == nil {
 		return invalidLoadBalancerBackend()
 	}
-	for _, row := range result.BackendServers.BackendServer {
+	counts := alibabaClassicBackendSelectors(rows)
+	for _, row := range rows {
 		key, err := dst.endpointKey(row.ServerId, row.ServerIp, row.Port)
 		if err != nil {
 			return err
 		}
-		if err := dst.addMember(provider.LoadBalancerBackendMember{Key: key, GroupID: group, Port: row.Port, Weight: row.Weight}); err != nil {
+		selector, ok := row.weightSelector()
+		editable := dst.stable && ok && counts[selector] == 1 && row.Weight != nil
+		if err := dst.addMember(provider.LoadBalancerBackendMember{Key: key, GroupID: group, Port: row.Port, Weight: row.Weight, WeightEditable: editable}); err != nil {
 			return err
 		}
 	}

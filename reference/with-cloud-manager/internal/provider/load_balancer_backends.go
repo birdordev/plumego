@@ -53,7 +53,7 @@ func (snapshot *LoadBalancerBackendSnapshot) normalize(listeners []LoadBalancerL
 			member.Port < 0 || member.Port > 65535 || (member.Weight != nil && (*member.Weight < 0 || *member.Weight > 100)) {
 			return &Failure{Kind: InvalidResponse}
 		}
-		if member.WeightEditable && (kind != "" || member.Weight == nil || member.Port == 0) {
+		if member.WeightEditable && ((kind != "" && kind != LoadBalancerVirtualGroup) || member.Weight == nil || member.Port == 0) {
 			return &Failure{Kind: InvalidResponse}
 		}
 		if kind == LoadBalancerPrimarySecondaryGroup {

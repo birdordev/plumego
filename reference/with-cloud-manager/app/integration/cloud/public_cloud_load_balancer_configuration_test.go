@@ -168,7 +168,7 @@ func testLoadBalancerConfiguration(t *testing.T, f *loadBalancerConfigurationFix
 		t.Fatal(err)
 	}
 	response = get("project", "", lbConfigurationActor, http.StatusOK)
-	for _, value := range []string{fixtureBackendIP, fixtureBackendServer, "other-project", fixtureForeignBackendListener, fixtureUnmonitoredServer} {
+	for _, value := range []string{fixtureBackendIP, fixtureBackendServer, fixtureAlibabaClassicBackend, "other-project", fixtureForeignBackendListener, fixtureUnmonitoredServer} {
 		if strings.Contains(response.Body.String(), value) {
 			t.Fatalf("backend response leaked unprojected fields: %s", response.Body)
 		}
@@ -217,7 +217,7 @@ func testLoadBalancerConfiguration(t *testing.T, f *loadBalancerConfigurationFix
 		modes = append(modes, 3)
 	}
 	if f.product == "alibaba-clb" {
-		modes = append(modes, 3, 4)
+		modes = append(modes, 3, 4, 5)
 	}
 	if f.vendor == provider.TencentCVM && !f.classic {
 		modes = append(modes, 3)

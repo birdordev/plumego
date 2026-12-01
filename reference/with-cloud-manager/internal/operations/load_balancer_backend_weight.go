@@ -15,6 +15,7 @@ import (
 )
 
 const setLoadBalancerBackendWeight = "set-load-balancer-backend-weight"
+const AlibabaClassicBackendWeightMigration = "0256_alibaba_classic_backend_weight"
 
 func isLoadBalancerMutation(action string) bool {
 	return isLoadBalancerRename(action) || action == setLoadBalancerBackendWeight || action == detachLoadBalancerBackend || action == attachLoadBalancerBackend
@@ -56,7 +57,7 @@ func (s Store) SubmitLoadBalancerBackendWeight(ctx context.Context, token string
 	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.LoadBalancer, input.Account, input.Region, input.AssetID, setLoadBalancerBackendWeight, input.TargetGroupID, digest,
 		func(ctx context.Context, tx *sql.Tx, _ identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
 			change := provider.LoadBalancerBackendWeight{LoadBalancerBackendTarget: provider.LoadBalancerBackendTarget{ParentID: input.AssetID, GroupID: input.TargetGroupID, MemberKey: input.MemberKey}, Current: *input.CurrentWeight, Desired: *input.Weight}
-			if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, target, &change.LoadBalancerBackendTarget, change.Current, true); err != nil {
+			if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, target, &change.LoadBalancerBackendTarget, change.Current, true, true); err != nil {
 				return nil, err
 			}
 			if !change.ValidFor(target.Provider) {
@@ -87,10 +88,10 @@ func checkLoadBalancerBackendWeight(ctx context.Context, tx *sql.Tx, w *work) (i
 	if err != nil {
 		return 0, err
 	}
-	if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, target, &change.LoadBalancerBackendTarget, change.Current, beforeWrite); err != nil {
+	if err := inventory.LoadBalancerBackendMutationTarget(ctx, tx, target, &change.LoadBalancerBackendTarget, change.Current, beforeWrite, true); err != nil {
 		return 0, err
 	}
-	if change.Product != product || !change.ValidFor(target.Provider) {
+	if (w.queueTopic != "" && w.queueTopic != loadBalancerTaskTopic(w.Action, product)) || change.Product != product || !change.ValidFor(target.Provider) {
 		return 0, identity.ErrAccountStale
 	}
 	return target.CredentialRevision, nil

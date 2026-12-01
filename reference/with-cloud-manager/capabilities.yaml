@@ -340,6 +340,7 @@ providers:
     load-balancer-target-group-rename: independently-approved-with-exclusive-association
     load-balancer-classic-virtual-group-rename: name-only-with-parent-and-group-readback
     load-balancer-backend-weight: independently-approved-single-member-in-exclusive-group
+    load-balancer-classic-virtual-group-weight: fixed-port-ecs-eni-eci-with-exact-member-readback
     load-balancer-backend-detach: approved-drained-member-and-two-complete-absence-observations
     load-balancer-backend-attach: approved-owned-instance-in-same-vpc-with-zero-initial-weight
     instance-resize-config: instance_resize_sizes

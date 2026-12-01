@@ -331,7 +331,7 @@ func (c *Client) alibabaClassicLBConfiguration(ctx context.Context, region, id s
 			return provider.LoadBalancerConfiguration{}, err
 		}
 		for _, group := range cfg.TargetGroups[1:] {
-			if err := c.alibabaClassicLBMembers(ctx, region, group.ID, backends); err != nil {
+			if err := c.alibabaClassicLBMembers(ctx, region, id, group.ID, backends); err != nil {
 				return provider.LoadBalancerConfiguration{}, err
 			}
 		}

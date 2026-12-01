@@ -8,21 +8,11 @@ import (
 )
 
 func (c *Client) readAlibabaClassicTargetGroup(ctx context.Context, region, parentID, groupID string) (exclusiveLoadBalancerGroup, error) {
-	if !validLaunchID(parentID, "lb-") || !validLaunchID(groupID, "rsp-") {
-		return exclusiveLoadBalancerGroup{}, &provider.Failure{Kind: provider.Unsupported}
-	}
-	query := url.Values{"RegionId": {region}, "VServerGroupId": {groupID}}
-	var result struct {
-		Code, LoadBalancerId, VServerGroupId string
-		VServerGroupName                     *string
-	}
-	if err := c.alibaba(ctx, alibabaClassicLBEndpoint(region), "DescribeVServerGroupAttribute", "2014-05-15", query, &result); err != nil {
+	result, err := c.describeAlibabaClassicTargetGroup(ctx, region, parentID, groupID)
+	if err != nil {
 		return exclusiveLoadBalancerGroup{}, err
 	}
-	if result.Code != "" {
-		return exclusiveLoadBalancerGroup{}, c.codeFailure(result.Code)
-	}
-	if result.LoadBalancerId != parentID || result.VServerGroupId != groupID || result.VServerGroupName == nil {
+	if result.VServerGroupName == nil {
 		return exclusiveLoadBalancerGroup{}, invalidLoadBalancerBackend()
 	}
 	return exclusiveLoadBalancerGroup{name: *result.VServerGroupName, ready: true}, nil
