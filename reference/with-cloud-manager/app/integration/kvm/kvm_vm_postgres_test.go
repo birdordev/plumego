@@ -226,6 +226,7 @@ func TestKVMVMCLIPaths(t *testing.T) {
 		{[]string{"submit-vm", "lab", "compute", "site-a"}, "POST", fixtureVMSitePath, 202},
 		{[]string{"get-vm", "lab", "compute", "site-a", fixtureKVMUUID}, "GET", fixtureVMSitePath + "/" + fixtureKVMUUID, 200},
 		{[]string{"shutdown-vm", "lab", "compute", "site-a", fixtureKVMUUID, "3"}, "POST", fixtureVMSitePath + "/" + fixtureKVMUUID + "/shutdown", 202},
+		{[]string{"start-vm", "lab", "compute", "site-a", fixtureKVMUUID, "3"}, "POST", fixtureVMSitePath + "/" + fixtureKVMUUID + "/start", 202},
 		{[]string{"retire-vm", "lab", "compute", "site-a", fixtureKVMUUID, "3"}, "POST", fixtureVMSitePath + "/" + fixtureKVMUUID + "/retirement", 202},
 		{[]string{"review-vm", "lab", "compute", "site-a", fixtureKVMUUID, "3"}, "POST", fixtureVMSitePath + "/" + fixtureKVMUUID + "/review", 200},
 	} {

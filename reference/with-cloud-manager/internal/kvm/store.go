@@ -30,6 +30,7 @@ const LiveMigrationVersion = "0132_kvm_live_migrations"
 const VolumeCleanupMigration = "0133_kvm_volume_cleanups"
 const LiveMigrationSourceVerificationMigration = "0222_kvm_live_migration_source_verification"
 const HostMaintenanceMigration = "0252_kvm_host_maintenance"
+const VMStartMigration = "0262_kvm_vm_start"
 
 func RequiredMigrations() []string {
 	return []string{
@@ -52,6 +53,7 @@ func RequiredMigrations() []string {
 		VolumeCleanupMigration,
 		LiveMigrationSourceVerificationMigration,
 		HostMaintenanceMigration,
+		VMStartMigration,
 	}
 }
 

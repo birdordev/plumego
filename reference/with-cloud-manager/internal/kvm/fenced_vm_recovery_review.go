@@ -86,11 +86,11 @@ func fencedVMRecoveryResult(state, observed string) string {
 		}
 	case "defined":
 		switch state {
-		case "defining", "defined", "starting", "stopping", "undefining":
+		case "defining", "defined", "starting", "stopping", "powering_on", "undefining":
 			return "stopped"
 		}
 	case "running":
-		if state == "starting" || state == "stopping" {
+		if state == "starting" || state == "stopping" || state == "powering_on" {
 			return "running"
 		}
 	}
@@ -98,6 +98,9 @@ func fencedVMRecoveryResult(state, observed string) string {
 }
 
 func applyFencedVMRecovery(ctx context.Context, tx *sql.Tx, v vmRecord, r FencedVMRecovery, next, reviewer string, reviewerRevision int64) error {
+	if v.State == "powering_on" {
+		return settleVMStart(ctx, tx, v.ID, next, r.Observed)
+	}
 	if next == "rejected" || next == "retired" {
 		if err := retainReleasedBootVolume(ctx, tx, v.Placement); err != nil {
 			return err

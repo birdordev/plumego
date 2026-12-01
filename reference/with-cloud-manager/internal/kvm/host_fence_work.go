@@ -34,7 +34,7 @@ type HostFenceWorkPage struct {
 
 const fenceBlockingVMs = ` FROM cmp_kvm_vms AS v JOIN cmp_kvm_placements AS p USING (placement_id)
 	WHERE (p.tenant_id,p.project_id,p.site_id,p.host_id)=($1,$2,$3,$4)
-	  AND v.state IN ('awaiting_approval','queued','staging','staged','defining','defined','starting','stopping','undefining')`
+	  AND v.state IN ('awaiting_approval','queued','staging','staged','defining','defined','starting','stopping','powering_on','undefining')`
 
 // A single query reads the host, tasks, and pending-review records so that isolation state changes never mix generations.
 const hostFenceWorkQuery = `SELECT h.host_uuid::text,h.revision,h.generation,h.fence_state,

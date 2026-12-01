@@ -152,6 +152,8 @@ func RunKVMVMJob(ctx context.Context, api KVMVMAPI, hostID, generation string, i
 		return errors.Join(observeKVMJob(ctx, api, jobTarget, agent, job, output, runner.Read), writeErr)
 	case "defining", "starting":
 		return observeKVMJob(ctx, api, jobTarget, agent, job, output, runner.Read)
+	case "start_queued", "powering_on":
+		return runKVMStartJob(ctx, api, jobTarget, agent, job, output, runner)
 	case "shutdown_queued", "stopping":
 		return runKVMShutdownJob(ctx, api, jobTarget, agent, job, output, runner)
 	case "retire_queued", "undefining":
@@ -163,7 +165,7 @@ func RunKVMVMJob(ctx context.Context, api KVMVMAPI, hostID, generation string, i
 
 func validKVMJob(job kvm.VM, host kvm.Host) bool {
 	switch job.State {
-	case "shutdown_queued", "stopping", "retire_queued", "undefining":
+	case "shutdown_queued", "stopping", "retire_queued", "undefining", "start_queued", "powering_on":
 		return job.Generation > 0 && job.Generation <= host.Generation && validKVMVMSpec(job, host)
 	default:
 		return job.Generation == host.Generation && validKVMVMSpec(job, host)

@@ -168,7 +168,7 @@ func rebindHost(ctx context.Context, tx *sql.Tx, actor identity.Scope, host Host
 		  AND NOT EXISTS (SELECT 1 FROM cmp_kvm_hosts AS other WHERE (other.tenant_id,other.agent_id)=($1,$5))
 		  AND NOT EXISTS (SELECT 1 FROM cmp_kvm_vms AS v JOIN cmp_kvm_placements AS p USING (placement_id)
 			WHERE (p.tenant_id,p.project_id,p.site_id,p.host_id)=($1,$2,$3,$4)
-			  AND v.state IN ('staging','staged','defining','starting','stopping','undefining'))
+			  AND v.state IN ('staging','staged','defining','starting','stopping','powering_on','undefining'))
 		RETURNING `+hostColumns, actor.Tenant, actor.Project, host.Site, host.ID, agent))
 	if errors.Is(err, sql.ErrNoRows) || uniqueViolation(err) {
 		return Host{}, ErrConflict

@@ -20,6 +20,11 @@ func kvmVMHints(hints map[string]openapi.Op, operation func(string, string, stri
 	shutdown.Responses["412"] = review.Responses["412"]
 	shutdown.Responses["409"] = openapi.Response{Description: "The VM state does not allow submitting a shutdown"}
 	hints["POST "+kvmVMShutdownRoute] = shutdown
+	start := operation("requestKVMVMStart", "202", "A persistently accepted request to start a stopped VM pending independent review", true)
+	start.Params = review.Params
+	start.Responses["412"] = review.Responses["412"]
+	start.Responses["409"] = openapi.Response{Description: "The current VM or host state does not allow starting the existing domain"}
+	hints["POST "+kvmVMStartRoute] = start
 	retirement := operation("requestKVMVMRetirement", "202", "A persistently accepted retirement request pending review", true)
 	retirement.Params = review.Params
 	retirement.Responses["412"] = review.Responses["412"]

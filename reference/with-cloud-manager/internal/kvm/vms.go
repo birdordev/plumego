@@ -41,6 +41,8 @@ type vmRecord struct {
 	requesterRevision, reviewerRevision                 int64
 	shutdownRequester, shutdownReviewer                 string
 	shutdownRequesterRevision, shutdownReviewerRevision int64
+	startRequester, startReviewer                       string
+	startRequesterRevision, startReviewerRevision       int64
 	retireRequester, retireReviewer                     string
 	retireRequesterRevision, retireReviewerRevision     int64
 }
@@ -49,6 +51,7 @@ const vmColumns = `v.vm_id::text,p.placement_id,p.host_id,p.generation,p.network
 	p.vcpu,p.memory_mib,p.disk_mib,p.gpu,v.state,v.revision,v.observation,p.requester_id,v.reviewer_id,
 	v.requester_revision,v.reviewer_revision,v.shutdown_requester_id,v.shutdown_reviewer_id,
 	v.shutdown_requester_revision,v.shutdown_reviewer_revision,
+	v.start_requester_id,v.start_reviewer_id,v.start_requester_revision,v.start_reviewer_revision,
 	v.retire_requester_id,v.retire_reviewer_id,v.retire_requester_revision,v.retire_reviewer_revision,
 	COALESCE(host(p.ipv4),''),COALESCE(n.subnet::text,''),COALESCE(host(n.gateway),''),
 	COALESCE(i.image_id,''),COALESCE(i.sha256,''),COALESCE(i.size_bytes,0),COALESCE(p.shared_storage_pool_id,'')`
@@ -62,6 +65,7 @@ func scanVM(row interface{ Scan(...any) error }) (vmRecord, error) {
 		&v.Capacity.VCPU, &v.Capacity.MemoryMiB, &v.Capacity.DiskMiB, &v.Capacity.GPU,
 		&v.State, &v.Revision, &v.Observation, &v.requester, &v.reviewer, &v.requesterRevision, &v.reviewerRevision,
 		&v.shutdownRequester, &v.shutdownReviewer, &v.shutdownRequesterRevision, &v.shutdownReviewerRevision,
+		&v.startRequester, &v.startReviewer, &v.startRequesterRevision, &v.startReviewerRevision,
 		&v.retireRequester, &v.retireReviewer, &v.retireRequesterRevision, &v.retireReviewerRevision, &v.Address, &v.Subnet, &v.Gateway,
 		&v.ImageID, &v.ImageSHA256, &v.ImageSizeBytes, &v.SharedStoragePool)
 	v.MAC = IPv4MAC(v.Address)

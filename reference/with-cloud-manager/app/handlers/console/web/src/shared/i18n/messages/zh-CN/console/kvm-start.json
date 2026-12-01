@@ -1,0 +1,6 @@
+{
+  "kvm.start.description": "独立审批通过后，宿主机代理会核对现有虚拟机、启动卷和网络，然后提交开机命令。原分配资源和地址保留。",
+  "kvm.start.pending_review": "开机待审批",
+  "kvm.start.queued": "开机待执行",
+  "kvm.start.request": "申请开机"
+}

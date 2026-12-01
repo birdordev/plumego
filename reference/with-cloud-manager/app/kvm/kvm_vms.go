@@ -15,6 +15,7 @@ import (
 const kvmVMsRoute = kvmSiteRoute + "/vms"
 const kvmVMRoute = kvmVMsRoute + "/:vm"
 const kvmVMShutdownRoute = kvmVMRoute + "/shutdown"
+const kvmVMStartRoute = kvmVMRoute + "/start"
 const kvmVMRetirementRoute = kvmVMRoute + "/retirement"
 const kvmVMPollRoute = kvmHostRoute + "/vm-work"
 const kvmVMJobRoute = kvmVMPollRoute + "/:vm"
@@ -49,6 +50,20 @@ func (h kvmHTTP) requestVMShutdown(ctx context.Context, w http.ResponseWriter, r
 		return kvm.ErrStale
 	}
 	vm, err := h.store.RequestVMShutdown(ctx, token, scope, site, router.Param(r, "vm"), revision)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Location", kvmSitePath(scope, site)+"/vms/"+url.PathEscape(vm.ID))
+	h.writeVM(w, r, http.StatusAccepted, vm)
+	return nil
+}
+
+func (h kvmHTTP) requestVMStart(ctx context.Context, w http.ResponseWriter, r *http.Request, token string, scope identity.Scope, site string) error {
+	revision, ok := transport.AccountRevision(r)
+	if !ok {
+		return kvm.ErrStale
+	}
+	vm, err := h.store.RequestVMStart(ctx, token, scope, site, router.Param(r, "vm"), revision)
 	if err != nil {
 		return err
 	}

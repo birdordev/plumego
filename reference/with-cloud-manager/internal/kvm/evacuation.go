@@ -36,7 +36,8 @@ func checkFencedEvacuationSource(ctx context.Context, tx *sql.Tx, v vmRecord, ho
 	return checkEvacuationVM(ctx, tx, v, host.ID, generation)
 }
 
-const evacuationVMStates = `('running','shutdown_requested','shutdown_queued','stopping','stopped','retire_requested','retire_queued','undefining')`
+const evacuationVMStates = `('running','shutdown_requested','shutdown_queued','stopping','stopped',
+	'start_requested','start_queued','powering_on','retire_requested','retire_queued','undefining')`
 
 func checkEvacuationVM(ctx context.Context, tx *sql.Tx, v vmRecord, host string, generation int64) error {
 	if host != v.Host || v.Generation >= generation {

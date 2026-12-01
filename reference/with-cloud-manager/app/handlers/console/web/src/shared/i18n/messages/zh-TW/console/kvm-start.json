@@ -1,0 +1,6 @@
+{
+  "kvm.start.description": "獨立審核通過後，主機代理會核對現有虛擬機器、開機磁碟和網路，再送出開機指令。原有資源配置與位址會保留。",
+  "kvm.start.pending_review": "開機待審核",
+  "kvm.start.queued": "開機待執行",
+  "kvm.start.request": "申請開機"
+}

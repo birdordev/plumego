@@ -65,6 +65,7 @@ const kvmUsage = `usage: cloud-manager kvm COMMAND TENANT PROJECT SITE
   resolve-volume-cleanup PLACEMENT CLEANUP REVISION < evidence.json
   run-volume-cleanup HOST GENERATION PLACEMENT CLEANUP < agent.json
   shutdown-vm VM REVISION
+  start-vm VM REVISION
   retire-vm VM REVISION
   review-vm VM REVISION < review.json
   run-vm HOST GENERATION < agent.json`
@@ -290,6 +291,9 @@ func PlanKVMRequest(base *url.URL, args []string) (projecthttp.Request, error) {
 				InputLimit: kvmEvacuationBatchBodyLimit, Match: strconv.Quote(strconv.FormatInt(revision, 10))}, nil
 		case "shutdown-vm":
 			return projecthttp.Request{Target: site.JoinPath("vms", id, "shutdown"), Method: http.MethodPost,
+				Status: http.StatusAccepted, Match: strconv.Quote(strconv.FormatInt(revision, 10))}, nil
+		case "start-vm":
+			return projecthttp.Request{Target: site.JoinPath("vms", id, "start"), Method: http.MethodPost,
 				Status: http.StatusAccepted, Match: strconv.Quote(strconv.FormatInt(revision, 10))}, nil
 		case "retire-vm":
 			return projecthttp.Request{Target: site.JoinPath("vms", id, "retirement"), Method: http.MethodPost,

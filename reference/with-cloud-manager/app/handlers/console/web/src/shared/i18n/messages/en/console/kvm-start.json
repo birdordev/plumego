@@ -1,0 +1,6 @@
+{
+  "kvm.start.description": "After independent approval, the host agent checks the existing VM, boot volume and network, then sends the start command. The original allocation and address are retained.",
+  "kvm.start.pending_review": "Start pending approval",
+  "kvm.start.queued": "Start queued",
+  "kvm.start.request": "Request start"
+}

@@ -49,7 +49,7 @@ func inspectRetirementDomain(ctx context.Context, read VirshReader, job kvm.VM) 
 	if err != nil {
 		return "", err
 	}
-	if !kvmRetirementInfoMatches(string(info), job.ID) {
+	if !inactiveKVMDomainInfoMatches(string(info), job.ID) {
 		return "mismatch", nil
 	}
 	for _, command := range []string{"snapshot-list", "checkpoint-list"} {
@@ -64,7 +64,7 @@ func inspectRetirementDomain(ctx context.Context, read VirshReader, job kvm.VM) 
 	return observed.state, nil
 }
 
-func kvmRetirementInfoMatches(info, uuid string) bool {
+func inactiveKVMDomainInfoMatches(info, uuid string) bool {
 	fields := make(map[string]string)
 	for _, line := range strings.Split(info, "\n") {
 		key, value, ok := strings.Cut(line, ":")

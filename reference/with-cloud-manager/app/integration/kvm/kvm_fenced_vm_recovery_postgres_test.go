@@ -23,6 +23,8 @@ func TestAcceptanceKVMFencedVMRecovery(t *testing.T) {
 		{"confirmed start", "starting", "running", "running"},
 		{"shutdown failed", "stopping", "running", "running"},
 		{"confirmed shutdown", "stopping", "defined", "stopped"},
+		{"confirmed power on", "powering_on", "running", "running"},
+		{"power on did not run", "powering_on", "defined", "stopped"},
 		{"confirmed removal", "undefining", "absent", "retired"},
 		{"removal failed", "undefining", "defined", "stopped"},
 	} {
@@ -127,10 +129,14 @@ func prepareFencedVMState(t *testing.T, db *sql.DB, handler http.Handler, v kvm.
 	// The fixture writes the intermediate state from an approved task to exercise the real database constraints of each terminal state.
 	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_kvm_vms
 		SET state=$2,revision=revision+1,
-		shutdown_requester_id=CASE WHEN $2 IN ('stopping','undefining') THEN 'operator' ELSE '' END,
-		shutdown_requester_revision=CASE WHEN $2 IN ('stopping','undefining') THEN 1 ELSE 0 END,
-		shutdown_reviewer_id=CASE WHEN $2 IN ('stopping','undefining') THEN 'reviewer' ELSE '' END,
-		shutdown_reviewer_revision=CASE WHEN $2 IN ('stopping','undefining') THEN 1 ELSE 0 END,
+		shutdown_requester_id=CASE WHEN $2 IN ('stopping','powering_on','undefining') THEN 'operator' ELSE '' END,
+		shutdown_requester_revision=CASE WHEN $2 IN ('stopping','powering_on','undefining') THEN 1 ELSE 0 END,
+		shutdown_reviewer_id=CASE WHEN $2 IN ('stopping','powering_on','undefining') THEN 'reviewer' ELSE '' END,
+		shutdown_reviewer_revision=CASE WHEN $2 IN ('stopping','powering_on','undefining') THEN 1 ELSE 0 END,
+		start_requester_id=CASE WHEN $2='powering_on' THEN 'operator' ELSE '' END,
+		start_requester_revision=CASE WHEN $2='powering_on' THEN 1 ELSE 0 END,
+		start_reviewer_id=CASE WHEN $2='powering_on' THEN 'reviewer' ELSE '' END,
+		start_reviewer_revision=CASE WHEN $2='powering_on' THEN 1 ELSE 0 END,
 		retire_requester_id=CASE WHEN $2='undefining' THEN 'administrator' ELSE '' END,
 		retire_requester_revision=CASE WHEN $2='undefining' THEN 1 ELSE 0 END,
 		retire_reviewer_id=CASE WHEN $2='undefining' THEN 'reviewer' ELSE '' END,

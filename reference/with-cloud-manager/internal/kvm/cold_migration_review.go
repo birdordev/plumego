@@ -157,6 +157,7 @@ func applyColdMigration(ctx context.Context, tx *sql.Tx, actor identity.Scope, h
 	_, err = tx.ExecContext(ctx, `UPDATE cmp_kvm_vms SET placement_id=$2,state='queued',observation='',
 		requester_revision=$3,reviewer_id=$4,reviewer_revision=$5,
 		shutdown_requester_id='',shutdown_requester_revision=0,shutdown_reviewer_id='',shutdown_reviewer_revision=0,
+		start_requester_id='',start_requester_revision=0,start_reviewer_id='',start_reviewer_revision=0,
 		retire_requester_id='',retire_requester_revision=0,retire_reviewer_id='',retire_reviewer_revision=0,
 		revision=revision+1,updated_at=clock_timestamp() WHERE vm_id=$1::uuid`,
 		v.ID, target.ID, draft.requesterVersion, actor.Principal, reviewerVersion)

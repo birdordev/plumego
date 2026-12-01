@@ -8,7 +8,7 @@
 
 从控制台左侧打开“KVM 运维”。虚拟机列表显示站点、当前宿主机、状态和已分配的 IPv4。宿主机列表显示故障域、隔离或排空状态及最近一次容量上报时间。两个列表都可用站点 ID 筛选，点击资源 ID 可以查看详细配置和最近观测。
 
-项目操作者和管理员可为运行中的虚拟机申请优雅关机，管理员可为已关机的虚拟机申请退役。审批角色可处理待审批的创建、关机和退役申请，也可在宿主机代理领取前拒绝已经排队的任务。提交使用当前虚拟机版本和控制台会话的 CSRF 凭据。遇到版本变化时，在详情中刷新并重新确认。关机和退役的实际状态随宿主机代理的观测更新。
+项目操作者和管理员可为运行中的虚拟机申请优雅关机，也可为已关机的虚拟机申请开机。管理员可为已关机的虚拟机申请退役。审批角色可处理待审批的创建、关机、开机和退役申请，也可在宿主机代理领取前拒绝已经排队的任务。提交使用当前虚拟机版本和控制台会话的 CSRF 凭据。遇到版本变化时，在详情中刷新并重新确认。执行结果随宿主机代理的观测更新。
 
 在虚拟机详情打开“实时迁移”可查看按申请时间排序的历史与各阶段回执。管理员可从同站点候选宿主机中选择目标，独立审批人可批准，或在派发前拒绝。派发后需要终止时，回执会核对两端宿主机的最新隔离状态和代次，再由审批人提交现场证据摘要。详见下文的实时迁移前提和现场证据要求。
 
@@ -94,6 +94,7 @@ cloud-manager kvm release TENANT PROJECT SITE PLACEMENT
 | `defining`、`defined` | `defined` → `stopped`，`absent` → `rejected` |
 | `starting` | `running` → `running`，`defined` → `stopped`，`absent` → `rejected` |
 | `stopping` | `defined` → `stopped`，`running` → `running` |
+| `powering_on` | `defined` → `stopped`，`running` → `running` |
 | `undefining` | `defined` → `stopped`，`absent` → `retired` |
 
 恢复审批记录现场观测及对应结果。确认缺失进入 `rejected` 或 `retired` 时，事务归还容量和 IPv4 地址预留，继续保留启动卷占用。仍有持久域时保留原预留。若已进入 `rejoin_pending`，需先拒绝该次重新接入申请，回到 `fenced` 再批准虚拟机恢复。
@@ -270,6 +271,20 @@ cloud-manager kvm get-vm TENANT PROJECT SITE VM
 代理核对宿主机 UUID、持久域、所有权和运行配置。运行中的域需要启用 ACPI，代理仅发送一次 `virsh shutdown VM --mode acpi`。新版代理为在 x86 宿主机上新定义的域启用 ACPI。既有运行域缺少 ACPI 时，申请保留在 `shutdown_queued` 并记录 `mismatch`。管理员可在受控维护窗口核对既有域配置和访客支持。已经匹配且关机的持久域可直接完成观测。[libvirt ACPI 配置](https://libvirt.org/formatdomain.html#hypervisor-features) · [virsh shutdown](https://www.libvirt.org/manpages/virsh.html#shutdown)
 
 代理认领后进入 `stopping`。命令回执丢失或访客异步处理关机时，后续轮询只点查。只有确认同一个持久域处于 `shut off` 才更新为 `stopped` 并同事务登记审计。缺失、不符或仍运行时继续保留占用，待观测的关机也会阻止代理换绑。关机后保留域、启动卷和原容量预留，供后续恢复或回收。
+
+## 自有 KVM 虚拟机开机
+
+应用 `0262_kvm_vm_start`，升级宿主机代理和 API 副本后再提交。对状态为 `stopped` 的虚拟机，项目操作者或管理员可在控制台详情选择「申请开机」，也可向 `POST /v1/tenants/{tenant}/projects/{project}/kvm/sites/{site}/vms/{vm}/start` 提交。带上当前 VM 版本作为 `If-Match`。受理返回 202 和原虚拟机的 `Location`，旧版本返回 412。回执不明确时，读取当前状态。
+
+```bash
+cloud-manager kvm start-vm TENANT PROJECT SITE VM REVISION
+cloud-manager kvm review-vm TENANT PROJECT SITE VM REVISION < review.json
+cloud-manager kvm get-vm TENANT PROJECT SITE VM
+```
+
+独立审批后由原宿主机的当前代理领取。排空期间不派发，恢复接入后先上报有效容量。领取前复核申请及审批授权。代理核对持久域归属、启动卷独占、网络、自动启动及托管保存状态，并按 UUID 执行一次 `virsh start`。保留原虚拟机 ID、容量预留、启动卷、IP 和 MAC。[virsh start](https://www.libvirt.org/manpages/virsh.html#start)
+
+登记写入授权前可驳回申请。登记后状态为 `powering_on`，后续轮询通过只读核对确认同一持久域已运行。域缺失、不符或仍关机时继续保留预留并等待核对，期间禁止代理换绑。需要现场处理时，可经宿主机隔离后独立核对域状态。已确认隔离且源域缺失的虚拟机可走故障疏散。
 
 ## 自有 KVM 虚拟机退役
 

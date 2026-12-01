@@ -163,10 +163,11 @@ platform:
   kvm-host-image-receipt: bound-agent-versioned-local-image-verification-and-expiry
   kvm-vm-boot-image: immutable-site-raw-image-and-recoverable-exclusive-volume-staging
   kvm-vm-create-recovery: single-dispatch-defined-and-running-evidence
-  kvm-project-console: cross-site-host-and-vm-inventory-and-versioned-shutdown-retirement-review
+  kvm-project-console: cross-site-host-and-vm-inventory-and-versioned-start-shutdown-retirement-review
   kvm-host-fence-console: role-scoped-fence-and-rejoin-with-generation-bound-blockers-and-evacuation-cleanup-evidence
   kvm-fenced-vm-recovery-console: phase-specific-observation-and-two-proof-absence-with-independent-review
   kvm-vm-shutdown: independent-approval-single-acpi-dispatch-and-persistent-offline-evidence
+  kvm-vm-start: independent-approval-single-start-dispatch-and-persistent-running-evidence
   kvm-vm-retirement: admin-and-independent-approval-two-absence-observations-and-retained-boot-volume
   kvm-retained-volume-cleanup: exact-backup-verification-single-dispatch-double-absence-and-fenced-resolution
   kvm-retained-volume-console: historical-placement-and-cleanup-history-with-backup-preview-independent-review-and-fenced-resolution

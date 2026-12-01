@@ -23,7 +23,8 @@ export function observationsFor(state: string): readonly Observation[] {
     case 'staging': case 'staged': return ['absent']
     case 'defining': case 'defined': case 'undefining': return ['defined', 'absent']
     case 'starting': return ['running', 'defined', 'absent']
-    case 'stopping': return ['defined', 'running']
+    case 'stopping':
+    case 'powering_on': return ['defined', 'running']
     default: return []
   }
 }

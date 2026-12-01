@@ -69,7 +69,8 @@ func (s Store) PollVM(ctx context.Context, token string, scope identity.Scope, s
 		v, err := scanVM(tx.QueryRowContext(ctx, "SELECT "+vmColumns+vmFrom+`
 			WHERE (p.tenant_id,p.project_id,p.site_id,p.host_id)=($1,$2,$3,$4)
 			  AND ((p.generation=$5 AND (v.state IN ('defining','starting') OR (NOT $6 AND v.state IN ('queued','staging','staged','defined'))))
-			    OR (p.generation<=$5 AND v.state IN ('shutdown_queued','stopping','retire_queued','undefining')))
+			    OR (p.generation<=$5 AND (v.state IN ('shutdown_queued','stopping','retire_queued','undefining','powering_on')
+			        OR (NOT $6 AND v.state='start_queued'))))
 			ORDER BY v.updated_at,v.vm_id LIMIT 1`, actor.Tenant, actor.Project, site, id, host.Generation, host.Draining))
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -101,13 +102,6 @@ func (s Store) ArmVM(ctx context.Context, token string, scope identity.Scope, si
 		requesterRevision, reviewerRevision := v.requesterRevision, v.reviewerRevision
 		switch v.State {
 		case "queued":
-			ok, err := fitsCurrentCapacity(ctx, tx, actor, host, Capacity{})
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return ErrNoCapacity
-			}
 			if v.ImageID != "" {
 				next, event = "staging", "vm_stage"
 			}
@@ -117,6 +111,10 @@ func (s Store) ArmVM(ctx context.Context, token string, scope identity.Scope, si
 			}
 		case "defined":
 			next, event = "starting", "vm_start"
+		case "start_queued":
+			next, event = "powering_on", "vm_power_on"
+			requester, reviewer = v.startRequester, v.startReviewer
+			requesterRevision, reviewerRevision = v.startRequesterRevision, v.startReviewerRevision
 		case "shutdown_queued":
 			next, event = "stopping", "vm_shutdown"
 			requester, reviewer = v.shutdownRequester, v.shutdownReviewer
@@ -131,6 +129,15 @@ func (s Store) ArmVM(ctx context.Context, token string, scope identity.Scope, si
 		}
 		if host.Draining && next != "stopping" && next != "undefining" {
 			return ErrConflict
+		}
+		if v.State == "queued" || v.State == "start_queued" {
+			ok, err := fitsCurrentCapacity(ctx, tx, actor, host, Capacity{})
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return ErrNoCapacity
+			}
 		}
 		if err := checkVMGrant(ctx, tx, actor, requester, required, requesterRevision); err != nil {
 			return err
@@ -191,6 +198,14 @@ func (s Store) ObserveVM(ctx context.Context, token string, scope identity.Scope
 			if sample.Observed == "running" {
 				next = "running"
 			}
+		case "start_queued":
+			if sample.Observed != "absent" && sample.Observed != "mismatch" {
+				return ErrConflict
+			}
+		case "powering_on":
+			if sample.Observed == "running" {
+				next = "running"
+			}
 		case "shutdown_queued":
 			if sample.Observed != "absent" && sample.Observed != "mismatch" {
 				return ErrConflict
@@ -213,7 +228,12 @@ func (s Store) ObserveVM(ctx context.Context, token string, scope identity.Scope
 		default:
 			return ErrConflict
 		}
-		if err := setVMObservation(ctx, tx, id, next, sample.Observed); err != nil {
+		if v.State == "powering_on" && next == "running" {
+			err = settleVMStart(ctx, tx, id, next, sample.Observed)
+		} else {
+			err = setVMObservation(ctx, tx, id, next, sample.Observed)
+		}
+		if err != nil {
 			return err
 		}
 		result, err = readVM(ctx, tx, actor, site, id, false)
@@ -239,7 +259,7 @@ func matchVMHost(v VM, host Host, revision int64) error {
 		return ErrStale
 	}
 	switch v.State {
-	case "shutdown_queued", "stopping", "retire_queued", "undefining":
+	case "shutdown_queued", "stopping", "retire_queued", "undefining", "start_queued", "powering_on":
 		if v.Generation > host.Generation {
 			return ErrStale
 		}
