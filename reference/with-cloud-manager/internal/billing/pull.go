@@ -10,6 +10,7 @@ import (
 	dbutil "github.com/birdordev/plumego/store/db"
 
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -186,6 +187,40 @@ func (p Puller) download(ctx context.Context, claim pullClaim, observation pullO
 
 func (p Puller) publish(ctx context.Context, claim pullClaim, report pulledReport) (PullStatus, error) {
 	var status PullStatus
+	err := pgretry.Retry(ctx, func(ctx context.Context) error {
+		var err error
+		status, err = p.publishOnce(ctx, claim, report)
+		if err == nil || status.Outcome == "" || !pgretry.Retryable(err) {
+			return err
+		}
+		// 完成行已读回，只有提交结果不确定。先核对原结算再考虑重试事务。
+		var committed bool
+		verifyErr := pgretry.Retry(ctx, func(ctx context.Context) error {
+			var primary bool
+			readErr := p.store.db.QueryRowContext(ctx, `SELECT NOT pg_is_in_recovery(), EXISTS (
+				SELECT 1 FROM cmp_billing_pull_jobs
+				WHERE (job_id,generation,profile_digest,observation,report_revision)=($1,$2,$3,$4,$5)
+				  AND (outcome,next_at,attempted_at)=($6,$7,$8) AND lease_token IS NULL
+			)`, p.id, status.Generation, p.digest, status.Observation, status.ReportRevision,
+				status.Outcome, status.NextAt, status.AttemptedAt).Scan(&primary, &committed)
+			if readErr != nil {
+				return readErr
+			}
+			if !primary {
+				return err
+			}
+			return nil
+		})
+		if verifyErr != nil || !committed {
+			return errors.Join(err, verifyErr)
+		}
+		return nil
+	})
+	return status, err
+}
+
+func (p Puller) publishOnce(ctx context.Context, claim pullClaim, report pulledReport) (PullStatus, error) {
+	var status PullStatus
 	err := dbutil.WithTransaction(ctx, p.store.db, nil, func(tx *sql.Tx) error {
 		if err := p.requireBoundClaim(ctx, tx, claim); err != nil {
 			return err
@@ -204,7 +239,10 @@ func (p Puller) publish(ctx context.Context, claim pullClaim, report pulledRepor
 		if !entry.report.Current {
 			outcome = "historical"
 		}
-		status, err = p.finishPull(ctx, tx, claim, outcome, p.job.IntervalSeconds, 0, report.digest, &entry.report.Revision)
+		finished, err := p.finishPull(ctx, tx, claim, outcome, p.job.IntervalSeconds, 0, report.digest, &entry.report.Revision)
+		if err == nil {
+			status = finished
+		}
 		return err
 	})
 	return status, err

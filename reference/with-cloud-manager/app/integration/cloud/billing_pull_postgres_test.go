@@ -43,6 +43,17 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 		INSERT INTO cmp_projects VALUES ('tenant','finance'),('tenant','shared')`); err != nil {
 		t.Fatal(err)
 	}
+	pitrExec(t, db, `CREATE SEQUENCE fixture_billing_publication;
+		CREATE FUNCTION fixture_bill_publish_conflict() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF nextval('fixture_billing_publication')=1 THEN
+				RAISE EXCEPTION 'fixture publication conflict' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fixture_bill_publish_conflict BEFORE UPDATE ON cmp_billing_pull_jobs
+			FOR EACH ROW WHEN (NEW.outcome='published' AND NEW.report_revision=2)
+			EXECUTE FUNCTION fixture_bill_publish_conflict()`)
 	domain, project := strings.Repeat("a", 32), strings.Repeat("b", 32)
 	for _, test := range []struct{ vendor, alias, remote, region, bucket, source, format string }{
 		{provider.TencentCVM, "tencent", "10001", "ap-guangzhou", "exports-1250000000", billing.Native, "zip"},
@@ -203,10 +214,11 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 			}
 			args := []string{"billing-pull", scope.Tenant, scope.Project, scope.Account, scope.Period, scope.Source}
 			var out bytes.Buffer
+			pullDB := db
 			pull := func(want string, succeed bool) billing.PullStatus {
 				t.Helper()
 				out.Reset()
-				err := billingservice.RunBillingPull(ctx, db, args, path, &out, transport)
+				err := billingservice.RunBillingPull(ctx, pullDB, args, path, &out, transport)
 				var receipt billing.PullStatus
 				if decodeErr := json.Unmarshal(out.Bytes(), &receipt); decodeErr != nil || receipt.Outcome != want || (err == nil) != succeed {
 					t.Fatalf("pull outcome: %+v, %v (%v)", receipt, decodeErr, err)
@@ -258,11 +270,35 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 			}
 			pitrExec(t, db, "UPDATE cmp_cloud_read_budgets SET next_at='-infinity' WHERE provider=$1", test.vendor)
 			pitrExec(t, db, "UPDATE cmp_billing_pull_jobs SET next_at=clock_timestamp() WHERE account_id=$1", scope.Account)
+			pitrExec(t, db, "ALTER SEQUENCE fixture_billing_publication RESTART")
+			publishDB, fault := workerDBWithLostCommitReply(t, db)
+			fault.afterQuery = func(query string) {
+				if !strings.Contains(query, "observation=NULLIF($7,'')") {
+					return
+				}
+				var retried bool
+				if err := db.QueryRowContext(ctx, `SELECT last_value=2 FROM fixture_billing_publication`).Scan(&retried); err != nil {
+					t.Error(err)
+				}
+				if retried {
+					fault.armed.Store(true)
+				}
+			}
+			beforeHeads, beforeDownloads := heads.Load(), downloads.Load()
 			watchBudget.Store(true)
-			second := startBillingFixtureController(t, db, path, scope, transport)
+			pullDB = publishDB
+			second := pull("published", true)
+			pullDB = db
 			watchBudget.Store(false)
-			if second.ReportRevision == nil || *second.ReportRevision != 2 {
-				t.Fatalf("new version not published: %+v", second)
+			var attempts int
+			if err := db.QueryRowContext(ctx, `SELECT last_value FROM fixture_billing_publication`).Scan(&attempts); err != nil ||
+				second.ReportRevision == nil || *second.ReportRevision != 2 || second.Failures != 0 || !fault.replyLost.Load() || attempts != 2 ||
+				heads.Load() != beforeHeads+2 || downloads.Load() != beforeDownloads+1 {
+				t.Fatalf("new version did not recover from both database faults: status=%+v attempts=%d lost=%t HEAD=%d GET=%d err=%v",
+					second, attempts, fault.replyLost.Load(), heads.Load()-beforeHeads, downloads.Load()-beforeDownloads, err)
+			}
+			if archived, err := billing.NewStore(db).PulledObject(ctx, scope, second.Observation, 1); err != nil || !bytes.Equal(archived, next) {
+				t.Fatalf("database recovery changed the published source bytes: %v", err)
 			}
 			var previous time.Time
 			for range 3 {
