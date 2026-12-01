@@ -106,12 +106,14 @@ func pendingManagementTakeover(ctx context.Context, tx *sql.Tx, actor identity.S
 	return scanManagementTakeover(tx.QueryRowContext(ctx, `SELECT `+takeoverProjection+` FROM cmp_asset_management_takeovers AS r
 		WHERE (r.tenant_id,r.project_id,r.scope_id,r.external_id)=($1,$2,$3,$4) AND r.status='pending'
 		AND (r.mode_revision,r.ownership_revision,r.credential_revision)=($5,$6,$7) AND r.expires_at>statement_timestamp()
-		AND EXISTS (SELECT 1 FROM cmp_memberships AS m JOIN cmp_principals AS p USING(tenant_id,principal_id)
-			WHERE (m.tenant_id,m.project_id,m.principal_id,m.revision)=(r.tenant_id,r.project_id,r.requester_id,r.requester_revision)
-			AND m.active AND p.active AND m.role='admin')
+		AND `+activeTakeoverRequester+`
 		ORDER BY r.created_at DESC,r.request_id DESC LIMIT 1`, actor.Tenant, actor.Project, binding.ScopeID, target.ID,
 		modeRevision, binding.OwnershipRevision, binding.CredentialRevision))
 }
+
+const activeTakeoverRequester = `EXISTS (SELECT 1 FROM cmp_memberships AS m JOIN cmp_principals AS p USING(tenant_id,principal_id)
+	WHERE (m.tenant_id,m.project_id,m.principal_id,m.revision)=(r.tenant_id,r.project_id,r.requester_id,r.requester_revision)
+	AND m.active AND p.active AND m.role='admin')`
 
 func (s Store) withManagementTakeover(ctx context.Context, token string, scope identity.Scope, target AssetManagementTarget, permission identity.Permission,
 	fn func(*sql.Tx, identity.Scope, MutationTarget, PowerManagement) error) error {

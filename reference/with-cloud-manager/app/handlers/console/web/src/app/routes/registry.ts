@@ -10,6 +10,7 @@ export const routes = {
   'cloud-accounts': resourceRoutes['cloud-accounts'],
   kvm: resourceRoutes.kvm,
   operations: operationRoutes.operations,
+  'management-takeovers': operationRoutes['management-takeovers'],
   'service-catalog': resourceRoutes['service-catalog'],
   alerts: governanceRoutes.alerts,
   'inventory-freshness': governanceRoutes['inventory-freshness'],

@@ -3466,6 +3466,14 @@ cloud-manager assets takeover-review TENANT PROJECT ACCOUNT REGION volume VOLUME
 JSON
 ```
 
+应用 `0247_pending_takeover_queue` 后，控制台的「操作 → 接管待办」提供项目级列表和详情审批。审批人可查看项目内可审申请，管理员可查看自己提交的有效申请。列表按到期时间升序排列，可按云账号、地域和资源类型筛选。过期、已处理或版本失效的申请会退出列表。快照仍按源云盘的归属校验。实际审批会在事务内复核申请当前是否有效。
+
+`GET /v1/tenants/{tenant}/projects/{project}/management-takeovers` 接受 `account`、`region`、`kind`、`limit` 和 `cursor`。响应中的 `next` 用于同一身份和过滤条件下继续分页。
+
+```sh
+cloud-manager assets takeover-list TENANT PROJECT --account ACCOUNT --limit 50
+```
+
 ### 创建网络和 IPv4 子网
 
 `POST /v1/tenants/{tenant}/projects/{project}/network-operations` 接受严格 JSON 正文与单个 `Idempotency-Key`，返回 202 和操作 `Location`。`account`、`region`、`kind`、`name` 必填。网络使用 `kind: network`，子网使用 `kind: subnet`。

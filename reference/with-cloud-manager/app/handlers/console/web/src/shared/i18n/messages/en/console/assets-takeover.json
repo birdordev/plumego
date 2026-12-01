@@ -7,5 +7,7 @@
   "ui.management_takeover_review": "Submit takeover decision",
   "ui.management_takeover_choose": "Select a decision",
   "ui.management_takeover_reject": "Reject",
-  "ui.management_takeover_help": "Changes that restore platform write access are submitted for independent approval. The current settings stay in effect until approval."
+  "ui.management_takeover_help": "Changes that restore platform write access are submitted for independent approval. The current settings stay in effect until approval.",
+  "ui.management_takeover_inbox": "Takeover requests",
+  "ui.management_takeover_inbox_intro": "See current requests to restore platform write access, ordered by expiration."
 }

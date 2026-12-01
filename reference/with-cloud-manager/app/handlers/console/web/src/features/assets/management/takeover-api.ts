@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
 import { request } from '../../session/client'
 
-const takeoverSchema = z.object({
+export const takeoverSchema = z.object({
   id: z.string(), mode: z.enum(['observe', 'platform', 'external']), coverage: z.enum(['power', 'lifecycle']).optional(),
   status: z.enum(['pending', 'approved', 'rejected']), expires_at: z.string(),
 })

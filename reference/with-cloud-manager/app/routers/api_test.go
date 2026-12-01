@@ -57,6 +57,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	get("/openapi.json", http.StatusOK, `"setAssetManagement"`)
 	get("/openapi.json", http.StatusOK, `"requestAssetManagementTakeover"`)
 	get("/openapi.json", http.StatusOK, `"reviewAssetManagementTakeover"`)
+	get("/openapi.json", http.StatusOK, `"listPendingManagementTakeovers"`)
 	get("/openapi.json", http.StatusOK, `"createVolume"`)
 	get("/openapi.json", http.StatusOK, `"releaseVolume"`)
 	get("/openapi.json", http.StatusOK, `"listKVMHostFenceWork"`)
@@ -267,7 +268,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		inventory.InventoryCompletionMigration, inventory.InventoryRepeatCompletionMigration, inventory.InventoryRepeatWindowMigration,
 		inventory.CMDBVisibilityRevisionMigration, inventory.InstanceDesiredPowerMigration,
 		inventory.InstancePowerManagementMigration, inventory.InstanceManagementCoverageMigration,
-		inventory.AssetManagementMigration, inventory.AssetManagementTakeoverMigration,
+		inventory.AssetManagementMigration, inventory.AssetManagementTakeoverMigration, inventory.PendingTakeoverQueueMigration,
 		nativeconsole.ManagementBoundaryMigration,
 		inventory.InstanceSearchTermsMigration,
 		operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, operations.DispatchRevisionMigration, identity.AccountWriteModeMigration, controller.ScheduleConfigMigration,

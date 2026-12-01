@@ -191,7 +191,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, AssetManagementMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, AssetManagementTakeoverMigration)
+	if err := dbschema.Apply(ctx, db, AssetManagementTakeoverMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, PendingTakeoverQueueMigration)
 }
 
 func (s Store) Claim(ctx context.Context, key Key, lease time.Duration) (Claim, error) {

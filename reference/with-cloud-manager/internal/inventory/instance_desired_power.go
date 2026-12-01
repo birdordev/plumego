@@ -81,17 +81,22 @@ func (input DesiredPowerInput) valid() bool {
 }
 
 func authorizeAssetView(ctx context.Context, tx *sql.Tx, token string, scope identity.Scope) (identity.Scope, error) {
+	actor, _, err := authorizeAssetViewer(ctx, tx, token, scope)
+	return actor, err
+}
+
+func authorizeAssetViewer(ctx context.Context, tx *sql.Tx, token string, scope identity.Scope) (identity.Scope, identity.Membership, error) {
 	auth := identity.NewStore(tx)
 	actor, err := auth.AuthenticateRequest(ctx, token)
 	if err != nil {
-		return identity.Scope{}, err
+		return identity.Scope{}, identity.Membership{}, err
 	}
 	if actor.Tenant != scope.Tenant {
-		return identity.Scope{}, identity.ErrForbidden
+		return identity.Scope{}, identity.Membership{}, identity.ErrForbidden
 	}
 	actor.Project = scope.Project
-	_, err = auth.AuthorizeProject(ctx, actor, identity.View)
-	return actor, err
+	member, err := auth.AuthorizeProject(ctx, actor, identity.View)
+	return actor, member, err
 }
 
 func lockInstancePower(ctx context.Context, tx *sql.Tx, actor identity.Scope, target InstancePowerTarget) error {

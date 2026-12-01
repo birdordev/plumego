@@ -7,5 +7,7 @@
   "ui.management_takeover_review": "提交接管审批决定",
   "ui.management_takeover_choose": "请选择审批决定",
   "ui.management_takeover_reject": "拒绝",
-  "ui.management_takeover_help": "恢复平台写权限的变更会提交独立审批。审批前继续应用当前设置。"
+  "ui.management_takeover_help": "恢复平台写权限的变更会提交独立审批。审批前继续应用当前设置。",
+  "ui.management_takeover_inbox": "接管待办",
+  "ui.management_takeover_inbox_intro": "按到期时间查看恢复平台写权限的待处理申请。"
 }

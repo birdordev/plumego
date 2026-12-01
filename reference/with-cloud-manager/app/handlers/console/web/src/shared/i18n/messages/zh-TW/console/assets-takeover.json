@@ -7,5 +7,7 @@
   "ui.management_takeover_review": "提交接管審批決定",
   "ui.management_takeover_choose": "請選擇審批決定",
   "ui.management_takeover_reject": "拒絕",
-  "ui.management_takeover_help": "恢復平台寫入權限的變更會提交獨立審批。核准前繼續套用目前的設定。"
+  "ui.management_takeover_help": "恢復平台寫入權限的變更會提交獨立審批。核准前繼續套用目前的設定。",
+  "ui.management_takeover_inbox": "接管待辦",
+  "ui.management_takeover_inbox_intro": "依到期時間查看恢復平台寫入權限的待處理申請。"
 }
