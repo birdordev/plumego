@@ -1,4 +1,7 @@
 import { translate } from '../../../shared/i18n/runtime'
+
+const idleScheduleKind = 'instance-idle'
+
 const bucketSettingKinds: Record<string, string> = {
   'object-bucket-encryption': translate('ui.default_encryption_for_object_drums'),
   'object-bucket-versioning': translate('ui.object_barrel_version_control'),
@@ -18,16 +21,24 @@ const clusterObservationKinds: Record<string, string> = {
 export const scheduleKinds = [
   'region', 'zone', 'instance', 'volume', 'snapshot', 'network', 'subnet', 'image', 'security-group', 'security-group-rule',
   'elastic-ip', 'load-balancer', 'dns-zone', 'object-bucket', ...Object.keys(bucketSettingKinds),
-  'database-instance', ...Object.keys(databaseObservationKinds), 'cache-instance', 'kubernetes-cluster', ...Object.keys(clusterObservationKinds),
+  'database-instance', ...Object.keys(databaseObservationKinds), 'cache-instance', 'kubernetes-cluster', ...Object.keys(clusterObservationKinds), idleScheduleKind,
 ]
 
 export function scheduleKindLabel(kind: string) {
+  if (kind === idleScheduleKind) return translate('ui.idle_instance_analysis')
   return bucketSettingKinds[kind] ?? databaseObservationKinds[kind] ?? clusterObservationKinds[kind] ?? kind
 }
 
 export function scheduleTargetLabel(kind: string) {
+  if (kind === idleScheduleKind) return translate('ui.schedule_instance_target_id')
   if (Object.hasOwn(databaseObservationKinds, kind)) return translate('ui.database_instance_id')
   if (Object.hasOwn(clusterObservationKinds, kind)) return translate('ui.cluster_schedule_target_id')
+}
+
+export function scheduleIntervalBounds(kind: string) {
+  return kind === idleScheduleKind
+    ? { min: 3600, max: 86400, initial: 86400 }
+    : { min: 60, max: 604800, initial: 600 }
 }
 
 export function scheduleIntervalLabel(kind: string) {

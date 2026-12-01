@@ -22,6 +22,7 @@
   "ui.cluster_schedule_freshness_seconds": "订阅新鲜度周期（秒）",
   "ui.cluster_schedule_node_pools": "Kubernetes 节点池快照",
   "ui.cluster_schedule_target_id": "集群 ID",
+  "ui.schedule_instance_target_id": "实例 ID",
   "ui.cluster_schedule_workload_snapshot": "Kubernetes 工作负载快照",
   "ui.cluster_schedule_workload_watch": "Kubernetes 工作负载持续订阅",
   "ui.confirm_freeze": "确认冻结",

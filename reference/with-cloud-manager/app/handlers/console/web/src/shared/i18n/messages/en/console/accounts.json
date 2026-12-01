@@ -22,6 +22,7 @@
   "ui.cluster_schedule_freshness_seconds": "Subscription freshness interval (seconds)",
   "ui.cluster_schedule_node_pools": "Kubernetes node pool snapshots",
   "ui.cluster_schedule_target_id": "Cluster ID",
+  "ui.schedule_instance_target_id": "Instance ID",
   "ui.cluster_schedule_workload_snapshot": "Kubernetes workload snapshots",
   "ui.cluster_schedule_workload_watch": "Kubernetes workload watch",
   "ui.confirm_freeze": "Confirm freeze",

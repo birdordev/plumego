@@ -2534,7 +2534,21 @@ cloud-manager governance idle TENANT PROJECT --state candidate --limit 50
 cloud-manager idle-schedule TENANT ACCOUNT REGION INSTANCE off
 ```
 
-采集间隔为 1 至 24 小时。每个采集进程同一时间处理一项计划，采集超时为 90 秒，租约为 2 分钟。限流按厂商提供的重试时间退避。进程停机释放尚未完成的租约。停用计划阻止旧领取发布；已有证据仍按新鲜度规则展示。
+同时拥有云账号和实例的项目管理员可在「云账号管理 → 盘点计划」选择「实例闲置分析」，填写地域、实例 ID 和间隔。项目 CLI 与控制台使用同一组 `/inventory-schedules` 接口，登记、启停和立即排队均写入项目审计。
+
+```sh
+cloud-manager cloud-accounts schedule-add TENANT PROJECT ACCOUNT <<'JSON'
+{"kind":"instance-idle","region":"ap-guangzhou","target_id":"ins-123","interval_seconds":86400,"enabled":true}
+JSON
+cloud-manager cloud-accounts schedules TENANT PROJECT ACCOUNT
+cloud-manager cloud-accounts schedule-change TENANT PROJECT ACCOUNT SCHEDULE_ID REVISION <<'JSON'
+{"interval_seconds":86400,"enabled":false}
+JSON
+```
+
+采集间隔为 1 至 24 小时。实例转出项目后，账号所属项目仍可停用原计划，重新启用或立即排队须再次核对归属。部署侧 `idle-schedule` 命令修改计划后，项目管理员需要重新读取版本再保存。
+
+每个采集进程同一时间处理一项计划，采集超时为 90 秒，租约为 2 分钟。限流按厂商提供的重试时间退避。进程停机释放尚未完成的租约。停用计划阻止旧领取发布，已有证据仍按新鲜度规则展示。
 
 每次身份校验和指标请求发送前，控制器核对租约及当前凭据，并申请共享读取预算。可在 `cmp_inventory_read_budgets` 使用 `schedule_kind='instance-idle'` 为闲置采集单独设限。首个身份或指标请求受限，或者同一轮采集无法在等待期限内恢复额度时，控制器释放租约，按可用时刻重新安排，保留失败次数和上一份已核验的证据。
 

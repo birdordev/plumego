@@ -19,6 +19,10 @@ func isClusterObservationSchedule(kind provider.Kind) bool {
 }
 
 func checkScheduleTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, target string, kind provider.Kind) error {
+	if kind == IdleScheduleKind {
+		_, err := inventory.ResolveOwnedInstanceObservation(ctx, tx, actor, account, region, target)
+		return err
+	}
 	if isClusterObservationSchedule(kind) {
 		return inventory.CheckClusterObservationTarget(ctx, tx, actor, account, region, target)
 	}

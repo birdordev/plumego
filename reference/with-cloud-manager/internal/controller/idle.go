@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"regexp"
 	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
@@ -16,7 +15,12 @@ import (
 const IdleScheduleKind = "instance-idle"
 const IdleReadCooldownMigration = "0241_idle_read_cooldowns"
 
-var idleTargetID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+const minIdleScheduleInterval = 3600
+const maxIdleScheduleInterval = 86400
+
+func validIdleScheduleInterval(seconds int) bool {
+	return seconds >= minIdleScheduleInterval && seconds <= maxIdleScheduleInterval
+}
 
 func (s Store) claimIdleAnalysis(ctx context.Context, lease time.Duration) (job, error) {
 	var j job
@@ -69,17 +73,17 @@ func recordIdleReadCooldown(ctx context.Context, tx *sql.Tx, j job, cooldown tim
 }
 
 func (s Store) ConfigureIdle(ctx context.Context, key inventory.Key, target string, interval time.Duration) error {
-	if !idleTargetID.MatchString(target) || key.Kind != provider.Instance || key.Tenant == "" || key.Account == "" || key.Region == "" {
+	if !scheduleTargetID.MatchString(target) || key.Kind != provider.Instance || key.Tenant == "" || key.Account == "" || key.Region == "" {
 		return errors.New("invalid idle schedule scope")
 	}
 	if interval == 0 {
 		_, err := s.db.ExecContext(ctx, `UPDATE cmp_inventory_schedules
-			SET enabled=false,lease_until=NULL,fence=fence+1
+			SET enabled=false,lease_until=NULL,fence=fence+1,config_revision=config_revision+1
 			WHERE (tenant_id,account_id,region,kind,target_id)=($1,$2,$3,'instance-idle',$4) AND enabled`,
 			key.Tenant, key.Account, key.Region, target)
 		return err
 	}
-	if interval < time.Hour || interval > 24*time.Hour || interval%time.Second != 0 {
+	if interval < minIdleScheduleInterval*time.Second || interval > maxIdleScheduleInterval*time.Second || interval%time.Second != 0 {
 		return errors.New("idle schedule interval must be whole seconds between one and twenty-four hours")
 	}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO cmp_inventory_schedules AS schedule
@@ -92,6 +96,8 @@ func (s Store) ConfigureIdle(ctx context.Context, key inventory.Key, target stri
 		  AND o.removed_at IS NULL
 		ON CONFLICT(tenant_id,account_id,region,kind,target_id) DO UPDATE
 		SET interval_seconds=EXCLUDED.interval_seconds,enabled=true,
+			config_revision=schedule.config_revision+CASE
+				WHEN schedule.enabled AND schedule.interval_seconds=EXCLUDED.interval_seconds THEN 0 ELSE 1 END,
 			next_at=CASE WHEN schedule.enabled THEN schedule.next_at ELSE clock_timestamp() END,
 			lease_until=CASE WHEN schedule.enabled THEN schedule.lease_until END`,
 		key.Tenant, key.Account, key.Region, target, interval/time.Second)

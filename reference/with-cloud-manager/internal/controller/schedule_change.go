@@ -56,6 +56,9 @@ func (s Store) ChangeSchedule(ctx context.Context, token string, scope identity.
 		if item.Revision != revision {
 			return identity.ErrAccountStale
 		}
+		if item.Kind == IdleScheduleKind && !validIdleScheduleInterval(input.Interval) {
+			return identity.ErrAccountInvalid
+		}
 		if *input.Enabled && !binding.readable() {
 			return identity.ErrAccountConflict
 		}

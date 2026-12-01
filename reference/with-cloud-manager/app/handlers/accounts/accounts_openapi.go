@@ -5,7 +5,7 @@ import (
 )
 
 func InventoryScheduleOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
-	list := operation("listInventorySchedules", "200", "Inventory, object-bucket configuration, database, and Kubernetes collection schedules for the current cloud account. The target_id is the instance ID for database schedules and the parent cluster ID for Kubernetes collection. failures counts consecutive verified failed or throttled attempts under the current credentials since re-enabling the plan. last_failure_reason is a stable code for the latest verified failure, when available. For object-bucket schedules, bucket_batch_rejected counts observations that could not be updated in the last submitted batch.", false)
+	list := operation("listInventorySchedules", "200", "Inventory, object-bucket configuration, database, Kubernetes, and idle instance collection schedules for the current cloud account. The target_id is the resource ID for a targeted schedule. failures counts consecutive verified failed or throttled attempts under the current credentials since re-enabling the plan. last_failure_reason is a stable code for the latest verified failure, when available. For object-bucket schedules, bucket_batch_rejected counts observations that could not be updated in the last submitted batch.", false)
 	list.Params = []openapi.Param{
 		{Name: "after", In: "query", Schema: openapi.String, Description: "next returned by the previous page"},
 		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100"},
@@ -28,11 +28,11 @@ func InventoryScheduleOpenAPI(hints map[string]openapi.Op, operation func(string
 	for _, op := range []*openapi.Op{&create, &update} {
 		op.Responses["409"] = openapi.Response{Description: "the schedule already exists, or the account is not yet readable"}
 	}
-	create.Body = scheduleBody("region and kind define the scope. Object-bucket configurations must use global. database-backups and database-restore-windows require the region and ID of a visible inventoried instance that supports collection. kubernetes-node-pools, kubernetes-workloads, and kubernetes-workload-watch require the region and target_id of a visible parent cluster with current inventory.", map[string]openapi.Schema{
+	create.Body = scheduleBody("region and kind define the scope. Object-bucket configurations must use global. database-backups and database-restore-windows require the region and ID of a visible inventoried instance that supports collection. kubernetes-node-pools, kubernetes-workloads, and kubernetes-workload-watch require the region and target_id of a visible parent cluster with current inventory. instance-idle requires the region and target_id of an inventoried instance owned by the current project and an interval between 3600 and 86400 seconds.", map[string]openapi.Schema{
 		"region": openapi.String, "kind": openapi.String, "target_id": openapi.String,
 		"interval_seconds": openapi.Integer, "enabled": {Type: "boolean"},
 	})
-	update.Body = scheduleBody("An enabled schedule can be re-queued with run_now. Enabling a targeted schedule requires the current target to be visible to the project.", map[string]openapi.Schema{
+	update.Body = scheduleBody("An enabled schedule can be re-queued with run_now. Enabling a targeted schedule requires the current target to be visible to the project. For instance-idle, enabling and re-queuing require current instance ownership, and the interval must remain between 3600 and 86400 seconds.", map[string]openapi.Schema{
 		"interval_seconds": openapi.Integer, "enabled": {Type: "boolean"}, "run_now": {Type: "boolean"},
 	})
 	update.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}

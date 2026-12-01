@@ -19,7 +19,7 @@ const scheduleFailureField = `CASE WHEN last_outcome IN ('failure','throttled') 
 	THEN COALESCE(last_failure_reason,'') ELSE '' END`
 const scheduleFields = "schedule_id::text,region,kind,target_id,interval_seconds,enabled,config_revision,next_at,failures,COALESCE(last_outcome,''),last_finished_at,bucket_batch_rejected," + scheduleFailureField + "," + verifiedFailureRevision
 const manageableSchedule = `(target_id='' OR kind IN ('database-backups','database-restore-windows',
-	'kubernetes-node-pools','kubernetes-workloads','kubernetes-workload-watch'))`
+	'kubernetes-node-pools','kubernetes-workloads','kubernetes-workload-watch','` + IdleScheduleKind + `'))`
 
 var regionIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 var scheduleTargetID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
@@ -65,7 +65,10 @@ func (s RegisterSchedule) valid() bool {
 	if !s.ScheduleSettings.valid() {
 		return false
 	}
-	if isDatabaseObservationSchedule(s.Kind) || isClusterObservationSchedule(s.Kind) {
+	if s.Kind == IdleScheduleKind && !validIdleScheduleInterval(s.Interval) {
+		return false
+	}
+	if s.Kind == IdleScheduleKind || isDatabaseObservationSchedule(s.Kind) || isClusterObservationSchedule(s.Kind) {
 		return regionIdentifier.MatchString(s.Region) && s.Region != "global" && scheduleTargetID.MatchString(s.TargetID)
 	}
 	if s.TargetID != "" {
