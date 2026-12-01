@@ -2,9 +2,14 @@ package commands
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +17,7 @@ import (
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
 )
 
 func TestArchiveReviewRejectsInvalidJSON(t *testing.T) {
@@ -157,4 +163,80 @@ func TestAcceptanceAdmissionArchiveProof(t *testing.T) {
 	}
 	review.Outcomes, review.CutoffAt = review.Outcomes[:1], start.Add(time.Second)
 	checkTargets(1)
+
+	clientReceipt := operationAdmissionReceipt{ID: "typed-target", CreatedAt: start,
+		operationAdmissionScope: operationAdmissionScope{Account: "account", Region: "region", Action: "attach-volume",
+			ResourceKind: provider.Instance, AssetID: "ins-original", VolumeID: "disk-original"}}
+	client := operationAdmissionReport{Version: 1, APIBase: "https://cloud.example.test", Tenant: binding.Tenant, Project: binding.Project,
+		From: start, Until: end, FinishedAt: end, ManifestSHA256: strings.Repeat("a", 64)}
+	clientReport := func(t *testing.T, id string, digest string, project string) []byte {
+		t.Helper()
+		current := client
+		current.Project = project
+		current.Samples = []operationAdmissionSample{{Index: 1, Case: "attach", State: "accepted", HTTPStatus: http.StatusAccepted,
+			SentAt: &start, RTTMS: 3, OperationIDs: []string{id}, ReceiptSHA256: []string{digest}}}
+		raw, err := json.Marshal(current)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	for _, tc := range []struct {
+		name, operationID, project string
+		changeTarget               bool
+		addOutcome                 bool
+		want                       error
+	}{
+		{name: "matching client receipt", operationID: clientReceipt.ID, project: binding.Project},
+		{name: "missing from both archive and review", operationID: "missing-client-op", project: binding.Project, want: errReviewClientCoverage},
+		{name: "reviewed but missing archive", operationID: "missing-client-op", project: binding.Project, addOutcome: true, want: errReviewClientMismatch},
+		{name: "different archived target", operationID: clientReceipt.ID, project: binding.Project, changeTarget: true, want: errReviewClientMismatch},
+		{name: "different project", operationID: clientReceipt.ID, project: "wrong", want: errReviewClientCoverage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			evidence := clientReceipt
+			evidence.ID = tc.operationID
+			if tc.changeTarget {
+				evidence.VolumeID = "disk-other"
+			}
+			raw := clientReport(t, evidence.ID, evidence.digest(), tc.project)
+			selected := review
+			selected.ClientReports = json.RawMessage("[" + string(raw) + "]")
+			if tc.addOutcome {
+				selected.Outcomes = append(append([]reviewedOutcome{}, selected.Outcomes...), outcome(evidence.ID))
+			}
+			draft, err := draftFor(mixed.Source, selected)
+			if tc.want != nil {
+				if !errors.Is(err, tc.want) || len(draft) != 0 || !strings.Contains(err.Error(), evidence.ID) {
+					t.Fatalf("invalid client evidence yielded %s (%v)", draft, err)
+				}
+				return
+			}
+			var proof operations.RecoveryProof
+			if decodeErr := json.Unmarshal(draft, &proof); err != nil || decodeErr != nil || proof.Validate() != nil ||
+				len(proof.ClientReportSHA256) != 1 || proof.ClientReportSHA256[0] != releaseSHA256(raw) {
+				t.Fatalf("draft did not bind the independent report: %s (%v, %v)", draft, err, decodeErr)
+			}
+			key, signer, err := ed25519.GenerateKey(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			pubPath, sigPath := filepath.Join(dir, "reviewer.pub"), filepath.Join(dir, "proof.sig")
+			if err := os.WriteFile(pubPath, []byte(hex.EncodeToString(key)), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(sigPath, ed25519.Sign(signer, draft), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if signed, _, err := readOperationRecoveryProof(pubPath, sigPath, bytes.NewReader(draft)); err != nil || signed.Validate() != nil ||
+				len(signed.ClientReportSHA256) != 1 || signed.ClientReportSHA256[0] != proof.ClientReportSHA256[0] {
+				t.Fatalf("signed draft lost the client report digest: %v", err)
+			}
+			proof.ClientReportSHA256[0] = strings.Repeat("z", 64)
+			if proof.Validate() == nil {
+				t.Fatal("verifier accepted an invalid report digest")
+			}
+		})
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -32,6 +33,7 @@ type RecoveryProof struct {
 	CoverageFrom                  time.Time           `json:"coverage_from"`
 	ExpectedOperations            []RecoveryAdmission `json:"expected_operations"`
 	RequireArchiveResourceBinding bool                `json:"require_archive_resource_binding,omitempty"`
+	ClientReportSHA256            []string            `json:"client_report_sha256,omitempty"`
 }
 
 type RecoveryAdmission struct {
@@ -55,7 +57,7 @@ func (p RecoveryProof) Validate() error {
 		!evidenceReference.MatchString(p.Evidence) || p.FreezeEvidence == p.Evidence ||
 		p.CoverageFrom.IsZero() || !p.CoverageFrom.Before(p.CutoffAt) ||
 		!p.CoverageFrom.Equal(p.CoverageFrom.Truncate(time.Microsecond)) || !p.CutoffAt.Equal(p.CutoffAt.Truncate(time.Microsecond)) ||
-		p.ExpectedOperations == nil || len(p.ExpectedOperations) > MaxRecoveryProofOperations {
+		p.ExpectedOperations == nil || len(p.ExpectedOperations) > MaxRecoveryProofOperations || !p.validClientReportDigests() {
 		return ErrInvalid
 	}
 	seen := make(map[string]bool, len(p.ExpectedOperations))
@@ -74,6 +76,24 @@ func (p RecoveryProof) Validate() error {
 		seen[item.ID] = true
 	}
 	return nil
+}
+
+func (p RecoveryProof) validClientReportDigests() bool {
+	if len(p.ClientReportSHA256) == 0 {
+		return true
+	}
+	if p.Version != RecoveryProofVersion || len(p.ClientReportSHA256) > len(p.ExpectedOperations) {
+		return false
+	}
+	for i, digest := range p.ClientReportSHA256 {
+		if len(digest) != sha256.Size*2 || digest != strings.ToLower(digest) || (i > 0 && p.ClientReportSHA256[i-1] >= digest) {
+			return false
+		}
+		if _, err := hex.DecodeString(digest); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (a RecoveryAdmission) validRecoveryTargets(version int, required bool) bool {

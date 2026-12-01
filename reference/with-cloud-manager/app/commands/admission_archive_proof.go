@@ -1,11 +1,13 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"with-cloud-manager/app/models"
@@ -20,6 +22,8 @@ var (
 	errReviewMissingAdmission = errors.New("a reviewed operation has no archived admission at the recovery cutoff")
 	errReviewScopeMismatch    = errors.New("reviewed operation scope differs from the archived admission")
 	errDraftTooLarge          = errors.New("operation recovery draft exceeds the verifier size limit")
+	errReviewClientCoverage   = errors.New("independent client report does not establish admission coverage")
+	errReviewClientMismatch   = errors.New("client receipt differs from or is missing in the durable admission archive")
 )
 
 type admissionReview struct {
@@ -31,6 +35,7 @@ type admissionReview struct {
 	CoverageFrom                  time.Time         `json:"coverage_from"`
 	Outcomes                      []reviewedOutcome `json:"outcomes"`
 	RequireArchiveResourceBinding bool              `json:"require_archive_resource_binding,omitempty"`
+	ClientReports                 json.RawMessage   `json:"client_reports,omitempty"`
 }
 
 type reviewedOutcome struct {
@@ -39,6 +44,11 @@ type reviewedOutcome struct {
 	Project           string  `json:"project"`
 	Status            string  `json:"status"`
 	ProviderRequestID *string `json:"provider_request_id,omitempty"`
+}
+
+type reviewedClientReceipt struct {
+	from, until time.Time
+	digest      string
 }
 
 func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArchive, source string, input io.Reader, out io.Writer) error {
@@ -67,6 +77,10 @@ func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArc
 		outcomes[item.OperationID] = item
 		ids = append(ids, item.OperationID)
 	}
+	clientReceipts, reportDigests, err := readReviewedClientReceipts(review.ClientReports, review.CutoffAt, outcomes)
+	if err != nil {
+		return err
+	}
 	receipts, err := archive.ExportForReview(ctx, source, proof.CoverageFrom, proof.CutoffAt, ids)
 	if errors.Is(err, delivery.ErrArchiveWindow) || errors.Is(err, delivery.ErrArchiveLimit) || errors.Is(err, delivery.ErrArchiveConflict) {
 		return err
@@ -82,6 +96,11 @@ func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArc
 		if receipt.Tenant != outcome.Tenant || receipt.Project != outcome.Project {
 			return fmt.Errorf("%w: %s", errReviewScopeMismatch, receipt.OperationID)
 		}
+		if client, ok := clientReceipts[receipt.OperationID]; ok &&
+			(receipt.ConfirmedAt == nil || receipt.AssetID == nil || receipt.AcceptedAt.Before(client.from) ||
+				!receipt.AcceptedAt.Before(client.until) || archivedOperationReceipt(receipt.AdmissionEvent).digest() != client.digest) {
+			return fmt.Errorf("%w: %s", errReviewClientMismatch, receipt.OperationID)
+		}
 		if receipt.AssetID != nil {
 			proof.Version = operations.RecoveryProofVersion
 		}
@@ -93,8 +112,17 @@ func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArc
 		delete(outcomes, receipt.OperationID)
 	}
 	if len(outcomes) != 0 {
+		for _, id := range ids {
+			if _, missing := outcomes[id]; !missing {
+				continue
+			}
+			if _, observed := clientReceipts[id]; observed {
+				return fmt.Errorf("%w: %s", errReviewClientMismatch, id)
+			}
+		}
 		return errReviewMissingAdmission
 	}
+	proof.ClientReportSHA256 = reportDigests
 	if proof.Validate() != nil {
 		return errInvalidAdmissionReview
 	}
@@ -107,6 +135,40 @@ func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArc
 	}
 	_, err = out.Write(append(encoded, '\n'))
 	return err
+}
+
+func readReviewedClientReceipts(raw json.RawMessage, cutoff time.Time, outcomes map[string]reviewedOutcome) (map[string]reviewedClientReceipt, []string, error) {
+	if len(raw) == 0 {
+		return nil, nil, nil
+	}
+	var reports []json.RawMessage
+	if err := json.Unmarshal(raw, &reports); err != nil || len(reports) == 0 || len(reports) > len(outcomes) {
+		return nil, nil, errReviewClientCoverage
+	}
+	receipts := make(map[string]reviewedClientReceipt)
+	digests := make([]string, 0, len(reports))
+	for _, item := range reports {
+		report, digest, err := readClientAdmissionReport(bytes.NewReader(item), cutoff)
+		if err != nil || report.Interrupted {
+			return nil, nil, errReviewClientCoverage
+		}
+		audit := admissionArchiveAudit{CutoffAt: cutoff}
+		observed, _, err := audit.collect(report)
+		if err != nil || len(observed) == 0 || audit.Counts.Uncertain != 0 {
+			return nil, nil, errReviewClientCoverage
+		}
+		for _, operation := range observed {
+			outcome, reviewed := outcomes[operation.id]
+			_, duplicate := receipts[operation.id]
+			if !reviewed || duplicate || operation.clientDigest == "" || outcome.Tenant != report.Tenant || outcome.Project != report.Project {
+				return nil, nil, fmt.Errorf("%w: %s", errReviewClientCoverage, operation.id)
+			}
+			receipts[operation.id] = reviewedClientReceipt{from: report.From, until: report.Until, digest: operation.clientDigest}
+		}
+		digests = append(digests, digest)
+	}
+	slices.Sort(digests)
+	return receipts, digests, nil
 }
 
 func readAdmissionReview(input io.Reader) (admissionReview, error) {

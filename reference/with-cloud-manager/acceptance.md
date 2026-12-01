@@ -352,6 +352,8 @@ CLOUD_MANAGER_TEST_PITR=1 go test -race -count=1 -timeout=180s -parallel=3 \
 
 `admission-archive proof` 验收包括窗口两端、显式纳入的历史受理、超出截止点、不同来源和项目、缺失项、重复项以及审阅顺序。三云物理恢复演练通过该命令生成草稿，对原字节签名后调用恢复预览。恢复点前回执重投后，重新生成的草稿须与原草稿字节一致。
 
+在 `client_reports` 中提供独立的客户端报告时，`TestAcceptanceAdmissionArchiveProof` 验证命令能发现审阅与归档同时漏掉的已确认操作、只有审阅无归档的操作、项目不符及云盘摘要差异。对应失败不会输出可签名草稿。核对通过的草稿包含客户端报告摘要。
+
 `admission-archive audit` 以独立客户端的 202 和归档持久化确认核对故障时点覆盖。在三云物理演练中，针对同一笔已返回 202 的操作，发布器启动前报告缺失。回执到达后重新使用相同截止点，报告改为迟到并继续失败。验收还覆盖写入早于截止点而确认迟到、旧记录缺少确认、批量计数、截止时点相等、响应跨过截止点、结果不确定和跨项目字段隐藏。
 
 `TestAcceptanceAdmissionArchiveAudit` 使用真实 PostgreSQL 核对版本 2 归档与客户端摘要。正确匹配计入 `client_receipts_matched`。分别替换客户端实例、云盘或受理时间时，审计失败并返回请求序号、操作 ID 和 `archive_client_receipt_mismatch`。
