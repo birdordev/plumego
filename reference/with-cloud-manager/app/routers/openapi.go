@@ -657,7 +657,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	batchBody := &openapi.RequestBody{Required: true, Description: "items holds 1 to 25 instance actions, each providing the account, region, instance ID, action and current ownership revision. Attach and detach also require matching volume revisions. Each instance and each volume may appear at most once in a batch.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object",
 			Properties: map[string]openapi.Schema{"items": {Type: "array", Items: &batchItem}}}}}}
-	batchPreview := accountOp("previewOperationBatch", "200", "Per-item admission and approval state under the project snapshot", true)
+	batchPreview := accountOp("previewOperationBatch", "200", "Per-item admission and approval state under the project snapshot. rollout_blocked indicates that the current account rollout policy does not allow this region and action.", true)
 	batchPreview.Body = batchBody
 	delete(batchPreview.Responses, "409")
 	batchSubmit := receiptOp("submitOperationBatch", "A batch accepted in the same transaction and its operations in submission order")

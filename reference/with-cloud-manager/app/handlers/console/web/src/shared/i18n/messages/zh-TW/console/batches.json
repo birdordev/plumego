@@ -1,4 +1,5 @@
 {
+  "ui.batch_rollout_blocked": "帳號放量規則未開放該區域和動作",
   "ui.active_operation": "有活動操作",
   "ui.admissibility": "可受理",
   "ui.apply_to_selected_instances": "應用到已選例項",

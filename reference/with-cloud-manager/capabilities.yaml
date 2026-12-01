@@ -27,6 +27,7 @@ platform:
   cloud-account-administration: project-owned-paged-accounts-and-grants-with-browser-and-cli-lifecycle
   cloud-account-write-mode: verified-provider-mode-switch-with-versioned-dispatch-and-transactional-audit
   cloud-account-operation-rollout: priority-provider-account-region-action-allowlist-with-revision-fenced-dispatch-and-browser-administration
+  batch-operation-rollout-preview: per-item-read-only-account-policy-check-shared-with-atomic-submission
   operation-worker-observation-mode: recovery-readback-without-new-dispatch-or-aws-create-replay
   operation-recovery-dispatch-fence: database-guarded-first-dispatch-and-replay-with-recovery-cutoff-and-audited-thaw
   operation-recovery-thaw-proof: independent-signed-admissions-reconciled-bidirectionally-with-the-restored-ledger-in-the-thaw-transaction

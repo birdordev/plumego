@@ -180,17 +180,26 @@ func previewBatchItem(ctx context.Context, tx *sql.Tx, actor identity.Scope, ite
 		}
 		return result, err
 	}
-	var busy bool
+	var busy, rolloutAllowed bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_operations
 		WHERE (scope_id,external_id)=($1,$2) AND status IN `+activeOperationStatuses+`)
 		OR ($3::bigint>0 AND EXISTS (SELECT 1 FROM cmp_instance_operations
 		WHERE (volume_scope_id,volume_id)=($3,$4) AND volume_scope_id IS NOT NULL
-		AND status IN `+activeOperationStatuses+`))`, target.ScopeID, item.AssetID, volume.ScopeID, item.VolumeID).Scan(&busy)
-	result.Reason = "ready"
-	if busy {
-		result.Reason = "busy"
+		AND status IN `+activeOperationStatuses+`)), cmp_account_operation_rollout_revision($5,$6,$7,$8)>=0`,
+		target.ScopeID, item.AssetID, volume.ScopeID, item.VolumeID, actor.Tenant, item.Account, item.Region, item.Action).
+		Scan(&busy, &rolloutAllowed)
+	if err != nil {
+		return result, err
 	}
-	return result, err
+	switch {
+	case busy:
+		result.Reason = "busy"
+	case !rolloutAllowed:
+		result.Reason = "rollout_blocked"
+	default:
+		result.Reason = "ready"
+	}
+	return result, nil
 }
 
 func (s Store) SubmitBatch(ctx context.Context, token string, scope identity.Scope, key string, input BatchInput) (BatchReceipt, error) {
