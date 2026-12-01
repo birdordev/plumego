@@ -51,15 +51,15 @@ func (c *Client) readDNSStatusTarget(ctx context.Context, scope provider.Scope, 
 	if !change.ValidFor(c.name) {
 		return provider.DNSRecord{}, &provider.Failure{Kind: provider.Unsupported}
 	}
-	return c.readDNSAddressRecord(ctx, scope, change.Zone, change.Record, false)
+	return c.readDNSRecordMatchingData(ctx, scope, change.Zone, change.Record, change.Record.Type == "CNAME")
 }
 
-func (c *Client) readDNSAddressRecord(ctx context.Context, scope provider.Scope, zone provider.DNSZoneRef, expected provider.DNSRecord, deleting bool) (provider.DNSRecord, error) {
-	record, err := c.readDNSRecord(ctx, scope, zone, expected.ID, deleting)
+func (c *Client) readDNSRecordMatchingData(ctx context.Context, scope provider.Scope, zone provider.DNSZoneRef, expected provider.DNSRecord, restrictedHuawei bool) (provider.DNSRecord, error) {
+	record, err := c.readDNSRecord(ctx, scope, zone, expected.ID, restrictedHuawei)
 	if err != nil {
 		return provider.DNSRecord{}, err
 	}
-	if !expected.MatchesAddressRecord(record) {
+	if !expected.MatchesData(record) {
 		return provider.DNSRecord{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return record, nil

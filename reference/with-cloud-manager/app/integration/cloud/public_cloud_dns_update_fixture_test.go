@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -62,13 +63,18 @@ func (f *dnsUpdateFixture) writeUpdate(t *testing.T, w http.ResponseWriter, r *h
 			r.Method == http.MethodPost && r.Host == "dnspod.tencentcloudapi.com" && r.Header.Get("X-TC-Version") == "2021-03-23" &&
 			r.Header.Get("X-TC-Token") == fixtureLaunchSession && validFixtureTencentSignature(r, body, fixtureLaunchKey, fixtureLaunchSecret)
 		if valid {
-			update.values = []string{fields[0].Value}
+			value := fields[0].Value
+			if f.alias {
+				valid = strings.HasSuffix(value, ".")
+				value = strings.TrimSuffix(value, ".")
+			}
+			update.values = []string{value}
 			update.ttl, _ = strconv.Atoi(fields[1].Value)
 		}
 	case provider.AlibabaECS:
 		q := r.URL.Query()
 		valid = len(q) == 6 && q.Get("RecordId") == recordID && q.Get("RR") == "www-100" &&
-			q.Get("Type") == "A" && q.Get("Line") == "default" && r.Host == "alidns.aliyuncs.com" && r.Method == http.MethodPost &&
+			q.Get("Type") == f.recordType() && q.Get("Line") == "default" && r.Host == "alidns.aliyuncs.com" && r.Method == http.MethodPost &&
 			r.Header.Get("X-ACS-Version") == "2015-01-09" && r.Header.Get("X-ACS-Security-Token") == fixtureLaunchSession &&
 			validFixtureAlibabaSignature(r, fixtureLaunchKey, fixtureLaunchSecret)
 		update.values = []string{q.Get("Value")}
@@ -81,7 +87,7 @@ func (f *dnsUpdateFixture) writeUpdate(t *testing.T, w http.ResponseWriter, r *h
 		}
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
-		valid = decoder.Decode(&input) == nil && input.Name == "www-100.example.test." && input.Type == "A" &&
+		valid = decoder.Decode(&input) == nil && input.Name == "www-100.example.test." && input.Type == f.recordType() &&
 			r.Host == "dns.cn-north-4.myhuaweicloud.com" && r.Header.Get("X-Auth-Token") == fixtureHuaweiIAM &&
 			r.Header.Get("Content-Type") == "application/json"
 		update.values, update.ttl = input.Records, input.TTL
@@ -113,10 +119,10 @@ func (f *dnsUpdateFixture) readUpdatedRecord(t *testing.T, w http.ResponseWriter
 	t.Helper()
 	state := f.lastUpdate.Load()
 	if state == nil {
-		state = &dnsFixtureUpdateRecord{values: []string{"192.0.2.42"}, ttl: 60}
+		state = &dnsFixtureUpdateRecord{values: []string{f.recordValue("192.0.2.42")}, ttl: 60}
 	}
 	if f.drift.Load() {
-		state = &dnsFixtureUpdateRecord{values: []string{"192.0.2.250"}, ttl: state.ttl}
+		state = &dnsFixtureUpdateRecord{values: []string{f.recordValue("192.0.2.250")}, ttl: state.ttl}
 	}
 	recordID := f.recordID()
 	switch f.vendor {
@@ -129,7 +135,7 @@ func (f *dnsUpdateFixture) readUpdatedRecord(t *testing.T, w http.ResponseWriter
 		}
 		domain, _ := strconv.Atoi(f.id)
 		testsupport.WriteJSON(t, w, map[string]any{"Response": map[string]any{"RecordInfo": map[string]any{
-			"Id": 101, "DomainId": domain, "SubDomain": "www-100", "RecordType": "A", "RecordLineId": "90=0",
+			"Id": 101, "DomainId": domain, "SubDomain": "www-100", "RecordType": f.recordType(), "RecordLineId": "90=0",
 			"Enabled": 1, "TTL": state.ttl, "Value": state.values[0],
 		}}})
 	case provider.AlibabaECS:
@@ -138,7 +144,7 @@ func (f *dnsUpdateFixture) readUpdatedRecord(t *testing.T, w http.ResponseWriter
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		testsupport.WriteJSON(t, w, map[string]any{"DomainId": f.id, "RecordId": recordID, "RR": "www-100", "Type": "A",
+		testsupport.WriteJSON(t, w, map[string]any{"DomainId": f.id, "RecordId": recordID, "RR": "www-100", "Type": f.recordType(),
 			"Status": "Enable", "Line": "default", "TTL": state.ttl, "Value": state.values[0], "Locked": false})
 	case provider.HuaweiECS:
 		if r.Method != http.MethodGet || r.Header.Get("X-Auth-Token") != fixtureHuaweiIAM {
@@ -155,7 +161,7 @@ func (f *dnsUpdateFixture) readUpdatedRecord(t *testing.T, w http.ResponseWriter
 			health = "fixture-health-check"
 		}
 		testsupport.WriteJSON(t, w, map[string]any{"id": recordID, "zone_id": f.id, "project_id": fixtureHuaweiProject,
-			"zone_name": "example.test.", "name": "www-100.example.test.", "type": "A", "ttl": state.ttl, "records": state.values,
+			"zone_name": "example.test.", "name": "www-100.example.test.", "type": f.recordType(), "ttl": state.ttl, "records": state.values,
 			"status": status, "default": false, "line": "default_view", "health_check_id": health})
 	}
 }

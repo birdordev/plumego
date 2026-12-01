@@ -110,7 +110,7 @@ func checkDNSRecordCreation(ctx context.Context, tx *sql.Tx, w *work) (int64, er
 		return 0, err
 	}
 	if normalized, ok := change.spec.Normalize(); !ok || normalized != change.spec ||
-		!publicCloudProvider(target.Provider) || !change.spec.InZone(change.zone) {
+		!publicCloudProvider(target.Provider) || !change.spec.InZone(change.zone) || !dnsTaskMatches(w, change.spec.Type) {
 		return 0, identity.ErrAccountStale
 	}
 	if err := inventory.CheckDNSZoneName(ctx, tx, scopeID, change.zone); err != nil {

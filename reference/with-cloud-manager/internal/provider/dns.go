@@ -63,6 +63,14 @@ func DNSName(raw string, owner bool) string {
 	return name
 }
 
+func dnsAliasTarget(raw string) string {
+	name := DNSName(raw, false)
+	if _, err := netip.ParseAddr(name); err == nil {
+		return ""
+	}
+	return name
+}
+
 func DNSRecordOwner(zone, relative string) string {
 	if relative == "@" {
 		return zone

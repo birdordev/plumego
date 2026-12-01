@@ -132,6 +132,13 @@ func dnsRelativeName(zone, name string) string {
 	return strings.TrimSuffix(name, "."+zone)
 }
 
+func tencentDNSRecordValue(recordType, value string) string {
+	if recordType == "CNAME" {
+		return value + "."
+	}
+	return value
+}
+
 func (c *Client) createTencentDNSRecord(ctx context.Context, zone provider.DNSZoneRef, spec provider.DNSRecordSpec, marker string) (provider.LaunchReceipt, error) {
 	id, err := strconv.ParseUint(zone.ID, 10, 64)
 	if err != nil || id == 0 {
@@ -144,7 +151,7 @@ func (c *Client) createTencentDNSRecord(ctx context.Context, zone provider.DNSZo
 		TTL                                                     int
 	}{
 		DomainID: id, Domain: zone.Name, SubDomain: dnsRelativeName(zone.Name, spec.Name), RecordType: spec.Type,
-		RecordLine: "默认", RecordLineId: "0", Value: spec.Value, Remark: marker, TTL: spec.TTL,
+		RecordLine: "默认", RecordLineId: "0", Value: tencentDNSRecordValue(spec.Type, spec.Value), Remark: marker, TTL: spec.TTL,
 	}
 	var result struct {
 		RecordId  uint64

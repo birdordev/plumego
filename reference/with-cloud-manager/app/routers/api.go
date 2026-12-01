@@ -79,6 +79,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		operations.ConsecutiveEvidenceMigration, operations.OperationPowerEvidenceMigration, operations.AlibabaClassicListenerRenameMigration,
 		operations.AlibabaClassicTargetGroupRenameMigration, operations.AlibabaClassicBackendWeightMigration,
 		operations.AlibabaClassicBackendDetachMigration, operations.AlibabaClassicBackendAttachMigration,
+		operations.DNSCNAMEMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
 		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration)
 	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration,

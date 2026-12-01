@@ -1,11 +1,10 @@
 {
-  "ui.check_the_full_record_name_address_type_and_ttl": "请核对完整记录名称、地址类型和 TTL。",
-  "ui.check_the_ip_address_and_ttl_of_the_record_type": "请核对记录类型对应的 IP 地址和 TTL。",
+  "ui.check_the_full_record_name_address_type_and_ttl": "请核对完整记录名称、类型、记录值和 TTL。",
+  "ui.check_the_ip_address_and_ttl_of_the_record_type": "请核对记录值和 TTL。",
   "ui.could_not_initialise_bonobo": "申请启用解析",
   "ui.dns_hidden_value_count": "已隐藏 {{0}} 个值",
   "ui.dns_snapshot_summary": "{{0}} · DNS 记录 {{1}} 条 · 采集于 {{2}}",
   "ui.full_name": "完整名称",
-  "ui.ip_address": "IP 地址",
   "ui.loading_dns_records": "正在加载 DNS 记录…",
   "ui.no_dns_snapshot_available_for_the_time_being": "暂时没有可用的 DNS 快照。",
   "ui.public_network_dns_parsing_records": "公网 DNS 解析记录",
@@ -13,7 +12,7 @@
   "ui.request_for_deletion_resolution": "申请删除解析",
   "ui.request_to_add_a_public_network_resolution_record": "申请添加公网解析记录",
   "ui.request_to_add_a_record": "申请添加记录",
-  "ui.request_to_change_address_or_ttl": "申请修改地址或 TTL",
+  "ui.request_to_change_address_or_ttl": "申请修改记录值或 TTL",
   "ui.request_to_change_the_public_network_resolution_record": "申请修改公网解析记录",
   "ui.request_to_delete_the_public_network_resolution_record": "申请删除公网解析记录",
   "ui.request_to_disable_public_network_resolution": "申请停用公网解析",
@@ -30,10 +29,12 @@
   "ui.this_record_is_deleted_after_independent_approval_recreate_the_re": "独立审批通过后删除此记录。删除后如需恢复，应重新创建记录。",
   "ui.ttl_seconds": "TTL（秒）",
   "ui.view_parsing_records": "查看解析记录",
-  "ui.dns_address_with_ttl": "当前地址 {{0}} · TTL {{1}} 秒",
+  "ui.dns_address_with_ttl": "当前记录值 {{0}} · TTL {{1}} 秒",
   "ui.dns_record_create_approval_hint": "{{0}} · {{1}}。创建记录需要独立审批。",
   "ui.dns_record_update_approval_hint": "{{0}} · {{1}}。修改记录需要独立审批。",
   "ui.dns_record_status_approval_hint": "当前状态：{{0}}。缓存时间：{{1}}。此操作需要独立审批。",
   "ui.dns_record_delete_cache_hint": "记录 ID：{{0}}。停用后缓存时间：{{1}}。",
-  "ui.dns_ttl_value": "TTL {{0}}"
+  "ui.dns_ttl_value": "TTL {{0}}",
+  "ui.dns_record_value": "记录值",
+  "ui.dns_target_domain": "目标域名"
 }

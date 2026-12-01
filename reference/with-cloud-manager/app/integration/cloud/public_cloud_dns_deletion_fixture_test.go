@@ -50,8 +50,8 @@ func (f *dnsDeletionFixture) serveDeletion(t *testing.T, w http.ResponseWriter, 
 		if f.attachedHealthCheck.Load() {
 			check = "fixture-health-check"
 		}
-		testsupport.WriteJSON(t, w, map[string]any{"id": f.recordID(), "name": "www-100.example.test.", "type": "A",
-			"status": state, "ttl": 60, "records": []string{"192.0.2.42"}, "zone_id": f.id, "zone_name": "example.test.",
+		testsupport.WriteJSON(t, w, map[string]any{"id": f.recordID(), "name": "www-100.example.test.", "type": f.recordType(),
+			"status": state, "ttl": 60, "records": []string{f.recordValue("192.0.2.42")}, "zone_id": f.id, "zone_name": "example.test.",
 			"project_id": fixtureHuaweiProject, "default": false, "line": "default_view", "health_check_id": check})
 		return
 	case r.Method == http.MethodGet && r.URL.Path == huaweiZone && r.Host == "dns.cn-north-4.myhuaweicloud.com":
@@ -70,7 +70,7 @@ func (f *dnsDeletionFixture) serveDeletion(t *testing.T, w http.ResponseWriter, 
 		}
 		f.deletions.Add(1)
 		f.created.Store(&dnsFixtureCreatedRecord{DNSRecordSpec: provider.DNSRecordSpec{
-			Name: "www-100.example.test", Type: "A", Value: "192.0.2.45", TTL: 60,
+			Name: "www-100.example.test", Type: f.recordType(), Value: f.recordValue("192.0.2.45"), TTL: 60,
 		}})
 		f.lastDeleted.Store(true)
 		conn, _, err := w.(http.Hijacker).Hijack()

@@ -1,6 +1,6 @@
 import { translate } from '../../../shared/i18n/runtime'
 import { OperationForm } from '../../operations/forms/OperationForm'
-import { dnsAddressRecordTypes, dnsCreationInputSchema } from './schema'
+import { dnsRecordTypes, dnsCreationInputSchema } from './schema'
 import type { DNSAsset } from './types'
 
 type Props = { base: string; asset: DNSAsset; observedAt: string; stamp: number }
@@ -21,9 +21,9 @@ export function DNSRecordCreateForm({ base, asset, observedAt, stamp }: Props) {
       }}>
       <label>{translate('ui.full_name')}<input name="name" required maxLength={254} placeholder={exampleRecordName} /></label>
       <label>{translate('ui.type')}<select name="type">
-        {Object.values(dnsAddressRecordTypes).map((type) => <option key={type} value={type}>{type}</option>)}
+        {Object.values(dnsRecordTypes).map((type) => <option key={type} value={type}>{type}</option>)}
       </select></label>
-      <label>{translate('ui.ip_address')}<input name="value" required maxLength={45} /></label>
+      <label>{translate('ui.dns_record_value')}<input name="value" required maxLength={254} /></label>
       <label>{translate('ui.ttl_seconds')}<input name="ttl" type="number" min={1} max={604800} defaultValue={600} required /></label>
     </OperationForm>
   </>

@@ -25,6 +25,12 @@ func NormalizeDNSUpdateValues(raw []string) ([]string, bool) {
 	values := make([]string, len(raw))
 	for i, address := range raw {
 		value, err := netip.ParseAddr(address)
+		if err != nil && len(raw) == 1 {
+			alias := dnsAliasTarget(address)
+			if alias != "" {
+				return []string{alias}, true
+			}
+		}
 		if err != nil || value.Zone() != "" {
 			return nil, false
 		}
@@ -37,7 +43,7 @@ func NormalizeDNSUpdateValues(raw []string) ([]string, bool) {
 
 func (c DNSRecordUpdate) ValidFor(vendor string) bool {
 	enabled, _ := DNSRecordEnabled(vendor, c.Record.Status)
-	if !enabled || !validDNSAddressRecord(c.Zone, c.Record) || c.TTL < 1 || c.TTL > 604800 {
+	if !enabled || !validDNSManagedRecord(c.Zone, c.Record) || c.TTL < 1 || c.TTL > 604800 {
 		return false
 	}
 	switch vendor {
@@ -52,7 +58,7 @@ func (c DNSRecordUpdate) ValidFor(vendor string) bool {
 	}
 	values, ok := NormalizeDNSUpdateValues(c.Values)
 	target := c.Target()
-	return ok && slices.Equal(values, c.Values) && validDNSAddressRecord(c.Zone, target) && !c.Record.MatchesAddressRecord(target)
+	return ok && slices.Equal(values, c.Values) && validDNSManagedRecord(c.Zone, target) && !c.Record.MatchesData(target)
 }
 
 func (c DNSRecordUpdate) Target() DNSRecord {

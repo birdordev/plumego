@@ -90,7 +90,7 @@ func checkDNSRecordDeletion(ctx context.Context, tx *sql.Tx, w *work) (int64, er
 	if err := json.Unmarshal(encoded, &deletion.Record); err != nil {
 		return 0, err
 	}
-	if !deletion.Valid() {
+	if !deletion.Valid() || !dnsTaskMatches(w, deletion.Record.Type) {
 		return 0, identity.ErrAccountStale
 	}
 	if err := inventory.CheckDNSZoneName(ctx, tx, scopeID, deletion.Zone); err != nil {
@@ -101,7 +101,7 @@ func checkDNSRecordDeletion(ctx context.Context, tx *sql.Tx, w *work) (int64, er
 		if err != nil {
 			return 0, err
 		}
-		if zone != deletion.Zone || record.Status != deletion.Record.Status || !deletion.Record.MatchesAddressRecord(record) {
+		if zone != deletion.Zone || record.Status != deletion.Record.Status || !deletion.Record.MatchesData(record) {
 			return 0, identity.ErrAccountStale
 		}
 	}

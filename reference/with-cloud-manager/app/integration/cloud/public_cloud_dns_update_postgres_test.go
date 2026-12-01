@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -126,6 +127,7 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 		if _, err := store.Approve(ctx, reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
+		assertDNSRecordTaskTopic(t, db, op.ID, f.alias)
 	}
 	wait := func(op operations.Operation, status string) operations.Operation {
 		t.Helper()
@@ -133,8 +135,8 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	}
 	snapshot := read()
 	update := operations.DNSRecordUpdateInput{Account: f.vendor, AssetID: f.id, RecordID: f.recordID(),
-		ObservedAt: snapshot.ObservedAt, Values: []string{"192.0.2.44"}, TTL: 300}
-	if f.vendor == provider.HuaweiECS {
+		ObservedAt: snapshot.ObservedAt, Values: []string{f.recordValue("192.0.2.44")}, TTL: 300}
+	if f.vendor == provider.HuaweiECS && !f.alias {
 		update.Values = append(update.Values, "192.0.2.43")
 	}
 	send := func(key string, payload operations.DNSRecordUpdateInput, status int) operations.Operation {
@@ -149,6 +151,12 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	send("wrong-address-family", invalid, http.StatusBadRequest)
 	invalid.Values = []string{"192.0.2.44", "192.0.2.44"}
 	send("duplicated-address", invalid, http.StatusBadRequest)
+	if f.alias {
+		invalid.Values = []string{"www-100.example.test."}
+		send("self-reference", invalid, http.StatusBadRequest)
+		invalid.Values = []string{"one.example.net", "two.example.net"}
+		send("multiple-alias-targets", invalid, http.StatusBadRequest)
+	}
 	invalid.Values, invalid.TTL = snapshot.Records[0].Values, snapshot.Records[0].TTL
 	send("no-change", invalid, http.StatusBadRequest)
 
@@ -189,10 +197,14 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	if err := json.Unmarshal(output.Bytes(), &op); err != nil || op.ID == "" || op.Action != "update-dns-record" {
 		t.Fatalf("invalid CLI receipt: %s %v", output.String(), err)
 	}
-	if f.vendor == provider.HuaweiECS {
+	if f.vendor == provider.HuaweiECS && !f.alias {
 		update.Values = []string{"192.0.2.43", "192.0.2.44"}
 	}
-	if replay := send("begin", update, http.StatusAccepted); replay.ID != op.ID || op.Status != "awaiting_approval" {
+	replayInput := update
+	if f.alias {
+		replayInput.Values = []string{strings.ToUpper(update.Values[0]) + "."}
+	}
+	if replay := send("begin", replayInput, http.StatusAccepted); replay.ID != op.ID || op.Status != "awaiting_approval" {
 		t.Fatalf("wrong idempotent receipt: %+v %+v", op, replay)
 	}
 	toDisable := false

@@ -10,6 +10,7 @@ import { DNSRecordDeleteForm } from './DNSRecordDeleteForm'
 import { DNSRecordStatusForm } from './DNSRecordStatusForm'
 import { DNSRecordUpdateForm } from './DNSRecordUpdateForm'
 import type { DNSAsset } from './types'
+import { dnsRecordTypes } from './schema'
 import { useDNSRecords } from './useDNSRecords'
 
 export default function DNSRecordsPanel({ base, asset, signal }: { base: string; asset: DNSAsset; signal: AbortSignal }) {
@@ -33,8 +34,10 @@ export default function DNSRecordsPanel({ base, asset, signal }: { base: string;
           const values = (record.values && formatList(record.values)) ||
             (record.value_count ? translate('ui.dns_hidden_value_count', formatNumber(record.value_count)) : '')
           const enabled = record.status === 'active' || record.status === 'enable'
+          const validType = record.type === dnsRecordTypes.ipv4 || record.type === dnsRecordTypes.ipv6 ||
+            (record.type === dnsRecordTypes.cname && record.name !== asset.name && record.values?.length === 1 && record.values[0] !== record.name)
           const editable = mayApply && !changed && !error && (enabled || record.status === 'disable') &&
-            (record.type === 'A' || record.type === 'AAAA') && Boolean(record.values?.length)
+            validType && Boolean(record.values?.length)
           const mayUpdate = editable && enabled && (
             (asset.provider === 'huawei-ecs' && !record.line) ||
             (['tencent-cvm', 'alibaba-ecs'].includes(asset.provider) && Boolean(record.line) && record.values?.length === 1)

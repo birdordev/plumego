@@ -32,9 +32,11 @@ cloud-manager refresh-huawei-dns-zone tenant-id account-id zone-id
 
 快照最多包含 5,000 条记录和 4 MiB 投影。记录包括名称、类型、TTL、厂商状态和可用的解析线路。A、AAAA、CNAME、NS、PTR 和 MX 返回通过类型校验的值。TXT、SRV、CAA、SOA 等类型只保存值数量。权限失败、分页错误和重叠刷新均保留上一份有效快照。读取受项目资产可见性及当前云凭据版本约束。该查询提供公网 DNS 盘点与记录快照。
 
+管理 CNAME 前应用 `0259_dns_cname_operations` 并升级 API 和长操作 Worker。CNAME 创建、修改、启停和删除使用独立队列。回退到旧 Worker 前，停止受理并排空该队列。
+
 ## 创建公网 DNS 记录
 
-运行 `cloud-manager migrate` 后，从已刷新的托管区快照选择“申请添加记录”。入口创建包含一个地址的 A 或 AAAA 记录集，使用默认解析线路。同名同类型记录、CNAME 冲突及子域委派会阻止提交或云端写入。TTL 接受 1 至 604800 秒，厂商套餐可能进一步限制取值。
+运行 `cloud-manager migrate` 后，从已刷新的托管区快照选择“申请添加记录”。入口在默认解析线路创建单地址 A、AAAA 记录或单目标 CNAME。CNAME 使用完整 ASCII 域名或 Punycode，大小写及尾点会归一化。托管区顶点、指向自身及同名已有记录的 CNAME 创建会被拒绝。同名同类型记录、CNAME 冲突及子域委派会阻止提交或云端写入。TTL 接受 1 至 604800 秒，厂商套餐可能进一步限制取值。
 
 ```bash
 cloud-manager operations create-dns-record tenant-id project-id \
@@ -65,7 +67,7 @@ API 为 `POST /v1/tenants/{tenant}/projects/{project}/dns-zones/records`，使�
 
 ## 启用或停用公网 DNS 解析
 
-执行 `cloud-manager migrate` 后，项目操作者可从 DNS 快照选择一条稳定状态的 A 或 AAAA 记录，提交启用或停用申请。请求固定托管区归属版本、快照时间及记录内容。申请必须经另一位项目成员审批，且同一托管区一次只允许一条进行中的变更。控制台在记录旁显示申请入口。
+执行 `cloud-manager migrate` 后，项目操作者可从 DNS 快照选择一条稳定状态的 A、AAAA 或 CNAME 记录，提交启用或停用申请。请求固定托管区归属版本、快照时间及记录内容。申请必须经另一位项目成员审批，且同一托管区一次只允许一条进行中的变更。控制台在记录旁显示申请入口。
 
 ```bash
 cloud-manager operations set-dns-record-status tenant-id project-id \
@@ -92,11 +94,11 @@ API 为 `POST /v1/tenants/{tenant}/projects/{project}/dns-zones/record-status`�
 
 Worker 在发送前核对厂商记录 ID、托管区归属、名称、类型、已投影线路、TTL、记录值和原状态。三家均使用专用状态接口。发送后仅用精确读取确认目标状态和其余字段。审批人可为待复核操作提交证据引用并恢复只读观测。确认成功会使写入前的快照失效，刷新后才能据新快照继续申请。DNS 客户端的缓存按各自 TTL 到期。
 
-## 修改公网 DNS 地址和 TTL
+## 修改公网 DNS 记录值和 TTL
 
-应用迁移 `0165_dns_record_update` 并升级 API 和 Worker。控制台从「查看解析记录」进入「申请修改地址或 TTL」。可以修改已启用 A 或 AAAA 记录的地址、TTL 或两者。腾讯云和阿里云每条记录接受一个地址，保留记录原有线路。华为云支持默认线路中没有健康检查或别名关联的普通记录集，可提交多个地址。TTL 使用秒，申请范围为 1 到 604800，并受各厂商及套餐限制。
+应用迁移 `0165_dns_record_update` 并升级 API 和 Worker。控制台从「查看解析记录」进入「申请修改地址或 TTL」。可以修改已启用的 A、AAAA 或 CNAME 记录值、TTL 或两者。CNAME 只接受一个目标域名。腾讯云和阿里云保留原线路。华为云管理默认线路中没有健康检查或厂商别名关联的普通记录集，A、AAAA 可提交多个地址。TTL 使用秒，申请范围为 1 到 604800，并受各厂商及套餐限制。
 
-`POST /v1/tenants/{tenant}/projects/{project}/dns-zones/record-update` 接收 `account`、托管区 `asset_id`、`record_id`、`observed_at`、`values` 和 `ttl`。请求携带 `Idempotency-Key` 和托管区归属版本的 `If-Match`。修改其中一项时，另一项填写当前值。目标地址须匹配记录类型，地址规范化排序并拒绝重复值。提交的原记录与目标值均可在审批详情中核对。
+`POST /v1/tenants/{tenant}/projects/{project}/dns-zones/record-update` 接收 `account`、托管区 `asset_id`、`record_id`、`observed_at`、`values` 和 `ttl`。请求携带 `Idempotency-Key` 和托管区归属版本的 `If-Match`。修改其中一项时，另一项填写当前值。目标值须匹配记录类型，地址规范化排序并拒绝重复值。提交的原记录与目标值均可在审批详情中核对。
 
 ```sh
 cloud-manager operations update-dns-record TENANT PROJECT \
@@ -109,7 +111,7 @@ cloud-manager operations update-dns-record TENANT PROJECT \
 
 ## 删除停用的公网 DNS 记录
 
-执行 `cloud-manager migrate` 应用 `0075_dns_record_deletion`。项目操作者可从托管区快照中为一条已停用的 A 或 AAAA 记录申请删除，审批人可查看该记录的厂商 ID、类型、地址、TTL 和已归档线路。必须经独立审批，同区创建、启停、修改及删除共用一份活动操作预约。执行要求云账号已启用写入，且 Worker 私有凭据配置显式设置 `"allow_dns_record_deletion": true`。
+执行 `cloud-manager migrate` 应用 `0075_dns_record_deletion`。项目操作者可从托管区快照中为一条已停用的 A、AAAA 或 CNAME 记录申请删除，审批人可查看该记录的厂商 ID、类型、地址、TTL 和已归档线路。必须经独立审批，同区创建、启停、修改及删除共用一份活动操作预约。执行要求云账号已启用写入，且 Worker 私有凭据配置显式设置 `"allow_dns_record_deletion": true`。
 
 ```bash
 cloud-manager operations delete-dns-record tenant-id project-id \
@@ -133,7 +135,7 @@ API 为 `POST /v1/tenants/{tenant}/projects/{project}/dns-zones/record-deletion`
 | 阿里云云解析 DNS | [DeleteDomainRecord](https://www.alibabacloud.com/help/en/dns/api-alidns-2015-01-09-deletedomainrecord) | `alidns:DeleteDomainRecord` |
 | 华为云 DNS 中国站 | [DeleteRecordSet](https://support.huaweicloud.com/api-dns/DeleteRecordSet.html) | `dns:recordset:delete` |
 
-Worker 发送前核对托管区身份、目标记录 ID、停用状态、名称、类型、已投影线路、TTL 和地址。华为云仅接受默认线路的非系统记录，并拦截别名及关联了健康检查的记录集。删除只发送一次。Worker 在两轮连续的完整分页读取中确认原记录 ID 已消失后才将操作标记成功。同名的新记录有独立 ID，保留在托管区中。404、分页中断及仍存在的原记录会清空连续缺失计数。
+Worker 发送前核对托管区身份、目标记录 ID、停用状态、名称、类型、已投影线路、TTL 和记录值。华为云仅接受默认线路的非系统记录，并拦截别名及关联了健康检查的记录集。删除只发送一次。Worker 在两轮连续的完整分页读取中确认原记录 ID 已消失后才将操作标记成功。同名的新记录有独立 ID，保留在托管区中。404、分页中断及仍存在的原记录会清空连续缺失计数。
 
 证据不足时，审批人可使用 `operations retry-observation TENANT PROJECT OPERATION --evidence-ref REF` 恢复只读核查。成功确认、旧快照失效及终态事件在同一事务内提交，刷新托管区可读取新快照。上线前需在对应厂商沙箱验证账号角色及记录类型。
 

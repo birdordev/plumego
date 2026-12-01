@@ -31,16 +31,28 @@ func DNSRecordEnabled(vendor, status string) (bool, bool) {
 
 func (c DNSRecordStatusChange) ValidFor(vendor string) bool {
 	enabled, stable := DNSRecordEnabled(vendor, c.Record.Status)
-	return stable && enabled != c.Enabled && validDNSAddressRecord(c.Zone, c.Record)
+	return stable && enabled != c.Enabled && validDNSManagedRecord(c.Zone, c.Record)
 }
 
-func validDNSAddressRecord(zone DNSZoneRef, record DNSRecord) bool {
-	return len(record.Values) > 0 && record.ValueCount == len(record.Values) &&
-		(record.Type == "A" || record.Type == "AAAA") && NormalizeDNSRecords(zone, []DNSRecord{record}) == nil
+func validDNSManagedRecord(zone DNSZoneRef, record DNSRecord) bool {
+	if len(record.Values) == 0 || record.ValueCount != len(record.Values) {
+		return false
+	}
+	switch record.Type {
+	case "A", "AAAA":
+	case "CNAME":
+		if len(record.Values) != 1 || record.Name == zone.Name || record.Values[0] == record.Name ||
+			dnsAliasTarget(record.Values[0]) != record.Values[0] {
+			return false
+		}
+	default:
+		return false
+	}
+	return NormalizeDNSRecords(zone, []DNSRecord{record}) == nil
 }
 
-// MatchesAddressRecord compares record data independently of its lifecycle status.
-func (r DNSRecord) MatchesAddressRecord(record DNSRecord) bool {
+// MatchesData compares record data independently of its lifecycle status.
+func (r DNSRecord) MatchesData(record DNSRecord) bool {
 	return record.ID == r.ID && record.Name == r.Name && record.Type == r.Type &&
 		record.Line == r.Line && record.TTL == r.TTL && record.ValueCount == r.ValueCount &&
 		slices.Equal(record.Values, r.Values)

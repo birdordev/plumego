@@ -418,6 +418,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateDNSRecordUpdate(ctx, db); err != nil {
 		return errors.New("DNS record update migration failed")
 	}
+	if err := operations.MigrateDNSCNAME(ctx, db); err != nil {
+		return errors.New("DNS CNAME operation migration failed")
+	}
 	if err := billing.MigrateAllocationPublish(ctx, db); err != nil {
 		return errors.New("billing allocation publish migration failed")
 	}

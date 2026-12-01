@@ -133,7 +133,7 @@ func testPublicCloudDNSDeletion(t *testing.T, f *dnsDeletionFixture) {
 	}
 	var snapshot inventory.DNSRecordsPage
 	testsupport.DecodeProjectData(t, request(http.MethodGet, recordsPath, actor, "", "", nil, http.StatusOK), &snapshot)
-	if len(snapshot.Records) != 1 || snapshot.Records[0].Type != "A" || snapshot.Records[0].Status == "disable" {
+	if len(snapshot.Records) != 1 || snapshot.Records[0].Type != f.recordType() || snapshot.Records[0].Status == "disable" {
 		t.Fatalf("unexpected snapshot: %+v", snapshot)
 	}
 	body := func(observed time.Time) []byte {
@@ -215,6 +215,7 @@ func testPublicCloudDNSDeletion(t *testing.T, f *dnsDeletionFixture) {
 		if _, err := store.Approve(ctx, reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
+		assertDNSRecordTaskTopic(t, db, op.ID, f.alias)
 	}
 	wait := func(op operations.Operation, state string) operations.Operation {
 		t.Helper()
@@ -259,7 +260,7 @@ func testPublicCloudDNSDeletion(t *testing.T, f *dnsDeletionFixture) {
 	testsupport.DecodeProjectData(t, request(http.MethodGet, root+"project/operations/"+op.ID, reviewer, "", "", nil, http.StatusOK), &approved)
 	intent := approved.DNSRecordDeletionIntent
 	if intent == nil || intent.ZoneName != "example.test" || intent.Record.ID != f.recordID() ||
-		intent.Record.Status != "disable" || len(intent.Record.Values) != 1 || intent.Record.Values[0] != "192.0.2.42" {
+		intent.Record.Status != "disable" || len(intent.Record.Values) != 1 || intent.Record.Values[0] != f.recordValue("192.0.2.42") {
 		t.Fatalf("approval missing exact DNS record: %+v", intent)
 	}
 	loseReplyAtPage.Store(4)

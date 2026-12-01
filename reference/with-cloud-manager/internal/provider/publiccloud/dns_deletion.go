@@ -21,7 +21,7 @@ func (c *Client) PrepareDNSRecordDeletion(ctx context.Context, scope provider.Sc
 	if err := c.verifyPublicDNSZone(ctx, target.Zone); err != nil {
 		return nil, err
 	}
-	record, err := c.readDNSAddressRecord(ctx, scope, target.Zone, target.Record, true)
+	record, err := c.readDNSRecordMatchingData(ctx, scope, target.Zone, target.Record, true)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +61,7 @@ func (c *Client) ObserveDNSRecordDeletion(ctx context.Context, scope provider.Sc
 			continue
 		}
 		stillRemoving := c.name == provider.HuaweiECS && record.Status == "pending_delete"
-		if !target.Record.MatchesAddressRecord(record) || (record.Status != target.Record.Status && !stillRemoving) {
+		if !target.Record.MatchesData(record) || (record.Status != target.Record.Status && !stillRemoving) {
 			return "", &provider.Failure{Kind: provider.PreconditionFailed}
 		}
 		return provider.ActionPending, nil

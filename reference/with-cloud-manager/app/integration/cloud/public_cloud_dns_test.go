@@ -57,6 +57,7 @@ func assertDNSConfirmationRecovered(t *testing.T, db *sql.DB, id string) {
 type dnsFixture struct {
 	vpcCreationFixture
 	command, id  string
+	alias        bool
 	mode         atomic.Int32
 	infoReads    atomic.Int32
 	lastDisabled atomic.Bool
@@ -377,6 +378,20 @@ type dnsFixtureUpdateRecord struct {
 	ttl    int
 }
 
+func (f *dnsFixture) recordType() string {
+	if f.alias {
+		return "CNAME"
+	}
+	return "A"
+}
+
+func (f *dnsFixture) recordValue(address string) string {
+	if f.alias {
+		return "edge-" + address[strings.LastIndexByte(address, '.')+1:] + ".example.net"
+	}
+	return address
+}
+
 func (f *dnsFixture) recordsPage(offset int) any {
 	total := 101
 	created := f.created.Load()
@@ -406,6 +421,7 @@ func (f *dnsFixture) recordsPage(offset int) any {
 		}
 		status, huaweiStatus, line := "Enable", "ACTIVE", "0"
 		if i == 100 {
+			typ, value = f.recordType(), f.recordValue("192.0.2.42")
 			line = "90=0"
 			if f.lastDisabled.Load() {
 				status, huaweiStatus = "Disable", "DISABLE"

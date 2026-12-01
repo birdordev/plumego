@@ -34,6 +34,7 @@ type dnsStatusFixture struct {
 	dnsFixture
 	writes atomic.Int32
 	drift  atomic.Bool
+	enable atomic.Bool
 }
 
 func TestAcceptancePublicCloudDNSStatus(t *testing.T) {
@@ -129,7 +130,7 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 	}
 	var snapshot inventory.DNSRecordsPage
 	testsupport.DecodeProjectData(t, request(http.MethodGet, recordsPath, actor, "", "", nil, http.StatusOK), &snapshot)
-	if len(snapshot.Records) != 1 || snapshot.Records[0].Type != "A" {
+	if len(snapshot.Records) != 1 || snapshot.Records[0].Type != f.recordType() {
 		t.Fatalf("unexpected snapshot: %+v", snapshot)
 	}
 	body := func(id string, observed time.Time, enabled bool) []byte {
@@ -192,6 +193,7 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 		if _, err := store.Approve(ctx, reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
+		assertDNSRecordTaskTopic(t, db, op.ID, f.alias)
 	}
 	wait := func(op operations.Operation, state string) operations.Operation {
 		t.Helper()
@@ -271,6 +273,16 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 	if len(snapshot.Records) != 1 || snapshot.Records[0].Status != "disable" {
 		t.Fatalf("reloaded wrong record status: %+v", snapshot)
 	}
+	if f.alias {
+		f.enable.Store(true)
+		writeAccess.Store(true)
+		op := submit("project", "enable-alias", body(f.recordID(), snapshot.ObservedAt, true), http.StatusAccepted)
+		approve(op)
+		wait(op, "succeeded")
+		if f.writes.Load() != 2 || f.lastDisabled.Load() {
+			t.Fatal("enabling the alias did not converge with a single write")
+		}
+	}
 }
 
 func (f *dnsStatusFixture) recordID() string {
@@ -283,9 +295,13 @@ func (f *dnsStatusFixture) recordID() string {
 func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
 	recordID := f.recordID()
-	value := "192.0.2.42"
+	value := f.recordValue("192.0.2.42")
 	if f.drift.Load() {
-		value = "192.0.2.43"
+		value = f.recordValue("192.0.2.43")
+	}
+	requestedStatus := "DISABLE"
+	if f.enable.Load() {
+		requestedStatus = "ENABLE"
 	}
 	write := false
 	switch {
@@ -297,7 +313,7 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 			!validFixtureTencentSignature(r, body, fixtureLaunchKey, fixtureLaunchSecret) ||
 			string(request["RecordId"]) != recordID || string(request["DomainId"]) != f.id ||
 			string(request["Domain"]) != `"example.test"` ||
-			(write && (len(request) != 4 || string(request["Status"]) != `"DISABLE"`)) ||
+			(write && (len(request) != 4 || string(request["Status"]) != strconv.Quote(requestedStatus))) ||
 			(!write && len(request) != 3) {
 			t.Errorf("invalid DNSPod record status request: %s", r.Header.Get("X-TC-Action"))
 			http.Error(w, "invalid request", http.StatusBadRequest)
@@ -310,7 +326,7 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 			}
 			zone, _ := strconv.Atoi(f.id)
 			testsupport.WriteJSON(t, w, map[string]any{"Response": map[string]any{"RecordInfo": map[string]any{
-				"Id": 101, "DomainId": zone, "SubDomain": "www-100", "RecordType": "A", "RecordLineId": "90=0",
+				"Id": 101, "DomainId": zone, "SubDomain": "www-100", "RecordType": f.recordType(), "RecordLineId": "90=0",
 				"Enabled": enabled, "Value": value, "TTL": 60}}})
 			return
 		}
@@ -318,7 +334,7 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 		write = r.Header.Get("X-ACS-Action") == "SetDomainRecordStatus"
 		query := r.URL.Query()
 		if !validFixtureAlibabaSignature(r, fixtureLaunchKey, fixtureLaunchSecret) || query.Get("RecordId") != recordID ||
-			(write && (len(query) != 2 || query.Get("Status") != "Disable")) ||
+			(write && (len(query) != 2 || !strings.EqualFold(query.Get("Status"), requestedStatus))) ||
 			(!write && len(query) != 1) {
 			t.Errorf("invalid AliDNS record status request: %s", r.Header.Get("X-ACS-Action"))
 			http.Error(w, "invalid request", http.StatusBadRequest)
@@ -330,7 +346,7 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 				state = "Disable"
 			}
 			testsupport.WriteJSON(t, w, map[string]any{"DomainId": f.id, "RecordId": recordID, "RR": "www-100",
-				"Type": "A", "Status": state, "Line": "default", "TTL": 60, "Value": value, "Locked": false})
+				"Type": f.recordType(), "Status": state, "Line": "default", "TTL": 60, "Value": value, "Locked": false})
 			return
 		}
 	case r.Host == "dns.cn-north-4.myhuaweicloud.com" &&
@@ -342,13 +358,17 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 		}
 		if write {
 			data, err := io.ReadAll(r.Body)
-			if err != nil || string(data) != `{"status":"DISABLE"}` || r.URL.Path != "/v2.1/recordsets/"+recordID+"/statuses/set" {
+			if err != nil || string(data) != `{"status":`+strconv.Quote(requestedStatus)+`}` || r.URL.Path != "/v2.1/recordsets/"+recordID+"/statuses/set" {
 				t.Error("invalid Huawei DNS status request")
 				http.Error(w, "invalid request", http.StatusBadRequest)
 				return
 			}
 		} else {
-			if r.Method != http.MethodGet || r.URL.Path != "/v2/zones/"+f.id+"/recordsets/"+recordID {
+			version := "/v2"
+			if f.alias {
+				version = "/v2.1"
+			}
+			if r.Method != http.MethodGet || r.URL.Path != version+"/zones/"+f.id+"/recordsets/"+recordID {
 				t.Error("invalid Huawei DNS target read")
 				http.Error(w, "invalid request", http.StatusBadRequest)
 				return
@@ -357,8 +377,8 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 			if f.lastDisabled.Load() {
 				state = "DISABLE"
 			}
-			testsupport.WriteJSON(t, w, map[string]any{"id": recordID, "name": "www-100.example.test.", "type": "A",
-				"status": state, "ttl": 60, "records": []string{value}, "zone_id": f.id, "zone_name": "example.test.", "project_id": fixtureHuaweiProject, "default": false})
+			testsupport.WriteJSON(t, w, map[string]any{"id": recordID, "name": "www-100.example.test.", "type": f.recordType(),
+				"status": state, "ttl": 60, "records": []string{value}, "zone_id": f.id, "zone_name": "example.test.", "project_id": fixtureHuaweiProject, "default": false, "line": "default_view"})
 			return
 		}
 	default:
@@ -367,8 +387,8 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 	}
 
 	f.writes.Add(1)
-	f.lastDisabled.Store(true)
-	f.drift.Store(true)
+	f.lastDisabled.Store(!f.enable.Load())
+	f.drift.Store(!f.enable.Load())
 	conn, _, err := w.(http.Hijacker).Hijack()
 	if err != nil {
 		t.Error(err)

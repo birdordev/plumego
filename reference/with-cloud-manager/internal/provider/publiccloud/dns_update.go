@@ -19,7 +19,7 @@ func (c *Client) PrepareDNSRecordUpdate(ctx context.Context, scope provider.Scop
 	if err != nil {
 		return nil, err
 	}
-	if record.Status != change.Record.Status || !change.Record.MatchesAddressRecord(record) {
+	if record.Status != change.Record.Status || !change.Record.MatchesData(record) {
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return func(ctx context.Context) (string, error) {
@@ -41,11 +41,11 @@ func (c *Client) ObserveDNSRecordUpdate(ctx context.Context, scope provider.Scop
 	if err != nil {
 		return "", err
 	}
-	desired := change.Target().MatchesAddressRecord(record)
+	desired := change.Target().MatchesData(record)
 	if record.Status == change.Record.Status && desired {
 		return provider.ActionSucceeded, nil
 	}
-	if (desired || change.Record.MatchesAddressRecord(record)) &&
+	if (desired || change.Record.MatchesData(record)) &&
 		(record.Status == change.Record.Status || (c.name == provider.HuaweiECS && record.Status == "pending_update")) {
 		return provider.ActionPending, nil
 	}
@@ -75,7 +75,7 @@ func (c *Client) updateTencentDNSRecord(ctx context.Context, change provider.DNS
 	params := struct {
 		tencentDNSRecordInput
 		FieldList []field
-	}{target, []field{{"value", change.Values[0]}, {"ttl", strconv.Itoa(change.TTL)}}}
+	}{target, []field{{"value", tencentDNSRecordValue(change.Record.Type, change.Values[0])}, {"ttl", strconv.Itoa(change.TTL)}}}
 	var result struct {
 		RecordId  uint64
 		RequestId string

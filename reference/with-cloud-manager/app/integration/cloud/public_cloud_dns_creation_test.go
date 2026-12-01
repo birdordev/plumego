@@ -49,18 +49,22 @@ func TestDNSCreationOperationRequests(t *testing.T) {
 }
 
 func TestAcceptancePublicCloudDNSCreation(t *testing.T) {
-	for _, f := range []*dnsCreationFixture{
+	for _, f := range dnsCreationFixtures() {
+		t.Run(f.command, func(t *testing.T) {
+			t.Parallel()
+			testPublicCloudDNSCreation(t, f)
+		})
+	}
+}
+
+func dnsCreationFixtures() []*dnsCreationFixture {
+	return []*dnsCreationFixture{
 		{dnsFixture: dnsFixture{vpcCreationFixture: vpcCreationFixture{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou", parent: "fixture"},
 			command: "tencent", id: "6501"}},
 		{dnsFixture: dnsFixture{vpcCreationFixture: vpcCreationFixture{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou", parent: "fixture"},
 			command: "alibaba", id: "alidns-fixture"}},
 		{dnsFixture: dnsFixture{vpcCreationFixture: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4", parent: "fixture"},
 			command: "huawei", id: "97000000000040008000000000000001"}},
-	} {
-		t.Run(f.command, func(t *testing.T) {
-			t.Parallel()
-			testPublicCloudDNSCreation(t, f)
-		})
 	}
 }
 
@@ -163,6 +167,15 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	base := body(spec, snapshot.ObservedAt)
 	submit("project", "stale", body(spec, snapshot.ObservedAt.Add(time.Second)), http.StatusPreconditionFailed)
 	submit("project", "conflict", body(provider.DNSRecordSpec{Name: "www-100.example.test", Type: "A", Value: "192.0.2.43", TTL: 60}, snapshot.ObservedAt), http.StatusConflict)
+	if f.alias {
+		conflicting := spec
+		conflicting.Name = "www-099.example.test"
+		submit("project", "same-name-address", body(conflicting, snapshot.ObservedAt), http.StatusConflict)
+		conflicting.Name = "example.test"
+		submit("project", "zone-apex", body(conflicting, snapshot.ObservedAt), http.StatusBadRequest)
+		conflicting.Name, conflicting.Value = spec.Name, spec.Name+"."
+		submit("project", "self-reference", body(conflicting, snapshot.ObservedAt), http.StatusBadRequest)
+	}
 	submit("project", "outside", body(provider.DNSRecordSpec{Name: "another.example.net", Type: spec.Type, Value: spec.Value, TTL: spec.TTL}, snapshot.ObservedAt), http.StatusBadRequest)
 	submit("other", "not-owned", base, http.StatusForbidden)
 
@@ -201,6 +214,7 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 		if _, err := store.Approve(ctx, reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
+		assertDNSRecordTaskTopic(t, db, op.ID, f.alias)
 	}
 	wait := func(op operations.Operation, state string) operations.Operation {
 		t.Helper()
@@ -225,6 +239,13 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	op := submit("project", "create", base, http.StatusAccepted)
 	if replayed := submit("project", "create", base, http.StatusAccepted); replayed.ID != op.ID {
 		t.Fatal("idempotent replay did not return the same operation")
+	}
+	if f.alias {
+		alternate := spec
+		alternate.Value = strings.ToUpper(spec.Value) + "."
+		if replayed := submit("project", "create", body(alternate, snapshot.ObservedAt), http.StatusAccepted); replayed.ID != op.ID {
+			t.Fatal("canonical alias replay returned a different operation")
+		}
 	}
 	submit("project", "concurrent", base, http.StatusConflict)
 	approve(op)
@@ -300,6 +321,9 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 }
 
 func (f *dnsCreationFixture) spec() provider.DNSRecordSpec {
+	if f.alias {
+		return provider.DNSRecordSpec{Name: "www-new.example.test", Type: "CNAME", Value: "edge-new.example.net", TTL: 600}
+	}
 	if f.vendor == provider.HuaweiECS {
 		return provider.DNSRecordSpec{Name: "www-new.example.test", Type: "AAAA", Value: "2001:db8::42", TTL: 600}
 	}
@@ -328,12 +352,12 @@ func (f *dnsCreationFixture) serveCreation(t *testing.T, w http.ResponseWriter, 
 		if err != nil || json.Unmarshal(body, &payload) != nil ||
 			!validFixtureTencentSignature(r, body, fixtureLaunchKey, fixtureLaunchSecret) ||
 			strconv.Itoa(payload.DomainId) != f.id || payload.Domain != "example.test" ||
-			payload.RecordLine != "默认" || payload.RecordLineId != "0" {
+			payload.RecordLine != "默认" || payload.RecordLineId != "0" || (f.alias && payload.Value != want.Value+".") {
 			t.Error("invalid DNSPod create wire contract")
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
-		actual = dnsFixtureCreatedRecord{provider.DNSRecordSpec{Name: payload.SubDomain + "." + payload.Domain, Type: payload.RecordType, Value: payload.Value, TTL: payload.TTL}, payload.Remark}
+		actual = dnsFixtureCreatedRecord{provider.DNSRecordSpec{Name: payload.SubDomain + "." + payload.Domain, Type: payload.RecordType, Value: strings.TrimSuffix(payload.Value, "."), TTL: payload.TTL}, payload.Remark}
 	case r.Host == "alidns.aliyuncs.com" && r.Header.Get("X-ACS-Action") == "AddDomainRecord":
 		query := r.URL.Query()
 		ttl, err := strconv.Atoi(query.Get("TTL"))

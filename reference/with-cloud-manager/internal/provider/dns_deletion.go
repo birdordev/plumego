@@ -2,14 +2,14 @@ package provider
 
 import "context"
 
-// DNSRecordDeletion binds a deletion to the observed disabled address record.
+// DNSRecordDeletion binds a deletion to the observed disabled record.
 type DNSRecordDeletion struct {
 	Zone   DNSZoneRef
 	Record DNSRecord
 }
 
 func (d DNSRecordDeletion) Valid() bool {
-	return d.Record.Status == "disable" && validDNSAddressRecord(d.Zone, d.Record)
+	return d.Record.Status == "disable" && validDNSManagedRecord(d.Zone, d.Record)
 }
 
 type DNSRecordDeleter interface {

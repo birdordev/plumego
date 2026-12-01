@@ -967,13 +967,9 @@ func (s Store) enqueue(ctx context.Context, tx *sql.Tx, tenant string, op Operat
 	if op.UpdatedAt != nil {
 		stamp = *op.UpdatedAt
 	}
-	queueTopic := topic
-	if op.ResourceKind == provider.LoadBalancer {
-		var err error
-		queueTopic, err = loadBalancerEnqueueTopic(ctx, tx, op)
-		if err != nil {
-			return err
-		}
+	queueTopic, err := operationTaskTopic(ctx, tx, op)
+	if err != nil {
+		return err
 	}
 	return s.queue.InsertTx(ctx, tx, mq.Task{ID: op.ID, TenantID: tenant, Topic: queueTopic, Payload: []byte(op.ID),
 		MaxAttempts: operationAttemptBudget(op.Action), AvailableAt: stamp, CreatedAt: stamp, UpdatedAt: stamp})

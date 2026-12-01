@@ -91,7 +91,7 @@ func checkDNSRecordStatus(ctx context.Context, tx *sql.Tx, w *work) (int64, erro
 	if err := json.Unmarshal(encoded, &change.Record); err != nil {
 		return 0, err
 	}
-	if !change.ValidFor(target.Provider) {
+	if !change.ValidFor(target.Provider) || !dnsTaskMatches(w, change.Record.Type) {
 		return 0, identity.ErrAccountStale
 	}
 	if err := inventory.CheckDNSZoneName(ctx, tx, scopeID, change.Zone); err != nil {
@@ -102,7 +102,7 @@ func checkDNSRecordStatus(ctx context.Context, tx *sql.Tx, w *work) (int64, erro
 		if err != nil {
 			return 0, err
 		}
-		if zone != change.Zone || record.Status != change.Record.Status || !change.Record.MatchesAddressRecord(record) {
+		if zone != change.Zone || record.Status != change.Record.Status || !change.Record.MatchesData(record) {
 			return 0, identity.ErrAccountStale
 		}
 	}
