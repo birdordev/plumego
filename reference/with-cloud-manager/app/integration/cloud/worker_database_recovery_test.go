@@ -74,7 +74,7 @@ func TestAcceptancePriorityCloudWorkerDatabaseRecovery(t *testing.T) {
 				count(*) FILTER (WHERE e.status='applying'),count(*) FILTER (WHERE e.status='observing'),
 				count(*) FILTER (WHERE e.status='succeeded'),
 				(SELECT is_called FROM fixture_claim) AND (SELECT is_called FROM fixture_receipt) AND (SELECT is_called FROM fixture_ack)
-				AND (SELECT is_called FROM fixture_confirmation)
+				AND (SELECT is_called FROM fixture_confirmation) AND (SELECT is_called FROM fixture_dispatch)
 				FROM cmp_instance_operations o JOIN cmp_operation_tasks q ON q.id=o.operation_id
 				JOIN cmp_instance_operation_events e USING (operation_id)
 				WHERE o.operation_id=$1 GROUP BY o.status,o.provider_request_id,q.attempts`, accepted.ID).
@@ -86,6 +86,60 @@ func TestAcceptancePriorityCloudWorkerDatabaseRecovery(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAcceptanceWorkerDoesNotSendAfterDispatchCommitReplyLoss(t *testing.T) {
+	db := dbtest.Open(t)
+	if err := cloudmanager.MigrateCloudManager(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	target := priorityRolloutTargets()[0]
+	fixture := target.fixture()
+	seedPowerDrillData(t, db, fixture, target.parked)
+	accepted := submitPITRPower(t, pitrAPI(t, db), fixture, "start", "dispatch-commit-reply-loss")
+	workerDB, fault := workerDBWithLostCommitReply(t, db)
+	fixture.beforeRead = func(context.Context) error {
+		fault.armed.Store(true)
+		return nil
+	}
+	fixture.revokeOnRead.Store(true)
+	dispatchStepFinished := make(chan struct{})
+	fault.afterLostCommit = sync.OnceFunc(func() { close(dispatchStepFinished) })
+	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fixture.serve(t, w, r)
+	}))
+	defer remote.Close()
+	endpoint, err := url.Parse(remote.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
+	profile := pitrWorkerProfile(t, fixture)
+	stop := startPITRWorker(t, workerDB, profile, "dispatch", transport)
+	defer stop()
+	pitrWait(t, "worker to leave the dispatch step", func(context.Context) (bool, error) {
+		select {
+		case <-dispatchStepFinished:
+			return true, nil
+		default:
+			return false, nil
+		}
+	})
+	stop()
+	assertPITREvidence(t, db, accepted.ID, "applying", "leased", false)
+	if fixture.writes.Load() != 0 {
+		t.Fatal("worker sent a request after losing the dispatch commit reply")
+	}
+
+	fixture.running.Store(true)
+	pitrExec(t, db, "UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1", accepted.ID)
+	stopReadback := startPITRWorker(t, db, profile, "observe-only", transport)
+	defer stopReadback()
+	waitPITRDone(t, db, accepted.ID)
+	if fixture.writes.Load() != 0 {
+		t.Fatal("lease takeover sent another provider request")
+	}
+	assertPITRProjection(t, db, fixture, "running")
 }
 
 func TestAcceptanceWorkerClaimCancellation(t *testing.T) {
@@ -155,6 +209,7 @@ func workerDBWithLostCommitReply(t *testing.T, db *sql.DB) (*sql.DB, *commitRepl
 type commitReplyFault struct {
 	driver.Connector
 	interruptCommit  func()
+	afterLostCommit  func()
 	armed, replyLost atomic.Bool
 }
 
@@ -177,6 +232,13 @@ type workerTestConn interface {
 type commitReplyFaultConn struct {
 	workerTestConn
 	fault *commitReplyFault
+}
+
+func (c *commitReplyFaultConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	if c.fault.afterLostCommit != nil && query == "SELECT clock_timestamp()" && c.fault.replyLost.Load() {
+		c.fault.afterLostCommit()
+	}
+	return c.workerTestConn.QueryContext(ctx, query, args)
 }
 
 func (c *commitReplyFaultConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
@@ -213,6 +275,7 @@ func (tx *commitReplyFaultTx) Commit() error {
 func installWorkerDatabaseFaults(t *testing.T, db *sql.DB) {
 	t.Helper()
 	pitrExec(t, db, `CREATE SEQUENCE fixture_claim;
+		CREATE SEQUENCE fixture_dispatch;
 		CREATE SEQUENCE fixture_receipt;
 		CREATE SEQUENCE fixture_confirmation;
 		CREATE SEQUENCE fixture_ack;
@@ -243,5 +306,16 @@ func installWorkerDatabaseFaults(t *testing.T, db *sql.DB) {
 		CREATE TRIGGER fixture_worker_queue BEFORE UPDATE ON cmp_operation_tasks
 			FOR EACH ROW EXECUTE FUNCTION fixture_fail_worker_queue();
 		CREATE TRIGGER fixture_worker_receipt BEFORE UPDATE ON cmp_instance_operations
-			FOR EACH ROW EXECUTE FUNCTION fixture_fail_worker_receipt();`)
+			FOR EACH ROW EXECUTE FUNCTION fixture_fail_worker_receipt();
+		CREATE FUNCTION fixture_fail_worker_dispatch() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NOT (SELECT is_called FROM fixture_dispatch) THEN
+				PERFORM nextval('fixture_dispatch');
+				RAISE EXCEPTION 'fixture worker dispatch commit conflict' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE CONSTRAINT TRIGGER fixture_worker_dispatch AFTER INSERT ON cmp_instance_operation_events
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.status='applying')
+			EXECUTE FUNCTION fixture_fail_worker_dispatch();`)
 }

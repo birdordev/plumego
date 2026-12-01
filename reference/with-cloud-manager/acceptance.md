@@ -218,10 +218,12 @@ go -C reference/with-cloud-manager test -race ./internal/controller \
 
 ```sh
 go -C reference/with-cloud-manager test -race ./app/integration/cloud \
-  -run '^TestAcceptancePriorityCloudWorkerDatabaseRecovery$' -count=1
+  -run '^TestAcceptance(PriorityCloudWorkerDatabaseRecovery|WorkerDoesNotSendAfterDispatchCommitReplyLoss)$' -count=1
 ```
 
-分别用腾讯云、阿里云和华为云的实例启动协议夹具验证领取只读错误、回执事务序列化冲突、已提交回执的响应丢失和队列确认冲突。核对每个厂商只接收一次启动请求，账本保留原回执，派发、观测和成功事件各一条。
+分别用腾讯云、阿里云和华为云的实例启动协议夹具验证领取只读错误、派发和回执事务序列化冲突、已提交回执的响应丢失和队列确认冲突。核对派发登记在原租约内重试，尝试次数仍为两次，每个厂商只接收一次启动请求，账本保留原回执，派发、观测和成功事件各一条。
+
+腾讯云协议夹具还会丢弃派发登记的成功提交响应。原 Worker 退出派发步骤时，账本保留 `applying`，厂商收到零次写请求。租约接管后，只读 Worker 根据厂商观测结案，写请求仍为零次。
 
 用同一数据库配置运行 `go -C reference/with-cloud-manager test -race ./app/integration/cloud -run '^TestAcceptancePublicCloud(Instance|Volume)Creation$' -count=1`。三云实例和云盘创建夹具在资产登记事务中先注入序列化冲突，再丢弃成功提交的响应。验收核对队列结算、原云端写入次数、资产归属、迟到盘点拒绝和成功事件唯一性。
 

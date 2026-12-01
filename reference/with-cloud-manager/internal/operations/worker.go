@@ -530,6 +530,21 @@ func checkOperationDispatchPolicy(ctx context.Context, tx *sql.Tx, w *work) erro
 }
 
 func (s Store) prepareMutation(ctx context.Context, task mq.Task, arm bool, preservedDisks *provider.PreservedDeletionDisks) (work, error) {
+	if !arm {
+		return s.prepareMutationOnce(ctx, task, false, preservedDisks)
+	}
+	ctx, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
+	defer cancel()
+	var prepared work
+	err := pgretry.Retry(ctx, func(ctx context.Context) error {
+		var err error
+		prepared, err = s.prepareMutationOnce(ctx, task, true, preservedDisks)
+		return err
+	})
+	return prepared, err
+}
+
+func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, preservedDisks *provider.PreservedDeletionDisks) (work, error) {
 	w := work{queueTopic: task.Topic}
 	var deferred bool
 	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
@@ -544,6 +559,10 @@ func (s Store) prepareMutation(ctx context.Context, task mq.Task, arm bool, pres
 		if s.observationOnly && (arm || (w.Status != "applying" && w.Status != "observing")) {
 			return mq.ErrLeaseLost
 		}
+		// 提交响应丢失后，已进入执行阶段的操作只能通过原有观测流程继续。
+		if arm && w.Status != "queued" {
+			return mq.ErrLeaseLost
+		}
 		if terminal(w.Status) {
 			return nil
 		}
@@ -556,9 +575,6 @@ func (s Store) prepareMutation(ctx context.Context, task mq.Task, arm bool, pres
 		}
 		if task.Topic == tencentRetirementObservationTopic && (arm || w.Action != retireInstance || w.Status != "observing" ||
 			(w.OutcomeReason != observationRestarted && w.OutcomeReason != observationQueueRestarted)) {
-			return mq.ErrLeaseLost
-		}
-		if arm && w.Status != "queued" {
 			return mq.ErrLeaseLost
 		}
 		if w.Status == "queued" {
