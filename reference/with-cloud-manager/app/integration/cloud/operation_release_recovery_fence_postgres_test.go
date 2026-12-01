@@ -94,6 +94,18 @@ func TestAcceptanceReleaseRolloutAfterRecovery(t *testing.T) {
 	if err != nil || thawed.Frozen {
 		t.Fatalf("could not thaw recovery: %v", err)
 	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/tenants/tenant/projects/project/operation-rollout", nil)
+	r.Header.Set("Authorization", "Bearer "+pitrServiceToken)
+	api.ServeHTTP(w, r)
+	var payload struct {
+		Data operations.ProjectRolloutSnapshot `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || w.Code != http.StatusOK || payload.Data.Recovery == nil ||
+		payload.Data.Recovery.Generation != frozen.Generation || payload.Data.Recovery.ThawedAt.IsZero() ||
+		payload.Data.ThawProofSHA256 == "" || payload.Data.ThawProofSHA256 != thawed.ThawProofSHA256 {
+		t.Fatalf("rollout did not expose the committed thaw proof: %d %s (%v)", w.Code, w.Body.String(), err)
+	}
 	t.Run("old dispatch", func(t *testing.T) {
 		check(t, old, from, until, "rollout_scope_unverified")
 	})

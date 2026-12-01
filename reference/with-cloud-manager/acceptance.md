@@ -684,6 +684,8 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 对要求主备切换或时间点恢复的发布，在策略的 `recovery` 指定验收。最多 16 项，`kind` 为 `failover` 或 `pitr`。必须同时开启 `require_api_revision` 和 `require_worker_revision`。两个引用的用例须属于同一厂商、账号和地域，终态均为 `succeeded`。前者应在恢复点前已经确认，后者应在恢复点前完成首次派发，恢复就绪后通过只读观测成功结算。每次演练选择独立操作 ID。
 
+核验目标环境最近一次实际解冻时，在相应 `recovery` 策略项开启 `require_live_thaw_proof: true`，并在同名签名证据项提供 `thaw_proof` 的 `{path, sha256}`。保留已通过 `operation-recovery thaw` 的签名证明原始字节。门禁读取当前项目的主库放量快照，核对解冻代次、实际解冻时刻以及主库提交的证明摘要，并逐笔比较批准操作的作用域、终态、受理时间和资源目标。受理时尚未分配的资产 ID 可沿用证明中的空字符串。新一轮冻结、当前证明缺失或与时间线不符时，报告 `recovery_live_thaw_mismatch`。证明本身无效或操作对不上时，分别报告 `recovery_thaw_proof_unverified`、`recovery_thaw_effect_mismatch`。历史演练可继续使用原有时间线规则。
+
 ```json
 {
   "recovery": [

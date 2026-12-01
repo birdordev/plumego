@@ -23,6 +23,7 @@ type releaseRecoveryCase struct {
 	MaximumReconciliationMS int64                           `json:"maximum_reconciliation_ms"`
 	AdmissionCoverage       *releaseRecoveryAdmissionPolicy `json:"admission_coverage,omitempty"`
 	RequireEventContinuity  bool                            `json:"require_event_continuity,omitempty"`
+	RequireLiveThawProof    bool                            `json:"require_live_thaw_proof,omitempty"`
 }
 
 type releaseRecoveryArchive struct {
@@ -30,6 +31,7 @@ type releaseRecoveryArchive struct {
 	Timeline          releaseArtifact                  `json:"timeline"`
 	ReceiptManifest   releaseArtifact                  `json:"receipt_manifest"`
 	ReceiptReport     releaseArtifact                  `json:"receipt_report"`
+	ThawProof         *releaseArtifact                 `json:"thaw_proof,omitempty"`
 	AdmissionCoverage *releaseRecoveryAdmissionArchive `json:"admission_coverage,omitempty"`
 }
 
@@ -86,6 +88,7 @@ type releaseRecoveryResult struct {
 	Passed             bool                   `json:"passed"`
 
 	EventContinuityVerified *bool `json:"event_continuity_verified,omitempty"`
+	ThawProofVerified       *bool `json:"thaw_proof_verified,omitempty"`
 }
 
 func validReleaseRecoveryPolicy(policy operationReleasePolicy) bool {
@@ -122,18 +125,22 @@ func validReleaseRecoveryArchive(cases []releaseRecoveryCase, files []releaseRec
 	if len(cases) != len(files) {
 		return false
 	}
-	names := make(map[string]bool, len(cases))
+	names := make(map[string]releaseRecoveryCase, len(cases))
 	for _, c := range cases {
-		names[c.Name] = c.AdmissionCoverage != nil
+		names[c.Name] = c
 	}
 	paths := make(map[string]bool, len(files)*3)
 	for _, file := range files {
-		requireCoverage, known := names[file.Name]
-		if !known || requireCoverage != (file.AdmissionCoverage != nil) {
+		approved, known := names[file.Name]
+		if !known || (approved.AdmissionCoverage != nil) != (file.AdmissionCoverage != nil) ||
+			approved.RequireLiveThawProof != (file.ThawProof != nil) {
 			return false
 		}
 		delete(names, file.Name)
 		artifacts := []releaseArtifact{file.Timeline, file.ReceiptManifest, file.ReceiptReport}
+		if file.ThawProof != nil {
+			artifacts = append(artifacts, *file.ThawProof)
+		}
 		if file.AdmissionCoverage != nil {
 			artifacts = append(artifacts, file.AdmissionCoverage.Workload, file.AdmissionCoverage.ClientReport, file.AdmissionCoverage.ArchiveExport)
 		}
@@ -148,7 +155,7 @@ func validReleaseRecoveryArchive(cases []releaseRecoveryCase, files []releaseRec
 }
 
 func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy, c releaseRecoveryCase, files []releaseRecoveryArchive,
-	records map[string]operationEvidenceRecord, verified map[string]releaseVerifiedOperation,
+	records map[string]operationEvidenceRecord, verified map[string]releaseVerifiedOperation, snapshot *operations.ProjectRolloutSnapshot,
 ) releaseRecoveryResult {
 	result := releaseRecoveryResult{Name: c.Name, Kind: c.Kind, Issues: []string{}}
 	index := slices.IndexFunc(files, func(file releaseRecoveryArchive) bool { return file.Name == c.Name })
@@ -193,6 +200,14 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 	if expected == nil {
 		result.Issues = append(result.Issues, "recovery_receipts_unverified")
 	}
+	if c.RequireLiveThawProof {
+		issue := verifyLiveThawProof(archive, *file.ThawProof, timeline, snapshot, expected)
+		passed := issue == ""
+		result.ThawProofVerified = &passed
+		if !passed {
+			result.Issues = append(result.Issues, issue)
+		}
+	}
 	if c.AdmissionCoverage != nil && expected != nil {
 		var issue string
 		result.AdmissionCoverage, issue = verifyRecoveryAdmission(archive, policy, timeline, *c.AdmissionCoverage, *file.AdmissionCoverage, expected)
@@ -202,6 +217,38 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 	}
 	result.Passed = len(result.Issues) == 0
 	return result
+}
+
+func verifyLiveThawProof(archive releaseArchive, artifact releaseArtifact, timeline releaseRecoveryTimeline,
+	snapshot *operations.ProjectRolloutSnapshot, effects map[string]verifiedRecoveryEffect,
+) string {
+	data, verified := archive.readVerified(artifact)
+	var proof operations.RecoveryProof
+	if !verified || !models.DecodeUniqueJSONObject(data, &proof, true) || proof.Validate() != nil || proof.CutoffAt.After(timeline.ThawedAt) {
+		return "recovery_thaw_proof_unverified"
+	}
+	if snapshot == nil || snapshot.Recovery.Frozen || snapshot.Recovery.Generation != proof.Generation ||
+		!snapshot.Recovery.ThawedAt.Equal(timeline.ThawedAt) || snapshot.ThawProofSHA256 != artifact.SHA256 {
+		return "recovery_live_thaw_mismatch"
+	}
+	matched := 0
+	for _, item := range proof.ExpectedOperations {
+		effect, approved := effects[item.ID]
+		if !approved {
+			continue
+		}
+		if item.Tenant != timeline.Tenant || item.Project != timeline.Project || item.Account != effect.account || item.Region != effect.region ||
+			item.Action != effect.action || item.Status != effect.status || item.ResourceKind != effect.resourceKind ||
+			!item.AcceptedAt.Equal(effect.acceptedAt) || item.AssetID == nil || item.VolumeID == nil || *item.VolumeID != effect.volumeID ||
+			(*item.AssetID != "" && *item.AssetID != effect.assetID) {
+			return "recovery_thaw_effect_mismatch"
+		}
+		matched++
+	}
+	if len(effects) == 0 || matched != len(effects) {
+		return "recovery_thaw_effect_mismatch"
+	}
+	return ""
 }
 
 func ceilDurationMS(d time.Duration) int64 {

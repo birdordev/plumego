@@ -162,11 +162,6 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 			WorkloadIsolation: isolation})
 		report.Passed = report.Passed && len(issues) == 0
 	}
-	for _, recovery := range policy.Recovery {
-		result := verifyReleaseRecovery(archive, policy, recovery, bundle.Recovery, records, verifiedOperations)
-		report.Recovery = append(report.Recovery, result)
-		report.Passed = report.Passed && result.Passed
-	}
 	var rollout *operations.ProjectRolloutSnapshot
 	var rolloutRead bool
 	currentRollout := func() *operations.ProjectRolloutSnapshot {
@@ -175,6 +170,15 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 			rolloutRead = true
 		}
 		return rollout
+	}
+	for _, recovery := range policy.Recovery {
+		var snapshot *operations.ProjectRolloutSnapshot
+		if recovery.RequireLiveThawProof {
+			snapshot = currentRollout()
+		}
+		result := verifyReleaseRecovery(archive, policy, recovery, bundle.Recovery, records, verifiedOperations, snapshot)
+		report.Recovery = append(report.Recovery, result)
+		report.Passed = report.Passed && result.Passed
 	}
 	preflightArchives := make(map[string]releaseCloudPreflightArchive, len(bundle.CloudPreflight))
 	for _, entry := range bundle.CloudPreflight {

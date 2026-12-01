@@ -3,8 +3,10 @@ package operations
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"with-cloud-manager/internal/dbschema"
@@ -19,11 +21,12 @@ const maxProjectRolloutRules = 4096
 var ErrRolloutSnapshotTooLarge = errors.New("project rollout snapshot is too large")
 
 type ProjectRolloutSnapshot struct {
-	AsOf     time.Time                        `json:"as_of"`
-	Tenant   string                           `json:"tenant"`
-	Project  string                           `json:"project"`
-	Accounts []AccountRollout                 `json:"accounts"`
-	Recovery *dbschema.OperationRecoveryState `json:"recovery"`
+	AsOf            time.Time                        `json:"as_of"`
+	Tenant          string                           `json:"tenant"`
+	Project         string                           `json:"project"`
+	Accounts        []AccountRollout                 `json:"accounts"`
+	Recovery        *dbschema.OperationRecoveryState `json:"recovery"`
+	ThawProofSHA256 string                           `json:"thaw_proof_sha256,omitempty"`
 }
 
 type AccountRollout struct {
@@ -43,6 +46,14 @@ func (r ProjectRolloutSnapshot) Validate() error {
 	if r.AsOf.IsZero() || r.Accounts == nil || !operationKey.MatchString(r.Tenant) || !operationKey.MatchString(r.Project) ||
 		r.Recovery == nil || !r.Recovery.ValidAt(r.AsOf) {
 		return ErrInvalidQuery
+	}
+	if r.ThawProofSHA256 != "" {
+		if r.Recovery.ThawedAt.IsZero() || len(r.ThawProofSHA256) != 64 || strings.ToLower(r.ThawProofSHA256) != r.ThawProofSHA256 {
+			return ErrInvalidQuery
+		}
+		if _, err := hex.DecodeString(r.ThawProofSHA256); err != nil {
+			return ErrInvalidQuery
+		}
 	}
 	if len(r.Accounts) > maxProjectRolloutAccounts {
 		return ErrRolloutSnapshotTooLarge
@@ -78,6 +89,12 @@ func (s Store) ProjectRollout(ctx context.Context, token string, scope identity.
 			return err
 		}
 		result = ProjectRolloutSnapshot{Tenant: actor.Tenant, Project: actor.Project, Accounts: []AccountRollout{}, Recovery: &recovery, AsOf: at}
+		if !recovery.ThawedAt.IsZero() {
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(encode(proof_sha256,'hex'),'') FROM cmp_operation_recovery_fence_events
+				WHERE generation=$1 AND action='thaw'`, recovery.Generation).Scan(&result.ThawProofSHA256); err != nil {
+				return err
+			}
+		}
 		return readProjectRollout(ctx, tx, &result)
 	})
 	if err != nil {

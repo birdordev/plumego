@@ -11,10 +11,91 @@ import (
 	"time"
 
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
+
+func TestOperationReleaseRecoveryBindsLiveThawProof(t *testing.T) {
+	for _, scenario := range []struct {
+		name, issue string
+		editProof   func(*operations.RecoveryProof)
+		editLive    func(*operations.ProjectRolloutSnapshot)
+	}{
+		{name: "actual committed proof"},
+		{name: "legacy API without digest", issue: "recovery_live_thaw_mismatch", editLive: func(s *operations.ProjectRolloutSnapshot) {
+			s.ThawProofSHA256 = ""
+		}},
+		{name: "another archived proof", issue: "recovery_live_thaw_mismatch", editLive: func(s *operations.ProjectRolloutSnapshot) {
+			s.ThawProofSHA256 = strings.Repeat("b", 64)
+		}},
+		{name: "another generation", issue: "recovery_live_thaw_mismatch", editLive: func(s *operations.ProjectRolloutSnapshot) {
+			s.Recovery.Generation++
+		}},
+		{name: "different thaw time", issue: "recovery_live_thaw_mismatch", editLive: func(s *operations.ProjectRolloutSnapshot) {
+			s.Recovery.ThawedAt = s.Recovery.ThawedAt.Add(time.Microsecond)
+		}},
+		{name: "new freeze", issue: "recovery_live_thaw_mismatch", editLive: func(s *operations.ProjectRolloutSnapshot) {
+			s.Recovery = &dbschema.OperationRecoveryState{Generation: s.Recovery.Generation + 1, Frozen: true}
+			s.ThawProofSHA256 = ""
+		}},
+		{name: "proof omits approved operation", issue: "recovery_thaw_effect_mismatch", editProof: func(p *operations.RecoveryProof) {
+			p.ExpectedOperations = p.ExpectedOperations[:1]
+		}},
+		{name: "proof targets another instance", issue: "recovery_thaw_effect_mismatch", editProof: func(p *operations.RecoveryProof) {
+			*p.ExpectedOperations[1].AssetID = "other-instance"
+		}},
+		{name: "proof targets another volume", issue: "recovery_thaw_effect_mismatch", editProof: func(p *operations.RecoveryProof) {
+			*p.ExpectedOperations[1].VolumeID = "other-volume"
+		}},
+		{name: "proof has another acceptance time", issue: "recovery_thaw_effect_mismatch", editProof: func(p *operations.RecoveryProof) {
+			p.ExpectedOperations[1].AcceptedAt = p.ExpectedOperations[1].AcceptedAt.Add(time.Microsecond)
+		}},
+		{name: "malformed proof", issue: "recovery_thaw_proof_unverified", editProof: func(p *operations.RecoveryProof) {
+			p.Evidence = p.FreezeEvidence
+		}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			f := newReleaseRecoveryFixture(t)
+			f.gate.policy.Recovery[0].RequireLiveThawProof = true
+			f.writeArchive(t)
+			proof := operations.RecoveryProof{Version: operations.RecoveryProofVersion, Generation: 2,
+				FreezeEvidence: "fixture/freeze", Evidence: "fixture/reviewed", CoverageFrom: f.gate.policy.From, CutoffAt: f.timeline.DisruptedAt,
+				RequireArchiveResourceBinding: true}
+			for _, receipt := range f.manifest.Receipts {
+				asset, volume := receipt.Asset, receipt.Volume
+				proof.ExpectedOperations = append(proof.ExpectedOperations, operations.RecoveryAdmission{ID: receipt.OperationID,
+					Tenant: f.timeline.Tenant, Project: f.timeline.Project, Account: receipt.Account, Region: receipt.Region, Action: receipt.Action,
+					AcceptedAt: f.gate.policy.From.Add(time.Minute), Status: "succeeded", ResourceKind: "instance", AssetID: &asset, VolumeID: &volume})
+			}
+			if scenario.editProof != nil {
+				scenario.editProof(&proof)
+			}
+			body, err := json.Marshal(proof)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeReleaseFixture(t, f.gate.root, "thaw.json", body)
+			f.gate.recovery[0].ThawProof = &releaseArtifact{Path: "thaw.json", SHA256: releaseSHA256(body)}
+			f.gate.rollout = &operations.ProjectRolloutSnapshot{AsOf: f.gate.policy.Until, Tenant: f.timeline.Tenant, Project: f.timeline.Project,
+				Accounts: []operations.AccountRollout{}, ThawProofSHA256: releaseSHA256(body),
+				Recovery: &dbschema.OperationRecoveryState{Generation: proof.Generation, ThawedAt: f.timeline.ThawedAt}}
+			if scenario.editLive != nil {
+				scenario.editLive(f.gate.rollout)
+			}
+			report, err := f.run(t)
+			passed := scenario.issue == ""
+			if (err == nil) != passed || report.Passed != passed || len(report.Recovery) != 1 {
+				t.Fatalf("unexpected release decision: %+v (%v)", report, err)
+			}
+			result := report.Recovery[0]
+			if result.ThawProofVerified == nil || *result.ThawProofVerified != passed || (!passed && !slices.Contains(result.Issues, scenario.issue)) {
+				t.Fatalf("unexpected live thaw evidence: %+v", result)
+			}
+		})
+	}
+}
 
 func TestOperationReleaseRecoveryEvidence(t *testing.T) {
 	for _, scenario := range []struct {
@@ -266,6 +347,7 @@ func TestOperationReleaseRecoveryRejectsIncompleteSignedArchives(t *testing.T) {
 		{"missing-archive", func(f *releaseRecoveryFixture) { f.gate.recovery = nil }},
 		{"wrong-archive-name", func(f *releaseRecoveryFixture) { f.gate.recovery[0].Name = "other" }},
 		{"duplicate-artifact", func(f *releaseRecoveryFixture) { f.gate.recovery[0].ReceiptReport = f.gate.recovery[0].Timeline }},
+		{"missing-required-thaw-proof", func(f *releaseRecoveryFixture) { f.gate.policy.Recovery[0].RequireLiveThawProof = true }},
 		{"no-build-provenance", func(f *releaseRecoveryFixture) { f.gate.policy.RequireWorkerRevision = false }},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
