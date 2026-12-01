@@ -161,6 +161,12 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 			}
 			start(idleForeign, "failure", 55)
 			start(idleThrottled, "throttled", 75)
+			var cooled bool
+			if err := db.QueryRowContext(ctx, `SELECT cooldown_until>statement_timestamp()+interval '60 seconds'
+				FROM cmp_idle_read_cooldowns WHERE (provider,remote_identity)=($1,$2)`, row.vendor, f.remoteIdentity()).Scan(&cooled); err != nil || !cooled {
+				t.Fatalf("cloud throttle did not set the shared idle cooldown: %v", err)
+			}
+			exec(`UPDATE cmp_idle_read_cooldowns SET cooldown_until=clock_timestamp() WHERE (provider,remote_identity)=($1,$2)`, row.vendor, f.remoteIdentity())
 			if current("candidate", "").Evidence.EvidenceSHA256 != candidate.Evidence.EvidenceSHA256 {
 				t.Fatal("failed collection changed previously verified evidence")
 			}

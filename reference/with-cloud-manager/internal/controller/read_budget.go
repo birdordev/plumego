@@ -35,7 +35,9 @@ func (s Store) ReserveReadRequest(ctx context.Context, task Task, identityCheck 
 	), decision AS MATERIALIZED (
 		SELECT * FROM cmp_reserve_cloud_read($8,$3,$4,(SELECT remote_identity FROM authorized),$5,
 			CASE WHEN $11='identity' THEN 'identity' ELSE 'control-read' END,
-			(SELECT lease_until FROM authorized),(SELECT max(next_at) FROM matched))
+			(SELECT lease_until FROM authorized),GREATEST((SELECT max(next_at) FROM matched),
+				(SELECT c.cooldown_until FROM cmp_idle_read_cooldowns AS c JOIN authorized USING (remote_identity)
+				 WHERE $6='instance-idle' AND c.provider=$8)))
 	), consumed AS (
 		UPDATE cmp_inventory_read_budgets AS b
 		SET next_at=d.checked_at+b.min_interval_ms*interval '1 millisecond'

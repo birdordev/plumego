@@ -1025,6 +1025,8 @@ cloud-manager governance inventory-dispatch-stats \
 
 同一用例对三家云分别阻塞远端账号的身份及控制读取预算。身份预算阻塞时没有任何出站请求。首个指标请求受限时仅执行身份核验。腾讯云和阿里云的多请求采集还会在首个指标请求之后阻塞预算，核对后续请求延期。计划保留失败次数、结果和上一份证据，额度恢复后继续采集。
 
+三云夹具返回 `429` 和 `Retry-After` 后，验收检查共享退避已持久化。`TestAcceptanceIdleReadCooldown` 验证同账号其他地域的已领取计划和新计划遵守期限、同厂商其他账号及普通盘点继续运行、进程停机保留已取得的退避反馈，以及旧租约和过期凭据无法重新延长退避。
+
 ### 目标环境 Kubernetes 订阅排队验收
 
 为所有 `workload-controller` 副本设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。收集同一部署和同一数据库历史的 NDJSON 日志。订阅领取使用 `workload_watch_dispatch_claimed`，只在租约事务提交后输出。计划到期和领取时间来自 PostgreSQL，事件用计划 ID 和租约代次标识。成功发布观测后输出 `workload_watch_round_committed`，记录同一事务中读取的快照 ID、内容观测时间和工作负载身份 SHA-256。身份只包含命名空间、类型、名称和 UID，按规范顺序生成摘要。账本提交的失败或限流结果使用 `workload_watch_round_failed`。轮次事件的 `finished_at` 是账本写入的完成时间，`committed_by` 是事务提交后从 PostgreSQL 重新读取的确认时间。确认时间不可用时输出 `workload_watch_round_confirmation_unavailable`，该事件不计入已验证轮次。

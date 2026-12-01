@@ -14,6 +14,7 @@ import (
 )
 
 const IdleScheduleKind = "instance-idle"
+const IdleReadCooldownMigration = "0241_idle_read_cooldowns"
 
 var idleTargetID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
@@ -28,6 +29,8 @@ func (s Store) claimIdleAnalysis(ctx context.Context, lease time.Duration) (job,
 			FROM cmp_inventory_schedules AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 			WHERE s.enabled AND s.next_at<=statement_timestamp() AND (s.lease_until IS NULL OR s.lease_until<=statement_timestamp())
 			  AND a.mode IN ('read_only','write_enabled') AND s.kind='instance-idle'
+			  AND NOT EXISTS (SELECT 1 FROM cmp_idle_read_cooldowns AS c
+			      WHERE (c.provider,c.remote_identity)=(a.provider,a.remote_identity) AND c.cooldown_until>statement_timestamp())
 			ORDER BY s.next_at,s.schedule_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED
 		)
 		UPDATE cmp_inventory_schedules AS s
@@ -45,6 +48,24 @@ func (s Store) claimIdleAnalysis(ctx context.Context, lease time.Duration) (job,
 		return job{}, err
 	}
 	return j, nil
+}
+
+func recordIdleReadCooldown(ctx context.Context, tx *sql.Tx, j job, cooldown time.Duration) error {
+	_, err := tx.ExecContext(ctx, `WITH locked AS MATERIALIZED (
+		SELECT a.provider,a.remote_identity,s.lease_until
+		FROM cmp_inventory_schedules AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
+		WHERE (s.schedule_id,s.fence,s.tenant_id,s.account_id)=($1,$2,$3,$4)
+		  AND s.enabled AND s.kind='instance-idle' AND s.lease_until>clock_timestamp()
+		  AND a.credential_revision=$5 AND a.mode IN ('read_only','write_enabled') AND a.remote_identity<>''
+		FOR UPDATE OF s FOR SHARE OF a
+	)
+	INSERT INTO cmp_idle_read_cooldowns AS current(provider,remote_identity,cooldown_until)
+	SELECT provider,remote_identity,clock_timestamp()+$6*interval '1 millisecond'
+	FROM locked WHERE lease_until>clock_timestamp()
+	ON CONFLICT (provider,remote_identity) DO UPDATE SET cooldown_until=GREATEST(current.cooldown_until,EXCLUDED.cooldown_until)
+	WHERE (SELECT lease_until FROM locked)>clock_timestamp()`,
+		j.id, j.fence, j.task.Key.Tenant, j.task.Key.Account, j.task.CredentialRevision, cooldown.Milliseconds())
+	return err
 }
 
 func (s Store) ConfigureIdle(ctx context.Context, key inventory.Key, target string, interval time.Duration) error {

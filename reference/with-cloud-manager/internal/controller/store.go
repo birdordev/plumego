@@ -92,6 +92,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, IdleReadCooldownMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, InventoryEventRefreshMigration); err != nil {
 		return err
 	}
@@ -190,7 +193,9 @@ func scanLeasedSchedule(row *sql.Row, extra ...any) (job, error) {
 func (s Store) finish(ctx context.Context, j job, result attemptResult, publish Publish) error {
 	observeWatch := j.task.ScheduleKind == WorkloadWatchScheduleKind && s.observeWatchRound != nil
 	reportFailure := observeWatch && (result.outcome == "failure" || result.outcome == "throttled")
-	if publish == nil && !j.accountLimited && !reportFailure {
+	cooldown := accountCooldown(result.outcome, result.delay)
+	idleThrottle := j.task.ScheduleKind == IdleScheduleKind && cooldown > 0
+	if publish == nil && !j.accountLimited && !reportFailure && !idleThrottle {
 		_, err := finishSchedule(ctx, s.db, j, result, false)
 		return err
 	}
@@ -198,6 +203,11 @@ func (s Store) finish(ctx context.Context, j job, result attemptResult, publish 
 	var snapshot *inventory.WorkloadWatchSnapshotEvidence
 	var preparedToCommit bool
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		if idleThrottle {
+			if err := recordIdleReadCooldown(ctx, tx, j, cooldown); err != nil {
+				return err
+			}
+		}
 		var err error
 		finished, err = finishSchedule(ctx, tx, j, result, publish != nil)
 		if err != nil {
@@ -216,7 +226,7 @@ func (s Store) finish(ctx context.Context, j job, result attemptResult, publish 
 			}
 		}
 		if j.accountLimited {
-			if err := releaseAccountDispatch(ctx, tx, j, accountCooldown(result.outcome, result.delay)); err != nil {
+			if err := releaseAccountDispatch(ctx, tx, j, cooldown); err != nil {
 				return err
 			}
 		}
@@ -293,6 +303,14 @@ func finishSchedule(ctx context.Context, db scheduleQuerier, j job, result attem
 }
 
 func (s Store) release(ctx context.Context, j job, cooldown time.Duration) error {
+	if j.task.ScheduleKind == IdleScheduleKind && cooldown > 0 {
+		return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+			if err := recordIdleReadCooldown(ctx, tx, j, cooldown); err != nil {
+				return err
+			}
+			return releaseSchedule(ctx, tx, j)
+		})
+	}
 	if !j.accountLimited {
 		return releaseSchedule(ctx, s.db, j)
 	}
