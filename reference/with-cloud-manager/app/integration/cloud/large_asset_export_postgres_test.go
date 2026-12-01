@@ -68,7 +68,7 @@ func TestAcceptanceLargeProjectAssetExport(t *testing.T) {
 	small := do(http.MethodGet, largeAssetProject+"/export"+filters, largeAssetToken, http.StatusOK)
 	big := do(http.MethodGet, large+filters, largeAssetToken, http.StatusOK)
 	if small.Body.String() != big.Body.String() || !strings.Contains(big.Body.String(), "'=fixture formula") ||
-		big.Header().Get(models.AssetExportRows) != "1" || big.Header().Get("Cache-Control") != "no-store" {
+		big.Header().Get(models.AssetExportRows) != "1" || big.Header().Get("Cache-Control") != "no-store, no-transform" {
 		t.Fatalf("large route disagreed with existing CSV projection: %s", big.Body)
 	}
 	server := httptest.NewTLSServer(app)

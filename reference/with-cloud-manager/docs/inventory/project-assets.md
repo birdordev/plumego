@@ -10,7 +10,7 @@
 
 跨账号实例搜索的关键词达到三个 Unicode 字符时，`cloud-manager migrate` 并发构建的 GIN 索引可用于筛选候选资产。查询仍按完整关键词、租户和项目权限过滤，再按原顺序分页。`0202_inventory_instance_search_binding` 会先绑定索引函数的数据库依赖，随后执行或恢复 `0201_inventory_instance_search_index`。索引构建中断后可以重跑迁移，短关键词继续使用普通搜索路径。
 
-控制台「资源清单」提供资产变化记录、拓扑和 CSV 下载。入口使用已提交的搜索词、账号、地域及资源类型筛选。变化和拓扑在详情抽屉里独立分页，各自使用当前接口返回的游标。CSV 超过 2000 条时提示缩小筛选范围。
+控制台「资源清单」提供资产变化记录、拓扑和 CSV 下载。入口使用已提交的搜索词、账号、地域及资源类型筛选。变化和拓扑在详情抽屉里独立分页，各自使用当前接口返回的游标。快速 CSV 下载最多 2000 条，较大的清单可使用同一工具栏的「大批量导出 CSV」。
 
 配置 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN` 后，可以使用 CLI 执行同一查询。前三条命令输出单页 JSON，继续读取时保持筛选条件并把上一页的 `next` 传给 `--cursor`。拓扑每页最多 50 个源资产。导出命令直接输出 CSV，支持筛选参数。
 
@@ -137,6 +137,8 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 ### 大批量资产导出
 
 `GET /v1/tenants/{tenant}/projects/{project}/assets/export-large` 沿用相同筛选、列和公式防护。上限为 20 万条或 128 MiB，超过任一上限返回 422。API 在同一个 PostgreSQL 快照中生成整份 CSV，逐页写入权限受限的临时文件。生成结束后重新验证请求凭据、项目成员权限及可见性变化，之后才发送下载内容。普通盘点更新不会混入已打开的快照。同一 API 副本同时处理两份导出，容量用完时返回 429 和 `Retry-After`。
+
+控制台的大批量导出使用同源会话。浏览器有文件保存对话框时，可选择文件位置、查看进度或取消，控制台核对响应字节数后完成文件写入。切换项目或提交新筛选时会取消进行中的控制台写入。其他浏览器通过原生下载管理器保存文件，并可在那里取消下载。反向代理应保留 `Content-Length`，并遵守该路由的 `Cache-Control: no-store, no-transform`。
 
 ```sh
 cloud-manager assets export-large TENANT PROJECT --kind instance --output assets.csv

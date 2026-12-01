@@ -27,7 +27,7 @@ const LargeAssetExportRoute = AssetsRoute + "/" + models.AssetExportLargePath
 func LargeAssetExportHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
 	slots := make(chan struct{}, 2)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Cache-Control", "no-store, no-transform")
 		token, ok := transport.RequestCredential(r)
 		if !ok {
 			transport.WriteAccountError(w, r, identity.ErrUnauthenticated, logger)

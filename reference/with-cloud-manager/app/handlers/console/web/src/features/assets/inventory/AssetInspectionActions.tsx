@@ -2,24 +2,24 @@ import { translate } from '../../../shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
 import { downloadBlob } from '../../../shared/api/download'
 import { requestErrorMessage } from '../../../shared/api/requests'
+import type { CollectionScope } from '../../../shared/collection/store'
 import { setWorkspaceNotice } from '../../../shared/feedback/notice'
 import { request } from '../../session/client'
 import { assetsCollection } from './collection'
+import { AssetBulkExport } from './export/AssetBulkExport'
 import { showAssetHistory, showAssetTopology } from './inspection/drawers'
 
-export function AssetInspectionActions() {
+export function AssetInspectionActions({ scope, filters }: { scope: CollectionScope; filters: string }) {
   const [downloading, setDownloading] = useState(false)
   const active = useRef<AbortController>(undefined)
   useEffect(() => () => active.current?.abort(), [])
 
   function inspect(show: (base: string, filters: string) => void) {
-    const { scope, filters } = assetsCollection.snapshot()
-    if (scope) show(scope.base, filters)
+    show(scope.base, filters)
   }
 
   async function exportAssets() {
-    const { scope, filters } = assetsCollection.snapshot()
-    if (!scope || active.current) return
+    if (active.current) return
     const controller = new AbortController()
     const { signal } = controller
     const isCurrent = () => {
@@ -43,5 +43,6 @@ export function AssetInspectionActions() {
     <button type="button" onClick={() => inspect(showAssetHistory)}>{translate('ui.recording_of_changes_in_assets')}</button>
     <button type="button" onClick={() => inspect(showAssetTopology)}>{translate('ui.assets_boom')}</button>
     <button type="button" disabled={downloading} onClick={() => void exportAssets()}>{translate('ui.download_assets_csv')}</button>
+    <AssetBulkExport scope={scope} filters={filters} />
   </>
 }

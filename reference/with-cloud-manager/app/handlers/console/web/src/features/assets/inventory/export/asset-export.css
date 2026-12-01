@@ -1,0 +1,15 @@
+.asset-export-link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 36px;
+  padding: .43rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: inherit;
+  font-weight: 620;
+  text-decoration: none;
+}
+
+.asset-export-link:hover { border-color: var(--green); background: var(--hover); }
+.asset-export-progress { inline-size: 6rem; accent-color: var(--green); }

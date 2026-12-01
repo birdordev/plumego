@@ -16,13 +16,14 @@ export class ConsoleRequestError extends Error {
 
 type RequestOptions = {
   method?: string; body?: string; key?: string; match?: string | number
-  csv?: boolean; signal?: AbortSignal
+  csv?: boolean; stream?: boolean; signal?: AbortSignal
 }
 
 const envelope = z.object({ data: z.unknown() }).refine((result) => result.data !== undefined)
 
 export function createRequester(getCSRF: () => string | undefined) {
   function request<T>(path: string, options: RequestOptions, schema: z.ZodType<T>): Promise<T>
+  function request(path: string, options: RequestOptions & { csv: true; stream: true }): Promise<Response>
   function request(path: string, options: RequestOptions & { csv: true }): Promise<Blob>
   function request(path: string, options?: RequestOptions): Promise<unknown>
   function request(path: string, options: RequestOptions = {}, schema?: z.ZodType) {
@@ -32,7 +33,7 @@ export function createRequester(getCSRF: () => string | undefined) {
 }
 
 async function send(path: string, options: RequestOptions, schema: z.ZodType | undefined, getCSRF: () => string | undefined) {
-  const { method = 'GET', body, key, match, csv, signal } = options
+  const { method = 'GET', body, key, match, csv, stream, signal } = options
   if (!path.startsWith('/') || new URL(path, location.origin).origin !== location.origin) {
     throw new Error(translate('ui.invalid_request_url'))
   }
@@ -57,7 +58,7 @@ async function send(path: string, options: RequestOptions, schema: z.ZodType | u
   }
   if (csv) {
     if (response.headers.get('Content-Type')?.split(';')[0] !== 'text/csv') throw new Error(translate('ui.invalid_csv_export_response'))
-    return response.blob()
+    return stream ? response : response.blob()
   }
   const payload = envelope.safeParse(await response.json().catch(() => undefined))
   if (!payload.success) throw new Error(translate('ui.invalid_api_response'))

@@ -189,6 +189,13 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 		t.Fatal("session not usable on another replica")
 	}
 	req(direct, second, http.MethodGet, projectPath+"/assets", "", cookie, nil, http.StatusOK)
+	const bulkExport = projectPath + "/assets/export-large?account=account&kind=instance"
+	csv, exportHeaders := req(direct, second, http.MethodGet, bulkExport, "", cookie, nil, http.StatusOK)
+	if !strings.Contains(string(csv), "i-01234567,fixture worker") || exportHeaders.Get("X-Cloud-Manager-Export-Rows") != "1" ||
+		exportHeaders.Get("Cache-Control") != "no-store, no-transform" || exportHeaders.Get("Content-Disposition") != `attachment; filename="assets.csv"` {
+		t.Fatal("browser session did not receive the expected project download")
+	}
+	req(direct, second, http.MethodGet, "/v1/tenants/external/projects/project/assets/export-large", "", cookie, nil, http.StatusForbidden)
 	req(direct, second, http.MethodGet, "/v1/tenants/tenant/projects/admin-sandbox/audit", "", cookie, nil, http.StatusOK)
 	req(direct, second, http.MethodGet, projectPath+"/audit/export", "", cookie, nil, http.StatusForbidden)
 	req(direct, second, http.MethodGet, "/v1/tenants/external/projects/project/assets", "", cookie, nil, http.StatusForbidden)
@@ -215,6 +222,10 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 	req(direct, second, http.MethodPost, "/console/logout", "", replacement, writeHeaders, http.StatusForbidden)
 	exec("UPDATE cmp_memberships SET active=false WHERE tenant_id='tenant' AND project_id='project' AND principal_id='operator'")
 	req(direct, second, http.MethodGet, projectPath+"/assets", "", replacement, nil, http.StatusForbidden)
+	_, denied := req(direct, second, http.MethodGet, bulkExport, "", replacement, nil, http.StatusForbidden)
+	if denied.Get("Content-Disposition") != "" {
+		t.Fatal("revoked browser session was offered a bulk download")
+	}
 	_, clear := req(direct, second, http.MethodPost, "/console/logout", "", replacement,
 		http.Header{"Origin": {origin}, http.CanonicalHeaderKey(consolehttp.ConsoleCSRFHeader): {consolehttp.ConsoleCSRF(replacement.Value)}}, http.StatusOK)
 	if deleted := (&http.Response{Header: clear}).Cookies(); len(deleted) != 1 || deleted[0].MaxAge >= 0 {
