@@ -37,6 +37,8 @@
 
 对于审批时已知的资源，在用例中填写 `target`。例如，挂盘和卸盘用例应指定 `{"resource_kind":"instance","asset_id":"ins-example","volume_id":"disk-example"}`。启用后，命令逐项核对批准策略和在线操作账本的资源类型、资产 ID 与云盘 ID。挂卸盘的 `target` 必须包含 `volume_id`。其他用例省略 `volume_id` 时，账本的云盘 ID 须为空。即使签名有效，且操作 ID、终态和厂商回执都匹配，只要目标有差异就会报告 `operation_target_mismatch`。资源 ID 在执行后才由厂商分配时，可省略 `target`，继续核对签名回执与账本中的资产 ID。
 
+资产标识尚未分配时，可在用例顶层固定 `resource_kind`，例如 `"resource_kind":"instance"`。在线账本类型不符时，发布门禁返回 `operation_resource_kind_mismatch`。同时填写 `target` 时两处类型须一致。镜像复制固定为 `image`。
+
 `TestAcceptancePublicCloudInstancePower` 使用本地 PostgreSQL 和三家云的签名 TLS 夹具执行挂卸盘，并通过发布 CLI 核对匹配及替换实例、资源类型或云盘的策略。现场仍须结合厂商原始结果核对实际挂载关系和回退。
 
 文件路径相对于归档目录，SHA-256 对原始文件字节计算。每个文件须为非空常规文件，最大 16 MiB。每项用例的原始结果须由独立路径和摘要标识。多个用例可在同一用途下共享负载档案或回退文件。对于这些用例材料，门禁拒绝跨用途复用文件或摘要，也拒绝同一路径声明不同摘要。将待核对文件冻结在归档目录中。
@@ -279,7 +281,30 @@ cloud-manager operations check-release-plan lab compute \
 
 策略须启用 `require_rollout_coverage` 和 `require_api_revision`，并包含至少一项三云成功用例。命令通过与批准策略匹配的 `CLOUD_MANAGER_API_URL` 和只读项目凭据读取主库放量快照。可在批准窗口开始前运行，要求命令和候选数据库的时间与读取区间相差至多 30 秒，且批准窗口尚未结束。
 
-每项三云成功用例都需匹配已启用的厂商、账号、地域和动作。镜像复制同时匹配两端的定向规则。缺少规则时，`rollout_rule_not_enabled` 给出对应的用例名。存在额外启用规则时，`rollout_rule_unplanned` 给出实际启用的范围。报告还记录策略摘要、候选 API 版本、数据库时间、恢复代次、账号策略和凭据版本。任一检查失败返回非零。厂商只读能力仍由凭据预检验证。演练结束后继续运行 `verify-release`，核对实际派发、收敛结果和签名归档。
+每项三云成功用例都需匹配已启用的厂商、账号、地域和动作。镜像复制同时匹配两端的定向规则。缺少规则时，`rollout_rule_not_enabled` 给出对应的用例名。存在额外启用规则时，`rollout_rule_unplanned` 给出实际启用的范围。报告还记录策略摘要、候选 API 版本、数据库时间、恢复代次、账号策略和凭据版本。任一检查失败返回非零。
+
+开启 `require_rollout_preflight_coverage` 后，可在实际云写入前把已完成的厂商只读预检一起核验。按下列格式保存索引，其中各批条目可原样用于演练后的签名归档。
+
+```json
+{
+  "version": 1,
+  "policy_sha256": "<批准策略的 SHA-256>",
+  "cloud_preflight": [
+    {
+      "name": "compute-preflight",
+      "manifest": {"path":"preflight/manifest.json","sha256":"<批准清单的 SHA-256>"},
+      "report": {"path":"preflight/report.json","sha256":"<预检报告的 SHA-256>"}
+    }
+  ]
+}
+```
+
+```sh
+cloud-manager operations check-release-plan lab compute --policy approved-policy.json \
+  --preflight-index preflight-index.json --artifacts ./archive > release-plan-check.json
+```
+
+报告须在批准窗口内完成，且结束时间不晚于本次主库快照。命令核对已批准的全部批次、候选构建、凭据绑定和恢复代次，并按用例的 `target.resource_kind` 或顶层 `resource_kind` 检查资源覆盖。缺少类型时报告 `rollout_preflight_kind_unverified`。镜像复制分别检查源端和目标端的 `image`。结果记录在 `rollout_preflight_verified` 与 `cloud_preflight`，缺项报告对应的用例、账号和地域。未传入预检索引时仅运行规则核对。演练结束后运行 `verify-release`，核对实际派发、收敛结果和签名归档。
 
 `require_rollout_coverage` 与 `require_api_revision` 一起启用。`verify-release` 使用同一只读项目凭据，读取 `/v1/tenants/{tenant}/projects/{project}/operation-rollout`。快照覆盖腾讯云、阿里云和华为云当前启写的项目自有账号及可写共享账号，采用数据库时间。API 在读取授权和账号状态前确认 PostgreSQL 连接已退出备库恢复模式。连接到热备时返回 503，核验报告 `rollout_snapshot_unverified`。项目上限为 128 个账号、4,096 条规则。超出时 API 返回 422，核验失败。
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
@@ -18,20 +19,22 @@ const releasePlanMaxClockSkew = 30 * time.Second
 
 type operationReleasePlanReport struct {
 	releaseRolloutCoverage
-	From                time.Time `json:"from"`
-	Until               time.Time `json:"until"`
-	Revision            string    `json:"revision"`
-	Environment         string    `json:"environment"`
-	Tenant              string    `json:"tenant"`
-	Project             string    `json:"project"`
-	PolicySHA256        string    `json:"policy_sha256"`
-	PlannedRules        int       `json:"planned_rules"`
-	Version             int       `json:"version"`
-	APIRevisionVerified bool      `json:"api_revision_verified"`
+	From                     time.Time                     `json:"from"`
+	Until                    time.Time                     `json:"until"`
+	Revision                 string                        `json:"revision"`
+	Environment              string                        `json:"environment"`
+	Tenant                   string                        `json:"tenant"`
+	Project                  string                        `json:"project"`
+	PolicySHA256             string                        `json:"policy_sha256"`
+	PlannedRules             int                           `json:"planned_rules"`
+	Version                  int                           `json:"version"`
+	APIRevisionVerified      bool                          `json:"api_revision_verified"`
+	RolloutPreflightVerified *bool                         `json:"rollout_preflight_verified,omitempty"`
+	CloudPreflight           []releaseCloudPreflightResult `json:"cloud_preflight,omitempty"`
 }
 
 func runOperationReleasePlanCheck(ctx context.Context, base *url.URL, args []string, token string,
-	output io.Writer, transport http.RoundTripper) error {
+	output io.Writer, transport http.RoundTripper) (retErr error) {
 	usage := errors.New(operationsUsage)
 	if len(args) < 2 || !models.ValidRequestSegment(args[0]) || !models.ValidRequestSegment(args[1]) {
 		return usage
@@ -39,7 +42,9 @@ func runOperationReleasePlanCheck(ctx context.Context, base *url.URL, args []str
 	flags := flag.NewFlagSet("operations check-release-plan", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	policyFile := flags.String("policy", "", "")
-	if flags.Parse(args[2:]) != nil || flags.NArg() != 0 || *policyFile == "" {
+	indexFile := flags.String("preflight-index", "", "")
+	archiveDir := flags.String("artifacts", "", "")
+	if flags.Parse(args[2:]) != nil || flags.NArg() != 0 || *policyFile == "" || (*indexFile == "") != (*archiveDir == "") {
 		return usage
 	}
 	if !projecthttp.ValidToken(token) {
@@ -56,7 +61,21 @@ func runOperationReleasePlanCheck(ctx context.Context, base *url.URL, args []str
 	if !policy.RequireRolloutCoverage {
 		return errors.New("release plan check requires strict rollout coverage")
 	}
-	report := checkOperationReleasePlan(ctx, base, policy, releaseSHA256(raw), token, transport)
+	digest := releaseSHA256(raw)
+	var preflight *releasePlanPreflight
+	if *indexFile != "" {
+		batches, err := readReleasePlanPreflightIndex(*indexFile, digest, policy)
+		if err != nil {
+			return err
+		}
+		root, err := os.OpenRoot(*archiveDir)
+		if err != nil {
+			return errors.New("cannot open release preflight archive")
+		}
+		defer func() { retErr = errors.Join(retErr, root.Close()) }()
+		preflight = &releasePlanPreflight{archive: releaseArchive{root: root}, batches: batches}
+	}
+	report := checkOperationReleasePlan(ctx, base, policy, digest, token, transport, preflight)
 	if err := json.NewEncoder(output).Encode(report); err != nil {
 		return err
 	}
@@ -67,12 +86,15 @@ func runOperationReleasePlanCheck(ctx context.Context, base *url.URL, args []str
 }
 
 func checkOperationReleasePlan(ctx context.Context, base *url.URL, policy operationReleasePolicy, digest, token string,
-	transport http.RoundTripper) operationReleasePlanReport {
+	transport http.RoundTripper, preflight *releasePlanPreflight) operationReleasePlanReport {
 	report := operationReleasePlanReport{Version: 1, From: policy.From, Until: policy.Until, Revision: policy.Revision,
 		Environment: policy.Environment, Tenant: policy.Tenant, Project: policy.Project, PolicySHA256: digest,
 		releaseRolloutCoverage: releaseRolloutCoverage{Issues: []releaseRolloutIssue{}}}
 	planned := buildReleaseRolloutPlan(policy.Cases)
 	report.PlannedRules = len(planned.approved)
+	if preflight != nil {
+		report.RolloutPreflightVerified = new(bool)
+	}
 	started := time.Now().UTC()
 	switch {
 	case len(planned.approved) == 0:
@@ -108,7 +130,10 @@ func checkOperationReleasePlan(ctx context.Context, base *url.URL, policy operat
 		report.Issues = append(report.Issues, releaseRolloutIssue{Code: "rollout_recovery_frozen"})
 	default:
 		planned.compare(snapshot, &report.releaseRolloutCoverage)
+		if preflight != nil {
+			preflight.verify(policy, snapshot, planned, &report)
+		}
 	}
-	report.Passed = len(report.Issues) == 0
+	report.Passed = len(report.Issues) == 0 && (report.RolloutPreflightVerified == nil || *report.RolloutPreflightVerified)
 	return report
 }

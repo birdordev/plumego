@@ -49,6 +49,7 @@ type operationReleaseCase struct {
 	Region                     string                    `json:"region"`
 	Action                     string                    `json:"action"`
 	ExpectedStatus             string                    `json:"expected_status"`
+	ExpectedResourceKind       provider.Kind             `json:"resource_kind,omitempty"`
 	ProviderAPIVersion         string                    `json:"provider_api_version,omitempty"`
 	ExpectNoDispatch           bool                      `json:"expect_no_dispatch,omitempty"`
 	RequireReceiptLossReadback bool                      `json:"require_receipt_loss_readback,omitempty"`
@@ -152,6 +153,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			(c.ExpectedStatus != "succeeded" && c.ExpectedStatus != "failed" && c.ExpectedStatus != "needs_review") ||
 			(c.ExpectNoDispatch && c.ExpectedStatus != "failed") ||
 			(c.Target != nil && !c.Target.valid(c.Action)) ||
+			!c.validExpectedResourceKind() ||
 			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(policy, c) ||
 			!validReleaseReceiptLossCase(policy, c) || !validReleaseReceiptLossWitnessPolicy(policy, c) {
 			return policy, nil, invalid
@@ -183,6 +185,12 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		return policy, nil, invalid
 	}
 	return policy, ed25519.PublicKey(key), nil
+}
+
+func (c operationReleaseCase) validExpectedResourceKind() bool {
+	kind := c.ExpectedResourceKind
+	return kind == "" || (kind.Valid() && (c.Target == nil || c.Target.ResourceKind == kind) &&
+		(c.Action != "copy-image" || kind == provider.Image))
 }
 
 func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, digest string,

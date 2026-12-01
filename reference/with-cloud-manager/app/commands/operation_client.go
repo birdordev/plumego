@@ -23,7 +23,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   latency --from TIME --until TIME [--account ACCOUNT] [--region REGION] [--action ACTION] [--operation-ids-sha256] [--operation-targets-sha256] [--worker-revision REVISION]
   verify-latency < acceptance.json
   measure-admission < workload.json
-  check-release-plan --policy POLICY_FILE
+  check-release-plan --policy POLICY_FILE [--preflight-index FILE --artifacts DIRECTORY]
   verify-release --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
   build-receipt-witness --policy POLICY_FILE --case NAME < observer-trace.json
   verify-live-migration --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json

@@ -114,6 +114,8 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 
 严格放量覆盖要求快照提供且匹配每个版本 3 清单账号的 `binding_fingerprint`，缺失时返回 `cloud_preflight_account_bindings_unverified`。报告还须绑定当前未冻结的恢复代次和解冻记录。缺少恢复绑定、代次不同或同代次的解冻记录不同均返回 `cloud_preflight_recovery_binding_unverified`。解冻后，报告的数据库开始时间须严格晚于解冻时间，时间未达要求会返回 `cloud_preflight_before_recovery_thaw`。早期版本 3 报告可以作为历史归档在独立核验中使用。
 
+完成只读预检后，可在提交云端变更前用 `operations check-release-plan --preflight-index` 核对归档、当前凭据与恢复代次，并检查预检是否覆盖批准用例的资源类型。[演练前核验命令与归档格式](release.md#核对当前三云放量范围)
+
 ### 已纳管范围采样
 
 按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。

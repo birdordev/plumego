@@ -20,6 +20,7 @@ func (r releasePlanRule) issue(code, caseName string) releaseRolloutIssue {
 type releasePlannedScope struct {
 	rule     releasePlanRule
 	caseName string
+	kind     provider.Kind
 }
 
 type releaseRolloutPlan struct {
@@ -40,16 +41,21 @@ func buildReleaseRolloutPlan(cases []operationReleaseCase) releaseRolloutPlan {
 		}
 		destination := releasePlanRule{Provider: c.Provider, Account: c.Account,
 			RolloutRule: operations.RolloutRule{Region: c.Region, Action: c.Action}}
+		kind := c.ExpectedResourceKind
+		if c.Target != nil {
+			kind = c.Target.ResourceKind
+		}
 		if c.Action == "copy-image" {
+			kind = provider.Image
 			destination.CopyDirection, destination.PeerAccount, destination.PeerRegion = "destination", c.SourceAccount, c.SourceRegion
 			source := releasePlanRule{Provider: c.Provider, Account: c.SourceAccount,
 				RolloutRule: operations.RolloutRule{Region: c.SourceRegion, Action: c.Action,
 					CopyDirection: "source", PeerAccount: c.Account, PeerRegion: c.Region}}
 			plan.approved[source] = true
-			plan.cases = append(plan.cases, releasePlannedScope{rule: source, caseName: c.Name})
+			plan.cases = append(plan.cases, releasePlannedScope{rule: source, caseName: c.Name, kind: kind})
 		}
 		plan.approved[destination] = true
-		plan.cases = append(plan.cases, releasePlannedScope{rule: destination, caseName: c.Name})
+		plan.cases = append(plan.cases, releasePlannedScope{rule: destination, caseName: c.Name, kind: kind})
 	}
 	return plan
 }
