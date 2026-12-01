@@ -232,6 +232,40 @@ func TestAcceptanceOperationRecoveryFence(t *testing.T) {
 	if ready := runPreview(proof); !ready.ReadyToThaw || !ready.Fence.Frozen || ready.Counts["matched"] != 1 || len(ready.Findings) != 0 {
 		t.Fatalf("complete proof changed freeze or was not ready: %+v", ready)
 	}
+	var terminalEventID int64
+	var terminalAt time.Time
+	if err := db.QueryRowContext(ctx, `SELECT event_id,recorded_at FROM cmp_instance_operation_events
+		WHERE operation_id=$1 AND status='failed' ORDER BY event_id DESC LIMIT 1`, old.ID).Scan(&terminalEventID, &terminalAt); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, status string
+		at           time.Time
+	}{
+		{"history lacks a terminal event", "queued", terminalAt},
+		{"history has another outcome", "succeeded", terminalAt},
+		{"terminal event predates admission", "failed", old.CreatedAt.Add(-time.Microsecond)},
+		{"terminal event is in the future", "failed", frozen.CutoffAt.Add(time.Hour)},
+	} {
+		pitrExec(t, db, `UPDATE cmp_instance_operation_events SET status=$2,recorded_at=$3 WHERE event_id=$1`, terminalEventID, tc.status, tc.at)
+		preview := runPreview(proof)
+		if preview.ReadyToThaw || !preview.Fence.Frozen || preview.Counts["terminal_event_mismatch"] != 1 ||
+			len(preview.Findings) != 1 || preview.Findings[0].ID != old.ID || preview.Findings[0].State != "terminal_event_mismatch" {
+			t.Fatalf("%s: preview accepted inconsistent terminal evidence: %+v", tc.name, preview)
+		}
+		if _, err := runThaw(proof, false); !errors.Is(err, operations.ErrRecoveryAdmissionMismatch) || !command("status").Frozen {
+			t.Fatalf("%s: thaw accepted inconsistent terminal evidence: %v", tc.name, err)
+		}
+	}
+	pitrExec(t, db, `UPDATE cmp_instance_operation_events SET status='failed',recorded_at=$2 WHERE event_id=$1`, terminalEventID, terminalAt)
+	pitrExec(t, db, `INSERT INTO cmp_instance_operation_events (operation_id,status) VALUES ($1,'queued')`, old.ID)
+	if report := runPreview(proof); report.ReadyToThaw || report.Counts["terminal_event_mismatch"] != 1 {
+		t.Fatalf("an earlier terminal event masked a newer inconsistent event: %+v", report)
+	}
+	if _, err := runThaw(proof, false); !errors.Is(err, operations.ErrRecoveryAdmissionMismatch) || !command("status").Frozen {
+		t.Fatalf("a newer inconsistent event did not block thaw: %v", err)
+	}
+	pitrExec(t, db, `DELETE FROM cmp_instance_operation_events WHERE operation_id=$1 AND event_id>$2`, old.ID, terminalEventID)
 	if _, err := runSigned(proof, true, "preview"); err == nil {
 		t.Fatal("preview accepted a tampered signature input")
 	}

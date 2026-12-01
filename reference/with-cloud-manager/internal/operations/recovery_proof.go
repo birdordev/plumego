@@ -90,11 +90,18 @@ const recoveryAdmissionComparisonSQL = `WITH expected AS MATERIALIZED (
 				WHEN o.status IN ('queued','awaiting_approval') THEN 'undispatched'
 				WHEN o.status IN ('applying','observing','needs_review') THEN 'pending_readback'
 				WHEN o.status<>e.status THEN 'terminal_mismatch'
+				WHEN latest.status IS DISTINCT FROM e.status OR
+					latest.recorded_at NOT BETWEEN o.created_at AND transaction_timestamp() THEN 'terminal_event_mismatch'
 				WHEN e.provider_request_id IS NOT NULL AND COALESCE(o.provider_request_id,'')<>e.provider_request_id THEN 'receipt_mismatch'
 				ELSE 'matched' END AS state
 		FROM expected AS e LEFT JOIN cmp_instance_operations AS o USING(operation_id)
 		CROSS JOIN LATERAL (SELECT (o.tenant_id,o.project_id,o.account_id,o.region,o.action,o.created_at)
 			IS NOT DISTINCT FROM (e.tenant,e.project,e.account,e.region,e.action,e.accepted_at) AS matches) AS scope
+		LEFT JOIN LATERAL (
+			SELECT event.status,event.recorded_at FROM cmp_instance_operation_events AS event
+			WHERE event.operation_id=o.operation_id AND scope.matches AND o.status=e.status
+			ORDER BY event.event_id DESC LIMIT 1
+		) AS latest ON true
 		UNION ALL
 		SELECT o.operation_id,o.tenant_id,o.project_id,o.account_id,o.region,o.action,'',o.status,
 			COALESCE(o.provider_request_id,'')<>'','uncovered'
@@ -136,7 +143,8 @@ func recoveryAdmissionIssue(counts map[string]int64) error {
 	switch {
 	case counts["missing"] != 0:
 		return ErrRecoveryAdmissionMissing
-	case counts["admission_mismatch"] != 0 || counts["terminal_mismatch"] != 0 || counts["receipt_mismatch"] != 0:
+	case counts["admission_mismatch"] != 0 || counts["terminal_mismatch"] != 0 ||
+		counts["terminal_event_mismatch"] != 0 || counts["receipt_mismatch"] != 0:
 		return ErrRecoveryAdmissionMismatch
 	case counts["uncovered"] != 0:
 		return ErrRecoveryAdmissionUncovered
