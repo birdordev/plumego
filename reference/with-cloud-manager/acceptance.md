@@ -979,6 +979,8 @@ cloud-manager governance inventory-dispatch-stats \
 
 归档原始日志、窗口参数和报告。按厂商退避发生的时段重跑同一命令。使用盘点采样和调度积压核对仍未领取的到期范围，并用各副本采集状态核对退出、重启和丢失区间。领取统计只覆盖成功采集的领取事件。
 
+普通盘点和 Kubernetes 订阅领取的提交响应丢失时，控制器在主库核对原事务写入的计划行版本、未到期的计划租约和当前凭据代次。普通盘点还核对同一事务提交的账号租约。核验通过后沿用原领取时间和租约代次，继续执行并输出一次领取日志。`TestAcceptanceControllerResumesCommittedClaim` 在 PostgreSQL 上覆盖两类领取。提交后重写计划行或轮换凭据时，控制器跳过该次采集和领取日志，并继续轮询。
+
 ### 目标环境 Kubernetes 订阅排队验收
 
 为所有 `workload-controller` 副本设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。收集同一部署和同一数据库历史的 NDJSON 日志。订阅领取使用 `workload_watch_dispatch_claimed`，只在租约事务提交后输出。计划到期和领取时间来自 PostgreSQL，事件用计划 ID 和租约代次标识。成功发布观测后输出 `workload_watch_round_committed`，记录同一事务中读取的快照 ID、内容观测时间和工作负载身份 SHA-256。身份只包含命名空间、类型、名称和 UID，按规范顺序生成摘要。账本提交的失败或限流结果使用 `workload_watch_round_failed`。轮次事件的 `finished_at` 是账本写入的完成时间，`committed_by` 是事务提交后从 PostgreSQL 重新读取的确认时间。确认时间不可用时输出 `workload_watch_round_confirmation_unavailable`，该事件不计入已验证轮次。

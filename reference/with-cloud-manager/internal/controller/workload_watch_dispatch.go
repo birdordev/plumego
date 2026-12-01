@@ -76,6 +76,7 @@ func (s Store) claimWorkloadWatch(ctx context.Context, lease time.Duration) (job
 
 func (s Store) tryWorkloadWatch(ctx context.Context, lease time.Duration) (job, error) {
 	var j job
+	var claim scheduleClaim
 	var dueAt, claimedAt time.Time
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *sql.Tx) error {
 		var id int64
@@ -86,6 +87,7 @@ func (s Store) tryWorkloadWatch(ctx context.Context, lease time.Duration) (job, 
 
 		// The account locks may be older than the claim query's snapshot, so the next
 		// statement re-checks active leases while the account rows are held.
+		var leased scheduleClaim
 		j, err = scanLeasedSchedule(tx.QueryRowContext(ctx, `
 			WITH stamp AS MATERIALIZED (SELECT clock_timestamp() AS claimed_at)
 			UPDATE cmp_inventory_schedules AS s
@@ -102,14 +104,18 @@ func (s Store) tryWorkloadWatch(ctx context.Context, lease time.Duration) (job, 
 				OFFSET $1
 			  )
 			RETURNING s.schedule_id,s.fence,s.tenant_id,s.account_id,s.region,s.kind,s.target_id,
-				a.provider,a.credential_ref,a.credential_revision,s.interval_seconds,s.failures,`+verifiedFailureRevision+`,s.next_at,stamp.claimed_at`,
-			workloadWatchAccountLimit-1, id, lease.Milliseconds()), &dueAt, &claimedAt)
+				a.provider,a.credential_ref,a.credential_revision,s.interval_seconds,s.failures,`+verifiedFailureRevision+`,s.next_at,stamp.claimed_at,s.xmin::text,s.lease_until`,
+			workloadWatchAccountLimit-1, id, lease.Milliseconds()), &dueAt, &claimedAt, &leased.version, &leased.expiry)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errDispatchContended
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		claim = leased
+		return nil
 	})
-	if err != nil {
+	if err := s.confirmScheduleClaim(ctx, j, claim, err); err != nil {
 		return job{}, err
 	}
 	s.reportDispatch(j, dueAt, claimedAt)

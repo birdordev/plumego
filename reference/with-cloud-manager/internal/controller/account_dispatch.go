@@ -7,6 +7,8 @@ import (
 	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
+
+	"with-cloud-manager/internal/pgretry"
 )
 
 var errDispatchContended = errors.New("inventory dispatch candidate changed or is locked")
@@ -81,6 +83,7 @@ func (s Store) claimAccountSchedule(ctx context.Context, lease time.Duration) (j
 
 func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job, error) {
 	var j job
+	var claim scheduleClaim
 	var dueAt, claimedAt time.Time
 	var activatedAt sql.NullTime
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
@@ -96,6 +99,7 @@ func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job
 			return sql.ErrNoRows
 		}
 		var err error
+		var leased scheduleClaim
 		j, err = scanLeasedSchedule(tx.QueryRowContext(ctx, `
 			UPDATE cmp_inventory_schedules AS s SET fence=s.fence+1,
 				lease_until=clock_timestamp()+$2*interval '1 millisecond'
@@ -104,7 +108,8 @@ func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job
 			  AND a.mode IN ('read_only','write_enabled') AND s.enabled AND s.next_at<=statement_timestamp()
 			  AND (s.lease_until IS NULL OR s.lease_until<=statement_timestamp())
 			RETURNING s.schedule_id,s.fence,s.tenant_id,s.account_id,s.region,s.kind,s.target_id,
-				a.provider,a.credential_ref,a.credential_revision,s.interval_seconds,s.failures,`+verifiedFailureRevision, id, lease.Milliseconds()))
+				a.provider,a.credential_ref,a.credential_revision,s.interval_seconds,s.failures,`+verifiedFailureRevision+`,s.xmin::text,s.lease_until`,
+			id, lease.Milliseconds()), &leased.version, &leased.expiry)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errDispatchContended
 		}
@@ -139,15 +144,52 @@ func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job
 		if errors.Is(err, sql.ErrNoRows) {
 			return errDispatchContended
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		claim = leased
+		return nil
 	})
-	if err != nil {
+	j.accountLimited = true
+	if err := s.confirmScheduleClaim(ctx, j, claim, err); err != nil {
 		return job{}, err
 	}
-	j.accountLimited = true
 	j.activatedAt = activatedAt.Time
 	s.reportDispatch(j, dueAt, claimedAt)
 	return j, nil
+}
+
+type scheduleClaim struct {
+	version string
+	expiry  time.Time
+}
+
+func (s Store) confirmScheduleClaim(ctx context.Context, j job, claim scheduleClaim, claimErr error) error {
+	if claimErr == nil || claim.version == "" || !pgretry.Retryable(claimErr) {
+		return claimErr
+	}
+	var valid bool
+	err := pgretry.Retry(ctx, func(ctx context.Context) error {
+		// 回滚后另一个副本可取得相同代次。xmin 将领取绑定到本次事务写入的行。
+		return s.db.QueryRowContext(ctx, `SELECT NOT pg_is_in_recovery() AND EXISTS (
+			SELECT 1 FROM cmp_inventory_schedules AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
+			WHERE s.schedule_id=$1 AND s.fence=$2 AND s.xmin::text=$3 AND s.lease_until=$4
+			  AND s.enabled AND s.lease_until>clock_timestamp() AND a.credential_revision=$5
+			  AND a.mode IN ('read_only','write_enabled')
+			  AND (NOT $6 OR EXISTS (
+			      SELECT 1 FROM cmp_inventory_account_dispatch AS d
+			      WHERE (d.tenant_id,d.account_id,d.schedule_id,d.schedule_fence,d.lease_until)=
+			            (s.tenant_id,s.account_id,s.schedule_id,s.fence,s.lease_until)
+			  ))
+		)`, j.id, j.fence, claim.version, claim.expiry, j.task.CredentialRevision, j.accountLimited).Scan(&valid)
+	})
+	if err != nil {
+		return errors.Join(claimErr, err)
+	}
+	if !valid {
+		return claimErr
+	}
+	return nil
 }
 
 func (s Store) reportDispatch(j job, dueAt, claimedAt time.Time) {
