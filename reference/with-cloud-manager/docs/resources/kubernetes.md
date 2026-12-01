@@ -197,4 +197,6 @@ Worker 以数据库时间记录伸缩读回的起点。结案时若已发布的�
 
 扩缩容的发布用例须批准侧固定父集群、工作负载身份、厂商 API 版本和前后副本数。发布门禁核对一次派发及已确认的回读结论。见[Kubernetes 工作负载扩缩容发布证据](../acceptance/release.md#kubernetes-工作负载扩缩容发布证据)。
 
+在签名门禁中可单独验证 HPA 拒绝用例。应用 `0261_workload_hpa_preflight_evidence` 后，来自干净提交的 Worker 会在失败事件中记录拒绝原因和构建版本。见[验证 HPA 托管目标在派发前被拒绝](../acceptance/release.md#验证-hpa-托管目标在派发前被拒绝)。
+
 启用 `require_workload_isolation` 后，每个成功扩缩容用例还须提供批准的订阅隔离清单、控制器日志和现场原始归档。门禁复算故障窗口和期限内的恢复快照，核对 API 和控制器的 Git 提交，并比对历史轮次和当前厂商盘点的版本及观测时间。见[订阅隔离发布验收](../acceptance/release.md#将订阅隔离证据纳入扩缩容发布)。

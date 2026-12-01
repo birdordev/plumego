@@ -20,6 +20,7 @@ const TerminalEventTimeMigration = "0141_operation_terminal_event_time"
 
 const DispatchRevisionMigration = "0196_operation_dispatch_revisions"
 const OperationPowerEvidenceMigration = "0253_operation_power_evidence"
+const WorkloadHPAPreflightEvidenceMigration = "0261_workload_hpa_preflight_evidence"
 
 func (s Store) WithDispatchRevision(revision string) Store {
 	s.dispatchRevision = revision
@@ -34,17 +35,23 @@ func migrateOutbox(ctx context.Context, db *sql.DB) error {
 }
 
 type OperationEvent struct {
-	Sequence               int64                        `json:"sequence,string"`
-	Status                 string                       `json:"status"`
-	RecordedAt             time.Time                    `json:"recorded_at"`
-	DispatchWorkerRevision string                       `json:"dispatch_worker_revision,omitempty"`
-	CursorFingerprint      string                       `json:"cursor_fingerprint,omitempty"`
-	PowerEvidence          *OperationEventPowerEvidence `json:"power_evidence,omitempty"`
+	Sequence               int64                            `json:"sequence,string"`
+	Status                 string                           `json:"status"`
+	RecordedAt             time.Time                        `json:"recorded_at"`
+	DispatchWorkerRevision string                           `json:"dispatch_worker_revision,omitempty"`
+	CursorFingerprint      string                           `json:"cursor_fingerprint,omitempty"`
+	PowerEvidence          *OperationEventPowerEvidence     `json:"power_evidence,omitempty"`
+	PreflightEvidence      *OperationEventPreflightEvidence `json:"preflight_evidence,omitempty"`
 }
 
 type OperationEventPowerEvidence struct {
 	OutcomeReason          string `json:"outcome_reason"`
 	ProviderReceiptPresent *bool  `json:"provider_receipt_present"`
+}
+
+type OperationEventPreflightEvidence struct {
+	OutcomeReason  string `json:"outcome_reason"`
+	WorkerRevision string `json:"worker_revision"`
 }
 
 type EventPage struct {
@@ -86,8 +93,12 @@ func ValidEventCursorFingerprint(value string) bool {
 
 // CursorFingerprintFor 根据操作 ID 和事件内容计算分页指纹。
 func (e OperationEvent) CursorFingerprintFor(operation string) string {
-	digest := sha256.Sum256(fmt.Appendf(nil, "operation-event-v1\n%s\n%d\n%s\n%d\n%s",
-		operation, e.Sequence, e.Status, e.RecordedAt.UnixMicro(), e.DispatchWorkerRevision))
+	content := fmt.Appendf(nil, "operation-event-v1\n%s\n%d\n%s\n%d\n%s",
+		operation, e.Sequence, e.Status, e.RecordedAt.UnixMicro(), e.DispatchWorkerRevision)
+	if p := e.PreflightEvidence; p != nil {
+		content = fmt.Appendf(content, "\npreflight-v1\n%s\n%s", p.OutcomeReason, p.WorkerRevision)
+	}
+	digest := sha256.Sum256(content)
 	return hex.EncodeToString(digest[:])
 }
 
@@ -132,10 +143,8 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 			return &EventCursorConflict{LastSequence: lastSequence}
 		}
 		if cursor.Fingerprint != "" {
-			event := OperationEvent{Sequence: after}
-			err := tx.QueryRowContext(ctx, `SELECT status,recorded_at,COALESCE(dispatch_worker_revision,'')
-				FROM cmp_instance_operation_events WHERE operation_id=$1 AND event_id=$2`, id, after).
-				Scan(&event.Status, &event.RecordedAt, &event.DispatchWorkerRevision)
+			event, err := scanOperationEvent(tx.QueryRowContext(ctx, `SELECT `+operationEventFields+`
+				FROM cmp_instance_operation_events WHERE operation_id=$1 AND event_id=$2`, id, after))
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
@@ -148,8 +157,7 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 			page.TerminalStatus = status
 			return nil
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT event_id,status,recorded_at,COALESCE(dispatch_worker_revision,''),
-			power_evidence_reason,power_receipt_present FROM cmp_instance_operation_events
+		rows, err := tx.QueryContext(ctx, `SELECT `+operationEventFields+` FROM cmp_instance_operation_events
 			WHERE operation_id=$1 AND event_id>$2 ORDER BY event_id LIMIT $3`, id, after, limit+1)
 		if err != nil {
 			return err
@@ -160,14 +168,9 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 				page.HasMore = true
 				break
 			}
-			var event OperationEvent
-			var reason sql.NullString
-			var receipt sql.NullBool
-			if err := rows.Scan(&event.Sequence, &event.Status, &event.RecordedAt, &event.DispatchWorkerRevision, &reason, &receipt); err != nil {
+			event, err := scanOperationEvent(rows)
+			if err != nil {
 				return err
-			}
-			if reason.Valid && receipt.Valid {
-				event.PowerEvidence = &OperationEventPowerEvidence{OutcomeReason: reason.String, ProviderReceiptPresent: &receipt.Bool}
 			}
 			event.CursorFingerprint = event.CursorFingerprintFor(id)
 			page.Events = append(page.Events, event)
@@ -181,9 +184,38 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 	return page, nil
 }
 
-func recordOperationEvent(ctx context.Context, tx *sql.Tx, id, status, workerRevision string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO cmp_instance_operation_events (operation_id,status,dispatch_worker_revision)
-		VALUES ($1,$2,NULLIF($3,''))`, id, status, workerRevision)
+const operationEventFields = `event_id,status,recorded_at,COALESCE(dispatch_worker_revision,''),power_evidence_reason,power_receipt_present,
+    COALESCE(preflight_evidence_reason,''),COALESCE(preflight_worker_revision,'')`
+
+func scanOperationEvent(row interface{ Scan(...any) error }) (OperationEvent, error) {
+	var event OperationEvent
+	var reason sql.NullString
+	var receipt sql.NullBool
+	var preflight OperationEventPreflightEvidence
+	err := row.Scan(&event.Sequence, &event.Status, &event.RecordedAt, &event.DispatchWorkerRevision, &reason, &receipt,
+		&preflight.OutcomeReason, &preflight.WorkerRevision)
+	if err != nil {
+		return event, err
+	}
+	if reason.Valid && receipt.Valid {
+		event.PowerEvidence = &OperationEventPowerEvidence{OutcomeReason: reason.String, ProviderReceiptPresent: &receipt.Bool}
+	}
+	if preflight.OutcomeReason != "" && preflight.WorkerRevision != "" {
+		event.PreflightEvidence = &preflight
+	}
+	return event, nil
+}
+
+type operationEventWrite struct {
+	dispatchRevision string
+	preflight        OperationEventPreflightEvidence
+}
+
+func recordOperationEvent(ctx context.Context, tx *sql.Tx, id, status string, evidence operationEventWrite) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO cmp_instance_operation_events
+		(operation_id,status,dispatch_worker_revision,preflight_evidence_reason,preflight_worker_revision)
+		VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''))`, id, status, evidence.dispatchRevision,
+		evidence.preflight.OutcomeReason, evidence.preflight.WorkerRevision)
 	return err
 }
 

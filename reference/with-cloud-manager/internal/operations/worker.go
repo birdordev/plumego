@@ -635,7 +635,7 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 					return err
 				}
 			}
-			if err := writeOperationTransition(ctx, tx, task.ID, "queued", "applying", "dispatch_recorded", "", s.dispatchRevision); err != nil {
+			if err := writeOperationTransition(ctx, tx, task.ID, "queued", "applying", "dispatch_recorded", "", operationEventWrite{dispatchRevision: s.dispatchRevision}); err != nil {
 				return err
 			}
 			if w.Action == "create" {
@@ -872,19 +872,23 @@ func (s Store) dispatchSingleMutation(ctx context.Context, task mq.Task, w work,
 var requestIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,128}$`)
 
 func (s Store) transition(ctx context.Context, task mq.Task, from, to, reason, requestID string) error {
+	return s.transitionWithEvent(ctx, task, from, to, reason, requestID, operationEventWrite{})
+}
+
+func (s Store) transitionWithEvent(ctx context.Context, task mq.Task, from, to, reason, requestID string, event operationEventWrite) error {
 	if !requestIDPattern.MatchString(requestID) {
 		requestID = ""
 	}
 	return s.recordWorkerResult(ctx, task, workerResult{status: to, reason: reason, requestID: requestID}, func(ctx context.Context, tx *sql.Tx) error {
-		return writeTransition(ctx, tx, task.ID, from, to, reason, requestID)
+		return writeOperationTransition(ctx, tx, task.ID, from, to, reason, requestID, event)
 	})
 }
 
 func writeTransition(ctx context.Context, tx *sql.Tx, id, from, to, reason, requestID string) error {
-	return writeOperationTransition(ctx, tx, id, from, to, reason, requestID, "")
+	return writeOperationTransition(ctx, tx, id, from, to, reason, requestID, operationEventWrite{})
 }
 
-func writeOperationTransition(ctx context.Context, tx *sql.Tx, id, from, to, reason, requestID, workerRevision string) error {
+func writeOperationTransition(ctx context.Context, tx *sql.Tx, id, from, to, reason, requestID string, event operationEventWrite) error {
 	var action string
 	err := tx.QueryRowContext(ctx, `UPDATE cmp_instance_operations SET status=$3,outcome_reason=$4,
 		provider_request_id=COALESCE(NULLIF($5,''),provider_request_id),updated_at=statement_timestamp()
@@ -904,7 +908,7 @@ func writeOperationTransition(ctx context.Context, tx *sql.Tx, id, from, to, rea
 	if err != nil {
 		return err
 	}
-	if err := recordOperationEvent(ctx, tx, id, to, workerRevision); err != nil {
+	if err := recordOperationEvent(ctx, tx, id, to, event); err != nil {
 		return err
 	}
 	if to == "failed" {

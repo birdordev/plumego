@@ -314,6 +314,8 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 	const unverified = "terminal_event_unverified"
 	var verified releaseVerifiedOperation
 	var last operations.OperationEvent
+	var workloadApproved operations.OperationEvent
+	requireHPABlock := c.WorkloadScale != nil && c.WorkloadScale.RequireHPABlock
 	var readback releaseReceiptLossReadback
 	var dispatches int
 	var dispatchRevision string
@@ -341,6 +343,9 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				readback.observations++
 				readback.observing = event
 			}
+			if requireHPABlock && event.Status == "queued" && last.Status == "awaiting_approval" && !event.RecordedAt.Before(last.RecordedAt) {
+				workloadApproved = event
+			}
 			last = event
 		}
 		if page.NextAfter != last.Sequence {
@@ -355,6 +360,11 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 			}
 			if issue := releaseOperationDispatchIssue(policy, c, op, dispatches, dispatchRevision); issue != "" {
 				return verified, issue
+			}
+			if requireHPABlock {
+				if issue := releaseWorkloadHPABlockIssue(policy, op, workloadApproved, last); issue != "" {
+					return verified, issue
+				}
 			}
 			if c.RequireReceiptLossReadback {
 				if !readback.verified(op, verified.dispatchEvent, last) {

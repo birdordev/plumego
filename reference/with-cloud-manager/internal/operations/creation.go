@@ -460,7 +460,7 @@ func (s Store) confirmCreation(ctx context.Context, task mq.Task, w work, object
 				return err
 			}
 		}
-		return recordOperationEvent(ctx, tx, w.ID, "succeeded", "")
+		return recordOperationEvent(ctx, tx, w.ID, "succeeded", operationEventWrite{})
 	})
 	if errors.Is(err, ErrConflict) {
 		return s.transition(ctx, task, w.Status, "needs_review", "creation_asset_conflict", "")

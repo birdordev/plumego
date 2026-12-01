@@ -417,6 +417,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, OperationPowerEvidenceMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, WorkloadHPAPreflightEvidenceMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, AlibabaClassicListenerRenameMigration); err != nil {
 		return err
 	}
@@ -953,7 +956,7 @@ func (s Store) recordSubmission(ctx context.Context, tx *sql.Tx, tenant string, 
 	if err := captureRollout(ctx, tx, op.ID); err != nil {
 		return err
 	}
-	if err := recordOperationEvent(ctx, tx, op.ID, op.Status, ""); err != nil {
+	if err := recordOperationEvent(ctx, tx, op.ID, op.Status, operationEventWrite{}); err != nil {
 		return err
 	}
 	if op.Status == "awaiting_approval" {

@@ -15,6 +15,7 @@ type releaseWorkloadScaleCase struct {
 	CurrentReplicas         *int   `json:"current_replicas"`
 	Replicas                int    `json:"replicas"`
 	IsolationManifestSHA256 string `json:"isolation_manifest_sha256,omitempty"`
+	RequireHPABlock         bool   `json:"require_hpa_block,omitempty"`
 }
 
 func (c releaseWorkloadScaleCase) change() provider.WorkloadScaleChange {
@@ -29,10 +30,32 @@ func validReleaseWorkloadCase(policy operationReleasePolicy, c operationReleaseC
 	if p == nil || c.ProviderAPIVersion == "" || !releaseIdentifier(p.ClusterID) || p.CurrentReplicas == nil || !p.change().Valid() {
 		return false
 	}
+	if p.RequireHPABlock && (!policy.RequireWorkerRevision || c.ExpectedStatus != "failed" || !c.ExpectNoDispatch) {
+		return false
+	}
 	if p.IsolationManifestSHA256 == "" {
 		return !policy.RequireWorkloadIsolation || c.ExpectedStatus != "succeeded"
 	}
 	return c.ExpectedStatus == "succeeded" && policy.RequireAPIRevision && validReleaseHex(p.IsolationManifestSHA256, sha256.Size)
+}
+
+func releaseWorkloadHPABlockIssue(policy operationReleasePolicy, op operations.Operation, approved, final operations.OperationEvent) string {
+	const reason = operations.WorkloadScaleManagedByHPA
+	if op.OutcomeReason != reason {
+		return "workload_hpa_block_reason_unverified"
+	}
+	if approved.Sequence == 0 || final.Sequence <= approved.Sequence || final.RecordedAt.Before(approved.RecordedAt) {
+		return "workload_hpa_approval_unverified"
+	}
+	evidence := final.PreflightEvidence
+	if evidence == nil || evidence.OutcomeReason != reason || final.DispatchWorkerRevision != "" ||
+		final.CursorFingerprint != final.CursorFingerprintFor(op.ID) {
+		return "workload_hpa_preflight_event_unverified"
+	}
+	if evidence.WorkerRevision != policy.Revision {
+		return "workload_hpa_worker_revision_unverified"
+	}
+	return ""
 }
 
 func releaseWorkloadIntentIssue(c operationReleaseCase, op operations.Operation) string {

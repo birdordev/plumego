@@ -16,6 +16,7 @@ import (
 )
 
 const scaleWorkload = "scale-workload"
+const WorkloadScaleManagedByHPA = "workload_scale_managed_by_hpa"
 
 type WorkloadScaleInput struct {
 	Account  string `json:"account"`
@@ -113,7 +114,11 @@ func (s Store) processWorkloadScale(ctx context.Context, task mq.Task, w work) (
 	if w.Status == "queued" {
 		apply, err := client.PrepareWorkloadScale(ctx, w.workloadScale)
 		if provider.IsFailure(err, provider.WorkloadManagedByHPA) {
-			return false, s.transition(ctx, task, w.Status, "failed", "workload_scale_managed_by_hpa", "")
+			var event operationEventWrite
+			if s.dispatchRevision != "" {
+				event.preflight = OperationEventPreflightEvidence{OutcomeReason: WorkloadScaleManagedByHPA, WorkerRevision: s.dispatchRevision}
+			}
+			return false, s.transitionWithEvent(ctx, task, w.Status, "failed", WorkloadScaleManagedByHPA, "", event)
 		}
 		return s.dispatchSingleMutation(ctx, task, w, apply, err, "workload_scale")
 	}

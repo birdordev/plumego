@@ -249,6 +249,14 @@ openssl pkeyutl -sign -rawin -inkey observer-private.pem \
 
 在签名证据中将 `asset_id` 填为父集群 ID。门禁从项目操作详情核对父集群、工作负载 UID、命名空间、类型、名称及两个副本数。成功用例须记录一次派发和 `workload_scale_observed` 回读结论。报告会定位 `workload_scale_intent_mismatch`、`workload_scale_dispatch_unverified` 或 `workload_scale_readback_unverified`。归档中仍须保留独立的厂商原始结果、API 版本及回退证据供审阅人签验。
 
+#### 验证 HPA 托管目标在派发前被拒绝
+
+在同一厂商、账号、地域、集群、工作负载类型和版本的成功用例之外，可添加一条 HPA 拒绝用例。在批准策略中启用 `require_api_revision` 和 `require_worker_revision`，将本用例设为 `expected_status: "failed"`、`expect_no_dispatch: true`，并在 `workload_scale` 中保留完整目标和副本数，再设置 `require_hpa_block: true`。
+
+门禁必须读到从待审批到已排队的事件、`workload_scale_managed_by_hpa` 的操作结论，以及失败事件中同一原因和批准的 Worker 提交。事件指纹覆盖这两项证据。派发次数须为零，且无回放或厂商回执。缺少列表权限、操作撤回或其他原因造成的失败不能满足本用例。审阅人仍需签验归档中的 HPA 配置、目标标识、批准窗口和现场原始结果。缺失原因、审批、事件或版本分别报告 `workload_hpa_block_reason_unverified`、`workload_hpa_approval_unverified`、`workload_hpa_preflight_event_unverified` 或 `workload_hpa_worker_revision_unverified`。
+
+先应用 `0261_workload_hpa_preflight_evidence` 并升级 API 读取端，再升级 Worker。来自干净提交的 Worker 会在拒绝时原子写入 `preflight_evidence`。采集使用升级后的新操作。既有事件保留原指纹。
+
 #### 将订阅隔离证据纳入扩缩容发布
 
 在批准策略中同时设置 `require_workload_isolation: true` 和 `require_api_revision: true`。每个预期成功的 `scale-workload` 用例须填写 `workload_scale.isolation_manifest_sha256`，取独立批准的[订阅隔离清单](kubernetes.md#目标环境-kubernetes-订阅隔离联合验收)原始文件字节的 SHA-256。也可只给选定的成功用例填写该摘要，此时同样须启用 API 构建核验。
