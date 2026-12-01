@@ -3426,6 +3426,19 @@ cloud-manager assets network-management-set TENANT PROJECT ACCOUNT REGION networ
 JSON
 ```
 
+### 托管服务与统一资产管理入口
+
+腾讯云、阿里云和华为云的托管数据库、缓存、对象存储桶和 Kubernetes 集群支持 `observe`、`platform` 和 `external`。策略覆盖数据库改名和从源实例发起的时间点恢复、缓存改名、桶版本控制和默认加密，以及集群中的工作负载副本数调整。按资产复核受理、审批和派发。切换需要项目管理员权限、资产归属版本及管理模式 ETag。挂起审批、排队、派发、观察和待复核的写入会阻止切换。盘点与已派发操作的只读核实可继续。模式变更写入项目审计。
+
+统一接口为 `GET` 或 `PUT /v1/tenants/{tenant}/projects/{project}/assets/{kind}/{asset}/management?account=ACCOUNT&region=REGION`。服务种类使用 `database-instance`、`cache-instance`、`object-bucket` 或 `kubernetes-cluster`。`object-bucket` 和 `dns-zone` 使用 `region=global`。统一接口也接受上述网络种类和 `volume`。原云盘与网络管理 API 和 CLI 仍可使用。资产列表的可选 `management_class` 为 `volume`、`network` 或 `service`，控制台据此显示入口。升级所有 API 和操作 Worker 后再配置托管服务策略。
+
+```sh
+cloud-manager assets management TENANT PROJECT ACCOUNT global object-bucket BUCKET_ID
+cloud-manager assets management-set TENANT PROJECT ACCOUNT REGION database-instance DB_ID 0 <<'JSON'
+{"mode":"observe","ownership_revision":"1"}
+JSON
+```
+
 ### 创建网络和 IPv4 子网
 
 `POST /v1/tenants/{tenant}/projects/{project}/network-operations` 接受严格 JSON 正文与单个 `Idempotency-Key`，返回 202 和操作 `Location`。`account`、`region`、`kind`、`name` 必填。网络使用 `kind: network`，子网使用 `kind: subnet`。

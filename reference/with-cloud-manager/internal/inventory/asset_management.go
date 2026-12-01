@@ -67,10 +67,11 @@ func (s Store) SetAssetManagement(ctx context.Context, token string, scope ident
 
 func (s Store) withAssetManagement(ctx context.Context, token string, scope identity.Scope, target AssetManagementTarget, write bool,
 	work func(*sql.Tx, identity.Scope, MutationTarget) error) error {
-	if (target.Kind != provider.Volume && !SupportsNetworkManagement(target.Kind)) || !validRegionalAsset(target.Account, target.Region, target.ID) {
+	if !SupportsAssetKindManagement(target.Kind) || !validRegionalAsset(target.Account, target.Region, target.ID) {
 		return identity.ErrAccountInvalid
 	}
-	if target.Kind == provider.DNSZone && target.Region != provider.DNSGlobalScope {
+	if (target.Kind == provider.DNSZone && target.Region != provider.DNSGlobalScope) ||
+		(target.Kind == provider.ObjectBucket && target.Region != provider.ObjectBucketGlobalScope) {
 		return identity.ErrAccountInvalid
 	}
 	options := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
@@ -113,11 +114,23 @@ func (m ManagementMode) AllowsWrite() bool {
 }
 
 func SupportsNetworkManagement(kind provider.Kind) bool {
+	return assetManagementClass(kind) == "network"
+}
+
+func SupportsAssetKindManagement(kind provider.Kind) bool {
+	return assetManagementClass(kind) != ""
+}
+
+func assetManagementClass(kind provider.Kind) string {
 	switch kind {
+	case provider.Volume:
+		return "volume"
 	case provider.Network, provider.Subnet, provider.SecurityGroup, provider.ElasticIP, provider.LoadBalancer, provider.DNSZone:
-		return true
+		return "network"
+	case provider.DatabaseInstance, provider.CacheInstance, provider.ObjectBucket, provider.KubernetesCluster:
+		return "service"
 	default:
-		return false
+		return ""
 	}
 }
 
@@ -126,12 +139,17 @@ func writeAssetManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	// 调用方已持有资产行锁，与操作受理和派发串行。
 	var active bool
 	var err error
-	action := "set-network-management"
-	if target.Kind == provider.Volume {
-		action = "set-volume-management"
+	class := assetManagementClass(target.Kind)
+	switch class {
+	case "volume":
 		active, err = activeVolumeWrites(ctx, tx, actor.Tenant, target, scopeID)
-	} else {
+	case "network":
 		active, err = activeNetworkWrites(ctx, tx, scopeID, target.ID)
+	case "service":
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_operations
+			WHERE (scope_id,external_id)=($1,$2) AND status IN `+activeAssetWriteStatuses+`)`, scopeID, target.ID).Scan(&active)
+	default:
+		return identity.ErrAccountInvalid
 	}
 	if err != nil {
 		return err
@@ -149,6 +167,6 @@ func writeAssetManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	_, err = tx.ExecContext(ctx, `INSERT INTO cmp_project_audit
 		(tenant_id,project_id,category,action,subject_id,resource_kind,account_id,region,actor_id,outcome,revision,occurred_at)
 		VALUES ($1,$2,'ownership',$3,$4,$5,$6,$7,$8,$9,$10,statement_timestamp())`,
-		actor.Tenant, actor.Project, action, target.ID, target.Kind, target.Account, target.Region, actor.Principal, result.Mode, result.Revision)
+		actor.Tenant, actor.Project, "set-"+class+"-management", target.ID, target.Kind, target.Account, target.Region, actor.Principal, result.Mode, result.Revision)
 	return err
 }

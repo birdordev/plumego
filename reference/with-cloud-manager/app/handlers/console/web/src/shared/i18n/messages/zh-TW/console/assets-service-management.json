@@ -1,0 +1,6 @@
+{
+  "ui.service_management": "代管服務管理模式",
+  "ui.service_management_help": "僅觀察和外部管理模式會阻止平台發起服務變更。切換前須處理尚未結束的寫入。",
+  "ui.service_management_save": "儲存代管服務管理模式",
+  "ui.service_management_invalid": "請選擇代管服務管理模式。"
+}

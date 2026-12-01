@@ -37,14 +37,21 @@ func InstancePowerManagementOpenAPI(hints map[string]openapi.Op, operation func(
 }
 
 func VolumeManagementOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
-	assetManagementOpenAPI(hints, operation, VolumeManagementRoute, "Volume", "volume")
+	assetManagementOpenAPI(hints, operation, VolumeManagementRoute, "Volume", "volume", "")
 }
+
+const networkManagementKinds = "network, subnet, security-group, elastic-ip, load-balancer, or dns-zone. dns-zone requires region=global."
 
 func NetworkManagementOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
-	assetManagementOpenAPI(hints, operation, NetworkManagementRoute, "Network", "network resource")
+	assetManagementOpenAPI(hints, operation, NetworkManagementRoute, "Network", "network resource", networkManagementKinds)
 }
 
-func assetManagementOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op, route, name, resource string) {
+func AssetManagementOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op) {
+	assetManagementOpenAPI(hints, operation, AssetManagementRoute, "Asset", "asset",
+		"volume, database-instance, cache-instance, object-bucket, kubernetes-cluster, "+networkManagementKinds+" object-bucket also requires region=global.")
+}
+
+func assetManagementOpenAPI(hints map[string]openapi.Op, operation func(string, string, string, bool) openapi.Op, route, name, resource, kinds string) {
 	for _, item := range []struct{ method, verb, description string }{
 		{"GET", "get", "Read the " + resource + " management mode and revisions"},
 		{"PUT", "set", "Change the " + resource + " management mode with project administrator authorization"},
@@ -55,9 +62,9 @@ func assetManagementOpenAPI(hints map[string]openapi.Op, operation func(string, 
 			{Name: "account", In: "query", Required: true, Schema: openapi.String},
 			{Name: "region", In: "query", Required: true, Schema: openapi.String},
 		}
-		if route == NetworkManagementRoute {
+		if kinds != "" {
 			op.Params = append(op.Params, openapi.Param{Name: "kind", In: "path", Required: true, Schema: openapi.String,
-				Description: "network, subnet, security-group, elastic-ip, load-balancer, or dns-zone. dns-zone requires region=global."})
+				Description: kinds})
 		}
 		response := op.Responses["200"]
 		response.Content = map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{

@@ -41,6 +41,7 @@ type Asset struct {
 	Project           string                        `json:"project"`
 	OwnershipSource   string                        `json:"ownership_source"`
 	OwnershipRevision int64                         `json:"ownership_revision"`
+	ManagementClass   string                        `json:"management_class,omitempty"`
 	LastFullSync      *time.Time                    `json:"last_full_sync,omitempty"`
 	PublicAddresses   []string                      `json:"public_addresses,omitempty"`
 	LoadBalancer      *provider.LoadBalancerDetails `json:"load_balancer,omitempty"`
@@ -291,6 +292,9 @@ func listAssets(ctx context.Context, tx *sql.Tx, q Query, p position, result *As
 		if err := rows.Scan(&a.Account, &a.Provider, &a.Region, &a.Kind, &a.ID, &a.ParentID, &a.Name, &a.Status, &a.State, &a.ObservedAt,
 			&a.LastFullSync, &a.Project, &a.OwnershipRevision, &a.OwnershipSource, &addresses, &snapshot, &loadBalancer, &database, &bucket, &cache, &cluster, &volume, &a.InstanceType); err != nil {
 			return err
+		}
+		if SupportsAssetManagement(a.Provider) {
+			a.ManagementClass = assetManagementClass(a.Kind)
 		}
 		if err := json.Unmarshal(addresses, &a.PublicAddresses); err != nil {
 			return err

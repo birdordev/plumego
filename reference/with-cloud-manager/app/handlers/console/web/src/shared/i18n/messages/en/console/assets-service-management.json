@@ -1,0 +1,6 @@
+{
+  "ui.service_management": "Service management mode",
+  "ui.service_management_help": "Observe-only and external modes block platform changes to this service. Settle active writes before switching modes.",
+  "ui.service_management_save": "Save service management mode",
+  "ui.service_management_invalid": "Select a service management mode."
+}

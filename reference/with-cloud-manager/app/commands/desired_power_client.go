@@ -42,11 +42,25 @@ const networkManagementUsage = `usage: cloud-manager assets network-management T
        cloud-manager assets network-management-set TENANT PROJECT ACCOUNT REGION KIND ASSET REVISION < mode.json`
 
 func RunNetworkManagementClient(ctx context.Context, args []string, address, token string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
-	if len(args) < 7 || !inventory.SupportsNetworkManagement(provider.Kind(args[5])) {
-		return errors.New(networkManagementUsage)
-	}
-	command := versionedAssetCommand{resource: "network-resources", kind: args[5], path: "management", name: "network-management",
+	command := versionedAssetCommand{resource: "network-resources", path: "management", name: "network-management",
 		inputLimit: assets.AssetManagementInputLimit, usage: networkManagementUsage}
+	return runKindManagementClient(ctx, args, address, token, input, output, transport, command, inventory.SupportsNetworkManagement)
+}
+
+const assetManagementUsage = `usage: cloud-manager assets management TENANT PROJECT ACCOUNT REGION KIND ASSET
+       cloud-manager assets management-set TENANT PROJECT ACCOUNT REGION KIND ASSET REVISION < mode.json`
+
+func RunAssetManagementClient(ctx context.Context, args []string, address, token string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
+	command := versionedAssetCommand{path: "management", name: "management", inputLimit: assets.AssetManagementInputLimit, usage: assetManagementUsage}
+	return runKindManagementClient(ctx, args, address, token, input, output, transport, command, inventory.SupportsAssetKindManagement)
+}
+
+func runKindManagementClient(ctx context.Context, args []string, address, token string, input io.Reader, output io.Writer,
+	transport http.RoundTripper, command versionedAssetCommand, supports func(provider.Kind) bool) error {
+	if len(args) < 7 || !supports(provider.Kind(args[5])) {
+		return errors.New(command.usage)
+	}
+	command.kind = args[5]
 	assetArgs := append(append([]string(nil), args[:5]...), args[6:]...)
 	return runVersionedAssetClient(ctx, assetArgs, address, token, input, output, transport, command)
 }
@@ -72,7 +86,10 @@ func runVersionedAssetClient(ctx context.Context, args []string, address, token 
 	if err != nil {
 		return err
 	}
-	target := base.JoinPath("v1", "tenants", url.PathEscape(args[1]), "projects", url.PathEscape(args[2]), "assets", command.resource)
+	target := base.JoinPath("v1", "tenants", url.PathEscape(args[1]), "projects", url.PathEscape(args[2]), "assets")
+	if command.resource != "" {
+		target = target.JoinPath(command.resource)
+	}
 	if command.kind != "" {
 		target = target.JoinPath(command.kind)
 	}

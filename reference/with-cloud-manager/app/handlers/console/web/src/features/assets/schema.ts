@@ -22,6 +22,7 @@ export const assetSchema = z.object({
   project: z.string().optional(),
   ownership_source: z.string().optional(),
   ownership_revision: z.number().int().nonnegative(),
+  management_class: z.string().optional(),
   parent_id: z.string().optional(),
   public_addresses: z.array(z.string()).optional(),
   load_balancer: loadBalancerSummarySchema.optional(),

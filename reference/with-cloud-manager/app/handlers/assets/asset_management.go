@@ -18,17 +18,22 @@ import (
 
 const VolumeManagementRoute = AssetsRoute + "/volumes/:asset/management"
 const NetworkManagementRoute = AssetsRoute + "/network-resources/:kind/:asset/management"
+const AssetManagementRoute = AssetsRoute + "/:kind/:asset/management"
 const AssetManagementInputLimit = 1024
 
 func VolumeManagementHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
-	return assetManagementHandler(store, logger, provider.Volume)
+	return assetManagementHandler(store, logger, provider.Volume, nil)
 }
 
 func NetworkManagementHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
-	return assetManagementHandler(store, logger, "")
+	return assetManagementHandler(store, logger, "", inventory.SupportsNetworkManagement)
 }
 
-func assetManagementHandler(store inventory.Store, logger plumelog.StructuredLogger, fixedKind provider.Kind) http.Handler {
+func AssetManagementHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
+	return assetManagementHandler(store, logger, "", inventory.SupportsAssetKindManagement)
+}
+
+func assetManagementHandler(store inventory.Store, logger plumelog.StructuredLogger, fixedKind provider.Kind, supports func(provider.Kind) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, ok := transport.RequestCredential(r)
@@ -44,7 +49,7 @@ func assetManagementHandler(store inventory.Store, logger plumelog.StructuredLog
 		kind := fixedKind
 		if kind == "" {
 			kind = provider.Kind(router.Param(r, "kind"))
-			if !inventory.SupportsNetworkManagement(kind) {
+			if !supports(kind) {
 				transport.WriteAccountError(w, r, identity.ErrAccountInvalid, logger)
 				return
 			}

@@ -1,0 +1,6 @@
+{
+  "ui.service_management": "托管服务管理模式",
+  "ui.service_management_help": "仅观察和外部管理模式会阻止平台发起服务变更。切换前须处置尚未结束的写入。",
+  "ui.service_management_save": "保存托管服务管理模式",
+  "ui.service_management_invalid": "请选择托管服务管理模式。"
+}

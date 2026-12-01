@@ -75,7 +75,7 @@ func (s Store) submitApprovedAssetChange(ctx context.Context, token string, scop
 		if target.OwnershipRevision != revision {
 			return identity.ErrAccountStale
 		}
-		if kind == provider.Volume || inventory.SupportsNetworkManagement(kind) {
+		if inventory.SupportsAssetKindManagement(kind) {
 			if err := checkAssetManagement(ctx, tx, target.ScopeID, assetID); err != nil {
 				return err
 			}
@@ -156,7 +156,7 @@ func resolveApprovedAssetChange(ctx context.Context, tx *sql.Tx, w *work, scopeI
 	if target.OwnershipRevision != w.ownership {
 		return target, beforeWrite, identity.ErrAccountStale
 	}
-	if beforeWrite && (kind == provider.Volume || inventory.SupportsNetworkManagement(kind)) {
+	if beforeWrite && inventory.SupportsAssetKindManagement(kind) {
 		return target, beforeWrite, checkAssetManagement(ctx, tx, target.ScopeID, w.AssetID)
 	}
 	return target, beforeWrite, nil

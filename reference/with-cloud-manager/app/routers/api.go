@@ -173,6 +173,8 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Put(assets.VolumeManagementRoute, assets.VolumeManagementHandler(store, app.Logger())),
 		app.Get(assets.NetworkManagementRoute, assets.NetworkManagementHandler(store, app.Logger())),
 		app.Put(assets.NetworkManagementRoute, assets.NetworkManagementHandler(store, app.Logger())),
+		app.Get(assets.AssetManagementRoute, assets.AssetManagementHandler(store, app.Logger())),
+		app.Put(assets.AssetManagementRoute, assets.AssetManagementHandler(store, app.Logger())),
 		app.Get(assets.InstancePowerDriftRoute, assets.AssetHandler(store.ListInstancePowerDrift, app.Logger())),
 		app.Post(operationhttp.InstancesRoute, operationhttp.CreationHandler(operationStore.SubmitCreation, receipts)),
 		app.Get(assets.InstanceResizeOptionsRoute, assets.InstanceResizeOptionsHandler(store, false, app.Logger())),
