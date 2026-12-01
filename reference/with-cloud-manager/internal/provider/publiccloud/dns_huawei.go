@@ -11,14 +11,33 @@ import (
 const huaweiDNSHost = "dns.cn-north-4.myhuaweicloud.com"
 
 func huaweiDNSRecordValues(recordType string, values []string) []string {
-	if recordType != "MX" {
+	if recordType != "MX" && recordType != provider.DNSTXTRecordType {
 		return values
 	}
 	qualified := make([]string, len(values))
 	for i, value := range values {
-		qualified[i] = value + "."
+		if recordType == provider.DNSTXTRecordType {
+			qualified[i] = `"` + value + `"`
+		} else {
+			qualified[i] = value + "."
+		}
 	}
 	return qualified
+}
+
+func huaweiDNSObservedValues(recordType string, values []string) []string {
+	if !strings.EqualFold(recordType, provider.DNSTXTRecordType) || values == nil {
+		return values
+	}
+	decoded := make([]string, len(values))
+	for i, value := range values {
+		value, hasOpening := strings.CutPrefix(value, `"`)
+		value, hasClosing := strings.CutSuffix(value, `"`)
+		if hasOpening && hasClosing {
+			decoded[i] = value
+		}
+	}
+	return decoded
 }
 
 type huaweiDNSMetadata struct {
@@ -88,7 +107,7 @@ func (c *Client) huaweiDNSRecords(ctx context.Context, zone provider.DNSZoneRef,
 		if row.Project != c.profile.ProjectID || row.Zone != zone.ID || provider.DNSName(row.ZoneName, false) != zone.Name {
 			return nil, nil, &provider.Failure{Kind: provider.Unauthorized}
 		}
-		record, err := newDNSRecord(row.ID, provider.DNSName(row.Name, true), row.Type, row.Status, "", row.TTL, nil, row.Records)
+		record, err := newDNSRecord(row.ID, provider.DNSName(row.Name, true), row.Type, row.Status, "", row.TTL, nil, huaweiDNSObservedValues(row.Type, row.Records))
 		if err != nil {
 			return nil, nil, err
 		}

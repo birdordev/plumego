@@ -136,6 +136,9 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	snapshot := read()
 	update := operations.DNSRecordUpdateInput{Account: f.vendor, AssetID: f.id, RecordID: f.recordID(),
 		ObservedAt: snapshot.ObservedAt, Values: []string{f.recordValue("192.0.2.44")}, TTL: 300}
+	if f.txt {
+		update.Type = provider.DNSTXTRecordType
+	}
 	if f.vendor == provider.HuaweiECS && !f.alias {
 		update.Values = append(update.Values, f.recordValue("192.0.2.43"))
 	}
@@ -148,6 +151,12 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	submit("other", "record-update", "wrong-project", `"1"`, update, http.StatusForbidden)
 	invalid := update
 	invalid.Values = []string{"2001:db8::1"}
+	if f.txt {
+		invalid.Values = []string{"unexpected\nline"}
+		unspecified := update
+		unspecified.Type, unspecified.Values = "", []string{"example.test"}
+		send("txt-without-type", unspecified, http.StatusBadRequest)
+	}
 	send("wrong-address-family", invalid, http.StatusBadRequest)
 	invalid.Values = []string{"192.0.2.44", "192.0.2.44"}
 	send("duplicated-address", invalid, http.StatusBadRequest)
@@ -169,6 +178,9 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 		update.Values[0] = "20 www-099.example.test"
 	}
 	invalid.Values, invalid.TTL = snapshot.Records[0].Values, snapshot.Records[0].TTL
+	if f.txt {
+		invalid.Values = []string{f.recordValue("192.0.2.42")}
+	}
 	send("no-change", invalid, http.StatusBadRequest)
 
 	disabled := send("disabled", update, http.StatusAccepted)
@@ -265,13 +277,21 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	assertDNSConfirmationRecovered(t, db, op.ID)
 	intent := done.DNSRecordUpdateIntent
 	if f.updateWrites.Load() != 1 || intent == nil || intent.Record.TTL != 60 || intent.TTL != update.TTL ||
-		!slices.Equal(intent.Values, update.Values) || (f.vendor == provider.HuaweiECS && !f.seenPending.Load()) {
+		(f.vendor == provider.HuaweiECS && !f.seenPending.Load()) {
 		t.Fatalf("invalid confirmed update: %+v writes=%d", done, f.updateWrites.Load())
+	}
+	if f.txt {
+		if len(intent.Values) != 0 || intent.TargetValueCount != len(update.Values) || intent.Record.TXTProof != "" ||
+			!slices.Equal(f.lastUpdate.Load().values, update.Values) {
+			t.Fatal("TXT update did not preserve exact values or exposed them in the approval view")
+		}
+	} else if !slices.Equal(intent.Values, update.Values) {
+		t.Fatal("update intent lost its target values")
 	}
 	scheduleResponse(t, app, http.MethodGet, recordsPath, actor, "", "", http.StatusNotFound)
 	refresh()
 	snapshot = read()
-	if snapshot.Records[0].TTL != update.TTL || !slices.Equal(snapshot.Records[0].Values, update.Values) {
+	if snapshot.Records[0].TTL != update.TTL || !f.projectedValuesMatch(snapshot.Records[0], update.Values) {
 		t.Fatalf("refreshed snapshot missed update: %+v", snapshot)
 	}
 

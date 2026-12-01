@@ -30,7 +30,7 @@ func (f *dnsUpdateFixture) serveUpdate(t *testing.T, w http.ResponseWriter, r *h
 	tc := r.Header.Get("X-TC-Action")
 	ali := r.Header.Get("X-ACS-Action")
 	switch {
-	case tc == "ModifyRecordFields" || ali == "UpdateDomainRecord" || (r.Method == http.MethodPut && r.URL.Path == record):
+	case tc == "ModifyRecordFields" || tc == "ModifyTXTRecord" || ali == "UpdateDomainRecord" || (r.Method == http.MethodPut && r.URL.Path == record):
 		f.writeUpdate(t, w, r)
 	case tc == "DescribeRecord" || ali == "DescribeDomainRecordInfo" || r.URL.Path == record:
 		f.readUpdatedRecord(t, w, r)
@@ -54,6 +54,11 @@ func (f *dnsUpdateFixture) writeUpdate(t *testing.T, w http.ResponseWriter, r *h
 	switch f.vendor {
 	case provider.TencentCVM:
 		body, err := io.ReadAll(r.Body)
+		if f.txt {
+			update, valid = f.readTencentTXTUpdate(r, body)
+			valid = valid && err == nil
+			break
+		}
 		var input map[string]json.RawMessage
 		var fields []struct{ Key, Value string }
 		fieldCount := 2
@@ -105,6 +110,12 @@ func (f *dnsUpdateFixture) writeUpdate(t *testing.T, w http.ResponseWriter, r *h
 			r.Host == "dns.cn-north-4.myhuaweicloud.com" && r.Header.Get("X-Auth-Token") == fixtureHuaweiIAM &&
 			r.Header.Get("Content-Type") == "application/json"
 		update.values, update.ttl = input.Records, input.TTL
+		if f.txt {
+			for i, value := range update.values {
+				valid = valid && len(value) > 2 && strings.HasPrefix(value, `"`) && strings.HasSuffix(value, `"`)
+				update.values[i] = strings.Trim(value, `"`)
+			}
+		}
 		if f.mx {
 			for i, value := range update.values {
 				valid = valid && strings.HasSuffix(value, ".")
@@ -137,6 +148,20 @@ func (f *dnsUpdateFixture) writeUpdate(t *testing.T, w http.ResponseWriter, r *h
 		w.WriteHeader(http.StatusAccepted)
 		testsupport.WriteJSON(t, w, map[string]string{"id": recordID, "zone_id": f.id, "project_id": fixtureHuaweiProject})
 	}
+}
+
+func (f *dnsUpdateFixture) readTencentTXTUpdate(r *http.Request, body []byte) (dnsFixtureUpdateRecord, bool) {
+	var input map[string]json.RawMessage
+	var text string
+	var ttl int
+	valid := json.Unmarshal(body, &input) == nil && len(input) == 9 &&
+		json.Unmarshal(input["Value"], &text) == nil && json.Unmarshal(input["TTL"], &ttl) == nil &&
+		string(input["DomainId"]) == f.id && string(input["Domain"]) == `"example.test"` && string(input["RecordId"]) == f.recordID() &&
+		string(input["SubDomain"]) == `"www-100"` && string(input["Status"]) == `"ENABLE"` &&
+		string(input["RecordLine"]) == `"默认"` && string(input["RecordLineId"]) == strconv.Quote(f.tencentRecordLine()) &&
+		r.Method == http.MethodPost && r.Host == "dnspod.tencentcloudapi.com" && r.Header.Get("X-TC-Action") == "ModifyTXTRecord" &&
+		r.Header.Get("X-TC-Token") == fixtureLaunchSession && validFixtureTencentSignature(r, body, fixtureLaunchKey, fixtureLaunchSecret)
+	return dnsFixtureUpdateRecord{values: []string{text}, ttl: ttl}, valid
 }
 
 func (f *dnsUpdateFixture) readUpdatedRecord(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -187,7 +212,7 @@ func (f *dnsUpdateFixture) readUpdatedRecord(t *testing.T, w http.ResponseWriter
 			health = "fixture-health-check"
 		}
 		testsupport.WriteJSON(t, w, map[string]any{"id": recordID, "zone_id": f.id, "project_id": fixtureHuaweiProject,
-			"zone_name": "example.test.", "name": "www-100.example.test.", "type": f.recordType(), "ttl": state.ttl, "records": state.values,
+			"zone_name": "example.test.", "name": "www-100.example.test.", "type": f.recordType(), "ttl": state.ttl, "records": fixtureHuaweiDNSValues(f.recordType(), state.values),
 			"status": status, "default": false, "line": "default_view", "health_check_id": health})
 	}
 }

@@ -59,6 +59,7 @@ type dnsFixture struct {
 	command, id  string
 	alias        bool
 	mx           bool
+	txt          bool
 	mode         atomic.Int32
 	infoReads    atomic.Int32
 	lastDisabled atomic.Bool
@@ -382,6 +383,9 @@ type dnsFixtureUpdateRecord struct {
 }
 
 func (f *dnsFixture) recordType() string {
+	if f.txt {
+		return provider.DNSTXTRecordType
+	}
 	if f.mx {
 		return "MX"
 	}
@@ -392,6 +396,9 @@ func (f *dnsFixture) recordType() string {
 }
 
 func (f *dnsFixture) recordValue(address string) string {
+	if f.txt {
+		return "Public Proof=" + address[strings.LastIndexByte(address, '.')+1:] + "."
+	}
 	if f.mx {
 		return "10 mx-" + address[strings.LastIndexByte(address, '.')+1:] + ".example.net"
 	}
@@ -460,7 +467,7 @@ func (f *dnsFixture) recordsPage(offset int) any {
 		case provider.AlibabaECS:
 			rows = append(rows, fixtureDNSValueFields(map[string]any{"RecordId": strconv.Itoa(id), "RR": rr, "Type": typ, "Status": status, "TTL": ttl, "Line": "default"}, typ, value, f.vendor))
 		case provider.HuaweiECS:
-			rows = append(rows, map[string]any{"id": fmt.Sprintf("%032x", id), "name": rr + ".example.test.", "type": typ, "records": values,
+			rows = append(rows, map[string]any{"id": fmt.Sprintf("%032x", id), "name": rr + ".example.test.", "type": typ, "records": fixtureHuaweiDNSValues(typ, values),
 				"status": huaweiStatus, "ttl": ttl, "description": marker, "zone_id": f.id, "zone_name": "example.test.", "project_id": fixtureHuaweiProject})
 		}
 	}

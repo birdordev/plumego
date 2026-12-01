@@ -36,14 +36,16 @@ type DNSRecordReader interface {
 }
 
 type DNSRecord struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Type       string   `json:"type"`
-	TTL        int      `json:"ttl"`
-	Status     string   `json:"status"`
-	Line       string   `json:"line,omitempty"`
-	ValueCount int      `json:"value_count"`
-	Values     []string `json:"values,omitempty"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Type          string   `json:"type"`
+	TTL           int      `json:"ttl"`
+	Status        string   `json:"status"`
+	Line          string   `json:"line,omitempty"`
+	ValueCount    int      `json:"value_count"`
+	Values        []string `json:"values,omitempty"`
+	TXTProof      string   `json:"txt_proof,omitempty"`
+	TXTManageable bool     `json:"txt_manageable,omitempty"`
 }
 
 // DNSName normalizes an ASCII domain name to lowercase without a trailing dot.
@@ -88,7 +90,14 @@ func (r *DNSRecord) SetValues(raw []string, mxPriority *int) error {
 	}
 	r.ValueCount = len(raw)
 	r.Values = nil
+	r.TXTProof = ""
+	r.TXTManageable = false
 	switch r.Type {
+	case DNSTXTRecordType:
+		// 复杂 TXT 仍保留记录和条数，以维持完整盘点与冲突检查。
+		if values, ok := NormalizeDNSTXTValues(raw); ok {
+			r.TXTProof = dnsTXTProof(values)
+		}
 	case "A", "AAAA", "CNAME", "NS", "PTR", "MX":
 		r.Values = make([]string, 0, len(raw))
 		for _, value := range raw {
@@ -153,11 +162,17 @@ func NormalizeDNSRecords(zone DNSZoneRef, records []DNSRecord) error {
 			(record.Name != zone.Name && !strings.HasSuffix(record.Name, "."+zone.Name)) ||
 			!dnsCode.MatchString(record.Type) || record.TTL < 0 || record.TTL > 1<<31-1 ||
 			!dnsCode.MatchString(record.Status) || (record.Line != "" && !dnsLine.MatchString(record.Line)) ||
-			record.ValueCount < 0 || record.ValueCount > 128 {
+			record.ValueCount < 0 || record.ValueCount > 128 || record.TXTManageable ||
+			(record.Type != DNSTXTRecordType && record.TXTProof != "") {
 			return &Failure{Kind: InvalidResponse}
 		}
 		seen[record.ID] = struct{}{}
 		switch record.Type {
+		case DNSTXTRecordType:
+			if len(record.Values) != 0 || (record.TXTProof != "" &&
+				(!validDNSTXTProof(record.TXTProof) || record.ValueCount < 1 || record.ValueCount > maxHuaweiDNSTXTValues)) {
+				return &Failure{Kind: InvalidResponse}
+			}
 		case "A", "AAAA", "CNAME", "NS", "PTR", "MX":
 			if len(record.Values) != record.ValueCount {
 				return &Failure{Kind: InvalidResponse}

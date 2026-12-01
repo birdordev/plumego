@@ -39,5 +39,11 @@
   "ui.dns_target_domain": "Target domain",
   "ui.dns_mx_value": "MX value (priority and mail server hostname)",
   "ui.dns_mx_value_per_line": "MX values (one priority and mail server hostname per line)",
-  "ui.dns_mx_value_example": "10 mail.example.com"
+  "ui.dns_mx_value_example": "10 mail.example.com",
+  "ui.dns_txt_value": "TXT text",
+  "ui.dns_txt_value_per_line": "TXT text (one value per line)",
+  "ui.dns_txt_invalid_value": "Enter 1–255 printable ASCII characters without quotes, backslashes or surrounding spaces, and check the TTL.",
+  "ui.dns_txt_hidden_approval": "Approval shows only the number of values. Confirm the text with the reviewer through an approved channel.",
+  "ui.dns_txt_current": "Current TXT",
+  "ui.dns_txt_target": "Target TXT"
 }

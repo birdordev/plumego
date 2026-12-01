@@ -50,6 +50,14 @@ func (c DNSRecordUpdate) ValidFor(vendor string) bool {
 	if !enabled || !validDNSManagedRecord(c.Zone, c.Record) || c.TTL < 1 || c.TTL > 604800 {
 		return false
 	}
+	if c.Record.Type == DNSTXTRecordType {
+		values, ok := NormalizeDNSTXTValues(c.Values)
+		if !ok || !slices.Equal(values, c.Values) || !c.Record.dnsTXTValuesWritable(vendor) {
+			return false
+		}
+		target := c.Target()
+		return target.dnsTXTValuesWritable(vendor) && validDNSManagedRecord(c.Zone, target) && !c.Record.MatchesData(target)
+	}
 	switch vendor {
 	case TencentCVM, AlibabaECS:
 		if len(c.Record.Values) != 1 || len(c.Values) != 1 || c.Record.Line == "" {
@@ -60,8 +68,8 @@ func (c DNSRecordUpdate) ValidFor(vendor string) bool {
 			return false
 		}
 	}
-	values, ok := NormalizeDNSUpdateValues(c.Values)
 	target := c.Target()
+	values, ok := NormalizeDNSUpdateValues(c.Values)
 	return ok && slices.Equal(values, c.Values) && validDNSManagedRecord(c.Zone, target) && !c.Record.MatchesData(target) &&
 		(c.Record.Type != "MX" || validDNSMailExchanges(vendor, c.Values))
 }
@@ -70,6 +78,10 @@ func (c DNSRecordUpdate) Target() DNSRecord {
 	target := c.Record
 	target.Values = c.Values
 	target.ValueCount = len(c.Values)
+	if target.Type == DNSTXTRecordType {
+		target.Values = nil
+		target.TXTProof = dnsTXTProof(c.Values)
+	}
 	target.TTL = c.TTL
 	return target
 }

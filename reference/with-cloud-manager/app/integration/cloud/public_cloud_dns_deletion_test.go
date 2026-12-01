@@ -260,7 +260,7 @@ func testPublicCloudDNSDeletion(t *testing.T, f *dnsDeletionFixture) {
 	testsupport.DecodeProjectData(t, request(http.MethodGet, root+"project/operations/"+op.ID, reviewer, "", "", nil, http.StatusOK), &approved)
 	intent := approved.DNSRecordDeletionIntent
 	if intent == nil || intent.ZoneName != "example.test" || intent.Record.ID != f.recordID() ||
-		intent.Record.Status != "disable" || len(intent.Record.Values) != 1 || intent.Record.Values[0] != f.recordValue("192.0.2.42") {
+		intent.Record.Status != "disable" || !f.projectedValuesMatch(intent.Record, []string{f.recordValue("192.0.2.42")}) {
 		t.Fatalf("approval missing exact DNS record: %+v", intent)
 	}
 	loseReplyAtPage.Store(4)
@@ -298,6 +298,11 @@ func testPublicCloudDNSDeletion(t *testing.T, f *dnsDeletionFixture) {
 		waitPITRDone(t, db, op.ID)
 		if !firstReplyLost.Load() || !fault.replyLost.Load() {
 			t.Fatal("first absence or successful commit reply was not lost")
+		}
+		if f.txt {
+			if err := snapshot.Records[0].SetValues([]string{f.recordValue("192.0.2.42")}, nil); err != nil {
+				return nil, err
+			}
 		}
 		return snapshot.Records, nil
 	}))

@@ -35,13 +35,15 @@ export default function DNSRecordsPanel({ base, asset, signal }: { base: string;
             (record.value_count ? translate('ui.dns_hidden_value_count', formatNumber(record.value_count)) : '')
           const enabled = record.status === 'active' || record.status === 'enable'
           const isMX = record.type === dnsRecordTypes.mx
+          const isTXT = record.type === dnsRecordTypes.txt
           const validType = isMX || record.type === dnsRecordTypes.ipv4 || record.type === dnsRecordTypes.ipv6 ||
             (record.type === dnsRecordTypes.cname && record.name !== asset.name && record.values?.length === 1 && record.values[0] !== record.name)
           const editable = mayApply && !changed && !error && (enabled || record.status === 'disable') &&
-            validType && Boolean(record.values?.length)
+            (isTXT ? record.txt_manageable === true : validType && Boolean(record.values?.length))
           const mayUpdate = editable && enabled && (
             (asset.provider === 'huawei-ecs' && !record.line) ||
-            (['tencent-cvm', 'alibaba-ecs'].includes(asset.provider) && Boolean(record.line) && record.values?.length === 1)
+            (['tencent-cvm', 'alibaba-ecs'].includes(asset.provider) && Boolean(record.line) &&
+              (isTXT ? record.value_count === 1 : record.values?.length === 1))
           )
           return (
             <li key={record.id}>

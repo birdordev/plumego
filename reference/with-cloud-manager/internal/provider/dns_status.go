@@ -32,14 +32,14 @@ func DNSRecordEnabled(vendor, status string) (bool, bool) {
 func (c DNSRecordStatusChange) ValidFor(vendor string) bool {
 	enabled, stable := DNSRecordEnabled(vendor, c.Record.Status)
 	return stable && enabled != c.Enabled && validDNSManagedRecord(c.Zone, c.Record) &&
+		(c.Record.Type != DNSTXTRecordType || c.Record.dnsTXTValuesWritable(vendor)) &&
 		(!c.Enabled || c.Record.Type != "MX" || validDNSMailExchanges(vendor, c.Record.Values))
 }
 
 func validDNSManagedRecord(zone DNSZoneRef, record DNSRecord) bool {
-	if len(record.Values) == 0 || record.ValueCount != len(record.Values) {
-		return false
-	}
 	switch record.Type {
+	case DNSTXTRecordType:
+		return validDNSTXTProof(record.TXTProof) && NormalizeDNSRecords(zone, []DNSRecord{record}) == nil
 	case "A", "AAAA", "MX":
 	case "CNAME":
 		if len(record.Values) != 1 || record.Name == zone.Name || record.Values[0] == record.Name ||
@@ -49,13 +49,13 @@ func validDNSManagedRecord(zone DNSZoneRef, record DNSRecord) bool {
 	default:
 		return false
 	}
-	return NormalizeDNSRecords(zone, []DNSRecord{record}) == nil
+	return len(record.Values) > 0 && record.ValueCount == len(record.Values) && NormalizeDNSRecords(zone, []DNSRecord{record}) == nil
 }
 
 // MatchesData compares record data independently of its lifecycle status.
 func (r DNSRecord) MatchesData(record DNSRecord) bool {
 	return record.ID == r.ID && record.Name == r.Name && record.Type == r.Type &&
-		record.Line == r.Line && record.TTL == r.TTL && record.ValueCount == r.ValueCount &&
+		record.Line == r.Line && record.TTL == r.TTL && record.ValueCount == r.ValueCount && record.TXTProof == r.TXTProof &&
 		slices.Equal(record.Values, r.Values)
 }
 

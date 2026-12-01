@@ -39,5 +39,11 @@
   "ui.dns_target_domain": "目标域名",
   "ui.dns_mx_value": "MX 值（优先级 邮件服务器域名）",
   "ui.dns_mx_value_per_line": "MX 值（每行填写优先级和邮件服务器域名）",
-  "ui.dns_mx_value_example": "10 mail.example.com"
+  "ui.dns_mx_value_example": "10 mail.example.com",
+  "ui.dns_txt_value": "TXT 文本",
+  "ui.dns_txt_value_per_line": "TXT 文本（每行一条）",
+  "ui.dns_txt_invalid_value": "请填写 1–255 个可见 ASCII 字符，不含引号、反斜杠或首尾空格，并检查 TTL。",
+  "ui.dns_txt_hidden_approval": "文本仅用于派发，审批界面只显示条数。请通过受控渠道向审批人核对文本。",
+  "ui.dns_txt_current": "当前 TXT",
+  "ui.dns_txt_target": "目标 TXT"
 }

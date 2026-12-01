@@ -3,7 +3,13 @@ package provider
 import "strings"
 
 func (s DNSRecordSpec) DefaultLineRecord(vendor string) DNSRecord {
-	return DNSRecord{Name: s.Name, Type: s.Type, TTL: s.TTL, Line: DNSDefaultRecordLine(vendor), ValueCount: 1, Values: []string{s.Value}}
+	record := DNSRecord{Name: s.Name, Type: s.Type, TTL: s.TTL, Line: DNSDefaultRecordLine(vendor), ValueCount: 1}
+	if s.Type == DNSTXTRecordType {
+		record.TXTProof = dnsTXTProof([]string{s.Value})
+	} else {
+		record.Values = []string{s.Value}
+	}
+	return record
 }
 
 // NeedsTopologyCheck 标识需要同区快照才能验证的在用记录变更。
@@ -12,6 +18,8 @@ func (r DNSRecord) NeedsTopologyCheck(zone DNSZoneRef) bool {
 		return false
 	}
 	switch r.Type {
+	case DNSTXTRecordType:
+		return r.TXTProof != ""
 	case "CNAME":
 		return len(r.Values) == 1 && r.Values[0] != ""
 	case "MX":
@@ -28,6 +36,16 @@ func (r DNSRecord) NeedsTopologyCheck(zone DNSZoneRef) bool {
 // ConflictsWithTopology 将候选视为在用记录，检查同区别名环路和 MX、NS 的别名依赖。
 func (r DNSRecord) ConflictsWithTopology(zone DNSZoneRef, vendor string, records []DNSRecord) bool {
 	if !r.NeedsTopologyCheck(zone) {
+		return false
+	}
+	if r.Type == DNSTXTRecordType {
+		for _, observed := range records {
+			if r.conflictsWithTXT(vendor, observed) ||
+				((observed.Type == "NS" || observed.Type == "DNAME") && observed.Name != zone.Name &&
+					dnsZoneContains(observed.Name, r.Name)) {
+				return true
+			}
+		}
 		return false
 	}
 	defaultLine := DNSDefaultRecordLine(vendor)

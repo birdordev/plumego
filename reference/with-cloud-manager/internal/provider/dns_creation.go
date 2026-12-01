@@ -15,23 +15,35 @@ type DNSRecordSpec struct {
 func (s DNSRecordSpec) Normalize() (DNSRecordSpec, bool) {
 	s.Name = DNSName(s.Name, true)
 	s.Type = strings.ToUpper(s.Type)
-	if s.Name == "" || (s.Type != "A" && s.Type != "AAAA" && s.Type != "CNAME" && s.Type != "MX") || s.TTL < 1 || s.TTL > 604800 {
+	if s.Name == "" || s.TTL < 1 || s.TTL > 604800 {
 		return DNSRecordSpec{}, false
 	}
-	if s.Type == "CNAME" {
+	switch s.Type {
+	case "CNAME":
 		s.Value = dnsAliasTarget(s.Value)
 		return s, s.Value != "" && s.Value != s.Name
-	}
-	if s.Type == "MX" {
+	case "MX":
 		s.Value = NormalizeDNSMailExchange(s.Value)
 		return s, s.Value != ""
+	case DNSTXTRecordType:
+		return s, validDNSTXTValue(s.Value)
+	case "A", "AAAA":
+		s.Value = dnsValue(s.Type, s.Value, nil)
+		return s, s.Value != ""
+	default:
+		return DNSRecordSpec{}, false
 	}
-	s.Value = dnsValue(s.Type, s.Value, nil)
-	return s, s.Value != ""
 }
 
 func (s DNSRecordSpec) ValidFor(vendor string) bool {
-	return s.Type != "MX" || DNSMailExchangeWritable(vendor, s.Value)
+	switch s.Type {
+	case "MX":
+		return DNSMailExchangeWritable(vendor, s.Value)
+	case DNSTXTRecordType:
+		return (vendor == TencentCVM || vendor == AlibabaECS || vendor == HuaweiECS) && validDNSTXTValue(s.Value)
+	default:
+		return true
+	}
 }
 
 func (s DNSRecordSpec) InZone(zone DNSZoneRef) bool {
@@ -42,6 +54,9 @@ func (s DNSRecordSpec) ConflictsWith(zone DNSZoneRef, vendor string, record DNSR
 	if record.Name == s.Name && record.Type == "MX" && s.Type == "MX" {
 		return s.conflictsWithMailExchange(vendor, record)
 	}
+	if record.Name == s.Name && record.Type == DNSTXTRecordType && s.Type == DNSTXTRecordType {
+		return s.DefaultLineRecord(vendor).conflictsWithTXT(vendor, record)
+	}
 	if record.Name == s.Name && (record.Type == s.Type || record.Type == "CNAME" || s.Type == "CNAME") {
 		return true
 	}
@@ -50,6 +65,10 @@ func (s DNSRecordSpec) ConflictsWith(zone DNSZoneRef, vendor string, record DNSR
 }
 
 func (s DNSRecordSpec) Matches(record DNSRecord) bool {
+	if s.Type == DNSTXTRecordType {
+		return record.Name == s.Name && record.Type == s.Type && record.TTL == s.TTL &&
+			record.ValueCount == 1 && record.TXTProof == dnsTXTProof([]string{s.Value})
+	}
 	return record.Name == s.Name && record.Type == s.Type && record.TTL == s.TTL &&
 		record.ValueCount == 1 && len(record.Values) == 1 && record.Values[0] == s.Value
 }

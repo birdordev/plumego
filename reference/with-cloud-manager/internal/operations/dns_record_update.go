@@ -27,20 +27,29 @@ type DNSRecordUpdateInput struct {
 	Account    string    `json:"account"`
 	AssetID    string    `json:"asset_id"`
 	RecordID   string    `json:"record_id"`
+	Type       string    `json:"type,omitempty"`
 	ObservedAt time.Time `json:"observed_at"`
 	Values     []string  `json:"values"`
 	TTL        int       `json:"ttl"`
 }
 
 type DNSRecordUpdateView struct {
-	ZoneName string             `json:"zone_name"`
-	Record   provider.DNSRecord `json:"record"`
-	Values   []string           `json:"target_values"`
-	TTL      int                `json:"target_ttl"`
+	ZoneName         string             `json:"zone_name"`
+	Record           provider.DNSRecord `json:"record"`
+	Values           []string           `json:"target_values"`
+	TargetValueCount int                `json:"target_value_count,omitempty"`
+	TTL              int                `json:"target_ttl"`
 }
 
 func (s Store) SubmitDNSRecordUpdate(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input DNSRecordUpdateInput) (Operation, error) {
-	values, valid := provider.NormalizeDNSUpdateValues(input.Values)
+	var values []string
+	var valid bool
+	switch input.Type {
+	case "":
+		values, valid = provider.NormalizeDNSUpdateValues(input.Values)
+	case provider.DNSTXTRecordType:
+		values, valid = provider.NormalizeDNSTXTValues(input.Values)
+	}
 	if !valid || input.TTL < 1 || input.TTL > 604800 || input.ObservedAt.IsZero() ||
 		!provider.ValidDNSRecordID(input.AssetID) || !provider.ValidDNSRecordID(input.RecordID) {
 		return Operation{}, ErrInvalid
@@ -61,6 +70,9 @@ func (s Store) SubmitDNSRecordUpdate(ctx context.Context, token string, scope id
 			zone, record, err := inventory.DNSRecordTarget(ctx, tx, target, input.AssetID, input.RecordID, input.ObservedAt)
 			if err != nil {
 				return nil, err
+			}
+			if (record.Type == provider.DNSTXTRecordType) != (input.Type == provider.DNSTXTRecordType) {
+				return nil, ErrInvalid
 			}
 			change := provider.DNSRecordUpdate{Zone: zone, Record: record, Values: values, TTL: input.TTL}
 			if !change.ValidFor(target.Provider) {

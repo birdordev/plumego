@@ -133,5 +133,8 @@ func (s Store) ReadDNSRecords(ctx context.Context, token string, q DNSRecordsQue
 	if end := q.Offset + len(result.Records); end < result.Total {
 		result.NextOffset = end
 	}
+	for i, record := range result.Records {
+		result.Records[i] = record.DNSRecordView()
+	}
 	return result, nil
 }

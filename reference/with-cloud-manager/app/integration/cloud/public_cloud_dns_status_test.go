@@ -252,6 +252,11 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 		if confirmed.OutcomeReason != "dns_record_status_observed" || f.writes.Load() != 1 {
 			t.Fatalf("observation retry repeated write: %+v", confirmed)
 		}
+		if f.txt {
+			if err := snapshot.Records[0].SetValues([]string{f.recordValue("192.0.2.42")}, nil); err != nil {
+				return nil, err
+			}
+		}
 		return snapshot.Records, nil
 	}))
 	if !errors.Is(err, inventory.ErrStale) {
@@ -297,7 +302,7 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 		}
 		f.loopTarget.Store(nil)
 	}
-	if f.alias || f.mx {
+	if f.alias || f.mx || f.txt {
 		f.enable.Store(true)
 		writeAccess.Store(true)
 		if f.mx {
@@ -411,7 +416,7 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 			}
 		} else {
 			version := "/v2"
-			if f.alias || f.mx {
+			if f.alias || f.mx || f.txt {
 				version = "/v2.1"
 			}
 			if r.Method != http.MethodGet || r.URL.Path != version+"/zones/"+f.id+"/recordsets/"+recordID {
@@ -424,7 +429,7 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 				state = "DISABLE"
 			}
 			testsupport.WriteJSON(t, w, map[string]any{"id": recordID, "name": "www-100.example.test.", "type": f.recordType(),
-				"status": state, "ttl": 60, "records": []string{value}, "zone_id": f.id, "zone_name": "example.test.", "project_id": fixtureHuaweiProject, "default": false, "line": "default_view"})
+				"status": state, "ttl": 60, "records": fixtureHuaweiDNSValues(f.recordType(), []string{value}), "zone_id": f.id, "zone_name": "example.test.", "project_id": fixtureHuaweiProject, "default": false, "line": "default_view"})
 			return
 		}
 	default:

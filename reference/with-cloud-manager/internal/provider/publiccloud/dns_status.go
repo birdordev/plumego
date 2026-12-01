@@ -62,7 +62,7 @@ func (c *Client) readDNSStatusTarget(ctx context.Context, scope provider.Scope, 
 	if !change.ValidFor(c.name) {
 		return provider.DNSRecord{}, &provider.Failure{Kind: provider.Unsupported}
 	}
-	restrictedHuawei := change.Record.Type == "CNAME" || change.Record.Type == "MX"
+	restrictedHuawei := change.Record.Type == "CNAME" || change.Record.Type == "MX" || change.Record.Type == provider.DNSTXTRecordType
 	return c.readDNSRecordMatchingData(ctx, scope, change.Zone, change.Record, restrictedHuawei)
 }
 
@@ -239,7 +239,7 @@ func (c *Client) huaweiDNSRecord(ctx context.Context, zone provider.DNSZoneRef, 
 		result.HealthCheckID != "" || result.AliasTarget != nil) {
 		return provider.DNSRecord{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
-	return newDNSRecord(result.ID, provider.DNSName(result.Name, true), result.Type, result.Status, "", result.TTL, nil, result.Records)
+	return newDNSRecord(result.ID, provider.DNSName(result.Name, true), result.Type, result.Status, "", result.TTL, nil, huaweiDNSObservedValues(result.Type, result.Records))
 }
 
 func (c *Client) changeHuaweiDNSStatus(ctx context.Context, change provider.DNSRecordStatusChange) (string, error) {

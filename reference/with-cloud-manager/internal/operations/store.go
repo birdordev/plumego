@@ -726,52 +726,8 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			}
 			op.LoadBalancerBackendDetachIntent = &intent
 		}
-		if err == nil && op.Action == createDNSRecord {
-			var intent DNSRecordCreationView
-			err = tx.QueryRowContext(ctx, `SELECT i.zone_name,i.record_id,i.spec->>'name',i.spec->>'type',
-				i.spec->>'value',(i.spec->>'ttl')::integer,(a.provider='alibaba-ecs' AND i.record_id='')
-				FROM cmp_dns_record_creation_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
-				JOIN cmp_cloud_accounts AS a USING(tenant_id,account_id) WHERE i.operation_id=$1`, op.ID).
-				Scan(&intent.ZoneName, &intent.RecordID, &intent.Name, &intent.Type, &intent.Value, &intent.TTL, &intent.NeedsRecordID)
-			if err == nil {
-				op.DNSRecordCreationIntent = &intent
-			}
-		}
-		if err == nil && op.Action == deleteDNSRecord {
-			var intent DNSRecordDeletionView
-			var encoded []byte
-			err = tx.QueryRowContext(ctx, `SELECT zone_name,record FROM cmp_dns_record_deletion_intents
-				WHERE operation_id=$1`, op.ID).Scan(&intent.ZoneName, &encoded)
-			if err == nil {
-				err = json.Unmarshal(encoded, &intent.Record)
-			}
-			if err == nil {
-				op.DNSRecordDeletionIntent = &intent
-			}
-		}
-		if err == nil && op.Action == updateDNSRecord {
-			var intent DNSRecordUpdateView
-			var original, desired []byte
-			if err := tx.QueryRowContext(ctx, `SELECT zone_name,record,target_values,target_ttl FROM cmp_dns_record_update_intents
-				WHERE operation_id=$1`, op.ID).Scan(&intent.ZoneName, &original, &desired, &intent.TTL); err != nil {
-				return err
-			}
-			if err := json.Unmarshal(original, &intent.Record); err != nil {
-				return err
-			}
-			if err := json.Unmarshal(desired, &intent.Values); err != nil {
-				return err
-			}
-			op.DNSRecordUpdateIntent = &intent
-		}
-		if err == nil && op.Action == setDNSRecordStatus {
-			var intent DNSRecordStatusView
-			err = tx.QueryRowContext(ctx, `SELECT zone_name,record->>'id',record->>'name',record->>'status',enabled
-				FROM cmp_dns_record_status_intents WHERE operation_id=$1`, op.ID).
-				Scan(&intent.ZoneName, &intent.RecordID, &intent.Name, &intent.Current, &intent.Enabled)
-			if err == nil {
-				op.DNSRecordStatusIntent = &intent
-			}
+		if err == nil {
+			err = readDNSOperationIntent(ctx, tx, &op)
 		}
 		if err == nil && op.Action == scaleWorkload {
 			if err := readWorkloadScaleAdmission(ctx, tx, &op); err != nil {

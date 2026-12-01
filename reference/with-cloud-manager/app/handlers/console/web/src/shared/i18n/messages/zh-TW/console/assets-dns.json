@@ -39,5 +39,11 @@
   "ui.dns_target_domain": "目標網域",
   "ui.dns_mx_value": "MX 值（優先順序 郵件伺服器網域）",
   "ui.dns_mx_value_per_line": "MX 值（每行填寫優先順序與郵件伺服器網域）",
-  "ui.dns_mx_value_example": "10 mail.example.com"
+  "ui.dns_mx_value_example": "10 mail.example.com",
+  "ui.dns_txt_value": "TXT 文字",
+  "ui.dns_txt_value_per_line": "TXT 文字（每列一筆）",
+  "ui.dns_txt_invalid_value": "請填寫 1–255 個可見 ASCII 字元，不含引號、反斜線或首尾空格，並檢查 TTL。",
+  "ui.dns_txt_hidden_approval": "文字僅供派送使用，審批畫面只顯示筆數。請經由受控管道與審批人核對文字。",
+  "ui.dns_txt_current": "目前的 TXT",
+  "ui.dns_txt_target": "目標 TXT"
 }

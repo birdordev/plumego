@@ -78,6 +78,9 @@ func (c *Client) updateTencentDNSRecord(ctx context.Context, change provider.DNS
 	if err != nil {
 		return "", err
 	}
+	if change.Record.Type == provider.DNSTXTRecordType {
+		return c.updateTencentDNSTXT(ctx, target, change)
+	}
 	type field struct{ Key, Value string }
 	params := struct {
 		tencentDNSRecordInput

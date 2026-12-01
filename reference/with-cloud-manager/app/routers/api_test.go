@@ -202,6 +202,9 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := operations.MigrateDNSMX(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	if err := operations.MigrateDNSTXT(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	if err := billing.MigrateAllocationPublish(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +295,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		operations.EffectIDMigration, operations.TerminalEventTimeMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration,
 		operations.VolumeObservationMigration, operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration,
 		operations.TencentRetirementEvidenceMigration, operations.HuaweiDeletionPreservationMigration, operations.RecoveryFenceMigration, operations.RecoveryProofMigration,
-		operations.ConsecutiveEvidenceMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.WorkloadHPAPreflightEvidenceMigration,
+		operations.ConsecutiveEvidenceMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.WorkloadHPAPreflightEvidenceMigration,
 		operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
 		alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration, inventory.TagPolicyAlertsMigration,

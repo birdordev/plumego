@@ -167,6 +167,12 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	base := body(spec, snapshot.ObservedAt)
 	submit("project", "stale", body(spec, snapshot.ObservedAt.Add(time.Second)), http.StatusPreconditionFailed)
 	conflict := provider.DNSRecordSpec{Name: "www-100.example.test", Type: "A", Value: "192.0.2.43", TTL: 60}
+	if f.txt {
+		conflict.Type, conflict.Value = provider.DNSTXTRecordType, f.recordValue("192.0.2.42")
+		invalid := spec
+		invalid.Value = "\"" + spec.Value + "\""
+		submit("project", "quoted-text", body(invalid, snapshot.ObservedAt), http.StatusBadRequest)
+	}
 	if f.mx {
 		conflict.Type, conflict.Value = "MX", f.recordValue("192.0.2.42")
 		invalid := spec
@@ -347,6 +353,9 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 		final.OutcomeReason != "dns_record_creation_observed" || f.writes.Load() != 1 {
 		t.Fatalf("creation was not verified with one dispatched write: %+v, writes=%d", final, f.writes.Load())
 	}
+	if f.txt && final.DNSRecordCreationIntent.Value != "" {
+		t.Fatal("operation detail exposed TXT creation plaintext")
+	}
 	request(http.MethodGet, recordsPath, actor, "", nil, http.StatusNotFound)
 	if err := refresh(); err != nil {
 		t.Fatal(err)
@@ -354,6 +363,9 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	res := request(http.MethodGet, recordsPath, actor, "", nil, http.StatusOK)
 	if strings.Contains(res.Body.String(), "plumego-dns:") {
 		t.Fatal("internal operation marker appeared in the DNS projection")
+	}
+	if f.txt && (strings.Contains(res.Body.String(), spec.Value) || strings.Contains(res.Body.String(), "txt_proof")) {
+		t.Fatal("TXT snapshot exposed plaintext or internal proof")
 	}
 	testsupport.DecodeProjectData(t, res, &snapshot)
 	if snapshot.Total != 102 {
@@ -381,6 +393,9 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 }
 
 func (f *dnsCreationFixture) spec() provider.DNSRecordSpec {
+	if f.txt {
+		return provider.DNSRecordSpec{Name: "www-new.example.test", Type: provider.DNSTXTRecordType, Value: "Case-Sensitive Proof=1.", TTL: 600}
+	}
 	if f.mx {
 		return provider.DNSRecordSpec{Name: "www-new.example.test", Type: "MX", Value: "20 www-099.example.test", TTL: 600}
 	}
@@ -405,7 +420,8 @@ func (f *dnsCreationFixture) serveCreation(t *testing.T, w http.ResponseWriter, 
 	want := f.spec()
 	var actual dnsFixtureCreatedRecord
 	switch {
-	case r.Host == "dnspod.tencentcloudapi.com" && r.Header.Get("X-TC-Action") == "CreateRecord":
+	case r.Host == "dnspod.tencentcloudapi.com" &&
+		((!f.txt && r.Header.Get("X-TC-Action") == "CreateRecord") || (f.txt && r.Header.Get("X-TC-Action") == "CreateTXTRecord")):
 		var payload struct {
 			DomainId                                                               int
 			Domain, SubDomain, RecordType, RecordLine, RecordLineId, Value, Remark string
@@ -422,6 +438,12 @@ func (f *dnsCreationFixture) serveCreation(t *testing.T, w http.ResponseWriter, 
 			return
 		}
 		value := strings.TrimSuffix(payload.Value, ".")
+		if f.txt {
+			if payload.RecordType != "" || payload.MX != nil {
+				t.Error("TXT create sent fields for other types")
+			}
+			payload.RecordType, value = provider.DNSTXTRecordType, payload.Value
+		}
 		if f.mx {
 			if payload.MX == nil || !strings.HasSuffix(payload.Value, ".") {
 				t.Error("missing MX priority or absolute hostname")
@@ -458,6 +480,12 @@ func (f *dnsCreationFixture) serveCreation(t *testing.T, w http.ResponseWriter, 
 			return
 		}
 		value := payload.Records[0]
+		if f.txt {
+			if value != fixtureHuaweiDNSValues(want.Type, []string{want.Value})[0] {
+				t.Error("TXT creation was not quoted as one character string")
+			}
+			value = strings.Trim(value, `"`)
+		}
 		if f.mx {
 			if !strings.HasSuffix(value, ".") {
 				t.Error("missing absolute MX hostname")

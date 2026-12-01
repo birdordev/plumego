@@ -140,16 +140,21 @@ func (c *Client) createTencentDNSRecord(ctx context.Context, zone provider.DNSZo
 		return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	params := struct {
-		DomainID                                                uint64 `json:"DomainId"`
-		Domain, SubDomain, RecordType, RecordLine, RecordLineId string
-		Value, Remark                                           string
-		TTL                                                     int
-		MX                                                      *int `json:",omitempty"`
+		DomainID                                    uint64 `json:"DomainId"`
+		Domain, SubDomain, RecordLine, RecordLineId string
+		RecordType                                  string `json:",omitempty"`
+		Value, Remark                               string
+		TTL                                         int
+		MX                                          *int `json:",omitempty"`
 	}{
 		DomainID: id, Domain: zone.Name, SubDomain: dnsRelativeName(zone.Name, spec.Name), RecordType: spec.Type,
 		RecordLine: "默认", RecordLineId: "0", Value: tencentDNSRecordValue(spec.Type, spec.Value), Remark: marker, TTL: spec.TTL,
 	}
-	if spec.Type == "MX" {
+	action := "CreateRecord"
+	switch spec.Type {
+	case provider.DNSTXTRecordType:
+		action, params.RecordType = "CreateTXTRecord", ""
+	case "MX":
 		priority, host, _ := strings.Cut(spec.Value, " ")
 		rank, err := strconv.Atoi(priority)
 		if err != nil {
@@ -161,7 +166,7 @@ func (c *Client) createTencentDNSRecord(ctx context.Context, zone provider.DNSZo
 		RecordId  uint64
 		RequestId string
 	}
-	if err := c.tencentDNS(ctx, "CreateRecord", params, &result); err != nil {
+	if err := c.tencentDNS(ctx, action, params, &result); err != nil {
 		return provider.LaunchReceipt{}, err
 	}
 	if result.RecordId == 0 {

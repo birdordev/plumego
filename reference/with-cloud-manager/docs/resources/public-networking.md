@@ -30,7 +30,7 @@ cloud-manager refresh-huawei-dns-zone tenant-id account-id zone-id
 
 在资产详情中选择“查看解析记录”，或调用 `GET /v1/tenants/{tenant}/projects/{project}/assets/dns-zones/{asset}/records?account={account}`。结果按记录名、类型及 ID 排序，`limit` 默认 50、最大 100，后续读取使用 `next_offset`。如果 `observed_at` 变化，从第一页重新读取。
 
-快照最多包含 5,000 条记录和 4 MiB 投影。记录包括名称、类型、TTL、厂商状态和可用的解析线路。A、AAAA、CNAME、NS、PTR 和 MX 返回通过类型校验的值。TXT、SRV、CAA、SOA 等类型只保存值数量。权限失败、分页错误和重叠刷新均保留上一份有效快照。读取受项目资产可见性及当前云凭据版本约束。该查询提供公网 DNS 盘点与记录快照。
+快照最多包含 5,000 条记录和 4 MiB 投影。记录包括名称、类型、TTL、厂商状态和可用的解析线路。A、AAAA、CNAME、NS、PTR 和 MX 返回通过类型校验的值。TXT、SRV、CAA、SOA 等类型的查询仅显示值数量。权限失败、分页错误和重叠刷新均保留上一份有效快照。读取受项目资产可见性及当前云凭据版本约束。该查询提供公网 DNS 盘点与记录快照。
 
 管理 CNAME 前应用 `0259_dns_cname_operations` 并升级 API 和长操作 Worker。CNAME 创建、修改、启停和删除使用独立队列。回退到旧 Worker 前，停止受理并排空该队列。
 
@@ -54,9 +54,17 @@ cloud-manager refresh-huawei-dns-zone tenant-id account-id zone-id
 
 创建、修改或启用 MX 时，同区且由该区负责的邮件服务器不能命中 CNAME，也不能位于 DNAME 重定向下。API 对快照中的冲突返回 `409 Conflict`，Worker 在派发前和结果读回时复核。同区检查以盘点和厂商记录列表为依据，区外邮件服务器及最终投递由目标环境验收。 [DNAME 重定向](https://www.rfc-editor.org/rfc/rfc6672.html#section-3.1)
 
+## 管理 TXT 记录
+
+应用 `0266_dns_txt_operations`，升级 API 和长操作 Worker，并重新采集托管区。支持的记录返回 `txt_manageable: true`。TXT 创建、修改、启停和删除进入独立的 `cmp.dns.txt.v1` 队列，沿用四个 DNS 写入开关、独立审批和同区互斥。回退到旧 Worker 前，先停止受理 TXT 变更并排空该队列。
+
+在控制台选择 TXT，或使用下文的 API 和 CLI。创建时设置 `"type": "TXT"`，在 `value` 填写一个无引号的值。修改时显式设置 `"type": "TXT"`，在 `values` 提供完整目标值集合，同时填写 TTL。每个值为 1–255 个可打印 ASCII 字节，首尾不含空格，文本中不含双引号或反斜杠。大小写、内部空格和尾点均按提交值保留。腾讯云和阿里云每条记录一个值。华为云默认线路的记录集修改可提交最多 50 个不重复的值，每个值对应一个单段文本记录。含多段文本或其他格式的已有记录继续显示条数，无法通过此接口变更。[腾讯云 DNSPod TXT 接口](https://cloud.tencent.com/document/api/1427/112178) · [阿里云公网权威解析](https://help.aliyun.com/zh/dns/pubz-add-parsing-record) · [华为云记录集配置规则](https://support.huaweicloud.com/intl/zh-cn/ally-visitor-1-usermanual-dns/dns_usermanual_0601.html)
+
+查询快照与审批详情只显示条数，避免返回可能包含域名验证令牌的文本及内部比对依据。申请人应通过受控渠道向审批人确认变更值。Worker 将腾讯云请求映射到 TXT 专用接口，在华为云适配器内处理协议要求的双引号。派发前检查名称、线路及内容，发现重复、CNAME 冲突、DNAME 重定向或子区委派则拒绝写入。回执丢失后只读核对结果。删除须在记录停用后申请，并通过两次完整列表确认。实际权威解析及缓存传播需在获批沙箱验证。[腾讯云修改 TXT](https://cloud.tencent.com/document/api/1427/112177) · [华为云创建记录集](https://support.huaweicloud.com/intl/zh-cn/api-dns/CreateRecordSet.html)
+
 ## 创建公网 DNS 记录
 
-运行 `cloud-manager migrate` 后，从已刷新的托管区快照选择“申请添加记录”。入口在默认解析线路创建单地址 A、AAAA 记录、单目标 CNAME 或 MX。CNAME 使用完整 ASCII 域名或 Punycode，大小写及尾点会归一化。托管区顶点、指向自身及同名已有记录的 CNAME 创建会被拒绝。同名同类型地址记录、CNAME 冲突及子域委派会阻止提交或云端写入。TTL 接受 1 至 604800 秒，厂商套餐可能进一步限制取值。
+运行 `cloud-manager migrate` 后，从已刷新的托管区快照选择“申请添加记录”。入口在默认解析线路创建单地址 A、AAAA 记录、单目标 CNAME、MX 或 TXT。CNAME 使用完整 ASCII 域名或 Punycode，大小写及尾点会归一化。托管区顶点、指向自身及同名已有记录的 CNAME 创建会被拒绝。同名同类型地址记录、CNAME 冲突及子域委派会阻止提交或云端写入。TTL 接受 1 至 604800 秒，厂商套餐可能进一步限制取值。
 
 ```bash
 cloud-manager operations create-dns-record tenant-id project-id \
@@ -87,7 +95,7 @@ API 为 `POST /v1/tenants/{tenant}/projects/{project}/dns-zones/records`，使�
 
 ## 启用或停用公网 DNS 解析
 
-执行 `cloud-manager migrate` 后，项目操作者可从 DNS 快照选择一条稳定状态的 A、AAAA、CNAME 或 MX 记录，提交启用或停用申请。请求固定托管区归属版本、快照时间及记录内容。申请必须经另一位项目成员审批，且同一托管区一次只允许一条进行中的变更。控制台在记录旁显示申请入口。
+执行 `cloud-manager migrate` 后，项目操作者可从 DNS 快照选择一条稳定状态的 A、AAAA、CNAME、MX 或 TXT 记录，提交启用或停用申请。请求固定托管区归属版本、快照时间及记录内容。申请必须经另一位项目成员审批，且同一托管区一次只允许一条进行中的变更。控制台在记录旁显示申请入口。
 
 ```bash
 cloud-manager operations set-dns-record-status tenant-id project-id \
@@ -116,7 +124,7 @@ Worker 在发送前核对厂商记录 ID、托管区归属、名称、类型、�
 
 ## 修改公网 DNS 记录值和 TTL
 
-应用迁移 `0165_dns_record_update` 并升级 API 和 Worker。控制台从「查看解析记录」进入「申请修改记录值或 TTL」。可以修改已启用的 A、AAAA、CNAME 或 MX 记录值、TTL 或两者。CNAME 只接受一个目标域名。腾讯云和阿里云保留原线路。华为云管理默认线路中没有健康检查或厂商别名关联的普通记录集，A、AAAA 可提交多个地址。TTL 使用秒，申请范围为 1 到 604800，并受各厂商及套餐限制。
+应用迁移 `0165_dns_record_update` 并升级 API 和 Worker。控制台从「查看解析记录」进入「申请修改记录值或 TTL」。可以修改已启用的 A、AAAA、CNAME、MX 或 TXT 记录。TXT 申请须填写完整目标值集合与 TTL。CNAME 只接受一个目标域名。腾讯云和阿里云保留原线路。华为云管理默认线路中没有健康检查或厂商别名关联的普通记录集，A、AAAA 可提交多个地址。TTL 使用秒，申请范围为 1 到 604800，并受各厂商及套餐限制。
 
 `POST /v1/tenants/{tenant}/projects/{project}/dns-zones/record-update` 接收 `account`、托管区 `asset_id`、`record_id`、`observed_at`、`values` 和 `ttl`。请求携带 `Idempotency-Key` 和托管区归属版本的 `If-Match`。修改其中一项时，另一项填写当前值。目标值须匹配记录类型，地址规范化排序并拒绝重复值。提交的原记录与目标值均可在审批详情中核对。
 
@@ -131,7 +139,7 @@ cloud-manager operations update-dns-record TENANT PROJECT \
 
 ## 删除停用的公网 DNS 记录
 
-执行 `cloud-manager migrate` 应用 `0075_dns_record_deletion`。项目操作者可从托管区快照中为一条已停用的 A、AAAA、CNAME 或 MX 记录申请删除，审批人可查看该记录的厂商 ID、类型、记录值、TTL 和已归档线路。必须经独立审批，同区创建、启停、修改及删除共用一份活动操作预约。执行要求云账号已启用写入，且 Worker 私有凭据配置显式设置 `"allow_dns_record_deletion": true`。
+执行 `cloud-manager migrate` 应用 `0075_dns_record_deletion`。项目操作者可从托管区快照中为一条已停用的 A、AAAA、CNAME、MX 或 TXT 记录申请删除，审批人可查看该记录的厂商 ID、类型、TTL 和已归档线路。TXT 的值只显示条数。必须经独立审批，同区创建、启停、修改及删除共用一份活动操作预约。执行要求云账号已启用写入，且 Worker 私有凭据配置显式设置 `"allow_dns_record_deletion": true`。
 
 ```bash
 cloud-manager operations delete-dns-record tenant-id project-id \

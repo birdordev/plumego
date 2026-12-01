@@ -130,6 +130,7 @@ platform:
   signed-inventory-dispatch-scope-coverage: optional-exact-approved-project-account-region-and-kind-with-missing-scope-evidence
   signed-inventory-dispatch-scope-binding: optional-plan-and-credential-binding-to-archived-and-current-inventory-snapshots
   signed-inventory-dispatch-controller-revision: optional-approved-git-revision-with-unverified-claim-counts
+  priority-cloud-dns-txt: write-only-text-with-private-exact-readback-and-versioned-approval-queue
   project-asset-discovery-clients: scoped-list-history-topology-and-csv-with-shared-console-filters
   priority-cloud-volume-release: revision-and-dependency-preview-with-independent-approval-and-double-absence
   priority-cloud-volume-creation: scoped-zone-approval-single-pay-as-you-go-disk-with-token-marker-and-atomic-registration
@@ -246,11 +247,11 @@ providers:
     database-rename-local-evidence: tls-protocol-fixture-and-postgresql
     dns-zone-inventory: dnspod-owned-public-zones
     dns-zone-records: scoped-read-only-paginated-projection
-    dns-record-creation: independently-approved-default-line-a-aaaa-and-cname
+    dns-record-creation: independently-approved-default-line-a-aaaa-cname-mx-and-txt
     dns-record-create-recovery: server-generated-marker-and-exact-observation
-    dns-record-status: independently-approved-public-a-aaaa-and-cname-with-exact-observation
-    dns-record-update: independently-approved-a-aaaa-and-cname-value-and-ttl-change-with-exact-observation
-    dns-record-deletion: independently-approved-disabled-a-aaaa-and-cname-with-two-complete-absence-observations
+    dns-record-status: independently-approved-public-a-aaaa-cname-mx-and-txt-with-exact-observation
+    dns-record-update: independently-approved-a-aaaa-cname-mx-and-txt-value-and-ttl-change-with-exact-observation
+    dns-record-deletion: independently-approved-disabled-a-aaaa-cname-mx-and-txt-with-two-complete-absence-observations
     load-balancer-inventory: clb
     load-balancer-configuration: [clb-listeners, classic-clb-listeners, attached-target-groups]
     load-balancer-backends: [clb-target-group-members, clb-direct-members, clb-health-checks, classic-clb-default-members, classic-clb-health-checks]
@@ -336,11 +337,11 @@ providers:
     database-rename-local-evidence: tls-protocol-fixture-and-postgresql
     dns-zone-inventory: alidns-public-zones
     dns-zone-records: scoped-read-only-paginated-projection
-    dns-record-creation: independently-approved-default-line-a-aaaa-and-cname
+    dns-record-creation: independently-approved-default-line-a-aaaa-cname-mx-and-txt
     dns-record-create-recovery: independent-review-with-provider-record-id
-    dns-record-status: independently-approved-public-a-aaaa-and-cname-with-exact-observation
-    dns-record-update: independently-approved-a-aaaa-and-cname-value-and-ttl-change-with-exact-observation
-    dns-record-deletion: independently-approved-disabled-a-aaaa-and-cname-with-two-complete-absence-observations
+    dns-record-status: independently-approved-public-a-aaaa-cname-mx-and-txt-with-exact-observation
+    dns-record-update: independently-approved-a-aaaa-cname-mx-and-txt-value-and-ttl-change-with-exact-observation
+    dns-record-deletion: independently-approved-disabled-a-aaaa-cname-mx-and-txt-with-two-complete-absence-observations
     load-balancer-inventory: alb-nlb-classic-clb
     load-balancer-configuration: [alb-listeners, alb-associated-server-groups, nlb-listeners, nlb-associated-server-groups, clb-listeners, clb-vserver-groups]
     load-balancer-backends: [alb-server-group-members, nlb-server-group-members, clb-default-members, clb-primary-secondary-members, clb-vserver-group-members, alb-reported-health-checks, nlb-reported-health-checks, clb-health-checks]
@@ -430,11 +431,11 @@ providers:
     database-rename-local-evidence: tls-protocol-fixture-and-postgresql
     dns-zone-inventory: dns-public-zones-cn-north-4
     dns-zone-records: scoped-read-only-paginated-projection
-    dns-record-creation: independently-approved-default-line-a-aaaa-and-cname
+    dns-record-creation: independently-approved-default-line-a-aaaa-cname-mx-and-txt
     dns-record-create-recovery: server-generated-marker-and-exact-observation
-    dns-record-status: independently-approved-public-a-aaaa-and-cname-with-exact-observation
-    dns-record-update: independently-approved-a-aaaa-and-cname-value-and-ttl-change-with-exact-observation
-    dns-record-deletion: independently-approved-disabled-a-aaaa-and-cname-with-two-complete-absence-observations
+    dns-record-status: independently-approved-public-a-aaaa-cname-mx-and-txt-with-exact-observation
+    dns-record-update: independently-approved-a-aaaa-cname-mx-and-txt-value-and-ttl-change-with-exact-observation
+    dns-record-deletion: independently-approved-disabled-a-aaaa-cname-mx-and-txt-with-two-complete-absence-observations
     load-balancer-inventory: elb-v3
     load-balancer-configuration: [elb-v3-listeners, elb-v3-associated-pools]
     load-balancer-backends: [elb-v3-pool-members, elb-v3-scoped-health-checks]

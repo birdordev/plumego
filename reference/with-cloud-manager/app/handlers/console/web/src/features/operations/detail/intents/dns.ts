@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { dnsRecordSchema } from '../../../assets/dns/schema'
+import { dnsRecordSchema, dnsRecordTypes } from '../../../assets/dns/schema'
 
 const text = z.string()
 const integer = z.number().int()
@@ -11,7 +11,10 @@ export const dnsIntents = {
   }).optional(),
   dns_record_deletion_intent: z.object({ zone_name: text, record: dnsRecordSchema }).optional(),
   dns_record_update_intent: z.object({
-    zone_name: text, record: dnsRecordSchema, target_values: z.array(text).min(1).max(128), target_ttl: integer,
-  }).optional(),
+    zone_name: text, record: dnsRecordSchema, target_values: z.array(text).max(128), target_ttl: integer,
+    target_value_count: integer.positive().optional(),
+  }).refine(({ record, target_values, target_value_count }) => record.type === dnsRecordTypes.txt
+    ? target_values.length === 0 && target_value_count !== undefined
+    : target_values.length > 0 && target_value_count === undefined).optional(),
   dns_record_status_intent: z.object({ zone_name: text, name: text, record_id: text, current_status: text, enabled: flag }).optional(),
 }

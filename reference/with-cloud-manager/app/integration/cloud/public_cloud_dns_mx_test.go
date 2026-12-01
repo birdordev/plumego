@@ -55,7 +55,7 @@ func fixtureDNSValueFields(result map[string]any, typ, value string, vendor stri
 }
 
 func (f *dnsFixture) tencentRecordLine() string {
-	if f.mx {
+	if f.mx || f.txt {
 		return "0"
 	}
 	return "90=0"
