@@ -2,9 +2,12 @@ package controller
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"regexp"
 	"time"
+
+	dbutil "github.com/birdordev/plumego/store/db"
 
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
@@ -13,6 +16,36 @@ import (
 const IdleScheduleKind = "instance-idle"
 
 var idleTargetID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+
+func (s Store) claimIdleAnalysis(ctx context.Context, lease time.Duration) (job, error) {
+	var j job
+	var claim scheduleClaim
+	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		var err error
+		var leased scheduleClaim
+		j, err = scanLeasedSchedule(tx.QueryRowContext(ctx, `WITH due AS (
+			SELECT s.schedule_id,a.provider,a.credential_ref,a.credential_revision
+			FROM cmp_inventory_schedules AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
+			WHERE s.enabled AND s.next_at<=statement_timestamp() AND (s.lease_until IS NULL OR s.lease_until<=statement_timestamp())
+			  AND a.mode IN ('read_only','write_enabled') AND s.kind='instance-idle'
+			ORDER BY s.next_at,s.schedule_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED
+		)
+		UPDATE cmp_inventory_schedules AS s
+		SET fence=s.fence+1,lease_until=clock_timestamp()+$1*interval '1 millisecond'
+		FROM due WHERE s.schedule_id=due.schedule_id
+		RETURNING s.schedule_id,s.fence,s.tenant_id,s.account_id,s.region,s.kind,s.target_id,
+			due.provider,due.credential_ref,due.credential_revision,s.interval_seconds,s.failures,`+verifiedFailureRevision+`,s.xmin::text,s.lease_until`,
+			lease.Milliseconds()), &leased.version, &leased.expiry)
+		if err == nil {
+			claim = leased
+		}
+		return err
+	})
+	if err := s.confirmScheduleClaim(ctx, j, claim, err); err != nil {
+		return job{}, err
+	}
+	return j, nil
+}
 
 func (s Store) ConfigureIdle(ctx context.Context, key inventory.Key, target string, interval time.Duration) error {
 	if !idleTargetID.MatchString(target) || key.Kind != provider.Instance || key.Tenant == "" || key.Account == "" || key.Region == "" {

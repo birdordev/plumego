@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -83,6 +84,21 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 			if err := cloud.RunIdleCommand(t.Context(), db, schedule, "", nil); err != nil {
 				t.Fatal(err)
 			}
+			controllerDB, fault := workerDBWithLostCommitReply(t, db)
+			armClaim := sync.OnceFunc(func() { fault.armed.Store(true) })
+			fault.afterQuery = func(query string) {
+				if strings.Contains(query, "AND s.kind='instance-idle'") {
+					armClaim()
+				}
+			}
+			fault.onReplyLoss = func() {
+				var active bool
+				err := db.QueryRowContext(t.Context(), `SELECT fence=1 AND lease_until IS NOT NULL AND lease_until>clock_timestamp()
+					FROM cmp_inventory_schedules WHERE account_id=$1 AND kind='instance-idle'`, row.alias).Scan(&active)
+				if err != nil || !active || f.calls.Load() != 0 {
+					t.Errorf("expected reply loss after the claim and before collection: lease=%t calls=%d err=%v", active, f.calls.Load(), err)
+				}
+			}
 			query := "/v1/tenants/tenant/projects/ops/governance/idle-instances?account=" + row.alias
 			get := func(path string, status int) inventory.IdleInstances {
 				t.Helper()
@@ -119,9 +135,12 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 				t.Helper()
 				f.mode.Store(mode)
 				exec(`UPDATE cmp_inventory_schedules SET next_at=clock_timestamp(),last_finished_at=NULL WHERE account_id=$1 AND kind='instance-idle'`, row.alias)
-				runIdleFixtureCycle(t, db, profiles, transport, row.alias, expected, delay)
+				runIdleFixtureCycle(t, db, controllerDB, profiles, transport, row.alias, expected, delay)
 			}
 			start(0, "success", 23*3600)
+			if !fault.replyLost.Load() {
+				t.Fatal("idle claim did not lose its commit reply")
+			}
 			candidate := current("candidate", "")
 			if candidate.Evidence == nil || candidate.Evidence.Expected != row.samples ||
 				candidate.Evidence.CPU != row.samples || candidate.Evidence.Network != row.samples ||
@@ -261,12 +280,12 @@ func startIdleFixture(t *testing.T, f *idleCloudFixture, ref string) (http.Round
 	return transport, profiles
 }
 
-func runIdleFixtureCycle(t *testing.T, db *sql.DB, path string, transport http.RoundTripper, account, expected string, minimumDelay int) {
+func runIdleFixtureCycle(t *testing.T, db, controllerDB *sql.DB, path string, transport http.RoundTripper, account, expected string, minimumDelay int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- cloud.RunIdleCommand(ctx, db, []string{"idle-controller"}, path, transport) }()
+	go func() { done <- cloud.RunIdleCommand(ctx, controllerDB, []string{"idle-controller"}, path, transport) }()
 	now := time.Now()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()

@@ -152,18 +152,7 @@ func (s Store) claim(ctx context.Context, lease time.Duration, pool schedulePool
 	case workloadWatchPool:
 		return s.claimWorkloadWatch(ctx, lease)
 	}
-	return scanLeasedSchedule(s.db.QueryRowContext(ctx, `WITH due AS (
-		SELECT s.schedule_id,a.provider,a.credential_ref,a.credential_revision
-		FROM cmp_inventory_schedules AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
-		WHERE s.enabled AND s.next_at<=statement_timestamp() AND (s.lease_until IS NULL OR s.lease_until<=statement_timestamp())
-		  AND a.mode IN ('read_only','write_enabled') AND s.kind='instance-idle'
-		ORDER BY s.next_at,s.schedule_id LIMIT 1 FOR UPDATE OF s SKIP LOCKED
-	)
-	UPDATE cmp_inventory_schedules AS s
-	SET fence=s.fence+1,lease_until=clock_timestamp()+$1*interval '1 millisecond'
-	FROM due WHERE s.schedule_id=due.schedule_id
-	RETURNING s.schedule_id,s.fence,s.tenant_id,s.account_id,s.region,s.kind,s.target_id,
-		due.provider,due.credential_ref,due.credential_revision,s.interval_seconds,s.failures,`+verifiedFailureRevision, lease.Milliseconds()))
+	return s.claimIdleAnalysis(ctx, lease)
 }
 
 // 版本回退期间，旧进程写的新完成时间不能沿用之前的失败凭据代次。
