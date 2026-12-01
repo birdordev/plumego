@@ -297,4 +297,17 @@ CLOUD_MANAGER_TEST_ASSET_TARGET_RATE=1 go test ./app/integration/cloud \
 
 在 macOS arm64 与 PostgreSQL 18.4 上，Go 测试进程以 `-cpu=4` 复跑混合负载。30 秒内完成 6,000 次查询，失败与丢弃均为零。六类查询 p95 为 4–24 毫秒，204 个本地盘点范围全部完成。
 
+### 导出竞争下的查询与租户隔离
+
+下面的验收在同一 PostgreSQL 测试 schema 启动两个 API 实例。查询租户与集中导出的租户分别拥有 50 个账号和十万条三云实例资产。查询租户包含共享及私有资产，另有一个租户提供同名资产作为隔离对照。
+
+```sh
+CLOUD_MANAGER_TEST_ASSET_TARGET_RATE=1 go test ./app/integration/cloud \
+  -run '^TestCapacityProjectAssetsWithExportPressure$' -cpu=4 -count=1 -v
+```
+
+先运行 30 秒查询基线，再保持 200 次/秒查询负载运行 30 秒混合窗口。四个客户端跨两个 API 实例反复申请全量 CSV 和 CMDB 快照，以产生可观察的租户竞争。查询租户在同一个混合窗口内分别下载 CSV 和 CMDB 快照。验收要求每轮 6,000 次查询全部成功，六类查询各自的 p95 不超过 250 毫秒。同时核对 429 的重试头、两种完整导出、项目可见范围、条数和 SHA-256，以及查询租户的两次导出均与另一租户的成功请求重叠。时间窗结束时仍在运行的导出单独计数。
+
+在 macOS arm64、PostgreSQL 18.4 和 `-cpu=4` 的一次运行中，两轮查询分别完成 6,000 次，失败和丢弃均为零。基线六类查询 p95 为 5–9 毫秒，混合窗口为 4–7 毫秒。集中导出的租户完成 2 个 CSV 和 4 个 CMDB 快照，收到 352 次 429。窗口结束时取消 2 个在途请求。查询租户的两份 98,000 条导出分别用时约 0.76 秒和 8.55 秒。结果为本地样本，目标环境仍需使用实际代理、授权分布和远端盘点负载验收。
+
 可单独运行 `go test ./internal/inventory -run '^TestAcceptanceInstanceSearchIndex$' -count=1 -v` 验证独立 schema 中的索引构建和并发重建，以及字符边界、短关键词、大小写、地址、分页和权限过滤。
