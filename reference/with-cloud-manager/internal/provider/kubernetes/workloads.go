@@ -45,11 +45,13 @@ type objectMeta struct {
 
 type listPage struct {
 	typeMeta
-	Metadata struct {
-		ResourceVersion string `json:"resourceVersion"`
-		Continue        string `json:"continue"`
-	} `json:"metadata"`
-	Items []workloadObject `json:"items"`
+	Metadata listMetadata     `json:"metadata"`
+	Items    []workloadObject `json:"items"`
+}
+
+type listMetadata struct {
+	ResourceVersion string `json:"resourceVersion"`
+	Continue        string `json:"continue"`
 }
 
 type workloadObject struct {

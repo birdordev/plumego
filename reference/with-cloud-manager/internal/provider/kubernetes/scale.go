@@ -92,6 +92,9 @@ func (c *ScaleClient) PrepareWorkloadScale(ctx context.Context, change provider.
 	if *scale.Spec.Replicas != change.Current {
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
+	if err := c.client.requireManualScale(ctx, change.WorkloadScaleTarget); err != nil {
+		return nil, err
+	}
 	scale.Spec.Replicas = &change.Desired
 	body, err := json.Marshal(scale)
 	if err != nil {

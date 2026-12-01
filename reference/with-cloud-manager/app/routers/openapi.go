@@ -343,7 +343,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 				"account": openapi.String, "asset_id": openapi.String, "record_id": openapi.String, "observed_at": {Type: "string", Format: "date-time"},
 			},
 		}}}}
-	workloadScale := receiptOp("scaleKubernetesWorkload", "Durably accepted workload replica adjustment request requiring independent approval")
+	workloadScale := receiptOp("scaleKubernetesWorkload", "Durably accepted manual replica adjustment. Dispatch requires independent approval and confirmation that no HPA manages the target.")
 	workloadScale.Params = submit.Params
 	workloadScale.Responses["412"] = openapi.Response{Description: "Current parent cluster ownership revision and workload snapshot required"}
 	workloadScale.Responses["429"] = submit.Responses["429"]

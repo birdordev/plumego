@@ -108,6 +108,7 @@
   "ui.operation_backlog_project_scope": "All non-final operations across the project’s accounts and regions.",
   "ui.operations_pending_my_review": "Awaiting my approval",
   "ui.operation_approval_expired": "Approval expired",
+  "ui.workload_scale_managed_by_hpa": "Manual scaling blocked by the Horizontal Pod Autoscaler",
   "ui.operation_approval_no_deadline": "No deadline",
   "ui.operation_approval_timeout": "Approval timeout (seconds)",
   "ui.operation_approval_timeout_range": "Enter 0 or 60 to 604800 seconds. New settings apply to requests submitted afterward.",

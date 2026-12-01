@@ -151,6 +151,14 @@ cloud-manager assets cluster-workload-status tenant-id project-id cls-example \
 
 在 Worker 使用的云账号配置中添加 `kubernetes_workload_writers`。键与只读配置相同，值指向另一份私有凭据文件。写入文件沿用只读文件的字段，并增加 `max_replicas`，范围为 1 至 100。两份文件使用相同的端点、CA、集群锚点与云账号凭据版本，写入凭据采用独立 Token，命名空间为读取白名单的子集。给写入身份授予锚点命名空间的 `get`，以及目标命名空间中 `deployments/scale` 和 `statefulsets/scale` 的 `get`、`update`。可用 `resourceNames` 进一步限定部署名称。缺少写入配置时，已获批的申请在发送前失败。
 
+写入身份还需在同一目标命名空间具备 HPA 列表权限。将以下规则加入该命名空间的 Role。
+
+```yaml
+- apiGroups: ["autoscaling"]
+  resources: ["horizontalpodautoscalers"]
+  verbs: ["list"]
+```
+
 ```json
 {
   "kubernetes_workload_writers": {
@@ -181,7 +189,9 @@ cloud-manager operations scale-workload tenant-id project-id --idempotency-key s
 
 也可以从控制台的工作负载详情提交。Worker 在发送前核对云端 UID 与当前期望副本数，通过 `PUT /scale` 携带 UID 和当前 `resourceVersion` 写入。冲突返回失败，回执丢失进入只读观测。观察到同一 UID 的期望副本数达到目标后，同一事务更新库存、结束操作并生成终态事件。若出现其他期望值或目标重建，交由独立审批人核实证据后重启只读观测。前置条件、审批和只读恢复均通过现有操作接口完成。[Kubernetes Scale 前置条件](https://kubernetes.io/docs/reference/generated/kubectl/kubectl-commands.html#scale)
 
-成功表示观测到期望副本数已调整。Pod 就绪度继续由采集更新。HPA 或 GitOps 控制器后续变更会作为新的观测进入库存。
+Worker 在登记派发前读取目标命名空间的 `autoscaling/v1` HPA 列表。分页必须来自同一资源版本，持续令牌失效时下一次尝试从第一页核对。若发现 `scaleTargetRef` 指向目标，操作以 `workload_scale_managed_by_hpa` 失败。权限不足或未取得完整、可验证的列表时也不会派发。已派发操作的只读续查继续使用 `/scale`。滚动部署期间停用手动伸缩，完成写入角色授权和 Worker 升级后再恢复。 [Kubernetes 手动伸缩和 HPA](https://kubernetes.io/docs/tasks/run-application/scale-deployment/) · [分页一致性](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)
+
+成功表示观测到期望副本数已调整。Pod 就绪度继续由采集更新。HPA 列表与 `/scale` 是 Kubernetes 的独立请求。检查结束后登记的 HPA 或 GitOps 控制器仍可能改变副本数，其变更会作为新的观测进入库存。
 
 Worker 以数据库时间记录伸缩读回的起点。结案时若已发布的较新盘点与目标副本数冲突，保留该盘点并进入待复核。短暂数据库故障时，Worker 在原租约内沿用同一读回证据和时间重试。提交响应丢失时先核对账本，再结算队列。
 

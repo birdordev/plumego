@@ -108,6 +108,7 @@
   "ui.operation_backlog_project_scope": "專案所有帳號和區域內的全部非終態操作。",
   "ui.operations_pending_my_review": "待我審批",
   "ui.operation_approval_expired": "審批已到期",
+  "ui.workload_scale_managed_by_hpa": "工作負載由 HPA 管理，未執行手動擴縮容",
   "ui.operation_approval_no_deadline": "不限時",
   "ui.operation_approval_timeout": "審批時限（秒）",
   "ui.operation_approval_timeout_range": "審批時限填寫 0，或填寫 60 至 604800 秒。新設定僅用於此後提交的申請。",

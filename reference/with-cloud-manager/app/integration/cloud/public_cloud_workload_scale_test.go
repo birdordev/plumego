@@ -143,6 +143,33 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	if kube.writes.Load() != 0 {
 		t.Fatal("replacement workload was sent a write")
 	}
+	kube.mode.Store(scaleFixtureReady)
+	op = submit("hpa-after-approval")
+	addAutoscaler := func() { kube.mode.Store(scaleFixtureHPATarget) }
+	nextScaleRead.Store(&addAutoscaler)
+	approve(op.ID)
+	assertWorkloadScalePreflightRejected(t, db, kube, op.ID, "workload_scale_managed_by_hpa")
+	if kube.autoscalerLists.Load() != 2 {
+		t.Fatalf("HPA preflight did not find the target on the second page: %d calls", kube.autoscalerLists.Load())
+	}
+	var blocked operations.Operation
+	testsupport.DecodeProjectData(t, workloadScaleHTTP(t, app, http.MethodGet, operationsPath+op.ID, actor, "", "", nil, http.StatusOK), &blocked)
+	if blocked.OutcomeReason != "workload_scale_managed_by_hpa" {
+		t.Fatalf("operation API returned the wrong HPA outcome: %q", blocked.OutcomeReason)
+	}
+	receipt.Reset()
+	if err := commands.RunOperationsClient(ctx, []string{"get", "tenant", "project", op.ID}, httpAPI.URL, actor, nil, &receipt, httpAPI.Client().Transport); err != nil {
+		t.Fatal(err)
+	}
+	var cliBlocked operations.Operation
+	if err := json.Unmarshal(receipt.Bytes(), &cliBlocked); err != nil || cliBlocked.OutcomeReason != blocked.OutcomeReason {
+		t.Fatalf("operation CLI did not expose its HPA outcome: %q %v", cliBlocked.OutcomeReason, err)
+	}
+
+	kube.mode.Store(scaleFixtureHPADenied)
+	op = submit("hpa-list-forbidden")
+	approve(op.ID)
+	assertWorkloadScalePreflightRejected(t, db, kube, op.ID, "workload_scale_preflight_unavailable")
 
 	kube.mode.Store(scaleFixtureConflict)
 	op = submit("conflict")
@@ -169,6 +196,7 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	assertActiveWorkloadScale(t, db, app, op.ID, cluster, actor, input)
 	approve(op.ID)
 	waitWorkloadScale(t, db, op.ID, "observing")
+	preflightLists := kube.autoscalerLists.Load()
 	kube.mode.Store(scaleFixtureDrift)
 	expediteWorkloadScale(t, db, op.ID)
 	waitWorkloadScale(t, db, op.ID, "needs_review")
@@ -210,12 +238,16 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 		CREATE TRIGGER fixture_retry_scale_confirmation BEFORE UPDATE OF outcome_reason ON cmp_instance_operations
 			FOR EACH ROW EXECUTE FUNCTION fixture_retry_scale_confirmation();`)
 	loseConfirmationReply := func() { fault.armed.Store(true) }
+	kube.mode.Store(scaleFixtureHPADenied)
 	nextScaleRead.Store(&loseConfirmationReply)
 	workloadScaleHTTP(t, app, http.MethodPost, operationsPath+op.ID+"/retry-observation", reviewer, "", "",
 		map[string]string{"evidence_ref": "kubernetes/scale-readback"}, http.StatusOK)
 	waitWorkloadScale(t, db, op.ID, "succeeded")
 	if kube.writes.Load() != 2 {
 		t.Fatalf("ambiguous submission was resent: %d writes", kube.writes.Load())
+	}
+	if kube.autoscalerLists.Load() != preflightLists {
+		t.Fatal("read-only scale recovery re-ran the HPA write preflight")
 	}
 	var attempts int
 	var generation int64
@@ -233,6 +265,18 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	assertWorkloadScaleRelease(t, db, httpAPI, app, cluster.vendor, actor, operationsPath+op.ID)
 	if err := dbutil.WithTransaction(ctx, db, nil, func(tx *sql.Tx) error { return late(ctx, tx) }); !errors.Is(err, inventory.ErrStale) {
 		t.Fatalf("older workload refresh overwrote confirmed scale: %v", err)
+	}
+}
+
+func assertWorkloadScalePreflightRejected(t *testing.T, db *sql.DB, kube *scaleFixture, id, want string) {
+	t.Helper()
+	if reason := waitWorkloadScale(t, db, id, "failed"); reason != want || kube.writes.Load() != 0 {
+		t.Fatalf("scale preflight reason=%q writes=%d, want %q and zero writes", reason, kube.writes.Load(), want)
+	}
+	var dispatched bool
+	if err := db.QueryRowContext(t.Context(), `SELECT EXISTS(SELECT FROM cmp_instance_operation_events WHERE operation_id=$1 AND status='applying')`, id).
+		Scan(&dispatched); err != nil || dispatched {
+		t.Fatalf("blocked scale dispatch was recorded: %t, %v", dispatched, err)
 	}
 }
 

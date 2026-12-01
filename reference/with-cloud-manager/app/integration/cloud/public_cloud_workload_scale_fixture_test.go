@@ -17,10 +17,12 @@ const (
 	scaleFixtureConflict
 	scaleFixtureLoseReceipt
 	scaleFixtureDrift
+	scaleFixtureHPATarget
+	scaleFixtureHPADenied
 )
 
 type scaleFixture struct {
-	mode, writes, replicas atomic.Int32
+	mode, writes, replicas, autoscalerLists atomic.Int32
 }
 
 func (f *scaleFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) bool {
@@ -32,6 +34,10 @@ func (f *scaleFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 	if r.Method == http.MethodGet && r.URL.Path == "/api/v1/namespaces/anchor" {
 		writeWorkloadFixture(t, w, map[string]any{"kind": "Namespace", "apiVersion": "v1",
 			"metadata": map[string]string{"name": "anchor", "uid": "anchor-uid"}})
+		return true
+	}
+	if r.URL.Path == "/apis/autoscaling/v1/namespaces/allowed/horizontalpodautoscalers" {
+		f.serveAutoscalers(t, w, r)
 		return true
 	}
 	if r.URL.Path != "/apis/apps/v1/namespaces/allowed/deployments/billing/scale" {
@@ -89,6 +95,42 @@ func (f *scaleFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 		"metadata": map[string]string{"uid": uid, "name": "billing", "namespace": "allowed", "resourceVersion": "100"},
 		"spec":     map[string]int32{"replicas": replicas}, "status": map[string]int{"replicas": 0}})
 	return true
+}
+
+func (f *scaleFixture) serveAutoscalers(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	f.autoscalerLists.Add(1)
+	if f.mode.Load() == scaleFixtureHPADenied {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	query := r.URL.Query()
+	if r.Method != http.MethodGet || query.Get("limit") != "100" {
+		t.Error("unbounded or non-read-only autoscaler request")
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	var cursor string
+	items := make([]map[string]any, 0, 1)
+	if f.mode.Load() == scaleFixtureHPATarget {
+		name, target := "other-hpa", "other"
+		switch query.Get("continue") {
+		case "":
+			cursor = "fixture-next-hpa"
+		case "fixture-next-hpa":
+			name, target = "billing-hpa", "billing"
+		default:
+			t.Error("unexpected autoscaler cursor")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		items = append(items, map[string]any{
+			"metadata": map[string]string{"namespace": "allowed", "name": name, "uid": "uid-" + name},
+			"spec":     map[string]any{"scaleTargetRef": map[string]string{"apiVersion": "apps/v1", "kind": "Deployment", "name": target}},
+		})
+	}
+	writeWorkloadFixture(t, w, map[string]any{"kind": "HorizontalPodAutoscalerList", "apiVersion": "autoscaling/v1",
+		"metadata": map[string]string{"resourceVersion": "99", "continue": cursor}, "items": items})
 }
 
 func workloadScaleHTTP(t *testing.T, handler http.Handler, method, path, token, key, revision string, body any, want int) *httptest.ResponseRecorder {

@@ -108,6 +108,7 @@
   "ui.operation_backlog_project_scope": "项目所有账号和地域内的全部非终态操作。",
   "ui.operations_pending_my_review": "待我审批",
   "ui.operation_approval_expired": "审批已过期",
+  "ui.workload_scale_managed_by_hpa": "工作负载由 HPA 管理，未执行手动扩缩容",
   "ui.operation_approval_no_deadline": "不限时",
   "ui.operation_approval_timeout": "审批时限（秒）",
   "ui.operation_approval_timeout_range": "审批时限填写 0，或填写 60 至 604800 秒。新设置仅用于之后提交的申请。",

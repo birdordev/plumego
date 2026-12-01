@@ -4,6 +4,7 @@ export function operationOutcomeLabel(reason?: string) {
   switch (reason) {
     case 'canceled_before_dispatch': return translate('ui.operation_withdrawn_before_dispatch')
     case 'approval_expired': return translate('ui.operation_approval_expired')
+    case 'workload_scale_managed_by_hpa': return translate('ui.workload_scale_managed_by_hpa')
     default: return undefined
   }
 }

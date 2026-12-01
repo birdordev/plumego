@@ -20,6 +20,10 @@ func TestScaleStatefulSetChecksNamespaceAndLimits(t *testing.T) {
 				"metadata": map[string]string{"name": "anchor", "uid": "anchor-fixture-uid"}})
 			return
 		}
+		if r.URL.Path == "/apis/autoscaling/v1/namespaces/work/horizontalpodautoscalers" && r.Method == http.MethodGet && r.URL.Query().Get("limit") == "100" {
+			writeWatchFixture(t, w, makeAutoscalerPage("51", ""))
+			return
+		}
 		if r.URL.Path != "/apis/apps/v1/namespaces/work/statefulsets/queue/scale" {
 			t.Error("unexpected StatefulSet scale request")
 			w.WriteHeader(http.StatusForbidden)
@@ -60,13 +64,13 @@ func TestScaleStatefulSetChecksNamespaceAndLimits(t *testing.T) {
 	}
 	change.Desired = 3
 	send, err := client.PrepareWorkloadScale(t.Context(), change)
-	if err != nil || send == nil || calls.Load() != 2 {
+	if err != nil || send == nil || calls.Load() != 3 {
 		t.Fatalf("valid StatefulSet scale preflight failed: %v", err)
 	}
 	if _, err := send(t.Context()); err != nil || replicas.Load() != 3 {
 		t.Fatalf("StatefulSet scale was not applied: %v", err)
 	}
-	if observed, err := client.ObserveWorkloadScale(t.Context(), change); err != nil || observed != provider.ActionSucceeded {
+	if observed, err := client.ObserveWorkloadScale(t.Context(), change); err != nil || observed != provider.ActionSucceeded || calls.Load() != 6 {
 		t.Fatalf("StatefulSet scale was not observed: %s %v", observed, err)
 	}
 }

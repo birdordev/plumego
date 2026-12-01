@@ -112,6 +112,9 @@ func (s Store) processWorkloadScale(ctx context.Context, task mq.Task, w work) (
 	defer client.CloseIdleConnections()
 	if w.Status == "queued" {
 		apply, err := client.PrepareWorkloadScale(ctx, w.workloadScale)
+		if provider.IsFailure(err, provider.WorkloadManagedByHPA) {
+			return false, s.transition(ctx, task, w.Status, "failed", "workload_scale_managed_by_hpa", "")
+		}
 		return s.dispatchSingleMutation(ctx, task, w, apply, err, "workload_scale")
 	}
 	if w.Status == "applying" {

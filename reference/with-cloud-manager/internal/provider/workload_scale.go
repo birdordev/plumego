@@ -4,6 +4,8 @@ import "context"
 
 const MaxWorkloadScaleReplicas = 100
 
+const WorkloadManagedByHPA FailureKind = "workload_managed_by_hpa"
+
 type WorkloadScaleTarget struct {
 	UID       string `json:"uid"`
 	Namespace string `json:"namespace"`

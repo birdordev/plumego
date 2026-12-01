@@ -3,6 +3,7 @@ platform:
   target-project-isolation-verification: paired-read-only-tenant-witnesses-and-bidirectional-http-checks-with-sse-history-binding
   signed-project-isolation-release-evidence: approved-tenant-pair-manifest-window-build-and-complete-probe-matrix
   priority-cloud-credential-mismatch-evidence: approved-alternate-identity-with-identity-only-probe-and-live-binding-verification
+  priority-cloud-workload-scale-hpa-guard: target-namespace-paginated-autoscaler-preflight-before-dispatch
   signed-power-receipt-loss-readback: ordered-ledger-evidence-for-one-dispatch-and-read-only-start-or-stop-convergence
   signed-power-receipt-loss-provider-witness: independent-provider-acceptance-discard-timeline-and-scoped-receipt-deduplication
   tenant-organizations: tenant-scoped-hierarchy-and-project-placement-with-revision-and-transactional-audit
