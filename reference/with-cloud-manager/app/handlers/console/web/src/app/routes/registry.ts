@@ -11,6 +11,7 @@ export const routes = {
   kvm: resourceRoutes.kvm,
   operations: operationRoutes.operations,
   'management-takeovers': operationRoutes['management-takeovers'],
+  'management-takeover-history': operationRoutes['management-takeover-history'],
   'service-catalog': resourceRoutes['service-catalog'],
   alerts: governanceRoutes.alerts,
   'inventory-freshness': governanceRoutes['inventory-freshness'],

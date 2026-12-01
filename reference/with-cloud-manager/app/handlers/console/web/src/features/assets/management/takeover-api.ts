@@ -7,6 +7,11 @@ export const takeoverSchema = z.object({
   id: z.string(), mode: z.enum(['observe', 'platform', 'external']), coverage: z.enum(['power', 'lifecycle']).optional(),
   status: z.enum(['pending', 'approved', 'rejected']), expires_at: z.string(),
 })
+export const takeoverItemSchema = takeoverSchema.extend({
+  account: z.string(), region: z.string(), kind: z.string(), asset_id: z.string(),
+  name: z.string(), requester: z.string(), created_at: z.string(),
+})
+export const takeoverHistoryStates = z.enum(['approved', 'rejected', 'expired', 'stale'])
 export type Takeover = z.infer<typeof takeoverSchema>
 type Policy = { mode: string; coverage?: string }
 type Current = Policy & { revision: string; ownership_revision: string }

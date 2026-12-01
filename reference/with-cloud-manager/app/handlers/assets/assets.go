@@ -163,7 +163,12 @@ func assetQuery(r *http.Request, export bool) (inventory.Query, error) {
 	if err != nil {
 		return inventory.Query{}, inventory.ErrInvalidQuery
 	}
+	return assetQueryValues(r, values, export)
+}
+
+func assetQueryValues(r *http.Request, values url.Values, export bool) (inventory.Query, error) {
 	query := inventory.Query{Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project"), Limit: 50}
+	var err error
 	for key, entries := range values {
 		if len(entries) != 1 {
 			return inventory.Query{}, inventory.ErrInvalidQuery

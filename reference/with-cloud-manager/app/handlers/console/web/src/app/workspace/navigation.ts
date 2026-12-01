@@ -5,7 +5,7 @@ import type { View } from '../routes/registry'
 export const navigationGroups = [
   { views: ['overview'] },
   { label: translate('ui.resources'), views: ['assets', 'cloud-accounts', 'kvm', 'service-catalog', 'console-grants'] },
-  { label: translate('ui.operations'), views: ['operations', 'management-takeovers', 'batch', 'alerts', 'inventory-freshness', 'idle-instances'] },
+  { label: translate('ui.operations'), views: ['operations', 'management-takeovers', 'management-takeover-history', 'batch', 'alerts', 'inventory-freshness', 'idle-instances'] },
   { label: translate('ui.governance'), views: ['power-drift', 'bucket-protection', 'database-protection', 'tag-compliance', 'ticket-policy', 'project-members', 'service-accounts', 'audit'] },
   { label: translate('ui.costs'), views: ['billing-summary', 'billing', 'billing-close', 'project-budget', 'billing-budget', 'billing-allocation'] },
 ] as const satisfies readonly { label?: string; views: readonly View[] }[]
@@ -19,6 +19,7 @@ export const viewPresentation = {
   'console-grants': { icon: 'terminal', intro: translate('ui.view_and_process_requests_for_native_console_and_serial_console_a') },
   operations: { icon: 'activity', intro: translate('ui.follow_up_on_resource_changes_approval_progress_and_implementatio') },
   'management-takeovers': { icon: 'shield', intro: translate('ui.management_takeover_inbox_intro') },
+  'management-takeover-history': { icon: 'audit', intro: translate('ui.management_takeover_history_intro') },
   batch: { icon: 'batch', intro: translate('ui.preview_and_submit_multi_resource_operations_to_view_each_impleme') },
   alerts: { icon: 'bell', intro: translate('ui.access_to_project_alerts_and_corresponding_handling_status') },
   'inventory-freshness': { icon: 'time', intro: translate('ui.view_inventory_coverage_scheduling_backlog_and_the_last_completio') },

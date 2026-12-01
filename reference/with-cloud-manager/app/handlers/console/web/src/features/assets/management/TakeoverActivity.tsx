@@ -13,15 +13,17 @@ const coverages = {
   power: translate('ui.instance_management_coverage_power'),
   lifecycle: translate('ui.instance_management_coverage_lifecycle'),
 }
-const statuses: Record<Takeover['status'], string> = {
+export const takeoverStatuses = {
   pending: translate('ui.management_takeover_pending'),
   approved: translate('ui.management_takeover_approved'),
   rejected: translate('ui.management_takeover_rejected'),
+  expired: translate('ui.management_takeover_expired'),
+  stale: translate('ui.management_takeover_stale'),
 }
 
-export function TakeoverSummary({ takeover }: { takeover: Takeover }) {
+export function TakeoverSummary({ takeover }: { takeover: Pick<Takeover, 'coverage' | 'mode'> & { status: keyof typeof takeoverStatuses } }) {
   return <DetailFields fields={[
-    [translate('ui.management_takeover'), statuses[takeover.status]],
+    [translate('ui.management_takeover'), takeoverStatuses[takeover.status]],
     [translate('ui.management_takeover_target'), takeoverModes[takeover.mode]],
     [translate('ui.instance_management_coverage'), takeover.coverage ? coverages[takeover.coverage] : undefined],
   ]} />

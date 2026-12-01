@@ -3474,6 +3474,15 @@ JSON
 cloud-manager assets takeover-list TENANT PROJECT --account ACCOUNT --limit 50
 ```
 
+应用 `0248_takeover_history` 后，可在「操作 → 接管历史」按申请时间倒序查询已批准、已拒绝、已过期和已失效的接管申请。角色范围与待办一致。历史展示申请时的资产标识、名称、账号、地域和资源类型，已处理记录还包含审批人和审批时间。旧记录从同一项目的原申请审计读取账号、地域和类型，名称缺失时显示资源 ID。过期和失效按查询时刻计算，批准与拒绝沿用已持久化的审批结果。
+
+`GET /v1/tenants/{tenant}/projects/{project}/management-takeovers/history` 接受待办筛选条件和 `status=approved|rejected|expired|stale`。`GET /v1/tenants/{tenant}/projects/{project}/management-takeovers/{request_id}` 可按审计中的申请 ID 读取详情。
+
+```sh
+cloud-manager assets takeover-history TENANT PROJECT --status approved --limit 50
+cloud-manager assets takeover-get TENANT PROJECT REQUEST_ID
+```
+
 ### 创建网络和 IPv4 子网
 
 `POST /v1/tenants/{tenant}/projects/{project}/network-operations` 接受严格 JSON 正文与单个 `Idempotency-Key`，返回 202 和操作 `Location`。`account`、`region`、`kind`、`name` 必填。网络使用 `kind: network`，子网使用 `kind: subnet`。

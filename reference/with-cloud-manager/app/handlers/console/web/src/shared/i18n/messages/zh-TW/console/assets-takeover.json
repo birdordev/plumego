@@ -9,5 +9,14 @@
   "ui.management_takeover_reject": "拒絕",
   "ui.management_takeover_help": "恢復平台寫入權限的變更會提交獨立審批。核准前繼續套用目前的設定。",
   "ui.management_takeover_inbox": "接管待辦",
-  "ui.management_takeover_inbox_intro": "依到期時間查看恢復平台寫入權限的待處理申請。"
+  "ui.management_takeover_inbox_intro": "依到期時間查看恢復平台寫入權限的待處理申請。",
+  "ui.management_takeover_history": "接管歷史",
+  "ui.management_takeover_history_intro": "查看恢復平台寫入權限的已審批、已逾期或已失效申請。",
+  "ui.management_takeover_all_history": "全部結果",
+  "ui.management_takeover_expired": "已逾期",
+  "ui.management_takeover_stale": "已失效",
+  "ui.management_takeover_id": "申請 ID",
+  "ui.management_takeover_created_at": "申請時間",
+  "ui.management_takeover_reviewer": "審批人",
+  "ui.management_takeover_reviewed_at": "審批時間"
 }

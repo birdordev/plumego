@@ -89,10 +89,11 @@ func (s Store) RequestManagementTakeover(ctx context.Context, token string, scop
 		}
 		result, err = scanManagementTakeover(tx.QueryRowContext(ctx, `INSERT INTO cmp_asset_management_takeovers
 			(request_id,tenant_id,project_id,scope_id,external_id,requester_id,requester_revision,credential_revision,
-			 ownership_revision,mode_revision,mode,coverage)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING `+takeoverProjection,
+			 ownership_revision,mode_revision,mode,coverage,asset_name,account_id,region,resource_kind)
+			SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,o.name,$13,$14,$15 FROM cmp_inventory_objects AS o
+			WHERE (o.scope_id,o.external_id)=($4,$5) RETURNING `+takeoverProjection,
 			rand.Text(), actor.Tenant, actor.Project, binding.ScopeID, target.ID, actor.Principal, binding.MembershipRevision,
-			binding.CredentialRevision, binding.OwnershipRevision, current.Revision, input.Mode, input.Coverage))
+			binding.CredentialRevision, binding.OwnershipRevision, current.Revision, input.Mode, input.Coverage, target.Account, target.Region, target.Kind))
 		if err != nil {
 			return err
 		}

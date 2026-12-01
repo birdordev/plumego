@@ -9,5 +9,14 @@
   "ui.management_takeover_reject": "拒绝",
   "ui.management_takeover_help": "恢复平台写权限的变更会提交独立审批。审批前继续应用当前设置。",
   "ui.management_takeover_inbox": "接管待办",
-  "ui.management_takeover_inbox_intro": "按到期时间查看恢复平台写权限的待处理申请。"
+  "ui.management_takeover_inbox_intro": "按到期时间查看恢复平台写权限的待处理申请。",
+  "ui.management_takeover_history": "接管历史",
+  "ui.management_takeover_history_intro": "查看恢复平台写权限的已审批、已过期或已失效申请。",
+  "ui.management_takeover_all_history": "全部结果",
+  "ui.management_takeover_expired": "已过期",
+  "ui.management_takeover_stale": "已失效",
+  "ui.management_takeover_id": "申请 ID",
+  "ui.management_takeover_created_at": "申请时间",
+  "ui.management_takeover_reviewer": "审批人",
+  "ui.management_takeover_reviewed_at": "审批时间"
 }

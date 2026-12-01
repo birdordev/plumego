@@ -33,7 +33,8 @@ func TestAcceptancePendingManagementTakeoverQueue(t *testing.T) {
 		SELECT s.scope_id,v.id,v.id,'available',generation,CASE WHEN s.kind='snapshot' THEN
 			'[{"kind":"volume","relation":"snapshot_of","id":"disk-takeover"}]'::jsonb ELSE '[]'::jsonb END
 		FROM cmp_inventory_scopes AS s JOIN (VALUES ('cache-instance','cache-a'),('cache-instance','cache-b'),
-			('cache-instance','cache-expired'),('snapshot','snap-takeover'),('volume','disk-takeover'),('instance','ins-takeover')) AS v(kind,id) USING(kind)
+			('cache-instance','cache-expired'),('cache-instance','cache-rejected'),('snapshot','snap-takeover'),
+			('volume','disk-takeover'),('instance','ins-takeover')) AS v(kind,id) USING(kind)
 		WHERE (s.tenant_id,s.account_id)=('tenant','tc');`)
 	execFreshness(t, db, `INSERT INTO cmp_service_tokens(token_hash,tenant_id,principal_id,expires_at)
 		VALUES ($1,'tenant','second-admin',now()+interval '10 minutes')`, hash[:])
@@ -105,6 +106,11 @@ func TestAcceptancePendingManagementTakeoverQueue(t *testing.T) {
 	if vm := read("?kind=instance", managementReviewerToken); len(vm.Items) != 1 || vm.Items[0].ID != instance || vm.Items[0].Coverage != "power" {
 		t.Fatalf("instance coverage was lost: %+v", vm)
 	}
+	var active inventory.TakeoverRecord
+	testsupport.DecodeProjectData(t, scheduleResponse(t, api, "GET", queue+"/"+snapshot, managementReviewerToken, "", "", 200), &active)
+	if active.Status != "pending" || active.Name != "snap-takeover" {
+		t.Fatalf("unexpected pending takeover details: %+v", active)
+	}
 	server := httptest.NewTLSServer(api)
 	t.Cleanup(server.Close)
 	var output bytes.Buffer
@@ -120,4 +126,8 @@ func TestAcceptancePendingManagementTakeoverQueue(t *testing.T) {
 	if remaining := read("", managementReviewerToken); len(remaining.Items) != 0 || remaining.Items == nil || remaining.Next != "" {
 		t.Fatalf("expired, stale or decided takeovers remained in the queue: %+v", remaining)
 	}
+	rejected, rejectPath := request("cache-instance/cache-rejected/management", inventoryAdminToken)
+	scheduleResponse(t, api, "PATCH", rejectPath, managementReviewerToken, "", fmt.Sprintf(`{"id":%q,"decision":"reject"}`, rejected), 200)
+	verifyTakeoverHistory(t, db, api, queue, map[string]string{first: "approved", second: "stale", expired: "expired",
+		snapshot: "stale", instance: "stale", rejected: "rejected"}, first, second, snapshot, rejected)
 }

@@ -11,7 +11,7 @@ import (
 
 func (s Store) ReviewManagementTakeover(ctx context.Context, token string, scope identity.Scope, target AssetManagementTarget,
 	input ManagementTakeoverReview) (ManagementTakeover, error) {
-	if input.ID == "" || len(input.ID) > 128 || !validInventoryText(input.ID) || (input.Decision != "approve" && input.Decision != "reject") {
+	if !validTakeoverID(input.ID) || (input.Decision != "approve" && input.Decision != "reject") {
 		return ManagementTakeover{}, identity.ErrAccountInvalid
 	}
 	var result ManagementTakeover

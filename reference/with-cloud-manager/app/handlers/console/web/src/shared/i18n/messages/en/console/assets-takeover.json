@@ -9,5 +9,14 @@
   "ui.management_takeover_reject": "Reject",
   "ui.management_takeover_help": "Changes that restore platform write access are submitted for independent approval. The current settings stay in effect until approval.",
   "ui.management_takeover_inbox": "Takeover requests",
-  "ui.management_takeover_inbox_intro": "See current requests to restore platform write access, ordered by expiration."
+  "ui.management_takeover_inbox_intro": "See current requests to restore platform write access, ordered by expiration.",
+  "ui.management_takeover_history": "Takeover history",
+  "ui.management_takeover_history_intro": "Find decided, expired, or invalidated requests to restore platform write access.",
+  "ui.management_takeover_all_history": "All outcomes",
+  "ui.management_takeover_expired": "Expired",
+  "ui.management_takeover_stale": "Invalidated",
+  "ui.management_takeover_id": "Request ID",
+  "ui.management_takeover_created_at": "Requested at",
+  "ui.management_takeover_reviewer": "Reviewer",
+  "ui.management_takeover_reviewed_at": "Reviewed at"
 }

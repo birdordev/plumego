@@ -15,6 +15,12 @@ export const operationRoutes = {
       loadCollection: () => import('../../features/assets/management/inbox/collection')
         .then(({ managementTakeoverCollection }) => managementTakeoverCollection),
     }),
+  'management-takeover-history': projectPage(translate('ui.management_takeover_history'),
+    () => import('../../features/assets/management/history/TakeoverHistoryPage'), () => ({}), {
+      allowed: ({ project }) => project.role === 'admin' || project.role === 'approver',
+      loadCollection: () => import('../../features/assets/management/history/collection')
+        .then(({ managementTakeoverHistory }) => managementTakeoverHistory),
+    }),
   audit: projectPage(translate('ui.project_audit'), () => import('../../features/audit/AuditPage'), ({ session }) => consoleFlags(session), {
     allowed: isAdmin,
     loadCollection: () => import('../../features/audit/collection').then(({ auditCollection }) => auditCollection),
