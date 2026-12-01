@@ -174,7 +174,7 @@ func (r *Reconciliation) reconcileProvided(ctx context.Context, tx *sql.Tx, dest
 		var local receiptSource
 		if err := rows.Scan(&local.status, &local.kind, &local.action, &local.account,
 			&local.region, &local.asset, &local.volume, &local.delivery, &local.deliveryType,
-			&local.deliveryOperation, &local.exactBody, &local.exactOccurredAt); err != nil {
+			&local.deliveryOperation, &local.exactBody, &local.occurredAt, &local.createdAt); err != nil {
 			return err
 		}
 		if len(r.Items) == len(receipts) {
@@ -182,10 +182,15 @@ func (r *Reconciliation) reconcileProvided(ctx context.Context, tx *sql.Tx, dest
 		}
 		receipt := receipts[len(r.Items)]
 		state := local.classify(receipt)
-		r.Items = append(r.Items, ReconciliationItem{
+		item := ReconciliationItem{
 			EffectID: receipt.EffectID, OperationID: receipt.OperationID, DeliveryID: receipt.DeliveryID,
 			State: state, SourceStatus: local.status, SourceDelivery: local.delivery,
-		})
+		}
+		if local.occurredAt.Valid && local.deliveryOperation == receipt.OperationID {
+			occurredAt := local.occurredAt.Time.UTC()
+			item.SourceOccurredAt = &occurredAt
+		}
+		r.Items = append(r.Items, item)
 		r.Counts[state]++
 		r.Clean = r.Clean && verifiedReceiptState(state)
 	}
@@ -202,7 +207,7 @@ type receiptSource struct {
 	status, kind, action, account, region, asset, volume string
 	delivery, deliveryType, deliveryOperation            string
 	exactBody                                            []byte
-	exactOccurredAt                                      sql.NullTime
+	occurredAt, createdAt                                sql.NullTime
 }
 
 func (s receiptSource) classify(receipt TerminalReceipt) string {
@@ -222,11 +227,15 @@ func (s receiptSource) classify(receipt TerminalReceipt) string {
 	case s.deliveryType != receipt.Type || s.deliveryOperation != receipt.OperationID:
 		return "conflict"
 	case s.delivery != receipt.DeliveryID:
+		if receipt.OccurredAt != nil && (!s.createdAt.Valid || !s.occurredAt.Valid ||
+			receipt.OccurredAt.Before(s.createdAt.Time) || receipt.OccurredAt.After(s.occurredAt.Time)) {
+			return "conflict"
+		}
 		return "regenerated"
 	}
 	digest := sha256.Sum256(s.exactBody)
 	if hex.EncodeToString(digest[:]) != receipt.BodySHA256 ||
-		(receipt.OccurredAt != nil && (!s.exactOccurredAt.Valid || !s.exactOccurredAt.Time.Equal(*receipt.OccurredAt))) {
+		(receipt.OccurredAt != nil && (!s.occurredAt.Valid || !s.occurredAt.Time.Equal(*receipt.OccurredAt))) {
 		return "conflict"
 	}
 	return "matched"

@@ -47,7 +47,8 @@ func TestAcceptanceEventReconciliation(t *testing.T) {
 	register("primary")
 	register("elsewhere")
 	terminal := submitPITRPower(t, app, cloud, "start", "terminal")
-	pitrExec(t, db, "UPDATE cmp_instance_operations SET status='succeeded' WHERE operation_id=$1", terminal.ID)
+	pitrExec(t, db, `UPDATE cmp_instance_operations SET status='succeeded',created_at=now()-interval '2 hours'
+		WHERE operation_id=$1`, terminal.ID)
 	pitrExec(t, db, "INSERT INTO cmp_instance_operation_events(operation_id,status,recorded_at) VALUES ($1,'succeeded',now()-interval '1 hour')", terminal.ID)
 	register("later")
 
@@ -115,6 +116,9 @@ func TestAcceptanceEventReconciliation(t *testing.T) {
 		t.Fatalf("unexpected recovery evidence: %+v", report.Items)
 	}
 	run("primary", "project", []delivery.TerminalReceipt{receipt, regenerated}, nil, map[string]int{"matched": 1, "regenerated": 1})
+	legacy := regenerated
+	legacy.OccurredAt = nil
+	run("primary", "project", []delivery.TerminalReceipt{legacy}, nil, map[string]int{"regenerated": 1})
 	run("later", "project", []delivery.TerminalReceipt{receipt}, events.ErrEventReconciliationIncomplete, map[string]int{"outbox_missing": 1})
 	run("elsewhere", "elsewhere", []delivery.TerminalReceipt{receipt}, events.ErrEventReconciliationIncomplete, map[string]int{"source_missing": 1})
 	run("elsewhere", "project", []delivery.TerminalReceipt{receipt}, delivery.ErrBinding, nil)
@@ -137,8 +141,50 @@ func TestAcceptanceEventReconciliation(t *testing.T) {
 		t.Fatalf("reconciliation modified queue or delivery state: %v", err)
 	}
 	verifyExpectedTerminalEffects(t, receipt, regenerated, lost, runManifest)
+	verifyRegeneratedReceiptTime(t, db, regenerated, runManifest)
 	verifyAmbiguousReceiptManifest(t, db, profile, receipt)
 	verifyReceiptCoverage(t, db, receipt, runManifest)
+}
+
+func verifyRegeneratedReceiptTime(t *testing.T, db *sql.DB, regenerated delivery.TerminalReceipt,
+	run func(string, delivery.ReceiptManifest, error, map[string]int) delivery.Reconciliation,
+) {
+	t.Helper()
+	var accepted time.Time
+	if err := db.QueryRowContext(t.Context(), `SELECT created_at FROM cmp_instance_operations WHERE operation_id=$1`,
+		regenerated.OperationID).Scan(&accepted); err != nil {
+		t.Fatal(err)
+	}
+	terminal := *regenerated.OccurredAt
+	effect := delivery.ExpectedTerminalEffect{OperationID: regenerated.OperationID, Status: "succeeded"}
+	for _, tc := range []struct {
+		name  string
+		at    time.Time
+		valid bool
+	}{
+		{"before admission", accepted.Add(-time.Microsecond), false},
+		{"at admission", accepted, true},
+		{"before replacement", terminal.Add(-time.Microsecond), true},
+		{"at replacement", terminal, true},
+		{"after replacement", terminal.Add(time.Microsecond), false},
+	} {
+		t.Log(tc.name)
+		receipt := regenerated
+		receipt.OccurredAt = &tc.at
+		manifest := delivery.ReceiptManifest{Sink: "primary", Tenant: "tenant", Project: "project",
+			Coverage: &delivery.ReceiptCoverage{From: accepted.Add(-time.Second), Until: terminal.Add(time.Second)},
+			Receipts: []delivery.TerminalReceipt{receipt}, ExpectedEffects: []delivery.ExpectedTerminalEffect{effect}}
+		state, check := "regenerated", "verified"
+		var wantErr error
+		if !tc.valid {
+			state, check, wantErr = "conflict", "receipt_unverified", events.ErrEventReconciliationIncomplete
+		}
+		report := run("primary", manifest, wantErr, map[string]int{state: 1})
+		if len(report.ExpectedEffects) != 1 || report.ExpectedEffects[0].State != check ||
+			report.Items[0].SourceOccurredAt == nil || !report.Items[0].SourceOccurredAt.Equal(terminal) {
+			t.Fatalf("unexpected terminal time evidence: %+v", report)
+		}
+	}
 }
 
 func verifyAmbiguousReceiptManifest(t *testing.T, db *sql.DB, profile string, receipt delivery.TerminalReceipt) {

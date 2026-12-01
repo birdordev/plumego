@@ -3183,11 +3183,11 @@ cloud-manager event-reconcile project-a-audit < receipts.json
 | 报告状态 | 含义 |
 |---|---|
 | `matched` | 恢复库保留同一投递，正文摘要和操作终态一致。 |
-| `regenerated` | 操作终态和资源一致，恢复库记录了新的投递 ID。 |
+| `regenerated` | 操作终态和资源一致，恢复库记录了新的投递 ID。提供原发生时间时，该时间须介于操作受理与恢复库对应终态之间，含两个端点。 |
 | `source_unsettled` | 接收方已有终态回执，恢复库中的操作仍待派发、观测或复核。 |
 | `source_missing` | 当前项目缺少回执对应的操作记录。 |
 | `outbox_missing` | 操作终态一致，当前接收端缺少本地投递记录。 |
-| `conflict` | 操作、资源、终态或相同投递 ID 的正文摘要不一致。 |
+| `conflict` | 操作、资源、终态、回执发生时间或相同投递 ID 的正文摘要不一致。 |
 | `receiver_missing` | 声明窗口内，本地账本有终态，接收端清单缺少对应业务效果。 |
 
 应用 `0141_operation_terminal_event_time` 后，可在清单增加 `coverage` 对象，声明接收端完整导出的 `from` 和 `until`。两者均为 RFC 3339 时间，包含起点并排除终点。每条回执同时携带签名正文里的 `occurred_at`，清单窗口按该时间导出，终点须在数据库观测时间之前或与之相等。相同投递的时间也参与一致性核对。接收端在该窗内没有终态回执时使用 `"receipts": []`。
@@ -3196,7 +3196,7 @@ cloud-manager event-reconcile project-a-audit < receipts.json
 
 可在带 `coverage` 的清单中增加 `expected_effects`，纳入从故障前受理记录及独立核对结果留存的操作。例如 `"expected_effects": [{"operation_id": "op-123", "status": "succeeded"}]`。最多 1,000 项，操作 ID 须唯一，状态为 `succeeded` 或 `failed`。每项须有窗口内的接收端回执，且恢复库确认同一效果和预期终态。报告的 `expected_effects` 逐项给出 `verified`、`receipt_missing`、`receipt_unverified` 或 `status_mismatch`。只要有一项未核实，命令便以非零状态退出，即使两边都已丢失该操作。
 
-报告记录来源数据库的观测时间。所检查的记录全部一致时退出成功，有差异会先输出报告再以非零状态退出。省略覆盖窗口可以仅核对一批已知回执。恢复放行仍须核实接收端导出范围和厂商实际资源状态。
+报告记录来源数据库的观测时间。找到同一操作的本地投递时，`source_occurred_at` 给出该投递在本地账本中的事件时间。所检查的记录全部一致时退出成功，有差异会先输出报告再以非零状态退出。省略覆盖窗口可以仅核对一批已知回执。恢复放行仍须核实接收端导出范围和厂商实际资源状态。
 
 ### 处置待复核操作
 
