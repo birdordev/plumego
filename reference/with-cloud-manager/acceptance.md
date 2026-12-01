@@ -768,6 +768,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 对于已归档的版本 2 受理回执，发布门禁核对故障前回执与恢复后终态中的云盘 ID，以及受理时已知的资产 ID。批准清单给出资产 ID 时，归档回执须携带相同资产。创建操作在受理时尚未分配 ID、且批准清单也未指定 ID 时，回执可记录空资产 ID。启用 `admission_coverage.require_archive_resource_binding: true` 可要求纳入恢复覆盖的每笔回执均使用版本 2。旧版本回执在此模式下报 `recovery_admission_archive_target_unverified`，目标不一致报 `recovery_admission_archive_target_mismatch`。报告标记 `archive_resource_binding_required`，并给出失败请求序号和操作 ID。目标环境应在演练窗口开始前启用版本 2 受理回执。
 
+启用 `admission_coverage.require_client_receipt_binding: true` 时，故障前的每笔确认须同时具备客户端 `receipt_sha256` 和版本 2 归档回执。门禁使用归档的受理时间及已核对的作用域和目标重算摘要。创建操作在归档时尚未分配资产 ID 的，客户端回执可保留空 ID，或使用与恢复终态吻合的 ID。缺证报 `recovery_admission_client_receipt_unverified`，摘要不符报 `recovery_admission_client_receipt_mismatch`，并给出请求序号和操作 ID。省略该选项时，兼容旧客户端报告和版本 1 归档。两侧证据齐全时始终重算摘要。
+
 策略设置 `require_standby_verification` 时，归档必须提供每笔回执的 `standby_verified_at`，且该时间不得晚于 `disrupted_at`。发布报告分别标记 `archive_standby_unverified` 和 `archive_standby_after_cutoff`。时间等于截止点可计入覆盖。故障后补齐备库核验仍保留原截止点的失败结果。签名前使用目标环境的归档导出，并核对接收者、备库和客户端的 UTC 时钟及部署记录。
 
 策略设置 `require_api_standby_receipt` 时，故障前的每个受理响应均须有独立客户端采集的 `api_standby_receipt`，其 `api_revision` 须与批准的构建版本一致。批次成员共用同一个响应的证明。报告分别记录 `api_standby_receipts_by_cutoff` 和 `api_standby_receipts_unverified`，并定位缺失证明或构建版本不符的操作。在目标环境通过受信任的 HTTPS 入口采集。若由网关终止 TLS，须在验收中确认网关保留云管 API 的原始响应头。
@@ -1264,6 +1266,8 @@ cloud-manager operations measure-admission lab compute < admission-workload.json
 `requests` 按顺序分配计划到达时隙，条数须等于每秒速率乘以持续时间，最多 10,000 条。错过整个时隙或等待队列满的请求记为 `dropped`。每条沿用常规操作提交命令的正文和 `If-Match` 语义。`submit-batch` 按批次项顺序列出每项预期操作，用一次 HTTP 往返和多条操作回执计数。排队至窗口结束的请求，以及取消时仍未调度或仍在排队的请求，记为 `not_sent`。工作窗口内交给 HTTP 传输层的请求沿用现有客户端超时。
 
 报告按请求索引记录客户端排队时延、HTTP 往返时延、状态及可验证的操作 ID。客户端排队从计划到达计到交给 HTTP 传输层，HTTP 往返从交接计到读取并检查响应。队列等待和云端收敛由独立报表计算。门槛要求每条请求在窗口结束前读完有效的 `202` 响应、作用域与预期一致且无重复回执，并满足每组成功往返 p95。对于已在窗口内受理、到窗口结束时仍未读完的有效回执，报告保留 `accepted` 状态和操作 ID，按组记录 `late_receipts` 并以非零状态退出，以便和归档库对账。窗口外才受理、拒绝和结果不明同样无法达标。取消时仍输出已经尝试的请求证据。命令不自动重投。对结果不明的请求，按报告索引和值守保存的原始清单核对账本，再按原幂等键处置。报告包含清单 SHA-256，省略令牌、幂等键、请求正文与响应原文。
+
+有效受理响应会记录与 `operation_ids` 顺序相同的 `receipt_sha256` 数组，批次逐一记录每个成员。摘要以 `cloud-manager/operation-admission-receipt/v1` 的 ASCII 字节和一个零字节为前缀，随后依次编码 HTTP 回执中的操作 ID、账号、地域、动作、资源类型、资产 ID、云盘 ID 和转为 UTC 的 `created_at`（RFC 3339，省略小数秒末尾的零）。每个字段以无符号 LEB128 表示 UTF-8 字节长度，再跟字段字节。空字段的长度为零。结果为小写 SHA-256 十六进制字符串。
 
 ### 项目资产查询基准
 

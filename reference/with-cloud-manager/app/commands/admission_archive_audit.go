@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,6 +23,7 @@ type admissionArchiveAudit struct {
 	StandbyVerificationRequired    bool                  `json:"standby_verification_required,omitempty"`
 	APIStandbyReceiptRequired      bool                  `json:"api_standby_receipt_required,omitempty"`
 	ArchiveResourceBindingRequired bool                  `json:"archive_resource_binding_required,omitempty"`
+	ClientReceiptBindingRequired   bool                  `json:"client_receipt_binding_required,omitempty"`
 	Version                        int                   `json:"version"`
 	Source                         string                `json:"source"`
 	Tenant                         string                `json:"tenant"`
@@ -199,6 +201,14 @@ func observedAdmissionResponse(report operationAdmissionReport, i int, sample op
 	}
 	if sample.APIRevision != "" && !models.ValidBuildRevision(sample.APIRevision) {
 		return time.Time{}, false
+	}
+	if len(sample.ReceiptSHA256) > 0 && len(sample.ReceiptSHA256) != len(sample.OperationIDs) {
+		return time.Time{}, false
+	}
+	for _, digest := range sample.ReceiptSHA256 {
+		if !validReleaseHex(digest, sha256.Size) {
+			return time.Time{}, false
+		}
 	}
 	if sample.State == "not_sent" || sample.State == "dropped" {
 		return time.Time{}, sample.SentAt == nil && sample.HTTPStatus == 0 && sample.RTTMS == 0 && len(sample.OperationIDs) == 0

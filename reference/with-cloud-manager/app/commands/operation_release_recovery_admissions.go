@@ -19,6 +19,7 @@ type releaseRecoveryAdmissionPolicy struct {
 	RequireAPIStandbyReceipt      bool   `json:"require_api_standby_receipt,omitempty"`
 	RequireResourceBinding        bool   `json:"require_resource_binding,omitempty"`
 	RequireArchiveResourceBinding bool   `json:"require_archive_resource_binding,omitempty"`
+	RequireClientReceiptBinding   bool   `json:"require_client_receipt_binding,omitempty"`
 }
 
 func (p releaseRecoveryAdmissionPolicy) valid() bool {
@@ -63,6 +64,7 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 	result.StandbyVerificationRequired = approved.RequireStandbyVerification
 	result.APIStandbyReceiptRequired = approved.RequireAPIStandbyReceipt
 	result.ArchiveResourceBindingRequired = approved.RequireArchiveResourceBinding
+	result.ClientReceiptBindingRequired = approved.RequireClientReceiptBinding
 	if approved.RequireAPIStandbyReceipt && policy.RequireAPIRevision {
 		result.expectedAPIRevision = policy.Revision
 	}
@@ -89,6 +91,7 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 			return &result, "recovery_admission_operation_set_mismatch"
 		}
 		receipt := receipts[item.id]
+		clientDigests := report.Samples[item.index-1].ReceiptSHA256
 		scope := manifest.Requests[item.index-1].Expected[item.position]
 		terminalScope := operationAdmissionScope{Account: effect.account, Region: effect.region, Action: effect.action,
 			AssetID: effect.assetID, ResourceKind: provider.Kind(effect.resourceKind), VolumeID: effect.volumeID}
@@ -106,6 +109,10 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 		case receipt.AssetID != nil && (*receipt.VolumeID != effect.volumeID ||
 			((*receipt.AssetID != "" || scope.AssetID != "") && *receipt.AssetID != effect.assetID)):
 			issue = "recovery_admission_archive_target_mismatch"
+		case approved.RequireClientReceiptBinding && (len(clientDigests) == 0 || receipt.AssetID == nil):
+			issue = "recovery_admission_client_receipt_unverified"
+		case len(clientDigests) > 0 && receipt.AssetID != nil && !matchesRecoveryClientReceipt(clientDigests[item.position], receipt, terminalScope):
+			issue = "recovery_admission_client_receipt_mismatch"
 		}
 		if issue != "" {
 			result.Passed = false
@@ -114,6 +121,19 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 		}
 	}
 	return &result, ""
+}
+
+func matchesRecoveryClientReceipt(digest string, archive delivery.ArchivedAdmission, terminal operationAdmissionScope) bool {
+	receipt := operationAdmissionReceipt{ID: archive.OperationID, CreatedAt: archive.AcceptedAt, operationAdmissionScope: terminal}
+	if receipt.digest() == digest {
+		return true
+	}
+	// 创建的原始回执可能尚无资产 ID。非空归档目标已与终态核对。
+	if *archive.AssetID == "" && receipt.AssetID != "" {
+		receipt.AssetID = ""
+		return receipt.digest() == digest
+	}
+	return false
 }
 
 func validRecoveryAdmissionPlan(manifest operationAdmissionManifest, report operationAdmissionReport) bool {

@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -44,6 +45,7 @@ type operationAdmissionSample struct {
 	HTTPStatus        int        `json:"http_status,omitempty"`
 	BatchID           string     `json:"batch_id,omitempty"`
 	OperationIDs      []string   `json:"operation_ids,omitempty"`
+	ReceiptSHA256     []string   `json:"receipt_sha256,omitempty"`
 	APIStandbyReceipt bool       `json:"api_standby_receipt,omitempty"`
 	APIRevision       string     `json:"api_revision,omitempty"`
 	rtt               time.Duration
@@ -137,12 +139,17 @@ func measureOperationAdmission(ctx context.Context, plan projecthttp.Request, re
 		return
 	}
 	sample.HTTPStatus = plan.Status
-	batch, ids, valid := readAdmissionReceipt(output.Bytes(), request, from, until)
+	batch, receipts, valid := readAdmissionReceipt(output.Bytes(), request, from, until)
 	if !valid {
 		sample.State = "invalid_receipt"
 		return
 	}
-	sample.State, sample.BatchID, sample.OperationIDs = "accepted", batch, ids
+	sample.State, sample.BatchID = "accepted", batch
+	sample.OperationIDs = make([]string, len(receipts))
+	sample.ReceiptSHA256 = make([]string, len(receipts))
+	for i, receipt := range receipts {
+		sample.OperationIDs[i], sample.ReceiptSHA256[i] = receipt.ID, receipt.digest()
+	}
 	sample.APIStandbyReceipt, sample.APIRevision = evidence.standby, evidence.revision
 }
 
@@ -179,7 +186,17 @@ type operationAdmissionReceipt struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-func readAdmissionReceipt(data []byte, request operationAdmissionRequest, from, until time.Time) (string, []string, bool) {
+func (r operationAdmissionReceipt) digest() string {
+	data := []byte("cloud-manager/operation-admission-receipt/v1\x00")
+	for _, field := range [...]string{r.ID, r.Account, r.Region, r.Action, string(r.ResourceKind), r.AssetID, r.VolumeID,
+		r.CreatedAt.UTC().Format(time.RFC3339Nano)} {
+		data = binary.AppendUvarint(data, uint64(len(field)))
+		data = append(data, field...)
+	}
+	return releaseSHA256(data)
+}
+
+func readAdmissionReceipt(data []byte, request operationAdmissionRequest, from, until time.Time) (string, []operationAdmissionReceipt, bool) {
 	var batchID string
 	var received []operationAdmissionReceipt
 	if request.Command == "submit-batch" {
@@ -201,15 +218,13 @@ func readAdmissionReceipt(data []byte, request operationAdmissionRequest, from, 
 	if len(received) != len(request.Expected) {
 		return "", nil, false
 	}
-	ids := make([]string, len(received))
 	for i, op := range received {
 		if !models.ValidRequestSegment(op.ID) || op.CreatedAt.Before(from) || !op.CreatedAt.Before(until) ||
 			!request.Expected[i].matches(op.operationAdmissionScope) {
 			return "", nil, false
 		}
-		ids[i] = op.ID
 	}
-	return batchID, ids, true
+	return batchID, received, true
 }
 
 func durationMS(duration time.Duration) float64 { return float64(duration) / float64(time.Millisecond) }

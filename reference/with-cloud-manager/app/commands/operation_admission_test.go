@@ -77,6 +77,14 @@ func TestOperationAdmissionTracksReceiptIntegrityAndHTTPFailures(t *testing.T) {
 			(i != 0 && sample.APIRevision != "") {
 			t.Fatalf("submission %d did not preserve valid evidence exclusively: %+v", i, sample)
 		}
+		if i < 2 {
+			want := operationAdmissionReceipt{ID: "operation-1", CreatedAt: start.Add(time.Millisecond), operationAdmissionScope: admissionFixtureScope()}
+			if len(sample.ReceiptSHA256) != 1 || sample.ReceiptSHA256[0] != want.digest() {
+				t.Fatalf("submission %d lost its received receipt: %+v", i, sample)
+			}
+		} else if len(sample.ReceiptSHA256) != 0 {
+			t.Fatalf("submission %d recorded a digest without a valid receipt", i)
+		}
 	}
 	if report.Samples[3].HTTPStatus != 429 || report.Samples[4].HTTPStatus != 502 ||
 		strings.Contains(output, admissionTestToken) || strings.Contains(output, "key-throttled") || strings.Contains(output, "asset-private") {

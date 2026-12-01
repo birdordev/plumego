@@ -22,6 +22,42 @@ func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
 		finding     string
 	}{
 		{name: "binds-approved-workload-and-persisted-receipts"},
+		{name: "matches actual HTTP receipts", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireArchiveTargets()
+			f.clientTargets = true
+			f.bindClientReceipt(0, nil)
+			f.bindClientReceipt(1, nil)
+		}},
+		{name: "legacy client report under strict policy", issue: "recovery_admission_client_receipt_unverified",
+			finding: "recovery_admission_client_receipt_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+				f.requireArchiveTargets()
+				f.clientTargets = true
+			}},
+		{name: "legacy archive under strict client policy", issue: "recovery_admission_client_receipt_unverified",
+			finding: "recovery_admission_client_receipt_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+				f.clientTargets = true
+				f.bindClientReceipt(0, nil)
+				f.bindClientReceipt(1, nil)
+			}},
+		{name: "changed HTTP receipt target", issue: "recovery_admission_client_receipt_mismatch",
+			finding: "recovery_admission_client_receipt_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+				f.requireArchiveTargets()
+				f.bindClientReceipt(0, func(r *operationAdmissionReceipt) { r.AssetID = "wrong-instance" })
+				f.bindClientReceipt(1, nil)
+			}},
+		{name: "changed HTTP receipt acceptance time", issue: "recovery_admission_client_receipt_mismatch",
+			finding: "recovery_admission_client_receipt_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+				f.requireArchiveTargets()
+				f.clientTargets = true
+				f.bindClientReceipt(0, func(r *operationAdmissionReceipt) { r.CreatedAt = r.CreatedAt.Add(time.Microsecond) })
+				f.bindClientReceipt(1, nil)
+			}},
+		{name: "invalid client digest encoding", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.client.Samples[0].ReceiptSHA256 = []string{"invalid"}
+		}},
+		{name: "client digest count differs", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.client.Samples[0].ReceiptSHA256 = []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}
+		}},
 		{name: "resource binding requires declared kinds", issue: "recovery_admission_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.resources = true
 		}},
@@ -122,14 +158,63 @@ func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
 				recovery.AdmissionCoverage.Counts.APIStandbyBefore != 2) {
 				t.Fatalf("coverage did not include the API receipts: %+v", recovery.AdmissionCoverage)
 			}
+			if passed && f.clientTargets && !recovery.AdmissionCoverage.ClientReceiptBindingRequired {
+				t.Fatalf("report omitted the client receipt requirement: %+v", recovery.AdmissionCoverage)
+			}
 			if !passed && (!slices.Contains(recovery.Issues, tc.issue) ||
 				(recovery.AdmissionCoverage != nil && recovery.AdmissionCoverage.Passed)) {
 				t.Fatalf("expected %s: %+v", tc.issue, recovery)
 			}
 			if tc.finding != "" && (recovery.AdmissionCoverage == nil ||
 				recovery.AdmissionCoverage.StandbyVerificationRequired != f.standby || recovery.AdmissionCoverage.APIStandbyReceiptRequired != f.apiStandby ||
+				recovery.AdmissionCoverage.ClientReceiptBindingRequired != f.clientTargets ||
 				len(recovery.AdmissionCoverage.Findings) != 1 || recovery.AdmissionCoverage.Findings[0].State != tc.finding) {
-				t.Fatalf("expected standby finding %s: %+v", tc.finding, recovery.AdmissionCoverage)
+				t.Fatalf("expected admission finding %s: %+v", tc.finding, recovery.AdmissionCoverage)
+			}
+		})
+	}
+}
+
+func TestOperationReleaseRecoveryBindsBatchClientReceiptOrder(t *testing.T) {
+	for _, swap := range []bool{false, true} {
+		t.Run(fmt.Sprintf("swap=%t", swap), func(t *testing.T) {
+			f := newReleaseRecoveryAdmissionFixture(t)
+			f.requireArchiveTargets()
+			f.clientTargets = true
+			var batch operations.BatchInput
+			var targets []operationAdmissionScope
+			for i, request := range f.workload.Requests {
+				var input operations.Input
+				if err := json.Unmarshal(request.Body, &input); err != nil {
+					t.Fatal(err)
+				}
+				batch.Items = append(batch.Items, operations.BatchItem{Input: input, Revision: request.Revision})
+				targets = append(targets, request.Expected[0])
+				f.bindClientReceipt(i, nil)
+			}
+			body, err := json.Marshal(batch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := &f.workload.Requests[0]
+			request.Command, request.Revision, request.Body, request.Expected = "submit-batch", 0, body, targets
+			sample := &f.client.Samples[0]
+			sample.BatchID = "fixture-batch"
+			sample.OperationIDs = append(sample.OperationIDs, f.client.Samples[1].OperationIDs...)
+			sample.ReceiptSHA256 = append(sample.ReceiptSHA256, f.client.Samples[1].ReceiptSHA256...)
+			f.client.Samples[1] = operationAdmissionSample{Index: 2, Case: sample.Case, State: "not_sent"}
+			if swap {
+				sample.ReceiptSHA256[0], sample.ReceiptSHA256[1] = sample.ReceiptSHA256[1], sample.ReceiptSHA256[0]
+			}
+			f.write(t)
+			report, err := f.gate.run(t, f.server, nil, nil)
+			if (err != nil) != swap || report.Passed == swap || len(report.Recovery) != 1 || report.Recovery[0].AdmissionCoverage == nil {
+				t.Fatalf("unexpected release decision: %+v %v", report, err)
+			}
+			findings := report.Recovery[0].AdmissionCoverage.Findings
+			if swap && (len(findings) != 1 || findings[0].State != "recovery_admission_client_receipt_mismatch" ||
+				findings[0].Index != 1 || findings[0].OperationID != sample.OperationIDs[0]) {
+				t.Fatalf("unexpected batch findings: %+v", findings)
 			}
 		})
 	}
@@ -184,6 +269,13 @@ func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
 		{name: "typed archive matches all approved targets", volume: true, edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.requireArchiveTargets()
 		}},
+		{name: "client receipt names another disk", volume: true, issue: "recovery_admission_client_receipt_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireArchiveTargets()
+			f.clientTargets = true
+			f.bindClientReceipt(0, nil)
+			f.bindClientReceipt(1, nil)
+			f.bindClientReceipt(2, func(r *operationAdmissionReceipt) { r.VolumeID = "other-disk" })
+		}},
 		{name: "strict archive rejects a legacy member", volume: true, issue: "recovery_admission_archive_target_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.requireArchiveTargets()
 			receipt := &f.export.Receipts[2]
@@ -202,6 +294,13 @@ func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
 			request.Expected = []operationAdmissionScope{expected}
 			f.manifest.Receipts[2].Action, f.export.Receipts[2].Action = expected.Action, expected.Action
 			*f.export.Receipts[2].AssetID = ""
+			f.clientTargets = true
+			f.bindClientReceipt(0, nil)
+			f.bindClientReceipt(1, nil)
+			f.bindClientReceipt(2, func(r *operationAdmissionReceipt) {
+				r.AssetID = ""
+				r.CreatedAt = r.CreatedAt.In(time.FixedZone("fixture", 8*60*60))
+			})
 		}},
 		{name: "redelivery disagrees on volume", volume: true, issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.addSupplementalRedelivery()
@@ -243,7 +342,7 @@ func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
 			}
 			if tc.issue == "recovery_admission_timestamp_mismatch" || tc.issue == "recovery_admission_scope_mismatch" ||
 				tc.issue == "recovery_admission_target_mismatch" || tc.issue == "recovery_admission_archive_target_mismatch" ||
-				tc.issue == "recovery_admission_archive_target_unverified" {
+				tc.issue == "recovery_admission_archive_target_unverified" || tc.issue == "recovery_admission_client_receipt_mismatch" {
 				coverage := recovery.AdmissionCoverage
 				if coverage == nil || coverage.Passed || len(coverage.Findings) != 1 || coverage.Findings[0].Index != 3 ||
 					coverage.Findings[0].OperationID != f.export.Receipts[2].OperationID || coverage.Findings[0].State != tc.issue {
@@ -326,6 +425,7 @@ type releaseRecoveryAdmissionFixture struct {
 	apiStandby     bool
 	resources      bool
 	archiveTargets bool
+	clientTargets  bool
 }
 
 func newReleaseRecoveryAdmissionFixture(t *testing.T) releaseRecoveryAdmissionFixture {
@@ -415,6 +515,18 @@ func (f *releaseRecoveryAdmissionFixture) requireAPIStandbyReceipt() {
 	}
 }
 
+func (f *releaseRecoveryAdmissionFixture) bindClientReceipt(index int, edit func(*operationAdmissionReceipt)) {
+	archived := f.export.Receipts[index]
+	terminal := f.manifest.Receipts[index]
+	receipt := operationAdmissionReceipt{ID: archived.OperationID, CreatedAt: archived.AcceptedAt,
+		operationAdmissionScope: operationAdmissionScope{Account: archived.Account, Region: archived.Region, Action: archived.Action,
+			ResourceKind: provider.Kind(archived.ResourceKind), AssetID: terminal.Asset, VolumeID: terminal.Volume}}
+	if edit != nil {
+		edit(&receipt)
+	}
+	f.client.Samples[index].ReceiptSHA256 = []string{receipt.digest()}
+}
+
 func (f *releaseRecoveryAdmissionFixture) write(t *testing.T) {
 	t.Helper()
 	f.writeArchive(t)
@@ -432,6 +544,7 @@ func (f *releaseRecoveryAdmissionFixture) write(t *testing.T) {
 	f.gate.policy.Recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionPolicy{
 		Source: "approved-archive", WorkloadSHA256: workload.SHA256, RequireStandbyVerification: f.standby,
 		RequireAPIStandbyReceipt: f.apiStandby, RequireResourceBinding: f.resources, RequireArchiveResourceBinding: f.archiveTargets,
+		RequireClientReceiptBinding: f.clientTargets,
 	}
 	f.gate.recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionArchive{
 		Workload: workload, ClientReport: write("recovery-client.json", f.client), ArchiveExport: write("recovery-admissions.json", f.export),
