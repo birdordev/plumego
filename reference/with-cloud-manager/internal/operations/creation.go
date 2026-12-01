@@ -327,7 +327,7 @@ func (s Store) settleCreationDispatch(ctx context.Context, task mq.Task, kind pr
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
 	defer cancel()
-	return !terminal(state), s.recordLaunchReceipt(cleanup, task, kind, "applying", state, reason, receipt)
+	return s.recordLaunchReceipt(cleanup, task, kind, "applying", state, reason, receipt)
 }
 
 func (s Store) replayCreation(ctx context.Context, task mq.Task, w work, scope provider.Scope, creator provider.InstanceCreator) (bool, error) {
@@ -365,18 +365,25 @@ func (s Store) replayCreation(ctx context.Context, task mq.Task, w work, scope p
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
 	defer cancel()
-	return true, s.recordLaunchReceipt(cleanup, task, provider.Instance, "observing", "observing", "provider_accepted_after_replay", receipt)
+	return s.recordLaunchReceipt(cleanup, task, provider.Instance, "observing", "observing", "provider_accepted_after_replay", receipt)
 }
 
-func (s Store) recordLaunchReceipt(ctx context.Context, task mq.Task, kind provider.Kind, from, to, reason string, receipt provider.LaunchReceipt) error {
+func (s Store) recordLaunchReceipt(ctx context.Context, task mq.Task, kind provider.Kind, from, to, reason string, receipt provider.LaunchReceipt) (bool, error) {
 	if !requestIDPattern.MatchString(receipt.RequestID) {
 		receipt.RequestID = ""
 	}
 	if kind == provider.DNSZone && !provider.ValidDNSRecordID(receipt.ResourceID) {
 		receipt.ResourceID = ""
 	}
-	return s.recordWorkerResult(ctx, task, workerResult{status: to, reason: reason, requestID: receipt.RequestID}, func(ctx context.Context, tx *sql.Tx) error {
-		if requestIDPattern.MatchString(receipt.ResourceID) {
+	result := workerResult{status: to, reason: reason, requestID: receipt.RequestID}
+	hasResource := requestIDPattern.MatchString(receipt.ResourceID)
+	if hasResource {
+		result.fallbackStatus, result.fallbackReason = "needs_review", "creation_receipt_mismatch"
+	}
+	status := to
+	err := s.recordWorkerResult(ctx, task, result, func(ctx context.Context, tx *sql.Tx) error {
+		status = to
+		if hasResource {
 			var id string
 			query := `UPDATE cmp_instance_launches SET provider_instance_id=$2
 				WHERE operation_id=$1 AND (provider_instance_id='' OR provider_instance_id=$2) RETURNING operation_id`
@@ -394,7 +401,8 @@ func (s Store) recordLaunchReceipt(ctx context.Context, task mq.Task, kind provi
 			}
 			err := tx.QueryRowContext(ctx, query, task.ID, receipt.ResourceID).Scan(&id)
 			if errors.Is(err, sql.ErrNoRows) {
-				return writeTransition(ctx, tx, task.ID, from, "needs_review", "creation_receipt_mismatch", "")
+				status = result.fallbackStatus
+				return writeTransition(ctx, tx, task.ID, from, status, result.fallbackReason, "")
 			}
 			if err != nil {
 				return err
@@ -402,6 +410,7 @@ func (s Store) recordLaunchReceipt(ctx context.Context, task mq.Task, kind provi
 		}
 		return writeTransition(ctx, tx, task.ID, from, to, reason, receipt.RequestID)
 	})
+	return !terminal(status), err
 }
 
 func (s Store) confirmCreation(ctx context.Context, task mq.Task, w work, object provider.Object) error {

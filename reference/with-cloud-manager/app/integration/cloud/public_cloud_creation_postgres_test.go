@@ -175,6 +175,15 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 			var enabled atomic.Bool
 			store := operations.NewStore(db)
 			workerDB, fault := workerDBWithLostCommitReply(t, db)
+			var armConflictingReceipt atomic.Bool
+			launchTransport := pitrPowerTransport(func(req *http.Request) (*http.Response, error) {
+				before := fixture.writes.Load()
+				response, err := transport.RoundTrip(req)
+				if err == nil && fixture.writes.Load() != before && armConflictingReceipt.Swap(false) {
+					fault.armed.Store(true)
+				}
+				return response, err
+			})
 			installCreationConfirmationFault(t, db)
 			armConfirmation := sync.OnceFunc(func() { fault.armed.Store(true) })
 			worker, cancel := context.WithCancel(ctx)
@@ -185,7 +194,7 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 					if enabled.Load() {
 						path = allow
 					}
-					client, err := cloud.ConnectPublicCloudOperator(ctx, binding, path, transport)
+					client, err := cloud.ConnectPublicCloudOperator(ctx, binding, path, launchTransport)
 					if err == nil && fixture.ready.Load() {
 						armConfirmation()
 					}
@@ -318,6 +327,28 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 			if err := db.QueryRowContext(ctx, `SELECT o.status FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING(scope_id)
 				WHERE (s.account_id,s.kind,o.external_id)=($1,'instance',$2)`, tc.name, stopped.ID).Scan(&status); err != nil || status != stopped.Status {
 				t.Fatalf("creation recovery replaced an observed lifecycle state: %q %v", status, err)
+			}
+			waitPITRDone(t, db, mismatch.ID)
+
+			conflict := submit("conflicting-receipt", input, http.StatusAccepted)
+			const pinnedResource, pinnedReceipt = "fixture-original-resource", "fixture-original-receipt"
+			exec("UPDATE cmp_instance_launches SET provider_instance_id=$2 WHERE operation_id=$1", conflict.ID, pinnedResource)
+			exec("UPDATE cmp_instance_operations SET provider_request_id=$2 WHERE operation_id=$1", conflict.ID, pinnedReceipt)
+			fault.replyLost.Store(false)
+			armConflictingReceipt.Store(true)
+			approve(conflict)
+			review := wait(conflict, "needs_review", false)
+			waitPITRDone(t, db, conflict.ID)
+			var boundResource string
+			var attempts, reviewEvents int
+			err = db.QueryRowContext(ctx, `SELECT l.provider_instance_id,q.attempts,
+				(SELECT count(*) FROM cmp_instance_operation_events WHERE operation_id=$1 AND status='needs_review')
+				FROM cmp_instance_launches l JOIN cmp_operation_tasks q ON q.id=l.operation_id WHERE l.operation_id=$1`,
+				conflict.ID).Scan(&boundResource, &attempts, &reviewEvents)
+			if err != nil || review.OutcomeReason != "creation_receipt_mismatch" || review.ProviderRequestID != pinnedReceipt ||
+				boundResource != pinnedResource || attempts != 1 || reviewEvents != 1 || !fault.replyLost.Load() || fixture.writes.Load() != 3 {
+				t.Fatalf("conflicting receipt: reason=%q binding=%q attempts=%d events=%d lost_commit=%t writes=%d error=%v",
+					review.OutcomeReason, boundResource, attempts, reviewEvents, fault.replyLost.Load(), fixture.writes.Load(), err)
 			}
 		})
 	}

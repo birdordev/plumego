@@ -26,8 +26,8 @@ func (s Store) recordWorkerResult(ctx context.Context, task mq.Task, result work
 				var recorded bool
 				err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM cmp_instance_operations
 					WHERE (operation_id,tenant_id)=($1,$2)
-					  AND ((status,outcome_reason)=($3,$4) OR ($6<>'' AND (status,outcome_reason)=($6,$7)))
-					  AND ($5='' OR provider_request_id=$5))`,
+					  AND (((status,outcome_reason)=($3,$4) AND ($5='' OR provider_request_id=$5))
+					    OR ($6<>'' AND (status,outcome_reason)=($6,$7))))`,
 					task.ID, task.TenantID, result.status, result.reason, result.requestID, result.fallbackStatus, result.fallbackReason).Scan(&recorded)
 				if err != nil || recorded {
 					return err
