@@ -37,14 +37,6 @@ func rolloutWorkerProcesses(t *testing.T, dsn, profile string, fixture *powerFix
 
 func rolloutWorkerProcessStarter(t *testing.T, dsn, profile string, hosts []string, handler http.Handler) func(string, string, string) func(bool) {
 	t.Helper()
-	certificate, authority := rolloutProviderCertificate(t, hosts)
-	providerServer := httptest.NewUnstartedServer(handler)
-	providerServer.TLS = &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12}
-	providerServer.StartTLS()
-	t.Cleanup(providerServer.Close)
-	proxy := httptest.NewServer(rolloutProviderProxy(providerServer.Listener.Addr().String(), hosts))
-	t.Cleanup(proxy.Close)
-
 	manifest, err := json.Marshal(map[string]string{"fixture/pitr": profile})
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +45,25 @@ func rolloutWorkerProcessStarter(t *testing.T, dsn, profile string, hosts []stri
 	if err := os.WriteFile(path, manifest, 0600); err != nil {
 		t.Fatal(err)
 	}
+	env := append(rolloutProviderProcessEnv(t, dsn, hosts, handler),
+		"CLOUD_MANAGER_WORKER_PROFILES="+path, "CLOUD_MANAGER_WORKER_POOL=short",
+		"CLOUD_MANAGER_DB_MAX_OPEN_CONNS=1")
+	return func(binary, mode, name string) func(bool) {
+		processEnv := append(slices.Clone(env), "CLOUD_MANAGER_WORKER_MODE="+mode, "PGAPPNAME="+name)
+		terminate, _ := startRolloutChild(t, binary, "worker", processEnv)
+		return terminate
+	}
+}
+
+func rolloutProviderProcessEnv(t *testing.T, dsn string, hosts []string, handler http.Handler) []string {
+	t.Helper()
+	certificate, authority := rolloutProviderCertificate(t, hosts)
+	providerServer := httptest.NewUnstartedServer(handler)
+	providerServer.TLS = &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12}
+	providerServer.StartTLS()
+	t.Cleanup(providerServer.Close)
+	proxy := httptest.NewServer(rolloutProviderProxy(providerServer.Listener.Addr().String(), hosts))
+	t.Cleanup(proxy.Close)
 	env := rolloutProcessEnv(dsn, "")
 	for i := len(env) - 1; i >= 0; i-- {
 		key, _, _ := strings.Cut(env[i], "=")
@@ -61,15 +72,8 @@ func rolloutWorkerProcessStarter(t *testing.T, dsn, profile string, hosts []stri
 			env = append(env[:i], env[i+1:]...)
 		}
 	}
-	env = append(env, "HTTP_PROXY="+proxy.URL, "HTTPS_PROXY="+proxy.URL, "NO_PROXY=",
-		"SSL_CERT_FILE="+authority, "SSL_CERT_DIR="+t.TempDir(),
-		"CLOUD_MANAGER_WORKER_PROFILES="+path, "CLOUD_MANAGER_WORKER_POOL=short",
-		"CLOUD_MANAGER_DB_MAX_OPEN_CONNS=1")
-	return func(binary, mode, name string) func(bool) {
-		processEnv := append(slices.Clone(env), "CLOUD_MANAGER_WORKER_MODE="+mode, "PGAPPNAME="+name)
-		terminate, _ := startRolloutChild(t, binary, "worker", processEnv)
-		return terminate
-	}
+	return append(env, "HTTP_PROXY="+proxy.URL, "HTTPS_PROXY="+proxy.URL, "NO_PROXY=",
+		"SSL_CERT_FILE="+authority, "SSL_CERT_DIR="+t.TempDir())
 }
 
 func waitRolloutObservationPoll(t *testing.T, db *sql.DB) {

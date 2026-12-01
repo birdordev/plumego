@@ -397,6 +397,21 @@ CLOUD_MANAGER_TEST_ROLLOUT_PROCESS_WORKERS=1 \
 
 队列租户索引的在线迁移单独验证。保持一个持有队列表写入锁的事务，让索引创建进入等待阶段。在等待期间通过既有 API 受理开机，观察共享 Worker 领取、写入和结算，核对厂商夹具仅接到一次派发。中断后校验迁移未记账及首个索引无效。释放等待事务后同时运行两个迁移实例，确认修复后两个索引可用，只有一条完成记录，并用原幂等键找回同一操作。目标环境另测较大队列及长事务下的构建时长、CPU、I/O 和受理尾延迟。
 
+### 盘点跨版本接续与回退
+
+使用 `51bf88c02` 为基线，并按上一节的方法构建基线和候选 Linux 二进制。在同一个 Linux 环境准备 PostgreSQL 工具和两份产物，再运行三云数据库盘点演练。测试为每个厂商建立独立的临时数据库，TLS 代理仅访问该厂商对应的回环夹具。
+
+```sh
+CLOUD_MANAGER_TEST_INVENTORY_ROLLOUT_BASELINE=/absolute/path/baseline/cloud-manager \
+CLOUD_MANAGER_TEST_INVENTORY_ROLLOUT_CANDIDATE=/absolute/path/candidate/cloud-manager \
+  go test -race -count=1 -timeout=120s -v ./app/integration/cloud \
+  -run '^TestAcceptanceCloudManagerInventoryRolloutAndRollback$'
+```
+
+基线收到续页 429 后保留检查点。候选在基线 API 持续读资产时应用 `0238_inventory_page_write_id` 和 `0239_inventory_missing_confirmation`，然后从原游标继续盘点。候选也创建一次续页受阻的检查点，由基线在保留迁移的数据库上接管。两个方向都须保留盘点代次和凭据绑定，首页各只读取一次。最后由候选确认缺失，基线回退后继续读取、盘点并重新发现同一资产，移除与恢复各保留一条历史。
+
+本机断网 Linux arm64 容器使用 PostgreSQL 17 和 4 CPU，三家优先云协议夹具均通过。基线在迁移期间完成 17–23 轮就绪与资产读取，期间的请求全部成功。
+
 ### 混合负载下 Worker 进程丢失演练
 
 在 Linux 构建候选云管二进制，准备 `initdb`、`pg_ctl` 和 `pg_basebackup`，以非 root 用户运行。演练为腾讯云、阿里云和华为云各创建独立的临时 PostgreSQL，复用只连接回环地址的厂商协议 TLS 夹具。

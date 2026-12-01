@@ -26,18 +26,22 @@ import (
 )
 
 func TestAcceptancePublicCloudDatabaseInventory(t *testing.T) {
-	for _, f := range []*databaseFixture{
+	for _, f := range databaseInventoryFixtures() {
+		t.Run(f.command, func(t *testing.T) {
+			t.Parallel()
+			testPublicCloudDatabaseInventory(t, f)
+		})
+	}
+}
+
+func databaseInventoryFixtures() []*databaseFixture {
+	return []*databaseFixture{
 		{vpcCreationFixture: vpcCreationFixture{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou"},
 			command: "tencent", id: "cdb-fixture", product: provider.TencentCDB},
 		{vpcCreationFixture: vpcCreationFixture{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou"},
 			command: "alibaba", id: "rm-fixture", product: provider.AlibabaRDS},
 		{vpcCreationFixture: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"},
 			command: "huawei", id: "97000000000040008000000000000001in01", product: provider.HuaweiRDS},
-	} {
-		t.Run(f.command, func(t *testing.T) {
-			t.Parallel()
-			testPublicCloudDatabaseInventory(t, f)
-		})
 	}
 }
 
