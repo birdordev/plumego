@@ -13,11 +13,12 @@ import (
 )
 
 type releaseRecoveryAdmissionPolicy struct {
-	Source                     string `json:"source"`
-	WorkloadSHA256             string `json:"workload_sha256"`
-	RequireStandbyVerification bool   `json:"require_standby_verification,omitempty"`
-	RequireAPIStandbyReceipt   bool   `json:"require_api_standby_receipt,omitempty"`
-	RequireResourceBinding     bool   `json:"require_resource_binding,omitempty"`
+	Source                        string `json:"source"`
+	WorkloadSHA256                string `json:"workload_sha256"`
+	RequireStandbyVerification    bool   `json:"require_standby_verification,omitempty"`
+	RequireAPIStandbyReceipt      bool   `json:"require_api_standby_receipt,omitempty"`
+	RequireResourceBinding        bool   `json:"require_resource_binding,omitempty"`
+	RequireArchiveResourceBinding bool   `json:"require_archive_resource_binding,omitempty"`
 }
 
 func (p releaseRecoveryAdmissionPolicy) valid() bool {
@@ -61,6 +62,7 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 	result := newAdmissionArchiveAudit(report, approved.Source, digest, timeline.DisruptedAt)
 	result.StandbyVerificationRequired = approved.RequireStandbyVerification
 	result.APIStandbyReceiptRequired = approved.RequireAPIStandbyReceipt
+	result.ArchiveResourceBindingRequired = approved.RequireArchiveResourceBinding
 	if approved.RequireAPIStandbyReceipt && policy.RequireAPIRevision {
 		result.expectedAPIRevision = policy.Revision
 	}
@@ -99,6 +101,11 @@ func verifyRecoveryAdmission(archive releaseArchive, policy operationReleasePoli
 			issue = "recovery_admission_timestamp_mismatch"
 		case !scope.matches(terminalScope):
 			issue = "recovery_admission_target_mismatch"
+		case approved.RequireArchiveResourceBinding && receipt.AssetID == nil:
+			issue = "recovery_admission_archive_target_unverified"
+		case receipt.AssetID != nil && (*receipt.VolumeID != effect.volumeID ||
+			((*receipt.AssetID != "" || scope.AssetID != "") && *receipt.AssetID != effect.assetID)):
+			issue = "recovery_admission_archive_target_mismatch"
 		}
 		if issue != "" {
 			result.Passed = false

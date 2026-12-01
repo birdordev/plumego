@@ -764,6 +764,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 独立受理归档中的每条回执须属于批准的租户和项目。发布核验将 `expected_operations` 中已声明的 `asset_id` 与终态回执逐笔比较。声明 `resource_kind` 时，同时比较资源类型和 `volume_id`。启用 `admission_coverage.require_resource_binding: true` 可要求所有受理请求显式声明这些目标。挂盘和卸盘须填写 `volume_id`。任务创建后才能确定资产 ID 时，可沿用原策略。目标差异返回 `recovery_admission_target_mismatch`，并给出请求序号和操作 ID。同一操作的多份终态投递也必须具有相同的资产和云盘，否则返回 `recovery_receipts_unverified`。
 
+对于已归档的版本 2 受理回执，发布门禁核对故障前回执与恢复后终态中的云盘 ID，以及受理时已知的资产 ID。批准清单给出资产 ID 时，归档回执须携带相同资产。创建操作在受理时尚未分配 ID、且批准清单也未指定 ID 时，回执可记录空资产 ID。启用 `admission_coverage.require_archive_resource_binding: true` 可要求纳入恢复覆盖的每笔回执均使用版本 2。旧版本回执在此模式下报 `recovery_admission_archive_target_unverified`，目标不一致报 `recovery_admission_archive_target_mismatch`。报告标记 `archive_resource_binding_required`，并给出失败请求序号和操作 ID。目标环境应在演练窗口开始前启用版本 2 受理回执。
+
 策略设置 `require_standby_verification` 时，归档必须提供每笔回执的 `standby_verified_at`，且该时间不得晚于 `disrupted_at`。发布报告分别标记 `archive_standby_unverified` 和 `archive_standby_after_cutoff`。时间等于截止点可计入覆盖。故障后补齐备库核验仍保留原截止点的失败结果。签名前使用目标环境的归档导出，并核对接收者、备库和客户端的 UTC 时钟及部署记录。
 
 策略设置 `require_api_standby_receipt` 时，故障前的每个受理响应均须有独立客户端采集的 `api_standby_receipt`，其 `api_revision` 须与批准的构建版本一致。批次成员共用同一个响应的证明。报告分别记录 `api_standby_receipts_by_cutoff` 和 `api_standby_receipts_unverified`，并定位缺失证明或构建版本不符的操作。在目标环境通过受信任的 HTTPS 入口采集。若由网关终止 TLS，须在验收中确认网关保留云管 API 的原始响应头。

@@ -174,6 +174,35 @@ func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
 		{name: "terminal volume differs", volume: true, issue: "recovery_admission_target_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.manifest.Receipts[2].Volume = "other-disk"
 		}},
+		{name: "archived volume differs", volume: true, issue: "recovery_admission_archive_target_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.archiveSupplementalTarget("other-disk")
+		}},
+		{name: "archived instance differs", volume: true, issue: "recovery_admission_archive_target_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.archiveSupplementalTarget(f.manifest.Receipts[2].Volume)
+			*f.export.Receipts[2].AssetID = "other-instance"
+		}},
+		{name: "typed archive matches all approved targets", volume: true, edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireArchiveTargets()
+		}},
+		{name: "strict archive rejects a legacy member", volume: true, issue: "recovery_admission_archive_target_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireArchiveTargets()
+			receipt := &f.export.Receipts[2]
+			receipt.SchemaVersion, receipt.AssetID, receipt.VolumeID = 1, nil, nil
+		}},
+		{name: "known approved asset is absent from version two", issue: "recovery_admission_archive_target_mismatch", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireArchiveTargets()
+			*f.export.Receipts[2].AssetID = ""
+		}},
+		{name: "archive predates assignment of the created asset", edit: func(f *releaseRecoveryAdmissionFixture) {
+			f.requireArchiveTargets()
+			request := &f.workload.Requests[2]
+			expected := request.Expected[0]
+			expected.Action, expected.AssetID = "create", ""
+			request.Command, request.Revision, request.Body = "create-instance", 0, json.RawMessage(`{"name":"fixture-created"}`)
+			request.Expected = []operationAdmissionScope{expected}
+			f.manifest.Receipts[2].Action, f.export.Receipts[2].Action = expected.Action, expected.Action
+			*f.export.Receipts[2].AssetID = ""
+		}},
 		{name: "redelivery disagrees on volume", volume: true, issue: "recovery_receipts_unverified", edit: func(f *releaseRecoveryAdmissionFixture) {
 			f.addSupplementalRedelivery()
 			f.manifest.Receipts[3].Volume = "other-disk"
@@ -206,10 +235,15 @@ func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
 			if passed && (recovery.AdmissionCoverage == nil || !recovery.AdmissionCoverage.Passed || recovery.AdmissionCoverage.Counts.ArchivedBefore != 3) {
 				t.Fatalf("supplemental receipt was not covered: %+v", recovery)
 			}
+			if f.archiveTargets && (recovery.AdmissionCoverage == nil || !recovery.AdmissionCoverage.ArchiveResourceBindingRequired) {
+				t.Fatalf("report omitted the archive target requirement: %+v", recovery)
+			}
 			if !passed && !slices.Contains(recovery.Issues, tc.issue) {
 				t.Fatalf("expected %s: %+v", tc.issue, recovery)
 			}
-			if tc.issue == "recovery_admission_timestamp_mismatch" || tc.issue == "recovery_admission_scope_mismatch" || tc.issue == "recovery_admission_target_mismatch" {
+			if tc.issue == "recovery_admission_timestamp_mismatch" || tc.issue == "recovery_admission_scope_mismatch" ||
+				tc.issue == "recovery_admission_target_mismatch" || tc.issue == "recovery_admission_archive_target_mismatch" ||
+				tc.issue == "recovery_admission_archive_target_unverified" {
 				coverage := recovery.AdmissionCoverage
 				if coverage == nil || coverage.Passed || len(coverage.Findings) != 1 || coverage.Findings[0].Index != 3 ||
 					coverage.Findings[0].OperationID != f.export.Receipts[2].OperationID || coverage.Findings[0].State != tc.issue {
@@ -218,6 +252,22 @@ func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (f *releaseRecoveryAdmissionFixture) requireArchiveTargets() {
+	f.archiveTargets = true
+	for i := range f.export.Receipts {
+		terminal := f.manifest.Receipts[i]
+		asset, volume := terminal.Asset, terminal.Volume
+		receipt := &f.export.Receipts[i]
+		receipt.SchemaVersion, receipt.AssetID, receipt.VolumeID = 2, &asset, &volume
+	}
+}
+
+func (f *releaseRecoveryAdmissionFixture) archiveSupplementalTarget(volume string) {
+	asset := f.manifest.Receipts[2].Asset
+	receipt := &f.export.Receipts[2]
+	receipt.SchemaVersion, receipt.AssetID, receipt.VolumeID = 2, &asset, &volume
 }
 
 func (f *releaseRecoveryAdmissionFixture) bindSupplementalVolume(t *testing.T) {
@@ -268,13 +318,14 @@ func TestOperationReleaseRecoveryRejectsUnapprovedAdmissionArchive(t *testing.T)
 
 type releaseRecoveryAdmissionFixture struct {
 	releaseRecoveryFixture
-	server     *httptest.Server
-	workload   operationAdmissionManifest
-	client     operationAdmissionReport
-	export     delivery.AdmissionExport
-	standby    bool
-	apiStandby bool
-	resources  bool
+	server         *httptest.Server
+	workload       operationAdmissionManifest
+	client         operationAdmissionReport
+	export         delivery.AdmissionExport
+	standby        bool
+	apiStandby     bool
+	resources      bool
+	archiveTargets bool
 }
 
 func newReleaseRecoveryAdmissionFixture(t *testing.T) releaseRecoveryAdmissionFixture {
@@ -380,7 +431,7 @@ func (f *releaseRecoveryAdmissionFixture) write(t *testing.T) {
 	f.client.ManifestSHA256 = workload.SHA256
 	f.gate.policy.Recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionPolicy{
 		Source: "approved-archive", WorkloadSHA256: workload.SHA256, RequireStandbyVerification: f.standby,
-		RequireAPIStandbyReceipt: f.apiStandby, RequireResourceBinding: f.resources,
+		RequireAPIStandbyReceipt: f.apiStandby, RequireResourceBinding: f.resources, RequireArchiveResourceBinding: f.archiveTargets,
 	}
 	f.gate.recovery[0].AdmissionCoverage = &releaseRecoveryAdmissionArchive{
 		Workload: workload, ClientReport: write("recovery-client.json", f.client), ArchiveExport: write("recovery-admissions.json", f.export),

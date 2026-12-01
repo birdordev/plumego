@@ -19,22 +19,23 @@ var errInvalidAdmissionAudit = errors.New("invalid client operation admission re
 var ErrAdmissionAuditIncomplete = errors.New("operation admission archive coverage was not demonstrated")
 
 type admissionArchiveAudit struct {
-	StandbyVerificationRequired bool                  `json:"standby_verification_required,omitempty"`
-	APIStandbyReceiptRequired   bool                  `json:"api_standby_receipt_required,omitempty"`
-	Version                     int                   `json:"version"`
-	Source                      string                `json:"source"`
-	Tenant                      string                `json:"tenant"`
-	Project                     string                `json:"project"`
-	ReportSHA256                string                `json:"client_report_sha256"`
-	WorkloadSHA256              string                `json:"workload_sha256"`
-	From                        time.Time             `json:"from"`
-	Until                       time.Time             `json:"until"`
-	CutoffAt                    time.Time             `json:"cutoff_at"`
-	ClientStopped               bool                  `json:"client_interrupted"`
-	Counts                      admissionAuditCounts  `json:"counts"`
-	Findings                    []admissionAuditEntry `json:"findings"`
-	Passed                      bool                  `json:"passed"`
-	expectedAPIRevision         string
+	StandbyVerificationRequired    bool                  `json:"standby_verification_required,omitempty"`
+	APIStandbyReceiptRequired      bool                  `json:"api_standby_receipt_required,omitempty"`
+	ArchiveResourceBindingRequired bool                  `json:"archive_resource_binding_required,omitempty"`
+	Version                        int                   `json:"version"`
+	Source                         string                `json:"source"`
+	Tenant                         string                `json:"tenant"`
+	Project                        string                `json:"project"`
+	ReportSHA256                   string                `json:"client_report_sha256"`
+	WorkloadSHA256                 string                `json:"workload_sha256"`
+	From                           time.Time             `json:"from"`
+	Until                          time.Time             `json:"until"`
+	CutoffAt                       time.Time             `json:"cutoff_at"`
+	ClientStopped                  bool                  `json:"client_interrupted"`
+	Counts                         admissionAuditCounts  `json:"counts"`
+	Findings                       []admissionAuditEntry `json:"findings"`
+	Passed                         bool                  `json:"passed"`
+	expectedAPIRevision            string
 }
 
 type admissionAuditCounts struct {
