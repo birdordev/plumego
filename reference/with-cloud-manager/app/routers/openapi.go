@@ -693,6 +693,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"POST " + operationhttp.BucketVersioningChangeRoute:                              bucketVersioningChange,
 		"GET " + assets.BucketVersioningRoute:                                            bucketSetting("readProjectBucketVersioning", "Versioning state is disabled, enabled or suspended."),
 		"GET " + assets.BucketEncryptionRoute:                                            bucketSetting("readProjectBucketEncryption", "Default server-side encryption mode is unconfigured, aes256, sm4 or kms."),
+		"GET " + assets.BucketACLRoute:                                                   bucketSetting("readProjectBucketACL", "Bucket ACL has no public grant, or grants public read, write or access control administration."),
 		"GET " + assets.ClusterNodePoolsRoute:                                            assets.ClusterNodePoolsOpenAPI(readAuth),
 		"GET " + assets.ClusterWorkloadsRoute:                                            assets.ClusterWorkloadsOpenAPI(readAuth),
 		"GET " + assets.ClusterWorkloadStatusRoute:                                       assets.ClusterWorkloadStatusOpenAPI(readAuth),
@@ -923,7 +924,7 @@ func alertOpenAPI(hints map[string]openapi.Op, operation func(string, string, st
 	list := operation("listProjectAlerts", "200", "Project alerts and a continuation position in descending occurrence order", false)
 	list.Params = []openapi.Param{
 		{Name: "status", In: "query", Description: "active, open, acknowledged, resolved or all; defaults to active", Schema: openapi.String},
-		{Name: "rule", In: "query", Description: "operation_review, operation_delayed, operation_queue_recovery, operation_queue_anomaly, scan_failures, scan_stale, bucket_encryption_unconfigured, bucket_versioning_inactive, database_backup_coverage, database_restore_coverage, tag_noncompliant, instance_power_drift, or for administrators billing_budget_warning, billing_budget_exceeded", Schema: openapi.String},
+		{Name: "rule", In: "query", Description: "operation_review, operation_delayed, operation_queue_recovery, operation_queue_anomaly, scan_failures, scan_stale, bucket_encryption_unconfigured, bucket_versioning_inactive, bucket_acl_public, database_backup_coverage, database_restore_coverage, tag_noncompliant, instance_power_drift, or for administrators billing_budget_warning, billing_budget_exceeded", Schema: openapi.String},
 		{Name: "after", In: "query", Schema: openapi.String},
 		{Name: "limit", In: "query", Schema: openapi.Integer},
 	}

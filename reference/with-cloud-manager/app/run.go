@@ -496,6 +496,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, dbschema.OperationAdmissionTargetsMigration); err != nil {
 		return errors.New("operation admission targets migration failed")
 	}
+	if err := inventory.MigrateBucketACL(ctx, db); err != nil {
+		return errors.New("object bucket ACL migration failed")
+	}
 	return nil
 }
 
@@ -559,6 +562,7 @@ func ValidCommand(args []string) bool {
 		"refresh-tencent-cluster-workloads", "refresh-alibaba-cluster-workloads", "refresh-huawei-cluster-workloads":
 		return len(args) == 5 && args[4] != ""
 	case "refresh-tencent-dns-zone", "refresh-alibaba-dns-zone", "refresh-huawei-dns-zone",
+		"refresh-tencent-bucket-acl", "refresh-alibaba-bucket-acl", "refresh-huawei-bucket-acl",
 		"refresh-tencent-bucket-versioning", "refresh-alibaba-bucket-versioning", "refresh-huawei-bucket-versioning",
 		"refresh-tencent-bucket-encryption", "refresh-alibaba-bucket-encryption", "refresh-huawei-bucket-encryption":
 		return len(args) == 4 && args[3] != ""

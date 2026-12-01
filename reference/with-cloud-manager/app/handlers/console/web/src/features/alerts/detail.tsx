@@ -62,8 +62,9 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   }).toString()) : undefined
   const databaseSource = databaseFinding ? (alert.source_status === 'outdated' ? translate('ui.it_s_old_evidence') : translate('ui.no_evidence_available')) : undefined
   const powerSource = isPowerAlert ? translate('ui.instance_power_drifted') : undefined
+  const aclSource = finding === 'acl_public' ? translate('ui.bucket_acl_public') : undefined
   const closeReason = alert.resolution_reason && powerAlertResolutionLabels[alert.resolution_reason]
-  const sourceStatus = queueSource ?? databaseSource ?? powerSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
+  const sourceStatus = queueSource ?? databaseSource ?? powerSource ?? aclSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
   const fields: DetailField[] = [[translate('ui.rule'), alertRules[alert.rule] || alert.rule], [translate('ui.status'), <StateBadge status={alert.status} label={closeReason} />],
     [translate('ui.trigger_time'), timestamp(alert.opened_at)], [translate('ui.trigger_status'), sourceStatus],

@@ -5,6 +5,7 @@ const idleScheduleKind = 'instance-idle'
 const bucketSettingKinds: Record<string, string> = {
   'object-bucket-encryption': translate('ui.default_encryption_for_object_drums'),
   'object-bucket-versioning': translate('ui.object_barrel_version_control'),
+  'object-bucket-acl': translate('ui.bucket_acl_title'),
 }
 
 const databaseObservationKinds: Record<string, string> = {

@@ -11,10 +11,11 @@ import (
 const (
 	BucketEncryptionScheduleKind = "object-bucket-encryption"
 	BucketVersioningScheduleKind = "object-bucket-versioning"
+	BucketACLScheduleKind        = "object-bucket-acl"
 )
 
 func isBucketSettingSchedule(kind string) bool {
-	return kind == BucketEncryptionScheduleKind || kind == BucketVersioningScheduleKind
+	return kind == BucketEncryptionScheduleKind || kind == BucketVersioningScheduleKind || kind == BucketACLScheduleKind
 }
 
 func (s Store) PrepareBucketSettingSweep(ctx context.Context, task Task,

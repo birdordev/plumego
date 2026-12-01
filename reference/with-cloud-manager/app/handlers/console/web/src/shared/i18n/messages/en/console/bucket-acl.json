@@ -1,0 +1,11 @@
+{
+  "ui.bucket_acl_title": "Bucket ACL",
+  "ui.bucket_acl_view": "View bucket ACL",
+  "ui.bucket_acl_public": "Buckets with public ACL grants",
+  "ui.bucket_acl_needs_observation": "Bucket ACL needs observation",
+  "ui.bucket_acl_no_public_grant": "No public ACL grant",
+  "ui.bucket_acl_read_grant": "Public read-level grant",
+  "ui.bucket_acl_write_grant": "Public write grant",
+  "ui.bucket_acl_admin_grant": "Public ACL administration grant",
+  "ui.bucket_acl_scope": "This reports bucket-level ACL grants. Effective access also depends on bucket policies, object ACLs and public access blocks."
+}

@@ -180,7 +180,7 @@ func scanLeasedSchedule(row *sql.Row, extra ...any) (job, error) {
 		j.task.Key.Kind = provider.KubernetesCluster
 	case IdleScheduleKind:
 		j.task.Key.Kind = provider.Instance
-	case BucketEncryptionScheduleKind, BucketVersioningScheduleKind:
+	case BucketEncryptionScheduleKind, BucketVersioningScheduleKind, BucketACLScheduleKind:
 		j.task.Key.Kind = provider.ObjectBucket
 	case DatabaseBackupScheduleKind, DatabaseRestoreWindowScheduleKind:
 		j.task.Key.Kind = provider.DatabaseInstance

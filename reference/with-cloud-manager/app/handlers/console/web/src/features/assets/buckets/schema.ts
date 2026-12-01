@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { bucketACLState } from '../../../shared/api/bucket-acl'
 import { time } from '../../../shared/api/fields'
 
 export const objectBucketSchema = z.object({
@@ -17,3 +18,5 @@ export const bucketEncryptionSchema = z.object({
   state: z.enum(['unconfigured', 'aes256', 'sm4', 'kms']),
   observed_at: time,
 })
+
+export const bucketACLSchema = z.object({ state: bucketACLState, observed_at: time })

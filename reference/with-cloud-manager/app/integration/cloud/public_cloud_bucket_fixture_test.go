@@ -74,7 +74,8 @@ func (f *bucketFixture) serveBuckets(t *testing.T, w http.ResponseWriter, r *htt
 		list := strings.Contains(policy, `"Action":["obs:bucket:ListAllMyBuckets"],"Resource":["OBS:*:*:bucket:*"]`)
 		readSetting := slices.ContainsFunc(f.settingNames(), func(name string) bool {
 			return strings.Contains(policy, `"Action":["obs:bucket:GetBucketVersioning"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
-				strings.Contains(policy, `"Action":["obs:bucket:GetEncryptionConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`)
+				strings.Contains(policy, `"Action":["obs:bucket:GetEncryptionConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
+				strings.Contains(policy, `"Action":["obs:bucket:GetBucketAcl"],"Resource":["OBS:*:*:bucket:`+name+`"]`)
 		})
 		writeSetting := slices.ContainsFunc(f.settingNames(), func(name string) bool {
 			return (f.putEncryption != nil && strings.Contains(policy, `"Action":["obs:bucket:PutEncryptionConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`)) ||
@@ -99,7 +100,7 @@ func (f *bucketFixture) serveBuckets(t *testing.T, w http.ResponseWriter, r *htt
 	}
 
 	query := r.URL.Query()
-	if query.Has("versioning") || query.Has("encryption") {
+	if query.Has("versioning") || query.Has("encryption") || query.Has("acl") {
 		f.serveBucketSetting(t, w, r)
 		return
 	}
@@ -304,7 +305,8 @@ func (f *bucketFixture) serveBucketSetting(t *testing.T, w http.ResponseWriter, 
 			write = f.putEncryption
 		}
 	}
-	valid := slices.Contains(f.settingNames(), name) && (r.Method == http.MethodGet || write != nil) && r.URL.Path == "/" && (query == "versioning" || query == "encryption")
+	valid := slices.Contains(f.settingNames(), name) && (r.Method == http.MethodGet || write != nil) && r.URL.Path == "/" &&
+		(query == "versioning" || query == "encryption" || query == "acl")
 	switch f.vendor {
 	case provider.TencentCVM:
 		valid = valid && r.Host == name+".cos."+f.location+".myqcloud.com" && validFixtureCOSSignature(r, query)
@@ -329,6 +331,11 @@ func (f *bucketFixture) serveBucketSetting(t *testing.T, w http.ResponseWriter, 
 	w.Header().Set("Content-Type", "application/xml")
 	if query == "encryption" {
 		f.serveBucketEncryption(t, w)
+		return
+	}
+	if query == "acl" {
+		t.Error("unexpected bucket ACL read")
+		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	const enabled = "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"

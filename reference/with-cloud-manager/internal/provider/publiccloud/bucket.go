@@ -45,13 +45,13 @@ func (c *Client) discoverBuckets(ctx context.Context, scope provider.Scope, curs
 	}
 
 	var result bucketList
-	var owner, product string
+	var product string
 	limit := bucketPageSize
 	if c.name == provider.HuaweiECS {
 		if cursor != "" {
 			return provider.Page{}, &provider.Failure{Kind: provider.ExpiredCursor}
 		}
-		owner, product, limit = c.profile.AccountID, provider.HuaweiOBS, provider.MaxPageObjects
+		product, limit = provider.HuaweiOBS, provider.MaxPageObjects
 		if err := c.listOBSBuckets(ctx, &result); err != nil {
 			return provider.Page{}, err
 		}
@@ -62,12 +62,12 @@ func (c *Client) discoverBuckets(ctx context.Context, scope provider.Scope, curs
 		}
 		switch c.name {
 		case provider.TencentCVM:
-			owner, product = "qcs::cam::uin/"+c.identity+":uin/"+c.identity, provider.TencentCOS
+			product = provider.TencentCOS
 			if err := c.listCOSBuckets(ctx, query, &result); err != nil {
 				return provider.Page{}, err
 			}
 		case provider.AlibabaECS:
-			owner, product = c.identity, provider.AlibabaOSS
+			product = provider.AlibabaOSS
 			if err := c.listOSSBuckets(ctx, query, &result); err != nil {
 				return provider.Page{}, err
 			}
@@ -76,7 +76,7 @@ func (c *Client) discoverBuckets(ctx context.Context, scope provider.Scope, curs
 		}
 	}
 
-	if len(result.Owners) != 1 || len(result.Owners[0].IDs) != 1 || result.Owners[0].IDs[0] != owner {
+	if len(result.Owners) != 1 || len(result.Owners[0].IDs) != 1 || result.Owners[0].IDs[0] != c.bucketOwnerID() {
 		return provider.Page{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
 	if len(result.Collections) != 1 || len(result.Collections[0].Items) > limit ||
@@ -99,6 +99,17 @@ func (c *Client) discoverBuckets(ctx context.Context, scope provider.Scope, curs
 		page.Objects = append(page.Objects, item)
 	}
 	return page, page.Validate(cursor)
+}
+
+func (c *Client) bucketOwnerID() string {
+	switch c.name {
+	case provider.TencentCVM:
+		return "qcs::cam::uin/" + c.identity + ":uin/" + c.identity
+	case provider.HuaweiECS:
+		return c.profile.AccountID
+	default:
+		return c.identity
+	}
 }
 
 func (r bucketList) nextCursor(product, cursor string, count, limit int) (string, error) {

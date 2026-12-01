@@ -8,6 +8,7 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = {
   scan_stale: translate('ui.inventory_data_is_stale'),
   bucket_encryption_unconfigured: translate('ui.object_drums_are_not_configured_for_default_encryption'),
   bucket_versioning_inactive: translate('ui.drum_version_control_not_enabled'),
+  bucket_acl_public: translate('ui.bucket_acl_public'),
   database_backup_coverage: translate('ui.insufficient_database_backup_security'),
   database_restore_coverage: translate('ui.database_restoration_window_is_not_secure_enough'),
   tag_noncompliant: translate('ui.missing_required_tags'),
@@ -29,6 +30,7 @@ export const databaseAlertFindings: Readonly<Partial<Record<string, string>>> = 
 export const bucketAlertFindings: Readonly<Partial<Record<string, string>>> = {
   bucket_encryption_unconfigured: 'encryption_unconfigured',
   bucket_versioning_inactive: 'versioning_inactive',
+  bucket_acl_public: 'acl_public',
 }
 
 export const queueAlertSources: Readonly<Partial<Record<string, string>>> = {

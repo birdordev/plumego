@@ -10,6 +10,7 @@ const rules = [
   ['operation_queue_recovery', translate('ui.leases_to_take_over_backlog')], ['operation_queue_anomaly', translate('ui.operation_queue_anomaly')],
   ['scan_failures', translate('ui.repeated_inventory_failures')], ['scan_stale', translate('ui.inventory_data_is_stale')],
   ['bucket_encryption_unconfigured', translate('ui.object_drums_are_not_configured_for_default_encryption')], ['bucket_versioning_inactive', translate('ui.drum_version_control_not_enabled')],
+  ['bucket_acl_public', translate('ui.bucket_acl_public')],
   ['database_backup_coverage', translate('ui.insufficient_database_backup_security')], ['database_restore_coverage', translate('ui.database_restoration_window_is_not_secure_enough')],
   ['tag_noncompliant', translate('ui.missing_required_tags')],
   ['instance_power_drift', translate('ui.project_instance_power_drift')],

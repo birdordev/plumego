@@ -67,6 +67,7 @@ func TestAcceptanceBucketProtectionReport(t *testing.T) {
 		Total: 5, InventoryUnavailable: 2,
 		Encryption: inventory.BucketProtectionCount{Fresh: 1, Stale: 1, Unobserved: 3, Flagged: 1},
 		Versioning: inventory.BucketProtectionCount{Fresh: 2, Stale: 1, Unobserved: 2, Flagged: 2},
+		ACL:        inventory.BucketProtectionCount{Unobserved: 5},
 	}
 	var names []string
 	for next := ""; ; {

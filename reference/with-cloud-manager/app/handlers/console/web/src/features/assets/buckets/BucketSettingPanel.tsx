@@ -3,15 +3,16 @@ import { useState } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
 import { DetailFields } from '../../../shared/components/DetailFields'
-import { bucketEncryptionLabels, bucketVersioningLabels } from '../../../shared/display/bucket-settings'
+import { bucketACLLabels, bucketEncryptionLabels, bucketVersioningLabels } from '../../../shared/display/bucket-settings'
 import { timestamp } from '../../../shared/display/time'
 import { request } from '../../session/client'
 import { EncryptionEnableForm, VersioningChangeForm, type BucketWriteTarget } from './BucketSettingForm'
-import { bucketEncryptionSchema, bucketVersioningSchema } from './schema'
+import { bucketACLSchema, bucketEncryptionSchema, bucketVersioningSchema } from './schema'
 
 type Snapshot = { state: string; observedAt: string } & (
   | { setting: 'versioning'; value: keyof typeof bucketVersioningLabels }
   | { setting: 'encryption'; value: keyof typeof bucketEncryptionLabels }
+  | { setting: 'acl' }
 )
 
 const readers = {
@@ -23,10 +24,14 @@ const readers = {
     const snapshot = await request(target, { signal }, bucketEncryptionSchema)
     return { state: bucketEncryptionLabels[snapshot.state], observedAt: snapshot.observed_at, setting: 'encryption', value: snapshot.state }
   },
+  acl: async (target: string, signal: AbortSignal): Promise<Snapshot> => {
+    const snapshot = await request(target, { signal }, bucketACLSchema)
+    return { state: bucketACLLabels[snapshot.state], observedAt: snapshot.observed_at, setting: 'acl' }
+  },
 }
 
 type Props = { target: string; name: string; signal: AbortSignal; setting: keyof typeof readers; mutation?: BucketWriteTarget; stamp: number }
-const headings = { versioning: translate('ui.version_control'), encryption: translate('ui.default_encryption') }
+const headings = { versioning: translate('ui.version_control'), encryption: translate('ui.default_encryption'), acl: translate('ui.bucket_acl_title') }
 
 export default function BucketSettingPanel(props: Props) {
   const [reload, setReload] = useState(0)

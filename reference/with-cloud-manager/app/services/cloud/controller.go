@@ -34,8 +34,9 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	if !watchOnly {
 		check, cancel := context.WithTimeout(ctx, time.Second)
 		var ready bool
-		err := db.QueryRowContext(check, "SELECT count(*)=4 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4)",
-			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration).Scan(&ready)
+		err := db.QueryRowContext(check, "SELECT count(*)=5 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4,$5)",
+			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration,
+			inventory.BucketACLMigration).Scan(&ready)
 		cancel()
 		if err != nil || !ready {
 			return errors.New("inventory controller schema is unavailable; run cloud-manager migrate")
@@ -143,7 +144,7 @@ func InventoryScheduleExecutor(db *sql.DB, profiles map[string]string, transport
 			return prepareScheduledNodePools(ctx, db, task, path, transport)
 		case controller.WorkloadScheduleKind, controller.WorkloadWatchScheduleKind:
 			return prepareScheduledWorkloads(ctx, db, task, path)
-		case controller.BucketEncryptionScheduleKind, controller.BucketVersioningScheduleKind:
+		case controller.BucketEncryptionScheduleKind, controller.BucketVersioningScheduleKind, controller.BucketACLScheduleKind:
 			return prepareScheduledBucketSetting(ctx, db, task, path, transport)
 		case controller.DatabaseBackupScheduleKind, controller.DatabaseRestoreWindowScheduleKind:
 			return prepareScheduledDatabaseObservation(ctx, db, task, path, transport)

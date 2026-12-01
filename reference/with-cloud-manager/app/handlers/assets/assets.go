@@ -25,6 +25,7 @@ const DatabaseRestoreWindowsRoute = AssetsRoute + "/databases/:asset/restore-win
 const DNSRecordsRoute = AssetsRoute + "/dns-zones/:asset/records"
 const BucketVersioningRoute = AssetsRoute + "/object-buckets/:asset/versioning"
 const BucketEncryptionRoute = AssetsRoute + "/object-buckets/:asset/encryption"
+const BucketACLRoute = AssetsRoute + "/object-buckets/:asset/acl"
 
 func BucketSettingHandler[T any](read func(context.Context, string, inventory.BucketSettingQuery) (T, error), logger plumelog.StructuredLogger) http.Handler {
 	return ServeInventory(func(r *http.Request) (inventory.BucketSettingQuery, error) {

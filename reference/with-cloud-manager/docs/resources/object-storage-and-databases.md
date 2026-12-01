@@ -99,9 +99,26 @@ JSON
 
 遇到限流时，控制器提交已复核的部分，按厂商退避时间冷却整个账号，从未处理的桶续跑。若复核清单失败，保留上一个已提交游标。停用会拦截在途批次，重新启用或立即排队会从已提交游标继续。换用新凭据后从头采集，当前盘点须先完成新代次的扫描。回退控制器前先停用两类计划。配置采集计划归对象桶防护，不计入全量盘点新鲜度。
 
+## 对象桶 ACL
+
+运行 `cloud-manager migrate` 应用 `0267_bucket_acl`。升级 API、盘点控制器和告警进程后，在云账号采集计划中登记 `object-bucket-acl`，地域为 `global`，留空资源 ID。计划沿用桶配置的账号预算、分页续跑和凭据版本校验。回退控制器前先停用并排空 ACL 采集。该计划的覆盖单独计入桶防护报告。
+
+腾讯云、阿里云和华为云读取桶 ACL。采集前后核对同一账号拥有的桶、地域和创建批次。ACL 响应的所有者也须匹配已核验账号。可以读取当前快照，或在已配置厂商凭据的环境手动刷新。
+
+```sh
+cloud-manager refresh-tencent-bucket-acl TENANT ACCOUNT BUCKET_ID
+cloud-manager refresh-alibaba-bucket-acl TENANT ACCOUNT BUCKET_ID
+cloud-manager refresh-huawei-bucket-acl TENANT ACCOUNT BUCKET_ID
+cloud-manager assets bucket-acl TENANT PROJECT BUCKET_ID --account ACCOUNT
+```
+
+项目 API 路径为 `GET /v1/tenants/{tenant}/projects/{project}/assets/object-buckets/{asset}/acl?account=ACCOUNT`。控制台可从资源清单打开「查看桶 ACL」。快照仅提供状态和采集时间。所有者、受权者和原始厂商响应停留在适配器内。权限不足、未知响应、限流或桶重建会保留上一份有效快照。
+
+状态按发现的最强公开授权分为 `no_public_grant`、`public_read`、`public_write` 和 `public_admin`。公开读取类包括读取桶或读取 ACL，公开管理包括改写 ACL。COS 的所有用户和所有已认证用户组都纳入评估。OSS 映射桶 ACL 的三种预设。OBS 纳入 Everyone 及含通配符的账号授权。桶策略、对象 ACL 和公共访问阻断也会影响实际访问，需要各自的证据。[腾讯云 COS 桶 ACL](https://cloud.tencent.cn/document/product/436/7733) · [阿里云 OSS 桶 ACL](https://www.alibabacloud.com/help/tc/oss/developer-reference/getbucketacl) · [华为云 OBS 桶 ACL](https://support.huaweicloud.com/api-obs/obs_04_0031.html)
+
 ## 对象桶防护报告
 
-控制台「治理 → 对象桶防护」和项目 API `GET /v1/tenants/{tenant}/projects/{project}/governance/bucket-protection` 汇总三家云的桶默认加密、版本控制和观测覆盖。点击桶名可打开带账号和完整资产 ID 筛选的资源清单。报告从本地资产库和已采集快照读取，可按厂商、账号和实际地域筛选。
+控制台「治理 → 对象桶防护」和项目 API `GET /v1/tenants/{tenant}/projects/{project}/governance/bucket-protection` 汇总三家云的桶默认加密、版本控制、ACL 和观测覆盖。点击桶名可打开带账号和完整资产 ID 筛选的资源清单。报告从本地资产库和已采集快照读取，可按厂商、账号和实际地域筛选。
 
 ```sh
 cloud-manager governance bucket-protection TENANT PROJECT \
@@ -110,11 +127,11 @@ cloud-manager governance bucket-protection TENANT PROJECT \
 
 有效观测窗口默认 86400 秒，可设置 60 至 604800 秒。过期结果保留已知状态和观测时间。资产盘点待确认、凭据不匹配或缺少快照时，对应配置显示为无有效观测。只有有效观测才计入明确未配置默认加密或版本控制未启用，后者包含未开启和已暂停。
 
-`finding` 支持 `inventory_unavailable`、`encryption_unconfigured`、`versioning_inactive`、`encryption_needs_observation`、`versioning_needs_observation`，只影响明细。汇总保留当前厂商、账号和地域范围内的全部可见桶。明细按账号和完整资产 ID 续页，默认每页 50 条，最大 100 条。续页时保留筛选项，并将 `next` 传给 `after`。
+`finding` 支持 `inventory_unavailable`、`encryption_unconfigured`、`versioning_inactive`、`acl_public`、`encryption_needs_observation`、`versioning_needs_observation`、`acl_needs_observation`，只影响明细。汇总保留当前厂商、账号和地域范围内的全部可见桶。明细按账号和完整资产 ID 续页，默认每页 50 条，最大 100 条。续页时保留筛选项，并将 `next` 传给 `after`。
 
 ## 对象桶防护告警
 
-执行 `cloud-manager migrate` 应用 `0147_bucket_protection_alerts`，并升级 API 与 `alert-controller`。对应的默认加密或版本控制采集计划启用后，独立告警进程按项目和账号汇总有效观测。最近 24 小时内确认未配置默认加密会触发 `bucket_encryption_unconfigured`。确认版本控制未开启或已暂停会触发 `bucket_versioning_inactive`。两个规则独立。每个项目、账号和规则最多有一条活动告警，多个桶命中时合并。
+执行 `cloud-manager migrate`，并升级 API 与 `alert-controller`。对应的采集计划启用后，独立告警进程按项目和账号汇总有效观测。最近 24 小时内确认未配置默认加密会触发 `bucket_encryption_unconfigured`。确认版本控制未开启或已暂停会触发 `bucket_versioning_inactive`。确认桶 ACL 存在公开授权会触发 `bucket_acl_public`。每个项目、账号和规则最多有一条活动告警，多个桶命中时合并。
 
 项目成员可在「项目告警」查看，并从详情打开按账号和关注项筛选的防护报告。只有归属当前项目的桶参与其告警计算，单纯共享账号不会复制告警。已有告警在相关桶的有效观测全部显示防护正常后关闭。缺少快照、快照过期、凭据换代、账号暂不可读或桶待确认时保留该告警。停用对应计划或全部相关桶移出项目范围时结束监控并关闭相应告警。管理员可确认告警。触发、确认与恢复写入审计，已订阅项目告警的接收端可收到触发和恢复通知。
 

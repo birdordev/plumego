@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { bucketACLState } from '../../../shared/api/bucket-acl'
 import { account, time } from '../../../shared/api/fields'
 import { pageSchema } from '../../../shared/api/page'
 import { request } from '../../session/client'
@@ -12,9 +13,9 @@ function observation<S extends z.ZodType<string>>(state: S) {
 
 const count = z.int().nonnegative()
 const observations = z.object({ fresh: count, stale: count, unobserved: count, flagged: count })
-const summary = z.object({ total: count, inventory_unavailable: count, encryption: observations, versioning: observations })
-  .refine(({ total, inventory_unavailable, encryption, versioning }) => inventory_unavailable <= total &&
-    [encryption, versioning].every((item) => (
+const summary = z.object({ total: count, inventory_unavailable: count, encryption: observations, versioning: observations, acl: observations.optional() })
+  .refine(({ total, inventory_unavailable, encryption, versioning, acl }) => inventory_unavailable <= total &&
+    [encryption, versioning, acl].every((item) => !item || (
       item.fresh + item.stale + item.unobserved === total && item.flagged <= item.fresh && item.unobserved >= inventory_unavailable
     )))
 
@@ -23,6 +24,7 @@ const bucket = z.object({
   provider: z.enum(['tencent-cvm', 'alibaba-ecs', 'huawei-ecs']), inventory_available: z.boolean(),
   encryption: observation(z.enum(['unconfigured', 'aes256', 'sm4', 'kms'])),
   versioning: observation(z.enum(['disabled', 'enabled', 'suspended'])),
+  acl: observation(bucketACLState).optional(),
 })
 
 const report = pageSchema(bucket).extend({

@@ -36,6 +36,8 @@ platform:
   object-bucket-protection-report: project-scoped-sse-and-versioning-freshness-with-independent-summary-and-keyset-pagination
   object-bucket-protection-alerts: scheduled-owned-bucket-evidence-with-per-account-rule-deduplication-and-transactional-notification
   tag-compliance-alerts: revision-scoped-opt-in-with-owned-assets-and-fresh-evidence
+  priority-cloud-bucket-acl: bounded-owner-and-incarnation-checked-read-with-public-grant-aggregation
+  bucket-acl-governance: scheduled-credential-bound-observations-and-project-owned-public-grant-alerts
   object-bucket-setting-schedules: priority-cloud-credential-fenced-batches-with-incarnation-recheck-and-account-cooldown
   cloud-account-administration: project-owned-paged-accounts-and-grants-with-browser-and-cli-lifecycle
   cloud-account-write-mode: verified-provider-mode-switch-with-versioned-dispatch-and-transactional-audit
@@ -234,6 +236,7 @@ providers:
     cache-rename-local-evidence: tls-protocol-fixture-and-postgresql
     object-bucket-inventory: tencent-cos-owned-paginated
     object-bucket-default-encryption: sse-mode-snapshot-with-incarnation-check
+    object-bucket-acl: cos-canonical-and-public-group-grants
     object-bucket-encryption-enable: independently-approved-unconfigured-to-aes256
     object-bucket-versioning: read-only-incarnation-checked-snapshot
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant
@@ -324,6 +327,7 @@ providers:
     cache-rename-local-evidence: tls-protocol-fixture-and-postgresql
     object-bucket-inventory: alibaba-oss-owned-paginated
     object-bucket-default-encryption: sse-mode-snapshot-with-incarnation-check
+    object-bucket-acl: oss-canned-bucket-acl
     object-bucket-encryption-enable: independently-approved-unconfigured-to-aes256
     object-bucket-versioning: read-only-incarnation-checked-snapshot
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant
@@ -418,6 +422,7 @@ providers:
     cache-rename-local-evidence: tls-protocol-fixture-and-postgresql
     object-bucket-inventory: huawei-obs-owned-object-buckets
     object-bucket-default-encryption: sse-mode-snapshot-with-bucket-scoped-temporary-credentials
+    object-bucket-acl: obs-everyone-and-wildcard-account-grants
     object-bucket-encryption-enable: independently-approved-unconfigured-to-aes256
     object-bucket-versioning: read-only-incarnation-checked-snapshot-with-bucket-scoped-temporary-credentials
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant

@@ -1,0 +1,11 @@
+{
+  "ui.bucket_acl_title": "桶 ACL",
+  "ui.bucket_acl_view": "查看桶 ACL",
+  "ui.bucket_acl_public": "桶 ACL 存在公开授权",
+  "ui.bucket_acl_needs_observation": "桶 ACL 待观测",
+  "ui.bucket_acl_no_public_grant": "未发现公开授权",
+  "ui.bucket_acl_read_grant": "公开读取类权限",
+  "ui.bucket_acl_write_grant": "公开写入权限",
+  "ui.bucket_acl_admin_grant": "公开管理 ACL 权限",
+  "ui.bucket_acl_scope": "桶 ACL 只反映桶级授权。实际访问还取决于存储桶策略、对象 ACL 和公共访问阻断。"
+}

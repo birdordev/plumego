@@ -34,6 +34,7 @@ type BucketProtectionSummary struct {
 	InventoryUnavailable int64                 `json:"inventory_unavailable"`
 	Encryption           BucketProtectionCount `json:"encryption"`
 	Versioning           BucketProtectionCount `json:"versioning"`
+	ACL                  BucketProtectionCount `json:"acl"`
 }
 
 type BucketProtectionObservation struct {
@@ -51,6 +52,7 @@ type BucketProtectionItem struct {
 	InventoryAvailable bool                        `json:"inventory_available"`
 	Encryption         BucketProtectionObservation `json:"encryption"`
 	Versioning         BucketProtectionObservation `json:"versioning"`
+	ACL                BucketProtectionObservation `json:"acl"`
 }
 
 type BucketProtectionReport struct {
@@ -74,7 +76,8 @@ func (q BucketProtectionQuery) position() (account, id string, err error) {
 		return "", "", ErrInvalidQuery
 	}
 	switch q.Finding {
-	case "", "inventory_unavailable", "encryption_unconfigured", "versioning_inactive", "encryption_needs_observation", "versioning_needs_observation":
+	case "", "inventory_unavailable", "encryption_unconfigured", "versioning_inactive", "encryption_needs_observation", "versioning_needs_observation",
+		"acl_public", "acl_needs_observation":
 	default:
 		return "", "", ErrInvalidQuery
 	}
@@ -92,12 +95,15 @@ const bucketProtectionSnapshotJoins = `
 	LEFT JOIN cmp_bucket_encryption AS e ON (e.scope_id,e.external_id)=(s.scope_id,o.external_id)
 		AND e.credential_revision=a.credential_revision AND e.location=o.object_bucket->>'location'
 	LEFT JOIN cmp_bucket_versioning AS v ON (v.scope_id,v.external_id)=(s.scope_id,o.external_id)
-		AND v.credential_revision=a.credential_revision AND v.location=o.object_bucket->>'location'`
+		AND v.credential_revision=a.credential_revision AND v.location=o.object_bucket->>'location'
+	LEFT JOIN cmp_bucket_acl AS l ON (l.scope_id,l.external_id)=(s.scope_id,o.external_id)
+		AND l.credential_revision=a.credential_revision AND l.location=o.object_bucket->>'location'`
 
 const bucketProtectionBase = `WITH visible AS (
 	SELECT o.external_id AS id,o.name,s.account_id AS account,a.provider,o.object_bucket->>'location' AS location,
 		COALESCE((` + currentObjectBucket + `),false) AS inventory_available,
-		e.state AS encryption_state,e.observed_at AS encryption_time,v.state AS versioning_state,v.observed_at AS versioning_time
+		e.state AS encryption_state,e.observed_at AS encryption_time,v.state AS versioning_state,v.observed_at AS versioning_time,
+		l.state AS acl_state,l.observed_at AS acl_time
 	FROM cmp_inventory_scopes AS s
 	JOIN cmp_inventory_objects AS o USING (scope_id)
 	JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)` + bucketProtectionSnapshotJoins + directInventoryOwnershipJoins + `
@@ -121,7 +127,8 @@ func (s Store) BucketProtection(ctx context.Context, token string, q BucketProte
 			q.Tenant, q.Project, q.Provider, q.Account, q.Location, q.Window, q.Finding, account, id, q.Limit+1).Scan(
 			&report.AsOf, &summary.Total, &summary.InventoryUnavailable,
 			&summary.Encryption.Fresh, &summary.Encryption.Stale, &summary.Encryption.Unobserved, &summary.Encryption.Flagged,
-			&summary.Versioning.Fresh, &summary.Versioning.Stale, &summary.Versioning.Unobserved, &summary.Versioning.Flagged, &items)
+			&summary.Versioning.Fresh, &summary.Versioning.Stale, &summary.Versioning.Unobserved, &summary.Versioning.Flagged,
+			&summary.ACL.Fresh, &summary.ACL.Stale, &summary.ACL.Unobserved, &summary.ACL.Flagged, &items)
 	})
 	if err != nil {
 		return BucketProtectionReport{}, err

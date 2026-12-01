@@ -81,7 +81,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		operations.AlibabaClassicBackendDetachMigration, operations.AlibabaClassicBackendAttachMigration,
 		operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
-		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration)
+		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration, inventory.BucketACLMigration)
 	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration,
 		inventory.TagPolicyAlertsMigration, operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration,
 		operations.QueueFindingsMigration, operations.ObservationQueueRepairMigration, operations.PowerObservationMigration,
@@ -152,6 +152,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Post(operationhttp.BucketEncryptionEnableRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitBucketEncryption, operationhttp.BucketEncryptionRevisionError, receipts)),
 		app.Post(operationhttp.BucketVersioningChangeRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitBucketVersioning, operationhttp.BucketVersioningRevisionError, receipts)),
 		app.Get(assets.BucketEncryptionRoute, assets.BucketSettingHandler(store.ReadBucketEncryption, app.Logger())),
+		app.Get(assets.BucketACLRoute, assets.BucketSettingHandler(store.ReadBucketACL, app.Logger())),
 		app.Get(assets.ClusterNodePoolsRoute, assets.ClusterNodePoolsHandler(store, app.Logger())),
 		app.Get(assets.ClusterWorkloadsRoute, assets.ClusterWorkloadsHandler(store, app.Logger())),
 		app.Get(assets.ClusterWorkloadStatusRoute, assets.ClusterWorkloadStatusHandler(store, app.Logger())),
