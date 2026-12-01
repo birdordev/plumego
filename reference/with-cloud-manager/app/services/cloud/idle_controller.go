@@ -37,13 +37,13 @@ func RunIdleCommand(ctx context.Context, db *sql.DB, args []string, profilesPath
 	if len(profiles) == 0 {
 		return errors.New("idle controller needs a credential reference map")
 	}
-	if err := store.RunIdleAnalysis(ctx, idleScheduleExecutor(inventory.NewStore(db), profiles, transport)); err != nil {
+	if err := store.RunIdleAnalysis(ctx, idleScheduleExecutor(store, inventory.NewStore(db), profiles, transport)); err != nil {
 		return errors.New("idle analysis controller storage unavailable")
 	}
 	return nil
 }
 
-func idleScheduleExecutor(store inventory.Store, profiles map[string]string, transport http.RoundTripper) controller.Execute {
+func idleScheduleExecutor(schedules controller.Store, store inventory.Store, profiles map[string]string, transport http.RoundTripper) controller.Execute {
 	return func(ctx context.Context, task controller.Task) (controller.Publish, error) {
 		if task.ScheduleKind != controller.IdleScheduleKind || profiles[task.CredentialRef] == "" {
 			return nil, errors.New("idle analysis profile unavailable")
@@ -57,7 +57,8 @@ func idleScheduleExecutor(store inventory.Store, profiles map[string]string, tra
 				if profile.Ref != task.CredentialRef || scope.Provider != task.Provider {
 					return provider.InstanceUtilization{}, &provider.Failure{Kind: provider.Unauthorized}
 				}
-				client, err := publiccloud.Connect(ctx, task.Provider, profile.Config, transport)
+				budget := &scheduledReadBudget{store: schedules, task: task}
+				client, err := publiccloud.ConnectWithReadBudget(ctx, task.Provider, profile.Config, transport, budget.check)
 				if err != nil {
 					return provider.InstanceUtilization{}, err
 				}

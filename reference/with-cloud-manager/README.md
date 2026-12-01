@@ -1791,7 +1791,7 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 应用 `0181_cloud_read_budgets` 并排空旧版盘点控制器、操作 Worker 和账单拉取进程后，可配置 `cmp_cloud_read_budgets`。同一次请求在 PostgreSQL 内检查并同时消耗已有的流程内额度和共享额度。任何一条规则不可用时均延期，两类额度都保留。数据库锁等待结束后还会检查租约是否到期。
 
-`identity` 覆盖普通盘点控制器与操作 Worker 的云账号身份校验。`control-read` 覆盖普通盘点的云端读取和操作的前置查询、结果观测。`object-read` 覆盖 COS、OSS、OBS 账单 `HEAD` 和 `GET`。`*` 同时匹配这些类别。写派发、直连 Kubernetes、手动资产扫描和其他独立工具调用仍使用各自路径。
+`identity` 覆盖普通盘点、闲置采集和操作 Worker 的云账号身份校验。`control-read` 覆盖普通盘点的云端读取、闲置指标采集和操作的前置查询、结果观测。`object-read` 覆盖 COS、OSS、OBS 账单 `HEAD` 和 `GET`。`*` 同时匹配这些类别。写派发、直连 Kubernetes、手动资产扫描和其他独立工具调用仍使用各自路径。
 
 租户、本地账号及 `remote_identity` 留空时匹配全部，地域 `*` 匹配全部。填写本地账号时须填写租户。按远端账号汇总时，可单独填写账号登记时核验的 `remote_identity`。同一远端身份登记为不同本地别名时，这些别名可以共享同一条规则。地域取各流程的计划或目标地域。全局身份校验可通过地域 `*` 跨地域计入同一个上限。规则表初始为空，间隔范围为 1 到 60000 毫秒。
 
@@ -2525,7 +2525,7 @@ cloud-manager governance compliance TENANT PROJECT instance --state noncompliant
 
 ### 实例闲置分析
 
-应用 `0099_idle_schedules` 和 `0100_instance_idle` 并升级所有盘点、工作负载和告警控制器。完成腾讯云 CVM、阿里云 ECS 或华为云 ECS 的初次盘点后，可给指定实例登记监控采集计划。独立的 `idle-controller` 进程读取 `CLOUD_MANAGER_IDLE_PROFILES` 指定的私有 JSON 文件。文件格式为凭据引用到私有账号配置文件路径的映射，文件权限与盘点控制器相同。凭据需要能校验账号身份并读取目标地域的实例监控数据。
+运行 `cloud-manager migrate`，应用 `0099_idle_schedules`、`0100_instance_idle`、`0178_inventory_read_budgets` 和 `0181_cloud_read_budgets`，并升级盘点、工作负载和告警控制器。完成腾讯云 CVM、阿里云 ECS 或华为云 ECS 的初次盘点后，可给指定实例登记监控采集计划。独立的 `idle-controller` 进程读取 `CLOUD_MANAGER_IDLE_PROFILES` 指定的私有 JSON 文件。文件格式为凭据引用到私有账号配置文件路径的映射，文件权限与盘点控制器相同。凭据需要能校验账号身份并读取目标地域的实例监控数据。
 
 ```sh
 cloud-manager idle-schedule TENANT ACCOUNT REGION INSTANCE 24h
@@ -2535,6 +2535,8 @@ cloud-manager idle-schedule TENANT ACCOUNT REGION INSTANCE off
 ```
 
 采集间隔为 1 至 24 小时。每个采集进程同一时间处理一项计划，采集超时为 90 秒，租约为 2 分钟。限流按厂商提供的重试时间退避。进程停机释放尚未完成的租约。停用计划阻止旧领取发布；已有证据仍按新鲜度规则展示。
+
+每次身份校验和指标请求发送前，控制器核对租约及当前凭据，并申请共享读取预算。可在 `cmp_inventory_read_budgets` 使用 `schedule_kind='instance-idle'` 为闲置采集单独设限。首个身份或指标请求受限，或者同一轮采集无法在等待期限内恢复额度时，控制器释放租约，按可用时刻重新安排，保留失败次数和上一份已核验的证据。
 
 分析窗口为结束于上一完整 UTC 小时边界的七天时段，预留至少一小时给厂商上报。腾讯云采用主机基础 CPU 与内外网双向小时最大值。阿里云通过 ECS 实例监控读取十分钟样本，将双向内外网流量换算为字节每秒。华为云使用 CES 的 ECS 小时最大值。窗口中任何已知 CPU 样本超过 5%，或任何已知网络样本超过 64 KiB/s，结果为「观察到活动」。只有 CPU 和网络样本全部存在且均未超过阈值，才列为「低活动候选」。未采样、过期盘点、归属或凭据变化以及数据有缺口时显示「证据不足」。本地确认未运行的实例单独显示。
 

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -154,6 +155,10 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 			if err := commands.RunGovernanceClient(ctx, args, server.URL, token, nil, &out, nil); err != nil || !strings.Contains(out.String(), candidate.Evidence.EvidenceSHA256) {
 				t.Fatalf("idle CLI failed: %s %v", out.String(), err)
 			}
+			verifyIdleReadBudget(t, db, controllerDB, profiles, transport, row.alias, f)
+			if current("candidate", "").Evidence.EvidenceSHA256 != candidate.Evidence.EvidenceSHA256 {
+				t.Fatal("local quota deferral changed previously verified evidence")
+			}
 			start(idleForeign, "failure", 55)
 			start(idleThrottled, "throttled", 75)
 			if current("candidate", "").Evidence.EvidenceSHA256 != candidate.Evidence.EvidenceSHA256 {
@@ -248,6 +253,67 @@ func TestAcceptanceIdleAnalysis(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func verifyIdleReadBudget(t *testing.T, db, controllerDB *sql.DB, profiles string, transport http.RoundTripper, account string, fixture *idleCloudFixture) {
+	t.Helper()
+	type budgetCase struct {
+		class          string
+		calls, metrics int32
+	}
+	cases := []budgetCase{{class: "identity"}, {class: "control-read", calls: 1}}
+	if fixture.vendor != provider.HuaweiECS {
+		cases = append(cases, budgetCase{class: "control-read", calls: 2, metrics: 1})
+	}
+	for _, api := range cases {
+		metrics := fixture.calls.Load()
+		var outbound atomic.Int32
+		remote := fixture.remoteIdentity()
+		counted := inventorySampleTransport(func(req *http.Request) (*http.Response, error) {
+			if count := outbound.Add(1); api.metrics > 0 && count == api.calls {
+				_, err := db.ExecContext(req.Context(), `UPDATE cmp_cloud_read_budgets SET next_at=clock_timestamp()+interval '1 hour'
+					WHERE (provider,remote_identity,api_class)=($1,$2,$3)`, fixture.vendor, remote, api.class)
+				if err != nil {
+					t.Errorf("could not block the remaining metric requests: %v", err)
+					return nil, err
+				}
+			}
+			return transport.RoundTrip(req)
+		})
+		pitrExec(t, db, `INSERT INTO cmp_cloud_read_budgets(provider,remote_identity,api_class,min_interval_ms,next_at)
+			VALUES ($1,$2,$3,100,CASE WHEN $4 THEN '-infinity'::timestamptz ELSE clock_timestamp()+interval '1 hour' END)`,
+			fixture.vendor, remote, api.class, api.metrics > 0)
+		pitrExec(t, db, `UPDATE cmp_inventory_schedules SET next_at=clock_timestamp(),failures=2,last_outcome='failure'
+			WHERE account_id=$1 AND kind='instance-idle'`, account)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			done <- cloud.RunIdleCommand(ctx, controllerDB, []string{"idle-controller"}, profiles, counted)
+		}()
+		stop := sync.OnceFunc(func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		})
+		t.Cleanup(stop)
+		var deferred bool
+		pitrWait(t, "idle quota settlement for "+api.class, func(ctx context.Context) (bool, error) {
+			var settled bool
+			err := db.QueryRowContext(ctx, `SELECT s.lease_until IS NULL AND b.next_at>clock_timestamp() AND s.next_at>=b.next_at,
+				s.next_at=b.next_at AND s.failures=2 AND s.last_outcome='failure'
+				FROM cmp_inventory_schedules AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
+				JOIN cmp_cloud_read_budgets AS b ON (b.provider,b.remote_identity)=(a.provider,a.remote_identity)
+				WHERE s.account_id=$1 AND s.kind='instance-idle' AND b.api_class=$2`, account, api.class).Scan(&settled, &deferred)
+			return settled, err
+		})
+		stop()
+		if !deferred || outbound.Load() != api.calls || fixture.calls.Load()-metrics != api.metrics {
+			t.Fatalf("%s budget escaped or changed the attempt: deferred=%t outbound=%d metrics=%d",
+				api.class, deferred, outbound.Load(), fixture.calls.Load()-metrics)
+		}
+		pitrExec(t, db, `DELETE FROM cmp_cloud_read_budgets WHERE (provider,remote_identity,api_class)=($1,$2,$3)`, fixture.vendor, remote, api.class)
 	}
 }
 
