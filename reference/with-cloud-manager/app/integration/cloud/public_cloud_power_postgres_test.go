@@ -555,6 +555,7 @@ type powerFixture struct {
 	volumeMutationFixture
 	deletionFixture
 	instance                                                     string
+	dropStartReceipt                                             bool
 	beforeRead                                                   func(context.Context) error
 	running, wrongScope, revokeOnRead, rebootReady, rebootFailed atomic.Bool
 	writes, reads, reboots                                       atomic.Int32
@@ -701,6 +702,10 @@ func (f *powerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 	case "StartInstances", "StartInstance", "os-start":
 		f.writes.Add(1)
 		f.running.Store(true)
+		if f.dropStartReceipt {
+			interruptFixtureResponse(t, w)
+			return
+		}
 		const receipt = "fixture-power-receipt"
 		switch f.provider {
 		case provider.TencentCVM:

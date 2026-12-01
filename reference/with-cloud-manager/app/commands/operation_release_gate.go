@@ -300,6 +300,7 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 	const unverified = "terminal_event_unverified"
 	var verified releaseVerifiedOperation
 	var last operations.OperationEvent
+	var readback releaseReceiptLossReadback
 	var dispatches int
 	var dispatchRevision string
 	for range 8 {
@@ -322,6 +323,10 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				dispatchRevision = event.DispatchWorkerRevision
 				verified.dispatchEvent = event
 			}
+			if c.RequireReceiptLossReadback && event.Status == "observing" {
+				readback.observations++
+				readback.observing = event
+			}
 			last = event
 		}
 		if page.NextAfter != last.Sequence {
@@ -336,6 +341,9 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 			}
 			if issue := releaseOperationDispatchIssue(policy, c, op, dispatches, dispatchRevision); issue != "" {
 				return verified, issue
+			}
+			if c.RequireReceiptLossReadback && !readback.verified(op, verified.dispatchEvent, last) {
+				return verified, "receipt_loss_readback_unverified"
 			}
 			verified.terminalEvent = last
 			return verified, ""

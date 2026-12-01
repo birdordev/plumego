@@ -3,6 +3,7 @@ platform:
   target-project-isolation-verification: paired-read-only-tenant-witnesses-and-bidirectional-http-checks-with-sse-history-binding
   signed-project-isolation-release-evidence: approved-tenant-pair-manifest-window-build-and-complete-probe-matrix
   priority-cloud-credential-mismatch-evidence: approved-alternate-identity-with-identity-only-probe-and-live-binding-verification
+  signed-power-receipt-loss-readback: ordered-ledger-evidence-for-one-dispatch-and-read-only-start-or-stop-convergence
   tenant-organizations: tenant-scoped-hierarchy-and-project-placement-with-revision-and-transactional-audit
   priority-cloud-database-backups: credential-fenced-instance-snapshot-with-scope-and-pagination-evidence
   priority-cloud-database-restore-windows: provider-reported-utc-windows-with-credential-fenced-project-read

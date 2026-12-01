@@ -41,18 +41,19 @@ type operationReleasePolicy struct {
 }
 
 type operationReleaseCase struct {
-	WorkloadScale      *releaseWorkloadScaleCase `json:"workload_scale,omitempty"`
-	Target             *releaseOperationTarget   `json:"target,omitempty"`
-	Name               string                    `json:"name"`
-	Provider           string                    `json:"provider"`
-	Account            string                    `json:"account"`
-	Region             string                    `json:"region"`
-	Action             string                    `json:"action"`
-	ExpectedStatus     string                    `json:"expected_status"`
-	ProviderAPIVersion string                    `json:"provider_api_version,omitempty"`
-	ExpectNoDispatch   bool                      `json:"expect_no_dispatch,omitempty"`
-	SourceAccount      string                    `json:"source_account,omitempty"`
-	SourceRegion       string                    `json:"source_region,omitempty"`
+	WorkloadScale              *releaseWorkloadScaleCase `json:"workload_scale,omitempty"`
+	Target                     *releaseOperationTarget   `json:"target,omitempty"`
+	Name                       string                    `json:"name"`
+	Provider                   string                    `json:"provider"`
+	Account                    string                    `json:"account"`
+	Region                     string                    `json:"region"`
+	Action                     string                    `json:"action"`
+	ExpectedStatus             string                    `json:"expected_status"`
+	ProviderAPIVersion         string                    `json:"provider_api_version,omitempty"`
+	ExpectNoDispatch           bool                      `json:"expect_no_dispatch,omitempty"`
+	RequireReceiptLossReadback bool                      `json:"require_receipt_loss_readback,omitempty"`
+	SourceAccount              string                    `json:"source_account,omitempty"`
+	SourceRegion               string                    `json:"source_region,omitempty"`
 }
 
 type releaseOperationTarget struct {
@@ -149,7 +150,8 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			(c.ExpectedStatus != "succeeded" && c.ExpectedStatus != "failed" && c.ExpectedStatus != "needs_review") ||
 			(c.ExpectNoDispatch && c.ExpectedStatus != "failed") ||
 			(c.Target != nil && !c.Target.valid(c.Action)) ||
-			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(policy, c) {
+			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(policy, c) ||
+			!validReleaseReceiptLossCase(policy, c) {
 			return policy, nil, invalid
 		}
 		names[c.Name] = true
@@ -214,6 +216,9 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 		}
 		if !releaseWorkloadIsolationArchiveMatches(c, entry.WorkloadIsolation) {
 			return nil, bundle, errors.New("operation release evidence does not match the approved workload watch isolation manifest")
+		}
+		if c.RequireReceiptLossReadback && entry.ProviderRequestID != "" {
+			return nil, bundle, errors.New("receipt loss readback evidence cannot contain a provider receipt")
 		}
 		if entry.ProviderRequestID != "" {
 			receipt := [4]string{c.Provider, c.Account, c.Region, entry.ProviderRequestID}

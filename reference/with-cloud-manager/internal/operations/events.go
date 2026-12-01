@@ -19,6 +19,7 @@ const EffectIDMigration = "0140_operation_effect_id"
 const TerminalEventTimeMigration = "0141_operation_terminal_event_time"
 
 const DispatchRevisionMigration = "0196_operation_dispatch_revisions"
+const OperationPowerEvidenceMigration = "0253_operation_power_evidence"
 
 func (s Store) WithDispatchRevision(revision string) Store {
 	s.dispatchRevision = revision
@@ -33,11 +34,17 @@ func migrateOutbox(ctx context.Context, db *sql.DB) error {
 }
 
 type OperationEvent struct {
-	Sequence               int64     `json:"sequence,string"`
-	Status                 string    `json:"status"`
-	RecordedAt             time.Time `json:"recorded_at"`
-	DispatchWorkerRevision string    `json:"dispatch_worker_revision,omitempty"`
-	CursorFingerprint      string    `json:"cursor_fingerprint,omitempty"`
+	Sequence               int64                        `json:"sequence,string"`
+	Status                 string                       `json:"status"`
+	RecordedAt             time.Time                    `json:"recorded_at"`
+	DispatchWorkerRevision string                       `json:"dispatch_worker_revision,omitempty"`
+	CursorFingerprint      string                       `json:"cursor_fingerprint,omitempty"`
+	PowerEvidence          *OperationEventPowerEvidence `json:"power_evidence,omitempty"`
+}
+
+type OperationEventPowerEvidence struct {
+	OutcomeReason          string `json:"outcome_reason"`
+	ProviderReceiptPresent *bool  `json:"provider_receipt_present"`
 }
 
 type EventPage struct {
@@ -141,7 +148,8 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 			page.TerminalStatus = status
 			return nil
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT event_id,status,recorded_at,COALESCE(dispatch_worker_revision,'') FROM cmp_instance_operation_events
+		rows, err := tx.QueryContext(ctx, `SELECT event_id,status,recorded_at,COALESCE(dispatch_worker_revision,''),
+			power_evidence_reason,power_receipt_present FROM cmp_instance_operation_events
 			WHERE operation_id=$1 AND event_id>$2 ORDER BY event_id LIMIT $3`, id, after, limit+1)
 		if err != nil {
 			return err
@@ -153,8 +161,13 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 				break
 			}
 			var event OperationEvent
-			if err := rows.Scan(&event.Sequence, &event.Status, &event.RecordedAt, &event.DispatchWorkerRevision); err != nil {
+			var reason sql.NullString
+			var receipt sql.NullBool
+			if err := rows.Scan(&event.Sequence, &event.Status, &event.RecordedAt, &event.DispatchWorkerRevision, &reason, &receipt); err != nil {
 				return err
+			}
+			if reason.Valid && receipt.Valid {
+				event.PowerEvidence = &OperationEventPowerEvidence{OutcomeReason: reason.String, ProviderReceiptPresent: &receipt.Bool}
 			}
 			event.CursorFingerprint = event.CursorFingerprintFor(id)
 			page.Events = append(page.Events, event)

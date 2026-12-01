@@ -118,6 +118,25 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
 
 `operations verify-release` 校验签名和文件摘要，核对报告的目标环境、时间窗、清单及候选构建，再重建两侧应有的 48 项探测。每个项目对资产、操作、事件、批次和控制台授权必须有完整的正向或跨边界结果。正向须为 200，跨边界须为 403，每条须有一致的候选版本和通过结论。缺失、重复、额外作用域、失败记录或版本不一致均会阻止发布。发布报告的 `project_isolation` 给出已核对的探测数和失败原因。双租户凭据只在采集报告时使用。
 
+### 开关机回执丢失后的只读回查
+
+在腾讯云、阿里云或华为云的 `start` 或 `stop` 成功用例启用 `require_receipt_loss_readback`，并在 `target` 固定实例 ID。顶层须启用 `require_api_revision` 和 `require_worker_revision`。应用 `0253_operation_power_evidence` 后部署候选 API 和 Worker，再运行目标环境的断连验收。证据条目省略 `provider_request_id`。
+
+```json
+{
+  "name": "tencent-start-after-disconnect",
+  "provider": "tencent-cvm",
+  "account": "tc-sandbox",
+  "region": "ap-guangzhou",
+  "action": "start",
+  "expected_status": "succeeded",
+  "target": {"resource_kind": "instance", "asset_id": "ins-sandbox"},
+  "require_receipt_loss_readback": true
+}
+```
+
+门禁从候选 API 的主库事件分页读取一次派发登记、一次回执未知观测和只读成功结案，分别要求 `dispatch_recorded`、`submission_outcome_unknown` 和 `desired_state_observed`。三个时点均须明确记录没有厂商回执，且事件顺序、时间和目标一致。缺少历史快照、已有回执、额外观测或重新派发证据均无法通过。该核验确认平台经无回执的只读路径收敛。将厂商收到一次请求及断连时点的独立记录一起纳入签名用例的原始结果。
+
 ### Kubernetes 工作负载扩缩容发布证据
 
 `scale-workload` 用例须在批准策略中指定实际的 `provider_api_version`，并填写 `workload_scale`。以下示例批准在某个集群中将指定 Deployment 从 0 调整为 4。每个已批准的厂商、账号、地域、版本、父集群和工作负载类型组合都须有通过门禁的成功用例。
