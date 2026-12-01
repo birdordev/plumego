@@ -688,7 +688,7 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 }
 ```
 
-`verify-release` 将三条记录与指定构建版本的在线事件账本逐条比对。序号或指纹不符、API 未提供指纹，或策略要求时证据缺失，都会阻止发布。报告给出 `event_continuity_verified` 和对应问题码。旧策略及归档都未使用本字段时，沿用原恢复核验。有提供证据的归档始终接受比对。
+`verify-release` 将三条记录与指定构建版本的在线事件账本逐条比对。命令用操作 ID、事件序号、状态、微秒精度时间和派发 Worker 版本重新计算指纹，核对在线响应与签名归档。序号或指纹不符、API 未提供指纹，或策略要求时证据缺失，都会阻止发布。报告给出 `event_continuity_verified` 和对应问题码。旧策略及归档都未使用本字段时，沿用原恢复核验。有提供证据的归档始终接受比对。
 
 签名证据中的同名 `recovery` 项引用三份独立归档，并保存原始文件的 SHA-256。
 

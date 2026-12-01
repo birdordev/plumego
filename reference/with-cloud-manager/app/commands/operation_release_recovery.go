@@ -70,9 +70,9 @@ type releaseRecoveryEventAnchor struct {
 	Fingerprint string `json:"cursor_fingerprint"`
 }
 
-func (a releaseRecoveryEventAnchor) matches(event operations.OperationEvent) bool {
+func (a releaseRecoveryEventAnchor) matches(operation string, event operations.OperationEvent) bool {
 	return event.Sequence > 0 && a.Sequence == strconv.FormatInt(event.Sequence, 10) &&
-		operations.ValidEventCursorFingerprint(a.Fingerprint) && a.Fingerprint == event.CursorFingerprint
+		a.Fingerprint == event.CursorFingerprint && a.Fingerprint == event.CursorFingerprintFor(operation)
 }
 
 type releaseRecoveryResult struct {
@@ -245,13 +245,13 @@ func (c *releaseRecoveryEventContinuity) issues(confirmed, recovered releaseVeri
 		return []string{"recovery_event_continuity_missing"}
 	}
 	var issues []string
-	if !c.ConfirmedTerminal.matches(confirmed.terminalEvent) {
+	if !c.ConfirmedTerminal.matches(confirmed.operation.ID, confirmed.terminalEvent) {
 		issues = append(issues, "recovery_confirmed_terminal_event_unverified")
 	}
-	if !c.RecoveredDispatch.matches(recovered.dispatchEvent) {
+	if !c.RecoveredDispatch.matches(recovered.operation.ID, recovered.dispatchEvent) {
 		issues = append(issues, "recovery_dispatch_event_unverified")
 	}
-	if !c.RecoveredTerminal.matches(recovered.terminalEvent) {
+	if !c.RecoveredTerminal.matches(recovered.operation.ID, recovered.terminalEvent) {
 		issues = append(issues, "recovery_settlement_event_unverified")
 	}
 	return issues

@@ -157,6 +157,9 @@ func TestOperationReleaseRecoveryEventContinuity(t *testing.T) {
 		{name: "dispatch sequence differs by one", issue: "recovery_dispatch_event_unverified", edit: func(f *releaseRecoveryFixture) {
 			f.timeline.EventContinuity.RecoveredDispatch.Sequence = "9007199254740992"
 		}},
+		{name: "dispatch timestamp differs with preserved fingerprint", issue: "recovery_dispatch_event_unverified", edit: func(f *releaseRecoveryFixture) {
+			f.dispatchedAt = f.dispatchedAt.Add(time.Microsecond)
+		}},
 		{name: "older API omits fingerprint", issue: "recovery_settlement_event_unverified", edit: func(f *releaseRecoveryFixture) {
 			f.liveEventContinuity.RecoveredTerminal.Fingerprint = ""
 		}},
@@ -246,10 +249,14 @@ func newReleaseRecoveryFixture(t *testing.T) releaseRecoveryFixture {
 		Failures: f.gate.records[0].Failures}
 	f.finishedAt, f.dispatchedAt = point.Add(5*time.Second), start.Add(90*time.Second)
 	f.outcomeReason = "desired_state_observed"
+	anchor := func(operation string, sequence int64, status string, at time.Time, revision string) releaseRecoveryEventAnchor {
+		event := operations.OperationEvent{Sequence: sequence, Status: status, RecordedAt: at, DispatchWorkerRevision: revision}
+		return releaseRecoveryEventAnchor{Sequence: strconv.FormatInt(sequence, 10), Fingerprint: event.CursorFingerprintFor(operation)}
+	}
 	f.liveEventContinuity = releaseRecoveryEventContinuity{
-		ConfirmedTerminal: releaseRecoveryEventAnchor{Sequence: "9", Fingerprint: strings.Repeat("a", 64)},
-		RecoveredDispatch: releaseRecoveryEventAnchor{Sequence: strconv.FormatInt(recoveryDispatchSequence, 10), Fingerprint: strings.Repeat("b", 64)},
-		RecoveredTerminal: releaseRecoveryEventAnchor{Sequence: strconv.FormatInt(recoveryDispatchSequence+1, 10), Fingerprint: strings.Repeat("c", 64)},
+		ConfirmedTerminal: anchor(f.timeline.ConfirmedOperation, 9, "succeeded", start.Add(2*time.Minute), ""),
+		RecoveredDispatch: anchor(f.timeline.RecoveredOperation, recoveryDispatchSequence, "applying", f.dispatchedAt, p.Revision),
+		RecoveredTerminal: anchor(f.timeline.RecoveredOperation, recoveryDispatchSequence+1, "succeeded", f.finishedAt, ""),
 	}
 	coverage := &delivery.ReceiptCoverage{From: start, Until: point.Add(7 * time.Second)}
 	f.manifest = delivery.ReceiptManifest{Sink: "it-backup", Tenant: p.Tenant, Project: p.Project, Coverage: coverage}

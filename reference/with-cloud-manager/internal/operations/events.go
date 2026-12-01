@@ -77,7 +77,8 @@ func ValidEventCursorFingerprint(value string) bool {
 	return true
 }
 
-func (e OperationEvent) fingerprint(operation string) string {
+// CursorFingerprintFor 根据操作 ID 和事件内容计算分页指纹。
+func (e OperationEvent) CursorFingerprintFor(operation string) string {
 	digest := sha256.Sum256(fmt.Appendf(nil, "operation-event-v1\n%s\n%d\n%s\n%d\n%s",
 		operation, e.Sequence, e.Status, e.RecordedAt.UnixMicro(), e.DispatchWorkerRevision))
 	return hex.EncodeToString(digest[:])
@@ -131,7 +132,7 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			if err != nil || event.fingerprint(id) != cursor.Fingerprint {
+			if err != nil || event.CursorFingerprintFor(id) != cursor.Fingerprint {
 				return &EventCursorConflict{LastSequence: lastSequence, Diverged: true}
 			}
 			page.VerifiedAfterFingerprint = cursor.Fingerprint
@@ -155,7 +156,7 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 			if err := rows.Scan(&event.Sequence, &event.Status, &event.RecordedAt, &event.DispatchWorkerRevision); err != nil {
 				return err
 			}
-			event.CursorFingerprint = event.fingerprint(id)
+			event.CursorFingerprint = event.CursorFingerprintFor(id)
 			page.Events = append(page.Events, event)
 			page.NextAfter = event.Sequence
 		}
