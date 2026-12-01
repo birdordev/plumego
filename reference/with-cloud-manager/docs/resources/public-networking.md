@@ -36,6 +36,8 @@ cloud-manager refresh-huawei-dns-zone tenant-id account-id zone-id
 
 创建、修改或启用指向同一托管区的 CNAME 时，API 使用完整的记录快照检查目标链，发现环路返回 `409 Conflict`。Worker 在派发前复核当前快照和厂商记录列表，观察到写入结果后再次检查。检查会考虑托管区内的通配符、记录线路和默认线路回落，在子区委派、DNAME 重定向或托管区边界处停止。Worker 凭据需要同时具备该区域的完整记录列表读取权限。可通过停用或删除已有记录解除环路。通配符匹配及别名链规则参见 [RFC 4592](https://www.rfc-editor.org/rfc/rfc4592.html#section-3.3.1) 和 [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034.html#section-3.6.2)。
 
+创建、修改或启用 CNAME 时还会检查其名称是否会成为现有 MX 或 NS 的别名目标，包括通配符命中。即使 CNAME 指向区外，这项检查仍适用。校验按快照中的线路和默认线路回落判断，子区委派以下的记录由其权威区负责。派发前复核若发现冲突，Worker 拒绝写入。写入后若观察到冲突，操作转待复核，可在修复记录后恢复只读观测。滚动部署期间冻结相关 DNS 写入，升级全部 API 和操作 Worker 后再恢复。 [RFC 2181](https://www.rfc-editor.org/rfc/rfc2181.html#section-10.3)
+
 ## 管理 MX 记录
 
 应用 `0260_dns_mx_operations` 并升级 API 和长操作 Worker。MX 的创建、修改、启停和删除进入 `cmp.dns.mx.v1` 队列，继续使用独立审批、同区互斥和现有的四个 DNS 写入开关。回退到旧 Worker 前，停止受理并排空 MX 队列。
@@ -49,6 +51,8 @@ cloud-manager refresh-huawei-dns-zone tenant-id account-id zone-id
 | 华为云 DNS | 从一个邮箱服务器创建默认线路记录集。修改同一记录集可以填写最多 50 个值。Worker 复核默认线路及健康检查、别名关联。 | [记录值规则](https://support.huaweicloud.com/usermanual-dns/dns_usermanual_0601.html) · [修改记录集](https://support.huaweicloud.com/api-dns/UpdateRecordSets.html) |
 
 普通 MX 写入要求填写邮件服务器域名。已启用的 Null MX `0 .` 可以改为普通邮件服务器，也可以先停用再删除。应配置直接拥有 A 或 AAAA 记录的邮件服务器域名。变更成功表示厂商控制面已确认记录，邮件投递与递归解析器缓存需在实际域名上验证。 [MX 目标规则](https://www.rfc-editor.org/rfc/rfc2181.html#section-10.3) · [Null MX](https://www.rfc-editor.org/rfc/rfc7505.html#section-3)
+
+创建、修改或启用 MX 时，同区且由该区负责的邮件服务器不能命中 CNAME，也不能位于 DNAME 重定向下。API 对快照中的冲突返回 `409 Conflict`，Worker 在派发前和结果读回时复核。同区检查以盘点和厂商记录列表为依据，区外邮件服务器及最终投递由目标环境验收。 [DNAME 重定向](https://www.rfc-editor.org/rfc/rfc6672.html#section-3.1)
 
 ## 创建公网 DNS 记录
 

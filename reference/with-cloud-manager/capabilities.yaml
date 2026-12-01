@@ -15,6 +15,7 @@ platform:
   priority-cloud-dns-record-update: approved-active-address-and-ttl-update-with-exact-readback
   priority-cloud-dns-cname-cycle-check: same-zone-snapshot-and-provider-readback-on-create-update-enable
   priority-cloud-dns-mx: independently-approved-create-update-status-and-disabled-delete-with-priority-readback
+  priority-cloud-dns-alias-dependencies: same-zone-mx-and-ns-alias-conflicts-checked-on-admission-dispatch-and-readback
   priority-cloud-bucket-encryption-enable: approved-unconfigured-to-provider-managed-aes256-with-authoritative-observation
   priority-cloud-bucket-versioning-change: approved-incarnation-scoped-single-dispatch-and-authoritative-observation
   priority-cloud-instance-retirement: independently-approved-system-disk-bound-single-dispatch-and-two-evidence-rounds

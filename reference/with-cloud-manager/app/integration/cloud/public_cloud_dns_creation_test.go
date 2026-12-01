@@ -259,6 +259,34 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 		f.loopTarget.Store(nil)
 		base = body(spec, snapshot.ObservedAt)
 	}
+	if f.alias || f.mx {
+		setConflict := f.redirectMailTarget
+		if f.alias {
+			setConflict = func(active bool) {
+				if active {
+					f.mailTarget.Store(&spec.Name)
+				} else {
+					f.mailTarget.Store(nil)
+				}
+			}
+		}
+		observed := assertDNSDependencyConflict(t, setConflict, func() time.Time {
+			if err := refresh(); err != nil {
+				t.Fatal(err)
+			}
+			testsupport.DecodeProjectData(t, request(http.MethodGet, recordsPath, actor, "", nil, http.StatusOK), &snapshot)
+			return snapshot.ObservedAt
+		}, func(key string, observed time.Time, status int) operations.Operation {
+			return submit("project", key, body(spec, observed), status)
+		}, func(op operations.Operation) {
+			approve(op)
+			wait(op, "failed")
+			if f.writes.Load() != 0 {
+				t.Fatal("DNS dependency conflict reached create")
+			}
+		})
+		base = body(spec, observed)
+	}
 	drifted := submit("project", "drifted", base, http.StatusAccepted)
 	f.created.Store(&dnsFixtureCreatedRecord{DNSRecordSpec: spec})
 	approve(drifted)
@@ -354,7 +382,7 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 
 func (f *dnsCreationFixture) spec() provider.DNSRecordSpec {
 	if f.mx {
-		return provider.DNSRecordSpec{Name: "www-new.example.test", Type: "MX", Value: "20 mx-new.example.net", TTL: 600}
+		return provider.DNSRecordSpec{Name: "www-new.example.test", Type: "MX", Value: "20 www-099.example.test", TTL: 600}
 	}
 	if f.alias {
 		return provider.DNSRecordSpec{Name: "www-new.example.test", Type: "CNAME", Value: "edge-new.example.net", TTL: 600}

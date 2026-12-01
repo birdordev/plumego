@@ -39,7 +39,7 @@ func (c *Client) PrepareDNSRecordCreation(ctx context.Context, scope provider.Sc
 			return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 		}
 	}
-	if spec.AliasChange(c.name, "").HasLoop(zone, c.name, records) {
+	if spec.DefaultLineRecord(c.name).ConflictsWithTopology(zone, c.name, records) {
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	switch c.name {
@@ -102,7 +102,7 @@ func (c *Client) ObserveDNSRecordCreation(ctx context.Context, scope provider.Sc
 		return "", &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	if enabled, _ := provider.DNSRecordEnabled(c.name, found.Status); enabled {
-		if found.AliasChange().HasLoop(zone, c.name, records) {
+		if found.ConflictsWithTopology(zone, c.name, records) {
 			return "", &provider.Failure{Kind: provider.PreconditionFailed}
 		}
 		return receiptID, nil

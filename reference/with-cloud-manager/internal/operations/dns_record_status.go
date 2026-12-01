@@ -59,7 +59,7 @@ func (s Store) SubmitDNSRecordStatus(ctx context.Context, token string, scope id
 				return nil, ErrInvalid
 			}
 			if change.Enabled {
-				if err := checkDNSAliasSnapshot(ctx, tx, target, zone, record.AliasChange(), input.ObservedAt); err != nil {
+				if err := checkDNSRecordTopology(ctx, tx, target, zone, record, input.ObservedAt); err != nil {
 					return nil, err
 				}
 			}
@@ -111,7 +111,7 @@ func checkDNSRecordStatus(ctx context.Context, tx *sql.Tx, w *work) (int64, erro
 			return 0, identity.ErrAccountStale
 		}
 		if change.Enabled {
-			if err := checkDNSAliasSnapshot(ctx, tx, target, zone, record.AliasChange(), time.Time{}); err != nil {
+			if err := checkDNSRecordTopology(ctx, tx, target, zone, record, time.Time{}); err != nil {
 				return 0, err
 			}
 		}

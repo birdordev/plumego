@@ -7,8 +7,8 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func (c *Client) checkDNSAliasChain(ctx context.Context, scope provider.Scope, zone provider.DNSZoneRef, alias provider.DNSAliasChange, observed provider.DNSRecord) error {
-	if !alias.TargetsZone(zone) {
+func (c *Client) checkDNSRecordTopology(ctx context.Context, scope provider.Scope, zone provider.DNSZoneRef, proposed provider.DNSRecord, observed provider.DNSRecord) error {
+	if !proposed.NeedsTopologyCheck(zone) {
 		return nil
 	}
 	records, err := c.ReadDNSRecords(ctx, scope, zone)
@@ -18,7 +18,7 @@ func (c *Client) checkDNSAliasChain(ctx context.Context, scope provider.Scope, z
 	sameRecord := slices.ContainsFunc(records, func(record provider.DNSRecord) bool {
 		return record.Status == observed.Status && observed.MatchesData(record)
 	})
-	if !sameRecord || alias.HasLoop(zone, c.name, records) {
+	if !sameRecord || proposed.ConflictsWithTopology(zone, c.name, records) {
 		return &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return nil

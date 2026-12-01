@@ -57,7 +57,7 @@ func DNSCreationTarget(ctx context.Context, tx *sql.Tx, target MutationTarget, z
 	return zone, records, err
 }
 
-func DNSAliasSnapshot(ctx context.Context, tx *sql.Tx, target MutationTarget, zone provider.DNSZoneRef, observed time.Time) ([]provider.DNSRecord, error) {
+func DNSRecordTopologySnapshot(ctx context.Context, tx *sql.Tx, target MutationTarget, zone provider.DNSZoneRef, observed time.Time) ([]provider.DNSRecord, error) {
 	var encoded []byte
 	err := tx.QueryRowContext(ctx, `SELECT snapshot.records
 		FROM cmp_dns_zone_records AS snapshot JOIN cmp_inventory_objects AS o USING(scope_id,external_id)

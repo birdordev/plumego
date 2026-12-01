@@ -5,13 +5,6 @@ import (
 	"strings"
 )
 
-type DNSAliasChange struct {
-	RecordID string
-	Owner    string
-	Line     string
-	Target   string
-}
-
 func DNSDefaultRecordLine(vendor string) string {
 	switch vendor {
 	case TencentCVM:
@@ -23,30 +16,17 @@ func DNSDefaultRecordLine(vendor string) string {
 	}
 }
 
-func (s DNSRecordSpec) AliasChange(vendor, recordID string) DNSAliasChange {
-	if s.Type != "CNAME" {
-		return DNSAliasChange{}
-	}
-	return DNSAliasChange{RecordID: recordID, Owner: s.Name, Line: DNSDefaultRecordLine(vendor), Target: s.Value}
-}
-
-func (r DNSRecord) AliasChange() DNSAliasChange {
-	if r.Type != "CNAME" || len(r.Values) != 1 {
-		return DNSAliasChange{}
-	}
-	return DNSAliasChange{RecordID: r.ID, Owner: r.Name, Line: r.Line, Target: r.Values[0]}
-}
-
-func (a DNSAliasChange) TargetsZone(zone DNSZoneRef) bool {
-	return zone.Name != "" && a.Target != "" && dnsZoneContains(zone.Name, a.Target)
-}
-
 func dnsZoneContains(zoneName, name string) bool {
 	return name == zoneName || strings.HasSuffix(name, "."+zoneName)
 }
 
+type dnsAliasLine struct {
+	targets []string
+	mx, ns  bool
+}
+
 type dnsAliasNode struct {
-	lines      map[string][]string
+	lines      map[string]dnsAliasLine
 	delegation bool
 	dname      bool
 }
@@ -55,34 +35,6 @@ type dnsAliasGraph struct {
 	zone        string
 	defaultLine string
 	nodes       map[string]*dnsAliasNode
-}
-
-func (a DNSAliasChange) HasLoop(zone DNSZoneRef, vendor string, records []DNSRecord) bool {
-	if !a.TargetsZone(zone) || !dnsZoneContains(zone.Name, a.Owner) {
-		return false
-	}
-	defaultLine := DNSDefaultRecordLine(vendor)
-	graph := dnsAliasGraph{zone: zone.Name, defaultLine: defaultLine, nodes: make(map[string]*dnsAliasNode, len(records)+2)}
-	lines := map[string]struct{}{a.Line: {}}
-	for _, r := range records {
-		if (a.RecordID != "" && r.ID == a.RecordID) || r.Status == "disable" || !dnsZoneContains(zone.Name, r.Name) {
-			continue
-		}
-		if a.Line == defaultLine && r.Type == "CNAME" {
-			lines[r.Line] = struct{}{}
-		}
-		graph.add(r)
-	}
-	graph.add(DNSRecord{Name: a.Owner, Type: "CNAME", Line: a.Line, Values: []string{a.Target}})
-	for line := range lines {
-		if !slices.Contains(graph.targets(a.Owner, line), a.Target) {
-			continue
-		}
-		if graph.hasCycle(a.Target, line) {
-			return true
-		}
-	}
-	return false
 }
 
 func (g *dnsAliasGraph) add(record DNSRecord) {
@@ -101,25 +53,34 @@ func (g *dnsAliasGraph) add(record DNSRecord) {
 	node.delegation = node.delegation || (record.Type == "NS" && record.Name != g.zone)
 	node.dname = node.dname || record.Type == "DNAME"
 	if node.lines == nil {
-		node.lines = make(map[string][]string)
+		node.lines = make(map[string]dnsAliasLine)
 	}
-	if record.Type == "CNAME" {
-		node.lines[record.Line] = append(node.lines[record.Line], record.Values...)
-	} else if _, exists := node.lines[record.Line]; !exists {
-		node.lines[record.Line] = nil
+	line := node.lines[record.Line]
+	switch record.Type {
+	case "CNAME":
+		line.targets = append(line.targets, record.Values...)
+	case "MX":
+		line.mx = true
+	case "NS":
+		line.ns = true
 	}
+	node.lines[record.Line] = line
 }
 
-func (g *dnsAliasGraph) targets(name, line string) []string {
+// source 查找地址查询实际使用的节点，并标识本区 DNAME 产生的重定向。
+func (g *dnsAliasGraph) source(name string, allowDelegationOwner bool) (*dnsAliasNode, bool) {
 	if !dnsZoneContains(g.zone, name) {
-		return nil
+		return nil, false
 	}
 	var source *dnsAliasNode
 	found := false
 	for path := name; ; {
 		if node := g.nodes[path]; node != nil {
-			if node.delegation || (path != name && node.dname) {
-				return nil
+			if node.delegation && (path != name || !allowDelegationOwner) {
+				return nil, false
+			}
+			if node.dname && path != name {
+				return nil, true
 			}
 			if !found {
 				source = node
@@ -134,13 +95,35 @@ func (g *dnsAliasGraph) targets(name, line string) []string {
 		}
 		_, path, _ = strings.Cut(path, ".")
 	}
-	if source == nil {
+	return source, false
+}
+
+func (g *dnsAliasGraph) selectAliasLine(node *dnsAliasNode, line string) string {
+	if _, exists := node.lines[line]; exists {
+		return line
+	}
+	return g.defaultLine
+}
+
+func (g *dnsAliasGraph) targets(name, line string) []string {
+	node, _ := g.source(name, false)
+	if node == nil {
 		return nil
 	}
-	if targets, exists := source.lines[line]; exists {
-		return targets
+	return node.lines[g.selectAliasLine(node, line)].targets
+}
+
+func (g *dnsAliasGraph) createsCycle(proposed DNSRecord, views map[string]struct{}) bool {
+	target := proposed.Values[0]
+	if !dnsZoneContains(g.zone, target) {
+		return false
 	}
-	return source.lines[g.defaultLine]
+	for line := range views {
+		if slices.Contains(g.targets(proposed.Name, line), target) && g.hasCycle(target, line) {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *dnsAliasGraph) hasCycle(start, line string) bool {

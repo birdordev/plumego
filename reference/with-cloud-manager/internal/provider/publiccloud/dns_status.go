@@ -24,7 +24,7 @@ func (c *Client) PrepareDNSRecordStatus(ctx context.Context, scope provider.Scop
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	if change.Enabled {
-		if err := c.checkDNSAliasChain(ctx, scope, change.Zone, found.AliasChange(), found); err != nil {
+		if err := c.checkDNSRecordTopology(ctx, scope, change.Zone, found, found); err != nil {
 			return nil, err
 		}
 	}
@@ -49,7 +49,7 @@ func (c *Client) ObserveDNSRecordStatus(ctx context.Context, scope provider.Scop
 	}
 	if record.Status == change.DesiredStatus(c.name) {
 		if change.Enabled {
-			if err := c.checkDNSAliasChain(ctx, scope, change.Zone, record.AliasChange(), record); err != nil {
+			if err := c.checkDNSRecordTopology(ctx, scope, change.Zone, record, record); err != nil {
 				return "", err
 			}
 		}

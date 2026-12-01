@@ -300,6 +300,23 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 	if f.alias || f.mx {
 		f.enable.Store(true)
 		writeAccess.Store(true)
+		if f.mx {
+			f.lastUpdate.Store(&dnsFixtureUpdateRecord{values: []string{"20 www-099.example.test"}, ttl: 60})
+			assertDNSDependencyConflict(t, f.redirectMailTarget, func() time.Time {
+				if err := refresh(); err != nil {
+					t.Fatal(err)
+				}
+				testsupport.DecodeProjectData(t, request(http.MethodGet, recordsPath, actor, "", "", nil, http.StatusOK), &snapshot)
+				return snapshot.ObservedAt
+			}, func(key string, observed time.Time, status int) operations.Operation {
+				return submit("project", key, body(f.recordID(), observed, true), status)
+			}, func(op operations.Operation) {
+				approve(op)
+				if done := wait(op, "failed"); done.OutcomeReason != "dns_record_status_preconditions_unconfirmed" || f.writes.Load() != 1 {
+					t.Fatalf("DNS dependency conflict reached enable: %+v", done)
+				}
+			})
+		}
 		op := submit("project", "enable-record", body(f.recordID(), snapshot.ObservedAt, true), http.StatusAccepted)
 		approve(op)
 		wait(op, "succeeded")

@@ -166,7 +166,7 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 			invalid.Values = []string{"0 mx.example.net"}
 			send("priority-out-of-range", invalid, http.StatusBadRequest)
 		}
-		update.Values[0] = strings.Replace(update.Values[0], "10 ", "20 ", 1)
+		update.Values[0] = "20 www-099.example.test"
 	}
 	invalid.Values, invalid.TTL = snapshot.Records[0].Values, snapshot.Records[0].TTL
 	send("no-change", invalid, http.StatusBadRequest)
@@ -199,6 +199,20 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 			t.Fatalf("remote alias loop reached the write: %+v", done)
 		}
 		f.loopTarget.Store(nil)
+	}
+	if f.mx {
+		update.ObservedAt = assertDNSDependencyConflict(t, f.redirectMailTarget, func() time.Time {
+			refresh()
+			snapshot = read()
+			return snapshot.ObservedAt
+		}, func(key string, observed time.Time, status int) operations.Operation {
+			return send(key, withDNSUpdateObservation(update, observed), status)
+		}, func(op operations.Operation) {
+			approve(op)
+			if done := wait(op, "failed"); done.OutcomeReason != "dns_record_update_preconditions_unconfirmed" || f.updateWrites.Load() != 0 {
+				t.Fatalf("DNS dependency conflict reached update: %+v", done)
+			}
+		})
 	}
 	f.drift.Store(true)
 	stale := send("remote-drift", update, http.StatusAccepted)
@@ -271,6 +285,7 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	}
 	allowWrite.Store(false)
 	f.drift.Store(false)
+	f.redirectMailTarget(false)
 	retryNameChangeObservation(t, store, scope, reviewer, unknown.ID)
 	wait(unknown, "succeeded")
 	if f.updateWrites.Load() != 2 {

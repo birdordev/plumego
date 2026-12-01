@@ -66,6 +66,7 @@ type dnsFixture struct {
 	created      atomic.Pointer[dnsFixtureCreatedRecord]
 	lastUpdate   atomic.Pointer[dnsFixtureUpdateRecord]
 	loopTarget   atomic.Pointer[string]
+	mailTarget   atomic.Pointer[string]
 }
 
 func TestAcceptancePublicCloudDNS(t *testing.T) {
@@ -425,6 +426,9 @@ func (f *dnsFixture) recordsPage(offset int) any {
 		}
 		if target := f.loopTarget.Load(); i == 99 && target != nil {
 			typ, value = "CNAME", *target
+		}
+		if target := f.mailTarget.Load(); i == 98 && target != nil {
+			typ, value = "MX", "10 "+*target
 		}
 		id := i + 1
 		if i == 100 && f.mode.Load() == 3 {

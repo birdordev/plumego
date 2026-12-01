@@ -2,7 +2,7 @@ package provider
 
 import "testing"
 
-func TestDNSAliasChangeHasLoop(t *testing.T) {
+func TestDNSAliasTopologyCycles(t *testing.T) {
 	zone := DNSZoneRef{ID: "zone-example", Name: "example.test"}
 	alias := func(owner, target, line string) DNSRecord {
 		return DNSRecord{ID: owner + ":" + line, Name: owner, Type: "CNAME", Line: line, Values: []string{target}, Status: "enable"}
@@ -31,7 +31,7 @@ func TestDNSAliasChangeHasLoop(t *testing.T) {
 		{"dname boundary", alias("a.example.test", "b.child.example.test", "0"), []DNSRecord{{Name: "child.example.test", Type: "DNAME", Line: "0"}, alias("b.child.example.test", "a.example.test", "0")}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := tc.candidate.AliasChange().HasLoop(zone, TencentCVM, tc.records); got != tc.want {
+			if got := tc.candidate.ConflictsWithTopology(zone, TencentCVM, tc.records); got != tc.want {
 				t.Fatalf("loop=%t want=%t", got, tc.want)
 			}
 		})

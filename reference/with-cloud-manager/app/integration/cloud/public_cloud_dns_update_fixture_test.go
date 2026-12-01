@@ -120,7 +120,11 @@ func (f *dnsUpdateFixture) writeUpdate(t *testing.T, w http.ResponseWriter, r *h
 	f.updateWrites.Add(1)
 	f.lastUpdate.Store(&update)
 	if f.loseReceipt.Load() {
-		f.drift.Store(true)
+		if f.mx {
+			f.redirectMailTarget(true)
+		} else {
+			f.drift.Store(true)
+		}
 		panic(http.ErrAbortHandler)
 	}
 	switch f.vendor {
