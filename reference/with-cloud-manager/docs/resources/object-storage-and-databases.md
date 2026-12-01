@@ -116,6 +116,20 @@ cloud-manager assets bucket-acl TENANT PROJECT BUCKET_ID --account ACCOUNT
 
 状态按发现的最强公开授权分为 `no_public_grant`、`public_read`、`public_write` 和 `public_admin`。公开读取类包括读取桶或读取 ACL，公开管理包括改写 ACL。COS 的所有用户和所有已认证用户组都纳入评估。OSS 映射桶 ACL 的三种预设。OBS 纳入 Everyone 及含通配符的账号授权。桶策略、对象 ACL 和公共访问阻断也会影响实际访问，需要各自的证据。[腾讯云 COS 桶 ACL](https://cloud.tencent.cn/document/product/436/7733) · [阿里云 OSS 桶 ACL](https://www.alibabacloud.com/help/tc/oss/developer-reference/getbucketacl) · [华为云 OBS 桶 ACL](https://support.huaweicloud.com/api-obs/obs_04_0031.html)
 
+## 桶级公共访问阻断
+
+执行 `cloud-manager migrate` 应用 `0268_bucket_public_access_block`，升级 API 与盘点控制器。在 OSS 或 OBS 账号下登记 `object-bucket-public-access-block` 采集计划，地域使用 `global`，留空资源 ID。计划沿用桶配置采集的账号预算、分批续跑和凭据代次校验，不计入全量盘点覆盖。回退控制器前先停用计划并排空在途批次。
+
+OSS 使用签名请求读取桶的单一开关，需要 `oss:GetBucketPublicAccessBlock`。OBS 使用针对同一桶的临时凭据和 `obs:bucket:GetBucketPublicAccessBlock` 读取四个开关。全部开启映射为 `enabled`，全部关闭映射为 `disabled`，OBS 只开启部分时映射为 `partial`。COS 在这项报告中归为 `not_applicable`。权限拒绝、地域接口返回 405、未知响应和桶重建均不刷新观测。 [OSS 桶级读取](https://www.alibabacloud.com/help/en/oss/developer-reference/getbucketpublicaccessblock) · [OBS 桶级读取](https://support.huaweicloud.com/intl/en-us/api-obs/obs_04_0175.html) · [COS 操作清单](https://cloud.tencent.com.cn/document/product/436/10111)
+
+```sh
+cloud-manager refresh-alibaba-bucket-public-access-block TENANT ACCOUNT BUCKET_ID
+cloud-manager refresh-huawei-bucket-public-access-block TENANT ACCOUNT BUCKET_ID
+cloud-manager assets bucket-public-access-block TENANT PROJECT BUCKET_ID --account ACCOUNT
+```
+
+项目 API `GET /v1/tenants/{tenant}/projects/{project}/assets/object-buckets/{asset}/public-access-block?account=ACCOUNT` 返回状态和采集时间。控制台的 OSS 和 OBS 桶详情提供相同快照。配置只反映桶级控制，评估实际访问还需核对账号级阻断、桶策略、对象 ACL 和访问点权限。
+
 ## 对象桶防护报告
 
 控制台「治理 → 对象桶防护」和项目 API `GET /v1/tenants/{tenant}/projects/{project}/governance/bucket-protection` 汇总三家云的桶默认加密、版本控制、ACL 和观测覆盖。点击桶名可打开带账号和完整资产 ID 筛选的资源清单。报告从本地资产库和已采集快照读取，可按厂商、账号和实际地域筛选。
@@ -127,7 +141,7 @@ cloud-manager governance bucket-protection TENANT PROJECT \
 
 有效观测窗口默认 86400 秒，可设置 60 至 604800 秒。过期结果保留已知状态和观测时间。资产盘点待确认、凭据不匹配或缺少快照时，对应配置显示为无有效观测。只有有效观测才计入明确未配置默认加密或版本控制未启用，后者包含未开启和已暂停。
 
-`finding` 支持 `inventory_unavailable`、`encryption_unconfigured`、`versioning_inactive`、`acl_public`、`encryption_needs_observation`、`versioning_needs_observation`、`acl_needs_observation`，只影响明细。汇总保留当前厂商、账号和地域范围内的全部可见桶。明细按账号和完整资产 ID 续页，默认每页 50 条，最大 100 条。续页时保留筛选项，并将 `next` 传给 `after`。
+`finding` 支持 `inventory_unavailable`、`encryption_unconfigured`、`versioning_inactive`、`acl_public`、`encryption_needs_observation`、`versioning_needs_observation`、`acl_needs_observation`、`public_access_block_incomplete` 和 `public_access_block_needs_observation`，只影响明细。桶级阻断未完全启用需有当期的 `partial` 或 `disabled` 快照。待观测涵盖过期或缺失快照的适用桶。汇总保留当前厂商、账号和地域范围内的全部可见桶。明细按账号和完整资产 ID 续页，默认每页 50 条，最大 100 条。续页时保留筛选项，并将 `next` 传给 `after`。
 
 ## 对象桶防护告警
 

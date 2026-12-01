@@ -499,6 +499,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := inventory.MigrateBucketACL(ctx, db); err != nil {
 		return errors.New("object bucket ACL migration failed")
 	}
+	if err := inventory.MigrateBucketPublicAccessBlock(ctx, db); err != nil {
+		return errors.New("object bucket public access block migration failed")
+	}
 	return nil
 }
 
@@ -563,6 +566,7 @@ func ValidCommand(args []string) bool {
 		return len(args) == 5 && args[4] != ""
 	case "refresh-tencent-dns-zone", "refresh-alibaba-dns-zone", "refresh-huawei-dns-zone",
 		"refresh-tencent-bucket-acl", "refresh-alibaba-bucket-acl", "refresh-huawei-bucket-acl",
+		"refresh-alibaba-bucket-public-access-block", "refresh-huawei-bucket-public-access-block",
 		"refresh-tencent-bucket-versioning", "refresh-alibaba-bucket-versioning", "refresh-huawei-bucket-versioning",
 		"refresh-tencent-bucket-encryption", "refresh-alibaba-bucket-encryption", "refresh-huawei-bucket-encryption":
 		return len(args) == 4 && args[3] != ""

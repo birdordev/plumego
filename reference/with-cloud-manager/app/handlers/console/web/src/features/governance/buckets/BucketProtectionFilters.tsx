@@ -7,6 +7,8 @@ const findings = [
   ['inventory_unavailable', translate('ui.asset_inventory_pending_confirmation')],
   ['encryption_unconfigured', translate('ui.no_default_encryption_configured')],
   ['versioning_inactive', translate('ui.version_control_not_enabled')],
+  ['public_access_block_incomplete', translate('ui.bucket_public_access_block_incomplete')],
+  ['public_access_block_needs_observation', translate('ui.bucket_public_access_block_needs_observation')],
   ['acl_public', translate('ui.bucket_acl_public')],
   ['encryption_needs_observation', translate('ui.default_encryption_to_be_observed')],
   ['versioning_needs_observation', translate('ui.version_control_to_be_observed')],

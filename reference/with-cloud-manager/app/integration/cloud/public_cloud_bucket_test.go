@@ -170,6 +170,7 @@ func testPublicCloudBucketInventory(t *testing.T, f *bucketFixture) {
 	versioningPath := testPublicCloudBucketVersioning(t, db, app, f, actor, retiredID, path, transport)
 	encryptionPath := testPublicCloudBucketEncryption(t, db, app, f, actor, retiredID, path, transport)
 	aclPath := testPublicCloudBucketACL(t, db, app, f, actor, retiredID, path, transport)
+	blockPath := testPublicCloudBucketPublicAccessBlock(t, db, app, f, actor, retiredID, path, transport)
 	var retained inventory.BucketVersioningSnapshot
 	testsupport.DecodeProjectData(t, scheduleResponse(t, app, http.MethodGet, versioningPath, actor, "", "", http.StatusOK), &retained)
 	if retained.State != provider.BucketVersioningEnabled {
@@ -186,6 +187,10 @@ func testPublicCloudBucketInventory(t *testing.T, f *bucketFixture) {
 	scheduleResponse(t, app, http.MethodGet, encryptionPath, actor, "", "", http.StatusNotFound)
 	scheduleResponse(t, app, http.MethodGet, strings.Replace(aclPath, "/project/", "/other/", 1), actor, "", "", http.StatusOK)
 	scheduleResponse(t, app, http.MethodGet, aclPath, actor, "", "", http.StatusNotFound)
+	if blockPath != "" {
+		scheduleResponse(t, app, http.MethodGet, strings.Replace(blockPath, "/project/", "/other/", 1), actor, "", "", http.StatusOK)
+		scheduleResponse(t, app, http.MethodGet, blockPath, actor, "", "", http.StatusNotFound)
+	}
 	f.recreated.Store(true)
 	runFixtureScheduledScan(t, db, inventory.Key{Tenant: "tenant", Account: f.vendor, Region: "global", Kind: provider.ObjectBucket}, f.vendor, ref, scan)
 	lookup := func(project, id, state string) {

@@ -8,7 +8,11 @@
              ELSE 'fresh' END AS versioning_status,
         CASE WHEN NOT inventory_available OR acl_time IS NULL THEN 'unobserved'
              WHEN acl_time < transaction_timestamp() - make_interval(secs => $6::integer) THEN 'stale'
-             ELSE 'fresh' END AS acl_status
+             ELSE 'fresh' END AS acl_status,
+        CASE WHEN provider NOT IN ('alibaba-ecs','huawei-ecs') THEN 'not_applicable'
+             WHEN NOT inventory_available OR block_time IS NULL THEN 'unobserved'
+             WHEN block_time < transaction_timestamp() - make_interval(secs => $6::integer) THEN 'stale'
+             ELSE 'fresh' END AS block_status
     FROM visible
 ), page AS (
     SELECT id,name,account,provider,location,inventory_available,
@@ -20,7 +24,10 @@
             'observed_at', CASE WHEN inventory_available THEN versioning_time END)) AS versioning,
         jsonb_strip_nulls(jsonb_build_object('status', acl_status,
             'state', CASE WHEN inventory_available THEN acl_state END,
-            'observed_at', CASE WHEN inventory_available THEN acl_time END)) AS acl
+            'observed_at', CASE WHEN inventory_available THEN acl_time END)) AS acl,
+        jsonb_strip_nulls(jsonb_build_object('status', block_status,
+            'state', CASE WHEN block_status IN ('fresh','stale') THEN block_state END,
+            'observed_at', CASE WHEN block_status IN ('fresh','stale') THEN block_time END)) AS public_access_block
     FROM posture
     WHERE (account,id) > ($8,$9) AND CASE $7
         WHEN 'inventory_unavailable' THEN NOT inventory_available
@@ -30,6 +37,8 @@
         WHEN 'versioning_needs_observation' THEN versioning_status<>'fresh'
         WHEN 'acl_public' THEN acl_status='fresh' AND acl_state IN ('public_read','public_write','public_admin')
         WHEN 'acl_needs_observation' THEN acl_status<>'fresh'
+        WHEN 'public_access_block_incomplete' THEN block_status='fresh' AND block_state IN ('partial','disabled')
+        WHEN 'public_access_block_needs_observation' THEN block_status IN ('stale','unobserved')
         ELSE true END
     ORDER BY account,id LIMIT $10
 )
@@ -46,5 +55,10 @@ SELECT transaction_timestamp(), count(*), count(*) FILTER (WHERE NOT inventory_a
     count(*) FILTER (WHERE acl_status='stale'),
     count(*) FILTER (WHERE acl_status='unobserved'),
     count(*) FILTER (WHERE acl_status='fresh' AND acl_state IN ('public_read','public_write','public_admin')),
+    count(*) FILTER (WHERE block_status='fresh'),
+    count(*) FILTER (WHERE block_status='stale'),
+    count(*) FILTER (WHERE block_status='unobserved'),
+    count(*) FILTER (WHERE block_status='fresh' AND block_state IN ('partial','disabled')),
+    count(*) FILTER (WHERE block_status='not_applicable'),
     (SELECT COALESCE(jsonb_agg(to_jsonb(page) ORDER BY account,id),'[]'::jsonb) FROM page)
 FROM posture

@@ -1,0 +1,11 @@
+{
+  "ui.bucket_public_access_block_title": "儲存桶層級公開存取阻擋",
+  "ui.bucket_public_access_block_view": "查看公開存取阻擋",
+  "ui.bucket_public_access_block_enabled": "已啟用",
+  "ui.bucket_public_access_block_partial": "部分啟用",
+  "ui.bucket_public_access_block_disabled": "未啟用",
+  "ui.bucket_public_access_block_incomplete": "儲存桶層級阻擋未完全啟用",
+  "ui.bucket_public_access_block_needs_observation": "儲存桶層級阻擋待觀測",
+  "ui.bucket_public_access_block_not_applicable": "不適用",
+  "ui.bucket_public_access_block_scope": "儲存桶層級公開存取阻擋只統計 OSS 和 OBS 的儲存桶層級設定。帳號層級設定及物件實際存取權限需另行確認。"
+}

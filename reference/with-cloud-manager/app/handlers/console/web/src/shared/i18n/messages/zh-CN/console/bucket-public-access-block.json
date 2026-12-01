@@ -1,0 +1,11 @@
+{
+  "ui.bucket_public_access_block_title": "桶级公共访问阻断",
+  "ui.bucket_public_access_block_view": "查看公共访问阻断",
+  "ui.bucket_public_access_block_enabled": "已启用",
+  "ui.bucket_public_access_block_partial": "部分启用",
+  "ui.bucket_public_access_block_disabled": "未启用",
+  "ui.bucket_public_access_block_incomplete": "桶级阻断未完全启用",
+  "ui.bucket_public_access_block_needs_observation": "桶级阻断待观测",
+  "ui.bucket_public_access_block_not_applicable": "不适用",
+  "ui.bucket_public_access_block_scope": "桶级公共访问阻断仅统计 OSS 和 OBS 的桶级配置。账号级设置及对象实际访问权限需单独核验。"
+}

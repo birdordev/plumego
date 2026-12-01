@@ -9,13 +9,14 @@ import (
 )
 
 const (
-	BucketEncryptionScheduleKind = "object-bucket-encryption"
-	BucketVersioningScheduleKind = "object-bucket-versioning"
-	BucketACLScheduleKind        = "object-bucket-acl"
+	BucketEncryptionScheduleKind        = "object-bucket-encryption"
+	BucketVersioningScheduleKind        = "object-bucket-versioning"
+	BucketACLScheduleKind               = "object-bucket-acl"
+	BucketPublicAccessBlockScheduleKind = "object-bucket-public-access-block"
 )
 
 func isBucketSettingSchedule(kind string) bool {
-	return kind == BucketEncryptionScheduleKind || kind == BucketVersioningScheduleKind || kind == BucketACLScheduleKind
+	return kind == BucketEncryptionScheduleKind || kind == BucketVersioningScheduleKind || kind == BucketACLScheduleKind || kind == BucketPublicAccessBlockScheduleKind
 }
 
 func (s Store) PrepareBucketSettingSweep(ctx context.Context, task Task,

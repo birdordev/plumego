@@ -2,10 +2,10 @@ import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { useDetailAction } from '../../../shared/detail/useDetailAction'
 import { addSchedule, changeSchedule, type Schedule } from './api'
-import { hasGlobalScheduleScope, scheduleIntervalBounds, scheduleIntervalLabel, scheduleKindLabel, scheduleKinds, scheduleRegionLabel, scheduleTargetLabel } from './kinds'
+import { hasGlobalScheduleScope, scheduleIntervalBounds, scheduleIntervalLabel, scheduleKindLabel, scheduleKindsForProvider, scheduleRegionLabel, scheduleTargetLabel } from './kinds'
 
-export function ScheduleForm({ target, current, readable, stamp, signal, saved, cancel }: {
-  target: string; current?: Schedule; readable: boolean; stamp: number; signal: AbortSignal; saved: () => void; cancel: () => void
+export function ScheduleForm({ target, current, provider, readable, stamp, signal, saved, cancel }: {
+  target: string; current?: Schedule; provider: string; readable: boolean; stamp: number; signal: AbortSignal; saved: () => void; cancel: () => void
 }) {
   const [kind, setKind] = useState(current?.kind ?? 'instance')
   const [region, setRegion] = useState(current?.region ?? '')
@@ -38,7 +38,7 @@ export function ScheduleForm({ target, current, readable, stamp, signal, saved, 
         setTargetID('')
         setIntervalInput(undefined)
       }}>
-        {scheduleKinds.map((value) => <option value={value} key={value}>{scheduleKindLabel(value)}</option>)}
+        {scheduleKindsForProvider(provider).map((value) => <option value={value} key={value}>{scheduleKindLabel(value)}</option>)}
       </select></label>
       {regional && <label>{translate('ui.region')}<input maxLength={64} required value={region} onChange={(event) => setRegion(event.target.value)} /></label>}
       {targetLabel && <label>{targetLabel}<input maxLength={128} required value={targetID} onChange={(event) => setTargetID(event.target.value)} /></label>}

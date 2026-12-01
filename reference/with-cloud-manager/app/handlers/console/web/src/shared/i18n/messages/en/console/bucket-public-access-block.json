@@ -1,0 +1,11 @@
+{
+  "ui.bucket_public_access_block_title": "Bucket-level public access block",
+  "ui.bucket_public_access_block_view": "View public access block",
+  "ui.bucket_public_access_block_enabled": "Enabled",
+  "ui.bucket_public_access_block_partial": "Partially enabled",
+  "ui.bucket_public_access_block_disabled": "Disabled",
+  "ui.bucket_public_access_block_incomplete": "Bucket block incomplete",
+  "ui.bucket_public_access_block_needs_observation": "Bucket block needs observation",
+  "ui.bucket_public_access_block_not_applicable": "Not applicable",
+  "ui.bucket_public_access_block_scope": "Public access block covers OSS and OBS bucket settings. Account-level settings and effective access to objects require separate verification."
+}

@@ -694,6 +694,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + assets.BucketVersioningRoute:                                            bucketSetting("readProjectBucketVersioning", "Versioning state is disabled, enabled or suspended."),
 		"GET " + assets.BucketEncryptionRoute:                                            bucketSetting("readProjectBucketEncryption", "Default server-side encryption mode is unconfigured, aes256, sm4 or kms."),
 		"GET " + assets.BucketACLRoute:                                                   bucketSetting("readProjectBucketACL", "Bucket ACL has no public grant, or grants public read, write or access control administration."),
+		"GET " + assets.BucketPublicAccessBlockRoute:                                     bucketSetting("readProjectBucketPublicAccessBlock", "Bucket-level public access block is enabled, partial or disabled on supported OSS and OBS buckets."),
 		"GET " + assets.ClusterNodePoolsRoute:                                            assets.ClusterNodePoolsOpenAPI(readAuth),
 		"GET " + assets.ClusterWorkloadsRoute:                                            assets.ClusterWorkloadsOpenAPI(readAuth),
 		"GET " + assets.ClusterWorkloadStatusRoute:                                       assets.ClusterWorkloadStatusOpenAPI(readAuth),

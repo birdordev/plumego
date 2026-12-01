@@ -27,7 +27,7 @@ export function AccountSchedules({ account, target, stamp, signal, back }: {
     setRefresh((value) => value + 1)
   }
   if (selected) return <ScheduleForm current={selected === 'new' ? undefined : selected}
-    target={target} stamp={stamp} signal={signal} readable={readable} saved={reload} cancel={reload} />
+    target={target} provider={account.provider} stamp={stamp} signal={signal} readable={readable} saved={reload} cancel={reload} />
   return <>
     <div className="row-actions">
       <button type="button" disabled={busy} onClick={back}>{translate('ui.return_cloud_account')}</button>

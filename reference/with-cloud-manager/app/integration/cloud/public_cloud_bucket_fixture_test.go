@@ -75,7 +75,8 @@ func (f *bucketFixture) serveBuckets(t *testing.T, w http.ResponseWriter, r *htt
 		readSetting := slices.ContainsFunc(f.settingNames(), func(name string) bool {
 			return strings.Contains(policy, `"Action":["obs:bucket:GetBucketVersioning"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
 				strings.Contains(policy, `"Action":["obs:bucket:GetEncryptionConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
-				strings.Contains(policy, `"Action":["obs:bucket:GetBucketAcl"],"Resource":["OBS:*:*:bucket:`+name+`"]`)
+				strings.Contains(policy, `"Action":["obs:bucket:GetBucketAcl"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
+				strings.Contains(policy, `"Action":["obs:bucket:GetBucketPublicAccessBlock"],"Resource":["OBS:*:*:bucket:`+name+`"]`)
 		})
 		writeSetting := slices.ContainsFunc(f.settingNames(), func(name string) bool {
 			return (f.putEncryption != nil && strings.Contains(policy, `"Action":["obs:bucket:PutEncryptionConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`)) ||
@@ -100,7 +101,7 @@ func (f *bucketFixture) serveBuckets(t *testing.T, w http.ResponseWriter, r *htt
 	}
 
 	query := r.URL.Query()
-	if query.Has("versioning") || query.Has("encryption") || query.Has("acl") {
+	if query.Has("versioning") || query.Has("encryption") || query.Has("acl") || query.Has("publicAccessBlock") {
 		f.serveBucketSetting(t, w, r)
 		return
 	}
@@ -306,7 +307,7 @@ func (f *bucketFixture) serveBucketSetting(t *testing.T, w http.ResponseWriter, 
 		}
 	}
 	valid := slices.Contains(f.settingNames(), name) && (r.Method == http.MethodGet || write != nil) && r.URL.Path == "/" &&
-		(query == "versioning" || query == "encryption" || query == "acl")
+		(query == "versioning" || query == "encryption" || query == "acl" || query == "publicAccessBlock")
 	switch f.vendor {
 	case provider.TencentCVM:
 		valid = valid && r.Host == name+".cos."+f.location+".myqcloud.com" && validFixtureCOSSignature(r, query)
@@ -333,8 +334,8 @@ func (f *bucketFixture) serveBucketSetting(t *testing.T, w http.ResponseWriter, 
 		f.serveBucketEncryption(t, w)
 		return
 	}
-	if query == "acl" {
-		t.Error("unexpected bucket ACL read")
+	if query == "acl" || query == "publicAccessBlock" {
+		t.Error("unexpected bucket access setting read")
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/provider"
 )
 
 func (s Store) RegisterSchedule(ctx context.Context, token string, scope identity.Scope, account string, input RegisterSchedule) (Schedule, error) {
@@ -16,6 +17,9 @@ func (s Store) RegisterSchedule(ctx context.Context, token string, scope identit
 	err := s.scheduleAccount(ctx, token, scope, account, true, func(tx *sql.Tx, actor identity.Scope, binding scheduleAccountBinding) error {
 		if *input.Enabled && !binding.readable() {
 			return identity.ErrAccountConflict
+		}
+		if input.Kind == BucketPublicAccessBlockScheduleKind && !provider.SupportsBucketPublicAccessBlock(binding.provider) {
+			return identity.ErrAccountInvalid
 		}
 		if err := checkScheduleTarget(ctx, tx, actor, account, input.Region, input.TargetID, input.Kind); err != nil {
 			return err

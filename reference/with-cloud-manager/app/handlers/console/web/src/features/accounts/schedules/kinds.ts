@@ -1,11 +1,15 @@
+import { supportsBucketPublicAccessBlock } from '../../../shared/api/bucket-public-access-block'
 import { translate } from '../../../shared/i18n/runtime'
 
 const idleScheduleKind = 'instance-idle'
+
+const publicAccessBlockKind = 'object-bucket-public-access-block'
 
 const bucketSettingKinds: Record<string, string> = {
   'object-bucket-encryption': translate('ui.default_encryption_for_object_drums'),
   'object-bucket-versioning': translate('ui.object_barrel_version_control'),
   'object-bucket-acl': translate('ui.bucket_acl_title'),
+  [publicAccessBlockKind]: translate('ui.bucket_public_access_block_title'),
 }
 
 const databaseObservationKinds: Record<string, string> = {
@@ -19,11 +23,15 @@ const clusterObservationKinds: Record<string, string> = {
   'kubernetes-workload-watch': translate('ui.cluster_schedule_workload_watch'),
 }
 
-export const scheduleKinds = [
+const scheduleKinds = [
   'region', 'zone', 'instance', 'volume', 'snapshot', 'network', 'subnet', 'image', 'security-group', 'security-group-rule',
   'elastic-ip', 'load-balancer', 'dns-zone', 'object-bucket', ...Object.keys(bucketSettingKinds),
   'database-instance', ...Object.keys(databaseObservationKinds), 'cache-instance', 'kubernetes-cluster', ...Object.keys(clusterObservationKinds), idleScheduleKind,
 ]
+
+export function scheduleKindsForProvider(provider: string) {
+  return scheduleKinds.filter((kind) => kind !== publicAccessBlockKind || supportsBucketPublicAccessBlock(provider))
+}
 
 export function scheduleKindLabel(kind: string) {
   if (kind === idleScheduleKind) return translate('ui.idle_instance_analysis')

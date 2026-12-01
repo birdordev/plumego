@@ -29,12 +29,18 @@ type BucketProtectionCount struct {
 	Flagged    int64 `json:"flagged"`
 }
 
+type BucketPublicAccessBlockCount struct {
+	BucketProtectionCount
+	NotApplicable int64 `json:"not_applicable"`
+}
+
 type BucketProtectionSummary struct {
-	Total                int64                 `json:"total"`
-	InventoryUnavailable int64                 `json:"inventory_unavailable"`
-	Encryption           BucketProtectionCount `json:"encryption"`
-	Versioning           BucketProtectionCount `json:"versioning"`
-	ACL                  BucketProtectionCount `json:"acl"`
+	Total                int64                        `json:"total"`
+	InventoryUnavailable int64                        `json:"inventory_unavailable"`
+	Encryption           BucketProtectionCount        `json:"encryption"`
+	Versioning           BucketProtectionCount        `json:"versioning"`
+	ACL                  BucketProtectionCount        `json:"acl"`
+	PublicAccessBlock    BucketPublicAccessBlockCount `json:"public_access_block"`
 }
 
 type BucketProtectionObservation struct {
@@ -53,6 +59,7 @@ type BucketProtectionItem struct {
 	Encryption         BucketProtectionObservation `json:"encryption"`
 	Versioning         BucketProtectionObservation `json:"versioning"`
 	ACL                BucketProtectionObservation `json:"acl"`
+	PublicAccessBlock  BucketProtectionObservation `json:"public_access_block"`
 }
 
 type BucketProtectionReport struct {
@@ -77,7 +84,7 @@ func (q BucketProtectionQuery) position() (account, id string, err error) {
 	}
 	switch q.Finding {
 	case "", "inventory_unavailable", "encryption_unconfigured", "versioning_inactive", "encryption_needs_observation", "versioning_needs_observation",
-		"acl_public", "acl_needs_observation":
+		"acl_public", "acl_needs_observation", "public_access_block_incomplete", "public_access_block_needs_observation":
 	default:
 		return "", "", ErrInvalidQuery
 	}
@@ -103,10 +110,14 @@ const bucketProtectionBase = `WITH visible AS (
 	SELECT o.external_id AS id,o.name,s.account_id AS account,a.provider,o.object_bucket->>'location' AS location,
 		COALESCE((` + currentObjectBucket + `),false) AS inventory_available,
 		e.state AS encryption_state,e.observed_at AS encryption_time,v.state AS versioning_state,v.observed_at AS versioning_time,
-		l.state AS acl_state,l.observed_at AS acl_time
+		l.state AS acl_state,l.observed_at AS acl_time,
+		b.state AS block_state,b.observed_at AS block_time
 	FROM cmp_inventory_scopes AS s
 	JOIN cmp_inventory_objects AS o USING (scope_id)
-	JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)` + bucketProtectionSnapshotJoins + directInventoryOwnershipJoins + `
+	JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)` + bucketProtectionSnapshotJoins + `
+	LEFT JOIN cmp_bucket_public_access_block AS b ON (b.scope_id,b.external_id)=(s.scope_id,o.external_id)
+		AND a.provider IN ('alibaba-ecs','huawei-ecs')
+		AND b.credential_revision=a.credential_revision AND b.location=o.object_bucket->>'location'` + directInventoryOwnershipJoins + `
 	WHERE s.tenant_id=$1 AND s.kind='object-bucket' AND s.region='global'
 		AND o.removed_at IS NULL AND o.object_bucket IS NOT NULL
 		AND a.provider IN ('tencent-cvm','alibaba-ecs','huawei-ecs') AND (` + directAssetVisibility + `)
@@ -128,7 +139,9 @@ func (s Store) BucketProtection(ctx context.Context, token string, q BucketProte
 			&report.AsOf, &summary.Total, &summary.InventoryUnavailable,
 			&summary.Encryption.Fresh, &summary.Encryption.Stale, &summary.Encryption.Unobserved, &summary.Encryption.Flagged,
 			&summary.Versioning.Fresh, &summary.Versioning.Stale, &summary.Versioning.Unobserved, &summary.Versioning.Flagged,
-			&summary.ACL.Fresh, &summary.ACL.Stale, &summary.ACL.Unobserved, &summary.ACL.Flagged, &items)
+			&summary.ACL.Fresh, &summary.ACL.Stale, &summary.ACL.Unobserved, &summary.ACL.Flagged,
+			&summary.PublicAccessBlock.Fresh, &summary.PublicAccessBlock.Stale, &summary.PublicAccessBlock.Unobserved,
+			&summary.PublicAccessBlock.Flagged, &summary.PublicAccessBlock.NotApplicable, &items)
 	})
 	if err != nil {
 		return BucketProtectionReport{}, err

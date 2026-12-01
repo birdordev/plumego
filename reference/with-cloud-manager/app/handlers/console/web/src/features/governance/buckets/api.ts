@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { bucketPublicAccessBlockState } from '../../../shared/api/bucket-public-access-block'
 import { bucketACLState } from '../../../shared/api/bucket-acl'
 import { account, time } from '../../../shared/api/fields'
 import { pageSchema } from '../../../shared/api/page'
@@ -13,8 +14,13 @@ function observation<S extends z.ZodType<string>>(state: S) {
 
 const count = z.int().nonnegative()
 const observations = z.object({ fresh: count, stale: count, unobserved: count, flagged: count })
-const summary = z.object({ total: count, inventory_unavailable: count, encryption: observations, versioning: observations, acl: observations.optional() })
-  .refine(({ total, inventory_unavailable, encryption, versioning, acl }) => inventory_unavailable <= total &&
+const blockCounts = observations.extend({ not_applicable: count })
+const summary = z.object({
+  total: count, inventory_unavailable: count, encryption: observations, versioning: observations,
+  acl: observations.optional(), public_access_block: blockCounts.optional(),
+})
+  .refine(({ total, inventory_unavailable, encryption, versioning, acl, public_access_block: block }) => inventory_unavailable <= total &&
+    (!block || (block.fresh + block.stale + block.unobserved + block.not_applicable === total && block.flagged <= block.fresh)) &&
     [encryption, versioning, acl].every((item) => !item || (
       item.fresh + item.stale + item.unobserved === total && item.flagged <= item.fresh && item.unobserved >= inventory_unavailable
     )))
@@ -25,6 +31,7 @@ const bucket = z.object({
   encryption: observation(z.enum(['unconfigured', 'aes256', 'sm4', 'kms'])),
   versioning: observation(z.enum(['disabled', 'enabled', 'suspended'])),
   acl: observation(bucketACLState).optional(),
+  public_access_block: z.union([observation(bucketPublicAccessBlockState), z.object({ status: z.literal('not_applicable') })]).optional(),
 })
 
 const report = pageSchema(bucket).extend({

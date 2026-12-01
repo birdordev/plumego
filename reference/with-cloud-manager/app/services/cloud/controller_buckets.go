@@ -21,6 +21,8 @@ func prepareScheduledBucketSetting(ctx context.Context, db *sql.DB, task control
 			return store.PrepareBucketEncryptionBatch(ctx, task.Key, task.CredentialRevision, after, client.ReadBucketEncryptionBatch)
 		case controller.BucketACLScheduleKind:
 			return store.PrepareBucketACLBatch(ctx, task.Key, task.CredentialRevision, after, client.ReadBucketACLBatch)
+		case controller.BucketPublicAccessBlockScheduleKind:
+			return store.PrepareBucketPublicAccessBlockBatch(ctx, task.Key, task.CredentialRevision, after, client.ReadBucketPublicAccessBlockBatch)
 		default:
 			return store.PrepareBucketVersioningBatch(ctx, task.Key, task.CredentialRevision, after, client.ReadBucketVersioningBatch)
 		}
