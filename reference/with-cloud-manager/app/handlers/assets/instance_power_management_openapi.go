@@ -57,7 +57,7 @@ func assetManagementOpenAPI(hints map[string]openapi.Op, operation func(string, 
 		}
 		if route == NetworkManagementRoute {
 			op.Params = append(op.Params, openapi.Param{Name: "kind", In: "path", Required: true, Schema: openapi.String,
-				Description: "network, subnet, security-group, or elastic-ip"})
+				Description: "network, subnet, security-group, elastic-ip, load-balancer, or dns-zone. dns-zone requires region=global."})
 		}
 		response := op.Responses["200"]
 		response.Content = map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{

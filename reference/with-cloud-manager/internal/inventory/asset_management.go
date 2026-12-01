@@ -70,6 +70,9 @@ func (s Store) withAssetManagement(ctx context.Context, token string, scope iden
 	if (target.Kind != provider.Volume && !SupportsNetworkManagement(target.Kind)) || !validRegionalAsset(target.Account, target.Region, target.ID) {
 		return identity.ErrAccountInvalid
 	}
+	if target.Kind == provider.DNSZone && target.Region != provider.DNSGlobalScope {
+		return identity.ErrAccountInvalid
+	}
 	options := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
 	authorize := authorizeAssetView
 	if write {
@@ -111,7 +114,7 @@ func (m ManagementMode) AllowsWrite() bool {
 
 func SupportsNetworkManagement(kind provider.Kind) bool {
 	switch kind {
-	case provider.Network, provider.Subnet, provider.SecurityGroup, provider.ElasticIP:
+	case provider.Network, provider.Subnet, provider.SecurityGroup, provider.ElasticIP, provider.LoadBalancer, provider.DNSZone:
 		return true
 	default:
 		return false

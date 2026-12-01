@@ -3412,14 +3412,15 @@ AWS、OpenStack、腾讯云、阿里云和华为云的独立审批人均可向 `
 
 ### 网络资源管理模式
 
-腾讯云、阿里云和华为云的 VPC、子网、安全组和弹性公网 IP 可在「资源清单 → 网络资源管理模式」切换为 `observe`（仅观察）、`platform`（平台管理）或 `external`（外部系统管理）。未配置的资源继续沿用账号策略。启用前先更新所有 API 和操作 Worker，存储复用 `0245_asset_management_modes`。
+腾讯云、阿里云和华为云的 VPC、子网、安全组、弹性公网 IP、负载均衡和公网 DNS 托管区可在「资源清单 → 网络资源管理模式」切换为 `observe`（仅观察）、`platform`（平台管理）或 `external`（外部系统管理）。未配置的资源继续沿用账号策略。启用前先更新所有 API 和操作 Worker，存储复用 `0245_asset_management_modes`。
 
-策略在受理、审批及派发前复核。VPC 策略约束直接子网和安全组的创建与删除，安全组策略同时约束规则创建与撤销。弹性公网 IP 策略约束绑定、解绑和释放。涉及目标资源或父资源的相关写入尚未结清时，切换模式返回 409。盘点和已派发操作的结果回读可继续。
+策略在受理、审批及派发前复核。VPC 策略约束直接子网和安全组的创建与删除，安全组策略同时约束规则创建与撤销。弹性公网 IP 策略约束绑定、解绑和释放。负载均衡的策略覆盖实例、监听器和目标组改名，以及后端成员挂载、摘除和权重调整。公网 DNS 按托管区应用策略，覆盖记录新增、更新、启停和删除。涉及目标资源或父资源的相关写入尚未结清时，切换模式返回 409。盘点和已派发操作的结果回读可继续。
 
-使用 `GET /v1/tenants/{tenant}/projects/{project}/assets/network-resources/{kind}/{asset}/management?account=ACCOUNT&region=REGION` 读取。通过同路径 PUT 设置，携带当前 ETag 和 `ownership_revision`。首次配置使用 `If-Match: "0"`。允许的 `kind` 为 `network`、`subnet`、`security-group` 和 `elastic-ip`。
+使用 `GET /v1/tenants/{tenant}/projects/{project}/assets/network-resources/{kind}/{asset}/management?account=ACCOUNT&region=REGION` 读取。通过同路径 PUT 设置，携带当前 ETag 和 `ownership_revision`。首次配置使用 `If-Match: "0"`。允许的 `kind` 为 `network`、`subnet`、`security-group`、`elastic-ip`、`load-balancer` 和 `dns-zone`。公网 DNS 托管区使用 `region=global`。
 
 ```sh
 cloud-manager assets network-management TENANT PROJECT ACCOUNT REGION network VPC_ID
+cloud-manager assets network-management TENANT PROJECT ACCOUNT global dns-zone ZONE_ID
 cloud-manager assets network-management-set TENANT PROJECT ACCOUNT REGION network VPC_ID 0 <<'JSON'
 {"mode":"external","ownership_revision":"1"}
 JSON

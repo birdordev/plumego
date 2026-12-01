@@ -7,7 +7,7 @@ import type { ListAssetActions } from '../row-action'
 
 const Panel = lazy(() => import('./ManagementPanel'))
 const providers = new Set(['tencent-cvm', 'alibaba-ecs', 'huawei-ecs'])
-const networkKinds = new Set(['network', 'subnet', 'security-group', 'elastic-ip'])
+const networkKinds = new Set(['network', 'subnet', 'security-group', 'elastic-ip', 'load-balancer', 'dns-zone'])
 
 const volume = {
   title: translate('ui.volume_management'), help: translate('ui.volume_management_help'),
