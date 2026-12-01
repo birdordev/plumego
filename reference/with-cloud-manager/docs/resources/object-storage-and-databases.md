@@ -334,6 +334,27 @@ cloud-manager scan-huawei tenant-id account-id cn-north-4 cache-instance
 cloud-manager scan-alibaba tenant-id account-id cn-hangzhou cache-instance r-example
 ```
 
+## 托管缓存备份
+
+执行 `cloud-manager migrate` 应用 `0269_cache_backups`，再升级 API 和普通盘点控制器。先盘点 Redis 兼容实例，再在账号采集计划中登记 `cache-backups`，填写实例所在地域和资产 ID。计划使用账号读取预算和租约。回退控制器前停用计划并排空在途采集。
+
+| 厂商 | 备份元数据读取 |
+| --- | --- |
+| 腾讯云 Redis | `DescribeInstanceBackups` 读取正常和被其他流程占用的备份，核对记录的实例与地域。API 的无偏移时间按 UTC+08 解释。忽略厂商标记为内部字段的备份大小。 [接口](https://cloud.tencent.com/document/product/239/20011) · [数据结构](https://cloud.tencent.com/document/api/239/20022) |
+| 阿里云 Tair | `DescribeInstances` 点查计算类型和架构。云原生集群使用 `DescribeClusterBackupList` 读取整组备份，其他已知架构使用 `DescribeBackups` 并区分实例和节点备份。 [实例](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-describeinstances-redis) · [集群备份](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-describeclusterbackuplist-redis) · [备份](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-describebackups-redis) |
+| 华为云 DCS | `ListBackupRecords` 使用已核验 IAM 项目和实例，要求 `dcs:instance:getDataBackupLog`。读取厂商提供的恢复标记。HTTP 204 表示窗口没有记录。 [接口及授权](https://support.huaweicloud.com/api-dcs/ListBackupRecords.html) |
+
+```sh
+cloud-manager refresh-tencent-cache-backups TENANT ACCOUNT REGION CACHE_ID
+cloud-manager refresh-alibaba-cache-backups TENANT ACCOUNT REGION CACHE_ID
+cloud-manager refresh-huawei-cache-backups TENANT ACCOUNT REGION CACHE_ID
+cloud-manager assets cache-backups TENANT PROJECT CACHE_ID --account ACCOUNT --region REGION
+```
+
+通过项目 API `GET /v1/tenants/{tenant}/projects/{project}/assets/caches/{asset}/backups?account=ACCOUNT&region=REGION` 或资产清单的「查看备份」读取快照。查询覆盖采集前 30 天，默认 50 条，最多 100 条。后续页沿用 `observed_at` 并提交 `next_offset`，快照已更新则返回 409。需要重读时从第一页开始。
+
+每次采集前后核对实例身份和产品。只有完整、无重复的结果才替换上一份快照，最多保留 5,000 条。限流、异常分页、实例变化或凭据轮换会阻止对应结果发布。停用账号或轮换凭据后会撤下旧快照。备份名、备注、下载链接、连接信息和原始厂商响应均在适配器中丢弃。恢复资格只反映厂商元数据，实际恢复需另行验证。
+
 ## 托管缓存改名
 
 腾讯云 Redis、阿里云 Tair 和华为云 DCS 的 Redis 兼容实例支持单资源显示名变更。执行 `cloud-manager migrate` 后部署 API、Worker 和事件发布器。Worker 的私有账号配置项 `"allow_cache_rename": true` 默认关闭，按账号完成沙箱验收后启用。

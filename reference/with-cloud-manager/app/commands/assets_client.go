@@ -20,7 +20,7 @@ const assetsUsage = `usage: cloud-manager assets {list,changes,topology,export} 
   list, changes and topology also accept --limit COUNT and --cursor CURSOR
   cloud-manager assets export-large TENANT PROJECT --output FILE [--account ACCOUNT] [--region REGION] [--kind KIND] [--q TEXT]
   cloud-manager assets power-drift TENANT PROJECT [--account ACCOUNT] [--region REGION] [--limit COUNT] [--cursor CURSOR]
-  cloud-manager assets database-backups TENANT PROJECT ASSET --account ACCOUNT --region REGION [--limit COUNT] [--offset OFFSET --observed-at TIME]
+  cloud-manager assets {database-backups,cache-backups} TENANT PROJECT ASSET --account ACCOUNT --region REGION [--limit COUNT] [--offset OFFSET --observed-at TIME]
   cloud-manager assets database-restore-windows TENANT PROJECT ASSET --account ACCOUNT --region REGION
   cloud-manager assets {bucket-acl,bucket-public-access-block} TENANT PROJECT BUCKET --account ACCOUNT
   cloud-manager assets cluster-workload-status TENANT PROJECT CLUSTER --account ACCOUNT --region REGION`
@@ -30,8 +30,8 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 	if len(args) < 3 || !models.ValidRequestSegment(args[1]) || !models.ValidRequestSegment(args[2]) {
 		return usage
 	}
-	if args[0] == "database-backups" || args[0] == "database-restore-windows" {
-		return runDatabaseSnapshotClient(ctx, args, address, token, output, transport)
+	if args[0] == "database-backups" || args[0] == "database-restore-windows" || args[0] == "cache-backups" {
+		return runBackupSnapshotClient(ctx, args, address, token, output, transport)
 	}
 	if args[0] == "cluster-workload-status" {
 		return runClusterWorkloadStatusClient(ctx, args, address, token, output, transport)

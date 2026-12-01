@@ -1,0 +1,16 @@
+{
+  "ui.cache_backups": "Managed cache backups",
+  "ui.cache_backup_instance_id": "Cache instance ID",
+  "ui.cache_backup_scope": "Backup scope",
+  "ui.cache_backup_instance_scope": "Cache instance",
+  "ui.cache_backup_node_scope": "Shard node",
+  "ui.cache_backup_cluster_scope": "Cluster",
+  "ui.cache_backup_configuration_mode": "Configuration change",
+  "ui.cache_backup_expires_at": "Expires at",
+  "ui.cache_backup_deleted": "Deleted",
+  "ui.cache_backup_locked": "Locked",
+  "ui.cache_backup_exporting": "Exporting",
+  "ui.cache_backup_restore_eligibility": "Provider restore eligibility",
+  "ui.cache_backup_restore_eligible": "Eligible",
+  "ui.cache_backup_restore_ineligible": "Ineligible"
+}

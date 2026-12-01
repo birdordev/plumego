@@ -117,6 +117,7 @@ const (
 	NodePoolScheduleKind              = "kubernetes-node-pools"
 	WorkloadScheduleKind              = "kubernetes-workloads"
 	WorkloadWatchScheduleKind         = "kubernetes-workload-watch"
+	CacheBackupScheduleKind           = "cache-backups"
 	DatabaseBackupScheduleKind        = "database-backups"
 	DatabaseRestoreWindowScheduleKind = "database-restore-windows"
 )
@@ -182,6 +183,8 @@ func scanLeasedSchedule(row *sql.Row, extra ...any) (job, error) {
 		j.task.Key.Kind = provider.Instance
 	case BucketEncryptionScheduleKind, BucketVersioningScheduleKind, BucketACLScheduleKind, BucketPublicAccessBlockScheduleKind:
 		j.task.Key.Kind = provider.ObjectBucket
+	case CacheBackupScheduleKind:
+		j.task.Key.Kind = provider.CacheInstance
 	case DatabaseBackupScheduleKind, DatabaseRestoreWindowScheduleKind:
 		j.task.Key.Kind = provider.DatabaseInstance
 	}

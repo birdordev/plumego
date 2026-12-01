@@ -17,6 +17,8 @@ const databaseObservationKinds: Record<string, string> = {
   'database-restore-windows': translate('ui.database_recovery_time'),
 }
 
+const cacheBackupKind = 'cache-backups'
+
 const clusterObservationKinds: Record<string, string> = {
   'kubernetes-node-pools': translate('ui.cluster_schedule_node_pools'),
   'kubernetes-workloads': translate('ui.cluster_schedule_workload_snapshot'),
@@ -26,7 +28,7 @@ const clusterObservationKinds: Record<string, string> = {
 const scheduleKinds = [
   'region', 'zone', 'instance', 'volume', 'snapshot', 'network', 'subnet', 'image', 'security-group', 'security-group-rule',
   'elastic-ip', 'load-balancer', 'dns-zone', 'object-bucket', ...Object.keys(bucketSettingKinds),
-  'database-instance', ...Object.keys(databaseObservationKinds), 'cache-instance', 'kubernetes-cluster', ...Object.keys(clusterObservationKinds), idleScheduleKind,
+  'database-instance', ...Object.keys(databaseObservationKinds), 'cache-instance', cacheBackupKind, 'kubernetes-cluster', ...Object.keys(clusterObservationKinds), idleScheduleKind,
 ]
 
 export function scheduleKindsForProvider(provider: string) {
@@ -35,11 +37,13 @@ export function scheduleKindsForProvider(provider: string) {
 
 export function scheduleKindLabel(kind: string) {
   if (kind === idleScheduleKind) return translate('ui.idle_instance_analysis')
+  if (kind === cacheBackupKind) return translate('ui.cache_backups')
   return bucketSettingKinds[kind] ?? databaseObservationKinds[kind] ?? clusterObservationKinds[kind] ?? kind
 }
 
 export function scheduleTargetLabel(kind: string) {
   if (kind === idleScheduleKind) return translate('ui.schedule_instance_target_id')
+  if (kind === cacheBackupKind) return translate('ui.cache_backup_instance_id')
   if (Object.hasOwn(databaseObservationKinds, kind)) return translate('ui.database_instance_id')
   if (Object.hasOwn(clusterObservationKinds, kind)) return translate('ui.cluster_schedule_target_id')
 }

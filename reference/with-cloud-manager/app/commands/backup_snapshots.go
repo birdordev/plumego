@@ -15,7 +15,7 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func runDatabaseSnapshotClient(ctx context.Context, args []string, address, token string, output io.Writer, transport http.RoundTripper) error {
+func runBackupSnapshotClient(ctx context.Context, args []string, address, token string, output io.Writer, transport http.RoundTripper) error {
 	usage := errors.New(assetsUsage)
 	if len(args) < 4 || !models.ValidRequestSegment(args[3]) {
 		return usage
@@ -25,7 +25,12 @@ func runDatabaseSnapshotClient(ctx context.Context, args []string, address, toke
 	account, region := flags.String("account", "", ""), flags.String("region", "", "")
 	var limit, offset int
 	var stamp string
-	backups := args[0] == "database-backups"
+	cache := args[0] == "cache-backups"
+	backups := args[0] == "database-backups" || cache
+	group, maxOffset := "databases", provider.MaxDatabaseBackups
+	if cache {
+		group, maxOffset = "caches", provider.MaxCacheBackups
+	}
 	if backups {
 		flags.IntVar(&limit, "limit", 50, "")
 		flags.IntVar(&offset, "offset", 0, "")
@@ -38,7 +43,7 @@ func runDatabaseSnapshotClient(ctx context.Context, args []string, address, toke
 	resource := "restore-windows"
 	if backups {
 		resource = "backups"
-		if limit < 1 || limit > 100 || offset < 0 || offset > provider.MaxDatabaseBackups || (offset > 0 && stamp == "") {
+		if limit < 1 || limit > 100 || offset < 0 || offset > maxOffset || (offset > 0 && stamp == "") {
 			return usage
 		}
 		params.Set("offset", strconv.Itoa(offset))
@@ -54,7 +59,7 @@ func runDatabaseSnapshotClient(ctx context.Context, args []string, address, toke
 	if err != nil {
 		return err
 	}
-	target := base.JoinPath("v1", "tenants", url.PathEscape(args[1]), "projects", url.PathEscape(args[2]), "assets", "databases", url.PathEscape(args[3]), resource)
+	target := base.JoinPath("v1", "tenants", url.PathEscape(args[1]), "projects", url.PathEscape(args[2]), "assets", group, url.PathEscape(args[3]), resource)
 	target.RawQuery = params.Encode()
 	return projecthttp.Run(ctx, projecthttp.Request{Target: target, Method: http.MethodGet, Status: http.StatusOK}, token, nil, output, transport)
 }

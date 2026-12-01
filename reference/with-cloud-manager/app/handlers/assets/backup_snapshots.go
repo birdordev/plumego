@@ -12,8 +12,8 @@ import (
 	"with-cloud-manager/internal/inventory"
 )
 
-func databaseBackupsQuery(r *http.Request) (inventory.DatabaseBackupQuery, error) {
-	query := inventory.DatabaseBackupQuery{Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project"), ID: router.Param(r, "asset"), Limit: 50}
+func backupSnapshotQuery(r *http.Request) (inventory.BackupSnapshotQuery, error) {
+	query := inventory.BackupSnapshotQuery{Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project"), ID: router.Param(r, "asset"), Limit: 50}
 	if len(r.URL.RawQuery) > 2048 {
 		return query, inventory.ErrInvalidQuery
 	}
@@ -47,7 +47,17 @@ func databaseBackupsQuery(r *http.Request) (inventory.DatabaseBackupQuery, error
 }
 
 func DatabaseBackupsOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
-	return openapi.Op{OperationID: "getDatabaseBackups", Security: auth, Summary: "Read the backup metadata snapshot for inventoried managed databases",
+	return backupSnapshotOpenAPI(auth, "getDatabaseBackups", "Read the backup metadata snapshot for inventoried managed databases")
+}
+
+func CacheBackupsOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
+	op := backupSnapshotOpenAPI(auth, "getCacheBackups", "Read Redis-compatible cache backup metadata for the current project")
+	op.Responses["200"] = openapi.Response{Description: "Backup ID, scope, mode, status, start and optional end and expiry times, byte size, and restore eligibility. Includes the snapshot and collection windows."}
+	return op
+}
+
+func backupSnapshotOpenAPI(auth []openapi.SecurityRequirement, id, title string) openapi.Op {
+	return openapi.Op{OperationID: id, Security: auth, Summary: title,
 		Params: []openapi.Param{
 			{Name: "account", In: "query", Required: true, Schema: openapi.String},
 			{Name: "region", In: "query", Required: true, Schema: openapi.String},

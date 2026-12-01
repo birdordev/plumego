@@ -26,5 +26,8 @@ func checkScheduleTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, 
 	if isClusterObservationSchedule(kind) {
 		return inventory.CheckClusterObservationTarget(ctx, tx, actor, account, region, target)
 	}
+	if kind == CacheBackupScheduleKind {
+		return inventory.CheckCacheBackupTarget(ctx, tx, actor, account, region, target)
+	}
 	return checkDatabaseScheduleTarget(ctx, tx, actor, account, region, target, kind)
 }

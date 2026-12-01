@@ -219,6 +219,8 @@ providers:
     inventory: [configured-regions, zones, instances, networks, subnets, security-groups, security-group-rules, elastic-ips, volumes, volume-snapshots, owned-images, load-balancers, public-dns-zones, database-instances, cache-instances, object-buckets, kubernetes-clusters]
     inventory-local-evidence: tc3-signed-tls-protocol-fixture-and-postgresql
     cache-inventory: tencent-redis-describe-instances
+    cache-backups: tencent-redis-scoped-describe-instance-backups
+    cache-backup-refresh: manual-and-fenced-per-instance-schedule
     kubernetes-inventory: tencent-tke-regional-clusters
     kubernetes-node-pools: tencent-tke-paginated-cluster-snapshot
     kubernetes-node-pool-refresh: manual-and-durable-per-cluster-schedule
@@ -310,6 +312,8 @@ providers:
     inventory: [configured-regions, zones, instances, networks, subnets, security-groups, security-group-rules, elastic-ips, volumes, volume-snapshots, owned-images, load-balancers, public-dns-zones, database-instances, cache-instances, object-buckets, kubernetes-clusters]
     inventory-local-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
     cache-inventory: alibaba-tair-describe-instances
+    cache-backups: tair-scoped-classic-and-cloud-native-cluster-backups
+    cache-backup-refresh: manual-and-fenced-per-instance-schedule
     kubernetes-inventory: alibaba-ack-regional-clusters
     kubernetes-node-pools: alibaba-ack-cluster-snapshot
     kubernetes-node-pool-refresh: manual-and-durable-per-cluster-schedule
@@ -328,6 +332,7 @@ providers:
     object-bucket-inventory: alibaba-oss-owned-paginated
     object-bucket-default-encryption: sse-mode-snapshot-with-incarnation-check
     object-bucket-acl: oss-canned-bucket-acl
+    object-bucket-public-access-block: oss-bucket-level-read-only
     object-bucket-encryption-enable: independently-approved-unconfigured-to-aes256
     object-bucket-versioning: read-only-incarnation-checked-snapshot
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant
@@ -405,6 +410,8 @@ providers:
     inventory: [configured-regions, zones, instances, networks, subnets, security-groups, security-group-rules, elastic-ips, volumes, volume-snapshots, owned-images, load-balancers, public-dns-zones, database-instances, cache-instances, object-buckets, kubernetes-clusters]
     inventory-local-evidence: scoped-iam-tls-protocol-fixture-and-postgresql
     cache-inventory: huawei-dcs-v2-list-instances
+    cache-backups: dcs-project-scoped-list-backup-records
+    cache-backup-refresh: manual-and-fenced-per-instance-schedule
     kubernetes-inventory: huawei-cce-project-clusters
     kubernetes-node-pools: huawei-cce-cluster-snapshot-including-default
     kubernetes-node-pool-refresh: manual-and-durable-per-cluster-schedule
@@ -423,6 +430,7 @@ providers:
     object-bucket-inventory: huawei-obs-owned-object-buckets
     object-bucket-default-encryption: sse-mode-snapshot-with-bucket-scoped-temporary-credentials
     object-bucket-acl: obs-everyone-and-wildcard-account-grants
+    object-bucket-public-access-block: obs-bucket-level-four-switches-read-only
     object-bucket-encryption-enable: independently-approved-unconfigured-to-aes256
     object-bucket-versioning: read-only-incarnation-checked-snapshot-with-bucket-scoped-temporary-credentials
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant

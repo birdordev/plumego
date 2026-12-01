@@ -1,0 +1,16 @@
+{
+  "ui.cache_backups": "受管快取備份",
+  "ui.cache_backup_instance_id": "快取執行個體 ID",
+  "ui.cache_backup_scope": "備份範圍",
+  "ui.cache_backup_instance_scope": "快取執行個體",
+  "ui.cache_backup_node_scope": "分片節點",
+  "ui.cache_backup_cluster_scope": "叢集",
+  "ui.cache_backup_configuration_mode": "設定變更觸發",
+  "ui.cache_backup_expires_at": "到期時間",
+  "ui.cache_backup_deleted": "已刪除",
+  "ui.cache_backup_locked": "已鎖定",
+  "ui.cache_backup_exporting": "匯出中",
+  "ui.cache_backup_restore_eligibility": "供應商還原資格",
+  "ui.cache_backup_restore_eligible": "符合條件",
+  "ui.cache_backup_restore_ineligible": "不符合條件"
+}

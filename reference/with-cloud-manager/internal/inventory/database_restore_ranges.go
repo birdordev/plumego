@@ -67,7 +67,7 @@ func (s Store) PrepareDatabaseRestoreWindows(ctx context.Context, key Key, id st
 				recovery_scope=EXCLUDED.recovery_scope,windows=EXCLUDED.windows
 			WHERE (saved.credential_revision,saved.refresh_started_at) < (EXCLUDED.credential_revision,EXCLUDED.refresh_started_at)`,
 			target.scopeID, id, target.details.Product, target.details.Engine, revision, target.started, recoveryScope, string(data))
-		return checkDatabaseObservationWrite(result, err)
+		return checkObservationWrite(result, err)
 	}, nil
 }
 

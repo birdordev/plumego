@@ -21,6 +21,7 @@ import (
 const AssetsRoute = "/v1/tenants/:tenant/projects/:project/assets"
 const LoadBalancerConfigurationRoute = AssetsRoute + "/load-balancers/:asset/configuration"
 const DatabaseBackupsRoute = AssetsRoute + "/databases/:asset/backups"
+const CacheBackupsRoute = AssetsRoute + "/caches/:asset/backups"
 const DatabaseRestoreWindowsRoute = AssetsRoute + "/databases/:asset/restore-windows"
 const DNSRecordsRoute = AssetsRoute + "/dns-zones/:asset/records"
 const BucketVersioningRoute = AssetsRoute + "/object-buckets/:asset/versioning"
@@ -57,9 +58,9 @@ func InventoryHandler[T any](queryInventory func(context.Context, string, invent
 	return ServeInventory(func(r *http.Request) (inventory.Query, error) { return assetQuery(r, export) }, queryInventory, write, logger)
 }
 
-func DatabaseBackupsHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
-	return ServeInventory(databaseBackupsQuery, store.ReadDatabaseBackups,
-		func(w http.ResponseWriter, r *http.Request, page inventory.DatabaseBackupPage) error {
+func BackupSnapshotHandler[T any](read func(context.Context, string, inventory.BackupSnapshotQuery) (T, error), logger plumelog.StructuredLogger) http.Handler {
+	return ServeInventory(backupSnapshotQuery, read,
+		func(w http.ResponseWriter, r *http.Request, page T) error {
 			return contract.WriteResponse(w, r, http.StatusOK, page, nil)
 		}, logger)
 }
@@ -121,6 +122,10 @@ func ServeInventory[Q, T any](parse func(*http.Request) (Q, error), queryInvento
 			reply(contract.TypeConflict, "cluster workload snapshot changed")
 		case errors.Is(err, inventory.ErrClusterWorkloadsNotFound):
 			reply(contract.TypeNotFound, "cluster workloads are unavailable")
+		case errors.Is(err, inventory.ErrCacheBackupsChanged):
+			reply(contract.TypeConflict, "cache backup snapshot changed")
+		case errors.Is(err, inventory.ErrCacheBackupsNotFound):
+			reply(contract.TypeNotFound, "cache backup snapshot is unavailable")
 		case errors.Is(err, inventory.ErrDatabaseBackupsChanged):
 			reply(contract.TypeConflict, "database backup snapshot changed")
 		case errors.Is(err, inventory.ErrDatabaseBackupsNotFound):

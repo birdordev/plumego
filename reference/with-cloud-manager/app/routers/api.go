@@ -81,7 +81,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		operations.AlibabaClassicBackendDetachMigration, operations.AlibabaClassicBackendAttachMigration,
 		operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
-		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration)
+		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration)
 	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration,
 		inventory.TagPolicyAlertsMigration, operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration,
 		operations.QueueFindingsMigration, operations.ObservationQueueRepairMigration, operations.PowerObservationMigration,
@@ -145,7 +145,8 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Get(assets.LargeAssetExportRoute, assets.LargeAssetExportHandler(store, app.Logger())),
 		app.Get(assets.AssetsRoute+"/topology", assets.AssetHandler(store.Topology, app.Logger())),
 		app.Get(assets.LoadBalancerConfigurationRoute, assets.LoadBalancerConfigurationHandler(store, app.Logger())),
-		app.Get(assets.DatabaseBackupsRoute, assets.DatabaseBackupsHandler(store, app.Logger())),
+		app.Get(assets.DatabaseBackupsRoute, assets.BackupSnapshotHandler(store.ReadDatabaseBackups, app.Logger())),
+		app.Get(assets.CacheBackupsRoute, assets.BackupSnapshotHandler(store.ReadCacheBackups, app.Logger())),
 		app.Get(assets.DatabaseRestoreWindowsRoute, assets.DatabaseRestoreWindowsHandler(store, app.Logger())),
 		app.Get(assets.DNSRecordsRoute, assets.DNSRecordsHandler(store, app.Logger())),
 		app.Get(assets.BucketVersioningRoute, assets.BucketSettingHandler(store.ReadBucketVersioning, app.Logger())),

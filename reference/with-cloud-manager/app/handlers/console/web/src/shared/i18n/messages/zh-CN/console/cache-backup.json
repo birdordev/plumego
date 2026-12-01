@@ -1,0 +1,16 @@
+{
+  "ui.cache_backups": "托管缓存备份",
+  "ui.cache_backup_instance_id": "缓存实例 ID",
+  "ui.cache_backup_scope": "备份范围",
+  "ui.cache_backup_instance_scope": "缓存实例",
+  "ui.cache_backup_node_scope": "分片节点",
+  "ui.cache_backup_cluster_scope": "集群",
+  "ui.cache_backup_configuration_mode": "配置变更触发",
+  "ui.cache_backup_expires_at": "到期时间",
+  "ui.cache_backup_deleted": "已删除",
+  "ui.cache_backup_locked": "已锁定",
+  "ui.cache_backup_exporting": "导出中",
+  "ui.cache_backup_restore_eligibility": "厂商恢复资格",
+  "ui.cache_backup_restore_eligible": "符合条件",
+  "ui.cache_backup_restore_ineligible": "不符合条件"
+}

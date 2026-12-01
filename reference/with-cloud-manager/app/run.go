@@ -502,6 +502,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := inventory.MigrateBucketPublicAccessBlock(ctx, db); err != nil {
 		return errors.New("object bucket public access block migration failed")
 	}
+	if err := inventory.MigrateCacheBackups(ctx, db); err != nil {
+		return errors.New("cache backup migration failed")
+	}
 	return nil
 }
 
@@ -556,6 +559,8 @@ func ValidCommand(args []string) bool {
 		return len(args) == 5
 	case "scan-tencent", "scan-alibaba", "scan-huawei":
 		return len(args) == 5 || (len(args) == 6 && cloud.PublicCloudMissingKind(provider.Kind(args[4])) && args[5] != "")
+	case "refresh-tencent-cache-backups", "refresh-alibaba-cache-backups", "refresh-huawei-cache-backups":
+		return len(args) == 5 && args[4] != ""
 	case "refresh-tencent-database-backups", "refresh-alibaba-database-backups", "refresh-huawei-database-backups",
 		"refresh-tencent-database-restore-windows", "refresh-alibaba-database-restore-windows", "refresh-huawei-database-restore-windows":
 		return len(args) == 5

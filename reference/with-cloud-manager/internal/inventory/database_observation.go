@@ -58,8 +58,12 @@ type databaseObservation struct {
 }
 
 func validDatabaseObservationKey(key Key, id string) bool {
-	return key.Kind == provider.DatabaseInstance && validConfigurationQueryValue(key.Tenant, 256) &&
-		validConfigurationQueryValue(key.Account, 256) && validConfigurationQueryValue(key.Region, 128) && validConfigurationQueryValue(id, 128)
+	return key.Kind == provider.DatabaseInstance && validBackupSnapshotScope(key.Tenant, key.Account, key.Region, id)
+}
+
+func validBackupSnapshotScope(tenant, account, region, id string) bool {
+	return validConfigurationQueryValue(tenant, 256) && validConfigurationQueryValue(account, 256) &&
+		validConfigurationQueryValue(region, 128) && validConfigurationQueryValue(id, 128)
 }
 
 func (s Store) databaseObservation(ctx context.Context, key Key, id string, revision int64) (databaseObservation, error) {
@@ -91,7 +95,7 @@ func (target databaseObservation) lock(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-func checkDatabaseObservationWrite(result sql.Result, err error) error {
+func checkObservationWrite(result sql.Result, err error) error {
 	if err != nil {
 		return err
 	}

@@ -22,11 +22,16 @@ func MigrateDatabaseBackups(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, DatabaseBackupsMigration)
 }
 
-type DatabaseBackupQuery struct {
+type BackupSnapshotQuery struct {
 	Tenant, Project, Account, Region, ID string
 	ObservedAt                           time.Time
 	Offset, Limit                        int
 }
+
+const backupPageColumns = `SELECT snapshot.observed_at,snapshot.window_start,snapshot.window_end,jsonb_array_length(snapshot.backups),
+	COALESCE((SELECT jsonb_agg(backup.value ORDER BY backup.position)
+		FROM jsonb_array_elements(snapshot.backups) WITH ORDINALITY AS backup(value,position)
+		WHERE backup.position>$6::int AND backup.position<=$6::int+$7::int),'[]'::jsonb)`
 
 type DatabaseBackupPage struct {
 	ObservedAt time.Time                 `json:"observed_at"`
@@ -78,11 +83,11 @@ func (s Store) PrepareDatabaseBackups(ctx context.Context, key Key, id string, r
 				window_start=EXCLUDED.window_start,window_end=EXCLUDED.window_end,backups=EXCLUDED.backups
 			WHERE (saved.credential_revision,saved.refresh_started_at) < (EXCLUDED.credential_revision,EXCLUDED.refresh_started_at)`,
 			target.scopeID, id, target.details.Product, target.details.Engine, revision, target.started, start, end, string(data))
-		return checkDatabaseObservationWrite(result, err)
+		return checkObservationWrite(result, err)
 	}, nil
 }
 
-func (s Store) ReadDatabaseBackups(ctx context.Context, token string, q DatabaseBackupQuery) (DatabaseBackupPage, error) {
+func (s Store) ReadDatabaseBackups(ctx context.Context, token string, q BackupSnapshotQuery) (DatabaseBackupPage, error) {
 	if !(DatabaseAssetQuery{q.Tenant, q.Project, q.Account, q.Region, q.ID}).valid() ||
 		q.Offset < 0 || q.Offset > provider.MaxDatabaseBackups || q.Limit < 1 || q.Limit > 100 || (q.Offset > 0 && q.ObservedAt.IsZero()) {
 		return DatabaseBackupPage{}, ErrInvalidQuery
@@ -90,10 +95,7 @@ func (s Store) ReadDatabaseBackups(ctx context.Context, token string, q Database
 	var result DatabaseBackupPage
 	err := s.readProject(ctx, token, Query{Tenant: q.Tenant, Project: q.Project}, func(tx *sql.Tx) error {
 		var records []byte
-		err := tx.QueryRowContext(ctx, `SELECT snapshot.observed_at,snapshot.window_start,snapshot.window_end,jsonb_array_length(snapshot.backups),
-			COALESCE((SELECT jsonb_agg(backup.value ORDER BY backup.position)
-				FROM jsonb_array_elements(snapshot.backups) WITH ORDINALITY AS backup(value,position)
-				WHERE backup.position>$6::int AND backup.position<=$6::int+$7::int),'[]'::jsonb)
+		err := tx.QueryRowContext(ctx, backupPageColumns+`
 			FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 			JOIN cmp_inventory_objects AS o USING (scope_id)
 			JOIN cmp_database_backups AS snapshot ON (snapshot.scope_id,snapshot.external_id)=(o.scope_id,o.external_id)

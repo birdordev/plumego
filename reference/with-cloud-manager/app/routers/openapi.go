@@ -687,6 +687,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"PATCH " + assets.AssetsRoute + "/ownership":                                     ownership,
 		"GET " + assets.AssetsRoute + "/topology":                                        topology,
 		"GET " + assets.DatabaseBackupsRoute:                                             assets.DatabaseBackupsOpenAPI(readAuth),
+		"GET " + assets.CacheBackupsRoute:                                                assets.CacheBackupsOpenAPI(readAuth),
 		"GET " + assets.DatabaseRestoreWindowsRoute:                                      assets.DatabaseRestoreWindowsOpenAPI(readAuth),
 		"GET " + assets.DNSRecordsRoute:                                                  dnsRecords,
 		"POST " + operationhttp.BucketEncryptionEnableRoute:                              bucketEncryptionEnable,

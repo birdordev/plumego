@@ -380,7 +380,7 @@ func (c *Client) requestStatus(req *http.Request, dst any, alsoAccept ...int) (i
 	if res.StatusCode != http.StatusOK && !slices.Contains(alsoAccept, res.StatusCode) {
 		return res.StatusCode, c.httpFailure(res)
 	}
-	if dst == nil && res.StatusCode == http.StatusNoContent {
+	if res.StatusCode == http.StatusNoContent {
 		return res.StatusCode, nil
 	}
 	limited := &io.LimitedReader{R: res.Body, N: (8 << 20) + 1}
