@@ -232,9 +232,20 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 			if first.ReportRevision == nil || *first.ReportRevision != 1 || downloads.Load() != 1 {
 				t.Fatalf("bad first report: %+v", first)
 			}
+			claimDB, claimFault := workerDBWithLostCommitReply(t, db)
+			claimFault.afterQuery = func(query string) {
+				if strings.Contains(query, "WHERE job_id=$1 RETURNING lease_token") {
+					claimFault.armed.Store(true)
+				}
+			}
+			beforeClaimHeads := heads.Load()
+			pullDB = claimDB
 			unchanged := pull("unchanged", true)
-			if downloads.Load() != 1 {
-				t.Fatal("unchanged export was downloaded")
+			pullDB = db
+			if !claimFault.replyLost.Load() || heads.Load() != beforeClaimHeads+1 || downloads.Load() != 1 ||
+				unchanged.Observation != first.Observation || unchanged.ReportRevision == nil || *unchanged.ReportRevision != 1 {
+				t.Fatalf("unchanged export did not recover its committed claim: %+v HEAD=%d GET=%d",
+					unchanged, heads.Load()-beforeClaimHeads, downloads.Load())
 			}
 			out.Reset()
 			source := append([]string{"billing-pull-source"}, args[1:]...)
@@ -393,6 +404,19 @@ func TestBillingPullSignedProviderExports(t *testing.T) {
 			out.Reset()
 			if err := billingservice.RunBillingPull(ctx, db, evidenceArgs, "", &out, nil); !errors.Is(err, billing.ErrCorrupt) || out.Len() != 0 {
 				t.Fatalf("damaged vendor archive emitted evidence: %v", err)
+			}
+			claimFault.replyLost.Store(false)
+			claimFault.onReplyLoss = func() {
+				pitrExec(t, db, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
+					WHERE (tenant_id,project_id,account_id)=($1,$2,$3)`, scope.Tenant, scope.Project, scope.Account)
+			}
+			beforeHeads, beforeDownloads = heads.Load(), downloads.Load()
+			out.Reset()
+			err = billingservice.RunBillingPull(ctx, claimDB, args, path, &out, transport)
+			if err == nil || err.Error() != "billing storage unavailable" || out.Len() != 0 || !claimFault.replyLost.Load() ||
+				heads.Load() != beforeHeads || downloads.Load() != beforeDownloads {
+				t.Fatalf("claim with rotated credentials reached object storage: err=%v lost=%t HEAD=%d GET=%d",
+					err, claimFault.replyLost.Load(), heads.Load()-beforeHeads, downloads.Load()-beforeDownloads)
 			}
 		})
 	}

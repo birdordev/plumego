@@ -10,6 +10,7 @@ import (
 	dbutil "github.com/birdordev/plumego/store/db"
 
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/pgretry"
 )
 
 var observationDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -98,11 +99,43 @@ func (p Puller) claim(ctx context.Context, force bool) (pullClaim, error) {
 			return err
 		}
 		claim.expected = current.report.Revision
-		return tx.QueryRowContext(ctx, `UPDATE cmp_billing_pull_jobs SET lease_token=gen_random_uuid(),
+		var token string
+		if err := tx.QueryRowContext(ctx, `UPDATE cmp_billing_pull_jobs SET lease_token=gen_random_uuid(),
 			lease_until=clock_timestamp()+make_interval(secs=>$2),attempted_at=clock_timestamp(),outcome='pulling'
-			WHERE job_id=$1 RETURNING lease_token`, p.id, int(pullLease.Seconds())).Scan(&claim.token)
+			WHERE job_id=$1 RETURNING lease_token`, p.id, int(pullLease.Seconds())).Scan(&token); err != nil {
+			return err
+		}
+		claim.token = token
+		return nil
 	})
-	return claim, err
+	if err == nil || claim.token == "" || !pgretry.Retryable(err) {
+		return claim, err
+	}
+	// 已读回租约标识。提交响应丢失时只沿用主库确认仍有效的原租约。
+	verifyCtx, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
+	defer cancel()
+	var active bool
+	verifyErr := pgretry.Retry(verifyCtx, func(ctx context.Context) error {
+		var primary bool
+		readErr := p.store.db.QueryRowContext(ctx, `SELECT NOT pg_is_in_recovery(), EXISTS (
+			SELECT 1 FROM cmp_billing_pull_jobs AS j JOIN cmp_cloud_accounts AS a USING (tenant_id,project_id,account_id)
+			WHERE (j.job_id,j.generation,j.profile_digest,j.lease_token)=($1,$2,$3,$4::uuid)
+			  AND j.outcome='pulling' AND j.lease_until>clock_timestamp()
+			  AND (a.provider,a.remote_identity,a.credential_revision)=($5,$6,$7)
+			  AND a.mode IN ('read_only','write_enabled')
+		)`, p.id, p.job.Generation, p.digest, claim.token, claim.bound.provider, claim.bound.remote, claim.bound.revision).Scan(&primary, &active)
+		if readErr != nil {
+			return readErr
+		}
+		if !primary {
+			return err
+		}
+		return nil
+	})
+	if verifyErr != nil || !active {
+		return claim, errors.Join(err, verifyErr)
+	}
+	return claim, nil
 }
 
 func (p Puller) requireBoundClaim(ctx context.Context, tx *sql.Tx, claim pullClaim) error {
