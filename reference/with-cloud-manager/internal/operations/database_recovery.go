@@ -26,6 +26,7 @@ const AlibabaSQLServerRecoveryMigration = "0291_alibaba_sqlserver_recovery"
 const TencentSQLServerRecoveryMigration = "0292_tencent_sqlserver_recovery"
 const TencentSQLServerPointRecoveryMigration = "0293_tencent_sqlserver_point_recovery"
 const TencentSQLServerSelectedRecoveryMigration = "0294_tencent_sqlserver_selected_recovery"
+const TencentSQLServerFileRecoveryMigration = "0295_tencent_sqlserver_file_recovery"
 const recoverDatabaseInstance = "recover-database-instance"
 const databaseRecoveryBackupTopic = "cmp.database-recovery.backup.v1"
 const huaweiDatabaseRecoveryTopic = "cmp.database-recovery.huawei.v1"
@@ -35,10 +36,14 @@ const alibabaSQLServerRecoveryTopic = "cmp.database-recovery.alibaba-sqlserver.v
 const tencentSQLServerRecoveryTopic = "cmp.database-recovery.tencent-sqlserver.v1"
 const tencentSQLServerPointRecoveryTopic = "cmp.database-recovery.tencent-sqlserver-point.v1"
 const tencentSQLServerSelectedRecoveryTopic = "cmp.database-recovery.tencent-sqlserver-selected.v1"
+const tencentSQLServerFileRecoveryTopic = "cmp.database-recovery.tencent-sqlserver-file.v1"
 const extendedDatabaseRecoveryAttempts = 1921
 
-func databaseRecoveryTopic(sourceID, engine string, fromBackup, selected bool) string {
+func databaseRecoveryTopic(sourceID, engine string, fromBackup, selected, fromFile bool) string {
 	if engine == "sqlserver" && provider.ValidDatabaseRecoveryInstanceID(provider.TencentCVM, engine, sourceID) {
+		if fromFile {
+			return tencentSQLServerFileRecoveryTopic
+		}
 		if selected {
 			return tencentSQLServerSelectedRecoveryTopic
 		}
@@ -99,6 +104,10 @@ func MigrateTencentSQLServerPointRecovery(ctx context.Context, db *sql.DB) error
 
 func MigrateTencentSQLServerSelectedRecovery(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, TencentSQLServerSelectedRecoveryMigration)
+}
+
+func MigrateTencentSQLServerFileRecovery(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, TencentSQLServerFileRecoveryMigration)
 }
 
 type DatabaseRecoveryInput struct {
@@ -200,8 +209,9 @@ func checkDatabaseRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	if err != nil {
 		return err
 	}
-	if !w.databaseRecovery.ValidFor(target.Provider) || w.databaseRecovery.SourceID != w.AssetID ||
-		(w.queueTopic != "" && w.queueTopic != databaseRecoveryTopic(w.AssetID, w.databaseRecovery.RecoveryEngine(), w.databaseRecovery.BackupID != "", len(w.databaseRecovery.DatabaseNames) != 0)) ||
+	expectedTopic := databaseRecoveryTopic(w.AssetID, recovery.RecoveryEngine(), recovery.BackupID != "", len(recovery.DatabaseNames) != 0, recovery.BackupFileID != "")
+	if !recovery.ValidFor(target.Provider) || recovery.SourceID != w.AssetID ||
+		(w.queueTopic != "" && w.queueTopic != expectedTopic) ||
 		(!beforeWrite && target.CredentialRevision != w.credential) {
 		return identity.ErrAccountStale
 	}

@@ -73,9 +73,12 @@ func (row sqlServerBackup) project(query databaseBackupQuery) (provider.Database
 	case "single":
 		backup.Format = "per_database"
 	}
-	backup.RecoveryEligible = backup.Scope == "instance" && backup.Format == "package" &&
-		row.Region == query.region && row.Id > 0 && row.Id <= math.MaxInt64 && row.GroupId == "" &&
+	ready := row.Region == query.region &&
 		backup.Status == "ready" && !backup.StartedAt.Before(query.start.Truncate(time.Second)) &&
 		backup.EndedAt != nil && !backup.EndedAt.Before(backup.StartedAt) && !backup.EndedAt.After(query.end)
+	backup.RecoveryEligible = ready && backup.Scope == "instance" && backup.Format == "package" &&
+		row.Id > 0 && row.Id <= math.MaxInt64 && row.GroupId == ""
+	backup.FileRecoveryEligible = ready && (backup.Scope == "instance" || backup.Scope == "database_set") &&
+		backup.Format == "per_database" && row.Id == 0 && provider.TencentSQLServerBackupGroupID(id) != ""
 	return backup, nil
 }

@@ -28,6 +28,8 @@ const (
 	sqlRecoveryDB           = "fixture_private_database"
 	sqlRecoveryOtherDB      = "fixture_second_database"
 	sqlRecoveryUnselectedDB = "fixture_unselected_database"
+	sqlRecoveryGroupID      = "2"
+	sqlRecoveryFileID       = "9007199254740995"
 )
 
 const (
@@ -42,6 +44,9 @@ const (
 	sqlRecoveryIncompleteDatabaseSet
 	sqlRecoveryWrongRestoreTime
 	sqlRecoverySelectionDrift
+	sqlRecoveryForeignFile
+	sqlRecoveryFileWrongName
+	sqlRecoveryFileDuplicate
 )
 
 type tencentSQLRecoveryFixture struct {
@@ -51,10 +56,12 @@ type tencentSQLRecoveryFixture struct {
 	created      atomic.Pointer[[]string]
 	point        time.Time
 	selected     bool
+	file         bool
 }
 
 type sqlRecoveryNativeRequest struct {
 	InstanceId, TargetInstanceId, TargetRegion, StartTime, EndTime, BackupFormat, Time string
+	GroupId, DatabaseName                                                              string
 	BackupId, FlowId                                                                   int64
 	Offset, Limit, Group, Type, Strategy, TargetType, RestoreType                      int
 	InstanceIdSet, SubnetIds, DBs                                                      []string
@@ -102,7 +109,10 @@ func (f *tencentSQLRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, r
 
 func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativeRequest) (map[string]any, bool) {
 	mode := f.mode.Load()
-	exactBackup := strconv.FormatInt(input.BackupId, 10) == sqlServerPackagedBackupID
+	exactBackup := strconv.FormatInt(input.BackupId, 10) == sqlServerPackagedBackupID && input.GroupId == ""
+	if f.file {
+		exactBackup = strconv.FormatInt(input.BackupId, 10) == sqlRecoveryFileID && input.GroupId == sqlRecoveryGroupID
+	}
 	restoreType := 1
 	exactPoint := false
 	if !f.point.IsZero() {
@@ -142,6 +152,9 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 			return nil, false
 		}
 		row := f.backupRow(1)
+		if f.file {
+			row = f.backupRow(2)
+		}
 		if mode == sqlRecoveryPartialBackup {
 			row["Strategy"] = 1
 		}
@@ -151,6 +164,9 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 			input.InstanceId == f.id && input.Offset == 0 && input.Group == 1 && input.Type == 1 &&
 				input.StartTime < input.EndTime && (inventory || exactLookup)
 	case "DescribeDBRestoreTime":
+		if f.file {
+			return nil, false
+		}
 		names := []any{map[string]string{"OldName": sqlRecoveryDB}}
 		if f.selected {
 			names = append(names, map[string]string{"OldName": sqlRecoveryUnselectedDB})
@@ -160,6 +176,27 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 		}
 		return map[string]any{"TotalCount": len(names), "Details": names},
 			input.InstanceId == f.id && input.TargetInstanceId == sqlRecoveryTarget && (exactBackup && restoreType == 1 || exactPoint)
+	case "DescribeBackupFiles":
+		if !f.file || input.InstanceId != f.id || input.GroupId != sqlRecoveryGroupID ||
+			input.DatabaseName != sqlRecoveryDB || input.Offset != 0 || input.Limit != 2 {
+			return nil, false
+		}
+		id, name, region := sqlRecoveryFileID, sqlRecoveryDB, f.region
+		if mode == sqlRecoveryForeignFile {
+			id = "9007199254740996"
+			region = "ap-shanghai"
+		}
+		if mode == sqlRecoveryFileWrongName {
+			name = "unrelated_database"
+		}
+		files := []any{map[string]any{
+			"Id": json.Number(id), "DBs": []string{name}, "Region": region,
+			"DownloadLink": backupFixtureURL, "FileName": "fixture_private_path.bak",
+		}}
+		if mode == sqlRecoveryFileDuplicate {
+			files = append(files, files[0])
+		}
+		return map[string]any{"TotalCount": len(files), "BackupFiles": files}, true
 	case "DescribeRestoreTimeRange":
 		start := f.point.Add(-time.Minute)
 		if mode == sqlRecoveryWindowDrift {
@@ -196,7 +233,7 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 	case "RestoreInstance", "RollbackInstance":
 		token := f.operation.Load()
 		expected := []string{sqlRecoveryDB}
-		if f.selected {
+		if f.selected && !f.file {
 			expected = append(expected, sqlRecoveryOtherDB)
 		}
 		if token == nil || input.InstanceId != f.id || input.TargetInstanceId != sqlRecoveryTarget ||
@@ -214,6 +251,8 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 			}
 		} else if !exactBackup || input.Time != "" || action != "RestoreInstance" || len(input.DBs) != 0 {
 			return nil, false
+		} else if f.file {
+			source, hashBytes = "file:group-"+sqlRecoveryGroupID+":"+sqlRecoveryFileID, 12
 		} else if f.selected {
 			source, hashBytes = "backup:"+sqlServerPackagedBackupID, 12
 		}

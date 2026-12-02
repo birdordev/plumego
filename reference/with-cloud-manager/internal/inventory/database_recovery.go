@@ -53,10 +53,12 @@ func CheckDatabaseRecoveryBackup(ctx context.Context, tx *sql.Tx, target Mutatio
 		  AND ($4::timestamptz IS NULL OR snapshot.observed_at=$4)
 		  AND snapshot.product=o.database_instance->>'product' AND snapshot.engine=o.database_instance->>'engine'
 		  AND EXISTS (SELECT 1 FROM jsonb_array_elements(snapshot.backups) AS b
-		    WHERE b->>'id'=$5 AND b->>'kind'='full' AND b->>'status'='ready' AND b->'recovery_eligible'='true'::jsonb
+		    WHERE b->>'id'=$5 AND b->>'kind'='full' AND b->>'status'='ready'
+		      AND CASE WHEN $6::boolean THEN b->>'format'='per_database' AND b->'file_recovery_eligible'='true'::jsonb
+		        ELSE b->'recovery_eligible'='true'::jsonb END
 		      AND (b->>'started_at')::timestamptz >= statement_timestamp()-interval '30 days'
 		      AND (b->>'ended_at')::timestamptz BETWEEN (b->>'started_at')::timestamptz AND statement_timestamp())
-		FOR SHARE OF snapshot`, target.ScopeID, spec.SourceID, target.CredentialRevision, snapshotTime, spec.BackupID).Scan(&db.Product, &db.Engine)
+		FOR SHARE OF snapshot`, target.ScopeID, spec.SourceID, target.CredentialRevision, snapshotTime, spec.BackupID, spec.BackupFileID != "").Scan(&db.Product, &db.Engine)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && (db.Engine != spec.RecoveryEngine() || !provider.SupportsDatabaseRecovery(target.Provider, db))) {
 		return identity.ErrAccountStale
 	}

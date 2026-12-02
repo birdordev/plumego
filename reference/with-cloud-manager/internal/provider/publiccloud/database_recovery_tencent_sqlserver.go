@@ -31,16 +31,21 @@ type tencentSQLServerRecoveryName struct{ OldName, NewName string }
 
 type tencentSQLServerRecoveryPoint struct {
 	BackupId int64  `json:",omitempty"`
+	GroupId  string `json:",omitempty"`
 	Time     string `json:",omitempty"`
 }
 
 func (c *Client) tencentSQLServerRecoveryPoint(spec provider.DatabaseRecovery) (tencentSQLServerRecoveryPoint, error) {
 	if spec.BackupID != "" {
-		id, err := strconv.ParseInt(spec.BackupID, 10, 64)
+		group, idString := "", spec.BackupID
+		if spec.BackupFileID != "" {
+			group, idString = provider.TencentSQLServerBackupGroupID(spec.BackupID), spec.BackupFileID
+		}
+		id, err := strconv.ParseInt(idString, 10, 64)
 		if err != nil || id <= 0 {
 			return tencentSQLServerRecoveryPoint{}, &provider.Failure{Kind: provider.InvalidResponse}
 		}
-		return tencentSQLServerRecoveryPoint{BackupId: id}, nil
+		return tencentSQLServerRecoveryPoint{BackupId: id, GroupId: group}, nil
 	}
 	stamp, err := c.tencentRecoveryTime(spec)
 	return tencentSQLServerRecoveryPoint{Time: stamp}, err
@@ -57,18 +62,26 @@ func (c *Client) prepareTencentSQLServerRecovery(ctx context.Context, region str
 	if err != nil {
 		return nil, err
 	}
-	if point.BackupId != 0 {
+	switch {
+	case point.GroupId != "":
+		err = c.checkTencentSQLServerRecoveryFile(ctx, region, spec.SourceID, spec.DatabaseNames[0], point)
+	case point.BackupId != 0:
 		err = c.checkTencentSQLServerRecoveryBackup(ctx, region, spec.SourceID, point.BackupId)
-	} else {
+	default:
 		windows, readErr := c.tencentSQLServerRestoreWindow(ctx, region, spec.SourceID)
 		err = checkRecoveryWindow(windows, spec.RestoreTime, readErr)
 	}
 	if err != nil {
 		return nil, err
 	}
-	names, err := c.tencentSQLServerRecoveryNames(ctx, region, spec, token, point)
-	if err != nil {
-		return nil, err
+	var names []tencentSQLServerRecoveryName
+	if point.GroupId != "" {
+		names = tencentSQLServerSelectedRecoveryNames(spec, token)
+	} else {
+		names, err = c.tencentSQLServerRecoveryNames(ctx, region, spec, token, point)
+		if err != nil {
+			return nil, err
+		}
 	}
 	targetDBs, err := c.readTencentSQLServerRecoveryDatabases(ctx, region, spec.DestinationID)
 	if err != nil {
@@ -212,7 +225,9 @@ func (c *Client) tencentSQLServerRecoveryNames(ctx context.Context, region strin
 func tencentSQLServerSelectedRecoveryNames(spec provider.DatabaseRecovery, token string) []tencentSQLServerRecoveryName {
 	oldNames := slices.Sorted(slices.Values(spec.DatabaseNames))
 	source := "backup:" + spec.BackupID
-	if spec.BackupID == "" {
+	if spec.BackupFileID != "" {
+		source = "file:" + spec.BackupID + ":" + spec.BackupFileID
+	} else if spec.BackupID == "" {
 		source = "time:" + spec.RestoreTime.UTC().Format(time.RFC3339)
 	}
 	digest := sha256.Sum256([]byte(source + "\x00" + strings.Join(oldNames, "\x00")))

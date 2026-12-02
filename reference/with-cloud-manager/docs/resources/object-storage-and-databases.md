@@ -397,7 +397,11 @@ Worker 私有凭据配置的 `tencent_sqlserver_recovery_targets` 以目标实�
 
 按库派发前核对厂商的恢复清单，任一所选库缺失即停止。按时间点向厂商发送所选 `DBs` 和重命名映射，按备份只发送重命名映射。目标库名绑定审批名单和恢复来源，完成后核对目标上的实际库集合。只读续查使用已批准的固定名单，源端恢复清单的变化不会改写预期结果。所填名单外的源库名和厂商生成的目标库名仅用于预检和对账。 [回档数据库查询](https://cloud.tencent.com/document/product/238/101742) · [按备份集恢复](https://cloud.tencent.com/document/product/238/19950)
 
-完整回执支持独立审批人只读续查，回执丢失转待复核并保留写入互斥。回退前暂停受理，按各自 Worker 版本排空整库备份主题 `cmp.database-recovery.tencent-sqlserver.v1`、整库时间点主题 `cmp.database-recovery.tencent-sqlserver-point.v1` 和指定库主题 `cmp.database-recovery.tencent-sqlserver-selected.v1`。真实账号启用前需验收最小 IAM、目标隔离和所选库的数据可读性。跨地域和单库备份文件需要独立的恢复证据。
+应用 `0295_tencent_sqlserver_file_recovery` 并升级 API、Worker 和盘点进程，刷新备份快照后可从单库文件恢复。控制台从就绪备份组发起申请，填写腾讯云备份文件明细中的文件 ID 和准确源库名。API 和 CLI 提交快照内的 `group-*` 作为 `backup_id`，数字文件 ID 以字符串 `backup_file_id` 传入，`database_names` 只填所选库。省略 `restore_time`。在厂商端用源实例和原生备份组 ID 查询文件明细，平台只保留申请中的组、文件 ID 和库名。 [查询备份组](https://cloud.tencent.com/document/product/238/19943) · [查询文件明细](https://cloud.tencent.com/document/product/238/61561)
+
+Worker 用源实例、备份组和源库名实时查证。厂商必须返回同地域且唯一匹配的文件，才会把原生组 ID、文件 ID 和单库重命名映射一起交给 `RestoreInstance`。审批名单和文件绑定到目标库名，结算时核对原生流程和实际目标库。文件名和下载地址不进入盘点、操作详情或事件。 [按备份集恢复](https://cloud.tencent.com/document/product/238/19950)
+
+完整回执支持独立审批人只读续查，回执丢失转待复核并保留写入互斥。回退前暂停受理，按各自 Worker 版本排空整库备份主题 `cmp.database-recovery.tencent-sqlserver.v1`、整库时间点主题 `cmp.database-recovery.tencent-sqlserver-point.v1`、指定库主题 `cmp.database-recovery.tencent-sqlserver-selected.v1` 和单库文件主题 `cmp.database-recovery.tencent-sqlserver-file.v1`。真实账号启用前需验收最小 IAM、目标隔离和所选库的数据可读性。跨地域恢复仍需独立的恢复证据。
 
 ## 华为云 RDS PostgreSQL 和 SQL Server 恢复到新实例
 

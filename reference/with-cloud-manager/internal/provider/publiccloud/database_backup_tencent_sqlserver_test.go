@@ -51,3 +51,38 @@ func TestTencentSQLServerBackupRecoveryEvidence(t *testing.T) {
 		t.Fatalf("wrong-region response was accepted: %v", err)
 	}
 }
+
+func TestTencentSQLServerFileRecoveryEvidence(t *testing.T) {
+	start := time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
+	query := databaseBackupQuery{region: "ap-guangzhou", start: start, end: start.Add(time.Hour), zone: time.UTC}
+	group := sqlServerBackup{GroupId: "241259", Strategy: new(1), Status: new(1), BackupFormat: "single",
+		Region: query.region, StartTime: start.Format(time.DateTime), EndTime: start.Add(time.Minute).Format(time.DateTime)}
+	result, err := group.project(query)
+	if err != nil || !result.FileRecoveryEligible || result.RecoveryEligible || result.ID != "group-241259" {
+		t.Fatalf("valid file group did not qualify as a distinct source: %+v %v", result, err)
+	}
+	for _, tt := range []struct {
+		name  string
+		alter func(*sqlServerBackup)
+	}{
+		{"missing region", func(row *sqlServerBackup) { row.Region = "" }},
+		{"pending group", func(row *sqlServerBackup) { row.Status = new(0) }},
+		{"mixed IDs", func(row *sqlServerBackup) { row.Id = 9007199254740993 }},
+		{"missing grouping evidence", func(row *sqlServerBackup) { row.Strategy = nil }},
+		{"missing finish time", func(row *sqlServerBackup) { row.EndTime = "" }},
+		{"outside collection window", func(row *sqlServerBackup) { row.EndTime = query.end.Add(time.Second).Format(time.DateTime) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			row := group
+			tt.alter(&row)
+			result, err := row.project(query)
+			if err != nil || result.FileRecoveryEligible || result.RecoveryEligible {
+				t.Fatalf("group gained recovery eligibility without evidence: %+v %v", result, err)
+			}
+		})
+	}
+	group.Region = "ap-shanghai"
+	if _, err := group.project(query); !provider.IsFailure(err, provider.InvalidResponse) {
+		t.Fatalf("wrong-region group was accepted: %v", err)
+	}
+}

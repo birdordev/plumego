@@ -24,19 +24,23 @@ import (
 )
 
 func TestAcceptanceTencentSQLServerRecovery(t *testing.T) {
-	checkTencentSQLServerRecovery(t, false, false)
+	checkTencentSQLServerRecovery(t, false, false, false)
 }
 
 func TestAcceptanceTencentSQLServerPointRecovery(t *testing.T) {
-	checkTencentSQLServerRecovery(t, true, false)
+	checkTencentSQLServerRecovery(t, true, false, false)
 }
 
 func TestAcceptanceTencentSQLServerSelectedRecovery(t *testing.T) {
-	t.Run("backup", func(t *testing.T) { checkTencentSQLServerRecovery(t, false, true) })
-	t.Run("point", func(t *testing.T) { checkTencentSQLServerRecovery(t, true, true) })
+	t.Run("backup", func(t *testing.T) { checkTencentSQLServerRecovery(t, false, true, false) })
+	t.Run("point", func(t *testing.T) { checkTencentSQLServerRecovery(t, true, true, false) })
 }
 
-func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected bool) {
+func TestAcceptanceTencentSQLServerFileRecovery(t *testing.T) {
+	checkTencentSQLServerRecovery(t, false, true, true)
+}
+
+func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected, fromFile bool) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &tencentSQLRecoveryFixture{databaseBackupsFixture: databaseBackupsFixture{
@@ -45,7 +49,7 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected bool) {
 			id:                 sqlRecoverySource, product: provider.TencentSQLServer,
 		},
 		start: time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
-	}, selected: selected}
+	}, selected: selected, file: fromFile}
 	if fromPoint {
 		f.point = f.start
 	}
@@ -84,7 +88,10 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected bool) {
 	input := operations.DatabaseRecoveryInput{Account: f.vendor, Region: f.region, DatabaseRecovery: provider.DatabaseRecovery{
 		Engine: "sqlserver", SourceID: f.id, DestinationID: sqlRecoveryTarget, DestinationRevision: 1,
 	}}
-	if selected {
+	if fromFile {
+		input.DatabaseNames = provider.DatabaseRecoveryNames{sqlRecoveryDB}
+		input.BackupFileID = sqlRecoveryFileID
+	} else if selected {
 		input.DatabaseNames = provider.DatabaseRecoveryNames{sqlRecoveryOtherDB, sqlRecoveryDB}
 	}
 	assets := inventory.NewStore(db)
@@ -100,6 +107,18 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected bool) {
 			t.Fatalf("unexpected recovery window: %+v %v", snapshot, err)
 		}
 		input.RestoreTime, input.ObservedAt = f.point, snapshot.ObservedAt
+	} else if fromFile {
+		if err := assets.RefreshDatabaseBackups(ctx, key, f.id, 1, client); err != nil {
+			t.Fatal(err)
+		}
+		page, err := assets.ReadDatabaseBackups(ctx, recoveryActor, inventory.BackupSnapshotQuery{
+			Tenant: "tenant", Project: "project", Account: f.vendor, Region: f.region, ID: f.id, Limit: 10,
+		})
+		if err != nil || len(page.Backups) != 1 || !page.Backups[0].FileRecoveryEligible || page.Backups[0].RecoveryEligible ||
+			page.Backups[0].ID != "group-"+sqlRecoveryGroupID {
+			t.Fatalf("unavailable SQL Server backup group: %+v %v", page, err)
+		}
+		input.BackupID, input.ObservedAt = page.Backups[0].ID, page.ObservedAt
 	} else {
 		selectDatabaseRecoveryBackup(t, assets, key, client, &input, sqlServerPackagedBackupID)
 	}
@@ -157,11 +176,26 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected bool) {
 
 	stale := input
 	if selected {
+		selection := recoveryTestJSON(t, input.DatabaseNames)
 		for _, value := range []string{`null`, `[]`, `["test","TEST"]`, `["test\u0000name"]`, `[null]`} {
 			raw := recoveryTestJSON(t, input)
-			raw = bytes.Replace(raw, []byte(`["fixture_second_database","fixture_private_database"]`), []byte(value), 1)
+			raw = bytes.Replace(raw, selection, []byte(value), 1)
 			submitJSON("invalid-selection", raw, http.StatusBadRequest)
 		}
+	}
+	if fromFile {
+		noFile := input
+		noFile.BackupFileID = ""
+		submit("group-without-file", noFile, http.StatusBadRequest)
+		noGroup := input
+		noGroup.BackupID = sqlServerPackagedBackupID
+		submit("file-with-package", noGroup, http.StatusBadRequest)
+		badGroup := input
+		badGroup.BackupID = "group-unknown"
+		submit("unobserved-group", badGroup, http.StatusPreconditionFailed)
+		multiple := input
+		multiple.DatabaseNames = provider.DatabaseRecoveryNames{sqlRecoveryOtherDB, sqlRecoveryDB}
+		submit("file-with-multiple-databases", multiple, http.StatusBadRequest)
 	}
 	if fromPoint {
 		oldSnapshot := input
@@ -200,7 +234,16 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected bool) {
 		}
 		queueTopic = "cmp.database-recovery.tencent-sqlserver-point.v1"
 	}
-	if selected {
+	if fromFile {
+		if _, err := db.ExecContext(ctx, "UPDATE cmp_operation_tasks SET topic=$2 WHERE id=$1",
+			canceled.ID, "cmp.database-recovery.tencent-sqlserver-selected.v1"); err == nil {
+			t.Fatal("a packaged backup worker could claim the single-file recovery")
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE cmp_database_recovery_intents SET spec=spec-'backup_file_id' WHERE operation_id=$1`, canceled.ID); err == nil {
+			t.Fatal("the approved file could be removed")
+		}
+		queueTopic = "cmp.database-recovery.tencent-sqlserver-file.v1"
+	} else if selected {
 		if _, err := db.ExecContext(ctx, "UPDATE cmp_operation_tasks SET topic=$2 WHERE id=$1", canceled.ID, queueTopic); err == nil {
 			t.Fatal("a full-recovery worker could claim the selected recovery")
 		}
@@ -235,10 +278,13 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected bool) {
 		if !selected {
 			preflights = append(preflights, preflightCheck{sqlRecoveryIncompleteDatabaseSet, "incomplete-database-set"})
 		}
-	} else {
+	} else if !fromFile {
 		preflights = append(preflights, preflightCheck{sqlRecoveryPartialBackup, "partial-backup"})
 	}
-	if selected {
+	if fromFile {
+		preflights = append(preflights, preflightCheck{sqlRecoveryForeignFile, "foreign-file"},
+			preflightCheck{sqlRecoveryFileWrongName, "wrong-file-database"}, preflightCheck{sqlRecoveryFileDuplicate, "ambiguous-file"})
+	} else if selected {
 		preflights = append(preflights, preflightCheck{sqlRecoverySelectionDrift, "selected-database-missing"})
 	}
 	for _, preflight := range preflights {
@@ -258,7 +304,7 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected bool) {
 	}
 	op := submit("restore", input, http.StatusAccepted)
 	reordered := input
-	if selected {
+	if selected && !fromFile {
 		reordered.DatabaseNames = provider.DatabaseRecoveryNames{sqlRecoveryDB, sqlRecoveryOtherDB}
 	}
 	if replay := submit("restore", reordered, http.StatusAccepted); replay.ID != op.ID {
@@ -266,10 +312,15 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected bool) {
 	}
 	if selected {
 		changed := input
-		changed.DatabaseNames = provider.DatabaseRecoveryNames{sqlRecoveryDB}
+		if fromFile {
+			changed.BackupFileID = "9007199254740996"
+		} else {
+			changed.DatabaseNames = provider.DatabaseRecoveryNames{sqlRecoveryDB}
+		}
 		submit("restore", changed, http.StatusConflict)
 		view := wait(op, "awaiting_approval")
-		if view.DatabaseRecoveryIntent == nil || !slices.Equal(view.DatabaseRecoveryIntent.DatabaseNames, reordered.DatabaseNames) {
+		if view.DatabaseRecoveryIntent == nil || !slices.Equal(view.DatabaseRecoveryIntent.DatabaseNames, reordered.DatabaseNames) ||
+			view.DatabaseRecoveryIntent.BackupFileID != input.BackupFileID {
 			t.Fatal("the approver could not review the exact selected set")
 		}
 	}
@@ -294,7 +345,9 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected bool) {
 	retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "native/missing-expected-database")
 	wait(op, "needs_review")
 	f.mode.Store(sqlRecoveryNormal)
-	if selected {
+	if fromFile {
+		f.mode.Store(sqlRecoveryForeignFile)
+	} else if selected {
 		f.mode.Store(sqlRecoverySelectionDrift)
 	}
 	loseConfirmationReply()
@@ -312,7 +365,9 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected bool) {
 	}
 	detail := scheduleResponse(t, app, http.MethodGet, "/v1/tenants/tenant/projects/project/operations/"+op.ID, recoveryActor, "", "", http.StatusOK)
 	if strings.Contains(detail.Body.String(), sqlRecoveryDB) != selected ||
-		strings.Contains(detail.Body.String(), sqlRecoveryUnselectedDB) {
+		strings.Contains(detail.Body.String(), sqlRecoveryUnselectedDB) ||
+		strings.Contains(detail.Body.String(), backupFixtureURL) ||
+		strings.Contains(detail.Body.String(), "fixture_private_path.bak") {
 		t.Fatal("operation detail disclosed a database outside the submitted selection")
 	}
 	for _, name := range *f.created.Load() {

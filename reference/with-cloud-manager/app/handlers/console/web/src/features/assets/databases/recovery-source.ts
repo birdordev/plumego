@@ -1,10 +1,23 @@
 import type { z } from 'zod'
 import { translate } from '../../../shared/i18n/runtime'
 import { formText } from '../../../shared/detail/form-values'
+import { recoveryDatabaseNames } from '../../../shared/api/database-recovery'
 import type { databaseRestoreWindowsSchema } from './schema'
 
 type Snapshot = z.infer<typeof databaseRestoreWindowsSchema>
 export type DatabaseRecoverySource = { kind: 'time'; snapshot: Snapshot } | { kind: 'backup'; id: string; observedAt: string }
+export type ExistingSQLServerRecoverySource = DatabaseRecoverySource | { kind: 'file'; group: string; observedAt: string }
+
+export function restoreSQLServerSource(source: ExistingSQLServerRecoverySource, data: FormData) {
+  if (source.kind !== 'file') return restoreSource(source, data, '1')
+  const id = formText(data, 'backup_file_id').trim()
+  if (!/^[1-9][0-9]{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n) {
+    throw new Error(translate('ui.sqlserver_recovery_invalid_file_id'))
+  }
+  const names = recoveryDatabaseNames.safeParse([formText(data, 'database_names').trim()])
+  if (!names.success) throw new Error(translate('ui.sqlserver_recovery_invalid_names'))
+  return { observed_at: source.observedAt, backup_id: source.group, backup_file_id: id, database_names: names.data }
+}
 
 export function restoreSource(source: DatabaseRecoverySource, data: FormData, timeStep: string) {
   if (source.kind === 'backup') return { observed_at: source.observedAt, backup_id: source.id }

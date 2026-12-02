@@ -11,16 +11,17 @@ const MaxDatabaseBackups = 5000
 const DatabaseBackupWindow = 30 * 24 * time.Hour
 
 type DatabaseBackup struct {
-	ID               string     `json:"id"`
-	Kind             string     `json:"kind"`
-	Mode             string     `json:"mode"`
-	Status           string     `json:"status"`
-	Scope            string     `json:"scope,omitempty"`
-	Format           string     `json:"format,omitempty"`
-	StartedAt        time.Time  `json:"started_at"`
-	EndedAt          *time.Time `json:"ended_at,omitempty"`
-	SizeBytes        *int64     `json:"size_bytes,omitempty,string"`
-	RecoveryEligible bool       `json:"recovery_eligible,omitempty"`
+	ID                   string     `json:"id"`
+	Kind                 string     `json:"kind"`
+	Mode                 string     `json:"mode"`
+	Status               string     `json:"status"`
+	Scope                string     `json:"scope,omitempty"`
+	Format               string     `json:"format,omitempty"`
+	StartedAt            time.Time  `json:"started_at"`
+	EndedAt              *time.Time `json:"ended_at,omitempty"`
+	SizeBytes            *int64     `json:"size_bytes,omitempty,string"`
+	RecoveryEligible     bool       `json:"recovery_eligible,omitempty"`
+	FileRecoveryEligible bool       `json:"file_recovery_eligible,omitempty"`
 }
 
 type DatabaseBackupReader interface {

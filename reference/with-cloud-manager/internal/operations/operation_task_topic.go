@@ -15,13 +15,13 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 		}
 	case provider.DatabaseInstance:
 		if op.Action == recoverDatabaseInstance {
-			var fromBackup, selected bool
+			var fromBackup, selected, fromFile bool
 			var engine string
-			if err := tx.QueryRowContext(ctx, `SELECT spec ? 'backup_id', COALESCE(spec->>'engine',''), spec ? 'database_names'
-				FROM cmp_database_recovery_intents WHERE operation_id=$1`, op.ID).Scan(&fromBackup, &engine, &selected); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT spec ? 'backup_id', COALESCE(spec->>'engine',''), spec ? 'database_names', spec ? 'backup_file_id'
+				FROM cmp_database_recovery_intents WHERE operation_id=$1`, op.ID).Scan(&fromBackup, &engine, &selected, &fromFile); err != nil {
 				return "", err
 			}
-			return databaseRecoveryTopic(op.AssetID, engine, fromBackup, selected), nil
+			return databaseRecoveryTopic(op.AssetID, engine, fromBackup, selected, fromFile), nil
 		}
 		if op.Action == createDatabaseBackup {
 			var vendor, engine string

@@ -259,6 +259,7 @@ providers:
     database-recovery: approved-tencent-mysql-and-postgresql-point-in-time-clone-and-sqlserver-point-in-time-restore-to-a-reserved-existing-target
     database-backup-recovery: mysql-and-postgresql-physical-full-backup-clone-and-sqlserver-packaged-full-backup-restore-to-a-reserved-existing-target
     database-selected-recovery: approved-tencent-sqlserver-selected-databases-from-packaged-backup-or-time-point-to-a-reserved-existing-target
+    database-file-recovery: approved-tencent-sqlserver-single-database-file-from-an-observed-backup-group-to-a-reserved-existing-target
     database-missing-evidence: scoped-exact-id-and-complete-empty-page
     database-rename: independently-approved-single-write-with-scoped-name-observation
     database-rename-config: allow_database_rename

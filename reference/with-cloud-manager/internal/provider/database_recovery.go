@@ -25,6 +25,7 @@ type DatabaseRecovery struct {
 	Name                string                `json:"name"`
 	RestoreTime         time.Time             `json:"restore_time,omitzero"`
 	BackupID            string                `json:"backup_id,omitempty"`
+	BackupFileID        string                `json:"backup_file_id,omitempty"`
 	Engine              string                `json:"engine,omitempty"`
 	DestinationID       string                `json:"destination_id,omitempty"`
 	DestinationRevision int64                 `json:"destination_revision,omitempty"`
@@ -34,7 +35,7 @@ type DatabaseRecovery struct {
 
 func (spec DatabaseRecovery) Equal(other DatabaseRecovery) bool {
 	return spec.SourceID == other.SourceID && spec.Name == other.Name &&
-		spec.RestoreTime.Equal(other.RestoreTime) && spec.BackupID == other.BackupID &&
+		spec.RestoreTime.Equal(other.RestoreTime) && spec.BackupID == other.BackupID && spec.BackupFileID == other.BackupFileID &&
 		spec.Engine == other.Engine && spec.DestinationID == other.DestinationID &&
 		spec.DestinationRevision == other.DestinationRevision &&
 		spec.DatabaseRecoveryPlacement == other.DatabaseRecoveryPlacement &&
@@ -148,8 +149,11 @@ func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 		(vendor != TencentCVM || spec.RecoveryEngine() != "sqlserver" || !spec.DatabaseNames.valid()) {
 		return false
 	}
+	if spec.BackupFileID != "" && (vendor != TencentCVM || spec.RecoveryEngine() != "sqlserver" || !spec.validBackupFile()) {
+		return false
+	}
 	if spec.DestinationID != "" || spec.DestinationRevision != 0 || (vendor == TencentCVM && spec.RecoveryEngine() == "sqlserver") {
-		fromBackup := spec.BackupID != "" && at.IsZero() && ValidDatabaseRecoveryBackupID(vendor, "sqlserver", spec.BackupID)
+		fromBackup := at.IsZero() && (spec.BackupFileID != "" || ValidDatabaseRecoveryBackupID(vendor, "sqlserver", spec.BackupID))
 		fromPoint := spec.BackupID == "" && at.Year() >= 1970 && at.Year() <= 9999 && at.Nanosecond() == 0
 		return vendor == TencentCVM && spec.RecoveryEngine() == "sqlserver" &&
 			ValidDatabaseRecoveryInstanceID(vendor, "sqlserver", spec.SourceID) &&

@@ -89,6 +89,8 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 按库恢复对打包备份和时间点分别验收。签名协议夹具核对厂商收到的名单和重命名映射，PostgreSQL 覆盖无效名单、幂等重放、批准后不可改写、旧队列主题拒绝、缺少所选库时拦截，以及源清单变化后的只读对账。项目操作详情只披露申请人填写的名单。
 
+单库文件恢复验收从盘点的备份组发起。测试使用大于 JavaScript 安全整数上限的文件 ID，核对查证与派发时的完整精度，覆盖未盘点备份组、跨地域文件、库名不匹配、重复文件、审批后改写、旧主题拒绝及回执丢失。操作详情不包含文件名和下载地址。
+
 ## CMDB 消费端本地验收
 
 在云管模块运行 `go test ./app/integration/api -run '^TestAcceptanceCMDBConsumer$' -count=1 -v`，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。测试通过 HTTPS 来源、镜像库和消费库核对多页变更、后续页内容被改写但条数相同时拒绝应用、检查点事务失败、双副本竞争及断档恢复。

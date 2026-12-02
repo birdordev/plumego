@@ -25,6 +25,7 @@ func DatabaseRecoveryOpenAPI(submit openapi.Op) openapi.Op {
 	properties["observed_at"] = openapi.Schema{Type: "string", Format: "date-time"}
 	properties["restore_time"] = properties["observed_at"]
 	properties["backup_id"] = openapi.String
+	properties["backup_file_id"] = openapi.String
 	properties["engine"] = openapi.String
 	properties["database_names"] = openapi.Schema{Type: "array", Items: &openapi.String}
 	for _, key := range []string{"destination_revision", "storage_gib", "cpu", "memory_mib"} {
@@ -33,6 +34,7 @@ func DatabaseRecoveryOpenAPI(submit openapi.Op) openapi.Op {
 	op.Body = &openapi.RequestBody{Required: true,
 		Description: "If-Match uses the source instance ownership revision. Supply exactly one of restore_time and backup_id and the matching snapshot observed_at. Engine defaults to mysql. For Tencent SQL Server supply destination_id and destination_revision with either a packaged backup or a point in the source restore window. Its destination is an existing empty instance in the same project, account and region, in a separate VPC allowlisted by the Worker. Omit the name and placement fields for this mode. " +
 			"Only Tencent SQL Server accepts database_names. Supply 1 to 32 unique exact database names for selective recovery, or omit the field to restore the full set. An empty array or null is invalid. " +
+			"For a Tencent SQL Server single-database backup file, use the projected group-* value as backup_id, its exact positive decimal file ID as backup_file_id (string), and exactly one database name. The Worker verifies that the file belongs to the selected source, group, region, and database. " +
 			"Other supported engines create a new instance using the Worker placement. The new-instance mode requires security_group_id on Tencent Cloud and Huawei Cloud and cpu and memory_mib on Tencent Cloud. Restore_time is RFC 3339 with timezone, at most millisecond precision for Huawei Cloud and second precision for Tencent Cloud and Alibaba Cloud.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: properties}}}}
 	return op

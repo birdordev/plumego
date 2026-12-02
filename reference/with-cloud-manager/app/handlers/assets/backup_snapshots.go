@@ -53,13 +53,14 @@ func DatabaseBackupsOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 		"id": openapi.String, "kind": openapi.String, "mode": openapi.String, "status": openapi.String,
 		"scope": openapi.String, "format": openapi.String, "size_bytes": openapi.String,
 		"started_at": stamp, "ended_at": stamp, "recovery_eligible": {Type: "boolean"},
+		"file_recovery_eligible": {Type: "boolean"},
 	}}
 	page := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"observed_at": stamp, "window_start": stamp, "window_end": stamp,
 		"total": openapi.Integer, "next_offset": openapi.Integer, "backups": {Type: "array", Items: &record},
 	}}
 	op.Responses["200"] = openapi.Response{
-		Description: "Backup metadata and collection windows. When provided, scope is instance or database_set, and format is package or per_database. recovery_eligible signals verified source evidence. Restore actions also depend on vendor and target support.",
+		Description: "Backup metadata and collection windows. When provided, scope is instance or database_set, and format is package or per_database. recovery_eligible signals verified source evidence. file_recovery_eligible signals a Tencent SQL Server backup group ready for an exact single-file lookup. Restore actions also depend on vendor and target support.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 			Type: "object", Properties: map[string]openapi.Schema{"data": page},
 		}}},

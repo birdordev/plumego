@@ -215,6 +215,11 @@ func verifySQLServerBackupEvidence(t *testing.T, page inventory.DatabaseBackupPa
 		if row.RecoveryEligible && row.ID != sqlServerPackagedBackupID {
 			t.Fatalf("ineligible SQL Server backup was flagged: %s", row.ID)
 		}
+		expectedFile := provider.TencentSQLServerBackupGroupID(row.ID) != "" && row.Format == "per_database" &&
+			row.Status == "ready" && (row.Scope == "instance" || row.Scope == "database_set")
+		if row.FileRecoveryEligible != expectedFile {
+			t.Fatalf("ineligible SQL Server file group was flagged: %s", row.ID)
+		}
 		byID[row.ID] = row
 	}
 	packaged := byID[sqlServerPackagedBackupID]
@@ -222,11 +227,11 @@ func verifySQLServerBackupEvidence(t *testing.T, page inventory.DatabaseBackupPa
 		t.Fatal("the whole-instance package is missing native recovery evidence")
 	}
 	grouped := byID["group-2"]
-	if grouped.Scope != "database_set" || grouped.Format != "per_database" {
+	if grouped.Scope != "database_set" || grouped.Format != "per_database" || !grouped.FileRecoveryEligible {
 		t.Fatal("grouped per-database backup scope or format was lost")
 	}
 	legacy, exists := byID["group-3"]
-	if !exists || legacy.Scope != "" || legacy.Format != "" {
+	if !exists || legacy.Scope != "" || legacy.Format != "" || legacy.FileRecoveryEligible {
 		t.Fatal("legacy backup did not preserve its unknown scope or format")
 	}
 }
