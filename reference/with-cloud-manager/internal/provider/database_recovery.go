@@ -149,7 +149,7 @@ func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 	placement := spec.DatabaseRecoveryPlacement
 	if spec.DestinationRegion != "" && (vendor != TencentCVM || spec.RecoveryEngine() != "sqlserver" ||
 		len(spec.DestinationRegion) > 63 || !databaseBackupReplicaRegion.MatchString(spec.DestinationRegion) ||
-		spec.BackupFileID != "" || !at.IsZero() || !ValidDatabaseRecoveryBackupID(vendor, "sqlserver", spec.BackupID)) {
+		spec.BackupFileID != "") {
 		return false
 	}
 	if spec.DatabaseNames != nil &&

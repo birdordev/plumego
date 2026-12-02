@@ -3,6 +3,7 @@
   "ui.sqlserver_recovery_existing_hint": "目标必须是同账号、地域和项目下的空实例，并符合运维配置的隔离条件。恢复生成新库名，申请需要独立审批。",
   "ui.sqlserver_recovery_target_region": "目标地域",
   "ui.sqlserver_regional_recovery_hint": "请选择同账号和项目下符合隔离配置的空实例。跨地域目标仅可使用复制完成的备份。恢复使用新库名，需要独立审批。",
+  "ui.sqlserver_regional_point_recovery_hint": "选择同账号和项目下的隔离空实例。跨地域恢复要求源端备份策略覆盖目标地域，并在派发前核对目标时间窗口。",
   "ui.sqlserver_recovery_existing_target": "目标 SQL Server 实例 ID",
   "ui.sqlserver_recovery_verify_destination": "请先核验同版本、且与源不同的 SQL Server 目标实例。",
   "ui.sqlserver_recovery_destination_revision": "目标归属版本",

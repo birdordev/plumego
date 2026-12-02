@@ -29,6 +29,7 @@ const TencentSQLServerPointRecoveryMigration = "0293_tencent_sqlserver_point_rec
 const TencentSQLServerSelectedRecoveryMigration = "0294_tencent_sqlserver_selected_recovery"
 const TencentSQLServerFileRecoveryMigration = "0295_tencent_sqlserver_file_recovery"
 const TencentSQLServerRegionalRecoveryMigration = "0296_tencent_sqlserver_regional_recovery"
+const TencentSQLServerRegionalPointRecoveryMigration = "0297_tencent_sqlserver_regional_point_recovery"
 const recoverDatabaseInstance = "recover-database-instance"
 const databaseRecoveryBackupTopic = "cmp.database-recovery.backup.v1"
 const huaweiDatabaseRecoveryTopic = "cmp.database-recovery.huawei.v1"
@@ -40,12 +41,16 @@ const tencentSQLServerPointRecoveryTopic = "cmp.database-recovery.tencent-sqlser
 const tencentSQLServerSelectedRecoveryTopic = "cmp.database-recovery.tencent-sqlserver-selected.v1"
 const tencentSQLServerFileRecoveryTopic = "cmp.database-recovery.tencent-sqlserver-file.v1"
 const tencentSQLServerRegionalRecoveryTopic = "cmp.database-recovery.tencent-sqlserver-regional.v1"
+const tencentSQLServerRegionalPointRecoveryTopic = "cmp.database-recovery.tencent-sqlserver-regional-point.v1"
 const extendedDatabaseRecoveryAttempts = 1921
 
 func databaseRecoveryTopic(sourceID string, recovery provider.DatabaseRecovery) string {
 	engine, fromBackup := recovery.RecoveryEngine(), recovery.BackupID != ""
 	if engine == "sqlserver" && provider.ValidDatabaseRecoveryInstanceID(provider.TencentCVM, engine, sourceID) {
 		if recovery.DestinationRegion != "" {
+			if !fromBackup {
+				return tencentSQLServerRegionalPointRecoveryTopic
+			}
 			return tencentSQLServerRegionalRecoveryTopic
 		}
 		if recovery.BackupFileID != "" {
@@ -119,6 +124,10 @@ func MigrateTencentSQLServerFileRecovery(ctx context.Context, db *sql.DB) error 
 
 func MigrateTencentSQLServerRegionalRecovery(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, TencentSQLServerRegionalRecoveryMigration)
+}
+
+func MigrateTencentSQLServerRegionalPointRecovery(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, TencentSQLServerRegionalPointRecoveryMigration)
 }
 
 type DatabaseRecoveryInput struct {

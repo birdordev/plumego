@@ -975,7 +975,7 @@ func operationAttemptBudget(action, queueTopic string) int {
 		}
 		return databaseBackupAttempts
 	case recoverDatabaseInstance:
-		if queueTopic == huaweiDatabaseRecoveryTopic || queueTopic == tencentPostgresRecoveryTopic || queueTopic == alibabaPostgresRecoveryTopic || queueTopic == alibabaSQLServerRecoveryTopic || queueTopic == tencentSQLServerRecoveryTopic || queueTopic == tencentSQLServerPointRecoveryTopic || queueTopic == tencentSQLServerSelectedRecoveryTopic || queueTopic == tencentSQLServerFileRecoveryTopic || queueTopic == tencentSQLServerRegionalRecoveryTopic {
+		if queueTopic == huaweiDatabaseRecoveryTopic || queueTopic == tencentPostgresRecoveryTopic || queueTopic == alibabaPostgresRecoveryTopic || queueTopic == alibabaSQLServerRecoveryTopic || queueTopic == tencentSQLServerRecoveryTopic || queueTopic == tencentSQLServerPointRecoveryTopic || queueTopic == tencentSQLServerSelectedRecoveryTopic || queueTopic == tencentSQLServerFileRecoveryTopic || queueTopic == tencentSQLServerRegionalRecoveryTopic || queueTopic == tencentSQLServerRegionalPointRecoveryTopic {
 			return extendedDatabaseRecoveryAttempts
 		}
 		if queueTopic == databaseRecoveryBackupTopic {

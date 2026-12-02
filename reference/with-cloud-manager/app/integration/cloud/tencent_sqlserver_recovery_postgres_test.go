@@ -49,6 +49,15 @@ func TestAcceptanceTencentSQLServerRegionalRecovery(t *testing.T) {
 	})
 }
 
+func TestAcceptanceTencentSQLServerRegionalPointRecovery(t *testing.T) {
+	t.Run("all-databases", func(t *testing.T) {
+		checkTencentSQLServerRecovery(t, sqlRecoveryScenario{point: true, destinationRegion: "ap-shanghai"})
+	})
+	t.Run("selected-databases", func(t *testing.T) {
+		checkTencentSQLServerRecovery(t, sqlRecoveryScenario{point: true, destinationRegion: "ap-shanghai", selected: true})
+	})
+}
+
 type sqlRecoveryScenario struct {
 	point, selected, file bool
 	destinationRegion     string
@@ -216,16 +225,20 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 
 	stale := input
 	if regional {
-		syncingRegion := input
-		syncingRegion.DestinationRegion = "ap-beijing"
-		submit("replica-still-copying", syncingRegion, http.StatusPreconditionFailed)
+		if !fromPoint {
+			syncingRegion := input
+			syncingRegion.DestinationRegion = "ap-beijing"
+			submit("replica-still-copying", syncingRegion, http.StatusPreconditionFailed)
+		}
 		sameRegion := input
 		sameRegion.DestinationRegion = f.region
 		submit("explicit-source-region", sameRegion, http.StatusBadRequest)
-		timePoint := input
-		timePoint.BackupID = ""
-		timePoint.RestoreTime = f.start
-		submit("cross-region-with-time-point", timePoint, http.StatusBadRequest)
+		regionalFile := input
+		regionalFile.BackupID = "group-" + sqlRecoveryGroupID
+		regionalFile.BackupFileID = sqlRecoveryFileID
+		regionalFile.RestoreTime = time.Time{}
+		regionalFile.DatabaseNames = provider.DatabaseRecoveryNames{sqlRecoveryDB}
+		submit("cross-region-with-file", regionalFile, http.StatusBadRequest)
 		for _, revision := range []int64{2, 1} {
 			if _, err := db.ExecContext(ctx, `UPDATE cmp_inventory_scopes SET credential_revision=$1
 				WHERE (tenant_id,account_id,region,kind)=('tenant',$2,$3,'database-instance')`, revision, f.vendor, f.targetRegion()); err != nil {
@@ -321,6 +334,12 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 			t.Fatal("removing the approved target region changed the recovery intent")
 		}
 		queueTopic = "cmp.database-recovery.tencent-sqlserver-regional.v1"
+		if fromPoint {
+			if _, err := db.ExecContext(ctx, "UPDATE cmp_operation_tasks SET topic=$2 WHERE id=$1", canceled.ID, queueTopic); err == nil {
+				t.Fatal("a regional backup worker could claim the regional point recovery")
+			}
+			queueTopic = "cmp.database-recovery.tencent-sqlserver-regional-point.v1"
+		}
 	}
 	assertRecoveryQueue(t, db, canceled.ID, queueTopic, 1921)
 	if _, err := store.CancelBeforeDispatch(ctx, recoveryActor, scope, canceled.ID); err != nil {
@@ -358,8 +377,13 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 		preflights = append(preflights, preflightCheck{sqlRecoverySelectionDrift, "selected-database-missing"})
 	}
 	if regional {
-		preflights = append(preflights, preflightCheck{sqlRecoveryCrossPolicyMissing, "source-region-not-allowlisted"},
-			preflightCheck{sqlRecoveryReplicaDrift, "native-replica-no-longer-ready"})
+		preflights = append(preflights, preflightCheck{sqlRecoveryCrossPolicyMissing, "source-region-not-allowlisted"})
+		if fromPoint {
+			preflights = append(preflights, preflightCheck{sqlRecoveryCrossBackupDisabled, "native-cross-backup-disabled"},
+				preflightCheck{sqlRecoveryCrossBackupWrongRegion, "native-cross-backup-excludes-target"})
+		} else {
+			preflights = append(preflights, preflightCheck{sqlRecoveryReplicaDrift, "native-replica-no-longer-ready"})
+		}
 	}
 	for _, preflight := range preflights {
 		f.mode.Store(preflight.mode)
@@ -421,11 +445,18 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 		t.Fatalf("native receipt was not retained: %+v", op)
 	}
 	assertReservations(op.ID, 2)
+	if regional && fromPoint {
+		f.mode.Store(sqlRecoveryWrongRestoreTime)
+		retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "native/wrong-regional-restore-time")
+		wait(op, "needs_review")
+	}
 	f.mode.Store(sqlRecoveryWrongDatabase)
 	retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "native/missing-expected-database")
 	wait(op, "needs_review")
 	f.mode.Store(sqlRecoveryNormal)
-	if fromFile {
+	if regional && fromPoint {
+		f.mode.Store(sqlRecoveryCrossBackupDisabled)
+	} else if fromFile {
 		f.mode.Store(sqlRecoveryForeignFile)
 	} else if selected {
 		f.mode.Store(sqlRecoverySelectionDrift)

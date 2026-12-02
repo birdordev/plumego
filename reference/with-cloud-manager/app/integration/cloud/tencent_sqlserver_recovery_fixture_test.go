@@ -50,6 +50,8 @@ const (
 	sqlRecoveryReplicaDrift
 	sqlRecoveryCrossPolicyMissing
 	sqlRecoveryWrongTargetRegion
+	sqlRecoveryCrossBackupDisabled
+	sqlRecoveryCrossBackupWrongRegion
 )
 
 type tencentSQLRecoveryFixture struct {
@@ -156,6 +158,16 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 		row := f.databaseRow(provider.TencentSQLServer, id, "source-db", "2019", f.region)
 		row["Storage"], row["Model"], row["InstanceType"], row["Vip"] = 40, 1, "cvmHA", "10.1.2.3"
 		row["Type"], row["VersionName"] = "CLOUD_SSD", "SQL Server 2019 Enterprise"
+		if id == f.id && f.destinationRegion != "" && !f.point.IsZero() {
+			row["CrossBackupEnabled"] = "enable"
+			row["CrossRegions"] = []string{f.destinationRegion}
+			if mode == sqlRecoveryCrossBackupDisabled {
+				row["CrossBackupEnabled"] = "disable"
+			}
+			if mode == sqlRecoveryCrossBackupWrongRegion {
+				row["CrossRegions"] = []string{"ap-beijing"}
+			}
+		}
 		if id == sqlRecoveryTarget {
 			row["UniqVpcId"], row["UniqSubnetId"], row["Zone"], row["Name"] = sqlRecoveryVPC, sqlRecoverySubnet, f.targetRegion()+"-3", "target-db"
 			row["Region"] = f.targetRegion()
@@ -293,7 +305,12 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 			source, hashBytes = "backup:"+sqlServerPackagedBackupID, 12
 		}
 		if f.destinationRegion != "" {
-			source, hashBytes = "backup:"+sqlServerPackagedBackupID+":target:"+f.destinationRegion, 12
+			if restoreType == 0 {
+				source = "time:" + f.point.Format(time.RFC3339)
+			} else {
+				source = "backup:" + sqlServerPackagedBackupID
+			}
+			source, hashBytes = source+":target:"+f.destinationRegion, 12
 		}
 		prefix := "cmp_" + *token + "_"
 		if source != "" {

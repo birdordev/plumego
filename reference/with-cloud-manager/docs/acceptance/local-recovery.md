@@ -95,6 +95,8 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 跨地域打包备份夹具分别验收整库和指定库。测试为两地域分别建立资产快照和操作保留，检查未复制完成、目标凭据版本过期、跨项目目标、未允许源地域、实时复制状态变化和回执地域冲突。回执丢失时保留两地域的资源，完整回执可只读续查。签名夹具核对来源地域上的提交及回执查询、目标地域上的隔离检查和库清单。
 
+跨地域时间点夹具分别验收整库和指定库，覆盖源端关闭复制、策略遗漏目标地域、目标窗口收窄、可恢复库缺失、目标回执地域或秒数不符，以及派发后源端策略变化。旧的打包备份主题无法领取跨地域时间点任务。
+
 ## CMDB 消费端本地验收
 
 在云管模块运行 `go test ./app/integration/api -run '^TestAcceptanceCMDBConsumer$' -count=1 -v`，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。测试通过 HTTPS 来源、镜像库和消费库核对多页变更、后续页内容被改写但条数相同时拒绝应用、检查点事务失败、双副本竞争及断档恢复。

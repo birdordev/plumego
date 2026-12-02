@@ -11,6 +11,8 @@ import (
 type tencentSQLServerRecoveryInstance struct {
 	tencentSQLServerRow
 	UniqSubnetId, Zone, Type, VersionName, InstanceType, ROFlag, SubFlag, Vip string
+	CrossBackupEnabled                                                        string
+	CrossRegions                                                              []string
 	Storage, Model                                                            int
 }
 
@@ -32,6 +34,10 @@ func (c *Client) checkTencentSQLServerRecoveryPlacement(ctx context.Context, reg
 	source, err := c.readTencentSQLServerRecoveryInstance(ctx, region, spec.SourceID)
 	if err != nil {
 		return tencentSQLServerRecoveryInstance{}, err
+	}
+	if !observing && region != targetRegion && !spec.RestoreTime.IsZero() &&
+		(source.CrossBackupEnabled != "enable" || !slices.Contains(source.CrossRegions, targetRegion)) {
+		return tencentSQLServerRecoveryInstance{}, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	target, err := c.readTencentSQLServerRecoveryInstance(ctx, targetRegion, spec.DestinationID)
 	if err != nil {
