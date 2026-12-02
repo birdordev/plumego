@@ -8,7 +8,9 @@ type Snapshot = z.infer<typeof databaseRestoreWindowsSchema>
 export type DatabaseRecoverySource = { kind: 'time'; snapshot: Snapshot } | {
   kind: 'backup'; id: string; observedAt: string; readyReplicaRegions?: readonly string[]
 }
-export type ExistingSQLServerRecoverySource = DatabaseRecoverySource | { kind: 'file'; group: string; observedAt: string }
+export type ExistingSQLServerRecoverySource = DatabaseRecoverySource | {
+  kind: 'file'; group: string; observedAt: string; readyReplicaRegions?: readonly string[]
+}
 
 export function restoreSQLServerSource(source: ExistingSQLServerRecoverySource, data: FormData) {
   if (source.kind !== 'file') return restoreSource(source, data, '1')

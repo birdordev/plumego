@@ -65,7 +65,7 @@ func (c *Client) prepareTencentSQLServerRecovery(ctx context.Context, region str
 	}
 	switch {
 	case point.GroupId != "":
-		err = c.checkTencentSQLServerRecoveryFile(ctx, region, spec.SourceID, spec.DatabaseNames[0], point)
+		err = c.checkTencentSQLServerRecoveryFile(ctx, region, spec, point)
 	case point.BackupId != 0:
 		err = c.checkTencentSQLServerRecoveryBackup(ctx, region, spec, point.BackupId)
 	default:

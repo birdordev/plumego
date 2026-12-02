@@ -29,9 +29,13 @@ function ExistingSQLServerRecovery({ asset, source, stamp, signal }: {
   const [selected, setSelected] = useState(false)
   const [targetRegion, setTargetRegion] = useState(asset.region)
   const selectedRegion = targetRegion.trim() || asset.region
-  const replicaRegions = (source.kind === 'backup' ? source.readyReplicaRegions ?? [] : []).filter((region) => region !== asset.region)
-  const hint = source.kind === 'time' ? translate('ui.sqlserver_regional_point_recovery_hint')
-    : replicaRegions.length ? translate('ui.sqlserver_regional_recovery_hint') : translate('ui.sqlserver_recovery_existing_hint')
+  const replicaRegions = (source.kind === 'time' ? [] : source.readyReplicaRegions ?? []).filter((region) => region !== asset.region)
+  let hint = translate('ui.sqlserver_recovery_existing_hint')
+  if (source.kind === 'time') {
+    hint = translate('ui.sqlserver_regional_point_recovery_hint')
+  } else if (replicaRegions.length) {
+    hint = source.kind === 'file' ? translate('ui.sqlserver_regional_file_recovery_hint') : translate('ui.sqlserver_regional_recovery_hint')
+  }
   function changeRegion(region: string) {
     if ((region.trim() || asset.region) !== selectedRegion) verifyDestination(undefined)
     setTargetRegion(region)

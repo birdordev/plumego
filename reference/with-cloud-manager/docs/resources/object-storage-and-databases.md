@@ -419,7 +419,15 @@ Worker 用源实例、备份组和源库名实时查证。厂商必须返回同�
 
 沿用上节的目标白名单、项目归属、空实例和隔离要求。派发前从源实例读取厂商备份策略，要求跨地域备份已启用且覆盖目标地域。Worker 查询该源和目标组合的实时可恢复窗口及库清单，整库恢复还要求清单覆盖源实例全部用户数据库。派发只提交一次，回执须匹配时间、目标地域、实例和实际库集合。只读对账仍需取得可核对的库清单。 [跨地域备份](https://cloud.tencent.com/document/product/238/127815) · [目标窗口查询](https://intl.cloud.tencent.com/zh/document/api/238/66346) · [跨地域回档流程](https://cloud.tencent.com/document/product/238/90428)
 
-默认需要显式启用，真实沙箱仍需确认源地域路由和目标库内容。回退前暂停新申请并由支持 `cmp.database-recovery.tencent-sqlserver-regional-point.v1` 的 Worker 排空任务。跨地域单库备份文件仍需要单文件异地证据。
+默认需要显式启用，真实沙箱仍需确认源地域路由和目标库内容。回退前暂停新申请并由支持 `cmp.database-recovery.tencent-sqlserver-regional-point.v1` 的 Worker 排空任务。
+
+### 跨地域单库备份文件恢复
+
+应用 `0298_tencent_sqlserver_regional_file_recovery` 后升级 API 和 Worker。控制台从单库文件备份组进入恢复申请，选择该组已复制完成的目标地域，填写文件 ID 和准确源库名，再核验隔离目标。API 和 CLI 沿用单库文件参数，增加与源不同的 `destination_region`。Worker 仍要求目标白名单中的 `cross_region_sources` 明确包含源地域。
+
+申请和派发前复核使用当前凭据观察的备份组副本。Worker 从源地域查询精确文件，要求文件 ID、源库名和源实例地域一致，而且单文件明细在目标地域有唯一的副本条目和有效格式的 HTTP 或 HTTPS 位置。Worker 在内存中检查位置格式后丢弃地址，通过 `RestoreInstance` 原生接口提交恢复。审批使用的组、文件和目标地域会绑定恢复库名。回执须匹配目标地域和实例，随后读回实际库集合。 [文件明细](https://cloud.tencent.com/document/product/238/61561) · [复制字段定义](https://cloud.tencent.com/document/product/238/19976) · [按备份集回档](https://cloud.tencent.com/document/product/238/19950)
+
+默认需要显式启用。真实沙箱仍需验证签名路由、单文件副本可用性和目标数据。回退前暂停新申请并由支持 `cmp.database-recovery.tencent-sqlserver-regional-file.v1` 的 Worker 排空任务。
 
 ## 华为云 RDS PostgreSQL 和 SQL Server 恢复到新实例
 

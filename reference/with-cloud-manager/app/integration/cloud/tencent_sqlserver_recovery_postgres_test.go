@@ -58,6 +58,10 @@ func TestAcceptanceTencentSQLServerRegionalPointRecovery(t *testing.T) {
 	})
 }
 
+func TestAcceptanceTencentSQLServerRegionalFileRecovery(t *testing.T) {
+	checkTencentSQLServerRecovery(t, sqlRecoveryScenario{selected: true, file: true, destinationRegion: "ap-shanghai"})
+}
+
 type sqlRecoveryScenario struct {
 	point, selected, file bool
 	destinationRegion     string
@@ -233,12 +237,11 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 		sameRegion := input
 		sameRegion.DestinationRegion = f.region
 		submit("explicit-source-region", sameRegion, http.StatusBadRequest)
-		regionalFile := input
-		regionalFile.BackupID = "group-" + sqlRecoveryGroupID
-		regionalFile.BackupFileID = sqlRecoveryFileID
-		regionalFile.RestoreTime = time.Time{}
-		regionalFile.DatabaseNames = provider.DatabaseRecoveryNames{sqlRecoveryDB}
-		submit("cross-region-with-file", regionalFile, http.StatusBadRequest)
+		if fromFile {
+			combined := input
+			combined.RestoreTime = f.start
+			submit("cross-region-file-with-restore-time", combined, http.StatusBadRequest)
+		}
 		for _, revision := range []int64{2, 1} {
 			if _, err := db.ExecContext(ctx, `UPDATE cmp_inventory_scopes SET credential_revision=$1
 				WHERE (tenant_id,account_id,region,kind)=('tenant',$2,$3,'database-instance')`, revision, f.vendor, f.targetRegion()); err != nil {
@@ -334,7 +337,12 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 			t.Fatal("removing the approved target region changed the recovery intent")
 		}
 		queueTopic = "cmp.database-recovery.tencent-sqlserver-regional.v1"
-		if fromPoint {
+		if fromFile {
+			if _, err := db.ExecContext(ctx, "UPDATE cmp_operation_tasks SET topic=$2 WHERE id=$1", canceled.ID, queueTopic); err == nil {
+				t.Fatal("a regional backup worker could claim the regional file recovery")
+			}
+			queueTopic = "cmp.database-recovery.tencent-sqlserver-regional-file.v1"
+		} else if fromPoint {
 			if _, err := db.ExecContext(ctx, "UPDATE cmp_operation_tasks SET topic=$2 WHERE id=$1", canceled.ID, queueTopic); err == nil {
 				t.Fatal("a regional backup worker could claim the regional point recovery")
 			}
@@ -378,7 +386,11 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 	}
 	if regional {
 		preflights = append(preflights, preflightCheck{sqlRecoveryCrossPolicyMissing, "source-region-not-allowlisted"})
-		if fromPoint {
+		if fromFile {
+			preflights = append(preflights, preflightCheck{sqlRecoveryReplicaFileMissing, "exact-file-copy-missing"},
+				preflightCheck{sqlRecoveryReplicaFileInvalidAddress, "exact-file-invalid-copy-address"},
+				preflightCheck{sqlRecoveryReplicaFileDuplicate, "exact-file-ambiguous-copy"})
+		} else if fromPoint {
 			preflights = append(preflights, preflightCheck{sqlRecoveryCrossBackupDisabled, "native-cross-backup-disabled"},
 				preflightCheck{sqlRecoveryCrossBackupWrongRegion, "native-cross-backup-excludes-target"})
 		} else {
@@ -456,6 +468,8 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 	f.mode.Store(sqlRecoveryNormal)
 	if regional && fromPoint {
 		f.mode.Store(sqlRecoveryCrossBackupDisabled)
+	} else if regional && fromFile {
+		f.mode.Store(sqlRecoveryReplicaFileMissing)
 	} else if fromFile {
 		f.mode.Store(sqlRecoveryForeignFile)
 	} else if selected {

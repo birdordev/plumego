@@ -23,19 +23,24 @@ export default function DatabaseBackupsPanel({ target, asset, canExecute, signal
   const editable = canExecute && asset.ownership_revision > 0
   const placement = editable ? recoveryPlacement(asset) : undefined
   let recover: RecoverBackup | undefined
-  let recoverFile: ((group: string, observedAt: string) => void) | undefined
+  let recoverFile: RecoverBackup | undefined
   if (placement) {
     recover = (id, observedAt) => showDatabaseRecovery(asset, { kind: 'backup', id, observedAt }, placement)
   } else if (editable && supportsExistingSQLServerRecovery(asset)) {
     recover = (id, observedAt, readyReplicaRegions) =>
       showExistingSQLServerRecovery(asset, { kind: 'backup', id, observedAt, readyReplicaRegions })
-    recoverFile = (group, observedAt) => showExistingSQLServerRecovery(asset, { kind: 'file', group, observedAt })
+    recoverFile = (group, observedAt, readyReplicaRegions) =>
+      showExistingSQLServerRecovery(asset, { kind: 'file', group, observedAt, readyReplicaRegions })
   }
   return <BackupSnapshotPanel target={target} name={asset.name} signal={signal} nameLabel={translate('ui.instances_of_databases')}
     read={read} renderRecords={(page) => renderDatabaseBackups(page, recover, recoverFile)} />
 }
 
-function renderDatabaseBackups(page: DatabaseBackupPage, recover?: RecoverBackup, recoverFile?: (id: string, observedAt: string) => void) {
+function readyReplicaRegions(backup: DatabaseBackupPage['backups'][number]) {
+  return backup.replicas?.filter((replica) => replica.status === 'ready').map((replica) => replica.region) ?? []
+}
+
+function renderDatabaseBackups(page: DatabaseBackupPage, recover?: RecoverBackup, recoverFile?: RecoverBackup) {
   const showScope = page.backups.some((backup) => backup.scope !== undefined)
   const showFormat = page.backups.some((backup) => backup.format !== undefined)
   const showReplicas = page.backups.some((backup) => backup.replicas?.length)
@@ -56,12 +61,13 @@ function renderDatabaseBackups(page: DatabaseBackupPage, recover?: RecoverBackup
           backup.size_bytes === undefined ? undefined : formatNumber(BigInt(backup.size_bytes)) + ' B',
           ...(showReplicas ? [backup.replicas?.length ? <BackupReplicaStatuses replicas={backup.replicas} /> : undefined] : []),
           ...(recover || recoverFile ? [recover && backup.recovery_eligible && backup.kind === 'full' && backup.status === 'ready' && backup.ended_at
-            ? <button type="button" onClick={() => recover(backup.id, page.observed_at,
-              backup.replicas?.filter((replica) => replica.status === 'ready').map((replica) => replica.region) ?? [])}>
+            ? <button type="button" onClick={() => recover(backup.id, page.observed_at, readyReplicaRegions(backup))}>
               {translate('ui.database_recover_backup')}
             </button>
             : recoverFile && backup.file_recovery_eligible
-              ? <button type="button" onClick={() => recoverFile(backup.id, page.observed_at)}>{translate('ui.sqlserver_recovery_use_file')}</button>
+              ? <button type="button" onClick={() => recoverFile(backup.id, page.observed_at, readyReplicaRegions(backup))}>
+                {translate('ui.sqlserver_recovery_use_file')}
+              </button>
               : undefined] : [])],
       }))} />
 }

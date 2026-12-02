@@ -4,6 +4,7 @@
   "ui.sqlserver_recovery_target_region": "目標區域",
   "ui.sqlserver_regional_recovery_hint": "請選擇同帳號和專案下符合隔離設定的空白執行個體。跨區域目標僅可使用複寫完成的備份。還原使用新的資料庫名稱，須獨立核准。",
   "ui.sqlserver_regional_point_recovery_hint": "選擇同帳號和專案下的隔離空白執行個體。跨區域還原需要來源備份原則涵蓋目標區域，並在派送前核對目標時間範圍。",
+  "ui.sqlserver_regional_file_recovery_hint": "請選擇同帳號和專案下的隔離空白執行個體。跨區域選項來自已複寫的備份群組，Worker 會在派送前繼續核對所填檔案的目標區域複本。",
   "ui.sqlserver_recovery_existing_target": "目標 SQL Server 執行個體 ID",
   "ui.sqlserver_recovery_verify_destination": "請先驗證版本相同且與來源不同的 SQL Server 目標執行個體。",
   "ui.sqlserver_recovery_destination_revision": "目標歸屬版本",

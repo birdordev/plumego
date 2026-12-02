@@ -574,6 +574,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateTencentSQLServerRegionalPointRecovery(ctx, db); err != nil {
 		return errors.New("regional database point recovery migration for Tencent Cloud SQL Server failed")
 	}
+	if err := operations.MigrateTencentSQLServerRegionalFileRecovery(ctx, db); err != nil {
+		return errors.New("regional database file recovery migration for Tencent Cloud SQL Server failed")
+	}
 	return nil
 }
 

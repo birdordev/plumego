@@ -254,6 +254,7 @@ providers:
     database-backup-replicas: tencent-sqlserver-reported-per-backup-destination-copy-status
     database-regional-backup-recovery: opt-in-tencent-sqlserver-completed-packaged-backup-replica-to-a-reserved-existing-target
     database-regional-point-recovery: opt-in-tencent-sqlserver-target-specific-time-window-to-a-reserved-existing-target
+    database-regional-file-recovery: opt-in-tencent-sqlserver-exact-file-copy-in-a-completed-backup-group-to-a-reserved-existing-target
     database-manual-backup: [tencent-cdb-logical-or-snapshot, tencent-postgresql-physical, tencent-sqlserver-packaged-instance]
     database-manual-backup-config: allow_database_backup
     database-manual-backup-observation: scoped-alias-or-native-backup-id-or-flow-evidence

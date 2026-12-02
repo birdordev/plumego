@@ -52,6 +52,9 @@ const (
 	sqlRecoveryWrongTargetRegion
 	sqlRecoveryCrossBackupDisabled
 	sqlRecoveryCrossBackupWrongRegion
+	sqlRecoveryReplicaFileMissing
+	sqlRecoveryReplicaFileInvalidAddress
+	sqlRecoveryReplicaFileDuplicate
 )
 
 type tencentSQLRecoveryFixture struct {
@@ -195,6 +198,12 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 		row := f.backupRow(1)
 		if f.file {
 			row = f.backupRow(2)
+			if f.destinationRegion != "" {
+				row["CrossBackupStatus"] = []any{
+					map[string]any{"CrossRegion": f.destinationRegion, "CrossStatus": 1},
+					map[string]any{"CrossRegion": "ap-beijing", "CrossStatus": 4},
+				}
+			}
 		}
 		if mode == sqlRecoveryPartialBackup {
 			row["Strategy"] = 1
@@ -233,10 +242,26 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 		if mode == sqlRecoveryFileWrongName {
 			name = "unrelated_database"
 		}
-		files := []any{map[string]any{
+		backupFile := map[string]any{
 			"Id": json.Number(id), "DBs": []string{name}, "Region": region,
 			"DownloadLink": backupFixtureURL, "FileName": "fixture_private_path.bak",
-		}}
+		}
+		if f.destinationRegion != "" {
+			copyRegion, address := f.destinationRegion, backupFixtureURL
+			if mode == sqlRecoveryReplicaFileMissing {
+				copyRegion = "ap-nanjing"
+			}
+			if mode == sqlRecoveryReplicaFileInvalidAddress {
+				address = "pending"
+			}
+			replica := map[string]string{"CrossRegion": copyRegion, "CrossInternalAddr": address}
+			replicas := []any{replica}
+			if mode == sqlRecoveryReplicaFileDuplicate {
+				replicas = append(replicas, replica)
+			}
+			backupFile["CrossBackupAddr"] = replicas
+		}
+		files := []any{backupFile}
 		if mode == sqlRecoveryFileDuplicate {
 			files = append(files, files[0])
 		}
@@ -307,7 +332,7 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 		if f.destinationRegion != "" {
 			if restoreType == 0 {
 				source = "time:" + f.point.Format(time.RFC3339)
-			} else {
+			} else if !f.file {
 				source = "backup:" + sqlServerPackagedBackupID
 			}
 			source, hashBytes = source+":target:"+f.destinationRegion, 12

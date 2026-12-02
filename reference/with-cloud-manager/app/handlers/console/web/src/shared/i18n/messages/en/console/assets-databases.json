@@ -4,6 +4,7 @@
   "ui.sqlserver_recovery_target_region": "Target region",
   "ui.sqlserver_regional_recovery_hint": "Choose an empty isolated instance in the same account and project. A cross-region target requires a completed backup copy. Databases get new names and independent approval is required.",
   "ui.sqlserver_regional_point_recovery_hint": "Choose an empty isolated instance in the same account and project. For cross-region recovery, the source backup policy must cover the target region. Its recovery window is checked before dispatch.",
+  "ui.sqlserver_regional_file_recovery_hint": "Choose an empty isolated instance in the same account and project. Target regions come from completed backup-group copies. The individual file copy is checked before dispatch.",
   "ui.sqlserver_recovery_existing_target": "Target SQL Server instance ID",
   "ui.sqlserver_recovery_verify_destination": "Verify a different SQL Server instance with the same version.",
   "ui.sqlserver_recovery_destination_revision": "Target ownership revision",
