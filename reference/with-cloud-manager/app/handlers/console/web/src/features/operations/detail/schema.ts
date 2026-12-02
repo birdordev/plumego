@@ -36,6 +36,7 @@ export const operationDetailSchema = operationSchema.extend({
     source_id: z.string(), backup_id: z.string(), backup_operation_id: z.string().optional(), name: z.string(), vpc_id: z.string(),
     subnet_id: z.string(), security_group_id: z.string(), zone: z.string(), target_id: z.string().optional(),
     destination_id: z.string().optional(), destination_revision: z.int().positive().optional(),
+    destination_mode: z.enum(['cluster', 'proxy']).optional(), proxy_multi_db: z.boolean().optional(),
   }).optional(),
   cache_backup_intent: z.object({
     backup_id: z.string().optional(),

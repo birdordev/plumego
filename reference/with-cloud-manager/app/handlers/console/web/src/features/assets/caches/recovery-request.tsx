@@ -6,6 +6,7 @@ import { projectURL } from '../../session/project'
 import { AssetLookup } from '../AssetLookup'
 import type { Asset } from '../types'
 import { ClassicRecoverySources } from './ClassicRecoverySources'
+import { HuaweiRecoveryModeFields } from './HuaweiRecoveryModeFields'
 
 const fields = [
   ['vpc_id', translate('ui.cache_recovery_vpc')],
@@ -54,7 +55,10 @@ function RecoveryForm({ asset, options, backupID, stamp, signal }: {
           destination.provider !== asset.provider || destination.cache_instance?.engine !== 'redis') {
           throw new Error(translate('ui.cache_recovery_verify_destination'))
         }
-        return { ...source, name: destination.name, destination_id: destination.id, destination_revision: destination.ownership_revision }
+        const mode = data.get('destination_mode')
+        return { ...source, name: destination.name, destination_id: destination.id, destination_revision: destination.ownership_revision,
+          ...(mode ? { destination_mode: mode } : {}), ...(mode === 'proxy' && data.has('proxy_multi_db') ? { proxy_multi_db: true } : {}),
+        }
       }}>
       {backupOperationSupported && <label>{translate('ui.cache_recovery_backup_source')}
         <select value={byOperation ? 'operation' : 'id'} onChange={(event) => {
@@ -71,8 +75,8 @@ function RecoveryForm({ asset, options, backupID, stamp, signal }: {
           pattern={byOperation ? '[A-Z2-7]{26}' : undefined} value={backup} onChange={(event) => setBackup(event.currentTarget.value)} />
       </label>
       {destinationRequired
-        ? <AssetLookup asset={asset} label={translate('ui.cache_recovery_target')} field="destination_id"
-            kind="cache-instance" stamp={stamp} signal={signal} onVerified={setDestination} />
+        ? <><AssetLookup asset={asset} label={translate('ui.cache_recovery_target')} field="destination_id"
+            kind="cache-instance" stamp={stamp} signal={signal} onVerified={setDestination} /><HuaweiRecoveryModeFields /></>
         : <label>{translate('ui.instance_name')}<input name="name" required maxLength={128} /></label>}
       {placementFields.map(([name, label]) => <label key={name}>{label}<input name={name} required maxLength={128} /></label>)}
     </OperationForm>

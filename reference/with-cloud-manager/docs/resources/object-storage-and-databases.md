@@ -457,6 +457,14 @@ Worker 每核实一个任务就保存文件与分片 ID，检查点绑定原始�
 
 回执丢失时按操作专属任务名只读对账。成功需核对任务终态、备份记录、目标实例及隔离条件，原有资产归属继续有效。停用 `allow_huawei_cache_recovery` 并移除目标密码可保留只读续查，目标放置及白名单配置须保留。回退前暂停新申请，保留能处理 `cmp.cache-recovery.huawei.v1` 的 Worker 直至任务收敛。真实沙箱还需核对地域的导入接口支持、数据内容、隔离及恢复耗时。
 
+### 华为云 Redis Cluster 与 Proxy Cluster 恢复
+
+执行 `cloud-manager migrate` 应用 `0280_huawei_cluster_cache_recovery`，再升级 API 与 Worker。继续沿用独立审批、目标实例的归属版本、单次使用和隔离网络要求。控制台选择源与目标实例形态，API 和 CLI 使用 `destination_mode=cluster` 或 `destination_mode=proxy`。在目标实例对应的 `huawei_cache_recovery_targets` 配置条目里登记相同的 `mode`。主备实例申请和配置省略该字段。
+
+源与目标需要相同的实例形态及分片数，目标容量和每分片副本数至少达到源实例规格。Redis Cluster 使用 DB0。Proxy Cluster 的两端须同时采用单 DB 或同时采用 256 个 DB。多 DB 申请提交 `proxy_multi_db: true`，Worker 通过 `dcs:instance:getConfiguration` 查询两端的 `multi-db` 配置，并要求备份开始时间晚于或等于源实例最近成功配置的时间。厂商任务详情也须确认相同设置和完整 DB 范围。[配置查询](https://support.huaweicloud.com/api-dcs/ListConfigurations.html) · [备份导入参数](https://support.huaweicloud.com/intl/en-us/api-dcs/CreateMigrationTask.html)
+
+集群使用 `ShowNodesInformation` 核对当前目标分片、每分片主节点和所有副本，再通过 `ces:metricData:list` 批量读取每个数据节点的 `keys`。每个节点都需要两条时间分离的近期零键样本。缺失、重复、错误归属或非零序列阻止派发。读数后再次读取节点清单以发现换代。导入成功后重新核对目标拓扑和访问边界。新集群任务使用 `cmp.cache-recovery.huawei-cluster.v1`。暂停新申请后保留相应 Worker 处理在途任务。投产前仍须在目标地域核对备份数据内容、Proxy 多 DB 映射、实际隔离及恢复耗时。[分片节点查询](https://support.huaweicloud.com/api-dcs/ShowNodesInformation.html) · [Cloud Eye 批量指标](https://support.huaweicloud.com/intl/en-us/api-ces/ces_03_0034.html) · [分片副本定义](https://support.huaweicloud.com/eu/dcs_faq/dcs-faq-221026.html)
+
 ## 托管缓存改名
 
 腾讯云 Redis、阿里云 Tair 和华为云 DCS 的 Redis 兼容实例支持单资源显示名变更。执行 `cloud-manager migrate` 后部署 API、Worker 和事件发布器。Worker 的私有账号配置项 `"allow_cache_rename": true` 默认关闭，按账号完成沙箱验收后启用。

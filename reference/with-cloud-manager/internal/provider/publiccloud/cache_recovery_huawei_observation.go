@@ -63,14 +63,19 @@ func (c *Client) findHuaweiCacheImportTask(ctx context.Context, region string, s
 
 func (c *Client) readHuaweiCacheImportOutcome(ctx context.Context, region string, spec provider.CacheRecovery, name, id string) (provider.ActionResult, error) {
 	endpoint := c.huaweiCacheImportEndpoint(region, "/migration-task/"+id)
+	type instance struct {
+		ID           string
+		DB           string
+		ProxyMultiDB bool `json:"proxy_multi_db"`
+	}
 	var result struct {
 		ID     string                  `json:"task_id"`
 		Name   string                  `json:"task_name"`
 		Kind   string                  `json:"migration_type"`
 		Method string                  `json:"migration_method"`
 		Backup huaweiCacheImportBackup `json:"backup_files"`
-		Source struct{ ID string }     `json:"source_instance"`
-		Target struct{ ID string }     `json:"target_instance"`
+		Source instance                `json:"source_instance"`
+		Target instance                `json:"target_instance"`
 		Status string
 	}
 	if err := c.readHuawei(ctx, endpoint, &result); err != nil {
@@ -79,7 +84,10 @@ func (c *Client) readHuaweiCacheImportOutcome(ctx context.Context, region string
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
 	if result.ID != id || result.Name != name || result.Kind != huaweiCacheImportKind || result.Method != huaweiCacheImportMethod ||
 		result.Target.ID != spec.DestinationID || (result.Source.ID != "" && result.Source.ID != spec.SourceID) ||
-		result.Backup.Source != "backup_record" || result.Backup.ID != spec.BackupID {
+		result.Backup.Source != "backup_record" || result.Backup.ID != spec.BackupID ||
+		(spec.DestinationMode != "" && (result.Source.ID != spec.SourceID ||
+			result.Source.ProxyMultiDB != spec.ProxyMultiDB || result.Target.ProxyMultiDB != spec.ProxyMultiDB ||
+			!validHuaweiImportDB(result.Source.DB, spec.ProxyMultiDB) || !validHuaweiImportDB(result.Target.DB, spec.ProxyMultiDB))) {
 		return "", invalid
 	}
 	switch result.Status {
@@ -90,4 +98,8 @@ func (c *Client) readHuaweiCacheImportOutcome(ctx context.Context, region string
 	default:
 		return "", invalid
 	}
+}
+
+func validHuaweiImportDB(db string, multiDB bool) bool {
+	return db == "" || (!multiDB && db == "0")
 }

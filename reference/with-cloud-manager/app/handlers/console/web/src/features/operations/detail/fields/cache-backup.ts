@@ -12,6 +12,11 @@ export function cacheBackupFields(operation: OperationDetail): DetailField[] {
     [translate('ui.availability_zone'), recovery.zone],
     [translate('ui.cache_recovery_target'), recovery.target_id || recovery.destination_id],
     ...(recovery.destination_revision ? [[translate('ui.cache_recovery_destination_revision'), recovery.destination_revision.toString()] as const] : []),
+    ...(recovery.destination_id ? [[translate('ui.cache_recovery_destination_mode'), recovery.destination_mode === 'cluster'
+      ? translate('ui.cache_recovery_huawei_cluster') : recovery.destination_mode === 'proxy'
+        ? translate('ui.cache_recovery_huawei_proxy') : translate('ui.cache_recovery_huawei_ha')] as const] : []),
+    ...(recovery.destination_mode === 'proxy' ? [[translate('ui.cache_recovery_huawei_multi_db'), recovery.proxy_multi_db
+      ? translate('ui.enabled') : translate('ui.disabled')] as const] : []),
   ]
   const intent = operation.cache_backup_intent
   if (!intent) return []

@@ -22,6 +22,7 @@ const huaweiRestoreAccessIP = "10.44.5.11"
 type huaweiCacheRecoveryFixture struct {
 	cacheFixture
 	placement   provider.CacheRecoveryPlacement
+	cluster     *huaweiCacheClusterFixture
 	marker      atomic.Pointer[string]
 	writes      atomic.Int32
 	hasData     atomic.Bool
@@ -46,7 +47,16 @@ func (f *huaweiCacheRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, 
 		return
 	}
 	if service == "ces" && r.Method == http.MethodGet && r.URL.Path == "/V1.0/"+fixtureHuaweiProject+"/metric-data" {
+		if f.cluster != nil {
+			t.Error("cluster emptiness was checked with an aggregate metric")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		writeCacheBackupFixtureJSON(t, w, f.metric(t, r))
+		return
+	}
+	if f.cluster != nil && service == "ces" && r.Method == http.MethodPost && r.URL.Path == "/V1.0/"+fixtureHuaweiProject+"/batch-query-metric-data" {
+		writeCacheBackupFixtureJSON(t, w, f.cluster.batchMetrics(t, r, f.hasData.Load()))
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/v2/"+fixtureHuaweiProject)
@@ -56,6 +66,12 @@ func (f *huaweiCacheRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, 
 		data = f.instance(false)
 	case r.Method == http.MethodGet && path == "/instances/"+huaweiRestoreTargetID:
 		data = f.instance(true)
+	case f.cluster != nil && r.Method == http.MethodGet && path == "/instances/"+huaweiRestoreTargetID+"/logical-nodes":
+		data = f.cluster.nodes(f.placement.Zone)
+	case f.cluster != nil && f.cluster.mode == provider.HuaweiCacheProxy && r.Method == http.MethodGet &&
+		(path == "/instances/"+f.id+"/configs" || path == "/instances/"+huaweiRestoreTargetID+"/configs"):
+		id := strings.TrimSuffix(strings.TrimPrefix(path, "/instances/"), "/configs")
+		data = f.cluster.config(id)
 	case r.Method == http.MethodGet && path == "/instances/"+huaweiRestoreTargetID+"/ssl":
 		if !f.sslEnabled.Load() {
 			w.WriteHeader(http.StatusNoContent)
@@ -91,6 +107,15 @@ func (f *huaweiCacheRecoveryFixture) instance(target bool) any {
 	row := map[string]any{"instance_id": f.id, "project_id": fixtureHuaweiProject, "status": "RUNNING", "engine": "Redis",
 		"engine_version": "6.0", "cache_mode": "ha", "product_type": "generic", "max_memory": 128, "db_number": 16,
 		"vpc_id": f.network(), "name": "original-name"}
+	if f.cluster != nil {
+		row["cache_mode"], row["sharding_count"], row["replica_count"], row["db_number"] = f.cluster.mode, 2, 2, 1
+		if f.cluster.multiDB {
+			row["db_number"] = 256
+		}
+		if target && f.cluster.badShape.Load() {
+			row["sharding_count"] = 1
+		}
+	}
 	if target {
 		row["instance_id"], row["name"], row["max_memory"] = huaweiRestoreTargetID, huaweiRestoreTargetName, 256
 		row["vpc_id"], row["subnet_id"], row["az_codes"] = f.placement.VPC, f.placement.Subnet, []string{f.placement.Zone}
@@ -131,14 +156,21 @@ func (f *huaweiCacheRecoveryFixture) submit(t *testing.T, r *http.Request) any {
 			ID     string `json:"backup_id"`
 			Bucket string `json:"bucket_name"`
 		} `json:"backup_files"`
-		Source struct{ ID, Name, Password string } `json:"source_instance"`
-		Target struct{ ID, Name, Password string } `json:"target_instance"`
+		Source struct {
+			ID, Name, Password string
+			MultiDB            bool `json:"proxy_multi_db"`
+		} `json:"source_instance"`
+		Target struct {
+			ID, Name, Password string
+			MultiDB            bool `json:"proxy_multi_db"`
+		} `json:"target_instance"`
 	}
+	multiDB := f.cluster != nil && f.cluster.multiDB
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || r.URL.RawQuery != "" ||
 		!strings.HasPrefix(input.Name, "cmp-import-") || len(input.Name) != 51 ||
 		input.Kind != "backupfile_import" || input.Method != "full_amount_migration" ||
 		input.Backup.Source != "backup_record" || input.Backup.ID != huaweiRestoreBackupID || input.Backup.Bucket != "" ||
-		input.Source.ID != f.id || input.Source.Password != "" ||
+		input.Source.ID != f.id || input.Source.Password != "" || input.Source.MultiDB != multiDB || input.Target.MultiDB != multiDB ||
 		input.Target.ID != huaweiRestoreTargetID || input.Target.Name != huaweiRestoreTargetName || input.Target.Password != huaweiRestorePassword {
 		t.Error("backup import request did not bind the approved source, backup and isolated target")
 		return nil
@@ -172,13 +204,19 @@ func (f *huaweiCacheRecoveryFixture) detail() any {
 		return nil
 	}
 	backup, status := huaweiRestoreBackupID, "SUCCESS"
+	multiDB := f.cluster != nil && f.cluster.multiDB
 	if f.pending.Swap(false) {
 		status = "MIGRATING"
 	} else if f.badReadback.Load() {
-		backup = "70000000-0000-4000-8000-000000000099"
+		if multiDB {
+			multiDB = false
+		} else {
+			backup = "70000000-0000-4000-8000-000000000099"
+		}
 	}
 	return map[string]any{"task_id": huaweiRestoreTaskID, "task_name": *marker, "status": status,
 		"migration_type": "backupfile_import", "migration_method": "full_amount_migration",
-		"source_instance": map[string]string{"id": f.id}, "target_instance": map[string]string{"id": huaweiRestoreTargetID, "password": huaweiRestorePassword},
-		"backup_files": map[string]string{"file_source": "backup_record", "backup_id": backup}}
+		"source_instance": map[string]any{"id": f.id, "proxy_multi_db": multiDB},
+		"target_instance": map[string]any{"id": huaweiRestoreTargetID, "password": huaweiRestorePassword, "proxy_multi_db": multiDB},
+		"backup_files":    map[string]string{"file_source": "backup_record", "backup_id": backup}}
 }

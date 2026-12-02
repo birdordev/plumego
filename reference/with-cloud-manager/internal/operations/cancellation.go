@@ -42,8 +42,8 @@ func cancelBeforeDispatch(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	var taskID, requester string
 	err := tx.QueryRowContext(ctx, `SELECT t.id FROM cmp_operation_tasks AS t
 		JOIN cmp_instance_operations AS o ON (o.tenant_id,o.operation_id)=(t.tenant_id,t.id)
-		WHERE (o.tenant_id,o.project_id,o.operation_id)=($1,$2,$3) AND t.topic IN ($4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
-		FOR UPDATE OF t`, actor.Tenant, actor.Project, id, topic, powerCorrectionTopic, alibabaClassicListenerRenameTopic, alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic).Scan(&taskID)
+		WHERE (o.tenant_id,o.project_id,o.operation_id)=($1,$2,$3) AND t.topic IN ($4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+		FOR UPDATE OF t`, actor.Tenant, actor.Project, id, topic, powerCorrectionTopic, alibabaClassicListenerRenameTopic, alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic).Scan(&taskID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -73,7 +73,7 @@ func cancelBeforeDispatch(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	if taskID == "" && op.Status == "queued" {
 		var exists bool
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM cmp_operation_tasks
-			WHERE (tenant_id,id)=($1,$2) AND topic IN ($3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19))`, actor.Tenant, id, topic, powerCorrectionTopic, alibabaClassicListenerRenameTopic, alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic).Scan(&exists)
+			WHERE (tenant_id,id)=($1,$2) AND topic IN ($3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20))`, actor.Tenant, id, topic, powerCorrectionTopic, alibabaClassicListenerRenameTopic, alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic).Scan(&exists)
 		if err != nil {
 			return err
 		}

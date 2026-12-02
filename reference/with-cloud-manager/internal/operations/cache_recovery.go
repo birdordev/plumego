@@ -24,8 +24,10 @@ const AlibabaCacheRecoveryMigration = "0276_alibaba_cache_recovery"
 const HuaweiCacheRecoveryMigration = "0277_huawei_cache_recovery"
 const AlibabaClassicCacheRecoveryMigration = "0278_alibaba_classic_cache_recovery"
 const CacheRecoverySourcesMigration = "0279_cache_recovery_sources"
+const HuaweiClusterCacheRecoveryMigration = "0280_huawei_cluster_cache_recovery"
 const alibabaClassicCacheRecoveryTopic = "cmp.cache-recovery.alibaba-classic.v1"
 const huaweiCacheRecoveryTopic = "cmp.cache-recovery.huawei.v1"
+const huaweiClusterCacheRecoveryTopic = "cmp.cache-recovery.huawei-cluster.v1"
 
 type CacheRecoveryInput struct {
 	Account string `json:"account"`
@@ -51,10 +53,13 @@ func MigrateCacheRecovery(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, AlibabaClassicCacheRecoveryMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, CacheRecoverySourcesMigration)
+	if err := dbschema.Apply(ctx, db, CacheRecoverySourcesMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, HuaweiClusterCacheRecoveryMigration)
 }
 
-func cacheRecoveryTopicFor(vendor string, classic bool) string {
+func cacheRecoveryTopicFor(vendor string, classic bool, destinationMode string) string {
 	switch vendor {
 	case provider.TencentCVM:
 		return cacheRecoveryTopic
@@ -64,6 +69,9 @@ func cacheRecoveryTopicFor(vendor string, classic bool) string {
 		}
 		return alibabaCacheRecoveryTopic
 	case provider.HuaweiECS:
+		if destinationMode != "" {
+			return huaweiClusterCacheRecoveryTopic
+		}
 		return huaweiCacheRecoveryTopic
 	default:
 		return ""
@@ -71,15 +79,15 @@ func cacheRecoveryTopicFor(vendor string, classic bool) string {
 }
 
 func cacheRecoveryEnqueueTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
-	var vendor string
+	var vendor, mode string
 	var classic bool
-	err := tx.QueryRowContext(ctx, `SELECT a.provider,i.classic_backup_operation_id IS NOT NULL FROM cmp_cloud_accounts AS a
+	err := tx.QueryRowContext(ctx, `SELECT a.provider,i.classic_backup_operation_id IS NOT NULL,COALESCE(i.spec->>'destination_mode','') FROM cmp_cloud_accounts AS a
 		JOIN cmp_instance_operations AS o USING (tenant_id,account_id)
-		JOIN cmp_cache_recovery_intents AS i USING(operation_id) WHERE o.operation_id=$1`, op.ID).Scan(&vendor, &classic)
+		JOIN cmp_cache_recovery_intents AS i USING(operation_id) WHERE o.operation_id=$1`, op.ID).Scan(&vendor, &classic, &mode)
 	if err != nil {
 		return "", err
 	}
-	if topic := cacheRecoveryTopicFor(vendor, classic); topic != "" {
+	if topic := cacheRecoveryTopicFor(vendor, classic, mode); topic != "" {
 		return topic, nil
 	}
 	return "", ErrInvalid
@@ -161,7 +169,7 @@ func checkCacheRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 		return err
 	}
 	if classicBackupID != w.cacheRecovery.BackupOperationID ||
-		(w.queueTopic != "" && w.queueTopic != cacheRecoveryTopicFor(target.Provider, classicBackupID != "")) {
+		(w.queueTopic != "" && w.queueTopic != cacheRecoveryTopicFor(target.Provider, classicBackupID != "", w.cacheRecovery.DestinationMode)) {
 		return ErrConflict
 	}
 	if !w.cacheRecovery.ValidFor(target.Provider) || w.cacheRecovery.SourceID != w.AssetID || target.CredentialRevision != w.credential {

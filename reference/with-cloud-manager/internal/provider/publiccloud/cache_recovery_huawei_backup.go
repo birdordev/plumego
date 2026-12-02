@@ -7,7 +7,7 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func (c *Client) verifyHuaweiCacheRecoveryBackup(ctx context.Context, region string, spec provider.CacheRecovery, capacity int64) error {
+func (c *Client) verifyHuaweiCacheRecoveryBackup(ctx context.Context, region string, spec provider.CacheRecovery, capacity int64, sourceConfigAt time.Time) error {
 	now := time.Now().UTC()
 	query := cacheBackupQuery{region: region, id: spec.SourceID, start: now.Add(-provider.CacheBackupWindow), end: now}
 	total := -1
@@ -31,7 +31,7 @@ func (c *Client) verifyHuaweiCacheRecoveryBackup(ctx context.Context, region str
 			if row.ID == spec.BackupID {
 				created, createErr := time.Parse(time.RFC3339Nano, row.Created)
 				completed, finishErr := time.Parse(time.RFC3339Nano, row.Updated)
-				if createErr != nil || finishErr != nil || created.Before(query.start) || completed.Before(created) || completed.After(now) ||
+				if createErr != nil || finishErr != nil || created.Before(query.start) || created.Before(sourceConfigAt) || completed.Before(created) || completed.After(now) ||
 					row.Status != "succeed" || row.Restorable != "TRUE" || row.Format != "rdb" ||
 					row.Size == nil || *row.Size <= 0 || (*row.Size/(1<<20)) >= capacity {
 					return &provider.Failure{Kind: provider.CreationBlocked}

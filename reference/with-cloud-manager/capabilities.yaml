@@ -427,7 +427,7 @@ providers:
     cache-backups: dcs-project-scoped-list-backup-records
     cache-backup-refresh: manual-and-fenced-per-instance-schedule
     cache-backup-creation: independently-approved-single-write-rdb-with-scoped-record-readback
-    cache-recovery: independently-approved-rdb-import-into-prepared-single-use-isolated-instance
+    cache-recovery: independently-approved-rdb-import-into-prepared-single-use-isolated-ha-redis-cluster-or-proxy-cluster
     cache-recovery-config: [allow_huawei_cache_recovery, huawei_cache_recovery_targets]
     cache-recovery-evidence: iam-bound-tls-protocol-fixture-and-postgresql
     cache-backup-creation-config: allow_cache_backup

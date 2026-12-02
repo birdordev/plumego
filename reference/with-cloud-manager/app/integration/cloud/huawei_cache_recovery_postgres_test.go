@@ -27,16 +27,23 @@ import (
 func TestAcceptanceHuaweiCacheRecovery(t *testing.T) {
 	for _, mode := range []struct {
 		name        string
+		topology    string
+		multiDB     bool
 		loseReceipt bool
-	}{{"known-receipt", false}, {"lost-receipt", true}} {
+	}{
+		{name: "known-receipt"}, {name: "lost-receipt", loseReceipt: true},
+		{name: "redis-cluster", topology: provider.HuaweiCacheCluster, loseReceipt: true},
+		{name: "proxy-single-db", topology: provider.HuaweiCacheProxy},
+		{name: "proxy-multi-db", topology: provider.HuaweiCacheProxy, multiDB: true, loseReceipt: true},
+	} {
 		t.Run(mode.name, func(t *testing.T) {
 			t.Parallel()
-			testHuaweiCacheRecovery(t, mode.loseReceipt)
+			testHuaweiCacheRecovery(t, mode.topology, mode.multiDB, mode.loseReceipt)
 		})
 	}
 }
 
-func testHuaweiCacheRecovery(t *testing.T, loseReceipt bool) {
+func testHuaweiCacheRecovery(t *testing.T, topology string, multiDB, loseReceipt bool) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &huaweiCacheRecoveryFixture{cacheFixture: cacheFixture{
@@ -44,6 +51,9 @@ func testHuaweiCacheRecovery(t *testing.T, loseReceipt bool) {
 		id:                 "70000000-0000-4000-8000-000000000019", product: provider.HuaweiDCS},
 		placement: provider.CacheRecoveryPlacement{
 			VPC: "70000000-0000-4000-8000-000000000012", Subnet: "70000000-0000-4000-8000-000000000013", Zone: "cn-north-4a"}}
+	if topology != "" {
+		f.cluster = &huaweiCacheClusterFixture{mode: topology, multiDB: multiDB}
+	}
 	seedCacheRecovery(t, db, &f.cacheFixture, f.placement)
 	seedHuaweiCacheRecoveryDestination(t, db, f)
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
@@ -65,7 +75,7 @@ func testHuaweiCacheRecovery(t *testing.T, loseReceipt bool) {
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	input := operations.CacheRecoveryInput{Account: f.vendor, Region: f.region, CacheRecovery: provider.CacheRecovery{
 		SourceID: f.id, BackupID: huaweiRestoreBackupID, Name: huaweiRestoreTargetName, DestinationID: huaweiRestoreTargetID,
-		DestinationRevision: 1, CacheRecoveryPlacement: f.placement}}
+		DestinationRevision: 1, DestinationMode: topology, ProxyMultiDB: multiDB, CacheRecoveryPlacement: f.placement}}
 	submit := func(key string) operations.Operation {
 		t.Helper()
 		payload, err := json.Marshal(input)
@@ -135,6 +145,9 @@ func testHuaweiCacheRecovery(t *testing.T, loseReceipt bool) {
 		}
 		f.sslEnabled.Store(false)
 	}
+	if f.cluster != nil {
+		checkHuaweiCacheClusterPreflight(t, f, submit, approve, wait)
+	}
 	op := submit("restore")
 	if submit("restore").ID != op.ID {
 		t.Fatal("idempotent replay returned a new operation")
@@ -165,10 +178,10 @@ func testHuaweiCacheRecovery(t *testing.T, loseReceipt bool) {
 	}
 	if op.ProviderRequestID != expectedReceipt || f.writes.Load() != 1 || op.CacheRecoveryIntent == nil ||
 		op.CacheRecoveryIntent.TargetID != huaweiRestoreTargetID || op.CacheRecoveryIntent.DestinationID != huaweiRestoreTargetID ||
-		op.CacheRecoveryIntent.DestinationRevision != 1 {
+		op.CacheRecoveryIntent.DestinationRevision != 1 || op.CacheRecoveryIntent.DestinationMode != topology || op.CacheRecoveryIntent.ProxyMultiDB != multiDB {
 		t.Fatalf("unexpected recovery evidence %s %q", op.Status, op.ProviderRequestID)
 	}
-	assertHuaweiCacheRecoveryPublication(t, db, op.ID)
+	assertHuaweiCacheRecoveryPublication(t, db, op.ID, topology)
 	if _, err := store.SubmitCacheRecovery(ctx, cacheRenameActor, scope, "reuse-target", 1, input); !errors.Is(err, operations.ErrConflict) {
 		t.Fatalf("previously used target was available for another import: %v", err)
 	}
@@ -201,7 +214,7 @@ func checkHuaweiRecoveryReservations(t *testing.T, db *sql.DB, id string, want i
 	}
 }
 
-func assertHuaweiCacheRecoveryPublication(t *testing.T, db *sql.DB, id string) {
+func assertHuaweiCacheRecoveryPublication(t *testing.T, db *sql.DB, id, topology string) {
 	t.Helper()
 	var consumed, leased bool
 	var target, topic string
@@ -212,10 +225,14 @@ func assertHuaweiCacheRecoveryPublication(t *testing.T, db *sql.DB, id string) {
 		(SELECT count(*) FROM cmp_instance_operation_events WHERE operation_id=i.operation_id AND status='applying')
 		FROM cmp_cache_recovery_intents i JOIN cmp_operation_tasks task ON task.id=i.operation_id WHERE i.operation_id=$1`, id).
 		Scan(&consumed, &target, &topic, &leased, &events, &dispatches)
-	if err != nil || !consumed || !leased || topic != "cmp.cache-recovery.huawei.v1" || target != huaweiRestoreTargetID || events != 1 || dispatches != 1 {
+	expected, incompatible := "cmp.cache-recovery.huawei.v1", "cmp.cache-recovery.tencent.v1"
+	if topology != "" {
+		expected, incompatible = "cmp.cache-recovery.huawei-cluster.v1", "cmp.cache-recovery.huawei.v1"
+	}
+	if err != nil || !consumed || !leased || topic != expected || target != huaweiRestoreTargetID || events != 1 || dispatches != 1 {
 		t.Fatalf("invalid durable publication %t %q %t %d %d: %v", consumed, topic, leased, events, dispatches, err)
 	}
-	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_operation_tasks SET topic='cmp.cache-recovery.tencent.v1' WHERE id=$1`, id); err == nil {
+	if _, err := db.ExecContext(t.Context(), `UPDATE cmp_operation_tasks SET topic=$2 WHERE id=$1`, id, incompatible); err == nil {
 		t.Fatal("pre-upgrade worker topic accepted a Huawei import")
 	}
 }
@@ -227,6 +244,9 @@ func startHuaweiCacheRecoveryWorker(t *testing.T, store operations.Store, f *hua
 	go func() {
 		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			opts := publiccloud.HuaweiCacheRecoveryTarget{CacheRecoveryPlacement: f.placement, AllowedIP: huaweiRestoreAccessIP}
+			if f.cluster != nil {
+				opts.Mode = f.cluster.mode
+			}
 			write := enabled.Load()
 			if write {
 				opts.Password = huaweiRestorePassword

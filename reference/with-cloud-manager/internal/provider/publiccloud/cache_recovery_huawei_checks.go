@@ -4,10 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
-	"net/url"
-	"strconv"
 	"strings"
-	"time"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -16,11 +13,12 @@ type HuaweiCacheRecoveryTarget struct {
 	provider.CacheRecoveryPlacement
 	AllowedIP string `json:"allowed_ip"`
 	Password  string `json:"password,omitempty"`
+	Mode      string `json:"mode,omitempty"`
 }
 
 func (t HuaweiCacheRecoveryTarget) valid(write bool) bool {
 	ip, err := netip.ParseAddr(t.AllowedIP)
-	return t.ValidHuawei() && err == nil && ip.Is4() && ip.IsPrivate() &&
+	return t.ValidHuawei() && provider.ValidHuaweiCacheRecoveryMode(t.Mode) && err == nil && ip.Is4() && ip.IsPrivate() &&
 		((!write && t.Password == "") || validCacheRecoveryPassword(t.Password))
 }
 
@@ -33,6 +31,8 @@ type huaweiCacheRecoveryInstance struct {
 	Memory     int64    `json:"max_memory"`
 	DBCount    int      `json:"db_number"`
 	Mode       string   `json:"cache_mode"`
+	Shards     int      `json:"sharding_count"`
+	Replicas   int      `json:"replica_count"`
 	Product    string   `json:"product_type"`
 	PublicIP   string   `json:"publicip_address"`
 	PublicIPID string   `json:"publicip_id"`
@@ -74,7 +74,7 @@ func (c *Client) readHuaweiCacheRecoveryPair(ctx context.Context, region string,
 	ip, ipErr := netip.ParseAddr(target.IP)
 	if !strings.EqualFold(source.Engine, "redis") || !strings.EqualFold(target.Engine, "redis") ||
 		source.Status != "RUNNING" || target.Status != "RUNNING" ||
-		source.Mode != "ha" || target.Mode != "ha" || target.Product != "generic" || source.Product != "generic" ||
+		!validHuaweiCacheRecoveryShape(source, target, spec) || target.Product != "generic" || source.Product != "generic" ||
 		!provider.ValidCacheBackupSource(provider.HuaweiECS, source.VPC) || source.VPC == spec.VPC || target.Name != spec.Name ||
 		target.VPC != spec.VPC || target.Subnet != spec.Subnet || len(target.Zones) != 1 || target.Zones[0] != spec.Zone ||
 		huaweiImportVersion(source.Version) == 0 || huaweiImportVersion(target.Version) < huaweiImportVersion(source.Version) ||
@@ -88,6 +88,20 @@ func (c *Client) readHuaweiCacheRecoveryPair(ctx context.Context, region string,
 		return source, target, err
 	}
 	return source, target, nil
+}
+
+func validHuaweiCacheRecoveryShape(source, target huaweiCacheRecoveryInstance, spec provider.CacheRecovery) bool {
+	if spec.DestinationMode == "" {
+		return source.Mode == "ha" && target.Mode == "ha"
+	}
+	dbs := 1
+	if spec.ProxyMultiDB {
+		dbs = 256
+	}
+	return source.Mode == spec.DestinationMode && target.Mode == spec.DestinationMode &&
+		source.DBCount == dbs && target.DBCount == dbs &&
+		source.Shards >= 1 && source.Shards <= 128 && target.Shards == source.Shards &&
+		source.Replicas >= 1 && target.Replicas >= source.Replicas && target.Replicas <= 10
 }
 
 func huaweiImportVersion(value string) int {
@@ -146,44 +160,4 @@ func (c *Client) verifyHuaweiCacheRecoveryAccess(ctx context.Context, region str
 		return blocked
 	}
 	return nil
-}
-
-func (c *Client) huaweiCacheRecoveryEmpty(ctx context.Context, region, id, created string) (bool, error) {
-	now := time.Now().UTC()
-	window := now.Add(-3 * time.Minute)
-	createdAt, err := time.Parse(time.RFC3339Nano, created)
-	if err != nil || createdAt.Before(now.Add(-24*time.Hour)) || !createdAt.Before(now) {
-		return false, nil
-	}
-	query := url.Values{"namespace": {"SYS.DCS"}, "metric_name": {"keys"}, "dim.0": {"dcs_instance_id," + id},
-		"period": {"1"}, "filter": {"average"}, "from": {strconv.FormatInt(window.UnixMilli(), 10)}, "to": {strconv.FormatInt(now.UnixMilli(), 10)}}
-	endpoint := url.URL{Scheme: "https", Host: "ces." + region + ".myhuaweicloud.com", Path: "/V1.0/" + c.profile.ProjectID + "/metric-data", RawQuery: query.Encode()}
-	var result struct {
-		Metric string `json:"metric_name"`
-		Points []struct {
-			Timestamp int64    `json:"timestamp"`
-			Value     *float64 `json:"average"`
-		} `json:"datapoints"`
-	}
-	if err := c.readHuawei(ctx, endpoint, &result); err != nil {
-		return false, err
-	}
-	if result.Metric != "keys" || len(result.Points) > 4 {
-		return false, &provider.Failure{Kind: provider.InvalidResponse}
-	}
-	if len(result.Points) < 2 {
-		return false, nil
-	}
-	var newest, oldest int64
-	for _, point := range result.Points {
-		if point.Value == nil || *point.Value != 0 || point.Timestamp < window.UnixMilli() || point.Timestamp <= createdAt.UnixMilli() ||
-			point.Timestamp > now.UnixMilli() {
-			return false, nil
-		}
-		if oldest == 0 || point.Timestamp < oldest {
-			oldest = point.Timestamp
-		}
-		newest = max(newest, point.Timestamp)
-	}
-	return newest-oldest >= (45*time.Second).Milliseconds() && newest >= now.Add(-2*time.Minute).UnixMilli(), nil
 }

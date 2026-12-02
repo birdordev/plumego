@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -20,9 +21,10 @@ const huaweiCacheImportMethod = "full_amount_migration"
 var huaweiCacheImportTaskID = regexp.MustCompile(`^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$`)
 
 type huaweiCacheImportInstance struct {
-	ID       string `json:"id"`
-	Name     string `json:"name,omitempty"`
-	Password string `json:"password,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name,omitempty"`
+	Password     string `json:"password,omitempty"`
+	ProxyMultiDB bool   `json:"proxy_multi_db,omitempty"`
 }
 
 type huaweiCacheImportBackup struct {
@@ -63,29 +65,32 @@ func (c *Client) prepareHuaweiCacheRecovery(ctx context.Context, scope provider.
 		return nil, err
 	}
 	profile, ok := c.profile.HuaweiCacheRecoveryTargets[spec.DestinationID]
-	if !c.profile.AllowHuaweiCacheRecovery || !ok || c.beforeWrite == nil || profile.CacheRecoveryPlacement != spec.CacheRecoveryPlacement {
+	if !c.profile.AllowHuaweiCacheRecovery || !ok || c.beforeWrite == nil || profile.CacheRecoveryPlacement != spec.CacheRecoveryPlacement || profile.Mode != spec.DestinationMode {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	source, target, err := c.readHuaweiCacheRecoveryPair(ctx, scope.Region, spec, profile)
 	if err != nil {
 		return nil, err
 	}
-	if err := c.verifyHuaweiCacheRecoveryBackup(ctx, scope.Region, spec, target.Memory); err != nil {
+	var sourceConfigAt time.Time
+	if spec.DestinationMode == provider.HuaweiCacheProxy {
+		sourceConfigAt, err = c.verifyHuaweiCacheProxyPair(ctx, scope.Region, spec)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := c.verifyHuaweiCacheRecoveryBackup(ctx, scope.Region, spec, target.Memory, sourceConfigAt); err != nil {
 		return nil, err
 	}
-	empty, err := c.huaweiCacheRecoveryEmpty(ctx, scope.Region, target.ID, target.CreatedAt)
-	if err != nil {
+	if err := c.verifyHuaweiCacheRecoveryEmpty(ctx, scope.Region, target); err != nil {
 		return nil, err
-	}
-	if !empty {
-		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 
 	input := huaweiCacheImportRequest{
 		Name: huaweiCacheImportName(scope, token), Kind: huaweiCacheImportKind, Method: huaweiCacheImportMethod,
 		Backup: huaweiCacheImportBackup{Source: "backup_record", ID: spec.BackupID},
-		Source: huaweiCacheImportInstance{ID: source.ID, Name: source.Name},
-		Target: huaweiCacheImportInstance{ID: target.ID, Name: target.Name, Password: profile.Password},
+		Source: huaweiCacheImportInstance{ID: source.ID, Name: source.Name, ProxyMultiDB: spec.ProxyMultiDB},
+		Target: huaweiCacheImportInstance{ID: target.ID, Name: target.Name, Password: profile.Password, ProxyMultiDB: spec.ProxyMultiDB},
 	}
 	body, err := json.Marshal(input)
 	if err != nil {
@@ -119,7 +124,7 @@ func (c *Client) observeHuaweiCacheRecovery(ctx context.Context, scope provider.
 		return provider.Object{}, err
 	}
 	profile, ok := c.profile.HuaweiCacheRecoveryTargets[spec.DestinationID]
-	if !ok || profile.CacheRecoveryPlacement != spec.CacheRecoveryPlacement ||
+	if !ok || profile.CacheRecoveryPlacement != spec.CacheRecoveryPlacement || profile.Mode != spec.DestinationMode ||
 		(receipt.ResourceID != "" && receipt.ResourceID != spec.DestinationID) {
 		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
@@ -133,6 +138,12 @@ func (c *Client) observeHuaweiCacheRecovery(ctx context.Context, scope provider.
 		return provider.Object{}, err
 	}
 	_, target, err := c.readHuaweiCacheRecoveryPair(ctx, scope.Region, spec, profile)
+	if err == nil && spec.DestinationMode != "" {
+		_, err = c.readHuaweiCacheClusterNodes(ctx, scope.Region, target)
+	}
+	if err == nil && spec.DestinationMode == provider.HuaweiCacheProxy {
+		_, err = c.verifyHuaweiCacheProxyPair(ctx, scope.Region, spec)
+	}
 	if err != nil {
 		if provider.IsFailure(err, provider.CreationBlocked) {
 			return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}

@@ -21,8 +21,13 @@ type CacheRecovery struct {
 	Name                string                     `json:"name"`
 	DestinationID       string                     `json:"destination_id,omitempty"`
 	DestinationRevision int64                      `json:"destination_revision,omitempty"`
+	DestinationMode     string                     `json:"destination_mode,omitempty"`
+	ProxyMultiDB        bool                       `json:"proxy_multi_db,omitempty"`
 	CacheRecoveryPlacement
 }
+
+const HuaweiCacheCluster = "cluster"
+const HuaweiCacheProxy = "proxy"
 
 const AlibabaClassicCacheCluster = "Machine/cluster"
 const AlibabaClassicCacheBackupRetention = 7 * 24 * time.Hour
@@ -57,9 +62,10 @@ func (spec CacheRecovery) ValidFor(vendor string) bool {
 	}
 	if vendor == HuaweiECS {
 		return spec.SourceID != spec.DestinationID && ValidCacheBackupSource(vendor, spec.DestinationID) &&
-			spec.DestinationRevision > 0 && tencentCacheRecoveryName.MatchString(spec.Name) && spec.ValidHuawei()
+			spec.DestinationRevision > 0 && tencentCacheRecoveryName.MatchString(spec.Name) && spec.ValidHuawei() &&
+			ValidHuaweiCacheRecoveryMode(spec.DestinationMode) && (!spec.ProxyMultiDB || spec.DestinationMode == HuaweiCacheProxy)
 	}
-	if spec.DestinationID != "" || spec.DestinationRevision != 0 {
+	if spec.DestinationID != "" || spec.DestinationRevision != 0 || spec.DestinationMode != "" || spec.ProxyMultiDB {
 		return false
 	}
 	switch vendor {
@@ -70,6 +76,10 @@ func (spec CacheRecovery) ValidFor(vendor string) bool {
 	default:
 		return false
 	}
+}
+
+func ValidHuaweiCacheRecoveryMode(mode string) bool {
+	return mode == "" || mode == HuaweiCacheCluster || mode == HuaweiCacheProxy
 }
 
 func (p CacheRecoveryPlacement) ValidTencent() bool {
