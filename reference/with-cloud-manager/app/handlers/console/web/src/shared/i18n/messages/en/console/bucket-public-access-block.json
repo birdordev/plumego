@@ -11,5 +11,7 @@
   "ui.request_enable_bucket_public_access_block": "Request full public access block",
   "ui.bucket_public_access_block_enable_hint": "Independent approval is required. Public ACLs and public bucket policies can stop granting access after the block is enabled.",
   "ui.bucket_public_access_block_current": "Current public access block",
-  "ui.bucket_public_access_block_target": "Target public access block"
+  "ui.bucket_public_access_block_target": "Target public access block",
+  "ui.bucket_public_access_block_restored": "Public access block restored",
+  "ui.bucket_public_access_block_monitoring_ended": "Public access block monitoring ended"
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	alertservice "with-cloud-manager/app/services/alerts"
 	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/audit"
 	"with-cloud-manager/internal/billing"
@@ -42,6 +43,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	get("/openapi.json", http.StatusOK, `"setBucketVersioning"`)
 	get("/openapi.json", http.StatusOK, `"enableBucketEncryption"`)
 	get("/openapi.json", http.StatusOK, `"enableBucketPublicAccessBlock"`)
+	get("/openapi.json", http.StatusOK, "bucket_public_access_block_incomplete")
 	get("/openapi.json", http.StatusOK, `"updateDNSRecord"`)
 	get("/openapi.json", http.StatusOK, `"publishBillingAllocation"`)
 	get("/openapi.json", http.StatusOK, `"previewBillingAllocation"`)
@@ -318,6 +320,13 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := operations.MigrateBucketPublicAccessBlockEnable(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	get("/readyz", http.StatusServiceUnavailable, "storage is unavailable")
+	if err := alertservice.RunController(t.Context(), db); err == nil {
+		t.Fatal("alert controller started before its migration")
+	}
+	if err := alerts.MigrateBucketPublicAccessBlockAlerts(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	get("/readyz", http.StatusOK, `"ready"`)
 	for _, version := range []string{kvm.HostFenceMigration, kvm.FencedVMRecoveryMigration, kvm.ColdMigrationVersion,
 		kvm.EvacuationMigration, kvm.AutomaticEvacuationMigration, kvm.EvacuationBatchMigration, kvm.EvacuationPlanMigration,
@@ -341,7 +350,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		operations.ConsecutiveEvidenceMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.WorkloadHPAPreflightEvidenceMigration,
 		operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
-		alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration, inventory.TagPolicyAlertsMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
+		alerts.BucketProtectionMigration, alerts.BucketPublicAccessBlockAlertsMigration, alerts.InstancePowerDriftMigration, inventory.TagPolicyAlertsMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
 		operations.CacheBackupCreationMigration, operations.TencentCacheBackupMigration, operations.AlibabaCacheBackupMigration, operations.AlibabaCacheBackupCheckpointsMigration, operations.CacheRecoveryMigration, operations.AlibabaCacheRecoveryMigration, operations.HuaweiCacheRecoveryMigration, operations.AlibabaClassicCacheRecoveryMigration, operations.CacheRecoverySourcesMigration, operations.HuaweiClusterCacheRecoveryMigration, operations.BucketPublicAccessBlockEnableMigration,
 		operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration, operations.QueueFindingsMigration,
 		operations.ObservationQueueRepairMigration, operations.PowerObservationMigration, inventory.VolumeInventoryMigration, operations.VolumeResizeMigration, operations.VolumeCreationMigration, operations.VolumeReleaseMigration, inventory.InstanceTypeInventoryMigration, operations.InstanceResizeMigration, inventory.InstanceResizeOptionsMigration, operations.BucketVersioningMigration, operations.BucketEncryptionEnableMigration, operations.DNSRecordUpdateMigration, billing.AllocationPublishMigration, inventory.DatabaseBackupsMigration, inventory.DatabaseRestoreWindowsMigration, operations.DatabaseRecoveryMigration, inventory.DatabaseProtectionMigration, alerts.DatabaseProtectionMigration,

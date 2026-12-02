@@ -11,5 +11,7 @@
   "ui.request_enable_bucket_public_access_block": "申请完全阻断公共访问",
   "ui.bucket_public_access_block_enable_hint": "申请需要独立审批。开启后，依赖公开 ACL 或公开桶策略的访问可能中断。",
   "ui.bucket_public_access_block_current": "当前公共访问阻断",
-  "ui.bucket_public_access_block_target": "目标公共访问阻断"
+  "ui.bucket_public_access_block_target": "目标公共访问阻断",
+  "ui.bucket_public_access_block_restored": "公共访问阻断已恢复",
+  "ui.bucket_public_access_block_monitoring_ended": "公共访问阻断监控已结束"
 }

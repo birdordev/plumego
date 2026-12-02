@@ -69,9 +69,9 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   }).toString()) : undefined
   const protectionSource = (databaseFinding || isCacheAlert) ? (alert.source_status === 'outdated' ? translate('ui.it_s_old_evidence') : translate('ui.no_evidence_available')) : undefined
   const powerSource = isPowerAlert ? translate('ui.instance_power_drifted') : undefined
-  const aclSource = finding === 'acl_public' ? translate('ui.bucket_acl_public') : undefined
+  const bucketSource = finding === 'acl_public' || finding === 'public_access_block_incomplete' ? alertRules[alert.rule] : undefined
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
-  const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? aclSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
+  const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
   const fields: DetailField[] = [[translate('ui.rule'), alertRules[alert.rule] || alert.rule], [translate('ui.status'), <StateBadge status={alert.status} label={closeReason} />],
     [translate('ui.trigger_time'), timestamp(alert.opened_at)], [translate('ui.trigger_status'), sourceStatus],
@@ -86,7 +86,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
     [translate('ui.cost_calibration'), scope.basis === 'billed' ? translate('ui.bill_amount') : translate('ui.amortized_costs')],
   )
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
-  if (alert.resolved_at) fields.push([(isPowerAlert || isCacheAlert) ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
+  if (alert.resolved_at) fields.push([(isPowerAlert || isCacheAlert || finding === 'public_access_block_incomplete') ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
   function acknowledge() {
     void run(() => request(target + '/acknowledgement', { method: 'POST', match: alert.revision }),

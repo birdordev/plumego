@@ -164,9 +164,14 @@ cloud-manager governance bucket-protection TENANT PROJECT \
 
 项目成员可在「项目告警」查看，并从详情打开按账号和关注项筛选的防护报告。只有归属当前项目的桶参与其告警计算，单纯共享账号不会复制告警。已有告警在相关桶的有效观测全部显示防护正常后关闭。缺少快照、快照过期、凭据换代、账号暂不可读或桶待确认时保留该告警。停用对应计划或全部相关桶移出项目范围时结束监控并关闭相应告警。管理员可确认告警。触发、确认与恢复写入审计，已订阅项目告警的接收端可收到触发和恢复通知。
 
+应用 `0282_bucket_public_access_block_alerts` 后，OSS 和 OBS 已启用的桶级阻断采集计划会参与告警评估。最近 24 小时内确认桶级设置为 `disabled` 或 `partial` 时触发 `bucket_public_access_block_incomplete`，供项目成员打开对应的防护报告和整改入口。告警描述桶级配置。匿名访问是否成立仍取决于其他访问控制。
+
+当账号下归属该项目的相关桶均有新鲜的 `enabled` 观测时，以 `aligned` 结案。计划停用或项目下已无相关桶时，以 `monitoring_ended` 结案。告警详情和结案 Webhook 均包含 `resolution_reason`，便于接收端区分两个结果。重新发现问题会创建新告警。
+
 ```sh
 cloud-manager alerts list TENANT PROJECT --rule bucket_encryption_unconfigured
 cloud-manager alerts list TENANT PROJECT --rule bucket_versioning_inactive --status all
+cloud-manager alerts list TENANT PROJECT --rule bucket_public_access_block_incomplete --status all
 ```
 
 ## 托管数据库盘点

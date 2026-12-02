@@ -203,7 +203,7 @@ func Run(parent context.Context, args []string) (retErr error) {
 		return nil
 	}
 	if args[0] == "alert-controller" {
-		if err := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts).Run(parent); err != nil {
+		if err := alertservice.RunController(parent, db); err != nil {
 			return errors.New("project alert evaluation unavailable")
 		}
 		return nil
@@ -525,6 +525,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	}
 	if err := operations.MigrateBucketPublicAccessBlockEnable(ctx, db); err != nil {
 		return errors.New("bucket public access block operation migration failed")
+	}
+	if err := alerts.MigrateBucketPublicAccessBlockAlerts(ctx, db); err != nil {
+		return errors.New("bucket public access block alert migration failed")
 	}
 	return nil
 }

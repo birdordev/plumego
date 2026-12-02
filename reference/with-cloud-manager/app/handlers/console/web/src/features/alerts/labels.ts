@@ -9,6 +9,7 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = {
   bucket_encryption_unconfigured: translate('ui.object_drums_are_not_configured_for_default_encryption'),
   bucket_versioning_inactive: translate('ui.drum_version_control_not_enabled'),
   bucket_acl_public: translate('ui.bucket_acl_public'),
+  bucket_public_access_block_incomplete: translate('ui.bucket_public_access_block_incomplete'),
   database_backup_coverage: translate('ui.insufficient_database_backup_security'),
   cache_backup_coverage: translate('ui.cache_protection_alert'),
   database_restore_coverage: translate('ui.database_restoration_window_is_not_secure_enough'),
@@ -19,6 +20,10 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = {
 }
 
 export function alertResolutionLabel(rule: string, reason: string | undefined) {
+  if (rule === 'bucket_public_access_block_incomplete') {
+    if (reason === 'aligned') return translate('ui.bucket_public_access_block_restored')
+    if (reason === 'monitoring_ended') return translate('ui.bucket_public_access_block_monitoring_ended')
+  }
   const cache = rule === 'cache_backup_coverage'
   if (reason === 'aligned') return cache ? translate('ui.cache_protection_restored') : translate('ui.instance_power_aligned')
   if (reason === 'monitoring_ended') return cache ? translate('ui.cache_protection_monitoring_ended') : translate('ui.power_alert_monitoring_ended')
@@ -33,6 +38,7 @@ export const bucketAlertFindings: Readonly<Partial<Record<string, string>>> = {
   bucket_encryption_unconfigured: 'encryption_unconfigured',
   bucket_versioning_inactive: 'versioning_inactive',
   bucket_acl_public: 'acl_public',
+  bucket_public_access_block_incomplete: 'public_access_block_incomplete',
 }
 
 export const queueAlertSources: Readonly<Partial<Record<string, string>>> = {

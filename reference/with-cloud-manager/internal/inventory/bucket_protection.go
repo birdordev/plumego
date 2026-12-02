@@ -106,6 +106,11 @@ const bucketProtectionSnapshotJoins = `
 	LEFT JOIN cmp_bucket_acl AS l ON (l.scope_id,l.external_id)=(s.scope_id,o.external_id)
 		AND l.credential_revision=a.credential_revision AND l.location=o.object_bucket->>'location'`
 
+const bucketPublicAccessBlockSnapshotJoin = `
+	LEFT JOIN cmp_bucket_public_access_block AS b ON (b.scope_id,b.external_id)=(s.scope_id,o.external_id)
+		AND a.provider IN ('alibaba-ecs','huawei-ecs')
+		AND b.credential_revision=a.credential_revision AND b.location=o.object_bucket->>'location'`
+
 const bucketProtectionBase = `WITH visible AS (
 	SELECT o.external_id AS id,o.name,s.account_id AS account,a.provider,o.object_bucket->>'location' AS location,
 		COALESCE((` + currentObjectBucket + `),false) AS inventory_available,
@@ -114,10 +119,7 @@ const bucketProtectionBase = `WITH visible AS (
 		b.state AS block_state,b.observed_at AS block_time
 	FROM cmp_inventory_scopes AS s
 	JOIN cmp_inventory_objects AS o USING (scope_id)
-	JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)` + bucketProtectionSnapshotJoins + `
-	LEFT JOIN cmp_bucket_public_access_block AS b ON (b.scope_id,b.external_id)=(s.scope_id,o.external_id)
-		AND a.provider IN ('alibaba-ecs','huawei-ecs')
-		AND b.credential_revision=a.credential_revision AND b.location=o.object_bucket->>'location'` + directInventoryOwnershipJoins + `
+	JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)` + bucketProtectionSnapshotJoins + bucketPublicAccessBlockSnapshotJoin + directInventoryOwnershipJoins + `
 	WHERE s.tenant_id=$1 AND s.kind='object-bucket' AND s.region='global'
 		AND o.removed_at IS NULL AND o.object_bucket IS NOT NULL
 		AND a.provider IN ('tencent-cvm','alibaba-ecs','huawei-ecs') AND (` + directAssetVisibility + `)

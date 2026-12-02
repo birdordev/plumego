@@ -348,6 +348,7 @@ providers:
     object-bucket-acl: oss-canned-bucket-acl
     object-bucket-public-access-block: oss-bucket-level-read-and-independently-approved-enable
     object-bucket-public-access-block-enable-config: allow_bucket_public_access_block_enable
+    object-bucket-public-access-block-alert: schedule-gated-project-owner-alert-with-fresh-observation-recovery
     object-bucket-encryption-enable: independently-approved-unconfigured-to-aes256
     object-bucket-versioning: read-only-incarnation-checked-snapshot
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant
@@ -452,6 +453,7 @@ providers:
     object-bucket-acl: obs-everyone-and-wildcard-account-grants
     object-bucket-public-access-block: obs-bucket-level-four-switches-read-and-independently-approved-enable
     object-bucket-public-access-block-enable-config: allow_bucket_public_access_block_enable
+    object-bucket-public-access-block-alert: schedule-gated-project-owner-alert-with-fresh-observation-recovery
     object-bucket-encryption-enable: independently-approved-unconfigured-to-aes256
     object-bucket-versioning: read-only-incarnation-checked-snapshot-with-bucket-scoped-temporary-credentials
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant

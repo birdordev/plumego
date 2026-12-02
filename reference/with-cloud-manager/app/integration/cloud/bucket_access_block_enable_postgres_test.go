@@ -44,6 +44,11 @@ func testBucketPublicAccessBlockEnable(t *testing.T, f *bucketFixture) {
 		volume: "fixture-volume", id: "fixture-snapshot", class: "standard"}, f.remoteIdentity(), bucketVersionActor, bucketVersionApprover)
 	var writes, nativeState atomic.Int32
 	var loseReceipt atomic.Bool
+	var otherBucket string
+	if f.vendor == provider.AlibabaECS {
+		otherBucket = strings.Replace(f.name, "first", "second", 1)
+		f.names = []string{f.name, otherBucket}
+	}
 	configureBucketBlockFixture(t, f, &writes, &nativeState, &loseReceipt)
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serveBuckets(t, w, r) }))
 	t.Cleanup(remote.Close)
@@ -85,6 +90,9 @@ func testBucketPublicAccessBlockEnable(t *testing.T, f *bucketFixture) {
 	}
 	submit("project", "unobserved", "1", http.StatusPreconditionFailed)
 	refresh()
+	bucketSweepSQL(t, db, `INSERT INTO cmp_inventory_schedules(tenant_id,account_id,region,kind,interval_seconds,enabled)
+		VALUES ('tenant',$1,'global','object-bucket-public-access-block',600,true)`, f.vendor)
+	opened := readBucketBlockRemediationAlert(t, db, api, "open")
 	submit("other", "wrong-project", "1", http.StatusForbidden)
 	submit("project", "wrong-revision", "2", http.StatusPreconditionFailed)
 	malformed := []byte(strings.TrimSuffix(string(body), "}") + `,"target_state":"disabled"}`)
@@ -147,6 +155,17 @@ func testBucketPublicAccessBlockEnable(t *testing.T, f *bucketFixture) {
 	if writes.Load() != 1 {
 		t.Fatal("confirmation retry repeated the write")
 	}
+	expectedFresh := int64(1)
+	if otherBucket != "" {
+		if active := readBucketBlockRemediationAlert(t, db, api, "active"); active.ID != opened.ID {
+			t.Fatal("unobserved sibling bucket lost its account alert")
+		}
+		run("refresh-"+f.command+"-bucket-public-access-block", "tenant", f.vendor, otherBucket+"@"+fixtureBucketOld)
+		expectedFresh++
+	}
+	if closed := readBucketBlockRemediationAlert(t, db, api, "resolved"); closed.ID != opened.ID || closed.ResolutionReason != "aligned" {
+		t.Fatalf("remediation did not close the original alert: %+v", closed)
+	}
 	submit("project", "already-enabled", "1", http.StatusPreconditionFailed)
 	if _, err := db.ExecContext(ctx, `UPDATE cmp_operation_tasks SET topic='cmp.instance.v1' WHERE id=$1`, op.ID); err == nil {
 		t.Fatal("legacy topic accepted a public access block task")
@@ -178,7 +197,7 @@ func testBucketPublicAccessBlockEnable(t *testing.T, f *bucketFixture) {
 	var report inventory.BucketProtectionReport
 	path = "/v1/tenants/tenant/projects/project/governance/bucket-protection?finding=public_access_block_incomplete"
 	testsupport.DecodeProjectData(t, scheduleResponse(t, api, http.MethodGet, path, bucketVersionActor, "", "", http.StatusOK), &report)
-	if len(report.Items) != 0 || report.Summary.PublicAccessBlock.Flagged != 0 || report.Summary.PublicAccessBlock.Fresh != 1 {
+	if len(report.Items) != 0 || report.Summary.PublicAccessBlock.Flagged != 0 || report.Summary.PublicAccessBlock.Fresh != expectedFresh {
 		t.Fatalf("governance findings did not reflect the updated block state: %+v", report)
 	}
 	var events int
@@ -207,7 +226,7 @@ func configureBucketBlockFixture(t *testing.T, f *bucketFixture, writes, nativeS
 		after = strings.ReplaceAll(before, "false", "true")
 		receipt = "X-Obs-Request-Id"
 	}
-	f.settingFault = func(w http.ResponseWriter, r *http.Request, _ string) bool {
+	f.settingFault = func(w http.ResponseWriter, r *http.Request, name string) bool {
 		if r.URL.RawQuery != "publicAccessBlock" {
 			return false
 		}
@@ -218,6 +237,9 @@ func configureBucketBlockFixture(t *testing.T, f *bucketFixture, writes, nativeS
 		case 2:
 			body = "<Unrecognized/>"
 		}
+		if name != f.name {
+			body = after
+		}
 		w.Header().Set("Content-Type", "application/xml")
 		if _, err := io.WriteString(w, start+body+end); err != nil {
 			t.Error(err)
@@ -226,7 +248,8 @@ func configureBucketBlockFixture(t *testing.T, f *bucketFixture, writes, nativeS
 	}
 	f.putPublicAccessBlock = func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
-		if err != nil || string(body) != start+after+end || r.Header.Get("Content-Type") != "application/xml" {
+		name, _, _ := strings.Cut(r.Host, ".")
+		if err != nil || name != f.name || string(body) != start+after+end || r.Header.Get("Content-Type") != "application/xml" {
 			t.Errorf("invalid native public access block document: %v", err)
 			w.WriteHeader(http.StatusBadRequest)
 			return

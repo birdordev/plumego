@@ -11,5 +11,7 @@
   "ui.request_enable_bucket_public_access_block": "申請完全阻擋公開存取",
   "ui.bucket_public_access_block_enable_hint": "申請需要獨立核准。啟用後，依賴公開 ACL 或公開儲存桶原則的存取可能中斷。",
   "ui.bucket_public_access_block_current": "目前公開存取阻擋",
-  "ui.bucket_public_access_block_target": "目標公開存取阻擋"
+  "ui.bucket_public_access_block_target": "目標公開存取阻擋",
+  "ui.bucket_public_access_block_restored": "已恢復公開存取阻擋",
+  "ui.bucket_public_access_block_monitoring_ended": "已結束公開存取阻擋監控"
 }

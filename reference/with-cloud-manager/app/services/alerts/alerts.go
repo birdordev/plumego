@@ -3,12 +3,26 @@ package alertservice
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"time"
 
 	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/billing"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 )
+
+func RunController(ctx context.Context, db *sql.DB) error {
+	check, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	var ready bool
+	err := db.QueryRowContext(check, `SELECT EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$1)`,
+		alerts.BucketPublicAccessBlockAlertsMigration).Scan(&ready)
+	if err != nil || !ready {
+		return errors.New("project alert storage migration required")
+	}
+	return alerts.NewStore(db).WithProjectEvaluation(EvaluateProjectAlerts).Run(ctx)
+}
 
 func EvaluateProjectAlerts(ctx context.Context, tx *sql.Tx, tenant, project string) error {
 	if err := operations.ExpireProjectApprovals(ctx, tx, tenant, project); err != nil {
