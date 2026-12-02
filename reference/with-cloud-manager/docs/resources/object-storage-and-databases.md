@@ -223,6 +223,20 @@ cloud-manager assets database-backups TENANT PROJECT ASSET_ID --account ACCOUNT 
 
 仅存储备份 ID、状态、类型、方式、时间和厂商提供的大小。签名下载链接、备份名和库名均在采集时丢弃。快照显示的是查询时可见的备份元数据，恢复前仍需核对厂商的有效备份和实际可恢复范围。
 
+## 华为云 RDS 手动全量备份
+
+执行 `cloud-manager migrate` 应用 `0283_database_backup_creation`，升级 API 和 Worker。将账号设为可写，并在 Worker 私有凭据配置中启用 `"allow_database_backup": true`。按账号和地域设置写入发布规则时，允许 `create-database-backup`。厂商账号需要读取实例、创建备份和读取备份列表的权限。当前覆盖 MySQL 和 PostgreSQL 的单机及主备实例。 [查询实例](https://support.huaweicloud.com/api-rds/rds_01_0004.html) · [创建手动备份](https://support.huaweicloud.com/api-rds/rds_09_0004.html) · [查询备份](https://support.huaweicloud.com/api-rds/rds_09_0005.html)
+
+操作员可以从资源清单提交，也可调用 `POST /v1/tenants/{tenant}/projects/{project}/databases/backups`。用 `If-Match` 固定实例归属版本，并用 `Idempotency-Key` 重放同一申请。
+
+```sh
+cloud-manager operations create-database-backup TENANT PROJECT --idempotency-key KEY --if-match 1 <<'JSON'
+{"account":"ACCOUNT","region":"cn-north-4","asset_id":"97000000000040008000000000000001in01"}
+JSON
+```
+
+独立审批通过后，Worker 复核目标实例并提交一次整实例备份。备份名称由平台生成。收到回执时按备份 ID 核对，回执丢失时按专属名称和派发时间核对唯一匹配。账本保存已确认的备份 ID，并在同一事务中写入操作终态事件。定时或手动盘点会将备份纳入备份快照。出现歧义可由审批人发起只读续查。回退前排空 `cmp.database-backup.huawei.v1`。
+
 ## 托管数据库可恢复时间
 
 应用迁移 `0168_database_restore_windows`。运维对已盘点实例单独刷新可恢复时间，采集前后均点查同一实例并核对产品与引擎。凭据轮换会使旧快照不可见。限流、结果不完整或迟到采集均不会覆盖最近一次完整结果。

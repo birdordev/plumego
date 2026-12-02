@@ -53,6 +53,7 @@ type Operation struct {
 	BareMetalDeployment             *BareMetalDeploymentView       `json:"bare_metal_deployment,omitempty"`
 	InstanceRetirementIntent        *InstanceRetirementView        `json:"instance_retirement_intent,omitempty"`
 	CacheRenameIntent               *CacheRenameView               `json:"cache_rename_intent,omitempty"`
+	DatabaseBackupIntent            *DatabaseBackupView            `json:"database_backup_intent,omitempty"`
 	CacheBackupIntent               *CacheBackupView               `json:"cache_backup_intent,omitempty"`
 	CacheRecoveryIntent             *CacheRecoveryView             `json:"cache_recovery_intent,omitempty"`
 	VolumeReleaseIntent             *VolumeReleaseView             `json:"volume_release_intent,omitempty"`
@@ -705,6 +706,11 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 				return err
 			}
 		}
+		if err == nil && op.Action == createDatabaseBackup {
+			if op.DatabaseBackupIntent, err = readDatabaseBackupIntent(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		if err == nil && op.Action == createCacheBackup {
 			if op.CacheBackupIntent, err = readCacheBackupIntent(ctx, tx, id); err != nil {
 				return err
@@ -958,8 +964,12 @@ func (s Store) enqueue(ctx context.Context, tx *sql.Tx, tenant string, op Operat
 }
 
 func operationAttemptBudget(action string) int {
-	if action == createImage || action == copyImage {
+	switch action {
+	case createImage, copyImage:
 		return imageCreationAttempts
+	case createDatabaseBackup:
+		return databaseBackupAttempts
+	default:
+		return 8
 	}
-	return 8
 }

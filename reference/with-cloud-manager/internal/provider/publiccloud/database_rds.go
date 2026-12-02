@@ -48,13 +48,13 @@ func alibabaRDSEndpoint(region string) string {
 }
 
 type huaweiRDSRow struct {
-	ID, Name, Status, Region string
-	Network                  string `json:"vpc_id"`
-	Project                  string `json:"project_id"`
-	Datastore                struct{ Type, Version string }
+	ID, Name, Status, Region, Type string
+	Network                        string `json:"vpc_id"`
+	Project                        string `json:"project_id"`
+	Datastore                      struct{ Type, Version string }
 }
 
-func (c *Client) huaweiRDS(ctx context.Context, region string, offset int, id string) ([]provider.Object, *int, error) {
+func (c *Client) huaweiRDSRows(ctx context.Context, region string, offset int, id string) ([]huaweiRDSRow, *int, error) {
 	query := url.Values{"limit": {strconv.Itoa(regionalInstancePageSize)}, "offset": {strconv.Itoa(offset)}}
 	if id != "" {
 		query.Set("id", id)
@@ -70,7 +70,15 @@ func (c *Client) huaweiRDS(ctx context.Context, region string, offset int, id st
 	if err := c.readHuawei(ctx, endpoint, &result); err != nil {
 		return nil, nil, err
 	}
-	return projectRegionalInstances(result.Instances, result.Total, func(row huaweiRDSRow) (provider.Object, error) {
+	return result.Instances, result.Total, nil
+}
+
+func (c *Client) huaweiRDS(ctx context.Context, region string, offset int, id string) ([]provider.Object, *int, error) {
+	rows, total, err := c.huaweiRDSRows(ctx, region, offset, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return projectRegionalInstances(rows, total, func(row huaweiRDSRow) (provider.Object, error) {
 		if row.Project != "" && row.Project != c.profile.ProjectID {
 			return provider.Object{}, &provider.Failure{Kind: provider.Unauthorized}
 		}

@@ -1,0 +1,7 @@
+{
+  "ui.database_manual_backup": "申请数据库全量备份",
+  "ui.database_manual_backup_engine": "数据库引擎",
+  "ui.database_manual_backup_hint": "独立审批通过后，厂商将创建手动全量备份。备份完成后，可在操作详情查看备份 ID。",
+  "ui.database_manual_backup_name": "厂商备份名称",
+  "ui.database_manual_backup_submit": "提交备份申请"
+}

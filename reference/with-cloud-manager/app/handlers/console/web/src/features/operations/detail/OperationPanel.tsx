@@ -15,6 +15,7 @@ import { BareMetalDeploymentSection } from './bare-metal-deployment/BareMetalDep
 import { cacheBackupFields } from './fields/cache-backup'
 import { assetRenameFields } from './fields/asset-rename'
 import { databaseRecoveryFields } from './fields/database-recovery'
+import { databaseBackupFields } from './fields/database-backup'
 import { dnsOperationFields } from './fields/dns'
 import { bucketSettingFields } from './fields/bucket-settings'
 import { instanceResizeFields } from './fields/instance-resize'
@@ -49,7 +50,7 @@ export default function OperationPanel({ project, target, ticketTarget, stamp, s
   ]
   if (op.catalog_template) fields.push([translate('ui.template_version'), op.catalog_template + ' / ' + op.catalog_version])
   if (op.approval_expires_at) fields.push([translate('ui.operation_approval_deadline'), timestamp(op.approval_expires_at)])
-  fields.push(...assetRenameFields(op), ...cacheBackupFields(op), ...databaseRecoveryFields(op), ...dnsOperationFields(op), ...loadBalancerOperationFields(op), ...networkOperationFields(op),
+  fields.push(...assetRenameFields(op), ...cacheBackupFields(op), ...databaseRecoveryFields(op), ...databaseBackupFields(op), ...dnsOperationFields(op), ...loadBalancerOperationFields(op), ...networkOperationFields(op),
     ...retirementFields(op), ...instanceResizeFields(op), ...powerCorrectionFields(op), ...bucketSettingFields(op),
     ...imageOperationFields(op), ...snapshotOperationFields(op), ...workloadScaleFields(op), ...volumeOperationFields(op))
   const canReview = sessionSnapshot()?.project.role === 'approver'

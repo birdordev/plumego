@@ -34,6 +34,7 @@ func (s Store) authorizeOperationWrite(ctx context.Context, task mq.Task, intent
 		if current.bareMetalDeployment != intent.bareMetalDeployment ||
 			current.bucketVersioning != intent.bucketVersioning || current.bucketEncryptionLocation != intent.bucketEncryptionLocation ||
 			current.bucketPublicAccessBlock != intent.bucketPublicAccessBlock ||
+			current.databaseBackup != intent.databaseBackup ||
 			current.cacheBackup != intent.cacheBackup || current.cacheBackupProvider != intent.cacheBackupProvider ||
 			current.cacheRecovery != intent.cacheRecovery || current.cacheRecoveryToken != intent.cacheRecoveryToken ||
 			current.cacheRecoveryBatchDigest != intent.cacheRecoveryBatchDigest {

@@ -88,6 +88,7 @@ type Config struct {
 	AllowVolumeRelease                 bool                                          `json:"allow_volume_release,omitempty"`
 	AllowCacheRename                   bool                                          `json:"allow_cache_rename,omitempty"`
 	AllowCacheBackup                   bool                                          `json:"allow_cache_backup,omitempty"`
+	AllowDatabaseBackup                bool                                          `json:"allow_database_backup,omitempty"`
 	TencentCacheRecoveryTargets        map[string]TencentCacheRecoveryTarget         `json:"tencent_cache_recovery_targets,omitempty"`
 	AlibabaCacheRecoveryTargets        map[string]AlibabaCacheRecoveryTarget         `json:"alibaba_cache_recovery_targets,omitempty"`
 	HuaweiCacheRecoveryTargets         map[string]HuaweiCacheRecoveryTarget          `json:"huawei_cache_recovery_targets,omitempty"`

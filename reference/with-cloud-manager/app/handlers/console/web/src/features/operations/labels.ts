@@ -42,6 +42,7 @@ export const actions: Readonly<Partial<Record<string, string>>> = {
   'resize-volume': translate('ui.the_clouds_are_expanding'),
   'rename-database-instance': translate('ui.host_database_change_of_name'),
   'recover-database-instance': translate('ui.host_database_restored_to_new_instance'),
+  'create-database-backup': translate('ui.database_manual_backup'),
   'create-cache-backup': translate('ui.cache_backup_submit_title'),
   'rename-cache-instance': translate('ui.host_cache_change_name'),
   'rename-load-balancer': translate('ui.load_balance_change_name'),

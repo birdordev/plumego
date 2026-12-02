@@ -69,6 +69,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   bare-metal-power --idempotency-key KEY --if-match REVISION < request.json
   rename-cache-instance --idempotency-key KEY --if-match REVISION < request.json
   recover-cache-instance --idempotency-key KEY --if-match REVISION < request.json
+  create-database-backup --idempotency-key KEY --if-match REVISION < request.json
   create-cache-backup --idempotency-key KEY --if-match REVISION < request.json
   rename-load-balancer --idempotency-key KEY --if-match REVISION < request.json
   rename-load-balancer-listener --idempotency-key KEY --if-match REVISION < request.json

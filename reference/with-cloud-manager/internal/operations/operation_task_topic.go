@@ -13,6 +13,10 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 		if op.Action == enableBucketPublicAccessBlock {
 			return bucketPublicAccessBlockTopic, nil
 		}
+	case provider.DatabaseInstance:
+		if op.Action == createDatabaseBackup {
+			return databaseBackupTopic, nil
+		}
 	case provider.CacheInstance:
 		if op.Action == createCacheBackup {
 			return cacheBackupEnqueueTopic(ctx, tx, op)

@@ -1,6 +1,7 @@
 import { translate } from '../../../shared/i18n/runtime'
 import type { ListAssetActions } from '../row-action'
 import { showBackups } from './backups'
+import { showDatabaseBackupRequest } from './backup-request'
 import { showDatabaseRename } from './rename'
 import { showRestoreWindows } from './restore-windows'
 
@@ -18,6 +19,10 @@ const restoreEngines = new Map<string, readonly string[]>([
   ['huawei-rds', ['mysql', 'postgresql', 'sqlserver']],
 ])
 
+const manualBackupEngines = new Map<string, readonly string[]>([
+  ['huawei-rds', ['mysql', 'postgresql']],
+])
+
 export const databaseActions: ListAssetActions = (asset, { canExecute }) => {
   const database = asset.database_instance
   if (asset.inventory_state !== 'observed' || !database || !productsByProvider.get(asset.provider)?.includes(database.product)) return []
@@ -25,6 +30,11 @@ export const databaseActions: ListAssetActions = (asset, { canExecute }) => {
   if (restoreEngines.get(database.product)?.includes(database.engine)) {
     actions.push({ label: translate('ui.view_recoverable_time'), run: () => showRestoreWindows(asset, canExecute) })
   }
-  if (canExecute && asset.ownership_revision > 0) actions.push({ label: translate('ui.request_for_a_change_of_name'), run: () => showDatabaseRename(asset) })
+  if (canExecute && asset.ownership_revision > 0) {
+    actions.push({ label: translate('ui.request_for_a_change_of_name'), run: () => showDatabaseRename(asset) })
+    if (manualBackupEngines.get(database.product)?.includes(database.engine)) {
+      actions.push({ label: translate('ui.database_manual_backup'), run: () => showDatabaseBackupRequest(asset) })
+    }
+  }
   return actions
 }

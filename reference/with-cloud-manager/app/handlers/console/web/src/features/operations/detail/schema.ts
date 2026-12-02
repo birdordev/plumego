@@ -35,6 +35,11 @@ export const operationDetailSchema = operationSchema.extend({
   }).optional(),
   bare_metal_deployment: deploymentViewSchema.optional(),
   database_recovery_intent: databaseRecoveryIntent.optional(),
+  database_backup_intent: z.object({
+    engine: z.enum(['mysql', 'postgresql']),
+    name: z.string().min(1).max(64).optional(),
+    backup_id: z.string().optional(),
+  }).optional(),
   cache_recovery_intent: z.object({
     source_id: z.string(), backup_id: z.string(), backup_operation_id: z.string().optional(), name: z.string(), vpc_id: z.string(),
     subnet_id: z.string(), security_group_id: z.string(), zone: z.string(), target_id: z.string().optional(),

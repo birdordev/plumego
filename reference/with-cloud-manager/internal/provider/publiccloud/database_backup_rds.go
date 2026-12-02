@@ -47,12 +47,13 @@ func (c *Client) alibabaBackupPage(ctx context.Context, query databaseBackupQuer
 }
 
 type huaweiBackup struct {
-	ID, Type, Status string
-	Instance         string `json:"instance_id"`
-	Start            string `json:"begin_time"`
-	End              string `json:"end_time"`
-	Size             *int64
-	Datastore        struct{ Type string }
+	ID, Name, Type, Status string
+	Instance               string `json:"instance_id"`
+	Start                  string `json:"begin_time"`
+	End                    string `json:"end_time"`
+	Size                   *int64
+	Datastore              struct{ Type string }
+	Databases              []struct{ Name string }
 }
 
 func (c *Client) huaweiBackupPage(ctx context.Context, query databaseBackupQuery, offset int) (databaseBackupPage, error) {

@@ -36,7 +36,7 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 	check, cancel := context.WithTimeout(ctx, time.Second)
 	var rotationReady, tenantReady, poolReady, budgetReady, readBudgetReady, dispatchRevisionReady, copyPairsReady, instanceObservationReady bool
 	var classicLoadBalancerReady, dnsRecordTypesReady bool
-	var workloadScaleReady bool
+	var workloadScaleReady, databaseBackupReady bool
 	err = db.QueryRowContext(check, `SELECT
 		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($1,$2)),
 		$5='' OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$3),
@@ -48,7 +48,8 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		(SELECT count(*)=13 FROM cmp_migrations WHERE version IN ($12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)),
 		(SELECT count(*)=5 FROM cmp_migrations WHERE version IN ($25,$26,$27,$28,$29)),
 		(SELECT count(*)=3 FROM cmp_migrations WHERE version IN ($30,$31,$34)),
-		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($32,$33))`,
+		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($32,$33)),
+		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$35)`,
 		operations.WorkerRotationMigration, operations.AccountCooldownMigration, operations.WorkerTenantMigration, operations.WorkerPoolsMigration,
 		cfg.Tenant, cfg.Pool, operations.DispatchBudgetMigration, operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
 		operations.DispatchRevisionMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration, operations.VolumeObservationMigration,
@@ -58,9 +59,9 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		operations.LaunchNetworkPolicyMigration, operations.OperationPowerEvidenceMigration, operations.AlibabaClassicListenerRenameMigration,
 		operations.AlibabaClassicTargetGroupRenameMigration, operations.AlibabaClassicBackendWeightMigration, operations.AlibabaClassicBackendDetachMigration,
 		operations.AlibabaClassicBackendAttachMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration,
-		operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration, operations.DNSTXTMigration).
+		operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration, operations.DNSTXTMigration, operations.DatabaseBackupCreationMigration).
 		Scan(&rotationReady, &tenantReady, &poolReady, &budgetReady, &readBudgetReady, &dispatchRevisionReady, &copyPairsReady, &instanceObservationReady,
-			&classicLoadBalancerReady, &dnsRecordTypesReady, &workloadScaleReady)
+			&classicLoadBalancerReady, &dnsRecordTypesReady, &workloadScaleReady, &databaseBackupReady)
 	cancel()
 	if err != nil || !rotationReady {
 		return errors.New("operation worker rotation schema is unavailable; run cloud-manager migrate")
@@ -94,6 +95,9 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 	}
 	if !workloadScaleReady {
 		return errors.New("workload scaling schema is unavailable; run cloud-manager migrate")
+	}
+	if !databaseBackupReady {
+		return errors.New("database backup operation schema is unavailable; run cloud-manager migrate")
 	}
 	var profiles map[string]string
 	if err := LoadPrivateProfile(cfg.Profiles, &profiles); err != nil {

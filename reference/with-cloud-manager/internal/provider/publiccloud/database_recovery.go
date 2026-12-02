@@ -106,7 +106,7 @@ func (c *Client) checkHuaweiRecoveryFlavor(ctx context.Context, region, version 
 	if version == "" || len(version) > 96 {
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	endpoint := c.huaweiRecoveryURL(region, "/flavors/mysql", url.Values{"version_name": {version}, "spec_code": {placement.Flavor}})
+	endpoint := c.huaweiRDSURL(region, "/flavors/mysql", url.Values{"version_name": {version}, "spec_code": {placement.Flavor}})
 	var result struct {
 		Flavors []struct {
 			Code string            `json:"spec_code"`
@@ -134,13 +134,13 @@ func (c *Client) checkDatabaseRecoveryScope(scope provider.Scope, spec provider.
 	return nil
 }
 
-func (c *Client) huaweiRecoveryURL(region, path string, query url.Values) url.URL {
+func (c *Client) huaweiRDSURL(region, path string, query url.Values) url.URL {
 	return url.URL{Scheme: "https", Host: "rds." + region + ".myhuaweicloud.com",
 		Path: "/v3/" + c.profile.ProjectID + path, RawQuery: query.Encode()}
 }
 
 func (c *Client) createHuaweiRecoveryInstance(ctx context.Context, region string, spec provider.DatabaseRecovery, body []byte) (provider.LaunchReceipt, error) {
-	endpoint := c.huaweiRecoveryURL(region, "/instances", nil)
+	endpoint := c.huaweiRDSURL(region, "/instances", nil)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
 		return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.CreationBlocked}
@@ -179,7 +179,7 @@ func (c *Client) ObserveDatabaseRecovery(ctx context.Context, scope provider.Sco
 }
 
 func (c *Client) observeHuaweiDatabaseRecovery(ctx context.Context, region string, spec provider.DatabaseRecovery, receipt provider.LaunchReceipt) (provider.Object, error) {
-	endpoint := c.huaweiRecoveryURL(region, "/jobs", url.Values{"id": {receipt.RequestID}})
+	endpoint := c.huaweiRDSURL(region, "/jobs", url.Values{"id": {receipt.RequestID}})
 	var result struct {
 		Job struct {
 			ID, Status string
@@ -221,7 +221,7 @@ func (c *Client) observeHuaweiDatabaseRecovery(ctx context.Context, region strin
 }
 
 func (c *Client) readHuaweiRecoveryInstance(ctx context.Context, region, id string) (huaweiRecoveryInstance, error) {
-	endpoint := c.huaweiRecoveryURL(region, "/instances", url.Values{"id": {id}, "limit": {"50"}, "offset": {"0"}})
+	endpoint := c.huaweiRDSURL(region, "/instances", url.Values{"id": {id}, "limit": {"50"}, "offset": {"0"}})
 	var result struct {
 		Instances []huaweiRecoveryInstance
 		Total     *int `json:"total_count"`

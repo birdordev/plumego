@@ -39,6 +39,7 @@ const VolumeResizeRoute = VolumesRoute + "/resize"
 const VolumeReleaseRoute = VolumesRoute + "/release"
 const VolumeReleasePreviewRoute = VolumesRoute + "/release-preview"
 const DatabaseRenameRoute = "/v1/tenants/:tenant/projects/:project/databases/rename"
+const DatabaseBackupRoute = "/v1/tenants/:tenant/projects/:project/databases/backups"
 const DatabaseRecoveryRoute = "/v1/tenants/:tenant/projects/:project/databases/recover"
 const BareMetalPXERoute = "/v1/tenants/:tenant/projects/:project/bare-metal/pxe"
 const BareMetalPowerRoute = "/v1/tenants/:tenant/projects/:project/bare-metal/power"
@@ -489,6 +490,11 @@ func RetirementRevisionError() error {
 
 func BareMetalPowerRevisionError() error {
 	return contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).Message("current bare-metal ownership revision and inventory required").Build()
+}
+
+func DatabaseBackupRevisionError() error {
+	return contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).
+		Message("current database ownership revision and inventory required").Build()
 }
 
 func CacheBackupRevisionError() error {

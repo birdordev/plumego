@@ -1,0 +1,7 @@
+{
+  "ui.database_manual_backup": "申請資料庫完整備份",
+  "ui.database_manual_backup_engine": "資料庫引擎",
+  "ui.database_manual_backup_hint": "獨立核准後，供應商會建立手動完整備份。備份完成後，可在操作詳情查看備份 ID。",
+  "ui.database_manual_backup_name": "供應商備份名稱",
+  "ui.database_manual_backup_submit": "提交備份申請"
+}
