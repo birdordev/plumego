@@ -225,7 +225,7 @@ cloud-manager assets database-backups TENANT PROJECT ASSET_ID --account ACCOUNT 
 
 ## 华为云 RDS 手动全量备份
 
-执行 `cloud-manager migrate` 应用 `0283_database_backup_creation`，升级 API 和 Worker。将账号设为可写，并在 Worker 私有凭据配置中启用 `"allow_database_backup": true`。按账号和地域设置写入发布规则时，允许 `create-database-backup`。厂商账号需要读取实例、创建备份和读取备份列表的权限。当前覆盖 MySQL 和 PostgreSQL 的单机及主备实例。 [查询实例](https://support.huaweicloud.com/api-rds/rds_01_0004.html) · [创建手动备份](https://support.huaweicloud.com/api-rds/rds_09_0004.html) · [查询备份](https://support.huaweicloud.com/api-rds/rds_09_0005.html)
+执行 `cloud-manager migrate` 后升级 API 和 Worker。将账号设为可写，并在 Worker 私有凭据配置中启用 `"allow_database_backup": true`。按账号和地域设置写入发布规则时，允许 `create-database-backup`。厂商账号需要读取实例、创建备份和读取备份列表的权限。覆盖 MySQL、PostgreSQL 和 SQL Server 的单机及主备实例。SQL Server 申请省略数据库列表，全量备份覆盖用户数据库。含单库列表的结果会转待复核。 [查询实例](https://support.huaweicloud.com/api-rds/rds_01_0004.html) · [创建手动备份](https://support.huaweicloud.com/api-rds/rds_09_0004.html) · [查询备份](https://support.huaweicloud.com/api-rds/rds_09_0005.html) · [SQL Server 备份范围](https://support.huaweicloud.com/intl/zh-cn/usermanual-rds-mssql/rds_11_0010.html)
 
 操作员可以从资源清单提交，也可调用 `POST /v1/tenants/{tenant}/projects/{project}/databases/backups`。用 `If-Match` 固定实例归属版本，并用 `Idempotency-Key` 重放同一申请。
 
@@ -239,9 +239,13 @@ JSON
 
 ## 阿里云 RDS 手动全量备份
 
-执行 `cloud-manager migrate` 应用 `0284_alibaba_database_backup_creation` 后升级 API 和 Worker。阿里云 MySQL 和 PostgreSQL 主实例使用同一项目 API、CLI、控制台及独立审批流程，复用默认关闭的 `allow_database_backup`。账号需启用写入，适用的发布规则须允许 `create-database-backup`。Worker 按厂商读取的存储类型选择本地 SSD 物理备份或云盘快照备份。最小授权覆盖 `rds:DescribeDBInstanceAttribute`、`rds:CreateBackup`、`rds:DescribeBackupTasks` 与 `rds:DescribeBackups`。 [查询实例](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-describedbinstanceattribute) · [创建备份](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-mysql/api-rds-2014-08-15-createbackup-mysql) · [PostgreSQL 备份方式](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-postgresql/back-up-an-apsaradb-rds-for-postgresql-instance)
+执行 `cloud-manager migrate` 后升级 API 和 Worker。阿里云 MySQL、PostgreSQL、SQL Server 和 MariaDB 主实例使用同一项目 API、CLI、控制台及独立审批流程，复用默认关闭的 `allow_database_backup`。账号需启用写入，适用的发布规则须允许 `create-database-backup`。最小授权覆盖 `rds:DescribeDBInstanceAttribute`、`rds:CreateBackup`、`rds:DescribeBackupTasks` 与 `rds:DescribeBackups`。 [查询实例](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-describedbinstanceattribute) · [创建备份](https://help.aliyun.com/zh/rds/apsaradb-rds-for-mysql/api-rds-2014-08-15-createbackup-mysql)
+
+Worker 按读取到的存储类型为 MySQL、PostgreSQL 和 SQL Server 选择本地 SSD 物理备份或云盘快照。SQL Server 物理备份显式提交 `BackupStrategy=instance` 和 `BackupType=FullBackup`。MariaDB 请求按厂商协议传 `BackupMethod=Physical`，账本和只读对账使用实际的 `Snapshot` 方式。 [SQL Server 备份方式](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-sql-server/back-up-an-apsaradb-rds-for-sql-server-instance) · [MariaDB 备份方式](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-mariadb/back-up-an-apsaradb-rds-for-mariadb-instance)
 
 账本分别记录厂商请求 ID、备份任务 ID 和已确认的备份集 ID。Worker 先按源实例和任务 ID 查询完成状态，再按备份集 ID 核对源实例、引擎、手动全量类型、备份方式、时间及可用状态。持久化任务 ID 后，审批人可在关闭写入开关的情况下只读续查。回执完全丢失会转待复核，由审批人核实厂商结果并记录证据。回退前排空 `cmp.database-backup.alibaba.v1`。 [查询备份任务](https://www.alibabacloud.com/help/en/rds/api-query-backup-tasks) · [查询备份集](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-describebackups)
+
+阿里云 SQL Server、MariaDB 和华为云 SQL Server 需要迁移 `0286_rds_database_backup_engines`。这三种能力使用独立队列 `cmp.database-backup.rds.v2`，首次轮询预算约 150 分钟。升级时先迁移，再部署 API 和处理长任务的 Worker。回退时暂停新申请并排空该队列。
 
 ## 腾讯云数据库手动全量备份
 

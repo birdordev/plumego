@@ -24,18 +24,7 @@ type DatabaseBackupReceipt struct {
 
 func SupportsDatabaseBackupCreation(vendor, id string, database DatabaseDetails) bool {
 	product := databaseBackupProduct(vendor, id)
-	switch product {
-	case HuaweiRDS, AlibabaRDS:
-		return database.Product == product && (database.Engine == "mysql" || database.Engine == "postgresql")
-	case TencentCDB:
-		return database.Product == product && database.Engine == "mysql"
-	case TencentPostgreSQL:
-		return database.Product == product && database.Engine == "postgresql"
-	case TencentSQLServer:
-		return database.Product == product && database.Engine == "sqlserver"
-	default:
-		return false
-	}
+	return product != "" && database.Product == product && ValidDatabaseBackupTarget(vendor, id, database)
 }
 
 func databaseBackupProduct(vendor, id string) string {
@@ -89,8 +78,9 @@ func (receipt DatabaseBackupReceipt) ValidFor(vendor, engine string) bool {
 		return receipt.JobID == "" && receipt.Method == "" && receipt.BackupID == "" &&
 			(receipt.RequestID == "" || ValidManualDatabaseBackupID(vendor, receipt.RequestID))
 	case AlibabaECS:
+		methodValid := receipt.Method == "Snapshot" || (engine != "mariadb" && receipt.Method == "Physical")
 		return receipt.RequestID != "" && receipt.BackupID == "" && validDatabaseBackupNumber(receipt.JobID) &&
-			(receipt.Method == "Physical" || receipt.Method == "Snapshot")
+			methodValid
 	case TencentCVM:
 		if receipt.RequestID == "" {
 			return false

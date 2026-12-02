@@ -19,11 +19,24 @@ func (c *Client) prepareAlibabaDatabaseBackup(ctx context.Context, scope provide
 		return nil, err
 	}
 	method := alibabaDatabaseBackupMethod(source.DBInstanceStorageType)
+	if target.Engine == "mariadb" {
+		method = "Snapshot"
+	}
 	if source.DBInstanceType != "Primary" || !databaseReady(provider.AlibabaRDS, source.DBInstanceStatus) ||
 		!strings.EqualFold(source.Engine, target.Engine) || method == "" {
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	params := url.Values{"DBInstanceId": {target.ID}, "BackupMethod": {method}}
+	switch target.Engine {
+	case "sqlserver":
+		if method == "Physical" {
+			params.Set("BackupType", "FullBackup")
+			params.Set("BackupStrategy", "instance")
+		}
+	case "mariadb":
+		// The native API uses Physical for a MariaDB snapshot.
+		params.Set("BackupMethod", "Physical")
+	}
 	return func(ctx context.Context) (provider.DatabaseBackupReceipt, error) {
 		if err := c.beforeWrite(ctx); err != nil {
 			return provider.DatabaseBackupReceipt{}, err

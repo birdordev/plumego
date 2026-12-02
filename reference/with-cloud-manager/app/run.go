@@ -538,6 +538,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateTencentDatabaseBackup(ctx, db); err != nil {
 		return errors.New("database backup operation migration for Tencent Cloud failed")
 	}
+	if err := operations.MigrateRDSDatabaseBackupEngines(ctx, db); err != nil {
+		return errors.New("database backup engine migration failed")
+	}
 	return nil
 }
 

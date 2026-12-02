@@ -968,8 +968,8 @@ func operationAttemptBudget(action, queueTopic string) int {
 	case createImage, copyImage:
 		return imageCreationAttempts
 	case createDatabaseBackup:
-		if queueTopic == tencentDatabaseBackupTopic {
-			return tencentDatabaseBackupAttempts
+		if queueTopic == tencentDatabaseBackupTopic || queueTopic == rdsDatabaseBackupTopic {
+			return longDatabaseBackupAttempts
 		}
 		return databaseBackupAttempts
 	default:

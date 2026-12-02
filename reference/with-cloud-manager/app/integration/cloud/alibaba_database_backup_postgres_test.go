@@ -24,12 +24,14 @@ import (
 )
 
 func TestAcceptanceAlibabaDatabaseManualBackup(t *testing.T) {
-	// 分别验证云盘快照和本地盘物理备份。
-	for _, source := range []struct{ engine, instance, storage, method string }{
-		{"mysql", "rm-fixtureprimary", "cloud_essd", "Snapshot"},
-		{"postgresql", "pgm-fixtureprimary", "local_ssd", "Physical"},
+	for _, source := range []struct{ name, engine, instance, storage, method string }{
+		{"mysql", "mysql", "rm-fixtureprimary", "cloud_essd", "Snapshot"},
+		{"postgresql", "postgresql", "pgm-fixtureprimary", "local_ssd", "Physical"},
+		{"sqlserver-physical", "sqlserver", "rm-fixturesql", "local_ssd", "Physical"},
+		{"sqlserver-snapshot", "sqlserver", "rm-fixturesql", "cloud_essd", "Snapshot"},
+		{"mariadb", "mariadb", "rm-fixturemaria", "cloud_essd", "Snapshot"},
 	} {
-		t.Run(source.engine, func(t *testing.T) {
+		t.Run(source.name, func(t *testing.T) {
 			t.Parallel()
 			f := &alibabaDatabaseBackupFixture{vpcCreationFixture: vpcCreationFixture{
 				vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou",
@@ -104,12 +106,19 @@ func checkAlibabaDatabaseManualBackup(t *testing.T, f *alibabaDatabaseBackupFixt
 	submit("project", "wrong-version", `"2"`, http.StatusPreconditionFailed)
 	cancel := submit("project", "cancel", `"1"`, http.StatusAccepted)
 	approve(cancel)
-	var topic string
-	if err := db.QueryRowContext(ctx, "SELECT topic FROM cmp_operation_tasks WHERE id=$1", cancel.ID).Scan(&topic); err != nil ||
-		topic != "cmp.database-backup.alibaba.v1" {
-		t.Fatalf("backup was not isolated from the Huawei worker: %s (%v)", topic, err)
+	expectedTopic, expectedAttempts := "cmp.database-backup.alibaba.v1", 121
+	legacyTopics := []string{"cmp.instance.v1", "cmp.database-backup.huawei.v1"}
+	if f.engine == "sqlserver" || f.engine == "mariadb" {
+		expectedTopic, expectedAttempts = "cmp.database-backup.rds.v2", 601
+		legacyTopics = append(legacyTopics, "cmp.database-backup.alibaba.v1")
 	}
-	for _, old := range []string{"cmp.instance.v1", "cmp.database-backup.huawei.v1"} {
+	var topic string
+	var attempts int
+	if err := db.QueryRowContext(ctx, "SELECT topic,max_attempts FROM cmp_operation_tasks WHERE id=$1", cancel.ID).Scan(&topic, &attempts); err != nil ||
+		topic != expectedTopic || attempts != expectedAttempts {
+		t.Fatalf("wrong backup topic or attempt budget: %s (%d, %v)", topic, attempts, err)
+	}
+	for _, old := range legacyTopics {
 		if _, err := db.ExecContext(ctx, "UPDATE cmp_operation_tasks SET topic=$1 WHERE id=$2", old, cancel.ID); err == nil {
 			t.Fatalf("old queue accepted the Alibaba backup: %s", old)
 		}

@@ -36,7 +36,7 @@ export const operationDetailSchema = operationSchema.extend({
   bare_metal_deployment: deploymentViewSchema.optional(),
   database_recovery_intent: databaseRecoveryIntent.optional(),
   database_backup_intent: z.object({
-    engine: z.enum(['mysql', 'postgresql', 'sqlserver']),
+    engine: z.enum(['mysql', 'postgresql', 'sqlserver', 'mariadb']),
     name: z.string().min(1).max(64).optional(),
     backup_id: z.string().optional(),
     provider_job_id: z.string().regex(/^[1-9][0-9]{0,19}$/).optional(),

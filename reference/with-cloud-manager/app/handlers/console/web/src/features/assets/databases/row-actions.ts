@@ -23,8 +23,8 @@ const manualBackupEngines = new Map<string, readonly string[]>([
   ['tencent-cdb', ['mysql']],
   ['tencent-postgresql', ['postgresql']],
   ['tencent-sqlserver', ['sqlserver']],
-  ['alibaba-rds', ['mysql', 'postgresql']],
-  ['huawei-rds', ['mysql', 'postgresql']],
+  ['alibaba-rds', ['mysql', 'postgresql', 'sqlserver', 'mariadb']],
+  ['huawei-rds', ['mysql', 'postgresql', 'sqlserver']],
 ])
 
 export const databaseActions: ListAssetActions = (asset, { canExecute }) => {

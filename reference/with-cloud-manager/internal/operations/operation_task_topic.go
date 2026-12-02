@@ -15,11 +15,11 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 		}
 	case provider.DatabaseInstance:
 		if op.Action == createDatabaseBackup {
-			var vendor string
-			if err := tx.QueryRowContext(ctx, "SELECT provider FROM cmp_database_backup_intents WHERE operation_id=$1", op.ID).Scan(&vendor); err != nil {
+			var vendor, engine string
+			if err := tx.QueryRowContext(ctx, "SELECT provider,engine FROM cmp_database_backup_intents WHERE operation_id=$1", op.ID).Scan(&vendor, &engine); err != nil {
 				return "", err
 			}
-			topic := databaseBackupTaskTopic(vendor)
+			topic := databaseBackupTaskTopic(vendor, engine)
 			if topic == "" {
 				return "", ErrConflict
 			}

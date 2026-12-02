@@ -358,7 +358,7 @@ providers:
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant
     database-inventory: [alibaba-rds]
     database-backup-inventory: alibaba-rds-mysql-postgresql-sqlserver-and-mariadb
-    database-manual-backup: independently-approved-mysql-and-postgresql-full-backup-with-exact-job-and-backup-set-readback
+    database-manual-backup: independently-approved-mysql-postgresql-sqlserver-and-mariadb-full-backup-with-exact-job-and-backup-set-readback
     database-manual-backup-config: allow_database_backup
     database-restore-windows: [alibaba-rds-mysql, alibaba-rds-postgresql, alibaba-rds-mariadb]
     database-recovery: approved-alibaba-mysql-basic-essd-point-in-time-clone-with-private-placement-checks
@@ -465,7 +465,7 @@ providers:
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant
     database-inventory: [huawei-rds]
     database-backup-inventory: huawei-rds-mysql-postgresql-and-sqlserver
-    database-manual-backup: independently-approved-mysql-and-postgresql-full-backup-with-scoped-receipt-or-marker-readback
+    database-manual-backup: independently-approved-mysql-postgresql-and-sqlserver-full-backup-with-scoped-receipt-or-marker-readback
     database-manual-backup-config: allow_database_backup
     database-restore-windows: [huawei-rds-mysql, huawei-rds-postgresql, huawei-rds-sqlserver]
     database-recovery: approved-huawei-mysql-point-in-time-to-new-isolated-on-demand-instance

@@ -13,14 +13,15 @@ import (
 )
 
 type huaweiDatabaseBackupRecord struct {
-	ID       string            `json:"id"`
-	Name     string            `json:"name"`
-	Instance string            `json:"instance_id"`
-	Type     string            `json:"type"`
-	Status   string            `json:"status"`
-	Start    string            `json:"begin_time"`
-	End      string            `json:"end_time,omitempty"`
-	Engine   map[string]string `json:"datastore,omitempty"`
+	ID        string              `json:"id"`
+	Name      string              `json:"name"`
+	Instance  string              `json:"instance_id"`
+	Type      string              `json:"type"`
+	Status    string              `json:"status"`
+	Start     string              `json:"begin_time"`
+	End       string              `json:"end_time,omitempty"`
+	Engine    map[string]string   `json:"datastore,omitempty"`
+	Databases []map[string]string `json:"databases,omitempty"`
 }
 
 type huaweiDatabaseBackupFixture struct {
@@ -32,6 +33,7 @@ type huaweiDatabaseBackupFixture struct {
 	replica          atomic.Bool
 	loseReply        atomic.Bool
 	ambiguous        atomic.Bool
+	partial          atomic.Bool
 	last             atomic.Pointer[huaweiDatabaseBackupRecord]
 }
 
@@ -78,7 +80,7 @@ func (f *huaweiDatabaseBackupFixture) submit(t *testing.T, w http.ResponseWriter
 	}
 	count := f.writes.Add(1)
 	start := time.Now().UTC().Format(time.RFC3339)
-	row := &huaweiDatabaseBackupRecord{ID: fmt.Sprintf("%032xbr01", count), Name: body["name"], Instance: f.instance, Type: "manual",
+	row := &huaweiDatabaseBackupRecord{ID: fmt.Sprintf("%032xbr%s", count, f.instance[len(f.instance)-2:]), Name: body["name"], Instance: f.instance, Type: "manual",
 		Status: "COMPLETED", Start: start, End: start, Engine: map[string]string{"type": f.engine}}
 	f.last.Store(row)
 	if f.loseReply.Load() {
@@ -110,6 +112,9 @@ func (f *huaweiDatabaseBackupFixture) observe(t *testing.T, w http.ResponseWrite
 		f.byName.Add(1)
 	}
 	items := []huaweiDatabaseBackupRecord{*row}
+	if f.partial.Load() {
+		items[0].Databases = []map[string]string{{"name": "fixture-db"}}
+	}
 	if f.ambiguous.Load() {
 		duplicate := *row
 		duplicate.ID = "84000000000040008000000000000001br01"

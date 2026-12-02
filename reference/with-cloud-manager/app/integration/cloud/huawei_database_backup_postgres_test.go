@@ -28,6 +28,7 @@ func TestAcceptanceHuaweiDatabaseManualBackup(t *testing.T) {
 	for _, source := range []struct{ engine, id string }{
 		{"mysql", "97000000000040008000000000000001in01"},
 		{"postgresql", "97000000000040008000000000000001in03"},
+		{"sqlserver", "97000000000040008000000000000001in04"},
 	} {
 		t.Run(source.engine, func(t *testing.T) {
 			t.Parallel()
@@ -110,14 +111,22 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 	submit("project", "missing-version", "", http.StatusPreconditionFailed)
 	cancel := submit("project", "cancel", `"1"`, http.StatusAccepted)
 	approve(cancel)
-	var pool string
-	var attempts int
-	if err := db.QueryRowContext(ctx, `SELECT p.pool,t.max_attempts FROM cmp_operation_tasks t JOIN cmp_operation_worker_pools p ON p.task_id=t.id
-		WHERE t.id=$1`, cancel.ID).Scan(&pool, &attempts); err != nil || pool != "long" || attempts != 121 {
-		t.Fatalf("backup lost its long-running queue budget: pool=%s attempts=%d err=%v", pool, attempts, err)
+	expectedTopic, expectedAttempts := "cmp.database-backup.huawei.v1", 121
+	legacyTopics := []string{"cmp.instance.v1"}
+	if f.engine == "sqlserver" {
+		expectedTopic, expectedAttempts = "cmp.database-backup.rds.v2", 601
+		legacyTopics = append(legacyTopics, "cmp.database-backup.huawei.v1")
 	}
-	if _, err := db.ExecContext(ctx, `UPDATE cmp_operation_tasks SET topic='cmp.instance.v1' WHERE id=$1`, cancel.ID); err == nil {
-		t.Fatal("legacy queue accepted a database backup")
+	var pool, queueTopic string
+	var attempts int
+	if err := db.QueryRowContext(ctx, `SELECT p.pool,t.topic,t.max_attempts FROM cmp_operation_tasks t JOIN cmp_operation_worker_pools p ON p.task_id=t.id
+		WHERE t.id=$1`, cancel.ID).Scan(&pool, &queueTopic, &attempts); err != nil || pool != "long" || queueTopic != expectedTopic || attempts != expectedAttempts {
+		t.Fatalf("unexpected backup queue: pool=%s topic=%s attempts=%d err=%v", pool, queueTopic, attempts, err)
+	}
+	for _, old := range legacyTopics {
+		if _, err := db.ExecContext(ctx, "UPDATE cmp_operation_tasks SET topic=$1 WHERE id=$2", old, cancel.ID); err == nil {
+			t.Fatalf("legacy queue %s accepted a database backup", old)
+		}
 	}
 	if canceled, err := store.CancelBeforeDispatch(ctx, recoveryActor, scope, cancel.ID); err != nil || canceled.OutcomeReason != "canceled_before_dispatch" {
 		t.Fatalf("queued backup was not canceled: %v", err)
@@ -153,8 +162,10 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 	if err := json.Unmarshal(output.Bytes(), &first); err != nil || first.Action != "create-database-backup" || first.ID == "" {
 		t.Fatalf("invalid CLI receipt: %v", err)
 	}
-	// 模拟旧版本在滚动升级期间创建的华为云意图行。
-	bucketSweepSQL(t, db, `UPDATE cmp_database_backup_intents SET scope_id=NULL WHERE operation_id=$1`, first.ID)
+	if f.engine != "sqlserver" {
+		// 模拟旧版本在滚动升级期间创建的华为云意图行。
+		bucketSweepSQL(t, db, `UPDATE cmp_database_backup_intents SET scope_id=NULL WHERE operation_id=$1`, first.ID)
+	}
 	if pending, err := store.Get(ctx, recoveryActor, scope, first.ID); err != nil || pending.DatabaseBackupIntent == nil ||
 		pending.DatabaseBackupIntent.Engine != f.engine || pending.DatabaseBackupIntent.Name != "" || pending.DatabaseBackupIntent.BackupID != "" {
 		t.Fatalf("pending detail disclosed the provider correlation name or omitted the engine: %v", err)
@@ -175,11 +186,15 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 	}
 
 	f.loseReply.Store(true)
-	f.ambiguous.Store(true)
+	if f.engine == "sqlserver" {
+		f.partial.Store(true)
+	} else {
+		f.ambiguous.Store(true)
+	}
 	lost := submit("project", "lost-reply", `"1"`, http.StatusAccepted)
 	approve(lost)
 	if review := wait(lost, "needs_review"); review.ProviderRequestID != "" || review.OutcomeReason != "database_backup_requires_evidence" || f.writes.Load() != 2 {
-		t.Fatalf("ambiguous evidence was accepted: %+v", review)
+		t.Fatalf("ambiguous or partial backup evidence was accepted: %+v", review)
 	}
 	if _, err := store.Resolve(ctx, recoveryReviewer, scope, lost.ID, operations.Resolution{
 		Decision: "succeeded", EvidenceRef: "fixture/manual-claim",
@@ -187,6 +202,7 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 		t.Fatalf("manual success bypassed readback: %v", err)
 	}
 	f.ambiguous.Store(false)
+	f.partial.Store(false)
 	enabled.Store(false)
 	retryNameChangeObservation(t, store, scope, recoveryReviewer, lost.ID)
 	checkHuaweiDatabaseBackupResult(t, wait(lost, "succeeded"), f, false)

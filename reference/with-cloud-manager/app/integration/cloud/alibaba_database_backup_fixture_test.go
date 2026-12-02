@@ -64,7 +64,7 @@ func (f *alibabaDatabaseBackupFixture) serve(t *testing.T, w http.ResponseWriter
 			"DBInstanceStatus": "Running", "DBInstanceType": role, "DBInstanceStorageType": f.storage}
 		testsupport.WriteJSON(t, w, map[string]any{"Items": map[string]any{"DBInstanceAttribute": []any{instance}}})
 	case "CreateBackup":
-		if len(q) != 2 || q.Get("BackupMethod") != f.method {
+		if !f.validCreateBackup(q) {
 			t.Error("RDS did not receive the whole-instance backup method")
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -82,6 +82,17 @@ func (f *alibabaDatabaseBackupFixture) serve(t *testing.T, w http.ResponseWriter
 		t.Errorf("unexpected RDS action %q", r.Header.Get("X-ACS-Action"))
 		w.WriteHeader(http.StatusBadRequest)
 	}
+}
+
+func (f *alibabaDatabaseBackupFixture) validCreateBackup(query url.Values) bool {
+	if f.engine == "sqlserver" && f.method == "Physical" {
+		return len(query) == 4 && query.Get("BackupMethod") == "Physical" &&
+			query.Get("BackupType") == "FullBackup" && query.Get("BackupStrategy") == "instance"
+	}
+	if f.engine == "mariadb" {
+		return len(query) == 2 && query.Get("BackupMethod") == "Physical"
+	}
+	return len(query) == 2 && query.Get("BackupMethod") == f.method
 }
 
 func (f *alibabaDatabaseBackupFixture) observeJob(t *testing.T, w http.ResponseWriter, q url.Values) {
@@ -116,13 +127,20 @@ func (f *alibabaDatabaseBackupFixture) observeBackupSet(t *testing.T, w http.Res
 		return
 	}
 	f.setReads.Add(1)
-	id := f.backupID()
+	id, method, kind := f.backupID(), f.method, "FullBackup"
 	if f.mode.Load() == alibabaBackupWrongSet {
-		id = "50123"
+		switch f.engine {
+		case "sqlserver":
+			kind = "IncrementalBackup"
+		case "mariadb":
+			method = "Physical"
+		default:
+			id = "50123"
+		}
 	}
 	stamp := time.Now().UTC().Format(time.RFC3339)
 	backup := map[string]any{"BackupId": id, "DBInstanceId": f.instance, "Engine": f.engine,
-		"BackupMode": "Manual", "BackupType": "FullBackup", "BackupMethod": f.method, "BackupStatus": "Success",
+		"BackupMode": "Manual", "BackupType": kind, "BackupMethod": method, "BackupStatus": "Success",
 		"IsAvail": 1, "BackupStartTime": stamp, "BackupEndTime": stamp}
 	testsupport.WriteJSON(t, w, map[string]any{"Items": map[string]any{"Backup": []any{backup}},
 		"PageNumber": "1", "PageRecordCount": "1", "TotalRecordCount": "1"})

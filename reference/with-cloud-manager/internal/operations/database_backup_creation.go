@@ -19,12 +19,14 @@ import (
 const DatabaseBackupCreationMigration = "0283_database_backup_creation"
 const AlibabaDatabaseBackupMigration = "0284_alibaba_database_backup_creation"
 const TencentDatabaseBackupMigration = "0285_tencent_database_backup_creation"
+const RDSDatabaseBackupEnginesMigration = "0286_rds_database_backup_engines"
 const createDatabaseBackup = "create-database-backup"
 const databaseBackupTopic = "cmp.database-backup.huawei.v1"
 const alibabaDatabaseBackupTopic = "cmp.database-backup.alibaba.v1"
 const tencentDatabaseBackupTopic = "cmp.database-backup.tencent.v1"
+const rdsDatabaseBackupTopic = "cmp.database-backup.rds.v2"
 const databaseBackupAttempts = 121
-const tencentDatabaseBackupAttempts = 601
+const longDatabaseBackupAttempts = 601
 
 type DatabaseBackupInput struct {
 	Account string `json:"account"`
@@ -53,11 +55,21 @@ func MigrateTencentDatabaseBackup(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, TencentDatabaseBackupMigration)
 }
 
-func databaseBackupTaskTopic(vendor string) string {
+func MigrateRDSDatabaseBackupEngines(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, RDSDatabaseBackupEnginesMigration)
+}
+
+func databaseBackupTaskTopic(vendor, engine string) string {
 	switch vendor {
 	case provider.HuaweiECS:
+		if engine == "sqlserver" {
+			return rdsDatabaseBackupTopic
+		}
 		return databaseBackupTopic
 	case provider.AlibabaECS:
+		if engine == "sqlserver" || engine == "mariadb" {
+			return rdsDatabaseBackupTopic
+		}
 		return alibabaDatabaseBackupTopic
 	case provider.TencentCVM:
 		return tencentDatabaseBackupTopic
@@ -119,7 +131,7 @@ func checkDatabaseBackup(ctx context.Context, tx *sql.Tx, w *work) error {
 		return err
 	}
 	if storedProvider != target.Provider || !intent.ValidFor(target.Provider) || (!beforeWrite && !dispatched.Valid) ||
-		(w.queueTopic != "" && w.queueTopic != databaseBackupTaskTopic(target.Provider)) {
+		(w.queueTopic != "" && w.queueTopic != databaseBackupTaskTopic(target.Provider, intent.Engine)) {
 		return ErrConflict
 	}
 	details, err := inventory.DatabaseBackupMutationTarget(ctx, tx, target, w.AssetID)
@@ -229,7 +241,7 @@ func approveDatabaseBackupObservation(ctx context.Context, tx *sql.Tx, op Operat
 	if err != nil {
 		return err
 	}
-	if !dispatched || databaseBackupTaskTopic(access.Provider) == "" || access.CredentialRevision != credential {
+	if !dispatched || access.CredentialRevision != credential {
 		return ErrConflict
 	}
 	var storedProvider, engine string
@@ -238,7 +250,7 @@ func approveDatabaseBackupObservation(ctx context.Context, tx *sql.Tx, op Operat
 		WHERE operation_id=$1 FOR UPDATE`, op.ID).Scan(&storedProvider, &engine, &receipt.JobID, &receipt.BackupID, &receipt.Method); err != nil {
 		return err
 	}
-	if storedProvider != access.Provider || !receipt.ValidFor(access.Provider, engine) {
+	if storedProvider != access.Provider || databaseBackupTaskTopic(storedProvider, engine) == "" || !receipt.ValidFor(access.Provider, engine) {
 		return ErrConflict
 	}
 	return nil
