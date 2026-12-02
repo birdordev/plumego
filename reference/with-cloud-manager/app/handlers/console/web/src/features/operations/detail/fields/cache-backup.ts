@@ -9,7 +9,8 @@ export function cacheBackupFields(operation: OperationDetail): DetailField[] {
     [translate('ui.cache_recovery_vpc'), recovery.vpc_id], [translate('ui.cache_recovery_subnet'), recovery.subnet_id],
     ...(recovery.security_group_id ? [[translate('ui.cache_recovery_group'), recovery.security_group_id] as const] : []),
     [translate('ui.availability_zone'), recovery.zone],
-    [translate('ui.cache_recovery_target'), recovery.target_id],
+    [translate('ui.cache_recovery_target'), recovery.target_id || recovery.destination_id],
+    ...(recovery.destination_revision ? [[translate('ui.cache_recovery_destination_revision'), recovery.destination_revision.toString()] as const] : []),
   ]
   const intent = operation.cache_backup_intent
   if (!intent) return []

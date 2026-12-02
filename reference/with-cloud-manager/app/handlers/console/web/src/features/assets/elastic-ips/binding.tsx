@@ -4,7 +4,7 @@ import { formText } from '../../../shared/detail/form-values'
 import { openDetail } from '../../../shared/detail/store'
 import { OperationForm } from '../../operations/forms/OperationForm'
 import { projectURL } from '../../session/project'
-import { InstanceLookup } from '../instances/InstanceLookup'
+import { AssetLookup } from '../AssetLookup'
 import type { Asset } from '../types'
 
 type Props = { asset: Asset; address: string; bind: boolean; target: string; stamp: number; signal: AbortSignal }
@@ -30,7 +30,7 @@ function BindingForm({ asset, address, bind, target, stamp, signal }: Props) {
           instance_id: instance.id, instance_revision: instance.ownership_revision,
           port_id: requiresPort ? formText(data, 'port_id') : undefined }
       }}>
-      <InstanceLookup asset={asset} label={bind ? translate('ui.instance_of_target_id') : translate('ui.current_instances_of_binding_id')} stamp={stamp} signal={signal} onVerified={setInstance} />
+      <AssetLookup asset={asset} label={bind ? translate('ui.instance_of_target_id') : translate('ui.current_instances_of_binding_id')} stamp={stamp} signal={signal} onVerified={setInstance} />
       {requiresPort ? <label>{translate('ui.netcard_port_id')}<input name="port_id" required maxLength={36} pattern="[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}" /></label> : null}
     </OperationForm>
   </>

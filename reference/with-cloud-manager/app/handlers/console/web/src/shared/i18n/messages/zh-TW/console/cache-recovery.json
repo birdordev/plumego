@@ -1,6 +1,9 @@
 {
   "ui.cache_recovery_title": "將備份還原至新執行個體",
   "ui.cache_recovery_alibaba_hint": "輸入標準執行個體的完整備份 ID，或雲端原生叢集的備份集 ID。新執行個體沿用預設封閉白名單。",
+  "ui.cache_recovery_huawei_hint": "將 RDB 匯入已準備的空白隔離執行個體。先核對目標，再提交獨立核准。",
+  "ui.cache_recovery_destination_revision": "目標歸屬版本",
+  "ui.cache_recovery_verify_destination": "請核對與來源不同的華為雲快取目標。",
   "ui.cache_recovery_hint": "建立一個隨用隨付的獨立執行個體。填寫備份 ID 與已核准的隔離網路，申請需獨立核准。",
   "ui.cache_recovery_vpc": "目標 VPC",
   "ui.cache_recovery_subnet": "目標子網路",

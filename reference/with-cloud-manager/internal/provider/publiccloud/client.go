@@ -89,6 +89,8 @@ type Config struct {
 	AllowCacheBackup                   bool                                          `json:"allow_cache_backup,omitempty"`
 	TencentCacheRecoveryTargets        map[string]TencentCacheRecoveryTarget         `json:"tencent_cache_recovery_targets,omitempty"`
 	AlibabaCacheRecoveryTargets        map[string]AlibabaCacheRecoveryTarget         `json:"alibaba_cache_recovery_targets,omitempty"`
+	HuaweiCacheRecoveryTargets         map[string]HuaweiCacheRecoveryTarget          `json:"huawei_cache_recovery_targets,omitempty"`
+	AllowHuaweiCacheRecovery           bool                                          `json:"allow_huawei_cache_recovery,omitempty"`
 	HuaweiElasticIPPool                string                                        `json:"huawei_elastic_ip_pool,omitempty"`
 	AllowSecurityGroupRules            bool                                          `json:"allow_security_group_rules,omitempty"`
 	AllowSecurityRuleRevocation        bool                                          `json:"allow_security_rule_revocation,omitempty"`
@@ -152,6 +154,16 @@ func connect(ctx context.Context, name string, profile Config, transport http.Ro
 			return nil, errors.New("invalid Alibaba cache recovery target")
 		}
 	}
+	if (len(profile.HuaweiCacheRecoveryTargets) > 0 || profile.AllowHuaweiCacheRecovery) &&
+		(name != provider.HuaweiECS || len(profile.HuaweiCacheRecoveryTargets) == 0 || len(profile.HuaweiCacheRecoveryTargets) > 128) {
+		return nil, errors.New("invalid Huawei cache recovery configuration")
+	}
+	for id, target := range profile.HuaweiCacheRecoveryTargets {
+		if !provider.ValidCacheBackupSource(provider.HuaweiECS, id) || !target.valid(profile.AllowHuaweiCacheRecovery) {
+			return nil, errors.New("invalid Huawei cache recovery target")
+		}
+	}
+	profile.HuaweiCacheRecoveryTargets = maps.Clone(profile.HuaweiCacheRecoveryTargets)
 	profile.TencentCacheRecoveryTargets = maps.Clone(profile.TencentCacheRecoveryTargets)
 	profile.AlibabaCacheRecoveryTargets = maps.Clone(profile.AlibabaCacheRecoveryTargets)
 	profile.InstanceCreateSizes = slices.Clone(profile.InstanceCreateSizes)

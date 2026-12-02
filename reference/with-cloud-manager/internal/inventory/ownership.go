@@ -163,7 +163,7 @@ func (s Store) TransferOwnership(ctx context.Context, token string, source ident
 			}
 		}
 		if input.Kind == provider.CacheInstance {
-			active, err := cacheMutationActive(ctx, tx, scopeID, input.AssetID)
+			active, err := CacheMutationActive(ctx, tx, scopeID, input.AssetID)
 			if err != nil {
 				return err
 			}

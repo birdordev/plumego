@@ -13,9 +13,11 @@ type CacheRecoveryPlacement struct {
 }
 
 type CacheRecovery struct {
-	SourceID string `json:"source_id"`
-	BackupID string `json:"backup_id"`
-	Name     string `json:"name"`
+	SourceID            string `json:"source_id"`
+	BackupID            string `json:"backup_id"`
+	Name                string `json:"name"`
+	DestinationID       string `json:"destination_id,omitempty"`
+	DestinationRevision int64  `json:"destination_revision,omitempty"`
 	CacheRecoveryPlacement
 }
 
@@ -23,6 +25,13 @@ var tencentCacheRecoveryName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{3,58}$
 
 func (spec CacheRecovery) ValidFor(vendor string) bool {
 	if !ValidCacheBackupSource(vendor, spec.SourceID) || !ValidCacheBackupID(vendor, spec.BackupID) {
+		return false
+	}
+	if vendor == HuaweiECS {
+		return spec.SourceID != spec.DestinationID && ValidCacheBackupSource(vendor, spec.DestinationID) &&
+			spec.DestinationRevision > 0 && tencentCacheRecoveryName.MatchString(spec.Name) && spec.ValidHuawei()
+	}
+	if spec.DestinationID != "" || spec.DestinationRevision != 0 {
 		return false
 	}
 	switch vendor {
@@ -45,12 +54,19 @@ func (p CacheRecoveryPlacement) ValidAlibaba() bool {
 		p.SecurityGroup == "" && recoveryCode.MatchString(p.Zone)
 }
 
+func (p CacheRecoveryPlacement) ValidHuawei() bool {
+	return recoveryUUID.MatchString(p.VPC) && recoveryUUID.MatchString(p.Subnet) &&
+		p.SecurityGroup == "" && recoveryCode.MatchString(p.Zone)
+}
+
 func CacheRecoveryProduct(vendor string) string {
 	switch vendor {
 	case TencentCVM:
 		return TencentRedis
 	case AlibabaECS:
 		return AlibabaTair
+	case HuaweiECS:
+		return HuaweiDCS
 	default:
 		return ""
 	}

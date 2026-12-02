@@ -25,7 +25,8 @@ func CacheMutationTarget(ctx context.Context, tx *sql.Tx, target MutationTarget,
 	return name, product, err
 }
 
-func cacheMutationActive(ctx context.Context, tx *sql.Tx, scopeID int64, id string) (bool, error) {
+// CacheMutationActive 检查该缓存实例是否已被操作预留。
+func CacheMutationActive(ctx context.Context, tx *sql.Tx, scopeID int64, id string) (bool, error) {
 	var active bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cmp_cache_rename_reservations
 		WHERE (scope_id,external_id)=($1,$2))`, scopeID, id).Scan(&active)

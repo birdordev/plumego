@@ -14,6 +14,7 @@ type huaweiCacheBackupRow struct {
 	Instance   string `json:"instance_id"`
 	Mode       string `json:"backup_type"`
 	Created    string `json:"created_at"`
+	Updated    string `json:"updated_at"`
 	Restorable string `json:"is_support_restore"`
 	Remark     string
 	Format     string `json:"backup_format"`

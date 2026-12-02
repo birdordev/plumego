@@ -44,6 +44,9 @@ func (s Store) authorizeOperationWrite(ctx context.Context, task mq.Task, intent
 		if !allowed {
 			return ErrConflict
 		}
+		if current.cacheRecovery.DestinationID != "" {
+			return consumeCacheRecoveryDestination(ctx, tx, current.ID)
+		}
 		return nil
 	})
 	if err != nil {

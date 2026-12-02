@@ -4,7 +4,7 @@ import { formText } from '../../../shared/detail/form-values'
 import { openDetail } from '../../../shared/detail/store'
 import { OperationForm } from '../../operations/forms/OperationForm'
 import { projectURL } from '../../session/project'
-import { InstanceLookup } from '../instances/InstanceLookup'
+import { AssetLookup } from '../AssetLookup'
 import type { Asset } from '../types'
 import type { TargetGroup } from './schema'
 
@@ -27,7 +27,7 @@ function AttachForm({ asset, group, target, stamp, signal }: Props) {
         return { account: asset.account, region: asset.region, asset_id: asset.id, target_group_id: group.id,
           instance_id: instance.id, instance_revision: instance.ownership_revision, port: Number(data.get('port')) }
       }}>
-      <InstanceLookup asset={asset} label={translate('ui.backend_instance_id')} stamp={stamp} signal={signal} onVerified={setInstance} />
+      <AssetLookup asset={asset} label={translate('ui.backend_instance_id')} stamp={stamp} signal={signal} onVerified={setInstance} />
       <label>{translate('ui.backend')}<input name="port" type="number" min={1} max={65535} step={1} required /></label>
     </OperationForm>
   </>

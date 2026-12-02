@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -23,29 +22,7 @@ type AlibabaCacheRecoveryTarget struct {
 }
 
 func (t AlibabaCacheRecoveryTarget) valid() bool {
-	return t.ValidAlibaba() && validAlibabaCachePassword(t.Password)
-}
-
-func validAlibabaCachePassword(password string) bool {
-	if len(password) < 8 || len(password) > 32 {
-		return false
-	}
-	var upper, lower, digit, special int
-	for _, r := range password {
-		switch {
-		case r <= unicode.MaxASCII && unicode.IsUpper(r):
-			upper = 1
-		case r <= unicode.MaxASCII && unicode.IsLower(r):
-			lower = 1
-		case r >= '0' && r <= '9':
-			digit = 1
-		case strings.ContainsRune("!@#$%^&*()_+-=", r):
-			special = 1
-		default:
-			return false
-		}
-	}
-	return upper+lower+digit+special >= 3
+	return t.ValidAlibaba() && validCacheRecoveryPassword(t.Password)
 }
 
 func (c *Client) checkAlibabaCacheRecoveryScope(scope provider.Scope, spec provider.CacheRecovery, token string) error {

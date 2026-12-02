@@ -80,6 +80,15 @@ func (s Store) submitApprovedAssetChange(ctx context.Context, token string, scop
 				return err
 			}
 		}
+		if kind == provider.CacheInstance {
+			active, err := inventory.CacheMutationActive(ctx, tx, target.ScopeID, assetID)
+			if err != nil {
+				return err
+			}
+			if active {
+				return ErrConflict
+			}
+		}
 		var persistIntent func(string) error
 		if prepareIntent != nil {
 			persistIntent, err = prepareIntent(ctx, tx, actor, target)

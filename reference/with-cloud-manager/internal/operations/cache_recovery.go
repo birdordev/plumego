@@ -21,6 +21,8 @@ const recoverCacheInstance = "recover-cache-instance"
 const cacheRecoveryTopic = "cmp.cache-recovery.tencent.v1"
 const alibabaCacheRecoveryTopic = "cmp.cache-recovery.alibaba.v1"
 const AlibabaCacheRecoveryMigration = "0276_alibaba_cache_recovery"
+const HuaweiCacheRecoveryMigration = "0277_huawei_cache_recovery"
+const huaweiCacheRecoveryTopic = "cmp.cache-recovery.huawei.v1"
 
 type CacheRecoveryInput struct {
 	Account string `json:"account"`
@@ -37,7 +39,10 @@ func MigrateCacheRecovery(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, CacheRecoveryMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, AlibabaCacheRecoveryMigration)
+	if err := dbschema.Apply(ctx, db, AlibabaCacheRecoveryMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, HuaweiCacheRecoveryMigration)
 }
 
 func cacheRecoveryTopicFor(vendor string) string {
@@ -46,6 +51,8 @@ func cacheRecoveryTopicFor(vendor string) string {
 		return cacheRecoveryTopic
 	case provider.AlibabaECS:
 		return alibabaCacheRecoveryTopic
+	case provider.HuaweiECS:
+		return huaweiCacheRecoveryTopic
 	default:
 		return ""
 	}
@@ -65,7 +72,7 @@ func cacheRecoveryEnqueueTopic(ctx context.Context, tx *sql.Tx, op Operation) (s
 }
 
 func (s Store) SubmitCacheRecovery(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input CacheRecoveryInput) (Operation, error) {
-	if !input.ValidFor(provider.TencentCVM) && !input.ValidFor(provider.AlibabaECS) {
+	if !input.ValidFor(provider.TencentCVM) && !input.ValidFor(provider.AlibabaECS) && !input.ValidFor(provider.HuaweiECS) {
 		return Operation{}, ErrInvalid
 	}
 	data, err := json.Marshal(struct {
@@ -88,10 +95,22 @@ func (s Store) SubmitCacheRecovery(ctx context.Context, token string, scope iden
 			if err != nil {
 				return nil, err
 			}
+			if input.DestinationID != "" {
+				if err := checkCacheRecoveryDestination(ctx, tx, actor, input.Account, input.Region, target, input.CacheRecovery, "", true); err != nil {
+					return nil, err
+				}
+			}
 			return func(id string) error {
-				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_cache_recovery_intents(operation_id,spec,marker,vpc_revision,subnet_revision,group_revision)
-					VALUES ($1,$2::jsonb,$3,$4,$5,$6)`, id, string(data), rand.Text(), revisions[0], revisions[1], revisions[2])
-				return err
+				if _, err := tx.ExecContext(ctx, `INSERT INTO cmp_cache_recovery_intents(operation_id,spec,marker,vpc_revision,subnet_revision,group_revision,
+					destination_id,destination_scope_id)
+					VALUES ($1,$2::jsonb,$3,$4,$5,$6,$7,CASE WHEN $7<>'' THEN $8::bigint END)`,
+					id, string(data), rand.Text(), revisions[0], revisions[1], revisions[2], input.DestinationID, target.ScopeID); err != nil {
+					return err
+				}
+				if input.DestinationID != "" {
+					return reserveCacheRecoveryDestination(ctx, tx, id, target.ScopeID, input.DestinationID)
+				}
+				return nil
 			}, nil
 		})
 }
@@ -136,6 +155,9 @@ func checkCacheRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	if actual != expected {
 		return identity.ErrAccountStale
 	}
+	if w.cacheRecovery.DestinationID != "" {
+		return checkCacheRecoveryDestination(ctx, tx, actor, w.Account, w.Region, target, w.cacheRecovery, w.ID, beforeWrite)
+	}
 	return nil
 }
 
@@ -161,7 +183,8 @@ func (s Store) processCacheRecovery(ctx context.Context, task mq.Task, w work, c
 	receipt := provider.LaunchReceipt{RequestID: w.ProviderRequestID, ResourceID: w.network.resourceID}
 	target, err := recoverer.ObserveCacheRecovery(ctx, scope, w.cacheRecovery, w.cacheRecoveryToken, receipt)
 	if err == nil && target.ID != "" {
-		if !target.ValidCache() || target.ID == w.AssetID || (receipt.ResourceID != "" && receipt.ResourceID != target.ID) {
+		if !target.ValidCache() || target.ID == w.AssetID || (receipt.ResourceID != "" && receipt.ResourceID != target.ID) ||
+			(w.cacheRecovery.DestinationID != "" && target.ID != w.cacheRecovery.DestinationID) {
 			return false, s.transition(ctx, task, w.Status, "needs_review", "cache_recovery_requires_evidence", "")
 		}
 		return false, s.confirmCacheRecovery(ctx, task, w, target)
@@ -193,8 +216,10 @@ func (s Store) confirmCacheRecovery(ctx context.Context, task mq.Task, w work, o
 		if err != nil {
 			return err
 		}
-		if _, err := inventory.RegisterCreatedAsset(ctx, tx, w.actor, w.Account, w.Region, provider.CacheInstance, w.credential, object); err != nil {
-			return err
+		if w.cacheRecovery.DestinationID == "" {
+			if _, err := inventory.RegisterCreatedAsset(ctx, tx, w.actor, w.Account, w.Region, provider.CacheInstance, w.credential, object); err != nil {
+				return err
+			}
 		}
 		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})

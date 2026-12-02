@@ -1,18 +1,19 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '../../shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
-import { requestErrorMessage } from '../../../shared/api/requests'
-import { setDetailNotice } from '../../../shared/detail/store'
-import type { Asset } from '../types'
-import { findEditableInstance } from './api'
+import { requestErrorMessage } from '../../shared/api/requests'
+import { setDetailNotice } from '../../shared/detail/store'
+import type { Asset } from './types'
+import { findEditableAsset } from './lookup-api'
 
 type Options = {
   asset: Asset
+  kind?: 'instance' | 'cache-instance'
   stamp: number
   signal: AbortSignal
   onVerified: (instance: Asset | undefined) => void
 }
 
-export function useInstanceLookup({ asset, stamp, signal, onVerified }: Options) {
+export function useAssetLookup({ asset, kind = 'instance', stamp, signal, onVerified }: Options) {
   const [value, setValue] = useState('')
   const [verified, setVerified] = useState<Asset>()
   const [busy, setBusy] = useState(false)
@@ -42,7 +43,7 @@ export function useInstanceLookup({ asset, stamp, signal, onVerified }: Options)
     lookup.current = controller
     setBusy(true)
     try {
-      const instance = await findEditableInstance(asset, id, readSignal)
+      const instance = await findEditableAsset(asset, id, kind, readSignal)
       if (readSignal.aborted) return
       if (!instance) {
         setDetailNotice(stamp, translate('ui.no_actionable_instances_can_be_found_in_current_projects_and_acco'), true)

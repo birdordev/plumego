@@ -1,28 +1,57 @@
+import { useState } from 'react'
 import { translate } from '../../../shared/i18n/runtime'
 import { openDetail } from '../../../shared/detail/store'
 import { OperationForm } from '../../operations/forms/OperationForm'
 import { projectURL } from '../../session/project'
+import { AssetLookup } from '../AssetLookup'
 import type { Asset } from '../types'
 
 const fields = [
-  ['backup_id', translate('ui.backup_id')], ['name', translate('ui.instance_name')], ['vpc_id', translate('ui.cache_recovery_vpc')],
+  ['backup_id', translate('ui.backup_id')], ['vpc_id', translate('ui.cache_recovery_vpc')],
   ['subnet_id', translate('ui.cache_recovery_subnet')], ['zone', translate('ui.availability_zone')],
 ] as const
 
-export type CacheRecoveryFormOptions = { securityGroupRequired?: boolean; note?: string }
+export type CacheRecoveryFormOptions = {
+  destinationRequired?: boolean
+  securityGroupRequired?: boolean
+  intro?: string
+  note?: string
+}
 
-export function showCacheRecoveryRequest(asset: Asset, { securityGroupRequired, note }: CacheRecoveryFormOptions) {
+export function showCacheRecoveryRequest(asset: Asset, options: CacheRecoveryFormOptions) {
+  openDetail(translate('ui.cache_recovery_title'), (stamp, signal) =>
+    <RecoveryForm asset={asset} options={options} stamp={stamp} signal={signal} />)
+}
+
+function RecoveryForm({ asset, options, stamp, signal }: {
+  asset: Asset
+  options: CacheRecoveryFormOptions
+  stamp: number
+  signal: AbortSignal
+}) {
+  const { destinationRequired, securityGroupRequired, intro, note } = options
+  const [destination, setDestination] = useState<Asset>()
   const placementFields = securityGroupRequired ? [...fields, ['security_group_id', translate('ui.cache_recovery_group')] as const] : fields
-  openDetail(translate('ui.cache_recovery_title'), (stamp) => <>
+  return <>
     <p>{translate('ui.asset_reference_with_revision', asset.account, asset.region, asset.id, asset.ownership_revision)}</p>
-    <p>{translate('ui.cache_recovery_hint')}</p>
+    <p>{intro || translate('ui.cache_recovery_hint')}</p>
     {note && <p>{note}</p>}
     <OperationForm stamp={stamp} target={projectURL() + '/caches/recover'} revision={asset.ownership_revision}
-      submitLabel={translate('ui.cache_recovery_title')} payload={(data) => ({
-        account: asset.account, region: asset.region, source_id: asset.id,
-        ...Object.fromEntries(placementFields.map(([name]) => [name, String(data.get(name) ?? '').trim()])),
-      })}>
+      submitLabel={translate('ui.cache_recovery_title')} payload={(data) => {
+        const placement = Object.fromEntries(placementFields.map(([name]) => [name, String(data.get(name) ?? '').trim()]))
+        const source = { account: asset.account, region: asset.region, source_id: asset.id, ...placement }
+        if (!destinationRequired) return { ...source, name: String(data.get('name') ?? '').trim() }
+        if (!destination || destination.id === asset.id || destination.id !== String(data.get('destination_id') ?? '').trim() ||
+          destination.provider !== asset.provider || destination.cache_instance?.engine !== 'redis') {
+          throw new Error(translate('ui.cache_recovery_verify_destination'))
+        }
+        return { ...source, name: destination.name, destination_id: destination.id, destination_revision: destination.ownership_revision }
+      }}>
+      {destinationRequired
+        ? <AssetLookup asset={asset} label={translate('ui.cache_recovery_target')} field="destination_id"
+            kind="cache-instance" stamp={stamp} signal={signal} onVerified={setDestination} />
+        : <label>{translate('ui.instance_name')}<input name="name" required maxLength={128} /></label>}
       {placementFields.map(([name, label]) => <label key={name}>{label}<input name={name} required maxLength={128} /></label>)}
     </OperationForm>
-  </>)
+  </>
 }

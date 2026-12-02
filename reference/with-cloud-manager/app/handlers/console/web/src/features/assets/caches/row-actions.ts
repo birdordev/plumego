@@ -14,6 +14,7 @@ const productsByProvider = new Map([
 const recoveryPlacement = new Map<string, CacheRecoveryFormOptions>([
   ['tencent-redis', { securityGroupRequired: true }],
   ['alibaba-tair', { note: translate('ui.cache_recovery_alibaba_hint') }],
+  ['huawei-dcs', { destinationRequired: true, intro: translate('ui.cache_recovery_huawei_hint') }],
 ])
 
 export const cacheActions: ListAssetActions = (asset, { canExecute }) => {

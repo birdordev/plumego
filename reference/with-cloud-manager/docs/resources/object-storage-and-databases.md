@@ -435,6 +435,16 @@ Worker 每核实一个任务就保存文件与分片 ID，检查点绑定原始�
 
 回执丢失后，Worker 按本次关联标签只读对账，遇到网络或权限配置漂移则进入待复核。新任务使用 `cmp.cache-recovery.alibaba.v1`，回退前暂停新申请并保留能处理该队列的 Worker，直到在途任务收敛。接入应用前，在真实沙箱核对恢复数据及耗时，按项目要求单独配置 TLS 和客户端访问范围。
 
+## 华为云 DCS 从备份导入隔离实例
+
+执行 `cloud-manager migrate` 应用 `0277_huawei_cache_recovery`，再升级 API 和 Worker。先在同一 IAM 项目和地域准备一个空白的基础版 Redis 主备实例，归入源实例所属的云管项目。目标使用独立 VPC、子网和单个可用区。目标容量和数据库数量须覆盖源实例，Redis 主版本与源实例相同或更高。配置标签 `plumego-cmp-cache-import=isolated`，启用密码认证和仅允许指定私网 IPv4 地址的白名单。目标须禁止公网 IP 和公网域名解析，在导入前保持 SSL 关闭。只把白名单地址用于隔离恢复操作，业务流量在验收后单独接入。[实例查询](https://support.huaweicloud.com/intl/en-us/api-dcs/ShowInstance.html) · [备份导入约束](https://support.huaweicloud.com/intl/en-us/usermanual-dcs/dcs-migration-0312004.html) · [白名单查询](https://support.huaweicloud.com/intl/en-us/api-dcs/ShowIpWhitelist.html)
+
+在 Worker 私有凭据中设置 `allow_huawei_cache_recovery: true`，在 `huawei_cache_recovery_targets` 以目标实例 ID 为键登记 `vpc_id`、`subnet_id`、`zone`、`allowed_ip` 和目标 `password`。授予 `dcs:instance:get`、`dcs:instance:getDataBackupLog`、`dcs:whitelist:list`、相应版本的 `dcs:ssl:get`、`dcs:migrationTask:create`、`dcs:migrationTask:get`、`dcs:migrationTask:list`，以及 Cloud Eye 指标读取权限。调度前确认目标创建未满 24 小时，Cloud Eye 在最近三分钟内至少两次报告零键，且最近一次不超过两分钟。监控点是近期证据，隔离网络和受控白名单须覆盖整个导入窗口。[备份导入任务](https://support.huaweicloud.com/api-dcs/CreateMigrationTask.html) · [监控数据查询](https://support.huaweicloud.com/intl/en-us/api-ces/ces_03_0033.html) · [DCS 键数量指标](https://support.huaweicloud.com/intl/en-us/usermanual-dcs/dcs-ug-0713011.html)
+
+控制台先核对目标实例和归属版本。API 与 CLI 沿用现有缓存恢复入口，正文提供 `destination_id`、`destination_revision` 和目标名称、VPC、子网及可用区，省略 `security_group_id`。请求头 `If-Match` 使用源实例归属版本。只受理厂商报告完成且可恢复的同源 RDB 备份。申请生效后同时保留源和目标的资源预留。出站授权事务把目标记为已使用，之后即使回执丢失也不会再次导入到该目标。派发前取消或校验失败可释放资源预留。
+
+回执丢失时按操作专属任务名只读对账。成功需核对任务终态、备份记录、目标实例及隔离条件，原有资产归属继续有效。停用 `allow_huawei_cache_recovery` 并移除目标密码可保留只读续查，目标放置及白名单配置须保留。回退前暂停新申请，保留能处理 `cmp.cache-recovery.huawei.v1` 的 Worker 直至任务收敛。真实沙箱还需核对地域的导入接口支持、数据内容、隔离及恢复耗时。
+
 ## 托管缓存改名
 
 腾讯云 Redis、阿里云 Tair 和华为云 DCS 的 Redis 兼容实例支持单资源显示名变更。执行 `cloud-manager migrate` 后部署 API、Worker 和事件发布器。Worker 的私有账号配置项 `"allow_cache_rename": true` 默认关闭，按账号完成沙箱验收后启用。

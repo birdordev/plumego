@@ -79,7 +79,7 @@ func checkRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scop
 		kind provider.Kind
 		id   string
 	}{{provider.Network, spec.VPC}, {provider.Subnet, spec.Subnet}, {provider.SecurityGroup, spec.SecurityGroup}} {
-		if dep.kind == provider.SecurityGroup && source.Provider == provider.AlibabaECS {
+		if dep.kind == provider.SecurityGroup && spec.SecurityGroup == "" {
 			continue
 		}
 		target, err := resolve(ctx, tx, actor, account, region, dep.id, dep.kind)
