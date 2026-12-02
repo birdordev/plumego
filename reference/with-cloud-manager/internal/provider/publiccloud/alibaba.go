@@ -33,7 +33,7 @@ func (c *Client) alibabaSigned(ctx context.Context, method, host, path, action, 
 	if err != nil {
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	if version == "2015-01-01" && (action == "CreateBackup" || action == "CreateInstance" || action == "CreateTairInstance") {
+	if action == "CreateBackup" || (version == "2015-01-01" && (action == "CreateInstance" || action == "CreateTairInstance")) {
 		req.GetBody = nil
 	}
 	headers := map[string]string{

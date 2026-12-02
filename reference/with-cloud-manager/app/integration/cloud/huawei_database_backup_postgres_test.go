@@ -153,6 +153,8 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 	if err := json.Unmarshal(output.Bytes(), &first); err != nil || first.Action != "create-database-backup" || first.ID == "" {
 		t.Fatalf("invalid CLI receipt: %v", err)
 	}
+	// 模拟旧版本在滚动升级期间创建的华为云意图行。
+	bucketSweepSQL(t, db, `UPDATE cmp_database_backup_intents SET scope_id=NULL WHERE operation_id=$1`, first.ID)
 	if pending, err := store.Get(ctx, recoveryActor, scope, first.ID); err != nil || pending.DatabaseBackupIntent == nil ||
 		pending.DatabaseBackupIntent.Engine != f.engine || pending.DatabaseBackupIntent.Name != "" || pending.DatabaseBackupIntent.BackupID != "" {
 		t.Fatalf("pending detail disclosed the provider correlation name or omitted the engine: %v", err)

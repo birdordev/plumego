@@ -15,7 +15,15 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 		}
 	case provider.DatabaseInstance:
 		if op.Action == createDatabaseBackup {
-			return databaseBackupTopic, nil
+			var vendor string
+			if err := tx.QueryRowContext(ctx, "SELECT provider FROM cmp_database_backup_intents WHERE operation_id=$1", op.ID).Scan(&vendor); err != nil {
+				return "", err
+			}
+			topic := databaseBackupTaskTopic(vendor)
+			if topic == "" {
+				return "", ErrConflict
+			}
+			return topic, nil
 		}
 	case provider.CacheInstance:
 		if op.Action == createCacheBackup {

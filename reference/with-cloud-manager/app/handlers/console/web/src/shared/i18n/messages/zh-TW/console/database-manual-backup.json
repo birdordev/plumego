@@ -3,5 +3,10 @@
   "ui.database_manual_backup_engine": "資料庫引擎",
   "ui.database_manual_backup_hint": "獨立核准後，供應商會建立手動完整備份。備份完成後，可在操作詳情查看備份 ID。",
   "ui.database_manual_backup_name": "供應商備份名稱",
-  "ui.database_manual_backup_submit": "提交備份申請"
+  "ui.database_manual_backup_submit": "提交備份申請",
+  "ui.database_manual_backup_job": "供應商備份工作 ID",
+  "ui.database_manual_backup_method": "備份方式",
+  "ui.database_manual_backup_physical": "實體備份",
+  "ui.database_manual_backup_snapshot": "快照備份",
+  "ui.database_manual_backup_receipt_missing": "備份回執缺失，請到供應商端確認結果。"
 }

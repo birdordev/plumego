@@ -23,7 +23,7 @@ func (c *Client) readAlibabaRecoveryProtection(ctx context.Context, region, id s
 			DBInstanceNetInfo []struct{ DBInstanceId, IPType string }
 		}
 	}
-	if err := c.alibabaRecoveryRPC(ctx, region, "DescribeDBInstanceNetInfo", params, &endpoints); err != nil {
+	if err := c.alibabaRDSRPC(ctx, region, "DescribeDBInstanceNetInfo", params, &endpoints); err != nil {
 		return result, err
 	}
 	rows := endpoints.DBInstanceNetInfos.DBInstanceNetInfo
@@ -40,7 +40,7 @@ func (c *Client) readAlibabaRecoveryProtection(ctx context.Context, region, id s
 			EcsSecurityGroupRelation []struct{ SecurityGroupId string }
 		}
 	}
-	if err := c.alibabaRecoveryRPC(ctx, region, "DescribeSecurityGroupConfiguration", params, &bindings); err != nil {
+	if err := c.alibabaRDSRPC(ctx, region, "DescribeSecurityGroupConfiguration", params, &bindings); err != nil {
 		return result, err
 	}
 	if groups := bindings.Items.EcsSecurityGroupRelation; groups == nil || len(groups) != 0 {
@@ -52,7 +52,7 @@ func (c *Client) readAlibabaRecoveryProtection(ctx context.Context, region, id s
 	}
 	result.whitelist = whitelist
 	var tde struct{ TDEStatus string }
-	if err := c.alibabaRecoveryRPC(ctx, region, "DescribeDBInstanceTDE", params, &tde); err != nil {
+	if err := c.alibabaRDSRPC(ctx, region, "DescribeDBInstanceTDE", params, &tde); err != nil {
 		return result, err
 	}
 	if tde.TDEStatus != "Disabled" {
@@ -68,7 +68,7 @@ func (c *Client) readAlibabaRecoveryDiskKey(ctx context.Context, region string, 
 		EncryptionKeyList   []struct{ EncryptionKey, EncryptionKeyStatus, KeyType, UsedBy string }
 		EncryptionKeyStatus string
 	}
-	if err := c.alibabaRecoveryRPC(ctx, region, "DescribeDBInstanceEncryptionKey", params, &result); err != nil {
+	if err := c.alibabaRDSRPC(ctx, region, "DescribeDBInstanceEncryptionKey", params, &result); err != nil {
 		return "", err
 	}
 	if len(result.EncryptionKeyList) == 0 && (result.EncryptionKey == nil || *result.EncryptionKey == "") &&
@@ -94,7 +94,7 @@ func (c *Client) readAlibabaRecoveryWhitelist(ctx context.Context, region string
 			DBInstanceIPArray []struct{ SecurityIPList *string }
 		}
 	}
-	if err := c.alibabaRecoveryRPC(ctx, region, "DescribeDBInstanceIPArrayList", params, &result); err != nil {
+	if err := c.alibabaRDSRPC(ctx, region, "DescribeDBInstanceIPArrayList", params, &result); err != nil {
 		return nil, err
 	}
 	groups := result.Items.DBInstanceIPArray

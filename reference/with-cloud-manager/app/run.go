@@ -532,6 +532,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateDatabaseBackupCreation(ctx, db); err != nil {
 		return errors.New("database backup operation migration failed")
 	}
+	if err := operations.MigrateAlibabaDatabaseBackup(ctx, db); err != nil {
+		return errors.New("database backup operation migration for Alibaba Cloud failed")
+	}
 	return nil
 }
 

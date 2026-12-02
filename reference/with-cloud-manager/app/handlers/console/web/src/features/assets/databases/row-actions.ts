@@ -20,6 +20,7 @@ const restoreEngines = new Map<string, readonly string[]>([
 ])
 
 const manualBackupEngines = new Map<string, readonly string[]>([
+  ['alibaba-rds', ['mysql', 'postgresql']],
   ['huawei-rds', ['mysql', 'postgresql']],
 ])
 

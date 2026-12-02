@@ -26,6 +26,7 @@ type work struct {
 	retirement               provider.InstanceRetirement
 	cacheRename              provider.CacheRename
 	databaseBackup           provider.DatabaseBackupCreate
+	databaseBackupReceipt    provider.DatabaseBackupReceipt
 	databaseBackupDispatchAt time.Time
 	cacheBackup              provider.CacheBackupCreate
 	cacheBackupProvider      string
@@ -98,7 +99,7 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	}
 	topics := []string{topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
 		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, alibabaClassicListenerRenameTopic,
-		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic, bucketPublicAccessBlockTopic, databaseBackupTopic}
+		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic, bucketPublicAccessBlockTopic, databaseBackupTopic, alibabaDatabaseBackupTopic}
 	tasks, err := s.reserveWorkerTask(claim, mq.ReserveOptions{Topics: topics, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
 	if claimErr := claim.Err(); claimErr != nil && errors.Is(err, sql.ErrTxDone) {
 		// 取消可能先触发 database/sql 自动回滚，再由提交返回已结束事务。
@@ -589,7 +590,7 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 			return mq.ErrLeaseLost
 		}
 		switch task.Topic {
-		case databaseBackupTopic:
+		case databaseBackupTopic, alibabaDatabaseBackupTopic:
 			if w.Action != createDatabaseBackup || w.ResourceKind != provider.DatabaseInstance {
 				return ErrConflict
 			}

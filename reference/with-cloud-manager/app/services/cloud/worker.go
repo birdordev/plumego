@@ -59,7 +59,7 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		operations.LaunchNetworkPolicyMigration, operations.OperationPowerEvidenceMigration, operations.AlibabaClassicListenerRenameMigration,
 		operations.AlibabaClassicTargetGroupRenameMigration, operations.AlibabaClassicBackendWeightMigration, operations.AlibabaClassicBackendDetachMigration,
 		operations.AlibabaClassicBackendAttachMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration,
-		operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration, operations.DNSTXTMigration, operations.DatabaseBackupCreationMigration).
+		operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration, operations.DNSTXTMigration, operations.AlibabaDatabaseBackupMigration).
 		Scan(&rotationReady, &tenantReady, &poolReady, &budgetReady, &readBudgetReady, &dispatchRevisionReady, &copyPairsReady, &instanceObservationReady,
 			&classicLoadBalancerReady, &dnsRecordTypesReady, &workloadScaleReady, &databaseBackupReady)
 	cancel()

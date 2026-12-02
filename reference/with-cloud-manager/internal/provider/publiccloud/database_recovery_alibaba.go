@@ -25,7 +25,7 @@ func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region stri
 		!launchTokenPattern.MatchString(token) {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
-	source, err := c.readAlibabaRecoveryInstance(ctx, region, spec.SourceID)
+	source, err := c.readAlibabaRDSInstance(ctx, region, spec.SourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region stri
 	}
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
 		var result struct{ DBInstanceId, RequestId string }
-		if err := c.alibabaRecoveryRPC(ctx, region, "CloneDBInstance", params, &result); err != nil {
+		if err := c.alibabaRDSRPC(ctx, region, "CloneDBInstance", params, &result); err != nil {
 			return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 		}
 		if !resourceID.MatchString(result.RequestId) || !provider.ValidDatabaseRecoveryInstanceID(c.name, result.DBInstanceId) ||
@@ -68,7 +68,7 @@ func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region stri
 }
 
 func (c *Client) observeAlibabaDatabaseRecovery(ctx context.Context, region string, spec provider.DatabaseRecovery, id string) (provider.Object, error) {
-	target, err := c.readAlibabaRecoveryInstance(ctx, region, id)
+	target, err := c.readAlibabaRDSInstance(ctx, region, id)
 	if err != nil {
 		return provider.Object{}, err
 	}
@@ -82,7 +82,7 @@ func (c *Client) observeAlibabaDatabaseRecovery(ctx context.Context, region stri
 		target.DeletionProtection == nil || !*target.DeletionProtection {
 		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	source, err := c.readAlibabaRecoveryInstance(ctx, region, spec.SourceID)
+	source, err := c.readAlibabaRDSInstance(ctx, region, spec.SourceID)
 	if err != nil {
 		return provider.Object{}, err
 	}
@@ -108,11 +108,11 @@ func (row alibabaRecoveryInstance) basicMySQL() bool {
 		row.DBInstanceType == "Primary" && row.DBInstanceStorageType == "cloud_essd"
 }
 
-func (c *Client) readAlibabaRecoveryInstance(ctx context.Context, region, id string) (alibabaRecoveryInstance, error) {
+func (c *Client) readAlibabaRDSInstance(ctx context.Context, region, id string) (alibabaRecoveryInstance, error) {
 	var result struct {
 		Items struct{ DBInstanceAttribute []alibabaRecoveryInstance }
 	}
-	if err := c.alibabaRecoveryRPC(ctx, region, "DescribeDBInstanceAttribute", url.Values{"DBInstanceId": {id}}, &result); err != nil {
+	if err := c.alibabaRDSRPC(ctx, region, "DescribeDBInstanceAttribute", url.Values{"DBInstanceId": {id}}, &result); err != nil {
 		return alibabaRecoveryInstance{}, err
 	}
 	rows := result.Items.DBInstanceAttribute
@@ -125,7 +125,7 @@ func (c *Client) readAlibabaRecoveryInstance(ctx context.Context, region, id str
 	return rows[0], nil
 }
 
-func (c *Client) alibabaRecoveryRPC(ctx context.Context, region, action string, params url.Values, dst any) error {
+func (c *Client) alibabaRDSRPC(ctx context.Context, region, action string, params url.Values, dst any) error {
 	var raw json.RawMessage
 	if err := c.alibaba(ctx, alibabaRDSEndpoint(region), action, "2014-08-15", params, &raw); err != nil {
 		return err

@@ -3,5 +3,10 @@
   "ui.database_manual_backup_engine": "Database engine",
   "ui.database_manual_backup_hint": "The provider creates a manual full backup after independent approval. The operation shows the backup ID after completion.",
   "ui.database_manual_backup_name": "Provider backup name",
-  "ui.database_manual_backup_submit": "Submit backup request"
+  "ui.database_manual_backup_submit": "Submit backup request",
+  "ui.database_manual_backup_job": "Provider backup job ID",
+  "ui.database_manual_backup_method": "Backup method",
+  "ui.database_manual_backup_physical": "Physical backup",
+  "ui.database_manual_backup_snapshot": "Snapshot backup",
+  "ui.database_manual_backup_receipt_missing": "Backup receipt missing. Verify the result with the provider."
 }

@@ -25,13 +25,20 @@ func (c *Client) checkDatabaseBackupScope(scope provider.Scope, target provider.
 	return nil
 }
 
-func (c *Client) PrepareDatabaseBackup(ctx context.Context, scope provider.Scope, target provider.DatabaseBackupCreate) (func(context.Context) (string, error), error) {
+func (c *Client) PrepareDatabaseBackup(ctx context.Context, scope provider.Scope, target provider.DatabaseBackupCreate) (func(context.Context) (provider.DatabaseBackupReceipt, error), error) {
 	if !c.profile.AllowDatabaseBackup || c.beforeWrite == nil {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
 	if err := c.checkDatabaseBackupScope(scope, target); err != nil {
 		return nil, err
 	}
+	if c.name == provider.AlibabaECS {
+		return c.prepareAlibabaDatabaseBackup(ctx, scope, target)
+	}
+	return c.prepareHuaweiDatabaseBackup(ctx, scope, target)
+}
+
+func (c *Client) prepareHuaweiDatabaseBackup(ctx context.Context, scope provider.Scope, target provider.DatabaseBackupCreate) (func(context.Context) (provider.DatabaseBackupReceipt, error), error) {
 	rows, total, err := c.huaweiRDSRows(ctx, scope.Region, 0, target.ID)
 	if err != nil {
 		return nil, err
@@ -57,11 +64,12 @@ func (c *Client) PrepareDatabaseBackup(ctx context.Context, scope provider.Scope
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Auth-Token", c.profile.IAMToken)
 	req.GetBody = nil
-	return func(ctx context.Context) (string, error) {
+	return func(ctx context.Context) (provider.DatabaseBackupReceipt, error) {
 		if err := c.beforeWrite(ctx); err != nil {
-			return "", err
+			return provider.DatabaseBackupReceipt{}, err
 		}
-		return c.submitHuaweiDatabaseBackup(req.WithContext(ctx), target)
+		id, err := c.submitHuaweiDatabaseBackup(req.WithContext(ctx), target)
+		return provider.DatabaseBackupReceipt{RequestID: id}, err
 	}, nil
 }
 
@@ -90,16 +98,23 @@ func matchHuaweiDatabaseBackup(backup huaweiBackup, target provider.DatabaseBack
 }
 
 func (c *Client) ObserveDatabaseBackup(ctx context.Context, scope provider.Scope, target provider.DatabaseBackupCreate,
-	dispatched time.Time, receipt string) (provider.ActionResult, string, error) {
+	dispatched time.Time, receipt provider.DatabaseBackupReceipt) (provider.ActionResult, string, error) {
 	if err := c.checkDatabaseBackupScope(scope, target); err != nil {
 		return "", "", err
 	}
 	now := time.Now().UTC()
-	start := dispatched.UTC().Truncate(time.Second)
-	if dispatched.IsZero() || start.Before(now.Add(-provider.DatabaseBackupWindow)) || dispatched.After(now) ||
-		(receipt != "" && !provider.ValidManualDatabaseBackupID(c.name, receipt)) {
+	if dispatched.IsZero() || dispatched.Before(now.Add(-provider.DatabaseBackupWindow)) || dispatched.After(now) ||
+		!receipt.ValidFor(c.name) {
 		return "", "", &provider.Failure{Kind: provider.InvalidResponse}
 	}
+	if c.name == provider.AlibabaECS {
+		return c.observeAlibabaDatabaseBackup(ctx, scope, target, dispatched, now, receipt)
+	}
+	return c.observeHuaweiDatabaseBackup(ctx, scope, target, dispatched.UTC().Truncate(time.Second), now, receipt.RequestID)
+}
+
+func (c *Client) observeHuaweiDatabaseBackup(ctx context.Context, scope provider.Scope, target provider.DatabaseBackupCreate,
+	start, now time.Time, receipt string) (provider.ActionResult, string, error) {
 	const stamp = "2006-01-02T15:04:05-0700"
 	query := url.Values{"instance_id": {target.ID}, "backup_type": {"manual"}, "limit": {strconv.Itoa(databaseBackupPageSize)},
 		"begin_time": {start.Format(stamp)}, "end_time": {now.Add(time.Second).Format(stamp)}}

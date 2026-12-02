@@ -8,7 +8,7 @@ func databaseBackupCreateOpenAPI(op, submit openapi.Op) openapi.Op {
 	op.Responses["429"] = submit.Responses["429"]
 	op.Body = &openapi.RequestBody{
 		Required:    true,
-		Description: "Supply account, region, and asset_id for a managed Huawei RDS MySQL or PostgreSQL instance. The server assigns a unique backup name.",
+		Description: "Supply account, region, and asset_id for an Alibaba Cloud or Huawei Cloud RDS MySQL or PostgreSQL instance. The provider determines the full backup method and evidence available for observation.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 			Type:       "object",
 			Properties: map[string]openapi.Schema{"account": openapi.String, "region": openapi.String, "asset_id": openapi.String},

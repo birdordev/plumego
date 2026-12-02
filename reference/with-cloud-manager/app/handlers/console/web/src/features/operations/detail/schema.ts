@@ -39,6 +39,8 @@ export const operationDetailSchema = operationSchema.extend({
     engine: z.enum(['mysql', 'postgresql']),
     name: z.string().min(1).max(64).optional(),
     backup_id: z.string().optional(),
+    provider_job_id: z.string().regex(/^[1-9][0-9]{0,19}$/).optional(),
+    backup_method: z.enum(['Physical', 'Snapshot']).optional(),
   }).optional(),
   cache_recovery_intent: z.object({
     source_id: z.string(), backup_id: z.string(), backup_operation_id: z.string().optional(), name: z.string(), vpc_id: z.string(),

@@ -237,6 +237,12 @@ JSON
 
 独立审批通过后，Worker 复核目标实例并提交一次整实例备份。备份名称由平台生成。收到回执时按备份 ID 核对，回执丢失时按专属名称和派发时间核对唯一匹配。账本保存已确认的备份 ID，并在同一事务中写入操作终态事件。定时或手动盘点会将备份纳入备份快照。出现歧义可由审批人发起只读续查。回退前排空 `cmp.database-backup.huawei.v1`。
 
+## 阿里云 RDS 手动全量备份
+
+执行 `cloud-manager migrate` 应用 `0284_alibaba_database_backup_creation` 后升级 API 和 Worker。阿里云 MySQL 和 PostgreSQL 主实例使用同一项目 API、CLI、控制台及独立审批流程，复用默认关闭的 `allow_database_backup`。账号需启用写入，适用的发布规则须允许 `create-database-backup`。Worker 按厂商读取的存储类型选择本地 SSD 物理备份或云盘快照备份。最小授权覆盖 `rds:DescribeDBInstanceAttribute`、`rds:CreateBackup`、`rds:DescribeBackupTasks` 与 `rds:DescribeBackups`。 [查询实例](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-describedbinstanceattribute) · [创建备份](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-mysql/api-rds-2014-08-15-createbackup-mysql) · [PostgreSQL 备份方式](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-postgresql/back-up-an-apsaradb-rds-for-postgresql-instance)
+
+账本分别记录厂商请求 ID、备份任务 ID 和已确认的备份集 ID。Worker 先按源实例和任务 ID 查询完成状态，再按备份集 ID 核对源实例、引擎、手动全量类型、备份方式、时间及可用状态。持久化任务 ID 后，审批人可在关闭写入开关的情况下只读续查。回执完全丢失会转待复核，由审批人核实厂商结果并记录证据。回退前排空 `cmp.database-backup.alibaba.v1`。 [查询备份任务](https://www.alibabacloud.com/help/en/rds/api-query-backup-tasks) · [查询备份集](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-describebackups)
+
 ## 托管数据库可恢复时间
 
 应用迁移 `0168_database_restore_windows`。运维对已盘点实例单独刷新可恢复时间，采集前后均点查同一实例并核对产品与引擎。凭据轮换会使旧快照不可见。限流、结果不完整或迟到采集均不会覆盖最近一次完整结果。

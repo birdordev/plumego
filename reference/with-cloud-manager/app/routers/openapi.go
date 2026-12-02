@@ -722,7 +722,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"POST " + operationhttp.BareMetalPowerRoute:                                      bareMetalPower,
 		"POST " + operationhttp.CacheRenameRoute:                                         cacheRename,
 		"POST " + operationhttp.CacheRecoveryRoute:                                       cacheRecovery,
-		"POST " + operationhttp.DatabaseBackupRoute:                                      databaseBackupCreateOpenAPI(receiptOp("createDatabaseBackup", "Request a Huawei RDS manual full backup with independent approval"), submit),
+		"POST " + operationhttp.DatabaseBackupRoute:                                      databaseBackupCreateOpenAPI(receiptOp("createDatabaseBackup", "Request a managed RDS manual full backup with independent approval"), submit),
 		"POST " + operationhttp.CacheBackupRoute:                                         cacheBackup,
 		"POST " + operationhttp.VolumesRoute:                                             volumeCreate,
 		"GET " + operationhttp.VolumeReleasePreviewRoute:                                 volumeReleasePreview,
