@@ -167,7 +167,7 @@ func (c *Client) readTencentRecoveryInstance(ctx context.Context, region, id, ma
 		return tencentRecoveryInstance{}, &provider.Failure{Kind: provider.Absent}
 	}
 	row := result.Items[0]
-	if row.Region != region || (id != "" && row.InstanceId != id) || !provider.ValidDatabaseRecoveryInstanceID(c.name, row.InstanceId) ||
+	if row.Region != region || (id != "" && row.InstanceId != id) || !provider.ValidDatabaseRecoveryInstanceID(c.name, "mysql", row.InstanceId) ||
 		(marker != "" && !matchesTencentRecoveryTag(row.TagList, marker)) {
 		return tencentRecoveryInstance{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}

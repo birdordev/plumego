@@ -44,14 +44,17 @@ var tencentRecoveryInstanceID = regexp.MustCompile(`^cdb-[a-z0-9]{1,123}$`)
 var tencentRecoverySubnet = regexp.MustCompile(`^subnet-[a-z0-9]{1,120}$`)
 var tencentRecoveryGroup = regexp.MustCompile(`^sg-[a-z0-9]{1,124}$`)
 
-func ValidDatabaseRecoveryInstanceID(vendor, id string) bool {
+func ValidDatabaseRecoveryInstanceID(vendor, engine, id string) bool {
 	switch vendor {
 	case HuaweiECS:
 		return huaweiRecoveryInstanceID.MatchString(id)
 	case AlibabaECS:
 		return alibabaRecoveryInstanceID.MatchString(id)
 	case TencentCVM:
-		return tencentRecoveryInstanceID.MatchString(id)
+		if engine == "postgresql" {
+			return tencentPostgresBackupSource.MatchString(id)
+		}
+		return engine == "mysql" && tencentRecoveryInstanceID.MatchString(id)
 	default:
 		return false
 	}
@@ -88,11 +91,20 @@ func (placement DatabaseRecoveryPlacement) ValidForEngine(vendor, engine string)
 			placement.SecurityGroup == "" && placement.StorageType == "cloud_essd" &&
 			placement.StorageGiB >= 20 && placement.StorageGiB <= 64000 && placement.StorageGiB%5 == 0
 	case TencentCVM:
-		return recoveryVPCID.MatchString(placement.VPC) && tencentRecoverySubnet.MatchString(placement.Subnet) &&
-			tencentRecoveryGroup.MatchString(placement.SecurityGroup) &&
-			(placement.Flavor == "UNIVERSAL" || placement.Flavor == "EXCLUSIVE") && placement.StorageType == "local_ssd" &&
-			placement.CPU > 0 && placement.CPU <= 256 && placement.MemoryMiB > 0 && placement.MemoryMiB <= 4*1024*1024 &&
-			placement.StorageGiB > 0 && placement.StorageGiB <= 64000
+		if !recoveryVPCID.MatchString(placement.VPC) || !tencentRecoverySubnet.MatchString(placement.Subnet) ||
+			!tencentRecoveryGroup.MatchString(placement.SecurityGroup) || placement.CPU < 1 || placement.CPU > 256 ||
+			placement.MemoryMiB < 1 || placement.MemoryMiB > 4*1024*1024 || placement.StorageGiB < 1 || placement.StorageGiB > 64000 {
+			return false
+		}
+		if engine == "postgresql" {
+			switch placement.StorageType {
+			case "PHYSICAL_LOCAL_SSD", "CLOUD_PREMIUM", "CLOUD_SSD", "CLOUD_HSSD":
+				return placement.MemoryMiB%1024 == 0 && placement.StorageGiB%10 == 0
+			default:
+				return false
+			}
+		}
+		return (placement.Flavor == "UNIVERSAL" || placement.Flavor == "EXCLUSIVE") && placement.StorageType == "local_ssd"
 	default:
 		return false
 	}
@@ -101,11 +113,11 @@ func (placement DatabaseRecoveryPlacement) ValidForEngine(vendor, engine string)
 func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 	at := spec.RestoreTime.UTC()
 	placement := spec.DatabaseRecoveryPlacement
-	if !ValidDatabaseRecoveryInstanceID(vendor, spec.SourceID) || !placement.ValidForEngine(vendor, spec.RecoveryEngine()) {
+	if !ValidDatabaseRecoveryInstanceID(vendor, spec.RecoveryEngine(), spec.SourceID) || !placement.ValidForEngine(vendor, spec.RecoveryEngine()) {
 		return false
 	}
 	if spec.BackupID != "" {
-		if !at.IsZero() || !ValidDatabaseRecoveryBackupID(vendor, spec.BackupID) {
+		if !at.IsZero() || !ValidDatabaseRecoveryBackupID(vendor, spec.RecoveryEngine(), spec.BackupID) {
 			return false
 		}
 	} else if at.Year() < 1970 || at.Year() > 9999 {
@@ -115,6 +127,9 @@ func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 		return recoveryNameWithoutDot.MatchString(spec.Name) && at.Nanosecond() == 0
 	}
 	if vendor == TencentCVM {
+		if spec.RecoveryEngine() == "postgresql" {
+			return len(spec.Name) < 60 && recoveryNameWithoutDot.MatchString(spec.Name) && at.Nanosecond() == 0
+		}
 		return len(spec.Name) <= 60 && recoveryName.MatchString(spec.Name) && at.Nanosecond() == 0
 	}
 	name := recoveryName
@@ -124,11 +139,16 @@ func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 	return name.MatchString(spec.Name) && at.Nanosecond()%int(time.Millisecond) == 0
 }
 
-func ValidDatabaseRecoveryBackupID(vendor, id string) bool {
+func ValidDatabaseRecoveryBackupID(vendor, engine, id string) bool {
 	switch vendor {
 	case HuaweiECS:
 		return ValidManualDatabaseBackupID(vendor, id) || recoveryUUID.MatchString(id)
-	case AlibabaECS, TencentCVM:
+	case TencentCVM:
+		if engine == "postgresql" {
+			return recoveryUUID.MatchString(id)
+		}
+		return engine == "mysql" && validDatabaseBackupNumber(id)
+	case AlibabaECS:
 		return validDatabaseBackupNumber(id)
 	default:
 		return false
@@ -146,7 +166,9 @@ func supportsDatabaseRecoveryEngine(vendor, engine string) bool {
 	switch vendor {
 	case HuaweiECS:
 		return engine == "mysql" || engine == "postgresql" || engine == "sqlserver"
-	case AlibabaECS, TencentCVM:
+	case TencentCVM:
+		return engine == "mysql" || engine == "postgresql"
+	case AlibabaECS:
 		return engine == "mysql"
 	default:
 		return false
@@ -157,7 +179,8 @@ func SupportsDatabaseRecovery(vendor string, db DatabaseDetails) bool {
 	return supportsDatabaseRecoveryEngine(vendor, db.Engine) &&
 		((vendor == HuaweiECS && db.Product == HuaweiRDS) ||
 			(vendor == AlibabaECS && db.Product == AlibabaRDS) ||
-			(vendor == TencentCVM && db.Product == TencentCDB))
+			(vendor == TencentCVM && ((db.Product == TencentCDB && db.Engine == "mysql") ||
+				(db.Product == TencentPostgreSQL && db.Engine == "postgresql"))))
 }
 
 func (window DatabaseRestoreWindow) Contains(at time.Time) bool {

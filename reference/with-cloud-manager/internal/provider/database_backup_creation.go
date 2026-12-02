@@ -29,11 +29,11 @@ func SupportsDatabaseBackupCreation(vendor, id string, database DatabaseDetails)
 
 func databaseBackupProduct(vendor, id string) string {
 	switch {
-	case vendor == HuaweiECS && ValidDatabaseRecoveryInstanceID(vendor, id):
+	case vendor == HuaweiECS && ValidDatabaseRecoveryInstanceID(vendor, "mysql", id):
 		return HuaweiRDS
 	case vendor == AlibabaECS && alibabaDatabaseBackupSource.MatchString(id):
 		return AlibabaRDS
-	case vendor == TencentCVM && ValidDatabaseRecoveryInstanceID(vendor, id):
+	case vendor == TencentCVM && ValidDatabaseRecoveryInstanceID(vendor, "mysql", id):
 		return TencentCDB
 	case vendor == TencentCVM && tencentPostgresBackupSource.MatchString(id):
 		return TencentPostgreSQL

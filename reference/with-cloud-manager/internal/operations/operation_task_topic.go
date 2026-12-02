@@ -21,7 +21,7 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 				FROM cmp_database_recovery_intents WHERE operation_id=$1`, op.ID).Scan(&fromBackup, &engine); err != nil {
 				return "", err
 			}
-			return databaseRecoveryTopic(engine, fromBackup), nil
+			return databaseRecoveryTopic(op.AssetID, engine, fromBackup), nil
 		}
 		if op.Action == createDatabaseBackup {
 			var vendor, engine string

@@ -13,7 +13,7 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-var huaweiRecoveryVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$`)
+var nativeRecoveryVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$`)
 
 type huaweiRecoveryInstance struct {
 	huaweiRDSRow
@@ -73,6 +73,9 @@ func (c *Client) PrepareDatabaseRecovery(ctx context.Context, scope provider.Sco
 		return c.prepareAlibabaDatabaseRecovery(ctx, scope.Region, spec, token)
 	}
 	if c.name == provider.TencentCVM {
+		if spec.RecoveryEngine() == "postgresql" {
+			return c.prepareTencentPostgresRecovery(ctx, scope, spec, token)
+		}
 		return c.prepareTencentDatabaseRecovery(ctx, scope, spec, token)
 	}
 	return c.prepareHuaweiDatabaseRecovery(ctx, scope.Region, spec)
@@ -195,7 +198,7 @@ func (c *Client) createHuaweiRecoveryInstance(ctx context.Context, region string
 	}
 	status, err := c.requestStatus(req, &result, http.StatusAccepted)
 	if err != nil || status != http.StatusAccepted || !resourceID.MatchString(result.JobID) ||
-		!provider.ValidDatabaseRecoveryInstanceID(c.name, result.Instance.ID) || result.Instance.ID == spec.SourceID ||
+		!provider.ValidDatabaseRecoveryInstanceID(c.name, spec.RecoveryEngine(), result.Instance.ID) || result.Instance.ID == spec.SourceID ||
 		result.Instance.Name != spec.Name || result.OrderID != "" {
 		return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 	}
@@ -207,9 +210,12 @@ func (c *Client) ObserveDatabaseRecovery(ctx context.Context, scope provider.Sco
 		return provider.Object{}, err
 	}
 	if c.name == provider.TencentCVM {
+		if spec.RecoveryEngine() == "postgresql" {
+			return c.observeTencentPostgresRecovery(ctx, scope, spec, token, receipt)
+		}
 		return c.observeTencentDatabaseRecovery(ctx, scope, spec, token, receipt)
 	}
-	if !resourceID.MatchString(receipt.RequestID) || !provider.ValidDatabaseRecoveryInstanceID(c.name, receipt.ResourceID) || receipt.ResourceID == spec.SourceID {
+	if !resourceID.MatchString(receipt.RequestID) || !provider.ValidDatabaseRecoveryInstanceID(c.name, spec.RecoveryEngine(), receipt.ResourceID) || receipt.ResourceID == spec.SourceID {
 		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if c.name == provider.AlibabaECS {
@@ -267,11 +273,11 @@ func (instance huaweiRecoveryInstance) hasRecoveryEngine(engine string) bool {
 	if engine == "mysql" {
 		return true
 	}
-	if (instance.Type != "Single" && instance.Type != "Ha") || !huaweiRecoveryVersion.MatchString(instance.Datastore.Version) {
+	if (instance.Type != "Single" && instance.Type != "Ha") || !nativeRecoveryVersion.MatchString(instance.Datastore.Version) {
 		return false
 	}
 	if engine == "postgresql" {
-		return huaweiRecoveryVersion.MatchString(instance.Datastore.CompleteVersion)
+		return nativeRecoveryVersion.MatchString(instance.Datastore.CompleteVersion)
 	}
 	return len(instance.TimeZone) <= 96 && strings.TrimSpace(instance.TimeZone) != "" &&
 		strings.TrimSpace(instance.TimeZone) == instance.TimeZone && !strings.ContainsAny(instance.TimeZone, "\r\n\t")

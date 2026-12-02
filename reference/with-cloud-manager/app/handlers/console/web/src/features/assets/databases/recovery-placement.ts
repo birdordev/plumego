@@ -12,7 +12,7 @@ type Placement = {
   policy: string
   engine?: 'postgresql' | 'sqlserver'
   fields: readonly PlacementField[]
-  storageType: string
+  storageType?: string
   namePattern: RegExp
   nameMax: number
   timeStep: string
@@ -65,18 +65,34 @@ const alibaba: Placement = {
   ],
 }
 
+const tencentNetworkFields = [
+  { name: 'vpc_id', label: translate('ui.target_vpc_id'), type: 'text', pattern: vpc },
+  { name: 'subnet_id', label: translate('ui.target_subnet_id'), type: 'text', pattern: z.string().regex(/^subnet-[a-z0-9]{1,120}$/) },
+  zone,
+  { name: 'security_group_id', label: translate('ui.security_team_id'), type: 'text', pattern: z.string().regex(/^sg-[a-z0-9]{1,124}$/) },
+] satisfies readonly PlacementField[]
+
+const tencentCPU = { name: 'cpu', label: translate('ui.cpu_number'), type: 'number', min: 1, max: 256, step: 1 } as const
+const tencentMemory = { name: 'memory_mib', label: translate('ui.memory_mib'), type: 'number', min: 1, max: 4194304, step: 1 } as const
+
 const tencent: Placement = {
   policy: translate('ui.create_a_pay_as_you_go_two_node_mysql_instance_with_local_ssds_in'),
   storageType: 'local_ssd', namePattern: /^[A-Za-z][A-Za-z0-9_.-]{3,59}$/, nameMax: 60, timeStep: '1',
   fields: [
-    { name: 'vpc_id', label: translate('ui.target_vpc_id'), type: 'text', pattern: vpc },
-    { name: 'subnet_id', label: translate('ui.target_subnet_id'), type: 'text', pattern: z.string().regex(/^subnet-[a-z0-9]{1,120}$/) },
-    zone,
+    ...tencentNetworkFields,
     { name: 'flavor', label: translate('ui.database_specifications'), type: 'select', options: ['UNIVERSAL', 'EXCLUSIVE'] },
-    { name: 'security_group_id', label: translate('ui.security_team_id'), type: 'text', pattern: z.string().regex(/^sg-[a-z0-9]{1,124}$/) },
-    { name: 'cpu', label: translate('ui.cpu_number'), type: 'number', min: 1, max: 256, step: 1 },
-    { name: 'memory_mib', label: translate('ui.memory_mib'), type: 'number', min: 1, max: 4194304, step: 1 },
+    tencentCPU, tencentMemory,
     { name: 'storage_gib', label: translate('ui.local_ssd_capacity_gib'), type: 'number', min: 1, max: 64000, step: 1 },
+  ],
+}
+
+const tencentPostgres: Placement = {
+  policy: translate('ui.restore_into_the_dedicated_vpc_specified_in_the_operations_config'),
+  engine: 'postgresql', namePattern: nameWithoutDot, nameMax: 59, timeStep: '1',
+  fields: [
+    ...tencentNetworkFields, flavor, tencentCPU, { ...tencentMemory, min: 1024, step: 1024 },
+    { name: 'storage_type', label: translate('ui.target_disk_type'), type: 'select', options: ['PHYSICAL_LOCAL_SSD', 'CLOUD_PREMIUM', 'CLOUD_SSD', 'CLOUD_HSSD'] },
+    { name: 'storage_gib', label: translate('ui.capacity_gib'), type: 'number', min: 10, max: 64000, step: 10 },
   ],
 }
 
@@ -84,6 +100,7 @@ export function recoveryPlacement(asset: Asset): Placement | undefined {
   if (!asset.database_instance) return undefined
   const { product, engine } = asset.database_instance
   if (asset.provider === 'huawei-ecs' && product === 'huawei-rds') return huaweiByEngine.get(engine)
+  if (asset.provider === 'tencent-cvm' && product === 'tencent-postgresql' && engine === 'postgresql' && asset.id.startsWith('postgres-')) return tencentPostgres
   if (engine !== 'mysql') return undefined
   if (asset.provider === 'tencent-cvm' && product === 'tencent-cdb' && asset.id.startsWith('cdb-')) return tencent
   if (asset.provider === 'alibaba-ecs' && product === 'alibaba-rds') return alibaba

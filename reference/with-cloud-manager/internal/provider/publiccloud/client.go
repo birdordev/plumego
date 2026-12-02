@@ -85,6 +85,7 @@ type Config struct {
 	HuaweiDatabaseRecoveryPlacements   map[string]provider.DatabaseRecoveryPlacement `json:"huawei_database_recovery_placements,omitempty"`
 	AlibabaDatabaseRecoveryPlacements  map[string]provider.DatabaseRecoveryPlacement `json:"alibaba_database_recovery_placements,omitempty"`
 	TencentDatabaseRecoveryPlacements  map[string]provider.DatabaseRecoveryPlacement `json:"tencent_database_recovery_placements,omitempty"`
+	TencentPostgresRecoveryPlacements  map[string]provider.DatabaseRecoveryPlacement `json:"tencent_postgres_recovery_placements,omitempty"`
 	DatabaseBackupTimeZones            map[string]string                             `json:"database_backup_time_zones,omitempty"`
 	AllowVolumeResize                  bool                                          `json:"allow_volume_resize,omitempty"`
 	AllowVolumeRelease                 bool                                          `json:"allow_volume_release,omitempty"`
@@ -165,6 +166,15 @@ func connect(ctx context.Context, name string, profile Config, transport http.Ro
 	profile.HuaweiDatabaseRecoveryPlacements = maps.Clone(profile.HuaweiDatabaseRecoveryPlacements)
 	profile.AlibabaDatabaseRecoveryPlacements = maps.Clone(profile.AlibabaDatabaseRecoveryPlacements)
 	profile.TencentDatabaseRecoveryPlacements = maps.Clone(profile.TencentDatabaseRecoveryPlacements)
+	if len(profile.TencentPostgresRecoveryPlacements) > len(profile.Regions) {
+		return nil, errors.New("invalid Tencent PostgreSQL recovery placements")
+	}
+	for region, placement := range profile.TencentPostgresRecoveryPlacements {
+		if name != provider.TencentCVM || !slices.Contains(profile.Regions, region) || !placement.ValidForEngine(name, "postgresql") {
+			return nil, errors.New("invalid Tencent PostgreSQL recovery placement")
+		}
+	}
+	profile.TencentPostgresRecoveryPlacements = maps.Clone(profile.TencentPostgresRecoveryPlacements)
 	for region, target := range profile.AlibabaCacheRecoveryTargets {
 		if name != provider.AlibabaECS || !slices.Contains(profile.Regions, region) || !target.valid() {
 			return nil, errors.New("invalid Alibaba cache recovery target")

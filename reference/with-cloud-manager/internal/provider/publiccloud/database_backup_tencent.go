@@ -74,8 +74,21 @@ func (c *Client) tencentCDBBackups(ctx context.Context, query databaseBackupQuer
 }
 
 type postgresBackup struct {
-	Id, DBInstanceId, BackupMode, State, StartTime, FinishTime string
-	Size                                                       *int64
+	Id, DBInstanceId, BackupMethod, BackupMode, State, StartTime, FinishTime, ExpireTime string
+	Size                                                                                 *int64
+}
+
+func (row postgresBackup) recoverableFor(source string, now time.Time, zone *time.Location) bool {
+	if row.DBInstanceId != source || !provider.ValidDatabaseRecoveryBackupID(provider.TencentCVM, "postgresql", row.Id) ||
+		row.BackupMethod != "physical" || row.State != "finished" ||
+		(row.BackupMode != "automatic" && row.BackupMode != "manual") {
+		return false
+	}
+	start, startErr := backupTime(row.StartTime, zone)
+	finish, finishErr := backupTime(row.FinishTime, zone)
+	expiry, expiryErr := backupTime(row.ExpireTime, zone)
+	return startErr == nil && finishErr == nil && expiryErr == nil && !start.Before(now.Add(-provider.DatabaseBackupWindow)) &&
+		!finish.Before(start) && !finish.After(now) && expiry.After(now)
 }
 
 func (c *Client) tencentPostgresBackups(ctx context.Context, query databaseBackupQuery, offset int) (databaseBackupPage, error) {
@@ -103,8 +116,10 @@ func (c *Client) tencentPostgresBackups(ctx context.Context, query databaseBacku
 		if row.DBInstanceId != query.id {
 			return provider.DatabaseBackup{}, &provider.Failure{Kind: provider.InvalidResponse}
 		}
-		return makeDatabaseBackup(row.Id, "full", backupMode(row.BackupMode), backupStatus(row.State),
+		result, err := makeDatabaseBackup(row.Id, "full", backupMode(row.BackupMode), backupStatus(row.State),
 			row.StartTime, row.FinishTime, row.Size, query.zone)
+		result.RecoveryEligible = row.recoverableFor(query.id, query.end, query.zone)
+		return result, err
 	})
 }
 

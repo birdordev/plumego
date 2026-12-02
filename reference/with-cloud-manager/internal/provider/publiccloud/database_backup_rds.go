@@ -104,7 +104,7 @@ func (row alibabaBackup) recoverableFor(source string) bool {
 }
 
 func (row huaweiBackup) recoverableFor(source, engine string) bool {
-	if !provider.ValidDatabaseRecoveryBackupID(provider.HuaweiECS, row.ID) || row.Instance != source ||
+	if !provider.ValidDatabaseRecoveryBackupID(provider.HuaweiECS, engine, row.ID) || row.Instance != source ||
 		!strings.EqualFold(row.Datastore.Type, engine) || row.Status != "COMPLETED" ||
 		(row.Type != "auto" && row.Type != "manual") || len(row.Databases) != 0 {
 		return false
@@ -113,10 +113,10 @@ func (row huaweiBackup) recoverableFor(source, engine string) bool {
 	case "mysql":
 		return true
 	case "postgresql":
-		return huaweiRecoveryVersion.MatchString(row.Datastore.Version) && row.MinimumRestoreGiB != nil &&
+		return nativeRecoveryVersion.MatchString(row.Datastore.Version) && row.MinimumRestoreGiB != nil &&
 			*row.MinimumRestoreGiB >= 0 && *row.MinimumRestoreGiB <= 4000
 	case "sqlserver":
-		return huaweiRecoveryVersion.MatchString(row.Datastore.Version)
+		return nativeRecoveryVersion.MatchString(row.Datastore.Version)
 	default:
 		return false
 	}

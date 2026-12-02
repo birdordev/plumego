@@ -19,12 +19,17 @@ import (
 const DatabaseRecoveryMigration = "0169_database_recovery"
 const DatabaseRecoveryBackupsMigration = "0287_database_recovery_backups"
 const HuaweiDatabaseRecoveryEnginesMigration = "0288_huawei_database_recovery_engines"
+const TencentPostgresRecoveryMigration = "0289_tencent_postgres_recovery"
 const recoverDatabaseInstance = "recover-database-instance"
 const databaseRecoveryBackupTopic = "cmp.database-recovery.backup.v1"
 const huaweiDatabaseRecoveryTopic = "cmp.database-recovery.huawei.v1"
-const huaweiDatabaseRecoveryAttempts = 1921
+const tencentPostgresRecoveryTopic = "cmp.database-recovery.tencent-postgresql.v1"
+const extendedDatabaseRecoveryAttempts = 1921
 
-func databaseRecoveryTopic(engine string, fromBackup bool) string {
+func databaseRecoveryTopic(sourceID, engine string, fromBackup bool) string {
+	if engine == "postgresql" && provider.ValidDatabaseRecoveryInstanceID(provider.TencentCVM, engine, sourceID) {
+		return tencentPostgresRecoveryTopic
+	}
 	if engine == "postgresql" || engine == "sqlserver" {
 		return huaweiDatabaseRecoveryTopic
 	}
@@ -44,6 +49,10 @@ func MigrateDatabaseRecoveryBackups(ctx context.Context, db *sql.DB) error {
 
 func MigrateHuaweiDatabaseRecoveryEngines(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, HuaweiDatabaseRecoveryEnginesMigration)
+}
+
+func MigrateTencentPostgresRecovery(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, TencentPostgresRecoveryMigration)
 }
 
 type DatabaseRecoveryInput struct {
@@ -131,7 +140,7 @@ func checkDatabaseRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 		return err
 	}
 	if !w.databaseRecovery.ValidFor(target.Provider) || w.databaseRecovery.SourceID != w.AssetID ||
-		(w.queueTopic != "" && w.queueTopic != databaseRecoveryTopic(w.databaseRecovery.RecoveryEngine(), w.databaseRecovery.BackupID != "")) ||
+		(w.queueTopic != "" && w.queueTopic != databaseRecoveryTopic(w.AssetID, w.databaseRecovery.RecoveryEngine(), w.databaseRecovery.BackupID != "")) ||
 		(!beforeWrite && target.CredentialRevision != w.credential) {
 		return identity.ErrAccountStale
 	}
@@ -172,7 +181,7 @@ func (s Store) processDatabaseRecovery(ctx context.Context, task mq.Task, w work
 			return send(ctx)
 		})
 	}
-	canLocateTarget := scope.Provider == provider.TencentCVM
+	canLocateTarget := scope.Provider == provider.TencentCVM && w.databaseRecovery.RecoveryEngine() == "mysql"
 	if w.databaseRecovery.BackupID != "" && w.ProviderRequestID == "" {
 		return false, s.transition(ctx, task, w.Status, "needs_review", "database_recovery_receipt_unavailable", "")
 	}
@@ -227,7 +236,7 @@ func (s Store) confirmDatabaseRecovery(ctx context.Context, task mq.Task, w work
 		if err := tx.QueryRowContext(ctx, `UPDATE cmp_database_recovery_intents SET registered_scope_id=$2,provider_resource_id=$3
 			WHERE operation_id=$1 AND (provider_resource_id=$3 OR ($4 AND provider_resource_id=''))
 			  AND registered_scope_id IS NULL RETURNING operation_id`,
-			w.ID, registered, object.ID, w.binding.Provider == provider.TencentCVM).Scan(&id); err != nil {
+			w.ID, registered, object.ID, (w.binding.Provider == provider.TencentCVM && w.databaseRecovery.RecoveryEngine() == "mysql")).Scan(&id); err != nil {
 			return err
 		}
 		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")

@@ -256,8 +256,8 @@ providers:
     database-manual-backup-observation: scoped-alias-or-native-backup-id-or-flow-evidence
     database-manual-backup-local-evidence: tc3-signed-tls-fixture-and-postgresql
     database-restore-windows: [tencent-cdb, tencent-postgresql, tencent-sqlserver-to-source-instance]
-    database-recovery: approved-tencent-cdb-local-ssd-point-in-time-clone-with-operation-tag-and-native-clone-history
-    database-backup-recovery: physical-full-backup-clone-with-async-receipt-tag-and-backupset-history
+    database-recovery: approved-tencent-mysql-and-postgresql-point-in-time-clone-with-engine-specific-dispatch-and-receipt-verification
+    database-backup-recovery: mysql-and-postgresql-physical-full-backup-clone-with-exact-source-binding-and-isolated-placement
     database-missing-evidence: scoped-exact-id-and-complete-empty-page
     database-rename: independently-approved-single-write-with-scoped-name-observation
     database-rename-config: allow_database_rename

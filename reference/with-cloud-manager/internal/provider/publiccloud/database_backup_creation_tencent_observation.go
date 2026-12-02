@@ -119,11 +119,8 @@ func (c *Client) observeTencentPostgresBackup(ctx context.Context, query tencent
 		Limit: 2,
 	}
 	var result struct {
-		BaseBackupSet []struct {
-			postgresBackup
-			BackupMethod string
-		}
-		TotalCount *int
+		BaseBackupSet []postgresBackup
+		TotalCount    *int
 	}
 	if err := c.tencentJSON(ctx, "postgres", query.region, "DescribeBaseBackups", "2017-03-12", input, &result); err != nil {
 		return "", "", err

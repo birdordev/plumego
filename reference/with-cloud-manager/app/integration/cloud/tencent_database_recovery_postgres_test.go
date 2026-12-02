@@ -47,7 +47,7 @@ func checkTencentDatabaseRecovery(t *testing.T, fromBackup bool) {
 		f.backupID = 9007199254740993
 	}
 	f.pointRow = func(family string) map[string]any { return f.databaseRow(family, f.id, "source-db", "8.0", f.region) }
-	seedTencentDatabaseRecovery(t, db, f)
+	seedTencentDatabaseRecovery(t, db, f.databaseFixture, f.placement, "mysql", "8.0")
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
 	t.Cleanup(remote.Close)
 	endpoint, err := url.Parse(remote.URL)
@@ -187,7 +187,7 @@ func checkTencentDatabaseRecovery(t *testing.T, fromBackup bool) {
 	}
 }
 
-func seedTencentDatabaseRecovery(t *testing.T, db *sql.DB, f *tencentDatabaseRecoveryFixture) {
+func seedTencentDatabaseRecovery(t *testing.T, db *sql.DB, f *databaseFixture, placement provider.DatabaseRecoveryPlacement, engine, version string) {
 	t.Helper()
 	ctx := t.Context()
 	if err := cloudmanager.MigrateCloudManager(ctx, db); err != nil {
@@ -203,14 +203,14 @@ func seedTencentDatabaseRecovery(t *testing.T, db *sql.DB, f *tencentDatabaseRec
 	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation,links,database_instance)
 		SELECT scope_id,source.id,source.name,'Running',1,source.links,source.db FROM cmp_inventory_scopes JOIN (VALUES
 			('database-instance',$3::text,'source-db',jsonb_build_array(jsonb_build_object('kind','network','relation','in_network','id',$4::text)),
-				jsonb_build_object('product','tencent-cdb','engine','mysql','version','8.0')),
+				jsonb_build_object('product',$9::text,'engine',$10::text,'version',$11::text)),
 			('network',$5::text,'isolated-vpc','[]'::jsonb,NULL),
 			('subnet',$6::text,'isolated-subnet',jsonb_build_array(jsonb_build_object('kind','network','relation','in_network','id',$5::text),
 				jsonb_build_object('kind','zone','relation','in_zone','id',$7::text)),NULL),
 			('security-group',$8::text,'isolated-group','[]'::jsonb,NULL)
 		) AS source(kind,id,name,links,db) USING(kind)
 		WHERE tenant_id='tenant' AND account_id=$1 AND region=$2`,
-		f.vendor, f.region, f.id, f.databaseVPC(), f.placement.VPC, f.placement.Subnet, f.placement.Zone, f.placement.SecurityGroup); err != nil {
+		f.vendor, f.region, f.id, f.databaseVPC(), placement.VPC, placement.Subnet, placement.Zone, placement.SecurityGroup, f.product, engine, version); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -230,8 +230,8 @@ func assertTencentRecoveryRegistered(t *testing.T, db *sql.DB, op operations.Ope
 		JOIN cmp_inventory_objects AS target ON (target.scope_id,target.external_id)=(i.registered_scope_id,i.provider_resource_id)
 		JOIN cmp_inventory_objects AS source ON source.scope_id=target.scope_id AND source.external_id=$2
 		JOIN cmp_asset_ownership AS own ON (own.scope_id,own.external_id)=(target.scope_id,target.external_id)
-		WHERE i.operation_id=$1 AND target.external_id=$3`, op.ID, tencentRecoverySource, target).Scan(&product, &owner, &sourceName, &events)
-	if err != nil || product != provider.TencentCDB || owner != "project" || sourceName != "source-db" || events != 1 {
+		WHERE i.operation_id=$1 AND target.external_id=$3`, op.ID, op.AssetID, target).Scan(&product, &owner, &sourceName, &events)
+	if err != nil || product != provider.TencentDatabaseProduct(op.AssetID) || owner != "project" || sourceName != "source-db" || events != 1 {
 		t.Fatalf("clone was not published with its ownership and terminal event: %s %s %s %d %v", product, owner, sourceName, events, err)
 	}
 }

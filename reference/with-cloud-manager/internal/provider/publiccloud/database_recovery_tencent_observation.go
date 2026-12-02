@@ -11,7 +11,7 @@ func (c *Client) observeTencentDatabaseRecovery(ctx context.Context, scope provi
 	if !launchTokenPattern.MatchString(token) ||
 		(spec.BackupID != "" && receipt.RequestID == "") ||
 		(receipt.RequestID != "" && !resourceID.MatchString(receipt.RequestID)) ||
-		(receipt.ResourceID != "" && !provider.ValidDatabaseRecoveryInstanceID(c.name, receipt.ResourceID)) {
+		(receipt.ResourceID != "" && !provider.ValidDatabaseRecoveryInstanceID(c.name, "mysql", receipt.ResourceID)) {
 		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if receipt.RequestID != "" {

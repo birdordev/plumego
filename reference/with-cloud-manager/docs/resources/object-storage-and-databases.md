@@ -347,6 +347,14 @@ cloud-manager operations recover-database-instance TENANT PROJECT \
 
 对账在已有任务回执时检查异步结果，并要求操作标签唯一对应的新实例出现在源实例的成功克隆记录中，恢复点完全一致。还要核对无公网、未开启加密、目标计费、规格、可用区、网络和安全组。回执丢失后按同一标签和源实例克隆记录只读核验。缺失或矛盾证据可由独立审批人续查，续查过程中云端写入次数保持不变。验证通过后，事务登记新资产归属和终态事件。启用前在目标地域实测 IAM、VPC 隔离、计费及恢复数据。 [异步任务结果](https://cloud.tencent.com/document/api/236/20410) · [实例列表](https://cloud.tencent.com/document/product/236/15872) · [克隆历史](https://cloud.tencent.com/document/api/236/50423) · [实例安全组](https://cloud.tencent.com/document/api/236/15854)
 
+## 腾讯云 PostgreSQL 恢复到新实例
+
+应用 `0289_tencent_postgres_recovery` 后升级 API 和长任务 Worker。控制台可从可恢复时间列表或备份列表发起独立审批。通过 API 或 CLI 申请时，填写 `engine: postgresql`、`observed_at` 和恢复来源。时间点使用精确到秒的 UTC 时间，由 Worker 转换为北京时间。从备份恢复时指定 `backup_id`，只受理同一主实例未过期的全量物理备份。升级前采集的备份快照需刷新。
+
+腾讯云账号的 Worker 私有配置通过 `tencent_postgres_recovery_placements` 按地域固定目标。每项包含 `vpc_id`、`subnet_id`、`security_group_id`、`zone`、`flavor`、`storage_type`、`storage_gib`、`cpu` 和 `memory_mib`。目标为隔离 VPC 中同可用区的按量付费双节点实例，保留源厂商项目。盘型可选 `PHYSICAL_LOCAL_SSD`、`CLOUD_PREMIUM`、`CLOUD_SSD` 和 `CLOUD_HSSD`，实际规格需可售且满足厂商返回的最低 CPU、内存和容量要求。容量按 10 GiB 递增，内存以 MiB 申报并按 1024 MiB 递增。当前受理未启用透明数据加密的主实例。 [克隆接口](https://cloud.tencent.com/document/api/409/68071) · [克隆最低规格](https://cloud.tencent.com/document/api/409/68068) · [在售规格](https://cloud.tencent.com/document/api/409/89019) · [备份列表](https://intl.cloud.tencent.com/document/product/409/54343) · [实例密钥查询](https://cloud.tencent.com/document/api/409/73069)
+
+派发只执行一次，记录厂商订单编号和目标实例 ID。Worker 核对订单归属、操作标签、版本、规格、计费、私网连接、安全组及删除保护，再在同一事务登记目标及终态事件。证据冲突进入待复核，独立审批人可凭完整回执只读续查。回执丢失时需到厂商侧核查，Worker 不自动重发。回退前暂停新申请，并由支持 `cmp.database-recovery.tencent-postgresql.v1` 的 Worker 处理剩余任务。真实云验收还需比对源与目标数据及隔离边界。 [订单查询](https://cloud.tencent.com/document/product/409/18104) · [实例结构](https://cloud.tencent.com/document/api/409/16778) · [安全组查询](https://cloud.tencent.com/document/api/409/84064)
+
 ## 从 MySQL 备份恢复到新实例
 
 应用 `0287_database_recovery_backups`，再升级 API 和长任务 Worker。从「查看备份」选择可恢复的备份集，或使用现有的 `recover-database-instance` CLI 命令。请求填写 `backup_id` 和备份列表返回的 `observed_at`，省略 `restore_time`。接口仍使用源实例归属版本作为 `If-Match`，申请沿用独立审批和隔离 VPC 配置。升级前采集的快照需要刷新，列表中的 `recovery_eligible` 由厂商备份证据产生。

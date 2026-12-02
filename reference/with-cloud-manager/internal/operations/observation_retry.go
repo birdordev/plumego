@@ -163,15 +163,16 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 				observation_membership_revision=$3,observation_credential_revision=$4 WHERE operation_id=$1`
 		}
 		if op.Action == recoverDatabaseInstance {
-			var asset string
+			var asset, engine string
 			var fromBackup bool
-			if err := tx.QueryRowContext(ctx, `SELECT provider_resource_id,spec ? 'backup_id' FROM cmp_database_recovery_intents
-				WHERE operation_id=$1 FOR UPDATE`, id).Scan(&asset, &fromBackup); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT provider_resource_id,spec ? 'backup_id',COALESCE(spec->>'engine','mysql') FROM cmp_database_recovery_intents
+				WHERE operation_id=$1 FOR UPDATE`, id).Scan(&asset, &fromBackup, &engine); err != nil {
 				return err
 			}
-			validAsset := provider.ValidDatabaseRecoveryInstanceID(access.Provider, asset) || (access.Provider == provider.TencentCVM && asset == "")
+			canLocateTarget := access.Provider == provider.TencentCVM && engine == "mysql"
+			validAsset := provider.ValidDatabaseRecoveryInstanceID(access.Provider, engine, asset) || (canLocateTarget && asset == "")
 			validReceipt := requestIDPattern.MatchString(op.ProviderRequestID) ||
-				(access.Provider == provider.TencentCVM && !fromBackup && op.ProviderRequestID == "")
+				(canLocateTarget && !fromBackup && op.ProviderRequestID == "")
 			if !validAsset || !validReceipt || access.CredentialRevision != credential {
 				return ErrConflict
 			}

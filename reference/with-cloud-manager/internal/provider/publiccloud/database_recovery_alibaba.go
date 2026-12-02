@@ -63,7 +63,7 @@ func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region stri
 		if err := c.alibabaRDSRPC(ctx, region, "CloneDBInstance", params, &result); err != nil {
 			return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 		}
-		if !resourceID.MatchString(result.RequestId) || !provider.ValidDatabaseRecoveryInstanceID(c.name, result.DBInstanceId) ||
+		if !resourceID.MatchString(result.RequestId) || !provider.ValidDatabaseRecoveryInstanceID(c.name, "mysql", result.DBInstanceId) ||
 			result.DBInstanceId == spec.SourceID {
 			return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 		}

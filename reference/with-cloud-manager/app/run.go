@@ -547,6 +547,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateHuaweiDatabaseRecoveryEngines(ctx, db); err != nil {
 		return errors.New("database recovery engine migration for Huawei Cloud failed")
 	}
+	if err := operations.MigrateTencentPostgresRecovery(ctx, db); err != nil {
+		return errors.New("database recovery migration for Tencent PostgreSQL failed")
+	}
 	return nil
 }
 

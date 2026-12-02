@@ -104,3 +104,36 @@ func (c *Client) checkTencentRecoveryBackup(ctx context.Context, scope provider.
 	}
 	return 0, &provider.Failure{Kind: provider.CreationBlocked}
 }
+
+func (c *Client) checkTencentPostgresRecoveryBackup(ctx context.Context, region string, spec provider.DatabaseRecovery) error {
+	now := time.Now().UTC()
+	zone, err := c.databaseBackupTimeZone(spec.SourceID)
+	if err != nil {
+		return err
+	}
+	input := struct {
+		MinFinishTime, MaxFinishTime string
+		Filters                      []tencentDatabaseFilter
+		Limit                        int
+	}{
+		MinFinishTime: now.Add(-provider.DatabaseBackupWindow).In(zone).Format(time.DateTime),
+		MaxFinishTime: now.In(zone).Format(time.DateTime),
+		Filters: []tencentDatabaseFilter{
+			{"db-instance-id", []string{spec.SourceID}},
+			{"base-backup-id", []string{spec.BackupID}},
+		},
+		Limit: 2,
+	}
+	var result struct {
+		BaseBackupSet []postgresBackup
+		TotalCount    *int
+	}
+	if err := c.tencentJSON(ctx, "postgres", region, "DescribeBaseBackups", tencentPostgresVersion, input, &result); err != nil {
+		return err
+	}
+	if result.TotalCount == nil || *result.TotalCount != 1 || len(result.BaseBackupSet) != 1 ||
+		result.BaseBackupSet[0].Id != spec.BackupID || !result.BaseBackupSet[0].recoverableFor(spec.SourceID, now, zone) {
+		return &provider.Failure{Kind: provider.CreationBlocked}
+	}
+	return nil
+}
