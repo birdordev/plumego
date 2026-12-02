@@ -177,7 +177,7 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			if err != nil {
 				return err
 			}
-			if !dispatched || cacheRecoveryTopicFor(access.Provider) == "" || !provider.ValidCacheBackupSource(access.Provider, op.AssetID) ||
+			if !dispatched || cacheRecoveryTopicFor(access.Provider, false) == "" || !provider.ValidCacheBackupSource(access.Provider, op.AssetID) ||
 				access.CredentialRevision != credential {
 				return ErrConflict
 			}

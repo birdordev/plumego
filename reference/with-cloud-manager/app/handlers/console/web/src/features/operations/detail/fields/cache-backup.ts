@@ -5,7 +5,8 @@ import type { OperationDetail } from '../schema'
 export function cacheBackupFields(operation: OperationDetail): DetailField[] {
   const recovery = operation.cache_recovery_intent
   if (recovery) return [
-    [translate('ui.backup_id'), recovery.backup_id], [translate('ui.instance_name'), recovery.name],
+    [recovery.backup_operation_id ? translate('ui.cache_recovery_backup_operation') : translate('ui.backup_id'), recovery.backup_operation_id || recovery.backup_id],
+    [translate('ui.instance_name'), recovery.name],
     [translate('ui.cache_recovery_vpc'), recovery.vpc_id], [translate('ui.cache_recovery_subnet'), recovery.subnet_id],
     ...(recovery.security_group_id ? [[translate('ui.cache_recovery_group'), recovery.security_group_id] as const] : []),
     [translate('ui.availability_zone'), recovery.zone],

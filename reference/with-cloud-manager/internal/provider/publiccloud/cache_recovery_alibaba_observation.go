@@ -42,7 +42,7 @@ func (c *Client) observeAlibabaCacheRecovery(ctx context.Context, scope provider
 		row.VSwitchId != spec.Subnet || row.ZoneId != spec.Zone || row.SecondaryZoneId != "" || row.CloudType != "" || row.GlobalInstanceId != "" {
 		return provider.Object{}, invalid
 	}
-	source, _, err := c.alibabaCacheBackupSource(ctx, scope, spec.SourceID, "redis")
+	source, variant, err := c.alibabaCacheBackupSource(ctx, scope, spec.SourceID, "redis")
 	if err != nil {
 		return provider.Object{}, err
 	}
@@ -52,14 +52,22 @@ func (c *Client) observeAlibabaCacheRecovery(ctx context.Context, scope provider
 		source.VpcId == spec.VPC {
 		return provider.Object{}, invalid
 	}
-	if err := c.verifyAlibabaCacheRecoveryIsolation(ctx, scope.Region, spec, row.InstanceId); err != nil {
+	if spec.BackupOperationID != "" {
+		if variant != provider.AlibabaClassicCacheCluster || spec.ClassicBackup == nil || !spec.ClassicBackup.Valid() {
+			return provider.Object{}, invalid
+		}
+		if err := c.verifyAlibabaClassicCacheCloneTopology(ctx, scope.Region, source.InstanceId, row.InstanceId, len(spec.ClassicBackup.Files)); err != nil {
+			return provider.Object{}, err
+		}
+	}
+	if err := c.verifyAlibabaCacheRecoveryIsolation(ctx, scope.Region, spec, row.InstanceId, row.ComputingType == "Machine"); err != nil {
 		return provider.Object{}, err
 	}
 	return cacheObject(row.InstanceId, row.InstanceName, row.InstanceStatus, provider.AlibabaTair, "redis",
 		row.EngineVersion, row.VpcId, float64(row.Capacity))
 }
 
-func (c *Client) verifyAlibabaCacheRecoveryIsolation(ctx context.Context, region string, spec provider.CacheRecovery, target string) error {
+func (c *Client) verifyAlibabaCacheRecoveryIsolation(ctx context.Context, region string, spec provider.CacheRecovery, target string, classic bool) error {
 	params := url.Values{"InstanceId": {target}}
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
 	var attrs struct {
@@ -100,10 +108,10 @@ func (c *Client) verifyAlibabaCacheRecoveryIsolation(ctx context.Context, region
 			return invalid
 		}
 	}
-	return c.verifyAlibabaCacheRecoveryACL(ctx, region, target, params)
+	return c.verifyAlibabaCacheRecoveryACL(ctx, region, target, params, classic)
 }
 
-func (c *Client) verifyAlibabaCacheRecoveryACL(ctx context.Context, region, target string, params url.Values) error {
+func (c *Client) verifyAlibabaCacheRecoveryACL(ctx context.Context, region, target string, params url.Values, classic bool) error {
 	host := alibabaCacheEndpoint(region)
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
 	var whitelist struct {
@@ -136,6 +144,9 @@ func (c *Client) verifyAlibabaCacheRecoveryACL(ctx context.Context, region, targ
 	}
 	if securityGroups.Items.EcsSecurityGroupRelation == nil || len(securityGroups.Items.EcsSecurityGroupRelation) != 0 {
 		return invalid
+	}
+	if classic {
+		return nil
 	}
 	var templates struct {
 		Code, DBClusterId        string

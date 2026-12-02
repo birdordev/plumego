@@ -429,11 +429,19 @@ Worker 每核实一个任务就保存文件与分片 ID，检查点绑定原始�
 
 执行 `cloud-manager migrate` 应用 `0276_alibaba_cache_recovery`，再升级 API 和 Worker。将与源实例分离的专用 VPC 和交换机归入同一项目。在 Worker 私有凭据的 `alibaba_cache_recovery_targets` 中按地域登记 `vpc_id`、`subnet_id`、`zone` 和目标 Redis `password`。写入需使用启用变更的云账号。目标密码由 Worker 发送，项目申请沿用 `POST /v1/tenants/{tenant}/projects/{project}/caches/recover` 和 `recover-cache-instance`，正文省略 `security_group_id`，`If-Match` 使用当前源实例归属版本。
 
-标准 Redis 可提交全实例全量备份的数字 ID，云原生 Redis 或内存型 Tair 集群可提交 `cb-…` 备份集 ID。Worker 在厂商端核实完成、未过期及容量证据，集群还须覆盖全部分片。适配器按源版本和形态选择 `CreateInstance` 或 `CreateTairInstance`。支持单地域 VPC 内的标准实例及带完整备份集的云原生集群。经典集群、读写分离、盘型 Tair 和跨地域恢复需要独立适配。[创建 Redis](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-createinstance-redis) · [创建云原生 Tair](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-createtairinstance-redis) · [集群备份集](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-describeclusterbackuplist-redis)
+标准 Redis 可提交全实例全量备份的数字 ID，云原生 Redis 或内存型 Tair 集群可提交 `cb-…` 备份集 ID。Worker 在厂商端核实完成、未过期及容量证据，集群还须覆盖全部分片。适配器按源版本和形态选择 `CreateInstance` 或 `CreateTairInstance`。支持单地域 VPC 内的标准实例及带完整备份集的云原生集群。经典 Redis 集群可使用下述备份操作引用。读写分离、盘型 Tair 和跨地域恢复需要独立适配。[创建 Redis](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-createinstance-redis) · [创建云原生 Tair](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-createtairinstance-redis) · [集群备份集](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-describeclusterbackuplist-redis)
 
 独立审批通过后，Worker 申请一台按量实例，保留源库，目标保持默认封闭白名单。RAM 权限包括所需创建动作、`kvstore:DescribeInstances`、`kvstore:DescribeBackups` 或 `kvstore:DescribeClusterBackupList`，以及 `vpc:DescribeVSwitches`。读回还需要 `kvstore:DescribeInstanceAttribute`、`kvstore:DescribeDBInstanceNetInfo`、`kvstore:DescribeSecurityIps`、`kvstore:DescribeSecurityGroupConfiguration`、`kvstore:DescribeGlobalSecurityIPGroupRelation`。确认目标标签、规格、私网端点、密码认证、默认白名单及无附加白名单后，才登记资产并发布成功事件。[实例网络信息](https://www.alibabacloud.com/help/id/redis/developer-reference/api-r-kvstore-2015-01-01-describedbinstancenetinfo-redis) · [默认白名单行为](https://www.alibabacloud.com/help/en/redis/user-guide/configure-whitelists)
 
 回执丢失后，Worker 按本次关联标签只读对账，遇到网络或权限配置漂移则进入待复核。新任务使用 `cmp.cache-recovery.alibaba.v1`，回退前暂停新申请并保留能处理该队列的 Worker，直到在途任务收敛。接入应用前，在真实沙箱核对恢复数据及耗时，按项目要求单独配置 TLS 和客户端访问范围。
+
+### 阿里云经典 Redis 集群
+
+执行 `cloud-manager migrate` 应用 `0278_alibaba_classic_cache_recovery`，再升级 API 和 Worker。先通过云管平台创建手动全量备份并等待成功。恢复申请填写该备份的 `backup_operation_id`，省略 `backup_id`。已完成的备份操作须匹配当前项目、云账号、地域、源实例、归属版本和凭据代次。控制台可在恢复侧栏选择备份操作 ID，CLI 继续使用 `recover-cache-instance`。
+
+独立审批后，Worker 核对当前主分片清单和原始备份任务回执。每个主分片须对应本次备份的唯一全量文件，且文件时间和大小符合要求。Worker 检查厂商返回的失效时间，并按经典备份的七天保留窗口限制申请。随后按逻辑分片顺序形成厂商需要的逗号分隔文件 ID，单次发送 `CreateInstance`。需要额外授予 `kvstore:DescribeLogicInstanceTopology`。[恢复经典集群](https://www.alibabacloud.com/help/en/redis/user-guide/restore-data-from-a-backup-set-to-a-new-instance) · [分片拓扑查询](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-describelogicinstancetopology-redis) · [经典备份保留](https://www.alibabacloud.com/help/en/redis/user-guide/automatic-or-manual-backup)
+
+核实新实例的主分片数、分片容量和隔离网络以后登记资产。回执丢失时仍按操作关联标签只读对账。经典集群使用 `cmp.cache-recovery.alibaba-classic.v1`。回退前停止新申请，保留能处理该队列的 Worker 直至在途任务收敛。投产前用真实账号核对支持的规格、已恢复内容、数据隔离和实际耗时。
 
 ## 华为云 DCS 从备份导入隔离实例
 

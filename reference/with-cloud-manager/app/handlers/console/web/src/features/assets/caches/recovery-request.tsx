@@ -7,12 +7,13 @@ import { AssetLookup } from '../AssetLookup'
 import type { Asset } from '../types'
 
 const fields = [
-  ['backup_id', translate('ui.backup_id')], ['vpc_id', translate('ui.cache_recovery_vpc')],
+  ['vpc_id', translate('ui.cache_recovery_vpc')],
   ['subnet_id', translate('ui.cache_recovery_subnet')], ['zone', translate('ui.availability_zone')],
 ] as const
 
 export type CacheRecoveryFormOptions = {
   destinationRequired?: boolean
+  backupOperationSupported?: boolean
   securityGroupRequired?: boolean
   intro?: string
   note?: string
@@ -29,8 +30,10 @@ function RecoveryForm({ asset, options, stamp, signal }: {
   stamp: number
   signal: AbortSignal
 }) {
-  const { destinationRequired, securityGroupRequired, intro, note } = options
+  const { destinationRequired, backupOperationSupported, securityGroupRequired, intro, note } = options
   const [destination, setDestination] = useState<Asset>()
+  const [byOperation, setByOperation] = useState(false)
+  const backupField = byOperation ? 'backup_operation_id' : 'backup_id'
   const placementFields = securityGroupRequired ? [...fields, ['security_group_id', translate('ui.cache_recovery_group')] as const] : fields
   return <>
     <p>{translate('ui.asset_reference_with_revision', asset.account, asset.region, asset.id, asset.ownership_revision)}</p>
@@ -39,7 +42,10 @@ function RecoveryForm({ asset, options, stamp, signal }: {
     <OperationForm stamp={stamp} target={projectURL() + '/caches/recover'} revision={asset.ownership_revision}
       submitLabel={translate('ui.cache_recovery_title')} payload={(data) => {
         const placement = Object.fromEntries(placementFields.map(([name]) => [name, String(data.get(name) ?? '').trim()]))
-        const source = { account: asset.account, region: asset.region, source_id: asset.id, ...placement }
+        const source = {
+          account: asset.account, region: asset.region, source_id: asset.id,
+          [backupField]: String(data.get(backupField) ?? '').trim(), ...placement,
+        }
         if (!destinationRequired) return { ...source, name: String(data.get('name') ?? '').trim() }
         if (!destination || destination.id === asset.id || destination.id !== String(data.get('destination_id') ?? '').trim() ||
           destination.provider !== asset.provider || destination.cache_instance?.engine !== 'redis') {
@@ -47,6 +53,16 @@ function RecoveryForm({ asset, options, stamp, signal }: {
         }
         return { ...source, name: destination.name, destination_id: destination.id, destination_revision: destination.ownership_revision }
       }}>
+      {backupOperationSupported && <label>{translate('ui.cache_recovery_backup_source')}
+        <select value={byOperation ? 'operation' : 'id'} onChange={(event) => setByOperation(event.currentTarget.value === 'operation')}>
+          <option value="id">{translate('ui.backup_id')}</option>
+          <option value="operation">{translate('ui.cache_recovery_backup_operation')}</option>
+        </select>
+      </label>}
+      <label>{byOperation ? translate('ui.cache_recovery_backup_operation') : translate('ui.backup_id')}
+        <input key={backupField} name={backupField} required maxLength={byOperation ? 26 : 128}
+          pattern={byOperation ? '[A-Z2-7]{26}' : undefined} />
+      </label>
       {destinationRequired
         ? <AssetLookup asset={asset} label={translate('ui.cache_recovery_target')} field="destination_id"
             kind="cache-instance" stamp={stamp} signal={signal} onVerified={setDestination} />

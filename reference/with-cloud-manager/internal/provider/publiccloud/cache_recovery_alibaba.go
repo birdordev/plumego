@@ -52,7 +52,16 @@ func (c *Client) prepareAlibabaCacheRecovery(ctx context.Context, scope provider
 	if err != nil {
 		return nil, err
 	}
-	backupField, err := c.verifyAlibabaCacheRecoveryBackup(ctx, scope.Region, spec, source, variant)
+	backupValue := spec.BackupID
+	var backupField string
+	if variant == provider.AlibabaClassicCacheCluster && spec.BackupOperationID != "" {
+		backupField = "BackupId"
+		backupValue, err = c.verifyAlibabaClassicCacheRecoveryBatch(ctx, scope.Region, source.InstanceId, spec.ClassicBackup)
+	} else if spec.BackupOperationID == "" {
+		backupField, err = c.verifyAlibabaCacheRecoveryBackup(ctx, scope.Region, spec, source, variant)
+	} else {
+		err = &provider.Failure{Kind: provider.Unsupported}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +73,7 @@ func (c *Client) prepareAlibabaCacheRecovery(ctx context.Context, scope provider
 		"RegionId": {scope.Region}, "ZoneId": {spec.Zone}, "VpcId": {spec.VPC}, "VSwitchId": {spec.Subnet},
 		"InstanceName": {spec.Name}, "InstanceType": {instanceType}, "InstanceClass": {source.InstanceClass},
 		"EngineVersion": {source.EngineVersion}, "ChargeType": {"PostPaid"}, "Password": {target.Password},
-		"SrcDBInstanceId": {spec.SourceID}, backupField: {spec.BackupID},
+		"SrcDBInstanceId": {spec.SourceID}, backupField: {backupValue},
 		"Tag.1.Key": {alibabaCacheRecoveryTag}, "Tag.1.Value": {marker},
 	}
 	if action == "CreateTairInstance" {

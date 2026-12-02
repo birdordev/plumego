@@ -168,7 +168,7 @@ func startAlibabaCacheRecoveryWorker(t *testing.T, store operations.Store, f *al
 	go func() {
 		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			cfg := publiccloud.Config{AccountID: f.account, Regions: []string{f.region}, AccessKeyID: fixtureLaunchKey,
-				AccessKeySecret: fixtureLaunchSecret, SecurityToken: fixtureLaunchSession}
+				AccessKeySecret: fixtureLaunchSecret, SecurityToken: fixtureLaunchSession, AllowCacheBackup: f.classic != nil}
 			if enabled.Load() {
 				cfg.AlibabaCacheRecoveryTargets = map[string]publiccloud.AlibabaCacheRecoveryTarget{f.region: {
 					CacheRecoveryPlacement: f.placement, Password: fixtureAlibabaClonePassword,

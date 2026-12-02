@@ -324,7 +324,7 @@ providers:
     cache-backup-creation: independently-approved-single-write-with-bound-job-files-and-cloud-native-cluster-evidence
     cache-backup-observation-resume: job-checkpoints-bound-to-receipt-credential-and-file-expiry
     cache-backup-creation-config: allow_cache_backup
-    cache-recovery: independently-approved-full-backup-or-cloud-native-backup-set-to-new-isolated-instance
+    cache-recovery: independently-approved-standard-cloud-native-and-verified-classic-shards-to-new-isolated-instance
     cache-recovery-config: alibaba_cache_recovery_targets
     cache-recovery-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
     cache-backup-creation-evidence: acs3-signed-tls-protocol-fixture-and-postgresql

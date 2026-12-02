@@ -18,6 +18,7 @@ type alibabaCacheCloneFixture struct {
 	cacheFixture
 	placement provider.CacheRecoveryPlacement
 	cluster   bool
+	classic   *alibabaClassicRestoreFixture
 	last      atomic.Pointer[cacheCloneResult]
 	writes    atomic.Int32
 	badBackup atomic.Bool
@@ -64,12 +65,22 @@ func (f *alibabaCacheCloneFixture) serve(t *testing.T, w http.ResponseWriter, r 
 		}
 		f.writePage(t, w, 0, len(rows), rows)
 		return
+	case "CreateBackup":
+		if f.classic != nil {
+			result, _ = f.classic.backup.create(query)
+		}
+	case "DescribeLogicInstanceTopology":
+		if f.classic != nil {
+			result = f.classic.topology(f.id, last, query.Get("InstanceId"), f.badTarget.Load())
+		}
 	case "DescribeBackups", "DescribeClusterBackupList":
 		if query.Get("InstanceId") != f.id || query.Get("RegionId") != f.region || query.Get("StartTime") >= query.Get("EndTime") ||
 			query.Get("PageSize") != "100" || query.Get("PageNumber") != "1" {
 			break
 		}
-		if action == "DescribeBackups" && !f.cluster {
+		if action == "DescribeBackups" && f.classic != nil {
+			result = f.classic.files(query)
+		} else if action == "DescribeBackups" && !f.cluster {
 			result = f.file()
 		} else if f.cluster && query.Get("ClusterBackupId") == fixtureAlibabaCloneCluster && query.Get("NoShardBackup") == "False" {
 			result = f.clusterSet()
@@ -102,7 +113,10 @@ func (f *alibabaCacheCloneFixture) cloneRow() map[string]any {
 	row := f.row(0, false)
 	row["ArchitectureType"], row["ComputingType"] = "standard", "Ecs"
 	row["ChargeType"], row["NetworkType"], row["NodeType"] = "PostPaid", "VPC", "MASTER_SLAVE"
-	if f.cluster {
+	if f.classic != nil {
+		row["ArchitectureType"], row["ComputingType"], row["NodeType"] = "cluster", "Machine", "double"
+		row["InstanceType"], row["InstanceClass"], row["EngineVersion"], row["Capacity"] = "Redis", fixtureAlibabaClassicClass, "5.0", 2048
+	} else if f.cluster {
 		row["ArchitectureType"], row["InstanceClass"], row["ShardCount"] = "cluster", "tair.rdb.with.proxy.1g", 2
 	} else {
 		row["InstanceType"], row["InstanceClass"] = "Redis", "redis.amber.master.small.default"
@@ -153,7 +167,17 @@ func (f *alibabaCacheCloneFixture) create(t *testing.T, r *http.Request, action 
 		"InstanceName": {fields.Get("InstanceName")}, "ChargeType": {"PostPaid"}, "EngineVersion": {"6.0"},
 		"Password": {fixtureAlibabaClonePassword}, "SrcDBInstanceId": {f.id}, "Tag.1.Key": {"plumego-cmp-cache-restore"}, "Tag.1.Value": {marker},
 	}
-	if f.cluster {
+	if f.classic != nil {
+		expected.Set("EngineVersion", "5.0")
+		expected.Set("InstanceType", "Redis")
+		expected.Set("InstanceClass", fixtureAlibabaClassicClass)
+		expected.Set("BackupId", strconv.FormatUint(alibabaBackupFileA, 10)+","+strconv.FormatUint(alibabaBackupFileB, 10))
+		expected.Set("NodeType", "double")
+		expected.Set("NetworkType", "VPC")
+		if action != "CreateInstance" {
+			return nil
+		}
+	} else if f.cluster {
 		expected.Set("InstanceType", "tair_rdb")
 		expected.Set("InstanceClass", "tair.rdb.with.proxy.1g")
 		expected.Set("ClusterBackupId", fixtureAlibabaCloneCluster)
@@ -188,6 +212,9 @@ func (f *alibabaCacheCloneFixture) create(t *testing.T, r *http.Request, action 
 
 func (f *alibabaCacheCloneFixture) readIsolation(action string, query url.Values, id string) any {
 	if action == "DescribeGlobalSecurityIPGroupRelation" {
+		if f.classic != nil {
+			return nil
+		}
 		if query.Get("RegionId") != f.region || query.Get("DBClusterId") != id {
 			return nil
 		}

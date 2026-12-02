@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"regexp"
+	"time"
 )
 
 type CacheRecoveryPlacement struct {
@@ -13,18 +14,44 @@ type CacheRecoveryPlacement struct {
 }
 
 type CacheRecovery struct {
-	SourceID            string `json:"source_id"`
-	BackupID            string `json:"backup_id"`
-	Name                string `json:"name"`
-	DestinationID       string `json:"destination_id,omitempty"`
-	DestinationRevision int64  `json:"destination_revision,omitempty"`
+	SourceID            string                     `json:"source_id"`
+	BackupID            string                     `json:"backup_id"`
+	BackupOperationID   string                     `json:"backup_operation_id,omitempty"`
+	ClassicBackup       *ClassicCacheRecoveryBatch `json:"-"`
+	Name                string                     `json:"name"`
+	DestinationID       string                     `json:"destination_id,omitempty"`
+	DestinationRevision int64                      `json:"destination_revision,omitempty"`
 	CacheRecoveryPlacement
 }
+
+const AlibabaClassicCacheCluster = "Machine/cluster"
+
+type ClassicCacheRecoveryBatch struct {
+	DispatchedAt time.Time
+	CompletedAt  time.Time
+	Jobs         []string
+	Files        []string
+}
+
+func (batch ClassicCacheRecoveryBatch) Valid() bool {
+	return !batch.DispatchedAt.IsZero() && !batch.CompletedAt.Before(batch.DispatchedAt) &&
+		len(batch.Files) >= 2 && len(batch.Files) <= MaxAlibabaCacheBackupJobs &&
+		len(batch.Jobs) <= len(batch.Files) && ValidAlibabaCacheBackupJobs(batch.Jobs) && ValidAlibabaCacheBackupFiles(batch.Files)
+}
+
+var cacheBackupOperationID = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 
 var tencentCacheRecoveryName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{3,58}$`)
 
 func (spec CacheRecovery) ValidFor(vendor string) bool {
-	if !ValidCacheBackupSource(vendor, spec.SourceID) || !ValidCacheBackupID(vendor, spec.BackupID) {
+	if !ValidCacheBackupSource(vendor, spec.SourceID) {
+		return false
+	}
+	if spec.BackupOperationID != "" {
+		if vendor != AlibabaECS || spec.BackupID != "" || !cacheBackupOperationID.MatchString(spec.BackupOperationID) {
+			return false
+		}
+	} else if !ValidCacheBackupID(vendor, spec.BackupID) {
 		return false
 	}
 	if vendor == HuaweiECS {

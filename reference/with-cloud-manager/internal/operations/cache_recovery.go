@@ -22,6 +22,8 @@ const cacheRecoveryTopic = "cmp.cache-recovery.tencent.v1"
 const alibabaCacheRecoveryTopic = "cmp.cache-recovery.alibaba.v1"
 const AlibabaCacheRecoveryMigration = "0276_alibaba_cache_recovery"
 const HuaweiCacheRecoveryMigration = "0277_huawei_cache_recovery"
+const AlibabaClassicCacheRecoveryMigration = "0278_alibaba_classic_cache_recovery"
+const alibabaClassicCacheRecoveryTopic = "cmp.cache-recovery.alibaba-classic.v1"
 const huaweiCacheRecoveryTopic = "cmp.cache-recovery.huawei.v1"
 
 type CacheRecoveryInput struct {
@@ -42,14 +44,20 @@ func MigrateCacheRecovery(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, AlibabaCacheRecoveryMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, HuaweiCacheRecoveryMigration)
+	if err := dbschema.Apply(ctx, db, HuaweiCacheRecoveryMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, AlibabaClassicCacheRecoveryMigration)
 }
 
-func cacheRecoveryTopicFor(vendor string) string {
+func cacheRecoveryTopicFor(vendor string, classic bool) string {
 	switch vendor {
 	case provider.TencentCVM:
 		return cacheRecoveryTopic
 	case provider.AlibabaECS:
+		if classic {
+			return alibabaClassicCacheRecoveryTopic
+		}
 		return alibabaCacheRecoveryTopic
 	case provider.HuaweiECS:
 		return huaweiCacheRecoveryTopic
@@ -60,12 +68,14 @@ func cacheRecoveryTopicFor(vendor string) string {
 
 func cacheRecoveryEnqueueTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
 	var vendor string
-	err := tx.QueryRowContext(ctx, `SELECT a.provider FROM cmp_cloud_accounts AS a
-		JOIN cmp_instance_operations AS o USING (tenant_id,account_id) WHERE o.operation_id=$1`, op.ID).Scan(&vendor)
+	var classic bool
+	err := tx.QueryRowContext(ctx, `SELECT a.provider,i.classic_backup_operation_id IS NOT NULL FROM cmp_cloud_accounts AS a
+		JOIN cmp_instance_operations AS o USING (tenant_id,account_id)
+		JOIN cmp_cache_recovery_intents AS i USING(operation_id) WHERE o.operation_id=$1`, op.ID).Scan(&vendor, &classic)
 	if err != nil {
 		return "", err
 	}
-	if topic := cacheRecoveryTopicFor(vendor); topic != "" {
+	if topic := cacheRecoveryTopicFor(vendor, classic); topic != "" {
 		return topic, nil
 	}
 	return "", ErrInvalid
@@ -95,6 +105,14 @@ func (s Store) SubmitCacheRecovery(ctx context.Context, token string, scope iden
 			if err != nil {
 				return nil, err
 			}
+			var proof []byte
+			if input.BackupOperationID != "" {
+				_, digest, err := readClassicCacheRecoveryBatch(ctx, tx, actor, input.CacheRecovery, target)
+				if err != nil {
+					return nil, err
+				}
+				proof = digest[:]
+			}
 			if input.DestinationID != "" {
 				if err := checkCacheRecoveryDestination(ctx, tx, actor, input.Account, input.Region, target, input.CacheRecovery, "", true); err != nil {
 					return nil, err
@@ -102,9 +120,10 @@ func (s Store) SubmitCacheRecovery(ctx context.Context, token string, scope iden
 			}
 			return func(id string) error {
 				if _, err := tx.ExecContext(ctx, `INSERT INTO cmp_cache_recovery_intents(operation_id,spec,marker,vpc_revision,subnet_revision,group_revision,
-					destination_id,destination_scope_id)
-					VALUES ($1,$2::jsonb,$3,$4,$5,$6,$7,CASE WHEN $7<>'' THEN $8::bigint END)`,
-					id, string(data), rand.Text(), revisions[0], revisions[1], revisions[2], input.DestinationID, target.ScopeID); err != nil {
+					destination_id,destination_scope_id,classic_backup_operation_id,classic_backup_digest)
+					VALUES ($1,$2::jsonb,$3,$4,$5,$6,$7,CASE WHEN $7<>'' THEN $8::bigint END,NULLIF($9,''),$10)`,
+					id, string(data), rand.Text(), revisions[0], revisions[1], revisions[2], input.DestinationID, target.ScopeID,
+					input.BackupOperationID, proof); err != nil {
 					return err
 				}
 				if input.DestinationID != "" {
@@ -117,14 +136,16 @@ func (s Store) SubmitCacheRecovery(ctx context.Context, token string, scope iden
 
 func checkCacheRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	var scopeID int64
-	var spec []byte
+	var spec, classicDigest []byte
+	var classicBackupID string
 	var expected [3]int64
 	var observer creationObserver
 	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,i.spec,i.marker,i.provider_resource_id,i.vpc_revision,i.subnet_revision,i.group_revision,
-		i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision
+		i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision,
+		COALESCE(i.classic_backup_operation_id,''),i.classic_backup_digest
 		FROM cmp_cache_recovery_intents AS i JOIN cmp_instance_operations AS o USING(operation_id) WHERE operation_id=$1`, w.ID).Scan(
 		&scopeID, &spec, &w.cacheRecoveryToken, &w.network.resourceID, &expected[0], &expected[1], &expected[2],
-		&observer.principal, &observer.membership, &observer.credential)
+		&observer.principal, &observer.membership, &observer.credential, &classicBackupID, &classicDigest)
 	if err != nil {
 		return err
 	}
@@ -135,7 +156,8 @@ func checkCacheRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	if err != nil {
 		return err
 	}
-	if w.queueTopic != "" && w.queueTopic != cacheRecoveryTopicFor(target.Provider) {
+	if classicBackupID != w.cacheRecovery.BackupOperationID ||
+		(w.queueTopic != "" && w.queueTopic != cacheRecoveryTopicFor(target.Provider, classicBackupID != "")) {
 		return ErrConflict
 	}
 	if !w.cacheRecovery.ValidFor(target.Provider) || w.cacheRecovery.SourceID != w.AssetID || target.CredentialRevision != w.credential {
@@ -147,6 +169,11 @@ func checkCacheRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	actor := w.actor
 	if !beforeWrite && observer.principal != "" {
 		actor.Principal = observer.principal
+	}
+	if classicBackupID != "" {
+		if err := loadClassicCacheRecoveryBatch(ctx, tx, w, actor, target, classicDigest); err != nil {
+			return err
+		}
 	}
 	actual, err := inventory.CheckCacheRecoveryPlacement(ctx, tx, actor, w.Account, w.Region, target, w.cacheRecovery, beforeWrite)
 	if err != nil {
@@ -167,8 +194,12 @@ func (s Store) processCacheRecovery(ctx context.Context, task mq.Task, w work, c
 		return false, s.endUnavailable(ctx, task, w)
 	}
 	scope.Kind = provider.CacheInstance
+	spec := w.cacheRecovery
+	if spec.BackupOperationID != "" {
+		spec.ClassicBackup = &w.cacheRecoveryBatch
+	}
 	if w.Status == "queued" {
-		send, err := recoverer.PrepareCacheRecovery(ctx, scope, w.cacheRecovery, w.cacheRecoveryToken)
+		send, err := recoverer.PrepareCacheRecovery(ctx, scope, spec, w.cacheRecoveryToken)
 		if err != nil || send == nil || ctx.Err() != nil {
 			return s.rejectCreationPreflight(ctx, task, w, err)
 		}
@@ -181,7 +212,7 @@ func (s Store) processCacheRecovery(ctx context.Context, task mq.Task, w work, c
 		w.Status = "observing"
 	}
 	receipt := provider.LaunchReceipt{RequestID: w.ProviderRequestID, ResourceID: w.network.resourceID}
-	target, err := recoverer.ObserveCacheRecovery(ctx, scope, w.cacheRecovery, w.cacheRecoveryToken, receipt)
+	target, err := recoverer.ObserveCacheRecovery(ctx, scope, spec, w.cacheRecoveryToken, receipt)
 	if err == nil && target.ID != "" {
 		if !target.ValidCache() || target.ID == w.AssetID || (receipt.ResourceID != "" && receipt.ResourceID != target.ID) ||
 			(w.cacheRecovery.DestinationID != "" && target.ID != w.cacheRecovery.DestinationID) {
