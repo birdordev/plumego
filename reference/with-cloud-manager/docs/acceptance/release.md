@@ -250,6 +250,20 @@ openssl pkeyutl -sign -rawin -inkey observer-private.pem \
 
 实例 ID 尚未分配时，用例在顶层填写 `resource_kind: "instance"` 并省略 `target`。门禁用创建结果中的实例 ID 锚定后续操作，挂卸盘复用批准的数据盘。每组至少一个 `start` 或 `stop` 用例设置 `require_receipt_loss_readback`，保留写入回执丢失和只读结案记录。该用例可由本组创建结果绑定实例。启用独立观测器签名时，该用例仍须事先提供明确的 `target`。
 
+#### 查询下一项批准操作
+
+使用项目只读凭据查询单组进度。首次把 `progress.json` 设为 `{"version":1,"steps":[]}`，后续填入报告的 `policy_sha256`，并按批准顺序登记每个已发起用例的 `{"case":"tc-create","operation_id":"实际操作 ID"}`。待审批或执行中的操作也登记为当前最后一项。
+
+```sh
+cloud-manager operations instance-lifecycle-progress lab compute \
+  --policy approved-policy.json --lifecycle tencent-instance-lifecycle \
+  < progress.json > lifecycle-progress.json
+```
+
+`ready` 时，`next` 提供批准的动作、账号、地域、厂商 API 版本和命令名称。创建成功后，后续操作使用该实例和策略指定的数据盘。卸盘会标记需要来宾卸载确认，清理会给出对应预览命令，开关机用例会标记是否要求回执丢失后的只读回查。填写现有操作要求的最新资源版本、创建参数或确认字段后再提交。若提交结果不明，沿用 `next.idempotency_key` 和原请求。
+
+命令核对候选构建、当前放量及已完成步骤。生成下一项前复查账号凭据和恢复代次。`waiting_for_window` 或 `waiting_for_operation` 时等待当前状态推进。错目标、冻结、放量规则关闭、凭据代次变化、操作待复核，或窗口关闭时仍有步骤未执行，都会报告 `blocked` 和问题编号。`complete` 表示本组的账本步骤已核对，可继续归档现场证据并交审阅人签名。查询命令只读取 API，实际操作仍通过现有提交和审批入口执行。
+
 签名归档沿用各项用例原始结果及回退材料。门禁核对每步候选构建、在线事件顺序、一次派发及厂商观测结案。退役用例还核对系统盘标识及其归属版本，并要求系统盘与测试数据盘不同。报告在 `instance_lifecycles` 中列出每组实例、数据盘、通过步数和回执丢失用例。失败时附首个未通过用例和问题编号。现场人员还需核对真实厂商证据、数据盘保留和恢复记录。
 
 ### Kubernetes 工作负载滚动重启发布证据

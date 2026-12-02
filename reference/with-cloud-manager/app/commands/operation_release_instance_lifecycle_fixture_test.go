@@ -102,6 +102,9 @@ func (f instanceLifecycleFixture) server(t *testing.T) *httptest.Server {
 		responses["operations/"+op.ID] = op
 		responses["operations/"+op.ID+"/events?after=0&limit=100"] = f.pages[i]
 	}
+	if f.rollout != nil {
+		responses["operation-rollout"] = *f.rollout
+	}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		route, ok := strings.CutPrefix(r.URL.RequestURI(), prefix)
 		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+releaseFixtureToken || !ok || responses[route] == nil {
@@ -111,7 +114,11 @@ func (f instanceLifecycleFixture) server(t *testing.T) *httptest.Server {
 		}
 		w.Header().Set(models.BuildRevisionHeader, f.policy.Revision)
 		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(map[string]any{"data": responses[route]}); err != nil {
+		data := responses[route]
+		if route == "operation-rollout" && f.additionalRead != nil {
+			data = f.additionalRead(r)
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
 			t.Error(err)
 		}
 	}))

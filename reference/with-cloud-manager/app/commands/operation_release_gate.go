@@ -329,6 +329,13 @@ func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operat
 	if !readReleaseAPI(ctx, target, token, transport, &op) {
 		return verified, "operation_unverified"
 	}
+	return verifyReadReleaseOperation(ctx, target, policy, c, entry, op, token, transport)
+}
+
+func verifyReadReleaseOperation(ctx context.Context, target *url.URL, policy operationReleasePolicy, c operationReleaseCase,
+	entry operationEvidenceRecord, op operations.Operation, token string, transport http.RoundTripper,
+) (releaseVerifiedOperation, string) {
+	var verified releaseVerifiedOperation
 	if op.ID != entry.Operation || op.Account != c.Account || op.Region != c.Region || op.Action != c.Action ||
 		op.Status != c.ExpectedStatus || op.AssetID != entry.AssetID || op.ProviderRequestID != entry.ProviderRequestID ||
 		op.CreatedAt.Before(policy.From) || !op.CreatedAt.Before(policy.Until) || op.UpdatedAt == nil ||

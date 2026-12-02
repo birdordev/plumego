@@ -108,21 +108,13 @@ func verifyReleaseInstanceLifecycle(plan releaseInstanceLifecyclePolicy, verifie
 	var last operations.OperationEvent
 	for _, name := range plan.Cases {
 		current, ok := verified[name]
-		op, dispatch, final := current.operation, current.dispatchEvent, current.terminalEvent
 		if result.CasesVerified == 0 && ok {
-			result.InstanceID = op.AssetID
+			result.InstanceID = current.operation.AssetID
 		}
-		switch {
-		case !ok:
+		if !ok {
 			result.Issue = "instance_lifecycle_case_unverified"
-		case !releaseIdentifier(op.AssetID) || op.AssetID != result.InstanceID || op.VolumeID != lifecycleCaseVolume(op.Action, plan.DataVolumeID):
-			result.Issue = "instance_lifecycle_target_mismatch"
-		case !instanceLifecycleOutcomeVerified(op, plan.DataVolumeID):
-			result.Issue = "instance_lifecycle_readback_unverified"
-		case dispatch.Sequence <= last.Sequence || final.Sequence <= dispatch.Sequence || op.CreatedAt.Before(last.RecordedAt) ||
-			final.RecordedAt.Before(dispatch.RecordedAt) || dispatch.CursorFingerprint != dispatch.CursorFingerprintFor(op.ID) ||
-			final.CursorFingerprint != final.CursorFingerprintFor(op.ID):
-			result.Issue = "instance_lifecycle_order_unverified"
+		} else {
+			result.Issue = instanceLifecycleStepIssue(current, last, result.InstanceID, plan.DataVolumeID)
 		}
 		if result.Issue != "" {
 			result.FailedCase = name
@@ -131,7 +123,7 @@ func verifyReleaseInstanceLifecycle(plan releaseInstanceLifecyclePolicy, verifie
 		if result.ReceiptLossCase == "" && current.receiptLossEvent.Sequence > 0 {
 			result.ReceiptLossCase = name
 		}
-		last = final
+		last = current.terminalEvent
 		result.CasesVerified++
 	}
 	result.Passed = result.ReceiptLossCase != ""
@@ -139,6 +131,22 @@ func verifyReleaseInstanceLifecycle(plan releaseInstanceLifecyclePolicy, verifie
 		result.Issue = "instance_lifecycle_receipt_loss_unverified"
 	}
 	return result
+}
+
+func instanceLifecycleStepIssue(current releaseVerifiedOperation, last operations.OperationEvent, instanceID, dataVolumeID string) string {
+	op, dispatch, final := current.operation, current.dispatchEvent, current.terminalEvent
+	switch {
+	case !releaseIdentifier(op.AssetID) || op.AssetID != instanceID || op.VolumeID != lifecycleCaseVolume(op.Action, dataVolumeID):
+		return "instance_lifecycle_target_mismatch"
+	case !instanceLifecycleOutcomeVerified(op, dataVolumeID):
+		return "instance_lifecycle_readback_unverified"
+	case dispatch.Sequence <= last.Sequence || final.Sequence <= dispatch.Sequence || op.CreatedAt.Before(last.RecordedAt) ||
+		final.RecordedAt.Before(dispatch.RecordedAt) || dispatch.CursorFingerprint != dispatch.CursorFingerprintFor(op.ID) ||
+		final.CursorFingerprint != final.CursorFingerprintFor(op.ID):
+		return "instance_lifecycle_order_unverified"
+	default:
+		return ""
+	}
 }
 
 func instanceLifecycleOutcomeVerified(op operations.Operation, dataVolumeID string) bool {
