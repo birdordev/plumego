@@ -58,7 +58,7 @@ func (s Store) processWorkloadRestart(ctx context.Context, task mq.Task, w work)
 }
 
 func (s Store) confirmWorkloadRestart(ctx context.Context, task mq.Task, w work, readStarted time.Time) error {
-	const reason = "workload_restart_converged"
+	const reason = WorkloadRestartConverged
 	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		target, err := checkWorkloadRestart(ctx, tx, &w)
 		if err != nil {

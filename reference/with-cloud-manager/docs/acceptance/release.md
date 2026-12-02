@@ -222,6 +222,14 @@ openssl pkeyutl -sign -rawin -inkey observer-private.pem \
 
 门禁同时核对签名和在线事件。必须只有一次写入，顺序为平台派发登记、观测器发出请求、厂商受理、丢弃回执、平台登记回执未知、只读请求、读回目标电源状态、平台结案。开机读回 `running`，关机读回 `stopped`。同一厂商账号和地域的回执摘要只能覆盖一个用例。通过结果记录在 `receipt_loss_witness.passed`。观测到的厂商事实由策略批准的独立观测器签署。
 
+### Kubernetes 工作负载滚动重启发布证据
+
+对腾讯云 TKE、阿里云 ACK、华为云 CCE 分别执行。批准策略设置 `require_api_revision: true` 和 `require_worker_revision: true`。每条 `restart-workload` 用例在 `workload_restart` 固定 `cluster_id`、`kind`、`namespace`、`name`、`uid`、字符串格式的 `generation`、`replicas` 和 `/version` 返回的 `kubernetes_git_version`。`provider_api_version` 填厂商集群盘点报告的版本。每个厂商、账号、地域、集群、工作负载类型和版本组合须有成功用例。
+
+在批准窗口内刷新厂商集群盘点和工作负载快照，由项目操作员提交重启，再由独立审批人批准。成功后用候选构建执行[只读采证命令](../resources/kubernetes.md#核对滚动重启的发布证据)。将报告的相对 `path` 和 `sha256` 写入对应签名记录的 `workload_restart`，每项成功用例独立归档。操作关联由工作负载标记与账本提供，签名记录的 `provider_request_id` 留空。
+
+发布门禁从部署的 API 读取操作详情及事件，核对指定构建、审批事件、单次派发、成功终态、操作标记与控制器和 Pod 收敛，并核对签名报告中的受理绑定和两个版本来源。诊断见 `cases[].workload_restart` 与 `cases[].issues`。审阅人在签名前核对实际厂商环境、应用探针、原始结果与回退记录。
+
 ### Kubernetes 工作负载扩缩容发布证据
 
 `scale-workload` 用例须在批准策略中指定实际的 `provider_api_version`，并填写 `workload_scale`。以下示例批准在某个集群中将指定 Deployment 从 0 调整为 4。每个已批准的厂商、账号、地域、版本、父集群和工作负载类型组合都须有通过门禁的成功用例。

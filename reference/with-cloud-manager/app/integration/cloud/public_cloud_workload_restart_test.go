@@ -169,6 +169,8 @@ func testPublicCloudWorkloadRestart(t *testing.T, cluster *clusterFixture) {
 		detail.WorkloadRestartIntent.Snapshot != snapshot.Snapshot || detail.WorkloadRestartIntent.Replicas != 1 {
 		t.Fatalf("restart admission evidence lost: %+v", detail)
 	}
+	verifyRestartEvidence(t, db, f, detail, workerPath, actor)
+	check(id, "succeeded", "workload_restart_converged", 2)
 	next, err := inventory.NewStore(db).ReadClusterWorkloads(ctx, actor, query)
 	if err != nil || len(next.Workloads) != 1 || next.Snapshot == snapshot.Snapshot || next.Workloads[0].Generation != 8 ||
 		next.Workloads[0].Ready == nil || *next.Workloads[0].Ready != 1 {

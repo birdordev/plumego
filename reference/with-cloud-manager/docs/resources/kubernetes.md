@@ -235,7 +235,7 @@ Worker 以数据库时间记录伸缩读回的起点。结案时若已发布的�
 
 ## Deployment 与 StatefulSet 滚动重启
 
-应用 `0300_workload_restart`，升级 API、盘点控制器和长任务 Worker，再回采工作负载快照。新版快照附带字符串格式的 `generation`。部署绑定账号、地域、集群、命名空间与资源类型后，支持腾讯云 TKE、阿里云 ACK 和华为云 CCE。仅受理启用管理的集群内目标，要求 Deployment 或 StatefulSet 有 1 至 100 个副本。
+应用 `0300_workload_restart` 和 `0301_workload_restart_admission`，升级 API、盘点控制器和长任务 Worker，再回采工作负载快照。新版快照附带字符串格式的 `generation`。部署绑定账号、地域、集群、命名空间与资源类型后，支持腾讯云 TKE、阿里云 ACK 和华为云 CCE。仅受理启用管理的集群内目标，要求 Deployment 或 StatefulSet 有 1 至 100 个副本。
 
 在 Worker 的云账号私有配置中，通过 `kubernetes_restart_writers` 为明确启用的 `地域/集群ID` 配置独立写入凭据文件的绝对路径。文件沿用工作负载只读配置格式，必须匹配云账号身份、凭据代次、TLS 信任和命名空间锚点。写入身份只需读取锚点和对明确授权的 `apps/deployments`、`apps/statefulsets` 执行 `patch`。只读身份还需读取目标资源并列举 Pod，Deployment 需要列举 ReplicaSet。重启和缩放各用独立的写入配置。
 
@@ -249,3 +249,15 @@ cloud-manager operations restart-workload tenant-id project-id \
 Worker 在写入前复核审批权限、快照记录的 UID、控制器代次与副本数，并要求原有 Pod 全部就绪。Paused、Recreate、OnDelete 或带分区的工作负载不满足派发条件。平台用 UID 与 `resourceVersion` 固定目标，一次条件更新 Pod 模板中的 `cloud-manager.plumego.io/restart-operation` 注解。扩缩容与重启共享集群的操作互斥。 [Kubernetes 条件更新](https://kubernetes.io/docs/reference/using-api/api-concepts/#updates-to-existing-resources)
 
 成功要求该操作的注解存在、控制器代次精确推进一代，且新版副本全部可用、旧 Pod 已退出。响应断开后只用只读身份核对，撤下写入配置后仍可通过操作中心或 `retry-observation` 继续观察。若 HPA、GitOps 或其他写入推进了代次，结果进入待复核。回退 Worker 前冻结新重启并收敛已派发操作。旧 Worker 不领取新版重启队列。
+
+### 核对滚动重启的发布证据
+
+项目管理员使用 `CLOUD_MANAGER_API_TOKEN`、主库连接和 `CLOUD_MANAGER_WORKER_PROFILES` 执行采证。使用发布候选构建，在操作成功后、下一次扩缩容或重启前运行。
+
+```sh
+cloud-manager verify-workload-restart tenant-id project-id operation-id > workload-restart.json
+```
+
+命令使用工作负载只读身份。该身份需保有现有命名空间锚点、控制器、Pod 和 ReplicaSet 权限，以及对非资源 URL `/version` 的 `get` 权限。命令在观测前后比对 API Server 的 `gitVersion`，并核对操作标记、控制器代次、更新副本及 Pod 就绪状态。StatefulSet 还需校验更新版本及所属 Pod。报告记录厂商盘点版本与 Kubernetes API Server 版本。授权、凭据、归属或受理条件在采证中发生变化时，命令退出并丢弃当次报告。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [滚动重启发布验收](../acceptance/release.md#kubernetes-工作负载滚动重启发布证据)
+
+`0301_workload_restart_admission` 应用前受理的操作仍可执行。发布取证需使用新版提交受理的操作，由操作详情记录受理时的厂商盘点版本、观测时间、凭据代次和归属版本。

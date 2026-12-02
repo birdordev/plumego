@@ -12,6 +12,7 @@ import (
 
 const restartWriterBearer = "fixture-restart-only-kubernetes-writer"
 const restartMarkerKey = "cloud-manager.plumego.io/restart-operation"
+const restartEvidenceGitVersion = "v1.30.4-fixture.1"
 
 type restartFixture struct {
 	kind, resource string
@@ -23,6 +24,8 @@ type restartFixture struct {
 	paused         bool
 	conflict       bool
 	patchCalls     int
+	versionChanged atomic.Bool
+	versionReads   atomic.Int32
 }
 
 func (f *restartFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) bool {
@@ -30,7 +33,7 @@ func (f *restartFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Requ
 	const root = "/apis/apps/v1/namespaces/allowed/"
 	path := r.URL.Path
 	switch path {
-	case root + "deployments", root + "statefulsets", root + f.resource + "/billing", root + "replicasets", "/api/v1/namespaces/allowed/pods":
+	case root + "deployments", root + "statefulsets", root + f.resource + "/billing", root + "replicasets", "/api/v1/namespaces/allowed/pods", "/version":
 	default:
 		return false
 	}
@@ -50,6 +53,12 @@ func (f *restartFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Requ
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch path {
+	case "/version":
+		version := restartEvidenceGitVersion
+		if f.versionReads.Add(1)%2 == 0 && f.versionChanged.Load() {
+			version = "v1.30.5-fixture.1"
+		}
+		writeWorkloadFixture(t, w, map[string]string{"gitVersion": version})
 	case root + f.resource + "/billing":
 		if writer {
 			f.patch(t, w, r)

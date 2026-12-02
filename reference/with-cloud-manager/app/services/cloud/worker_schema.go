@@ -45,7 +45,7 @@ func workerMigrationGroups(cfg WorkerConfig) []workerMigrationGroup {
 		}},
 		workerMigrationGroup{"DNS record type operation schema is unavailable", []string{operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration}},
 		workerMigrationGroup{"workload scaling schema is unavailable", []string{operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration}},
-		workerMigrationGroup{"workload restart schema is unavailable", []string{operations.WorkloadRestartMigration}},
+		workerMigrationGroup{"workload restart schema is unavailable", []string{operations.WorkloadRestartMigration, operations.WorkloadRestartAdmissionMigration}},
 		workerMigrationGroup{"database backup operation schema is unavailable", []string{
 			operations.AlibabaDatabaseBackupMigration, operations.TencentDatabaseBackupMigration, operations.RDSDatabaseBackupEnginesMigration,
 			operations.DatabaseRecoveryBackupsMigration, operations.HuaweiDatabaseRecoveryEnginesMigration,

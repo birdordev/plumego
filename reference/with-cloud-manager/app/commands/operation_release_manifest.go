@@ -44,21 +44,22 @@ type operationReleasePolicy struct {
 }
 
 type operationReleaseCase struct {
-	WorkloadScale              *releaseWorkloadScaleCase `json:"workload_scale,omitempty"`
-	Target                     *releaseOperationTarget   `json:"target,omitempty"`
-	Name                       string                    `json:"name"`
-	Provider                   string                    `json:"provider"`
-	Account                    string                    `json:"account"`
-	Region                     string                    `json:"region"`
-	Action                     string                    `json:"action"`
-	ExpectedStatus             string                    `json:"expected_status"`
-	ExpectedResourceKind       provider.Kind             `json:"resource_kind,omitempty"`
-	ProviderAPIVersion         string                    `json:"provider_api_version,omitempty"`
-	ExpectNoDispatch           bool                      `json:"expect_no_dispatch,omitempty"`
-	RequireReceiptLossReadback bool                      `json:"require_receipt_loss_readback,omitempty"`
-	ReceiptLossWitnessKey      string                    `json:"receipt_loss_witness_public_key,omitempty"`
-	SourceAccount              string                    `json:"source_account,omitempty"`
-	SourceRegion               string                    `json:"source_region,omitempty"`
+	WorkloadScale              *releaseWorkloadScaleCase   `json:"workload_scale,omitempty"`
+	WorkloadRestart            *releaseWorkloadRestartCase `json:"workload_restart,omitempty"`
+	Target                     *releaseOperationTarget     `json:"target,omitempty"`
+	Name                       string                      `json:"name"`
+	Provider                   string                      `json:"provider"`
+	Account                    string                      `json:"account"`
+	Region                     string                      `json:"region"`
+	Action                     string                      `json:"action"`
+	ExpectedStatus             string                      `json:"expected_status"`
+	ExpectedResourceKind       provider.Kind               `json:"resource_kind,omitempty"`
+	ProviderAPIVersion         string                      `json:"provider_api_version,omitempty"`
+	ExpectNoDispatch           bool                        `json:"expect_no_dispatch,omitempty"`
+	RequireReceiptLossReadback bool                        `json:"require_receipt_loss_readback,omitempty"`
+	ReceiptLossWitnessKey      string                      `json:"receipt_loss_witness_public_key,omitempty"`
+	SourceAccount              string                      `json:"source_account,omitempty"`
+	SourceRegion               string                      `json:"source_region,omitempty"`
 }
 
 type releaseOperationTarget struct {
@@ -100,6 +101,7 @@ type operationEvidenceRecord struct {
 	WorkloadIsolation           *releaseWorkloadIsolationArchive `json:"workload_isolation,omitempty"`
 	WorkloadAccessPreflight     *releaseArtifact                 `json:"workload_access_preflight,omitempty"`
 	WorkloadConvergence         *releaseArtifact                 `json:"workload_convergence,omitempty"`
+	WorkloadRestart             *releaseArtifact                 `json:"workload_restart,omitempty"`
 	ReceiptLossWitnessSignature *releaseArtifact                 `json:"receipt_loss_witness_signature,omitempty"`
 	Failures                    releaseFailureCounters           `json:"failures"`
 }
@@ -145,8 +147,8 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	}
 	names := make(map[string]bool, len(policy.Cases))
 	type versionedScope struct {
-		scope                          [4]string
-		version, cluster, workloadKind string
+		scope                                      [4]string
+		version, cluster, workloadKind, gitVersion string
 	}
 	scopes := make(map[versionedScope]bool)
 	var isolatedWorkload, preflightWorkload, convergedWorkload bool
@@ -161,6 +163,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			(c.Target != nil && !c.Target.valid(c.Action)) ||
 			!c.validExpectedResourceKind() ||
 			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(policy, c) ||
+			!validReleaseWorkloadRestartCase(policy, c) ||
 			!validReleaseReceiptLossCase(policy, c) || !validReleaseReceiptLossWitnessPolicy(policy, c) {
 			return policy, nil, invalid
 		}
@@ -171,6 +174,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			isolatedWorkload = isolatedWorkload || c.WorkloadScale.IsolationManifestSHA256 != ""
 			preflightWorkload = preflightWorkload || requiresWorkloadAccessPreflight(policy, c)
 			convergedWorkload = convergedWorkload || requiresWorkloadConvergence(policy, c)
+		}
+		if c.WorkloadRestart != nil {
+			scope.cluster, scope.workloadKind, scope.gitVersion = c.WorkloadRestart.ClusterID, c.WorkloadRestart.Kind, c.WorkloadRestart.KubernetesGitVersion
 		}
 		scopes[scope] = scopes[scope] || c.ExpectedStatus == "succeeded"
 	}
@@ -236,6 +242,10 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 		if c.WorkloadScale != nil && entry.AssetID != c.WorkloadScale.ClusterID {
 			return nil, bundle, errors.New("operation release evidence does not match the approved workload cluster")
 		}
+		if (entry.WorkloadRestart != nil) != requiresWorkloadRestartEvidence(c) ||
+			(c.WorkloadRestart != nil && (entry.AssetID != c.WorkloadRestart.ClusterID || entry.ProviderRequestID != "")) {
+			return nil, bundle, errors.New("workload restart evidence does not match the approved case")
+		}
 		if !releaseWorkloadIsolationArchiveMatches(c, entry.WorkloadIsolation) {
 			return nil, bundle, errors.New("operation release evidence does not match the approved workload watch isolation manifest")
 		}
@@ -273,6 +283,7 @@ func (r operationEvidenceRecord) valid() bool {
 		(r.WorkloadIsolation != nil && !r.WorkloadIsolation.valid()) ||
 		(r.WorkloadAccessPreflight != nil && !r.WorkloadAccessPreflight.valid()) ||
 		(r.WorkloadConvergence != nil && !r.WorkloadConvergence.valid()) ||
+		(r.WorkloadRestart != nil && !r.WorkloadRestart.valid()) ||
 		(r.ReceiptLossWitnessSignature != nil && !r.ReceiptLossWitnessSignature.valid()) {
 		return false
 	}

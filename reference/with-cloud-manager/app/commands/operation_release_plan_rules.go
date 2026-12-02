@@ -45,6 +45,9 @@ func buildReleaseRolloutPlan(cases []operationReleaseCase) releaseRolloutPlan {
 		if c.Target != nil {
 			kind = c.Target.ResourceKind
 		}
+		if c.WorkloadRestart != nil {
+			kind = provider.KubernetesCluster
+		}
 		if c.Action == "copy-image" {
 			kind = provider.Image
 			destination.CopyDirection, destination.PeerAccount, destination.PeerRegion = "destination", c.SourceAccount, c.SourceRegion

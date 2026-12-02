@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"time"
 
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
@@ -15,9 +16,14 @@ import (
 const restartWorkload = "restart-workload"
 const workloadRestartTopic = "cmp.kubernetes.workload-restart.v1"
 const WorkloadRestartMigration = "0300_workload_restart"
+const WorkloadRestartAdmissionMigration = "0301_workload_restart_admission"
+const WorkloadRestartConverged = "workload_restart_converged"
 
 func MigrateWorkloadRestart(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, WorkloadRestartMigration)
+	if err := dbschema.Apply(ctx, db, WorkloadRestartMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, WorkloadRestartAdmissionMigration)
 }
 
 type WorkloadRestartInput struct {
@@ -30,7 +36,11 @@ type WorkloadRestartInput struct {
 
 type WorkloadRestartIntent struct {
 	provider.WorkloadRestartChange
-	Snapshot string `json:"snapshot"`
+	Snapshot           string    `json:"snapshot"`
+	KubernetesVersion  string    `json:"kubernetes_version,omitempty"`
+	VersionObservedAt  time.Time `json:"version_observed_at,omitzero"`
+	CredentialRevision int64     `json:"credential_revision,string"`
+	OwnershipRevision  int64     `json:"ownership_revision,string"`
 }
 
 func (s Store) SubmitWorkloadRestart(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input WorkloadRestartInput) (Operation, error) {
@@ -62,11 +72,16 @@ func (s Store) SubmitWorkloadRestart(ctx context.Context, token string, scope id
 			if !change.Valid() {
 				return nil, identity.ErrAccountStale
 			}
+			version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, input.AssetID)
+			if err != nil {
+				return nil, err
+			}
 			return func(id string) error {
 				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_workload_restart_intents
-					(operation_id,uid,namespace,kind,name,generation,replicas,admission_snapshot_id)
-					VALUES ($1,$2,$3,$4,$5,$6,$7,$8::uuid)`,
-					id, change.UID, change.Namespace, change.Kind, change.Name, change.Generation, change.Replicas, input.Snapshot)
+					(operation_id,uid,namespace,kind,name,generation,replicas,admission_snapshot_id,admission_cluster_version,admission_version_observed_at)
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8::uuid,NULLIF($9,''),CASE WHEN $9<>'' THEN $10::timestamptz END)`,
+					id, change.UID, change.Namespace, change.Kind, change.Name, change.Generation, change.Replicas,
+					input.Snapshot, version.Version, version.ObservedAt)
 				return err
 			}, nil
 		})
@@ -80,11 +95,17 @@ type workloadRestartRecord struct {
 
 func readWorkloadRestartIntent(ctx context.Context, tx *sql.Tx, id string) (workloadRestartRecord, error) {
 	var intent workloadRestartRecord
+	var versionObservedAt sql.NullTime
 	err := tx.QueryRowContext(ctx, `SELECT i.uid,i.namespace,i.kind,i.name,i.generation,i.replicas,i.admission_snapshot_id::text,
+		COALESCE(i.admission_cluster_version,''),i.admission_version_observed_at,o.credential_revision,o.ownership_revision,
 		o.scope_id,i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision
 		FROM cmp_workload_restart_intents AS i JOIN cmp_instance_operations AS o USING(operation_id) WHERE i.operation_id=$1`, id).
 		Scan(&intent.UID, &intent.Namespace, &intent.Kind, &intent.Name, &intent.Generation, &intent.Replicas, &intent.Snapshot,
+			&intent.KubernetesVersion, &versionObservedAt, &intent.CredentialRevision, &intent.OwnershipRevision,
 			&intent.scopeID, &intent.observer.principal, &intent.observer.membership, &intent.observer.credential)
+	if versionObservedAt.Valid {
+		intent.VersionObservedAt = versionObservedAt.Time.UTC()
+	}
 	return intent, err
 }
 
@@ -108,6 +129,15 @@ func checkWorkloadRestart(ctx context.Context, tx *sql.Tx, w *work) (inventory.M
 		}
 		if item.Generation != intent.Generation || item.Desired == nil || *item.Desired != intent.Replicas {
 			return inventory.MutationTarget{}, identity.ErrAccountStale
+		}
+		if intent.KubernetesVersion != "" {
+			version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, w.AssetID)
+			if err != nil {
+				return inventory.MutationTarget{}, err
+			}
+			if version.Version != intent.KubernetesVersion {
+				return inventory.MutationTarget{}, identity.ErrAccountStale
+			}
 		}
 	}
 	return target, nil

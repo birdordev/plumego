@@ -9,7 +9,7 @@ import (
 	"with-cloud-manager/internal/provider/kubernetes"
 )
 
-func connectWorkloadRestarter(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string, dispatch bool) (provider.WorkloadRestarter, error) {
+func connectWorkloadRestarter(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string, dispatch bool) (*kubernetes.WorkloadRestartClient, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

@@ -55,6 +55,7 @@ type operationReleaseResult struct {
 	WorkloadIsolation       *releaseWorkloadIsolationResult     `json:"workload_isolation,omitempty"`
 	WorkloadAccessPreflight *releaseWorkloadPreflightResult     `json:"workload_access_preflight,omitempty"`
 	WorkloadConvergence     *releaseWorkloadConvergenceResult   `json:"workload_convergence,omitempty"`
+	WorkloadRestart         *releaseWorkloadRestartResult       `json:"workload_restart,omitempty"`
 	WorkloadRestore         *releaseWorkloadRestoreResult       `json:"workload_restore,omitempty"`
 	ReceiptLossWitness      *releaseReceiptLossWitnessResult    `json:"receipt_loss_witness,omitempty"`
 }
@@ -145,6 +146,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		var isolation *releaseWorkloadIsolationResult
 		var preflight *releaseWorkloadPreflightResult
 		var convergence *releaseWorkloadConvergenceResult
+		var restart *releaseWorkloadRestartResult
 		var receiptLossWitness *releaseReceiptLossWitnessResult
 		if len(issues) == 0 {
 			ok, checked := providerScopes[c.scope()]
@@ -182,6 +184,13 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 				issues = append(issues, checked.Issue)
 			}
 		}
+		if len(issues) == 0 && entry.WorkloadRestart != nil {
+			checked := verifyWorkloadRestartEvidence(archive, policy, c, *entry.WorkloadRestart, verified)
+			restart = &checked
+			if !checked.Passed {
+				issues = append(issues, checked.Issue)
+			}
+		}
 		if len(issues) == 0 && entry.ReceiptLossWitnessSignature != nil {
 			checked := verifyReleaseReceiptLossWitness(archive, policyDigest, policy, c, entry, verified, providerReceipts)
 			receiptLossWitness = &checked
@@ -194,7 +203,8 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
-			WorkloadIsolation: isolation, WorkloadAccessPreflight: preflight, WorkloadConvergence: convergence, ReceiptLossWitness: receiptLossWitness})
+			WorkloadIsolation: isolation, WorkloadAccessPreflight: preflight, WorkloadConvergence: convergence,
+			WorkloadRestart: restart, ReceiptLossWitness: receiptLossWitness})
 		report.Passed = report.Passed && len(issues) == 0
 	}
 	if policy.RequireWorkloadConvergence && !verifyWorkloadRestorations(report.Cases, verifiedOperations) {
@@ -323,6 +333,9 @@ func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operat
 	if issue := releaseWorkloadIntentIssue(c, op); issue != "" {
 		return verified, issue
 	}
+	if issue := releaseWorkloadRestartIntentIssue(policy, c, op); issue != "" {
+		return verified, issue
+	}
 	verified, issue := verifyReleaseOperationEvents(ctx, target.JoinPath("events"), policy, c, op, token, transport)
 	verified.operation = op
 	if issue == "" && policy.RequireRolloutCoverage {
@@ -365,7 +378,8 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				readback.observations++
 				readback.observing = event
 			}
-			if requireHPABlock && event.Status == "queued" && last.Status == "awaiting_approval" && !event.RecordedAt.Before(last.RecordedAt) {
+			if (requireHPABlock || requiresWorkloadRestartEvidence(c)) &&
+				event.Status == "queued" && last.Status == "awaiting_approval" && !event.RecordedAt.Before(last.RecordedAt) {
 				workloadApproved = event
 			}
 			last = event
@@ -378,6 +392,9 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				return verified, unverified
 			}
 			if issue := releaseWorkloadDispatchIssue(c, op, dispatches); issue != "" {
+				return verified, issue
+			}
+			if issue := releaseWorkloadRestartLifecycleIssue(c, op, workloadApproved, verified.dispatchEvent, last, dispatches); issue != "" {
 				return verified, issue
 			}
 			if issue := releaseOperationDispatchIssue(policy, c, op, dispatches, dispatchRevision); issue != "" {

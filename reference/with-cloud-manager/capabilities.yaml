@@ -8,6 +8,7 @@ platform:
   priority-cloud-workload-scale-to-zero: explicit-worker-opt-in-independent-review-and-statefulset-claim-retention-check
   signed-workload-rollout-convergence: controller-replica-counts-and-observed-pod-ownership-with-statefulset-revision-proof
   priority-cloud-workload-restart: independently-approved-generation-bound-and-conditional-pod-template-rollout-with-read-only-recovery
+  signed-workload-restart-release: approved-build-and-inventory-version-with-live-kubernetes-version-pod-rollout-and-single-dispatch-evidence
   signed-workload-access-preflight: approved-build-and-provider-version-bound-to-operation-admission-snapshot-and-revisions
   signed-workload-hpa-block-evidence: approved-worker-revision-and-anchored-terminal-reason-with-zero-dispatch
   signed-power-receipt-loss-readback: ordered-ledger-evidence-for-one-dispatch-and-read-only-start-or-stop-convergence

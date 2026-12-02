@@ -132,22 +132,33 @@ func (c *WorkloadRestartClient) sendRestart(ctx context.Context, change provider
 }
 
 func (c *WorkloadRestartClient) ObserveWorkloadRestart(ctx context.Context, change provider.WorkloadRestartChange, id string) (provider.ActionResult, error) {
-	if !change.Valid() || !provider.ValidWorkloadUID(id) {
-		return "", &provider.Failure{Kind: provider.Unauthorized}
-	}
-	proof, err := c.reader.readWorkloadConvergence(ctx, change.WorkloadScaleTarget, func(item convergenceWorkload) error {
-		return checkRestartMarker(item, change, id)
-	})
+	proof, err := c.readRestartConvergence(ctx, change, id)
 	if errors.Is(err, errRestartPending) {
 		return provider.ActionPending, nil
 	}
 	if err != nil {
 		return "", err
 	}
-	if proof.Matches(change.Kind, change.Replicas) {
+	if proof.MatchesRestart(change, id) {
 		return provider.ActionSucceeded, nil
 	}
 	return provider.ActionPending, nil
+}
+
+func (c *WorkloadRestartClient) readRestartConvergence(ctx context.Context, change provider.WorkloadRestartChange, id string) (provider.WorkloadRestartObservation, error) {
+	var result provider.WorkloadRestartObservation
+	if !change.Valid() || !provider.ValidWorkloadUID(id) {
+		return result, &provider.Failure{Kind: provider.Unauthorized}
+	}
+	proof, err := c.reader.readWorkloadConvergence(ctx, change.WorkloadScaleTarget, func(item convergenceWorkload) error {
+		result.Marker = item.Spec.Template.Metadata.Annotations.RestartOperation
+		return checkRestartMarker(item, change, id)
+	})
+	if err != nil {
+		return provider.WorkloadRestartObservation{}, err
+	}
+	result.WorkloadConvergence = proof
+	return result, nil
 }
 
 func checkRestartMarker(item convergenceWorkload, change provider.WorkloadRestartChange, id string) error {
