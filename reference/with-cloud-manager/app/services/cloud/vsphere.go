@@ -62,7 +62,7 @@ func scanScheduledVSphere(ctx context.Context, db *sql.DB, task controller.Task,
 	if task.Key.Region != "" && !slices.Contains(profile.Datacenters, task.Key.Region) {
 		return &provider.Failure{Kind: provider.Unauthorized}
 	}
-	if err := verifyScheduledProfile(ctx, db, task, profile.Ref, "vsphere:"+profile.VCenterUUID); err != nil {
+	if err := verifyScheduledProfile(ctx, db, task, profile.Ref, profile.Identity()); err != nil {
 		return err
 	}
 	budget := &scheduledReadBudget{store: controller.NewStore(db), task: task}

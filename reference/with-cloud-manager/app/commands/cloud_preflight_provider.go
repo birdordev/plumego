@@ -11,12 +11,16 @@ import (
 	"with-cloud-manager/internal/provider/awsec2"
 	"with-cloud-manager/internal/provider/openstack"
 	"with-cloud-manager/internal/provider/publiccloud"
+	"with-cloud-manager/internal/provider/redfish"
+	"with-cloud-manager/internal/provider/vsphere"
 )
 
 type preflightProfile struct {
 	config    cloud.PublicCloudProfile
 	aws       cloud.AWSProfile
 	openstack cloud.OpenStackProfile
+	vsphere   cloud.VSphereProfile
+	redfish   cloud.RedfishProfile
 	issue     string
 }
 
@@ -25,6 +29,18 @@ func supportsPreflightCredentialRejection(vendor string) bool {
 }
 
 func validPreflightProviderScope(c cloudPreflightCase) bool {
+	if c.Kind == provider.Region {
+		return false
+	}
+	switch c.Provider {
+	case provider.VSphere:
+		return vsphere.SupportsInventory(c.Region, c.Kind)
+	case provider.Redfish:
+		return redfish.SupportsInventory(c.Region, c.Kind)
+	}
+	if c.Kind == provider.BareMetal {
+		return false
+	}
 	if c.Provider == awsec2.Name || c.Provider == openstack.Name {
 		switch c.Kind {
 		case provider.Instance, provider.Volume, provider.Network, provider.Subnet, provider.SecurityGroup,
@@ -52,6 +68,10 @@ func preflightProfileEnv(vendor string) string {
 		return "CLOUD_MANAGER_AWS_PROFILE"
 	case openstack.Name:
 		return "CLOUD_MANAGER_OPENSTACK_PROFILE"
+	case provider.VSphere:
+		return "CLOUD_MANAGER_VSPHERE_PROFILE"
+	case provider.Redfish:
+		return "CLOUD_MANAGER_REDFISH_PROFILE"
 	default:
 		return ""
 	}
@@ -66,6 +86,10 @@ func readPreflightProfile(path string, c cloudPreflightCase) preflightProfile {
 		target, ref = &profile.aws, &profile.aws.Ref
 	case openstack.Name:
 		target, ref = &profile.openstack, &profile.openstack.Ref
+	case provider.VSphere:
+		target, ref = &profile.vsphere, &profile.vsphere.Ref
+	case provider.Redfish:
+		target, ref = &profile.redfish, &profile.redfish.Ref
 	}
 	if path == "" || cloud.LoadPrivateProfile(path, target) != nil {
 		return preflightProfile{issue: "profile_unavailable"}
@@ -83,6 +107,10 @@ func (p preflightProfile) matchesScope(c cloudPreflightCase) bool {
 		return err == nil && expected == c.ExpectedIdentity && p.aws.Region == c.Region
 	case openstack.Name:
 		return p.openstack.Site+":"+p.openstack.Project == c.ExpectedIdentity
+	case provider.VSphere:
+		return p.vsphere.Identity() == c.ExpectedIdentity && slices.Contains(p.vsphere.Datacenters, c.Region)
+	case provider.Redfish:
+		return p.redfish.Identity() == c.ExpectedIdentity && p.redfish.Site == c.Region
 	default:
 		expected := p.config.AccountID
 		if c.Provider == provider.HuaweiECS {
@@ -97,44 +125,88 @@ type preflightDiscovery interface {
 	Identity() string
 }
 
-func (p *preflightProfile) connect(ctx context.Context, vendor string, transport http.RoundTripper, budget *preflightRequestBudget) (preflightDiscovery, error) {
-	switch vendor {
+func (p *preflightProfile) connect(ctx context.Context, entry cloudPreflightCase, transport http.RoundTripper, budget *preflightRequestBudget) (preflightDiscovery, func(context.Context) error, error) {
+	readBudget := func(ctx context.Context, _ bool) error { return budget.take(ctx) }
+	switch entry.Provider {
 	case awsec2.Name:
-		return awsec2.ConnectWithTransport(ctx, p.aws.Config, budget.transport(transport))
+		client, err := awsec2.ConnectWithTransport(ctx, p.aws.Config, budget.transport(transport))
+		return client, nil, err
 	case openstack.Name:
-		return openstack.Connect(ctx, p.openstack.Config, &http.Client{Transport: budget.transport(transport)})
+		client, err := openstack.Connect(ctx, p.openstack.Config, &http.Client{Transport: budget.transport(transport)})
+		return client, nil, err
+	case provider.VSphere:
+		config := p.vsphere.Config
+		config.Datacenters = []string{entry.Region}
+		client, err := vsphere.ConnectWithRequestBudget(ctx, config, transport, budget.takeVSphere)
+		if err != nil {
+			return nil, nil, err
+		}
+		return client, client.CloseVerified, nil
+	case provider.Redfish:
+		client, err := redfish.ConnectWithReadBudget(ctx, p.redfish.Config, transport, readBudget)
+		if err != nil {
+			return nil, nil, err
+		}
+		return client, func(context.Context) error {
+			client.Close()
+			return nil
+		}, nil
 	default:
-		return publiccloud.ConnectWithReadBudget(ctx, vendor, p.config.Config, transport, func(callCtx context.Context, _ bool) error {
-			return budget.take(callCtx)
-		})
+		client, err := publiccloud.ConnectWithReadBudget(ctx, entry.Provider, p.config.Config, transport, readBudget)
+		return client, nil, err
 	}
 }
 
 // AWS SDK 的凭据加载可能使用独立的请求上下文。
 type preflightRequestBudget struct {
-	ctx       context.Context
-	max       int
-	mu        sync.Mutex
-	requests  int
-	exhausted bool
-	finished  bool
+	ctx          context.Context
+	max          int
+	mu           sync.Mutex
+	requests     int
+	cleanupSlots int
+	exhausted    bool
+	finished     bool
 }
 
 func (b *preflightRequestBudget) take(ctx context.Context) error {
+	return b.takeRequest(ctx, 0, false)
+}
+
+func (b *preflightRequestBudget) takeVSphere(ctx context.Context, class vsphere.RequestClass) error {
+	switch class {
+	case vsphere.RequestCleanup:
+		return b.takeRequest(ctx, 0, true)
+	case vsphere.RequestLogin, vsphere.RequestCreateView:
+		return b.takeRequest(ctx, 1, false)
+	default:
+		return b.take(ctx)
+	}
+}
+
+func (b *preflightRequestBudget) takeRequest(ctx context.Context, cleanupReserve int, cleanup bool) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := b.ctx.Err(); err != nil {
-		return err
-	}
 	if b.finished {
 		return context.Canceled
 	}
-	if b.requests >= b.max {
-		b.exhausted = true
-		return errPreflightBudget
+	if cleanup {
+		if b.cleanupSlots == 0 {
+			b.exhausted = true
+			return errPreflightBudget
+		}
+		b.cleanupSlots--
+	} else {
+		if err := b.ctx.Err(); err != nil {
+			return err
+		}
+		if b.requests+b.cleanupSlots+cleanupReserve >= b.max {
+			b.exhausted = true
+			return errPreflightBudget
+		}
+		b.cleanupSlots += cleanupReserve
 	}
 	b.requests++
 	return nil

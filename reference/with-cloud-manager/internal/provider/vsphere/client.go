@@ -56,7 +56,7 @@ type serviceContent struct {
 type Client struct {
 	endpoint    *url.URL
 	http        http.Client
-	beforeRead  func(context.Context, bool) error
+	beforeCall  func(context.Context, RequestClass) error
 	content     serviceContent
 	identity    string
 	datacenters map[string]provider.Object
@@ -64,11 +64,25 @@ type Client struct {
 }
 
 func Connect(ctx context.Context, cfg Config, transport http.RoundTripper) (*Client, error) {
-	return ConnectWithReadBudget(ctx, cfg, transport, nil)
+	return ConnectWithRequestBudget(ctx, cfg, transport, nil)
 }
 
 // ConnectWithReadBudget 在发现服务、登录和读取时检查额度与当前租约。
-func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.RoundTripper, beforeRead func(context.Context, bool) error) (_ *Client, result error) {
+func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.RoundTripper, beforeRead func(context.Context, bool) error) (*Client, error) {
+	if beforeRead == nil {
+		return Connect(ctx, cfg, transport)
+	}
+	return ConnectWithRequestBudget(ctx, cfg, transport, func(ctx context.Context, class RequestClass) error {
+		if class == RequestCleanup {
+			// 已创建的会话和视图在任务撤销后仍需尝试释放。
+			return nil
+		}
+		return beforeRead(ctx, class == RequestIdentity || class == RequestLogin)
+	})
+}
+
+// ConnectWithRequestBudget 在发送 SOAP 请求前区分身份、发现及本轮会话资源的创建和清理。
+func ConnectWithRequestBudget(ctx context.Context, cfg Config, transport http.RoundTripper, beforeCall func(context.Context, RequestClass) error) (_ *Client, result error) {
 	endpoint, err := url.Parse(cfg.Endpoint)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil ||
 		endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || endpoint.RawPath != "" ||
@@ -93,7 +107,7 @@ func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.Round
 	if err != nil {
 		return nil, errors.New("cannot initialize vSphere session")
 	}
-	c := &Client{endpoint: endpoint, beforeRead: beforeRead, http: http.Client{
+	c := &Client{endpoint: endpoint, beforeCall: beforeCall, http: http.Client{
 		Transport: transport, Jar: jar, Timeout: 25 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -129,7 +143,7 @@ func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.Round
 	if !c.hasSession() {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	c.identity = "vsphere:" + cfg.VCenterUUID
+	c.identity = cfg.Identity()
 	c.datacenters, err = c.verifyDatacenters(ctx, cfg.Datacenters)
 	if err != nil {
 		return nil, err
@@ -139,6 +153,8 @@ func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.Round
 
 func (c *Client) Identity() string { return c.identity }
 
+func (cfg Config) Identity() string { return "vsphere:" + cfg.VCenterUUID }
+
 func (c *Client) hasSession() bool {
 	return slices.ContainsFunc(c.http.Jar.Cookies(c.endpoint), func(cookie *http.Cookie) bool {
 		return cookie.Name == "vmware_soap_session" && cookie.Value != ""
@@ -146,14 +162,26 @@ func (c *Client) hasSession() bool {
 }
 
 func (c *Client) Close(ctx context.Context) error {
+	return c.close(ctx, false)
+}
+
+// CloseVerified 要求已连接的预检会话收到明确的注销成功响应。
+func (c *Client) CloseVerified(ctx context.Context) error {
+	return c.close(ctx, true)
+}
+
+func (c *Client) close(ctx context.Context, requireAcknowledgment bool) error {
 	defer c.http.CloseIdleConnections()
 	if !c.content.Session.valid("SessionManager") || !c.hasSession() {
+		if requireAcknowledgment {
+			return &provider.Failure{Kind: provider.InvalidResponse}
+		}
 		return nil
 	}
 	err := c.call(ctx, "Logout", struct {
 		Target reference `xml:"_this"`
 	}{c.content.Session}, new(struct{}))
-	if provider.IsFailure(err, provider.Unauthorized) {
+	if !requireAcknowledgment && provider.IsFailure(err, provider.Unauthorized) {
 		return nil
 	}
 	return err

@@ -131,6 +131,29 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 
 AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-manifest --repeat-since` 核对两轮已提交的全量盘点。第二页返回临时错误或限流时保留游标，调度器按厂商返回的 `Retry-After` 延后下一次领取。厂商明确拒绝资源读取时，当前游标失效。恢复授权后从首页开始，故障期间保留最近一次完整盘点及原有资产。
 
+### VMware 与 Redfish 只读盘点预检
+
+使用 `preflight-cloud` 在隔离站点核对证书、远端身份、读取范围和最少对象数。版本 1 读取 `CLOUD_MANAGER_VSPHERE_PROFILE` 与 `CLOUD_MANAGER_REDFISH_PROFILE`。版本 2 和 3 使用 `CLOUD_MANAGER_CONTROLLER_PROFILES`，已纳管项目可用版本 3 核对授权及凭据代次。现有三云的签名写入放量核验沿用原范围。
+
+| 厂商 | 身份和作用域 | 可核验的资源 |
+| --- | --- | --- |
+| `vmware-vsphere` | `vsphere:VCenter UUID`，`region` 填配置许可的数据中心 ID。每个用例只核验并打开该数据中心的视图。 | `instance`、`image`、`network` |
+| `redfish` | `redfish:服务 UUID:站点`，`region` 填站点。核验服务根身份后再带凭据读取 Systems。 | `bare-metal`，统计可见的物理设备 |
+
+```json
+{
+  "version": 1,
+  "cases": [
+    {"name":"lab-vcenter-vms","provider":"vmware-vsphere","expected_identity":"vsphere:815aa8c1-ddaa-45e4-939c-d06780291947","region":"datacenter-7","kind":"instance","minimum_objects":1,"max_requests":32},
+    {"name":"lab-bmc-systems","provider":"redfish","expected_identity":"redfish:c750f673-e41b-4dc6-8463-a3eb257322b4:lab-bmc","region":"lab-bmc","kind":"bare-metal","minimum_objects":1,"max_requests":32}
+  ]
+}
+```
+
+将示例中的身份、地域、对象数及预算换为批准值。VMware 将服务发现、登录、数据中心核验、视图创建、属性读取、视图销毁和注销都计入请求数。登录和创建视图前分别预留一条清理请求，额度不足时停止后续读取并尝试清理。注销失败报告 `session_cleanup_failed`。Redfish 的服务根、Systems 每页与每个成员读取各计一次，报告中的 `pages` 按适配器返回的逻辑页计数。
+
+使用可信系统证书或配置内的 `ca_pem`，按同一批准清单执行两轮，留存脱敏报告与候选构建。核对各用例的完整状态、请求预算和对象数。具备资产写入或电源操作权限的账号验收沿用独立用例。
+
 ### 已纳管范围采样
 
 按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。

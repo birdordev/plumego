@@ -188,7 +188,7 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 		}
 		global := c.Kind == provider.DNSZone || c.Kind == provider.ObjectBucket
 		if !validPreflightProviderScope(c) || !models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
-			!releaseIdentifier(c.ExpectedIdentity) || !c.Kind.Valid() || c.Kind == provider.Region || c.Kind == provider.BareMetal ||
+			!releaseIdentifier(c.ExpectedIdentity) || !c.Kind.Valid() ||
 			global != (c.Region == provider.DNSGlobalScope) || c.MaxRequests < 2 || c.MaxRequests > 256 ||
 			c.MinimumObjects == nil || *c.MinimumObjects < 0 || *c.MinimumObjects > maxPreflightObjects ||
 			duplicateName || scopes[scope] {
@@ -265,7 +265,7 @@ func checkCloudPreflight(ctx context.Context, selected preflightProfile, c cloud
 		return result
 	}
 	budget := preflightRequestBudget{ctx: ctx, max: c.MaxRequests}
-	client, err := selected.connect(ctx, c.Provider, transport, &budget)
+	client, closeClient, err := selected.connect(ctx, c, transport, &budget)
 	if err != nil {
 		result.Issue = preflightIssue(err)
 	} else if client.Identity() != c.ExpectedIdentity {
@@ -273,6 +273,14 @@ func checkCloudPreflight(ctx context.Context, selected preflightProfile, c cloud
 	} else {
 		scope := provider.Scope{Provider: c.Provider, RemoteIdentity: c.ExpectedIdentity, Region: c.Region, Kind: c.Kind}
 		result.Issue = scanCloudPreflight(ctx, client, scope, &result)
+	}
+	if closeClient != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		err := closeClient(cleanup)
+		cancel()
+		if err != nil && result.Issue == "" {
+			result.Issue = "session_cleanup_failed"
+		}
 	}
 	var exhausted bool
 	result.Requests, exhausted = budget.finish()

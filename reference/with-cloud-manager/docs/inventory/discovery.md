@@ -171,6 +171,8 @@ go run ./cmd/cloud-manager scan-openstack tenant-id openstack-account RegionOne 
 
 AWS 和 OpenStack 使用各自纳管命令的私有配置，也支持按项目核对已登记的只读账号。[AWS 与 OpenStack 预检范围及现场复验](../acceptance/inventory-and-capacity.md#aws-与-openstack-只读盘点预检)
 
+VMware 与 Redfish 的只读预检覆盖站点证书和批准资源。VMware 将销毁视图和注销纳入同一个请求预算。[VMware 与 Redfish 预检清单](../acceptance/inventory-and-capacity.md#vmware-与-redfish-只读盘点预检)
+
 登记账号时，腾讯云使用 `tencent-cvm`，阿里云使用 `alibaba-ecs`，华为云使用 `huawei-ecs`。三者使用现有账号登记 API、凭据代次、持久分页及项目资产 API。区域内可盘点 `zone`、`instance`、`network`、`subnet`、`security-group`、`security-group-rule`、`volume` 和 `image`。使用 `- region` 查看配置的地域范围。
 
 | 厂商 | 私有配置环境变量 | 远端身份绑定 | 手动扫描示例 |

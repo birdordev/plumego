@@ -43,10 +43,9 @@ func (c *Client) call(ctx context.Context, method string, input, output any) err
 	}
 	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
 	req.Header.Set("SOAPAction", `"urn:vim25/7.0"`)
-	// 清理仅释放当前客户端创建的会话或视图，任务撤销后也必须尝试。
-	cleanup := method == "Logout" || method == "DestroyView"
-	if c.beforeRead != nil && !cleanup {
-		if err := c.beforeRead(ctx, c.datacenters == nil); err != nil {
+	class := c.requestClass(method)
+	if c.beforeCall != nil {
+		if err := c.beforeCall(ctx, class); err != nil {
 			return err
 		}
 	}
@@ -60,7 +59,7 @@ func (c *Client) call(ctx context.Context, method string, input, output any) err
 	defer func() { _ = res.Body.Close() }()
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return &provider.Failure{Kind: provider.Unauthorized, RemoteAuthorizationDenied: !cleanup}
+		return &provider.Failure{Kind: provider.Unauthorized, RemoteAuthorizationDenied: class != RequestCleanup}
 	case http.StatusTooManyRequests:
 		return &provider.Failure{Kind: provider.Throttled, RetryAfter: provider.ParseRetryAfter(res.Header.Get("Retry-After"))}
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
@@ -89,7 +88,7 @@ func (c *Client) call(ctx context.Context, method string, input, output any) err
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if envelope.Body.fault != "" {
-		return classifyFault(envelope.Body.fault, !cleanup)
+		return classifyFault(envelope.Body.fault, class != RequestCleanup)
 	}
 	if res.StatusCode != http.StatusOK {
 		return &provider.Failure{Kind: provider.InvalidResponse}
