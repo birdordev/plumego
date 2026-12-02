@@ -8,19 +8,19 @@ import (
 	"with-cloud-manager/internal/identity"
 )
 
-func checkEvacuationPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, site string, input PlacementInput) error {
+func checkEvacuationPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, site string, input PlacementInput) (vmRecord, error) {
 	v, err := readVM(ctx, tx, actor, site, input.EvacuationVM, false)
 	if err != nil {
-		return err
+		return vmRecord{}, err
 	}
 	host, err := readHost(ctx, tx, actor, site, v.Host, false)
 	if err != nil {
-		return err
+		return vmRecord{}, err
 	}
 	if input.RequiredHost == v.Host || input.Network != v.Network || input.Capacity != v.Capacity || v.Capacity.GPU != 0 {
-		return ErrConflict
+		return vmRecord{}, ErrConflict
 	}
-	return checkFencedEvacuationSource(ctx, tx, v, host, host.Generation)
+	return v, checkFencedEvacuationSource(ctx, tx, v, host, host.Generation)
 }
 
 func checkFencedEvacuationSource(ctx context.Context, tx *sql.Tx, v vmRecord, host Host, generation int64) error {

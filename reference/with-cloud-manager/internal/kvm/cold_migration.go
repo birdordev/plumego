@@ -239,7 +239,7 @@ func checkColdMigrationTarget(v vmRecord, target Placement, host Host, evacuatio
 		return ErrStale
 	}
 	if target.State != "held" || target.Host == v.Host || target.Capacity != v.Capacity ||
-		target.Network != v.Network || target.Capacity.GPU != 0 ||
+		target.Network != v.Network || target.Capacity.GPU != 0 || target.Group != v.Group ||
 		host.FenceState != "" || host.Draining || target.SharedStoragePool != host.SharedStoragePool {
 		return ErrConflict
 	}

@@ -28,6 +28,11 @@ func prepareKVMVM(t *testing.T) (*sql.DB, http.Handler, http.Handler, kvm.Placem
 
 func prepareKVMVMWithPool(t *testing.T, pool *kvm.IPv4PoolSpec) (*sql.DB, http.Handler, http.Handler, kvm.Placement, kvm.VM) {
 	t.Helper()
+	return prepareKVMVMWithPlacement(t, pool, fixtureKVMPlacement())
+}
+
+func prepareKVMVMWithPlacement(t *testing.T, pool *kvm.IPv4PoolSpec, placement kvm.PlacementInput) (*sql.DB, http.Handler, http.Handler, kvm.Placement, kvm.VM) {
+	t.Helper()
 	db, first, second := prepareKVM(t)
 	if pool != nil {
 		expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "POST", fixtureKVMSite+"/networks", "", "", pool), 201, nil)
@@ -35,7 +40,7 @@ func prepareKVMVMWithPool(t *testing.T, pool *kvm.IPv4PoolSpec) (*sql.DB, http.H
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "POST", fixtureKVMSite+"/hosts", "", "", fixtureKVMHost()), 201, nil)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAgent, "PUT", fixtureVMHostPath+"/capacity", "", "", fixtureKVMReport()), 200, nil)
 	var p kvm.Placement
-	expectKVM(t, kvmRequest(t, first, fixtureKVMOperator, "POST", fixtureVMPlacementPath, "", "vm-create", fixtureKVMPlacement()), 201, &p)
+	expectKVM(t, kvmRequest(t, first, fixtureKVMOperator, "POST", fixtureVMPlacementPath, "", "vm-create", placement), 201, &p)
 	var vm kvm.VM
 	input := kvm.VMInput{Placement: p.ID, Volume: "boot-ready"}
 	response := kvmRequest(t, second, fixtureKVMOperator, "POST", fixtureVMSitePath, "", "", input)

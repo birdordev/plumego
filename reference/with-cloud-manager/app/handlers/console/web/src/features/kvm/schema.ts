@@ -3,6 +3,8 @@ import { revision, time } from '../../shared/api/fields'
 
 export const siteIDPattern = String.raw`[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}`
 export const siteID = z.string().regex(new RegExp('^' + siteIDPattern + '$'))
+export const placementGroupPolicy = z.enum(['affinity', 'anti-affinity'])
+export const placementGroup = z.object({ id: siteID, policy: placementGroupPolicy })
 export const evidenceSchema = z.string().regex(/^[a-f0-9]{64}$/)
 export const bootImage = z.object({ image_id: siteID, image_sha256: evidenceSchema, image_size_bytes: z.int().positive() })
 const vmID = z.guid()
@@ -26,6 +28,7 @@ export const vmSummary = vmFields.extend({ site: siteID })
 export const vmDetail = vmFields.extend({
   revision, generation: revision, placement_id: z.string().min(1), capacity,
   network: siteID, storage_pool: siteID, shared_storage_pool_id: siteID.optional(),
+  placement_group: placementGroup.optional(),
   boot_volume: z.string().min(1), image_id: siteID.optional(), mac: z.string().optional(), observation: z.string().optional(),
 })
 

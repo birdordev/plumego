@@ -3,6 +3,7 @@ package kvm
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 
 	"with-cloud-manager/internal/identity"
@@ -71,14 +72,19 @@ func (s Store) ListLiveMigrationTargets(ctx context.Context, token string, scope
 		if !liveMigrationSourceMatches(current.VM, source) {
 			return ErrConflict
 		}
+		group, err := readPlacementGroupConstraints(ctx, tx, actor, site, current.Group, current.Placement, true)
+		if err != nil || group.blocked {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, `SELECT host_id,failure_domain FROM cmp_kvm_hosts
 			WHERE (tenant_id,project_id,site_id)=($1,$2,$3) AND host_id>$4 AND host_id<>$5
 			AND shared_storage_pool_id=$6 AND storage_pool=$7 AND networks ? $8::text
 			AND NOT draining AND fence_state='' AND reported_at>=statement_timestamp()-($9::int * interval '1 second')
 			AND vcpu>=$10 AND memory_mib>=$11
+			AND ($13='' OR host_id=$13) AND failure_domain<>ALL(string_to_array($14,','))
 			ORDER BY host_id LIMIT $12`, actor.Tenant, actor.Project, site, after, source.ID,
 			current.SharedStoragePool, current.StoragePool, current.Network, reportFreshnessSeconds,
-			current.Capacity.VCPU, current.Capacity.MemoryMiB, limit+1)
+			current.Capacity.VCPU, current.Capacity.MemoryMiB, limit+1, group.requiredHost, strings.Join(group.excludedDomains, ","))
 		if err != nil {
 			return err
 		}

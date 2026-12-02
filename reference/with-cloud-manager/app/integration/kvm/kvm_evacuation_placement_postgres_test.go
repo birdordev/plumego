@@ -18,7 +18,9 @@ import (
 func TestAcceptanceKVMAutomaticEvacuationPlacement(t *testing.T) {
 	pool := fixtureIPv4Pool
 	pool.Last = pool.First
-	db, first, second, _, vm := prepareKVMVMWithPool(t, &pool)
+	spec := fixtureKVMPlacement()
+	spec.Group = &kvm.PlacementGroup{ID: "evacuation-service", Policy: "anti-affinity"}
+	db, first, second, _, vm := prepareKVMVMWithPlacement(t, &pool, spec)
 	vm = startEvacuationSourceVM(t, first, vm)
 	revision := strconv.Quote(strconv.FormatInt(vm.Revision, 10))
 	vmPath := fixtureVMSitePath + "/" + vm.ID
@@ -57,6 +59,12 @@ func TestAcceptanceKVMAutomaticEvacuationPlacement(t *testing.T) {
 	report.UUID = host.UUID
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "POST", fixtureKVMSite+"/hosts", "", "", host), 201, nil)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMReplacement, "PUT", destination+"/capacity", "", "", report), 200, nil)
+	peer := spec
+	peer.Network, peer.RequiredHost = "backup", fixtureMigrationHost
+	var occupied kvm.Placement
+	expectKVM(t, kvmRequest(t, first, fixtureKVMOperator, "POST", fixtureVMPlacementPath, "", "occupied-evacuation-rack", peer), 201, &occupied)
+	expectKVM(t, request(first, fixtureKVMAdmin, input), 409, nil)
+	expectKVM(t, kvmRequest(t, second, fixtureKVMOperator, "DELETE", fixtureVMPlacementPath+"/"+occupied.ID, "", "", nil), 200, nil)
 	verifyLockedEvacuationTarget(t, db, func() { expectKVM(t, request(second, fixtureKVMAdmin, input), 409, nil) })
 	checkAutomaticEvacuationDraftRollback(t, db, func() { expectKVM(t, request(second, fixtureKVMAdmin, input), 503, nil) })
 	if holds := automaticEvacuationHolds(t, db, vm.ID); holds != 0 {
@@ -88,7 +96,8 @@ func TestAcceptanceKVMAutomaticEvacuationPlacement(t *testing.T) {
 	}
 	var hold kvm.Placement
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "GET", fixtureVMPlacementPath+"/"+firstDraft.Placement, "", "", nil), 200, &hold)
-	if hold.Address != "" || hold.State != "held" || hold.Capacity != vm.Capacity || hold.EvacuationVM != vm.ID {
+	if hold.Address != "" || hold.State != "held" || hold.Capacity != vm.Capacity || hold.EvacuationVM != vm.ID ||
+		hold.Group != *spec.Group {
 		t.Fatalf("invalid automatic hold: %+v", hold)
 	}
 	explicit := input
@@ -106,7 +115,8 @@ func TestAcceptanceKVMAutomaticEvacuationPlacement(t *testing.T) {
 	review(input.ID, "approve", 200)
 	var moved kvm.VM
 	expectKVM(t, kvmRequest(t, second, fixtureKVMOperator, "GET", fixtureVMSitePath+"/"+vm.ID, "", "", nil), 200, &moved)
-	if moved.Host != fixtureMigrationHost || moved.State != "queued" || moved.Address != vm.Address || moved.MAC != vm.MAC {
+	if moved.Host != fixtureMigrationHost || moved.State != "queued" || moved.Address != vm.Address || moved.MAC != vm.MAC ||
+		moved.Group != *spec.Group {
 		t.Fatalf("approved automatic relocation lost VM identity: %+v", moved)
 	}
 	assertEvacuationHistory(t, first, vmPath, input.ID, firstDraft.ID)

@@ -45,6 +45,17 @@ func (s Store) ReviewLiveMigration(ctx context.Context, token string, scope iden
 	}
 	var result LiveMigration
 	err := s.inProject(ctx, token, scope, site, identity.Approve, false, func(tx *sql.Tx, actor identity.Scope, member identity.Membership) error {
+		var constraints placementGroupConstraints
+		if decision == "approve" {
+			current, err := readVM(ctx, tx, actor, site, vm, false)
+			if err != nil {
+				return err
+			}
+			constraints, err = lockPlacementGroup(ctx, tx, actor, site, current.Group, current.Placement)
+			if err != nil {
+				return err
+			}
+		}
 		work, err := loadLiveMigrationWork(ctx, tx, actor, site, vm, id)
 		if err != nil {
 			return err
@@ -69,6 +80,9 @@ func (s Store) ReviewLiveMigration(ctx context.Context, token string, scope iden
 		if decision == "approve" {
 			if migration.Status != "pending" {
 				return ErrConflict
+			}
+			if !constraints.allows(work.target) {
+				return ErrNoCapacity
 			}
 			if err := checkLiveMigrationAdmission(ctx, tx, actor, work); err != nil {
 				return err

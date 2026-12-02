@@ -380,6 +380,11 @@ func TestAcceptanceKVMLiveMigrationFencedAbort(t *testing.T) {
 
 func prepareLiveMigration(t *testing.T) (*sql.DB, http.Handler, http.Handler, kvm.SharedStorageSpec, kvm.VM) {
 	t.Helper()
+	return prepareLiveMigrationWithGroup(t, nil)
+}
+
+func prepareLiveMigrationWithGroup(t *testing.T, group *kvm.PlacementGroup) (*sql.DB, http.Handler, http.Handler, kvm.SharedStorageSpec, kvm.VM) {
+	t.Helper()
 	db, first, second := prepareKVM(t)
 	storage := fixtureSharedStorage
 	storage.CapacityMiB = 2048
@@ -398,8 +403,10 @@ func prepareLiveMigration(t *testing.T) (*sql.DB, http.Handler, http.Handler, kv
 	image := testKVMImage([]byte("shared live guest disk"))
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "POST", fixtureKVMSite+"/images", "", "", image), 201, nil)
 	var hold kvm.Placement
+	input := sharedStoragePlacement(storage.ID, source.ID, 1024)
+	input.Group = group
 	expectKVM(t, kvmRequest(t, first, fixtureKVMOperator, "POST", fixtureVMPlacementPath, "", "live-guest",
-		sharedStoragePlacement(storage.ID, source.ID, 1024)), 201, &hold)
+		input), 201, &hold)
 	var vm kvm.VM
 	expectKVM(t, kvmRequest(t, first, fixtureKVMOperator, "POST", fixtureVMSitePath, "", "",
 		kvm.VMInput{Placement: hold.ID, ImageID: image.ID}), 202, &vm)

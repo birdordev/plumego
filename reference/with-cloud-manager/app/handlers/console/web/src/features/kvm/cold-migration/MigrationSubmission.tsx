@@ -30,6 +30,7 @@ export default function MigrationSubmission({ target, sitePath, keyName, attempt
           const hold = await reservePlacement(sitePath, request.id, {
             ...source.vm.capacity, network: source.vm.network, required_host: host.id, storage_pool: host.storage_pool,
             shared_storage_pool_id: host.shared_storage_pool_id, ttl_seconds: 900,
+            placement_group: source.vm.placement_group,
             ipv4: source.mode === 'cold' ? source.vm.ipv4 : undefined,
             evacuation_vm_id: source.mode === 'evacuation' ? source.vm.id : undefined,
           }, signal)

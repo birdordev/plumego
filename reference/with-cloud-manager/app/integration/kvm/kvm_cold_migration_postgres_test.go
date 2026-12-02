@@ -22,7 +22,9 @@ const fixtureMigrationHost = "host-two"
 const fixtureMigrationUUID = "feaa8a19-4765-4bb4-a383-3a1011ba0002"
 
 func TestAcceptanceKVMColdMigration(t *testing.T) {
-	db, first, second, source, vm := prepareKVMVMWithPool(t, &fixtureIPv4Pool)
+	spec := fixtureKVMPlacement()
+	spec.Group = &kvm.PlacementGroup{ID: "cold-service", Policy: "anti-affinity"}
+	db, first, second, source, vm := prepareKVMVMWithPlacement(t, &fixtureIPv4Pool, spec)
 	const destination = fixtureKVMSite + "/hosts/" + fixtureMigrationHost
 	host, report := fixtureKVMHost(), fixtureKVMReport()
 	host.ID, host.UUID, host.Agent = fixtureMigrationHost, fixtureMigrationUUID, "replacement-agent"
@@ -45,6 +47,12 @@ func TestAcceptanceKVMColdMigration(t *testing.T) {
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAdmin, "POST", fixtureKVMSite+"/images", "", "", image), 201, nil)
 	rev := strconv.Quote(strconv.FormatInt(vm.Revision, 10))
 	checkExpiredMigrationTarget(t, db, first, second, migration, rev, input, source)
+	ungrouped := source
+	ungrouped.Group = kvm.PlacementGroup{}
+	mismatched := reserveMigrationTarget(t, first, ungrouped, "move-reservation-without-group")
+	input.Placement = mismatched.ID
+	expectKVM(t, kvmRequest(t, second, fixtureKVMAdmin, "POST", migration, rev, "", input), 409, nil)
+	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "DELETE", fixtureVMPlacementPath+"/"+mismatched.ID, "", "", nil), 200, nil)
 	target := reserveMigrationTarget(t, second, source, "move-reservation")
 	input.Placement = target.ID
 	expectKVM(t, kvmRequest(t, second, fixtureKVMOperator, "POST", migration, rev, "", input), 403, nil)
@@ -93,7 +101,8 @@ func TestAcceptanceKVMColdMigration(t *testing.T) {
 	expectKVM(t, kvmRequest(t, first, fixtureKVMOperator, "GET", path, "", "", nil), 200, &queued)
 	if queued.ID != vm.ID || queued.State != "queued" || queued.Host != fixtureMigrationHost ||
 		queued.Address != vm.Address || queued.MAC != vm.MAC || queued.Revision != vm.Revision+1 ||
-		queued.Placement != target.ID || queued.ImageSHA256 != image.SHA256 {
+		queued.Placement != target.ID || queued.ImageSHA256 != image.SHA256 ||
+		queued.Group != *spec.Group {
 		t.Fatalf("wrong migration handoff: %+v", queued)
 	}
 	var history kvm.VMHistory
@@ -158,6 +167,9 @@ func reserveMigrationTarget(t *testing.T, handler http.Handler, source kvm.Place
 	t.Helper()
 	spec := fixtureKVMPlacement()
 	spec.RequiredHost, spec.IPv4 = fixtureMigrationHost, source.Address
+	if source.Group.ID != "" {
+		spec.Group = &source.Group
+	}
 	var result kvm.Placement
 	expectKVM(t, kvmRequest(t, handler, fixtureKVMAdmin, "POST", fixtureVMPlacementPath, "", key, spec), 201, &result)
 	return result

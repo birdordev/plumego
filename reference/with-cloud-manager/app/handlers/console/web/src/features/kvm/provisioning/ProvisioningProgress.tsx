@@ -5,6 +5,7 @@ import { useResourceRead } from '../../../shared/api/useResourceRead'
 import { DetailFields } from '../../../shared/components/DetailFields'
 import { useDetailAction } from '../../../shared/detail/useDetailAction'
 import { timestamp } from '../../../shared/display/time'
+import { placementPolicyLabels } from '../labels'
 import { readProvisioning, releasePlacement, reservePlacement, submitVM } from './api'
 import { clearDraft, saveDraft } from './draft'
 import type { Draft } from './schema'
@@ -19,10 +20,13 @@ export default function ProvisioningProgress(props: Props) {
 }
 
 function DraftFields({ draft: { site, request, boot } }: { draft: Draft }) {
+  const group = request.placement_group
   return <DetailFields fields={[
     [translate('ui.site'), site], [translate('ui.cebu_host'), request.required_host], [translate('ui.network'), request.network],
     [translate('ui.storage_pool'), request.shared_storage_pool_id ?? request.storage_pool],
     ['vCPU', request.vcpu], [translate('ui.memory_mib'), request.memory_mib], [translate('ui.disk_mib'), request.disk_mib],
+    [translate('ui.kvm_placement_group'), group?.id],
+    [translate('ui.kvm_placement_group_policy'), group && placementPolicyLabels[group.policy]],
     [boot.kind === 'image' ? translate('ui.image') : translate('ui.preset_start_paper'), boot.id], [translate('ui.specify_ipv4'), request.ipv4 || undefined],
   ]} />
 }
@@ -40,7 +44,9 @@ function ReserveProgress({ draft, storageKey, sitePath, stamp, signal, resume, r
       setResettable(false)
       try {
         const held = await reservePlacement(sitePath, pending.key, pending.request, signal)
-        if (held.site !== draft.site || held.host !== draft.request.required_host) throw new Error(translate('ui.the_reservation_does_not_correspond_to_the_original_application'))
+        if (held.site !== draft.site || held.host !== draft.request.required_host || !matchesGroup(draft, held.placement_group)) {
+          throw new Error(translate('ui.the_reservation_does_not_correspond_to_the_original_application'))
+        }
         const updated = { ...pending, placement: held.id }
         saveDraft(storageKey, updated)
         return updated
@@ -65,6 +71,11 @@ function ReserveProgress({ draft, storageKey, sitePath, stamp, signal, resume, r
 
 const placementLabels = { held: translate('ui.capacity_reserved'), bound: translate('ui.other_organiser'), expired: translate('ui.preserve_expired'), released: translate('ui.retention_released') }
 
+function matchesGroup(draft: Draft, actual: Draft['request']['placement_group']) {
+  const expected = draft.request.placement_group
+  return actual?.id === expected?.id && actual?.policy === expected?.policy
+}
+
 function PlacementProgress({ draft, placement, storageKey, sitePath, stamp, signal, resume, restart, openVM }: Props & { placement: string }) {
   const target = sitePath + '/placements/' + encodeURIComponent(placement)
   const result = useResourceRead(target, readProvisioning, signal)
@@ -80,7 +91,9 @@ function PlacementProgress({ draft, placement, storageKey, sitePath, stamp, sign
     <button type="button" onClick={refresh}>{translate('ui.refresh_application_status')}</button>
   </>
   const { placement: held, vm_id: vm } = result.data
-  if (held.id !== placement || held.site !== draft.site) return <p role="alert">{translate('ui.the_reservation_does_not_correspond_to_the_original_application')}</p>
+  if (held.id !== placement || held.site !== draft.site || !matchesGroup(draft, held.placement_group)) {
+    return <p role="alert">{translate('ui.the_reservation_does_not_correspond_to_the_original_application')}</p>
+  }
   const available = held.state === 'held' && !vm
 
   return <>

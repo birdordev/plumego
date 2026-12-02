@@ -14,7 +14,7 @@ func kvmLiveMigrationHints(hints map[string]openapi.Op, operation func(string, s
 	}
 	list.Responses["400"] = openapi.Response{Description: "Invalid pagination parameters"}
 	hints["GET "+kvmLiveMigrationsRoute] = list
-	targets := operation("listKVMLiveMigrationTargets", "200", "Admins view candidate hosts in the same site that meet the registered configuration and capacity sampling criteria. Approval re-checks the actually available capacity.", false)
+	targets := operation("listKVMLiveMigrationTargets", "200", "Admins view same-site candidates that meet configuration, capacity sampling, and placement group constraints. Approval re-checks live constraints and available capacity.", false)
 	targets.Params = list.Params
 	targets.Responses["400"] = list.Responses["400"]
 	targets.Responses["409"] = openapi.Response{Description: "The source VM currently does not meet the live migration conditions"}
@@ -28,6 +28,7 @@ func kvmLiveMigrationHints(hints map[string]openapi.Op, operation func(string, s
 	review := operation("reviewKVMLiveMigration", "200", "Independently approve and reserve target compute resources; may be rejected before dispatch", true)
 	review.Params = request.Params
 	review.Responses["412"] = request.Responses["412"]
+	review.Responses["409"] = openapi.Response{Description: "The target cannot meet current capacity or placement group constraints, or the migration is no longer reviewable"}
 	review.Body = transport.ServiceCatalogBody([]string{"decision"}, false)
 	hints["POST "+kvmLiveMigrationRoute+"/review"] = review
 	abort := operation("abortFencedKVMLiveMigration", "200", "Terminate a dispatched migration after independently confirming both ends are fenced and target cleanup", true)

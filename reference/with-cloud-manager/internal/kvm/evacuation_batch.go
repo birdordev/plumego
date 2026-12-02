@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -78,7 +79,7 @@ func (s Store) RequestEvacuationBatch(ctx context.Context, token string, scope i
 			result = prior
 			return err
 		}
-		if err := lockEvacuationBatchNetworks(ctx, tx, actor, site, input.Items); err != nil {
+		if err := lockEvacuationBatchPlacement(ctx, tx, actor, site, input.Items); err != nil {
 			return err
 		}
 		source, err := readHost(ctx, tx, actor, site, host, true)
@@ -129,19 +130,28 @@ func insertEvacuationBatch(ctx context.Context, tx *sql.Tx, actor identity.Scope
 	return result, nil
 }
 
-func lockEvacuationBatchNetworks(ctx context.Context, tx *sql.Tx, actor identity.Scope, site string, items []EvacuationBatchItemInput) error {
+func lockEvacuationBatchPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, site string, items []EvacuationBatchItemInput) error {
 	networks := make([]string, 0, len(items))
+	groups := make(map[string]PlacementGroup)
 	for _, item := range items {
 		vm, err := readVM(ctx, tx, actor, site, item.VM, false)
 		if err != nil {
 			return err
 		}
 		networks = append(networks, vm.Network)
+		if vm.Group.ID != "" {
+			groups[vm.Group.ID] = vm.Group
+		}
 	}
-	// Lock all involved networks in one pass, then the source host. Single-item review also uses the network-to-host order.
+	// Follow the reservation lock order before taking the source host lock.
 	slices.Sort(networks)
 	for _, network := range slices.Compact(networks) {
 		if err := lockIPv4Network(ctx, tx, actor, site, network, false); err != nil {
+			return err
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(groups)) {
+		if err := lockPlacementGroupDefinition(ctx, tx, actor, site, groups[id]); err != nil {
 			return err
 		}
 	}

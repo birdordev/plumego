@@ -4,14 +4,20 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"with-cloud-manager/internal/identity"
 )
 
-func selectHost(ctx context.Context, tx *sql.Tx, actor identity.Scope, site string, request PlacementInput, verifiedImage string, skipLocked bool) (Host, error) {
+func selectHost(ctx context.Context, tx *sql.Tx, actor identity.Scope, site string, request PlacementInput,
+	group placementGroupConstraints, verifiedImage string, skipLocked bool,
+) (Host, error) {
+	if group.blocked {
+		return Host{}, ErrNoCapacity
+	}
 	var after string
 	for {
-		host, err := nextHost(ctx, tx, actor, site, after, request, verifiedImage, skipLocked)
+		host, err := nextHost(ctx, tx, actor, site, after, request, group, verifiedImage, skipLocked)
 		if errors.Is(err, sql.ErrNoRows) {
 			if verifiedImage != "" {
 				return Host{}, ErrNoVerifiedTarget
@@ -47,7 +53,9 @@ func selectHost(ctx context.Context, tx *sql.Tx, actor identity.Scope, site stri
 	}
 }
 
-func nextHost(ctx context.Context, tx *sql.Tx, actor identity.Scope, site, after string, request PlacementInput, verifiedImage string, skipLocked bool) (Host, error) {
+func nextHost(ctx context.Context, tx *sql.Tx, actor identity.Scope, site, after string, request PlacementInput,
+	group placementGroupConstraints, verifiedImage string, skipLocked bool,
+) (Host, error) {
 	query := "SELECT " + hostColumns + ` FROM cmp_kvm_hosts AS h
 		WHERE (h.tenant_id,h.project_id,h.site_id)=($1,$2,$3) AND h.host_id>$4 AND NOT h.draining
 		  AND h.fence_state=''
@@ -56,16 +64,18 @@ func nextHost(ctx context.Context, tx *sql.Tx, actor identity.Scope, site, after
 		  AND ($8='' OR h.host_id=$8) AND ($9='' OR h.failure_domain=$9) AND h.failure_domain<>$10
 		  AND ($11='' OR h.gpu_model=$11) AND h.vcpu>=$12 AND h.memory_mib>=$13 AND h.disk_mib>=$14 AND h.gpu>=$15
 		  AND COALESCE(h.shared_storage_pool_id,'')=$16
+		  AND ($17='' OR h.host_id=$17) AND h.failure_domain<>ALL(string_to_array($18,','))
 		  AND EXISTS (SELECT 1 FROM cmp_principals AS p JOIN cmp_memberships AS m USING (tenant_id,principal_id)
 			WHERE (p.tenant_id,m.project_id,p.principal_id)=(h.tenant_id,h.project_id,h.agent_id)
 			AND p.kind='service' AND p.active AND m.active AND m.role='viewer')
 	`
 	args := []any{actor.Tenant, actor.Project, site, after, reportFreshnessSeconds,
 		request.Network, request.StoragePool, request.RequiredHost, request.FailureDomain, request.ExcludedFailureDomain,
-		request.GPUModel, request.VCPU, request.MemoryMiB, request.DiskMiB, request.GPU, request.SharedStoragePool}
+		request.GPUModel, request.VCPU, request.MemoryMiB, request.DiskMiB, request.GPU, request.SharedStoragePool,
+		group.requiredHost, strings.Join(group.excludedDomains, ",")}
 	if verifiedImage != "" {
 		query += ` AND EXISTS (SELECT 1 FROM cmp_kvm_host_images AS cache
-			WHERE (cache.tenant_id,cache.project_id,cache.site_id,cache.host_id,cache.image_id)=(h.tenant_id,h.project_id,h.site_id,h.host_id,$17)
+			WHERE (cache.tenant_id,cache.project_id,cache.site_id,cache.host_id,cache.image_id)=(h.tenant_id,h.project_id,h.site_id,h.host_id,$19)
 			  AND (cache.host_generation,cache.agent_id)=(h.generation,h.agent_id) AND ` + hostImageAvailable + `)`
 		args = append(args, verifiedImage)
 	}

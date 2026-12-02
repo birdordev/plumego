@@ -18,13 +18,14 @@ var placementKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
 const placementColumns = `placement_id,site_id,host_id,generation,network_id,storage_pool,gpu_model,
 	vcpu,memory_mib,disk_mib,gpu,
 	CASE WHEN released_at IS NOT NULL THEN 'released' WHEN consumed_at IS NOT NULL THEN 'bound' WHEN expired_at IS NOT NULL OR expires_at<=clock_timestamp() THEN 'expired' ELSE 'held' END,
-	expires_at,boot_volume_retained,COALESCE(host(ipv4),''),COALESCE(evacuation_vm_id::text,''),COALESCE(shared_storage_pool_id,'')`
+	expires_at,boot_volume_retained,COALESCE(host(ipv4),''),COALESCE(evacuation_vm_id::text,''),COALESCE(shared_storage_pool_id,''),
+	COALESCE(placement_group_id,''),COALESCE(placement_group_policy,'')`
 
 func scanPlacement(row *sql.Row, tail ...any) (Placement, error) {
 	var p Placement
 	targets := []any{&p.ID, &p.Site, &p.Host, &p.Generation, &p.Network, &p.StoragePool, &p.GPUModel,
 		&p.Capacity.VCPU, &p.Capacity.MemoryMiB, &p.Capacity.DiskMiB, &p.Capacity.GPU, &p.State, &p.ExpiresAt, &p.BootVolumeRetained,
-		&p.Address, &p.EvacuationVM, &p.SharedStoragePool}
+		&p.Address, &p.EvacuationVM, &p.SharedStoragePool, &p.Group.ID, &p.Group.Policy}
 	err := row.Scan(append(targets, tail...)...)
 	p.MAC = IPv4MAC(p.Address)
 	return p, err
@@ -54,10 +55,28 @@ func (s Store) Reserve(ctx context.Context, token string, scope identity.Scope, 
 		if err := lockIPv4Network(ctx, tx, actor, site, input.Network, false); err != nil {
 			return err
 		}
+		var moving string
+		var group PlacementGroup
+		if input.Group != nil {
+			group = *input.Group
+		}
 		if input.EvacuationVM != "" {
-			if err := checkEvacuationPlacement(ctx, tx, actor, site, input); err != nil {
+			vm, err := checkEvacuationPlacement(ctx, tx, actor, site, input)
+			if err != nil {
 				return err
 			}
+			if input.Group != nil && group != vm.Group {
+				return ErrConflict
+			}
+			group, moving = vm.Group, vm.Placement
+			input.Group = group.optional()
+		}
+		if err := ensurePlacementGroup(ctx, tx, actor, site, input.Group); err != nil {
+			return err
+		}
+		constraints, err := lockPlacementGroup(ctx, tx, actor, site, group, moving)
+		if err != nil {
+			return err
 		}
 		pool, err := readIPv4Pool(ctx, tx, actor, site, input.Network, true)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -73,7 +92,7 @@ func (s Store) Reserve(ctx context.Context, token string, scope identity.Scope, 
 				return err
 			}
 		}
-		host, err := selectHost(ctx, tx, actor, site, input, "", false)
+		host, err := selectHost(ctx, tx, actor, site, input, constraints, "", false)
 		if err != nil {
 			return err
 		}
@@ -124,15 +143,20 @@ func replayPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, site
 }
 
 func insertPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, host Host, key string, digest [32]byte, p PlacementInput, address string) (Placement, error) {
+	var group PlacementGroup
+	if p.Group != nil {
+		group = *p.Group
+	}
 	return scanPlacement(tx.QueryRowContext(ctx, `WITH stamp AS (SELECT clock_timestamp() AS at)
 		INSERT INTO cmp_kvm_placements
 			(placement_id,tenant_id,project_id,site_id,host_id,generation,requester_id,idempotency_key,request_hash,
-			network_id,storage_pool,gpu_model,vcpu,memory_mib,disk_mib,gpu,created_at,expires_at,ipv4,ipam_network_id,evacuation_vm_id,shared_storage_pool_id)
+			network_id,storage_pool,gpu_model,vcpu,memory_mib,disk_mib,gpu,created_at,expires_at,ipv4,ipam_network_id,evacuation_vm_id,shared_storage_pool_id,
+			placement_group_id,placement_group_policy)
 		SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,at,at+$17*interval '1 second',
-			NULLIF($18,'')::inet,CASE WHEN $18<>'' THEN $10::text END,NULLIF($19,'')::uuid,NULLIF($20,'')
+			NULLIF($18,'')::inet,CASE WHEN $18<>'' THEN $10::text END,NULLIF($19,'')::uuid,NULLIF($20,''),NULLIF($21,''),NULLIF($22,'')
 		FROM stamp RETURNING `+placementColumns, rand.Text(), actor.Tenant, actor.Project, host.Site, host.ID, host.Generation,
 		actor.Principal, key, digest[:], p.Network, host.StoragePool, p.GPUModel, p.VCPU, p.MemoryMiB, p.DiskMiB, p.GPU,
-		p.TTLSeconds, address, p.EvacuationVM, host.SharedStoragePool))
+		p.TTLSeconds, address, p.EvacuationVM, host.SharedStoragePool, group.ID, group.Policy))
 }
 
 func (s Store) GetPlacement(ctx context.Context, token string, scope identity.Scope, site, id string) (Placement, error) {

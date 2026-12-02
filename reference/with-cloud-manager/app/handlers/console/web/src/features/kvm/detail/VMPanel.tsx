@@ -9,7 +9,7 @@ import type { Project } from '../../session/store'
 import { changeVM, readVM, type VMAction } from '../api'
 import { openColdMigrations } from '../cold-migration/open'
 import { openVMHistory } from '../history/open'
-import { vmStatus } from '../labels'
+import { placementPolicyLabels, vmStatus } from '../labels'
 import { openLiveMigrations } from '../live-migration/open'
 import type { VMDetail } from '../schema'
 import { openVMVolumes } from '../volume-cleanup/open'
@@ -47,6 +47,8 @@ export default function VMPanel({ base, target, site, sitePath, role, stamp, sig
       [translate('ui.virtual_machine'), vm.id], [translate('ui.site'), site], [translate('ui.cebu_host'), vm.host], [translate('ui.status'), vmStatus(vm.state)], [translate('ui.version_5f76b2bf'), vm.revision],
       [translate('ui.place_id'), vm.placement_id], [translate('ui.proxy_substitute'), vm.generation], [translate('ui.recent_observations'), vm.observation],
       [translate('ui.network'), vm.network], ['IPv4', vm.ipv4], ['MAC', vm.mac],
+      [translate('ui.kvm_placement_group'), vm.placement_group?.id],
+      [translate('ui.kvm_placement_group_policy'), vm.placement_group && placementPolicyLabels[vm.placement_group.policy]],
       [translate('ui.local_storage_pool'), vm.storage_pool], [translate('ui.shared_storage_pool'), vm.shared_storage_pool_id], [translate('ui.start_volume'), vm.boot_volume], [translate('ui.image'), vm.image_id],
       ...capacityFields(vm.capacity),
     ]} />

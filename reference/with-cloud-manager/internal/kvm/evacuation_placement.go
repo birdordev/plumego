@@ -15,6 +15,11 @@ func requestAutomaticEvacuation(ctx context.Context, tx *sql.Tx, actor identity.
 	if err := lockIPv4Network(ctx, tx, actor, site, vm.Network, false); err != nil {
 		return ColdMigration{}, err
 	}
+	group := vm.Group
+	constraints, err := lockPlacementGroup(ctx, tx, actor, site, group, vm.Placement)
+	if err != nil {
+		return ColdMigration{}, err
+	}
 	source, err := readHost(ctx, tx, actor, site, vm.Host, true)
 	if err != nil {
 		return ColdMigration{}, err
@@ -38,19 +43,22 @@ func requestAutomaticEvacuation(ctx context.Context, tx *sql.Tx, actor identity.
 		return ColdMigration{}, ErrConflict
 	}
 	spec := PlacementInput{Capacity: vm.Capacity, Network: vm.Network, ExcludedFailureDomain: source.FailureDomain,
-		TTLSeconds: maxPlacementTTL, EvacuationVM: vm.ID}
+		TTLSeconds: maxPlacementTTL, EvacuationVM: vm.ID, Group: group.optional()}
 	var verifiedImage string
 	if input.RequireVerifiedBackup {
 		verifiedImage = image.ID
 	}
 	// The source host lock is already held; skip targets executing other transactions to avoid a reverse wait.
-	target, err := selectHost(ctx, tx, actor, site, spec, verifiedImage, true)
+	target, err := selectHost(ctx, tx, actor, site, spec, constraints, verifiedImage, true)
 	if err != nil {
 		return ColdMigration{}, err
 	}
 	vm, err = readVM(ctx, tx, actor, site, vm.ID, true)
 	if err != nil {
 		return ColdMigration{}, err
+	}
+	if vm.Group != group {
+		return ColdMigration{}, ErrStale
 	}
 	if err := checkColdMigrationSource(ctx, tx, vm, source, revision, input.SourceFenceGeneration); err != nil {
 		return ColdMigration{}, err

@@ -101,23 +101,24 @@ const maxPlacementTTL = 900
 
 type PlacementInput struct {
 	Capacity
-	Network               string `json:"network"`
-	StoragePool           string `json:"storage_pool"`
-	GPUModel              string `json:"gpu_model,omitempty"`
-	RequiredHost          string `json:"required_host,omitempty"`
-	FailureDomain         string `json:"failure_domain,omitempty"`
-	ExcludedFailureDomain string `json:"excluded_failure_domain,omitempty"`
-	TTLSeconds            int    `json:"ttl_seconds"`
-	IPv4                  string `json:"ipv4,omitempty"`
-	EvacuationVM          string `json:"evacuation_vm_id,omitempty"`
-	SharedStoragePool     string `json:"shared_storage_pool_id,omitempty"`
+	Network               string          `json:"network"`
+	StoragePool           string          `json:"storage_pool"`
+	GPUModel              string          `json:"gpu_model,omitempty"`
+	RequiredHost          string          `json:"required_host,omitempty"`
+	FailureDomain         string          `json:"failure_domain,omitempty"`
+	ExcludedFailureDomain string          `json:"excluded_failure_domain,omitempty"`
+	TTLSeconds            int             `json:"ttl_seconds"`
+	IPv4                  string          `json:"ipv4,omitempty"`
+	EvacuationVM          string          `json:"evacuation_vm_id,omitempty"`
+	SharedStoragePool     string          `json:"shared_storage_pool_id,omitempty"`
+	Group                 *PlacementGroup `json:"placement_group,omitempty"`
 }
 
 func (p PlacementInput) valid() bool {
 	return p.Capacity.valid() && p.VCPU > 0 && p.MemoryMiB > 0 && p.DiskMiB > 0 &&
 		identifier.MatchString(p.Network) && optionalID(p.SharedStoragePool) &&
 		(optionalID(p.StoragePool) && (p.StoragePool != "" || p.SharedStoragePool != "")) &&
-		optionalID(p.GPUModel) && ((p.GPU == 0) == (p.GPUModel == "")) &&
+		optionalID(p.GPUModel) && ((p.GPU == 0) == (p.GPUModel == "")) && p.Group.valid() &&
 		optionalID(p.RequiredHost) && optionalID(p.FailureDomain) && optionalID(p.ExcludedFailureDomain) &&
 		(p.FailureDomain == "" || p.FailureDomain != p.ExcludedFailureDomain) && p.TTLSeconds >= 1 && p.TTLSeconds <= maxPlacementTTL &&
 		(p.IPv4 == "" || canonicalIPv4(p.IPv4).IsValid()) &&
@@ -128,17 +129,18 @@ func optionalID(id string) bool { return id == "" || identifier.MatchString(id) 
 
 type Placement struct {
 	IPv4Assignment
-	ID                 string    `json:"id"`
-	Site               string    `json:"site"`
-	Host               string    `json:"host"`
-	Generation         int64     `json:"generation"`
-	Network            string    `json:"network"`
-	StoragePool        string    `json:"storage_pool"`
-	GPUModel           string    `json:"gpu_model,omitempty"`
-	Capacity           Capacity  `json:"capacity"`
-	State              string    `json:"state"`
-	ExpiresAt          time.Time `json:"expires_at"`
-	BootVolumeRetained bool      `json:"boot_volume_retained,omitempty"`
-	EvacuationVM       string    `json:"evacuation_vm_id,omitempty"`
-	SharedStoragePool  string    `json:"shared_storage_pool_id,omitempty"`
+	ID                 string         `json:"id"`
+	Site               string         `json:"site"`
+	Host               string         `json:"host"`
+	Generation         int64          `json:"generation"`
+	Network            string         `json:"network"`
+	StoragePool        string         `json:"storage_pool"`
+	GPUModel           string         `json:"gpu_model,omitempty"`
+	Capacity           Capacity       `json:"capacity"`
+	State              string         `json:"state"`
+	ExpiresAt          time.Time      `json:"expires_at"`
+	BootVolumeRetained bool           `json:"boot_volume_retained,omitempty"`
+	EvacuationVM       string         `json:"evacuation_vm_id,omitempty"`
+	SharedStoragePool  string         `json:"shared_storage_pool_id,omitempty"`
+	Group              PlacementGroup `json:"placement_group,omitzero"`
 }

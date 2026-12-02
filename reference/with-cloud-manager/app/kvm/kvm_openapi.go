@@ -123,13 +123,16 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 
 	reserve := operation("reserveKVMPlacement", "201", "Atomic capacity reservation. The same idempotency key and parameters return the original reservation.", true)
 	reserve.Params = []openapi.Param{{Name: "Idempotency-Key", In: "header", Required: true, Schema: openapi.String}}
-	reserve.Responses["409"] = openapi.Response{Description: "No host satisfies the constraints and capacity, or the idempotency key is already used with different parameters"}
-	reserve.Body = body("Specify vCPU, memory, disk, network, local storage pool, validity in seconds, and optional GPU, host, and failure domain constraints.", map[string]openapi.Schema{
+	reserve.Responses["409"] = openapi.Response{Description: "Capacity or placement policy cannot be satisfied, or the idempotency key is already used with different parameters"}
+	reserve.Body = body("Optional placement_group has id and policy. Use affinity for one host or anti-affinity for distinct failure domains. Evacuation inherits the VM's group.", map[string]openapi.Schema{
 		"vcpu": openapi.Integer, "memory_mib": openapi.Integer, "disk_mib": openapi.Integer, "gpu": openapi.Integer,
 		"network": openapi.String, "storage_pool": openapi.String, "gpu_model": openapi.String, "ttl_seconds": openapi.Integer,
 		"required_host": openapi.String, "failure_domain": openapi.String, "excluded_failure_domain": openapi.String,
 		"ipv4": openapi.String, "evacuation_vm_id": openapi.String,
 		"shared_storage_pool_id": openapi.String,
+		"placement_group": {Type: "object", Properties: map[string]openapi.Schema{
+			"id": openapi.String, "policy": openapi.String,
+		}},
 	})
 
 	storage := operation("registerKVMSharedStorage", "201", "Register a project site-specific NFSv4 export and disk budget", true)

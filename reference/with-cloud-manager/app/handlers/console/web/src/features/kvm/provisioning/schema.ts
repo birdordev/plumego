@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { time } from '../../../shared/api/fields'
-import { bootImage, capacity, siteID } from '../schema'
+import { bootImage, capacity, placementGroup, siteID } from '../schema'
 
 export const hostSchema = z.object({
   id: siteID, site: siteID, networks: z.array(siteID).min(1).max(32),
@@ -10,6 +10,7 @@ const placementID = z.string().min(1).max(128)
 export const placementSchema = z.object({
   id: placementID, site: siteID, host: siteID, network: siteID, storage_pool: siteID, shared_storage_pool_id: siteID.optional(),
   capacity, expires_at: time, ipv4: z.ipv4().optional(), mac: z.string().optional(), state: z.enum(['held', 'bound', 'expired', 'released']),
+  placement_group: placementGroup.optional(),
 })
 export const provisioningStatus = z.object({ placement: placementSchema, vm_id: z.guid().optional() })
 
@@ -20,6 +21,7 @@ export const capacityInput = z.object({
 
 const capacityRequest = capacityInput.extend({
   required_host: siteID, storage_pool: siteID, shared_storage_pool_id: siteID.optional(), ttl_seconds: z.literal(300),
+  placement_group: placementGroup.optional(),
 })
 export const bootVolume = siteID.refine((name) => !name.startsWith('cmp-image-'))
 const bootSource = z.discriminatedUnion('kind', [

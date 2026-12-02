@@ -95,7 +95,7 @@ func dispatchClaimedEvacuationPlan(ctx context.Context, tx *sql.Tx, actor identi
 }
 
 func dispatchEvacuationBatch(ctx context.Context, tx *sql.Tx, actor identity.Scope, site string, plan EvacuationPlan) (string, error) {
-	if err := lockEvacuationBatchNetworks(ctx, tx, actor, site, plan.Items); err != nil {
+	if err := lockEvacuationBatchPlacement(ctx, tx, actor, site, plan.Items); err != nil {
 		return "", err
 	}
 	source, err := readHost(ctx, tx, actor, site, plan.SourceHost, true)

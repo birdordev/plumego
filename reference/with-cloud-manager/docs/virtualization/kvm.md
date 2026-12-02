@@ -76,6 +76,21 @@ cloud-manager kvm release TENANT PROJECT SITE PLACEMENT
 
 放置需要项目执行权限，匹配网络、存储池、剩余容量，以及可选的 `required_host`、`failure_domain`、`excluded_failure_domain` 和 GPU 型号。预留有效期为 1–900 秒，无合适容量返回 409。同一请求人、项目、站点用相同幂等键和输入重试时返回原记录，包括过期或已释放的状态。原请求人和项目管理员可以主动释放。登记、主机管理变更、预留和释放与 `cmp_kvm_events` 在同一事务提交。严格 OpenAPI 见 `/openapi.json` 下的 `/kvm/sites/` 路径。
 
+#### 放置组
+
+应用迁移 `0299_kvm_placement_groups`，升级所有处理 KVM 请求与疏散计划的 API 和控制器后，再使用可选的 `placement_group` 字段。组 ID 在租户、项目和站点内有效，首次成功预留固定组策略。已有组的请求必须使用相同策略。
+
+```json
+{"vcpu":2,"memory_mib":4096,"disk_mib":20480,"network":"tenant-net","storage_pool":"vm-local","ttl_seconds":300,"placement_group":{"id":"frontend","policy":"anti-affinity"}}
+```
+
+- `affinity` 将组成员放在同一宿主机。该宿主机容量不足、正在排空或失联时，后续申请返回 409。
+- `anti-affinity` 将组成员放在不同故障域。同一个机架内的两台宿主机只可承载该组的一个成员。
+
+预留中的成员和已绑定的 VM 都参与约束。预留到期并被回收或释放后，位置可供其他组成员使用。API 和 CLI 可省略 `required_host`，让控制面选择满足条件的宿主机。控制台创建表单允许指定组和策略，并校验手选宿主机的预留结果。VM 详情展示组关系。
+
+实时迁移候选列表按组策略筛选目的宿主机，审批时在事务内重新核对。该次迁移未收敛前，源端和目的端都计入其他组成员的放置约束。实时迁移、冷迁移和故障疏散保留 VM 的组关系。普通冷迁移目标预留须显式使用同一放置组，故障疏散的目标自动继承。控制面按单台 VM 执行迁移。若同宿主机亲和组仍有其他成员，申请迁往另一宿主机会因约束冲突而被拒绝。若需回退到旧版控制面，先暂停 KVM 放置与迁移，排空已经批准的迁移，并保留放置组迁移及数据。
+
 ### 宿主机故障隔离与重新接入
 
 应用迁移 `0123_kvm_host_fence`，升级处理 KVM 请求的 API 副本及宿主机代理。宿主机疑似失联或已有命令结果未知时，管理员向宿主机路径下的 `/fence` 提交 `action=request` 和物理宿主机 UUID。所有隔离变更需要当前宿主机版本 `If-Match`。申请会进入 `pending`，推进代理代次、清空容量样本并阻止放置、代理上报、DHCP 配置和 VM 派发。现有预留和未决 VM 状态继续保留。

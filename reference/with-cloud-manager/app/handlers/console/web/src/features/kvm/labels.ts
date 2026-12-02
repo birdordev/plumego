@@ -1,6 +1,11 @@
 import { translate } from '../../shared/i18n/runtime'
 import type { HostSummary } from './schema'
 
+export const placementPolicyLabels = {
+  affinity: translate('ui.kvm_placement_affinity'),
+  'anti-affinity': translate('ui.kvm_placement_anti_affinity'),
+}
+
 const vmStates = new Map(Object.entries({
   awaiting_approval: translate('ui.create_pending_approval'), rejected: translate('ui.create_rejected'), queued: translate('ui.create_queued'), staging: translate('ui.preparing_start_up_rolls'),
   staged: translate('ui.start_volume_is_ready'), defining: translate('ui.defined'),

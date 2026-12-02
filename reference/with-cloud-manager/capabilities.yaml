@@ -162,6 +162,7 @@ platform:
   kvm-host-probe: local-read-only-libvirt-and-filesystem-capacity
   kvm-resident-domain-capacity: batched-bound-inventory-check-with-existing-reservations
   kvm-placement: transactional-expiring-hold-with-host-network-local-storage-and-gpu-constraints
+  kvm-placement-groups: project-site-scoped-host-affinity-and-failure-domain-anti-affinity-with-migration-reservations
   kvm-shared-storage: verified-nfsv4-pool-with-cross-host-transactional-disk-budget-and-retained-volumes
   kvm-ipv4-allocation: site-network-scoped-atomic-capacity-and-ip-holds-with-verified-static-dhcp
   kvm-static-dhcp: bound-agent-preview-and-additive-live-and-persistent-reconciliation
