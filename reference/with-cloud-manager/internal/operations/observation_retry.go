@@ -180,6 +180,16 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			if !dispatched || !provider.ValidCacheBackupSource(access.Provider, op.AssetID) || access.CredentialRevision != credential {
 				return ErrConflict
 			}
+			if access.Provider == provider.AlibabaECS {
+				var hasJobs bool
+				if err := tx.QueryRowContext(ctx, `SELECT cardinality(provider_job_ids)>0 FROM cmp_cache_backup_intents
+					WHERE operation_id=$1 FOR UPDATE`, id).Scan(&hasJobs); err != nil {
+					return err
+				}
+				if !hasJobs || !requestIDPattern.MatchString(op.ProviderRequestID) {
+					return ErrConflict
+				}
+			}
 			query = `UPDATE cmp_cache_backup_intents SET observation_reviewer=$2,
 				observation_membership_revision=$3,observation_credential_revision=$4 WHERE operation_id=$1`
 		}

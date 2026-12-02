@@ -8,5 +8,7 @@ export function cacheBackupFields(operation: OperationDetail): DetailField[] {
   return [
     [translate('ui.cache_backup_submit_title'), translate('ui.cache_backup_rdb_format')],
     [translate('ui.backup_id'), intent.backup_id],
+    ...(intent.provider_job_ids?.length ? [[translate('ui.cache_backup_job_ids'), intent.provider_job_ids.join(', ')] as const] : []),
+    ...(intent.backup_file_ids?.length ? [[translate('ui.cache_backup_file_ids'), intent.backup_file_ids.join(', ')] as const] : []),
   ]
 }

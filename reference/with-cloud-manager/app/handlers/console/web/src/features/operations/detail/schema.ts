@@ -34,6 +34,8 @@ export const operationDetailSchema = operationSchema.extend({
   database_recovery_intent: databaseRecoveryIntent.optional(),
   cache_backup_intent: z.object({
     backup_id: z.string().optional(),
+    backup_file_ids: z.array(z.string()).max(5000).optional(),
+    provider_job_ids: z.array(z.string()).max(256).optional(),
     ownership_revision: z.int().positive(),
   }).optional(),
   ...computeIntents,

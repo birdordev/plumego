@@ -33,6 +33,9 @@ func (c *Client) alibabaSigned(ctx context.Context, method, host, path, action, 
 	if err != nil {
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
+	if action == "CreateBackup" && version == "2015-01-01" {
+		req.GetBody = nil
+	}
 	headers := map[string]string{
 		"host": host, "x-acs-action": action, "x-acs-version": version, "x-acs-content-sha256": sha([]byte(form)),
 		"x-acs-date": time.Now().UTC().Format("2006-01-02T15:04:05Z"), "x-acs-signature-nonce": rand.Text(),

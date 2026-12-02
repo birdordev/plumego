@@ -692,13 +692,9 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			op.DatabaseRenameIntent = &intent
 		}
 		if err == nil && op.Action == createCacheBackup {
-			var intent CacheBackupView
-			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(i.backup_id,''),o.ownership_revision
-				FROM cmp_cache_backup_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
-				WHERE operation_id=$1`, id).Scan(&intent.BackupID, &intent.OwnershipRevision); err != nil {
+			if op.CacheBackupIntent, err = readCacheBackupIntent(ctx, tx, id); err != nil {
 				return err
 			}
-			op.CacheBackupIntent = &intent
 		}
 		if err == nil && op.Action == renameCacheInstance {
 			var intent CacheRenameView

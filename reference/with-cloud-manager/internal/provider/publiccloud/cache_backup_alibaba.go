@@ -14,31 +14,36 @@ import (
 const alibabaCacheCluster = "Ecs/cluster"
 
 func (c *Client) alibabaCacheBackupVariant(ctx context.Context, scope provider.Scope, id string, details provider.CacheDetails) (string, error) {
+	_, variant, err := c.alibabaCacheBackupSource(ctx, scope, id, details.Engine)
+	return variant, err
+}
+
+func (c *Client) alibabaCacheBackupSource(ctx context.Context, scope provider.Scope, id, engine string) (alibabaCacheRow, string, error) {
 	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {
-		return "", &provider.Failure{Kind: provider.Unauthorized}
+		return alibabaCacheRow{}, "", &provider.Failure{Kind: provider.Unauthorized}
 	}
 	if !slices.Contains(c.profile.Regions, scope.Region) {
-		return "", &provider.Failure{Kind: provider.Unsupported}
+		return alibabaCacheRow{}, "", &provider.Failure{Kind: provider.Unsupported}
 	}
 	rows, total, err := c.alibabaCacheRows(ctx, scope.Region, 0, id)
 	if err != nil {
-		return "", err
+		return alibabaCacheRow{}, "", err
 	}
 	if total != nil && *total == 0 && len(rows) == 0 {
-		return "", &provider.Failure{Kind: provider.OutcomeUnknown}
+		return alibabaCacheRow{}, "", &provider.Failure{Kind: provider.OutcomeUnknown}
 	}
 	if total == nil || *total != 1 || len(rows) != 1 {
-		return "", &provider.Failure{Kind: provider.InvalidResponse}
+		return alibabaCacheRow{}, "", &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	row := rows[0]
-	if row.InstanceId != id || row.RegionId != scope.Region || row.engine() != details.Engine {
-		return "", &provider.Failure{Kind: provider.InvalidResponse}
+	if row.InstanceId != id || row.RegionId != scope.Region || row.engine() != engine {
+		return alibabaCacheRow{}, "", &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if (row.ComputingType != "Ecs" && row.ComputingType != "Machine") ||
 		!slices.Contains([]string{"cluster", "standard", "rwsplit"}, row.ArchitectureType) {
-		return "", &provider.Failure{Kind: provider.Unsupported}
+		return alibabaCacheRow{}, "", &provider.Failure{Kind: provider.Unsupported}
 	}
-	return row.ComputingType + "/" + row.ArchitectureType, nil
+	return row, row.ComputingType + "/" + row.ArchitectureType, nil
 }
 
 func alibabaCacheBackupParams(query cacheBackupQuery, number int) url.Values {
@@ -49,24 +54,38 @@ func alibabaCacheBackupParams(query cacheBackupQuery, number int) url.Values {
 	}
 }
 
-func (c *Client) alibabaCacheBackupPage(ctx context.Context, query cacheBackupQuery, offset int) (cacheBackupPage, error) {
-	number := offset/cacheBackupPageSize + 1
-	var response struct {
-		PageNumber, PageSize, TotalCount *int
-		Backups                          struct {
-			Backup []struct {
-				BackupId                                                                                   uint64
-				BackupSize                                                                                 *int64
-				NodeInstanceId, BackupStatus, BackupMode, BackupStartTime, BackupEndTime, ExpectExpireTime string
-			}
-		}
+type alibabaCacheBackupFile struct {
+	BackupId, BackupJobID                                               uint64
+	BackupSize                                                          *int64
+	NodeInstanceId, BackupStatus, BackupMode, BackupType, BackupDBNames string
+	BackupStartTime, BackupEndTime, ExpectExpireTime                    string
+}
+
+type alibabaCacheFilePage struct {
+	PageNumber, PageSize, TotalCount *int
+	Code                             string
+	Backups                          struct{ Backup []alibabaCacheBackupFile }
+}
+
+func (c *Client) readAlibabaCacheFilePage(ctx context.Context, query cacheBackupQuery, number int, params url.Values) (alibabaCacheFilePage, error) {
+	var response alibabaCacheFilePage
+	if err := c.alibaba(ctx, alibabaCacheEndpoint(query.region), "DescribeBackups", "2015-01-01", params, &response); err != nil {
+		return alibabaCacheFilePage{}, err
 	}
-	if err := c.alibaba(ctx, alibabaCacheEndpoint(query.region), "DescribeBackups", "2015-01-01",
-		alibabaCacheBackupParams(query, number), &response); err != nil {
-		return cacheBackupPage{}, err
+	if response.Code != "" {
+		return alibabaCacheFilePage{}, c.codeFailure(response.Code)
 	}
 	if !validAlibabaCacheBackupPage(response.PageNumber, response.PageSize, number) || response.Backups.Backup == nil {
-		return cacheBackupPage{}, &provider.Failure{Kind: provider.InvalidResponse}
+		return alibabaCacheFilePage{}, &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	return response, nil
+}
+
+func (c *Client) alibabaCacheBackupPage(ctx context.Context, query cacheBackupQuery, offset int) (cacheBackupPage, error) {
+	number := offset/cacheBackupPageSize + 1
+	response, err := c.readAlibabaCacheFilePage(ctx, query, number, alibabaCacheBackupParams(query, number))
+	if err != nil {
+		return cacheBackupPage{}, err
 	}
 	rows := make([]provider.CacheBackup, 0, len(response.Backups.Backup))
 	for _, native := range response.Backups.Backup {

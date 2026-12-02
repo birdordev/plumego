@@ -526,7 +526,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	bareMetalPXE.Responses["429"] = submit.Responses["429"]
 	bareMetalPXE.Body = transport.ServiceCatalogBody([]string{"account", "region", "asset_id", "action"}, false)
 	bareMetalPXE.Body.Description = "Bare metal system UUID, site and account, plus stage-bare-metal-pxe or cancel-bare-metal-pxe."
-	cacheBackup := receiptOp("createCacheBackup", "Durably accept an independently approved Tencent Redis or Huawei DCS manual backup request")
+	cacheBackup := receiptOp("createCacheBackup", "Durably accept an independently approved Tencent Redis, Alibaba Tair, or Huawei DCS manual backup request")
 	cacheRename := receiptOp("renameCacheInstance", "Durably accepted managed cache instance rename request requiring independent approval")
 	cacheRename.Params = submit.Params
 	cacheRename.Responses["412"] = openapi.Response{Description: "Current cache name, ownership revision and valid inventory required"}

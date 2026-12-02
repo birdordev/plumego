@@ -5,6 +5,7 @@ export function operationOutcomeLabel(reason?: string) {
     case 'canceled_before_dispatch': return translate('ui.operation_withdrawn_before_dispatch')
     case 'cache_backup_observed': return translate('ui.cache_backup_completed')
     case 'cache_backup_requires_evidence': return translate('ui.cache_backup_needs_evidence')
+    case 'cache_backup_receipt_missing': return translate('ui.cache_backup_receipt_missing')
     case 'cache_backup_preconditions_unconfirmed': return translate('ui.cache_backup_preconditions')
     case 'cache_backup_disabled': return translate('ui.cache_backup_write_disabled')
     case 'cache_backup_failed': return translate('ui.cache_backup_native_failed')

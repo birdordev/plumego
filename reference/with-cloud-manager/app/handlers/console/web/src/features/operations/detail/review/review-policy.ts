@@ -21,5 +21,5 @@ export function reviewChoices(op: OperationDetail) {
     (op.action === 'rollback-snapshot' && op.snapshot_intent?.can_retry_observation) ||
     (retirement && (op.instance_retirement_intent?.can_retry_observation ?? Boolean(op.provider_request_id)))
   const succeed = !observationOnly && !recovery && !volumeChange && !retirement && !op.requires_deletion_disk_observation && op.action !== 'copy-image'
-  return { observe, succeed, needsRecordID: Boolean(op.dns_record_creation_intent?.needs_record_id) }
+  return { observe: observe && op.outcome_reason !== 'cache_backup_receipt_missing', succeed, needsRecordID: Boolean(op.dns_record_creation_intent?.needs_record_id) }
 }

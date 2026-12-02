@@ -14,14 +14,25 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func (c *Client) PrepareCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate) (func(context.Context) (string, error), error) {
+func (c *Client) PrepareCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate) (func(context.Context) (provider.CacheBackupReceipt, error), error) {
 	if !c.profile.AllowCacheBackup || c.beforeWrite == nil {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
-	if c.name == provider.TencentCVM {
-		return c.prepareTencentCacheBackup(ctx, scope, target)
+	if c.name == provider.AlibabaECS {
+		return c.prepareAlibabaCacheBackup(ctx, scope, target)
 	}
-	return c.prepareHuaweiCacheBackup(ctx, scope, target)
+	prepare := c.prepareHuaweiCacheBackup
+	if c.name == provider.TencentCVM {
+		prepare = c.prepareTencentCacheBackup
+	}
+	send, err := prepare(ctx, scope, target)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (provider.CacheBackupReceipt, error) {
+		id, err := send(ctx)
+		return provider.CacheBackupReceipt{RequestID: id}, err
+	}, nil
 }
 
 func (c *Client) prepareHuaweiCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate) (func(context.Context) (string, error), error) {
@@ -103,9 +114,9 @@ func (c *Client) submitHuaweiCacheBackup(req *http.Request) (string, error) {
 	return receipt.ID, nil
 }
 
-func (c *Client) ObserveCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate, dispatched time.Time, receipt string) (provider.ActionResult, string, error) {
+func (c *Client) ObserveCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate, dispatched time.Time, receipt provider.CacheBackupReceipt) (provider.ActionResult, provider.CacheBackupEvidence, error) {
 	if dispatched.IsZero() {
-		return "", "", &provider.Failure{Kind: provider.InvalidResponse}
+		return "", provider.CacheBackupEvidence{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	start := dispatched.UTC().Add(-time.Minute)
 	end := time.Now().UTC()
@@ -113,13 +124,18 @@ func (c *Client) ObserveCacheBackup(ctx context.Context, scope provider.Scope, t
 		end = limit
 	}
 	if !end.After(start) {
-		return "", "", &provider.Failure{Kind: provider.OutcomeUnknown}
+		return "", provider.CacheBackupEvidence{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 	}
 	query := cacheBackupQuery{region: scope.Region, id: target.ID, start: start, end: end}
-	if c.name == provider.TencentCVM {
-		return c.observeTencentCacheBackup(ctx, scope, target, query, receipt)
+	if c.name == provider.AlibabaECS {
+		return c.observeAlibabaCacheBackup(ctx, scope, target, query, receipt)
 	}
-	return c.observeHuaweiCacheBackup(ctx, scope, target, query, receipt)
+	observe := c.observeHuaweiCacheBackup
+	if c.name == provider.TencentCVM {
+		observe = c.observeTencentCacheBackup
+	}
+	status, id, err := observe(ctx, scope, target, query, receipt.RequestID)
+	return status, provider.CacheBackupEvidence{BackupID: id}, err
 }
 
 func (c *Client) observeHuaweiCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate, query cacheBackupQuery, receipt string) (provider.ActionResult, string, error) {

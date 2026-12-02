@@ -27,6 +27,7 @@ type work struct {
 	cacheRename              provider.CacheRename
 	cacheBackup              provider.CacheBackupCreate
 	cacheBackupProvider      string
+	cacheBackupReceipt       provider.CacheBackupReceipt
 	cacheBackupDispatchedAt  time.Time
 	databaseRename           provider.DatabaseRename
 	databaseRecovery         provider.DatabaseRecovery
@@ -89,7 +90,7 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	}
 	topics := []string{topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
 		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, alibabaClassicListenerRenameTopic,
-		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic}
+		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic}
 	tasks, err := s.reserveWorkerTask(claim, mq.ReserveOptions{Topics: topics, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
 	if claimErr := claim.Err(); claimErr != nil && errors.Is(err, sql.ErrTxDone) {
 		// 取消可能先触发 database/sql 自动回滚，再由提交返回已结束事务。
@@ -571,7 +572,7 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 			return mq.ErrLeaseLost
 		}
 		switch task.Topic {
-		case cacheBackupTopic, tencentCacheBackupTopic:
+		case cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic:
 			if w.Action != createCacheBackup || w.ResourceKind != provider.CacheInstance {
 				return ErrConflict
 			}
@@ -837,49 +838,6 @@ func (s Store) withLease(ctx context.Context, task mq.Task, fn func(*sql.Tx) err
 		}
 		return nil
 	})
-}
-
-func (s Store) dispatchSingleMutation(ctx context.Context, task mq.Task, w work, apply func(context.Context) (string, error), err error, reason string) (bool, error) {
-	switch {
-	case provider.IsFailure(err, provider.DeletionBlocked) || provider.IsFailure(err, provider.PreconditionFailed):
-		return false, s.transition(ctx, task, w.Status, "failed", reason+"_preconditions_unconfirmed", "")
-	case provider.IsFailure(err, provider.DeletionDisabled) || provider.IsFailure(err, provider.Unsupported):
-		return false, s.transition(ctx, task, w.Status, "failed", reason+"_disabled", "")
-	case provider.IsFailure(err, provider.InvalidResponse) || provider.IsFailure(err, provider.Unauthorized):
-		return false, s.transition(ctx, task, w.Status, "failed", reason+"_preflight_unavailable", "")
-	case err != nil || apply == nil:
-		if task.Attempts >= task.MaxAttempts {
-			return false, s.transition(ctx, task, w.Status, "failed", reason+"_preflight_unavailable", "")
-		}
-		return true, nil
-	}
-	armed, err := s.prepare(ctx, task, true)
-	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
-		return false, s.endUnavailable(ctx, task, armed)
-	}
-	if err != nil {
-		return false, err
-	}
-	if armed.Status != "applying" {
-		return false, mq.ErrLeaseLost
-	}
-	requestID, callErr := apply(ctx)
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
-	defer cancel()
-	if errors.Is(callErr, errOperationWriteDenied) {
-		return false, s.transition(cleanup, task, "applying", "failed", "dispatch_unavailable", "")
-	}
-	if w.Action == scaleWorkload && (provider.IsFailure(callErr, provider.PreconditionFailed) || provider.IsFailure(callErr, provider.Unauthorized)) {
-		return false, s.transition(cleanup, task, "applying", "failed", "workload_scale_rejected", "")
-	}
-	if w.bareMetalDeployment && provider.IsFailure(callErr, provider.PreconditionFailed) {
-		return false, s.transition(cleanup, task, "applying", "failed", "bare_metal_deployment_preconditions_unconfirmed", "")
-	}
-	reason = "provider_accepted"
-	if callErr != nil {
-		reason = "submission_outcome_unknown"
-	}
-	return true, s.transition(cleanup, task, "applying", "observing", reason, requestID)
 }
 
 var requestIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,128}$`)

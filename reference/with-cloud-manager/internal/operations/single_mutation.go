@@ -1,0 +1,83 @@
+package operations
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/birdordev/plumego/x/messaging/mq"
+
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/provider"
+)
+
+type singleMutationReceipt struct {
+	requestID string
+	persist   func(context.Context, *sql.Tx) error
+}
+
+func (s Store) dispatchSingleMutation(ctx context.Context, task mq.Task, w work, apply func(context.Context) (string, error), err error, reason string) (bool, error) {
+	var send func(context.Context) (singleMutationReceipt, error)
+	if apply != nil {
+		send = func(ctx context.Context) (singleMutationReceipt, error) {
+			id, err := apply(ctx)
+			return singleMutationReceipt{requestID: id}, err
+		}
+	}
+	return s.dispatchSingleMutationReceipt(ctx, task, w, send, err, reason)
+}
+
+func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, w work, apply func(context.Context) (singleMutationReceipt, error), err error, reason string) (bool, error) {
+	switch {
+	case provider.IsFailure(err, provider.DeletionBlocked) || provider.IsFailure(err, provider.PreconditionFailed):
+		return false, s.transition(ctx, task, w.Status, "failed", reason+"_preconditions_unconfirmed", "")
+	case provider.IsFailure(err, provider.DeletionDisabled) || provider.IsFailure(err, provider.Unsupported):
+		return false, s.transition(ctx, task, w.Status, "failed", reason+"_disabled", "")
+	case provider.IsFailure(err, provider.InvalidResponse) || provider.IsFailure(err, provider.Unauthorized):
+		return false, s.transition(ctx, task, w.Status, "failed", reason+"_preflight_unavailable", "")
+	case err != nil || apply == nil:
+		if task.Attempts >= task.MaxAttempts {
+			return false, s.transition(ctx, task, w.Status, "failed", reason+"_preflight_unavailable", "")
+		}
+		return true, nil
+	}
+	armed, err := s.prepare(ctx, task, true)
+	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
+		return false, s.endUnavailable(ctx, task, armed)
+	}
+	if err != nil {
+		return false, err
+	}
+	if armed.Status != "applying" {
+		return false, mq.ErrLeaseLost
+	}
+	receipt, callErr := apply(ctx)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
+	defer cancel()
+	if errors.Is(callErr, errOperationWriteDenied) {
+		return false, s.transition(cleanup, task, "applying", "failed", "dispatch_unavailable", "")
+	}
+	if w.Action == scaleWorkload && (provider.IsFailure(callErr, provider.PreconditionFailed) || provider.IsFailure(callErr, provider.Unauthorized)) {
+		return false, s.transition(cleanup, task, "applying", "failed", "workload_scale_rejected", "")
+	}
+	if w.bareMetalDeployment && provider.IsFailure(callErr, provider.PreconditionFailed) {
+		return false, s.transition(cleanup, task, "applying", "failed", "bare_metal_deployment_preconditions_unconfirmed", "")
+	}
+	reason = "provider_accepted"
+	if callErr != nil {
+		reason = "submission_outcome_unknown"
+	}
+	if callErr != nil || receipt.persist == nil {
+		return true, s.transition(cleanup, task, "applying", "observing", reason, receipt.requestID)
+	}
+	requestID := receipt.requestID
+	if !requestIDPattern.MatchString(requestID) {
+		return true, s.transition(cleanup, task, "applying", "observing", "submission_outcome_unknown", "")
+	}
+	return true, s.recordWorkerResult(cleanup, task, workerResult{status: "observing", reason: reason, requestID: requestID}, func(ctx context.Context, tx *sql.Tx) error {
+		if err := receipt.persist(ctx, tx); err != nil {
+			return err
+		}
+		return writeTransition(ctx, tx, w.ID, "applying", "observing", reason, requestID)
+	})
+}

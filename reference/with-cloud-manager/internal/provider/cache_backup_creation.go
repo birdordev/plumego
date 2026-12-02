@@ -25,6 +25,8 @@ func ValidCacheBackupSource(vendor, id string) bool {
 		return huaweiCacheBackupID.MatchString(id)
 	case TencentCVM:
 		return len(id) > len("crs-") && strings.HasPrefix(id, "crs-") && cacheAssetID.MatchString(id)
+	case AlibabaECS:
+		return len(id) > len("r-") && strings.HasPrefix(id, "r-") && cacheAssetID.MatchString(id)
 	default:
 		return false
 	}
@@ -36,6 +38,8 @@ func ValidCacheBackupID(vendor, id string) bool {
 		return huaweiCacheBackupID.MatchString(id)
 	case TencentCVM:
 		return cacheAssetID.MatchString(id)
+	case AlibabaECS:
+		return ValidAlibabaCacheBackupNumber(id) || (len(id) > len("cb-") && strings.HasPrefix(id, "cb-") && cacheAssetID.MatchString(id))
 	default:
 		return false
 	}
@@ -47,6 +51,46 @@ func TencentCacheBackupTaskID(receipt string) (int64, bool) {
 }
 
 type CacheBackupCreator interface {
-	PrepareCacheBackup(context.Context, Scope, CacheBackupCreate) (func(context.Context) (string, error), error)
-	ObserveCacheBackup(context.Context, Scope, CacheBackupCreate, time.Time, string) (ActionResult, string, error)
+	PrepareCacheBackup(context.Context, Scope, CacheBackupCreate) (func(context.Context) (CacheBackupReceipt, error), error)
+	ObserveCacheBackup(context.Context, Scope, CacheBackupCreate, time.Time, CacheBackupReceipt) (ActionResult, CacheBackupEvidence, error)
+}
+
+type CacheBackupReceipt struct {
+	RequestID string
+	JobIDs    []string
+	Variant   string
+}
+
+type CacheBackupEvidence struct {
+	BackupID string
+	FileIDs  []string
+}
+
+const MaxAlibabaCacheBackupJobs = 256
+
+func ValidAlibabaCacheBackupNumber(value string) bool {
+	id, err := strconv.ParseUint(value, 10, 64)
+	return err == nil && id > 0 && strconv.FormatUint(id, 10) == value
+}
+
+func ValidAlibabaCacheBackupJobs(jobs []string) bool {
+	return validAlibabaCacheBackupNumbers(jobs, MaxAlibabaCacheBackupJobs)
+}
+
+func ValidAlibabaCacheBackupFiles(files []string) bool {
+	return validAlibabaCacheBackupNumbers(files, MaxCacheBackups)
+}
+
+func validAlibabaCacheBackupNumbers(values []string, limit int) bool {
+	if len(values) == 0 || len(values) > limit {
+		return false
+	}
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		if _, duplicate := seen[value]; duplicate || !ValidAlibabaCacheBackupNumber(value) {
+			return false
+		}
+		seen[value] = struct{}{}
+	}
+	return true
 }
