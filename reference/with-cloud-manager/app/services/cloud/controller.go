@@ -157,7 +157,7 @@ func InventoryScheduleExecutor(db *sql.DB, profiles map[string]string, transport
 		args := []string{"scan", key.Tenant, key.Account, region, string(key.Kind)}
 		switch task.Provider {
 		case awsec2.Name:
-			return nil, runAWS(ctx, db, args, path, &task)
+			return nil, runAWS(ctx, db, args, path, transport, &task)
 		case provider.Redfish:
 			return nil, runRedfish(ctx, db, args, path, transport, &task)
 		case provider.VSphere:

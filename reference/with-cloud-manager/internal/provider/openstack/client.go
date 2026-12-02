@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -255,15 +254,12 @@ func responseFailure(res *http.Response) error {
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		f.Kind = provider.Unauthorized
+		f.RemoteAuthorizationDenied = true
 	case http.StatusNotFound:
 		f.Kind = provider.OutcomeUnknown
 	case http.StatusTooManyRequests:
 		f.Kind = provider.Throttled
-		if seconds, err := strconv.ParseInt(res.Header.Get("Retry-After"), 10, 32); err == nil && seconds > 0 {
-			f.RetryAfter = time.Duration(seconds) * time.Second
-		} else if deadline, err := http.ParseTime(res.Header.Get("Retry-After")); err == nil {
-			f.RetryAfter = max(time.Until(deadline), 0)
-		}
+		f.RetryAfter = provider.ParseRetryAfter(res.Header.Get("Retry-After"))
 	case http.StatusRequestTimeout, http.StatusConflict:
 		f.Kind = provider.Transient
 	default:

@@ -129,6 +129,8 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 
 固定批准清单后连续运行两次，分别保留两次的退出状态及脱敏报告。确认每次所有用例均达到 `completed` 和 `passed`，并核对报告引用相同的清单摘要与候选构建。预检直接访问厂商，资产数据库的完整扫描次数和缺失恢复仍使用下方的纳管采样验收。
 
+AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-manifest --repeat-since` 核对两轮已提交的全量盘点。第二页返回临时错误或限流时保留游标，调度器按厂商返回的 `Retry-After` 延后下一次领取。厂商明确拒绝资源读取时，当前游标失效。恢复授权后从首页开始，故障期间保留最近一次完整盘点及原有资产。
+
 ### 已纳管范围采样
 
 按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。

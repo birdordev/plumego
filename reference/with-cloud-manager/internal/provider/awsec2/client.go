@@ -146,13 +146,15 @@ func translate(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	var response *smithyhttp.ResponseError
+	errors.As(err, &response)
 	var api smithy.APIError
 	if errors.As(err, &api) {
 		switch api.ErrorCode() {
 		case "AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "AuthFailure", "InvalidClientTokenId", "ExpiredToken":
-			return &provider.Failure{Kind: provider.Unauthorized}
+			return &provider.Failure{Kind: provider.Unauthorized, RemoteAuthorizationDenied: response != nil}
 		case "RequestLimitExceeded", "Throttling", "ThrottlingException", "TooManyRequestsException":
-			return &provider.Failure{Kind: provider.Throttled}
+			return throttledFailure(response)
 		case "InvalidNextToken", "InvalidPaginationToken":
 			return &provider.Failure{Kind: provider.ExpiredCursor}
 		}
@@ -163,13 +165,12 @@ func translate(ctx context.Context, err error) error {
 			return &provider.Failure{Kind: provider.Transient}
 		}
 	}
-	var response *smithyhttp.ResponseError
-	if errors.As(err, &response) {
+	if response != nil {
 		switch response.HTTPStatusCode() {
 		case http.StatusTooManyRequests:
-			return &provider.Failure{Kind: provider.Throttled}
+			return throttledFailure(response)
 		case http.StatusUnauthorized, http.StatusForbidden:
-			return &provider.Failure{Kind: provider.Unauthorized}
+			return &provider.Failure{Kind: provider.Unauthorized, RemoteAuthorizationDenied: true}
 		case http.StatusNotFound:
 			return &provider.Failure{Kind: provider.OutcomeUnknown}
 		}
@@ -179,4 +180,12 @@ func translate(ctx context.Context, err error) error {
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return &provider.Failure{Kind: provider.Transient}
+}
+
+func throttledFailure(response *smithyhttp.ResponseError) *provider.Failure {
+	failure := &provider.Failure{Kind: provider.Throttled}
+	if response != nil {
+		failure.RetryAfter = provider.ParseRetryAfter(response.HTTPResponse().Header.Get("Retry-After"))
+	}
+	return failure
 }

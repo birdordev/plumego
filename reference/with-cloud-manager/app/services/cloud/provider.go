@@ -87,16 +87,18 @@ func runOpenStack(parent context.Context, db *sql.DB, args []string, path string
 }
 
 func RunAWS(parent context.Context, db *sql.DB, args []string, path string) error {
-	return runAWS(parent, db, args, path, nil)
+	return runAWS(parent, db, args, path, nil, nil)
 }
 
-func runAWS(parent context.Context, db *sql.DB, args []string, path string, task *controller.Task) error {
+func runAWS(parent context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper, task *controller.Task) error {
 	var profile AWSProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return err
 	}
 	return runInventoryCommand(parent, db, args, awsec2.Name, profile.Ref, task,
-		func(ctx context.Context) (inventoryReader, error) { return awsec2.Connect(ctx, profile.Config) })
+		func(ctx context.Context) (inventoryReader, error) {
+			return awsec2.ConnectWithTransport(ctx, profile.Config, transport)
+		})
 }
 
 func RunPublicCloud(parent context.Context, db *sql.DB, args []string, name, path string, transport http.RoundTripper) error {

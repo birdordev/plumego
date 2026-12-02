@@ -143,7 +143,7 @@ func (s *ObjectReader) readFailure(res *http.Response) error {
 	if res.StatusCode != http.StatusServiceUnavailable {
 		return s.client.httpFailure(res)
 	}
-	failure := &provider.Failure{Kind: provider.Transient, RetryAfter: parseRetryAfter(res.Header.Get("Retry-After"))}
+	failure := &provider.Failure{Kind: provider.Transient, RetryAfter: provider.ParseRetryAfter(res.Header.Get("Retry-After"))}
 	var response struct {
 		XMLName xml.Name `xml:"Error"`
 		Codes   []string `xml:"Code"`
