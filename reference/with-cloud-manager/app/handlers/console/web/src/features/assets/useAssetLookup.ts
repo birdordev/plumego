@@ -5,9 +5,11 @@ import { setDetailNotice } from '../../shared/detail/store'
 import type { Asset } from './types'
 import { findEditableAsset } from './lookup-api'
 
+export type LookupAssetKind = 'instance' | 'cache-instance' | 'database-instance'
+
 type Options = {
   asset: Asset
-  kind?: 'instance' | 'cache-instance'
+  kind?: LookupAssetKind
   stamp: number
   signal: AbortSignal
   onVerified: (instance: Asset | undefined) => void

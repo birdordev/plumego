@@ -166,8 +166,12 @@ func writeAssetManagement(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	case "network":
 		active, err = activeNetworkWrites(ctx, tx, scopeID, target.ID)
 	case "service":
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_operations
-			WHERE (scope_id,external_id)=($1,$2) AND status IN `+activeAssetWriteStatuses+`)`, scopeID, target.ID).Scan(&active)
+		if target.Kind == provider.DatabaseInstance {
+			active, err = databaseRenameActive(ctx, tx, scopeID, target.ID)
+		} else {
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_operations
+				WHERE (scope_id,external_id)=($1,$2) AND status IN `+activeAssetWriteStatuses+`)`, scopeID, target.ID).Scan(&active)
+		}
 	case "artifact":
 		active, err = activeArtifactWrites(ctx, tx, actor.Tenant, target, scopeID)
 	default:

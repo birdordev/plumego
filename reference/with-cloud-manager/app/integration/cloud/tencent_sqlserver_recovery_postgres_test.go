@@ -1,0 +1,220 @@
+package cloudtest
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/routers"
+	"with-cloud-manager/internal/dbtest"
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
+	"with-cloud-manager/internal/provider/publiccloud"
+)
+
+func TestAcceptanceTencentSQLServerRecovery(t *testing.T) {
+	ctx, db := t.Context(), dbtest.Open(t)
+	f := &tencentSQLRecoveryFixture{databaseBackupsFixture: databaseBackupsFixture{
+		databaseFixture: &databaseFixture{
+			vpcCreationFixture: vpcCreationFixture{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou"},
+			id:                 sqlRecoverySource, product: provider.TencentSQLServer,
+		},
+		start: time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
+	}}
+	placement := provider.DatabaseRecoveryPlacement{VPC: sqlRecoveryVPC, Subnet: sqlRecoverySubnet, SecurityGroup: sqlRecoveryGroup, Zone: sqlRecoveryZone}
+	seedTencentDatabaseRecovery(t, db, f.databaseFixture, placement, "sqlserver", "2019")
+	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_inventory_objects
+		(scope_id,external_id,name,status,seen_generation,links,database_instance)
+		SELECT scope_id,$2,'target-db','Running',1,
+			jsonb_build_array(jsonb_build_object('kind','network','relation','in_network','id',$3::text)),database_instance
+		FROM cmp_inventory_objects WHERE external_id=$1`, f.id, sqlRecoveryTarget, sqlRecoveryVPC); err != nil {
+		t.Fatal(err)
+	}
+	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
+	t.Cleanup(remote.Close)
+	endpoint, err := url.Parse(remote.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := publiccloud.Config{AccountID: f.account, Regions: []string{f.region}, AccessKeyID: fixtureLaunchKey,
+		AccessKeySecret: fixtureLaunchSecret, SecurityToken: fixtureLaunchSession,
+		DatabaseBackupTimeZones: map[string]string{f.id: "UTC"},
+		TencentSQLServerRecoveryTargets: map[string]publiccloud.TencentSQLServerRecoveryTarget{
+			sqlRecoveryTarget: {Region: f.region, VPC: sqlRecoveryVPC, Subnet: sqlRecoverySubnet, SecurityGroup: sqlRecoveryGroup},
+		},
+	}
+	connect := func(ctx context.Context) (*publiccloud.Client, error) {
+		return publiccloud.Connect(ctx, f.vendor, cfg, cloudFixtureTransport{endpoint, remote.Client().Transport})
+	}
+	client, err := connect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := operations.DatabaseRecoveryInput{Account: f.vendor, Region: f.region, DatabaseRecovery: provider.DatabaseRecovery{
+		Engine: "sqlserver", SourceID: f.id, DestinationID: sqlRecoveryTarget, DestinationRevision: 1,
+	}}
+	assets := inventory.NewStore(db)
+	key := inventory.Key{Tenant: "tenant", Account: f.vendor, Region: f.region, Kind: provider.DatabaseInstance}
+	selectDatabaseRecoveryBackup(t, assets, key, client, &input, sqlServerPackagedBackupID)
+	app, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := operations.NewStore(db)
+	scope := identity.Scope{Tenant: "tenant", Project: "project"}
+	submit := func(key string, request operations.DatabaseRecoveryInput, status int) operations.Operation {
+		t.Helper()
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, recoveryRoute, bytes.NewReader(recoveryTestJSON(t, request)))
+		req.Header.Set("Authorization", "Bearer "+recoveryActor)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", key)
+		req.Header.Set("If-Match", `"1"`)
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("SQL Server recovery %s: %d, want %d: %s", key, w.Code, status, w.Body)
+		}
+		var op operations.Operation
+		if status == http.StatusAccepted {
+			testsupport.DecodeProjectData(t, w, &op)
+			if op.AssetID != f.id || op.Status != "awaiting_approval" || op.ID == "" {
+				t.Fatalf("unexpected SQL Server recovery operation %+v", op)
+			}
+		}
+		return op
+	}
+	approve := func(op operations.Operation) {
+		t.Helper()
+		f.operation.Store(&op.ID)
+		if _, err := store.Approve(ctx, recoveryReviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait := func(op operations.Operation, state string) operations.Operation {
+		t.Helper()
+		return waitFixturePower(t, db, store, scope, recoveryActor, op.ID, state, true)
+	}
+	assertReservations := func(operation string, want int) {
+		t.Helper()
+		var count int
+		err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_database_rename_reservations WHERE operation_id=$1 AND external_id IN ($2,$3)`,
+			operation, f.id, sqlRecoveryTarget).Scan(&count)
+		if err != nil || count != want {
+			t.Fatalf("database reservations: %d, want %d: %v", count, want, err)
+		}
+	}
+
+	stale := input
+	stale.DestinationRevision = 2
+	submit("stale-target", stale, http.StatusPreconditionFailed)
+	same := input
+	same.DestinationID = f.id
+	submit("same-target", same, http.StatusBadRequest)
+	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_asset_ownership(tenant_id,scope_id,external_id,project_id,revision)
+		SELECT 'tenant',scope_id,external_id,'other',2 FROM cmp_inventory_objects WHERE external_id=$1`, sqlRecoveryTarget); err != nil {
+		t.Fatal(err)
+	}
+	submit("different-project", stale, http.StatusForbidden)
+	if _, err := db.ExecContext(ctx, `DELETE FROM cmp_asset_ownership WHERE external_id=$1`, sqlRecoveryTarget); err != nil {
+		t.Fatal(err)
+	}
+	canceled := submit("cancel", input, http.StatusAccepted)
+	assertReservations(canceled.ID, 2)
+	approve(canceled)
+	assertRecoveryQueue(t, db, canceled.ID, "cmp.database-recovery.tencent-sqlserver.v1", 1921)
+	if _, err := store.CancelBeforeDispatch(ctx, recoveryActor, scope, canceled.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertReservations(canceled.ID, 0)
+
+	loseConfirmationReply, assertRecovered := startDatabaseRecoveryWorker(t, db, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+		client, err := connect(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if binding.Provider != f.vendor || binding.RemoteIdentity != client.Identity() {
+			return nil, identity.ErrForbidden
+		}
+		return client.InstanceOperator(), nil
+	})
+	for _, preflight := range []struct {
+		mode int32
+		key  string
+	}{{sqlRecoveryOccupiedTarget, "occupied-target"}, {sqlRecoveryOpenGroup, "inbound-allowed"}, {sqlRecoveryPartialBackup, "partial-backup"}} {
+		f.mode.Store(preflight.mode)
+		blocked := submit(preflight.key, input, http.StatusAccepted)
+		approve(blocked)
+		wait(blocked, "failed")
+		assertReservations(blocked.ID, 0)
+	}
+	if f.writes.Load() != 0 {
+		t.Fatal("failed preflight allowed a restore")
+	}
+
+	f.mode.Store(sqlRecoveryWrongFlow)
+	op := submit("restore", input, http.StatusAccepted)
+	if replay := submit("restore", input, http.StatusAccepted); replay.ID != op.ID {
+		t.Fatal("idempotent submission changed the operation")
+	}
+	submit("conflict", input, http.StatusConflict)
+	_, err = store.SubmitDatabaseRename(ctx, recoveryActor, scope, "rename-destination", 1, operations.DatabaseRenameInput{
+		Account: f.vendor, Region: f.region, AssetID: sqlRecoveryTarget, CurrentName: new("target-db"), Name: "renamed_target",
+	})
+	if err == nil {
+		t.Fatal("another mutation could use the reserved destination")
+	}
+	if _, err := store.Approve(ctx, recoveryActor, scope, op.ID, operations.Approval{Decision: "approve"}); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("requester could approve recovery: %v", err)
+	}
+	approve(op)
+	op = wait(op, "needs_review")
+	if op.ProviderRequestID != strconv.Itoa(sqlRecoveryFlow) || op.DatabaseRecoveryIntent == nil ||
+		op.DatabaseRecoveryIntent.TargetID != sqlRecoveryTarget || !op.DatabaseRecoveryIntent.CanRetryObservation || f.writes.Load() != 1 {
+		t.Fatalf("native receipt was not retained: %+v", op)
+	}
+	assertReservations(op.ID, 2)
+	f.mode.Store(sqlRecoveryWrongDatabase)
+	retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "native/missing-expected-database")
+	wait(op, "needs_review")
+	f.mode.Store(sqlRecoveryNormal)
+	loseConfirmationReply()
+	retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "native/confirmed-flow-and-databases")
+	op = wait(op, "succeeded")
+	assertRecovered(op)
+	assertReservations(op.ID, 0)
+	var reused, events int
+	err = db.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM cmp_inventory_objects WHERE external_id=$2),
+		(SELECT count(*) FROM cmp_operation_event_outbox AS o JOIN cmp_instance_operation_events AS e ON e.event_id=o.sequence
+		  WHERE e.operation_id=$1 AND o.event_type='database-instance.operation.succeeded')`, op.ID, sqlRecoveryTarget).Scan(&reused, &events)
+	if err != nil || reused != 1 || events != 1 || f.writes.Load() != 1 {
+		t.Fatalf("read-only confirmation registered duplicate assets or effects: %d %d %v", reused, events, err)
+	}
+	detail := scheduleResponse(t, app, http.MethodGet, "/v1/tenants/tenant/projects/project/operations/"+op.ID, recoveryActor, "", "", http.StatusOK)
+	if strings.Contains(detail.Body.String(), sqlRecoveryDB) || strings.Contains(detail.Body.String(), *f.created.Load()) {
+		t.Fatal("native database names were disclosed in the operation")
+	}
+
+	f.created.Store(nil)
+	f.mode.Store(sqlRecoveryLostReceipt)
+	lost := submit("lost-flow", input, http.StatusAccepted)
+	approve(lost)
+	lost = wait(lost, "needs_review")
+	assertReservations(lost.ID, 2)
+	if lost.OutcomeReason != "database_recovery_receipt_unavailable" || f.writes.Load() != 2 {
+		t.Fatalf("missing receipt dispatched again or released reservations: %+v", lost)
+	}
+	if _, err := store.RetryCreationObservation(ctx, recoveryReviewer, scope, lost.ID, operations.ObservationRetry{EvidenceRef: "native/no-flow-id"}); !errors.Is(err, operations.ErrConflict) {
+		t.Fatalf("read-only retry accepted a missing flow receipt: %v", err)
+	}
+}

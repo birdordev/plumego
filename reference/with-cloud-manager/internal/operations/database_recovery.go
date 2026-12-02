@@ -22,15 +22,20 @@ const HuaweiDatabaseRecoveryEnginesMigration = "0288_huawei_database_recovery_en
 const TencentPostgresRecoveryMigration = "0289_tencent_postgres_recovery"
 const AlibabaPostgresRecoveryMigration = "0290_alibaba_postgres_recovery"
 const AlibabaSQLServerRecoveryMigration = "0291_alibaba_sqlserver_recovery"
+const TencentSQLServerRecoveryMigration = "0292_tencent_sqlserver_recovery"
 const recoverDatabaseInstance = "recover-database-instance"
 const databaseRecoveryBackupTopic = "cmp.database-recovery.backup.v1"
 const huaweiDatabaseRecoveryTopic = "cmp.database-recovery.huawei.v1"
 const tencentPostgresRecoveryTopic = "cmp.database-recovery.tencent-postgresql.v1"
 const alibabaPostgresRecoveryTopic = "cmp.database-recovery.alibaba-postgresql.v1"
 const alibabaSQLServerRecoveryTopic = "cmp.database-recovery.alibaba-sqlserver.v1"
+const tencentSQLServerRecoveryTopic = "cmp.database-recovery.tencent-sqlserver.v1"
 const extendedDatabaseRecoveryAttempts = 1921
 
 func databaseRecoveryTopic(sourceID, engine string, fromBackup bool) string {
+	if engine == "sqlserver" && provider.ValidDatabaseRecoveryInstanceID(provider.TencentCVM, engine, sourceID) {
+		return tencentSQLServerRecoveryTopic
+	}
 	if engine == "sqlserver" && provider.ValidDatabaseRecoveryInstanceID(provider.AlibabaECS, engine, sourceID) {
 		return alibabaSQLServerRecoveryTopic
 	}
@@ -71,6 +76,10 @@ func MigrateAlibabaPostgresRecovery(ctx context.Context, db *sql.DB) error {
 
 func MigrateAlibabaSQLServerRecovery(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, AlibabaSQLServerRecoveryMigration)
+}
+
+func MigrateTencentSQLServerRecovery(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, TencentSQLServerRecoveryMigration)
 }
 
 type DatabaseRecoveryInput struct {
@@ -118,7 +127,13 @@ func (s Store) SubmitDatabaseRecovery(ctx context.Context, token string, scope i
 			if sourceErr != nil {
 				return nil, sourceErr
 			}
-			revisions, err := inventory.CheckDatabaseRecoveryPlacement(ctx, tx, actor, input.Account, input.Region, target, input.DatabaseRecovery)
+			var revisions [3]int64
+			var err error
+			if input.DestinationID == "" {
+				revisions, err = inventory.CheckDatabaseRecoveryPlacement(ctx, tx, actor, input.Account, input.Region, target, input.DatabaseRecovery)
+			} else {
+				err = checkExistingDatabaseRecoveryDestination(ctx, tx, actor, input.Account, input.Region, target, input.DatabaseRecovery, true)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -133,6 +148,9 @@ func (s Store) SubmitDatabaseRecovery(ctx context.Context, token string, scope i
 			return func(id string) error {
 				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_database_recovery_intents(operation_id,observed_at,spec,dependency_revisions)
 					VALUES ($1,$2,$3::jsonb,$4::jsonb)`, id, input.ObservedAt, string(spec), string(dependencies))
+				if err == nil && input.DestinationID != "" {
+					return reserveDatabaseRecoveryDestination(ctx, tx, target.ScopeID, id, input.DestinationID)
+				}
 				return err
 			}, nil
 		})
@@ -164,6 +182,22 @@ func checkDatabaseRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	}
 	if err := lockOwnedCreationAccount(ctx, tx, w.actor, w.Account); err != nil {
 		return err
+	}
+	if w.databaseRecovery.DestinationID != "" {
+		actor := w.actor
+		if !beforeWrite && observer.principal != "" {
+			actor.Principal = observer.principal
+		}
+		if err := checkExistingDatabaseRecoveryDestination(ctx, tx, actor, w.Account, w.Region, target, w.databaseRecovery, beforeWrite); err != nil {
+			return err
+		}
+		if err := checkDatabaseRecoveryDestinationReservation(ctx, tx, target.ScopeID, w.ID, w.databaseRecovery.DestinationID); err != nil {
+			return err
+		}
+		if beforeWrite {
+			return inventory.CheckDatabaseRecoveryBackup(ctx, tx, target, w.databaseRecovery, time.Time{})
+		}
+		return nil
 	}
 	if !beforeWrite {
 		return nil
@@ -215,7 +249,9 @@ func (s Store) processDatabaseRecovery(ctx context.Context, task mq.Task, w work
 	receipt := provider.LaunchReceipt{RequestID: w.ProviderRequestID, ResourceID: w.network.resourceID}
 	target, err := recoverer.ObserveDatabaseRecovery(ctx, scope, w.databaseRecovery, w.ID, receipt)
 	if err == nil && target.ID != "" {
-		if (receipt.ResourceID != "" && target.ID != receipt.ResourceID) || target.ID == w.AssetID || !target.ValidDatabase() ||
+		if (receipt.ResourceID != "" && target.ID != receipt.ResourceID) ||
+			(w.databaseRecovery.DestinationID != "" && target.ID != w.databaseRecovery.DestinationID) ||
+			target.ID == w.AssetID || !target.ValidDatabase() ||
 			target.Database.Engine != w.databaseRecovery.RecoveryEngine() {
 			return false, s.transition(ctx, task, w.Status, "needs_review", "database_recovery_requires_evidence", "")
 		}
@@ -236,6 +272,13 @@ func (s Store) confirmDatabaseRecovery(ctx context.Context, task mq.Task, w work
 		}
 		if err := checkDatabaseRecovery(ctx, tx, &w); err != nil {
 			return err
+		}
+		if w.databaseRecovery.DestinationID != "" {
+			if w.databaseRecovery.DestinationID != object.ID || w.network.resourceID != object.ID ||
+				object.Database.Product != provider.TencentSQLServer {
+				return ErrConflict
+			}
+			return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 		}
 		var duplicate bool
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_database_recovery_intents

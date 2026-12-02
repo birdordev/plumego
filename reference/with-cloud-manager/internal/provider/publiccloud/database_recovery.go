@@ -73,7 +73,10 @@ func (c *Client) PrepareDatabaseRecovery(ctx context.Context, scope provider.Sco
 		return c.prepareAlibabaDatabaseRecovery(ctx, scope.Region, spec, token)
 	}
 	if c.name == provider.TencentCVM {
-		if spec.RecoveryEngine() == "postgresql" {
+		switch spec.RecoveryEngine() {
+		case "sqlserver":
+			return c.prepareTencentSQLServerRecovery(ctx, scope.Region, spec, token)
+		case "postgresql":
 			return c.prepareTencentPostgresRecovery(ctx, scope, spec, token)
 		}
 		return c.prepareTencentDatabaseRecovery(ctx, scope, spec, token)
@@ -210,7 +213,10 @@ func (c *Client) ObserveDatabaseRecovery(ctx context.Context, scope provider.Sco
 		return provider.Object{}, err
 	}
 	if c.name == provider.TencentCVM {
-		if spec.RecoveryEngine() == "postgresql" {
+		switch spec.RecoveryEngine() {
+		case "sqlserver":
+			return c.observeTencentSQLServerRecovery(ctx, scope.Region, spec, token, receipt)
+		case "postgresql":
 			return c.observeTencentPostgresRecovery(ctx, scope, spec, token, receipt)
 		}
 		return c.observeTencentDatabaseRecovery(ctx, scope, spec, token, receipt)

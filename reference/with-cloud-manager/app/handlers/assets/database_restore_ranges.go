@@ -14,23 +14,23 @@ import (
 func DatabaseRecoveryOpenAPI(submit openapi.Op) openapi.Op {
 	op := submit
 	op.OperationID = "recoverDatabaseInstance"
-	op.Summary = "Request database recovery to a new instance from a point in time or an eligible backup"
+	op.Summary = "Request database recovery from a point in time or an eligible backup"
 	op.Responses = maps.Clone(submit.Responses)
-	op.Responses["202"] = openapi.Response{Description: "Recovery to a new instance is requested and requires independent approval"}
+	op.Responses["202"] = openapi.Response{Description: "Recovery is requested and requires independent approval"}
 	op.Responses["412"] = openapi.Response{Description: "source asset ownership, the specified snapshot, or the isolated target topology is invalid"}
 	properties := make(map[string]openapi.Schema)
-	for _, key := range []string{"account", "region", "source_id", "name", "vpc_id", "subnet_id", "security_group_id", "zone", "flavor", "storage_type"} {
+	for _, key := range []string{"account", "region", "source_id", "destination_id", "name", "vpc_id", "subnet_id", "security_group_id", "zone", "flavor", "storage_type"} {
 		properties[key] = openapi.String
 	}
 	properties["observed_at"] = openapi.Schema{Type: "string", Format: "date-time"}
 	properties["restore_time"] = properties["observed_at"]
 	properties["backup_id"] = openapi.String
 	properties["engine"] = openapi.String
-	for _, key := range []string{"storage_gib", "cpu", "memory_mib"} {
+	for _, key := range []string{"destination_revision", "storage_gib", "cpu", "memory_mib"} {
 		properties[key] = openapi.Integer
 	}
 	op.Body = &openapi.RequestBody{Required: true,
-		Description: "If-Match uses the source instance ownership version. Supply exactly one of restore_time and backup_id. engine defaults to mysql. postgresql is supported for Huawei Cloud, Tencent Cloud and Alibaba Cloud. sqlserver supports backup and time point recovery on Huawei Cloud and backup recovery on Alibaba Cloud. observed_at identifies the matching restore-window or backup snapshot. The restore time is RFC 3339 with timezone, at most millisecond precision for Huawei Cloud and second precision for Tencent Cloud and Alibaba Cloud. security_group_id is required for Tencent Cloud and Huawei Cloud; cpu and memory_mib are required for Tencent Cloud. The target must be a separate VPC in the same project, matching the Worker configuration.",
+		Description: "If-Match uses the source instance ownership revision. Supply exactly one of restore_time and backup_id and the matching snapshot observed_at. Engine defaults to mysql. For Tencent SQL Server supply backup_id, destination_id and destination_revision. Its destination is an existing empty instance in the same project, account and region, in a separate VPC allowlisted by the Worker. Omit the name and placement fields for this mode. Other supported engines create a new instance using the Worker placement. The new-instance mode requires security_group_id on Tencent Cloud and Huawei Cloud and cpu and memory_mib on Tencent Cloud. Restore_time is RFC 3339 with timezone, at most millisecond precision for Huawei Cloud and second precision for Tencent Cloud and Alibaba Cloud.",
 		Content:     map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: properties}}}}
 	return op
 }

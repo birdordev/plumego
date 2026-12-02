@@ -88,6 +88,7 @@ type Config struct {
 	AlibabaSQLServerRecoveryPlacements map[string]provider.DatabaseRecoveryPlacement `json:"alibaba_sqlserver_recovery_placements,omitempty"`
 	TencentDatabaseRecoveryPlacements  map[string]provider.DatabaseRecoveryPlacement `json:"tencent_database_recovery_placements,omitempty"`
 	TencentPostgresRecoveryPlacements  map[string]provider.DatabaseRecoveryPlacement `json:"tencent_postgres_recovery_placements,omitempty"`
+	TencentSQLServerRecoveryTargets    map[string]TencentSQLServerRecoveryTarget     `json:"tencent_sqlserver_recovery_targets,omitempty"`
 	DatabaseBackupTimeZones            map[string]string                             `json:"database_backup_time_zones,omitempty"`
 	AllowVolumeResize                  bool                                          `json:"allow_volume_resize,omitempty"`
 	AllowVolumeRelease                 bool                                          `json:"allow_volume_release,omitempty"`
@@ -191,6 +192,16 @@ func connect(ctx context.Context, name string, profile Config, transport http.Ro
 		}
 	}
 	profile.TencentPostgresRecoveryPlacements = maps.Clone(profile.TencentPostgresRecoveryPlacements)
+	if len(profile.TencentSQLServerRecoveryTargets) > 128 {
+		return nil, errors.New("invalid Tencent SQL Server recovery targets")
+	}
+	for id, target := range profile.TencentSQLServerRecoveryTargets {
+		if name != provider.TencentCVM || !provider.ValidDatabaseRecoveryInstanceID(name, "sqlserver", id) ||
+			!slices.Contains(profile.Regions, target.Region) || !target.valid() {
+			return nil, errors.New("invalid Tencent SQL Server recovery target")
+		}
+	}
+	profile.TencentSQLServerRecoveryTargets = maps.Clone(profile.TencentSQLServerRecoveryTargets)
 	for region, target := range profile.AlibabaCacheRecoveryTargets {
 		if name != provider.AlibabaECS || !slices.Contains(profile.Regions, region) || !target.valid() {
 			return nil, errors.New("invalid Alibaba cache recovery target")

@@ -1,4 +1,9 @@
 {
+  "ui.sqlserver_recovery_existing_title": "Restore to an existing SQL Server instance",
+  "ui.sqlserver_recovery_existing_hint": "Use an empty instance in the same account, region and project that meets the configured isolation policy. Restored databases get new names. Independent approval is required.",
+  "ui.sqlserver_recovery_existing_target": "Target SQL Server instance ID",
+  "ui.sqlserver_recovery_verify_destination": "Verify a different SQL Server instance with the same version.",
+  "ui.sqlserver_recovery_destination_revision": "Target ownership revision",
   "ui.database_backup_scope": "Backup scope",
   "ui.database_backup_scope_instance": "Whole instance",
   "ui.database_backup_scope_database_set": "Selected databases",

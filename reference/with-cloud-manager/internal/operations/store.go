@@ -691,7 +691,7 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			}
 			intent.CanRetryObservation = intent.ValidFor(provider.TencentCVM) &&
 				((intent.RecoveryEngine() == "mysql" && (intent.BackupID == "" || op.ProviderRequestID != "")) ||
-					(intent.RecoveryEngine() == "postgresql" && intent.TargetID != "" && op.ProviderRequestID != ""))
+					(intent.RecoveryEngine() != "mysql" && intent.TargetID != "" && op.ProviderRequestID != ""))
 			op.DatabaseRecoveryIntent = &intent
 		}
 		if err == nil && op.Action == renameDatabaseInstance {
@@ -975,7 +975,7 @@ func operationAttemptBudget(action, queueTopic string) int {
 		}
 		return databaseBackupAttempts
 	case recoverDatabaseInstance:
-		if queueTopic == huaweiDatabaseRecoveryTopic || queueTopic == tencentPostgresRecoveryTopic || queueTopic == alibabaPostgresRecoveryTopic || queueTopic == alibabaSQLServerRecoveryTopic {
+		if queueTopic == huaweiDatabaseRecoveryTopic || queueTopic == tencentPostgresRecoveryTopic || queueTopic == alibabaPostgresRecoveryTopic || queueTopic == alibabaSQLServerRecoveryTopic || queueTopic == tencentSQLServerRecoveryTopic {
 			return extendedDatabaseRecoveryAttempts
 		}
 		if queueTopic == databaseRecoveryBackupTopic {

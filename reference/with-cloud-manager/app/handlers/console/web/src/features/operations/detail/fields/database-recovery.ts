@@ -7,11 +7,18 @@ import type { OperationDetail } from '../schema'
 export function databaseRecoveryFields(operation: OperationDetail): DetailField[] {
   const intent = operation.database_recovery_intent
   if (!intent) return []
-  return [
+  const fields: DetailField[] = [
     [translate('ui.source_database'), intent.source_id],
     ...(intent.engine ? [[translate('ui.database_manual_backup_engine'), databaseEngineName(intent.engine)] as DetailField] : []),
     intent.backup_id ? [translate('ui.backup_id'), intent.backup_id] : [translate('ui.recovery_time'), intent.restore_time],
-    [translate('ui.look_at_the_snapshot'), intent.observed_at], [translate('ui.destination_name'), intent.name], [translate('ui.target_database'), intent.target_id],
+    [translate('ui.look_at_the_snapshot'), intent.observed_at],
+  ]
+  if (intent.destination_id) return [...fields,
+    [translate('ui.target_database'), intent.destination_id],
+    [translate('ui.sqlserver_recovery_destination_revision'), intent.destination_revision],
+  ]
+  return [
+    ...fields, [translate('ui.destination_name'), intent.name], [translate('ui.target_database'), intent.target_id],
     [translate('ui.target_vpc'), intent.vpc_id], [translate('ui.target_subnet'), intent.subnet_id],
     ...(intent.security_group_id ? [[translate('ui.target_security_team'), intent.security_group_id] as DetailField] : []),
     [translate('ui.target_areas_available_and_specifications'), intent.zone + ' / ' + intent.flavor],

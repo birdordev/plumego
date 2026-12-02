@@ -1,4 +1,9 @@
 {
+  "ui.sqlserver_recovery_existing_title": "恢复到已有 SQL Server 实例",
+  "ui.sqlserver_recovery_existing_hint": "目标必须是同账号、地域和项目下的空实例，并符合运维配置的隔离条件。恢复生成新库名，申请需要独立审批。",
+  "ui.sqlserver_recovery_existing_target": "目标 SQL Server 实例 ID",
+  "ui.sqlserver_recovery_verify_destination": "请先核验同版本、且与源不同的 SQL Server 目标实例。",
+  "ui.sqlserver_recovery_destination_revision": "目标归属版本",
   "ui.database_backup_scope": "备份范围",
   "ui.database_backup_scope_instance": "整实例",
   "ui.database_backup_scope_database_set": "指定数据库",

@@ -1,12 +1,12 @@
 import { translate } from '../../shared/i18n/runtime'
 import type { Asset } from './types'
-import { useAssetLookup } from './useAssetLookup'
+import { useAssetLookup, type LookupAssetKind } from './useAssetLookup'
 
 type Props = {
   asset: Asset
   label: string
   field?: string
-  kind?: 'instance' | 'cache-instance'
+  kind?: LookupAssetKind
   stamp: number
   signal: AbortSignal
   onVerified: (instance: Asset | undefined) => void

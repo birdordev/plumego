@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"regexp"
+	"strconv"
 	"time"
 )
 
@@ -19,11 +20,13 @@ type DatabaseRecoveryPlacement struct {
 }
 
 type DatabaseRecovery struct {
-	SourceID    string    `json:"source_id"`
-	Name        string    `json:"name"`
-	RestoreTime time.Time `json:"restore_time,omitzero"`
-	BackupID    string    `json:"backup_id,omitempty"`
-	Engine      string    `json:"engine,omitempty"`
+	SourceID            string    `json:"source_id"`
+	Name                string    `json:"name"`
+	RestoreTime         time.Time `json:"restore_time,omitzero"`
+	BackupID            string    `json:"backup_id,omitempty"`
+	Engine              string    `json:"engine,omitempty"`
+	DestinationID       string    `json:"destination_id,omitempty"`
+	DestinationRevision int64     `json:"destination_revision,omitempty"`
 	DatabaseRecoveryPlacement
 }
 
@@ -55,6 +58,9 @@ func ValidDatabaseRecoveryInstanceID(vendor, engine, id string) bool {
 		}
 		return (engine == "mysql" || engine == "sqlserver") && alibabaRecoveryInstanceID.MatchString(id)
 	case TencentCVM:
+		if engine == "sqlserver" {
+			return tencentSQLServerBackupSource.MatchString(id)
+		}
 		if engine == "postgresql" {
 			return tencentPostgresBackupSource.MatchString(id)
 		}
@@ -95,6 +101,9 @@ func (placement DatabaseRecoveryPlacement) ValidForEngine(vendor, engine string)
 			placement.SecurityGroup == "" && validAlibabaRecoveryStorage(engine, placement.StorageType) &&
 			placement.StorageGiB >= 20 && placement.StorageGiB <= 64000 && placement.StorageGiB%5 == 0
 	case TencentCVM:
+		if engine == "sqlserver" {
+			return false
+		}
 		if !recoveryVPCID.MatchString(placement.VPC) || !tencentRecoverySubnet.MatchString(placement.Subnet) ||
 			!tencentRecoveryGroup.MatchString(placement.SecurityGroup) || placement.CPU < 1 || placement.CPU > 256 ||
 			placement.MemoryMiB < 1 || placement.MemoryMiB > 4*1024*1024 || placement.StorageGiB < 1 || placement.StorageGiB > 64000 {
@@ -124,6 +133,13 @@ func validAlibabaRecoveryStorage(engine, storage string) bool {
 func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 	at := spec.RestoreTime.UTC()
 	placement := spec.DatabaseRecoveryPlacement
+	if spec.DestinationID != "" || spec.DestinationRevision != 0 || (vendor == TencentCVM && spec.RecoveryEngine() == "sqlserver") {
+		return vendor == TencentCVM && spec.RecoveryEngine() == "sqlserver" &&
+			ValidDatabaseRecoveryInstanceID(vendor, "sqlserver", spec.SourceID) &&
+			spec.DestinationID != spec.SourceID && ValidDatabaseRecoveryInstanceID(vendor, "sqlserver", spec.DestinationID) &&
+			spec.DestinationRevision > 0 && spec.Name == "" && placement == (DatabaseRecoveryPlacement{}) &&
+			at.IsZero() && ValidDatabaseRecoveryBackupID(vendor, "sqlserver", spec.BackupID)
+	}
 	if !ValidDatabaseRecoveryInstanceID(vendor, spec.RecoveryEngine(), spec.SourceID) || !placement.ValidForEngine(vendor, spec.RecoveryEngine()) {
 		return false
 	}
@@ -161,6 +177,10 @@ func ValidDatabaseRecoveryBackupID(vendor, engine, id string) bool {
 		if engine == "postgresql" {
 			return recoveryUUID.MatchString(id)
 		}
+		if engine == "sqlserver" {
+			n, err := strconv.ParseInt(id, 10, 64)
+			return err == nil && n > 0 && strconv.FormatInt(n, 10) == id
+		}
 		return engine == "mysql" && validDatabaseBackupNumber(id)
 	case AlibabaECS:
 		return validDatabaseBackupNumber(id)
@@ -178,10 +198,8 @@ func (spec DatabaseRecovery) RecoveryEngine() string {
 
 func supportsDatabaseRecoveryEngine(vendor, engine string) bool {
 	switch vendor {
-	case HuaweiECS, AlibabaECS:
+	case HuaweiECS, AlibabaECS, TencentCVM:
 		return engine == "mysql" || engine == "postgresql" || engine == "sqlserver"
-	case TencentCVM:
-		return engine == "mysql" || engine == "postgresql"
 	default:
 		return false
 	}
@@ -192,7 +210,8 @@ func SupportsDatabaseRecovery(vendor string, db DatabaseDetails) bool {
 		((vendor == HuaweiECS && db.Product == HuaweiRDS) ||
 			(vendor == AlibabaECS && db.Product == AlibabaRDS) ||
 			(vendor == TencentCVM && ((db.Product == TencentCDB && db.Engine == "mysql") ||
-				(db.Product == TencentPostgreSQL && db.Engine == "postgresql"))))
+				(db.Product == TencentPostgreSQL && db.Engine == "postgresql") ||
+				(db.Product == TencentSQLServer && db.Engine == "sqlserver"))))
 }
 
 func (window DatabaseRestoreWindow) Contains(at time.Time) bool {

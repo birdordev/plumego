@@ -223,7 +223,7 @@ cloud-manager assets database-backups TENANT PROJECT ASSET_ID --account ACCOUNT 
 
 仅存储备份 ID、状态、类型、方式、时间、大小及已知的备份范围和格式。签名下载链接、备份名和库名均在采集时丢弃。快照显示的是查询时可见的备份元数据，恢复前仍需核对厂商的有效备份和实际可恢复范围。
 
-腾讯云 SQL Server 备份记录根据厂商声明返回可选的 `scope`（`instance` 或 `database_set`）和 `format`（`package` 或 `per_database`），控制台显示对应范围和格式。仅同地域、在查询窗口内完成、使用有效原生数字 ID 的整实例打包备份标记 `recovery_eligible`。单库备份组保留原有 `group-` 展示标识。字段缺失的旧快照仍可读，刷新后才取得厂商证据。腾讯云 SQL Server 恢复到已有目标需要单独的目标审批和派发能力。 [备份字段](https://cloud.tencent.com/document/product/238/19976#Backup) · [备份集恢复](https://cloud.tencent.com/document/product/238/19950)
+腾讯云 SQL Server 备份记录根据厂商声明返回可选的 `scope`（`instance` 或 `database_set`）和 `format`（`package` 或 `per_database`），控制台显示对应范围和格式。仅同地域、在查询窗口内完成、使用有效原生数字 ID 的整实例打包备份标记 `recovery_eligible`。单库备份组保留原有 `group-` 展示标识。字段缺失的旧快照仍可读，刷新后才取得厂商证据。 [备份字段](https://cloud.tencent.com/document/product/238/19976#Backup) · [备份集恢复](https://cloud.tencent.com/document/product/238/19950)
 
 ## 华为云 RDS 手动全量备份
 
@@ -384,6 +384,14 @@ Worker 在派发前重新核对备份、交换机、私网访问、白名单、T
 | 华为云 | 同 IAM 项目中已完成的自动或手动 MySQL 全量备份。 | 按源实例和备份 ID 读取 `ListBackups`，发送 `restore_point.type=backup` 和 `backup_id`，核对厂商任务及目标实例。 [查询备份](https://support.huaweicloud.com/api-rds/rds_09_0005.html) · [恢复到新实例](https://support.huaweicloud.com/api-rds/rds_09_0008.html) |
 
 派发前再次核对最新备份快照和厂商可用性。仅提交一次写入，完成对账后才登记目标实例。三家厂商的备份集恢复都要求保留派发回执，丢失时进入待复核。回退前暂停新申请并排空 `cmp.database-recovery.backup.v1`。目标地域启用前需要实际恢复数据并核对源数据、目标数据和隔离边界。
+
+## 腾讯云 SQL Server 恢复到已有实例
+
+应用 `0292_tencent_sqlserver_recovery` 后升级 API 和 Worker。控制台从合格的整实例打包备份发起恢复。API 和 CLI 沿用 `recover-database-instance`，申请提交 `account`、`region`、`source_id`、`engine: sqlserver`、`backup_id`、`observed_at`、`destination_id` 和 `destination_revision`，`If-Match` 使用源实例的归属版本。已有目标模式省略新实例名和放置字段。源、目标须属同一项目、账号及地域。独立审批前后均保留源、目标，防止并发写入或归属变更。 [同地域回档](https://intl.cloud.tencent.com/zh/document/product/238/55306)
+
+Worker 私有凭据配置的 `tencent_sqlserver_recovery_targets` 以目标实例 ID 为键。每项填写 `region`、`vpc_id`、`subnet_id`、`security_group_id`。源与目标须在不同 VPC，产品架构、引擎版本、磁盘类型相同，目标容量至少与源一致，且目标没有用户数据库。预检实时核对实例、备份、子网、磁盘加密、TDE 和目标安全组。目标仅绑定配置中的安全组，入站规则须全部拒绝。申请阶段的本地盘点无法代替厂商预检。 [实例属性](https://cloud.tencent.com/document/product/238/90299) · [安全组详情](https://cloud.tencent.com/document/product/238/46812)
+
+派发提交 `RestoreInstance` 的非覆盖模式。恢复库使用 `cmp_操作ID_名称摘要` 命名，目标原有实例归属保持有效。Worker 使用原生流程 ID 核对源、目标、地域、任务类型及恢复后的数据库集合。完整回执支持独立审批人只读续查，回执丢失转待复核并保留写入互斥。回退前暂停受理，由支持 `cmp.database-recovery.tencent-sqlserver.v1` 的 Worker 排空。真实账号启用前需验收最小 IAM、目标隔离和数据可读性。时间点、跨地域和部分库恢复需要独立的恢复证据。 [回档数据库查询](https://cloud.tencent.com/document/product/238/101742) · [按备份集恢复](https://cloud.tencent.com/document/product/238/19950) · [回档任务列表](https://cloud.tencent.com/document/product/238/101741)
 
 ## 华为云 RDS PostgreSQL 和 SQL Server 恢复到新实例
 
