@@ -18,60 +18,67 @@ type releaseArtifact struct {
 	SHA256 string `json:"sha256"`
 }
 
+type releaseCaseArtifact struct {
+	role   string
+	ref    *releaseArtifact
+	unique bool
+}
+
+func releaseCaseArtifacts(record *operationEvidenceRecord) []releaseCaseArtifact {
+	files := []releaseCaseArtifact{
+		{role: "load_profile", ref: &record.LoadProfile},
+		{role: "raw_result", ref: &record.RawResult, unique: true},
+		{role: "rollback", ref: &record.Rollback},
+	}
+	if a := record.WorkloadIsolation; a != nil {
+		files = append(files,
+			releaseCaseArtifact{role: "workload_isolation_manifest", ref: &a.Manifest},
+			releaseCaseArtifact{role: "workload_isolation_dispatch", ref: &a.DispatchLog},
+			releaseCaseArtifact{role: "workload_isolation_fault", ref: &a.FaultResult},
+		)
+	}
+	for _, optional := range []releaseCaseArtifact{
+		{role: "workload_access_preflight", ref: record.WorkloadAccessPreflight, unique: true},
+		{role: "workload_convergence", ref: record.WorkloadConvergence, unique: true},
+		{role: "workload_restart", ref: record.WorkloadRestart, unique: true},
+		{role: "receipt_loss_witness_signature", ref: record.ReceiptLossWitnessSignature, unique: true},
+	} {
+		if optional.ref != nil {
+			files = append(files, optional)
+		}
+	}
+	return files
+}
+
 func distinctReleaseCaseArtifacts(records []operationEvidenceRecord) bool {
 	type artifactUse struct {
 		role, digest string
 	}
-	type artifactRole struct {
-		role string
-		releaseArtifact
-	}
 	paths := make(map[string]artifactUse, len(records)*3)
 	digests := make(map[string]string, len(records)*3)
-	for _, record := range records {
-		files := []artifactRole{
-			{"load_profile", record.LoadProfile},
-			{"raw_result", record.RawResult},
-			{"rollback", record.Rollback},
-		}
-		if record.WorkloadIsolation != nil {
-			files = append(files,
-				artifactRole{"workload_isolation_manifest", record.WorkloadIsolation.Manifest},
-				artifactRole{"workload_isolation_dispatch", record.WorkloadIsolation.DispatchLog},
-				artifactRole{"workload_isolation_fault", record.WorkloadIsolation.FaultResult},
-			)
-		}
-		if record.WorkloadAccessPreflight != nil {
-			files = append(files, artifactRole{"workload_access_preflight", *record.WorkloadAccessPreflight})
-		}
-		if record.WorkloadConvergence != nil {
-			files = append(files, artifactRole{"workload_convergence", *record.WorkloadConvergence})
-		}
-		if record.WorkloadRestart != nil {
-			files = append(files, artifactRole{"workload_restart", *record.WorkloadRestart})
-		}
-		if record.ReceiptLossWitnessSignature != nil {
-			files = append(files, artifactRole{"receipt_loss_witness_signature", *record.ReceiptLossWitnessSignature})
-		}
-		for _, file := range files {
-			use := artifactUse{file.role, file.SHA256}
-			unique := file.role == "raw_result" || file.role == "receipt_loss_witness_signature" ||
-				file.role == "workload_access_preflight" || file.role == "workload_convergence" || file.role == "workload_restart"
-			if prior, exists := paths[file.Path]; exists && (prior != use || unique) {
+	for i := range records {
+		for _, file := range releaseCaseArtifacts(&records[i]) {
+			path, digest := file.ref.Path, file.ref.SHA256
+			use := artifactUse{file.role, digest}
+			if prior, exists := paths[path]; exists && (prior != use || file.unique) {
 				return false
 			}
-			if prior, exists := digests[file.SHA256]; exists && (prior != file.role || unique) {
+			if prior, exists := digests[digest]; exists && (prior != file.role || file.unique) {
 				return false
 			}
-			paths[file.Path], digests[file.SHA256] = use, file.role
+			paths[path], digests[digest] = use, file.role
 		}
 	}
 	return true
 }
 
 func (a releaseArtifact) valid() bool {
-	return len(a.Path) <= 512 && a.Path != "." && fs.ValidPath(a.Path) && !strings.Contains(a.Path, "\\") &&
-		strings.IndexFunc(a.Path, unicode.IsControl) < 0 && validReleaseHex(a.SHA256, sha256.Size)
+	return validReleaseArtifactPath(a.Path) && validReleaseHex(a.SHA256, sha256.Size)
+}
+
+func validReleaseArtifactPath(path string) bool {
+	return len(path) <= 512 && path != "." && fs.ValidPath(path) && !strings.Contains(path, "\\") &&
+		strings.IndexFunc(path, unicode.IsControl) < 0
 }
 
 type releaseArchive struct {
@@ -80,12 +87,16 @@ type releaseArchive struct {
 }
 
 func (a releaseArchive) verify(artifact releaseArtifact) bool {
-	digest, found := a.digests[artifact.Path]
+	return a.digest(artifact.Path) == artifact.SHA256
+}
+
+func (a releaseArchive) digest(path string) string {
+	digest, found := a.digests[path]
 	if !found {
-		digest = a.hashFile(artifact.Path)
-		a.digests[artifact.Path] = digest
+		digest = a.hashFile(path)
+		a.digests[path] = digest
 	}
-	return digest == artifact.SHA256
+	return digest
 }
 
 func (a releaseArchive) hashFile(path string) string {

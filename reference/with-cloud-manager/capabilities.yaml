@@ -81,6 +81,7 @@ platform:
   project-operation-latency: first-lease-transaction-evidence-and-provider-scoped-observed-success-distributions
   operation-latency-release-gate: approved-cohort-manifest-with-scope-verification-and-independent-success-coverage-p95-checks
   operation-release-evidence: signed-case-and-artifact-bindings-with-live-provider-scope-and-terminal-ledger-verification
+  operation-release-evidence-preparation: read-only-ledger-and-original-artifact-draft-for-independent-review
   signed-priority-cloud-instance-lifecycle: three-provider-same-instance-and-volume-sequence-with-post-dispatch-readback-and-provider-specific-cleanup
   operation-release-api-revision: opt-in-clean-git-build-revision-verification-on-every-live-ledger-read
   operation-release-worker-revision: lease-fenced-first-dispatch-and-aws-launch-replay-build-provenance

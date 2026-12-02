@@ -24,6 +24,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   verify-latency < acceptance.json
   measure-admission < workload.json
   check-release-plan --policy POLICY_FILE [--preflight-index FILE --artifacts DIRECTORY]
+  prepare-release-evidence --policy POLICY_FILE --artifacts DIRECTORY < selection.json
   verify-release --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
   build-receipt-witness --policy POLICY_FILE --case NAME < observer-trace.json
   verify-live-migration --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
@@ -113,6 +114,9 @@ func RunOperationsClient(ctx context.Context, args []string, address, token stri
 	}
 	if len(args) != 0 && args[0] == "verify-release" {
 		return runOperationReleaseGate(ctx, base, args[1:], token, input, output, transport)
+	}
+	if len(args) != 0 && args[0] == "prepare-release-evidence" {
+		return runPrepareReleaseEvidence(ctx, base, args[1:], token, input, output, transport)
 	}
 	if len(args) != 0 && args[0] == "check-release-plan" {
 		return runOperationReleasePlanCheck(ctx, base, args[1:], token, output, transport)

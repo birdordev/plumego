@@ -222,19 +222,30 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 	if !ed25519.Verify(key, data, signature) {
 		return nil, bundle, errors.New("operation release evidence signature is invalid")
 	}
-	if !models.DecodeUniqueJSONObject(data, &bundle, true) || bundle.Version != 1 || bundle.PolicySHA256 != digest ||
-		len(bundle.Cases) != len(policy.Cases) || (bundle.Capacity == nil) != (policy.Capacity == nil) ||
-		(bundle.Capacity != nil && !bundle.Capacity.valid(policy.Capacity.InventoryDispatch != nil)) ||
-		!bundle.ProjectIsolation.matches(policy.ProjectIsolation) ||
-		!validReleaseCloudPreflightArchive(policy.CloudPreflight, bundle.CloudPreflight) ||
-		!validReleaseRecoveryArchive(policy.Recovery, bundle.Recovery) {
+	if !models.DecodeUniqueJSONObject(data, &bundle, true) || bundle.PolicySHA256 != digest {
 		return nil, bundle, errors.New("operation release evidence does not match the approved policy")
+	}
+	records, err := validateOperationEvidence(bundle, policy)
+	return records, bundle, err
+}
+
+func operationEvidenceMatchesPolicy(bundle signedOperationEvidence, policy operationReleasePolicy) bool {
+	return bundle.Version == 1 && len(bundle.Cases) == len(policy.Cases) &&
+		(bundle.Capacity == nil) == (policy.Capacity == nil) &&
+		(bundle.Capacity == nil || bundle.Capacity.valid(policy.Capacity.InventoryDispatch != nil)) &&
+		bundle.ProjectIsolation.matches(policy.ProjectIsolation) &&
+		validReleaseCloudPreflightArchive(policy.CloudPreflight, bundle.CloudPreflight) && validReleaseRecoveryArchive(policy.Recovery, bundle.Recovery)
+}
+
+func validateOperationEvidence(bundle signedOperationEvidence, policy operationReleasePolicy) (map[string]operationEvidenceRecord, error) {
+	if !operationEvidenceMatchesPolicy(bundle, policy) {
+		return nil, errors.New("operation release evidence does not match the approved policy")
 	}
 	result := make(map[string]operationEvidenceRecord, len(bundle.Cases))
 	seenOperations := make(map[string]bool, len(bundle.Cases))
 	for _, entry := range bundle.Cases {
 		if _, exists := result[entry.Name]; exists || seenOperations[entry.Operation] || !entry.valid() {
-			return nil, bundle, errors.New("invalid or duplicate operation release evidence record")
+			return nil, errors.New("invalid or duplicate operation release evidence record")
 		}
 		result[entry.Name], seenOperations[entry.Operation] = entry, true
 	}
@@ -242,42 +253,42 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 	for _, c := range policy.Cases {
 		entry, found := result[c.Name]
 		if !found {
-			return nil, bundle, errors.New("operation release evidence does not cover every approved case")
+			return nil, errors.New("operation release evidence does not cover every approved case")
 		}
 		if c.WorkloadScale != nil && entry.AssetID != c.WorkloadScale.ClusterID {
-			return nil, bundle, errors.New("operation release evidence does not match the approved workload cluster")
+			return nil, errors.New("operation release evidence does not match the approved workload cluster")
 		}
 		if (entry.WorkloadRestart != nil) != requiresWorkloadRestartEvidence(c) ||
 			(c.WorkloadRestart != nil && (entry.AssetID != c.WorkloadRestart.ClusterID || entry.ProviderRequestID != "")) {
-			return nil, bundle, errors.New("workload restart evidence does not match the approved case")
+			return nil, errors.New("workload restart evidence does not match the approved case")
 		}
 		if !releaseWorkloadIsolationArchiveMatches(c, entry.WorkloadIsolation) {
-			return nil, bundle, errors.New("operation release evidence does not match the approved workload watch isolation manifest")
+			return nil, errors.New("operation release evidence does not match the approved workload watch isolation manifest")
 		}
 		if (entry.WorkloadAccessPreflight != nil) != requiresWorkloadAccessPreflight(policy, c) {
-			return nil, bundle, errors.New("workload access preflight evidence does not match the approved case")
+			return nil, errors.New("workload access preflight evidence does not match the approved case")
 		}
 		if (entry.WorkloadConvergence != nil) != requiresWorkloadConvergence(policy, c) {
-			return nil, bundle, errors.New("workload convergence evidence does not match the approved case")
+			return nil, errors.New("workload convergence evidence does not match the approved case")
 		}
 		if c.RequireReceiptLossReadback && entry.ProviderRequestID != "" {
-			return nil, bundle, errors.New("receipt loss readback evidence cannot contain a provider receipt")
+			return nil, errors.New("receipt loss readback evidence cannot contain a provider receipt")
 		}
 		if (c.ReceiptLossWitnessKey == "") != (entry.ReceiptLossWitnessSignature == nil) {
-			return nil, bundle, errors.New("receipt loss witness signature does not match the approved policy")
+			return nil, errors.New("receipt loss witness signature does not match the approved policy")
 		}
 		if entry.ProviderRequestID != "" {
 			receipt := [4]string{c.Provider, c.Account, c.Region, entry.ProviderRequestID}
 			if seenReceipts[receipt] {
-				return nil, bundle, errors.New("operation release evidence reuses a scoped provider receipt")
+				return nil, errors.New("operation release evidence reuses a scoped provider receipt")
 			}
 			seenReceipts[receipt] = true
 		}
 	}
 	if !distinctReleaseCaseArtifacts(bundle.Cases) {
-		return nil, bundle, errors.New("operation release evidence reuses an artifact across incompatible cases or roles")
+		return nil, errors.New("operation release evidence reuses an artifact across incompatible cases or roles")
 	}
-	return result, bundle, nil
+	return result, nil
 }
 
 func (r operationEvidenceRecord) valid() bool {

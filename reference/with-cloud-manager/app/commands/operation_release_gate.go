@@ -109,11 +109,26 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	archive := releaseArchive{root: root, digests: make(map[string]string)}
+	report, err := evaluateOperationRelease(ctx, base, policy, bundle, records, archive, releaseSHA256(payload), token, transport)
+	if err != nil {
+		return err
+	}
+	if err := json.NewEncoder(output).Encode(report); err != nil {
+		return err
+	}
+	if !report.Passed {
+		return errors.New("operation release evidence did not pass")
+	}
+	return nil
+}
 
-	project := base.JoinPath("v1", "tenants", url.PathEscape(policy.Tenant), "projects", url.PathEscape(policy.Project))
+func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operationReleasePolicy, bundle signedOperationEvidence,
+	records map[string]operationEvidenceRecord, archive releaseArchive, evidenceDigest, token string, transport http.RoundTripper,
+) (operationReleaseReport, error) {
+	project := operationReleaseProject(base, policy)
 	report := operationReleaseReport{Version: 1, From: policy.From, Until: policy.Until, Revision: policy.Revision,
-		Environment: policy.Environment, Tenant: policy.Tenant, Project: policy.Project, PolicySHA256: policyDigest,
-		EvidenceSHA256: releaseSHA256(payload), Cases: make([]operationReleaseResult, 0, len(policy.Cases)),
+		Environment: policy.Environment, Tenant: policy.Tenant, Project: policy.Project, PolicySHA256: bundle.PolicySHA256,
+		EvidenceSHA256: evidenceDigest, Cases: make([]operationReleaseResult, 0, len(policy.Cases)),
 		WorkerRevisionRequired: policy.RequireWorkerRevision, Passed: true}
 	var revisionCheck *releaseRevisionTransport
 	if policy.RequireAPIRevision {
@@ -137,7 +152,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 	verifiedOperations := make(map[string]releaseVerifiedOperation, len(policy.Cases))
 	for _, c := range policy.Cases {
 		if err := ctx.Err(); err != nil {
-			return err
+			return report, err
 		}
 		entry := records[c.Name]
 		issues := operationArtifactIssues(entry, archive)
@@ -194,7 +209,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 			}
 		}
 		if len(issues) == 0 && entry.ReceiptLossWitnessSignature != nil {
-			checked := verifyReleaseReceiptLossWitness(archive, policyDigest, policy, c, entry, verified, providerReceipts)
+			checked := verifyReleaseReceiptLossWitness(archive, bundle.PolicySHA256, policy, c, entry, verified, providerReceipts)
 			receiptLossWitness = &checked
 			if !checked.Passed {
 				issues = append(issues, checked.Issue)
@@ -257,16 +272,11 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 		report.APIRevisionVerified = &verified
 		report.Passed = report.Passed && verified
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := json.NewEncoder(output).Encode(report); err != nil {
-		return err
-	}
-	if !report.Passed {
-		return errors.New("operation release evidence did not pass")
-	}
-	return nil
+	return report, ctx.Err()
+}
+
+func operationReleaseProject(base *url.URL, policy operationReleasePolicy) *url.URL {
+	return base.JoinPath("v1", "tenants", url.PathEscape(policy.Tenant), "projects", url.PathEscape(policy.Project))
 }
 
 func operationArtifactIssues(entry operationEvidenceRecord, archive releaseArchive) []string {

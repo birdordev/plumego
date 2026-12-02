@@ -66,7 +66,19 @@
 }
 ```
 
-审阅人核对现场结果和回退记录后，对 `evidence.json` 的原始字节生成 64 字节 Ed25519 分离签名。以下为 OpenSSL 3 示例。验证进程只使用批准策略中的公钥及只读项目凭据。
+#### 从现场材料生成待签归档
+
+在批准窗口结束后，用项目只读凭据和同一 API 地址运行 `prepare-release-evidence`。输入沿用上面的 `version` 和 `cases`。每条用例填写操作 ID、实际厂商版本、五项实测异常计数及归档相对路径。`policy_sha256`、`asset_id`、`provider_request_id` 和每条用例文件的 `sha256` 可以省略，命令会从批准策略、在线账本和原件取得这些值。手工提供的值也须匹配。策略要求的项目隔离、容量、容灾或厂商预检归档仍使用相应命令提供的字段和摘要。
+
+```sh
+cloud-manager operations prepare-release-evidence lab compute \
+  --policy approved-policy.json --artifacts ./archive \
+  < selection.json > evidence.json
+```
+
+命令按批准顺序输出用例，使用与正式发布相同的在线账本和证据核验。用例未结束、材料有误或任一验收失败时退出非零，且不输出待签 JSON。先保存未经改写的输出，再交独立审阅人核对厂商原始结果、异常计数及回退记录。采证命令不会替代审阅人的签名。
+
+审阅人对 `evidence.json` 的原始字节生成 64 字节 Ed25519 分离签名。以下为 OpenSSL 3 示例。验证进程只使用批准策略中的公钥及只读项目凭据。
 
 ```sh
 openssl pkeyutl -sign -rawin -inkey "$REVIEW_KEY" -in evidence.json -out evidence.sig
