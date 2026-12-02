@@ -12,28 +12,31 @@ import (
 
 func checkExistingDatabaseRecoveryDestination(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
 	source inventory.MutationTarget, spec provider.DatabaseRecovery, beforeWrite bool,
-) error {
+) (int64, error) {
 	resolve := inventory.ResolveNetworkObservation
 	if beforeWrite {
 		resolve = inventory.ResolveNetworkMutation
 	}
-	destination, err := resolve(ctx, tx, actor, account, region, spec.DestinationID, provider.DatabaseInstance)
+	destination, err := resolve(ctx, tx, actor, account, spec.TargetRegion(region), spec.DestinationID, provider.DatabaseInstance)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if destination.ScopeID != source.ScopeID || destination.CredentialRevision != source.CredentialRevision ||
+	if (destination.ScopeID == source.ScopeID) != (spec.DestinationRegion == "") || destination.Provider != source.Provider ||
+		destination.CredentialRevision != source.CredentialRevision ||
 		destination.OwnershipRevision != spec.DestinationRevision {
-		return identity.ErrAccountStale
+		return 0, identity.ErrAccountStale
 	}
 	if beforeWrite {
 		if err := checkAssetManagement(ctx, tx, destination.ScopeID, spec.DestinationID); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	var matches bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS (
-		SELECT 1 FROM cmp_inventory_objects AS source JOIN cmp_inventory_objects AS target USING(scope_id)
-		WHERE source.scope_id=$1 AND source.external_id=$2 AND target.external_id=$3
+		SELECT 1 FROM cmp_inventory_objects AS source CROSS JOIN cmp_inventory_objects AS target
+		JOIN cmp_inventory_scopes AS target_scope ON target_scope.scope_id=target.scope_id
+		WHERE (source.scope_id,source.external_id)=($1,$2) AND (target.scope_id,target.external_id)=($3,$5)
+		  AND target_scope.credential_revision=$6
 		  AND source.database_instance->>'product'=$4 AND target.database_instance->>'product'=$4
 		  AND source.database_instance->>'engine'='sqlserver' AND target.database_instance->>'engine'='sqlserver'
 		  AND source.database_instance->>'version' IS NOT NULL
@@ -41,14 +44,15 @@ func checkExistingDatabaseRecoveryDestination(ctx context.Context, tx *sql.Tx, a
 		  AND (source.links->0->>'kind',source.links->0->>'relation')=('network','in_network')
 		  AND (target.links->0->>'kind',target.links->0->>'relation')=('network','in_network')
 		  AND source.links->0->>'id'<>target.links->0->>'id')`,
-		source.ScopeID, spec.SourceID, spec.DestinationID, provider.TencentSQLServer).Scan(&matches)
+		source.ScopeID, spec.SourceID, destination.ScopeID, provider.TencentSQLServer, spec.DestinationID,
+		source.CredentialRevision).Scan(&matches)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !matches {
-		return identity.ErrAccountStale
+		return 0, identity.ErrAccountStale
 	}
-	return nil
+	return destination.ScopeID, nil
 }
 
 func checkDatabaseRecoveryDestinationReservation(ctx context.Context, tx *sql.Tx, scopeID int64, operationID, destinationID string) error {

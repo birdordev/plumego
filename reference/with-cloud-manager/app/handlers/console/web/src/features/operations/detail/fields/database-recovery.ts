@@ -14,6 +14,7 @@ export function databaseRecoveryFields(operation: OperationDetail): DetailField[
     [translate('ui.look_at_the_snapshot'), intent.observed_at],
   ]
   if (intent.destination_id) return [...fields,
+    ...(intent.destination_region ? [[translate('ui.sqlserver_recovery_target_region'), intent.destination_region] as DetailField] : []),
     ...(intent.backup_file_id ? [[translate('ui.sqlserver_recovery_backup_file'), intent.backup_file_id] as DetailField] : []),
     [translate('ui.target_database'), intent.destination_id],
     [translate('ui.sqlserver_recovery_destination_revision'), intent.destination_revision],

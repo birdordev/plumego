@@ -56,9 +56,11 @@ func CheckDatabaseRecoveryBackup(ctx context.Context, tx *sql.Tx, target Mutatio
 		    WHERE b->>'id'=$5 AND b->>'kind'='full' AND b->>'status'='ready'
 		      AND CASE WHEN $6::boolean THEN b->>'format'='per_database' AND b->'file_recovery_eligible'='true'::jsonb
 		        ELSE b->'recovery_eligible'='true'::jsonb END
+		      AND ($7::text='' OR b->'replicas' @> jsonb_build_array(jsonb_build_object('region',$7::text,'status','ready')))
 		      AND (b->>'started_at')::timestamptz >= statement_timestamp()-interval '30 days'
 		      AND (b->>'ended_at')::timestamptz BETWEEN (b->>'started_at')::timestamptz AND statement_timestamp())
-		FOR SHARE OF snapshot`, target.ScopeID, spec.SourceID, target.CredentialRevision, snapshotTime, spec.BackupID, spec.BackupFileID != "").Scan(&db.Product, &db.Engine)
+		FOR SHARE OF snapshot`, target.ScopeID, spec.SourceID, target.CredentialRevision, snapshotTime, spec.BackupID,
+		spec.BackupFileID != "", spec.DestinationRegion).Scan(&db.Product, &db.Engine)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && (db.Engine != spec.RecoveryEngine() || !provider.SupportsDatabaseRecovery(target.Provider, db))) {
 		return identity.ErrAccountStale
 	}

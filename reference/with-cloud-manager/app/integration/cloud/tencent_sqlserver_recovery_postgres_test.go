@@ -24,24 +24,40 @@ import (
 )
 
 func TestAcceptanceTencentSQLServerRecovery(t *testing.T) {
-	checkTencentSQLServerRecovery(t, false, false, false)
+	checkTencentSQLServerRecovery(t, sqlRecoveryScenario{})
 }
 
 func TestAcceptanceTencentSQLServerPointRecovery(t *testing.T) {
-	checkTencentSQLServerRecovery(t, true, false, false)
+	checkTencentSQLServerRecovery(t, sqlRecoveryScenario{point: true})
 }
 
 func TestAcceptanceTencentSQLServerSelectedRecovery(t *testing.T) {
-	t.Run("backup", func(t *testing.T) { checkTencentSQLServerRecovery(t, false, true, false) })
-	t.Run("point", func(t *testing.T) { checkTencentSQLServerRecovery(t, true, true, false) })
+	t.Run("backup", func(t *testing.T) { checkTencentSQLServerRecovery(t, sqlRecoveryScenario{selected: true}) })
+	t.Run("point", func(t *testing.T) { checkTencentSQLServerRecovery(t, sqlRecoveryScenario{point: true, selected: true}) })
 }
 
 func TestAcceptanceTencentSQLServerFileRecovery(t *testing.T) {
-	checkTencentSQLServerRecovery(t, false, true, true)
+	checkTencentSQLServerRecovery(t, sqlRecoveryScenario{selected: true, file: true})
 }
 
-func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected, fromFile bool) {
+func TestAcceptanceTencentSQLServerRegionalRecovery(t *testing.T) {
+	t.Run("all-databases", func(t *testing.T) {
+		checkTencentSQLServerRecovery(t, sqlRecoveryScenario{destinationRegion: "ap-shanghai"})
+	})
+	t.Run("selected-databases", func(t *testing.T) {
+		checkTencentSQLServerRecovery(t, sqlRecoveryScenario{destinationRegion: "ap-shanghai", selected: true})
+	})
+}
+
+type sqlRecoveryScenario struct {
+	point, selected, file bool
+	destinationRegion     string
+}
+
+func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 	t.Helper()
+	fromPoint, selected, fromFile := scenario.point, scenario.selected, scenario.file
+	regional := scenario.destinationRegion != ""
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &tencentSQLRecoveryFixture{databaseBackupsFixture: databaseBackupsFixture{
 		databaseFixture: &databaseFixture{
@@ -49,17 +65,26 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected, fromFile b
 			id:                 sqlRecoverySource, product: provider.TencentSQLServer,
 		},
 		start: time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
-	}, selected: selected, file: fromFile}
+	}, selected: selected, file: fromFile, destinationRegion: scenario.destinationRegion}
 	if fromPoint {
 		f.point = f.start
 	}
 	placement := provider.DatabaseRecoveryPlacement{VPC: sqlRecoveryVPC, Subnet: sqlRecoverySubnet, SecurityGroup: sqlRecoveryGroup, Zone: sqlRecoveryZone}
 	seedTencentDatabaseRecovery(t, db, f.databaseFixture, placement, "sqlserver", "2019")
+	if regional {
+		if _, err := db.ExecContext(ctx, `INSERT INTO cmp_inventory_scopes (tenant_id,account_id,region,kind,credential_revision,lease_until)
+			VALUES ('tenant',$1,$2,'database-instance',1,now())`, f.vendor, f.targetRegion()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_inventory_objects
 		(scope_id,external_id,name,status,seen_generation,links,database_instance)
-		SELECT scope_id,$2,'target-db','Running',1,
-			jsonb_build_array(jsonb_build_object('kind','network','relation','in_network','id',$3::text)),database_instance
-		FROM cmp_inventory_objects WHERE external_id=$1`, f.id, sqlRecoveryTarget, sqlRecoveryVPC); err != nil {
+		SELECT destination.scope_id,$2,'target-db','Running',1,
+			jsonb_build_array(jsonb_build_object('kind','network','relation','in_network','id',$3::text)),o.database_instance
+		FROM cmp_inventory_objects o JOIN cmp_inventory_scopes s USING(scope_id)
+		JOIN cmp_inventory_scopes destination ON (destination.tenant_id,destination.account_id,destination.kind,destination.region)
+			=(s.tenant_id,s.account_id,s.kind,$4)
+		WHERE o.external_id=$1 AND s.region=$5`, f.id, sqlRecoveryTarget, sqlRecoveryVPC, f.targetRegion(), f.region); err != nil {
 		t.Fatal(err)
 	}
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
@@ -72,14 +97,26 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected, fromFile b
 		AccessKeySecret: fixtureLaunchSecret, SecurityToken: fixtureLaunchSession,
 		DatabaseBackupTimeZones: map[string]string{f.id: "UTC"},
 		TencentSQLServerRecoveryTargets: map[string]publiccloud.TencentSQLServerRecoveryTarget{
-			sqlRecoveryTarget: {Region: f.region, VPC: sqlRecoveryVPC, Subnet: sqlRecoverySubnet, SecurityGroup: sqlRecoveryGroup},
+			sqlRecoveryTarget: {Region: f.targetRegion(), VPC: sqlRecoveryVPC, Subnet: sqlRecoverySubnet, SecurityGroup: sqlRecoveryGroup},
 		},
 	}
 	if fromPoint {
 		delete(cfg.DatabaseBackupTimeZones, f.id)
 	}
+	if regional {
+		cfg.Regions = append(cfg.Regions, f.targetRegion())
+		target := cfg.TencentSQLServerRecoveryTargets[sqlRecoveryTarget]
+		target.CrossRegionSources = []string{f.region}
+		cfg.TencentSQLServerRecoveryTargets[sqlRecoveryTarget] = target
+	}
 	connect := func(ctx context.Context) (*publiccloud.Client, error) {
-		return publiccloud.Connect(ctx, f.vendor, cfg, cloudFixtureTransport{endpoint, remote.Client().Transport})
+		profile := cfg
+		if f.mode.Load() == sqlRecoveryCrossPolicyMissing {
+			target := cfg.TencentSQLServerRecoveryTargets[sqlRecoveryTarget]
+			target.CrossRegionSources = nil
+			profile.TencentSQLServerRecoveryTargets = map[string]publiccloud.TencentSQLServerRecoveryTarget{sqlRecoveryTarget: target}
+		}
+		return publiccloud.Connect(ctx, f.vendor, profile, cloudFixtureTransport{endpoint, remote.Client().Transport})
 	}
 	client, err := connect(ctx)
 	if err != nil {
@@ -87,6 +124,7 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected, fromFile b
 	}
 	input := operations.DatabaseRecoveryInput{Account: f.vendor, Region: f.region, DatabaseRecovery: provider.DatabaseRecovery{
 		Engine: "sqlserver", SourceID: f.id, DestinationID: sqlRecoveryTarget, DestinationRevision: 1,
+		DestinationRegion: scenario.destinationRegion,
 	}}
 	if fromFile {
 		input.DatabaseNames = provider.DatabaseRecoveryNames{sqlRecoveryDB}
@@ -166,15 +204,38 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected, fromFile b
 	}
 	assertReservations := func(operation string, want int) {
 		t.Helper()
-		var count int
-		err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_database_rename_reservations WHERE operation_id=$1 AND external_id IN ($2,$3)`,
-			operation, f.id, sqlRecoveryTarget).Scan(&count)
-		if err != nil || count != want {
-			t.Fatalf("database reservations: %d, want %d: %v", count, want, err)
+		var count, scoped int
+		err := db.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE
+			(r.external_id,s.region) IN (($2,$4),($3,$5))) FROM cmp_database_rename_reservations r
+			JOIN cmp_inventory_scopes s USING(scope_id) WHERE r.operation_id=$1`,
+			operation, f.id, sqlRecoveryTarget, f.region, f.targetRegion()).Scan(&count, &scoped)
+		if err != nil || count != want || scoped != want {
+			t.Fatalf("database reservations: total %d, scoped %d, want %d: %v", count, scoped, want, err)
 		}
 	}
 
 	stale := input
+	if regional {
+		syncingRegion := input
+		syncingRegion.DestinationRegion = "ap-beijing"
+		submit("replica-still-copying", syncingRegion, http.StatusPreconditionFailed)
+		sameRegion := input
+		sameRegion.DestinationRegion = f.region
+		submit("explicit-source-region", sameRegion, http.StatusBadRequest)
+		timePoint := input
+		timePoint.BackupID = ""
+		timePoint.RestoreTime = f.start
+		submit("cross-region-with-time-point", timePoint, http.StatusBadRequest)
+		for _, revision := range []int64{2, 1} {
+			if _, err := db.ExecContext(ctx, `UPDATE cmp_inventory_scopes SET credential_revision=$1
+				WHERE (tenant_id,account_id,region,kind)=('tenant',$2,$3,'database-instance')`, revision, f.vendor, f.targetRegion()); err != nil {
+				t.Fatal(err)
+			}
+			if revision == 2 {
+				submit("stale-target-region-credentials", input, http.StatusPreconditionFailed)
+			}
+		}
+	}
 	if selected {
 		selection := recoveryTestJSON(t, input.DatabaseNames)
 		for _, value := range []string{`null`, `[]`, `["test","TEST"]`, `["test\u0000name"]`, `[null]`} {
@@ -252,6 +313,15 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected, fromFile b
 		}
 		queueTopic = "cmp.database-recovery.tencent-sqlserver-selected.v1"
 	}
+	if regional {
+		if _, err := db.ExecContext(ctx, "UPDATE cmp_operation_tasks SET topic=$2 WHERE id=$1", canceled.ID, queueTopic); err == nil {
+			t.Fatal("a same-region worker could claim the regional recovery")
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE cmp_database_recovery_intents SET spec=spec-'destination_region' WHERE operation_id=$1`, canceled.ID); err == nil {
+			t.Fatal("removing the approved target region changed the recovery intent")
+		}
+		queueTopic = "cmp.database-recovery.tencent-sqlserver-regional.v1"
+	}
 	assertRecoveryQueue(t, db, canceled.ID, queueTopic, 1921)
 	if _, err := store.CancelBeforeDispatch(ctx, recoveryActor, scope, canceled.ID); err != nil {
 		t.Fatal(err)
@@ -287,6 +357,10 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected, fromFile b
 	} else if selected {
 		preflights = append(preflights, preflightCheck{sqlRecoverySelectionDrift, "selected-database-missing"})
 	}
+	if regional {
+		preflights = append(preflights, preflightCheck{sqlRecoveryCrossPolicyMissing, "source-region-not-allowlisted"},
+			preflightCheck{sqlRecoveryReplicaDrift, "native-replica-no-longer-ready"})
+	}
 	for _, preflight := range preflights {
 		f.mode.Store(preflight.mode)
 		blocked := submit(preflight.key, input, http.StatusAccepted)
@@ -302,6 +376,9 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected, fromFile b
 	if fromPoint {
 		f.mode.Store(sqlRecoveryWrongRestoreTime)
 	}
+	if regional {
+		f.mode.Store(sqlRecoveryWrongTargetRegion)
+	}
 	op := submit("restore", input, http.StatusAccepted)
 	reordered := input
 	if selected && !fromFile {
@@ -310,23 +387,26 @@ func checkTencentSQLServerRecovery(t *testing.T, fromPoint, selected, fromFile b
 	if replay := submit("restore", reordered, http.StatusAccepted); replay.ID != op.ID {
 		t.Fatal("idempotent submission changed the operation")
 	}
-	if selected {
+	if selected || regional {
 		changed := input
 		if fromFile {
 			changed.BackupFileID = "9007199254740996"
+		} else if regional && !selected {
+			changed.DestinationRegion = "ap-beijing"
 		} else {
 			changed.DatabaseNames = provider.DatabaseRecoveryNames{sqlRecoveryDB}
 		}
 		submit("restore", changed, http.StatusConflict)
 		view := wait(op, "awaiting_approval")
 		if view.DatabaseRecoveryIntent == nil || !slices.Equal(view.DatabaseRecoveryIntent.DatabaseNames, reordered.DatabaseNames) ||
-			view.DatabaseRecoveryIntent.BackupFileID != input.BackupFileID {
+			view.DatabaseRecoveryIntent.BackupFileID != input.BackupFileID ||
+			view.DatabaseRecoveryIntent.DestinationRegion != input.DestinationRegion {
 			t.Fatal("the approver could not review the exact selected set")
 		}
 	}
 	submit("conflict", input, http.StatusConflict)
 	_, err = store.SubmitDatabaseRename(ctx, recoveryActor, scope, "rename-destination", 1, operations.DatabaseRenameInput{
-		Account: f.vendor, Region: f.region, AssetID: sqlRecoveryTarget, CurrentName: new("target-db"), Name: "renamed_target",
+		Account: f.vendor, Region: f.targetRegion(), AssetID: sqlRecoveryTarget, CurrentName: new("target-db"), Name: "renamed_target",
 	})
 	if err == nil {
 		t.Fatal("another mutation could use the reserved destination")

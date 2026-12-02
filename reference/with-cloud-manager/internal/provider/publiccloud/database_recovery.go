@@ -174,7 +174,8 @@ func (c *Client) checkDatabaseRecoveryScope(scope provider.Scope, spec provider.
 	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {
 		return &provider.Failure{Kind: provider.Unauthorized}
 	}
-	if scope.Kind != provider.DatabaseInstance || !slices.Contains(c.profile.Regions, scope.Region) || !spec.ValidFor(c.name) {
+	if scope.Kind != provider.DatabaseInstance || !slices.Contains(c.profile.Regions, scope.Region) || !spec.ValidFor(c.name) ||
+		(spec.DestinationRegion != "" && (spec.DestinationRegion == scope.Region || !slices.Contains(c.profile.Regions, spec.DestinationRegion))) {
 		return &provider.Failure{Kind: provider.Unsupported}
 	}
 	return nil

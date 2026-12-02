@@ -252,6 +252,7 @@ providers:
     database-inventory: [tencent-cdb, tencent-postgresql, tencent-sqlserver]
     database-backup-inventory: tencent-cdb-postgresql-and-sqlserver-with-packaged-and-grouped-backup-evidence
     database-backup-replicas: tencent-sqlserver-reported-per-backup-destination-copy-status
+    database-regional-backup-recovery: opt-in-tencent-sqlserver-completed-packaged-backup-replica-to-a-reserved-existing-target
     database-manual-backup: [tencent-cdb-logical-or-snapshot, tencent-postgresql-physical, tencent-sqlserver-packaged-instance]
     database-manual-backup-config: allow_database_backup
     database-manual-backup-observation: scoped-alias-or-native-backup-id-or-flow-evidence

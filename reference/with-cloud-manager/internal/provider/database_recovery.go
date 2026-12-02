@@ -28,6 +28,7 @@ type DatabaseRecovery struct {
 	BackupFileID        string                `json:"backup_file_id,omitempty"`
 	Engine              string                `json:"engine,omitempty"`
 	DestinationID       string                `json:"destination_id,omitempty"`
+	DestinationRegion   string                `json:"destination_region,omitempty"`
 	DestinationRevision int64                 `json:"destination_revision,omitempty"`
 	DatabaseNames       DatabaseRecoveryNames `json:"database_names,omitempty"`
 	DatabaseRecoveryPlacement
@@ -37,6 +38,7 @@ func (spec DatabaseRecovery) Equal(other DatabaseRecovery) bool {
 	return spec.SourceID == other.SourceID && spec.Name == other.Name &&
 		spec.RestoreTime.Equal(other.RestoreTime) && spec.BackupID == other.BackupID && spec.BackupFileID == other.BackupFileID &&
 		spec.Engine == other.Engine && spec.DestinationID == other.DestinationID &&
+		spec.DestinationRegion == other.DestinationRegion &&
 		spec.DestinationRevision == other.DestinationRevision &&
 		spec.DatabaseRecoveryPlacement == other.DatabaseRecoveryPlacement &&
 		slices.Equal(spec.DatabaseNames, other.DatabaseNames)
@@ -145,6 +147,11 @@ func validAlibabaRecoveryStorage(engine, storage string) bool {
 func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 	at := spec.RestoreTime.UTC()
 	placement := spec.DatabaseRecoveryPlacement
+	if spec.DestinationRegion != "" && (vendor != TencentCVM || spec.RecoveryEngine() != "sqlserver" ||
+		len(spec.DestinationRegion) > 63 || !databaseBackupReplicaRegion.MatchString(spec.DestinationRegion) ||
+		spec.BackupFileID != "" || !at.IsZero() || !ValidDatabaseRecoveryBackupID(vendor, "sqlserver", spec.BackupID)) {
+		return false
+	}
 	if spec.DatabaseNames != nil &&
 		(vendor != TencentCVM || spec.RecoveryEngine() != "sqlserver" || !spec.DatabaseNames.valid()) {
 		return false
@@ -188,6 +195,13 @@ func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 		name = recoveryNameWithoutDot
 	}
 	return name.MatchString(spec.Name) && at.Nanosecond()%int(time.Millisecond) == 0
+}
+
+func (spec DatabaseRecovery) TargetRegion(sourceRegion string) string {
+	if spec.DestinationRegion != "" {
+		return spec.DestinationRegion
+	}
+	return sourceRegion
 }
 
 func ValidDatabaseRecoveryBackupID(vendor, engine, id string) bool {

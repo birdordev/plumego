@@ -31,7 +31,8 @@ func (c *Client) observeTencentSQLServerRecovery(ctx context.Context, region str
 	if err != nil {
 		return provider.Object{}, err
 	}
-	actual, err := c.readTencentSQLServerRecoveryDatabases(ctx, region, spec.DestinationID)
+	targetRegion := spec.TargetRegion(region)
+	actual, err := c.readTencentSQLServerRecoveryDatabases(ctx, targetRegion, spec.DestinationID)
 	if err != nil {
 		return provider.Object{}, err
 	}
@@ -43,7 +44,7 @@ func (c *Client) observeTencentSQLServerRecovery(ctx context.Context, region str
 			return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
 		}
 	}
-	return target.asset(region, target.InstanceId, target.Name, provider.TencentSQLServer, "sqlserver", target.Version)
+	return target.asset(targetRegion, target.InstanceId, target.Name, provider.TencentSQLServer, "sqlserver", target.Version)
 }
 
 func (c *Client) tencentSQLServerExpectedRecoveryNames(ctx context.Context, region string, spec provider.DatabaseRecovery, token string) ([]tencentSQLServerRecoveryName, error) {
@@ -67,11 +68,12 @@ func (c *Client) checkTencentSQLServerRecoveryFlow(ctx context.Context, region s
 	if spec.BackupID != "" {
 		restoreType = 1
 	}
+	targetRegion := spec.TargetRegion(region)
 	input := struct {
 		InstanceId, TargetRegion, StartTime, EndTime string
 		FlowId                                       int64
 		TargetType, RestoreType, Offset, Limit       int
-	}{InstanceId: spec.SourceID, TargetRegion: region, StartTime: now.Add(-provider.DatabaseBackupWindow).Format(time.DateTime),
+	}{InstanceId: spec.SourceID, TargetRegion: targetRegion, StartTime: now.Add(-provider.DatabaseBackupWindow).Format(time.DateTime),
 		EndTime: now.Format(time.DateTime), FlowId: flow, TargetType: 1, RestoreType: restoreType, Limit: 2}
 	var result struct {
 		TotalCount *int
@@ -92,7 +94,7 @@ func (c *Client) checkTencentSQLServerRecoveryFlow(ctx context.Context, region s
 	}
 	task := result.Tasks[0]
 	if task.FlowId != flow || task.RestoreId <= 0 || task.TargetInstanceId != spec.DestinationID ||
-		task.TargetRegion != region || task.TargetType == nil || *task.TargetType != 1 ||
+		task.TargetRegion != targetRegion || task.TargetType == nil || *task.TargetType != 1 ||
 		task.RestoreType == nil || *task.RestoreType != restoreType || task.Status == nil {
 		return false, &provider.Failure{Kind: provider.InvalidResponse}
 	}

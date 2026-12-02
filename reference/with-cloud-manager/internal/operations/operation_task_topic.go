@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -15,13 +16,15 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 		}
 	case provider.DatabaseInstance:
 		if op.Action == recoverDatabaseInstance {
-			var fromBackup, selected, fromFile bool
-			var engine string
-			if err := tx.QueryRowContext(ctx, `SELECT spec ? 'backup_id', COALESCE(spec->>'engine',''), spec ? 'database_names', spec ? 'backup_file_id'
-				FROM cmp_database_recovery_intents WHERE operation_id=$1`, op.ID).Scan(&fromBackup, &engine, &selected, &fromFile); err != nil {
+			var spec []byte
+			if err := tx.QueryRowContext(ctx, `SELECT spec FROM cmp_database_recovery_intents WHERE operation_id=$1`, op.ID).Scan(&spec); err != nil {
 				return "", err
 			}
-			return databaseRecoveryTopic(op.AssetID, engine, fromBackup, selected, fromFile), nil
+			var recovery provider.DatabaseRecovery
+			if err := json.Unmarshal(spec, &recovery); err != nil {
+				return "", err
+			}
+			return databaseRecoveryTopic(op.AssetID, recovery), nil
 		}
 		if op.Action == createDatabaseBackup {
 			var vendor, engine string

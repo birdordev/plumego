@@ -3,6 +3,7 @@ package publiccloud
 import (
 	"context"
 	"net/netip"
+	"slices"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -24,14 +25,15 @@ func (row tencentSQLServerRecoveryInstance) ready() bool {
 
 func (c *Client) checkTencentSQLServerRecoveryPlacement(ctx context.Context, region string, spec provider.DatabaseRecovery, observing bool) (tencentSQLServerRecoveryInstance, error) {
 	allowed, ok := c.profile.TencentSQLServerRecoveryTargets[spec.DestinationID]
-	if !ok || allowed.Region != region {
+	targetRegion := spec.TargetRegion(region)
+	if !ok || allowed.Region != targetRegion || (region != targetRegion && !slices.Contains(allowed.CrossRegionSources, region)) {
 		return tencentSQLServerRecoveryInstance{}, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	source, err := c.readTencentSQLServerRecoveryInstance(ctx, region, spec.SourceID)
 	if err != nil {
 		return tencentSQLServerRecoveryInstance{}, err
 	}
-	target, err := c.readTencentSQLServerRecoveryInstance(ctx, region, spec.DestinationID)
+	target, err := c.readTencentSQLServerRecoveryInstance(ctx, targetRegion, spec.DestinationID)
 	if err != nil {
 		return tencentSQLServerRecoveryInstance{}, err
 	}
@@ -44,19 +46,20 @@ func (c *Client) checkTencentSQLServerRecoveryPlacement(ctx context.Context, reg
 		target.UniqVpcId != allowed.VPC || target.UniqSubnetId != allowed.Subnet {
 		return tencentSQLServerRecoveryInstance{}, &provider.Failure{Kind: provider.CreationBlocked}
 	}
-	subnet, err := c.tencentLaunchSubnet(ctx, region, allowed.Subnet)
+	subnet, err := c.tencentLaunchSubnet(ctx, targetRegion, allowed.Subnet)
 	if err != nil {
 		return tencentSQLServerRecoveryInstance{}, err
 	}
 	if subnet.VpcId != allowed.VPC || subnet.Zone != target.Zone {
 		return tencentSQLServerRecoveryInstance{}, &provider.Failure{Kind: provider.CreationBlocked}
 	}
-	for _, id := range []string{spec.SourceID, spec.DestinationID} {
-		if err := c.checkTencentSQLServerRecoveryEncryption(ctx, region, id); err != nil {
-			return tencentSQLServerRecoveryInstance{}, err
-		}
+	if err := c.checkTencentSQLServerRecoveryEncryption(ctx, region, spec.SourceID); err != nil {
+		return tencentSQLServerRecoveryInstance{}, err
 	}
-	if err := c.checkTencentSQLServerRecoverySecurity(ctx, region, spec.DestinationID, allowed.SecurityGroup); err != nil {
+	if err := c.checkTencentSQLServerRecoveryEncryption(ctx, targetRegion, spec.DestinationID); err != nil {
+		return tencentSQLServerRecoveryInstance{}, err
+	}
+	if err := c.checkTencentSQLServerRecoverySecurity(ctx, targetRegion, spec.DestinationID, allowed.SecurityGroup); err != nil {
 		return tencentSQLServerRecoveryInstance{}, err
 	}
 	return target, nil

@@ -25,7 +25,7 @@ func DatabaseRenameTarget(ctx context.Context, tx *sql.Tx, target MutationTarget
 	return name, product, err
 }
 
-func databaseRenameActive(ctx context.Context, tx *sql.Tx, scopeID int64, id string) (bool, error) {
+func DatabaseMutationActive(ctx context.Context, tx *sql.Tx, scopeID int64, id string) (bool, error) {
 	var active bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cmp_database_rename_reservations
 		WHERE (scope_id,external_id)=($1,$2))`, scopeID, id).Scan(&active)

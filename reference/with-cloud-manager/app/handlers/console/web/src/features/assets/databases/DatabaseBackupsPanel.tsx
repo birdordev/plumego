@@ -17,23 +17,25 @@ const statuses = { ready: translate('ui.completed'), pending: translate('ui.proc
 const scopes = { instance: translate('ui.database_backup_scope_instance'), database_set: translate('ui.database_backup_scope_database_set') }
 const formats = { package: translate('ui.database_backup_format_package'), per_database: translate('ui.database_backup_format_per_database') }
 const read = (target: string, signal: AbortSignal) => request(target, { signal }, databaseBackupPageSchema)
+type RecoverBackup = (id: string, observedAt: string, readyReplicaRegions: string[]) => void
 
 export default function DatabaseBackupsPanel({ target, asset, canExecute, signal }: { target: string; asset: Asset; canExecute: boolean; signal: AbortSignal }) {
   const editable = canExecute && asset.ownership_revision > 0
   const placement = editable ? recoveryPlacement(asset) : undefined
-  let recover: ((id: string, observedAt: string) => void) | undefined
+  let recover: RecoverBackup | undefined
   let recoverFile: ((group: string, observedAt: string) => void) | undefined
   if (placement) {
     recover = (id, observedAt) => showDatabaseRecovery(asset, { kind: 'backup', id, observedAt }, placement)
   } else if (editable && supportsExistingSQLServerRecovery(asset)) {
-    recover = (id, observedAt) => showExistingSQLServerRecovery(asset, { kind: 'backup', id, observedAt })
+    recover = (id, observedAt, readyReplicaRegions) =>
+      showExistingSQLServerRecovery(asset, { kind: 'backup', id, observedAt, readyReplicaRegions })
     recoverFile = (group, observedAt) => showExistingSQLServerRecovery(asset, { kind: 'file', group, observedAt })
   }
   return <BackupSnapshotPanel target={target} name={asset.name} signal={signal} nameLabel={translate('ui.instances_of_databases')}
     read={read} renderRecords={(page) => renderDatabaseBackups(page, recover, recoverFile)} />
 }
 
-function renderDatabaseBackups(page: DatabaseBackupPage, recover?: (id: string, observedAt: string) => void, recoverFile?: (id: string, observedAt: string) => void) {
+function renderDatabaseBackups(page: DatabaseBackupPage, recover?: RecoverBackup, recoverFile?: (id: string, observedAt: string) => void) {
   const showScope = page.backups.some((backup) => backup.scope !== undefined)
   const showFormat = page.backups.some((backup) => backup.format !== undefined)
   const showReplicas = page.backups.some((backup) => backup.replicas?.length)
@@ -54,7 +56,10 @@ function renderDatabaseBackups(page: DatabaseBackupPage, recover?: (id: string, 
           backup.size_bytes === undefined ? undefined : formatNumber(BigInt(backup.size_bytes)) + ' B',
           ...(showReplicas ? [backup.replicas?.length ? <BackupReplicaStatuses replicas={backup.replicas} /> : undefined] : []),
           ...(recover || recoverFile ? [recover && backup.recovery_eligible && backup.kind === 'full' && backup.status === 'ready' && backup.ended_at
-            ? <button type="button" onClick={() => recover(backup.id, page.observed_at)}>{translate('ui.database_recover_backup')}</button>
+            ? <button type="button" onClick={() => recover(backup.id, page.observed_at,
+              backup.replicas?.filter((replica) => replica.status === 'ready').map((replica) => replica.region) ?? [])}>
+              {translate('ui.database_recover_backup')}
+            </button>
             : recoverFile && backup.file_recovery_eligible
               ? <button type="button" onClick={() => recoverFile(backup.id, page.observed_at)}>{translate('ui.sqlserver_recovery_use_file')}</button>
               : undefined] : [])],

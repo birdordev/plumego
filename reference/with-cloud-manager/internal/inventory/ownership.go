@@ -154,7 +154,7 @@ func (s Store) TransferOwnership(ctx context.Context, token string, source ident
 			}
 		}
 		if input.Kind == provider.DatabaseInstance {
-			active, err := databaseRenameActive(ctx, tx, scopeID, input.AssetID)
+			active, err := DatabaseMutationActive(ctx, tx, scopeID, input.AssetID)
 			if err != nil {
 				return err
 			}

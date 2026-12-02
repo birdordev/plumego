@@ -5,7 +5,9 @@ import { recoveryDatabaseNames } from '../../../shared/api/database-recovery'
 import type { databaseRestoreWindowsSchema } from './schema'
 
 type Snapshot = z.infer<typeof databaseRestoreWindowsSchema>
-export type DatabaseRecoverySource = { kind: 'time'; snapshot: Snapshot } | { kind: 'backup'; id: string; observedAt: string }
+export type DatabaseRecoverySource = { kind: 'time'; snapshot: Snapshot } | {
+  kind: 'backup'; id: string; observedAt: string; readyReplicaRegions?: readonly string[]
+}
 export type ExistingSQLServerRecoverySource = DatabaseRecoverySource | { kind: 'file'; group: string; observedAt: string }
 
 export function restoreSQLServerSource(source: ExistingSQLServerRecoverySource, data: FormData) {

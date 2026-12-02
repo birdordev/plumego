@@ -195,13 +195,25 @@ func connect(ctx context.Context, name string, profile Config, transport http.Ro
 	if len(profile.TencentSQLServerRecoveryTargets) > 128 {
 		return nil, errors.New("invalid Tencent SQL Server recovery targets")
 	}
+	profile.TencentSQLServerRecoveryTargets = maps.Clone(profile.TencentSQLServerRecoveryTargets)
 	for id, target := range profile.TencentSQLServerRecoveryTargets {
 		if name != provider.TencentCVM || !provider.ValidDatabaseRecoveryInstanceID(name, "sqlserver", id) ||
 			!slices.Contains(profile.Regions, target.Region) || !target.valid() {
 			return nil, errors.New("invalid Tencent SQL Server recovery target")
 		}
+		sources := slices.Clone(target.CrossRegionSources)
+		slices.Sort(sources)
+		if len(sources) > len(profile.Regions) || len(slices.Compact(sources)) != len(sources) {
+			return nil, errors.New("invalid Tencent SQL Server cross-region sources")
+		}
+		for _, source := range sources {
+			if source == target.Region || !slices.Contains(profile.Regions, source) {
+				return nil, errors.New("invalid Tencent SQL Server cross-region source")
+			}
+		}
+		target.CrossRegionSources = sources
+		profile.TencentSQLServerRecoveryTargets[id] = target
 	}
-	profile.TencentSQLServerRecoveryTargets = maps.Clone(profile.TencentSQLServerRecoveryTargets)
 	for region, target := range profile.AlibabaCacheRecoveryTargets {
 		if name != provider.AlibabaECS || !slices.Contains(profile.Regions, region) || !target.valid() {
 			return nil, errors.New("invalid Alibaba cache recovery target")

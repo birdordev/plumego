@@ -17,10 +17,11 @@ import (
 const tencentSQLServerVersion = "2018-03-28"
 
 type TencentSQLServerRecoveryTarget struct {
-	Region        string `json:"region"`
-	VPC           string `json:"vpc_id"`
-	Subnet        string `json:"subnet_id"`
-	SecurityGroup string `json:"security_group_id"`
+	Region             string   `json:"region"`
+	VPC                string   `json:"vpc_id"`
+	Subnet             string   `json:"subnet_id"`
+	SecurityGroup      string   `json:"security_group_id"`
+	CrossRegionSources []string `json:"cross_region_sources,omitempty"`
 }
 
 func (target TencentSQLServerRecoveryTarget) valid() bool {
@@ -66,7 +67,7 @@ func (c *Client) prepareTencentSQLServerRecovery(ctx context.Context, region str
 	case point.GroupId != "":
 		err = c.checkTencentSQLServerRecoveryFile(ctx, region, spec.SourceID, spec.DatabaseNames[0], point)
 	case point.BackupId != 0:
-		err = c.checkTencentSQLServerRecoveryBackup(ctx, region, spec.SourceID, point.BackupId)
+		err = c.checkTencentSQLServerRecoveryBackup(ctx, region, spec, point.BackupId)
 	default:
 		windows, readErr := c.readTencentSQLServerRestoreWindow(ctx, region, spec.SourceID, spec.DestinationID)
 		err = checkRecoveryWindow(windows, spec.RestoreTime, readErr)
@@ -83,7 +84,7 @@ func (c *Client) prepareTencentSQLServerRecovery(ctx context.Context, region str
 			return nil, err
 		}
 	}
-	targetDBs, err := c.readTencentSQLServerRecoveryDatabases(ctx, region, spec.DestinationID)
+	targetDBs, err := c.readTencentSQLServerRecoveryDatabases(ctx, spec.TargetRegion(region), spec.DestinationID)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +144,8 @@ func (c *Client) checkTencentSQLServerPointDatabaseSet(ctx context.Context, regi
 	return databases, nil
 }
 
-func (c *Client) checkTencentSQLServerRecoveryBackup(ctx context.Context, region, source string, id int64) error {
+func (c *Client) checkTencentSQLServerRecoveryBackup(ctx context.Context, region string, spec provider.DatabaseRecovery, id int64) error {
+	source := spec.SourceID
 	zone, err := c.databaseBackupTimeZone(source)
 	if err != nil {
 		return err
@@ -173,6 +175,11 @@ func (c *Client) checkTencentSQLServerRecoveryBackup(ctx context.Context, region
 		return err
 	}
 	if !backup.RecoveryEligible {
+		return &provider.Failure{Kind: provider.CreationBlocked}
+	}
+	if spec.DestinationRegion != "" && !slices.ContainsFunc(backup.Replicas, func(replica provider.DatabaseBackupReplica) bool {
+		return replica.Region == spec.DestinationRegion && replica.Status == "ready"
+	}) {
 		return &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	return nil
@@ -211,6 +218,9 @@ func (c *Client) tencentSQLServerRecoveryNames(ctx context.Context, region strin
 		}
 		return tencentSQLServerSelectedRecoveryNames(spec, token), nil
 	}
+	if spec.DestinationRegion != "" {
+		return tencentSQLServerBoundRecoveryNames(spec, token, oldNames), nil
+	}
 	size := 16
 	if point.Time != "" {
 		slices.Sort(oldNames)
@@ -223,12 +233,19 @@ func (c *Client) tencentSQLServerRecoveryNames(ctx context.Context, region strin
 }
 
 func tencentSQLServerSelectedRecoveryNames(spec provider.DatabaseRecovery, token string) []tencentSQLServerRecoveryName {
-	oldNames := slices.Sorted(slices.Values(spec.DatabaseNames))
+	return tencentSQLServerBoundRecoveryNames(spec, token, slices.Clone(spec.DatabaseNames))
+}
+
+func tencentSQLServerBoundRecoveryNames(spec provider.DatabaseRecovery, token string, oldNames []string) []tencentSQLServerRecoveryName {
+	slices.Sort(oldNames)
 	source := "backup:" + spec.BackupID
 	if spec.BackupFileID != "" {
 		source = "file:" + spec.BackupID + ":" + spec.BackupFileID
 	} else if spec.BackupID == "" {
 		source = "time:" + spec.RestoreTime.UTC().Format(time.RFC3339)
+	}
+	if spec.DestinationRegion != "" {
+		source += ":target:" + spec.DestinationRegion
 	}
 	digest := sha256.Sum256([]byte(source + "\x00" + strings.Join(oldNames, "\x00")))
 	token += "_" + hex.EncodeToString(digest[:16])

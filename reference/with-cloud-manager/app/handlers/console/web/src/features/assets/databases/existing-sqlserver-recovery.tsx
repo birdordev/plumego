@@ -27,14 +27,17 @@ function ExistingSQLServerRecovery({ asset, source, stamp, signal }: {
 }) {
   const [destination, verifyDestination] = useState<Asset>()
   const [selected, setSelected] = useState(false)
+  const [targetRegion, setTargetRegion] = useState(asset.region)
+  const replicaRegions = (source.kind === 'backup' ? source.readyReplicaRegions ?? [] : []).filter((region) => region !== asset.region)
   return <>
     <p>{asset.name || asset.id} · {asset.account} / {asset.region}</p>
     {source.kind === 'backup' && <dl><dt>{translate('ui.backup_id')}</dt><dd>{source.id}</dd></dl>}
     {source.kind === 'file' && <dl><dt>{translate('ui.sqlserver_recovery_backup_group')}</dt><dd>{source.group}</dd></dl>}
-    <p className="hint">{translate('ui.sqlserver_recovery_existing_hint')}</p>
+    <p className="hint">{replicaRegions.length ? translate('ui.sqlserver_regional_recovery_hint') : translate('ui.sqlserver_recovery_existing_hint')}</p>
     <OperationForm stamp={stamp} target={projectURL() + '/databases/recover'} revision={asset.ownership_revision}
       submitLabel={translate('ui.submission_of_a_request_for_reinstatement')} payload={(form) => {
         if (!destination || destination.id === asset.id || destination.id !== formText(form, 'destination_id') ||
+            destination.region !== targetRegion || destination.account !== asset.account ||
             !supportsExistingSQLServerRecovery(destination) || !asset.database_instance?.version ||
             destination.database_instance?.version !== asset.database_instance.version) {
           throw new Error(translate('ui.sqlserver_recovery_verify_destination'))
@@ -44,6 +47,7 @@ function ExistingSQLServerRecovery({ asset, source, stamp, signal }: {
         if (names && !names.success) throw new Error(translate('ui.sqlserver_recovery_invalid_names'))
         return { account: asset.account, region: asset.region, source_id: asset.id, engine: 'sqlserver',
           destination_id: destination.id, destination_revision: destination.ownership_revision,
+          destination_region: targetRegion === asset.region ? undefined : targetRegion,
           database_names: names?.data, ...restoreSQLServerSource(source, form) }
       }}>
       {source.kind === 'time' && <label>{translate('ui.recovery_time_utc')}<input name="time" type="datetime-local" required step="1" /></label>}
@@ -59,7 +63,16 @@ function ExistingSQLServerRecovery({ asset, source, stamp, signal }: {
       {source.kind !== 'file' && selected && <label>{translate('ui.sqlserver_recovery_database_names')}
         <textarea name="database_names" rows={3} required placeholder={translate('ui.sqlserver_recovery_database_names_hint')} />
       </label>}
-      <AssetLookup asset={asset} label={translate('ui.sqlserver_recovery_existing_target')} field="destination_id"
+      {replicaRegions.length > 0 && <label>{translate('ui.sqlserver_recovery_target_region')}
+        <select value={targetRegion} onChange={(event) => {
+          verifyDestination(undefined)
+          setTargetRegion(event.target.value)
+        }}>
+          {[asset.region, ...replicaRegions].map((region) => <option key={region} value={region}>{region}</option>)}
+        </select>
+      </label>}
+      <AssetLookup key={targetRegion} asset={{ ...asset, region: targetRegion }}
+        label={translate('ui.sqlserver_recovery_existing_target')} field="destination_id"
         kind="database-instance" stamp={stamp} signal={signal} onVerified={verifyDestination} />
     </OperationForm>
   </>

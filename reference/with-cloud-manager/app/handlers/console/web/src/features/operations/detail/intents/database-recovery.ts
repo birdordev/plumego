@@ -8,6 +8,7 @@ export const databaseRecoveryIntent = z.object({
   vpc_id: z.string(), subnet_id: z.string(), security_group_id: z.string(), zone: z.string(),
   flavor: z.string(), storage_type: z.string(), storage_gib: z.number().int(), target_id: z.string().optional(),
   destination_id: z.string().optional(), destination_revision: z.number().int().positive().optional(),
+  destination_region: z.string().optional(),
   database_names: recoveryDatabaseNames.optional(),
   backup_file_id: z.string().optional(),
   cpu: z.number().int().positive().optional(), memory_mib: z.number().int().positive().optional(),
