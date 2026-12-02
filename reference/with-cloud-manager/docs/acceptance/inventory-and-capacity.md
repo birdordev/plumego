@@ -116,6 +116,19 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 
 完成只读预检后，可在提交云端变更前用 `operations check-release-plan --preflight-index` 核对归档、当前凭据与恢复代次，并检查预检是否覆盖批准用例的资源类型。[演练前核验命令与归档格式](release.md#核对当前三云放量范围)
 
+### AWS 与 OpenStack 只读盘点预检
+
+复用 `preflight-cloud` 的清单和报告。版本 1 读取 `CLOUD_MANAGER_AWS_PROFILE` 和 `CLOUD_MANAGER_OPENSTACK_PROFILE`，版本 2 和 3 读取私有的 `CLOUD_MANAGER_CONTROLLER_PROFILES` 映射。每份配置沿用对应 `verify-*` 命令的格式。
+
+| 厂商 | 清单中的身份和地域 | 厂商核验 |
+| --- | --- | --- |
+| `aws-ec2` | `expected_identity` 使用 `partition:account_id`，例如 `aws:123456789012`。地域与当前私有配置的 `region` 一致。 | 使用 SDK 的工作负载身份承担专用读取角色，经 STS 核对实际分区、账号和角色后，读取清单地域的 EC2 资源。预算计入凭据加载的 HTTP 请求、STS 请求、列表翻页及 SDK 重试。 |
+| `openstack` | `expected_identity` 使用 `site:project_id`，地域与 Keystone 服务目录中的 `region_id` 一致。 | Keystone 应用凭据换取项目作用域令牌。适配器只使用私有配置许可的服务来源，校验后续翻页地址。预算计入 Keystone 和每页资源请求。 |
+
+两个厂商均支持 `instance`、`volume`、`network`、`subnet`、`security-group`、`security-group-rule`、`image` 和 `zone`。版本 3 支持项目账号授权和凭据代次核对。显式误配凭据演练及版本 3 签名放量使用前述三家云的验收范围。
+
+固定批准清单后连续运行两次，分别保留两次的退出状态及脱敏报告。确认每次所有用例均达到 `completed` 和 `passed`，并核对报告引用相同的清单摘要与候选构建。预检直接访问厂商，资产数据库的完整扫描次数和缺失恢复仍使用下方的纳管采样验收。
+
 ### 已纳管范围采样
 
 按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。

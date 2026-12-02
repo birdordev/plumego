@@ -153,6 +153,7 @@ func TestProjectCloudPreflightChecksBindingBeforeAndAfterScan(t *testing.T) {
 		})
 	}
 	testProjectPreflightCredentialBinding(t, db, token, entry)
+	t.Run("hybrid accounts", func(t *testing.T) { testProjectPreflightHybridBinding(t, db, token) })
 }
 
 func testProjectPreflightCredentialBinding(t *testing.T, db *sql.DB, token string, entry cloudPreflightCase) {

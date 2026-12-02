@@ -57,13 +57,17 @@ type Client struct {
 func (c *Client) Identity() string { return c.identity }
 
 func Connect(ctx context.Context, profile Config) (*Client, error) {
-	role, err := arn.Parse(profile.RoleARN)
-	if err != nil || !accountID.MatchString(role.AccountID) || role.Service != "iam" ||
-		!strings.HasPrefix(role.Resource, "role/") || role.Region != "" ||
-		!regionName.MatchString(profile.Region) || profile.ExternalID == "" {
-		return nil, errors.New("invalid AWS role profile")
+	return ConnectWithTransport(ctx, profile, nil)
+}
+
+// ConnectWithTransport 允许验收器统计实际发出的身份核验、读取和重试请求。
+func ConnectWithTransport(ctx context.Context, profile Config, roundTripper http.RoundTripper) (*Client, error) {
+	role, err := profile.role()
+	if err != nil {
+		return nil, err
 	}
 	transport := &http.Client{
+		Transport:     roundTripper,
 		Timeout:       20 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -72,11 +76,30 @@ func Connect(ctx context.Context, profile Config) (*Client, error) {
 	if err != nil {
 		return nil, errors.New("cannot load AWS workload credentials")
 	}
-	// The inventory client uses the SDK's partition endpoint rules, discarding any local service address override.
+	// 盘点沿用 SDK 分区端点规则，忽略本地服务地址覆盖。
 	return connectWithConfig(ctx, profile, role, aws.Config{
 		Region: profile.Region, Credentials: cfg.Credentials, HTTPClient: transport,
 		RetryMaxAttempts: 2,
 	})
+}
+
+// RemoteIdentity 返回角色声明的账号，连接时仍须向 STS 核对实际身份。
+func (profile Config) RemoteIdentity() (string, error) {
+	role, err := profile.role()
+	if err != nil {
+		return "", err
+	}
+	return role.Partition + ":" + role.AccountID, nil
+}
+
+func (profile Config) role() (arn.ARN, error) {
+	role, err := arn.Parse(profile.RoleARN)
+	if err != nil || !accountID.MatchString(role.AccountID) || role.Service != "iam" ||
+		!strings.HasPrefix(role.Resource, "role/") || role.Region != "" ||
+		!regionName.MatchString(profile.Region) || profile.ExternalID == "" {
+		return arn.ARN{}, errors.New("invalid AWS role profile")
+	}
+	return role, nil
 }
 
 func connectWithConfig(ctx context.Context, profile Config, role arn.ARN, cfg aws.Config) (*Client, error) {

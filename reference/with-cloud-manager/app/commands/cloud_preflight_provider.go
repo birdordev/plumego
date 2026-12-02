@@ -1,0 +1,170 @@
+package commands
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"sync"
+
+	"with-cloud-manager/app/services/cloud"
+	"with-cloud-manager/internal/provider"
+	"with-cloud-manager/internal/provider/awsec2"
+	"with-cloud-manager/internal/provider/openstack"
+	"with-cloud-manager/internal/provider/publiccloud"
+)
+
+type preflightProfile struct {
+	config    cloud.PublicCloudProfile
+	aws       cloud.AWSProfile
+	openstack cloud.OpenStackProfile
+	issue     string
+}
+
+func supportsPreflightCredentialRejection(vendor string) bool {
+	return vendor == provider.TencentCVM || vendor == provider.AlibabaECS || vendor == provider.HuaweiECS
+}
+
+func validPreflightProviderScope(c cloudPreflightCase) bool {
+	if c.Provider == awsec2.Name || c.Provider == openstack.Name {
+		switch c.Kind {
+		case provider.Instance, provider.Volume, provider.Network, provider.Subnet, provider.SecurityGroup,
+			provider.SecurityGroupRule, provider.Image, provider.Zone:
+			return true
+		default:
+			return false
+		}
+	}
+	return preflightProfileEnv(c.Provider) != ""
+}
+
+func preflightProfileEnv(vendor string) string {
+	switch vendor {
+	case provider.TencentCVM:
+		_, env := cloud.PublicCloudCommand("verify-tencent")
+		return env
+	case provider.AlibabaECS:
+		_, env := cloud.PublicCloudCommand("verify-alibaba")
+		return env
+	case provider.HuaweiECS:
+		_, env := cloud.PublicCloudCommand("verify-huawei")
+		return env
+	case awsec2.Name:
+		return "CLOUD_MANAGER_AWS_PROFILE"
+	case openstack.Name:
+		return "CLOUD_MANAGER_OPENSTACK_PROFILE"
+	default:
+		return ""
+	}
+}
+
+func readPreflightProfile(path string, c cloudPreflightCase) preflightProfile {
+	var profile preflightProfile
+	var target any = &profile.config
+	ref := &profile.config.Ref
+	switch c.Provider {
+	case awsec2.Name:
+		target, ref = &profile.aws, &profile.aws.Ref
+	case openstack.Name:
+		target, ref = &profile.openstack, &profile.openstack.Ref
+	}
+	if path == "" || cloud.LoadPrivateProfile(path, target) != nil {
+		return preflightProfile{issue: "profile_unavailable"}
+	}
+	if c.CredentialRef != "" && *ref != c.CredentialRef {
+		return preflightProfile{issue: "profile_reference_mismatch"}
+	}
+	return profile
+}
+
+func (p preflightProfile) matchesScope(c cloudPreflightCase) bool {
+	switch c.Provider {
+	case awsec2.Name:
+		expected, err := p.aws.RemoteIdentity()
+		return err == nil && expected == c.ExpectedIdentity && p.aws.Region == c.Region
+	case openstack.Name:
+		return p.openstack.Site+":"+p.openstack.Project == c.ExpectedIdentity
+	default:
+		expected := p.config.AccountID
+		if c.Provider == provider.HuaweiECS {
+			expected += ":" + p.config.ProjectID
+		}
+		return expected == c.ExpectedIdentity && (c.Region == provider.DNSGlobalScope || slices.Contains(p.config.Regions, c.Region))
+	}
+}
+
+type preflightDiscovery interface {
+	provider.Discovery
+	Identity() string
+}
+
+func (p *preflightProfile) connect(ctx context.Context, vendor string, transport http.RoundTripper, budget *preflightRequestBudget) (preflightDiscovery, error) {
+	switch vendor {
+	case awsec2.Name:
+		return awsec2.ConnectWithTransport(ctx, p.aws.Config, budget.transport(transport))
+	case openstack.Name:
+		return openstack.Connect(ctx, p.openstack.Config, &http.Client{Transport: budget.transport(transport)})
+	default:
+		return publiccloud.ConnectWithReadBudget(ctx, vendor, p.config.Config, transport, func(callCtx context.Context, _ bool) error {
+			return budget.take(callCtx)
+		})
+	}
+}
+
+// AWS SDK 的凭据加载可能使用独立的请求上下文。
+type preflightRequestBudget struct {
+	ctx       context.Context
+	max       int
+	mu        sync.Mutex
+	requests  int
+	exhausted bool
+	finished  bool
+}
+
+func (b *preflightRequestBudget) take(ctx context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := b.ctx.Err(); err != nil {
+		return err
+	}
+	if b.finished {
+		return context.Canceled
+	}
+	if b.requests >= b.max {
+		b.exhausted = true
+		return errPreflightBudget
+	}
+	b.requests++
+	return nil
+}
+
+func (b *preflightRequestBudget) finish() (requests int, exhausted bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.finished = true
+	return b.requests, b.exhausted
+}
+
+func (b *preflightRequestBudget) transport(next http.RoundTripper) http.RoundTripper {
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	return preflightBudgetTransport{budget: b, next: next}
+}
+
+type preflightBudgetTransport struct {
+	budget *preflightRequestBudget
+	next   http.RoundTripper
+}
+
+func (t preflightBudgetTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := t.budget.take(req.Context()); err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
+	return t.next.RoundTrip(req)
+}

@@ -8,14 +8,12 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"slices"
 	"time"
 
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/provider"
-	"with-cloud-manager/internal/provider/publiccloud"
 )
 
 const (
@@ -80,7 +78,7 @@ type cloudPreflightReport struct {
 	BindingIssue   string                        `json:"binding_issue,omitempty"`
 }
 
-// RunCloudPreflight 使用现有三云适配器验证批准的只读盘点范围。
+// RunCloudPreflight 使用现有厂商适配器验证批准的只读盘点范围。
 func RunCloudPreflight(parent context.Context, getenv func(string) string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
 	return runCloudPreflight(parent, getenv, input, output, transport, nil)
 }
@@ -189,7 +187,7 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 			return cloudPreflightManifest{}, invalid
 		}
 		global := c.Kind == provider.DNSZone || c.Kind == provider.ObjectBucket
-		if preflightProfileEnv(c.Provider) == "" || !models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
+		if !validPreflightProviderScope(c) || !models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
 			!releaseIdentifier(c.ExpectedIdentity) || !c.Kind.Valid() || c.Kind == provider.Region || c.Kind == provider.BareMetal ||
 			global != (c.Region == provider.DNSGlobalScope) || c.MaxRequests < 2 || c.MaxRequests > 256 ||
 			c.MinimumObjects == nil || *c.MinimumObjects < 0 || *c.MinimumObjects > maxPreflightObjects ||
@@ -215,33 +213,12 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 			continue
 		}
 		alternate := casesByName[c.MismatchedCredentialCase]
-		if manifest.Version != 3 || alternate.Provider != c.Provider || alternate.Account == c.Account ||
+		if manifest.Version != 3 || !supportsPreflightCredentialRejection(c.Provider) || alternate.Provider != c.Provider || alternate.Account == c.Account ||
 			alternate.ExpectedIdentity == c.ExpectedIdentity || alternate.CredentialRef == c.CredentialRef {
 			return cloudPreflightManifest{}, invalid
 		}
 	}
 	return manifest, nil
-}
-
-func preflightProfileEnv(vendor string) string {
-	switch vendor {
-	case provider.TencentCVM:
-		_, env := cloud.PublicCloudCommand("verify-tencent")
-		return env
-	case provider.AlibabaECS:
-		_, env := cloud.PublicCloudCommand("verify-alibaba")
-		return env
-	case provider.HuaweiECS:
-		_, env := cloud.PublicCloudCommand("verify-huawei")
-		return env
-	default:
-		return ""
-	}
-}
-
-type preflightProfile struct {
-	config cloud.PublicCloudProfile
-	issue  string
 }
 
 func loadCloudPreflightProfiles(ctx context.Context, manifest cloudPreflightManifest, getenv func(string) string) map[string]preflightProfile {
@@ -267,13 +244,7 @@ func loadCloudPreflightProfiles(ctx context.Context, manifest cloudPreflightMani
 		if manifest.Version == 1 {
 			path = getenv(preflightProfileEnv(entry.Provider))
 		}
-		var profile preflightProfile
-		if path == "" || cloud.LoadPrivateProfile(path, &profile.config) != nil {
-			profile.issue = "profile_unavailable"
-		} else if entry.CredentialRef != "" && profile.config.Ref != entry.CredentialRef {
-			profile.issue = "profile_reference_mismatch"
-		}
-		profiles[key] = profile
+		profiles[key] = readPreflightProfile(path, entry)
 	}
 	return profiles
 }
@@ -289,31 +260,25 @@ func checkCloudPreflight(ctx context.Context, selected preflightProfile, c cloud
 		result.Issue = selected.issue
 		return result
 	}
-	profile := selected.config
-	expected := profile.AccountID
-	if c.Provider == provider.HuaweiECS {
-		expected += ":" + profile.ProjectID
-	}
-	if expected != c.ExpectedIdentity || (c.Region != provider.DNSGlobalScope && !slices.Contains(profile.Regions, c.Region)) {
+	if !selected.matchesScope(c) {
 		result.Issue = "profile_scope_mismatch"
 		return result
 	}
-	client, err := publiccloud.ConnectWithReadBudget(ctx, c.Provider, profile.Config, transport, func(callCtx context.Context, _ bool) error {
-		if err := callCtx.Err(); err != nil {
-			return err
-		}
-		if result.Requests >= c.MaxRequests {
-			return errPreflightBudget
-		}
-		result.Requests++
-		return nil
-	})
+	budget := preflightRequestBudget{ctx: ctx, max: c.MaxRequests}
+	client, err := selected.connect(ctx, c.Provider, transport, &budget)
 	if err != nil {
 		result.Issue = preflightIssue(err)
-		return result
+	} else if client.Identity() != c.ExpectedIdentity {
+		result.Issue = string(provider.Unauthorized)
+	} else {
+		scope := provider.Scope{Provider: c.Provider, RemoteIdentity: c.ExpectedIdentity, Region: c.Region, Kind: c.Kind}
+		result.Issue = scanCloudPreflight(ctx, client, scope, &result)
 	}
-	scope := provider.Scope{Provider: c.Provider, RemoteIdentity: c.ExpectedIdentity, Region: c.Region, Kind: c.Kind}
-	result.Issue = scanCloudPreflight(ctx, client, scope, &result)
+	var exhausted bool
+	result.Requests, exhausted = budget.finish()
+	if exhausted {
+		result.Issue = preflightIssue(errPreflightBudget)
+	}
 	if result.Issue == "" && result.Objects < *c.MinimumObjects {
 		result.Issue = "minimum_objects_not_met"
 	}
