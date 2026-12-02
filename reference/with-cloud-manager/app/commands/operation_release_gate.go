@@ -43,6 +43,8 @@ type operationReleaseReport struct {
 	WorkerRevisionRequired bool                           `json:"worker_revision_required,omitempty"`
 	Version                int                            `json:"version"`
 	Passed                 bool                           `json:"passed"`
+
+	InstanceLifecycles []releaseInstanceLifecycleResult `json:"instance_lifecycles,omitempty"`
 }
 
 type operationReleaseResult struct {
@@ -198,7 +200,7 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 				issues = append(issues, checked.Issue)
 			}
 		}
-		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0 || policy.RequireWorkloadConvergence) {
+		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0 || policy.RequireWorkloadConvergence || len(policy.InstanceLifecycles) != 0) {
 			verifiedOperations[c.Name] = verified
 		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
@@ -209,6 +211,11 @@ func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, 
 	}
 	if policy.RequireWorkloadConvergence && !verifyWorkloadRestorations(report.Cases, verifiedOperations) {
 		report.Passed = false
+	}
+	for _, plan := range policy.InstanceLifecycles {
+		result := verifyReleaseInstanceLifecycle(plan, verifiedOperations)
+		report.InstanceLifecycles = append(report.InstanceLifecycles, result)
+		report.Passed = report.Passed && result.Passed
 	}
 	var rollout *operations.ProjectRolloutSnapshot
 	var rolloutRead bool

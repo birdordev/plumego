@@ -9,8 +9,12 @@ func validReleaseReceiptLossCase(policy operationReleasePolicy, c operationRelea
 	if !c.RequireReceiptLossReadback {
 		return true
 	}
+	bound := c.Target != nil && c.Target.ResourceKind == provider.Instance
+	if c.Target == nil && c.ReceiptLossWitnessKey == "" {
+		bound = instanceLifecycleBindsCase(policy, c.Name)
+	}
 	return policy.RequireAPIRevision && policy.RequireWorkerRevision && c.ExpectedStatus == "succeeded" &&
-		(c.Action == "start" || c.Action == "stop") && c.Target != nil && c.Target.ResourceKind == provider.Instance &&
+		(c.Action == "start" || c.Action == "stop") && bound &&
 		(c.Provider == provider.TencentCVM || c.Provider == provider.AlibabaECS || c.Provider == provider.HuaweiECS)
 }
 

@@ -222,6 +222,24 @@ openssl pkeyutl -sign -rawin -inkey observer-private.pem \
 
 门禁同时核对签名和在线事件。必须只有一次写入，顺序为平台派发登记、观测器发出请求、厂商受理、丢弃回执、平台登记回执未知、只读请求、读回目标电源状态、平台结案。开机读回 `running`，关机读回 `stopped`。同一厂商账号和地域的回执摘要只能覆盖一个用例。通过结果记录在 `receipt_loss_witness.passed`。观测到的厂商事实由策略批准的独立观测器签署。
 
+### 三云实例生命周期联合验收
+
+在 `verify-release` 的批准策略中启用 `require_api_revision` 和 `require_worker_revision`，并提供 `instance_lifecycles`。腾讯云 CVM、阿里云 ECS 和华为云 ECS 各至少提供一组。每组填写唯一 `name`、预先选定的独立数据盘 `data_volume_id`，以及八个 `cases` 名称。名称引用同一策略里已批准的成功用例。以下展示腾讯云的一组，完整策略同时包含阿里云和华为云的组。
+
+```json
+{
+  "name": "tencent-instance-lifecycle",
+  "data_volume_id": "disk-example",
+  "cases": ["tc-create", "tc-attach", "tc-detach", "tc-stop", "tc-start", "tc-reboot", "tc-stop-for-cleanup", "tc-retire"]
+}
+```
+
+依次执行创建、挂盘、卸盘、关机、开机、重启、清理前关机和清理。每一步成功结案后再提交下一步。每组固定同一云账号和地域，各用例分别批准 `provider_api_version`。腾讯云清理使用 `retire-instance`。阿里云和华为云可按独立批准的保盘策略选择 `delete` 或 `retire-instance`。用例始终遵守来宾文件系统卸载、系统盘及实例保护要求。 [实例变更与清理](../resources/instance-and-network-changes.md)
+
+实例 ID 尚未分配时，用例在顶层填写 `resource_kind: "instance"` 并省略 `target`。门禁用创建结果中的实例 ID 锚定后续操作，挂卸盘复用批准的数据盘。每组至少一个 `start` 或 `stop` 用例设置 `require_receipt_loss_readback`，保留写入回执丢失和只读结案记录。该用例可由本组创建结果绑定实例。启用独立观测器签名时，该用例仍须事先提供明确的 `target`。
+
+签名归档沿用各项用例原始结果及回退材料。门禁核对每步候选构建、在线事件顺序、一次派发及厂商观测结案。退役用例还核对系统盘标识及其归属版本，并要求系统盘与测试数据盘不同。报告在 `instance_lifecycles` 中列出每组实例、数据盘、通过步数和回执丢失用例。失败时附首个未通过用例和问题编号。现场人员还需核对真实厂商证据、数据盘保留和恢复记录。
+
 ### Kubernetes 工作负载滚动重启发布证据
 
 对腾讯云 TKE、阿里云 ACK、华为云 CCE 分别执行。批准策略设置 `require_api_revision: true` 和 `require_worker_revision: true`。每条 `restart-workload` 用例在 `workload_restart` 固定 `cluster_id`、`kind`、`namespace`、`name`、`uid`、字符串格式的 `generation`、`replicas` 和 `/version` 返回的 `kubernetes_git_version`。`provider_api_version` 填厂商集群盘点报告的版本。每个厂商、账号、地域、集群、工作负载类型和版本组合须有成功用例。

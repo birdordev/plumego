@@ -41,6 +41,8 @@ type operationReleasePolicy struct {
 	RequireWorkloadAccessPreflight  bool                           `json:"require_workload_access_preflight,omitempty"`
 	RequireWorkloadConvergence      bool                           `json:"require_workload_convergence,omitempty"`
 	RequireWorkloadZeroRestore      bool                           `json:"require_workload_zero_restore,omitempty"`
+
+	InstanceLifecycles []releaseInstanceLifecyclePolicy `json:"instance_lifecycles,omitempty"`
 }
 
 type operationReleaseCase struct {
@@ -197,6 +199,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	}
 	if !validReleaseWorkloadRestorePolicy(policy) {
 		return policy, nil, errors.New("invalid workload zero restore policy")
+	}
+	if !validReleaseInstanceLifecycles(policy) {
+		return policy, nil, errors.New("invalid priority-cloud instance lifecycle policy")
 	}
 	if !validReleaseRecoveryPolicy(policy) || !validReleaseCloudPreflightPolicy(policy) ||
 		(policy.ProjectIsolation != nil && !policy.ProjectIsolation.valid(policy)) {
