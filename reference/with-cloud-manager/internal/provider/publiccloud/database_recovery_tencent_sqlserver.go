@@ -68,7 +68,7 @@ func (c *Client) prepareTencentSQLServerRecovery(ctx context.Context, region str
 	case point.BackupId != 0:
 		err = c.checkTencentSQLServerRecoveryBackup(ctx, region, spec.SourceID, point.BackupId)
 	default:
-		windows, readErr := c.tencentSQLServerRestoreWindow(ctx, region, spec.SourceID)
+		windows, readErr := c.readTencentSQLServerRestoreWindow(ctx, region, spec.SourceID, spec.DestinationID)
 		err = checkRecoveryWindow(windows, spec.RestoreTime, readErr)
 	}
 	if err != nil {

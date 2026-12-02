@@ -199,11 +199,15 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 		return map[string]any{"TotalCount": len(files), "BackupFiles": files}, true
 	case "DescribeRestoreTimeRange":
 		start := f.point.Add(-time.Minute)
-		if mode == sqlRecoveryWindowDrift {
+		destination := ""
+		if f.operation.Load() != nil {
+			destination = sqlRecoveryTarget
+		}
+		if mode == sqlRecoveryWindowDrift && input.TargetInstanceId == sqlRecoveryTarget {
 			start = f.point.Add(time.Second)
 		}
 		return map[string]any{"MinTime": fixtureSQLRecoveryPointStamp(start), "MaxTime": fixtureSQLRecoveryPointStamp(f.point.Add(time.Minute))},
-			restoreType == 0 && input.InstanceId == f.id
+			restoreType == 0 && input.InstanceId == f.id && input.TargetInstanceId == destination
 	case "DescribeDatabases":
 		if len(input.InstanceIdSet) != 1 || input.Offset != 0 || input.Limit != 100 {
 			return nil, false

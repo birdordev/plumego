@@ -7,6 +7,13 @@ export const databaseSchema = z.object({
   version: z.string().optional(),
 })
 
+const databaseBackupReplicaSchema = z.object({
+  region: z.string().min(1).max(63),
+  status: z.enum(['pending', 'syncing', 'ready', 'failed', 'unknown']),
+})
+
+export type DatabaseBackupReplica = z.infer<typeof databaseBackupReplicaSchema>
+
 const backupSchema = z.object({
   id: z.string().min(1),
   kind: z.enum(['full', 'incremental', 'fragment', 'unknown']),
@@ -19,6 +26,7 @@ const backupSchema = z.object({
   size_bytes: z.string().regex(/^\d+$/).optional(),
   recovery_eligible: z.boolean().optional(),
   file_recovery_eligible: z.boolean().optional(),
+  replicas: z.array(databaseBackupReplicaSchema).max(16).optional(),
 })
 
 export const databaseBackupPageSchema = z.object({

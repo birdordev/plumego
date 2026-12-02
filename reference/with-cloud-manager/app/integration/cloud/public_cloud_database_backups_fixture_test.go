@@ -137,6 +137,18 @@ func (f *databaseBackupsFixture) backupRow(id int) map[string]any {
 		if id == 1 {
 			row["Id"], row["BackupFormat"], row["Strategy"] = json.Number(sqlServerPackagedBackupID), "pkg", 0
 			delete(row, "GroupId")
+			row["CrossBackupStatus"] = []any{
+				map[string]any{"CrossRegion": "ap-shanghai", "CrossStatus": 1},
+				map[string]any{"CrossRegion": "ap-beijing", "CrossStatus": 4},
+				map[string]any{"CrossRegion": "ap-nanjing", "CrossStatus": 2},
+			}
+			row["CrossBackupAddr"] = []any{map[string]any{"CrossRegion": "ap-shanghai", "CrossExternalAddr": backupFixtureURL}}
+		}
+		if id == 2 {
+			row["CrossBackupStatus"] = []any{
+				map[string]any{"CrossRegion": "ap-shanghai", "CrossStatus": 1},
+				map[string]any{"CrossRegion": "ap-shanghai", "CrossStatus": 2},
+			}
 		}
 		if id == 3 {
 			delete(row, "Strategy")

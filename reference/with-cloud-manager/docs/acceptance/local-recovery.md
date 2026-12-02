@@ -91,6 +91,8 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 单库文件恢复验收从盘点的备份组发起。测试使用大于 JavaScript 安全整数上限的文件 ID，核对查证与派发时的完整精度，覆盖未盘点备份组、跨地域文件、库名不匹配、重复文件、审批后改写、旧主题拒绝及回执丢失。操作详情不包含文件名和下载地址。
 
+备份盘点夹具覆盖跨地域副本的复制完成、同步中、失败、地域去重和下载地址脱敏。时间点夹具分别核对盘点的源窗口和派发前的目标窗口，在源窗口仍包含恢复点但目标窗口已经变化时确认停止派发。
+
 ## CMDB 消费端本地验收
 
 在云管模块运行 `go test ./app/integration/api -run '^TestAcceptanceCMDBConsumer$' -count=1 -v`，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。测试通过 HTTPS 来源、镜像库和消费库核对多页变更、后续页内容被改写但条数相同时拒绝应用、检查点事务失败、双副本竞争及断档恢复。

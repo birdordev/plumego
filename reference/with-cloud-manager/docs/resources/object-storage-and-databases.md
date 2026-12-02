@@ -391,7 +391,7 @@ Worker 在派发前重新核对备份、交换机、私网访问、白名单、T
 
 Worker 私有凭据配置的 `tencent_sqlserver_recovery_targets` 以目标实例 ID 为键。每项填写 `region`、`vpc_id`、`subnet_id`、`security_group_id`。源与目标须在不同 VPC，产品架构、引擎版本、磁盘类型相同，目标容量至少与源一致，且目标没有用户数据库。预检实时核对实例、备份、子网、磁盘加密、TDE 和目标安全组。目标仅绑定配置中的安全组，入站规则须全部拒绝。申请阶段的本地盘点无法代替厂商预检。 [实例属性](https://cloud.tencent.com/document/product/238/90299) · [安全组详情](https://cloud.tencent.com/document/product/238/46812)
 
-备份恢复通过 `RestoreInstance`，时间点恢复通过 `RollbackInstance`，两条路径都使用非覆盖模式。时间点派发前会刷新厂商窗口，核对该点可恢复库与源上现有用户库完全一致。库名还会绑定所选时间和完整清单的摘要，防止对账时用变动过的清单确认旧操作。Worker 用原生流程 ID 核对源、目标、地域、任务类型、所选时间和恢复后的库集合。 [回档数据库查询](https://cloud.tencent.com/document/product/238/101742) · [按时间点恢复](https://cloud.tencent.com/document/product/238/19949) · [按备份集恢复](https://cloud.tencent.com/document/product/238/19950) · [回档任务列表](https://cloud.tencent.com/document/product/238/101741)
+备份恢复通过 `RestoreInstance`，时间点恢复通过 `RollbackInstance`，两条路径都使用非覆盖模式。时间点派发前用源实例和实际目标实例查询厂商窗口，确认所选时间仍在该目标可用范围内。整库恢复还核对该点可恢复库与源上现有用户库完全一致。库名绑定所选时间和完整清单的摘要，防止对账时用变动过的清单确认旧操作。Worker 用原生流程 ID 核对源、目标、地域、任务类型、所选时间和恢复后的库集合。 [目标时间窗口](https://intl.cloud.tencent.com/zh/document/api/238/66346) · [回档数据库查询](https://cloud.tencent.com/document/product/238/101742) · [按时间点恢复](https://cloud.tencent.com/document/product/238/19949) · [按备份集恢复](https://cloud.tencent.com/document/product/238/19950) · [回档任务列表](https://cloud.tencent.com/document/product/238/101741)
 
 应用 `0294_tencent_sqlserver_selected_recovery` 并升级 API 和 Worker 后，打包备份和时间点都可按库恢复。控制台选择“指定数据库”后每行输入一个源库名称，API 和 CLI 在原请求中增加 `database_names` 数组。填写 1 至 32 个互不重复的精确库名，请求正文上限为 4096 字节。省略字段表示恢复全部库，空数组或 `null` 会被拒绝。选择顺序不影响幂等重放，修改所选库须使用新的幂等键并重新审批。申请保存所填库名，供有权限的项目成员和审批人核对。
 
@@ -401,7 +401,9 @@ Worker 私有凭据配置的 `tencent_sqlserver_recovery_targets` 以目标实�
 
 Worker 用源实例、备份组和源库名实时查证。厂商必须返回同地域且唯一匹配的文件，才会把原生组 ID、文件 ID 和单库重命名映射一起交给 `RestoreInstance`。审批名单和文件绑定到目标库名，结算时核对原生流程和实际目标库。文件名和下载地址不进入盘点、操作详情或事件。 [按备份集恢复](https://cloud.tencent.com/document/product/238/19950)
 
-完整回执支持独立审批人只读续查，回执丢失转待复核并保留写入互斥。回退前暂停受理，按各自 Worker 版本排空整库备份主题 `cmp.database-recovery.tencent-sqlserver.v1`、整库时间点主题 `cmp.database-recovery.tencent-sqlserver-point.v1`、指定库主题 `cmp.database-recovery.tencent-sqlserver-selected.v1` 和单库文件主题 `cmp.database-recovery.tencent-sqlserver-file.v1`。真实账号启用前需验收最小 IAM、目标隔离和所选库的数据可读性。跨地域恢复仍需独立的恢复证据。
+刷新备份快照后，API、CLI 和控制台可查看腾讯云返回的逐备份跨地域复制状态。备份记录的可选 `replicas` 包含地域编码和归一化状态 `pending`、`syncing`、`ready`、`failed`、`unknown`。平台省略来源地域缺失或地域证据有冲突的列表，继续保留该记录的本地备份元数据。跨地域下载地址不采集，复制完成状态仅用于观察异地副本。 [跨地域备份](https://cloud.tencent.com/document/product/238/127815) · [复制状态定义](https://cloud.tencent.com/document/product/238/19976)
+
+完整回执支持独立审批人只读续查，回执丢失转待复核并保留写入互斥。回退前暂停受理，按各自 Worker 版本排空整库备份主题 `cmp.database-recovery.tencent-sqlserver.v1`、整库时间点主题 `cmp.database-recovery.tencent-sqlserver-point.v1`、指定库主题 `cmp.database-recovery.tencent-sqlserver-selected.v1` 和单库文件主题 `cmp.database-recovery.tencent-sqlserver-file.v1`。真实账号启用前需验收最小 IAM、目标隔离和所选库的数据可读性。跨地域恢复派发仍需验证厂商的请求路由和目标端结果。
 
 ## 华为云 RDS PostgreSQL 和 SQL Server 恢复到新实例
 

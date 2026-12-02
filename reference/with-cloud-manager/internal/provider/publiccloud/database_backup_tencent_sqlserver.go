@@ -14,6 +14,7 @@ type sqlServerBackup struct {
 	GroupId, StartTime, EndTime, BackupFormat, Region string
 	Status, BackupWay, Strategy                       *int
 	Size                                              *int64
+	CrossBackupStatus                                 []sqlServerBackupReplica
 }
 
 func (c *Client) tencentSQLServerBackups(ctx context.Context, query databaseBackupQuery, offset int) (databaseBackupPage, error) {
@@ -80,5 +81,8 @@ func (row sqlServerBackup) project(query databaseBackupQuery) (provider.Database
 		row.Id > 0 && row.Id <= math.MaxInt64 && row.GroupId == ""
 	backup.FileRecoveryEligible = ready && (backup.Scope == "instance" || backup.Scope == "database_set") &&
 		backup.Format == "per_database" && row.Id == 0 && provider.TencentSQLServerBackupGroupID(id) != ""
+	if row.Region == query.region {
+		backup.Replicas = projectSQLServerBackupReplicas(query.region, row.CrossBackupStatus)
+	}
 	return backup, nil
 }

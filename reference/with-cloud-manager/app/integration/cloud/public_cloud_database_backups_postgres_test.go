@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -226,8 +227,16 @@ func verifySQLServerBackupEvidence(t *testing.T, page inventory.DatabaseBackupPa
 	if !packaged.RecoveryEligible || packaged.Scope != "instance" || packaged.Format != "package" {
 		t.Fatal("the whole-instance package is missing native recovery evidence")
 	}
+	expectedReplicas := []provider.DatabaseBackupReplica{
+		{Region: "ap-beijing", Status: "syncing"},
+		{Region: "ap-nanjing", Status: "failed"},
+		{Region: "ap-shanghai", Status: "ready"},
+	}
+	if !slices.Equal(packaged.Replicas, expectedReplicas) {
+		t.Fatalf("unexpected backup replica projection: %+v", packaged.Replicas)
+	}
 	grouped := byID["group-2"]
-	if grouped.Scope != "database_set" || grouped.Format != "per_database" || !grouped.FileRecoveryEligible {
+	if grouped.Scope != "database_set" || grouped.Format != "per_database" || !grouped.FileRecoveryEligible || len(grouped.Replicas) != 0 {
 		t.Fatal("grouped per-database backup scope or format was lost")
 	}
 	legacy, exists := byID["group-3"]

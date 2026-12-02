@@ -55,12 +55,20 @@ func (c *Client) tencentPostgresRestoreWindow(ctx context.Context, region, id st
 }
 
 func (c *Client) tencentSQLServerRestoreWindow(ctx context.Context, region, id string) ([]provider.DatabaseRestoreWindow, error) {
+	return c.readTencentSQLServerRestoreWindow(ctx, region, id, "")
+}
+
+func (c *Client) readTencentSQLServerRestoreWindow(ctx context.Context, region, id, destination string) ([]provider.DatabaseRestoreWindow, error) {
 	zone, err := c.databaseBackupTimeZone(id)
 	if err != nil {
 		return nil, err
 	}
 	var result struct{ MinTime, MaxTime string }
-	if err := c.tencentJSON(ctx, "sqlserver", region, "DescribeRestoreTimeRange", "2018-03-28", struct{ InstanceId string }{id}, &result); err != nil {
+	input := struct {
+		InstanceId       string
+		TargetInstanceId string `json:",omitempty"`
+	}{InstanceId: id, TargetInstanceId: destination}
+	if err := c.tencentJSON(ctx, "sqlserver", region, "DescribeRestoreTimeRange", tencentSQLServerVersion, input, &result); err != nil {
 		return nil, err
 	}
 	window, err := decodeRestoreWindow(result.MinTime, result.MaxTime, zone)

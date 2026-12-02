@@ -69,7 +69,7 @@ func DatabaseRestoreWindowsOpenAPI(auth []openapi.SecurityRequirement) openapi.O
 			{Name: "account", In: "query", Required: true, Schema: openapi.String},
 			{Name: "region", In: "query", Required: true, Schema: openapi.String},
 		}, Responses: map[string]openapi.Response{
-			"200": {Description: "Vendor-reported UTC windows and snapshot time. instance is a general instance-level window; source_instance reports the source instance window and requires separate destination preflight. An empty array means the vendor reports no restorable windows.",
+			"200": {Description: "Vendor-reported UTC windows and snapshot time. instance is a general instance-level window; source_instance reports the source instance window and requires a separate live check for the selected destination. An empty array means the vendor reports no restorable windows.",
 				Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 					Type: "object", Properties: map[string]openapi.Schema{"data": snapshot},
 				}}}},

@@ -4,6 +4,7 @@ import { formatNumber } from '../../../shared/display/number'
 import { timestamp } from '../../../shared/display/time'
 import { request } from '../../session/client'
 import { BackupSnapshotPanel } from '../backups/BackupSnapshotPanel'
+import { BackupReplicaStatuses } from './BackupReplicaStatuses'
 import type { Asset } from '../types'
 import { showDatabaseRecovery } from './recovery'
 import { recoveryPlacement } from './recovery-placement'
@@ -35,10 +36,12 @@ export default function DatabaseBackupsPanel({ target, asset, canExecute, signal
 function renderDatabaseBackups(page: DatabaseBackupPage, recover?: (id: string, observedAt: string) => void, recoverFile?: (id: string, observedAt: string) => void) {
   const showScope = page.backups.some((backup) => backup.scope !== undefined)
   const showFormat = page.backups.some((backup) => backup.format !== undefined)
+  const showReplicas = page.backups.some((backup) => backup.replicas?.length)
   const columns = [translate('ui.backup_id'), translate('ui.type')]
   if (showScope) columns.push(translate('ui.database_backup_scope'))
   if (showFormat) columns.push(translate('ui.database_backup_format'))
   columns.push(translate('ui.modalities'), translate('ui.status'), translate('ui.start_time'), translate('ui.end_time_f5027644'), translate('ui.size'))
+  if (showReplicas) columns.push(translate('ui.database_backup_replicas'))
   if (recover || recoverFile) columns.push(translate('ui.actions'))
   return <ConsoleTable columns={columns}
       rows={page.backups.map((backup) => ({
@@ -49,6 +52,7 @@ function renderDatabaseBackups(page: DatabaseBackupPage, recover?: (id: string, 
           modes[backup.mode], statuses[backup.status],
           timestamp(backup.started_at), backup.ended_at ? timestamp(backup.ended_at) : undefined,
           backup.size_bytes === undefined ? undefined : formatNumber(BigInt(backup.size_bytes)) + ' B',
+          ...(showReplicas ? [backup.replicas?.length ? <BackupReplicaStatuses replicas={backup.replicas} /> : undefined] : []),
           ...(recover || recoverFile ? [recover && backup.recovery_eligible && backup.kind === 'full' && backup.status === 'ready' && backup.ended_at
             ? <button type="button" onClick={() => recover(backup.id, page.observed_at)}>{translate('ui.database_recover_backup')}</button>
             : recoverFile && backup.file_recovery_eligible

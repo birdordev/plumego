@@ -49,18 +49,23 @@ func backupSnapshotQuery(r *http.Request) (inventory.BackupSnapshotQuery, error)
 func DatabaseBackupsOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	op := backupSnapshotOpenAPI(auth, "getDatabaseBackups", "Read the backup metadata snapshot for inventoried managed databases")
 	stamp := openapi.Schema{Type: "string", Format: "date-time"}
+	replica := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"region": openapi.String,
+		"status": openapi.String,
+	}}
 	record := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"id": openapi.String, "kind": openapi.String, "mode": openapi.String, "status": openapi.String,
 		"scope": openapi.String, "format": openapi.String, "size_bytes": openapi.String,
 		"started_at": stamp, "ended_at": stamp, "recovery_eligible": {Type: "boolean"},
 		"file_recovery_eligible": {Type: "boolean"},
+		"replicas":               {Type: "array", Items: &replica},
 	}}
 	page := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"observed_at": stamp, "window_start": stamp, "window_end": stamp,
 		"total": openapi.Integer, "next_offset": openapi.Integer, "backups": {Type: "array", Items: &record},
 	}}
 	op.Responses["200"] = openapi.Response{
-		Description: "Backup metadata and collection windows. When provided, scope is instance or database_set, and format is package or per_database. recovery_eligible signals verified source evidence. file_recovery_eligible signals a Tencent SQL Server backup group ready for an exact single-file lookup. Restore actions also depend on vendor and target support.",
+		Description: "Backup metadata and collection windows. When provided, scope is instance or database_set, and format is package or per_database. recovery_eligible signals verified source evidence. file_recovery_eligible signals a Tencent SQL Server backup group ready for an exact single-file lookup. The optional replicas list contains destination region codes and reported copy status (pending, syncing, ready, failed, or unknown). Restore actions also depend on vendor and target support.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 			Type: "object", Properties: map[string]openapi.Schema{"data": page},
 		}}},
