@@ -1,4 +1,4 @@
-# KVM 隔离、重新接入与迁移验收
+# KVM 与裸金属现场验收
 
 [返回验收目录](../../acceptance.md)
 
@@ -73,3 +73,52 @@ cloud-manager operations verify-live-migration lab compute \
 ```
 
 命令核对签名、所有归档文件、账本记录和目标宿主机登记。来宾数据的两次观测及探针首尾成功样本均须覆盖派发至完成的窗口。报告记录失败样本数、最大采样间隔和相邻成功探测的最长间隔。最长成功间隔包含探针自身的采样间隔，可用作该探针观测到的停顿上界。真实来宾的连通性和完整性仍取决于站点探测方式及审阅的原始材料。将策略、签名、原件和报告一起归档。
+
+## 裸金属清理与隔离签名验收
+
+演练前核准设备身份、当前归属版本、回收 ID、盘位与介质标识、每块盘适用的清理方式、隔离网络、API 构建和验收窗口。独立审阅人按站点政策复核实际介质、工具原始结果、隔离覆盖和回退记录，再签署归档清单。介质清理效果由现场审核人结合数据敏感度和原始结果判定。 [NIST 介质清理指南](https://csrc.nist.gov/pubs/sp/800/88/r2/final)
+
+```json
+{
+  "version": 1,
+  "tenant": "lab",
+  "project": "compute",
+  "account": "bmc-lab",
+  "site": "site-a",
+  "system_id": "ecfc2699-2cd1-433a-859c-f15353687d32",
+  "reclaim_id": "reclaim-7",
+  "ownership_revision": 6,
+  "api_base": "https://cloud-manager.example.net",
+  "api_revision": "批准的 API Git 提交",
+  "reviewer_public_key": "独立审阅人的 Ed25519 公钥十六进制",
+  "from": "2026-11-28T08:00:00Z",
+  "until": "2026-11-28T08:30:00Z",
+  "disks": [{"id":"disk-a","method":"站点批准的方式标识"}],
+  "isolated_networks": ["tenant-network"]
+}
+```
+
+批准恢复路径时增加 `recovery_id`，填写独立审批对应的恢复申请 ID。策略所列磁盘和网络都必须逐项覆盖，磁盘最多 128 块，网络最多 16 个。
+
+`sanitization.json` 使用 `version`、`account`、`site`、`system_id`、`reclaim_id` 和 `disks`。每块磁盘填写 `id`、`method`、`started_at`、`completed_at`、布尔字段 `verified` 和原始结果文件引用 `raw`。其中 `method` 使用批准方式的同一标识。现场服务在向平台回报时使用此 JSON 原始字节的摘要。
+
+`isolation.json` 使用相同设备及回收字段和 `networks`。每个网络填写 `network`、`from`、`through`、布尔字段 `blocked` 及包含完整观测记录的 `raw`。所有网络的共同观测窗口须覆盖清理开始至最后一盘完成。网络和磁盘的观测都须落在领取至验证的时间段内。恢复路径下，两份结构化原件还须匹配恢复记录摘要，观测结束时间不得晚于恢复申请。
+
+每个文件引用填写归档目录下的相对路径和文件原始字节的 SHA-256。磁盘结果、网络观测、清理记录、隔离记录及回退记录各用独立原件。以下归档清单中的策略摘要和文件摘要均按原始字节计算。
+
+```json
+{
+  "version": 1,
+  "policy_sha256": "批准策略 SHA-256",
+  "sanitization": {"path":"sanitization.json","sha256":"清理证据 SHA-256"},
+  "isolation": {"path":"isolation.json","sha256":"隔离证据 SHA-256"},
+  "rollback": {"path":"rollback.log","sha256":"回退记录 SHA-256"}
+}
+```
+
+```bash
+openssl pkeyutl -sign -rawin -inkey "$REVIEW_KEY" -in evidence.json -out evidence.sig
+cloud-manager operations verify-reclaim-release lab compute +  --policy approved-policy.json --artifacts ./archive --signature evidence.sig +  < evidence.json > reclaim-release-verification.json
+```
+
+在演练窗口结束后用项目只读凭据运行。命令核对签名、API 构建、原回收及恢复回执的设备与归属版本、独立审批和时间顺序。完成或已消费的回执均可核验；消费发生在当前批准窗口内时计入该轮。通过后归档策略、签名、原件及输出，报告记录已覆盖磁盘数、网络数和共同隔离时间窗。

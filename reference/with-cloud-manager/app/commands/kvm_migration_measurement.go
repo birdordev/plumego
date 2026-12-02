@@ -73,7 +73,7 @@ func readMigrationVerificationPolicy(raw []byte, base *url.URL, tenant, project 
 	if !models.DecodeUniqueJSONObject(raw, &p, true) || p.Version != 1 || p.Tenant != tenant || p.Project != project ||
 		!releaseIdentifier(p.Site) || !releaseIdentifier(p.Migration) || !releaseIdentifier(p.SourceHost) ||
 		!releaseIdentifier(p.TargetHost) || p.SourceHost == p.TargetHost ||
-		!validMigrationUUID(p.VM) || !validMigrationUUID(p.SourceUUID) || !validMigrationUUID(p.TargetUUID) ||
+		!validVerificationUUID(p.VM) || !validVerificationUUID(p.SourceUUID) || !validVerificationUUID(p.TargetUUID) ||
 		p.SourceUUID == p.TargetUUID || !models.ValidBuildRevision(p.APIRevision) ||
 		!validReleaseHex(p.IntegritySHA256, sha256.Size) || p.From.IsZero() || !p.From.Before(p.Until) ||
 		p.Until.After(time.Now()) || p.MaxSampleGapMS <= 0 || p.MaxSampleGapMS > p.MaxSuccessGapMS ||
@@ -87,11 +87,6 @@ func readMigrationVerificationPolicy(raw []byte, base *url.URL, tenant, project 
 		return p, nil, invalid
 	}
 	return p, ed25519.PublicKey(key), nil
-}
-
-func validMigrationUUID(value string) bool {
-	return len(value) == 36 && value[8] == '-' && value[13] == '-' && value[18] == '-' && value[23] == '-' &&
-		validReleaseHex(strings.ReplaceAll(value, "-", ""), 16)
 }
 
 func (e signedMigrationMeasurements) valid(policyHash, integrityHash string) bool {

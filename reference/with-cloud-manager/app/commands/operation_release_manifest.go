@@ -319,6 +319,11 @@ func validReleaseReceipt(value string) bool {
 	return len(value) <= 256 && strings.IndexFunc(value, unicode.IsControl) < 0
 }
 
+func validVerificationUUID(value string) bool {
+	return len(value) == 36 && value[8] == '-' && value[13] == '-' && value[18] == '-' && value[23] == '-' &&
+		validReleaseHex(strings.ReplaceAll(value, "-", ""), 16)
+}
+
 func validReleaseHex(value string, size int) bool {
 	if len(value) != size*2 {
 		return false

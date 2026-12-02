@@ -62,6 +62,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   current-reclaim --account ACCOUNT --region SITE --system-id UUID
   get-reclaim RECLAIM
   verify-reclaim-evidence RECLAIM --system-id UUID --artifacts DIRECTORY --evidence FILE [--isolation FILE]
+  verify-reclaim-release --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
   review-reclaim RECLAIM < decision.json
   claim-reclaim RECLAIM < claim.json
   report-reclaim RECLAIM < receipt.json
@@ -136,6 +137,9 @@ func RunOperationsClient(ctx context.Context, args []string, address, token stri
 	}
 	if len(args) != 0 && args[0] == "verify-reclaim-evidence" {
 		return runReclaimEvidenceCheck(ctx, base, args[1:], token, output, transport)
+	}
+	if len(args) != 0 && args[0] == "verify-reclaim-release" {
+		return runReclaimReleaseCheck(ctx, base, args[1:], token, input, output, transport)
 	}
 	if len(args) != 0 && args[0] == "measure-admission" {
 		if len(args) != 3 || !models.ValidRequestSegment(args[1]) || !models.ValidRequestSegment(args[2]) {

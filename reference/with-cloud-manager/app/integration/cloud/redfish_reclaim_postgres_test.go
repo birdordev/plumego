@@ -11,7 +11,7 @@ import (
 	"with-cloud-manager/internal/operations"
 )
 
-func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, reviewer, revision string,
+func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, reviewer, revision, apiURL string,
 	dial func([]string, string, string, any) error,
 	call func(string, string, string, string, string, string, string, int) *httptest.ResponseRecorder, scan func()) {
 	t.Helper()
@@ -21,7 +21,6 @@ func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixtur
 	const transfer = `{"account":"bmc","region":"lab","kind":"bare-metal","asset_id":"` + powerSystem + `","target_project":"other"}`
 	const input = `{"account":"bmc","region":"lab","system_id":"` + powerSystem + `","sanitizer_id":"installer"}`
 	const claim = `{"system_id":"` + powerSystem + `"}`
-	receipt := `{"system_id":"` + powerSystem + `","evidence_sha256":"` + strings.Repeat("c", 64) + `"}`
 	call(project, "/assets/ownership", actor, "PATCH", revision, "", transfer, 409)
 	fixture.on.Store(true)
 	scan()
@@ -73,6 +72,13 @@ func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixtur
 	call(project, path+"/approval", reviewer, "POST", "", "", `{"decision":"approve"}`, 200)
 	call(project, path+"/claim", actor, "POST", "", "", claim, 403)
 	checkConcurrentReclaimClaims(t, dial, r.ID, site, claim)
+	var active operations.BareMetalReclaim
+	if err := dial([]string{"get-reclaim", "tenant", project, r.ID}, actor, "", &active); err != nil || active.ClaimedAt == nil {
+		t.Fatalf("cannot read the active reclaim for the evidence fixture: %+v, %v", active, err)
+	}
+	archive := prepareReclaimReleaseArchive(t, active)
+	digest := archive.sanitization["sha256"]
+	receipt := `{"system_id":"` + powerSystem + `","evidence_sha256":"` + digest + `"}`
 	call(project, path+"/approval", reviewer, "POST", "", "", `{"decision":"reject"}`, 409)
 	call(project, path+"/receipt", site, "POST", "", "", receipt, 409)
 	scan()
@@ -83,7 +89,7 @@ func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixtur
 			t.Fatalf("reclaim receipt: %+v %v", verified, err)
 		}
 	}
-	call(project, path+"/receipt", site, "POST", "", "", strings.Replace(receipt, strings.Repeat("c", 64), strings.Repeat("d", 64), 1), 409)
+	call(project, path+"/receipt", site, "POST", "", "", strings.Replace(receipt, digest, strings.Repeat("d", 64), 1), 409)
 	if _, err := db.ExecContext(t.Context(), `ALTER TABLE cmp_asset_ownership_events ADD CONSTRAINT fixture_reject_transfer CHECK (to_project<>'other')`); err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +107,7 @@ func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixtur
 	}
 	call(project, "/assets/ownership", actor, "PATCH", revision, "", transfer, 200)
 	state("consumed")
+	archive.verify(t, apiURL, actor)
 	var audits int
 	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_project_audit
 		WHERE subject_id=$1 AND action LIKE 'bare_metal_reclaim_%'`, r.ID).Scan(&audits); err != nil || audits != 5 {
@@ -114,7 +121,7 @@ func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixtur
 	back := strings.Replace(transfer, `"target_project":"other"`, `"target_project":"project"`, 1)
 	otherRevision := strconv.Quote(strconv.FormatInt(ownership, 10))
 	call("other", "/assets/ownership", actor, "PATCH", otherRevision, "", back, 409)
-	checkBareMetalReclaimRecovery(t, db, reviewer, site, otherRevision, input, claim, receipt, back, dial, call, scan)
+	checkBareMetalReclaimRecovery(t, db, reviewer, site, otherRevision, input, claim, receipt, digest, back, dial, call, scan)
 }
 
 func checkConcurrentReclaimClaims(t *testing.T, dial func([]string, string, string, any) error, id, token, body string) {

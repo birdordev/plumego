@@ -17,7 +17,7 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func checkBareMetalReclaimRecovery(t *testing.T, db *sql.DB, reviewer, site, revision, input, claim, receipt, transfer string,
+func checkBareMetalReclaimRecovery(t *testing.T, db *sql.DB, reviewer, site, revision, input, claim, receipt, priorDigest, transfer string,
 	dial func([]string, string, string, any) error,
 	call func(string, string, string, string, string, string, string, int) *httptest.ResponseRecorder, scan func()) {
 	t.Helper()
@@ -66,13 +66,13 @@ func checkBareMetalReclaimRecovery(t *testing.T, db *sql.DB, reviewer, site, rev
 	post("/receipt", site, receipt, 412)
 	post("/recovery", site, proposal("recover-1"), 403)
 	call("project", path+"/recovery", actor, "POST", "", "", proposal("recover-1"), 403)
-	reused := strings.Replace(proposal("reused-proof"), eraseDigest, strings.Repeat("c", 64), 1)
+	reused := strings.Replace(proposal("reused-proof"), eraseDigest, priorDigest, 1)
 	post("/recovery", actor, reused, 200)
 	scan()
 	post("/recovery/approval", reviewer, decision("reused-proof", "approve"), 409)
 	post("/recovery/approval", reviewer, decision("reused-proof", "reject"), 200)
 	post("/recovery", actor, strings.Replace(proposal("same-file"), isolationDigest, eraseDigest, 1), 400)
-	wrongRole := strings.Replace(proposal("reused-isolation"), isolationDigest, strings.Repeat("c", 64), 1)
+	wrongRole := strings.Replace(proposal("reused-isolation"), isolationDigest, priorDigest, 1)
 	post("/recovery", actor, wrongRole, 200)
 	scan()
 	post("/recovery/approval", reviewer, decision("reused-isolation", "approve"), 409)
