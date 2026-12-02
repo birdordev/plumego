@@ -1,4 +1,10 @@
 {
+  "ui.database_backup_scope": "備份範圍",
+  "ui.database_backup_scope_instance": "整個執行個體",
+  "ui.database_backup_scope_database_set": "指定資料庫",
+  "ui.database_backup_format": "備份格式",
+  "ui.database_backup_format_package": "封裝備份",
+  "ui.database_backup_format_per_database": "按資料庫分檔",
   "ui.database_recover_backup": "從備份還原",
   "database.engine.mariadb": "MariaDB",
   "database.engine.mysql": "MySQL",

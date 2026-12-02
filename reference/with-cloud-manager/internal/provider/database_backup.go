@@ -15,6 +15,8 @@ type DatabaseBackup struct {
 	Kind             string     `json:"kind"`
 	Mode             string     `json:"mode"`
 	Status           string     `json:"status"`
+	Scope            string     `json:"scope,omitempty"`
+	Format           string     `json:"format,omitempty"`
 	StartedAt        time.Time  `json:"started_at"`
 	EndedAt          *time.Time `json:"ended_at,omitempty"`
 	SizeBytes        *int64     `json:"size_bytes,omitempty,string"`
@@ -56,6 +58,8 @@ func NormalizeDatabaseBackups(rows []DatabaseBackup) error {
 			(row.EndedAt != nil && row.EndedAt.Before(row.StartedAt)) || (row.SizeBytes != nil && *row.SizeBytes < 0) ||
 			!slices.Contains([]string{"full", "incremental", "fragment", "unknown"}, row.Kind) ||
 			!slices.Contains([]string{"automatic", "manual", "unknown"}, row.Mode) ||
+			!slices.Contains([]string{"", "instance", "database_set"}, row.Scope) ||
+			!slices.Contains([]string{"", "package", "per_database"}, row.Format) ||
 			!slices.Contains([]string{"ready", "pending", "failed", "deleting", "unknown"}, row.Status) {
 			return &Failure{Kind: InvalidResponse}
 		}

@@ -48,7 +48,22 @@ func backupSnapshotQuery(r *http.Request) (inventory.BackupSnapshotQuery, error)
 
 func DatabaseBackupsOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	op := backupSnapshotOpenAPI(auth, "getDatabaseBackups", "Read the backup metadata snapshot for inventoried managed databases")
-	op.Responses["200"] = openapi.Response{Description: "Backup ID, type, mode, status, time, optional byte size and recovery_eligible for verified MySQL restore sources. Includes the snapshot collection and query windows."}
+	stamp := openapi.Schema{Type: "string", Format: "date-time"}
+	record := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"id": openapi.String, "kind": openapi.String, "mode": openapi.String, "status": openapi.String,
+		"scope": openapi.String, "format": openapi.String, "size_bytes": openapi.String,
+		"started_at": stamp, "ended_at": stamp, "recovery_eligible": {Type: "boolean"},
+	}}
+	page := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"observed_at": stamp, "window_start": stamp, "window_end": stamp,
+		"total": openapi.Integer, "next_offset": openapi.Integer, "backups": {Type: "array", Items: &record},
+	}}
+	op.Responses["200"] = openapi.Response{
+		Description: "Backup metadata and collection windows. When provided, scope is instance or database_set, and format is package or per_database. recovery_eligible signals verified source evidence. Restore actions also depend on vendor and target support.",
+		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
+			Type: "object", Properties: map[string]openapi.Schema{"data": page},
+		}}},
+	}
 	return op
 }
 

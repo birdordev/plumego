@@ -250,7 +250,7 @@ providers:
     object-bucket-versioning: read-only-incarnation-checked-snapshot
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant
     database-inventory: [tencent-cdb, tencent-postgresql, tencent-sqlserver]
-    database-backup-inventory: tencent-cdb-postgresql-and-sqlserver
+    database-backup-inventory: tencent-cdb-postgresql-and-sqlserver-with-packaged-and-grouped-backup-evidence
     database-manual-backup: [tencent-cdb-logical-or-snapshot, tencent-postgresql-physical, tencent-sqlserver-packaged-instance]
     database-manual-backup-config: allow_database_backup
     database-manual-backup-observation: scoped-alias-or-native-backup-id-or-flow-evidence

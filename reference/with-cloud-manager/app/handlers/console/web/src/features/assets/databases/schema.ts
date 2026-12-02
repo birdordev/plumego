@@ -12,6 +12,8 @@ const backupSchema = z.object({
   kind: z.enum(['full', 'incremental', 'fragment', 'unknown']),
   mode: z.enum(['automatic', 'manual', 'unknown']),
   status: z.enum(['ready', 'pending', 'failed', 'deleting', 'unknown']),
+  scope: z.enum(['instance', 'database_set']).optional(),
+  format: z.enum(['package', 'per_database']).optional(),
   started_at: time,
   ended_at: time.optional(),
   size_bytes: z.string().regex(/^\d+$/).optional(),

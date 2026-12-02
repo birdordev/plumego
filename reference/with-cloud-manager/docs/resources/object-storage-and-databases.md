@@ -221,7 +221,9 @@ cloud-manager assets database-backups TENANT PROJECT ASSET_ID --account ACCOUNT 
 
 有权查看该资产的项目成员可在资源清单点击「查看备份」，也可调用 `GET /v1/tenants/{tenant}/projects/{project}/assets/databases/{asset}/backups`。查询使用 `account`、`region` 和可选的 `limit`。续页携带上一页的 `next_offset` 和 `observed_at`，以 `offset`、`observed_at` 传入。CLI 对应 `--offset` 和 `--observed-at`。观测被更新时返回 409，重新读取首页。没有有效快照返回 404，完整采集结果为空时返回空列表。
 
-仅存储备份 ID、状态、类型、方式、时间和厂商提供的大小。签名下载链接、备份名和库名均在采集时丢弃。快照显示的是查询时可见的备份元数据，恢复前仍需核对厂商的有效备份和实际可恢复范围。
+仅存储备份 ID、状态、类型、方式、时间、大小及已知的备份范围和格式。签名下载链接、备份名和库名均在采集时丢弃。快照显示的是查询时可见的备份元数据，恢复前仍需核对厂商的有效备份和实际可恢复范围。
+
+腾讯云 SQL Server 备份记录根据厂商声明返回可选的 `scope`（`instance` 或 `database_set`）和 `format`（`package` 或 `per_database`），控制台显示对应范围和格式。仅同地域、在查询窗口内完成、使用有效原生数字 ID 的整实例打包备份标记 `recovery_eligible`。单库备份组保留原有 `group-` 展示标识。字段缺失的旧快照仍可读，刷新后才取得厂商证据。腾讯云 SQL Server 恢复到已有目标需要单独的目标审批和派发能力。 [备份字段](https://cloud.tencent.com/document/product/238/19976#Backup) · [备份集恢复](https://cloud.tencent.com/document/product/238/19950)
 
 ## 华为云 RDS 手动全量备份
 

@@ -128,6 +128,9 @@ func testPublicCloudDatabaseBackups(t *testing.T, f *databaseBackupsFixture) {
 		!first.Backups[0].StartedAt.Equal(f.start) {
 		t.Fatalf("bad backup projection: total=%d next=%d rows=%d", first.Total, first.NextOffset, len(first.Backups))
 	}
+	if f.product == provider.TencentSQLServer {
+		verifySQLServerBackupEvidence(t, first)
+	}
 	stamp := first.ObservedAt.Format(time.RFC3339Nano)
 	get(path+"&offset=100", http.StatusBadRequest)
 	params.Set("offset", strconv.Itoa(first.NextOffset))
@@ -145,7 +148,8 @@ func testPublicCloudDatabaseBackups(t *testing.T, f *databaseBackupsFixture) {
 	err = commands.RunAssetsClient(ctx, []string{"database-backups", "tenant", "project", f.id, "--account", f.vendor, "--region", f.region,
 		"--offset", "100", "--observed-at", stamp}, local.URL, actor, &output, nil)
 	var cli inventory.DatabaseBackupPage
-	if err != nil || json.Unmarshal(output.Bytes(), &cli) != nil || len(cli.Backups) != 1 || cli.Backups[0].ID != last.Backups[0].ID {
+	if err != nil || json.Unmarshal(output.Bytes(), &cli) != nil || len(cli.Backups) != 1 || cli.Backups[0].ID != last.Backups[0].ID ||
+		cli.Backups[0].Scope != last.Backups[0].Scope || cli.Backups[0].Format != last.Backups[0].Format {
 		t.Fatalf("invalid backup CLI page: %s %v", output.String(), err)
 	}
 	for _, check := range []struct {
@@ -155,6 +159,13 @@ func testPublicCloudDatabaseBackups(t *testing.T, f *databaseBackupsFixture) {
 		f.mode.Store(check.mode)
 		if err := refresh(); !provider.IsFailure(err, check.kind) {
 			t.Fatalf("broken vendor page accepted: mode=%d %v", check.mode, err)
+		}
+		get(next, http.StatusOK)
+	}
+	if f.product == provider.TencentSQLServer {
+		f.mode.Store(4)
+		if err := refresh(); !provider.IsFailure(err, provider.InvalidResponse) {
+			t.Fatalf("accepted a backup in a different region: %v", err)
 		}
 		get(next, http.StatusOK)
 	}
@@ -195,6 +206,29 @@ func testPublicCloudDatabaseBackups(t *testing.T, f *databaseBackupsFixture) {
 		scheduleResponse(t, app, http.MethodGet, path, actor, "", "", http.StatusNotFound)
 		scheduleResponse(t, app, http.MethodGet, restorePath, actor, "", "", http.StatusNotFound)
 	})
+}
+
+func verifySQLServerBackupEvidence(t *testing.T, page inventory.DatabaseBackupPage) {
+	t.Helper()
+	byID := make(map[string]provider.DatabaseBackup, len(page.Backups))
+	for _, row := range page.Backups {
+		if row.RecoveryEligible && row.ID != sqlServerPackagedBackupID {
+			t.Fatalf("ineligible SQL Server backup was flagged: %s", row.ID)
+		}
+		byID[row.ID] = row
+	}
+	packaged := byID[sqlServerPackagedBackupID]
+	if !packaged.RecoveryEligible || packaged.Scope != "instance" || packaged.Format != "package" {
+		t.Fatal("the whole-instance package is missing native recovery evidence")
+	}
+	grouped := byID["group-2"]
+	if grouped.Scope != "database_set" || grouped.Format != "per_database" {
+		t.Fatal("grouped per-database backup scope or format was lost")
+	}
+	legacy, exists := byID["group-3"]
+	if !exists || legacy.Scope != "" || legacy.Format != "" {
+		t.Fatal("legacy backup did not preserve its unknown scope or format")
+	}
 }
 
 type fixtureBackupReader func(context.Context, provider.Scope, string, provider.DatabaseDetails, time.Time) ([]provider.DatabaseBackup, error)

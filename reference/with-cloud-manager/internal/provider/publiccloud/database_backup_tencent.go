@@ -3,7 +3,6 @@ package publiccloud
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"time"
 
 	"with-cloud-manager/internal/provider"
@@ -120,48 +119,5 @@ func (c *Client) tencentPostgresBackups(ctx context.Context, query databaseBacku
 			row.StartTime, row.FinishTime, row.Size, query.zone)
 		result.RecoveryEligible = row.recoverableFor(query.id, query.end, query.zone)
 		return result, err
-	})
-}
-
-type sqlServerBackup struct {
-	Id                          uint64
-	GroupId, StartTime, EndTime string
-	Status, BackupWay           *int
-	Size                        *int64
-}
-
-func (c *Client) tencentSQLServerBackups(ctx context.Context, query databaseBackupQuery, offset int) (databaseBackupPage, error) {
-	body, err := json.Marshal(struct {
-		InstanceId, StartTime, EndTime string
-		Offset, Limit, Group, Type     int
-	}{query.id, query.start.In(query.zone).Format(time.DateTime), query.end.In(query.zone).Format(time.DateTime),
-		offset / databaseBackupPageSize, databaseBackupPageSize, 1, 1})
-	if err != nil {
-		return databaseBackupPage{}, err
-	}
-	var result struct {
-		Backups    []sqlServerBackup
-		TotalCount *int
-	}
-	if err := c.tencent(ctx, "sqlserver", query.region, "DescribeBackups", "2018-03-28", body, &result); err != nil {
-		return databaseBackupPage{}, err
-	}
-	return projectDatabaseBackups(result.Backups, result.TotalCount, func(row sqlServerBackup) (provider.DatabaseBackup, error) {
-		id := decimalBackupID(row.Id)
-		if id == "" && resourceID.MatchString(row.GroupId) {
-			id = "group-" + row.GroupId
-		}
-		status, mode := "unknown", "unknown"
-		if row.Status != nil {
-			status = backupStatus(strconv.Itoa(*row.Status))
-		}
-		if row.BackupWay != nil {
-			mode = backupMode(strconv.Itoa(*row.BackupWay))
-		}
-		bytes, err := backupBytesFromKiB(row.Size)
-		if err != nil {
-			return provider.DatabaseBackup{}, err
-		}
-		return makeDatabaseBackup(id, "full", mode, status, row.StartTime, row.EndTime, bytes, query.zone)
 	})
 }

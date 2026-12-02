@@ -16,6 +16,7 @@ import (
 )
 
 const backupFixtureURL = "https://fixture-download.invalid/backup?signature=fixture-only"
+const sqlServerPackagedBackupID = "9007199254740993"
 
 type databaseBackupsFixture struct {
 	*databaseFixture
@@ -57,7 +58,11 @@ func (f *databaseBackupsFixture) serve(t *testing.T, w http.ResponseWriter, r *h
 		if i == 100 && mode == 2 {
 			id = 1
 		}
-		items = append(items, f.backupRow(id))
+		row := f.backupRow(id)
+		if f.product == provider.TencentSQLServer && i == 100 && mode == 4 {
+			row["Region"] = "ap-shanghai"
+		}
+		items = append(items, row)
 	}
 	switch f.product {
 	case provider.AlibabaRDS:
@@ -126,8 +131,19 @@ func (f *databaseBackupsFixture) backupRow(id int) map[string]any {
 		return map[string]any{"Id": fmt.Sprintf("postgres-%03d", id), "DBInstanceId": f.id, "StartTime": sqlStart,
 			"FinishTime": sqlEnd, "State": "finished", "Size": 4096, "BackupMode": "manual", "InternalUrl": backupFixtureURL}
 	case provider.TencentSQLServer:
-		return map[string]any{"Id": 0, "GroupId": strconv.Itoa(id), "StartTime": start.Format(time.DateTime), "EndTime": end.Format(time.DateTime),
-			"Status": 1, "BackupWay": 0, "Size": 4, "ExternalAddr": backupFixtureURL}
+		row := map[string]any{"Id": 0, "GroupId": strconv.Itoa(id), "StartTime": start.Format(time.DateTime), "EndTime": end.Format(time.DateTime),
+			"Status": 1, "BackupWay": 0, "Size": 4, "ExternalAddr": backupFixtureURL, "Region": f.region,
+			"BackupFormat": "single", "Strategy": 1, "DBs": []string{"hidden-database-backup-name"}}
+		if id == 1 {
+			row["Id"], row["BackupFormat"], row["Strategy"] = json.Number(sqlServerPackagedBackupID), "pkg", 0
+			delete(row, "GroupId")
+		}
+		if id == 3 {
+			delete(row, "Strategy")
+			delete(row, "BackupFormat")
+			delete(row, "Region")
+		}
+		return row
 	case provider.AlibabaRDS:
 		return map[string]any{"BackupId": strconv.Itoa(id), "DBInstanceId": f.id, "BackupStartTime": start.Format(time.RFC3339),
 			"BackupEndTime": end.Format(time.RFC3339), "BackupSize": 4096, "BackupStatus": "Success", "BackupMode": "Manual",

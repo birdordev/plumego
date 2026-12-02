@@ -1,4 +1,10 @@
 {
+  "ui.database_backup_scope": "Backup scope",
+  "ui.database_backup_scope_instance": "Whole instance",
+  "ui.database_backup_scope_database_set": "Selected databases",
+  "ui.database_backup_format": "Backup format",
+  "ui.database_backup_format_package": "Packaged",
+  "ui.database_backup_format_per_database": "Per-database files",
   "ui.database_recover_backup": "Restore from backup",
   "database.engine.mariadb": "MariaDB",
   "database.engine.mysql": "MySQL",

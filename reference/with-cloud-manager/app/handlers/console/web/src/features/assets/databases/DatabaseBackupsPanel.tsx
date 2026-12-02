@@ -12,6 +12,8 @@ import { databaseBackupPageSchema, type DatabaseBackupPage } from './schema'
 const kinds = { full: translate('ui.full'), incremental: translate('ui.incremental'), fragment: translate('ui.variance'), unknown: translate('ui.not_provided') }
 const modes = { automatic: translate('ui.auto'), manual: translate('ui.manual'), unknown: translate('ui.not_provided') }
 const statuses = { ready: translate('ui.completed'), pending: translate('ui.processing'), failed: translate('ui.failed'), deleting: translate('ui.deleting'), unknown: translate('ui.unknown') }
+const scopes = { instance: translate('ui.database_backup_scope_instance'), database_set: translate('ui.database_backup_scope_database_set') }
+const formats = { package: translate('ui.database_backup_format_package'), per_database: translate('ui.database_backup_format_per_database') }
 const read = (target: string, signal: AbortSignal) => request(target, { signal }, databaseBackupPageSchema)
 
 export default function DatabaseBackupsPanel({ target, asset, canExecute, signal }: { target: string; asset: Asset; canExecute: boolean; signal: AbortSignal }) {
@@ -23,12 +25,20 @@ export default function DatabaseBackupsPanel({ target, asset, canExecute, signal
 }
 
 function renderDatabaseBackups(page: DatabaseBackupPage, recover?: (id: string, observedAt: string) => void) {
-  const columns = [translate('ui.backup_id'), translate('ui.type'), translate('ui.modalities'), translate('ui.status'), translate('ui.start_time'), translate('ui.end_time_f5027644'), translate('ui.size')]
+  const showScope = page.backups.some((backup) => backup.scope !== undefined)
+  const showFormat = page.backups.some((backup) => backup.format !== undefined)
+  const columns = [translate('ui.backup_id'), translate('ui.type')]
+  if (showScope) columns.push(translate('ui.database_backup_scope'))
+  if (showFormat) columns.push(translate('ui.database_backup_format'))
+  columns.push(translate('ui.modalities'), translate('ui.status'), translate('ui.start_time'), translate('ui.end_time_f5027644'), translate('ui.size'))
   if (recover) columns.push(translate('ui.actions'))
   return <ConsoleTable columns={columns}
       rows={page.backups.map((backup) => ({
         key: backup.id,
-        cells: [backup.id, kinds[backup.kind], modes[backup.mode], statuses[backup.status],
+        cells: [backup.id, kinds[backup.kind],
+          ...(showScope ? [backup.scope && scopes[backup.scope]] : []),
+          ...(showFormat ? [backup.format && formats[backup.format]] : []),
+          modes[backup.mode], statuses[backup.status],
           timestamp(backup.started_at), backup.ended_at ? timestamp(backup.ended_at) : undefined,
           backup.size_bytes === undefined ? undefined : formatNumber(BigInt(backup.size_bytes)) + ' B',
           ...(recover ? [backup.recovery_eligible && backup.kind === 'full' && backup.status === 'ready' && backup.ended_at
