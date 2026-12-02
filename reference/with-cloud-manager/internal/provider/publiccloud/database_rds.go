@@ -51,7 +51,10 @@ type huaweiRDSRow struct {
 	ID, Name, Status, Region, Type string
 	Network                        string `json:"vpc_id"`
 	Project                        string `json:"project_id"`
-	Datastore                      struct{ Type, Version string }
+	Datastore                      struct {
+		Type, Version   string
+		CompleteVersion string `json:"complete_version"`
+	}
 }
 
 func (c *Client) huaweiRDSRows(ctx context.Context, region string, offset int, id string) ([]huaweiRDSRow, *int, error) {

@@ -32,7 +32,8 @@ export function showDatabaseRecovery(asset: Asset, source: Source, placement: Pl
         })))
         if (!selected.success) throw new Error(translate('ui.check_the_placement_parameters_and_sample_specifications'))
         return { account: asset.account, region: asset.region, source_id: asset.id,
-          ...restoreSource(source, data, placement.timeStep), storage_type: placement.storageType, name, ...selected.data }
+          ...restoreSource(source, data, placement.timeStep), engine: placement.engine,
+          storage_type: placement.storageType, name, ...selected.data }
       }}>
       <label>{translate('ui.new_instance_name')}<input name="name" required minLength={4} maxLength={placement.nameMax} /></label>
       {source.kind === 'time' && <label>{translate('ui.recovery_time_utc')}<input name="time" type="datetime-local" required step={placement.timeStep} /></label>}

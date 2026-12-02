@@ -10,6 +10,7 @@ type PlacementField = { name: string; label: string } & (
 
 type Placement = {
   policy: string
+  engine?: 'postgresql' | 'sqlserver'
   fields: readonly PlacementField[]
   storageType: string
   namePattern: RegExp
@@ -24,21 +25,38 @@ const zone = { name: 'zone', label: translate('ui.availability_zone'), type: 'te
 const flavor = { name: 'flavor', label: translate('ui.database_specifications'), type: 'text', pattern: code } as const
 const name = /^[A-Za-z][A-Za-z0-9_.-]{3,63}$/
 
+const nameWithoutDot = /^[A-Za-z][A-Za-z0-9_-]{3,63}$/
+const huaweiFields = [
+  { name: 'vpc_id', label: translate('ui.target_vpc_id'), type: 'text', pattern: uuid },
+  { name: 'subnet_id', label: translate('ui.network_id_of_the_subnet'), type: 'text', pattern: uuid },
+  zone, flavor,
+  { name: 'security_group_id', label: translate('ui.security_team_id'), type: 'text', pattern: uuid },
+] satisfies readonly PlacementField[]
+
 const huawei: Placement = {
   policy: translate('ui.restore_into_the_dedicated_vpc_specified_in_the_operations_config'),
   storageType: 'CLOUDSSD', namePattern: name, nameMax: 64, timeStep: '0.001',
   fields: [
-    { name: 'vpc_id', label: translate('ui.target_vpc_id'), type: 'text', pattern: uuid },
-    { name: 'subnet_id', label: translate('ui.network_id_of_the_subnet'), type: 'text', pattern: uuid },
-    zone, flavor,
-    { name: 'security_group_id', label: translate('ui.security_team_id'), type: 'text', pattern: uuid },
+    ...huaweiFields,
     { name: 'storage_gib', label: translate('ui.cludsd_capacity_gib'), type: 'number', min: 20, max: 10000, step: 10 },
   ],
 }
 
+const huaweiByEngine = new Map<string, Placement>([
+  ['mysql', huawei],
+  ['postgresql', {
+    ...huawei, engine: 'postgresql', namePattern: nameWithoutDot,
+    fields: [...huaweiFields, { name: 'storage_gib', label: translate('ui.cludsd_capacity_gib'), type: 'number', min: 40, max: 4000, step: 10 }],
+  }],
+  ['sqlserver', {
+    ...huawei, engine: 'sqlserver', namePattern: nameWithoutDot, storageType: 'ULTRAHIGH',
+    fields: [...huaweiFields, { name: 'storage_gib', label: translate('ui.capacity_gib'), type: 'number', min: 40, max: 10000, step: 10 }],
+  }],
+])
+
 const alibaba: Placement = {
   policy: translate('ui.clone_an_alibaba_cloud_basic_edition_mysql_essd_instance_after_re'),
-  storageType: 'cloud_essd', namePattern: /^[A-Za-z][A-Za-z0-9_-]{3,63}$/, nameMax: 64, timeStep: '1',
+  storageType: 'cloud_essd', namePattern: nameWithoutDot, nameMax: 64, timeStep: '1',
   fields: [
     { name: 'vpc_id', label: translate('ui.target_vpc_id'), type: 'text', pattern: vpc },
     { name: 'subnet_id', label: translate('ui.target_vswitch_id'), type: 'text', pattern: z.string().regex(/^vsw-[a-z0-9]{1,123}$/) },
@@ -63,11 +81,12 @@ const tencent: Placement = {
 }
 
 export function recoveryPlacement(asset: Asset): Placement | undefined {
-  if (asset.database_instance?.engine !== 'mysql') return undefined
-  const product = asset.database_instance.product
+  if (!asset.database_instance) return undefined
+  const { product, engine } = asset.database_instance
+  if (asset.provider === 'huawei-ecs' && product === 'huawei-rds') return huaweiByEngine.get(engine)
+  if (engine !== 'mysql') return undefined
   if (asset.provider === 'tencent-cvm' && product === 'tencent-cdb' && asset.id.startsWith('cdb-')) return tencent
   if (asset.provider === 'alibaba-ecs' && product === 'alibaba-rds') return alibaba
-  if (asset.provider === 'huawei-ecs' && product === 'huawei-rds') return huawei
   return undefined
 }
 

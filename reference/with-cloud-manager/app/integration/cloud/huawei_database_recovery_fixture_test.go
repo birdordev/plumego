@@ -24,10 +24,11 @@ const (
 
 type databaseRecoveryFixture struct {
 	databaseFixture
-	point               time.Time
-	backupID            string
-	placement           provider.DatabaseRecoveryPlacement
-	mode, writes, reads atomic.Int32
+	engine, nativeEngine, flavorEngine, version, completeVersion, timeZone, targetID string
+	point                                                                            time.Time
+	backupID                                                                         string
+	placement                                                                        provider.DatabaseRecoveryPlacement
+	mode, writes, reads                                                              atomic.Int32
 }
 
 func (f *databaseRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -52,9 +53,19 @@ func (f *databaseRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, r *
 			status = "DELETING"
 		}
 		row := huaweiDatabaseBackupRecord{ID: f.backupID, Instance: f.id, Type: "manual", Status: status,
-			Start: f.point.Add(-time.Minute).Format(time.RFC3339), End: f.point.Format(time.RFC3339), Engine: map[string]string{"type": "MySQL"}}
+			Start: f.point.Add(-time.Minute).Format(time.RFC3339), End: f.point.Format(time.RFC3339), Engine: map[string]string{"type": f.nativeEngine, "version": f.version}}
+		if f.engine == "postgresql" {
+			minimum := 40
+			if f.mode.Load() == 5 {
+				minimum = 50
+			}
+			row.MinimumRestoreGiB = &minimum
+		}
+		if f.engine == "sqlserver" && f.mode.Load() == 5 {
+			row.Databases = []map[string]string{{"name": "partial-backup"}}
+		}
 		testsupport.WriteJSON(t, w, map[string]any{"backups": []any{row}, "total_count": 1})
-	case r.Method == http.MethodGet && r.URL.Path == prefix+"/instances/"+recoverySource+"/restore-time" && len(q) == 0:
+	case r.Method == http.MethodGet && r.URL.Path == prefix+"/instances/"+f.id+"/restore-time" && len(q) == 0:
 		windows := []map[string]int64{{"start_time": f.point.Add(-time.Minute).UnixMilli(), "end_time": f.point.UnixMilli()},
 			{"start_time": f.point.Add(time.Minute).UnixMilli(), "end_time": f.point.Add(2 * time.Minute).UnixMilli()}}
 		if f.mode.Load() == 1 {
@@ -62,13 +73,13 @@ func (f *databaseRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, r *
 		}
 		testsupport.WriteJSON(t, w, map[string]any{"restore_time": windows})
 	case r.Method == http.MethodGet && r.URL.Path == prefix+"/instances" && q.Get("limit") == "50" && q.Get("offset") == "0" &&
-		(q.Get("id") == recoverySource || q.Get("id") == recoveryTarget):
+		(q.Get("id") == f.id || q.Get("id") == f.targetID):
 		row := f.row(q.Get("id"))
 		testsupport.WriteJSON(t, w, map[string]any{"total_count": 1, "instances": []any{row}})
 	case r.Method == http.MethodPost && r.URL.Path == prefix+"/instances" && len(q) == 0:
 		f.create(t, w, r)
-	case r.Method == http.MethodGet && r.URL.Path == prefix+"/flavors/mysql" && len(q) == 2 &&
-		q.Get("version_name") == "8.0" && q.Get("spec_code") == f.placement.Flavor:
+	case r.Method == http.MethodGet && r.URL.Path == prefix+"/flavors/"+f.flavorEngine && len(q) == 2 &&
+		q.Get("version_name") == f.version && q.Get("spec_code") == f.placement.Flavor:
 		status := "normal"
 		if f.mode.Load() == 4 {
 			status = "sellout"
@@ -78,9 +89,9 @@ func (f *databaseRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, r *
 		}}})
 	case r.Method == http.MethodGet && r.URL.Path == prefix+"/jobs" && len(q) == 1 && q.Get("id") == recoveryJob:
 		f.reads.Add(1)
-		id := recoveryTarget
-		if f.mode.Load() == 2 {
-			id = recoverySource
+		id := f.targetID
+		if f.mode.Load() == 2 && f.engine == "mysql" {
+			id = f.id
 		}
 		testsupport.WriteJSON(t, w, map[string]any{"job": map[string]any{"id": recoveryJob, "status": "Completed",
 			"instance": map[string]string{"id": id, "name": recoveryName}}})
@@ -91,13 +102,32 @@ func (f *databaseRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, r *
 }
 
 func (f *databaseRecoveryFixture) row(id string) map[string]any {
-	row := f.databaseRow(provider.HuaweiRDS, id, "source-instance", "8.0", f.region)
+	row := f.databaseRow(provider.HuaweiRDS, id, "source-instance", f.version, f.region)
 	row["status"] = "ACTIVE"
 	row["disk_encryption_id"] = recoveryKeyID
-	row["volume"] = map[string]any{"size": 30, "type": "CLOUDSSD"}
-	if id == recoveryTarget {
+	row["volume"] = map[string]any{"size": 40, "type": f.placement.StorageType}
+	row["type"] = "Ha"
+	datastore := map[string]any{"type": f.nativeEngine, "version": f.version}
+	row["datastore"] = datastore
+	if f.completeVersion != "" {
+		datastore["complete_version"] = f.completeVersion
+	}
+	if f.timeZone != "" {
+		row["time_zone"] = f.timeZone
+	}
+	if id == f.targetID {
 		row["name"], row["vpc_id"], row["subnet_id"], row["security_group_id"] = recoveryName, recoveryVPC, recoverySubnet, recoveryGroup
 		row["flavor_ref"] = f.placement.Flavor
+		row["type"] = "Single"
+		row["charge_info"] = map[string]string{"charge_mode": "postPaid"}
+		if f.mode.Load() == 2 {
+			switch f.engine {
+			case "postgresql":
+				datastore["complete_version"] = "16.9"
+			case "sqlserver":
+				row["time_zone"] = "China Standard Time"
+			}
+		}
 		row["volume"] = map[string]any{"size": f.placement.StorageGiB, "type": f.placement.StorageType}
 		row["public_ips"] = []string{}
 		row["nodes"] = []any{map[string]string{"availability_zone": f.placement.Zone}}
@@ -108,7 +138,11 @@ func (f *databaseRecoveryFixture) row(id string) map[string]any {
 func (f *databaseRecoveryFixture) create(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
 	var got map[string]json.RawMessage
-	if err := json.NewDecoder(r.Body).Decode(&got); err != nil || len(got) != 10 {
+	fields := 10
+	if f.engine == "sqlserver" {
+		fields += 2
+	}
+	if err := json.NewDecoder(r.Body).Decode(&got); err != nil || len(got) != fields {
 		t.Error("invalid recovery request body")
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -122,6 +156,14 @@ func (f *databaseRecoveryFixture) create(t *testing.T, w http.ResponseWriter, r 
 			t.Errorf("recovery payload did not pin %s", key)
 		}
 	}
+	if f.engine == "sqlserver" {
+		var native struct{ Type, Version string }
+		var zone string
+		if json.Unmarshal(got["datastore"], &native) != nil || native.Type != "SQLServer" || native.Version != f.version ||
+			json.Unmarshal(got["time_zone"], &zone) != nil || zone != f.timeZone {
+			t.Error("recovery payload did not preserve the SQL Server version and timezone")
+		}
+	}
 	var point struct {
 		Source string `json:"instance_id"`
 		Type   string
@@ -133,7 +175,7 @@ func (f *databaseRecoveryFixture) create(t *testing.T, w http.ResponseWriter, r 
 		Size int
 	}
 	if json.Unmarshal(got["restore_point"], &point) != nil || json.Unmarshal(got["volume"], &volume) != nil ||
-		point.Source != recoverySource ||
+		point.Source != f.id ||
 		volume.Type != f.placement.StorageType || volume.Size != f.placement.StorageGiB {
 		t.Error("recovery payload lost its approved restore point or disk settings")
 		w.WriteHeader(http.StatusBadRequest)
@@ -161,5 +203,5 @@ func (f *databaseRecoveryFixture) create(t *testing.T, w http.ResponseWriter, r 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	testsupport.WriteJSON(t, w, map[string]any{"job_id": recoveryJob,
-		"instance": map[string]string{"id": recoveryTarget, "name": recoveryName, "status": "BUILD"}})
+		"instance": map[string]string{"id": f.targetID, "name": recoveryName, "status": "BUILD"}})
 }

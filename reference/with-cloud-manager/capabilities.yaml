@@ -470,8 +470,8 @@ providers:
     database-manual-backup: independently-approved-mysql-postgresql-and-sqlserver-full-backup-with-scoped-receipt-or-marker-readback
     database-manual-backup-config: allow_database_backup
     database-restore-windows: [huawei-rds-mysql, huawei-rds-postgresql, huawei-rds-sqlserver]
-    database-recovery: approved-huawei-mysql-point-in-time-to-new-isolated-on-demand-instance
-    database-backup-recovery: full-backup-restore-through-exact-backup-id-and-verified-job
+    database-recovery: approved-huawei-mysql-postgresql-sqlserver-point-in-time-to-new-isolated-on-demand-instance
+    database-backup-recovery: full-instance-backup-restore-for-mysql-postgresql-physical-and-sqlserver-through-exact-backup-id-and-job
     database-missing-evidence: scoped-exact-id-and-complete-empty-page
     database-rename: independently-approved-single-write-with-scoped-name-observation
     database-rename-config: allow_database_rename

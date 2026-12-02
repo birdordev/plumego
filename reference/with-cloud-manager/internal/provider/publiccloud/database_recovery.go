@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
 	"with-cloud-manager/internal/provider"
 )
+
+var huaweiRecoveryVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,95}$`)
 
 type huaweiRecoveryInstance struct {
 	huaweiRDSRow
@@ -19,13 +22,23 @@ type huaweiRecoveryInstance struct {
 	Flavor    string   `json:"flavor_ref"`
 	PublicIPs []string `json:"public_ips"`
 	DiskKey   *string  `json:"disk_encryption_id"`
-	Volume    struct {
+	TimeZone  string   `json:"time_zone"`
+	OrderID   string   `json:"order_id"`
+	Charge    struct {
+		Mode string `json:"charge_mode"`
+	} `json:"charge_info"`
+	Volume struct {
 		Type string
 		Size int
 	}
 	Nodes []struct {
 		Zone string `json:"availability_zone"`
 	}
+}
+
+type huaweiRecoveryDatastore struct {
+	Type    string `json:"type"`
+	Version string `json:"version"`
 }
 
 type huaweiRecoveryRequest struct {
@@ -47,6 +60,9 @@ type huaweiRecoveryRequest struct {
 		Time   *int64 `json:"restore_time,omitempty"`
 		Backup string `json:"backup_id,omitempty"`
 	} `json:"restore_point"`
+
+	Datastore *huaweiRecoveryDatastore `json:"datastore,omitempty"`
+	TimeZone  string                   `json:"time_zone,omitempty"`
 }
 
 func (c *Client) PrepareDatabaseRecovery(ctx context.Context, scope provider.Scope, spec provider.DatabaseRecovery, token string) (func(context.Context) (provider.LaunchReceipt, error), error) {
@@ -63,20 +79,27 @@ func (c *Client) PrepareDatabaseRecovery(ctx context.Context, scope provider.Sco
 }
 
 func (c *Client) prepareHuaweiDatabaseRecovery(ctx context.Context, region string, spec provider.DatabaseRecovery) (func(context.Context) (provider.LaunchReceipt, error), error) {
-	if allowed, ok := c.profile.HuaweiDatabaseRecoveryPlacements[region]; !ok || allowed != spec.DatabaseRecoveryPlacement {
+	engine := spec.RecoveryEngine()
+	placements := c.profile.HuaweiDatabaseRecoveryPlacements
+	if engine != "mysql" {
+		placements = c.profile.HuaweiDatabaseRecoveryEnginePlacements[engine]
+	}
+	if allowed, ok := placements[region]; !ok || allowed != spec.DatabaseRecoveryPlacement {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	source, err := c.readHuaweiRecoveryInstance(ctx, region, spec.SourceID)
 	if err != nil {
 		return nil, err
 	}
-	if source.Status != "ACTIVE" || !strings.EqualFold(source.Datastore.Type, "mysql") || source.Name == spec.Name ||
-		source.Volume.Size < 1 || source.Volume.Size > spec.StorageGiB || source.Network == spec.VPC ||
-		!huaweiResourceID.MatchString(source.Network) {
+	if source.Status != "ACTIVE" || !source.hasRecoveryEngine(engine) || source.Name == spec.Name ||
+		source.Volume.Size < 1 || source.Network == spec.VPC || !huaweiResourceID.MatchString(source.Network) {
+		return nil, &provider.Failure{Kind: provider.CreationBlocked}
+	}
+	if source.Volume.Size > spec.StorageGiB && (engine != "postgresql" || spec.BackupID == "") {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	if spec.BackupID != "" {
-		err = c.checkHuaweiRecoveryBackup(ctx, region, spec)
+		err = c.checkHuaweiRecoveryBackup(ctx, region, spec, source)
 	} else {
 		windows, readErr := c.huaweiRestoreWindows(ctx, region, spec.SourceID)
 		err = checkRecoveryWindow(windows, spec.RestoreTime, readErr)
@@ -84,12 +107,16 @@ func (c *Client) prepareHuaweiDatabaseRecovery(ctx context.Context, region strin
 	if err != nil {
 		return nil, err
 	}
-	if err := c.checkHuaweiRecoveryFlavor(ctx, region, source.Datastore.Version, spec.DatabaseRecoveryPlacement); err != nil {
+	if err := c.checkHuaweiRecoveryFlavor(ctx, region, engine, source.Datastore.Version, spec.DatabaseRecoveryPlacement); err != nil {
 		return nil, err
 	}
 	payload := huaweiRecoveryRequest{
 		Name: spec.Name, Region: region, VPC: spec.VPC, Subnet: spec.Subnet,
 		Group: spec.SecurityGroup, Zone: spec.Zone, Flavor: spec.Flavor, DiskKey: *source.DiskKey,
+	}
+	if engine == "sqlserver" {
+		payload.Datastore = &huaweiRecoveryDatastore{Type: "SQLServer", Version: source.Datastore.Version}
+		payload.TimeZone = source.TimeZone
 	}
 	payload.Volume.Type, payload.Volume.Size = spec.StorageType, spec.StorageGiB
 	payload.Point.Source = spec.SourceID
@@ -108,11 +135,18 @@ func (c *Client) prepareHuaweiDatabaseRecovery(ctx context.Context, region strin
 	}, nil
 }
 
-func (c *Client) checkHuaweiRecoveryFlavor(ctx context.Context, region, version string, placement provider.DatabaseRecoveryPlacement) error {
+func (c *Client) checkHuaweiRecoveryFlavor(ctx context.Context, region, engine, version string, placement provider.DatabaseRecoveryPlacement) error {
 	if version == "" || len(version) > 96 {
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	endpoint := c.huaweiRDSURL(region, "/flavors/mysql", url.Values{"version_name": {version}, "spec_code": {placement.Flavor}})
+	flavorEngine := "mysql"
+	switch engine {
+	case "postgresql":
+		flavorEngine = "PostgreSQL"
+	case "sqlserver":
+		flavorEngine = "SQLServer"
+	}
+	endpoint := c.huaweiRDSURL(region, "/flavors/"+flavorEngine, url.Values{"version_name": {version}, "spec_code": {placement.Flavor}})
 	var result struct {
 		Flavors []struct {
 			Code string            `json:"spec_code"`
@@ -220,10 +254,41 @@ func (c *Client) observeHuaweiDatabaseRecovery(ctx context.Context, region strin
 		target.Group != spec.SecurityGroup || target.Flavor != spec.Flavor || target.Volume.Type != spec.StorageType ||
 		target.Volume.Size != spec.StorageGiB || target.PublicIPs == nil || len(target.PublicIPs) != 0 ||
 		len(target.Nodes) != 1 || target.Nodes[0].Zone != spec.Zone || *target.DiskKey != *source.DiskKey ||
-		!strings.EqualFold(target.Datastore.Type, "mysql") {
+		!target.hasRecoveryEngine(spec.RecoveryEngine()) || !target.matchesRecoverySource(source, spec.RecoveryEngine()) {
 		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return databaseObject(target.ID, target.Name, target.Status, provider.HuaweiRDS, target.Datastore.Type, target.Datastore.Version, target.Network)
+}
+
+func (instance huaweiRecoveryInstance) hasRecoveryEngine(engine string) bool {
+	if !strings.EqualFold(instance.Datastore.Type, engine) {
+		return false
+	}
+	if engine == "mysql" {
+		return true
+	}
+	if (instance.Type != "Single" && instance.Type != "Ha") || !huaweiRecoveryVersion.MatchString(instance.Datastore.Version) {
+		return false
+	}
+	if engine == "postgresql" {
+		return huaweiRecoveryVersion.MatchString(instance.Datastore.CompleteVersion)
+	}
+	return len(instance.TimeZone) <= 96 && strings.TrimSpace(instance.TimeZone) != "" &&
+		strings.TrimSpace(instance.TimeZone) == instance.TimeZone && !strings.ContainsAny(instance.TimeZone, "\r\n\t")
+}
+
+func (target huaweiRecoveryInstance) matchesRecoverySource(source huaweiRecoveryInstance, engine string) bool {
+	if engine == "mysql" {
+		return true
+	}
+	if target.Type != "Single" || target.OrderID != "" || target.Charge.Mode != "postPaid" ||
+		!source.hasRecoveryEngine(engine) || source.Datastore.Version != target.Datastore.Version {
+		return false
+	}
+	if engine == "postgresql" {
+		return target.Datastore.CompleteVersion == source.Datastore.CompleteVersion
+	}
+	return target.TimeZone == source.TimeZone
 }
 
 func (c *Client) readHuaweiRecoveryInstance(ctx context.Context, region, id string) (huaweiRecoveryInstance, error) {

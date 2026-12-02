@@ -74,6 +74,17 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 阿里云和华为云退役夹具在提交待复核和成功后丢弃数据库响应。阿里云保盘删除夹具在第二轮完整观测落库时注入序列化冲突。验收要求 Worker 在原租约内确认队列，核对厂商派发次数、库存和预留结算，并检查成功通知只有一条。
 
+## 托管数据库恢复到新实例验收
+
+使用同一 PostgreSQL 测试库运行：
+
+```sh
+go -C reference/with-cloud-manager test -race ./app/integration/cloud \
+  -run '^TestAcceptance(Huawei|Alibaba|Tencent)DatabaseRecovery$' -count=1
+```
+
+三云夹具覆盖 MySQL 时间点及全量备份恢复。华为云同时覆盖 PostgreSQL 和 SQL Server，核对 PostgreSQL 最小恢复容量、SQL Server 部分备份拦截，以及已受理的任务因目标版本或时区不一致进入待复核。完整回执续查不重复派发，目标归属和成功事件只有一份。真实账号的验收需要从目标隔离网络读取恢复后的数据。
+
 ## CMDB 消费端本地验收
 
 在云管模块运行 `go test ./app/integration/api -run '^TestAcceptanceCMDBConsumer$' -count=1 -v`，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。测试通过 HTTPS 来源、镜像库和消费库核对多页变更、后续页内容被改写但条数相同时拒绝应用、检查点事务失败、双副本竞争及断档恢复。

@@ -29,6 +29,8 @@ var (
 )
 
 type Config struct {
+	HuaweiDatabaseRecoveryEnginePlacements map[string]map[string]provider.DatabaseRecoveryPlacement `json:"huawei_database_recovery_engine_placements,omitempty"`
+
 	Regions                            []string                                      `json:"regions"`
 	AccountID                          string                                        `json:"account_id"`
 	ProjectID                          string                                        `json:"project_id,omitempty"`
@@ -147,6 +149,18 @@ func connect(ctx context.Context, name string, profile Config, transport http.Ro
 				return nil, errors.New("invalid database recovery placement")
 			}
 		}
+	}
+	profile.HuaweiDatabaseRecoveryEnginePlacements = maps.Clone(profile.HuaweiDatabaseRecoveryEnginePlacements)
+	for engine, placements := range profile.HuaweiDatabaseRecoveryEnginePlacements {
+		if name != provider.HuaweiECS || (engine != "postgresql" && engine != "sqlserver") || len(placements) == 0 || len(placements) > len(profile.Regions) {
+			return nil, errors.New("invalid Huawei database recovery engine placements")
+		}
+		for region, placement := range placements {
+			if !slices.Contains(profile.Regions, region) || !placement.ValidForEngine(name, engine) {
+				return nil, errors.New("invalid Huawei database recovery engine placement")
+			}
+		}
+		profile.HuaweiDatabaseRecoveryEnginePlacements[engine] = maps.Clone(placements)
 	}
 	profile.HuaweiDatabaseRecoveryPlacements = maps.Clone(profile.HuaweiDatabaseRecoveryPlacements)
 	profile.AlibabaDatabaseRecoveryPlacements = maps.Clone(profile.AlibabaDatabaseRecoveryPlacements)

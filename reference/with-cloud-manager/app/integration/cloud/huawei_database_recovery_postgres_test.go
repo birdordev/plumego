@@ -30,11 +30,13 @@ const recoveryActor, recoveryReviewer = "fixture-database-recovery-operator", "f
 const recoveryRoute = "/v1/tenants/tenant/projects/project/databases/recover"
 
 func TestAcceptanceHuaweiDatabaseRecovery(t *testing.T) {
-	t.Run("point-in-time", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, false) })
-	t.Run("backup", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, true) })
+	for _, engine := range []string{"mysql", "postgresql", "sqlserver"} {
+		t.Run(engine+"/point-in-time", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, engine, false) })
+		t.Run(engine+"/backup", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, engine, true) })
+	}
 }
 
-func checkHuaweiDatabaseRecovery(t *testing.T, fromBackup bool) {
+func checkHuaweiDatabaseRecovery(t *testing.T, engine string, fromBackup bool) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &databaseRecoveryFixture{
@@ -42,12 +44,25 @@ func checkHuaweiDatabaseRecovery(t *testing.T, fromBackup bool) {
 			vpcCreationFixture: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"},
 			id:                 recoverySource, product: provider.HuaweiRDS,
 		},
+		engine: engine, nativeEngine: "MySQL", flavorEngine: "mysql", version: "8.0", targetID: recoveryTarget,
 		point: time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond),
 		placement: provider.DatabaseRecoveryPlacement{VPC: recoveryVPC, Subnet: recoverySubnet, SecurityGroup: recoveryGroup,
 			Flavor: "rds.mysql.s1.large", Zone: "cn-north-4a", StorageType: "CLOUDSSD", StorageGiB: 40},
 	}
+	suffix := "01"
+	switch engine {
+	case "postgresql":
+		suffix = "03"
+		f.nativeEngine, f.flavorEngine, f.version, f.completeVersion = "PostgreSQL", "PostgreSQL", "16", "16.8"
+		f.placement.Flavor = "rds.pg.s1.large"
+	case "sqlserver":
+		suffix = "04"
+		f.nativeEngine, f.flavorEngine, f.version, f.timeZone = "SQLServer", "SQLServer", "2019_SE", "Eastern Standard Time"
+		f.placement.Flavor, f.placement.StorageType = "rds.mssql.2019.se.s3.large.2", "ULTRAHIGH"
+	}
+	f.id, f.targetID = recoverySource[:34]+suffix, recoveryTarget[:34]+suffix
 	if fromBackup {
-		f.backupID = "23000000000040008000000000000007br01"
+		f.backupID = "23000000000040008000000000000007br" + suffix
 	}
 	seedDatabaseRecovery(t, db, f)
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
@@ -60,7 +75,12 @@ func checkHuaweiDatabaseRecovery(t *testing.T, fromBackup bool) {
 	connect := func(ctx context.Context, enabled bool) (*publiccloud.Client, error) {
 		cfg := publiccloud.Config{Regions: []string{f.region}, AccountID: f.account, ProjectID: fixtureHuaweiProject, IAMToken: fixtureHuaweiIAM}
 		if enabled {
-			cfg.HuaweiDatabaseRecoveryPlacements = map[string]provider.DatabaseRecoveryPlacement{f.region: f.placement}
+			placements := map[string]provider.DatabaseRecoveryPlacement{f.region: f.placement}
+			if engine == "mysql" {
+				cfg.HuaweiDatabaseRecoveryPlacements = placements
+			} else {
+				cfg.HuaweiDatabaseRecoveryEnginePlacements = map[string]map[string]provider.DatabaseRecoveryPlacement{engine: placements}
+			}
 		}
 		return publiccloud.Connect(ctx, f.vendor, cfg, transport)
 	}
@@ -80,6 +100,9 @@ func checkHuaweiDatabaseRecovery(t *testing.T, fromBackup bool) {
 	}
 	input := operations.DatabaseRecoveryInput{Account: f.vendor, Region: f.region, ObservedAt: observed.ObservedAt,
 		DatabaseRecovery: provider.DatabaseRecovery{SourceID: f.id, Name: recoveryName, RestoreTime: f.point, DatabaseRecoveryPlacement: f.placement}}
+	if engine != "mysql" {
+		input.Engine = engine
+	}
 	if fromBackup {
 		selectDatabaseRecoveryBackup(t, assets, assetKey, client, &input, f.backupID)
 	}
@@ -117,7 +140,7 @@ func checkHuaweiDatabaseRecovery(t *testing.T, fromBackup bool) {
 		var op operations.Operation
 		if status == http.StatusAccepted {
 			testsupport.DecodeProjectData(t, w, &op)
-			if op.Action != "recover-database-instance" || op.AssetID != recoverySource || op.Status != "awaiting_approval" ||
+			if op.Action != "recover-database-instance" || op.AssetID != f.id || op.Status != "awaiting_approval" ||
 				w.Header().Get("Location") != "/v1/tenants/tenant/projects/project/operations/"+op.ID {
 				t.Fatalf("wrong restore receipt: %+v", op)
 			}
@@ -139,7 +162,7 @@ func checkHuaweiDatabaseRecovery(t *testing.T, fromBackup bool) {
 	submit(recoveryRoute, "wrong-revision", `"2"`, input, http.StatusPreconditionFailed)
 	gap := input
 	if fromBackup {
-		gap.BackupID = "23000000000040008000000000000008br01"
+		gap.BackupID = "23000000000040008000000000000008br" + suffix
 	} else {
 		gap.RestoreTime = f.point.Add(10 * time.Second)
 	}
@@ -147,6 +170,14 @@ func checkHuaweiDatabaseRecovery(t *testing.T, fromBackup bool) {
 	outdated := input
 	outdated.ObservedAt = input.ObservedAt.Add(-time.Minute)
 	submit(recoveryRoute, "wrong-snapshot", `"1"`, outdated, http.StatusPreconditionFailed)
+	if engine != "mysql" {
+		wrongEngine := input
+		wrongEngine.Engine, wrongEngine.StorageType = "mysql", "CLOUDSSD"
+		submit(recoveryRoute, "wrong-engine", `"1"`, wrongEngine, http.StatusPreconditionFailed)
+		wrongSize := input
+		wrongSize.StorageGiB = 30
+		submit(recoveryRoute, "invalid-capacity", `"1"`, wrongSize, http.StatusBadRequest)
+	}
 	sameNetwork := input
 	sameNetwork.VPC = f.databaseVPC()
 	submit(recoveryRoute, "source-network", `"1"`, sameNetwork, http.StatusPreconditionFailed)
@@ -166,6 +197,12 @@ func checkHuaweiDatabaseRecovery(t *testing.T, fromBackup bool) {
 	soldOut := submit(recoveryRoute, "target-sold-out", `"1"`, input, http.StatusAccepted)
 	approve(soldOut)
 	wait(soldOut, "failed")
+	if fromBackup && engine != "mysql" {
+		f.mode.Store(5)
+		disqualified := submit(recoveryRoute, "live-backup-disqualified", `"1"`, input, http.StatusAccepted)
+		approve(disqualified)
+		wait(disqualified, "failed")
+	}
 	if f.writes.Load() != 0 {
 		t.Fatal("invalid recovery placement or stale live window was dispatched")
 	}
@@ -189,17 +226,19 @@ func checkHuaweiDatabaseRecovery(t *testing.T, fromBackup bool) {
 		t.Fatalf("database rename bypassed the active recovery reservation: %v", err)
 	}
 	approve(accepted)
-	if fromBackup {
+	if engine != "mysql" {
+		assertRecoveryQueue(t, db, accepted.ID, "cmp.database-recovery.huawei.v1", 1921)
+	} else if fromBackup {
 		assertBackupRecoveryQueue(t, db, accepted.ID)
 	}
 	op := wait(accepted, "needs_review")
-	if op.ProviderRequestID != recoveryJob || op.DatabaseRecoveryIntent == nil || op.DatabaseRecoveryIntent.TargetID != recoveryTarget ||
+	if op.ProviderRequestID != recoveryJob || op.DatabaseRecoveryIntent == nil || op.DatabaseRecoveryIntent.TargetID != f.targetID ||
 		f.writes.Load() != 1 {
 		t.Fatalf("mismatched job escaped review: %+v", op)
 	}
 	var visible bool
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cmp_inventory_objects WHERE external_id=$1)`,
-		recoveryTarget).Scan(&visible); err != nil || visible {
+		f.targetID).Scan(&visible); err != nil || visible {
 		t.Fatalf("unconfirmed target entered inventory: %t %v", visible, err)
 	}
 	f.mode.Store(0)
@@ -207,7 +246,7 @@ func checkHuaweiDatabaseRecovery(t *testing.T, fromBackup bool) {
 	retryNameChangeObservation(t, store, scope, recoveryReviewer, op.ID)
 	op = wait(op, "succeeded")
 	assertRecovered(op)
-	assertDatabaseRecoveryRegistered(t, db, op)
+	assertDatabaseRecoveryRegistered(t, db, op, f)
 	detail := scheduleResponse(t, app, http.MethodGet, "/v1/tenants/tenant/projects/project/operations/"+op.ID, recoveryActor, "", "", http.StatusOK)
 	if strings.Contains(detail.Body.String(), recoveryKeyID) {
 		t.Fatal("operation output disclosed the native disk encryption key ID")
@@ -255,12 +294,12 @@ func seedDatabaseRecovery(t *testing.T, db *sql.DB, f *databaseRecoveryFixture) 
 		SELECT scope_id,source.id,source.id,'ACTIVE',1,source.links,source.db
 		FROM cmp_inventory_scopes JOIN (VALUES
 			('database-instance',$3::text,jsonb_build_array(jsonb_build_object('kind','network','relation','in_network','id',$4::text)),
-				jsonb_build_object('product','huawei-rds','engine','mysql','version','8.0')),
+				jsonb_build_object('product','huawei-rds','engine',$8::text,'version',$9::text)),
 			('network',$5::text,'[]'::jsonb,NULL),('security-group',$6::text,'[]'::jsonb,NULL),
 			('subnet',$7::text,jsonb_build_array(jsonb_build_object('kind','network','relation','in_network','id',$5::text)),NULL)
 		) AS source(kind,id,links,db) USING (kind)
 		WHERE tenant_id='tenant' AND account_id=$1 AND region=$2`,
-		f.vendor, f.region, recoverySource, f.databaseVPC(), recoveryVPC, recoveryGroup, recoverySubnet); err != nil {
+		f.vendor, f.region, f.id, f.databaseVPC(), recoveryVPC, recoveryGroup, recoverySubnet, f.engine, f.version); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -317,7 +356,7 @@ func startDatabaseRecoveryWorker(t *testing.T, db *sql.DB, connect func(context.
 	}
 }
 
-func assertDatabaseRecoveryRegistered(t *testing.T, db *sql.DB, op operations.Operation) {
+func assertDatabaseRecoveryRegistered(t *testing.T, db *sql.DB, op operations.Operation, f *databaseRecoveryFixture) {
 	t.Helper()
 	var product, engine, owner, sourceName string
 	var events int
@@ -328,8 +367,8 @@ func assertDatabaseRecoveryRegistered(t *testing.T, db *sql.DB, op operations.Op
 		JOIN cmp_inventory_objects AS target ON (target.scope_id,target.external_id)=(i.registered_scope_id,i.provider_resource_id)
 		JOIN cmp_inventory_objects AS source ON source.scope_id=target.scope_id AND source.external_id=$2
 		JOIN cmp_asset_ownership AS own ON (own.scope_id,own.external_id)=(target.scope_id,target.external_id)
-		WHERE i.operation_id=$1`, op.ID, recoverySource).Scan(&product, &engine, &owner, &sourceName, &events)
-	if err != nil || product != provider.HuaweiRDS || engine != "mysql" || owner != "project" || sourceName != recoverySource || events != 1 {
+		WHERE i.operation_id=$1`, op.ID, f.id).Scan(&product, &engine, &owner, &sourceName, &events)
+	if err != nil || product != provider.HuaweiRDS || engine != f.engine || owner != "project" || sourceName != f.id || events != 1 {
 		t.Fatalf("restore target and operation were not published together: %s %s %s %s %d %v", product, engine, owner, sourceName, events, err)
 	}
 }

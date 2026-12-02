@@ -72,7 +72,7 @@ func (spec CacheRecovery) ValidFor(vendor string) bool {
 	case TencentCVM:
 		return tencentCacheRecoveryName.MatchString(spec.Name) && spec.ValidTencent()
 	case AlibabaECS:
-		return alibabaRecoveryName.MatchString(spec.Name) && spec.ValidAlibaba()
+		return recoveryNameWithoutDot.MatchString(spec.Name) && spec.ValidAlibaba()
 	default:
 		return false
 	}

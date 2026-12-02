@@ -359,6 +359,19 @@ cloud-manager operations recover-database-instance TENANT PROJECT \
 
 派发前再次核对最新备份快照和厂商可用性。仅提交一次写入，完成对账后才登记目标实例。三家厂商的备份集恢复都要求保留派发回执，丢失时进入待复核。回退前暂停新申请并排空 `cmp.database-recovery.backup.v1`。目标地域启用前需要实际恢复数据并核对源数据、目标数据和隔离边界。
 
+## 华为云 RDS PostgreSQL 和 SQL Server 恢复到新实例
+
+应用 `0288_huawei_database_recovery_engines` 后升级 API 和 Worker。沿用项目恢复 API、CLI 和独立审批。请求增加 `engine`，传入 `postgresql` 或 `sqlserver`。控制台从源实例自动带入引擎，支持选择可恢复时间点或可用备份。时间点使用毫秒精度，备份恢复需要升级后刷新备份快照。
+
+Worker 私有配置 `huawei_database_recovery_engine_placements` 的第一层键为引擎，第二层键为地域，值的字段与 `huawei_database_recovery_placements` 相同。目标必须是同地域、同 IAM 项目中的隔离 VPC 按需单机。PostgreSQL 使用 `CLOUDSSD`，容量为 40 至 4000 GiB。SQL Server 使用 `ULTRAHIGH`，容量为 40 至 10000 GiB。容量按 10 GiB 递增。
+
+| 引擎 | 可选备份 | 派发和对账 |
+|---|---|---|
+| PostgreSQL | 已完成的整实例全量物理备份。备份记录须提供恢复所需的最小容量，返回 0 时使用源磁盘容量。 | 恢复源实例完整版本。时间点恢复容量至少与源磁盘相同。 |
+| SQL Server | 已完成的整实例全量备份。 | 恢复源实例的版本、版本类型及数据库时区，容量至少与源磁盘相同。 |
+
+Worker 实时核对源实例、恢复窗口或备份资格，以及目标规格的可用区。只有完整回执且目标通过网络、无公网、计费、磁盘、版本和加密校验后，才在项目内登记。对账出现证据缺口会进入待复核，独立审批人可凭完整回执续查。回退前暂停新申请并排空 `cmp.database-recovery.huawei.v1`。接入真实账号前，在目标地域验收 IAM 权限、数据库内容、隔离边界和实际恢复耗时。 [恢复接口](https://support.huaweicloud.com/api-rds/rds_09_0008.html) · [备份列表](https://support.huaweicloud.com/api-rds/rds_09_0005.html) · [实例详情](https://support.huaweicloud.com/api-rds/rds_01_0004.html)
+
 ## 托管数据库实例改名
 
 腾讯云 MySQL、PostgreSQL、SQL Server，阿里云 ApsaraDB RDS 和华为云 RDS v3 共用项目操作账本。改名修改实例显示名。Worker 账号配置的 `allow_database_rename` 默认关闭，沙箱验收后按账号启用。迁移至 `0105_database_rename_events` 后升级 API、Worker 和事件发布器。

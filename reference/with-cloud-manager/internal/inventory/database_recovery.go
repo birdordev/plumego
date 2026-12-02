@@ -10,7 +10,7 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func CheckDatabaseRecoveryPoint(ctx context.Context, tx *sql.Tx, target MutationTarget, source string, observed, at time.Time) error {
+func CheckDatabaseRecoveryPoint(ctx context.Context, tx *sql.Tx, target MutationTarget, spec provider.DatabaseRecovery, observed time.Time) error {
 	var db provider.DatabaseDetails
 	err := tx.QueryRowContext(ctx, `SELECT snapshot.product,snapshot.engine
 		FROM cmp_database_restore_windows AS snapshot
@@ -21,14 +21,14 @@ func CheckDatabaseRecoveryPoint(ctx context.Context, tx *sql.Tx, target Mutation
 		  AND snapshot.product=o.database_instance->>'product' AND snapshot.engine=o.database_instance->>'engine'
 		  AND EXISTS (SELECT 1 FROM jsonb_array_elements(snapshot.windows) AS recovery_range
 		    WHERE $5::timestamptz BETWEEN (recovery_range->>'start_at')::timestamptz AND (recovery_range->>'end_at')::timestamptz)
-		FOR SHARE OF snapshot`, target.ScopeID, source, target.CredentialRevision, observed, at).Scan(&db.Product, &db.Engine)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !provider.SupportsDatabaseRecovery(target.Provider, db)) {
+		FOR SHARE OF snapshot`, target.ScopeID, spec.SourceID, target.CredentialRevision, observed, spec.RestoreTime).Scan(&db.Product, &db.Engine)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (db.Engine != spec.RecoveryEngine() || !provider.SupportsDatabaseRecovery(target.Provider, db))) {
 		return identity.ErrAccountStale
 	}
 	return err
 }
 
-func CheckDatabaseRecoveryBackup(ctx context.Context, tx *sql.Tx, target MutationTarget, source, backup string, observed time.Time) error {
+func CheckDatabaseRecoveryBackup(ctx context.Context, tx *sql.Tx, target MutationTarget, spec provider.DatabaseRecovery, observed time.Time) error {
 	var db provider.DatabaseDetails
 	var snapshotTime *time.Time
 	if !observed.IsZero() {
@@ -46,8 +46,8 @@ func CheckDatabaseRecoveryBackup(ctx context.Context, tx *sql.Tx, target Mutatio
 		    WHERE b->>'id'=$5 AND b->>'kind'='full' AND b->>'status'='ready' AND b->'recovery_eligible'='true'::jsonb
 		      AND (b->>'started_at')::timestamptz >= statement_timestamp()-interval '30 days'
 		      AND (b->>'ended_at')::timestamptz BETWEEN (b->>'started_at')::timestamptz AND statement_timestamp())
-		FOR SHARE OF snapshot`, target.ScopeID, source, target.CredentialRevision, snapshotTime, backup).Scan(&db.Product, &db.Engine)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !provider.SupportsDatabaseRecovery(target.Provider, db)) {
+		FOR SHARE OF snapshot`, target.ScopeID, spec.SourceID, target.CredentialRevision, snapshotTime, spec.BackupID).Scan(&db.Product, &db.Engine)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (db.Engine != spec.RecoveryEngine() || !provider.SupportsDatabaseRecovery(target.Provider, db))) {
 		return identity.ErrAccountStale
 	}
 	return err
@@ -63,7 +63,7 @@ func CheckDatabaseRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor ident
 		WHERE (o.scope_id,o.external_id,s.credential_revision)=($1,$2,$3)
 		  AND o.links->0->>'kind'='network' AND o.database_instance IS NOT NULL`,
 		source.ScopeID, spec.SourceID, source.CredentialRevision).Scan(&sourceVPC, &db.Product, &db.Engine)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && (sourceVPC == "" || sourceVPC == spec.VPC || !provider.SupportsDatabaseRecovery(source.Provider, db))) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (sourceVPC == "" || sourceVPC == spec.VPC || db.Engine != spec.RecoveryEngine() || !provider.SupportsDatabaseRecovery(source.Provider, db))) {
 		return revisions, identity.ErrAccountStale
 	}
 	if err != nil {

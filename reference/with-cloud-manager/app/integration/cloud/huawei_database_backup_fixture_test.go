@@ -13,6 +13,8 @@ import (
 )
 
 type huaweiDatabaseBackupRecord struct {
+	MinimumRestoreGiB *int `json:"min_data_volume_capacity_for_restore,omitempty"`
+
 	ID        string              `json:"id"`
 	Name      string              `json:"name"`
 	Instance  string              `json:"instance_id"`

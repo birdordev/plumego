@@ -16,12 +16,12 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 	case provider.DatabaseInstance:
 		if op.Action == recoverDatabaseInstance {
 			var fromBackup bool
-			if err := tx.QueryRowContext(ctx, "SELECT spec ? 'backup_id' FROM cmp_database_recovery_intents WHERE operation_id=$1", op.ID).Scan(&fromBackup); err != nil {
+			var engine string
+			if err := tx.QueryRowContext(ctx, `SELECT spec ? 'backup_id', COALESCE(spec->>'engine','')
+				FROM cmp_database_recovery_intents WHERE operation_id=$1`, op.ID).Scan(&fromBackup, &engine); err != nil {
 				return "", err
 			}
-			if fromBackup {
-				return databaseRecoveryBackupTopic, nil
-			}
+			return databaseRecoveryTopic(engine, fromBackup), nil
 		}
 		if op.Action == createDatabaseBackup {
 			var vendor, engine string

@@ -56,7 +56,8 @@ type huaweiBackup struct {
 	Start                  string `json:"begin_time"`
 	End                    string `json:"end_time"`
 	Size                   *int64
-	Datastore              struct{ Type string }
+	Datastore              struct{ Type, Version string }
+	MinimumRestoreGiB      *int `json:"min_data_volume_capacity_for_restore"`
 	Databases              []struct{ Name string }
 }
 
@@ -92,7 +93,7 @@ func (c *Client) huaweiBackupPage(ctx context.Context, query databaseBackupQuery
 			mode = "automatic"
 		}
 		result, err := makeDatabaseBackup(row.ID, kind, mode, backupStatus(row.Status), row.Start, row.End, bytes, time.UTC)
-		result.RecoveryEligible = query.details.Engine == "mysql" && row.recoverableFor(query.id)
+		result.RecoveryEligible = row.recoverableFor(query.id, query.details.Engine)
 		return result, err
 	})
 }
@@ -102,7 +103,21 @@ func (row alibabaBackup) recoverableFor(source string) bool {
 		row.BackupStatus == "Success" && row.BackupMethod == "Snapshot" && row.IsAvail != nil && *row.IsAvail == 1
 }
 
-func (row huaweiBackup) recoverableFor(source string) bool {
-	return row.Instance == source && strings.EqualFold(row.Datastore.Type, "mysql") && row.Status == "COMPLETED" &&
-		(row.Type == "auto" || row.Type == "manual") && len(row.Databases) == 0
+func (row huaweiBackup) recoverableFor(source, engine string) bool {
+	if !provider.ValidDatabaseRecoveryBackupID(provider.HuaweiECS, row.ID) || row.Instance != source ||
+		!strings.EqualFold(row.Datastore.Type, engine) || row.Status != "COMPLETED" ||
+		(row.Type != "auto" && row.Type != "manual") || len(row.Databases) != 0 {
+		return false
+	}
+	switch engine {
+	case "mysql":
+		return true
+	case "postgresql":
+		return huaweiRecoveryVersion.MatchString(row.Datastore.Version) && row.MinimumRestoreGiB != nil &&
+			*row.MinimumRestoreGiB >= 0 && *row.MinimumRestoreGiB <= 4000
+	case "sqlserver":
+		return huaweiRecoveryVersion.MatchString(row.Datastore.Version)
+	default:
+		return false
+	}
 }

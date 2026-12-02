@@ -1,3 +1,4 @@
+import { databaseEngineName } from '../../../../shared/display/database'
 import { formatNumber } from '../../../../shared/display/number'
 import { translate } from '../../../../shared/i18n/runtime'
 import type { DetailField } from '../../../../shared/components/DetailFields'
@@ -8,6 +9,7 @@ export function databaseRecoveryFields(operation: OperationDetail): DetailField[
   if (!intent) return []
   return [
     [translate('ui.source_database'), intent.source_id],
+    ...(intent.engine ? [[translate('ui.database_manual_backup_engine'), databaseEngineName(intent.engine)] as DetailField] : []),
     intent.backup_id ? [translate('ui.backup_id'), intent.backup_id] : [translate('ui.recovery_time'), intent.restore_time],
     [translate('ui.look_at_the_snapshot'), intent.observed_at], [translate('ui.destination_name'), intent.name], [translate('ui.target_database'), intent.target_id],
     [translate('ui.target_vpc'), intent.vpc_id], [translate('ui.target_subnet'), intent.subnet_id],

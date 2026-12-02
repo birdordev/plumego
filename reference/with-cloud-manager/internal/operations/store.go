@@ -973,6 +973,9 @@ func operationAttemptBudget(action, queueTopic string) int {
 		}
 		return databaseBackupAttempts
 	case recoverDatabaseInstance:
+		if queueTopic == huaweiDatabaseRecoveryTopic {
+			return huaweiDatabaseRecoveryAttempts
+		}
 		if queueTopic == databaseRecoveryBackupTopic {
 			return longDatabaseBackupAttempts
 		}

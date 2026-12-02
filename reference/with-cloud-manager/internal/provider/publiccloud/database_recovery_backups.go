@@ -34,7 +34,7 @@ func checkRecoveryBackupTime(start, end string, now time.Time) error {
 	return nil
 }
 
-func (c *Client) checkHuaweiRecoveryBackup(ctx context.Context, region string, spec provider.DatabaseRecovery) error {
+func (c *Client) checkHuaweiRecoveryBackup(ctx context.Context, region string, spec provider.DatabaseRecovery, source huaweiRecoveryInstance) error {
 	const stamp = "2006-01-02T15:04:05-0700"
 	now := time.Now().UTC()
 	params := url.Values{"instance_id": {spec.SourceID}, "backup_id": {spec.BackupID}, "limit": {"2"}, "offset": {"0"},
@@ -47,10 +47,26 @@ func (c *Client) checkHuaweiRecoveryBackup(ctx context.Context, region string, s
 		return err
 	}
 	if result.Total == nil || *result.Total != 1 || len(result.Rows) != 1 ||
-		result.Rows[0].ID != spec.BackupID || !result.Rows[0].recoverableFor(spec.SourceID) {
+		result.Rows[0].ID != spec.BackupID || !result.Rows[0].recoverableFor(spec.SourceID, spec.RecoveryEngine()) {
 		return &provider.Failure{Kind: provider.CreationBlocked}
 	}
-	return checkRecoveryBackupTime(result.Rows[0].Start, result.Rows[0].End, now)
+	row := result.Rows[0]
+	switch spec.RecoveryEngine() {
+	case "postgresql":
+		minimum := *row.MinimumRestoreGiB
+		if minimum == 0 {
+			minimum = source.Volume.Size
+		}
+		if minimum > spec.StorageGiB ||
+			(row.Datastore.Version != source.Datastore.Version && row.Datastore.Version != source.Datastore.CompleteVersion) {
+			return &provider.Failure{Kind: provider.CreationBlocked}
+		}
+	case "sqlserver":
+		if row.Datastore.Version != source.Datastore.Version {
+			return &provider.Failure{Kind: provider.CreationBlocked}
+		}
+	}
+	return checkRecoveryBackupTime(row.Start, row.End, now)
 }
 
 func (c *Client) checkAlibabaRecoveryBackup(ctx context.Context, region string, spec provider.DatabaseRecovery) error {

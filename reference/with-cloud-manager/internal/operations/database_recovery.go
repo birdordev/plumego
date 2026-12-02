@@ -18,8 +18,21 @@ import (
 
 const DatabaseRecoveryMigration = "0169_database_recovery"
 const DatabaseRecoveryBackupsMigration = "0287_database_recovery_backups"
+const HuaweiDatabaseRecoveryEnginesMigration = "0288_huawei_database_recovery_engines"
 const recoverDatabaseInstance = "recover-database-instance"
 const databaseRecoveryBackupTopic = "cmp.database-recovery.backup.v1"
+const huaweiDatabaseRecoveryTopic = "cmp.database-recovery.huawei.v1"
+const huaweiDatabaseRecoveryAttempts = 1921
+
+func databaseRecoveryTopic(engine string, fromBackup bool) string {
+	if engine == "postgresql" || engine == "sqlserver" {
+		return huaweiDatabaseRecoveryTopic
+	}
+	if fromBackup {
+		return databaseRecoveryBackupTopic
+	}
+	return topic
+}
 
 func MigrateDatabaseRecovery(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, DatabaseRecoveryMigration)
@@ -27,6 +40,10 @@ func MigrateDatabaseRecovery(ctx context.Context, db *sql.DB) error {
 
 func MigrateDatabaseRecoveryBackups(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, DatabaseRecoveryBackupsMigration)
+}
+
+func MigrateHuaweiDatabaseRecoveryEngines(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, HuaweiDatabaseRecoveryEnginesMigration)
 }
 
 type DatabaseRecoveryInput struct {
@@ -67,9 +84,9 @@ func (s Store) SubmitDatabaseRecovery(ctx context.Context, token string, scope i
 			}
 			var sourceErr error
 			if input.BackupID != "" {
-				sourceErr = inventory.CheckDatabaseRecoveryBackup(ctx, tx, target, input.SourceID, input.BackupID, input.ObservedAt)
+				sourceErr = inventory.CheckDatabaseRecoveryBackup(ctx, tx, target, input.DatabaseRecovery, input.ObservedAt)
 			} else {
-				sourceErr = inventory.CheckDatabaseRecoveryPoint(ctx, tx, target, input.SourceID, input.ObservedAt, input.RestoreTime)
+				sourceErr = inventory.CheckDatabaseRecoveryPoint(ctx, tx, target, input.DatabaseRecovery, input.ObservedAt)
 			}
 			if sourceErr != nil {
 				return nil, sourceErr
@@ -114,7 +131,7 @@ func checkDatabaseRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 		return err
 	}
 	if !w.databaseRecovery.ValidFor(target.Provider) || w.databaseRecovery.SourceID != w.AssetID ||
-		(w.queueTopic != "" && (w.queueTopic == databaseRecoveryBackupTopic) != (w.databaseRecovery.BackupID != "")) ||
+		(w.queueTopic != "" && w.queueTopic != databaseRecoveryTopic(w.databaseRecovery.RecoveryEngine(), w.databaseRecovery.BackupID != "")) ||
 		(!beforeWrite && target.CredentialRevision != w.credential) {
 		return identity.ErrAccountStale
 	}
@@ -125,7 +142,7 @@ func checkDatabaseRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 		return nil
 	}
 	if w.databaseRecovery.BackupID != "" {
-		if err := inventory.CheckDatabaseRecoveryBackup(ctx, tx, target, w.AssetID, w.databaseRecovery.BackupID, time.Time{}); err != nil {
+		if err := inventory.CheckDatabaseRecoveryBackup(ctx, tx, target, w.databaseRecovery, time.Time{}); err != nil {
 			return err
 		}
 	}
@@ -171,7 +188,8 @@ func (s Store) processDatabaseRecovery(ctx context.Context, task mq.Task, w work
 	receipt := provider.LaunchReceipt{RequestID: w.ProviderRequestID, ResourceID: w.network.resourceID}
 	target, err := recoverer.ObserveDatabaseRecovery(ctx, scope, w.databaseRecovery, w.ID, receipt)
 	if err == nil && target.ID != "" {
-		if (receipt.ResourceID != "" && target.ID != receipt.ResourceID) || target.ID == w.AssetID || !target.ValidDatabase() {
+		if (receipt.ResourceID != "" && target.ID != receipt.ResourceID) || target.ID == w.AssetID || !target.ValidDatabase() ||
+			target.Database.Engine != w.databaseRecovery.RecoveryEngine() {
 			return false, s.transition(ctx, task, w.Status, "needs_review", "database_recovery_requires_evidence", "")
 		}
 		return false, s.confirmDatabaseRecovery(ctx, task, w, target)

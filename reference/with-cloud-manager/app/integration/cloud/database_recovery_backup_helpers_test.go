@@ -28,13 +28,18 @@ func selectDatabaseRecoveryBackup(t *testing.T, assets inventory.Store, key inve
 
 func assertBackupRecoveryQueue(t *testing.T, db *sql.DB, operation string) {
 	t.Helper()
+	assertRecoveryQueue(t, db, operation, "cmp.database-recovery.backup.v1", 601)
+}
+
+func assertRecoveryQueue(t *testing.T, db *sql.DB, operation, expectedTopic string, expectedAttempts int) {
+	t.Helper()
 	var topic string
 	var attempts int
 	if err := db.QueryRowContext(t.Context(), "SELECT topic,max_attempts FROM cmp_operation_tasks WHERE id=$1", operation).
-		Scan(&topic, &attempts); err != nil || topic != "cmp.database-recovery.backup.v1" || attempts != 601 {
-		t.Fatalf("unexpected backup recovery task %s, %d attempts: %v", topic, attempts, err)
+		Scan(&topic, &attempts); err != nil || topic != expectedTopic || attempts != expectedAttempts {
+		t.Fatalf("unexpected database recovery task %s, %d attempts: %v", topic, attempts, err)
 	}
 	if _, err := db.ExecContext(t.Context(), "UPDATE cmp_operation_tasks SET topic='cmp.instance.v1' WHERE id=$1", operation); err == nil {
-		t.Fatal("old workers could claim a backup recovery")
+		t.Fatal("old workers could claim this database recovery")
 	}
 }
