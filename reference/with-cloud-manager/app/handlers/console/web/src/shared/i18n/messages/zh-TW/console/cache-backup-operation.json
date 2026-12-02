@@ -1,6 +1,6 @@
 {
   "ui.cache_backup_submit_title": "申請快取備份",
-  "ui.cache_backup_submit_hint": "華為雲 DCS 主備或叢集執行個體將建立手動 RDB 備份。申請需獨立核准。",
+  "ui.cache_backup_submit_hint": "為目前的執行個體申請一份手動 RDB 備份。申請需獨立核准。",
   "ui.cache_backup_submit_button": "提交備份申請",
   "ui.cache_backup_rdb_format": "手動 RDB 備份",
   "ui.cache_backup_completed": "已確認備份成功",

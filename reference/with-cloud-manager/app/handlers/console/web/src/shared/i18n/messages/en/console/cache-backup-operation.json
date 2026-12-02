@@ -1,6 +1,6 @@
 {
   "ui.cache_backup_submit_title": "Request cache backup",
-  "ui.cache_backup_submit_hint": "This requests a manual RDB backup of a Huawei Cloud DCS primary/standby or cluster instance. Independent approval is required.",
+  "ui.cache_backup_submit_hint": "Request a manual RDB backup for this instance. Independent approval is required.",
   "ui.cache_backup_submit_button": "Submit backup request",
   "ui.cache_backup_rdb_format": "Manual RDB backup",
   "ui.cache_backup_completed": "Backup confirmed",

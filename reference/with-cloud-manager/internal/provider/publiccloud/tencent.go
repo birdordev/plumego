@@ -18,7 +18,7 @@ func (c *Client) tencent(ctx context.Context, service, region, action, version s
 	if err != nil {
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	if service == "cdb" && action == "CreateCloneInstance" {
+	if (service == "cdb" && action == "CreateCloneInstance") || (service == "redis" && action == "ManualBackupInstance") {
 		req.GetBody = nil
 	}
 	now := time.Now().UTC()

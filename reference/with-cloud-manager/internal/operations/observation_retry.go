@@ -177,7 +177,7 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			if err != nil {
 				return err
 			}
-			if !dispatched || access.Provider != provider.HuaweiECS || access.CredentialRevision != credential {
+			if !dispatched || !provider.ValidCacheBackupSource(access.Provider, op.AssetID) || access.CredentialRevision != credential {
 				return ErrConflict
 			}
 			query = `UPDATE cmp_cache_backup_intents SET observation_reviewer=$2,

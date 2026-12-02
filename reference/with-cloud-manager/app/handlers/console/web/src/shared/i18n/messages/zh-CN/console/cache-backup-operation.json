@@ -1,6 +1,6 @@
 {
   "ui.cache_backup_submit_title": "申请缓存备份",
-  "ui.cache_backup_submit_hint": "华为云 DCS 主备或集群实例将创建一份手动 RDB 备份。申请需独立审批。",
+  "ui.cache_backup_submit_hint": "为当前实例申请一份手动 RDB 备份。申请需独立审批。",
   "ui.cache_backup_submit_button": "提交备份申请",
   "ui.cache_backup_rdb_format": "手动 RDB 备份",
   "ui.cache_backup_completed": "已确认备份成功",

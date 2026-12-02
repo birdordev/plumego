@@ -1,0 +1,22 @@
+package operations
+
+import (
+	"context"
+	"database/sql"
+
+	"with-cloud-manager/internal/provider"
+)
+
+func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
+	switch op.ResourceKind {
+	case provider.CacheInstance:
+		if op.Action == createCacheBackup {
+			return cacheBackupEnqueueTopic(ctx, tx, op)
+		}
+	case provider.DNSZone:
+		return dnsEnqueueTopic(ctx, tx, op)
+	case provider.LoadBalancer:
+		return loadBalancerEnqueueTopic(ctx, tx, op)
+	}
+	return topic, nil
+}

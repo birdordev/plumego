@@ -3,6 +3,8 @@ package provider
 import (
 	"context"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -13,12 +15,35 @@ type CacheBackupCreate struct {
 	ID, Marker string
 }
 
-func (c CacheBackupCreate) Valid() bool {
-	return ValidHuaweiCacheBackupID(c.ID) && cacheBackupMarker.MatchString(c.Marker)
+func (c CacheBackupCreate) ValidFor(vendor string) bool {
+	return ValidCacheBackupSource(vendor, c.ID) && cacheBackupMarker.MatchString(c.Marker)
 }
 
-func ValidHuaweiCacheBackupID(id string) bool {
-	return huaweiCacheBackupID.MatchString(id)
+func ValidCacheBackupSource(vendor, id string) bool {
+	switch vendor {
+	case HuaweiECS:
+		return huaweiCacheBackupID.MatchString(id)
+	case TencentCVM:
+		return len(id) > len("crs-") && strings.HasPrefix(id, "crs-") && cacheAssetID.MatchString(id)
+	default:
+		return false
+	}
+}
+
+func ValidCacheBackupID(vendor, id string) bool {
+	switch vendor {
+	case HuaweiECS:
+		return huaweiCacheBackupID.MatchString(id)
+	case TencentCVM:
+		return cacheAssetID.MatchString(id)
+	default:
+		return false
+	}
+}
+
+func TencentCacheBackupTaskID(receipt string) (int64, bool) {
+	id, err := strconv.ParseInt(receipt, 10, 64)
+	return id, err == nil && id > 0 && strconv.FormatInt(id, 10) == receipt
 }
 
 type CacheBackupCreator interface {

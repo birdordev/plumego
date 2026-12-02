@@ -511,6 +511,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateCacheBackupCreation(ctx, db); err != nil {
 		return errors.New("cache backup operation migration failed")
 	}
+	if err := operations.MigrateTencentCacheBackup(ctx, db); err != nil {
+		return errors.New("tencent cache backup operation migration failed")
+	}
 	return nil
 }
 

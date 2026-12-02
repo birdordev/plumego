@@ -9,6 +9,7 @@ const productsByProvider = new Map([
   ['alibaba-ecs', 'alibaba-tair'],
   ['huawei-ecs', 'huawei-dcs'],
 ])
+const manualBackupProducts = new Set(['tencent-redis', 'huawei-dcs'])
 
 export const cacheActions: ListAssetActions = (asset, { canExecute }) => {
   const cache = asset.cache_instance
@@ -17,7 +18,7 @@ export const cacheActions: ListAssetActions = (asset, { canExecute }) => {
   const actions = [{ label: translate('ui.view_backup'), run: () => showCacheBackups(asset) }]
   if (canExecute && asset.ownership_revision > 0) {
     actions.push({ label: translate('ui.request_for_a_change_of_name'), run: () => showCacheRename(asset) })
-    if (cache.product === 'huawei-dcs') {
+    if (manualBackupProducts.has(cache.product)) {
       actions.push({ label: translate('ui.cache_backup_submit_title'), run: () => showCacheBackupRequest(asset) })
     }
   }

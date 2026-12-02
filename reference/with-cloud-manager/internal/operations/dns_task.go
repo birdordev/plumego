@@ -27,20 +27,6 @@ func MigrateDNSTXT(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, DNSTXTMigration)
 }
 
-func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
-	if op.Action == createCacheBackup && op.ResourceKind == provider.CacheInstance {
-		return cacheBackupTopic, nil
-	}
-	switch op.ResourceKind {
-	case provider.DNSZone:
-		return dnsEnqueueTopic(ctx, tx, op)
-	case provider.LoadBalancer:
-		return loadBalancerEnqueueTopic(ctx, tx, op)
-	default:
-		return topic, nil
-	}
-}
-
 func dnsEnqueueTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
 	var query string
 	switch op.Action {

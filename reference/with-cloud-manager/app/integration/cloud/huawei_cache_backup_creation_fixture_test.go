@@ -4,16 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"sync/atomic"
 	"testing"
 	"time"
 )
-
-type nativeCacheBackup struct {
-	ID, Marker string
-	Created    time.Time
-}
 
 type huaweiCacheBackupCreationFixture struct {
 	*cacheRenameFixture
@@ -23,8 +17,6 @@ type huaweiCacheBackupCreationFixture struct {
 	dropReply atomic.Bool
 	ambiguous atomic.Bool
 }
-
-var fixtureCacheBackupMarker = regexp.MustCompile(`^cmp-backup-[A-Z2-7]{26}$`)
 
 func (f *huaweiCacheBackupCreationFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
@@ -93,12 +85,5 @@ func (f *huaweiCacheBackupCreationFixture) serve(t *testing.T, w http.ResponseWr
 	default:
 		t.Errorf("unexpected cache backup request %s %s", r.Method, r.URL.Path)
 		w.WriteHeader(http.StatusBadRequest)
-	}
-}
-
-func writeCacheBackupFixtureJSON(t *testing.T, w http.ResponseWriter, body any) {
-	t.Helper()
-	if err := json.NewEncoder(w).Encode(body); err != nil {
-		t.Error(err)
 	}
 }

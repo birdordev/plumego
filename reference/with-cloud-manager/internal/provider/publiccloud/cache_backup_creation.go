@@ -18,7 +18,14 @@ func (c *Client) PrepareCacheBackup(ctx context.Context, scope provider.Scope, t
 	if !c.profile.AllowCacheBackup || c.beforeWrite == nil {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
-	endpoint, err := c.cacheBackupInstance(ctx, scope, target, true)
+	if c.name == provider.TencentCVM {
+		return c.prepareTencentCacheBackup(ctx, scope, target)
+	}
+	return c.prepareHuaweiCacheBackup(ctx, scope, target)
+}
+
+func (c *Client) prepareHuaweiCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate) (func(context.Context) (string, error), error) {
+	endpoint, err := c.huaweiCacheBackupInstance(ctx, scope, target, true)
 	if err != nil {
 		return nil, err
 	}
@@ -46,11 +53,11 @@ func (c *Client) PrepareCacheBackup(ctx context.Context, scope provider.Scope, t
 	}, nil
 }
 
-func (c *Client) cacheBackupInstance(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate, prepare bool) (url.URL, error) {
+func (c *Client) huaweiCacheBackupInstance(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate, prepare bool) (url.URL, error) {
 	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {
 		return url.URL{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	if c.name != provider.HuaweiECS || scope.Kind != provider.CacheInstance || !target.Valid() || !slices.Contains(c.profile.Regions, scope.Region) {
+	if c.name != provider.HuaweiECS || scope.Kind != provider.CacheInstance || !target.ValidFor(c.name) || !slices.Contains(c.profile.Regions, scope.Region) {
 		return url.URL{}, &provider.Failure{Kind: provider.Unsupported}
 	}
 	endpoint := url.URL{Scheme: "https", Host: "dcs." + scope.Region + ".myhuaweicloud.com",
@@ -90,18 +97,15 @@ func (c *Client) submitHuaweiCacheBackup(req *http.Request) (string, error) {
 		ID string `json:"backup_id"`
 	}
 	if decoder.Decode(&receipt) != nil || decoder.Decode(new(json.RawMessage)) != io.EOF || body.N == 0 ||
-		!provider.ValidHuaweiCacheBackupID(receipt.ID) {
+		!provider.ValidCacheBackupID(provider.HuaweiECS, receipt.ID) {
 		return "", &provider.Failure{Kind: provider.OutcomeUnknown}
 	}
 	return receipt.ID, nil
 }
 
 func (c *Client) ObserveCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate, dispatched time.Time, receipt string) (provider.ActionResult, string, error) {
-	if dispatched.IsZero() || (receipt != "" && !provider.ValidHuaweiCacheBackupID(receipt)) {
+	if dispatched.IsZero() {
 		return "", "", &provider.Failure{Kind: provider.InvalidResponse}
-	}
-	if _, err := c.cacheBackupInstance(ctx, scope, target, false); err != nil {
-		return "", "", err
 	}
 	start := dispatched.UTC().Add(-time.Minute)
 	end := time.Now().UTC()
@@ -112,6 +116,19 @@ func (c *Client) ObserveCacheBackup(ctx context.Context, scope provider.Scope, t
 		return "", "", &provider.Failure{Kind: provider.OutcomeUnknown}
 	}
 	query := cacheBackupQuery{region: scope.Region, id: target.ID, start: start, end: end}
+	if c.name == provider.TencentCVM {
+		return c.observeTencentCacheBackup(ctx, scope, target, query, receipt)
+	}
+	return c.observeHuaweiCacheBackup(ctx, scope, target, query, receipt)
+}
+
+func (c *Client) observeHuaweiCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate, query cacheBackupQuery, receipt string) (provider.ActionResult, string, error) {
+	if receipt != "" && !provider.ValidCacheBackupID(provider.HuaweiECS, receipt) {
+		return "", "", &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	if _, err := c.huaweiCacheBackupInstance(ctx, scope, target, false); err != nil {
+		return "", "", err
+	}
 	match, err := findHuaweiCacheBackup(ctx, c, query, target, receipt)
 	if err != nil {
 		return "", "", err
@@ -119,7 +136,7 @@ func (c *Client) ObserveCacheBackup(ctx context.Context, scope provider.Scope, t
 	switch match.Status {
 	case "succeed":
 		if match.Restorable == "TRUE" {
-			if _, err := c.cacheBackupInstance(ctx, scope, target, false); err != nil {
+			if _, err := c.huaweiCacheBackupInstance(ctx, scope, target, false); err != nil {
 				return "", "", err
 			}
 			return provider.ActionSucceeded, match.ID, nil
@@ -149,7 +166,7 @@ func findHuaweiCacheBackup(ctx context.Context, c *Client, query cacheBackupQuer
 		}
 		total = *page.Total
 		for _, row := range page.Rows {
-			if _, duplicate := seen[row.ID]; duplicate || row.Instance != target.ID || !provider.ValidHuaweiCacheBackupID(row.ID) {
+			if _, duplicate := seen[row.ID]; duplicate || row.Instance != target.ID || !provider.ValidCacheBackupID(provider.HuaweiECS, row.ID) {
 				return huaweiCacheBackupRow{}, &provider.Failure{Kind: provider.InvalidResponse}
 			}
 			seen[row.ID] = struct{}{}

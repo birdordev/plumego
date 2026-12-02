@@ -17,8 +17,10 @@ import (
 )
 
 const CacheBackupCreationMigration = "0271_cache_backup_creation"
+const TencentCacheBackupMigration = "0272_tencent_cache_backup_creation"
 const createCacheBackup = "create-cache-backup"
 const cacheBackupTopic = "cmp.cache-backup.v1"
+const tencentCacheBackupTopic = "cmp.cache-backup.tencent.v1"
 
 type CacheBackupInput struct {
 	Account string `json:"account"`
@@ -35,8 +37,35 @@ func MigrateCacheBackupCreation(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, CacheBackupCreationMigration)
 }
 
+func MigrateTencentCacheBackup(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, TencentCacheBackupMigration)
+}
+
+func cacheBackupTaskTopic(vendor string) string {
+	switch vendor {
+	case provider.HuaweiECS:
+		return cacheBackupTopic
+	case provider.TencentCVM:
+		return tencentCacheBackupTopic
+	default:
+		return ""
+	}
+}
+
+func cacheBackupEnqueueTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
+	var vendor string
+	if err := tx.QueryRowContext(ctx, "SELECT provider FROM cmp_cache_backup_intents WHERE operation_id=$1", op.ID).Scan(&vendor); err != nil {
+		return "", err
+	}
+	topic := cacheBackupTaskTopic(vendor)
+	if topic == "" {
+		return "", ErrConflict
+	}
+	return topic, nil
+}
+
 func (s Store) SubmitCacheBackup(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input CacheBackupInput) (Operation, error) {
-	if !provider.ValidHuaweiCacheBackupID(input.AssetID) {
+	if !provider.ValidCacheBackupSource(provider.HuaweiECS, input.AssetID) && !provider.ValidCacheBackupSource(provider.TencentCVM, input.AssetID) {
 		return Operation{}, ErrInvalid
 	}
 	data, err := json.Marshal(struct {
@@ -54,8 +83,8 @@ func (s Store) SubmitCacheBackup(ctx context.Context, token string, scope identi
 				return nil, err
 			}
 			return func(id string) error {
-				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_cache_backup_intents(operation_id,marker)
-					VALUES ($1,$2)`, id, "cmp-backup-"+rand.Text())
+				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_cache_backup_intents(operation_id,marker,provider)
+					VALUES ($1,$2,$3)`, id, "cmp-backup-"+rand.Text(), target.Provider)
 				return err
 			}, nil
 		})
@@ -66,26 +95,25 @@ func checkCacheBackupTarget(ctx context.Context, tx *sql.Tx, target inventory.Mu
 	if err != nil {
 		return err
 	}
-	if target.Provider != provider.HuaweiECS || product != provider.HuaweiDCS || !provider.ValidHuaweiCacheBackupID(id) {
+	if cacheBackupTaskTopic(target.Provider) == "" ||
+		!provider.ValidCacheBackupSource(target.Provider, id) ||
+		!provider.ValidCacheBackupTarget(target.Provider, id, provider.CacheDetails{Product: product, Engine: "redis"}) {
 		return ErrInvalid
 	}
 	return nil
 }
 
 func checkCacheBackup(ctx context.Context, tx *sql.Tx, w *work) error {
-	if w.queueTopic != "" && w.queueTopic != cacheBackupTopic {
-		return ErrConflict
-	}
 	var scopeID int64
 	var storedStatus string
 	var observer creationObserver
 	var dispatched sql.NullTime
 	w.cacheBackup.ID = w.AssetID
-	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,o.status,i.marker,i.observation_reviewer,i.observation_membership_revision,
+	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,o.status,i.marker,i.provider,i.observation_reviewer,i.observation_membership_revision,
 		i.observation_credential_revision,(SELECT recorded_at FROM cmp_instance_operation_events WHERE (operation_id,status)=(o.operation_id,'applying')
 			ORDER BY event_id LIMIT 1)
 		FROM cmp_cache_backup_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
-		WHERE operation_id=$1`, w.ID).Scan(&scopeID, &storedStatus, &w.cacheBackup.Marker, &observer.principal, &observer.membership, &observer.credential, &dispatched)
+		WHERE operation_id=$1`, w.ID).Scan(&scopeID, &storedStatus, &w.cacheBackup.Marker, &w.cacheBackupProvider, &observer.principal, &observer.membership, &observer.credential, &dispatched)
 	if err != nil {
 		return err
 	}
@@ -93,7 +121,9 @@ func checkCacheBackup(ctx context.Context, tx *sql.Tx, w *work) error {
 	if err != nil {
 		return err
 	}
-	if !w.cacheBackup.Valid() || (!beforeWrite && !dispatched.Valid) || (beforeWrite && dispatched.Valid && storedStatus != "applying") {
+	if target.Provider != w.cacheBackupProvider || !w.cacheBackup.ValidFor(w.cacheBackupProvider) ||
+		(w.queueTopic != "" && w.queueTopic != cacheBackupTaskTopic(w.cacheBackupProvider)) ||
+		(!beforeWrite && !dispatched.Valid) || (beforeWrite && dispatched.Valid && storedStatus != "applying") {
 		return ErrConflict
 	}
 	w.cacheBackupDispatchedAt = dispatched.Time
@@ -131,7 +161,8 @@ func (s Store) processCacheBackup(ctx context.Context, task mq.Task, w work, cli
 }
 
 func (s Store) confirmCacheBackup(ctx context.Context, task mq.Task, w work, backupID string) error {
-	if !provider.ValidHuaweiCacheBackupID(backupID) || (w.ProviderRequestID != "" && w.ProviderRequestID != backupID) {
+	if !provider.ValidCacheBackupID(w.cacheBackupProvider, backupID) ||
+		(w.cacheBackupProvider == provider.HuaweiECS && w.ProviderRequestID != "" && w.ProviderRequestID != backupID) {
 		return s.transition(ctx, task, w.Status, "needs_review", "cache_backup_requires_evidence", "")
 	}
 	const reason = "cache_backup_observed"

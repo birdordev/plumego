@@ -2,7 +2,6 @@ package cloudtest
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,7 +10,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
@@ -21,7 +19,6 @@ import (
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
-	"with-cloud-manager/internal/provider/publiccloud"
 )
 
 func TestAcceptanceHuaweiCacheBackupCreation(t *testing.T) {
@@ -48,7 +45,7 @@ func TestAcceptanceHuaweiCacheBackupCreation(t *testing.T) {
 	t.Cleanup(local.Close)
 	store := operations.NewStore(db)
 	var enabled atomic.Bool
-	startHuaweiCacheBackupWorker(t, store, fixture, transport, &enabled)
+	startCacheBackupWorker(t, store, fixture.cacheRenameFixture, transport, &enabled)
 
 	body, err := json.Marshal(operations.CacheBackupInput{Account: fixture.vendor, Region: fixture.region, AssetID: fixture.id})
 	if err != nil {
@@ -181,35 +178,4 @@ func checkConfirmedCacheBackup(t *testing.T, api http.Handler, op operations.Ope
 	if strings.Contains(res.Body.String(), f.last.Load().Marker) {
 		t.Fatal("operation details exposed the private correlation marker")
 	}
-}
-
-func startHuaweiCacheBackupWorker(t *testing.T, store operations.Store, f *huaweiCacheBackupCreationFixture, transport http.RoundTripper, enabled *atomic.Bool) {
-	t.Helper()
-	worker, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() {
-		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
-			cfg := publiccloud.Config{AccountID: f.account, Regions: []string{f.region}, ProjectID: fixtureHuaweiProject,
-				IAMToken: fixtureHuaweiIAM, AllowCacheBackup: enabled.Load()}
-			client, err := publiccloud.Connect(ctx, binding.Provider, cfg, transport)
-			if err != nil {
-				return nil, err
-			}
-			if client.Identity() != binding.RemoteIdentity {
-				return nil, identity.ErrForbidden
-			}
-			return client.InstanceOperator(), nil
-		})
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
-			}
-		case <-time.After(5 * time.Second):
-			t.Error("cache backup worker did not stop")
-		}
-	})
 }

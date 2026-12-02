@@ -223,6 +223,9 @@ providers:
     cache-inventory: tencent-redis-describe-instances
     cache-backups: tencent-redis-scoped-describe-instance-backups
     cache-backup-refresh: manual-and-fenced-per-instance-schedule
+    cache-backup-creation: independently-approved-single-write-with-task-and-rdb-record-readback
+    cache-backup-creation-config: allow_cache_backup
+    cache-backup-creation-evidence: tc3-signed-tls-protocol-fixture-and-postgresql
     kubernetes-inventory: tencent-tke-regional-clusters
     kubernetes-node-pools: tencent-tke-paginated-cluster-snapshot
     kubernetes-node-pool-refresh: manual-and-durable-per-cluster-schedule

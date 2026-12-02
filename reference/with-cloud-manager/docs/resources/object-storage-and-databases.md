@@ -390,6 +390,14 @@ Worker 登记派发后只发送一次备份请求。读取备份清单时，在�
 
 备份申请使用独立队列 `cmp.cache-backup.v1`。回退前暂停新申请并保留能够处理该队列的 Worker 直到在途任务排空。已确认的备份会由手动刷新或定时采集纳入完整备份快照。实际数据恢复仍需在目标沙箱单独验收。
 
+## 腾讯云 Redis 手动备份
+
+执行 `cloud-manager migrate` 应用 `0272_tencent_cache_backup_creation`，再升级全部 API 副本及处理新队列的 Worker。申请、独立审批、CLI 和幂等键沿用上述缓存备份接口。给目标实例授予 `redis:ManualBackupInstance`、`redis:DescribeInstances`、`redis:DescribeTaskInfo` 和 `redis:DescribeInstanceBackups` 所需的 CAM 权限。账号须在可写状态，Worker 私有配置项 `"allow_cache_backup": true` 默认关闭。申请沿用实例的自动备份保留策略。[手动备份 API](https://cloud.tencent.com/document/api/239/20010) · [任务查询 API](https://cloud.tencent.com/document/product/239/30601) · [备份列表 API](https://cloud.tencent.com/document/product/239/20011)
+
+Worker 使用 `cmp.cache-backup.tencent.v1`。旧版 Worker 仅领取华为云备份队列，数据库会拒绝腾讯云申请发往华为云队列。回退前停止新申请，保留能够处理腾讯云队列的副本直到在途任务排空。
+
+发送前核对实例为运行中的 Redis。收到的 `TaskId` 作为字符串保留，避免大整数截断。成功结案要求厂商任务属于同一实例且成功，并在已登记派发时间窗内找到唯一的未锁定、未过期且完成的手动 RDB 记录。任务回执丢失时，只按实例、地域和私有关联备注核对完整备份列表。出现矛盾或多条匹配时进入待复核，允许独立审批后只读续查。操作记录单独保存厂商任务 ID 和核实的备份文件 ID。真实地域的权限、备注、备份结果和实际数据恢复仍需沙箱验收。
+
 ## 托管缓存改名
 
 腾讯云 Redis、阿里云 Tair 和华为云 DCS 的 Redis 兼容实例支持单资源显示名变更。执行 `cloud-manager migrate` 后部署 API、Worker 和事件发布器。Worker 的私有账号配置项 `"allow_cache_rename": true` 默认关闭，按账号完成沙箱验收后启用。
