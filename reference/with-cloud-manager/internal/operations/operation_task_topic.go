@@ -13,6 +13,9 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 		if op.Action == createCacheBackup {
 			return cacheBackupEnqueueTopic(ctx, tx, op)
 		}
+		if op.Action == recoverCacheInstance {
+			return cacheRecoveryTopic, nil
+		}
 	case provider.DNSZone:
 		return dnsEnqueueTopic(ctx, tx, op)
 	case provider.LoadBalancer:

@@ -41,6 +41,7 @@ const DatabaseRenameRoute = "/v1/tenants/:tenant/projects/:project/databases/ren
 const DatabaseRecoveryRoute = "/v1/tenants/:tenant/projects/:project/databases/recover"
 const BareMetalPXERoute = "/v1/tenants/:tenant/projects/:project/bare-metal/pxe"
 const BareMetalPowerRoute = "/v1/tenants/:tenant/projects/:project/bare-metal/power"
+const CacheRecoveryRoute = "/v1/tenants/:tenant/projects/:project/caches/recover"
 const CacheBackupRoute = "/v1/tenants/:tenant/projects/:project/caches/backups"
 const CacheRenameRoute = "/v1/tenants/:tenant/projects/:project/caches/rename"
 const LoadBalancerRenameRoute = "/v1/tenants/:tenant/projects/:project/load-balancers/rename"

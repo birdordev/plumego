@@ -1,0 +1,10 @@
+{
+  "ui.cache_recovery_title": "將備份還原至新執行個體",
+  "ui.cache_recovery_hint": "建立一個隨用隨付的獨立執行個體。填寫備份 ID 與已核准的隔離網路，申請需獨立核准。",
+  "ui.cache_recovery_vpc": "目標 VPC",
+  "ui.cache_recovery_subnet": "目標子網路",
+  "ui.cache_recovery_group": "目標安全群組",
+  "ui.cache_recovery_target": "新執行個體 ID",
+  "ui.cache_recovery_ready": "已確認新執行個體",
+  "ui.cache_recovery_review": "還原結果待確認"
+}

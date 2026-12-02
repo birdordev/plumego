@@ -1,0 +1,10 @@
+{
+  "ui.cache_recovery_title": "Restore backup to a new instance",
+  "ui.cache_recovery_hint": "Create one isolated pay-as-you-go instance. Enter the backup ID and approved network. Independent approval is required.",
+  "ui.cache_recovery_vpc": "Destination VPC",
+  "ui.cache_recovery_subnet": "Destination subnet",
+  "ui.cache_recovery_group": "Destination security group",
+  "ui.cache_recovery_target": "New instance ID",
+  "ui.cache_recovery_ready": "New instance verified",
+  "ui.cache_recovery_review": "Recovery outcome needs verification"
+}

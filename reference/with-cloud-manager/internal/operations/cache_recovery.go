@@ -1,0 +1,189 @@
+package operations
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"github.com/birdordev/plumego/x/messaging/mq"
+
+	"with-cloud-manager/internal/dbschema"
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/provider"
+)
+
+const CacheRecoveryMigration = "0275_tencent_cache_recovery"
+const recoverCacheInstance = "recover-cache-instance"
+const cacheRecoveryTopic = "cmp.cache-recovery.tencent.v1"
+
+type CacheRecoveryInput struct {
+	Account string `json:"account"`
+	Region  string `json:"region"`
+	provider.CacheRecovery
+}
+
+type CacheRecoveryView struct {
+	provider.CacheRecovery
+	TargetID string `json:"target_id,omitempty"`
+}
+
+func MigrateCacheRecovery(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, CacheRecoveryMigration)
+}
+
+func (s Store) SubmitCacheRecovery(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input CacheRecoveryInput) (Operation, error) {
+	if !input.ValidFor(provider.TencentCVM) {
+		return Operation{}, ErrInvalid
+	}
+	data, err := json.Marshal(struct {
+		CacheRecoveryInput
+		Revision int64
+	}{input, revision})
+	if err != nil {
+		return Operation{}, err
+	}
+	digest := sha256.Sum256(append([]byte(recoverCacheInstance+"\x00"), data...))
+	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.CacheInstance, input.Account, input.Region,
+		input.SourceID, recoverCacheInstance, "", digest, func(ctx context.Context, tx *sql.Tx, actor identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
+			if target.Provider != provider.TencentCVM {
+				return nil, ErrInvalid
+			}
+			if err := lockOwnedCreationAccount(ctx, tx, actor, input.Account); err != nil {
+				return nil, err
+			}
+			revisions, err := inventory.CheckCacheRecoveryPlacement(ctx, tx, actor, input.Account, input.Region, target, input.CacheRecovery, true)
+			if err != nil {
+				return nil, err
+			}
+			return func(id string) error {
+				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_cache_recovery_intents(operation_id,spec,marker,vpc_revision,subnet_revision,group_revision)
+					VALUES ($1,$2::jsonb,$3,$4,$5,$6)`, id, string(data), rand.Text(), revisions[0], revisions[1], revisions[2])
+				return err
+			}, nil
+		})
+}
+
+func checkCacheRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
+	if w.queueTopic != cacheRecoveryTopic && w.queueTopic != "" {
+		return ErrConflict
+	}
+	var scopeID int64
+	var spec []byte
+	var expected [3]int64
+	var observer creationObserver
+	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,i.spec,i.marker,i.provider_resource_id,i.vpc_revision,i.subnet_revision,i.group_revision,
+		i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision
+		FROM cmp_cache_recovery_intents AS i JOIN cmp_instance_operations AS o USING(operation_id) WHERE operation_id=$1`, w.ID).Scan(
+		&scopeID, &spec, &w.cacheRecoveryToken, &w.network.resourceID, &expected[0], &expected[1], &expected[2],
+		&observer.principal, &observer.membership, &observer.credential)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(spec, &w.cacheRecovery); err != nil {
+		return err
+	}
+	target, beforeWrite, err := resolveApprovedAssetChange(ctx, tx, w, scopeID, observer, provider.CacheInstance)
+	if err != nil {
+		return err
+	}
+	if !w.cacheRecovery.ValidFor(target.Provider) || w.cacheRecovery.SourceID != w.AssetID || target.CredentialRevision != w.credential {
+		return identity.ErrAccountStale
+	}
+	if err := lockOwnedCreationAccount(ctx, tx, w.actor, w.Account); err != nil {
+		return err
+	}
+	actor := w.actor
+	if !beforeWrite && observer.principal != "" {
+		actor.Principal = observer.principal
+	}
+	actual, err := inventory.CheckCacheRecoveryPlacement(ctx, tx, actor, w.Account, w.Region, target, w.cacheRecovery, beforeWrite)
+	if err != nil {
+		return err
+	}
+	if actual != expected {
+		return identity.ErrAccountStale
+	}
+	return nil
+}
+
+func (s Store) processCacheRecovery(ctx context.Context, task mq.Task, w work, client provider.InstanceOperator, scope provider.Scope) (bool, error) {
+	recoverer, ok := client.(provider.CacheRecoverer)
+	if !ok {
+		return false, s.endUnavailable(ctx, task, w)
+	}
+	scope.Kind = provider.CacheInstance
+	if w.Status == "queued" {
+		send, err := recoverer.PrepareCacheRecovery(ctx, scope, w.cacheRecovery, w.cacheRecoveryToken)
+		if err != nil || send == nil || ctx.Err() != nil {
+			return s.rejectCreationPreflight(ctx, task, w, err)
+		}
+		return s.dispatchPreparedResource(ctx, task, w, func(ctx context.Context, _ work) (provider.LaunchReceipt, error) { return send(ctx) })
+	}
+	if w.Status == "applying" {
+		if err := s.transition(ctx, task, w.Status, "observing", "submission_outcome_unknown", ""); err != nil {
+			return false, err
+		}
+		w.Status = "observing"
+	}
+	receipt := provider.LaunchReceipt{RequestID: w.ProviderRequestID, ResourceID: w.network.resourceID}
+	target, err := recoverer.ObserveCacheRecovery(ctx, scope, w.cacheRecovery, w.cacheRecoveryToken, receipt)
+	if err == nil && target.ID != "" {
+		if !target.ValidCache() || target.ID == w.AssetID || (receipt.ResourceID != "" && receipt.ResourceID != target.ID) {
+			return false, s.transition(ctx, task, w.Status, "needs_review", "cache_recovery_requires_evidence", "")
+		}
+		return false, s.confirmCacheRecovery(ctx, task, w, target)
+	}
+	if task.Attempts >= task.MaxAttempts || provider.IsFailure(err, provider.InvalidResponse) || provider.IsFailure(err, provider.Unauthorized) {
+		return false, s.transition(ctx, task, w.Status, "needs_review", "cache_recovery_requires_evidence", "")
+	}
+	return true, nil
+}
+
+func (s Store) confirmCacheRecovery(ctx context.Context, task mq.Task, w work, object provider.Object) error {
+	const reason = "cache_recovery_observed"
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
+		if err := checkCacheRecovery(ctx, tx, &w); err != nil {
+			return err
+		}
+		scopeID, err := inventory.LockCacheScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
+		if err != nil {
+			return err
+		}
+		var updated string
+		err = tx.QueryRowContext(ctx, `UPDATE cmp_cache_recovery_intents SET provider_resource_id=$2,registered_scope_id=$3
+			WHERE operation_id=$1 AND registered_scope_id IS NULL AND (provider_resource_id='' OR provider_resource_id=$2)
+			  AND NOT EXISTS(SELECT FROM cmp_cache_recovery_intents WHERE (registered_scope_id,provider_resource_id)=($3,$2))
+			RETURNING operation_id`, w.ID, object.ID, scopeID).Scan(&updated)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := inventory.RegisterCreatedAsset(ctx, tx, w.actor, w.Account, w.Region, provider.CacheInstance, w.credential, object); err != nil {
+			return err
+		}
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
+	})
+	if errors.Is(err, ErrConflict) || errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) {
+		return s.transition(ctx, task, w.Status, "needs_review", "cache_recovery_requires_evidence", "")
+	}
+	return err
+}
+
+func readCacheRecoveryIntent(ctx context.Context, tx *sql.Tx, id string) (*CacheRecoveryView, error) {
+	var view CacheRecoveryView
+	var data []byte
+	if err := tx.QueryRowContext(ctx, `SELECT spec,provider_resource_id FROM cmp_cache_recovery_intents WHERE operation_id=$1`, id).
+		Scan(&data, &view.TargetID); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &view.CacheRecovery); err != nil {
+		return nil, err
+	}
+	return &view, nil
+}

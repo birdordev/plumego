@@ -527,6 +527,11 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	bareMetalPXE.Body = transport.ServiceCatalogBody([]string{"account", "region", "asset_id", "action"}, false)
 	bareMetalPXE.Body.Description = "Bare metal system UUID, site and account, plus stage-bare-metal-pxe or cancel-bare-metal-pxe."
 	cacheBackup := receiptOp("createCacheBackup", "Durably accept an independently approved Tencent Redis, Alibaba Tair, or Huawei DCS manual backup request")
+	cacheRecovery := receiptOp("recoverCacheInstance", "Request one independently approved Tencent Redis clone in an isolated network")
+	cacheRecovery.Params = submit.Params
+	cacheRecovery.Responses["412"] = openapi.Response{Description: "Current source ownership and approved destination inventory required"}
+	cacheRecovery.Responses["429"] = submit.Responses["429"]
+	cacheRecovery.Body = transport.ServiceCatalogBody([]string{"account", "region", "source_id", "backup_id", "name", "vpc_id", "subnet_id", "security_group_id", "zone"}, false)
 	cacheRename := receiptOp("renameCacheInstance", "Durably accepted managed cache instance rename request requiring independent approval")
 	cacheRename.Params = submit.Params
 	cacheRename.Responses["412"] = openapi.Response{Description: "Current cache name, ownership revision and valid inventory required"}
@@ -714,6 +719,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"POST " + operationhttp.BareMetalPXERoute:                                        bareMetalPXE,
 		"POST " + operationhttp.BareMetalPowerRoute:                                      bareMetalPower,
 		"POST " + operationhttp.CacheRenameRoute:                                         cacheRename,
+		"POST " + operationhttp.CacheRecoveryRoute:                                       cacheRecovery,
 		"POST " + operationhttp.CacheBackupRoute:                                         cacheBackup,
 		"POST " + operationhttp.VolumesRoute:                                             volumeCreate,
 		"GET " + operationhttp.VolumeReleasePreviewRoute:                                 volumeReleasePreview,

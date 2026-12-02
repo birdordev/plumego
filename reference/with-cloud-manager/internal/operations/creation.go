@@ -322,6 +322,8 @@ func (s Store) rejectCreationPreflight(ctx context.Context, task mq.Task, w work
 func (s Store) settleCreationDispatch(ctx context.Context, task mq.Task, kind provider.Kind, receipt provider.LaunchReceipt, callErr error) (bool, error) {
 	state, reason := "observing", "provider_accepted"
 	switch {
+	case errors.Is(callErr, errOperationWriteDenied):
+		state, reason = "failed", "dispatch_unavailable"
 	case provider.IsFailure(callErr, provider.CreationBlocked):
 		state, reason = "failed", "provider_creation_blocked"
 	case callErr != nil:
@@ -394,6 +396,9 @@ func (s Store) recordLaunchReceipt(ctx context.Context, task mq.Task, kind provi
 			case provider.DNSZone:
 				query = `UPDATE cmp_dns_record_creation_intents SET record_id=$2
 					WHERE operation_id=$1 AND (record_id='' OR record_id=$2) RETURNING operation_id`
+			case provider.CacheInstance:
+				query = `UPDATE cmp_cache_recovery_intents SET provider_resource_id=$2
+					WHERE operation_id=$1 AND (provider_resource_id='' OR provider_resource_id=$2) RETURNING operation_id`
 			case provider.DatabaseInstance:
 				query = `UPDATE cmp_database_recovery_intents SET provider_resource_id=$2
 					WHERE operation_id=$1 AND (provider_resource_id='' OR provider_resource_id=$2) RETURNING operation_id`

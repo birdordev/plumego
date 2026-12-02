@@ -3,6 +3,7 @@ import type { ListAssetActions } from '../row-action'
 import { showCacheBackupRequest } from './backup-request'
 import { showCacheBackups } from './backups'
 import { showCacheRename } from './rename'
+import { showCacheRecoveryRequest } from './recovery-request'
 
 const productsByProvider = new Map([
   ['tencent-cvm', 'tencent-redis'],
@@ -18,6 +19,9 @@ export const cacheActions: ListAssetActions = (asset, { canExecute }) => {
   if (canExecute && asset.ownership_revision > 0) {
     actions.push({ label: translate('ui.request_for_a_change_of_name'), run: () => showCacheRename(asset) })
     actions.push({ label: translate('ui.cache_backup_submit_title'), run: () => showCacheBackupRequest(asset) })
+    if (cache.product === 'tencent-redis') {
+      actions.push({ label: translate('ui.cache_recovery_title'), run: () => showCacheRecoveryRequest(asset) })
+    }
   }
   return actions
 }

@@ -398,6 +398,21 @@ Worker 使用 `cmp.cache-backup.tencent.v1`。旧版 Worker 仅领取华为云�
 
 发送前核对实例为运行中的 Redis。收到的 `TaskId` 作为字符串保留，避免大整数截断。成功结案要求厂商任务属于同一实例且成功，并在已登记派发时间窗内找到唯一的未锁定、未过期且完成的手动 RDB 记录。任务回执丢失时，只按实例、地域和私有关联备注核对完整备份列表。出现矛盾或多条匹配时进入待复核，允许独立审批后只读续查。操作记录单独保存厂商任务 ID 和核实的备份文件 ID。真实地域的权限、备注、备份结果和实际数据恢复仍需沙箱验收。
 
+## 腾讯云 Redis 恢复到新实例
+
+执行 `cloud-manager migrate` 应用 `0275_tencent_cache_recovery`，再升级 API 和 Worker。准备与源实例分离的专用 VPC、子网和安全组，把这些资产归入同一项目。Worker 私有凭据配置中的 `tencent_cache_recovery_targets` 按地域登记 `vpc_id`、`subnet_id`、`security_group_id`、`zone` 和目标 Redis `password`。项目申请只提交放置字段。给目标账号授予 `redis:CloneInstances`、`redis:DescribeInstances`、`redis:DescribeInstanceBackups`、`redis:DescribeInstanceSecurityGroup`、`redis:DescribeSSLStatus` 以及查询子网和可用区的权限。[克隆实例](https://cloud.tencent.com/document/product/239/89391) · [安全组查询](https://cloud.tencent.com/document/api/239/34447) · [SSL 状态](https://cloud.tencent.com/document/product/239/88703)
+
+控制台的腾讯云缓存资产菜单可申请恢复。API 使用 `POST /v1/tenants/{tenant}/projects/{project}/caches/recover`，正文填写 `account`、`region`、`source_id`、`backup_id`、`name` 和上述放置字段，使用源实例归属版本作为 `If-Match`。备份 ID 可以在缓存备份清单中取得。
+
+```sh
+cloud-manager operations recover-cache-instance TENANT PROJECT \
+  --idempotency-key cache-restore-001 --if-match 1 < request.json
+```
+
+独立审批通过后，Worker 复核源归属、网络资产版本和厂商备份记录，再创建一个启用密码及 TLS 的按量计费实例。核实目标标记、地域、网络、安全组及 TLS 状态后，平台登记目标资产和项目归属，同时写入成功事件。回执丢失时，按本次操作的关联标签只读查找目标。出现矛盾时转人工复核，可经独立审批续查。
+
+操作使用 `cmp.cache-recovery.tencent.v1`。回退前暂停新申请，并保留能处理该队列的 Worker 直至任务收敛。生产放量需要在真实沙箱从隔离网络验证数据内容、备份恢复点和耗时。
+
 ## 阿里云 Tair 手动备份
 
 执行 `cloud-manager migrate` 应用 `0273_alibaba_cache_backup_creation` 和 `0274_alibaba_cache_backup_checkpoints`，再升级全部 API 副本及操作 Worker。申请入口、CLI 和独立审批沿用上述缓存备份接口。给目标实例授予 `kvstore:CreateBackup`、`kvstore:DescribeInstances`、`kvstore:DescribeBackups`，云原生集群还需要 `kvstore:DescribeClusterBackupList`。配置可写账号并在 Worker 私有凭据配置中设置 `"allow_cache_backup": true`。申请沿用厂商的备份保留策略。[创建备份](https://help.aliyun.com/zh/redis/developer-reference/api-r-kvstore-2015-01-01-createbackup-redis) · [备份文件查询](https://help.aliyun.com/zh/redis/developer-reference/api-r-kvstore-2015-01-01-describebackups-redis) · [云原生集群备份查询](https://help.aliyun.com/zh/redis/developer-reference/api-r-kvstore-2015-01-01-describeclusterbackuplist-redis)

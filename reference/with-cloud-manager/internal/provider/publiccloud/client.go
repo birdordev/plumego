@@ -87,6 +87,7 @@ type Config struct {
 	AllowVolumeRelease                 bool                                          `json:"allow_volume_release,omitempty"`
 	AllowCacheRename                   bool                                          `json:"allow_cache_rename,omitempty"`
 	AllowCacheBackup                   bool                                          `json:"allow_cache_backup,omitempty"`
+	TencentCacheRecoveryTargets        map[string]TencentCacheRecoveryTarget         `json:"tencent_cache_recovery_targets,omitempty"`
 	HuaweiElasticIPPool                string                                        `json:"huawei_elastic_ip_pool,omitempty"`
 	AllowSecurityGroupRules            bool                                          `json:"allow_security_group_rules,omitempty"`
 	AllowSecurityRuleRevocation        bool                                          `json:"allow_security_rule_revocation,omitempty"`
@@ -145,6 +146,7 @@ func connect(ctx context.Context, name string, profile Config, transport http.Ro
 	profile.HuaweiDatabaseRecoveryPlacements = maps.Clone(profile.HuaweiDatabaseRecoveryPlacements)
 	profile.AlibabaDatabaseRecoveryPlacements = maps.Clone(profile.AlibabaDatabaseRecoveryPlacements)
 	profile.TencentDatabaseRecoveryPlacements = maps.Clone(profile.TencentDatabaseRecoveryPlacements)
+	profile.TencentCacheRecoveryTargets = maps.Clone(profile.TencentCacheRecoveryTargets)
 	profile.InstanceCreateSizes = slices.Clone(profile.InstanceCreateSizes)
 	profile.InstanceResizeSizes = slices.Clone(profile.InstanceResizeSizes)
 	if len(profile.InstanceResizeSizes) > 128 {

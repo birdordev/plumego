@@ -122,8 +122,8 @@ func RegisterCreatedAsset(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 		if err := registerProvisionedVolume(ctx, tx, scope, generation, object); err != nil {
 			return 0, err
 		}
-	} else if kind == provider.DatabaseInstance {
-		if !object.ValidDatabase() {
+	} else if kind == provider.DatabaseInstance || kind == provider.CacheInstance {
+		if (kind == provider.DatabaseInstance && !object.ValidDatabase()) || (kind == provider.CacheInstance && !object.ValidCache()) {
 			return 0, identity.ErrForbidden
 		}
 		if err := upsert(ctx, tx, scope, generation, kind, []provider.Object{object}); err != nil {

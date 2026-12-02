@@ -44,6 +44,37 @@ func CheckDatabaseRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor ident
 	if err != nil {
 		return revisions, err
 	}
+	return checkRecoveryPlacement(ctx, tx, actor, account, region, source, provider.CacheRecoveryPlacement{
+		VPC: spec.VPC, Subnet: spec.Subnet, SecurityGroup: spec.SecurityGroup, Zone: spec.Zone,
+	}, ResolveNetworkMutation)
+}
+
+func CheckCacheRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
+	source MutationTarget, spec provider.CacheRecovery, beforeWrite bool) ([3]int64, error) {
+	var valid bool
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(o.cache_instance->>'product'='tencent-redis' AND o.cache_instance->>'engine'='redis',false)
+		AND EXISTS (SELECT 1 FROM jsonb_array_elements(o.links) AS link WHERE
+			(link->>'kind',link->>'relation')=('network','in_network') AND link->>'id'<>$4)
+		FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING(scope_id)
+		WHERE (o.scope_id,o.external_id,s.credential_revision)=($1,$2,$3)`, source.ScopeID, spec.SourceID, source.CredentialRevision, spec.VPC).Scan(&valid)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !valid) {
+		return [3]int64{}, identity.ErrAccountStale
+	}
+	if err != nil {
+		return [3]int64{}, err
+	}
+	resolve := ResolveNetworkObservation
+	if beforeWrite {
+		resolve = ResolveNetworkMutation
+	}
+	return checkRecoveryPlacement(ctx, tx, actor, account, region, source, spec.CacheRecoveryPlacement, resolve)
+}
+
+func checkRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
+	source MutationTarget, spec provider.CacheRecoveryPlacement,
+	resolve func(context.Context, *sql.Tx, identity.Scope, string, string, string, provider.Kind) (MutationTarget, error),
+) ([3]int64, error) {
+	var revisions [3]int64
 	for i, dep := range []struct {
 		kind provider.Kind
 		id   string
@@ -51,7 +82,7 @@ func CheckDatabaseRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor ident
 		if dep.kind == provider.SecurityGroup && source.Provider == provider.AlibabaECS {
 			continue
 		}
-		target, err := ResolveNetworkMutation(ctx, tx, actor, account, region, dep.id, dep.kind)
+		target, err := resolve(ctx, tx, actor, account, region, dep.id, dep.kind)
 		if err != nil {
 			return revisions, err
 		}

@@ -4,6 +4,8 @@ export function operationOutcomeLabel(reason?: string) {
   switch (reason) {
     case 'canceled_before_dispatch': return translate('ui.operation_withdrawn_before_dispatch')
     case 'cache_backup_observed': return translate('ui.cache_backup_completed')
+    case 'cache_recovery_observed': return translate('ui.cache_recovery_ready')
+    case 'cache_recovery_requires_evidence': return translate('ui.cache_recovery_review')
     case 'cache_backup_requires_evidence': return translate('ui.cache_backup_needs_evidence')
     case 'cache_backup_receipt_missing': return translate('ui.cache_backup_receipt_missing')
     case 'cache_backup_preconditions_unconfirmed': return translate('ui.cache_backup_preconditions')
@@ -19,6 +21,7 @@ export function operationOutcomeLabel(reason?: string) {
 }
 
 export const actions: Readonly<Partial<Record<string, string>>> = {
+  'recover-cache-instance': translate('ui.cache_recovery_title'),
   start: translate('ui.start'),
   stop: translate('ui.stop'),
   reboot: translate('ui.restart'),

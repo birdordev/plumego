@@ -1,0 +1,10 @@
+{
+  "ui.cache_recovery_title": "将备份恢复到新实例",
+  "ui.cache_recovery_hint": "创建一个按量计费的独立实例。填写备份 ID 与已批准的隔离网络，申请需独立审批。",
+  "ui.cache_recovery_vpc": "目标 VPC",
+  "ui.cache_recovery_subnet": "目标子网",
+  "ui.cache_recovery_group": "目标安全组",
+  "ui.cache_recovery_target": "新实例 ID",
+  "ui.cache_recovery_ready": "已核实新实例",
+  "ui.cache_recovery_review": "恢复结果待核实"
+}

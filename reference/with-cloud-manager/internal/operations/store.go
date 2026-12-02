@@ -54,6 +54,7 @@ type Operation struct {
 	InstanceRetirementIntent        *InstanceRetirementView        `json:"instance_retirement_intent,omitempty"`
 	CacheRenameIntent               *CacheRenameView               `json:"cache_rename_intent,omitempty"`
 	CacheBackupIntent               *CacheBackupView               `json:"cache_backup_intent,omitempty"`
+	CacheRecoveryIntent             *CacheRecoveryView             `json:"cache_recovery_intent,omitempty"`
 	VolumeReleaseIntent             *VolumeReleaseView             `json:"volume_release_intent,omitempty"`
 	VolumeCreationIntent            *provider.VolumeSpec           `json:"volume_creation_intent,omitempty"`
 	BucketEncryptionIntent          *BucketEncryptionView          `json:"bucket_encryption_intent,omitempty"`
@@ -690,6 +691,11 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 				return err
 			}
 			op.DatabaseRenameIntent = &intent
+		}
+		if err == nil && op.Action == recoverCacheInstance {
+			if op.CacheRecoveryIntent, err = readCacheRecoveryIntent(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 		if err == nil && op.Action == createCacheBackup {
 			if op.CacheBackupIntent, err = readCacheBackupIntent(ctx, tx, id); err != nil {
