@@ -32,6 +32,10 @@ export const operationDetailSchema = operationSchema.extend({
   }).optional(),
   bare_metal_deployment: deploymentViewSchema.optional(),
   database_recovery_intent: databaseRecoveryIntent.optional(),
+  cache_backup_intent: z.object({
+    backup_id: z.string().optional(),
+    ownership_revision: z.int().positive(),
+  }).optional(),
   ...computeIntents,
   ...renameIntents,
   ...dnsIntents,

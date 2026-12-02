@@ -32,7 +32,8 @@ func (s Store) authorizeOperationWrite(ctx context.Context, task mq.Task, intent
 			return err
 		}
 		if current.bareMetalDeployment != intent.bareMetalDeployment ||
-			current.bucketVersioning != intent.bucketVersioning || current.bucketEncryptionLocation != intent.bucketEncryptionLocation {
+			current.bucketVersioning != intent.bucketVersioning || current.bucketEncryptionLocation != intent.bucketEncryptionLocation ||
+			current.cacheBackup != intent.cacheBackup {
 			return ErrConflict
 		}
 		var allowed bool

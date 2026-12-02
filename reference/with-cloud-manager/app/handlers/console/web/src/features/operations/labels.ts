@@ -3,6 +3,12 @@ import { translate } from '../../shared/i18n/runtime'
 export function operationOutcomeLabel(reason?: string) {
   switch (reason) {
     case 'canceled_before_dispatch': return translate('ui.operation_withdrawn_before_dispatch')
+    case 'cache_backup_observed': return translate('ui.cache_backup_completed')
+    case 'cache_backup_requires_evidence': return translate('ui.cache_backup_needs_evidence')
+    case 'cache_backup_preconditions_unconfirmed': return translate('ui.cache_backup_preconditions')
+    case 'cache_backup_disabled': return translate('ui.cache_backup_write_disabled')
+    case 'cache_backup_failed': return translate('ui.cache_backup_native_failed')
+    case 'cache_backup_preflight_unavailable': return translate('ui.cache_backup_preflight_unavailable')
     case 'approval_expired': return translate('ui.operation_approval_expired')
     case 'workload_scale_managed_by_hpa': return translate('ui.workload_scale_managed_by_hpa')
     case 'workload_scale_zero_disabled': return translate('kubernetes.scale.zero_disabled')
@@ -31,6 +37,7 @@ export const actions: Readonly<Partial<Record<string, string>>> = {
   'resize-volume': translate('ui.the_clouds_are_expanding'),
   'rename-database-instance': translate('ui.host_database_change_of_name'),
   'recover-database-instance': translate('ui.host_database_restored_to_new_instance'),
+  'create-cache-backup': translate('ui.cache_backup_submit_title'),
   'rename-cache-instance': translate('ui.host_cache_change_name'),
   'rename-load-balancer': translate('ui.load_balance_change_name'),
   'create-dns-record': translate('ui.add_public_network_dns_records'),

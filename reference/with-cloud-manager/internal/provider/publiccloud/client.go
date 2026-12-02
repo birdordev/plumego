@@ -86,6 +86,7 @@ type Config struct {
 	AllowVolumeResize                  bool                                          `json:"allow_volume_resize,omitempty"`
 	AllowVolumeRelease                 bool                                          `json:"allow_volume_release,omitempty"`
 	AllowCacheRename                   bool                                          `json:"allow_cache_rename,omitempty"`
+	AllowCacheBackup                   bool                                          `json:"allow_cache_backup,omitempty"`
 	HuaweiElasticIPPool                string                                        `json:"huawei_elastic_ip_pool,omitempty"`
 	AllowSecurityGroupRules            bool                                          `json:"allow_security_group_rules,omitempty"`
 	AllowSecurityRuleRevocation        bool                                          `json:"allow_security_rule_revocation,omitempty"`

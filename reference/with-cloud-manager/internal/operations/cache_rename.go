@@ -53,7 +53,7 @@ func (s Store) SubmitCacheRename(ctx context.Context, token string, scope identi
 	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.CacheInstance,
 		input.Account, input.Region, input.AssetID, renameCacheInstance, "", digest,
 		func(ctx context.Context, tx *sql.Tx, _ identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
-			name, product, err := inventory.CacheRenameTarget(ctx, tx, target, input.AssetID)
+			name, product, err := inventory.CacheMutationTarget(ctx, tx, target, input.AssetID)
 			if err != nil {
 				return nil, err
 			}
@@ -89,7 +89,7 @@ func checkCacheRename(ctx context.Context, tx *sql.Tx, w *work) error {
 	if err != nil {
 		return err
 	}
-	name, product, err := inventory.CacheRenameTarget(ctx, tx, target, w.AssetID)
+	name, product, err := inventory.CacheMutationTarget(ctx, tx, target, w.AssetID)
 	if err != nil {
 		return err
 	}

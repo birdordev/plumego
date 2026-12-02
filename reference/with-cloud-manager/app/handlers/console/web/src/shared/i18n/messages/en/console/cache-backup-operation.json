@@ -1,0 +1,12 @@
+{
+  "ui.cache_backup_submit_title": "Request cache backup",
+  "ui.cache_backup_submit_hint": "This requests a manual RDB backup of a Huawei Cloud DCS primary/standby or cluster instance. Independent approval is required.",
+  "ui.cache_backup_submit_button": "Submit backup request",
+  "ui.cache_backup_rdb_format": "Manual RDB backup",
+  "ui.cache_backup_completed": "Backup confirmed",
+  "ui.cache_backup_needs_evidence": "Backup outcome needs verification",
+  "ui.cache_backup_preconditions": "Instance does not meet backup prerequisites",
+  "ui.cache_backup_write_disabled": "Cache backup writes are disabled",
+  "ui.cache_backup_native_failed": "Provider confirmed backup failure",
+  "ui.cache_backup_preflight_unavailable": "Could not verify backup prerequisites"
+}

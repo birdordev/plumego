@@ -25,6 +25,8 @@ type work struct {
 	bareMetalDeployment      bool
 	retirement               provider.InstanceRetirement
 	cacheRename              provider.CacheRename
+	cacheBackup              provider.CacheBackupCreate
+	cacheBackupDispatchedAt  time.Time
 	databaseRename           provider.DatabaseRename
 	databaseRecovery         provider.DatabaseRecovery
 	volumeRelease            provider.VolumeRelease
@@ -86,7 +88,7 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	}
 	topics := []string{topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
 		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, alibabaClassicListenerRenameTopic,
-		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic}
+		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic}
 	tasks, err := s.reserveWorkerTask(claim, mq.ReserveOptions{Topics: topics, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
 	if claimErr := claim.Err(); claimErr != nil && errors.Is(err, sql.ErrTxDone) {
 		// 取消可能先触发 database/sql 自动回滚，再由提交返回已结束事务。
@@ -206,7 +208,7 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 		}
 		scope.Kind = provider.BareMetal
 	}
-	if w.Status == "queued" && (scope.Kind == provider.BareMetal || w.Action == enableBucketEncryption || w.Action == setBucketVersioning) {
+	if w.Status == "queued" && (scope.Kind == provider.BareMetal || w.Action == enableBucketEncryption || w.Action == setBucketVersioning || w.Action == createCacheBackup) {
 		guard, ok := client.(provider.OperationWriteGuard)
 		if !ok {
 			return false, s.endUnavailable(ctx, task, w)
@@ -286,6 +288,9 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 	}
 	if w.Action == renameCacheInstance {
 		return s.processCacheRename(ctx, task, w, client, scope)
+	}
+	if w.Action == createCacheBackup {
+		return s.processCacheBackup(ctx, task, w, client, scope)
 	}
 	if w.Action == releaseVolume {
 		return s.processVolumeRelease(ctx, task, w, client, scope)
@@ -565,6 +570,10 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 			return mq.ErrLeaseLost
 		}
 		switch task.Topic {
+		case cacheBackupTopic:
+			if w.Action != createCacheBackup || w.ResourceKind != provider.CacheInstance {
+				return ErrConflict
+			}
 		case dnsCNAMETopic, dnsMXTopic, dnsTXTTopic:
 			switch w.Action {
 			case createDNSRecord, setDNSRecordStatus, updateDNSRecord, deleteDNSRecord:
@@ -734,6 +743,9 @@ func checkOperationTarget(ctx context.Context, tx *sql.Tx, w *work) error {
 	}
 	if w.Action == renameCacheInstance {
 		return checkCacheRename(ctx, tx, w)
+	}
+	if w.Action == createCacheBackup {
+		return checkCacheBackup(ctx, tx, w)
 	}
 	if w.Action == releaseVolume {
 		return checkVolumeRelease(ctx, tx, w)

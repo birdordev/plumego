@@ -508,6 +508,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := inventory.MigrateCacheProtection(ctx, db); err != nil {
 		return errors.New("cache protection migration failed")
 	}
+	if err := operations.MigrateCacheBackupCreation(ctx, db); err != nil {
+		return errors.New("cache backup operation migration failed")
+	}
 	return nil
 }
 

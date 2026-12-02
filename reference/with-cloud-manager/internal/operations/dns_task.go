@@ -28,6 +28,9 @@ func MigrateDNSTXT(ctx context.Context, db *sql.DB) error {
 }
 
 func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
+	if op.Action == createCacheBackup && op.ResourceKind == provider.CacheInstance {
+		return cacheBackupTopic, nil
+	}
 	switch op.ResourceKind {
 	case provider.DNSZone:
 		return dnsEnqueueTopic(ctx, tx, op)

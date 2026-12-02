@@ -9,7 +9,24 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func (c *Client) huaweiCacheBackupPage(ctx context.Context, query cacheBackupQuery, offset int) (cacheBackupPage, error) {
+type huaweiCacheBackupRow struct {
+	ID         string `json:"backup_id"`
+	Instance   string `json:"instance_id"`
+	Mode       string `json:"backup_type"`
+	Created    string `json:"created_at"`
+	Restorable string `json:"is_support_restore"`
+	Remark     string
+	Format     string `json:"backup_format"`
+	Status     string
+	Size       *int64
+}
+
+type huaweiCacheBackupList struct {
+	Total *int                   `json:"total_num"`
+	Rows  []huaweiCacheBackupRow `json:"backup_record_response"`
+}
+
+func (c *Client) readHuaweiCacheBackupPage(ctx context.Context, query cacheBackupQuery, offset int) (huaweiCacheBackupList, error) {
 	const layout = "20060102150405"
 	params := url.Values{
 		"begin_time": {query.start.UTC().Format(layout)}, "end_time": {query.end.UTC().Format(layout)},
@@ -21,30 +38,27 @@ func (c *Client) huaweiCacheBackupPage(ctx context.Context, query cacheBackupQue
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
 	if err != nil {
-		return cacheBackupPage{}, err
+		return huaweiCacheBackupList{}, err
 	}
 	req.Header.Set("X-Auth-Token", c.profile.IAMToken)
-	var response struct {
-		Total *int `json:"total_num"`
-		Rows  []struct {
-			ID         string `json:"backup_id"`
-			Instance   string `json:"instance_id"`
-			Mode       string `json:"backup_type"`
-			Created    string `json:"created_at"`
-			Restorable string `json:"is_support_restore"`
-			Status     string
-			Size       *int64
-		} `json:"backup_record_response"`
-	}
+	var response huaweiCacheBackupList
 	status, err := c.requestStatus(req, &response, http.StatusNoContent)
 	if err != nil {
-		return cacheBackupPage{}, err
+		return huaweiCacheBackupList{}, err
 	}
 	if status == http.StatusNoContent {
-		return cacheBackupPage{rows: []provider.CacheBackup{}, total: new(int)}, nil
+		return huaweiCacheBackupList{Rows: []huaweiCacheBackupRow{}, Total: new(int)}, nil
 	}
 	if response.Rows == nil {
-		return cacheBackupPage{}, &provider.Failure{Kind: provider.InvalidResponse}
+		return huaweiCacheBackupList{}, &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	return response, nil
+}
+
+func (c *Client) huaweiCacheBackupPage(ctx context.Context, query cacheBackupQuery, offset int) (cacheBackupPage, error) {
+	response, err := c.readHuaweiCacheBackupPage(ctx, query, offset)
+	if err != nil {
+		return cacheBackupPage{}, err
 	}
 	rows := make([]provider.CacheBackup, 0, len(response.Rows))
 	for _, native := range response.Rows {

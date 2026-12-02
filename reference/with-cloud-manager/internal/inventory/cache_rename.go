@@ -13,7 +13,7 @@ func LockCacheScope(ctx context.Context, tx *sql.Tx, tenant, account, region str
 	return lockInventoryScope(ctx, tx, tenant, account, region, provider.CacheInstance)
 }
 
-func CacheRenameTarget(ctx context.Context, tx *sql.Tx, target MutationTarget, id string) (name, product string, err error) {
+func CacheMutationTarget(ctx context.Context, tx *sql.Tx, target MutationTarget, id string) (name, product string, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT o.name,o.cache_instance->>'product'
 		FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING(scope_id)
 		WHERE (o.scope_id,o.external_id)=($1,$2) AND s.credential_revision=$3
@@ -25,7 +25,7 @@ func CacheRenameTarget(ctx context.Context, tx *sql.Tx, target MutationTarget, i
 	return name, product, err
 }
 
-func cacheRenameActive(ctx context.Context, tx *sql.Tx, scopeID int64, id string) (bool, error) {
+func cacheMutationActive(ctx context.Context, tx *sql.Tx, scopeID int64, id string) (bool, error) {
 	var active bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cmp_cache_rename_reservations
 		WHERE (scope_id,external_id)=($1,$2))`, scopeID, id).Scan(&active)

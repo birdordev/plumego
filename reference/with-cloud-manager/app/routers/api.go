@@ -81,7 +81,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		operations.AlibabaClassicBackendDetachMigration, operations.AlibabaClassicBackendAttachMigration,
 		operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
-		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration)
+		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration, operations.CacheBackupCreationMigration)
 	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration,
 		inventory.TagPolicyAlertsMigration, operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration,
 		operations.QueueFindingsMigration, operations.ObservationQueueRepairMigration, operations.PowerObservationMigration,
@@ -239,6 +239,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Post(operationhttp.BareMetalPXERoute, operationhttp.VersionedOperationHandler(operationStore.SubmitBareMetalPXE, operationhttp.BareMetalPowerRevisionError, receipts)),
 		app.Post(operationhttp.BareMetalPowerRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitBareMetalPower, operationhttp.BareMetalPowerRevisionError, receipts)),
 		app.Post(operationhttp.CacheRenameRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitCacheRename, operationhttp.CacheRenameRevisionError, receipts)),
+		app.Post(operationhttp.CacheBackupRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitCacheBackup, operationhttp.CacheBackupRevisionError, receipts)),
 		app.Post(operationhttp.LoadBalancerRenameRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitLoadBalancerRename, operationhttp.LoadBalancerRenameRevisionError, receipts)),
 		app.Post(operationhttp.LoadBalancerListenerRenameRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitLoadBalancerListenerRename, operationhttp.LoadBalancerListenerRenameRevisionError, receipts)),
 		app.Post(operationhttp.LoadBalancerTargetGroupRenameRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitLoadBalancerTargetGroupRename, operationhttp.LoadBalancerTargetGroupRenameRevisionError, receipts)),

@@ -53,6 +53,7 @@ type Operation struct {
 	BareMetalDeployment             *BareMetalDeploymentView       `json:"bare_metal_deployment,omitempty"`
 	InstanceRetirementIntent        *InstanceRetirementView        `json:"instance_retirement_intent,omitempty"`
 	CacheRenameIntent               *CacheRenameView               `json:"cache_rename_intent,omitempty"`
+	CacheBackupIntent               *CacheBackupView               `json:"cache_backup_intent,omitempty"`
 	VolumeReleaseIntent             *VolumeReleaseView             `json:"volume_release_intent,omitempty"`
 	VolumeCreationIntent            *provider.VolumeSpec           `json:"volume_creation_intent,omitempty"`
 	BucketEncryptionIntent          *BucketEncryptionView          `json:"bucket_encryption_intent,omitempty"`
@@ -689,6 +690,15 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 				return err
 			}
 			op.DatabaseRenameIntent = &intent
+		}
+		if err == nil && op.Action == createCacheBackup {
+			var intent CacheBackupView
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(i.backup_id,''),o.ownership_revision
+				FROM cmp_cache_backup_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
+				WHERE operation_id=$1`, id).Scan(&intent.BackupID, &intent.OwnershipRevision); err != nil {
+				return err
+			}
+			op.CacheBackupIntent = &intent
 		}
 		if err == nil && op.Action == renameCacheInstance {
 			var intent CacheRenameView

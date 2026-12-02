@@ -373,6 +373,23 @@ cloud-manager alerts list TENANT PROJECT --rule cache_backup_coverage
 
 快照写入时同时保存覆盖判断所需的时间戳。旧快照、旧版进程刷新或最新备份到期时，按当前快照重新计算。回退告警进程前先处理已开启的缓存备份告警，旧版进程不会评估该规则。备份覆盖用于治理排查，实际可恢复性须通过厂商沙箱和恢复演练验证。
 
+## 华为云 DCS 手动备份
+
+先执行 `cloud-manager migrate` 应用 `0271_cache_backup_creation`，再升级 API 和操作 Worker。向已核验、可写的华为云账号授予目标实例的 `dcs:instance:backupData`，以及查询实例详情和备份记录的权限。Worker 私有配置项 `"allow_cache_backup": true` 默认关闭。逐账号通过目标地域的沙箱验收后开启。 [备份 API](https://support.huaweicloud.com/api-dcs/CopyInstance.html) · [实例详情 API](https://support.huaweicloud.com/api-dcs/ShowInstance.html) · [备份记录 API](https://support.huaweicloud.com/api-dcs/ListBackupRecords.html)
+
+在华为云缓存资产的操作菜单选择「申请缓存备份」，或调用 `POST /v1/tenants/{tenant}/projects/{project}/caches/backups`。提交当前资产归属版本的 `If-Match` 和 `Idempotency-Key`。请求正文包含 `account`、`region` 和 `asset_id`。
+
+```sh
+cloud-manager operations create-cache-backup TENANT PROJECT \
+  --idempotency-key cache-backup-001 --if-match 1 < request.json
+```
+
+`202` 表示待审批。独立审批及适用的外部工单通过后，Worker 核对 IAM 项目、实例、Redis 引擎及运行状态。主备、Cluster 和 Proxy 集群实例可创建一份手动 RDB 备份。排队和待复核期间，同一实例的改名、新备份及归属转移受同一预约约束。派发前再次检查租约、权限、写入放量和恢复冻结。
+
+Worker 登记派发后只发送一次备份请求。读取备份清单时，在已登记派发时间的窗口内匹配随机关联备注、实例、备份格式和单条备份记录。收到回执时也核对备份 ID。厂商确认备份成功且可恢复时，事务提交备份 ID、操作终态、审计和通知。控制台的操作详情显示确认的备份 ID。收到矛盾证据时进入待复核，独立审批人可发起只读续查。回执丢失及续查均沿原申请对账，申请详情与备份快照不暴露随机关联备注。
+
+备份申请使用独立队列 `cmp.cache-backup.v1`。回退前暂停新申请并保留能够处理该队列的 Worker 直到在途任务排空。已确认的备份会由手动刷新或定时采集纳入完整备份快照。实际数据恢复仍需在目标沙箱单独验收。
+
 ## 托管缓存改名
 
 腾讯云 Redis、阿里云 Tair 和华为云 DCS 的 Redis 兼容实例支持单资源显示名变更。执行 `cloud-manager migrate` 后部署 API、Worker 和事件发布器。Worker 的私有账号配置项 `"allow_cache_rename": true` 默认关闭，按账号完成沙箱验收后启用。
