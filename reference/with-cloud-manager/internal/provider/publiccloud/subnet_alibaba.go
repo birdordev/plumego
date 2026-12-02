@@ -74,3 +74,35 @@ func (c *Client) findAlibabaSubnet(ctx context.Context, region string, spec prov
 	}
 	return subnetObject(spec, row.VSwitchId, row.Status, row.Tags.Tag), nil
 }
+
+func (c *Client) verifyAlibabaRecoverySwitch(ctx context.Context, region, vpc, subnet, zone string) error {
+	params := url.Values{"RegionId": {region}, "VpcId": {vpc}, "VSwitchId": {subnet},
+		"VSwitchOwnerId": {c.profile.AccountID}, "PageNumber": {"1"}, "PageSize": {"10"}}
+	var result struct {
+		alibabaNumberedPage
+		Code      string
+		VSwitches struct {
+			VSwitch []struct {
+				VSwitchId, VpcId, ZoneId, RegionId, Status string
+				OwnerId                                    json.Number
+			}
+		}
+	}
+	if err := c.alibaba(ctx, alibabaVPCHost(region), "DescribeVSwitches", "2016-04-28", params, &result); err != nil {
+		return err
+	}
+	if result.Code != "" {
+		return c.codeFailure(result.Code)
+	}
+	rows := result.VSwitches.VSwitch
+	next, err := result.next(1, 10, len(rows))
+	if err != nil || next != "" || len(rows) != 1 {
+		return &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	row := rows[0]
+	if row.OwnerId.String() != c.profile.AccountID || row.VSwitchId != subnet || row.VpcId != vpc ||
+		row.ZoneId != zone || (row.RegionId != "" && row.RegionId != region) || row.Status != "Available" {
+		return &provider.Failure{Kind: provider.CreationBlocked}
+	}
+	return nil
+}

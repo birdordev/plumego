@@ -362,8 +362,8 @@ providers:
     database-manual-backup: independently-approved-mysql-postgresql-sqlserver-and-mariadb-full-backup-with-exact-job-and-backup-set-readback
     database-manual-backup-config: allow_database_backup
     database-restore-windows: [alibaba-rds-mysql, alibaba-rds-postgresql, alibaba-rds-mariadb]
-    database-recovery: approved-alibaba-mysql-basic-essd-point-in-time-clone-with-private-placement-checks
-    database-backup-recovery: full-snapshot-clone-through-exact-backup-id-and-private-placement-checks
+    database-recovery: approved-alibaba-mysql-basic-and-postgresql-ha-essd-point-in-time-clone-with-private-placement-checks
+    database-backup-recovery: mysql-and-postgresql-basic-or-ha-full-snapshot-clone-through-exact-backup-id-and-private-placement-checks
     database-missing-evidence: scoped-exact-id-and-complete-empty-page
     database-rename: independently-approved-single-write-with-scoped-name-observation
     database-rename-config: allow_database_rename

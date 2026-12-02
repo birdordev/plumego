@@ -84,6 +84,7 @@ type Config struct {
 	AllowDatabaseRename                bool                                          `json:"allow_database_rename,omitempty"`
 	HuaweiDatabaseRecoveryPlacements   map[string]provider.DatabaseRecoveryPlacement `json:"huawei_database_recovery_placements,omitempty"`
 	AlibabaDatabaseRecoveryPlacements  map[string]provider.DatabaseRecoveryPlacement `json:"alibaba_database_recovery_placements,omitempty"`
+	AlibabaPostgresRecoveryPlacements  map[string]provider.DatabaseRecoveryPlacement `json:"alibaba_postgres_recovery_placements,omitempty"`
 	TencentDatabaseRecoveryPlacements  map[string]provider.DatabaseRecoveryPlacement `json:"tencent_database_recovery_placements,omitempty"`
 	TencentPostgresRecoveryPlacements  map[string]provider.DatabaseRecoveryPlacement `json:"tencent_postgres_recovery_placements,omitempty"`
 	DatabaseBackupTimeZones            map[string]string                             `json:"database_backup_time_zones,omitempty"`
@@ -165,6 +166,15 @@ func connect(ctx context.Context, name string, profile Config, transport http.Ro
 	}
 	profile.HuaweiDatabaseRecoveryPlacements = maps.Clone(profile.HuaweiDatabaseRecoveryPlacements)
 	profile.AlibabaDatabaseRecoveryPlacements = maps.Clone(profile.AlibabaDatabaseRecoveryPlacements)
+	if len(profile.AlibabaPostgresRecoveryPlacements) > len(profile.Regions) {
+		return nil, errors.New("invalid Alibaba Cloud PostgreSQL recovery placements")
+	}
+	for region, placement := range profile.AlibabaPostgresRecoveryPlacements {
+		if name != provider.AlibabaECS || !slices.Contains(profile.Regions, region) || !placement.ValidForEngine(name, "postgresql") {
+			return nil, errors.New("invalid Alibaba Cloud PostgreSQL recovery placement")
+		}
+	}
+	profile.AlibabaPostgresRecoveryPlacements = maps.Clone(profile.AlibabaPostgresRecoveryPlacements)
 	profile.TencentDatabaseRecoveryPlacements = maps.Clone(profile.TencentDatabaseRecoveryPlacements)
 	if len(profile.TencentPostgresRecoveryPlacements) > len(profile.Regions) {
 		return nil, errors.New("invalid Tencent PostgreSQL recovery placements")

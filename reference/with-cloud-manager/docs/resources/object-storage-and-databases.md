@@ -339,6 +339,14 @@ cloud-manager operations recover-database-instance TENANT PROJECT \
 
 派发使用持久操作 ID 作为 `ClientToken`。对账按厂商返回的新实例 ID 精确查询，核对地域、实例状态、计费、放置、规格、容量、释放保护、私网端点、白名单和磁盘加密。回执不完整时进入待复核，完整回执可由独立审批人只读续查。启用前须在实际地域核验 IAM 权限、VPC 隔离、计费及恢复的数据。 [实例详情](https://help.aliyun.com/en/rds/developer-reference/api-rds-2014-08-15-describedbinstanceattribute) · [连接地址](https://help.aliyun.com/zh/rds/developer-reference/api-rds-2014-08-15-describedbinstancenetinfo)
 
+## 阿里云 RDS PostgreSQL 恢复到新实例
+
+应用 `0290_alibaba_postgres_recovery` 后升级 API 和 Worker。基础版和高可用版主实例可从同地域可用的全量快照恢复。高可用版启用日志备份后，可在厂商返回的窗口内按 UTC 时间点恢复，精确到秒。申请填写 `engine: postgresql`，沿用项目恢复 API、CLI 和独立审批。选择备份集前需刷新备份快照。 [PostgreSQL 恢复说明](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-postgresql/restore-data-of-an-apsaradb-rds-for-postgresql-instance)
+
+Worker 私有配置 `alibaba_postgres_recovery_placements` 按地域固定 `vpc_id`、`subnet_id`、`zone`、`flavor`、`storage_type` 和 `storage_gib`。目标为同账号、同地域且不同于源 VPC 的按量付费实例。保留源系列、规格和盘型，容量至少与源实例相同，并按 5 GiB 递增。支持 `cloud_essd`、`cloud_essd2`、`cloud_essd3` 和 `general_essd`。高可用版的主备节点均配置在同一目标可用区和交换机。 [克隆接口](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-clonedbinstance) · [备份说明](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-postgresql/back-up-an-apsaradb-rds-for-postgresql-instance)
+
+Worker 在派发前实时核对恢复来源、交换机归属和源加密状态。当前支持关闭 TDE 的实例，云盘若使用服务密钥则核对目标使用同一密钥。对账检查厂商回执、版本、私网访问、白名单、释放保护和主备放置，再登记资产归属和终态事件。回执丢失转人工处理，完整回执支持只读续查。回退前暂停新申请，由支持 `cmp.database-recovery.alibaba-postgresql.v1` 的 Worker 处理剩余任务。 [实例属性](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-describedbinstanceattribute) · [云盘加密](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-postgresql/configure-disk-encryption-for-an-apsaradb-rds-for-postgresql-instance)
+
 ## 腾讯云 MySQL 时间点恢复到新实例
 
 腾讯云 MySQL 使用相同的项目 API、CLI 和独立审批。当前覆盖同地域的本地 SSD 通用型或独享型主实例，目标为单可用区的按量计费双节点实例。源实例须关闭公网和实例加密。Worker 按地域配置 `tencent_database_recovery_placements`，每项固定 `vpc_id`、`subnet_id`、`security_group_id`、`zone`、`flavor`、`storage_type`、`storage_gib`、`cpu` 和 `memory_mib`。申请使用相同字段，`flavor` 为 `UNIVERSAL` 或 `EXCLUSIVE`，`storage_type` 为 `local_ssd`。目标 CPU、内存和容量须分别达到源实例配置，目标 VPC 与源实例不同，子网须属于目标 VPC 和可用区。 [CreateCloneInstance](https://cloud.tencent.com/document/api/236/50424)

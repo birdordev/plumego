@@ -550,6 +550,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateTencentPostgresRecovery(ctx, db); err != nil {
 		return errors.New("database recovery migration for Tencent PostgreSQL failed")
 	}
+	if err := operations.MigrateAlibabaPostgresRecovery(ctx, db); err != nil {
+		return errors.New("database recovery migration for Alibaba Cloud PostgreSQL failed")
+	}
 	return nil
 }
 

@@ -2,7 +2,6 @@ package publiccloud
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 	"regexp"
 	"slices"
@@ -65,7 +64,7 @@ func (c *Client) prepareAlibabaCacheRecovery(ctx context.Context, scope provider
 	if err != nil {
 		return nil, err
 	}
-	if err := c.verifyAlibabaCacheRecoverySwitch(ctx, scope.Region, spec); err != nil {
+	if err := c.verifyAlibabaRecoverySwitch(ctx, scope.Region, spec.VPC, spec.Subnet, spec.Zone); err != nil {
 		return nil, err
 	}
 	marker := alibabaCacheRestoreMarker(scope, token)
@@ -128,36 +127,4 @@ func alibabaCacheRecoveryShape(region string, spec provider.CacheRecovery, sourc
 	default:
 		return "", "", "", &provider.Failure{Kind: provider.Unsupported}
 	}
-}
-
-func (c *Client) verifyAlibabaCacheRecoverySwitch(ctx context.Context, region string, spec provider.CacheRecovery) error {
-	params := url.Values{"RegionId": {region}, "VpcId": {spec.VPC}, "VSwitchId": {spec.Subnet},
-		"VSwitchOwnerId": {c.profile.AccountID}, "PageNumber": {"1"}, "PageSize": {"10"}}
-	var result struct {
-		alibabaNumberedPage
-		Code      string
-		VSwitches struct {
-			VSwitch []struct {
-				VSwitchId, VpcId, ZoneId, RegionId, Status string
-				OwnerId                                    json.Number
-			}
-		}
-	}
-	if err := c.alibaba(ctx, alibabaVPCHost(region), "DescribeVSwitches", "2016-04-28", params, &result); err != nil {
-		return err
-	}
-	if result.Code != "" {
-		return c.codeFailure(result.Code)
-	}
-	rows := result.VSwitches.VSwitch
-	next, err := result.next(1, 10, len(rows))
-	if err != nil || next != "" || len(rows) != 1 {
-		return &provider.Failure{Kind: provider.InvalidResponse}
-	}
-	row := rows[0]
-	if row.OwnerId.String() != c.profile.AccountID || row.VSwitchId != spec.Subnet || row.VpcId != spec.VPC ||
-		row.ZoneId != spec.Zone || (row.RegionId != "" && row.RegionId != region) || row.Status != "Available" {
-		return &provider.Failure{Kind: provider.CreationBlocked}
-	}
-	return nil
 }

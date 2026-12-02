@@ -36,6 +36,7 @@ var recoveryName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{3,63}$`)
 var recoveryUUID = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
 var recoveryCode = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$`)
 var huaweiRecoveryInstanceID = regexp.MustCompile(`^[a-f0-9]{32}in[0-9]{2}$`)
+var alibabaPostgresRecoveryID = regexp.MustCompile(`^pgm-[a-z0-9]{1,123}$`)
 var alibabaRecoveryInstanceID = regexp.MustCompile(`^rm-[a-z0-9]{1,124}$`)
 var recoveryNameWithoutDot = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{3,63}$`)
 var recoveryVPCID = regexp.MustCompile(`^vpc-[a-z0-9]{1,123}$`)
@@ -49,7 +50,10 @@ func ValidDatabaseRecoveryInstanceID(vendor, engine, id string) bool {
 	case HuaweiECS:
 		return huaweiRecoveryInstanceID.MatchString(id)
 	case AlibabaECS:
-		return alibabaRecoveryInstanceID.MatchString(id)
+		if engine == "postgresql" {
+			return alibabaPostgresRecoveryID.MatchString(id)
+		}
+		return engine == "mysql" && alibabaRecoveryInstanceID.MatchString(id)
 	case TencentCVM:
 		if engine == "postgresql" {
 			return tencentPostgresBackupSource.MatchString(id)
@@ -88,7 +92,7 @@ func (placement DatabaseRecoveryPlacement) ValidForEngine(vendor, engine string)
 			placement.StorageGiB >= minimum && placement.StorageGiB <= maximum && placement.StorageGiB%10 == 0
 	case AlibabaECS:
 		return recoveryVPCID.MatchString(placement.VPC) && alibabaRecoverySubnet.MatchString(placement.Subnet) &&
-			placement.SecurityGroup == "" && placement.StorageType == "cloud_essd" &&
+			placement.SecurityGroup == "" && validAlibabaRecoveryStorage(engine, placement.StorageType) &&
 			placement.StorageGiB >= 20 && placement.StorageGiB <= 64000 && placement.StorageGiB%5 == 0
 	case TencentCVM:
 		if !recoveryVPCID.MatchString(placement.VPC) || !tencentRecoverySubnet.MatchString(placement.Subnet) ||
@@ -108,6 +112,13 @@ func (placement DatabaseRecoveryPlacement) ValidForEngine(vendor, engine string)
 	default:
 		return false
 	}
+}
+
+func validAlibabaRecoveryStorage(engine, storage string) bool {
+	if storage == "cloud_essd" {
+		return true
+	}
+	return engine == "postgresql" && (storage == "cloud_essd2" || storage == "cloud_essd3" || storage == "general_essd")
 }
 
 func (spec DatabaseRecovery) ValidFor(vendor string) bool {
@@ -166,10 +177,8 @@ func supportsDatabaseRecoveryEngine(vendor, engine string) bool {
 	switch vendor {
 	case HuaweiECS:
 		return engine == "mysql" || engine == "postgresql" || engine == "sqlserver"
-	case TencentCVM:
+	case TencentCVM, AlibabaECS:
 		return engine == "mysql" || engine == "postgresql"
-	case AlibabaECS:
-		return engine == "mysql"
 	default:
 		return false
 	}

@@ -51,15 +51,19 @@ func (c *Client) readAlibabaRecoveryProtection(ctx context.Context, region, id s
 		return result, err
 	}
 	result.whitelist = whitelist
+	result.diskKey, err = c.readAlibabaRecoveryEncryption(ctx, region, params)
+	return result, err
+}
+
+func (c *Client) readAlibabaRecoveryEncryption(ctx context.Context, region string, params url.Values) (string, error) {
 	var tde struct{ TDEStatus string }
 	if err := c.alibabaRDSRPC(ctx, region, "DescribeDBInstanceTDE", params, &tde); err != nil {
-		return result, err
+		return "", err
 	}
 	if tde.TDEStatus != "Disabled" {
-		return result, &provider.Failure{Kind: provider.InvalidResponse}
+		return "", &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	result.diskKey, err = c.readAlibabaRecoveryDiskKey(ctx, region, params)
-	return result, err
+	return c.readAlibabaRecoveryDiskKey(ctx, region, params)
 }
 
 func (c *Client) readAlibabaRecoveryDiskKey(ctx context.Context, region string, params url.Values) (string, error) {

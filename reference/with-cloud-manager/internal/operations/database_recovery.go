@@ -20,13 +20,18 @@ const DatabaseRecoveryMigration = "0169_database_recovery"
 const DatabaseRecoveryBackupsMigration = "0287_database_recovery_backups"
 const HuaweiDatabaseRecoveryEnginesMigration = "0288_huawei_database_recovery_engines"
 const TencentPostgresRecoveryMigration = "0289_tencent_postgres_recovery"
+const AlibabaPostgresRecoveryMigration = "0290_alibaba_postgres_recovery"
 const recoverDatabaseInstance = "recover-database-instance"
 const databaseRecoveryBackupTopic = "cmp.database-recovery.backup.v1"
 const huaweiDatabaseRecoveryTopic = "cmp.database-recovery.huawei.v1"
 const tencentPostgresRecoveryTopic = "cmp.database-recovery.tencent-postgresql.v1"
+const alibabaPostgresRecoveryTopic = "cmp.database-recovery.alibaba-postgresql.v1"
 const extendedDatabaseRecoveryAttempts = 1921
 
 func databaseRecoveryTopic(sourceID, engine string, fromBackup bool) string {
+	if engine == "postgresql" && provider.ValidDatabaseRecoveryInstanceID(provider.AlibabaECS, engine, sourceID) {
+		return alibabaPostgresRecoveryTopic
+	}
 	if engine == "postgresql" && provider.ValidDatabaseRecoveryInstanceID(provider.TencentCVM, engine, sourceID) {
 		return tencentPostgresRecoveryTopic
 	}
@@ -53,6 +58,10 @@ func MigrateHuaweiDatabaseRecoveryEngines(ctx context.Context, db *sql.DB) error
 
 func MigrateTencentPostgresRecovery(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, TencentPostgresRecoveryMigration)
+}
+
+func MigrateAlibabaPostgresRecovery(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, AlibabaPostgresRecoveryMigration)
 }
 
 type DatabaseRecoveryInput struct {

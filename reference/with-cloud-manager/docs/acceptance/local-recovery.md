@@ -83,7 +83,7 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
   -run '^TestAcceptance((Huawei|Alibaba|Tencent)Database|TencentPostgres)Recovery$' -count=1
 ```
 
-三云夹具覆盖 MySQL 时间点及全量备份恢复。华为云同时覆盖 PostgreSQL 和 SQL Server，核对 PostgreSQL 最小恢复容量、SQL Server 部分备份拦截，以及已受理的任务因目标版本或时区不一致进入待复核。完整回执续查不重复派发，目标归属和成功事件只有一份。腾讯云 PostgreSQL 的夹具覆盖备份过期、最低容量不足、订单账号不符、目标公网正在开通及回执丢失。真实账号的验收需要从目标隔离网络读取恢复后的数据。
+三云夹具覆盖 MySQL 时间点及全量备份恢复。华为云同时覆盖 PostgreSQL 和 SQL Server，核对 PostgreSQL 最小恢复容量、SQL Server 部分备份拦截，以及已受理的任务因目标版本或时区不一致进入待复核。完整回执续查不重复派发，目标归属和成功事件只有一份。腾讯云 PostgreSQL 的夹具覆盖备份过期、最低容量不足、订单账号不符、目标公网正在开通及回执丢失。阿里云 PostgreSQL 的夹具覆盖基础版全量快照、高可用版快照和时间点、备份失效、实时交换机漂移，以及目标备节点可用区不符。真实账号的验收需要从目标隔离网络读取恢复后的数据。
 
 ## CMDB 消费端本地验收
 

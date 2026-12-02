@@ -17,11 +17,20 @@ type alibabaRecoveryInstance struct {
 	Category, ZoneId, VSwitchId, InstanceNetworkType, PayType string
 	DBInstanceClass, DBInstanceStorageType, DBInstanceType    string
 	DBInstanceStorage                                         int
-	DeletionProtection                                        *bool
+	LockMode                                                  string
+	SlaveZones                                                struct {
+		SlaveZone []struct{ ZoneId string }
+	}
+	DeletionProtection *bool
 }
 
 func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region string, spec provider.DatabaseRecovery, token string) (func(context.Context) (provider.LaunchReceipt, error), error) {
-	if allowed, ok := c.profile.AlibabaDatabaseRecoveryPlacements[region]; !ok || allowed != spec.DatabaseRecoveryPlacement ||
+	engine := spec.RecoveryEngine()
+	placements := c.profile.AlibabaDatabaseRecoveryPlacements
+	if engine == "postgresql" {
+		placements = c.profile.AlibabaPostgresRecoveryPlacements
+	}
+	if allowed, ok := placements[region]; !ok || allowed != spec.DatabaseRecoveryPlacement ||
 		!launchTokenPattern.MatchString(token) {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
@@ -29,9 +38,12 @@ func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region stri
 	if err != nil {
 		return nil, err
 	}
-	if !source.basicMySQL() || source.DBInstanceStatus != "Running" || source.InstanceNetworkType != "VPC" ||
+	if !source.matchesRecoveryEngine(spec) || source.DBInstanceStatus != "Running" || source.InstanceNetworkType != "VPC" ||
 		!strings.HasPrefix(source.VpcId, "vpc-") || source.VpcId == spec.VPC || source.DBInstanceDescription == spec.Name ||
 		source.DBInstanceClass != spec.Flavor || source.DBInstanceStorage <= 0 || source.DBInstanceStorage > spec.StorageGiB {
+		return nil, &provider.Failure{Kind: provider.CreationBlocked}
+	}
+	if engine == "postgresql" && source.Category == "Basic" && spec.BackupID == "" {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	if spec.BackupID != "" {
@@ -43,15 +55,26 @@ func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region stri
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.readAlibabaRecoveryProtection(ctx, region, spec.SourceID); err != nil {
+	if engine == "postgresql" {
+		if _, err := c.readAlibabaRecoveryEncryption(ctx, region, url.Values{"DBInstanceId": {spec.SourceID}}); err != nil {
+			return nil, err
+		}
+		if err := c.verifyAlibabaRecoverySwitch(ctx, region, spec.VPC, spec.Subnet, spec.Zone); err != nil {
+			return nil, err
+		}
+	} else if _, err := c.readAlibabaRecoveryProtection(ctx, region, spec.SourceID); err != nil {
 		return nil, err
 	}
 	params := url.Values{
 		"ClientToken": {token}, "RegionId": {region}, "DBInstanceId": {spec.SourceID},
 		"DBInstanceDescription": {spec.Name},
 		"InstanceNetworkType":   {"VPC"}, "VPCId": {spec.VPC}, "VSwitchId": {spec.Subnet}, "ZoneId": {spec.Zone},
-		"PayType": {"Postpaid"}, "Category": {"Basic"}, "DBInstanceClass": {spec.Flavor},
+		"PayType": {"Postpaid"}, "Category": {source.Category}, "DBInstanceClass": {spec.Flavor},
 		"DBInstanceStorageType": {spec.StorageType}, "DBInstanceStorage": {strconv.Itoa(spec.StorageGiB)}, "DeletionProtection": {"true"},
+	}
+	if engine == "postgresql" && source.Category == "HighAvailability" {
+		params.Set("ZoneIdSlave1", spec.Zone)
+		params.Set("VSwitchId", spec.Subnet+","+spec.Subnet)
 	}
 	if spec.BackupID != "" {
 		params.Set("BackupId", spec.BackupID)
@@ -63,7 +86,7 @@ func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region stri
 		if err := c.alibabaRDSRPC(ctx, region, "CloneDBInstance", params, &result); err != nil {
 			return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 		}
-		if !resourceID.MatchString(result.RequestId) || !provider.ValidDatabaseRecoveryInstanceID(c.name, "mysql", result.DBInstanceId) ||
+		if !resourceID.MatchString(result.RequestId) || !provider.ValidDatabaseRecoveryInstanceID(c.name, engine, result.DBInstanceId) ||
 			result.DBInstanceId == spec.SourceID {
 			return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 		}
@@ -79,9 +102,9 @@ func (c *Client) observeAlibabaDatabaseRecovery(ctx context.Context, region stri
 	if target.DBInstanceStatus != "Running" {
 		return provider.Object{}, nil
 	}
-	if !target.basicMySQL() || target.DBInstanceDescription != spec.Name ||
+	if !target.matchesRecoveryEngine(spec) || target.DBInstanceDescription != spec.Name ||
 		target.PayType != "Postpaid" || target.InstanceNetworkType != "VPC" || target.VpcId != spec.VPC ||
-		target.VSwitchId != spec.Subnet || target.ZoneId != spec.Zone ||
+		!target.matchesRecoveryZone(spec) ||
 		target.DBInstanceClass != spec.Flavor || target.DBInstanceStorage != spec.StorageGiB ||
 		target.DeletionProtection == nil || !*target.DeletionProtection {
 		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
@@ -90,26 +113,62 @@ func (c *Client) observeAlibabaDatabaseRecovery(ctx context.Context, region stri
 	if err != nil {
 		return provider.Object{}, err
 	}
-	if !source.basicMySQL() || source.EngineVersion != target.EngineVersion {
+	if !source.matchesRecoveryEngine(spec) || source.Category != target.Category || source.EngineVersion != target.EngineVersion {
 		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	targetProtection, err := c.readAlibabaRecoveryProtection(ctx, region, id)
 	if err != nil {
 		return provider.Object{}, err
 	}
-	sourceProtection, err := c.readAlibabaRecoveryProtection(ctx, region, spec.SourceID)
-	if err != nil {
+	if err := c.checkAlibabaRecoveryProtection(ctx, region, spec, targetProtection); err != nil {
 		return provider.Object{}, err
-	}
-	if targetProtection.diskKey != sourceProtection.diskKey || !slices.Equal(targetProtection.whitelist, sourceProtection.whitelist) {
-		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return databaseObject(id, target.DBInstanceDescription, target.DBInstanceStatus, provider.AlibabaRDS, target.Engine, target.EngineVersion, target.VpcId)
 }
 
-func (row alibabaRecoveryInstance) basicMySQL() bool {
-	return strings.EqualFold(row.Engine, "mysql") && row.EngineVersion != "" && row.Category == "Basic" &&
-		row.DBInstanceType == "Primary" && row.DBInstanceStorageType == "cloud_essd"
+func (c *Client) checkAlibabaRecoveryProtection(ctx context.Context, region string, spec provider.DatabaseRecovery, target alibabaRecoveryProtection) error {
+	if spec.RecoveryEngine() == "postgresql" {
+		key, err := c.readAlibabaRecoveryEncryption(ctx, region, url.Values{"DBInstanceId": {spec.SourceID}})
+		if err != nil {
+			return err
+		}
+		if key != target.diskKey {
+			return &provider.Failure{Kind: provider.InvalidResponse}
+		}
+		return nil
+	}
+	source, err := c.readAlibabaRecoveryProtection(ctx, region, spec.SourceID)
+	if err != nil {
+		return err
+	}
+	if target.diskKey != source.diskKey || !slices.Equal(target.whitelist, source.whitelist) {
+		return &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	return nil
+}
+
+func (row alibabaRecoveryInstance) matchesRecoveryEngine(spec provider.DatabaseRecovery) bool {
+	if !strings.EqualFold(row.Engine, spec.RecoveryEngine()) || row.EngineVersion == "" ||
+		row.DBInstanceType != "Primary" || row.DBInstanceStorageType != spec.StorageType {
+		return false
+	}
+	if spec.RecoveryEngine() == "postgresql" {
+		return row.LockMode == "Unlock" && nativeRecoveryVersion.MatchString(row.EngineVersion) &&
+			(row.Category == "Basic" || row.Category == "HighAvailability")
+	}
+	return row.Category == "Basic"
+}
+
+func (row alibabaRecoveryInstance) matchesRecoveryZone(spec provider.DatabaseRecovery) bool {
+	if row.ZoneId != spec.Zone {
+		return false
+	}
+	if row.Category != "HighAvailability" {
+		return row.VSwitchId == spec.Subnet
+	}
+	slaves := row.SlaveZones.SlaveZone
+	return len(slaves) == 1 && slaves[0].ZoneId == spec.Zone &&
+		(row.VSwitchId == spec.Subnet || row.VSwitchId == spec.Subnet+","+spec.Subnet)
 }
 
 func (c *Client) readAlibabaRDSInstance(ctx context.Context, region, id string) (alibabaRecoveryInstance, error) {

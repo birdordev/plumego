@@ -49,7 +49,7 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		(SELECT count(*)=5 FROM cmp_migrations WHERE version IN ($25,$26,$27,$28,$29)),
 		(SELECT count(*)=3 FROM cmp_migrations WHERE version IN ($30,$31,$34)),
 		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($32,$33)),
-		(SELECT count(*)=6 FROM cmp_migrations WHERE version IN ($35,$36,$37,$38,$39,$40))`,
+		(SELECT count(*)=7 FROM cmp_migrations WHERE version IN ($35,$36,$37,$38,$39,$40,$41))`,
 		operations.WorkerRotationMigration, operations.AccountCooldownMigration, operations.WorkerTenantMigration, operations.WorkerPoolsMigration,
 		cfg.Tenant, cfg.Pool, operations.DispatchBudgetMigration, operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
 		operations.DispatchRevisionMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration, operations.VolumeObservationMigration,
@@ -61,7 +61,7 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		operations.AlibabaClassicBackendAttachMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration,
 		operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration, operations.DNSTXTMigration,
 		operations.AlibabaDatabaseBackupMigration, operations.TencentDatabaseBackupMigration,
-		operations.RDSDatabaseBackupEnginesMigration, operations.DatabaseRecoveryBackupsMigration, operations.HuaweiDatabaseRecoveryEnginesMigration, operations.TencentPostgresRecoveryMigration).
+		operations.RDSDatabaseBackupEnginesMigration, operations.DatabaseRecoveryBackupsMigration, operations.HuaweiDatabaseRecoveryEnginesMigration, operations.TencentPostgresRecoveryMigration, operations.AlibabaPostgresRecoveryMigration).
 		Scan(&rotationReady, &tenantReady, &poolReady, &budgetReady, &readBudgetReady, &dispatchRevisionReady, &copyPairsReady, &instanceObservationReady,
 			&classicLoadBalancerReady, &dnsRecordTypesReady, &workloadScaleReady, &databaseBackupReady)
 	cancel()

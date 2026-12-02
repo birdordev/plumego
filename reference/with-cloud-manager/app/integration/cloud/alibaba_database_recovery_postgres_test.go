@@ -25,11 +25,14 @@ import (
 )
 
 func TestAcceptanceAlibabaDatabaseRecovery(t *testing.T) {
-	t.Run("point-in-time", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, false) })
-	t.Run("backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, true) })
+	t.Run("mysql/point-in-time", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "MySQL", "Basic", false) })
+	t.Run("mysql/backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "MySQL", "Basic", true) })
+	t.Run("postgresql/basic-backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "Basic", true) })
+	t.Run("postgresql/ha-backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", true) })
+	t.Run("postgresql/ha-point-in-time", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", false) })
 }
 
-func checkAlibabaDatabaseRecovery(t *testing.T, fromBackup bool) {
+func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBackup bool) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &alibabaDatabaseRecoveryFixture{
@@ -37,15 +40,22 @@ func checkAlibabaDatabaseRecovery(t *testing.T, fromBackup bool) {
 			vpcCreationFixture: vpcCreationFixture{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou"},
 			id:                 alibabaRecoverySource, product: provider.AlibabaRDS,
 		},
+		engine: engine, version: "8.0", category: category, target: alibabaRecoveryTarget,
 		point: time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
 		placement: provider.DatabaseRecoveryPlacement{VPC: alibabaRecoveryVPC, Subnet: alibabaRecoverySubnet,
 			Zone: "cn-hangzhou-b", Flavor: "mysql.n2.medium.1", StorageType: "cloud_essd", StorageGiB: 40},
+	}
+	if engine == "PostgreSQL" {
+		f.id, f.target, f.version = "pgm-recoverysource", "pgm-recoverytarget", "16.0"
+		f.placement.Flavor, f.placement.StorageType = "pg.n2.2c.4m", "general_essd"
 	}
 	if fromBackup {
 		f.backupID = "9007199254740993"
 	}
 	f.pointRow = func(family string) map[string]any {
-		return f.databaseRow(family, f.id, "source-db", "8.0", f.region)
+		row := f.databaseRow(family, f.id, "source-db", f.version, f.region)
+		row["Engine"] = f.engine
+		return row
 	}
 	seedAlibabaDatabaseRecovery(t, db, f)
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
@@ -55,7 +65,13 @@ func checkAlibabaDatabaseRecovery(t *testing.T, fromBackup bool) {
 		t.Fatal(err)
 	}
 	cfg := publiccloud.Config{Regions: []string{f.region}, AccountID: f.account, AccessKeyID: fixtureLaunchKey, AccessKeySecret: fixtureLaunchSecret,
-		SecurityToken: fixtureLaunchSession, AlibabaDatabaseRecoveryPlacements: map[string]provider.DatabaseRecoveryPlacement{f.region: f.placement}}
+		SecurityToken: fixtureLaunchSession}
+	placements := map[string]provider.DatabaseRecoveryPlacement{f.region: f.placement}
+	if engine == "PostgreSQL" {
+		cfg.AlibabaPostgresRecoveryPlacements = placements
+	} else {
+		cfg.AlibabaDatabaseRecoveryPlacements = placements
+	}
 	connect := func(ctx context.Context) (*publiccloud.Client, error) {
 		return publiccloud.Connect(ctx, f.vendor, cfg, cloudFixtureTransport{endpoint, remote.Client().Transport})
 	}
@@ -75,6 +91,9 @@ func checkAlibabaDatabaseRecovery(t *testing.T, fromBackup bool) {
 	}
 	input := operations.DatabaseRecoveryInput{Account: f.vendor, Region: f.region, ObservedAt: observed.ObservedAt,
 		DatabaseRecovery: provider.DatabaseRecovery{SourceID: f.id, Name: recoveryName, RestoreTime: f.point, DatabaseRecoveryPlacement: f.placement}}
+	if engine == "PostgreSQL" {
+		input.Engine = "postgresql"
+	}
 	if fromBackup {
 		selectDatabaseRecoveryBackup(t, assets, assetKey, client, &input, f.backupID)
 	}
@@ -128,13 +147,28 @@ func checkAlibabaDatabaseRecovery(t *testing.T, fromBackup bool) {
 	if _, err := store.SubmitDatabaseRecovery(ctx, recoveryActor, scope, "wrong-subnet-zone", 1, wrongZone); !errors.Is(err, identity.ErrAccountStale) {
 		t.Fatalf("Alibaba accepted a vSwitch outside the selected zone: %v", err)
 	}
-	for _, policy := range []struct {
+	type preflightFailure struct {
 		mode int32
 		key  string
-	}{
+	}
+	policies := []preflightFailure{
 		{alibabaRecoveryPublicSource, "public-source"}, {alibabaRecoveryOpenList, "unsafe-source-whitelist"},
 		{alibabaRecoverySecurityLink, "associated-security-group"},
-	} {
+	}
+	if engine == "PostgreSQL" {
+		policies = []preflightFailure{{alibabaRecoverySourceTDE, "encrypted-source"}, {alibabaRecoveryWrongSwitch, "wrong-switch"}}
+		if fromBackup {
+			policies = append(policies, preflightFailure{alibabaRecoveryUnavailableBackup, "backup-no-longer-available"})
+		}
+		if category == "Basic" {
+			timeInput := input
+			timeInput.BackupID, timeInput.RestoreTime, timeInput.ObservedAt = "", f.point, observed.ObservedAt
+			op := submit("basic-pitr", timeInput)
+			approve(op)
+			wait(op, "failed")
+		}
+	}
+	for _, policy := range policies {
 		f.mode.Store(policy.mode)
 		op := submit(policy.key, input)
 		approve(op)
@@ -153,29 +187,36 @@ func checkAlibabaDatabaseRecovery(t *testing.T, fromBackup bool) {
 		t.Fatalf("clone author could approve their request: %v", err)
 	}
 	approve(op)
-	if fromBackup {
+	if engine == "PostgreSQL" {
+		assertRecoveryQueue(t, db, op.ID, "cmp.database-recovery.alibaba-postgresql.v1", 1921)
+	} else if fromBackup {
 		assertBackupRecoveryQueue(t, db, op.ID)
 	}
 	op = wait(op, "needs_review")
 	if op.ProviderRequestID != alibabaRecoveryJob || op.DatabaseRecoveryIntent == nil ||
-		op.DatabaseRecoveryIntent.TargetID != alibabaRecoveryTarget || f.writes.Load() != 1 {
+		op.DatabaseRecoveryIntent.TargetID != f.target || f.writes.Load() != 1 {
 		t.Fatalf("unexpected clone receipt or dispatch count: %+v", op)
+	}
+	if category == "HighAvailability" {
+		f.mode.Store(alibabaRecoveryWrongStandby)
+		retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "evidence/standby-placement")
+		wait(op, "needs_review")
 	}
 	f.mode.Store(alibabaRecoveryWrongKey)
 	retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "evidence/private-addresses")
 	op = wait(op, "needs_review")
 	q := query
-	q.ID = alibabaRecoveryTarget
+	q.ID = f.target
 	if _, err := assets.ReadDatabaseRestoreWindows(ctx, recoveryActor, q); !errors.Is(err, inventory.ErrDatabaseRestoreWindowsNotFound) {
 		t.Fatal("unexpected target restore snapshot")
 	}
-	assertAlibabaRecoveryInventory(t, db, op.ID, false)
+	assertAlibabaRecoveryInventory(t, db, op.ID, f, false)
 	f.mode.Store(0)
 	loseConfirmationReply()
 	retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "evidence/valid-protection")
 	op = wait(op, "succeeded")
 	assertRecovered(op)
-	assertAlibabaRecoveryInventory(t, db, op.ID, true)
+	assertAlibabaRecoveryInventory(t, db, op.ID, f, true)
 	detail := scheduleResponse(t, app, http.MethodGet, "/v1/tenants/tenant/projects/project/operations/"+op.ID, recoveryActor, "", "", http.StatusOK)
 	if strings.Contains(detail.Body.String(), alibabaRecoveryKey) || strings.Contains(detail.Body.String(), fixtureDatabaseHost) ||
 		strings.Contains(detail.Body.String(), "172.16.8.0") || f.writes.Load() != 1 {
@@ -210,26 +251,27 @@ func seedAlibabaDatabaseRecovery(t *testing.T, db *sql.DB, f *alibabaDatabaseRec
 	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation,links,database_instance)
 		SELECT scope_id,source.id,source.name,'Running',1,source.links,source.db FROM cmp_inventory_scopes JOIN (VALUES
 			('database-instance',$3::text,'source-db',jsonb_build_array(jsonb_build_object('kind','network','relation','in_network','id',$4::text)),
-				jsonb_build_object('product','alibaba-rds','engine','mysql','version','8.0')),
+				jsonb_build_object('product','alibaba-rds','engine',$8::text,'version',$9::text)),
 			('network',$5::text,'isolated-vpc','[]'::jsonb,NULL),
 			('subnet',$6::text,'isolated-subnet',jsonb_build_array(jsonb_build_object('kind','network','relation','in_network','id',$5::text),
 				jsonb_build_object('kind','zone','relation','in_zone','id',$7::text)),NULL)
 		) AS source(kind,id,name,links,db) USING(kind)
 		WHERE tenant_id='tenant' AND account_id=$1 AND region=$2`,
-		f.vendor, f.region, f.id, f.databaseVPC(), f.placement.VPC, f.placement.Subnet, f.placement.Zone); err != nil {
+		f.vendor, f.region, f.id, f.databaseVPC(), f.placement.VPC, f.placement.Subnet, f.placement.Zone, strings.ToLower(f.engine), f.version); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func assertAlibabaRecoveryInventory(t *testing.T, db *sql.DB, operation string, succeeded bool) {
+func assertAlibabaRecoveryInventory(t *testing.T, db *sql.DB, operation string, fixture *alibabaDatabaseRecoveryFixture, succeeded bool) {
 	t.Helper()
 	var targets, outbox int
 	err := db.QueryRowContext(t.Context(), `SELECT
 		(SELECT count(*) FROM cmp_inventory_objects o JOIN cmp_asset_ownership a USING(scope_id,external_id)
-		 WHERE o.external_id=$2 AND a.project_id='project' AND o.database_instance->>'product'='alibaba-rds'),
+		 WHERE o.external_id=$2 AND a.project_id='project' AND o.database_instance->>'product'='alibaba-rds'
+		   AND o.database_instance->>'engine'=$3 AND o.database_instance->>'version'=$4),
 		(SELECT count(*) FROM cmp_operation_event_outbox AS o JOIN cmp_instance_operation_events AS e ON e.event_id=o.sequence
 		 WHERE o.event_type='database-instance.operation.succeeded' AND e.operation_id=$1)`,
-		operation, alibabaRecoveryTarget).Scan(&targets, &outbox)
+		operation, fixture.target, strings.ToLower(fixture.engine), fixture.version).Scan(&targets, &outbox)
 	want := 0
 	if succeeded {
 		want = 1

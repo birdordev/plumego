@@ -45,7 +45,7 @@ func (c *Client) alibabaBackupPage(ctx context.Context, query databaseBackupQuer
 		}
 		result, err := makeDatabaseBackup(row.BackupId.String(), backupKind(row.BackupType), backupMode(row.BackupMode), backupStatus(row.BackupStatus),
 			row.BackupStartTime, row.BackupEndTime, row.BackupSize, time.UTC)
-		result.RecoveryEligible = query.details.Engine == "mysql" && row.recoverableFor(query.id)
+		result.RecoveryEligible = row.recoverableFor(query.id, query.details.Engine)
 		return result, err
 	})
 }
@@ -98,8 +98,9 @@ func (c *Client) huaweiBackupPage(ctx context.Context, query databaseBackupQuery
 	})
 }
 
-func (row alibabaBackup) recoverableFor(source string) bool {
-	return row.DBInstanceId == source && strings.EqualFold(row.Engine, "mysql") && row.BackupType == "FullBackup" &&
+func (row alibabaBackup) recoverableFor(source, engine string) bool {
+	return (engine == "mysql" || engine == "postgresql") && row.DBInstanceId == source && strings.EqualFold(row.Engine, engine) &&
+		provider.ValidDatabaseRecoveryBackupID(provider.AlibabaECS, engine, row.BackupId.String()) && row.BackupType == "FullBackup" &&
 		row.BackupStatus == "Success" && row.BackupMethod == "Snapshot" && row.IsAvail != nil && *row.IsAvail == 1
 }
 

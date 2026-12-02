@@ -65,6 +65,16 @@ const alibaba: Placement = {
   ],
 }
 
+const alibabaPostgres: Placement = {
+  ...alibaba, engine: 'postgresql', storageType: undefined,
+  policy: translate('ui.restore_into_the_dedicated_vpc_specified_in_the_operations_config'),
+  fields: [
+    ...alibaba.fields.filter((field) => field.name !== 'storage_gib'),
+    { name: 'storage_type', label: translate('ui.target_disk_type'), type: 'select', options: ['cloud_essd', 'cloud_essd2', 'cloud_essd3', 'general_essd'] },
+    { name: 'storage_gib', label: translate('ui.capacity_gib'), type: 'number', min: 20, max: 64000, step: 5 },
+  ],
+}
+
 const tencentNetworkFields = [
   { name: 'vpc_id', label: translate('ui.target_vpc_id'), type: 'text', pattern: vpc },
   { name: 'subnet_id', label: translate('ui.target_subnet_id'), type: 'text', pattern: z.string().regex(/^subnet-[a-z0-9]{1,120}$/) },
@@ -101,6 +111,7 @@ export function recoveryPlacement(asset: Asset): Placement | undefined {
   const { product, engine } = asset.database_instance
   if (asset.provider === 'huawei-ecs' && product === 'huawei-rds') return huaweiByEngine.get(engine)
   if (asset.provider === 'tencent-cvm' && product === 'tencent-postgresql' && engine === 'postgresql' && asset.id.startsWith('postgres-')) return tencentPostgres
+  if (asset.provider === 'alibaba-ecs' && product === 'alibaba-rds' && engine === 'postgresql' && asset.id.startsWith('pgm-')) return alibabaPostgres
   if (engine !== 'mysql') return undefined
   if (asset.provider === 'tencent-cvm' && product === 'tencent-cdb' && asset.id.startsWith('cdb-')) return tencent
   if (asset.provider === 'alibaba-ecs' && product === 'alibaba-rds') return alibaba

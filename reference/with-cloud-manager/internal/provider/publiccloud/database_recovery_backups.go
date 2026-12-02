@@ -83,7 +83,7 @@ func (c *Client) checkAlibabaRecoveryBackup(ctx context.Context, region string, 
 	}
 	if result.TotalRecordCount.String() != "1" || result.PageNumber.String() != "1" || result.PageRecordCount.String() != "1" ||
 		len(result.Items.Backup) != 1 || result.Items.Backup[0].BackupId.String() != spec.BackupID ||
-		!result.Items.Backup[0].recoverableFor(spec.SourceID) {
+		!result.Items.Backup[0].recoverableFor(spec.SourceID, spec.RecoveryEngine()) {
 		return &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	row := result.Items.Backup[0]
