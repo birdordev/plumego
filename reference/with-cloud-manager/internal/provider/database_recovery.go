@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -20,14 +21,24 @@ type DatabaseRecoveryPlacement struct {
 }
 
 type DatabaseRecovery struct {
-	SourceID            string    `json:"source_id"`
-	Name                string    `json:"name"`
-	RestoreTime         time.Time `json:"restore_time,omitzero"`
-	BackupID            string    `json:"backup_id,omitempty"`
-	Engine              string    `json:"engine,omitempty"`
-	DestinationID       string    `json:"destination_id,omitempty"`
-	DestinationRevision int64     `json:"destination_revision,omitempty"`
+	SourceID            string                `json:"source_id"`
+	Name                string                `json:"name"`
+	RestoreTime         time.Time             `json:"restore_time,omitzero"`
+	BackupID            string                `json:"backup_id,omitempty"`
+	Engine              string                `json:"engine,omitempty"`
+	DestinationID       string                `json:"destination_id,omitempty"`
+	DestinationRevision int64                 `json:"destination_revision,omitempty"`
+	DatabaseNames       DatabaseRecoveryNames `json:"database_names,omitempty"`
 	DatabaseRecoveryPlacement
+}
+
+func (spec DatabaseRecovery) Equal(other DatabaseRecovery) bool {
+	return spec.SourceID == other.SourceID && spec.Name == other.Name &&
+		spec.RestoreTime.Equal(other.RestoreTime) && spec.BackupID == other.BackupID &&
+		spec.Engine == other.Engine && spec.DestinationID == other.DestinationID &&
+		spec.DestinationRevision == other.DestinationRevision &&
+		spec.DatabaseRecoveryPlacement == other.DatabaseRecoveryPlacement &&
+		slices.Equal(spec.DatabaseNames, other.DatabaseNames)
 }
 
 type DatabaseRecoverer interface {
@@ -133,6 +144,10 @@ func validAlibabaRecoveryStorage(engine, storage string) bool {
 func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 	at := spec.RestoreTime.UTC()
 	placement := spec.DatabaseRecoveryPlacement
+	if spec.DatabaseNames != nil &&
+		(vendor != TencentCVM || spec.RecoveryEngine() != "sqlserver" || !spec.DatabaseNames.valid()) {
+		return false
+	}
 	if spec.DestinationID != "" || spec.DestinationRevision != 0 || (vendor == TencentCVM && spec.RecoveryEngine() == "sqlserver") {
 		fromBackup := spec.BackupID != "" && at.IsZero() && ValidDatabaseRecoveryBackupID(vendor, "sqlserver", spec.BackupID)
 		fromPoint := spec.BackupID == "" && at.Year() >= 1970 && at.Year() <= 9999 && at.Nanosecond() == 0

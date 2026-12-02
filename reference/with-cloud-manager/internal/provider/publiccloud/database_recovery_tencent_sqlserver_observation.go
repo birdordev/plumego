@@ -27,11 +27,7 @@ func (c *Client) observeTencentSQLServerRecovery(ctx context.Context, region str
 	if target.InstanceId == "" {
 		return provider.Object{}, nil
 	}
-	point, err := c.tencentSQLServerRecoveryPoint(spec)
-	if err != nil {
-		return provider.Object{}, err
-	}
-	expected, err := c.tencentSQLServerRecoveryNames(ctx, region, spec, token, point)
+	expected, err := c.tencentSQLServerExpectedRecoveryNames(ctx, region, spec, token)
 	if err != nil {
 		return provider.Object{}, err
 	}
@@ -48,6 +44,17 @@ func (c *Client) observeTencentSQLServerRecovery(ctx context.Context, region str
 		}
 	}
 	return target.asset(region, target.InstanceId, target.Name, provider.TencentSQLServer, "sqlserver", target.Version)
+}
+
+func (c *Client) tencentSQLServerExpectedRecoveryNames(ctx context.Context, region string, spec provider.DatabaseRecovery, token string) ([]tencentSQLServerRecoveryName, error) {
+	if len(spec.DatabaseNames) != 0 {
+		return tencentSQLServerSelectedRecoveryNames(spec, token), nil
+	}
+	point, err := c.tencentSQLServerRecoveryPoint(spec)
+	if err != nil {
+		return nil, err
+	}
+	return c.tencentSQLServerRecoveryNames(ctx, region, spec, token, point)
 }
 
 func (c *Client) checkTencentSQLServerRecoveryFlow(ctx context.Context, region string, spec provider.DatabaseRecovery, flow int64) (bool, error) {

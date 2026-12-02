@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,14 +18,16 @@ import (
 )
 
 const (
-	sqlRecoverySource = "mssql-recoverysource"
-	sqlRecoveryTarget = "mssql-recoverytarget"
-	sqlRecoveryVPC    = "vpc-isolatedrds"
-	sqlRecoverySubnet = "subnet-isolatedrds"
-	sqlRecoveryGroup  = "sg-isolatedrds"
-	sqlRecoveryZone   = "ap-guangzhou-3"
-	sqlRecoveryFlow   = 128374
-	sqlRecoveryDB     = "fixture_private_database"
+	sqlRecoverySource       = "mssql-recoverysource"
+	sqlRecoveryTarget       = "mssql-recoverytarget"
+	sqlRecoveryVPC          = "vpc-isolatedrds"
+	sqlRecoverySubnet       = "subnet-isolatedrds"
+	sqlRecoveryGroup        = "sg-isolatedrds"
+	sqlRecoveryZone         = "ap-guangzhou-3"
+	sqlRecoveryFlow         = 128374
+	sqlRecoveryDB           = "fixture_private_database"
+	sqlRecoveryOtherDB      = "fixture_second_database"
+	sqlRecoveryUnselectedDB = "fixture_unselected_database"
 )
 
 const (
@@ -37,14 +41,16 @@ const (
 	sqlRecoveryWindowDrift
 	sqlRecoveryIncompleteDatabaseSet
 	sqlRecoveryWrongRestoreTime
+	sqlRecoverySelectionDrift
 )
 
 type tencentSQLRecoveryFixture struct {
 	databaseBackupsFixture
 	mode, writes atomic.Int32
 	operation    atomic.Pointer[string]
-	created      atomic.Pointer[string]
+	created      atomic.Pointer[[]string]
 	point        time.Time
+	selected     bool
 }
 
 type sqlRecoveryNativeRequest struct {
@@ -145,7 +151,14 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 			input.InstanceId == f.id && input.Offset == 0 && input.Group == 1 && input.Type == 1 &&
 				input.StartTime < input.EndTime && (inventory || exactLookup)
 	case "DescribeDBRestoreTime":
-		return map[string]any{"TotalCount": 1, "Details": []any{map[string]string{"OldName": sqlRecoveryDB}}},
+		names := []any{map[string]string{"OldName": sqlRecoveryDB}}
+		if f.selected {
+			names = append(names, map[string]string{"OldName": sqlRecoveryUnselectedDB})
+			if mode != sqlRecoverySelectionDrift {
+				names = append(names, map[string]string{"OldName": sqlRecoveryOtherDB})
+			}
+		}
+		return map[string]any{"TotalCount": len(names), "Details": names},
 			input.InstanceId == f.id && input.TargetInstanceId == sqlRecoveryTarget && (exactBackup && restoreType == 1 || exactPoint)
 	case "DescribeRestoreTimeRange":
 		start := f.point.Add(-time.Minute)
@@ -170,38 +183,56 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 		}
 		names := []any{}
 		got := f.created.Load()
-		if got != nil || mode == sqlRecoveryOccupiedTarget {
-			name := "unrelated"
-			if got != nil && mode != sqlRecoveryWrongDatabase {
-				name = *got
+		if got != nil && mode != sqlRecoveryWrongDatabase {
+			for _, name := range *got {
+				names = append(names, fixtureSQLRecoveryDatabase(name))
 			}
-			names = append(names, fixtureSQLRecoveryDatabase(name))
+		} else if got != nil || mode == sqlRecoveryOccupiedTarget {
+			names = append(names, fixtureSQLRecoveryDatabase("unrelated"))
 		}
 		return map[string]any{"TotalCount": len(names), "DBInstances": []any{map[string]any{
 			"InstanceId": sqlRecoveryTarget, "DBDetails": names,
 		}}}, id == sqlRecoveryTarget
 	case "RestoreInstance", "RollbackInstance":
 		token := f.operation.Load()
+		expected := []string{sqlRecoveryDB}
+		if f.selected {
+			expected = append(expected, sqlRecoveryOtherDB)
+		}
 		if token == nil || input.InstanceId != f.id || input.TargetInstanceId != sqlRecoveryTarget ||
-			input.Type != 1 || len(input.RenameRestore) != 1 {
+			input.Type != 1 || len(input.RenameRestore) != len(expected) {
 			return nil, false
 		}
-		hash := sha256.Sum256([]byte(sqlRecoveryDB))
-		name := "cmp_" + *token + "_" + hex.EncodeToString(hash[:16])
+		source, hashBytes := "", 16
 		if restoreType == 0 {
-			if !exactPoint || action != "RollbackInstance" || len(input.DBs) != 1 || input.DBs[0] != sqlRecoveryDB {
+			if !exactPoint || action != "RollbackInstance" || !slices.Equal(input.DBs, expected) {
 				return nil, false
 			}
-			digest := sha256.Sum256([]byte(f.point.Format(time.RFC3339) + "\x00" + sqlRecoveryDB))
-			name = "cmp_" + *token + "_" + hex.EncodeToString(digest[:16]) + "_" + hex.EncodeToString(hash[:12])
+			source, hashBytes = f.point.Format(time.RFC3339), 12
+			if f.selected {
+				source = "time:" + source
+			}
 		} else if !exactBackup || input.Time != "" || action != "RestoreInstance" || len(input.DBs) != 0 {
 			return nil, false
+		} else if f.selected {
+			source, hashBytes = "backup:"+sqlServerPackagedBackupID, 12
 		}
-		if input.RenameRestore[0].OldName != sqlRecoveryDB || input.RenameRestore[0].NewName != name {
-			return nil, false
+		prefix := "cmp_" + *token + "_"
+		if source != "" {
+			digest := sha256.Sum256([]byte(source + "\x00" + strings.Join(expected, "\x00")))
+			prefix += hex.EncodeToString(digest[:16]) + "_"
+		}
+		created := make([]string, len(expected))
+		for i, oldName := range expected {
+			hash := sha256.Sum256([]byte(oldName))
+			name := prefix + hex.EncodeToString(hash[:hashBytes])
+			if input.RenameRestore[i].OldName != oldName || input.RenameRestore[i].NewName != name {
+				return nil, false
+			}
+			created[i] = name
 		}
 		f.writes.Add(1)
-		f.created.Store(&name)
+		f.created.Store(&created)
 		return map[string]any{"FlowId": sqlRecoveryFlow}, true
 	case "DescribeRestoreTask":
 		id := sqlRecoveryTarget

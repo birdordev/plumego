@@ -393,7 +393,11 @@ Worker 私有凭据配置的 `tencent_sqlserver_recovery_targets` 以目标实�
 
 备份恢复通过 `RestoreInstance`，时间点恢复通过 `RollbackInstance`，两条路径都使用非覆盖模式。时间点派发前会刷新厂商窗口，核对该点可恢复库与源上现有用户库完全一致。库名还会绑定所选时间和完整清单的摘要，防止对账时用变动过的清单确认旧操作。Worker 用原生流程 ID 核对源、目标、地域、任务类型、所选时间和恢复后的库集合。 [回档数据库查询](https://cloud.tencent.com/document/product/238/101742) · [按时间点恢复](https://cloud.tencent.com/document/product/238/19949) · [按备份集恢复](https://cloud.tencent.com/document/product/238/19950) · [回档任务列表](https://cloud.tencent.com/document/product/238/101741)
 
-完整回执支持独立审批人只读续查，回执丢失转待复核并保留写入互斥。回退前暂停受理，由已有版本排空备份主题 `cmp.database-recovery.tencent-sqlserver.v1`，并用支持时间点主题 `cmp.database-recovery.tencent-sqlserver-point.v1` 的 Worker 排空时间点任务。真实账号启用前需验收最小 IAM、目标隔离和数据可读性。跨地域和部分库恢复需要独立的恢复证据。
+应用 `0294_tencent_sqlserver_selected_recovery` 并升级 API 和 Worker 后，打包备份和时间点都可按库恢复。控制台选择“指定数据库”后每行输入一个源库名称，API 和 CLI 在原请求中增加 `database_names` 数组。填写 1 至 32 个互不重复的精确库名，请求正文上限为 4096 字节。省略字段表示恢复全部库，空数组或 `null` 会被拒绝。选择顺序不影响幂等重放，修改所选库须使用新的幂等键并重新审批。申请保存所填库名，供有权限的项目成员和审批人核对。
+
+按库派发前核对厂商的恢复清单，任一所选库缺失即停止。按时间点向厂商发送所选 `DBs` 和重命名映射，按备份只发送重命名映射。目标库名绑定审批名单和恢复来源，完成后核对目标上的实际库集合。只读续查使用已批准的固定名单，源端恢复清单的变化不会改写预期结果。所填名单外的源库名和厂商生成的目标库名仅用于预检和对账。 [回档数据库查询](https://cloud.tencent.com/document/product/238/101742) · [按备份集恢复](https://cloud.tencent.com/document/product/238/19950)
+
+完整回执支持独立审批人只读续查，回执丢失转待复核并保留写入互斥。回退前暂停受理，按各自 Worker 版本排空整库备份主题 `cmp.database-recovery.tencent-sqlserver.v1`、整库时间点主题 `cmp.database-recovery.tencent-sqlserver-point.v1` 和指定库主题 `cmp.database-recovery.tencent-sqlserver-selected.v1`。真实账号启用前需验收最小 IAM、目标隔离和所选库的数据可读性。跨地域和单库备份文件需要独立的恢复证据。
 
 ## 华为云 RDS PostgreSQL 和 SQL Server 恢复到新实例
 

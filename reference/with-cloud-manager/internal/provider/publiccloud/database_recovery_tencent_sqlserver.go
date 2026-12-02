@@ -81,9 +81,16 @@ func (c *Client) prepareTencentSQLServerRecovery(ctx context.Context, region str
 	var databases []string
 	if point.Time != "" {
 		action = "RollbackInstance"
-		databases, err = c.checkTencentSQLServerPointDatabaseSet(ctx, region, spec.SourceID, names)
-		if err != nil {
-			return nil, err
+		if len(spec.DatabaseNames) != 0 {
+			databases = make([]string, len(names))
+			for i, name := range names {
+				databases[i] = name.OldName
+			}
+		} else {
+			databases, err = c.checkTencentSQLServerPointDatabaseSet(ctx, region, spec.SourceID, names)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	input := struct {
@@ -183,6 +190,14 @@ func (c *Client) tencentSQLServerRecoveryNames(ctx context.Context, region strin
 		seen[strings.ToLower(db.OldName)] = struct{}{}
 		oldNames = append(oldNames, db.OldName)
 	}
+	if len(spec.DatabaseNames) != 0 {
+		for _, name := range spec.DatabaseNames {
+			if !slices.Contains(oldNames, name) {
+				return nil, &provider.Failure{Kind: provider.CreationBlocked}
+			}
+		}
+		return tencentSQLServerSelectedRecoveryNames(spec, token), nil
+	}
 	size := 16
 	if point.Time != "" {
 		slices.Sort(oldNames)
@@ -191,10 +206,25 @@ func (c *Client) tencentSQLServerRecoveryNames(ctx context.Context, region strin
 		token += "_" + hex.EncodeToString(digest[:16])
 		size = 12
 	}
+	return tencentSQLServerRenamePlan(oldNames, token, size), nil
+}
+
+func tencentSQLServerSelectedRecoveryNames(spec provider.DatabaseRecovery, token string) []tencentSQLServerRecoveryName {
+	oldNames := slices.Sorted(slices.Values(spec.DatabaseNames))
+	source := "backup:" + spec.BackupID
+	if spec.BackupID == "" {
+		source = "time:" + spec.RestoreTime.UTC().Format(time.RFC3339)
+	}
+	digest := sha256.Sum256([]byte(source + "\x00" + strings.Join(oldNames, "\x00")))
+	token += "_" + hex.EncodeToString(digest[:16])
+	return tencentSQLServerRenamePlan(oldNames, token, 12)
+}
+
+func tencentSQLServerRenamePlan(oldNames []string, token string, hashBytes int) []tencentSQLServerRecoveryName {
 	names := make([]tencentSQLServerRecoveryName, len(oldNames))
 	for i, name := range oldNames {
 		hash := sha256.Sum256([]byte(name))
-		names[i] = tencentSQLServerRecoveryName{OldName: name, NewName: fmt.Sprintf("cmp_%s_%s", token, hex.EncodeToString(hash[:size]))}
+		names[i] = tencentSQLServerRecoveryName{OldName: name, NewName: fmt.Sprintf("cmp_%s_%s", token, hex.EncodeToString(hash[:hashBytes]))}
 	}
-	return names, nil
+	return names
 }

@@ -87,6 +87,8 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 腾讯云 SQL Server 夹具覆盖跨项目目标、过期归属版本、源和目标的写入互斥、取消后释放保留、已占用目标、开放入站和不合格备份的拦截。时间点用例核对快照版本、秒级精度、源端实时窗口漂移、可恢复清单缺库和厂商记录的时间不一致，两种方式都覆盖派发和结算回执丢失、只读续查及单次终态投递。
 
+按库恢复对打包备份和时间点分别验收。签名协议夹具核对厂商收到的名单和重命名映射，PostgreSQL 覆盖无效名单、幂等重放、批准后不可改写、旧队列主题拒绝、缺少所选库时拦截，以及源清单变化后的只读对账。项目操作详情只披露申请人填写的名单。
+
 ## CMDB 消费端本地验收
 
 在云管模块运行 `go test ./app/integration/api -run '^TestAcceptanceCMDBConsumer$' -count=1 -v`，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。测试通过 HTTPS 来源、镜像库和消费库核对多页变更、后续页内容被改写但条数相同时拒绝应用、检查点事务失败、双副本竞争及断档恢复。

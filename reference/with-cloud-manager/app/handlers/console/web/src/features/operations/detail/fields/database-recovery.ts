@@ -16,6 +16,8 @@ export function databaseRecoveryFields(operation: OperationDetail): DetailField[
   if (intent.destination_id) return [...fields,
     [translate('ui.target_database'), intent.destination_id],
     [translate('ui.sqlserver_recovery_destination_revision'), intent.destination_revision],
+    [translate('ui.sqlserver_recovery_database_names'), intent.database_names?.map((name) => JSON.stringify(name)).join(', ') ??
+      translate('ui.sqlserver_recovery_all_databases')],
   ]
   return [
     ...fields, [translate('ui.destination_name'), intent.name], [translate('ui.target_database'), intent.target_id],

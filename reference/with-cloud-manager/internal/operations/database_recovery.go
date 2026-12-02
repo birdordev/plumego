@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/birdordev/plumego/x/messaging/mq"
@@ -24,6 +25,7 @@ const AlibabaPostgresRecoveryMigration = "0290_alibaba_postgres_recovery"
 const AlibabaSQLServerRecoveryMigration = "0291_alibaba_sqlserver_recovery"
 const TencentSQLServerRecoveryMigration = "0292_tencent_sqlserver_recovery"
 const TencentSQLServerPointRecoveryMigration = "0293_tencent_sqlserver_point_recovery"
+const TencentSQLServerSelectedRecoveryMigration = "0294_tencent_sqlserver_selected_recovery"
 const recoverDatabaseInstance = "recover-database-instance"
 const databaseRecoveryBackupTopic = "cmp.database-recovery.backup.v1"
 const huaweiDatabaseRecoveryTopic = "cmp.database-recovery.huawei.v1"
@@ -32,10 +34,14 @@ const alibabaPostgresRecoveryTopic = "cmp.database-recovery.alibaba-postgresql.v
 const alibabaSQLServerRecoveryTopic = "cmp.database-recovery.alibaba-sqlserver.v1"
 const tencentSQLServerRecoveryTopic = "cmp.database-recovery.tencent-sqlserver.v1"
 const tencentSQLServerPointRecoveryTopic = "cmp.database-recovery.tencent-sqlserver-point.v1"
+const tencentSQLServerSelectedRecoveryTopic = "cmp.database-recovery.tencent-sqlserver-selected.v1"
 const extendedDatabaseRecoveryAttempts = 1921
 
-func databaseRecoveryTopic(sourceID, engine string, fromBackup bool) string {
+func databaseRecoveryTopic(sourceID, engine string, fromBackup, selected bool) string {
 	if engine == "sqlserver" && provider.ValidDatabaseRecoveryInstanceID(provider.TencentCVM, engine, sourceID) {
+		if selected {
+			return tencentSQLServerSelectedRecoveryTopic
+		}
 		if !fromBackup {
 			return tencentSQLServerPointRecoveryTopic
 		}
@@ -91,6 +97,10 @@ func MigrateTencentSQLServerPointRecovery(ctx context.Context, db *sql.DB) error
 	return dbschema.Apply(ctx, db, TencentSQLServerPointRecoveryMigration)
 }
 
+func MigrateTencentSQLServerSelectedRecovery(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, TencentSQLServerSelectedRecoveryMigration)
+}
+
 type DatabaseRecoveryInput struct {
 	Account    string    `json:"account"`
 	Region     string    `json:"region"`
@@ -109,6 +119,9 @@ func (s Store) SubmitDatabaseRecovery(ctx context.Context, token string, scope i
 	input.ObservedAt, input.RestoreTime = input.ObservedAt.UTC(), input.RestoreTime.UTC()
 	if input.ObservedAt.IsZero() || (!input.ValidFor(provider.HuaweiECS) && !input.ValidFor(provider.AlibabaECS) && !input.ValidFor(provider.TencentCVM)) {
 		return Operation{}, ErrInvalid
+	}
+	if len(input.DatabaseNames) != 0 {
+		input.DatabaseNames = slices.Sorted(slices.Values(input.DatabaseNames))
 	}
 	data, err := json.Marshal(struct {
 		DatabaseRecoveryInput
@@ -178,15 +191,17 @@ func checkDatabaseRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(spec, &w.databaseRecovery); err != nil {
+	var recovery provider.DatabaseRecovery
+	if err := json.Unmarshal(spec, &recovery); err != nil {
 		return err
 	}
+	w.databaseRecovery = recovery
 	target, beforeWrite, err := resolveApprovedAssetChange(ctx, tx, w, scopeID, observer, provider.DatabaseInstance)
 	if err != nil {
 		return err
 	}
 	if !w.databaseRecovery.ValidFor(target.Provider) || w.databaseRecovery.SourceID != w.AssetID ||
-		(w.queueTopic != "" && w.queueTopic != databaseRecoveryTopic(w.AssetID, w.databaseRecovery.RecoveryEngine(), w.databaseRecovery.BackupID != "")) ||
+		(w.queueTopic != "" && w.queueTopic != databaseRecoveryTopic(w.AssetID, w.databaseRecovery.RecoveryEngine(), w.databaseRecovery.BackupID != "", len(w.databaseRecovery.DatabaseNames) != 0)) ||
 		(!beforeWrite && target.CredentialRevision != w.credential) {
 		return identity.ErrAccountStale
 	}
