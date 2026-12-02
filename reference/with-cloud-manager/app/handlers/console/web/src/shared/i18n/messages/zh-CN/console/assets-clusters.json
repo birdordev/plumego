@@ -1,4 +1,8 @@
 {
+  "kubernetes.restart.title": "滚动重启",
+  "kubernetes.restart.submit": "提交滚动重启",
+  "kubernetes.restart.hint": "需要独立审批。Worker 核对工作负载稳定后执行重启，并验证所有 Pod 收敛。",
+  "kubernetes.restart.generation": "审批绑定的代次",
   "ui.workload_watch_last_round": "最近已提交订阅轮次开始于 {{0}}",
   "ui.workload_watch_loading": "正在读取订阅状态…",
   "ui.workload_watch_not_configured": "未配置",

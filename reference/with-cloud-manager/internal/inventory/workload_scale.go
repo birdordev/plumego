@@ -70,6 +70,37 @@ func workloadChangeActive(ctx context.Context, tx *sql.Tx, scopeID int64, id str
 
 // RecordWorkloadScale 用本轮读回更新副本数，并拒绝覆盖冲突的较新盘点。
 func RecordWorkloadScale(ctx context.Context, tx *sql.Tx, scope MutationTarget, id string, change provider.WorkloadScaleChange, readStarted time.Time) error {
+	return recordWorkloadChange(ctx, tx, scope, id, change.WorkloadScaleTarget, readStarted, func(item *provider.ClusterWorkload, newerSnapshot bool) (bool, error) {
+		if item.Desired != nil && *item.Desired == change.Desired {
+			return false, nil
+		}
+		if newerSnapshot || item.Desired == nil || *item.Desired != change.Current {
+			return false, identity.ErrAccountStale
+		}
+		item.Desired, item.Ready, item.Generation = &change.Desired, nil, 0
+		return true, nil
+	})
+}
+
+func RecordWorkloadRestart(ctx context.Context, tx *sql.Tx, scope MutationTarget, id string, change provider.WorkloadRestartChange, readStarted time.Time) error {
+	return recordWorkloadChange(ctx, tx, scope, id, change.WorkloadScaleTarget, readStarted, func(item *provider.ClusterWorkload, newerSnapshot bool) (bool, error) {
+		if item.Desired == nil || *item.Desired != change.Replicas {
+			return false, identity.ErrAccountStale
+		}
+		if item.Generation == change.Generation+1 && item.Ready != nil && *item.Ready == change.Replicas {
+			return false, nil
+		}
+		if newerSnapshot || item.Generation != change.Generation {
+			return false, identity.ErrAccountStale
+		}
+		item.Generation, item.Ready = change.Generation+1, &change.Replicas
+		return true, nil
+	})
+}
+
+func recordWorkloadChange(ctx context.Context, tx *sql.Tx, scope MutationTarget, id string, target provider.WorkloadScaleTarget,
+	readStarted time.Time, update func(*provider.ClusterWorkload, bool) (bool, error),
+) error {
 	var raw []byte
 	var snapshotStarted time.Time
 	err := tx.QueryRowContext(ctx, `SELECT workloads,refresh_started_at FROM cmp_cluster_workloads
@@ -80,7 +111,7 @@ func RecordWorkloadScale(ctx context.Context, tx *sql.Tx, scope MutationTarget, 
 	case err != nil:
 		return err
 	default:
-		if err := updateWorkloadScaleSnapshot(ctx, tx, scope.ScopeID, id, raw, change, snapshotStarted.After(readStarted), readStarted); err != nil {
+		if err := updateWorkloadSnapshot(ctx, tx, scope.ScopeID, id, raw, target, snapshotStarted.After(readStarted), readStarted, update); err != nil {
 			return err
 		}
 	}
@@ -89,8 +120,8 @@ func RecordWorkloadScale(ctx context.Context, tx *sql.Tx, scope MutationTarget, 
 	return err
 }
 
-func updateWorkloadScaleSnapshot(ctx context.Context, tx *sql.Tx, scopeID int64, id string, raw []byte,
-	change provider.WorkloadScaleChange, newerSnapshot bool, readStarted time.Time,
+func updateWorkloadSnapshot(ctx context.Context, tx *sql.Tx, scopeID int64, id string, raw []byte,
+	target provider.WorkloadScaleTarget, newerSnapshot bool, readStarted time.Time, update func(*provider.ClusterWorkload, bool) (bool, error),
 ) error {
 	var items []provider.ClusterWorkload
 	if err := json.Unmarshal(raw, &items); err != nil {
@@ -98,16 +129,13 @@ func updateWorkloadScaleSnapshot(ctx context.Context, tx *sql.Tx, scopeID int64,
 	}
 	for i := range items {
 		item := &items[i]
-		if item.UID != change.UID || item.Namespace != change.Namespace || item.Kind != change.Kind || item.Name != change.Name {
+		if item.UID != target.UID || item.Namespace != target.Namespace || item.Kind != target.Kind || item.Name != target.Name {
 			continue
 		}
-		if item.Desired != nil && *item.Desired == change.Desired {
-			return nil
+		changed, err := update(item, newerSnapshot)
+		if err != nil || !changed {
+			return err
 		}
-		if newerSnapshot || item.Desired == nil || *item.Desired != change.Current {
-			return identity.ErrAccountStale
-		}
-		item.Desired, item.Ready = &change.Desired, nil
 		encoded, err := encodeClusterItems(items, workloadSnapshots.maxBytes, provider.NormalizeClusterWorkloads)
 		if err != nil {
 			return err

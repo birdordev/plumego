@@ -7,6 +7,7 @@ platform:
   priority-cloud-workload-scale-access-preflight: project-owned-snapshot-and-worker-bound-kubernetes-update-authorization-review
   priority-cloud-workload-scale-to-zero: explicit-worker-opt-in-independent-review-and-statefulset-claim-retention-check
   signed-workload-rollout-convergence: controller-replica-counts-and-observed-pod-ownership-with-statefulset-revision-proof
+  priority-cloud-workload-restart: independently-approved-generation-bound-and-conditional-pod-template-rollout-with-read-only-recovery
   signed-workload-access-preflight: approved-build-and-provider-version-bound-to-operation-admission-snapshot-and-revisions
   signed-workload-hpa-block-evidence: approved-worker-revision-and-anchored-terminal-reason-with-zero-dispatch
   signed-power-receipt-loss-readback: ordered-ledger-evidence-for-one-dispatch-and-read-only-start-or-stop-convergence
@@ -239,6 +240,7 @@ providers:
     kubernetes-workload-watch-recovery: resume-after-disconnect-and-relist-expired-collection
     kubernetes-workload-scale: independently-approved-deployment-and-statefulset-replica-count
     kubernetes-workload-scale-recovery: uid-and-resource-version-conditional-single-write-with-readback
+    kubernetes-workload-restart: optional-credential-separated-deployment-and-statefulset-rolling-restart
     kubernetes-workload-evidence: namespace-uid-bound-kubernetes-tls-fixture-and-postgresql
     kubernetes-missing-evidence: scope-wide-verified-cluster-list
     cache-missing-evidence: scope-wide-exact-instance-list
@@ -350,6 +352,7 @@ providers:
     kubernetes-workload-watch-recovery: resume-after-disconnect-and-relist-expired-collection
     kubernetes-workload-scale: independently-approved-deployment-and-statefulset-replica-count
     kubernetes-workload-scale-recovery: uid-and-resource-version-conditional-single-write-with-readback
+    kubernetes-workload-restart: optional-credential-separated-deployment-and-statefulset-rolling-restart
     kubernetes-workload-evidence: namespace-uid-bound-kubernetes-tls-fixture-and-postgresql
     kubernetes-missing-evidence: scope-wide-verified-cluster-list
     cache-missing-evidence: scope-wide-exact-instance-list
@@ -458,6 +461,7 @@ providers:
     kubernetes-workload-watch-recovery: resume-after-disconnect-and-relist-expired-collection
     kubernetes-workload-scale: independently-approved-deployment-and-statefulset-replica-count
     kubernetes-workload-scale-recovery: uid-and-resource-version-conditional-single-write-with-readback
+    kubernetes-workload-restart: optional-credential-separated-deployment-and-statefulset-rolling-restart
     kubernetes-workload-evidence: namespace-uid-bound-kubernetes-tls-fixture-and-postgresql
     kubernetes-missing-evidence: scope-wide-verified-cluster-list
     cache-missing-evidence: scope-wide-exact-instance-list

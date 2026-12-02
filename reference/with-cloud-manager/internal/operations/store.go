@@ -67,6 +67,7 @@ type Operation struct {
 	DatabaseRecoveryIntent          *DatabaseRecoveryView          `json:"database_recovery_intent,omitempty"`
 	WorkloadScaleIntent             *provider.WorkloadScaleChange  `json:"workload_scale_intent,omitempty"`
 	WorkloadScaleAdmission          *WorkloadScaleAdmission        `json:"workload_scale_admission,omitempty"`
+	WorkloadRestartIntent           *WorkloadRestartIntent         `json:"workload_restart_intent,omitempty"`
 	ID                              string                         `json:"id"`
 	Account                         string                         `json:"account"`
 	Region                          string                         `json:"region"`
@@ -118,17 +119,18 @@ type NetworkSpecView struct {
 }
 
 type Store struct {
-	connectWorkloadScaler ConnectWorkloadScaler
-	connectBudgeted       ConnectBudgetedOperator
-	powerObservation      *powerOperationObservation
-	readBudget            *operationReadBudget
-	db                    *sql.DB
-	queue                 *mqstore.SQLStore
-	observationOnly       bool
-	rotateTenants         bool
-	workerTenant          string
-	workerScopeTable      string
-	dispatchRevision      string
+	connectWorkloadScaler    ConnectWorkloadScaler
+	connectWorkloadRestarter ConnectWorkloadRestarter
+	connectBudgeted          ConnectBudgetedOperator
+	powerObservation         *powerOperationObservation
+	readBudget               *operationReadBudget
+	db                       *sql.DB
+	queue                    *mqstore.SQLStore
+	observationOnly          bool
+	rotateTenants            bool
+	workerTenant             string
+	workerScopeTable         string
+	dispatchRevision         string
 }
 
 func NewStore(db *sql.DB) Store {
@@ -762,6 +764,13 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 				return err
 			}
 		}
+		if err == nil && op.Action == restartWorkload {
+			intent, intentErr := readWorkloadRestartIntent(ctx, tx, op.ID)
+			if intentErr != nil {
+				return intentErr
+			}
+			op.WorkloadRestartIntent = &intent.WorkloadRestartIntent
+		}
 		if err == nil && op.Action == attachLoadBalancerBackend {
 			var intent LoadBalancerBackendAttachView
 			if err := tx.QueryRowContext(ctx, `SELECT i.product,i.target_group_id,i.instance_id,i.instance_revision,i.port,i.member_key,o.ownership_revision
@@ -967,6 +976,8 @@ func (s Store) enqueue(ctx context.Context, tx *sql.Tx, tenant string, op Operat
 
 func operationAttemptBudget(action, queueTopic string) int {
 	switch action {
+	case restartWorkload:
+		return 81
 	case createImage, copyImage:
 		return imageCreationAttempts
 	case createDatabaseBackup:

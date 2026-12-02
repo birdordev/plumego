@@ -10,16 +10,17 @@ import (
 const MaxClusterWorkloads = 5000
 
 type ClusterWorkload struct {
-	UID       string `json:"uid"`
-	Namespace string `json:"namespace"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Desired   *int   `json:"desired,omitempty"`
-	Ready     *int   `json:"ready,omitempty"`
-	Active    *int   `json:"active,omitempty"`
-	Succeeded *int   `json:"succeeded,omitempty"`
-	Failed    *int   `json:"failed,omitempty"`
-	Suspended *bool  `json:"suspended,omitempty"`
+	UID        string `json:"uid"`
+	Namespace  string `json:"namespace"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	Desired    *int   `json:"desired,omitempty"`
+	Ready      *int   `json:"ready,omitempty"`
+	Active     *int   `json:"active,omitempty"`
+	Succeeded  *int   `json:"succeeded,omitempty"`
+	Failed     *int   `json:"failed,omitempty"`
+	Suspended  *bool  `json:"suspended,omitempty"`
+	Generation int64  `json:"generation,string,omitempty"`
 }
 
 var workloadLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -74,7 +75,14 @@ func (w ClusterWorkload) Valid() bool {
 		return false
 	}
 	switch w.Kind {
-	case "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob":
+	case "Deployment", "StatefulSet":
+		if w.Generation < 0 {
+			return false
+		}
+	case "DaemonSet", "Job", "CronJob":
+		if w.Generation != 0 {
+			return false
+		}
 	default:
 		return false
 	}

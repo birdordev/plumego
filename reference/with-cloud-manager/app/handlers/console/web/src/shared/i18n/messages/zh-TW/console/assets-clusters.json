@@ -1,4 +1,8 @@
 {
+  "kubernetes.restart.title": "滾動重啟",
+  "kubernetes.restart.submit": "提交滾動重啟",
+  "kubernetes.restart.hint": "需要獨立核准。Worker 確認工作負載穩定後執行重啟，並驗證所有 Pod 收斂。",
+  "kubernetes.restart.generation": "核准綁定的世代",
   "ui.workload_watch_last_round": "最近已提交的訂閱輪次開始於 {{0}}",
   "ui.workload_watch_loading": "正在讀取訂閱狀態…",
   "ui.workload_watch_not_configured": "尚未設定",

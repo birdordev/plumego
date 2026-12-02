@@ -1,4 +1,8 @@
 {
+  "kubernetes.restart.title": "Rolling restart",
+  "kubernetes.restart.submit": "Submit rolling restart",
+  "kubernetes.restart.hint": "Independent approval is required. The worker restarts only a stable rolling workload and verifies that all Pods converge.",
+  "kubernetes.restart.generation": "Approved generation",
   "ui.workload_watch_last_round": "Latest committed watch round started at {{0}}",
   "ui.workload_watch_loading": "Reading watch status…",
   "ui.workload_watch_not_configured": "Not configured",

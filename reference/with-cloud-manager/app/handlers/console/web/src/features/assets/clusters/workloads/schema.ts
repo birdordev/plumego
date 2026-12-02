@@ -7,6 +7,7 @@ const workloadSchema = z.object({
   namespace: z.string().min(1).max(63),
   kind: z.enum(['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob']),
   name: z.string().min(1).max(253),
+  generation: z.string().regex(/^[1-9][0-9]{0,18}$/).optional(),
   desired: count.optional(),
   ready: count.optional(),
   active: count.optional(),

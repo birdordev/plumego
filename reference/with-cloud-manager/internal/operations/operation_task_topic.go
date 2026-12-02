@@ -10,6 +10,10 @@ import (
 
 func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
 	switch op.ResourceKind {
+	case provider.KubernetesCluster:
+		if op.Action == restartWorkload {
+			return workloadRestartTopic, nil
+		}
 	case provider.ObjectBucket:
 		if op.Action == enableBucketPublicAccessBlock {
 			return bucketPublicAccessBlockTopic, nil

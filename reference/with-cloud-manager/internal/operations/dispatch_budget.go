@@ -18,7 +18,7 @@ var errDispatchDeferred = errors.New("operation dispatch deferred by budget")
 // returns the most restrictive matching next_at so the caller defers the task to that
 // moment instead of immediately re-queuing into a hot loop.
 func takeDispatchBudget(ctx context.Context, tx *sql.Tx, w work) (retryAt time.Time, allowed bool, err error) {
-	if !publicCloudProvider(w.binding.Provider) || w.Action == scaleWorkload {
+	if !publicCloudProvider(w.binding.Provider) || w.Action == scaleWorkload || w.Action == restartWorkload {
 		return time.Time{}, true, nil
 	}
 	// The negative-infinity initial value for new rules is only used in database comparison; approved dispatch carries no retry time.

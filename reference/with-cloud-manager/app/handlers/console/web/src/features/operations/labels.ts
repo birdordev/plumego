@@ -50,6 +50,7 @@ export const actions: Readonly<Partial<Record<string, string>>> = {
   'create-dns-record': translate('ui.add_public_network_dns_records'),
   'delete-dns-record': translate('ui.remove_public_network_dns_records'),
   'scale-workload': translate('ui.adjust_working_load_copy'),
+  'restart-workload': translate('kubernetes.restart.title'),
   'update-dns-record': translate('ui.modify_a_public_network_dns_address_or_ttl'),
   'set-dns-record-status': translate('ui.demonet_dns_parsing'),
   'rename-load-balancer-listener': translate('ui.load_balance_listener_changed_name'),

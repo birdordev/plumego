@@ -56,8 +56,11 @@ type listMetadata struct {
 
 type workloadObject struct {
 	typeMeta
-	Metadata objectMeta `json:"metadata"`
-	Spec     struct {
+	Metadata struct {
+		objectMeta
+		Generation int64 `json:"generation"`
+	} `json:"metadata"`
+	Spec struct {
 		Replicas    *int  `json:"replicas"`
 		Completions *int  `json:"completions"`
 		Suspend     *bool `json:"suspend"`
@@ -77,7 +80,7 @@ func (w workloadObject) workload(kind string) provider.ClusterWorkload {
 	status := w.StatusFields
 	switch kind {
 	case "Deployment", "StatefulSet":
-		item.Desired, item.Ready = w.Spec.Replicas, status.ReadyReplicas
+		item.Desired, item.Ready, item.Generation = w.Spec.Replicas, status.ReadyReplicas, w.Metadata.Generation
 	case "DaemonSet":
 		item.Desired, item.Ready = status.DesiredNodes, status.ReadyNodes
 	case "Job":

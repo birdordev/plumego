@@ -232,3 +232,20 @@ Worker 以数据库时间记录伸缩读回的起点。结案时若已发布的�
 在签名门禁中可单独验证 HPA 拒绝用例。应用 `0261_workload_hpa_preflight_evidence` 后，来自干净提交的 Worker 会在失败事件中记录拒绝原因和构建版本。见[验证 HPA 托管目标在派发前被拒绝](../acceptance/release.md#验证-hpa-托管目标在派发前被拒绝)。
 
 启用 `require_workload_isolation` 后，每个成功扩缩容用例还须提供批准的订阅隔离清单、控制器日志和现场原始归档。门禁复算故障窗口和期限内的恢复快照，核对 API 和控制器的 Git 提交，并比对历史轮次和当前厂商盘点的版本及观测时间。见[订阅隔离发布验收](../acceptance/release.md#将订阅隔离证据纳入扩缩容发布)。
+
+## Deployment 与 StatefulSet 滚动重启
+
+应用 `0300_workload_restart`，升级 API、盘点控制器和长任务 Worker，再回采工作负载快照。新版快照附带字符串格式的 `generation`。部署绑定账号、地域、集群、命名空间与资源类型后，支持腾讯云 TKE、阿里云 ACK 和华为云 CCE。仅受理启用管理的集群内目标，要求 Deployment 或 StatefulSet 有 1 至 100 个副本。
+
+在 Worker 的云账号私有配置中，通过 `kubernetes_restart_writers` 为明确启用的 `地域/集群ID` 配置独立写入凭据文件的绝对路径。文件沿用工作负载只读配置格式，必须匹配云账号身份、凭据代次、TLS 信任和命名空间锚点。写入身份只需读取锚点和对明确授权的 `apps/deployments`、`apps/statefulsets` 执行 `patch`。只读身份还需读取目标资源并列举 Pod，Deployment 需要列举 ReplicaSet。重启和缩放各用独立的写入配置。
+
+API 使用 `POST /v1/tenants/{tenant}/projects/{project}/kubernetes-workloads/restart`，带 `Idempotency-Key` 和父集群归属版本 `If-Match`。正文提供 `account`、`region`、`asset_id`、`snapshot`、`uid`、`namespace`、`kind`、`name`。CLI 与控制台调用同一操作。受理返回 `202`，需要独立审批。
+
+```sh
+cloud-manager operations restart-workload tenant-id project-id \
+  --idempotency-key restart-042 --if-match 7 < restart.json
+```
+
+Worker 在写入前复核审批权限、快照记录的 UID、控制器代次与副本数，并要求原有 Pod 全部就绪。Paused、Recreate、OnDelete 或带分区的工作负载不满足派发条件。平台用 UID 与 `resourceVersion` 固定目标，一次条件更新 Pod 模板中的 `cloud-manager.plumego.io/restart-operation` 注解。扩缩容与重启共享集群的操作互斥。 [Kubernetes 条件更新](https://kubernetes.io/docs/reference/using-api/api-concepts/#updates-to-existing-resources)
+
+成功要求该操作的注解存在、控制器代次精确推进一代，且新版副本全部可用、旧 Pod 已退出。响应断开后只用只读身份核对，撤下写入配置后仍可通过操作中心或 `retry-observation` 继续观察。若 HPA、GitOps 或其他写入推进了代次，结果进入待复核。回退 Worker 前冻结新重启并收敛已派发操作。旧 Worker 不领取新版重启队列。

@@ -112,6 +112,10 @@ func (c *Client) sendJSON(ctx context.Context, method, path string, query url.Va
 }
 
 func (c *Client) sendJSONExpect(ctx context.Context, method, path string, query url.Values, body []byte, status int) (*http.Response, error) {
+	return c.sendKubernetesJSON(ctx, method, path, query, body, "application/json", status)
+}
+
+func (c *Client) sendKubernetesJSON(ctx context.Context, method, path string, query url.Values, body []byte, contentType string, status int) (*http.Response, error) {
 	target := c.endpoint + path
 	if len(query) != 0 {
 		target += "?" + query.Encode()
@@ -126,7 +130,7 @@ func (c *Client) sendJSONExpect(ctx context.Context, method, path string, query 
 	}
 	request.Header.Set("Accept", "application/json")
 	if body != nil {
-		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Content-Type", contentType)
 		request.GetBody = nil
 	}
 	request.Header.Set("Authorization", "Bearer "+c.config.Token)
@@ -139,7 +143,7 @@ func (c *Client) sendJSONExpect(ctx context.Context, method, path string, query 
 	}
 	if resp.StatusCode != status {
 		_ = resp.Body.Close()
-		if method == http.MethodPut && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusConflict ||
+		if (method == http.MethodPut || method == http.MethodPatch) && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusConflict ||
 			resp.StatusCode == http.StatusUnprocessableEntity || resp.StatusCode == http.StatusBadRequest) {
 			return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 		}

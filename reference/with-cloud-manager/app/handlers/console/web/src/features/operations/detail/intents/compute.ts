@@ -27,6 +27,9 @@ export const computeIntents = {
   workload_scale_intent: z.object({
     uid: text, namespace: text, kind: text, name: text, current_replicas: integer, replicas: integer,
   }).optional(),
+  workload_restart_intent: z.object({
+    uid: text, namespace: text, kind: text, name: text, generation: text, replicas: integer.positive(), snapshot: z.guid(),
+  }).optional(),
   image_copy_intent: z.object({
     account: text, region: text, asset_id: text, source_revision: integer, destination_account: text,
     destination_region: text, name: text, can_retry_observation: flag.optional(),

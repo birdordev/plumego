@@ -16,7 +16,7 @@ type convergenceWorkload struct {
 		Generation        int64      `json:"generation"`
 		DeletionTimestamp *time.Time `json:"deletionTimestamp"`
 	} `json:"metadata"`
-	Spec   scaleSpec         `json:"spec"`
+	Spec   convergenceSpec   `json:"spec"`
 	Status convergenceStatus `json:"status"`
 }
 
@@ -38,6 +38,12 @@ func (s convergenceStatus) valid(generation int64) bool {
 }
 
 func (c *Client) ReadWorkloadConvergence(ctx context.Context, target provider.WorkloadScaleTarget) (provider.WorkloadConvergence, error) {
+	return c.readWorkloadConvergence(ctx, target, nil)
+}
+
+func (c *Client) readWorkloadConvergence(ctx context.Context, target provider.WorkloadScaleTarget,
+	check func(convergenceWorkload) error,
+) (provider.WorkloadConvergence, error) {
 	if !target.Valid() || !slices.Contains(c.config.Namespaces, target.Namespace) {
 		return provider.WorkloadConvergence{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
@@ -48,6 +54,11 @@ func (c *Client) ReadWorkloadConvergence(ctx context.Context, target provider.Wo
 	before, err := c.readConvergenceWorkload(ctx, target, budget)
 	if err != nil {
 		return provider.WorkloadConvergence{}, err
+	}
+	if check != nil {
+		if err := check(before); err != nil {
+			return provider.WorkloadConvergence{}, err
+		}
 	}
 	sets, err := c.convergenceReplicaSets(ctx, target, budget)
 	if err != nil {
@@ -83,8 +94,16 @@ func (c *Client) ReadWorkloadConvergence(ctx context.Context, target provider.Wo
 	if err != nil {
 		return provider.WorkloadConvergence{}, err
 	}
+	if check != nil {
+		if err := check(after); err != nil {
+			return provider.WorkloadConvergence{}, err
+		}
+	}
 	if !maps.Equal(sets, afterSets) || after.Metadata != before.Metadata ||
 		*after.Spec.Replicas != *before.Spec.Replicas || after.Status != before.Status {
+		if check != nil {
+			return provider.WorkloadConvergence{}, &provider.Failure{Kind: provider.Transient}
+		}
 		return provider.WorkloadConvergence{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	if err := c.checkIdentity(ctx); err != nil {
@@ -102,26 +121,23 @@ func (c *Client) ReadWorkloadConvergence(ctx context.Context, target provider.Wo
 
 func (c *Client) readConvergenceWorkload(ctx context.Context, target provider.WorkloadScaleTarget, budget *observationBudget) (convergenceWorkload, error) {
 	var item convergenceWorkload
-	for _, source := range workloadCollections {
-		if source.kind != target.Kind {
-			continue
-		}
-		path := (workloadSource{namespace: target.Namespace, collection: source}).path() + "/" + target.Name
-		if err := c.get(ctx, path, nil, maxPageBytes, budget, &item); err != nil {
-			return item, err
-		}
-		break
+	if err := c.get(ctx, workloadObjectPath(target), nil, maxPageBytes, budget, &item); err != nil {
+		return item, err
 	}
+	return item, validateConvergenceWorkload(item, target)
+}
+
+func validateConvergenceWorkload(item convergenceWorkload, target provider.WorkloadScaleTarget) error {
 	if item.Version != "apps/v1" || item.Kind != target.Kind || item.Metadata.Namespace != target.Namespace ||
 		item.Metadata.Name != target.Name || !validResourceVersion(item.Metadata.ResourceVersion) || item.Metadata.Generation < 1 ||
 		item.Spec.Replicas == nil || *item.Spec.Replicas < 0 || *item.Spec.Replicas > 1_000_000 ||
 		!item.Status.valid(item.Metadata.Generation) {
-		return item, &provider.Failure{Kind: provider.InvalidResponse}
+		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if item.Metadata.UID != target.UID || item.Metadata.DeletionTimestamp != nil {
-		return item, &provider.Failure{Kind: provider.PreconditionFailed}
+		return &provider.Failure{Kind: provider.PreconditionFailed}
 	}
-	return item, nil
+	return nil
 }
 
 func (c *Client) convergenceReplicaSets(ctx context.Context, target provider.WorkloadScaleTarget, budget *observationBudget) (map[string]replicaSetOwner, error) {

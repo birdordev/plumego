@@ -60,6 +60,9 @@ func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, 
 	if w.Action == scaleWorkload && (provider.IsFailure(callErr, provider.PreconditionFailed) || provider.IsFailure(callErr, provider.Unauthorized)) {
 		return false, s.transition(cleanup, task, "applying", "failed", "workload_scale_rejected", "")
 	}
+	if w.Action == restartWorkload && (provider.IsFailure(callErr, provider.PreconditionFailed) || provider.IsFailure(callErr, provider.Unauthorized)) {
+		return false, s.transition(cleanup, task, "applying", "failed", "workload_restart_rejected", "")
+	}
 	if w.bareMetalDeployment && provider.IsFailure(callErr, provider.PreconditionFailed) {
 		return false, s.transition(cleanup, task, "applying", "failed", "bare_metal_deployment_preconditions_unconfirmed", "")
 	}

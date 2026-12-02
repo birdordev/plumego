@@ -344,16 +344,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 				"account": openapi.String, "asset_id": openapi.String, "record_id": openapi.String, "observed_at": {Type: "string", Format: "date-time"},
 			},
 		}}}}
-	workloadScale := receiptOp("scaleKubernetesWorkload", "Durably accepted manual replica adjustment. Dispatch requires independent approval and confirmation that no HPA manages the target.")
-	workloadScale.Params = submit.Params
-	workloadScale.Responses["412"] = openapi.Response{Description: "Current parent cluster ownership revision and workload snapshot required"}
-	workloadScale.Responses["429"] = submit.Responses["429"]
-	workloadScale.Body = &openapi.RequestBody{Required: true,
-		Description: "Provide the account, region, cluster ID, snapshot ID, workload UID, namespace, kind, name and target replica count from 0 to 100. Zero requires explicit Worker permission and retained volume claims for StatefulSet. If-Match uses the parent cluster ownership revision.",
-		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
-			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "snapshot": {Type: "string", Format: "uuid"},
-			"uid": openapi.String, "namespace": openapi.String, "kind": openapi.String, "name": openapi.String, "replicas": openapi.Integer,
-		}}}}}
+	workloadScale, workloadRestart := kubernetesMutationHints(receiptOp, submit)
 
 	dnsRecordUpdate := receiptOp("updateDNSRecord", "Public DNS value and TTL modification accepted, requiring independent approval")
 	dnsRecordUpdate.Params = submit.Params
@@ -716,6 +707,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"POST " + operationhttp.DNSRecordCreationRoute:                                   dnsRecordCreation,
 		"POST " + operationhttp.DNSRecordDeletionRoute:                                   dnsRecordDeletion,
 		"POST " + operationhttp.WorkloadScaleRoute:                                       workloadScale,
+		"POST " + operationhttp.WorkloadRestartRoute:                                     workloadRestart,
 		"POST " + operationhttp.DNSRecordUpdateRoute:                                     dnsRecordUpdate,
 		"POST " + operationhttp.DNSRecordStatusRoute:                                     dnsRecordStatus,
 		"POST " + operationhttp.BareMetalPXERoute:                                        bareMetalPXE,

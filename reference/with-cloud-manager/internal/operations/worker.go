@@ -99,7 +99,7 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	}
 	topics := []string{topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
 		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, alibabaClassicListenerRenameTopic,
-		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic, bucketPublicAccessBlockTopic, databaseBackupTopic, alibabaDatabaseBackupTopic, tencentDatabaseBackupTopic, rdsDatabaseBackupTopic, databaseRecoveryBackupTopic, huaweiDatabaseRecoveryTopic, tencentPostgresRecoveryTopic, alibabaPostgresRecoveryTopic, alibabaSQLServerRecoveryTopic, tencentSQLServerRecoveryTopic, tencentSQLServerPointRecoveryTopic, tencentSQLServerSelectedRecoveryTopic, tencentSQLServerFileRecoveryTopic, tencentSQLServerRegionalRecoveryTopic, tencentSQLServerRegionalPointRecoveryTopic, tencentSQLServerRegionalFileRecoveryTopic}
+		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic, bucketPublicAccessBlockTopic, databaseBackupTopic, alibabaDatabaseBackupTopic, tencentDatabaseBackupTopic, rdsDatabaseBackupTopic, databaseRecoveryBackupTopic, huaweiDatabaseRecoveryTopic, tencentPostgresRecoveryTopic, alibabaPostgresRecoveryTopic, alibabaSQLServerRecoveryTopic, tencentSQLServerRecoveryTopic, tencentSQLServerPointRecoveryTopic, tencentSQLServerSelectedRecoveryTopic, tencentSQLServerFileRecoveryTopic, tencentSQLServerRegionalRecoveryTopic, tencentSQLServerRegionalPointRecoveryTopic, tencentSQLServerRegionalFileRecoveryTopic, workloadRestartTopic}
 	tasks, err := s.reserveWorkerTask(claim, mq.ReserveOptions{Topics: topics, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
 	if claimErr := claim.Err(); claimErr != nil && errors.Is(err, sql.ErrTxDone) {
 		// 取消可能先触发 database/sql 自动回滚，再由提交返回已结束事务。
@@ -200,6 +200,9 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 
 	if w.Action == scaleWorkload {
 		return s.processWorkloadScale(ctx, task, w)
+	}
+	if w.Action == restartWorkload {
+		return s.processWorkloadRestart(ctx, task, w)
 	}
 	client, err := connect(ctx, operationTarget{account: w.Account, region: w.Region, action: w.Action, binding: w.binding, preflight: w.Status == "queued"})
 	if err != nil {
@@ -590,6 +593,9 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 		if w.actor.Tenant != task.TenantID || string(task.Payload) != task.ID {
 			return mq.ErrLeaseLost
 		}
+		if (task.Topic == workloadRestartTopic) != (w.Action == restartWorkload && w.ResourceKind == provider.KubernetesCluster) {
+			return ErrConflict
+		}
 		switch task.Topic {
 		case databaseRecoveryBackupTopic, huaweiDatabaseRecoveryTopic, tencentPostgresRecoveryTopic, alibabaPostgresRecoveryTopic, alibabaSQLServerRecoveryTopic, tencentSQLServerRecoveryTopic, tencentSQLServerPointRecoveryTopic, tencentSQLServerSelectedRecoveryTopic, tencentSQLServerFileRecoveryTopic, tencentSQLServerRegionalRecoveryTopic, tencentSQLServerRegionalPointRecoveryTopic, tencentSQLServerRegionalFileRecoveryTopic:
 			if w.Action != recoverDatabaseInstance || w.ResourceKind != provider.DatabaseInstance {
@@ -714,6 +720,10 @@ func checkOperationTarget(ctx context.Context, tx *sql.Tx, w *work) error {
 	}
 	if w.Action == scaleWorkload {
 		_, err := checkWorkloadScale(ctx, tx, w)
+		return err
+	}
+	if w.Action == restartWorkload {
+		_, err := checkWorkloadRestart(ctx, tx, w)
 		return err
 	}
 	if w.Action == "create" {

@@ -60,6 +60,7 @@ type PublicCloudProfile struct {
 	Ref                       string            `json:"credential_ref"`
 	KubernetesWorkloads       map[string]string `json:"kubernetes_workloads,omitempty"`
 	KubernetesWorkloadWriters map[string]string `json:"kubernetes_workload_writers,omitempty"`
+	KubernetesRestartWriters  map[string]string `json:"kubernetes_restart_writers,omitempty"`
 	publiccloud.Config
 }
 

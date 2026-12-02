@@ -43,6 +43,9 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 	store = store.WithDispatchRevision(models.CurrentBuildRevision()).WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
 		return ConnectPublicCloudOperatorWithReadBudget(ctx, binding, profiles[binding.CredentialRef], nil, beforeRead)
 	})
+	store = store.WithWorkloadRestarter(func(ctx context.Context, binding identity.CloudAccountBinding, region, cluster string, dispatch bool) (provider.WorkloadRestarter, error) {
+		return connectWorkloadRestarter(ctx, binding, profiles[binding.CredentialRef], region, cluster, dispatch)
+	})
 	if err := store.RunWorkerWithWorkloadScale(ctx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 		return ConnectOperator(ctx, binding, profiles[binding.CredentialRef])
 	}, func(ctx context.Context, binding identity.CloudAccountBinding, region, cluster string) (provider.WorkloadScaler, error) {

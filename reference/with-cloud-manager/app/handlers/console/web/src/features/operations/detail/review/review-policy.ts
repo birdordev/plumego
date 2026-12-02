@@ -6,7 +6,7 @@ const observationActions = new Set([
   'delete-snapshot', 'delete-image', 'delete-network', 'delete-subnet', 'delete-security-group',
   'restore-snapshot', 'resize-instance', 'set-bucket-versioning', 'enable-bucket-encryption', 'enable-bucket-public-access-block', 'resize-volume', 'release-volume', 'rename-load-balancer', 'rename-load-balancer-listener', 'rename-load-balancer-target-group',
   'set-load-balancer-backend-weight', 'detach-load-balancer-backend', 'attach-load-balancer-backend',
-  'set-dns-record-status', 'update-dns-record', 'delete-dns-record', 'scale-workload', 'rename-database-instance', 'rename-cache-instance', 'recover-cache-instance',
+  'set-dns-record-status', 'update-dns-record', 'delete-dns-record', 'scale-workload', 'restart-workload', 'rename-database-instance', 'rename-cache-instance', 'recover-cache-instance',
 ])
 
 export function reviewChoices(op: OperationDetail) {

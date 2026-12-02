@@ -26,7 +26,7 @@ import { retirementFields } from './fields/retirement'
 import { networkOperationFields } from './fields/network'
 import { readOperationEvents } from './events/api'
 import { operationDetailSchema } from './schema'
-import { workloadScaleFields } from './fields/workload'
+import { workloadFields } from './fields/workload'
 import { snapshotOperationFields } from './fields/snapshot'
 import { volumeOperationFields } from './fields/volume'
 
@@ -52,7 +52,7 @@ export default function OperationPanel({ project, target, ticketTarget, stamp, s
   if (op.approval_expires_at) fields.push([translate('ui.operation_approval_deadline'), timestamp(op.approval_expires_at)])
   fields.push(...assetRenameFields(op), ...cacheBackupFields(op), ...databaseRecoveryFields(op), ...databaseBackupFields(op), ...dnsOperationFields(op), ...loadBalancerOperationFields(op), ...networkOperationFields(op),
     ...retirementFields(op), ...instanceResizeFields(op), ...powerCorrectionFields(op), ...bucketSettingFields(op),
-    ...imageOperationFields(op), ...snapshotOperationFields(op), ...workloadScaleFields(op), ...volumeOperationFields(op))
+    ...imageOperationFields(op), ...snapshotOperationFields(op), ...workloadFields(op), ...volumeOperationFields(op))
   const canReview = sessionSnapshot()?.project.role === 'approver'
 
   return <>
