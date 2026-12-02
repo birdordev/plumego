@@ -28,12 +28,18 @@ const (
 	alibabaRecoverySourceTDE         = 8
 	alibabaRecoveryWrongStandby      = 9
 	alibabaRecoveryUnavailableBackup = 10
+	alibabaRecoveryColdDatabase      = 11
+	alibabaRecoveryPartialPhysical   = 12
+	alibabaRecoveryWrongTimeZone     = 13
+	alibabaRecoveryWrongCollation    = 14
+	alibabaRecoveryInconsistentPages = 15
 )
 
 type alibabaDatabaseRecoveryFixture struct {
 	databaseFixture
 	point                                       time.Time
 	backupID, engine, version, category, target string
+	backupMethod                                string
 	placement                                   provider.DatabaseRecoveryPlacement
 	mode, writes                                atomic.Int32
 	token                                       atomic.Value
@@ -70,12 +76,16 @@ func (f *alibabaDatabaseRecoveryFixture) serve(t *testing.T, w http.ResponseWrit
 			restoreTime = f.point.UTC().Format(time.RFC3339)
 		}
 		switchID, standby, parameters := f.placement.Subnet, "", 15
+		backupType := ""
+		if f.engine == "SQLServer" {
+			backupType, parameters = "FullBackup", parameters+1
+		}
 		if f.category == "HighAvailability" {
 			switchID += "," + f.placement.Subnet
 			standby, parameters = f.placement.Zone, parameters+1
 		}
 		if id != f.id || q.Get("ClientToken") != f.token.Load() ||
-			q.Get("RegionId") != f.region || q.Get("RestoreTime") != restoreTime || q.Get("BackupId") != f.backupID ||
+			q.Get("RegionId") != f.region || q.Get("RestoreTime") != restoreTime || q.Get("BackupId") != f.backupID || q.Get("BackupType") != backupType ||
 			q.Get("DBInstanceDescription") != recoveryName || q.Get("InstanceNetworkType") != "VPC" ||
 			q.Get("VPCId") != f.placement.VPC || q.Get("VSwitchId") != switchID || q.Get("ZoneId") != f.placement.Zone || q.Get("ZoneIdSlave1") != standby ||
 			q.Get("PayType") != "Postpaid" || q.Get("Category") != f.category || q.Get("DBInstanceClass") != f.placement.Flavor ||
@@ -97,9 +107,18 @@ func (f *alibabaDatabaseRecoveryFixture) serve(t *testing.T, w http.ResponseWrit
 			return
 		}
 	case "DescribeLocalAvailableRecoveryTime":
-		if id != f.id || q.Get("Region") != f.region || len(q) != 2 {
+		if f.engine == "SQLServer" || id != f.id || q.Get("Region") != f.region || len(q) != 2 {
 			t.Error("unscoped restore window request")
 		}
+	case "DescribeDatabases":
+		page, err := strconv.Atoi(q.Get("PageNumber"))
+		if f.engine != "SQLServer" || id != f.id || q.Get("PageSize") != "100" || len(q) != 3 || err != nil || page < 1 || page > 2 {
+			t.Error("unexpected SQL Server database enumeration")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		testsupport.WriteJSON(t, w, f.sqlServerDatabases(page, mode))
+		return
 	case "DescribeBackups":
 		if f.backupID == "" || id != f.id || q.Get("StartTime") == "" || q.Get("EndTime") == "" ||
 			(q.Get("BackupId") != "" && q.Get("BackupId") != f.backupID) {
@@ -119,10 +138,16 @@ func (f *alibabaDatabaseRecoveryFixture) response(t *testing.T, action, id strin
 	switch action {
 	case "DescribeBackups":
 		row := map[string]any{"BackupId": f.backupID, "DBInstanceId": id, "Engine": f.engine, "BackupType": "FullBackup",
-			"BackupMethod": "Snapshot", "BackupStatus": "Success", "BackupMode": "Manual", "IsAvail": 1,
+			"BackupMethod": f.backupMethod, "BackupStatus": "Success", "BackupMode": "Manual", "IsAvail": 1,
 			"BackupStartTime": f.point.Add(-time.Minute).Format(time.RFC3339), "BackupEndTime": f.point.Format(time.RFC3339)}
 		if mode == alibabaRecoveryUnavailableBackup {
 			row["IsAvail"] = 0
+		}
+		if f.backupMethod == "Physical" {
+			row["BackupScale"] = "DBInstance"
+			if mode == alibabaRecoveryPartialPhysical {
+				row["BackupScale"] = "Database"
+			}
 		}
 		return map[string]any{"Items": map[string]any{"Backup": []any{row}}, "PageNumber": 1, "PageRecordCount": 1, "TotalRecordCount": 1}
 	case "CloneDBInstance":
@@ -181,7 +206,16 @@ func (f *alibabaDatabaseRecoveryFixture) attributes(id string, mode int32) map[s
 	row["Engine"], row["LockMode"] = f.engine, "Unlock"
 	row["Category"], row["DBInstanceType"], row["InstanceNetworkType"] = f.category, "Primary", "VPC"
 	row["DBInstanceClass"], row["DBInstanceStorageType"], row["DBInstanceStorage"] = f.placement.Flavor, f.placement.StorageType, 30
+	if f.engine == "SQLServer" {
+		row["TimeZone"], row["Collation"] = "China Standard Time", "Chinese_PRC_CI_AS"
+	}
 	if id == f.target {
+		if mode == alibabaRecoveryWrongTimeZone {
+			row["TimeZone"] = "UTC"
+		}
+		if mode == alibabaRecoveryWrongCollation {
+			row["Collation"] = "SQL_Latin1_General_CP1_CI_AS"
+		}
 		row["VSwitchId"], row["VpcId"], row["ZoneId"] = f.placement.Subnet, f.placement.VPC, f.placement.Zone
 		row["DBInstanceDescription"], row["PayType"], row["DeletionProtection"], row["DBInstanceStorage"] = recoveryName, "Postpaid", true, f.placement.StorageGiB
 		if f.category == "HighAvailability" {
@@ -195,6 +229,26 @@ func (f *alibabaDatabaseRecoveryFixture) attributes(id string, mode int32) map[s
 	return row
 }
 
+func (f *alibabaDatabaseRecoveryFixture) sqlServerDatabases(page int, mode int32) map[string]any {
+	const total, pageSize = 101, 100
+	offset := (page - 1) * pageSize
+	rows := make([]map[string]any, 0, pageSize)
+	for index := offset; index < min(offset+pageSize, total); index++ {
+		status := "Running"
+		if page == 2 && mode == alibabaRecoveryColdDatabase {
+			status = "Cold"
+		}
+		rows = append(rows, map[string]any{
+			"DBInstanceId": f.id, "DBName": "database-" + strconv.Itoa(index), "DBStatus": status, "Engine": f.engine,
+			"PageNumber": page, "PageSize": pageSize, "TotalCount": total,
+		})
+	}
+	if page == 2 && mode == alibabaRecoveryInconsistentPages {
+		rows[0]["TotalCount"] = total + 1
+	}
+	return map[string]any{"Databases": map[string]any{"Database": rows}}
+}
+
 func (f *alibabaDatabaseRecoveryFixture) recoverySwitch(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
 	q := r.URL.Query()
@@ -202,7 +256,7 @@ func (f *alibabaDatabaseRecoveryFixture) recoverySwitch(t *testing.T, w http.Res
 		r.Header.Get("X-ACS-Security-Token") != fixtureLaunchSession || !validFixtureAlibabaSignature(r, fixtureLaunchKey, fixtureLaunchSecret) ||
 		q.Get("RegionId") != f.region || q.Get("VpcId") != f.placement.VPC || q.Get("VSwitchId") != f.placement.Subnet ||
 		q.Get("VSwitchOwnerId") != f.account || q.Get("PageNumber") != "1" || q.Get("PageSize") != "10" {
-		t.Error("unexpected PostgreSQL vSwitch query")
+		t.Error("unexpected database recovery vSwitch query")
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}

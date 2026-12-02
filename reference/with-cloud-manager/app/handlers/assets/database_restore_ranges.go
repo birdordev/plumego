@@ -30,7 +30,7 @@ func DatabaseRecoveryOpenAPI(submit openapi.Op) openapi.Op {
 		properties[key] = openapi.Integer
 	}
 	op.Body = &openapi.RequestBody{Required: true,
-		Description: "If-Match uses the source instance ownership version. Supply exactly one of restore_time and backup_id. engine defaults to mysql. postgresql is supported for Huawei Cloud, Tencent Cloud and Alibaba Cloud. sqlserver is supported for Huawei Cloud. observed_at identifies the matching restore-window or backup snapshot. The restore time is RFC 3339 with timezone, at most millisecond precision for Huawei Cloud and second precision for Tencent Cloud and Alibaba Cloud. security_group_id is required for Tencent Cloud and Huawei Cloud; cpu and memory_mib are required for Tencent Cloud. The target must be a separate VPC in the same project, matching the Worker configuration.",
+		Description: "If-Match uses the source instance ownership version. Supply exactly one of restore_time and backup_id. engine defaults to mysql. postgresql is supported for Huawei Cloud, Tencent Cloud and Alibaba Cloud. sqlserver supports backup and time point recovery on Huawei Cloud and backup recovery on Alibaba Cloud. observed_at identifies the matching restore-window or backup snapshot. The restore time is RFC 3339 with timezone, at most millisecond precision for Huawei Cloud and second precision for Tencent Cloud and Alibaba Cloud. security_group_id is required for Tencent Cloud and Huawei Cloud; cpu and memory_mib are required for Tencent Cloud. The target must be a separate VPC in the same project, matching the Worker configuration.",
 		Content:     map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: properties}}}}
 	return op
 }

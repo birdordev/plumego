@@ -30,6 +30,8 @@ func TestAcceptanceAlibabaDatabaseRecovery(t *testing.T) {
 	t.Run("postgresql/basic-backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "Basic", true) })
 	t.Run("postgresql/ha-backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", true) })
 	t.Run("postgresql/ha-point-in-time", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", false) })
+	t.Run("sqlserver/basic-snapshot", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "SQLServer", "Basic", true) })
+	t.Run("sqlserver/ha-physical", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "SQLServer", "HighAvailability", true) })
 }
 
 func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBackup bool) {
@@ -40,7 +42,7 @@ func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBac
 			vpcCreationFixture: vpcCreationFixture{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou"},
 			id:                 alibabaRecoverySource, product: provider.AlibabaRDS,
 		},
-		engine: engine, version: "8.0", category: category, target: alibabaRecoveryTarget,
+		engine: engine, version: "8.0", category: category, target: alibabaRecoveryTarget, backupMethod: "Snapshot",
 		point: time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
 		placement: provider.DatabaseRecoveryPlacement{VPC: alibabaRecoveryVPC, Subnet: alibabaRecoverySubnet,
 			Zone: "cn-hangzhou-b", Flavor: "mysql.n2.medium.1", StorageType: "cloud_essd", StorageGiB: 40},
@@ -48,6 +50,13 @@ func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBac
 	if engine == "PostgreSQL" {
 		f.id, f.target, f.version = "pgm-recoverysource", "pgm-recoverytarget", "16.0"
 		f.placement.Flavor, f.placement.StorageType = "pg.n2.2c.4m", "general_essd"
+	}
+	if engine == "SQLServer" {
+		f.id, f.target, f.version = "rm-sqlrecoverysource", "rm-sqlrecoverytarget", "2019_std_ha"
+		f.placement.Flavor = "mssql.x2.medium.s2"
+		if category == "HighAvailability" {
+			f.backupMethod = "Physical"
+		}
 	}
 	if fromBackup {
 		f.backupID = "9007199254740993"
@@ -67,9 +76,12 @@ func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBac
 	cfg := publiccloud.Config{Regions: []string{f.region}, AccountID: f.account, AccessKeyID: fixtureLaunchKey, AccessKeySecret: fixtureLaunchSecret,
 		SecurityToken: fixtureLaunchSession}
 	placements := map[string]provider.DatabaseRecoveryPlacement{f.region: f.placement}
-	if engine == "PostgreSQL" {
+	switch engine {
+	case "PostgreSQL":
 		cfg.AlibabaPostgresRecoveryPlacements = placements
-	} else {
+	case "SQLServer":
+		cfg.AlibabaSQLServerRecoveryPlacements = placements
+	default:
 		cfg.AlibabaDatabaseRecoveryPlacements = placements
 	}
 	connect := func(ctx context.Context) (*publiccloud.Client, error) {
@@ -81,18 +93,22 @@ func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBac
 	}
 	assets := inventory.NewStore(db)
 	assetKey := inventory.Key{Tenant: "tenant", Account: f.vendor, Region: f.region, Kind: provider.DatabaseInstance}
-	if err := assets.RefreshDatabaseRestoreWindows(ctx, assetKey, f.id, 1, client); err != nil {
-		t.Fatal(err)
-	}
 	query := inventory.DatabaseAssetQuery{Tenant: "tenant", Project: "project", Account: f.vendor, Region: f.region, ID: f.id}
-	observed, err := assets.ReadDatabaseRestoreWindows(ctx, recoveryActor, query)
-	if err != nil {
-		t.Fatal(err)
+	var observedAt time.Time
+	if engine != "SQLServer" {
+		if err := assets.RefreshDatabaseRestoreWindows(ctx, assetKey, f.id, 1, client); err != nil {
+			t.Fatal(err)
+		}
+		observed, err := assets.ReadDatabaseRestoreWindows(ctx, recoveryActor, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		observedAt = observed.ObservedAt
 	}
-	input := operations.DatabaseRecoveryInput{Account: f.vendor, Region: f.region, ObservedAt: observed.ObservedAt,
+	input := operations.DatabaseRecoveryInput{Account: f.vendor, Region: f.region, ObservedAt: observedAt,
 		DatabaseRecovery: provider.DatabaseRecovery{SourceID: f.id, Name: recoveryName, RestoreTime: f.point, DatabaseRecoveryPlacement: f.placement}}
-	if engine == "PostgreSQL" {
-		input.Engine = "postgresql"
+	if engine != "MySQL" {
+		input.Engine = strings.ToLower(engine)
 	}
 	if fromBackup {
 		selectDatabaseRecoveryBackup(t, assets, assetKey, client, &input, f.backupID)
@@ -155,17 +171,31 @@ func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBac
 		{alibabaRecoveryPublicSource, "public-source"}, {alibabaRecoveryOpenList, "unsafe-source-whitelist"},
 		{alibabaRecoverySecurityLink, "associated-security-group"},
 	}
-	if engine == "PostgreSQL" {
+	if engine != "MySQL" {
 		policies = []preflightFailure{{alibabaRecoverySourceTDE, "encrypted-source"}, {alibabaRecoveryWrongSwitch, "wrong-switch"}}
 		if fromBackup {
 			policies = append(policies, preflightFailure{alibabaRecoveryUnavailableBackup, "backup-no-longer-available"})
 		}
-		if category == "Basic" {
+		if engine == "PostgreSQL" && category == "Basic" {
 			timeInput := input
-			timeInput.BackupID, timeInput.RestoreTime, timeInput.ObservedAt = "", f.point, observed.ObservedAt
+			timeInput.BackupID, timeInput.RestoreTime, timeInput.ObservedAt = "", f.point, observedAt
 			op := submit("basic-pitr", timeInput)
 			approve(op)
 			wait(op, "failed")
+		}
+	}
+	if engine == "SQLServer" {
+		timeInput := input
+		timeInput.BackupID, timeInput.RestoreTime = "", f.point
+		if _, err := store.SubmitDatabaseRecovery(ctx, recoveryActor, scope, "sqlserver-pitr", 1, timeInput); !errors.Is(err, operations.ErrInvalid) {
+			t.Fatalf("SQL Server accepted an unverified time point: %v", err)
+		}
+		policies = append(policies,
+			preflightFailure{alibabaRecoveryColdDatabase, "cold-database-on-second-page"},
+			preflightFailure{alibabaRecoveryInconsistentPages, "inconsistent-database-pages"},
+		)
+		if f.backupMethod == "Physical" {
+			policies = append(policies, preflightFailure{alibabaRecoveryPartialPhysical, "partial-physical-backup"})
 		}
 	}
 	for _, policy := range policies {
@@ -189,6 +219,8 @@ func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBac
 	approve(op)
 	if engine == "PostgreSQL" {
 		assertRecoveryQueue(t, db, op.ID, "cmp.database-recovery.alibaba-postgresql.v1", 1921)
+	} else if engine == "SQLServer" {
+		assertRecoveryQueue(t, db, op.ID, "cmp.database-recovery.alibaba-sqlserver.v1", 1921)
 	} else if fromBackup {
 		assertBackupRecoveryQueue(t, db, op.ID)
 	}
@@ -205,6 +237,14 @@ func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBac
 	f.mode.Store(alibabaRecoveryWrongKey)
 	retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "evidence/private-addresses")
 	op = wait(op, "needs_review")
+	if engine == "SQLServer" {
+		f.mode.Store(alibabaRecoveryWrongTimeZone)
+		retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "evidence/time-zone")
+		wait(op, "needs_review")
+		f.mode.Store(alibabaRecoveryWrongCollation)
+		retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "evidence/collation")
+		wait(op, "needs_review")
+	}
 	q := query
 	q.ID = f.target
 	if _, err := assets.ReadDatabaseRestoreWindows(ctx, recoveryActor, q); !errors.Is(err, inventory.ErrDatabaseRestoreWindowsNotFound) {

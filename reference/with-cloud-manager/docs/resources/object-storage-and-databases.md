@@ -347,6 +347,14 @@ Worker 私有配置 `alibaba_postgres_recovery_placements` 按地域固定 `vpc_
 
 Worker 在派发前实时核对恢复来源、交换机归属和源加密状态。当前支持关闭 TDE 的实例，云盘若使用服务密钥则核对目标使用同一密钥。对账检查厂商回执、版本、私网访问、白名单、释放保护和主备放置，再登记资产归属和终态事件。回执丢失转人工处理，完整回执支持只读续查。回退前暂停新申请，由支持 `cmp.database-recovery.alibaba-postgresql.v1` 的 Worker 处理剩余任务。 [实例属性](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-describedbinstanceattribute) · [云盘加密](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-postgresql/configure-disk-encryption-for-an-apsaradb-rds-for-postgresql-instance)
 
+## 阿里云 RDS SQL Server 恢复到新实例
+
+应用迁移 `0291_alibaba_sqlserver_recovery` 后升级 API 和 Worker。基础版和同可用区高可用版主实例可按已刷新备份快照中的原始 `backup_id` 恢复。申请填写 `engine: sqlserver`，沿用项目 API、CLI、控制台及独立审批。只接受源实例成功且可用的全量快照，或明确标记为整实例的全量物理备份。现有厂商恢复窗口接口缺少 SQL Server 的可验证证据，当前入口仅接受备份集。 [克隆接口](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-sql-server/api-rds-2014-08-15-clonedbinstance-sqlserver) · [备份恢复](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-sql-server/restore-the-data-of-an-apsaradb-rds-for-sql-server-instance) · [恢复窗口接口](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-sql-server/api-rds-2014-08-15-describelocalavailablerecoverytime-sqlserver)
+
+Worker 私有配置 `alibaba_sqlserver_recovery_placements` 按地域固定目标 VPC、交换机、可用区、规格、盘型和容量。同账号、同地域内选择不同于源的私网 VPC，目标按量计费并开启释放保护。保留源系列、规格及盘型，支持 `cloud_essd`、`cloud_essd2`、`cloud_essd3`、`general_essd`，容量至少与源磁盘相同，按 5 GiB 递增。高可用版的主备节点固定在同一目标可用区及交换机。
+
+Worker 在派发前重新核对备份、交换机、私网访问、白名单、TDE 和磁盘加密。分页核对源库清单，任一用户库处于冷归档或其他非运行状态时暂停恢复。凭据需要读取数据库清单及实例保护配置。对账验证目标版本、时区、排序规则、主备位置、私网访问和磁盘密钥，之后才登记资产和终态事件。有效回执支持只读续查，回执缺失进入人工复核。回退前暂停新申请并由支持 `cmp.database-recovery.alibaba-sqlserver.v1` 的 Worker 处理已入队任务。上线前在真实账号核验 IAM、目标地域计费、隔离与数据可读性。 [数据库清单](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-describedatabases) · [冷归档影响](https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-sql-server/archive-data-to-an-oss-bucket)
+
 ## 腾讯云 MySQL 时间点恢复到新实例
 
 腾讯云 MySQL 使用相同的项目 API、CLI 和独立审批。当前覆盖同地域的本地 SSD 通用型或独享型主实例，目标为单可用区的按量计费双节点实例。源实例须关闭公网和实例加密。Worker 按地域配置 `tencent_database_recovery_placements`，每项固定 `vpc_id`、`subnet_id`、`security_group_id`、`zone`、`flavor`、`storage_type`、`storage_gib`、`cpu` 和 `memory_mib`。申请使用相同字段，`flavor` 为 `UNIVERSAL` 或 `EXCLUSIVE`，`storage_type` 为 `local_ssd`。目标 CPU、内存和容量须分别达到源实例配置，目标 VPC 与源实例不同，子网须属于目标 VPC 和可用区。 [CreateCloneInstance](https://cloud.tencent.com/document/api/236/50424)

@@ -16,7 +16,7 @@ type alibabaBackup struct {
 	DBInstanceId, Engine, BackupType, BackupMode, BackupStatus string
 	BackupStartTime, BackupEndTime                             string
 	BackupSize                                                 *int64
-	BackupMethod                                               string
+	BackupMethod, BackupScale                                  string
 	IsAvail                                                    *int
 }
 
@@ -99,9 +99,20 @@ func (c *Client) huaweiBackupPage(ctx context.Context, query databaseBackupQuery
 }
 
 func (row alibabaBackup) recoverableFor(source, engine string) bool {
-	return (engine == "mysql" || engine == "postgresql") && row.DBInstanceId == source && strings.EqualFold(row.Engine, engine) &&
-		provider.ValidDatabaseRecoveryBackupID(provider.AlibabaECS, engine, row.BackupId.String()) && row.BackupType == "FullBackup" &&
-		row.BackupStatus == "Success" && row.BackupMethod == "Snapshot" && row.IsAvail != nil && *row.IsAvail == 1
+	if row.DBInstanceId != source || !strings.EqualFold(row.Engine, engine) ||
+		!provider.ValidDatabaseRecoveryBackupID(provider.AlibabaECS, engine, row.BackupId.String()) ||
+		row.BackupType != "FullBackup" || row.BackupStatus != "Success" || row.IsAvail == nil || *row.IsAvail != 1 {
+		return false
+	}
+	switch engine {
+	case "mysql", "postgresql":
+		return row.BackupMethod == "Snapshot"
+	case "sqlserver":
+		return (row.BackupMethod == "Snapshot" && (row.BackupScale == "" || row.BackupScale == "DBInstance")) ||
+			(row.BackupMethod == "Physical" && row.BackupScale == "DBInstance")
+	default:
+		return false
+	}
 }
 
 func (row huaweiBackup) recoverableFor(source, engine string) bool {

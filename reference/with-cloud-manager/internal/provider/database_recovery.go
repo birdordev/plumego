@@ -53,7 +53,7 @@ func ValidDatabaseRecoveryInstanceID(vendor, engine, id string) bool {
 		if engine == "postgresql" {
 			return alibabaPostgresRecoveryID.MatchString(id)
 		}
-		return engine == "mysql" && alibabaRecoveryInstanceID.MatchString(id)
+		return (engine == "mysql" || engine == "sqlserver") && alibabaRecoveryInstanceID.MatchString(id)
 	case TencentCVM:
 		if engine == "postgresql" {
 			return tencentPostgresBackupSource.MatchString(id)
@@ -118,7 +118,7 @@ func validAlibabaRecoveryStorage(engine, storage string) bool {
 	if storage == "cloud_essd" {
 		return true
 	}
-	return engine == "postgresql" && (storage == "cloud_essd2" || storage == "cloud_essd3" || storage == "general_essd")
+	return (engine == "postgresql" || engine == "sqlserver") && (storage == "cloud_essd2" || storage == "cloud_essd3" || storage == "general_essd")
 }
 
 func (spec DatabaseRecovery) ValidFor(vendor string) bool {
@@ -135,6 +135,9 @@ func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 		return false
 	}
 	if vendor == AlibabaECS {
+		if spec.RecoveryEngine() == "sqlserver" && spec.BackupID == "" {
+			return false
+		}
 		return recoveryNameWithoutDot.MatchString(spec.Name) && at.Nanosecond() == 0
 	}
 	if vendor == TencentCVM {
@@ -175,9 +178,9 @@ func (spec DatabaseRecovery) RecoveryEngine() string {
 
 func supportsDatabaseRecoveryEngine(vendor, engine string) bool {
 	switch vendor {
-	case HuaweiECS:
+	case HuaweiECS, AlibabaECS:
 		return engine == "mysql" || engine == "postgresql" || engine == "sqlserver"
-	case TencentCVM, AlibabaECS:
+	case TencentCVM:
 		return engine == "mysql" || engine == "postgresql"
 	default:
 		return false

@@ -17,7 +17,7 @@ type alibabaRecoveryInstance struct {
 	Category, ZoneId, VSwitchId, InstanceNetworkType, PayType string
 	DBInstanceClass, DBInstanceStorageType, DBInstanceType    string
 	DBInstanceStorage                                         int
-	LockMode                                                  string
+	LockMode, TimeZone, Collation                             string
 	SlaveZones                                                struct {
 		SlaveZone []struct{ ZoneId string }
 	}
@@ -27,8 +27,11 @@ type alibabaRecoveryInstance struct {
 func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region string, spec provider.DatabaseRecovery, token string) (func(context.Context) (provider.LaunchReceipt, error), error) {
 	engine := spec.RecoveryEngine()
 	placements := c.profile.AlibabaDatabaseRecoveryPlacements
-	if engine == "postgresql" {
+	switch engine {
+	case "postgresql":
 		placements = c.profile.AlibabaPostgresRecoveryPlacements
+	case "sqlserver":
+		placements = c.profile.AlibabaSQLServerRecoveryPlacements
 	}
 	if allowed, ok := placements[region]; !ok || allowed != spec.DatabaseRecoveryPlacement ||
 		!launchTokenPattern.MatchString(token) {
@@ -59,11 +62,18 @@ func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region stri
 		if _, err := c.readAlibabaRecoveryEncryption(ctx, region, url.Values{"DBInstanceId": {spec.SourceID}}); err != nil {
 			return nil, err
 		}
+	} else if _, err := c.readAlibabaRecoveryProtection(ctx, region, spec.SourceID); err != nil {
+		return nil, err
+	}
+	if engine != "mysql" {
 		if err := c.verifyAlibabaRecoverySwitch(ctx, region, spec.VPC, spec.Subnet, spec.Zone); err != nil {
 			return nil, err
 		}
-	} else if _, err := c.readAlibabaRecoveryProtection(ctx, region, spec.SourceID); err != nil {
-		return nil, err
+	}
+	if engine == "sqlserver" {
+		if err := c.checkAlibabaSQLServerRecoveryDatabases(ctx, region, spec.SourceID); err != nil {
+			return nil, err
+		}
 	}
 	params := url.Values{
 		"ClientToken": {token}, "RegionId": {region}, "DBInstanceId": {spec.SourceID},
@@ -72,12 +82,15 @@ func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region stri
 		"PayType": {"Postpaid"}, "Category": {source.Category}, "DBInstanceClass": {spec.Flavor},
 		"DBInstanceStorageType": {spec.StorageType}, "DBInstanceStorage": {strconv.Itoa(spec.StorageGiB)}, "DeletionProtection": {"true"},
 	}
-	if engine == "postgresql" && source.Category == "HighAvailability" {
+	if engine != "mysql" && source.Category == "HighAvailability" {
 		params.Set("ZoneIdSlave1", spec.Zone)
 		params.Set("VSwitchId", spec.Subnet+","+spec.Subnet)
 	}
 	if spec.BackupID != "" {
 		params.Set("BackupId", spec.BackupID)
+		if engine == "sqlserver" {
+			params.Set("BackupType", "FullBackup")
+		}
 	} else {
 		params.Set("RestoreTime", spec.RestoreTime.UTC().Format(time.RFC3339))
 	}
@@ -116,6 +129,9 @@ func (c *Client) observeAlibabaDatabaseRecovery(ctx context.Context, region stri
 	if !source.matchesRecoveryEngine(spec) || source.Category != target.Category || source.EngineVersion != target.EngineVersion {
 		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
+	if spec.RecoveryEngine() == "sqlserver" && (source.TimeZone != target.TimeZone || source.Collation != target.Collation) {
+		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
+	}
 	targetProtection, err := c.readAlibabaRecoveryProtection(ctx, region, id)
 	if err != nil {
 		return provider.Object{}, err
@@ -127,7 +143,7 @@ func (c *Client) observeAlibabaDatabaseRecovery(ctx context.Context, region stri
 }
 
 func (c *Client) checkAlibabaRecoveryProtection(ctx context.Context, region string, spec provider.DatabaseRecovery, target alibabaRecoveryProtection) error {
-	if spec.RecoveryEngine() == "postgresql" {
+	if spec.RecoveryEngine() != "mysql" {
 		key, err := c.readAlibabaRecoveryEncryption(ctx, region, url.Values{"DBInstanceId": {spec.SourceID}})
 		if err != nil {
 			return err
@@ -148,15 +164,20 @@ func (c *Client) checkAlibabaRecoveryProtection(ctx context.Context, region stri
 }
 
 func (row alibabaRecoveryInstance) matchesRecoveryEngine(spec provider.DatabaseRecovery) bool {
-	if !strings.EqualFold(row.Engine, spec.RecoveryEngine()) || row.EngineVersion == "" ||
+	engine := spec.RecoveryEngine()
+	if !strings.EqualFold(row.Engine, engine) || row.EngineVersion == "" ||
 		row.DBInstanceType != "Primary" || row.DBInstanceStorageType != spec.StorageType {
 		return false
 	}
-	if spec.RecoveryEngine() == "postgresql" {
-		return row.LockMode == "Unlock" && nativeRecoveryVersion.MatchString(row.EngineVersion) &&
-			(row.Category == "Basic" || row.Category == "HighAvailability")
+	if engine == "mysql" {
+		return row.Category == "Basic"
 	}
-	return row.Category == "Basic"
+	if engine == "sqlserver" && (strings.TrimSpace(row.TimeZone) == "" || len(row.TimeZone) > 96 ||
+		!nativeRecoveryVersion.MatchString(row.Collation)) {
+		return false
+	}
+	return row.LockMode == "Unlock" && nativeRecoveryVersion.MatchString(row.EngineVersion) &&
+		(row.Category == "Basic" || row.Category == "HighAvailability")
 }
 
 func (row alibabaRecoveryInstance) matchesRecoveryZone(spec provider.DatabaseRecovery) bool {

@@ -65,8 +65,8 @@ const alibaba: Placement = {
   ],
 }
 
-const alibabaPostgres: Placement = {
-  ...alibaba, engine: 'postgresql', storageType: undefined,
+const alibabaCloudDiskRecovery: Placement = {
+  ...alibaba, storageType: undefined,
   policy: translate('ui.restore_into_the_dedicated_vpc_specified_in_the_operations_config'),
   fields: [
     ...alibaba.fields.filter((field) => field.name !== 'storage_gib'),
@@ -74,6 +74,12 @@ const alibabaPostgres: Placement = {
     { name: 'storage_gib', label: translate('ui.capacity_gib'), type: 'number', min: 20, max: 64000, step: 5 },
   ],
 }
+
+const alibabaByEngine = new Map<string, { idPrefix: string; placement: Placement }>([
+  ['mysql', { idPrefix: 'rm-', placement: alibaba }],
+  ['postgresql', { idPrefix: 'pgm-', placement: { ...alibabaCloudDiskRecovery, engine: 'postgresql' } }],
+  ['sqlserver', { idPrefix: 'rm-', placement: { ...alibabaCloudDiskRecovery, engine: 'sqlserver' } }],
+])
 
 const tencentNetworkFields = [
   { name: 'vpc_id', label: translate('ui.target_vpc_id'), type: 'text', pattern: vpc },
@@ -111,10 +117,12 @@ export function recoveryPlacement(asset: Asset): Placement | undefined {
   const { product, engine } = asset.database_instance
   if (asset.provider === 'huawei-ecs' && product === 'huawei-rds') return huaweiByEngine.get(engine)
   if (asset.provider === 'tencent-cvm' && product === 'tencent-postgresql' && engine === 'postgresql' && asset.id.startsWith('postgres-')) return tencentPostgres
-  if (asset.provider === 'alibaba-ecs' && product === 'alibaba-rds' && engine === 'postgresql' && asset.id.startsWith('pgm-')) return alibabaPostgres
+  if (asset.provider === 'alibaba-ecs' && product === 'alibaba-rds') {
+    const recovery = alibabaByEngine.get(engine)
+    return recovery && asset.id.startsWith(recovery.idPrefix) ? recovery.placement : undefined
+  }
   if (engine !== 'mysql') return undefined
   if (asset.provider === 'tencent-cvm' && product === 'tencent-cdb' && asset.id.startsWith('cdb-')) return tencent
-  if (asset.provider === 'alibaba-ecs' && product === 'alibaba-rds') return alibaba
   return undefined
 }
 
