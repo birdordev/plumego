@@ -320,6 +320,7 @@ providers:
     cache-backups: tair-scoped-classic-and-cloud-native-cluster-backups
     cache-backup-refresh: manual-and-fenced-per-instance-schedule
     cache-backup-creation: independently-approved-single-write-with-bound-job-files-and-cloud-native-cluster-evidence
+    cache-backup-observation-resume: job-checkpoints-bound-to-receipt-credential-and-file-expiry
     cache-backup-creation-config: allow_cache_backup
     cache-backup-creation-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
     kubernetes-inventory: alibaba-ack-regional-clusters

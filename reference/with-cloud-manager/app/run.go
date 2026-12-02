@@ -517,6 +517,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateAlibabaCacheBackup(ctx, db); err != nil {
 		return errors.New("alibaba cache backup operation migration failed")
 	}
+	if err := operations.MigrateAlibabaCacheBackupCheckpoints(ctx, db); err != nil {
+		return errors.New("alibaba cache backup checkpoints migration failed")
+	}
 	return nil
 }
 

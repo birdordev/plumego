@@ -28,6 +28,7 @@ type work struct {
 	cacheBackup              provider.CacheBackupCreate
 	cacheBackupProvider      string
 	cacheBackupReceipt       provider.CacheBackupReceipt
+	cacheBackupCredential    int64
 	cacheBackupDispatchedAt  time.Time
 	databaseRename           provider.DatabaseRename
 	databaseRecovery         provider.DatabaseRecovery

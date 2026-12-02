@@ -114,7 +114,7 @@ func (c *Client) submitHuaweiCacheBackup(req *http.Request) (string, error) {
 	return receipt.ID, nil
 }
 
-func (c *Client) ObserveCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate, dispatched time.Time, receipt provider.CacheBackupReceipt) (provider.ActionResult, provider.CacheBackupEvidence, error) {
+func (c *Client) ObserveCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate, dispatched time.Time, receipt provider.CacheBackupReceipt, progress provider.CacheBackupProgress) (provider.ActionResult, provider.CacheBackupEvidence, error) {
 	if dispatched.IsZero() {
 		return "", provider.CacheBackupEvidence{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
@@ -128,7 +128,7 @@ func (c *Client) ObserveCacheBackup(ctx context.Context, scope provider.Scope, t
 	}
 	query := cacheBackupQuery{region: scope.Region, id: target.ID, start: start, end: end}
 	if c.name == provider.AlibabaECS {
-		return c.observeAlibabaCacheBackup(ctx, scope, target, query, receipt)
+		return c.observeAlibabaCacheBackup(ctx, scope, target, query, receipt, progress)
 	}
 	observe := c.observeHuaweiCacheBackup
 	if c.name == provider.TencentCVM {

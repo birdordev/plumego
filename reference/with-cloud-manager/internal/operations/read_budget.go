@@ -24,7 +24,7 @@ func (s Store) WithReadBudgetConnector(connect ConnectBudgetedOperator) Store {
 
 type operationReadDeferred struct{ retryAt time.Time }
 
-func (*operationReadDeferred) Error() string { return "operation read deferred by local budget" }
+func (*operationReadDeferred) Error() string { return "operation read deferred" }
 
 // operationReadBudget is created per claim. Connect, read, dispatch and commit share one flow.
 type operationReadBudget struct {

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,6 +27,8 @@ type alibabaCacheBackupCreationFixture struct {
 	clusterReads atomic.Int32
 	loseReceipt  atomic.Bool
 	badEvidence  atomic.Bool
+	jobs         []string
+	serveFiles   func(http.ResponseWriter, *http.Request)
 }
 
 func (f *alibabaCacheBackupCreationFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -62,6 +65,10 @@ func (f *alibabaCacheBackupCreationFixture) serve(t *testing.T, w http.ResponseW
 	case "CreateBackup":
 		response, valid = f.create(query)
 	case "DescribeBackups":
+		if f.serveFiles != nil {
+			f.serveFiles(w, r)
+			return
+		}
 		response, valid = f.describeFiles(query)
 	case "DescribeClusterBackupList":
 		response, valid = f.describeCluster(query)
@@ -87,6 +94,9 @@ func (f *alibabaCacheBackupCreationFixture) create(query url.Values) (any, bool)
 	jobs := alibabaBackupJobA
 	if f.classic {
 		jobs = `"` + alibabaBackupJobA + `,` + alibabaBackupJobB + `"`
+	}
+	if len(f.jobs) != 0 {
+		jobs = strings.Join(f.jobs, ",")
 	}
 	return map[string]string{"BackupJobID": jobs, "RequestId": alibabaBackupRequestID}, true
 }

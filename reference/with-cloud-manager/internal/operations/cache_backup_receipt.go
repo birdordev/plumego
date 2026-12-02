@@ -36,7 +36,7 @@ func cacheBackupDispatch(w work, apply func(context.Context) (provider.CacheBack
 
 func validCacheBackupEvidence(w work, evidence provider.CacheBackupEvidence) bool {
 	if w.cacheBackupProvider == provider.AlibabaECS {
-		return provider.ValidAlibabaCacheBackupJobs(w.cacheBackupReceipt.JobIDs) && provider.ValidAlibabaCacheBackupFiles(evidence.FileIDs) &&
+		return !evidence.ValidUntil.IsZero() && provider.ValidAlibabaCacheBackupJobs(w.cacheBackupReceipt.JobIDs) && provider.ValidAlibabaCacheBackupFiles(evidence.FileIDs) &&
 			(evidence.BackupID == "" || provider.ValidCacheBackupID(provider.AlibabaECS, evidence.BackupID))
 	}
 	return len(evidence.FileIDs) == 0 && provider.ValidCacheBackupID(w.cacheBackupProvider, evidence.BackupID) &&

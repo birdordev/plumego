@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/birdordev/plumego/x/messaging/mq"
 
@@ -122,13 +123,12 @@ func checkCacheBackup(ctx context.Context, tx *sql.Tx, w *work) error {
 	var dispatched sql.NullTime
 	var jobs []byte
 	w.cacheBackup.ID = w.AssetID
-	w.cacheBackupReceipt.RequestID = w.ProviderRequestID
-	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,o.status,i.marker,i.provider,i.observation_reviewer,i.observation_membership_revision,
+	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,o.status,COALESCE(o.provider_request_id,''),i.marker,i.provider,i.observation_reviewer,i.observation_membership_revision,
 		i.observation_credential_revision,to_jsonb(i.provider_job_ids),i.provider_variant,
 		(SELECT recorded_at FROM cmp_instance_operation_events WHERE (operation_id,status)=(o.operation_id,'applying')
 			ORDER BY event_id LIMIT 1)
 		FROM cmp_cache_backup_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
-		WHERE operation_id=$1`, w.ID).Scan(&scopeID, &storedStatus, &w.cacheBackup.Marker, &w.cacheBackupProvider, &observer.principal, &observer.membership,
+		WHERE operation_id=$1`, w.ID).Scan(&scopeID, &storedStatus, &w.cacheBackupReceipt.RequestID, &w.cacheBackup.Marker, &w.cacheBackupProvider, &observer.principal, &observer.membership,
 		&observer.credential, &jobs, &w.cacheBackupReceipt.Variant, &dispatched)
 	if err != nil {
 		return err
@@ -146,6 +146,7 @@ func checkCacheBackup(ctx context.Context, tx *sql.Tx, w *work) error {
 		return ErrConflict
 	}
 	w.cacheBackupDispatchedAt = dispatched.Time
+	w.cacheBackupCredential = target.CredentialRevision
 	return checkCacheBackupTarget(ctx, tx, target, w.AssetID)
 }
 
@@ -168,15 +169,48 @@ func (s Store) processCacheBackup(ctx context.Context, task mq.Task, w work, cli
 	if w.cacheBackupProvider == provider.AlibabaECS && len(w.cacheBackupReceipt.JobIDs) == 0 {
 		return false, s.transition(ctx, task, w.Status, "needs_review", "cache_backup_receipt_missing", "")
 	}
-	status, evidence, err := creator.ObserveCacheBackup(ctx, scope, w.cacheBackup, w.cacheBackupDispatchedAt, w.cacheBackupReceipt)
+	var checkpointErr error
+	var advanced bool
+	var progress provider.CacheBackupProgress
+	if w.cacheBackupProvider == provider.AlibabaECS {
+		checkpoints, err := s.readCacheBackupCheckpoints(ctx, w)
+		if err != nil {
+			return false, err
+		}
+		progress.Jobs = checkpoints
+		progress.SaveJob = func(ctx context.Context, job string, evidence provider.CacheBackupJobCheckpoint) error {
+			var added bool
+			added, checkpointErr = s.saveCacheBackupCheckpoint(ctx, task, w, job, evidence)
+			advanced = advanced || added
+			return checkpointErr
+		}
+	}
+	status, evidence, err := creator.ObserveCacheBackup(ctx, scope, w.cacheBackup, w.cacheBackupDispatchedAt, w.cacheBackupReceipt, progress)
+	if checkpointErr != nil {
+		if errors.Is(checkpointErr, identity.ErrForbidden) || errors.Is(checkpointErr, identity.ErrAccountStale) || errors.Is(checkpointErr, ErrConflict) {
+			return false, s.endUnavailable(ctx, task, w)
+		}
+		return false, checkpointErr
+	}
 	if err == nil && status == provider.ActionSucceeded {
-		return false, s.confirmCacheBackup(ctx, task, w, evidence)
+		err := s.confirmCacheBackup(ctx, task, w, evidence)
+		if errors.Is(err, errCacheBackupEvidenceStale) {
+			return true, nil
+		}
+		return false, err
 	}
 	if err == nil && status == provider.ActionFailed {
 		return false, s.transition(ctx, task, w.Status, "failed", "cache_backup_failed", "")
 	}
-	if task.Attempts >= task.MaxAttempts || provider.IsFailure(err, provider.InvalidResponse) ||
+	if provider.IsFailure(err, provider.InvalidResponse) ||
 		provider.IsFailure(err, provider.Unauthorized) || provider.IsFailure(err, provider.PreconditionFailed) || provider.IsFailure(err, provider.Unsupported) {
+		return false, s.transition(ctx, task, w.Status, "needs_review", "cache_backup_requires_evidence", "")
+	}
+	if advanced {
+		// 只有首次核实的任务才延续本轮。刷新已有检查点仍使用普通重试预算。
+		return true, &operationReadDeferred{retryAt: time.Now().Add(15 * time.Second)}
+	}
+	if task.Attempts >= task.MaxAttempts {
 		return false, s.transition(ctx, task, w.Status, "needs_review", "cache_backup_requires_evidence", "")
 	}
 	return true, nil
@@ -197,12 +231,23 @@ func (s Store) confirmCacheBackup(ctx context.Context, task mq.Task, w work, evi
 		if err := checkCacheBackup(ctx, tx, &current); err != nil {
 			return err
 		}
-		if current.cacheBackupReceipt.Variant != w.cacheBackupReceipt.Variant || !slices.Equal(current.cacheBackupReceipt.JobIDs, w.cacheBackupReceipt.JobIDs) {
+		if !sameCacheBackupReceipt(current, w) {
 			return ErrConflict
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE cmp_cache_backup_intents SET backup_id=NULLIF($2,''),
-			backup_file_ids=ARRAY(SELECT jsonb_array_elements_text($3::jsonb)) WHERE operation_id=$1`, w.ID, evidence.BackupID, string(files)); err != nil {
+		var validUntil sql.NullTime
+		if !evidence.ValidUntil.IsZero() {
+			validUntil = sql.NullTime{Time: evidence.ValidUntil, Valid: true}
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE cmp_cache_backup_intents SET backup_id=NULLIF($2,''),
+			backup_file_ids=ARRAY(SELECT jsonb_array_elements_text($3::jsonb))
+			WHERE operation_id=$1 AND ($4::timestamptz IS NULL OR clock_timestamp()<$4)`, w.ID, evidence.BackupID, string(files), validUntil)
+		if err != nil {
 			return err
+		}
+		if count, err := result.RowsAffected(); err != nil {
+			return err
+		} else if count != 1 {
+			return errCacheBackupEvidenceStale
 		}
 		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
 	})
@@ -210,4 +255,9 @@ func (s Store) confirmCacheBackup(ctx context.Context, task mq.Task, w work, evi
 		return s.endUnavailable(ctx, task, w)
 	}
 	return err
+}
+
+func sameCacheBackupReceipt(current, prior work) bool {
+	return current.cacheBackupCredential == prior.cacheBackupCredential && current.cacheBackupReceipt.RequestID == prior.cacheBackupReceipt.RequestID &&
+		current.cacheBackupReceipt.Variant == prior.cacheBackupReceipt.Variant && slices.Equal(current.cacheBackupReceipt.JobIDs, prior.cacheBackupReceipt.JobIDs)
 }

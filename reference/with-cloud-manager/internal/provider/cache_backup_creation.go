@@ -52,7 +52,7 @@ func TencentCacheBackupTaskID(receipt string) (int64, bool) {
 
 type CacheBackupCreator interface {
 	PrepareCacheBackup(context.Context, Scope, CacheBackupCreate) (func(context.Context) (CacheBackupReceipt, error), error)
-	ObserveCacheBackup(context.Context, Scope, CacheBackupCreate, time.Time, CacheBackupReceipt) (ActionResult, CacheBackupEvidence, error)
+	ObserveCacheBackup(context.Context, Scope, CacheBackupCreate, time.Time, CacheBackupReceipt, CacheBackupProgress) (ActionResult, CacheBackupEvidence, error)
 }
 
 type CacheBackupReceipt struct {
@@ -62,8 +62,9 @@ type CacheBackupReceipt struct {
 }
 
 type CacheBackupEvidence struct {
-	BackupID string
-	FileIDs  []string
+	BackupID   string
+	FileIDs    []string
+	ValidUntil time.Time
 }
 
 const MaxAlibabaCacheBackupJobs = 256

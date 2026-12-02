@@ -14,10 +14,10 @@ type alibabaClusterBackupEvidence struct {
 	Backups                                                        []struct{ BackupId, InstanceName, IsAvail, BackupStatus string }
 }
 
-func (c *Client) matchAlibabaCacheBackupSet(ctx context.Context, query cacheBackupQuery, files []alibabaCacheBackupFile) (string, provider.ActionResult, error) {
+func (c *Client) matchAlibabaCacheBackupSet(ctx context.Context, query cacheBackupQuery, files []provider.CacheBackupFileCheckpoint) (string, provider.ActionResult, error) {
 	expected := make(map[string]string, len(files))
 	for _, file := range files {
-		expected[decimalBackupID(file.BackupId)] = file.NodeInstanceId
+		expected[file.ID] = file.NodeID
 	}
 	var match string
 	seen := make(map[string]struct{})

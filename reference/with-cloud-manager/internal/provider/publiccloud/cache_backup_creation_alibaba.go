@@ -64,7 +64,7 @@ func (c *Client) checkAlibabaCacheBackupSource(ctx context.Context, scope provid
 	return variant, nil
 }
 
-func (c *Client) observeAlibabaCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate, query cacheBackupQuery, receipt provider.CacheBackupReceipt) (provider.ActionResult, provider.CacheBackupEvidence, error) {
+func (c *Client) observeAlibabaCacheBackup(ctx context.Context, scope provider.Scope, target provider.CacheBackupCreate, query cacheBackupQuery, receipt provider.CacheBackupReceipt, progress provider.CacheBackupProgress) (provider.ActionResult, provider.CacheBackupEvidence, error) {
 	if !resourceID.MatchString(receipt.RequestID) || !provider.ValidAlibabaCacheBackupJobs(receipt.JobIDs) {
 		// Without the accepted job IDs, a nearby backup could belong to another writer.
 		return "", provider.CacheBackupEvidence{}, &provider.Failure{Kind: provider.InvalidResponse}
@@ -76,13 +76,13 @@ func (c *Client) observeAlibabaCacheBackup(ctx context.Context, scope provider.S
 	if variant != receipt.Variant {
 		return "", provider.CacheBackupEvidence{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	files, status, err := c.readAlibabaCacheBackupJobs(ctx, query, receipt)
+	files, until, status, err := c.readAlibabaCacheBackupJobs(ctx, query, receipt, progress)
 	if err != nil || status != provider.ActionSucceeded {
 		return status, provider.CacheBackupEvidence{}, err
 	}
-	evidence := provider.CacheBackupEvidence{FileIDs: make([]string, 0, len(files))}
+	evidence := provider.CacheBackupEvidence{FileIDs: make([]string, 0, len(files)), ValidUntil: until}
 	for _, file := range files {
-		evidence.FileIDs = append(evidence.FileIDs, decimalBackupID(file.BackupId))
+		evidence.FileIDs = append(evidence.FileIDs, file.ID)
 	}
 	switch {
 	case variant == alibabaCacheCluster:
@@ -91,7 +91,7 @@ func (c *Client) observeAlibabaCacheBackup(ctx context.Context, scope provider.S
 			return status, provider.CacheBackupEvidence{}, err
 		}
 		evidence.BackupID = id
-	case len(files) == 1 && files[0].NodeInstanceId == target.ID:
+	case len(files) == 1 && files[0].NodeID == target.ID:
 		evidence.BackupID = evidence.FileIDs[0]
 	}
 	current, err := c.checkAlibabaCacheBackupSource(ctx, scope, target, false)
@@ -101,43 +101,10 @@ func (c *Client) observeAlibabaCacheBackup(ctx context.Context, scope provider.S
 	if current != variant {
 		return "", provider.CacheBackupEvidence{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
+	if !evidence.ValidUntil.After(time.Now()) {
+		return provider.ActionPending, provider.CacheBackupEvidence{}, nil
+	}
 	return provider.ActionSucceeded, evidence, nil
-}
-
-func (c *Client) readAlibabaCacheBackupJobs(ctx context.Context, query cacheBackupQuery, receipt provider.CacheBackupReceipt) ([]alibabaCacheBackupFile, provider.ActionResult, error) {
-	var files []alibabaCacheBackupFile
-	seenIDs := make(map[uint64]struct{})
-	seenNodes := make(map[string]struct{})
-	for _, job := range receipt.JobIDs {
-		rows, err := c.readAlibabaCacheBackupJob(ctx, query, job)
-		if err != nil {
-			return nil, "", err
-		}
-		if len(rows) == 0 {
-			return nil, provider.ActionPending, nil
-		}
-		if len(receipt.JobIDs) > 1 && len(rows) != 1 {
-			return nil, "", &provider.Failure{Kind: provider.InvalidResponse}
-		}
-		for _, row := range rows {
-			if row.BackupStatus == "Failed" {
-				return nil, provider.ActionFailed, nil
-			}
-			_, duplicateID := seenIDs[row.BackupId]
-			_, duplicateNode := seenNodes[row.NodeInstanceId]
-			if duplicateID || duplicateNode || len(files) == provider.MaxCacheBackups {
-				return nil, "", &provider.Failure{Kind: provider.InvalidResponse}
-			}
-			seenIDs[row.BackupId] = struct{}{}
-			seenNodes[row.NodeInstanceId] = struct{}{}
-			files = append(files, row)
-		}
-	}
-	_, instanceFile := seenNodes[query.id]
-	if (instanceFile && len(files) != 1) || (!instanceFile && strings.HasSuffix(receipt.Variant, "/standard")) {
-		return nil, "", &provider.Failure{Kind: provider.InvalidResponse}
-	}
-	return files, provider.ActionSucceeded, nil
 }
 
 func (c *Client) readAlibabaCacheBackupJob(ctx context.Context, query cacheBackupQuery, job string) ([]alibabaCacheBackupFile, error) {

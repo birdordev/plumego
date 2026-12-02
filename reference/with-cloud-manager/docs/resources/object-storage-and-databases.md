@@ -400,11 +400,13 @@ Worker 使用 `cmp.cache-backup.tencent.v1`。旧版 Worker 仅领取华为云�
 
 ## 阿里云 Tair 手动备份
 
-执行 `cloud-manager migrate` 应用 `0273_alibaba_cache_backup_creation`，再升级全部 API 副本及操作 Worker。申请入口、CLI 和独立审批沿用上述缓存备份接口。给目标实例授予 `kvstore:CreateBackup`、`kvstore:DescribeInstances`、`kvstore:DescribeBackups`，云原生集群还需要 `kvstore:DescribeClusterBackupList`。配置可写账号并在 Worker 私有凭据配置中设置 `"allow_cache_backup": true`。申请沿用厂商的备份保留策略。[创建备份](https://help.aliyun.com/zh/redis/developer-reference/api-r-kvstore-2015-01-01-createbackup-redis) · [备份文件查询](https://help.aliyun.com/zh/redis/developer-reference/api-r-kvstore-2015-01-01-describebackups-redis) · [云原生集群备份查询](https://help.aliyun.com/zh/redis/developer-reference/api-r-kvstore-2015-01-01-describeclusterbackuplist-redis)
+执行 `cloud-manager migrate` 应用 `0273_alibaba_cache_backup_creation` 和 `0274_alibaba_cache_backup_checkpoints`，再升级全部 API 副本及操作 Worker。申请入口、CLI 和独立审批沿用上述缓存备份接口。给目标实例授予 `kvstore:CreateBackup`、`kvstore:DescribeInstances`、`kvstore:DescribeBackups`，云原生集群还需要 `kvstore:DescribeClusterBackupList`。配置可写账号并在 Worker 私有凭据配置中设置 `"allow_cache_backup": true`。申请沿用厂商的备份保留策略。[创建备份](https://help.aliyun.com/zh/redis/developer-reference/api-r-kvstore-2015-01-01-createbackup-redis) · [备份文件查询](https://help.aliyun.com/zh/redis/developer-reference/api-r-kvstore-2015-01-01-describebackups-redis) · [云原生集群备份查询](https://help.aliyun.com/zh/redis/developer-reference/api-r-kvstore-2015-01-01-describeclusterbackuplist-redis)
 
 Worker 核对运行中的 Redis 实例并只派发一次。厂商请求 ID、所有任务 ID 和派发时的实例形态与受理状态一起保存。经典集群逐个查询任务对应的手动全量文件并核对分片归属。云原生集群还会将文件集合与可用备份集逐项比对。成功结果显示已核实的文件 ID，存在实例或集群级备份 ID 时也一并显示。请求、任务与文件 ID 均保留原始精度。
 
 已取得的任务回执支持经独立审批只读续查。回执完全丢失时进入待复核，因为时间窗内的备份可能来自其他操作。成功结案须核实本次申请的原始任务回执和厂商文件证据。复核人可根据现场证据关闭未确认的申请。核对任务、文件与备份集时按账号读预算执行。发布前需验证目标实例规模下的对账时长、RAM 权限及实际恢复。
+
+Worker 每核实一个任务就保存文件与分片 ID，检查点绑定原始回执和凭据代次。限流或重启后，从尚未核实的任务和已经失效的证据继续读。检查点在核实后 15 分钟或文件到期时失效，取较早时间。新的任务证据可延续重试，刷新旧证据仍按普通重试预算计数。结案或进入复核时清理检查点，最终操作记录保留核实后的备份 ID。
 
 新申请使用 `cmp.cache-backup.alibaba.v1`，数据库拒绝将它投递到旧队列。回退前暂停新申请，保留可处理该队列的 Worker 直至在途任务收敛。备份文件下载地址和签名留在厂商响应中。
 
