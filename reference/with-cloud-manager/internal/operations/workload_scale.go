@@ -148,6 +148,9 @@ func (s Store) processWorkloadScale(ctx context.Context, task mq.Task, w work) (
 		return false, err
 	}
 	result, err := client.ObserveWorkloadScale(ctx, w.workloadScale)
+	if deferred, err := s.deferThrottledWorkload(ctx, task, w, err); deferred {
+		return false, err
+	}
 	if err == nil && result == provider.ActionSucceeded {
 		return false, s.confirmWorkloadScale(ctx, task, w, readStarted)
 	}

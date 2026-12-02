@@ -144,17 +144,21 @@ func testPublicCloudWorkloadRestart(t *testing.T, cluster *clusterFixture) {
 	approve(id, reviewer, http.StatusOK)
 	check(id, "failed", "workload_restart_rejected", 1)
 	f.mu.Lock()
-	f.conflict = false
+	f.conflict, f.throttlePatch = false, true
 	f.mu.Unlock()
 	id = submit("restart-lost-response")
 	verifyRestartCLIReplay(t, api, actor, id, input)
 	approve(id, reviewer, http.StatusOK)
 	check(id, "observing", "submission_outcome_unknown", 2)
+	assertWorkloadCooldown(t, db, id, "observing", 0)
+	worker()
+	worker = startWorkloadScaleWorker(t, db, workerPath)
+	assertWorkloadCooldown(t, db, id, "observing", 0)
 	verifyRestartTask(t, db, id)
 	if _, err := db.ExecContext(ctx, `UPDATE cmp_operation_tasks SET max_attempts=attempts+1 WHERE id=$1`, id); err != nil {
 		t.Fatal(err)
 	}
-	expediteWorkloadScale(t, db, id)
+	releaseWorkloadCooldown(t, db, id)
 	check(id, "needs_review", "workload_restart_requires_evidence", 2)
 	f.mu.Lock()
 	f.ready = true

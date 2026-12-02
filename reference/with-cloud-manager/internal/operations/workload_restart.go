@@ -19,11 +19,14 @@ const WorkloadRestartMigration = "0300_workload_restart"
 const WorkloadRestartAdmissionMigration = "0301_workload_restart_admission"
 const WorkloadRestartConverged = "workload_restart_converged"
 
-func MigrateWorkloadRestart(ctx context.Context, db *sql.DB) error {
+func MigrateWorkloadOperations(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, WorkloadRestartMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, WorkloadRestartAdmissionMigration)
+	if err := dbschema.Apply(ctx, db, WorkloadRestartAdmissionMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, WorkloadOperationCooldownMigration)
 }
 
 type WorkloadRestartInput struct {

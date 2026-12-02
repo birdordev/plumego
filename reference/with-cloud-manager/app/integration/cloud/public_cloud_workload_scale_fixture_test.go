@@ -19,6 +19,7 @@ const (
 	scaleFixtureDrift
 	scaleFixtureHPATarget
 	scaleFixtureHPADenied
+	scaleFixtureThrottled
 )
 
 type scaleFixture struct {
@@ -60,6 +61,11 @@ func (f *scaleFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 		return true
 	}
 	mode := f.mode.Load()
+	if mode == scaleFixtureThrottled {
+		w.Header().Set("Retry-After", "75")
+		w.WriteHeader(http.StatusTooManyRequests)
+		return true
+	}
 	uid := "uid-billing"
 	if mode == scaleFixtureWrongUID {
 		uid = "uid-replaced"

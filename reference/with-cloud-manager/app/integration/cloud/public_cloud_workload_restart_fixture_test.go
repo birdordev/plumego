@@ -23,6 +23,7 @@ type restartFixture struct {
 	ready          bool
 	paused         bool
 	conflict       bool
+	throttlePatch  bool
 	patchCalls     int
 	versionChanged atomic.Bool
 	versionReads   atomic.Int32
@@ -143,6 +144,11 @@ func (f *restartFixture) patch(t *testing.T, w http.ResponseWriter, r *http.Requ
 		return
 	}
 	f.marker, f.generation, f.ready = marker, f.generation+1, false
+	if f.throttlePatch {
+		w.Header().Set("Retry-After", "75")
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
 	conn, _, err := w.(http.Hijacker).Hijack()
 	if err != nil {
 		t.Error(err)

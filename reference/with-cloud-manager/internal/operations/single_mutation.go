@@ -28,6 +28,9 @@ func (s Store) dispatchSingleMutation(ctx context.Context, task mq.Task, w work,
 }
 
 func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, w work, apply func(context.Context) (singleMutationReceipt, error), err error, reason string) (bool, error) {
+	if deferred, err := s.deferThrottledWorkload(ctx, task, w, err); deferred {
+		return false, err
+	}
 	switch {
 	case provider.IsFailure(err, provider.DeletionBlocked) || provider.IsFailure(err, provider.PreconditionFailed):
 		return false, s.transition(ctx, task, w.Status, "failed", reason+"_preconditions_unconfirmed", "")
@@ -52,6 +55,9 @@ func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, 
 		return false, mq.ErrLeaseLost
 	}
 	receipt, callErr := apply(ctx)
+	if deferred, err := s.deferThrottledWorkload(ctx, task, armed, callErr); deferred {
+		return false, err
+	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
 	defer cancel()
 	if errors.Is(callErr, errOperationWriteDenied) {

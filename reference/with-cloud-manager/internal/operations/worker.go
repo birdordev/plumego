@@ -121,7 +121,7 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	if worker.readBudget != nil && worker.readBudget.blocked != nil {
 		err = worker.readBudget.blocked
 	}
-	if errors.Is(err, mq.ErrLeaseLost) || errors.Is(err, errDispatchDeferred) {
+	if errors.Is(err, mq.ErrLeaseLost) || errors.Is(err, errDispatchDeferred) || errors.Is(err, errWorkloadDeferred) {
 		return true, nil
 	}
 	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)

@@ -263,3 +263,9 @@ cloud-manager verify-workload-restart tenant-id project-id operation-id > worklo
 命令使用工作负载只读身份。该身份需保有现有命名空间锚点、控制器、Pod 和 ReplicaSet 权限，以及对非资源 URL `/version` 的 `get` 权限。命令在观测前后比对 API Server 的 `gitVersion`，并核对操作标记、控制器代次、更新副本及 Pod 就绪状态。StatefulSet 还需校验更新版本及所属 Pod。报告记录厂商盘点版本与 Kubernetes API Server 版本。授权、凭据、归属或受理条件在采证中发生变化时，命令退出并丢弃当次报告。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [滚动重启发布验收](../acceptance/release.md#kubernetes-工作负载滚动重启发布证据)
 
 `0301_workload_restart_admission` 应用前受理的操作仍可执行。发布取证需使用新版提交受理的操作，由操作详情记录受理时的厂商盘点版本、观测时间、凭据代次和归属版本。
+
+### Kubernetes 操作限流
+
+先应用 `0302_workload_operation_cooldown`，再升级操作 Worker。扩缩容和滚动重启遇到 Kubernetes API `429` 时，Worker 根据 `Retry-After` 将同一集群的操作退避至数据库记录的时间。退避最短 15 秒，最长 24 小时，任务的原有效期仍适用。写请求已发送时，操作进入待观测，后续只读核对。退避不会消耗操作尝试次数。
+
+冷却按云账号、地域和集群存储，Worker 重启及取消原操作后仍然生效。项目操作队列显示延后的可执行时间。同账号的其他集群、普通厂商 API 操作和集群盘点沿用各自的调度与限流规则。 [HTTP 429 与 Retry-After](https://www.rfc-editor.org/rfc/rfc6585.html#section-4)

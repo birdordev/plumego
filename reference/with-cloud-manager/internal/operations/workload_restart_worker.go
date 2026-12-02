@@ -48,6 +48,9 @@ func (s Store) processWorkloadRestart(ctx context.Context, task mq.Task, w work)
 		return false, err
 	}
 	result, err := client.ObserveWorkloadRestart(ctx, change, w.ID)
+	if deferred, err := s.deferThrottledWorkload(ctx, task, w, err); deferred {
+		return false, err
+	}
 	if err == nil && result == provider.ActionSucceeded {
 		return false, s.confirmWorkloadRestart(ctx, task, w, started)
 	}

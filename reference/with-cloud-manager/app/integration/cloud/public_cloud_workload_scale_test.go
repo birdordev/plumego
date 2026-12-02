@@ -159,9 +159,22 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	readOnlyProfile := profile
 	readOnlyProfile.KubernetesWorkloadWriters = nil
 
+	kube.mode.Store(scaleFixtureThrottled)
+	limited := submit("scale-preflight-throttled")
+	approve(limited.ID)
+	assertWorkloadCooldown(t, db, limited.ID, "queued", 0)
+	assertWorkloadCooldownScope(t, db, limited.ID)
+	if kube.writes.Load() != 0 {
+		t.Fatal("the operation dispatched while its preflight was throttled")
+	}
+	workloadScaleHTTP(t, app, http.MethodPost, operationsPath+limited.ID+"/cancellation", actor, "", "", struct{}{}, http.StatusOK)
+
 	kube.denyScaleRead.Store(true)
+	kube.mode.Store(scaleFixtureReady)
 	op = submit("readback-unauthorized")
 	approve(op.ID)
+	assertWorkloadCooldown(t, db, op.ID, "queued", 0)
+	releaseWorkloadCooldown(t, db, op.ID)
 	assertWorkloadScalePreflightRejected(t, db, kube, op.ID, "workload_scale_preflight_unavailable")
 	if kube.autoscalerLists.Load() != 0 {
 		t.Fatal("reader permission failure reached the writer preflight")
@@ -230,8 +243,11 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	waitWorkloadScale(t, db, op.ID, "observing")
 	saveWorkloadProfile(t, profilePath, readOnlyProfile)
 	preflightLists := kube.autoscalerLists.Load()
-	kube.mode.Store(scaleFixtureDrift)
+	kube.mode.Store(scaleFixtureThrottled)
 	expediteWorkloadScale(t, db, op.ID)
+	assertWorkloadCooldown(t, db, op.ID, "observing", 1)
+	kube.mode.Store(scaleFixtureDrift)
+	releaseWorkloadCooldown(t, db, op.ID)
 	if reason := waitWorkloadScale(t, db, op.ID, "needs_review"); reason != "workload_scale_requires_evidence" {
 		t.Fatalf("writer removal prevented read-only drift detection: %s", reason)
 	}
