@@ -29,17 +29,26 @@ func (s Store) Run(ctx context.Context, execute Execute) error {
 	return s.run(ctx, execute, inventoryPool)
 }
 
+// RunInventory 为普通盘点保留独立的执行槽，账号租约仍限制同一账号的并发。
+func (s Store) RunInventory(ctx context.Context, execute Execute) error {
+	return s.runConcurrent(ctx, execute, inventoryPool, 4)
+}
+
 func (s Store) RunIdleAnalysis(ctx context.Context, execute Execute) error {
 	return s.run(ctx, execute, idleAnalysisPool)
 }
 
-func (s Store) RunWorkloadWatch(parent context.Context, execute Execute) error {
+func (s Store) RunWorkloadWatch(ctx context.Context, execute Execute) error {
+	return s.runConcurrent(ctx, execute, workloadWatchPool, 4)
+}
+
+func (s Store) runConcurrent(parent context.Context, execute Execute, pool schedulePool, slots int) error {
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
 	var workers sync.WaitGroup
-	for range 4 {
+	for range slots {
 		workers.Go(func() {
-			if err := s.run(ctx, execute, workloadWatchPool); err != nil {
+			if err := s.run(ctx, execute, pool); err != nil {
 				cancel(err)
 			}
 		})

@@ -60,7 +60,7 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	results := make(chan error, 2)
-	go func() { results <- store.Run(ctx, execute) }()
+	go func() { results <- store.RunInventory(ctx, execute) }()
 	go func() {
 		results <- inventory.NewStore(db).RunInstanceResizeOptions(ctx, instanceResizeOptionsReader(profiles, nil))
 	}()

@@ -26,7 +26,7 @@ type DispatchObservation struct {
 	DueAt, ClaimedAt, ScheduleActivatedAt   time.Time
 }
 
-// WithDispatchObserver sets an observer invoked synchronously after the claim transaction commits.
+// WithDispatchObserver 设置领取事务提交后的回调。并行执行槽可能同时调用它。
 func (s Store) WithDispatchObserver(observe func(DispatchObservation)) Store {
 	s.observeDispatch = observe
 	return s
