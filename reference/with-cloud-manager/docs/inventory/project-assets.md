@@ -124,6 +124,14 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 AWS SDK 为加载工作负载凭据而发出的 HTTP 请求和 STS 请求计入 `identity`，EC2 列表请求计入 `inventory` 和共享的 `control-read`。同轮后续身份请求可在任务期限内等待，单次最多 61 秒。厂商失败交给控制器结算，控制器保留 `Retry-After` 和已提交游标。OpenStack 的 Keystone 认证使用身份额度，按服务目录执行的资源读取使用盘点额度。预算规则不足时保存下一次可领取时间，并保留最近成功记录、已提交页和失败计数。
 
+#### VMware 与 Redfish 定时盘点读取预算
+
+执行 `cloud-manager migrate` 应用 `0304_site_inventory_read_budgets`，再排空并升级普通盘点控制器。两张预算表均可使用 `vmware-vsphere` 和 `redfish`。远端身份分别使用 `vsphere:vCenter UUID` 与 `redfish:服务 UUID:站点`。VMware 服务发现、登录和数据中心范围核验使用身份额度，视图创建和属性读取使用盘点额度。Redfish 服务根使用身份额度，系统集合与成员读取使用盘点额度。
+
+控制器在每次读取前核对租约和凭据代次。首个请求缺少额度时立即延期，同轮后续请求可在任务期限内等待，单次最多 61 秒。尚未构建完整快照时延期会保留上次完整结果。恢复后，VMware 重建属性快照并核对已提交页的指纹，Redfish 从系统集合首项重新读取。配置规则时按站点最大盘点规模核对九分钟任务期限和实际厂商限额。
+
+VMware 在原会话内销毁本轮视图和注销会话，每项清理各有三秒期限。额度耗尽或任务撤销后仍会尝试这两项清理，清理请求不消耗读取额度。
+
 在每个普通盘点控制器上设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，可在标准输出采集 `inventory_dispatch_claimed` JSON 事件。事件在领取事务提交后输出，包含租户、账号、厂商、地域、计划类型、计划 ID、租约代次及数据库给出的 `due_at` 和 `claimed_at`。`due_wait_ms` 是计划到期到领取之间的毫秒数，包含等待空闲执行能力、账号租约和厂商退避的时间。该设置默认关闭。日志只面向部署运维人员，采集端需持续读取标准输出并按账号标识管理访问权限。
 
 合并同一部署的副本日志后，可离线运行 `cloud-manager governance inventory-dispatch-stats`。命令按厂商、租户及两者的组合统计领取次数与等待时间，支持检查低流量租户是否获得领取。窗口、阈值与现场归档步骤见[目标环境盘点采样](../acceptance/inventory-and-capacity.md#目标环境盘点采样)。

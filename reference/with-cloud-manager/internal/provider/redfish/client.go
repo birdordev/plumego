@@ -41,6 +41,7 @@ type link struct {
 
 type Client struct {
 	config         Config
+	beforeRead     func(context.Context, bool) error
 	ownedTransport bool
 	base           *url.URL
 	http           http.Client
@@ -48,6 +49,11 @@ type Client struct {
 }
 
 func Connect(ctx context.Context, cfg Config, transport http.RoundTripper) (*Client, error) {
+	return ConnectWithReadBudget(ctx, cfg, transport, nil)
+}
+
+// ConnectWithReadBudget 在服务身份核验、集合和设备读取前检查额度与当前租约。
+func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.RoundTripper, beforeRead func(context.Context, bool) error) (*Client, error) {
 	base, err := url.Parse(cfg.Endpoint)
 	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil ||
 		base.Opaque != "" || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" ||
@@ -63,7 +69,7 @@ func Connect(ctx context.Context, cfg Config, transport http.RoundTripper) (*Cli
 			return nil, err
 		}
 	}
-	c := &Client{config: cfg, base: base, ownedTransport: owned, http: http.Client{
+	c := &Client{config: cfg, beforeRead: beforeRead, base: base, ownedTransport: owned, http: http.Client{
 		Transport: transport, Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -150,6 +156,11 @@ func (c *Client) getDocument(ctx context.Context, target *url.URL, value any) (s
 		request.SetBasicAuth(c.config.User, c.config.Password)
 	}
 	request.Header.Set("Accept", "application/json")
+	if c.beforeRead != nil {
+		if err := c.beforeRead(ctx, target.Path == rootPath); err != nil {
+			return "", err
+		}
+	}
 	response, err := c.http.Do(request)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -161,9 +172,9 @@ func (c *Client) getDocument(ctx context.Context, target *url.URL, value any) (s
 	switch response.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return "", &provider.Failure{Kind: provider.Unauthorized}
+		return "", &provider.Failure{Kind: provider.Unauthorized, RemoteAuthorizationDenied: true}
 	case http.StatusTooManyRequests:
-		return "", &provider.Failure{Kind: provider.Throttled}
+		return "", &provider.Failure{Kind: provider.Throttled, RetryAfter: provider.ParseRetryAfter(response.Header.Get("Retry-After"))}
 	default:
 		if response.StatusCode >= 500 {
 			return "", &provider.Failure{Kind: provider.Transient}

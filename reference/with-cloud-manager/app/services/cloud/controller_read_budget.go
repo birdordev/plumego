@@ -23,12 +23,12 @@ func (g *scheduledReadBudget) check(ctx context.Context, identityCheck bool) err
 	return g.reserve(ctx, identityCheck, first, time.Minute)
 }
 
-func (g *scheduledReadBudget) checkAWS(ctx context.Context, identityCheck bool) error {
-	if !identityCheck {
-		return g.check(ctx, false)
+func (g *scheduledReadBudget) checkSession(ctx context.Context, identityCheck bool) error {
+	if identityCheck {
+		// 同轮认证可能需要多个请求，每个请求计费，后续请求可等待完整的配置间隔。
+		return g.reserve(ctx, true, !g.identityStarted.Swap(true), 61*time.Second)
 	}
-	// STS 的同一轮角色切换和身份核验分别计费，后续请求可以等待配置的间隔。
-	return g.reserve(ctx, true, !g.identityStarted.Swap(true), 61*time.Second)
+	return g.reserve(ctx, false, !g.started.Swap(true), 61*time.Second)
 }
 
 func (g *scheduledReadBudget) reserve(ctx context.Context, identityCheck, first bool, maxWait time.Duration) error {

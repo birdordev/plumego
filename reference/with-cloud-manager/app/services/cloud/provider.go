@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
@@ -76,7 +75,7 @@ func RunOpenStack(parent context.Context, db *sql.DB, args []string, path string
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return err
 	}
-	return runInventoryCommand(parent, db, args, openstack.Name, profile.Ref, nil,
+	return runInventoryCommand(parent, db, args, openstack.Name, profile.Ref,
 		func(ctx context.Context) (inventoryReader, error) {
 			return openstack.Connect(ctx, profile.Config, httpClient)
 		})
@@ -87,7 +86,7 @@ func RunAWS(parent context.Context, db *sql.DB, args []string, path string) erro
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return err
 	}
-	return runInventoryCommand(parent, db, args, awsec2.Name, profile.Ref, nil,
+	return runInventoryCommand(parent, db, args, awsec2.Name, profile.Ref,
 		func(ctx context.Context) (inventoryReader, error) {
 			return awsec2.Connect(ctx, profile.Config)
 		})
@@ -101,7 +100,7 @@ func RunPublicCloud(parent context.Context, db *sql.DB, args []string, name, pat
 	if strings.HasSuffix(args[0], "-cluster-workloads") {
 		return runClusterWorkloadRefresh(parent, db, args, name, profile)
 	}
-	return runInventoryCommand(parent, db, args, name, profile.Ref, nil,
+	return runInventoryCommand(parent, db, args, name, profile.Ref,
 		func(ctx context.Context) (inventoryReader, error) {
 			return publiccloud.Connect(ctx, name, profile.Config, transport)
 		})
@@ -123,7 +122,7 @@ func PublicCloudCommand(command string) (name, variable string) {
 	}
 }
 
-func runInventoryCommand(parent context.Context, db *sql.DB, args []string, providerName, reference string, task *controller.Task, connect connectReader) error {
+func runInventoryCommand(parent context.Context, db *sql.DB, args []string, providerName, reference string, connect connectReader) error {
 	verify := len(args) == 3
 	refreshLoadBalancer := args[0] == "refresh-tencent-load-balancer" || args[0] == "refresh-alibaba-load-balancer" || args[0] == "refresh-huawei-load-balancer"
 	refreshCacheBackups := strings.HasSuffix(args[0], "-cache-backups")
@@ -176,9 +175,6 @@ func runInventoryCommand(parent context.Context, db *sql.DB, args []string, prov
 		return errors.New("provider account requires verification")
 	}
 	key := inventory.Key{Tenant: tenant, Account: account, Region: region, Kind: kind}
-	if task != nil && (task.Key != key || task.CredentialRevision != binding.Revision) {
-		return inventory.ErrStale
-	}
 	client, err := connect(ctx)
 	if err != nil {
 		return err
@@ -193,9 +189,6 @@ func runInventoryCommand(parent context.Context, db *sql.DB, args []string, prov
 		return nil
 	}
 	store := inventory.NewStore(db)
-	if task != nil {
-		return scanScheduledInventory(ctx, store, *task, client)
-	}
 	if refreshVersioning {
 		reader, ok := client.(provider.BucketVersioningReader)
 		if !ok {

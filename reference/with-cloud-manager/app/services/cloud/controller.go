@@ -34,8 +34,9 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	if !watchOnly {
 		check, cancel := context.WithTimeout(ctx, time.Second)
 		var ready bool
-		err := db.QueryRowContext(check, "SELECT count(*)=9 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, controller.HybridReadBudgetMigration, inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration,
+		err := db.QueryRowContext(check, "SELECT count(*)=10 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, controller.HybridReadBudgetMigration, controller.SiteReadBudgetMigration,
+			inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration,
 			inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration).Scan(&ready)
 		cancel()
 		if err != nil || !ready {
@@ -149,19 +150,13 @@ func InventoryScheduleExecutor(db *sql.DB, profiles map[string]string, transport
 		case controller.CacheBackupScheduleKind, controller.DatabaseBackupScheduleKind, controller.DatabaseRestoreWindowScheduleKind:
 			return prepareScheduledBackupObservation(ctx, db, task, path, transport)
 		}
-		key := task.Key
-		region := key.Region
-		if region == "" {
-			region = "-"
-		}
-		args := []string{"scan", key.Tenant, key.Account, region, string(key.Kind)}
 		switch task.Provider {
 		case awsec2.Name, openstack.Name:
 			return nil, scanScheduledHybridCloud(ctx, db, task, path, transport)
 		case provider.Redfish:
-			return nil, runRedfish(ctx, db, args, path, transport, &task)
+			return nil, scanScheduledRedfish(ctx, db, task, path, transport)
 		case provider.VSphere:
-			return nil, runVSphere(ctx, db, args, path, transport, &task)
+			return nil, scanScheduledVSphere(ctx, db, task, path, transport)
 		case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
 			return nil, scanScheduledPublicCloud(ctx, db, task, path, transport)
 		default:
@@ -224,4 +219,15 @@ func scheduledCloudBinding(ctx context.Context, db *sql.DB, task controller.Task
 		return identity.CloudAccountBinding{}, inventory.ErrStale
 	}
 	return binding, nil
+}
+
+func verifyScheduledProfile(ctx context.Context, db *sql.DB, task controller.Task, ref, expected string) error {
+	binding, err := scheduledCloudBinding(ctx, db, task, ref)
+	if err != nil {
+		return err
+	}
+	if binding.RemoteIdentity != expected {
+		return &provider.Failure{Kind: provider.Unauthorized}
+	}
+	return nil
 }

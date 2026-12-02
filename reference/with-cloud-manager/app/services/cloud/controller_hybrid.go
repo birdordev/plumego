@@ -27,17 +27,17 @@ func scanScheduledHybridCloud(ctx context.Context, db *sql.DB, task controller.T
 		if err != nil {
 			return err
 		}
-		if err := verifyHybridProfile(ctx, db, task, profile.Ref, expected); err != nil {
+		if err := verifyScheduledProfile(ctx, db, task, profile.Ref, expected); err != nil {
 			return err
 		}
-		client, err = awsec2.ConnectWithReadBudget(ctx, profile.Config, transport, budget.checkAWS)
+		client, err = awsec2.ConnectWithReadBudget(ctx, profile.Config, transport, budget.checkSession)
 	case openstack.Name:
 		var profile OpenStackProfile
 		if err := LoadPrivateProfile(path, &profile); err != nil {
 			return err
 		}
 		expected = profile.Site + ":" + profile.Project
-		if err := verifyHybridProfile(ctx, db, task, profile.Ref, expected); err != nil {
+		if err := verifyScheduledProfile(ctx, db, task, profile.Ref, expected); err != nil {
 			return err
 		}
 		client, err = openstack.ConnectWithReadBudget(ctx, profile.Config, &http.Client{Transport: transport}, budget.check)
@@ -51,15 +51,4 @@ func scanScheduledHybridCloud(ctx context.Context, db *sql.DB, task controller.T
 		return &provider.Failure{Kind: provider.Unauthorized}
 	}
 	return scanScheduledInventory(ctx, inventory.NewStore(db), task, scheduledDiscovery{Discovery: client, budget: budget})
-}
-
-func verifyHybridProfile(ctx context.Context, db *sql.DB, task controller.Task, ref, expected string) error {
-	binding, err := scheduledCloudBinding(ctx, db, task, ref)
-	if err != nil {
-		return err
-	}
-	if binding.RemoteIdentity != expected {
-		return &provider.Failure{Kind: provider.Unauthorized}
-	}
-	return nil
 }

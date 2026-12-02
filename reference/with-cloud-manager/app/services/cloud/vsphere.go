@@ -19,11 +19,7 @@ type VSphereProfile struct {
 	vsphere.Config
 }
 
-func RunVSphere(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper) error {
-	return runVSphere(ctx, db, args, path, transport, nil)
-}
-
-func runVSphere(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper, task *controller.Task) (err error) {
+func RunVSphere(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper) (err error) {
 	var region string
 	if len(args) == 5 {
 		region = args[3]
@@ -43,13 +39,9 @@ func runVSphere(ctx context.Context, db *sql.DB, args []string, path string, tra
 	}
 	var client *vsphere.Client
 	defer func() {
-		if client != nil {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			defer cancel()
-			err = errors.Join(err, client.Close(cleanup))
-		}
+		err = errors.Join(err, closeVSphere(ctx, client))
 	}()
-	return runInventoryCommand(ctx, db, args, provider.VSphere, profile.Ref, task, func(connectCtx context.Context) (inventoryReader, error) {
+	return runInventoryCommand(ctx, db, args, provider.VSphere, profile.Ref, func(connectCtx context.Context) (inventoryReader, error) {
 		connect, err := vsphere.Connect(connectCtx, profile.Config, transport)
 		if err != nil {
 			return nil, err
@@ -57,4 +49,36 @@ func runVSphere(ctx context.Context, db *sql.DB, args []string, path string, tra
 		client = connect
 		return client, nil
 	})
+}
+
+func scanScheduledVSphere(ctx context.Context, db *sql.DB, task controller.Task, path string, transport http.RoundTripper) (err error) {
+	if !vsphere.SupportsInventory(task.Key.Region, task.Key.Kind) {
+		return inventory.ErrInvalidQuery
+	}
+	var profile VSphereProfile
+	if err := LoadPrivateProfile(path, &profile); err != nil {
+		return err
+	}
+	if task.Key.Region != "" && !slices.Contains(profile.Datacenters, task.Key.Region) {
+		return &provider.Failure{Kind: provider.Unauthorized}
+	}
+	if err := verifyScheduledProfile(ctx, db, task, profile.Ref, "vsphere:"+profile.VCenterUUID); err != nil {
+		return err
+	}
+	budget := &scheduledReadBudget{store: controller.NewStore(db), task: task}
+	client, err := vsphere.ConnectWithReadBudget(ctx, profile.Config, transport, budget.checkSession)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, closeVSphere(ctx, client)) }()
+	return scanScheduledInventory(ctx, inventory.NewStore(db), task, scheduledDiscovery{Discovery: client, budget: budget})
+}
+
+func closeVSphere(ctx context.Context, client *vsphere.Client) error {
+	if client == nil {
+		return nil
+	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	return client.Close(cleanup)
 }

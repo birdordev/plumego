@@ -95,6 +95,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, HybridReadBudgetMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, SiteReadBudgetMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, IdleReadCooldownMigration); err != nil {
 		return err
 	}

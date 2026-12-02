@@ -18,10 +18,6 @@ type RedfishProfile struct {
 }
 
 func RunRedfish(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper) error {
-	return runRedfish(ctx, db, args, path, transport, nil)
-}
-
-func runRedfish(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper, task *controller.Task) error {
 	var profile RedfishProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return err
@@ -44,7 +40,7 @@ func runRedfish(ctx context.Context, db *sql.DB, args []string, path string, tra
 			client.Close()
 		}
 	}()
-	return runInventoryCommand(ctx, db, args, provider.Redfish, profile.Ref, task, func(connectCtx context.Context) (inventoryReader, error) {
+	return runInventoryCommand(ctx, db, args, provider.Redfish, profile.Ref, func(connectCtx context.Context) (inventoryReader, error) {
 		next, err := redfish.Connect(connectCtx, profile.Config, transport)
 		if err != nil {
 			return nil, err
@@ -63,4 +59,27 @@ func runRedfish(ctx context.Context, db *sql.DB, args []string, path string, tra
 		}
 		return client, nil
 	})
+}
+
+func scanScheduledRedfish(ctx context.Context, db *sql.DB, task controller.Task, path string, transport http.RoundTripper) error {
+	if !redfish.SupportsInventory(task.Key.Region, task.Key.Kind) {
+		return inventory.ErrInvalidQuery
+	}
+	var profile RedfishProfile
+	if err := LoadPrivateProfile(path, &profile); err != nil {
+		return err
+	}
+	if task.Key.Region != "" && task.Key.Region != profile.Site {
+		return &provider.Failure{Kind: provider.Unauthorized}
+	}
+	if err := verifyScheduledProfile(ctx, db, task, profile.Ref, profile.Identity()); err != nil {
+		return err
+	}
+	budget := &scheduledReadBudget{store: controller.NewStore(db), task: task}
+	client, err := redfish.ConnectWithReadBudget(ctx, profile.Config, transport, budget.checkSession)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	return scanScheduledInventory(ctx, inventory.NewStore(db), task, scheduledDiscovery{Discovery: client, budget: budget})
 }

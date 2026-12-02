@@ -6,9 +6,7 @@ import (
 	"encoding/xml"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
-	"time"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -45,6 +43,13 @@ func (c *Client) call(ctx context.Context, method string, input, output any) err
 	}
 	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
 	req.Header.Set("SOAPAction", `"urn:vim25/7.0"`)
+	// 清理仅释放当前客户端创建的会话或视图，任务撤销后也必须尝试。
+	cleanup := method == "Logout" || method == "DestroyView"
+	if c.beforeRead != nil && !cleanup {
+		if err := c.beforeRead(ctx, c.datacenters == nil); err != nil {
+			return err
+		}
+	}
 	res, err := c.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -55,9 +60,9 @@ func (c *Client) call(ctx context.Context, method string, input, output any) err
 	defer func() { _ = res.Body.Close() }()
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return &provider.Failure{Kind: provider.Unauthorized}
+		return &provider.Failure{Kind: provider.Unauthorized, RemoteAuthorizationDenied: !cleanup}
 	case http.StatusTooManyRequests:
-		return &provider.Failure{Kind: provider.Throttled, RetryAfter: retryAfter(res.Header.Get("Retry-After"))}
+		return &provider.Failure{Kind: provider.Throttled, RetryAfter: provider.ParseRetryAfter(res.Header.Get("Retry-After"))}
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return &provider.Failure{Kind: provider.Transient}
 	case http.StatusOK, http.StatusInternalServerError:
@@ -84,7 +89,7 @@ func (c *Client) call(ctx context.Context, method string, input, output any) err
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if envelope.Body.fault != "" {
-		return classifyFault(envelope.Body.fault)
+		return classifyFault(envelope.Body.fault, !cleanup)
 	}
 	if res.StatusCode != http.StatusOK {
 		return &provider.Failure{Kind: provider.InvalidResponse}
@@ -134,10 +139,10 @@ func (b *soapBody) UnmarshalXML(decoder *xml.Decoder, start xml.StartElement) er
 	}
 }
 
-func classifyFault(name string) error {
+func classifyFault(name string, read bool) error {
 	switch name {
 	case "NoPermissionFault", "NotAuthenticatedFault", "InvalidLoginFault":
-		return &provider.Failure{Kind: provider.Unauthorized}
+		return &provider.Failure{Kind: provider.Unauthorized, RemoteAuthorizationDenied: read}
 	case "ManagedObjectNotFoundFault":
 		return &provider.Failure{Kind: provider.OutcomeUnknown}
 	case "RuntimeFault", "RequestCanceledFault":
@@ -145,12 +150,4 @@ func classifyFault(name string) error {
 	default:
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
-}
-
-func retryAfter(value string) time.Duration {
-	seconds, err := strconv.Atoi(value)
-	if err != nil || seconds < 1 || seconds > 3600 {
-		return 0
-	}
-	return time.Duration(seconds) * time.Second
 }

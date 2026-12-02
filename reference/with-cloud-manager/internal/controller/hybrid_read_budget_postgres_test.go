@@ -40,6 +40,22 @@ func TestHybridReadBudgetMigrationPreservesPriorityCloudRules(t *testing.T) {
 	if err != nil || !preserved {
 		t.Fatalf("upgrade did not preserve rules and their active budgets: %t, %v", preserved, err)
 	}
+	if err := dbschema.Apply(ctx, db, SiteReadBudgetMigration); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_inventory_read_budgets(provider,api_class,min_interval_ms)
+		VALUES ('vmware-vsphere','identity',20), ('redfish','inventory',20);
+		INSERT INTO cmp_cloud_read_budgets(provider,api_class,min_interval_ms)
+		VALUES ('vmware-vsphere','identity',20), ('redfish','control-read',20)`); err != nil {
+		t.Fatal(err)
+	}
+	var legacy int
+	err = db.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM cmp_inventory_read_budgets WHERE provider IN ('aws-ec2','openstack','tencent-cvm')) +
+		(SELECT count(*) FROM cmp_cloud_read_budgets WHERE provider IN ('aws-ec2','openstack','huawei-ecs'))`).Scan(&legacy)
+	if err != nil || legacy != 6 {
+		t.Fatalf("site upgrade did not preserve the previous rules: %d, %v", legacy, err)
+	}
 	for _, query := range []string{
 		"INSERT INTO cmp_inventory_read_budgets(provider,api_class,min_interval_ms) VALUES ('unknown-cloud','inventory',20)",
 		"INSERT INTO cmp_cloud_read_budgets(provider,api_class,min_interval_ms) VALUES ('unknown-cloud','identity',20)",

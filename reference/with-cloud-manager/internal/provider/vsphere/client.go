@@ -56,13 +56,19 @@ type serviceContent struct {
 type Client struct {
 	endpoint    *url.URL
 	http        http.Client
+	beforeRead  func(context.Context, bool) error
 	content     serviceContent
 	identity    string
 	datacenters map[string]provider.Object
 	image       *inventoryImage
 }
 
-func Connect(ctx context.Context, cfg Config, transport http.RoundTripper) (_ *Client, result error) {
+func Connect(ctx context.Context, cfg Config, transport http.RoundTripper) (*Client, error) {
+	return ConnectWithReadBudget(ctx, cfg, transport, nil)
+}
+
+// ConnectWithReadBudget 在发现服务、登录和读取时检查额度与当前租约。
+func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.RoundTripper, beforeRead func(context.Context, bool) error) (_ *Client, result error) {
 	endpoint, err := url.Parse(cfg.Endpoint)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil ||
 		endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || endpoint.RawPath != "" ||
@@ -87,7 +93,7 @@ func Connect(ctx context.Context, cfg Config, transport http.RoundTripper) (_ *C
 	if err != nil {
 		return nil, errors.New("cannot initialize vSphere session")
 	}
-	c := &Client{endpoint: endpoint, http: http.Client{
+	c := &Client{endpoint: endpoint, beforeRead: beforeRead, http: http.Client{
 		Transport: transport, Jar: jar, Timeout: 25 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
