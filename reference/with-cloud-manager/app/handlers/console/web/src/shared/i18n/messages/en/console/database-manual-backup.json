@@ -8,5 +8,8 @@
   "ui.database_manual_backup_method": "Backup method",
   "ui.database_manual_backup_physical": "Physical backup",
   "ui.database_manual_backup_snapshot": "Snapshot backup",
+  "ui.database_manual_backup_logical": "Logical backup",
+  "ui.database_manual_backup_instance": "Packaged instance backup",
+  "ui.database_manual_backup_receipt_id": "Backup ID from provider receipt",
   "ui.database_manual_backup_receipt_missing": "Backup receipt missing. Verify the result with the provider."
 }

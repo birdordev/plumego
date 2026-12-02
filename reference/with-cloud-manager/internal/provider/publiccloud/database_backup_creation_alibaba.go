@@ -36,7 +36,7 @@ func (c *Client) prepareAlibabaDatabaseBackup(ctx context.Context, scope provide
 			return provider.DatabaseBackupReceipt{}, err
 		}
 		receipt := provider.DatabaseBackupReceipt{RequestID: result.RequestId, JobID: result.BackupJobId.String(), Method: method}
-		if !resourceID.MatchString(receipt.RequestID) || !receipt.ValidFor(provider.AlibabaECS) {
+		if !resourceID.MatchString(receipt.RequestID) || !receipt.ValidFor(provider.AlibabaECS, target.Engine) {
 			return provider.DatabaseBackupReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 		}
 		return receipt, nil

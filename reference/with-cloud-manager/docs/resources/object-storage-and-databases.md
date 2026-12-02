@@ -243,6 +243,20 @@ JSON
 
 账本分别记录厂商请求 ID、备份任务 ID 和已确认的备份集 ID。Worker 先按源实例和任务 ID 查询完成状态，再按备份集 ID 核对源实例、引擎、手动全量类型、备份方式、时间及可用状态。持久化任务 ID 后，审批人可在关闭写入开关的情况下只读续查。回执完全丢失会转待复核，由审批人核实厂商结果并记录证据。回退前排空 `cmp.database-backup.alibaba.v1`。 [查询备份任务](https://www.alibabacloud.com/help/en/rds/api-query-backup-tasks) · [查询备份集](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-describebackups)
 
+## 腾讯云数据库手动全量备份
+
+执行 `cloud-manager migrate` 应用 `0285_tencent_database_backup_creation` 后，再升级 API 和 Worker。项目 API、CLI、控制台和独立审批复用统一备份流程。账号须启用写入，Worker 私有配置须启用默认关闭的 `allow_database_backup`，生效的写入发布规则须允许 `create-database-backup`。
+
+| 产品 | 派发前检查和备份方式 | 读取证据所需权限 |
+|---|---|---|
+| MySQL | 核对主实例、运行状态及规格。通用型、独享型、经济型使用整实例逻辑备份，基础版及已识别的云盘规格使用快照。 | `cdb:DescribeDBInstances`、`cdb:CreateBackup`、`cdb:DescribeBackups`。 [创建备份](https://cloud.tencent.com/document/api/236/15844) · [备份列表](https://cloud.tencent.com/document/product/236/15842) |
+| PostgreSQL | 核对运行中的 PostgreSQL 主实例，创建实例物理备份。 | `postgres:DescribeDBInstances`、`postgres:CreateBaseBackup`、`postgres:DescribeBaseBackups`。 [创建备份](https://cloud.tencent.com/document/api/409/89028) · [备份列表](https://cloud.tencent.com/document/api/409/89022) |
+| SQL Server | 核对运行中的主实例及打包备份配置。提交整实例打包备份，沿用实例的自动备份保留策略。 | `sqlserver:DescribeDBInstances`、`sqlserver:CreateBackup`、`sqlserver:DescribeBackupByFlowId`。 [创建备份](https://cloud.tencent.com/document/product/238/19946) · [查询流程备份](https://www.tencentcloud.com/document/product/238/72780) |
+
+MySQL 保存厂商返回的任务 ID，按实例、地域、时间范围和平台生成的别名核对唯一的手动全量备份，单独记录备份文件 ID。PostgreSQL 保存原生备份集 ID，按该 ID 和源实例只读查询，并核验手动、物理及完成状态。SQL Server 按流程 ID 和源实例查询，再校验平台生成的名称、整实例策略、手动方式及终态。对于厂商无时区的时间字段，默认按 UTC+08 解释，也可按实例配置 `database_backup_time_zones`。
+
+Worker 默认每 15 秒复查一次，首次轮询预算覆盖约 150 分钟。派发回执完整时，审批人可以在写入冻结期间发起只读续查。回执缺失时，操作进入待复核，审批人可在厂商侧核对并登记证据。回退前应暂停新申请并排空 `cmp.database-backup.tencent.v1`。真实沙箱应验证目标地域的 CAM 权限、备份类型和时间字段、对账结果及实际数据恢复。
+
 ## 托管数据库可恢复时间
 
 应用迁移 `0168_database_restore_windows`。运维对已盘点实例单独刷新可恢复时间，采集前后均点查同一实例并核对产品与引擎。凭据轮换会使旧快照不可见。限流、结果不完整或迟到采集均不会覆盖最近一次完整结果。

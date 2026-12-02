@@ -960,14 +960,17 @@ func (s Store) enqueue(ctx context.Context, tx *sql.Tx, tenant string, op Operat
 		return err
 	}
 	return s.queue.InsertTx(ctx, tx, mq.Task{ID: op.ID, TenantID: tenant, Topic: queueTopic, Payload: []byte(op.ID),
-		MaxAttempts: operationAttemptBudget(op.Action), AvailableAt: stamp, CreatedAt: stamp, UpdatedAt: stamp})
+		MaxAttempts: operationAttemptBudget(op.Action, queueTopic), AvailableAt: stamp, CreatedAt: stamp, UpdatedAt: stamp})
 }
 
-func operationAttemptBudget(action string) int {
+func operationAttemptBudget(action, queueTopic string) int {
 	switch action {
 	case createImage, copyImage:
 		return imageCreationAttempts
 	case createDatabaseBackup:
+		if queueTopic == tencentDatabaseBackupTopic {
+			return tencentDatabaseBackupAttempts
+		}
 		return databaseBackupAttempts
 	default:
 		return 8

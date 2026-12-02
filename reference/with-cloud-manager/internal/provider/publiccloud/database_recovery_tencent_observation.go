@@ -15,7 +15,7 @@ func (c *Client) observeTencentDatabaseRecovery(ctx context.Context, scope provi
 	}
 	if receipt.RequestID != "" {
 		var result struct{ Status string }
-		if err := c.tencentRestoreWindow(ctx, "cdb", scope.Region, "DescribeAsyncRequestInfo", "2017-03-20",
+		if err := c.tencentJSON(ctx, "cdb", scope.Region, "DescribeAsyncRequestInfo", "2017-03-20",
 			struct{ AsyncRequestId string }{receipt.RequestID}, &result); err != nil {
 			return provider.Object{}, err
 		}
@@ -61,7 +61,7 @@ func (c *Client) observeTencentDatabaseRecovery(ctx context.Context, scope provi
 	var security struct {
 		Groups []struct{ SecurityGroupId string }
 	}
-	if err := c.tencentRestoreWindow(ctx, "cdb", scope.Region, "DescribeDBSecurityGroups", "2017-03-20",
+	if err := c.tencentJSON(ctx, "cdb", scope.Region, "DescribeDBSecurityGroups", "2017-03-20",
 		struct{ InstanceId string }{target.InstanceId}, &security); err != nil {
 		return provider.Object{}, err
 	}
@@ -115,7 +115,7 @@ func (c *Client) checkTencentRecoveryHistory(ctx context.Context, region, source
 				CloneJobId                                                                     int64
 			}
 		}
-		if err := c.tencentRestoreWindow(ctx, "cdb", region, "DescribeCloneList", "2017-03-20", input, &result); err != nil {
+		if err := c.tencentJSON(ctx, "cdb", region, "DescribeCloneList", "2017-03-20", input, &result); err != nil {
 			return false, err
 		}
 		if result.TotalCount == nil || *result.TotalCount < 0 || *result.TotalCount > maxRecords ||

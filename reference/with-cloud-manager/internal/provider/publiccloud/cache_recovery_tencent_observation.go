@@ -113,7 +113,7 @@ func (c *Client) verifyTencentCacheCloneAccess(ctx context.Context, region, id, 
 			SecurityGroupDetails []struct{ SecurityGroupId string }
 		}
 	}
-	if err := c.tencentRestoreWindow(ctx, "redis", region, "DescribeInstanceSecurityGroup", "2018-04-12", struct{ InstanceIds []string }{[]string{id}}, &security); err != nil {
+	if err := c.tencentJSON(ctx, "redis", region, "DescribeInstanceSecurityGroup", "2018-04-12", struct{ InstanceIds []string }{[]string{id}}, &security); err != nil {
 		return false, err
 	}
 	if len(security.InstanceSecurityGroupsDetail) != 1 || security.InstanceSecurityGroupsDetail[0].InstanceId != id {
@@ -128,7 +128,7 @@ func (c *Client) verifyTencentCacheCloneAccess(ctx context.Context, region, id, 
 		FeatureSupport *bool
 		Status         *int
 	}
-	if err := c.tencentRestoreWindow(ctx, "redis", region, "DescribeSSLStatus", "2018-04-12", struct{ InstanceId string }{id}, &ssl); err != nil {
+	if err := c.tencentJSON(ctx, "redis", region, "DescribeSSLStatus", "2018-04-12", struct{ InstanceId string }{id}, &ssl); err != nil {
 		return false, err
 	}
 	if ssl.Status != nil && *ssl.Status == 1 {

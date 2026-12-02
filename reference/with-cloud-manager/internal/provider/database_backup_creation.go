@@ -9,6 +9,9 @@ import (
 
 var huaweiManualBackupID = regexp.MustCompile(`^[a-f0-9]{32}br[0-9]{2}$`)
 var alibabaDatabaseBackupSource = regexp.MustCompile(`^(rm|pgm)-[a-z0-9]{1,124}$`)
+var tencentPostgresBackupSource = regexp.MustCompile(`^postgres-[a-z0-9]{1,119}$`)
+var tencentSQLServerBackupSource = regexp.MustCompile(`^mssql-[a-z0-9]{1,122}$`)
+var tencentPostgresBackupID = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
 var databaseBackupMarker = regexp.MustCompile(`^cmp-rds-[A-Z2-7]{26}$`)
 
 type DatabaseBackupCreate struct {
@@ -16,47 +19,111 @@ type DatabaseBackupCreate struct {
 }
 
 type DatabaseBackupReceipt struct {
-	RequestID, JobID, Method string
+	RequestID, JobID, BackupID, Method string
 }
 
 func SupportsDatabaseBackupCreation(vendor, id string, database DatabaseDetails) bool {
-	return (database.Engine == "mysql" || database.Engine == "postgresql") &&
-		((vendor == HuaweiECS && database.Product == HuaweiRDS && ValidDatabaseRecoveryInstanceID(vendor, id)) ||
-			(vendor == AlibabaECS && database.Product == AlibabaRDS && alibabaDatabaseBackupSource.MatchString(id)))
+	product := databaseBackupProduct(vendor, id)
+	switch product {
+	case HuaweiRDS, AlibabaRDS:
+		return database.Product == product && (database.Engine == "mysql" || database.Engine == "postgresql")
+	case TencentCDB:
+		return database.Product == product && database.Engine == "mysql"
+	case TencentPostgreSQL:
+		return database.Product == product && database.Engine == "postgresql"
+	case TencentSQLServer:
+		return database.Product == product && database.Engine == "sqlserver"
+	default:
+		return false
+	}
+}
+
+func databaseBackupProduct(vendor, id string) string {
+	switch {
+	case vendor == HuaweiECS && ValidDatabaseRecoveryInstanceID(vendor, id):
+		return HuaweiRDS
+	case vendor == AlibabaECS && alibabaDatabaseBackupSource.MatchString(id):
+		return AlibabaRDS
+	case vendor == TencentCVM && ValidDatabaseRecoveryInstanceID(vendor, id):
+		return TencentCDB
+	case vendor == TencentCVM && tencentPostgresBackupSource.MatchString(id):
+		return TencentPostgreSQL
+	case vendor == TencentCVM && tencentSQLServerBackupSource.MatchString(id):
+		return TencentSQLServer
+	default:
+		return ""
+	}
 }
 
 func ValidDatabaseBackupSource(id string) bool {
-	return ValidDatabaseRecoveryInstanceID(HuaweiECS, id) || alibabaDatabaseBackupSource.MatchString(id)
+	return databaseBackupProduct(HuaweiECS, id) != "" || databaseBackupProduct(AlibabaECS, id) != "" ||
+		databaseBackupProduct(TencentCVM, id) != ""
 }
 
 func (target DatabaseBackupCreate) ValidFor(vendor string) bool {
-	product := HuaweiRDS
-	if vendor == AlibabaECS {
-		product = AlibabaRDS
-	}
 	return databaseBackupMarker.MatchString(target.Marker) &&
-		SupportsDatabaseBackupCreation(vendor, target.ID, DatabaseDetails{Product: product, Engine: target.Engine})
+		SupportsDatabaseBackupCreation(vendor, target.ID, DatabaseDetails{Product: databaseBackupProduct(vendor, target.ID), Engine: target.Engine})
 }
 
 func ValidManualDatabaseBackupID(vendor, id string) bool {
-	return (vendor == HuaweiECS && huaweiManualBackupID.MatchString(id)) || (vendor == AlibabaECS && validAlibabaDatabaseBackupNumber(id))
+	switch vendor {
+	case HuaweiECS:
+		return huaweiManualBackupID.MatchString(id)
+	case AlibabaECS:
+		return validDatabaseBackupNumber(id)
+	case TencentCVM:
+		return validDatabaseBackupNumber(id) || tencentPostgresBackupID.MatchString(id)
+	default:
+		return false
+	}
 }
 
-func validAlibabaDatabaseBackupNumber(id string) bool {
+func validDatabaseBackupNumber(id string) bool {
 	n, err := strconv.ParseUint(id, 10, 64)
 	return err == nil && n != 0 && strconv.FormatUint(n, 10) == id
 }
 
-func (receipt DatabaseBackupReceipt) ValidFor(vendor string) bool {
+func (receipt DatabaseBackupReceipt) ValidFor(vendor, engine string) bool {
 	switch vendor {
 	case HuaweiECS:
-		return receipt.JobID == "" && receipt.Method == "" &&
+		return receipt.JobID == "" && receipt.Method == "" && receipt.BackupID == "" &&
 			(receipt.RequestID == "" || ValidManualDatabaseBackupID(vendor, receipt.RequestID))
 	case AlibabaECS:
-		return receipt.RequestID != "" && validAlibabaDatabaseBackupNumber(receipt.JobID) &&
+		return receipt.RequestID != "" && receipt.BackupID == "" && validDatabaseBackupNumber(receipt.JobID) &&
 			(receipt.Method == "Physical" || receipt.Method == "Snapshot")
+	case TencentCVM:
+		if receipt.RequestID == "" {
+			return false
+		}
+		switch engine {
+		case "mysql":
+			return validDatabaseBackupNumber(receipt.JobID) && receipt.BackupID == "" &&
+				(receipt.Method == "Logical" || receipt.Method == "Snapshot")
+		case "postgresql":
+			return receipt.JobID == "" && tencentPostgresBackupID.MatchString(receipt.BackupID) && receipt.Method == "Physical"
+		case "sqlserver":
+			return validDatabaseBackupNumber(receipt.JobID) && receipt.BackupID == "" && receipt.Method == "Instance"
+		}
+		return false
 	default:
 		return false
+	}
+}
+
+func (receipt DatabaseBackupReceipt) Matches(vendor, engine, id string) bool {
+	if !receipt.ValidFor(vendor, engine) || !ValidManualDatabaseBackupID(vendor, id) {
+		return false
+	}
+	switch vendor {
+	case HuaweiECS:
+		return receipt.RequestID == "" || id == receipt.RequestID
+	case TencentCVM:
+		if engine == "postgresql" {
+			return id == receipt.BackupID
+		}
+		return validDatabaseBackupNumber(id)
+	default:
+		return true
 	}
 }
 

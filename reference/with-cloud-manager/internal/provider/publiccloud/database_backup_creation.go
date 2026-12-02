@@ -32,10 +32,14 @@ func (c *Client) PrepareDatabaseBackup(ctx context.Context, scope provider.Scope
 	if err := c.checkDatabaseBackupScope(scope, target); err != nil {
 		return nil, err
 	}
-	if c.name == provider.AlibabaECS {
+	switch c.name {
+	case provider.AlibabaECS:
 		return c.prepareAlibabaDatabaseBackup(ctx, scope, target)
+	case provider.TencentCVM:
+		return c.prepareTencentDatabaseBackup(ctx, scope, target)
+	default:
+		return c.prepareHuaweiDatabaseBackup(ctx, scope, target)
 	}
-	return c.prepareHuaweiDatabaseBackup(ctx, scope, target)
 }
 
 func (c *Client) prepareHuaweiDatabaseBackup(ctx context.Context, scope provider.Scope, target provider.DatabaseBackupCreate) (func(context.Context) (provider.DatabaseBackupReceipt, error), error) {
@@ -104,13 +108,17 @@ func (c *Client) ObserveDatabaseBackup(ctx context.Context, scope provider.Scope
 	}
 	now := time.Now().UTC()
 	if dispatched.IsZero() || dispatched.Before(now.Add(-provider.DatabaseBackupWindow)) || dispatched.After(now) ||
-		!receipt.ValidFor(c.name) {
+		!receipt.ValidFor(c.name, target.Engine) {
 		return "", "", &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	if c.name == provider.AlibabaECS {
+	switch c.name {
+	case provider.AlibabaECS:
 		return c.observeAlibabaDatabaseBackup(ctx, scope, target, dispatched, now, receipt)
+	case provider.TencentCVM:
+		return c.observeTencentDatabaseBackup(ctx, scope, target, dispatched.UTC().Truncate(time.Second), now, receipt)
+	default:
+		return c.observeHuaweiDatabaseBackup(ctx, scope, target, dispatched.UTC().Truncate(time.Second), now, receipt.RequestID)
 	}
-	return c.observeHuaweiDatabaseBackup(ctx, scope, target, dispatched.UTC().Truncate(time.Second), now, receipt.RequestID)
 }
 
 func (c *Client) observeHuaweiDatabaseBackup(ctx context.Context, scope provider.Scope, target provider.DatabaseBackupCreate,

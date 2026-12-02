@@ -18,10 +18,13 @@ import (
 
 const DatabaseBackupCreationMigration = "0283_database_backup_creation"
 const AlibabaDatabaseBackupMigration = "0284_alibaba_database_backup_creation"
+const TencentDatabaseBackupMigration = "0285_tencent_database_backup_creation"
 const createDatabaseBackup = "create-database-backup"
 const databaseBackupTopic = "cmp.database-backup.huawei.v1"
 const alibabaDatabaseBackupTopic = "cmp.database-backup.alibaba.v1"
+const tencentDatabaseBackupTopic = "cmp.database-backup.tencent.v1"
 const databaseBackupAttempts = 121
+const tencentDatabaseBackupAttempts = 601
 
 type DatabaseBackupInput struct {
 	Account string `json:"account"`
@@ -30,11 +33,12 @@ type DatabaseBackupInput struct {
 }
 
 type DatabaseBackupView struct {
-	Engine        string `json:"engine"`
-	Name          string `json:"name,omitempty"`
-	BackupID      string `json:"backup_id,omitempty"`
-	ProviderJobID string `json:"provider_job_id,omitempty"`
-	BackupMethod  string `json:"backup_method,omitempty"`
+	Engine           string `json:"engine"`
+	Name             string `json:"name,omitempty"`
+	BackupID         string `json:"backup_id,omitempty"`
+	ProviderJobID    string `json:"provider_job_id,omitempty"`
+	ProviderBackupID string `json:"provider_backup_id,omitempty"`
+	BackupMethod     string `json:"backup_method,omitempty"`
 }
 
 func MigrateDatabaseBackupCreation(ctx context.Context, db *sql.DB) error {
@@ -45,12 +49,18 @@ func MigrateAlibabaDatabaseBackup(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, AlibabaDatabaseBackupMigration)
 }
 
+func MigrateTencentDatabaseBackup(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, TencentDatabaseBackupMigration)
+}
+
 func databaseBackupTaskTopic(vendor string) string {
 	switch vendor {
 	case provider.HuaweiECS:
 		return databaseBackupTopic
 	case provider.AlibabaECS:
 		return alibabaDatabaseBackupTopic
+	case provider.TencentCVM:
+		return tencentDatabaseBackupTopic
 	default:
 		return ""
 	}
@@ -94,13 +104,13 @@ func checkDatabaseBackup(ctx context.Context, tx *sql.Tx, w *work) error {
 	intent := &w.databaseBackup
 	intent.ID = w.AssetID
 	receipt := &w.databaseBackupReceipt
-	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,i.provider,i.engine,i.marker,COALESCE(o.provider_request_id,''),i.provider_job_id,i.backup_method,i.observation_reviewer,
+	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,i.provider,i.engine,i.marker,COALESCE(o.provider_request_id,''),i.provider_job_id,i.provider_backup_id,i.backup_method,i.observation_reviewer,
 		i.observation_membership_revision,i.observation_credential_revision,
 		(SELECT recorded_at FROM cmp_instance_operation_events WHERE (operation_id,status)=(o.operation_id,'applying')
 		    ORDER BY event_id LIMIT 1)
 		FROM cmp_database_backup_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
 		WHERE operation_id=$1 AND (i.scope_id IS NULL OR i.scope_id=o.scope_id)`, w.ID).Scan(&scopeID, &storedProvider, &intent.Engine, &intent.Marker, &receipt.RequestID,
-		&receipt.JobID, &receipt.Method, &observer.principal, &observer.membership, &observer.credential, &dispatched)
+		&receipt.JobID, &receipt.BackupID, &receipt.Method, &observer.principal, &observer.membership, &observer.credential, &dispatched)
 	if err != nil {
 		return err
 	}
@@ -131,7 +141,7 @@ func (s Store) processDatabaseBackup(ctx context.Context, task mq.Task, w work, 
 	}
 	if w.Status == "queued" {
 		apply, err := creator.PrepareDatabaseBackup(ctx, scope, w.databaseBackup)
-		return s.dispatchSingleMutationReceipt(ctx, task, w, databaseBackupDispatch(w.ID, scope.Provider, apply), err, "database_backup")
+		return s.dispatchSingleMutationReceipt(ctx, task, w, databaseBackupDispatch(w.ID, scope.Provider, w.databaseBackup.Engine, apply), err, "database_backup")
 	}
 	if w.Status == "applying" {
 		if err := s.transition(ctx, task, "applying", "observing", "submission_outcome_unknown", ""); err != nil {
@@ -140,12 +150,11 @@ func (s Store) processDatabaseBackup(ctx context.Context, task mq.Task, w work, 
 		w.Status = "observing"
 	}
 	receipt := w.databaseBackupReceipt
-	if scope.Provider == provider.AlibabaECS && !receipt.ValidFor(scope.Provider) {
+	if !receipt.ValidFor(scope.Provider, w.databaseBackup.Engine) {
 		return false, s.transition(ctx, task, w.Status, "needs_review", "database_backup_receipt_missing", "")
 	}
 	result, evidence, err := creator.ObserveDatabaseBackup(ctx, scope, w.databaseBackup, w.databaseBackupDispatchAt, receipt)
-	if err == nil && result == provider.ActionSucceeded && provider.ValidManualDatabaseBackupID(scope.Provider, evidence) &&
-		(scope.Provider != provider.HuaweiECS || receipt.RequestID == "" || evidence == receipt.RequestID) {
+	if err == nil && result == provider.ActionSucceeded && receipt.Matches(scope.Provider, w.databaseBackup.Engine, evidence) {
 		return false, s.confirmDatabaseBackup(ctx, task, w, evidence)
 	}
 	if err == nil && result == provider.ActionFailed {
@@ -159,7 +168,7 @@ func (s Store) processDatabaseBackup(ctx context.Context, task mq.Task, w work, 
 	return true, nil
 }
 
-func databaseBackupDispatch(id, vendor string, apply func(context.Context) (provider.DatabaseBackupReceipt, error)) func(context.Context) (singleMutationReceipt, error) {
+func databaseBackupDispatch(id, vendor, engine string, apply func(context.Context) (provider.DatabaseBackupReceipt, error)) func(context.Context) (singleMutationReceipt, error) {
 	if apply == nil {
 		return nil
 	}
@@ -168,14 +177,14 @@ func databaseBackupDispatch(id, vendor string, apply func(context.Context) (prov
 		if err != nil {
 			return singleMutationReceipt{}, err
 		}
-		if !requestIDPattern.MatchString(receipt.RequestID) || !receipt.ValidFor(vendor) {
+		if !requestIDPattern.MatchString(receipt.RequestID) || !receipt.ValidFor(vendor, engine) {
 			return singleMutationReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 		}
 		result := singleMutationReceipt{requestID: receipt.RequestID}
-		if vendor == provider.AlibabaECS {
+		if receipt.Method != "" {
 			result.persist = func(ctx context.Context, tx *sql.Tx) error {
-				_, err := tx.ExecContext(ctx, `UPDATE cmp_database_backup_intents SET provider_job_id=$2,backup_method=$3
-					WHERE operation_id=$1`, id, receipt.JobID, receipt.Method)
+				_, err := tx.ExecContext(ctx, `UPDATE cmp_database_backup_intents SET provider_job_id=$2,provider_backup_id=$3,backup_method=$4
+					WHERE operation_id=$1`, id, receipt.JobID, receipt.BackupID, receipt.Method)
 				return err
 			}
 		}
@@ -207,10 +216,11 @@ func (s Store) confirmDatabaseBackup(ctx context.Context, task mq.Task, w work, 
 
 func readDatabaseBackupIntent(ctx context.Context, tx *sql.Tx, id string) (*DatabaseBackupView, error) {
 	var intent DatabaseBackupView
-	err := tx.QueryRowContext(ctx, `SELECT engine,CASE WHEN provider='huawei-ecs' AND backup_id IS NOT NULL THEN marker ELSE '' END,
-		COALESCE(backup_id,''),provider_job_id,backup_method
+	err := tx.QueryRowContext(ctx, `SELECT engine,CASE WHEN backup_id IS NOT NULL AND (provider='huawei-ecs' OR
+		(provider='tencent-cvm' AND engine IN ('mysql','sqlserver'))) THEN marker ELSE '' END,
+		COALESCE(backup_id,''),provider_job_id,provider_backup_id,backup_method
 		FROM cmp_database_backup_intents WHERE operation_id=$1`,
-		id).Scan(&intent.Engine, &intent.Name, &intent.BackupID, &intent.ProviderJobID, &intent.BackupMethod)
+		id).Scan(&intent.Engine, &intent.Name, &intent.BackupID, &intent.ProviderJobID, &intent.ProviderBackupID, &intent.BackupMethod)
 	return &intent, err
 }
 
@@ -222,13 +232,13 @@ func approveDatabaseBackupObservation(ctx context.Context, tx *sql.Tx, op Operat
 	if !dispatched || databaseBackupTaskTopic(access.Provider) == "" || access.CredentialRevision != credential {
 		return ErrConflict
 	}
-	var storedProvider string
+	var storedProvider, engine string
 	receipt := provider.DatabaseBackupReceipt{RequestID: op.ProviderRequestID}
-	if err := tx.QueryRowContext(ctx, `SELECT provider,provider_job_id,backup_method FROM cmp_database_backup_intents
-		WHERE operation_id=$1 FOR UPDATE`, op.ID).Scan(&storedProvider, &receipt.JobID, &receipt.Method); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT provider,engine,provider_job_id,provider_backup_id,backup_method FROM cmp_database_backup_intents
+		WHERE operation_id=$1 FOR UPDATE`, op.ID).Scan(&storedProvider, &engine, &receipt.JobID, &receipt.BackupID, &receipt.Method); err != nil {
 		return err
 	}
-	if storedProvider != access.Provider || !receipt.ValidFor(access.Provider) {
+	if storedProvider != access.Provider || !receipt.ValidFor(access.Provider, engine) {
 		return ErrConflict
 	}
 	return nil

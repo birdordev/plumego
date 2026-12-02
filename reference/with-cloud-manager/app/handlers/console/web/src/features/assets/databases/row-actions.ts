@@ -20,6 +20,9 @@ const restoreEngines = new Map<string, readonly string[]>([
 ])
 
 const manualBackupEngines = new Map<string, readonly string[]>([
+  ['tencent-cdb', ['mysql']],
+  ['tencent-postgresql', ['postgresql']],
+  ['tencent-sqlserver', ['sqlserver']],
   ['alibaba-rds', ['mysql', 'postgresql']],
   ['huawei-rds', ['mysql', 'postgresql']],
 ])

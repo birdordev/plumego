@@ -84,7 +84,7 @@ func (c *Client) prepareTencentDatabaseRecovery(ctx context.Context, scope provi
 		ResourceTags: []tencentCDBTag{{TagKey: tencentRecoveryTag, TagValue: []string{tencentRecoveryMarker(scope, token)}}},
 	}
 	var preflight struct{ RequestId, AsyncRequestId string }
-	if err := c.tencentRestoreWindow(ctx, "cdb", scope.Region, "CreateCloneInstance", "2017-03-20", input, &preflight); err != nil {
+	if err := c.tencentJSON(ctx, "cdb", scope.Region, "CreateCloneInstance", "2017-03-20", input, &preflight); err != nil {
 		return nil, err
 	}
 	if !resourceID.MatchString(preflight.RequestId) || preflight.AsyncRequestId != "" {
@@ -93,7 +93,7 @@ func (c *Client) prepareTencentDatabaseRecovery(ctx context.Context, scope provi
 	input.DryRun = false
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
 		var result struct{ AsyncRequestId string }
-		if err := c.tencentRestoreWindow(ctx, "cdb", scope.Region, "CreateCloneInstance", "2017-03-20", input, &result); err != nil ||
+		if err := c.tencentJSON(ctx, "cdb", scope.Region, "CreateCloneInstance", "2017-03-20", input, &result); err != nil ||
 			!resourceID.MatchString(result.AsyncRequestId) {
 			return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 		}
@@ -171,7 +171,7 @@ func (c *Client) readTencentRecoveryInstance(ctx context.Context, region, id, ma
 
 func (c *Client) checkTencentRecoveryEncryption(ctx context.Context, region, id string) error {
 	var result struct{ InstanceId, Encryption string }
-	if err := c.tencentRestoreWindow(ctx, "cdb", region, "DescribeDBInstanceInfo", "2017-03-20", struct{ InstanceId string }{id}, &result); err != nil {
+	if err := c.tencentJSON(ctx, "cdb", region, "DescribeDBInstanceInfo", "2017-03-20", struct{ InstanceId string }{id}, &result); err != nil {
 		return err
 	}
 	if result.InstanceId != id || strings.ToUpper(result.Encryption) != "NO" {

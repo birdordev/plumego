@@ -2,7 +2,6 @@ package publiccloud
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 	"time"
 
@@ -48,7 +47,7 @@ type nativeRecoveryInterval struct{ RecoveryBeginTime, RecoveryEndTime string }
 
 func (c *Client) tencentPostgresRestoreWindow(ctx context.Context, region, id string) ([]provider.DatabaseRestoreWindow, error) {
 	var result nativeRecoveryInterval
-	if err := c.tencentRestoreWindow(ctx, "postgres", region, "DescribeAvailableRecoveryTime", "2017-03-12", struct{ DBInstanceId string }{id}, &result); err != nil {
+	if err := c.tencentJSON(ctx, "postgres", region, "DescribeAvailableRecoveryTime", "2017-03-12", struct{ DBInstanceId string }{id}, &result); err != nil {
 		return nil, err
 	}
 	window, err := decodeRestoreWindow(result.RecoveryBeginTime, result.RecoveryEndTime, databaseBackupChinaZone)
@@ -61,7 +60,7 @@ func (c *Client) tencentSQLServerRestoreWindow(ctx context.Context, region, id s
 		return nil, err
 	}
 	var result struct{ MinTime, MaxTime string }
-	if err := c.tencentRestoreWindow(ctx, "sqlserver", region, "DescribeRestoreTimeRange", "2018-03-28", struct{ InstanceId string }{id}, &result); err != nil {
+	if err := c.tencentJSON(ctx, "sqlserver", region, "DescribeRestoreTimeRange", "2018-03-28", struct{ InstanceId string }{id}, &result); err != nil {
 		return nil, err
 	}
 	window, err := decodeRestoreWindow(result.MinTime, result.MaxTime, zone)
@@ -81,7 +80,7 @@ func (c *Client) tencentCDBRestoreWindows(ctx context.Context, region, id string
 			Times      []struct{ Begin, End string }
 		}
 	}
-	if err := c.tencentRestoreWindow(ctx, "cdb", region, "DescribeRollbackRangeTime", "2017-03-20", struct{ InstanceIds []string }{[]string{id}}, &result); err != nil {
+	if err := c.tencentJSON(ctx, "cdb", region, "DescribeRollbackRangeTime", "2017-03-20", struct{ InstanceIds []string }{[]string{id}}, &result); err != nil {
 		return nil, err
 	}
 	if result.TotalCount == nil || *result.TotalCount != 1 || len(result.Items) != 1 {
@@ -100,14 +99,6 @@ func (c *Client) tencentCDBRestoreWindows(ctx context.Context, region, id string
 		windows[i] = window
 	}
 	return windows, nil
-}
-
-func (c *Client) tencentRestoreWindow(ctx context.Context, service, region, action, version string, input, result any) error {
-	body, err := json.Marshal(input)
-	if err != nil {
-		return err
-	}
-	return c.tencent(ctx, service, region, action, version, body, result)
 }
 
 func (c *Client) alibabaRestoreWindow(ctx context.Context, region, id string) ([]provider.DatabaseRestoreWindow, error) {

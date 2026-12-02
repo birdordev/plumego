@@ -2,18 +2,13 @@ package publiccloud
 
 import (
 	"context"
-	"encoding/json"
 	"strconv"
 
 	"with-cloud-manager/internal/provider"
 )
 
 func (c *Client) tencentDatabasePage(ctx context.Context, service, region, version string, input, result any) error {
-	body, err := json.Marshal(input)
-	if err != nil {
-		return err
-	}
-	return c.tencent(ctx, service, region, "DescribeDBInstances", version, body, result)
+	return c.tencentJSON(ctx, service, region, "DescribeDBInstances", version, input, result)
 }
 
 type tencentMySQLRow struct {

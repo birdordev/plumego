@@ -18,7 +18,8 @@ func (c *Client) tencent(ctx context.Context, service, region, action, version s
 	if err != nil {
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	if (service == "cdb" && action == "CreateCloneInstance") || (service == "redis" && (action == "ManualBackupInstance" || action == "CloneInstances")) {
+	switch action {
+	case "CreateBackup", "CreateBaseBackup", "CreateCloneInstance", "ManualBackupInstance", "CloneInstances":
 		req.GetBody = nil
 	}
 	now := time.Now().UTC()
@@ -59,6 +60,14 @@ func (c *Client) tencent(ctx context.Context, service, region, action, version s
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return nil
+}
+
+func (c *Client) tencentJSON(ctx context.Context, service, region, action, version string, input, result any) error {
+	body, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	return c.tencent(ctx, service, region, action, version, body, result)
 }
 
 func (c *Client) tencentIdentity(ctx context.Context) (string, error) {

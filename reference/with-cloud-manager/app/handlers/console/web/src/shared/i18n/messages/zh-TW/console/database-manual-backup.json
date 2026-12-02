@@ -8,5 +8,8 @@
   "ui.database_manual_backup_method": "備份方式",
   "ui.database_manual_backup_physical": "實體備份",
   "ui.database_manual_backup_snapshot": "快照備份",
+  "ui.database_manual_backup_logical": "邏輯備份",
+  "ui.database_manual_backup_instance": "執行個體封裝備份",
+  "ui.database_manual_backup_receipt_id": "回執中的備份 ID",
   "ui.database_manual_backup_receipt_missing": "備份回執缺失，請到供應商端確認結果。"
 }
