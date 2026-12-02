@@ -11,6 +11,8 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+const WorkloadConvergenceReportVersion = 2
+
 type WorkloadConvergenceTarget struct {
 	Binding        identity.CloudAccountBinding
 	Admission      WorkloadScaleAdmission

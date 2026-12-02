@@ -51,13 +51,13 @@ func RunWorkloadConvergence(parent context.Context, store operations.Store, proj
 	if err != nil || before != after {
 		return errors.New("workload convergence target or authorization changed during verification")
 	}
-	report := operations.WorkloadConvergenceReport{Version: 1, Tenant: project.Tenant, Project: project.Project, Operation: operation,
+	report := operations.WorkloadConvergenceReport{Version: operations.WorkloadConvergenceReportVersion, Tenant: project.Tenant, Project: project.Project, Operation: operation,
 		Provider: before.Binding.Provider, Account: before.Account, Region: before.Region, Cluster: before.Cluster,
 		Admission: before.Admission, ClusterVersion: before.ClusterVersion, BuildRevision: models.CurrentBuildRevision(),
 		Change: operations.WorkloadScalePreflightChange{WorkloadScaleTarget: before.Change.WorkloadScaleTarget, Current: &before.Change.Current,
 			Desired: &before.Change.Desired}, StartedAt: started, CheckedAt: checked}
 	if readErr == nil {
-		report.Observation, report.Passed = &observation, observation.Matches(before.Change.Desired)
+		report.Observation, report.Passed = &observation, observation.Matches(before.Change.Kind, before.Change.Desired)
 	} else {
 		var failure *provider.Failure
 		report.Failure = provider.Transient

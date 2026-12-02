@@ -15,11 +15,20 @@ func TestAcceptanceOperationReleaseBindsWorkloadConvergence(t *testing.T) {
 	for _, tc := range []struct {
 		name, issue string
 		edit        func(*operations.WorkloadConvergenceReport)
+		positive    bool
 	}{
 		{name: "zero Pods"},
-		{name: "positive Ready Pods"},
+		{name: "positive Ready Pods", positive: true},
 		{name: "terminating Pod", issue: "workload_convergence_observation_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.Observation.Terminating = new(1) }},
 		{name: "omitted zero count", issue: "workload_convergence_observation_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.Observation.Pods = nil }},
+		{name: "legacy report", issue: "workload_convergence_observation_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.Version = 1 }},
+		{name: "omitted updated replicas", issue: "workload_convergence_observation_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.Observation.UpdatedReplicas = nil }},
+		{name: "old replicas", issue: "workload_convergence_observation_unverified", positive: true, edit: func(r *operations.WorkloadConvergenceReport) {
+			r.Observation.UpdatedReplicas = new(*r.Change.Desired - 1)
+		}},
+		{name: "unavailable replicas", issue: "workload_convergence_observation_unverified", positive: true, edit: func(r *operations.WorkloadConvergenceReport) {
+			r.Observation.AvailableReplicas = new(*r.Change.Desired - 1)
+		}},
 		{name: "old controller generation", issue: "workload_convergence_observation_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.Observation.ObservedGeneration-- }},
 		{name: "before operation terminal", issue: "workload_convergence_window_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.StartedAt = r.StartedAt.Add(-time.Minute) }},
 		{name: "wrong operation", issue: "workload_convergence_target_mismatch", edit: func(r *operations.WorkloadConvergenceReport) { r.Operation = "op-other" }},
@@ -29,7 +38,7 @@ func TestAcceptanceOperationReleaseBindsWorkloadConvergence(t *testing.T) {
 		{name: "tampered evidence", issue: "workload_convergence_artifact_unverified"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f, report, admission := workloadConvergenceReleaseFixture(t, tc.name != "positive Ready Pods")
+			f, report, admission := workloadConvergenceReleaseFixture(t, !tc.positive)
 			if tc.edit != nil {
 				tc.edit(&report)
 			}
@@ -94,12 +103,13 @@ func workloadConvergenceReleaseFixture(t *testing.T, zero bool) (releaseGateFixt
 		preflight.Change.Current, preflight.Change.Desired = c.WorkloadScale.CurrentReplicas, c.WorkloadScale.Replicas
 	}
 	started := f.policy.From.Add(2*time.Minute + time.Second)
-	report := operations.WorkloadConvergenceReport{Version: 1, Tenant: f.policy.Tenant, Project: f.policy.Project, Operation: f.records[0].Operation,
+	report := operations.WorkloadConvergenceReport{Version: operations.WorkloadConvergenceReportVersion, Tenant: f.policy.Tenant, Project: f.policy.Project, Operation: f.records[0].Operation,
 		Provider: c.Provider, Account: c.Account, Region: c.Region, Cluster: c.WorkloadScale.ClusterID, Admission: admission,
 		Change: preflight.Change, ClusterVersion: *preflight.ClusterVersion, BuildRevision: f.policy.Revision,
 		StartedAt: started, CheckedAt: started.Add(2 * time.Second), Passed: true,
 		Observation: &provider.WorkloadConvergence{Generation: 5, ObservedGeneration: 5, Desired: c.WorkloadScale.Replicas,
-			Pods: c.WorkloadScale.Replicas, Ready: c.WorkloadScale.Replicas, Terminating: new(0)}}
+			Pods: c.WorkloadScale.Replicas, Ready: c.WorkloadScale.Replicas, Terminating: new(0),
+			ControllerReplicas: c.WorkloadScale.Replicas, UpdatedReplicas: c.WorkloadScale.Replicas, AvailableReplicas: c.WorkloadScale.Replicas}}
 	return f, report, admission
 }
 

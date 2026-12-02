@@ -30,8 +30,9 @@ func verifyWorkloadConvergence(archive releaseArchive, policy operationReleasePo
 		return result
 	}
 	var report operations.WorkloadConvergenceReport
-	if !models.DecodeUniqueJSONObject(data, &report, true) || report.Version != 1 || report.Failure != "" || !report.Passed ||
-		report.Observation == nil || !report.Observation.Matches(*c.WorkloadScale.Replicas) {
+	if !models.DecodeUniqueJSONObject(data, &report, true) || report.Version != operations.WorkloadConvergenceReportVersion ||
+		report.Failure != "" || !report.Passed || report.Observation == nil ||
+		!report.Observation.Matches(c.WorkloadScale.Kind, *c.WorkloadScale.Replicas) {
 		result.Issue = "workload_convergence_observation_unverified"
 		return result
 	}

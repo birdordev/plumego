@@ -6,12 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"with-cloud-manager/app/models"
-	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
-	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/awsec2"
@@ -33,73 +30,8 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 	if err != nil {
 		return err
 	}
-	check, cancel := context.WithTimeout(ctx, time.Second)
-	var rotationReady, tenantReady, poolReady, budgetReady, readBudgetReady, dispatchRevisionReady, copyPairsReady, instanceObservationReady bool
-	var classicLoadBalancerReady, dnsRecordTypesReady bool
-	var workloadScaleReady, databaseBackupReady bool
-	err = db.QueryRowContext(check, `SELECT
-		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($1,$2)),
-		$5='' OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$3),
-		$6 IN ('','all') OR EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$4),
-		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$7),
-		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($8,$9)),
-		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$10),
-		EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$11),
-		(SELECT count(*)=13 FROM cmp_migrations WHERE version IN ($12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)),
-		(SELECT count(*)=5 FROM cmp_migrations WHERE version IN ($25,$26,$27,$28,$29)),
-		(SELECT count(*)=3 FROM cmp_migrations WHERE version IN ($30,$31,$34)),
-		(SELECT count(*)=2 FROM cmp_migrations WHERE version IN ($32,$33)),
-		(SELECT count(*)=10 FROM cmp_migrations WHERE version IN ($35,$36,$37,$38,$39,$40,$41,$42,$43,$44))`,
-		operations.WorkerRotationMigration, operations.AccountCooldownMigration, operations.WorkerTenantMigration, operations.WorkerPoolsMigration,
-		cfg.Tenant, cfg.Pool, operations.DispatchBudgetMigration, operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
-		operations.DispatchRevisionMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration, operations.VolumeObservationMigration,
-		operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration, operations.TencentRetirementEvidenceMigration,
-		operations.HuaweiDeletionPreservationMigration, operations.RecoveryFenceMigration, operations.ConsecutiveEvidenceMigration,
-		inventory.InstancePowerManagementMigration, inventory.InstanceManagementCoverageMigration, inventory.AssetManagementMigration,
-		operations.LaunchNetworkPolicyMigration, operations.OperationPowerEvidenceMigration, operations.AlibabaClassicListenerRenameMigration,
-		operations.AlibabaClassicTargetGroupRenameMigration, operations.AlibabaClassicBackendWeightMigration, operations.AlibabaClassicBackendDetachMigration,
-		operations.AlibabaClassicBackendAttachMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration,
-		operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration, operations.DNSTXTMigration,
-		operations.AlibabaDatabaseBackupMigration, operations.TencentDatabaseBackupMigration,
-		operations.RDSDatabaseBackupEnginesMigration, operations.DatabaseRecoveryBackupsMigration, operations.HuaweiDatabaseRecoveryEnginesMigration, operations.TencentPostgresRecoveryMigration, operations.AlibabaPostgresRecoveryMigration, operations.AlibabaSQLServerRecoveryMigration, operations.TencentSQLServerRecoveryMigration, operations.TencentSQLServerPointRecoveryMigration, operations.TencentSQLServerSelectedRecoveryMigration, operations.TencentSQLServerFileRecoveryMigration, operations.TencentSQLServerRegionalRecoveryMigration, operations.TencentSQLServerRegionalPointRecoveryMigration, operations.TencentSQLServerRegionalFileRecoveryMigration).
-		Scan(&rotationReady, &tenantReady, &poolReady, &budgetReady, &readBudgetReady, &dispatchRevisionReady, &copyPairsReady, &instanceObservationReady,
-			&classicLoadBalancerReady, &dnsRecordTypesReady, &workloadScaleReady, &databaseBackupReady)
-	cancel()
-	if err != nil || !rotationReady {
-		return errors.New("operation worker rotation schema is unavailable; run cloud-manager migrate")
-	}
-	if !tenantReady {
-		return errors.New("tenant worker indexes are unavailable; run cloud-manager migrate")
-	}
-	if !poolReady {
-		return errors.New("operation worker pool schema is unavailable; run cloud-manager migrate")
-	}
-	if !budgetReady {
-		return errors.New("operation dispatch budget schema is unavailable; run cloud-manager migrate")
-	}
-	if !readBudgetReady {
-		return errors.New("operation read budget schema is unavailable; run cloud-manager migrate")
-	}
-	if !dispatchRevisionReady {
-		return errors.New("operation dispatch revision schema is unavailable; run cloud-manager migrate")
-	}
-	if !copyPairsReady {
-		return errors.New("image copy rollout schema is unavailable; run cloud-manager migrate")
-	}
-	if !instanceObservationReady {
-		return errors.New("instance operation observation schema is unavailable; run cloud-manager migrate")
-	}
-	if !classicLoadBalancerReady {
-		return errors.New("classic load balancer operation schema is unavailable; run cloud-manager migrate")
-	}
-	if !dnsRecordTypesReady {
-		return errors.New("DNS record type operation schema is unavailable; run cloud-manager migrate")
-	}
-	if !workloadScaleReady {
-		return errors.New("workload scaling schema is unavailable; run cloud-manager migrate")
-	}
-	if !databaseBackupReady {
-		return errors.New("database backup operation schema is unavailable; run cloud-manager migrate")
+	if err := checkWorkerSchema(ctx, db, cfg); err != nil {
+		return err
 	}
 	var profiles map[string]string
 	if err := LoadPrivateProfile(cfg.Profiles, &profiles); err != nil {

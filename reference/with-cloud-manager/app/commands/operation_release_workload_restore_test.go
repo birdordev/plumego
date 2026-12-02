@@ -136,7 +136,8 @@ func newWorkloadRestoreFixture(t *testing.T) workloadRestoreFixture {
 	restore.Change.Current, restore.Change.Desired = c.WorkloadScale.CurrentReplicas, c.WorkloadScale.Replicas
 	restore.Observation = &provider.WorkloadConvergence{Generation: stop.Observation.Generation + 1,
 		ObservedGeneration: stop.Observation.Generation + 1, Desired: restore.Change.Desired, Pods: restore.Change.Desired,
-		Ready: restore.Change.Desired, Terminating: new(0)}
+		Ready: restore.Change.Desired, Terminating: new(0), ControllerReplicas: restore.Change.Desired,
+		UpdatedReplicas: restore.Change.Desired, AvailableReplicas: restore.Change.Desired}
 	terminal := f.policy.From.Add(4 * time.Minute)
 	restore.StartedAt = terminal.Add(time.Second)
 	restore.CheckedAt = restore.StartedAt.Add(time.Second)

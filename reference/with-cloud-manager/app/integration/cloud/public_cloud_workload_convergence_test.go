@@ -26,6 +26,8 @@ const (
 	convergenceTerminating
 	convergenceStaleGeneration
 	convergenceUnready
+	convergenceOldRevision
+	convergenceUnavailable
 )
 
 func (f *convergenceFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) bool {
@@ -48,9 +50,18 @@ func (f *convergenceFixture) serve(t *testing.T, w http.ResponseWriter, r *http.
 		if mode == convergenceStaleGeneration {
 			observed--
 		}
+		replicas := f.scale.replicas.Load()
+		updated, available := replicas, replicas
+		if mode == convergenceOldRevision {
+			updated--
+		}
+		if mode == convergenceUnavailable {
+			available--
+		}
 		writeWorkloadFixture(t, w, map[string]any{"apiVersion": "apps/v1", "kind": "Deployment",
 			"metadata": map[string]any{"name": "billing", "namespace": "allowed", "uid": "uid-billing", "generation": generation, "resourceVersion": "20"},
-			"spec":     map[string]int32{"replicas": f.scale.replicas.Load()}, "status": map[string]int32{"observedGeneration": observed}})
+			"spec":     map[string]int32{"replicas": replicas},
+			"status":   map[string]int32{"observedGeneration": observed, "replicas": replicas, "updatedReplicas": updated, "availableReplicas": available}})
 	case path + "replicasets":
 		item := convergenceFixtureObject("billing-set", "Deployment", "billing")
 		writeConvergenceFixtureList(t, w, r, "apps/v1", "ReplicaSetList", "", []map[string]any{item})
@@ -123,7 +134,8 @@ func assertWorkloadConvergence(t *testing.T, db *sql.DB, fixture *convergenceFix
 		fixture.mode.Store(mode)
 		err := cloud.RunWorkloadConvergence(t.Context(), store, project, token, profiles, id, &output)
 		var report operations.WorkloadConvergenceReport
-		if json.Unmarshal(output.Bytes(), &report) != nil || (err == nil) != passed || report.Passed != passed || report.Operation != id ||
+		if json.Unmarshal(output.Bytes(), &report) != nil || report.Version != operations.WorkloadConvergenceReportVersion ||
+			(err == nil) != passed || report.Passed != passed || report.Operation != id ||
 			report.ClusterVersion.Version != "1.30.4" || report.Admission.Snapshot == "" || report.Observation == nil ||
 			*report.Observation.Desired != wantReplicas || *report.Observation.Pods != pods || *report.Observation.Ready != ready ||
 			*report.Observation.Terminating != terminating || strings.Contains(output.String(), workloadValue) {
@@ -132,6 +144,10 @@ func assertWorkloadConvergence(t *testing.T, db *sql.DB, fixture *convergenceFix
 	}
 	verify(int32(blockedMode), false, blockedTotal, blockedReady, blockedTerminating)
 	verify(convergenceStaleGeneration, false, wantReplicas, wantReplicas, 0)
+	if wantReplicas > 0 {
+		verify(convergenceOldRevision, false, wantReplicas, wantReplicas, 0)
+		verify(convergenceUnavailable, false, wantReplicas, wantReplicas, 0)
+	}
 	verify(convergenceStable, true, wantReplicas, wantReplicas, 0)
 }
 

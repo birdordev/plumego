@@ -13,9 +13,16 @@ func TestStatefulSetConvergenceChecksOwnerUIDAndFreshSnapshot(t *testing.T) {
 		name          string
 		failure       provider.FailureKind
 		podController string
+		converged     bool
+		replicas      int
 	}{
-		{name: "owned ready Pod", podController: "uid-fixture"},
-		{name: "other workload Pod", podController: "unrelated"},
+		{name: "owned ready Pod", podController: "uid-fixture", converged: true, replicas: 1},
+		{name: "zero replicas with omitted zero counters", converged: true},
+		{name: "other workload Pod", podController: "unrelated", replicas: 1},
+		{name: "ready Pod from old revision", podController: "uid-fixture", replicas: 1},
+		{name: "controller revisions differ", podController: "uid-fixture", replicas: 1},
+		{name: "controller reports negative replicas", failure: provider.InvalidResponse, podController: "uid-fixture"},
+		{name: "parent is terminating", failure: provider.PreconditionFailed, podController: "uid-fixture"},
 		{name: "replacement parent", failure: provider.PreconditionFailed, podController: "uid-fixture"},
 		{name: "changed parent", failure: provider.PreconditionFailed, podController: "uid-fixture"},
 		{name: "expired Pod list", failure: provider.ExpiredCursor, podController: "uid-fixture"},
@@ -43,9 +50,21 @@ func TestStatefulSetConvergenceChecksOwnerUIDAndFreshSnapshot(t *testing.T) {
 					} else if calls > 1 && tc.name == "changed parent" {
 						rv = "13"
 					}
-					writeWatchFixture(t, w, map[string]any{"apiVersion": "apps/v1", "kind": "StatefulSet",
-						"metadata": map[string]any{"name": "queue", "namespace": "work", "uid": uid, "generation": 7, "resourceVersion": rv},
-						"spec":     map[string]int{"replicas": 1}, "status": map[string]int{"observedGeneration": 7}})
+					meta := map[string]any{"name": "queue", "namespace": "work", "uid": uid, "generation": 7, "resourceVersion": rv}
+					status := map[string]any{"observedGeneration": 7, "replicas": tc.replicas, "updatedReplicas": tc.replicas, "availableReplicas": tc.replicas,
+						"currentRevision": "queue-new", "updateRevision": "queue-new"}
+					switch tc.name {
+					case "parent is terminating":
+						meta["deletionTimestamp"] = "2026-01-01T00:00:00Z"
+					case "controller revisions differ":
+						status["currentRevision"] = "queue-old"
+					case "controller reports negative replicas":
+						status["updatedReplicas"] = -1
+					case "zero replicas with omitted zero counters":
+						status = map[string]any{"observedGeneration": 7, "currentRevision": "queue-old", "updateRevision": "queue-new"}
+					}
+					writeWatchFixture(t, w, map[string]any{"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": meta,
+						"spec": map[string]int{"replicas": tc.replicas}, "status": status})
 				case "/api/v1/namespaces/work/pods":
 					serveConvergenceTestPods(t, w, r, tc.name, tc.podController)
 				default:
@@ -65,7 +84,7 @@ func TestStatefulSetConvergenceChecksOwnerUIDAndFreshSnapshot(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || got.Matches(1) != (tc.podController == "uid-fixture") {
+			if err != nil || got.Matches("StatefulSet", tc.replicas) != tc.converged {
 				t.Fatalf("StatefulSet Pod ownership not verified: %+v %v", got, err)
 			}
 		})
@@ -84,9 +103,17 @@ func serveConvergenceTestPods(t *testing.T, w http.ResponseWriter, r *http.Reque
 		return
 	}
 	meta := map[string]string{"resourceVersion": "11"}
+	revision := "queue-new"
+	if mode == "ready Pod from old revision" {
+		revision = "queue-old"
+	}
 	items := []map[string]any{{"metadata": map[string]any{"uid": "pod-uid", "name": "queue-0", "namespace": "work",
+		"labels":          map[string]string{"controller-revision-hash": revision},
 		"ownerReferences": []map[string]any{{"apiVersion": "apps/v1", "kind": "StatefulSet", "name": "queue", "uid": owner, "controller": true}}},
 		"status": map[string]any{"phase": "Running", "conditions": []map[string]string{{"type": "Ready", "status": "True"}}}}}
+	if owner == "" {
+		items = items[:0]
+	}
 	if mode == "expired Pod list" || mode == "inconsistent Pod list" {
 		if r.URL.Query().Get("continue") == "next" {
 			if mode == "expired Pod list" {

@@ -13,12 +13,28 @@ type convergenceWorkload struct {
 	typeMeta
 	Metadata struct {
 		objectMeta
-		Generation int64 `json:"generation"`
+		Generation        int64      `json:"generation"`
+		DeletionTimestamp *time.Time `json:"deletionTimestamp"`
 	} `json:"metadata"`
-	Spec   scaleSpec `json:"spec"`
-	Status struct {
-		ObservedGeneration int64 `json:"observedGeneration"`
-	} `json:"status"`
+	Spec   scaleSpec         `json:"spec"`
+	Status convergenceStatus `json:"status"`
+}
+
+type convergenceStatus struct {
+	ObservedGeneration int64  `json:"observedGeneration"`
+	Replicas           int    `json:"replicas"`
+	UpdatedReplicas    int    `json:"updatedReplicas"`
+	AvailableReplicas  int    `json:"availableReplicas"`
+	CurrentRevision    string `json:"currentRevision"`
+	UpdateRevision     string `json:"updateRevision"`
+}
+
+func (s convergenceStatus) valid(generation int64) bool {
+	return s.ObservedGeneration >= 0 && s.ObservedGeneration <= generation &&
+		s.Replicas >= 0 && s.Replicas <= 1_000_000 && s.UpdatedReplicas >= 0 && s.UpdatedReplicas <= 1_000_000 &&
+		s.AvailableReplicas >= 0 && s.AvailableReplicas <= 1_000_000 &&
+		(s.CurrentRevision == "" || provider.ValidWorkloadName(s.CurrentRevision)) &&
+		(s.UpdateRevision == "" || provider.ValidWorkloadName(s.UpdateRevision))
 }
 
 func (c *Client) ReadWorkloadConvergence(ctx context.Context, target provider.WorkloadScaleTarget) (provider.WorkloadConvergence, error) {
@@ -37,7 +53,7 @@ func (c *Client) ReadWorkloadConvergence(ctx context.Context, target provider.Wo
 	if err != nil {
 		return provider.WorkloadConvergence{}, err
 	}
-	var pods, ready, terminating int
+	var pods, ready, terminating, updated int
 	err = c.visitConvergenceList(ctx, target.Namespace, "v1", "pods", "PodList", budget, func(obj convergenceItem) error {
 		owned, err := obj.belongsTo(target, sets)
 		if err != nil || !owned {
@@ -46,8 +62,13 @@ func (c *Client) ReadWorkloadConvergence(ctx context.Context, target provider.Wo
 		pods++
 		if obj.Metadata.DeletionTimestamp != nil {
 			terminating++
-		} else if obj.ready() {
+			return nil
+		}
+		if obj.ready() {
 			ready++
+		}
+		if target.Kind == "StatefulSet" && before.Status.UpdateRevision != "" && obj.Metadata.Labels.Revision == before.Status.UpdateRevision {
+			updated++
 		}
 		return nil
 	})
@@ -69,8 +90,14 @@ func (c *Client) ReadWorkloadConvergence(ctx context.Context, target provider.Wo
 	if err := c.checkIdentity(ctx); err != nil {
 		return provider.WorkloadConvergence{}, err
 	}
-	return provider.WorkloadConvergence{Generation: after.Metadata.Generation, ObservedGeneration: after.Status.ObservedGeneration,
-		Desired: after.Spec.Replicas, Pods: &pods, Ready: &ready, Terminating: &terminating}, nil
+	result := provider.WorkloadConvergence{Generation: after.Metadata.Generation, ObservedGeneration: after.Status.ObservedGeneration,
+		Desired: after.Spec.Replicas, Pods: &pods, Ready: &ready, Terminating: &terminating, ControllerReplicas: &after.Status.Replicas,
+		UpdatedReplicas: &after.Status.UpdatedReplicas, AvailableReplicas: &after.Status.AvailableReplicas}
+	if target.Kind == "StatefulSet" {
+		matching := after.Status.UpdateRevision != "" && after.Status.CurrentRevision == after.Status.UpdateRevision
+		result.StatefulRevision = &provider.StatefulSetRevisionConvergence{RevisionsMatch: &matching, UpdatedPods: &updated}
+	}
+	return result, nil
 }
 
 func (c *Client) readConvergenceWorkload(ctx context.Context, target provider.WorkloadScaleTarget, budget *observationBudget) (convergenceWorkload, error) {
@@ -88,10 +115,10 @@ func (c *Client) readConvergenceWorkload(ctx context.Context, target provider.Wo
 	if item.Version != "apps/v1" || item.Kind != target.Kind || item.Metadata.Namespace != target.Namespace ||
 		item.Metadata.Name != target.Name || !validResourceVersion(item.Metadata.ResourceVersion) || item.Metadata.Generation < 1 ||
 		item.Spec.Replicas == nil || *item.Spec.Replicas < 0 || *item.Spec.Replicas > 1_000_000 ||
-		item.Status.ObservedGeneration < 0 || item.Status.ObservedGeneration > item.Metadata.Generation {
+		!item.Status.valid(item.Metadata.Generation) {
 		return item, &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	if item.Metadata.UID != target.UID {
+	if item.Metadata.UID != target.UID || item.Metadata.DeletionTimestamp != nil {
 		return item, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return item, nil
@@ -137,6 +164,9 @@ type convergenceItem struct {
 		objectMeta
 		DeletionTimestamp *time.Time         `json:"deletionTimestamp"`
 		OwnerReferences   []convergenceOwner `json:"ownerReferences"`
+		Labels            struct {
+			Revision string `json:"controller-revision-hash"`
+		} `json:"labels"`
 	} `json:"metadata"`
 	Status struct {
 		Phase      string `json:"phase"`
