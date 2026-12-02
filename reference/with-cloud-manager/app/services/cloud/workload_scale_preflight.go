@@ -42,7 +42,7 @@ func RunWorkloadScalePreflight(parent context.Context, store operations.Store, p
 	if err := LoadPrivateProfile(profilesPath, &profiles); err != nil {
 		return errors.New("workload scale preflight worker profile map is unavailable")
 	}
-	client, err := connectWorkloadScaler(ctx, before.Binding, profiles[before.Binding.CredentialRef], request.Region, request.AssetID)
+	client, err := connectWorkloadScaler(ctx, before.Binding, profiles[before.Binding.CredentialRef], request.Region, request.AssetID, true)
 	if err != nil {
 		return errors.New("workload scale preflight worker credentials do not match the target")
 	}

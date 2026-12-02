@@ -149,7 +149,9 @@ cloud-manager assets cluster-workload-status tenant-id project-id cls-example \
 
 应用 `0090_workload_change_reservations` 至 `0092_workload_scale_outbox` 并升级 Worker 后，写入已启用的云账号可以为 Deployment 或 StatefulSet 申请调整期望副本数。申请需要独立审批。同一父集群的活动申请占用变更名额，并阻止归属转移。
 
-在 Worker 使用的云账号配置中添加 `kubernetes_workload_writers`。键与只读配置相同，值指向另一份私有凭据文件。写入文件沿用只读文件的字段，并增加 `max_replicas`，范围为 1 至 100。两份文件使用相同的端点、CA、集群锚点与云账号凭据版本，写入凭据采用独立 Token，命名空间为读取白名单的子集。给写入身份授予锚点命名空间的 `get`，以及目标命名空间中 `deployments/scale` 和 `statefulsets/scale` 的 `get`、`update`。可用 `resourceNames` 进一步限定部署名称。缺少写入配置时，已获批的申请在发送前失败。
+在 Worker 使用的云账号配置中添加 `kubernetes_workload_writers`。键与只读配置相同，值指向另一份私有凭据文件。写入文件沿用只读文件的字段，并增加 `max_replicas`，范围为 1 至 100。两份文件使用相同的端点、CA、集群锚点与云账号凭据版本，写入凭据采用独立 Token，命名空间为读取白名单的子集。两个身份均需要锚点命名空间的 `get`。目标命名空间中，只读身份需要 `deployments/scale` 和 `statefulsets/scale` 的 `get`，写入身份需要 `update`。可用 `resourceNames` 限定工作负载名称。缺少写入配置或只读身份无法查询 `/scale` 时，已获批的申请在发送前失败。 [Kubernetes 子资源授权](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+
+升级前给只读身份补齐 `/scale` 的 `get`，再升级所有 Worker 并恢复新申请。旧 Worker 与回退版本仍需写入身份的 `/scale` 读权限。确认无需回退后可收回该权限。
 
 写入身份还需在同一目标命名空间具备 HPA 列表权限。将以下规则加入该命名空间的 Role。
 
@@ -187,7 +189,7 @@ cloud-manager assets cluster-workload-status tenant-id project-id cls-example \
 cloud-manager operations scale-workload tenant-id project-id --idempotency-key scale-payments-1 --if-match 2 < scale.json
 ```
 
-也可以从控制台的工作负载详情提交。Worker 在发送前核对云端 UID 与当前期望副本数，通过 `PUT /scale` 携带 UID 和当前 `resourceVersion` 写入。冲突返回失败，回执丢失进入只读观测。观察到同一 UID 的期望副本数达到目标后，同一事务更新库存、结束操作并生成终态事件。若出现其他期望值或目标重建，交由独立审批人核实证据后重启只读观测。前置条件、审批和只读恢复均通过现有操作接口完成。[Kubernetes Scale 前置条件](https://kubernetes.io/docs/reference/generated/kubectl/kubectl-commands.html#scale)
+也可以从控制台的工作负载详情提交。Worker 先用只读身份核对 UID、当前期望副本数和 `resourceVersion`，再完成写入身份的集群锚点与派发前检查，最后以写入身份发送带 UID 与 `resourceVersion` 的 `PUT /scale`。冲突返回失败，回执丢失进入只读观测。派发后的观测只读取 `kubernetes_workloads` 绑定，即使移除写入配置或撤销写入 Token 也可继续。观察到同一 UID 的期望副本数达到目标后，同一事务更新库存、结束操作并生成终态事件。若出现其他期望值或目标重建，交由独立审批人核实证据后重启只读观测。前置条件、审批和只读恢复均通过现有操作接口完成。 [Kubernetes Scale 前置条件](https://kubernetes.io/docs/reference/generated/kubectl/kubectl-commands.html#scale)
 
 #### 缩至零副本及恢复运行
 
@@ -207,7 +209,7 @@ Worker 在登记派发前读取目标命名空间的 `autoscaling/v1` HPA 列表
 cloud-manager verify-workload-convergence tenant-id project-id operation-id > workload-convergence.json
 ```
 
-命令读取主库和 `CLOUD_MANAGER_WORKER_PROFILES`，由项目管理员使用 `CLOUD_MANAGER_API_TOKEN` 执行。它使用绑定到当前账号、地域、集群和凭据代次的 Kubernetes 只读角色。该角色在目标命名空间需要 `get` 对应的 `deployments` 或 `statefulsets`、`list` `pods`，Deployment 还需要 `list` `replicasets`。继续使用既有的集群标识命名空间权限。分页在目标命名空间内执行，报告只包含授权范围、目标、计数和时间。 [Kubernetes API 分页](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)
+命令读取主库和 `CLOUD_MANAGER_WORKER_PROFILES`，由项目管理员使用 `CLOUD_MANAGER_API_TOKEN` 执行。连接只需绑定当前账号、地域、集群和凭据代次的 `kubernetes_workloads` 配置。该角色在目标命名空间需要 `get` 对应的 `deployments` 或 `statefulsets`、`list` `pods`，Deployment 还需要 `list` `replicasets`。继续使用既有的集群标识命名空间权限。分页在目标命名空间内执行，报告只包含授权范围、目标、计数和时间。 [Kubernetes API 分页](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)
 
 命令在列举 Pod 前后核对工作负载的 UID、资源版本、控制器观测代次及副本状态，按控制者 UID 归属 Pod。Deployment 通过 ReplicaSet 追溯，StatefulSet 直接关联。报告版本 2 要求控制器的总副本、已更新副本和可用副本数均达到目标值。缩至零还要求所属 Pod 全部消失。恢复时要求目标数量的 Pod 均为 `Running` 且 `Ready`，任何仍在终止的 Pod 都会阻止通过。StatefulSet 恢复还要求当前版本与更新版本一致，且所有现存 Pod 都属于该版本。遇到旧版本仍在服务、控制器未收敛、分页过期、归属不明、目标变动或权限不足，命令返回非零。状态稳定后可重新采集。 [Deployment 状态](https://kubernetes.io/docs/reference/kubernetes-api/apps/deployment-v1/#DeploymentStatus) · [StatefulSet 状态](https://kubernetes.io/docs/reference/kubernetes-api/apps/stateful-set-v1/#StatefulSetStatus) · [ReplicaSet 所有权](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#how-a-replicaset-works)
 

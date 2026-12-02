@@ -32,7 +32,7 @@ func RunWorkloadConvergence(parent context.Context, store operations.Store, proj
 	if err := LoadPrivateProfile(profilesPath, &profiles); err != nil {
 		return errors.New("workload convergence worker profile map is unavailable")
 	}
-	reader, _, err := workloadScaleProfiles(ctx, before.Binding, profiles[before.Binding.CredentialRef], before.Region, before.Cluster)
+	_, reader, err := loadWorkloadReaderProfile(ctx, before.Binding, profiles[before.Binding.CredentialRef], before.Region+"/"+before.Cluster)
 	if err != nil {
 		return errors.New("workload convergence read-only credentials do not match the target")
 	}

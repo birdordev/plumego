@@ -144,6 +144,15 @@ func (c *Client) ReadWorkloads(ctx context.Context) ([]provider.ClusterWorkload,
 	return items, nil
 }
 
+func workloadObjectPath(target provider.WorkloadScaleTarget) string {
+	for _, source := range workloadCollections {
+		if source.kind == target.Kind {
+			return (workloadSource{namespace: target.Namespace, collection: source}).path() + "/" + target.Name
+		}
+	}
+	return ""
+}
+
 func (c *Client) checkIdentity(ctx context.Context) error {
 	var ns struct {
 		typeMeta

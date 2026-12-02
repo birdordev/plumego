@@ -50,7 +50,8 @@ func testPublicCloudWorkloadHPAEvidence(t *testing.T, cluster *clusterFixture) {
 	if err := refresh(); err != nil {
 		t.Fatal(err)
 	}
-	credentials.Token = scaleFixtureBearer
+	writer := credentials.Config
+	writer.Token = scaleFixtureBearer
 	snapshot, err := inventory.NewStore(db).ReadClusterWorkloads(ctx, actor, inventory.ClusterSnapshotQuery{
 		Tenant: "tenant", Project: "project", Account: cluster.vendor, Region: cluster.region, ID: cluster.id, Limit: 1,
 	})
@@ -74,11 +75,14 @@ func testPublicCloudWorkloadHPAEvidence(t *testing.T, cluster *clusterFixture) {
 	go func() {
 		done <- store.RunWorkerWithWorkloadScale(worker, func(context.Context, identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			return nil, errors.New("unexpected instance operator connection")
-		}, func(_ context.Context, binding identity.CloudAccountBinding, region, id string) (provider.WorkloadScaler, error) {
+		}, func(_ context.Context, binding identity.CloudAccountBinding, region, id string, dispatch bool) (provider.WorkloadScaler, error) {
 			if binding.RemoteIdentity != cluster.remoteIdentity() || region != cluster.region || id != cluster.id {
 				return nil, identity.ErrForbidden
 			}
-			return kubernetes.NewScaleClient(credentials.Config, 8, false)
+			if !dispatch {
+				return nil, errors.New("HPA-rejected operation must not start observation")
+			}
+			return kubernetes.NewScaleClient(credentials.Config, &kubernetes.ScaleWriterConfig{Config: writer, MaxReplicas: 8})
 		})
 	}()
 	defer func() {

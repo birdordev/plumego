@@ -102,7 +102,7 @@ func checkWorkloadScale(ctx context.Context, tx *sql.Tx, w *work) (inventory.Mut
 	return target, nil
 }
 
-type ConnectWorkloadScaler func(context.Context, identity.CloudAccountBinding, string, string) (provider.WorkloadScaler, error)
+type ConnectWorkloadScaler func(context.Context, identity.CloudAccountBinding, string, string, bool) (provider.WorkloadScaler, error)
 
 func (s Store) RunWorkerWithWorkloadScale(ctx context.Context, connect ConnectOperator, scale ConnectWorkloadScaler) error {
 	s.connectWorkloadScaler = scale
@@ -113,7 +113,7 @@ func (s Store) processWorkloadScale(ctx context.Context, task mq.Task, w work) (
 	if s.connectWorkloadScaler == nil {
 		return false, s.endUnavailable(ctx, task, w)
 	}
-	client, err := s.connectWorkloadScaler(ctx, w.binding, w.Region, w.AssetID)
+	client, err := s.connectWorkloadScaler(ctx, w.binding, w.Region, w.AssetID, w.Status == "queued")
 	if err != nil {
 		if task.Attempts >= task.MaxAttempts || errors.Is(err, identity.ErrForbidden) || provider.IsFailure(err, provider.Unsupported) {
 			return false, s.endUnavailable(ctx, task, w)

@@ -65,7 +65,9 @@ func TestScaleStatefulSetToZeroChecksVolumePolicyAndVersion(t *testing.T) {
 					w.WriteHeader(http.StatusNotFound)
 				}
 			}))
-			client, err := NewScaleClient(cfg, 4, tc.enable)
+			writer := cfg
+			writer.Token = "fixture-scale-write-token"
+			client, err := NewScaleClient(cfg, &ScaleWriterConfig{Config: writer, MaxReplicas: 4, AllowScaleToZero: tc.enable})
 			if err != nil {
 				t.Fatal(err)
 			}

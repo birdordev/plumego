@@ -156,6 +156,17 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 		KubernetesWorkloads:       map[string]string{cluster.region + "/" + cluster.id: readerPath},
 		KubernetesWorkloadWriters: map[string]string{cluster.region + "/" + cluster.id: writerPath}}
 	saveWorkloadProfile(t, profilePath, profile)
+	readOnlyProfile := profile
+	readOnlyProfile.KubernetesWorkloadWriters = nil
+
+	kube.denyScaleRead.Store(true)
+	op = submit("readback-unauthorized")
+	approve(op.ID)
+	assertWorkloadScalePreflightRejected(t, db, kube, op.ID, "workload_scale_preflight_unavailable")
+	if kube.autoscalerLists.Load() != 0 {
+		t.Fatal("reader permission failure reached the writer preflight")
+	}
+	kube.denyScaleRead.Store(false)
 
 	kube.mode.Store(scaleFixtureWrongUID)
 	op = submit("wrong-uid")
@@ -217,10 +228,13 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	assertActiveWorkloadScale(t, db, app, op.ID, cluster, actor, input)
 	approve(op.ID)
 	waitWorkloadScale(t, db, op.ID, "observing")
+	saveWorkloadProfile(t, profilePath, readOnlyProfile)
 	preflightLists := kube.autoscalerLists.Load()
 	kube.mode.Store(scaleFixtureDrift)
 	expediteWorkloadScale(t, db, op.ID)
-	waitWorkloadScale(t, db, op.ID, "needs_review")
+	if reason := waitWorkloadScale(t, db, op.ID, "needs_review"); reason != "workload_scale_requires_evidence" {
+		t.Fatalf("writer removal prevented read-only drift detection: %s", reason)
+	}
 	workloadScaleHTTP(t, app, http.MethodPost, operationsPath+op.ID+"/resolution", reviewer, "", "",
 		map[string]string{"decision": "succeeded", "evidence_ref": "kubernetes/unverified"}, http.StatusConflict)
 	kube.mode.Store(scaleFixtureReady)
@@ -298,6 +312,7 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	}
 	input.Snapshot, input.Replicas = readReplicaSnapshot(4), new(0)
 	kube.mode.Store(scaleFixtureReady)
+	saveWorkloadProfile(t, profilePath, profile)
 	disabledZero := submit("zero-disabled")
 	approve(disabledZero.ID)
 	if reason := waitWorkloadScale(t, db, disabledZero.ID, "failed"); reason != "workload_scale_zero_disabled" || kube.writes.Load() != 2 {
@@ -312,7 +327,7 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 	}
 	approve(zero.ID)
 	waitWorkloadScale(t, db, zero.ID, "observing")
-	saveWorkloadProfile(t, writerPath, cloud.WorkloadScaleProfile{ClusterWorkloadProfile: credentials, MaxReplicas: 8})
+	saveWorkloadProfile(t, profilePath, readOnlyProfile)
 	kube.mode.Store(scaleFixtureReady)
 	expediteWorkloadScale(t, db, zero.ID)
 	waitWorkloadScale(t, db, zero.ID, "succeeded")
@@ -324,6 +339,8 @@ func testPublicCloudWorkloadScale(t *testing.T, cluster *clusterFixture) {
 
 	input.Snapshot, input.Replicas = readReplicaSnapshot(0), new(4)
 	kube.expectedReplicas.Store(nil)
+	saveWorkloadProfile(t, writerPath, cloud.WorkloadScaleProfile{ClusterWorkloadProfile: credentials, MaxReplicas: 8})
+	saveWorkloadProfile(t, profilePath, profile)
 	resume := submit("resume-after-zero")
 	approve(resume.ID)
 	waitWorkloadScale(t, db, resume.ID, "observing")

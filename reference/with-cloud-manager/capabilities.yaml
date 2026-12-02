@@ -6,6 +6,7 @@ platform:
   priority-cloud-workload-scale-hpa-guard: target-namespace-paginated-autoscaler-preflight-before-dispatch
   priority-cloud-workload-scale-access-preflight: project-owned-snapshot-and-worker-bound-kubernetes-update-authorization-review
   priority-cloud-workload-scale-to-zero: explicit-worker-opt-in-independent-review-and-statefulset-claim-retention-check
+  priority-cloud-workload-scale-credential-isolation: independent-read-identity-for-scale-preconditions-readback-recovery-and-convergence-evidence
   signed-workload-rollout-convergence: controller-replica-counts-and-observed-pod-ownership-with-statefulset-revision-proof
   priority-cloud-workload-restart: independently-approved-generation-bound-and-conditional-pod-template-rollout-with-read-only-recovery
   signed-workload-restart-release: approved-build-and-inventory-version-with-live-kubernetes-version-pod-rollout-and-single-dispatch-evidence

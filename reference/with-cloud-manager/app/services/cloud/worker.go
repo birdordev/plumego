@@ -48,8 +48,8 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 	})
 	if err := store.RunWorkerWithWorkloadScale(ctx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 		return ConnectOperator(ctx, binding, profiles[binding.CredentialRef])
-	}, func(ctx context.Context, binding identity.CloudAccountBinding, region, cluster string) (provider.WorkloadScaler, error) {
-		return connectWorkloadScaler(ctx, binding, profiles[binding.CredentialRef], region, cluster)
+	}, func(ctx context.Context, binding identity.CloudAccountBinding, region, cluster string, dispatch bool) (provider.WorkloadScaler, error) {
+		return connectWorkloadScaler(ctx, binding, profiles[binding.CredentialRef], region, cluster, dispatch)
 	}); err != nil {
 		return errors.New("instance operation worker stopped")
 	}

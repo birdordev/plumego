@@ -43,7 +43,7 @@ func (c *ScaleClient) CheckWorkloadScaleAccess(ctx context.Context, change provi
 	for _, source := range workloadCollections {
 		if source.kind == change.Kind {
 			group, version, _ := strings.Cut(source.version, "/")
-			return "update_authorization", c.client.checkScaleUpdate(ctx, scaleAccessAttributes{
+			return "update_authorization", c.writer.checkScaleUpdate(ctx, scaleAccessAttributes{
 				Namespace: change.Namespace, Group: group, Version: version, Resource: source.resource,
 				Subresource: "scale", Name: change.Name, Verb: "update",
 			})

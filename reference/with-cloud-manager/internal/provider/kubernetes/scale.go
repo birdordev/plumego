@@ -12,23 +12,42 @@ import (
 )
 
 type ScaleClient struct {
-	client           *Client
+	reader, writer   *Client
 	maxReplicas      int
 	allowScaleToZero bool
 }
 
-func NewScaleClient(cfg Config, maxReplicas int, allowScaleToZero bool) (*ScaleClient, error) {
-	if maxReplicas < 1 || maxReplicas > provider.MaxWorkloadScaleReplicas {
+type ScaleWriterConfig struct {
+	Config
+	MaxReplicas      int
+	AllowScaleToZero bool
+}
+
+func NewScaleClient(reader Config, writer *ScaleWriterConfig) (*ScaleClient, error) {
+	if writer != nil && (writer.MaxReplicas < 1 || writer.MaxReplicas > provider.MaxWorkloadScaleReplicas) {
 		return nil, errors.New("invalid Kubernetes workload scale limit")
 	}
-	client, err := NewClient(cfg)
+	readClient, err := NewClient(reader)
 	if err != nil {
 		return nil, err
 	}
-	return &ScaleClient{client: client, maxReplicas: maxReplicas, allowScaleToZero: allowScaleToZero}, nil
+	client := &ScaleClient{reader: readClient}
+	if writer != nil {
+		client.writer, err = NewClient(writer.Config)
+		if err != nil {
+			return nil, err
+		}
+		client.maxReplicas, client.allowScaleToZero = writer.MaxReplicas, writer.AllowScaleToZero
+	}
+	return client, nil
 }
 
-func (c *ScaleClient) CloseIdleConnections() { c.client.CloseIdleConnections() }
+func (c *ScaleClient) CloseIdleConnections() {
+	c.reader.CloseIdleConnections()
+	if c.writer != nil {
+		c.writer.CloseIdleConnections()
+	}
+}
 
 type scaleObject struct {
 	typeMeta
@@ -40,28 +59,16 @@ type scaleSpec struct {
 	Replicas *int `json:"replicas"`
 }
 
-func (c *ScaleClient) scalePath(change provider.WorkloadScaleChange) (string, error) {
-	if !change.Valid() || !slices.Contains(c.client.config.Namespaces, change.Namespace) {
-		return "", &provider.Failure{Kind: provider.Unauthorized}
+func (c *Client) readScale(ctx context.Context, change provider.WorkloadScaleChange) (string, scaleObject, error) {
+	if !change.Valid() || !slices.Contains(c.config.Namespaces, change.Namespace) {
+		return "", scaleObject{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	for _, source := range workloadCollections {
-		if source.kind == change.Kind {
-			return (workloadSource{namespace: change.Namespace, collection: source}).path() + "/" + change.Name + "/scale", nil
-		}
-	}
-	return "", &provider.Failure{Kind: provider.Unsupported}
-}
-
-func (c *ScaleClient) readScale(ctx context.Context, change provider.WorkloadScaleChange) (string, scaleObject, error) {
-	path, err := c.scalePath(change)
-	if err != nil {
-		return "", scaleObject{}, err
-	}
-	if err := c.client.checkIdentity(ctx); err != nil {
+	path := workloadObjectPath(change.WorkloadScaleTarget) + "/scale"
+	if err := c.checkIdentity(ctx); err != nil {
 		return "", scaleObject{}, err
 	}
 	var scale scaleObject
-	if err := c.client.get(ctx, path, nil, 64<<10, nil, &scale); err != nil {
+	if err := c.get(ctx, path, nil, 64<<10, nil, &scale); err != nil {
 		return "", scaleObject{}, err
 	}
 	if err := validateScale(scale, change); err != nil {
@@ -93,7 +100,7 @@ func (c *ScaleClient) PrepareWorkloadScale(ctx context.Context, change provider.
 		return nil, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return func(ctx context.Context) (string, error) {
-		resp, err := c.client.sendJSON(ctx, http.MethodPut, path, nil, body)
+		resp, err := c.writer.sendJSON(ctx, http.MethodPut, path, nil, body)
 		if err != nil {
 			return "", err
 		}
@@ -110,24 +117,33 @@ func (c *ScaleClient) PrepareWorkloadScale(ctx context.Context, change provider.
 }
 
 func (c *ScaleClient) checkManualScale(ctx context.Context, change provider.WorkloadScaleChange) (string, scaleObject, error) {
+	if c.writer == nil {
+		return "", scaleObject{}, &provider.Failure{Kind: provider.Unsupported}
+	}
+	if !change.Valid() || !slices.Contains(c.writer.config.Namespaces, change.Namespace) {
+		return "", scaleObject{}, &provider.Failure{Kind: provider.Unauthorized}
+	}
 	if change.Desired > c.maxReplicas {
 		return "", scaleObject{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	if change.Desired == 0 && !c.allowScaleToZero {
 		return "", scaleObject{}, &provider.Failure{Kind: provider.WorkloadScaleZeroDisabled}
 	}
-	path, scale, err := c.readScale(ctx, change)
+	path, scale, err := c.reader.readScale(ctx, change)
 	if err != nil {
 		return "", scaleObject{}, err
 	}
 	if *scale.Spec.Replicas != change.Current {
 		return "", scaleObject{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
-	if err := c.client.requireManualScale(ctx, change.WorkloadScaleTarget); err != nil {
+	if err := c.writer.checkIdentity(ctx); err != nil {
+		return "", scaleObject{}, err
+	}
+	if err := c.writer.requireManualScale(ctx, change.WorkloadScaleTarget); err != nil {
 		return "", scaleObject{}, err
 	}
 	if change.Desired == 0 && change.Kind == "StatefulSet" {
-		if err := c.client.checkStatefulSetVolumeRetention(ctx, path, scale.Metadata); err != nil {
+		if err := c.writer.checkStatefulSetVolumeRetention(ctx, path, scale.Metadata); err != nil {
 			return "", scaleObject{}, err
 		}
 	}
@@ -135,7 +151,7 @@ func (c *ScaleClient) checkManualScale(ctx context.Context, change provider.Work
 }
 
 func (c *ScaleClient) ObserveWorkloadScale(ctx context.Context, change provider.WorkloadScaleChange) (provider.ActionResult, error) {
-	_, scale, err := c.readScale(ctx, change)
+	_, scale, err := c.reader.readScale(ctx, change)
 	if err != nil {
 		return "", err
 	}

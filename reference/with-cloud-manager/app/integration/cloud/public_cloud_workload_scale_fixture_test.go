@@ -24,11 +24,24 @@ const (
 type scaleFixture struct {
 	mode, writes, replicas, autoscalerLists atomic.Int32
 	expectedReplicas                        atomic.Pointer[int32]
+	denyScaleRead                           atomic.Bool
 }
 
 func (f *scaleFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) bool {
 	t.Helper()
-	if r.Header.Get("Authorization") != "Bearer "+scaleFixtureBearer {
+	const target = "/apis/apps/v1/namespaces/allowed/deployments/billing/scale"
+	auth := r.Header.Get("Authorization")
+	if r.URL.Path == target && r.Method == http.MethodGet {
+		if auth != "Bearer "+workloadBearer {
+			t.Error("scale GET must use the read credential")
+			w.WriteHeader(http.StatusForbidden)
+			return true
+		}
+		if f.denyScaleRead.Load() {
+			w.WriteHeader(http.StatusForbidden)
+			return true
+		}
+	} else if auth != "Bearer "+scaleFixtureBearer {
 		return false
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -41,7 +54,7 @@ func (f *scaleFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 		f.serveAutoscalers(t, w, r)
 		return true
 	}
-	if r.URL.Path != "/apis/apps/v1/namespaces/allowed/deployments/billing/scale" {
+	if r.URL.Path != target {
 		t.Error("write credential reached an unexpected route")
 		w.WriteHeader(http.StatusForbidden)
 		return true

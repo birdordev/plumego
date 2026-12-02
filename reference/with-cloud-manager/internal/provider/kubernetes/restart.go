@@ -69,15 +69,6 @@ func (s convergenceSpec) restartAllowed(kind string) bool {
 	return (s.UpdateStrategy.Type == "" || s.UpdateStrategy.Type == "RollingUpdate") && s.UpdateStrategy.RollingUpdate.Partition == 0
 }
 
-func workloadObjectPath(target provider.WorkloadScaleTarget) string {
-	for _, source := range workloadCollections {
-		if source.kind == target.Kind {
-			return (workloadSource{namespace: target.Namespace, collection: source}).path() + "/" + target.Name
-		}
-	}
-	return ""
-}
-
 func (c *WorkloadRestartClient) PrepareWorkloadRestart(ctx context.Context, change provider.WorkloadRestartChange, id string) (func(context.Context) (string, error), error) {
 	if c.writer == nil {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
