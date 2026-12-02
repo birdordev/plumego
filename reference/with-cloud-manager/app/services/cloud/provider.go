@@ -72,32 +72,24 @@ type inventoryReader interface {
 type connectReader func(context.Context) (inventoryReader, error)
 
 func RunOpenStack(parent context.Context, db *sql.DB, args []string, path string, httpClient *http.Client) error {
-	return runOpenStack(parent, db, args, path, httpClient, nil)
-}
-
-func runOpenStack(parent context.Context, db *sql.DB, args []string, path string, httpClient *http.Client, task *controller.Task) error {
 	var profile OpenStackProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return err
 	}
-	return runInventoryCommand(parent, db, args, openstack.Name, profile.Ref, task,
+	return runInventoryCommand(parent, db, args, openstack.Name, profile.Ref, nil,
 		func(ctx context.Context) (inventoryReader, error) {
 			return openstack.Connect(ctx, profile.Config, httpClient)
 		})
 }
 
 func RunAWS(parent context.Context, db *sql.DB, args []string, path string) error {
-	return runAWS(parent, db, args, path, nil, nil)
-}
-
-func runAWS(parent context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper, task *controller.Task) error {
 	var profile AWSProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return err
 	}
-	return runInventoryCommand(parent, db, args, awsec2.Name, profile.Ref, task,
+	return runInventoryCommand(parent, db, args, awsec2.Name, profile.Ref, nil,
 		func(ctx context.Context) (inventoryReader, error) {
-			return awsec2.ConnectWithTransport(ctx, profile.Config, transport)
+			return awsec2.Connect(ctx, profile.Config)
 		})
 }
 

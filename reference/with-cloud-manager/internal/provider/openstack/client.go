@@ -53,6 +53,7 @@ type catalogEntry struct {
 
 type Client struct {
 	http                        http.Client
+	beforeRead                  func(context.Context, bool) error
 	identity                    string
 	token                       string
 	novaTags                    bool
@@ -70,6 +71,11 @@ type Client struct {
 func (c *Client) Identity() string { return c.identity }
 
 func Connect(ctx context.Context, cfg Config, base *http.Client) (*Client, error) {
+	return ConnectWithReadBudget(ctx, cfg, base, nil)
+}
+
+// ConnectWithReadBudget 在站点认证和各资源请求前核对当前盘点租约和额度。
+func ConnectWithReadBudget(ctx context.Context, cfg Config, base *http.Client, beforeRead func(context.Context, bool) error) (*Client, error) {
 	if !identifier.MatchString(cfg.Site) || !identifier.MatchString(cfg.Project) ||
 		strings.Contains(cfg.Site, ":") || strings.Contains(cfg.Project, ":") ||
 		cfg.ApplicationID == "" || cfg.Secret == "" || len(cfg.EndpointOrigins) == 0 {
@@ -90,7 +96,7 @@ func Connect(ctx context.Context, cfg Config, base *http.Client) (*Client, error
 	if base == nil {
 		base = http.DefaultClient
 	}
-	client := &Client{http: *base, identity: cfg.Site + ":" + cfg.Project,
+	client := &Client{http: *base, beforeRead: beforeRead, identity: cfg.Site + ":" + cfg.Project,
 		novaTags: cfg.NovaTags, allowInstanceDelete: cfg.AllowInstanceDelete,
 		allowVolumeChanges:          cfg.AllowVolumeChanges,
 		allowNetworkCreation:        cfg.AllowNetworkCreation,
@@ -223,6 +229,11 @@ func (c *Client) requestStatus(ctx context.Context, method string, u *url.URL, b
 	}
 	if c.token != "" {
 		req.Header.Set("X-Auth-Token", c.token)
+	}
+	if c.beforeRead != nil {
+		if err := c.beforeRead(ctx, c.token == ""); err != nil {
+			return nil, err
+		}
 	}
 	res, err := c.http.Do(req)
 	if err != nil {

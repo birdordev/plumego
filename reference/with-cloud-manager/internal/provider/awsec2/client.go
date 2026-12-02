@@ -62,6 +62,11 @@ func Connect(ctx context.Context, profile Config) (*Client, error) {
 
 // ConnectWithTransport 允许验收器统计实际发出的身份核验、读取和重试请求。
 func ConnectWithTransport(ctx context.Context, profile Config, roundTripper http.RoundTripper) (*Client, error) {
+	return ConnectWithReadBudget(ctx, profile, roundTripper, nil)
+}
+
+// ConnectWithReadBudget 单独计量凭据请求、STS 请求和 EC2 请求。
+func ConnectWithReadBudget(ctx context.Context, profile Config, roundTripper http.RoundTripper, beforeRead func(context.Context, bool) error) (*Client, error) {
 	role, err := profile.role()
 	if err != nil {
 		return nil, err
@@ -71,15 +76,32 @@ func ConnectWithTransport(ctx context.Context, profile Config, roundTripper http
 		Timeout:       20 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	cfg, err := config.LoadDefaultConfig(ctx, config.WithRegion(profile.Region),
-		config.WithHTTPClient(transport))
+	var identityHTTP, inventoryHTTP aws.HTTPClient = transport, transport
+	maxAttempts := 2
+	if beforeRead != nil {
+		identityHTTP = guardedHTTPClient{base: transport, parent: ctx, check: beforeRead, identity: true}
+		inventoryHTTP = guardedHTTPClient{base: transport, parent: ctx, check: beforeRead}
+		// 由控制器记录限流和重试时间，保留已完成的分页检查点。
+		maxAttempts = 1
+	}
+	opts := []func(*config.LoadOptions) error{config.WithRegion(profile.Region), config.WithHTTPClient(identityHTTP)}
+	if beforeRead != nil {
+		opts = append(opts, config.WithRetryMaxAttempts(maxAttempts))
+	}
+	cfg, err := config.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
+		var denied *readBudgetFailure
+		if errors.As(err, &denied) {
+			return nil, denied.cause
+		}
 		return nil, errors.New("cannot load AWS workload credentials")
 	}
 	// 盘点沿用 SDK 分区端点规则，忽略本地服务地址覆盖。
 	return connectWithConfig(ctx, profile, role, aws.Config{
-		Region: profile.Region, Credentials: cfg.Credentials, HTTPClient: transport,
-		RetryMaxAttempts: 2,
+		Region: profile.Region, Credentials: cfg.Credentials, HTTPClient: identityHTTP,
+		RetryMaxAttempts: maxAttempts,
+	}, func(o *ec2.Options) {
+		o.HTTPClient = inventoryHTTP
 	})
 }
 
@@ -102,7 +124,7 @@ func (profile Config) role() (arn.ARN, error) {
 	return role, nil
 }
 
-func connectWithConfig(ctx context.Context, profile Config, role arn.ARN, cfg aws.Config) (*Client, error) {
+func connectWithConfig(ctx context.Context, profile Config, role arn.ARN, cfg aws.Config, ec2Opts ...func(*ec2.Options)) (*Client, error) {
 	serialEndpoint, err := serialAPIEndpoint(role.Partition, profile.Region, profile.SerialConsoleHost)
 	if err != nil {
 		return nil, err
@@ -127,7 +149,7 @@ func connectWithConfig(ctx context.Context, profile Config, role arn.ARN, cfg aw
 		caller.Service != "sts" || !strings.HasPrefix(caller.Resource, "assumed-role/"+roleName+"/") {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	client := &Client{ec2: ec2.NewFromConfig(cfg), identity: role.Partition + ":" + role.AccountID,
+	client := &Client{ec2: ec2.NewFromConfig(cfg, ec2Opts...), identity: role.Partition + ":" + role.AccountID,
 		account: role.AccountID, region: profile.Region, allowInstanceDelete: profile.AllowInstanceDelete,
 		allowVolumeChanges:          profile.AllowVolumeChanges,
 		allowNetworkCreation:        profile.AllowNetworkCreation,
@@ -145,6 +167,10 @@ func connectWithConfig(ctx context.Context, profile Config, role arn.ARN, cfg aw
 func translate(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	var denied *readBudgetFailure
+	if errors.As(err, &denied) {
+		return denied.cause
 	}
 	var response *smithyhttp.ResponseError
 	errors.As(err, &response)

@@ -9,6 +9,7 @@ import (
 )
 
 const ReadBudgetMigration = "0178_inventory_read_budgets"
+const HybridReadBudgetMigration = "0303_hybrid_inventory_read_budgets"
 
 // ReserveReadRequest consumes all matching budget lanes for one vendor request while the
 // current plan lease is held and the account is still valid.

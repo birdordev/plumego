@@ -4,11 +4,53 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+type hybridInventoryVendor struct {
+	name, region, identity, profile string
+	identityCalls                   int32
+}
+
+func hybridInventoryVendors() []hybridInventoryVendor {
+	return []hybridInventoryVendor{
+		{"aws-ec2", "us-east-1", "aws:123456789012", `{"credential_ref":"fixture/hybrid","region":"us-east-1",
+			"role_arn":"arn:aws:iam::123456789012:role/inventory","external_id":"fixture-external"}`, 2},
+		{"openstack", "RegionOne", "site:project", `{"credential_ref":"fixture/hybrid","site":"site","project":"project",
+			"identity_url":"https://keystone.example.invalid/v3","endpoint_origins":["https://nova.example.invalid"],
+			"application_id":"fixture-application","secret":"fixture-secret"}`, 1},
+	}
+}
+
+func (v hybridInventoryVendor) writeProfile(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if v.name == "aws-ec2" {
+		setHybridAWSWorkloadCredentials(t, dir)
+	}
+	path := filepath.Join(dir, "inventory.json")
+	if err := os.WriteFile(path, []byte(v.profile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func setHybridAWSWorkloadCredentials(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("AWS_CONFIG_FILE", filepath.Join(dir, "no-config"))
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(dir, "no-credentials"))
+	t.Setenv("AWS_PROFILE", "")
+	t.Setenv("AWS_DEFAULT_PROFILE", "")
+	t.Setenv("AWS_ACCESS_KEY_ID", "FIXTUREWORKLOADKEY")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "fixture-workload-secret")
+	t.Setenv("AWS_SESSION_TOKEN", "")
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+}
 
 type hybridInventoryFixture struct {
 	t          *testing.T

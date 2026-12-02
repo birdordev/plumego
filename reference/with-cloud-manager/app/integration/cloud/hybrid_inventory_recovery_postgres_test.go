@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,27 +15,12 @@ import (
 )
 
 func TestAcceptanceHybridInventoryRecovery(t *testing.T) {
-	for _, vendor := range []struct {
-		name, region, identity, profile string
-	}{
-		{"aws-ec2", "us-east-1", "aws:123456789012", `{"credential_ref":"fixture/hybrid","region":"us-east-1",
-			"role_arn":"arn:aws:iam::123456789012:role/inventory","external_id":"fixture-external"}`},
-		{"openstack", "RegionOne", "site:project", `{"credential_ref":"fixture/hybrid","site":"site","project":"project",
-			"identity_url":"https://keystone.example.invalid/v3","endpoint_origins":["https://nova.example.invalid"],
-			"application_id":"fixture-application","secret":"fixture-secret"}`},
-	} {
+	for _, vendor := range hybridInventoryVendors() {
 		t.Run(vendor.name, func(t *testing.T) {
 			ctx, db := t.Context(), dbtest.Open(t)
 			seedInventoryProviderProject(t, db)
 			task := registerHybridInventorySchedule(t, db, vendor.name, vendor.region, vendor.identity)
-			dir := t.TempDir()
-			if vendor.name == "aws-ec2" {
-				setHybridAWSWorkloadCredentials(t, dir)
-			}
-			profile := filepath.Join(dir, "inventory.json")
-			if err := os.WriteFile(profile, []byte(vendor.profile), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			profile := vendor.writeProfile(t)
 			fixture := &hybridInventoryFixture{t: t}
 			execute := cloud.InventoryScheduleExecutor(db, map[string]string{task.CredentialRef: profile}, fixture)
 			attempt := func(status int, firstReads int32, failure provider.FailureKind) {
@@ -166,16 +149,4 @@ func assertHybridRepeat(t *testing.T, db *sql.DB, task controller.Task, since ti
 	if err != nil || report.RepeatSummary == nil || report.RepeatSummary.CompletedOnce != once || report.RepeatSummary.CompletedTwice != twice {
 		t.Fatalf("repeat evidence = %+v, err=%v, want once=%d twice=%d", report.RepeatSummary, err, once, twice)
 	}
-}
-
-func setHybridAWSWorkloadCredentials(t *testing.T, dir string) {
-	t.Helper()
-	t.Setenv("AWS_CONFIG_FILE", filepath.Join(dir, "no-config"))
-	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(dir, "no-credentials"))
-	t.Setenv("AWS_PROFILE", "")
-	t.Setenv("AWS_DEFAULT_PROFILE", "")
-	t.Setenv("AWS_ACCESS_KEY_ID", "FIXTUREWORKLOADKEY")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "fixture-workload-secret")
-	t.Setenv("AWS_SESSION_TOKEN", "")
-	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 }

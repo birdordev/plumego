@@ -118,6 +118,12 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 分离数据库角色时，三个后台角色须能执行 `cmp_reserve_cloud_read`、读取规则并更新 `next_at`。由部署角色管理规则。共享上限按各请求消耗，长任务和账单仍使用各自的执行池。混合负载验收时记录共享规则、各流程实际发出的请求、延期时间和恢复后的积压，再用目标云账号的实际限额定标。
 
+#### AWS 与 OpenStack 定时盘点读取预算
+
+执行 `cloud-manager migrate` 应用 `0303_hybrid_inventory_read_budgets`。排空旧版普通盘点控制器并启动新版后，可在上述两张表登记 `aws-ec2` 与 `openstack`，沿用账号、地域、计划类型和共享远端身份的匹配规则。AWS 远端身份使用 `分区:账号 ID`，OpenStack 使用 `站点:项目 ID`。两家厂商的预算覆盖普通定时盘点。
+
+AWS SDK 为加载工作负载凭据而发出的 HTTP 请求和 STS 请求计入 `identity`，EC2 列表请求计入 `inventory` 和共享的 `control-read`。同轮后续身份请求可在任务期限内等待，单次最多 61 秒。厂商失败交给控制器结算，控制器保留 `Retry-After` 和已提交游标。OpenStack 的 Keystone 认证使用身份额度，按服务目录执行的资源读取使用盘点额度。预算规则不足时保存下一次可领取时间，并保留最近成功记录、已提交页和失败计数。
+
 在每个普通盘点控制器上设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，可在标准输出采集 `inventory_dispatch_claimed` JSON 事件。事件在领取事务提交后输出，包含租户、账号、厂商、地域、计划类型、计划 ID、租约代次及数据库给出的 `due_at` 和 `claimed_at`。`due_wait_ms` 是计划到期到领取之间的毫秒数，包含等待空闲执行能力、账号租约和厂商退避的时间。该设置默认关闭。日志只面向部署运维人员，采集端需持续读取标准输出并按账号标识管理访问权限。
 
 合并同一部署的副本日志后，可离线运行 `cloud-manager governance inventory-dispatch-stats`。命令按厂商、租户及两者的组合统计领取次数与等待时间，支持检查低流量租户是否获得领取。窗口、阈值与现场归档步骤见[目标环境盘点采样](../acceptance/inventory-and-capacity.md#目标环境盘点采样)。

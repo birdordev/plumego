@@ -34,8 +34,8 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	if !watchOnly {
 		check, cancel := context.WithTimeout(ctx, time.Second)
 		var ready bool
-		err := db.QueryRowContext(check, "SELECT count(*)=8 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4,$5,$6,$7,$8)",
-			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration,
+		err := db.QueryRowContext(check, "SELECT count(*)=9 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, controller.HybridReadBudgetMigration, inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration,
 			inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration).Scan(&ready)
 		cancel()
 		if err != nil || !ready {
@@ -156,14 +156,12 @@ func InventoryScheduleExecutor(db *sql.DB, profiles map[string]string, transport
 		}
 		args := []string{"scan", key.Tenant, key.Account, region, string(key.Kind)}
 		switch task.Provider {
-		case awsec2.Name:
-			return nil, runAWS(ctx, db, args, path, transport, &task)
+		case awsec2.Name, openstack.Name:
+			return nil, scanScheduledHybridCloud(ctx, db, task, path, transport)
 		case provider.Redfish:
 			return nil, runRedfish(ctx, db, args, path, transport, &task)
 		case provider.VSphere:
 			return nil, runVSphere(ctx, db, args, path, transport, &task)
-		case openstack.Name:
-			return nil, runOpenStack(ctx, db, args, path, &http.Client{Transport: transport}, &task)
 		case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
 			return nil, scanScheduledPublicCloud(ctx, db, task, path, transport)
 		default:
@@ -203,12 +201,9 @@ func connectScheduledPublicCloud(ctx context.Context, db *sql.DB, task controlle
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return nil, err
 	}
-	binding, err := identity.NewStore(db).CloudAccountBinding(ctx, task.Key.Tenant, task.Key.Account)
-	if err != nil || (binding.Mode != "read_only" && binding.Mode != "write_enabled") ||
-		binding.Provider != task.Provider || binding.Revision != task.CredentialRevision ||
-		task.CredentialRef == "" || binding.CredentialRef != task.CredentialRef || profile.Ref != task.CredentialRef ||
-		binding.RemoteIdentity == "" {
-		return nil, inventory.ErrStale
+	binding, err := scheduledCloudBinding(ctx, db, task, profile.Ref)
+	if err != nil {
+		return nil, err
 	}
 	client, err := publiccloud.ConnectWithReadBudget(ctx, binding.Provider, profile.Config, transport, budget.check)
 	if err != nil {
@@ -218,4 +213,15 @@ func connectScheduledPublicCloud(ctx context.Context, db *sql.DB, task controlle
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
 	return client, nil
+}
+
+func scheduledCloudBinding(ctx context.Context, db *sql.DB, task controller.Task, ref string) (identity.CloudAccountBinding, error) {
+	binding, err := identity.NewStore(db).CloudAccountBinding(ctx, task.Key.Tenant, task.Key.Account)
+	if err != nil || (binding.Mode != "read_only" && binding.Mode != "write_enabled") ||
+		binding.Provider != task.Provider || binding.Revision != task.CredentialRevision ||
+		task.CredentialRef == "" || binding.CredentialRef != task.CredentialRef || ref != task.CredentialRef ||
+		binding.RemoteIdentity == "" {
+		return identity.CloudAccountBinding{}, inventory.ErrStale
+	}
+	return binding, nil
 }

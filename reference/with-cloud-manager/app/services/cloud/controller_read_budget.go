@@ -2,27 +2,45 @@ package cloud
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 
 	"with-cloud-manager/internal/controller"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 )
 
 type scheduledReadBudget struct {
-	store   controller.Store
-	task    controller.Task
-	started atomic.Bool
+	store           controller.Store
+	task            controller.Task
+	started         atomic.Bool
+	identityStarted atomic.Bool
 }
 
 func (g *scheduledReadBudget) check(ctx context.Context, identityCheck bool) error {
 	first := identityCheck || !g.started.Swap(true)
-	waitUntil := time.Now().Add(time.Minute)
-	if deadline, ok := ctx.Deadline(); !ok || deadline.Before(waitUntil) {
+	return g.reserve(ctx, identityCheck, first, time.Minute)
+}
+
+func (g *scheduledReadBudget) checkAWS(ctx context.Context, identityCheck bool) error {
+	if !identityCheck {
+		return g.check(ctx, false)
+	}
+	// STS 的同一轮角色切换和身份核验分别计费，后续请求可以等待配置的间隔。
+	return g.reserve(ctx, true, !g.identityStarted.Swap(true), 61*time.Second)
+}
+
+func (g *scheduledReadBudget) reserve(ctx context.Context, identityCheck, first bool, maxWait time.Duration) error {
+	waitUntil := time.Now().Add(maxWait)
+	if deadline, ok := ctx.Deadline(); ok && deadline.Before(waitUntil) {
 		waitUntil = deadline
 	}
 	for {
 		retryAt, wait, err := g.store.ReserveReadRequest(ctx, g.task, identityCheck)
+		if errors.Is(err, controller.ErrStale) {
+			return inventory.ErrStale
+		}
 		if err != nil {
 			return err
 		}
