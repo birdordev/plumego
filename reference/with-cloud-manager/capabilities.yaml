@@ -257,6 +257,7 @@ providers:
     database-manual-backup-local-evidence: tc3-signed-tls-fixture-and-postgresql
     database-restore-windows: [tencent-cdb, tencent-postgresql, tencent-sqlserver-to-source-instance]
     database-recovery: approved-tencent-cdb-local-ssd-point-in-time-clone-with-operation-tag-and-native-clone-history
+    database-backup-recovery: physical-full-backup-clone-with-async-receipt-tag-and-backupset-history
     database-missing-evidence: scoped-exact-id-and-complete-empty-page
     database-rename: independently-approved-single-write-with-scoped-name-observation
     database-rename-config: allow_database_rename
@@ -362,6 +363,7 @@ providers:
     database-manual-backup-config: allow_database_backup
     database-restore-windows: [alibaba-rds-mysql, alibaba-rds-postgresql, alibaba-rds-mariadb]
     database-recovery: approved-alibaba-mysql-basic-essd-point-in-time-clone-with-private-placement-checks
+    database-backup-recovery: full-snapshot-clone-through-exact-backup-id-and-private-placement-checks
     database-missing-evidence: scoped-exact-id-and-complete-empty-page
     database-rename: independently-approved-single-write-with-scoped-name-observation
     database-rename-config: allow_database_rename
@@ -469,6 +471,7 @@ providers:
     database-manual-backup-config: allow_database_backup
     database-restore-windows: [huawei-rds-mysql, huawei-rds-postgresql, huawei-rds-sqlserver]
     database-recovery: approved-huawei-mysql-point-in-time-to-new-isolated-on-demand-instance
+    database-backup-recovery: full-backup-restore-through-exact-backup-id-and-verified-job
     database-missing-evidence: scoped-exact-id-and-complete-empty-page
     database-rename: independently-approved-single-write-with-scoped-name-observation
     database-rename-config: allow_database_rename

@@ -541,6 +541,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateRDSDatabaseBackupEngines(ctx, db); err != nil {
 		return errors.New("database backup engine migration failed")
 	}
+	if err := operations.MigrateDatabaseRecoveryBackups(ctx, db); err != nil {
+		return errors.New("database recovery backup migration failed")
+	}
 	return nil
 }
 

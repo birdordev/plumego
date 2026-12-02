@@ -49,7 +49,7 @@ function RestoreWindows({ target, asset, canExecute, signal }: Props) {
         ],
       }))} /> : <p>{translate('ui.there_is_no_recovery_time_frame_for_the_manufacturer_s_current_re')}</p>}
     {placement && snapshot.windows.length > 0
-      ? <button type="button" onClick={() => showDatabaseRecovery(asset, snapshot, placement)}>{translate('ui.request_to_resume_to_new_instance')}</button>
+      ? <button type="button" onClick={() => showDatabaseRecovery(asset, { kind: 'time', snapshot }, placement)}>{translate('ui.request_to_resume_to_new_instance')}</button>
       : null}
   </>
 }

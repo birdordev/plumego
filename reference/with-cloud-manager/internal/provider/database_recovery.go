@@ -21,7 +21,8 @@ type DatabaseRecoveryPlacement struct {
 type DatabaseRecovery struct {
 	SourceID    string    `json:"source_id"`
 	Name        string    `json:"name"`
-	RestoreTime time.Time `json:"restore_time"`
+	RestoreTime time.Time `json:"restore_time,omitzero"`
+	BackupID    string    `json:"backup_id,omitempty"`
 	DatabaseRecoveryPlacement
 }
 
@@ -85,7 +86,14 @@ func (placement DatabaseRecoveryPlacement) ValidFor(vendor string) bool {
 func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 	at := spec.RestoreTime.UTC()
 	placement := spec.DatabaseRecoveryPlacement
-	if at.Year() < 1970 || at.Year() > 9999 || !ValidDatabaseRecoveryInstanceID(vendor, spec.SourceID) || !placement.ValidFor(vendor) {
+	if !ValidDatabaseRecoveryInstanceID(vendor, spec.SourceID) || !placement.ValidFor(vendor) {
+		return false
+	}
+	if spec.BackupID != "" {
+		if !at.IsZero() || !ValidDatabaseRecoveryBackupID(vendor, spec.BackupID) {
+			return false
+		}
+	} else if at.Year() < 1970 || at.Year() > 9999 {
 		return false
 	}
 	if vendor == AlibabaECS {
@@ -95,6 +103,17 @@ func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 		return len(spec.Name) <= 60 && recoveryName.MatchString(spec.Name) && at.Nanosecond() == 0
 	}
 	return recoveryName.MatchString(spec.Name) && at.Nanosecond()%int(time.Millisecond) == 0
+}
+
+func ValidDatabaseRecoveryBackupID(vendor, id string) bool {
+	switch vendor {
+	case HuaweiECS:
+		return ValidManualDatabaseBackupID(vendor, id) || recoveryUUID.MatchString(id)
+	case AlibabaECS, TencentCVM:
+		return validDatabaseBackupNumber(id)
+	default:
+		return false
+	}
 }
 
 func SupportsDatabaseRecovery(vendor string, db DatabaseDetails) bool {

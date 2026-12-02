@@ -28,6 +28,31 @@ func CheckDatabaseRecoveryPoint(ctx context.Context, tx *sql.Tx, target Mutation
 	return err
 }
 
+func CheckDatabaseRecoveryBackup(ctx context.Context, tx *sql.Tx, target MutationTarget, source, backup string, observed time.Time) error {
+	var db provider.DatabaseDetails
+	var snapshotTime *time.Time
+	if !observed.IsZero() {
+		snapshotTime = &observed
+	}
+	err := tx.QueryRowContext(ctx, `SELECT snapshot.product,snapshot.engine
+		FROM cmp_database_backups AS snapshot
+		JOIN cmp_inventory_objects AS o USING (scope_id,external_id)
+		JOIN cmp_inventory_scopes AS s USING (scope_id)
+		WHERE (snapshot.scope_id,snapshot.external_id,snapshot.credential_revision)=($1,$2,$3)
+		  AND s.credential_revision=snapshot.credential_revision
+		  AND ($4::timestamptz IS NULL OR snapshot.observed_at=$4)
+		  AND snapshot.product=o.database_instance->>'product' AND snapshot.engine=o.database_instance->>'engine'
+		  AND EXISTS (SELECT 1 FROM jsonb_array_elements(snapshot.backups) AS b
+		    WHERE b->>'id'=$5 AND b->>'kind'='full' AND b->>'status'='ready' AND b->'recovery_eligible'='true'::jsonb
+		      AND (b->>'started_at')::timestamptz >= statement_timestamp()-interval '30 days'
+		      AND (b->>'ended_at')::timestamptz BETWEEN (b->>'started_at')::timestamptz AND statement_timestamp())
+		FOR SHARE OF snapshot`, target.ScopeID, source, target.CredentialRevision, snapshotTime, backup).Scan(&db.Product, &db.Engine)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !provider.SupportsDatabaseRecovery(target.Provider, db)) {
+		return identity.ErrAccountStale
+	}
+	return err
+}
+
 func CheckDatabaseRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
 	source MutationTarget, spec provider.DatabaseRecovery) ([3]int64, error) {
 	var revisions [3]int64

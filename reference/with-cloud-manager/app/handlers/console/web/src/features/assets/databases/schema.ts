@@ -15,6 +15,7 @@ const backupSchema = z.object({
   started_at: time,
   ended_at: time.optional(),
   size_bytes: z.string().regex(/^\d+$/).optional(),
+  recovery_eligible: z.boolean().optional(),
 })
 
 export const databaseBackupPageSchema = z.object({

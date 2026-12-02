@@ -17,10 +17,16 @@ import (
 )
 
 const DatabaseRecoveryMigration = "0169_database_recovery"
+const DatabaseRecoveryBackupsMigration = "0287_database_recovery_backups"
 const recoverDatabaseInstance = "recover-database-instance"
+const databaseRecoveryBackupTopic = "cmp.database-recovery.backup.v1"
 
 func MigrateDatabaseRecovery(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, DatabaseRecoveryMigration)
+}
+
+func MigrateDatabaseRecoveryBackups(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, DatabaseRecoveryBackupsMigration)
 }
 
 type DatabaseRecoveryInput struct {
@@ -59,8 +65,14 @@ func (s Store) SubmitDatabaseRecovery(ctx context.Context, token string, scope i
 			if err := lockOwnedCreationAccount(ctx, tx, actor, input.Account); err != nil {
 				return nil, err
 			}
-			if err := inventory.CheckDatabaseRecoveryPoint(ctx, tx, target, input.SourceID, input.ObservedAt, input.RestoreTime); err != nil {
-				return nil, err
+			var sourceErr error
+			if input.BackupID != "" {
+				sourceErr = inventory.CheckDatabaseRecoveryBackup(ctx, tx, target, input.SourceID, input.BackupID, input.ObservedAt)
+			} else {
+				sourceErr = inventory.CheckDatabaseRecoveryPoint(ctx, tx, target, input.SourceID, input.ObservedAt, input.RestoreTime)
+			}
+			if sourceErr != nil {
+				return nil, sourceErr
 			}
 			revisions, err := inventory.CheckDatabaseRecoveryPlacement(ctx, tx, actor, input.Account, input.Region, target, input.DatabaseRecovery)
 			if err != nil {
@@ -102,6 +114,7 @@ func checkDatabaseRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 		return err
 	}
 	if !w.databaseRecovery.ValidFor(target.Provider) || w.databaseRecovery.SourceID != w.AssetID ||
+		(w.queueTopic != "" && (w.queueTopic == databaseRecoveryBackupTopic) != (w.databaseRecovery.BackupID != "")) ||
 		(!beforeWrite && target.CredentialRevision != w.credential) {
 		return identity.ErrAccountStale
 	}
@@ -110,6 +123,11 @@ func checkDatabaseRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	}
 	if !beforeWrite {
 		return nil
+	}
+	if w.databaseRecovery.BackupID != "" {
+		if err := inventory.CheckDatabaseRecoveryBackup(ctx, tx, target, w.AssetID, w.databaseRecovery.BackupID, time.Time{}); err != nil {
+			return err
+		}
 	}
 	var expected [3]int64
 	if err := json.Unmarshal(encodedRevisions, &expected); err != nil {
@@ -138,6 +156,9 @@ func (s Store) processDatabaseRecovery(ctx context.Context, task mq.Task, w work
 		})
 	}
 	canLocateTarget := scope.Provider == provider.TencentCVM
+	if w.databaseRecovery.BackupID != "" && w.ProviderRequestID == "" {
+		return false, s.transition(ctx, task, w.Status, "needs_review", "database_recovery_receipt_unavailable", "")
+	}
 	if !canLocateTarget && (w.Status == "applying" || w.ProviderRequestID == "" || w.network.resourceID == "") {
 		return false, s.transition(ctx, task, w.Status, "needs_review", "database_recovery_receipt_unavailable", "")
 	}

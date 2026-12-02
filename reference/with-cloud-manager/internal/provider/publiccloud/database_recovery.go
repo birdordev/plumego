@@ -44,7 +44,8 @@ type huaweiRecoveryRequest struct {
 	Point struct {
 		Source string `json:"instance_id"`
 		Type   string `json:"type"`
-		Time   int64  `json:"restore_time"`
+		Time   *int64 `json:"restore_time,omitempty"`
+		Backup string `json:"backup_id,omitempty"`
 	} `json:"restore_point"`
 }
 
@@ -74,15 +75,14 @@ func (c *Client) prepareHuaweiDatabaseRecovery(ctx context.Context, region strin
 		!huaweiResourceID.MatchString(source.Network) {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
-	windows, err := c.huaweiRestoreWindows(ctx, region, spec.SourceID)
+	if spec.BackupID != "" {
+		err = c.checkHuaweiRecoveryBackup(ctx, region, spec)
+	} else {
+		windows, readErr := c.huaweiRestoreWindows(ctx, region, spec.SourceID)
+		err = checkRecoveryWindow(windows, spec.RestoreTime, readErr)
+	}
 	if err != nil {
 		return nil, err
-	}
-	if err := provider.NormalizeDatabaseRestoreWindows(windows); err != nil {
-		return nil, err
-	}
-	if !slices.ContainsFunc(windows, func(window provider.DatabaseRestoreWindow) bool { return window.Contains(spec.RestoreTime) }) {
-		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	if err := c.checkHuaweiRecoveryFlavor(ctx, region, source.Datastore.Version, spec.DatabaseRecoveryPlacement); err != nil {
 		return nil, err
@@ -92,7 +92,13 @@ func (c *Client) prepareHuaweiDatabaseRecovery(ctx context.Context, region strin
 		Group: spec.SecurityGroup, Zone: spec.Zone, Flavor: spec.Flavor, DiskKey: *source.DiskKey,
 	}
 	payload.Volume.Type, payload.Volume.Size = spec.StorageType, spec.StorageGiB
-	payload.Point.Source, payload.Point.Type, payload.Point.Time = spec.SourceID, "timestamp", spec.RestoreTime.UnixMilli()
+	payload.Point.Source = spec.SourceID
+	if spec.BackupID != "" {
+		payload.Point.Type, payload.Point.Backup = "backup", spec.BackupID
+	} else {
+		point := spec.RestoreTime.UnixMilli()
+		payload.Point.Type, payload.Point.Time = "timestamp", &point
+	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err

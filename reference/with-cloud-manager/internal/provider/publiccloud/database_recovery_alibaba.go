@@ -34,25 +34,29 @@ func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region stri
 		source.DBInstanceClass != spec.Flavor || source.DBInstanceStorage <= 0 || source.DBInstanceStorage > spec.StorageGiB {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
-	windows, err := c.alibabaRestoreWindow(ctx, region, spec.SourceID)
+	if spec.BackupID != "" {
+		err = c.checkAlibabaRecoveryBackup(ctx, region, spec)
+	} else {
+		windows, readErr := c.alibabaRestoreWindow(ctx, region, spec.SourceID)
+		err = checkRecoveryWindow(windows, spec.RestoreTime, readErr)
+	}
 	if err != nil {
 		return nil, err
-	}
-	if err := provider.NormalizeDatabaseRestoreWindows(windows); err != nil {
-		return nil, err
-	}
-	if !slices.ContainsFunc(windows, func(window provider.DatabaseRestoreWindow) bool { return window.Contains(spec.RestoreTime) }) {
-		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	if _, err := c.readAlibabaRecoveryProtection(ctx, region, spec.SourceID); err != nil {
 		return nil, err
 	}
 	params := url.Values{
 		"ClientToken": {token}, "RegionId": {region}, "DBInstanceId": {spec.SourceID},
-		"DBInstanceDescription": {spec.Name}, "RestoreTime": {spec.RestoreTime.UTC().Format(time.RFC3339)},
-		"InstanceNetworkType": {"VPC"}, "VPCId": {spec.VPC}, "VSwitchId": {spec.Subnet}, "ZoneId": {spec.Zone},
+		"DBInstanceDescription": {spec.Name},
+		"InstanceNetworkType":   {"VPC"}, "VPCId": {spec.VPC}, "VSwitchId": {spec.Subnet}, "ZoneId": {spec.Zone},
 		"PayType": {"Postpaid"}, "Category": {"Basic"}, "DBInstanceClass": {spec.Flavor},
 		"DBInstanceStorageType": {spec.StorageType}, "DBInstanceStorage": {strconv.Itoa(spec.StorageGiB)}, "DeletionProtection": {"true"},
+	}
+	if spec.BackupID != "" {
+		params.Set("BackupId", spec.BackupID)
+	} else {
+		params.Set("RestoreTime", spec.RestoreTime.UTC().Format(time.RFC3339))
 	}
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
 		var result struct{ DBInstanceId, RequestId string }

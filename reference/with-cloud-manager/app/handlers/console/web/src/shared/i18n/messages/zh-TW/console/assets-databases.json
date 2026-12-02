@@ -1,4 +1,5 @@
 {
+  "ui.database_recover_backup": "從備份還原",
   "database.engine.mariadb": "MariaDB",
   "database.engine.mysql": "MySQL",
   "database.engine.postgresql": "PostgreSQL",

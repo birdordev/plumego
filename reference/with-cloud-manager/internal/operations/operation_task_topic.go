@@ -14,6 +14,15 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 			return bucketPublicAccessBlockTopic, nil
 		}
 	case provider.DatabaseInstance:
+		if op.Action == recoverDatabaseInstance {
+			var fromBackup bool
+			if err := tx.QueryRowContext(ctx, "SELECT spec ? 'backup_id' FROM cmp_database_recovery_intents WHERE operation_id=$1", op.ID).Scan(&fromBackup); err != nil {
+				return "", err
+			}
+			if fromBackup {
+				return databaseRecoveryBackupTopic, nil
+			}
+		}
 		if op.Action == createDatabaseBackup {
 			var vendor, engine string
 			if err := tx.QueryRowContext(ctx, "SELECT provider,engine FROM cmp_database_backup_intents WHERE operation_id=$1", op.ID).Scan(&vendor, &engine); err != nil {

@@ -22,6 +22,12 @@ import (
 )
 
 func TestAcceptanceTencentDatabaseRecovery(t *testing.T) {
+	t.Run("point-in-time", func(t *testing.T) { checkTencentDatabaseRecovery(t, false) })
+	t.Run("backup", func(t *testing.T) { checkTencentDatabaseRecovery(t, true) })
+}
+
+func checkTencentDatabaseRecovery(t *testing.T, fromBackup bool) {
+	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	point := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	f := &tencentDatabaseRecoveryFixture{
@@ -36,6 +42,9 @@ func TestAcceptanceTencentDatabaseRecovery(t *testing.T) {
 		placement: provider.DatabaseRecoveryPlacement{VPC: "vpc-isolatedrds", Subnet: "subnet-isolatedrds",
 			SecurityGroup: "sg-isolatedrds", Zone: "ap-guangzhou-3", Flavor: "UNIVERSAL", StorageType: "local_ssd",
 			StorageGiB: 40, CPU: 4, MemoryMiB: 8192},
+	}
+	if fromBackup {
+		f.backupID = 9007199254740993
 	}
 	f.pointRow = func(family string) map[string]any { return f.databaseRow(family, f.id, "source-db", "8.0", f.region) }
 	seedTencentDatabaseRecovery(t, db, f)
@@ -67,6 +76,9 @@ func TestAcceptanceTencentDatabaseRecovery(t *testing.T) {
 	}
 	input := operations.DatabaseRecoveryInput{Account: f.vendor, Region: f.region, ObservedAt: observed.ObservedAt,
 		DatabaseRecovery: provider.DatabaseRecovery{SourceID: f.id, Name: recoveryName, RestoreTime: point, DatabaseRecoveryPlacement: f.placement}}
+	if fromBackup {
+		selectDatabaseRecoveryBackup(t, assets, key, client, &input, "9007199254740993")
+	}
 	store := operations.NewStore(db)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	loseConfirmationReply, assertRecovered := startDatabaseRecoveryWorker(t, db, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
@@ -119,6 +131,9 @@ func TestAcceptanceTencentDatabaseRecovery(t *testing.T) {
 		t.Fatalf("author could approve their own recovery: %v", err)
 	}
 	approve(op)
+	if fromBackup {
+		assertBackupRecoveryQueue(t, db, op.ID)
+	}
 	op = wait(op, "needs_review")
 	if op.ProviderRequestID != tencentRecoveryJob || op.DatabaseRecoveryIntent == nil ||
 		!op.DatabaseRecoveryIntent.CanRetryObservation || op.DatabaseRecoveryIntent.TargetID != "" || f.asyncReads.Load() < 2 {
@@ -138,6 +153,17 @@ func TestAcceptanceTencentDatabaseRecovery(t *testing.T) {
 	lost := submit("lost-native-receipt")
 	approve(lost)
 	lost = wait(lost, "needs_review")
+	if fromBackup {
+		if lost.OutcomeReason != "database_recovery_receipt_unavailable" || lost.DatabaseRecoveryIntent == nil ||
+			lost.DatabaseRecoveryIntent.CanRetryObservation || f.writes.Load() != 2 {
+			t.Fatalf("backup restore proceeded without its native receipt: %+v", lost)
+		}
+		if _, err := store.RetryCreationObservation(ctx, recoveryReviewer, scope, lost.ID,
+			operations.ObservationRetry{EvidenceRef: "fixture/missing-backup-receipt"}); !errors.Is(err, operations.ErrConflict) {
+			t.Fatalf("backup mode accepted an unbound receipt: %v", err)
+		}
+		return
+	}
 	if lost.ProviderRequestID != "" || lost.DatabaseRecoveryIntent == nil || !lost.DatabaseRecoveryIntent.CanRetryObservation ||
 		lost.DatabaseRecoveryIntent.TargetID != "" || f.writes.Load() != 2 {
 		t.Fatalf("lost receipt failed to remain recoverable by independent observation: %+v", lost)

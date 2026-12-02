@@ -38,10 +38,16 @@ func (c *Client) tencentBackupPage(ctx context.Context, query databaseBackupQuer
 }
 
 type cdbBackup struct {
-	BackupId              uint64
-	Status, Method, Way   string
-	StartTime, FinishTime string
-	Size                  *int64
+	BackupId                                   uint64
+	Status, Method, Way                        string
+	StartTime, FinishTime                      string
+	Size                                       *int64
+	InstanceId, Region, ManualBackupName, Type string
+}
+
+func (row cdbBackup) recoverableFor(source, region string) bool {
+	return row.InstanceId == source && row.Region == region && row.Method == "full" &&
+		row.Type == "physical" && row.Status == "SUCCESS"
 }
 
 func (c *Client) tencentCDBBackups(ctx context.Context, query databaseBackupQuery, offset int) (databaseBackupPage, error) {
@@ -60,8 +66,10 @@ func (c *Client) tencentCDBBackups(ctx context.Context, query databaseBackupQuer
 		return databaseBackupPage{}, err
 	}
 	return projectDatabaseBackups(result.Items, result.TotalCount, func(row cdbBackup) (provider.DatabaseBackup, error) {
-		return makeDatabaseBackup(decimalBackupID(row.BackupId), backupKind(row.Method), backupMode(row.Way), backupStatus(row.Status),
+		result, err := makeDatabaseBackup(decimalBackupID(row.BackupId), backupKind(row.Method), backupMode(row.Way), backupStatus(row.Status),
 			row.StartTime, row.FinishTime, row.Size, query.zone)
+		result.RecoveryEligible = row.recoverableFor(query.id, query.region)
+		return result, err
 	})
 }
 

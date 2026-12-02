@@ -25,6 +25,7 @@ const (
 type databaseRecoveryFixture struct {
 	databaseFixture
 	point               time.Time
+	backupID            string
 	placement           provider.DatabaseRecoveryPlacement
 	mode, writes, reads atomic.Int32
 }
@@ -42,6 +43,17 @@ func (f *databaseRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, r *
 	}
 	q := r.URL.Query()
 	switch {
+	case r.Method == http.MethodGet && r.URL.Path == prefix+"/backups" && f.backupID != "" && q.Get("instance_id") == f.id:
+		if id := q.Get("backup_id"); id != "" && id != f.backupID {
+			t.Error("backup preflight used an unrelated ID")
+		}
+		status := "COMPLETED"
+		if f.mode.Load() == 1 {
+			status = "DELETING"
+		}
+		row := huaweiDatabaseBackupRecord{ID: f.backupID, Instance: f.id, Type: "manual", Status: status,
+			Start: f.point.Add(-time.Minute).Format(time.RFC3339), End: f.point.Format(time.RFC3339), Engine: map[string]string{"type": "MySQL"}}
+		testsupport.WriteJSON(t, w, map[string]any{"backups": []any{row}, "total_count": 1})
 	case r.Method == http.MethodGet && r.URL.Path == prefix+"/instances/"+recoverySource+"/restore-time" && len(q) == 0:
 		windows := []map[string]int64{{"start_time": f.point.Add(-time.Minute).UnixMilli(), "end_time": f.point.UnixMilli()},
 			{"start_time": f.point.Add(time.Minute).UnixMilli(), "end_time": f.point.Add(2 * time.Minute).UnixMilli()}}
@@ -113,18 +125,26 @@ func (f *databaseRecoveryFixture) create(t *testing.T, w http.ResponseWriter, r 
 	var point struct {
 		Source string `json:"instance_id"`
 		Type   string
-		Time   int64 `json:"restore_time"`
+		Time   *int64 `json:"restore_time"`
+		Backup string `json:"backup_id"`
 	}
 	var volume struct {
 		Type string
 		Size int
 	}
 	if json.Unmarshal(got["restore_point"], &point) != nil || json.Unmarshal(got["volume"], &volume) != nil ||
-		point.Source != recoverySource || point.Type != "timestamp" || point.Time != f.point.UnixMilli() ||
+		point.Source != recoverySource ||
 		volume.Type != f.placement.StorageType || volume.Size != f.placement.StorageGiB {
 		t.Error("recovery payload lost its approved restore point or disk settings")
 		w.WriteHeader(http.StatusBadRequest)
 		return
+	}
+	if f.backupID != "" {
+		if point.Type != "backup" || point.Backup != f.backupID || point.Time != nil {
+			t.Error("recovery did not dispatch the approved backup ID")
+		}
+	} else if point.Type != "timestamp" || point.Time == nil || *point.Time != f.point.UnixMilli() || point.Backup != "" {
+		t.Error("recovery did not dispatch the approved timestamp")
 	}
 	f.writes.Add(1)
 	if f.mode.Load() == 3 {

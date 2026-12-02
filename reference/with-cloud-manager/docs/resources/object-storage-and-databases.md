@@ -347,6 +347,18 @@ cloud-manager operations recover-database-instance TENANT PROJECT \
 
 对账在已有任务回执时检查异步结果，并要求操作标签唯一对应的新实例出现在源实例的成功克隆记录中，恢复点完全一致。还要核对无公网、未开启加密、目标计费、规格、可用区、网络和安全组。回执丢失后按同一标签和源实例克隆记录只读核验。缺失或矛盾证据可由独立审批人续查，续查过程中云端写入次数保持不变。验证通过后，事务登记新资产归属和终态事件。启用前在目标地域实测 IAM、VPC 隔离、计费及恢复数据。 [异步任务结果](https://cloud.tencent.com/document/api/236/20410) · [实例列表](https://cloud.tencent.com/document/product/236/15872) · [克隆历史](https://cloud.tencent.com/document/api/236/50423) · [实例安全组](https://cloud.tencent.com/document/api/236/15854)
 
+## 从 MySQL 备份恢复到新实例
+
+应用 `0287_database_recovery_backups`，再升级 API 和长任务 Worker。从「查看备份」选择可恢复的备份集，或使用现有的 `recover-database-instance` CLI 命令。请求填写 `backup_id` 和备份列表返回的 `observed_at`，省略 `restore_time`。接口仍使用源实例归属版本作为 `If-Match`，申请沿用独立审批和隔离 VPC 配置。升级前采集的快照需要刷新，列表中的 `recovery_eligible` 由厂商备份证据产生。
+
+| 厂商 | 可选备份 | 派发和对账 |
+|---|---|---|
+| 腾讯云 | 本地 SSD MySQL 主实例可用的本地域全量物理备份。 | 发送 `SpecifiedBackupId`，并由只读查询核对异步回执、源实例的备份集克隆记录和目标的操作专用标签。标签绑定本次操作和备份 ID。 [创建克隆](https://cloud.tencent.com/document/api/236/50424) · [克隆记录](https://cloud.tencent.com/document/api/236/50423) |
+| 阿里云 | MySQL 基础版 ESSD PL1 主实例可用的全量快照。 | 按源实例和备份 ID 查询 `DescribeBackups`，发送 `BackupId`，按回执核对新实例规格、私网和保护状态。 [查询备份](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-describebackups) · [克隆](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-clonedbinstance) |
+| 华为云 | 同 IAM 项目中已完成的自动或手动 MySQL 全量备份。 | 按源实例和备份 ID 读取 `ListBackups`，发送 `restore_point.type=backup` 和 `backup_id`，核对厂商任务及目标实例。 [查询备份](https://support.huaweicloud.com/api-rds/rds_09_0005.html) · [恢复到新实例](https://support.huaweicloud.com/api-rds/rds_09_0008.html) |
+
+派发前再次核对最新备份快照和厂商可用性。仅提交一次写入，完成对账后才登记目标实例。三家厂商的备份集恢复都要求保留派发回执，丢失时进入待复核。回退前暂停新申请并排空 `cmp.database-recovery.backup.v1`。目标地域启用前需要实际恢复数据并核对源数据、目标数据和隔离边界。
+
 ## 托管数据库实例改名
 
 腾讯云 MySQL、PostgreSQL、SQL Server，阿里云 ApsaraDB RDS 和华为云 RDS v3 共用项目操作账本。改名修改实例显示名。Worker 账号配置的 `allow_database_rename` 默认关闭，沙箱验收后按账号启用。迁移至 `0105_database_rename_events` 后升级 API、Worker 和事件发布器。

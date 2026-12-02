@@ -28,6 +28,7 @@ const (
 type alibabaDatabaseRecoveryFixture struct {
 	databaseFixture
 	point        time.Time
+	backupID     string
 	placement    provider.DatabaseRecoveryPlacement
 	mode, writes atomic.Int32
 	token        atomic.Value
@@ -56,8 +57,12 @@ func (f *alibabaDatabaseRecoveryFixture) serve(t *testing.T, w http.ResponseWrit
 	}
 	switch action {
 	case "CloneDBInstance":
+		restoreTime := ""
+		if f.backupID == "" {
+			restoreTime = f.point.UTC().Format(time.RFC3339)
+		}
 		if id != alibabaRecoverySource || q.Get("ClientToken") != f.token.Load() ||
-			q.Get("RegionId") != f.region || q.Get("RestoreTime") != f.point.UTC().Format(time.RFC3339) ||
+			q.Get("RegionId") != f.region || q.Get("RestoreTime") != restoreTime || q.Get("BackupId") != f.backupID ||
 			q.Get("DBInstanceDescription") != recoveryName || q.Get("InstanceNetworkType") != "VPC" ||
 			q.Get("VPCId") != f.placement.VPC || q.Get("VSwitchId") != f.placement.Subnet || q.Get("ZoneId") != f.placement.Zone ||
 			q.Get("PayType") != "Postpaid" || q.Get("Category") != "Basic" || q.Get("DBInstanceClass") != f.placement.Flavor ||
@@ -82,6 +87,11 @@ func (f *alibabaDatabaseRecoveryFixture) serve(t *testing.T, w http.ResponseWrit
 		if id != alibabaRecoverySource || q.Get("Region") != f.region || len(q) != 2 {
 			t.Error("unscoped restore window request")
 		}
+	case "DescribeBackups":
+		if f.backupID == "" || id != f.id || q.Get("StartTime") == "" || q.Get("EndTime") == "" ||
+			(q.Get("BackupId") != "" && q.Get("BackupId") != f.backupID) {
+			t.Error("backup lookup escaped its source or time range")
+		}
 	default:
 		if len(q) != 1 {
 			t.Error("unexpected RDS recovery observation parameters")
@@ -94,6 +104,11 @@ func (f *alibabaDatabaseRecoveryFixture) response(t *testing.T, action, id strin
 	t.Helper()
 	target := id == alibabaRecoveryTarget
 	switch action {
+	case "DescribeBackups":
+		row := map[string]any{"BackupId": f.backupID, "DBInstanceId": id, "Engine": "MySQL", "BackupType": "FullBackup",
+			"BackupMethod": "Snapshot", "BackupStatus": "Success", "BackupMode": "Manual", "IsAvail": 1,
+			"BackupStartTime": f.point.Add(-time.Minute).Format(time.RFC3339), "BackupEndTime": f.point.Format(time.RFC3339)}
+		return map[string]any{"Items": map[string]any{"Backup": []any{row}}, "PageNumber": 1, "PageRecordCount": 1, "TotalRecordCount": 1}
 	case "CloneDBInstance":
 		return map[string]any{"DBInstanceId": alibabaRecoveryTarget, "RequestId": alibabaRecoveryJob, "OrderId": "1007893709999"}
 	case "DescribeLocalAvailableRecoveryTime":

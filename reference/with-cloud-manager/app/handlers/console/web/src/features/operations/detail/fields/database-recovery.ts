@@ -7,7 +7,8 @@ export function databaseRecoveryFields(operation: OperationDetail): DetailField[
   const intent = operation.database_recovery_intent
   if (!intent) return []
   return [
-    [translate('ui.source_database'), intent.source_id], [translate('ui.recovery_time'), intent.restore_time],
+    [translate('ui.source_database'), intent.source_id],
+    intent.backup_id ? [translate('ui.backup_id'), intent.backup_id] : [translate('ui.recovery_time'), intent.restore_time],
     [translate('ui.look_at_the_snapshot'), intent.observed_at], [translate('ui.destination_name'), intent.name], [translate('ui.target_database'), intent.target_id],
     [translate('ui.target_vpc'), intent.vpc_id], [translate('ui.target_subnet'), intent.subnet_id],
     ...(intent.security_group_id ? [[translate('ui.target_security_team'), intent.security_group_id] as DetailField] : []),

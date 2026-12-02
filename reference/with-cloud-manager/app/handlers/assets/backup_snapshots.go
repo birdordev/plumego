@@ -47,7 +47,9 @@ func backupSnapshotQuery(r *http.Request) (inventory.BackupSnapshotQuery, error)
 }
 
 func DatabaseBackupsOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
-	return backupSnapshotOpenAPI(auth, "getDatabaseBackups", "Read the backup metadata snapshot for inventoried managed databases")
+	op := backupSnapshotOpenAPI(auth, "getDatabaseBackups", "Read the backup metadata snapshot for inventoried managed databases")
+	op.Responses["200"] = openapi.Response{Description: "Backup ID, type, mode, status, time, optional byte size and recovery_eligible for verified MySQL restore sources. Includes the snapshot collection and query windows."}
+	return op
 }
 
 func CacheBackupsOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {

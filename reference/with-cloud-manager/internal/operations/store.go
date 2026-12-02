@@ -689,7 +689,7 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			if err == nil {
 				err = json.Unmarshal(spec, &intent.DatabaseRecovery)
 			}
-			intent.CanRetryObservation = intent.ValidFor(provider.TencentCVM)
+			intent.CanRetryObservation = intent.ValidFor(provider.TencentCVM) && (intent.BackupID == "" || op.ProviderRequestID != "")
 			op.DatabaseRecoveryIntent = &intent
 		}
 		if err == nil && op.Action == renameDatabaseInstance {
@@ -972,6 +972,11 @@ func operationAttemptBudget(action, queueTopic string) int {
 			return longDatabaseBackupAttempts
 		}
 		return databaseBackupAttempts
+	case recoverDatabaseInstance:
+		if queueTopic == databaseRecoveryBackupTopic {
+			return longDatabaseBackupAttempts
+		}
+		return 8
 	default:
 		return 8
 	}

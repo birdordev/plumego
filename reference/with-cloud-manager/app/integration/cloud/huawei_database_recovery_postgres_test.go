@@ -30,6 +30,12 @@ const recoveryActor, recoveryReviewer = "fixture-database-recovery-operator", "f
 const recoveryRoute = "/v1/tenants/tenant/projects/project/databases/recover"
 
 func TestAcceptanceHuaweiDatabaseRecovery(t *testing.T) {
+	t.Run("point-in-time", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, false) })
+	t.Run("backup", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, true) })
+}
+
+func checkHuaweiDatabaseRecovery(t *testing.T, fromBackup bool) {
+	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &databaseRecoveryFixture{
 		databaseFixture: databaseFixture{
@@ -39,6 +45,9 @@ func TestAcceptanceHuaweiDatabaseRecovery(t *testing.T) {
 		point: time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond),
 		placement: provider.DatabaseRecoveryPlacement{VPC: recoveryVPC, Subnet: recoverySubnet, SecurityGroup: recoveryGroup,
 			Flavor: "rds.mysql.s1.large", Zone: "cn-north-4a", StorageType: "CLOUDSSD", StorageGiB: 40},
+	}
+	if fromBackup {
+		f.backupID = "23000000000040008000000000000007br01"
 	}
 	seedDatabaseRecovery(t, db, f)
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
@@ -71,6 +80,9 @@ func TestAcceptanceHuaweiDatabaseRecovery(t *testing.T) {
 	}
 	input := operations.DatabaseRecoveryInput{Account: f.vendor, Region: f.region, ObservedAt: observed.ObservedAt,
 		DatabaseRecovery: provider.DatabaseRecovery{SourceID: f.id, Name: recoveryName, RestoreTime: f.point, DatabaseRecoveryPlacement: f.placement}}
+	if fromBackup {
+		selectDatabaseRecoveryBackup(t, assets, assetKey, client, &input, f.backupID)
+	}
 	app, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +138,11 @@ func TestAcceptanceHuaweiDatabaseRecovery(t *testing.T) {
 	submit(strings.Replace(recoveryRoute, "/project/", "/other/", 1), "outside", `"1"`, input, http.StatusForbidden)
 	submit(recoveryRoute, "wrong-revision", `"2"`, input, http.StatusPreconditionFailed)
 	gap := input
-	gap.RestoreTime = f.point.Add(10 * time.Second)
+	if fromBackup {
+		gap.BackupID = "23000000000040008000000000000008br01"
+	} else {
+		gap.RestoreTime = f.point.Add(10 * time.Second)
+	}
 	submit(recoveryRoute, "in-gap", `"1"`, gap, http.StatusPreconditionFailed)
 	outdated := input
 	outdated.ObservedAt = input.ObservedAt.Add(-time.Minute)
@@ -173,6 +189,9 @@ func TestAcceptanceHuaweiDatabaseRecovery(t *testing.T) {
 		t.Fatalf("database rename bypassed the active recovery reservation: %v", err)
 	}
 	approve(accepted)
+	if fromBackup {
+		assertBackupRecoveryQueue(t, db, accepted.ID)
+	}
 	op := wait(accepted, "needs_review")
 	if op.ProviderRequestID != recoveryJob || op.DatabaseRecoveryIntent == nil || op.DatabaseRecoveryIntent.TargetID != recoveryTarget ||
 		f.writes.Load() != 1 {

@@ -1,4 +1,5 @@
 {
+  "ui.database_recover_backup": "Restore from backup",
   "database.engine.mariadb": "MariaDB",
   "database.engine.mysql": "MySQL",
   "database.engine.postgresql": "PostgreSQL",

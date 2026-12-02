@@ -30,7 +30,7 @@ const manualBackupEngines = new Map<string, readonly string[]>([
 export const databaseActions: ListAssetActions = (asset, { canExecute }) => {
   const database = asset.database_instance
   if (asset.inventory_state !== 'observed' || !database || !productsByProvider.get(asset.provider)?.includes(database.product)) return []
-  const actions = [{ label: translate('ui.view_backup'), run: () => showBackups(asset) }]
+  const actions = [{ label: translate('ui.view_backup'), run: () => showBackups(asset, canExecute) }]
   if (restoreEngines.get(database.product)?.includes(database.engine)) {
     actions.push({ label: translate('ui.view_recoverable_time'), run: () => showRestoreWindows(asset, canExecute) })
   }

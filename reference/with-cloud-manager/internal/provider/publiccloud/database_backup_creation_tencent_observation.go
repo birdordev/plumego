@@ -53,21 +53,16 @@ func (query tencentBackupObservation) confirm(id, start, finish string, status p
 	return "", "", &provider.Failure{Kind: provider.InvalidResponse}
 }
 
-type tencentMySQLManualBackup struct {
-	cdbBackup
-	InstanceId, Region, ManualBackupName, Type string
-}
-
 func (c *Client) observeTencentMySQLBackup(ctx context.Context, query tencentBackupObservation, marker, method string) (provider.ActionResult, string, error) {
 	input := struct {
 		InstanceId, MinStartTime, MaxStartTime string
 		Offset, Limit                          int
 	}{query.source, query.since.In(query.zone).Format(time.DateTime), query.now.In(query.zone).Format(time.DateTime), 0, databaseBackupPageSize}
-	var match tencentMySQLManualBackup
+	var match cdbBackup
 	total := -1
 	for {
 		var page struct {
-			Items      []tencentMySQLManualBackup
+			Items      []cdbBackup
 			TotalCount *int
 		}
 		if err := c.tencentJSON(ctx, "cdb", query.region, "DescribeBackups", "2017-03-20", input, &page); err != nil {

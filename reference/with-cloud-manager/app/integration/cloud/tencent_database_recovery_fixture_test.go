@@ -36,6 +36,7 @@ const (
 type tencentDatabaseRecoveryFixture struct {
 	databaseBackupsFixture
 	point                             time.Time
+	backupID                          uint64
 	placement                         provider.DatabaseRecoveryPlacement
 	mode, writes, dryRuns, asyncReads atomic.Int32
 	operation                         atomic.Value
@@ -88,6 +89,14 @@ func (f *tencentDatabaseRecoveryFixture) serve(t *testing.T, w http.ResponseWrit
 	reply := func(response map[string]any) { testsupport.WriteJSON(t, w, map[string]any{"Response": response}) }
 	mode, clone := f.mode.Load(), f.accepted.Load()
 	switch action {
+	case "DescribeBackups":
+		if request.InstanceId != f.id || request.Limit != 100 || request.Offset != 0 {
+			t.Error("backup lookup escaped its source or page")
+		}
+		row := map[string]any{"BackupId": f.backupID, "InstanceId": f.id, "Region": f.region,
+			"Type": "physical", "Status": "SUCCESS", "Method": "full", "Way": "automatic",
+			"StartTime": f.stamp(f.point.Add(-time.Minute)), "FinishTime": f.stamp(f.point)}
+		reply(map[string]any{"Items": []any{row}, "TotalCount": 1})
 	case "DescribeDBInstances":
 		if request.Limit != 2 || request.Offset != 0 {
 			t.Error("recovery instance lookup is not bounded")
@@ -157,6 +166,7 @@ func (f *tencentDatabaseRecoveryFixture) create(t *testing.T, w http.ResponseWri
 	t.Helper()
 	var request struct {
 		InstanceId, SpecifiedRollbackTime, InstanceName string
+		SpecifiedBackupId                               uint64
 		UniqVpcId, UniqSubnetId, Zone, SlaveZone        string
 		DeviceType, PayType                             string
 		Memory, Cpu, Volume, InstanceNodes              int
@@ -168,8 +178,15 @@ func (f *tencentDatabaseRecoveryFixture) create(t *testing.T, w http.ResponseWri
 		}
 		DryRun *bool
 	}
-	marker := fmt.Sprintf("%x", sha256.Sum256([]byte(tencentRecoveryTag+"\x00"+f.vendor+"\x00"+f.remoteIdentity()+"\x00"+f.region+"\x00"+f.operation.Load().(string))))
-	if err := json.Unmarshal(body, &request); err != nil || request.InstanceId != f.id || request.SpecifiedRollbackTime != f.stamp(f.point) ||
+	key := tencentRecoveryTag + "\x00" + f.vendor + "\x00" + f.remoteIdentity() + "\x00" + f.region + "\x00" + f.operation.Load().(string)
+	stamp := f.stamp(f.point)
+	if f.backupID != 0 {
+		key += "\x00" + strconv.FormatUint(f.backupID, 10)
+		stamp = ""
+	}
+	marker := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+	if err := json.Unmarshal(body, &request); err != nil || request.InstanceId != f.id || request.SpecifiedRollbackTime != stamp ||
+		request.SpecifiedBackupId != f.backupID ||
 		request.InstanceName != recoveryName || request.UniqVpcId != f.placement.VPC || request.UniqSubnetId != f.placement.Subnet ||
 		request.Zone != f.placement.Zone || request.SlaveZone != f.placement.Zone || request.PayType != "USED_PAID" ||
 		request.DeviceType != f.placement.Flavor || request.Cpu != f.placement.CPU || request.Memory != f.placement.MemoryMiB ||
@@ -231,7 +248,11 @@ func (f *tencentDatabaseRecoveryFixture) history(mode int32, target string, offs
 			"RollbackStrategy": "timepoint", "RollbackTargetTime": f.stamp(f.point), "TaskStatus": "success"}
 		if index == 100 || (index == 0 && mode == tencentRecoveryDuplicateHistory) {
 			row["DstInstanceId"] = target
-			if mode == tencentRecoveryWrongPoint {
+			if f.backupID != 0 {
+				if mode != tencentRecoveryWrongPoint {
+					row["RollbackStrategy"] = "backupset"
+				}
+			} else if mode == tencentRecoveryWrongPoint {
 				row["RollbackTargetTime"] = f.stamp(f.point.Add(time.Second))
 			}
 		}

@@ -164,12 +164,14 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 		}
 		if op.Action == recoverDatabaseInstance {
 			var asset string
-			if err := tx.QueryRowContext(ctx, `SELECT provider_resource_id FROM cmp_database_recovery_intents
-				WHERE operation_id=$1 FOR UPDATE`, id).Scan(&asset); err != nil {
+			var fromBackup bool
+			if err := tx.QueryRowContext(ctx, `SELECT provider_resource_id,spec ? 'backup_id' FROM cmp_database_recovery_intents
+				WHERE operation_id=$1 FOR UPDATE`, id).Scan(&asset, &fromBackup); err != nil {
 				return err
 			}
 			validAsset := provider.ValidDatabaseRecoveryInstanceID(access.Provider, asset) || (access.Provider == provider.TencentCVM && asset == "")
-			validReceipt := requestIDPattern.MatchString(op.ProviderRequestID) || (access.Provider == provider.TencentCVM && op.ProviderRequestID == "")
+			validReceipt := requestIDPattern.MatchString(op.ProviderRequestID) ||
+				(access.Provider == provider.TencentCVM && !fromBackup && op.ProviderRequestID == "")
 			if !validAsset || !validReceipt || access.CredentialRevision != credential {
 				return ErrConflict
 			}

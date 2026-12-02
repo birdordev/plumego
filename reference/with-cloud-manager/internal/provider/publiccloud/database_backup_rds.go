@@ -16,6 +16,8 @@ type alibabaBackup struct {
 	DBInstanceId, Engine, BackupType, BackupMode, BackupStatus string
 	BackupStartTime, BackupEndTime                             string
 	BackupSize                                                 *int64
+	BackupMethod                                               string
+	IsAvail                                                    *int
 }
 
 func (c *Client) alibabaBackupPage(ctx context.Context, query databaseBackupQuery, offset int) (databaseBackupPage, error) {
@@ -41,8 +43,10 @@ func (c *Client) alibabaBackupPage(ctx context.Context, query databaseBackupQuer
 		if row.DBInstanceId != query.id || (row.Engine != "" && !strings.EqualFold(row.Engine, query.details.Engine)) {
 			return provider.DatabaseBackup{}, &provider.Failure{Kind: provider.InvalidResponse}
 		}
-		return makeDatabaseBackup(row.BackupId.String(), backupKind(row.BackupType), backupMode(row.BackupMode), backupStatus(row.BackupStatus),
+		result, err := makeDatabaseBackup(row.BackupId.String(), backupKind(row.BackupType), backupMode(row.BackupMode), backupStatus(row.BackupStatus),
 			row.BackupStartTime, row.BackupEndTime, row.BackupSize, time.UTC)
+		result.RecoveryEligible = query.details.Engine == "mysql" && row.recoverableFor(query.id)
+		return result, err
 	})
 }
 
@@ -87,6 +91,18 @@ func (c *Client) huaweiBackupPage(ctx context.Context, query databaseBackupQuery
 		if row.Type == "incremental" {
 			mode = "automatic"
 		}
-		return makeDatabaseBackup(row.ID, kind, mode, backupStatus(row.Status), row.Start, row.End, bytes, time.UTC)
+		result, err := makeDatabaseBackup(row.ID, kind, mode, backupStatus(row.Status), row.Start, row.End, bytes, time.UTC)
+		result.RecoveryEligible = query.details.Engine == "mysql" && row.recoverableFor(query.id)
+		return result, err
 	})
+}
+
+func (row alibabaBackup) recoverableFor(source string) bool {
+	return row.DBInstanceId == source && strings.EqualFold(row.Engine, "mysql") && row.BackupType == "FullBackup" &&
+		row.BackupStatus == "Success" && row.BackupMethod == "Snapshot" && row.IsAvail != nil && *row.IsAvail == 1
+}
+
+func (row huaweiBackup) recoverableFor(source string) bool {
+	return row.Instance == source && strings.EqualFold(row.Datastore.Type, "mysql") && row.Status == "COMPLETED" &&
+		(row.Type == "auto" || row.Type == "manual") && len(row.Databases) == 0
 }

@@ -136,11 +136,7 @@ func (c *Client) readAlibabaDatabaseBackupSet(ctx context.Context, region string
 		"StartTime": {start.Format(minute)}, "EndTime": {now.Add(time.Minute).Format(minute)}, "PageNumber": {"1"}, "PageSize": {"30"}}
 	var result struct {
 		Items struct {
-			Backup []struct {
-				alibabaBackup
-				BackupMethod string
-				IsAvail      *int
-			}
+			Backup []alibabaBackup
 		}
 		PageNumber, PageRecordCount, TotalRecordCount json.Number
 	}

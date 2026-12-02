@@ -2,7 +2,6 @@ package publiccloud
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -17,14 +16,16 @@ type tencentCDBTag struct {
 }
 
 type tencentCDBCloneRequest struct {
-	InstanceId, SpecifiedRollbackTime, InstanceName string
-	UniqVpcId, UniqSubnetId, Zone, SlaveZone        string
-	DeviceType, PayType                             string
-	Memory, Cpu, Volume, InstanceNodes              int
-	DeployMode                                      int
-	SecurityGroup                                   []string
-	ResourceTags                                    []tencentCDBTag
-	DryRun                                          bool
+	InstanceId, InstanceName                 string
+	SpecifiedRollbackTime                    string `json:",omitempty"`
+	SpecifiedBackupId                        uint64 `json:",omitempty"`
+	UniqVpcId, UniqSubnetId, Zone, SlaveZone string
+	DeviceType, PayType                      string
+	Memory, Cpu, Volume, InstanceNodes       int
+	DeployMode                               int
+	SecurityGroup                            []string
+	ResourceTags                             []tencentCDBTag
+	DryRun                                   bool
 }
 
 type tencentRecoveryInstance struct {
@@ -52,17 +53,17 @@ func (c *Client) prepareTencentDatabaseRecovery(ctx context.Context, scope provi
 		source.Cpu > spec.CPU || source.Memory > spec.MemoryMiB || source.Volume > spec.StorageGiB {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
-	windows, err := c.tencentCDBRestoreWindows(ctx, scope.Region, spec.SourceID)
-	if err != nil {
-		return nil, err
+	var stamp string
+	var backup uint64
+	if spec.BackupID != "" {
+		backup, err = c.checkTencentRecoveryBackup(ctx, scope, spec)
+	} else {
+		windows, readErr := c.tencentCDBRestoreWindows(ctx, scope.Region, spec.SourceID)
+		if err := checkRecoveryWindow(windows, spec.RestoreTime, readErr); err != nil {
+			return nil, err
+		}
+		stamp, err = c.tencentRecoveryTime(spec)
 	}
-	if err := provider.NormalizeDatabaseRestoreWindows(windows); err != nil {
-		return nil, err
-	}
-	if !slices.ContainsFunc(windows, func(window provider.DatabaseRestoreWindow) bool { return window.Contains(spec.RestoreTime) }) {
-		return nil, &provider.Failure{Kind: provider.CreationBlocked}
-	}
-	stamp, err := c.tencentRecoveryTime(spec)
 	if err != nil {
 		return nil, err
 	}
@@ -77,11 +78,11 @@ func (c *Client) prepareTencentDatabaseRecovery(ctx context.Context, scope provi
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	input := tencentCDBCloneRequest{
-		InstanceId: spec.SourceID, SpecifiedRollbackTime: stamp, InstanceName: spec.Name,
+		InstanceId: spec.SourceID, SpecifiedRollbackTime: stamp, SpecifiedBackupId: backup, InstanceName: spec.Name,
 		UniqVpcId: spec.VPC, UniqSubnetId: spec.Subnet, Zone: spec.Zone, SlaveZone: spec.Zone, DeviceType: spec.Flavor,
 		PayType: "USED_PAID", Memory: spec.MemoryMiB, Cpu: spec.CPU, Volume: spec.StorageGiB, InstanceNodes: 2,
 		SecurityGroup: []string{spec.SecurityGroup}, DryRun: true,
-		ResourceTags: []tencentCDBTag{{TagKey: tencentRecoveryTag, TagValue: []string{tencentRecoveryMarker(scope, token)}}},
+		ResourceTags: []tencentCDBTag{{TagKey: tencentRecoveryTag, TagValue: []string{tencentRecoveryMarker(scope, token, spec.BackupID)}}},
 	}
 	var preflight struct{ RequestId, AsyncRequestId string }
 	if err := c.tencentJSON(ctx, "cdb", scope.Region, "CreateCloneInstance", "2017-03-20", input, &preflight); err != nil {
@@ -101,8 +102,12 @@ func (c *Client) prepareTencentDatabaseRecovery(ctx context.Context, scope provi
 	}, nil
 }
 
-func tencentRecoveryMarker(scope provider.Scope, token string) string {
-	return sha([]byte(tencentRecoveryTag + "\x00" + scope.Provider + "\x00" + scope.RemoteIdentity + "\x00" + scope.Region + "\x00" + token))
+func tencentRecoveryMarker(scope provider.Scope, token, backup string) string {
+	key := tencentRecoveryTag + "\x00" + scope.Provider + "\x00" + scope.RemoteIdentity + "\x00" + scope.Region + "\x00" + token
+	if backup != "" {
+		key += "\x00" + backup
+	}
+	return sha([]byte(key))
 }
 
 func (c *Client) tencentRecoveryTime(spec provider.DatabaseRecovery) (string, error) {

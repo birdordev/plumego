@@ -9,6 +9,7 @@ import (
 
 func (c *Client) observeTencentDatabaseRecovery(ctx context.Context, scope provider.Scope, spec provider.DatabaseRecovery, token string, receipt provider.LaunchReceipt) (provider.Object, error) {
 	if !launchTokenPattern.MatchString(token) ||
+		(spec.BackupID != "" && receipt.RequestID == "") ||
 		(receipt.RequestID != "" && !resourceID.MatchString(receipt.RequestID)) ||
 		(receipt.ResourceID != "" && !provider.ValidDatabaseRecoveryInstanceID(c.name, receipt.ResourceID)) {
 		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
@@ -27,7 +28,7 @@ func (c *Client) observeTencentDatabaseRecovery(ctx context.Context, scope provi
 			return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
 		}
 	}
-	target, err := c.readTencentRecoveryInstance(ctx, scope.Region, "", tencentRecoveryMarker(scope, token))
+	target, err := c.readTencentRecoveryInstance(ctx, scope.Region, "", tencentRecoveryMarker(scope, token, spec.BackupID))
 	if err != nil {
 		return provider.Object{}, err
 	}
@@ -47,11 +48,15 @@ func (c *Client) observeTencentDatabaseRecovery(ctx context.Context, scope provi
 	if err := c.checkTencentRecoveryZone(ctx, scope.Region, target.Zone, spec.Zone); err != nil {
 		return provider.Object{}, err
 	}
-	stamp, err := c.tencentRecoveryTime(spec)
-	if err != nil {
-		return provider.Object{}, err
+	strategy, stamp := "backupset", ""
+	if spec.BackupID == "" {
+		strategy = "timepoint"
+		stamp, err = c.tencentRecoveryTime(spec)
+		if err != nil {
+			return provider.Object{}, err
+		}
 	}
-	confirmed, err := c.checkTencentRecoveryHistory(ctx, scope.Region, spec.SourceID, target.InstanceId, stamp)
+	confirmed, err := c.checkTencentRecoveryHistory(ctx, scope.Region, spec.SourceID, target.InstanceId, strategy, stamp)
 	if err != nil || !confirmed {
 		return provider.Object{}, err
 	}
@@ -98,7 +103,7 @@ func (c *Client) checkTencentRecoveryZone(ctx context.Context, region, observed,
 	return nil
 }
 
-func (c *Client) checkTencentRecoveryHistory(ctx context.Context, region, sourceID, targetID, stamp string) (bool, error) {
+func (c *Client) checkTencentRecoveryHistory(ctx context.Context, region, sourceID, targetID, strategy, stamp string) (bool, error) {
 	const limit, maxRecords = 100, 5000
 	total := -1
 	var status string
@@ -132,8 +137,8 @@ func (c *Client) checkTencentRecoveryHistory(ctx context.Context, region, source
 			if item.DstInstanceId != targetID {
 				continue
 			}
-			if status != "" || item.SrcInstanceId != sourceID || item.RollbackStrategy != "timepoint" ||
-				item.RollbackTargetTime != stamp || item.TaskStatus == "" {
+			if status != "" || item.SrcInstanceId != sourceID || item.RollbackStrategy != strategy ||
+				(stamp != "" && item.RollbackTargetTime != stamp) || item.TaskStatus == "" {
 				return false, &provider.Failure{Kind: provider.InvalidResponse}
 			}
 			status = item.TaskStatus

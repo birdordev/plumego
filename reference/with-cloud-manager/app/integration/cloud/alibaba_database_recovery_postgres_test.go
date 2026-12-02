@@ -25,6 +25,12 @@ import (
 )
 
 func TestAcceptanceAlibabaDatabaseRecovery(t *testing.T) {
+	t.Run("point-in-time", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, false) })
+	t.Run("backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, true) })
+}
+
+func checkAlibabaDatabaseRecovery(t *testing.T, fromBackup bool) {
+	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &alibabaDatabaseRecoveryFixture{
 		databaseFixture: databaseFixture{
@@ -34,6 +40,9 @@ func TestAcceptanceAlibabaDatabaseRecovery(t *testing.T) {
 		point: time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
 		placement: provider.DatabaseRecoveryPlacement{VPC: alibabaRecoveryVPC, Subnet: alibabaRecoverySubnet,
 			Zone: "cn-hangzhou-b", Flavor: "mysql.n2.medium.1", StorageType: "cloud_essd", StorageGiB: 40},
+	}
+	if fromBackup {
+		f.backupID = "9007199254740993"
 	}
 	f.pointRow = func(family string) map[string]any {
 		return f.databaseRow(family, f.id, "source-db", "8.0", f.region)
@@ -66,6 +75,9 @@ func TestAcceptanceAlibabaDatabaseRecovery(t *testing.T) {
 	}
 	input := operations.DatabaseRecoveryInput{Account: f.vendor, Region: f.region, ObservedAt: observed.ObservedAt,
 		DatabaseRecovery: provider.DatabaseRecovery{SourceID: f.id, Name: recoveryName, RestoreTime: f.point, DatabaseRecoveryPlacement: f.placement}}
+	if fromBackup {
+		selectDatabaseRecoveryBackup(t, assets, assetKey, client, &input, f.backupID)
+	}
 	app, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -141,6 +153,9 @@ func TestAcceptanceAlibabaDatabaseRecovery(t *testing.T) {
 		t.Fatalf("clone author could approve their request: %v", err)
 	}
 	approve(op)
+	if fromBackup {
+		assertBackupRecoveryQueue(t, db, op.ID)
+	}
 	op = wait(op, "needs_review")
 	if op.ProviderRequestID != alibabaRecoveryJob || op.DatabaseRecoveryIntent == nil ||
 		op.DatabaseRecoveryIntent.TargetID != alibabaRecoveryTarget || f.writes.Load() != 1 {

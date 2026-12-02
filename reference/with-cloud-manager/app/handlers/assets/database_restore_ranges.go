@@ -14,7 +14,7 @@ import (
 func DatabaseRecoveryOpenAPI(submit openapi.Op) openapi.Op {
 	op := submit
 	op.OperationID = "recoverDatabaseInstance"
-	op.Summary = "Request point-in-time recovery of Tencent Cloud, Alibaba Cloud, or Huawei Cloud MySQL to a new instance"
+	op.Summary = "Request MySQL recovery to a new instance from a point in time or an eligible backup"
 	op.Responses = maps.Clone(submit.Responses)
 	op.Responses["202"] = openapi.Response{Description: "Recovery to a new instance is requested and requires independent approval"}
 	op.Responses["412"] = openapi.Response{Description: "source asset ownership, the specified snapshot, or the isolated target topology is invalid"}
@@ -24,11 +24,12 @@ func DatabaseRecoveryOpenAPI(submit openapi.Op) openapi.Op {
 	}
 	properties["observed_at"] = openapi.Schema{Type: "string", Format: "date-time"}
 	properties["restore_time"] = properties["observed_at"]
+	properties["backup_id"] = openapi.String
 	for _, key := range []string{"storage_gib", "cpu", "memory_mib"} {
 		properties[key] = openapi.Integer
 	}
 	op.Body = &openapi.RequestBody{Required: true,
-		Description: "If-Match uses the source instance ownership version. The restore time is an RFC 3339 time with timezone. Huawei Cloud supports millisecond precision at most; Tencent Cloud and Alibaba Cloud are accurate to the second. security_group_id is required for Tencent Cloud and Huawei Cloud; cpu and memory_mib are required for Tencent Cloud. The target must be a separate VPC in the same project, matching the Worker configuration.",
+		Description: "If-Match uses the source instance ownership version. Supply exactly one of restore_time and backup_id. observed_at identifies the matching restore-window or backup snapshot. The restore time is RFC 3339 with timezone, at most millisecond precision for Huawei Cloud and second precision for Tencent Cloud and Alibaba Cloud. security_group_id is required for Tencent Cloud and Huawei Cloud; cpu and memory_mib are required for Tencent Cloud. The target must be a separate VPC in the same project, matching the Worker configuration.",
 		Content:     map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: properties}}}}
 	return op
 }

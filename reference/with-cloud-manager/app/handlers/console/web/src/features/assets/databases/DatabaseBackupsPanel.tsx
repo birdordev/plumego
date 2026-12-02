@@ -4,6 +4,9 @@ import { formatNumber } from '../../../shared/display/number'
 import { timestamp } from '../../../shared/display/time'
 import { request } from '../../session/client'
 import { BackupSnapshotPanel } from '../backups/BackupSnapshotPanel'
+import type { Asset } from '../types'
+import { showDatabaseRecovery } from './recovery'
+import { recoveryPlacement } from './recovery-placement'
 import { databaseBackupPageSchema, type DatabaseBackupPage } from './schema'
 
 const kinds = { full: translate('ui.full'), incremental: translate('ui.incremental'), fragment: translate('ui.variance'), unknown: translate('ui.not_provided') }
@@ -11,16 +14,25 @@ const modes = { automatic: translate('ui.auto'), manual: translate('ui.manual'),
 const statuses = { ready: translate('ui.completed'), pending: translate('ui.processing'), failed: translate('ui.failed'), deleting: translate('ui.deleting'), unknown: translate('ui.unknown') }
 const read = (target: string, signal: AbortSignal) => request(target, { signal }, databaseBackupPageSchema)
 
-export default function DatabaseBackupsPanel(props: { target: string; name: string; signal: AbortSignal }) {
-  return <BackupSnapshotPanel {...props} nameLabel={translate('ui.instances_of_databases')} read={read} renderRecords={renderDatabaseBackups} />
+export default function DatabaseBackupsPanel({ target, asset, canExecute, signal }: { target: string; asset: Asset; canExecute: boolean; signal: AbortSignal }) {
+  const placement = canExecute && asset.ownership_revision > 0 ? recoveryPlacement(asset) : undefined
+  const recover = placement ? (id: string, observedAt: string) =>
+    showDatabaseRecovery(asset, { kind: 'backup', id, observedAt }, placement) : undefined
+  return <BackupSnapshotPanel target={target} name={asset.name} signal={signal} nameLabel={translate('ui.instances_of_databases')}
+    read={read} renderRecords={(page) => renderDatabaseBackups(page, recover)} />
 }
 
-function renderDatabaseBackups(page: DatabaseBackupPage) {
-  return <ConsoleTable columns={[translate('ui.backup_id'), translate('ui.type'), translate('ui.modalities'), translate('ui.status'), translate('ui.start_time'), translate('ui.end_time_f5027644'), translate('ui.size')]}
+function renderDatabaseBackups(page: DatabaseBackupPage, recover?: (id: string, observedAt: string) => void) {
+  const columns = [translate('ui.backup_id'), translate('ui.type'), translate('ui.modalities'), translate('ui.status'), translate('ui.start_time'), translate('ui.end_time_f5027644'), translate('ui.size')]
+  if (recover) columns.push(translate('ui.actions'))
+  return <ConsoleTable columns={columns}
       rows={page.backups.map((backup) => ({
         key: backup.id,
         cells: [backup.id, kinds[backup.kind], modes[backup.mode], statuses[backup.status],
           timestamp(backup.started_at), backup.ended_at ? timestamp(backup.ended_at) : undefined,
-          backup.size_bytes === undefined ? undefined : formatNumber(BigInt(backup.size_bytes)) + ' B'],
+          backup.size_bytes === undefined ? undefined : formatNumber(BigInt(backup.size_bytes)) + ' B',
+          ...(recover ? [backup.recovery_eligible && backup.kind === 'full' && backup.status === 'ready' && backup.ended_at
+            ? <button type="button" onClick={() => recover(backup.id, page.observed_at)}>{translate('ui.database_recover_backup')}</button>
+            : undefined] : [])],
       }))} />
 }
