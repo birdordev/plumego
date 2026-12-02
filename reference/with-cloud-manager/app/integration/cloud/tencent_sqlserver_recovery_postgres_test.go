@@ -23,6 +23,15 @@ import (
 )
 
 func TestAcceptanceTencentSQLServerRecovery(t *testing.T) {
+	checkTencentSQLServerRecovery(t, false)
+}
+
+func TestAcceptanceTencentSQLServerPointRecovery(t *testing.T) {
+	checkTencentSQLServerRecovery(t, true)
+}
+
+func checkTencentSQLServerRecovery(t *testing.T, fromPoint bool) {
+	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &tencentSQLRecoveryFixture{databaseBackupsFixture: databaseBackupsFixture{
 		databaseFixture: &databaseFixture{
@@ -31,6 +40,9 @@ func TestAcceptanceTencentSQLServerRecovery(t *testing.T) {
 		},
 		start: time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
 	}}
+	if fromPoint {
+		f.point = f.start
+	}
 	placement := provider.DatabaseRecoveryPlacement{VPC: sqlRecoveryVPC, Subnet: sqlRecoverySubnet, SecurityGroup: sqlRecoveryGroup, Zone: sqlRecoveryZone}
 	seedTencentDatabaseRecovery(t, db, f.databaseFixture, placement, "sqlserver", "2019")
 	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_inventory_objects
@@ -53,6 +65,9 @@ func TestAcceptanceTencentSQLServerRecovery(t *testing.T) {
 			sqlRecoveryTarget: {Region: f.region, VPC: sqlRecoveryVPC, Subnet: sqlRecoverySubnet, SecurityGroup: sqlRecoveryGroup},
 		},
 	}
+	if fromPoint {
+		delete(cfg.DatabaseBackupTimeZones, f.id)
+	}
 	connect := func(ctx context.Context) (*publiccloud.Client, error) {
 		return publiccloud.Connect(ctx, f.vendor, cfg, cloudFixtureTransport{endpoint, remote.Client().Transport})
 	}
@@ -65,7 +80,20 @@ func TestAcceptanceTencentSQLServerRecovery(t *testing.T) {
 	}}
 	assets := inventory.NewStore(db)
 	key := inventory.Key{Tenant: "tenant", Account: f.vendor, Region: f.region, Kind: provider.DatabaseInstance}
-	selectDatabaseRecoveryBackup(t, assets, key, client, &input, sqlServerPackagedBackupID)
+	if fromPoint {
+		if err := assets.RefreshDatabaseRestoreWindows(ctx, key, f.id, 1, client); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := assets.ReadDatabaseRestoreWindows(ctx, recoveryActor, inventory.DatabaseAssetQuery{
+			Tenant: "tenant", Project: "project", Account: f.vendor, Region: f.region, ID: f.id,
+		})
+		if err != nil || snapshot.Scope != provider.DatabaseRestoreSourceWindow {
+			t.Fatalf("unexpected recovery window: %+v %v", snapshot, err)
+		}
+		input.RestoreTime, input.ObservedAt = f.point, snapshot.ObservedAt
+	} else {
+		selectDatabaseRecoveryBackup(t, assets, key, client, &input, sqlServerPackagedBackupID)
+	}
 	app, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -115,6 +143,20 @@ func TestAcceptanceTencentSQLServerRecovery(t *testing.T) {
 	}
 
 	stale := input
+	if fromPoint {
+		oldSnapshot := input
+		oldSnapshot.ObservedAt = oldSnapshot.ObservedAt.Add(-time.Second)
+		submit("stale-window-snapshot", oldSnapshot, http.StatusPreconditionFailed)
+		outside := input
+		outside.RestoreTime = f.point.Add(-2 * time.Minute)
+		submit("outside-snapshot-window", outside, http.StatusPreconditionFailed)
+		subsecond := input
+		subsecond.RestoreTime = f.point.Add(time.Millisecond)
+		submit("subsecond", subsecond, http.StatusBadRequest)
+		both := input
+		both.BackupID = sqlServerPackagedBackupID
+		submit("multiple-recovery-sources", both, http.StatusBadRequest)
+	}
 	stale.DestinationRevision = 2
 	submit("stale-target", stale, http.StatusPreconditionFailed)
 	same := input
@@ -131,7 +173,14 @@ func TestAcceptanceTencentSQLServerRecovery(t *testing.T) {
 	canceled := submit("cancel", input, http.StatusAccepted)
 	assertReservations(canceled.ID, 2)
 	approve(canceled)
-	assertRecoveryQueue(t, db, canceled.ID, "cmp.database-recovery.tencent-sqlserver.v1", 1921)
+	queueTopic := "cmp.database-recovery.tencent-sqlserver.v1"
+	if fromPoint {
+		if _, err := db.ExecContext(ctx, "UPDATE cmp_operation_tasks SET topic=$2 WHERE id=$1", canceled.ID, queueTopic); err == nil {
+			t.Fatal("a backup-only worker could claim the point recovery")
+		}
+		queueTopic = "cmp.database-recovery.tencent-sqlserver-point.v1"
+	}
+	assertRecoveryQueue(t, db, canceled.ID, queueTopic, 1921)
 	if _, err := store.CancelBeforeDispatch(ctx, recoveryActor, scope, canceled.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -147,10 +196,17 @@ func TestAcceptanceTencentSQLServerRecovery(t *testing.T) {
 		}
 		return client.InstanceOperator(), nil
 	})
-	for _, preflight := range []struct {
+	type preflightCheck struct {
 		mode int32
 		key  string
-	}{{sqlRecoveryOccupiedTarget, "occupied-target"}, {sqlRecoveryOpenGroup, "inbound-allowed"}, {sqlRecoveryPartialBackup, "partial-backup"}} {
+	}
+	preflights := []preflightCheck{{sqlRecoveryOccupiedTarget, "occupied-target"}, {sqlRecoveryOpenGroup, "inbound-allowed"}}
+	if fromPoint {
+		preflights = append(preflights, preflightCheck{sqlRecoveryWindowDrift, "native-window-moved"}, preflightCheck{sqlRecoveryIncompleteDatabaseSet, "incomplete-database-set"})
+	} else {
+		preflights = append(preflights, preflightCheck{sqlRecoveryPartialBackup, "partial-backup"})
+	}
+	for _, preflight := range preflights {
 		f.mode.Store(preflight.mode)
 		blocked := submit(preflight.key, input, http.StatusAccepted)
 		approve(blocked)
@@ -162,6 +218,9 @@ func TestAcceptanceTencentSQLServerRecovery(t *testing.T) {
 	}
 
 	f.mode.Store(sqlRecoveryWrongFlow)
+	if fromPoint {
+		f.mode.Store(sqlRecoveryWrongRestoreTime)
+	}
 	op := submit("restore", input, http.StatusAccepted)
 	if replay := submit("restore", input, http.StatusAccepted); replay.ID != op.ID {
 		t.Fatal("idempotent submission changed the operation")

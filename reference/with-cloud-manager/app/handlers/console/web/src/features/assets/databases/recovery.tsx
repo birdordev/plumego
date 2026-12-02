@@ -1,19 +1,16 @@
 import { translate } from '../../../shared/i18n/runtime'
-import type { z } from 'zod'
 import { formText } from '../../../shared/detail/form-values'
 import { openDetail } from '../../../shared/detail/store'
 import { OperationForm } from '../../operations/forms/OperationForm'
 import { projectURL } from '../../session/project'
 import type { Asset } from '../types'
 import { placementSchema, recoveryPlacement } from './recovery-placement'
-import type { databaseRestoreWindowsSchema } from './schema'
+import { restoreSource, type DatabaseRecoverySource } from './recovery-source'
 
-type Snapshot = z.infer<typeof databaseRestoreWindowsSchema>
-type Source = { kind: 'time'; snapshot: Snapshot } | { kind: 'backup'; id: string; observedAt: string }
 type Placement = NonNullable<ReturnType<typeof recoveryPlacement>>
 type Field = Placement['fields'][number]
 
-export function showDatabaseRecovery(asset: Asset, source: Source, placement: Placement) {
+export function showDatabaseRecovery(asset: Asset, source: DatabaseRecoverySource, placement: Placement) {
   const target = projectURL() + '/databases/recover'
   const schema = placementSchema(placement.fields)
   openDetail(translate('ui.request_to_resume_to_new_instance'), (stamp) => <>
@@ -40,18 +37,6 @@ export function showDatabaseRecovery(asset: Asset, source: Source, placement: Pl
       {placement.fields.map((field) => <PlacementInput key={field.name} field={field} />)}
     </OperationForm>
   </>)
-}
-
-function restoreSource(source: Source, data: FormData, timeStep: Placement['timeStep']) {
-  if (source.kind === 'backup') return { observed_at: source.observedAt, backup_id: source.id }
-  const time = Date.parse(formText(data, 'time') + 'Z')
-  if (timeStep === '1' && Number.isFinite(time) && time % 1000 !== 0) {
-    throw new Error(translate('ui.the_return_time_of_the_cloud_manufacturer_must_be_precise_to_the'))
-  }
-  if (!source.snapshot.windows.some((window) => time >= Date.parse(window.start_at) && time <= Date.parse(window.end_at))) {
-    throw new Error(translate('ui.the_recovery_period_must_be_within_the_recoverable_period_provide'))
-  }
-  return { observed_at: source.snapshot.observed_at, restore_time: new Date(time).toISOString() }
 }
 
 function PlacementInput({ field }: { field: Field }) {

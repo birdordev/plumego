@@ -6,35 +6,40 @@ import { OperationForm } from '../../operations/forms/OperationForm'
 import { projectURL } from '../../session/project'
 import { AssetLookup } from '../AssetLookup'
 import type { Asset } from '../types'
+import { restoreSource, type DatabaseRecoverySource } from './recovery-source'
 
-export function showExistingSQLServerRecovery(asset: Asset, backupID: string, observedAt: string) {
-  openDetail(translate('ui.sqlserver_recovery_existing_title'), (stamp, signal) =>
-    <ExistingSQLServerRecovery asset={asset} backupID={backupID} observedAt={observedAt} stamp={stamp} signal={signal} />)
+export function supportsExistingSQLServerRecovery(asset: Asset) {
+  return asset.provider === 'tencent-cvm' && asset.database_instance?.product === 'tencent-sqlserver' &&
+    asset.database_instance.engine === 'sqlserver' && /^mssql-[a-z0-9]{1,122}$/.test(asset.id)
 }
 
-function ExistingSQLServerRecovery({ asset, backupID, observedAt, stamp, signal }: {
+export function showExistingSQLServerRecovery(asset: Asset, source: DatabaseRecoverySource) {
+  openDetail(translate('ui.sqlserver_recovery_existing_title'), (stamp, signal) =>
+    <ExistingSQLServerRecovery asset={asset} source={source} stamp={stamp} signal={signal} />)
+}
+
+function ExistingSQLServerRecovery({ asset, source, stamp, signal }: {
   asset: Asset
-  backupID: string
-  observedAt: string
+  source: DatabaseRecoverySource
   stamp: number
   signal: AbortSignal
 }) {
   const [destination, verifyDestination] = useState<Asset>()
   return <>
     <p>{asset.name || asset.id} · {asset.account} / {asset.region}</p>
-    <dl><dt>{translate('ui.backup_id')}</dt><dd>{backupID}</dd></dl>
+    {source.kind === 'backup' && <dl><dt>{translate('ui.backup_id')}</dt><dd>{source.id}</dd></dl>}
     <p className="hint">{translate('ui.sqlserver_recovery_existing_hint')}</p>
     <OperationForm stamp={stamp} target={projectURL() + '/databases/recover'} revision={asset.ownership_revision}
       submitLabel={translate('ui.submission_of_a_request_for_reinstatement')} payload={(form) => {
         if (!destination || destination.id === asset.id || destination.id !== formText(form, 'destination_id') ||
-            destination.provider !== asset.provider || destination.database_instance?.product !== 'tencent-sqlserver' ||
-            destination.database_instance.engine !== 'sqlserver' || !asset.database_instance?.version ||
-            destination.database_instance.version !== asset.database_instance.version) {
+            !supportsExistingSQLServerRecovery(destination) || !asset.database_instance?.version ||
+            destination.database_instance?.version !== asset.database_instance.version) {
           throw new Error(translate('ui.sqlserver_recovery_verify_destination'))
         }
         return { account: asset.account, region: asset.region, source_id: asset.id, engine: 'sqlserver',
-          backup_id: backupID, observed_at: observedAt, destination_id: destination.id, destination_revision: destination.ownership_revision }
+          ...restoreSource(source, form, '1'), destination_id: destination.id, destination_revision: destination.ownership_revision }
       }}>
+      {source.kind === 'time' && <label>{translate('ui.recovery_time_utc')}<input name="time" type="datetime-local" required step="1" /></label>}
       <AssetLookup asset={asset} label={translate('ui.sqlserver_recovery_existing_target')} field="destination_id"
         kind="database-instance" stamp={stamp} signal={signal} onVerified={verifyDestination} />
     </OperationForm>

@@ -30,7 +30,7 @@ func DatabaseRecoveryOpenAPI(submit openapi.Op) openapi.Op {
 		properties[key] = openapi.Integer
 	}
 	op.Body = &openapi.RequestBody{Required: true,
-		Description: "If-Match uses the source instance ownership revision. Supply exactly one of restore_time and backup_id and the matching snapshot observed_at. Engine defaults to mysql. For Tencent SQL Server supply backup_id, destination_id and destination_revision. Its destination is an existing empty instance in the same project, account and region, in a separate VPC allowlisted by the Worker. Omit the name and placement fields for this mode. Other supported engines create a new instance using the Worker placement. The new-instance mode requires security_group_id on Tencent Cloud and Huawei Cloud and cpu and memory_mib on Tencent Cloud. Restore_time is RFC 3339 with timezone, at most millisecond precision for Huawei Cloud and second precision for Tencent Cloud and Alibaba Cloud.",
+		Description: "If-Match uses the source instance ownership revision. Supply exactly one of restore_time and backup_id and the matching snapshot observed_at. Engine defaults to mysql. For Tencent SQL Server supply destination_id and destination_revision with either a packaged backup or a point in the source restore window. Its destination is an existing empty instance in the same project, account and region, in a separate VPC allowlisted by the Worker. Omit the name and placement fields for this mode. Other supported engines create a new instance using the Worker placement. The new-instance mode requires security_group_id on Tencent Cloud and Huawei Cloud and cpu and memory_mib on Tencent Cloud. Restore_time is RFC 3339 with timezone, at most millisecond precision for Huawei Cloud and second precision for Tencent Cloud and Alibaba Cloud.",
 		Content:     map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: properties}}}}
 	return op
 }
@@ -64,7 +64,7 @@ func DatabaseRestoreWindowsOpenAPI(auth []openapi.SecurityRequirement) openapi.O
 			{Name: "account", In: "query", Required: true, Schema: openapi.String},
 			{Name: "region", In: "query", Required: true, Schema: openapi.String},
 		}, Responses: map[string]openapi.Response{
-			"200": {Description: "Vendor-reported UTC windows and snapshot time. instance is an instance-level window; source_instance means the target is the source instance. An empty array means the vendor reports no restorable windows.",
+			"200": {Description: "Vendor-reported UTC windows and snapshot time. instance is a general instance-level window; source_instance reports the source instance window and requires separate destination preflight. An empty array means the vendor reports no restorable windows.",
 				Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 					Type: "object", Properties: map[string]openapi.Schema{"data": snapshot},
 				}}}},

@@ -12,16 +12,26 @@ import (
 
 func CheckDatabaseRecoveryPoint(ctx context.Context, tx *sql.Tx, target MutationTarget, spec provider.DatabaseRecovery, observed time.Time) error {
 	var db provider.DatabaseDetails
+	var snapshotTime *time.Time
+	if !observed.IsZero() {
+		snapshotTime = &observed
+	}
+	scope := provider.DatabaseRestoreInstanceWindow
+	if target.Provider == provider.TencentCVM && spec.RecoveryEngine() == "sqlserver" && spec.DestinationID != "" {
+		scope = provider.DatabaseRestoreSourceWindow
+	}
 	err := tx.QueryRowContext(ctx, `SELECT snapshot.product,snapshot.engine
 		FROM cmp_database_restore_windows AS snapshot
 		JOIN cmp_inventory_objects AS o USING (scope_id,external_id)
 		JOIN cmp_inventory_scopes AS s USING (scope_id)
-		WHERE (snapshot.scope_id,snapshot.external_id,snapshot.credential_revision,snapshot.observed_at)=($1,$2,$3,$4)
-		  AND s.credential_revision=snapshot.credential_revision AND snapshot.recovery_scope='instance'
+		WHERE (snapshot.scope_id,snapshot.external_id,snapshot.credential_revision)=($1,$2,$3)
+		  AND ($4::timestamptz IS NULL OR snapshot.observed_at=$4)
+		  AND s.credential_revision=snapshot.credential_revision AND snapshot.recovery_scope=$6
 		  AND snapshot.product=o.database_instance->>'product' AND snapshot.engine=o.database_instance->>'engine'
+		  AND ($6<>'source_instance' OR $5::timestamptz<=snapshot.observed_at)
 		  AND EXISTS (SELECT 1 FROM jsonb_array_elements(snapshot.windows) AS recovery_range
 		    WHERE $5::timestamptz BETWEEN (recovery_range->>'start_at')::timestamptz AND (recovery_range->>'end_at')::timestamptz)
-		FOR SHARE OF snapshot`, target.ScopeID, spec.SourceID, target.CredentialRevision, observed, spec.RestoreTime).Scan(&db.Product, &db.Engine)
+		FOR SHARE OF snapshot`, target.ScopeID, spec.SourceID, target.CredentialRevision, snapshotTime, spec.RestoreTime, scope).Scan(&db.Product, &db.Engine)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && (db.Engine != spec.RecoveryEngine() || !provider.SupportsDatabaseRecovery(target.Provider, db))) {
 		return identity.ErrAccountStale
 	}

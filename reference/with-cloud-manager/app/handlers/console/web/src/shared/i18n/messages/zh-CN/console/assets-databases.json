@@ -18,7 +18,7 @@
   "ui.auto": "自动",
   "ui.back_to_home": "返回首页",
   "ui.backup_snapshot_updated": "备份快照已更新。",
-  "ui.backup_to_source_instance": "回档到源实例",
+  "ui.source_instance_restore_window": "源实例窗口",
   "ui.check_the_placement_parameters_and_sample_specifications": "请检查放置参数和实例规格。",
   "ui.clone_an_alibaba_cloud_basic_edition_mysql_essd_instance_after_re": "克隆阿里云基础版 MySQL ESSD 实例。恢复后使用指定 VPC，并核对继承的白名单和加密配置。",
   "ui.cloud_essd_capacity_gib": "cloud_essd 容量（GiB）",

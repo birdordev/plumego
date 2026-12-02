@@ -27,11 +27,11 @@ func (c *Client) observeTencentSQLServerRecovery(ctx context.Context, region str
 	if target.InstanceId == "" {
 		return provider.Object{}, nil
 	}
-	backup, err := strconv.ParseInt(spec.BackupID, 10, 64)
+	point, err := c.tencentSQLServerRecoveryPoint(spec)
 	if err != nil {
-		return provider.Object{}, &provider.Failure{Kind: provider.InvalidResponse}
+		return provider.Object{}, err
 	}
-	expected, err := c.tencentSQLServerRecoveryNames(ctx, region, spec, token, backup)
+	expected, err := c.tencentSQLServerRecoveryNames(ctx, region, spec, token, point)
 	if err != nil {
 		return provider.Object{}, err
 	}
@@ -56,18 +56,22 @@ func (c *Client) checkTencentSQLServerRecoveryFlow(ctx context.Context, region s
 		return false, err
 	}
 	now := time.Now().In(zone)
+	restoreType := 0
+	if spec.BackupID != "" {
+		restoreType = 1
+	}
 	input := struct {
 		InstanceId, TargetRegion, StartTime, EndTime string
 		FlowId                                       int64
 		TargetType, RestoreType, Offset, Limit       int
 	}{InstanceId: spec.SourceID, TargetRegion: region, StartTime: now.Add(-provider.DatabaseBackupWindow).Format(time.DateTime),
-		EndTime: now.Format(time.DateTime), FlowId: flow, TargetType: 1, RestoreType: 1, Limit: 2}
+		EndTime: now.Format(time.DateTime), FlowId: flow, TargetType: 1, RestoreType: restoreType, Limit: 2}
 	var result struct {
 		TotalCount *int
 		Tasks      []struct {
-			TargetInstanceId, TargetRegion  string
-			FlowId, RestoreId               int64
-			TargetType, RestoreType, Status *int
+			TargetInstanceId, TargetRegion, RestoreTime string
+			FlowId, RestoreId                           int64
+			TargetType, RestoreType, Status             *int
 		}
 	}
 	if err := c.tencentJSON(ctx, "sqlserver", region, "DescribeRestoreTask", tencentSQLServerVersion, input, &result); err != nil {
@@ -82,13 +86,19 @@ func (c *Client) checkTencentSQLServerRecoveryFlow(ctx context.Context, region s
 	task := result.Tasks[0]
 	if task.FlowId != flow || task.RestoreId <= 0 || task.TargetInstanceId != spec.DestinationID ||
 		task.TargetRegion != region || task.TargetType == nil || *task.TargetType != 1 ||
-		task.RestoreType == nil || *task.RestoreType != 1 || task.Status == nil {
+		task.RestoreType == nil || *task.RestoreType != restoreType || task.Status == nil {
 		return false, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	switch *task.Status {
 	case 0, 1:
 		return false, nil
 	case 2:
+		if restoreType == 0 {
+			stamp, err := backupTime(task.RestoreTime, zone)
+			if err != nil || !stamp.Equal(spec.RestoreTime) {
+				return false, &provider.Failure{Kind: provider.InvalidResponse}
+			}
+		}
 		return true, nil
 	default:
 		return false, &provider.Failure{Kind: provider.InvalidResponse}

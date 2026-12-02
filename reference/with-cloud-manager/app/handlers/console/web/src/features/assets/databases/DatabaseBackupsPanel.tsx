@@ -7,7 +7,7 @@ import { BackupSnapshotPanel } from '../backups/BackupSnapshotPanel'
 import type { Asset } from '../types'
 import { showDatabaseRecovery } from './recovery'
 import { recoveryPlacement } from './recovery-placement'
-import { showExistingSQLServerRecovery } from './existing-sqlserver-recovery'
+import { showExistingSQLServerRecovery, supportsExistingSQLServerRecovery } from './existing-sqlserver-recovery'
 import { databaseBackupPageSchema, type DatabaseBackupPage } from './schema'
 
 const kinds = { full: translate('ui.full'), incremental: translate('ui.incremental'), fragment: translate('ui.variance'), unknown: translate('ui.not_provided') }
@@ -23,9 +23,8 @@ export default function DatabaseBackupsPanel({ target, asset, canExecute, signal
   let recover: ((id: string, observedAt: string) => void) | undefined
   if (placement) {
     recover = (id, observedAt) => showDatabaseRecovery(asset, { kind: 'backup', id, observedAt }, placement)
-  } else if (editable && asset.provider === 'tencent-cvm' && asset.database_instance?.product === 'tencent-sqlserver' &&
-      asset.database_instance.engine === 'sqlserver' && /^mssql-[a-z0-9]{1,122}$/.test(asset.id)) {
-    recover = (id, observedAt) => showExistingSQLServerRecovery(asset, id, observedAt)
+  } else if (editable && supportsExistingSQLServerRecovery(asset)) {
+    recover = (id, observedAt) => showExistingSQLServerRecovery(asset, { kind: 'backup', id, observedAt })
   }
   return <BackupSnapshotPanel target={target} name={asset.name} signal={signal} nameLabel={translate('ui.instances_of_databases')}
     read={read} renderRecords={(page) => renderDatabaseBackups(page, recover)} />

@@ -46,7 +46,7 @@ func testPublicCloudDatabaseRestoreWindows(t *testing.T, db *sql.DB, f *database
 	testsupport.DecodeProjectData(t, get(path, actor, http.StatusOK), &first)
 	scope := provider.DatabaseRestoreInstanceWindow
 	if f.product == provider.TencentSQLServer {
-		scope = provider.DatabaseRestoreToSourceWindow
+		scope = provider.DatabaseRestoreSourceWindow
 	}
 	multiple := f.product == provider.TencentCDB || f.product == provider.HuaweiRDS
 	total := 1

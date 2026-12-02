@@ -278,7 +278,7 @@ cloud-manager assets database-restore-windows TENANT PROJECT ASSET_ID --account 
 |---|---|
 | 腾讯云 MySQL | 使用 `DescribeRollbackRangeTime`。未带偏移的时间默认按北京时间解析，可通过 `database_backup_time_zones` 指定实例时区。 [接口](https://cloud.tencent.com/document/product/236/18726) |
 | 腾讯云 PostgreSQL | 使用 `DescribeAvailableRecoveryTime`，其时间固定为 UTC+8。 [接口](https://cloud.tencent.com/document/api/409/68070) |
-| 腾讯云 SQL Server | 使用 `DescribeRestoreTimeRange` 的源实例默认目标，响应范围为 `source_instance`。未带偏移的时间使用上述腾讯云实例时区配置。这是厂商报告的回档范围，单个数据库的可恢复性仍须另行核对。 [接口](https://cloud.tencent.cn/document/api/238/105136) |
+| 腾讯云 SQL Server | 使用 `DescribeRestoreTimeRange` 查询源实例窗口，响应范围为 `source_instance`。未带偏移的时间使用上述腾讯云实例时区配置。恢复到已有实例时，Worker 会另行核对所选目标和该时点的可恢复库清单。 [接口](https://cloud.tencent.cn/document/api/238/105136) |
 | 阿里云 RDS | MySQL、PostgreSQL 和 MariaDB 使用 `rds:DescribeLocalAvailableRecoveryTime`。阿里云 RDS SQL Server 保留备份元数据查询，当前无此恢复窗口入口。 [接口](https://help.aliyun.com/zh/rds/developer-reference/api-rds-2014-08-15-describelocalavailablerecoverytime) |
 | 华为云 RDS | MySQL、PostgreSQL 和 SQL Server 使用 `rds:instance:getRestoreTime`。厂商返回的 UTC 毫秒时间戳保持原有精度。 [接口](https://support.huaweicloud.com/api-rds/rds_09_0011.html) |
 
@@ -387,11 +387,13 @@ Worker 在派发前重新核对备份、交换机、私网访问、白名单、T
 
 ## 腾讯云 SQL Server 恢复到已有实例
 
-应用 `0292_tencent_sqlserver_recovery` 后升级 API 和 Worker。控制台从合格的整实例打包备份发起恢复。API 和 CLI 沿用 `recover-database-instance`，申请提交 `account`、`region`、`source_id`、`engine: sqlserver`、`backup_id`、`observed_at`、`destination_id` 和 `destination_revision`，`If-Match` 使用源实例的归属版本。已有目标模式省略新实例名和放置字段。源、目标须属同一项目、账号及地域。独立审批前后均保留源、目标，防止并发写入或归属变更。 [同地域回档](https://intl.cloud.tencent.com/zh/document/product/238/55306)
+应用 `0292_tencent_sqlserver_recovery` 和 `0293_tencent_sqlserver_point_recovery` 后升级 API 和 Worker。控制台可从合格的整实例打包备份或源实例的可恢复时间窗口发起申请。API 和 CLI 沿用 `recover-database-instance`，申请提交 `account`、`region`、`source_id`、`engine: sqlserver`、`observed_at`、`destination_id` 和 `destination_revision`，并提供 `backup_id` 或精确到秒的 `restore_time`。时间点用带时区的 RFC 3339，`observed_at` 对应选中的备份或窗口快照。`If-Match` 使用源实例的归属版本。已有目标模式省略新实例名和放置字段。源、目标须属同一项目、账号及地域。独立审批前后均保留源、目标，防止并发写入或归属变更。 [同地域回档](https://intl.cloud.tencent.com/zh/document/product/238/55306)
 
 Worker 私有凭据配置的 `tencent_sqlserver_recovery_targets` 以目标实例 ID 为键。每项填写 `region`、`vpc_id`、`subnet_id`、`security_group_id`。源与目标须在不同 VPC，产品架构、引擎版本、磁盘类型相同，目标容量至少与源一致，且目标没有用户数据库。预检实时核对实例、备份、子网、磁盘加密、TDE 和目标安全组。目标仅绑定配置中的安全组，入站规则须全部拒绝。申请阶段的本地盘点无法代替厂商预检。 [实例属性](https://cloud.tencent.com/document/product/238/90299) · [安全组详情](https://cloud.tencent.com/document/product/238/46812)
 
-派发提交 `RestoreInstance` 的非覆盖模式。恢复库使用 `cmp_操作ID_名称摘要` 命名，目标原有实例归属保持有效。Worker 使用原生流程 ID 核对源、目标、地域、任务类型及恢复后的数据库集合。完整回执支持独立审批人只读续查，回执丢失转待复核并保留写入互斥。回退前暂停受理，由支持 `cmp.database-recovery.tencent-sqlserver.v1` 的 Worker 排空。真实账号启用前需验收最小 IAM、目标隔离和数据可读性。时间点、跨地域和部分库恢复需要独立的恢复证据。 [回档数据库查询](https://cloud.tencent.com/document/product/238/101742) · [按备份集恢复](https://cloud.tencent.com/document/product/238/19950) · [回档任务列表](https://cloud.tencent.com/document/product/238/101741)
+备份恢复通过 `RestoreInstance`，时间点恢复通过 `RollbackInstance`，两条路径都使用非覆盖模式。时间点派发前会刷新厂商窗口，核对该点可恢复库与源上现有用户库完全一致。库名还会绑定所选时间和完整清单的摘要，防止对账时用变动过的清单确认旧操作。Worker 用原生流程 ID 核对源、目标、地域、任务类型、所选时间和恢复后的库集合。 [回档数据库查询](https://cloud.tencent.com/document/product/238/101742) · [按时间点恢复](https://cloud.tencent.com/document/product/238/19949) · [按备份集恢复](https://cloud.tencent.com/document/product/238/19950) · [回档任务列表](https://cloud.tencent.com/document/product/238/101741)
+
+完整回执支持独立审批人只读续查，回执丢失转待复核并保留写入互斥。回退前暂停受理，由已有版本排空备份主题 `cmp.database-recovery.tencent-sqlserver.v1`，并用支持时间点主题 `cmp.database-recovery.tencent-sqlserver-point.v1` 的 Worker 排空时间点任务。真实账号启用前需验收最小 IAM、目标隔离和数据可读性。跨地域和部分库恢复需要独立的恢复证据。
 
 ## 华为云 RDS PostgreSQL 和 SQL Server 恢复到新实例
 

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/internal/provider"
@@ -33,6 +34,9 @@ const (
 	sqlRecoveryWrongFlow
 	sqlRecoveryWrongDatabase
 	sqlRecoveryLostReceipt
+	sqlRecoveryWindowDrift
+	sqlRecoveryIncompleteDatabaseSet
+	sqlRecoveryWrongRestoreTime
 )
 
 type tencentSQLRecoveryFixture struct {
@@ -40,14 +44,15 @@ type tencentSQLRecoveryFixture struct {
 	mode, writes atomic.Int32
 	operation    atomic.Pointer[string]
 	created      atomic.Pointer[string]
+	point        time.Time
 }
 
 type sqlRecoveryNativeRequest struct {
-	InstanceId, TargetInstanceId, TargetRegion, StartTime, EndTime, BackupFormat string
-	BackupId, FlowId                                                             int64
-	Offset, Limit, Group, Type, Strategy, TargetType, RestoreType                int
-	InstanceIdSet, SubnetIds                                                     []string
-	RenameRestore                                                                []struct{ OldName, NewName string }
+	InstanceId, TargetInstanceId, TargetRegion, StartTime, EndTime, BackupFormat, Time string
+	BackupId, FlowId                                                                   int64
+	Offset, Limit, Group, Type, Strategy, TargetType, RestoreType                      int
+	InstanceIdSet, SubnetIds, DBs                                                      []string
+	RenameRestore                                                                      []struct{ OldName, NewName string }
 }
 
 func (f *tencentSQLRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -76,7 +81,7 @@ func (f *tencentSQLRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, r
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if action == "RestoreInstance" && f.mode.Load() == sqlRecoveryLostReceipt {
+	if (action == "RestoreInstance" || action == "RollbackInstance") && f.mode.Load() == sqlRecoveryLostReceipt {
 		connection, _, err := w.(http.Hijacker).Hijack()
 		if err == nil {
 			err = connection.Close()
@@ -92,6 +97,12 @@ func (f *tencentSQLRecoveryFixture) serve(t *testing.T, w http.ResponseWriter, r
 func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativeRequest) (map[string]any, bool) {
 	mode := f.mode.Load()
 	exactBackup := strconv.FormatInt(input.BackupId, 10) == sqlServerPackagedBackupID
+	restoreType := 1
+	exactPoint := false
+	if !f.point.IsZero() {
+		restoreType = 0
+		exactPoint = input.BackupId == 0 && input.Time == fixtureSQLRecoveryPointStamp(f.point)
+	}
 	switch action {
 	case "DescribeDBInstances":
 		if len(input.InstanceIdSet) != 1 || (input.Limit != 2 && input.Limit != 50) || input.Offset != 0 {
@@ -121,6 +132,9 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 			"SecurityGroupId": sqlRecoveryGroup, "InboundSet": []map[string]string{{"Action": action, "Dir": "INPUT"}},
 		}}}, input.InstanceId == sqlRecoveryTarget
 	case "DescribeBackups":
+		if restoreType == 0 {
+			return nil, false
+		}
 		row := f.backupRow(1)
 		if mode == sqlRecoveryPartialBackup {
 			row["Strategy"] = 1
@@ -132,8 +146,28 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 				input.StartTime < input.EndTime && (inventory || exactLookup)
 	case "DescribeDBRestoreTime":
 		return map[string]any{"TotalCount": 1, "Details": []any{map[string]string{"OldName": sqlRecoveryDB}}},
-			input.InstanceId == f.id && input.TargetInstanceId == sqlRecoveryTarget && exactBackup
+			input.InstanceId == f.id && input.TargetInstanceId == sqlRecoveryTarget && (exactBackup && restoreType == 1 || exactPoint)
+	case "DescribeRestoreTimeRange":
+		start := f.point.Add(-time.Minute)
+		if mode == sqlRecoveryWindowDrift {
+			start = f.point.Add(time.Second)
+		}
+		return map[string]any{"MinTime": fixtureSQLRecoveryPointStamp(start), "MaxTime": fixtureSQLRecoveryPointStamp(f.point.Add(time.Minute))},
+			restoreType == 0 && input.InstanceId == f.id
 	case "DescribeDatabases":
+		if len(input.InstanceIdSet) != 1 || input.Offset != 0 || input.Limit != 100 {
+			return nil, false
+		}
+		id := input.InstanceIdSet[0]
+		if id == f.id && restoreType == 0 {
+			names := []any{fixtureSQLRecoveryDatabase(sqlRecoveryDB)}
+			if mode == sqlRecoveryIncompleteDatabaseSet {
+				names = append(names, fixtureSQLRecoveryDatabase("extra_source_database"))
+			}
+			return map[string]any{"TotalCount": len(names), "DBInstances": []any{map[string]any{
+				"InstanceId": f.id, "DBDetails": names,
+			}}}, true
+		}
 		names := []any{}
 		got := f.created.Load()
 		if got != nil || mode == sqlRecoveryOccupiedTarget {
@@ -141,19 +175,28 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 			if got != nil && mode != sqlRecoveryWrongDatabase {
 				name = *got
 			}
-			names = append(names, map[string]any{"Name": name, "Status": 2, "InternalStatus": "ONLINE", "Encryption": "disable"})
+			names = append(names, fixtureSQLRecoveryDatabase(name))
 		}
 		return map[string]any{"TotalCount": len(names), "DBInstances": []any{map[string]any{
 			"InstanceId": sqlRecoveryTarget, "DBDetails": names,
-		}}}, len(input.InstanceIdSet) == 1 && input.InstanceIdSet[0] == sqlRecoveryTarget && input.Offset == 0 && input.Limit == 100
-	case "RestoreInstance":
+		}}}, id == sqlRecoveryTarget
+	case "RestoreInstance", "RollbackInstance":
 		token := f.operation.Load()
 		if token == nil || input.InstanceId != f.id || input.TargetInstanceId != sqlRecoveryTarget ||
-			!exactBackup || input.Type != 1 || len(input.RenameRestore) != 1 {
+			input.Type != 1 || len(input.RenameRestore) != 1 {
 			return nil, false
 		}
 		hash := sha256.Sum256([]byte(sqlRecoveryDB))
 		name := "cmp_" + *token + "_" + hex.EncodeToString(hash[:16])
+		if restoreType == 0 {
+			if !exactPoint || action != "RollbackInstance" || len(input.DBs) != 1 || input.DBs[0] != sqlRecoveryDB {
+				return nil, false
+			}
+			digest := sha256.Sum256([]byte(f.point.Format(time.RFC3339) + "\x00" + sqlRecoveryDB))
+			name = "cmp_" + *token + "_" + hex.EncodeToString(digest[:16]) + "_" + hex.EncodeToString(hash[:12])
+		} else if !exactBackup || input.Time != "" || action != "RestoreInstance" || len(input.DBs) != 0 {
+			return nil, false
+		}
 		if input.RenameRestore[0].OldName != sqlRecoveryDB || input.RenameRestore[0].NewName != name {
 			return nil, false
 		}
@@ -165,12 +208,24 @@ func (f *tencentSQLRecoveryFixture) answer(action string, input sqlRecoveryNativ
 		if mode == sqlRecoveryWrongFlow {
 			id = "mssql-unrelated"
 		}
+		stamp := fixtureSQLRecoveryPointStamp(f.point)
+		if mode == sqlRecoveryWrongRestoreTime {
+			stamp = fixtureSQLRecoveryPointStamp(f.point.Add(time.Second))
+		}
 		return map[string]any{"TotalCount": 1, "Tasks": []any{map[string]any{
-				"TargetInstanceId": id, "TargetRegion": f.region, "TargetType": 1, "RestoreType": 1,
+				"TargetInstanceId": id, "TargetRegion": f.region, "TargetType": 1, "RestoreType": restoreType, "RestoreTime": stamp,
 				"FlowId": sqlRecoveryFlow, "RestoreId": 1, "Status": 2,
 			}}}, input.InstanceId == f.id && input.TargetRegion == f.region && input.StartTime < input.EndTime &&
-				input.TargetType == 1 && input.RestoreType == 1 && input.FlowId == sqlRecoveryFlow && input.Limit == 2 && input.Offset == 0
+				input.TargetType == 1 && input.RestoreType == restoreType && input.FlowId == sqlRecoveryFlow && input.Limit == 2 && input.Offset == 0
 	default:
 		return nil, false
 	}
+}
+
+func fixtureSQLRecoveryPointStamp(at time.Time) string {
+	return at.In(time.FixedZone("UTC+08", 8*60*60)).Format(time.DateTime)
+}
+
+func fixtureSQLRecoveryDatabase(name string) map[string]any {
+	return map[string]any{"Name": name, "Status": 2, "InternalStatus": "ONLINE", "Encryption": "disable"}
 }

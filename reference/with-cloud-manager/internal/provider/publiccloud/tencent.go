@@ -19,7 +19,7 @@ func (c *Client) tencent(ctx context.Context, service, region, action, version s
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	switch action {
-	case "CreateBackup", "CreateBaseBackup", "CreateCloneInstance", "ManualBackupInstance", "CloneInstances", "CloneDBInstance", "RestoreInstance":
+	case "CreateBackup", "CreateBaseBackup", "CreateCloneInstance", "ManualBackupInstance", "CloneInstances", "CloneDBInstance", "RestoreInstance", "RollbackInstance":
 		req.GetBody = nil
 	}
 	now := time.Now().UTC()

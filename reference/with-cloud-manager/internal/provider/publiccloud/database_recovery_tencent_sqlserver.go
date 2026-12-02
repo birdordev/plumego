@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,23 @@ func (target TencentSQLServerRecoveryTarget) valid() bool {
 
 type tencentSQLServerRecoveryName struct{ OldName, NewName string }
 
+type tencentSQLServerRecoveryPoint struct {
+	BackupId int64  `json:",omitempty"`
+	Time     string `json:",omitempty"`
+}
+
+func (c *Client) tencentSQLServerRecoveryPoint(spec provider.DatabaseRecovery) (tencentSQLServerRecoveryPoint, error) {
+	if spec.BackupID != "" {
+		id, err := strconv.ParseInt(spec.BackupID, 10, 64)
+		if err != nil || id <= 0 {
+			return tencentSQLServerRecoveryPoint{}, &provider.Failure{Kind: provider.InvalidResponse}
+		}
+		return tencentSQLServerRecoveryPoint{BackupId: id}, nil
+	}
+	stamp, err := c.tencentRecoveryTime(spec)
+	return tencentSQLServerRecoveryPoint{Time: stamp}, err
+}
+
 func (c *Client) prepareTencentSQLServerRecovery(ctx context.Context, region string, spec provider.DatabaseRecovery, token string) (func(context.Context) (provider.LaunchReceipt, error), error) {
 	if c.beforeWrite == nil || !launchTokenPattern.MatchString(token) {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
@@ -35,14 +53,20 @@ func (c *Client) prepareTencentSQLServerRecovery(ctx context.Context, region str
 	if _, err := c.checkTencentSQLServerRecoveryPlacement(ctx, region, spec, false); err != nil {
 		return nil, err
 	}
-	backupID, err := strconv.ParseInt(spec.BackupID, 10, 64)
-	if err != nil || backupID <= 0 {
-		return nil, &provider.Failure{Kind: provider.CreationBlocked}
-	}
-	if err := c.checkTencentSQLServerRecoveryBackup(ctx, region, spec.SourceID, backupID); err != nil {
+	point, err := c.tencentSQLServerRecoveryPoint(spec)
+	if err != nil {
 		return nil, err
 	}
-	names, err := c.tencentSQLServerRecoveryNames(ctx, region, spec, token, backupID)
+	if point.BackupId != 0 {
+		err = c.checkTencentSQLServerRecoveryBackup(ctx, region, spec.SourceID, point.BackupId)
+	} else {
+		windows, readErr := c.tencentSQLServerRestoreWindow(ctx, region, spec.SourceID)
+		err = checkRecoveryWindow(windows, spec.RestoreTime, readErr)
+	}
+	if err != nil {
+		return nil, err
+	}
+	names, err := c.tencentSQLServerRecoveryNames(ctx, region, spec, token, point)
 	if err != nil {
 		return nil, err
 	}
@@ -53,22 +77,50 @@ func (c *Client) prepareTencentSQLServerRecovery(ctx context.Context, region str
 	if len(targetDBs) != 0 {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
+	action := "RestoreInstance"
+	var databases []string
+	if point.Time != "" {
+		action = "RollbackInstance"
+		databases, err = c.checkTencentSQLServerPointDatabaseSet(ctx, region, spec.SourceID, names)
+		if err != nil {
+			return nil, err
+		}
+	}
 	input := struct {
+		tencentSQLServerRecoveryPoint
 		InstanceId, TargetInstanceId string
-		BackupId                     int64
 		Type                         int
+		DBs                          []string `json:",omitempty"`
 		RenameRestore                []tencentSQLServerRecoveryName
-	}{spec.SourceID, spec.DestinationID, backupID, 1, names}
+	}{point, spec.SourceID, spec.DestinationID, 1, databases, names}
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
 		if err := c.beforeWrite(ctx); err != nil {
 			return provider.LaunchReceipt{}, err
 		}
 		var result struct{ FlowId int64 }
-		if err := c.tencentJSON(ctx, "sqlserver", region, "RestoreInstance", tencentSQLServerVersion, input, &result); err != nil || result.FlowId <= 0 {
+		if err := c.tencentJSON(ctx, "sqlserver", region, action, tencentSQLServerVersion, input, &result); err != nil || result.FlowId <= 0 {
 			return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 		}
 		return provider.LaunchReceipt{RequestID: strconv.FormatInt(result.FlowId, 10), ResourceID: spec.DestinationID}, nil
 	}, nil
+}
+
+func (c *Client) checkTencentSQLServerPointDatabaseSet(ctx context.Context, region, source string, names []tencentSQLServerRecoveryName) ([]string, error) {
+	rows, err := c.readTencentSQLServerRecoveryDatabases(ctx, region, source)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != len(names) {
+		return nil, &provider.Failure{Kind: provider.CreationBlocked}
+	}
+	databases := make([]string, len(names))
+	for i, name := range names {
+		if _, exists := rows[name.OldName]; !exists {
+			return nil, &provider.Failure{Kind: provider.CreationBlocked}
+		}
+		databases[i] = name.OldName
+	}
+	return databases, nil
 }
 
 func (c *Client) checkTencentSQLServerRecoveryBackup(ctx context.Context, region, source string, id int64) error {
@@ -106,11 +158,11 @@ func (c *Client) checkTencentSQLServerRecoveryBackup(ctx context.Context, region
 	return nil
 }
 
-func (c *Client) tencentSQLServerRecoveryNames(ctx context.Context, region string, spec provider.DatabaseRecovery, token string, id int64) ([]tencentSQLServerRecoveryName, error) {
+func (c *Client) tencentSQLServerRecoveryNames(ctx context.Context, region string, spec provider.DatabaseRecovery, token string, point tencentSQLServerRecoveryPoint) ([]tencentSQLServerRecoveryName, error) {
 	input := struct {
+		tencentSQLServerRecoveryPoint
 		InstanceId, TargetInstanceId string
-		BackupId                     int64
-	}{spec.SourceID, spec.DestinationID, id}
+	}{point, spec.SourceID, spec.DestinationID}
 	var result struct {
 		TotalCount *int
 		Details    []struct{ OldName string }
@@ -121,7 +173,7 @@ func (c *Client) tencentSQLServerRecoveryNames(ctx context.Context, region strin
 	if result.TotalCount == nil || *result.TotalCount < 1 || *result.TotalCount != len(result.Details) || *result.TotalCount > 1000 {
 		return nil, &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	names := make([]tencentSQLServerRecoveryName, 0, len(result.Details))
+	oldNames := make([]string, 0, len(result.Details))
 	seen := make(map[string]struct{}, len(result.Details))
 	for _, db := range result.Details {
 		if _, exists := seen[strings.ToLower(db.OldName)]; exists || strings.TrimSpace(db.OldName) == "" ||
@@ -129,8 +181,20 @@ func (c *Client) tencentSQLServerRecoveryNames(ctx context.Context, region strin
 			return nil, &provider.Failure{Kind: provider.InvalidResponse}
 		}
 		seen[strings.ToLower(db.OldName)] = struct{}{}
-		hash := sha256.Sum256([]byte(db.OldName))
-		names = append(names, tencentSQLServerRecoveryName{OldName: db.OldName, NewName: fmt.Sprintf("cmp_%s_%s", token, hex.EncodeToString(hash[:16]))})
+		oldNames = append(oldNames, db.OldName)
+	}
+	size := 16
+	if point.Time != "" {
+		slices.Sort(oldNames)
+		// 目标库名绑定同一时刻的完整清单。清单变化时，已有库名无法匹配新清单。
+		digest := sha256.Sum256([]byte(spec.RestoreTime.UTC().Format(time.RFC3339) + "\x00" + strings.Join(oldNames, "\x00")))
+		token += "_" + hex.EncodeToString(digest[:16])
+		size = 12
+	}
+	names := make([]tencentSQLServerRecoveryName, len(oldNames))
+	for i, name := range oldNames {
+		hash := sha256.Sum256([]byte(name))
+		names[i] = tencentSQLServerRecoveryName{OldName: name, NewName: fmt.Sprintf("cmp_%s_%s", token, hex.EncodeToString(hash[:size]))}
 	}
 	return names, nil
 }

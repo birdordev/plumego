@@ -134,11 +134,13 @@ func (spec DatabaseRecovery) ValidFor(vendor string) bool {
 	at := spec.RestoreTime.UTC()
 	placement := spec.DatabaseRecoveryPlacement
 	if spec.DestinationID != "" || spec.DestinationRevision != 0 || (vendor == TencentCVM && spec.RecoveryEngine() == "sqlserver") {
+		fromBackup := spec.BackupID != "" && at.IsZero() && ValidDatabaseRecoveryBackupID(vendor, "sqlserver", spec.BackupID)
+		fromPoint := spec.BackupID == "" && at.Year() >= 1970 && at.Year() <= 9999 && at.Nanosecond() == 0
 		return vendor == TencentCVM && spec.RecoveryEngine() == "sqlserver" &&
 			ValidDatabaseRecoveryInstanceID(vendor, "sqlserver", spec.SourceID) &&
 			spec.DestinationID != spec.SourceID && ValidDatabaseRecoveryInstanceID(vendor, "sqlserver", spec.DestinationID) &&
 			spec.DestinationRevision > 0 && spec.Name == "" && placement == (DatabaseRecoveryPlacement{}) &&
-			at.IsZero() && ValidDatabaseRecoveryBackupID(vendor, "sqlserver", spec.BackupID)
+			(fromBackup || fromPoint)
 	}
 	if !ValidDatabaseRecoveryInstanceID(vendor, spec.RecoveryEngine(), spec.SourceID) || !placement.ValidForEngine(vendor, spec.RecoveryEngine()) {
 		return false

@@ -18,7 +18,7 @@
   "ui.auto": "Auto",
   "ui.back_to_home": "Back to Home",
   "ui.backup_snapshot_updated": "Backup snapshot updated.",
-  "ui.backup_to_source_instance": "Backup to Source instance",
+  "ui.source_instance_restore_window": "Source instance window",
   "ui.check_the_placement_parameters_and_sample_specifications": "Check the placement parameters and sample specifications.",
   "ui.clone_an_alibaba_cloud_basic_edition_mysql_essd_instance_after_re": "Clone an Alibaba Cloud Basic Edition MySQL ESSD instance. After restoration, use the specified VPC and verify the inherited allowlist and encryption settings.",
   "ui.cloud_essd_capacity_gib": "cloud_essd capacity (GiB)",

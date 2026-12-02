@@ -80,12 +80,12 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 ```sh
 go -C reference/with-cloud-manager test -race ./app/integration/cloud \
-  -run '^TestAcceptance((Huawei|Alibaba|Tencent)Database|Tencent(Postgres|SQLServer))Recovery$' -count=1
+  -run '^TestAcceptance((Huawei|Alibaba|Tencent)Database|Tencent(Postgres|SQLServer(Point)?))Recovery$' -count=1
 ```
 
 三云夹具覆盖 MySQL 时间点及全量备份恢复。华为云同时覆盖 PostgreSQL 和 SQL Server，核对 PostgreSQL 最小恢复容量、SQL Server 部分备份拦截，以及已受理的任务因目标版本或时区不一致进入待复核。完整回执续查不重复派发，目标归属和成功事件只有一份。腾讯云 PostgreSQL 的夹具覆盖备份过期、最低容量不足、订单账号不符、目标公网正在开通及回执丢失。阿里云 PostgreSQL 的夹具覆盖基础版全量快照、高可用版快照和时间点、备份失效、实时交换机漂移，以及目标备节点可用区不符。阿里云 SQL Server 的夹具覆盖基础版整实例快照、高可用版全量物理备份、部分物理备份拦截、第二页冷归档库，以及目标时区或排序规则不符。真实账号的验收需要从目标隔离网络读取恢复后的数据。
 
-腾讯云 SQL Server 夹具覆盖跨项目目标、过期归属版本、源和目标的写入互斥、取消后释放保留、已占用目标、开放入站和不合格备份的拦截。夹具还模拟厂商记录指向其他目标、目标缺少预期数据库、派发回执丢失和结算提交回执丢失。核对只读续查、原资产归属和单次终态投递。
+腾讯云 SQL Server 夹具覆盖跨项目目标、过期归属版本、源和目标的写入互斥、取消后释放保留、已占用目标、开放入站和不合格备份的拦截。时间点用例核对快照版本、秒级精度、源端实时窗口漂移、可恢复清单缺库和厂商记录的时间不一致，两种方式都覆盖派发和结算回执丢失、只读续查及单次终态投递。
 
 ## CMDB 消费端本地验收
 

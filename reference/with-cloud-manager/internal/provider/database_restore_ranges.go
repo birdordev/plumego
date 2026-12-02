@@ -11,7 +11,7 @@ const MaxDatabaseRestoreWindows = 512
 
 const (
 	DatabaseRestoreInstanceWindow = "instance"
-	DatabaseRestoreToSourceWindow = "source_instance"
+	DatabaseRestoreSourceWindow   = "source_instance"
 )
 
 type DatabaseRestoreWindow struct {
@@ -28,7 +28,7 @@ func DatabaseRestoreWindowScope(vendor, id string, db DatabaseDetails) string {
 		return ""
 	}
 	if db.Product == TencentSQLServer {
-		return DatabaseRestoreToSourceWindow
+		return DatabaseRestoreSourceWindow
 	}
 	return DatabaseRestoreInstanceWindow
 }
