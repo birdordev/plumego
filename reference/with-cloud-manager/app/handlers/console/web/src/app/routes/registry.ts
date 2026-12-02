@@ -18,6 +18,7 @@ export const routes = {
   'power-drift': governanceRoutes['power-drift'],
   'bucket-protection': governanceRoutes['bucket-protection'],
   'database-protection': governanceRoutes['database-protection'],
+  'cache-protection': governanceRoutes['cache-protection'],
   'console-grants': resourceRoutes['console-grants'],
   batch: operationRoutes.batch,
   audit: operationRoutes.audit,

@@ -6,7 +6,7 @@ import { openDetail } from '../../shared/detail/store'
 import { useDetailAction } from '../../shared/detail/useDetailAction'
 import { useResourceRead } from '../../shared/api/useResourceRead'
 import { workspaceHref } from '../../shared/navigation/workspace-link'
-import { alertRules, bucketAlertFindings, databaseAlertFindings, powerAlertResolutionLabels, queueAlertSources } from './labels'
+import { alertRules, bucketAlertFindings, databaseAlertFindings, alertResolutionLabel, queueAlertSources } from './labels'
 import { kinds } from '../assets/labels'
 import { statuses } from '../../shared/display/status-labels'
 import { timestamp } from '../../shared/display/time'
@@ -44,6 +44,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const databaseFinding = databaseAlertFindings[alert.rule]
   const queueSource = queueAlertSources[alert.rule]
   const isTagAlert = alert.rule === 'tag_noncompliant'
+  const isCacheAlert = alert.rule === 'cache_backup_coverage'
   const isPowerAlert = alert.rule === 'instance_power_drift'
   const project = sessionSnapshot()?.project.id
   const bucketReport = finding && project
@@ -56,15 +57,21 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const databaseReport = databaseFinding && project ? workspaceHref(project, 'database-protection', new URLSearchParams({
     account: alert.account, region: alert.region ?? '', finding: databaseFinding,
   }).toString()) : undefined
+  const cacheReport = isCacheAlert && project ? workspaceHref(project, 'cache-protection', new URLSearchParams({
+    account: alert.account, region: alert.region ?? '', finding: 'backup_attention',
+  }).toString()) : undefined
+  const cacheAsset = isCacheAlert && project && alert.asset_id ? workspaceHref(project, 'assets', new URLSearchParams({
+    account: alert.account, region: alert.region ?? '', kind: 'cache-instance', q: alert.asset_id,
+  }).toString()) : undefined
   const queueOperations = queueSource && project ? workspaceHref(project, 'operations', new URLSearchParams({
     account: alert.account,
     queue_issue: alert.rule === 'operation_queue_anomaly' ? 'anomaly' : 'overdue_recovery',
   }).toString()) : undefined
-  const databaseSource = databaseFinding ? (alert.source_status === 'outdated' ? translate('ui.it_s_old_evidence') : translate('ui.no_evidence_available')) : undefined
+  const protectionSource = (databaseFinding || isCacheAlert) ? (alert.source_status === 'outdated' ? translate('ui.it_s_old_evidence') : translate('ui.no_evidence_available')) : undefined
   const powerSource = isPowerAlert ? translate('ui.instance_power_drifted') : undefined
   const aclSource = finding === 'acl_public' ? translate('ui.bucket_acl_public') : undefined
-  const closeReason = alert.resolution_reason && powerAlertResolutionLabels[alert.resolution_reason]
-  const sourceStatus = queueSource ?? databaseSource ?? powerSource ?? aclSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
+  const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
+  const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? aclSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
   const fields: DetailField[] = [[translate('ui.rule'), alertRules[alert.rule] || alert.rule], [translate('ui.status'), <StateBadge status={alert.status} label={closeReason} />],
     [translate('ui.trigger_time'), timestamp(alert.opened_at)], [translate('ui.trigger_status'), sourceStatus],
@@ -79,7 +86,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
     [translate('ui.cost_calibration'), scope.basis === 'billed' ? translate('ui.bill_amount') : translate('ui.amortized_costs')],
   )
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
-  if (alert.resolved_at) fields.push([isPowerAlert ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
+  if (alert.resolved_at) fields.push([(isPowerAlert || isCacheAlert) ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
   function acknowledge() {
     void run(() => request(target + '/acknowledgement', { method: 'POST', match: alert.revision }),
@@ -94,6 +101,8 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
       {queueOperations ? <a href={queueOperations}>{translate('ui.view_affected_operations')}</a> : null}
       {bucketReport ? <a href={bucketReport}>{translate('ui.check_the_barrel_protection_report')}</a> : null}
       {databaseReport ? <a href={databaseReport}>{translate('ui.view_database_restoration_security')}</a> : null}
+      {cacheReport ? <a href={cacheReport}>{translate('ui.cache_protection_title')}</a> : null}
+      {cacheAsset ? <a href={cacheAsset}>{translate('ui.view_resource_list')}</a> : null}
       {tagReport ? <a href={tagReport}>{translate('ui.view_current_label_compliance')}</a> : null}
       {powerAsset ? <a href={powerAsset}>{translate('ui.view_resource_list')}</a> : null}
       {alert.status === 'open' && admin ? <button type="button" disabled={busy} onClick={acknowledge}>{translate('ui.acknowledge_alert')}</button> : null}

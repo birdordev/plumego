@@ -1,0 +1,12 @@
+{
+  "ui.cache_protection_title": "Cache backup coverage",
+  "ui.cache_protection_all": "All caches",
+  "ui.cache_protection_summary": "Cache backup coverage summary",
+  "ui.cache_protection_details": "Cache backup coverage details",
+  "ui.cache_protection_visible": "Visible caches",
+  "ui.cache_protection_hint": "Coverage uses the latest complete collection of instance or cluster backups. Verify recovery with a restore exercise.",
+  "ui.cache_protection_reading": "Reading cache backup coverage",
+  "ui.cache_protection_alert": "Insufficient cache backup coverage",
+  "ui.cache_protection_restored": "Backup coverage restored",
+  "ui.cache_protection_monitoring_ended": "Cache backup monitoring ended"
+}

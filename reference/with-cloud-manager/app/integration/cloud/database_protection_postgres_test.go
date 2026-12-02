@@ -35,8 +35,8 @@ func TestAcceptanceDatabaseProtectionReport(t *testing.T) {
 	}
 	const path = databaseProtectionFixturePath
 	want := inventory.DatabaseProtectionSummary{Total: 8, InventoryUnavailable: 2, RefreshFailed: 1,
-		Backups:        inventory.DatabaseProtectionCounts{Ready: 1, Outdated: 1, Missing: 1, Unobserved: 5},
-		RestoreWindows: inventory.DatabaseProtectionCounts{Ready: 2, Missing: 1, Stale: 1, Unobserved: 3, Unsupported: 1}}
+		Backups:        inventory.ProtectionCounts{Ready: 1, Outdated: 1, Missing: 1, Unobserved: 5},
+		RestoreWindows: inventory.ProtectionCounts{Ready: 2, Missing: 1, Stale: 1, Unobserved: 3, Unsupported: 1}}
 	items := make(map[string]inventory.DatabaseProtectionItem)
 	for next := ""; ; {
 		params := url.Values{"limit": {"2"}}

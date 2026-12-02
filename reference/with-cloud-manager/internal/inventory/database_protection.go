@@ -13,19 +13,19 @@ import (
 )
 
 const DatabaseProtectionMigration = "0171_database_protection"
-const DefaultDatabaseProtectionWindow = 86400
-const DefaultDatabaseProtectionLimit = 50
+const DefaultProtectionWindow = 86400
+const DefaultProtectionLimit = 50
 
 func MigrateDatabaseProtection(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, DatabaseProtectionMigration)
 }
 
-type DatabaseProtectionQuery struct {
+type ProtectionQuery struct {
 	Tenant, Project, Provider, Account, Region, Finding, After string
 	Window, MaxAge, Limit                                      int
 }
 
-type DatabaseProtectionCounts struct {
+type ProtectionCounts struct {
 	Ready       int64 `json:"ready"`
 	Outdated    int64 `json:"outdated"`
 	Missing     int64 `json:"missing"`
@@ -35,14 +35,14 @@ type DatabaseProtectionCounts struct {
 }
 
 type DatabaseProtectionSummary struct {
-	Total                int64                    `json:"total"`
-	InventoryUnavailable int64                    `json:"inventory_unavailable"`
-	RefreshFailed        int64                    `json:"refresh_failed"`
-	Backups              DatabaseProtectionCounts `json:"backups"`
-	RestoreWindows       DatabaseProtectionCounts `json:"restore_windows"`
+	Total                int64            `json:"total"`
+	InventoryUnavailable int64            `json:"inventory_unavailable"`
+	RefreshFailed        int64            `json:"refresh_failed"`
+	Backups              ProtectionCounts `json:"backups"`
+	RestoreWindows       ProtectionCounts `json:"restore_windows"`
 }
 
-type DatabaseProtectionEvidence struct {
+type ProtectionEvidence struct {
 	Status             string     `json:"status"`
 	ObservedAt         *time.Time `json:"observed_at,omitempty"`
 	LatestEvidenceAt   *time.Time `json:"latest_evidence_at,omitempty"`
@@ -53,16 +53,16 @@ type DatabaseProtectionEvidence struct {
 }
 
 type DatabaseProtectionItem struct {
-	ID                 string                     `json:"id"`
-	Name               string                     `json:"name"`
-	Account            string                     `json:"account"`
-	Region             string                     `json:"region"`
-	Provider           string                     `json:"provider"`
-	Product            string                     `json:"product"`
-	Engine             string                     `json:"engine"`
-	InventoryAvailable bool                       `json:"inventory_available"`
-	Backups            DatabaseProtectionEvidence `json:"backups"`
-	RestoreWindows     DatabaseProtectionEvidence `json:"restore_windows"`
+	ID                 string             `json:"id"`
+	Name               string             `json:"name"`
+	Account            string             `json:"account"`
+	Region             string             `json:"region"`
+	Provider           string             `json:"provider"`
+	Product            string             `json:"product"`
+	Engine             string             `json:"engine"`
+	InventoryAvailable bool               `json:"inventory_available"`
+	Backups            ProtectionEvidence `json:"backups"`
+	RestoreWindows     ProtectionEvidence `json:"restore_windows"`
 }
 
 type DatabaseProtectionReport struct {
@@ -74,7 +74,7 @@ type DatabaseProtectionReport struct {
 	Next    string                    `json:"next,omitempty"`
 }
 
-func (q DatabaseProtectionQuery) position() (account, region, id string, err error) {
+func (q ProtectionQuery) position() (account, region, id string, err error) {
 	if !validConfigurationQueryValue(q.Tenant, 256) || !validConfigurationQueryValue(q.Project, 256) ||
 		q.Window < 60 || q.Window > 604800 || q.MaxAge < 60 || q.MaxAge > 2592000 || q.Limit < 1 || q.Limit > 100 ||
 		(q.Account != "" && !freshnessFilterID.MatchString(q.Account)) ||
@@ -137,7 +137,7 @@ const databaseProtectionBase = `WITH limits AS (
 		AND ($3='' OR a.provider=$3) AND ($4='' OR s.account_id=$4) AND ($5='' OR s.region=$5)
 )`
 
-func (s Store) DatabaseProtection(ctx context.Context, token string, q DatabaseProtectionQuery) (DatabaseProtectionReport, error) {
+func (s Store) DatabaseProtection(ctx context.Context, token string, q ProtectionQuery) (DatabaseProtectionReport, error) {
 	account, region, id, err := q.position()
 	if err != nil {
 		return DatabaseProtectionReport{}, err

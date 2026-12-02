@@ -23,6 +23,9 @@ func EvaluateProjectAlerts(ctx context.Context, tx *sql.Tx, tenant, project stri
 	if err := inventory.EvaluateDatabaseProtectionAlerts(ctx, tx, tenant, project); err != nil {
 		return err
 	}
+	if err := inventory.EvaluateCacheProtectionAlerts(ctx, tx, tenant, project); err != nil {
+		return err
+	}
 	if err := inventory.EvaluateTagPolicyAlerts(ctx, tx, tenant, project); err != nil {
 		return err
 	}

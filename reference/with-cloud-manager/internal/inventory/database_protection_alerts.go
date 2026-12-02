@@ -30,6 +30,6 @@ const databaseProtectionAlertBase = `WITH limits AS (
 
 func EvaluateDatabaseProtectionAlerts(ctx context.Context, tx *sql.Tx, tenant, project string) error {
 	_, err := tx.ExecContext(ctx, databaseProtectionAlertBase+migrations.DatabaseProtectionPosture()+migrations.DatabaseProtectionAlerts(),
-		tenant, project, DefaultDatabaseProtectionWindow, DefaultDatabaseProtectionWindow)
+		tenant, project, DefaultProtectionWindow, DefaultProtectionWindow)
 	return err
 }

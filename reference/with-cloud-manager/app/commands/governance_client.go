@@ -40,7 +40,7 @@ const governanceUsage = `usage: cloud-manager governance COMMAND TENANT PROJECT
   idle [--state STATE] [--account ACCOUNT] [--region REGION] [--cursor CURSOR] [--limit LIMIT]
   idle-resources [--kind volume|elastic-ip] [--account ACCOUNT] [--region REGION] [--cursor CURSOR] [--limit LIMIT]
   inventory-freshness [--provider PROVIDER] [--account ACCOUNT] [--state STATE] [--dispatch-state STATE] [--order next_at] [--window-seconds SECONDS] [--after CURSOR] [--limit LIMIT]
-  database-protection [--provider PROVIDER] [--account ACCOUNT] [--region REGION] [--finding FINDING] [--window-seconds SECONDS] [--max-age-seconds SECONDS] [--after CURSOR] [--limit COUNT]
+  {database-protection,cache-protection} [--provider PROVIDER] [--account ACCOUNT] [--region REGION] [--finding FINDING] [--window-seconds SECONDS] [--max-age-seconds SECONDS] [--after CURSOR] [--limit COUNT]
   bucket-protection [--provider PROVIDER] [--account ACCOUNT] [--location REGION] [--finding FINDING] [--window-seconds SECONDS] [--after CURSOR] [--limit LIMIT]
   inventory-sample {--expected-scopes COUNT|--scope-manifest < scopes.json} [--provider PROVIDER] [--account ACCOUNT] [--samples COUNT] [--interval DURATION] [--repeat-since TIME]
   verify-cluster-workloads < workload-scope.json
@@ -150,12 +150,12 @@ func RunGovernanceClient(ctx context.Context, args []string, address, token stri
 		}
 		plan.Target = target.JoinPath("bucket-protection")
 		plan.Target.RawQuery = query.Encode()
-	case "database-protection":
-		query, ok := governance.DatabaseProtectionOptions(args[3:])
+	case "database-protection", "cache-protection":
+		query, ok := governance.ProtectionOptions(args[0], args[3:])
 		if !ok {
 			return usage
 		}
-		plan.Target = target.JoinPath("database-protection")
+		plan.Target = target.JoinPath(args[0])
 		plan.Target.RawQuery = query.Encode()
 	case "inventory-sample":
 		options, ok := InventorySampleOptions(args[3:])

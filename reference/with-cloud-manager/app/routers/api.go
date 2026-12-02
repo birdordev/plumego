@@ -81,7 +81,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		operations.AlibabaClassicBackendDetachMigration, operations.AlibabaClassicBackendAttachMigration,
 		operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
-		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration)
+		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration)
 	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration,
 		inventory.TagPolicyAlertsMigration, operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration,
 		operations.QueueFindingsMigration, operations.ObservationQueueRepairMigration, operations.PowerObservationMigration,
@@ -175,7 +175,8 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Get(governance.IdleResourcesRoute, governance.IdleResourcesHandler(store, app.Logger())),
 		app.Get(governance.InventoryFreshnessRoute, governance.InventoryFreshnessHandler(store, app.Logger())),
 		app.Get(governance.BucketProtectionRoute, governance.BucketProtectionHandler(store, app.Logger())),
-		app.Get(governance.DatabaseProtectionRoute, governance.DatabaseProtectionHandler(store, app.Logger())),
+		app.Get(governance.DatabaseProtectionRoute, governance.ProtectionHandler(store.DatabaseProtection, app.Logger())),
+		app.Get(governance.CacheProtectionRoute, governance.ProtectionHandler(store.CacheProtection, app.Logger())),
 		app.Get(governance.AuditRoute, governance.ProjectAuditHandler(auditStore, app.Logger(), false)),
 		app.Get(governance.AuditRoute+"/export", governance.ProjectAuditHandler(auditStore, app.Logger(), true)),
 		app.Get(governance.AlertsRoute, projectAlerts), app.Get(governance.AlertsRoute+"/:alert", projectAlerts),

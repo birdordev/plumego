@@ -15,12 +15,13 @@ import (
 )
 
 const DatabaseProtectionRoute = transport.GovernanceRoute + "/database-protection"
+const CacheProtectionRoute = transport.GovernanceRoute + "/cache-protection"
 
-func databaseProtectionQuery(r *http.Request) (inventory.DatabaseProtectionQuery, error) {
-	q := inventory.DatabaseProtectionQuery{
+func protectionQuery(r *http.Request) (inventory.ProtectionQuery, error) {
+	q := inventory.ProtectionQuery{
 		Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project"),
-		Window: inventory.DefaultDatabaseProtectionWindow, MaxAge: inventory.DefaultDatabaseProtectionWindow,
-		Limit: inventory.DefaultDatabaseProtectionLimit,
+		Window: inventory.DefaultProtectionWindow, MaxAge: inventory.DefaultProtectionWindow,
+		Limit: inventory.DefaultProtectionLimit,
 	}
 	if len(r.URL.RawQuery) > 8192 {
 		return q, inventory.ErrInvalidQuery
@@ -60,17 +61,17 @@ func databaseProtectionQuery(r *http.Request) (inventory.DatabaseProtectionQuery
 	return q, nil
 }
 
-func DatabaseProtectionOptions(args []string) (url.Values, bool) {
-	flags := flag.NewFlagSet("database-protection", flag.ContinueOnError)
+func ProtectionOptions(command string, args []string) (url.Values, bool) {
+	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	cloud := flags.String("provider", "", "")
 	account := flags.String("account", "", "")
 	region := flags.String("region", "", "")
 	finding := flags.String("finding", "", "")
 	after := flags.String("after", "", "")
-	window := flags.Int("window-seconds", inventory.DefaultDatabaseProtectionWindow, "")
-	maxAge := flags.Int("max-age-seconds", inventory.DefaultDatabaseProtectionWindow, "")
-	limit := flags.Int("limit", inventory.DefaultDatabaseProtectionLimit, "")
+	window := flags.Int("window-seconds", inventory.DefaultProtectionWindow, "")
+	maxAge := flags.Int("max-age-seconds", inventory.DefaultProtectionWindow, "")
+	limit := flags.Int("limit", inventory.DefaultProtectionLimit, "")
 	if flags.Parse(args) != nil || flags.NArg() != 0 || *limit < 1 || *limit > 100 ||
 		*window < 60 || *window > 604800 || *maxAge < 60 || *maxAge > 2592000 {
 		return nil, false
@@ -87,6 +88,14 @@ func DatabaseProtectionOptions(args []string) (url.Values, bool) {
 }
 
 func DatabaseProtectionOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
+	return protectionOpenAPI(readAuth, true)
+}
+
+func CacheProtectionOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
+	return protectionOpenAPI(readAuth, false)
+}
+
+func protectionOpenAPI(readAuth []openapi.SecurityRequirement, withRestoreWindows bool) openapi.Op {
 	stamp := openapi.Schema{Type: "string", Format: "date-time"}
 	evidence := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"status":      openapi.String,
@@ -96,27 +105,36 @@ func DatabaseProtectionOpenAPI(readAuth []openapi.SecurityRequirement) openapi.O
 	item := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"id": openapi.String, "name": openapi.String, "account": openapi.String, "region": openapi.String,
 		"provider": openapi.String, "product": openapi.String, "engine": openapi.String, "inventory_available": openapi.Boolean,
-		"backups": evidence, "restore_windows": evidence,
+		"backups": evidence,
 	}}
 	counts := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"ready": openapi.Integer, "outdated": openapi.Integer, "missing": openapi.Integer,
 		"stale": openapi.Integer, "unobserved": openapi.Integer, "unsupported": openapi.Integer,
 	}}
+	summary := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"total": openapi.Integer, "inventory_unavailable": openapi.Integer, "refresh_failed": openapi.Integer,
+		"backups": counts,
+	}}
+	id, title := "listCacheProtection", "Report backup coverage of managed cache instances"
+	findings, target := "inventory_unavailable, backup_attention, refresh_failed", "backup start time"
+	if withRestoreWindows {
+		item.Properties["restore_windows"] = evidence
+		summary.Properties["restore_windows"] = counts
+		id, title = "listDatabaseProtection", "Reconcile database backup and point-in-time recovery protections"
+		findings, target = "inventory_unavailable, backup_attention, recovery_attention, refresh_failed", "backup start time or restore window end time"
+	}
 	report := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"as_of": stamp, "window_seconds": openapi.Integer, "max_age_seconds": openapi.Integer, "next": openapi.String,
-		"items": {Type: "array", Items: &item},
-		"summary": {Type: "object", Properties: map[string]openapi.Schema{
-			"total": openapi.Integer, "inventory_unavailable": openapi.Integer, "refresh_failed": openapi.Integer,
-			"backups": counts, "restore_windows": counts,
-		}},
+		"items":   {Type: "array", Items: &item},
+		"summary": summary,
 	}}
-	return openapi.Op{OperationID: "listDatabaseProtection", Security: readAuth, Summary: "Reconcile database backup and point-in-time recovery protections", Params: []openapi.Param{
+	return openapi.Op{OperationID: id, Security: readAuth, Summary: title, Params: []openapi.Param{
 		{Name: "provider", In: "query", Schema: openapi.String},
 		{Name: "account", In: "query", Schema: openapi.String},
 		{Name: "region", In: "query", Schema: openapi.String},
-		{Name: "finding", In: "query", Schema: openapi.String, Description: "Filters details only. Supports inventory_unavailable, backup_attention, recovery_attention, refresh_failed."},
+		{Name: "finding", In: "query", Schema: openapi.String, Description: "Filters details only. Supports " + findings + "."},
 		{Name: "window_seconds", In: "query", Schema: openapi.Integer, Description: "Observation validity, 60 to 604800 seconds, default 86400 seconds."},
-		{Name: "max_age_seconds", In: "query", Schema: openapi.Integer, Description: "Maximum age of the backup start time or restore window end time, 60 to 2592000 seconds, default 86400 seconds."},
+		{Name: "max_age_seconds", In: "query", Schema: openapi.Integer, Description: "Maximum age of the " + target + ", 60 to 2592000 seconds, default 86400 seconds."},
 		{Name: "after", In: "query", Schema: openapi.String, Description: "Keep the filters and pass the next from the previous page."},
 		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},
 	}, Responses: map[string]openapi.Response{

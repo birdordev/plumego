@@ -10,6 +10,7 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = {
   bucket_versioning_inactive: translate('ui.drum_version_control_not_enabled'),
   bucket_acl_public: translate('ui.bucket_acl_public'),
   database_backup_coverage: translate('ui.insufficient_database_backup_security'),
+  cache_backup_coverage: translate('ui.cache_protection_alert'),
   database_restore_coverage: translate('ui.database_restoration_window_is_not_secure_enough'),
   tag_noncompliant: translate('ui.missing_required_tags'),
   instance_power_drift: translate('ui.project_instance_power_drift'),
@@ -17,9 +18,10 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = {
   billing_budget_exceeded: translate('ui.reached_budget_level'),
 }
 
-export const powerAlertResolutionLabels = {
-  aligned: translate('ui.instance_power_aligned'),
-  monitoring_ended: translate('ui.power_alert_monitoring_ended'),
+export function alertResolutionLabel(rule: string, reason: string | undefined) {
+  const cache = rule === 'cache_backup_coverage'
+  if (reason === 'aligned') return cache ? translate('ui.cache_protection_restored') : translate('ui.instance_power_aligned')
+  if (reason === 'monitoring_ended') return cache ? translate('ui.cache_protection_monitoring_ended') : translate('ui.power_alert_monitoring_ended')
 }
 
 export const databaseAlertFindings: Readonly<Partial<Record<string, string>>> = {

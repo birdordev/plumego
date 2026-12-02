@@ -14,6 +14,7 @@ const fields: Partial<Record<View, readonly string[]>> = {
   'power-drift': ['account', 'region'],
   'bucket-protection': ['provider', 'account', 'location', 'finding', 'window_seconds'],
   'database-protection': ['provider', 'account', 'region', 'finding', 'window_seconds', 'max_age_seconds'],
+  'cache-protection': ['provider', 'account', 'region', 'finding', 'window_seconds', 'max_age_seconds'],
   'billing-summary': ['from', 'through', 'source', 'currency', 'provider', 'missing_only'],
   billing: ['account', 'period', 'source', 'revision'],
   'project-budget': ['period', 'source', 'currency', 'basis'],

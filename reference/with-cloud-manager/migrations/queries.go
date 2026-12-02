@@ -37,6 +37,21 @@ var databaseProtectionAlertsSQL string
 
 func DatabaseProtectionAlerts() string { return databaseProtectionAlertsSQL }
 
+//go:embed sql/cache_protection.sql
+var cacheProtectionSQL string
+
+func CacheProtection() string { return cacheProtectionSQL }
+
+//go:embed sql/cache_protection_posture.sql
+var cacheProtectionPostureSQL string
+
+func CacheProtectionPosture() string { return cacheProtectionPostureSQL }
+
+//go:embed sql/cache_protection_alerts.sql
+var cacheProtectionAlertsSQL string
+
+func CacheProtectionAlerts() string { return cacheProtectionAlertsSQL }
+
 //go:embed sql/evaluate.sql
 var evaluateSQL string
 

@@ -16,6 +16,8 @@ platform:
   priority-cloud-database-observation-schedules: independent-instance-backup-and-restore-window-plans-with-account-cooldown-and-fenced-publication
   priority-cloud-database-protection-report: project-visible-backup-and-restore-evidence-freshness-with-schedule-status-and-keyset-pagination
   priority-cloud-database-protection-alerts: per-owned-instance-backup-and-restore-coverage-alerts-from-enabled-schedules-and-transactional-notification
+  priority-cloud-cache-protection-report: project-visible-instance-and-cluster-backup-coverage-with-freshness-expiry-and-schedule-status
+  priority-cloud-cache-protection-alerts: per-owned-cache-coverage-from-enabled-schedules-with-verified-recovery-and-transactional-notification
   billing-allocation-publication: owner-admin-preview-report-and-policy-digest-revision-fence-and-transactional-audit
   priority-cloud-dns-record-update: approved-active-address-and-ttl-update-with-exact-readback
   priority-cloud-dns-cname-cycle-check: same-zone-snapshot-and-provider-readback-on-create-update-enable

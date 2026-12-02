@@ -1,0 +1,12 @@
+{
+  "ui.cache_protection_title": "缓存备份覆盖",
+  "ui.cache_protection_all": "全部缓存实例",
+  "ui.cache_protection_summary": "缓存备份覆盖汇总",
+  "ui.cache_protection_details": "缓存备份覆盖明细",
+  "ui.cache_protection_visible": "可见缓存实例",
+  "ui.cache_protection_hint": "报告按最近一次完整采集评估实例级或集群级备份。恢复能力需要实际演练验证。",
+  "ui.cache_protection_reading": "正在读取缓存备份覆盖报告",
+  "ui.cache_protection_alert": "缓存备份覆盖不足",
+  "ui.cache_protection_restored": "备份覆盖恢复",
+  "ui.cache_protection_monitoring_ended": "缓存备份监测结束"
+}

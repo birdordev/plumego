@@ -2,15 +2,9 @@ import { translate } from '../../../shared/i18n/runtime'
 import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
 import { SelectField } from '../../../shared/components/SelectField'
 
-const findings = [
-  ['', translate('ui.all_databases')],
-  ['backup_attention', translate('ui.backup_needs_attention')],
-  ['recovery_attention', translate('ui.restore_window_needs_attention')],
-  ['inventory_unavailable', translate('ui.asset_inventory_pending_confirmation')],
-  ['refresh_failed', translate('ui.enable_schedule_refreshing_anomaly')],
-] as const
-
-export function DatabaseProtectionFilters({ filters, apply }: { filters: string; apply: (input: string) => void }) {
+export function ProtectionFilters({ filters, apply, findings }: {
+  filters: string; apply: (input: string) => void; findings: readonly (readonly [string, string])[]
+}) {
   return <CollectionFilters values={filters} onApply={apply}>{(values) => <>
     <SelectField label={translate('ui.cloud_provider')} name="provider" initialValue={values.get('provider')}
       options={[['', translate('ui.all_manufacturers')], ['tencent-cvm', translate('ui.it_s_a_twilight')], ['alibaba-ecs', translate('ui.aliyun')], ['huawei-ecs', translate('ui.the_clouds_of_hua')]]} />

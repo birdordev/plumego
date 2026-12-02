@@ -34,9 +34,9 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	if !watchOnly {
 		check, cancel := context.WithTimeout(ctx, time.Second)
 		var ready bool
-		err := db.QueryRowContext(check, "SELECT count(*)=7 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4,$5,$6,$7)",
+		err := db.QueryRowContext(check, "SELECT count(*)=8 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4,$5,$6,$7,$8)",
 			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration,
-			inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration).Scan(&ready)
+			inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration).Scan(&ready)
 		cancel()
 		if err != nil || !ready {
 			return errors.New("inventory controller schema is unavailable; run cloud-manager migrate")

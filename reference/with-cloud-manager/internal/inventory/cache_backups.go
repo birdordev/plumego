@@ -19,10 +19,12 @@ const CacheBackupsMigration = "0269_cache_backups"
 var ErrCacheBackupsNotFound = errors.New("cache backup snapshot unavailable")
 var ErrCacheBackupsChanged = errors.New("cache backup snapshot changed")
 
-const currentObservedCache = `s.kind='cache-instance' AND o.cache_instance->>'engine'='redis'
+const currentCacheInventory = `s.kind='cache-instance' AND o.cache_instance IS NOT NULL
 	AND o.removed_at IS NULL AND o.missing_generation IS NULL
 	AND a.mode IN ('read_only','write_enabled') AND a.credential_revision=s.credential_revision
 	AND a.remote_identity<>''`
+
+const currentObservedCache = currentCacheInventory + " AND o.cache_instance->>'engine'='redis'"
 
 const observedCacheJoin = ` FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 	JOIN cmp_inventory_objects AS o USING (scope_id)`
@@ -105,6 +107,7 @@ func (s Store) PrepareCacheBackups(ctx context.Context, key Key, id string, revi
 	if err != nil {
 		return nil, err
 	}
+	coveredAt, coveredUntil := cacheBackupCoverageProjection(backups, end)
 	return func(ctx context.Context, tx *sql.Tx) error {
 		var current int64
 		err := tx.QueryRowContext(ctx, "SELECT s.scope_id"+selectObservedCache+`
@@ -118,15 +121,27 @@ func (s Store) PrepareCacheBackups(ctx context.Context, key Key, id string, revi
 			return err
 		}
 		result, err := tx.ExecContext(ctx, `INSERT INTO cmp_cache_backups AS saved
-			(scope_id,external_id,product,credential_revision,refresh_started_at,observed_at,window_start,window_end,backups)
-			VALUES ($1,$2,$3,$4,$5,clock_timestamp(),$6,$7,$8::jsonb)
+			(scope_id,external_id,product,credential_revision,refresh_started_at,observed_at,window_start,window_end,backups,
+				coverage_refresh_started_at,coverage_ready_at,coverage_expires_at)
+			VALUES ($1,$2,$3,$4,$5,clock_timestamp(),$6,$7,$8::jsonb,$5,$9,$10)
 			ON CONFLICT (scope_id,external_id) DO UPDATE SET product=EXCLUDED.product,credential_revision=EXCLUDED.credential_revision,
 				refresh_started_at=EXCLUDED.refresh_started_at,observed_at=EXCLUDED.observed_at,window_start=EXCLUDED.window_start,
-				window_end=EXCLUDED.window_end,backups=EXCLUDED.backups
+				window_end=EXCLUDED.window_end,backups=EXCLUDED.backups,coverage_refresh_started_at=EXCLUDED.coverage_refresh_started_at,
+				coverage_ready_at=EXCLUDED.coverage_ready_at,coverage_expires_at=EXCLUDED.coverage_expires_at
 			WHERE (saved.credential_revision,saved.refresh_started_at) < (EXCLUDED.credential_revision,EXCLUDED.refresh_started_at)`,
-			scopeID, id, details.Product, revision, started, start, end, string(data))
+			scopeID, id, details.Product, revision, started, start, end, string(data), coveredAt, coveredUntil)
 		return checkObservationWrite(result, err)
 	}, nil
+}
+
+func cacheBackupCoverageProjection(backups []provider.CacheBackup, at time.Time) (started, expires *time.Time) {
+	for _, backup := range backups {
+		if backup.Status == "ready" && backup.Scope != "node" && (backup.Restorable == nil || *backup.Restorable) &&
+			(backup.ExpiresAt == nil || backup.ExpiresAt.After(at)) && (backup.EndedAt == nil || !backup.EndedAt.After(at)) {
+			return &backup.StartedAt, backup.ExpiresAt
+		}
+	}
+	return nil, nil
 }
 
 func (s Store) ReadCacheBackups(ctx context.Context, token string, q BackupSnapshotQuery) (CacheBackupPage, error) {

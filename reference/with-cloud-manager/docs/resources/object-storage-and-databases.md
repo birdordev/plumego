@@ -355,6 +355,24 @@ cloud-manager assets cache-backups TENANT PROJECT CACHE_ID --account ACCOUNT --r
 
 每次采集前后核对实例身份和产品。只有完整、无重复的结果才替换上一份快照，最多保留 5,000 条。限流、异常分页、实例变化或凭据轮换会阻止对应结果发布。停用账号或轮换凭据后会撤下旧快照。备份名、备注、下载链接、连接信息和原始厂商响应均在适配器中丢弃。恢复资格只反映厂商元数据，实际恢复需另行验证。
 
+## 缓存备份覆盖和告警
+
+执行 `cloud-manager migrate` 应用 `0270_cache_protection`，再升级 API、盘点控制器和告警进程。控制台「治理 → 缓存备份覆盖」、项目 API `GET /v1/tenants/{tenant}/projects/{project}/governance/cache-protection` 和 CLI 使用同一项目授权及报告。
+
+```sh
+cloud-manager governance cache-protection TENANT PROJECT \
+  --provider alibaba-ecs --finding backup_attention
+cloud-manager alerts list TENANT PROJECT --rule cache_backup_coverage
+```
+
+报告分开判定采集新鲜度和备份年龄，两项默认均为 86400 秒。只统计采集窗口内厂商标记为已完成、未明确标记为不可恢复的实例或集群级备份。提供到期时间时，记录须在有效期内。仅有节点记录时显示缺少整实例备份证据。最新备份到期后会回查较早但仍有效的备份。用 `window_seconds` 和 `max_age_seconds` 调整判断窗口。报告区分资产不可确认、产品不适用、无观测、过期观测、缺少符合条件的备份及备份超龄。当前凭据下的采集失败或限流单独计数。
+
+`finding` 支持 `inventory_unavailable`、`backup_attention` 和 `refresh_failed`，只影响明细。汇总涵盖所选厂商、账号和地域的所有可见实例。按账号、地域和资产 ID 分页，续页时保留筛选条件，并把 `next` 传给 `after`。控制台可以跳转到对应实例的资产清单。
+
+具有已启用 `cache-backups` 计划的项目自有实例，在最近 24 小时内的快照确认备份缺失或过旧时，触发一条 `cache_backup_coverage` 告警。过期快照、凭据换代或晚于正向快照的采集失败会保持已有告警。新快照确认覆盖恢复时，按既有告警原因 `aligned` 关闭，控制台显示「备份覆盖恢复」。停用计划、资产移除或移出项目时，按 `monitoring_ended` 关闭。项目管理员可确认告警，事件订阅方可接收触发和关闭通知。
+
+快照写入时同时保存覆盖判断所需的时间戳。旧快照、旧版进程刷新或最新备份到期时，按当前快照重新计算。回退告警进程前先处理已开启的缓存备份告警，旧版进程不会评估该规则。备份覆盖用于治理排查，实际可恢复性须通过厂商沙箱和恢复演练验证。
+
 ## 托管缓存改名
 
 腾讯云 Redis、阿里云 Tair 和华为云 DCS 的 Redis 兼容实例支持单资源显示名变更。执行 `cloud-manager migrate` 后部署 API、Worker 和事件发布器。Worker 的私有账号配置项 `"allow_cache_rename": true` 默认关闭，按账号完成沙箱验收后启用。

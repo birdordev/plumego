@@ -1,6 +1,7 @@
 package governance
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -19,9 +20,9 @@ import (
 const InventoryFreshnessRoute = transport.GovernanceRoute + "/inventory-freshness"
 const BucketProtectionRoute = transport.GovernanceRoute + "/bucket-protection"
 
-func DatabaseProtectionHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
-	return assets.ServeInventory(databaseProtectionQuery, store.DatabaseProtection,
-		func(w http.ResponseWriter, r *http.Request, result inventory.DatabaseProtectionReport) error {
+func ProtectionHandler[T any](read func(context.Context, string, inventory.ProtectionQuery) (T, error), logger plumelog.StructuredLogger) http.Handler {
+	return assets.ServeInventory(protectionQuery, read,
+		func(w http.ResponseWriter, r *http.Request, result T) error {
 			return contract.WriteResponse(w, r, http.StatusOK, result, nil)
 		}, logger)
 }

@@ -85,6 +85,13 @@ func testCacheBackups(t *testing.T, f *cacheBackupFixture) {
 		(f.vendor == provider.TencentCVM && record.SizeBytes != nil) {
 		t.Fatalf("incorrect vendor metadata: %+v", record)
 	}
+	var projectionCurrent bool
+	var readyAt time.Time
+	err := db.QueryRowContext(t.Context(), `SELECT coverage_refresh_started_at=refresh_started_at,coverage_ready_at
+		FROM cmp_cache_backups WHERE external_id=$1`, f.id).Scan(&projectionCurrent, &readyAt)
+	if err != nil || !projectionCurrent || !readyAt.Equal(record.StartedAt) {
+		t.Fatalf("cache refresh did not publish its coverage projection: current=%t ready=%v error=%v", projectionCurrent, readyAt, err)
+	}
 	get(path+"&offset=100", http.StatusBadRequest)
 	stamp := first.ObservedAt.Format(time.RFC3339Nano)
 	query.Set("observed_at", stamp)

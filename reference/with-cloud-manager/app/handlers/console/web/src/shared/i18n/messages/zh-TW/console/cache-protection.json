@@ -1,0 +1,12 @@
+{
+  "ui.cache_protection_title": "快取備份覆蓋",
+  "ui.cache_protection_all": "所有快取執行個體",
+  "ui.cache_protection_summary": "快取備份覆蓋摘要",
+  "ui.cache_protection_details": "快取備份覆蓋明細",
+  "ui.cache_protection_visible": "可見快取執行個體",
+  "ui.cache_protection_hint": "報告依最近一次完整採集評估執行個體或叢集層級的備份。還原能力需要實際演練確認。",
+  "ui.cache_protection_reading": "正在讀取快取備份覆蓋報告",
+  "ui.cache_protection_alert": "快取備份覆蓋不足",
+  "ui.cache_protection_restored": "備份覆蓋恢復",
+  "ui.cache_protection_monitoring_ended": "快取備份監控結束"
+}
