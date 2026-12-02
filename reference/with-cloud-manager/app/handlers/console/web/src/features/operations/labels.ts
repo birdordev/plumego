@@ -35,6 +35,7 @@ export const actions: Readonly<Partial<Record<string, string>>> = {
   'retire-instance': translate('ui.decommissioned_cvm'),
   'create-volume': translate('ui.create_clouds'),
   'release-volume': translate('ui.release_the_clouds'),
+  'enable-bucket-public-access-block': translate('ui.request_enable_bucket_public_access_block'),
   'enable-bucket-encryption': translate('ui.enable_the_default_encryption_of_the_object_barrel'),
   'set-bucket-versioning': translate('ui.control_changes_to_object_barrel_version'),
   'resize-instance': translate('ui.instance_specification_changes'),

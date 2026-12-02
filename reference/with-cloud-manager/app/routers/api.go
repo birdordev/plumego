@@ -83,7 +83,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
 		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
 		operations.CacheBackupCreationMigration, operations.TencentCacheBackupMigration, operations.AlibabaCacheBackupMigration,
-		operations.AlibabaCacheBackupCheckpointsMigration, operations.CacheRecoveryMigration, operations.AlibabaCacheRecoveryMigration, operations.HuaweiCacheRecoveryMigration, operations.AlibabaClassicCacheRecoveryMigration, operations.CacheRecoverySourcesMigration, operations.HuaweiClusterCacheRecoveryMigration)
+		operations.AlibabaCacheBackupCheckpointsMigration, operations.CacheRecoveryMigration, operations.AlibabaCacheRecoveryMigration, operations.HuaweiCacheRecoveryMigration, operations.AlibabaClassicCacheRecoveryMigration, operations.CacheRecoverySourcesMigration, operations.HuaweiClusterCacheRecoveryMigration, operations.BucketPublicAccessBlockEnableMigration)
 	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration,
 		inventory.TagPolicyAlertsMigration, operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration,
 		operations.QueueFindingsMigration, operations.ObservationQueueRepairMigration, operations.PowerObservationMigration,
@@ -154,6 +154,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Get(assets.DNSRecordsRoute, assets.DNSRecordsHandler(store, app.Logger())),
 		app.Get(assets.BucketVersioningRoute, assets.BucketSettingHandler(store.ReadBucketVersioning, app.Logger())),
 		app.Post(operationhttp.BucketEncryptionEnableRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitBucketEncryption, operationhttp.BucketEncryptionRevisionError, receipts)),
+		app.Post(operationhttp.BucketPublicAccessBlockEnableRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitBucketPublicAccessBlockEnable, operationhttp.BucketPublicAccessBlockRevisionError, receipts)),
 		app.Post(operationhttp.BucketVersioningChangeRoute, operationhttp.VersionedOperationHandler(operationStore.SubmitBucketVersioning, operationhttp.BucketVersioningRevisionError, receipts)),
 		app.Get(assets.BucketEncryptionRoute, assets.BucketSettingHandler(store.ReadBucketEncryption, app.Logger())),
 		app.Get(assets.BucketACLRoute, assets.BucketSettingHandler(store.ReadBucketACL, app.Logger())),

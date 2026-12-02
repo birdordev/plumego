@@ -346,7 +346,8 @@ providers:
     object-bucket-inventory: alibaba-oss-owned-paginated
     object-bucket-default-encryption: sse-mode-snapshot-with-incarnation-check
     object-bucket-acl: oss-canned-bucket-acl
-    object-bucket-public-access-block: oss-bucket-level-read-only
+    object-bucket-public-access-block: oss-bucket-level-read-and-independently-approved-enable
+    object-bucket-public-access-block-enable-config: allow_bucket_public_access_block_enable
     object-bucket-encryption-enable: independently-approved-unconfigured-to-aes256
     object-bucket-versioning: read-only-incarnation-checked-snapshot
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant
@@ -381,7 +382,7 @@ providers:
     load-balancer-classic-virtual-group-attach: same-vpc-running-ecs-fixed-port-zero-weight-with-readback
     instance-resize-config: instance_resize_sizes
     instance-resize-observation: same-zone-configured-type-observed-before-separate-start
-    actions: [create-instance, resize-instance, start-instance, stop-instance, reboot-instance, retire-instance, attach-volume, detach-volume, create-volume, resize-volume, release-volume, delete-instance, create-network, delete-network, create-subnet, delete-subnet, create-security-group, delete-security-group, create-security-group-rule, revoke-security-group-rule, create-elastic-ip, bind-elastic-ip, unbind-elastic-ip, release-elastic-ip, create-snapshot, delete-snapshot, restore-snapshot, rollback-snapshot, create-image, copy-image, delete-image, rename-load-balancer, rename-load-balancer-listener, rename-load-balancer-target-group, set-load-balancer-backend-weight, detach-load-balancer-backend, attach-load-balancer-backend, set-dns-record-status, update-dns-record, create-dns-record, delete-dns-record, scale-workload, rename-database-instance, recover-database-instance, rename-cache-instance, create-cache-backup, recover-cache-instance, set-bucket-versioning, enable-bucket-encryption]
+    actions: [create-instance, resize-instance, start-instance, stop-instance, reboot-instance, retire-instance, attach-volume, detach-volume, create-volume, resize-volume, release-volume, delete-instance, create-network, delete-network, create-subnet, delete-subnet, create-security-group, delete-security-group, create-security-group-rule, revoke-security-group-rule, create-elastic-ip, bind-elastic-ip, unbind-elastic-ip, release-elastic-ip, create-snapshot, delete-snapshot, restore-snapshot, rollback-snapshot, create-image, copy-image, delete-image, rename-load-balancer, rename-load-balancer-listener, rename-load-balancer-target-group, set-load-balancer-backend-weight, detach-load-balancer-backend, attach-load-balancer-backend, set-dns-record-status, update-dns-record, create-dns-record, delete-dns-record, scale-workload, rename-database-instance, recover-database-instance, rename-cache-instance, create-cache-backup, recover-cache-instance, set-bucket-versioning, enable-bucket-encryption, enable-bucket-public-access-block]
     instance-retirement-observation: scoped-instance-detail-status-and-system-disk-absence-with-ledger-guard
     instance-deletion-preservation: durable-disk-set-review-resume-and-two-scoped-instance-absence-and-disk-presence-rounds
     security-group-local-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
@@ -411,7 +412,7 @@ providers:
     snapshot-deletion-confirmation: two-scoped-absence-observations
     snapshot-create-recovery: observe-scoped-source-and-marker-or-manual-review
     snapshot-create-local-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
-    approvals: [resize-instance, detach-volume, create-volume, resize-volume, release-volume, delete-instance, create-security-group-rule, revoke-security-group-rule, delete-network, delete-subnet, delete-security-group, create-elastic-ip, bind-elastic-ip, unbind-elastic-ip, release-elastic-ip, create-snapshot, delete-snapshot, restore-snapshot, rollback-snapshot, create-image, copy-image, delete-image, rename-load-balancer, rename-load-balancer-listener, rename-load-balancer-target-group, set-load-balancer-backend-weight, detach-load-balancer-backend, attach-load-balancer-backend, set-dns-record-status, update-dns-record, create-dns-record, delete-dns-record, scale-workload, rename-database-instance, recover-database-instance, rename-cache-instance, create-cache-backup, recover-cache-instance, set-bucket-versioning, enable-bucket-encryption]
+    approvals: [resize-instance, detach-volume, create-volume, resize-volume, release-volume, delete-instance, create-security-group-rule, revoke-security-group-rule, delete-network, delete-subnet, delete-security-group, create-elastic-ip, bind-elastic-ip, unbind-elastic-ip, release-elastic-ip, create-snapshot, delete-snapshot, restore-snapshot, rollback-snapshot, create-image, copy-image, delete-image, rename-load-balancer, rename-load-balancer-listener, rename-load-balancer-target-group, set-load-balancer-backend-weight, detach-load-balancer-backend, attach-load-balancer-backend, set-dns-record-status, update-dns-record, create-dns-record, delete-dns-record, scale-workload, rename-database-instance, recover-database-instance, rename-cache-instance, create-cache-backup, recover-cache-instance, set-bucket-versioning, enable-bucket-encryption, enable-bucket-public-access-block]
   huawei-ecs:
     verification: pending-sandbox
     native-console: approved-once-same-origin-vnc-with-exact-configured-relay-and-active-revocation
@@ -449,7 +450,8 @@ providers:
     object-bucket-inventory: huawei-obs-owned-object-buckets
     object-bucket-default-encryption: sse-mode-snapshot-with-bucket-scoped-temporary-credentials
     object-bucket-acl: obs-everyone-and-wildcard-account-grants
-    object-bucket-public-access-block: obs-bucket-level-four-switches-read-only
+    object-bucket-public-access-block: obs-bucket-level-four-switches-read-and-independently-approved-enable
+    object-bucket-public-access-block-enable-config: allow_bucket_public_access_block_enable
     object-bucket-encryption-enable: independently-approved-unconfigured-to-aes256
     object-bucket-versioning: read-only-incarnation-checked-snapshot-with-bucket-scoped-temporary-credentials
     object-bucket-missing-evidence: account-wide-owner-checked-list-and-creation-instant
@@ -480,7 +482,7 @@ providers:
     load-balancer-backend-attach: approved-owned-instance-in-same-vpc-with-zero-initial-weight
     instance-resize-config: instance_resize_sizes
     instance-resize-observation: scoped-job-and-stopped-target-type
-    actions: [create-instance, resize-instance, start-instance, stop-instance, reboot-instance, retire-instance, attach-volume, detach-volume, create-volume, resize-volume, release-volume, delete-instance, create-network, delete-network, create-subnet, delete-subnet, create-security-group, delete-security-group, create-security-group-rule, revoke-security-group-rule, create-elastic-ip, bind-elastic-ip, unbind-elastic-ip, release-elastic-ip, create-snapshot, delete-snapshot, restore-snapshot, rollback-snapshot, create-image, copy-image, delete-image, rename-load-balancer, rename-load-balancer-listener, rename-load-balancer-target-group, set-load-balancer-backend-weight, detach-load-balancer-backend, attach-load-balancer-backend, set-dns-record-status, update-dns-record, create-dns-record, delete-dns-record, scale-workload, rename-database-instance, recover-database-instance, rename-cache-instance, create-cache-backup, recover-cache-instance, set-bucket-versioning, enable-bucket-encryption]
+    actions: [create-instance, resize-instance, start-instance, stop-instance, reboot-instance, retire-instance, attach-volume, detach-volume, create-volume, resize-volume, release-volume, delete-instance, create-network, delete-network, create-subnet, delete-subnet, create-security-group, delete-security-group, create-security-group-rule, revoke-security-group-rule, create-elastic-ip, bind-elastic-ip, unbind-elastic-ip, release-elastic-ip, create-snapshot, delete-snapshot, restore-snapshot, rollback-snapshot, create-image, copy-image, delete-image, rename-load-balancer, rename-load-balancer-listener, rename-load-balancer-target-group, set-load-balancer-backend-weight, detach-load-balancer-backend, attach-load-balancer-backend, set-dns-record-status, update-dns-record, create-dns-record, delete-dns-record, scale-workload, rename-database-instance, recover-database-instance, rename-cache-instance, create-cache-backup, recover-cache-instance, set-bucket-versioning, enable-bucket-encryption, enable-bucket-public-access-block]
     instance-retirement-observation: target-bound-job-and-exact-ecs-evs-absence-with-atomic-system-disk-removal
     security-group-local-evidence: scoped-iam-tls-protocol-fixture-and-postgresql
     elastic-ip-create-recovery: observe-scoped-allocation-marker-or-manual-review
@@ -509,7 +511,7 @@ providers:
     snapshot-deletion-confirmation: two-scoped-absence-observations
     snapshot-create-recovery: observe-scoped-source-and-marker-or-manual-review
     snapshot-create-local-evidence: scoped-iam-tls-protocol-fixture-and-postgresql
-    approvals: [resize-instance, detach-volume, create-volume, resize-volume, release-volume, delete-instance, create-security-group-rule, revoke-security-group-rule, delete-network, delete-subnet, delete-security-group, create-elastic-ip, bind-elastic-ip, unbind-elastic-ip, release-elastic-ip, create-snapshot, delete-snapshot, restore-snapshot, rollback-snapshot, create-image, copy-image, delete-image, rename-load-balancer, rename-load-balancer-listener, rename-load-balancer-target-group, set-load-balancer-backend-weight, detach-load-balancer-backend, attach-load-balancer-backend, set-dns-record-status, update-dns-record, create-dns-record, delete-dns-record, scale-workload, rename-database-instance, recover-database-instance, rename-cache-instance, create-cache-backup, recover-cache-instance, set-bucket-versioning, enable-bucket-encryption]
+    approvals: [resize-instance, detach-volume, create-volume, resize-volume, release-volume, delete-instance, create-security-group-rule, revoke-security-group-rule, delete-network, delete-subnet, delete-security-group, create-elastic-ip, bind-elastic-ip, unbind-elastic-ip, release-elastic-ip, create-snapshot, delete-snapshot, restore-snapshot, rollback-snapshot, create-image, copy-image, delete-image, rename-load-balancer, rename-load-balancer-listener, rename-load-balancer-target-group, set-load-balancer-backend-weight, detach-load-balancer-backend, attach-load-balancer-backend, set-dns-record-status, update-dns-record, create-dns-record, delete-dns-record, scale-workload, rename-database-instance, recover-database-instance, rename-cache-instance, create-cache-backup, recover-cache-instance, set-bucket-versioning, enable-bucket-encryption, enable-bucket-public-access-block]
   aws-ec2:
     verification: pending-sandbox
     inventory-local-evidence: signed-sdk-tls-protocol-fixture

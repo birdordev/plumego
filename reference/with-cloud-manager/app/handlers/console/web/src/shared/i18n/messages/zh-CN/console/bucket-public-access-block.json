@@ -7,5 +7,9 @@
   "ui.bucket_public_access_block_incomplete": "桶级阻断未完全启用",
   "ui.bucket_public_access_block_needs_observation": "桶级阻断待观测",
   "ui.bucket_public_access_block_not_applicable": "不适用",
-  "ui.bucket_public_access_block_scope": "桶级公共访问阻断仅统计 OSS 和 OBS 的桶级配置。账号级设置及对象实际访问权限需单独核验。"
+  "ui.bucket_public_access_block_scope": "桶级公共访问阻断仅统计 OSS 和 OBS 的桶级配置。账号级设置及对象实际访问权限需单独核验。",
+  "ui.request_enable_bucket_public_access_block": "申请完全阻断公共访问",
+  "ui.bucket_public_access_block_enable_hint": "申请需要独立审批。开启后，依赖公开 ACL 或公开桶策略的访问可能中断。",
+  "ui.bucket_public_access_block_current": "当前公共访问阻断",
+  "ui.bucket_public_access_block_target": "目标公共访问阻断"
 }

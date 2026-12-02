@@ -234,8 +234,12 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 
 func writeBucketMutationFixtureProfile(t *testing.T, f *bucketFixture, ref string, allowVersioning, allowEncryption bool) string {
 	t.Helper()
-	config := publiccloud.Config{AccountID: f.account, Regions: []string{f.region}, BucketListAccountWide: true,
-		AllowBucketVersioningChanges: allowVersioning, AllowBucketEncryptionEnable: allowEncryption}
+	return writeFixtureBucketProfile(t, f, ref, publiccloud.Config{AllowBucketVersioningChanges: allowVersioning, AllowBucketEncryptionEnable: allowEncryption})
+}
+
+func writeFixtureBucketProfile(t *testing.T, f *bucketFixture, ref string, config publiccloud.Config) string {
+	t.Helper()
+	config.AccountID, config.Regions, config.BucketListAccountWide = f.account, []string{f.region}, true
 	if f.vendor == provider.HuaweiECS {
 		config.ProjectID, config.IAMToken = fixtureHuaweiProject, fixtureHuaweiIAM
 	} else {
@@ -258,7 +262,7 @@ func startBucketMutationFixtureWorker(t *testing.T, db *sql.DB, profile, setting
 	pitrExec(t, db, `CREATE SEQUENCE fixture_bucket_confirmation_conflict;
 		CREATE FUNCTION fixture_bucket_confirmation_retry() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
-			IF NEW.outcome_reason IN ('bucket_versioning_observed','bucket_encryption_observed')
+			IF NEW.outcome_reason IN ('bucket_versioning_observed','bucket_encryption_observed','bucket_public_access_block_observed')
 				AND NOT (SELECT is_called FROM fixture_bucket_confirmation_conflict) THEN
 				PERFORM nextval('fixture_bucket_confirmation_conflict');
 				RAISE EXCEPTION 'fixture bucket confirmation serialization failure' USING ERRCODE='40001';

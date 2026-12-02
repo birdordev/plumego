@@ -25,6 +25,9 @@ export const operationDetailSchema = operationSchema.extend({
     current_state: z.literal('unconfigured'),
     target_state: z.literal('aes256'),
   }).optional(),
+  bucket_public_access_block_intent: z.object({
+    location: z.string().min(1), current_state: z.enum(['disabled', 'partial']), target_state: z.literal('enabled'),
+  }).optional(),
   bucket_versioning_intent: z.object({
     location: z.string(),
     current_state: z.enum(['disabled', 'enabled', 'suspended']),

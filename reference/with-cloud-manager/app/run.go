@@ -523,6 +523,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateCacheRecovery(ctx, db); err != nil {
 		return errors.New("cache recovery migration failed")
 	}
+	if err := operations.MigrateBucketPublicAccessBlockEnable(ctx, db); err != nil {
+		return errors.New("bucket public access block operation migration failed")
+	}
 	return nil
 }
 

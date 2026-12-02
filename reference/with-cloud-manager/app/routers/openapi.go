@@ -698,6 +698,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + assets.DatabaseRestoreWindowsRoute:                                      assets.DatabaseRestoreWindowsOpenAPI(readAuth),
 		"GET " + assets.DNSRecordsRoute:                                                  dnsRecords,
 		"POST " + operationhttp.BucketEncryptionEnableRoute:                              bucketEncryptionEnable,
+		"POST " + operationhttp.BucketPublicAccessBlockEnableRoute:                       bucketPublicAccessBlockEnableOpenAPI(receiptOp("enableBucketPublicAccessBlock", "Request enabling bucket public access block with independent approval"), submit),
 		"POST " + operationhttp.BucketVersioningChangeRoute:                              bucketVersioningChange,
 		"GET " + assets.BucketVersioningRoute:                                            bucketSetting("readProjectBucketVersioning", "Versioning state is disabled, enabled or suspended."),
 		"GET " + assets.BucketEncryptionRoute:                                            bucketSetting("readProjectBucketEncryption", "Default server-side encryption mode is unconfigured, aes256, sm4 or kms."),

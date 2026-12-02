@@ -18,6 +18,10 @@ func BucketEncryptionMutationTarget(ctx context.Context, tx *sql.Tx, target Muta
 	return bucketSettingMutationTarget[provider.BucketEncryption](ctx, tx, bucketEncryptionTable, target, id)
 }
 
+func BucketPublicAccessBlockMutationTarget(ctx context.Context, tx *sql.Tx, target MutationTarget, id string) (string, provider.BucketPublicAccessBlock, error) {
+	return bucketSettingMutationTarget[provider.BucketPublicAccessBlock](ctx, tx, bucketPublicAccessBlockTable, target, id)
+}
+
 func bucketSettingMutationTarget[T bucketSettingValue](ctx context.Context, tx *sql.Tx, table string, target MutationTarget, id string) (string, T, error) {
 	var location string
 	var state T
@@ -39,6 +43,10 @@ func RecordObservedBucketVersioning(ctx context.Context, tx *sql.Tx, target Muta
 
 func RecordObservedBucketEncryption(ctx context.Context, tx *sql.Tx, target MutationTarget, id, location string, started time.Time) error {
 	return recordObservedBucketSetting(ctx, tx, bucketEncryptionTable, target, id, location, provider.BucketEncryptionAES256, started)
+}
+
+func RecordObservedBucketPublicAccessBlock(ctx context.Context, tx *sql.Tx, target MutationTarget, id, location string, started time.Time) error {
+	return recordObservedBucketSetting(ctx, tx, bucketPublicAccessBlockTable, target, id, location, provider.BucketPublicAccessBlockEnabled, started)
 }
 
 func recordObservedBucketSetting[T bucketSettingValue](ctx context.Context, tx *sql.Tx, table string,

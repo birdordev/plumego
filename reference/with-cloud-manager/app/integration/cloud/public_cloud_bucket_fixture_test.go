@@ -45,6 +45,7 @@ type bucketFixture struct {
 	settingFault                     func(http.ResponseWriter, *http.Request, string) bool
 	putVersioning                    func(http.ResponseWriter, *http.Request)
 	putEncryption                    func(http.ResponseWriter, *http.Request)
+	putPublicAccessBlock             func(http.ResponseWriter, *http.Request)
 	beforeList                       atomic.Pointer[func(context.Context) error]
 }
 
@@ -80,7 +81,8 @@ func (f *bucketFixture) serveBuckets(t *testing.T, w http.ResponseWriter, r *htt
 		})
 		writeSetting := slices.ContainsFunc(f.settingNames(), func(name string) bool {
 			return (f.putEncryption != nil && strings.Contains(policy, `"Action":["obs:bucket:PutEncryptionConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`)) ||
-				(f.putVersioning != nil && strings.Contains(policy, `"Action":["obs:bucket:PutBucketVersioning"],"Resource":["OBS:*:*:bucket:`+name+`"]`))
+				(f.putVersioning != nil && strings.Contains(policy, `"Action":["obs:bucket:PutBucketVersioning"],"Resource":["OBS:*:*:bucket:`+name+`"]`)) ||
+				(f.putPublicAccessBlock != nil && strings.Contains(policy, `"Action":["obs:bucket:PutBucketPublicAccessBlock"],"Resource":["OBS:*:*:bucket:`+name+`"]`))
 		})
 		if err != nil || r.Method != http.MethodPost || r.Header.Get("X-Auth-Token") != fixtureHuaweiIAM ||
 			!strings.Contains(policy, `"duration_seconds":900`) || strings.Count(policy, `"Effect":"Allow"`) != 1 ||
@@ -304,6 +306,8 @@ func (f *bucketFixture) serveBucketSetting(t *testing.T, w http.ResponseWriter, 
 			write = f.putVersioning
 		case "encryption":
 			write = f.putEncryption
+		case "publicAccessBlock":
+			write = f.putPublicAccessBlock
 		}
 	}
 	valid := slices.Contains(f.settingNames(), name) && (r.Method == http.MethodGet || write != nil) && r.URL.Path == "/" &&

@@ -7,5 +7,9 @@
   "ui.bucket_public_access_block_incomplete": "儲存桶層級阻擋未完全啟用",
   "ui.bucket_public_access_block_needs_observation": "儲存桶層級阻擋待觀測",
   "ui.bucket_public_access_block_not_applicable": "不適用",
-  "ui.bucket_public_access_block_scope": "儲存桶層級公開存取阻擋只統計 OSS 和 OBS 的儲存桶層級設定。帳號層級設定及物件實際存取權限需另行確認。"
+  "ui.bucket_public_access_block_scope": "儲存桶層級公開存取阻擋只統計 OSS 和 OBS 的儲存桶層級設定。帳號層級設定及物件實際存取權限需另行確認。",
+  "ui.request_enable_bucket_public_access_block": "申請完全阻擋公開存取",
+  "ui.bucket_public_access_block_enable_hint": "申請需要獨立核准。啟用後，依賴公開 ACL 或公開儲存桶原則的存取可能中斷。",
+  "ui.bucket_public_access_block_current": "目前公開存取阻擋",
+  "ui.bucket_public_access_block_target": "目標公開存取阻擋"
 }

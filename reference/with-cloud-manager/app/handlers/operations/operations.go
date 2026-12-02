@@ -23,6 +23,7 @@ const InstancesRoute = "/v1/tenants/:tenant/projects/:project/instances"
 const InstanceResizeRoute = InstancesRoute + "/resize"
 const InstancePowerCorrectionRoute = InstancesRoute + "/power-correction"
 const BucketEncryptionEnableRoute = "/v1/tenants/:tenant/projects/:project/object-buckets/encryption"
+const BucketPublicAccessBlockEnableRoute = "/v1/tenants/:tenant/projects/:project/object-buckets/public-access-block"
 const BucketVersioningChangeRoute = "/v1/tenants/:tenant/projects/:project/object-buckets/versioning"
 const ImagesRoute = "/v1/tenants/:tenant/projects/:project/images"
 
@@ -503,6 +504,11 @@ func CacheRenameRevisionError() error {
 func BucketEncryptionRevisionError() error {
 	return contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).
 		Message("current bucket revision and unconfigured encryption observation required").Build()
+}
+
+func BucketPublicAccessBlockRevisionError() error {
+	return contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).
+		Message("current bucket ownership revision and public access block observation required").Build()
 }
 
 func BucketVersioningRevisionError() error {

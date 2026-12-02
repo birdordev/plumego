@@ -58,6 +58,7 @@ type Operation struct {
 	VolumeReleaseIntent             *VolumeReleaseView             `json:"volume_release_intent,omitempty"`
 	VolumeCreationIntent            *provider.VolumeSpec           `json:"volume_creation_intent,omitempty"`
 	BucketEncryptionIntent          *BucketEncryptionView          `json:"bucket_encryption_intent,omitempty"`
+	BucketPublicAccessBlockIntent   *BucketPublicAccessBlockView   `json:"bucket_public_access_block_intent,omitempty"`
 	BucketVersioningIntent          *BucketVersioningView          `json:"bucket_versioning_intent,omitempty"`
 	InstanceResizeIntent            *InstanceResizeView            `json:"instance_resize_intent,omitempty"`
 	VolumeResizeIntent              *VolumeResizeView              `json:"volume_resize_intent,omitempty"`
@@ -645,6 +646,13 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 				return err
 			}
 			op.BucketEncryptionIntent = &intent
+		}
+		if err == nil && op.Action == enableBucketPublicAccessBlock {
+			intent, err := readBucketPublicAccessBlockIntent(ctx, tx, op.ID)
+			if err != nil {
+				return err
+			}
+			op.BucketPublicAccessBlockIntent = intent
 		}
 		if err == nil && op.Action == setBucketVersioning {
 			var intent BucketVersioningView

@@ -14,7 +14,7 @@ export const bucketActions: ListAssetActions = (asset, { canExecute }) =>
       { label: translate('ui.view_default_encryption'), run: () => showSetting(asset, 'encryption', translate('ui.default_encryption_for_object_drums'), canExecute) },
       { label: translate('ui.bucket_acl_view'), run: () => showSetting(asset, 'acl', translate('ui.bucket_acl_title'), false) },
       ...(supportsBucketPublicAccessBlock(asset.provider) ? [{ label: translate('ui.bucket_public_access_block_view'),
-        run: () => showSetting(asset, 'public-access-block', translate('ui.bucket_public_access_block_title'), false) }] : [])]
+        run: () => showSetting(asset, 'public-access-block', translate('ui.bucket_public_access_block_title'), canExecute) }] : [])]
     : []
 
 function showSetting(asset: Asset, setting: 'versioning' | 'encryption' | 'acl' | 'public-access-block', title: string, canExecute: boolean) {
@@ -22,7 +22,7 @@ function showSetting(asset: Asset, setting: 'versioning' | 'encryption' | 'acl' 
   const base = projectURL()
   const target = base + '/assets/object-buckets/' + encodeURIComponent(asset.id) + '/' + setting + '?' + query
   const mutation = canExecute && asset.ownership_revision > 0 && !asset.name.includes('.')
-    ? { url: base + '/object-buckets/' + setting, account: asset.account, id: asset.id, revision: asset.ownership_revision }
+    ? { url: base + '/object-buckets/' + setting, account: asset.account, id: asset.id, revision: asset.ownership_revision, provider: asset.provider }
     : undefined
   openDetail(title, (stamp, signal) => (
     <Suspense fallback={<p role="status">{translate('ui.bucket_setting_loading', title)}</p>}>

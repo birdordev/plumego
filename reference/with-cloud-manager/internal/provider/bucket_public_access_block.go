@@ -22,3 +22,13 @@ func SupportsBucketPublicAccessBlock(vendor string) bool {
 type BucketPublicAccessBlockReader interface {
 	ReadBucketPublicAccessBlock(context.Context, Scope, string, string) (BucketPublicAccessBlock, error)
 }
+
+func (s BucketPublicAccessBlock) CanEnable(vendor string) bool {
+	return (s == BucketPublicAccessBlockDisabled && SupportsBucketPublicAccessBlock(vendor)) ||
+		(s == BucketPublicAccessBlockPartial && vendor == HuaweiECS)
+}
+
+type BucketPublicAccessBlockOperator interface {
+	BucketPublicAccessBlockReader
+	PrepareBucketPublicAccessBlockEnable(context.Context, Scope, string, string, BucketPublicAccessBlock) (func(context.Context) (string, error), error)
+}

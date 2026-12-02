@@ -6,13 +6,14 @@ import { DetailFields } from '../../../shared/components/DetailFields'
 import { bucketACLLabels, bucketEncryptionLabels, bucketPublicAccessBlockLabels, bucketVersioningLabels } from '../../../shared/display/bucket-settings'
 import { timestamp } from '../../../shared/display/time'
 import { request } from '../../session/client'
-import { EncryptionEnableForm, VersioningChangeForm, type BucketWriteTarget } from './BucketSettingForm'
+import { EncryptionEnableForm, PublicAccessBlockEnableForm, VersioningChangeForm, type BucketWriteTarget } from './BucketSettingForm'
 import { bucketACLSchema, bucketEncryptionSchema, bucketPublicAccessBlockSchema, bucketVersioningSchema } from './schema'
 
 type Snapshot = { state: string; observedAt: string } & (
   | { setting: 'versioning'; value: keyof typeof bucketVersioningLabels }
   | { setting: 'encryption'; value: keyof typeof bucketEncryptionLabels }
-  | { setting: 'acl' | 'public-access-block' }
+  | { setting: 'public-access-block'; value: keyof typeof bucketPublicAccessBlockLabels }
+  | { setting: 'acl' }
 )
 
 const readers = {
@@ -30,7 +31,7 @@ const readers = {
   },
   'public-access-block': async (target: string, signal: AbortSignal): Promise<Snapshot> => {
     const snapshot = await request(target, { signal }, bucketPublicAccessBlockSchema)
-    return { state: bucketPublicAccessBlockLabels[snapshot.state], observedAt: snapshot.observed_at, setting: 'public-access-block' }
+    return { state: bucketPublicAccessBlockLabels[snapshot.state], observedAt: snapshot.observed_at, setting: 'public-access-block', value: snapshot.state }
   },
 }
 
@@ -65,5 +66,8 @@ function BucketSettingSnapshot({ target, name, setting, signal, mutation, stamp 
       <VersioningChangeForm mutation={mutation} current={result.data.value} stamp={stamp} />}
     {mutation && result.data.setting === 'encryption' && result.data.value === 'unconfigured' &&
       <EncryptionEnableForm mutation={mutation} stamp={stamp} />}
+    {mutation && result.data.setting === 'public-access-block' &&
+      (result.data.value === 'disabled' || (result.data.value === 'partial' && mutation.provider === 'huawei-ecs')) &&
+      <PublicAccessBlockEnableForm mutation={mutation} current={result.data.value} stamp={stamp} />}
   </>
 }

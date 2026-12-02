@@ -10,7 +10,7 @@ import (
 )
 
 func isBucketSettingMutation(action string) bool {
-	return action == setBucketVersioning || action == enableBucketEncryption
+	return action == setBucketVersioning || action == enableBucketEncryption || action == enableBucketPublicAccessBlock
 }
 
 func (s Store) observeBucketSetting(ctx context.Context, task mq.Task, w work, eventPrefix string, observe func() (bool, error), confirm func(work, time.Time) error) (bool, error) {

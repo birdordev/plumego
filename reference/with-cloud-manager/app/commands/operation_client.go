@@ -46,6 +46,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   resize-instance-options --account ACCOUNT --region REGION --asset-id ID
   refresh-instance-resize-options --account ACCOUNT --region REGION --asset-id ID
   enable-bucket-encryption --idempotency-key KEY --if-match REVISION < request.json
+  enable-bucket-public-access-block --idempotency-key KEY --if-match REVISION < request.json
   set-bucket-versioning --idempotency-key KEY --if-match REVISION < request.json
   resize-instance --idempotency-key KEY --if-match REVISION < request.json
   correct-instance-power --idempotency-key KEY --if-match REVISION < request.json

@@ -9,6 +9,10 @@ import (
 
 func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
 	switch op.ResourceKind {
+	case provider.ObjectBucket:
+		if op.Action == enableBucketPublicAccessBlock {
+			return bucketPublicAccessBlockTopic, nil
+		}
 	case provider.CacheInstance:
 		if op.Action == createCacheBackup {
 			return cacheBackupEnqueueTopic(ctx, tx, op)

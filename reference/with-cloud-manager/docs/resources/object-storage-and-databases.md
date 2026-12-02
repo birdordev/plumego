@@ -130,6 +130,21 @@ cloud-manager assets bucket-public-access-block TENANT PROJECT BUCKET_ID --accou
 
 项目 API `GET /v1/tenants/{tenant}/projects/{project}/assets/object-buckets/{asset}/public-access-block?account=ACCOUNT` 返回状态和采集时间。控制台的 OSS 和 OBS 桶详情提供相同快照。配置只反映桶级控制，评估实际访问还需核对账号级阻断、桶策略、对象 ACL 和访问点权限。
 
+### 申请启用桶级公共访问阻断
+
+具有操作权限的项目成员可在「资源清单 → 对象桶 → 查看公共访问阻断」提交申请。项目 API 为 `POST /v1/tenants/{tenant}/projects/{project}/object-buckets/public-access-block`。请求携带 `Idempotency-Key`、归属版本 `If-Match` 和已观测的当前状态。OSS 接受 `disabled`，OBS 接受 `disabled` 或 `partial`。OSS 开启桶级开关，OBS 同时开启四项阻断。提交前应核对依赖公开授权的访问链路，启用后这类访问可能中断。 [OSS 桶级写入](https://www.alibabacloud.com/help/en/oss/developer-reference/putbucketpublicaccessblock) · [OBS 桶级写入](https://support.huaweicloud.com/intl/en-us/api-obs/obs_04_0174.html)
+
+```sh
+cloud-manager operations enable-bucket-public-access-block TENANT PROJECT \
+  --idempotency-key KEY --if-match 3 <<'JSON'
+{"account":"ACCOUNT","asset_id":"BUCKET@2025-01-01T00:00:00Z","current_state":"disabled"}
+JSON
+```
+
+申请需要独立审批。Worker 发出 PUT 前重新核对桶的创建时间、归属版本和云端当前状态。回执缺失时通过只读续查确认结果，确认后原子更新防护快照和操作事件。
+
+执行 `cloud-manager migrate` 应用 `0281_bucket_public_access_block_enable` 后升级 API 和 Worker。派发需要账号允许写入，并开启默认关闭的 Worker 私有设置 `allow_bucket_public_access_block_enable`。已设置发布规则的账号须允许 `global` 范围内的 `enable-bucket-public-access-block`。授权应覆盖自有桶列表、目标桶的公共访问阻断读取，以及 `oss:PutBucketPublicAccessBlock` 或 `obs:bucket:PutBucketPublicAccessBlock`。OBS 写入使用限定到目标桶和单一动作的 IAM 临时凭据。回退前排空 `cmp.bucket.public-access-block.v1` 队列。
+
 ## 对象桶防护报告
 
 控制台「治理 → 对象桶防护」和项目 API `GET /v1/tenants/{tenant}/projects/{project}/governance/bucket-protection` 汇总三家云的桶默认加密、版本控制、ACL 和观测覆盖。点击桶名可打开带账号和完整资产 ID 筛选的资源清单。报告从本地资产库和已采集快照读取，可按厂商、账号和实际地域筛选。

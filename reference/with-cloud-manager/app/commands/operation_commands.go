@@ -147,6 +147,8 @@ func PlanOperationRequest(base *url.URL, args []string) (projecthttp.Request, er
 		return plan, err
 	case "enable-bucket-encryption":
 		return planOperationSubmission(project.JoinPath("object-buckets", "encryption"), args[0], args[3:])
+	case "enable-bucket-public-access-block":
+		return planOperationSubmission(project.JoinPath("object-buckets", "public-access-block"), args[0], args[3:])
 	case "set-bucket-versioning":
 		return planOperationSubmission(project.JoinPath("object-buckets", "versioning"), args[0], args[3:])
 	case "resize-instance":
@@ -230,7 +232,7 @@ func planOperationSubmission(target *url.URL, command string, args []string) (pr
 	flags.SetOutput(io.Discard)
 	key := flags.String("idempotency-key", "", "")
 	var match string
-	requireMatch := command == "request-reclaim" || command == "bare-metal-pxe" || command == "bare-metal-power" || command == "retire-instance" || command == "release-volume" || command == "resize-volume" || command == "resize-instance" || command == "set-bucket-versioning" || command == "enable-bucket-encryption" || command == "rename-database-instance" || command == "recover-database-instance" || command == "rename-cache-instance" || command == "create-cache-backup" || command == "recover-cache-instance" || command == "scale-workload" || command == "create-dns-record" || command == "delete-dns-record" || command == "set-dns-record-status" || command == "update-dns-record" || command == "submit" || command == "delete-network" || command == "rename-load-balancer" || command == "rename-load-balancer-listener" || command == "rename-load-balancer-target-group" || command == "set-load-balancer-backend-weight" || command == "detach-load-balancer-backend" || command == "attach-load-balancer-backend" || command == "revoke-security-rule" || command == "release-elastic-ip" ||
+	requireMatch := command == "request-reclaim" || command == "bare-metal-pxe" || command == "bare-metal-power" || command == "retire-instance" || command == "release-volume" || command == "resize-volume" || command == "resize-instance" || command == "set-bucket-versioning" || command == "enable-bucket-encryption" || command == "enable-bucket-public-access-block" || command == "rename-database-instance" || command == "recover-database-instance" || command == "rename-cache-instance" || command == "create-cache-backup" || command == "recover-cache-instance" || command == "scale-workload" || command == "create-dns-record" || command == "delete-dns-record" || command == "set-dns-record-status" || command == "update-dns-record" || command == "submit" || command == "delete-network" || command == "rename-load-balancer" || command == "rename-load-balancer-listener" || command == "rename-load-balancer-target-group" || command == "set-load-balancer-backend-weight" || command == "detach-load-balancer-backend" || command == "attach-load-balancer-backend" || command == "revoke-security-rule" || command == "release-elastic-ip" ||
 		command == "bind-elastic-ip" || command == "unbind-elastic-ip" || command == "create-snapshot" || command == "delete-snapshot" || command == "delete-image" || command == "create-image" || command == "copy-image" || command == "restore-snapshot" || command == "rollback-snapshot" || command == "correct-instance-power"
 	if requireMatch || command == "create-network" {
 		flags.Func("if-match", "", func(value string) error {

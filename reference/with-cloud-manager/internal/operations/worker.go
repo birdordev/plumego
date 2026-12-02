@@ -40,6 +40,7 @@ type work struct {
 	volumeSpec               provider.VolumeSpec
 	bucketVersioning         provider.BucketVersioningChange
 	bucketEncryptionLocation string
+	bucketPublicAccessBlock  BucketPublicAccessBlockView
 	instanceResize           provider.InstanceResize
 	volumeResize             provider.VolumeResize
 	workloadScale            provider.WorkloadScaleChange
@@ -95,7 +96,7 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	}
 	topics := []string{topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
 		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, alibabaClassicListenerRenameTopic,
-		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic}
+		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic, bucketPublicAccessBlockTopic}
 	tasks, err := s.reserveWorkerTask(claim, mq.ReserveOptions{Topics: topics, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
 	if claimErr := claim.Err(); claimErr != nil && errors.Is(err, sql.ErrTxDone) {
 		// 取消可能先触发 database/sql 自动回滚，再由提交返回已结束事务。
@@ -215,7 +216,7 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 		}
 		scope.Kind = provider.BareMetal
 	}
-	if w.Status == "queued" && (scope.Kind == provider.BareMetal || w.Action == enableBucketEncryption || w.Action == setBucketVersioning || w.Action == createCacheBackup || w.Action == recoverCacheInstance) {
+	if w.Status == "queued" && (scope.Kind == provider.BareMetal || isBucketSettingMutation(w.Action) || w.Action == createCacheBackup || w.Action == recoverCacheInstance) {
 		guard, ok := client.(provider.OperationWriteGuard)
 		if !ok {
 			return false, s.endUnavailable(ctx, task, w)
@@ -304,6 +305,9 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 	}
 	if w.Action == enableBucketEncryption {
 		return s.processBucketEncryption(ctx, task, w, client, scope)
+	}
+	if w.Action == enableBucketPublicAccessBlock {
+		return s.processBucketPublicAccessBlock(ctx, task, w, client, scope)
 	}
 	if w.Action == setBucketVersioning {
 		return s.processBucketVersioning(ctx, task, w, client, scope)
@@ -580,6 +584,10 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 			return mq.ErrLeaseLost
 		}
 		switch task.Topic {
+		case bucketPublicAccessBlockTopic:
+			if w.Action != enableBucketPublicAccessBlock || w.ResourceKind != provider.ObjectBucket {
+				return ErrConflict
+			}
 		case cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic:
 			if w.Action != recoverCacheInstance || w.ResourceKind != provider.CacheInstance {
 				return ErrConflict
@@ -766,6 +774,13 @@ func checkOperationTarget(ctx context.Context, tx *sql.Tx, w *work) error {
 	}
 	if w.Action == enableBucketEncryption {
 		_, err := checkBucketEncryption(ctx, tx, w)
+		return err
+	}
+	if w.Action == enableBucketPublicAccessBlock {
+		if w.queueTopic != "" && w.queueTopic != bucketPublicAccessBlockTopic {
+			return ErrConflict
+		}
+		_, err := checkBucketPublicAccessBlock(ctx, tx, w)
 		return err
 	}
 	if w.Action == setBucketVersioning {

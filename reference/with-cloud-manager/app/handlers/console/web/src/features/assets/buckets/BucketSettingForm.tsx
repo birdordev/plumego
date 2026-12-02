@@ -9,6 +9,7 @@ export type BucketWriteTarget = {
   account: string
   id: string
   revision: number
+  provider: string
 }
 
 export function VersioningChangeForm({ mutation, current, stamp }:
@@ -31,5 +32,14 @@ export function EncryptionEnableForm({ mutation, stamp }: { mutation: BucketWrit
     payload={() => ({ account: mutation.account, asset_id: mutation.id })}>
     <p>{translate('ui.enables_the_default_aes256_encryption_for_vendor_hosting_which_re')}</p>
     <p className="hint">{translate('ui.default_encryption_for_subsequent_upload_the_encryption_status_of')}</p>
+  </OperationForm>
+}
+
+export function PublicAccessBlockEnableForm({ mutation, current, stamp }:
+  { mutation: BucketWriteTarget; current: 'disabled' | 'partial'; stamp: number }) {
+  return <OperationForm stamp={stamp} target={mutation.url} revision={mutation.revision}
+    submitLabel={translate('ui.request_enable_bucket_public_access_block')}
+    payload={() => ({ account: mutation.account, asset_id: mutation.id, current_state: current })}>
+    <p>{translate('ui.bucket_public_access_block_enable_hint')}</p>
   </OperationForm>
 }

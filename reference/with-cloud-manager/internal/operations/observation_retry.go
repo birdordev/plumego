@@ -142,6 +142,10 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			query = `UPDATE cmp_bucket_encryption_intents SET observation_reviewer=$2,
 				observation_membership_revision=$3,observation_credential_revision=$4 WHERE operation_id=$1`
 		}
+		if op.Action == enableBucketPublicAccessBlock {
+			query = `UPDATE cmp_bucket_public_access_block_intents SET observation_reviewer=$2,
+				observation_membership_revision=$3,observation_credential_revision=$4 WHERE operation_id=$1`
+		}
 		if op.Action == setBucketVersioning {
 			query = `UPDATE cmp_bucket_versioning_intents SET observation_reviewer=$2,
 				observation_membership_revision=$3,observation_credential_revision=$4 WHERE operation_id=$1`

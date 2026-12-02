@@ -44,6 +44,7 @@ type Config struct {
 	AllowInstanceDelete                bool                                          `json:"allow_instance_delete,omitempty"`
 	AllowBucketVersioningChanges       bool                                          `json:"allow_bucket_versioning_changes,omitempty"`
 	AllowBucketEncryptionEnable        bool                                          `json:"allow_bucket_encryption_enable,omitempty"`
+	AllowBucketPublicAccessBlockEnable bool                                          `json:"allow_bucket_public_access_block_enable,omitempty"`
 	AllowInstanceRetirement            bool                                          `json:"allow_instance_retirement,omitempty"`
 	VolumeCreateMaxGiB                 int                                           `json:"volume_create_max_gib,omitempty"`
 	HuaweiVolumeKMSKeyID               string                                        `json:"huawei_volume_kms_key_id,omitempty"`
