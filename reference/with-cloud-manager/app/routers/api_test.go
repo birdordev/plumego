@@ -46,6 +46,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	get("/openapi.json", http.StatusOK, `"previewBillingAllocation"`)
 	get("/openapi.json", http.StatusOK, `"getDatabaseBackups"`)
 	get("/openapi.json", http.StatusOK, `"getCacheBackups"`)
+	get("/openapi.json", http.StatusOK, `"listCacheRecoverySources"`)
 	get("/openapi.json", http.StatusOK, `"getDatabaseRestoreWindows"`)
 	get("/openapi.json", http.StatusOK, `"recoverDatabaseInstance"`)
 	get("/openapi.json", http.StatusOK, `"readInstanceResizeOptions"`)
@@ -336,7 +337,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
 		alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration, inventory.TagPolicyAlertsMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
-		operations.CacheBackupCreationMigration, operations.TencentCacheBackupMigration, operations.AlibabaCacheBackupMigration, operations.AlibabaCacheBackupCheckpointsMigration, operations.CacheRecoveryMigration, operations.AlibabaCacheRecoveryMigration, operations.HuaweiCacheRecoveryMigration, operations.AlibabaClassicCacheRecoveryMigration,
+		operations.CacheBackupCreationMigration, operations.TencentCacheBackupMigration, operations.AlibabaCacheBackupMigration, operations.AlibabaCacheBackupCheckpointsMigration, operations.CacheRecoveryMigration, operations.AlibabaCacheRecoveryMigration, operations.HuaweiCacheRecoveryMigration, operations.AlibabaClassicCacheRecoveryMigration, operations.CacheRecoverySourcesMigration,
 		operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration, operations.QueueFindingsMigration,
 		operations.ObservationQueueRepairMigration, operations.PowerObservationMigration, inventory.VolumeInventoryMigration, operations.VolumeResizeMigration, operations.VolumeCreationMigration, operations.VolumeReleaseMigration, inventory.InstanceTypeInventoryMigration, operations.InstanceResizeMigration, inventory.InstanceResizeOptionsMigration, operations.BucketVersioningMigration, operations.BucketEncryptionEnableMigration, operations.DNSRecordUpdateMigration, billing.AllocationPublishMigration, inventory.DatabaseBackupsMigration, inventory.DatabaseRestoreWindowsMigration, operations.DatabaseRecoveryMigration, inventory.DatabaseProtectionMigration, alerts.DatabaseProtectionMigration,
 		operations.BudgetMigration, operations.AccountCooldownMigration, operations.WorkerRotationMigration, operations.WorkerPoolsMigration,

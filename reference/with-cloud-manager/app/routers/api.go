@@ -83,7 +83,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
 		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
 		operations.CacheBackupCreationMigration, operations.TencentCacheBackupMigration, operations.AlibabaCacheBackupMigration,
-		operations.AlibabaCacheBackupCheckpointsMigration, operations.CacheRecoveryMigration, operations.AlibabaCacheRecoveryMigration, operations.HuaweiCacheRecoveryMigration, operations.AlibabaClassicCacheRecoveryMigration)
+		operations.AlibabaCacheBackupCheckpointsMigration, operations.CacheRecoveryMigration, operations.AlibabaCacheRecoveryMigration, operations.HuaweiCacheRecoveryMigration, operations.AlibabaClassicCacheRecoveryMigration, operations.CacheRecoverySourcesMigration)
 	additionalVersions = append(additionalVersions, billing.ProjectBudgetMigration, alerts.BucketProtectionMigration, alerts.InstancePowerDriftMigration,
 		inventory.TagPolicyAlertsMigration, operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration,
 		operations.QueueFindingsMigration, operations.ObservationQueueRepairMigration, operations.PowerObservationMigration,
@@ -149,6 +149,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Get(assets.LoadBalancerConfigurationRoute, assets.LoadBalancerConfigurationHandler(store, app.Logger())),
 		app.Get(assets.DatabaseBackupsRoute, assets.BackupSnapshotHandler(store.ReadDatabaseBackups, app.Logger())),
 		app.Get(assets.CacheBackupsRoute, assets.BackupSnapshotHandler(store.ReadCacheBackups, app.Logger())),
+		app.Get(operationhttp.CacheRecoverySourcesRoute, operationhttp.CacheRecoverySourcesHandler(operationStore, app.Logger())),
 		app.Get(assets.DatabaseRestoreWindowsRoute, assets.DatabaseRestoreWindowsHandler(store, app.Logger())),
 		app.Get(assets.DNSRecordsRoute, assets.DNSRecordsHandler(store, app.Logger())),
 		app.Get(assets.BucketVersioningRoute, assets.BucketSettingHandler(store.ReadBucketVersioning, app.Logger())),

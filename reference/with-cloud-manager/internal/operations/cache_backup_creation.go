@@ -239,7 +239,7 @@ func (s Store) confirmCacheBackup(ctx context.Context, task mq.Task, w work, evi
 			validUntil = sql.NullTime{Time: evidence.ValidUntil, Valid: true}
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE cmp_cache_backup_intents SET backup_id=NULLIF($2,''),
-			backup_file_ids=ARRAY(SELECT jsonb_array_elements_text($3::jsonb))
+			backup_file_ids=ARRAY(SELECT jsonb_array_elements_text($3::jsonb)), backup_evidence_valid_until=$4
 			WHERE operation_id=$1 AND ($4::timestamptz IS NULL OR clock_timestamp()<$4)`, w.ID, evidence.BackupID, string(files), validUntil)
 		if err != nil {
 			return err

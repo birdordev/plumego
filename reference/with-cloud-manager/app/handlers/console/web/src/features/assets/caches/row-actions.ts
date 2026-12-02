@@ -21,11 +21,12 @@ export const cacheActions: ListAssetActions = (asset, { canExecute }) => {
   const cache = asset.cache_instance
   if (asset.inventory_state !== 'observed' || cache?.engine !== 'redis' ||
     productsByProvider.get(asset.provider) !== cache.product) return []
-  const actions = [{ label: translate('ui.view_backup'), run: () => showCacheBackups(asset) }]
-  if (canExecute && asset.ownership_revision > 0) {
+  const editable = canExecute && asset.ownership_revision > 0
+  const placement = editable ? recoveryPlacement.get(cache.product) : undefined
+  const actions = [{ label: translate('ui.view_backup'), run: () => showCacheBackups(asset, placement) }]
+  if (editable) {
     actions.push({ label: translate('ui.request_for_a_change_of_name'), run: () => showCacheRename(asset) })
     actions.push({ label: translate('ui.cache_backup_submit_title'), run: () => showCacheBackupRequest(asset) })
-    const placement = recoveryPlacement.get(cache.product)
     if (placement) {
       actions.push({ label: translate('ui.cache_recovery_title'), run: () => showCacheRecoveryRequest(asset, placement) })
     }

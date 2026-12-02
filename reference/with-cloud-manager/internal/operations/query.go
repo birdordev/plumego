@@ -77,19 +77,23 @@ func queryPosition(scope identity.Scope, q Query) (operationPosition, error) {
 		}
 		filters = append(filters, "review", q.Review, scope.Principal)
 	}
+	return readOperationPosition(filters, q.Cursor, q.Review != "")
+}
+
+func readOperationPosition(filters []string, cursor string, allowTimed bool) (operationPosition, error) {
 	keys, err := json.Marshal(filters)
 	if err != nil {
 		return operationPosition{}, err
 	}
 	hash := sha256.Sum256(keys)
 	filter := base64.RawURLEncoding.EncodeToString(hash[:])
-	if q.Cursor == "" {
+	if cursor == "" {
 		return operationPosition{Filter: filter}, nil
 	}
 	var p operationPosition
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(q.Cursor)
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
 	if err != nil || json.Unmarshal(raw, &p) != nil || p.Filter != filter || p.Time.IsZero() || !operationKey.MatchString(p.ID) ||
-		(p.Timed && q.Review == "") {
+		(p.Timed && !allowTimed) {
 		return operationPosition{}, ErrInvalidQuery
 	}
 	return p, nil
@@ -179,12 +183,17 @@ func (page *OperationPage) setNext(filter string) error {
 	if last.ApprovalExpiresAt != nil {
 		position.Time, position.Timed = last.ApprovalExpiresAt.UTC(), true
 	}
+	var err error
+	page.Next, err = encodeOperationPosition(position)
+	return err
+}
+
+func encodeOperationPosition(position operationPosition) (string, error) {
 	encoded, err := json.Marshal(position)
 	if err != nil {
-		return err
+		return "", err
 	}
-	page.Next = base64.RawURLEncoding.EncodeToString(encoded)
-	return nil
+	return base64.RawURLEncoding.EncodeToString(encoded), nil
 }
 
 func writeOperationFilters(statement *strings.Builder, q Query, param func(any) string) {

@@ -9,12 +9,10 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-const alibabaClassicCacheBackupRetention = 7 * 24 * time.Hour
-
 func (c *Client) verifyAlibabaClassicCacheRecoveryBatch(ctx context.Context, region, source string, batch *provider.ClassicCacheRecoveryBatch) (string, error) {
 	now := time.Now().UTC()
 	blocked := &provider.Failure{Kind: provider.CreationBlocked}
-	if batch == nil || !batch.Valid() || batch.CompletedAt.After(now) || !batch.DispatchedAt.Add(alibabaClassicCacheBackupRetention).After(now) {
+	if batch == nil || !batch.Valid() || batch.CompletedAt.After(now) || !batch.DispatchedAt.Add(provider.AlibabaClassicCacheBackupRetention).After(now) {
 		return "", blocked
 	}
 	topology, err := c.readAlibabaClassicCacheTopology(ctx, region, source)
@@ -107,5 +105,5 @@ func validAlibabaClassicRestoreFile(query cacheBackupQuery, row alibabaCacheBack
 	}
 	started, _ := backupTime(row.BackupStartTime, time.UTC)
 	ended, _ := backupTime(row.BackupEndTime, time.UTC)
-	return !ended.After(query.end) && started.Add(alibabaClassicCacheBackupRetention).After(now)
+	return !ended.After(query.end) && started.Add(provider.AlibabaClassicCacheBackupRetention).After(now)
 }

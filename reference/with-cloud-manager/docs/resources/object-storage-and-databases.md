@@ -439,6 +439,10 @@ Worker 每核实一个任务就保存文件与分片 ID，检查点绑定原始�
 
 执行 `cloud-manager migrate` 应用 `0278_alibaba_classic_cache_recovery`，再升级 API 和 Worker。先通过云管平台创建手动全量备份并等待成功。恢复申请填写该备份的 `backup_operation_id`，省略 `backup_id`。已完成的备份操作须匹配当前项目、云账号、地域、源实例、归属版本和凭据代次。控制台可在恢复侧栏选择备份操作 ID，CLI 继续使用 `recover-cache-instance`。
 
+升级 `0279_cache_recovery_sources` 后，控制台可分页选择当前资产的经典集群备份操作。调用 `GET /v1/tenants/{tenant}/projects/{project}/assets/caches/{asset}/recovery-sources?account={account}&region={region}`，或运行 `cloud-manager assets cache-recovery-sources TENANT PROJECT ASSET --account ACCOUNT --region REGION`。资产与账号须归当前项目，申请人需要执行权限。响应包含操作 ID、完成时间、分片文件数及本地有效期上界。CLI 使用响应的 `next` 作为 `--cursor` 续页。凭据或资产归属版本变化后从第一页重读。
+
+新备份记录厂商回读确认的最早文件失效时间，与经典备份七天保留窗口取较早值。升级前完成的备份沿用七天上界。提交及派发前检查本地有效期，已派发操作仍可继续只读对账。腾讯云、阿里云和华为云的缓存备份快照页面均可用选中的实例级或集群级备份打开恢复申请。使用备份候选发起申请后，仍需审批和实时厂商检查。
+
 独立审批后，Worker 核对当前主分片清单和原始备份任务回执。每个主分片须对应本次备份的唯一全量文件，且文件时间和大小符合要求。Worker 检查厂商返回的失效时间，并按经典备份的七天保留窗口限制申请。随后按逻辑分片顺序形成厂商需要的逗号分隔文件 ID，单次发送 `CreateInstance`。需要额外授予 `kvstore:DescribeLogicInstanceTopology`。[恢复经典集群](https://www.alibabacloud.com/help/en/redis/user-guide/restore-data-from-a-backup-set-to-a-new-instance) · [分片拓扑查询](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-describelogicinstancetopology-redis) · [经典备份保留](https://www.alibabacloud.com/help/en/redis/user-guide/automatic-or-manual-backup)
 
 核实新实例的主分片数、分片容量和隔离网络以后登记资产。回执丢失时仍按操作关联标签只读对账。经典集群使用 `cmp.cache-recovery.alibaba-classic.v1`。回退前停止新申请，保留能处理该队列的 Worker 直至在途任务收敛。投产前用真实账号核对支持的规格、已恢复内容、数据隔离和实际耗时。

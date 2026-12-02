@@ -80,6 +80,11 @@ func OperationLatencyHandler(store operations.Store, logger plumelog.StructuredL
 
 func serveOperationQuery[Filter, Result any](parse func(string) (Filter, error),
 	read func(context.Context, string, identity.Scope, Filter) (Result, error), logger plumelog.StructuredLogger) http.Handler {
+	return serveOperationRequestQuery(func(r *http.Request) (Filter, error) { return parse(r.URL.RawQuery) }, read, logger)
+}
+
+func serveOperationRequestQuery[Filter, Result any](parse func(*http.Request) (Filter, error),
+	read func(context.Context, string, identity.Scope, Filter) (Result, error), logger plumelog.StructuredLogger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, authenticated := transport.RequestCredential(r)
@@ -87,7 +92,7 @@ func serveOperationQuery[Filter, Result any](parse func(string) (Filter, error),
 			transport.WriteAccountError(w, r, identity.ErrUnauthenticated, logger)
 			return
 		}
-		q, err := parse(r.URL.RawQuery)
+		q, err := parse(r)
 		if err != nil {
 			writeOperationQueryError(w, r, err, logger)
 			return

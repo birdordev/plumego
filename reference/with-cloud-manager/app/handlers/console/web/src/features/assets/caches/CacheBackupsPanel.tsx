@@ -20,21 +20,31 @@ const statuses = {
 }
 const read = (target: string, signal: AbortSignal) => request(target, { signal }, cacheBackupPageSchema)
 
-export default function CacheBackupsPanel(props: { target: string; name: string; signal: AbortSignal }) {
-  return <BackupSnapshotPanel {...props} nameLabel={translate('ui.cache_backup_instance_scope')} read={read} renderRecords={renderCacheBackups} />
+export default function CacheBackupsPanel(props: { target: string; name: string; signal: AbortSignal; onRecover?: (id: string) => void }) {
+  return <BackupSnapshotPanel {...props} nameLabel={translate('ui.cache_backup_instance_scope')} read={read}
+    renderRecords={(page) => renderCacheBackups(page, props.onRecover)} />
 }
 
-function renderCacheBackups(page: CacheBackupPage) {
+function renderCacheBackups(page: CacheBackupPage, onRecover?: (id: string) => void) {
   return <ConsoleTable columns={[
     translate('ui.backup_id'), translate('ui.cache_backup_scope'), translate('ui.modalities'), translate('ui.status'),
     translate('ui.start_time'), translate('ui.end_time_f5027644'), translate('ui.cache_backup_expires_at'),
-    translate('ui.size'), translate('ui.cache_backup_restore_eligibility'),
+    translate('ui.size'), translate('ui.cache_backup_restore_eligibility'), ...(onRecover ? [translate('ui.actions')] : []),
   ]} rows={page.backups.map((backup) => ({
     key: backup.id,
     cells: [backup.id, scopes[backup.scope], modes[backup.mode], statuses[backup.status], timestamp(backup.started_at),
       backup.ended_at ? timestamp(backup.ended_at) : undefined, backup.expires_at ? timestamp(backup.expires_at) : undefined,
       backup.size_bytes === undefined ? undefined : formatNumber(BigInt(backup.size_bytes)) + ' B',
       backup.restorable === undefined ? translate('ui.not_provided') : backup.restorable
-        ? translate('ui.cache_backup_restore_eligible') : translate('ui.cache_backup_restore_ineligible')],
+        ? translate('ui.cache_backup_restore_eligible') : translate('ui.cache_backup_restore_ineligible'),
+      ...(onRecover ? [selectableBackup(backup) && <button type="button" onClick={() => onRecover(backup.id)}>
+        {translate('ui.cache_recovery_use_backup')}
+      </button>] : [])],
   }))} />
+}
+
+function selectableBackup(backup: CacheBackupPage['backups'][number]) {
+  return backup.scope !== 'node' && backup.status === 'ready' && backup.restorable !== false &&
+    (backup.mode === 'manual' || backup.mode === 'automatic') &&
+    (!backup.expires_at || Date.parse(backup.expires_at) > Date.now())
 }

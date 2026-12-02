@@ -5,6 +5,7 @@ import { OperationForm } from '../../operations/forms/OperationForm'
 import { projectURL } from '../../session/project'
 import { AssetLookup } from '../AssetLookup'
 import type { Asset } from '../types'
+import { ClassicRecoverySources } from './ClassicRecoverySources'
 
 const fields = [
   ['vpc_id', translate('ui.cache_recovery_vpc')],
@@ -19,20 +20,22 @@ export type CacheRecoveryFormOptions = {
   note?: string
 }
 
-export function showCacheRecoveryRequest(asset: Asset, options: CacheRecoveryFormOptions) {
+export function showCacheRecoveryRequest(asset: Asset, options: CacheRecoveryFormOptions, backupID = '') {
   openDetail(translate('ui.cache_recovery_title'), (stamp, signal) =>
-    <RecoveryForm asset={asset} options={options} stamp={stamp} signal={signal} />)
+    <RecoveryForm asset={asset} options={options} backupID={backupID} stamp={stamp} signal={signal} />)
 }
 
-function RecoveryForm({ asset, options, stamp, signal }: {
+function RecoveryForm({ asset, options, backupID, stamp, signal }: {
   asset: Asset
   options: CacheRecoveryFormOptions
+  backupID: string
   stamp: number
   signal: AbortSignal
 }) {
   const { destinationRequired, backupOperationSupported, securityGroupRequired, intro, note } = options
   const [destination, setDestination] = useState<Asset>()
   const [byOperation, setByOperation] = useState(false)
+  const [backup, setBackup] = useState(backupID)
   const backupField = byOperation ? 'backup_operation_id' : 'backup_id'
   const placementFields = securityGroupRequired ? [...fields, ['security_group_id', translate('ui.cache_recovery_group')] as const] : fields
   return <>
@@ -54,14 +57,18 @@ function RecoveryForm({ asset, options, stamp, signal }: {
         return { ...source, name: destination.name, destination_id: destination.id, destination_revision: destination.ownership_revision }
       }}>
       {backupOperationSupported && <label>{translate('ui.cache_recovery_backup_source')}
-        <select value={byOperation ? 'operation' : 'id'} onChange={(event) => setByOperation(event.currentTarget.value === 'operation')}>
+        <select value={byOperation ? 'operation' : 'id'} onChange={(event) => {
+          setByOperation(event.currentTarget.value === 'operation')
+          setBackup('')
+        }}>
           <option value="id">{translate('ui.backup_id')}</option>
           <option value="operation">{translate('ui.cache_recovery_backup_operation')}</option>
         </select>
       </label>}
+      {byOperation && <ClassicRecoverySources asset={asset} signal={signal} onSelect={setBackup} />}
       <label>{byOperation ? translate('ui.cache_recovery_backup_operation') : translate('ui.backup_id')}
         <input key={backupField} name={backupField} required maxLength={byOperation ? 26 : 128}
-          pattern={byOperation ? '[A-Z2-7]{26}' : undefined} />
+          pattern={byOperation ? '[A-Z2-7]{26}' : undefined} value={backup} onChange={(event) => setBackup(event.currentTarget.value)} />
       </label>
       {destinationRequired
         ? <AssetLookup asset={asset} label={translate('ui.cache_recovery_target')} field="destination_id"

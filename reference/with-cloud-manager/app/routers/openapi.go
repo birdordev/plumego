@@ -694,6 +694,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + assets.AssetsRoute + "/topology":                                        topology,
 		"GET " + assets.DatabaseBackupsRoute:                                             assets.DatabaseBackupsOpenAPI(readAuth),
 		"GET " + assets.CacheBackupsRoute:                                                assets.CacheBackupsOpenAPI(readAuth),
+		"GET " + operationhttp.CacheRecoverySourcesRoute:                                 operationhttp.CacheRecoverySourcesOpenAPI(readAuth),
 		"GET " + assets.DatabaseRestoreWindowsRoute:                                      assets.DatabaseRestoreWindowsOpenAPI(readAuth),
 		"GET " + assets.DNSRecordsRoute:                                                  dnsRecords,
 		"POST " + operationhttp.BucketEncryptionEnableRoute:                              bucketEncryptionEnable,

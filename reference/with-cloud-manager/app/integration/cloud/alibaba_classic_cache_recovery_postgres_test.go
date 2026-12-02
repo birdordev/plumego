@@ -153,4 +153,13 @@ func TestAcceptanceAlibabaClassicCacheRecovery(t *testing.T) {
 			t.Fatal("recovery detail disclosed internal preflight evidence")
 		}
 	}
+	enabled.Store(true)
+	nextBackup, err := store.SubmitCacheBackup(ctx, cacheRenameActor, scope, "classic-next-backup", 1,
+		operations.CacheBackupInput{Account: f.vendor, Region: f.region, AssetID: f.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	approve(nextBackup)
+	nextBackup = wait(nextBackup, "succeeded")
+	verifyClassicCacheRecoverySources(t, db, local, store, scope, input, backup, nextBackup)
 }

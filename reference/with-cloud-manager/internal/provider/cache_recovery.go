@@ -25,6 +25,7 @@ type CacheRecovery struct {
 }
 
 const AlibabaClassicCacheCluster = "Machine/cluster"
+const AlibabaClassicCacheBackupRetention = 7 * 24 * time.Hour
 
 type ClassicCacheRecoveryBatch struct {
 	DispatchedAt time.Time

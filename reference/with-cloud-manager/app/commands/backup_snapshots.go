@@ -24,26 +24,34 @@ func runBackupSnapshotClient(ctx context.Context, args []string, address, token 
 	flags.SetOutput(io.Discard)
 	account, region := flags.String("account", "", ""), flags.String("region", "", "")
 	var limit, offset int
-	var stamp string
-	cache := args[0] == "cache-backups"
-	backups := args[0] == "database-backups" || cache
+	var stamp, cursor string
+	sources := args[0] == "cache-recovery-sources"
+	backups := args[0] == "database-backups" || args[0] == "cache-backups"
 	group, maxOffset := "databases", provider.MaxDatabaseBackups
-	if cache {
+	if args[0] == "cache-backups" || sources {
 		group, maxOffset = "caches", provider.MaxCacheBackups
 	}
-	if backups {
+	if backups || sources {
 		flags.IntVar(&limit, "limit", 50, "")
+	}
+	if backups {
 		flags.IntVar(&offset, "offset", 0, "")
 		flags.StringVar(&stamp, "observed-at", "", "")
+	}
+	if sources {
+		flags.StringVar(&cursor, "cursor", "", "")
 	}
 	if flags.Parse(args[4:]) != nil || flags.NArg() != 0 || !models.ValidRequestSegment(*account) || !models.ValidRequestSegment(*region) {
 		return usage
 	}
 	params := url.Values{"account": {*account}, "region": {*region}}
 	resource := "restore-windows"
+	if (backups || sources) && (limit < 1 || limit > 100) {
+		return usage
+	}
 	if backups {
 		resource = "backups"
-		if limit < 1 || limit > 100 || offset < 0 || offset > maxOffset || (offset > 0 && stamp == "") {
+		if offset < 0 || offset > maxOffset || (offset > 0 && stamp == "") {
 			return usage
 		}
 		params.Set("offset", strconv.Itoa(offset))
@@ -53,6 +61,16 @@ func runBackupSnapshotClient(ctx context.Context, args []string, address, token 
 				return usage
 			}
 			params.Set("observed_at", stamp)
+		}
+	}
+	if sources {
+		resource = "recovery-sources"
+		if len(cursor) > 1024 {
+			return usage
+		}
+		params.Set("limit", strconv.Itoa(limit))
+		if cursor != "" {
+			params.Set("cursor", cursor)
 		}
 	}
 	base, err := projecthttp.BaseURL(address)

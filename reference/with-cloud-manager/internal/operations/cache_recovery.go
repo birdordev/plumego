@@ -23,6 +23,7 @@ const alibabaCacheRecoveryTopic = "cmp.cache-recovery.alibaba.v1"
 const AlibabaCacheRecoveryMigration = "0276_alibaba_cache_recovery"
 const HuaweiCacheRecoveryMigration = "0277_huawei_cache_recovery"
 const AlibabaClassicCacheRecoveryMigration = "0278_alibaba_classic_cache_recovery"
+const CacheRecoverySourcesMigration = "0279_cache_recovery_sources"
 const alibabaClassicCacheRecoveryTopic = "cmp.cache-recovery.alibaba-classic.v1"
 const huaweiCacheRecoveryTopic = "cmp.cache-recovery.huawei.v1"
 
@@ -47,7 +48,10 @@ func MigrateCacheRecovery(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, HuaweiCacheRecoveryMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, AlibabaClassicCacheRecoveryMigration)
+	if err := dbschema.Apply(ctx, db, AlibabaClassicCacheRecoveryMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, CacheRecoverySourcesMigration)
 }
 
 func cacheRecoveryTopicFor(vendor string, classic bool) string {
@@ -107,7 +111,7 @@ func (s Store) SubmitCacheRecovery(ctx context.Context, token string, scope iden
 			}
 			var proof []byte
 			if input.BackupOperationID != "" {
-				_, digest, err := readClassicCacheRecoveryBatch(ctx, tx, actor, input.CacheRecovery, target)
+				_, digest, err := readClassicCacheRecoveryBatch(ctx, tx, actor, input.CacheRecovery, target, true)
 				if err != nil {
 					return nil, err
 				}
@@ -171,7 +175,7 @@ func checkCacheRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 		actor.Principal = observer.principal
 	}
 	if classicBackupID != "" {
-		if err := loadClassicCacheRecoveryBatch(ctx, tx, w, actor, target, classicDigest); err != nil {
+		if err := loadClassicCacheRecoveryBatch(ctx, tx, w, actor, target, classicDigest, beforeWrite); err != nil {
 			return err
 		}
 	}
