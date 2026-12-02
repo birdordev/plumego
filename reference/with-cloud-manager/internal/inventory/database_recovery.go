@@ -52,11 +52,11 @@ func CheckDatabaseRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor ident
 func CheckCacheRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
 	source MutationTarget, spec provider.CacheRecovery, beforeWrite bool) ([3]int64, error) {
 	var valid bool
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(o.cache_instance->>'product'='tencent-redis' AND o.cache_instance->>'engine'='redis',false)
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(o.cache_instance->>'product'=$5 AND o.cache_instance->>'engine'='redis',false)
 		AND EXISTS (SELECT 1 FROM jsonb_array_elements(o.links) AS link WHERE
 			(link->>'kind',link->>'relation')=('network','in_network') AND link->>'id'<>$4)
 		FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING(scope_id)
-		WHERE (o.scope_id,o.external_id,s.credential_revision)=($1,$2,$3)`, source.ScopeID, spec.SourceID, source.CredentialRevision, spec.VPC).Scan(&valid)
+		WHERE (o.scope_id,o.external_id,s.credential_revision)=($1,$2,$3)`, source.ScopeID, spec.SourceID, source.CredentialRevision, spec.VPC, provider.CacheRecoveryProduct(source.Provider)).Scan(&valid)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !valid) {
 		return [3]int64{}, identity.ErrAccountStale
 	}

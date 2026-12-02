@@ -27,7 +27,7 @@ type tencentCacheCloneRequest struct {
 	ResourceTags                                                  []tencentCacheTag
 }
 
-func (c *Client) PrepareCacheRecovery(ctx context.Context, scope provider.Scope, spec provider.CacheRecovery, token string) (func(context.Context) (provider.LaunchReceipt, error), error) {
+func (c *Client) prepareTencentCacheRecovery(ctx context.Context, scope provider.Scope, spec provider.CacheRecovery, token string) (func(context.Context) (provider.LaunchReceipt, error), error) {
 	if err := c.checkTencentCacheRecoveryScope(scope, spec, token); err != nil {
 		return nil, err
 	}

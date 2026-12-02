@@ -19,6 +19,8 @@ import (
 const CacheRecoveryMigration = "0275_tencent_cache_recovery"
 const recoverCacheInstance = "recover-cache-instance"
 const cacheRecoveryTopic = "cmp.cache-recovery.tencent.v1"
+const alibabaCacheRecoveryTopic = "cmp.cache-recovery.alibaba.v1"
+const AlibabaCacheRecoveryMigration = "0276_alibaba_cache_recovery"
 
 type CacheRecoveryInput struct {
 	Account string `json:"account"`
@@ -32,11 +34,38 @@ type CacheRecoveryView struct {
 }
 
 func MigrateCacheRecovery(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, CacheRecoveryMigration)
+	if err := dbschema.Apply(ctx, db, CacheRecoveryMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, AlibabaCacheRecoveryMigration)
+}
+
+func cacheRecoveryTopicFor(vendor string) string {
+	switch vendor {
+	case provider.TencentCVM:
+		return cacheRecoveryTopic
+	case provider.AlibabaECS:
+		return alibabaCacheRecoveryTopic
+	default:
+		return ""
+	}
+}
+
+func cacheRecoveryEnqueueTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
+	var vendor string
+	err := tx.QueryRowContext(ctx, `SELECT a.provider FROM cmp_cloud_accounts AS a
+		JOIN cmp_instance_operations AS o USING (tenant_id,account_id) WHERE o.operation_id=$1`, op.ID).Scan(&vendor)
+	if err != nil {
+		return "", err
+	}
+	if topic := cacheRecoveryTopicFor(vendor); topic != "" {
+		return topic, nil
+	}
+	return "", ErrInvalid
 }
 
 func (s Store) SubmitCacheRecovery(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input CacheRecoveryInput) (Operation, error) {
-	if !input.ValidFor(provider.TencentCVM) {
+	if !input.ValidFor(provider.TencentCVM) && !input.ValidFor(provider.AlibabaECS) {
 		return Operation{}, ErrInvalid
 	}
 	data, err := json.Marshal(struct {
@@ -49,7 +78,7 @@ func (s Store) SubmitCacheRecovery(ctx context.Context, token string, scope iden
 	digest := sha256.Sum256(append([]byte(recoverCacheInstance+"\x00"), data...))
 	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.CacheInstance, input.Account, input.Region,
 		input.SourceID, recoverCacheInstance, "", digest, func(ctx context.Context, tx *sql.Tx, actor identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
-			if target.Provider != provider.TencentCVM {
+			if !input.ValidFor(target.Provider) {
 				return nil, ErrInvalid
 			}
 			if err := lockOwnedCreationAccount(ctx, tx, actor, input.Account); err != nil {
@@ -68,9 +97,6 @@ func (s Store) SubmitCacheRecovery(ctx context.Context, token string, scope iden
 }
 
 func checkCacheRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
-	if w.queueTopic != cacheRecoveryTopic && w.queueTopic != "" {
-		return ErrConflict
-	}
 	var scopeID int64
 	var spec []byte
 	var expected [3]int64
@@ -89,6 +115,9 @@ func checkCacheRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	target, beforeWrite, err := resolveApprovedAssetChange(ctx, tx, w, scopeID, observer, provider.CacheInstance)
 	if err != nil {
 		return err
+	}
+	if w.queueTopic != "" && w.queueTopic != cacheRecoveryTopicFor(target.Provider) {
+		return ErrConflict
 	}
 	if !w.cacheRecovery.ValidFor(target.Provider) || w.cacheRecovery.SourceID != w.AssetID || target.CredentialRevision != w.credential {
 		return identity.ErrAccountStale

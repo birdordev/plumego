@@ -17,7 +17,7 @@ type tencentCacheClone struct {
 	InstanceTags             []tencentCacheTag
 }
 
-func (c *Client) ObserveCacheRecovery(ctx context.Context, scope provider.Scope, spec provider.CacheRecovery, token string, receipt provider.LaunchReceipt) (provider.Object, error) {
+func (c *Client) observeTencentCacheRecovery(ctx context.Context, scope provider.Scope, spec provider.CacheRecovery, token string, receipt provider.LaunchReceipt) (provider.Object, error) {
 	if err := c.checkTencentCacheRecoveryScope(scope, spec, token); err != nil {
 		return provider.Object{}, err
 	}

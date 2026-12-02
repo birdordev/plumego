@@ -11,6 +11,10 @@ import (
 
 type alibabaCacheRow struct {
 	InstanceId, InstanceName, InstanceStatus, InstanceType, EngineVersion, RegionId, VpcId string
+	InstanceClass, ChargeType, NetworkType, ZoneId, VSwitchId, NodeType, SecondaryZoneId   string
+	CloudType, GlobalInstanceId                                                            string
+	ShardCount                                                                             int
+	Tags                                                                                   struct{ Tag []*tag }
 	ArchitectureType, ComputingType                                                        string
 	Capacity                                                                               int64
 }
@@ -41,6 +45,10 @@ func (row alibabaCacheRow) engine() string {
 }
 
 func (c *Client) alibabaCacheRows(ctx context.Context, region string, offset int, id string) ([]alibabaCacheRow, *int, error) {
+	return c.readAlibabaCacheRows(ctx, region, offset, id, "", "")
+}
+
+func (c *Client) readAlibabaCacheRows(ctx context.Context, region string, offset int, id, tagKey, tagValue string) ([]alibabaCacheRow, *int, error) {
 	number := offset/regionalInstancePageSize + 1
 	query := url.Values{
 		"RegionId": {region}, "PageNumber": {strconv.Itoa(number)}, "PageSize": {strconv.Itoa(regionalInstancePageSize)},
@@ -48,12 +56,20 @@ func (c *Client) alibabaCacheRows(ctx context.Context, region string, offset int
 	if id != "" {
 		query.Set("InstanceIds", id)
 	}
+	if tagKey != "" {
+		query.Set("Tag.1.Key", tagKey)
+		query.Set("Tag.1.Value", tagValue)
+	}
 	var result struct {
+		Code                             string
 		Instances                        struct{ KVStoreInstance []alibabaCacheRow }
 		PageNumber, PageSize, TotalCount *int
 	}
 	if err := c.alibaba(ctx, alibabaCacheEndpoint(region), "DescribeInstances", "2015-01-01", query, &result); err != nil {
 		return nil, nil, err
+	}
+	if result.Code != "" {
+		return nil, nil, c.codeFailure(result.Code)
 	}
 	if result.PageNumber == nil || *result.PageNumber != number || result.PageSize == nil || *result.PageSize != regionalInstancePageSize {
 		return nil, nil, &provider.Failure{Kind: provider.InvalidResponse}

@@ -1,5 +1,6 @@
 {
   "ui.cache_recovery_title": "Restore backup to a new instance",
+  "ui.cache_recovery_alibaba_hint": "Enter a standard instance full backup ID or a cloud-native cluster backup set ID. The new instance retains the restrictive default allowlist.",
   "ui.cache_recovery_hint": "Create one isolated pay-as-you-go instance. Enter the backup ID and approved network. Independent approval is required.",
   "ui.cache_recovery_vpc": "Destination VPC",
   "ui.cache_recovery_subnet": "Destination subnet",

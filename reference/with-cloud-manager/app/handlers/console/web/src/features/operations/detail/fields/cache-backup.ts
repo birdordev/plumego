@@ -7,7 +7,8 @@ export function cacheBackupFields(operation: OperationDetail): DetailField[] {
   if (recovery) return [
     [translate('ui.backup_id'), recovery.backup_id], [translate('ui.instance_name'), recovery.name],
     [translate('ui.cache_recovery_vpc'), recovery.vpc_id], [translate('ui.cache_recovery_subnet'), recovery.subnet_id],
-    [translate('ui.cache_recovery_group'), recovery.security_group_id], [translate('ui.availability_zone'), recovery.zone],
+    ...(recovery.security_group_id ? [[translate('ui.cache_recovery_group'), recovery.security_group_id] as const] : []),
+    [translate('ui.availability_zone'), recovery.zone],
     [translate('ui.cache_recovery_target'), recovery.target_id],
   ]
   const intent = operation.cache_backup_intent

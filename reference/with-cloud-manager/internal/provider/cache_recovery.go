@@ -22,13 +22,38 @@ type CacheRecovery struct {
 var tencentCacheRecoveryName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{3,58}$`)
 
 func (spec CacheRecovery) ValidFor(vendor string) bool {
-	return vendor == TencentCVM && ValidCacheBackupSource(vendor, spec.SourceID) && ValidCacheBackupID(vendor, spec.BackupID) &&
-		tencentCacheRecoveryName.MatchString(spec.Name) && spec.ValidTencent()
+	if !ValidCacheBackupSource(vendor, spec.SourceID) || !ValidCacheBackupID(vendor, spec.BackupID) {
+		return false
+	}
+	switch vendor {
+	case TencentCVM:
+		return tencentCacheRecoveryName.MatchString(spec.Name) && spec.ValidTencent()
+	case AlibabaECS:
+		return alibabaRecoveryName.MatchString(spec.Name) && spec.ValidAlibaba()
+	default:
+		return false
+	}
 }
 
 func (p CacheRecoveryPlacement) ValidTencent() bool {
 	return recoveryVPCID.MatchString(p.VPC) && tencentRecoverySubnet.MatchString(p.Subnet) &&
 		tencentRecoveryGroup.MatchString(p.SecurityGroup) && recoveryCode.MatchString(p.Zone)
+}
+
+func (p CacheRecoveryPlacement) ValidAlibaba() bool {
+	return recoveryVPCID.MatchString(p.VPC) && alibabaRecoverySubnet.MatchString(p.Subnet) &&
+		p.SecurityGroup == "" && recoveryCode.MatchString(p.Zone)
+}
+
+func CacheRecoveryProduct(vendor string) string {
+	switch vendor {
+	case TencentCVM:
+		return TencentRedis
+	case AlibabaECS:
+		return AlibabaTair
+	default:
+		return ""
+	}
 }
 
 type CacheRecoverer interface {

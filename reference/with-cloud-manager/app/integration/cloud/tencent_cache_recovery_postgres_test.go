@@ -28,7 +28,7 @@ func TestAcceptanceTencentCacheRecovery(t *testing.T) {
 	f := &cacheCloneFixture{cacheFixture: cacheFixture{vpcCreationFixture: vpcCreationFixture{
 		vendor: provider.TencentCVM, account: "100000012345", region: "ap-guangzhou"}, id: "crs-fixture", product: provider.TencentRedis},
 		placement: provider.CacheRecoveryPlacement{VPC: "vpc-isolated", Subnet: "subnet-isolated", SecurityGroup: "sg-isolated", Zone: "ap-guangzhou-3"}}
-	seedTencentCacheRecovery(t, db, f)
+	seedCacheRecovery(t, db, &f.cacheFixture, f.placement)
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
 	t.Cleanup(remote.Close)
 	endpoint, err := url.Parse(remote.URL)
@@ -63,7 +63,7 @@ func TestAcceptanceTencentCacheRecovery(t *testing.T) {
 	}
 	wait := func(op operations.Operation, state string) operations.Operation {
 		t.Helper()
-		return waitTencentCacheRecoveryState(t, db, store, scope, op.ID, state)
+		return waitCacheRecoveryState(t, db, store, scope, op.ID, state)
 	}
 	if _, err := store.SubmitCacheRecovery(ctx, cacheRenameActor, scope, "stale", 2, input); !errors.Is(err, identity.ErrAccountStale) {
 		t.Fatalf("stale ownership was accepted: %v", err)
@@ -129,7 +129,7 @@ func TestAcceptanceTencentCacheRecovery(t *testing.T) {
 	}
 }
 
-func seedTencentCacheRecovery(t *testing.T, db *sql.DB, f *cacheCloneFixture) {
+func seedCacheRecovery(t *testing.T, db *sql.DB, f *cacheFixture, placement provider.CacheRecoveryPlacement) {
 	t.Helper()
 	seedCacheRename(t, db, &cacheRenameFixture{cacheFixture: cacheFixture{vpcCreationFixture: vpcCreationFixture{
 		vendor: f.vendor, account: f.account, region: f.region,
@@ -149,13 +149,13 @@ func seedTencentCacheRecovery(t *testing.T, db *sql.DB, f *cacheCloneFixture) {
 			('subnet',$4::text,jsonb_build_array(jsonb_build_object('kind','network','relation','in_network','id',$3::text),
 				jsonb_build_object('kind','zone','relation','in_zone','id',$5::text))),
 			('security-group',$6::text,'[]'::jsonb)
-		) AS source(kind,id,links) USING(kind) WHERE tenant_id='tenant' AND account_id=$1 AND region=$2`,
-		f.vendor, f.region, f.placement.VPC, f.placement.Subnet, f.placement.Zone, f.placement.SecurityGroup); err != nil {
+		) AS source(kind,id,links) USING(kind) WHERE tenant_id='tenant' AND account_id=$1 AND region=$2 AND source.id<>''`,
+		f.vendor, f.region, placement.VPC, placement.Subnet, placement.Zone, placement.SecurityGroup); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func waitTencentCacheRecoveryState(t *testing.T, db *sql.DB, store operations.Store, scope identity.Scope, id, state string) operations.Operation {
+func waitCacheRecoveryState(t *testing.T, db *sql.DB, store operations.Store, scope identity.Scope, id, state string) operations.Operation {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 18*time.Second)
 	defer cancel()

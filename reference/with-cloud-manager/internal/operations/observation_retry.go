@@ -177,7 +177,8 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			if err != nil {
 				return err
 			}
-			if !dispatched || access.Provider != provider.TencentCVM || access.CredentialRevision != credential {
+			if !dispatched || cacheRecoveryTopicFor(access.Provider) == "" || !provider.ValidCacheBackupSource(access.Provider, op.AssetID) ||
+				access.CredentialRevision != credential {
 				return ErrConflict
 			}
 			query = `UPDATE cmp_cache_recovery_intents SET observation_reviewer=$2,

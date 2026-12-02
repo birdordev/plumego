@@ -1,5 +1,6 @@
 {
   "ui.cache_recovery_title": "将备份恢复到新实例",
+  "ui.cache_recovery_alibaba_hint": "填写标准实例的全量备份 ID，或云原生集群的备份集 ID。新实例沿用默认封闭白名单。",
   "ui.cache_recovery_hint": "创建一个按量计费的独立实例。填写备份 ID 与已批准的隔离网络，申请需独立审批。",
   "ui.cache_recovery_vpc": "目标 VPC",
   "ui.cache_recovery_subnet": "目标子网",

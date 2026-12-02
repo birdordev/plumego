@@ -527,11 +527,12 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	bareMetalPXE.Body = transport.ServiceCatalogBody([]string{"account", "region", "asset_id", "action"}, false)
 	bareMetalPXE.Body.Description = "Bare metal system UUID, site and account, plus stage-bare-metal-pxe or cancel-bare-metal-pxe."
 	cacheBackup := receiptOp("createCacheBackup", "Durably accept an independently approved Tencent Redis, Alibaba Tair, or Huawei DCS manual backup request")
-	cacheRecovery := receiptOp("recoverCacheInstance", "Request one independently approved Tencent Redis clone in an isolated network")
+	cacheRecovery := receiptOp("recoverCacheInstance", "Request one independently approved Tencent Redis or Alibaba Tair clone in an isolated network")
 	cacheRecovery.Params = submit.Params
 	cacheRecovery.Responses["412"] = openapi.Response{Description: "Current source ownership and approved destination inventory required"}
 	cacheRecovery.Responses["429"] = submit.Responses["429"]
 	cacheRecovery.Body = transport.ServiceCatalogBody([]string{"account", "region", "source_id", "backup_id", "name", "vpc_id", "subnet_id", "security_group_id", "zone"}, false)
+	cacheRecovery.Body.Description = "Tencent requires all placement fields. For Alibaba omit security_group_id and use a numeric full backup ID or a cloud-native cluster backup set ID. If-Match uses the source ownership revision."
 	cacheRename := receiptOp("renameCacheInstance", "Durably accepted managed cache instance rename request requiring independent approval")
 	cacheRename.Params = submit.Params
 	cacheRename.Responses["412"] = openapi.Response{Description: "Current cache name, ownership revision and valid inventory required"}

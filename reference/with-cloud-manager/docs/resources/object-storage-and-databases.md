@@ -425,6 +425,16 @@ Worker 每核实一个任务就保存文件与分片 ID，检查点绑定原始�
 
 新申请使用 `cmp.cache-backup.alibaba.v1`，数据库拒绝将它投递到旧队列。回退前暂停新申请，保留可处理该队列的 Worker 直至在途任务收敛。备份文件下载地址和签名留在厂商响应中。
 
+## 阿里云缓存恢复到新实例
+
+执行 `cloud-manager migrate` 应用 `0276_alibaba_cache_recovery`，再升级 API 和 Worker。将与源实例分离的专用 VPC 和交换机归入同一项目。在 Worker 私有凭据的 `alibaba_cache_recovery_targets` 中按地域登记 `vpc_id`、`subnet_id`、`zone` 和目标 Redis `password`。写入需使用启用变更的云账号。目标密码由 Worker 发送，项目申请沿用 `POST /v1/tenants/{tenant}/projects/{project}/caches/recover` 和 `recover-cache-instance`，正文省略 `security_group_id`，`If-Match` 使用当前源实例归属版本。
+
+标准 Redis 可提交全实例全量备份的数字 ID，云原生 Redis 或内存型 Tair 集群可提交 `cb-…` 备份集 ID。Worker 在厂商端核实完成、未过期及容量证据，集群还须覆盖全部分片。适配器按源版本和形态选择 `CreateInstance` 或 `CreateTairInstance`。支持单地域 VPC 内的标准实例及带完整备份集的云原生集群。经典集群、读写分离、盘型 Tair 和跨地域恢复需要独立适配。[创建 Redis](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-createinstance-redis) · [创建云原生 Tair](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-createtairinstance-redis) · [集群备份集](https://www.alibabacloud.com/help/en/redis/developer-reference/api-r-kvstore-2015-01-01-describeclusterbackuplist-redis)
+
+独立审批通过后，Worker 申请一台按量实例，保留源库，目标保持默认封闭白名单。RAM 权限包括所需创建动作、`kvstore:DescribeInstances`、`kvstore:DescribeBackups` 或 `kvstore:DescribeClusterBackupList`，以及 `vpc:DescribeVSwitches`。读回还需要 `kvstore:DescribeInstanceAttribute`、`kvstore:DescribeDBInstanceNetInfo`、`kvstore:DescribeSecurityIps`、`kvstore:DescribeSecurityGroupConfiguration`、`kvstore:DescribeGlobalSecurityIPGroupRelation`。确认目标标签、规格、私网端点、密码认证、默认白名单及无附加白名单后，才登记资产并发布成功事件。[实例网络信息](https://www.alibabacloud.com/help/id/redis/developer-reference/api-r-kvstore-2015-01-01-describedbinstancenetinfo-redis) · [默认白名单行为](https://www.alibabacloud.com/help/en/redis/user-guide/configure-whitelists)
+
+回执丢失后，Worker 按本次关联标签只读对账，遇到网络或权限配置漂移则进入待复核。新任务使用 `cmp.cache-recovery.alibaba.v1`，回退前暂停新申请并保留能处理该队列的 Worker，直到在途任务收敛。接入应用前，在真实沙箱核对恢复数据及耗时，按项目要求单独配置 TLS 和客户端访问范围。
+
 ## 托管缓存改名
 
 腾讯云 Redis、阿里云 Tair 和华为云 DCS 的 Redis 兼容实例支持单资源显示名变更。执行 `cloud-manager migrate` 后部署 API、Worker 和事件发布器。Worker 的私有账号配置项 `"allow_cache_rename": true` 默认关闭，按账号完成沙箱验收后启用。
