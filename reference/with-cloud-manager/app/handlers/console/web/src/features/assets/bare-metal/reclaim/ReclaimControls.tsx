@@ -29,7 +29,7 @@ export function ReclaimControls({ asset, project, session, stamp, reclaim, onSav
     return <ReclaimDecisionForm stamp={stamp} label={translate('ui.submission_for_recycling_approval')} canApprove={reclaim.state === 'requested'}
       submit={(decision) => reviewReclaim(project, reclaim.id, decision)} onSaved={onSaved} />
   }
-  if (reclaim.state === 'claimed' || (reclaim.state === 'verified' && reclaim.credential_stale)) {
+  if (reclaim.state === 'claimed' || (reclaim.state === 'verified' && (reclaim.credential_stale || reclaim.evidence_stale))) {
     if (recovery?.state === 'requested') {
       return canReview && principal !== recovery.requester_id ?
         <ReclaimDecisionForm stamp={stamp} label={translate('ui.submitted_for_resumption')} canApprove

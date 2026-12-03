@@ -45,6 +45,8 @@ func TestVerifyBareMetalReclaimEvidence(t *testing.T) {
 	pending.State = "claimed"
 	stale := reclaim
 	stale.CredentialStale = true
+	interrupted := reclaim
+	interrupted.EvidenceStale = true
 	wrongReclaim := reclaim
 	wrongReclaim.ID = "reclaim-2"
 	mismatched := recovered
@@ -63,6 +65,7 @@ func TestVerifyBareMetalReclaimEvidence(t *testing.T) {
 		{name: "wrong reclaim", system: systemID, evidence: "erase.log", reclaim: wrongReclaim, wantError: "does not confirm"},
 		{name: "unverified", system: systemID, evidence: "erase.log", reclaim: pending, wantError: "does not confirm"},
 		{name: "stale credential", system: systemID, evidence: "erase.log", reclaim: stale, wantError: "does not confirm"},
+		{name: "interrupted offline evidence", system: systemID, evidence: "erase.log", reclaim: interrupted, wantError: "does not confirm"},
 		{name: "changed evidence", system: systemID, evidence: "modified.log", reclaim: reclaim, wantError: "does not match"},
 		{name: "empty evidence", system: systemID, evidence: "empty.log", reclaim: reclaim, wantError: "does not match"},
 		{name: "oversized evidence", system: systemID, evidence: "large.log", reclaim: reclaim, wantError: "does not match"},

@@ -45,6 +45,7 @@ type BareMetalReclaim struct {
 	Reviewer          string                    `json:"reviewer_id,omitempty"`
 	EvidenceSHA256    string                    `json:"evidence_sha256,omitempty"`
 	CredentialStale   bool                      `json:"credential_stale,omitempty"`
+	EvidenceStale     bool                      `json:"evidence_stale,omitempty"`
 	RequestedAt       time.Time                 `json:"requested_at"`
 	ReviewedAt        *time.Time                `json:"reviewed_at,omitempty"`
 	ClaimedAt         *time.Time                `json:"claimed_at,omitempty"`
@@ -108,6 +109,9 @@ func (s Store) GetBareMetalReclaim(ctx context.Context, token string, scope iden
 			var target inventory.MutationTarget
 			target, err = inventory.ReadBareMetalTarget(ctx, tx, actor, r.Account, r.Site, r.SystemID)
 			r.CredentialStale = r.credential != target.CredentialRevision
+			if err == nil {
+				err = r.readEvidenceValidity(ctx, tx)
+			}
 		}
 		if err != nil {
 			return err
@@ -141,6 +145,15 @@ func readReclaimTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scope, 
 	return &transfer, nil
 }
 
+func (r *reclaimRecord) readEvidenceValidity(ctx context.Context, tx *sql.Tx) error {
+	if r.State != "verified" || r.VerifiedAt == nil {
+		return nil
+	}
+	var err error
+	r.EvidenceStale, err = inventory.BareMetalOfflineInterrupted(ctx, tx, r.scope, r.SystemID, *r.VerifiedAt)
+	return err
+}
+
 type BareMetalReclaimTarget struct {
 	Account, Site, SystemID string
 }
@@ -171,6 +184,9 @@ func (s Store) CurrentBareMetalReclaim(ctx context.Context, token string, scope 
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if err := r.readEvidenceValidity(ctx, tx); err != nil {
 			return err
 		}
 		r.Recovery, err = latestReclaimRecovery(ctx, tx, actor, r.ID)

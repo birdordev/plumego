@@ -35,8 +35,8 @@ func BareMetalReclaimHints(hints map[string]openapi.Op, op func(string, string, 
 	stale := openapi.Response{Description: "asset or authorization generation changed"}
 	start.Responses["412"] = stale
 	hints["POST "+ReclaimsRoute] = start
-	hints["GET "+ReclaimRoute] = op("getBareMetalReclaim", "200", "Reclaim status and sanitization evidence digest", false)
-	current := op("getCurrentBareMetalReclaim", "200", "The current reclaim record for this project's device; reclaim is null when idle", false)
+	hints["GET "+ReclaimRoute] = op("getBareMetalReclaim", "200", "Reclaim status, evidence digest, and evidence_stale when a later observation interrupted offline evidence", false)
+	current := op("getCurrentBareMetalReclaim", "200", "Current reclaim with evidence_stale when offline evidence was interrupted; reclaim is null when idle", false)
 	for _, name := range []string{"account", "region", "system_id"} {
 		current.Params = append(current.Params, openapi.Param{Name: name, In: "query", Required: true, Schema: openapi.String})
 	}
@@ -64,6 +64,6 @@ func BareMetalReclaimHints(hints map[string]openapi.Op, op func(string, string, 
 	decision := op("reviewBareMetalReclaimRecovery", "200", "Confirm recovery evidence or reject the request", true)
 	decision.Body = transport.ServiceCatalogBody([]string{"recovery_id", "decision"}, false)
 	decision.Responses["412"] = stale
-	decision.Responses["409"] = openapi.Response{Description: "Recovery cannot be approved or an isolation or sanitization digest was already used for reclaim evidence in this tenant"}
+	decision.Responses["409"] = openapi.Response{Description: "Recovery evidence is invalid, offline evidence was interrupted after the request, or a submitted digest was already used in this tenant"}
 	hints["POST "+ReclaimRoute+"/recovery/approval"] = decision
 }

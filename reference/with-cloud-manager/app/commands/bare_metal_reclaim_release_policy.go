@@ -82,7 +82,7 @@ func readReclaimReleasePolicy(raw []byte, base *url.URL, tenant, project string)
 
 func reclaimMaterialDeadline(p reclaimReleasePolicy, r operations.BareMetalReclaim, files signedReclaimFiles) (time.Time, bool) {
 	if r.ID != p.Reclaim || r.Account != p.Account || r.Site != p.Site || r.SystemID != p.SystemID ||
-		r.OwnershipRevision != p.OwnershipRevision || r.EvidenceSHA256 != files.Sanitization.SHA256 || r.CredentialStale ||
+		r.OwnershipRevision != p.OwnershipRevision || r.EvidenceSHA256 != files.Sanitization.SHA256 || r.CredentialStale || r.EvidenceStale ||
 		(r.State != "verified" && r.State != "consumed") || !releaseIdentifier(r.Sanitizer) ||
 		!releaseIdentifier(r.Requester) || !releaseIdentifier(r.Reviewer) ||
 		r.Requester == r.Reviewer || r.Requester == r.Sanitizer || r.Reviewer == r.Sanitizer ||

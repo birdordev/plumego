@@ -158,7 +158,10 @@ func lockInventoryScope(ctx context.Context, tx *sql.Tx, tenant, account, region
 
 func RecordObservedAssetStatus(ctx context.Context, tx *sql.Tx, scopeID int64, instance, status string) error {
 	var id string
-	err := tx.QueryRowContext(ctx, `UPDATE cmp_inventory_objects SET status=$3,observed_at=statement_timestamp(),power_observation_source='operation_readback'
+	err := tx.QueryRowContext(ctx, `UPDATE cmp_inventory_objects SET status=$3,observed_at=statement_timestamp(),power_observation_source='operation_readback',
+		bare_metal_offline_interrupted_at=CASE WHEN $3<>'off' AND EXISTS (
+			SELECT 1 FROM cmp_inventory_scopes WHERE scope_id=$1 AND kind='bare-metal'
+		) THEN clock_timestamp() ELSE bare_metal_offline_interrupted_at END
 		WHERE (scope_id,external_id)=($1,$2) AND removed_at IS NULL AND missing_generation IS NULL
 		RETURNING external_id`, scopeID, instance, status).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {

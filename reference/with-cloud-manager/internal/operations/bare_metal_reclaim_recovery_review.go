@@ -76,6 +76,13 @@ func verifyReclaimRecovery(ctx context.Context, tx *sql.Tx, actor identity.Scope
 	if err := inventory.CheckBareMetalOffline(ctx, tx, r.scope, target.CredentialRevision, r.SystemID, &recovery.RequestedAt); err != nil {
 		return err
 	}
+	interrupted, err := inventory.BareMetalOfflineInterrupted(ctx, tx, r.scope, r.SystemID, recovery.RequestedAt)
+	if err != nil {
+		return err
+	}
+	if interrupted {
+		return ErrConflict
+	}
 	event, err := inventory.LatestBareMetalBoot(ctx, tx, r.SystemID)
 	if err != nil {
 		return err

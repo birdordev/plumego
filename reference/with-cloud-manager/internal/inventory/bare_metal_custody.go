@@ -59,6 +59,14 @@ func LatestBareMetalBoot(ctx context.Context, tx *sql.Tx, system string) (int64,
 	return event, err
 }
 
+// BareMetalOfflineInterrupted reports whether a later observation broke the off-state evidence.
+func BareMetalOfflineInterrupted(ctx context.Context, tx *sql.Tx, scopeID int64, system string, since time.Time) (bool, error) {
+	var interrupted bool
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(bare_metal_offline_interrupted_at>=$3,false)
+		FROM cmp_inventory_objects WHERE (scope_id,external_id)=($1,$2)`, scopeID, system, since).Scan(&interrupted)
+	return interrupted, err
+}
+
 func checkBareMetalTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scope, scopeID, credentialRevision, revision int64, input OwnershipTransfer) (string, error) {
 	// TransferOwnership 已锁定账号行，账号变更与共享授权更新不能越过本次校验。
 	store := identity.NewStore(tx)
@@ -86,12 +94,13 @@ func checkBareMetalTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scop
 	var id, state string
 	var usable bool
 	var event int64
-	err := tx.QueryRowContext(ctx, `SELECT reclaim_id,state,COALESCE(verified_boot_event,0),
+	var verifiedAt *time.Time
+	err := tx.QueryRowContext(ctx, `SELECT reclaim_id,state,COALESCE(verified_boot_event,0),verified_at,
 		(tenant_id,project_id,scope_id,ownership_revision,credential_revision)=($2,$3,$4,$5,$6)
 		FROM cmp_bare_metal_reclaims
 		WHERE system_id=$1 AND state IN ('requested','approved','claimed','verified')`,
 		system, actor.Tenant, actor.Project, scopeID, revision, credentialRevision).
-		Scan(&id, &state, &event, &usable)
+		Scan(&id, &state, &event, &verifiedAt, &usable)
 	if errors.Is(err, sql.ErrNoRows) {
 		event, err := LatestBareMetalBoot(ctx, tx, system)
 		if err == nil && event != 0 {
@@ -102,7 +111,14 @@ func checkBareMetalTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scop
 	if err != nil {
 		return "", err
 	}
-	if state != "verified" || !usable {
+	if state != "verified" || !usable || verifiedAt == nil {
+		return "", identity.ErrAccountConflict
+	}
+	interrupted, err := BareMetalOfflineInterrupted(ctx, tx, scopeID, system, *verifiedAt)
+	if err != nil {
+		return "", err
+	}
+	if interrupted {
 		return "", identity.ErrAccountConflict
 	}
 	latest, err := LatestBareMetalBoot(ctx, tx, system)

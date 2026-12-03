@@ -207,6 +207,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, TakeoverConstraintMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, "0327_bare_metal_offline_interruption"); err != nil {
+		return err
+	}
 	return dbschema.Apply(ctx, db, IdleResourceEvidenceMigration)
 }
 
@@ -363,7 +366,7 @@ func (s Store) writePage(ctx context.Context, claim Claim, page provider.Page, r
 		case page.Next != "":
 			_, err = tx.ExecContext(ctx, "UPDATE cmp_inventory_scopes SET cursor=$2,pages=pages+1,last_page_write_id=$3 WHERE scope_id=$1", scopeID, page.Next, writeID)
 		default:
-			err = complete(ctx, tx, scopeID, claim.generation, writeID)
+			err = complete(ctx, tx, scopeID, claim.generation, writeID, kind)
 		}
 		if err != nil {
 			return err
@@ -425,6 +428,8 @@ func upsert(ctx context.Context, tx *sql.Tx, id, generation int64, kind provider
 		)
 		ON CONFLICT (scope_id,external_id) DO UPDATE SET
 			name=EXCLUDED.name,status=EXCLUDED.status,seen_generation=EXCLUDED.seen_generation,
+			bare_metal_offline_interrupted_at=CASE WHEN $4='bare-metal' AND EXCLUDED.status<>'off'
+				THEN clock_timestamp() ELSE existing.bare_metal_offline_interrupted_at END,
 			observed_at=EXCLUDED.observed_at,power_observation_source=EXCLUDED.power_observation_source,links=EXCLUDED.links ||
 				CASE WHEN $4='volume' AND NOT EXISTS (
 					SELECT 1 FROM jsonb_array_elements(EXCLUDED.links) AS link WHERE link->>'relation'='restored_from'
@@ -477,9 +482,10 @@ func verifySnapshotOrigins(ctx context.Context, tx *sql.Tx, scopeID int64, data 
 	return nil
 }
 
-func complete(ctx context.Context, tx *sql.Tx, id, generation int64, writeID string) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE cmp_inventory_objects SET missing_generation=$2
-		WHERE scope_id=$1 AND seen_generation<$2 AND removed_at IS NULL`, id, generation); err != nil {
+func complete(ctx context.Context, tx *sql.Tx, id, generation int64, writeID string, kind provider.Kind) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE cmp_inventory_objects SET missing_generation=$2,
+		bare_metal_offline_interrupted_at=CASE WHEN $3='bare-metal' THEN clock_timestamp() ELSE bare_metal_offline_interrupted_at END
+		WHERE scope_id=$1 AND seen_generation<$2 AND removed_at IS NULL`, id, generation, kind); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM cmp_inventory_cursors WHERE scope_id=$1", id); err != nil {

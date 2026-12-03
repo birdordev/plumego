@@ -3,6 +3,7 @@
   "ui.approval_decision": "审批决定",
   "ui.authenticated": "已验证",
   "ui.bare_metal_reclaim_credential_changed": "BMC 账号授权或凭据已变更。请重新核验清理凭证后再转移归属。",
+  "ui.bare_metal_reclaim_offline_interrupted": "清理核验后出现了非关机状态或设备缺失。请重新核验清理凭证后再转移归属。",
   "ui.bare_metal_transferred": "已转移至项目 {{0}}，新的归属版本为 {{1}}。",
   "ui.cancel_one_time_pxe": "取消一次性 PXE",
   "ui.certificate_verified_awaiting_transfer_of_attribution": "凭证已验证，等待归属转移",

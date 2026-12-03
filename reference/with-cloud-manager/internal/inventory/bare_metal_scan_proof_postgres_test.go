@@ -30,6 +30,7 @@ func TestBareMetalOfflineRequiresCompletedGeneration(t *testing.T) {
 	}
 	store := NewStore(db)
 	const system = "cafe0035-a9d6-48aa-bd41-74c7bbf523e3"
+	objects := []provider.Object{{ID: system, Name: "test-system", Status: "off"}}
 	claim := func() Claim {
 		t.Helper()
 		c, err := store.Claim(ctx, Key{Tenant: "local", Account: "bmc", Region: "lab", Kind: provider.BareMetal}, time.Minute)
@@ -41,7 +42,7 @@ func TestBareMetalOfflineRequiresCompletedGeneration(t *testing.T) {
 	step := func(c Claim, cursor string) Claim {
 		t.Helper()
 		result, done, err := store.ScanPage(ctx, c, fakeDiscovery(func(context.Context, provider.Scope, string) (provider.Page, error) {
-			return provider.Page{Objects: []provider.Object{{ID: system, Name: "test-system", Status: "off"}}, Next: cursor}, nil
+			return provider.Page{Objects: objects, Next: cursor}, nil
 		}))
 		if err != nil || done != (cursor == "") {
 			t.Fatalf("scan page did not commit as expected: %v", err)
@@ -98,5 +99,38 @@ func TestBareMetalOfflineRequiresCompletedGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(legacy, nil, identity.ErrAccountConflict)
+	latest := step(claim(), "")
+	check(latest, &request, nil)
+
+	assertInterrupted := func(since time.Time, want bool) {
+		t.Helper()
+		err := dbutil.WithTransaction(ctx, db, nil, func(tx *sql.Tx) error {
+			got, err := BareMetalOfflineInterrupted(ctx, tx, latest.id, system, since)
+			if err == nil && got != want {
+				t.Errorf("interrupted since %s: got %v, want %v", since, got, want)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertInterrupted(request, false)
+	present := objects
+	objects = nil
+	step(claim(), "")
+	objects = present
 	check(step(claim(), ""), &request, nil)
+	assertInterrupted(request, true)
+	if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&request); err != nil {
+		t.Fatal(err)
+	}
+	assertInterrupted(request, false)
+	if err := dbutil.WithTransaction(ctx, db, nil, func(tx *sql.Tx) error {
+		return RecordObservedAssetStatus(ctx, tx, latest.id, system, "on")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(step(claim(), ""), &request, nil)
+	assertInterrupted(request, true)
 }

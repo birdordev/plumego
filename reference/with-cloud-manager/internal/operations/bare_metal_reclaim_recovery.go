@@ -132,7 +132,7 @@ func (s Store) RequestBareMetalReclaimRecovery(ctx context.Context, token string
 }
 
 func canRecoverBareMetalReclaim(r *reclaimRecord, credentialRevision int64) bool {
-	return r.State == "claimed" || (r.State == "verified" && r.credential < credentialRevision)
+	return r.State == "claimed" || (r.State == "verified" && (r.EvidenceStale || r.credential < credentialRevision))
 }
 
 type reclaimRecoveryChange func(context.Context, *sql.Tx, identity.Scope, *reclaimRecord, inventory.MutationTarget) error
@@ -157,6 +157,9 @@ func (s Store) withReclaimRecovery(ctx context.Context, token string, scope iden
 		var target inventory.MutationTarget
 		r, target, err = lockReclaimTarget(ctx, tx, actor, r, true)
 		if err != nil {
+			return err
+		}
+		if err := r.readEvidenceValidity(ctx, tx); err != nil {
 			return err
 		}
 		err = change(ctx, tx, actor, &r, target)

@@ -173,6 +173,8 @@ cloud-manager operations verify-reclaim-evidence TENANT PROJECT RECLAIM --system
 
 应用迁移 `0323_bare_metal_reclaim_rebinding` 后，账号代次推进也可以触发已验证凭证的恢复流程。未消费凭证显示 `credential_stale: true` 时，控制台提供恢复入口并暂缓转移。按上述流程撤销原站点服务的授权代次，归档新的隔离和清理证据，以当前账号代次完成整轮关机盘点并获得独立审批。通过后可继续使用原回收 ID，按回执中的当前归属版本转移。原申请的幂等重试使用最初的 `If-Match`。每个回收至多保留一个待审批恢复申请，旧审批及证据摘要继续保留。账号再次变化时可为新代次申请恢复。
 
+应用迁移 `0327_bare_metal_offline_interruption` 并升级 API 和盘点进程。清理核验之后观测到非关机状态，或完整盘点缺少该设备，都会中断关机证据。设备重新盘点为关机后，回执仍显示 `evidence_stale: true`，交接返回 409，CLI 也会拒绝用该回执核验发布证据。管理员可撤销原清理授权并提交新的隔离与清理证据，在同一账号代次完成新的完整关机盘点后，由独立审批人重新核验。恢复申请提交后再出现中断时，由审批人拒绝该申请，管理员以新 ID 和新证据重提。迁移会标记当时仍处于非关机或缺失状态的设备，后续中断以平台提交的观测为准。
+
 ```bash
 cloud-manager operations recover-reclaim TENANT PROJECT RECLAIM < recovery.json
 cloud-manager operations review-reclaim-recovery TENANT PROJECT RECLAIM < decision.json

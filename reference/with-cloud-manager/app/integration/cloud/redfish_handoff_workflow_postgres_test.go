@@ -49,12 +49,21 @@ type redfishChainStep struct {
 	after     cloud.RedfishHardwareEvidence
 }
 
+type redfishChainRecovery int
+
+const (
+	redfishChainWithoutRecovery redfishChainRecovery = iota
+	redfishChainCredentialRecovery
+	redfishChainOfflineRecovery
+)
+
 func TestAcceptanceRedfishSignedHandoffWorkflow(t *testing.T) {
-	t.Run("same-generation", func(t *testing.T) { runRedfishSignedHandoffWorkflow(t, false) })
-	t.Run("recovered-generation", func(t *testing.T) { runRedfishSignedHandoffWorkflow(t, true) })
+	t.Run("same-generation", func(t *testing.T) { runRedfishSignedHandoffWorkflow(t, redfishChainWithoutRecovery) })
+	t.Run("recovered-generation", func(t *testing.T) { runRedfishSignedHandoffWorkflow(t, redfishChainCredentialRecovery) })
+	t.Run("recovered-offline-evidence", func(t *testing.T) { runRedfishSignedHandoffWorkflow(t, redfishChainOfflineRecovery) })
 }
 
-func runRedfishSignedHandoffWorkflow(t *testing.T, recovered bool) {
+func runRedfishSignedHandoffWorkflow(t *testing.T, recovery redfishChainRecovery) {
 	t.Helper()
 	site := newRedfishChainSite(t)
 	site.redfishGrant(t, "share")
@@ -90,12 +99,12 @@ func runRedfishSignedHandoffWorkflow(t *testing.T, recovered bool) {
 		t.Fatalf("unexpected Redfish writes: power=%d PXE=%d", site.bmc.writes.Load(), site.bmc.pxeWrites.Load())
 	}
 
-	reclaim := site.reclaimAndTransfer(t, shutdown.after.OwnershipRevision, recovered)
+	reclaim := site.reclaimAndTransfer(t, shutdown.after.OwnershipRevision, recovery)
 	until := time.Now().UTC()
 	policy, selection := site.handoffArtifacts(t, from, until, [3]redfishChainStep{stage, boot, shutdown}, deployment, installation, reclaim)
 	signed := site.prepareHandoff(t, policy, selection)
-	site.verifyHandoff(t, policy, signed, reclaim.receipt, recovered, true)
-	if recovered {
+	site.verifyHandoff(t, policy, signed, reclaim.receipt, true)
+	if recovery == redfishChainCredentialRecovery {
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
 			"/v1/tenants/tenant/projects/other/bare-metal/deployments/"+deployment.ID, nil)
 		request.Header.Set("Authorization", "Bearer "+vSphereFixtureBearer)
@@ -105,7 +114,7 @@ func runRedfishSignedHandoffWorkflow(t *testing.T, recovered bool) {
 			t.Fatalf("destination obtained the prior project's deployment receipt: HTTP %d", response.Code)
 		}
 		pitrExec(t, site.db, `UPDATE cmp_bare_metal_reclaims SET requested_credential_revision=NULL WHERE reclaim_id=$1`, reclaim.receipt.ID)
-		site.verifyHandoff(t, policy, signed, reclaim.receipt, recovered, false)
+		site.verifyHandoff(t, policy, signed, reclaim.receipt, false)
 		pitrExec(t, site.db, `UPDATE cmp_bare_metal_reclaims SET requested_credential_revision=$2 WHERE reclaim_id=$1`,
 			reclaim.receipt.ID, shutdown.after.CredentialRevision)
 	}
@@ -113,7 +122,7 @@ func runRedfishSignedHandoffWorkflow(t *testing.T, recovered bool) {
 	account := site.request(t, http.MethodGet, "/cloud-accounts/bmc", vSphereFixtureBearer, "", "", nil, http.StatusOK)
 	site.request(t, http.MethodPatch, "/cloud-accounts/bmc", vSphereFixtureBearer, account.Header().Get("ETag"), "",
 		map[string]string{"action": "disable-bare-metal-power"}, http.StatusOK)
-	site.verifyHandoff(t, policy, signed, reclaim.receipt, recovered, false)
+	site.verifyHandoff(t, policy, signed, reclaim.receipt, false)
 }
 
 func newRedfishChainSite(t *testing.T) *redfishChainSite {

@@ -24,6 +24,7 @@ export const reclaimSchema = z.object({
   reviewer_id: operationID.optional(),
   evidence_sha256: evidenceDigest.optional(),
   credential_stale: z.boolean().optional(),
+  evidence_stale: z.boolean().optional(),
   requested_at: time,
   claimed_at: time.optional(),
   verified_at: time.optional(),

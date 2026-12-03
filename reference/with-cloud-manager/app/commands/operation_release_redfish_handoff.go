@@ -91,7 +91,8 @@ func redfishHandoffOperationsMatch(id string, stage, boot, shutdown *operations.
 	}
 	recovery := boot.Handoff.Recovery
 	if recovery != nil && (!releaseIdentifier(recovery.ID) ||
-		recovery.CredentialRevision <= boot.CredentialRevision || recovery.OwnershipRevision < boot.OwnershipRevision) {
+		recovery.CredentialRevision < boot.CredentialRevision || recovery.OwnershipRevision < boot.OwnershipRevision ||
+		(recovery.CredentialRevision == boot.CredentialRevision && recovery.OwnershipRevision != boot.OwnershipRevision)) {
 		return false
 	}
 	for _, a := range [...]*operations.BareMetalChangeAdmission{stage, boot, shutdown} {

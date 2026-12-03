@@ -28,6 +28,9 @@ func TestVerifyReclaimRelease(t *testing.T) {
 		{name: "stale account credential", issue: "live reclaim receipt", change: func(f *reclaimReleaseFixture) {
 			f.receipt.CredentialStale = true
 		}},
+		{name: "interrupted offline evidence", issue: "live reclaim receipt", change: func(f *reclaimReleaseFixture) {
+			f.receipt.EvidenceStale = true
+		}},
 		{name: "consumed", change: func(f *reclaimReleaseFixture) {
 			f.receipt.State, f.receipt.ConsumedAt = "consumed", new(f.policy.From.Add(4*time.Minute))
 		}},

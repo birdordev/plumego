@@ -47,7 +47,8 @@ func runReclaimEvidenceCheck(ctx context.Context, base *url.URL, args []string, 
 		return err
 	}
 	var reclaim operations.BareMetalReclaim
-	if json.Unmarshal(payload.Bytes(), &reclaim) != nil || reclaim.ID != args[2] || reclaim.SystemID != *system || reclaim.CredentialStale ||
+	if json.Unmarshal(payload.Bytes(), &reclaim) != nil || reclaim.ID != args[2] || reclaim.SystemID != *system ||
+		reclaim.CredentialStale || reclaim.EvidenceStale ||
 		(reclaim.State != "verified" && reclaim.State != "consumed") || reclaim.VerifiedAt == nil || reclaim.VerifiedAt.IsZero() {
 		return errors.New("reclaim receipt does not confirm the requested device")
 	}

@@ -39,7 +39,8 @@ func readBareMetalHandoff(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 		  ON (recovery.tenant_id,recovery.project_id,recovery.reclaim_id,recovery.credential_revision,recovery.evidence_sha256)=
 		     (r.tenant_id,r.project_id,r.reclaim_id,r.credential_revision,r.evidence_sha256)
 		  AND recovery.state='verified' AND recovery.reviewed_at BETWEEN r.verified_at AND e.created_at
-		  AND r.credential_revision>o.credential_revision
+		  AND (r.credential_revision>o.credential_revision OR
+		       (r.credential_revision,r.ownership_revision)=(o.credential_revision,o.ownership_revision))
 		  AND (r.requested_credential_revision,COALESCE(r.requested_ownership_revision,r.ownership_revision))=
 		      (o.credential_revision,o.ownership_revision)
 		WHERE (o.tenant_id,o.project_id,o.operation_id)=($1,$2,$3)

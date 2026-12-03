@@ -88,7 +88,7 @@ func (s Store) RecordBareMetalReclaim(ctx context.Context, token string, scope i
 			return r, err
 		}
 		if r.State == "verified" && r.EvidenceSHA256 == input.EvidenceSHA256 {
-			return r, nil
+			return r, r.readEvidenceValidity(ctx, tx)
 		}
 		if r.State != "claimed" {
 			return r, ErrConflict
