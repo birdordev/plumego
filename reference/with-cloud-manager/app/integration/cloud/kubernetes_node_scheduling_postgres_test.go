@@ -70,6 +70,10 @@ func testSiteNodeScheduling(t *testing.T, desired bool) {
 		details.NodeSchedulingIntent.KubernetesVersion != testNodeSchedulingVersion || details.NodeSchedulingIntent.VersionObservedAt.IsZero() {
 		t.Fatalf("approval is missing the exact node intent: %+v", details.NodeSchedulingIntent)
 	}
+	wantBinding := operations.RolloutVersion{PolicyRevision: 3, CredentialRevision: 3}
+	if details.RolloutBinding == nil || details.RolloutBinding.Destination != wantBinding {
+		t.Fatalf("node operation is missing its captured rollout and credential versions: %+v", details.RolloutBinding)
+	}
 	fixture.mu.Lock()
 	writes := fixture.writes
 	fixture.mu.Unlock()

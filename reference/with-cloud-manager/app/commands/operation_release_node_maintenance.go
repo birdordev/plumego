@@ -1,5 +1,7 @@
 package commands
 
+import "with-cloud-manager/internal/operations"
+
 type releaseNodeMaintenancePolicy struct {
 	Name         string `json:"name"`
 	CordonCase   string `json:"cordon_case"`
@@ -68,15 +70,10 @@ func verifyReleaseNodeMaintenance(plan releaseNodeMaintenancePolicy, verified ma
 	var previous releaseVerifiedOperation
 	for i, name := range plan.cases() {
 		current, ok := verified[name]
-		switch {
-		case !ok || current.nodeEvidenceCheckedAt.IsZero():
+		if !ok || current.nodeEvidenceCheckedAt.IsZero() {
 			result.Issue = "node_maintenance_case_unverified"
-		case i > 0 && (current.approvalEvent.Sequence <= previous.terminalEvent.Sequence ||
-			current.operation.CreatedAt.Before(previous.nodeEvidenceCheckedAt)):
-			result.Issue = "node_maintenance_order_unverified"
-		case i == 1 && !sameNodeMaintenanceGeneration(previous, current),
-			i == 2 && !sameNodeMaintenanceGeneration(current, previous):
-			result.Issue = "node_maintenance_generation_mismatch"
+		} else {
+			result.Issue = nodeMaintenanceStepIssue(i, previous, current)
 		}
 		if result.Issue != "" {
 			result.FailedCase = name
@@ -89,8 +86,26 @@ func verifyReleaseNodeMaintenance(plan releaseNodeMaintenancePolicy, verified ma
 	return result
 }
 
-func sameNodeMaintenanceGeneration(scheduling, drain releaseVerifiedOperation) bool {
-	node, plan := scheduling.operation.NodeSchedulingIntent, drain.operation.NodeDrainIntent
+func nodeMaintenanceStepIssue(i int, previous, current releaseVerifiedOperation) string {
+	switch {
+	case i > 0 && (current.approvalEvent.Sequence <= previous.terminalEvent.Sequence ||
+		current.operation.CreatedAt.Before(previous.nodeEvidenceCheckedAt)):
+		return "node_maintenance_order_unverified"
+	case !nodeMaintenanceGenerationsMatch(i, previous.operation, current.operation):
+		return "node_maintenance_generation_mismatch"
+	default:
+		return ""
+	}
+}
+
+func nodeMaintenanceGenerationsMatch(i int, previous, current operations.Operation) bool {
+	if i == 0 {
+		return true
+	}
+	node, plan := previous.NodeSchedulingIntent, current.NodeDrainIntent
+	if i == 2 {
+		node, plan = current.NodeSchedulingIntent, previous.NodeDrainIntent
+	}
 	return node != nil && plan != nil && node.OwnershipRevision == plan.OwnershipRevision &&
 		node.CredentialRevision == plan.CredentialRevision
 }

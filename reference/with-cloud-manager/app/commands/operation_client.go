@@ -26,6 +26,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   reconcile-admission --workload FILE [--api-revision COMMIT] < admission.json
   check-release-plan --policy POLICY_FILE [--preflight-index FILE --artifacts DIRECTORY]
   instance-lifecycle-progress --policy POLICY_FILE --lifecycle NAME < progress.json
+  node-maintenance-progress --policy POLICY_FILE --maintenance NAME --artifacts DIRECTORY < progress.json
   prepare-release-evidence --policy POLICY_FILE --artifacts DIRECTORY < selection.json
   verify-release --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
   build-receipt-witness --policy POLICY_FILE --case NAME < observer-trace.json
@@ -136,6 +137,9 @@ func RunOperationsClient(ctx context.Context, args []string, address, token stri
 	}
 	if len(args) != 0 && args[0] == "instance-lifecycle-progress" {
 		return runInstanceLifecycleProgress(ctx, base, args[1:], token, input, output, transport)
+	}
+	if len(args) != 0 && args[0] == "node-maintenance-progress" {
+		return runNodeMaintenanceProgress(ctx, base, args[1:], token, input, output, transport)
 	}
 	if len(args) != 0 && args[0] == "build-receipt-witness" {
 		return runReceiptLossWitnessBuild(ctx, base, args[1:], token, input, output, transport)

@@ -39,6 +39,20 @@ cloud-manager verify-node-scheduling TENANT PROJECT OPERATION_ID > node-scheduli
 
 `operations prepare-release-evidence` 在写出待签名内容之前执行同一校验。正式签名后，`operations verify-release` 在 `node_maintenance` 输出每组的通过状态、已核验步骤数和首个失败用例。现场归档记录驱逐期间业务健康、恢复调度后的工作负载检查及回退结果，供审阅人核对。
 
+### 查询节点维护进度
+
+```sh
+cloud-manager operations node-maintenance-progress TENANT PROJECT \
+  --policy approved-policy.json --maintenance worker-01-maintenance \
+  --artifacts ./archive < progress.json
+```
+
+首次查询使用 `{"version":1,"steps":[]}`。将返回的 `policy_sha256` 写回进度文件。每提交一步，按策略顺序追加该用例的 `case` 和受理回执的 `operation_id`。只读采证后，为对应步骤添加 `evidence`，其 `path` 指向归档目录内的报告，`sha256` 是报告原始字节的摘要。
+
+命令通过项目 API 读主库放量快照和操作账本，核对构建、账号、恢复代次、各步归属和凭据版本。当前操作仍在审批或执行时报告 `waiting_for_operation`，成功但缺采证时报告 `waiting_for_evidence`。账本或归档不符、全局冻结和待复核均阻塞。汇总结果为 `complete` 时，三份只读报告均已与在线账本对上，后续使用签名验收发布。
+
+`ready` 时输出下一步的节点、动作和稳定幂等键。提交前按步骤刷新节点快照，驱逐须重新预检并与输出的 `plan_fingerprint` 核对。响应丢失时，使用同一提交身份和该键运行 `operations get-receipt`，核查已有受理记录再重试。审批与实际提交仍通过现有操作命令执行。
+
 ## 目标环境 Kubernetes 订阅排队验收
 
 为所有 `workload-controller` 副本设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。收集同一部署和同一数据库历史的 NDJSON 日志。订阅领取使用 `workload_watch_dispatch_claimed`，只在租约事务提交后输出。计划到期和领取时间来自 PostgreSQL，事件用计划 ID 和租约代次标识。成功发布观测后输出 `workload_watch_round_committed`，记录同一事务中读取的快照 ID、内容观测时间和工作负载身份 SHA-256。身份只包含命名空间、类型、名称和 UID，按规范顺序生成摘要。账本提交的失败或限流结果使用 `workload_watch_round_failed`。轮次事件的 `finished_at` 是账本写入的完成时间，`committed_by` 是事务提交后从 PostgreSQL 重新读取的确认时间。确认时间不可用时输出 `workload_watch_round_confirmation_unavailable`，该事件不计入已验证轮次。
