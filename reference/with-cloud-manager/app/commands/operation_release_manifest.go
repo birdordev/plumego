@@ -43,6 +43,8 @@ type operationReleasePolicy struct {
 	RequireWorkloadZeroRestore      bool                           `json:"require_workload_zero_restore,omitempty"`
 
 	InstanceLifecycles []releaseInstanceLifecyclePolicy `json:"instance_lifecycles,omitempty"`
+
+	InventoryPreservation *releaseInventoryPreservationPolicy `json:"inventory_preservation,omitempty"`
 }
 
 type operationReleaseCase struct {
@@ -89,6 +91,8 @@ type signedOperationEvidence struct {
 	CloudPreflight   []releaseCloudPreflightArchive  `json:"cloud_preflight,omitempty"`
 	Recovery         []releaseRecoveryArchive        `json:"recovery,omitempty"`
 	Version          int                             `json:"version"`
+
+	InventoryPreservation *releaseInventoryPreservationArchive `json:"inventory_preservation,omitempty"`
 }
 
 type operationEvidenceRecord struct {
@@ -203,7 +207,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	if !validReleaseInstanceLifecycles(policy) {
 		return policy, nil, errors.New("invalid priority-cloud instance lifecycle policy")
 	}
-	if !validReleaseRecoveryPolicy(policy) || !validReleaseCloudPreflightPolicy(policy) ||
+	if !validReleaseRecoveryPolicy(policy) || !validReleaseCloudPreflightPolicy(policy) || !policy.InventoryPreservation.valid(policy.RequireAPIRevision) ||
 		(policy.ProjectIsolation != nil && !policy.ProjectIsolation.valid(policy)) {
 		return policy, nil, invalid
 	}
@@ -233,7 +237,7 @@ func operationEvidenceMatchesPolicy(bundle signedOperationEvidence, policy opera
 	return bundle.Version == 1 && len(bundle.Cases) == len(policy.Cases) &&
 		(bundle.Capacity == nil) == (policy.Capacity == nil) &&
 		(bundle.Capacity == nil || bundle.Capacity.valid(policy.Capacity.InventoryDispatch != nil)) &&
-		bundle.ProjectIsolation.matches(policy.ProjectIsolation) &&
+		bundle.ProjectIsolation.matches(policy.ProjectIsolation) && bundle.InventoryPreservation.matches(policy.InventoryPreservation) &&
 		validReleaseCloudPreflightArchive(policy.CloudPreflight, bundle.CloudPreflight) && validReleaseRecoveryArchive(policy.Recovery, bundle.Recovery)
 }
 

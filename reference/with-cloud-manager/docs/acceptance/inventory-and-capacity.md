@@ -224,6 +224,31 @@ cloud-manager verify-inventory-preservation lab compute --baseline baseline.json
 
 每项必须返回 `preserved`，命令才会成功。核验要求两轮扫描在基线后开始并完成，资产在最新一轮被观测到，且首次发现事件、累计移除事件数量和指纹与基线一致。首次发现事件缺失或出现多次时，选用具备完整发现历史的资产重新建立基线。移除后恢复仍会因移除历史已变化而失败。报告单列累计疑似缺失次数，便于和故障时间线对照。命令只读项目可见的盘点账本，报告按用例名输出并绑定清单和基线 SHA-256。保留原始清单、两份报告和外部故障记录，结合已纳管范围采样一起审阅。此核验的结论涵盖清单指定的资产和平台账本。沙箱中的真实资源状态与厂商故障响应需要随现场证据留存。
 
+#### 纳入签名发布验收
+
+在批准的发布策略中启用 `require_api_revision`，并设置 `inventory_preservation.manifest_sha256` 为批准清单完整文件的 SHA-256，包含首尾空白。清单须覆盖腾讯云、阿里云和华为云。同厂商多个账号、地域或资源类型各自构成独立的盘点范围。基线与复验都在批准窗口内使用同一候选构建采集。
+
+在签名证据顶层设置 `inventory_preservation`。其中 `manifest`、`baseline` 和 `verification` 分别使用原始清单、基线报告和复验报告的相对路径与完整文件 SHA-256。报告内部的 `manifest_sha256` 沿用采集命令去掉首尾空白的算法，复验报告的 `baseline_sha256` 使用基线文件完整字节。
+
+在 `inventory_preservation.faults` 中为清单每个盘点范围登记三条互不重叠的故障记录。同范围多项资产共用三条记录。以下是一条记录的结构。
+
+```json
+{
+  "provider": "tencent-cvm",
+  "account": "tencent-lab",
+  "region": "ap-guangzhou",
+  "kind": "instance",
+  "failure": "rate_limited",
+  "observed_at": "2026-11-28T08:05:00Z",
+  "recovered_at": "2026-11-28T08:06:00Z",
+  "raw_result": {"path": "inventory/tencent-429.log", "sha256": "原始脱敏记录完整字节的SHA-256"}
+}
+```
+
+三类 `failure` 分别为 `pagination_interrupted`、`authorization_revoked` 和 `rate_limited`。用脱敏的原始记录证明分页中断与续读、授权撤销与恢复、429 响应与退避恢复。审阅人签名前核对来自目标沙箱且与批准作用域、观测时间和恢复时间一致。每条故障证据独立归档。最后一次故障恢复后再启动两轮新的全量扫描，待扫描完成后采集复验报告。
+
+`operations prepare-release-evidence` 与 `operations verify-release` 共用该验收。门禁读取归档原件，检查报告的候选构建、清单、基线、故障范围及时间窗，并逐项重算资产保全结果。每个范围的两轮完整扫描都须在最后一次故障恢复后开始。发布报告的 `inventory_preservation` 给出通过的资产数、核对的故障文件数和失败原因。现场厂商响应与故障记录由签名审阅人核实。 [签名与发布命令](release.md)
+
 ## 目标环境资产查询验收
 
 在已批准的目标环境准备资产清单和只读项目令牌。将 `CLOUD_MANAGER_API_URL`、`CLOUD_MANAGER_API_TOKEN` 指向该环境。按实际资产和授权编写负载文件，至少覆盖首页、账号筛选、可辨识的稀有命中，以及预期空结果。测试共享场景时，在对应查询的 `allowed_projects` 显式列出允许返回的归属项目。以下示例采用每秒 200 次、30 秒和 250 毫秒的初始门槛，账号、地域、资产 ID、关键词及期望条数须换成目标环境的值。

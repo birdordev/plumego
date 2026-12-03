@@ -45,6 +45,8 @@ type operationReleaseReport struct {
 	Passed                 bool                           `json:"passed"`
 
 	InstanceLifecycles []releaseInstanceLifecycleResult `json:"instance_lifecycles,omitempty"`
+
+	InventoryPreservation *releaseInventoryPreservationResult `json:"inventory_preservation,omitempty"`
 }
 
 type operationReleaseResult struct {
@@ -145,6 +147,11 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 	if bundle.ProjectIsolation != nil {
 		result := verifyReleaseProjectIsolation(archive, base, policy, *bundle.ProjectIsolation)
 		report.ProjectIsolation = &result
+		report.Passed = report.Passed && result.Passed
+	}
+	if bundle.InventoryPreservation != nil {
+		result := verifyReleaseInventoryPreservation(archive, policy, *bundle.InventoryPreservation)
+		report.InventoryPreservation = &result
 		report.Passed = report.Passed && result.Passed
 	}
 	providerScopes := make(map[[4]string]bool)

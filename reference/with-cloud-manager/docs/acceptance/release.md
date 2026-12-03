@@ -68,7 +68,7 @@
 
 #### 从现场材料生成待签归档
 
-在批准窗口结束后，用项目只读凭据和同一 API 地址运行 `prepare-release-evidence`。输入沿用上面的 `version` 和 `cases`。每条用例填写操作 ID、实际厂商版本、五项实测异常计数及归档相对路径。`policy_sha256`、`asset_id`、`provider_request_id` 和每条用例文件的 `sha256` 可以省略，命令会从批准策略、在线账本和原件取得这些值。手工提供的值也须匹配。策略要求的项目隔离、容量、容灾或厂商预检归档仍使用相应命令提供的字段和摘要。
+在批准窗口结束后，用项目只读凭据和同一 API 地址运行 `prepare-release-evidence`。输入沿用上面的 `version` 和 `cases`。每条用例填写操作 ID、实际厂商版本、五项实测异常计数及归档相对路径。`policy_sha256`、`asset_id`、`provider_request_id` 和每条用例文件的 `sha256` 可以省略，命令会从批准策略、在线账本和原件取得这些值。手工提供的值也须匹配。策略要求的项目隔离、容量、容灾、厂商预检和资产保全归档使用各自约定的字段和摘要。 [三云盘点及指定资产保全](inventory-and-capacity.md#故障恢复后的指定资产保全)
 
 ```sh
 cloud-manager operations prepare-release-evidence lab compute \

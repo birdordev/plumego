@@ -14,6 +14,11 @@ import (
 	"with-cloud-manager/internal/inventory"
 )
 
+const (
+	maxInventoryPreservationManifest = 256 << 10
+	maxInventoryPreservationReport   = 512 << 10
+)
+
 type inventoryPreservationManifest struct {
 	Version int                           `json:"version"`
 	Tenant  string                        `json:"tenant"`
@@ -60,14 +65,13 @@ func RunInventoryPreservation(parent context.Context, store inventory.Store, arg
 	if !projecthttp.ValidToken(token) {
 		return errors.New("CLOUD_MANAGER_API_TOKEN is required")
 	}
-	payload, err := projecthttp.ReadInput(input, 256<<10)
+	payload, err := projecthttp.ReadInput(input, maxInventoryPreservationManifest)
 	if err != nil {
 		return err
 	}
 	scope := identity.Scope{Tenant: args[0], Project: args[1]}
-	var manifest inventoryPreservationManifest
-	if !models.DecodeUniqueJSONObject(payload, &manifest, true) || manifest.Version != 1 ||
-		manifest.Tenant != scope.Tenant || manifest.Project != scope.Project || !inventory.ValidPreservationAssets(manifest.Assets) {
+	manifest, ok := decodeInventoryPreservationManifest(payload, scope.Tenant, scope.Project)
+	if !ok {
 		return errors.New("invalid inventory preservation manifest")
 	}
 	result := inventoryPreservationReport{Version: 1, Phase: "baseline", Tenant: scope.Tenant, Project: scope.Project,
@@ -75,7 +79,7 @@ func RunInventoryPreservation(parent context.Context, store inventory.Store, arg
 		Findings: make([]inventoryPreservationFinding, 0, len(manifest.Assets))}
 	var baseline inventoryPreservationReport
 	if len(args) == 4 {
-		data, err := readReleaseFile(args[3], 512<<10)
+		data, err := readReleaseFile(args[3], maxInventoryPreservationReport)
 		if err != nil || !models.DecodeUniqueJSONObject(data, &baseline, true) || !baseline.validBaseline(result, manifest.Assets) {
 			return errors.New("invalid or mismatched inventory preservation baseline")
 		}
@@ -115,6 +119,13 @@ func RunInventoryPreservation(parent context.Context, store inventory.Store, arg
 		return errors.New("inventory preservation threshold not met")
 	}
 	return nil
+}
+
+func decodeInventoryPreservationManifest(data []byte, tenant, project string) (inventoryPreservationManifest, bool) {
+	var manifest inventoryPreservationManifest
+	ok := models.DecodeUniqueJSONObject(data, &manifest, true) && manifest.Version == 1 &&
+		manifest.Tenant == tenant && manifest.Project == project && inventory.ValidPreservationAssets(manifest.Assets)
+	return manifest, ok
 }
 
 func (b inventoryPreservationReport) validBaseline(expected inventoryPreservationReport, assets []inventory.PreservationAsset) bool {

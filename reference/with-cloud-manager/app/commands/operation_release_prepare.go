@@ -183,6 +183,9 @@ func releaseEvidenceSelectionFailure(report operationReleaseReport) error {
 			return fmt.Errorf("release evidence selection cloud preflight %q: %s", result.Name, result.Issue)
 		}
 	}
+	if result := report.InventoryPreservation; result != nil && !result.Passed {
+		return fmt.Errorf("release evidence selection: %s", result.Issue)
+	}
 	if result := report.RolloutCoverage; result != nil && len(result.Issues) > 0 {
 		return fmt.Errorf("release evidence selection rollout: %s", result.Issues[0].Code)
 	}
