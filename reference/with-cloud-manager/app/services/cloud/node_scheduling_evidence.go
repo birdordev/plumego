@@ -43,12 +43,14 @@ func RunNodeSchedulingEvidence(parent context.Context, store operations.Store, p
 		return errors.New("node scheduling evidence reader does not match the target")
 	}
 	defer client.CloseIdleConnections()
+	beforeRead := store.NodeSchedulingEvidenceReadGuard(project, token, operation, before)
+	client.SetReadBudget(beforeRead)
 	started := time.Now().UTC()
 	if started.Before(before.Lifecycle.Complete.RecordedAt) || started.Before(before.InventoryVersion.ObservedAt) {
 		return errors.New("node scheduling evidence clock precedes authoritative observations")
 	}
 	change := before.Intent.NodeSchedulingChange
-	observation, version, recovery, readErr := readNodeSchedulingAndRecovery(ctx, client, before, profile, operation, workloads)
+	observation, version, recovery, readErr := readNodeSchedulingAndRecovery(ctx, client, before, profile, operation, workloads, beforeRead)
 	checked := time.Now().UTC()
 	after, err := read()
 	if err != nil || !before.Matches(after) {

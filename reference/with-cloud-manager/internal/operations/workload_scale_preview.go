@@ -7,7 +7,6 @@ import (
 
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
-	"with-cloud-manager/internal/pgstandby"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -56,40 +55,46 @@ func (s Store) ReadWorkloadScalePreview(ctx context.Context, token string, proje
 		!operationKey.MatchString(input.AssetID) || !input.valid() {
 		return WorkloadScalePreview{}, ErrInvalid
 	}
-	var preview WorkloadScalePreview
-	err := pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) error {
-		actor, err := operationActor(ctx, tx, token, project, identity.Manage)
-		if err != nil {
-			return err
-		}
-		target, item, err := inventory.PreviewWorkloadScaleTarget(ctx, tx, actor, input.Account, input.Region,
-			input.AssetID, input.Snapshot, input.WorkloadScaleTarget)
-		if err != nil {
-			return err
-		}
-		if target.OwnershipRevision != revision {
-			return identity.ErrAccountStale
-		}
-		if !provider.SupportsWorkloadOperations(target.Provider) || item.Desired == nil {
-			return ErrInvalid
-		}
-		change := provider.WorkloadScaleChange{WorkloadScaleTarget: input.WorkloadScaleTarget, Current: *item.Desired, Desired: *input.Replicas}
-		if !change.Valid() {
-			return ErrInvalid
-		}
-		binding, err := identity.NewStore(tx).CloudAccountBinding(ctx, actor.Tenant, input.Account)
-		if err != nil {
-			return err
-		}
-		version, err := readWorkloadAdmissionVersion(ctx, tx, target, input.AssetID)
-		if err != nil {
-			return err
-		}
-		preview = WorkloadScalePreview{Binding: binding, Change: change, ClusterVersion: version, actor: actor.Principal, target: target}
-		return nil
+	return readInspectionTarget(ctx, s.db, func(ctx context.Context, tx *sql.Tx, preview *WorkloadScalePreview) error {
+		return readWorkloadScalePreview(ctx, tx, token, project, revision, input, preview)
 	})
+}
+
+func (s Store) WorkloadScalePreviewReadGuard(project identity.Scope, token string, revision int64, input WorkloadScaleInput, target WorkloadScalePreview) func(context.Context, bool) error {
+	return kubernetesInspectionReadGuard(s.db, project.Tenant, input.Account, input.Region, target.Binding,
+		func(ctx context.Context, tx *sql.Tx, current *WorkloadScalePreview) error {
+			return readWorkloadScalePreview(ctx, tx, token, project, revision, input, current)
+		}, func(current WorkloadScalePreview) bool { return current == target })
+}
+
+func readWorkloadScalePreview(ctx context.Context, tx *sql.Tx, token string, project identity.Scope, revision int64, input WorkloadScaleInput, preview *WorkloadScalePreview) error {
+	actor, err := operationActor(ctx, tx, token, project, identity.Manage)
 	if err != nil {
-		return WorkloadScalePreview{}, err
+		return err
 	}
-	return preview, nil
+	target, item, err := inventory.PreviewWorkloadScaleTarget(ctx, tx, actor, input.Account, input.Region,
+		input.AssetID, input.Snapshot, input.WorkloadScaleTarget)
+	if err != nil {
+		return err
+	}
+	if target.OwnershipRevision != revision {
+		return identity.ErrAccountStale
+	}
+	if !provider.SupportsWorkloadOperations(target.Provider) || item.Desired == nil {
+		return ErrInvalid
+	}
+	change := provider.WorkloadScaleChange{WorkloadScaleTarget: input.WorkloadScaleTarget, Current: *item.Desired, Desired: *input.Replicas}
+	if !change.Valid() {
+		return ErrInvalid
+	}
+	binding, err := identity.NewStore(tx).CloudAccountBinding(ctx, actor.Tenant, input.Account)
+	if err != nil {
+		return err
+	}
+	version, err := readWorkloadAdmissionVersion(ctx, tx, target, input.AssetID)
+	if err != nil {
+		return err
+	}
+	*preview = WorkloadScalePreview{Binding: binding, Change: change, ClusterVersion: version, actor: actor.Principal, target: target}
+	return nil
 }

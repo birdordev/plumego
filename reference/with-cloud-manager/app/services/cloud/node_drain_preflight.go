@@ -58,6 +58,7 @@ func RunNodeDrainPreflight(parent context.Context, store operations.Store, proje
 		return err
 	}
 	defer site.CloseIdleConnections()
+	site.SetReadBudget(store.NodeDrainPreviewReadGuard(project, token, request, before))
 	preview, err := site.PreviewNodeDrain(ctx, request.NodeDrainTarget)
 	if err != nil {
 		return err

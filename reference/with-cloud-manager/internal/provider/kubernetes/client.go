@@ -136,7 +136,7 @@ func (c *Client) sendKubernetesJSON(ctx context.Context, method, path string, qu
 		request.GetBody = nil
 	}
 	request.Header.Set("Authorization", "Bearer "+c.config.Token)
-	if c.beforeRead != nil && method == http.MethodGet {
+	if c.beforeRead != nil && (method == http.MethodGet || (method == http.MethodPost && path == scaleAccessReviewPath)) {
 		if err := c.beforeRead(ctx, path == "/api/v1/namespaces/"+c.config.IdentityNamespace); err != nil {
 			return nil, err
 		}

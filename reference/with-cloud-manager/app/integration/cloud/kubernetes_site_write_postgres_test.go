@@ -1,8 +1,10 @@
 package cloudtest
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +16,7 @@ import (
 
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/services/cloud"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
@@ -41,7 +44,10 @@ func testSiteWorkloadScale(t *testing.T) {
 	const path = projectBudgetRoot + "/kubernetes-workloads/scale"
 	scaler := &scaleFixture{}
 	scaler.mode.Store(scaleFixtureLoseReceipt)
-	collector := &workloadFixture{mutation: func(w http.ResponseWriter, r *http.Request) bool { return scaler.serve(t, w, r) }}
+	convergence := &convergenceFixture{scale: scaler}
+	collector := &workloadFixture{mutation: func(w http.ResponseWriter, r *http.Request) bool {
+		return scaler.serve(t, w, r) || convergence.serve(t, w, r)
+	}}
 	site := prepareSiteWorkloadWriter(t, collector, "scale")
 	input := operations.WorkloadScaleInput{Account: localKubeAccount, Region: localKubeSite, AssetID: "anchor-uid",
 		Snapshot: site.snapshot, WorkloadScaleTarget: siteWorkloadTarget(), Replicas: new(4)}
@@ -99,6 +105,30 @@ func testSiteWorkloadScale(t *testing.T) {
 	expediteWorkloadScale(t, site.db, op.ID)
 	if reason := waitWorkloadScale(t, site.db, op.ID, "succeeded"); reason != "workload_scale_observed" || scaler.replicas.Load() != 4 || scaler.writes.Load() != 1 {
 		t.Fatalf("site scale did not reconcile one conditional write: %s, writes=%d", reason, scaler.writes.Load())
+	}
+	assertSiteConvergenceBudget(t, site, op.ID)
+}
+
+func assertSiteConvergenceBudget(t *testing.T, site siteWriteFixture, operation string) {
+	t.Helper()
+	project := identity.Scope{Tenant: "tenant", Project: "finance"}
+	collect := func() (operations.WorkloadConvergenceReport, error) {
+		t.Helper()
+		var output bytes.Buffer
+		err := cloud.RunWorkloadConvergence(t.Context(), operations.NewStore(site.db), project, summaryAdmin, site.manifest, operation, &output)
+		var report operations.WorkloadConvergenceReport
+		if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil {
+			t.Fatalf("decode site convergence: %v (%v)", decodeErr, err)
+		}
+		return report, err
+	}
+	if report, err := collect(); err != nil || !report.Passed || report.Observation == nil || !report.Observation.Matches("Deployment", 4) {
+		t.Fatalf("site convergence was not verified: %+v (%v)", report, err)
+	}
+	execBillingSummary(t, site.db, `INSERT INTO cmp_cloud_read_budgets(provider,tenant_id,account_id,api_class,min_interval_ms,next_at)
+		VALUES ('kubernetes-site','tenant','dev-kube','identity',1,clock_timestamp()+interval '1 hour')`)
+	if report, err := collect(); err == nil || report.Passed || report.Observation != nil || report.Failure != provider.Throttled {
+		t.Fatalf("site convergence bypassed the shared budget: %+v (%v)", report, err)
 	}
 }
 

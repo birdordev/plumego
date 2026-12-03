@@ -41,6 +41,7 @@ func RunWorkloadConvergence(parent context.Context, store operations.Store, proj
 		return errors.New("workload convergence read-only Kubernetes configuration is invalid")
 	}
 	defer client.CloseIdleConnections()
+	client.SetReadBudget(store.WorkloadConvergenceReadGuard(project, token, operation, before))
 	started := time.Now().UTC()
 	if started.Before(before.CompletedAt) {
 		return errors.New("workload convergence clock precedes operation completion")

@@ -47,6 +47,7 @@ func RunWorkloadScalePreflight(parent context.Context, store operations.Store, p
 		return errors.New("workload scale preflight worker credentials do not match the target")
 	}
 	defer client.CloseIdleConnections()
+	client.SetReadBudget(store.WorkloadScalePreviewReadGuard(project, token, request.OwnershipRevision, request.WorkloadScaleInput, before))
 	var expectedGitVersion string
 	if before.Binding.Provider == provider.KubernetesSite {
 		expectedGitVersion = before.ClusterVersion.Version

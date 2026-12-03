@@ -34,6 +34,7 @@ func RunNodeDrainEvidence(parent context.Context, store operations.Store, projec
 		return errors.New("node drain evidence reader does not match the target")
 	}
 	defer client.CloseIdleConnections()
+	client.SetReadBudget(store.NodeDrainEvidenceReadGuard(project, token, operation, before))
 	approved := make([]provider.PodEvictionTarget, len(before.Steps))
 	for i, step := range before.Steps {
 		approved[i] = provider.PodEvictionTarget{Node: before.Plan.NodeDrainTarget,

@@ -54,9 +54,7 @@ func RunRedfishHardwareEvidence(parent context.Context, store inventory.Store, a
 		return errors.New("redfish evidence reader does not match the target")
 	}
 	started := time.Now().UTC()
-	client, err := redfish.ConnectWithReadBudget(ctx, profile.Config, nil, func(ctx context.Context, identityCheck bool) error {
-		return waitRedfishEvidenceRead(ctx, store, before, token, identityCheck)
-	})
+	client, err := redfish.ConnectWithReadBudget(ctx, profile.Config, nil, store.BareMetalEvidenceReadGuard(before, token))
 	if err != nil {
 		return errors.New("redfish evidence reader could not verify the service")
 	}
@@ -77,27 +75,6 @@ func RunRedfishHardwareEvidence(parent context.Context, store inventory.Store, a
 		CredentialRevision: before.Asset.CredentialRevision, OwnershipRevision: before.Asset.OwnershipRevision,
 		BuildRevision: models.CurrentBuildRevision(), StartedAt: started, CheckedAt: checked, Observation: result,
 	})
-}
-
-func waitRedfishEvidenceRead(ctx context.Context, store inventory.Store, target inventory.BareMetalEvidenceTarget, token string, identityCheck bool) error {
-	for {
-		wait, err := store.ReserveBareMetalEvidenceRead(ctx, target, token, identityCheck)
-		if err != nil {
-			return err
-		}
-		if wait == 0 {
-			return ctx.Err()
-		}
-		deadline, bounded := ctx.Deadline()
-		if !bounded || time.Until(deadline) <= wait {
-			return &provider.Failure{Kind: provider.Throttled, RetryAfter: wait}
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
-		}
-	}
 }
 
 func ValidRedfishHardwareEvidenceArgs(args []string) bool {

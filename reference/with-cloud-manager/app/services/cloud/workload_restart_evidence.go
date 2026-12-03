@@ -36,6 +36,7 @@ func RunWorkloadRestartEvidence(parent context.Context, store operations.Store, 
 		return errors.New("workload restart read-only credentials do not match the target")
 	}
 	defer client.CloseIdleConnections()
+	client.SetReadBudget(store.WorkloadRestartEvidenceReadGuard(project, token, operation, before))
 	started := time.Now().UTC()
 	if started.Before(before.CompletedAt) || started.Before(before.ClusterVersion.ObservedAt) {
 		return errors.New("workload restart evidence clock precedes authoritative observations")

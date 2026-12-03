@@ -60,9 +60,16 @@ func TestAcceptanceKubernetesNodeDrainPreflight(t *testing.T) {
 		t.Fatalf("mixed pod collection versions returned a plan: %v", err)
 	}
 	fixture.inconsistent.Store(false)
+	execBillingSummary(t, db, `INSERT INTO cmp_cloud_read_budgets(provider,remote_identity,region,api_class,min_interval_ms,next_at)
+		VALUES ('kubernetes-site','kubernetes-site:anchor-uid:dev-local','dev-local','identity',25,clock_timestamp()+interval '1 hour')`)
+	before = fixture.calls.Load()
+	if output, err := run("finance"); !provider.IsFailure(err, provider.Throttled) || output != "" || fixture.calls.Load() != before {
+		t.Errorf("node drain preview bypassed identity capacity: calls=%d error=%v", fixture.calls.Load()-before, err)
+	}
+	execBillingSummary(t, db, `DELETE FROM cmp_cloud_read_budgets WHERE provider='kubernetes-site' AND api_class='identity'`)
 	fixture.rotate.Store(true)
-	if output, err := run("finance"); err == nil || output != "" {
-		t.Fatal("a plan escaped after credential rotation")
+	if output, err := run("finance"); err == nil || output != "" || fixture.rotatedAt.Load() == 0 || fixture.calls.Load() != fixture.rotatedAt.Load() {
+		t.Fatalf("credential rotation allowed more preview requests: first=%d final=%d error=%v", fixture.rotatedAt.Load(), fixture.calls.Load(), err)
 	}
 }
 
@@ -134,6 +141,7 @@ type nodeDrainFixture struct {
 	calls        atomic.Int32
 	inconsistent atomic.Bool
 	rotate       atomic.Bool
+	rotatedAt    atomic.Int32
 }
 
 func (f *nodeDrainFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -182,6 +190,7 @@ func (f *nodeDrainFixture) pods(t *testing.T, w http.ResponseWriter, r *http.Req
 		if _, err := f.db.ExecContext(r.Context(), `UPDATE cmp_cloud_accounts SET credential_revision=3 WHERE account_id='dev-kube'`); err != nil {
 			t.Error(err)
 		}
+		f.rotatedAt.Store(f.calls.Load())
 	}
 	meta := map[string]string{"resourceVersion": "31"}
 	var items []map[string]any

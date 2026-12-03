@@ -2,6 +2,7 @@ package cloudtest
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"sync/atomic"
@@ -17,9 +18,16 @@ func TestAcceptanceKubernetesSiteWorkloadScalePreflight(t *testing.T) {
 	const driftedVersion = "v1.31.4+k3s2"
 	const reviewPath = "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews"
 	var reads, reviews, changeOnRead atomic.Int32
+	var blockReview atomic.Pointer[sql.DB]
 	fixture := &scaleFixture{}
 	collector := &workloadFixture{
 		siteVersion: func(*http.Request) string {
+			if db := blockReview.Swap(nil); db != nil {
+				if _, err := db.ExecContext(t.Context(), `UPDATE cmp_cloud_read_budgets SET next_at=clock_timestamp()+interval '1 hour'
+					WHERE provider='kubernetes-site' AND account_id='dev-kube' AND api_class='control-read'`); err != nil {
+					t.Error(err)
+				}
+			}
 			if reads.Add(1) == changeOnRead.Load() {
 				return driftedVersion
 			}
@@ -71,6 +79,22 @@ func TestAcceptanceKubernetesSiteWorkloadScalePreflight(t *testing.T) {
 			}
 		})
 	}
+	execBillingSummary(t, site.db, `INSERT INTO cmp_cloud_read_budgets(provider,tenant_id,account_id,api_class,min_interval_ms)
+		VALUES ('kubernetes-site','tenant','dev-kube','control-read',1)`)
+	reads.Store(0)
+	reviews.Store(0)
+	changeOnRead.Store(0)
+	blockReview.Store(site.db)
+	var limited bytes.Buffer
+	err := cloud.RunWorkloadScalePreflight(t.Context(), store, project, summaryAdmin, site.manifest, workloadScaleBody(t, input), &limited)
+	var report operations.WorkloadScalePreflightReport
+	if decodeErr := json.Unmarshal(limited.Bytes(), &report); decodeErr != nil || err == nil || report.Passed ||
+		report.Failure != provider.Throttled || report.Check != "update_authorization" || reviews.Load() != 0 || reads.Load() != 1 {
+		t.Fatalf("access review bypassed its shared budget: %+v, versions=%d reviews=%d decode=%v error=%v",
+			report, reads.Load(), reviews.Load(), decodeErr, err)
+	}
+	execBillingSummary(t, site.db, `DELETE FROM cmp_cloud_read_budgets WHERE provider='kubernetes-site' AND account_id='dev-kube'`)
+
 	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`,
 		`{"rules":[{"region":"dev-local","action":"scale-workload"}]}`, http.StatusOK)
 	clearKubernetesSiteInventoryVersion(t, site)

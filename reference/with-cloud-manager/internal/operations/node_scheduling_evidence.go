@@ -8,7 +8,6 @@ import (
 
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
-	"with-cloud-manager/internal/pgstandby"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -57,37 +56,43 @@ func (s Store) ReadNodeSchedulingEvidenceTarget(ctx context.Context, token strin
 	if !operationKey.MatchString(id) {
 		return NodeSchedulingEvidenceTarget{}, ErrInvalid
 	}
-	var target NodeSchedulingEvidenceTarget
-	err := pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) error {
-		actor, err := operationActor(ctx, tx, token, project, identity.Manage)
-		if err != nil {
-			return err
-		}
-		err = tx.QueryRowContext(ctx, `SELECT o.account_id,o.region,o.external_id
-			FROM cmp_instance_operations AS o JOIN cmp_node_scheduling_intents AS n USING(operation_id)
-			JOIN cmp_instance_operation_approvals AS a USING(operation_id)
-			WHERE (o.tenant_id,o.project_id,o.operation_id)=($1,$2,$3)
-			  AND (o.action,o.resource_kind,o.status,o.outcome_reason)=('set-node-scheduling','kubernetes-cluster','succeeded',$4)
-			  AND a.decision='approve' AND a.reviewer_id<>o.principal_id
-			  AND NOT EXISTS (SELECT 1 FROM cmp_instance_operations AS newer
-				WHERE (newer.scope_id,newer.external_id)=(o.scope_id,o.external_id)
-				  AND (newer.created_at,newer.operation_id)>(o.created_at,o.operation_id)
-				  AND newer.status IN ('queued','applying','observing','succeeded','needs_review')
-				  AND (EXISTS (SELECT 1 FROM cmp_node_scheduling_intents AS later WHERE (later.operation_id,later.uid)=(newer.operation_id,n.uid))
-					OR EXISTS (SELECT 1 FROM cmp_node_drain_intents AS later WHERE (later.operation_id,later.node_uid)=(newer.operation_id,n.uid))))`,
-			actor.Tenant, actor.Project, id, NodeSchedulingObserved).Scan(&target.Account, &target.Region, &target.Cluster)
-		if errors.Is(err, sql.ErrNoRows) {
-			return identity.ErrForbidden
-		}
-		if err != nil {
-			return err
-		}
-		return readNodeSchedulingEvidenceBinding(ctx, tx, actor, id, &target)
+	return readInspectionTarget(ctx, s.db, func(ctx context.Context, tx *sql.Tx, target *NodeSchedulingEvidenceTarget) error {
+		return readNodeSchedulingEvidenceTarget(ctx, tx, token, project, id, target)
 	})
+}
+
+func (s Store) NodeSchedulingEvidenceReadGuard(project identity.Scope, token string, id string, target NodeSchedulingEvidenceTarget) func(context.Context, bool) error {
+	return kubernetesInspectionReadGuard(s.db, project.Tenant, target.Account, target.Region, target.Binding,
+		func(ctx context.Context, tx *sql.Tx, current *NodeSchedulingEvidenceTarget) error {
+			return readNodeSchedulingEvidenceTarget(ctx, tx, token, project, id, current)
+		}, target.Matches)
+}
+
+func readNodeSchedulingEvidenceTarget(ctx context.Context, tx *sql.Tx, token string, project identity.Scope, id string, target *NodeSchedulingEvidenceTarget) error {
+	actor, err := operationActor(ctx, tx, token, project, identity.Manage)
 	if err != nil {
-		return NodeSchedulingEvidenceTarget{}, err
+		return err
 	}
-	return target, nil
+	err = tx.QueryRowContext(ctx, `SELECT o.account_id,o.region,o.external_id
+		FROM cmp_instance_operations AS o JOIN cmp_node_scheduling_intents AS n USING(operation_id)
+		JOIN cmp_instance_operation_approvals AS a USING(operation_id)
+		WHERE (o.tenant_id,o.project_id,o.operation_id)=($1,$2,$3)
+		  AND (o.action,o.resource_kind,o.status,o.outcome_reason)=('set-node-scheduling','kubernetes-cluster','succeeded',$4)
+		  AND a.decision='approve' AND a.reviewer_id<>o.principal_id
+		  AND NOT EXISTS (SELECT 1 FROM cmp_instance_operations AS newer
+			WHERE (newer.scope_id,newer.external_id)=(o.scope_id,o.external_id)
+			  AND (newer.created_at,newer.operation_id)>(o.created_at,o.operation_id)
+			  AND newer.status IN ('queued','applying','observing','succeeded','needs_review')
+			  AND (EXISTS (SELECT 1 FROM cmp_node_scheduling_intents AS later WHERE (later.operation_id,later.uid)=(newer.operation_id,n.uid))
+				OR EXISTS (SELECT 1 FROM cmp_node_drain_intents AS later WHERE (later.operation_id,later.node_uid)=(newer.operation_id,n.uid))))`,
+		actor.Tenant, actor.Project, id, NodeSchedulingObserved).Scan(&target.Account, &target.Region, &target.Cluster)
+	if errors.Is(err, sql.ErrNoRows) {
+		return identity.ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	return readNodeSchedulingEvidenceBinding(ctx, tx, actor, id, target)
 }
 
 func readNodeSchedulingEvidenceBinding(ctx context.Context, tx *sql.Tx, actor identity.Scope, id string, target *NodeSchedulingEvidenceTarget) error {
