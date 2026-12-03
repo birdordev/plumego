@@ -37,7 +37,7 @@ func CheckNodeSchedulingTarget(ctx context.Context, tx *sql.Tx, target MutationT
 	return nil
 }
 
-func PreviewNodeDrainTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, cluster, snapshot string,
+func PreviewSiteNodeTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, cluster, snapshot string,
 	node provider.NodeDrainTarget) (MutationTarget, error) {
 	target, err := resolveMutation(ctx, tx, actor, account, region, cluster, provider.KubernetesCluster, true, identity.View, false)
 	if err != nil {

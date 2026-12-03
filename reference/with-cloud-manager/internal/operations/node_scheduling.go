@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"time"
 
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
@@ -14,6 +15,7 @@ import (
 const setNodeScheduling = "set-node-scheduling"
 const nodeSchedulingTopic = "cmp.kubernetes.node-scheduling.v1"
 const NodeSchedulingMigration = "0316_kubernetes_node_scheduling"
+const NodeSchedulingAdmissionVersionMigration = "0322_node_scheduling_admission_version"
 const NodeSchedulingObserved = "node_scheduling_observed"
 
 type NodeSchedulingInput struct {
@@ -28,8 +30,11 @@ type NodeSchedulingInput struct {
 
 type NodeSchedulingIntent struct {
 	provider.NodeSchedulingChange
-	Snapshot          string `json:"snapshot"`
-	OwnershipRevision int64  `json:"ownership_revision,string"`
+	Snapshot           string    `json:"snapshot"`
+	OwnershipRevision  int64     `json:"ownership_revision,string"`
+	CredentialRevision int64     `json:"credential_revision,string"`
+	KubernetesVersion  string    `json:"kubernetes_version,omitempty"`
+	VersionObservedAt  time.Time `json:"version_observed_at,omitzero"`
 }
 
 func (s Store) SubmitNodeScheduling(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input NodeSchedulingInput) (Operation, error) {
@@ -57,10 +62,15 @@ func (s Store) SubmitNodeScheduling(ctx context.Context, token string, scope ide
 			if err := inventory.CheckNodeSchedulingTarget(ctx, tx, target, input.AssetID, input.Snapshot, change); err != nil {
 				return nil, err
 			}
+			version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, input.AssetID)
+			if err != nil {
+				return nil, err
+			}
 			return func(id string) error {
 				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_node_scheduling_intents
-					(operation_id,uid,node_name,unschedulable,admission_snapshot_id) VALUES ($1,$2,$3,$4,$5::uuid)`,
-					id, change.UID, change.Name, change.Unschedulable, input.Snapshot)
+					(operation_id,uid,node_name,unschedulable,admission_snapshot_id,admission_cluster_version,admission_version_observed_at)
+					VALUES ($1,$2,$3,$4,$5::uuid,NULLIF($6,''),CASE WHEN $6<>'' THEN $7::timestamptz END)`,
+					id, change.UID, change.Name, change.Unschedulable, input.Snapshot, version.Version, version.ObservedAt)
 				return err
 			}, nil
 		})
@@ -74,11 +84,17 @@ type nodeSchedulingRecord struct {
 
 func readNodeSchedulingIntent(ctx context.Context, tx *sql.Tx, id string) (nodeSchedulingRecord, error) {
 	var row nodeSchedulingRecord
+	var observed sql.NullTime
 	err := tx.QueryRowContext(ctx, `SELECT i.uid,i.node_name,i.unschedulable,i.admission_snapshot_id::text,o.ownership_revision,
+		o.credential_revision,COALESCE(i.admission_cluster_version,''),i.admission_version_observed_at,
 		o.scope_id,i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision
 		FROM cmp_node_scheduling_intents AS i JOIN cmp_instance_operations AS o USING(operation_id) WHERE i.operation_id=$1`, id).
 		Scan(&row.UID, &row.Name, &row.Unschedulable, &row.Snapshot, &row.OwnershipRevision,
+			&row.CredentialRevision, &row.KubernetesVersion, &observed,
 			&row.scopeID, &row.observer.principal, &row.observer.membership, &row.observer.credential)
+	if observed.Valid {
+		row.VersionObservedAt = observed.Time.UTC()
+	}
 	return row, err
 }
 

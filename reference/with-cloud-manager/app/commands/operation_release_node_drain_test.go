@@ -83,7 +83,7 @@ func nodeDrainReleaseFixture(t *testing.T) (releaseGateFixture, operations.NodeD
 	plan := operations.NodeDrainEvidencePlan{NodeDrainTarget: node, Fingerprint: fingerprint, Snapshot: "snapshot-drain",
 		KubernetesVersion: version, VersionObservedAt: f.policy.From.Add(15 * time.Second), CredentialRevision: 3, OwnershipRevision: 1}
 	created, terminal := f.policy.From.Add(time.Minute), f.policy.From.Add(2*time.Minute)
-	lifecycle := operations.NodeDrainEvidenceLifecycle{
+	lifecycle := operations.OperationEvidenceLifecycle{
 		Approval: operations.OperationEvent{Sequence: 11, Status: "queued", RecordedAt: created.Add(time.Second)},
 		Dispatch: operations.OperationEvent{Sequence: 12, Status: "applying", RecordedAt: created.Add(2 * time.Second), DispatchWorkerRevision: f.policy.Revision},
 		Complete: operations.OperationEvent{Sequence: 14, Status: "succeeded", RecordedAt: terminal},

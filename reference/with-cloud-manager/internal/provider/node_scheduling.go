@@ -12,6 +12,20 @@ func (c NodeSchedulingChange) Valid() bool {
 	return ValidWorkloadUID(c.UID) && ValidWorkloadName(c.Name)
 }
 
+type NodeSchedulingObservation struct {
+	UID           string `json:"uid"`
+	Name          string `json:"name"`
+	Unschedulable *bool  `json:"unschedulable"`
+	Operation     string `json:"operation_id"`
+	Ready         string `json:"ready"`
+}
+
+func (o NodeSchedulingObservation) Matches(change NodeSchedulingChange, operation string) bool {
+	return o.UID == change.UID && o.Name == change.Name && o.Unschedulable != nil &&
+		*o.Unschedulable == change.Unschedulable && o.Operation == operation &&
+		(o.Ready == "True" || (change.Unschedulable && (o.Ready == "False" || o.Ready == "Unknown")))
+}
+
 type NodeScheduler interface {
 	PrepareNodeScheduling(context.Context, NodeSchedulingChange, string) (func(context.Context) (string, error), error)
 	ObserveNodeScheduling(context.Context, NodeSchedulingChange, string) (ActionResult, error)

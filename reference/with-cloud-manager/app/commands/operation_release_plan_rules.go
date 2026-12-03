@@ -43,7 +43,7 @@ func buildReleaseRolloutPlan(cases []operationReleaseCase) releaseRolloutPlan {
 		if c.Target != nil {
 			kind = c.Target.ResourceKind
 		}
-		if c.WorkloadRestart != nil || c.NodeDrain != nil {
+		if c.WorkloadRestart != nil || c.NodeDrain != nil || c.NodeScheduling != nil {
 			kind = provider.KubernetesCluster
 		}
 		if c.Action == "copy-image" {

@@ -87,7 +87,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		operations.AlibabaClassicBackendDetachMigration, operations.AlibabaClassicBackendAttachMigration,
 		operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration, operations.WorkloadRestartMigration, operations.WorkloadRestartAdmissionMigration,
 		operations.WorkloadOperationCooldownMigration, operations.KubernetesSiteRolloutMigration, operations.NodeSchedulingMigration,
-		operations.NodeDrainMigration, operations.NodeDrainAdmissionVersionMigration,
+		operations.NodeDrainMigration, operations.NodeDrainAdmissionVersionMigration, operations.NodeSchedulingAdmissionVersionMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
 		inventory.BucketVersioningMigration, inventory.BucketEncryptionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
 		operations.CacheBackupCreationMigration, operations.TencentCacheBackupMigration, operations.AlibabaCacheBackupMigration,

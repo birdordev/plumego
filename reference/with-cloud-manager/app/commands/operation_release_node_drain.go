@@ -81,7 +81,7 @@ func verifyReleaseNodeDrainEvidence(archive releaseArchive, policy operationRele
 	case report.Tenant != policy.Tenant || report.Project != policy.Project || report.Operation != op.ID ||
 		report.Provider != c.Provider || report.Account != c.Account || report.Region != c.Region || report.Cluster != c.NodeDrain.ClusterID:
 		result.Issue = "node_drain_target_mismatch"
-	case !releaseNodeDrainEventsMatch(report, verified):
+	case !releaseEventsMatch(report.Lifecycle, verified):
 		result.Issue = "node_drain_lifecycle_unverified"
 	case !releaseNodeDrainPlanMatches(report, op.NodeDrainIntent):
 		result.Issue = "node_drain_steps_unverified"
@@ -97,9 +97,8 @@ func verifyReleaseNodeDrainEvidence(archive releaseArchive, policy operationRele
 	return result
 }
 
-func releaseNodeDrainEventsMatch(report operations.NodeDrainEvidenceReport, verified releaseVerifiedOperation) bool {
-	lifecycle := report.Lifecycle
-	return lifecycle.Valid(report.Operation) && lifecycle.Approval.CursorFingerprint == verified.approvalEvent.CursorFingerprint &&
+func releaseEventsMatch(lifecycle operations.OperationEvidenceLifecycle, verified releaseVerifiedOperation) bool {
+	return lifecycle.Valid(verified.operation.ID) && lifecycle.Approval.CursorFingerprint == verified.approvalEvent.CursorFingerprint &&
 		lifecycle.Dispatch.CursorFingerprint == verified.dispatchEvent.CursorFingerprint &&
 		lifecycle.Complete.CursorFingerprint == verified.terminalEvent.CursorFingerprint
 }

@@ -131,6 +131,37 @@ func (c *NodeSchedulingClient) ObserveNodeScheduling(ctx context.Context, change
 	return provider.ActionPending, nil
 }
 
+func (c *NodeSchedulingClient) ReadNodeSchedulingEvidence(ctx context.Context, change provider.NodeSchedulingChange, operation string) (provider.NodeSchedulingObservation, string, error) {
+	var observation provider.NodeSchedulingObservation
+	if !change.Valid() || !provider.ValidWorkloadUID(operation) {
+		return observation, "", &provider.Failure{Kind: provider.PreconditionFailed}
+	}
+	version, err := c.reader.readGitVersion(ctx)
+	if err != nil {
+		return observation, "", err
+	}
+	node, state, err := c.readNode(ctx, change)
+	if err != nil {
+		return observation, "", err
+	}
+	confirmed, err := c.reader.readGitVersion(ctx)
+	if err != nil {
+		return observation, "", err
+	}
+	if confirmed != version {
+		return observation, "", &provider.Failure{Kind: provider.PreconditionFailed}
+	}
+	if err := c.reader.checkIdentity(ctx); err != nil {
+		return observation, "", err
+	}
+	// 只归档本系统生成的操作标识，避免回显任意注解内容。
+	if node.Metadata.Annotations.SchedulingOperation != operation {
+		operation = ""
+	}
+	return provider.NodeSchedulingObservation{UID: state.UID, Name: state.Name, Unschedulable: &state.Unschedulable,
+		Operation: operation, Ready: state.Ready}, version, nil
+}
+
 func (c *NodeSchedulingClient) readNode(ctx context.Context, change provider.NodeSchedulingChange) (nodeObject, provider.ClusterNode, error) {
 	var node nodeObject
 	if err := c.reader.checkIdentity(ctx); err != nil {

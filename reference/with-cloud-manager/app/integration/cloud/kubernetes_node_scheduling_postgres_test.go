@@ -14,6 +14,7 @@ import (
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/services/cloud"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 )
@@ -23,11 +24,17 @@ const siteNodeSchedulingPath = projectBudgetRoot + "/kubernetes-nodes/scheduling
 const nodeChangeAnnotation = "cloud-manager.plumego.io/node-scheduling-operation"
 
 func TestAcceptanceKubernetesNodeScheduling(t *testing.T) {
-	var fixture siteNodeSchedulingFixture
+	t.Run("cordon", func(t *testing.T) { testSiteNodeScheduling(t, true) })
+	t.Run("uncordon", func(t *testing.T) { testSiteNodeScheduling(t, false) })
+}
+
+func testSiteNodeScheduling(t *testing.T, desired bool) {
+	t.Helper()
+	fixture := siteNodeSchedulingFixture{unschedulable: !desired}
 	site := prepareSiteNodeScheduler(t, &fixture)
 	input := operations.NodeSchedulingInput{
 		Account: localKubeAccount, Region: localKubeSite, AssetID: "anchor-uid", Snapshot: site.snapshot,
-		UID: "server-uid", Name: "server-z", Unschedulable: new(true),
+		UID: "server-uid", Name: "server-z", Unschedulable: &desired,
 	}
 	submitSiteWorkloadOperation(t, site.api, siteNodeSchedulingPath, "node-denied", site.version, input, http.StatusForbidden)
 	const allow = `{"rules":[{"region":"dev-local","action":"set-node-scheduling"}]}`
@@ -59,7 +66,8 @@ func TestAcceptanceKubernetesNodeScheduling(t *testing.T) {
 	testsupport.DecodeProjectData(t, scheduleResponse(t, site.api, http.MethodGet, projectBudgetRoot+"/operations/"+op.ID,
 		summaryAdmin, "", "", http.StatusOK), &details)
 	if details.NodeSchedulingIntent == nil || details.NodeSchedulingIntent.UID != input.UID ||
-		!details.NodeSchedulingIntent.Unschedulable || details.NodeSchedulingIntent.Snapshot != site.snapshot {
+		details.NodeSchedulingIntent.Unschedulable != desired || details.NodeSchedulingIntent.Snapshot != site.snapshot ||
+		details.NodeSchedulingIntent.KubernetesVersion != testNodeSchedulingVersion || details.NodeSchedulingIntent.VersionObservedAt.IsZero() {
 		t.Fatalf("approval is missing the exact node intent: %+v", details.NodeSchedulingIntent)
 	}
 	fixture.mu.Lock()
@@ -83,11 +91,51 @@ func TestAcceptanceKubernetesNodeScheduling(t *testing.T) {
 	if reason := waitWorkloadScale(t, site.db, op.ID, "succeeded"); reason != operations.NodeSchedulingObserved {
 		t.Fatalf("wrong terminal proof: %s", reason)
 	}
+	checkSiteNodeSchedulingEvidence(t, site, &fixture, op.ID, desired)
 	fixture.mu.Lock()
 	defer fixture.mu.Unlock()
-	if fixture.writes != 1 || fixture.operation != op.ID || !fixture.unschedulable {
+	if fixture.writes != 1 || fixture.operation != op.ID || fixture.unschedulable != desired {
 		t.Fatalf("write was not reconciled exactly once: writes=%d, marker=%s", fixture.writes, fixture.operation)
 	}
+}
+
+func checkSiteNodeSchedulingEvidence(t *testing.T, site siteWriteFixture, fixture *siteNodeSchedulingFixture, operation string, desired bool) {
+	t.Helper()
+	project := identity.Scope{Tenant: "tenant", Project: "finance"}
+	var output bytes.Buffer
+	run := func(scope identity.Scope) error {
+		output.Reset()
+		return cloud.RunNodeSchedulingEvidence(t.Context(), operations.NewStore(site.db), scope, summaryAdmin, site.manifest, operation, &output)
+	}
+	if err := run(identity.Scope{Tenant: "tenant", Project: "shared"}); err == nil || output.Len() != 0 {
+		t.Fatal("another project obtained scheduling evidence")
+	}
+	if err := run(project); err != nil {
+		t.Fatalf("scheduling evidence failed: %v %s", err, output.String())
+	}
+	var proof operations.NodeSchedulingEvidenceReport
+	if err := json.Unmarshal(output.Bytes(), &proof); err != nil || !proof.Passed || proof.Observation == nil ||
+		proof.Observation.Unschedulable == nil || *proof.Observation.Unschedulable != desired ||
+		proof.InventoryVersion.Version != testNodeSchedulingVersion || proof.KubernetesGitVersion != testNodeSchedulingVersion ||
+		!proof.Lifecycle.Valid(operation) {
+		t.Fatalf("invalid scheduling evidence: %v %s", err, output.String())
+	}
+	fixture.mu.Lock()
+	fixture.readVersion = "v1.32.1+k3s1"
+	fixture.mu.Unlock()
+	if err := run(project); err == nil || !strings.Contains(output.String(), `"passed":false`) {
+		t.Fatal("evidence accepted a different live Kubernetes version")
+	}
+	fixture.mu.Lock()
+	fixture.readVersion, fixture.operation = "", "out-of-band-marker"
+	fixture.mu.Unlock()
+	if err := run(project); err == nil || !strings.Contains(output.String(), `"passed":false`) ||
+		strings.Contains(output.String(), "out-of-band-marker") {
+		t.Fatal("evidence accepted or disclosed a foreign annotation")
+	}
+	fixture.mu.Lock()
+	fixture.operation = operation
+	fixture.mu.Unlock()
 }
 
 func prepareSiteNodeScheduler(t *testing.T, fixture *siteNodeSchedulingFixture) siteWriteFixture {
@@ -157,7 +205,10 @@ type siteNodeSchedulingFixture struct {
 	operation     string
 	unschedulable bool
 	blockReader   bool
+	readVersion   string
 }
+
+const testNodeSchedulingVersion = "v1.31.4+k3s1"
 
 func (f *siteNodeSchedulingFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
@@ -168,8 +219,12 @@ func (f *siteNodeSchedulingFixture) serve(t *testing.T, w http.ResponseWriter, r
 	writer := r.Header.Get("Authorization") == "Bearer "+siteNodeWriteToken
 	normal := r.Header.Get("Authorization") == "Bearer "+workloadBearer
 	switch {
-	case r.Method == http.MethodGet && r.URL.Path == "/version" && normal:
-		writeWorkloadFixture(t, w, map[string]string{"gitVersion": "v1.31.4+k3s1"})
+	case r.Method == http.MethodGet && r.URL.Path == "/version" && (normal || reader):
+		version := testNodeSchedulingVersion
+		if reader && f.readVersion != "" {
+			version = f.readVersion
+		}
+		writeWorkloadFixture(t, w, map[string]string{"gitVersion": version})
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/namespaces/anchor" && (normal || reader || writer):
 		writeWorkloadFixture(t, w, map[string]any{"kind": "Namespace", "apiVersion": "v1", "metadata": map[string]string{"name": "anchor", "uid": "anchor-uid"}})
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/nodes" && reader:
@@ -216,12 +271,12 @@ func (f *siteNodeSchedulingFixture) apply(t *testing.T, w http.ResponseWriter, r
 		} `json:"spec"`
 	}
 	if json.NewDecoder(r.Body).Decode(&patch) != nil || patch.Metadata.UID != "server-uid" || patch.Metadata.ResourceVersion != "21" ||
-		patch.Metadata.Annotations[nodeChangeAnnotation] == "" || !patch.Spec.Unschedulable {
+		patch.Metadata.Annotations[nodeChangeAnnotation] == "" || patch.Spec.Unschedulable == f.unschedulable {
 		t.Error("unbound node scheduling patch")
 		w.WriteHeader(http.StatusConflict)
 		return
 	}
-	f.operation, f.unschedulable, f.blockReader = patch.Metadata.Annotations[nodeChangeAnnotation], true, true
+	f.operation, f.unschedulable, f.blockReader = patch.Metadata.Annotations[nodeChangeAnnotation], patch.Spec.Unschedulable, true
 	conn, _, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		t.Error(err)

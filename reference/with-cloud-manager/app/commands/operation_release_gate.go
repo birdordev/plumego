@@ -62,6 +62,7 @@ type operationReleaseResult struct {
 	WorkloadConvergence     *releaseWorkloadConvergenceResult   `json:"workload_convergence,omitempty"`
 	WorkloadRestart         *releaseWorkloadRestartResult       `json:"workload_restart,omitempty"`
 	NodeDrain               *releaseNodeDrainResult             `json:"node_drain,omitempty"`
+	NodeScheduling          *releaseNodeSchedulingResult        `json:"node_scheduling,omitempty"`
 	RedfishPower            *releaseRedfishChangeResult         `json:"redfish_power,omitempty"`
 	RedfishPXE              *releaseRedfishChangeResult         `json:"redfish_pxe,omitempty"`
 	RedfishDeployment       *releaseRedfishDeploymentResult     `json:"redfish_deployment,omitempty"`
@@ -182,6 +183,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		var convergence *releaseWorkloadConvergenceResult
 		var restart *releaseWorkloadRestartResult
 		var drain *releaseNodeDrainResult
+		var scheduling *releaseNodeSchedulingResult
 		var redfishPower *releaseRedfishChangeResult
 		var redfishPXE *releaseRedfishChangeResult
 		var redfishDeployment *releaseRedfishDeploymentResult
@@ -236,6 +238,13 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 				issues = append(issues, checked.Issue)
 			}
 		}
+		if len(issues) == 0 && entry.NodeScheduling != nil {
+			checked := verifyReleaseNodeSchedulingEvidence(archive, policy, c, *entry.NodeScheduling, verified)
+			scheduling = &checked
+			if !checked.Passed {
+				issues = append(issues, scheduling.Issue)
+			}
+		}
 		if len(issues) == 0 && entry.RedfishPower != nil {
 			checked := verifyReleaseRedfishChange(archive, policy, c, *entry.RedfishPower, verified)
 			redfishPower = &checked
@@ -273,7 +282,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
 			WorkloadIsolation: isolation, WorkloadAccessPreflight: preflight, WorkloadConvergence: convergence,
-			WorkloadRestart: restart, NodeDrain: drain, RedfishPower: redfishPower, RedfishPXE: redfishPXE,
+			WorkloadRestart: restart, NodeDrain: drain, NodeScheduling: scheduling, RedfishPower: redfishPower, RedfishPXE: redfishPXE,
 			RedfishDeployment: redfishDeployment, ReceiptLossWitness: receiptLossWitness})
 		report.Passed = report.Passed && len(issues) == 0
 	}
@@ -420,6 +429,9 @@ func verifyReadReleaseOperation(ctx context.Context, target *url.URL, policy ope
 	if issue := releaseNodeDrainIntentIssue(policy, c, op); issue != "" {
 		return verified, issue
 	}
+	if issue := releaseNodeSchedulingIntentIssue(policy, c, op); issue != "" {
+		return verified, issue
+	}
 	if issue := releaseRedfishChangeAdmissionIssue(c, op); issue != "" {
 		return verified, issue
 	}
@@ -469,7 +481,8 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				event.Status == "queued" && last.Status == "awaiting_approval" && !event.RecordedAt.Before(last.RecordedAt) {
 				workloadApproved = event
 			}
-			if (requiresNodeDrainEvidence(c) || requiresRedfishChangeEvidence(c)) && event.Status == "queued" && last.Status == "awaiting_approval" &&
+			if (requiresNodeDrainEvidence(c) || requiresNodeSchedulingEvidence(c) || requiresRedfishChangeEvidence(c)) &&
+				event.Status == "queued" && last.Status == "awaiting_approval" &&
 				!event.RecordedAt.Before(last.RecordedAt) {
 				verified.approvalEvent = event
 			}

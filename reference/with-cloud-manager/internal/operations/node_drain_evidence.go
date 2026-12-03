@@ -25,26 +25,11 @@ type NodeDrainEvidencePlan struct {
 	VersionObservedAt  time.Time `json:"version_observed_at"`
 }
 
-type NodeDrainEvidenceLifecycle struct {
-	Approval OperationEvent `json:"approval"`
-	Dispatch OperationEvent `json:"dispatch"`
-	Complete OperationEvent `json:"complete"`
-}
-
-func (l NodeDrainEvidenceLifecycle) Valid(id string) bool {
-	approval, dispatch, complete := l.Approval, l.Dispatch, l.Complete
-	return approval.Status == "queued" && dispatch.Status == "applying" && complete.Status == "succeeded" &&
-		approval.Sequence > 0 && approval.Sequence < dispatch.Sequence && dispatch.Sequence < complete.Sequence &&
-		!approval.RecordedAt.IsZero() && !dispatch.RecordedAt.Before(approval.RecordedAt) && !complete.RecordedAt.Before(dispatch.RecordedAt) &&
-		approval.CursorFingerprint == approval.CursorFingerprintFor(id) && dispatch.CursorFingerprint == dispatch.CursorFingerprintFor(id) &&
-		complete.CursorFingerprint == complete.CursorFingerprintFor(id)
-}
-
 type nodeDrainEvidenceBinding struct {
 	Binding                  identity.CloudAccountBinding
 	Account, Region, Cluster string
 	Plan                     NodeDrainEvidencePlan
-	Lifecycle                NodeDrainEvidenceLifecycle
+	Lifecycle                OperationEvidenceLifecycle
 	InventoryVersion         inventory.ClusterVersionObservation
 	principal                string
 	membershipRevision       int64
@@ -70,7 +55,7 @@ type NodeDrainEvidenceReport struct {
 	Cluster              string                              `json:"cluster_id"`
 	Plan                 NodeDrainEvidencePlan               `json:"node_drain"`
 	Steps                []NodeDrainStep                     `json:"steps"`
-	Lifecycle            NodeDrainEvidenceLifecycle          `json:"lifecycle"`
+	Lifecycle            OperationEvidenceLifecycle          `json:"lifecycle"`
 	InventoryVersion     inventory.ClusterVersionObservation `json:"cluster_version"`
 	KubernetesGitVersion string                              `json:"kubernetes_git_version,omitempty"`
 	BuildRevision        string                              `json:"build_revision"`
@@ -128,7 +113,7 @@ func readNodeDrainEvidenceScope(ctx context.Context, tx *sql.Tx, actor identity.
 		!provider.ValidKubernetesGitVersion(intent.KubernetesVersion) || intent.VersionObservedAt.IsZero() {
 		return ErrInvalid
 	}
-	scope, err := inventory.PreviewNodeDrainTarget(ctx, tx, actor, target.Account, target.Region, target.Cluster, "", intent.NodeDrainTarget)
+	scope, err := inventory.PreviewSiteNodeTarget(ctx, tx, actor, target.Account, target.Region, target.Cluster, "", intent.NodeDrainTarget)
 	if err != nil {
 		return err
 	}
@@ -155,7 +140,7 @@ func readNodeDrainEvidenceScope(ctx context.Context, tx *sql.Tx, actor identity.
 	target.Plan = NodeDrainEvidencePlan{NodeDrainTarget: intent.NodeDrainTarget, Fingerprint: intent.Fingerprint, Snapshot: intent.Snapshot,
 		OwnershipRevision: intent.OwnershipRevision, CredentialRevision: revision,
 		KubernetesVersion: intent.KubernetesVersion, VersionObservedAt: intent.VersionObservedAt}
-	target.Lifecycle, err = readNodeDrainEvidenceLifecycle(ctx, tx, id)
+	target.Lifecycle, err = readOperationEvidenceLifecycle(ctx, tx, id)
 	if err != nil {
 		return err
 	}

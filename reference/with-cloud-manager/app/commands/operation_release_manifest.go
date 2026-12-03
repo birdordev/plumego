@@ -52,6 +52,7 @@ type operationReleaseCase struct {
 	WorkloadScale              *releaseWorkloadScaleCase     `json:"workload_scale,omitempty"`
 	WorkloadRestart            *releaseWorkloadRestartCase   `json:"workload_restart,omitempty"`
 	NodeDrain                  *releaseNodeDrainCase         `json:"node_drain,omitempty"`
+	NodeScheduling             *releaseNodeSchedulingCase    `json:"node_scheduling,omitempty"`
 	RedfishPower               *releaseRedfishChangeCase     `json:"redfish_power,omitempty"`
 	RedfishPXE                 *releaseRedfishChangeCase     `json:"redfish_pxe,omitempty"`
 	RedfishDeployment          *releaseRedfishDeploymentCase `json:"redfish_deployment,omitempty"`
@@ -115,6 +116,7 @@ type operationEvidenceRecord struct {
 	WorkloadConvergence         *releaseArtifact                 `json:"workload_convergence,omitempty"`
 	WorkloadRestart             *releaseArtifact                 `json:"workload_restart,omitempty"`
 	NodeDrain                   *releaseArtifact                 `json:"node_drain,omitempty"`
+	NodeScheduling              *releaseArtifact                 `json:"node_scheduling,omitempty"`
 	RedfishPower                *releaseRedfishChangeArchive     `json:"redfish_power,omitempty"`
 	RedfishPXE                  *releaseRedfishChangeArchive     `json:"redfish_pxe,omitempty"`
 	RedfishDeployment           *releaseRedfishDeploymentArchive `json:"redfish_deployment,omitempty"`
@@ -166,6 +168,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		scope                                               [4]string
 		version, cluster, workloadKind, gitVersion, nodeUID string
 		redfishBinding                                      string
+		nodeUnschedulable                                   bool
 	}
 	scopes := make(map[versionedScope]bool)
 	var isolatedWorkload, preflightWorkload, convergedWorkload bool
@@ -180,7 +183,8 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			(c.Target != nil && !c.Target.valid(c.Action)) ||
 			!c.validExpectedResourceKind() ||
 			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(policy, c) ||
-			!validReleaseWorkloadRestartCase(policy, c) || !validReleaseNodeDrainCase(policy, c) || !validReleaseRedfishChangeCase(policy, c) ||
+			!validReleaseWorkloadRestartCase(policy, c) || !validReleaseNodeDrainCase(policy, c) ||
+			!validReleaseNodeSchedulingCase(policy, c) || !validReleaseRedfishChangeCase(policy, c) ||
 			!validReleaseReceiptLossCase(policy, c) || !validReleaseReceiptLossWitnessPolicy(policy, c) {
 			return policy, nil, invalid
 		}
@@ -197,6 +201,10 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		}
 		if c.NodeDrain != nil {
 			scope.cluster, scope.nodeUID = c.NodeDrain.ClusterID, c.NodeDrain.UID
+		}
+		if c.NodeScheduling != nil {
+			scope.cluster, scope.nodeUID = c.NodeScheduling.ClusterID, c.NodeScheduling.UID
+			scope.nodeUnschedulable = *c.NodeScheduling.Unschedulable
 		}
 		if change := c.redfishChange(); change != nil {
 			scope.redfishBinding = strings.Join([]string{change.ServiceUUID, c.Target.AssetID, change.BIOSVersion, strings.Join(change.BMCFirmware, "\x00")}, "\x00")
@@ -292,6 +300,10 @@ func validateOperationEvidence(bundle signedOperationEvidence, policy operationR
 			(c.NodeDrain != nil && (entry.AssetID != c.NodeDrain.ClusterID || entry.ProviderRequestID != "")) {
 			return nil, errors.New("node drain evidence does not match the approved case")
 		}
+		if (entry.NodeScheduling != nil) != requiresNodeSchedulingEvidence(c) ||
+			(c.NodeScheduling != nil && (entry.AssetID != c.NodeScheduling.ClusterID || entry.ProviderRequestID != "")) {
+			return nil, errors.New("node scheduling evidence does not match the approved case")
+		}
 		if (entry.RedfishPower != nil) != (c.RedfishPower != nil && c.ExpectedStatus == "succeeded") ||
 			(entry.RedfishPXE != nil) != (c.RedfishPXE != nil && c.ExpectedStatus == "succeeded") ||
 			(entry.RedfishDeployment != nil) != (c.RedfishDeployment != nil) ||
@@ -337,6 +349,7 @@ func (r operationEvidenceRecord) valid() bool {
 		(r.WorkloadConvergence != nil && !r.WorkloadConvergence.valid()) ||
 		(r.WorkloadRestart != nil && !r.WorkloadRestart.valid()) ||
 		(r.NodeDrain != nil && !r.NodeDrain.valid()) ||
+		(r.NodeScheduling != nil && !r.NodeScheduling.valid()) ||
 		(r.RedfishPower != nil && !r.RedfishPower.valid()) ||
 		(r.RedfishPXE != nil && !r.RedfishPXE.valid()) ||
 		(r.RedfishDeployment != nil && !r.RedfishDeployment.valid()) ||

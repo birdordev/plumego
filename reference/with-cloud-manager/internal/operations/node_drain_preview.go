@@ -36,7 +36,7 @@ func (s Store) ReadNodeDrainPreviewAccess(ctx context.Context, token string, pro
 		if err != nil {
 			return err
 		}
-		target, err := inventory.PreviewNodeDrainTarget(ctx, tx, actor, input.Account, input.Region, input.AssetID, input.Snapshot, input.NodeDrainTarget)
+		target, err := inventory.PreviewSiteNodeTarget(ctx, tx, actor, input.Account, input.Region, input.AssetID, input.Snapshot, input.NodeDrainTarget)
 		if err != nil {
 			return err
 		}

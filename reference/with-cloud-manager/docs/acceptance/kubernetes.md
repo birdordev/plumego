@@ -1,6 +1,20 @@
-# Kubernetes 订阅、节点池和工作负载验收
+# Kubernetes 订阅、节点和工作负载验收
 
 [返回验收目录](../../acceptance.md)
+
+## 自建集群节点调度验收
+
+在 Kubernetes 或 k3s 环境运行 `cloud-manager migrate`，并部署同一干净 Git 提交构建的 API、Worker 和验收 CLI。发布窗口开始后先重新盘点父集群，刷新 Kubernetes 版本与节点快照。提交节点调度申请并独立审批。操作成功后立即采证，先归档禁用调度，再审批和执行恢复调度。
+
+```sh
+cloud-manager verify-node-scheduling TENANT PROJECT OPERATION_ID > node-scheduling.json
+```
+
+采证命令使用当前 PostgreSQL 主库、项目管理凭据和 `CLOUD_MANAGER_CONTROLLER_PROFILES` 中的只读节点身份。数据库角色需要读取操作、审批、事件、节点快照、资产与身份授权相关表。节点身份需能读取锚点、指定节点和 `/version`。命令核对操作标记、节点 UID、名称及实际调度状态，恢复调度的节点还须为 Ready。版本、账号凭据代次、授权、归属或被核验的操作在采证期间变化时，命令失败。
+
+`operations verify-release` 策略须开启 `require_api_revision` 和 `require_worker_revision`。每个用例将 `provider` 设为 `kubernetes-site`，`action` 设为 `set-node-scheduling`，`provider_api_version` 填实际 Git 版本，例如 `v1.31.4+k3s1`。在 `node_scheduling` 指定 `cluster_id`、`uid`、`name` 和显式的 `unschedulable` 布尔值，分别批准禁用和恢复方向。
+
+每个成功用例在签名证据的 `node_scheduling` 提供该次报告原件的 `{path, sha256}`，`asset_id` 使用集群锚点 UID。发布门禁从项目 API 核对受理意图、审批、唯一首次派发、Worker 提交和成功终态，再将事件指纹、归属及凭据代次与只读报告匹配。旧操作没有受理版本时无法通过签名门禁。现场归档保留负载、原始结果和回退记录。
 
 ## 目标环境 Kubernetes 订阅排队验收
 

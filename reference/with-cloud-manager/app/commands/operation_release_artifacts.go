@@ -76,6 +76,7 @@ func releaseCaseArtifacts(record *operationEvidenceRecord) []releaseCaseArtifact
 		{role: "workload_convergence", ref: record.WorkloadConvergence, unique: true},
 		{role: "workload_restart", ref: record.WorkloadRestart, unique: true},
 		{role: "node_drain", ref: record.NodeDrain, unique: true},
+		{role: "node_scheduling", ref: record.NodeScheduling, unique: true},
 		{role: "receipt_loss_witness_signature", ref: record.ReceiptLossWitnessSignature, unique: true},
 	} {
 		if optional.ref != nil {

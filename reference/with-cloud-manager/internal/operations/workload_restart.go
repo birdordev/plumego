@@ -39,7 +39,10 @@ func MigrateWorkloadOperations(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, NodeDrainMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, NodeDrainAdmissionVersionMigration)
+	if err := dbschema.Apply(ctx, db, NodeDrainAdmissionVersionMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, NodeSchedulingAdmissionVersionMigration)
 }
 
 type WorkloadRestartInput struct {
