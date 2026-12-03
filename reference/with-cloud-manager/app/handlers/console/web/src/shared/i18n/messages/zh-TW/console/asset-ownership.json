@@ -1,0 +1,22 @@
+{
+  "ui.asset_ownership": "資產歸屬",
+  "ui.asset_ownership_all_sources": "所有歸屬來源",
+  "ui.asset_ownership_pending": "待歸屬",
+  "ui.asset_ownership_manual": "手動歸屬",
+  "ui.asset_ownership_remote_project": "遠端專案繫結",
+  "ui.asset_ownership_tag_rule": "標籤規則",
+  "ui.asset_ownership_account": "繼承雲端帳號",
+  "ui.asset_ownership_security_group": "繼承安全群組",
+  "ui.asset_ownership_source_volume": "繼承來源雲端磁碟",
+  "ui.asset_ownership_resolve": "處理待歸屬",
+  "ui.asset_ownership_transfer": "轉移歸屬",
+  "ui.asset_ownership_summary": "{{0}} · 版本 {{1}}",
+  "ui.asset_ownership_named_asset": "{{0}}（{{1}}）",
+  "ui.asset_ownership_saved": "資產已歸屬 {{0}}，歸屬版本為 {{1}}。",
+  "ui.asset_ownership_transfer_help": "變更歸屬會改變可查看資產的專案。請選取你有管理權限的專案。",
+  "ui.asset_ownership_confirm_help": "若要確認待歸屬資產並保留於原專案，請選取目前的專案。",
+  "ui.asset_ownership_target": "目標專案",
+  "ui.asset_ownership_choose_project": "請選取專案",
+  "ui.asset_ownership_confirm": "確認資產歸屬",
+  "ui.asset_ownership_reopen": "請關閉此面板，從重新整理後的資源清單再開啟資產，核對目前歸屬。"
+}

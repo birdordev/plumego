@@ -1,5 +1,6 @@
 import { translate } from '../../../shared/i18n/runtime'
 import { SelectField } from '../../../shared/components/SelectField'
+import { ownershipOptions } from '../ownership/labels'
 
 const kinds = [
   ['', translate('ui.all_types')], ['instance', translate('ui.instance')], ['bare-metal', translate('ui.naked_metal_servers')], ['volume', translate('ui.volume')], ['snapshot', translate('ui.a_cloud_screenshot')],
@@ -15,5 +16,6 @@ export function AssetFilters({ values }: { values: URLSearchParams }) {
     <label>{translate('ui.account')}<input name="account" defaultValue={values.get('account') ?? ''} maxLength={128} /></label>
     <label>{translate('ui.region')}<input name="region" defaultValue={values.get('region') ?? ''} maxLength={256} /></label>
     <SelectField label={translate('ui.type')} name="kind" initialValue={values.get('kind')} options={kinds} />
+    <SelectField label={translate('ui.asset_ownership')} name="ownership" initialValue={values.get('ownership')} options={ownershipOptions} />
   </>
 }

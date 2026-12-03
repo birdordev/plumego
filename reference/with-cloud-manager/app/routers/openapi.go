@@ -40,41 +40,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		writeAuth = []openapi.SecurityRequirement{{"serviceBearer": {}}, {"consoleSession": {}, "consoleCSRF": {}}}
 	}
 	generator := openapi.New().WithComponents(&openapi.Components{SecuritySchemes: schemes})
-	list := openapi.Op{
-		OperationID: "listProjectAssets",
-		Security:    readAuth,
-		Responses: map[string]openapi.Response{
-			"200": {Description: "A page of project-visible assets and a continuation cursor. Instances may include the vendor instance_type. Allocated elastic IPs include public_addresses. Volumes may include volume capacity, storage class, usage and bootable information. Volume snapshots include parent_id and known snapshot.class and snapshot.size_gib. Load balancers include the load_balancer product, address type, known domain names and private addresses, and may return multiple public addresses. Managed databases include the database_instance product, engine and known version. Object buckets include the object_bucket product, actual region, available storage classes and creation time. Managed caches include the cache_instance product, engine, known version and capacity. Kubernetes clusters include the kubernetes_cluster product, type, known version and node count."},
-			"400": {Description: "Invalid query parameter or cursor"},
-			"401": {Description: "Missing, invalid, expired or revoked service credential"},
-			"403": {Description: "Project not accessible"},
-			"503": {Description: "Asset store unavailable"},
-		},
-	}
-	for _, name := range []string{"account", "region", "kind", "q", "cursor"} {
-		list.Params = append(list.Params, openapi.Param{Name: name, In: "query", Schema: openapi.String})
-	}
-	list.Params = append(list.Params, openapi.Param{Name: "limit", In: "query", Schema: openapi.Integer})
-	history := list
-	history.OperationID = "listProjectAssetChanges"
-	history.Responses = map[string]openapi.Response{}
-	for status, response := range list.Responses {
-		history.Responses[status] = response
-	}
-	history.Responses["200"] = openapi.Response{Description: "A page of project-visible asset differences and a continuation cursor, including applicable before and after instance types, public addresses, volume attributes, snapshot attributes, load balancer details, managed database, object bucket, managed cache or Kubernetes cluster details."}
-	export := list
-	export.OperationID = "exportProjectAssets"
-	export.Params = export.Params[:4]
-	export.Responses = map[string]openapi.Response{}
-	for status, response := range list.Responses {
-		export.Responses[status] = response
-	}
-	export.Responses["200"] = openapi.Response{Description: "Filtered assets as CSV. kind=elastic-ip appends public_addresses. kind=snapshot appends source_volume_id, snapshot_class and size_gib. kind=volume appends size_gib, storage_class, usage and bootable. kind=load-balancer appends public addresses, product, address type, domain names and private addresses. kind=database-instance appends product, engine, engine_version. kind=object-bucket appends product, location, storage_class and created_at. kind=cache-instance appends product, engine, engine_version and capacity_mib. kind=kubernetes-cluster appends product, cluster_type, kubernetes_version and node_count.",
-		Content: map[string]openapi.MediaType{"text/csv": {Schema: openapi.String}}}
-	export.Responses["422"] = openapi.Response{Description: "Matching assets exceed the single-export limit"}
-	topology := list
-	topology.OperationID = "listProjectAssetTopology"
-	topology.Summary = "List inventoried resources and their links, at most 50 source resources per page"
+	list, history, export, topology := assets.InventoryReadOpenAPI(readAuth)
 	lbListener := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"id": openapi.String, "name": openapi.String, "protocol": openapi.String,
 		"port": openapi.Integer, "end_port": openapi.Integer,
@@ -183,10 +149,14 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	patchAccount.Responses["409"] = openapi.Response{Description: "Current account state or vendor does not allow the action, including an unsettled Redfish account transfer"}
 	patchAccount.Responses["412"] = openapi.Response{Description: "Current account ETag required"}
 	patchAccount.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}
-	ownership := accountOp("transferAssetOwnership", "200", "New project ownership of the resource", true)
+	ownership := accountOp("transferAssetOwnership", "200", "Confirmed project ownership of the resource", true)
 	ownership.Responses["409"] = openapi.Response{Description: "Resource state blocks transfer, including missing current shutdown evidence or required bare-metal clearance"}
 	ownership.Responses["412"] = openapi.Response{Description: "Current resource ownership revision required"}
 	ownership.Params = patchAccount.Params
+	ownership.Body = &openapi.RequestBody{Required: true, Description: "Submit account, region, kind, asset_id, and target_project. A pending assignment may be confirmed in its current project. Transfers require management rights in both projects.",
+		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+			"account": openapi.String, "region": openapi.String, "kind": openapi.String, "asset_id": openapi.String, "target_project": openapi.String,
+		}}}}}
 	submit := receiptOp("submitInstanceOperation", "Durably accepted instance operation")
 	submit.Responses["412"] = openapi.Response{Description: "Current resource revision required"}
 	submit.Responses["429"] = openapi.Response{Description: "Project pending-operation quota is exhausted"}

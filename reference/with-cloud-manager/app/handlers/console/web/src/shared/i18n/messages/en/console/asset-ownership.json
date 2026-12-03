@@ -1,0 +1,22 @@
+{
+  "ui.asset_ownership": "Ownership",
+  "ui.asset_ownership_all_sources": "All ownership sources",
+  "ui.asset_ownership_pending": "Pending assignment",
+  "ui.asset_ownership_manual": "Manual assignment",
+  "ui.asset_ownership_remote_project": "Remote project binding",
+  "ui.asset_ownership_tag_rule": "Tag rule",
+  "ui.asset_ownership_account": "Inherited from account",
+  "ui.asset_ownership_security_group": "Inherited from security group",
+  "ui.asset_ownership_source_volume": "Inherited from source volume",
+  "ui.asset_ownership_resolve": "Resolve ownership",
+  "ui.asset_ownership_transfer": "Transfer ownership",
+  "ui.asset_ownership_summary": "{{0}} · Revision {{1}}",
+  "ui.asset_ownership_named_asset": "{{0}} ({{1}})",
+  "ui.asset_ownership_saved": "Ownership recorded for {{0}} at revision {{1}}.",
+  "ui.asset_ownership_transfer_help": "Changing ownership changes which project can view the asset. Choose a project you administer.",
+  "ui.asset_ownership_confirm_help": "To resolve the pending assignment without moving the asset, select its current project.",
+  "ui.asset_ownership_target": "Target project",
+  "ui.asset_ownership_choose_project": "Select a project",
+  "ui.asset_ownership_confirm": "Confirm ownership",
+  "ui.asset_ownership_reopen": "Close this panel and reopen the asset from the refreshed inventory to review its current ownership."
+}

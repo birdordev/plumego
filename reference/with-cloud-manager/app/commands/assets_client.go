@@ -12,13 +12,15 @@ import (
 
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 )
 
 const assetsUsage = `usage: cloud-manager assets {list,changes,topology,export} TENANT PROJECT
-  [--account ACCOUNT] [--region REGION] [--kind KIND] [--q TEXT]
+  [--account ACCOUNT] [--region REGION] [--kind KIND] [--ownership SOURCE] [--q TEXT]
   list, changes and topology also accept --limit COUNT and --cursor CURSOR
-  cloud-manager assets export-large TENANT PROJECT --output FILE [--account ACCOUNT] [--region REGION] [--kind KIND] [--q TEXT]
+  cloud-manager assets export-large TENANT PROJECT --output FILE [--account ACCOUNT] [--region REGION] [--kind KIND] [--ownership SOURCE] [--q TEXT]
+  cloud-manager assets assign-ownership TENANT PROJECT ASSET --account ACCOUNT --kind KIND --target-project PROJECT --revision VERSION [--region REGION]
   cloud-manager assets power-drift TENANT PROJECT [--account ACCOUNT] [--region REGION] [--limit COUNT] [--cursor CURSOR]
   cloud-manager assets {database-backups,cache-backups} TENANT PROJECT ASSET --account ACCOUNT --region REGION [--limit COUNT] [--offset OFFSET --observed-at TIME]
   cloud-manager assets cache-recovery-sources TENANT PROJECT ASSET --account ACCOUNT --region REGION [--limit COUNT] [--cursor CURSOR]
@@ -30,6 +32,9 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 	usage := errors.New(assetsUsage)
 	if len(args) < 3 || !models.ValidRequestSegment(args[1]) || !models.ValidRequestSegment(args[2]) {
 		return usage
+	}
+	if args[0] == "assign-ownership" {
+		return runAssetAssignment(ctx, args, address, token, output, transport)
 	}
 	if args[0] == "database-backups" || args[0] == "database-restore-windows" || args[0] == "cache-backups" || args[0] == "cache-recovery-sources" {
 		return runBackupSnapshotClient(ctx, args, address, token, output, transport)
@@ -54,10 +59,11 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 	flags := flag.NewFlagSet("assets "+command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	account, region := flags.String("account", "", ""), flags.String("region", "", "")
-	var kind, search string
+	var kind, search, ownership string
 	if command != "power-drift" {
 		flags.StringVar(&kind, "kind", "", "")
 		flags.StringVar(&search, "q", "", "")
+		flags.StringVar(&ownership, "ownership", "", "")
 	}
 	var limit int
 	var cursor, outputPath string
@@ -71,13 +77,13 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 		flags.StringVar(&cursor, "cursor", "", "")
 	}
 	if flags.Parse(args[3:]) != nil || flags.NArg() != 0 ||
-		(kind != "" && !provider.Kind(kind).Valid()) ||
+		(kind != "" && !provider.Kind(kind).Valid()) || !inventory.ValidOwnershipFilter(ownership) ||
 		(largeExport && (outputPath == "" || outputPath == "-")) ||
 		(!export && (limit < 1 || limit > maximum || len(cursor) > cursorLimit)) {
 		return usage
 	}
 	query := make(url.Values)
-	for key, value := range map[string]string{"account": *account, "region": *region, "kind": kind, "q": search} {
+	for key, value := range map[string]string{"account": *account, "region": *region, "kind": kind, "q": search, "ownership": ownership} {
 		if len(value) > 256 || strings.ContainsRune(value, 0) {
 			return usage
 		}

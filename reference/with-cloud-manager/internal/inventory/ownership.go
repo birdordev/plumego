@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 
 	dbutil "github.com/birdordev/plumego/store/db"
 
@@ -48,6 +47,18 @@ const assetVisibility = `s.tenant_id=$1 AND CASE WHEN s.kind IN ('security-group
 	AND (` + projectedOwner + `)=$2 AND (` + ownershipSource + `)<>'pending'
 	ELSE ` + directAssetVisibility + ` END`
 
+const assetOwnershipSource = `CASE WHEN s.kind='security-group-rule' THEN 'security_group'
+	WHEN s.kind='snapshot' THEN 'source_volume' ELSE ` + ownershipSource + ` END`
+
+func ValidOwnershipFilter(source string) bool {
+	switch source {
+	case "", "account", "manual", "remote_project", "tag_rule", "pending", "security_group", "source_volume":
+		return true
+	default:
+		return false
+	}
+}
+
 type OwnershipTransfer struct {
 	Account       string        `json:"account"`
 	Region        string        `json:"region"`
@@ -65,13 +76,16 @@ func MigrateOwnership(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, "0008_asset_ownership")
 }
 
+func (input OwnershipTransfer) Valid() bool {
+	return input.Account != "" && len(input.Account) <= 256 && len(input.Region) <= 256 &&
+		input.Kind.Valid() && input.Kind != provider.SecurityGroupRule && input.Kind != provider.Snapshot &&
+		(input.Region == "") == (input.Kind == provider.Region) && input.AssetID != "" && len(input.AssetID) <= provider.MaxObjectIDSize &&
+		input.TargetProject != "" && len(input.TargetProject) <= 256 &&
+		validInventoryText(input.Account+input.Region+input.AssetID+input.TargetProject)
+}
+
 func (s Store) TransferOwnership(ctx context.Context, token string, source identity.Scope, expected int64, input OwnershipTransfer) (Ownership, error) {
-	if input.Account == "" || len(input.Account) > 256 || len(input.Region) > 256 ||
-		!input.Kind.Valid() || input.Kind == provider.SecurityGroupRule || input.Kind == provider.Snapshot ||
-		(input.Region == "") != (input.Kind == provider.Region) ||
-		input.AssetID == "" || len(input.AssetID) > provider.MaxObjectIDSize ||
-		input.TargetProject == "" || len(input.TargetProject) > 256 || input.TargetProject == source.Project ||
-		strings.ContainsRune(input.Account+input.Region+input.AssetID+input.TargetProject, 0) {
+	if !input.Valid() {
 		return Ownership{}, ErrInvalidQuery
 	}
 	var value Ownership
@@ -88,10 +102,12 @@ func (s Store) TransferOwnership(ctx context.Context, token string, source ident
 		if _, err := auth.AuthorizeProject(ctx, actor, identity.Manage); err != nil {
 			return err
 		}
-		target := actor
-		target.Project = input.TargetProject
-		if _, err := auth.AuthorizeProject(ctx, target, identity.Manage); err != nil {
-			return err
+		if input.TargetProject != actor.Project {
+			target := actor
+			target.Project = input.TargetProject
+			if _, err := auth.AuthorizeProject(ctx, target, identity.Manage); err != nil {
+				return err
+			}
 		}
 		var scopeID, credentialRevision int64
 		err = tx.QueryRowContext(ctx, `SELECT s.scope_id,a.credential_revision
@@ -106,12 +122,16 @@ func (s Store) TransferOwnership(ctx context.Context, token string, source ident
 		if err != nil {
 			return err
 		}
+		if err := lockOwnershipAdmins(ctx, tx, actor, input.TargetProject); err != nil {
+			return err
+		}
 		var before Ownership
-		err = tx.QueryRowContext(ctx, `SELECT `+projectedOwner+`,`+projectedRevision+`
+		var previousSource string
+		err = tx.QueryRowContext(ctx, `SELECT `+projectedOwner+`,`+projectedRevision+`,`+ownershipSource+`
 			FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 			LEFT JOIN cmp_asset_ownership AS own ON (own.scope_id,own.external_id)=(s.scope_id,$2)
 			LEFT JOIN cmp_asset_tag_assignments AS rule ON (rule.scope_id,rule.external_id)=(s.scope_id,$2)
-			WHERE s.scope_id=$1`, scopeID, input.AssetID).Scan(&before.Project, &before.Revision)
+			WHERE s.scope_id=$1`, scopeID, input.AssetID).Scan(&before.Project, &before.Revision, &previousSource)
 		if err != nil {
 			return err
 		}
@@ -120,6 +140,9 @@ func (s Store) TransferOwnership(ctx context.Context, token string, source ident
 		}
 		if before.Revision != expected {
 			return identity.ErrAccountStale
+		}
+		if input.TargetProject == actor.Project && previousSource != "pending" {
+			return ErrInvalidQuery
 		}
 		if input.Kind == provider.Network || input.Kind == provider.Subnet || input.Kind == provider.SecurityGroup {
 			active, err := NetworkDeletionActive(ctx, tx, scopeID, input.AssetID)
@@ -221,13 +244,27 @@ func (s Store) TransferOwnership(ctx context.Context, token string, source ident
 				return identity.ErrAccountConflict
 			}
 		}
-		value = Ownership{Project: target.Project, Revision: before.Revision + 1}
+		value = Ownership{Project: input.TargetProject, Revision: before.Revision + 1}
 		return setOwnership(ctx, tx, actor, scopeID, input.AssetID, value, actor.Project)
 	})
 	if err != nil {
 		return Ownership{}, err
 	}
 	return value, nil
+}
+
+func lockOwnershipAdmins(ctx context.Context, tx *sql.Tx, actor identity.Scope, target string) error {
+	var allowed bool
+	err := tx.QueryRowContext(ctx, `WITH members AS MATERIALIZED (
+		SELECT m.project_id FROM cmp_memberships AS m JOIN cmp_principals AS p USING (tenant_id,principal_id)
+		WHERE (m.tenant_id,m.principal_id)=($1,$2) AND m.project_id IN ($3,$4) AND m.role='admin' AND m.active AND p.active
+		ORDER BY m.project_id FOR SHARE OF m,p
+	) SELECT count(*)=CASE WHEN $3=$4 THEN 1 ELSE 2 END FROM members`,
+		actor.Tenant, actor.Principal, actor.Project, target).Scan(&allowed)
+	if err == nil && !allowed {
+		return identity.ErrForbidden
+	}
+	return err
 }
 
 func setOwnership(ctx context.Context, tx *sql.Tx, actor identity.Scope, scopeID int64, asset string, value Ownership, previousProject string) error {

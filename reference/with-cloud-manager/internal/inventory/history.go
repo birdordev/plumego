@@ -96,6 +96,7 @@ func listHistory(ctx context.Context, tx *sql.Tx, q Query, cursor historyPositio
 		JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 		LEFT JOIN cmp_inventory_objects AS o ON (o.scope_id,o.external_id)=(h.scope_id,h.external_id)`+inventoryOwnershipJoins+`
 		WHERE `+assetVisibility+`
+		AND ($10='' OR ($10=`+assetOwnershipSource+`))
 		AND ($3='' OR s.account_id=$3) AND ($4='' OR s.region=$4) AND ($5='' OR s.kind=$5)
 		AND ($6='' OR strpos(lower(h.name),lower($6))>0 OR strpos(lower(h.external_id),lower($6))>0
 		     OR (h.public_addresses<>'[]'::jsonb AND strpos(h.public_addresses::text,lower($6))>0)
@@ -121,7 +122,7 @@ func listHistory(ctx context.Context, tx *sql.Tx, q Query, cursor historyPositio
 		         h.previous_volume_details->>'storage_class',h.previous_volume_details->>'usage')),lower($6))>0))
 		AND ($7::timestamptz IS NULL OR (h.occurred_at,h.event_id)<($7,$8::uuid))
 		ORDER BY h.occurred_at DESC,h.event_id DESC LIMIT $9`,
-		q.Tenant, q.Project, q.Account, q.Region, q.Kind, q.Search, stamp, event, q.Limit+1)
+		q.Tenant, q.Project, q.Account, q.Region, q.Kind, q.Search, stamp, event, q.Limit+1, q.Ownership)
 	if err != nil {
 		return err
 	}

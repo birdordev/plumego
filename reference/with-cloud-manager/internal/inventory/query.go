@@ -23,6 +23,7 @@ type Query struct {
 	Tenant, Project string
 	Account, Region string
 	Kind            provider.Kind
+	Ownership       string
 	Search, Cursor  string
 	Limit           int
 }
@@ -80,10 +81,14 @@ func queryPosition(q Query) (position, error) {
 	if q.Limit < 1 || q.Limit > 200 ||
 		len(q.Tenant) > 256 || len(q.Project) > 256 || len(q.Account) > 256 ||
 		len(q.Region) > 256 || len(q.Search) > 256 || !utf8.ValidString(q.Search) ||
-		(q.Kind != "" && !q.Kind.Valid()) || len(q.Cursor) > 4096 {
+		(q.Kind != "" && !q.Kind.Valid()) || !ValidOwnershipFilter(q.Ownership) || len(q.Cursor) > 4096 {
 		return position{}, ErrInvalidQuery
 	}
-	filter, err := json.Marshal([6]string{q.Tenant, q.Project, q.Account, q.Region, string(q.Kind), q.Search})
+	keys := []string{q.Tenant, q.Project, q.Account, q.Region, string(q.Kind), q.Search}
+	if q.Ownership != "" {
+		keys = append(keys, q.Ownership)
+	}
+	filter, err := json.Marshal(keys)
 	if err != nil {
 		return position{}, err
 	}
@@ -169,14 +174,14 @@ const listAssetScopeEnd = `
 		SELECT ` + assetListProjection + `
 		FROM cmp_inventory_objects AS o` + inventoryOwnershipJoins + `
 		WHERE o.scope_id=s.scope_id AND o.removed_at IS NULL AND ` + assetVisibility + `
+		  AND ($12='' OR ($12=` + assetOwnershipSource + `))
 		  AND ($7='' OR (s.account_id,s.region,s.kind)<>($7,$8,$9) OR o.external_id>$10)
 		  AND ($6='' OR ` + assetSearchText
 
 const assetListProjection = `
 	o.external_id,COALESCE(parent.external_id,''),o.name,o.status,
 	` + projectedInventoryState + `,o.observed_at,s.completed_at,` + projectedOwner + `,` + projectedRevision + `,
-	CASE WHEN s.kind='security-group-rule' THEN 'security_group' WHEN s.kind='snapshot' THEN 'source_volume'
-		ELSE ` + ownershipSource + ` END,
+	` + assetOwnershipSource + `,
 	o.public_addresses,o.snapshot,o.load_balancer,o.database_instance,o.object_bucket,o.cache_instance,o.kubernetes_cluster,o.volume_details,o.instance_type`
 
 // A correlated subquery reuses the folded search term while also preserving the database collation.
@@ -241,6 +246,7 @@ const listAssetsSearchEnd = `), search_page AS (
 		JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
 		JOIN cmp_inventory_objects AS o USING (scope_id,external_id)` + inventoryOwnershipJoins + `
 		WHERE ` + assetVisibility + `
+		  AND ($12='' OR ($12=` + assetOwnershipSource + `))
 		ORDER BY s.account_id,s.region,s.kind,o.external_id LIMIT $11
 	)
 	SELECT * FROM first_scope WHERE (SELECT count(*) FROM first_scope)>=$11
@@ -291,7 +297,7 @@ func listAssets(ctx context.Context, tx *sql.Tx, q Query, p position, result *As
 		query += listAssetsMatchStart + source + listAssetsMatchScope + filter + listAssetsSearchEnd
 	}
 	rows, err := tx.QueryContext(ctx, query,
-		q.Tenant, q.Project, q.Account, q.Region, q.Kind, q.Search, p.Account, p.Region, p.Kind, p.ID, q.Limit+1)
+		q.Tenant, q.Project, q.Account, q.Region, q.Kind, q.Search, p.Account, p.Region, p.Kind, p.ID, q.Limit+1, q.Ownership)
 	if err != nil {
 		return err
 	}

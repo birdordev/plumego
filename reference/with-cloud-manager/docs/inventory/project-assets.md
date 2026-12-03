@@ -6,11 +6,11 @@
 
 `GET /v1/tenants/{tenant}/projects/{project}/assets` 读取本地观测结果。以项目所属的服务主体凭据发送 `Authorization: Bearer …`。部署的凭据登记流程将至少 32 字节的随机凭据交付服务主体，并只在 `cmp_service_tokens` 保存其 SHA-256 二进制摘要、主体标识和有效期。更新撤销时间可立即停用后续请求。授权需同时满足同租户、有效项目成员，以及账号归属或共享授权。
 
-可选查询参数包括 `account`、`region`、`kind`、`q`、`limit` 和 `cursor`。默认每页 50 条，上限 200 条。翻页沿用前页筛选参数。返回厂商状态、本地盘点状态、观测时间及最近完整扫描时间。资源列表为实时分页，期间发生的资产变更可能出现在后续页。合同由 `GET /openapi.json` 提供。
+可选查询参数包括 `account`、`region`、`kind`、`q`、`ownership`、`limit` 和 `cursor`。默认每页 50 条，上限 200 条。翻页沿用前页筛选参数。返回厂商状态、本地盘点状态、观测时间及最近完整扫描时间。资源列表为实时分页，期间发生的资产变更可能出现在后续页。合同由 `GET /openapi.json` 提供。
 
 跨账号实例搜索的关键词达到三个 Unicode 字符时，`cloud-manager migrate` 并发构建的 GIN 索引可用于筛选候选资产。查询仍按完整关键词、租户和项目权限过滤，再按原顺序分页。`0202_inventory_instance_search_binding` 会先绑定索引函数的数据库依赖，随后执行或恢复 `0201_inventory_instance_search_index`。索引构建中断后可以重跑迁移，短关键词继续使用普通搜索路径。
 
-控制台「资源清单」提供资产变化记录、拓扑和 CSV 下载。入口使用已提交的搜索词、账号、地域及资源类型筛选。变化和拓扑在详情抽屉里独立分页，各自使用当前接口返回的游标。快速 CSV 下载最多 2000 条，较大的清单可使用同一工具栏的「大批量导出 CSV」。
+控制台「资源清单」提供资产变化记录、拓扑和 CSV 下载。入口使用已提交的搜索词、账号、地域、资源类型及归属来源筛选。变化和拓扑在详情抽屉里独立分页，各自使用当前接口返回的游标。快速 CSV 下载最多 2000 条，较大的清单可使用同一工具栏的「大批量导出 CSV」。
 
 配置 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN` 后，可以使用 CLI 执行同一查询。前三条命令输出单页 JSON，继续读取时保持筛选条件并把上一页的 `next` 传给 `--cursor`。拓扑每页最多 50 个源资产。导出命令直接输出 CSV，支持筛选参数。
 
@@ -173,6 +173,17 @@ CLI 使用 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN`，先写入目�
 资产列表返回 `project`、`ownership_revision` 和 `ownership_source`。默认归属继承云账号所属项目，其版本随账号版本变化。项目管理员可通过 `PATCH /v1/tenants/{tenant}/projects/{project}/assets/ownership` 将资源转给同租户的目标项目。使用属性 `account`、`region`、`kind`、`asset_id`、`target_project` 和当前的强 `If-Match`。来源是资源当前归属项目，调用方需同时具有双方管理权。
 
 显式归属由资源独立管理。转移后，目标项目成员可通过资产列表、历史、导出和拓扑查看该资源。云账号共享继续适用于继承账号归属的资源，显式归属只向其所属项目开放。拓扑会独立校验来源与目标的可见性。转移和审计同事务提交，后续盘点保留归属。
+
+在「资源清单」的「资产归属」中选择「待归属」，可以查看需要人工处理的资产。项目管理员可打开「处理待归属」，选择当前项目确认归属，也可选另一有管理权的项目转移。已明确归属的资产使用「转移归属」。保存时服务端重新核对当前归属及双方权限。版本过期返回 412，控制台刷新清单，再从最新记录打开确认面板。裸金属沿用回收与交接流程，安全组规则和快照继承父资源归属。
+
+`ownership` 支持 `pending`、`manual`、`remote_project`、`tag_rule`、`account`、`security_group`（继承安全组）和 `source_volume`（继承源云盘）。资产列表、详情抽屉中的变化记录、拓扑源节点和两种 CSV 导出均按请求时的归属来源筛选。历史记录使用当前归属和可见性，拓扑的关联目标仍按其自身可见性判断。筛选写入页面链接，翻页游标只适用于原筛选。
+
+```sh
+cloud-manager assets list TENANT PROJECT --kind instance --ownership pending
+cloud-manager assets assign-ownership TENANT PROJECT ASSET --kind instance --account ACCOUNT --region REGION --target-project TARGET --revision VERSION
+```
+
+确认当前项目时，CLI 的 `--target-project` 与 URL 中的项目相同。取最新列表项的 `ownership_revision` 作为 `--revision`。成功后，项目审计记录确认或转移及新版本。
 
 ### 资产归属规则
 

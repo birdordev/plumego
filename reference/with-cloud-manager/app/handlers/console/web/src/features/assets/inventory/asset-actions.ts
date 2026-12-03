@@ -13,6 +13,7 @@ import { instanceRetirementActions } from '../instances/retirement'
 import { loadBalancerActions } from '../load-balancers/row-actions'
 import { assetManagementActions } from '../management/action'
 import { networkActions } from '../network/row-actions'
+import { ownershipActions } from '../ownership/action'
 import type { AssetActionContext, ListAssetActions } from '../row-action'
 import { snapshotCreationActions, snapshotActions } from '../snapshots/row-actions'
 import type { Asset } from '../types'
@@ -45,5 +46,6 @@ export function assetActions(asset: Asset, context: AssetActionContext) {
   const factory = Object.hasOwn(actions, asset.kind) ? actions[asset.kind] : undefined
   const available = factory?.(asset, context) ?? []
   const management = assetManagementActions(asset, context)
-  return management.length ? [...available, ...management] : available
+  const ownership = ownershipActions(asset, context)
+  return [...ownership, ...available, ...management]
 }

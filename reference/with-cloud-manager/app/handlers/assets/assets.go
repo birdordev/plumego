@@ -187,6 +187,8 @@ func assetQueryValues(r *http.Request, values url.Values, export bool) (inventor
 			query.Region = entries[0]
 		case "kind":
 			query.Kind = provider.Kind(entries[0])
+		case "ownership":
+			query.Ownership = entries[0]
 		case "q":
 			query.Search = entries[0]
 		case "cursor":

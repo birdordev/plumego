@@ -1,0 +1,22 @@
+{
+  "ui.asset_ownership": "资产归属",
+  "ui.asset_ownership_all_sources": "所有归属来源",
+  "ui.asset_ownership_pending": "待归属",
+  "ui.asset_ownership_manual": "手工归属",
+  "ui.asset_ownership_remote_project": "远端项目绑定",
+  "ui.asset_ownership_tag_rule": "标签规则",
+  "ui.asset_ownership_account": "继承云账号",
+  "ui.asset_ownership_security_group": "继承安全组",
+  "ui.asset_ownership_source_volume": "继承源云盘",
+  "ui.asset_ownership_resolve": "处理待归属",
+  "ui.asset_ownership_transfer": "转移归属",
+  "ui.asset_ownership_summary": "{{0}} · 版本 {{1}}",
+  "ui.asset_ownership_named_asset": "{{0}}（{{1}}）",
+  "ui.asset_ownership_saved": "资产已归属 {{0}}，归属版本为 {{1}}。",
+  "ui.asset_ownership_transfer_help": "修改归属会改变可查看资产的项目。请选择你有管理权限的项目。",
+  "ui.asset_ownership_confirm_help": "如需确认待归属资产并留在原项目，请选择当前项目。",
+  "ui.asset_ownership_target": "目标项目",
+  "ui.asset_ownership_choose_project": "请选择项目",
+  "ui.asset_ownership_confirm": "确认资产归属",
+  "ui.asset_ownership_reopen": "请关闭此面板，从已刷新的资源清单重新打开资产，核对当前归属。"
+}
