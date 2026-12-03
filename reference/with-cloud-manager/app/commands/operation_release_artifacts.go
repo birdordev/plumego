@@ -18,6 +18,21 @@ type releaseArtifact struct {
 	SHA256 string `json:"sha256"`
 }
 
+type releaseProofRefs struct {
+	paths, digests map[string]bool
+}
+
+func (r *releaseProofRefs) add(a releaseArtifact) bool {
+	if !a.valid() || r.paths[a.Path] || r.digests[a.SHA256] {
+		return false
+	}
+	if r.paths == nil {
+		r.paths, r.digests = make(map[string]bool), make(map[string]bool)
+	}
+	r.paths[a.Path], r.digests[a.SHA256] = true, true
+	return true
+}
+
 type releaseCaseArtifact struct {
 	role   string
 	ref    *releaseArtifact

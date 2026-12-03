@@ -58,15 +58,8 @@ type reclaimReleaseMeasurements struct {
 func verifyReclaimReleaseMaterials(archive releaseArchive, policy reclaimReleasePolicy, files signedReclaimFiles,
 	claimed, deadline time.Time) (reclaimReleaseMeasurements, error) {
 	var summary reclaimReleaseMeasurements
-	paths, digests := make(map[string]bool), make(map[string]bool)
-	reserve := func(ref releaseArtifact) bool {
-		if !ref.valid() || paths[ref.Path] || digests[ref.SHA256] {
-			return false
-		}
-		paths[ref.Path], digests[ref.SHA256] = true, true
-		return true
-	}
-	if !reserve(files.Sanitization) || !reserve(files.Isolation) || !reserve(files.Rollback) {
+	var refs releaseProofRefs
+	if !refs.add(files.Sanitization) || !refs.add(files.Isolation) || !refs.add(files.Rollback) {
 		return summary, errors.New("bare-metal release evidence has invalid or repeated artifacts")
 	}
 	sanitization, sanitized := archive.readVerifiedWithin(files.Sanitization, maxReleaseEvidence)
@@ -74,7 +67,7 @@ func verifyReclaimReleaseMaterials(archive releaseArchive, policy reclaimRelease
 	if !sanitized || !isolated || !archive.verify(files.Rollback) {
 		return summary, errors.New("bare-metal release artifacts do not match the signed references")
 	}
-	verifyRaw := func(ref releaseArtifact) bool { return reserve(ref) && archive.verify(ref) }
+	verifyRaw := func(ref releaseArtifact) bool { return refs.add(ref) && archive.verify(ref) }
 	window, err := verifyReclaimIsolation(policy, isolation, claimed, deadline, verifyRaw)
 	if err != nil {
 		return summary, err

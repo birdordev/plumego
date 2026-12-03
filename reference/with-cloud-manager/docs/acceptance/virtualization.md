@@ -18,6 +18,61 @@ cloud-manager operations verify-host-fence-evidence TENANT PROJECT SITE HOST \
 
 命令核对 UUID、站点、历史快照、同一隔离代次、重新接入后的代次推进及两次独立审批，并逐字节计算两个原件的 SHA-256。原件应分别匹配隔离确认和已批准的重新接入申请。提供 `--api-revision` 时，每页响应都必须匹配预期的构建提交。核验失败退出非零，成功输出四条账本事件、历史快照版本和两个原件引用。将 JSON 报告与原件、现场测量和回退记录一并归档。物理隔离是否生效及重新接入是否安全，由现场人员按原始记录和实际观测判定。
 
+## KVM 宿主机隔离签名验收
+
+在演练前由发布负责人确认宿主机与 BMC 系统的对应关系、旧代理和替换代理、隔离网络、时间窗口及 API 构建。批准策略使用以下字段。策略必须来自可信发布流程，并在演练窗口结束后核验。
+
+```json
+{
+  "version": 1,
+  "tenant": "lab",
+  "project": "compute",
+  "site": "site-a",
+  "host": "host-one",
+  "host_uuid": "feaa8a19-4765-4bb4-a383-3a1011ba0001",
+  "bmc_system_uuid": "c750f673-e41b-4dc6-8463-a3eb257322b4",
+  "api_base": "https://cloud-manager.example.net",
+  "api_revision": "批准的 API Git 提交",
+  "reviewer_public_key": "独立审阅人的 Ed25519 公钥十六进制",
+  "from": "2026-11-28T08:00:00Z",
+  "until": "2026-11-28T08:30:00Z",
+  "fence_generation": 2,
+  "old_agent": "host-one-agent",
+  "replacement_agent": "replacement-agent",
+  "isolated_networks": ["app"]
+}
+```
+
+三份结构化文件均使用 `version: 1`、`site`、`host` 和 `host_uuid`。每个归档引用包含相对路径 `path` 和原始字节摘要 `sha256`。各条观测采用独立原件，归档前清除认证信息。
+
+- 隔离文件填写 `generation`、`bmc_system_uuid`、`powered_off: true`、`off_at` 和 BMC 原始记录引用 `power_raw`。每个批准网络对应一个 `networks` 项，填写 `network`、`blocked: true`、`observed_at` 和 `raw`。电源和网络观测均在隔离申请与确认之间，隔离确认提交该 JSON 的摘要。
+- 重新接入检查填写隔离代次 `generation`、`replacement_agent`、`inspected_at`、`old_guests_cleared: true` 和 `raw`。检查在隔离确认之后、重新接入申请之前进行，重新接入申请提交该 JSON 的摘要。
+- 代理换代文件包含 `old_agent`、`wrong_host` 和 `replacement_agent` 三个观测对象。每个对象填写 `agent`、`request_uuid`、`generation`、`status`、`observed_at` 和 `raw`。重新接入获批后，使用新代次分别验证旧代理向原宿主机上报返回 403、替换代理使用错误 UUID 上报返回 403、替换代理使用正确 UUID 上报返回 200。最后一次观测附带成功响应中的 `host_revision`、`sequence` 和 `reported_at`。
+
+独立审阅人复核原始带外电源、网络、来宾清理、代理上报及回退记录，再对清单原始字节签名。清单里的两个版本分别对应 `confirm` 和 `approve-rejoin`。
+
+```json
+{
+  "version": 1,
+  "policy_sha256": "批准策略原始字节的 SHA-256",
+  "fence_revision": 3,
+  "rejoin_revision": 7,
+  "isolation": {"path": "isolation.json", "sha256": "隔离证据 SHA-256"},
+  "rejoin": {"path": "inspection.json", "sha256": "重新接入证据 SHA-256"},
+  "agent_transition": {"path": "agent-transition.json", "sha256": "代理观测 SHA-256"},
+  "rollback": {"path": "rollback.log", "sha256": "回退记录 SHA-256"}
+}
+```
+
+```bash
+openssl pkeyutl -sign -rawin -inkey "$REVIEW_KEY" -in evidence.json -out evidence.sig
+cloud-manager operations verify-host-fence-release lab compute \
+  --policy approved-policy.json --artifacts ./archive --signature evidence.sig \
+  < evidence.json > host-fence-release.json
+```
+
+命令用项目只读凭据读取指定构建的 API，校验独立审批链、归档签名与摘要，并确认当前宿主机已恢复放置、仍绑定批准的替换代理和代次、保留批准的网络记录，且已上报正值 CPU、内存和磁盘容量。同一代次的后续容量上报也可用于核验。报表包含审批事件和测量时刻。现场团队负责在真实站点采集原始材料并审核电源隔离和网络阻断效果。
+
 ## KVM 实时迁移现场测量
 
 在演练前批准站点、两端宿主机、来宾、迁移 ID 和时间窗口。外部探针在派发前启动，在完成后继续采样，使用与控制面校时的时钟。探针应验证响应来自目标来宾应用，并记录每次探测的时间和结果。事先在来宾应用数据路径准备固定内容，分别在派发前及完成后从来宾读取，留存两个文件及采样时刻。独立审阅人核对站点环境、探针原始记录、内容读取和回退记录后签名。

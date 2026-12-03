@@ -132,6 +132,8 @@ cloud-manager kvm review-vm-recovery TENANT PROJECT SITE VM REVISION < review.js
 
 站点验收可归档隔离原始记录和重新接入检查记录，并使用项目只读凭据校验它们与同一隔离代次的确认及独立批准记录。命令按宿主机 UUID 和事件版本定位历史并重新计算文件摘要。见 [KVM 隔离和重新接入证据核验](../acceptance/virtualization.md#kvm-隔离和重新接入证据核验)。
 
+发布验收可进一步签署带外电源、网络隔离、重新接入检查及代理换代证据，并回读当前宿主机绑定与容量上报。见 [KVM 宿主机隔离签名验收](../acceptance/virtualization.md#kvm-宿主机隔离签名验收)。
+
 ## 自有 KVM NFSv4 共享存储
 
 执行 `cloud-manager migrate` 应用 `0131_kvm_shared_storage`。站点先准备项目专用的 NFSv4 导出、访问控制及实际容量上限。该导出用于平台管理卷，镜像缓存另外配置。管理员登记不可变的共享池 ID、规范 IPv4、导出路径和 MiB 预算。同一服务地址上的相同导出或包含关系会被拒绝。站点需为每个登记的导出提供独立容量预算，避免用别名重复登记同一后端。

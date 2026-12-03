@@ -114,7 +114,7 @@ func (r *fenceEvidenceReport) readEvents(ctx context.Context, plan projecthttp.R
 			return err
 		}
 		var page kvm.HostFenceHistory
-		if json.Unmarshal(payload.Bytes(), &page) != nil || page.Host.ID != r.Host || page.Host.Site != r.Site ||
+		if !models.DecodeUniqueJSONObject(payload.Bytes(), &page, false) || page.Host.ID != r.Host || page.Host.Site != r.Site ||
 			page.Host.UUID != r.HostUUID || page.SnapshotRevision < approval || page.Host.Revision < page.SnapshotRevision ||
 			page.Events == nil || len(page.Events) > 100 || (page.Next != "" && len(page.Events) == 0) {
 			return errors.New("invalid or mismatched host fence history")

@@ -15,6 +15,7 @@ import (
 
 func TestAcceptanceKVMHostFence(t *testing.T) {
 	db, first, second := prepareKVM(t)
+	archive := newHostFenceArchive(t, db)
 	const hostPath = fixtureVMHostPath
 	const fencePath = hostPath + "/fence"
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "POST", fixtureKVMSite+"/hosts", "", "", fixtureKVMHost()), 201, nil)
@@ -28,8 +29,6 @@ func TestAcceptanceKVMHostFence(t *testing.T) {
 	change := func(action, evidence, replacement string) kvm.HostFenceChange {
 		return kvm.HostFenceChange{Action: action, UUID: fixtureKVMUUID, EvidenceSHA256: evidence, ReplacementAgent: replacement}
 	}
-	sha := strings.Repeat("a", 64)
-	rejoin := change("request-rejoin", strings.Repeat("b", 64), "replacement-agent")
 	var host kvm.Host
 	call := func(handler http.Handler, actor string, revision int64, input kvm.HostFenceChange, status int) {
 		t.Helper()
@@ -63,11 +62,15 @@ func TestAcceptanceKVMHostFence(t *testing.T) {
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAgent, "POST", hostPath+"/dhcp-plan/tenant-net", "", "", agent), 409, nil)
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "PATCH", hostPath, `"2"`, "", kvm.HostChange{Action: "resume"}), 409, nil)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMOperator, "POST", fixtureVMPlacementPath, "", "blocked-by-fence", budget), 409, nil)
+	isolation := archive.isolate(host)
+	sha := isolation["sha256"]
 	call(second, fixtureKVMAdmin, 2, change("confirm", sha, ""), 403)
 	call(second, fixtureKVMReviewer, 2, change("confirm", sha, ""), 200)
 	if host.FenceState != "fenced" || host.Generation != 2 {
 		t.Fatalf("confirmation incorrectly changed the fence generation: %+v", host)
 	}
+	inspection := archive.inspect(host)
+	rejoin := change("request-rejoin", inspection["sha256"], "replacement-agent")
 	call(first, fixtureKVMAdmin, 3, rejoin, 200)
 	call(second, fixtureKVMReviewer, 4, change("reject-rejoin", "", ""), 200)
 	if host.FenceState != "fenced" {
@@ -92,11 +95,23 @@ func TestAcceptanceKVMHostFence(t *testing.T) {
 		t.Fatalf("rejoin failed to bind replacement agent in a new generation: %+v", host)
 	}
 	verifyKVMFenceHistory(t, second, sha, rejoin.EvidenceSHA256)
+	approvalRevision := host.Revision
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "PATCH", hostPath, `"7"`, "", kvm.HostChange{Action: "resume"}), 200, nil)
 	sample.Generation = 3
-	expectKVM(t, kvmRequest(t, second, fixtureKVMAgent, "PUT", hostPath+"/capacity", "", "", sample), 403, nil)
+	old := kvmRequest(t, second, fixtureKVMAgent, "PUT", hostPath+"/capacity", "", "", sample)
+	expectKVM(t, old, 403, nil)
+	oldProbe := archive.agentProbe("old-agent.json", "host-one-agent", sample, old)
+	wrongUUID := sample
+	wrongUUID.UUID = wrong.UUID
+	rejected := kvmRequest(t, second, fixtureKVMReplacement, "PUT", hostPath+"/capacity", "", "", wrongUUID)
+	expectKVM(t, rejected, 403, nil)
+	wrongProbe := archive.agentProbe("wrong-host.json", "replacement-agent", wrongUUID, rejected)
 	expectKVM(t, kvmRequest(t, first, fixtureKVMOperator, "POST", fixtureVMPlacementPath, "", "needs-fresh-report", budget), 409, nil)
-	expectKVM(t, kvmRequest(t, first, fixtureKVMReplacement, "PUT", hostPath+"/capacity", "", "", sample), 200, nil)
+	replacement := kvmRequest(t, first, fixtureKVMReplacement, "PUT", hostPath+"/capacity", "", "", sample)
+	expectKVM(t, replacement, 200, &host)
+	replacementProbe := archive.agentProbe("replacement-agent.json", "replacement-agent", sample, replacement)
+	replacementProbe["host_revision"], replacementProbe["sequence"], replacementProbe["reported_at"] = host.Revision, host.Sequence, host.ReportedAt
+	archive.verify(second, approvalRevision, isolation, inspection, oldProbe, wrongProbe, replacementProbe)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMOperator, "POST", fixtureVMPlacementPath, "", "held-capacity-survived", budget), 409, nil)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMOperator, "GET", fixtureVMPlacementPath+"/"+held.ID, "", "", nil), 200, &held)
 	if held.State != "held" || held.Generation != 1 {

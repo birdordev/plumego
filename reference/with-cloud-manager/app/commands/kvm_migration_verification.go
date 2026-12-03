@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
-	kvmapp "with-cloud-manager/app/kvm"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/kvm"
 )
@@ -144,26 +142,6 @@ func verifyMigrationReceipt(ctx context.Context, base *url.URL, policy migration
 		return receipt, errors.New("live migration target host does not match the approved identity")
 	}
 	return receipt, nil
-}
-
-func readKVMVerificationRecord[T any](ctx context.Context, base *url.URL, token string, transport *releaseRevisionTransport,
-	args []string) (T, error) {
-	var result T
-	plan, err := kvmapp.PlanKVMRequest(base, args)
-	if err != nil {
-		return result, errors.New("invalid live migration verification target")
-	}
-	var response bytes.Buffer
-	if err := projecthttp.Run(ctx, plan, token, nil, &response, transport); err != nil {
-		if transport.hasRejected() {
-			return result, errors.New("live migration API build revision was not verified")
-		}
-		return result, err
-	}
-	if json.Unmarshal(response.Bytes(), &result) != nil {
-		return result, errors.New("invalid live migration verification response")
-	}
-	return result, nil
 }
 
 func migrationTimelineValid(r kvm.LiveMigration, from, until time.Time) bool {
