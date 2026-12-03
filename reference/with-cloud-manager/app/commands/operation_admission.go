@@ -184,6 +184,7 @@ func (t *admissionReceiptTransport) RoundTrip(request *http.Request) (*http.Resp
 type operationAdmissionReceipt struct {
 	operationAdmissionScope
 	ID        string    `json:"id"`
+	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"created_at"`
 }
 

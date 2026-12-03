@@ -364,6 +364,19 @@ cloud-manager admission-archive audit production-region-a 2026-11-29T01:00:00Z \
 
 发布策略可启用 `admission_coverage`。`operations verify-release` 从签名证据的负载清单、客户端报告和归档导出重新计算覆盖，并与已批准的终态集合和恢复账本比对。`admission_coverage.require_api_standby_receipt=true` 要求故障前的受理响应有操作库备库核验标记，并带有批准的 API 构建版本。`admission_coverage.require_standby_verification=true` 要求每笔计入覆盖的归档回执有不晚于故障截止点的 `standby_verified_at`。两个选项可以同时启用。[发布验收流程](../acceptance/release.md#高可用与恢复证据随操作发布核验)
 
+#### 回查客户端未收到的受理回执
+
+使用原服务主体的凭据，把原负载清单和 `measure-admission` 输出交给只读对账命令。使用原 API 地址，将该地址指向恢复后的主库 API。可用 `--api-revision COMMIT` 核对成功读回响应的构建版本。
+
+```sh
+cloud-manager operations reconcile-admission lab compute --workload admission-workload.json \
+  < admission.json > admission-reconciliation.json
+```
+
+命令先核对清单摘要、租户项目、采集窗口和样本位置，再对 `unknown` 或 `invalid_receipt` 的请求按原键回查。单项操作同时核对操作详情的 ID、受理时间和清单目标。批次须读到同一批次中按原顺序排列的全部成员。报告按样本顺序标注 `committed_visible`、`not_visible`、`read_unverified` 或 `receipt_mismatch`，发现重复回执或重复操作身份时保留待核查状态。任何待核查项均返回非零。报告包含原清单及客户端文件的摘要，省略请求正文、幂等键和凭据。
+
+`committed_visible` 表示恢复库中可见同键且与清单目标匹配的已提交记录。`not_visible` 仅表示这次回查未读到记录。命令只发送 GET、保留原客户端报告和归档审计判定。故障前客户端是否收到 202、归档是否按时确认及解冻条件继续按独立证据核验。
+
 #### 恢复时核对接收方回执
 
 隔离旧发布器并保持恢复库的云端写入冻结时，可用接收系统已验签、已提交的终态回执核对恢复库。命令使用 `CLOUD_MANAGER_DATABASE_URL` 和 `CLOUD_MANAGER_EVENT_PROFILES` 中已绑定的接收端。对账在同一个只读事务内确认 PostgreSQL 主库角色再获取账本快照。连接到热备节点时，命令报错退出且不输出报告。

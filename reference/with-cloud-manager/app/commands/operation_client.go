@@ -23,6 +23,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   latency --from TIME --until TIME [--account ACCOUNT] [--region REGION] [--action ACTION] [--operation-ids-sha256] [--operation-targets-sha256] [--worker-revision REVISION]
   verify-latency < acceptance.json
   measure-admission < workload.json
+  reconcile-admission --workload FILE [--api-revision COMMIT] < admission.json
   check-release-plan --policy POLICY_FILE [--preflight-index FILE --artifacts DIRECTORY]
   instance-lifecycle-progress --policy POLICY_FILE --lifecycle NAME < progress.json
   prepare-release-evidence --policy POLICY_FILE --artifacts DIRECTORY < selection.json
@@ -164,6 +165,9 @@ func RunOperationsClient(ctx context.Context, args []string, address, token stri
 			return errors.New(operationsUsage)
 		}
 		return runOperationAdmission(ctx, base, args[1], args[2], token, input, output, transport)
+	}
+	if len(args) != 0 && args[0] == "reconcile-admission" {
+		return runAdmissionReconciliation(ctx, base, args[1:], token, input, output, transport)
 	}
 	if len(args) != 0 && args[0] == "watch" {
 		return runOperationWatch(ctx, base, args, token, output, transport)

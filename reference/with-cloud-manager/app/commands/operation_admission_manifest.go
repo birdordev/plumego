@@ -17,6 +17,8 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+const maxOperationAdmissionManifest = 8 << 20
+
 type operationAdmissionManifest struct {
 	APIBase         string                      `json:"api_base"`
 	APIRevision     string                      `json:"api_revision,omitempty"`
@@ -54,9 +56,8 @@ type operationAdmissionScope struct {
 }
 
 func readOperationAdmissionManifest(input io.Reader, base *url.URL, tenant, project string) (operationAdmissionManifest, string, error) {
-	const limit = 8 << 20
 	var manifest operationAdmissionManifest
-	data, err := projecthttp.ReadInput(input, limit)
+	data, err := projecthttp.ReadInput(input, maxOperationAdmissionManifest)
 	if err != nil {
 		return manifest, "", err
 	}
