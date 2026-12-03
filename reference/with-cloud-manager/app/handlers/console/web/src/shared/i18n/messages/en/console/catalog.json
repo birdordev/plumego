@@ -1,5 +1,7 @@
 {
-  "ui.application_to_retest_an_instance": "Application to retest an instance",
+  "catalog.launch.recoverAction": "Check and recover request",
+  "catalog.launch.recoverHint": "The console will check for the original operation first. If the primary database has no matching record, it will submit the original request again with the same key.",
+  "catalog.launch.recoverTitle": "Recover instance request",
   "ui.applications_pending_confirmation": "Applications pending confirmation",
   "ui.confirm_release": "Confirm release",
   "ui.image_id": "Image ID",
@@ -16,8 +18,6 @@
   "ui.template_history_version": "Template History Version",
   "ui.template_id": "Template ID",
   "ui.templates": "Templates",
-  "ui.this_application_is_still_being_submitted_and_please_try_again_at": "This application is still being submitted and please try again at a later stage.",
-  "ui.try_again_using_original_key_etc": "Try again using original key, etc.",
   "ui.version_number": "Version Number",
   "ui.view_history_version": "View History Version"
 }

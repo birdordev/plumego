@@ -1,5 +1,7 @@
 {
-  "ui.application_to_retest_an_instance": "重试实例申请",
+  "catalog.launch.recoverAction": "核对并恢复申请",
+  "catalog.launch.recoverHint": "控制台会先查询原操作。如果主库暂时查无记录，将使用原请求和幂等键再次提交。",
+  "catalog.launch.recoverTitle": "恢复实例申请",
   "ui.applications_pending_confirmation": "重试待确认的申请",
   "ui.confirm_release": "确认发布",
   "ui.image_id": "镜像 ID",
@@ -16,8 +18,6 @@
   "ui.template_history_version": "模板历史版本",
   "ui.template_id": "模板 ID",
   "ui.templates": "模板",
-  "ui.this_application_is_still_being_submitted_and_please_try_again_at": "此申请还在提交，请稍后重试。",
-  "ui.try_again_using_original_key_etc": "使用原幂等键重试",
   "ui.version_number": "版本号",
   "ui.view_history_version": "查看历史版本"
 }

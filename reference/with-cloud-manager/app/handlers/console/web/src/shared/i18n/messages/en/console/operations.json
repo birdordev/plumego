@@ -1,4 +1,7 @@
 {
+  "operations.admission.inProgress": "This operation is still being submitted. Wait for the result.",
+  "operations.admission.notVisible": "The submission could not be confirmed. To retry, keep the original form values and submit again.",
+  "operations.admission.scopeChanged": "The session or project changed. Return to the original project to recover this operation.",
   "operations.ticket.dispatchApproval": "Revision {{0}} · Authorized {{1}} · Valid until {{2}}",
   "operations.ticket.firstDispatch": "First dispatch approval",
   "operations.ticket.launchReplay": "Launch replay approval",

@@ -56,7 +56,8 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 	    INSERT INTO cmp_inventory_scopes (tenant_id,account_id,region,kind,credential_revision,lease_until)
 	    VALUES ('tenant','account','us-east-1','instance',1,now());
 	    INSERT INTO cmp_inventory_objects (scope_id,external_id,name,status,seen_generation)
-	    SELECT scope_id,'i-01234567','fixture worker','running',1 FROM cmp_inventory_scopes;`)
+	    SELECT scope_id,asset,description,status,1 FROM cmp_inventory_scopes
+	    CROSS JOIN (VALUES ('i-01234567','fixture worker','running'),('i-76543210','receipt fixture','stopped')) AS fixtures(asset,description,status);`)
 	const bearer = "fixture-console-legacy-service-token"
 	hash := sha256.Sum256([]byte(bearer))
 	exec(`INSERT INTO cmp_service_tokens (token_hash,tenant_id,principal_id,expires_at)
@@ -191,7 +192,7 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 	req(direct, second, http.MethodGet, projectPath+"/assets", "", cookie, nil, http.StatusOK)
 	const bulkExport = projectPath + "/assets/export-large?account=account&kind=instance"
 	csv, exportHeaders := req(direct, second, http.MethodGet, bulkExport, "", cookie, nil, http.StatusOK)
-	if !strings.Contains(string(csv), "i-01234567,fixture worker") || exportHeaders.Get("X-Cloud-Manager-Export-Rows") != "1" ||
+	if !strings.Contains(string(csv), "i-01234567,fixture worker") || exportHeaders.Get("X-Cloud-Manager-Export-Rows") != "2" ||
 		exportHeaders.Get("Cache-Control") != "no-store, no-transform" || exportHeaders.Get("Content-Disposition") != `attachment; filename="assets.csv"` {
 		t.Fatal("browser session did not receive the expected project download")
 	}
@@ -213,6 +214,22 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 		t.Fatal("browser operation lost its human requester")
 	}
 	legacy := http.Header{"Authorization": {"Bearer " + bearer}}
+	const receiptPath = projectPath + "/operations/by-idempotency-key"
+	const formInput = `{"account":"account","region":"us-east-1","asset_id":"i-76543210","action":"start"}`
+	formHeaders := writeHeaders.Clone()
+	formHeaders.Set("Idempotency-Key", "console-lost-form-receipt")
+	formHeaders.Set("If-Match", `"1"`)
+	submitted, _ := req(direct, first, http.MethodPost, projectPath+"/instance-operations", formInput, cookie, formHeaders, http.StatusAccepted)
+	lookupHeaders := http.Header{"Idempotency-Key": {"console-lost-form-receipt"}}
+	recovered, readHeaders := req(direct, second, http.MethodGet, receiptPath, "", cookie, lookupHeaders, http.StatusOK)
+	var acceptance, lookup struct{ Data operations.AdmissionReceipt }
+	if json.Unmarshal(submitted, &acceptance) != nil || json.Unmarshal(recovered, &lookup) != nil ||
+		lookup.Data.ID == "" || lookup.Data != acceptance.Data || readHeaders.Get("Cache-Control") != "no-store" {
+		t.Fatal("browser session could not recover the original form receipt on another replica")
+	}
+	legacyLookup := legacy.Clone()
+	legacyLookup.Set("Idempotency-Key", "console-lost-form-receipt")
+	req(direct, second, http.MethodGet, receiptPath, "", nil, legacyLookup, http.StatusNotFound)
 	req(direct, second, http.MethodGet, projectPath+"/assets", "", nil, legacy, http.StatusOK)
 	invalidBearer := http.Header{"Authorization": {"Bearer definitely-not-a-service-token"}}
 	req(direct, second, http.MethodGet, projectPath+"/assets", "", cookie, invalidBearer, http.StatusUnauthorized)
@@ -221,6 +238,7 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 	req(direct, second, http.MethodGet, "/console/session", "", cookie, nil, http.StatusUnauthorized)
 	req(direct, second, http.MethodPost, "/console/logout", "", replacement, writeHeaders, http.StatusForbidden)
 	exec("UPDATE cmp_memberships SET active=false WHERE tenant_id='tenant' AND project_id='project' AND principal_id='operator'")
+	req(direct, second, http.MethodGet, receiptPath, "", replacement, lookupHeaders, http.StatusForbidden)
 	req(direct, second, http.MethodGet, projectPath+"/assets", "", replacement, nil, http.StatusForbidden)
 	_, denied := req(direct, second, http.MethodGet, bulkExport, "", replacement, nil, http.StatusForbidden)
 	if denied.Get("Content-Disposition") != "" {

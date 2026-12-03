@@ -1,5 +1,7 @@
 {
-  "ui.application_to_retest_an_instance": "重試例項申請",
+  "catalog.launch.recoverAction": "核對並恢復申請",
+  "catalog.launch.recoverHint": "控制台會先查詢原操作。如果主資料庫暫時查無記錄，將使用原請求和冪等鍵再次提交。",
+  "catalog.launch.recoverTitle": "恢復執行個體申請",
   "ui.applications_pending_confirmation": "重試待確認的申請",
   "ui.confirm_release": "確認釋出",
   "ui.image_id": "映象 ID",
@@ -16,8 +18,6 @@
   "ui.template_history_version": "模板歷史版本",
   "ui.template_id": "模板 ID",
   "ui.templates": "模板",
-  "ui.this_application_is_still_being_submitted_and_please_try_again_at": "此申請還在提交，請稍後重試。",
-  "ui.try_again_using_original_key_etc": "使用原冪等鍵重試",
   "ui.version_number": "版本號",
   "ui.view_history_version": "檢視歷史版本"
 }

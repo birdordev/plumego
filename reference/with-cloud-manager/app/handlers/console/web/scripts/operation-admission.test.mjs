@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, beforeEach, test } from 'node:test'
+import { createServer } from 'vite'
+
+const location = new URL('https://console.example.test/console?lang=en')
+Object.defineProperty(globalThis, 'location', { value: location, configurable: true })
+Object.defineProperty(globalThis, 'window', { value: { location }, configurable: true })
+after(() => { delete globalThis.location; delete globalThis.window })
+
+const cache = await mkdtemp(join(tmpdir(), 'plumego-console-admission-test.'))
+const modules = {}
+try {
+  const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
+    server: { middlewareMode: true, ws: false, watch: null } })
+  try {
+    for (const path of ['session/store.ts', 'operations/forms/submission.ts', 'operations/forms/attempts.ts',
+      'catalog/launch/attempts.ts', 'catalog/launch/submit.ts']) {
+      Object.assign(modules, await server.ssrLoadModule('/src/features/' + path))
+    }
+  } finally {
+    await server.close()
+  }
+} finally {
+  await rm(cache, { recursive: true, force: true })
+}
+const { setSession, requestVersionedOperation, clearOperationAttempts, catalogAttempt, pendingCatalogLaunch,
+  clearCatalogAttempts, sendCatalogLaunch } = modules
+
+const project = '/v1/tenants/lab/projects/compute'
+const target = project + '/instance-operations'
+const lookup = project + '/operations/by-idempotency-key'
+const payload = '{"asset_id":"instance-1","action":"stop"}'
+const receipt = { id: 'original-operation', status: 'queued', created_at: '2026-12-03T01:02:03Z' }
+const response = (status, data) => data === undefined ? new Response(null, { status }) : Response.json({ data }, { status })
+const lostResponse = () => { throw new TypeError('Failed to fetch') }
+const session = { project: { id: 'compute', role: 'operator' }, profile: { principal: 'operator', tenant: 'lab', csrf: 'fixture-csrf' } }
+
+beforeEach(() => {
+  setSession(session)
+  clearOperationAttempts()
+  clearCatalogAttempts()
+})
+
+function network(t, ...replies) {
+  const calls = []
+  const fetch = t.mock.method(globalThis, 'fetch', async (path, { method, body, headers, credentials }) => {
+    calls.push({ path, method, body, key: headers.get('Idempotency-Key'), match: headers.get('If-Match'),
+      csrf: headers.get('X-Console-CSRF'), credentials })
+    const reply = replies.shift()
+    return typeof reply === 'function' ? reply() : reply
+  })
+  return { calls, count: () => fetch.mock.callCount() }
+}
+
+function checkRead(call, key) {
+  assert.deepEqual(call, { path: lookup, method: 'GET', body: undefined, key, match: null, csrf: null, credentials: 'same-origin' })
+}
+
+test('recovers an interrupted resource operation with one POST and a read-only lookup', async (t) => {
+  const { calls, count } = network(t, lostResponse, response(200, receipt))
+  assert.deepEqual(await requestVersionedOperation(target, payload, 7), receipt)
+  assert.equal(count(), 2)
+  assert.equal(calls[0].method, 'POST')
+  assert.equal(calls[0].body, payload)
+  assert.equal(calls[0].match, '"7"')
+  assert.equal(calls[0].csrf, 'fixture-csrf')
+  assert.ok(calls[0].key)
+  checkRead(calls[1], calls[0].key)
+})
+
+test('opens a pending catalog launch by key once its committed operation is visible', async (t) => {
+  const launch = catalogAttempt(project, project + '/catalog/templates/demo/launch', '{"version":1,"name":"demo"}', 'demo')
+  const { calls, count } = network(t, response(202), response(404), response(200, receipt))
+  await assert.rejects(sendCatalogLaunch(launch), /operations\.admission\.notVisible/)
+  assert.equal(pendingCatalogLaunch(project), launch)
+  assert.equal(count(), 2)
+  assert.deepEqual(await sendCatalogLaunch(launch), receipt)
+  assert.equal(count(), 3)
+  assert.equal(calls[0].method, 'POST')
+  checkRead(calls[1], launch.key)
+  checkRead(calls[2], launch.key)
+  assert.equal(pendingCatalogLaunch(project), undefined)
+})
+
+test('holds writes while readback is unavailable and reuses the original request after a primary miss', async (t) => {
+  const { calls, count } = network(t, response(503), response(503), response(503), response(404), response(202, receipt))
+  const submit = () => requestVersionedOperation(target, payload, 7)
+  for (const expectedCount of [2, 3]) {
+    await assert.rejects(submit(), { status: 503 })
+    assert.equal(count(), expectedCount)
+  }
+  assert.deepEqual(await submit(), { id: receipt.id })
+  assert.equal(count(), 5)
+  assert.deepEqual(calls.slice(1, 4).map(({ method }) => method), ['GET', 'GET', 'GET'])
+  for (const read of calls.slice(1, 4)) checkRead(read, calls[0].key)
+  assert.deepEqual(calls[4], calls[0])
+})
+
+test('keeps definitive validation failures on the normal response path', async (t) => {
+  const { count } = network(t, response(412))
+  await assert.rejects(requestVersionedOperation(target, payload, 7), { status: 412 })
+  assert.equal(count(), 1)
+})
+
+test('does not replay if the selected project or principal changes during readback', async (t) => {
+  const { count } = network(t, lostResponse, response(404), () => {
+    setSession({ ...session, project: { ...session.project, id: 'different-project' } })
+    return response(404)
+  })
+  const submit = () => requestVersionedOperation(target, payload, 7)
+  await assert.rejects(submit(), /operations\.admission\.notVisible/)
+  await assert.rejects(submit(), /operations\.admission\.scopeChanged/)
+  assert.equal(count(), 3)
+})
+
+test('keeps one submission in flight for the same original intent', async (t) => {
+  let receive
+  const result = new Promise((resolve) => { receive = resolve })
+  const { count } = network(t, () => result)
+  const first = requestVersionedOperation(target, payload, 7)
+  await assert.rejects(requestVersionedOperation(target, payload, 7), /operations\.admission\.inProgress/)
+  assert.equal(count(), 1)
+  receive(response(202, receipt))
+  assert.deepEqual(await first, { id: receipt.id })
+})

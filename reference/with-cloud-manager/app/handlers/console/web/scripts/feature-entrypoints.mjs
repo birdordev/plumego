@@ -14,7 +14,7 @@ export const featureEntrypoints = new Set([
   'operations/backlog/open.tsx',
   'operations/forms/OperationForm.tsx',
   'operations/labels.ts',
-  'operations/forms/schema.ts',
+  'operations/forms/admission.ts',
   'operations/history/api.ts',
   'session/client.ts',
   'session/project.ts',

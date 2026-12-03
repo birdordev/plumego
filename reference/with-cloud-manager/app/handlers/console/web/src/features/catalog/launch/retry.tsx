@@ -18,9 +18,10 @@ export function canRetryCatalogLaunch() {
 export function retryPendingCatalogLaunch() {
   const attempt = currentPendingLaunch()
   if (!attempt) return
-  openDetail(translate('ui.application_to_retest_an_instance'), (stamp) => <>
+  openDetail(translate('catalog.launch.recoverTitle'), (stamp) => <>
     <p>{attempt.name}</p>
-    <DetailForm stamp={stamp} submitLabel={translate('ui.try_again_using_original_key_etc')} onSubmit={() => sendCatalogLaunch(attempt)}
+    <p>{translate('catalog.launch.recoverHint')}</p>
+    <DetailForm stamp={stamp} submitLabel={translate('catalog.launch.recoverAction')} onSubmit={() => sendCatalogLaunch(attempt)}
       onSaved={(receipt) => showOperation(receipt.id)} />
   </>)
 }

@@ -1,12 +1,9 @@
-export type LaunchAttempt = {
-  target: string
+import type { OperationAttempt } from '../../operations/forms/admission'
+
+export type LaunchAttempt = OperationAttempt & {
   project: string
-  body: string
   name: string
-  key: string
   lookup: string
-  running: boolean
-  uncertain: boolean
 }
 
 const attempts = new Map<string, LaunchAttempt>()
