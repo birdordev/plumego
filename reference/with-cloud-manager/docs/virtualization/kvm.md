@@ -20,15 +20,25 @@
 
 虚拟机详情中的“保留卷与清理历史”按原放置显示退役卷、迁移源卷及清理回执。宿主机详情和隔离工作台可进入进行中的保留卷清理列表。
 
-### 宿主机计划维护就绪检查
+### 宿主机计划维护
 
-应用 `0252_kvm_host_maintenance` 并升级 API。管理员排空宿主机以停止新放置，通过已有实时迁移、冷迁移或退役流程处理留在该宿主机的虚拟机。排空后保持 `observe-host` 采样运行。在宿主机详情查看「维护就绪检查」。项目成员也可调用 `GET /v1/tenants/{tenant}/projects/{project}/kvm/sites/{site}/hosts/{host}/maintenance-readiness`。
+执行 `cloud-manager migrate`，确认 `0305_kvm_host_maintenance_windows` 完成后升级 API。管理员排空宿主机以停止新放置，通过实时迁移、冷迁移或退役流程处理留在该宿主机的虚拟机。排空后保持 `observe-host` 采样运行。在宿主机详情查看「维护就绪检查」。项目成员也可调用 `GET /v1/tenants/{tenant}/projects/{project}/kvm/sites/{site}/hosts/{host}/maintenance-readiness`。
 
 ```bash
 cloud-manager kvm get-host-maintenance TENANT PROJECT SITE HOST
 ```
 
-报告只在宿主机已排空、无隔离状态、当前版本有 90 秒内的 libvirt 空清单证据，且控制面无未结任务时返回 `ready: true`。未结项分别统计仍分配的虚拟机、有效放置预留、实时和冷迁移、待确认的疏散源端清理与保留卷清理。代理换绑、撤权、重新排空或新报告缺失有效空清单会使旧证据失效。报告以 `checked_at` 为准。执行维护前刷新报告，并在宿主机现场复核，维护期间保持排空。磁盘上的已保留卷继续按其清理流程处理。
+报告只在宿主机已排空、无隔离状态、当前版本有 90 秒内的 libvirt 空清单证据，且控制面无未结任务时返回 `ready: true`。未结项分别统计仍分配的虚拟机、有效放置预留、实时和冷迁移、待确认的疏散源端清理与保留卷清理。代理换绑、撤权、重新排空或新报告缺失有效空清单会使旧证据失效。报告以 `checked_at` 为准。有活动窗口时，一并返回 `active_maintenance_id`。
+
+1. 管理员在宿主机详情点击「开始计划维护」，或向同一宿主机下的 `POST /maintenance-windows` 提交 `{"id":"planned-001"}` 和当前版本的 `If-Match`。收到回执并复核现场后再开展维护。活动窗口复用排空状态阻止新放置，并暂停受理新的保留卷清理。数据库也阻止活动窗口期间的恢复调度。
+2. 现场维护结束后，保持宿主机排空并运行采样，直到当前版本的新空清单通过检查。管理员点击「完成计划维护」，或调用 `POST /maintenance-windows/{id}/finish` 并提交当前版本的 `If-Match`。窗口持续有效直到显式完成，代理换绑及隔离后的重新接入仍按原有流程审批和核验。
+3. 管理员确认完成回执后，可另行恢复调度。宿主机需重新上报容量才可接收新的放置。项目成员可通过 `GET /maintenance-windows/{id}` 核对原始操作者、宿主机版本、代次与空清单时间。响应丢失时，用原操作者、窗口 ID 和请求版本重试同一操作。
+
+```bash
+cloud-manager kvm start-host-maintenance TENANT PROJECT SITE HOST HOST_REVISION < maintenance.json
+cloud-manager kvm get-host-maintenance-window TENANT PROJECT SITE HOST MAINTENANCE_ID
+cloud-manager kvm finish-host-maintenance TENANT PROJECT SITE HOST MAINTENANCE_ID HOST_REVISION
+```
 
 API 提供 `GET /v1/tenants/{tenant}/projects/{project}/kvm/hosts` 和 `GET /v1/tenants/{tenant}/projects/{project}/kvm/vms`。两者需要项目查看权限，按站点和资源 ID 排序，默认 50 条且最多 100 条。可传 `site` 限定站点。存在后续记录时，将响应 `data.next` 原样传给同一列表的 `after`，并保留原站点筛选。虚拟机清单使用稳定的 VM ID，放置迁移后仍显示该 VM 的当前宿主机。
 

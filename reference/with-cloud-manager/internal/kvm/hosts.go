@@ -148,6 +148,11 @@ func setHostDrain(ctx context.Context, tx *sql.Tx, actor identity.Scope, host Ho
 	if host.Draining == draining {
 		return Host{}, ErrConflict
 	}
+	if !draining {
+		if err := ensureNoActiveMaintenance(ctx, tx, actor, host); err != nil {
+			return Host{}, err
+		}
+	}
 	return scanHost(tx.QueryRowContext(ctx, `UPDATE cmp_kvm_hosts
 		SET revision=revision+1,draining=$5,reported_at=NULL,vcpu=0,memory_mib=0,disk_mib=0,gpu=0
 		WHERE (tenant_id,project_id,site_id,host_id)=($1,$2,$3,$4) RETURNING `+hostColumns,

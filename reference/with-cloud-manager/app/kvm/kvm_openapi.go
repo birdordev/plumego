@@ -10,6 +10,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	kvmEvacuationInventoryHints(hints, operation)
 	kvmVolumeCleanupHints(hints, operation)
 	kvmVMHints(hints, operation)
+	kvmMaintenanceWindowHints(hints, operation)
 	body := func(description string, properties map[string]openapi.Schema) *openapi.RequestBody {
 		return &openapi.RequestBody{Required: true, Description: description,
 			Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: properties}}}}
@@ -26,6 +27,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	change := operation("changeKVMHost", "200", "The updated host", true)
 	change.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}
 	change.Responses["412"] = openapi.Response{Description: "The current host management revision is required"}
+	change.Responses["409"] = openapi.Response{Description: "The requested transition is blocked, including resume during planned maintenance"}
 	change.Body = body("Admins perform drain, resume, or rebind. Rebind requires a new agent service principal.", map[string]openapi.Schema{
 		"action": openapi.String, "agent": openapi.String,
 	})

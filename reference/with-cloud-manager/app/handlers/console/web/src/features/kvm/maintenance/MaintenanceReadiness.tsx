@@ -4,9 +4,12 @@ import { DetailFields } from '../../../shared/components/DetailFields'
 import { timestamp } from '../../../shared/display/time'
 import { translate } from '../../../shared/i18n/runtime'
 import type { HostDetail } from '../schema'
-import { readMaintenance } from './api'
+import { maintenanceWindowPath, readMaintenance } from './api'
+import { MaintenanceWindowActions, MaintenanceWindowReceipt } from './MaintenanceWindow'
 
-export function MaintenanceReadiness({ target, host, signal }: { target: string; host: HostDetail; signal: AbortSignal }) {
+export function MaintenanceReadiness({ target, host, signal, admin, reload }: {
+  target: string; host: HostDetail; signal: AbortSignal; admin: boolean; reload: () => void
+}) {
   const result = useResourceRead(target, readMaintenance, signal)
   if (result.state === 'loading') return <p role="status">{translate('ui.kvm_maintenance_loading')}</p>
   if (result.state === 'error') return <p role="alert" className="notice" data-error="true">{requestErrorMessage(result.error)}</p>
@@ -27,5 +30,8 @@ export function MaintenanceReadiness({ target, host, signal }: { target: string;
       [translate('ui.kvm_maintenance_evacuation_cleanup'), data.evacuation_cleanup],
       [translate('ui.kvm_maintenance_volume_cleanup'), data.volume_cleanups],
     ]} />
+    {data.active_maintenance_id && <MaintenanceWindowReceipt target={maintenanceWindowPath(target, data.active_maintenance_id)} signal={signal} />}
+    {admin && data.ready && <MaintenanceWindowActions key={data.host_revision} target={target} active={data.active_maintenance_id}
+      revision={data.host_revision} signal={signal} reload={reload} />}
   </section>
 }

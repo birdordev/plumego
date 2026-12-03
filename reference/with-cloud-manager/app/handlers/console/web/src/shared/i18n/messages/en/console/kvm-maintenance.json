@@ -12,5 +12,13 @@
   "ui.kvm_maintenance_live_migrations": "Open live migrations",
   "ui.kvm_maintenance_cold_migrations": "Open cold migrations",
   "ui.kvm_maintenance_evacuation_cleanup": "Pending evacuation cleanups",
-  "ui.kvm_maintenance_volume_cleanup": "Open volume cleanups"
+  "ui.kvm_maintenance_volume_cleanup": "Open volume cleanups",
+  "ui.kvm_maintenance_window_active": "Planned maintenance is active. The host stays drained and cannot accept new placements or retained volume cleanup requests.",
+  "ui.kvm_maintenance_window_id": "Maintenance window ID",
+  "ui.kvm_maintenance_window_started": "Started at",
+  "ui.kvm_maintenance_window_operator": "Started by",
+  "ui.kvm_maintenance_window_start": "Start planned maintenance",
+  "ui.kvm_maintenance_window_finish": "Finish planned maintenance",
+  "ui.kvm_maintenance_window_start_prompt": "Confirm the maintenance window. Wait for the receipt and verify the host on site before starting maintenance.",
+  "ui.kvm_maintenance_window_finish_prompt": "Confirm that on-site work is complete. The system checks the empty inventory again and keeps the host drained."
 }

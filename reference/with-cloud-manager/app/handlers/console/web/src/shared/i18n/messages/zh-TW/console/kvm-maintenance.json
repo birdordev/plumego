@@ -12,5 +12,13 @@
   "ui.kvm_maintenance_live_migrations": "未結即時遷移",
   "ui.kvm_maintenance_cold_migrations": "未結冷遷移",
   "ui.kvm_maintenance_evacuation_cleanup": "待完成的疏散來源端清理",
-  "ui.kvm_maintenance_volume_cleanup": "未結保留磁碟區清理"
+  "ui.kvm_maintenance_volume_cleanup": "未結保留磁碟區清理",
+  "ui.kvm_maintenance_window_active": "計畫維護正在進行。宿主機保持排空，暫停接受新的放置和保留磁碟區清理任務。",
+  "ui.kvm_maintenance_window_id": "維護視窗 ID",
+  "ui.kvm_maintenance_window_started": "開始時間",
+  "ui.kvm_maintenance_window_operator": "啟動維護的管理員",
+  "ui.kvm_maintenance_window_start": "開始計畫維護",
+  "ui.kvm_maintenance_window_finish": "完成計畫維護",
+  "ui.kvm_maintenance_window_start_prompt": "確認啟動維護視窗。請收到成功回執並完成現場複核後，再開始維護。",
+  "ui.kvm_maintenance_window_finish_prompt": "確認現場維護已結束。系統會重新核對空清單，宿主機會繼續保持排空。"
 }

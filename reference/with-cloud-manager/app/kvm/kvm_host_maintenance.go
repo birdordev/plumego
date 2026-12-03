@@ -29,7 +29,7 @@ func kvmHostMaintenanceHint(operation func(string, string, string, bool) openapi
 		"fence_state": openapi.String, "checked_at": stamp, "empty_inventory_at": stamp,
 		"active_vms": openapi.Integer, "open_placements": openapi.Integer, "live_migrations": openapi.Integer,
 		"cold_migrations": openapi.Integer, "evacuation_cleanup": openapi.Integer, "volume_cleanups": openapi.Integer,
-		"ready": {Type: "boolean"},
+		"ready": {Type: "boolean"}, "active_maintenance_id": openapi.String,
 	}}
 	response := op.Responses["200"]
 	response.Content = map[string]openapi.MediaType{

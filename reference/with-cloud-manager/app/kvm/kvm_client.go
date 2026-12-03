@@ -29,6 +29,9 @@ const kvmUsage = `usage: cloud-manager kvm COMMAND TENANT PROJECT SITE
   apply-network-dhcp HOST GENERATION NETWORK NETWORK_UUID
   get-host HOST
   get-host-maintenance HOST
+  start-host-maintenance HOST REVISION < maintenance.json
+  get-host-maintenance-window HOST MAINTENANCE_ID
+  finish-host-maintenance HOST MAINTENANCE_ID REVISION
   change-host HOST REVISION < change.json
   get-host-fence HOST [AFTER]
   list-host-fence-work HOST [AFTER]
@@ -180,6 +183,22 @@ func PlanKVMRequest(base *url.URL, args []string) (projecthttp.Request, error) {
 		return projecthttp.Request{Target: host, Method: http.MethodGet, Status: http.StatusOK}, nil
 	}
 	switch args[0] {
+	case "get-host-maintenance-window":
+		if len(args) == 6 && models.ValidRequestSegment(args[5]) {
+			return projecthttp.Request{Target: host.JoinPath("maintenance-windows", args[5]), Method: http.MethodGet, Status: http.StatusOK}, nil
+		}
+		return projecthttp.Request{}, usage
+	case "finish-host-maintenance":
+		if len(args) == 7 && models.ValidRequestSegment(args[5]) {
+			revision, err := strconv.ParseInt(args[6], 10, 64)
+			if err == nil && revision > 0 {
+				return projecthttp.Request{Target: host.JoinPath("maintenance-windows", args[5], "finish"), Method: http.MethodPost,
+					Status: http.StatusOK, Match: strconv.Quote(strconv.FormatInt(revision, 10))}, nil
+			}
+		}
+		return projecthttp.Request{}, usage
+	}
+	switch args[0] {
 	case "request-volume-cleanup", "get-volume-cleanup", "list-volume-cleanups", "review-volume-cleanup", "resolve-volume-cleanup", "run-volume-cleanup":
 		return planKVMVolumeCleanupRequest(host, placement, args)
 	}
@@ -307,6 +326,9 @@ func PlanKVMRequest(base *url.URL, args []string) (projecthttp.Request, error) {
 				InputLimit: 1024, Match: strconv.Quote(strconv.FormatInt(revision, 10))}, nil
 		case "change-host":
 			return projecthttp.Request{Target: host, Method: http.MethodPatch, Status: http.StatusOK,
+				InputLimit: 1024, Match: strconv.Quote(strconv.FormatInt(revision, 10))}, nil
+		case "start-host-maintenance":
+			return projecthttp.Request{Target: host.JoinPath("maintenance-windows"), Method: http.MethodPost, Status: http.StatusCreated,
 				InputLimit: 1024, Match: strconv.Quote(strconv.FormatInt(revision, 10))}, nil
 		case "change-host-fence":
 			return projecthttp.Request{Target: host.JoinPath("fence"), Method: http.MethodPost, Status: http.StatusOK,

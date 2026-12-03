@@ -12,5 +12,13 @@
   "ui.kvm_maintenance_live_migrations": "未结实时迁移",
   "ui.kvm_maintenance_cold_migrations": "未结冷迁移",
   "ui.kvm_maintenance_evacuation_cleanup": "待完成的疏散源端清理",
-  "ui.kvm_maintenance_volume_cleanup": "未结保留卷清理"
+  "ui.kvm_maintenance_volume_cleanup": "未结保留卷清理",
+  "ui.kvm_maintenance_window_active": "计划维护正在进行。宿主机保持排空，暂停接收新的放置和保留卷清理任务。",
+  "ui.kvm_maintenance_window_id": "维护窗口 ID",
+  "ui.kvm_maintenance_window_started": "开始时间",
+  "ui.kvm_maintenance_window_operator": "开始维护的管理员",
+  "ui.kvm_maintenance_window_start": "开始计划维护",
+  "ui.kvm_maintenance_window_finish": "完成计划维护",
+  "ui.kvm_maintenance_window_start_prompt": "确认启动维护窗口。请收到成功回执并完成现场复核后，再开始维护。",
+  "ui.kvm_maintenance_window_finish_prompt": "确认现场维护已结束。系统会重新核对空清单，宿主机会继续保持排空。"
 }

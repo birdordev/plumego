@@ -25,7 +25,7 @@ export function showInventoryDetail(base: string, item: InventoryItem, role: Pro
     })
   }
   openDetail(translate('ui.kvm_host_details'), (_stamp, signal) => <Suspense fallback={<p role="status">{translate('ui.loading_21bd738e')}</p>}>
-    <HostPanel target={target} signal={signal} reload={reload} onFence={fence}
+    <HostPanel target={target} signal={signal} reload={reload} onFence={fence} admin={role === 'admin'}
       onCleanups={() => openHostCleanups({ target, sitePath, role, back: reload })} />
   </Suspense>)
 }

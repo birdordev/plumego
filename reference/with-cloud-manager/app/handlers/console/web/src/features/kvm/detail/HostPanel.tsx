@@ -9,8 +9,8 @@ import { hostStatus } from '../labels'
 import { MaintenanceReadiness } from '../maintenance/MaintenanceReadiness'
 import { capacityFields } from './capacity'
 
-export default function HostPanel({ target, signal, reload, onFence, onCleanups }: {
-  target: string; signal: AbortSignal; reload: () => void; onFence: () => void; onCleanups: () => void
+export default function HostPanel({ target, signal, reload, onFence, onCleanups, admin }: {
+  target: string; signal: AbortSignal; reload: () => void; onFence: () => void; onCleanups: () => void; admin: boolean
 }) {
   const result = useResourceRead(target, readHost, signal)
   if (result.state === 'loading') return <p role="status">{translate('ui.loading_host')}</p>
@@ -27,7 +27,7 @@ export default function HostPanel({ target, signal, reload, onFence, onCleanups 
       [translate('ui.network'), formatList(host.networks)], [translate('ui.local_storage_pool'), host.storage_pool], [translate('ui.shared_storage_pool'), host.shared_storage_pool_id],
       ...capacityFields(host.capacity),
     ]} />
-    {host.draining && !host.fence_state && <MaintenanceReadiness target={target} host={host} signal={signal} />}
+    {host.draining && <MaintenanceReadiness target={target} host={host} signal={signal} admin={admin} reload={reload} />}
     <div className="row-actions">
       <button type="button" onClick={onFence}>{translate('ui.host_fencing_and_rejoin')}</button>
       <button type="button" onClick={onCleanups}>{translate('ui.view_retention_volume_cleanup_tasks')}</button>

@@ -99,6 +99,9 @@ func (s Store) RequestVolumeCleanup(ctx context.Context, token string, scope ide
 		if volume.host.FenceState != "" {
 			return ErrConflict
 		}
+		if err := ensureNoActiveMaintenance(ctx, tx, actor, volume.host); err != nil {
+			return err
+		}
 		if err := volume.checkRetained(ctx, tx); err != nil {
 			return err
 		}
