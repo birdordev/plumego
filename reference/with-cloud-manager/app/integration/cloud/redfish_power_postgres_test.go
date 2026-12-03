@@ -53,13 +53,13 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 		return err
 	}}
 	var requests atomic.Int32
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(withRedfishSessionFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		fixture.serve(t, w, r)
-	}))
+	}, "fake-password", true))
 	defer server.Close()
 	profile := cloud.RedfishProfile{Ref: ref, CredentialRevision: 2, Config: redfish.Config{Endpoint: server.URL, Site: "lab", UUID: powerBMC,
-		User: "user", Password: "fake-password", CAPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))}}
+		User: "user", Password: "fake-password", AuthMode: "session", CAPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))}}
 	path := filepath.Join(t.TempDir(), "profile.json")
 	saveProfile := func() {
 		t.Helper()

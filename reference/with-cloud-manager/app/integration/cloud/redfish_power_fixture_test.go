@@ -56,6 +56,7 @@ func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http
 			t.Error("credentials sent before verification")
 		}
 		f.respond(t, w, map[string]any{"UUID": powerBMC, "RedfishVersion": "1.18.0",
+			"Links":   map[string]any{"Sessions": map[string]string{"@odata.id": fixtureSessionCollection}},
 			"Systems": map[string]string{"@odata.id": "/redfish/v1/Systems"}, "Managers": map[string]string{"@odata.id": "/redfish/v1/Managers"}})
 		return
 	}

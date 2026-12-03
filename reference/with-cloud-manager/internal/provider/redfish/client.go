@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"with-cloud-manager/internal/provider"
@@ -31,6 +32,7 @@ type Config struct {
 	Site       string `json:"site"`
 	User       string `json:"username"`
 	Password   string `json:"password"`
+	AuthMode   string `json:"auth_mode,omitempty"`
 	CAPEM      string `json:"ca_pem,omitempty"`
 	AllowPXE   bool   `json:"allow_pxe,omitempty"`
 	AllowPower bool   `json:"allow_power,omitempty"`
@@ -43,27 +45,46 @@ type link struct {
 type serviceRoot struct {
 	UUID    string `json:"UUID"`
 	Systems link   `json:"Systems"`
+	Links   struct {
+		Sessions link `json:"Sessions"`
+	} `json:"Links"`
 }
 
 type Client struct {
 	config         Config
-	beforeRead     func(context.Context, bool) error
+	beforeCall     func(context.Context, RequestClass) error
 	ownedTransport bool
 	base           *url.URL
 	http           http.Client
 	systems        string
+	session        atomic.Pointer[bmcSession]
 }
 
 func Connect(ctx context.Context, cfg Config, transport http.RoundTripper) (*Client, error) {
-	return ConnectWithReadBudget(ctx, cfg, transport, nil)
+	return ConnectWithRequestBudget(ctx, cfg, transport, nil)
 }
 
 // ConnectWithReadBudget 在服务身份核验、集合和设备读取前检查额度与当前租约。
 func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.RoundTripper, beforeRead func(context.Context, bool) error) (*Client, error) {
+	if beforeRead == nil {
+		return Connect(ctx, cfg, transport)
+	}
+	return ConnectWithRequestBudget(ctx, cfg, transport, func(ctx context.Context, class RequestClass) error {
+		if class == RequestCleanup {
+			// 已创建的会话在任务结束或租约失效后仍需释放。
+			return nil
+		}
+		return beforeRead(ctx, class == RequestIdentity || class == RequestLogin)
+	})
+}
+
+// ConnectWithRequestBudget 允许现场预检为会话注销预留请求额度。
+func ConnectWithRequestBudget(ctx context.Context, cfg Config, transport http.RoundTripper, beforeCall func(context.Context, RequestClass) error) (*Client, error) {
 	base, err := url.Parse(cfg.Endpoint)
 	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil ||
 		base.Opaque != "" || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" ||
 		base.RawPath != "" || (base.Path != "" && base.Path != "/") ||
+		(cfg.AuthMode != "" && cfg.AuthMode != "basic" && cfg.AuthMode != sessionAuth) ||
 		!ValidUUID(cfg.UUID) || !siteID.MatchString(cfg.Site) ||
 		!credential(cfg.User, 256) || strings.Contains(cfg.User, ":") || !credential(cfg.Password, 4096) {
 		return nil, errors.New("invalid Redfish profile")
@@ -75,14 +96,14 @@ func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.Round
 			return nil, err
 		}
 	}
-	c := &Client{config: cfg, beforeRead: beforeRead, base: base, ownedTransport: owned, http: http.Client{
+	c := &Client{config: cfg, beforeCall: beforeCall, base: base, ownedTransport: owned, http: http.Client{
 		Transport: transport, Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 	connected := false
 	defer func() {
-		if !connected {
-			c.Close()
+		if !connected && c.ownedTransport {
+			c.http.CloseIdleConnections()
 		}
 	}()
 	var root serviceRoot
@@ -94,6 +115,11 @@ func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.Round
 		return nil, err
 	}
 	c.systems = systems
+	if cfg.AuthMode == sessionAuth {
+		if err := c.openSession(ctx, root.Links.Sessions.ID); err != nil {
+			return nil, err
+		}
+	}
 	connected = true
 	return c, nil
 }
@@ -159,6 +185,28 @@ func parseRedfishLink(value string) (*url.URL, error) {
 	return target, nil
 }
 
+func (c *Client) sameOriginLink(value string) (*url.URL, error) {
+	target, err := parseRedfishLink(value)
+	if err != nil || strings.ContainsRune(value, '#') {
+		return nil, invalidResponse()
+	}
+	if target.IsAbs() && (target.Scheme != "https" || target.Host == "") {
+		return nil, invalidResponse()
+	}
+	if target.Host != "" && (!strings.EqualFold(target.Hostname(), c.base.Hostname()) || httpsPort(target) != httpsPort(c.base)) {
+		return nil, invalidResponse()
+	}
+	// 请求沿用配置的 HTTPS 地址，并保留查询参数的原始编码。
+	return &url.URL{Path: target.Path, RawQuery: target.RawQuery}, nil
+}
+
+func httpsPort(target *url.URL) string {
+	if port := target.Port(); port != "" {
+		return port
+	}
+	return "443"
+}
+
 func invalidResponse() error { return &provider.Failure{Kind: provider.InvalidResponse} }
 
 func (c *Client) get(ctx context.Context, target *url.URL, value any) error {
@@ -171,14 +219,14 @@ func (c *Client) getDocument(ctx context.Context, target *url.URL, value any) (s
 	if err != nil {
 		return "", invalidResponse()
 	}
+	class := RequestIdentity
 	if target.Path != rootPath {
-		request.SetBasicAuth(c.config.User, c.config.Password)
+		class = RequestInventory
+		c.authenticate(request)
 	}
 	request.Header.Set("Accept", "application/json")
-	if c.beforeRead != nil {
-		if err := c.beforeRead(ctx, target.Path == rootPath); err != nil {
-			return "", err
-		}
+	if err := c.checkBudget(ctx, class); err != nil {
+		return "", err
 	}
 	response, err := c.http.Do(request)
 	if err != nil {
@@ -188,17 +236,8 @@ func (c *Client) getDocument(ctx context.Context, target *url.URL, value any) (s
 		return "", &provider.Failure{Kind: provider.Transient}
 	}
 	defer func() { _ = response.Body.Close() }()
-	switch response.StatusCode {
-	case http.StatusOK:
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return "", &provider.Failure{Kind: provider.Unauthorized, RemoteAuthorizationDenied: true}
-	case http.StatusTooManyRequests:
-		return "", &provider.Failure{Kind: provider.Throttled, RetryAfter: provider.ParseRetryAfter(response.Header.Get("Retry-After"))}
-	default:
-		if response.StatusCode >= 500 {
-			return "", &provider.Failure{Kind: provider.Transient}
-		}
-		return "", invalidResponse()
+	if response.StatusCode != http.StatusOK {
+		return "", responseFailure(response)
 	}
 	media, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
@@ -221,8 +260,16 @@ func (c *Client) getDocument(ctx context.Context, target *url.URL, value any) (s
 	return "", nil
 }
 
-func (c *Client) Close() {
-	if c.ownedTransport {
-		c.http.CloseIdleConnections()
+func responseFailure(response *http.Response) error {
+	switch response.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return &provider.Failure{Kind: provider.Unauthorized, RemoteAuthorizationDenied: true}
+	case http.StatusTooManyRequests:
+		return &provider.Failure{Kind: provider.Throttled, RetryAfter: provider.ParseRetryAfter(response.Header.Get("Retry-After"))}
+	default:
+		if response.StatusCode >= 500 {
+			return &provider.Failure{Kind: provider.Transient}
+		}
+		return invalidResponse()
 	}
 }

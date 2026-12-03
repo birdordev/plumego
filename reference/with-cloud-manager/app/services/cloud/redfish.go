@@ -3,6 +3,7 @@ package cloud
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 
 	"with-cloud-manager/internal/controller"
@@ -36,7 +37,7 @@ func (p RedfishProfile) matches(binding identity.CloudAccountBinding, verify boo
 		p.CredentialRevision > 0 && p.CredentialRevision == revision
 }
 
-func RunRedfish(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper) error {
+func RunRedfish(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper) (result error) {
 	var profile RedfishProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return err
@@ -56,7 +57,7 @@ func RunRedfish(ctx context.Context, db *sql.DB, args []string, path string, tra
 	var client *redfish.Client
 	defer func() {
 		if client != nil {
-			client.Close()
+			result = errors.Join(result, client.Close(ctx))
 		}
 	}()
 	return runInventoryCommand(ctx, db, args, provider.Redfish, profile.Ref, func(connectCtx context.Context, connection inventoryConnection) (inventoryReader, error) {
@@ -79,7 +80,7 @@ func RunRedfish(ctx context.Context, db *sql.DB, args []string, path string, tra
 	})
 }
 
-func scanScheduledRedfish(ctx context.Context, db *sql.DB, task controller.Task, path string, transport http.RoundTripper) error {
+func scanScheduledRedfish(ctx context.Context, db *sql.DB, task controller.Task, path string, transport http.RoundTripper) (result error) {
 	if !redfish.SupportsInventory(task.Key.Region, task.Key.Kind) {
 		return inventory.ErrInvalidQuery
 	}
@@ -102,6 +103,6 @@ func scanScheduledRedfish(ctx context.Context, db *sql.DB, task controller.Task,
 	if err != nil {
 		return err
 	}
-	defer client.Close()
+	defer func() { result = errors.Join(result, client.Close(ctx)) }()
 	return scanScheduledInventory(ctx, inventory.NewStore(db), task, scheduledDiscovery{Discovery: client, budget: budget})
 }

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"regexp"
 
 	"github.com/birdordev/plumego/x/messaging/mq"
@@ -158,6 +159,15 @@ func (s Store) processBareMetalPower(ctx context.Context, task mq.Task, w work, 
 		return false, s.transition(ctx, task, w.Status, "needs_review", "observation_budget_exhausted", "")
 	}
 	return true, nil
+}
+
+func closeBareMetalOperator(ctx context.Context, client provider.InstanceOperator) {
+	if closer, ok := client.(interface{ Close(context.Context) error }); ok {
+		if err := closer.Close(ctx); err != nil {
+			// 保留操作账本结论，避免把会话注销失败视作写入失败。
+			slog.WarnContext(ctx, "bare metal session cleanup failed")
+		}
+	}
 }
 
 func (s Store) confirmBareMetalPower(ctx context.Context, task mq.Task, w work, status string) error {

@@ -48,6 +48,37 @@ func TestCloudPreflightSiteReads(t *testing.T) {
 	}
 }
 
+func TestCloudPreflightRedfishSessionBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, issue string
+		budget, requests  int
+		logouts           int32
+		completed         bool
+	}{
+		{name: "inventory and logout", mode: "session", budget: 7, requests: 7, logouts: 1, completed: true},
+		{name: "deny login without cleanup slot", mode: "session", budget: 2, requests: 1, issue: "request_budget_exhausted"},
+		{name: "reserve logout before inventory", mode: "session", budget: 3, requests: 3, logouts: 1, issue: "request_budget_exhausted"},
+		{name: "failed logout", mode: "session logout denied", budget: 7, requests: 7, logouts: 1, completed: true, issue: "session_cleanup_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bmc, entry, path := newSitePreflightFixture(t, provider.Redfish, tc.mode)
+			entry.MaxRequests = tc.budget
+			lookup := preflightControllerProfiles(t, map[string]string{entry.CredentialRef: path})
+			report, err := runCloudPreflightFixture(t, 2, []cloudPreflightCase{entry}, lookup, nil)
+			if len(report.Cases) != 1 || (err != nil) != (tc.issue != "") {
+				t.Fatalf("unexpected Redfish preflight result: %+v %v", report, err)
+			}
+			got := report.Cases[0]
+			if got.Issue != tc.issue || got.Completed != tc.completed || got.Passed != (tc.issue == "") ||
+				got.Requests != tc.requests || int(bmc.requests.Load()) != tc.requests ||
+				bmc.logins.Load() != tc.logouts || bmc.logouts.Load() != tc.logouts {
+				t.Fatalf("incorrect session accounting: %+v, logins=%d logouts=%d remote requests=%d", got,
+					bmc.logins.Load(), bmc.logouts.Load(), bmc.requests.Load())
+			}
+		})
+	}
+}
+
 func TestCloudPreflightSiteFailureBounds(t *testing.T) {
 	for _, tc := range []struct {
 		name, vendor, failure, issue           string

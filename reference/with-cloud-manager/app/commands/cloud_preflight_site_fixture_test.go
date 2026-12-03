@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -22,6 +23,8 @@ import (
 const fixtureVCenterUUID = "815aa8c1-ddaa-45e4-939c-d06780291947"
 const fixtureRedfishUUID = "c750f673-e41b-4dc6-8463-a3eb257322b4"
 const fixtureSitePassword = "private-site-password"
+const fixtureSessions = "/redfish/v1/SessionService/Sessions"
+const fixtureSessionToken = "private-redfish-session"
 
 type sitePreflightFixture struct {
 	t                         *testing.T
@@ -51,6 +54,10 @@ func newSitePreflightFixture(t *testing.T, vendor, failure string) (*sitePreflig
 		}}
 		entry.Name, entry.CredentialRef, entry.ExpectedIdentity = "bmc", p.Ref, p.Identity()
 		entry.Region, entry.Kind, entry.MaxRequests = p.Site, provider.BareMetal, 5
+		if f.redfishUsesSession() {
+			p.AuthMode = "session"
+			entry.MaxRequests += 2
+		}
 		config = p
 	} else {
 		p := cloud.VSphereProfile{Ref: "private-vmware-ref", Config: vsphere.Config{
@@ -170,11 +177,27 @@ func siteFixtureVM(index int) string {
 		<propSet><name>runtime.powerState</name><val>poweredOn</val></propSet></objects>`, index, index, index)
 }
 
+func (f *sitePreflightFixture) redfishUsesSession() bool {
+	return strings.HasPrefix(f.failure, "session")
+}
+
 func (f *sitePreflightFixture) serveRedfish(w http.ResponseWriter, r *http.Request) {
 	f.requests.Add(1)
 	const systems = "/redfish/v1/Systems"
 	root := r.URL.Path == "/redfish/v1/"
 	user, password, authenticated := r.BasicAuth()
+	if f.redfishUsesSession() {
+		if authenticated {
+			f.t.Error("Redfish session preflight sent Basic credentials")
+		}
+		if f.serveRedfishSession(w, r) {
+			return
+		}
+		authenticated = r.Header.Get("X-Auth-Token") == fixtureSessionToken
+		if authenticated {
+			user, password = "readonly", fixtureSitePassword
+		}
+	}
 	if r.Method != http.MethodGet || root == authenticated || (authenticated && (user != "readonly" || password != fixtureSitePassword)) {
 		f.t.Error("unexpected Redfish preflight credentials or method")
 		w.WriteHeader(http.StatusUnauthorized)
@@ -188,7 +211,7 @@ func (f *sitePreflightFixture) serveRedfish(w http.ResponseWriter, r *http.Reque
 		if f.failure == "wrong remote identity" {
 			identity = fixtureVCenterUUID
 		}
-		body = `{"UUID":"` + identity + `","Systems":{"@odata.id":"` + systems + `"}}`
+		body = `{"UUID":"` + identity + `","Systems":{"@odata.id":"` + systems + `"},"Links":{"Sessions":{"@odata.id":"` + fixtureSessions + `"}}}`
 	case systems:
 		body = `{"Members@odata.count":2,"Members":[{"@odata.id":"` + systems + `/one"}],"Members@odata.nextLink":"` + systems + `?page=2"}`
 	case systems + "?page=2":
@@ -205,4 +228,36 @@ func (f *sitePreflightFixture) serveRedfish(w http.ResponseWriter, r *http.Reque
 	if _, err := io.WriteString(w, body); err != nil {
 		f.t.Error(err)
 	}
+}
+
+func (f *sitePreflightFixture) serveRedfishSession(w http.ResponseWriter, r *http.Request) bool {
+	switch r.URL.Path {
+	case fixtureSessions:
+		var login map[string]string
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&login) != nil ||
+			login["UserName"] != "readonly" || login["Password"] != fixtureSitePassword {
+			f.t.Error("invalid Redfish preflight login")
+			w.WriteHeader(http.StatusUnauthorized)
+			return true
+		}
+		f.logins.Add(1)
+		w.Header().Set("X-Auth-Token", fixtureSessionToken)
+		w.Header().Set("Location", fixtureSessions+"/one")
+		w.WriteHeader(http.StatusCreated)
+	case fixtureSessions + "/one":
+		if r.Method != http.MethodDelete || r.Header.Get("X-Auth-Token") != fixtureSessionToken {
+			f.t.Error("invalid Redfish preflight logout")
+			w.WriteHeader(http.StatusUnauthorized)
+			return true
+		}
+		f.logouts.Add(1)
+		if f.failure == "session logout denied" {
+			w.WriteHeader(http.StatusUnauthorized)
+		} else {
+			w.WriteHeader(http.StatusNoContent)
+		}
+	default:
+		return false
+	}
+	return true
 }

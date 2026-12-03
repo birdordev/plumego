@@ -142,26 +142,11 @@ func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)
 }
 
 func (c *Client) nextSystemsPage(value, collectionPath string) (*url.URL, error) {
-	target, err := parseRedfishLink(value)
-	if err != nil || strings.ContainsRune(value, '#') || target.RawQuery == "" ||
-		strings.TrimSuffix(target.Path, "/") != collectionPath {
+	target, err := c.sameOriginLink(value)
+	if err != nil || target.RawQuery == "" || strings.TrimSuffix(target.Path, "/") != collectionPath {
 		return nil, invalidResponse()
 	}
-	if target.IsAbs() && (target.Scheme != "https" || target.Host == "") {
-		return nil, invalidResponse()
-	}
-	if target.Host != "" && (!strings.EqualFold(target.Hostname(), c.base.Hostname()) || httpsPort(target) != httpsPort(c.base)) {
-		return nil, invalidResponse()
-	}
-	// 请求沿用配置的 HTTPS 地址，分页参数保留设备原始编码。
-	return &url.URL{Path: target.Path, RawQuery: target.RawQuery}, nil
-}
-
-func httpsPort(target *url.URL) string {
-	if port := target.Port(); port != "" {
-		return port
-	}
-	return "443"
+	return target, nil
 }
 
 func (s system) isUnpopulatedSlot() bool {

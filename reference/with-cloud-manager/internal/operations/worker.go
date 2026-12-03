@@ -225,9 +225,7 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 		client = observation.observe(w.actor, w.Operation, scope.Provider, client)
 	}
 	if w.ResourceKind == provider.BareMetal {
-		if closer, ok := client.(interface{ Close() }); ok {
-			defer closer.Close()
-		}
+		defer closeBareMetalOperator(ctx, client)
 		scope.Kind = provider.BareMetal
 	}
 	if w.Status == "queued" && requiresAdapterWriteGuard(w) {

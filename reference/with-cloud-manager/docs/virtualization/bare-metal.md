@@ -36,7 +36,9 @@ JSON
 
 机房的 Redfish 账号和开发环境的 Kubernetes 账号可以归入同一项目，资源清单分别按资源类型、账号和站点筛选。 [自建 Kubernetes 和 K3s 接入](../resources/kubernetes.md#自建-kubernetes-和-k3s)
 
-先用 TLS 读取服务根并核对 UUID，再发送 HTTP Basic 凭据给同源资源。校验账号时还核对是否能完整读取 Systems 集合。已校验的账号同时绑定服务 UUID 与站点，变更其中任一字段会被拒绝。适配器只跟随同源的 Redfish 路径，拒绝重定向。资产只纳入 `SystemType=Physical`，以系统 UUID 标识，显示电源状态，使用资产的地域字段记录站点。[DMTF Redfish 协议](https://www.dmtf.org/sites/default/files/standards/documents/DSP0266_1.21.0.pdf)
+先用 TLS 读取服务根并核对 UUID，再向同源资源认证。校验账号时还核对是否能完整读取 Systems 集合。已校验的账号同时绑定服务 UUID 与站点，变更其中任一字段会被拒绝。适配器只跟随同源的 Redfish 路径，拒绝重定向。资产只纳入 `SystemType=Physical`，以系统 UUID 标识，显示电源状态，使用资产的地域字段记录站点。[DMTF Redfish 协议](https://www.dmtf.org/sites/default/files/standards/documents/DSP0266_1.21.0.pdf)
+
+私有配置可指定 `"auth_mode":"session"` 接入关闭 HTTP Basic 的 BMC。会话模式先从已核验的服务根读取 `Links.Sessions`，通过同源 HTTPS 登录，再使用会话令牌执行盘点、采证和获批操作。省略 `auth_mode` 或设为 `"basic"` 时沿用 HTTP Basic。会话登录失败时操作结束，下一步由现有重试或复核流程决定。令牌只保留在当前客户端内存中。服务根和登录各计一次身份额度。每个已验证的会话在本轮结束或取消后尝试注销一次，注销只访问本会话的同源资源，最长 3 秒。Worker 将注销失败记入日志，操作终态继续以账本和设备核验为准。 [DMTF Redfish 会话认证](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html#redfish-session-login-authentication)
 
 单个 BMC 每轮至多接受 64 页、1,000 个 Systems 集合成员。所有页和成员都通过检查后，才向资产盘点提交一批结果。响应失败、重复成员或集合计数不一致时保留原资产。可在持久控制器配置同一凭据引用，并为账号及站点安排 `bare-metal` 类型的扫描。项目资产 API 和控制台可按裸金属类型筛选。真实设备兼容性与管理网验收仍待完成。
 

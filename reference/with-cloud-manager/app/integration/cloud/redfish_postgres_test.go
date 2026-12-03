@@ -43,7 +43,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	var reads atomic.Int32
 	var authenticatedReads atomic.Int32
 	var lastAuthorizedRead atomic.Int32
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(withRedfishSessionFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		reads.Add(1)
 		user, pass, ok := r.BasicAuth()
 		if ok {
@@ -76,7 +76,8 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 			if fault.Load() == 1 {
 				id = firstID
 			}
-			write(`{"UUID":"` + id + `","Systems":{"@odata.id":"` + systems + `/"},"RedfishVersion":"1.16.0","Managers":{"@odata.id":"` + managers + `"}}`)
+			write(`{"UUID":"` + id + `","Systems":{"@odata.id":"` + systems + `/"},"RedfishVersion":"1.16.0","Managers":{"@odata.id":"` + managers + `"},` +
+				`"Links":{"Sessions":{"@odata.id":"` + fixtureSessionCollection + `"}}}`)
 		case systems + "/":
 			if fault.CompareAndSwap(8, 0) {
 				if _, err := db.ExecContext(r.Context(), `UPDATE cmp_cloud_accounts
@@ -136,7 +137,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 			t.Errorf("unexpected Redfish request: %s", r.URL.RequestURI())
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
+	}, "fixture-secret", false))
 	defer server.Close()
 
 	profile := cloud.RedfishProfile{Ref: ref, CredentialRevision: 2, Config: redfish.Config{Endpoint: server.URL, Site: "site-a", UUID: uuid,
@@ -225,9 +226,14 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 		t.Errorf("manual scan bypassed the shared identity budget: requests=%d error=%v", reads.Load()-startReads, err)
 	}
 	pitrExec(t, db, `DELETE FROM cmp_cloud_read_budgets WHERE provider='redfish' AND remote_identity=$1`, binding.RemoteIdentity)
+	profile.AuthMode = "session"
+	saveProfile()
+	pitrExec(t, db, `INSERT INTO cmp_cloud_read_budgets(provider,remote_identity,region,api_class,min_interval_ms)
+		VALUES ('redfish',$1,'site-a','identity',20)`, binding.RemoteIdentity)
 	if err := cloud.RunRedfish(ctx, db, []string{"scan-redfish", "tenant", "bmc", "-", "region"}, path, nil); err != nil {
 		t.Fatal(err)
 	}
+	pitrExec(t, db, `DELETE FROM cmp_cloud_read_budgets WHERE provider='redfish' AND remote_identity=$1`, binding.RemoteIdentity)
 	if err := cloud.RunRedfish(ctx, db, scan, path, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -29,7 +29,7 @@ type RedfishHardwareEvidence struct {
 	Observation        redfish.HardwareObservation `json:"observation"`
 }
 
-func RunRedfishHardwareEvidence(parent context.Context, store inventory.Store, args []string, token, profilePath string, output io.Writer) error {
+func RunRedfishHardwareEvidence(parent context.Context, store inventory.Store, args []string, token, profilePath string, output io.Writer) (result error) {
 	if !ValidRedfishHardwareEvidenceArgs(args) {
 		return errors.New("usage: cloud-manager verify-redfish-hardware TENANT PROJECT ACCOUNT SITE SYSTEM_UUID")
 	}
@@ -58,14 +58,17 @@ func RunRedfishHardwareEvidence(parent context.Context, store inventory.Store, a
 	if err != nil {
 		return errors.New("redfish evidence reader could not verify the service")
 	}
-	defer client.Close()
+	defer func() { result = errors.Join(result, client.Close(ctx)) }()
 
 	scope := provider.Scope{Provider: provider.Redfish, RemoteIdentity: before.Binding.RemoteIdentity, Region: site, Kind: provider.BareMetal}
-	result, err := client.ReadHardwareObservation(ctx, scope, system)
+	observation, err := client.ReadHardwareObservation(ctx, scope, system)
 	if err != nil {
 		return errors.New("redfish hardware observation was not verified")
 	}
 	checked := time.Now().UTC()
+	if err := client.Close(ctx); err != nil {
+		return err
+	}
 	after, err := read()
 	if err != nil || before != after || checked.Before(started) {
 		return errors.New("redfish evidence target or authorization changed during verification")
@@ -73,7 +76,7 @@ func RunRedfishHardwareEvidence(parent context.Context, store inventory.Store, a
 	return json.NewEncoder(output).Encode(RedfishHardwareEvidence{
 		Version: 1, Tenant: project.Tenant, Project: project.Project, Provider: provider.Redfish, Account: account, Site: site,
 		CredentialRevision: before.Asset.CredentialRevision, OwnershipRevision: before.Asset.OwnershipRevision,
-		BuildRevision: models.CurrentBuildRevision(), StartedAt: started, CheckedAt: checked, Observation: result,
+		BuildRevision: models.CurrentBuildRevision(), StartedAt: started, CheckedAt: checked, Observation: observation,
 	})
 }
 

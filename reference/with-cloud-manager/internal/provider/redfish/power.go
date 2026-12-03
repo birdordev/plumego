@@ -199,7 +199,7 @@ func (c PowerOperator) submitReset(ctx context.Context, target *url.URL, reset s
 		return time.Time{}, err
 	}
 	request.GetBody = nil
-	request.SetBasicAuth(c.config.User, c.config.Password)
+	c.authenticate(request)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("OData-Version", "4.0")
 	if err := c.verifyWrite(ctx); err != nil {

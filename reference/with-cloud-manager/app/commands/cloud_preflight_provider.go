@@ -143,14 +143,11 @@ func (p *preflightProfile) connect(ctx context.Context, entry cloudPreflightCase
 		}
 		return client, client.CloseVerified, nil
 	case provider.Redfish:
-		client, err := redfish.ConnectWithReadBudget(ctx, p.redfish.Config, transport, readBudget)
+		client, err := redfish.ConnectWithRequestBudget(ctx, p.redfish.Config, transport, budget.takeRedfish)
 		if err != nil {
 			return nil, nil, err
 		}
-		return client, func(context.Context) error {
-			client.Close()
-			return nil
-		}, nil
+		return client, client.Close, nil
 	default:
 		client, err := publiccloud.ConnectWithReadBudget(ctx, entry.Provider, p.config.Config, transport, readBudget)
 		return client, nil, err
@@ -177,6 +174,17 @@ func (b *preflightRequestBudget) takeVSphere(ctx context.Context, class vsphere.
 	case vsphere.RequestCleanup:
 		return b.takeRequest(ctx, 0, true)
 	case vsphere.RequestLogin, vsphere.RequestCreateView:
+		return b.takeRequest(ctx, 1, false)
+	default:
+		return b.take(ctx)
+	}
+}
+
+func (b *preflightRequestBudget) takeRedfish(ctx context.Context, class redfish.RequestClass) error {
+	switch class {
+	case redfish.RequestCleanup:
+		return b.takeRequest(ctx, 0, true)
+	case redfish.RequestLogin:
 		return b.takeRequest(ctx, 1, false)
 	default:
 		return b.take(ctx)

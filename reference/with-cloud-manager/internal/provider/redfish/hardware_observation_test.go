@@ -62,7 +62,11 @@ func TestReadHardwareObservation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer client.Close()
+			t.Cleanup(func() {
+				if err := client.Close(t.Context()); err != nil {
+					t.Error(err)
+				}
+			})
 			scope := provider.Scope{Provider: provider.Redfish, RemoteIdentity: cfg.Identity(), Region: cfg.Site, Kind: provider.BareMetal}
 			if tt.fault == "region" {
 				scope.Region = "other-rack"
