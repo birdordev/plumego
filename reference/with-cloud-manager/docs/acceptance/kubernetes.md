@@ -33,7 +33,9 @@ cloud-manager verify-node-scheduling TENANT PROJECT OPERATION_ID > node-scheduli
 }
 ```
 
-三条用例必须绑定同一云账号、站点、Kubernetes 版本、集群锚点和节点 UID 与名称。账本中的资产归属版本与账号凭据代次须一致。先提交禁用调度并归档 `verify-node-scheduling` 报告，刷新节点快照并按最新预检提交驱逐。归档 `verify-node-drain` 报告后，使用当前节点快照提交恢复调度，再归档其报告。下一步的受理时间须达到上一步的只读采证时间，下一步的审批事件序号须晚于上一步的终态事件。请使用时间同步的采证主机。
+三条用例必须绑定同一云账号、站点、Kubernetes 版本、集群锚点和节点 UID 与名称。账本中的资产归属版本与账号凭据代次须一致。在禁用调度前运行 `preflight-node-drain`，使用报告的 `preview.after_cordon_fingerprint` 填写待批准的 `node_drain.plan_fingerprint`。
+
+先提交禁用调度并归档 `verify-node-scheduling` 报告，再刷新节点快照并重跑驱逐预检。当前 `preview.fingerprint` 须匹配批准值才提交驱逐，变化时重新审批。归档 `verify-node-drain` 报告后，使用当前节点快照提交恢复调度，再归档其报告。下一步的受理时间须达到上一步的只读采证时间，下一步的审批事件序号须晚于上一步的终态事件。请使用时间同步的采证主机。
 
 `operations prepare-release-evidence` 在写出待签名内容之前执行同一校验。正式签名后，`operations verify-release` 在 `node_maintenance` 输出每组的通过状态、已核验步骤数和首个失败用例。现场归档记录驱逐期间业务健康、恢复调度后的工作负载检查及回退结果，供审阅人核对。
 

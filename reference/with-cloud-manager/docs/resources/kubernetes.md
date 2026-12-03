@@ -102,6 +102,8 @@ JSON
 
 有效的预检报告可包含阻塞，退出成功表示观测完成。候选项反映当时的策略和额度，后续执行仍须重新查询并经过驱逐 API 的准入检查。
 
+当 `preview.cordoned` 为 `false` 时，`preview.after_cordon_fingerprint` 根据同一份 Pod 和中断预算观测计算，并将面向执行的节点状态设为禁用调度。可用该值在维护前批准预期的驱逐计划。实际禁用调度后，重新预检并以当前 `preview.fingerprint` 与批准值核对。Pod 身份、影响范围或预算判定改变时须重新审批。禁用调度后的报告仍使用原有指纹格式。
+
 #### 审批并执行节点驱逐
 
 执行 `cloud-manager migrate` 应用 `0317_kubernetes_node_drain` 和 `0318_node_drain_admission_version`，升级 API 和 Worker。在账号所属项目启用写入，为站点增加 `drain-node` 放量规则。先禁用节点调度，刷新集群和节点快照，再执行驱逐预检。

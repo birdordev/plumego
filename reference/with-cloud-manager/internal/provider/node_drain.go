@@ -24,12 +24,13 @@ const (
 )
 
 type NodeDrainPreview struct {
-	Node                NodeDrainTarget `json:"node"`
-	Cordoned            bool            `json:"cordoned"`
-	Pods                []NodeDrainPod  `json:"pods"`
-	OutsideScope        int             `json:"outside_scope"`
-	OutsideScopeSkipped int             `json:"outside_scope_skipped"`
-	Fingerprint         string          `json:"fingerprint"`
+	Node                   NodeDrainTarget `json:"node"`
+	Cordoned               bool            `json:"cordoned"`
+	Pods                   []NodeDrainPod  `json:"pods"`
+	OutsideScope           int             `json:"outside_scope"`
+	OutsideScopeSkipped    int             `json:"outside_scope_skipped"`
+	Fingerprint            string          `json:"fingerprint"`
+	AfterCordonFingerprint string          `json:"after_cordon_fingerprint,omitempty"`
 }
 
 type NodeDrainObservation struct {

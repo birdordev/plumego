@@ -26,7 +26,7 @@ const siteDrainPath = projectBudgetRoot + "/kubernetes-nodes/drain"
 func TestAcceptanceKubernetesNodeDrainOperation(t *testing.T) {
 	fixture := &nodeDrainOperationFixture{inventory: siteNodeSchedulingFixture{unschedulable: true}}
 	site, writer := prepareNodeDrainOperation(t, fixture)
-	input := nodeDrainSubmitInput(t, site)
+	input := nodeDrainSubmitInput(t, site, fixture)
 	submit := func(key string, status int) operations.Operation {
 		t.Helper()
 		return submitSiteWorkloadOperation(t, site.api, siteDrainPath, key, site.version, input, status)
@@ -34,12 +34,26 @@ func TestAcceptanceKubernetesNodeDrainOperation(t *testing.T) {
 	submit("drain-forbidden", http.StatusForbidden)
 	const allow = `{"rules":[{"region":"dev-local","action":"drain-node"}]}`
 	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allow, http.StatusOK)
+	fixture.mu.Lock()
+	fixture.extra = true
+	fixture.mu.Unlock()
+	drifted := submit("drain-forecast-drift", http.StatusAccepted)
+	approveSiteWorkload(t, site.api, drifted.ID, siteReviewerToken, http.StatusOK)
+	stop := startWorkloadScaleWorker(t, site.db, site.manifest)
+	if reason := waitWorkloadScale(t, site.db, drifted.ID, "failed"); reason != "node_drain_plan_changed" {
+		stop()
+		t.Fatalf("forecast bypassed a live Pod change: %s", reason)
+	}
+	stop()
+	fixture.mu.Lock()
+	fixture.extra = false
+	fixture.mu.Unlock()
 	tampered := input
 	tampered.Pods = append([]operations.NodeDrainPodRef(nil), input.Pods...)
 	tampered.Pods[0].UID = "replacement-pod-uid"
 	rejected := submitSiteWorkloadOperation(t, site.api, siteDrainPath, "drain-tampered", site.version, tampered, http.StatusAccepted)
 	approveSiteWorkload(t, site.api, rejected.ID, siteReviewerToken, http.StatusOK)
-	stop := startWorkloadScaleWorker(t, site.db, site.manifest)
+	stop = startWorkloadScaleWorker(t, site.db, site.manifest)
 	if reason := waitWorkloadScale(t, site.db, rejected.ID, "failed"); reason != "node_drain_plan_changed" {
 		stop()
 		t.Fatalf("approval of a mismatched list reached dispatch: %s", reason)
@@ -209,9 +223,28 @@ func prepareNodeDrainOperation(t *testing.T, fixture *nodeDrainOperationFixture)
 	return siteWriteFixture{db: db, api: api, manifest: manifest, writerPath: profile.NodeDrainWriter, snapshot: snapshot.Snapshot, version: `"3"`}, writer
 }
 
-func nodeDrainSubmitInput(t *testing.T, site siteWriteFixture) operations.NodeDrainInput {
+func nodeDrainSubmitInput(t *testing.T, site siteWriteFixture, fixture *nodeDrainOperationFixture) operations.NodeDrainInput {
 	t.Helper()
 	target := provider.NodeDrainTarget{UID: "server-uid", Name: "server-z"}
+	fixture.inventory.mu.Lock()
+	fixture.inventory.unschedulable = false
+	fixture.inventory.mu.Unlock()
+	before := readNodeDrainOperationPreview(t, site, target)
+	fixture.inventory.mu.Lock()
+	fixture.inventory.unschedulable = true
+	fixture.inventory.mu.Unlock()
+	after := readNodeDrainOperationPreview(t, site, target)
+	if before.Cordoned || before.Fingerprint == before.AfterCordonFingerprint || !after.Cordoned ||
+		after.AfterCordonFingerprint != "" || after.Fingerprint != before.AfterCordonFingerprint {
+		t.Fatalf("preflight did not reproduce the forecast after cordon: before %+v, after %+v", before, after)
+	}
+	return operations.NodeDrainInput{Account: localKubeAccount, Region: localKubeSite, AssetID: "anchor-uid", Snapshot: site.snapshot,
+		Fingerprint: before.AfterCordonFingerprint, NodeDrainTarget: target,
+		Pods: []operations.NodeDrainPodRef{{Namespace: "allowed", Name: "app-b", UID: "app-b-uid"}, {Namespace: "allowed", Name: "app-a", UID: "app-a-uid"}}}
+}
+
+func readNodeDrainOperationPreview(t *testing.T, site siteWriteFixture, target provider.NodeDrainTarget) provider.NodeDrainPreview {
+	t.Helper()
 	input, err := json.Marshal(operations.NodeDrainPreviewInput{Account: localKubeAccount, Region: localKubeSite,
 		AssetID: "anchor-uid", Snapshot: site.snapshot, OwnershipRevision: 3, NodeDrainTarget: target})
 	if err != nil {
@@ -225,12 +258,10 @@ func nodeDrainSubmitInput(t *testing.T, site siteWriteFixture) operations.NodeDr
 	var report struct {
 		Preview provider.NodeDrainPreview `json:"preview"`
 	}
-	if err := json.Unmarshal(output.Bytes(), &report); err != nil || !report.Preview.Cordoned || len(report.Preview.Pods) != 2 {
+	if err := json.Unmarshal(output.Bytes(), &report); err != nil || len(report.Preview.Fingerprint) != 64 || len(report.Preview.Pods) != 2 {
 		t.Fatalf("invalid admission preflight: %v %s", err, output.String())
 	}
-	return operations.NodeDrainInput{Account: localKubeAccount, Region: localKubeSite, AssetID: "anchor-uid", Snapshot: site.snapshot,
-		Fingerprint: report.Preview.Fingerprint, NodeDrainTarget: target,
-		Pods: []operations.NodeDrainPodRef{{Namespace: "allowed", Name: "app-b", UID: "app-b-uid"}, {Namespace: "allowed", Name: "app-a", UID: "app-a-uid"}}}
+	return report.Preview
 }
 
 type nodeDrainOperationFixture struct {
@@ -258,7 +289,10 @@ func (f *nodeDrainOperationFixture) serve(t *testing.T, w http.ResponseWriter, r
 		writeWorkloadFixture(t, w, map[string]any{"apiVersion": "v1", "kind": "Namespace",
 			"metadata": map[string]string{"name": "anchor", "uid": "anchor-uid"}})
 	case reader && r.Method == http.MethodGet && r.URL.Path == "/api/v1/nodes/server-z":
-		writeWorkloadFixture(t, w, f.inventory.node())
+		f.inventory.mu.Lock()
+		node := f.inventory.node()
+		f.inventory.mu.Unlock()
+		writeWorkloadFixture(t, w, node)
 	case reader && r.Method == http.MethodGet && r.URL.Path == "/version":
 		writeWorkloadFixture(t, w, map[string]string{"gitVersion": "v1.31.4+k3s1"})
 	case reader && r.Method == http.MethodGet && r.URL.Path == "/api/v1/pods":

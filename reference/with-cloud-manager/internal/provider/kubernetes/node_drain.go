@@ -77,13 +77,35 @@ func (s *Site) PreviewNodeDrain(ctx context.Context, target provider.NodeDrainTa
 	if err := s.checkIdentity(ctx); err != nil {
 		return provider.NodeDrainPreview{}, err
 	}
-	payload, err := json.Marshal(preview)
-	if err != nil {
+	if err := bindDrainPreview(s.identity, &preview); err != nil {
 		return provider.NodeDrainPreview{}, err
 	}
-	digest := sha256.Sum256(append([]byte("cloud-manager-node-drain-v1\x00"+s.identity+"\x00"), payload...))
-	preview.Fingerprint = hex.EncodeToString(digest[:])
 	return preview, nil
+}
+
+func bindDrainPreview(identity string, preview *provider.NodeDrainPreview) error {
+	current, err := drainPreviewFingerprint(identity, *preview)
+	if err != nil {
+		return err
+	}
+	preview.Fingerprint, preview.AfterCordonFingerprint = current, ""
+	if !preview.Cordoned {
+		cordoned := *preview
+		cordoned.Cordoned = true
+		preview.AfterCordonFingerprint, err = drainPreviewFingerprint(identity, cordoned)
+	}
+	return err
+}
+
+func drainPreviewFingerprint(identity string, preview provider.NodeDrainPreview) (string, error) {
+	// 保留 v1 指纹输入，排除报告里的派生值。
+	preview.Fingerprint, preview.AfterCordonFingerprint = "", ""
+	payload, err := json.Marshal(preview)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(append([]byte("cloud-manager-node-drain-v1\x00"+identity+"\x00"), payload...))
+	return hex.EncodeToString(digest[:]), nil
 }
 
 func (s *Site) readDrainPods(ctx context.Context, budget *observationBudget, target provider.NodeDrainTarget) ([]drainPod, error) {
