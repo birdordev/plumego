@@ -89,7 +89,7 @@ func validateScale(scale scaleObject, change provider.WorkloadScaleChange) error
 	return nil
 }
 
-func (c *ScaleClient) PrepareWorkloadScale(ctx context.Context, change provider.WorkloadScaleChange) (func(context.Context) (string, error), error) {
+func (c *ScaleClient) PrepareWorkloadScale(ctx context.Context, change provider.WorkloadScaleChange, dispatch provider.WorkloadDispatch) (func(context.Context) (string, error), error) {
 	path, scale, err := c.checkManualScale(ctx, change)
 	if err != nil {
 		return nil, err
@@ -100,6 +100,9 @@ func (c *ScaleClient) PrepareWorkloadScale(ctx context.Context, change provider.
 		return nil, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return func(ctx context.Context) (string, error) {
+		if err := c.reader.authorizeWorkloadDispatch(ctx, dispatch); err != nil {
+			return "", err
+		}
 		resp, err := c.writer.sendJSON(ctx, http.MethodPut, path, nil, body)
 		if err != nil {
 			return "", err

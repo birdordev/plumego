@@ -69,7 +69,7 @@ func (s convergenceSpec) restartAllowed(kind string) bool {
 	return (s.UpdateStrategy.Type == "" || s.UpdateStrategy.Type == "RollingUpdate") && s.UpdateStrategy.RollingUpdate.Partition == 0
 }
 
-func (c *WorkloadRestartClient) PrepareWorkloadRestart(ctx context.Context, change provider.WorkloadRestartChange, id string) (func(context.Context) (string, error), error) {
+func (c *WorkloadRestartClient) PrepareWorkloadRestart(ctx context.Context, change provider.WorkloadRestartChange, id string, dispatch provider.WorkloadDispatch) (func(context.Context) (string, error), error) {
 	if c.writer == nil {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
@@ -104,6 +104,9 @@ func (c *WorkloadRestartClient) PrepareWorkloadRestart(ctx context.Context, chan
 		return nil, err
 	}
 	return func(ctx context.Context) (string, error) {
+		if err := c.reader.authorizeWorkloadDispatch(ctx, dispatch); err != nil {
+			return "", err
+		}
 		return "", c.sendRestart(ctx, change, id, body)
 	}, nil
 }

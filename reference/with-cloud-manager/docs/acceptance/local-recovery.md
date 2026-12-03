@@ -21,6 +21,19 @@ go -C reference/with-cloud-manager test -race ./internal/delivery \
 
 回归用例填充 2 万条热接收端记录，核对冷接收端、单一热接收端及空回补类别的实际领取结果和发件箱扫描行数。另在本地 PostgreSQL 18 的 50 个接收端夹具中填充 20 万条热积压和 1 条冷事件。通用执行计划下，冷接收端领取从扫描 200,001 行变为先按索引探测可用记录，再按索引定向领取并通过主键更新。共享缓冲页访问从 2,898 降至 30。单次执行观测从 30.9 毫秒降至 0.17 毫秒。该样本仅测数据库领取语句，线上吞吐和延迟仍须按实际积压、并发发布器和接收端响应验证。
 
+## Kubernetes 工作负载派发和停机验收
+
+将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许创建临时 schema 的 PostgreSQL 测试库。
+
+```sh
+go -C reference/with-cloud-manager test -race ./app/integration/cloud \
+  -run '^TestAcceptanceKubernetesSiteWorkloadWrite(Guard|s)$' -count=1
+go -C reference/with-cloud-manager test -race ./internal/pgretry \
+  -run '^TestRunPreservesPermanentErrorsDuringShutdown$' -count=1
+```
+
+测试在持久化派发登记后拦住 `/version` 响应，分别模拟 K3s 后缀变化、无效版本和放量规则撤销。核对扩缩容与重启的终态都能区分未写入拒绝，目标 API 收到的写请求数为零。正常派发在丢失回执后仍能从只读身份收敛。停机时，已取消的后台循环正常处理数据库查询取消或连接中断，永久的权限和结构错误仍向上返回。
+
 ## 事件发布器数据库恢复验收
 
 将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向允许当前角色创建临时 schema 和终止自身会话的测试库。

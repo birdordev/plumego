@@ -47,6 +47,7 @@ type work struct {
 	instanceResize           provider.InstanceResize
 	volumeResize             provider.VolumeResize
 	workloadScale            provider.WorkloadScaleChange
+	workloadScaleVersion     string
 	Operation
 	actor                                identity.Scope
 	binding                              identity.CloudAccountBinding

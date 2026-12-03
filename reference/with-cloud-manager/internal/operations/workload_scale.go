@@ -76,10 +76,10 @@ func checkWorkloadScale(ctx context.Context, tx *sql.Tx, w *work) (inventory.Mut
 	var observer creationObserver
 	change := &w.workloadScale
 	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,i.uid,i.namespace,i.kind,i.name,i.current_replicas,i.replicas,
-		i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision
+		i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision,COALESCE(i.admission_cluster_version,'')
 		FROM cmp_workload_scale_intents AS i JOIN cmp_instance_operations AS o USING(operation_id) WHERE i.operation_id=$1`, w.ID).
 		Scan(&scopeID, &change.UID, &change.Namespace, &change.Kind, &change.Name, &change.Current, &change.Desired,
-			&observer.principal, &observer.membership, &observer.credential)
+			&observer.principal, &observer.membership, &observer.credential, &w.workloadScaleVersion)
 	if err != nil {
 		return inventory.MutationTarget{}, err
 	}
@@ -97,6 +97,9 @@ func checkWorkloadScale(ctx context.Context, tx *sql.Tx, w *work) (inventory.Mut
 		}
 		if item.Desired == nil || *item.Desired != change.Current {
 			return inventory.MutationTarget{}, identity.ErrAccountStale
+		}
+		if target.Provider == provider.KubernetesSite {
+			return target, checkWorkloadAdmissionVersion(ctx, tx, target, w.AssetID, w.workloadScaleVersion)
 		}
 	}
 	return target, nil
@@ -122,7 +125,7 @@ func (s Store) processWorkloadScale(ctx context.Context, task mq.Task, w work) (
 	}
 	defer client.CloseIdleConnections()
 	if w.Status == "queued" {
-		apply, err := client.PrepareWorkloadScale(ctx, w.workloadScale)
+		apply, err := client.PrepareWorkloadScale(ctx, w.workloadScale, s.workloadDispatch(task, w, w.workloadScaleVersion))
 		switch {
 		case provider.IsFailure(err, provider.WorkloadManagedByHPA):
 			var event operationEventWrite

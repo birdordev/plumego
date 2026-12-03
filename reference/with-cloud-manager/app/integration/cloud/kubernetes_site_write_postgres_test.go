@@ -19,6 +19,7 @@ import (
 const siteWriteAccountPath = projectBudgetRoot + "/cloud-accounts/" + localKubeAccount
 const siteRolloutPath = siteWriteAccountPath + "/operation-rollout"
 const siteReviewerToken = "site-fixture-independent-workload-reviewer"
+const siteWorkloadGitVersion = "v1.31.4+k3s1"
 
 type siteWriteFixture struct {
 	db         *sql.DB
@@ -131,7 +132,11 @@ func prepareSiteWorkloadWriter(t *testing.T, collector *workloadFixture, action 
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/version" && r.Header.Get("Authorization") == "Bearer "+workloadBearer {
 			w.Header().Set("Content-Type", "application/json")
-			writeWorkloadFixture(t, w, map[string]string{"gitVersion": restartEvidenceGitVersion})
+			version := siteWorkloadGitVersion
+			if collector.siteVersion != nil {
+				version = collector.siteVersion(r)
+			}
+			writeWorkloadFixture(t, w, map[string]string{"gitVersion": version})
 			return
 		}
 		collector.serve(t, w, r)

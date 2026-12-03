@@ -31,8 +31,13 @@ func (c WorkloadScaleChange) Valid() bool {
 		c.Desired >= 0 && c.Desired <= MaxWorkloadScaleReplicas && c.Current != c.Desired
 }
 
+type WorkloadDispatch struct {
+	KubernetesVersion string
+	BeforeWrite       func(context.Context) error
+}
+
 type WorkloadScaler interface {
-	PrepareWorkloadScale(context.Context, WorkloadScaleChange) (func(context.Context) (string, error), error)
+	PrepareWorkloadScale(context.Context, WorkloadScaleChange, WorkloadDispatch) (func(context.Context) (string, error), error)
 	ObserveWorkloadScale(context.Context, WorkloadScaleChange) (ActionResult, error)
 	CloseIdleConnections()
 }

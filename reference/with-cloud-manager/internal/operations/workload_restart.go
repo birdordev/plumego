@@ -149,15 +149,7 @@ func checkWorkloadRestart(ctx context.Context, tx *sql.Tx, w *work) (inventory.M
 		if item.Generation != intent.Generation || item.Desired == nil || *item.Desired != intent.Replicas {
 			return inventory.MutationTarget{}, identity.ErrAccountStale
 		}
-		if intent.KubernetesVersion != "" {
-			version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, w.AssetID)
-			if err != nil {
-				return inventory.MutationTarget{}, err
-			}
-			if version.Version != intent.KubernetesVersion {
-				return inventory.MutationTarget{}, identity.ErrAccountStale
-			}
-		}
+		return target, checkWorkloadAdmissionVersion(ctx, tx, target, w.AssetID, intent.KubernetesVersion)
 	}
 	return target, nil
 }

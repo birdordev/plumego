@@ -16,10 +16,14 @@ func Run(ctx context.Context, component string, step func(context.Context) (bool
 	for ctx.Err() == nil {
 		worked, err := step(ctx)
 		if err != nil {
-			if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-				return nil
+			retryable := Retryable(err)
+			if stopped := ctx.Err(); stopped != nil {
+				if errors.Is(err, stopped) || retryable {
+					return nil
+				}
+				return err
 			}
-			if !Retryable(err) || ctx.Err() != nil {
+			if !retryable {
 				return err
 			}
 			if failures == 0 {

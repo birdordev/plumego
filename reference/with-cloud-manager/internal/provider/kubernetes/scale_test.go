@@ -57,15 +57,15 @@ func TestScaleStatefulSetChecksNamespaceAndLimits(t *testing.T) {
 	change := provider.WorkloadScaleChange{Current: 2, Desired: 3, WorkloadScaleTarget: provider.WorkloadScaleTarget{
 		Namespace: "foreign", Kind: "StatefulSet", Name: "queue", UID: "uid-fixture",
 	}}
-	if _, err := client.PrepareWorkloadScale(t.Context(), change); !provider.IsFailure(err, provider.Unauthorized) || calls.Load() != 0 {
+	if _, err := client.PrepareWorkloadScale(t.Context(), change, provider.WorkloadDispatch{}); !provider.IsFailure(err, provider.Unauthorized) || calls.Load() != 0 {
 		t.Fatalf("cross-namespace scale preflight made a request: %v", err)
 	}
 	change.Namespace, change.Desired = "work", 5
-	if _, err := client.PrepareWorkloadScale(t.Context(), change); !provider.IsFailure(err, provider.PreconditionFailed) || calls.Load() != 0 {
+	if _, err := client.PrepareWorkloadScale(t.Context(), change, provider.WorkloadDispatch{}); !provider.IsFailure(err, provider.PreconditionFailed) || calls.Load() != 0 {
 		t.Fatalf("scale limit failed: %v", err)
 	}
 	change.Desired = 3
-	send, err := client.PrepareWorkloadScale(t.Context(), change)
+	send, err := client.PrepareWorkloadScale(t.Context(), change, provider.WorkloadDispatch{})
 	if err != nil || send == nil || calls.Load() != 4 {
 		t.Fatalf("valid StatefulSet scale preflight failed: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestScaleStatefulSetChecksNamespaceAndLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer readOnly.CloseIdleConnections()
-	if send, err := readOnly.PrepareWorkloadScale(t.Context(), change); !provider.IsFailure(err, provider.Unsupported) || send != nil || calls.Load() != 5 {
+	if send, err := readOnly.PrepareWorkloadScale(t.Context(), change, provider.WorkloadDispatch{}); !provider.IsFailure(err, provider.Unsupported) || send != nil || calls.Load() != 5 {
 		t.Fatalf("read-only client attempted to prepare a write: %v", err)
 	}
 	if observed, err := readOnly.ObserveWorkloadScale(t.Context(), change); err != nil || observed != provider.ActionSucceeded || calls.Load() != 7 {

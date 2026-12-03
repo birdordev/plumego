@@ -34,7 +34,7 @@ func (s Store) processWorkloadRestart(ctx context.Context, task mq.Task, w work)
 	defer client.CloseIdleConnections()
 	change := w.WorkloadRestartIntent.WorkloadRestartChange
 	if w.Status == "queued" {
-		apply, err := client.PrepareWorkloadRestart(ctx, change, w.ID)
+		apply, err := client.PrepareWorkloadRestart(ctx, change, w.ID, s.workloadDispatch(task, w, w.WorkloadRestartIntent.KubernetesVersion))
 		return s.dispatchSingleMutation(ctx, task, w, apply, err, "workload_restart")
 	}
 	if w.Status == "applying" {

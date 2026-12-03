@@ -144,6 +144,8 @@ cloud-manager verify-node-drain TENANT PROJECT OPERATION_ID > node-drain.json
 
 操作中心复用现有申请、独立审批和回执流程。任务按工作负载 UID 及 Kubernetes 对象版本进行条件写入。扩缩容请求在 HPA 管理同一对象时会被拦截。滚动重启须确认新的实例已就绪，写响应丢失时通过只读身份继续核对结果。放量版本在申请时锁定，修改策略或清空白名单会拦截旧申请的首次派发。已发出的操作继续按现有流程对账。 [Kubernetes HPA](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/) · [Deployment 更新和回滚](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
 
+自建站点的工作负载读取身份需要对非资源路径 `/version` 执行 `get`。已有受理版本的扩缩容和重启会在发送前比较实时完整 `gitVersion`，包括 K3s 后缀。版本不符或无法读取时，操作以未写入失败结案。完成集群核验后，Worker 在出站前再次核对当前租约、审批、放量、账号凭据和恢复冻结。集群升级后，刷新集群及工作负载盘点，再用新的幂等键提交和审批。早期未记录受理版本的申请仍核对对象前置条件和平台授权。
+
 ## Kubernetes 集群盘点
 
 执行 `cloud-manager migrate` 后，使用已核验的云账号按地域扫描 `kubernetes-cluster`。定时计划使用同一资源类型和地域。
@@ -390,7 +392,7 @@ cloud-manager operations restart-workload tenant-id project-id \
   --idempotency-key restart-042 --if-match 7 < restart.json
 ```
 
-Worker 在写入前复核审批权限、快照记录的 UID、控制器代次与副本数，并要求原有 Pod 全部就绪。Paused、Recreate、OnDelete 或带分区的工作负载不满足派发条件。平台用 UID 与 `resourceVersion` 固定目标，一次条件更新 Pod 模板中的 `cloud-manager.plumego.io/restart-operation` 注解。扩缩容与重启共享集群的操作互斥。 [Kubernetes 条件更新](https://kubernetes.io/docs/reference/using-api/api-concepts/#updates-to-existing-resources)
+Worker 在写入前复核审批权限、快照记录的 UID、控制器代次与副本数，并要求原有 Pod 全部就绪。Paused、Recreate、OnDelete 或带分区的工作负载不满足派发条件。平台用 UID 与 `resourceVersion` 固定目标，一次条件更新 Pod 模板中的 `cloud-manager.plumego.io/restart-operation` 注解。扩缩容与重启共享集群的操作互斥。两种动作均在出站前复核租约和平台授权。 [Kubernetes 条件更新](https://kubernetes.io/docs/reference/using-api/api-concepts/#updates-to-existing-resources)
 
 成功要求该操作的注解存在、控制器代次精确推进一代，且新版副本全部可用、旧 Pod 已退出。响应断开后只用只读身份核对，撤下写入配置后仍可通过操作中心或 `retry-observation` 继续观察。若 HPA、GitOps 或其他写入推进了代次，结果进入待复核。回退 Worker 前冻结新重启并收敛已派发操作。旧 Worker 不领取新版重启队列。
 

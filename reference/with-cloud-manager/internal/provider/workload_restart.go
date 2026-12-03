@@ -18,7 +18,7 @@ func (c WorkloadRestartChange) Valid() bool {
 }
 
 type WorkloadRestarter interface {
-	PrepareWorkloadRestart(context.Context, WorkloadRestartChange, string) (func(context.Context) (string, error), error)
+	PrepareWorkloadRestart(context.Context, WorkloadRestartChange, string, WorkloadDispatch) (func(context.Context) (string, error), error)
 	ObserveWorkloadRestart(context.Context, WorkloadRestartChange, string) (ActionResult, error)
 	CloseIdleConnections()
 }

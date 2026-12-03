@@ -75,7 +75,7 @@ func TestScaleStatefulSetToZeroChecksVolumePolicyAndVersion(t *testing.T) {
 			change := provider.WorkloadScaleChange{Current: 2, Desired: 0, WorkloadScaleTarget: provider.WorkloadScaleTarget{
 				Namespace: "work", Kind: "StatefulSet", Name: "queue", UID: "uid-fixture",
 			}}
-			send, err := client.PrepareWorkloadScale(t.Context(), change)
+			send, err := client.PrepareWorkloadScale(t.Context(), change, provider.WorkloadDispatch{})
 			if tc.failure != "" {
 				if !provider.IsFailure(err, tc.failure) || send != nil || writes.Load() != 0 || (!tc.enable && calls.Load() != 0) {
 					t.Fatalf("unexpected rejected scale attempt: %v calls=%d writes=%d", err, calls.Load(), writes.Load())

@@ -35,6 +35,7 @@ type workloadFixture struct {
 	watch           func(http.ResponseWriter, *http.Request, string)
 	listVersion     func(string) string
 	mutation        func(http.ResponseWriter, *http.Request) bool
+	siteVersion     func(*http.Request) string
 }
 
 const (
