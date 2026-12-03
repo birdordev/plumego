@@ -52,7 +52,20 @@ cloud-manager verify-redfish-hardware TENANT PROJECT ACCOUNT SITE SYSTEM_UUID > 
 
 报告记录构建版本、服务 UUID、Redfish 协议版本、物理系统 UUID、电源状态、设备提供的 BIOS 版本，以及关联 BMC 的固件版本。管理路径、地址和凭据留在站点。
 
+BIOS 版本中的括号日期可使用 `年/月/日` 或 `月/日/年` 风格的数字分段。采证保留设备返回的原值，签名发布时仍逐字核对批准版本和前后报告。 [DMTF 机架服务器样例](https://redfish.dmtf.org/redfish/mockups/v1/1887)
+
 适配器交叉核对系统的 `ManagedBy` 和 BMC 的 `ManagerForServers`，并在同一轮重新读取关键资源。服务身份、版本、系统 UUID、关联或状态发生变化时，命令退出失败并省略报告。缺少这些关联的 BMC 仍可使用常规盘点。 [DMTF Redfish 数据模型](https://redfish.dmtf.org/schemas/DSP0268_2026.1.html)
+
+#### 使用 DMTF 样例复验盘点与采证
+
+准备独立的 PostgreSQL 测试库，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向它。在云管模块目录执行下列命令。测试通过临时 HTTPS 服务原样读取 DMTF 的服务根、Systems 清单、物理系统和 BMC Manager 响应，再验证平台账号登记、盘点发布和项目授权下的硬件采证。样例用于验证协议兼容性，实体设备的电源和一次性 PXE 按现场验收步骤执行。
+
+```sh
+git clone https://github.com/DMTF/Redfish-Mockup-Server.git /path/to/redfish-mockups
+git -C /path/to/redfish-mockups checkout --detach 23d21f9a3610f6b6fbb71ffc941296b159a524d2
+CLOUD_MANAGER_TEST_REDFISH_MOCKUP_DIR=/path/to/redfish-mockups/public-rackmount1 \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceRedfishDMTFRackmount$'
+```
 
 ### 裸金属电源操作
 

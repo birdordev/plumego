@@ -22,9 +22,15 @@ func TestReadHardwareObservation(t *testing.T) {
 		name, fault  string
 		want         provider.FailureKind
 		boot         string
+		bios         string
 		managerReads int32
 	}{
 		{name: "physical system observation", managerReads: 2},
+		{name: "BIOS release date", bios: "P79 v1.45 (12/06/2017)", managerReads: 2},
+		{name: "year first BIOS release date", bios: "P79 v1.45 (2017/12/06)", managerReads: 2},
+		{name: "BIOS management path", bios: "3.2.1 (/redfish/v1/Systems)", want: provider.InvalidResponse, managerReads: 2},
+		{name: "BIOS date with control character", bios: "3.2.1 (12/06/2017)\n", want: provider.InvalidResponse, managerReads: 2},
+		{name: "oversize dated BIOS version", bios: strings.Repeat("v", 85) + " (12/06/2017)", want: provider.InvalidResponse, managerReads: 2},
 		{name: "stable one-time PXE", fault: "boot-staged", boot: "once-pxe", managerReads: 2},
 		{name: "boot override drift", fault: "boot-drift", want: provider.PreconditionFailed, managerReads: 1},
 		{name: "firmware drift", fault: "firmware", want: provider.PreconditionFailed, managerReads: 2},
@@ -40,7 +46,11 @@ func TestReadHardwareObservation(t *testing.T) {
 		{name: "wrong project scope", fault: "region", want: provider.Unauthorized},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			fixture := &hardwareObservationFixture{fault: tt.fault}
+			bios := tt.bios
+			if bios == "" {
+				bios = "4.15.0"
+			}
+			fixture := &hardwareObservationFixture{fault: tt.fault, bios: bios}
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				fixture.serve(t, w, r)
 			}))
@@ -71,7 +81,7 @@ func TestReadHardwareObservation(t *testing.T) {
 				return
 			}
 			if err != nil || observed.ServiceUUID != observationServiceUUID || observed.SystemUUID != observationSystemUUID || observed.RedfishVersion != "1.16.0" ||
-				observed.BIOSVersion != "4.15.0" || observed.PowerState != "off" || observed.BootOverride != tt.boot ||
+				observed.BIOSVersion != bios || observed.PowerState != "off" || observed.BootOverride != tt.boot ||
 				!slices.Equal(observed.BMCFirmware, []string{"7.1.12.0"}) {
 				t.Fatalf("incomplete hardware observation: %+v %v", observed, err)
 			}
@@ -86,6 +96,7 @@ func TestReadHardwareObservation(t *testing.T) {
 
 type hardwareObservationFixture struct {
 	fault        string
+	bios         string
 	rootReads    atomic.Int32
 	systemReads  atomic.Int32
 	managerReads atomic.Int32
@@ -137,7 +148,7 @@ func (f *hardwareObservationFixture) serve(t *testing.T, w http.ResponseWriter, 
 		case "duplicate":
 			paths = append(paths, link{ID: observationManager + "/"})
 		}
-		machine := system{link: link{ID: observationSystem}, UUID: id, Name: "fixture", Type: "Physical", Power: "Off", BIOS: "4.15.0"}
+		machine := system{link: link{ID: observationSystem}, UUID: id, Name: "fixture", Type: "Physical", Power: "Off", BIOS: f.bios}
 		machine.Links.ManagedBy = paths
 		switch f.fault {
 		case "boot-staged":

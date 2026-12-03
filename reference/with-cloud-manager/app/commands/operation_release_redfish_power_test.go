@@ -28,6 +28,9 @@ func TestOperationReleaseVerifiesRedfishPower(t *testing.T) {
 		{name: "firmware changed", issue: "redfish_power_version_unverified", editReport: func(r *cloud.RedfishHardwareEvidence) {
 			r.Observation.BMCFirmware = []string{"7.1.13.0"}
 		}},
+		{name: "BIOS release date changed", issue: "redfish_power_version_unverified", editReport: func(r *cloud.RedfishHardwareEvidence) {
+			r.Observation.BIOSVersion = "P79 v1.45 (12/07/2017)"
+		}},
 		{name: "different physical system", issue: "redfish_power_target_mismatch", editReport: func(r *cloud.RedfishHardwareEvidence) {
 			r.Observation.SystemUUID = r.Observation.ServiceUUID
 		}},
@@ -130,7 +133,7 @@ func redfishChangeReleaseFixture(t *testing.T, action, outcome string) (releaseG
 		c := &f.policy.Cases[i]
 		c.Provider, c.Action, c.Region, c.ProviderAPIVersion = provider.Redfish, action, "site-a", version
 		c.Target = &releaseOperationTarget{ResourceKind: provider.BareMetal, AssetID: device}
-		change := &releaseRedfishChangeCase{ServiceUUID: service, BIOSVersion: "3.2.1", BMCFirmware: []string{"7.1.12.0"}}
+		change := &releaseRedfishChangeCase{ServiceUUID: service, BIOSVersion: "P79 v1.45 (12/06/2017)", BMCFirmware: []string{"7.1.12.0"}}
 		if transition.pxe {
 			c.RedfishPXE = change
 		} else {

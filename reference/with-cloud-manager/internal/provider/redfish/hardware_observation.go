@@ -15,6 +15,7 @@ const maxSystemManagers = 8
 
 var protocolVersion = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`)
 var firmwareVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+()-]{0,95}$`)
+var biosReleaseDate = regexp.MustCompile(`^ \(([0-9]{1,2}/[0-9]{1,2}/[0-9]{4}|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})\)$`)
 var managerType = regexp.MustCompile(`^#Manager\.v[0-9]+_[0-9]+_[0-9]+\.Manager$`)
 
 type HardwareObservation struct {
@@ -28,7 +29,7 @@ type HardwareObservation struct {
 }
 
 func (o HardwareObservation) VersionsValid() bool {
-	if !protocolVersion.MatchString(o.RedfishVersion) || (o.BIOSVersion != "" && !firmwareVersion.MatchString(o.BIOSVersion)) ||
+	if !protocolVersion.MatchString(o.RedfishVersion) || !validBIOSVersion(o.BIOSVersion) ||
 		len(o.BMCFirmware) == 0 || len(o.BMCFirmware) > maxSystemManagers || !slices.IsSorted(o.BMCFirmware) {
 		return false
 	}
@@ -38,6 +39,17 @@ func (o HardwareObservation) VersionsValid() bool {
 		}
 	}
 	return true
+}
+
+func validBIOSVersion(value string) bool {
+	if len(value) > 96 {
+		return false
+	}
+	if value == "" || firmwareVersion.MatchString(value) {
+		return true
+	}
+	start := strings.LastIndex(value, " (")
+	return start > 0 && firmwareVersion.MatchString(value[:start]) && biosReleaseDate.MatchString(value[start:])
 }
 
 type hardwareRoot struct {
