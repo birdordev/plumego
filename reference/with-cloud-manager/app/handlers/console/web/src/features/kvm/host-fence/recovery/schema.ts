@@ -24,6 +24,8 @@ export function observationsFor(state: string): readonly Observation[] {
     case 'defining': case 'defined': case 'undefining': return ['defined', 'absent']
     case 'starting': return ['running', 'defined', 'absent']
     case 'stopping':
+    case 'restart_stopping':
+    case 'restart_starting':
     case 'powering_on': return ['defined', 'running']
     default: return []
   }

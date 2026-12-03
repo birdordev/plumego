@@ -14,13 +14,17 @@ func runKVMShutdownJob(ctx context.Context, api KVMVMAPI, target *url.URL, agent
 	if err != nil {
 		return err
 	}
-	if job.State == "stopping" {
+	if job.State == "stopping" || job.State == "restart_stopping" {
 		return submitKVMObservation(ctx, api, target, agent, job, state, output)
 	}
-	if state != "running" && state != "defined" {
+	next := "stopping"
+	if job.State == "restart_queued" {
+		next = "restart_stopping"
+	}
+	if state != "running" && (state != "defined" || next == "restart_stopping") {
 		return errors.Join(ErrKVMUnsafeTarget, submitKVMObservation(ctx, api, target, agent, job, state, output))
 	}
-	job, err = armKVMJob(ctx, api, target, agent, job, "stopping")
+	job, err = armKVMJob(ctx, api, target, agent, job, next)
 	if err != nil {
 		return err
 	}

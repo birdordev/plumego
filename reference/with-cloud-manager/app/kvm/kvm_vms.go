@@ -16,6 +16,7 @@ const kvmVMsRoute = kvmSiteRoute + "/vms"
 const kvmVMRoute = kvmVMsRoute + "/:vm"
 const kvmVMShutdownRoute = kvmVMRoute + "/shutdown"
 const kvmVMStartRoute = kvmVMRoute + "/start"
+const kvmVMRestartRoute = kvmVMRoute + "/restart"
 const kvmVMRetirementRoute = kvmVMRoute + "/retirement"
 const kvmVMPollRoute = kvmHostRoute + "/vm-work"
 const kvmVMJobRoute = kvmVMPollRoute + "/:vm"
@@ -72,6 +73,20 @@ func (h kvmHTTP) requestVMStart(ctx context.Context, w http.ResponseWriter, r *h
 	return nil
 }
 
+func (h kvmHTTP) requestVMRestart(ctx context.Context, w http.ResponseWriter, r *http.Request, token string, scope identity.Scope, site string) error {
+	revision, ok := transport.AccountRevision(r)
+	if !ok {
+		return kvm.ErrStale
+	}
+	vm, err := h.store.RequestVMRestart(ctx, token, scope, site, router.Param(r, "vm"), revision)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Location", kvmSitePath(scope, site)+"/vms/"+url.PathEscape(vm.ID))
+	h.writeVM(w, r, http.StatusAccepted, vm)
+	return nil
+}
+
 func (h kvmHTTP) requestVMRetirement(ctx context.Context, w http.ResponseWriter, r *http.Request, token string, scope identity.Scope, site string) error {
 	revision, ok := transport.AccountRevision(r)
 	if !ok {
@@ -108,7 +123,10 @@ func (h kvmHTTP) pollVM(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	if err := decodeKVMBody(r, &agent, 1024); err != nil {
 		return err
 	}
-	plan, err := h.store.PollVM(ctx, token, scope, site, router.Param(r, "host"), agent)
+	if r.URL.RawQuery != "" && r.URL.RawQuery != "restart=1" {
+		return kvm.ErrInvalid
+	}
+	plan, err := h.store.PollVM(ctx, token, scope, site, router.Param(r, "host"), agent, r.URL.RawQuery == "restart=1")
 	if err != nil {
 		return err
 	}

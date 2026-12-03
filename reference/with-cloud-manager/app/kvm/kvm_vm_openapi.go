@@ -25,6 +25,11 @@ func kvmVMHints(hints map[string]openapi.Op, operation func(string, string, stri
 	start.Responses["412"] = review.Responses["412"]
 	start.Responses["409"] = openapi.Response{Description: "The current VM or host state does not allow starting the existing domain"}
 	hints["POST "+kvmVMStartRoute] = start
+	restart := operation("requestKVMVMRestart", "202", "A durable graceful shutdown and restart request pending independent review", true)
+	restart.Params = review.Params
+	restart.Responses["412"] = review.Responses["412"]
+	restart.Responses["409"] = openapi.Response{Description: "The VM state or host generation does not allow a restart"}
+	hints["POST "+kvmVMRestartRoute] = restart
 	retirement := operation("requestKVMVMRetirement", "202", "A persistently accepted retirement request pending review", true)
 	retirement.Params = review.Params
 	retirement.Responses["412"] = review.Responses["412"]
@@ -81,7 +86,9 @@ func kvmVMHints(hints map[string]openapi.Op, operation func(string, string, stri
 		op.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
 		op.Responses["412"] = openapi.Response{Description: "The host generation or VM task revision has changed"}
 		fields := map[string]openapi.Schema{"uuid": openapi.String, "generation": openapi.Integer}
-		if item.path != kvmVMPollRoute {
+		if item.path == kvmVMPollRoute {
+			op.Params = []openapi.Param{{Name: "restart", In: "query", Description: "Pass 1 only when the agent supports the two-step restart workflow", Schema: openapi.Integer}}
+		} else {
 			fields["revision"] = openapi.Integer
 		}
 		if item.method == "PUT" {

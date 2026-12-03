@@ -1,0 +1,17 @@
+{
+  "kvm.restart.request": "申请优雅重启",
+  "kvm.restart.description": "独立审批通过后，代理先关机，确认同一台持久虚拟机已停止，再重新开机。关机期间如授权失效或宿主机进入排空，虚拟机会保持关机。",
+  "kvm.restart.pending_review": "重启待审批",
+  "kvm.restart.queued": "重启已排队",
+  "kvm.restart.stopping": "正在为重启关机",
+  "kvm.restart.waiting_to_start": "已确认关机，等待开机",
+  "kvm.restart.starting": "关机后正在开机",
+  "kvm.restart.cancel_start": "拒绝本步骤会让虚拟机保持关机。",
+  "kvm.restart.approved": "重启已批准",
+  "kvm.restart.rejected": "重启已取消",
+  "kvm.restart.shutdown_dispatched": "已授权重启关机",
+  "kvm.restart.shutdown_observed": "已确认关机",
+  "kvm.restart.stop_only": "虚拟机保持关机",
+  "kvm.restart.start_dispatched": "已授权重启开机",
+  "kvm.restart.complete": "重启已完成"
+}

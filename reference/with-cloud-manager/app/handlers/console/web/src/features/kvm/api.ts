@@ -37,12 +37,13 @@ export function readVM(target: string, signal: AbortSignal) {
   return request(target, { signal }, vmDetail)
 }
 
-export type VMAction = 'shutdown' | 'start' | 'retirement' | 'approve' | 'reject'
+export type VMAction = 'shutdown' | 'start' | 'restart' | 'retirement' | 'approve' | 'reject'
 
 export function changeVM(target: string, action: VMAction, match: number, signal: AbortSignal) {
   switch (action) {
     case 'shutdown':
     case 'start':
+    case 'restart':
     case 'retirement':
       return request(target + '/' + action, { method: 'POST', match, signal }, vmDetail)
     case 'approve':

@@ -63,7 +63,8 @@ func inventoryMatchesDomains(host kvm.Host, records []kvm.VM, domains []string) 
 		}
 		switch vm.State {
 		case "defining", "defined", "starting", "running", "shutdown_requested", "shutdown_queued", "stopping", "stopped",
-			"start_requested", "start_queued", "powering_on", "retire_requested", "retire_queued", "undefining":
+			"start_requested", "start_queued", "powering_on", "retire_requested", "retire_queued", "undefining",
+			"restart_requested", "restart_queued", "restart_stopping", "restart_start_queued", "restart_starting":
 			delete(remaining, vm.ID)
 		default:
 			return false
@@ -101,7 +102,8 @@ func matchesResidentState(recorded, observed string) bool {
 		return false
 	}
 	switch recorded {
-	case "starting", "running", "shutdown_requested", "shutdown_queued", "stopping", "powering_on":
+	case "starting", "running", "shutdown_requested", "shutdown_queued", "stopping", "powering_on",
+		"restart_requested", "restart_queued", "restart_stopping", "restart_starting":
 		return true
 	default:
 		return false

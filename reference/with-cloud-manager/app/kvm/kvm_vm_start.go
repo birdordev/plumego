@@ -10,13 +10,17 @@ import (
 )
 
 func runKVMStartJob(ctx context.Context, api KVMVMAPI, target *url.URL, agent kvm.AgentIdentity, job kvm.VM, output io.Writer, runner KVMVMRunner) error {
-	if job.State == "powering_on" {
+	if job.State == "powering_on" || job.State == "restart_starting" {
 		return observeKVMStart(ctx, api, target, agent, job, output, runner.Read)
 	}
 	if err := verifyKVMStart(ctx, api, target, agent, job, output, runner); err != nil {
 		return err
 	}
-	job, err := armKVMJob(ctx, api, target, agent, job, "powering_on")
+	next := "powering_on"
+	if job.State == "restart_start_queued" {
+		next = "restart_starting"
+	}
+	job, err := armKVMJob(ctx, api, target, agent, job, next)
 	if err != nil {
 		return err
 	}

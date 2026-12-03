@@ -22,6 +22,15 @@ func (s Store) ReviewVM(ctx context.Context, token string, scope identity.Scope,
 			return err
 		}
 		switch v.State {
+		case "restart_requested", "restart_queued", "restart_start_queued":
+			if v.Revision != revision {
+				return ErrStale
+			}
+			if err := reviewVMRestart(ctx, tx, actor, site, v, member, review.Decision); err != nil {
+				return err
+			}
+			result, err = readVM(ctx, tx, actor, site, id, false)
+			return err
 		case "start_requested", "start_queued":
 			if v.Revision != revision {
 				return ErrStale

@@ -1,0 +1,17 @@
+{
+  "kvm.restart.request": "申請優雅重新啟動",
+  "kvm.restart.description": "獨立核准後，代理程式先關機，確認同一部持久虛擬機器已停止，再重新開機。關機期間如授權失效或主機進入排空，虛擬機器會維持關機。",
+  "kvm.restart.pending_review": "重新啟動待審批",
+  "kvm.restart.queued": "重新啟動已排程",
+  "kvm.restart.stopping": "正在為重新啟動關機",
+  "kvm.restart.waiting_to_start": "已確認關機，等待開機",
+  "kvm.restart.starting": "關機後正在開機",
+  "kvm.restart.cancel_start": "拒絕此步驟會讓虛擬機器維持關機。",
+  "kvm.restart.approved": "重新啟動已核准",
+  "kvm.restart.rejected": "重新啟動已取消",
+  "kvm.restart.shutdown_dispatched": "已授權重新啟動關機",
+  "kvm.restart.shutdown_observed": "已確認關機",
+  "kvm.restart.stop_only": "虛擬機器維持關機",
+  "kvm.restart.start_dispatched": "已授權重新啟動開機",
+  "kvm.restart.complete": "重新啟動已完成"
+}

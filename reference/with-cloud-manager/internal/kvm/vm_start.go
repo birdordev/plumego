@@ -78,6 +78,7 @@ func reviewVMStart(ctx context.Context, tx *sql.Tx, actor identity.Scope, site s
 
 func settleVMStart(ctx context.Context, tx *sql.Tx, id, state, evidence string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE cmp_kvm_vms SET state=$2,observation=$3,revision=revision+1,
+		restart_generation=0,
 		start_requester_id='',start_requester_revision=0,start_reviewer_id='',start_reviewer_revision=0,
 		shutdown_requester_id=CASE WHEN $2='running' THEN '' ELSE shutdown_requester_id END,
 		shutdown_requester_revision=CASE WHEN $2='running' THEN 0 ELSE shutdown_requester_revision END,

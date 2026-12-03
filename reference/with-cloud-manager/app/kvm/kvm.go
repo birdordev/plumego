@@ -102,6 +102,7 @@ func Register(app *core.App, store kvm.Store) error {
 		app.Post(kvmLiveMigrationAgentRoute, h.endpoint(h.applyLiveMigrationCommand)),
 		app.Post(kvmVMShutdownRoute, h.endpoint(h.requestVMShutdown)),
 		app.Post(kvmVMStartRoute, h.endpoint(h.requestVMStart)),
+		app.Post(kvmVMRestartRoute, h.endpoint(h.requestVMRestart)),
 		app.Post(kvmVMRetirementRoute, h.endpoint(h.requestVMRetirement)),
 		app.Post(kvmVMRoute+"/review", h.endpoint(h.reviewVM)),
 		app.Post(kvmVMPollRoute, h.endpoint(h.pollVM)),

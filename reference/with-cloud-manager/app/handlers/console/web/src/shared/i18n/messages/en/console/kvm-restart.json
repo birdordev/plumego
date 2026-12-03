@@ -1,0 +1,17 @@
+{
+  "kvm.restart.request": "Request graceful restart",
+  "kvm.restart.description": "After independent approval, the agent shuts down the guest and waits until the same persistent VM is offline before starting it. If authorization is lost or the host enters drain during shutdown, the VM stays off.",
+  "kvm.restart.pending_review": "Restart pending approval",
+  "kvm.restart.queued": "Restart queued",
+  "kvm.restart.stopping": "Shutting down for restart",
+  "kvm.restart.waiting_to_start": "Shutdown confirmed, waiting to start",
+  "kvm.restart.starting": "Starting after shutdown",
+  "kvm.restart.cancel_start": "Rejecting this step keeps the VM off.",
+  "kvm.restart.approved": "Restart approved",
+  "kvm.restart.rejected": "Restart canceled",
+  "kvm.restart.shutdown_dispatched": "Restart shutdown authorized",
+  "kvm.restart.shutdown_observed": "Offline state confirmed",
+  "kvm.restart.stop_only": "VM left stopped",
+  "kvm.restart.start_dispatched": "Restart start authorized",
+  "kvm.restart.complete": "Restart completed"
+}

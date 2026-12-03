@@ -89,11 +89,12 @@ func fencedVMRecoveryResult(state, observed string) string {
 		}
 	case "defined":
 		switch state {
-		case "defining", "defined", "starting", "stopping", "powering_on", "undefining":
+		case "defining", "defined", "starting", "stopping", "powering_on", "undefining", "restart_stopping", "restart_starting":
 			return "stopped"
 		}
 	case "running":
-		if state == "starting" || state == "stopping" || state == "powering_on" {
+		switch state {
+		case "starting", "stopping", "powering_on", "restart_stopping", "restart_starting":
 			return "running"
 		}
 	}
@@ -124,7 +125,7 @@ func applyFencedVMRecovery(ctx context.Context, tx *sql.Tx, v vmRecord, r Fenced
 	_, err := tx.ExecContext(ctx, `UPDATE cmp_kvm_vms SET state=$2,observation=$3,revision=revision+1,
 		shutdown_requester_id=$4,shutdown_requester_revision=$5,shutdown_reviewer_id=$6,shutdown_reviewer_revision=$7,
 		retire_requester_id=$8,retire_requester_revision=$9,retire_reviewer_id=$10,retire_reviewer_revision=$11,
-		updated_at=clock_timestamp() WHERE vm_id=$1::uuid`, v.ID, next, r.Observed,
+		restart_generation=0,updated_at=clock_timestamp() WHERE vm_id=$1::uuid`, v.ID, next, r.Observed,
 		v.shutdownRequester, v.shutdownRequesterRevision, v.shutdownReviewer, v.shutdownReviewerRevision,
 		v.retireRequester, v.retireRequesterRevision, v.retireReviewer, v.retireReviewerRevision)
 	return err

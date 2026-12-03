@@ -47,7 +47,8 @@ const observedVMFilter = `
 		AND p.generation<=$5 AND p.consumed_at IS NOT NULL
 		AND p.released_at IS NULL AND p.expired_at IS NULL
 		AND v.state IN ('defining','defined','starting','running','shutdown_requested','shutdown_queued','stopping','stopped',
-		               'start_requested','start_queued','powering_on','retire_requested','retire_queued','undefining')
+		               'start_requested','start_queued','powering_on','retire_requested','retire_queued','undefining',
+		               'restart_requested','restart_queued','restart_stopping','restart_start_queued','restart_starting')
 		AND v.vm_id IN (SELECT value::uuid FROM jsonb_array_elements_text($6::jsonb))`
 
 func (s Store) LookupVMInventory(ctx context.Context, token string, scope identity.Scope, site, id string, query VMInventoryQuery) (VMInventory, error) {

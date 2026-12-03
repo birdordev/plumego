@@ -12,6 +12,9 @@ const vmStates = new Map(Object.entries({
   defined: translate('ui.to_be_started'), starting: translate('ui.starting'), running: translate('ui.running'), shutdown_requested: translate('ui.off_line_pending_approval'),
   shutdown_queued: translate('ui.shutdown_lined_up'), stopping: translate('ui.shutting_down'), stopped: translate('ui.closed'),
   start_requested: translate('kvm.start.pending_review'), start_queued: translate('kvm.start.queued'), powering_on: translate('ui.starting'),
+  restart_requested: translate('kvm.restart.pending_review'), restart_queued: translate('kvm.restart.queued'),
+  restart_stopping: translate('kvm.restart.stopping'), restart_start_queued: translate('kvm.restart.waiting_to_start'),
+  restart_starting: translate('kvm.restart.starting'),
   retire_requested: translate('ui.retired_pending_approval'),
   retire_queued: translate('ui.retired_in_line'), undefining: translate('ui.retired_ec36d638'), retired: translate('ui.retired'),
 }))

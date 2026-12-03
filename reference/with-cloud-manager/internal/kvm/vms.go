@@ -46,6 +46,7 @@ type vmRecord struct {
 	startRequesterRevision, startReviewerRevision       int64
 	retireRequester, retireReviewer                     string
 	retireRequesterRevision, retireReviewerRevision     int64
+	restartGeneration                                   int64
 }
 
 const vmColumns = `v.vm_id::text,p.placement_id,p.host_id,p.generation,p.network_id,p.storage_pool,p.boot_volume,
@@ -56,7 +57,7 @@ const vmColumns = `v.vm_id::text,p.placement_id,p.host_id,p.generation,p.network
 	v.retire_requester_id,v.retire_reviewer_id,v.retire_requester_revision,v.retire_reviewer_revision,
 	COALESCE(host(p.ipv4),''),COALESCE(n.subnet::text,''),COALESCE(host(n.gateway),''),
 	COALESCE(i.image_id,''),COALESCE(i.sha256,''),COALESCE(i.size_bytes,0),COALESCE(p.shared_storage_pool_id,''),
-	COALESCE(p.placement_group_id,''),COALESCE(p.placement_group_policy,'')`
+	COALESCE(p.placement_group_id,''),COALESCE(p.placement_group_policy,''),v.restart_generation`
 const vmFrom = ` FROM cmp_kvm_vms AS v JOIN cmp_kvm_placements AS p USING (placement_id)
 	LEFT JOIN cmp_kvm_ipv4_pools AS n ON (n.tenant_id,n.project_id,n.site_id,n.network_id)=(p.tenant_id,p.project_id,p.site_id,p.ipam_network_id)
 	LEFT JOIN cmp_kvm_boot_images AS i ON (i.tenant_id,i.project_id,i.site_id,i.image_id)=(p.tenant_id,p.project_id,p.site_id,p.image_id)`
@@ -69,7 +70,7 @@ func scanVM(row interface{ Scan(...any) error }) (vmRecord, error) {
 		&v.shutdownRequester, &v.shutdownReviewer, &v.shutdownRequesterRevision, &v.shutdownReviewerRevision,
 		&v.startRequester, &v.startReviewer, &v.startRequesterRevision, &v.startReviewerRevision,
 		&v.retireRequester, &v.retireReviewer, &v.retireRequesterRevision, &v.retireReviewerRevision, &v.Address, &v.Subnet, &v.Gateway,
-		&v.ImageID, &v.ImageSHA256, &v.ImageSizeBytes, &v.SharedStoragePool, &v.Group.ID, &v.Group.Policy)
+		&v.ImageID, &v.ImageSHA256, &v.ImageSizeBytes, &v.SharedStoragePool, &v.Group.ID, &v.Group.Policy, &v.restartGeneration)
 	v.MAC = IPv4MAC(v.Address)
 	return v, err
 }
