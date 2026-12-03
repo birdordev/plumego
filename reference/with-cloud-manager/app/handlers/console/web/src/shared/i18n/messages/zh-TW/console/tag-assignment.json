@@ -1,8 +1,8 @@
 {
-  "ui.account_tag_assignment": "標籤歸屬規則",
-  "ui.account_tag_assignment_description": "盤點依標籤鍵和值精確比對。目標專案須擁有或獲得此帳號的共用授權，儲存需具備受影響專案的管理權限。",
+  "ui.account_tag_assignment": "資產歸屬規則",
+  "ui.account_tag_assignment_description": "盤點先套用遠端專案繫結，再依標籤鍵和值精確比對。目標專案必須擁有或獲共用此帳號，儲存時須具備受影響專案的管理權限。",
   "ui.account_tag_assignment_invalid": "請檢查標籤鍵、值和目標專案。每組鍵和值只能出現一次，最多儲存 128 條。",
-  "ui.account_tag_assignment_saved": "標籤歸屬規則已儲存，將在後續盤點中套用。",
+  "ui.account_tag_assignment_saved": "資產歸屬規則已儲存，將於後續盤點套用。",
   "ui.account_tag_assignment_revision": "規則版本 {{0}}",
   "ui.account_tag_assignment_rule": "規則 {{0}}",
   "ui.account_tag_assignment_key": "標籤鍵",
@@ -10,5 +10,13 @@
   "ui.account_tag_assignment_target": "目標專案",
   "ui.account_tag_assignment_remove": "移除規則",
   "ui.account_tag_assignment_add": "新增規則",
-  "ui.account_tag_assignment_save": "儲存歸屬規則"
+  "ui.account_tag_assignment_save": "儲存歸屬規則",
+  "ui.account_remote_project_bindings": "遠端專案繫結",
+  "ui.account_remote_project_bindings_description": "將供應商專案或資源群組繫結至本機專案。手動歸屬保有優先權。",
+  "ui.account_binding_tencent_project": "騰訊雲專案 ID",
+  "ui.account_binding_alibaba_resource_group": "阿里雲資源群組 ID",
+  "ui.account_binding_huawei_iam_project": "華為雲 IAM 專案 ID",
+  "ui.account_binding_add": "新增繫結",
+  "ui.account_binding_remove": "移除繫結",
+  "ui.account_binding_duplicate": "同一個遠端專案 ID 只能出現一次。"
 }

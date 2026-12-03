@@ -20,7 +20,7 @@ func (s Store) ScanPage(ctx context.Context, claim Claim, adapter provider.Disco
 	}
 	page, err := adapter.Discover(ctx, scope, claim.cursor)
 	if err == nil {
-		err = validateObservationPage(scope.Kind, page, claim.cursor)
+		err = validateObservationPage(scope, page, claim.cursor)
 	}
 	var next Claim
 	var done bool
@@ -44,17 +44,19 @@ func (s Store) ScanPage(ctx context.Context, claim Claim, adapter provider.Disco
 	return next, done, err
 }
 
-func validateObservationPage(kind provider.Kind, page provider.Page, cursor string) error {
+func validateObservationPage(scope provider.Scope, page provider.Page, cursor string) error {
 	if err := page.Validate(cursor); err != nil {
 		return err
 	}
+	kind := scope.Kind
 	for _, object := range page.Objects {
 		if (kind == provider.LoadBalancer) != (object.LoadBalancer != nil) ||
 			(kind == provider.DatabaseInstance) != (object.Database != nil) ||
 			(kind == provider.ObjectBucket) != (object.Bucket != nil) ||
 			(kind == provider.CacheInstance) != (object.Cache != nil) ||
 			(kind == provider.KubernetesCluster) != (object.Cluster != nil) ||
-			(object.Volume != nil && kind != provider.Volume) || (object.InstanceType != "" && kind != provider.Instance) {
+			(object.Volume != nil && kind != provider.Volume) || (object.InstanceType != "" && kind != provider.Instance) ||
+			(object.RemoteProject != "" && (kind != provider.Instance || !provider.ValidRemoteProject(scope.Provider, object.RemoteProject))) {
 			return &provider.Failure{Kind: provider.InvalidResponse}
 		}
 	}
@@ -136,7 +138,7 @@ func (s Store) ConfirmMissingWithCredentialRevision(ctx context.Context, key Key
 		if object.ID != id {
 			return false, &provider.Failure{Kind: provider.InvalidResponse}
 		}
-		if err := validateObservationPage(scope.Kind, provider.Page{Objects: []provider.Object{object}}, ""); err != nil {
+		if err := validateObservationPage(*scope, provider.Page{Objects: []provider.Object{object}}, ""); err != nil {
 			return false, err
 		}
 	}

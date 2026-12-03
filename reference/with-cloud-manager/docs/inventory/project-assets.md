@@ -174,9 +174,9 @@ CLI 使用 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN`，先写入目�
 
 显式归属由资源独立管理。转移后，目标项目成员可通过资产列表、历史、导出和拓扑查看该资源。云账号共享继续适用于继承账号归属的资源，显式归属只向其所属项目开放。拓扑会独立校验来源与目标的可见性。转移和审计同事务提交，后续盘点保留归属。
 
-### 标签归属规则
+### 资产归属规则
 
-执行 `cloud-manager migrate` 应用 `0308_asset_tag_rule_sets` 后，归属项目管理员可在「云账号 → 标签归属规则」查看和编辑规则，也可使用 CLI。
+执行 `cloud-manager migrate` 应用 `0308_asset_tag_rule_sets` 和 `0309_asset_remote_project_bindings` 后，归属项目管理员可在「云账号 → 资产归属规则」查看和编辑规则，也可使用 CLI。启用远端绑定前升级所有 API 和盘点进程，并排空旧版本的在途盘点。
 
 ```sh
 cloud-manager cloud-accounts tag-assignment TENANT PROJECT ACCOUNT
@@ -189,9 +189,23 @@ API 使用 `GET` 和 `PUT` 访问 `/v1/tenants/{tenant}/projects/{project}/cloud
 {"account_revision":"1","rules":[{"key":"team","value":"ops","target_project":"ops"}]}
 ```
 
-首次配置的规则版本为 `0`。迁移为已有规则分配版本，兼容原来的逐条 SQL 增删改并推进版本。一次保存可替换最多 128 条规则，`rules: []` 清空规则。提交相同的规则沿用原版本。规则或账号换版时返回 412。写入须有账号归属项目、旧规则和新规则涉及的项目，以及当前仍使用自动归属的受影响项目的管理权限。目标须拥有账号或已有共享授权。变更与项目审计同事务提交，审计记录账号与规则版本。
+首次配置的规则版本为 `0`。迁移为已有规则分配版本，兼容原来的逐条 SQL 增删改并推进版本。一次保存可替换最多 128 条标签规则，`rules: []` 清空标签规则。提交相同的配置沿用原版本。规则或账号换版时返回 412。写入须有账号归属项目、旧规则和新规则涉及的项目，以及当前仍使用自动归属的受影响项目的管理权限。目标须拥有账号或已有共享授权。变更与项目审计同事务提交，审计记录账号与规则版本。
 
-后续盘点页使用已提交的最新规则。单一匹配项目必须已有该账号访问权。多项目冲突或目标项目失去账号授权时，资源在账号所属项目标记为 `pending`，可由管理员处理。确认无匹配时继承账号归属。厂商未返回标签时保留已有自动归属。手工转移后的资源保留显式归属。
+腾讯云 CVM、阿里云 ECS 和华为云 ECS 实例还支持 `remote_project_bindings`。每个账号内最多绑定 128 个唯一的远端标识。与标签规则共用版本、权限和审计。省略字段或传 `null` 时保留现有绑定，传 `[]` 时清空。腾讯云示例使用默认项目 ID `0`。
+
+```json
+{"account_revision":"1","rules":[],"remote_project_bindings":[{"remote_project":"0","target_project":"ops"}]}
+```
+
+| 厂商 | 盘点所用的远端标识 | 接口返回的 `remote_project_kind` |
+| --- | --- | --- |
+| 腾讯云 | CVM `Placement.ProjectId`，显式返回 `0` 表示默认项目。 [腾讯云 CVM 数据类型](https://www-sg.tencentcloud.com/document/product/213/15753) | `tencent_project` |
+| 阿里云 | ECS `ResourceGroupId`。 [阿里云 ECS 实例查询](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describeinstances) | `alibaba_resource_group` |
+| 华为云 | ECS 响应中已核对的 `tenant_id`，对应绑定到账号凭据的 IAM 项目。 [华为云 ECS 实例列表](https://support.huaweicloud.com/intl/en-us/api-ecs/ecs_02_0107.html) | `huawei_iam_project` |
+
+后续盘点页按显式归属、远端项目绑定、标签规则、账号默认归属的顺序处理。远端绑定生效时资产返回 `ownership_source: remote_project`。目标共享被撤销时，资产立即对原目标隐藏，并在账号所属项目标记为 `pending`。配置了远端绑定但厂商未提供标识时，只有仍与原绑定一致的已确认归属会保留，其他实例进入 `pending`。远端项目确认无匹配时再评估标签，标签冲突或缺少必要的回退证据会进入 `pending`。手工转移后的资源保留显式归属。
+
+回退旧版本前，通过接口清空远端绑定，在当前版本完成涉及账号的实例盘点，并核对其归属来源已经收敛。保留迁移和版本记录。
 
 AWS 使用受支持资源的标签。OpenStack 使用返回的 `key=value` 字符串标签。Nova 支持 2.26 微版本的站点可在账号配置中设置 `"nova_tags": true`。厂商标签仅用于和配置的规则匹配。资产 API 返回归属来源及版本。
 

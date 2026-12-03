@@ -73,10 +73,10 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 	const secret = "fixture-access-secret"
 	const huaweiToken = "fixture-huawei-iam-token"
 	const nextAli = "fixture+/=cursor"
-	for _, item := range []struct{ name, cli, account, region, cursor, identity string }{
-		{provider.TencentCVM, "tencent", "100000000001", "ap-guangzhou", "1", "100000000001"},
-		{provider.AlibabaECS, "alibaba", "1000000000000002", "cn-hangzhou", nextAli, "1000000000000002"},
-		{provider.HuaweiECS, "huawei", domain, "cn-north-4", firstHuawei, domain + ":" + project},
+	for _, item := range []struct{ name, cli, account, region, cursor, identity, remoteProject string }{
+		{provider.TencentCVM, "tencent", "100000000001", "ap-guangzhou", "1", "100000000001", "0"},
+		{provider.AlibabaECS, "alibaba", "1000000000000002", "cn-hangzhou", nextAli, "1000000000000002", "rg-ecs1"},
+		{provider.HuaweiECS, "huawei", domain, "cn-north-4", firstHuawei, domain + ":" + project, project},
 	} {
 		t.Run(item.cli, func(t *testing.T) {
 			var identityWrong, redirect, scopeWrong, ruleThrottled, pageDenied, pageRepeats atomic.Bool
@@ -202,13 +202,13 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 				}
 				switch item.name {
 				case provider.TencentCVM:
-					write(fmt.Sprintf(`{"Response":{"TotalCount":2,"InstanceSet":[{"InstanceId":"ins-%d","InstanceName":"fixture-cvm","InstanceState":"RUNNING","ImageId":"img-1","Placement":{"Zone":"ap-guangzhou-1"},"VirtualPrivateCloud":{"VpcId":"vpc-1","SubnetId":"subnet-1"},"SecurityGroupIds":["sg-1"],"SystemDisk":{"DiskId":"disk-1"}}]}}`, position))
+					write(fmt.Sprintf(`{"Response":{"TotalCount":2,"InstanceSet":[{"InstanceId":"ins-%d","InstanceName":"fixture-cvm","InstanceState":"RUNNING","ImageId":"img-1","Placement":{"Zone":"ap-guangzhou-1","ProjectId":0},"VirtualPrivateCloud":{"VpcId":"vpc-1","SubnetId":"subnet-1"},"SecurityGroupIds":["sg-1"],"SystemDisk":{"DiskId":"disk-1"}}]}}`, position))
 				case provider.AlibabaECS:
 					next := nextAli
 					if resumed && !repeats {
 						next = ""
 					}
-					write(fmt.Sprintf(`{"NextToken":%q,"Instances":{"Instance":[{"InstanceId":"i-%d","InstanceName":"fixture-ecs","Status":"Running","RegionId":%q,"ImageId":"m-1","ZoneId":"cn-hangzhou-a","VpcAttributes":{"VpcId":"vpc-1","VSwitchId":"vsw-1"},"SecurityGroupIds":{"SecurityGroupId":["sg-1"]}}]}}`, next, position, item.region))
+					write(fmt.Sprintf(`{"NextToken":%q,"Instances":{"Instance":[{"InstanceId":"i-%d","InstanceName":"fixture-ecs","Status":"Running","RegionId":%q,"ImageId":"m-1","ZoneId":"cn-hangzhou-a","ResourceGroupId":"rg-ecs1","VpcAttributes":{"VpcId":"vpc-1","VSwitchId":"vsw-1"},"SecurityGroupIds":{"SecurityGroupId":["sg-1"]}}]}}`, next, position, item.region))
 				case provider.HuaweiECS:
 					id, links := firstHuawei, ""
 					if resumed && !repeats {
@@ -266,9 +266,12 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 				t.Fatal(err)
 			}
 			var remote, mode string
-			if err := db.QueryRowContext(ctx, "SELECT remote_identity,mode FROM cmp_cloud_accounts WHERE account_id=$1", item.cli).Scan(&remote, &mode); err != nil || remote != item.identity || mode != "read_only" {
+			var accountRevision int64
+			if err := db.QueryRowContext(ctx, "SELECT remote_identity,mode,credential_revision FROM cmp_cloud_accounts WHERE account_id=$1", item.cli).Scan(&remote, &mode, &accountRevision); err != nil || remote != item.identity || mode != "read_only" {
 				t.Fatalf("incorrect account binding: %s %s %v", remote, mode, err)
 			}
+			scheduleResponse(t, app, http.MethodPut, base+"/cloud-accounts/"+item.cli+"/tag-assignment", bearer, `"0"`,
+				fmt.Sprintf(`{"account_revision":"%d","rules":[],"remote_project_bindings":[{"remote_project":%q,"target_project":"project"}]}`, accountRevision, item.remoteProject), http.StatusOK)
 			redirect.Store(true)
 			if err := cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport); !provider.IsFailure(err, provider.InvalidResponse) {
 				t.Fatalf("redirect accepted: %v", err)
@@ -302,6 +305,11 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 			var assets struct{ Data inventory.Assets }
 			if err := json.Unmarshal(w.Body.Bytes(), &assets); err != nil || w.Code != http.StatusOK || len(assets.Data.Items) != 2 || assets.Data.Items[0].Provider != item.name {
 				t.Fatalf("asset API mismatch %d %s: %v", w.Code, w.Body, err)
+			}
+			for _, asset := range assets.Data.Items {
+				if asset.OwnershipSource != "remote_project" {
+					t.Fatalf("provider project evidence did not assign the asset: %+v", asset)
+				}
 			}
 			verifyPreservation := captureInventoryPreservationFixture(t, db, bearer, assets.Data.Items)
 			verifyPreservation("insufficient_complete_scans", "insufficient_complete_scans")

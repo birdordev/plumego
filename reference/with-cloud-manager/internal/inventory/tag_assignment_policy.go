@@ -14,6 +14,7 @@ import (
 
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/pgretry"
+	"with-cloud-manager/internal/provider"
 )
 
 const maxTagAssignmentRules = 128
@@ -25,14 +26,17 @@ type TagAssignmentRule struct {
 }
 
 type TagAssignmentPolicy struct {
-	Revision        int64               `json:"revision,string"`
-	AccountRevision int64               `json:"account_revision,string"`
-	Rules           []TagAssignmentRule `json:"rules"`
+	Revision        int64                  `json:"revision,string"`
+	AccountRevision int64                  `json:"account_revision,string"`
+	Rules           []TagAssignmentRule    `json:"rules"`
+	RemoteKind      string                 `json:"remote_project_kind,omitempty"`
+	Bindings        []RemoteProjectBinding `json:"remote_project_bindings"`
 }
 
 type TagAssignmentInput struct {
-	AccountRevision int64               `json:"account_revision,string"`
-	Rules           []TagAssignmentRule `json:"rules"`
+	AccountRevision int64                  `json:"account_revision,string"`
+	Rules           []TagAssignmentRule    `json:"rules"`
+	Bindings        []RemoteProjectBinding `json:"remote_project_bindings,omitempty"`
 }
 
 func (input TagAssignmentInput) normalizedRules() ([]TagAssignmentRule, bool) {
@@ -63,7 +67,7 @@ func (s Store) GetTagAssignmentPolicy(ctx context.Context, token string, scope T
 		if err != nil {
 			return err
 		}
-		policy.AccountRevision, err = tagAssignmentAccountRevision(ctx, tx, actor, account, false)
+		_, err = loadTagAssignmentAccount(ctx, tx, actor, account, false, &policy)
 		if err != nil {
 			return err
 		}
@@ -86,7 +90,7 @@ func (s Store) ReplaceTagAssignmentPolicy(ctx context.Context, token string, sco
 			if err != nil {
 				return err
 			}
-			policy.AccountRevision, err = tagAssignmentAccountRevision(ctx, tx, actor, account, true)
+			vendor, err := loadTagAssignmentAccount(ctx, tx, actor, account, true, &policy)
 			if err != nil {
 				return err
 			}
@@ -104,14 +108,29 @@ func (s Store) ReplaceTagAssignmentPolicy(ctx context.Context, token string, sco
 			if err := readTagAssignmentPolicy(ctx, tx, actor, account, &policy); err != nil {
 				return err
 			}
-			if slices.Equal(policy.Rules, rules) {
+			bindings, valid := normalizeRemoteBindings(vendor, input.Bindings)
+			if !valid {
+				return identity.ErrAccountInvalid
+			}
+			if bindings == nil {
+				bindings = policy.Bindings
+			}
+			if slices.Equal(policy.Rules, rules) && slices.Equal(policy.Bindings, bindings) {
 				return nil
 			}
-			if err := authorizeTagAssignmentTargets(ctx, tx, actor, account, policy.Rules, rules); err != nil {
+			if err := authorizeAssignmentTargets(ctx, tx, actor, account, assignmentProjects(policy.Rules, policy.Bindings),
+				assignmentProjects(rules, bindings)); err != nil {
 				return err
 			}
-			if err := writeTagAssignmentRules(ctx, tx, actor, account, rules); err != nil {
-				return err
+			if !slices.Equal(policy.Rules, rules) {
+				if err := writeTagAssignmentRules(ctx, tx, actor, account, rules); err != nil {
+					return err
+				}
+			}
+			if !slices.Equal(policy.Bindings, bindings) {
+				if err := writeRemoteProjectBindings(ctx, tx, actor, account, bindings); err != nil {
+					return err
+				}
 			}
 			if err := readTagAssignmentPolicy(ctx, tx, actor, account, &policy); err != nil {
 				return err
@@ -130,27 +149,33 @@ func validTagAssignmentAccount(account string) bool {
 	return account != "" && len(account) <= 256 && strings.IndexFunc(account, unicode.IsControl) < 0
 }
 
-func tagAssignmentAccountRevision(ctx context.Context, tx *sql.Tx, actor identity.Scope, account string, lock bool) (int64, error) {
-	query := `SELECT credential_revision FROM cmp_cloud_accounts WHERE (tenant_id,project_id,account_id)=($1,$2,$3)`
+func loadTagAssignmentAccount(ctx context.Context, tx *sql.Tx, actor identity.Scope, account string, lock bool, policy *TagAssignmentPolicy) (string, error) {
+	query := `SELECT credential_revision,provider FROM cmp_cloud_accounts WHERE (tenant_id,project_id,account_id)=($1,$2,$3)`
 	if lock {
 		query += " FOR UPDATE"
 	}
-	var revision int64
-	err := tx.QueryRowContext(ctx, query, actor.Tenant, actor.Project, account).Scan(&revision)
+	var vendor string
+	err := tx.QueryRowContext(ctx, query, actor.Tenant, actor.Project, account).Scan(&policy.AccountRevision, &vendor)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, identity.ErrForbidden
+		return "", identity.ErrForbidden
 	}
-	return revision, err
+	policy.RemoteKind = provider.RemoteProjectKind(vendor)
+	return vendor, err
 }
 
 func readTagAssignmentPolicy(ctx context.Context, tx *sql.Tx, actor identity.Scope, account string, policy *TagAssignmentPolicy) error {
-	var raw []byte
+	var raw, bindings []byte
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT revision FROM cmp_asset_tag_rule_sets WHERE (tenant_id,account_id)=($1,$2)),0),
 		COALESCE((SELECT jsonb_agg(jsonb_build_object('key',tag_key,'value',tag_value,'target_project',project_id)
-		  ORDER BY tag_key COLLATE "C",tag_value COLLATE "C") FROM cmp_asset_tag_rules WHERE (tenant_id,account_id)=($1,$2)),'[]'::jsonb)`,
-		actor.Tenant, account).Scan(&policy.Revision, &raw)
+		  ORDER BY tag_key COLLATE "C",tag_value COLLATE "C") FROM cmp_asset_tag_rules WHERE (tenant_id,account_id)=($1,$2)),'[]'::jsonb),
+		COALESCE((SELECT jsonb_agg(jsonb_build_object('remote_project',remote_project,'target_project',project_id)
+		  ORDER BY remote_project COLLATE "C") FROM cmp_asset_remote_project_bindings WHERE (tenant_id,account_id)=($1,$2)),'[]'::jsonb)`,
+		actor.Tenant, account).Scan(&policy.Revision, &raw, &bindings)
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(raw, &policy.Rules)
+	if err := json.Unmarshal(raw, &policy.Rules); err != nil {
+		return err
+	}
+	return json.Unmarshal(bindings, &policy.Bindings)
 }

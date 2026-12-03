@@ -4,27 +4,20 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"maps"
-	"slices"
 
 	"with-cloud-manager/internal/identity"
 )
 
-func authorizeTagAssignmentTargets(ctx context.Context, tx *sql.Tx, actor identity.Scope, account string,
-	current, replacement []TagAssignmentRule,
+func authorizeAssignmentTargets(ctx context.Context, tx *sql.Tx, actor identity.Scope, account string,
+	current, replacement []string,
 ) error {
-	desired := make(map[string]struct{}, len(replacement))
-	for _, rule := range replacement {
-		desired[rule.TargetProject] = struct{}{}
-	}
-	affected := maps.Clone(desired)
-	for _, rule := range current {
-		affected[rule.TargetProject] = struct{}{}
-	}
-	affected[actor.Project] = struct{}{}
 	var allowed bool
 	err := tx.QueryRowContext(ctx, `WITH affected AS MATERIALIZED (
 		SELECT unnest($5::text[]) AS project_id
+		UNION
+		SELECT unnest($6::text[])
+		UNION
+		SELECT $3::text
 		UNION
 		SELECT r.project_id FROM cmp_inventory_scopes AS s
 		JOIN cmp_asset_tag_assignments AS r ON (r.tenant_id,r.scope_id)=(s.tenant_id,s.scope_id)
@@ -42,11 +35,22 @@ func authorizeTagAssignmentTargets(ctx context.Context, tx *sql.Tx, actor identi
 			SELECT 1 FROM unnest($6::text[]) AS target(project_id)
 			WHERE target.project_id<>$3 AND NOT EXISTS (SELECT 1 FROM cmp_cloud_account_grants AS g
 				WHERE (g.tenant_id,g.account_id,g.project_id)=($1,$2,target.project_id))
-		)`, actor.Tenant, account, actor.Project, actor.Principal, slices.Sorted(maps.Keys(affected)), slices.Sorted(maps.Keys(desired))).Scan(&allowed)
+		)`, actor.Tenant, account, actor.Project, actor.Principal, current, replacement).Scan(&allowed)
 	if err == nil && !allowed {
 		return identity.ErrForbidden
 	}
 	return err
+}
+
+func assignmentProjects(rules []TagAssignmentRule, bindings []RemoteProjectBinding) []string {
+	projects := make([]string, 0, len(rules)+len(bindings))
+	for _, rule := range rules {
+		projects = append(projects, rule.TargetProject)
+	}
+	for _, binding := range bindings {
+		projects = append(projects, binding.TargetProject)
+	}
+	return projects
 }
 
 const tagAssignmentWantedRules = `jsonb_to_recordset($3::jsonb) AS w(key text,value text,target_project text)`

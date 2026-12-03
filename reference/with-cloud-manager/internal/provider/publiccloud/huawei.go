@@ -93,7 +93,7 @@ func (c *Client) huaweiInstances(ctx context.Context, region, cursor string) (pr
 		if !huaweiResourceID.MatchString(row.ID) {
 			return provider.Page{}, &provider.Failure{Kind: provider.InvalidResponse}
 		}
-		item := provider.Object{ID: row.ID, Name: row.Name, Status: row.Status, InstanceType: row.Flavor.ID}
+		item := provider.Object{ID: row.ID, Name: row.Name, Status: row.Status, InstanceType: row.Flavor.ID, RemoteProject: row.Tenant}
 		item.Link(provider.Zone, row.Zone, "in_zone")
 		item.Link(provider.Image, row.Image.ID, "uses_image")
 		for _, network := range slices.Sorted(maps.Keys(row.Addresses)) {

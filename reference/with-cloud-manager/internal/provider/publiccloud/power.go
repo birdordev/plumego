@@ -145,13 +145,16 @@ type tencentInstanceObservation struct {
 	InstanceId, InstanceName, InstanceState                         string
 	LatestOperation, LatestOperationRequestId, LatestOperationState string
 	ImageId, InstanceType, InstanceChargeType                       string
-	Placement                                                       struct{ Zone string }
-	VirtualPrivateCloud                                             struct{ VpcId, SubnetId string }
-	SystemDisk                                                      tencentInstanceDisk
-	DataDisks                                                       []tencentInstanceDisk
-	SecurityGroupIds                                                []string
-	PublicIpAddresses                                               []string
-	Tags                                                            []*tag
+	Placement                                                       struct {
+		Zone      string
+		ProjectId *int64
+	}
+	VirtualPrivateCloud struct{ VpcId, SubnetId string }
+	SystemDisk          tencentInstanceDisk
+	DataDisks           []tencentInstanceDisk
+	SecurityGroupIds    []string
+	PublicIpAddresses   []string
+	Tags                []*tag
 }
 
 func (c *Client) observeTencentInstance(ctx context.Context, region, id string) (provider.Object, error) {
@@ -201,7 +204,7 @@ func (c *Client) readTencentInstance(ctx context.Context, region, id string) (*t
 
 type alibabaInstanceObservation struct {
 	InstanceId, InstanceName, RegionId, ZoneId, Status, InstanceChargeType string
-	ImageId, InstanceType, SpotStrategy, StoppedMode                       string
+	ImageId, InstanceType, SpotStrategy, StoppedMode, ResourceGroupId      string
 	VpcAttributes                                                          struct {
 		VpcId, VSwitchId string
 		PrivateIpAddress struct{ IpAddress []string }
@@ -297,7 +300,7 @@ func (c *Client) observeHuaweiInstance(ctx context.Context, region, id string) (
 	if err != nil {
 		return provider.Object{}, err
 	}
-	return provider.Object{ID: row.ID, Name: row.Name, Status: row.Status, InstanceType: row.Flavor.ID}, nil
+	return provider.Object{ID: row.ID, Name: row.Name, Status: row.Status, InstanceType: row.Flavor.ID, RemoteProject: row.Project}, nil
 }
 
 func (c *Client) describeHuaweiInstance(ctx context.Context, region, id string) (huaweiInstanceObservation, error) {

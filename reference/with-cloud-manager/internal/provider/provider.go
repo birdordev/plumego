@@ -45,6 +45,7 @@ type Object struct {
 	InstanceType    string               `json:"instance_type,omitempty"`
 	Links           []Link               `json:"links,omitempty"`
 	Tags            map[string]string    `json:"tags"`
+	RemoteProject   string               `json:"remote_project,omitempty"`
 	PublicAddresses []string             `json:"public_addresses,omitempty"`
 	LoadBalancer    *LoadBalancerDetails `json:"load_balancer,omitempty"`
 	Bucket          *BucketDetails       `json:"object_bucket,omitempty"`

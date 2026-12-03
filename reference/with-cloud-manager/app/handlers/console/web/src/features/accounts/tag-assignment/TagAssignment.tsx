@@ -1,10 +1,11 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
 import { useDetailAction } from '../../../shared/detail/useDetailAction'
 import { setDetailNotice } from '../../../shared/detail/store'
 import { translate } from '../../../shared/i18n/runtime'
 import { maxTagAssignmentRules, readTagAssignment, replaceTagAssignment, tagAssignmentRule, type Policy, type Rule } from './api'
+import { RemoteProjectBindings, type BindingDraft } from './RemoteProjectBindings'
 
 type Props = { target: string; signal: AbortSignal; stamp: number; projects: string[]; back: () => void }
 type Draft = { id: number; rule: Rule }
@@ -36,6 +37,8 @@ function AssignmentContent(props: Props & { reload: () => void }) {
 function AssignmentEditor({ initial, target, signal, stamp, projects, back, reload }: Props & { initial: Policy; reload: () => void }) {
   const nextID = useRef(initial.rules.length)
   const [drafts, setDrafts] = useState<Draft[]>(() => initial.rules.map((rule, id) => ({ rule, id })))
+  const [bindings, setBindings] = useState<BindingDraft[]>(() => initial.remote_project_bindings.map((binding, id) => ({ ...binding, id })))
+  const projectList = useId()
   const { busy, run } = useDetailAction(stamp)
 
   function update(id: number, field: keyof Rule, value: string) {
@@ -55,7 +58,12 @@ function AssignmentEditor({ initial, target, signal, stamp, projects, back, relo
       setDetailNotice(stamp, translate('ui.account_tag_assignment_invalid'), true)
       return
     }
-    void run(() => replaceTagAssignment(target, initial, rules, signal), () => {
+    const remoteBindings = bindings.map(({ remote_project, target_project }) => ({ remote_project, target_project }))
+    if (new Set(remoteBindings.map(({ remote_project }) => remote_project)).size !== remoteBindings.length) {
+      setDetailNotice(stamp, translate('ui.account_binding_duplicate'), true)
+      return
+    }
+    void run(() => replaceTagAssignment(target, initial, rules, remoteBindings, signal), () => {
       setDetailNotice(stamp, translate('ui.account_tag_assignment_saved'))
       reload()
     })
@@ -63,14 +71,16 @@ function AssignmentEditor({ initial, target, signal, stamp, projects, back, relo
 
   return <form className="catalog-form" onSubmit={save} aria-busy={busy}>
     <p>{translate('ui.account_tag_assignment_revision', initial.revision)}</p>
-    <datalist id="tag-assignment-projects">{projects.map((project) => <option key={project} value={project} />)}</datalist>
+    <datalist id={projectList}>{projects.map((project) => <option key={project} value={project} />)}</datalist>
+    {initial.remote_project_kind && <RemoteProjectBindings kind={initial.remote_project_kind} drafts={bindings} busy={busy}
+      projectList={projectList} onChange={setBindings} />}
     {drafts.map(({ id, rule }, index) => <fieldset className="detail-form-fields" key={id} disabled={busy}>
       <legend>{translate('ui.account_tag_assignment_rule', index + 1)}</legend>
       <label>{translate('ui.account_tag_assignment_key')}<input required maxLength={128} value={rule.key}
         onChange={(event) => update(id, 'key', event.target.value)} /></label>
       <label>{translate('ui.account_tag_assignment_value')}<input maxLength={256} value={rule.value}
         onChange={(event) => update(id, 'value', event.target.value)} /></label>
-      <label>{translate('ui.account_tag_assignment_target')}<input required maxLength={256} list="tag-assignment-projects"
+      <label>{translate('ui.account_tag_assignment_target')}<input required maxLength={256} list={projectList}
         value={rule.target_project} onChange={(event) => update(id, 'target_project', event.target.value)} /></label>
       <button type="button" onClick={() => setDrafts((items) => items.filter((item) => item.id !== id))}>{translate('ui.account_tag_assignment_remove')}</button>
     </fieldset>)}

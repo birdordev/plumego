@@ -159,6 +159,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, InstanceDesiredPowerMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, RemoteProjectBindingsMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, InventoryRepeatCompletionMigration); err != nil {
 		return err
 	}
@@ -440,10 +443,10 @@ func upsert(ctx context.Context, tx *sql.Tx, id, generation int64, kind provider
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(objects, func(o provider.Object) bool { return o.Tags != nil }) {
+	if kind != provider.Instance && !slices.ContainsFunc(objects, func(o provider.Object) bool { return o.Tags != nil }) {
 		return nil
 	}
-	return assignTagProjects(ctx, tx, id, string(data))
+	return assignProjects(ctx, tx, id, string(data))
 }
 
 // Use the same lock ordering as parent-group deletion, waiting for the deletion to commit before deciding whether a late page may be written.

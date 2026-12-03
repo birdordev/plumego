@@ -1,8 +1,8 @@
 {
-  "ui.account_tag_assignment": "标签归属规则",
-  "ui.account_tag_assignment_description": "盘点按标签键和值精确匹配。目标项目须拥有或获共享此账号，保存需有受影响项目的管理权限。",
+  "ui.account_tag_assignment": "资产归属规则",
+  "ui.account_tag_assignment_description": "盘点优先应用远端项目绑定，再按标签键和值精确匹配。目标项目须拥有或获共享此账号，保存需有受影响项目的管理权限。",
   "ui.account_tag_assignment_invalid": "请检查标签键、值和目标项目。每个键和值的组合只能出现一次，最多保存 128 条。",
-  "ui.account_tag_assignment_saved": "标签归属规则已保存，将在后续盘点中应用。",
+  "ui.account_tag_assignment_saved": "资产归属规则已保存，将在后续盘点中应用。",
   "ui.account_tag_assignment_revision": "规则版本 {{0}}",
   "ui.account_tag_assignment_rule": "规则 {{0}}",
   "ui.account_tag_assignment_key": "标签键",
@@ -10,5 +10,13 @@
   "ui.account_tag_assignment_target": "目标项目",
   "ui.account_tag_assignment_remove": "移除规则",
   "ui.account_tag_assignment_add": "添加规则",
-  "ui.account_tag_assignment_save": "保存归属规则"
+  "ui.account_tag_assignment_save": "保存归属规则",
+  "ui.account_remote_project_bindings": "远端项目绑定",
+  "ui.account_remote_project_bindings_description": "将厂商项目或资源组绑定到本地项目。手工归属始终优先。",
+  "ui.account_binding_tencent_project": "腾讯云项目 ID",
+  "ui.account_binding_alibaba_resource_group": "阿里云资源组 ID",
+  "ui.account_binding_huawei_iam_project": "华为云 IAM 项目 ID",
+  "ui.account_binding_add": "添加绑定",
+  "ui.account_binding_remove": "移除绑定",
+  "ui.account_binding_duplicate": "同一远端项目 ID 只能出现一次。"
 }

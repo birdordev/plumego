@@ -72,21 +72,26 @@ func TagAssignmentOpenAPI(hints map[string]openapi.Op, operation func(string, st
 		"key": openapi.String, "value": openapi.String, "target_project": openapi.String,
 	}}
 	rules := openapi.Schema{Type: "array", Items: &rule}
+	binding := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"remote_project": openapi.String, "target_project": openapi.String,
+	}}
+	bindings := openapi.Schema{Type: "array", Items: &binding}
 	policy := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"account_revision": openapi.String, "revision": openapi.String, "rules": rules,
+		"remote_project_kind": openapi.String, "remote_project_bindings": bindings,
 	}}
 	response := map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{"data": policy}}}}
-	read := operation("getCloudAccountTagAssignment", "200", "Read exact-match asset project rules and current revisions for an owned account.", false)
+	read := operation("getCloudAccountTagAssignment", "200", "Read asset tag rules, remote project bindings, and current revisions for an owned account.", false)
 	read.Responses["200"] = openapi.Response{Description: read.Responses["200"].Description, Content: response}
 	read.Responses["400"] = openapi.Response{Description: "Unexpected query parameter or invalid account"}
 	hints["GET "+TagAssignmentRoute] = read
-	write := operation("replaceCloudAccountTagAssignment", "200", "Replace the exact-match rules checked on subsequent inventory pages.", true)
+	write := operation("replaceCloudAccountTagAssignment", "200", "Replace asset tag rules and optionally replace remote project bindings for subsequent inventory pages.", true)
 	write.Responses["200"] = openapi.Response{Description: write.Responses["200"].Description, Content: response}
 	write.Responses["412"] = openapi.Response{Description: "Rule set ETag or account revision is stale"}
 	write.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}
-	write.Body = &openapi.RequestBody{Required: true, Description: "Submit the current account revision and up to 128 distinct tag key and value pairs.",
+	write.Body = &openapi.RequestBody{Required: true, Description: "Submit the current account revision and up to 128 tag rules. Omit remote project bindings to preserve them or submit up to 128 distinct bindings.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object",
-			Properties: map[string]openapi.Schema{"account_revision": openapi.String, "rules": rules},
+			Properties: map[string]openapi.Schema{"account_revision": openapi.String, "rules": rules, "remote_project_bindings": bindings},
 		}}}}
 	hints["PUT "+TagAssignmentRoute] = write
 }
