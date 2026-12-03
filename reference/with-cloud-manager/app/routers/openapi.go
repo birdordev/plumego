@@ -773,6 +773,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + billinghttp.AllocationRoute:                                             billinghttp.AllocationOpenAPI(readAuth),
 		"GET " + billinghttp.BillingRoute:                                                billinghttp.BillingOpenAPI(readAuth),
 		"GET " + billinghttp.BillingSummaryRoute:                                         billinghttp.BillingSummaryOpenAPI(readAuth),
+		"GET " + billinghttp.ProjectAllocationSummaryRoute:                               billinghttp.ProjectAllocationSummaryOpenAPI(readAuth),
 		"POST " + billinghttp.ProjectCloseRoute:                                          billinghttp.ProjectCloseOpenAPI(writeAuth),
 		"GET " + governance.AuditRoute:                                                   auditList,
 		"GET " + governance.AuditRoute + "/export":                                       auditExport,

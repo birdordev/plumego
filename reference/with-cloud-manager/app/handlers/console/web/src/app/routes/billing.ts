@@ -13,6 +13,10 @@ export const billingRoutes = {
       ...projectProps(context), filters: context.filters, commitFilters: context.commitFilters,
       billLink: reportLink(context.link),
     }), { allowed: isAdmin }),
+  'project-allocation': projectPage(translate('ui.project_allocation_title'), () => import('../../features/billing/project-allocation/ProjectAllocationPage'),
+    (context) => ({
+      ...projectProps(context), filters: context.filters, commitFilters: context.commitFilters, billLink: reportLink(context.link),
+    }), { allowed: isAdmin }),
   billing: projectPage(translate('ui.cloud_bill'), () => import('../../features/billing/reports/BillingPage'),
     (context) => ({ ...projectProps(context), filters: context.filters, commitFilters: context.commitFilters }), { allowed: isAdmin }),
   'billing-close': projectPage(translate('ui.billing_close_title'), () => import('../../features/billing/close/ProjectClosePage'),

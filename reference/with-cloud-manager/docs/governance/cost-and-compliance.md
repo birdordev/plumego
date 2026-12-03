@@ -225,6 +225,21 @@ cloud-manager billing-allocation-replay tenant finance cloud-account 2026-11 nat
 
 收据保存账单 SHA-256、规则 SHA-256 和算法版本。分摊重放在同一个只读快照内校验指定账单版本的厂商原件、账本明细和汇总，再按归档规则重算各成本中心的原币种金额。任一校验失败时停止并返回错误。历史账单更正后，仍可指定原账单和原分摊版本进行复核。成功时随结果返回归档规则。只需核对账单时可用 `billing-replay`。
 
+### 项目分摊汇总
+
+项目管理员可在「费用 → 项目分摊汇总」按账期、账单来源和原币种查询跨云成本中心金额。API 为 `GET /v1/tenants/{tenant}/projects/{project}/billing/allocation-summary`。使用 `period`、`source` 和 `currency` 选择口径，可加 `provider` 限定腾讯云、阿里云或华为云。
+
+```sh
+cloud-manager billing allocation-summary TENANT PROJECT 2026-11 native CNY
+cloud-manager billing allocation-summary TENANT PROJECT 2026-11 native CNY --provider tencent-cvm --limit 25
+```
+
+单次请求在同一个只读快照内读取项目归属且当前可读的账号、每个账号的当前账单及该账单的最新分摊。账号明细列出状态、账单版本和摘要、分摊版本和规则摘要。旧账单的分摊仍可按版本查看。当前账单修订后，历史分摊随即退出汇总，直到新版本发布分摊。
+
+账单缺失、当前账单待分摊、所选币种缺失和分摊与账单不一致分别显示。费用汇总只计入和当前账单相符的分摊，区分已出账金额及已核对分摊金额。退款保留负号，全程按原币种使用十进制金额。若某个成本中心有贡献账号缺少摊销成本或目录价，该中心对应口径省略。只有覆盖范围内全部账号都已出账，且含所选币种的账号都有相符的分摊时，`coverage.complete` 才为 `true`。控制台标明部分汇总。
+
+成本中心和账号各自分页，共用默认 50、最大 100 的 `limit`。按需将 `next_center`、`next_account` 传回为 `after_center`、`after_account`，CLI 分别使用 `--after-center` 和 `--after-account`。分页只影响明细，每次请求按当时的账单及分摊版本计算覆盖。
+
 ## 月度云预算
 
 账号归属项目的管理员通过「云预算」、CLI 或 `/v1/tenants/:tenant/projects/:project/billing/budget` 管理预算。用账号 `account`、月份 `period`、来源 `source`、原币种 `currency` 和成本口径 `basis` 定位预算。分别用 `billed` 和 `effective` 对账单金额与摊销成本设额度。GET 读配置，POST 创建，PUT 用当前预算 `If-Match` 更新。额度使用正十进制字符串，预警百分比为 1 至 99，`enabled` 明确控制启用或停用。

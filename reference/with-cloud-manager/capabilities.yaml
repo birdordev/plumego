@@ -32,6 +32,7 @@ platform:
   priority-cloud-bucket-versioning-change: approved-incarnation-scoped-single-dispatch-and-authoritative-observation
   priority-cloud-instance-retirement: independently-approved-system-disk-bound-single-dispatch-and-two-evidence-rounds
   project-billing-summary: owner-scoped-original-currency-monthly-coverage-with-exact-source-revisions
+  project-billing-allocation-summary: owner-scoped-cross-cloud-cost-centers-with-current-revision-coverage-and-native-currency-reconciliation
   billing-close-verification: approved-current-archive-replay-and-exact-billed-and-effective-controls-per-currency
   project-billing-close-verification: project-account-coverage-and-current-archive-replay-in-one-postgresql-snapshot
   project-billing-close-console: admin-scoped-approved-manifest-upload-with-bounded-online-replay-and-native-currency-evidence-download

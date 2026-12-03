@@ -7,7 +7,7 @@ export const navigationGroups = [
   { label: translate('ui.resources'), views: ['assets', 'cloud-accounts', 'kvm', 'service-catalog', 'console-grants'] },
   { label: translate('ui.operations'), views: ['operations', 'management-takeovers', 'management-takeover-history', 'batch', 'alerts', 'inventory-freshness', 'idle-instances'] },
   { label: translate('ui.governance'), views: ['power-drift', 'bucket-protection', 'database-protection', 'cache-protection', 'tag-compliance', 'ticket-policy', 'project-members', 'service-accounts', 'audit'] },
-  { label: translate('ui.costs'), views: ['billing-summary', 'billing', 'billing-close', 'project-budget', 'billing-budget', 'billing-allocation', 'idle-resources'] },
+  { label: translate('ui.costs'), views: ['billing-summary', 'project-allocation', 'billing', 'billing-close', 'project-budget', 'billing-budget', 'billing-allocation', 'idle-resources'] },
 ] as const satisfies readonly { label?: string; views: readonly View[] }[]
 
 export const viewPresentation = {
@@ -36,6 +36,7 @@ export const viewPresentation = {
   audit: { icon: 'audit', intro: translate('ui.queries_about_delegation_of_authority_resource_changes_and_access') },
   billing: { icon: 'bill', intro: translate('ui.the_cost_of_searching_for_clouds_by_account_period_and_version') },
   'billing-summary': { icon: 'bill', intro: translate('ui.reconcile_project_costs_in_original_currency_and_billing_coverage') },
+  'project-allocation': { icon: 'allocation', intro: translate('ui.project_allocation_intro') },
   'billing-close': { icon: 'bill', intro: translate('ui.billing_close_intro') },
   'billing-budget': { icon: 'budget', intro: translate('ui.view_budget_usage_and_cost_thresholds') },
   'project-budget': { icon: 'budget', intro: translate('ui.sets_a_total_amount_for_the_selected_cloud_account_to_see_the_res') },

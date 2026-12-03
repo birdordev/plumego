@@ -82,6 +82,11 @@ var projectSummarySQL string
 
 func ProjectSummary() string { return projectSummarySQL }
 
+//go:embed sql/project_allocation_summary.sql
+var projectAllocationSummarySQL string
+
+func ProjectAllocationSummary() string { return projectAllocationSummarySQL }
+
 //go:embed sql/reconcile.sql
 var reconcileSQL string
 

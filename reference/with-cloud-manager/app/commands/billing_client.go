@@ -26,6 +26,7 @@ const billingClientUsage = `usage: cloud-manager billing COMMAND TENANT PROJECT 
   budget-create CURRENCY BASIS < budget.json
   budget-update CURRENCY BASIS REVISION < budget.json
   cloud-manager billing summary TENANT PROJECT FROM THROUGH SOURCE CURRENCY [--provider NAME] [--missing-only] [--limit N] [--after CURSOR]
+  cloud-manager billing allocation-summary TENANT PROJECT PERIOD SOURCE CURRENCY [--provider NAME] [--limit N] [--after-account ID] [--after-center NAME]
   cloud-manager billing project-budget-get TENANT PROJECT PERIOD SOURCE CURRENCY BASIS
   cloud-manager billing project-budget-create TENANT PROJECT PERIOD SOURCE CURRENCY BASIS < budget.json
   cloud-manager billing project-budget-update TENANT PROJECT PERIOD SOURCE CURRENCY BASIS REVISION < budget.json`
@@ -41,6 +42,13 @@ func RunBillingClient(ctx context.Context, args []string, address, token string,
 	target := base.JoinPath("v1", "tenants", url.PathEscape(args[1]), "projects", url.PathEscape(args[2]), "billing")
 	if args[0] == "summary" {
 		plan, err := planBillingSummaryRequest(target, args)
+		if err != nil {
+			return err
+		}
+		return projecthttp.Run(ctx, plan, token, nil, output, transport)
+	}
+	if args[0] == "allocation-summary" {
+		plan, err := planProjectAllocationSummaryRequest(target, args)
 		if err != nil {
 			return err
 		}
