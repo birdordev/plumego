@@ -51,6 +51,7 @@ type operationReleasePolicy struct {
 type operationReleaseCase struct {
 	WorkloadScale              *releaseWorkloadScaleCase   `json:"workload_scale,omitempty"`
 	WorkloadRestart            *releaseWorkloadRestartCase `json:"workload_restart,omitempty"`
+	NodeDrain                  *releaseNodeDrainCase       `json:"node_drain,omitempty"`
 	Target                     *releaseOperationTarget     `json:"target,omitempty"`
 	Name                       string                      `json:"name"`
 	Provider                   string                      `json:"provider"`
@@ -110,6 +111,7 @@ type operationEvidenceRecord struct {
 	WorkloadAccessPreflight     *releaseArtifact                 `json:"workload_access_preflight,omitempty"`
 	WorkloadConvergence         *releaseArtifact                 `json:"workload_convergence,omitempty"`
 	WorkloadRestart             *releaseArtifact                 `json:"workload_restart,omitempty"`
+	NodeDrain                   *releaseArtifact                 `json:"node_drain,omitempty"`
 	ReceiptLossWitnessSignature *releaseArtifact                 `json:"receipt_loss_witness_signature,omitempty"`
 	Failures                    releaseFailureCounters           `json:"failures"`
 }
@@ -155,8 +157,8 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	}
 	names := make(map[string]bool, len(policy.Cases))
 	type versionedScope struct {
-		scope                                      [4]string
-		version, cluster, workloadKind, gitVersion string
+		scope                                               [4]string
+		version, cluster, workloadKind, gitVersion, nodeUID string
 	}
 	scopes := make(map[versionedScope]bool)
 	var isolatedWorkload, preflightWorkload, convergedWorkload bool
@@ -171,7 +173,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			(c.Target != nil && !c.Target.valid(c.Action)) ||
 			!c.validExpectedResourceKind() ||
 			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(policy, c) ||
-			!validReleaseWorkloadRestartCase(policy, c) ||
+			!validReleaseWorkloadRestartCase(policy, c) || !validReleaseNodeDrainCase(policy, c) ||
 			!validReleaseReceiptLossCase(policy, c) || !validReleaseReceiptLossWitnessPolicy(policy, c) {
 			return policy, nil, invalid
 		}
@@ -185,6 +187,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		}
 		if c.WorkloadRestart != nil {
 			scope.cluster, scope.workloadKind, scope.gitVersion = c.WorkloadRestart.ClusterID, c.WorkloadRestart.Kind, c.WorkloadRestart.KubernetesGitVersion
+		}
+		if c.NodeDrain != nil {
+			scope.cluster, scope.nodeUID = c.NodeDrain.ClusterID, c.NodeDrain.UID
 		}
 		scopes[scope] = scopes[scope] || c.ExpectedStatus == "succeeded"
 	}
@@ -270,6 +275,10 @@ func validateOperationEvidence(bundle signedOperationEvidence, policy operationR
 			(c.WorkloadRestart != nil && (entry.AssetID != c.WorkloadRestart.ClusterID || entry.ProviderRequestID != "")) {
 			return nil, errors.New("workload restart evidence does not match the approved case")
 		}
+		if (entry.NodeDrain != nil) != requiresNodeDrainEvidence(c) ||
+			(c.NodeDrain != nil && (entry.AssetID != c.NodeDrain.ClusterID || entry.ProviderRequestID != "")) {
+			return nil, errors.New("node drain evidence does not match the approved case")
+		}
 		if !releaseWorkloadIsolationArchiveMatches(c, entry.WorkloadIsolation) {
 			return nil, errors.New("operation release evidence does not match the approved workload watch isolation manifest")
 		}
@@ -308,6 +317,7 @@ func (r operationEvidenceRecord) valid() bool {
 		(r.WorkloadAccessPreflight != nil && !r.WorkloadAccessPreflight.valid()) ||
 		(r.WorkloadConvergence != nil && !r.WorkloadConvergence.valid()) ||
 		(r.WorkloadRestart != nil && !r.WorkloadRestart.valid()) ||
+		(r.NodeDrain != nil && !r.NodeDrain.valid()) ||
 		(r.ReceiptLossWitnessSignature != nil && !r.ReceiptLossWitnessSignature.valid()) {
 		return false
 	}

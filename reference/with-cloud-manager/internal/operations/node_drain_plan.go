@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
@@ -12,17 +13,22 @@ import (
 
 type NodeDrainIntent struct {
 	provider.NodeDrainTarget
-	Fingerprint       string          `json:"fingerprint"`
-	Snapshot          string          `json:"snapshot"`
-	OwnershipRevision int64           `json:"ownership_revision,string"`
-	Steps             []NodeDrainStep `json:"steps,omitempty"`
+	Fingerprint        string          `json:"fingerprint"`
+	Snapshot           string          `json:"snapshot"`
+	OwnershipRevision  int64           `json:"ownership_revision,string"`
+	CredentialRevision int64           `json:"credential_revision,string"`
+	KubernetesVersion  string          `json:"kubernetes_version,omitempty"`
+	VersionObservedAt  time.Time       `json:"version_observed_at,omitzero"`
+	Steps              []NodeDrainStep `json:"steps,omitempty"`
 }
 
 type NodeDrainStep struct {
 	NodeDrainPodRef
-	Ordinal int    `json:"ordinal"`
-	Phase   string `json:"phase"`
-	Sends   int    `json:"sends"`
+	Ordinal  int       `json:"ordinal"`
+	Phase    string    `json:"phase"`
+	Sends    int       `json:"sends"`
+	ArmedAt  time.Time `json:"last_armed_at,omitzero"`
+	AbsentAt time.Time `json:"observed_absent_at,omitzero"`
 }
 
 type nodeDrainRecord struct {
@@ -34,11 +40,16 @@ type nodeDrainRecord struct {
 
 func readNodeDrainIntent(ctx context.Context, tx *sql.Tx, id string, includeSteps bool) (nodeDrainRecord, error) {
 	var row nodeDrainRecord
-	err := tx.QueryRowContext(ctx, `SELECT i.node_uid,i.node_name,i.plan_fingerprint,i.admission_snapshot_id::text,o.ownership_revision,
-		o.scope_id,i.plan_verified_at IS NOT NULL,i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision
+	var observedAt sql.NullTime
+	err := tx.QueryRowContext(ctx, `SELECT i.node_uid,i.node_name,i.plan_fingerprint,i.admission_snapshot_id::text,o.ownership_revision,o.credential_revision,
+		COALESCE(i.admission_cluster_version,''),i.admission_version_observed_at,o.scope_id,
+		i.plan_verified_at IS NOT NULL,i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision
 		FROM cmp_node_drain_intents AS i JOIN cmp_instance_operations AS o USING(operation_id) WHERE i.operation_id=$1`, id).
-		Scan(&row.UID, &row.Name, &row.Fingerprint, &row.Snapshot, &row.OwnershipRevision,
+		Scan(&row.UID, &row.Name, &row.Fingerprint, &row.Snapshot, &row.OwnershipRevision, &row.CredentialRevision, &row.KubernetesVersion, &observedAt,
 			&row.scopeID, &row.verified, &row.observer.principal, &row.observer.membership, &row.observer.credential)
+	if observedAt.Valid {
+		row.VersionObservedAt = observedAt.Time.UTC()
+	}
 	if err != nil || !includeSteps {
 		return row, err
 	}
@@ -47,7 +58,7 @@ func readNodeDrainIntent(ctx context.Context, tx *sql.Tx, id string, includeStep
 }
 
 func readNodeDrainSteps(ctx context.Context, tx *sql.Tx, id string) (_ []NodeDrainStep, retErr error) {
-	rows, err := tx.QueryContext(ctx, `SELECT ordinal,namespace,pod_name,pod_uid,phase,sends
+	rows, err := tx.QueryContext(ctx, `SELECT ordinal,namespace,pod_name,pod_uid,phase,sends,last_armed_at,observed_absent_at
 		FROM cmp_node_drain_steps WHERE operation_id=$1 ORDER BY ordinal`, id)
 	if err != nil {
 		return nil, err
@@ -56,9 +67,11 @@ func readNodeDrainSteps(ctx context.Context, tx *sql.Tx, id string) (_ []NodeDra
 	steps := make([]NodeDrainStep, 0)
 	for rows.Next() {
 		var step NodeDrainStep
-		if err := rows.Scan(&step.Ordinal, &step.Namespace, &step.Name, &step.UID, &step.Phase, &step.Sends); err != nil {
+		var armed, absent sql.NullTime
+		if err := rows.Scan(&step.Ordinal, &step.Namespace, &step.Name, &step.UID, &step.Phase, &step.Sends, &armed, &absent); err != nil {
 			return nil, err
 		}
+		step.ArmedAt, step.AbsentAt = armed.Time.UTC(), absent.Time.UTC()
 		steps = append(steps, step)
 	}
 	return steps, rows.Err()
@@ -80,6 +93,15 @@ func checkNodeDrain(ctx context.Context, tx *sql.Tx, w *work) error {
 		return err
 	}
 	if beforeWrite {
+		if row.KubernetesVersion != "" {
+			version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, w.AssetID)
+			if err != nil {
+				return err
+			}
+			if version.Version != row.KubernetesVersion {
+				return identity.ErrAccountStale
+			}
+		}
 		return inventory.CheckNodeDrainTarget(ctx, tx, target, w.AssetID, "", row.NodeDrainTarget)
 	}
 	return nil

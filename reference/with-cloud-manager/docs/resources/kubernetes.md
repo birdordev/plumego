@@ -102,9 +102,9 @@ JSON
 
 #### 审批并执行节点驱逐
 
-执行 `cloud-manager migrate` 应用 `0317_kubernetes_node_drain`，升级 API 和 Worker。在账号所属项目启用写入，为站点增加 `drain-node` 放量规则。先禁用节点调度，刷新节点快照，再执行驱逐预检。
+执行 `cloud-manager migrate` 应用 `0317_kubernetes_node_drain` 和 `0318_node_drain_admission_version`，升级 API 和 Worker。在账号所属项目启用写入，为站点增加 `drain-node` 放量规则。先禁用节点调度，刷新集群和节点快照，再执行驱逐预检。
 
-站点私有配置增加 `node_drain_writer`，指向独立的绝对路径。写入文件包含 `cloud_identity`、`credential_revision`、`bearer_token`、`allowed_node_names` 和 `allowed_namespaces`。在允许的命名空间为写入身份授予核心 API 的 `pods/eviction` 的 `create`，并授予锚点命名空间单资源 `get`。预检读取身份增加允许命名空间内目标 Pod 与其 ReplicaSet、StatefulSet、ReplicationController、Job 控制器的 `get`。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [Eviction API](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/)
+站点私有配置增加 `node_drain_writer`，指向独立的绝对路径。写入文件包含 `cloud_identity`、`credential_revision`、`bearer_token`、`allowed_node_names` 和 `allowed_namespaces`。在允许的命名空间为写入身份授予核心 API 的 `pods/eviction` 的 `create`，并授予锚点命名空间单资源 `get`。预检读取身份增加允许命名空间内目标 Pod 与其 ReplicaSet、StatefulSet、ReplicationController、Job 控制器的 `get`，以及非资源路径 `/version` 的 `get`。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [Eviction API](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/)
 
 控制台在已禁用调度的节点行提供「申请驱逐」，可粘贴同一项目和节点快照的预检报告。项目 API 为 `POST /v1/tenants/{tenant}/projects/{project}/kubernetes-nodes/drain`。请求携带 `Idempotency-Key` 和父集群归属版本 `If-Match`。请求体包含预检报告中的集群作用域、`snapshot`、节点 `uid` 和 `name`、`fingerprint`，以及所有待驱逐 Pod 的 `namespace`、`name` 和 `uid`。候选清单包含当前 PDB 额度已耗尽的 Pod，镜像 Pod 和 DaemonSet 已在预检中单列。
 
@@ -113,6 +113,18 @@ cloud-manager operations drain-node TENANT PROJECT --idempotency-key node-drain-
 ```
 
 独立审批后，Worker 首次派发前重新验证预检指纹和完整候选清单，再按稳定顺序逐个执行。每次只处理一个 Pod，派发前保存步骤并复核审批和放量。明确收到 Eviction API 的 429 时，按响应等待后重试。响应丢失后先只读核对原 UID，原 Pod 离开后才继续。若节点有新增待驱逐 Pod，操作转入待复核。操作详情提供逐 Pod 进度和派发尝试次数。人工「重试观测」沿用已存计划，只执行读取核验。 [Eviction API 状态与终止流程](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/#how-api-initiated-eviction-works)
+
+#### 核对节点驱逐的发布证据
+
+新申请记录受理时盘点得到的完整 Kubernetes `gitVersion`，包括 K3s 后缀。每次出站驱逐前，Worker 会用只读身份重新查询 `/version`，版本不一致时停止派发。升级迁移前受理的操作保留原执行语义，现场发布证据要求申请已记录版本。
+
+驱逐成功后、重新启用调度前，在目标站点用候选构建采证。命令读取 `CLOUD_MANAGER_API_TOKEN` 和 `CLOUD_MANAGER_CONTROLLER_PROFILES`，要求当前项目管理权限。采证只使用独立的节点驱逐读取身份。
+
+```sh
+cloud-manager verify-node-drain TENANT PROJECT OPERATION_ID > node-drain.json
+```
+
+成功报告核对站点锚点、集群完整版本、节点 UID、禁用调度状态、审批与派发事件，以及每个获批 Pod 的账本和原 UID。DaemonSet 与匹配节点的镜像 Pod 单独计数。已经出现新的节点调度或驱逐操作、归属或凭据版本变化、存在原 Pod UID 或仍有待迁移 Pod 时，报告无法用于发布。用于签名和门禁的字段见[自建 Kubernetes 节点驱逐验收](../acceptance/release.md#自建-kubernetes-节点驱逐验收)。
 
 ### 为自建集群启用审批写入
 

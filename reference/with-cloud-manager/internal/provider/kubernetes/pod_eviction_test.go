@@ -144,6 +144,23 @@ func TestPodEvictionChecksOwnersScopesAndNodeState(t *testing.T) {
 	fixture.assertWrites(t, 0)
 }
 
+func TestPodEvictionChecksAcceptedVersionBeforeWrite(t *testing.T) {
+	const accepted = "v1.31.4+k3s1"
+	fixture := &podEvictionFixture{cordoned: true, gitVersion: accepted}
+	client := newPodEvictionTestClient(t, fixture.config(t))
+	target := podEvictionTestTarget()
+	target.KubernetesVersion = accepted
+	send, err := client.PreparePodEviction(t.Context(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.update(func(f *podEvictionFixture) { f.gitVersion = "v1.32.0+k3s1" })
+	if err := send(t.Context()); !provider.IsFailure(err, provider.PreconditionFailed) {
+		t.Fatalf("eviction accepted an unapproved cluster version: %v", err)
+	}
+	fixture.assertWrites(t, 0)
+}
+
 func podEvictionTestTarget() provider.PodEvictionTarget {
 	return provider.PodEvictionTarget{Node: provider.NodeDrainTarget{UID: "node-uid", Name: "dev-node"},
 		Namespace: "dev", Name: "app-a", UID: "selected-uid"}
@@ -175,6 +192,7 @@ type podEvictionFixture struct {
 	terminating, absent   bool
 	ephemeral             bool
 	podUID, ownerUID      string
+	gitVersion            string
 	writes, status        int
 }
 
@@ -212,6 +230,8 @@ func (f *podEvictionFixture) serve(t *testing.T, w http.ResponseWriter, r *http.
 	reader := r.Header.Get("Authorization") == "Bearer "+evictionReadBearer
 	writer := r.Header.Get("Authorization") == "Bearer "+evictionWriteBearer
 	switch {
+	case r.Method == http.MethodGet && reader && r.URL.Path == "/version":
+		writeNodeFixture(t, w, map[string]string{"gitVersion": f.gitVersion})
 	case r.Method == http.MethodGet && (reader || writer) && r.URL.Path == "/api/v1/namespaces/anchor":
 		writeNodeFixture(t, w, map[string]any{"kind": "Namespace", "apiVersion": "v1",
 			"metadata": map[string]string{"name": "anchor", "uid": "anchor-uid"}})

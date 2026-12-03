@@ -56,8 +56,7 @@ func (s *Site) PreviewNodeDrain(ctx context.Context, target provider.NodeDrainTa
 	if err != nil {
 		return provider.NodeDrainPreview{}, err
 	}
-	pods, err := readDrainCollection[drainPod](ctx, s.Client, budget, "/api/v1/pods", "v1", "PodList",
-		url.Values{"fieldSelector": {"spec.nodeName=" + target.Name}}, maxDrainPods)
+	pods, err := s.readDrainPods(ctx, budget, target)
 	if err != nil {
 		return provider.NodeDrainPreview{}, err
 	}
@@ -85,6 +84,11 @@ func (s *Site) PreviewNodeDrain(ctx context.Context, target provider.NodeDrainTa
 	digest := sha256.Sum256(append([]byte("cloud-manager-node-drain-v1\x00"+s.identity+"\x00"), payload...))
 	preview.Fingerprint = hex.EncodeToString(digest[:])
 	return preview, nil
+}
+
+func (s *Site) readDrainPods(ctx context.Context, budget *observationBudget, target provider.NodeDrainTarget) ([]drainPod, error) {
+	return readDrainCollection[drainPod](ctx, s.Client, budget, "/api/v1/pods", "v1", "PodList",
+		url.Values{"fieldSelector": {"spec.nodeName=" + target.Name}}, maxDrainPods)
 }
 
 func (s *Site) readDrainNode(ctx context.Context, budget *observationBudget, target provider.NodeDrainTarget) (provider.ClusterNode, error) {

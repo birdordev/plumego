@@ -31,3 +31,16 @@ type NodeDrainPreview struct {
 	OutsideScopeSkipped int             `json:"outside_scope_skipped"`
 	Fingerprint         string          `json:"fingerprint"`
 }
+
+type NodeDrainObservation struct {
+	Node                NodeDrainTarget `json:"node"`
+	Cordoned            bool            `json:"cordoned"`
+	ApprovedPodsPresent int             `json:"approved_pods_present"`
+	RemainingPods       int             `json:"remaining_pods"`
+	SkippedPods         int             `json:"skipped_pods"`
+}
+
+func (o NodeDrainObservation) Matches(target NodeDrainTarget) bool {
+	return target.Valid() && o.Node == target && o.Cordoned && o.ApprovedPodsPresent == 0 &&
+		o.RemainingPods == 0 && o.SkippedPods >= 0
+}

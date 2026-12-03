@@ -17,6 +17,7 @@ import (
 const drainNode = "drain-node"
 const nodeDrainTopic = "cmp.kubernetes.node-drain.v1"
 const NodeDrainMigration = "0317_kubernetes_node_drain"
+const NodeDrainAdmissionVersionMigration = "0318_node_drain_admission_version"
 const NodeDrainObserved = "node_drain_observed"
 const NodeDrainBodyLimit = 320 << 10
 const maxNodeDrainSteps = 512
@@ -97,10 +98,18 @@ func (s Store) SubmitNodeDrain(ctx context.Context, token string, scope identity
 			if err := inventory.CheckNodeDrainTarget(ctx, tx, target, input.AssetID, input.Snapshot, input.NodeDrainTarget); err != nil {
 				return nil, err
 			}
+			version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, input.AssetID)
+			if err != nil {
+				return nil, err
+			}
+			if !provider.ValidKubernetesGitVersion(version.Version) || version.ObservedAt.IsZero() {
+				return nil, identity.ErrAccountStale
+			}
 			return func(id string) error {
 				if _, err := tx.ExecContext(ctx, `INSERT INTO cmp_node_drain_intents
-					(operation_id,node_uid,node_name,admission_snapshot_id,plan_fingerprint) VALUES ($1,$2,$3,$4::uuid,$5)`,
-					id, input.UID, input.Name, input.Snapshot, input.Fingerprint); err != nil {
+					(operation_id,node_uid,node_name,admission_snapshot_id,plan_fingerprint,admission_cluster_version,admission_version_observed_at)
+					VALUES ($1,$2,$3,$4::uuid,$5,$6,$7)`,
+					id, input.UID, input.Name, input.Snapshot, input.Fingerprint, version.Version, version.ObservedAt); err != nil {
 					return err
 				}
 				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_node_drain_steps (operation_id,ordinal,namespace,pod_name,pod_uid)

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	cloudmanager "with-cloud-manager/app"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/identity"
@@ -96,6 +97,46 @@ func TestAcceptanceKubernetesNodeDrainOperation(t *testing.T) {
 		t.Fatalf("drain did not converge from the saved steps: %s", reason)
 	}
 	assertDrainOperationReceipt(t, site, fixture, op.ID)
+	assertNodeDrainLiveEvidence(t, site, fixture, op.ID)
+}
+
+func assertNodeDrainLiveEvidence(t *testing.T, site siteWriteFixture, fixture *nodeDrainOperationFixture, id string) {
+	t.Helper()
+	if !cloudmanager.ValidCommand([]string{"verify-node-drain", "tenant", "finance", id}) {
+		t.Fatal("missing node drain evidence command")
+	}
+	read := func(project string) (operations.NodeDrainEvidenceReport, []byte, error) {
+		t.Helper()
+		var output bytes.Buffer
+		scope := identity.Scope{Tenant: "tenant", Project: project}
+		err := cloud.RunNodeDrainEvidence(t.Context(), operations.NewStore(site.db), scope, summaryAdmin, site.manifest, id, &output)
+		var report operations.NodeDrainEvidenceReport
+		if output.Len() != 0 {
+			if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil {
+				t.Fatal(decodeErr)
+			}
+		}
+		return report, output.Bytes(), err
+	}
+	report, _, err := read("finance")
+	if err != nil || !report.Passed || report.Operation != id || !report.Lifecycle.Valid(id) ||
+		report.KubernetesGitVersion != "v1.31.4+k3s1" || len(report.Steps) != 2 ||
+		report.Steps[0].Sends != 1 || report.Steps[1].Sends != 2 ||
+		report.Observation == nil || !report.Observation.Matches(report.Plan.NodeDrainTarget) {
+		t.Fatalf("read-only verification: %+v %v", report, err)
+	}
+	if _, output, err := read("shared"); err == nil || len(output) != 0 {
+		t.Fatalf("another project obtained node evidence: %s (%v)", output, err)
+	}
+
+	fixture.mu.Lock()
+	fixture.extra = true
+	fixture.mu.Unlock()
+	report, output, err := read("finance")
+	if err == nil || report.Passed || report.Observation == nil || report.Observation.RemainingPods != 1 ||
+		bytes.Contains(output, []byte("unapproved")) {
+		t.Fatalf("unexpected drift evidence: %s (%v)", output, err)
+	}
 }
 
 func assertDrainOperationReceipt(t *testing.T, site siteWriteFixture, fixture *nodeDrainOperationFixture, id string) {
@@ -218,6 +259,8 @@ func (f *nodeDrainOperationFixture) serve(t *testing.T, w http.ResponseWriter, r
 			"metadata": map[string]string{"name": "anchor", "uid": "anchor-uid"}})
 	case reader && r.Method == http.MethodGet && r.URL.Path == "/api/v1/nodes/server-z":
 		writeWorkloadFixture(t, w, f.inventory.node())
+	case reader && r.Method == http.MethodGet && r.URL.Path == "/version":
+		writeWorkloadFixture(t, w, map[string]string{"gitVersion": "v1.31.4+k3s1"})
 	case reader && r.Method == http.MethodGet && r.URL.Path == "/api/v1/pods":
 		if r.URL.Query().Get("fieldSelector") != "spec.nodeName=server-z" {
 			t.Error("drain preview lost its node selector")

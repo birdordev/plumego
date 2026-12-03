@@ -115,6 +115,15 @@ func (c *PodEvictionClient) PreparePodEviction(parent context.Context, target pr
 		if err := c.checkPodOwner(ctx, target.Namespace, owner); err != nil {
 			return err
 		}
+		if target.KubernetesVersion != "" {
+			version, err := c.reader.readGitVersion(ctx)
+			if err != nil {
+				return err
+			}
+			if version != target.KubernetesVersion {
+				return &provider.Failure{Kind: provider.PreconditionFailed}
+			}
+		}
 		if err := c.writer.checkIdentity(ctx); err != nil {
 			return err
 		}

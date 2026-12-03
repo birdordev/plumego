@@ -299,6 +299,14 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 发布门禁从部署的 API 读取操作详情及事件，核对指定构建、审批事件、单次派发、成功终态、操作标记与控制器和 Pod 收敛，并核对签名报告中的受理绑定和两个版本来源。诊断见 `cases[].workload_restart` 与 `cases[].issues`。审阅人在签名前核对实际厂商环境、应用探针、原始结果与回退记录。
 
+### 自建 Kubernetes 节点驱逐验收
+
+为每个待放量站点选择专用验收节点和允许迁移的工作负载。先记录初始资产快照、应用健康和 PDB，再禁用调度、预检并独立审批。用站点实际运行的 Kubernetes 或 K3s 版本验证驱逐后原 UID 消失、新副本就绪和 PDB 仍满足。至少演练一次 PDB 延迟或丢失写响应后的恢复，采集应用探针、原始结果和恢复调度记录。
+
+批准策略设置 `require_api_revision: true` 和 `require_worker_revision: true`。选择 `provider: kubernetes-site` 与 `action: drain-node`，将 `/version` 的完整 `gitVersion` 填入 `provider_api_version`。在 `node_drain` 中固定 `cluster_id`、节点 `uid`、`name` 和已批准的 `plan_fingerprint`。每个账号、站点、集群、节点及版本组合须有对应的成功用例。
+
+成功后、恢复调度前，运行[只读采证命令](../resources/kubernetes.md#审批并执行节点驱逐)。在签名记录的 `node_drain` 填报告的相对 `path` 和 `sha256`，`asset_id` 填集群锚点 UID，`provider_request_id` 留空。采证要求每个获批 Pod 都经过持久化派发且已观测离开。门禁对照部署 API 的操作详情、审批、Worker 派发及成功事件、逐 Pod 步骤与两个版本来源。诊断见 `cases[].node_drain` 与 `cases[].issues`。应用探针和恢复调度证据由审阅人在签名前核对。
+
 ### Kubernetes 工作负载扩缩容发布证据
 
 `scale-workload` 用例须在批准策略中指定实际的 `provider_api_version`，并填写 `workload_scale`。以下示例批准在某个集群中将指定 Deployment 从 0 调整为 4。每个已批准的厂商、账号、地域、版本、父集群和工作负载类型组合都须有通过门禁的成功用例。

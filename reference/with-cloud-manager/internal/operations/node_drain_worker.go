@@ -84,7 +84,9 @@ func (s Store) dispatchNodeDrainStep(ctx context.Context, task mq.Task, w work, 
 			return false, s.stopNodeDrain(ctx, task, w, "node_drain_plan_changed")
 		}
 	}
-	send, err := client.PreparePodEviction(ctx, step.target(plan.NodeDrainTarget))
+	target := step.target(plan.NodeDrainTarget)
+	target.KubernetesVersion = plan.KubernetesVersion
+	send, err := client.PreparePodEviction(ctx, target)
 	switch {
 	case provider.IsFailure(err, provider.Absent) || provider.IsFailure(err, provider.PreconditionFailed):
 		if plan.verified {
