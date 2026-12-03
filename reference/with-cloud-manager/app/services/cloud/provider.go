@@ -74,16 +74,14 @@ func (p PublicCloudProfile) MatchesCredential(ref string, revision int64) bool {
 	return ref != "" && p.Ref == ref && (p.CredentialRevision == 0 || (p.CredentialRevision > 0 && p.CredentialRevision == revision))
 }
 
-type connectReader func(context.Context, identity.CloudAccountBinding) (inventoryReader, error)
-
 func RunOpenStack(parent context.Context, db *sql.DB, args []string, path string, httpClient *http.Client) error {
 	var profile OpenStackProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return err
 	}
 	return runInventoryCommand(parent, db, args, openstack.Name, profile.Ref,
-		func(ctx context.Context, _ identity.CloudAccountBinding) (inventoryReader, error) {
-			return openstack.Connect(ctx, profile.Config, httpClient)
+		func(ctx context.Context, connection inventoryConnection) (inventoryReader, error) {
+			return openstack.ConnectWithReadBudget(ctx, profile.Config, httpClient, connection.beforeRead("", profile.Identity()))
 		})
 }
 
@@ -93,8 +91,12 @@ func RunAWS(parent context.Context, db *sql.DB, args []string, path string) erro
 		return err
 	}
 	return runInventoryCommand(parent, db, args, awsec2.Name, profile.Ref,
-		func(ctx context.Context, _ identity.CloudAccountBinding) (inventoryReader, error) {
-			return awsec2.Connect(ctx, profile.Config)
+		func(ctx context.Context, connection inventoryConnection) (inventoryReader, error) {
+			remote, err := profile.RemoteIdentity()
+			if err != nil {
+				return nil, err
+			}
+			return awsec2.ConnectWithReadBudget(ctx, profile.Config, nil, connection.beforeRead(profile.Region, remote))
 		})
 }
 
@@ -107,7 +109,8 @@ func RunPublicCloud(parent context.Context, db *sql.DB, args []string, name, pat
 		return runClusterWorkloadRefresh(parent, db, args, name, profile)
 	}
 	return runInventoryCommand(parent, db, args, name, profile.Ref,
-		func(ctx context.Context, binding identity.CloudAccountBinding) (inventoryReader, error) {
+		func(ctx context.Context, connection inventoryConnection) (inventoryReader, error) {
+			binding := connection.binding
 			revision := binding.Revision
 			if len(args) == 3 && binding.Mode == "pending" {
 				revision++
@@ -115,8 +118,16 @@ func RunPublicCloud(parent context.Context, db *sql.DB, args []string, name, pat
 			if !profile.MatchesCredential(binding.CredentialRef, revision) {
 				return nil, &provider.Failure{Kind: provider.Unauthorized}
 			}
-			return publiccloud.Connect(ctx, name, profile.Config, transport)
+			return publiccloud.ConnectWithReadBudget(ctx, name, profile.Config, transport,
+				connection.beforeRead(profile.identityRegion(), profile.RemoteIdentity(name)))
 		})
+}
+
+func (p PublicCloudProfile) identityRegion() string {
+	if len(p.Regions) == 0 {
+		return ""
+	}
+	return p.Regions[0]
 }
 
 func PublicCloudCommand(command string) (name, variable string) {
@@ -188,12 +199,14 @@ func runInventoryCommand(parent context.Context, db *sql.DB, args []string, prov
 		return errors.New("provider account requires verification")
 	}
 	key := inventory.Key{Tenant: tenant, Account: account, Region: region, Kind: kind}
-	client, err := connect(ctx, binding)
+	store := inventory.NewStore(db)
+	connection := inventoryConnection{store: store, key: key, binding: binding}
+	if !verify && len(args) == 5 && strings.HasPrefix(args[0], "scan-") {
+		return connection.scan(ctx, connect)
+	}
+	client, err := connection.connect(ctx, connect)
 	if err != nil {
 		return err
-	}
-	if binding.RemoteIdentity != "" && binding.RemoteIdentity != client.Identity() {
-		return errors.New("provider account identity changed")
 	}
 	if verify {
 		if err := admin.VerifyCloudAccount(ctx, tenant, account, binding, client.Identity()); err != nil {
@@ -201,7 +214,6 @@ func runInventoryCommand(parent context.Context, db *sql.DB, args []string, prov
 		}
 		return nil
 	}
-	store := inventory.NewStore(db)
 	if refreshVersioning {
 		reader, ok := client.(provider.BucketVersioningReader)
 		if !ok {
@@ -284,27 +296,21 @@ func runInventoryCommand(parent context.Context, db *sql.DB, args []string, prov
 		_, err := store.ConfirmMissingWithCredentialRevision(ctx, key, args[5], binding.Revision, observer)
 		return err
 	}
-	claim, err := store.ClaimWithCredentialRevision(ctx, key, 10*time.Minute, binding.Revision)
-	if err != nil {
-		return inventory.ErrUnavailable
-	}
-	return ScanInventoryPages(ctx, store, claim, client)
+	return inventory.ErrInvalidQuery
 }
 
 func ScanInventoryPages(ctx context.Context, store inventory.Store, claim inventory.Claim, client provider.Discovery) error {
 	for {
 		next, done, err := store.ScanPage(ctx, claim, client)
 		if err != nil {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			releaseErr := store.Yield(cleanup, claim)
-			cancel()
+			releaseErr := yieldInventoryClaim(ctx, store, claim)
 			var failure *provider.Failure
 			var deferred *provider.InventoryReadDeferred
 			if !errors.Is(err, inventory.ErrStale) && !errors.As(err, &failure) && (!errors.As(err, &deferred) || releaseErr != nil) {
 				err = errors.New("provider inventory checkpoint failed")
 			}
 			if releaseErr != nil {
-				err = errors.Join(err, errors.New("inventory lease could not be yielded"))
+				err = errors.Join(err, releaseErr)
 			}
 			return err
 		}

@@ -80,6 +80,7 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 	} {
 		t.Run(item.cli, func(t *testing.T) {
 			var identityWrong, redirect, scopeWrong, ruleThrottled, pageDenied, pageRepeats atomic.Bool
+			var requests atomic.Int32
 			var firstRulePage, resumedRulePage atomic.Int32
 			cloudResources := publicCloudResourceFixture{
 				provider: item.name, region: item.region, account: item.account, project: project,
@@ -92,6 +93,7 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 			var volumeSize atomic.Int64
 			volumeSize.Store(60)
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
 				if snapshots.serve(t, w, r) || elasticIPs.serve(t, w, r) || cloudResources.serveSecurityRules(t, w, r, scopeWrong.Load(), func(resumed bool) bool {
 					if !resumed {
 						firstRulePage.Add(1)
@@ -257,6 +259,12 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 			if !cloudmanager.ValidCommand(check) || !cloudmanager.ValidCommand(scan) {
 				t.Fatal("commands are not registered")
 			}
+			pitrExec(t, db, `INSERT INTO cmp_cloud_read_budgets(provider,remote_identity,region,api_class,min_interval_ms,next_at)
+				VALUES ($1,$2,$3,'identity',10,clock_timestamp()+interval '1 hour')`, item.name, item.identity, item.region)
+			if err := cloud.RunPublicCloud(ctx, db, check, item.name, path, transport); !provider.IsFailure(err, provider.Throttled) || requests.Load() != 0 {
+				t.Fatalf("pending account verification bypassed the remote identity budget: requests=%d error=%v", requests.Load(), err)
+			}
+			pitrExec(t, db, `DELETE FROM cmp_cloud_read_budgets WHERE provider=$1 AND remote_identity=$2`, item.name, item.identity)
 			identityWrong.Store(true)
 			if err := cloud.RunPublicCloud(ctx, db, check, item.name, path, transport); !provider.IsFailure(err, provider.Unauthorized) {
 				t.Fatalf("foreign identity accepted: %v", err)
@@ -286,6 +294,18 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 			if err := db.QueryRowContext(ctx, "SELECT cursor FROM cmp_inventory_scopes WHERE account_id=$1 AND kind='instance'", item.cli).Scan(&cursor); err != nil || cursor != item.cursor {
 				t.Fatalf("checkpoint mismatch: %q %v", cursor, err)
 			}
+			pitrExec(t, db, `INSERT INTO cmp_cloud_read_budgets(provider,remote_identity,region,api_class,min_interval_ms,next_at)
+				VALUES ($1,$2,$3,'control-read',10,clock_timestamp()+interval '1 hour')`, item.name, item.identity, item.region)
+			if err := cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport); !provider.IsFailure(err, provider.Throttled) ||
+				firstPage.Load() != 1 || secondPage.Load() != 1 {
+				t.Fatalf("manual continuation bypassed the shared budget: first=%d second=%d error=%v", firstPage.Load(), secondPage.Load(), err)
+			}
+			var checkpointRetained bool
+			if err := db.QueryRowContext(ctx, `SELECT running AND cursor=$2 AND lease_until<=clock_timestamp()
+				FROM cmp_inventory_scopes WHERE account_id=$1 AND kind='instance'`, item.cli, item.cursor).Scan(&checkpointRetained); err != nil || !checkpointRetained {
+				t.Fatalf("manual continuation lost the checkpoint or held the lease: retained=%t error=%v", checkpointRetained, err)
+			}
+			pitrExec(t, db, `DELETE FROM cmp_cloud_read_budgets WHERE provider=$1 AND remote_identity=$2`, item.name, item.identity)
 			if err := cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport); err != nil {
 				t.Fatal(err)
 			}

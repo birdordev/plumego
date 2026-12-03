@@ -40,10 +40,11 @@ func RunKubernetesSite(ctx context.Context, db *sql.DB, args []string, path stri
 		return err
 	}
 	defer client.CloseIdleConnections()
-	return runInventoryCommand(ctx, db, args, provider.KubernetesSite, profile.Ref, func(ctx context.Context, binding identity.CloudAccountBinding) (inventoryReader, error) {
-		if !profile.matches(binding, client.Identity(), len(args) == 3) {
+	return runInventoryCommand(ctx, db, args, provider.KubernetesSite, profile.Ref, func(ctx context.Context, connection inventoryConnection) (inventoryReader, error) {
+		if !profile.matches(connection.binding, client.Identity(), len(args) == 3) {
 			return nil, &provider.Failure{Kind: provider.Unauthorized}
 		}
+		client.SetReadBudget(connection.beforeRead(profile.Site, client.Identity()))
 		if len(args) == 3 {
 			scope := provider.Scope{Provider: provider.KubernetesSite, RemoteIdentity: client.Identity(), Region: profile.Site, Kind: provider.KubernetesCluster}
 			if _, err := client.Discover(ctx, scope, ""); err != nil {

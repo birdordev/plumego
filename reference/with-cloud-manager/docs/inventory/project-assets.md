@@ -104,7 +104,9 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 应用 `0181_cloud_read_budgets` 并排空旧版盘点控制器、操作 Worker 和账单拉取进程后，可配置 `cmp_cloud_read_budgets`。同一次请求在 PostgreSQL 内检查并同时消耗已有的流程内额度和共享额度。任何一条规则不可用时均延期，两类额度都保留。数据库锁等待结束后还会检查租约是否到期。
 
-`identity` 覆盖普通盘点、闲置采集和操作 Worker 的云账号身份校验。`control-read` 覆盖普通盘点的云端读取、闲置指标采集和操作的前置查询、结果观测。`object-read` 覆盖 COS、OSS、OBS 账单 `HEAD` 和 `GET`。`*` 同时匹配这些类别。写派发、公有云托管集群的直连 Kubernetes API、手动资产扫描和其他独立工具调用使用各自路径。
+`identity` 覆盖普通盘点、闲置采集和操作 Worker 的云账号身份校验。`control-read` 覆盖普通盘点的云端读取、闲置指标采集和操作的前置查询、结果观测。`object-read` 覆盖 COS、OSS、OBS 账单 `HEAD` 和 `GET`。`*` 同时匹配这些类别。人工账号核验、资产扫描和定向刷新使用相同的身份及控制面共享额度。三云托管 Kubernetes 工作负载的定时和手工刷新也计入共享额度。
+
+人工命令在每个请求前复核账号绑定，整轮资产扫描还检查本轮租约。待验证账号按私有配置声明的远端身份预留额度，并由适配器核验实际身份。人工命令可在当前期限内等待。遇到额度超期或凭据变化时停止，释放仍持有的扫描租约并保留已提交游标。凭据换代后重新扫描会开启新代次。运行人工命令的数据库连接需要读取和更新共享额度的权限。
 
 租户、本地账号及 `remote_identity` 留空时匹配全部，地域 `*` 匹配全部。填写本地账号时须填写租户。按远端账号汇总时，可单独填写账号登记时核验的 `remote_identity`。同一远端身份登记为不同本地别名时，这些别名可以共享同一条规则。地域取各流程的计划或目标地域。全局身份校验可通过地域 `*` 跨地域计入同一个上限。规则表初始为空，间隔范围为 1 到 60000 毫秒。
 
@@ -120,7 +122,7 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 #### AWS 与 OpenStack 定时盘点读取预算
 
-执行 `cloud-manager migrate` 应用 `0303_hybrid_inventory_read_budgets`。排空旧版普通盘点控制器并启动新版后，可在上述两张表登记 `aws-ec2` 与 `openstack`，沿用账号、地域、计划类型和共享远端身份的匹配规则。AWS 远端身份使用 `分区:账号 ID`，OpenStack 使用 `站点:项目 ID`。两家厂商的预算覆盖普通定时盘点。
+执行 `cloud-manager migrate` 应用 `0303_hybrid_inventory_read_budgets`。排空旧版普通盘点控制器并启动新版后，可在上述两张表登记 `aws-ec2` 与 `openstack`，沿用账号、地域、计划类型和共享远端身份的匹配规则。AWS 远端身份使用 `分区:账号 ID`，OpenStack 使用 `站点:项目 ID`。两家厂商的手工账号核验和扫描也使用共享额度。
 
 AWS SDK 为加载工作负载凭据而发出的 HTTP 请求和 STS 请求计入 `identity`，EC2 列表请求计入 `inventory` 和共享的 `control-read`。同轮后续身份请求可在任务期限内等待，单次最多 61 秒。厂商失败交给控制器结算，控制器保留 `Retry-After` 和已提交游标。OpenStack 的 Keystone 认证使用身份额度，按服务目录执行的资源读取使用盘点额度。预算规则不足时保存下一次可领取时间，并保留最近成功记录、已提交页和失败计数。
 

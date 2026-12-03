@@ -128,12 +128,30 @@ func testClusterWorkloads(t *testing.T, cluster *clusterFixture) {
 	}
 	f.mode.Store(workloadChanged)
 	execute := cloud.InventoryScheduleExecutor(db, map[string]string{workloadRef: profilePath}, nil)
+	pitrExec(t, db, `INSERT INTO cmp_cloud_read_budgets(provider,tenant_id,account_id,region,api_class,min_interval_ms)
+		VALUES ($1,'tenant',$1,$2,'identity',2)`, cluster.vendor, cluster.region)
 	runClusterSchedule(t, db, scheduleID, execute, "success", 0)
+	var consumed bool
+	if err := db.QueryRowContext(ctx, `SELECT isfinite(next_at) FROM cmp_cloud_read_budgets
+		WHERE (provider,tenant_id,account_id,region,api_class)=($1,'tenant',$1,$2,'identity')`, cluster.vendor, cluster.region).Scan(&consumed); err != nil || !consumed {
+		t.Fatalf("scheduled workload inventory did not consume its shared identity allowance: %v", err)
+	}
 	got := get("project", "", http.StatusOK)
 	if got.Snapshot == first.Snapshot || len(got.Workloads) != 1 || got.Workloads[0].Name != "billing-updated" {
 		t.Fatalf("new workload snapshot not published: %+v", got)
 	}
 	get("project", after, http.StatusConflict)
+	pitrExec(t, db, `UPDATE cmp_cloud_read_budgets SET next_at=clock_timestamp()+interval '1 hour'
+		WHERE (provider,tenant_id,account_id,region,api_class)=($1,'tenant',$1,$2,'identity')`, cluster.vendor, cluster.region)
+	beforeLimit := f.calls.Load()
+	if err := refresh(); !provider.IsFailure(err, provider.Throttled) || f.calls.Load() != beforeLimit {
+		t.Fatalf("manual workload refresh bypassed the shared budget: %v", err)
+	}
+	if get("project", "", http.StatusOK).Snapshot != got.Snapshot {
+		t.Fatal("locally throttled workload refresh replaced the complete snapshot")
+	}
+	pitrExec(t, db, `DELETE FROM cmp_cloud_read_budgets
+		WHERE (provider,tenant_id,account_id,region,api_class)=($1,'tenant',$1,$2,'identity')`, cluster.vendor, cluster.region)
 	f.mode.Store(workloadThrottled)
 	runClusterSchedule(t, db, scheduleID, execute, "throttled", 1)
 	if get("project", "", http.StatusOK).Snapshot != got.Snapshot {

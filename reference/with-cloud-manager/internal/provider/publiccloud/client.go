@@ -276,7 +276,7 @@ func connect(ctx context.Context, name string, profile Config, transport http.Ro
 		if err := c.verifyHuawei(ctx); err != nil {
 			return nil, err
 		}
-		c.identity = profile.AccountID + ":" + profile.ProjectID
+		c.identity = profile.RemoteIdentity(name)
 	default:
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
@@ -296,6 +296,14 @@ func credential(value string, maxLength int, optional bool) bool {
 }
 
 func (c *Client) Identity() string { return c.identity }
+
+// RemoteIdentity 返回私有配置声明的身份，连接时仍须向厂商核验。
+func (cfg Config) RemoteIdentity(name string) string {
+	if name == provider.HuaweiECS {
+		return cfg.AccountID + ":" + cfg.ProjectID
+	}
+	return cfg.AccountID
+}
 
 func (c *Client) Discover(ctx context.Context, scope provider.Scope, cursor string) (provider.Page, error) {
 	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {

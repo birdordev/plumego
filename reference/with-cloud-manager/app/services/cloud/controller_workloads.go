@@ -83,6 +83,12 @@ func prepareWorkloadRefresh(ctx context.Context, db *sql.DB, task controller.Tas
 		return nil, err
 	}
 	defer client.CloseIdleConnections()
+	if task.Lease.ID != 0 {
+		budget := &scheduledReadBudget{store: controller.NewStore(db), task: task}
+		client.SetReadBudget(budget.checkSession)
+	} else {
+		client.SetReadBudget(inventory.NewStore(db).ManualInventoryReadGuard(key, binding, inventory.Claim{}, key.Region, workload.CloudIdentity))
+	}
 	return prepareClusterWorkloadRead(ctx, inventory.NewStore(db), task, binding.Revision, client)
 }
 

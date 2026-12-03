@@ -70,6 +70,8 @@ type Client struct {
 
 func (c *Client) Identity() string { return c.identity }
 
+func (cfg Config) Identity() string { return cfg.Site + ":" + cfg.Project }
+
 func Connect(ctx context.Context, cfg Config, base *http.Client) (*Client, error) {
 	return ConnectWithReadBudget(ctx, cfg, base, nil)
 }
@@ -96,7 +98,7 @@ func ConnectWithReadBudget(ctx context.Context, cfg Config, base *http.Client, b
 	if base == nil {
 		base = http.DefaultClient
 	}
-	client := &Client{http: *base, beforeRead: beforeRead, identity: cfg.Site + ":" + cfg.Project,
+	client := &Client{http: *base, beforeRead: beforeRead, identity: cfg.Identity(),
 		novaTags: cfg.NovaTags, allowInstanceDelete: cfg.AllowInstanceDelete,
 		allowVolumeChanges:          cfg.AllowVolumeChanges,
 		allowNetworkCreation:        cfg.AllowNetworkCreation,

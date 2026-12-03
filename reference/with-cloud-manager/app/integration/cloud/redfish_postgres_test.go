@@ -42,6 +42,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	var firstOff atomic.Bool
 	var reads atomic.Int32
 	var authenticatedReads atomic.Int32
+	var lastAuthorizedRead atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reads.Add(1)
 		user, pass, ok := r.BasicAuth()
@@ -77,6 +78,24 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 			}
 			write(`{"UUID":"` + id + `","Systems":{"@odata.id":"` + systems + `"},"RedfishVersion":"1.16.0","Managers":{"@odata.id":"` + managers + `"}}`)
 		case systems:
+			if fault.CompareAndSwap(8, 0) {
+				if _, err := db.ExecContext(r.Context(), `UPDATE cmp_cloud_accounts
+					SET credential_revision=credential_revision+1 WHERE (tenant_id,account_id)=('tenant','bmc')`); err != nil {
+					t.Error(err)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				lastAuthorizedRead.Store(reads.Load())
+			}
+			if fault.CompareAndSwap(9, 0) {
+				if _, err := db.ExecContext(r.Context(), `UPDATE cmp_inventory_scopes SET lease_until=clock_timestamp()
+					WHERE (tenant_id,account_id,region,kind)=('tenant','bmc','site-a','bare-metal')`); err != nil {
+					t.Error(err)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				lastAuthorizedRead.Store(reads.Load())
+			}
 			next := systems + "?page=2"
 			if fault.Load() == 4 {
 				next = "https://192.0.2.10/redfish/v1/Systems?page=2"
@@ -197,6 +216,13 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	}
 	profile.Site = "site-a"
 	saveProfile()
+	pitrExec(t, db, `INSERT INTO cmp_cloud_read_budgets(provider,remote_identity,region,api_class,min_interval_ms,next_at)
+		VALUES ('redfish',$1,'site-a','identity',10,clock_timestamp()+interval '1 hour')`, binding.RemoteIdentity)
+	startReads := reads.Load()
+	if err := cloud.RunRedfish(ctx, db, scan, path, nil); !provider.IsFailure(err, provider.Throttled) || reads.Load() != startReads {
+		t.Errorf("manual scan bypassed the shared identity budget: requests=%d error=%v", reads.Load()-startReads, err)
+	}
+	pitrExec(t, db, `DELETE FROM cmp_cloud_read_budgets WHERE provider='redfish' AND remote_identity=$1`, binding.RemoteIdentity)
 	if err := cloud.RunRedfish(ctx, db, []string{"scan-redfish", "tenant", "bmc", "-", "region"}, path, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -299,6 +325,28 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	scope := identity.Scope{Tenant: "tenant", Project: "other", Principal: "admin"}
 	if _, err := identity.NewStore(db).AuthorizeAccount(ctx, scope, "bmc", identity.Execute); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatalf("Redfish write authorization did not fail closed: %v", err)
+	}
+	active, err := identity.NewStore(db).CloudAccountBinding(ctx, "tenant", "bmc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile.CredentialRevision = active.Revision
+	saveProfile()
+	assertStopped := func(injected int32) {
+		t.Helper()
+		fault.Store(injected)
+		lastAuthorizedRead.Store(0)
+		if err := cloud.RunRedfish(ctx, db, scan, path, nil); !errors.Is(err, inventory.ErrStale) ||
+			lastAuthorizedRead.Load() == 0 || reads.Load() != lastAuthorizedRead.Load() {
+			t.Fatalf("manual scan did not stop at fault %d: last authorized=%d total=%d error=%v", injected, lastAuthorizedRead.Load(), reads.Load(), err)
+		}
+	}
+	assertStopped(9)
+	assertStopped(8)
+	profile.CredentialRevision++
+	saveProfile()
+	if err := cloud.RunRedfish(ctx, db, scan, path, nil); err != nil {
+		t.Fatalf("fresh credentials could not resume the manual scan: %v", err)
 	}
 }
 

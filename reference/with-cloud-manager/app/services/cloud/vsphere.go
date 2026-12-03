@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"with-cloud-manager/internal/controller"
-	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/vsphere"
@@ -42,8 +41,8 @@ func RunVSphere(ctx context.Context, db *sql.DB, args []string, path string, tra
 	defer func() {
 		err = errors.Join(err, closeVSphere(ctx, client))
 	}()
-	return runInventoryCommand(ctx, db, args, provider.VSphere, profile.Ref, func(connectCtx context.Context, _ identity.CloudAccountBinding) (inventoryReader, error) {
-		connect, err := vsphere.Connect(connectCtx, profile.Config, transport)
+	return runInventoryCommand(ctx, db, args, provider.VSphere, profile.Ref, func(connectCtx context.Context, connection inventoryConnection) (inventoryReader, error) {
+		connect, err := vsphere.ConnectWithReadBudget(connectCtx, profile.Config, transport, connection.beforeRead("", profile.Identity()))
 		if err != nil {
 			return nil, err
 		}
