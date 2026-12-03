@@ -147,7 +147,9 @@ cloud-manager kvm register-shared-storage TENANT PROJECT SITE < storage.json
 cloud-manager kvm get-shared-storage TENANT PROJECT SITE POOL
 ```
 
-每台候选宿主机先建立可写的持久 libvirt `netfs` 池。配置 `format type='nfs'`、NFSv4/TCP 和服务端锁，源地址和导出与登记一致。在宿主机登记里填写本机 libvirt 池名 `storage_pool` 及 `shared_storage_pool_id`。候选主机可使用不同的本机池名和挂载目录。`observe-host` 校验 libvirt XML、Linux 挂载身份和实际文件系统，失败时上报零容量。绑定的代理还会在启动卷暂存和后续任务执行前检查挂载。 [libvirt 存储池 XML](https://libvirt.org/formatstorage.html) [Linux NFS 锁语义](https://man7.org/linux/man-pages/man2/flock.2.html)
+每台候选宿主机先建立可写的持久 libvirt `netfs` 池。配置 `format type='nfs'`、NFSv4/TCP 和服务端锁，源地址和导出与登记一致。在宿主机登记里填写本机 libvirt 池名 `storage_pool` 及 `shared_storage_pool_id`。候选主机可使用不同的本机池名和挂载目录。`observe-host` 校验共享池登记、libvirt 当前与持久配置、Linux 挂载身份和实际文件系统。两份池配置须指向同一批准导出及同一本机路径。绑定的代理还会在启动卷暂存和后续任务执行前检查挂载。 [libvirt 存储池 XML](https://libvirt.org/formatstorage.html) [Linux NFS 锁语义](https://man7.org/linux/man-pages/man2/flock.2.html)
+
+共享池登记不可读或采样失败时，代理尝试上报零容量，并将错误返回给运维调用方。如果并发的正值上报占用了同一序号，代理仅在宿主机绑定、版本和代次相同且序号尚未继续推进时重试一次。恢复后的正值上报须重新通过全部检查。若代理因系统调用阻塞或控制面不可达而无法上报，调度只使用 90 秒内的容量记录。演练时应分别核对错误上报撤容、心跳过期及重新准入三种情况。
 
 在预留中填写 `shared_storage_pool_id`。省略 `storage_pool` 时允许选择该共享池任意合格的宿主机。CPU、内存及 GPU 按宿主机计费，磁盘预留由候选宿主机共用同一预算。未绑定的放置在成功回收后释放预算，退役后保留的卷继续计为 `retained_mib`。查询回执包含仍在记账的 `reserved_mib` 和 `retained_mib`，代理用 `usage=false` 读取身份与预算。共享池上的新 VM 使用登记镜像及平台生成的独占卷名。冷迁移可显式指定共享池上的目标预留，并在审批时复核目标容量。
 

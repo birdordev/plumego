@@ -118,6 +118,15 @@ func (probe KVMProbe) storage(ctx context.Context, pool string) (int64, error) {
 	if err != nil || path == "" {
 		return 0, err
 	}
+	if probe.shared.ID != "" {
+		persistent, err := readKVMPoolXML(ctx, probe.Read, pool, true)
+		if err != nil {
+			return 0, err
+		}
+		if persistent.Path != path || !persistent.matchesNFS(probe.shared.SharedStorageSource) {
+			return 0, ErrInvalidKVMObservation
+		}
+	}
 	return probe.poolFreeMiB(path)
 }
 

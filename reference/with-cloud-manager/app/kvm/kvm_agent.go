@@ -32,53 +32,91 @@ func ObserveKVMHost(ctx context.Context, target *url.URL, hostID, generation, to
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 
-	var response bytes.Buffer
-	readPlan := projecthttp.Request{Target: target, Method: http.MethodGet, Status: http.StatusOK}
-	if err := projecthttp.Run(ctx, readPlan, token, nil, &response, transport); err != nil {
-		return err
-	}
-	var host kvm.Host
-	if json.Unmarshal(response.Bytes(), &host) != nil || host.ID != hostID ||
-		host.Generation != expected || host.Revision < 1 || host.Sequence < 0 || host.Sequence == math.MaxInt64 {
-		return errors.New("KVM host or agent generation does not match")
-	}
-	if host.FenceState != "" {
-		return kvm.ErrConflict
-	}
 	api := KVMVMAPI{Target: target, Token: token, Transport: transport}
-	probe.shared, err = loadKVMSharedStorage(ctx, api, host)
+	host, err := readKVMObservationHost(ctx, api, hostID, expected)
 	if err != nil {
 		return err
 	}
 	sampling, stopSampling := context.WithTimeout(ctx, 12*time.Second)
-	defer stopSampling()
-	capacity, sampleErr := probe.capacity(sampling, host, limits)
-	if sampleErr != nil && probe.shared.ID == "" {
+	report, sampleErr := probe.hostReport(sampling, api, host, limits)
+	stopSampling()
+	if sampleErr != nil && host.SharedStoragePool == "" {
 		return sampleErr
 	}
-	domains := []string{}
-	var evidence *kvm.SharedStorageEvidence
-	if capacity.VCPU > 0 && capacity.MemoryMiB > 0 && capacity.DiskMiB > 0 {
-		verified, ok := probe.CapacityDomains(sampling, host, api.lookupInventory)
-		if ok {
-			domains = verified
-			if probe.shared.ID != "" {
-				evidence = &kvm.SharedStorageEvidence{ID: probe.shared.ID, SharedStorageSource: probe.shared.SharedStorageSource}
-			}
-		} else {
-			capacity = kvm.Capacity{}
-		}
+	return errors.Join(sampleErr, writeKVMCapacityReport(ctx, api, host, report, output))
+}
+
+func readKVMObservationHost(ctx context.Context, api KVMVMAPI, id string, generation int64) (kvm.Host, error) {
+	var response bytes.Buffer
+	plan := projecthttp.Request{Target: api.Target, Method: http.MethodGet, Status: http.StatusOK}
+	if err := projecthttp.Run(ctx, plan, api.Token, nil, &response, api.Transport); err != nil {
+		return kvm.Host{}, err
 	}
-	if probe.shared.ID != "" && evidence == nil {
+	var host kvm.Host
+	if json.Unmarshal(response.Bytes(), &host) != nil || host.ID != id ||
+		host.Generation != generation || host.Revision < 1 || host.Sequence < 0 || host.Sequence == math.MaxInt64 {
+		return kvm.Host{}, errors.New("KVM host or agent generation does not match")
+	}
+	if host.FenceState != "" {
+		return kvm.Host{}, kvm.ErrConflict
+	}
+	return host, nil
+}
+
+func (probe KVMProbe) hostReport(ctx context.Context, api KVMVMAPI, host kvm.Host, limits kvm.Capacity) (kvm.Report, error) {
+	report := kvm.Report{UUID: host.UUID, Generation: host.Generation, Sequence: host.Sequence + 1,
+		Inventory: &kvm.CapacityInventory{HostRevision: host.Revision, Domains: []string{}}}
+	var err error
+	probe.shared, err = loadKVMSharedStorage(ctx, api, host)
+	if err != nil {
+		return report, err
+	}
+	capacity, sampleErr := probe.capacity(ctx, host, limits)
+	if sampleErr != nil {
+		return report, sampleErr
+	}
+	if capacity.VCPU > 0 && capacity.MemoryMiB > 0 && capacity.DiskMiB > 0 {
+		domains, ok := probe.CapacityDomains(ctx, host, api.lookupInventory)
+		if !ok {
+			return report, nil
+		}
+		report.Inventory.Domains = domains
+		if probe.shared.ID != "" {
+			report.SharedStorage = &kvm.SharedStorageEvidence{ID: probe.shared.ID, SharedStorageSource: probe.shared.SharedStorageSource}
+		}
+	} else if probe.shared.ID != "" {
 		capacity = kvm.Capacity{}
 	}
-	body, err := json.Marshal(kvm.Report{UUID: host.UUID, Generation: expected, Sequence: host.Sequence + 1, Capacity: capacity,
-		Inventory: &kvm.CapacityInventory{HostRevision: host.Revision, Domains: domains}, SharedStorage: evidence})
-	if err != nil {
+	report.Capacity = capacity
+	return report, nil
+}
+
+func writeKVMCapacityReport(ctx context.Context, api KVMVMAPI, host kvm.Host, report kvm.Report, output io.Writer) error {
+	submit := func() error {
+		body, err := json.Marshal(report)
+		if err != nil {
+			return err
+		}
+		plan := projecthttp.Request{Target: api.Target.JoinPath("capacity"), Method: http.MethodPut, Status: http.StatusOK, Body: body}
+		return projecthttp.Run(ctx, plan, api.Token, nil, output, api.Transport)
+	}
+	err := submit()
+	var status *projecthttp.StatusError
+	if host.SharedStoragePool == "" || report.Capacity != (kvm.Capacity{}) ||
+		!errors.As(err, &status) || status.Status != http.StatusPreconditionFailed {
 		return err
 	}
-	writePlan := projecthttp.Request{Target: target.JoinPath("capacity"), Method: http.MethodPut, Status: http.StatusOK, Body: body}
-	return errors.Join(sampleErr, projecthttp.Run(ctx, writePlan, token, nil, output, transport))
+	current, readErr := readKVMObservationHost(ctx, api, host.ID, host.Generation)
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	// 只接替占用了同一上报序号的正值记录，避免旧样本覆盖后续观测。
+	if current.UUID != host.UUID || current.Revision != host.Revision || current.SharedStoragePool != host.SharedStoragePool ||
+		current.Sequence != report.Sequence || current.Capacity == (kvm.Capacity{}) {
+		return err
+	}
+	report.Sequence = current.Sequence + 1
+	return submit()
 }
 
 func readKVMHostLimits(input io.Reader) (kvm.Capacity, error) {

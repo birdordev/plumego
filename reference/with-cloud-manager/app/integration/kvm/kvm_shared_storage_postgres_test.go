@@ -297,7 +297,8 @@ func setSharedKVMProbe(t *testing.T, probe *kvmapp.KVMProbe, root string, storag
 		local, storage.Server, storage.Export, root)
 	read := probe.Read
 	probe.Read = func(ctx context.Context, args ...string) ([]byte, error) {
-		if strings.Join(args, " ") == "pool-dumpxml --pool "+local {
+		switch strings.Join(args, " ") {
+		case "pool-dumpxml --pool " + local, "pool-dumpxml --pool " + local + " --inactive":
 			return []byte(raw), nil
 		}
 		return read(ctx, args...)
