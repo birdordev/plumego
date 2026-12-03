@@ -30,6 +30,7 @@ const liveKubernetesWorkload = "acceptance-scale"
 type liveKubernetesFixture struct {
 	Reader            kubernetes.Config `json:"reader"`
 	WriterToken       string            `json:"writer_token"`
+	RestartWriter     string            `json:"restart_writer_token,omitempty"`
 	GitVersion        string            `json:"git_version"`
 	VerifyStatefulSet bool              `json:"verify_statefulset,omitempty"`
 }
@@ -81,12 +82,17 @@ func TestAcceptanceLiveKubernetesSiteWorkloadScale(t *testing.T) {
 
 func prepareLiveKubernetesScale(t *testing.T, fixture liveKubernetesFixture) siteWriteFixture {
 	t.Helper()
+	return prepareLiveKubernetesWrite(t, fixture.Reader, "scale", fixture.WriterToken)
+}
+
+func prepareLiveKubernetesWrite(t *testing.T, reader kubernetes.Config, action, token string) siteWriteFixture {
+	t.Helper()
 	profile := cloud.KubernetesSiteProfile{Ref: "site/live-k3s-acceptance", CredentialRevision: 2, Site: localKubeSite,
-		Name: "Kubernetes acceptance", Config: fixture.Reader}
+		Name: "Kubernetes acceptance", Config: reader}
 	profilePath := filepath.Join(t.TempDir(), "site.json")
 	saveWorkloadProfile(t, profilePath, profile)
-	site := prepareSiteWorkloadConnection(t, profile, profilePath, "scale", fixture.WriterToken)
-	const allow = `{"rules":[{"region":"dev-local","action":"scale-workload"}]}`
+	site := prepareSiteWorkloadConnection(t, profile, profilePath, action, token)
+	allow := fmt.Sprintf(`{"rules":[{"region":%q,"action":%q}]}`, localKubeSite, action+"-workload")
 	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allow, http.StatusOK)
 	return site
 }
@@ -125,8 +131,8 @@ func runLiveKubernetesScale(t *testing.T, site siteWriteFixture, input operation
 	op := submitSiteWorkloadOperation(t, site.api, projectBudgetRoot+"/kubernetes-workloads/scale", key, site.version, input, http.StatusAccepted)
 	approveSiteWorkload(t, site.api, op.ID, summaryAdmin, http.StatusForbidden)
 	approveSiteWorkload(t, site.api, op.ID, siteReviewerToken, http.StatusOK)
-	waitLiveKubernetesScale(t, site.db, op.ID, "succeeded", "workload_scale_observed")
-	assertSiteScaleApprovalEvents(t, site, op.ID)
+	waitLiveKubernetesOperation(t, site.db, op.ID, "succeeded", "workload_scale_observed")
+	assertSiteWorkloadApprovalEvents(t, site, op.ID)
 	var result operations.WorkloadConvergenceReport
 	pitrWait(t, fmt.Sprintf("live Kubernetes to converge from %d to %d replicas", change.Current, change.Desired), func(ctx context.Context) (bool, error) {
 		var output bytes.Buffer
@@ -149,9 +155,9 @@ func runLiveKubernetesScale(t *testing.T, site siteWriteFixture, input operation
 	return op, result
 }
 
-func waitLiveKubernetesScale(t *testing.T, db *sql.DB, operation, expectedStatus, expectedReason string) {
+func waitLiveKubernetesOperation(t *testing.T, db *sql.DB, operation, expectedStatus, expectedReason string) {
 	t.Helper()
-	pitrWait(t, "live Kubernetes scale operation to settle", func(ctx context.Context) (bool, error) {
+	pitrWait(t, "live Kubernetes workload operation to settle", func(ctx context.Context) (bool, error) {
 		var status, reason, taskStatus string
 		err := db.QueryRowContext(ctx, `SELECT o.status,COALESCE(o.outcome_reason,''),t.status FROM cmp_instance_operations o
 			JOIN cmp_operation_tasks t ON o.operation_id=t.id WHERE o.operation_id=$1`, operation).
@@ -160,7 +166,7 @@ func waitLiveKubernetesScale(t *testing.T, db *sql.DB, operation, expectedStatus
 			return false, err
 		}
 		if taskStatus == "done" && (status != expectedStatus || reason != expectedReason) {
-			t.Fatalf("live Kubernetes scale expected %s (%s), got %s (%s)", expectedStatus, expectedReason, status, reason)
+			t.Fatalf("live Kubernetes operation expected %s (%s), got %s (%s)", expectedStatus, expectedReason, status, reason)
 		}
 		return taskStatus == "done", nil
 	})

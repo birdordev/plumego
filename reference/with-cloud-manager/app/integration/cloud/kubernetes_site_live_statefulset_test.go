@@ -30,7 +30,7 @@ func TestAcceptanceLiveKubernetesSiteStatefulSetScale(t *testing.T) {
 	cluster := fixture.Reader.IdentityUID
 	workloadPath := siteWorkloadURL(cluster)
 	workloads := readSiteWorkloads(t, site.api, workloadPath, http.StatusOK)
-	reader := newLiveStatefulSetReader(t, fixture.Reader)
+	reader := newLiveKubernetesReader(t, fixture.Reader)
 	retain := liveStatefulScaleInput(t, workloads.Workloads, cluster, workloads.Snapshot, liveRetainStatefulSet)
 	reject := liveStatefulScaleInput(t, workloads.Workloads, cluster, workloads.Snapshot, liveDeleteStatefulSet)
 	stopWorker := startWorkloadScaleWorker(t, site.db, site.manifest)
@@ -74,7 +74,7 @@ func liveStatefulScaleInput(t *testing.T, items []provider.ClusterWorkload, clus
 		Replicas:            new(0)}
 }
 
-func assertLiveStatefulScaleRejected(t *testing.T, site siteWriteFixture, reader liveStatefulSetReader, input operations.WorkloadScaleInput) {
+func assertLiveStatefulScaleRejected(t *testing.T, site siteWriteFixture, reader liveKubernetesReader, input operations.WorkloadScaleInput) {
 	t.Helper()
 	claim, pod := reader.claim(t, input.Name), reader.podUID(t, input.Name)
 	report, err := readLiveKubernetesScalePreflight(t, site, input)
@@ -83,7 +83,7 @@ func assertLiveStatefulScaleRejected(t *testing.T, site siteWriteFixture, reader
 	}
 	op := submitSiteWorkloadOperation(t, site.api, projectBudgetRoot+"/kubernetes-workloads/scale", "live-stateful-unsafe", site.version, input, http.StatusAccepted)
 	approveSiteWorkload(t, site.api, op.ID, siteReviewerToken, http.StatusOK)
-	waitLiveKubernetesScale(t, site.db, op.ID, "failed", string(provider.WorkloadScaleVolumeRetentionUnsafe))
+	waitLiveKubernetesOperation(t, site.db, op.ID, "failed", string(provider.WorkloadScaleVolumeRetentionUnsafe))
 	var events operations.EventPage
 	testsupport.DecodeProjectData(t, workloadScaleHTTP(t, site.api, http.MethodGet,
 		projectBudgetRoot+"/operations/"+op.ID+"/events", summaryAdmin, "", "", nil, http.StatusOK), &events)
@@ -94,13 +94,13 @@ func assertLiveStatefulScaleRejected(t *testing.T, site siteWriteFixture, reader
 	}
 }
 
-type liveStatefulSetReader struct {
+type liveKubernetesReader struct {
 	client   *http.Client
 	endpoint string
 	token    string
 }
 
-func newLiveStatefulSetReader(t *testing.T, cfg kubernetes.Config) liveStatefulSetReader {
+func newLiveKubernetesReader(t *testing.T, cfg kubernetes.Config) liveKubernetesReader {
 	t.Helper()
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM([]byte(cfg.CA)) {
@@ -110,7 +110,7 @@ func newLiveStatefulSetReader(t *testing.T, cfg kubernetes.Config) liveStatefulS
 	t.Cleanup(transport.CloseIdleConnections)
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return liveStatefulSetReader{client: client, endpoint: strings.TrimSuffix(cfg.Endpoint, "/"), token: cfg.Token}
+	return liveKubernetesReader{client: client, endpoint: strings.TrimSuffix(cfg.Endpoint, "/"), token: cfg.Token}
 }
 
 type liveStatefulClaim struct {
@@ -126,7 +126,7 @@ type liveStatefulClaim struct {
 	} `json:"status"`
 }
 
-func (r liveStatefulSetReader) claim(t *testing.T, workload string) liveStatefulClaim {
+func (r liveKubernetesReader) claim(t *testing.T, workload string) liveStatefulClaim {
 	t.Helper()
 	path := "/api/v1/namespaces/" + liveKubernetesNamespace + "/persistentvolumeclaims/data-" + workload + "-0"
 	var claim liveStatefulClaim
@@ -137,7 +137,7 @@ func (r liveStatefulSetReader) claim(t *testing.T, workload string) liveStateful
 	return claim
 }
 
-func (r liveStatefulSetReader) podUID(t *testing.T, workload string) string {
+func (r liveKubernetesReader) podUID(t *testing.T, workload string) string {
 	t.Helper()
 	var pod struct {
 		Metadata struct {
@@ -150,7 +150,7 @@ func (r liveStatefulSetReader) podUID(t *testing.T, workload string) string {
 	return pod.Metadata.UID
 }
 
-func (r liveStatefulSetReader) marker(t *testing.T, workload string) string {
+func (r liveKubernetesReader) marker(t *testing.T, workload string) string {
 	t.Helper()
 	return strings.TrimSpace(string(r.read(t, livePodPath(workload)+"/log?container=data", http.StatusOK)))
 }
@@ -159,7 +159,7 @@ func livePodPath(workload string) string {
 	return "/api/v1/namespaces/" + liveKubernetesNamespace + "/pods/" + workload + "-0"
 }
 
-func (r liveStatefulSetReader) read(t *testing.T, path string, status int) []byte {
+func (r liveKubernetesReader) read(t *testing.T, path string, status int) []byte {
 	t.Helper()
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.endpoint+path, nil)
 	if err != nil {

@@ -51,6 +51,17 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
 
 重复此项验收时使用新的临时集群和空卷目录，确保初始标记来自当次停运前的 Pod。
 
+### 验证滚动重启丢失回执后的恢复
+
+在专用测试集群应用 [重启身份清单](../../app/integration/cloud/testdata/kubernetes-site-restart.yaml)，为 `restart-writer` 创建独立的短时令牌，将其写入私有 JSON 配置的 `restart_writer_token` 字段。该身份可读取集群锚点，工作负载写权限限于验收目标的 `patch`。工作负载读取使用 `inventory-reader`。Deployment 在测试开始时应有一个 Ready 副本。如已准备上述 StatefulSet 数据卷清单，同时设置 `"verify_statefulset": true`，便会追加 StatefulSet 用例。
+
+```sh
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteWorkloadRestart$'
+```
+
+验收在真实 API Server 成功受理条件 PATCH 后中断客户端连接。操作进入观测时撤下本轮的私有重启写入配置，随后必须仅凭读取身份结案。测试核对一次 PATCH、独立审批事件、旧 Pod 退出、重启操作标记、版本和控制器代次，以及新 Pod 就绪。StatefulSet 用例还核对恢复后的 PVC 和卷内数据。
+
 ## 自建集群节点调度验收
 
 在 Kubernetes 或 k3s 环境运行 `cloud-manager migrate`，并部署同一干净 Git 提交构建的 API、Worker 和验收 CLI。发布窗口开始后先重新盘点父集群，刷新 Kubernetes 版本与节点快照。提交节点调度申请并独立审批。操作成功后立即采证，先归档禁用调度，再审批和执行恢复调度。
