@@ -1,0 +1,221 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: cmp-acceptance-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: cmp-acceptance-retain
+  labels:
+    cloud-manager.plumego.io/acceptance-volume: retain
+spec:
+  capacity:
+    storage: 16Mi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: cmp-acceptance-local
+  local:
+    path: /var/lib/rancher/k3s/storage/cmp-acceptance-retain
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: cloud-manager.plumego.io/acceptance-storage
+              operator: In
+              values: ["true"]
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: cmp-acceptance-delete
+  labels:
+    cloud-manager.plumego.io/acceptance-volume: delete
+spec:
+  capacity:
+    storage: 16Mi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: cmp-acceptance-local
+  local:
+    path: /var/lib/rancher/k3s/storage/cmp-acceptance-delete
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: cloud-manager.plumego.io/acceptance-storage
+              operator: In
+              values: ["true"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: stateful-storage-reader
+rules:
+  - apiGroups: ["apps"]
+    resources: ["statefulsets/scale"]
+    resourceNames: ["acceptance-retain", "acceptance-delete"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    resourceNames: ["acceptance-retain-0", "acceptance-delete-0"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    resourceNames: ["data-acceptance-retain-0", "data-acceptance-delete-0"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: stateful-scale-writer
+rules:
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    resourceNames: ["acceptance-retain", "acceptance-delete"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["statefulsets/scale"]
+    resourceNames: ["acceptance-retain", "acceptance-delete"]
+    verbs: ["update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: stateful-storage-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: stateful-storage-reader
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: inventory-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: stateful-scale-writer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: stateful-scale-writer
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: scale-writer
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-storage
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/part-of: acceptance-storage
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-retain
+spec:
+  serviceName: acceptance-storage
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenScaled: Retain
+    whenDeleted: Retain
+  selector:
+    matchLabels:
+      app: acceptance-retain
+  template:
+    metadata:
+      labels:
+        app: acceptance-retain
+        app.kubernetes.io/part-of: acceptance-storage
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 3
+      containers:
+        - name: data
+          image: busybox:1.37.0
+          env:
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              if [ ! -s /data/marker ]; then printf '%s\n' "$POD_UID" > /data/marker; fi
+              cat /data/marker
+              exec sleep 3600
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-ec", "test -s /data/marker"]
+            periodSeconds: 1
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: cmp-acceptance-local
+        selector:
+          matchLabels:
+            cloud-manager.plumego.io/acceptance-volume: retain
+        resources:
+          requests:
+            storage: 16Mi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-delete
+spec:
+  serviceName: acceptance-storage
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenScaled: Delete
+    whenDeleted: Retain
+  selector:
+    matchLabels:
+      app: acceptance-delete
+  template:
+    metadata:
+      labels:
+        app: acceptance-delete
+        app.kubernetes.io/part-of: acceptance-storage
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 3
+      containers:
+        - name: pause
+          image: rancher/mirrored-pause:3.10.2
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: cmp-acceptance-local
+        selector:
+          matchLabels:
+            cloud-manager.plumego.io/acceptance-volume: delete
+        resources:
+          requests:
+            storage: 16Mi

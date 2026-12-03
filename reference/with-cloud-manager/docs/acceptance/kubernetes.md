@@ -36,6 +36,21 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
 
 重复测试前将专用 Deployment 恢复为一个 Ready 副本，或重建临时集群。完成后销毁测试集群和私有配置。正式发布时分别归档停运和恢复报告，并按发布策略签验。 [停运及恢复签名验收](release.md#将缩至零与恢复绑定到同一次演练)
 
+### 验证 StatefulSet 数据卷保留
+
+在同一专用测试集群应用 [StatefulSet 和本地卷清单](../../app/integration/cloud/testdata/kubernetes-site-statefulset.yaml)。应用前在测试节点内准备两个空目录，路径与清单中两个 PV 的 `local.path` 一致，并给该节点添加 `cloud-manager.plumego.io/acceptance-storage=true` 标签。等待 `acceptance-retain-0` 和 `acceptance-delete-0` 就绪，两份 PVC 均已绑定。清单依赖前述读写 ServiceAccount。 [Kubernetes 本地卷](https://kubernetes.io/docs/concepts/storage/volumes/#local)
+
+在同一个私有 JSON 配置中设置 `"verify_statefulset": true`。从云管模块目录运行以下命令。
+
+```sh
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteStatefulSetScale$'
+```
+
+`whenScaled: Delete` 用例须在现场预检和 Worker 准备派发时被拒绝，原 Pod 和绑定的 PVC 保持原 UID。`whenScaled: Retain` 用例依次完成独立审批、停运和恢复。停运后原 Pod 须退出，PVC UID 和绑定卷名须一致。恢复后由新 Pod 读取停运前写入卷的标记。清单使用临时节点本地卷，实际站点按部署所用的存储后端和业务数据探针复验。 [Kubernetes PVC 保留策略](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention)
+
+重复此项验收时使用新的临时集群和空卷目录，确保初始标记来自当次停运前的 Pod。
+
 ## 自建集群节点调度验收
 
 在 Kubernetes 或 k3s 环境运行 `cloud-manager migrate`，并部署同一干净 Git 提交构建的 API、Worker 和验收 CLI。发布窗口开始后先重新盘点父集群，刷新 Kubernetes 版本与节点快照。提交节点调度申请并独立审批。操作成功后立即采证，先归档禁用调度，再审批和执行恢复调度。

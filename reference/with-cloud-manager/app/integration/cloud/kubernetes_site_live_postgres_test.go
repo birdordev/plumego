@@ -28,19 +28,17 @@ const liveKubernetesAnchor = "cmp-k3s-acceptance-anchor"
 const liveKubernetesWorkload = "acceptance-scale"
 
 type liveKubernetesFixture struct {
-	Reader      kubernetes.Config `json:"reader"`
-	WriterToken string            `json:"writer_token"`
-	GitVersion  string            `json:"git_version"`
+	Reader            kubernetes.Config `json:"reader"`
+	WriterToken       string            `json:"writer_token"`
+	GitVersion        string            `json:"git_version"`
+	VerifyStatefulSet bool              `json:"verify_statefulset,omitempty"`
 }
 
 func TestAcceptanceLiveKubernetesSiteWorkloadScale(t *testing.T) {
 	fixture := loadLiveKubernetesFixture(t)
-	profile := cloud.KubernetesSiteProfile{Ref: "site/live-k3s-acceptance", CredentialRevision: 2, Site: localKubeSite,
-		Name: "Kubernetes acceptance", Config: fixture.Reader}
-	profilePath := filepath.Join(t.TempDir(), "site.json")
-	saveWorkloadProfile(t, profilePath, profile)
-	site := prepareSiteWorkloadConnection(t, profile, profilePath, "scale", fixture.WriterToken)
-	workloadPath := siteWorkloadURL(profile.IdentityUID)
+	site := prepareLiveKubernetesScale(t, fixture)
+	cluster := fixture.Reader.IdentityUID
+	workloadPath := siteWorkloadURL(cluster)
 	items := readSiteWorkloads(t, site.api, workloadPath, http.StatusOK).Workloads
 	index := slices.IndexFunc(items, func(item provider.ClusterWorkload) bool {
 		return item.Kind == "Deployment" && item.Namespace == liveKubernetesNamespace && item.Name == liveKubernetesWorkload
@@ -48,21 +46,14 @@ func TestAcceptanceLiveKubernetesSiteWorkloadScale(t *testing.T) {
 	if index < 0 || items[index].Desired == nil || *items[index].Desired != 1 || items[index].Ready == nil || *items[index].Ready != 1 {
 		t.Fatal("expected the dedicated acceptance deployment with one Ready replica")
 	}
-	input := operations.WorkloadScaleInput{Account: localKubeAccount, Region: localKubeSite, AssetID: profile.IdentityUID, Snapshot: site.snapshot,
+	input := operations.WorkloadScaleInput{Account: localKubeAccount, Region: localKubeSite, AssetID: cluster, Snapshot: site.snapshot,
 		WorkloadScaleTarget: provider.WorkloadScaleTarget{UID: items[index].UID, Namespace: liveKubernetesNamespace, Kind: "Deployment", Name: liveKubernetesWorkload},
 		Replicas:            new(2)}
-	const allow = `{"rules":[{"region":"dev-local","action":"scale-workload"}]}`
-	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allow, http.StatusOK)
 	stopWorker := startWorkloadScaleWorker(t, site.db, site.manifest)
 	defer stopWorker()
 
 	_, enlarged := runLiveKubernetesScale(t, site, input, fixture.GitVersion, "live-site-scale-up", 1)
-	var writer cloud.WorkloadScaleProfile
-	if err := cloud.LoadPrivateProfile(site.writerPath, &writer); err != nil {
-		t.Fatal(err)
-	}
-	writer.AllowScaleToZero = true
-	saveWorkloadProfile(t, site.writerPath, writer)
+	enableLiveKubernetesScaleToZero(t, site)
 
 	input.Snapshot = nextLiveKubernetesSnapshot(t, site, workloadPath, input.Snapshot)
 	input.Replicas = new(0)
@@ -88,6 +79,28 @@ func TestAcceptanceLiveKubernetesSiteWorkloadScale(t *testing.T) {
 	}
 }
 
+func prepareLiveKubernetesScale(t *testing.T, fixture liveKubernetesFixture) siteWriteFixture {
+	t.Helper()
+	profile := cloud.KubernetesSiteProfile{Ref: "site/live-k3s-acceptance", CredentialRevision: 2, Site: localKubeSite,
+		Name: "Kubernetes acceptance", Config: fixture.Reader}
+	profilePath := filepath.Join(t.TempDir(), "site.json")
+	saveWorkloadProfile(t, profilePath, profile)
+	site := prepareSiteWorkloadConnection(t, profile, profilePath, "scale", fixture.WriterToken)
+	const allow = `{"rules":[{"region":"dev-local","action":"scale-workload"}]}`
+	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allow, http.StatusOK)
+	return site
+}
+
+func enableLiveKubernetesScaleToZero(t *testing.T, site siteWriteFixture) {
+	t.Helper()
+	var writer cloud.WorkloadScaleProfile
+	if err := cloud.LoadPrivateProfile(site.writerPath, &writer); err != nil {
+		t.Fatal(err)
+	}
+	writer.AllowScaleToZero = true
+	saveWorkloadProfile(t, site.writerPath, writer)
+}
+
 func nextLiveKubernetesSnapshot(t *testing.T, site siteWriteFixture, path, previous string) string {
 	t.Helper()
 	next := readSiteWorkloads(t, site.api, path, http.StatusOK).Snapshot
@@ -104,11 +117,15 @@ func runLiveKubernetesScale(t *testing.T, site siteWriteFixture, input operation
 	project := identity.Scope{Tenant: "tenant", Project: "finance"}
 	store := operations.NewStore(site.db)
 	change := provider.WorkloadScaleChange{WorkloadScaleTarget: input.WorkloadScaleTarget, Current: current, Desired: *input.Replicas}
-	checkLiveKubernetesScalePreflight(t, store, project, site.manifest, input, change, gitVersion)
+	preflight, err := readLiveKubernetesScalePreflight(t, site, input)
+	if err != nil || !preflight.Passed || preflight.KubernetesGitVersion != gitVersion ||
+		preflight.Snapshot != input.Snapshot || !preflight.Change.Matches(change) {
+		t.Fatalf("live Kubernetes scale preflight failed: check=%s failure=%s error=%v", preflight.Check, preflight.Failure, err)
+	}
 	op := submitSiteWorkloadOperation(t, site.api, projectBudgetRoot+"/kubernetes-workloads/scale", key, site.version, input, http.StatusAccepted)
 	approveSiteWorkload(t, site.api, op.ID, summaryAdmin, http.StatusForbidden)
 	approveSiteWorkload(t, site.api, op.ID, siteReviewerToken, http.StatusOK)
-	waitLiveKubernetesScale(t, site.db, op.ID)
+	waitLiveKubernetesScale(t, site.db, op.ID, "succeeded", "workload_scale_observed")
 	assertSiteScaleApprovalEvents(t, site, op.ID)
 	var result operations.WorkloadConvergenceReport
 	pitrWait(t, fmt.Sprintf("live Kubernetes to converge from %d to %d replicas", change.Current, change.Desired), func(ctx context.Context) (bool, error) {
@@ -132,7 +149,7 @@ func runLiveKubernetesScale(t *testing.T, site siteWriteFixture, input operation
 	return op, result
 }
 
-func waitLiveKubernetesScale(t *testing.T, db *sql.DB, operation string) {
+func waitLiveKubernetesScale(t *testing.T, db *sql.DB, operation, expectedStatus, expectedReason string) {
 	t.Helper()
 	pitrWait(t, "live Kubernetes scale operation to settle", func(ctx context.Context) (bool, error) {
 		var status, reason, taskStatus string
@@ -142,10 +159,10 @@ func waitLiveKubernetesScale(t *testing.T, db *sql.DB, operation string) {
 		if err != nil {
 			return false, err
 		}
-		if taskStatus == "done" && (status != "succeeded" || reason != "workload_scale_observed") {
-			t.Fatalf("live Kubernetes scale failed: %s (%s)", status, reason)
+		if taskStatus == "done" && (status != expectedStatus || reason != expectedReason) {
+			t.Fatalf("live Kubernetes scale expected %s (%s), got %s (%s)", expectedStatus, expectedReason, status, reason)
 		}
-		return status == "succeeded" && taskStatus == "done", nil
+		return taskStatus == "done", nil
 	})
 }
 
@@ -175,19 +192,17 @@ func loadLiveKubernetesFixture(t *testing.T) liveKubernetesFixture {
 	return f
 }
 
-func checkLiveKubernetesScalePreflight(t *testing.T, store operations.Store, project identity.Scope, profiles string,
-	input operations.WorkloadScaleInput, change provider.WorkloadScaleChange, version string,
-) {
+func readLiveKubernetesScalePreflight(t *testing.T, site siteWriteFixture, input operations.WorkloadScaleInput) (operations.WorkloadScalePreflightReport, error) {
 	t.Helper()
 	request := struct {
 		operations.WorkloadScaleInput
 		OwnershipRevision int64 `json:"ownership_revision"`
 	}{input, 3}
+	project := identity.Scope{Tenant: "tenant", Project: "finance"}
 	var output bytes.Buffer
-	err := cloud.RunWorkloadScalePreflight(t.Context(), store, project, summaryAdmin, profiles, workloadScaleBody(t, request), &output)
+	err := cloud.RunWorkloadScalePreflight(t.Context(), operations.NewStore(site.db), project, summaryAdmin,
+		site.manifest, workloadScaleBody(t, request), &output)
 	var report operations.WorkloadScalePreflightReport
-	if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil || err != nil || !report.Passed ||
-		report.KubernetesGitVersion != version || report.Snapshot != input.Snapshot || !report.Change.Matches(change) {
-		t.Fatalf("live Kubernetes scale preflight failed: check=%s failure=%s error=%v", report.Check, report.Failure, err)
-	}
+	decodeErr := json.Unmarshal(output.Bytes(), &report)
+	return report, errors.Join(err, decodeErr)
 }
