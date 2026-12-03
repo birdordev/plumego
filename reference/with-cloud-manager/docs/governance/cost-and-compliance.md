@@ -306,6 +306,20 @@ cloud-manager billing project-budget-update TENANT PROJECT 2026-11 native CNY bi
 
 从旧版本滚动升级时，先完成数据库迁移和所有 API 副本的更新，再创建预算。预算告警的角色过滤由新版 API 提供，预算恢复判定也在数据库中执行，旧告警控制器仍可处理原有规则。
 
+### 成本中心预算
+
+执行 `cloud-manager migrate` 应用 `0306_billing_cost_center_budgets`，然后升级所有 API 副本与告警控制器。项目管理员可在「费用 → 项目预算」填入成本中心。API 使用同一路径，GET、POST 和带强 ETag 的 PUT 均添加 `center=platform`。预算按项目、成本中心、账期、来源、原币种和口径分别定版。账号筛选及金额配置沿用项目预算。
+
+```sh
+cloud-manager billing project-budget-create TENANT PROJECT 2026-11 native CNY billed --center platform < budget.json
+cloud-manager billing project-budget-get TENANT PROJECT 2026-11 native CNY billed --center platform
+cloud-manager billing project-budget-update TENANT PROJECT 2026-11 native CNY billed 1 --center platform < budget.json
+```
+
+每个选定账号取当前账单和该账单最新发布的分摊，并核对所有成本中心的汇总与原账单一致。目标中心在分摊规则中有定义、但该币种无匹配明细时，计为零。若账号不可读、账单或分摊未发布、金额不完整、分摊与原账单不一致，或规则缺少目标中心，该账号会显示对应状态，预算暂停累计和阈值判断。控制台列出各账号的账单和分摊版本。
+
+所有账号均计入后，控制器可开启预警、超额告警或恢复既有告警。账单换版等待分摊期间保留原告警，重新分摊的退款可触发恢复。管理员停用预算也可关闭告警。告警详情标明成本中心并链接回对应预算。开启和恢复继续沿用项目告警的事务发件箱。
+
 ## 资源标签合规
 
 应用 `0097_tag_observations` 和 `0098_tag_policies` 后，重新盘点对应资产。项目成员可以在标签合规页查看规则和结果，管理员可以发布规则。规则按项目保存不可变历史。每类资源配置一组必填标签键，键区分大小写，对应值须含非空白字符。每类最多 24 个键，规则请求体最多 128 KiB。证据有效期为 60 至 604800 秒。发布空规则数组可停用当前项目的评估。

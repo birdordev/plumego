@@ -6,11 +6,15 @@ import { request } from '../../session/client'
 import { budgetInputSchema, budgetKeySchema } from '../budgets/schema'
 import { billingAmount, billingRevision } from '../schema'
 
-export const projectBudgetKey = budgetKeySchema.omit({ account: true })
+export const centerPattern = String.raw`[a-z0-9][a-z0-9_\-]{0,63}`
+export const projectBudgetKey = budgetKeySchema.omit({ account: true }).extend({
+  center: z.string().regex(new RegExp('^' + centerPattern + '$')).optional(),
+})
 const state = z.enum(['inactive', 'unavailable', 'normal', 'warning', 'exceeded'])
 const accountStatus = z.object({
-  account, state: z.enum(['account_unavailable', 'report_missing', 'amount_missing', 'observed']),
-  report_revision: billingRevision.optional(), amount: billingAmount.optional(),
+  account, state: z.enum(['account_unavailable', 'report_missing', 'amount_missing', 'allocation_missing',
+    'allocation_inconsistent', 'center_missing', 'observed']),
+  report_revision: billingRevision.optional(), allocation_revision: billingRevision.optional(), amount: billingAmount.optional(),
 }).refine((item) => (item.state === 'observed') === (item.amount !== undefined))
 
 export const projectBudgetInput = budgetInputSchema.safeExtend({
@@ -30,7 +34,8 @@ export type ProjectBudgetInput = z.infer<typeof projectBudgetInput>
 function validateResult(path: string, budget: ProjectBudget) {
   const params = new URLSearchParams(path.split('?')[1])
   if (budget.period !== params.get('period') || budget.source !== params.get('source') ||
-    budget.currency !== params.get('currency') || budget.basis !== params.get('basis')) {
+    budget.currency !== params.get('currency') || budget.basis !== params.get('basis') ||
+    budget.center !== (params.get('center') ?? undefined)) {
     throw new Error(translate('ui.the_budget_results_were_not_consistent_with_the_query_conditions'))
   }
   return budget

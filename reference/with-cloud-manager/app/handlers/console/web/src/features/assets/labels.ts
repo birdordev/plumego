@@ -2,6 +2,7 @@ import { translate } from '../../shared/i18n/runtime'
 export const kinds: Readonly<Partial<Record<string, string>>> = {
   'billing-budget': translate('ui.cloud_budget'),
   'billing-project-budget': translate('ui.project_budget'),
+  'billing-cost-center-budget': translate('ui.project_budget_cost_center_budget'),
   instance: translate('ui.instance'),
   'bare-metal': translate('ui.naked_metal_servers'),
   volume: translate('ui.volume'),

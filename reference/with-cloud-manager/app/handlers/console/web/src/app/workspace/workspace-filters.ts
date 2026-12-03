@@ -18,7 +18,7 @@ const fields: Partial<Record<View, readonly string[]>> = {
   'billing-summary': ['from', 'through', 'source', 'currency', 'provider', 'missing_only'],
   'project-allocation': ['period', 'source', 'currency', 'provider'],
   billing: ['account', 'period', 'source', 'revision'],
-  'project-budget': ['period', 'source', 'currency', 'basis'],
+  'project-budget': ['period', 'source', 'currency', 'basis', 'center'],
 }
 
 

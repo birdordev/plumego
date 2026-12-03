@@ -42,6 +42,7 @@ type BudgetScope struct {
 	Source   string `json:"source"`
 	Currency string `json:"currency"`
 	Basis    string `json:"basis"`
+	Center   string `json:"center,omitempty"`
 }
 
 type Query struct {
@@ -230,9 +231,13 @@ func readBudgetScope(ctx context.Context, tx *sql.Tx, actor identity.Scope, aler
 		return nil
 	}
 	var scope BudgetScope
-	err := tx.QueryRowContext(ctx, `SELECT to_char(period,'YYYY-MM'),source,currency,basis FROM cmp_billing_budgets
+	table, center := "cmp_billing_budgets", "''"
+	if alert.ResourceKind == "billing-cost-center-budget" {
+		table, center = "cmp_billing_cost_center_budgets", "center"
+	}
+	err := tx.QueryRowContext(ctx, `SELECT to_char(period,'YYYY-MM'),source,currency,basis,`+center+` FROM `+table+`
 		WHERE (tenant_id,project_id,budget_id)=($1,$2,$3::uuid)`, actor.Tenant, actor.Project, alert.SubjectID).
-		Scan(&scope.Period, &scope.Source, &scope.Currency, &scope.Basis)
+		Scan(&scope.Period, &scope.Source, &scope.Currency, &scope.Basis, &scope.Center)
 	if err == nil {
 		alert.BudgetScope = &scope
 	}

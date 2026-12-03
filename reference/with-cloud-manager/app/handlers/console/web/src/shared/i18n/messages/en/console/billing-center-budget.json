@@ -1,0 +1,8 @@
+{
+  "ui.project_budget_all_cost_centers": "All cost centres",
+  "ui.project_budget_allocation_missing": "Waiting for allocation of the current bill",
+  "ui.project_budget_allocation_inconsistent": "Allocation does not reconcile to the current bill",
+  "ui.project_budget_center_missing": "Cost centre is missing from the allocation policy",
+  "ui.project_budget_cost_center_budget": "Cost centre budget",
+  "ui.project_budget_view_cost_center_budget": "View cost centre budget"
+}

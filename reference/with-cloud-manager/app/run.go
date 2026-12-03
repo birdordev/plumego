@@ -380,6 +380,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := billing.MigrateAllocations(ctx, db); err != nil {
 		return errors.New("billing allocation migration failed")
 	}
+	if err := billing.MigrateCostCenterBudgets(ctx, db); err != nil {
+		return errors.New("billing cost center budget migration failed")
+	}
 	if err := billing.MigratePulls(ctx, db); err != nil {
 		return errors.New("billing pull migration failed")
 	}

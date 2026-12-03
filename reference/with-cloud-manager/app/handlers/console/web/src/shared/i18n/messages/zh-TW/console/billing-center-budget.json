@@ -1,0 +1,8 @@
+{
+  "ui.project_budget_all_cost_centers": "全部成本中心",
+  "ui.project_budget_allocation_missing": "等待目前帳單完成分攤",
+  "ui.project_budget_allocation_inconsistent": "分攤與目前帳單不一致",
+  "ui.project_budget_center_missing": "分攤規則未包含此成本中心",
+  "ui.project_budget_cost_center_budget": "成本中心預算",
+  "ui.project_budget_view_cost_center_budget": "查看成本中心預算"
+}

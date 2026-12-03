@@ -15,20 +15,26 @@ import (
 )
 
 const ProjectBudgetMigration = "0146_project_billing_budgets"
+const CostCenterBudgetMigration = "0306_billing_cost_center_budgets"
 const MaxProjectBudgetAccounts = 100
 
 func MigrateProjectBudgets(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, ProjectBudgetMigration)
 }
 
+func MigrateCostCenterBudgets(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, CostCenterBudgetMigration)
+}
+
 type ProjectBudgetKey struct {
-	Tenant, Project, Period, Source, Currency, Basis string
+	Tenant, Project, Period, Source, Currency, Basis, Center string
 }
 
 func (k ProjectBudgetKey) Valid() bool {
 	_, validMonth := billingMonth(k.Period)
 	return validID(k.Tenant) && validID(k.Project) && validMonth && (k.Source == Native || k.Source == Focus) &&
-		currencyCode.MatchString(k.Currency) && (k.Basis == BudgetBilled || k.Basis == BudgetEffective)
+		currencyCode.MatchString(k.Currency) && (k.Basis == BudgetBilled || k.Basis == BudgetEffective) &&
+		(k.Center == "" || centerID.MatchString(k.Center))
 }
 
 func (k ProjectBudgetKey) authKey() Key { return Key{Tenant: k.Tenant, Project: k.Project} }
@@ -37,7 +43,14 @@ func (k ProjectBudgetKey) args() []any {
 	return []any{k.Tenant, k.Project, k.Period + "-01", k.Source, k.Currency, k.Basis}
 }
 
-const projectBudgetCondition = `(tenant_id,project_id,period,source,currency,basis)=($1,$2,$3::date,$4,$5,$6) AND account_id IS NULL`
+const projectBudgetCoordinates = `(tenant_id,project_id,period,source,currency,basis)=($1,$2,$3::date,$4,$5,$6)`
+
+func (k ProjectBudgetKey) resourceKind() string {
+	if k.Center != "" {
+		return "billing-cost-center-budget"
+	}
+	return "billing-project-budget"
+}
 
 type ProjectBudgetInput struct {
 	BudgetInput
@@ -64,6 +77,7 @@ type ProjectBudget struct {
 	Source           string                 `json:"source"`
 	Currency         string                 `json:"currency"`
 	Basis            string                 `json:"basis"`
+	Center           string                 `json:"center,omitempty"`
 	Limit            string                 `json:"limit"`
 	WarningPercent   int                    `json:"warning_percent"`
 	Enabled          bool                   `json:"enabled"`
@@ -76,10 +90,11 @@ type ProjectBudget struct {
 }
 
 type ProjectBudgetAccount struct {
-	Account        string  `json:"account"`
-	State          string  `json:"state"`
-	ReportRevision string  `json:"report_revision,omitempty"`
-	Amount         *string `json:"amount,omitempty"`
+	Account            string  `json:"account"`
+	State              string  `json:"state"`
+	ReportRevision     string  `json:"report_revision,omitempty"`
+	AllocationRevision string  `json:"allocation_revision,omitempty"`
+	Amount             *string `json:"amount,omitempty"`
 }
 
 func (s Store) GetProjectBudget(ctx context.Context, token string, key ProjectBudgetKey) (ProjectBudget, error) {
@@ -99,11 +114,11 @@ func (s Store) GetProjectBudget(ctx context.Context, token string, key ProjectBu
 }
 
 func readProjectBudget(ctx context.Context, tx *sql.Tx, key ProjectBudgetKey) (ProjectBudget, error) {
-	out := ProjectBudget{Period: key.Period, Source: key.Source, Currency: key.Currency, Basis: key.Basis}
+	out := ProjectBudget{Period: key.Period, Source: key.Source, Currency: key.Currency, Basis: key.Basis, Center: key.Center}
 	var coverage []byte
 	err := tx.QueryRowContext(ctx, `SELECT budget_id,amount::text,warning_percent,enabled,revision::text,updated_at,
-		state,spend::text,observed_accounts,accounts FROM cmp_billing_project_budget_status WHERE `+
-		projectBudgetCondition, key.args()...).Scan(&out.ID, &out.Limit, &out.WarningPercent, &out.Enabled,
+		state,spend::text,observed_accounts,accounts FROM cmp_billing_project_budget_lookup WHERE `+
+		projectBudgetCoordinates+" AND center=$7", append(key.args(), key.Center)...).Scan(&out.ID, &out.Limit, &out.WarningPercent, &out.Enabled,
 		&out.Revision, &out.UpdatedAt, &out.State, &out.Spent, &out.ObservedAccounts, &coverage)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProjectBudget{}, ErrNotFound
@@ -148,8 +163,8 @@ func (s Store) SaveProjectBudget(ctx context.Context, token string, key ProjectB
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO cmp_project_audit
 			(tenant_id,project_id,category,action,subject_id,resource_kind,account_id,actor_id,revision,occurred_at)
-			VALUES ($1,$2,'billing_budget',$3,$4,'billing-project-budget','',$5,$6::bigint,$7)`,
-			actor.Tenant, actor.Project, action, budget.ID, actor.Principal, budget.Revision, budget.UpdatedAt)
+			VALUES ($1,$2,'billing_budget',$3,$4,$5,'',$6,$7::bigint,$8)`,
+			actor.Tenant, actor.Project, action, budget.ID, key.resourceKind(), actor.Principal, budget.Revision, budget.UpdatedAt)
 		return err
 	})
 	return budget, err
@@ -159,9 +174,13 @@ func checkProjectBudgetAccounts(ctx context.Context, tx *sql.Tx, key ProjectBudg
 	newAccounts := accounts
 	if expected > 0 {
 		var raw []byte
-		err := tx.QueryRowContext(ctx, "SELECT to_json(project_accounts) FROM cmp_billing_budgets WHERE "+
-			projectBudgetCondition+" AND revision=$7 AND revision<9223372036854775807 FOR UPDATE",
-			append(key.args(), expected)...).Scan(&raw)
+		query := "SELECT to_json(project_accounts) FROM cmp_billing_budgets WHERE " + projectBudgetCoordinates + " AND account_id IS NULL"
+		args := append(key.args(), expected)
+		if key.Center != "" {
+			query = "SELECT to_json(project_accounts) FROM cmp_billing_cost_center_budgets WHERE " + projectBudgetCoordinates + " AND center=$8"
+			args = append(args, key.Center)
+		}
+		err := tx.QueryRowContext(ctx, query+" AND revision=$7 AND revision<9223372036854775807 FOR UPDATE", args...).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrBudgetStale
 		}
@@ -191,10 +210,17 @@ func checkProjectBudgetAccounts(ctx context.Context, tx *sql.Tx, key ProjectBudg
 
 func saveProjectBudget(ctx context.Context, tx *sql.Tx, key ProjectBudgetKey, expected int64, input ProjectBudgetInput, accounts []string) (string, error) {
 	args := append(key.args(), input.Limit, input.WarningPercent, *input.Enabled, accounts)
+	table, scope := "cmp_billing_budgets", " AND account_id IS NULL"
+	columns, values := "", ""
+	if key.Center != "" {
+		table, scope = "cmp_billing_cost_center_budgets", " AND center=$11"
+		columns, values = ",center", ",$11"
+		args = append(args, key.Center)
+	}
 	if expected == 0 {
-		result, err := tx.ExecContext(ctx, `INSERT INTO cmp_billing_budgets
-			(tenant_id,project_id,period,source,currency,basis,amount,warning_percent,enabled,project_accounts)
-			VALUES ($1,$2,$3::date,$4,$5,$6,$7::numeric,$8,$9,$10::text[]) ON CONFLICT DO NOTHING`, args...)
+		result, err := tx.ExecContext(ctx, `INSERT INTO `+table+`
+			(tenant_id,project_id,period,source,currency,basis,amount,warning_percent,enabled,project_accounts`+columns+`)
+			VALUES ($1,$2,$3::date,$4,$5,$6,$7::numeric,$8,$9,$10::text[]`+values+`) ON CONFLICT DO NOTHING`, args...)
 		if err != nil {
 			return "", err
 		}
@@ -206,8 +232,8 @@ func saveProjectBudget(ctx context.Context, tx *sql.Tx, key ProjectBudgetKey, ex
 		}
 		return "created", nil
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE cmp_billing_budgets
+	_, err := tx.ExecContext(ctx, `UPDATE `+table+`
 		SET amount=$7::numeric,warning_percent=$8,enabled=$9,project_accounts=$10::text[],
-			revision=revision+1,updated_at=clock_timestamp() WHERE `+projectBudgetCondition, args...)
+			revision=revision+1,updated_at=clock_timestamp() WHERE `+projectBudgetCoordinates+scope, args...)
 	return "updated", err
 }

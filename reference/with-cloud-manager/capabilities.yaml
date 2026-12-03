@@ -39,6 +39,7 @@ platform:
   signed-priority-cloud-billing-close: approved-native-currency-controls-and-signed-archive-with-candidate-primary-replay
   project-billing-close-console: admin-scoped-approved-manifest-upload-with-bounded-online-replay-and-native-currency-evidence-download
   project-billing-budgets: versioned-account-selection-complete-currency-coverage-and-transactional-project-alerts
+  project-cost-center-budgets: versioned-account-selection-and-current-reconciled-allocations-with-complete-coverage-alerts
   billing-pull-month-window: offset-based-calendar-rollover-with-per-period-leases-and-late-restatements
   priority-cloud-billing-read-budgets: shared-head-get-admission-with-lease-and-profile-generation-fences
   priority-cloud-shared-read-budgets: remote-identity-scoped-atomic-read-admission-across-inventory-idle-analysis-operations-and-billing

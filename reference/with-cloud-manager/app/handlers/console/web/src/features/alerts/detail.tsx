@@ -73,18 +73,23 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
   const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
+  const scope = alert.budget_scope
+  const projectBudgetScope = alert.resource_kind === 'billing-project-budget' || alert.resource_kind === 'billing-cost-center-budget'
+  const budgetLink = admin && project && scope?.center ? workspaceHref(project, 'project-budget', new URLSearchParams({
+    period: scope.period, source: scope.source, currency: scope.currency, basis: scope.basis, center: scope.center,
+  }).toString()) : undefined
   const fields: DetailField[] = [[translate('ui.rule'), alertRules[alert.rule] || alert.rule], [translate('ui.status'), <StateBadge status={alert.status} label={closeReason} />],
     [translate('ui.trigger_time'), timestamp(alert.opened_at)], [translate('ui.trigger_status'), sourceStatus],
-    isTagAlert ? [translate('ui.scope_of_inspection'), translate('ui.project_owned_assets')] : [translate('ui.cloud_account'), alert.resource_kind === 'billing-project-budget' ? translate('ui.project_selected_account') : alert.account],
+    isTagAlert ? [translate('ui.scope_of_inspection'), translate('ui.project_owned_assets')] : [translate('ui.cloud_account'), projectBudgetScope ? translate('ui.project_selected_account') : alert.account],
     [translate('ui.region'), queueSource ? translate('ui.total_territory') : alert.region || translate('ui.global')], [translate('ui.resource_type'), queueSource ? translate('ui.operation_queue') : kinds[alert.resource_kind] || alert.resource_kind],
     finding ? [translate('ui.scope_of_inspection'), translate('ui.the_bin_belongs_to_this_project_under_the_cloud_account')] : isTagAlert ? [translate('ui.label_rule_version'), alert.subject_id.split('/')[0]]
       : queueSource ? [translate('ui.scope_of_inspection'), translate('ui.project_operations_under_the_cloud_account')]
       : databaseFinding ? [translate('ui.instances_of_databases'), alert.subject_id.split('/').at(-1) ?? alert.subject_id] : [translate('ui.object_id'), alert.asset_id || alert.subject_id]]
-  const scope = alert.budget_scope
   if (scope) fields.push(
     [translate('ui.term'), scope.period], [translate('ui.original_currency'), scope.currency], [translate('ui.source'), scope.source === 'native' ? translate('ui.vendor_s_bills') : 'FOCUS 1.0'],
     [translate('ui.cost_calibration'), scope.basis === 'billed' ? translate('ui.bill_amount') : translate('ui.amortized_costs')],
   )
+  if (scope?.center) fields.push([translate('ui.cost_centre'), scope.center])
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
   if (alert.resolved_at) fields.push([(isPowerAlert || isCacheAlert || finding === 'public_access_block_incomplete') ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
@@ -99,6 +104,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
       {queueSource ? <button type="button" onClick={() => showOperationBacklog(projectURL(), new URLSearchParams({ account: alert.account }).toString())}>{translate('ui.check_account_backlog')}</button>
         : alert.rule.startsWith('operation_') ? <button type="button" onClick={() => showOperation(alert.subject_id, onReload)}>{translate('ui.view_association_operations')}</button> : null}
       {queueOperations ? <a href={queueOperations}>{translate('ui.view_affected_operations')}</a> : null}
+      {budgetLink ? <a href={budgetLink}>{translate('ui.project_budget_view_cost_center_budget')}</a> : null}
       {bucketReport ? <a href={bucketReport}>{translate('ui.check_the_barrel_protection_report')}</a> : null}
       {databaseReport ? <a href={databaseReport}>{translate('ui.view_database_restoration_security')}</a> : null}
       {cacheReport ? <a href={cacheReport}>{translate('ui.cache_protection_title')}</a> : null}

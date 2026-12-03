@@ -27,9 +27,9 @@ const billingClientUsage = `usage: cloud-manager billing COMMAND TENANT PROJECT 
   budget-update CURRENCY BASIS REVISION < budget.json
   cloud-manager billing summary TENANT PROJECT FROM THROUGH SOURCE CURRENCY [--provider NAME] [--missing-only] [--limit N] [--after CURSOR]
   cloud-manager billing allocation-summary TENANT PROJECT PERIOD SOURCE CURRENCY [--provider NAME] [--limit N] [--after-account ID] [--after-center NAME]
-  cloud-manager billing project-budget-get TENANT PROJECT PERIOD SOURCE CURRENCY BASIS
-  cloud-manager billing project-budget-create TENANT PROJECT PERIOD SOURCE CURRENCY BASIS < budget.json
-  cloud-manager billing project-budget-update TENANT PROJECT PERIOD SOURCE CURRENCY BASIS REVISION < budget.json`
+  cloud-manager billing project-budget-get TENANT PROJECT PERIOD SOURCE CURRENCY BASIS [--center NAME]
+  cloud-manager billing project-budget-create TENANT PROJECT PERIOD SOURCE CURRENCY BASIS [--center NAME] < budget.json
+  cloud-manager billing project-budget-update TENANT PROJECT PERIOD SOURCE CURRENCY BASIS REVISION [--center NAME] < budget.json`
 
 func RunBillingClient(ctx context.Context, args []string, address, token string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
 	if len(args) < 6 || !models.ValidRequestSegment(args[1]) || !models.ValidRequestSegment(args[2]) {
@@ -75,10 +75,16 @@ func planProjectBudgetRequest(target *url.URL, args []string) (projecthttp.Reque
 	if args[0] == "project-budget-update" {
 		expected++
 	}
-	if len(args) != expected {
+	if len(args) != expected && len(args) != expected+2 {
 		return projecthttp.Request{}, usage
 	}
 	query := url.Values{"period": {args[3]}, "source": {args[4]}, "currency": {args[5]}, "basis": {args[6]}}
+	if len(args) == expected+2 {
+		if args[expected] != "--center" {
+			return projecthttp.Request{}, usage
+		}
+		query.Set("center", args[expected+1])
+	}
 	route := target.JoinPath("project-budget")
 	route.RawQuery = query.Encode()
 	if _, err := billinghttp.ProjectBudgetQuery(args[1], args[2], route.RawQuery); err != nil {

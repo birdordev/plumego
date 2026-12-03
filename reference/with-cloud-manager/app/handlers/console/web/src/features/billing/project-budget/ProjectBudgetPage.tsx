@@ -6,7 +6,7 @@ import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
 import { SelectField } from '../../../shared/components/SelectField'
 import { ProjectBudgetDetails } from './ProjectBudgetDetails'
 import { ProjectBudgetEditor } from './ProjectBudgetEditor'
-import { projectBudgetKey, readProjectBudget } from './api'
+import { centerPattern, projectBudgetKey, readProjectBudget } from './api'
 import type { BillingReportLink } from '../report-link'
 
 type Props = { base: string; filters: string; commitFilters: (input: string) => string; billLink: BillingReportLink }
@@ -25,6 +25,8 @@ function ProjectBudgetScope({ base, filters, commitFilters, billLink }: Props) {
       <SelectField label={translate('ui.source_of_bill')} name="source" initialValue={values.get('source')} options={[[ 'native', translate('ui.vendor_s_bills') ], ['focus-1.0', 'FOCUS 1.0']]} />
       <label>{translate('ui.original_currency')}<input name="currency" required pattern="[A-Z]{3}" maxLength={3} defaultValue={values.get('currency') ?? 'CNY'} /></label>
       <SelectField label={translate('ui.cost_calibration')} name="basis" initialValue={values.get('basis')} options={[[ 'billed', translate('ui.bill_amount') ], ['effective', translate('ui.amortized_costs')]]} />
+      <label>{translate('ui.cost_centre')}<input name="center" pattern={centerPattern} maxLength={64}
+        placeholder={translate('ui.project_budget_all_cost_centers')} defaultValue={values.get('center') ?? ''} /></label>
     </>}</CollectionFilters>
     {filters && !valid && <p role="alert">{translate('ui.please_check_the_budget_period_the_original_currency_and_the_cost')}</p>}
     {valid && <>

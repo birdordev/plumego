@@ -118,7 +118,7 @@ func ProjectBudgetQuery(tenant, project, raw string) (billing.ProjectBudgetKey, 
 		return billing.ProjectBudgetKey{}, billing.ErrInvalid
 	}
 	values, err := url.ParseQuery(raw)
-	if err != nil || len(values) != 4 {
+	if err != nil {
 		return billing.ProjectBudgetKey{}, billing.ErrInvalid
 	}
 	for _, name := range []string{"period", "source", "currency", "basis"} {
@@ -128,6 +128,16 @@ func ProjectBudgetQuery(tenant, project, raw string) (billing.ProjectBudgetKey, 
 	}
 	key := billing.ProjectBudgetKey{Tenant: tenant, Project: project, Period: values.Get("period"),
 		Source: values.Get("source"), Currency: values.Get("currency"), Basis: values.Get("basis")}
+	values.Del("period")
+	values.Del("source")
+	values.Del("currency")
+	values.Del("basis")
+	if len(values) > 0 {
+		if len(values) != 1 || len(values["center"]) != 1 || values.Get("center") == "" {
+			return billing.ProjectBudgetKey{}, billing.ErrInvalid
+		}
+		key.Center = values.Get("center")
+	}
 	if !key.Valid() {
 		return billing.ProjectBudgetKey{}, billing.ErrInvalid
 	}
@@ -144,8 +154,9 @@ func BudgetOpenAPI(hints map[string]openapi.Op, readAuth, writeAuth []openapi.Se
 	addBudgetOpenAPI(hints, BudgetRoute, "BillingBudget", "Current budget, status, cost basis, and the billing revision used. Amounts are decimal strings",
 		append([]openapi.Param{{Name: "account", In: "query", Required: true, Schema: openapi.String}}, scope...),
 		readAuth, writeAuth, false)
-	addBudgetOpenAPI(hints, ProjectBudgetRoute, "ProjectBillingBudget", "Project budget, coverage of the selected accounts, and the source revision. Amounts and revisions are decimal strings.",
-		scope, readAuth, writeAuth, true)
+	addBudgetOpenAPI(hints, ProjectBudgetRoute, "ProjectBillingBudget", "Project or cost center budget with selected-account coverage. Amounts and source revisions are decimal strings.",
+		append(scope, openapi.Param{Name: "center", In: "query", Schema: openapi.String, Description: "Optional allocation center. Omit for the project-wide budget."}),
+		readAuth, writeAuth, true)
 }
 
 func addBudgetOpenAPI(hints map[string]openapi.Op, route, suffix, description string, params []openapi.Param,
@@ -192,12 +203,12 @@ func addBudgetOpenAPI(hints map[string]openapi.Op, route, suffix, description st
 
 func projectBudgetResponseSchema() openapi.Schema {
 	account := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
-		"account": openapi.String, "state": openapi.String, "report_revision": openapi.String, "amount": openapi.String,
+		"account": openapi.String, "state": openapi.String, "report_revision": openapi.String, "allocation_revision": openapi.String, "amount": openapi.String,
 	}}
 	return openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"data": {Type: "object", Properties: map[string]openapi.Schema{
 			"id": {Type: "string", Format: "uuid"}, "period": openapi.String, "source": openapi.String,
-			"currency": openapi.String, "basis": openapi.String, "limit": openapi.String, "warning_percent": openapi.Integer,
+			"currency": openapi.String, "basis": openapi.String, "center": openapi.String, "limit": openapi.String, "warning_percent": openapi.Integer,
 			"enabled": openapi.Boolean, "revision": openapi.String, "updated_at": {Type: "string", Format: "date-time"},
 			"state": openapi.String, "spent": openapi.String, "observed_accounts": openapi.Integer,
 			"accounts": {Type: "array", Items: &account},
