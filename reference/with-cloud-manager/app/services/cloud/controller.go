@@ -31,18 +31,20 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	if len(profiles) == 0 {
 		return errors.New("controller needs a credential reference map")
 	}
+	required := []string{controller.KubernetesSiteReadBudgetMigration}
 	if !watchOnly {
-		check, cancel := context.WithTimeout(ctx, time.Second)
-		var ready bool
-		err := db.QueryRowContext(check, "SELECT count(*)=11 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+		required = append(required,
 			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, controller.HybridReadBudgetMigration, controller.SiteReadBudgetMigration,
 			inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration,
 			inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
-			controller.SiteNodesMigration).Scan(&ready)
-		cancel()
-		if err != nil || !ready {
-			return errors.New("inventory controller schema is unavailable; run cloud-manager migrate")
-		}
+			controller.SiteNodesMigration)
+	}
+	check, cancelCheck := context.WithTimeout(ctx, time.Second)
+	var ready bool
+	err := db.QueryRowContext(check, `SELECT count(*)=cardinality($1::text[]) FROM cmp_migrations WHERE version=ANY($1::text[])`, required).Scan(&ready)
+	cancelCheck()
+	if err != nil || !ready {
+		return errors.New("inventory controller schema is unavailable; run cloud-manager migrate")
 	}
 	store := controller.NewStore(db)
 	var scanObserver func(inventory.ScanObservation)

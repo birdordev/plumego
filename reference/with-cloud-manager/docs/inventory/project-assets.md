@@ -132,6 +132,12 @@ AWS SDK 为加载工作负载凭据而发出的 HTTP 请求和 STS 请求计入 
 
 VMware 在原会话内销毁本轮视图和注销会话，每项清理各有三秒期限。额度耗尽或任务撤销后仍会尝试这两项清理，清理请求不消耗读取额度。
 
+#### 自建 Kubernetes 与 K3s 定时采集读取预算
+
+执行 `cloud-manager migrate` 应用 `0325_kubernetes_site_read_budgets`，再升级 `controller` 和 `workload-controller`。两张读取预算表接受 `kubernetes-site`。共享规则的远端身份使用 `kubernetes-site:锚点 UID:站点`。按计划配置时，`schedule_kind` 可填写 `kubernetes-cluster`、`kubernetes-nodes`、`kubernetes-workloads` 或 `kubernetes-workload-watch`。
+
+每次读取前核对计划租约及凭据代次。锚点命名空间的查询占用 `identity`，`/version`、节点列表、工作负载列表或 Watch 请求占用计划的 `inventory` 和共享 `control-read` 额度。首次缺少对应额度时延期。后续读取可在任务期限内等待，单次最长 61 秒。额度不足时保留上次完整快照及订阅检查点，恢复后重新采集本轮。普通盘点的执行期限为九分钟，订阅轮次为三分钟。设置额度时按命名空间、资源类型和分页规模核对能否在期限内完成。手动核验和手动扫描使用各自的现有超时及租约。 [自建 Kubernetes 站点](../resources/kubernetes.md#自建-kubernetes-和-k3s)
+
 在每个普通盘点控制器上设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，可在标准输出采集 `inventory_dispatch_claimed` JSON 事件。事件在领取事务提交后输出，包含租户、账号、厂商、地域、计划类型、计划 ID、租约代次及数据库给出的 `due_at` 和 `claimed_at`。`due_wait_ms` 是计划到期到领取之间的毫秒数，包含等待空闲执行能力、账号租约和厂商退避的时间。该设置默认关闭。日志只面向部署运维人员，采集端需持续读取标准输出并按账号标识管理访问权限。
 
 合并同一部署的副本日志后，可离线运行 `cloud-manager governance inventory-dispatch-stats`。命令按厂商、租户及两者的组合统计领取次数与等待时间，支持检查低流量租户是否获得领取。窗口、阈值与现场归档步骤见[目标环境盘点采样](../acceptance/inventory-and-capacity.md#目标环境盘点采样)。

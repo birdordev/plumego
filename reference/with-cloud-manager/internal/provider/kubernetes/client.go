@@ -31,9 +31,10 @@ type Config struct {
 }
 
 type Client struct {
-	client   *http.Client
-	endpoint string
-	config   Config
+	client     *http.Client
+	endpoint   string
+	config     Config
+	beforeRead func(context.Context, bool) error
 }
 
 const maxNamespaces = 32
@@ -135,6 +136,11 @@ func (c *Client) sendKubernetesJSON(ctx context.Context, method, path string, qu
 		request.GetBody = nil
 	}
 	request.Header.Set("Authorization", "Bearer "+c.config.Token)
+	if c.beforeRead != nil && method == http.MethodGet {
+		if err := c.beforeRead(ctx, path == "/api/v1/namespaces/"+c.config.IdentityNamespace); err != nil {
+			return nil, err
+		}
+	}
 	resp, err := c.client.Do(request)
 	if err != nil {
 		if ctx.Err() != nil {

@@ -70,7 +70,12 @@ func connectScheduledKubernetesSite(ctx context.Context, db *sql.DB, task contro
 	if err != nil {
 		return nil, err
 	}
-	return kubernetes.NewSite(profile.Config, profile.Site, profile.Name)
+	return scheduledKubernetesSite(db, task, profile, profile.Config)
+}
+
+func scheduledKubernetesSite(db *sql.DB, task controller.Task, profile KubernetesSiteProfile, config kubernetes.Config) (*kubernetes.Site, error) {
+	budget := &scheduledReadBudget{store: controller.NewStore(db), task: task}
+	return kubernetes.NewSiteWithReadBudget(config, profile.Site, profile.Name, budget.checkSession)
 }
 
 func loadScheduledKubernetesSite(ctx context.Context, db *sql.DB, task controller.Task, path string) (KubernetesSiteProfile, error) {

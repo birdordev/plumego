@@ -15,6 +15,10 @@ type Site struct {
 }
 
 func NewSite(config Config, site, name string) (*Site, error) {
+	return NewSiteWithReadBudget(config, site, name, nil)
+}
+
+func NewSiteWithReadBudget(config Config, site, name string, beforeRead func(context.Context, bool) error) (*Site, error) {
 	identity, ok := provider.KubernetesSiteIdentity(site, config.IdentityUID)
 	if !ok || len(name) > 120 || strings.TrimSpace(name) != name || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return nil, errors.New("invalid Kubernetes site coordinates")
@@ -23,6 +27,7 @@ func NewSite(config Config, site, name string) (*Site, error) {
 	if err != nil {
 		return nil, err
 	}
+	client.beforeRead = beforeRead
 	if name == "" {
 		name = site
 	}

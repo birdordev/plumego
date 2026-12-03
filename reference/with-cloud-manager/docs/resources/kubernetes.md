@@ -41,6 +41,8 @@ cloud-manager scan-kubernetes-site TENANT dev-k3s dev-local kubernetes-cluster
 
 在 `CLOUD_MANAGER_CONTROLLER_PROFILES` 里把 `sites/dev-k3s` 映射到同一私有文件。进入「云账号 → 盘点计划」，登记 `kubernetes-cluster`，并为已盘点集群选择 `kubernetes-workloads` 或 `kubernetes-workload-watch`。集群盘点和工作负载快照由普通控制器执行，持续订阅由 `workload-controller` 执行。调度计划中的地域须匹配 `site`，工作负载计划的目标须匹配锚点 UID。网络故障、授权失效及 UID 不符会记录失败并保留最近的完整记录。控制台显示集群版本和工作负载状态。
 
+集群、节点、工作负载快照和持续订阅可共享站点读取预算。升级普通控制器及持续订阅控制器前应用 `0325_kubernetes_site_read_budgets`。 [站点预算配置](../inventory/project-assets.md#自建-kubernetes-与-k3s-定时采集读取预算)
+
 ### 查看自建集群节点
 
 执行 `cloud-manager migrate` 应用 `0315_kubernetes_site_nodes`，升级 API 和普通 `controller`。先核验账号并盘点父集群，再为节点采集创建独立的只读 ServiceAccount。通过 ClusterRole 授予核心 API 组中 `nodes` 的 `list`，以及 `namespaces` 的 `get`，后者用 `resourceNames` 限定为锚点名称。节点采集复用站点 HTTPS 端点和 CA，前后都复核锚点 UID。 [Node API](https://kubernetes.io/docs/reference/kubernetes-api/core/node-v1/) · [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)

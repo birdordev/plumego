@@ -31,7 +31,7 @@ func prepareScheduledSiteNodes(ctx context.Context, db *sql.DB, task controller.
 	if err != nil {
 		return nil, err
 	}
-	client, err := kubernetes.NewSite(config, profile.Site, profile.Name)
+	client, err := scheduledKubernetesSite(db, task, profile, config)
 	if err != nil {
 		return nil, err
 	}
