@@ -7,7 +7,7 @@ export const batchReceiptSchema = z.object({
     asset_id: z.string(),
     action: z.string(),
     status: z.string(),
-  })).max(25),
+  })).min(1).max(25),
 })
 
 export type BatchReceipt = z.infer<typeof batchReceiptSchema>

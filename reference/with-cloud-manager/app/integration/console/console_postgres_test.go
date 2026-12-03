@@ -207,7 +207,15 @@ func TestAcceptanceConsoleAcrossReplicas(t *testing.T) {
 	wrongOrigin.Set("Origin", "https://other.example.test")
 	req(direct, second, http.MethodPost, projectPath+"/operation-batches", mutation, cookie, wrongOrigin, http.StatusForbidden)
 	req(direct, second, http.MethodPost, "/v1/tenants/tenant/projects/viewer/operation-batches", mutation, cookie, writeHeaders, http.StatusForbidden)
-	req(direct, second, http.MethodPost, projectPath+"/operation-batches", mutation, cookie, writeHeaders, http.StatusAccepted)
+	batch, _ := req(direct, second, http.MethodPost, projectPath+"/operation-batches", mutation, cookie, writeHeaders, http.StatusAccepted)
+	batchLookup, _ := req(direct, first, http.MethodGet, projectPath+"/operation-batches/by-idempotency-key", "", cookie,
+		http.Header{"Idempotency-Key": {"console-action"}}, http.StatusOK)
+	var acceptedBatch, recoveredBatch struct{ Data operations.BatchReceipt }
+	if json.Unmarshal(batch, &acceptedBatch) != nil || json.Unmarshal(batchLookup, &recoveredBatch) != nil || recoveredBatch.Data.ID == "" ||
+		recoveredBatch.Data.ID != acceptedBatch.Data.ID || len(recoveredBatch.Data.Operations) != 1 || len(acceptedBatch.Data.Operations) != 1 ||
+		recoveredBatch.Data.Operations[0].ID != acceptedBatch.Data.Operations[0].ID {
+		t.Fatal("browser session could not recover its batch on another replica")
+	}
 	var applicant string
 	if err := db.QueryRowContext(ctx, "SELECT principal_id FROM cmp_operation_batches WHERE idempotency_key='console-action'").Scan(&applicant); err != nil ||
 		applicant != "operator" {

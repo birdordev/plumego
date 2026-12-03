@@ -17,7 +17,7 @@ try {
     server: { middlewareMode: true, ws: false, watch: null } })
   try {
     for (const path of ['session/store.ts', 'operations/forms/submission.ts', 'operations/forms/attempts.ts',
-      'catalog/launch/attempts.ts', 'catalog/launch/submit.ts']) {
+      'catalog/launch/attempts.ts', 'catalog/launch/submit.ts', 'batches/receipt/api.ts']) {
       Object.assign(modules, await server.ssrLoadModule('/src/features/' + path))
     }
   } finally {
@@ -27,7 +27,7 @@ try {
   await rm(cache, { recursive: true, force: true })
 }
 const { setSession, requestVersionedOperation, clearOperationAttempts, catalogAttempt, pendingCatalogLaunch,
-  clearCatalogAttempts, sendCatalogLaunch } = modules
+  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey } = modules
 
 const project = '/v1/tenants/lab/projects/compute'
 const target = project + '/instance-operations'
@@ -55,8 +55,8 @@ function network(t, ...replies) {
   return { calls, count: () => fetch.mock.callCount() }
 }
 
-function checkRead(call, key) {
-  assert.deepEqual(call, { path: lookup, method: 'GET', body: undefined, key, match: null, csrf: null, credentials: 'same-origin' })
+function checkRead(call, key, path = lookup) {
+  assert.deepEqual(call, { path, method: 'GET', body: undefined, key, match: null, csrf: null, credentials: 'same-origin' })
 }
 
 test('recovers an interrupted resource operation with one POST and a read-only lookup', async (t) => {
@@ -125,4 +125,47 @@ test('keeps one submission in flight for the same original intent', async (t) =>
   assert.equal(count(), 1)
   receive(response(202, receipt))
   assert.deepEqual(await first, { id: receipt.id })
+})
+
+const batchTarget = project + '/operation-batches'
+const batchLookup = batchTarget + '/by-idempotency-key'
+const batchKey = 'fixture-batch-key'
+const batchReceipt = { id: 'original-batch', operations: [
+  { id: 'op-b', asset_id: 'vm-b', action: 'start', status: 'queued' },
+  { id: 'op-a', asset_id: 'vm-a', action: 'delete', status: 'awaiting_approval' },
+] }
+
+test('recovers all batch members in submission order after the POST response is lost', async (t) => {
+  const { calls, count } = network(t, lostResponse, response(200, batchReceipt))
+  const attempt = { target: batchTarget, body: '{"items":[{},{}]}', key: batchKey, running: false, uncertain: false }
+  assert.deepEqual(await submitBatch(project, attempt), { receipt: batchReceipt, recovered: true })
+  assert.equal(count(), 2)
+  assert.equal(calls[0].method, 'POST')
+  assert.equal(calls[0].path, batchTarget)
+  assert.equal(calls[0].body, attempt.body)
+  assert.equal(calls[0].key, batchKey)
+  checkRead(calls[1], batchKey, batchLookup)
+})
+
+test('keeps the original batch body and key when explicitly retrying after a primary miss', async (t) => {
+  const { calls, count } = network(t, lostResponse, response(404), response(503), response(404), response(202, batchReceipt))
+  const attempt = { target: batchTarget, body: '{"items":[{},{}]}', key: batchKey, running: false, uncertain: false }
+  await assert.rejects(submitBatch(project, attempt), /operations\.admission\.notVisible/)
+  assert.equal(attempt.uncertain, true)
+  await assert.rejects(submitBatch(project, attempt), { status: 503 })
+  assert.equal(count(), 3)
+  assert.deepEqual(await submitBatch(project, attempt), { receipt: batchReceipt, recovered: false })
+  assert.equal(count(), 5)
+  for (const call of calls.slice(1, 4)) checkRead(call, batchKey, batchLookup)
+  assert.deepEqual(calls[4], calls[0])
+})
+
+test('manual batch lookup is read only and refuses an incomplete batch response', async (t) => {
+  const { calls, count } = network(t, response(404), response(200, { ...batchReceipt, operations: [] }), response(200, batchReceipt))
+  const read = () => lookupBatchByKey(project, batchKey, new AbortController().signal)
+  await assert.rejects(read(), /batches\.lookup\.noReceipt/)
+  await assert.rejects(read(), /ui\.wrong_data_format_for_service_returns/)
+  assert.deepEqual(await read(), batchReceipt)
+  assert.equal(count(), 3)
+  for (const call of calls) checkRead(call, batchKey, batchLookup)
 })

@@ -1,4 +1,8 @@
 {
+  "batches.admission.recovered": "已找回原批次，请查看各项操作的当前状态。",
+  "batches.lookup.idempotencyKey": "提交幂等键",
+  "batches.lookup.method": "查询方式",
+  "batches.lookup.noReceipt": "当前项目暂未查到您以此键提交的批次。",
   "ui.batch_rollout_blocked": "账号放量规则未开放该地域和动作",
   "ui.active_operation": "有活动操作",
   "ui.admissibility": "可受理",

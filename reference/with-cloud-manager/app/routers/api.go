@@ -285,6 +285,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/cancellation", operationhttp.CancelOperationHandler(operationStore, app.Logger())),
 		app.Post(operationhttp.OperationBatchesRoute+"/preview", operationhttp.OperationBatchHandler(operationStore, receipts, true)),
 		app.Post(operationhttp.OperationBatchesRoute, operationhttp.OperationBatchHandler(operationStore, receipts, false)),
+		app.Get(operationhttp.BatchAdmissionReceiptRoute, operationhttp.BatchAdmissionReceiptHandler(operationStore, app.Logger())),
 		app.Get(operationhttp.OperationBatchesRoute+"/:batch", operationhttp.OperationBatchHandler(operationStore, receipts, false)),
 		app.Get(accounts.AccountSchedulesRoute, accountSchedules),
 		app.Post(accounts.AccountSchedulesRoute, accountSchedules),

@@ -93,11 +93,39 @@ func TestAcceptanceOperationStandbyAdmission(t *testing.T) {
 			VolumeID: cloud.volumeID(), VolumeRevision: 1}, Revision: 1},
 	}}
 	const singleKey, batchKey = "witness-single", "witness-batch"
+	readBatchReceipt := func(handler http.Handler, status int) operations.BatchReceipt {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, rolloutProject+"/operation-batches/by-idempotency-key", nil)
+		req.Header.Set("Authorization", "Bearer "+pitrServiceToken)
+		req.Header.Set("Idempotency-Key", batchKey)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != status || res.Header().Get(models.OperationReceiptAssuranceHeader) != "" {
+			t.Fatalf("batch lookup has status %d and unexpected assurance: %s", res.Code, res.Body)
+		}
+		var result struct{ Data operations.BatchReceipt }
+		if status == http.StatusOK {
+			if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return result.Data
+	}
+	replicaAPI, err := routers.NewAPI(replica, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	pauseArchiveWitness(t, replica)
 	submitFixturePower(t, checkedAPI, cloud.provider, cloud.region, cloud.instance, pitrServiceToken, "start", singleKey, http.StatusServiceUnavailable)
 	submitStandbyBatch(t, checkedAPI, batchKey, batchInput, http.StatusServiceUnavailable)
 	requireStandbyAdmissionCounts(t, source, 3, 1)
 	requireStandbyAdmissionCounts(t, replica, 0, 0)
+	committed := readBatchReceipt(api, http.StatusOK)
+	if committed.ID == "" || len(committed.Operations) != 2 || committed.Operations[0].AssetID != pitrParkedInstance ||
+		committed.Operations[1].AssetID != extra || committed.Operations[1].VolumeID != cloud.volumeID() {
+		t.Fatalf("primary failed to recover the committed ordered batch: %+v", committed)
+	}
+	readBatchReceipt(replicaAPI, http.StatusServiceUnavailable)
 
 	pitrExec(t, replica, "SELECT pg_wal_replay_resume()")
 	pitrWait(t, "operation and batch to replay on the standby", func(ctx context.Context) (bool, error) {
@@ -107,6 +135,9 @@ func TestAcceptanceOperationStandbyAdmission(t *testing.T) {
 	})
 	one := submitPITRPower(t, checkedAPI, cloud, "start", singleKey)
 	batch := submitStandbyBatch(t, checkedAPI, batchKey, batchInput, http.StatusAccepted)
+	if !reflect.DeepEqual(committed, batch) {
+		t.Fatal("primary lookup and the standby-confirmed replay returned different batches")
+	}
 	requireStandbyAdmissionCounts(t, replica, 3, 1)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	if err := verifier.Verify(t.Context(), identity.Scope{Tenant: scope.Tenant, Project: "other"}, "", []operations.Operation{one}); err == nil {
@@ -141,6 +172,9 @@ func TestAcceptanceOperationStandbyAdmission(t *testing.T) {
 	pitrCommand(t, "pg_ctl", "-D", primary.data, "-m", "immediate", "-w", "stop")
 	assertCloudPrimaryStopped(t, primary)
 	pitrCommand(t, "pg_ctl", "-D", standby.data, "-w", "-t", "20", "promote")
+	if recovered := readBatchReceipt(replicaAPI, http.StatusOK); !reflect.DeepEqual(recovered, batch) {
+		t.Fatalf("promoted primary returned a different batch: %+v", recovered)
+	}
 	requireStandbyAdmissionCounts(t, replica, 3, 1)
 	requireFailoverProbe(t, api, "/readyz", http.StatusServiceUnavailable)
 

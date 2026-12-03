@@ -103,6 +103,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   preview-batch < request.json
   submit-batch --idempotency-key KEY < request.json
   get-batch BATCH
+  get-batch-receipt --idempotency-key KEY
   approve OPERATION --decision approve|reject [--deployment-id ID]
   cancel OPERATION
   resolve OPERATION --decision succeeded|failed --evidence-ref REF [--provider-request-id ID]

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { clearSelection } from '../assets/instances/selection-store'
 import { previewBatch } from './preview/api'
 import type { BatchPreview } from './preview/schema'
-import { lookupBatch } from './receipt/api'
+import { lookupBatch, lookupBatchByKey } from './receipt/api'
 import type { BatchReceipt } from './receipt/schema'
 import { useBatchSubmission } from './receipt/useBatchSubmission'
 import { batchInputError } from './request/input'
@@ -20,11 +20,11 @@ export function useBatchEditor(base: string, initialInput: string) {
   const [notice, setNotice] = useState<Notice>()
   const showError = (text: string) => setNotice({ text, error: true })
   const { read, reading, cancel } = useBatchRead(showError)
-  const submission = useBatchSubmission(base, (receipt) => {
+  const submission = useBatchSubmission(base, (receipt, recovered) => {
     setReady(false)
     setID(receipt.id)
     setReport({ receipt })
-    setNotice({ text: translate('ui.the_batch_has_been_accepted_please_see_the_status') })
+    setNotice({ text: recovered ? translate('batches.admission.recovered') : translate('ui.the_batch_has_been_accepted_please_see_the_status') })
     clearSelection()
   }, showError)
 
@@ -59,12 +59,16 @@ export function useBatchEditor(base: string, initialInput: string) {
     if (ready) await submission.submit(input)
   }
 
-  function lookup() {
-    if (!id.trim()) return
+  function lookup(mode: 'id' | 'key', value: string) {
+    const input = value.trim()
+    if (!input) return
     setReady(false)
     setReport(undefined)
     setNotice(undefined)
-    void read((signal) => lookupBatch(base, id.trim(), signal), (receipt) => setReport({ receipt }))
+    void read((signal) => mode === 'key' ? lookupBatchByKey(base, input, signal) : lookupBatch(base, input, signal), (receipt) => {
+      setID(receipt.id)
+      setReport({ receipt })
+    })
   }
 
   return { input, id, busy: reading || submission.saving, ready, report, notice, edit, setID, preview, submit, lookup }

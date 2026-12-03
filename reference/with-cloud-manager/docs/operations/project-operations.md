@@ -181,11 +181,14 @@ go run ./cmd/cloud-manager operations approve tenant-id project-id operation-id 
 
 向 `POST /v1/tenants/{tenant}/projects/{project}/operation-batches` 发送相同的 JSON，并附上单个 `Idempotency-Key`。服务重新核对当前授权、版本、保护、冲突、配额和放量规则。整批接纳或整批回滚，HTTP 202 返回批次 ID、按输入顺序排列的操作及 `Location`。错误定位到具体输入时会附带 `details.index`。同一主体使用原键和原请求可查询同一批次，修改内容或顺序会得到 409。项目成员可通过 `GET {Location}` 查看批次及每项当前状态。
 
+提交后断连时，原提交人可调用 `GET /v1/tenants/{tenant}/projects/{project}/operation-batches/by-idempotency-key`，通过单个 `Idempotency-Key` 请求头找回原批次。`200` 返回批次 ID 和原顺序中全部成员的当前状态。`404` 表示主库当前查无记录，原提交仍可能在执行。`503` 表示主库查询不可用或当前连接为备库。需要重试时沿用原键、完整请求及成员顺序。备库持久化保障由提交回执独立确认。
+
 批次事务只承诺原子受理。厂商写入仍由各项操作独立执行。删除、卸载或命中项目规则的子操作仍需分别审批。
 
 ```sh
 go run ./cmd/cloud-manager operations preview-batch tenant-id project-id < batch.json
 go run ./cmd/cloud-manager operations submit-batch tenant-id project-id --idempotency-key batch-2026-001 < batch.json
+go run ./cmd/cloud-manager operations get-batch-receipt tenant-id project-id --idempotency-key batch-2026-001
 go run ./cmd/cloud-manager operations get-batch tenant-id project-id batch-id
 ```
 

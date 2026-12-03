@@ -57,11 +57,14 @@ func PlanOperationRequest(base *url.URL, args []string) (projecthttp.Request, er
 	case "list", "get", "events":
 		target, err := readOperationTarget(ledger, args)
 		return projecthttp.Request{Target: target, Method: http.MethodGet, Status: http.StatusOK}, err
-	case "get-receipt":
+	case "get-receipt", "get-batch-receipt":
 		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
 		key := flags.String("idempotency-key", "", "")
 		if flags.Parse(args[3:]) == nil && flags.NArg() == 0 && operations.ValidOperationIdempotencyKey(*key) {
+			if args[0] == "get-batch-receipt" {
+				ledger = project.JoinPath("operation-batches")
+			}
 			return projecthttp.Request{Target: ledger.JoinPath(operationhttp.AdmissionReceiptPath), Method: http.MethodGet, Status: http.StatusOK, Key: *key}, nil
 		}
 	case "preview-retire":

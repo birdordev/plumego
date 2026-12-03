@@ -7,7 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/birdordev/plumego/x/openapi"
 
 	"with-cloud-manager/app/commands"
 	operationhttp "with-cloud-manager/app/handlers/operations"
@@ -67,6 +70,7 @@ func TestAcceptanceBatchOperations(t *testing.T) {
 	}
 	const root = "/v1/tenants/tenant/projects/project"
 	const batchPath = root + "/operation-batches"
+	const lookupPath = batchPath + "/by-idempotency-key"
 	request := func(method, path, secret, key, payload string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(payload))
 		if secret != "" {
@@ -154,6 +158,7 @@ func TestAcceptanceBatchOperations(t *testing.T) {
 	exec("UPDATE cmp_instance_operation_budgets SET max_active=10")
 	exec("ALTER TABLE cmp_instance_operation_events ADD CONSTRAINT fail_second_batch_item CHECK (status<>'awaiting_approval') NOT VALID")
 	expect(request(http.MethodPost, batchPath, operator, "once", ready), http.StatusServiceUnavailable)
+	expect(request(http.MethodGet, lookupPath, operator, "once", ""), http.StatusNotFound)
 	count(0, 0, 0, 0)
 	exec("ALTER TABLE cmp_instance_operation_events DROP CONSTRAINT fail_second_batch_item")
 
@@ -198,7 +203,26 @@ func TestAcceptanceBatchOperations(t *testing.T) {
 	attach.Action, attach.VolumeID, attach.VolumeRevision, attach.Device = "attach-volume", "vol-one", 1, "/dev/sdf"
 	expect(request(http.MethodPost, batchPath+"/preview", operator, "", encode(d, attach)), http.StatusBadRequest)
 	attach.VolumeID = "vol-two"
-	server := httptest.NewServer(app)
+	var postCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == batchPath && r.Method == http.MethodPost && r.Header.Get("Idempotency-Key") == "volumes" && postCalls.Add(1) == 1 {
+			res := httptest.NewRecorder()
+			app.ServeHTTP(res, r)
+			if res.Code != http.StatusAccepted {
+				t.Errorf("expected committed batch before disconnect: %d", res.Code)
+			}
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+			return
+		}
+		app.ServeHTTP(w, r)
+	}))
 	defer server.Close()
 	payload := encode(d, attach)
 	var output bytes.Buffer
@@ -207,13 +231,35 @@ func TestAcceptanceBatchOperations(t *testing.T) {
 		t.Fatalf("invalid batch CLI preview: %s error=%v", output.String(), err)
 	}
 	output.Reset()
-	if err := commands.RunOperationsClient(ctx, []string{"submit-batch", "tenant", "project", "--idempotency-key", "volumes"}, server.URL, operator,
-		strings.NewReader(payload), &output, nil); err != nil {
+	submit := []string{"submit-batch", "tenant", "project", "--idempotency-key", "volumes"}
+	if err := commands.RunOperationsClient(ctx, submit, server.URL, operator, strings.NewReader(payload), &output, nil); err == nil ||
+		err.Error() != "operations API request failed" || output.Len() != 0 || postCalls.Load() != 1 {
+		t.Fatalf("lost acceptance response did not remain unknown: output=%s error=%v", output.String(), err)
+	}
+	count(2, 4, 3, 4)
+	if err := commands.RunOperationsClient(ctx, []string{"get-batch-receipt", "tenant", "project", "--idempotency-key", "volumes"},
+		server.URL, operator, nil, &output, nil); err != nil {
 		t.Fatal(err)
 	}
 	var volumeBatch operations.BatchReceipt
-	if err := json.Unmarshal(output.Bytes(), &volumeBatch); err != nil || len(volumeBatch.Operations) != 2 || volumeBatch.Operations[1].VolumeID != "vol-two" {
-		t.Fatalf("CLI volume batch failed: %s error=%v", output.String(), err)
+	if err := json.Unmarshal(output.Bytes(), &volumeBatch); err != nil || volumeBatch.ID == "" || len(volumeBatch.Operations) != 2 ||
+		volumeBatch.Operations[0].VolumeID != "vol-one" || volumeBatch.Operations[1].VolumeID != "vol-two" || postCalls.Load() != 1 {
+		t.Fatalf("CLI volume batch recovery failed: %s error=%v", output.String(), err)
+	}
+	count(2, 4, 3, 4)
+	expect(request(http.MethodGet, lookupPath, reader, "volumes", ""), http.StatusNotFound)
+	expect(request(http.MethodGet, lookupPath, operator, "missing", ""), http.StatusNotFound)
+	expect(request(http.MethodGet, lookupPath, "", "volumes", ""), http.StatusUnauthorized)
+	expect(request(http.MethodGet, lookupPath, operator, "", ""), http.StatusBadRequest)
+	expect(request(http.MethodGet, lookupPath+"?key=volumes", operator, "volumes", ""), http.StatusBadRequest)
+	expect(request(http.MethodGet, strings.Replace(lookupPath, "/project/", "/other/", 1), operator, "volumes", ""), http.StatusForbidden)
+	exec("UPDATE cmp_operation_batches SET item_count=3 WHERE batch_id=$1", volumeBatch.ID)
+	expect(request(http.MethodGet, lookupPath, operator, "volumes", ""), http.StatusServiceUnavailable)
+	exec("UPDATE cmp_operation_batches SET item_count=2 WHERE batch_id=$1", volumeBatch.ID)
+	output.Reset()
+	if err := commands.RunOperationsClient(ctx, submit, server.URL, operator, strings.NewReader(payload), &output, nil); err != nil ||
+		!strings.Contains(output.String(), volumeBatch.ID) || postCalls.Load() != 2 {
+		t.Fatalf("same-key replay returned a different batch: %s error=%v", output.String(), err)
 	}
 	output.Reset()
 	if err := commands.RunOperationsClient(ctx, []string{"get-batch", "tenant", "project", volumeBatch.ID}, server.URL, reader, nil, &output, nil); err != nil ||
@@ -242,4 +288,24 @@ func TestAcceptanceBatchOperations(t *testing.T) {
 	expect(left, http.StatusAccepted)
 	expect(right, http.StatusConflict)
 	count(3, 6, 5, 6)
+
+	response := request(http.MethodGet, "/openapi.json", "", "", "")
+	var spec openapi.Document
+	if err := json.Unmarshal(response.Body.Bytes(), &spec); response.Code != http.StatusOK || err != nil {
+		t.Fatalf("invalid OpenAPI response: %d, %v", response.Code, err)
+	}
+	op := spec.Paths["/v1/tenants/{tenant}/projects/{project}/operation-batches/by-idempotency-key"].Get
+	if op == nil || op.OperationID != "getProjectBatchAdmissionReceipt" || len(op.Security) == 0 || op.Responses["503"].Description == "" {
+		t.Fatalf("missing batch recovery contract: %+v", op)
+	}
+	items := op.Responses["200"].Content["application/json"].Schema.Properties["data"].Properties["operations"].Items
+	var keyRequired bool
+	for _, param := range op.Parameters {
+		if param.In == "header" && param.Name == "Idempotency-Key" && param.Required {
+			keyRequired = true
+		}
+	}
+	if !keyRequired || items == nil || items.Properties["id"].Type != "string" || items.Properties["status"].Type != "string" {
+		t.Fatal("batch recovery contract must declare the required key and operation states")
+	}
 }

@@ -1,4 +1,8 @@
 {
+  "batches.admission.recovered": "已找回原批次，請查看各項操作的目前狀態。",
+  "batches.lookup.idempotencyKey": "提交冪等鍵",
+  "batches.lookup.method": "查詢方式",
+  "batches.lookup.noReceipt": "目前專案暫未查到您以此鍵提交的批次。",
   "ui.batch_rollout_blocked": "帳號放量規則未開放該區域和動作",
   "ui.active_operation": "有活動操作",
   "ui.admissibility": "可受理",

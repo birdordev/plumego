@@ -1,4 +1,8 @@
 {
+  "batches.admission.recovered": "Original batch recovered. Review the current state of each operation.",
+  "batches.lookup.idempotencyKey": "Submission key",
+  "batches.lookup.method": "Search by",
+  "batches.lookup.noReceipt": "No batch for your account and this key is visible in the project yet.",
   "ui.batch_rollout_blocked": "Account rollout policy blocks this region and action",
   "ui.active_operation": "Active Operation",
   "ui.admissibility": "Admissibility",
