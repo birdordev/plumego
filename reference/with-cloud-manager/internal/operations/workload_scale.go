@@ -124,6 +124,9 @@ func (s Store) processWorkloadScale(ctx context.Context, task mq.Task, w work) (
 		return true, nil
 	}
 	defer client.CloseIdleConnections()
+	if err := s.configureSiteOperationRead(task, w, w.Status == "queued", client); err != nil {
+		return false, s.endUnavailable(ctx, task, w)
+	}
 	if w.Status == "queued" {
 		apply, err := client.PrepareWorkloadScale(ctx, w.workloadScale, s.workloadDispatch(task, w, w.workloadScaleVersion))
 		switch {
@@ -151,6 +154,9 @@ func (s Store) processWorkloadScale(ctx context.Context, task mq.Task, w work) (
 		return false, err
 	}
 	result, err := client.ObserveWorkloadScale(ctx, w.workloadScale)
+	if readErr := s.blockedSiteOperationRead(w); readErr != nil {
+		return false, readErr
+	}
 	if deferred, err := s.deferThrottledWorkload(ctx, task, w, err); deferred {
 		return false, err
 	}

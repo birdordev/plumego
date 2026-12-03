@@ -31,6 +31,9 @@ func (s Store) processNodeScheduling(ctx context.Context, task mq.Task, w work) 
 		return true, nil
 	}
 	defer client.CloseIdleConnections()
+	if err := s.configureSiteOperationRead(task, w, dispatch, client); err != nil {
+		return false, s.endUnavailable(ctx, task, w)
+	}
 	intent := w.NodeSchedulingIntent
 	change := intent.NodeSchedulingChange
 	if dispatch {
@@ -47,6 +50,9 @@ func (s Store) processNodeScheduling(ctx context.Context, task mq.Task, w work) 
 		w.Status = "observing"
 	}
 	result, err := client.ObserveNodeScheduling(ctx, change, w.ID)
+	if readErr := s.blockedSiteOperationRead(w); readErr != nil {
+		return false, readErr
+	}
 	if err == nil && result == provider.ActionSucceeded {
 		return false, s.confirmNodeScheduling(ctx, task, w)
 	}

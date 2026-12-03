@@ -40,7 +40,7 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 	if len(profiles) == 0 {
 		return errors.New("worker needs a credential reference map")
 	}
-	store = store.WithDispatchRevision(models.CurrentBuildRevision()).WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
+	store = store.WithDispatchRevision(models.CurrentBuildRevision()).WithSiteOperationReadBudget().WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
 		if binding.Provider == provider.Redfish {
 			return connectRedfishPower(ctx, binding, profiles[binding.CredentialRef], beforeRead)
 		}

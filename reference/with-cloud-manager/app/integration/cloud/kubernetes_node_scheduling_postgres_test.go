@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -304,6 +305,7 @@ func submitSiteNodeCLIOperation(t *testing.T, api http.Handler, input operations
 }
 
 type siteNodeSchedulingFixture struct {
+	requests      atomic.Int32
 	mu            sync.Mutex
 	writes        int
 	operation     string
@@ -319,6 +321,7 @@ const testNodeSchedulingVersion = "v1.31.4+k3s1"
 
 func (f *siteNodeSchedulingFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
+	f.requests.Add(1)
 	if f.recovery != nil && f.recovery.serve(t, w, r) {
 		return
 	}

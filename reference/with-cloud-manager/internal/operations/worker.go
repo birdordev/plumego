@@ -113,7 +113,7 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	task := tasks[0]
 	attempt, cancel := context.WithTimeout(ctx, 45*time.Second)
 	worker := s
-	if s.connectBudgeted != nil {
+	if s.connectBudgeted != nil || s.meterSiteReads {
 		worker.readBudget = &operationReadBudget{}
 	}
 	var throttles operationThrottles

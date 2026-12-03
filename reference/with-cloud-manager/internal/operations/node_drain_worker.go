@@ -35,6 +35,9 @@ func (s Store) processNodeDrain(ctx context.Context, task mq.Task, w work) (bool
 		return true, nil
 	}
 	defer client.CloseIdleConnections()
+	if err := s.configureSiteOperationRead(task, w, dispatch, client); err != nil {
+		return false, s.endUnavailable(ctx, task, w)
+	}
 	switch {
 	case step.Ordinal == 0:
 		return s.confirmNodeDrain(ctx, task, w, plan, client)
@@ -91,6 +94,9 @@ func (s Store) dispatchNodeDrainStep(ctx context.Context, task mq.Task, w work, 
 	send, err := client.PreparePodEviction(ctx, target, func(ctx context.Context) error {
 		return s.authorizeNodeDrainWrite(ctx, task, w, plan, step)
 	})
+	if readErr := s.blockedSiteOperationRead(w); readErr != nil {
+		return false, readErr
+	}
 	switch {
 	case provider.IsFailure(err, provider.Absent) || provider.IsFailure(err, provider.PreconditionFailed):
 		if plan.verified {
@@ -107,10 +113,20 @@ func (s Store) dispatchNodeDrainStep(ctx context.Context, task mq.Task, w work, 
 	if err != nil {
 		return false, err
 	}
+	if s.meterSiteReads {
+		s.readBudget.dispatchArmed = true
+	}
 	// 租约内先提交派发记录，后发出站请求。恢复时 armed 只允许观测。
 	sendErr := send(ctx)
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
 	defer cancel()
+	if readErr := s.blockedSiteOperationRead(w); readErr != nil {
+		if errors.Is(readErr, mq.ErrLeaseLost) {
+			return false, readErr
+		}
+		s.readBudget.blocked = nil
+		return false, s.recordNodeDrainBlocked(cleanup, task, armed, step)
+	}
 	if errors.Is(sendErr, errOperationWriteDenied) {
 		return false, s.recordNodeDrainBlocked(cleanup, task, armed, step)
 	}
@@ -156,6 +172,9 @@ func (s Store) confirmNodeDrain(ctx context.Context, task mq.Task, w work, plan 
 }
 
 func (s Store) retryNodeDrainRead(ctx context.Context, task mq.Task, w work, err error) (bool, error) {
+	if readErr := s.blockedSiteOperationRead(w); readErr != nil {
+		return false, readErr
+	}
 	if task.Attempts < task.MaxAttempts && remotePreflightRetryable(err) {
 		return true, nil
 	}

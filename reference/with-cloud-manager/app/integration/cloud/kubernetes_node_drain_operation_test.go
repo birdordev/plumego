@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	cloudmanager "with-cloud-manager/app"
@@ -266,6 +267,7 @@ func readNodeDrainOperationPreview(t *testing.T, site siteWriteFixture, target p
 
 type nodeDrainOperationFixture struct {
 	inventory          siteNodeSchedulingFixture
+	requests           atomic.Int32
 	mu                 sync.Mutex
 	attemptA, attemptB int
 	goneA, goneB       bool
@@ -276,6 +278,7 @@ type nodeDrainOperationFixture struct {
 
 func (f *nodeDrainOperationFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
+	f.requests.Add(1)
 	token := r.Header.Get("Authorization")
 	reader, writer := token == "Bearer "+drainReaderToken, token == "Bearer "+drainWriterToken
 	if !reader && !writer {

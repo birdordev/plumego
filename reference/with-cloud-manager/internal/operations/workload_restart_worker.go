@@ -32,6 +32,9 @@ func (s Store) processWorkloadRestart(ctx context.Context, task mq.Task, w work)
 		return true, nil
 	}
 	defer client.CloseIdleConnections()
+	if err := s.configureSiteOperationRead(task, w, w.Status == "queued", client); err != nil {
+		return false, s.endUnavailable(ctx, task, w)
+	}
 	change := w.WorkloadRestartIntent.WorkloadRestartChange
 	if w.Status == "queued" {
 		apply, err := client.PrepareWorkloadRestart(ctx, change, w.ID, s.workloadDispatch(task, w, w.WorkloadRestartIntent.KubernetesVersion))
@@ -48,6 +51,9 @@ func (s Store) processWorkloadRestart(ctx context.Context, task mq.Task, w work)
 		return false, err
 	}
 	result, err := client.ObserveWorkloadRestart(ctx, change, w.ID)
+	if readErr := s.blockedSiteOperationRead(w); readErr != nil {
+		return false, readErr
+	}
 	if deferred, err := s.deferThrottledWorkload(ctx, task, w, err); deferred {
 		return false, err
 	}

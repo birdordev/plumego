@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/services/cloud"
@@ -78,12 +79,23 @@ func testSiteWorkloadScale(t *testing.T) {
 		t.Fatal("site wrote before independent approval")
 	}
 	approveSiteWorkload(t, site.api, op.ID, siteReviewerToken, http.StatusOK)
+	var observationDue time.Time
+	err := site.db.QueryRowContext(t.Context(), `INSERT INTO cmp_operation_read_budgets
+		(provider,tenant_id,account_id,region,api_class,action,min_interval_ms,next_at)
+		VALUES ('kubernetes-site','tenant','dev-kube','dev-local','observation','scale-workload',1,clock_timestamp()+interval '5 minutes')
+		RETURNING next_at`).Scan(&observationDue)
+	if err != nil {
+		t.Fatal(err)
+	}
 	stop := startWorkloadScaleWorker(t, site.db, site.manifest)
 	defer stop()
 	waitWorkloadScale(t, site.db, op.ID, "observing")
 	if err := os.Remove(site.writerPath); err != nil {
 		t.Fatal(err)
 	}
+	expediteWorkloadScale(t, site.db, op.ID)
+	waitKubernetesSiteReadDeferral(t, site.db, op.ID, "observing", 1, observationDue)
+	execBillingSummary(t, site.db, `UPDATE cmp_operation_read_budgets SET next_at='-infinity' WHERE provider='kubernetes-site'`)
 	expediteWorkloadScale(t, site.db, op.ID)
 	if reason := waitWorkloadScale(t, site.db, op.ID, "succeeded"); reason != "workload_scale_observed" || scaler.replicas.Load() != 4 || scaler.writes.Load() != 1 {
 		t.Fatalf("site scale did not reconcile one conditional write: %s, writes=%d", reason, scaler.writes.Load())

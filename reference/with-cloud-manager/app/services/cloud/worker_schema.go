@@ -31,7 +31,7 @@ func workerMigrationGroups(cfg WorkerConfig) []workerMigrationGroup {
 	return append(groups,
 		workerMigrationGroup{"operation dispatch budget schema is unavailable", []string{operations.DispatchBudgetMigration}},
 		workerMigrationGroup{"operation read budget schema is unavailable", []string{operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
-			controller.SiteReadBudgetMigration, operations.RedfishReadBudgetMigration}},
+			controller.SiteReadBudgetMigration, operations.RedfishReadBudgetMigration, operations.KubernetesSiteOperationReadBudgetMigration}},
 		workerMigrationGroup{"operation dispatch revision schema is unavailable", []string{operations.DispatchRevisionMigration}},
 		workerMigrationGroup{"image copy rollout schema is unavailable", []string{operations.RolloutCopyPairsMigration}},
 		workerMigrationGroup{"instance operation observation schema is unavailable", []string{

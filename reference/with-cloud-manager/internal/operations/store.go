@@ -130,6 +130,7 @@ type Store struct {
 	connectBudgeted          ConnectBudgetedOperator
 	powerObservation         *powerOperationObservation
 	readBudget               *operationReadBudget
+	meterSiteReads           bool
 	db                       *sql.DB
 	queue                    *mqstore.SQLStore
 	observationOnly          bool
@@ -371,6 +372,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if err := dbschema.Apply(ctx, db, RedfishReadBudgetMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, KubernetesSiteOperationReadBudgetMigration); err != nil {
 		return err
 	}
 	if err := dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration); err != nil {

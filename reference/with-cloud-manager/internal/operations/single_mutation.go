@@ -28,6 +28,9 @@ func (s Store) dispatchSingleMutation(ctx context.Context, task mq.Task, w work,
 }
 
 func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, w work, apply func(context.Context) (singleMutationReceipt, error), err error, reason string) (bool, error) {
+	if readErr := s.blockedSiteOperationRead(w); readErr != nil {
+		return false, readErr
+	}
 	if deferred, err := s.deferThrottledWorkload(ctx, task, w, err); deferred {
 		return false, err
 	}
@@ -63,6 +66,14 @@ func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, 
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
 	defer cancel()
+	if readErr := s.blockedSiteOperationRead(w); readErr != nil {
+		if errors.Is(readErr, mq.ErrLeaseLost) {
+			return false, readErr
+		}
+		// A denied GET ends preparation before the client can send the mutation.
+		s.readBudget.blocked = nil
+		return false, s.transition(cleanup, task, "applying", "failed", "dispatch_unavailable", "")
+	}
 	if errors.Is(callErr, errOperationWriteDenied) {
 		return false, s.transition(cleanup, task, "applying", "failed", "dispatch_unavailable", "")
 	}

@@ -14,6 +14,7 @@ import (
 
 const ReadBudgetMigration = "0179_operation_read_budgets"
 const RedfishReadBudgetMigration = "0326_redfish_operation_read_budgets"
+const KubernetesSiteOperationReadBudgetMigration = "0328_kubernetes_site_operation_read_budgets"
 
 type ConnectBudgetedOperator func(context.Context, identity.CloudAccountBinding, func(context.Context, bool) error) (provider.InstanceOperator, error)
 
@@ -37,7 +38,7 @@ type operationReadBudget struct {
 
 func (s Store) workerConnector(task mq.Task, connect ConnectOperator) operationConnector {
 	return func(ctx context.Context, target operationTarget) (provider.InstanceOperator, error) {
-		if s.readBudget == nil || (!publicCloudProvider(target.binding.Provider) && target.binding.Provider != provider.Redfish) {
+		if s.readBudget == nil || s.connectBudgeted == nil || (!publicCloudProvider(target.binding.Provider) && target.binding.Provider != provider.Redfish) {
 			return connect(ctx, target.binding)
 		}
 		return s.connectBudgeted(ctx, target.binding, func(ctx context.Context, identityCheck bool) error {
@@ -48,7 +49,7 @@ func (s Store) workerConnector(task mq.Task, connect ConnectOperator) operationC
 
 func (s Store) checkReadBudget(ctx context.Context, task mq.Task, target operationTarget, identityCheck bool) error {
 	g := s.readBudget
-	if g.dispatchArmed && target.binding.Provider != provider.Redfish {
+	if g.dispatchArmed && !checksReadBudgetAfterArming(target.binding.Provider) {
 		return ctx.Err()
 	}
 	if g.blocked != nil {
@@ -91,13 +92,14 @@ func (s Store) reserveReadRequest(ctx context.Context, task mq.Task, target oper
 	var active bool
 	var retryAt sql.NullTime
 	var waitMillis int64
-	redfishFinalRead := s.readBudget != nil && s.readBudget.dispatchArmed && target.binding.Provider == provider.Redfish
+	armedRead := s.readBudget != nil && s.readBudget.dispatchArmed && checksReadBudgetAfterArming(target.binding.Provider)
 	err := s.db.QueryRowContext(ctx, `WITH authorized AS MATERIALIZED (
 		SELECT t.lease_until FROM cmp_operation_tasks AS t
 		JOIN cmp_instance_operations AS o ON (o.tenant_id,o.operation_id)=(t.tenant_id,t.id)
 		JOIN cmp_cloud_accounts AS a ON (a.tenant_id,a.account_id)=(o.tenant_id,$4)
 		WHERE (t.id,t.tenant_id,t.lease_owner)=($1,$2,$3) AND t.status='leased' AND t.lease_until>clock_timestamp()
-		  AND o.action=$6 AND (($12 AND (o.status='queued' OR ($13 AND o.status='applying')))
+		  AND o.action=$6 AND (($12 AND (o.status='queued' OR ($13 AND o.status='applying')
+		      OR ($7='kubernetes-site' AND $6='drain-node' AND o.status='observing')))
 		      OR (NOT $12 AND o.status IN ('applying','observing')))
 		  AND a.mode IN ('read_only','write_enabled') AND (a.provider,a.credential_ref,a.credential_revision,a.remote_identity)=($7,$8,$9,$10)
 		  AND ((o.account_id,o.region)=($4,$5) OR EXISTS (
@@ -124,11 +126,15 @@ func (s Store) reserveReadRequest(ctx context.Context, task mq.Task, target oper
 	SELECT lease_valid,retry_at,coalesce(ceil(extract(epoch FROM retry_at-checked_at)*1000)::bigint,0)
 	FROM decision`, task.ID, task.TenantID, task.LeaseOwner, target.account, target.region, target.action,
 		target.binding.Provider, target.binding.CredentialRef, target.binding.Revision, target.binding.RemoteIdentity,
-		apiClass, target.preflight, redfishFinalRead).Scan(&active, &retryAt, &waitMillis)
+		apiClass, target.preflight, armedRead).Scan(&active, &retryAt, &waitMillis)
 	if err == nil && !active {
 		err = mq.ErrLeaseLost
 	}
 	return retryAt.Time, time.Duration(waitMillis) * time.Millisecond, err
+}
+
+func checksReadBudgetAfterArming(name string) bool {
+	return name == provider.Redfish || name == provider.KubernetesSite
 }
 
 func (s Store) finishRedfishFinalReadDeferral(ctx context.Context, task mq.Task, w work, sendErr error) (bool, error) {

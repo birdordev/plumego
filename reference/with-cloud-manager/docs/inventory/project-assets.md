@@ -104,7 +104,7 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 应用 `0181_cloud_read_budgets` 并排空旧版盘点控制器、操作 Worker 和账单拉取进程后，可配置 `cmp_cloud_read_budgets`。同一次请求在 PostgreSQL 内检查并同时消耗已有的流程内额度和共享额度。任何一条规则不可用时均延期，两类额度都保留。数据库锁等待结束后还会检查租约是否到期。
 
-`identity` 覆盖普通盘点、闲置采集和操作 Worker 的云账号身份校验。`control-read` 覆盖普通盘点的云端读取、闲置指标采集和操作的前置查询、结果观测。`object-read` 覆盖 COS、OSS、OBS 账单 `HEAD` 和 `GET`。`*` 同时匹配这些类别。写派发、直连 Kubernetes、手动资产扫描和其他独立工具调用仍使用各自路径。
+`identity` 覆盖普通盘点、闲置采集和操作 Worker 的云账号身份校验。`control-read` 覆盖普通盘点的云端读取、闲置指标采集和操作的前置查询、结果观测。`object-read` 覆盖 COS、OSS、OBS 账单 `HEAD` 和 `GET`。`*` 同时匹配这些类别。写派发、公有云托管集群的直连 Kubernetes API、手动资产扫描和其他独立工具调用使用各自路径。
 
 租户、本地账号及 `remote_identity` 留空时匹配全部，地域 `*` 匹配全部。填写本地账号时须填写租户。按远端账号汇总时，可单独填写账号登记时核验的 `remote_identity`。同一远端身份登记为不同本地别名时，这些别名可以共享同一条规则。地域取各流程的计划或目标地域。全局身份校验可通过地域 `*` 跨地域计入同一个上限。规则表初始为空，间隔范围为 1 到 60000 毫秒。
 
@@ -137,6 +137,8 @@ VMware 在原会话内销毁本轮视图和注销会话，每项清理各有三�
 执行 `cloud-manager migrate` 应用 `0325_kubernetes_site_read_budgets`，再升级 `controller` 和 `workload-controller`。两张读取预算表接受 `kubernetes-site`。共享规则的远端身份使用 `kubernetes-site:锚点 UID:站点`。按计划配置时，`schedule_kind` 可填写 `kubernetes-cluster`、`kubernetes-nodes`、`kubernetes-workloads` 或 `kubernetes-workload-watch`。
 
 每次读取前核对计划租约及凭据代次。锚点命名空间的查询占用 `identity`，`/version`、节点列表、工作负载列表或 Watch 请求占用计划的 `inventory` 和共享 `control-read` 额度。首次缺少对应额度时延期。后续读取可在任务期限内等待，单次最长 61 秒。额度不足时保留上次完整快照及订阅检查点，恢复后重新采集本轮。普通盘点的执行期限为九分钟，订阅轮次为三分钟。设置额度时按命名空间、资源类型和分页规模核对能否在期限内完成。手动核验和手动扫描使用各自的现有超时及租约。 [自建 Kubernetes 站点](../resources/kubernetes.md#自建-kubernetes-和-k3s)
+
+启用自建站点的 Worker 操作后，操作预检和对账读取也消耗同一站点的共享额度。 [自建 Kubernetes 操作读取预算](../operations/recovery-and-events.md#自建-kubernetes-操作读取预算)
 
 在每个普通盘点控制器上设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，可在标准输出采集 `inventory_dispatch_claimed` JSON 事件。事件在领取事务提交后输出，包含租户、账号、厂商、地域、计划类型、计划 ID、租约代次及数据库给出的 `due_at` 和 `claimed_at`。`due_wait_ms` 是计划到期到领取之间的毫秒数，包含等待空闲执行能力、账号租约和厂商退避的时间。该设置默认关闭。日志只面向部署运维人员，采集端需持续读取标准输出并按账号标识管理访问权限。
 

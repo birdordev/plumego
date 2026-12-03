@@ -78,7 +78,13 @@ DO UPDATE SET min_interval_ms=EXCLUDED.min_interval_ms;
 
 `identity` 用于厂商身份校验，`preflight` 用于派发前读取，`observation` 用于派发后的只读对账。已提交派发的发送阶段使用写入派发预算。同一次尝试中，某一类的首个请求额度不足时，Worker 按数据库时间延期并归还此次尝试次数，保留操作状态、派发记录和厂商回执。后续请求在操作执行期限内等待额度。厂商返回的限流仍参与账号冷却。
 
-规则初始为空，间隔范围为 1 到 60000 毫秒。配置多请求操作的间隔时，需为同一次尝试的完整前置读取或只读对账预留容量。分离角色时，操作 Worker 需要读取该表和更新 `next_at` 的权限。直连 Kubernetes 操作、手工 CLI 和账单继续使用各自的请求路径。
+规则初始为空，间隔范围为 1 到 60000 毫秒。配置多请求操作的间隔时，需为同一次尝试的完整前置读取或只读对账预留容量。分离角色时，操作 Worker 需要读取该表和更新 `next_at` 的权限。自建站点按下一节配置，公有云托管集群的直连 Kubernetes API、手工 CLI 和账单沿用各自的读取路径。
+
+#### 自建 Kubernetes 操作读取预算
+
+应用 `0328_kubernetes_site_operation_read_budgets` 并排空旧 Worker。`cmp_operation_read_budgets` 使用厂商 `kubernetes-site`，可分别为 `scale-workload`、`restart-workload`、`set-node-scheduling` 和 `drain-node` 配置规则。两种 ServiceAccount 的锚点 GET 都计入 `identity`。资源读取按处理阶段计入 `preflight` 或 `observation`，同时从 `cmp_cloud_read_budgets` 取得同一站点的共享 `control-read` 额度。每次准入核对任务租约和账号凭据版本。
+
+登记派发之前及只读对账中，额度无法在本次期限内取得时，操作延期并归还本次尝试次数。派发已登记后，最终核验仍需额度。确认尚未发送写入时，单次变更以 `dispatch_unavailable` 结束，驱逐撤回当前 Pod 的派发登记并进入 `node_drain_dispatch_blocked` 待复核。前序成功步骤保留。原租约失效时，接管 Worker 按账本只读对账。给定时盘点、持续订阅与操作配置共享额度时，应计入节点驱逐的逐 Pod 核验和发出请求前的版本检查。
 
 ### 恢复期间冻结云端派发
 
