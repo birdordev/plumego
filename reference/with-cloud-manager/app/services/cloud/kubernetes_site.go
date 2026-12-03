@@ -22,6 +22,7 @@ type KubernetesSiteProfile struct {
 	RestartWriter      string `json:"restart_writer,omitempty"`
 	NodeReader         string `json:"node_reader,omitempty"`
 	NodeWriter         string `json:"node_writer,omitempty"`
+	NodeDrainReader    string `json:"node_drain_reader,omitempty"`
 	kubernetes.Config
 }
 

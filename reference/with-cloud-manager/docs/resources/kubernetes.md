@@ -84,6 +84,22 @@ JSON
 
 独立审批后，Worker 先核对节点 UID 和当前调度状态，再按远端资源版本条件写入。同一集群的活动变更串行执行。恢复调度要求节点为 Ready。禁用调度会保留已有 Pod，适合进入维护前停止接收新调度。响应丢失时凭同一操作的标记和节点状态进行只读核验。操作进入待复核后，审批人可通过「重试观测」恢复核验。节点列表按盘点计划刷新，操作详情单独显示写入核验的结果。 [Kubernetes 条件更新](https://kubernetes.io/docs/reference/using-api/api-concepts/#updates-to-existing-resources)
 
+#### 节点驱逐预检
+
+项目管理员可用 `preflight-node-drain` 检查当前节点上的 Pod 和中断预算。命令通过主库核对账号所属项目、父集群归属版本及当前节点快照，使用两次授权检查覆盖远端观测窗口。报告会列出允许命名空间中的候选 Pod、阻塞原因和可跳过项。其他命名空间只输出汇总数。
+
+将站点凭据引用配置在 `CLOUD_MANAGER_CONTROLLER_PROFILES`，并在对应的站点私有配置增加 `"node_drain_reader": "/run/secrets/cloud-manager/dev-k3s-drain-reader.json"`。该独立私有文件包含 `cloud_identity`、`credential_revision` 和 `bearer_token`。预检身份需要对锚点命名空间和目标节点执行 `get`、对集群 Pod 执行 `list`，并在站点允许的命名空间内对 `policy/v1` 的 `poddisruptionbudgets` 执行 `list`。全局 Pod 读取用于发现节点上的越界工作负载，查询限定到该节点。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [PodDisruptionBudget](https://kubernetes.io/docs/reference/kubernetes-api/policy/pod-disruption-budget-v1/)
+
+```sh
+cloud-manager preflight-node-drain TENANT PROJECT <<'JSON'
+{"account":"dev-k3s","region":"dev-local","asset_id":"<锚点 UID>","snapshot":"<节点快照 ID>","ownership_revision":3,"uid":"<节点 UID>","name":"worker-01"}
+JSON
+```
+
+报告的 `cordoned` 表示节点当前是否禁用调度。镜像 Pod 需要匹配节点拥有者才能跳过，DaemonSet 单独标记。未识别的控制器、正在终止的 Pod、`emptyDir` 或 `hostPath` 数据以及过期、重叠、耗尽的 PDB 会列为阻塞。相同 PDB 的当前额度按稳定的 Pod 顺序分配，未分配额度的 Pod 可在工作负载恢复后重新预检。报告至多收集单节点 512 个 Pod 和每命名空间 128 个 PDB，超过上限、分页版本变化或授权变化会使整份报告失败。 [Kubernetes 节点维护](https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/) · [配置 PDB](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
+
+有效的预检报告可包含阻塞，退出成功表示观测完成。候选项反映当时的策略和额度，后续执行仍须重新查询并经过驱逐 API 的准入检查。
+
 ### 为自建集群启用审批写入
 
 执行 `cloud-manager migrate` 应用 `0314_kubernetes_site_rollout`，升级 API 和 Worker。账号默认只读。项目管理员须在「操作放量策略」按已核验站点逐项加入 `scale-workload` 或 `restart-workload`，并开启账号写入。未配置策略或规则为空时，提交会被拒绝。开启写入会推进凭据版本，按新版本更新私有配置并刷新集群和工作负载快照。
