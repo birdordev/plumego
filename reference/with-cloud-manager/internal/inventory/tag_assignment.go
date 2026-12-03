@@ -7,8 +7,13 @@ import (
 	"with-cloud-manager/internal/dbschema"
 )
 
+const TagAssignmentRuleSetMigration = "0308_asset_tag_rule_sets"
+
 func migrateTagAssignment(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, "0009_tag_assignment")
+	if err := dbschema.Apply(ctx, db, "0009_tag_assignment"); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, TagAssignmentRuleSetMigration)
 }
 
 const eligibleRuleProject = `rule.state='mapped' AND (rule.project_id=a.project_id OR EXISTS (

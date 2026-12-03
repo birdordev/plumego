@@ -61,6 +61,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		controller.WorkloadWatchDispatchMigration, controller.WorkloadWatchAccountDueMigration, controller.ScheduleFailureMigration,
 		controller.VerifiedSuccessMigration, controller.VerifiedFailureMigration, controller.IdleReadCooldownMigration,
 		inventory.InventoryCompletionMigration, inventory.InventoryRepeatCompletionMigration, inventory.InventoryRepeatWindowMigration,
+		inventory.TagAssignmentRuleSetMigration,
 		inventory.BareMetalScanProofMigration, inventory.CMDBVisibilityRevisionMigration, inventory.InstanceDesiredPowerMigration,
 		inventory.InstancePowerManagementMigration, inventory.InstanceManagementCoverageMigration,
 		inventory.AssetManagementMigration, inventory.AssetManagementTakeoverMigration, inventory.PendingTakeoverQueueMigration, inventory.TakeoverHistoryMigration,
@@ -293,6 +294,8 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Patch(accounts.AccountScheduleRoute, accountSchedules),
 		app.Get(accounts.AccountsRoute, accounts.AccountInventoryHandler(accountAdmin, app.Logger(), false)),
 		app.Get(accounts.AccountGrantsRoute, accounts.AccountInventoryHandler(accountAdmin, app.Logger(), true)),
+		app.Get(accounts.TagAssignmentRoute, accounts.TagAssignmentHandler(store, app.Logger())),
+		app.Put(accounts.TagAssignmentRoute, accounts.TagAssignmentHandler(store, app.Logger())),
 		app.Get(accounts.AccountRolloutRoute, accounts.AccountRolloutHandler(operationStore, app.Logger())),
 		app.Put(accounts.AccountRolloutRoute, accounts.AccountRolloutHandler(operationStore, app.Logger())),
 		app.Post(accounts.AccountsRoute, accountMutations), app.Get(accounts.AccountsRoute+"/:account", accountMutations), app.Patch(accounts.AccountsRoute+"/:account", accountMutations)); err != nil {

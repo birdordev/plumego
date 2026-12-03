@@ -128,7 +128,7 @@ func (s Store) SaveTagPolicy(ctx context.Context, token string, scope TagPolicyS
 	var policy TagPolicy
 	err = dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		auth := identity.NewStore(tx)
-		if _, err := authorizeTagPolicyWrite(ctx, auth, token, scope); err != nil {
+		if _, err := authorizeTagGovernance(ctx, auth, token, scope); err != nil {
 			return err
 		}
 		// The project row lock serializes the first-version creation and subsequent version publication.
@@ -137,7 +137,7 @@ func (s Store) SaveTagPolicy(ctx context.Context, token string, scope TagPolicyS
 			WHERE (tenant_id,project_id)=($1,$2) FOR NO KEY UPDATE`, scope.Tenant, scope.Project).Scan(&project); err != nil {
 			return err
 		}
-		actor, err := authorizeTagPolicyWrite(ctx, auth, token, scope)
+		actor, err := authorizeTagGovernance(ctx, auth, token, scope)
 		if err != nil {
 			return err
 		}
@@ -177,7 +177,7 @@ func (s Store) SaveTagPolicy(ctx context.Context, token string, scope TagPolicyS
 	return policy, nil
 }
 
-func authorizeTagPolicyWrite(ctx context.Context, auth identity.Store, token string, scope TagPolicyScope) (identity.Scope, error) {
+func authorizeTagGovernance(ctx context.Context, auth identity.Store, token string, scope TagPolicyScope) (identity.Scope, error) {
 	actor, err := auth.AuthenticateRequest(ctx, token)
 	if err != nil {
 		return identity.Scope{}, err

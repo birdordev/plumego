@@ -851,6 +851,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	assets.ManagementTakeoverOpenAPI(hints, accountOp)
 	assets.InstancePowerDriftOpenAPI(hints, accountOp)
 	accounts.AccountRolloutOpenAPI(hints, accountOp)
+	accounts.TagAssignmentOpenAPI(hints, accountOp)
 	operationhttp.BareMetalDeploymentHints(hints, accountOp)
 	operationhttp.BareMetalReclaimHints(hints, accountOp)
 	kvmapp.OpenAPIHints(hints, accountOp)

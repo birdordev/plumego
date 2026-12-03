@@ -47,6 +47,7 @@ platform:
   object-bucket-protection-report: project-scoped-sse-and-versioning-freshness-with-independent-summary-and-keyset-pagination
   object-bucket-protection-alerts: scheduled-owned-bucket-evidence-with-per-account-rule-deduplication-and-transactional-notification
   tag-compliance-alerts: revision-scoped-opt-in-with-owned-assets-and-fresh-evidence
+  account-tag-assignment-policy: revision-bound-exact-match-rules-with-affected-project-authorization-and-audit
   priority-cloud-bucket-acl: bounded-owner-and-incarnation-checked-read-with-public-grant-aggregation
   bucket-acl-governance: scheduled-credential-bound-observations-and-project-owned-public-grant-alerts
   object-bucket-setting-schedules: priority-cloud-credential-fenced-batches-with-incarnation-recheck-and-account-cooldown

@@ -176,14 +176,22 @@ CLI 使用 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN`，先写入目�
 
 ### 标签归属规则
 
-运维可在 `cmp_asset_tag_rules` 为指定云账号登记精确标签匹配。示例假设 `ops` 已获该账号的共享授权。
+执行 `cloud-manager migrate` 应用 `0308_asset_tag_rule_sets` 后，归属项目管理员可在「云账号 → 标签归属规则」查看和编辑规则，也可使用 CLI。
 
-```sql
-INSERT INTO cmp_asset_tag_rules (tenant_id, account_id, tag_key, tag_value, project_id)
-VALUES ('tenant-id', 'account-id', 'team', 'ops', 'ops');
+```sh
+cloud-manager cloud-accounts tag-assignment TENANT PROJECT ACCOUNT
+cloud-manager cloud-accounts tag-assignment-replace TENANT PROJECT ACCOUNT RULE_REVISION < tag-assignment.json
 ```
 
-规则在盘点提交时应用。单一匹配项目必须已有该账号访问权。多项目冲突或目标项目失去账号授权时，资源在账号所属项目标记为 `pending`，可由管理员处理。确认无匹配时继承账号归属。厂商未返回标签时保留已有自动归属。手工转移后的资源保留显式归属。
+API 使用 `GET` 和 `PUT` 访问 `/v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/tag-assignment`。更新时提交查询返回的强 `ETag` 和字符串 `account_revision`。示例为账号版本 `1`，并已向 `ops` 共享账号。
+
+```json
+{"account_revision":"1","rules":[{"key":"team","value":"ops","target_project":"ops"}]}
+```
+
+首次配置的规则版本为 `0`。迁移为已有规则分配版本，兼容原来的逐条 SQL 增删改并推进版本。一次保存可替换最多 128 条规则，`rules: []` 清空规则。提交相同的规则沿用原版本。规则或账号换版时返回 412。写入须有账号归属项目、旧规则和新规则涉及的项目，以及当前仍使用自动归属的受影响项目的管理权限。目标须拥有账号或已有共享授权。变更与项目审计同事务提交，审计记录账号与规则版本。
+
+后续盘点页使用已提交的最新规则。单一匹配项目必须已有该账号访问权。多项目冲突或目标项目失去账号授权时，资源在账号所属项目标记为 `pending`，可由管理员处理。确认无匹配时继承账号归属。厂商未返回标签时保留已有自动归属。手工转移后的资源保留显式归属。
 
 AWS 使用受支持资源的标签。OpenStack 使用返回的 `key=value` 字符串标签。Nova 支持 2.26 微版本的站点可在账号配置中设置 `"nova_tags": true`。厂商标签仅用于和配置的规则匹配。资产 API 返回归属来源及版本。
 

@@ -24,6 +24,8 @@ const cloudAccountsUsage = `usage: cloud-manager cloud-accounts COMMAND TENANT P
   change ACCOUNT REVISION < change.json
   rollout ACCOUNT
   rollout-replace ACCOUNT REVISION < rollout.json
+  tag-assignment ACCOUNT
+  tag-assignment-replace ACCOUNT REVISION < tag-assignment.json
   schedules ACCOUNT [--after ID] [--limit COUNT]
   schedule-add ACCOUNT < schedule.json
   schedule-change ACCOUNT ID REVISION < change.json
@@ -47,7 +49,11 @@ func RunCloudAccountsClient(ctx context.Context, args []string, address, token s
 	options := args[3:]
 	switch args[0] {
 	case "rollout", "rollout-replace":
-		if !planAccountRollout(&plan, args[0], options) {
+		if !planVersionedAccountConfig(&plan, options, "operation-rollout", args[0] == "rollout-replace", accounts.AccountRolloutInputLimit) {
+			return usage
+		}
+	case "tag-assignment", "tag-assignment-replace":
+		if !planVersionedAccountConfig(&plan, options, "tag-assignment", args[0] == "tag-assignment-replace", accounts.TagAssignmentInputLimit) {
 			return usage
 		}
 	case "schedules", "schedule-add", "schedule-change":
@@ -102,12 +108,12 @@ func RunCloudAccountsClient(ctx context.Context, args []string, address, token s
 	return projecthttp.Run(ctx, plan, token, input, output, transport)
 }
 
-func planAccountRollout(plan *projecthttp.Request, command string, args []string) bool {
+func planVersionedAccountConfig(plan *projecthttp.Request, args []string, resource string, replace bool, limit int) bool {
 	if len(args) == 0 || !models.ValidRequestSegment(args[0]) {
 		return false
 	}
-	plan.Target = plan.Target.JoinPath(url.PathEscape(args[0]), "operation-rollout")
-	if command == "rollout" {
+	plan.Target = plan.Target.JoinPath(url.PathEscape(args[0]), resource)
+	if !replace {
 		return len(args) == 1
 	}
 	if len(args) != 2 {
@@ -117,7 +123,7 @@ func planAccountRollout(plan *projecthttp.Request, command string, args []string
 	if err != nil || revision < 0 || strconv.FormatInt(revision, 10) != args[1] {
 		return false
 	}
-	plan.Method, plan.Match, plan.InputLimit = http.MethodPut, strconv.Quote(args[1]), accounts.AccountRolloutInputLimit
+	plan.Method, plan.Match, plan.InputLimit = http.MethodPut, strconv.Quote(args[1]), limit
 	return true
 }
 

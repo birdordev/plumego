@@ -9,6 +9,7 @@ import { AccountGrants } from './AccountGrants'
 import { AccountEventSources } from './event-sources/AccountEventSources'
 import { AccountRollout } from './rollout/AccountRollout'
 import { AccountSchedules } from './schedules/AccountSchedules'
+import { TagAssignment } from './tag-assignment/TagAssignment'
 import { readAccount } from './api'
 import { providerName } from '../../shared/display/providers'
 import { actions, modes, priorityClouds, verifyCommand, writableClouds } from './labels'
@@ -28,7 +29,7 @@ export default function AccountDetails(props: Props) {
 
 function AccountWorkspace({ account, ...props }: Props & { account: Account }) {
   const [intent, setIntent] = useState<AccountIntent>()
-  const [view, setView] = useState<'schedules' | 'rollout' | 'events'>()
+  const [view, setView] = useState<'schedules' | 'rollout' | 'events' | 'tag-assignment'>()
   const command = verifyCommand(account.provider)
   const canChange = account.mode !== 'revoked'
   function choose(next?: AccountIntent) {
@@ -45,6 +46,8 @@ function AccountWorkspace({ account, ...props }: Props & { account: Account }) {
   if (view === 'events') return <AccountEventSources target={props.target} stamp={props.stamp} signal={props.signal} back={backToAccount} />
   if (view === 'rollout') return <AccountRollout account={account} target={props.target} stamp={props.stamp} signal={props.signal}
     back={backToAccount} />
+  if (view === 'tag-assignment') return <TagAssignment target={props.target} stamp={props.stamp} signal={props.signal}
+    projects={[...new Set([account.project, ...props.projects])]} back={backToAccount} />
   const options: AccountIntent['action'][] = ['rotate', account.mode === 'suspended' ? 'resume' : 'suspend']
   if (props.projects.length) options.push('share', 'transfer')
   if (writableClouds.has(account.provider)) {
@@ -62,6 +65,7 @@ function AccountWorkspace({ account, ...props }: Props & { account: Account }) {
     {account.mode === 'pending' && command && <p>{translateRich('ui.account_verification_command_hint', <code>{verificationCommand}</code>)}</p>}
     <div className="row-actions">
       <button type="button" onClick={props.refresh}>{translate('ui.refresh_cloud_account')}</button>
+      {canChange && <button type="button" onClick={() => setView('tag-assignment')}>{translate('ui.account_tag_assignment')}</button>}
       {priorityClouds.has(account.provider) && <>
         <button type="button" onClick={() => setView('schedules')}>{translate('ui.inventory_schedule')}</button>
         <button type="button" onClick={() => setView('events')}>{translate('ui.inventory_event_sources')}</button>

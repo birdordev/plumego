@@ -1,0 +1,14 @@
+{
+  "ui.account_tag_assignment": "標籤歸屬規則",
+  "ui.account_tag_assignment_description": "盤點依標籤鍵和值精確比對。目標專案須擁有或獲得此帳號的共用授權，儲存需具備受影響專案的管理權限。",
+  "ui.account_tag_assignment_invalid": "請檢查標籤鍵、值和目標專案。每組鍵和值只能出現一次，最多儲存 128 條。",
+  "ui.account_tag_assignment_saved": "標籤歸屬規則已儲存，將在後續盤點中套用。",
+  "ui.account_tag_assignment_revision": "規則版本 {{0}}",
+  "ui.account_tag_assignment_rule": "規則 {{0}}",
+  "ui.account_tag_assignment_key": "標籤鍵",
+  "ui.account_tag_assignment_value": "標籤值",
+  "ui.account_tag_assignment_target": "目標專案",
+  "ui.account_tag_assignment_remove": "移除規則",
+  "ui.account_tag_assignment_add": "新增規則",
+  "ui.account_tag_assignment_save": "儲存歸屬規則"
+}

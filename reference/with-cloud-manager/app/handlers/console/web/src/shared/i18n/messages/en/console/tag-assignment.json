@@ -1,0 +1,14 @@
+{
+  "ui.account_tag_assignment": "Tag assignment rules",
+  "ui.account_tag_assignment_description": "Inventory matches tag keys and values exactly. Target projects must own or share the account, and you must administer the affected projects to save changes.",
+  "ui.account_tag_assignment_invalid": "Check the tag keys, values and target projects. Each key and value pair must be unique. Save up to 128 rules.",
+  "ui.account_tag_assignment_saved": "Tag assignment rules saved. Upcoming inventory scans will apply them.",
+  "ui.account_tag_assignment_revision": "Rule revision {{0}}",
+  "ui.account_tag_assignment_rule": "Rule {{0}}",
+  "ui.account_tag_assignment_key": "Tag key",
+  "ui.account_tag_assignment_value": "Tag value",
+  "ui.account_tag_assignment_target": "Target project",
+  "ui.account_tag_assignment_remove": "Remove rule",
+  "ui.account_tag_assignment_add": "Add rule",
+  "ui.account_tag_assignment_save": "Save assignment rules"
+}
