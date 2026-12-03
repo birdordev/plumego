@@ -135,6 +135,8 @@ AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-
 
 使用 `preflight-cloud` 在隔离站点核对证书、远端身份、读取范围和最少对象数。版本 1 读取 `CLOUD_MANAGER_VSPHERE_PROFILE` 与 `CLOUD_MANAGER_REDFISH_PROFILE`。版本 2 和 3 使用 `CLOUD_MANAGER_CONTROLLER_PROFILES`，已纳管项目可用版本 3 核对授权及凭据代次。现有三云的签名写入放量核验沿用原范围。
 
+基于项目账号的版本 3 Redfish 预检要求私有配置的 `credential_revision` 等于平台账号当前代次。缺少代次或代次不符时，该用例报告 `profile_revision_mismatch`，不会向 BMC 发送请求。授权或代次在读取期间发生变化时，预检结果无法作为项目绑定证据。
+
 | 厂商 | 身份和作用域 | 可核验的资源 |
 | --- | --- | --- |
 | `vmware-vsphere` | `vsphere:VCenter UUID`，`region` 填配置许可的数据中心 ID。每个用例只核验并打开该数据中心的视图。 | `instance`、`image`、`network` |

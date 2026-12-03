@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,9 +52,13 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 			WHERE (tenant_id,project_id,principal_id)=('tenant','project','reviewer')`)
 		return err
 	}}
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
+	var requests atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		fixture.serve(t, w, r)
+	}))
 	defer server.Close()
-	profile := cloud.RedfishProfile{Ref: ref, Config: redfish.Config{Endpoint: server.URL, Site: "lab", UUID: powerBMC,
+	profile := cloud.RedfishProfile{Ref: ref, CredentialRevision: 2, Config: redfish.Config{Endpoint: server.URL, Site: "lab", UUID: powerBMC,
 		User: "user", Password: "fake-password", CAPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))}}
 	path := filepath.Join(t.TempDir(), "profile.json")
 	saveProfile := func() {
@@ -100,6 +105,12 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 	}
 	scan := func() {
 		t.Helper()
+		binding, err := identity.NewStore(db).CloudAccountBinding(ctx, "tenant", "bmc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile.CredentialRevision = binding.Revision
+		saveProfile()
 		if err := cloud.RunRedfish(ctx, db, []string{"scan-redfish", "tenant", "bmc", "lab", "bare-metal"}, path, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -186,6 +197,15 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 		t.Fatalf("disabled worker wrote power state: %+v", got)
 	}
 	profile.AllowPower = true
+	profile.CredentialRevision--
+	saveProfile()
+	before := requests.Load()
+	op = submit("stale-worker-profile", "power-on-bare-metal", 202)
+	approve(op)
+	if got := wait(op, "failed"); got.OutcomeReason != "dispatch_unavailable" || requests.Load() != before {
+		t.Fatalf("stale worker profile reached the BMC: %+v", got)
+	}
+	profile.CredentialRevision++
 	saveProfile()
 	op = submit("wrong-target", "power-on-bare-metal", 202)
 	fixture.unsafeTarget.Store(true)

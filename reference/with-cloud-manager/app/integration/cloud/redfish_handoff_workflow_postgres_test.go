@@ -132,7 +132,7 @@ func newRedfishChainSite(t *testing.T) *redfishChainSite {
 	}))
 	t.Cleanup(bmc.Close)
 	const ref = "fixture/redfish-chain"
-	profile := cloud.RedfishProfile{Ref: ref, Config: redfish.Config{
+	profile := cloud.RedfishProfile{Ref: ref, CredentialRevision: 2, Config: redfish.Config{
 		Endpoint: bmc.URL, Site: "lab", UUID: powerBMC, User: "user", Password: "fake-password",
 		CAPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: bmc.Certificate().Raw})), AllowPower: true, AllowPXE: true,
 	}}
@@ -145,8 +145,10 @@ func newRedfishChainSite(t *testing.T) *redfishChainSite {
 		t.Fatal(err)
 	}
 	account := f.request(t, http.MethodGet, "/cloud-accounts/bmc", vSphereFixtureBearer, "", "", nil, http.StatusOK)
-	f.request(t, http.MethodPatch, "/cloud-accounts/bmc", vSphereFixtureBearer, account.Header().Get("ETag"), "",
-		map[string]string{"action": "enable-bare-metal-power"}, http.StatusOK)
+	var enabled identity.Account
+	testsupport.DecodeProjectData(t, f.request(t, http.MethodPatch, "/cloud-accounts/bmc", vSphereFixtureBearer, account.Header().Get("ETag"), "",
+		map[string]string{"action": "enable-bare-metal-power"}, http.StatusOK), &enabled)
+	f.setProfileRevision(t, enabled.Revision)
 	f.scan(t)
 	worker, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -168,6 +170,18 @@ func newRedfishChainSite(t *testing.T) *redfishChainSite {
 		}
 	})
 	return f
+}
+
+func (f *redfishChainSite) setProfileRevision(t *testing.T, revision int64) {
+	t.Helper()
+	for _, path := range []string{f.reader, f.writer} {
+		var profile cloud.RedfishProfile
+		if err := cloud.LoadPrivateProfile(path, &profile); err != nil {
+			t.Fatal(err)
+		}
+		profile.CredentialRevision = revision
+		saveWorkloadProfile(t, path, profile)
+	}
 }
 
 func seedRedfishChainPrincipals(t *testing.T, db *sql.DB) {

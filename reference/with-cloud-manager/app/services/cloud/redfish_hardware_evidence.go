@@ -50,8 +50,7 @@ func RunRedfishHardwareEvidence(parent context.Context, store inventory.Store, a
 	if err := LoadPrivateProfile(profilePath, &profile); err != nil {
 		return errors.New("redfish evidence reader profile is unavailable")
 	}
-	if profile.Ref != before.Binding.CredentialRef || profile.Identity() != before.Binding.RemoteIdentity ||
-		profile.Site != site || profile.AllowPower || profile.AllowPXE {
+	if !profile.matches(before.Binding, false) || profile.Site != site || profile.AllowPower || profile.AllowPXE {
 		return errors.New("redfish evidence reader does not match the target")
 	}
 	started := time.Now().UTC()

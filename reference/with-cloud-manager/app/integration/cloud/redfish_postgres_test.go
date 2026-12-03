@@ -118,7 +118,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	}))
 	defer server.Close()
 
-	profile := cloud.RedfishProfile{Ref: ref, Config: redfish.Config{Endpoint: server.URL, Site: "site-a", UUID: uuid,
+	profile := cloud.RedfishProfile{Ref: ref, CredentialRevision: 2, Config: redfish.Config{Endpoint: server.URL, Site: "site-a", UUID: uuid,
 		User: "reader", Password: "fixture-secret",
 		CAPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))}}
 	path := filepath.Join(t.TempDir(), "redfish.json")
@@ -242,15 +242,38 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	waitSiteScheduleOutcome(t, db, schedule.ID, "success")
 	stop()
 	wait()
-	var nextRevision int64
-	if err := db.QueryRowContext(ctx, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
-		WHERE (tenant_id,account_id)=('tenant','bmc') RETURNING credential_revision`).Scan(&nextRevision); err != nil {
+	request("PATCH", "project/cloud-accounts/bmc", `{"action":"rotate","credential_ref":"`+ref+`"}`, http.StatusOK,
+		strconv.Quote(strconv.FormatInt(binding.Revision, 10)))
+	staleProfile := profile
+	beforeVerify := reads.Load()
+	if err := cloud.RunRedfish(ctx, db, verify, path, nil); !provider.IsFailure(err, provider.Unauthorized) || reads.Load() != beforeVerify {
+		t.Fatalf("stale profile reached the BMC during account verification: %v", err)
+	}
+	pending, err := identity.NewStore(db).CloudAccountBinding(ctx, "tenant", "bmc")
+	if err != nil || pending.Mode != "pending" || pending.Revision != binding.Revision+1 {
+		t.Fatalf("unexpected binding after rotation: %+v (%v)", pending, err)
+	}
+	nextRevision := pending.Revision + 1
+	profile.CredentialRevision = nextRevision
+	saveProfile()
+	if err := cloud.RunRedfish(ctx, db, verify, path, nil); err != nil {
 		t.Fatal(err)
 	}
 	transfer(secondID, nextRevision, 409)
 	if err := cloud.RunRedfish(ctx, db, scan, path, nil); err != nil {
 		t.Fatal(err)
 	}
+	currentProfile := profile
+	profile = staleProfile
+	saveProfile()
+	assertStaleRedfishReadProfiles(t, db, scan, path, firstID, schedule.ID, ref, &reads)
+	profile = currentProfile
+	saveProfile()
+	pitrExec(t, db, `UPDATE cmp_inventory_schedules SET next_at=clock_timestamp() WHERE schedule_id=$1::bigint`, schedule.ID)
+	stop, wait = runManagedSchedule(t, db, cloud.InventoryScheduleExecutor(db, map[string]string{ref: path}, nil))
+	waitSiteScheduleOutcome(t, db, schedule.ID, "success")
+	stop()
+	wait()
 	transfer(secondID, nextRevision, 409)
 	pitrExec(t, db, `INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('tenant','bmc','other')`)
 	transfer(secondID, nextRevision, 200)
@@ -276,6 +299,26 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	scope := identity.Scope{Tenant: "tenant", Project: "other", Principal: "admin"}
 	if _, err := identity.NewStore(db).AuthorizeAccount(ctx, scope, "bmc", identity.Execute); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatalf("Redfish write authorization did not fail closed: %v", err)
+	}
+}
+
+func assertStaleRedfishReadProfiles(t *testing.T, db *sql.DB, scan []string, path, system, scheduleID, ref string, reads *atomic.Int32) {
+	t.Helper()
+	before := reads.Load()
+	if err := cloud.RunRedfish(t.Context(), db, scan, path, nil); !provider.IsFailure(err, provider.Unauthorized) || reads.Load() != before {
+		t.Fatalf("stale manual scan reached the BMC: %v", err)
+	}
+	var output bytes.Buffer
+	args := []string{"tenant", "project", "bmc", "site-a", system}
+	if err := cloud.RunRedfishHardwareEvidence(t.Context(), inventory.NewStore(db), args, vSphereFixtureBearer, path, &output); err == nil || output.Len() != 0 || reads.Load() != before {
+		t.Fatalf("stale hardware evidence profile reached the BMC: %v", err)
+	}
+	pitrExec(t, db, `UPDATE cmp_inventory_schedules SET next_at=clock_timestamp() WHERE schedule_id=$1::bigint`, scheduleID)
+	stop, wait := runManagedSchedule(t, db, cloud.InventoryScheduleExecutor(db, map[string]string{ref: path}, nil))
+	defer func() { stop(); wait() }()
+	waitSiteScheduleOutcome(t, db, scheduleID, "failure")
+	if reads.Load() != before {
+		t.Fatal("stale scheduled profile reached the BMC")
 	}
 }
 

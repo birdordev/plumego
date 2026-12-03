@@ -13,8 +13,27 @@ import (
 )
 
 type RedfishProfile struct {
-	Ref string `json:"credential_ref"`
+	Ref                string `json:"credential_ref"`
+	CredentialRevision int64  `json:"credential_revision"`
 	redfish.Config
+}
+
+func (p RedfishProfile) matches(binding identity.CloudAccountBinding, verify bool) bool {
+	revision := binding.Revision
+	remoteMatches := p.Identity() == binding.RemoteIdentity
+	switch binding.Mode {
+	case "pending":
+		if !verify {
+			return false
+		}
+		revision++
+		remoteMatches = remoteMatches || binding.RemoteIdentity == ""
+	case "read_only", "write_enabled":
+	default:
+		return false
+	}
+	return binding.Provider == provider.Redfish && p.Ref != "" && binding.CredentialRef == p.Ref && remoteMatches &&
+		p.CredentialRevision > 0 && p.CredentialRevision == revision
 }
 
 func RunRedfish(ctx context.Context, db *sql.DB, args []string, path string, transport http.RoundTripper) error {
@@ -41,17 +60,17 @@ func RunRedfish(ctx context.Context, db *sql.DB, args []string, path string, tra
 		}
 	}()
 	return runInventoryCommand(ctx, db, args, provider.Redfish, profile.Ref, func(connectCtx context.Context) (inventoryReader, error) {
+		verify := len(args) == 3
+		binding, err := identity.NewStore(db).CloudAccountBinding(connectCtx, args[1], args[2])
+		if err != nil || !profile.matches(binding, verify) {
+			return nil, &provider.Failure{Kind: provider.Unauthorized}
+		}
 		next, err := redfish.Connect(connectCtx, profile.Config, transport)
 		if err != nil {
 			return nil, err
 		}
 		client = next
-		if len(args) == 3 {
-			binding, err := identity.NewStore(db).CloudAccountBinding(connectCtx, args[1], args[2])
-			if err != nil || binding.Provider != provider.Redfish || binding.CredentialRef != profile.Ref ||
-				(binding.RemoteIdentity != "" && binding.RemoteIdentity != client.Identity()) {
-				return nil, &provider.Failure{Kind: provider.Unauthorized}
-			}
+		if verify {
 			scope := provider.Scope{Provider: provider.Redfish, RemoteIdentity: client.Identity(), Region: profile.Site, Kind: provider.BareMetal}
 			if _, err := client.Discover(connectCtx, scope, ""); err != nil {
 				return nil, err
@@ -72,8 +91,12 @@ func scanScheduledRedfish(ctx context.Context, db *sql.DB, task controller.Task,
 	if task.Key.Region != "" && task.Key.Region != profile.Site {
 		return &provider.Failure{Kind: provider.Unauthorized}
 	}
-	if err := verifyScheduledProfile(ctx, db, task, profile.Ref, profile.Identity()); err != nil {
+	binding, err := scheduledCloudBinding(ctx, db, task, profile.Ref)
+	if err != nil {
 		return err
+	}
+	if !profile.matches(binding, false) {
+		return &provider.Failure{Kind: provider.Unauthorized}
 	}
 	budget := &scheduledReadBudget{store: controller.NewStore(db), task: task}
 	client, err := redfish.ConnectWithReadBudget(ctx, profile.Config, transport, budget.checkSession)

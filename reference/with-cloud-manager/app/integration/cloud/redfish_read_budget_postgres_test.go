@@ -71,7 +71,7 @@ func TestAcceptanceRedfishInventoryReadBudget(t *testing.T) {
 	}))
 	defer server.Close()
 	profile.Endpoint = server.URL
-	path := writeSiteBudgetProfile(t, cloud.RedfishProfile{Ref: task.CredentialRef, Config: profile})
+	path := writeSiteBudgetProfile(t, cloud.RedfishProfile{Ref: task.CredentialRef, CredentialRevision: task.CredentialRevision, Config: profile})
 	execute := cloud.InventoryScheduleExecutor(db, map[string]string{task.CredentialRef: path}, server.Client().Transport)
 	if _, err := execute(ctx, task); err != nil {
 		t.Fatal(err)

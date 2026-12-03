@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 )
 
@@ -121,8 +122,10 @@ func TestAcceptanceRedfishReclaimRebindsAfterAccountGrantChanges(t *testing.T) {
 func (f *redfishChainSite) redfishGrant(t *testing.T, action string) {
 	t.Helper()
 	account := f.request(t, http.MethodGet, "/cloud-accounts/bmc", vSphereFixtureBearer, "", "", nil, http.StatusOK)
-	f.request(t, http.MethodPatch, "/cloud-accounts/bmc", vSphereFixtureBearer, account.Header().Get("ETag"), "",
-		map[string]string{"action": action, "target_project": "other"}, http.StatusOK)
+	var updated identity.Account
+	testsupport.DecodeProjectData(t, f.request(t, http.MethodPatch, "/cloud-accounts/bmc", vSphereFixtureBearer, account.Header().Get("ETag"), "",
+		map[string]string{"action": action, "target_project": "other"}, http.StatusOK), &updated)
+	f.setProfileRevision(t, updated.Revision)
 }
 
 func (f *redfishChainSite) assertReclaimRebindingState(t *testing.T, path, state, digest, recovery string) operations.BareMetalReclaim {

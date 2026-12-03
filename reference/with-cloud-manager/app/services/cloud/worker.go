@@ -167,7 +167,7 @@ func connectRedfishPower(ctx context.Context, binding identity.CloudAccountBindi
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return nil, err
 	}
-	if profile.Ref != binding.CredentialRef || binding.RemoteIdentity != profile.Identity() {
+	if !profile.matches(binding, false) {
 		return nil, identity.ErrForbidden
 	}
 	client, err := redfish.Connect(ctx, profile.Config, nil)

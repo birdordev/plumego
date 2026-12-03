@@ -9,6 +9,7 @@
 ```json
 {
   "credential_ref": "redfish/site-a/reader",
+  "credential_revision": 2,
   "endpoint": "https://bmc-site-a.example.net",
   "service_uuid": "6dfa9bd0-98bf-49a1-ad93-a98567937e16",
   "site": "site-a",
@@ -16,6 +17,8 @@
   "password": "<BMC 只读账号密码>"
 }
 ```
+
+`credential_revision` 使用平台账号代次。待校验账号填当前代次加一，新账号从 `1` 开始，因此首次配置填 `2`。已就绪账号填当前代次。轮换凭据、调整账号授权或启停电源写入会推进代次，使用新绑定更新盘点、Worker 和采证各自的私有配置。代次缺失或不符时，平台在连接 BMC 前拒绝该配置。升级部署时，先准备带代次的私有配置和映射，再排空旧控制器和 Worker 并切换至新构建及新配置。
 
 ```bash
 cloud-manager verify-redfish tenant-id bmc-account
@@ -53,7 +56,7 @@ cloud-manager verify-redfish-hardware TENANT PROJECT ACCOUNT SITE SYSTEM_UUID > 
 
 先应用迁移 `0118_bare_metal_power` 并更新 API 和 Worker。管理员使用账号当前 ETag 对 `/cloud-accounts/{account}` 提交 `{"action":"enable-bare-metal-power"}`，再对该站点执行完整盘点。账号初次校验、凭据轮换和恢复后进入待校验或只读状态，需重新启用。可用 `disable-bare-metal-power` 关闭派发。两种操作均递增账号代次并记录审计。
 
-将同一凭据引用配置到 `CLOUD_MANAGER_WORKER_PROFILES`，指向启用了 `"allow_power":true` 的私有配置。Worker 配置使用 BMC 上具备相应电源权限的专用主体，盘点配置可继续使用只读主体。控制台资产行或 `POST /v1/tenants/{tenant}/projects/{project}/bare-metal/power` 受理申请。使用资产归属版本作为 `If-Match`，并提供 `Idempotency-Key`。
+将同一凭据引用配置到 `CLOUD_MANAGER_WORKER_PROFILES`，指向填有当前账号代次并启用了 `"allow_power":true` 的私有配置。Worker 配置使用 BMC 上具备相应电源权限的专用主体，盘点配置可继续使用只读主体。控制台资产行或 `POST /v1/tenants/{tenant}/projects/{project}/bare-metal/power` 受理申请。使用资产归属版本作为 `If-Match`，并提供 `Idempotency-Key`。
 
 ```bash
 cloud-manager operations bare-metal-power TENANT PROJECT --idempotency-key KEY --if-match REVISION < power.json

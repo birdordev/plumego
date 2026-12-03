@@ -119,7 +119,12 @@ func runCloudPreflight(parent context.Context, getenv func(string) string, input
 	if report.Passed {
 		profiles := loadCloudPreflightProfiles(ctx, manifest, getenv)
 		for _, entry := range manifest.Cases {
-			result := checkCloudPreflight(ctx, profiles[entry.profileKey()], entry, transport)
+			selected := profiles[entry.profileKey()]
+			if project != nil && entry.Provider == provider.Redfish && selected.issue == "" &&
+				selected.redfish.CredentialRevision != before.Accounts[entry.Account].Revision {
+				selected.issue = "profile_revision_mismatch"
+			}
+			result := checkCloudPreflight(ctx, selected, entry, transport)
 			report.Cases = append(report.Cases, result)
 			report.Passed = report.Passed && result.Passed
 		}
