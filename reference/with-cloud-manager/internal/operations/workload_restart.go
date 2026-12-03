@@ -30,7 +30,10 @@ func MigrateWorkloadOperations(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, WorkloadOperationCooldownMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, KubernetesSiteRolloutMigration)
+	if err := dbschema.Apply(ctx, db, KubernetesSiteRolloutMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, NodeSchedulingMigration)
 }
 
 type WorkloadRestartInput struct {

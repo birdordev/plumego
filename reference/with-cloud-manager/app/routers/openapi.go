@@ -679,6 +679,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"POST " + operationhttp.DNSRecordDeletionRoute:                                   dnsRecordDeletion,
 		"POST " + operationhttp.WorkloadScaleRoute:                                       workloadScale,
 		"POST " + operationhttp.WorkloadRestartRoute:                                     workloadRestart,
+		"POST " + operationhttp.NodeSchedulingRoute:                                      nodeSchedulingHint(receiptOp, submit),
 		"POST " + operationhttp.DNSRecordUpdateRoute:                                     dnsRecordUpdate,
 		"POST " + operationhttp.DNSRecordStatusRoute:                                     dnsRecordStatus,
 		"POST " + operationhttp.BareMetalPXERoute:                                        bareMetalPXE,

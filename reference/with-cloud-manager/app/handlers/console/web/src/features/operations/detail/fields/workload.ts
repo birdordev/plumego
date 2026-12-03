@@ -3,6 +3,12 @@ import type { DetailField } from '../../../../shared/components/DetailFields'
 import type { OperationDetail } from '../schema'
 
 export function workloadFields(op: OperationDetail): DetailField[] {
+  const node = op.node_scheduling_intent
+  if (node) return [
+    [translate('kubernetes.nodes.name'), node.name + ' / ' + node.uid],
+    [translate('kubernetes.nodes.scheduling'), node.unschedulable
+      ? translate('kubernetes.nodes.unschedulable') : translate('kubernetes.nodes.schedulable')],
+  ]
   const restart = op.workload_restart_intent
   if (restart) return [
     [translate('ui.task_load'), restart.kind + ' / ' + restart.namespace + ' / ' + restart.name],

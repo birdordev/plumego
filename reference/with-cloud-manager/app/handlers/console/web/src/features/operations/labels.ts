@@ -17,6 +17,12 @@ export function operationOutcomeLabel(reason?: string) {
     case 'workload_scale_managed_by_hpa': return translate('ui.workload_scale_managed_by_hpa')
     case 'workload_scale_zero_disabled': return translate('kubernetes.scale.zero_disabled')
     case 'workload_scale_volume_retention_unsafe': return translate('kubernetes.scale.volume_retention_unsafe')
+    case 'node_scheduling_observed': return translate('kubernetes.nodes.scheduling_observed')
+    case 'node_scheduling_rejected':
+    case 'node_scheduling_preconditions_unconfirmed': return translate('kubernetes.nodes.scheduling_preconditions')
+    case 'node_scheduling_disabled':
+    case 'node_scheduling_preflight_unavailable': return translate('kubernetes.nodes.scheduling_unavailable')
+    case 'node_scheduling_requires_evidence': return translate('kubernetes.nodes.scheduling_review')
     default: return undefined
   }
 }
@@ -51,6 +57,7 @@ export const actions: Readonly<Partial<Record<string, string>>> = {
   'delete-dns-record': translate('ui.remove_public_network_dns_records'),
   'scale-workload': translate('ui.adjust_working_load_copy'),
   'restart-workload': translate('kubernetes.restart.title'),
+  'set-node-scheduling': translate('kubernetes.nodes.scheduling_operation'),
   'update-dns-record': translate('ui.modify_a_public_network_dns_address_or_ttl'),
   'set-dns-record-status': translate('ui.demonet_dns_parsing'),
   'rename-load-balancer-listener': translate('ui.load_balance_listener_changed_name'),

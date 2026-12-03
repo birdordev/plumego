@@ -8,7 +8,7 @@ export const clusterActions: ListAssetActions = (asset, context) =>
   asset.kind === 'kubernetes-cluster' && asset.inventory_state === 'observed'
     ? [
         asset.provider === 'kubernetes-site'
-          ? { label: translate('kubernetes.nodes.view'), run: () => showNodes(asset) }
+          ? { label: translate('kubernetes.nodes.view'), run: () => showNodes(asset, context.canExecute) }
           : { label: translate('ui.view_node_pool'), run: () => showNodePools(asset) },
         { label: translate('ui.view_task_load'), run: () => showWorkloads(asset, context.canExecute) },
       ]

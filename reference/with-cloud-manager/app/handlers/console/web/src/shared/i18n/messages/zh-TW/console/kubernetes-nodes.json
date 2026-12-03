@@ -1,4 +1,5 @@
 {
+  "kubernetes.nodes.cordon": "停用排程",
   "kubernetes.nodes.cpu": "可分配 CPU",
   "kubernetes.nodes.kubelet": "Kubelet 版本",
   "kubernetes.nodes.label": "節點",
@@ -11,8 +12,15 @@
   "kubernetes.nodes.schedulable": "允許排程",
   "kubernetes.nodes.schedule": "Kubernetes 節點快照",
   "kubernetes.nodes.scheduling": "排程狀態",
+  "kubernetes.nodes.scheduling_hint": "需要獨立審批。停用排程會保留節點上既有的 Pod。",
+  "kubernetes.nodes.scheduling_observed": "節點排程狀態已確認",
+  "kubernetes.nodes.scheduling_operation": "節點排程變更",
+  "kubernetes.nodes.scheduling_preconditions": "節點排程前置條件未滿足",
+  "kubernetes.nodes.scheduling_review": "節點排程結果待確認",
+  "kubernetes.nodes.scheduling_unavailable": "節點排程暫時無法使用",
   "kubernetes.nodes.storage": "可分配暫存空間",
   "kubernetes.nodes.title": "Kubernetes 節點",
+  "kubernetes.nodes.uncordon": "恢復排程",
   "kubernetes.nodes.unknown": "未知",
   "kubernetes.nodes.unschedulable": "禁止排程",
   "kubernetes.nodes.view": "檢視節點"

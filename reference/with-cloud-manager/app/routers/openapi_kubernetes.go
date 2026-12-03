@@ -2,6 +2,19 @@ package routers
 
 import "github.com/birdordev/plumego/x/openapi"
 
+func nodeSchedulingHint(receipt func(string, string) openapi.Op, submit openapi.Op) openapi.Op {
+	op := receipt("setKubernetesNodeScheduling", "Durably accept a scheduling state change on an owned self-managed cluster node for independent approval.")
+	op.Params = submit.Params
+	op.Responses["412"] = openapi.Response{Description: "Current cluster ownership revision, node snapshot and node state required"}
+	op.Responses["429"] = submit.Responses["429"]
+	op.Body = &openapi.RequestBody{Required: true, Description: "Supply the cluster, snapshot, node UID and name, and the desired unschedulable flag. If-Match uses the parent cluster ownership revision.",
+		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "snapshot": {Type: "string", Format: "uuid"},
+			"uid": openapi.String, "name": openapi.String, "unschedulable": openapi.Boolean,
+		}}}}}
+	return op
+}
+
 func kubernetesMutationHints(receipt func(string, string) openapi.Op, submit openapi.Op) (openapi.Op, openapi.Op) {
 	bind := func(op openapi.Op, description string, properties map[string]openapi.Schema) openapi.Op {
 		op.Params = submit.Params

@@ -67,6 +67,7 @@ type Operation struct {
 	DatabaseRecoveryIntent          *DatabaseRecoveryView          `json:"database_recovery_intent,omitempty"`
 	WorkloadScaleIntent             *provider.WorkloadScaleChange  `json:"workload_scale_intent,omitempty"`
 	WorkloadScaleAdmission          *WorkloadScaleAdmission        `json:"workload_scale_admission,omitempty"`
+	NodeSchedulingIntent            *NodeSchedulingIntent          `json:"node_scheduling_intent,omitempty"`
 	WorkloadRestartIntent           *WorkloadRestartIntent         `json:"workload_restart_intent,omitempty"`
 	ID                              string                         `json:"id"`
 	Account                         string                         `json:"account"`
@@ -121,6 +122,7 @@ type NetworkSpecView struct {
 type Store struct {
 	connectWorkloadScaler    ConnectWorkloadScaler
 	connectWorkloadRestarter ConnectWorkloadRestarter
+	connectNodeScheduler     ConnectNodeScheduler
 	connectBudgeted          ConnectBudgetedOperator
 	powerObservation         *powerOperationObservation
 	readBudget               *operationReadBudget
@@ -759,17 +761,8 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 		if err == nil {
 			err = readDNSOperationIntent(ctx, tx, &op)
 		}
-		if err == nil && op.Action == scaleWorkload {
-			if err := readWorkloadScaleAdmission(ctx, tx, &op); err != nil {
-				return err
-			}
-		}
-		if err == nil && op.Action == restartWorkload {
-			intent, intentErr := readWorkloadRestartIntent(ctx, tx, op.ID)
-			if intentErr != nil {
-				return intentErr
-			}
-			op.WorkloadRestartIntent = &intent.WorkloadRestartIntent
+		if err == nil {
+			err = readKubernetesOperationIntent(ctx, tx, &op)
 		}
 		if err == nil && op.Action == attachLoadBalancerBackend {
 			var intent LoadBalancerBackendAttachView
@@ -972,28 +965,4 @@ func (s Store) enqueue(ctx context.Context, tx *sql.Tx, tenant string, op Operat
 	}
 	return s.queue.InsertTx(ctx, tx, mq.Task{ID: op.ID, TenantID: tenant, Topic: queueTopic, Payload: []byte(op.ID),
 		MaxAttempts: operationAttemptBudget(op.Action, queueTopic), AvailableAt: stamp, CreatedAt: stamp, UpdatedAt: stamp})
-}
-
-func operationAttemptBudget(action, queueTopic string) int {
-	switch action {
-	case restartWorkload:
-		return 81
-	case createImage, copyImage:
-		return imageCreationAttempts
-	case createDatabaseBackup:
-		if queueTopic == tencentDatabaseBackupTopic || queueTopic == rdsDatabaseBackupTopic {
-			return longDatabaseBackupAttempts
-		}
-		return databaseBackupAttempts
-	case recoverDatabaseInstance:
-		if queueTopic == huaweiDatabaseRecoveryTopic || queueTopic == tencentPostgresRecoveryTopic || queueTopic == alibabaPostgresRecoveryTopic || queueTopic == alibabaSQLServerRecoveryTopic || queueTopic == tencentSQLServerRecoveryTopic || queueTopic == tencentSQLServerPointRecoveryTopic || queueTopic == tencentSQLServerSelectedRecoveryTopic || queueTopic == tencentSQLServerFileRecoveryTopic || queueTopic == tencentSQLServerRegionalRecoveryTopic || queueTopic == tencentSQLServerRegionalPointRecoveryTopic || queueTopic == tencentSQLServerRegionalFileRecoveryTopic {
-			return extendedDatabaseRecoveryAttempts
-		}
-		if queueTopic == databaseRecoveryBackupTopic {
-			return longDatabaseBackupAttempts
-		}
-		return 8
-	default:
-		return 8
-	}
 }

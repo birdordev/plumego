@@ -68,6 +68,22 @@ cloud-manager assets cluster-nodes TENANT PROJECT ANCHOR_UID --account dev-k3s -
 
 快照包含节点名称、UID、就绪和可调度状态、Kubelet 版本，以及 CPU、内存、Pod 数和临时存储的容量与可分配量。资源数量沿用 Kubernetes 原始单位。每个集群最多接收 2000 个节点。远端分页必须来自同一个集合版本，游标过期、采集失败或超过上限时保留上一份完整快照。 [Kubernetes Node 状态](https://kubernetes.io/docs/reference/node/node-status/) · [Kubernetes 分页语义](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)
 
+#### 禁用或恢复节点调度
+
+执行 `cloud-manager migrate` 应用 `0316_kubernetes_node_scheduling`，升级 API 和 Worker。在账号所属项目启用写入，并为站点添加 `set-node-scheduling` 放量规则。账号写入状态变化后，按新凭据版本更新站点、节点读取和节点写入配置，再重新盘点。审批和首次派发会复核放量规则。
+
+站点私有配置增加 `"node_writer": "/run/secrets/cloud-manager/dev-k3s-node-writer.json"`。文件内填写 `cloud_identity`、`credential_revision`、`bearer_token` 和 `allowed_node_names`。为写入身份授予指定节点的 `patch`，通过 `resourceNames` 限制节点，并授予锚点命名空间的单资源 `get`。节点读取身份增加对应节点的 `get`，用于写前检查和只读对账。三个身份沿用同一 API Server、CA 和锚点。 [Node API](https://kubernetes.io/docs/reference/kubernetes-api/core/node-v1/) · [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+
+在控制台的节点快照打开「禁用调度」或「恢复调度」，也可以向 `POST /v1/tenants/{tenant}/projects/{project}/kubernetes-nodes/scheduling` 提交申请。`If-Match` 使用父集群资产的归属版本，`Idempotency-Key` 使用调用方的请求标识。请求体绑定当前快照、节点 UID、名称和目标状态。
+
+```sh
+cloud-manager operations set-node-scheduling TENANT PROJECT --idempotency-key node-maintenance-001 --if-match OWNERSHIP_REVISION <<'JSON'
+{"account":"dev-k3s","region":"dev-local","asset_id":"<锚点 UID>","snapshot":"<节点快照 ID>","uid":"<节点 UID>","name":"worker-01","unschedulable":true}
+JSON
+```
+
+独立审批后，Worker 先核对节点 UID 和当前调度状态，再按远端资源版本条件写入。同一集群的活动变更串行执行。恢复调度要求节点为 Ready。禁用调度会保留已有 Pod，适合进入维护前停止接收新调度。响应丢失时凭同一操作的标记和节点状态进行只读核验。操作进入待复核后，审批人可通过「重试观测」恢复核验。节点列表按盘点计划刷新，操作详情单独显示写入核验的结果。 [Kubernetes 条件更新](https://kubernetes.io/docs/reference/using-api/api-concepts/#updates-to-existing-resources)
+
 ### 为自建集群启用审批写入
 
 执行 `cloud-manager migrate` 应用 `0314_kubernetes_site_rollout`，升级 API 和 Worker。账号默认只读。项目管理员须在「操作放量策略」按已核验站点逐项加入 `scale-workload` 或 `restart-workload`，并开启账号写入。未配置策略或规则为空时，提交会被拒绝。开启写入会推进凭据版本，按新版本更新私有配置并刷新集群和工作负载快照。

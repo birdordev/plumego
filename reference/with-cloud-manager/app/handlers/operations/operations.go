@@ -33,6 +33,7 @@ const DNSRecordCreationRoute = "/v1/tenants/:tenant/projects/:project/dns-zones/
 const DNSRecordDeletionRoute = "/v1/tenants/:tenant/projects/:project/dns-zones/record-deletion"
 const WorkloadScaleRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-workloads/scale"
 const WorkloadRestartRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-workloads/restart"
+const NodeSchedulingRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-nodes/scheduling"
 const DNSRecordUpdateRoute = "/v1/tenants/:tenant/projects/:project/dns-zones/record-update"
 const DNSRecordStatusRoute = "/v1/tenants/:tenant/projects/:project/dns-zones/record-status"
 const VolumesRoute = "/v1/tenants/:tenant/projects/:project/volumes"
@@ -560,4 +561,9 @@ func DNSRecordRevisionError() error {
 func WorkloadRevisionError() error {
 	return contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).
 		Message("current cluster ownership revision and workload snapshot required").Build()
+}
+
+func NodeSchedulingRevisionError() error {
+	return contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).
+		Message("current cluster ownership revision and node snapshot required").Build()
 }

@@ -1,4 +1,5 @@
 {
+  "kubernetes.nodes.cordon": "Disable scheduling",
   "kubernetes.nodes.cpu": "Allocatable CPU",
   "kubernetes.nodes.kubelet": "Kubelet version",
   "kubernetes.nodes.label": "nodes",
@@ -11,8 +12,15 @@
   "kubernetes.nodes.schedulable": "Schedulable",
   "kubernetes.nodes.schedule": "Kubernetes node snapshot",
   "kubernetes.nodes.scheduling": "Scheduling",
+  "kubernetes.nodes.scheduling_hint": "Independent approval is required. Disabling scheduling keeps existing Pods in place.",
+  "kubernetes.nodes.scheduling_observed": "Node scheduling state verified",
+  "kubernetes.nodes.scheduling_operation": "Node scheduling change",
+  "kubernetes.nodes.scheduling_preconditions": "Node scheduling preconditions were not met",
+  "kubernetes.nodes.scheduling_review": "Node scheduling needs verification",
+  "kubernetes.nodes.scheduling_unavailable": "Node scheduling is unavailable",
   "kubernetes.nodes.storage": "Allocatable ephemeral storage",
   "kubernetes.nodes.title": "Kubernetes nodes",
+  "kubernetes.nodes.uncordon": "Resume scheduling",
   "kubernetes.nodes.unknown": "Unknown",
   "kubernetes.nodes.unschedulable": "Cordoned",
   "kubernetes.nodes.view": "View nodes"

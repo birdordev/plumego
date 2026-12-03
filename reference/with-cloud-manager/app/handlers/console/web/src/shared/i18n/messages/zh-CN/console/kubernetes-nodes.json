@@ -1,4 +1,5 @@
 {
+  "kubernetes.nodes.cordon": "禁用调度",
   "kubernetes.nodes.cpu": "可分配 CPU",
   "kubernetes.nodes.kubelet": "Kubelet 版本",
   "kubernetes.nodes.label": "节点",
@@ -11,8 +12,15 @@
   "kubernetes.nodes.schedulable": "允许调度",
   "kubernetes.nodes.schedule": "Kubernetes 节点快照",
   "kubernetes.nodes.scheduling": "调度状态",
+  "kubernetes.nodes.scheduling_hint": "需要独立审批。禁用调度会保留节点上已有的 Pod。",
+  "kubernetes.nodes.scheduling_observed": "节点调度状态已核实",
+  "kubernetes.nodes.scheduling_operation": "节点调度变更",
+  "kubernetes.nodes.scheduling_preconditions": "节点调度前置条件未满足",
+  "kubernetes.nodes.scheduling_review": "节点调度结果待核验",
+  "kubernetes.nodes.scheduling_unavailable": "节点调度暂不可用",
   "kubernetes.nodes.storage": "可分配临时存储",
   "kubernetes.nodes.title": "Kubernetes 节点",
+  "kubernetes.nodes.uncordon": "恢复调度",
   "kubernetes.nodes.unknown": "未知",
   "kubernetes.nodes.unschedulable": "禁止调度",
   "kubernetes.nodes.view": "查看节点"

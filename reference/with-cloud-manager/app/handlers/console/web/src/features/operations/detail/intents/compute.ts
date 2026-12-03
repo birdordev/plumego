@@ -30,6 +30,9 @@ export const computeIntents = {
   workload_restart_intent: z.object({
     uid: text, namespace: text, kind: text, name: text, generation: text, replicas: integer.positive(), snapshot: z.guid(),
   }).optional(),
+  node_scheduling_intent: z.object({
+    uid: text, name: text, unschedulable: flag, snapshot: z.guid(), ownership_revision: text,
+  }).optional(),
   image_copy_intent: z.object({
     account: text, region: text, asset_id: text, source_revision: integer, destination_account: text,
     destination_region: text, name: text, can_retry_observation: flag.optional(),

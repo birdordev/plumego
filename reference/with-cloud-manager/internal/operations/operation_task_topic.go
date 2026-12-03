@@ -11,8 +11,11 @@ import (
 func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
 	switch op.ResourceKind {
 	case provider.KubernetesCluster:
-		if op.Action == restartWorkload {
+		switch op.Action {
+		case restartWorkload:
 			return workloadRestartTopic, nil
+		case setNodeScheduling:
+			return nodeSchedulingTopic, nil
 		}
 	case provider.ObjectBucket:
 		if op.Action == enableBucketPublicAccessBlock {
@@ -54,4 +57,28 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 		return loadBalancerEnqueueTopic(ctx, tx, op)
 	}
 	return topic, nil
+}
+
+func operationAttemptBudget(action, queueTopic string) int {
+	switch action {
+	case restartWorkload:
+		return 81
+	case createImage, copyImage:
+		return imageCreationAttempts
+	case createDatabaseBackup:
+		if queueTopic == tencentDatabaseBackupTopic || queueTopic == rdsDatabaseBackupTopic {
+			return longDatabaseBackupAttempts
+		}
+		return databaseBackupAttempts
+	case recoverDatabaseInstance:
+		if queueTopic == huaweiDatabaseRecoveryTopic || queueTopic == tencentPostgresRecoveryTopic || queueTopic == alibabaPostgresRecoveryTopic || queueTopic == alibabaSQLServerRecoveryTopic || queueTopic == tencentSQLServerRecoveryTopic || queueTopic == tencentSQLServerPointRecoveryTopic || queueTopic == tencentSQLServerSelectedRecoveryTopic || queueTopic == tencentSQLServerFileRecoveryTopic || queueTopic == tencentSQLServerRegionalRecoveryTopic || queueTopic == tencentSQLServerRegionalPointRecoveryTopic || queueTopic == tencentSQLServerRegionalFileRecoveryTopic {
+			return extendedDatabaseRecoveryAttempts
+		}
+		if queueTopic == databaseRecoveryBackupTopic {
+			return longDatabaseBackupAttempts
+		}
+		return 8
+	default:
+		return 8
+	}
 }

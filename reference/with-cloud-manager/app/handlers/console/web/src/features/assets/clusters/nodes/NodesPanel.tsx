@@ -1,11 +1,13 @@
+import type { ReactNode } from 'react'
 import { ConsoleTable } from '../../../../shared/components/ConsoleTable'
 import { translate } from '../../../../shared/i18n/runtime'
 import { ClusterSnapshotPanel } from '../ClusterSnapshotPanel'
-import type { ClusterAsset } from '../snapshot'
 import { readNodes } from './api'
+import { nodeSchedulingLabel, showNodeScheduling } from './SchedulingForm'
 import type { ClusterNode } from './schema'
+import type { NodeCluster } from './view'
 
-function nodeRow(node: ClusterNode) {
+function nodeRow(node: ClusterNode, action: ReactNode) {
   const readiness = {
     True: translate('kubernetes.nodes.ready'),
     False: translate('kubernetes.nodes.not_ready'),
@@ -22,17 +24,24 @@ function nodeRow(node: ClusterNode) {
       node.allocatable?.memory ?? '—',
       node.allocatable?.pods ?? '—',
       node.allocatable?.ephemeral_storage ?? '—',
+      ...(action === null ? [] : [action]),
     ],
   }
 }
 
-export default function NodesPanel({ base, cluster, signal }: { base: string; signal: AbortSignal; cluster: ClusterAsset }) {
+export default function NodesPanel({ base, cluster, signal, canExecute }: {
+  base: string; signal: AbortSignal; cluster: NodeCluster; canExecute: boolean
+}) {
+  const canChange = canExecute && cluster.ownership_revision > 0
   const columns = [
     translate('kubernetes.nodes.name'), translate('ui.status'), translate('kubernetes.nodes.scheduling'),
     translate('kubernetes.nodes.kubelet'), translate('kubernetes.nodes.cpu'), translate('kubernetes.nodes.memory'),
-    translate('kubernetes.nodes.pods'), translate('kubernetes.nodes.storage'),
+    translate('kubernetes.nodes.pods'), translate('kubernetes.nodes.storage'), ...(canChange ? [translate('ui.operation')] : []),
   ]
   return <ClusterSnapshotPanel base={base} signal={signal} cluster={cluster} label={translate('kubernetes.nodes.label')} read={readNodes}>
-    {(items) => <ConsoleTable columns={columns} rows={items.map(nodeRow)} />}
+    {(items, snapshot, usable) => <ConsoleTable columns={columns} rows={items.map((node) => nodeRow(node, canChange
+      ? <button type="button" disabled={!usable || (node.unschedulable && node.ready !== 'True')}
+        onClick={() => showNodeScheduling(base, cluster, snapshot, node)}>{nodeSchedulingLabel(!node.unschedulable)}</button>
+      : null))} />}
   </ClusterSnapshotPanel>
 }

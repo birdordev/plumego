@@ -150,7 +150,7 @@ func ticketPolicyAction(action string) bool {
 		"delete-security-group", "create-security-group-rule", "revoke-security-group-rule",
 		createElasticIP, releaseElasticIP, bindElasticIP, unbindElasticIP,
 		createSnapshot, deleteSnapshot, rollbackSnapshot, restoreSnapshot, resizeVolume, resizeInstance, setBucketVersioning, enableBucketEncryption, enableBucketPublicAccessBlock, createVolume, releaseVolume, createImage, copyImage, deleteImage,
-		scaleWorkload, restartWorkload, createDNSRecord, setDNSRecordStatus, updateDNSRecord, deleteDNSRecord,
+		scaleWorkload, restartWorkload, setNodeScheduling, createDNSRecord, setDNSRecordStatus, updateDNSRecord, deleteDNSRecord,
 		renameLoadBalancer, renameLoadBalancerListener, renameLoadBalancerTargetGroup, renameDatabaseInstance, recoverDatabaseInstance, createDatabaseBackup, renameCacheInstance, createCacheBackup, recoverCacheInstance,
 		setLoadBalancerBackendWeight, detachLoadBalancerBackend, attachLoadBalancerBackend:
 		return true
