@@ -49,5 +49,12 @@
   "ui.bare_metal_submit_shutdown": "送出關機申請",
   "ui.bare_metal_power_approval_hint": "歸屬版本 {{0}}。須啟用帳號電源操作權限並取得獨立審核。",
   "ui.bare_metal_pxe_approval_hint": "歸屬版本 {{0}}。主機必須關機且操作須經獨立審核。此申請僅設定一次性 PXE 開機。",
-  "ui.bare_metal_pxe_stage": "一次性 PXE 操作：{{0}}"
+  "ui.bare_metal_pxe_stage": "一次性 PXE 操作：{{0}}",
+  "ui.bare_metal_healthy": "健康正常",
+  "ui.bare_metal_health_warning": "健康警告",
+  "ui.bare_metal_health_critical": "健康嚴重異常",
+  "ui.bare_metal_processor_count": "處理器 {{0}} 個",
+  "ui.bare_metal_core_count": "CPU 核心 {{0}} 個",
+  "ui.bare_metal_logical_processor_count": "邏輯處理器 {{0}} 個",
+  "ui.bare_metal_memory_gib": "記憶體 {{0}} GiB"
 }

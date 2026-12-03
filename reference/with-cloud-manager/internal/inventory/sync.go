@@ -56,6 +56,7 @@ func validateObservationPage(scope provider.Scope, page provider.Page, cursor st
 			(kind == provider.CacheInstance) != (object.Cache != nil) ||
 			(kind == provider.KubernetesCluster) != (object.Cluster != nil) ||
 			(object.Volume != nil && kind != provider.Volume) || (object.InstanceType != "" && kind != provider.Instance) ||
+			(object.BareMetal != nil && (kind != provider.BareMetal || scope.Provider != provider.Redfish)) ||
 			(object.RemoteProject != "" && (kind != provider.Instance || !provider.ValidRemoteProject(scope.Provider, object.RemoteProject))) {
 			return &provider.Failure{Kind: provider.InvalidResponse}
 		}

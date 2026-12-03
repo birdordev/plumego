@@ -53,6 +53,7 @@ type Asset struct {
 	Snapshot          *provider.SnapshotDetails     `json:"snapshot,omitempty"`
 	InstanceType      string                        `json:"instance_type,omitempty"`
 	Volume            *provider.VolumeDetails       `json:"volume,omitempty"`
+	BareMetal         *provider.BareMetalDetails    `json:"bare_metal,omitempty"`
 }
 
 type Assets struct {
@@ -182,7 +183,7 @@ const assetListProjection = `
 	o.external_id,COALESCE(parent.external_id,''),o.name,o.status,
 	` + projectedInventoryState + `,o.observed_at,s.completed_at,` + projectedOwner + `,` + projectedRevision + `,
 	` + assetOwnershipSource + `,
-	o.public_addresses,o.snapshot,o.load_balancer,o.database_instance,o.object_bucket,o.cache_instance,o.kubernetes_cluster,o.volume_details,o.instance_type`
+	o.public_addresses,o.snapshot,o.load_balancer,o.database_instance,o.object_bucket,o.cache_instance,o.kubernetes_cluster,o.volume_details,o.instance_type,o.bare_metal_details`
 
 // A correlated subquery reuses the folded search term while also preserving the database collation.
 const foldedAssetSearch = `(SELECT needle FROM search_term)`
@@ -205,10 +206,12 @@ const (
 		o.cache_instance->>'version',o.cache_instance->>'product')),` + foldedAssetSearch + `)>0`
 	searchAssetCluster = `strpos(lower(concat_ws(' ',o.kubernetes_cluster->>'cluster_type',
 		o.kubernetes_cluster->>'version',o.kubernetes_cluster->>'product')),` + foldedAssetSearch + `)>0`
-	searchAssetAll = `CASE s.kind
+	searchBareMetal = `strpos(lower(concat_ws(' ',o.bare_metal_details->>'manufacturer',o.bare_metal_details->>'model')),` + foldedAssetSearch + `)>0`
+	searchAssetAll  = `CASE s.kind
 		WHEN 'snapshot' THEN ` + searchAssetSnapshot + `
 		WHEN 'instance' THEN ` + searchInstanceType + `
 		WHEN 'volume' THEN ` + searchAssetVolume + `
+		WHEN 'bare-metal' THEN ` + searchBareMetal + `
 		WHEN 'load-balancer' THEN ` + searchAssetBalancer + `
 		WHEN 'database-instance' THEN ` + searchAssetDatabase + `
 		WHEN 'object-bucket' THEN ` + searchAssetBucket + `
@@ -263,6 +266,8 @@ func assetMetadataSearch(kind provider.Kind) string {
 		return searchInstanceType
 	case provider.Volume:
 		return searchAssetVolume
+	case provider.BareMetal:
+		return searchBareMetal
 	case provider.LoadBalancer:
 		return searchAssetBalancer
 	case provider.DatabaseInstance:
@@ -304,9 +309,9 @@ func listAssets(ctx context.Context, tx *sql.Tx, q Query, p position, result *As
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var a Asset
-		var addresses, snapshot, loadBalancer, database, bucket, cache, cluster, volume []byte
+		var addresses, snapshot, loadBalancer, database, bucket, cache, cluster, volume, bareMetal []byte
 		if err := rows.Scan(&a.Account, &a.Provider, &a.Region, &a.Kind, &a.ID, &a.ParentID, &a.Name, &a.Status, &a.State, &a.ObservedAt,
-			&a.LastFullSync, &a.Project, &a.OwnershipRevision, &a.OwnershipSource, &addresses, &snapshot, &loadBalancer, &database, &bucket, &cache, &cluster, &volume, &a.InstanceType); err != nil {
+			&a.LastFullSync, &a.Project, &a.OwnershipRevision, &a.OwnershipSource, &addresses, &snapshot, &loadBalancer, &database, &bucket, &cache, &cluster, &volume, &a.InstanceType, &bareMetal); err != nil {
 			return err
 		}
 		if SupportsAssetManagement(a.Provider) {
@@ -347,6 +352,11 @@ func listAssets(ctx context.Context, tx *sql.Tx, q Query, p position, result *As
 		}
 		if len(volume) != 0 {
 			if err := json.Unmarshal(volume, &a.Volume); err != nil {
+				return err
+			}
+		}
+		if len(bareMetal) != 0 {
+			if err := json.Unmarshal(bareMetal, &a.BareMetal); err != nil {
 				return err
 			}
 		}

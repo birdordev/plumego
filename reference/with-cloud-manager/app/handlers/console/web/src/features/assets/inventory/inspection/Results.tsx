@@ -2,6 +2,7 @@ import { translate } from '../../../../shared/i18n/runtime'
 import { timestamp } from '../../../../shared/display/time'
 import { statuses } from '../../../../shared/display/status-labels'
 import { kinds } from '../../labels'
+import { bareMetalHardwareText } from '../../bare-metal/BareMetalHardwareSummary'
 import { volumeSummaryText } from '../../volumes/VolumeSummary'
 import type { AssetHistoryPage, AssetTopologyPage } from './schema'
 
@@ -17,6 +18,10 @@ export function AssetHistory({ page }: { page: AssetHistoryPage }) {
       const before = volumeSummaryText(row.previous_volume)
       const after = volumeSummaryText(row.volume)
       const volume = before && before !== after ? translate('ui.inventory_value_change', before, after || translate('ui.organisation')) : after
+      const previousHardware = bareMetalHardwareText(row.previous_bare_metal)
+      const currentHardware = bareMetalHardwareText(row.bare_metal)
+      const hardware = previousHardware && previousHardware !== currentHardware
+        ? translate('ui.inventory_value_change', previousHardware, currentHardware || translate('ui.no_specification_at_this_time')) : currentHardware
       const type = row.previous_instance_type && row.previous_instance_type !== row.instance_type
         ? translate('ui.inventory_value_change', row.previous_instance_type, row.instance_type || translate('ui.no_specification_at_this_time')) : row.instance_type
       return <tr key={JSON.stringify([row.account, row.region, row.kind, row.asset_id, row.occurred_at, index])}>
@@ -26,6 +31,7 @@ export function AssetHistory({ page }: { page: AssetHistoryPage }) {
           ? translate('ui.inventory_value_change', row.previous_name, row.name || row.asset_id) : row.name || row.asset_id}
           <div className="minor">{translate('ui.inventory_asset_reference', row.account, row.region || translate('ui.global'), row.asset_id)}</div>
           {volume ? <div className="minor">{volume}</div> : null}
+          {hardware ? <div className="minor">{hardware}</div> : null}
           {type ? <div className="minor">{type}</div> : null}</td>
         <td>{row.previous_status && row.previous_status !== row.status
           ? translate('ui.inventory_value_change', statuses[row.previous_status] ?? row.previous_status, (statuses[row.status] ?? row.status) || '—') : (statuses[row.status] ?? row.status) || '—'}</td>

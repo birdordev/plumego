@@ -1,3 +1,4 @@
+import { BareMetalHardwareSummary } from '../bare-metal/BareMetalHardwareSummary'
 import { BucketSummary } from '../buckets/BucketSummary'
 import { CacheSummary } from '../caches/CacheSummary'
 import { ClusterSummary } from '../clusters/ClusterSummary'
@@ -21,5 +22,6 @@ export function AssetSummary({ asset }: { asset: Asset }) {
     {asset.database_instance ? <DatabaseSummary database={asset.database_instance} /> : null}
     {asset.kind === 'snapshot' ? <SnapshotSummary parentID={asset.parent_id} snapshot={asset.snapshot} /> : null}
     {asset.volume ? <VolumeSummary volume={asset.volume} /> : null}
+    {asset.bare_metal ? <BareMetalHardwareSummary details={asset.bare_metal} /> : null}
   </div>
 }

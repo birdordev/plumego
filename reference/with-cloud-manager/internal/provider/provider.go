@@ -54,6 +54,7 @@ type Object struct {
 	Cluster         *ClusterDetails      `json:"kubernetes_cluster,omitempty"`
 	Snapshot        *SnapshotDetails     `json:"snapshot,omitempty"`
 	Volume          *VolumeDetails       `json:"volume,omitempty"`
+	BareMetal       *BareMetalDetails    `json:"bare_metal,omitempty"`
 	IdleCandidate   bool                 `json:"idle_candidate,omitempty"`
 }
 
@@ -107,6 +108,9 @@ func (p Page) Validate(cursor string) error {
 			return &Failure{Kind: InvalidResponse}
 		}
 		if object.Volume != nil && !object.Volume.Valid() {
+			return &Failure{Kind: InvalidResponse}
+		}
+		if object.BareMetal != nil && !object.BareMetal.Valid() {
 			return &Failure{Kind: InvalidResponse}
 		}
 		if object.LoadBalancer != nil {

@@ -2,6 +2,7 @@ package redfish
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strings"
 
@@ -18,6 +19,7 @@ type collection struct {
 
 type system struct {
 	link
+	systemHardware
 	Boot  bootOverride `json:"Boot"`
 	etag  string
 	UUID  string `json:"UUID"`
@@ -32,7 +34,9 @@ type system struct {
 		Reset resetAction `json:"#ComputerSystem.Reset"`
 	} `json:"Actions"`
 	Status struct {
-		State string `json:"State"`
+		State        string          `json:"State"`
+		Health       json.RawMessage `json:"Health"`
+		HealthRollup json.RawMessage `json:"HealthRollup"`
 	} `json:"Status"`
 }
 
@@ -61,8 +65,13 @@ func (c *Client) Discover(ctx context.Context, scope provider.Scope, cursor stri
 
 func (c *Client) readSystems(ctx context.Context) (provider.Page, error) {
 	var page provider.Page
-	err := c.walkSystems(ctx, func(_ *url.URL, machine system) {
-		page.Objects = append(page.Objects, provider.Object{ID: strings.ToLower(machine.UUID), Name: machine.Name, Status: machine.status()})
+	err := c.walkSystems(ctx, func(_ *url.URL, machine system) error {
+		details, err := machine.hardwareSummary()
+		if err != nil {
+			return err
+		}
+		page.Objects = append(page.Objects, provider.Object{ID: strings.ToLower(machine.UUID), Name: machine.Name, Status: machine.status(), BareMetal: details})
+		return nil
 	})
 	if err != nil {
 		return provider.Page{}, err
@@ -70,7 +79,7 @@ func (c *Client) readSystems(ctx context.Context) (provider.Page, error) {
 	return page, page.Validate("")
 }
 
-func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)) error {
+func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system) error) error {
 	target := &url.URL{Path: c.systems}
 	collectionPath := strings.TrimSuffix(c.systems, "/")
 	pages := map[string]bool{}
@@ -125,7 +134,9 @@ func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)
 				return invalidResponse()
 			}
 			ids[id] = true
-			observe(resource, machine)
+			if err := observe(resource, machine); err != nil {
+				return err
+			}
 		}
 		if list.Next == "" {
 			if expected >= 0 && expected != len(members) {

@@ -42,6 +42,8 @@ JSON
 
 单个 BMC 每轮至多接受 64 页、1,000 个 Systems 集合成员。所有页和成员都通过检查后，才向资产盘点提交一批结果。响应失败、重复成员或集合计数不一致时保留原资产。可在持久控制器配置同一凭据引用，并为账号及站点安排 `bare-metal` 类型的扫描。项目资产 API 和控制台可按裸金属类型筛选。真实设备兼容性与管理网验收仍待完成。
 
+应用迁移 `0329_bare_metal_inventory_details` 后重新盘点。控制台和项目资产 API 的 `bare_metal` 摘要展示厂商、型号、物理处理器数、CPU 核心数、逻辑处理器数、以 GiB 计的配置内存及健康状态。优先展示 BMC 报告的汇总健康，缺失时读取设备自身健康。硬件信息取自同一次 Systems 成员读取，缺失字段保留为空。非法摘要会使本轮盘点失败并保留上次成功结果。厂商和型号支持资产及历史检索。资产历史显示前后值，`kind=bare-metal` 的 CSV 同时导出这些字段。 [DMTF ComputerSystem 模型](https://redfish.dmtf.org/schemas/v1/ComputerSystem.v1_22_0.json)
+
 首次读取沿用 BMC 公布的 Systems 路径，包括结尾斜杠。后续分页接受绝对路径、同源的 `//主机/路径` 和同源 HTTPS 完整地址。所有分页请求沿用当前配置的主机和端口，查询参数保留设备返回的原始编码。不同主机、端口或集合的链接，以及重定向或重复的分页请求，都会使本轮盘点失败。 [DMTF Redfish 分页规范](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html)
 
 当 Systems 成员为 `Absent`、类型为 `Physical` 或未报告，且 UUID 缺失或全零时，盘点将它视为空槽位。空槽位参与分页计数、地址校验和去重，资产清单仅接收有身份的物理设备。已知 UUID 的缺席设备仍显示为 `absent`，在该状态下无法派发电源或 PXE 写入。 [DMTF Redfish 规范第 9.11.2 节](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html)

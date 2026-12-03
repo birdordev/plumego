@@ -49,5 +49,12 @@
   "ui.bare_metal_submit_shutdown": "提交关机申请",
   "ui.bare_metal_power_approval_hint": "归属版本 {{0}}。需启用账号电源操作权限并获得独立审批。",
   "ui.bare_metal_pxe_approval_hint": "归属版本 {{0}}。主机必须关机且操作须经独立审批。此申请仅设置一次性 PXE 启动。",
-  "ui.bare_metal_pxe_stage": "一次性 PXE 操作：{{0}}"
+  "ui.bare_metal_pxe_stage": "一次性 PXE 操作：{{0}}",
+  "ui.bare_metal_healthy": "健康正常",
+  "ui.bare_metal_health_warning": "健康告警",
+  "ui.bare_metal_health_critical": "健康严重异常",
+  "ui.bare_metal_processor_count": "处理器 {{0}} 个",
+  "ui.bare_metal_core_count": "CPU 核心 {{0}} 个",
+  "ui.bare_metal_logical_processor_count": "逻辑处理器 {{0}} 个",
+  "ui.bare_metal_memory_gib": "内存 {{0}} GiB"
 }

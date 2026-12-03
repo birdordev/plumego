@@ -51,6 +51,9 @@ func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind) error {
 	if volumes {
 		columns = append(columns, "size_gib", "storage_class", "usage", "bootable")
 	}
+	if kind == provider.BareMetal {
+		columns = append(columns, "manufacturer", "model", "processor_count", "core_count", "logical_processor_count", "memory_gib", "health")
+	}
 	if loadBalancers {
 		columns = append(columns, "product", "address_type", "dns_name", "private_addresses")
 	}
@@ -114,6 +117,9 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, assets []inventory.A
 			}
 			record = append(record, size, class, usage, bootable)
 		}
+		if kind == provider.BareMetal {
+			record = append(record, bareMetalCSVFields(asset.BareMetal)...)
+		}
 		if loadBalancers {
 			product, addressType, dns, private := "", "", "", ""
 			if lb := asset.LoadBalancer; lb != nil {
@@ -161,4 +167,23 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, assets []inventory.A
 		}
 	}
 	return nil
+}
+
+func bareMetalCSVFields(details *provider.BareMetalDetails) []string {
+	if details == nil {
+		return []string{"", "", "", "", "", "", ""}
+	}
+	fields := []string{models.SafeCSVCell(details.Manufacturer), models.SafeCSVCell(details.Model)}
+	for _, count := range []*int{details.ProcessorCount, details.CoreCount, details.LogicalProcessorCount} {
+		value := ""
+		if count != nil {
+			value = strconv.Itoa(*count)
+		}
+		fields = append(fields, value)
+	}
+	memory := ""
+	if details.MemoryGiB != nil {
+		memory = strconv.FormatFloat(*details.MemoryGiB, 'f', -1, 64)
+	}
+	return append(fields, memory, details.Health)
 }

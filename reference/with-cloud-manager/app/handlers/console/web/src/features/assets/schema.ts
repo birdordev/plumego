@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { assetId } from '../../shared/api/fields'
 import { pageSchema } from '../../shared/api/page'
+import { bareMetalHardwareSchema } from './bare-metal/hardware-schema'
 import { objectBucketSchema } from './buckets/schema'
 import { cacheSchema } from './caches/schema'
 import { clusterSchema } from './clusters/schema'
@@ -33,6 +34,7 @@ export const assetSchema = z.object({
   snapshot: snapshotSummarySchema.optional(),
   instance_type: instanceType.optional(),
   volume: volumeSchema.optional(),
+  bare_metal: bareMetalHardwareSchema.optional(),
 })
 
 export const assetPageSchema = pageSchema(assetSchema)

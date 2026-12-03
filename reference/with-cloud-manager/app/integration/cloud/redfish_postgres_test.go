@@ -40,6 +40,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	const managers = "/redfish/v1/Managers"
 	var fault atomic.Int32
 	var firstOff atomic.Bool
+	var hardwareRevision atomic.Int32
 	var reads atomic.Int32
 	var authenticatedReads atomic.Int32
 	var lastAuthorizedRead atomic.Int32
@@ -128,8 +129,12 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 			if r.URL.Path == systems+"/virtual" {
 				kind = "Virtual"
 			}
+			hardware := ""
+			if r.URL.Path == systems+"/one" {
+				hardware = redfishInventoryHardware(hardwareRevision.Load())
+			}
 			write(`{"@odata.id":"` + r.URL.Path + `","UUID":"` + id + `","Name":"Node","SystemType":"` + kind + `","PowerState":"` + power +
-				`","BiosVersion":"3.2.1","Links":{"ManagedBy":[{"@odata.id":"` + managers + `/bmc"}]}}`)
+				`","BiosVersion":"3.2.1","Links":{"ManagedBy":[{"@odata.id":"` + managers + `/bmc"}]}` + hardware + `}`)
 		case managers + "/bmc":
 			write(`{"@odata.id":"` + managers + `/bmc","@odata.type":"#Manager.v1_14_0.Manager","ManagerType":"BMC","FirmwareVersion":"7.1.12.0",
 				"Links":{"ManagerForServers":[{"@odata.id":"` + systems + `/one"},{"@odata.id":"` + systems + `/two"}]}}`)
@@ -247,6 +252,9 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	if body := request("GET", "other"+assets, "", 200); strings.Contains(body, firstID) || strings.Contains(body, secondID) {
 		t.Fatal("bare-metal inventory crossed projects")
 	}
+	checkRedfishInventoryHardware(t, request, firstID, secondID, &hardwareRevision, func() error {
+		return cloud.RunRedfish(ctx, db, scan, path, nil)
+	})
 	transfer := func(system string, revision int64, status int) {
 		t.Helper()
 		request("PATCH", "project/assets/ownership", `{"account":"bmc","region":"site-a","kind":"bare-metal","asset_id":"`+

@@ -57,10 +57,11 @@ func (c *Client) locate(ctx context.Context, scope provider.Scope, id string) (*
 	}
 	var path *url.URL
 	var target system
-	if err := c.walkSystems(ctx, func(uri *url.URL, machine system) {
+	if err := c.walkSystems(ctx, func(uri *url.URL, machine system) error {
 		if strings.EqualFold(machine.UUID, id) {
 			path, target = uri, machine
 		}
+		return nil
 	}); err != nil {
 		return nil, system{}, err
 	}

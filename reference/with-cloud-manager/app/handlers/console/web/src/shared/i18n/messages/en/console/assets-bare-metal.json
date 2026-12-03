@@ -49,5 +49,12 @@
   "ui.bare_metal_submit_shutdown": "Submit shutdown request",
   "ui.bare_metal_power_approval_hint": "Ownership revision {{0}}. The account must have power operations enabled, and the action requires independent approval.",
   "ui.bare_metal_pxe_approval_hint": "Ownership revision {{0}}. The host must be shut down and the action requires independent approval. This request only sets the next boot to PXE.",
-  "ui.bare_metal_pxe_stage": "One-time PXE operation: {{0}}"
+  "ui.bare_metal_pxe_stage": "One-time PXE operation: {{0}}",
+  "ui.bare_metal_healthy": "Healthy",
+  "ui.bare_metal_health_warning": "Health warning",
+  "ui.bare_metal_health_critical": "Critical health",
+  "ui.bare_metal_processor_count": "Processors: {{0}}",
+  "ui.bare_metal_core_count": "CPU cores: {{0}}",
+  "ui.bare_metal_logical_processor_count": "Logical processors: {{0}}",
+  "ui.bare_metal_memory_gib": "Memory: {{0}} GiB"
 }
