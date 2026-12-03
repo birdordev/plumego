@@ -27,15 +27,16 @@ var (
 )
 
 type admissionReview struct {
-	Version                       int               `json:"version"`
-	Generation                    int64             `json:"generation"`
-	FreezeEvidence                string            `json:"freeze_evidence_ref"`
-	Evidence                      string            `json:"evidence_ref"`
-	CutoffAt                      time.Time         `json:"cutoff_at"`
-	CoverageFrom                  time.Time         `json:"coverage_from"`
-	Outcomes                      []reviewedOutcome `json:"outcomes"`
-	RequireArchiveResourceBinding bool              `json:"require_archive_resource_binding,omitempty"`
-	ClientReports                 json.RawMessage   `json:"client_reports,omitempty"`
+	Version                       int                       `json:"version"`
+	Generation                    int64                     `json:"generation"`
+	FreezeEvidence                string                    `json:"freeze_evidence_ref"`
+	Evidence                      string                    `json:"evidence_ref"`
+	CutoffAt                      time.Time                 `json:"cutoff_at"`
+	CoverageFrom                  time.Time                 `json:"coverage_from"`
+	Outcomes                      []reviewedOutcome         `json:"outcomes"`
+	RequireArchiveResourceBinding bool                      `json:"require_archive_resource_binding,omitempty"`
+	ClientReports                 json.RawMessage           `json:"client_reports,omitempty"`
+	Reconciliations               []admissionReviewReadback `json:"reconciliations,omitempty"`
 }
 
 type reviewedOutcome struct {
@@ -47,8 +48,19 @@ type reviewedOutcome struct {
 }
 
 type reviewedClientReceipt struct {
-	from, until time.Time
-	digest      string
+	from, until   time.Time
+	digest        string
+	readBackAsset *string
+}
+
+func (r reviewedClientReceipt) matches(receipt delivery.ArchivedAdmission) bool {
+	if receipt.ConfirmedAt == nil || receipt.AssetID == nil || receipt.AcceptedAt.Before(r.from) || !receipt.AcceptedAt.Before(r.until) {
+		return false
+	}
+	if r.readBackAsset != nil {
+		return matchesRecoveryClientReceipt(r.digest, receipt, *r.readBackAsset)
+	}
+	return archivedOperationReceipt(receipt.AdmissionEvent).digest() == r.digest
 }
 
 func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArchive, source string, input io.Reader, out io.Writer) error {
@@ -81,6 +93,19 @@ func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArc
 	if err != nil {
 		return err
 	}
+	reconciliations, reconciliationDigests, err := readReviewedReconciliations(review.Reconciliations, review.CutoffAt, outcomes)
+	if err != nil {
+		return err
+	}
+	for id, readBack := range reconciliations {
+		if _, duplicate := clientReceipts[id]; duplicate {
+			return errReviewClientCoverage
+		}
+		if clientReceipts == nil {
+			clientReceipts = make(map[string]reviewedClientReceipt, len(reconciliations))
+		}
+		clientReceipts[id] = readBack
+	}
 	receipts, err := archive.ExportForReview(ctx, source, proof.CoverageFrom, proof.CutoffAt, ids)
 	if errors.Is(err, delivery.ErrArchiveWindow) || errors.Is(err, delivery.ErrArchiveLimit) || errors.Is(err, delivery.ErrArchiveConflict) {
 		return err
@@ -96,18 +121,21 @@ func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArc
 		if receipt.Tenant != outcome.Tenant || receipt.Project != outcome.Project {
 			return fmt.Errorf("%w: %s", errReviewScopeMismatch, receipt.OperationID)
 		}
-		if client, ok := clientReceipts[receipt.OperationID]; ok &&
-			(receipt.ConfirmedAt == nil || receipt.AssetID == nil || receipt.AcceptedAt.Before(client.from) ||
-				!receipt.AcceptedAt.Before(client.until) || archivedOperationReceipt(receipt.AdmissionEvent).digest() != client.digest) {
+		client, hasClient := clientReceipts[receipt.OperationID]
+		if hasClient && !client.matches(receipt) {
 			return fmt.Errorf("%w: %s", errReviewClientMismatch, receipt.OperationID)
 		}
 		if receipt.AssetID != nil {
 			proof.Version = operations.RecoveryProofVersion
 		}
+		asset := receipt.AssetID
+		if client.readBackAsset != nil {
+			asset = client.readBackAsset
+		}
 		proof.ExpectedOperations = append(proof.ExpectedOperations, operations.RecoveryAdmission{
 			ID: receipt.OperationID, Tenant: receipt.Tenant, Project: receipt.Project, Account: receipt.Account,
 			Region: receipt.Region, ResourceKind: receipt.ResourceKind, Action: receipt.Action, AcceptedAt: receipt.AcceptedAt.UTC(),
-			Status: outcome.Status, ProviderRequestID: outcome.ProviderRequestID, AssetID: receipt.AssetID, VolumeID: receipt.VolumeID,
+			Status: outcome.Status, ProviderRequestID: outcome.ProviderRequestID, AssetID: asset, VolumeID: receipt.VolumeID,
 		})
 		delete(outcomes, receipt.OperationID)
 	}
@@ -123,6 +151,10 @@ func RunAdmissionArchiveProof(ctx context.Context, archive delivery.AdmissionArc
 		return errReviewMissingAdmission
 	}
 	proof.ClientReportSHA256 = reportDigests
+	if len(reconciliationDigests) > 0 {
+		proof.Version = operations.RecoveryProofReconciliationVersion
+		proof.AdmissionReconciliationSHA256 = reconciliationDigests
+	}
 	if proof.Validate() != nil {
 		return errInvalidAdmissionReview
 	}

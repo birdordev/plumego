@@ -127,7 +127,7 @@ cloud-manager operation-recovery thaw 1 incident-2026/recovered-writer incident-
 
 第 2 版清单的每笔操作必须携带 `resource_kind`，预览和实际解冻都将它与恢复库比对。类型不符报告为 `admission_mismatch`。已有第 1 版签名清单仍按原字段核验。使用支持第 2 版的 `cloud-manager` 生成、预览和提交新清单。
 
-第 3 版清单可为每笔操作同时绑定 `asset_id` 和 `volume_id`。预览和实际解冻用同一账本查询核对原资产和云盘，目标差异归入 `admission_mismatch`。受理时尚未分配资产 ID 的创建操作可在 `asset_id` 填空字符串，原来没有云盘的操作在 `volume_id` 填空字符串。挂盘和卸盘须同时给出非空实例和云盘 ID。签名清单启用 `require_archive_resource_binding` 时，每笔操作都须携带这两个字段。
+从第 3 版起，清单可为每笔操作同时绑定 `asset_id` 和 `volume_id`。预览和实际解冻用同一账本查询核对原资产和云盘，目标差异归入 `admission_mismatch`。受理时尚未分配资产 ID 的创建操作可在 `asset_id` 填空字符串，原来没有云盘的操作在 `volume_id` 填空字符串。挂盘和卸盘须同时给出非空实例和云盘 ID。签名清单启用 `require_archive_resource_binding` 时，每笔操作都须携带这两个字段。
 
 `preview` 使用同一签名和比较规则。在一个只读快照内输出 `counts`、当前页 `findings`、核对时点、清单摘要和 `ready_to_thaw`。每页默认最多 100 条差异，可用 `--limit` 调整至 1–1000 条。设有 `next_after` 时，将其传给 `--after` 并沿用原签名和清单继续读取。每页重新核对恢复库的当前状态。命令成功输出报告即返回零，自动化以 `ready_to_thaw` 判断是否满足当前解冻条件。实际解冻会重新核对账本。
 
@@ -317,7 +317,7 @@ cloud-manager admission-archive export production-region-a \
 
 #### 用归档生成恢复清单草稿
 
-`admission-archive proof SOURCE` 使用归档库的只读凭据。从恢复库的 `operation-recovery status` 取冻结代次、引用和截止点，并从下游回执或已审阅的处置记录取终态。审阅输入使用第 1 版格式。操作的租户、项目、账号、地域、资源类型、动作和原受理时间均取自归档。纳入了版本 2 受理事件时，命令输出第 3 版清单草稿，保留这些事件里的原资产和云盘。只有版本 1 受理事件时输出第 2 版清单。审阅输入启用 `require_archive_resource_binding` 时，一笔旧事件即可阻止生成草稿。使用支持第 3 版清单的 CLI 生成、预览和提交此类证明。
+`admission-archive proof SOURCE` 使用归档库的只读凭据。从恢复库的 `operation-recovery status` 取冻结代次、引用和截止点，并从下游回执或已审阅的处置记录取终态。审阅输入使用第 1 版格式。操作的租户、项目、账号、地域、资源类型、动作和原受理时间均取自归档。常规审阅纳入版本 2 受理事件时生成第 3 版清单草稿，保留原资产和云盘。全为版本 1 受理事件时生成第 2 版清单。审阅输入启用 `require_archive_resource_binding` 时，一笔旧事件即可阻止生成草稿。[回查补证](#回查客户端未收到的受理回执)使用第 4 版清单。
 
 ```json
 {
@@ -376,6 +376,20 @@ cloud-manager operations reconcile-admission lab compute --workload admission-wo
 命令先核对清单摘要、租户项目、采集窗口和样本位置，再对 `unknown` 或 `invalid_receipt` 的请求按原键回查。单项操作同时核对操作详情的 ID、受理时间和清单目标。批次须读到同一批次中按原顺序排列的全部成员。报告按样本顺序标注 `committed_visible`、`not_visible`、`read_unverified` 或 `receipt_mismatch`，发现重复回执或重复操作身份时保留待核查状态。任何待核查项均返回非零。报告包含原清单及客户端文件的摘要，省略请求正文、幂等键和凭据。
 
 `committed_visible` 表示恢复库中可见同键且与清单目标匹配的已提交记录。`not_visible` 仅表示这次回查未读到记录。命令只发送 GET、保留原客户端报告和归档审计判定。故障前客户端是否收到 202、归档是否按时确认及解冻条件继续按独立证据核验。
+
+需要把回查结果纳入待签恢复清单时，在原审阅 JSON 中增加 `reconciliations`。每项三个字符串分别保存负载清单、客户端报告和回查报告的原始 UTF-8 文本，保留原换行以便重新计算文件摘要。同一客户端报告放在 `client_reports` 或 `reconciliations` 中使用一次。
+
+```sh
+jq --rawfile workload admission-workload.json --rawfile client admission.json \
+  --rawfile result admission-reconciliation.json \
+  '.reconciliations = [{workload: $workload, client_report: $client, reconciliation: $result}]' \
+  review.json > reconciled-review.json
+cloud-manager admission-archive proof production-region-a < reconciled-review.json > proof.json
+```
+
+截止点前的未确认请求须有匹配的主库回查，且原操作在截止点前已受理。每笔须有已持久确认的版本 2 独立归档，同项目的人工终态审阅，以及与原计划一致的操作和目标。批次按原成员顺序逐项核对。晚于截止点完成的归档可供恢复审阅，按时归档率仍由独立审计计算。缺少归档、查无记录、重复身份、原采集中断或终态缺失时无法生成草稿。
+
+草稿采用第 4 版，在 `admission_reconciliation_sha256` 记录回查报告的原始文件摘要。回查报告同时绑定原负载清单和原客户端报告。归档时尚未分配资源、回查时已记录资源 ID 的操作，会把该 ID 纳入恢复账本核验。用支持第 4 版清单的 CLI 生成、预览和提交，并交由独立审阅人签署。恢复解冻仍须通过账本终态和原有冻结代次核验。
 
 #### 恢复时核对接收方回执
 

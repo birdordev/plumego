@@ -18,6 +18,7 @@ const RecoveryProofMigration = "0212_operation_recovery_proofs"
 
 const RecoveryProofResourceKindVersion = 2
 const RecoveryProofVersion = 3
+const RecoveryProofReconciliationVersion = 4
 const MaxRecoveryProofOperations = 50000
 
 var ErrRecoveryAdmissionMissing = errors.New("recovery proof contains an admission missing from the restored ledger")
@@ -34,6 +35,7 @@ type RecoveryProof struct {
 	ExpectedOperations            []RecoveryAdmission `json:"expected_operations"`
 	RequireArchiveResourceBinding bool                `json:"require_archive_resource_binding,omitempty"`
 	ClientReportSHA256            []string            `json:"client_report_sha256,omitempty"`
+	AdmissionReconciliationSHA256 []string            `json:"admission_reconciliation_sha256,omitempty"`
 }
 
 type RecoveryAdmission struct {
@@ -52,12 +54,12 @@ type RecoveryAdmission struct {
 }
 
 func (p RecoveryProof) Validate() error {
-	if p.Version < 1 || p.Version > RecoveryProofVersion || (p.RequireArchiveResourceBinding && p.Version != RecoveryProofVersion) ||
+	if p.Version < 1 || p.Version > RecoveryProofReconciliationVersion || (p.RequireArchiveResourceBinding && p.Version < RecoveryProofVersion) ||
 		p.Generation <= 0 || !evidenceReference.MatchString(p.FreezeEvidence) ||
 		!evidenceReference.MatchString(p.Evidence) || p.FreezeEvidence == p.Evidence ||
 		p.CoverageFrom.IsZero() || !p.CoverageFrom.Before(p.CutoffAt) ||
 		!p.CoverageFrom.Equal(p.CoverageFrom.Truncate(time.Microsecond)) || !p.CutoffAt.Equal(p.CutoffAt.Truncate(time.Microsecond)) ||
-		p.ExpectedOperations == nil || len(p.ExpectedOperations) > MaxRecoveryProofOperations || !p.validClientReportDigests() {
+		p.ExpectedOperations == nil || len(p.ExpectedOperations) > MaxRecoveryProofOperations || !p.validReportDigests() {
 		return ErrInvalid
 	}
 	seen := make(map[string]bool, len(p.ExpectedOperations))
@@ -78,15 +80,18 @@ func (p RecoveryProof) Validate() error {
 	return nil
 }
 
-func (p RecoveryProof) validClientReportDigests() bool {
-	if len(p.ClientReportSHA256) == 0 {
-		return true
-	}
-	if p.Version != RecoveryProofVersion || len(p.ClientReportSHA256) > len(p.ExpectedOperations) {
+func (p RecoveryProof) validReportDigests() bool {
+	if p.Version < RecoveryProofVersion && len(p.ClientReportSHA256) != 0 ||
+		(p.Version == RecoveryProofReconciliationVersion) != (len(p.AdmissionReconciliationSHA256) != 0) ||
+		len(p.ClientReportSHA256)+len(p.AdmissionReconciliationSHA256) > len(p.ExpectedOperations) {
 		return false
 	}
-	for i, digest := range p.ClientReportSHA256 {
-		if len(digest) != sha256.Size*2 || digest != strings.ToLower(digest) || (i > 0 && p.ClientReportSHA256[i-1] >= digest) {
+	return sortedRecoveryDigests(p.ClientReportSHA256) && sortedRecoveryDigests(p.AdmissionReconciliationSHA256)
+}
+
+func sortedRecoveryDigests(digests []string) bool {
+	for i, digest := range digests {
+		if len(digest) != sha256.Size*2 || digest != strings.ToLower(digest) || (i > 0 && digests[i-1] >= digest) {
 			return false
 		}
 		if _, err := hex.DecodeString(digest); err != nil {
@@ -100,7 +105,7 @@ func (a RecoveryAdmission) validRecoveryTargets(version int, required bool) bool
 	if a.AssetID == nil && a.VolumeID == nil {
 		return !required
 	}
-	if version != RecoveryProofVersion || a.AssetID == nil || a.VolumeID == nil ||
+	if version < RecoveryProofVersion || a.AssetID == nil || a.VolumeID == nil ||
 		!validRecoveryTargetID(*a.AssetID) || !validRecoveryTargetID(*a.VolumeID) {
 		return false
 	}
