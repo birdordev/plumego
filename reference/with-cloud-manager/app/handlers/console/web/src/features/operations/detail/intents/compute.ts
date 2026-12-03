@@ -33,6 +33,13 @@ export const computeIntents = {
   node_scheduling_intent: z.object({
     uid: text, name: text, unschedulable: flag, snapshot: z.guid(), ownership_revision: text,
   }).optional(),
+  node_drain_intent: z.object({
+    uid: text, name: text, fingerprint: text, snapshot: z.guid(), ownership_revision: text,
+    steps: z.array(z.object({
+      ordinal: integer.positive(), namespace: text, name: text, uid: text,
+      phase: z.enum(['pending', 'armed', 'absent']), sends: integer.nonnegative(),
+    })).max(512),
+  }).optional(),
   image_copy_intent: z.object({
     account: text, region: text, asset_id: text, source_revision: integer, destination_account: text,
     destination_region: text, name: text, can_retry_observation: flag.optional(),

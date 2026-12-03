@@ -34,6 +34,7 @@ const DNSRecordDeletionRoute = "/v1/tenants/:tenant/projects/:project/dns-zones/
 const WorkloadScaleRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-workloads/scale"
 const WorkloadRestartRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-workloads/restart"
 const NodeSchedulingRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-nodes/scheduling"
+const NodeDrainRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-nodes/drain"
 const DNSRecordUpdateRoute = "/v1/tenants/:tenant/projects/:project/dns-zones/record-update"
 const DNSRecordStatusRoute = "/v1/tenants/:tenant/projects/:project/dns-zones/record-status"
 const VolumesRoute = "/v1/tenants/:tenant/projects/:project/volumes"
@@ -398,6 +399,13 @@ func VersionedOperationHandler[T any](
 	submit func(context.Context, string, identity.Scope, string, int64, T) (operations.Operation, error),
 	revisionError func() error, receipts ReceiptWriter,
 ) http.Handler {
+	return VersionedOperationHandlerWithBodyLimit(submit, revisionError, receipts, 4096)
+}
+
+func VersionedOperationHandlerWithBodyLimit[T any](
+	submit func(context.Context, string, identity.Scope, string, int64, T) (operations.Operation, error),
+	revisionError func() error, receipts ReceiptWriter, maxBytes int64,
+) http.Handler {
 	logger := receipts.logger
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -417,7 +425,7 @@ func VersionedOperationHandler[T any](
 			return
 		}
 		var input T
-		if err := contract.DecodeUniqueJSONRequest(r, &input, contract.JSONRequestOptions{MaxBytes: 4096}); err != nil {
+		if err := contract.DecodeUniqueJSONRequest(r, &input, contract.JSONRequestOptions{MaxBytes: maxBytes}); err != nil {
 			transport.WriteAccountError(w, r, err, logger)
 			return
 		}

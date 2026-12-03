@@ -16,6 +16,8 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 			return workloadRestartTopic, nil
 		case setNodeScheduling:
 			return nodeSchedulingTopic, nil
+		case drainNode:
+			return nodeDrainTopic, nil
 		}
 	case provider.ObjectBucket:
 		if op.Action == enableBucketPublicAccessBlock {
@@ -61,6 +63,8 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 
 func operationAttemptBudget(action, queueTopic string) int {
 	switch action {
+	case drainNode:
+		return 81
 	case restartWorkload:
 		return 81
 	case createImage, copyImage:

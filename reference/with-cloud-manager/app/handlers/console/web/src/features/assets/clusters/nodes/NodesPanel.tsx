@@ -3,6 +3,7 @@ import { ConsoleTable } from '../../../../shared/components/ConsoleTable'
 import { translate } from '../../../../shared/i18n/runtime'
 import { ClusterSnapshotPanel } from '../ClusterSnapshotPanel'
 import { readNodes } from './api'
+import { showNodeDrain } from './DrainForm'
 import { nodeSchedulingLabel, showNodeScheduling } from './SchedulingForm'
 import type { ClusterNode } from './schema'
 import type { NodeCluster } from './view'
@@ -40,8 +41,12 @@ export default function NodesPanel({ base, cluster, signal, canExecute }: {
   ]
   return <ClusterSnapshotPanel base={base} signal={signal} cluster={cluster} label={translate('kubernetes.nodes.label')} read={readNodes}>
     {(items, snapshot, usable) => <ConsoleTable columns={columns} rows={items.map((node) => nodeRow(node, canChange
-      ? <button type="button" disabled={!usable || (node.unschedulable && node.ready !== 'True')}
-        onClick={() => showNodeScheduling(base, cluster, snapshot, node)}>{nodeSchedulingLabel(!node.unschedulable)}</button>
+      ? <>
+        <button type="button" disabled={!usable || (node.unschedulable && node.ready !== 'True')}
+          onClick={() => showNodeScheduling(base, cluster, snapshot, node)}>{nodeSchedulingLabel(!node.unschedulable)}</button>
+        {node.unschedulable ? <button type="button" disabled={!usable}
+          onClick={() => showNodeDrain(base, cluster, snapshot, node)}>{translate('kubernetes.drain.action')}</button> : null}
+      </>
       : null))} />}
   </ClusterSnapshotPanel>
 }

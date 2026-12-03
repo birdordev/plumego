@@ -23,6 +23,12 @@ export function operationOutcomeLabel(reason?: string) {
     case 'node_scheduling_disabled':
     case 'node_scheduling_preflight_unavailable': return translate('kubernetes.nodes.scheduling_unavailable')
     case 'node_scheduling_requires_evidence': return translate('kubernetes.nodes.scheduling_review')
+    case 'node_drain_observed': return translate('kubernetes.drain.observed')
+    case 'node_drain_plan_changed': return translate('kubernetes.drain.plan_changed')
+    case 'node_drain_eviction_wait_exhausted':
+    case 'node_drain_pod_still_present':
+    case 'node_drain_node_still_occupied':
+    case 'node_drain_read_unavailable': return translate('kubernetes.drain.review')
     default: return undefined
   }
 }
@@ -58,6 +64,7 @@ export const actions: Readonly<Partial<Record<string, string>>> = {
   'scale-workload': translate('ui.adjust_working_load_copy'),
   'restart-workload': translate('kubernetes.restart.title'),
   'set-node-scheduling': translate('kubernetes.nodes.scheduling_operation'),
+  'drain-node': translate('kubernetes.drain.action'),
   'update-dns-record': translate('ui.modify_a_public_network_dns_address_or_ttl'),
   'set-dns-record-status': translate('ui.demonet_dns_parsing'),
   'rename-load-balancer-listener': translate('ui.load_balance_listener_changed_name'),

@@ -1,0 +1,14 @@
+{
+  "kubernetes.drain.absent": "原 Pod 已离开",
+  "kubernetes.drain.action": "申请驱逐",
+  "kubernetes.drain.armed": "等待驱逐核验",
+  "kubernetes.drain.hint": "粘贴此禁用调度节点的最新驱逐预检报告。驱逐需要独立审批。",
+  "kubernetes.drain.invalid_report": "报告含有阻塞项，或与当前节点快照不匹配。",
+  "kubernetes.drain.observed": "节点驱逐已核实",
+  "kubernetes.drain.pending": "待派发",
+  "kubernetes.drain.plan_changed": "驱逐计划已变化",
+  "kubernetes.drain.pods": "Pod 执行进度",
+  "kubernetes.drain.progress": "已确认 {{0}} / {{1}} 个原 Pod 离开",
+  "kubernetes.drain.report": "预检报告 JSON",
+  "kubernetes.drain.review": "节点驱逐结果待核验"
+}

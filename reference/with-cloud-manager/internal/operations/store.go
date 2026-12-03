@@ -67,6 +67,7 @@ type Operation struct {
 	DatabaseRecoveryIntent          *DatabaseRecoveryView          `json:"database_recovery_intent,omitempty"`
 	WorkloadScaleIntent             *provider.WorkloadScaleChange  `json:"workload_scale_intent,omitempty"`
 	WorkloadScaleAdmission          *WorkloadScaleAdmission        `json:"workload_scale_admission,omitempty"`
+	NodeDrainIntent                 *NodeDrainIntent               `json:"node_drain_intent,omitempty"`
 	NodeSchedulingIntent            *NodeSchedulingIntent          `json:"node_scheduling_intent,omitempty"`
 	WorkloadRestartIntent           *WorkloadRestartIntent         `json:"workload_restart_intent,omitempty"`
 	ID                              string                         `json:"id"`
@@ -122,6 +123,7 @@ type NetworkSpecView struct {
 type Store struct {
 	connectWorkloadScaler    ConnectWorkloadScaler
 	connectWorkloadRestarter ConnectWorkloadRestarter
+	connectNodeDrainer       ConnectNodeDrainer
 	connectNodeScheduler     ConnectNodeScheduler
 	connectBudgeted          ConnectBudgetedOperator
 	powerObservation         *powerOperationObservation

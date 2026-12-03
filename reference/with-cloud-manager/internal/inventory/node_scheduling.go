@@ -52,6 +52,17 @@ func PreviewNodeDrainTarget(ctx context.Context, tx *sql.Tx, actor identity.Scop
 	return target, nil
 }
 
+func CheckNodeDrainTarget(ctx context.Context, tx *sql.Tx, target MutationTarget, cluster, snapshot string, node provider.NodeDrainTarget) error {
+	found, err := readSiteNode(ctx, tx, target, cluster, snapshot, node.UID, node.Name, true)
+	if err != nil {
+		return err
+	}
+	if !found.Unschedulable {
+		return identity.ErrAccountStale
+	}
+	return nil
+}
+
 func readSiteNode(ctx context.Context, tx *sql.Tx, target MutationTarget, cluster, snapshot, uid, name string, lock bool) (provider.ClusterNode, error) {
 	if snapshot != "" && !clusterSnapshotID.MatchString(snapshot) {
 		return provider.ClusterNode{}, identity.ErrAccountInvalid

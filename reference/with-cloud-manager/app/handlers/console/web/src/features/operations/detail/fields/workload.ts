@@ -1,8 +1,10 @@
 import { translate } from '../../../../shared/i18n/runtime'
 import type { DetailField } from '../../../../shared/components/DetailFields'
 import type { OperationDetail } from '../schema'
+import { nodeDrainFields } from './node-drain'
 
 export function workloadFields(op: OperationDetail): DetailField[] {
+  if (op.node_drain_intent) return nodeDrainFields(op.node_drain_intent)
   const node = op.node_scheduling_intent
   if (node) return [
     [translate('kubernetes.nodes.name'), node.name + ' / ' + node.uid],

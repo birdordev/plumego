@@ -37,6 +37,7 @@ export function RolloutRuleForm({ rules, disabled, add, siteWorkloads }: {
               <option value="scale-workload">{translate('ui.adjust_working_load_copy')}</option>
               <option value="restart-workload">{translate('kubernetes.restart.title')}</option>
               <option value="set-node-scheduling">{translate('kubernetes.nodes.scheduling_operation')}</option>
+              <option value="drain-node">{translate('kubernetes.drain.action')}</option>
             </select>
           : <input value={action} onChange={(event) => setAction(event.target.value)}
             placeholder={translate('ui.for_example_start')} maxLength={rolloutValueLength} autoComplete="off" required />}</label>

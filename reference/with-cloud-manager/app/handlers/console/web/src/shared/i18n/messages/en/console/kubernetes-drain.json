@@ -1,0 +1,14 @@
+{
+  "kubernetes.drain.absent": "Original Pod absent",
+  "kubernetes.drain.action": "Drain node",
+  "kubernetes.drain.armed": "Checking eviction",
+  "kubernetes.drain.hint": "Paste the latest node drain preflight report for this cordoned node. Evictions require independent approval.",
+  "kubernetes.drain.invalid_report": "The report has blockers or does not match the active node snapshot.",
+  "kubernetes.drain.observed": "Node drain verified",
+  "kubernetes.drain.pending": "Pending",
+  "kubernetes.drain.plan_changed": "Drain plan changed",
+  "kubernetes.drain.pods": "Pod steps",
+  "kubernetes.drain.progress": "{{0}} of {{1}} Pod absences confirmed",
+  "kubernetes.drain.report": "Preflight report JSON",
+  "kubernetes.drain.review": "Drain requires verification"
+}

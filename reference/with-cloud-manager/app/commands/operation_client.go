@@ -92,6 +92,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   scale-workload --idempotency-key KEY --if-match REVISION < request.json
   restart-workload --idempotency-key KEY --if-match REVISION < request.json
   set-node-scheduling --idempotency-key KEY --if-match REVISION < request.json
+  drain-node --idempotency-key KEY --if-match REVISION < request.json
   update-dns-record --idempotency-key KEY --if-match REVISION < request.json
   set-dns-record-status --idempotency-key KEY --if-match REVISION < request.json
   attach-load-balancer-backend --idempotency-key KEY --if-match REVISION < request.json

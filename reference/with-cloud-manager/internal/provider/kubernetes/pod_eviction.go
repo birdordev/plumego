@@ -69,6 +69,10 @@ func (c *PodEvictionClient) CloseIdleConnections() {
 	}
 }
 
+func (c *PodEvictionClient) PreviewNodeDrain(ctx context.Context, target provider.NodeDrainTarget) (provider.NodeDrainPreview, error) {
+	return c.reader.PreviewNodeDrain(ctx, target)
+}
+
 func (c *PodEvictionClient) PreparePodEviction(parent context.Context, target provider.PodEvictionTarget) (func(context.Context) error, error) {
 	if c.writer == nil {
 		return nil, &provider.Failure{Kind: provider.Unsupported}

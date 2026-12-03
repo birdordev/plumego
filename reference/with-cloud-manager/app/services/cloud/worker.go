@@ -49,6 +49,9 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 	store = store.WithNodeScheduler(func(_ context.Context, binding identity.CloudAccountBinding, region, cluster string, dispatch bool) (provider.NodeScheduler, error) {
 		return connectNodeScheduler(binding, profiles[binding.CredentialRef], region, cluster, dispatch)
 	})
+	store = store.WithNodeDrainer(func(_ context.Context, binding identity.CloudAccountBinding, region, cluster string, dispatch bool) (provider.PodEvictor, error) {
+		return connectNodeDrainer(binding, profiles[binding.CredentialRef], region, cluster, dispatch)
+	})
 	if err := store.RunWorkerWithWorkloadScale(ctx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 		return ConnectOperator(ctx, binding, profiles[binding.CredentialRef])
 	}, func(ctx context.Context, binding identity.CloudAccountBinding, region, cluster string, dispatch bool) (provider.WorkloadScaler, error) {

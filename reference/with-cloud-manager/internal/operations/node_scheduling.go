@@ -114,6 +114,12 @@ func readKubernetesOperationIntent(ctx context.Context, tx *sql.Tx, op *Operatio
 			return err
 		}
 		op.WorkloadRestartIntent = &intent.WorkloadRestartIntent
+	case drainNode:
+		intent, err := readNodeDrainIntent(ctx, tx, op.ID, true)
+		if err != nil {
+			return err
+		}
+		op.NodeDrainIntent = &intent.NodeDrainIntent
 	case setNodeScheduling:
 		intent, err := readNodeSchedulingIntent(ctx, tx, op.ID)
 		if err != nil {

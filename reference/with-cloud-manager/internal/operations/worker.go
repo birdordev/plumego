@@ -99,7 +99,7 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	}
 	topics := []string{topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
 		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, alibabaClassicListenerRenameTopic,
-		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic, bucketPublicAccessBlockTopic, databaseBackupTopic, alibabaDatabaseBackupTopic, tencentDatabaseBackupTopic, rdsDatabaseBackupTopic, databaseRecoveryBackupTopic, huaweiDatabaseRecoveryTopic, tencentPostgresRecoveryTopic, alibabaPostgresRecoveryTopic, alibabaSQLServerRecoveryTopic, tencentSQLServerRecoveryTopic, tencentSQLServerPointRecoveryTopic, tencentSQLServerSelectedRecoveryTopic, tencentSQLServerFileRecoveryTopic, tencentSQLServerRegionalRecoveryTopic, tencentSQLServerRegionalPointRecoveryTopic, tencentSQLServerRegionalFileRecoveryTopic, workloadRestartTopic, nodeSchedulingTopic}
+		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic, bucketPublicAccessBlockTopic, databaseBackupTopic, alibabaDatabaseBackupTopic, tencentDatabaseBackupTopic, rdsDatabaseBackupTopic, databaseRecoveryBackupTopic, huaweiDatabaseRecoveryTopic, tencentPostgresRecoveryTopic, alibabaPostgresRecoveryTopic, alibabaSQLServerRecoveryTopic, tencentSQLServerRecoveryTopic, tencentSQLServerPointRecoveryTopic, tencentSQLServerSelectedRecoveryTopic, tencentSQLServerFileRecoveryTopic, tencentSQLServerRegionalRecoveryTopic, tencentSQLServerRegionalPointRecoveryTopic, tencentSQLServerRegionalFileRecoveryTopic, workloadRestartTopic, nodeSchedulingTopic, nodeDrainTopic}
 	tasks, err := s.reserveWorkerTask(claim, mq.ReserveOptions{Topics: topics, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
 	if claimErr := claim.Err(); claimErr != nil && errors.Is(err, sql.ErrTxDone) {
 		// 取消可能先触发 database/sql 自动回滚，再由提交返回已结束事务。
@@ -206,6 +206,9 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 	}
 	if w.Action == setNodeScheduling {
 		return s.processNodeScheduling(ctx, task, w)
+	}
+	if w.Action == drainNode {
+		return s.processNodeDrain(ctx, task, w)
 	}
 	client, err := connect(ctx, operationTarget{account: w.Account, region: w.Region, action: w.Action, binding: w.binding, preflight: w.Status == "queued"})
 	if err != nil {
@@ -596,6 +599,9 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 		if w.actor.Tenant != task.TenantID || string(task.Payload) != task.ID {
 			return mq.ErrLeaseLost
 		}
+		if (task.Topic == nodeDrainTopic) != (w.Action == drainNode && w.ResourceKind == provider.KubernetesCluster) {
+			return ErrConflict
+		}
 		if (task.Topic == nodeSchedulingTopic) != (w.Action == setNodeScheduling && w.ResourceKind == provider.KubernetesCluster) {
 			return ErrConflict
 		}
@@ -734,6 +740,9 @@ func checkOperationTarget(ctx context.Context, tx *sql.Tx, w *work) error {
 	}
 	if w.Action == setNodeScheduling {
 		return checkNodeScheduling(ctx, tx, w)
+	}
+	if w.Action == drainNode {
+		return checkNodeDrain(ctx, tx, w)
 	}
 	if w.Action == "create" {
 		return checkLaunch(ctx, tx, w, w.Status == "queued" || w.Status == "awaiting_approval")

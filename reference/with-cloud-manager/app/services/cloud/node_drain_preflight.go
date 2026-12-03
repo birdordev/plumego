@@ -74,26 +74,35 @@ func RunNodeDrainPreflight(parent context.Context, store operations.Store, proje
 }
 
 func connectNodeDrainSite(binding identity.CloudAccountBinding, path, region, cluster string) (*kubernetes.Site, error) {
+	site, config, err := loadNodeDrainConfig(binding, path, region, cluster)
+	if err != nil {
+		return nil, err
+	}
+	return kubernetes.NewSite(config, site.Site, site.Name)
+}
+
+func loadNodeDrainConfig(binding identity.CloudAccountBinding, path, region, cluster string) (KubernetesSiteProfile, kubernetes.Config, error) {
 	var site KubernetesSiteProfile
 	if err := LoadPrivateProfile(path, &site); err != nil {
-		return nil, err
+		return KubernetesSiteProfile{}, kubernetes.Config{}, err
 	}
 	remote, valid := provider.KubernetesSiteIdentity(site.Site, site.IdentityUID)
 	readerPath := filepath.Clean(site.NodeDrainReader)
 	if !valid || site.Site != region || site.IdentityUID != cluster || !site.matches(binding, remote, false) ||
 		!filepath.IsAbs(readerPath) || readerPath == filepath.Clean(site.NodeReader) || readerPath == filepath.Clean(site.NodeWriter) ||
-		readerPath == filepath.Clean(site.ScaleWriter) || readerPath == filepath.Clean(site.RestartWriter) {
-		return nil, identity.ErrForbidden
+		readerPath == filepath.Clean(site.ScaleWriter) || readerPath == filepath.Clean(site.RestartWriter) ||
+		readerPath == filepath.Clean(site.NodeDrainWriter) {
+		return KubernetesSiteProfile{}, kubernetes.Config{}, identity.ErrForbidden
 	}
 	var reader SiteNodeProfile
 	if err := LoadPrivateProfile(readerPath, &reader); err != nil {
-		return nil, err
+		return KubernetesSiteProfile{}, kubernetes.Config{}, err
 	}
 	if reader.CloudIdentity != remote || reader.CredentialRevision != binding.Revision ||
 		subtle.ConstantTimeCompare([]byte(site.Token), []byte(reader.Token)) == 1 {
-		return nil, identity.ErrForbidden
+		return KubernetesSiteProfile{}, kubernetes.Config{}, identity.ErrForbidden
 	}
 	config := site.Config
 	config.Token = reader.Token
-	return kubernetes.NewSite(config, site.Site, site.Name)
+	return site, config, nil
 }

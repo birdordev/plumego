@@ -100,6 +100,20 @@ JSON
 
 有效的预检报告可包含阻塞，退出成功表示观测完成。候选项反映当时的策略和额度，后续执行仍须重新查询并经过驱逐 API 的准入检查。
 
+#### 审批并执行节点驱逐
+
+执行 `cloud-manager migrate` 应用 `0317_kubernetes_node_drain`，升级 API 和 Worker。在账号所属项目启用写入，为站点增加 `drain-node` 放量规则。先禁用节点调度，刷新节点快照，再执行驱逐预检。
+
+站点私有配置增加 `node_drain_writer`，指向独立的绝对路径。写入文件包含 `cloud_identity`、`credential_revision`、`bearer_token`、`allowed_node_names` 和 `allowed_namespaces`。在允许的命名空间为写入身份授予核心 API 的 `pods/eviction` 的 `create`，并授予锚点命名空间单资源 `get`。预检读取身份增加允许命名空间内目标 Pod 与其 ReplicaSet、StatefulSet、ReplicationController、Job 控制器的 `get`。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [Eviction API](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/)
+
+控制台在已禁用调度的节点行提供「申请驱逐」，可粘贴同一项目和节点快照的预检报告。项目 API 为 `POST /v1/tenants/{tenant}/projects/{project}/kubernetes-nodes/drain`。请求携带 `Idempotency-Key` 和父集群归属版本 `If-Match`。请求体包含预检报告中的集群作用域、`snapshot`、节点 `uid` 和 `name`、`fingerprint`，以及所有待驱逐 Pod 的 `namespace`、`name` 和 `uid`。候选清单包含当前 PDB 额度已耗尽的 Pod，镜像 Pod 和 DaemonSet 已在预检中单列。
+
+```sh
+cloud-manager operations drain-node TENANT PROJECT --idempotency-key node-drain-01 --if-match OWNERSHIP_REVISION < drain-request.json
+```
+
+独立审批后，Worker 首次派发前重新验证预检指纹和完整候选清单，再按稳定顺序逐个执行。每次只处理一个 Pod，派发前保存步骤并复核审批和放量。明确收到 Eviction API 的 429 时，按响应等待后重试。响应丢失后先只读核对原 UID，原 Pod 离开后才继续。若节点有新增待驱逐 Pod，操作转入待复核。操作详情提供逐 Pod 进度和派发尝试次数。人工「重试观测」沿用已存计划，只执行读取核验。 [Eviction API 状态与终止流程](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/#how-api-initiated-eviction-works)
+
 ### 为自建集群启用审批写入
 
 执行 `cloud-manager migrate` 应用 `0314_kubernetes_site_rollout`，升级 API 和 Worker。账号默认只读。项目管理员须在「操作放量策略」按已核验站点逐项加入 `scale-workload` 或 `restart-workload`，并开启账号写入。未配置策略或规则为空时，提交会被拒绝。开启写入会推进凭据版本，按新版本更新私有配置并刷新集群和工作负载快照。

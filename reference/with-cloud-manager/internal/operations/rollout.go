@@ -79,7 +79,7 @@ func (s Store) ReplaceAccountRollout(ctx context.Context, token string, scope id
 			return err
 		}
 		for _, rule := range rules {
-			if site != "" && (rule.Region != site || (rule.Action != scaleWorkload && rule.Action != restartWorkload && rule.Action != setNodeScheduling)) {
+			if site != "" && (rule.Region != site || (rule.Action != scaleWorkload && rule.Action != restartWorkload && rule.Action != setNodeScheduling && rule.Action != drainNode)) {
 				return identity.ErrAccountInvalid
 			}
 		}

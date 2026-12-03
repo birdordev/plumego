@@ -90,7 +90,7 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 				return ErrConflict
 			}
 			access, err = authorizeInstanceObservation(ctx, tx, actor, op, ownership, credential, volumeRevision)
-		} else if op.ResourceKind == provider.BareMetal || op.Action == retireInstance || op.Action == revokeSecurityRule || op.Action == deleteImage || isNetworkDeletion(op.Action) || op.Action == deleteSnapshot || op.Action == rollbackSnapshot || op.Action == releaseElasticIP || isElasticIPBinding(op.Action) || isLoadBalancerMutation(op.Action) || isDNSRecordMutation(op.Action) || op.Action == scaleWorkload || op.Action == restartWorkload || op.Action == setNodeScheduling || op.Action == renameDatabaseInstance || op.Action == createDatabaseBackup || op.Action == renameCacheInstance || op.Action == createCacheBackup || op.Action == recoverCacheInstance || op.Action == resizeVolume || op.Action == resizeInstance || isBucketSettingMutation(op.Action) || op.Action == releaseVolume {
+		} else if op.ResourceKind == provider.BareMetal || op.Action == retireInstance || op.Action == revokeSecurityRule || op.Action == deleteImage || isNetworkDeletion(op.Action) || op.Action == deleteSnapshot || op.Action == rollbackSnapshot || op.Action == releaseElasticIP || isElasticIPBinding(op.Action) || isLoadBalancerMutation(op.Action) || isDNSRecordMutation(op.Action) || op.Action == scaleWorkload || op.Action == restartWorkload || op.Action == setNodeScheduling || op.Action == drainNode || op.Action == renameDatabaseInstance || op.Action == createDatabaseBackup || op.Action == renameCacheInstance || op.Action == createCacheBackup || op.Action == recoverCacheInstance || op.Action == resizeVolume || op.Action == resizeInstance || isBucketSettingMutation(op.Action) || op.Action == releaseVolume {
 			access, err = identity.NewStore(tx).AuthorizeAccount(ctx, actor, op.Account, identity.View)
 		} else {
 			access, err = authorizeLaunchObservation(ctx, tx, actor, op.Account)
@@ -259,6 +259,17 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			query = `UPDATE cmp_workload_restart_intents SET observation_reviewer=$2,
 				observation_membership_revision=$3,observation_credential_revision=$4 WHERE operation_id=$1`
 		}
+		if op.Action == drainNode {
+			dispatched, err := instanceDispatchRecorded(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if !dispatched {
+				return ErrConflict
+			}
+			query = `UPDATE cmp_node_drain_intents SET observation_reviewer=$2,
+				observation_membership_revision=$3,observation_credential_revision=$4 WHERE operation_id=$1`
+		}
 		if op.Action == setNodeScheduling {
 			dispatched, err := instanceDispatchRecorded(ctx, tx, id)
 			if err != nil {
@@ -334,7 +345,7 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 				reason = volumeObservationRestarted
 			}
 		}
-		if request.RepairQueue || instance || op.Action == restartWorkload || op.Action == setNodeScheduling || (op.Action == retireInstance && access.Provider == provider.TencentCVM) {
+		if request.RepairQueue || instance || op.Action == restartWorkload || op.Action == setNodeScheduling || op.Action == drainNode || (op.Action == retireInstance && access.Provider == provider.TencentCVM) {
 			if err := s.repairObservationTask(ctx, tx, actor, op, access.Provider, queueStatus == ""); err != nil {
 				return err
 			}
