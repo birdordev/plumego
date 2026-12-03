@@ -14,11 +14,12 @@ const RedfishPowerEvidenceMigration = "0319_redfish_power_evidence"
 const RedfishPXEEvidenceMigration = "0320_redfish_pxe_evidence"
 
 type BareMetalChangeAdmission struct {
-	CredentialRevision    int64  `json:"credential_revision,string"`
-	OwnershipRevision     int64  `json:"ownership_revision,string"`
-	CurrentRemoteIdentity string `json:"current_remote_identity,omitempty"`
-	IndependentlyApproved bool   `json:"independently_approved"`
-	DeploymentBoot        bool   `json:"deployment_boot"`
+	Handoff               *BareMetalChangeHandoff `json:"handoff,omitempty"`
+	CredentialRevision    int64                   `json:"credential_revision,string"`
+	OwnershipRevision     int64                   `json:"ownership_revision,string"`
+	CurrentRemoteIdentity string                  `json:"current_remote_identity,omitempty"`
+	IndependentlyApproved bool                    `json:"independently_approved"`
+	DeploymentBoot        bool                    `json:"deployment_boot"`
 }
 
 func readBareMetalChangeAdmission(ctx context.Context, tx *sql.Tx, actor identity.Scope, op *Operation) error {
@@ -49,6 +50,12 @@ func readBareMetalChangeAdmission(ctx context.Context, tx *sql.Tx, actor identit
 			return err
 		case current.OwnershipRevision != admission.OwnershipRevision:
 			admission.CurrentRemoteIdentity = ""
+		}
+	}
+	if admission.CurrentRemoteIdentity == "" && op.Status == "succeeded" {
+		admission.Handoff, err = readBareMetalHandoff(ctx, tx, actor, op.ID)
+		if err != nil {
+			return err
 		}
 	}
 	if pxe {

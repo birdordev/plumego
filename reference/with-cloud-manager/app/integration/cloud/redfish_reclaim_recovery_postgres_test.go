@@ -19,7 +19,7 @@ import (
 
 func checkBareMetalReclaimRecovery(t *testing.T, db *sql.DB, reviewer, site, revision, input, claim, receipt, priorDigest, transfer string,
 	dial func([]string, string, string, any) error,
-	call func(string, string, string, string, string, string, string, int) *httptest.ResponseRecorder, scan func()) {
+	call func(string, string, string, string, string, string, string, int) *httptest.ResponseRecorder, scan, afterRotation func()) {
 	t.Helper()
 	apply := func(query string) {
 		t.Helper()
@@ -82,6 +82,7 @@ func checkBareMetalReclaimRecovery(t *testing.T, db *sql.DB, reviewer, site, rev
 	post("/recovery/approval", actor, decision("recover-1", "approve"), 403)
 	post("/recovery/approval", reviewer, decision("recover-1", "approve"), 409)
 	apply(`UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1 WHERE (tenant_id,account_id)=('tenant','bmc')`)
+	afterRotation()
 	post("/recovery/approval", reviewer, decision("recover-1", "approve"), 412)
 	post("/recovery/approval", reviewer, decision("recover-1", "reject"), 200)
 	post("/recovery/approval", reviewer, decision("recover-1", "approve"), 409)

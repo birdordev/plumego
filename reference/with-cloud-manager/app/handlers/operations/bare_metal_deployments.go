@@ -17,7 +17,7 @@ func BareMetalDeploymentHints(hints map[string]openapi.Op, op func(string, strin
 	register.Body = transport.ServiceCatalogBody([]string{"stage_operation", "boot_operation", "image_sha256", "installer_id"}, false)
 	register.Responses["412"] = openapi.Response{Description: "account or asset generation changed"}
 	hints["POST "+DeploymentsRoute] = register
-	hints["GET "+DeploymentRoute] = op("getBareMetalDeployment", "200", "View the deployment and installation receipt", false)
+	hints["GET "+DeploymentRoute] = op("getBareMetalDeployment", "200", "View the deployment and installation receipt, including installed receipts bound to a completed reclaim handoff in the original project", false)
 	receipt := op("recordBareMetalDeploymentReceipt", "200", "Installation result and evidence digest registered", true)
 	receipt.Security = []openapi.SecurityRequirement{{"serviceBearer": {}}}
 	receipt.Body = transport.ServiceCatalogBody([]string{"system_id", "image_sha256", "result", "evidence_sha256"}, false)

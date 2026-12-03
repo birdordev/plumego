@@ -16,7 +16,7 @@ import (
 func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, reviewer string, dial func([]string, string, string, any) error,
 	call func(string, string, string, string, string, int) *httptest.ResponseRecorder,
 	submit func(string, string, string, int) operations.Operation, approve func(operations.Operation),
-	wait func(operations.Operation, string) operations.Operation) {
+	wait func(operations.Operation, string) operations.Operation) operations.BareMetalDeployment {
 	t.Helper()
 	const installer = "fixture-redfish-site-installer-token"
 	digest := sha256.Sum256([]byte(installer))
@@ -180,4 +180,5 @@ func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFix
 	cancelPXE := submit("/bare-metal/pxe", "cancel-after-installer-revocation", provider.CancelBareMetalPXE, 202)
 	approve(cancelPXE)
 	wait(cancelPXE, "succeeded")
+	return published
 }

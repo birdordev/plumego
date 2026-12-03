@@ -17,7 +17,7 @@ type BareMetalDeploymentView struct {
 func bareMetalDeploymentForBoot(ctx context.Context, tx *sql.Tx, actor identity.Scope, op Operation) (*BareMetalDeploymentView, error) {
 	d, err := deploymentByBoot(ctx, tx, actor, op.ID)
 	if err == nil {
-		_, err := inventory.ReadBareMetalTarget(ctx, tx, actor, d.Account, d.Site, d.SystemID)
+		err := authorizeBareMetalDeploymentRead(ctx, tx, actor, d)
 		if errors.Is(err, identity.ErrForbidden) {
 			return nil, nil
 		}
@@ -46,6 +46,21 @@ func bareMetalDeploymentForBoot(ctx context.Context, tx *sql.Tx, actor identity.
 		return nil, err
 	}
 	return deploymentStageForBoot(ctx, tx, actor, op.ID, target)
+}
+
+func authorizeBareMetalDeploymentRead(ctx context.Context, tx *sql.Tx, actor identity.Scope, d deploymentRecord) error {
+	_, err := inventory.ReadBareMetalTarget(ctx, tx, actor, d.Account, d.Site, d.SystemID)
+	if !errors.Is(err, identity.ErrForbidden) || d.State != "installed" || d.RecordedAt == nil {
+		return err
+	}
+	handoff, err := readBareMetalHandoff(ctx, tx, actor, d.BootOperation)
+	if err != nil {
+		return err
+	}
+	if handoff == nil || d.RecordedAt.After(handoff.RequestedAt) {
+		return identity.ErrForbidden
+	}
+	return nil
 }
 
 func deploymentStageForBoot(ctx context.Context, tx *sql.Tx, actor identity.Scope, id string, target inventory.MutationTarget) (*BareMetalDeploymentView, error) {

@@ -88,8 +88,7 @@ func (s Store) GetBareMetalDeployment(ctx context.Context, token string, scope i
 		if err != nil {
 			return err
 		}
-		_, err = inventory.ReadBareMetalTarget(ctx, tx, actor, d.Account, d.Site, d.SystemID)
-		return err
+		return authorizeBareMetalDeploymentRead(ctx, tx, actor, d)
 	})
 	return d.BareMetalDeployment, err
 }

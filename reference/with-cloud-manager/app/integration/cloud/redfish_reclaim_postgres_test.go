@@ -11,7 +11,7 @@ import (
 	"with-cloud-manager/internal/operations"
 )
 
-func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, reviewer, revision, apiURL string,
+func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, deployment operations.BareMetalDeployment, reviewer, revision, apiURL string,
 	dial func([]string, string, string, any) error,
 	call func(string, string, string, string, string, string, string, int) *httptest.ResponseRecorder, scan func()) {
 	t.Helper()
@@ -116,6 +116,7 @@ func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixtur
 	}
 	call(project, "/assets/ownership", actor, "PATCH", revision, "", transfer, 200)
 	state("consumed")
+	checkRedfishHandoffHistory(t, db, deployment, r.ID, call)
 	archive.verify(t, apiURL, actor)
 	var audits int
 	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_project_audit
@@ -130,7 +131,9 @@ func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixtur
 	back := strings.Replace(transfer, `"target_project":"other"`, `"target_project":"project"`, 1)
 	otherRevision := strconv.Quote(strconv.FormatInt(ownership, 10))
 	call("other", "/assets/ownership", actor, "PATCH", otherRevision, "", back, 409)
-	checkBareMetalReclaimRecovery(t, db, reviewer, site, otherRevision, input, claim, receipt, digest, back, dial, call, scan)
+	checkBareMetalReclaimRecovery(t, db, reviewer, site, otherRevision, input, claim, receipt, digest, back, dial, call, scan, func() {
+		assertRedfishHandoffHistoryDenied(t, deployment, call)
+	})
 }
 
 func checkConcurrentReclaimClaims(t *testing.T, dial func([]string, string, string, any) error, id, token, body string) {

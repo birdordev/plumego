@@ -344,10 +344,10 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 		}
 		return json.Unmarshal(output.Bytes(), result)
 	}
-	checkBareMetalDeployment(t, db, fixture, reviewer, dial, func(project, uri, token, verb, input string, status int) *httptest.ResponseRecorder {
+	deployment := checkBareMetalDeployment(t, db, fixture, reviewer, dial, func(project, uri, token, verb, input string, status int) *httptest.ResponseRecorder {
 		return call(project, uri, token, verb, "", "", input, status)
 	}, submitAt, approve, wait)
-	checkBareMetalReclaim(t, db, fixture, reviewer, revision, api.URL, dial, call, scan)
+	checkBareMetalReclaim(t, db, fixture, deployment, reviewer, revision, api.URL, dial, call, scan)
 	var ownership int64
 	if err := db.QueryRowContext(ctx, `SELECT revision FROM cmp_asset_ownership
 		WHERE (external_id,project_id)=($1,$2)`, powerSystem, project).Scan(&ownership); err != nil {

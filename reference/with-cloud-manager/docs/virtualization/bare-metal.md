@@ -110,6 +110,8 @@ cloud-manager operations report-deployment TENANT PROJECT DEPLOYMENT < receipt.j
 
 [Redfish 裸金属部署验收](../acceptance/release.md#redfish-裸金属部署验收) 将安装证据原件与已批准的镜像、PXE 配置操作、实际部署开机及安装器回执绑定。
 
+设备完成清理并跨项目交接后，原项目持有同一有效账号代次的读权限时，可以通过 `get-deployment` 查阅回收申请前已记录的安装回执。成功的旧操作在 `bare_metal_power_admission` 或 `bare_metal_pxe_admission` 下提供 `handoff`，包含回收 ID、账号绑定的 Redfish 身份和回收申请时间。历史关联以 `0321_bare_metal_reclaim_transfer` 保存的归属事件为证，当前设备访问按当前归属授权。
+
 ### 裸金属清理与回收
 
 应用迁移 `0121_bare_metal_reclaims` 后更新 API 和 Worker。平台开机操作一旦进入派发或确认成功，即使派发之后超时或结果未知，设备的每次跨项目转移都要取得本次清理凭证。管理员先关机并确认当前站点盘点显示关机，随后提交账号、地域、物理 UUID 和站点清理服务主体。后者须是项目内启用的只读服务主体。申请需要当前资产归属版本和幂等键。

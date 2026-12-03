@@ -184,6 +184,7 @@ platform:
   signed-redfish-deployment-release: same-system-pxe-and-boot-lifecycle-with-primary-backed-installation-receipt-and-archived-installer-digest
   redfish-reclaim: independent-site-sanitizer-claim-evidence-and-atomic-ownership-transfer
   signed-redfish-reclaim-handoff: sanitization-and-isolation-proof-with-a-primary-backed-binding-to-the-approved-destination-transfer
+  redfish-handoff-history: original-project-readonly-installation-and-operation-evidence-bound-to-consumed-reclaim-and-current-account-authorization
   redfish-reclaim-recovery: revoked-claim-isolation-evidence-independent-review-and-fresh-offline-observation
   redfish-reclaim-console: project-scoped-current-record-request-recovery-review-and-versioned-transfer
   redfish-target-environment: pending-physical-bmc-validation
