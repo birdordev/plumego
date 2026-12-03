@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -81,11 +82,11 @@ func (PowerOperator) ApplyInstance(context.Context, provider.Scope, string, stri
 	return "", &provider.Failure{Kind: provider.Unsupported}
 }
 
-func (c PowerOperator) PrepareInstancePower(ctx context.Context, scope provider.Scope, id, action string) (func(context.Context) (string, error), error) {
+func (c PowerOperator) PrepareBareMetalPower(ctx context.Context, scope provider.Scope, id, action string) (provider.BareMetalDispatch, error) {
 	return c.preparePower(ctx, scope, id, action, false)
 }
 
-func (c PowerOperator) PrepareBareMetalDeploymentBoot(ctx context.Context, scope provider.Scope, id string) (func(context.Context) (string, error), error) {
+func (c PowerOperator) PrepareBareMetalDeploymentBoot(ctx context.Context, scope provider.Scope, id string) (provider.BareMetalDispatch, error) {
 	if !c.config.AllowPXE {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
@@ -97,7 +98,7 @@ func (c PowerOperator) ObserveBareMetalDeploymentBoot(ctx context.Context, scope
 	return err == nil && machine.status() == "on" && machine.Boot.Enabled == "Disabled", err
 }
 
-func (c PowerOperator) preparePower(ctx context.Context, scope provider.Scope, id, action string, deployment bool) (func(context.Context) (string, error), error) {
+func (c PowerOperator) preparePower(ctx context.Context, scope provider.Scope, id, action string, deployment bool) (provider.BareMetalDispatch, error) {
 	if !c.config.AllowPower {
 		return nil, &provider.Failure{Kind: provider.PowerDisabled}
 	}
@@ -122,28 +123,28 @@ func (c PowerOperator) preparePower(ctx context.Context, scope provider.Scope, i
 			return nil, err
 		}
 	}
-	return func(ctx context.Context) (string, error) {
+	return func(ctx context.Context) (time.Time, error) {
 		latest, err := c.readSystem(ctx, resource)
 		if err != nil {
-			return "", err
+			return time.Time{}, err
 		}
 		if latest.Type != "Physical" || !strings.EqualFold(latest.UUID, id) {
-			return "", &provider.Failure{Kind: provider.PreconditionFailed}
+			return time.Time{}, &provider.Failure{Kind: provider.PreconditionFailed}
 		}
 		if deployment && (latest.status() != before || !latest.Boot.oncePXE()) {
-			return "", &provider.Failure{Kind: provider.PreconditionFailed}
+			return time.Time{}, &provider.Failure{Kind: provider.PreconditionFailed}
 		}
 		if latest.status() == after {
-			return "", &provider.Failure{Kind: provider.PowerAlreadyInState}
+			return time.Time{}, &provider.Failure{Kind: provider.PowerAlreadyInState}
 		}
 		if latest.status() != before {
-			return "", &provider.Failure{Kind: provider.PreconditionFailed}
+			return time.Time{}, &provider.Failure{Kind: provider.PreconditionFailed}
 		}
 		target, err := c.resetTarget(ctx, resource, latest.Actions.Reset, reset)
 		if err != nil {
-			return "", err
+			return time.Time{}, err
 		}
-		return "", c.submitReset(ctx, target, reset)
+		return c.submitReset(ctx, target, reset)
 	}, nil
 }
 
@@ -188,31 +189,33 @@ func (c PowerOperator) resetTarget(ctx context.Context, resource *url.URL, actio
 	return target, nil
 }
 
-func (c PowerOperator) submitReset(ctx context.Context, target *url.URL, reset string) error {
+func (c PowerOperator) submitReset(ctx context.Context, target *url.URL, reset string) (time.Time, error) {
 	payload, err := json.Marshal(map[string]string{"ResetType": reset})
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base.ResolveReference(target).String(), bytes.NewReader(payload))
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	request.GetBody = nil
 	request.SetBasicAuth(c.config.User, c.config.Password)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("OData-Version", "4.0")
 	if err := c.verifyWrite(ctx); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	response, err := c.http.Do(request)
 	if err != nil {
-		return &provider.Failure{Kind: provider.OutcomeUnknown}
+		return time.Time{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 	}
 	defer func() { _ = response.Body.Close() }()
 	switch response.StatusCode {
-	case http.StatusOK, http.StatusAccepted, http.StatusNoContent:
-		return nil
+	case http.StatusAccepted:
+		return observationNotBefore(response), nil
+	case http.StatusOK, http.StatusNoContent:
+		return time.Time{}, nil
 	default:
-		return &provider.Failure{Kind: provider.OutcomeUnknown}
+		return time.Time{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 	}
 }

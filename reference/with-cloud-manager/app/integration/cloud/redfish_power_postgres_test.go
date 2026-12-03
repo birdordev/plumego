@@ -170,27 +170,38 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	worker, cancel := context.WithCancel(ctx)
-	done := make(chan error, 1)
-	go func() {
-		done <- operations.NewStore(workerDB).WithDispatchRevision(workerBuild).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
-			return cloud.ConnectOperator(ctx, binding, path)
-		})
-	}()
-	defer func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
+	startWorker := func() func() {
+		worker, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() {
+			done <- operations.NewStore(workerDB).WithDispatchRevision(workerBuild).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+				return cloud.ConnectOperator(ctx, binding, path)
+			})
+		}()
+		return func() {
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Error(err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("worker did not stop")
 			}
-		case <-time.After(5 * time.Second):
-			t.Error("worker did not stop")
 		}
-	}()
+	}
+	stopWorker := startWorker()
+	defer func() { stopWorker() }()
 	wait := func(op operations.Operation, status string) operations.Operation {
 		t.Helper()
 		return waitFixturePower(t, db, store, scope, actor, op.ID, status, true)
+	}
+	assertDeferred := func(op operations.Operation) {
+		t.Helper()
+		got := waitFixturePower(t, db, store, scope, actor, op.ID, "observing", false)
+		stopWorker()
+		stopWorker = startWorker()
+		assertRedfishObservationDelay(t, db, got)
 	}
 	approve(op)
 	if got := wait(op, "failed"); got.OutcomeReason != "provider_power_disabled" || fixture.writes.Load() != 0 {
@@ -304,7 +315,9 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 		t.Fatal("already-on system received a redundant power request")
 	}
 	op = submit("graceful-shutdown", "shutdown-bare-metal", 202)
+	fixture.asyncReceipt.Store(true)
 	approve(op)
+	assertDeferred(op)
 	wait(op, "succeeded")
 	assertRedfishPowerLedger(t, store, scope, actor, op.ID, workerBuild, "provider_accepted")
 	if fixture.on.Load() || fixture.writes.Load() != 2 {
@@ -356,7 +369,7 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 		saveProfile()
 	}, func(key, action string, status int) operations.Operation {
 		return submitAt("/bare-metal/pxe", key, action, status)
-	}, approve, wait, armConfirmation, assertConfirmation)
+	}, approve, wait, armConfirmation, assertConfirmation, assertDeferred)
 	dial := func(args []string, token, input string, result any) error {
 		var output bytes.Buffer
 		if err := commands.RunOperationsClient(ctx, args, api.URL, token, strings.NewReader(input), &output, nil); err != nil {
@@ -366,7 +379,7 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 	}
 	deployment := checkBareMetalDeployment(t, db, fixture, reviewer, dial, func(project, uri, token, verb, input string, status int) *httptest.ResponseRecorder {
 		return call(project, uri, token, verb, "", "", input, status)
-	}, submitAt, approve, wait)
+	}, submitAt, approve, wait, assertDeferred)
 	checkBareMetalReclaim(t, db, fixture, deployment, reviewer, revision, api.URL, dial, call, scan)
 	var ownership int64
 	if err := db.QueryRowContext(ctx, `SELECT revision FROM cmp_asset_ownership

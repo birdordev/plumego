@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -35,7 +36,7 @@ func (b bootOverride) observation() string {
 	}
 }
 
-func (c PowerOperator) PrepareBareMetalPXE(ctx context.Context, scope provider.Scope, id, action string) (func(context.Context) (string, error), error) {
+func (c PowerOperator) PrepareBareMetalPXE(ctx context.Context, scope provider.Scope, id, action string) (provider.BareMetalDispatch, error) {
 	if !c.config.AllowPXE {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
@@ -50,22 +51,22 @@ func (c PowerOperator) PrepareBareMetalPXE(ctx context.Context, scope provider.S
 	if err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context) (string, error) {
+	return func(ctx context.Context) (time.Time, error) {
 		latest, err := c.readSystem(ctx, resource)
 		if err != nil {
-			return "", err
+			return time.Time{}, err
 		}
 		if latest.Type != "Physical" || !strings.EqualFold(latest.UUID, id) {
-			return "", pxeConflict()
+			return time.Time{}, pxeConflict()
 		}
 		payload, needed, err := pxeChange(latest, action)
 		if err != nil {
-			return "", err
+			return time.Time{}, err
 		}
 		if !needed {
-			return "", &provider.Failure{Kind: provider.BootOverrideAlreadyInState}
+			return time.Time{}, &provider.Failure{Kind: provider.BootOverrideAlreadyInState}
 		}
-		return "", c.patchBoot(ctx, resource, latest.etag, payload)
+		return c.patchBoot(ctx, resource, latest.etag, payload)
 	}, nil
 }
 
@@ -108,10 +109,10 @@ func (c PowerOperator) ObserveBareMetalPXE(ctx context.Context, scope provider.S
 	return machine.Boot.Enabled == "Disabled", nil
 }
 
-func (c PowerOperator) patchBoot(ctx context.Context, target *url.URL, etag string, payload []byte) error {
+func (c PowerOperator) patchBoot(ctx context.Context, target *url.URL, etag string, payload []byte) (time.Time, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPatch, c.base.ResolveReference(target).String(), bytes.NewReader(payload))
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	request.GetBody = nil
 	request.SetBasicAuth(c.config.User, c.config.Password)
@@ -119,19 +120,21 @@ func (c PowerOperator) patchBoot(ctx context.Context, target *url.URL, etag stri
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("OData-Version", "4.0")
 	if err := c.verifyWrite(ctx); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	response, err := c.http.Do(request)
 	if err != nil {
-		return &provider.Failure{Kind: provider.OutcomeUnknown}
+		return time.Time{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 	}
 	defer func() { _ = response.Body.Close() }()
 	switch response.StatusCode {
-	case http.StatusOK, http.StatusAccepted, http.StatusNoContent:
-		return nil
+	case http.StatusAccepted:
+		return observationNotBefore(response), nil
+	case http.StatusOK, http.StatusNoContent:
+		return time.Time{}, nil
 	case http.StatusConflict, http.StatusPreconditionFailed:
-		return pxeConflict()
+		return time.Time{}, pxeConflict()
 	default:
-		return &provider.Failure{Kind: provider.OutcomeUnknown}
+		return time.Time{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 	}
 }

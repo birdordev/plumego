@@ -113,7 +113,7 @@ func (s Store) processBareMetalPower(ctx context.Context, task mq.Task, w work, 
 				return false, s.endUnavailable(ctx, task, w)
 			}
 			apply, err := operator.PrepareBareMetalPXE(ctx, scope, w.AssetID, w.Action)
-			return s.dispatchSingleMutation(ctx, task, w, apply, err, "bare_metal_pxe")
+			return s.dispatchBareMetalMutation(ctx, task, w, apply, err, "bare_metal_pxe")
 		}
 		if w.bareMetalDeployment {
 			operator, ok := client.(provider.BareMetalDeploymentOperator)
@@ -121,9 +121,9 @@ func (s Store) processBareMetalPower(ctx context.Context, task mq.Task, w work, 
 				return false, s.endUnavailable(ctx, task, w)
 			}
 			apply, err := operator.PrepareBareMetalDeploymentBoot(ctx, scope, w.AssetID)
-			return s.dispatchSingleMutation(ctx, task, w, apply, err, "bare_metal_deployment")
+			return s.dispatchBareMetalMutation(ctx, task, w, apply, err, "bare_metal_deployment")
 		}
-		if _, ok := client.(provider.InstancePowerPreparer); !ok {
+		if _, ok := client.(provider.BareMetalPowerPreparer); !ok {
 			return false, s.endUnavailable(ctx, task, w)
 		}
 		return s.dispatchInstance(ctx, task, w, client, scope)

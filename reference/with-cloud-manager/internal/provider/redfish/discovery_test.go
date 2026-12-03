@@ -110,7 +110,7 @@ func TestDiscoverRedfishEmptySystemSlots(t *testing.T) {
 			}
 			if tc.slotStatus == "absent" {
 				power := PowerOperator{Client: client}
-				dispatch, err := power.PrepareInstancePower(t.Context(), scope, slotID, "power-on-bare-metal")
+				dispatch, err := power.PrepareBareMetalPower(t.Context(), scope, slotID, "power-on-bare-metal")
 				if dispatch != nil || !provider.IsFailure(err, provider.PreconditionFailed) {
 					t.Fatalf("power preparation accepted an absent blade: %v", err)
 				}

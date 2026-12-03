@@ -25,6 +25,7 @@ type redfishPowerFixture struct {
 	pxeWrites                               atomic.Int32
 	bootMode                                atomic.Int32
 	weakETag, pxeConflict, dropPXE          atomic.Bool
+	asyncReceipt                            atomic.Bool
 	revokeApproval                          func() error
 	readHook                                atomic.Pointer[redfishReadHook]
 }
@@ -147,7 +148,7 @@ func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http
 			}
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		f.writeReceipt(w)
 	default:
 		t.Errorf("unexpected Redfish target: %s", r.URL.Path)
 		w.WriteHeader(http.StatusNotFound)
@@ -199,6 +200,16 @@ func (f *redfishPowerFixture) patchPXE(t *testing.T, w http.ResponseWriter, r *h
 		if err := conn.Close(); err != nil {
 			t.Error(err)
 		}
+		return
+	}
+	f.writeReceipt(w)
+}
+
+func (f *redfishPowerFixture) writeReceipt(w http.ResponseWriter) {
+	if f.asyncReceipt.CompareAndSwap(true, false) {
+		w.Header().Set("Retry-After", "120")
+		w.Header().Set("Location", "/redfish/v1/TaskService/TaskMonitors/fixture")
+		w.WriteHeader(http.StatusAccepted)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

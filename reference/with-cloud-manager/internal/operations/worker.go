@@ -78,6 +78,7 @@ type work struct {
 }
 
 const accountingTimeout = pgretry.QueryTimeout
+const workerRetryDelay = 15 * time.Second
 
 func (s Store) RunWorker(ctx context.Context, connect ConnectOperator) error {
 	return pgretry.Run(ctx, "operation worker", func(ctx context.Context) (bool, error) {
@@ -122,7 +123,7 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 	if worker.readBudget != nil && worker.readBudget.blocked != nil {
 		err = worker.readBudget.blocked
 	}
-	if errors.Is(err, mq.ErrLeaseLost) || errors.Is(err, errDispatchDeferred) || errors.Is(err, errWorkloadDeferred) {
+	if errors.Is(err, mq.ErrLeaseLost) || errors.Is(err, errDispatchDeferred) || errors.Is(err, errWorkloadDeferred) || errors.Is(err, errObservationDeferred) {
 		return true, nil
 	}
 	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
@@ -171,7 +172,7 @@ func (s Store) finishWorkerTask(ctx context.Context, task mq.Task, retry bool) e
 		return err
 	}
 	if retry {
-		return s.queue.Release(ctx, task.ID, task.LeaseOwner, mq.ReleaseOptions{Now: now, RetryAt: now.Add(15 * time.Second)})
+		return s.queue.Release(ctx, task.ID, task.LeaseOwner, mq.ReleaseOptions{Now: now, RetryAt: now.Add(workerRetryDelay)})
 	}
 	return s.queue.Ack(ctx, task.ID, task.LeaseOwner, now)
 }
@@ -391,7 +392,20 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 	var prepareSend func() (func(context.Context) (string, error), error)
 	var remote provider.Object
 	var preservedDisks *provider.PreservedDeletionDisks
-	if w.Action == "delete" && preservesDeletionDisks(scope.Provider) {
+	var observeNotBefore time.Time
+	if preparer, ok := client.(provider.BareMetalPowerPreparer); ok && w.ResourceKind == provider.BareMetal {
+		prepareSend = func() (func(context.Context) (string, error), error) {
+			dispatch, err := preparer.PrepareBareMetalPower(ctx, scope, w.AssetID, w.Action)
+			if err != nil || dispatch == nil {
+				return nil, err
+			}
+			return func(ctx context.Context) (string, error) {
+				var err error
+				observeNotBefore, err = dispatch(ctx)
+				return "", err
+			}, nil
+		}
+	} else if w.Action == "delete" && preservesDeletionDisks(scope.Provider) {
 		prepareSend = func() (func(context.Context) (string, error), error) {
 			preserver, ok := client.(provider.InstanceDeletionPreserver)
 			if !ok {
@@ -421,7 +435,7 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 		prepareSend = func() (func(context.Context) (string, error), error) {
 			return preparer.PrepareInstanceDeletion(ctx, scope, w.AssetID)
 		}
-	} else if preparer, ok := client.(provider.InstancePowerPreparer); ok && (instancePowerAction(w.Action) || w.ResourceKind == provider.BareMetal) {
+	} else if preparer, ok := client.(provider.InstancePowerPreparer); ok && instancePowerAction(w.Action) {
 		prepareSend = func() (func(context.Context) (string, error), error) {
 			return preparer.PrepareInstancePower(ctx, scope, w.AssetID, w.Action)
 		}
@@ -501,6 +515,9 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
 	defer cancel()
+	if callErr == nil && !observeNotBefore.IsZero() {
+		return false, s.recordRedfishAcceptance(cleanup, task, observeNotBefore)
+	}
 	err = s.transition(cleanup, task, "applying", state, reason, requestID)
 	return !terminal(state), err
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/birdordev/plumego/x/messaging/mq"
 
@@ -12,8 +13,9 @@ import (
 )
 
 type singleMutationReceipt struct {
-	requestID string
-	persist   func(context.Context, *sql.Tx) error
+	requestID        string
+	persist          func(context.Context, *sql.Tx) error
+	observeNotBefore time.Time
 }
 
 func (s Store) dispatchSingleMutation(ctx context.Context, task mq.Task, w work, apply func(context.Context) (string, error), err error, reason string) (bool, error) {
@@ -101,6 +103,9 @@ func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, 
 		reason = "boot_override_not_applied"
 	case callErr != nil:
 		reason = "submission_outcome_unknown"
+	}
+	if callErr == nil && !receipt.observeNotBefore.IsZero() {
+		return false, s.recordRedfishAcceptance(cleanup, task, receipt.observeNotBefore)
 	}
 	if callErr != nil || receipt.persist == nil {
 		return true, s.transition(cleanup, task, "applying", "observing", reason, receipt.requestID)

@@ -10,7 +10,7 @@ import (
 
 func checkRedfishPXE(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, enable func(),
 	submit func(string, string, int) operations.Operation, approve func(operations.Operation),
-	wait func(operations.Operation, string) operations.Operation, armConfirmation, assertConfirmation func(operations.Operation)) {
+	wait func(operations.Operation, string) operations.Operation, armConfirmation, assertConfirmation, assertDeferred func(operations.Operation)) {
 	t.Helper()
 	stage, cancel := provider.StageBareMetalPXE, provider.CancelBareMetalPXE
 	submit("invalid-pxe-action", "power-on-bare-metal", 400)
@@ -94,7 +94,14 @@ func checkRedfishPXE(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, ena
 	if fixture.pxeWrites.Load() != 1 {
 		t.Fatal("existing one-time boot override was written again")
 	}
-	assertLedger(runWithCommitFault("cancel-pxe", cancel), "provider_accepted")
+	op := submitPending("cancel-pxe", cancel)
+	fixture.asyncReceipt.Store(true)
+	armConfirmation(op)
+	approve(op)
+	assertDeferred(op)
+	op = wait(op, "succeeded")
+	assertConfirmation(op)
+	assertLedger(op, "provider_accepted")
 	if fixture.pxeWrites.Load() != 2 || fixture.bootMode.Load() != 0 || fixture.on.Load() {
 		t.Fatal("cancellation changed power or did not disable the boot override")
 	}

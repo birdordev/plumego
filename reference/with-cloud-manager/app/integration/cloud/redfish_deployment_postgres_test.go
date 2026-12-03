@@ -16,7 +16,7 @@ import (
 func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFixture, reviewer string, dial func([]string, string, string, any) error,
 	call func(string, string, string, string, string, int) *httptest.ResponseRecorder,
 	submit func(string, string, string, int) operations.Operation, approve func(operations.Operation),
-	wait func(operations.Operation, string) operations.Operation) operations.BareMetalDeployment {
+	wait func(operations.Operation, string) operations.Operation, assertDeferred func(operations.Operation)) operations.BareMetalDeployment {
 	t.Helper()
 	const installer = "fixture-redfish-site-installer-token"
 	digest := sha256.Sum256([]byte(installer))
@@ -117,9 +117,11 @@ func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFix
 	}
 	var approved operations.Operation
 	approveArgs := []string{"approve", "tenant", "project", boot.ID, "--decision", "approve", "--deployment-id", d.ID}
+	fixture.asyncReceipt.Store(true)
 	if err := dial(approveArgs, reviewer, "", &approved); err != nil || approved.ID != boot.ID {
 		t.Fatalf("bound CLI approval failed: %+v %v", approved, err)
 	}
+	assertDeferred(boot)
 	wait(boot, "succeeded")
 	submit("/bare-metal/power", "deployment-lock", "shutdown-bare-metal", 409)
 	call("project", base+"/receipt", installer, "POST", strings.Replace(payload, powerSystem, powerBMC, 1), 409)
