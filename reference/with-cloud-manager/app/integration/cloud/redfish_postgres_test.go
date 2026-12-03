@@ -76,8 +76,8 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 			if fault.Load() == 1 {
 				id = firstID
 			}
-			write(`{"UUID":"` + id + `","Systems":{"@odata.id":"` + systems + `"},"RedfishVersion":"1.16.0","Managers":{"@odata.id":"` + managers + `"}}`)
-		case systems:
+			write(`{"UUID":"` + id + `","Systems":{"@odata.id":"` + systems + `/"},"RedfishVersion":"1.16.0","Managers":{"@odata.id":"` + managers + `"}}`)
+		case systems + "/":
 			if fault.CompareAndSwap(8, 0) {
 				if _, err := db.ExecContext(r.Context(), `UPDATE cmp_cloud_accounts
 					SET credential_revision=credential_revision+1 WHERE (tenant_id,account_id)=('tenant','bmc')`); err != nil {
@@ -96,7 +96,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 				}
 				lastAuthorizedRead.Store(reads.Load())
 			}
-			next := systems + "?page=2"
+			next := "//" + r.Host + systems + "?page=2"
 			if fault.Load() == 4 {
 				next = "https://192.0.2.10/redfish/v1/Systems?page=2"
 			}
@@ -252,12 +252,14 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	transfer(secondID, binding.Revision, 409)
-	fault.Store(2)
-	if err := cloud.RunRedfish(ctx, db, scan, path, nil); err == nil {
-		t.Fatal("incomplete inventory succeeded")
-	}
-	if body := request("GET", "project"+assets, "", 200); !strings.Contains(body, secondID) || strings.Contains(body, "missing_candidate") {
-		t.Fatalf("incomplete scan changed published inventory: %s", body)
+	for _, failure := range []int32{2, 4} {
+		fault.Store(failure)
+		if err := cloud.RunRedfish(ctx, db, scan, path, nil); err == nil {
+			t.Fatalf("incomplete inventory succeeded with fault %d", failure)
+		}
+		if body := request("GET", "project"+assets, "", 200); !strings.Contains(body, secondID) || strings.Contains(body, "missing_candidate") {
+			t.Fatalf("incomplete scan changed published inventory: %s", body)
+		}
 	}
 	transfer(secondID, binding.Revision, 409)
 	fault.Store(0)

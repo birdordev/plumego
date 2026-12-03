@@ -106,7 +106,7 @@ func (c *Client) verifyServiceRoot(root serviceRoot) (string, error) {
 	if err != nil || systems.RawQuery != "" {
 		return "", invalidResponse()
 	}
-	return strings.TrimSuffix(systems.Path, "/"), nil
+	return systems.Path, nil
 }
 
 func (c *Client) Identity() string { return c.config.Identity() }
@@ -137,8 +137,16 @@ func newTransport(ca string) (*http.Transport, error) {
 }
 
 func relativeLink(value string) (*url.URL, error) {
+	target, err := parseRedfishLink(value)
+	if err != nil || target.IsAbs() || target.Host != "" {
+		return nil, invalidResponse()
+	}
+	return target, nil
+}
+
+func parseRedfishLink(value string) (*url.URL, error) {
 	target, err := url.Parse(value)
-	if err != nil || len(value) > 2048 || target.IsAbs() || target.Host != "" || target.User != nil ||
+	if err != nil || len(value) > 2048 || target.User != nil ||
 		target.Opaque != "" || target.Fragment != "" || strings.Contains(target.EscapedPath(), "%") || target.ForceQuery ||
 		!strings.HasPrefix(target.Path, rootPath) || target.Path == rootPath || strings.Contains(target.Path, "\\") {
 		return nil, invalidResponse()

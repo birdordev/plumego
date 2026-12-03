@@ -87,11 +87,12 @@ func (c *Client) ReadHardwareObservation(parent context.Context, scope provider.
 		return HardwareObservation{}, err
 	}
 	managers, err := relativeLink(root.Managers.ID)
-	if err != nil || managers.RawQuery != "" || systems != c.systems || !protocolVersion.MatchString(root.Version) {
+	systemsPath := strings.TrimSuffix(systems, "/")
+	if err != nil || managers.RawQuery != "" || systemsPath != strings.TrimSuffix(c.systems, "/") || !protocolVersion.MatchString(root.Version) {
 		return HardwareObservation{}, invalidResponse()
 	}
 	managerCollection := strings.TrimSuffix(managers.Path, "/")
-	if managerCollection == systems {
+	if managerCollection == systemsPath {
 		return HardwareObservation{}, invalidResponse()
 	}
 

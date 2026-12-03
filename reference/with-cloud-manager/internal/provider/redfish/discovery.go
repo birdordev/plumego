@@ -72,12 +72,13 @@ func (c *Client) readSystems(ctx context.Context) (provider.Page, error) {
 
 func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)) error {
 	target := &url.URL{Path: c.systems}
+	collectionPath := strings.TrimSuffix(c.systems, "/")
 	pages := map[string]bool{}
 	members := map[string]bool{}
 	ids := map[string]bool{}
 	expected := -1
 	for {
-		key := target.String()
+		key := target.RawQuery
 		if pages[key] || len(pages) >= maxCollectionPages {
 			return invalidResponse()
 		}
@@ -97,11 +98,11 @@ func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)
 		}
 		for _, member := range list.Members {
 			resource, err := relativeLink(member.ID)
-			if err != nil || resource.RawQuery != "" || strings.TrimSuffix(resource.Path, "/") == c.systems {
+			if err != nil || resource.RawQuery != "" {
 				return invalidResponse()
 			}
 			path := strings.TrimSuffix(resource.Path, "/")
-			if members[path] {
+			if path == collectionPath || members[path] {
 				return invalidResponse()
 			}
 			members[path] = true
@@ -132,12 +133,35 @@ func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)
 			}
 			return nil
 		}
-		next, err := relativeLink(list.Next)
-		if err != nil || strings.TrimSuffix(next.Path, "/") != c.systems || next.RawQuery == "" {
-			return invalidResponse()
+		next, err := c.nextSystemsPage(list.Next, collectionPath)
+		if err != nil {
+			return err
 		}
 		target = next
 	}
+}
+
+func (c *Client) nextSystemsPage(value, collectionPath string) (*url.URL, error) {
+	target, err := parseRedfishLink(value)
+	if err != nil || strings.ContainsRune(value, '#') || target.RawQuery == "" ||
+		strings.TrimSuffix(target.Path, "/") != collectionPath {
+		return nil, invalidResponse()
+	}
+	if target.IsAbs() && (target.Scheme != "https" || target.Host == "") {
+		return nil, invalidResponse()
+	}
+	if target.Host != "" && (!strings.EqualFold(target.Hostname(), c.base.Hostname()) || httpsPort(target) != httpsPort(c.base)) {
+		return nil, invalidResponse()
+	}
+	// 请求沿用配置的 HTTPS 地址，分页参数保留设备原始编码。
+	return &url.URL{Path: target.Path, RawQuery: target.RawQuery}, nil
+}
+
+func httpsPort(target *url.URL) string {
+	if port := target.Port(); port != "" {
+		return port
+	}
+	return "443"
 }
 
 func (s system) isUnpopulatedSlot() bool {
