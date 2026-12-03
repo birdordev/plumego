@@ -73,6 +73,61 @@ cloud-manager operations verify-host-fence-release lab compute \
 
 命令用项目只读凭据读取指定构建的 API，校验独立审批链、归档签名与摘要，并确认当前宿主机已恢复放置、仍绑定批准的替换代理和代次、保留批准的网络记录，且已上报正值 CPU、内存和磁盘容量。同一代次的后续容量上报也可用于核验。报表包含审批事件和测量时刻。现场团队负责在真实站点采集原始材料并审核电源隔离和网络阻断效果。
 
+## NFSv4 共享存储恢复签名验收
+
+在批准的演练池中核对两台 Linux 宿主机、同一共享导出和各自的本机池名及挂载目录。使用本轮独占的探针文件，留存同步写入后的样本原件和 SHA-256。切断与恢复由现场人员在授权环境执行，核验命令只读取归档和云管 API。
+
+```json
+{
+  "version": 1,
+  "tenant": "lab",
+  "project": "compute",
+  "site": "site-a",
+  "trial_id": "nfs-recovery-01",
+  "api_base": "https://cloud-manager.example.net",
+  "api_revision": "批准的 API Git 提交",
+  "reviewer_public_key": "独立审阅人的 Ed25519 公钥十六进制",
+  "from": "2026-11-28T08:00:00Z",
+  "until": "2026-11-28T08:30:00Z",
+  "pool": {"id": "shared-data", "server": "10.24.0.9", "export": "/kvm/compute", "capacity_mib": 524288},
+  "hosts": [
+    {"host": "host-one", "host_uuid": "feaa8a19-4765-4bb4-a383-3a1011ba0001", "generation": 1, "local_pool": "compute-a", "mount": "/mnt/kvm-a"},
+    {"host": "host-two", "host_uuid": "feaa8a19-4765-4bb4-a383-3a1011ba0002", "generation": 1, "local_pool": "compute-b", "mount": "/mnt/kvm-b"}
+  ],
+  "data_sha256": "故障前已同步写入的样本 SHA-256",
+  "witness_disk_mib": 512,
+  "max_withdrawal_ms": 120000,
+  "max_recovery_ms": 120000
+}
+```
+
+归档文件引用使用目录内相对路径 `path` 和原始字节摘要 `sha256`。时间观测使用 `{"at":"RFC3339 时间","file":{"path":"原件","sha256":"摘要"}}`。主时间线包含 `version: 1`、`trial_id`、`fault_at`、`reconnected_at`、服务端断连及恢复的 `fault_log` 引用、故障前已同步的数据观测 `data_before`，以及以下 `hosts`、`locks` 两个数组。
+
+- 两个 `hosts` 项按批准顺序填写 `host`、`before`、`unavailable`、`withdrawal`、`rejected`、`recovered`、`mountinfo`、`readback`、`placement_id`、`placement_at`。`before`、`unavailable`、`recovered` 的原件是 `cloud-manager kvm get-host` 输出的 JSON。撤容路径使用 `reported_zero` 并保存新的零容量快照。心跳过期路径使用 `heartbeat_expired`，保存相同快照的独立原件，核对旧心跳已超过调度允许的年龄。
+- 在故障期使用独立幂等键向指定宿主机提交探针预留。将 `rejected` 原件保存为具有 `status`、`request`、`response` 的 JSON，包含 HTTP 409、原请求对象和实际错误响应对象，省略认证信息。请求固定 `required_host`、`storage_pool` 和 `shared_storage_pool_id`，填写批准的 `disk_mib`，GPU 为零。恢复后使用新幂等键提交相同请求，记录成功回执的 ID 和时间并释放预留。核验会回读两条已释放的回执，对照失败请求的网络与容量。
+- `mountinfo` 保存宿主机恢复后的 Linux `/proc/self/mountinfo` 原件。`readback` 保存各宿主机从同一导出重新读取的样本。两次读回各用独立文件，与故障前样本的字节相同。读回须晚于恢复后的双向锁冲突观测。
+- 每个 `locks` 对象在观测字段之外填写 `host`、`action`、`outcome` 和 `witness`，同一文件标识为 `trial_id` 加 `.lock`。故障前第一台取得锁，第二台竞争被拒，随后在锁保护下同步样本。断连、重新连接期间保持原锁的打开描述符。恢复后依次记录第二台竞争仍被拒、第一台释放、第二台取得、第一台竞争被拒、第二台释放。保留各步原始记录，包含主机、探针文件及实际结果。
+
+独立审阅人核对实际故障、锁和文件读写证据，按以下格式生成清单并签署原始字节。
+
+```json
+{
+  "version": 1,
+  "policy_sha256": "批准策略的 SHA-256",
+  "trace": {"path": "trace.json", "sha256": "主时间线的 SHA-256"},
+  "rollback": {"path": "rollback.log", "sha256": "现场回退记录的 SHA-256"}
+}
+```
+
+```bash
+openssl pkeyutl -sign -rawin -inkey "$REVIEW_KEY" -in evidence.json -out evidence.sig
+cloud-manager operations verify-shared-storage-release lab compute \
+  --policy approved-policy.json --artifacts ./archive --signature evidence.sig \
+  < evidence.json > shared-storage-release.json
+```
+
+使用同时能读取共享池、宿主机和放置回执的项目凭据。输出包括两个宿主机的撤容和恢复耗时。撤容从记录的故障算到指定宿主机拒绝放置。恢复从重新连接算到宿主机读回数据样本、探针预留成功两者中较晚的时刻，锁交接也须在恢复阈值内。按毫秒向上取整。文件需为非空常规文件。策略最多 128 KiB，结构化证据文件各最多 256 KiB，其他归档文件各最多 16 MiB。真实 NFS 服务端的写入持久化与锁恢复以独立审阅的现场操作记录为依据。
+
 ## KVM 故障疏散签名验收
 
 演练前批准项目、物理宿主机和 BMC UUID、目标来宾和疏散 ID、不可变备份、原 IPv4、隔离网络及恢复阈值。备份完成后从源来宾取得能代表验收恢复点的数据摘要，记录取得时间。由外部探针记录来宾首次不可用时刻。批准窗口须覆盖恢复点、故障、目标来宾数据读回和源端清理确认。

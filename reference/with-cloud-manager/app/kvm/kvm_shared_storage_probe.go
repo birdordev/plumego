@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -71,7 +72,7 @@ func (probe KVMProbe) sharedPoolPath(ctx context.Context, volume KVMPoolXML) (st
 	if err != nil {
 		return "", err
 	}
-	if err := verifyKVMMountInfo(data, actualPath, source); err != nil {
+	if err := VerifyKVMSharedStorageMount(data, actualPath, source); err != nil {
 		return "", err
 	}
 	return actualPath, nil
@@ -95,8 +96,9 @@ func readKVMMountInfo(ctx context.Context) ([]byte, error) {
 	return data, errors.Join(err, file.Close(), ctx.Err())
 }
 
-func verifyKVMMountInfo(data []byte, target string, source kvm.SharedStorageSource) error {
-	if len(data) > kvmMountInfoLimit {
+// VerifyKVMSharedStorageMount 校验代理采集或归档的 Linux 挂载记录。
+func VerifyKVMSharedStorageMount(data []byte, target string, source kvm.SharedStorageSource) error {
+	if !path.IsAbs(target) || path.Clean(target) != target || target == "/" || !source.Valid() || len(data) > kvmMountInfoLimit {
 		return ErrInvalidKVMObservation
 	}
 	replace := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)

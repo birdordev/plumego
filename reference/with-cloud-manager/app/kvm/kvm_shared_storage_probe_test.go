@@ -11,7 +11,7 @@ func TestKVMMountInfo(t *testing.T) {
 	source := kvm.SharedStorageSource{Server: "10.24.0.9", Export: "/kvm/compute"}
 	const path = "/mnt/kvm pool"
 	const valid = `64 25 0:41 / /mnt/kvm\040pool rw,relatime shared:2 - nfs4 10.24.0.9:/kvm/compute rw,vers=4.2,proto=tcp,addr=10.24.0.9,local_lock=none`
-	if err := verifyKVMMountInfo([]byte(valid), path, source); err != nil {
+	if err := VerifyKVMSharedStorageMount([]byte(valid), path, source); err != nil {
 		t.Fatal(err)
 	}
 	for _, example := range []struct{ name, candidate string }{
@@ -27,7 +27,7 @@ func TestKVMMountInfo(t *testing.T) {
 		{"missing mount", ""},
 	} {
 		t.Run(example.name, func(t *testing.T) {
-			if err := verifyKVMMountInfo([]byte(example.candidate), path, source); err == nil {
+			if err := VerifyKVMSharedStorageMount([]byte(example.candidate), path, source); err == nil {
 				t.Fatal("accepted mismatched shared storage mount")
 			}
 		})

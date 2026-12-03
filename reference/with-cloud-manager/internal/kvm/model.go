@@ -17,7 +17,10 @@ var (
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 var hostUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-const reportFreshnessSeconds = 90
+// ReportFreshness 是调度允许使用的容量上报年龄。
+const ReportFreshness = 90 * time.Second
+
+const reportFreshnessSeconds = int(ReportFreshness / time.Second)
 
 type Capacity struct {
 	VCPU      int64 `json:"vcpu"`
