@@ -48,8 +48,11 @@ func TestScaleStatefulSetToZeroChecksVolumePolicyAndVersion(t *testing.T) {
 					writeWatchFixture(t, w, map[string]any{"kind": "StatefulSet", "apiVersion": "apps/v1", "metadata": meta, "spec": spec})
 				case target + "/scale":
 					if r.Method == http.MethodPut {
-						var scale scaleObject
-						if json.NewDecoder(r.Body).Decode(&scale) != nil || scale.Spec.Replicas == nil || *scale.Spec.Replicas != 0 ||
+						var scale struct {
+							Metadata objectMeta      `json:"metadata"`
+							Spec     map[string]*int `json:"spec"`
+						}
+						if json.NewDecoder(r.Body).Decode(&scale) != nil || scale.Spec["replicas"] == nil || *scale.Spec["replicas"] != 0 ||
 							scale.Metadata.UID != meta["uid"] || scale.Metadata.ResourceVersion != meta["resourceVersion"] {
 							t.Error("zero replica count or optimistic preconditions missing")
 							w.WriteHeader(http.StatusConflict)
@@ -58,8 +61,11 @@ func TestScaleStatefulSetToZeroChecksVolumePolicyAndVersion(t *testing.T) {
 						writes.Add(1)
 						replicas.Store(0)
 					}
-					writeWatchFixture(t, w, map[string]any{"kind": "Scale", "apiVersion": "autoscaling/v1", "metadata": meta,
-						"spec": map[string]int32{"replicas": replicas.Load()}})
+					spec := map[string]int32{}
+					if count := replicas.Load(); count != 0 {
+						spec["replicas"] = count
+					}
+					writeWatchFixture(t, w, map[string]any{"kind": "Scale", "apiVersion": "autoscaling/v1", "metadata": meta, "spec": spec})
 				default:
 					t.Error("unexpected Kubernetes target")
 					w.WriteHeader(http.StatusNotFound)

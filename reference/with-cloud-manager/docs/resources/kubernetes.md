@@ -341,6 +341,8 @@ cloud-manager operations scale-workload tenant-id project-id --idempotency-key s
 
 先应用 `0265_workload_scale_zero`，完成 API 和 Worker 滚动升级。需要临时停运工作负载时，在对应的私有 Worker 写入配置中设置 `"allow_scale_to_zero": true`，再提交显式的 `"replicas": 0` 并独立审批。目标副本数可填写 0 至 100。空值、缺省和与当前相同的值都无效。已有配置默认拒绝缩至零，操作显示 `workload_scale_zero_disabled`。恢复运行时，用最新快照提交正副本数。
 
+Kubernetes 的 `autoscaling/v1 Scale` 在期望副本数为零时可以返回 `"spec": {}`。Worker 将合法的空 `spec` 作为零副本读回，并继续核对目标 UID 和资源版本。公有云及自建集群的写请求仍显式发送副本数。 [ScaleSpec 定义](https://github.com/kubernetes/api/blob/v0.34.2/autoscaling/v1/types.go#L121-L129)
+
 StatefulSet 缩至零还需要对该目标的 `statefulsets` 资源授予 `get`。Worker 对比父对象与 `/scale` 的 UID 和资源版本，仅允许 `whenScaled: Retain` 或 Kubernetes 默认的保留策略。遇到删除卷声明的缩容策略时，显示 `workload_scale_volume_retention_unsafe`。扩缩容仍受同一 HPA 检查和写入前置条件约束。派发后即使关闭缩至零配置，已受理的写入仍可只读对账。 [Deployment 缩至零](https://kubernetes.io/docs/tasks/run-application/scale-deployment/#scaling-to-zero) · [StatefulSet 卷声明保留](https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention)
 
 Worker 在登记派发前读取目标命名空间的 `autoscaling/v1` HPA 列表。分页必须来自同一资源版本，持续令牌失效时下一次尝试从第一页核对。若发现 `scaleTargetRef` 指向目标，操作以 `workload_scale_managed_by_hpa` 失败。权限不足或未取得完整、可验证的列表时也不会派发。已派发操作的只读续查继续使用 `/scale`。滚动部署期间停用手动伸缩，完成写入角色授权和 Worker 升级后再恢复。 [Kubernetes 手动伸缩和 HPA](https://kubernetes.io/docs/tasks/run-application/scale-deployment/) · [分页一致性](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)

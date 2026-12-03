@@ -1,12 +1,30 @@
 package kubernetes
 
 import (
+	"encoding/json"
 	"net/http"
 	"sync/atomic"
 	"testing"
 
 	"with-cloud-manager/internal/provider"
 )
+
+func TestConvergenceSpecPreservesRestartConditions(t *testing.T) {
+	const data = `{"replicas":2,"paused":true,"updateStrategy":{"type":"RollingUpdate","rollingUpdate":{"partition":1}},
+		"template":{"metadata":{"annotations":{"cloud-manager.plumego.io/restart-operation":"fixture-restart"}}}}`
+	var spec convergenceSpec
+	if err := json.Unmarshal([]byte(data), &spec); err != nil {
+		t.Fatal(err)
+	}
+	if spec.Replicas == nil || *spec.Replicas != 2 || spec.restartAllowed("Deployment") || spec.restartAllowed("StatefulSet") ||
+		spec.Template.Metadata.Annotations.RestartOperation != "fixture-restart" {
+		t.Fatalf("controller spec lost restart preconditions: %+v", spec)
+	}
+	var empty convergenceSpec
+	if err := json.Unmarshal([]byte(`{}`), &empty); err != nil || empty.Replicas != nil {
+		t.Fatalf("controller spec defaulted a missing replica count: %+v (%v)", empty, err)
+	}
+}
 
 func TestStatefulSetConvergenceChecksOwnerUIDAndFreshSnapshot(t *testing.T) {
 	for _, tc := range []struct {

@@ -40,7 +40,8 @@ func TestAcceptanceLiveKubernetesSiteWorkloadScale(t *testing.T) {
 	profilePath := filepath.Join(t.TempDir(), "site.json")
 	saveWorkloadProfile(t, profilePath, profile)
 	site := prepareSiteWorkloadConnection(t, profile, profilePath, "scale", fixture.WriterToken)
-	items := readSiteWorkloads(t, site.api, siteWorkloadURL(profile.IdentityUID), http.StatusOK).Workloads
+	workloadPath := siteWorkloadURL(profile.IdentityUID)
+	items := readSiteWorkloads(t, site.api, workloadPath, http.StatusOK).Workloads
 	index := slices.IndexFunc(items, func(item provider.ClusterWorkload) bool {
 		return item.Kind == "Deployment" && item.Namespace == liveKubernetesNamespace && item.Name == liveKubernetesWorkload
 	})
@@ -52,17 +53,65 @@ func TestAcceptanceLiveKubernetesSiteWorkloadScale(t *testing.T) {
 		Replicas:            new(2)}
 	const allow = `{"rules":[{"region":"dev-local","action":"scale-workload"}]}`
 	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allow, http.StatusOK)
+	stopWorker := startWorkloadScaleWorker(t, site.db, site.manifest)
+	defer stopWorker()
+
+	_, enlarged := runLiveKubernetesScale(t, site, input, fixture.GitVersion, "live-site-scale-up", 1)
+	var writer cloud.WorkloadScaleProfile
+	if err := cloud.LoadPrivateProfile(site.writerPath, &writer); err != nil {
+		t.Fatal(err)
+	}
+	writer.AllowScaleToZero = true
+	saveWorkloadProfile(t, site.writerPath, writer)
+
+	input.Snapshot = nextLiveKubernetesSnapshot(t, site, workloadPath, input.Snapshot)
+	input.Replicas = new(0)
+	stopOp, stopped := runLiveKubernetesScale(t, site, input, fixture.GitVersion, "live-site-scale-zero", 2)
+	if stopped.Observation.Generation <= enlarged.Observation.Generation {
+		t.Fatal("scaling to zero did not advance the live controller generation")
+	}
+	input.Snapshot = nextLiveKubernetesSnapshot(t, site, workloadPath, input.Snapshot)
+	input.Replicas = new(2)
+	restoreOp, restored := runLiveKubernetesScale(t, site, input, fixture.GitVersion, "live-site-restore", 0)
+	if restored.Admission.Snapshot == stopped.Admission.Snapshot ||
+		restored.Admission.CredentialRevision != stopped.Admission.CredentialRevision ||
+		restored.Admission.OwnershipRevision != stopped.Admission.OwnershipRevision ||
+		!restoreOp.CreatedAt.After(stopped.CheckedAt) || restored.Observation.Generation <= stopped.Observation.Generation {
+		t.Fatalf("restoration %s did not preserve the approved scale-to-zero evidence for %s", restoreOp.ID, stopOp.ID)
+	}
+
+	project := identity.Scope{Tenant: "tenant", Project: "finance"}
+	var obsolete bytes.Buffer
+	if err := cloud.RunWorkloadConvergence(t.Context(), operations.NewStore(site.db), project, summaryAdmin,
+		site.manifest, stopOp.ID, &obsolete); err == nil || obsolete.Len() != 0 {
+		t.Fatal("stop convergence could be collected after the workload was restored")
+	}
+}
+
+func nextLiveKubernetesSnapshot(t *testing.T, site siteWriteFixture, path, previous string) string {
+	t.Helper()
+	next := readSiteWorkloads(t, site.api, path, http.StatusOK).Snapshot
+	if next == "" || next == previous {
+		t.Fatal("the previous scale operation did not publish a fresh admission snapshot")
+	}
+	return next
+}
+
+func runLiveKubernetesScale(t *testing.T, site siteWriteFixture, input operations.WorkloadScaleInput,
+	gitVersion, key string, current int,
+) (operations.Operation, operations.WorkloadConvergenceReport) {
+	t.Helper()
 	project := identity.Scope{Tenant: "tenant", Project: "finance"}
 	store := operations.NewStore(site.db)
-	checkLiveKubernetesScalePreflight(t, store, project, site.manifest, input, fixture.GitVersion)
-	op := submitSiteWorkloadOperation(t, site.api, projectBudgetRoot+"/kubernetes-workloads/scale", "live-site-scale", site.version, input, http.StatusAccepted)
+	change := provider.WorkloadScaleChange{WorkloadScaleTarget: input.WorkloadScaleTarget, Current: current, Desired: *input.Replicas}
+	checkLiveKubernetesScalePreflight(t, store, project, site.manifest, input, change, gitVersion)
+	op := submitSiteWorkloadOperation(t, site.api, projectBudgetRoot+"/kubernetes-workloads/scale", key, site.version, input, http.StatusAccepted)
 	approveSiteWorkload(t, site.api, op.ID, summaryAdmin, http.StatusForbidden)
 	approveSiteWorkload(t, site.api, op.ID, siteReviewerToken, http.StatusOK)
-	stop := startWorkloadScaleWorker(t, site.db, site.manifest)
-	defer stop()
 	waitLiveKubernetesScale(t, site.db, op.ID)
 	assertSiteScaleApprovalEvents(t, site, op.ID)
-	pitrWait(t, "two Ready Kubernetes replicas", func(ctx context.Context) (bool, error) {
+	var result operations.WorkloadConvergenceReport
+	pitrWait(t, fmt.Sprintf("live Kubernetes to converge from %d to %d replicas", change.Current, change.Desired), func(ctx context.Context) (bool, error) {
 		var output bytes.Buffer
 		err := cloud.RunWorkloadConvergence(ctx, store, project, summaryAdmin, site.manifest, op.ID, &output)
 		var report operations.WorkloadConvergenceReport
@@ -72,10 +121,15 @@ func TestAcceptanceLiveKubernetesSiteWorkloadScale(t *testing.T) {
 		if err != nil {
 			return false, fmt.Errorf("verify live workload convergence: %v (%s)", err, report.Failure)
 		}
-		return report.Passed && report.KubernetesGitVersion == fixture.GitVersion &&
-			report.Change.WorkloadScaleTarget == input.WorkloadScaleTarget && report.Observation != nil &&
-			report.Observation.Matches("Deployment", 2), nil
+		if !report.Passed || report.KubernetesGitVersion != gitVersion || !report.Change.Matches(change) ||
+			report.Admission.Snapshot != input.Snapshot || report.Observation == nil ||
+			!report.Observation.Matches(input.Kind, change.Desired) {
+			return false, errors.New("live Kubernetes convergence did not match the admitted change")
+		}
+		result = report
+		return true, nil
 	})
+	return op, result
 }
 
 func waitLiveKubernetesScale(t *testing.T, db *sql.DB, operation string) {
@@ -122,7 +176,7 @@ func loadLiveKubernetesFixture(t *testing.T) liveKubernetesFixture {
 }
 
 func checkLiveKubernetesScalePreflight(t *testing.T, store operations.Store, project identity.Scope, profiles string,
-	input operations.WorkloadScaleInput, version string,
+	input operations.WorkloadScaleInput, change provider.WorkloadScaleChange, version string,
 ) {
 	t.Helper()
 	request := struct {
@@ -132,7 +186,8 @@ func checkLiveKubernetesScalePreflight(t *testing.T, store operations.Store, pro
 	var output bytes.Buffer
 	err := cloud.RunWorkloadScalePreflight(t.Context(), store, project, summaryAdmin, profiles, workloadScaleBody(t, request), &output)
 	var report operations.WorkloadScalePreflightReport
-	if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil || err != nil || !report.Passed || report.KubernetesGitVersion != version {
+	if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil || err != nil || !report.Passed ||
+		report.KubernetesGitVersion != version || report.Snapshot != input.Snapshot || !report.Change.Matches(change) {
 		t.Fatalf("live Kubernetes scale preflight failed: check=%s failure=%s error=%v", report.Check, report.Failure, err)
 	}
 }

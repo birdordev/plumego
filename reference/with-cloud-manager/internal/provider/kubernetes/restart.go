@@ -42,7 +42,7 @@ func (c *WorkloadRestartClient) CloseIdleConnections() {
 }
 
 type convergenceSpec struct {
-	scaleSpec
+	Replicas *int `json:"replicas"`
 	Paused   bool `json:"paused"`
 	Strategy struct {
 		Type string `json:"type"`

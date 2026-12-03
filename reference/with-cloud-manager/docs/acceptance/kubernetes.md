@@ -32,7 +32,9 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
   go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteWorkloadScale$'
 ```
 
-测试验证登记和盘点、实时扩缩容权限预检、自审拒绝、独立审批、Worker 派发与终态，以及两个 Ready 副本的实时收敛报告。测试会修改专用 Deployment 的副本数。重复测试前将其恢复为一个 Ready 副本，或重建临时集群。完成后销毁测试集群和私有配置。
+测试验证登记和盘点，将专用 Deployment 从 1 扩至 2，再缩到 0，最后恢复到 2。每次操作都执行实时权限预检，验证自审拒绝，并由独立审批人批准，随后核对 Worker 派发、终态和实时收敛报告。停运报告须确认所属 Pod 全部退出。恢复申请在该报告采集完成后提交，使用新的受理快照，保持凭据和归属代次一致。测试还确认控制器代次推进，恢复后的两个 Pod 都已就绪，且恢复后无法重采停运报告。
+
+重复测试前将专用 Deployment 恢复为一个 Ready 副本，或重建临时集群。完成后销毁测试集群和私有配置。正式发布时分别归档停运和恢复报告，并按发布策略签验。 [停运及恢复签名验收](release.md#将缩至零与恢复绑定到同一次演练)
 
 ## 自建集群节点调度验收
 

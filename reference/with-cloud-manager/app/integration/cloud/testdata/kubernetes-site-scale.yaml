@@ -126,6 +126,7 @@ spec:
         app: acceptance-scale
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 3
       containers:
         - name: pause
           image: rancher/mirrored-pause:3.10.2

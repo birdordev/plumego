@@ -32,7 +32,7 @@ func TestScaleStatefulSetChecksNamespaceAndLimits(t *testing.T) {
 		if r.Method == http.MethodPut {
 			var body scaleObject
 			if json.NewDecoder(r.Body).Decode(&body) != nil || body.Metadata.ResourceVersion != "52" ||
-				body.Metadata.UID != "uid-fixture" || body.Spec.Replicas == nil || *body.Spec.Replicas != 3 {
+				body.Metadata.UID != "uid-fixture" || body.Spec == nil || body.Spec.Replicas == nil || *body.Spec.Replicas != 3 {
 				t.Error("StatefulSet scale preconditions were lost")
 				w.WriteHeader(http.StatusConflict)
 				return
@@ -82,5 +82,53 @@ func TestScaleStatefulSetChecksNamespaceAndLimits(t *testing.T) {
 	}
 	if observed, err := readOnly.ObserveWorkloadScale(t.Context(), change); err != nil || observed != provider.ActionSucceeded || calls.Load() != 7 {
 		t.Fatalf("StatefulSet scale was not observed: %s %v", observed, err)
+	}
+}
+
+func TestScaleObservationAcceptsKubernetesZeroOnlyFromValidSpec(t *testing.T) {
+	for _, tc := range []struct {
+		name, spec string
+		valid      bool
+	}{
+		{name: "omitted zero", spec: `,"spec":{}`, valid: true},
+		{name: "explicit zero", spec: `,"spec":{"replicas":0}`, valid: true},
+		{name: "missing spec"},
+		{name: "null spec", spec: `,"spec":null`},
+		{name: "null replicas", spec: `,"spec":{"replicas":null}`},
+		{name: "negative replicas", spec: `,"spec":{"replicas":-1}`},
+		{name: "string replicas", spec: `,"spec":{"replicas":"0"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := fixtureConfig(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/namespaces/anchor":
+					writeWatchFixture(t, w, map[string]any{"kind": "Namespace", "apiVersion": "v1",
+						"metadata": map[string]string{"name": "anchor", "uid": "anchor-fixture-uid"}})
+				case "/apis/apps/v1/namespaces/work/deployments/queue/scale":
+					const base = `{"kind":"Scale","apiVersion":"autoscaling/v1","metadata":{"name":"queue","namespace":"work","uid":"uid-fixture","resourceVersion":"52"}`
+					writeWatchFixture(t, w, json.RawMessage(base+tc.spec+`,"status":{"replicas":0}}`))
+				default:
+					t.Errorf("unexpected Kubernetes path: %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			client, err := NewScaleClient(cfg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(client.CloseIdleConnections)
+			change := provider.WorkloadScaleChange{Current: 2, Desired: 0, WorkloadScaleTarget: provider.WorkloadScaleTarget{
+				Namespace: "work", Kind: "Deployment", Name: "queue", UID: "uid-fixture",
+			}}
+			observed, err := client.ObserveWorkloadScale(t.Context(), change)
+			if tc.valid {
+				if err != nil || observed != provider.ActionSucceeded {
+					t.Fatalf("expected zero desired replicas, got %q (%v)", observed, err)
+				}
+			} else if observed != "" || !provider.IsFailure(err, provider.InvalidResponse) {
+				t.Fatalf("invalid Scale response was misread as zero desired replicas: %q (%v)", observed, err)
+			}
+		})
 	}
 }

@@ -51,12 +51,23 @@ func (c *ScaleClient) CloseIdleConnections() {
 
 type scaleObject struct {
 	typeMeta
-	Metadata objectMeta `json:"metadata"`
-	Spec     scaleSpec  `json:"spec"`
+	Metadata objectMeta            `json:"metadata"`
+	Spec     *scaleSubresourceSpec `json:"spec"`
 }
 
-type scaleSpec struct {
+type scaleSubresourceSpec struct {
 	Replicas *int `json:"replicas"`
+}
+
+func (s *scaleSubresourceSpec) UnmarshalJSON(data []byte) error {
+	type wireScaleSpec scaleSubresourceSpec
+	// Kubernetes 在期望副本数为零时可以省略 replicas。显式 null 仍保留为 nil。
+	spec := wireScaleSpec{Replicas: new(int)}
+	if err := json.Unmarshal(data, &spec); err != nil {
+		return err
+	}
+	*s = scaleSubresourceSpec(spec)
+	return nil
 }
 
 func (c *Client) readScale(ctx context.Context, change provider.WorkloadScaleChange) (string, scaleObject, error) {
@@ -80,7 +91,8 @@ func (c *Client) readScale(ctx context.Context, change provider.WorkloadScaleCha
 func validateScale(scale scaleObject, change provider.WorkloadScaleChange) error {
 	meta := scale.Metadata
 	if scale.Kind != "Scale" || scale.Version != "autoscaling/v1" || meta.Namespace != change.Namespace || meta.Name != change.Name ||
-		!validResourceVersion(meta.ResourceVersion) || scale.Spec.Replicas == nil || *scale.Spec.Replicas < 0 || *scale.Spec.Replicas > 1_000_000 {
+		!validResourceVersion(meta.ResourceVersion) || scale.Spec == nil || scale.Spec.Replicas == nil ||
+		*scale.Spec.Replicas < 0 || *scale.Spec.Replicas > 1_000_000 {
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if meta.UID != change.UID {
