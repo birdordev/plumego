@@ -16,6 +16,27 @@ cloud-manager verify-node-scheduling TENANT PROJECT OPERATION_ID > node-scheduli
 
 每个成功用例在签名证据的 `node_scheduling` 提供该次报告原件的 `{path, sha256}`，`asset_id` 使用集群锚点 UID。发布门禁从项目 API 核对受理意图、审批、唯一首次派发、Worker 提交和成功终态，再将事件指纹、归属及凭据代次与只读报告匹配。旧操作没有受理版本时无法通过签名门禁。现场归档保留负载、原始结果和回退记录。
 
+## 自建集群节点维护联合验收
+
+在发布策略的顶层填写 `node_maintenance`。每组引用 `cases` 中的三条成功用例，名称和用例在联合验收中只能使用一次。
+
+```json
+{
+  "node_maintenance": [
+    {
+      "name": "worker-01-maintenance",
+      "cordon_case": "worker-01-cordon",
+      "drain_case": "worker-01-drain",
+      "uncordon_case": "worker-01-uncordon"
+    }
+  ]
+}
+```
+
+三条用例必须绑定同一云账号、站点、Kubernetes 版本、集群锚点和节点 UID 与名称。账本中的资产归属版本与账号凭据代次须一致。先提交禁用调度并归档 `verify-node-scheduling` 报告，刷新节点快照并按最新预检提交驱逐。归档 `verify-node-drain` 报告后，使用当前节点快照提交恢复调度，再归档其报告。下一步的受理时间须达到上一步的只读采证时间，下一步的审批事件序号须晚于上一步的终态事件。请使用时间同步的采证主机。
+
+`operations prepare-release-evidence` 在写出待签名内容之前执行同一校验。正式签名后，`operations verify-release` 在 `node_maintenance` 输出每组的通过状态、已核验步骤数和首个失败用例。现场归档记录驱逐期间业务健康、恢复调度后的工作负载检查及回退结果，供审阅人核对。
+
 ## 目标环境 Kubernetes 订阅排队验收
 
 为所有 `workload-controller` 副本设置 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`。收集同一部署和同一数据库历史的 NDJSON 日志。订阅领取使用 `workload_watch_dispatch_claimed`，只在租约事务提交后输出。计划到期和领取时间来自 PostgreSQL，事件用计划 ID 和租约代次标识。成功发布观测后输出 `workload_watch_round_committed`，记录同一事务中读取的快照 ID、内容观测时间和工作负载身份 SHA-256。身份只包含命名空间、类型、名称和 UID，按规范顺序生成摘要。账本提交的失败或限流结果使用 `workload_watch_round_failed`。轮次事件的 `finished_at` 是账本写入的完成时间，`committed_by` 是事务提交后从 PostgreSQL 重新读取的确认时间。确认时间不可用时输出 `workload_watch_round_confirmation_unavailable`，该事件不计入已验证轮次。

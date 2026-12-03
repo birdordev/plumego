@@ -167,6 +167,11 @@ func releaseEvidenceSelectionFailure(report operationReleaseReport) error {
 			return fmt.Errorf("release evidence selection lifecycle %q: %s", group.Name, group.Issue)
 		}
 	}
+	for _, group := range report.NodeMaintenance {
+		if !group.Passed {
+			return fmt.Errorf("release evidence selection node maintenance %q, case %q: %s", group.Name, group.FailedCase, group.Issue)
+		}
+	}
 	if result := report.ProjectIsolation; result != nil && !result.Passed {
 		return fmt.Errorf("release evidence selection: %s", result.Issue)
 	}

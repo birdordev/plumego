@@ -172,6 +172,7 @@ platform:
   standalone-kubernetes-site-node-drain-preflight: live-readonly-pod-impact-and-disruption-budget-preview-with-project-and-snapshot-binding
   standalone-kubernetes-site-node-drain: independent-approval-bound-live-plan-with-sequential-durable-evictions-and-readonly-recovery
   signed-standalone-kubernetes-site-node-drain-release: approved-build-and-cluster-version-with-durable-eviction-ledger-and-live-readonly-node-evidence
+  signed-standalone-kubernetes-site-node-maintenance-release: ordered-cordon-drain-and-uncordon-with-same-node-and-generation-and-readback-before-next-admission
   standalone-kubernetes-site-workload-writes: explicit-site-rollout-independent-approval-and-conditionally-dispatched-scale-and-restart-with-readonly-reconciliation
   redfish-power: independently-approved-on-and-graceful-shutdown-with-single-dispatch-and-readback
   signed-redfish-power-release: pre-and-post-readonly-hardware-observation-bound-to-approved-single-dispatch-and-receipt-evidence

@@ -45,6 +45,7 @@ type operationReleaseReport struct {
 	Passed                 bool                           `json:"passed"`
 
 	InstanceLifecycles []releaseInstanceLifecycleResult `json:"instance_lifecycles,omitempty"`
+	NodeMaintenance    []releaseNodeMaintenanceResult   `json:"node_maintenance,omitempty"`
 
 	InventoryPreservation *releaseInventoryPreservationResult `json:"inventory_preservation,omitempty"`
 	BillingClose          *releaseBillingCloseResult          `json:"billing_close,omitempty"`
@@ -245,6 +246,12 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 				issues = append(issues, scheduling.Issue)
 			}
 		}
+		if drain != nil && drain.Passed {
+			verified.nodeEvidenceCheckedAt = *drain.CheckedAt
+		}
+		if scheduling != nil && scheduling.Passed {
+			verified.nodeEvidenceCheckedAt = *scheduling.CheckedAt
+		}
 		if len(issues) == 0 && entry.RedfishPower != nil {
 			checked := verifyReleaseRedfishChange(archive, policy, c, *entry.RedfishPower, verified)
 			redfishPower = &checked
@@ -276,7 +283,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 			}
 		}
 		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0 || policy.RequireWorkloadConvergence ||
-			len(policy.InstanceLifecycles) != 0 || c.RedfishPXE != nil || c.RedfishDeployment != nil) {
+			len(policy.InstanceLifecycles) != 0 || len(policy.NodeMaintenance) != 0 || c.RedfishPXE != nil || c.RedfishDeployment != nil) {
 			verifiedOperations[c.Name] = verified
 		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
@@ -294,6 +301,11 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 	for _, plan := range policy.InstanceLifecycles {
 		result := verifyReleaseInstanceLifecycle(plan, verifiedOperations)
 		report.InstanceLifecycles = append(report.InstanceLifecycles, result)
+		report.Passed = report.Passed && result.Passed
+	}
+	for _, plan := range policy.NodeMaintenance {
+		result := verifyReleaseNodeMaintenance(plan, verifiedOperations)
+		report.NodeMaintenance = append(report.NodeMaintenance, result)
 		report.Passed = report.Passed && result.Passed
 	}
 	var rollout *operations.ProjectRolloutSnapshot
@@ -385,6 +397,7 @@ type releaseVerifiedOperation struct {
 	terminalEvent         operations.OperationEvent
 	receiptLossEvent      operations.OperationEvent
 	redfishChangeReadback releaseReceiptLossReadback
+	nodeEvidenceCheckedAt time.Time
 }
 
 func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operationReleasePolicy, c operationReleaseCase,

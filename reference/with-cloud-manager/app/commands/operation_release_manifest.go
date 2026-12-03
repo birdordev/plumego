@@ -43,6 +43,7 @@ type operationReleasePolicy struct {
 	RequireWorkloadZeroRestore      bool                           `json:"require_workload_zero_restore,omitempty"`
 
 	InstanceLifecycles []releaseInstanceLifecyclePolicy `json:"instance_lifecycles,omitempty"`
+	NodeMaintenance    []releaseNodeMaintenancePolicy   `json:"node_maintenance,omitempty"`
 
 	InventoryPreservation *releaseInventoryPreservationPolicy `json:"inventory_preservation,omitempty"`
 	BillingClose          *releaseBillingClosePolicy          `json:"billing_close,omitempty"`
@@ -234,6 +235,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	}
 	if !validReleaseInstanceLifecycles(policy) {
 		return policy, nil, errors.New("invalid priority-cloud instance lifecycle policy")
+	}
+	if !validReleaseNodeMaintenance(policy) {
+		return policy, nil, errors.New("invalid Kubernetes node maintenance policy")
 	}
 	if !validReleaseRecoveryPolicy(policy) || !validReleaseCloudPreflightPolicy(policy) || !policy.InventoryPreservation.valid(policy.RequireAPIRevision) ||
 		!policy.BillingClose.valid(policy.RequireAPIRevision) ||
