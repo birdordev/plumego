@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -115,7 +116,7 @@ func (c *Client) sendJSONExpect(ctx context.Context, method, path string, query 
 	return c.sendKubernetesJSON(ctx, method, path, query, body, "application/json", status)
 }
 
-func (c *Client) sendKubernetesJSON(ctx context.Context, method, path string, query url.Values, body []byte, contentType string, status int) (*http.Response, error) {
+func (c *Client) sendKubernetesJSON(ctx context.Context, method, path string, query url.Values, body []byte, contentType string, statuses ...int) (*http.Response, error) {
 	target := c.endpoint + path
 	if len(query) != 0 {
 		target += "?" + query.Encode()
@@ -141,13 +142,15 @@ func (c *Client) sendKubernetesJSON(ctx context.Context, method, path string, qu
 		}
 		return nil, &provider.Failure{Kind: provider.Transient}
 	}
-	if resp.StatusCode != status {
+	if !slices.Contains(statuses, resp.StatusCode) {
 		_ = resp.Body.Close()
 		if (method == http.MethodPut || method == http.MethodPatch) && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusConflict ||
 			resp.StatusCode == http.StatusUnprocessableEntity || resp.StatusCode == http.StatusBadRequest) {
 			return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 		}
-		return nil, responseFailure(resp)
+		failure := responseFailure(resp)
+		failure.HTTPStatus = resp.StatusCode
+		return nil, failure
 	}
 	media, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
@@ -178,7 +181,7 @@ func decodeKubernetesJSON(body io.Reader, limit int64, result any) error {
 	return nil
 }
 
-func responseFailure(response *http.Response) error {
+func responseFailure(response *http.Response) *provider.Failure {
 	switch response.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return &provider.Failure{Kind: provider.Unauthorized}

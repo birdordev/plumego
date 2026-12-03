@@ -96,7 +96,7 @@ cloud-manager preflight-node-drain TENANT PROJECT <<'JSON'
 JSON
 ```
 
-报告的 `cordoned` 表示节点当前是否禁用调度。镜像 Pod 需要匹配节点拥有者才能跳过，DaemonSet 单独标记。未识别的控制器、正在终止的 Pod、`emptyDir` 或 `hostPath` 数据以及过期、重叠、耗尽的 PDB 会列为阻塞。相同 PDB 的当前额度按稳定的 Pod 顺序分配，未分配额度的 Pod 可在工作负载恢复后重新预检。报告至多收集单节点 512 个 Pod 和每命名空间 128 个 PDB，超过上限、分页版本变化或授权变化会使整份报告失败。 [Kubernetes 节点维护](https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/) · [配置 PDB](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
+报告的 `cordoned` 表示节点当前是否禁用调度。镜像 Pod 需要匹配节点拥有者才能跳过，DaemonSet 单独标记。未识别的控制器、正在终止的 Pod、`emptyDir`、`hostPath`、内联 CSI 或通用临时卷，以及过期、重叠、耗尽的 PDB 会列为阻塞。相同 PDB 的当前额度按稳定的 Pod 顺序分配，未分配额度的 Pod 可在工作负载恢复后重新预检。报告至多收集单节点 512 个 Pod 和每命名空间 128 个 PDB，超过上限、分页版本变化或授权变化会使整份报告失败。 [Kubernetes 节点维护](https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/) · [配置 PDB](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
 
 有效的预检报告可包含阻塞，退出成功表示观测完成。候选项反映当时的策略和额度，后续执行仍须重新查询并经过驱逐 API 的准入检查。
 

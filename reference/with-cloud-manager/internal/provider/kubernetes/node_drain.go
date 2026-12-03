@@ -14,6 +14,14 @@ import (
 
 const maxDrainPods = 512
 
+type drainOwnerReference struct {
+	UID        string `json:"uid"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	APIVersion string `json:"apiVersion"`
+	Controller bool   `json:"controller"`
+}
+
 type drainPod struct {
 	typeMeta
 	Metadata struct {
@@ -23,19 +31,15 @@ type drainPod struct {
 		Annotations       struct {
 			Mirror string `json:"kubernetes.io/config.mirror"`
 		} `json:"annotations"`
-		OwnerReferences []struct {
-			UID        string `json:"uid"`
-			Name       string `json:"name"`
-			Kind       string `json:"kind"`
-			APIVersion string `json:"apiVersion"`
-			Controller bool   `json:"controller"`
-		} `json:"ownerReferences"`
+		OwnerReferences []drainOwnerReference `json:"ownerReferences"`
 	} `json:"metadata"`
 	Spec struct {
 		NodeName string `json:"nodeName"`
 		Volumes  []struct {
-			EmptyDir json.RawMessage `json:"emptyDir"`
-			HostPath json.RawMessage `json:"hostPath"`
+			EmptyDir  json.RawMessage `json:"emptyDir"`
+			HostPath  json.RawMessage `json:"hostPath"`
+			CSI       json.RawMessage `json:"csi"`
+			Ephemeral json.RawMessage `json:"ephemeral"`
 		} `json:"volumes"`
 	} `json:"spec"`
 }
@@ -139,16 +143,11 @@ func drainPodDisposition(pod drainPod, target provider.NodeDrainTarget) (string,
 		}
 		return provider.DrainBlocked, "unverified_mirror_pod"
 	}
-	var controller string
-	for _, owner := range pod.Metadata.OwnerReferences {
-		if !owner.Controller {
-			continue
-		}
-		if controller != "" || !provider.ValidWorkloadUID(owner.UID) || !provider.ValidWorkloadName(owner.Name) {
-			return provider.DrainBlocked, "unverified_controller"
-		}
-		controller = owner.APIVersion + "/" + owner.Kind
+	owner, found := controllingDrainOwner(pod)
+	if !found {
+		return provider.DrainBlocked, "unverified_controller"
 	}
+	controller := owner.APIVersion + "/" + owner.Kind
 	if controller == "apps/v1/DaemonSet" {
 		return provider.DrainSkipped, "daemon_set"
 	}
@@ -161,9 +160,23 @@ func drainPodDisposition(pod drainPod, target provider.NodeDrainTarget) (string,
 		return provider.DrainBlocked, "unverified_controller"
 	}
 	for _, volume := range pod.Spec.Volumes {
-		if len(volume.EmptyDir) != 0 || len(volume.HostPath) != 0 {
+		if len(volume.EmptyDir) != 0 || len(volume.HostPath) != 0 || len(volume.CSI) != 0 || len(volume.Ephemeral) != 0 {
 			return provider.DrainBlocked, "local_pod_data"
 		}
 	}
 	return provider.DrainEligible, ""
+}
+
+func controllingDrainOwner(pod drainPod) (drainOwnerReference, bool) {
+	var controller drainOwnerReference
+	for _, owner := range pod.Metadata.OwnerReferences {
+		if !owner.Controller {
+			continue
+		}
+		if controller.UID != "" || !provider.ValidWorkloadUID(owner.UID) || !provider.ValidWorkloadName(owner.Name) {
+			return drainOwnerReference{}, false
+		}
+		controller = owner
+	}
+	return controller, controller.UID != ""
 }
