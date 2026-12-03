@@ -62,6 +62,17 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
 
 验收在真实 API Server 成功受理条件 PATCH 后中断客户端连接。操作进入观测时撤下本轮的私有重启写入配置，随后必须仅凭读取身份结案。测试核对一次 PATCH、独立审批事件、旧 Pod 退出、重启操作标记、版本和控制器代次，以及新 Pod 就绪。StatefulSet 用例还核对恢复后的 PVC 和卷内数据。
 
+### 验证工作负载订阅续接和游标过期
+
+在上述专用测试集群应用 [订阅权限清单](../../app/integration/cloud/testdata/kubernetes-site-watch.yaml)。它为 `inventory-reader` 增加验收命名空间的五类工作负载订阅权限。确认 `acceptance-scale` 有一个 Ready 副本，在私有 JSON 中设置 `"verify_watch": true`，沿用独立的 `scale-writer` 短时令牌和测试 PostgreSQL。
+
+```sh
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteWorkloadWatch$'
+```
+
+测试从真实 API Server 列举并订阅工作负载。代理中断一轮 Deployment 订阅，确认已发布快照保持原样。控制器重启后，下一轮使用 PostgreSQL 中保存的游标续接，读取停机期间由独立测试身份写入的副本变化。随后代理对 Deployment 订阅返回 410，验证控制器只重列该集合，并使用新的版本继续订阅。其他四类集合继续使用各自的游标。测试前后均检查其他项目无法读取站点快照。游标过期由代理注入，集群提供真实的列表、订阅事件和副本变化。 [Kubernetes 资源版本及 410 合同](https://kubernetes.io/docs/reference/using-api/api-concepts/#410-gone-responses)
+
 ## 自建集群节点调度验收
 
 在 Kubernetes 或 k3s 环境运行 `cloud-manager migrate`，并部署同一干净 Git 提交构建的 API、Worker 和验收 CLI。发布窗口开始后先重新盘点父集群，刷新 Kubernetes 版本与节点快照。提交节点调度申请并独立审批。操作成功后立即采证，先归档禁用调度，再审批和执行恢复调度。

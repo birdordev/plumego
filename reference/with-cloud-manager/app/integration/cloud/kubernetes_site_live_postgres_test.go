@@ -33,6 +33,7 @@ type liveKubernetesFixture struct {
 	RestartWriter     string            `json:"restart_writer_token,omitempty"`
 	GitVersion        string            `json:"git_version"`
 	VerifyStatefulSet bool              `json:"verify_statefulset,omitempty"`
+	VerifyWatch       bool              `json:"verify_watch,omitempty"`
 }
 
 func TestAcceptanceLiveKubernetesSiteWorkloadScale(t *testing.T) {
