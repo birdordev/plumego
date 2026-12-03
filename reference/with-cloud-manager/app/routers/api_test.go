@@ -403,6 +403,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		inventory.AssetManagementMigration, inventory.AssetManagementTakeoverMigration, inventory.PendingTakeoverQueueMigration, inventory.TakeoverHistoryMigration,
 		inventory.TakeoverConstraintMigration,
 		inventory.TagAssignmentRuleSetMigration, inventory.RemoteProjectBindingsMigration,
+		audit.AssetAssignmentAuditMigration,
 		inventory.IdleResourceEvidenceMigration,
 		operations.LaunchNetworkPolicyMigration,
 		nativeconsole.ManagementBoundaryMigration,

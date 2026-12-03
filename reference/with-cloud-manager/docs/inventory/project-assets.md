@@ -216,6 +216,15 @@ API 使用 `GET` 和 `PUT` 访问 `/v1/tenants/{tenant}/projects/{project}/cloud
 
 后续盘点页按显式归属、远端项目绑定、标签规则、账号默认归属的顺序处理。远端绑定生效时资产返回 `ownership_source: remote_project`。目标共享被撤销时，资产立即对原目标隐藏，并在账号所属项目标记为 `pending`。配置了远端绑定但厂商未提供标识时，只有仍与原绑定一致的已确认归属会保留，其他实例进入 `pending`。远端项目确认无匹配时再评估标签，标签冲突或缺少必要的回退证据会进入 `pending`。手工转移后的资源保留显式归属。
 
+应用 `0312_asset_assignment_audit` 后，盘点实际改变自动归属时，会在同一事务记录资产 ID、盘点范围、归属规则版本和结果。在控制台「项目审计」选「资产归属」，或用以下命令查询和导出。未改变归属的刷新沿用原有记录。规则发布事件可用同一版本核对执行人。审计从迁移后产生的新变化开始记录。
+
+```sh
+cloud-manager audit list TENANT PROJECT --category ownership --account ACCOUNT --subject-id ASSET
+cloud-manager audit export TENANT PROJECT --category ownership --account ACCOUNT --subject-id ASSET
+```
+
+账号所属项目可以核对应用结果。仍获共享授权的目标项目收到其获得的归属，仍获共享授权的原项目收到移出事件。事件省略其他项目标识、原始标签和远端绑定标识。共享撤销记录在账号审计中。手工确认和转移仍按原流程审计。
+
 回退旧版本前，通过接口清空远端绑定，在当前版本完成涉及账号的实例盘点，并核对其归属来源已经收敛。保留迁移和版本记录。
 
 AWS 使用受支持资源的标签。OpenStack 使用返回的 `key=value` 字符串标签。Nova 支持 2.26 微版本的站点可在账号配置中设置 `"nova_tags": true`。厂商标签仅用于和配置的规则匹配。资产 API 返回归属来源及版本。

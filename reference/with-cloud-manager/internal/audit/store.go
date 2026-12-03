@@ -21,6 +21,7 @@ import (
 
 const DefaultLimit = 50
 const ExportLimit = 2000
+const AssetAssignmentAuditMigration = "0312_asset_assignment_audit"
 
 var ErrInvalidQuery = errors.New("invalid project audit query")
 var ErrExportTooLarge = errors.New("project audit export exceeds the row limit")
@@ -61,7 +62,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, "0025_project_audit"); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, "0027_catalog_audit")
+	if err := dbschema.Apply(ctx, db, "0027_catalog_audit"); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, AssetAssignmentAuditMigration)
 }
 
 type position struct {

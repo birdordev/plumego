@@ -49,6 +49,7 @@ platform:
   tag-compliance-alerts: revision-scoped-opt-in-with-owned-assets-and-fresh-evidence
   account-tag-assignment-policy: revision-bound-exact-match-rules-with-affected-project-authorization-and-audit
   account-remote-project-bindings: tencent-cvm-project-alibaba-ecs-resource-group-and-huawei-ecs-iam-project-before-tag-rules
+  project-automatic-asset-assignment-audit: transaction-bound-policy-revision-and-redacted-project-scoped-assignment-outcomes
   asset-ownership-resolution: shared-scope-filter-and-versioned-local-confirmation-or-cross-project-transfer-with-cli-console-and-audit
   priority-cloud-bucket-acl: bounded-owner-and-incarnation-checked-read-with-public-grant-aggregation
   bucket-acl-governance: scheduled-credential-bound-observations-and-project-owned-public-grant-alerts

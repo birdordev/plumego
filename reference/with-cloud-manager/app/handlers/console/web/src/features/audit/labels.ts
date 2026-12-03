@@ -49,6 +49,8 @@ export const auditActions: Readonly<Partial<Record<string, string>>> = {
   resume: translate('ui.restore'),
   transfer: translate('ui.transfer_of_attribution'),
   assign: translate('ui.allocation_to_attribution'),
+  reconcile_asset_assignment: translate('audit.assignment.applied'),
+  publish_tag_assignment: translate('audit.assignment.published'),
   share: translate('ui.share'),
   unshare: translate('ui.unshare'),
   publish: translate('ui.publishing_templates'),
@@ -63,6 +65,11 @@ export const auditActions: Readonly<Partial<Record<string, string>>> = {
 }
 
 export const auditOutcomes: Readonly<Partial<Record<string, string>>> = {
+  assignment_account: translate('ui.asset_ownership_account'),
+  assignment_ended: translate('audit.assignment.ended'),
+  assignment_pending: translate('ui.asset_ownership_pending'),
+  assignment_remote_project: translate('ui.asset_ownership_remote_project'),
+  assignment_tag_rule: translate('ui.asset_ownership_tag_rule'),
   canceled_before_dispatch: translate('ui.operation_withdrawn_before_dispatch'),
   approval_expired: translate('ui.operation_approval_expired'),
   enabled: translate('ui.enabled'),

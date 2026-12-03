@@ -1,4 +1,8 @@
 {
+  "audit.assignment.applied": "盤點更新資產歸屬",
+  "audit.assignment.ended": "資產已移出目前專案",
+  "audit.assignment.policyRevision": "歸屬規則版本 {{0}}",
+  "audit.assignment.published": "發佈資產歸屬規則",
   "ui.adjustments_to_project_levels": "調整專案額度",
   "ui.alert_resolved": "告警恢復",
   "ui.alert_triggered": "告警觸發",

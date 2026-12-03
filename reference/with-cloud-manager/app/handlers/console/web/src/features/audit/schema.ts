@@ -11,6 +11,7 @@ export const auditEventSchema = z.object({
   actor: z.string().optional(),
   action: z.string(),
   outcome: z.string().optional(),
+  revision: z.number().int().nonnegative().optional(),
 })
 
 export const auditPageSchema = pageSchema(auditEventSchema)

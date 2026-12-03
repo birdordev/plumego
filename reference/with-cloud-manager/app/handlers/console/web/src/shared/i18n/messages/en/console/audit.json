@@ -1,4 +1,8 @@
 {
+  "audit.assignment.applied": "Reconcile asset assignment",
+  "audit.assignment.ended": "Assignment to this project ended",
+  "audit.assignment.policyRevision": "Assignment policy revision {{0}}",
+  "audit.assignment.published": "Publish asset assignment policy",
   "ui.adjustments_to_project_levels": "Adjustments to project levels",
   "ui.alert_resolved": "Alert resolved",
   "ui.alert_triggered": "Alert triggered",

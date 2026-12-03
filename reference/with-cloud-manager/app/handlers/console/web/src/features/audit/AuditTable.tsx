@@ -16,7 +16,8 @@ import { showOperation } from '../operations/detail/open'
 type AuditEvent = z.infer<typeof auditEventSchema>
 
 function AuditSubject({ event, nativeEnabled }: { event: AuditEvent; nativeEnabled: boolean }) {
-  const { category, action, subject_id, related_project } = event
+  const { category, action, subject_id, related_project, revision } = event
+  const hasPolicyRevision = (action === 'reconcile_asset_assignment' || action === 'publish_tag_assignment') && revision !== undefined
   let open: (() => void) | undefined
   if (['operation', 'approval', 'resolution', 'observation'].includes(category)) open = () => showOperation(subject_id)
   else if (category === 'change_ticket' && action === 'record_receipt') open = () => showOperation(subject_id)
@@ -25,6 +26,7 @@ function AuditSubject({ event, nativeEnabled }: { event: AuditEvent; nativeEnabl
   return <div>
     {open ? <RowAction onClick={open}>{subject_id}</RowAction> : subject_id}
     {related_project ? <span className="minor">{translate('ui.related_project_reference', related_project)}</span> : null}
+    {hasPolicyRevision && <span className="minor">{translate('audit.assignment.policyRevision', revision)}</span>}
   </div>
 }
 
