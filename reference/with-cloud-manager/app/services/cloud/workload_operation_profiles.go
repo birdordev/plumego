@@ -37,7 +37,7 @@ func loadWorkloadReaderProfile(ctx context.Context, binding identity.CloudAccoun
 	scope := region + "/" + cluster
 	paths = workloadProfilePaths{reader: profile.KubernetesWorkloads[scope], scaleWriter: profile.KubernetesWorkloadWriters[scope],
 		restartWriter: profile.KubernetesRestartWriters[scope]}
-	if profile.Ref != binding.CredentialRef || !filepath.IsAbs(paths.reader) {
+	if !profile.MatchesCredential(binding.CredentialRef, binding.Revision) || !filepath.IsAbs(paths.reader) {
 		return paths, reader, identity.ErrForbidden
 	}
 	if err := LoadPrivateProfile(paths.reader, &reader); err != nil {

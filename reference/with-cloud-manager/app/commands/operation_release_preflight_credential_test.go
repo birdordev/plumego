@@ -91,7 +91,7 @@ func fixturePreflightCredentialRejection(policy operationReleasePolicy) (cloudPr
 		Recovery: &dbschema.OperationRecoveryState{}}
 	for _, entry := range cases {
 		report.Cases = append(report.Cases, cloudPreflightResult{Name: entry.Name, Provider: entry.Provider, Region: entry.Region, Kind: entry.Kind,
-			Requests: 2, MaxRequests: 2, Pages: 1, Objects: 1, MinimumObjects: 1, Completed: true, Passed: true})
+			Requests: 2, MaxRequests: 2, Pages: 1, Objects: 1, MinimumObjects: 1, Completed: true, Passed: true, ProfileRevision: 8})
 		report.Binding.Revisions[entry.Account] = 8
 		binding := identity.CloudAccountBinding{Provider: entry.Provider, RemoteIdentity: entry.ExpectedIdentity, CredentialRef: entry.CredentialRef}
 		rollout.Accounts = append(rollout.Accounts, operations.AccountRollout{Account: entry.Account, Provider: entry.Provider,

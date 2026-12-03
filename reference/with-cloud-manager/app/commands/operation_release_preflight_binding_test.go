@@ -21,6 +21,8 @@ func TestOperationReleaseChecksLiveCloudPreflightBindings(t *testing.T) {
 		issue string
 	}{
 		{name: "current"},
+		{name: "old-report-without-profile-revision", issue: "cloud_preflight_profile_revisions_unverified"},
+		{name: "different-profile-revision", issue: "cloud_preflight_profile_revisions_unverified"},
 		{name: "new-credential", issue: "cloud_preflight_account_bindings_unverified"},
 		{name: "same-revision-other-identity", issue: "cloud_preflight_account_bindings_unverified"},
 		{name: "same-revision-other-reference", issue: "cloud_preflight_account_bindings_unverified"},
@@ -93,6 +95,7 @@ func bindPreflightReleaseFixture(t *testing.T, f *releaseGateFixture, index int,
 		entry := &manifest.Cases[i]
 		entry.Account = entry.Name + "-account"
 		report.Binding.Revisions[entry.Account] = 8
+		report.Cases[i].ProfileRevision = 8
 		current := identity.CloudAccountBinding{Provider: entry.Provider, RemoteIdentity: entry.ExpectedIdentity, CredentialRef: entry.CredentialRef}
 		if index == 0 && i == 0 {
 			switch scenario {
@@ -117,6 +120,10 @@ func bindPreflightReleaseFixture(t *testing.T, f *releaseGateFixture, index int,
 			manifest.Project = "foreign"
 		case "old-report-without-binding":
 			report.Binding = nil
+		case "old-report-without-profile-revision":
+			report.Cases[0].ProfileRevision = 0
+		case "different-profile-revision":
+			report.Cases[0].ProfileRevision--
 		}
 	}
 	manifestData := marshalReleasePreflightFixture(t, manifest)

@@ -224,6 +224,9 @@ func connectScheduledPublicCloud(ctx context.Context, db *sql.DB, task controlle
 	if err != nil {
 		return nil, err
 	}
+	if !profile.MatchesCredential(binding.CredentialRef, binding.Revision) {
+		return nil, &provider.Failure{Kind: provider.Unauthorized}
+	}
 	client, err := publiccloud.ConnectWithReadBudget(ctx, binding.Provider, profile.Config, transport, budget.check)
 	if err != nil {
 		return nil, err

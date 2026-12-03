@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
@@ -53,7 +54,8 @@ func TestProjectCloudPreflightChecksBindingBeforeAndAfterScan(t *testing.T) {
 	minimum := 1
 	entry := cloudPreflightCase{Name: "instance", Account: "account-a", Provider: provider.TencentCVM, CredentialRef: "private-tc",
 		ExpectedIdentity: "100000000001", Region: "ap-guangzhou", Kind: provider.Instance, MinimumObjects: &minimum, MaxRequests: 2}
-	getenv := preflightControllerProfiles(t, map[string]string{"private-tc": preflightFixtureProfiles(t)("CLOUD_MANAGER_TENCENT_PROFILE")})
+	primaryPath := versionedPreflightFixtureProfile(t, preflightFixtureProfiles(t)("CLOUD_MANAGER_TENCENT_PROFILE"), 41)
+	getenv := preflightControllerProfiles(t, map[string]string{"private-tc": primaryPath})
 	store := operations.NewStore(db)
 	var frozen operations.RecoveryFence
 	for _, tc := range []struct {
@@ -169,15 +171,19 @@ func testProjectPreflightCredentialBinding(t *testing.T, db *sql.DB, token strin
 	alternate.Name, alternate.Account, alternate.CredentialRef, alternate.ExpectedIdentity =
 		"alternate", "account-b", "private-tc-alternate", "100000000005"
 	entry.MismatchedCredentialCase = alternate.Name
-	const alternateProfile = `{"credential_ref":"private-tc-alternate","account_id":"100000000005","regions":["ap-guangzhou"],
+	const alternateProfile = `{"credential_ref":"private-tc-alternate","credential_revision":12,"account_id":"100000000005","regions":["ap-guangzhou"],
 		"access_key_id":"fixture-alternate-key","access_key_secret":"private-fixture-alternate-key"}`
 	profilePath := filepath.Join(t.TempDir(), "alternate.json")
 	if err := os.WriteFile(profilePath, []byte(alternateProfile), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	getenv := preflightControllerProfiles(t, map[string]string{
-		entry.CredentialRef: preflightFixtureProfiles(t)("CLOUD_MANAGER_TENCENT_PROFILE"), alternate.CredentialRef: profilePath,
-	})
+	var revision int64
+	if err := db.QueryRowContext(t.Context(), `SELECT credential_revision FROM cmp_cloud_accounts
+		WHERE tenant_id='lab' AND account_id='account-a'`).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	primaryPath := versionedPreflightFixtureProfile(t, preflightFixtureProfiles(t)("CLOUD_MANAGER_TENCENT_PROFILE"), revision)
+	getenv := preflightControllerProfiles(t, map[string]string{entry.CredentialRef: primaryPath, alternate.CredentialRef: profilePath})
 	payload := marshalReleasePreflightFixture(t, cloudPreflightManifest{Version: 3, Tenant: scope.Tenant, Project: scope.Project, Cases: []cloudPreflightCase{entry, alternate}})
 	for _, scenario := range []struct {
 		name, issue string
@@ -233,4 +239,18 @@ func testProjectPreflightCredentialBinding(t *testing.T, db *sql.DB, token strin
 			}
 		})
 	}
+}
+
+func versionedPreflightFixtureProfile(t *testing.T, source string, revision int64) string {
+	t.Helper()
+	var profile cloud.PublicCloudProfile
+	if err := cloud.LoadPrivateProfile(source, &profile); err != nil {
+		t.Fatal(err)
+	}
+	profile.CredentialRevision = revision
+	path := filepath.Join(t.TempDir(), "versioned-profile.json")
+	if err := os.WriteFile(path, marshalReleasePreflightFixture(t, profile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

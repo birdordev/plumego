@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -136,17 +137,19 @@ func assertKubernetesSiteSchedules(t *testing.T, db *sql.DB, api http.Handler, p
 	snapshot := add(endpoint, localKubeSite, "kubernetes-workloads", "anchor-uid", http.StatusCreated)
 	execute := cloud.InventoryScheduleExecutor(db, map[string]string{profile.Ref: path}, nil)
 	stop, wait := runManagedSchedule(t, db, execute)
-	defer func() { stop(); wait() }()
+	stopSchedules := sync.OnceFunc(func() { stop(); wait() })
+	defer stopSchedules()
 	waitSiteScheduleOutcome(t, db, snapshot.ID, "success")
 	watchCtx, cancelWatch := context.WithCancel(t.Context())
 	watchExit := make(chan error, 1)
 	go func() { watchExit <- controller.NewStore(db).RunWorkloadWatch(watchCtx, execute) }()
-	defer func() {
+	stopWatch := sync.OnceFunc(func() {
 		cancelWatch()
 		if err := awaitManagedSchedule(t, watchExit); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
+	defer stopWatch()
 	waitSiteScheduleOutcome(t, db, watch.ID, "success")
 	first := readSiteWorkloads(t, api, localKubeWorkloads, http.StatusOK)
 	if first.Total != 2 || first.Snapshot == "" {
@@ -159,6 +162,8 @@ func assertKubernetesSiteSchedules(t *testing.T, db *sql.DB, api http.Handler, p
 	if later := readSiteWorkloads(t, api, localKubeWorkloads, http.StatusOK); later.Snapshot != first.Snapshot {
 		t.Fatalf("outage changed the complete workload snapshot: %+v", later)
 	}
+	stopWatch()
+	stopSchedules()
 	before := requests.Load()
 	stale := profile
 	stale.CredentialRevision--

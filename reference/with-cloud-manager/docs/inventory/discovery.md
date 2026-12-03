@@ -183,6 +183,8 @@ VMware 与 Redfish 的只读预检覆盖站点证书和批准资源。VMware 将
 
 私有配置文件权限使用 `0600` 或更严格。通用字段为 `credential_ref`、`regions` 和 `account_id`。腾讯云与阿里云使用 `access_key_id`、`access_key_secret` 和临时凭据所需的 `security_token`，使用仅具备扫描所需权限的 CAM 或 RAM 身份。华为云配置一个地域及对应的 `project_id`，由凭据管理流程提供项目级 `iam_token`。华为云 Token 临近过期前需替换私有文件中的同项目 Token。更换凭据引用时先通过账号接口轮换，再核对远端身份。 [腾讯云 STS](https://cloud.tencent.com/document/api/1312/66098) · [阿里云 STS](https://api.alibabacloud.com/document/Sts/2015-04-01/GetCallerIdentity) · [华为云 Token 验证](https://support.huaweicloud.com/intl/en-us/ally-visitor-1-api-iam/en-us_topic_0057845585.html)
 
+为三云纳管配置写入正整数 `credential_revision`。普通运行兼容尚未添加字段的旧配置。存在代次时，Worker、盘点、闲置分析和控制台代理会在联系厂商前核对账号代次。首次核验或凭据引用轮换后处于 `pending` 时，在新文件填写当前代次加一，核验成功后的 `read_only` 使用该代次。已经核验的账号使用当前代次。通过账号接口或 CLI 读取最新版本，身份或授权变更后与新凭据一起更新私有文件，再恢复运行与采证。基于项目的发布预检必须填写该字段。
+
 分别使用 `cloud-manager verify-tencent TENANT ACCOUNT`、`cloud-manager verify-alibaba TENANT ACCOUNT` 或 `cloud-manager verify-huawei TENANT ACCOUNT` 核验远端身份。核验通过后账号进入 `read_only`，后续扫描验证目标资源的读取权限。定时扫描沿用 `cmp_inventory_schedules`，并在 `CLOUD_MANAGER_CONTROLLER_PROFILES` 的映射文件中加入相同的凭据引用和私有配置文件路径。主机资产 API 返回厂商、地域、状态和最近观测时间。 [腾讯云 CVM](https://cloud.tencent.com/document/product/213/15728) · [阿里云 ECS](https://help.aliyun.com/en/ecs/developer-reference/api-ecs-2014-05-26-describeinstances) · [华为云 ECS](https://support.huaweicloud.com/intl/en-us/api-ecs/ecs_02_0107.html)
 
 将上述命令末尾的 `instance` 改为其他资源种类即可盘点相应资源。网络、块存储、镜像、可用区与主机权限分别授予。

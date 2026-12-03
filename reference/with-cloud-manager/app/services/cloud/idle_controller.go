@@ -54,7 +54,7 @@ func idleScheduleExecutor(schedules controller.Store, store inventory.Store, pro
 				if err := LoadPrivateProfile(profiles[task.CredentialRef], &profile); err != nil {
 					return provider.InstanceUtilization{}, err
 				}
-				if profile.Ref != task.CredentialRef || scope.Provider != task.Provider {
+				if !profile.MatchesCredential(task.CredentialRef, task.CredentialRevision) || scope.Provider != task.Provider {
 					return provider.InstanceUtilization{}, &provider.Failure{Kind: provider.Unauthorized}
 				}
 				budget := &scheduledReadBudget{store: schedules, task: task}

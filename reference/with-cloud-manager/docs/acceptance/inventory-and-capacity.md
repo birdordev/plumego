@@ -137,6 +137,8 @@ AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-
 
 基于项目账号的版本 3 Redfish 预检要求私有配置的 `credential_revision` 等于平台账号当前代次。缺少代次或代次不符时，该用例报告 `profile_revision_mismatch`，不会向 BMC 发送请求。授权或代次在读取期间发生变化时，预检结果无法作为项目绑定证据。
 
+三个优先公有云的版本 3 项目预检也要求私有配置声明当前 `credential_revision`。代次缺失或不匹配时，该用例在厂商身份请求前报告 `profile_revision_mismatch`。成功用例记录 `profile_credential_revision`，发布门禁核对它与报告中的账号代次以及实时放量快照一致。已有版本 3 报告缺少该字段时需重新采集。版本 1 和 2 可继续用作独立的只读探测。
+
 | 厂商 | 身份和作用域 | 可核验的资源 |
 | --- | --- | --- |
 | `vmware-vsphere` | `vsphere:VCenter UUID`，`region` 填配置许可的数据中心 ID。每个用例只核验并打开该数据中心的视图。 | `instance`、`image`、`network` |

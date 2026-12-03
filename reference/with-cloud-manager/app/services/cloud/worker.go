@@ -149,7 +149,7 @@ func ConnectPublicCloudOperatorWithReadBudget(ctx context.Context, binding ident
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return nil, err
 	}
-	if profile.Ref != binding.CredentialRef {
+	if !profile.MatchesCredential(binding.CredentialRef, binding.Revision) {
 		return nil, identity.ErrForbidden
 	}
 	client, err := publiccloud.ConnectWithReadBudget(ctx, binding.Provider, profile.Config, transport, beforeRead)

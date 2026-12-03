@@ -64,6 +64,7 @@ type cloudPreflightResult struct {
 	Passed              bool                               `json:"passed"`
 	Issue               string                             `json:"issue,omitempty"`
 	CredentialRejection *cloudPreflightCredentialRejection `json:"credential_rejection,omitempty"`
+	ProfileRevision     int64                              `json:"profile_credential_revision,omitempty"`
 }
 
 type cloudPreflightReport struct {
@@ -120,11 +121,18 @@ func runCloudPreflight(parent context.Context, getenv func(string) string, input
 		profiles := loadCloudPreflightProfiles(ctx, manifest, getenv)
 		for _, entry := range manifest.Cases {
 			selected := profiles[entry.profileKey()]
-			if project != nil && entry.Provider == provider.Redfish && selected.issue == "" &&
-				selected.redfish.CredentialRevision != before.Accounts[entry.Account].Revision {
-				selected.issue = "profile_revision_mismatch"
+			if project != nil && selected.issue == "" {
+				current := before.Accounts[entry.Account].Revision
+				switch {
+				case entry.Provider == provider.Redfish && selected.redfish.CredentialRevision != current,
+					priorityPreflightProvider(entry.Provider) && selected.config.CredentialRevision != current:
+					selected.issue = "profile_revision_mismatch"
+				}
 			}
 			result := checkCloudPreflight(ctx, selected, entry, transport)
+			if result.Passed && project != nil && priorityPreflightProvider(entry.Provider) {
+				result.ProfileRevision = selected.config.CredentialRevision
+			}
 			report.Cases = append(report.Cases, result)
 			report.Passed = report.Passed && result.Passed
 		}
@@ -218,7 +226,7 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 			continue
 		}
 		alternate := casesByName[c.MismatchedCredentialCase]
-		if manifest.Version != 3 || !supportsPreflightCredentialRejection(c.Provider) || alternate.Provider != c.Provider || alternate.Account == c.Account ||
+		if manifest.Version != 3 || !priorityPreflightProvider(c.Provider) || alternate.Provider != c.Provider || alternate.Account == c.Account ||
 			alternate.ExpectedIdentity == c.ExpectedIdentity || alternate.CredentialRef == c.CredentialRef {
 			return cloudPreflightManifest{}, invalid
 		}

@@ -200,6 +200,7 @@ func addRolloutPreflightArchive(t *testing.T, f *releaseGateFixture, name string
 			Pages: 1, Objects: 1, MinimumObjects: minimum, Completed: true, Passed: true}}}
 	if version == 3 {
 		manifest.Tenant, manifest.Project, manifest.Cases[0].Account = f.policy.Tenant, f.policy.Project, scope.account
+		report.Cases[0].ProfileRevision = 7
 		report.Binding = &cloudPreflightProjectBinding{Tenant: manifest.Tenant, Project: manifest.Project,
 			Revisions: map[string]int64{scope.account: 7}, Recovery: f.rollout.Recovery}
 		binding := identity.CloudAccountBinding{Provider: entry.Provider, RemoteIdentity: entry.ExpectedIdentity, CredentialRef: entry.CredentialRef}

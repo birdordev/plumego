@@ -47,7 +47,7 @@ func readPublicCloudConsoleProfile(path string, binding identity.CloudAccountBin
 	if binding.Provider == provider.HuaweiECS {
 		expected += ":" + profile.ProjectID
 	}
-	if profile.Ref != binding.CredentialRef || expected != binding.RemoteIdentity || !slices.Contains(profile.Regions, region) {
+	if !profile.MatchesCredential(binding.CredentialRef, binding.Revision) || expected != binding.RemoteIdentity || !slices.Contains(profile.Regions, region) {
 		return publicCloudConsoleProfile{}, identity.ErrForbidden
 	}
 	if _, err := publiccloud.ParseConsoleProxyURL(profile.ProxyURLs[region]); err != nil {

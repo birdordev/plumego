@@ -64,7 +64,7 @@ func prepareWorkloadRefresh(ctx context.Context, db *sql.DB, task controller.Tas
 	if err != nil || (binding.Mode != "read_only" && binding.Mode != "write_enabled") ||
 		binding.Provider != task.Provider || binding.RemoteIdentity == "" ||
 		(task.CredentialRevision > 0 && binding.Revision != task.CredentialRevision) ||
-		task.CredentialRef == "" || binding.CredentialRef != task.CredentialRef || profile.Ref != task.CredentialRef {
+		binding.CredentialRef != task.CredentialRef || !profile.MatchesCredential(binding.CredentialRef, binding.Revision) {
 		return nil, errors.New("provider account or credential binding unavailable")
 	}
 	path := profile.KubernetesWorkloads[key.Region+"/"+task.TargetID]

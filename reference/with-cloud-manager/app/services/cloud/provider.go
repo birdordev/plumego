@@ -57,6 +57,7 @@ type AWSProfile struct {
 
 type PublicCloudProfile struct {
 	Ref                       string            `json:"credential_ref"`
+	CredentialRevision        int64             `json:"credential_revision,omitempty"`
 	KubernetesWorkloads       map[string]string `json:"kubernetes_workloads,omitempty"`
 	KubernetesWorkloadWriters map[string]string `json:"kubernetes_workload_writers,omitempty"`
 	KubernetesRestartWriters  map[string]string `json:"kubernetes_restart_writers,omitempty"`
@@ -68,7 +69,12 @@ type inventoryReader interface {
 	Identity() string
 }
 
-type connectReader func(context.Context) (inventoryReader, error)
+// MatchesCredential permits existing unversioned profiles during deployment migration.
+func (p PublicCloudProfile) MatchesCredential(ref string, revision int64) bool {
+	return ref != "" && p.Ref == ref && (p.CredentialRevision == 0 || (p.CredentialRevision > 0 && p.CredentialRevision == revision))
+}
+
+type connectReader func(context.Context, identity.CloudAccountBinding) (inventoryReader, error)
 
 func RunOpenStack(parent context.Context, db *sql.DB, args []string, path string, httpClient *http.Client) error {
 	var profile OpenStackProfile
@@ -76,7 +82,7 @@ func RunOpenStack(parent context.Context, db *sql.DB, args []string, path string
 		return err
 	}
 	return runInventoryCommand(parent, db, args, openstack.Name, profile.Ref,
-		func(ctx context.Context) (inventoryReader, error) {
+		func(ctx context.Context, _ identity.CloudAccountBinding) (inventoryReader, error) {
 			return openstack.Connect(ctx, profile.Config, httpClient)
 		})
 }
@@ -87,7 +93,7 @@ func RunAWS(parent context.Context, db *sql.DB, args []string, path string) erro
 		return err
 	}
 	return runInventoryCommand(parent, db, args, awsec2.Name, profile.Ref,
-		func(ctx context.Context) (inventoryReader, error) {
+		func(ctx context.Context, _ identity.CloudAccountBinding) (inventoryReader, error) {
 			return awsec2.Connect(ctx, profile.Config)
 		})
 }
@@ -101,7 +107,14 @@ func RunPublicCloud(parent context.Context, db *sql.DB, args []string, name, pat
 		return runClusterWorkloadRefresh(parent, db, args, name, profile)
 	}
 	return runInventoryCommand(parent, db, args, name, profile.Ref,
-		func(ctx context.Context) (inventoryReader, error) {
+		func(ctx context.Context, binding identity.CloudAccountBinding) (inventoryReader, error) {
+			revision := binding.Revision
+			if len(args) == 3 && binding.Mode == "pending" {
+				revision++
+			}
+			if !profile.MatchesCredential(binding.CredentialRef, revision) {
+				return nil, &provider.Failure{Kind: provider.Unauthorized}
+			}
 			return publiccloud.Connect(ctx, name, profile.Config, transport)
 		})
 }
@@ -175,7 +188,7 @@ func runInventoryCommand(parent context.Context, db *sql.DB, args []string, prov
 		return errors.New("provider account requires verification")
 	}
 	key := inventory.Key{Tenant: tenant, Account: account, Region: region, Kind: kind}
-	client, err := connect(ctx)
+	client, err := connect(ctx, binding)
 	if err != nil {
 		return err
 	}

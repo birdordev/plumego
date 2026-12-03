@@ -16,7 +16,7 @@ func instanceResizeOptionsReader(profiles map[string]string, transport http.Roun
 		if err := LoadPrivateProfile(profiles[binding.CredentialRef], &profile); err != nil {
 			return provider.InstanceResizeOptions{}, err
 		}
-		if profile.Ref != binding.CredentialRef {
+		if !profile.MatchesCredential(binding.CredentialRef, binding.Revision) {
 			return provider.InstanceResizeOptions{}, identity.ErrForbidden
 		}
 		client, err := publiccloud.Connect(ctx, binding.Provider, profile.Config, transport)

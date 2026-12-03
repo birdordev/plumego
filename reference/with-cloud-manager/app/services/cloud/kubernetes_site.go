@@ -40,9 +40,8 @@ func RunKubernetesSite(ctx context.Context, db *sql.DB, args []string, path stri
 		return err
 	}
 	defer client.CloseIdleConnections()
-	return runInventoryCommand(ctx, db, args, provider.KubernetesSite, profile.Ref, func(ctx context.Context) (inventoryReader, error) {
-		binding, err := identity.NewStore(db).CloudAccountBinding(ctx, args[1], args[2])
-		if err != nil || !profile.matches(binding, client.Identity(), len(args) == 3) {
+	return runInventoryCommand(ctx, db, args, provider.KubernetesSite, profile.Ref, func(ctx context.Context, binding identity.CloudAccountBinding) (inventoryReader, error) {
+		if !profile.matches(binding, client.Identity(), len(args) == 3) {
 			return nil, &provider.Failure{Kind: provider.Unauthorized}
 		}
 		if len(args) == 3 {

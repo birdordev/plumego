@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
@@ -62,9 +64,9 @@ func TestAcceptanceReleasePlanWithCollectedPreflight(t *testing.T) {
 		entry := &entries[i]
 		entry.Name, entry.Provider, entry.Account, entry.Region = c.Name, c.Provider, c.Account, c.Region
 		entry.Kind, entry.MinimumObjects = provider.Instance, &minimum
-		profiles[entry.CredentialRef] = legacy(preflightProfileEnv(entry.Provider))
-		exec(`INSERT INTO cmp_cloud_accounts (tenant_id,project_id,account_id,provider,remote_identity,credential_ref,mode)
-			VALUES ('lab','compute',$1,$2,$3,$4,'write_enabled')`, entry.Account, entry.Provider, entry.ExpectedIdentity, entry.CredentialRef)
+		profiles[entry.CredentialRef] = versionedPreflightFixtureProfile(t, legacy(preflightProfileEnv(entry.Provider)), 1)
+		exec(`INSERT INTO cmp_cloud_accounts (tenant_id,project_id,account_id,provider,remote_identity,credential_ref,mode,credential_revision)
+			VALUES ('lab','compute',$1,$2,$3,$4,'write_enabled',1)`, entry.Account, entry.Provider, entry.ExpectedIdentity, entry.CredentialRef)
 		exec(`INSERT INTO cmp_account_operation_rollouts (tenant_id,account_id,revision,rules)
 			VALUES ('lab',$1,1,jsonb_build_array(jsonb_build_object('region',$2::text,'action',$3::text)))`, c.Account, c.Region, c.Action)
 	}
@@ -119,10 +121,47 @@ func TestAcceptanceReleasePlanWithCollectedPreflight(t *testing.T) {
 		!strings.Contains(out.String(), `"rollout_preflight_verified":true`) {
 		t.Fatalf("collected preflight rejected: %s %v", out.String(), err)
 	}
-	exec(`UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1 WHERE tenant_id='lab' AND account_id=$1`, entries[2].Account)
+	exec(`UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1 WHERE tenant_id='lab'`)
 	out.Reset()
 	if err := RunOperationsClient(ctx, args, server.URL, token, nil, &out, server.Client().Transport); err == nil ||
 		!strings.Contains(out.String(), "cloud_preflight_account_bindings_unverified") {
 		t.Fatalf("preflight was not invalidated by credential rotation: %s %v", out.String(), err)
+	}
+	checkPriorityCloudStaleProfiles(t, db, scope, token, manifest, entries, profiles)
+}
+
+func checkPriorityCloudStaleProfiles(t *testing.T, db *sql.DB, scope identity.Scope, token string, manifest []byte, entries []cloudPreflightCase, profiles map[string]string) {
+	t.Helper()
+	requests := 0
+	transport := preflightFixtureTransport(t, "", &requests)
+	var reportJSON bytes.Buffer
+	err := RunProjectCloudPreflight(t.Context(), identity.NewAccountAdmin(db), scope, token, preflightControllerProfiles(t, profiles),
+		bytes.NewReader(manifest), &reportJSON, transport)
+	var report cloudPreflightReport
+	if parseErr := json.Unmarshal(reportJSON.Bytes(), &report); err == nil || parseErr != nil || report.Passed ||
+		report.Binding != nil || len(report.Cases) != len(entries) {
+		t.Fatalf("old profiles produced a current report: %+v, run error %v, decode error %v", report, err, parseErr)
+	}
+	for i, entry := range entries {
+		if result := report.Cases[i]; result.Issue != "profile_revision_mismatch" || result.Requests != 0 || result.ProfileRevision != 0 {
+			t.Fatalf("old profile was used for %s: %+v", entry.Provider, result)
+		}
+		binding, err := identity.NewStore(db).CloudAccountBinding(t.Context(), scope.Tenant, entry.Account)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := profiles[entry.CredentialRef]
+		if _, err := cloud.ConnectPublicCloudOperator(t.Context(), binding, path, transport); !errors.Is(err, identity.ErrForbidden) {
+			t.Fatalf("worker accepted a stale profile for %s: %v", entry.Provider, err)
+		}
+		profiles[entry.CredentialRef] = versionedPreflightFixtureProfile(t, path, binding.Revision)
+	}
+	if requests != 0 {
+		t.Fatalf("stale profiles contacted the provider %d times", requests)
+	}
+	reportJSON.Reset()
+	if err := RunProjectCloudPreflight(t.Context(), identity.NewAccountAdmin(db), scope, token, preflightControllerProfiles(t, profiles),
+		bytes.NewReader(manifest), &reportJSON, transport); err != nil {
+		t.Fatalf("current profiles could not recover preflight: %v", err)
 	}
 }

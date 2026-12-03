@@ -59,10 +59,9 @@ func RunRedfish(ctx context.Context, db *sql.DB, args []string, path string, tra
 			client.Close()
 		}
 	}()
-	return runInventoryCommand(ctx, db, args, provider.Redfish, profile.Ref, func(connectCtx context.Context) (inventoryReader, error) {
+	return runInventoryCommand(ctx, db, args, provider.Redfish, profile.Ref, func(connectCtx context.Context, binding identity.CloudAccountBinding) (inventoryReader, error) {
 		verify := len(args) == 3
-		binding, err := identity.NewStore(db).CloudAccountBinding(connectCtx, args[1], args[2])
-		if err != nil || !profile.matches(binding, verify) {
+		if !profile.matches(binding, verify) {
 			return nil, &provider.Failure{Kind: provider.Unauthorized}
 		}
 		next, err := redfish.Connect(connectCtx, profile.Config, transport)

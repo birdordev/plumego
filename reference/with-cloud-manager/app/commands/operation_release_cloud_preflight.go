@@ -119,6 +119,9 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 		result.Passed = verified
 		if !verified {
 			result.Issue = "cloud_preflight_account_bindings_unverified"
+		} else if !cloudPreflightProfileRevisionsMatch(manifest, report) {
+			result.Issue = "cloud_preflight_profile_revisions_unverified"
+			result.Passed = false
 		} else if covered != nil {
 			if thawedAt := snapshot.Recovery.ThawedAt; !thawedAt.IsZero() && !report.StartedAt.After(thawedAt) {
 				result.Issue = "cloud_preflight_before_recovery_thaw"
@@ -136,6 +139,15 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 		}
 	}
 	return result
+}
+
+func cloudPreflightProfileRevisionsMatch(manifest cloudPreflightManifest, report cloudPreflightReport) bool {
+	for index, entry := range manifest.Cases {
+		if priorityPreflightProvider(entry.Provider) && report.Cases[index].ProfileRevision != report.Binding.Revisions[entry.Account] {
+			return false
+		}
+	}
+	return true
 }
 
 func verifyPreflightProjectBinding(manifest cloudPreflightManifest, binding *cloudPreflightProjectBinding,

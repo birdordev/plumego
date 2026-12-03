@@ -24,7 +24,7 @@ type preflightProfile struct {
 	issue     string
 }
 
-func supportsPreflightCredentialRejection(vendor string) bool {
+func priorityPreflightProvider(vendor string) bool {
 	return vendor == provider.TencentCVM || vendor == provider.AlibabaECS || vendor == provider.HuaweiECS
 }
 
