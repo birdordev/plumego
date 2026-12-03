@@ -44,6 +44,7 @@ type operationReleasePolicy struct {
 
 	InstanceLifecycles []releaseInstanceLifecyclePolicy `json:"instance_lifecycles,omitempty"`
 	NodeMaintenance    []releaseNodeMaintenancePolicy   `json:"node_maintenance,omitempty"`
+	RedfishHandoffs    []releaseRedfishHandoffPolicy    `json:"redfish_handoffs,omitempty"`
 
 	InventoryPreservation *releaseInventoryPreservationPolicy `json:"inventory_preservation,omitempty"`
 	BillingClose          *releaseBillingClosePolicy          `json:"billing_close,omitempty"`
@@ -97,6 +98,7 @@ type signedOperationEvidence struct {
 	ProjectIsolation *releaseProjectIsolationArchive `json:"project_isolation,omitempty"`
 	CloudPreflight   []releaseCloudPreflightArchive  `json:"cloud_preflight,omitempty"`
 	Recovery         []releaseRecoveryArchive        `json:"recovery,omitempty"`
+	RedfishHandoffs  []releaseRedfishHandoffArchive  `json:"redfish_handoffs,omitempty"`
 	Version          int                             `json:"version"`
 
 	InventoryPreservation *releaseInventoryPreservationArchive `json:"inventory_preservation,omitempty"`
@@ -224,6 +226,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	if !validReleaseRedfishDeploymentPairs(policy.Cases) {
 		return policy, nil, errors.New("invalid redfish deployment stage pairing")
 	}
+	if !validReleaseRedfishHandoffs(policy) {
+		return policy, nil, errors.New("invalid redfish handoff policy")
+	}
 	policy.From, policy.Until = policy.From.UTC(), policy.Until.UTC()
 	if policy.Capacity != nil && (!policy.Capacity.valid(policy.From, policy.Until) ||
 		((policy.Capacity.RequireInventoryContinuity || policy.Capacity.RequireWorkloadAPIRevision ||
@@ -272,6 +277,7 @@ func operationEvidenceMatchesPolicy(bundle signedOperationEvidence, policy opera
 		(bundle.Capacity == nil || bundle.Capacity.valid(policy.Capacity.InventoryDispatch != nil)) &&
 		bundle.ProjectIsolation.matches(policy.ProjectIsolation) && bundle.InventoryPreservation.matches(policy.InventoryPreservation) &&
 		bundle.BillingClose.matches(policy.BillingClose) &&
+		redfishHandoffArchiveNamesMatch(policy.RedfishHandoffs, bundle.RedfishHandoffs) &&
 		validReleaseCloudPreflightArchive(policy.CloudPreflight, bundle.CloudPreflight) && validReleaseRecoveryArchive(policy.Recovery, bundle.Recovery)
 }
 
@@ -339,6 +345,9 @@ func validateOperationEvidence(bundle signedOperationEvidence, policy operationR
 	}
 	if !distinctReleaseCaseArtifacts(bundle.Cases) {
 		return nil, errors.New("operation release evidence reuses an artifact across incompatible cases or roles")
+	}
+	if !validRedfishHandoffArchives(policy, bundle) {
+		return nil, errors.New("invalid redfish handoff archive or approved policy digest")
 	}
 	return result, nil
 }

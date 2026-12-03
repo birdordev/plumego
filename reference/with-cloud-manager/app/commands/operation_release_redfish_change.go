@@ -104,16 +104,23 @@ func requiresRedfishChangeEvidence(c operationReleaseCase) bool {
 	return c.redfishChange() != nil && c.ExpectedStatus == "succeeded"
 }
 
-func releaseRedfishChangeAdmissionIssue(c operationReleaseCase, op operations.Operation) string {
+func releaseRedfishChangeAdmissionIssue(policy operationReleasePolicy, c operationReleaseCase, op operations.Operation) string {
 	change := c.redfishChange()
 	if change == nil {
 		return ""
 	}
 	admission := c.redfishAdmission(op)
 	expectedIdentity := strings.Join([]string{provider.Redfish, change.ServiceUUID, c.Region}, ":")
-	if op.ProviderRequestID != "" || admission == nil || admission.DeploymentBoot != (c.RedfishDeployment != nil) || admission.CurrentRemoteIdentity != expectedIdentity ||
+	if op.ProviderRequestID != "" || admission == nil || admission.DeploymentBoot != (c.RedfishDeployment != nil) ||
 		admission.CredentialRevision < 1 || admission.OwnershipRevision < 1 {
 		return c.redfishIssuePrefix() + "admission_unverified"
+	}
+	if admission.CurrentRemoteIdentity != expectedIdentity {
+		reclaim := approvedRedfishHandoffReclaim(policy, c.Name)
+		if admission.CurrentRemoteIdentity != "" || reclaim == "" || admission.Handoff == nil ||
+			admission.Handoff.ReclaimID != reclaim || admission.Handoff.RemoteIdentity != expectedIdentity {
+			return c.redfishIssuePrefix() + "admission_unverified"
+		}
 	}
 	if c.RedfishDeployment != nil &&
 		(op.BareMetalDeployment == nil || op.BareMetalDeployment.Deployment == nil || op.BareMetalDeployment.Deployment.ID != c.RedfishDeployment.DeploymentID) {
@@ -135,14 +142,15 @@ func (a releaseRedfishChangeArchive) valid() bool {
 }
 
 type releaseRedfishChangeResult struct {
-	BeforeSHA256    string     `json:"before_sha256"`
-	AfterSHA256     string     `json:"after_sha256"`
-	BeforeCheckedAt *time.Time `json:"before_checked_at,omitempty"`
-	AfterCheckedAt  *time.Time `json:"after_checked_at,omitempty"`
-	DispatchOutcome string     `json:"dispatch_outcome,omitempty"`
-	Issue           string     `json:"issue,omitempty"`
-	Passed          bool       `json:"passed"`
-	beforeStartedAt time.Time
+	BeforeSHA256      string     `json:"before_sha256"`
+	AfterSHA256       string     `json:"after_sha256"`
+	BeforeCheckedAt   *time.Time `json:"before_checked_at,omitempty"`
+	AfterCheckedAt    *time.Time `json:"after_checked_at,omitempty"`
+	DispatchOutcome   string     `json:"dispatch_outcome,omitempty"`
+	Issue             string     `json:"issue,omitempty"`
+	Passed            bool       `json:"passed"`
+	beforeStartedAt   time.Time
+	afterBootOverride string
 }
 
 func verifyReleaseRedfishChange(archive releaseArchive, policy operationReleasePolicy, c operationReleaseCase,
@@ -171,6 +179,7 @@ func verifyReleaseRedfishChange(archive releaseArchive, policy operationReleaseP
 		result.beforeStartedAt = before.StartedAt
 		result.BeforeCheckedAt, result.AfterCheckedAt = &before.CheckedAt, &after.CheckedAt
 		result.DispatchOutcome, result.Passed = c.redfishChange().DispatchOutcome, true
+		result.afterBootOverride = after.Observation.BootOverride
 	}
 	return result
 }

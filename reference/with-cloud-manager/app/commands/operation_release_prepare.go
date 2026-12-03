@@ -110,6 +110,9 @@ func readReleaseEvidenceSelection(input io.Reader, policy operationReleasePolicy
 func prepareReleaseEvidenceCases(ctx context.Context, base *url.URL, policy operationReleasePolicy, draft *signedOperationEvidence,
 	archive releaseArchive, token string, transport http.RoundTripper,
 ) error {
+	if err := prepareRedfishHandoffArchives(archive, draft.RedfishHandoffs); err != nil {
+		return err
+	}
 	for i := range draft.Cases {
 		record := &draft.Cases[i]
 		for _, file := range releaseCaseArtifacts(record) {
@@ -131,6 +134,9 @@ func prepareReleaseEvidenceCases(ctx context.Context, base *url.URL, policy oper
 	}
 	if !distinctReleaseCaseArtifacts(draft.Cases) {
 		return errors.New("operation release evidence selection reuses artifacts across incompatible cases or roles")
+	}
+	if !validRedfishHandoffArchives(policy, *draft) {
+		return errors.New("invalid redfish handoff archive or approved policy digest")
 	}
 	if policy.RequireAPIRevision {
 		if transport == nil {
@@ -170,6 +176,11 @@ func releaseEvidenceSelectionFailure(report operationReleaseReport) error {
 	for _, group := range report.NodeMaintenance {
 		if !group.Passed {
 			return fmt.Errorf("release evidence selection node maintenance %q, case %q: %s", group.Name, group.FailedCase, group.Issue)
+		}
+	}
+	for _, group := range report.RedfishHandoffs {
+		if !group.Passed {
+			return fmt.Errorf("release evidence selection redfish handoff %q: %s", group.Name, group.Issue)
 		}
 	}
 	if result := report.ProjectIsolation; result != nil && !result.Passed {

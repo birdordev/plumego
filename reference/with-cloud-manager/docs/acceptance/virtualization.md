@@ -411,3 +411,28 @@ cloud-manager operations verify-reclaim-release lab compute \
 在演练窗口结束后用原项目的只读凭据运行，凭据须仍有该账号的读取权限。命令核对签名、API 构建、原回收及恢复回执的设备与归属版本、独立审批和时间顺序。未指定目标项目时，已验证或已消费的回执均可用于清理和隔离验收。指定目标项目时，转移和消费都须落在批准窗口内。通过后归档策略、签名、原件及输出。
 
 交接后可用原项目的账号读权限回查该次回收前的成功操作和已安装回执。操作详情的 `handoff.reclaim_id` 应匹配已消费回执，历史核验还需同一设备、账号凭据代次和旧归属版本。缺少归属事件关联的旧回收回执无法用于这条历史核验路径。
+
+## 裸金属部署到交接联合验收
+
+在一次现场演练中依次完成 PXE 配置、安装、优雅关机、清理和隔离，最后交接给批准的目标项目。安装回执须早于关机前采证，关机后须观察到电源已关闭且启动覆盖已禁用。确认关机采证后再提交回收申请。
+
+在 `operations verify-release` 策略的顶层添加 `redfish_handoffs`，引用现有的成功部署与关机用例。部署用例中的 `stage_case` 提供 PXE 证据。回收策略原件须覆盖同一设备和目标项目，其窗口位于联合验收窗口内。
+
+```json
+{
+  "redfish_handoffs": [
+    {
+      "name": "rack-a-handoff",
+      "deployment_case": "rack-a-install",
+      "shutdown_case": "rack-a-shutdown",
+      "reclaim_id": "approved-reclaim",
+      "reclaim_policy_sha256": "<回收策略原件的 SHA-256>",
+      "target_project": "successor"
+    }
+  ]
+}
+```
+
+在联合证据的 `redfish_handoffs` 中，为同名条目填写 `policy`、`evidence` 和 `signature` 三份 `{path, sha256}` 引用，分别对应独立批准的回收策略、独立签名的回收证据清单和 Ed25519 签名。两份清单的相对路径基于同一归档目录。`operations prepare-release-evidence` 可读取原件补齐摘要，并在输出待签字节前执行联合核验。
+
+交接完成后，门禁从原项目主库接口核对三条操作关联的回收 ID、归属版本、凭据代次和 Redfish 身份，再核对清理与隔离原件以及已消费回执的目标项目。联合结果在 `redfish_handoffs` 中记录转移版本、清理盘数、隔离网络数及失败原因。物理清理结果与回退记录仍由现场独立审阅。

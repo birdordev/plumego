@@ -46,6 +46,7 @@ type operationReleaseReport struct {
 
 	InstanceLifecycles []releaseInstanceLifecycleResult `json:"instance_lifecycles,omitempty"`
 	NodeMaintenance    []releaseNodeMaintenanceResult   `json:"node_maintenance,omitempty"`
+	RedfishHandoffs    []releaseRedfishHandoffResult    `json:"redfish_handoffs,omitempty"`
 
 	InventoryPreservation *releaseInventoryPreservationResult `json:"inventory_preservation,omitempty"`
 	BillingClose          *releaseBillingCloseResult          `json:"billing_close,omitempty"`
@@ -283,7 +284,8 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 			}
 		}
 		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0 || policy.RequireWorkloadConvergence ||
-			len(policy.InstanceLifecycles) != 0 || len(policy.NodeMaintenance) != 0 || c.RedfishPXE != nil || c.RedfishDeployment != nil) {
+			len(policy.InstanceLifecycles) != 0 || len(policy.NodeMaintenance) != 0 || c.RedfishPXE != nil || c.RedfishDeployment != nil ||
+			approvedRedfishHandoffReclaim(policy, c.Name) != "") {
 			verifiedOperations[c.Name] = verified
 		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
@@ -295,6 +297,8 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 	}
 	releaseRedfishDeploymentCheck{project: project, token: token, transport: transport, policy: policy}.
 		verify(ctx, archive, records, verifiedOperations, &report)
+	redfishHandoffCheck{base: base, policy: policy, archive: archive, token: token, transport: transport}.
+		verify(ctx, bundle.RedfishHandoffs, verifiedOperations, &report)
 	if policy.RequireWorkloadConvergence && !verifyWorkloadRestorations(report.Cases, verifiedOperations) {
 		report.Passed = false
 	}
@@ -445,7 +449,7 @@ func verifyReadReleaseOperation(ctx context.Context, target *url.URL, policy ope
 	if issue := releaseNodeSchedulingIntentIssue(policy, c, op); issue != "" {
 		return verified, issue
 	}
-	if issue := releaseRedfishChangeAdmissionIssue(c, op); issue != "" {
+	if issue := releaseRedfishChangeAdmissionIssue(policy, c, op); issue != "" {
 		return verified, issue
 	}
 	verified, issue := verifyReleaseOperationEvents(ctx, target.JoinPath("events"), policy, c, op, token, transport)

@@ -65,13 +65,10 @@ func runReclaimReleaseCheck(ctx context.Context, base *url.URL, args []string, t
 	if err != nil || len(payload) == 0 || len(payload) > maxReleaseEvidence {
 		return errors.New("cannot read bounded bare-metal reclaim evidence")
 	}
-	if !ed25519.Verify(key, payload, signature) {
-		return errors.New("bare-metal reclaim evidence signature is invalid")
-	}
 	policyHash := releaseSHA256(rawPolicy)
-	var files signedReclaimFiles
-	if !models.DecodeUniqueJSONObject(payload, &files, true) || files.Version != 1 || files.PolicySHA256 != policyHash {
-		return errors.New("bare-metal reclaim evidence does not match the approved policy")
+	files, err := readSignedReclaimFiles(payload, signature, key, policyHash)
+	if err != nil {
+		return err
 	}
 	receipt, err := readReclaimReleaseReceipt(ctx, base, policy, token, transport)
 	if err != nil {
@@ -94,6 +91,17 @@ func runReclaimReleaseCheck(ctx context.Context, base *url.URL, args []string, t
 	return json.NewEncoder(output).Encode(reclaimReleaseReport{Version: 1, Tenant: policy.Tenant, Project: policy.Project,
 		APIRevision: policy.APIRevision, PolicySHA256: policyHash, EvidenceSHA256: releaseSHA256(payload),
 		Receipt: receipt, Files: files, Measurements: summary})
+}
+
+func readSignedReclaimFiles(payload, signature []byte, key ed25519.PublicKey, policyHash string) (signedReclaimFiles, error) {
+	var files signedReclaimFiles
+	if !ed25519.Verify(key, payload, signature) {
+		return files, errors.New("bare-metal reclaim evidence signature is invalid")
+	}
+	if !models.DecodeUniqueJSONObject(payload, &files, true) || files.Version != 1 || files.PolicySHA256 != policyHash {
+		return files, errors.New("bare-metal reclaim evidence does not match the approved policy")
+	}
+	return files, nil
 }
 
 func readReclaimReleaseReceipt(ctx context.Context, base *url.URL, policy reclaimReleasePolicy,
