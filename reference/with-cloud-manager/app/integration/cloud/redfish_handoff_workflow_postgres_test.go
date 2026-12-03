@@ -31,6 +31,7 @@ const redfishChainBuild = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const redfishChainReviewer = "fixture-redfish-chain-reviewer-token"
 const redfishChainInstaller = "fixture-redfish-chain-installer-token"
 const redfishChainBase = "/v1/tenants/tenant/projects/project"
+const redfishChainProfileRef = "fixture/redfish-chain"
 
 type redfishChainSite struct {
 	db     *sql.DB
@@ -117,39 +118,7 @@ func runRedfishSignedHandoffWorkflow(t *testing.T, recovered bool) {
 
 func newRedfishChainSite(t *testing.T) *redfishChainSite {
 	t.Helper()
-	f := &redfishChainSite{db: dbtest.Open(t), bmc: &redfishPowerFixture{}, dir: t.TempDir()}
-	seedInventoryProviderProject(t, f.db)
-	seedRedfishChainPrincipals(t, f.db)
-	api, err := routers.NewAPI(f.db, "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.app = api
-	f.api = httptest.NewTLSServer(f.app)
-	t.Cleanup(f.api.Close)
-	bmc := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.bmc.serve(t, w, r)
-	}))
-	t.Cleanup(bmc.Close)
-	const ref = "fixture/redfish-chain"
-	profile := cloud.RedfishProfile{Ref: ref, CredentialRevision: 2, Config: redfish.Config{
-		Endpoint: bmc.URL, Site: "lab", UUID: powerBMC, User: "user", Password: "fake-password",
-		CAPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: bmc.Certificate().Raw})), AllowPower: true, AllowPXE: true,
-	}}
-	f.writer = writeRedfishChainProfile(t, "writer.json", profile)
-	profile.User, profile.AllowPower, profile.AllowPXE = "reader", false, false
-	f.reader = writeRedfishChainProfile(t, "reader.json", profile)
-	f.request(t, http.MethodPost, "/cloud-accounts", vSphereFixtureBearer, "", "",
-		map[string]string{"id": "bmc", "provider": "redfish", "credential_ref": ref}, http.StatusCreated)
-	if err := cloud.RunRedfish(t.Context(), f.db, []string{"verify-redfish", "tenant", "bmc"}, f.reader, nil); err != nil {
-		t.Fatal(err)
-	}
-	account := f.request(t, http.MethodGet, "/cloud-accounts/bmc", vSphereFixtureBearer, "", "", nil, http.StatusOK)
-	var enabled identity.Account
-	testsupport.DecodeProjectData(t, f.request(t, http.MethodPatch, "/cloud-accounts/bmc", vSphereFixtureBearer, account.Header().Get("ETag"), "",
-		map[string]string{"action": "enable-bare-metal-power"}, http.StatusOK), &enabled)
-	f.setProfileRevision(t, enabled.Revision)
-	f.scan(t)
+	f := prepareRedfishChainSite(t)
 	worker, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
@@ -169,6 +138,43 @@ func newRedfishChainSite(t *testing.T) *redfishChainSite {
 			t.Error("Redfish worker did not stop")
 		}
 	})
+	return f
+}
+
+func prepareRedfishChainSite(t *testing.T) *redfishChainSite {
+	t.Helper()
+	f := &redfishChainSite{db: dbtest.Open(t), bmc: &redfishPowerFixture{}, dir: t.TempDir()}
+	seedInventoryProviderProject(t, f.db)
+	seedRedfishChainPrincipals(t, f.db)
+	api, err := routers.NewAPI(f.db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.app = api
+	f.api = httptest.NewTLSServer(f.app)
+	t.Cleanup(f.api.Close)
+	bmc := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.bmc.serve(t, w, r)
+	}))
+	t.Cleanup(bmc.Close)
+	profile := cloud.RedfishProfile{Ref: redfishChainProfileRef, CredentialRevision: 2, Config: redfish.Config{
+		Endpoint: bmc.URL, Site: "lab", UUID: powerBMC, User: "user", Password: "fake-password",
+		CAPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: bmc.Certificate().Raw})), AllowPower: true, AllowPXE: true,
+	}}
+	f.writer = writeRedfishChainProfile(t, "writer.json", profile)
+	profile.User, profile.AllowPower, profile.AllowPXE = "reader", false, false
+	f.reader = writeRedfishChainProfile(t, "reader.json", profile)
+	f.request(t, http.MethodPost, "/cloud-accounts", vSphereFixtureBearer, "", "",
+		map[string]string{"id": "bmc", "provider": "redfish", "credential_ref": redfishChainProfileRef}, http.StatusCreated)
+	if err := cloud.RunRedfish(t.Context(), f.db, []string{"verify-redfish", "tenant", "bmc"}, f.reader, nil); err != nil {
+		t.Fatal(err)
+	}
+	account := f.request(t, http.MethodGet, "/cloud-accounts/bmc", vSphereFixtureBearer, "", "", nil, http.StatusOK)
+	var enabled identity.Account
+	testsupport.DecodeProjectData(t, f.request(t, http.MethodPatch, "/cloud-accounts/bmc", vSphereFixtureBearer, account.Header().Get("ETag"), "",
+		map[string]string{"action": "enable-bare-metal-power"}, http.StatusOK), &enabled)
+	f.setProfileRevision(t, enabled.Revision)
+	f.scan(t)
 	return f
 }
 

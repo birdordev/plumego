@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
@@ -29,7 +30,8 @@ func workerMigrationGroups(cfg WorkerConfig) []workerMigrationGroup {
 	}
 	return append(groups,
 		workerMigrationGroup{"operation dispatch budget schema is unavailable", []string{operations.DispatchBudgetMigration}},
-		workerMigrationGroup{"operation read budget schema is unavailable", []string{operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration}},
+		workerMigrationGroup{"operation read budget schema is unavailable", []string{operations.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
+			controller.SiteReadBudgetMigration, operations.RedfishReadBudgetMigration}},
 		workerMigrationGroup{"operation dispatch revision schema is unavailable", []string{operations.DispatchRevisionMigration}},
 		workerMigrationGroup{"image copy rollout schema is unavailable", []string{operations.RolloutCopyPairsMigration}},
 		workerMigrationGroup{"instance operation observation schema is unavailable", []string{

@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/birdordev/plumego/x/messaging/mq"
@@ -12,11 +13,11 @@ import (
 )
 
 const ReadBudgetMigration = "0179_operation_read_budgets"
+const RedfishReadBudgetMigration = "0326_redfish_operation_read_budgets"
 
 type ConnectBudgetedOperator func(context.Context, identity.CloudAccountBinding, func(context.Context, bool) error) (provider.InstanceOperator, error)
 
-// WithReadBudgetConnector wires a connector for the three priority clouds that checks the
-// read budget on every request.
+// WithReadBudgetConnector 为三家优先云和 Redfish 操作装配读取额度检查。
 func (s Store) WithReadBudgetConnector(connect ConnectBudgetedOperator) Store {
 	s.connectBudgeted = connect
 	return s
@@ -36,7 +37,7 @@ type operationReadBudget struct {
 
 func (s Store) workerConnector(task mq.Task, connect ConnectOperator) operationConnector {
 	return func(ctx context.Context, target operationTarget) (provider.InstanceOperator, error) {
-		if s.readBudget == nil || !publicCloudProvider(target.binding.Provider) {
+		if s.readBudget == nil || (!publicCloudProvider(target.binding.Provider) && target.binding.Provider != provider.Redfish) {
 			return connect(ctx, target.binding)
 		}
 		return s.connectBudgeted(ctx, target.binding, func(ctx context.Context, identityCheck bool) error {
@@ -47,7 +48,7 @@ func (s Store) workerConnector(task mq.Task, connect ConnectOperator) operationC
 
 func (s Store) checkReadBudget(ctx context.Context, task mq.Task, target operationTarget, identityCheck bool) error {
 	g := s.readBudget
-	if g.dispatchArmed {
+	if g.dispatchArmed && target.binding.Provider != provider.Redfish {
 		return ctx.Err()
 	}
 	if g.blocked != nil {
@@ -90,12 +91,14 @@ func (s Store) reserveReadRequest(ctx context.Context, task mq.Task, target oper
 	var active bool
 	var retryAt sql.NullTime
 	var waitMillis int64
+	redfishFinalRead := s.readBudget != nil && s.readBudget.dispatchArmed && target.binding.Provider == provider.Redfish
 	err := s.db.QueryRowContext(ctx, `WITH authorized AS MATERIALIZED (
 		SELECT t.lease_until FROM cmp_operation_tasks AS t
 		JOIN cmp_instance_operations AS o ON (o.tenant_id,o.operation_id)=(t.tenant_id,t.id)
 		JOIN cmp_cloud_accounts AS a ON (a.tenant_id,a.account_id)=(o.tenant_id,$4)
 		WHERE (t.id,t.tenant_id,t.lease_owner)=($1,$2,$3) AND t.status='leased' AND t.lease_until>clock_timestamp()
-		  AND o.action=$6 AND (($12 AND o.status='queued') OR (NOT $12 AND o.status IN ('applying','observing')))
+		  AND o.action=$6 AND (($12 AND (o.status='queued' OR ($13 AND o.status='applying')))
+		      OR (NOT $12 AND o.status IN ('applying','observing')))
 		  AND a.mode IN ('read_only','write_enabled') AND (a.provider,a.credential_ref,a.credential_revision,a.remote_identity)=($7,$8,$9,$10)
 		  AND ((o.account_id,o.region)=($4,$5) OR EXISTS (
 			SELECT 1 FROM cmp_image_copy_intents AS i WHERE (i.operation_id,i.tenant_id)=(o.operation_id,o.tenant_id)
@@ -121,9 +124,26 @@ func (s Store) reserveReadRequest(ctx context.Context, task mq.Task, target oper
 	SELECT lease_valid,retry_at,coalesce(ceil(extract(epoch FROM retry_at-checked_at)*1000)::bigint,0)
 	FROM decision`, task.ID, task.TenantID, task.LeaseOwner, target.account, target.region, target.action,
 		target.binding.Provider, target.binding.CredentialRef, target.binding.Revision, target.binding.RemoteIdentity,
-		apiClass, target.preflight).Scan(&active, &retryAt, &waitMillis)
+		apiClass, target.preflight, redfishFinalRead).Scan(&active, &retryAt, &waitMillis)
 	if err == nil && !active {
 		err = mq.ErrLeaseLost
 	}
 	return retryAt.Time, time.Duration(waitMillis) * time.Millisecond, err
+}
+
+func (s Store) finishRedfishFinalReadDeferral(ctx context.Context, task mq.Task, w work, sendErr error) (bool, error) {
+	var deferred *operationReadDeferred
+	if w.binding.Provider != provider.Redfish || s.readBudget == nil || !s.readBudget.dispatchArmed ||
+		!errors.As(sendErr, &deferred) || s.readBudget.blocked != deferred {
+		return false, nil
+	}
+	// 最终读取被拦截时没有发送写请求。原租约只用于记录终态。
+	s.readBudget.blocked = nil
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
+	defer cancel()
+	const reason = "dispatch_unavailable"
+	err := s.recordWorkerResult(cleanup, task, workerResult{status: "failed", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
+		return writeTransition(ctx, tx, w.ID, "applying", "failed", reason, "")
+	})
+	return true, err
 }

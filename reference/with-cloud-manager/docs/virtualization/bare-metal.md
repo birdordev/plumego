@@ -70,6 +70,8 @@ cloud-manager operations bare-metal-power TENANT PROJECT --idempotency-key KEY -
 
 每个申请至多提交一次 BMC 写入。连接中断或异步受理后继续只读核对，确认同一系统达到目标状态时原子更新资产、操作状态和发件箱。观测耗尽则保留待复核状态。审批人可用现有 `/operations/{id}/retry-observation` 带证据引用恢复只读对账。真实 BMC 执行和访客关机仍待现场验收。[DMTF ComputerSystem Reset](https://redfish.dmtf.org/schemas/v1/DSP2046_2025.2.html)
 
+应用 `0326_redfish_operation_read_budgets` 后升级 Worker。Redfish 电源、部署开机和 PXE 使用 `cmp_operation_read_budgets` 的 `identity`、`preflight`、`observation` 规则，并与定时盘点按同一 Redfish 远端身份共享 `cmp_cloud_read_budgets`。服务根查询计入身份额度，设备、集合与动作定义读取计入控制面额度。派发登记前和只读对账时，额度不足会延期且不消耗队列尝试。已登记派发后的最终读取若因额度不足无法完成，该申请以 `dispatch_unavailable` 结束，BMC 写入次数为零。配置额度时应保证完整盘点和派发前核验能在各自执行期限内完成。 [共享读取预算](../inventory/project-assets.md#vmware-与-redfish-定时盘点读取预算)
+
 使用 [Redfish 裸金属电源验收](../acceptance/release.md#redfish-裸金属电源验收) 将前后状态报告与操作账本纳入签名发布归档。
 
 ### 裸金属一次性 PXE 启动配置

@@ -55,6 +55,9 @@ func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, 
 		return false, mq.ErrLeaseLost
 	}
 	receipt, callErr := apply(ctx)
+	if handled, err := s.finishRedfishFinalReadDeferral(ctx, task, armed, callErr); handled {
+		return false, err
+	}
 	if deferred, err := s.deferThrottledWorkload(ctx, task, armed, callErr); deferred {
 		return false, err
 	}

@@ -370,6 +370,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, ReadBudgetMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, RedfishReadBudgetMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, dbschema.CloudReadBudgetMigration); err != nil {
 		return err
 	}

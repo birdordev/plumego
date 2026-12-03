@@ -41,6 +41,9 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 		return errors.New("worker needs a credential reference map")
 	}
 	store = store.WithDispatchRevision(models.CurrentBuildRevision()).WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
+		if binding.Provider == provider.Redfish {
+			return connectRedfishPower(ctx, binding, profiles[binding.CredentialRef], beforeRead)
+		}
 		return ConnectPublicCloudOperatorWithReadBudget(ctx, binding, profiles[binding.CredentialRef], nil, beforeRead)
 	})
 	store = store.WithWorkloadRestarter(func(ctx context.Context, binding identity.CloudAccountBinding, region, cluster string, dispatch bool) (provider.WorkloadRestarter, error) {
@@ -127,7 +130,7 @@ func ConnectOperator(ctx context.Context, binding identity.CloudAccountBinding, 
 		}
 		return client, nil
 	case provider.Redfish:
-		return connectRedfishPower(ctx, binding, path)
+		return connectRedfishPower(ctx, binding, path, nil)
 	case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
 		return ConnectPublicCloudOperator(ctx, binding, path, nil)
 	default:
@@ -162,7 +165,7 @@ func ConnectPublicCloudOperatorWithReadBudget(ctx context.Context, binding ident
 	return client.InstanceOperator(), nil
 }
 
-func connectRedfishPower(ctx context.Context, binding identity.CloudAccountBinding, path string) (provider.InstanceOperator, error) {
+func connectRedfishPower(ctx context.Context, binding identity.CloudAccountBinding, path string, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
 	var profile RedfishProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return nil, err
@@ -170,7 +173,7 @@ func connectRedfishPower(ctx context.Context, binding identity.CloudAccountBindi
 	if !profile.matches(binding, false) {
 		return nil, identity.ErrForbidden
 	}
-	client, err := redfish.Connect(ctx, profile.Config, nil)
+	client, err := redfish.ConnectWithReadBudget(ctx, profile.Config, nil, beforeRead)
 	if provider.IsFailure(err, provider.Unauthorized) {
 		return nil, identity.ErrForbidden
 	}

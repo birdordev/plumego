@@ -467,6 +467,9 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 		return false, s.transition(ctx, task, "applying", "failed", "deployment_binding_changed", "")
 	}
 	requestID, callErr := send(ctx)
+	if handled, err := s.finishRedfishFinalReadDeferral(ctx, task, armed, callErr); handled {
+		return false, err
+	}
 	state, reason := "observing", "provider_accepted"
 	switch {
 	case errors.Is(callErr, errOperationWriteDenied):

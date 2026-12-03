@@ -19,6 +19,7 @@ const powerManagerPath = "/redfish/v1/Managers/fixture"
 type redfishReadHook func(context.Context, string) error
 
 type redfishPowerFixture struct {
+	requests                                atomic.Int32
 	on, drop, unsafeTarget, revoke, pending atomic.Bool
 	writes                                  atomic.Int32
 	pxeWrites                               atomic.Int32
@@ -47,6 +48,7 @@ func (f *redfishPowerFixture) changeDuringRead(db *sql.DB, operationID, path str
 }
 
 func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	f.requests.Add(1)
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Path == "/redfish/v1/" {
 		if r.Header.Get("Authorization") != "" {
