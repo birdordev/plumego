@@ -48,6 +48,7 @@ type NodeSchedulingEvidenceReport struct {
 	StartedAt            time.Time                           `json:"started_at"`
 	CheckedAt            time.Time                           `json:"checked_at"`
 	Observation          *provider.NodeSchedulingObservation `json:"observation,omitempty"`
+	WorkloadRecovery     []NodeRecoveryObservation           `json:"workload_recovery,omitempty"`
 	Failure              provider.FailureKind                `json:"failure,omitempty"`
 	Passed               bool                                `json:"passed"`
 }

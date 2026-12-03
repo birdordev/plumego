@@ -129,6 +129,7 @@ type nodeMaintenanceFixture struct {
 	instanceLifecycleFixture
 	started, checked [3]time.Time
 	invalidReadback  bool
+	workloadRecovery []operations.NodeRecoveryObservation
 }
 
 func newNodeMaintenanceFixture(t *testing.T) nodeMaintenanceFixture {
@@ -221,6 +222,10 @@ func (f *nodeMaintenanceFixture) writeReports(t *testing.T) {
 			})
 		} else {
 			intent := op.NodeSchedulingIntent
+			var workloadRecovery []operations.NodeRecoveryObservation
+			if i == 2 {
+				workloadRecovery = f.workloadRecovery
+			}
 			ready := "True"
 			if f.invalidReadback && i == 2 {
 				ready = "False"
@@ -232,6 +237,7 @@ func (f *nodeMaintenanceFixture) writeReports(t *testing.T) {
 				BuildRevision: f.policy.Revision, StartedAt: f.started[i], CheckedAt: f.checked[i], Passed: true,
 				Observation: &provider.NodeSchedulingObservation{UID: intent.UID, Name: intent.Name,
 					Unschedulable: &intent.Unschedulable, Operation: op.ID, Ready: ready},
+				WorkloadRecovery: workloadRecovery,
 			})
 		}
 		path := record.Name + "-report.json"

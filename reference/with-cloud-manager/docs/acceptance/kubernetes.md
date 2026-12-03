@@ -39,6 +39,23 @@ cloud-manager verify-node-scheduling TENANT PROJECT OPERATION_ID > node-scheduli
 
 `operations prepare-release-evidence` 在写出待签名内容之前执行同一校验。正式签名后，`operations verify-release` 在 `node_maintenance` 输出每组的通过状态、已核验步骤数和首个失败用例。现场归档记录驱逐期间业务健康、恢复调度后的工作负载检查及回退结果，供审阅人核对。
 
+### 核验恢复调度后的业务副本
+
+在恢复调度用例的 `node_scheduling.recovery_workloads` 中固定需要验证的工作负载。每组可配置 1–16 个 Deployment 或 StatefulSet，覆盖命名空间、类型、名称、UID 和期望副本数。副本数必须为 1–100。维护进度的 `next.recovery_workloads` 回显批准清单。
+
+```json
+{"workloads":[{"namespace":"development","kind":"Deployment","name":"api","uid":"development-api-uid","replicas":2}]}
+```
+
+将同一份批准清单放入上述 JSON 的 `workloads` 字段。恢复调度成功后执行采证，并将输出作为该用例的 `node_scheduling` 报告归档。
+
+```sh
+cloud-manager verify-node-scheduling TENANT PROJECT UNCORDON_OPERATION --workloads-stdin \
+  < recovery-workloads.json > node-scheduling.json
+```
+
+节点仍使用专用节点读取身份。工作负载使用同一站点配置中的只读工作负载身份，需能读取锚点、指定控制器及对应命名空间中的 ReplicaSet 和 Pod。命令在工作负载采集前后核对节点标记、调度状态、Ready 和集群版本。成功报告要求清单中的每个工作负载都达到批准的副本数，当前控制器代次已观测，关联 Pod 已就绪且没有终止中的 Pod。状态或权限发生变化时采证失败。进度、证据准备和正式发布核验都会拒绝缺项、替换 UID 或未收敛的副本证据。应用探针和业务流量结果仍由现场归档记录。
+
 ### 查询节点维护进度
 
 ```sh

@@ -13,7 +13,12 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func RunNodeSchedulingEvidence(parent context.Context, store operations.Store, project identity.Scope, token, profilesPath, operation string, output io.Writer) error {
+func RunNodeSchedulingEvidence(parent context.Context, store operations.Store, project identity.Scope, token, profilesPath, operation string,
+	workloads operations.NodeRecoveryWorkloads, output io.Writer,
+) error {
+	if !workloads.Valid() {
+		return errors.New("invalid node recovery workloads")
+	}
 	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	defer cancel()
 	read := func() (operations.NodeSchedulingEvidenceTarget, error) {
@@ -25,11 +30,15 @@ func RunNodeSchedulingEvidence(parent context.Context, store operations.Store, p
 	if err != nil {
 		return errors.New("node scheduling evidence target is invalid, stale, or unauthorized")
 	}
+	if before.Intent.Unschedulable && len(workloads) != 0 {
+		return errors.New("workload recovery evidence requires a successful uncordon operation")
+	}
 	var profiles map[string]string
 	if err := LoadPrivateProfile(profilesPath, &profiles); err != nil {
 		return errors.New("node scheduling evidence profile map is unavailable")
 	}
-	client, err := connectNodeScheduler(before.Binding, profiles[before.Binding.CredentialRef], before.Region, before.Cluster, false)
+	profile := profiles[before.Binding.CredentialRef]
+	client, err := connectNodeScheduler(before.Binding, profile, before.Region, before.Cluster, false)
 	if err != nil {
 		return errors.New("node scheduling evidence reader does not match the target")
 	}
@@ -39,7 +48,7 @@ func RunNodeSchedulingEvidence(parent context.Context, store operations.Store, p
 		return errors.New("node scheduling evidence clock precedes authoritative observations")
 	}
 	change := before.Intent.NodeSchedulingChange
-	observation, version, readErr := client.ReadNodeSchedulingEvidence(ctx, change, operation)
+	observation, version, recovery, readErr := readNodeSchedulingAndRecovery(ctx, client, before, profile, operation, workloads)
 	checked := time.Now().UTC()
 	after, err := read()
 	if err != nil || !before.Matches(after) {
@@ -53,7 +62,8 @@ func RunNodeSchedulingEvidence(parent context.Context, store operations.Store, p
 	}
 	if readErr == nil {
 		report.Observation = &observation
-		report.Passed = version == before.Intent.KubernetesVersion && observation.Matches(change, operation)
+		report.WorkloadRecovery = recovery
+		report.Passed = version == before.Intent.KubernetesVersion && observation.Matches(change, operation) && workloads.Match(recovery)
 	} else {
 		var failure *provider.Failure
 		report.Failure = provider.Transient

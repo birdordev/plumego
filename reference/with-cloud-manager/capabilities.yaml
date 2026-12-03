@@ -175,6 +175,7 @@ platform:
   standalone-kubernetes-site-node-drain: independent-approval-bound-live-plan-with-sequential-durable-evictions-and-readonly-recovery
   signed-standalone-kubernetes-site-node-drain-release: approved-build-and-cluster-version-with-durable-eviction-ledger-and-live-readonly-node-evidence
   signed-standalone-kubernetes-site-node-maintenance-release: ordered-cordon-drain-and-uncordon-with-same-node-and-generation-and-readback-before-next-admission
+  signed-standalone-kubernetes-site-node-workload-recovery: approved-workload-uids-and-replicas-with-live-controller-and-pod-readback-after-uncordon
   standalone-kubernetes-site-node-maintenance-progress: readonly-policy-bound-ordered-receipts-and-evidence-with-rollout-recheck-and-stable-retry-key
   standalone-kubernetes-site-workload-writes: explicit-site-rollout-independent-approval-and-conditionally-dispatched-scale-and-restart-with-readonly-reconciliation
   redfish-power: independently-approved-on-and-graceful-shutdown-with-single-dispatch-and-readback

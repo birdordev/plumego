@@ -189,6 +189,7 @@ func nextNodeMaintenanceStep(c operationReleaseCase, digest string) *nodeMainten
 	} else {
 		node := c.NodeScheduling
 		next.ClusterID, next.UID, next.Name, next.Unschedulable = node.ClusterID, node.UID, node.Name, node.Unschedulable
+		next.RecoveryWorkloads = node.RecoveryWorkloads
 	}
 	return next
 }

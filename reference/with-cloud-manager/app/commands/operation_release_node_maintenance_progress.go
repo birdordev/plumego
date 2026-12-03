@@ -14,6 +14,7 @@ import (
 
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/operations"
 )
 
 type nodeMaintenanceProgressStep struct {
@@ -42,18 +43,19 @@ type nodeMaintenanceProgressReport struct {
 }
 
 type nodeMaintenanceNext struct {
-	Case              string `json:"case"`
-	Command           string `json:"command"`
-	PreviewCommand    string `json:"preview_command,omitempty"`
-	IdempotencyKey    string `json:"idempotency_key"`
-	Account           string `json:"account"`
-	Region            string `json:"region"`
-	ClusterID         string `json:"cluster_id"`
-	UID               string `json:"uid"`
-	Name              string `json:"name"`
-	Unschedulable     *bool  `json:"unschedulable,omitempty"`
-	PlanFingerprint   string `json:"plan_fingerprint,omitempty"`
-	KubernetesVersion string `json:"kubernetes_version"`
+	Case              string                           `json:"case"`
+	Command           string                           `json:"command"`
+	PreviewCommand    string                           `json:"preview_command,omitempty"`
+	IdempotencyKey    string                           `json:"idempotency_key"`
+	Account           string                           `json:"account"`
+	Region            string                           `json:"region"`
+	ClusterID         string                           `json:"cluster_id"`
+	UID               string                           `json:"uid"`
+	Name              string                           `json:"name"`
+	Unschedulable     *bool                            `json:"unschedulable,omitempty"`
+	PlanFingerprint   string                           `json:"plan_fingerprint,omitempty"`
+	KubernetesVersion string                           `json:"kubernetes_version"`
+	RecoveryWorkloads operations.NodeRecoveryWorkloads `json:"recovery_workloads,omitempty"`
 }
 
 func runNodeMaintenanceProgress(ctx context.Context, base *url.URL, args []string, token string,

@@ -17,6 +17,7 @@ import (
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
 )
 
 const siteNodeWriteToken = "fixture-node-maintenance-writer"
@@ -31,6 +32,11 @@ func TestAcceptanceKubernetesNodeScheduling(t *testing.T) {
 func testSiteNodeScheduling(t *testing.T, desired bool) {
 	t.Helper()
 	fixture := siteNodeSchedulingFixture{unschedulable: !desired}
+	if !desired {
+		scale := &scaleFixture{}
+		scale.replicas.Store(2)
+		fixture.recovery = &convergenceFixture{scale: scale}
+	}
 	site := prepareSiteNodeScheduler(t, &fixture)
 	input := operations.NodeSchedulingInput{
 		Account: localKubeAccount, Region: localKubeSite, AssetID: "anchor-uid", Snapshot: site.snapshot,
@@ -109,7 +115,7 @@ func checkSiteNodeSchedulingEvidence(t *testing.T, site siteWriteFixture, fixtur
 	var output bytes.Buffer
 	run := func(scope identity.Scope) error {
 		output.Reset()
-		return cloud.RunNodeSchedulingEvidence(t.Context(), operations.NewStore(site.db), scope, summaryAdmin, site.manifest, operation, &output)
+		return cloud.RunNodeSchedulingEvidence(t.Context(), operations.NewStore(site.db), scope, summaryAdmin, site.manifest, operation, nil, &output)
 	}
 	if err := run(identity.Scope{Tenant: "tenant", Project: "shared"}); err == nil || output.Len() != 0 {
 		t.Fatal("another project obtained scheduling evidence")
@@ -140,6 +146,28 @@ func checkSiteNodeSchedulingEvidence(t *testing.T, site siteWriteFixture, fixtur
 	fixture.mu.Lock()
 	fixture.operation = operation
 	fixture.mu.Unlock()
+	if !desired {
+		checkSiteNodeWorkloadRecovery(t, site, fixture.recovery, project, operation)
+	}
+}
+
+func checkSiteNodeWorkloadRecovery(t *testing.T, site siteWriteFixture, fixture *convergenceFixture, project identity.Scope, operation string) {
+	t.Helper()
+	workloads := operations.NodeRecoveryWorkloads{{WorkloadScaleTarget: provider.WorkloadScaleTarget{
+		Namespace: "allowed", Kind: "Deployment", Name: "billing", UID: "uid-billing",
+	}, Replicas: 2}}
+	for _, mode := range []int32{convergenceUnready, convergenceStaleGeneration, convergenceStable} {
+		fixture.mode.Store(mode)
+		var output bytes.Buffer
+		err := cloud.RunNodeSchedulingEvidence(t.Context(), operations.NewStore(site.db), project, summaryAdmin, site.manifest, operation, workloads, &output)
+		var report operations.NodeSchedulingEvidenceReport
+		wantPass := mode == convergenceStable
+		if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil ||
+			report.Passed != wantPass || workloads.Match(report.WorkloadRecovery) != wantPass || (err == nil) != wantPass ||
+			strings.Contains(output.String(), workloadValue) || strings.Contains(output.String(), workloadBearer) {
+			t.Fatalf("unexpected workload recovery evidence for mode %d: %v %v", mode, err, decodeErr)
+		}
+	}
 }
 
 func prepareSiteNodeScheduler(t *testing.T, fixture *siteNodeSchedulingFixture) siteWriteFixture {
@@ -210,12 +238,16 @@ type siteNodeSchedulingFixture struct {
 	unschedulable bool
 	blockReader   bool
 	readVersion   string
+	recovery      *convergenceFixture
 }
 
 const testNodeSchedulingVersion = "v1.31.4+k3s1"
 
 func (f *siteNodeSchedulingFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
+	if f.recovery != nil && f.recovery.serve(t, w, r) {
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")

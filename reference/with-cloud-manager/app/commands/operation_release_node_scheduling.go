@@ -11,10 +11,11 @@ import (
 const nodeSchedulingReleaseAction = "set-node-scheduling"
 
 type releaseNodeSchedulingCase struct {
-	ClusterID     string `json:"cluster_id"`
-	UID           string `json:"uid"`
-	Name          string `json:"name"`
-	Unschedulable *bool  `json:"unschedulable"`
+	ClusterID         string                           `json:"cluster_id"`
+	UID               string                           `json:"uid"`
+	Name              string                           `json:"name"`
+	Unschedulable     *bool                            `json:"unschedulable"`
+	RecoveryWorkloads operations.NodeRecoveryWorkloads `json:"recovery_workloads,omitempty"`
 }
 
 func (c releaseNodeSchedulingCase) change() provider.NodeSchedulingChange {
@@ -27,6 +28,7 @@ func validReleaseNodeSchedulingCase(policy operationReleasePolicy, c operationRe
 	}
 	node := c.NodeScheduling
 	return node != nil && node.Unschedulable != nil && node.change().Valid() && releaseIdentifier(node.ClusterID) &&
+		node.RecoveryWorkloads.Valid() && (node.RecoveryWorkloads == nil || (!*node.Unschedulable && c.ExpectedStatus == "succeeded")) &&
 		c.Provider == provider.KubernetesSite && provider.ValidKubernetesGitVersion(c.ProviderAPIVersion) &&
 		policy.RequireWorkerRevision && policy.RequireAPIRevision &&
 		(c.ExpectedResourceKind == "" || c.ExpectedResourceKind == provider.KubernetesCluster) &&
@@ -56,11 +58,12 @@ func releaseNodeSchedulingIntentIssue(policy operationReleasePolicy, c operation
 }
 
 type releaseNodeSchedulingResult struct {
-	SHA256      string                              `json:"sha256"`
-	CheckedAt   *time.Time                          `json:"checked_at,omitempty"`
-	Observation *provider.NodeSchedulingObservation `json:"observation,omitempty"`
-	Issue       string                              `json:"issue,omitempty"`
-	Passed      bool                                `json:"passed"`
+	SHA256           string                               `json:"sha256"`
+	CheckedAt        *time.Time                           `json:"checked_at,omitempty"`
+	Observation      *provider.NodeSchedulingObservation  `json:"observation,omitempty"`
+	WorkloadRecovery []operations.NodeRecoveryObservation `json:"workload_recovery,omitempty"`
+	Issue            string                               `json:"issue,omitempty"`
+	Passed           bool                                 `json:"passed"`
 }
 
 func verifyReleaseNodeSchedulingEvidence(archive releaseArchive, policy operationReleasePolicy, c operationReleaseCase,
@@ -74,7 +77,7 @@ func verifyReleaseNodeSchedulingEvidence(archive releaseArchive, policy operatio
 	op := verified.operation
 	var report operations.NodeSchedulingEvidenceReport
 	if !models.DecodeUniqueJSONObject(data, &report, true) || report.Version != operations.NodeSchedulingEvidenceVersion ||
-		report.Failure != "" || !report.Passed || report.Observation == nil || !report.Observation.Matches(c.NodeScheduling.change(), op.ID) {
+		report.Failure != "" || report.Observation == nil || !report.Observation.Matches(c.NodeScheduling.change(), op.ID) {
 		result.Issue = "node_scheduling_observation_unverified"
 		return result
 	}
@@ -98,8 +101,13 @@ func verifyReleaseNodeSchedulingEvidence(archive releaseArchive, policy operatio
 	case report.KubernetesGitVersion != c.ProviderAPIVersion || report.InventoryVersion.Version != c.ProviderAPIVersion ||
 		report.InventoryVersion.ObservedAt.Before(report.Intent.VersionObservedAt) || report.InventoryVersion.ObservedAt.After(report.StartedAt):
 		result.Issue = "node_scheduling_version_unverified"
+	case !c.NodeScheduling.RecoveryWorkloads.Match(report.WorkloadRecovery):
+		result.Issue = "node_scheduling_workload_recovery_unverified"
+	case !report.Passed:
+		result.Issue = "node_scheduling_observation_unverified"
 	default:
 		result.Passed, result.CheckedAt, result.Observation = true, &report.CheckedAt, report.Observation
+		result.WorkloadRecovery = report.WorkloadRecovery
 	}
 	return result
 }
