@@ -142,20 +142,21 @@ type Observer interface {
 type FailureKind string
 
 const (
-	Unsupported        FailureKind = "unsupported"
-	Unauthorized       FailureKind = "unauthorized"
-	Throttled          FailureKind = "throttled"
-	Transient          FailureKind = "transient"
-	ExpiredCursor      FailureKind = "expired_cursor"
-	InvalidResponse    FailureKind = "invalid_response"
-	PreconditionFailed FailureKind = "precondition_failed"
-	Absent             FailureKind = "absent"
-	OutcomeUnknown     FailureKind = "outcome_unknown"
-	DeletionBlocked    FailureKind = "deletion_blocked"
-	DeletionDisabled   FailureKind = "deletion_disabled"
-	CreationBlocked    FailureKind = "creation_blocked"
-	VolumeBlocked      FailureKind = "volume_change_blocked"
-	PowerDisabled      FailureKind = "instance_power_disabled"
+	Unsupported         FailureKind = "unsupported"
+	Unauthorized        FailureKind = "unauthorized"
+	Throttled           FailureKind = "throttled"
+	Transient           FailureKind = "transient"
+	ExpiredCursor       FailureKind = "expired_cursor"
+	InvalidResponse     FailureKind = "invalid_response"
+	PreconditionFailed  FailureKind = "precondition_failed"
+	Absent              FailureKind = "absent"
+	OutcomeUnknown      FailureKind = "outcome_unknown"
+	PowerAlreadyInState FailureKind = "power_already_in_state"
+	DeletionBlocked     FailureKind = "deletion_blocked"
+	DeletionDisabled    FailureKind = "deletion_disabled"
+	CreationBlocked     FailureKind = "creation_blocked"
+	VolumeBlocked       FailureKind = "volume_change_blocked"
+	PowerDisabled       FailureKind = "instance_power_disabled"
 )
 
 type Failure struct {

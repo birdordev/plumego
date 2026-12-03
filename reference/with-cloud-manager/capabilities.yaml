@@ -173,6 +173,7 @@ platform:
   signed-standalone-kubernetes-site-node-drain-release: approved-build-and-cluster-version-with-durable-eviction-ledger-and-live-readonly-node-evidence
   standalone-kubernetes-site-workload-writes: explicit-site-rollout-independent-approval-and-conditionally-dispatched-scale-and-restart-with-readonly-reconciliation
   redfish-power: independently-approved-on-and-graceful-shutdown-with-single-dispatch-and-readback
+  signed-redfish-power-release: pre-and-post-readonly-hardware-observation-bound-to-approved-single-dispatch-and-receipt-evidence
   redfish-one-time-pxe: independently-approved-conditional-stage-and-cancel-with-readback
   redfish-deployment-receipt: pxe-discovery-and-approval-bound-to-reviewed-deployment-with-project-installer-evidence
   redfish-reclaim: independent-site-sanitizer-claim-evidence-and-atomic-ownership-transfer

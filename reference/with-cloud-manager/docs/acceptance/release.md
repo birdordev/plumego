@@ -307,6 +307,16 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 成功后、恢复调度前，运行[只读采证命令](../resources/kubernetes.md#审批并执行节点驱逐)。在签名记录的 `node_drain` 填报告的相对 `path` 和 `sha256`，`asset_id` 填集群锚点 UID，`provider_request_id` 留空。采证要求每个获批 Pod 都经过持久化派发且已观测离开。门禁对照部署 API 的操作详情、审批、Worker 派发及成功事件、逐 Pod 步骤与两个版本来源。诊断见 `cases[].node_drain` 与 `cases[].issues`。应用探针和恢复调度证据由审阅人在签名前核对。
 
+### Redfish 裸金属电源验收
+
+先执行 `cloud-manager migrate` 应用 `0319_redfish_power_evidence`，升级 API 和 Worker。该迁移为之后写入的 Redfish 开关机事件保存回执状态。此前的事件保留原样，发布门禁需要用新的验收操作采证。
+
+对每个准备放量的设备和动作，使用批准的 BMC 站点、只读采证身份与独立审批人。在提交前用 [`verify-redfish-hardware`](../virtualization/bare-metal.md#版本与物理系统核验) 采集起始状态。独立审批并等待操作成功后，再采集同一设备的结束状态。两次报告均使用候选构建，主机、采证进程和 API 使用同步时钟。验收窗口内保留 BMC 审计或受控代理的实际写入记录、负载档案、访客健康检查及恢复记录。回执丢失用例应确认首次写入已到达 BMC，且只有响应返回路径被中断。
+
+在批准策略启用 `require_api_revision` 和 `require_worker_revision`。将厂商设为 `redfish`，动作设为 `power-on-bare-metal` 或 `shutdown-bare-metal`。用例的 `target` 指定 `resource_kind: bare-metal` 与物理系统 UUID。将现场报告的 `redfish_version` 填入 `provider_api_version`，将服务 UUID、BIOS 版本（设备提供时）和按报告排序的固件版本填入 `redfish_power.service_uuid`、`redfish_power.bios_version` 和 `redfish_power.bmc_firmware_versions`。成功用例用 `redfish_power.dispatch_outcome` 区分 `accepted` 与 `receipt-lost`。失败用例可设置 `expect_no_dispatch: true`，省略 `dispatch_outcome`，并与同设备、版本和动作的成功用例一起验证。
+
+成功用例的待签记录在 `redfish_power.before` 和 `redfish_power.after` 各填报告的相对 `path` 与 `sha256`。填入物理系统 `asset_id`，留空 `provider_request_id`。门禁核对签名、同一套设备和凭据绑定、电源状态确实改变、当前归属、独立审批、单次派发、回执状态与终态。设备已经处于目标状态时，仍可正常完成只读对账，账本标记 `power_already_in_state`，该记录不得用于证明写入。诊断见 `cases[].redfish_power` 和 `cases[].issues`。实际写入次数和访客关机结果由审阅人在签名前对照原始记录。
+
 ### Kubernetes 工作负载扩缩容发布证据
 
 `scale-workload` 用例须在批准策略中指定实际的 `provider_api_version`，并填写 `workload_scale`。以下示例批准在某个集群中将指定 Deployment 从 0 调整为 4。每个已批准的厂商、账号、地域、版本、父集群和工作负载类型组合都须有通过门禁的成功用例。

@@ -134,7 +134,7 @@ func (c PowerOperator) preparePower(ctx context.Context, scope provider.Scope, i
 			return "", &provider.Failure{Kind: provider.PreconditionFailed}
 		}
 		if latest.status() == after {
-			return "", nil
+			return "", &provider.Failure{Kind: provider.PowerAlreadyInState}
 		}
 		if latest.status() != before {
 			return "", &provider.Failure{Kind: provider.PreconditionFailed}

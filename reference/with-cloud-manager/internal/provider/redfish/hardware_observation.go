@@ -26,6 +26,19 @@ type HardwareObservation struct {
 	PowerState     string   `json:"power_state"`
 }
 
+func (o HardwareObservation) VersionsValid() bool {
+	if !protocolVersion.MatchString(o.RedfishVersion) || (o.BIOSVersion != "" && !firmwareVersion.MatchString(o.BIOSVersion)) ||
+		len(o.BMCFirmware) == 0 || len(o.BMCFirmware) > maxSystemManagers || !slices.IsSorted(o.BMCFirmware) {
+		return false
+	}
+	for _, firmware := range o.BMCFirmware {
+		if !firmwareVersion.MatchString(firmware) {
+			return false
+		}
+	}
+	return true
+}
+
 type hardwareRoot struct {
 	serviceRoot
 	Version  string `json:"RedfishVersion"`
@@ -103,10 +116,10 @@ func (c *Client) ReadHardwareObservation(parent context.Context, scope provider.
 			observed.BMCFirmware = append(observed.BMCFirmware, manager.Firmware)
 		}
 	}
-	if len(observed.BMCFirmware) == 0 || (observed.BIOSVersion != "" && !firmwareVersion.MatchString(observed.BIOSVersion)) {
+	slices.Sort(observed.BMCFirmware)
+	if !observed.VersionsValid() {
 		return HardwareObservation{}, invalidResponse()
 	}
-	slices.Sort(observed.BMCFirmware)
 	return observed, nil
 }
 

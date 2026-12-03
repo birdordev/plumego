@@ -470,10 +470,14 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 	switch {
 	case errors.Is(callErr, errOperationWriteDenied):
 		state, reason = "failed", "dispatch_unavailable"
+	case provider.IsFailure(callErr, provider.PowerAlreadyInState):
+		reason = "power_already_in_state"
 	case provider.IsFailure(callErr, provider.DeletionBlocked):
 		state, reason = "failed", "deletion_preconditions_unconfirmed"
 	case provider.IsFailure(callErr, provider.DeletionDisabled):
 		state, reason = "failed", "provider_deletion_disabled"
+	case callErr != nil && w.ResourceKind == provider.BareMetal && !provider.IsFailure(callErr, provider.OutcomeUnknown):
+		reason = "power_submission_not_sent"
 	case callErr != nil:
 		reason = "submission_outcome_unknown"
 	}

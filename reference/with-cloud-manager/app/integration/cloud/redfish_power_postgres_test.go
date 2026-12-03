@@ -31,6 +31,7 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 	seedInventoryProviderProject(t, db)
 	const reviewer = "fixture-redfish-independent-reviewer-token"
 	const ref = "fixture/bmc-power"
+	const workerBuild = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_operation_event_sinks(sink_id,tenant_id,project_id,endpoint_hash)
 		VALUES ('redfish-events','tenant','project',decode(repeat('00',32),'hex'))`); err != nil {
 		t.Fatal(err)
@@ -161,7 +162,7 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		done <- operations.NewStore(workerDB).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+		done <- operations.NewStore(workerDB).WithDispatchRevision(workerBuild).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			return cloud.ConnectOperator(ctx, binding, path)
 		})
 	}()
@@ -270,12 +271,22 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 	approve(op)
 	wait(op, "succeeded")
 	assertConfirmation(op)
+	assertRedfishPowerLedger(t, store, scope, actor, op.ID, workerBuild, "submission_outcome_unknown")
+	lostOperation := op.ID
 	if !fixture.on.Load() || fixture.writes.Load() != 1 {
 		t.Fatal("lost receipt was not recovered through a single write")
+	}
+	op = submit("already-on", "power-on-bare-metal", 202)
+	approve(op)
+	wait(op, "succeeded")
+	assertRedfishPowerLedger(t, store, scope, actor, op.ID, workerBuild, "power_already_in_state")
+	if fixture.writes.Load() != 1 {
+		t.Fatal("already-on system received a redundant power request")
 	}
 	op = submit("graceful-shutdown", "shutdown-bare-metal", 202)
 	approve(op)
 	wait(op, "succeeded")
+	assertRedfishPowerLedger(t, store, scope, actor, op.ID, workerBuild, "provider_accepted")
 	if fixture.on.Load() || fixture.writes.Load() != 2 {
 		t.Fatal("expected one graceful shutdown request")
 	}
@@ -356,5 +367,37 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 	current := call(project, "/cloud-accounts/bmc", actor, "GET", "", "", "", 200)
 	call(project, "/cloud-accounts/bmc", actor, "PATCH", current.Header().Get("ETag"), "",
 		`{"action":"disable-bare-metal-power"}`, 200)
+	var old operations.Operation
+	testsupport.DecodeProjectData(t, call(project, "/operations/"+lostOperation, actor, "GET", "", "", "", 200), &old)
+	if old.BareMetalPowerAdmission == nil || old.BareMetalPowerAdmission.CurrentRemoteIdentity != "" {
+		t.Fatalf("operation still eligible for release after account revision changed: %+v", old.BareMetalPowerAdmission)
+	}
 	submit("turned-off", "shutdown-bare-metal", 403)
+}
+
+func assertRedfishPowerLedger(t *testing.T, store operations.Store, scope identity.Scope, actor, id, revision, readback string) {
+	t.Helper()
+	op, err := store.Get(t.Context(), actor, scope, id)
+	admission := op.BareMetalPowerAdmission
+	if err != nil || admission == nil || !admission.IndependentlyApproved || admission.DeploymentBoot ||
+		admission.CurrentRemoteIdentity != "redfish:"+powerBMC+":lab" ||
+		admission.CredentialRevision < 1 || admission.OwnershipRevision < 1 {
+		t.Fatalf("missing power admission binding: %+v %v", admission, err)
+	}
+	page, err := store.Events(t.Context(), actor, scope, id, operations.EventCursor{}, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Events) != 5 || page.HasMore || page.Events[0].Status != "awaiting_approval" || page.Events[1].Status != "queued" ||
+		page.Events[2].DispatchWorkerRevision != revision {
+		t.Fatalf("unexpected Redfish lifecycle: %+v", page.Events)
+	}
+	for i, want := range []string{"dispatch_recorded", readback, "desired_state_observed"} {
+		event := page.Events[i+2]
+		evidence := event.PowerEvidence
+		if evidence == nil || evidence.OutcomeReason != want || evidence.ProviderReceiptPresent == nil || *evidence.ProviderReceiptPresent ||
+			event.CursorFingerprint != event.CursorFingerprintFor(id) {
+			t.Fatalf("wrong %s evidence: %+v", want, event)
+		}
+	}
 }

@@ -62,6 +62,7 @@ type operationReleaseResult struct {
 	WorkloadConvergence     *releaseWorkloadConvergenceResult   `json:"workload_convergence,omitempty"`
 	WorkloadRestart         *releaseWorkloadRestartResult       `json:"workload_restart,omitempty"`
 	NodeDrain               *releaseNodeDrainResult             `json:"node_drain,omitempty"`
+	RedfishPower            *releaseRedfishPowerResult          `json:"redfish_power,omitempty"`
 	WorkloadRestore         *releaseWorkloadRestoreResult       `json:"workload_restore,omitempty"`
 	ReceiptLossWitness      *releaseReceiptLossWitnessResult    `json:"receipt_loss_witness,omitempty"`
 }
@@ -179,6 +180,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		var convergence *releaseWorkloadConvergenceResult
 		var restart *releaseWorkloadRestartResult
 		var drain *releaseNodeDrainResult
+		var redfishPower *releaseRedfishPowerResult
 		var receiptLossWitness *releaseReceiptLossWitnessResult
 		if len(issues) == 0 {
 			ok, checked := providerScopes[c.scope()]
@@ -230,6 +232,13 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 				issues = append(issues, checked.Issue)
 			}
 		}
+		if len(issues) == 0 && entry.RedfishPower != nil {
+			checked := verifyReleaseRedfishPower(archive, policy, c, *entry.RedfishPower, verified)
+			redfishPower = &checked
+			if !checked.Passed {
+				issues = append(issues, checked.Issue)
+			}
+		}
 		if len(issues) == 0 && entry.ReceiptLossWitnessSignature != nil {
 			checked := verifyReleaseReceiptLossWitness(archive, bundle.PolicySHA256, policy, c, entry, verified, providerReceipts)
 			receiptLossWitness = &checked
@@ -243,7 +252,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
 			WorkloadIsolation: isolation, WorkloadAccessPreflight: preflight, WorkloadConvergence: convergence,
-			WorkloadRestart: restart, NodeDrain: drain, ReceiptLossWitness: receiptLossWitness})
+			WorkloadRestart: restart, NodeDrain: drain, RedfishPower: redfishPower, ReceiptLossWitness: receiptLossWitness})
 		report.Passed = report.Passed && len(issues) == 0
 	}
 	if policy.RequireWorkloadConvergence && !verifyWorkloadRestorations(report.Cases, verifiedOperations) {
@@ -336,12 +345,13 @@ func releaseScopeObserved(ctx context.Context, project *url.URL, policy operatio
 }
 
 type releaseVerifiedOperation struct {
-	operation        operations.Operation
-	binding          *operations.OperationRolloutBinding
-	approvalEvent    operations.OperationEvent
-	dispatchEvent    operations.OperationEvent
-	terminalEvent    operations.OperationEvent
-	receiptLossEvent operations.OperationEvent
+	operation            operations.Operation
+	binding              *operations.OperationRolloutBinding
+	approvalEvent        operations.OperationEvent
+	dispatchEvent        operations.OperationEvent
+	terminalEvent        operations.OperationEvent
+	receiptLossEvent     operations.OperationEvent
+	redfishPowerReadback releaseReceiptLossReadback
 }
 
 func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operationReleasePolicy, c operationReleaseCase,
@@ -386,6 +396,9 @@ func verifyReadReleaseOperation(ctx context.Context, target *url.URL, policy ope
 	if issue := releaseNodeDrainIntentIssue(policy, c, op); issue != "" {
 		return verified, issue
 	}
+	if issue := releaseRedfishPowerAdmissionIssue(c, op); issue != "" {
+		return verified, issue
+	}
 	verified, issue := verifyReleaseOperationEvents(ctx, target.JoinPath("events"), policy, c, op, token, transport)
 	verified.operation = op
 	if issue == "" && policy.RequireRolloutCoverage {
@@ -424,7 +437,7 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				dispatchRevision = event.DispatchWorkerRevision
 				verified.dispatchEvent = event
 			}
-			if c.RequireReceiptLossReadback && event.Status == "observing" {
+			if (c.RequireReceiptLossReadback || requiresRedfishPowerEvidence(c)) && event.Status == "observing" {
 				readback.observations++
 				readback.observing = event
 			}
@@ -432,7 +445,7 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				event.Status == "queued" && last.Status == "awaiting_approval" && !event.RecordedAt.Before(last.RecordedAt) {
 				workloadApproved = event
 			}
-			if requiresNodeDrainEvidence(c) && event.Status == "queued" && last.Status == "awaiting_approval" &&
+			if (requiresNodeDrainEvidence(c) || requiresRedfishPowerEvidence(c)) && event.Status == "queued" && last.Status == "awaiting_approval" &&
 				!event.RecordedAt.Before(last.RecordedAt) {
 				verified.approvalEvent = event
 			}
@@ -464,6 +477,9 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 					return verified, "receipt_loss_readback_unverified"
 				}
 				verified.receiptLossEvent = readback.observing
+			}
+			if requiresRedfishPowerEvidence(c) {
+				verified.redfishPowerReadback = readback
 			}
 			verified.terminalEvent = last
 			return verified, ""

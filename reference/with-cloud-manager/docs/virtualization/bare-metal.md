@@ -67,6 +67,8 @@ cloud-manager operations bare-metal-power TENANT PROJECT --idempotency-key KEY -
 
 每个申请至多提交一次 BMC 写入。连接中断或异步受理后继续只读核对，确认同一系统达到目标状态时原子更新资产、操作状态和发件箱。观测耗尽则保留待复核状态。审批人可用现有 `/operations/{id}/retry-observation` 带证据引用恢复只读对账。真实 BMC 执行和访客关机仍待现场验收。[DMTF ComputerSystem Reset](https://redfish.dmtf.org/schemas/v1/DSP2046_2025.2.html)
 
+使用 [Redfish 裸金属电源验收](../acceptance/release.md#redfish-裸金属电源验收) 将前后状态报告与操作账本纳入签名发布归档。
+
 ### 裸金属一次性 PXE 启动配置
 
 应用 `0119_bare_metal_pxe` 并更新 API 和 Worker。沿用裸金属账号写入开关，在 Worker 的私有 BMC 配置中设置 `"allow_pxe":true`。控制台可从关机资产提交申请，API 为 `POST /v1/tenants/{tenant}/projects/{project}/bare-metal/pxe`。提交使用资产归属版本、幂等键和独立审批。

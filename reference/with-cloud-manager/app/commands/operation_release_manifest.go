@@ -52,6 +52,7 @@ type operationReleaseCase struct {
 	WorkloadScale              *releaseWorkloadScaleCase   `json:"workload_scale,omitempty"`
 	WorkloadRestart            *releaseWorkloadRestartCase `json:"workload_restart,omitempty"`
 	NodeDrain                  *releaseNodeDrainCase       `json:"node_drain,omitempty"`
+	RedfishPower               *releaseRedfishPowerCase    `json:"redfish_power,omitempty"`
 	Target                     *releaseOperationTarget     `json:"target,omitempty"`
 	Name                       string                      `json:"name"`
 	Provider                   string                      `json:"provider"`
@@ -112,6 +113,7 @@ type operationEvidenceRecord struct {
 	WorkloadConvergence         *releaseArtifact                 `json:"workload_convergence,omitempty"`
 	WorkloadRestart             *releaseArtifact                 `json:"workload_restart,omitempty"`
 	NodeDrain                   *releaseArtifact                 `json:"node_drain,omitempty"`
+	RedfishPower                *releaseRedfishPowerArchive      `json:"redfish_power,omitempty"`
 	ReceiptLossWitnessSignature *releaseArtifact                 `json:"receipt_loss_witness_signature,omitempty"`
 	Failures                    releaseFailureCounters           `json:"failures"`
 }
@@ -159,6 +161,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	type versionedScope struct {
 		scope                                               [4]string
 		version, cluster, workloadKind, gitVersion, nodeUID string
+		redfishBinding                                      string
 	}
 	scopes := make(map[versionedScope]bool)
 	var isolatedWorkload, preflightWorkload, convergedWorkload bool
@@ -173,7 +176,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			(c.Target != nil && !c.Target.valid(c.Action)) ||
 			!c.validExpectedResourceKind() ||
 			!validReleaseRolloutSource(policy, c) || !validReleaseWorkloadCase(policy, c) ||
-			!validReleaseWorkloadRestartCase(policy, c) || !validReleaseNodeDrainCase(policy, c) ||
+			!validReleaseWorkloadRestartCase(policy, c) || !validReleaseNodeDrainCase(policy, c) || !validReleaseRedfishPowerCase(policy, c) ||
 			!validReleaseReceiptLossCase(policy, c) || !validReleaseReceiptLossWitnessPolicy(policy, c) {
 			return policy, nil, invalid
 		}
@@ -190,6 +193,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		}
 		if c.NodeDrain != nil {
 			scope.cluster, scope.nodeUID = c.NodeDrain.ClusterID, c.NodeDrain.UID
+		}
+		if power := c.RedfishPower; power != nil {
+			scope.redfishBinding = strings.Join([]string{power.ServiceUUID, c.Target.AssetID, power.BIOSVersion, strings.Join(power.BMCFirmware, "\x00")}, "\x00")
 		}
 		scopes[scope] = scopes[scope] || c.ExpectedStatus == "succeeded"
 	}
@@ -279,6 +285,10 @@ func validateOperationEvidence(bundle signedOperationEvidence, policy operationR
 			(c.NodeDrain != nil && (entry.AssetID != c.NodeDrain.ClusterID || entry.ProviderRequestID != "")) {
 			return nil, errors.New("node drain evidence does not match the approved case")
 		}
+		if (entry.RedfishPower != nil) != requiresRedfishPowerEvidence(c) ||
+			(c.RedfishPower != nil && (entry.AssetID != c.Target.AssetID || entry.ProviderRequestID != "")) {
+			return nil, errors.New("redfish power evidence does not match the approved case")
+		}
 		if !releaseWorkloadIsolationArchiveMatches(c, entry.WorkloadIsolation) {
 			return nil, errors.New("operation release evidence does not match the approved workload watch isolation manifest")
 		}
@@ -318,6 +328,7 @@ func (r operationEvidenceRecord) valid() bool {
 		(r.WorkloadConvergence != nil && !r.WorkloadConvergence.valid()) ||
 		(r.WorkloadRestart != nil && !r.WorkloadRestart.valid()) ||
 		(r.NodeDrain != nil && !r.NodeDrain.valid()) ||
+		(r.RedfishPower != nil && !r.RedfishPower.valid()) ||
 		(r.ReceiptLossWitnessSignature != nil && !r.ReceiptLossWitnessSignature.valid()) {
 		return false
 	}
