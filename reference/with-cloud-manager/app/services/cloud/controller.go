@@ -34,10 +34,11 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	if !watchOnly {
 		check, cancel := context.WithTimeout(ctx, time.Second)
 		var ready bool
-		err := db.QueryRowContext(check, "SELECT count(*)=10 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+		err := db.QueryRowContext(check, "SELECT count(*)=11 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
 			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, controller.HybridReadBudgetMigration, controller.SiteReadBudgetMigration,
 			inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration,
-			inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration).Scan(&ready)
+			inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
+			controller.SiteNodesMigration).Scan(&ready)
 		cancel()
 		if err != nil || !ready {
 			return errors.New("inventory controller schema is unavailable; run cloud-manager migrate")
@@ -150,6 +151,8 @@ func InventoryScheduleExecutorWithScanObserver(db *sql.DB, profiles map[string]s
 			return nil, errors.New("controller profile unavailable")
 		}
 		switch task.ScheduleKind {
+		case controller.NodeScheduleKind:
+			return prepareScheduledSiteNodes(ctx, db, task, path)
 		case controller.NodePoolScheduleKind:
 			return prepareScheduledNodePools(ctx, db, task, path, transport)
 		case controller.WorkloadScheduleKind, controller.WorkloadWatchScheduleKind:

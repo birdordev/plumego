@@ -1,0 +1,19 @@
+{
+  "kubernetes.nodes.cpu": "可分配 CPU",
+  "kubernetes.nodes.kubelet": "Kubelet 版本",
+  "kubernetes.nodes.label": "節點",
+  "kubernetes.nodes.loading": "正在讀取節點…",
+  "kubernetes.nodes.memory": "可分配記憶體",
+  "kubernetes.nodes.name": "節點",
+  "kubernetes.nodes.not_ready": "未就緒",
+  "kubernetes.nodes.pods": "可分配 Pod 數",
+  "kubernetes.nodes.ready": "就緒",
+  "kubernetes.nodes.schedulable": "允許排程",
+  "kubernetes.nodes.schedule": "Kubernetes 節點快照",
+  "kubernetes.nodes.scheduling": "排程狀態",
+  "kubernetes.nodes.storage": "可分配暫存空間",
+  "kubernetes.nodes.title": "Kubernetes 節點",
+  "kubernetes.nodes.unknown": "未知",
+  "kubernetes.nodes.unschedulable": "禁止排程",
+  "kubernetes.nodes.view": "檢視節點"
+}

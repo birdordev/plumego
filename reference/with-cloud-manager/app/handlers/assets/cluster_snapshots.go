@@ -12,6 +12,15 @@ import (
 	"with-cloud-manager/internal/inventory"
 )
 
+const ClusterNodesRoute = AssetsRoute + "/kubernetes-clusters/:asset/nodes"
+
+func ClusterNodesHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {
+	return ServeInventory(clusterSnapshotQuery, store.ReadClusterNodes,
+		func(w http.ResponseWriter, r *http.Request, result inventory.ClusterNodesPage) error {
+			return contract.WriteResponse(w, r, http.StatusOK, result, nil)
+		}, logger)
+}
+
 const ClusterNodePoolsRoute = AssetsRoute + "/kubernetes-clusters/:asset/node-pools"
 
 func ClusterNodePoolsHandler(store inventory.Store, logger plumelog.StructuredLogger) http.Handler {

@@ -4,6 +4,17 @@ import (
 	"github.com/birdordev/plumego/x/openapi"
 )
 
+func ClusterNodesOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
+	resources := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"cpu": openapi.String, "memory": openapi.String, "pods": openapi.String, "ephemeral_storage": openapi.String,
+	}}
+	item := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"uid": openapi.String, "name": openapi.String, "ready": openapi.String,
+		"unschedulable": openapi.Boolean, "kubelet_version": openapi.String, "capacity": resources, "allocatable": resources,
+	}}
+	return clusterSnapshotOpenAPI("readProjectClusterNodes", "nodes", "nodes", item, readAuth)
+}
+
 func ClusterNodePoolsOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
 	pool := openapi.Schema{
 		Type: "object", Properties: map[string]openapi.Schema{

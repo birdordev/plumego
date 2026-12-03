@@ -9,7 +9,7 @@ import (
 func supportsScheduleScope(binding scheduleAccountBinding, kind provider.Kind, region, target string) bool {
 	switch binding.provider {
 	case provider.KubernetesSite:
-		if kind != provider.KubernetesCluster && kind != WorkloadScheduleKind && kind != WorkloadWatchScheduleKind {
+		if kind != provider.KubernetesCluster && kind != NodeScheduleKind && kind != WorkloadScheduleKind && kind != WorkloadWatchScheduleKind {
 			return false
 		}
 		if binding.remoteIdentity == "" {
@@ -24,6 +24,6 @@ func supportsScheduleScope(binding scheduleAccountBinding, kind provider.Kind, r
 		site := strings.Split(binding.remoteIdentity, ":")
 		return kind == provider.BareMetal && len(site) == 3 && site[0] == provider.Redfish && region == site[2]
 	default:
-		return kind != provider.BareMetal
+		return kind != provider.BareMetal && kind != NodeScheduleKind
 	}
 }

@@ -29,6 +29,7 @@ type clusterSnapshotSource struct {
 	table, column     string
 	maxRows, maxBytes int
 	notFound, changed error
+	siteOwnerOnly     bool
 }
 
 var clusterSnapshotID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
@@ -174,6 +175,10 @@ func readClusterSnapshot[T any](ctx context.Context, s Store, token string, q Cl
 	}
 	var result ClusterSnapshotInfo
 	var items []T
+	visibility := assetVisibility
+	if source.siteOwnerOnly {
+		visibility += ` AND a.provider='kubernetes-site' AND a.project_id=$2`
+	}
 	err := s.readProject(ctx, token, Query{Tenant: q.Tenant, Project: q.Project}, func(tx *sql.Tx) error {
 		var page []byte
 		err := tx.QueryRowContext(ctx, `SELECT snapshot.snapshot_id::text,snapshot.observed_at,jsonb_array_length(snapshot.`+source.column+`),
@@ -184,7 +189,7 @@ func readClusterSnapshot[T any](ctx context.Context, s Store, token string, q Cl
 			JOIN cmp_inventory_objects AS o USING (scope_id)
 			JOIN `+source.table+` AS snapshot ON (snapshot.scope_id,snapshot.external_id)=(s.scope_id,o.external_id)
 				AND snapshot.credential_revision=a.credential_revision`+inventoryOwnershipJoins+
-			` WHERE `+assetVisibility+` AND `+currentCluster+` AND (s.account_id,s.region,o.external_id)=($3,$4,$5)`,
+			` WHERE `+visibility+` AND `+currentCluster+` AND (s.account_id,s.region,o.external_id)=($3,$4,$5)`,
 			q.Tenant, q.Project, q.Account, q.Region, q.ID, q.Offset, q.Limit).Scan(&result.Snapshot, &result.ObservedAt, &result.Total, &page)
 		if errors.Is(err, sql.ErrNoRows) {
 			return source.notFound

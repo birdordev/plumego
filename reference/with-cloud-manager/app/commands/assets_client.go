@@ -26,7 +26,8 @@ const assetsUsage = `usage: cloud-manager assets {list,changes,topology,export} 
   cloud-manager assets cache-recovery-sources TENANT PROJECT ASSET --account ACCOUNT --region REGION [--limit COUNT] [--cursor CURSOR]
   cloud-manager assets database-restore-windows TENANT PROJECT ASSET --account ACCOUNT --region REGION
   cloud-manager assets {bucket-acl,bucket-public-access-block} TENANT PROJECT BUCKET --account ACCOUNT
-  cloud-manager assets cluster-workload-status TENANT PROJECT CLUSTER --account ACCOUNT --region REGION`
+  cloud-manager assets cluster-workload-status TENANT PROJECT CLUSTER --account ACCOUNT --region REGION
+  cloud-manager assets cluster-nodes TENANT PROJECT CLUSTER --account ACCOUNT --region REGION [--limit COUNT] [--offset OFFSET --snapshot SNAPSHOT]`
 
 func RunAssetsClient(ctx context.Context, args []string, address, token string, output io.Writer, transport http.RoundTripper) error {
 	usage := errors.New(assetsUsage)
@@ -41,6 +42,9 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 	}
 	if args[0] == "cluster-workload-status" {
 		return runClusterWorkloadStatusClient(ctx, args, address, token, output, transport)
+	}
+	if args[0] == "cluster-nodes" {
+		return runClusterNodesClient(ctx, args, address, token, output, transport)
 	}
 	if args[0] == "bucket-acl" || args[0] == "bucket-public-access-block" {
 		return runBucketSettingClient(ctx, args, address, token, output, transport)

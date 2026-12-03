@@ -41,6 +41,33 @@ cloud-manager scan-kubernetes-site TENANT dev-k3s dev-local kubernetes-cluster
 
 在 `CLOUD_MANAGER_CONTROLLER_PROFILES` 里把 `sites/dev-k3s` 映射到同一私有文件。进入「云账号 → 盘点计划」，登记 `kubernetes-cluster`，并为已盘点集群选择 `kubernetes-workloads` 或 `kubernetes-workload-watch`。集群盘点和工作负载快照由普通控制器执行，持续订阅由 `workload-controller` 执行。调度计划中的地域须匹配 `site`，工作负载计划的目标须匹配锚点 UID。网络故障、授权失效及 UID 不符会记录失败并保留最近的完整记录。控制台显示集群版本和工作负载状态。
 
+### 查看自建集群节点
+
+执行 `cloud-manager migrate` 应用 `0315_kubernetes_site_nodes`，升级 API 和普通 `controller`。先核验账号并盘点父集群，再为节点采集创建独立的只读 ServiceAccount。通过 ClusterRole 授予核心 API 组中 `nodes` 的 `list`，以及 `namespaces` 的 `get`，后者用 `resourceNames` 限定为锚点名称。节点采集复用站点 HTTPS 端点和 CA，前后都复核锚点 UID。 [Node API](https://kubernetes.io/docs/reference/kubernetes-api/core/node-v1/) · [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+
+在站点私有配置里添加 `"node_reader": "/run/secrets/cloud-manager/dev-k3s-nodes.json"`。节点凭据文件只允许所有者读取，`cloud_identity` 绑定已经核验的锚点及站点，`credential_revision` 与站点文件及账号版本一致。使用该独立 ServiceAccount 的令牌，轮换后同步更新配置。
+
+```json
+{
+  "cloud_identity": "kubernetes-site:<锚点 UID>:dev-local",
+  "credential_revision": 2,
+  "bearer_token": "<节点读取凭据>"
+}
+```
+
+账号所属项目可在「盘点计划」添加「Kubernetes 节点快照」，「地域」填站点标识，「目标」填锚点 UID。也可以使用 CLI。
+
+```sh
+cloud-manager cloud-accounts schedule-add TENANT PROJECT dev-k3s <<'JSON'
+{"kind":"kubernetes-nodes","region":"dev-local","target_id":"<锚点 UID>","interval_seconds":600,"enabled":true}
+JSON
+cloud-manager assets cluster-nodes TENANT PROJECT ANCHOR_UID --account dev-k3s --region dev-local
+```
+
+控制台在自建集群行打开「查看节点」。项目 API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/nodes?account=…&region=…`，仅账号所属项目且父集群可见的主体可读取。成功响应包含采集时间、快照编号和节点页。续页沿用 `snapshot` 和 `next_offset`，CLI 对应 `--snapshot` 和 `--offset`。服务返回 409 时从第一页重新读取，暂无当前凭据版本的可用快照时返回 404。
+
+快照包含节点名称、UID、就绪和可调度状态、Kubelet 版本，以及 CPU、内存、Pod 数和临时存储的容量与可分配量。资源数量沿用 Kubernetes 原始单位。每个集群最多接收 2000 个节点。远端分页必须来自同一个集合版本，游标过期、采集失败或超过上限时保留上一份完整快照。 [Kubernetes Node 状态](https://kubernetes.io/docs/reference/node/node-status/) · [Kubernetes 分页语义](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)
+
 ### 为自建集群启用审批写入
 
 执行 `cloud-manager migrate` 应用 `0314_kubernetes_site_rollout`，升级 API 和 Worker。账号默认只读。项目管理员须在「操作放量策略」按已核验站点逐项加入 `scale-workload` 或 `restart-workload`，并开启账号写入。未配置策略或规则为空时，提交会被拒绝。开启写入会推进凭据版本，按新版本更新私有配置并刷新集群和工作负载快照。

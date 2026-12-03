@@ -165,6 +165,7 @@ platform:
   redfish-inventory: readonly-site-scoped-physical-system-discovery-and-durable-schedule
   redfish-project-inventory-scheduling: project-api-cli-and-console-with-verified-site-and-bare-metal-scope
   standalone-kubernetes-site-inventory: verified-unique-anchored-kubernetes-and-k3s-with-project-inventory-snapshots-and-durable-workload-watch
+  standalone-kubernetes-site-nodes: scheduled-cluster-node-snapshots-with-revision-bound-reader-and-owner-scope
   standalone-kubernetes-site-workload-writes: explicit-site-rollout-independent-approval-and-conditionally-dispatched-scale-and-restart-with-readonly-reconciliation
   redfish-power: independently-approved-on-and-graceful-shutdown-with-single-dispatch-and-readback
   redfish-one-time-pxe: independently-approved-conditional-stage-and-cancel-with-readback

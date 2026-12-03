@@ -18,8 +18,10 @@ const databaseObservationKinds: Record<string, string> = {
 }
 
 const cacheBackupKind = 'cache-backups'
+const siteNodesKind = 'kubernetes-nodes'
 
 const clusterObservationKinds: Record<string, string> = {
+  [siteNodesKind]: translate('kubernetes.nodes.schedule'),
   'kubernetes-node-pools': translate('ui.cluster_schedule_node_pools'),
   'kubernetes-workloads': translate('ui.cluster_schedule_workload_snapshot'),
   'kubernetes-workload-watch': translate('ui.cluster_schedule_workload_watch'),
@@ -33,8 +35,10 @@ const scheduleKinds = [
 
 export function scheduleKindsForProvider(provider: string) {
   if (provider === 'redfish') return ['bare-metal', 'region']
-  if (provider === 'kubernetes-site') return ['kubernetes-cluster', 'kubernetes-workloads', 'kubernetes-workload-watch']
-  return scheduleKinds.filter((kind) => kind !== publicAccessBlockKind || supportsBucketPublicAccessBlock(provider))
+  if (provider === 'kubernetes-site') return ['kubernetes-cluster', siteNodesKind, 'kubernetes-workloads', 'kubernetes-workload-watch']
+  return scheduleKinds.filter((kind) =>
+    kind !== siteNodesKind && (kind !== publicAccessBlockKind || supportsBucketPublicAccessBlock(provider)),
+  )
 }
 
 export function scheduleKindLabel(kind: string) {

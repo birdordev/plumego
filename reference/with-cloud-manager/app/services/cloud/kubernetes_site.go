@@ -20,6 +20,7 @@ type KubernetesSiteProfile struct {
 	Name               string `json:"name,omitempty"`
 	ScaleWriter        string `json:"scale_writer,omitempty"`
 	RestartWriter      string `json:"restart_writer,omitempty"`
+	NodeReader         string `json:"node_reader,omitempty"`
 	kubernetes.Config
 }
 
@@ -62,18 +63,26 @@ func (p KubernetesSiteProfile) matches(binding identity.CloudAccountBinding, rem
 }
 
 func connectScheduledKubernetesSite(ctx context.Context, db *sql.DB, task controller.Task, path string) (*kubernetes.Site, error) {
+	profile, err := loadScheduledKubernetesSite(ctx, db, task, path)
+	if err != nil {
+		return nil, err
+	}
+	return kubernetes.NewSite(profile.Config, profile.Site, profile.Name)
+}
+
+func loadScheduledKubernetesSite(ctx context.Context, db *sql.DB, task controller.Task, path string) (KubernetesSiteProfile, error) {
 	var profile KubernetesSiteProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
-		return nil, err
+		return KubernetesSiteProfile{}, err
 	}
 	binding, err := scheduledCloudBinding(ctx, db, task, profile.Ref)
 	if err != nil {
-		return nil, err
+		return KubernetesSiteProfile{}, err
 	}
 	remote, valid := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
 	if !valid || task.Key.Region != profile.Site || task.Key.Kind != provider.KubernetesCluster ||
 		(task.TargetID != "" && task.TargetID != profile.IdentityUID) || !profile.matches(binding, remote, false) {
-		return nil, &provider.Failure{Kind: provider.Unauthorized}
+		return KubernetesSiteProfile{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	return kubernetes.NewSite(profile.Config, profile.Site, profile.Name)
+	return profile, nil
 }

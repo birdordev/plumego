@@ -1,0 +1,19 @@
+{
+  "kubernetes.nodes.cpu": "Allocatable CPU",
+  "kubernetes.nodes.kubelet": "Kubelet version",
+  "kubernetes.nodes.label": "nodes",
+  "kubernetes.nodes.loading": "Loading nodes…",
+  "kubernetes.nodes.memory": "Allocatable memory",
+  "kubernetes.nodes.name": "Node",
+  "kubernetes.nodes.not_ready": "Not ready",
+  "kubernetes.nodes.pods": "Allocatable Pods",
+  "kubernetes.nodes.ready": "Ready",
+  "kubernetes.nodes.schedulable": "Schedulable",
+  "kubernetes.nodes.schedule": "Kubernetes node snapshot",
+  "kubernetes.nodes.scheduling": "Scheduling",
+  "kubernetes.nodes.storage": "Allocatable ephemeral storage",
+  "kubernetes.nodes.title": "Kubernetes nodes",
+  "kubernetes.nodes.unknown": "Unknown",
+  "kubernetes.nodes.unschedulable": "Cordoned",
+  "kubernetes.nodes.view": "View nodes"
+}
