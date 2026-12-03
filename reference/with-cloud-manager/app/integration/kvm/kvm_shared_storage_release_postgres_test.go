@@ -221,6 +221,7 @@ func verifySharedStorageReleaseFixture(t *testing.T, a *hostFenceArchive, handle
 	reusedHosts[1]["placement_id"] = reusedHosts[0]["placement_id"]
 	reused["hosts"] = reusedHosts
 	reject("reused placement receipt", fixtureKVMOperator, "does not match the approved drill", policy, reused)
+	checkSharedStorageDraftRoundtrip(t, a, server, policy, trace, private, rollback["path"])
 	a.write("host-one-readback.bin", []byte("altered"))
 	reject("tampered readback", fixtureKVMOperator, "does not match the approved export", policy, trace)
 }

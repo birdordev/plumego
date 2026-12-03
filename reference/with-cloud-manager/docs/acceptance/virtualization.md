@@ -124,18 +124,84 @@ cloud-manager operations verify-host-fence-release lab compute \
 cloud-manager kvm shared-storage-witness lab compute site-a host-one 1 prime < a-prime.json > a-locks.jsonl &
 witness_pid=$!
 
-# 在第二台宿主机运行。断连前及恢复后分别归档。
-cloud-manager kvm shared-storage-witness lab compute site-a host-two 1 contend < b-probe.json > b-contend.json
+# 在第二台运行。断连前与恢复后分别使用以下两条命令。
+cloud-manager kvm shared-storage-witness lab compute site-a host-two 1 contend < b-probe.json > b-contend-before.json
+cloud-manager kvm shared-storage-witness lab compute site-a host-two 1 contend < b-probe.json > b-contend-after.json
 
 # 在第一台释放原持锁进程。
 kill -TERM "$witness_pid"
 wait "$witness_pid"
 
-# 在第二台取得原文件的锁并保持运行，随后从第一台验证竞争被拒。
-cloud-manager kvm shared-storage-witness lab compute site-a host-two 1 hold < b-hold.json > b-locks.jsonl
+# 在第二台取得原文件的锁并保持运行。
+cloud-manager kvm shared-storage-witness lab compute site-a host-two 1 hold < b-hold.json > b-locks.jsonl &
+second_witness_pid=$!
+
+# 在第一台运行，确认竞争被拒。
+cloud-manager kvm shared-storage-witness lab compute site-a host-one 1 contend < a-probe.json > a-contend.json
+
+# 在第二台释放。
+kill -TERM "$second_witness_pid"
+wait "$second_witness_pid"
 ```
 
 `sample` 仅用于 `prime`，解码后最多 64 KiB，其他动作省略该字段。`read`、`contend` 和 `mountinfo` 同时省略 `hold_seconds`。两端各运行 `read` 与 `mountinfo`，把标准输出分别保存为数据和挂载原件。`read` 使用 Linux `O_DIRECT` 绕过 NFS 客户端页缓存，同时验证长度和 SHA-256。服务端持久性由现场重启及数据观测证明。对 `prime` 与 `hold` 的多行输出按事件保存对应原始行。每行提供主时间线所需的主机、时刻、动作、结论及探针文件名。归档结束后由现场人员清理本轮专用文件。 [Linux open(2)](https://man7.org/linux/man-pages/man2/open.2.html)
+
+### 生成待签归档
+
+保留两台宿主机采集命令的完整 JSONL 输出。通过待签归档命令选择原件路径，命令会按采集时间排序、从原始日志分出锁与同步事件、计算摘要，并回读当前共享池、宿主机和放置回执。需要项目只读凭据。归档窗口关闭后执行。
+
+```json
+{
+  "version": 1,
+  "trial_id": "nfs-recovery-01",
+  "fault_at": "2026-11-28T08:02:00Z",
+  "reconnected_at": "2026-11-28T08:04:00Z",
+  "fault_log": "fault.log",
+  "data_before": "checkpoint.bin",
+  "rollback": "rollback.log",
+  "witness_logs": [
+    "a-locks.jsonl",
+    "b-contend-before.json",
+    "b-contend-after.json",
+    "b-locks.jsonl",
+    "a-contend.json"
+  ],
+  "hosts": [
+    {
+      "host": "host-one",
+      "withdrawal": "reported_zero",
+      "before": {"at": "2026-11-28T08:01:00Z", "path": "a/before.json"},
+      "unavailable": {"at": "2026-11-28T08:02:10Z", "path": "a/unavailable.json"},
+      "rejected": {"at": "2026-11-28T08:02:12Z", "path": "a/rejected.json"},
+      "recovered": {"at": "2026-11-28T08:04:35Z", "path": "a/recovered.json"},
+      "mountinfo": {"at": "2026-11-28T08:04:36Z", "path": "a/mountinfo"},
+      "readback": {"at": "2026-11-28T08:04:50Z", "path": "a/readback.bin"},
+      "placement_id": "第一台恢复探针回执 ID",
+      "placement_at": "2026-11-28T08:04:40Z"
+    },
+    {
+      "host": "host-two",
+      "withdrawal": "reported_zero",
+      "before": {"at": "2026-11-28T08:01:00Z", "path": "b/before.json"},
+      "unavailable": {"at": "2026-11-28T08:02:10Z", "path": "b/unavailable.json"},
+      "rejected": {"at": "2026-11-28T08:02:14Z", "path": "b/rejected.json"},
+      "recovered": {"at": "2026-11-28T08:04:40Z", "path": "b/recovered.json"},
+      "mountinfo": {"at": "2026-11-28T08:04:43Z", "path": "b/mountinfo"},
+      "readback": {"at": "2026-11-28T08:04:55Z", "path": "b/readback.bin"},
+      "placement_id": "第二台恢复探针回执 ID",
+      "placement_at": "2026-11-28T08:04:48Z"
+    }
+  ]
+}
+```
+
+```bash
+cloud-manager operations prepare-shared-storage-release lab compute \
+  --policy approved-policy.json --artifacts ./archive --draft prepared-nfs-01 \
+  < selection.json > evidence.json
+```
+
+`--draft` 是归档根目录下的新目录名。命令保留原始采集文件，现有待签目录也保留原样。核对通过后，`evidence.json` 可交给独立审阅人签名。时间线和分出的事件文件须与原件一起保留。
 
 ### 签名核验
 
