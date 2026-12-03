@@ -22,6 +22,7 @@ type VMInventory struct {
 type CapacityInventory struct {
 	HostRevision int64    `json:"host_revision"`
 	Domains      []string `json:"domains"`
+	BootIDSHA256 string   `json:"boot_id_sha256,omitempty"`
 }
 
 func validObservedDomains(domains []string) bool {

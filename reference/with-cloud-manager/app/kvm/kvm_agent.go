@@ -84,6 +84,12 @@ func (probe KVMProbe) hostReport(ctx context.Context, api KVMVMAPI, host kvm.Hos
 		if probe.shared.ID != "" {
 			report.SharedStorage = &kvm.SharedStorageEvidence{ID: probe.shared.ID, SharedStorageSource: probe.shared.SharedStorageSource}
 		}
+		if host.Draining && len(domains) == 0 && probe.ReadBootID != nil {
+			report.Inventory.BootIDSHA256, err = probe.bootEvidence(ctx, host.UUID)
+			if err != nil {
+				return report, err
+			}
+		}
 	} else if probe.shared.ID != "" {
 		capacity = kvm.Capacity{}
 	}

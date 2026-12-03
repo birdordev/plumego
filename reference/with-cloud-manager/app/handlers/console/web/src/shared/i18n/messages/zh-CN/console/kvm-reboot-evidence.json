@@ -1,0 +1,7 @@
+{
+  "ui.kvm_maintenance_require_reboot": "要求宿主机重启后才能完成维护",
+  "ui.kvm_maintenance_boot_baseline_missing": "等待代理提交重启前的启动证据。",
+  "ui.kvm_maintenance_reboot_waiting": "窗口内启动基线已保存。现场重启后等待新的空清单。",
+  "ui.kvm_maintenance_reboot_observed": "已从新启动周期收到空清单。",
+  "ui.kvm_maintenance_reboot_arming": "正在等待窗口内的首次启动采样。采样确认后可执行现场重启。"
+}

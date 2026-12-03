@@ -1,0 +1,7 @@
+{
+  "ui.kvm_maintenance_require_reboot": "要求宿主機重新啟動後才能完成維護",
+  "ui.kvm_maintenance_boot_baseline_missing": "正在等待代理提交重新啟動前的開機證據。",
+  "ui.kvm_maintenance_reboot_waiting": "視窗內的開機基線已儲存。現場重新啟動後等待新的空清單。",
+  "ui.kvm_maintenance_reboot_observed": "已從新的開機週期收到空清單。",
+  "ui.kvm_maintenance_reboot_arming": "正在等待視窗內的第一次開機採樣。採樣確認後可執行現場重新啟動。"
+}

@@ -9,6 +9,7 @@ const readiness = z.object({
   active_vms: count, open_placements: count, live_migrations: count, cold_migrations: count,
   evacuation_cleanup: count, volume_cleanups: count,
   active_maintenance_id: z.string().optional(),
+  boot_observed: z.boolean().optional(), reboot_required: z.boolean().optional(), reboot_armed: z.boolean().optional(), reboot_observed: z.boolean().optional(),
 })
 
 const windowReceipt = z.object({
@@ -30,8 +31,9 @@ export function maintenanceWindowPath(target: string, id: string) {
   return target + '/maintenance-windows/' + encodeURIComponent(id)
 }
 
-export function startMaintenanceWindow(target: string, id: string, match: number, signal: AbortSignal) {
-  return request(target + '/maintenance-windows', { method: 'POST', match, body: JSON.stringify({ id }), signal }, windowReceipt)
+export function startMaintenanceWindow(target: string, id: string, match: number, requireReboot: boolean, signal: AbortSignal) {
+  const input = requireReboot ? { id, require_reboot: true } : { id }
+  return request(target + '/maintenance-windows', { method: 'POST', match, body: JSON.stringify(input), signal }, windowReceipt)
 }
 
 export function finishMaintenanceWindow(target: string, id: string, match: number, signal: AbortSignal) {

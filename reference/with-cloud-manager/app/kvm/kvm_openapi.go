@@ -113,7 +113,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 			"id": openapi.String, "server": openapi.String, "export": openapi.String,
 		}},
 		"inventory": {Type: "object", Properties: map[string]openapi.Schema{
-			"host_revision": openapi.Integer, "domains": {Type: "array", Items: &openapi.String},
+			"host_revision": openapi.Integer, "domains": {Type: "array", Items: &openapi.String}, "boot_id_sha256": openapi.String,
 		}},
 	})
 	inventory := operation("lookupKVMVMInventory", "200", "Bound domains found on the current host", true)

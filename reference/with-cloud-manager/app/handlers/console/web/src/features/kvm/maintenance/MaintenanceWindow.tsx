@@ -20,20 +20,23 @@ export function MaintenanceWindowReceipt({ target, signal }: { target: string; s
   </>
 }
 
-export function MaintenanceWindowActions({ target, active, revision, signal, reload }: {
-  target: string; active?: string; revision: number; signal: AbortSignal; reload: () => void
+export function MaintenanceWindowActions({ target, active, revision, bootObserved, signal, reload }: {
+  target: string; active?: string; revision: number; bootObserved: boolean; signal: AbortSignal; reload: () => void
 }) {
   const [confirmation, setConfirmation] = useState<string>()
   const [pending, setPending] = useState(false)
+  const [requireReboot, setRequireReboot] = useState(false)
+  const [attempted, setAttempted] = useState(false)
   const [error, setError] = useState<unknown>()
   const label = active ? translate('ui.kvm_maintenance_window_finish') : translate('ui.kvm_maintenance_window_start')
 
   async function submit(id: string) {
     setPending(true)
+    setAttempted(true)
     setError(undefined)
     try {
       if (active) await finishMaintenanceWindow(target, id, revision, signal)
-      else await startMaintenanceWindow(target, id, revision, signal)
+      else await startMaintenanceWindow(target, id, revision, requireReboot, signal)
       if (!signal.aborted) reload()
     } catch (failure) {
       if (!signal.aborted) {
@@ -46,12 +49,23 @@ export function MaintenanceWindowActions({ target, active, revision, signal, rel
   if (confirmation === undefined) {
     return <button type="button" onClick={() => setConfirmation(active ?? crypto.randomUUID())}>{label}</button>
   }
+  function cancel() {
+    setConfirmation(undefined)
+    setError(undefined)
+    setRequireReboot(false)
+    setAttempted(false)
+  }
   return <div>
     <p>{active ? translate('ui.kvm_maintenance_window_finish_prompt') : translate('ui.kvm_maintenance_window_start_prompt')}</p>
+    {!active && <>
+      <label><input type="checkbox" checked={requireReboot} disabled={!bootObserved || attempted}
+        onChange={(event) => setRequireReboot(event.target.checked)} />{translate('ui.kvm_maintenance_require_reboot')}</label>
+      {!bootObserved && <p>{translate('ui.kvm_maintenance_boot_baseline_missing')}</p>}
+    </>}
     {error !== undefined && <p role="alert" className="notice" data-error="true">{requestErrorMessage(error)}</p>}
     <div className="row-actions">
       <button type="button" className="primary" disabled={pending} onClick={() => void submit(confirmation)}>{label}</button>
-      <button type="button" disabled={pending} onClick={() => { setError(undefined); setConfirmation(undefined) }}>{translate('ui.cancel')}</button>
+      <button type="button" disabled={pending} onClick={cancel}>{translate('ui.cancel')}</button>
     </div>
   </div>
 }

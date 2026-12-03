@@ -31,7 +31,11 @@ export function MaintenanceReadiness({ target, host, signal, admin, reload }: {
       [translate('ui.kvm_maintenance_volume_cleanup'), data.volume_cleanups],
     ]} />
     {data.active_maintenance_id && <MaintenanceWindowReceipt target={maintenanceWindowPath(target, data.active_maintenance_id)} signal={signal} />}
-    {admin && data.ready && <MaintenanceWindowActions key={data.host_revision} target={target} active={data.active_maintenance_id}
-      revision={data.host_revision} signal={signal} reload={reload} />}
+    {data.reboot_required && <p role="status">{data.reboot_observed
+      ? translate('ui.kvm_maintenance_reboot_observed') : data.reboot_armed
+        ? translate('ui.kvm_maintenance_reboot_waiting') : translate('ui.kvm_maintenance_reboot_arming')}</p>}
+    {admin && data.ready && (!data.reboot_required || data.reboot_observed) &&
+      <MaintenanceWindowActions key={data.host_revision} target={target} active={data.active_maintenance_id}
+        bootObserved={data.boot_observed === true} revision={data.host_revision} signal={signal} reload={reload} />}
   </section>
 }

@@ -43,7 +43,7 @@ const kvmUsage = `usage: cloud-manager kvm COMMAND TENANT PROJECT SITE
   cancel-evacuation-plan HOST PLAN_ID
   change-host-fence HOST REVISION < fence.json
   report-capacity HOST < report.json
-  observe-host HOST GENERATION < limits.json
+  observe-host HOST GENERATION [--boot-evidence] < limits.json
   shared-storage-witness HOST GENERATION prime|hold|contend|read|mountinfo < witness.json
   reserve IDEMPOTENCY_KEY < placement.json
   get PLACEMENT
@@ -125,7 +125,11 @@ func RunKVMClient(ctx context.Context, args []string, address, token string, inp
 		return RunKVMDHCP(ctx, api, target, output, runLocalVirsh, invokeLocalVirsh)
 	}
 	if args[0] == "observe-host" {
-		return ObserveKVMHost(ctx, plan.Target, args[4], args[5], token, input, output, transport, KVMProbe{Read: runLocalVirsh, FreeMiB: kvmLocalFreeMiB})
+		probe := KVMProbe{Read: runLocalVirsh, FreeMiB: kvmLocalFreeMiB}
+		if len(args) == 7 {
+			probe.ReadBootID = readLocalKVMBootID
+		}
+		return ObserveKVMHost(ctx, plan.Target, args[4], args[5], token, input, output, transport, probe)
 	}
 	if args[0] == "shared-storage-witness" {
 		generation, _ := strconv.ParseInt(args[5], 10, 64)
@@ -172,6 +176,13 @@ func PlanKVMRequest(base *url.URL, args []string) (projecthttp.Request, error) {
 	}
 	host := site.JoinPath("hosts", id)
 	placement := site.JoinPath("placements", id)
+	if args[0] == "observe-host" && (len(args) == 6 || (len(args) == 7 && args[6] == kvmBootEvidenceFlag)) {
+		generation, err := strconv.ParseInt(args[5], 10, 64)
+		if err == nil && generation > 0 {
+			return projecthttp.Request{Target: host, Method: http.MethodGet, Status: http.StatusOK}, nil
+		}
+		return projecthttp.Request{}, usage
+	}
 	if args[0] == "shared-storage-witness" {
 		if len(args) != 7 || !kvmUnitName.MatchString(args[4]) || !validKVMStorageWitnessAction(args[6]) {
 			return projecthttp.Request{}, usage
@@ -366,7 +377,7 @@ func PlanKVMRequest(base *url.URL, args []string) (projecthttp.Request, error) {
 		case "review-cold-migration":
 			return projecthttp.Request{Target: site.JoinPath("vms", id, "cold-migration", "review"), Method: http.MethodPost, Status: http.StatusOK,
 				InputLimit: 1024, Match: strconv.Quote(strconv.FormatInt(revision, 10))}, nil
-		case "observe-host", "run-vm":
+		case "run-vm":
 			return projecthttp.Request{Target: host, Method: http.MethodGet, Status: http.StatusOK}, nil
 		}
 	}

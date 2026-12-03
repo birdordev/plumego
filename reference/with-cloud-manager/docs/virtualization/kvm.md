@@ -40,6 +40,18 @@ cloud-manager kvm get-host-maintenance-window TENANT PROJECT SITE HOST MAINTENAN
 cloud-manager kvm finish-host-maintenance TENANT PROJECT SITE HOST MAINTENANCE_ID HOST_REVISION
 ```
 
+#### 需要重启的维护窗口
+
+执行迁移 `0307_kvm_maintenance_reboot_evidence` 并升级 API。在目标 Linux 宿主机上给现有采样命令启用 `--boot-evidence`。代理在本地 libvirt 采集确认宿主机 UUID 和空清单后，读取内核启动标识。上报仅携带由宿主机 UUID 和启动标识计算的 SHA-256，绑定当前宿主机管理版本与采样序号。
+
+```bash
+cloud-manager kvm observe-host TENANT PROJECT SITE HOST GENERATION --boot-evidence < limits.json
+```
+
+当维护就绪查询同时返回 `ready: true` 与 `boot_observed: true` 时，可在开始维护的确认界面选择「要求宿主机重启后才能完成维护」。也可给 `start-host-maintenance` 提交 `{"id":"planned-reboot","require_reboot":true}`。开始后至少再采样一次。查询返回 `reboot_armed: true` 表示窗口内的启动基线已写入回执，此时可执行现场重启。完成依据是同一宿主机在窗口内基线之后、当前版本及序号下采集的空清单，启动摘要须区别于开始和基线两次记录的摘要。若第一次窗口内采样时宿主机已重启，系统会以该次采样为基线，继续等待之后的重启。查询返回 `reboot_observed: true` 后，管理员可按原流程完成维护并恢复调度。
+
+回执保留开始、窗口内基线与完成时的启动摘要，供站点验收核对。升级期间的旧版采样仍可提供空清单。若新版证据被更晚的旧版上报覆盖，窗口继续等待新的有效观测。现有普通维护可继续按原流程完成。
+
 API 提供 `GET /v1/tenants/{tenant}/projects/{project}/kvm/hosts` 和 `GET /v1/tenants/{tenant}/projects/{project}/kvm/vms`。两者需要项目查看权限，按站点和资源 ID 排序，默认 50 条且最多 100 条。可传 `site` 限定站点。存在后续记录时，将响应 `data.next` 原样传给同一列表的 `after`，并保留原站点筛选。虚拟机清单使用稳定的 VM ID，放置迁移后仍显示该 VM 的当前宿主机。
 
 ## 自有 KVM 站点与宿主机放置

@@ -34,6 +34,7 @@ const VMStartMigration = "0262_kvm_vm_start"
 const VMHistoryMigration = "0263_kvm_vm_history"
 const PlacementGroupMigration = "0299_kvm_placement_groups"
 const HostMaintenanceWindowMigration = "0305_kvm_host_maintenance_windows"
+const MaintenanceRebootEvidenceMigration = "0307_kvm_maintenance_reboot_evidence"
 
 func RequiredMigrations() []string {
 	return []string{
@@ -60,6 +61,7 @@ func RequiredMigrations() []string {
 		VMHistoryMigration,
 		PlacementGroupMigration,
 		HostMaintenanceWindowMigration,
+		MaintenanceRebootEvidenceMigration,
 	}
 }
 

@@ -168,6 +168,7 @@ platform:
   kvm-host-fence: generation-revocation-independent-site-evidence-and-reviewed-rejoin
   kvm-host-fence-work: project-host-rejoin-blockers-and-pending-recovery-ids-with-generation-cursors
   kvm-host-maintenance: version-bound-fresh-empty-libvirt-inventory-and-live-work-summary-with-api-cli-and-console
+  kvm-host-maintenance-reboot: optional-generation-and-sequence-bound-linux-boot-evidence-with-durable-start-and-finish-receipts
   kvm-fenced-vm-recovery: independent-site-evidence-review-and-atomic-reservation-settlement
   kvm-capacity-report: bound-service-identity-monotonic-sequence-and-agent-generation
   kvm-host-probe: local-read-only-libvirt-and-filesystem-capacity

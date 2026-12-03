@@ -21,13 +21,11 @@ func (h kvmHTTP) startHostMaintenanceWindow(ctx context.Context, w http.Response
 	if !ok {
 		return kvm.ErrStale
 	}
-	var input struct {
-		ID string `json:"id"`
-	}
+	var input kvm.HostMaintenanceWindowInput
 	if err := decodeKVMBody(r, &input, 1024); err != nil {
 		return err
 	}
-	window, err := h.store.StartHostMaintenanceWindow(ctx, token, scope, site, router.Param(r, "host"), input.ID, revision)
+	window, err := h.store.StartHostMaintenanceWindow(ctx, token, scope, site, router.Param(r, "host"), revision, input)
 	if err != nil {
 		return err
 	}
@@ -64,6 +62,8 @@ func kvmMaintenanceWindowHints(hints map[string]openapi.Op, operation func(strin
 		"started_generation": openapi.Integer, "start_empty_inventory_at": stamp,
 		"finished_by": openapi.String, "finished_at": stamp, "finished_revision": openapi.Integer,
 		"finished_generation": openapi.Integer, "finish_empty_inventory_at": stamp,
+		"require_reboot": openapi.Boolean, "start_boot_id_sha256": openapi.String, "finish_boot_id_sha256": openapi.String,
+		"reboot_armed_at": stamp, "armed_boot_id_sha256": openapi.String,
 	}}
 	describe := func(op openapi.Op, status string, revision bool) openapi.Op {
 		response := op.Responses[status]
@@ -78,13 +78,13 @@ func kvmMaintenanceWindowHints(hints map[string]openapi.Op, operation func(strin
 		}
 		return op
 	}
-	start := describe(operation("startKVMHostMaintenanceWindow", "201", "Hold a drained host with current empty inventory. Retrying with the same ID, actor and revision returns its receipt.", true), "201", true)
-	start.Body = &openapi.RequestBody{Required: true, Description: "Supply the unique maintenance window id.", Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
-		Type: "object", Properties: map[string]openapi.Schema{"id": openapi.String},
+	start := describe(operation("startKVMHostMaintenanceWindow", "201", "Hold a drained host with current empty inventory. Retrying with the same ID, reboot requirement, actor and revision returns its receipt.", true), "201", true)
+	start.Body = &openapi.RequestBody{Required: true, Description: "Set require_reboot to true to require a current boot observation at start, an in-window baseline, and a new boot at finish.", Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
+		Type: "object", Properties: map[string]openapi.Schema{"id": openapi.String, "require_reboot": openapi.Boolean},
 	}}}}
 	hints["POST "+kvmHostMaintenanceWindowsRoute] = start
 	hints["GET "+kvmHostMaintenanceWindowRoute] = describe(operation("getKVMHostMaintenanceWindow", "200", "Read the scoped maintenance receipt and its start and finish evidence.", false), "200", false)
-	finish := describe(operation("finishKVMHostMaintenanceWindow", "200", "Finish with fresh empty inventory. The host remains drained until resumed separately.", true), "200", true)
+	finish := describe(operation("finishKVMHostMaintenanceWindow", "200", "Finish with fresh empty inventory and satisfy the window's reboot requirement. The host remains drained until resumed separately.", true), "200", true)
 	delete(finish.Responses, "413")
 	delete(finish.Responses, "415")
 	hints["POST "+kvmHostMaintenanceFinishRoute] = finish

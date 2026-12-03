@@ -37,6 +37,7 @@ type KVMProbe struct {
 	FreeMiB       func(string) (int64, error)
 	SharedFreeMiB func(string) (int64, error)
 	MountInfo     func(context.Context) ([]byte, error)
+	ReadBootID    func(context.Context) ([]byte, error)
 	shared        kvm.SharedStorageSpec
 }
 

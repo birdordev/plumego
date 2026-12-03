@@ -1,0 +1,7 @@
+{
+  "ui.kvm_maintenance_require_reboot": "Require a host reboot before completing maintenance",
+  "ui.kvm_maintenance_boot_baseline_missing": "Waiting for the agent to report the baseline boot evidence.",
+  "ui.kvm_maintenance_reboot_waiting": "The in-window boot baseline is recorded. Reboot on site and wait for a fresh empty inventory.",
+  "ui.kvm_maintenance_reboot_observed": "An empty inventory was reported from a new boot.",
+  "ui.kvm_maintenance_reboot_arming": "Waiting for the first boot observation inside the window. Reboot once it is recorded."
+}
