@@ -323,6 +323,14 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 批准策略沿用裸金属电源的设备、构建和版本字段，改用 `redfish_pxe` 指定服务 UUID、固件及回执预期。签名记录在 `redfish_pxe.before` 和 `redfish_pxe.after` 分别绑定报告相对路径和 SHA-256。门禁核对独立审批、单次派发、回执类别、关机状态与实际覆盖位变化。设备已满足目标状态、强 ETag 被拒、持续覆盖和缺失启动态均不能替代成功写入证据。诊断见 `cases[].redfish_pxe`。在签名前对照 BMC 或隔离测试代理的原始记录，确认每次成功变更恰好发出一次带 `If-Match` 的 PATCH，并验证配置撤销与原有启动顺序。
 
+### Redfish 裸金属部署验收
+
+在同一批准窗口安排两条成功用例。先按 [一次性 PXE 验收](#redfish-一次性-pxe-验收) 记录配置操作及前后报告。完成 PXE 采证后，为部署开机另采一份开机前报告，再提交开机、登记部署并完成独立审批。开机后采集同机上电且一次性覆盖已解除的报告。安装器在部署到期前通过项目 API 提交安装结果和证据摘要。
+
+开机用例使用 `action: power-on-bare-metal` 和 `redfish_deployment`。沿用同一设备的 Redfish、BIOS 与固件版本字段，在 `redfish_deployment` 内增加 `stage_case`、`deployment_id`、`image_sha256` 和 `installer_id`。每条配置用例只能关联一个部署。待签记录在 `redfish_deployment.before`、`redfish_deployment.after` 和 `redfish_deployment.installation` 填入报告及安装证据原件的相对路径与 SHA-256。安装文件摘要必须与安装器提交的 `evidence_sha256` 一致。
+
+门禁从主库 API 读取两项操作和实际安装回执，核对同机、同版本和同代次，并检查配置、采证、开机审批、单次派发及安装回报的顺序。失败、过期、归属变化、镜像或安装器错配均会阻止通过。诊断见 `cases[].redfish_deployment`。签名前由现场审阅人核对安装原件、实际镜像和隔离网络记录。
+
 ### Kubernetes 工作负载扩缩容发布证据
 
 `scale-workload` 用例须在批准策略中指定实际的 `provider_api_version`，并填写 `workload_scale`。以下示例批准在某个集群中将指定 Deployment 从 0 调整为 4。每个已批准的厂商、账号、地域、版本、父集群和工作负载类型组合都须有通过门禁的成功用例。

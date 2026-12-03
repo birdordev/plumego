@@ -22,7 +22,11 @@ type releaseRedfishChangeCase struct {
 func validReleaseRedfishChangeCase(policy operationReleasePolicy, c operationReleaseCase) bool {
 	transition := redfishChangeTransition(c.Action)
 	if transition.terminalReason == "" {
-		return c.RedfishPower == nil && c.RedfishPXE == nil
+		return c.RedfishPower == nil && c.RedfishPXE == nil && c.RedfishDeployment == nil
+	}
+	if c.RedfishDeployment != nil && (!c.RedfishDeployment.valid() || c.Action != "power-on-bare-metal" ||
+		c.ExpectedStatus != "succeeded" || c.RedfishPower != nil || c.RedfishPXE != nil) {
+		return false
 	}
 	change := c.redfishChange()
 	if change == nil || (transition.pxe && c.RedfishPower != nil) || (!transition.pxe && c.RedfishPXE != nil) ||
@@ -70,6 +74,9 @@ func (t releaseRedfishTransition) matches(before, after redfish.HardwareObservat
 }
 
 func (c operationReleaseCase) redfishChange() *releaseRedfishChangeCase {
+	if c.RedfishDeployment != nil {
+		return &c.RedfishDeployment.releaseRedfishChangeCase
+	}
 	if c.RedfishPXE != nil {
 		return c.RedfishPXE
 	}
@@ -77,6 +84,9 @@ func (c operationReleaseCase) redfishChange() *releaseRedfishChangeCase {
 }
 
 func (c operationReleaseCase) redfishIssuePrefix() string {
+	if c.RedfishDeployment != nil {
+		return "redfish_deployment_"
+	}
 	if c.RedfishPXE != nil {
 		return "redfish_pxe_"
 	}
@@ -101,9 +111,13 @@ func releaseRedfishChangeAdmissionIssue(c operationReleaseCase, op operations.Op
 	}
 	admission := c.redfishAdmission(op)
 	expectedIdentity := strings.Join([]string{provider.Redfish, change.ServiceUUID, c.Region}, ":")
-	if op.ProviderRequestID != "" || admission == nil || admission.DeploymentBoot || admission.CurrentRemoteIdentity != expectedIdentity ||
+	if op.ProviderRequestID != "" || admission == nil || admission.DeploymentBoot != (c.RedfishDeployment != nil) || admission.CurrentRemoteIdentity != expectedIdentity ||
 		admission.CredentialRevision < 1 || admission.OwnershipRevision < 1 {
 		return c.redfishIssuePrefix() + "admission_unverified"
+	}
+	if c.RedfishDeployment != nil &&
+		(op.BareMetalDeployment == nil || op.BareMetalDeployment.Deployment == nil || op.BareMetalDeployment.Deployment.ID != c.RedfishDeployment.DeploymentID) {
+		return "redfish_deployment_binding_unverified"
 	}
 	if requiresRedfishChangeEvidence(c) && (!admission.IndependentlyApproved || op.OutcomeReason != redfishChangeTransition(c.Action).terminalReason) {
 		return c.redfishIssuePrefix() + "readback_unverified"
@@ -128,6 +142,7 @@ type releaseRedfishChangeResult struct {
 	DispatchOutcome string     `json:"dispatch_outcome,omitempty"`
 	Issue           string     `json:"issue,omitempty"`
 	Passed          bool       `json:"passed"`
+	beforeStartedAt time.Time
 }
 
 func verifyReleaseRedfishChange(archive releaseArchive, policy operationReleasePolicy, c operationReleaseCase,
@@ -144,7 +159,8 @@ func verifyReleaseRedfishChange(archive releaseArchive, policy operationReleaseP
 		result.Issue = prefix + "target_mismatch"
 	case !redfishChangeReportVersions(before.Observation, c) || !redfishChangeReportVersions(after.Observation, c):
 		result.Issue = prefix + "version_unverified"
-	case !transition.matches(before.Observation, after.Observation):
+	case !transition.matches(before.Observation, after.Observation) ||
+		(c.RedfishDeployment != nil && (before.Observation.BootOverride != "once-pxe" || after.Observation.BootOverride != "disabled")):
 		result.Issue = prefix + "state_unverified"
 	case before.StartedAt.Before(policy.From) || before.CheckedAt.After(op.operation.CreatedAt) ||
 		after.StartedAt.Before(op.terminalEvent.RecordedAt) || after.CheckedAt.After(policy.Until):
@@ -152,6 +168,7 @@ func verifyReleaseRedfishChange(archive releaseArchive, policy operationReleaseP
 	case !redfishChangeLifecycleValid(c, op, transition.terminalReason):
 		result.Issue = prefix + "lifecycle_unverified"
 	default:
+		result.beforeStartedAt = before.StartedAt
 		result.BeforeCheckedAt, result.AfterCheckedAt = &before.CheckedAt, &after.CheckedAt
 		result.DispatchOutcome, result.Passed = c.redfishChange().DispatchOutcome, true
 	}

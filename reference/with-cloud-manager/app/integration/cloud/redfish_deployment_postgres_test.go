@@ -138,6 +138,14 @@ func checkBareMetalDeployment(t *testing.T, db *sql.DB, fixture *redfishPowerFix
 		view.Deployment.EvidenceSHA256 != evidence {
 		t.Fatalf("operation detail did not return installation receipt: %+v", view)
 	}
+	var published operations.BareMetalDeployment
+	if err := dial([]string{"get-deployment", "tenant", "project", d.ID}, reviewer, "", &published); err != nil ||
+		published.ID != d.ID || published.StageOperation != stage.ID || published.BootOperation != boot.ID ||
+		published.Installer != "installer" || published.ImageSHA256 != image || published.EvidenceSHA256 != evidence ||
+		published.State != "installed" || published.RecordedAt == nil {
+		t.Fatalf("authoritative read did not identify the installed deployment: %+v %v", published, err)
+	}
+	call("other", base, reviewer, "GET", "", 403)
 	if err := dial(approveArgs, reviewer, "", &approved); err != nil || approved.Status != "succeeded" {
 		t.Fatalf("bound approval did not replay: %+v %v", approved, err)
 	}

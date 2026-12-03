@@ -13,6 +13,7 @@ import (
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/pgstandby"
 )
 
 const BareMetalDeploymentMigration = "0120_bare_metal_deployments"
@@ -78,7 +79,7 @@ func (s Store) GetBareMetalDeployment(ctx context.Context, token string, scope i
 		return BareMetalDeployment{}, ErrInvalid
 	}
 	var d deploymentRecord
-	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err := pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) error {
 		actor, err := operationActor(ctx, tx, token, scope, identity.View)
 		if err != nil {
 			return err

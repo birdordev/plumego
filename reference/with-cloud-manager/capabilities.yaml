@@ -177,6 +177,7 @@ platform:
   redfish-one-time-pxe: independently-approved-conditional-stage-and-cancel-with-readback
   signed-redfish-pxe-release: off-state-pre-and-post-boot-override-observations-bound-to-approved-conditional-change-and-receipt-evidence
   redfish-deployment-receipt: pxe-discovery-and-approval-bound-to-reviewed-deployment-with-project-installer-evidence
+  signed-redfish-deployment-release: same-system-pxe-and-boot-lifecycle-with-primary-backed-installation-receipt-and-archived-installer-digest
   redfish-reclaim: independent-site-sanitizer-claim-evidence-and-atomic-ownership-transfer
   redfish-reclaim-recovery: revoked-claim-isolation-evidence-independent-review-and-fresh-offline-observation
   redfish-reclaim-console: project-scoped-current-record-request-recovery-review-and-versioned-transfer

@@ -108,6 +108,8 @@ cloud-manager operations report-deployment TENANT PROJECT DEPLOYMENT < receipt.j
 
 站点部署方负责 PXE 网络、镜像供给和安装器。安装收据记录由已绑定安装器提交的证据摘要，现场验收还需核对实际介质、网络隔离、系统启动和清理回收。
 
+[Redfish 裸金属部署验收](../acceptance/release.md#redfish-裸金属部署验收) 将安装证据原件与已批准的镜像、PXE 配置操作、实际部署开机及安装器回执绑定。
+
 ### 裸金属清理与回收
 
 应用迁移 `0121_bare_metal_reclaims` 后更新 API 和 Worker。平台开机操作一旦进入派发或确认成功，即使派发之后超时或结果未知，设备的每次跨项目转移都要取得本次清理凭证。管理员先关机并确认当前站点盘点显示关机，随后提交账号、地域、物理 UUID 和站点清理服务主体。后者须是项目内启用的只读服务主体。申请需要当前资产归属版本和幂等键。

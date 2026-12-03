@@ -49,25 +49,26 @@ type operationReleasePolicy struct {
 }
 
 type operationReleaseCase struct {
-	WorkloadScale              *releaseWorkloadScaleCase   `json:"workload_scale,omitempty"`
-	WorkloadRestart            *releaseWorkloadRestartCase `json:"workload_restart,omitempty"`
-	NodeDrain                  *releaseNodeDrainCase       `json:"node_drain,omitempty"`
-	RedfishPower               *releaseRedfishChangeCase   `json:"redfish_power,omitempty"`
-	RedfishPXE                 *releaseRedfishChangeCase   `json:"redfish_pxe,omitempty"`
-	Target                     *releaseOperationTarget     `json:"target,omitempty"`
-	Name                       string                      `json:"name"`
-	Provider                   string                      `json:"provider"`
-	Account                    string                      `json:"account"`
-	Region                     string                      `json:"region"`
-	Action                     string                      `json:"action"`
-	ExpectedStatus             string                      `json:"expected_status"`
-	ExpectedResourceKind       provider.Kind               `json:"resource_kind,omitempty"`
-	ProviderAPIVersion         string                      `json:"provider_api_version,omitempty"`
-	ExpectNoDispatch           bool                        `json:"expect_no_dispatch,omitempty"`
-	RequireReceiptLossReadback bool                        `json:"require_receipt_loss_readback,omitempty"`
-	ReceiptLossWitnessKey      string                      `json:"receipt_loss_witness_public_key,omitempty"`
-	SourceAccount              string                      `json:"source_account,omitempty"`
-	SourceRegion               string                      `json:"source_region,omitempty"`
+	WorkloadScale              *releaseWorkloadScaleCase     `json:"workload_scale,omitempty"`
+	WorkloadRestart            *releaseWorkloadRestartCase   `json:"workload_restart,omitempty"`
+	NodeDrain                  *releaseNodeDrainCase         `json:"node_drain,omitempty"`
+	RedfishPower               *releaseRedfishChangeCase     `json:"redfish_power,omitempty"`
+	RedfishPXE                 *releaseRedfishChangeCase     `json:"redfish_pxe,omitempty"`
+	RedfishDeployment          *releaseRedfishDeploymentCase `json:"redfish_deployment,omitempty"`
+	Target                     *releaseOperationTarget       `json:"target,omitempty"`
+	Name                       string                        `json:"name"`
+	Provider                   string                        `json:"provider"`
+	Account                    string                        `json:"account"`
+	Region                     string                        `json:"region"`
+	Action                     string                        `json:"action"`
+	ExpectedStatus             string                        `json:"expected_status"`
+	ExpectedResourceKind       provider.Kind                 `json:"resource_kind,omitempty"`
+	ProviderAPIVersion         string                        `json:"provider_api_version,omitempty"`
+	ExpectNoDispatch           bool                          `json:"expect_no_dispatch,omitempty"`
+	RequireReceiptLossReadback bool                          `json:"require_receipt_loss_readback,omitempty"`
+	ReceiptLossWitnessKey      string                        `json:"receipt_loss_witness_public_key,omitempty"`
+	SourceAccount              string                        `json:"source_account,omitempty"`
+	SourceRegion               string                        `json:"source_region,omitempty"`
 }
 
 type releaseOperationTarget struct {
@@ -116,6 +117,7 @@ type operationEvidenceRecord struct {
 	NodeDrain                   *releaseArtifact                 `json:"node_drain,omitempty"`
 	RedfishPower                *releaseRedfishChangeArchive     `json:"redfish_power,omitempty"`
 	RedfishPXE                  *releaseRedfishChangeArchive     `json:"redfish_pxe,omitempty"`
+	RedfishDeployment           *releaseRedfishDeploymentArchive `json:"redfish_deployment,omitempty"`
 	ReceiptLossWitnessSignature *releaseArtifact                 `json:"receipt_loss_witness_signature,omitempty"`
 	Failures                    releaseFailureCounters           `json:"failures"`
 }
@@ -210,6 +212,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			return policy, nil, errors.New("each approved scope and provider API version requires a successful case, including each workload cluster and kind")
 		}
 	}
+	if !validReleaseRedfishDeploymentPairs(policy.Cases) {
+		return policy, nil, errors.New("invalid redfish deployment stage pairing")
+	}
 	policy.From, policy.Until = policy.From.UTC(), policy.Until.UTC()
 	if policy.Capacity != nil && (!policy.Capacity.valid(policy.From, policy.Until) ||
 		((policy.Capacity.RequireInventoryContinuity || policy.Capacity.RequireWorkloadAPIRevision ||
@@ -289,6 +294,7 @@ func validateOperationEvidence(bundle signedOperationEvidence, policy operationR
 		}
 		if (entry.RedfishPower != nil) != (c.RedfishPower != nil && c.ExpectedStatus == "succeeded") ||
 			(entry.RedfishPXE != nil) != (c.RedfishPXE != nil && c.ExpectedStatus == "succeeded") ||
+			(entry.RedfishDeployment != nil) != (c.RedfishDeployment != nil) ||
 			(c.redfishChange() != nil && (entry.AssetID != c.Target.AssetID || entry.ProviderRequestID != "")) {
 			return nil, errors.New("redfish evidence does not match the approved case")
 		}
@@ -333,6 +339,7 @@ func (r operationEvidenceRecord) valid() bool {
 		(r.NodeDrain != nil && !r.NodeDrain.valid()) ||
 		(r.RedfishPower != nil && !r.RedfishPower.valid()) ||
 		(r.RedfishPXE != nil && !r.RedfishPXE.valid()) ||
+		(r.RedfishDeployment != nil && !r.RedfishDeployment.valid()) ||
 		(r.ReceiptLossWitnessSignature != nil && !r.ReceiptLossWitnessSignature.valid()) {
 		return false
 	}

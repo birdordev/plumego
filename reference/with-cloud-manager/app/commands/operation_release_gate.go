@@ -64,6 +64,7 @@ type operationReleaseResult struct {
 	NodeDrain               *releaseNodeDrainResult             `json:"node_drain,omitempty"`
 	RedfishPower            *releaseRedfishChangeResult         `json:"redfish_power,omitempty"`
 	RedfishPXE              *releaseRedfishChangeResult         `json:"redfish_pxe,omitempty"`
+	RedfishDeployment       *releaseRedfishDeploymentResult     `json:"redfish_deployment,omitempty"`
 	WorkloadRestore         *releaseWorkloadRestoreResult       `json:"workload_restore,omitempty"`
 	ReceiptLossWitness      *releaseReceiptLossWitnessResult    `json:"receipt_loss_witness,omitempty"`
 }
@@ -183,6 +184,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		var drain *releaseNodeDrainResult
 		var redfishPower *releaseRedfishChangeResult
 		var redfishPXE *releaseRedfishChangeResult
+		var redfishDeployment *releaseRedfishDeploymentResult
 		var receiptLossWitness *releaseReceiptLossWitnessResult
 		if len(issues) == 0 {
 			ok, checked := providerScopes[c.scope()]
@@ -248,6 +250,15 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 				issues = append(issues, checked.Issue)
 			}
 		}
+		if len(issues) == 0 && entry.RedfishDeployment != nil {
+			checked := verifyReleaseRedfishChange(archive, policy, c, entry.RedfishDeployment.releaseRedfishChangeArchive, verified)
+			redfishDeployment = &releaseRedfishDeploymentResult{Boot: checked, Issue: checked.Issue,
+				StageCase: c.RedfishDeployment.StageCase, DeploymentID: c.RedfishDeployment.DeploymentID,
+				InstallationSHA256: entry.RedfishDeployment.Installation.SHA256}
+			if !checked.Passed {
+				issues = append(issues, checked.Issue)
+			}
+		}
 		if len(issues) == 0 && entry.ReceiptLossWitnessSignature != nil {
 			checked := verifyReleaseReceiptLossWitness(archive, bundle.PolicySHA256, policy, c, entry, verified, providerReceipts)
 			receiptLossWitness = &checked
@@ -255,15 +266,19 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 				issues = append(issues, checked.Issue)
 			}
 		}
-		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0 || policy.RequireWorkloadConvergence || len(policy.InstanceLifecycles) != 0) {
+		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0 || policy.RequireWorkloadConvergence ||
+			len(policy.InstanceLifecycles) != 0 || c.RedfishPXE != nil || c.RedfishDeployment != nil) {
 			verifiedOperations[c.Name] = verified
 		}
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
 			WorkloadIsolation: isolation, WorkloadAccessPreflight: preflight, WorkloadConvergence: convergence,
-			WorkloadRestart: restart, NodeDrain: drain, RedfishPower: redfishPower, RedfishPXE: redfishPXE, ReceiptLossWitness: receiptLossWitness})
+			WorkloadRestart: restart, NodeDrain: drain, RedfishPower: redfishPower, RedfishPXE: redfishPXE,
+			RedfishDeployment: redfishDeployment, ReceiptLossWitness: receiptLossWitness})
 		report.Passed = report.Passed && len(issues) == 0
 	}
+	releaseRedfishDeploymentCheck{project: project, token: token, transport: transport, policy: policy}.
+		verify(ctx, archive, records, verifiedOperations, &report)
 	if policy.RequireWorkloadConvergence && !verifyWorkloadRestorations(report.Cases, verifiedOperations) {
 		report.Passed = false
 	}

@@ -391,11 +391,16 @@ func serveReleaseFixture(t *testing.T, f releaseGateFixture, wire func(*http.Req
 			data = *f.rollout
 		}
 		if route == "operation-latency" {
-			c := f.policy.Cases[0]
-			target := OperationLatencyGateCase{Account: c.Account, Region: c.Region, Action: c.Action}
-			if r.URL.RawQuery != target.Target(&url.URL{}, f.policy.From, f.policy.Until).RawQuery {
+			index := slices.IndexFunc(f.policy.Cases, func(c operationReleaseCase) bool {
+				target := OperationLatencyGateCase{Account: c.Account, Region: c.Region, Action: c.Action}
+				return r.URL.RawQuery == target.Target(&url.URL{}, f.policy.From, f.policy.Until).RawQuery
+			})
+			if index < 0 {
 				t.Error("latency query mismatched the approved scope")
+				w.WriteHeader(http.StatusBadRequest)
+				return
 			}
+			c := f.policy.Cases[index]
 			total := operations.LatencyTotals{Accepted: 2, Succeeded: 1, Failed: 1}
 			data = operations.LatencyReport{From: f.policy.From, Until: f.policy.Until, AsOf: f.policy.Until,
 				Scope:   operations.LatencyScope{Tenant: "lab", Project: "compute", Account: c.Account, Region: c.Region, Action: c.Action},

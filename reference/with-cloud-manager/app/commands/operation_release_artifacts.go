@@ -64,6 +64,13 @@ func releaseCaseArtifacts(record *operationEvidenceRecord) []releaseCaseArtifact
 			releaseCaseArtifact{role: "redfish_pxe_after", ref: &a.After, unique: true},
 		)
 	}
+	if a := record.RedfishDeployment; a != nil {
+		files = append(files,
+			releaseCaseArtifact{role: "redfish_deployment_before", ref: &a.Before, unique: true},
+			releaseCaseArtifact{role: "redfish_deployment_after", ref: &a.After, unique: true},
+			releaseCaseArtifact{role: "redfish_installation", ref: &a.Installation, unique: true},
+		)
+	}
 	for _, optional := range []releaseCaseArtifact{
 		{role: "workload_access_preflight", ref: record.WorkloadAccessPreflight, unique: true},
 		{role: "workload_convergence", ref: record.WorkloadConvergence, unique: true},
