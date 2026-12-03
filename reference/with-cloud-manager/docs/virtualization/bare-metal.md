@@ -40,6 +40,8 @@ JSON
 
 单个 BMC 每轮至多接受 64 页、1,000 个 Systems 集合成员。所有页和成员都通过检查后，才向资产盘点提交一批结果。响应失败、重复成员或集合计数不一致时保留原资产。可在持久控制器配置同一凭据引用，并为账号及站点安排 `bare-metal` 类型的扫描。项目资产 API 和控制台可按裸金属类型筛选。真实设备兼容性与管理网验收仍待完成。
 
+当 Systems 成员为 `Absent`、类型为 `Physical` 或未报告，且 UUID 缺失或全零时，盘点将它视为空槽位。空槽位参与分页计数、地址校验和去重，资产清单仅接收有身份的物理设备。已知 UUID 的缺席设备仍显示为 `absent`，在该状态下无法派发电源或 PXE 写入。 [DMTF Redfish 规范第 9.11.2 节](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html)
+
 ### 版本与物理系统核验
 
 站点管理员使用 `CLOUD_MANAGER_API_TOKEN` 和只读的 `CLOUD_MANAGER_REDFISH_PROFILE` 生成某台已盘点设备的现场报告。

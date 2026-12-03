@@ -109,6 +109,9 @@ func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)
 			if err != nil {
 				return err
 			}
+			if machine.isUnpopulatedSlot() {
+				continue
+			}
 			switch machine.Type {
 			case "Physical":
 			case "Virtual", "PhysicallyPartitioned", "VirtuallyPartitioned", "Composed", "OS", "DPU":
@@ -135,6 +138,10 @@ func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)
 		}
 		target = next
 	}
+}
+
+func (s system) isUnpopulatedSlot() bool {
+	return s.Status.State == "Absent" && (s.Type == "" || s.Type == "Physical") && (s.UUID == "" || s.UUID == zeroUUID)
 }
 
 func (s system) status() string {

@@ -20,6 +20,7 @@ import (
 
 const rootPath = "/redfish/v1/"
 const maxDocument = 2 << 20
+const zeroUUID = "00000000-0000-0000-0000-000000000000"
 
 var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 var siteID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -113,7 +114,7 @@ func (c *Client) Identity() string { return c.config.Identity() }
 func (cfg Config) Identity() string { return provider.Redfish + ":" + cfg.UUID + ":" + cfg.Site }
 
 func ValidUUID(value string) bool {
-	return value != "00000000-0000-0000-0000-000000000000" && uuid.MatchString(value)
+	return value != zeroUUID && uuid.MatchString(value)
 }
 
 func credential(value string, limit int) bool {

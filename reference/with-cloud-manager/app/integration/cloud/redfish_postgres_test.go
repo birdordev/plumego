@@ -100,17 +100,19 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 			if fault.Load() == 4 {
 				next = "https://192.0.2.10/redfish/v1/Systems?page=2"
 			}
-			write(`{"Members@odata.count":3,"Members":[{"@odata.id":"` + systems + `/one"}],"Members@odata.nextLink":"` + next + `"}`)
+			write(`{"Members@odata.count":4,"Members":[{"@odata.id":"` + systems + `/one"},{"@odata.id":"` + systems + `/empty-slot"}],"Members@odata.nextLink":"` + next + `"}`)
 		case systems + "?page=2":
 			if fault.Load() == 2 {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
 			}
 			if fault.Load() == 3 {
-				write(`{"Members@odata.count":3,"Members":[{"@odata.id":"` + systems + `/two"}]}`)
+				write(`{"Members@odata.count":4,"Members":[{"@odata.id":"` + systems + `/two"}]}`)
 				return
 			}
-			write(`{"Members@odata.count":3,"Members":[{"@odata.id":"` + systems + `/two"},{"@odata.id":"` + systems + `/virtual"}]}`)
+			write(`{"Members@odata.count":4,"Members":[{"@odata.id":"` + systems + `/two"},{"@odata.id":"` + systems + `/virtual"}]}`)
+		case systems + "/empty-slot":
+			write(`{"@odata.id":"` + systems + `/empty-slot","SystemType":null,"Name":null,"UUID":null,"Status":{"State":"Absent"}}`)
 		case systems + "/one", systems + "/two", systems + "/virtual":
 			id, kind, power := firstID, "Physical", "On"
 			if firstOff.Load() {
@@ -232,7 +234,8 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	assertRedfishHardwareEvidence(t, db, path, firstID, uuid, &fault, &reads)
 	const assets = "/assets?kind=bare-metal"
 	body := request("GET", "project"+assets, "", 200)
-	if !strings.Contains(body, firstID) || !strings.Contains(body, secondID) || strings.Count(body, `"name":"Node"`) != 2 {
+	if !strings.Contains(body, firstID) || !strings.Contains(body, secondID) || strings.Count(body, `"name":"Node"`) != 2 ||
+		strings.Contains(body, "empty-slot") {
 		t.Fatalf("wrong bare-metal inventory: %s", body)
 	}
 	if body := request("GET", "other"+assets, "", 200); strings.Contains(body, firstID) || strings.Contains(body, secondID) {
