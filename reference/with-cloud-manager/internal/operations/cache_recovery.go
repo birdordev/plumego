@@ -161,9 +161,11 @@ func checkCacheRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(spec, &w.cacheRecovery); err != nil {
+	var recovery provider.CacheRecovery
+	if err := json.Unmarshal(spec, &recovery); err != nil {
 		return err
 	}
+	w.cacheRecovery = recovery
 	target, beforeWrite, err := resolveApprovedAssetChange(ctx, tx, w, scopeID, observer, provider.CacheInstance)
 	if err != nil {
 		return err

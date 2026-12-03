@@ -233,6 +233,14 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 		t.Fatalf("stale remote record was updated: %+v", done)
 	}
 	f.drift.Store(false)
+	if !f.alias && !f.mx && !f.txt {
+		changed := send("dns-values-changed-after-dispatch", update, http.StatusAccepted)
+		invalidateFixtureDispatch(t, db, `UPDATE cmp_dns_record_update_intents
+			SET target_values=jsonb_set(target_values,'{-1}','"192.0.2.99"') WHERE operation_id=NEW.operation_id;`)
+		approve(changed)
+		assertFixtureDispatchBlocked(t, db, changed.ID, 0, f.updateWrites.Load)
+		pitrExec(t, db, `DROP TRIGGER fixture_invalidate_dispatch ON cmp_instance_operations`)
+	}
 	if f.vendor == provider.HuaweiECS {
 		f.healthCheck.Store(true)
 		managed := send("health-checked", update, http.StatusAccepted)

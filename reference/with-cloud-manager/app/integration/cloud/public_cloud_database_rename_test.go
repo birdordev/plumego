@@ -185,6 +185,14 @@ func testPublicCloudDatabaseRename(t *testing.T, f *databaseRenameFixture) {
 	}
 	f.name.Store("original_name")
 
+	frozen := submit("project", "freeze-after-dispatch", `"1"`, body, http.StatusAccepted)
+	invalidateFixtureDispatch(t, db, `UPDATE cmp_operation_recovery_fence
+		SET generation=generation+1,frozen=true,cutoff_at=clock_timestamp() WHERE singleton;`)
+	approve(frozen)
+	assertFixtureDispatchBlocked(t, db, frozen.ID, 0, f.writes.Load)
+	pitrExec(t, db, `DROP TRIGGER fixture_invalidate_dispatch ON cmp_instance_operations;
+		UPDATE cmp_operation_recovery_fence SET frozen=false WHERE singleton;`)
+
 	var output bytes.Buffer
 	if err := commands.RunOperationsClient(ctx, []string{"rename-database-instance", "tenant", "project", "--idempotency-key", "first", "--if-match", "1"},
 		local.URL, databaseRenameActor, bytes.NewReader(body), &output, local.Client().Transport); err != nil {
@@ -250,7 +258,7 @@ func testPublicCloudDatabaseRename(t *testing.T, f *databaseRenameFixture) {
 	}
 	assertDatabaseRenamePublished(t, db, f, second.ID)
 	list, err := store.List(ctx, databaseRenameActor, scope, operations.Query{Kind: provider.DatabaseInstance, Limit: 10})
-	if err != nil || len(list.Items) != 4 {
-		t.Fatalf("database filter did not return the four submissions: %+v, err=%v", list, err)
+	if err != nil || len(list.Items) != 5 {
+		t.Fatalf("database filter did not return the five submissions: %+v, err=%v", list, err)
 	}
 }

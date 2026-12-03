@@ -77,7 +77,7 @@ func (s Store) SubmitDNSRecordStatus(ctx context.Context, token string, scope id
 
 func checkDNSRecordStatus(ctx context.Context, tx *sql.Tx, w *work) (int64, error) {
 	change := &w.dnsStatus
-	change.Zone.ID = w.AssetID
+	*change = provider.DNSRecordStatusChange{Zone: provider.DNSZoneRef{ID: w.AssetID}}
 	var scopeID int64
 	var observer creationObserver
 	var encoded []byte

@@ -132,6 +132,7 @@ func (s Store) processLoadBalancerBackendDetach(ctx context.Context, task mq.Tas
 				}
 				return false, err
 			}
+			w.backendDetachBinding = plan.BindingKey
 		}
 		return s.dispatchSingleMutation(ctx, task, w, plan.Apply, err, "load_balancer_backend_detach")
 	}

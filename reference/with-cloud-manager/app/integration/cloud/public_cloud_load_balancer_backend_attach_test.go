@@ -213,6 +213,12 @@ func testLoadBalancerBackendAttach(t *testing.T, f *backendAttachFixture) {
 	if f.writes.Load() != 0 {
 		t.Fatal("failed precondition reached provider mutation")
 	}
+	replacedBinding := submit("project", "binding-changed-after-dispatch", `"1"`, body, http.StatusAccepted)
+	invalidateFixtureDispatch(t, db, `UPDATE cmp_load_balancer_backend_attach_intents SET binding_key=repeat('a',32)
+		WHERE operation_id=NEW.operation_id;`)
+	approve(replacedBinding)
+	assertFixtureDispatchBlocked(t, db, replacedBinding.ID, 0, f.writes.Load)
+	pitrExec(t, db, `DROP TRIGGER fixture_invalidate_dispatch ON cmp_instance_operations`)
 
 	const requestKey = "attach-test"
 	var output bytes.Buffer

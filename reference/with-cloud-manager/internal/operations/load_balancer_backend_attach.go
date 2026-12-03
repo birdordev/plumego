@@ -153,6 +153,7 @@ func (s Store) processLoadBalancerBackendAttach(ctx context.Context, task mq.Tas
 				}
 				return false, err
 			}
+			w.backendAttachBinding = plan.BindingKey
 		}
 		return s.dispatchSingleMutation(ctx, task, w, plan.Apply, err, "load_balancer_backend_attach")
 	}

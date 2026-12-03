@@ -93,7 +93,7 @@ func ensureDNSRecordVacant(zone provider.DNSZoneRef, vendor string, spec provide
 
 func checkDNSRecordCreation(ctx context.Context, tx *sql.Tx, w *work) (int64, error) {
 	change := &w.dnsCreation
-	change.zone.ID = w.AssetID
+	*change = dnsRecordCreation{zone: provider.DNSZoneRef{ID: w.AssetID}}
 	var scopeID int64
 	var observer creationObserver
 	var encoded []byte

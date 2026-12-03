@@ -71,7 +71,7 @@ func (s Store) SubmitDNSRecordDeletion(ctx context.Context, token string, scope 
 
 func checkDNSRecordDeletion(ctx context.Context, tx *sql.Tx, w *work) (int64, error) {
 	deletion := &w.dnsDeletion
-	deletion.Zone.ID = w.AssetID
+	*deletion = provider.DNSRecordDeletion{Zone: provider.DNSZoneRef{ID: w.AssetID}}
 	var scopeID int64
 	var observer creationObserver
 	var encoded []byte

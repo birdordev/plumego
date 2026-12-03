@@ -27,7 +27,7 @@ func (s Store) workloadDispatch(task mq.Task, intent work, version string) provi
 }
 
 func (s Store) authorizeOperationWrite(ctx context.Context, task mq.Task, intent work) error {
-	infrastructure := priorityCloudInfrastructureDispatch(intent)
+	publicCloud := publicCloudProvider(intent.binding.Provider)
 	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
 		var admittedAt time.Time
 		var matches bool
@@ -35,7 +35,7 @@ func (s Store) authorizeOperationWrite(ctx context.Context, task mq.Task, intent
 			(project_id,principal_id,account_id,region,action,resource_kind,COALESCE(external_id,''),COALESCE(volume_id,''),device,
 			ownership_revision,credential_revision,membership_revision,volume_revision)=($4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 			FROM cmp_instance_operations WHERE (operation_id,tenant_id)=($1,$2) AND status='applying' FOR UPDATE`,
-			task.ID, task.TenantID, infrastructure, intent.actor.Project, intent.actor.Principal, intent.Account, intent.Region, intent.Action,
+			task.ID, task.TenantID, publicCloud, intent.actor.Project, intent.actor.Principal, intent.Account, intent.Region, intent.Action,
 			intent.ResourceKind, intent.AssetID, intent.VolumeID, intent.Device, intent.ownership, intent.credential, intent.membership,
 			intent.volumeRevision).Scan(&admittedAt, &matches)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -71,10 +71,10 @@ func (s Store) authorizeOperationWrite(ctx context.Context, task mq.Task, intent
 			(intent.WorkloadRestartIntent != nil && (current.WorkloadRestartIntent == nil || *current.WorkloadRestartIntent != *intent.WorkloadRestartIntent))) {
 			return ErrConflict
 		}
-		if infrastructure && !matchesPreparedInfrastructureWrite(intent, current) {
+		if publicCloud && !matchesPreparedPublicCloudWrite(intent, current) {
 			return ErrConflict
 		}
-		if workload || infrastructure {
+		if workload || publicCloud {
 			binding, err := identity.NewStore(tx).CloudAccountBinding(ctx, intent.actor.Tenant, intent.Account)
 			if err != nil {
 				return err

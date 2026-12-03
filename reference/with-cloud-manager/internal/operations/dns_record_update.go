@@ -99,7 +99,7 @@ func (s Store) SubmitDNSRecordUpdate(ctx context.Context, token string, scope id
 
 func checkDNSRecordUpdate(ctx context.Context, tx *sql.Tx, w *work) (int64, error) {
 	change := &w.dnsUpdate
-	change.Zone.ID = w.AssetID
+	*change = provider.DNSRecordUpdate{Zone: provider.DNSZoneRef{ID: w.AssetID}}
 	var scopeID int64
 	var observer creationObserver
 	var original, desired []byte

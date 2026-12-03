@@ -440,7 +440,7 @@ func (s Store) dispatchPreparedResource(ctx context.Context, task mq.Task, w wor
 	if armed.Status != "applying" {
 		return false, mq.ErrLeaseLost
 	}
-	if blocked, err := s.rejectStaleInfrastructureDispatch(ctx, task, w); blocked {
+	if blocked, err := s.rejectStalePublicCloudDispatch(ctx, task, w); blocked {
 		return false, err
 	}
 	receipt, err := send(ctx, armed)

@@ -229,8 +229,7 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 		}
 		scope.Kind = provider.BareMetal
 	}
-	if w.Status == "queued" && (scope.Kind == provider.BareMetal || isBucketSettingMutation(w.Action) || w.Action == createDatabaseBackup ||
-		w.Action == createCacheBackup || w.Action == recoverCacheInstance || w.databaseRecovery.DestinationID != "") {
+	if w.Status == "queued" && requiresAdapterWriteGuard(w) {
 		guard, ok := client.(provider.OperationWriteGuard)
 		if !ok {
 			return false, s.endUnavailable(ctx, task, w)
@@ -466,7 +465,7 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 	if armed.bareMetalDeployment {
 		return false, s.transition(ctx, task, "applying", "failed", "deployment_binding_changed", "")
 	}
-	if blocked, err := s.rejectStaleInfrastructureDispatch(ctx, task, w); blocked {
+	if blocked, err := s.rejectStalePublicCloudDispatch(ctx, task, w); blocked {
 		return false, err
 	}
 	requestID, callErr := send(ctx)
