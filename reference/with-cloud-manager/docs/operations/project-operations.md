@@ -37,6 +37,28 @@ go run ./cmd/cloud-manager operations events tenant-id project-id operation-id -
 
 列表命令也接受 `--account`、`--region`、`--kind`、`--action` 和 `--cursor`。事件命令用结果中的 `next_after` 续读。
 
+### 批量审批
+
+项目审批人可在「待我审批」选中 1 至 25 条实例操作，核对每条操作及目标后统一通过或拒绝。支持启动、停止、重启、删除实例，以及挂载和卸载云盘。API 接收 `POST /v1/tenants/{tenant}/projects/{project}/operation-approval-batches`，每项的 `observed_at` 传入列表返回的 `updated_at`，首次尚未更新的操作传入 `created_at`。
+
+服务在同一事务中复查每项版本、审批资格、截止时间及适用的工单和放量约束。任一项失败则整批回滚，逐项失败的响应包含从零开始的 `index`。版本过期返回 412，截止时间已过返回 409。审批记录、通过后产生的队列任务和批量回执一并提交。
+
+`Idempotency-Key` 绑定租户、项目和审批人。以同一个键提交相同的审批决定和操作清单会返回原回执，改变决定或清单返回 409。响应丢失时可在控制台用原键查询，也可用相同请求头访问上述路径的 `/by-idempotency-key`。查询需要当前项目审批权限并从主库读取。回执按提交顺序保存审批提交时的状态，当前执行进度见各操作详情。
+
+```sh
+cloud-manager operations review-batch TENANT PROJECT --idempotency-key REVIEW_KEY < review.json
+cloud-manager operations get-review-batch-receipt TENANT PROJECT --idempotency-key REVIEW_KEY
+```
+
+```json
+{
+  "decision": "approve",
+  "items": [{"id": "operation-id", "observed_at": "2026-12-03T06:00:00Z"}]
+}
+```
+
+部署前运行 `cloud-manager migrate` 应用 `0311_operation_approval_batches`。
+
 ### 项目操作配额
 
 运行 `migrate` 应用 `0173_operation_budget` 后，项目成员可在操作记录中打开「查看项目配额」，或请求 `GET /v1/tenants/{tenant}/projects/{project}/operation-budget`。响应从同一数据库快照返回活跃操作数、受管实例预留数和各自上限。未配置时两项上限均为 100，已有账本数值在升级时保留。

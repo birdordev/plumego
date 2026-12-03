@@ -407,7 +407,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		operations.LaunchNetworkPolicyMigration,
 		nativeconsole.ManagementBoundaryMigration,
 		inventory.InstanceSearchTermsMigration,
-		operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, operations.DispatchRevisionMigration, identity.AccountWriteModeMigration, controller.ScheduleConfigMigration,
+		operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, operations.ApprovalBatchMigration, operations.DispatchRevisionMigration, identity.AccountWriteModeMigration, controller.ScheduleConfigMigration,
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.DatabaseObservationScheduleMigration, operations.ObservationWorkerMigration,
 		controller.WorkloadWatchDispatchMigration, controller.WorkloadWatchAccountDueMigration, controller.ScheduleFailureMigration,
 		controller.VerifiedSuccessMigration, controller.VerifiedFailureMigration, controller.IdleReadCooldownMigration,

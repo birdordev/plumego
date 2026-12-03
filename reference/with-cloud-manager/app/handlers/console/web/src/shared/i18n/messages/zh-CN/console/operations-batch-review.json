@@ -1,0 +1,20 @@
+{
+  "operations.batchReview.receipt": "批量审批回执",
+  "operations.batchReview.decision": "审批决定",
+  "operations.batchReview.approve": "全部批准",
+  "operations.batchReview.reject": "全部拒绝",
+  "operations.batchReview.operation": "操作 ID",
+  "operations.batchReview.selectDecision": "选择审批决定",
+  "operations.batchReview.description": "请核对所选操作的目标实例及关联云盘。任一项未通过校验时，整批回滚。",
+  "operations.batchReview.volume": "云盘 / 设备",
+  "operations.batchReview.confirm": "确认批量审批",
+  "operations.batchReview.recovered": "已找回提交成功的批量审批回执。",
+  "operations.batchReview.saved": "批量审批已提交。",
+  "operations.batchReview.key": "幂等键",
+  "operations.batchReview.lookup": "查询批量审批回执",
+  "operations.batchReview.invalidKey": "请输入原始幂等键。",
+  "operations.batchReview.missing": "当前项目中没有该幂等键对应的已提交回执。",
+  "operations.batchReview.preview": "预览所选审批",
+  "operations.batchReview.selection": "已选 {{0}} 项，上限 {{1}} 项",
+  "operations.batchReview.selectOperation": "选择操作 {{0}} 进行批量审批"
+}

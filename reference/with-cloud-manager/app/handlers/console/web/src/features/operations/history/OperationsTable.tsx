@@ -1,4 +1,5 @@
 import { translate } from '../../../shared/i18n/runtime'
+import type { ReactNode } from 'react'
 import type { Operation } from '../schema'
 import { RowAction, StateBadge } from '../../../shared/components/RowAction'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
@@ -14,12 +15,13 @@ const queueIssueReasons: Readonly<Partial<Record<string, string>>> = {
   lease_recovery_overdue: translate('ui.over_two_minutes_without_taking_over'),
 }
 
-export function OperationsTable({ items, showQueueIssue, showDeadline }: {
-  items: readonly Operation[]; showQueueIssue: boolean; showDeadline: boolean
+export function OperationsTable({ items, showQueueIssue, showDeadline, renderSelection }: {
+  items: readonly Operation[]; showQueueIssue: boolean; showDeadline: boolean; renderSelection?: (item: Operation) => ReactNode
 }) {
   const operationColumns = [translate('ui.actions'), translate('ui.resource_id'), translate('ui.status'), translate('ui.created')]
   if (showDeadline) operationColumns.push(translate('ui.operation_approval_deadline'))
   const columns = showQueueIssue ? [translate('ui.queuing_issues'), translate('ui.details'), ...operationColumns] : [...operationColumns, translate('ui.details')]
+  if (renderSelection) columns.unshift(translate('ui.selection'))
   const rows = items.map((item) => {
     const detail = <RowAction onClick={() => showOperation(item.id)}>{translate('ui.view')}</RowAction>
     const cells = [
@@ -28,7 +30,8 @@ export function OperationsTable({ items, showQueueIssue, showDeadline }: {
     ]
     if (showDeadline) cells.push(item.approval_expires_at ? timestamp(item.approval_expires_at) : translate('ui.operation_approval_no_deadline'))
     const reason = item.queue_issue_reason && (queueIssueReasons[item.queue_issue_reason] ?? item.queue_issue_reason)
-    return { key: item.id, cells: showQueueIssue ? [reason, detail, ...cells] : [...cells, detail] }
+    const data = showQueueIssue ? [reason, detail, ...cells] : [...cells, detail]
+    return { key: item.id, cells: renderSelection ? [renderSelection(item), ...data] : data }
   })
   return <ConsoleTable columns={columns} rows={rows} />
 }

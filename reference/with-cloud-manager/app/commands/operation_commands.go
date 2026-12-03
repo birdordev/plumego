@@ -57,6 +57,8 @@ func PlanOperationRequest(base *url.URL, args []string) (projecthttp.Request, er
 	case "list", "get", "events":
 		target, err := readOperationTarget(ledger, args)
 		return projecthttp.Request{Target: target, Method: http.MethodGet, Status: http.StatusOK}, err
+	case "review-batch", "get-review-batch-receipt":
+		return planOperationReviewBatch(project, args[0], args[3:])
 	case "get-receipt", "get-batch-receipt":
 		flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		flags.SetOutput(io.Discard)

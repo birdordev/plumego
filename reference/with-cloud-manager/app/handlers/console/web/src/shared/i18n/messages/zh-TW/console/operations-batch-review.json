@@ -1,0 +1,20 @@
+{
+  "operations.batchReview.receipt": "批次審批回執",
+  "operations.batchReview.decision": "審批決定",
+  "operations.batchReview.approve": "全部核准",
+  "operations.batchReview.reject": "全部拒絕",
+  "operations.batchReview.operation": "操作 ID",
+  "operations.batchReview.selectDecision": "選取審批決定",
+  "operations.batchReview.description": "請核對所選操作的目標執行個體及關聯雲端磁碟。任一項未通過驗證時，整批復原。",
+  "operations.batchReview.volume": "雲端磁碟 / 裝置",
+  "operations.batchReview.confirm": "確認批次審批",
+  "operations.batchReview.recovered": "已找回提交成功的批次審批回執。",
+  "operations.batchReview.saved": "批次審批已提交。",
+  "operations.batchReview.key": "冪等鍵",
+  "operations.batchReview.lookup": "查詢批次審批回執",
+  "operations.batchReview.invalidKey": "請輸入原始冪等鍵。",
+  "operations.batchReview.missing": "目前專案中沒有此冪等鍵對應的已提交回執。",
+  "operations.batchReview.preview": "預覽所選審批",
+  "operations.batchReview.selection": "已選 {{0}} 項，上限 {{1}} 項",
+  "operations.batchReview.selectOperation": "選取操作 {{0}} 進行批次審批"
+}

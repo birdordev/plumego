@@ -1,0 +1,20 @@
+{
+  "operations.batchReview.receipt": "Batch review receipt",
+  "operations.batchReview.decision": "Decision",
+  "operations.batchReview.approve": "Approve all",
+  "operations.batchReview.reject": "Reject all",
+  "operations.batchReview.operation": "Operation ID",
+  "operations.batchReview.selectDecision": "Select a decision",
+  "operations.batchReview.description": "Review the selected operation targets and attached volumes. If any item fails validation, the whole batch is rolled back.",
+  "operations.batchReview.volume": "Volume / device",
+  "operations.batchReview.confirm": "Confirm batch decision",
+  "operations.batchReview.recovered": "Recovered the committed batch review receipt.",
+  "operations.batchReview.saved": "Batch review committed.",
+  "operations.batchReview.key": "Idempotency key",
+  "operations.batchReview.lookup": "Look up batch review receipt",
+  "operations.batchReview.invalidKey": "Enter the original idempotency key.",
+  "operations.batchReview.missing": "No committed receipt was found for that key in this project.",
+  "operations.batchReview.preview": "Review selected operations",
+  "operations.batchReview.selection": "{{0}} of {{1}} selected",
+  "operations.batchReview.selectOperation": "Select operation {{0}} for batch review"
+}

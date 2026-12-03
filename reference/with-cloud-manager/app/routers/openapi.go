@@ -791,6 +791,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	}
 	hints["GET "+operationhttp.OperationBacklogRoute] = operationhttp.OperationBacklogOpenAPI(readAuth)
 	operationhttp.OperationBudgetOpenAPI(hints, readAuth, writeAuth)
+	operationhttp.OperationApprovalBatchOpenAPI(hints, readAuth, writeAuth)
 	hints["GET "+operationhttp.OperationLatencyRoute] = operationhttp.OperationLatencyOpenAPI(readAuth)
 	hints["GET "+operationhttp.ProjectRolloutRoute] = operationhttp.ProjectRolloutOpenAPI(readAuth)
 	hints["GET "+operationhttp.AdmissionReceiptRoute] = operationhttp.AdmissionReceiptOpenAPI(readAuth)
