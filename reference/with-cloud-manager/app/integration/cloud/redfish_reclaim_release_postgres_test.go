@@ -66,7 +66,8 @@ func (a reclaimReleaseArchive) verify(t *testing.T, api, token string) {
 		"version": 1, "tenant": "tenant", "project": "project", "api_base": api, "api_revision": revision,
 		"reviewer_public_key": hex.EncodeToString(public), "account": a.receipt.Account, "site": a.receipt.Site,
 		"reclaim_id": a.receipt.ID, "system_id": a.receipt.SystemID, "ownership_revision": a.receipt.OwnershipRevision,
-		"from": a.receipt.RequestedAt.Add(-time.Second), "until": time.Now().UTC(),
+		"target_project": "other",
+		"from":           a.receipt.RequestedAt.Add(-time.Second), "until": time.Now().UTC(),
 		"disks":             []map[string]string{{"id": "disk-a", "method": "fixture-approved-method"}},
 		"isolated_networks": []string{"tenant-net"},
 	}))
@@ -95,7 +96,9 @@ func (a reclaimReleaseArchive) verify(t *testing.T, api, token string) {
 		} `json:"measurements"`
 	}
 	if err := json.Unmarshal(output.Bytes(), &report); err != nil || report.Receipt.ID != a.receipt.ID ||
-		report.Receipt.State != "consumed" || report.Measurements.Disks != 1 || report.Measurements.Networks != 1 {
+		report.Receipt.State != "consumed" || report.Receipt.Transfer == nil || report.Receipt.Transfer.TargetProject != "other" ||
+		report.Receipt.Transfer.OwnershipRevision != a.receipt.OwnershipRevision+1 ||
+		report.Measurements.Disks != 1 || report.Measurements.Networks != 1 {
 		t.Fatalf("signed release evidence did not match the consumed PostgreSQL receipt: %+v, %v", report, err)
 	}
 }

@@ -150,6 +150,8 @@ cloud-manager operations verify-reclaim-evidence TENANT PROJECT RECLAIM --system
 
 发布验收可用 `operations verify-reclaim-release` 将独立签名、逐盘清理原件和网络隔离观测与指定构建的回收回执一起核对。 [裸金属清理与隔离签名验收](../acceptance/virtualization.md#裸金属清理与隔离签名验收)
 
+迁移 `0321_bare_metal_reclaim_transfer` 后，消费凭证和写入归属事件在同一事务中保存关联。读取已消费回执时，`transfer` 返回该次交接的目标项目、归属版本和时间。数据库角色分离时，提供回执读取的 API 角色须具备归属事件表的读取权限。
+
 #### 恢复已领取的回收任务
 
 应用迁移 `0122_bare_metal_reclaim_recoveries`。若站点服务领取后失联，管理员须先使原服务授权代次失效，并取得现场证据，确认旧服务已隔离且对应物理设备已清理。管理员随后通过 `POST /{reclaim}/recovery` 登记 `recovery_id`、`system_id`、`isolation_sha256` 和 `evidence_sha256`。恢复 ID 由调用方生成。同一申请人以相同 ID 和正文重试会返回原记录。拒绝后可用新 ID 提交新证据。

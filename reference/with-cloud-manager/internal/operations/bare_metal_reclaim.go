@@ -12,16 +12,21 @@ import (
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/pgstandby"
 )
 
 const BareMetalReclaimsMigration = "0121_bare_metal_reclaims"
 const BareMetalReclaimEvidenceMigration = "0219_bare_metal_reclaim_evidence"
+const BareMetalReclaimTransferMigration = "0321_bare_metal_reclaim_transfer"
 
 func MigrateBareMetalReclaims(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, BareMetalReclaimsMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, BareMetalReclaimEvidenceMigration)
+	if err := dbschema.Apply(ctx, db, BareMetalReclaimEvidenceMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, BareMetalReclaimTransferMigration)
 }
 
 type BareMetalReclaimInput struct {
@@ -44,12 +49,19 @@ type BareMetalReclaim struct {
 	ClaimedAt         *time.Time                `json:"claimed_at,omitempty"`
 	VerifiedAt        *time.Time                `json:"verified_at,omitempty"`
 	ConsumedAt        *time.Time                `json:"consumed_at,omitempty"`
+	Transfer          *BareMetalReclaimTransfer `json:"transfer,omitempty"`
 	Recovery          *BareMetalReclaimRecovery `json:"recovery,omitempty"`
 }
 
 type reclaimRecord struct {
 	BareMetalReclaim
 	scope, credential, requesterRevision, reviewerRevision, sanitizerRevision, sanitizerGeneration int64
+}
+
+type BareMetalReclaimTransfer struct {
+	TargetProject     string    `json:"target_project"`
+	OwnershipRevision int64     `json:"ownership_revision"`
+	OccurredAt        time.Time `json:"occurred_at"`
 }
 
 const reclaimColumns = `reclaim_id,account_id,site_id,system_id,sanitizer_id,state,ownership_revision,requester_id,
@@ -78,7 +90,7 @@ func (s Store) GetBareMetalReclaim(ctx context.Context, token string, scope iden
 		return BareMetalReclaim{}, ErrInvalid
 	}
 	var r reclaimRecord
-	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err := pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) error {
 		actor, err := operationActor(ctx, tx, token, scope, identity.View)
 		if err != nil {
 			return err
@@ -95,10 +107,33 @@ func (s Store) GetBareMetalReclaim(ctx context.Context, token string, scope iden
 		if err != nil {
 			return err
 		}
+		if r.State == "consumed" {
+			r.Transfer, err = readReclaimTransfer(ctx, tx, actor, id)
+			if err != nil {
+				return err
+			}
+		}
 		r.Recovery, err = latestReclaimRecovery(ctx, tx, actor, id)
 		return err
 	})
 	return r.BareMetalReclaim, err
+}
+
+func readReclaimTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scope, id string) (*BareMetalReclaimTransfer, error) {
+	var transfer BareMetalReclaimTransfer
+	err := tx.QueryRowContext(ctx, `SELECT e.to_project,e.revision,e.created_at
+		FROM cmp_bare_metal_reclaims AS r JOIN cmp_asset_ownership_events AS e
+		  ON (e.tenant_id,e.scope_id,e.external_id,e.revision,e.from_project)=
+		     (r.tenant_id,r.scope_id,r.system_id,r.consumed_ownership_revision,r.project_id)
+		WHERE (r.tenant_id,r.project_id,r.reclaim_id)=($1,$2,$3) AND r.state='consumed'`,
+		actor.Tenant, actor.Project, id).Scan(&transfer.TargetProject, &transfer.OwnershipRevision, &transfer.OccurredAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &transfer, nil
 }
 
 type BareMetalReclaimTarget struct {

@@ -59,16 +59,16 @@ func LatestBareMetalBoot(ctx context.Context, tx *sql.Tx, system string) (int64,
 	return event, err
 }
 
-func checkBareMetalTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scope, scopeID, credentialRevision, revision int64, input OwnershipTransfer) error {
+func checkBareMetalTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scope, scopeID, credentialRevision, revision int64, input OwnershipTransfer) (string, error) {
 	system := input.AssetID
 	if err := lockBareMetalCustody(ctx, tx, system); err != nil {
-		return err
+		return "", err
 	}
 	if err := CheckBareMetalIdle(ctx, tx, system); err != nil {
-		return err
+		return "", err
 	}
 	if err := CheckBareMetalOffline(ctx, tx, scopeID, credentialRevision, system, nil); err != nil {
-		return err
+		return "", err
 	}
 	var id, state string
 	var usable bool
@@ -82,30 +82,39 @@ func checkBareMetalTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scop
 	if errors.Is(err, sql.ErrNoRows) {
 		event, err := LatestBareMetalBoot(ctx, tx, system)
 		if err == nil && event != 0 {
-			return identity.ErrAccountConflict
+			return "", identity.ErrAccountConflict
 		}
-		return err
+		return "", err
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if state != "verified" || !usable {
-		return identity.ErrAccountConflict
+		return "", identity.ErrAccountConflict
 	}
 	latest, err := LatestBareMetalBoot(ctx, tx, system)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if latest != event {
+		return "", identity.ErrAccountConflict
+	}
+	return id, nil
+}
+
+func consumeBareMetalReclaim(ctx context.Context, tx *sql.Tx, actor identity.Scope, id string, revision int64, input OwnershipTransfer) error {
+	var previousRevision int64
+	err := tx.QueryRowContext(ctx, `UPDATE cmp_bare_metal_reclaims SET state='consumed',consumed_at=statement_timestamp(),
+		consumed_ownership_revision=$2 WHERE reclaim_id=$1 AND state='verified' RETURNING ownership_revision`, id, revision).Scan(&previousRevision)
+	if errors.Is(err, sql.ErrNoRows) {
 		return identity.ErrAccountConflict
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE cmp_bare_metal_reclaims SET state='consumed',consumed_at=statement_timestamp()
-		WHERE reclaim_id=$1`, id); err != nil {
+	if err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO cmp_project_audit
 		(tenant_id,project_id,category,action,subject_id,resource_kind,account_id,region,actor_id,outcome,revision,occurred_at)
 		VALUES ($1,$2,'operation','bare_metal_reclaim_consumed',$3,'bare-metal',$4,$5,$6,'consumed',$7,statement_timestamp())`,
-		actor.Tenant, actor.Project, id, input.Account, input.Region, actor.Principal, revision)
+		actor.Tenant, actor.Project, id, input.Account, input.Region, actor.Principal, previousRevision)
 	return err
 }

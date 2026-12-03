@@ -97,12 +97,21 @@ func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixtur
 	state := func(want string) {
 		t.Helper()
 		var result operations.BareMetalReclaim
-		if err := dial([]string{"get-reclaim", "tenant", project, r.ID}, actor, "", &result); err != nil || result.State != want {
+		if err := dial([]string{"get-reclaim", "tenant", project, r.ID}, actor, "", &result); err != nil || result.State != want ||
+			(result.Transfer != nil) != (want == "consumed") {
 			t.Fatalf("reclaim state: %+v %v, want %s", result, err, want)
 		}
 	}
 	state("verified")
 	if _, err := db.ExecContext(t.Context(), `ALTER TABLE cmp_asset_ownership_events DROP CONSTRAINT fixture_reject_transfer`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), `ALTER TABLE cmp_bare_metal_reclaims ADD CONSTRAINT fixture_reject_consume CHECK (state<>'consumed') NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	call(project, "/assets/ownership", actor, "PATCH", revision, "", transfer, 503)
+	state("verified")
+	if _, err := db.ExecContext(t.Context(), `ALTER TABLE cmp_bare_metal_reclaims DROP CONSTRAINT fixture_reject_consume`); err != nil {
 		t.Fatal(err)
 	}
 	call(project, "/assets/ownership", actor, "PATCH", revision, "", transfer, 200)

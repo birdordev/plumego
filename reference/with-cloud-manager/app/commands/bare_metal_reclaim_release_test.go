@@ -28,6 +28,37 @@ func TestVerifyReclaimRelease(t *testing.T) {
 		{name: "consumed", change: func(f *reclaimReleaseFixture) {
 			f.receipt.State, f.receipt.ConsumedAt = "consumed", new(f.policy.From.Add(4*time.Minute))
 		}},
+		{name: "approved transfer", change: func(f *reclaimReleaseFixture) { f.transferReceipt() }},
+		{name: "transfer after recovery", change: func(f *reclaimReleaseFixture) {
+			f.recoverReceipt()
+			f.transferReceipt()
+		}},
+		{name: "target is source", issue: "policy or scope", localOnly: true, change: func(f *reclaimReleaseFixture) {
+			f.policy.TargetProject = f.policy.Project
+		}},
+		{name: "verified but not transferred", issue: "live reclaim receipt", change: func(f *reclaimReleaseFixture) {
+			f.policy.TargetProject = "successor"
+		}},
+		{name: "legacy consumption with required transfer", issue: "live reclaim receipt", change: func(f *reclaimReleaseFixture) {
+			f.transferReceipt()
+			f.receipt.Transfer = nil
+		}},
+		{name: "wrong destination", issue: "live reclaim receipt", change: func(f *reclaimReleaseFixture) {
+			f.transferReceipt()
+			f.receipt.Transfer.TargetProject = "other"
+		}},
+		{name: "wrong transfer revision", issue: "live reclaim receipt", change: func(f *reclaimReleaseFixture) {
+			f.transferReceipt()
+			f.receipt.Transfer.OwnershipRevision++
+		}},
+		{name: "transfer before validation", issue: "live reclaim receipt", change: func(f *reclaimReleaseFixture) {
+			f.transferReceipt()
+			f.receipt.Transfer.OccurredAt = f.receipt.ClaimedAt.Add(time.Second)
+		}},
+		{name: "transfer after consumption", issue: "live reclaim receipt", change: func(f *reclaimReleaseFixture) {
+			f.transferReceipt()
+			f.receipt.Transfer.OccurredAt = f.receipt.ConsumedAt.Add(time.Second)
+		}},
 		{name: "recovered", change: func(f *reclaimReleaseFixture) { f.recoverReceipt() }},
 		{name: "wrong recovery digest", issue: "live reclaim receipt", change: func(f *reclaimReleaseFixture) {
 			f.recoverReceipt()
@@ -167,6 +198,10 @@ func TestVerifyReclaimRelease(t *testing.T) {
 				!report.Measurements.Isolation.Through.Equal(fixture.isolation.Networks[0].Through) ||
 				strings.Contains(output.String(), "private ") {
 				t.Fatalf("invalid reclaim release report=%+v, error=%v", report, err)
+			}
+			if target := fixture.policy.TargetProject; target != "" && (report.Receipt.Transfer == nil ||
+				report.Receipt.Transfer.TargetProject != target || report.Receipt.Transfer.OwnershipRevision != fixture.receipt.OwnershipRevision+1) {
+				t.Fatalf("invalid reclaim transfer: %+v", report.Receipt.Transfer)
 			}
 		})
 	}

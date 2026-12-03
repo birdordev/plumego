@@ -416,7 +416,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.DatabaseObservationScheduleMigration, operations.ObservationWorkerMigration,
 		controller.WorkloadWatchDispatchMigration, controller.WorkloadWatchAccountDueMigration, controller.ScheduleFailureMigration, controller.SiteNodesMigration,
 		controller.VerifiedSuccessMigration, controller.VerifiedFailureMigration, controller.IdleReadCooldownMigration,
-		operations.EffectIDMigration, operations.TerminalEventTimeMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration,
+		operations.EffectIDMigration, operations.BareMetalReclaimTransferMigration, operations.TerminalEventTimeMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration,
 		operations.VolumeObservationMigration, operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration,
 		operations.TencentRetirementEvidenceMigration, operations.HuaweiDeletionPreservationMigration, operations.RecoveryFenceMigration, operations.RecoveryProofMigration,
 		operations.ConsecutiveEvidenceMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.WorkloadHPAPreflightEvidenceMigration,

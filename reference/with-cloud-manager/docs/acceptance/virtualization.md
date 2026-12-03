@@ -383,6 +383,8 @@ cloud-manager operations verify-live-migration lab compute \
 
 批准恢复路径时增加 `recovery_id`，填写独立审批对应的恢复申请 ID。策略所列磁盘和网络都必须逐项覆盖，磁盘最多 128 块，网络最多 16 个。
 
+若演练包含归属交接，先迁移到 `0321_bare_metal_reclaim_transfer` 并升级 API。在批准策略填入 `target_project`。签名门禁随后要求主库回执中存在对应的 `transfer`，并核对目的项目、递增后的归属版本和事件时间。旧回执仍可用于清理和隔离验收，交接验收需要迁移后由新 API 创建的转移关联。
+
 `sanitization.json` 使用 `version`、`account`、`site`、`system_id`、`reclaim_id` 和 `disks`。每块磁盘填写 `id`、`method`、`started_at`、`completed_at`、布尔字段 `verified` 和原始结果文件引用 `raw`。其中 `method` 使用批准方式的同一标识。现场服务在向平台回报时使用此 JSON 原始字节的摘要。
 
 `isolation.json` 使用相同设备及回收字段和 `networks`。每个网络填写 `network`、`from`、`through`、布尔字段 `blocked` 及包含完整观测记录的 `raw`。所有网络的共同观测窗口须覆盖清理开始至最后一盘完成。网络和磁盘的观测都须落在领取至验证的时间段内。恢复路径下，两份结构化原件还须匹配恢复记录摘要，观测结束时间不得晚于恢复申请。
@@ -401,7 +403,9 @@ cloud-manager operations verify-live-migration lab compute \
 
 ```bash
 openssl pkeyutl -sign -rawin -inkey "$REVIEW_KEY" -in evidence.json -out evidence.sig
-cloud-manager operations verify-reclaim-release lab compute +  --policy approved-policy.json --artifacts ./archive --signature evidence.sig +  < evidence.json > reclaim-release-verification.json
+cloud-manager operations verify-reclaim-release lab compute \
+  --policy approved-policy.json --artifacts ./archive --signature evidence.sig \
+  < evidence.json > reclaim-release-verification.json
 ```
 
-在演练窗口结束后用项目只读凭据运行。命令核对签名、API 构建、原回收及恢复回执的设备与归属版本、独立审批和时间顺序。完成或已消费的回执均可核验；消费发生在当前批准窗口内时计入该轮。通过后归档策略、签名、原件及输出，报告记录已覆盖磁盘数、网络数和共同隔离时间窗。
+在演练窗口结束后用原项目的只读凭据运行，凭据须仍有该账号的读取权限。命令核对签名、API 构建、原回收及恢复回执的设备与归属版本、独立审批和时间顺序。未指定目标项目时，已验证或已消费的回执均可用于清理和隔离验收。指定目标项目时，转移和消费都须落在批准窗口内。通过后归档策略、签名、原件及输出。

@@ -54,6 +54,15 @@ func (f *reclaimReleaseFixture) recoverReceipt() {
 	}
 }
 
+func (f *reclaimReleaseFixture) transferReceipt() {
+	f.policy.TargetProject = "successor"
+	f.receipt.State, f.receipt.ConsumedAt = "consumed", new(f.policy.From.Add(4*time.Minute))
+	f.receipt.Transfer = &operations.BareMetalReclaimTransfer{
+		TargetProject: f.policy.TargetProject, OwnershipRevision: f.policy.OwnershipRevision + 1,
+		OccurredAt: f.receipt.ConsumedAt.Add(-time.Second),
+	}
+}
+
 func writeReclaimFixtureFile(t *testing.T, dir, path string, data []byte) releaseArtifact {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, path), data, 0o600); err != nil {

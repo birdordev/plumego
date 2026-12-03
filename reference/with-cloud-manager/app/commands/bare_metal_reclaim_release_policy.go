@@ -34,6 +34,7 @@ type reclaimReleasePolicy struct {
 	Tenant            string               `json:"tenant"`
 	Project           string               `json:"project"`
 	OwnershipRevision int64                `json:"ownership_revision"`
+	TargetProject     string               `json:"target_project,omitempty"`
 	Recovery          string               `json:"recovery_id,omitempty"`
 	APIBase           string               `json:"api_base"`
 	APIRevision       string               `json:"api_revision"`
@@ -50,6 +51,7 @@ func readReclaimReleasePolicy(raw []byte, base *url.URL, tenant, project string)
 	if !models.DecodeUniqueJSONObject(raw, &p, true) || p.Version != 1 || p.Tenant != tenant || p.Project != project ||
 		!releaseIdentifier(p.Account) || !releaseIdentifier(p.Site) || !releaseIdentifier(p.Reclaim) ||
 		!validVerificationUUID(p.SystemID) || p.SystemID == "00000000-0000-0000-0000-000000000000" || p.OwnershipRevision < 1 ||
+		(p.TargetProject != "" && (!releaseIdentifier(p.TargetProject) || p.TargetProject == project)) ||
 		(p.Recovery != "" && !releaseIdentifier(p.Recovery)) || !models.ValidBuildRevision(p.APIRevision) ||
 		p.From.IsZero() || !p.From.Before(p.Until) || p.Until.After(time.Now()) ||
 		len(p.Disks) == 0 || len(p.Disks) > maxReclaimDisks || len(p.Networks) == 0 || len(p.Networks) > maxReclaimNetworks {
@@ -93,7 +95,10 @@ func reclaimMaterialDeadline(p reclaimReleasePolicy, r operations.BareMetalRecla
 		if r.ConsumedAt == nil || r.ConsumedAt.Before(*r.VerifiedAt) || r.ConsumedAt.After(p.Until) {
 			return time.Time{}, false
 		}
-	} else if r.ConsumedAt != nil {
+	} else if r.ConsumedAt != nil || r.Transfer != nil {
+		return time.Time{}, false
+	}
+	if !reclaimTransferMatches(p, r) {
 		return time.Time{}, false
 	}
 
@@ -107,8 +112,21 @@ func reclaimMaterialDeadline(p reclaimReleasePolicy, r operations.BareMetalRecla
 		recovery.Requester == recovery.Reviewer || recovery.Requester == r.Sanitizer || recovery.Reviewer == r.Sanitizer || recovery.Reviewer == r.Requester ||
 		!r.ClaimedAt.Before(recovery.RequestedAt) || recovery.ReviewedAt == nil || !recovery.RequestedAt.Before(*recovery.ReviewedAt) ||
 		recovery.ReviewedAt.Before(*r.VerifiedAt) || recovery.ReviewedAt.After(p.Until) ||
+		(r.Transfer != nil && r.Transfer.OccurredAt.Before(*recovery.ReviewedAt)) ||
 		(r.ConsumedAt != nil && r.ConsumedAt.Before(*recovery.ReviewedAt)) {
 		return time.Time{}, false
 	}
 	return recovery.RequestedAt, true
+}
+
+func reclaimTransferMatches(p reclaimReleasePolicy, r operations.BareMetalReclaim) bool {
+	if r.Transfer == nil {
+		return p.TargetProject == ""
+	}
+	transfer := r.Transfer
+	return r.State == "consumed" && r.VerifiedAt != nil && r.ConsumedAt != nil &&
+		releaseIdentifier(transfer.TargetProject) &&
+		(p.TargetProject == "" || transfer.TargetProject == p.TargetProject) &&
+		transfer.OwnershipRevision > r.OwnershipRevision && transfer.OwnershipRevision-r.OwnershipRevision == 1 &&
+		!transfer.OccurredAt.Before(*r.VerifiedAt) && !transfer.OccurredAt.After(*r.ConsumedAt)
 }

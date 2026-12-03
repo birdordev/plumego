@@ -153,8 +153,10 @@ func (s Store) TransferOwnership(ctx context.Context, token string, source ident
 				return identity.ErrAccountConflict
 			}
 		}
+		var reclaim string
 		if input.Kind == provider.BareMetal {
-			if err := checkBareMetalTransfer(ctx, tx, actor, scopeID, credentialRevision, before.Revision, input); err != nil {
+			reclaim, err = checkBareMetalTransfer(ctx, tx, actor, scopeID, credentialRevision, before.Revision, input)
+			if err != nil {
 				return err
 			}
 		}
@@ -245,7 +247,13 @@ func (s Store) TransferOwnership(ctx context.Context, token string, source ident
 			}
 		}
 		value = Ownership{Project: input.TargetProject, Revision: before.Revision + 1}
-		return setOwnership(ctx, tx, actor, scopeID, input.AssetID, value, actor.Project)
+		if err := setOwnership(ctx, tx, actor, scopeID, input.AssetID, value, actor.Project); err != nil {
+			return err
+		}
+		if reclaim != "" {
+			return consumeBareMetalReclaim(ctx, tx, actor, reclaim, value.Revision, input)
+		}
+		return nil
 	})
 	if err != nil {
 		return Ownership{}, err
