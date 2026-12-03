@@ -18,8 +18,14 @@ type nodePage struct {
 
 type nodeObject struct {
 	typeMeta
-	Metadata objectMeta `json:"metadata"`
-	Spec     struct {
+	Metadata struct {
+		objectMeta
+		DeletionTimestamp string `json:"deletionTimestamp"`
+		Annotations       struct {
+			SchedulingOperation string `json:"cloud-manager.plumego.io/node-scheduling-operation"`
+		} `json:"annotations"`
+	} `json:"metadata"`
+	Spec struct {
 		Unschedulable bool `json:"unschedulable"`
 	} `json:"spec"`
 	Status struct {
