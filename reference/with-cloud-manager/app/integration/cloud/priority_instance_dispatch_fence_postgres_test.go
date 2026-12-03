@@ -1,6 +1,7 @@
 package cloudtest
 
 import (
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -35,14 +36,7 @@ func testPriorityInstanceDispatchFence(t *testing.T, target rolloutPowerTarget, 
 	fixture := target.fixture()
 	seedPowerDrillData(t, db, fixture, target.parked)
 	op := submitPITRPower(t, pitrAPI(t, db), fixture, "start", "dispatch-fence")
-	pitrExec(t, db, `CREATE FUNCTION fixture_invalidate_instance_dispatch() RETURNS trigger LANGUAGE plpgsql AS $$
-	BEGIN
-	    `+change+`
-	    RETURN NEW;
-	END $$;
-	CREATE TRIGGER fixture_invalidate_instance_dispatch AFTER UPDATE OF status ON cmp_instance_operations
-	    FOR EACH ROW WHEN (OLD.status='queued' AND NEW.status='applying')
-	    EXECUTE FUNCTION fixture_invalidate_instance_dispatch()`)
+	invalidateFixtureDispatch(t, db, change)
 
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
 	t.Cleanup(server.Close)
@@ -52,18 +46,35 @@ func testPriorityInstanceDispatchFence(t *testing.T, target rolloutPowerTarget, 
 	}
 	stop := startReadBudgetWorker(t, db, "dispatch", pitrWorkerProfile(t, fixture), cloudFixtureTransport{endpoint, server.Client().Transport})
 	defer stop()
-	waitPITRDone(t, db, op.ID)
+	assertFixtureDispatchBlocked(t, db, op.ID, 0, fixture.writes.Load)
+}
+
+func invalidateFixtureDispatch(t *testing.T, db *sql.DB, change string) {
+	t.Helper()
+	pitrExec(t, db, `CREATE OR REPLACE FUNCTION fixture_invalidate_dispatch() RETURNS trigger LANGUAGE plpgsql AS $$
+	BEGIN
+	    `+change+`
+	    RETURN NEW;
+	END $$;
+	CREATE TRIGGER fixture_invalidate_dispatch AFTER UPDATE OF status ON cmp_instance_operations
+	    FOR EACH ROW WHEN (OLD.status='queued' AND NEW.status='applying')
+	    EXECUTE FUNCTION fixture_invalidate_dispatch()`)
+}
+
+func assertFixtureDispatchBlocked(t *testing.T, db *sql.DB, operation string, priorWrites int32, writes func() int32) {
+	t.Helper()
+	waitPITRDone(t, db, operation)
 	var status, reason string
 	var preflightRecorded, providerEvent bool
 	if err := db.QueryRowContext(t.Context(), `SELECT o.status,o.outcome_reason,
 		EXISTS (SELECT 1 FROM cmp_instance_operation_events e WHERE e.operation_id=o.operation_id AND e.status='applying'),
 		o.provider_request_id IS NOT NULL OR EXISTS (SELECT 1 FROM cmp_instance_operation_events e
 		    WHERE e.operation_id=o.operation_id AND e.status IN ('observing','succeeded'))
-		FROM cmp_instance_operations o WHERE o.operation_id=$1`, op.ID).Scan(&status, &reason, &preflightRecorded, &providerEvent); err != nil {
+		FROM cmp_instance_operations o WHERE o.operation_id=$1`, operation).Scan(&status, &reason, &preflightRecorded, &providerEvent); err != nil {
 		t.Fatal(err)
 	}
-	if status != "failed" || reason != "dispatch_unavailable" || !preflightRecorded || providerEvent || fixture.writes.Load() != 0 {
+	if status != "failed" || reason != "dispatch_unavailable" || !preflightRecorded || providerEvent || writes() != priorWrites {
 		t.Fatalf("invalidated dispatch ended as %s/%s, recorded=%t, provider evidence=%t, writes=%d",
-			status, reason, preflightRecorded, providerEvent, fixture.writes.Load())
+			status, reason, preflightRecorded, providerEvent, writes()-priorWrites)
 	}
 }

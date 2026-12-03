@@ -44,10 +44,15 @@ func TestAcceptancePublicCloudImageCopy(t *testing.T) {
 			source: "40000000-0000-4000-8000-000000000010", target: "40000000-0000-4000-8000-000000000020", state: "active"},
 		{cloud: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"}, to: "cn-east-3",
 			source: "40000000-0000-4000-8000-000000000010", target: "40000000-0000-4000-8000-000000000020", state: "active", lost: true},
+		{cloud: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"}, to: "cn-east-3",
+			source: "40000000-0000-4000-8000-000000000010", target: "40000000-0000-4000-8000-000000000020", state: "active", rotateSource: true},
 	} {
 		name := f.cloud.vendor
 		if f.lost {
 			name += "/lost-receipt"
+		}
+		if f.rotateSource {
+			name += "/source-credential-rotation"
 		}
 		t.Run(name, func(t *testing.T) { testPublicCloudImageCopy(t, f) })
 	}
@@ -191,6 +196,16 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 		if _, err := store.Approve(ctx, reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if f.rotateSource {
+		imageCopyRolloutEditor(t, app, input)(true)
+		enabled.Store(true)
+		op := submit("copy-before-source-rotation", `"1"`, input, http.StatusAccepted)
+		invalidateFixtureDispatch(t, db, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
+			WHERE (tenant_id,account_id)=(NEW.tenant_id,'huawei-ecs');`)
+		approve(op)
+		assertFixtureDispatchBlocked(t, db, op.ID, 0, f.writes.Load)
+		return
 	}
 	submit("stale", `"2"`, input, http.StatusPreconditionFailed)
 	foreign := input
@@ -380,7 +395,7 @@ func imageCopyRolloutEditor(t *testing.T, api http.Handler, input operations.Ima
 type imageCopyFixture struct {
 	cloud                     vpcCreationFixture
 	to, source, target, state string
-	lost                      bool
+	lost, rotateSource        bool
 	correct                   atomic.Bool
 	writes                    atomic.Int32
 	marker                    atomic.Value

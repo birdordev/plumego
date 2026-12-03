@@ -363,6 +363,14 @@ func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 			if kind == provider.Subnet || kind == provider.SecurityGroupRule {
 				submit("overlap", firstCIDR, http.StatusConflict)
 			}
+			if kind == provider.SecurityGroupRule {
+				changed := submit("rule-changed-after-recording", secondCIDR, http.StatusAccepted)
+				invalidateFixtureDispatch(t, db, `UPDATE cmp_network_intents
+					SET rule_spec=jsonb_set(rule_spec,'{remote_cidr}','"203.0.113.0/24"') WHERE operation_id=NEW.operation_id;`)
+				approve(changed)
+				assertFixtureDispatchBlocked(t, db, changed.ID, 0, fixture.writes.Load)
+				exec(`DROP TRIGGER fixture_invalidate_dispatch ON cmp_instance_operations`)
+			}
 			approve(first)
 			if observed := wait(first, "observing", false); observed.OutcomeReason != "submission_outcome_unknown" {
 				t.Fatalf("unknown outcome: %+v", observed)
@@ -455,6 +463,13 @@ func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 				t.Run("release", func(t *testing.T) {
 					fixture.exerciseElasticIPRelease(t, db, store, app, scope, actor, reviewer, &revocationEnabled)
 				})
+			}
+			if kind == provider.Network {
+				stale := submit("network-after-recording-rotation", firstCIDR, http.StatusAccepted)
+				invalidateFixtureDispatch(t, db, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
+					WHERE (tenant_id,account_id)=(NEW.tenant_id,NEW.account_id);`)
+				approve(stale)
+				assertFixtureDispatchBlocked(t, db, stale.ID, 2, fixture.writes.Load)
 			}
 		})
 	}

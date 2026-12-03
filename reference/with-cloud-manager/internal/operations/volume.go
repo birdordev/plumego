@@ -144,6 +144,9 @@ func (s Store) dispatchVolume(ctx context.Context, task mq.Task, w work, operato
 	if armed.Status != "applying" {
 		return false, mq.ErrLeaseLost
 	}
+	if blocked, err := s.rejectStaleInfrastructureDispatch(ctx, task, w); blocked {
+		return false, err
+	}
 	requestID, callErr := send(ctx)
 	state, reason := "observing", "provider_accepted"
 	switch {

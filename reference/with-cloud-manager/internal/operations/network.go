@@ -310,11 +310,13 @@ func checkNetworkIntent(ctx context.Context, tx *sql.Tx, w *work, beforeWrite bo
 	if err != nil {
 		return err
 	}
+	var currentRule *provider.SecurityRule
 	if len(rule) != 0 {
-		if err := json.Unmarshal(rule, &network.Rule); err != nil {
+		if err := json.Unmarshal(rule, &currentRule); err != nil {
 			return err
 		}
 	}
+	network.Rule = currentRule
 	if w.Action == createImage {
 		var reserved bool
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cmp_instance_image_reservations
@@ -437,6 +439,9 @@ func (s Store) dispatchPreparedResource(ctx context.Context, task mq.Task, w wor
 	}
 	if armed.Status != "applying" {
 		return false, mq.ErrLeaseLost
+	}
+	if blocked, err := s.rejectStaleInfrastructureDispatch(ctx, task, w); blocked {
+		return false, err
 	}
 	receipt, err := send(ctx, armed)
 	return s.settleCreationDispatch(ctx, task, w.ResourceKind, receipt, err)

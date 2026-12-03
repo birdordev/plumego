@@ -466,7 +466,7 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 	if armed.bareMetalDeployment {
 		return false, s.transition(ctx, task, "applying", "failed", "deployment_binding_changed", "")
 	}
-	if blocked, err := s.rejectStaleInstanceDispatch(ctx, task, w); blocked {
+	if blocked, err := s.rejectStaleInfrastructureDispatch(ctx, task, w); blocked {
 		return false, err
 	}
 	requestID, callErr := send(ctx)

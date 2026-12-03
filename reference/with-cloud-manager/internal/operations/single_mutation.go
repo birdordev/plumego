@@ -57,7 +57,7 @@ func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, 
 	if armed.Status != "applying" {
 		return false, mq.ErrLeaseLost
 	}
-	if blocked, err := s.rejectStaleInstanceDispatch(ctx, task, w); blocked {
+	if blocked, err := s.rejectStaleInfrastructureDispatch(ctx, task, w); blocked {
 		return false, err
 	}
 	receipt, callErr := apply(ctx)

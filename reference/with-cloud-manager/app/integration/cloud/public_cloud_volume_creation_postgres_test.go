@@ -181,6 +181,11 @@ func testPublicCloudVolumeCreation(t *testing.T, f *volumeCreationFixture) {
 		t.Fatalf("recovery repeated allocation: %+v sends=%d", op, f.sends.Load())
 	}
 	assertCreatedVolume(t, db, op, f)
+	stale := submit("project", "volume-after-recording-freeze", body(input), http.StatusAccepted)
+	invalidateFixtureDispatch(t, db, `UPDATE cmp_operation_recovery_fence
+		SET generation=generation+1,frozen=true,cutoff_at=clock_timestamp() WHERE singleton;`)
+	approve(stale)
+	assertFixtureDispatchBlocked(t, db, stale.ID, 2, f.sends.Load)
 }
 
 func startVolumeCreationWorker(t *testing.T, store operations.Store, f *volumeCreationFixture, maxGiB *atomic.Int32, connected func()) {

@@ -214,10 +214,16 @@ func (s Store) dispatchSecurityRuleRevocation(ctx context.Context, task mq.Task,
 		return true, nil
 	}
 	armed, err := s.prepare(ctx, task, true)
-	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) {
+	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return false, s.endUnavailable(ctx, task, armed)
 	}
 	if err != nil {
+		return false, err
+	}
+	if armed.Status != "applying" {
+		return false, mq.ErrLeaseLost
+	}
+	if blocked, err := s.rejectStaleInfrastructureDispatch(ctx, task, w); blocked {
 		return false, err
 	}
 	requestID, callErr := apply(ctx)
