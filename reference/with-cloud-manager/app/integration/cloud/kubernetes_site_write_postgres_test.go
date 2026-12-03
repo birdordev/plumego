@@ -113,10 +113,27 @@ func testSiteWorkloadScale(t *testing.T) {
 	if reason := waitWorkloadScale(t, site.db, op.ID, "succeeded"); reason != "workload_scale_observed" || scaler.replicas.Load() != 4 || scaler.writes.Load() != 1 {
 		t.Fatalf("site scale did not reconcile one conditional write: %s, writes=%d", reason, scaler.writes.Load())
 	}
+	assertSiteScaleApprovalEvents(t, site, op.ID)
 	assertSiteConvergence(t, site, op.ID, func(at int32) {
 		versionReads.Store(0)
 		upgradeAt.Store(at)
 	})
+}
+
+func assertSiteScaleApprovalEvents(t *testing.T, site siteWriteFixture, operation string) {
+	t.Helper()
+	var page operations.EventPage
+	testsupport.DecodeProjectData(t, workloadScaleHTTP(t, site.api, http.MethodGet,
+		projectBudgetRoot+"/operations/"+operation+"/events", summaryAdmin, "", "", nil, http.StatusOK), &page)
+	if page.HasMore || len(page.Events) < 4 {
+		t.Fatalf("operation events do not cover the scale lifecycle: %+v", page)
+	}
+	pending, approval, dispatch := page.Events[0], page.Events[1], page.Events[2]
+	lifecycle := operations.OperationEvidenceLifecycle{Approval: approval, Dispatch: dispatch, Complete: page.Events[len(page.Events)-1]}
+	if pending.Status != "awaiting_approval" || pending.Sequence >= approval.Sequence || pending.RecordedAt.After(approval.RecordedAt) ||
+		pending.CursorFingerprint != pending.CursorFingerprintFor(operation) || !lifecycle.Valid(operation) {
+		t.Fatalf("site scale events could not establish independent approval before dispatch: %+v", page)
+	}
 }
 
 func assertSiteConvergence(t *testing.T, site siteWriteFixture, operation string, upgradeAt func(int32)) {

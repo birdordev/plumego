@@ -72,11 +72,6 @@ func TestAcceptanceOperationReleaseRecomputesWorkloadIsolation(t *testing.T) {
 						value.OutcomeReason = "workload_scale_observed"
 					}
 					payload = value
-				case operations.EventPage:
-					if strings.HasSuffix(r.URL.Path, "/op-succeeded/events") && r.URL.Query().Get("after") == "0" {
-						value.Events[0].Status = "applying"
-					}
-					payload = value
 				}
 				return http.StatusOK, payload
 			})

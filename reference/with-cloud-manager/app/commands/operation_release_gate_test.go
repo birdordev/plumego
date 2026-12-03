@@ -413,6 +413,10 @@ func serveReleaseFixture(t *testing.T, f releaseGateFixture, wire func(*http.Req
 				data = operations.Operation{ID: entry.Operation, AssetID: entry.AssetID, ProviderRequestID: entry.ProviderRequestID,
 					Account: c.Account, Region: c.Region, Action: c.Action, Status: c.ExpectedStatus, CreatedAt: created, UpdatedAt: &updated}
 			case "operations/" + entry.Operation + "/events":
+				if c.WorkloadScale != nil && c.ExpectedStatus == "succeeded" {
+					data = fixtureWorkloadScaleEvents(entry.Operation, f.policy.Revision, created, updated)
+					break
+				}
 				fingerprint := strings.Repeat("a", 64)
 				if r.URL.Query().Get("after") == "0" {
 					first := operations.OperationEvent{Sequence: 7, Status: "queued", RecordedAt: created, CursorFingerprint: fingerprint}

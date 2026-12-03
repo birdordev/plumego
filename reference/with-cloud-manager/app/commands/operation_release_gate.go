@@ -467,7 +467,7 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 	const unverified = "terminal_event_unverified"
 	var verified releaseVerifiedOperation
 	var last operations.OperationEvent
-	var workloadApproved operations.OperationEvent
+	var workloadPendingApproval, workloadApproved operations.OperationEvent
 	requireHPABlock := c.WorkloadScale != nil && c.WorkloadScale.RequireHPABlock
 	var readback releaseReceiptLossReadback
 	var dispatches int
@@ -496,9 +496,9 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				readback.observations++
 				readback.observing = event
 			}
-			if (requireHPABlock || requiresWorkloadRestartEvidence(c)) &&
+			if (c.WorkloadScale != nil || requiresWorkloadRestartEvidence(c)) &&
 				event.Status == "queued" && last.Status == "awaiting_approval" && !event.RecordedAt.Before(last.RecordedAt) {
-				workloadApproved = event
+				workloadPendingApproval, workloadApproved = last, event
 			}
 			if (requiresNodeDrainEvidence(c) || requiresNodeSchedulingEvidence(c) || requiresRedfishChangeEvidence(c)) &&
 				event.Status == "queued" && last.Status == "awaiting_approval" &&
@@ -514,7 +514,8 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 			if last.Status != op.Status || last.RecordedAt.Before(*op.UpdatedAt) {
 				return verified, unverified
 			}
-			if issue := releaseWorkloadDispatchIssue(c, op, dispatches); issue != "" {
+			scaleLifecycle := operations.OperationEvidenceLifecycle{Approval: workloadApproved, Dispatch: verified.dispatchEvent, Complete: last}
+			if issue := releaseWorkloadScaleLifecycleIssue(c, op, workloadPendingApproval, scaleLifecycle, dispatches); issue != "" {
 				return verified, issue
 			}
 			if issue := releaseWorkloadRestartLifecycleIssue(c, op, workloadApproved, verified.dispatchEvent, last, dispatches); issue != "" {

@@ -78,10 +78,18 @@ func releaseWorkloadIntentIssue(c operationReleaseCase, op operations.Operation)
 	return ""
 }
 
-func releaseWorkloadDispatchIssue(c operationReleaseCase, op operations.Operation, dispatches int) string {
-	if c.WorkloadScale != nil && c.ExpectedStatus == "succeeded" &&
-		(dispatches != 1 || op.DispatchReplayed || op.ReplayWorkerRevision != "") {
+func releaseWorkloadScaleLifecycleIssue(c operationReleaseCase, op operations.Operation, pending operations.OperationEvent,
+	lifecycle operations.OperationEvidenceLifecycle, dispatches int,
+) string {
+	if c.WorkloadScale == nil || c.ExpectedStatus != "succeeded" {
+		return ""
+	}
+	if dispatches != 1 || op.DispatchReplayed || op.ReplayWorkerRevision != "" {
 		return "workload_scale_dispatch_unverified"
+	}
+	if pending.Status != "awaiting_approval" || pending.Sequence < 1 || pending.CursorFingerprint != pending.CursorFingerprintFor(op.ID) ||
+		!lifecycle.Valid(op.ID) {
+		return "workload_scale_lifecycle_unverified"
 	}
 	return ""
 }

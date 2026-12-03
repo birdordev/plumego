@@ -169,11 +169,7 @@ func (f workloadRestoreFixture) serve(r *http.Request, payload any) (int, any) {
 		return http.StatusOK, data
 	case operations.EventPage:
 		if strings.HasSuffix(r.URL.Path, "/"+f.restore.Operation+"/events") {
-			if data.HasMore {
-				data.Events[0].RecordedAt = f.restoreCreated.Add(time.Second)
-			} else {
-				data.Events[0].RecordedAt = f.restoreTerminal
-			}
+			return http.StatusOK, fixtureWorkloadScaleEvents(f.restore.Operation, f.gate.policy.Revision, f.restoreCreated, f.restoreTerminal)
 		}
 		return http.StatusOK, data
 	}

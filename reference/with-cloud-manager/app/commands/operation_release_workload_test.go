@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
@@ -28,6 +29,7 @@ func TestAcceptanceOperationReleaseVerifiesWorkloadIntentAndReadback(t *testing.
 		name, issue string
 	}{
 		{name: "observed scale"},
+		{name: "approval across pages"},
 		{name: "another workload at the same name", issue: "workload_scale_intent_mismatch"},
 		{name: "wrong namespace", issue: "workload_scale_intent_mismatch"},
 		{name: "different replica count", issue: "workload_scale_intent_mismatch"},
@@ -36,6 +38,12 @@ func TestAcceptanceOperationReleaseVerifiesWorkloadIntentAndReadback(t *testing.
 		{name: "no dispatch", issue: "workload_scale_dispatch_unverified"},
 		{name: "two dispatch events", issue: "workload_scale_dispatch_unverified"},
 		{name: "dispatch replay", issue: "workload_scale_dispatch_unverified"},
+		{name: "missing approval", issue: "workload_scale_lifecycle_unverified"},
+		{name: "approval follows dispatch", issue: "workload_scale_lifecycle_unverified"},
+		{name: "approval timestamp follows dispatch", issue: "workload_scale_lifecycle_unverified"},
+		{name: "invalid awaiting approval fingerprint", issue: "workload_scale_lifecycle_unverified"},
+		{name: "approval fingerprint belongs to another operation", issue: "workload_scale_lifecycle_unverified"},
+		{name: "invalid terminal fingerprint", issue: "workload_scale_lifecycle_unverified"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := workloadReleaseFixture(t)
@@ -63,13 +71,8 @@ func TestAcceptanceOperationReleaseVerifiesWorkloadIntentAndReadback(t *testing.
 					}
 					return http.StatusOK, data
 				case operations.EventPage:
-					if strings.HasSuffix(r.URL.Path, "/op-succeeded/events") && r.URL.Query().Get("after") == "0" && tc.name != "no dispatch" {
-						data.Events[0].Status = "applying"
-						if tc.name == "two dispatch events" {
-							prior := data.Events[0]
-							prior.Sequence--
-							data.Events = append([]operations.OperationEvent{prior}, data.Events...)
-						}
+					if strings.HasSuffix(r.URL.Path, "/op-succeeded/events") {
+						data = editWorkloadScaleEvents(t, r, data, tc.name)
 					}
 					return http.StatusOK, data
 				default:
@@ -84,6 +87,61 @@ func TestAcceptanceOperationReleaseVerifiesWorkloadIntentAndReadback(t *testing.
 			}
 		})
 	}
+}
+
+func editWorkloadScaleEvents(t *testing.T, r *http.Request, data operations.EventPage, name string) operations.EventPage {
+	t.Helper()
+	const operation = "op-succeeded"
+	switch name {
+	case "no dispatch":
+		data.Events = slices.Delete(data.Events, 2, 3)
+	case "two dispatch events":
+		second := data.Events[2]
+		second.Sequence++
+		second.CursorFingerprint = second.CursorFingerprintFor(operation)
+		data.Events = slices.Insert(data.Events, 3, second)
+	case "missing approval":
+		data.Events = data.Events[2:]
+	case "approval follows dispatch":
+		events := data.Events
+		events[0].Status, events[1].Status, events[2].Status = "applying", "awaiting_approval", "queued"
+		events[0].DispatchWorkerRevision, events[2].DispatchWorkerRevision = events[2].DispatchWorkerRevision, ""
+		for i := range 3 {
+			events[i].CursorFingerprint = events[i].CursorFingerprintFor(operation)
+		}
+	case "approval timestamp follows dispatch":
+		data.Events[1].RecordedAt = data.Events[2].RecordedAt.Add(time.Second)
+		data.Events[1].CursorFingerprint = data.Events[1].CursorFingerprintFor(operation)
+	case "invalid awaiting approval fingerprint":
+		data.Events[0].CursorFingerprint = ""
+	case "approval fingerprint belongs to another operation":
+		data.Events[1].CursorFingerprint = data.Events[1].CursorFingerprintFor("op-unrelated")
+	case "invalid terminal fingerprint":
+		data.Events[3].CursorFingerprint = ""
+	case "approval across pages":
+		first := data.Events[0]
+		if r.URL.Query().Get("after") == "0" {
+			return operations.EventPage{Events: data.Events[:1], HasMore: true, NextAfter: first.Sequence}
+		}
+		if r.URL.Query().Get("after") != "5" || r.URL.Query().Get("after_fingerprint") != first.CursorFingerprint {
+			t.Error("workload approval pagination lost the awaiting-approval cursor")
+		}
+		data.Events, data.VerifiedAfterFingerprint = data.Events[1:], first.CursorFingerprint
+	}
+	return data
+}
+
+func fixtureWorkloadScaleEvents(id, revision string, created, terminal time.Time) operations.EventPage {
+	events := []operations.OperationEvent{
+		{Sequence: 5, Status: "awaiting_approval", RecordedAt: created},
+		{Sequence: 6, Status: "queued", RecordedAt: created.Add(time.Second)},
+		{Sequence: 7, Status: "applying", RecordedAt: created.Add(2 * time.Second), DispatchWorkerRevision: revision},
+		{Sequence: 9, Status: "succeeded", RecordedAt: terminal},
+	}
+	for i := range events {
+		events[i].CursorFingerprint = events[i].CursorFingerprintFor(id)
+	}
+	return operations.EventPage{Events: events, NextAfter: events[len(events)-1].Sequence}
 }
 
 func TestOperationReleaseRejectsUnapprovedWorkloadScopes(t *testing.T) {
@@ -116,7 +174,6 @@ func TestOperationReleaseRejectsUnapprovedWorkloadScopes(t *testing.T) {
 func workloadReleaseFixture(t *testing.T) releaseGateFixture {
 	t.Helper()
 	f := newReleaseGateFixture(t)
-	f.customDispatch = true
 	for i := range f.policy.Cases {
 		c := &f.policy.Cases[i]
 		c.Action, c.ProviderAPIVersion = "scale-workload", "v1.36.0"

@@ -362,7 +362,7 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 }
 ```
 
-在签名证据中将 `asset_id` 填为父集群 ID。门禁从项目操作详情核对父集群、工作负载 UID、命名空间、类型、名称及两个副本数。成功用例须记录一次派发和 `workload_scale_observed` 回读结论。报告会定位 `workload_scale_intent_mismatch`、`workload_scale_dispatch_unverified` 或 `workload_scale_readback_unverified`。归档中仍须保留独立的厂商原始结果、API 版本及回退证据供审阅人签验。
+在签名证据中将 `asset_id` 填为父集群 ID。门禁从项目操作详情核对父集群、工作负载 UID、命名空间、类型、名称及两个副本数。成功用例须记录一次派发和 `workload_scale_observed` 回读结论。准备待签归档和正式验签都会核对事件账本中的待审批、独立批准入队、派发和成功结案顺序，以及这些事件与操作 ID 对应的指纹。审批缺失、顺序错误或指纹不符会报告 `workload_scale_lifecycle_unverified`。归档中仍须保留独立的厂商原始结果、API 版本及回退证据供审阅人签验。
 
 缩至零的用例明确填写 `"replicas": 0` 和原正副本数，并使用支持该动作的 [Worker 配置](../resources/kubernetes.md#缩至零副本及恢复运行)。受理及回读条件与正副本用例一致，可把从零恢复至原副本数的操作独立归档。
 
