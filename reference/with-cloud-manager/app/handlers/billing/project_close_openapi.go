@@ -8,17 +8,22 @@ func ProjectCloseOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	}}
 	account := openapi.Schema{Type: "object",
 		Properties: map[string]openapi.Schema{"account": openapi.String, "provider": openapi.String, "revision": openapi.String,
-			"report_sha256": openapi.String, "pull_evidence": closePullEvidenceSchema(), "totals": {Type: "array", Items: &control}},
+			"report_sha256": openapi.String, "pull_evidence": closePullEvidenceSchema(), "totals": {Type: "array", Items: &control},
+			"allocation": closeAllocationReferenceSchema()},
 	}
+	centerControl := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"center": openapi.String, "currency": openapi.String, "billed_cost": openapi.String, "effective_cost": openapi.String,
+	}}
 	manifest := openapi.Schema{Type: "object",
 		Properties: map[string]openapi.Schema{"version": openapi.Integer, "tenant": openapi.String, "project": openapi.String,
-			"period": openapi.String, "source": openapi.String, "accounts": {Type: "array", Items: &account}},
+			"period": openapi.String, "source": openapi.String, "accounts": {Type: "array", Items: &account},
+			"allocation_totals": {Type: "array", Items: &centerControl}},
 	}
 	return openapi.Op{
 		OperationID: "verifyProjectBillingClose",
 		Summary:     "Replay approved project billing archives in one read-only snapshot",
 		Security:    auth,
-		Body: &openapi.RequestBody{Required: true, Description: "Approved version 1 billing close manifest with original currency amounts and revision strings. Each pull_evidence requires observation_sha256 and at least one of completion_sha256 or archive_sha256. Both are verified if supplied.",
+		Body: &openapi.RequestBody{Required: true, Description: "Version 1 verifies bills. Version 2 requires current allocation revisions and policy hashes for all accounts, plus controls by cost center and native currency. Each pull_evidence requires observation_sha256 and at least one of completion_sha256 or archive_sha256.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: manifest}}},
 		Responses: map[string]openapi.Response{
 			"200": {Description: "Project close evidence with passed=false for reconciliation differences",
@@ -45,19 +50,32 @@ func projectCloseEvidenceSchema() openapi.Schema {
 	}}
 	account := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"account": openapi.String, "issue": openapi.String, "current_report": reference,
+		"approved_allocation": closeAllocationReferenceSchema(), "current_allocation": closeAllocationReferenceSchema(),
 		"report": {Type: "object", Properties: map[string]openapi.Schema{
 			"approved": {Type: "object"}, "report_sha256": openapi.String, "current": openapi.Boolean, "rows": openapi.Integer,
 			"passed": openapi.Boolean, "issues": issues, "currencies": {Type: "array", Items: &currency},
 			"verified_pull_evidence": closePullEvidenceSchema(),
 		}},
 	}}
+	center := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"center": openapi.String, "currency": openapi.String, "billed_cost": openapi.String, "effective_cost": openapi.String,
+		"expected_billed_cost": openapi.String, "expected_effective_cost": openapi.String, "issues": issues,
+	}}
 	return openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"data": {Type: "object", Properties: map[string]openapi.Schema{
 			"tenant": openapi.String, "project": openapi.String, "period": openapi.String, "source": openapi.String,
 			"as_of": {Type: "string", Format: "date-time"}, "manifest_sha256": openapi.String,
 			"eligible_accounts": openapi.Integer, "passed": openapi.Boolean, "accounts": {Type: "array", Items: &account},
+			"allocation": {Type: "object", Properties: map[string]openapi.Schema{
+				"verified_accounts": openapi.Integer, "issue": openapi.String, "passed": openapi.Boolean,
+				"totals": {Type: "array", Items: &center},
+			}},
 		}},
 	}}
+}
+
+func closeAllocationReferenceSchema() openapi.Schema {
+	return openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{"revision": openapi.String, "policy_sha256": openapi.String}}
 }
 
 func closePullEvidenceSchema() openapi.Schema {

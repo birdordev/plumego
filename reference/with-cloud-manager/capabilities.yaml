@@ -35,6 +35,7 @@ platform:
   project-billing-allocation-summary: owner-scoped-cross-cloud-cost-centers-with-current-revision-coverage-and-native-currency-reconciliation
   billing-close-verification: approved-current-archive-replay-and-exact-billed-and-effective-controls-per-currency
   project-billing-close-verification: project-account-coverage-and-current-archive-replay-in-one-postgresql-snapshot
+  project-allocation-close-verification: current-allocation-version-and-policy-bound-replay-with-project-cost-center-controls-in-original-currency
   project-billing-close-console: admin-scoped-approved-manifest-upload-with-bounded-online-replay-and-native-currency-evidence-download
   project-billing-budgets: versioned-account-selection-complete-currency-coverage-and-transactional-project-alerts
   billing-pull-month-window: offset-based-calendar-rollover-with-per-period-leases-and-late-restatements

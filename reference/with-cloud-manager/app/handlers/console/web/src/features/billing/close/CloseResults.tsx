@@ -2,30 +2,11 @@ import { useState } from 'react'
 import { downloadBlob } from '../../../shared/api/download'
 import { ConsoleTable } from '../../../shared/components/ConsoleTable'
 import { DetailFields } from '../../../shared/components/DetailFields'
-import { formatList } from '../../../shared/display/list'
 import { timestamp } from '../../../shared/display/time'
 import { translate } from '../../../shared/i18n/runtime'
 import type { CloseEvidence } from './schema'
-
-const labels = new Map([
-  ['account_not_approved', translate('ui.billing_close_account_not_approved')],
-  ['account_not_eligible', translate('ui.billing_close_account_not_eligible')],
-  ['provider_mismatch', translate('ui.billing_close_provider_mismatch')],
-  ['current_report_missing', translate('ui.billing_close_current_report_missing')],
-  ['current_revision_mismatch', translate('ui.billing_close_revision_mismatch')],
-  ['report_superseded', translate('ui.billing_close_revision_mismatch')],
-  ['report_digest_mismatch', translate('ui.billing_close_digest_mismatch')],
-  ['archive_unverified', translate('ui.billing_close_archive_unverified')],
-  ['currency_unapproved', translate('ui.billing_close_currency_unapproved')],
-  ['currency_missing', translate('ui.billing_close_currency_missing')],
-  ['billed_cost_mismatch', translate('ui.billing_close_billed_mismatch')],
-  ['effective_cost_unavailable', translate('ui.billing_close_effective_unavailable')],
-  ['effective_cost_mismatch', translate('ui.billing_close_effective_mismatch')],
-])
-
-function issueText(issues: readonly string[]) {
-  return formatList(issues.map((issue) => labels.get(issue) ?? translate('ui.billing_close_unknown_issue', issue)))
-}
+import { CloseAllocationResults, CloseAccountAllocation } from './CloseAllocationResults'
+import { issueText } from './issues'
 
 export function CloseResults({ evidence }: { evidence: CloseEvidence }) {
   const [account, setAccount] = useState<string>()
@@ -55,6 +36,7 @@ export function CloseResults({ evidence }: { evidence: CloseEvidence }) {
           onClick={() => setAccount(selected === item ? undefined : item.account)}>{translate('ui.details')}</button>,
       ] }))} />
     <div id="billing-close-account">{selected && <CloseAccountResult result={selected} />}</div>
+    {evidence.allocation && <CloseAllocationResults allocation={evidence.allocation} eligible={evidence.eligible_accounts} />}
   </>
 }
 
@@ -78,6 +60,7 @@ function CloseAccountResult({ result }: { result: CloseEvidence['accounts'][numb
       ] as const : []),
     ]} />
     {result.issue && <p>{issueText([result.issue])}</p>}
+    {result.approved_allocation && <CloseAccountAllocation approved={result.approved_allocation} current={result.current_allocation} />}
     {report && <ConsoleTable columns={[translate('ui.original_currency'), translate('ui.billing_close_expected_billed'),
       translate('ui.bill_amount'), translate('ui.billing_close_expected_effective'), translate('ui.amortized_costs'), translate('ui.result')]}
       rows={report.currencies.map((row) => ({ key: row.currency, cells: [

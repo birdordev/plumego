@@ -17,7 +17,7 @@ export async function verifyProjectClose(file: File, scope: CloseScope, signal: 
   const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
   const report = await request(scope.base + '/billing/close-verification', { method: 'POST', body: raw, signal }, closeEvidenceSchema)
   if (report.manifest_sha256 !== hash || report.tenant !== scope.tenant || report.project !== scope.project ||
-      report.period !== manifest.period || report.source !== manifest.source) {
+      report.period !== manifest.period || report.source !== manifest.source || Boolean(report.allocation) !== (manifest.version === 2)) {
     throw new Error(translate('ui.billing_close_evidence_mismatch'))
   }
   return report

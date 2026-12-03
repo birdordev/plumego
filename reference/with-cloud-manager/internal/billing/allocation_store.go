@@ -147,30 +147,42 @@ func (s Store) VerifyAllocation(ctx context.Context, key Key, reportRevision, re
 		if err != nil {
 			return err
 		}
-		var policy AllocationPolicy
-		if entry.value.Algorithm != allocationAlgorithm || json.Unmarshal(entry.policy, &policy) != nil {
-			return ErrCorrupt
-		}
-		canonical, encoded, err := canonicalPolicy(policy)
-		if err != nil || policyDigest(encoded) != entry.value.PolicyDigest {
-			return ErrCorrupt
+		policy, err := readArchivedAllocationPolicy(entry)
+		if err != nil {
+			return err
 		}
 		if _, err := verifyReportArchive(ctx, tx, key, bound, report, nil, nil); err != nil {
 			return err
 		}
-		projection, err := computeAllocation(ctx, tx, report, canonical)
-		if err != nil {
-			return err
-		}
-		loaded, err := loadAllocation(ctx, tx, entry)
-		if err != nil {
-			return err
-		}
-		if loaded.InvalidTagRows != projection.invalidTagRows || !reflect.DeepEqual(loaded.Totals, projection.totals) {
-			return ErrCorrupt
-		}
-		result = AllocationReplay{Allocation: loaded, Policy: canonical}
-		return nil
+		result, err = verifyAllocationProjection(ctx, tx, report, entry, policy)
+		return err
 	})
 	return result, err
+}
+
+func readArchivedAllocationPolicy(entry allocationEntry) (AllocationPolicy, error) {
+	var policy AllocationPolicy
+	if entry.value.Algorithm != allocationAlgorithm || json.Unmarshal(entry.policy, &policy) != nil {
+		return AllocationPolicy{}, ErrCorrupt
+	}
+	canonical, encoded, err := canonicalPolicy(policy)
+	if err != nil || policyDigest(encoded) != entry.value.PolicyDigest {
+		return AllocationPolicy{}, ErrCorrupt
+	}
+	return canonical, nil
+}
+
+func verifyAllocationProjection(ctx context.Context, tx *sql.Tx, report reportEntry, entry allocationEntry, policy AllocationPolicy) (AllocationReplay, error) {
+	projection, err := computeAllocation(ctx, tx, report, policy)
+	if err != nil {
+		return AllocationReplay{}, err
+	}
+	loaded, err := loadAllocation(ctx, tx, entry)
+	if err != nil {
+		return AllocationReplay{}, err
+	}
+	if loaded.InvalidTagRows != projection.invalidTagRows || !reflect.DeepEqual(loaded.Totals, projection.totals) {
+		return AllocationReplay{}, ErrCorrupt
+	}
+	return AllocationReplay{Allocation: loaded, Policy: policy}, nil
 }

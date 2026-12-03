@@ -165,6 +165,16 @@ func checkProjectCloseBrowserCredential(t *testing.T, db *sql.DB, body []byte) {
 		responseAccounts.Properties["report"].Properties["verified_pull_evidence"].Properties["archive_sha256"].Type != "string" {
 		t.Fatal("billing close contract is missing pull evidence")
 	}
+	requestFields := op.RequestBody.Content["application/json"].Schema.Properties
+	result := op.Responses["200"].Content["application/json"].Schema.Properties["data"].Properties
+	controls := requestFields["allocation_totals"].Items
+	verified := result["allocation"].Properties["totals"].Items
+	if controls == nil || controls.Properties["center"].Type != "string" ||
+		requestAccounts.Properties["allocation"].Properties["policy_sha256"].Type != "string" ||
+		verified == nil || verified.Properties["expected_effective_cost"].Type != "string" ||
+		responseAccounts.Properties["current_allocation"].Properties["revision"].Type != "string" {
+		t.Fatal("billing close contract is missing allocation controls or evidence")
+	}
 }
 
 func assertCloseResponse(t *testing.T, api http.Handler, req *http.Request, status int) *httptest.ResponseRecorder {

@@ -51,8 +51,8 @@ func (s Store) Verify(ctx context.Context, key Key, revision int64) (Report, err
 func (s Store) verifyRevision(ctx context.Context, key Key, revision int64, evidence *ClosePullEvidence) (Report, error) {
 	var result Report
 	err := dbutil.WithTransaction(ctx, s.db, readOnly(), func(tx *sql.Tx) error {
-		var err error
-		result, err = verifyArchivedReport(ctx, tx, key, revision, evidence, nil)
+		entry, err := verifyArchivedReport(ctx, tx, key, revision, evidence, nil)
+		result = entry.report
 		return err
 	})
 	return result, err
@@ -81,16 +81,17 @@ func (b *archiveReplayBudget) reserve(report Report) error {
 	return nil
 }
 
-func verifyArchivedReport(ctx context.Context, tx *sql.Tx, key Key, revision int64, evidence *ClosePullEvidence, budget *archiveReplayBudget) (Report, error) {
+func verifyArchivedReport(ctx context.Context, tx *sql.Tx, key Key, revision int64, evidence *ClosePullEvidence, budget *archiveReplayBudget) (reportEntry, error) {
 	bound, err := accountBinding(ctx, tx, key, false)
 	if err != nil {
-		return Report{}, err
+		return reportEntry{}, err
 	}
 	entry, err := findReport(ctx, tx, key, revision)
 	if err != nil {
-		return Report{}, err
+		return reportEntry{}, err
 	}
-	return verifyReportArchive(ctx, tx, key, bound, entry, evidence, budget)
+	entry.report, err = verifyReportArchive(ctx, tx, key, bound, entry, evidence, budget)
+	return entry, err
 }
 
 func verifyReportArchive(ctx context.Context, tx *sql.Tx, key Key, bound binding, entry reportEntry,

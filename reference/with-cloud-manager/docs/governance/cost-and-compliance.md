@@ -74,6 +74,32 @@ cloud-manager billing-verify-project-close approved-project-close.json > project
 
 在线核验使用一个只读数据库快照。单个 API 副本同时执行一项，执行预算为 15 秒，输入清单上限 1 MiB。账本分卷与获批批次的对象原件及完成清单共用 16 MiB 字节预算。超过字节预算或 50,000 条归档明细时返回 422，可用 CLI 核验。副本正在核验其他请求时返回 429 和 `Retry-After`。月结证据反映报告记录的快照时间，账单版本变化后应重新核验。
 
+#### 核对成本中心分摊
+
+要在项目月结中核对分摊，使用 `version: 2`。保留版本 1 的账单批准字段，为每个账号填写 `allocation`。其中 `revision` 为当前账单上最新分摊的十进制版本字符串，`policy_sha256` 可从 `billing allocation-get` 或项目分摊汇总读取。以下片段展示需要加到每个 `accounts` 项的字段。
+
+```json
+{
+  "allocation": {
+    "revision": "2",
+    "policy_sha256": "替换为批准的分摊规则摘要"
+  }
+}
+```
+
+在清单顶层填写 `allocation_totals`，每个成本中心和原币种组合只出现一次。每项必填 `center`、`currency` 和字符串 `billed_cost`，可选字符串 `effective_cost`。
+
+```json
+{
+  "allocation_totals": [
+    {"center": "platform", "currency": "CNY", "billed_cost": "1234.56", "effective_cost": "1100.80"},
+    {"center": "platform", "currency": "USD", "billed_cost": "-12.25"}
+  ]
+}
+```
+
+继续使用原有的 CLI、API 或控制台上传入口。核验在同一个只读快照中重放账单，校验最新分摊的版本及规则摘要，并用归档规则重算分摊明细。只有所有账号的当前分摊都能核实时才比较项目合计。成本中心或币种缺项、多出未批准项、指定口径不可用，或金额不一致，都会使 `passed` 为 `false`。一笔汇总涉及的任一分摊缺少摊销金额时，汇总摊销金额省略。证据包含账号批准版本与当前版本、成本中心控制值与观测值，以及清单摘要。账单或分摊换版后重新批准清单。
+
 ## 项目费用汇总
 
 项目管理员可在「费用 → 费用汇总」、CLI 或 `GET /v1/tenants/{tenant}/projects/{project}/billing/summary` 查询三家优先云。填写 `from`、`through`、`source` 和三位大写 `currency`。账期包含起止月，最多连续 12 个月。可用 `provider` 限定厂商。

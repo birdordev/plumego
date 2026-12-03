@@ -22,6 +22,8 @@ type ProjectCloseManifest struct {
 	Period   string                `json:"period"`
 	Source   string                `json:"source"`
 	Accounts []ProjectCloseAccount `json:"accounts"`
+
+	AllocationTotals []ProjectCloseAllocationControl `json:"allocation_totals,omitempty"`
 }
 
 type ProjectCloseAccount struct {
@@ -31,6 +33,8 @@ type ProjectCloseAccount struct {
 	ReportSHA256 string             `json:"report_sha256"`
 	PullEvidence *ClosePullEvidence `json:"pull_evidence,omitempty"`
 	Totals       []CloseControl     `json:"totals"`
+
+	Allocation *ProjectCloseAllocationApproval `json:"allocation,omitempty"`
 }
 
 type ProjectCloseReport struct {
@@ -42,6 +46,8 @@ type ProjectCloseReport struct {
 	EligibleAccounts int                         `json:"eligible_accounts"`
 	Accounts         []ProjectCloseAccountResult `json:"accounts"`
 	Passed           bool                        `json:"passed"`
+
+	Allocation *ProjectCloseAllocationResult `json:"allocation,omitempty"`
 }
 
 type ProjectCloseAccountResult struct {
@@ -49,24 +55,32 @@ type ProjectCloseAccountResult struct {
 	CurrentReport *ProjectReportReference `json:"current_report,omitempty"`
 	Issue         string                  `json:"issue,omitempty"`
 	Report        *CloseReport            `json:"report,omitempty"`
+
+	ApprovedAllocation *ProjectCloseAllocationApproval `json:"approved_allocation,omitempty"`
+	CurrentAllocation  *ProjectCloseAllocationApproval `json:"current_allocation,omitempty"`
 }
 
-func (m ProjectCloseManifest) approvedAccounts() (map[string]CloseManifest, error) {
+type projectClosePlan struct {
+	billing    CloseManifest
+	allocation *ProjectCloseAllocationApproval
+}
+
+func (m ProjectCloseManifest) approvedAccounts() (map[string]projectClosePlan, error) {
 	if len(m.Accounts) > maxProjectCloseAccounts {
 		return nil, ErrProjectCloseAccountLimit
 	}
-	if len(m.Accounts) == 0 {
+	if len(m.Accounts) == 0 || !m.validAllocationControls() {
 		return nil, ErrInvalid
 	}
-	approved := make(map[string]CloseManifest, len(m.Accounts))
+	approved := make(map[string]projectClosePlan, len(m.Accounts))
 	for _, account := range m.Accounts {
-		plan := CloseManifest{Version: m.Version, Tenant: m.Tenant, Project: m.Project, Period: m.Period, Source: m.Source,
+		plan := CloseManifest{Version: 1, Tenant: m.Tenant, Project: m.Project, Period: m.Period, Source: m.Source,
 			Account: account.Account, Provider: account.Provider, Revision: account.Revision, ReportSHA256: account.ReportSHA256,
 			PullEvidence: account.PullEvidence, Totals: account.Totals}
-		if _, exists := approved[plan.Account]; exists || !plan.valid() {
+		if _, exists := approved[plan.Account]; exists || !plan.valid() || !account.Allocation.valid(m.Version) {
 			return nil, ErrInvalid
 		}
-		approved[plan.Account] = plan
+		approved[plan.Account] = projectClosePlan{billing: plan, allocation: account.Allocation}
 	}
 	return approved, nil
 }
@@ -106,14 +120,18 @@ func (s Store) verifyProjectClose(ctx context.Context, m ProjectCloseManifest, t
 			return ErrProjectCloseAccountLimit
 		}
 		result.AsOf, result.EligibleAccounts = snapshot.AsOf.UTC(), len(snapshot.Accounts)
+		var allocations []Allocation
 		for _, account := range snapshot.Accounts {
 			plan, exists := approved[account.Account]
-			entry, err := verifyProjectCloseAccount(ctx, tx, account, plan, exists, budget)
+			entry, allocation, err := verifyProjectCloseAccount(ctx, tx, account, plan, exists, budget)
 			if err != nil {
 				return err
 			}
 			result.Accounts = append(result.Accounts, entry)
 			result.Passed = result.Passed && entry.Issue == "" && entry.Report != nil && entry.Report.Passed
+			if allocation != nil {
+				allocations = append(allocations, *allocation)
+			}
 			delete(approved, account.Account)
 		}
 		for _, account := range m.Accounts {
@@ -121,6 +139,14 @@ func (s Store) verifyProjectClose(ctx context.Context, m ProjectCloseManifest, t
 				result.Accounts = append(result.Accounts, ProjectCloseAccountResult{Account: account.Account, Issue: "account_not_eligible"})
 				result.Passed = false
 			}
+		}
+		if m.Version == 2 {
+			allocation, err := verifyProjectAllocationTotals(m.AllocationTotals, allocations, len(snapshot.Accounts), len(m.Accounts))
+			if err != nil {
+				return err
+			}
+			result.Allocation = allocation
+			result.Passed = result.Passed && allocation.Passed
 		}
 		return nil
 	})
@@ -131,9 +157,10 @@ func (s Store) verifyProjectClose(ctx context.Context, m ProjectCloseManifest, t
 }
 
 func verifyProjectCloseAccount(ctx context.Context, tx *sql.Tx, account ProjectReportAccount,
-	plan CloseManifest, approved bool, budget *archiveReplayBudget,
-) (ProjectCloseAccountResult, error) {
-	result := ProjectCloseAccountResult{Account: account.Account, CurrentReport: account.Report}
+	approval projectClosePlan, approved bool, budget *archiveReplayBudget,
+) (ProjectCloseAccountResult, *Allocation, error) {
+	plan := approval.billing
+	result := ProjectCloseAccountResult{Account: account.Account, CurrentReport: account.Report, ApprovedAllocation: approval.allocation}
 	switch {
 	case !approved:
 		result.Issue = "account_not_approved"
@@ -150,11 +177,14 @@ func verifyProjectCloseAccount(ctx context.Context, tx *sql.Tx, account ProjectR
 		if errors.Is(err, ErrCorrupt) {
 			result.Issue = "archive_unverified"
 		} else if err != nil {
-			return ProjectCloseAccountResult{}, err
+			return ProjectCloseAccountResult{}, nil, err
 		} else {
-			report := compareApprovedClose(plan, archived)
+			report := compareApprovedClose(plan, archived.report)
 			result.Report = &report
+			if approval.allocation != nil {
+				return verifyProjectCloseAllocation(ctx, tx, archived, result, *approval.allocation)
+			}
 		}
 	}
-	return result, nil
+	return result, nil, nil
 }
