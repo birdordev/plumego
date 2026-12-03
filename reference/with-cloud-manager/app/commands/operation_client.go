@@ -35,6 +35,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   prepare-shared-storage-release --policy POLICY_FILE --artifacts DIRECTORY --draft NAME < selection.json
   verify-shared-storage-release --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
   get OPERATION
+  get-receipt --idempotency-key KEY
   events OPERATION [--after SEQUENCE] [--after-fingerprint SHA256] [--limit LIMIT]
   watch OPERATION [--after SEQUENCE] [--after-fingerprint SHA256] [--timeout DURATION]
   preview-delete --account ACCOUNT --region REGION --asset-id ID

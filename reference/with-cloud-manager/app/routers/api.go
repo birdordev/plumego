@@ -275,6 +275,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Get(operationhttp.OperationBacklogRoute, operationhttp.OperationBacklogHandler(operationStore, app.Logger())),
 		app.Get(operationhttp.OperationLatencyRoute, operationhttp.OperationLatencyHandler(operationStore, app.Logger())),
 		app.Get(operationhttp.ProjectRolloutRoute, operationhttp.ProjectRolloutHandler(operationStore, app.Logger())),
+		app.Get(operationhttp.AdmissionReceiptRoute, operationhttp.AdmissionReceiptHandler(operationStore, app.Logger())),
 		app.Get(operationhttp.ProjectOperationsRoute+"/:operation", instanceOps),
 		app.Get(operationhttp.OperationEventStreamRoute, stream),
 		app.Get(operationhttp.ProjectOperationsRoute+"/:operation/events", operationhttp.OperationEventsHandler(operationStore, app.Logger())),

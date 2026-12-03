@@ -115,6 +115,8 @@ func writeOperationQueryError(w http.ResponseWriter, r *http.Request, err error,
 	switch {
 	case errors.Is(err, operations.ErrInvalidQuery):
 		err = contract.NewErrorBuilder().Type(contract.TypeBadRequest).Message("invalid operation query").Build()
+	case errors.Is(err, operations.ErrAdmissionReceiptNotFound):
+		err = contract.NewErrorBuilder().Type(contract.TypeNotFound).Message("operation admission receipt not found").Build()
 	case errors.Is(err, operations.ErrLatencyWindowTooLarge):
 		err = contract.NewErrorBuilder().Type(contract.TypeInvalidRequest).Message("operation latency window contains too many operations").Build()
 	case errors.Is(err, operations.ErrRolloutSnapshotTooLarge):

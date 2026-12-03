@@ -260,7 +260,15 @@ cloud-manager operations instance-lifecycle-progress lab compute \
   < progress.json > lifecycle-progress.json
 ```
 
-`ready` 时，`next` 提供批准的动作、账号、地域、厂商 API 版本和命令名称。创建成功后，后续操作使用该实例和策略指定的数据盘。卸盘会标记需要来宾卸载确认，清理会给出对应预览命令，开关机用例会标记是否要求回执丢失后的只读回查。填写现有操作要求的最新资源版本、创建参数或确认字段后再提交。若提交结果不明，沿用 `next.idempotency_key` 和原请求。
+`ready` 时，`next` 提供批准的动作、账号、地域、厂商 API 版本和命令名称。创建成功后，后续操作使用该实例和策略指定的数据盘。卸盘会标记需要来宾卸载确认，清理会给出对应预览命令，开关机用例会标记是否要求回执丢失后的只读回查。填写现有操作要求的最新资源版本、创建参数或确认字段后再提交。
+
+如果提交后连接断开，使用原提交主体的凭据和 `next.idempotency_key` 回查 PostgreSQL 主库，再将返回的 `id` 登记到 `progress.json`。
+
+```sh
+cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY_KEY"
+```
+
+对应 API 为 `GET /v1/tenants/{tenant}/projects/{project}/operations/by-idempotency-key`，通过单个 `Idempotency-Key` 请求头接收原键。`200` 返回已提交操作的 `id`、当前 `status` 和 `created_at`。`404` 表示这次主库读取时没有可见记录，原提交仍可能在执行。需要重试时使用原键、原请求体和原资源版本。副本或账本不可读返回 `503`，此时从主库恢复读取。该查询只覆盖项目操作账本，签名归档仍需独立采集各项用例要求的回执和观测证据。
 
 命令核对候选构建、当前放量及已完成步骤。生成下一项前复查账号凭据和恢复代次。`waiting_for_window` 或 `waiting_for_operation` 时等待当前状态推进。错目标、冻结、放量规则关闭、凭据代次变化、操作待复核，或窗口关闭时仍有步骤未执行，都会报告 `blocked` 和问题编号。`complete` 表示本组的账本步骤已核对，可继续归档现场证据并交审阅人签名。查询命令只读取 API，实际操作仍通过现有提交和审批入口执行。
 

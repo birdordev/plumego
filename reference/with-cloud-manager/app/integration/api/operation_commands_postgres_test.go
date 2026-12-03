@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/birdordev/plumego/x/openapi"
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/routers"
@@ -71,7 +74,7 @@ func TestAcceptanceOperationCLIChanges(t *testing.T) {
 	}
 	var lossCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Idempotency-Key") == "cli-lost-response" && lossCalls.Add(1) == 1 {
+		if r.Method == http.MethodPost && r.Header.Get("Idempotency-Key") == "cli-lost-response" && lossCalls.Add(1) == 1 {
 			receipt := httptest.NewRecorder()
 			app.ServeHTTP(receipt, r)
 			if receipt.Code != http.StatusAccepted {
@@ -153,9 +156,36 @@ func TestAcceptanceOperationCLIChanges(t *testing.T) {
 		t.Fatalf("CLI resent a submitted request %d times", lossCalls.Load())
 	}
 	var durableID string
-	if err := db.QueryRowContext(ctx, "SELECT operation_id FROM cmp_instance_operations WHERE idempotency_key='cli-lost-response'").Scan(&durableID); err != nil {
+	var createdAt time.Time
+	if err := db.QueryRowContext(ctx, "SELECT operation_id,created_at FROM cmp_instance_operations WHERE idempotency_key='cli-lost-response'").Scan(&durableID, &createdAt); err != nil {
 		t.Fatal(err)
 	}
+	readCounts := func() [3]int {
+		t.Helper()
+		var counts [3]int
+		if err := db.QueryRowContext(ctx, `SELECT
+			(SELECT count(*) FROM cmp_instance_operations WHERE idempotency_key='cli-lost-response'),
+			(SELECT count(*) FROM cmp_operation_tasks WHERE id=$1),
+			(SELECT count(*) FROM cmp_instance_operation_events WHERE operation_id=$1)`, durableID).
+			Scan(&counts[0], &counts[1], &counts[2]); err != nil {
+			t.Fatal(err)
+		}
+		return counts
+	}
+	before := readCounts()
+	lookup := []string{"get-receipt", "tenant", "project", "--idempotency-key", "cli-lost-response"}
+	resultJSON := call(operator, "", "", lookup...)
+	var receipt operations.AdmissionReceipt
+	if err := json.Unmarshal(resultJSON, &receipt); err != nil || receipt.ID != durableID || receipt.Status != "queued" || !receipt.CreatedAt.Equal(createdAt) {
+		t.Fatalf("unexpected read-only receipt: %s, error=%v", resultJSON, err)
+	}
+	call(reviewer, "", "HTTP 404", lookup...)
+	call(reviewer, "", "HTTP 404", "get-receipt", "tenant", "other", "--idempotency-key", "cli-lost-response")
+	call(operator, "", "HTTP 403", "get-receipt", "tenant", "other", "--idempotency-key", "cli-lost-response")
+	if after := readCounts(); before[0] != 1 || before[1] != 1 || before[2] < 1 || after != before || lossCalls.Load() != 1 {
+		t.Fatalf("receipt lookup changed operation/task/event counts %v -> %v or repeated the POST (%d calls)", before, after, lossCalls.Load())
+	}
+	assertAdmissionReceiptHTTP(t, app, operator, reviewer, durableID)
 	groupOp := decode(call(operator, group, "", create...), "create-security-group", "queued")
 	if groupOp.ID != durableID || lossCalls.Load() != 2 {
 		t.Fatalf("group receipt %q does not match durable intent %q", groupOp.ID, durableID)
@@ -190,4 +220,70 @@ func TestAcceptanceOperationCLIChanges(t *testing.T) {
 		t.Fatalf("reviewer did not receive the frozen rule: %+v", gotRevocation)
 	}
 	decode(call(reviewer, "", "", "approve", "tenant", "project", revocation.ID, "--decision", "approve"), "revoke-security-group-rule", "queued")
+}
+
+func assertAdmissionReceiptHTTP(t *testing.T, app http.Handler, operator, reviewer, operationID string) {
+	t.Helper()
+	const path = "/v1/tenants/tenant/projects/project/operations/by-idempotency-key"
+	for _, tc := range []struct {
+		name, token, query, body string
+		keys                     []string
+		status                   int
+	}{
+		{name: "owned", token: operator, keys: []string{"cli-lost-response"}, status: http.StatusOK},
+		{name: "no credentials", keys: []string{"cli-lost-response"}, status: http.StatusUnauthorized},
+		{name: "missing key", token: operator, status: http.StatusBadRequest},
+		{name: "duplicate header", token: operator, keys: []string{"cli-lost-response", "cli-lost-response"}, status: http.StatusBadRequest},
+		{name: "combined header", token: operator, keys: []string{"first,second"}, status: http.StatusBadRequest},
+		{name: "long key", token: operator, keys: []string{strings.Repeat("a", 129)}, status: http.StatusBadRequest},
+		{name: "query", token: operator, query: "?key=cli-lost-response", keys: []string{"cli-lost-response"}, status: http.StatusBadRequest},
+		{name: "body", token: operator, body: "{}", keys: []string{"cli-lost-response"}, status: http.StatusBadRequest},
+		{name: "unknown key", token: operator, keys: []string{"missing-lookup"}, status: http.StatusNotFound},
+		{name: "other principal", token: reviewer, keys: []string{"cli-lost-response"}, status: http.StatusNotFound},
+	} {
+		t.Run("receipt/"+tc.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path+tc.query, strings.NewReader(tc.body))
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			for _, key := range tc.keys {
+				req.Header.Add("Idempotency-Key", key)
+			}
+			res := httptest.NewRecorder()
+			app.ServeHTTP(res, req)
+			if res.Code != tc.status || res.Header().Get("Cache-Control") != "no-store" || strings.Contains(res.Body.String(), "cli-lost-response") {
+				t.Fatalf("unexpected response: status=%d cache=%q body=%s", res.Code, res.Header().Get("Cache-Control"), res.Body)
+			}
+			if tc.status == http.StatusOK {
+				var response struct{ Data map[string]json.RawMessage }
+				if err := json.Unmarshal(res.Body.Bytes(), &response); err != nil || len(response.Data) != 3 ||
+					string(response.Data["id"]) != strconv.Quote(operationID) || response.Data["status"] == nil || response.Data["created_at"] == nil {
+					t.Fatalf("unexpected admission receipt data: %s, error=%v", res.Body, err)
+				}
+			} else if strings.Contains(res.Body.String(), operationID) {
+				t.Fatalf("error disclosed the operation ID: %s", res.Body)
+			}
+		})
+	}
+	res := httptest.NewRecorder()
+	app.ServeHTTP(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/openapi.json", nil))
+	var spec openapi.Document
+	if err := json.Unmarshal(res.Body.Bytes(), &spec); res.Code != http.StatusOK || err != nil {
+		t.Fatalf("cannot read strict OpenAPI: status=%d, error=%v", res.Code, err)
+	}
+	op := spec.Paths["/v1/tenants/{tenant}/projects/{project}/operations/by-idempotency-key"].Get
+	if op == nil || op.OperationID != "getProjectOperationAdmissionReceipt" || len(op.Security) == 0 || len(op.Parameters) != 3 {
+		t.Fatalf("missing admission receipt OpenAPI: %+v", op)
+	}
+	var keyRequired bool
+	for _, param := range op.Parameters {
+		if param.In == "header" && param.Name == "Idempotency-Key" && param.Required && param.Schema.Type == "string" {
+			keyRequired = true
+		}
+	}
+	data := op.Responses["200"].Content["application/json"].Schema.Properties["data"].Properties
+	if !keyRequired || data["id"].Type != "string" || data["status"].Type != "string" || data["created_at"].Format != "date-time" ||
+		op.Responses["404"].Description == "" || op.Responses["503"].Description == "" {
+		t.Fatal("admission receipt OpenAPI must declare its key, response fields, and lookup errors")
+	}
 }

@@ -134,6 +134,17 @@ func TestAcceptanceReleaseRolloutRejectsLaggingStandby(t *testing.T) {
 	}
 	res := freshnessRequest(t, replicaAPI, operationPath+"/events/stream", pitrServiceToken)
 	requireFreshnessStatus(t, res, http.StatusServiceUnavailable)
+	readReceipt := func(handler http.Handler, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequestWithContext(ctx, http.MethodGet, rolloutProject+"/operations/by-idempotency-key", nil)
+		request.Header.Set("Authorization", "Bearer "+pitrServiceToken)
+		request.Header.Set("Idempotency-Key", "release-standby")
+		result := httptest.NewRecorder()
+		handler.ServeHTTP(result, request)
+		requireFreshnessStatus(t, result, status)
+		return result
+	}
+	readReceipt(replicaAPI, http.StatusServiceUnavailable)
 	t.Run("preflight binding", func(t *testing.T) {
 		manifest := fmt.Sprintf(`{"version":3,"tenant":"tenant","project":"project","cases":[{"name":"instances",
 			"provider":%q,"account":%q,"credential_ref":"fixture/pitr","expected_identity":%q,
@@ -165,6 +176,11 @@ func TestAcceptanceReleaseRolloutRejectsLaggingStandby(t *testing.T) {
 	pitrCommand(t, "pg_ctl", "-D", primary.data, "-m", "fast", "-w", "stop")
 	assertCloudPrimaryStopped(t, primary)
 	pitrCommand(t, "pg_ctl", "-D", standby.data, "-w", "-t", "20", "promote")
+	result := readReceipt(replicaAPI, http.StatusOK)
+	var receipt struct{ Data operations.AdmissionReceipt }
+	if err := json.Unmarshal(result.Body.Bytes(), &receipt); err != nil || receipt.Data.ID != accepted.ID || receipt.Data.Status != "succeeded" {
+		t.Fatalf("promoted primary returned an unexpected admission receipt: %s, error = %v", result.Body, err)
+	}
 	verify(t, replicaAPI, true, "", "rollout_revision_unverified")
 	bindings, err := identity.NewAccountAdmin(replica).ReadCloudAccountBindings(ctx, pitrServiceToken, scope, []string{cloud.provider})
 	if err != nil || bindings.Accounts[cloud.provider].Revision != 2 {
