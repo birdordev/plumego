@@ -88,6 +88,7 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 			elasticIPs := &elasticIPFixture{publicCloudResourceFixture: cloudResources}
 			snapshots := &cloudSnapshotFixture{publicCloudResourceFixture: cloudResources}
 			var firstPage, secondPage atomic.Int32
+			var pageThrottled atomic.Bool
 			var volumeSize atomic.Int64
 			volumeSize.Store(60)
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +171,7 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 					w.WriteHeader(http.StatusTemporaryRedirect)
 					return
 				}
-				if resumed && secondPage.Add(1) == 1 {
+				if resumed && (secondPage.Add(1) == 1 || pageThrottled.CompareAndSwap(true, false)) {
 					w.Header().Set("Retry-After", "5")
 					w.WriteHeader(http.StatusTooManyRequests)
 					return
@@ -298,12 +299,27 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 			if err := json.Unmarshal(w.Body.Bytes(), &assets); err != nil || w.Code != http.StatusOK || len(assets.Data.Items) != 2 || assets.Data.Items[0].Provider != item.name {
 				t.Fatalf("asset API mismatch %d %s: %v", w.Code, w.Body, err)
 			}
+			verifyPreservation := captureInventoryPreservationFixture(t, db, bearer, assets.Data.Items)
+			verifyPreservation("insufficient_complete_scans", "insufficient_complete_scans")
+			pageThrottled.Store(true)
+			if err := cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport); !provider.IsFailure(err, provider.Throttled) {
+				t.Fatalf("fixture did not throttle the sentinel scan: %v", err)
+			}
+			verifyPreservation("not_observed", "not_observed")
+			if err := cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport); err != nil {
+				t.Fatalf("resume throttled sentinel scan: %v", err)
+			}
 			verifyInventoryAuthorizationRestart(t, db, item.cli, &pageDenied, &firstPage, &secondPage, func() error {
 				return cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport)
 			})
 			verifyInventoryPageCommitRecovery(t, db, item.cli, &firstPage, &secondPage, transport, func(db *sql.DB, transport http.RoundTripper) error {
 				return cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport)
 			})
+			verifyPreservation("preserved", "preserved")
+			injectRestoredInventoryRemoval(t, db, assets.Data.Items[1])
+			verifyPreservation("preserved", "removal_history_changed")
+			replaceInventoryDiscovery(t, db, assets.Data.Items[0])
+			verifyPreservation("scope_changed", "removal_history_changed")
 			if item.name == provider.AlibabaECS || item.name == provider.HuaweiECS {
 				beforeFirst, beforeSecond := firstPage.Load(), secondPage.Load()
 				pageRepeats.Store(true)

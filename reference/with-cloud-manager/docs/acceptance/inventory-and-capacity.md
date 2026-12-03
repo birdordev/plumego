@@ -192,6 +192,38 @@ cloud-manager governance inventory-dispatch-stats \
 
 `TestAcceptanceIdleAnalysis` 核对 API 中的六种采集状态、CLI 的计划状态输出、退避时仍有效的指标证据，以及共享项目可读证据但看不到计划。控制台使用简体中文、繁体中文和英文的统一词典呈现采集状态。
 
+### 故障恢复后的指定资产保全
+
+在批准的三云沙箱内，为每家厂商选择贯穿演练的资产。建议从不同分页中选择，且在演练窗口内保留这些资产。使用下列结构保存清单，将账号、地域和资产 ID 替换为现场值。每份清单支持最多 128 个资产，用例名和资产目标均须唯一。
+
+```json
+{
+  "version": 1,
+  "tenant": "lab",
+  "project": "compute",
+  "assets": [
+    {"name": "tencent-vm", "provider": "tencent-cvm", "account": "tencent-lab", "region": "ap-guangzhou", "kind": "instance", "asset_id": "approved-tencent-vm"},
+    {"name": "alibaba-vm", "provider": "alibaba-ecs", "account": "alibaba-lab", "region": "cn-hangzhou", "kind": "instance", "asset_id": "approved-alibaba-vm"},
+    {"name": "huawei-vm", "provider": "huawei-ecs", "account": "huawei-lab", "region": "cn-north-4", "kind": "instance", "asset_id": "approved-huawei-vm"}
+  ]
+}
+```
+
+将 `CLOUD_MANAGER_DATABASE_URL` 指向已应用迁移 `0223_inventory_repeat_window` 的主库，并通过批准的项目令牌设置 `CLOUD_MANAGER_API_TOKEN`。待清单中每项资产都完成全量盘点后，故障注入前先记录基线。
+
+```sh
+cloud-manager verify-inventory-preservation lab compute < sentinels.json > baseline.json
+```
+
+基线须成功退出且 `threshold_met` 为 `true`。使用同一候选构建和保持历史连续的同一数据库，分别演练翻页中断、授权撤销与恢复、厂商 429。与批准的故障记录一并归档基线。故障恢复后，等每个盘点范围在当前凭据代次下完成两轮全量扫描，再执行同一份清单。
+
+```sh
+cloud-manager verify-inventory-preservation lab compute --baseline baseline.json \
+  < sentinels.json > preservation.json
+```
+
+每项必须返回 `preserved`，命令才会成功。核验要求两轮扫描在基线后开始并完成，资产在最新一轮被观测到，且首次发现事件、累计移除事件数量和指纹与基线一致。首次发现事件缺失或出现多次时，选用具备完整发现历史的资产重新建立基线。移除后恢复仍会因移除历史已变化而失败。报告单列累计疑似缺失次数，便于和故障时间线对照。命令只读项目可见的盘点账本，报告按用例名输出并绑定清单和基线 SHA-256。保留原始清单、两份报告和外部故障记录，结合已纳管范围采样一起审阅。此核验的结论涵盖清单指定的资产和平台账本。沙箱中的真实资源状态与厂商故障响应需要随现场证据留存。
+
 ## 目标环境资产查询验收
 
 在已批准的目标环境准备资产清单和只读项目令牌。将 `CLOUD_MANAGER_API_URL`、`CLOUD_MANAGER_API_TOKEN` 指向该环境。按实际资产和授权编写负载文件，至少覆盖首页、账号筛选、可辨识的稀有命中，以及预期空结果。测试共享场景时，在对应查询的 `allowed_projects` 显式列出允许返回的归属项目。以下示例采用每秒 200 次、30 秒和 250 毫秒的初始门槛，账号、地域、资产 ID、关键词及期望条数须换成目标环境的值。
