@@ -436,3 +436,11 @@ cloud-manager operations verify-reclaim-release lab compute \
 在联合证据的 `redfish_handoffs` 中，为同名条目填写 `policy`、`evidence` 和 `signature` 三份 `{path, sha256}` 引用，分别对应独立批准的回收策略、独立签名的回收证据清单和 Ed25519 签名。两份清单的相对路径基于同一归档目录。`operations prepare-release-evidence` 可读取原件补齐摘要，并在输出待签字节前执行联合核验。
 
 交接完成后，门禁从原项目主库接口核对三条操作关联的回收 ID、归属版本、凭据代次和 Redfish 身份，再核对清理与隔离原件以及已消费回执的目标项目。联合结果在 `redfish_handoffs` 中记录转移版本、清理盘数、隔离网络数及失败原因。物理清理结果与回退记录仍由现场独立审阅。
+
+在隔离 PostgreSQL 上运行下面的回归。用例调用实际项目 API、Worker 和只读硬件采证，使用 TLS Redfish 夹具产生开机回执丢失，再执行安装、关机、清理回报与交接。待签名材料和正式验签读取同一主库。最后轮换账号凭据，验证原历史材料已无法用于联合验收。夹具提供构建版本和清理原件，物理效果由现场验收确认。
+
+```sh
+CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+  go -C reference/with-cloud-manager test -race -count=1 -timeout=4m \
+  ./app/integration/cloud -run '^TestAcceptanceRedfishSignedHandoffWorkflow$' -v
+```

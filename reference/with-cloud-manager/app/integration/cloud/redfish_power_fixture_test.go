@@ -14,6 +14,7 @@ const powerBMC = "0fea9bd0-98bf-49a1-ad93-a98567937e16"
 const powerSystem = "11112222-3333-4444-8666-777788889999"
 const powerSystemPath = "/redfish/v1/Systems/fixture"
 const powerActionInfoPath = powerSystemPath + "/ResetActionInfo"
+const powerManagerPath = "/redfish/v1/Managers/fixture"
 
 type redfishReadHook func(context.Context, string) error
 
@@ -51,10 +52,12 @@ func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http
 		if r.Header.Get("Authorization") != "" {
 			t.Error("credentials sent before verification")
 		}
-		f.respond(t, w, map[string]any{"UUID": powerBMC, "Systems": map[string]string{"@odata.id": "/redfish/v1/Systems"}})
+		f.respond(t, w, map[string]any{"UUID": powerBMC, "RedfishVersion": "1.18.0",
+			"Systems": map[string]string{"@odata.id": "/redfish/v1/Systems"}, "Managers": map[string]string{"@odata.id": "/redfish/v1/Managers"}})
 		return
 	}
-	if user, pass, ok := r.BasicAuth(); !ok || user != "user" || pass != "fake-password" {
+	if user, pass, ok := r.BasicAuth(); !ok || pass != "fake-password" ||
+		(user != "user" && (user != "reader" || r.Method != http.MethodGet)) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
@@ -66,6 +69,11 @@ func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http
 		}
 	}
 	switch r.URL.Path {
+	case powerManagerPath:
+		f.respond(t, w, map[string]any{"@odata.id": powerManagerPath, "@odata.type": "#Manager.v1_20_0.Manager",
+			"ManagerType": "BMC", "FirmwareVersion": "7.3.1", "Links": map[string]any{
+				"ManagerForServers": []map[string]string{{"@odata.id": powerSystemPath}},
+			}})
 	case "/redfish/v1/Systems":
 		f.respond(t, w, map[string]any{"Members@odata.count": 1, "Members": []map[string]string{{"@odata.id": powerSystemPath}}})
 	case powerSystemPath:
@@ -101,6 +109,7 @@ func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http
 		w.Header().Set("ETag", etag)
 		f.respond(t, w, map[string]any{"Boot": map[string]any{"BootSourceOverrideEnabled": enabled, "BootSourceOverrideTarget": targetKind,
 			"BootSourceOverrideTarget@Redfish.AllowableValues": []string{"Hdd", "Pxe"}}, "@odata.id": powerSystemPath, "UUID": powerSystem, "Name": "server", "SystemType": "Physical", "PowerState": power,
+			"BiosVersion": "2.5.1", "Links": map[string]any{"ManagedBy": []map[string]string{{"@odata.id": powerManagerPath}}},
 			"Actions": map[string]any{"#ComputerSystem.Reset": map[string]string{"target": target, "@Redfish.ActionInfo": powerActionInfoPath}}})
 	case powerActionInfoPath:
 		f.respond(t, w, map[string]any{"Parameters": []map[string]any{{"Name": "ResetType", "AllowableValues": []string{"On", "GracefulShutdown"}}}})

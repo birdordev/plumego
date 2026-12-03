@@ -28,7 +28,12 @@ type reclaimReleaseArchive struct {
 
 func prepareReclaimReleaseArchive(t *testing.T, active operations.BareMetalReclaim) reclaimReleaseArchive {
 	t.Helper()
-	a := reclaimReleaseArchive{dir: t.TempDir(), receipt: active}
+	return prepareReclaimReleaseArchiveIn(t, t.TempDir(), active)
+}
+
+func prepareReclaimReleaseArchiveIn(t *testing.T, dir string, active operations.BareMetalReclaim) reclaimReleaseArchive {
+	t.Helper()
+	a := reclaimReleaseArchive{dir: dir, receipt: active}
 	base := *active.ClaimedAt
 	disk := map[string]any{"id": "disk-a", "method": "fixture-approved-method", "verified": true,
 		"started_at": base.Add(2 * time.Microsecond), "completed_at": base.Add(3 * time.Microsecond),
