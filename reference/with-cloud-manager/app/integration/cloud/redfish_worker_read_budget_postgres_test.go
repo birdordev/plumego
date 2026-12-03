@@ -1,6 +1,7 @@
 package cloudtest
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"testing"
@@ -8,12 +9,14 @@ import (
 
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
 
 func TestAcceptanceRedfishWorkerReadBudget(t *testing.T) {
 	site := prepareRedfishChainSite(t)
+	before := site.readHardware(t)
 	remote := "redfish:" + powerBMC + ":lab"
 	pitrExec(t, site.db, `INSERT INTO cmp_cloud_read_budgets (provider,remote_identity,api_class,min_interval_ms)
 		VALUES ('redfish',$1,'identity',60000),('redfish',$1,'control-read',1)`, remote)
@@ -22,10 +25,18 @@ func TestAcceptanceRedfishWorkerReadBudget(t *testing.T) {
 		       ('redfish','tenant','bmc','lab','observation',1,clock_timestamp()+interval '5 minutes')`)
 
 	identityDue := consumeRedfishInventoryIdentity(t, site)
-	before := site.readHardware(t)
+	reads := site.bmc.requests.Load()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	var report bytes.Buffer
+	err := cloud.RunRedfishHardwareEvidence(ctx, inventory.NewStore(site.db), []string{"tenant", "project", "bmc", "lab", powerSystem},
+		vSphereFixtureBearer, site.reader, &report)
+	cancel()
+	if err == nil || report.Len() != 0 || site.bmc.requests.Load() != reads {
+		t.Fatalf("hardware evidence bypassed the identity budget consumed by inventory: %v", err)
+	}
 	op := site.submit(t, before, "metered-redfish-power", "/bare-metal/power", "power-on-bare-metal")
 	site.approve(t, op.ID, "")
-	reads := site.bmc.requests.Load()
+	reads = site.bmc.requests.Load()
 	startRedfishBudgetWorker(t, site)
 	waitRedfishReadDeferral(t, site, op.ID, "queued", 0, identityDue)
 	if site.bmc.requests.Load() != reads {

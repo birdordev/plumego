@@ -61,6 +61,14 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 				t.Error(err)
 			}
 		}
+		if (root && fault.CompareAndSwap(7, 0)) || (r.URL.Path == managers+"/bmc" && fault.CompareAndSwap(6, 0)) {
+			if _, err := db.ExecContext(r.Context(), `UPDATE cmp_memberships SET revision=revision+1
+				WHERE (tenant_id,project_id)=('tenant','project')`); err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+		}
 		switch r.URL.RequestURI() {
 		case "/redfish/v1/":
 			id := strings.ToUpper(uuid)
@@ -101,14 +109,6 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 			write(`{"@odata.id":"` + r.URL.Path + `","UUID":"` + id + `","Name":"Node","SystemType":"` + kind + `","PowerState":"` + power +
 				`","BiosVersion":"3.2.1","Links":{"ManagedBy":[{"@odata.id":"` + managers + `/bmc"}]}}`)
 		case managers + "/bmc":
-			if fault.CompareAndSwap(6, 0) {
-				if _, err := db.ExecContext(r.Context(), `UPDATE cmp_memberships SET revision=revision+1
-					WHERE (tenant_id,project_id)=('tenant','project')`); err != nil {
-					t.Error(err)
-					w.WriteHeader(http.StatusInternalServerError)
-					return
-				}
-			}
 			write(`{"@odata.id":"` + managers + `/bmc","@odata.type":"#Manager.v1_14_0.Manager","ManagerType":"BMC","FirmwareVersion":"7.1.12.0",
 				"Links":{"ManagerForServers":[{"@odata.id":"` + systems + `/one"},{"@odata.id":"` + systems + `/two"}]}}`)
 		default:
@@ -359,6 +359,36 @@ func assertRedfishHardwareEvidence(t *testing.T, db *sql.DB, path, system, servi
 	if err := collect("project"); err == nil || output.Len() != 0 || fault.Load() != 0 {
 		t.Fatalf("evidence survived changed membership: %v", err)
 	}
+	fault.Store(7)
+	before = reads.Load()
+	if err := collect("project"); err == nil || output.Len() != 0 || fault.Load() != 0 || reads.Load()-before != 1 {
+		t.Fatalf("access revision change at the service root allowed additional BMC reads: requests=%d error=%v", reads.Load()-before, err)
+	}
+
+	remote := "redfish:" + service + ":site-a"
+	pitrExec(t, db, `INSERT INTO cmp_cloud_read_budgets(provider,remote_identity,region,api_class,min_interval_ms,next_at)
+		VALUES ('redfish',$1,'site-a','identity',25,clock_timestamp()+interval '1 hour'),
+		       ('redfish',$1,'site-a','control-read',25,'-infinity')`, remote)
+	before = reads.Load()
+	if err := collect("project"); err == nil || output.Len() != 0 || reads.Load() != before {
+		t.Fatalf("exhausted Redfish identity budget allowed evidence requests: requests=%d error=%v", reads.Load()-before, err)
+	}
+	pitrExec(t, db, `UPDATE cmp_cloud_read_budgets SET next_at=CASE WHEN api_class='identity' THEN '-infinity'::timestamptz
+		ELSE clock_timestamp()+interval '1 hour' END WHERE provider='redfish' AND remote_identity=$1`, remote)
+	if err := collect("project"); err == nil || output.Len() != 0 || reads.Load()-before != 2 {
+		t.Fatalf("exhausted Redfish control budget allowed evidence requests: requests=%d error=%v", reads.Load()-before, err)
+	}
+	pitrExec(t, db, `UPDATE cmp_cloud_read_budgets SET next_at='-infinity'
+		WHERE provider='redfish' AND remote_identity=$1`, remote)
+	if err := collect("project"); err != nil {
+		t.Fatalf("available shared budgets prevented evidence: %v", err)
+	}
+	var consumed int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_cloud_read_budgets
+		WHERE provider='redfish' AND remote_identity=$1 AND next_at>'-infinity'`, remote).Scan(&consumed); err != nil || consumed != 2 {
+		t.Fatalf("expected consumption of both Redfish budget classes: %d %v", consumed, err)
+	}
+	pitrExec(t, db, `DELETE FROM cmp_cloud_read_budgets WHERE provider='redfish' AND remote_identity=$1`, remote)
 }
 
 func checkAccountTransferReclaim(t *testing.T, db *sql.DB, system string, assetRevision int64, blocked func()) {

@@ -48,7 +48,9 @@ JSON
 cloud-manager verify-redfish-hardware TENANT PROJECT ACCOUNT SITE SYSTEM_UUID > redfish-hardware.json
 ```
 
-命令在连接前后通过主库复核项目成员权限、资产归属和云账号凭据。报告记录构建版本、服务 UUID、Redfish 协议版本、物理系统 UUID、电源状态、设备提供的 BIOS 版本，以及关联 BMC 的固件版本。管理路径、地址和凭据留在站点。
+命令在连接前、每次 BMC 请求前及生成报告前，通过主库复核项目成员权限、资产归属和云账号凭据。服务根请求计入 `identity`，其余请求计入 `control-read`，与相同远端身份的盘点和操作共用 `cmp_cloud_read_budgets`。采证进程的数据库连接需要共享读取额度的更新权限。授权发生变化，或在采证期限内无法取得额度时，命令退出失败并省略报告。
+
+报告记录构建版本、服务 UUID、Redfish 协议版本、物理系统 UUID、电源状态、设备提供的 BIOS 版本，以及关联 BMC 的固件版本。管理路径、地址和凭据留在站点。
 
 适配器交叉核对系统的 `ManagedBy` 和 BMC 的 `ManagerForServers`，并在同一轮重新读取关键资源。服务身份、版本、系统 UUID、关联或状态发生变化时，命令退出失败并省略报告。缺少这些关联的 BMC 仍可使用常规盘点。 [DMTF Redfish 数据模型](https://redfish.dmtf.org/schemas/DSP0268_2026.1.html)
 
