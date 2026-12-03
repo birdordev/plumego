@@ -56,11 +56,16 @@ func (s Store) authorizeOperationWrite(ctx context.Context, task mq.Task, intent
 			(intent.NodeSchedulingIntent != nil && (current.NodeSchedulingIntent == nil || *current.NodeSchedulingIntent != *intent.NodeSchedulingIntent)) {
 			return ErrConflict
 		}
-		if intent.Action == scaleWorkload || intent.Action == restartWorkload {
-			if current.workloadScale != intent.workloadScale || current.workloadScaleVersion != intent.workloadScaleVersion ||
-				(intent.WorkloadRestartIntent != nil && (current.WorkloadRestartIntent == nil || *current.WorkloadRestartIntent != *intent.WorkloadRestartIntent)) {
-				return ErrConflict
-			}
+		workload := intent.Action == scaleWorkload || intent.Action == restartWorkload
+		if workload && (current.workloadScale != intent.workloadScale || current.workloadScaleVersion != intent.workloadScaleVersion ||
+			(intent.WorkloadRestartIntent != nil && (current.WorkloadRestartIntent == nil || *current.WorkloadRestartIntent != *intent.WorkloadRestartIntent))) {
+			return ErrConflict
+		}
+		instance := priorityCloudInstanceDispatch(intent)
+		if instance && !matchesPreparedInstanceWrite(intent, current) {
+			return ErrConflict
+		}
+		if workload || instance {
 			binding, err := identity.NewStore(tx).CloudAccountBinding(ctx, intent.actor.Tenant, intent.Account)
 			if err != nil {
 				return err

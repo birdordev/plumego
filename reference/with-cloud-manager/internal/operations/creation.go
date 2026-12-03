@@ -306,6 +306,9 @@ func (s Store) dispatchCreation(ctx context.Context, task mq.Task, w work, scope
 			return creator.CreateInstance(ctx, scope, armed.launch.InstanceSpec, armed.launch.token)
 		}
 	}
+	if blocked, err := s.rejectStaleInstanceDispatch(ctx, task, w); blocked {
+		return false, err
+	}
 	receipt, callErr := send(ctx)
 	return s.settleCreationDispatch(ctx, task, provider.Instance, receipt, callErr)
 }

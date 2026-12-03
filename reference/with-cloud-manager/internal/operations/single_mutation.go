@@ -57,6 +57,9 @@ func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, 
 	if armed.Status != "applying" {
 		return false, mq.ErrLeaseLost
 	}
+	if blocked, err := s.rejectStaleInstanceDispatch(ctx, task, w); blocked {
+		return false, err
+	}
 	receipt, callErr := apply(ctx)
 	if handled, err := s.finishRedfishFinalReadDeferral(ctx, task, armed, callErr); handled {
 		return false, err
