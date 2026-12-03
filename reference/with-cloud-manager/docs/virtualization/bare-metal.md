@@ -23,6 +23,16 @@ cloud-manager scan-redfish tenant-id bmc-account - region
 cloud-manager scan-redfish tenant-id bmc-account site-a bare-metal
 ```
 
+核验账号后，也可在「云账号 → 盘点计划」登记裸金属站点。计划的 `region` 必须等于已核验的站点 ID。API、CLI 和控制台共用既有计划入口，可调整频率、停用或立即排队。正常盘点继续使用 BMC 私有凭据及管理网。
+
+```sh
+cloud-manager cloud-accounts schedule-add TENANT PROJECT bmc-account <<'JSON'
+{"kind":"bare-metal","region":"site-a","interval_seconds":300,"enabled":true}
+JSON
+```
+
+机房的 Redfish 账号和开发环境的 Kubernetes 账号可以归入同一项目，资源清单分别按资源类型、账号和站点筛选。 [自建 Kubernetes 和 K3s 接入](../resources/kubernetes.md#自建-kubernetes-和-k3s)
+
 先用 TLS 读取服务根并核对 UUID，再发送 HTTP Basic 凭据给同源资源。校验账号时还核对是否能完整读取 Systems 集合。已校验的账号同时绑定服务 UUID 与站点，变更其中任一字段会被拒绝。适配器只跟随同源的 Redfish 路径，拒绝重定向。资产只纳入 `SystemType=Physical`，以系统 UUID 标识，显示电源状态，使用资产的地域字段记录站点。[DMTF Redfish 协议](https://www.dmtf.org/sites/default/files/standards/documents/DSP0266_1.21.0.pdf)
 
 单个 BMC 每轮至多接受 64 页、1,000 个 Systems 集合成员。所有页和成员都通过检查后，才向资产盘点提交一批结果。响应失败、重复成员或集合计数不一致时保留原资产。可在持久控制器配置同一凭据引用，并为账号及站点安排 `bare-metal` 类型的扫描。项目资产 API 和控制台可按裸金属类型筛选。真实设备兼容性与管理网验收仍待完成。

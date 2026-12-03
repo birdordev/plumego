@@ -12,7 +12,7 @@ import { AccountSchedules } from './schedules/AccountSchedules'
 import { TagAssignment } from './tag-assignment/TagAssignment'
 import { readAccount } from './api'
 import { providerName } from '../../shared/display/providers'
-import { actions, modes, priorityClouds, verifyCommand, writableClouds } from './labels'
+import { actions, modes, priorityClouds, scheduleProviders, verifyCommand, writableClouds } from './labels'
 import type { Account } from './schema'
 
 type Props = { target: string; signal: AbortSignal; stamp: number; projects: string[]; refresh: () => void; onSaved: (account: Account) => void }
@@ -66,8 +66,8 @@ function AccountWorkspace({ account, ...props }: Props & { account: Account }) {
     <div className="row-actions">
       <button type="button" onClick={props.refresh}>{translate('ui.refresh_cloud_account')}</button>
       {canChange && <button type="button" onClick={() => setView('tag-assignment')}>{translate('ui.account_tag_assignment')}</button>}
+      {scheduleProviders.has(account.provider) && <button type="button" onClick={() => setView('schedules')}>{translate('ui.inventory_schedule')}</button>}
       {priorityClouds.has(account.provider) && <>
-        <button type="button" onClick={() => setView('schedules')}>{translate('ui.inventory_schedule')}</button>
         <button type="button" onClick={() => setView('events')}>{translate('ui.inventory_event_sources')}</button>
         <button type="button" onClick={() => setView('rollout')}>{translate('ui.operation_quantification_policy')}</button>
       </>}

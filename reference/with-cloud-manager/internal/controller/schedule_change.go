@@ -18,6 +18,9 @@ func (s Store) RegisterSchedule(ctx context.Context, token string, scope identit
 		if *input.Enabled && !binding.readable() {
 			return identity.ErrAccountConflict
 		}
+		if !supportsScheduleScope(binding, input.Kind, input.Region, input.TargetID) {
+			return identity.ErrAccountInvalid
+		}
 		if input.Kind == BucketPublicAccessBlockScheduleKind && !provider.SupportsBucketPublicAccessBlock(binding.provider) {
 			return identity.ErrAccountInvalid
 		}
@@ -67,6 +70,9 @@ func (s Store) ChangeSchedule(ctx context.Context, token string, scope identity.
 			return identity.ErrAccountConflict
 		}
 		if *input.Enabled {
+			if !supportsScheduleScope(binding, item.Kind, item.Region, item.TargetID) {
+				return identity.ErrAccountInvalid
+			}
 			if err := checkScheduleTarget(ctx, tx, actor, account, item.Region, item.TargetID, item.Kind); err != nil {
 				return err
 			}

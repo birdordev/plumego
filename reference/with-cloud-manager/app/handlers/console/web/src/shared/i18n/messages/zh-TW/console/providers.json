@@ -4,6 +4,7 @@
   "provider.huawei_ecs": "華為雲 ECS",
   "provider.openstack": "OpenStack",
   "provider.redfish": "Redfish",
+  "provider.kubernetes_site": "自建 Kubernetes / K3s",
   "provider.tencent_cvm": "騰訊雲 CVM",
   "provider.vmware_vsphere": "VMware vSphere"
 }

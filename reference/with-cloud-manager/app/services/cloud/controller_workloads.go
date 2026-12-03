@@ -38,6 +38,14 @@ func runClusterWorkloadRefresh(parent context.Context, db *sql.DB, args []string
 }
 
 func prepareScheduledWorkloads(ctx context.Context, db *sql.DB, task controller.Task, path string) (controller.Publish, error) {
+	if task.Provider == provider.KubernetesSite {
+		client, err := connectScheduledKubernetesSite(ctx, db, task, path)
+		if err != nil {
+			return nil, err
+		}
+		defer client.CloseIdleConnections()
+		return prepareClusterWorkloadRead(ctx, inventory.NewStore(db), task, task.CredentialRevision, client.Client)
+	}
 	var profile PublicCloudProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
 		return nil, err
@@ -75,9 +83,12 @@ func prepareWorkloadRefresh(ctx context.Context, db *sql.DB, task controller.Tas
 		return nil, err
 	}
 	defer client.CloseIdleConnections()
-	store := inventory.NewStore(db)
+	return prepareClusterWorkloadRead(ctx, inventory.NewStore(db), task, binding.Revision, client)
+}
+
+func prepareClusterWorkloadRead(ctx context.Context, store inventory.Store, task controller.Task, revision int64, client *kubernetes.Client) (controller.Publish, error) {
 	if task.ScheduleKind == controller.WorkloadWatchScheduleKind {
-		return store.PrepareClusterWorkloadWatch(ctx, key, task.TargetID, binding.Revision, client.ObservationBinding(), client.ObserveWorkloads)
+		return store.PrepareClusterWorkloadWatch(ctx, task.Key, task.TargetID, revision, client.ObservationBinding(), client.ObserveWorkloads)
 	}
-	return store.PrepareClusterWorkloads(ctx, key, task.TargetID, binding.Revision, client.ReadWorkloads)
+	return store.PrepareClusterWorkloads(ctx, task.Key, task.TargetID, revision, client.ReadWorkloads)
 }

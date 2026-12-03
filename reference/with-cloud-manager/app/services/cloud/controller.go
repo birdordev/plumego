@@ -160,6 +160,13 @@ func InventoryScheduleExecutorWithScanObserver(db *sql.DB, profiles map[string]s
 			return prepareScheduledBackupObservation(ctx, db, task, path, transport)
 		}
 		switch task.Provider {
+		case provider.KubernetesSite:
+			client, err := connectScheduledKubernetesSite(ctx, db, task, path)
+			if err != nil {
+				return nil, err
+			}
+			defer client.CloseIdleConnections()
+			return nil, scanScheduledInventory(ctx, inventory.NewStore(db).WithScanObserver(observe), task, client)
 		case awsec2.Name, openstack.Name:
 			return nil, scanScheduledHybridCloud(ctx, db, task, path, transport)
 		case provider.Redfish:

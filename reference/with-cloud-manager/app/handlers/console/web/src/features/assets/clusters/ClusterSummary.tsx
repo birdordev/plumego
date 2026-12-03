@@ -7,6 +7,7 @@ const products: Record<string, string> = {
   'tencent-tke': 'TKE',
   'alibaba-ack': 'ACK',
   'huawei-cce': 'CCE',
+  'kubernetes-site': translate('provider.kubernetes_site'),
 }
 
 export function ClusterSummary({ cluster }: { cluster: z.infer<typeof clusterSchema> }) {

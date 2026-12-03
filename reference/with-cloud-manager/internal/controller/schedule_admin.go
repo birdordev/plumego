@@ -81,7 +81,7 @@ func (s RegisterSchedule) valid() bool {
 }
 
 func validDiscoverySchedule(region string, kind provider.Kind) bool {
-	if !kind.Valid() || kind == provider.BareMetal {
+	if !kind.Valid() {
 		return false
 	}
 	switch kind {
@@ -155,7 +155,7 @@ func readScheduleAccount(ctx context.Context, tx *sql.Tx, actor identity.Scope, 
 		return scheduleAccountBinding{}, err
 	}
 	switch binding.provider {
-	case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
+	case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS, provider.Redfish, provider.KubernetesSite:
 		return binding, nil
 	default:
 		return scheduleAccountBinding{}, identity.ErrForbidden

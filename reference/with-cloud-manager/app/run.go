@@ -164,6 +164,9 @@ func Run(parent context.Context, args []string) (retErr error) {
 	if args[0] == "verify-redfish" || args[0] == "scan-redfish" {
 		return cloud.RunRedfish(parent, db, args, os.Getenv("CLOUD_MANAGER_REDFISH_PROFILE"), nil)
 	}
+	if args[0] == "verify-kubernetes-site" || args[0] == "scan-kubernetes-site" {
+		return cloud.RunKubernetesSite(parent, db, args, os.Getenv(cloud.KubernetesSiteProfileEnv))
+	}
 	if args[0] == "verify-vsphere" || args[0] == "scan-vsphere" {
 		return cloud.RunVSphere(parent, db, args, os.Getenv("CLOUD_MANAGER_VSPHERE_PROFILE"), nil)
 	}
@@ -640,9 +643,9 @@ func ValidCommand(args []string) bool {
 		return len(args) == 2 || (len(args) == 4 && args[2] == "--limit")
 	case "event-backfill-terminal":
 		return len(args) >= 2 && events.ValidTerminalBackfillArgs(args[2:])
-	case "verify-redfish", "verify-vsphere", "verify-openstack", "verify-aws", "verify-tencent", "verify-alibaba", "verify-huawei", "event-retry":
+	case "verify-kubernetes-site", "verify-redfish", "verify-vsphere", "verify-openstack", "verify-aws", "verify-tencent", "verify-alibaba", "verify-huawei", "event-retry":
 		return len(args) == 3
-	case "scan-openstack", "scan-aws", "scan-vsphere", "scan-redfish":
+	case "scan-openstack", "scan-aws", "scan-vsphere", "scan-redfish", "scan-kubernetes-site":
 		return len(args) == 5
 	case "scan-tencent", "scan-alibaba", "scan-huawei":
 		return len(args) == 5 || (len(args) == 6 && cloud.PublicCloudMissingKind(provider.Kind(args[4])) && args[5] != "")

@@ -20,7 +20,6 @@ import (
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
-	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/redfish"
@@ -217,8 +216,16 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	}
 	transfer(secondID, binding.Revision, 409)
 	fault.Store(0)
-	key := inventory.Key{Tenant: "tenant", Account: "bmc", Region: "site-a", Kind: provider.BareMetal}
-	runProviderScheduledInventory(t, db, key, ref, path)
+	const schedulePath = projects + "project/cloud-accounts/bmc/inventory-schedules"
+	const scheduleBody = `{"region":"site-a","kind":"bare-metal","interval_seconds":300,"enabled":true}`
+	scheduleResponse(t, app, "POST", schedulePath, vSphereFixtureBearer, "", strings.Replace(scheduleBody, "site-a", "other-site", 1), 400)
+	scheduleResponse(t, app, "POST", schedulePath, vSphereFixtureBearer, "", strings.Replace(scheduleBody, "bare-metal", "instance", 1), 400)
+	scheduleResponse(t, app, "POST", strings.Replace(schedulePath, "/projects/project/", "/projects/other/", 1), vSphereFixtureBearer, "", scheduleBody, 403)
+	schedule := decodeSchedule(t, scheduleResponse(t, app, "POST", schedulePath, vSphereFixtureBearer, "", scheduleBody, 201))
+	stop, wait := runManagedSchedule(t, db, cloud.InventoryScheduleExecutor(db, map[string]string{ref: path}, nil))
+	waitSiteScheduleOutcome(t, db, schedule.ID, "success")
+	stop()
+	wait()
 	var nextRevision int64
 	if err := db.QueryRowContext(ctx, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
 		WHERE (tenant_id,account_id)=('tenant','bmc') RETURNING credential_revision`).Scan(&nextRevision); err != nil {

@@ -33,7 +33,7 @@ func (o Object) ValidCluster() bool {
 		return false
 	}
 	switch cluster.Product {
-	case TencentTKE, AlibabaACK, HuaweiCCE:
+	case TencentTKE, AlibabaACK, HuaweiCCE, KubernetesSite:
 	default:
 		return false
 	}

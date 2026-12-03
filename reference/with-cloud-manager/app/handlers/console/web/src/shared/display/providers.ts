@@ -7,6 +7,7 @@ export const providerOptions = [
   ['openstack', translate('provider.openstack')],
   ['vmware-vsphere', translate('provider.vmware_vsphere')],
   ['redfish', translate('provider.redfish')],
+  ['kubernetes-site', translate('provider.kubernetes_site')],
 ] as const
 
 const names = new Map<string, string>(providerOptions)

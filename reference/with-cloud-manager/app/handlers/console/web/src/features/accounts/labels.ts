@@ -9,10 +9,12 @@ const commands = new Map([
   ['openstack', 'verify-openstack'],
   ['vmware-vsphere', 'verify-vsphere'],
   ['redfish', 'verify-redfish'],
+  ['kubernetes-site', 'verify-kubernetes-site'],
 ])
 
 export const verifyCommand = (id: string) => commands.get(id)
 export const priorityClouds = new Set<string>(['tencent-cvm', 'alibaba-ecs', 'huawei-ecs'])
+export const scheduleProviders = new Set<string>([...priorityClouds, 'redfish', 'kubernetes-site'])
 export const writableClouds = new Set<string>([...priorityClouds, 'aws-ec2', 'openstack'])
 
 export const modes: Record<Account['mode'], string> = {

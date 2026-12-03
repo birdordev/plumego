@@ -9,11 +9,16 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+const KubernetesSiteIdentityMigration = "0313_kubernetes_site_identity"
+
 func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, "0001_identity"); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, TenantProjectAdministrationMigration)
+	if err := dbschema.Apply(ctx, db, TenantProjectAdministrationMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, KubernetesSiteIdentityMigration)
 }
 
 type Querier interface {

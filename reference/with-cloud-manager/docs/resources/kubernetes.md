@@ -2,6 +2,45 @@
 
 [返回云管文档目录](../../README.md)
 
+## 自建 Kubernetes 和 K3s
+
+云管可把本地开发集群作为 `kubernetes-site` 账号纳入项目。集群和已授权命名空间的工作负载使用同一资源清单、拓扑、变更历史、导出和盘点状态入口。机房服务器通过独立 Redfish 账号接入，并可放入同一项目。 [裸金属机房接入](../virtualization/bare-metal.md)
+
+执行 `cloud-manager migrate` 应用 `0313_kubernetes_site_identity` 后，在「云账号」登记厂商「自建 Kubernetes / K3s」，凭据引用示例为 `sites/dev-k3s`。部署者在控制器可到达的管理网选择 HTTPS API Server 地址、可信 CA、一个专用采集 ServiceAccount，以及预先核对的锚点命名空间 UID。以项目为单位选择允许采集的业务命名空间。K3s 客户端地址需与 API Server 证书匹配。 [K3s 集群访问](https://docs.k3s.io/cluster-access) · [Kubernetes 对象 UID](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/)
+
+私有 JSON 配置使用绝对路径并设为仅文件所有者可读。`credential_revision` 填入核验通过后的凭据版本。账号处于待校验时填写当前版本加一，新账号从版本 `1` 开始，因此配置填 `2`。已就绪账号使用当前版本。`site` 是盘点计划和资产查询的站点标识，`identity_uid` 同时用作集群资产 ID。核验绑定站点及 UID，同租户的同一锚点只能关联一个账号。轮换凭据后按待校验规则更新配置，再重新核验。
+
+```json
+{
+  "credential_ref": "sites/dev-k3s",
+  "credential_revision": 2,
+  "site": "dev-local",
+  "name": "开发集群",
+  "endpoint": "https://k3s.dev.example:6443",
+  "ca_pem": "<API Server CA PEM>",
+  "bearer_token": "<专用采集凭据>",
+  "identity_namespace": "cloud-manager-anchor",
+  "identity_uid": "<已核对的命名空间 UID>",
+  "namespaces": ["dev", "test"]
+}
+```
+
+| 授权范围 | 需要的读取权限 |
+|---|---|
+| 控制面 | 非资源路径 `/version` 的 `get` |
+| 锚点 | `namespaces` 的 `get`，`resourceNames` 限定到锚点名称 |
+| 每个采集命名空间 | `apps` 的 `deployments`、`statefulsets`、`daemonsets`，以及 `batch` 的 `jobs`、`cronjobs`，授权 `list` 和 `watch` |
+
+资源权限使用命名空间内的 RoleBinding。对采集身份签发短时 TokenRequest 凭据，维护私有配置中的凭据更新。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [ServiceAccount 凭据](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/)
+
+```sh
+export CLOUD_MANAGER_KUBERNETES_SITE_PROFILE=/run/secrets/cloud-manager/dev-k3s.json
+cloud-manager verify-kubernetes-site TENANT dev-k3s
+cloud-manager scan-kubernetes-site TENANT dev-k3s dev-local kubernetes-cluster
+```
+
+在 `CLOUD_MANAGER_CONTROLLER_PROFILES` 里把 `sites/dev-k3s` 映射到同一私有文件。进入「云账号 → 盘点计划」，登记 `kubernetes-cluster`，并为已盘点集群选择 `kubernetes-workloads` 或 `kubernetes-workload-watch`。集群盘点和工作负载快照由普通控制器执行，持续订阅由 `workload-controller` 执行。调度计划中的地域须匹配 `site`，工作负载计划的目标须匹配锚点 UID。网络故障、授权失效及 UID 不符会记录失败并保留最近的完整记录。自建集群本阶段提供项目内只读管理，控制台显示集群版本和工作负载状态。
+
 ## Kubernetes 集群盘点
 
 执行 `cloud-manager migrate` 后，使用已核验的云账号按地域扫描 `kubernetes-cluster`。定时计划使用同一资源类型和地域。

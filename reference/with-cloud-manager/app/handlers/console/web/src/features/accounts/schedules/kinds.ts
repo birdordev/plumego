@@ -32,10 +32,14 @@ const scheduleKinds = [
 ]
 
 export function scheduleKindsForProvider(provider: string) {
+  if (provider === 'redfish') return ['bare-metal', 'region']
+  if (provider === 'kubernetes-site') return ['kubernetes-cluster', 'kubernetes-workloads', 'kubernetes-workload-watch']
   return scheduleKinds.filter((kind) => kind !== publicAccessBlockKind || supportsBucketPublicAccessBlock(provider))
 }
 
 export function scheduleKindLabel(kind: string) {
+  if (kind === 'bare-metal') return translate('ui.naked_metal_servers')
+  if (kind === 'kubernetes-cluster') return translate('ui.kubernetes_cluster')
   if (kind === idleScheduleKind) return translate('ui.idle_instance_analysis')
   if (kind === cacheBackupKind) return translate('ui.cache_backups')
   return bucketSettingKinds[kind] ?? databaseObservationKinds[kind] ?? clusterObservationKinds[kind] ?? kind

@@ -163,6 +163,8 @@ platform:
   project-asset-capacity-inventory-evidence: same-project-per-provider-fingerprint-and-freshness-before-during-and-after-query-load
   inventory-dispatch-report: project-scoped-schedule-and-account-lease-and-cooldown-snapshot-with-due-time-pagination
   redfish-inventory: readonly-site-scoped-physical-system-discovery-and-durable-schedule
+  redfish-project-inventory-scheduling: project-api-cli-and-console-with-verified-site-and-bare-metal-scope
+  standalone-kubernetes-site-inventory: verified-unique-anchored-kubernetes-and-k3s-with-project-inventory-snapshots-and-durable-workload-watch
   redfish-power: independently-approved-on-and-graceful-shutdown-with-single-dispatch-and-readback
   redfish-one-time-pxe: independently-approved-conditional-stage-and-cancel-with-readback
   redfish-deployment-receipt: pxe-discovery-and-approval-bound-to-reviewed-deployment-with-project-installer-evidence

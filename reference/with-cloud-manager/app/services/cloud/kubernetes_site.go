@@ -1,0 +1,77 @@
+package cloud
+
+import (
+	"context"
+	"database/sql"
+
+	"with-cloud-manager/internal/controller"
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/provider"
+	"with-cloud-manager/internal/provider/kubernetes"
+)
+
+const KubernetesSiteProfileEnv = "CLOUD_MANAGER_KUBERNETES_SITE_PROFILE"
+
+type KubernetesSiteProfile struct {
+	Ref                string `json:"credential_ref"`
+	CredentialRevision int64  `json:"credential_revision"`
+	Site               string `json:"site"`
+	Name               string `json:"name,omitempty"`
+	kubernetes.Config
+}
+
+func RunKubernetesSite(ctx context.Context, db *sql.DB, args []string, path string) error {
+	var profile KubernetesSiteProfile
+	if err := LoadPrivateProfile(path, &profile); err != nil {
+		return err
+	}
+	if len(args) == 5 && (args[3] != profile.Site || args[4] != string(provider.KubernetesCluster)) {
+		return inventory.ErrInvalidQuery
+	}
+	client, err := kubernetes.NewSite(profile.Config, profile.Site, profile.Name)
+	if err != nil {
+		return err
+	}
+	defer client.CloseIdleConnections()
+	return runInventoryCommand(ctx, db, args, provider.KubernetesSite, profile.Ref, func(ctx context.Context) (inventoryReader, error) {
+		binding, err := identity.NewStore(db).CloudAccountBinding(ctx, args[1], args[2])
+		if err != nil || !profile.matches(binding, client.Identity(), len(args) == 3) {
+			return nil, &provider.Failure{Kind: provider.Unauthorized}
+		}
+		if len(args) == 3 {
+			scope := provider.Scope{Provider: provider.KubernetesSite, RemoteIdentity: client.Identity(), Region: profile.Site, Kind: provider.KubernetesCluster}
+			if _, err := client.Discover(ctx, scope, ""); err != nil {
+				return nil, err
+			}
+		}
+		return client, nil
+	})
+}
+
+func (p KubernetesSiteProfile) matches(binding identity.CloudAccountBinding, remoteIdentity string, verification bool) bool {
+	revision := binding.Revision
+	if verification && binding.Mode == "pending" {
+		revision++
+	}
+	return binding.Provider == provider.KubernetesSite && p.Ref != "" && p.Ref == binding.CredentialRef &&
+		p.CredentialRevision > 0 && p.CredentialRevision == revision &&
+		(binding.RemoteIdentity == remoteIdentity || (verification && binding.Mode == "pending" && binding.RemoteIdentity == ""))
+}
+
+func connectScheduledKubernetesSite(ctx context.Context, db *sql.DB, task controller.Task, path string) (*kubernetes.Site, error) {
+	var profile KubernetesSiteProfile
+	if err := LoadPrivateProfile(path, &profile); err != nil {
+		return nil, err
+	}
+	binding, err := scheduledCloudBinding(ctx, db, task, profile.Ref)
+	if err != nil {
+		return nil, err
+	}
+	remote, valid := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
+	if !valid || task.Key.Region != profile.Site || task.Key.Kind != provider.KubernetesCluster ||
+		(task.TargetID != "" && task.TargetID != profile.IdentityUID) || !profile.matches(binding, remote, false) {
+		return nil, &provider.Failure{Kind: provider.Unauthorized}
+	}
+	return kubernetes.NewSite(profile.Config, profile.Site, profile.Name)
+}
