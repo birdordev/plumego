@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -220,10 +221,7 @@ func testSiteWorkloadRestart(t *testing.T) {
 
 func prepareSiteWorkloadWriter(t *testing.T, collector *workloadFixture, action string) siteWriteFixture {
 	t.Helper()
-	db, api := setupBillingSummary(t)
 	const ref = "site/fixture-writer"
-	scheduleResponse(t, api, http.MethodPost, projectBudgetRoot+"/cloud-accounts", summaryAdmin, "",
-		`{"id":"dev-kube","provider":"kubernetes-site","credential_ref":"`+ref+`"}`, http.StatusCreated)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/version" && r.Header.Get("Authorization") == "Bearer "+workloadBearer {
 			w.Header().Set("Content-Type", "application/json")
@@ -237,6 +235,18 @@ func prepareSiteWorkloadWriter(t *testing.T, collector *workloadFixture, action 
 		collector.serve(t, w, r)
 	}))
 	profile, path := saveLocalKubernetesFixture(t, ref, server)
+	token := scaleFixtureBearer
+	if action == "restart" {
+		token = restartWriterBearer
+	}
+	return prepareSiteWorkloadConnection(t, profile, path, action, token)
+}
+
+func prepareSiteWorkloadConnection(t *testing.T, profile cloud.KubernetesSiteProfile, path, action, writerToken string) siteWriteFixture {
+	t.Helper()
+	db, api := setupBillingSummary(t)
+	scheduleResponse(t, api, http.MethodPost, projectBudgetRoot+"/cloud-accounts", summaryAdmin, "",
+		fmt.Sprintf(`{"id":"dev-kube","provider":"kubernetes-site","credential_ref":%q}`, profile.Ref), http.StatusCreated)
 	verify := []string{"verify-kubernetes-site", "tenant", localKubeAccount}
 	if err := cloud.RunKubernetesSite(t.Context(), db, verify, path); err != nil {
 		t.Fatal(err)
@@ -246,13 +256,12 @@ func prepareSiteWorkloadWriter(t *testing.T, collector *workloadFixture, action 
 	writerPath := filepath.Join(filepath.Dir(path), "workload-writer.json")
 	remote, _ := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
 	writer := cloud.ClusterWorkloadProfile{CloudIdentity: remote, CredentialRevision: profile.CredentialRevision, Config: profile.Config}
+	writer.Token = writerToken
 	if action == "scale" {
 		profile.ScaleWriter = writerPath
-		writer.Token = scaleFixtureBearer
 		saveWorkloadProfile(t, writerPath, cloud.WorkloadScaleProfile{ClusterWorkloadProfile: writer, MaxReplicas: 8})
 	} else {
 		profile.RestartWriter = writerPath
-		writer.Token = restartWriterBearer
 		saveWorkloadProfile(t, writerPath, writer)
 	}
 	saveWorkloadProfile(t, path, profile)
@@ -261,16 +270,21 @@ func prepareSiteWorkloadWriter(t *testing.T, collector *workloadFixture, action 
 		t.Fatal(err)
 	}
 	registerSiteReviewer(t, db)
-	const scheduleBody = `{"kind":"kubernetes-workloads","region":"dev-local","target_id":"anchor-uid","interval_seconds":600,"enabled":true}`
+	scheduleBody := fmt.Sprintf(`{"kind":"kubernetes-workloads","region":%q,"target_id":%q,"interval_seconds":600,"enabled":true}`, profile.Site, profile.IdentityUID)
 	schedule := decodeSchedule(t, scheduleResponse(t, api, http.MethodPost, siteWriteAccountPath+"/inventory-schedules", summaryAdmin, "", scheduleBody, http.StatusCreated))
-	stop, wait := runManagedSchedule(t, db, cloud.InventoryScheduleExecutor(db, map[string]string{ref: path}, nil))
+	profiles := map[string]string{profile.Ref: path}
+	stop, wait := runManagedSchedule(t, db, cloud.InventoryScheduleExecutor(db, profiles, nil))
 	waitSiteScheduleOutcome(t, db, schedule.ID, "success")
 	stop()
 	wait()
-	workloads := readSiteWorkloads(t, api, localKubeWorkloads, http.StatusOK)
+	workloads := readSiteWorkloads(t, api, siteWorkloadURL(profile.IdentityUID), http.StatusOK)
 	manifest := filepath.Join(filepath.Dir(path), "worker.json")
-	saveWorkloadProfile(t, manifest, map[string]string{ref: path})
+	saveWorkloadProfile(t, manifest, profiles)
 	return siteWriteFixture{db: db, api: api, manifest: manifest, writerPath: writerPath, snapshot: workloads.Snapshot, version: `"3"`}
+}
+
+func siteWorkloadURL(cluster string) string {
+	return projectBudgetRoot + "/assets/kubernetes-clusters/" + cluster + "/workloads?account=" + localKubeAccount + "&region=" + localKubeSite
 }
 
 func registerSiteReviewer(t *testing.T, db *sql.DB) {

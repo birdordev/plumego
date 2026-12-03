@@ -4,6 +4,36 @@
 
 [返回验收目录](../../acceptance.md)
 
+## 在临时集群验证扩缩容
+
+在专用的 Kubernetes 或 K3s 测试集群应用 [验收清单](../../app/integration/cloud/testdata/kubernetes-site-scale.yaml)，等待 `cmp-k3s-acceptance` 命名空间下的 `acceptance-scale` 有一个 Ready 副本。清单为盘点和扩缩容分别创建 `inventory-reader`、`scale-writer` 两个 ServiceAccount。分别用 `kubectl create token` 签发短时令牌。验收使用真实 API Server 和本地测试 PostgreSQL。
+
+在权限为 `0600` 的 JSON 文件中填写以下字段。端点必须是测试集群绑定到本机回环地址的 HTTPS 端点。版本取 `kubectl get --raw /version` 返回的完整 `gitVersion`，锚点 UID 取 `cmp-k3s-acceptance-anchor` 命名空间对象。
+
+```json
+{
+  "reader": {
+    "endpoint": "https://127.0.0.1:6443",
+    "ca_pem": "<API Server CA PEM>",
+    "bearer_token": "<inventory-reader 令牌>",
+    "identity_namespace": "cmp-k3s-acceptance-anchor",
+    "identity_uid": "<锚点 UID>",
+    "namespaces": ["cmp-k3s-acceptance"]
+  },
+  "writer_token": "<scale-writer 令牌>",
+  "git_version": "<集群 gitVersion>"
+}
+```
+
+在云管模块目录配置 `CLOUD_MANAGER_TEST_DATABASE_URL`，然后运行以下命令。
+
+```sh
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteWorkloadScale$'
+```
+
+测试验证登记和盘点、实时扩缩容权限预检、自审拒绝、独立审批、Worker 派发与终态，以及两个 Ready 副本的实时收敛报告。测试会修改专用 Deployment 的副本数。重复测试前将其恢复为一个 Ready 副本，或重建临时集群。完成后销毁测试集群和私有配置。
+
 ## 自建集群节点调度验收
 
 在 Kubernetes 或 k3s 环境运行 `cloud-manager migrate`，并部署同一干净 Git 提交构建的 API、Worker 和验收 CLI。发布窗口开始后先重新盘点父集群，刷新 Kubernetes 版本与节点快照。提交节点调度申请并独立审批。操作成功后立即采证，先归档禁用调度，再审批和执行恢复调度。

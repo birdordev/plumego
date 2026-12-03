@@ -1,0 +1,131 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cmp-k3s-acceptance-anchor
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cmp-k3s-acceptance
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: inventory-reader
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: scale-writer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cmp-k3s-acceptance-anchor
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["cmp-k3s-acceptance-anchor"]
+    verbs: ["get"]
+  - nonResourceURLs: ["/version"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cmp-k3s-acceptance-anchor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cmp-k3s-acceptance-anchor
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: inventory-reader
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: scale-writer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: inventory-reader
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    resourceNames: ["acceptance-scale"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: scale-writer
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    resourceNames: ["acceptance-scale"]
+    verbs: ["update"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: inventory-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: inventory-reader
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: inventory-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: scale-writer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: scale-writer
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: scale-writer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-scale
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: acceptance-scale
+  template:
+    metadata:
+      labels:
+        app: acceptance-scale
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: pause
+          image: rancher/mirrored-pause:3.10.2
