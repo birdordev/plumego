@@ -22,7 +22,7 @@ func TestPodEvictionReconcilesLostResponseByOriginalUID(t *testing.T) {
 	config := fixture.config(t)
 	writer := newPodEvictionTestClient(t, config)
 	target := podEvictionTestTarget()
-	send, err := writer.PreparePodEviction(t.Context(), target)
+	send, err := writer.PreparePodEviction(t.Context(), target, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestPodEvictionReconcilesLostResponseByOriginalUID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer observer.CloseIdleConnections()
-	if _, err := observer.PreparePodEviction(t.Context(), target); !provider.IsFailure(err, provider.Unsupported) {
+	if _, err := observer.PreparePodEviction(t.Context(), target, nil); !provider.IsFailure(err, provider.Unsupported) {
 		t.Fatalf("observer can prepare a write: %v", err)
 	}
 	assertPodEvictionState(t, observer, target, provider.EvictionPodTerminating)
@@ -45,7 +45,7 @@ func TestPodEvictionReconcilesLostResponseByOriginalUID(t *testing.T) {
 		f.podUID, f.terminating = "replacement-uid", false
 	})
 	assertPodEvictionState(t, observer, target, provider.EvictionPodAbsent)
-	if _, err := writer.PreparePodEviction(t.Context(), target); !provider.IsFailure(err, provider.PreconditionFailed) {
+	if _, err := writer.PreparePodEviction(t.Context(), target, nil); !provider.IsFailure(err, provider.PreconditionFailed) {
 		t.Fatalf("recreated Pod was targeted: %v", err)
 	}
 	fixture.assertWrites(t, 1)
@@ -68,7 +68,7 @@ func TestPodEvictionPreservesAPIOutcome(t *testing.T) {
 			fixture := &podEvictionFixture{cordoned: true, status: tc.status}
 			client := newPodEvictionTestClient(t, fixture.config(t))
 			target := podEvictionTestTarget()
-			send, err := client.PreparePodEviction(t.Context(), target)
+			send, err := client.PreparePodEviction(t.Context(), target, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -101,12 +101,12 @@ func TestPodEvictionChecksOwnersScopesAndNodeState(t *testing.T) {
 	target := podEvictionTestTarget()
 	foreign := target
 	foreign.Namespace = "foreign"
-	if _, err := client.PreparePodEviction(t.Context(), foreign); !provider.IsFailure(err, provider.Unauthorized) {
+	if _, err := client.PreparePodEviction(t.Context(), foreign, nil); !provider.IsFailure(err, provider.Unauthorized) {
 		t.Fatalf("out-of-scope namespace accepted: %v", err)
 	}
 	foreign = target
 	foreign.Node.Name = "other-node"
-	if _, err := client.PreparePodEviction(t.Context(), foreign); !provider.IsFailure(err, provider.Unauthorized) {
+	if _, err := client.PreparePodEviction(t.Context(), foreign, nil); !provider.IsFailure(err, provider.Unauthorized) {
 		t.Fatalf("out-of-scope node accepted: %v", err)
 	}
 	if _, err := NewPodEvictionClient(config, "development", &PodEvictionWriter{
@@ -115,16 +115,16 @@ func TestPodEvictionChecksOwnersScopesAndNodeState(t *testing.T) {
 		t.Fatalf("reader credential accepted for write: %v", err)
 	}
 	fixture.update(func(f *podEvictionFixture) { f.ownerUID = "copied-owner" })
-	if _, err := client.PreparePodEviction(t.Context(), target); !provider.IsFailure(err, provider.PreconditionFailed) {
+	if _, err := client.PreparePodEviction(t.Context(), target, nil); !provider.IsFailure(err, provider.PreconditionFailed) {
 		t.Fatalf("different owner UID accepted: %v", err)
 	}
 	fixture.update(func(f *podEvictionFixture) { f.ownerUID = "" })
 	fixture.update(func(f *podEvictionFixture) { f.ephemeral = true })
-	if _, err := client.PreparePodEviction(t.Context(), target); !provider.IsFailure(err, provider.PreconditionFailed) {
+	if _, err := client.PreparePodEviction(t.Context(), target, nil); !provider.IsFailure(err, provider.PreconditionFailed) {
 		t.Fatalf("Pod-scoped ephemeral storage was not protected: %v", err)
 	}
 	fixture.update(func(f *podEvictionFixture) { f.ephemeral = false })
-	canceledSend, err := client.PreparePodEviction(t.Context(), target)
+	canceledSend, err := client.PreparePodEviction(t.Context(), target, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestPodEvictionChecksOwnersScopesAndNodeState(t *testing.T) {
 	if err := canceledSend(canceled); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled eviction = %v", err)
 	}
-	send, err := client.PreparePodEviction(t.Context(), target)
+	send, err := client.PreparePodEviction(t.Context(), target, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestPodEvictionChecksAcceptedVersionBeforeWrite(t *testing.T) {
 	client := newPodEvictionTestClient(t, fixture.config(t))
 	target := podEvictionTestTarget()
 	target.KubernetesVersion = accepted
-	send, err := client.PreparePodEviction(t.Context(), target)
+	send, err := client.PreparePodEviction(t.Context(), target, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

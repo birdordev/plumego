@@ -73,7 +73,7 @@ func (c *PodEvictionClient) PreviewNodeDrain(ctx context.Context, target provide
 	return c.reader.PreviewNodeDrain(ctx, target)
 }
 
-func (c *PodEvictionClient) PreparePodEviction(parent context.Context, target provider.PodEvictionTarget) (func(context.Context) error, error) {
+func (c *PodEvictionClient) PreparePodEviction(parent context.Context, target provider.PodEvictionTarget, authorizeWrite func(context.Context) error) (func(context.Context) error, error) {
 	if c.writer == nil {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
@@ -126,6 +126,11 @@ func (c *PodEvictionClient) PreparePodEviction(parent context.Context, target pr
 		}
 		if err := c.writer.checkIdentity(ctx); err != nil {
 			return err
+		}
+		if authorizeWrite != nil {
+			if err := authorizeWrite(ctx); err != nil {
+				return err
+			}
 		}
 		return c.sendPodEviction(ctx, target, body)
 	}, nil

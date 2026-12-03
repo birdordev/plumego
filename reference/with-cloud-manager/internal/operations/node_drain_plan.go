@@ -82,6 +82,10 @@ func checkNodeDrain(ctx context.Context, tx *sql.Tx, w *work) error {
 	if err != nil {
 		return err
 	}
+	return checkNodeDrainTarget(ctx, tx, w, row)
+}
+
+func checkNodeDrainTarget(ctx context.Context, tx *sql.Tx, w *work, row nodeDrainRecord) error {
 	target, beforeWrite, err := resolveApprovedAssetChange(ctx, tx, w, row.scopeID, row.observer, provider.KubernetesCluster)
 	if err != nil {
 		return err

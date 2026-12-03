@@ -26,6 +26,7 @@ export function operationOutcomeLabel(reason?: string) {
     case 'node_drain_observed': return translate('kubernetes.drain.observed')
     case 'node_drain_plan_changed': return translate('kubernetes.drain.plan_changed')
     case 'node_drain_eviction_wait_exhausted':
+    case 'node_drain_dispatch_blocked':
     case 'node_drain_pod_still_present':
     case 'node_drain_node_still_occupied':
     case 'node_drain_read_unavailable': return translate('kubernetes.drain.review')

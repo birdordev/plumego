@@ -25,7 +25,7 @@ const (
 
 type PodEvictor interface {
 	PreviewNodeDrain(ctx context.Context, target NodeDrainTarget) (NodeDrainPreview, error)
-	PreparePodEviction(ctx context.Context, target PodEvictionTarget) (func(context.Context) error, error)
+	PreparePodEviction(ctx context.Context, target PodEvictionTarget, authorizeWrite func(context.Context) error) (func(context.Context) error, error)
 	ObservePodEviction(ctx context.Context, target PodEvictionTarget) (PodEvictionObservation, error)
 	CloseIdleConnections()
 }

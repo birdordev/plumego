@@ -270,6 +270,8 @@ type nodeDrainOperationFixture struct {
 	attemptA, attemptB int
 	goneA, goneB       bool
 	extra              bool
+	writerAnchors      int
+	onWriterAnchor     func(context.Context, int)
 }
 
 func (f *nodeDrainOperationFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -286,6 +288,10 @@ func (f *nodeDrainOperationFixture) serve(t *testing.T, w http.ResponseWriter, r
 	const podRoot = "/api/v1/namespaces/allowed/pods/"
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/namespaces/anchor":
+		if writer && f.onWriterAnchor != nil {
+			f.writerAnchors++
+			f.onWriterAnchor(r.Context(), f.writerAnchors)
+		}
 		writeWorkloadFixture(t, w, map[string]any{"apiVersion": "v1", "kind": "Namespace",
 			"metadata": map[string]string{"name": "anchor", "uid": "anchor-uid"}})
 	case reader && r.Method == http.MethodGet && r.URL.Path == "/api/v1/nodes/server-z":

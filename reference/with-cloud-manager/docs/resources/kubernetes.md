@@ -118,7 +118,7 @@ JSON
 cloud-manager operations drain-node TENANT PROJECT --idempotency-key node-drain-01 --if-match OWNERSHIP_REVISION < drain-request.json
 ```
 
-独立审批后，Worker 首次派发前重新验证预检指纹和完整候选清单，再按稳定顺序逐个执行。每次只处理一个 Pod，派发前保存步骤并复核审批和放量。明确收到 Eviction API 的 429 时，按响应等待后重试。响应丢失后先只读核对原 UID，原 Pod 离开后才继续。若节点有新增待驱逐 Pod，操作转入待复核。操作详情提供逐 Pod 进度和派发尝试次数。人工「重试观测」沿用已存计划，只执行读取核验。 [Eviction API 状态与终止流程](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/#how-api-initiated-eviction-works)
+独立审批后，Worker 首次派发前重新验证预检指纹和完整候选清单，再按稳定顺序逐个执行。每次只处理一个 Pod，先保存派发账本，完成集群预检后，在发送请求前再次核对队列租约、审批、放量、凭据、恢复冻结和已登记的 Pod。已确认拦截且租约仍有效时，本次派发登记撤回，操作进入 `node_drain_dispatch_blocked` 待复核，之前的步骤保留。租约已失效时，接管 Worker 对已登记的步骤只读核对。明确收到 Eviction API 的 429 时，按响应等待后重试。响应丢失后先只读核对原 UID，原 Pod 离开后才继续。若节点有新增待驱逐 Pod，操作转入待复核。操作详情提供逐 Pod 进度和派发尝试次数。人工「重试观测」沿用已存计划，只执行读取核验。 [Eviction API 状态与终止流程](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/#how-api-initiated-eviction-works)
 
 #### 核对节点驱逐的发布证据
 

@@ -60,9 +60,11 @@ func (s Store) loadNodeDrainWork(ctx context.Context, task mq.Task) (nodeDrainRe
 				return err
 			}
 		}
-		err = tx.QueryRowContext(ctx, `SELECT ordinal,namespace,pod_name,pod_uid,phase,sends
+		var armedAt sql.NullTime
+		err = tx.QueryRowContext(ctx, `SELECT ordinal,namespace,pod_name,pod_uid,phase,sends,last_armed_at
 			FROM cmp_node_drain_steps WHERE operation_id=$1 AND phase<>'absent' ORDER BY ordinal LIMIT 1`, task.ID).
-			Scan(&step.Ordinal, &step.Namespace, &step.Name, &step.UID, &step.Phase, &step.Sends)
+			Scan(&step.Ordinal, &step.Namespace, &step.Name, &step.UID, &step.Phase, &step.Sends, &armedAt)
+		step.ArmedAt = armedAt.Time.UTC()
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -86,7 +88,9 @@ func (s Store) dispatchNodeDrainStep(ctx context.Context, task mq.Task, w work, 
 	}
 	target := step.target(plan.NodeDrainTarget)
 	target.KubernetesVersion = plan.KubernetesVersion
-	send, err := client.PreparePodEviction(ctx, target)
+	send, err := client.PreparePodEviction(ctx, target, func(ctx context.Context) error {
+		return s.authorizeNodeDrainWrite(ctx, task, w, plan, step)
+	})
 	switch {
 	case provider.IsFailure(err, provider.Absent) || provider.IsFailure(err, provider.PreconditionFailed):
 		if plan.verified {
@@ -107,6 +111,9 @@ func (s Store) dispatchNodeDrainStep(ctx context.Context, task mq.Task, w work, 
 	sendErr := send(ctx)
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
 	defer cancel()
+	if errors.Is(sendErr, errOperationWriteDenied) {
+		return false, s.recordNodeDrainBlocked(cleanup, task, armed, step)
+	}
 	return s.recordNodeDrainDispatch(cleanup, task, armed, step, sendErr)
 }
 
