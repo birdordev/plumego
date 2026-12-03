@@ -85,6 +85,8 @@ cloud-manager operations bare-metal-pxe TENANT PROJECT --idempotency-key KEY --i
 
 该操作的终态表示启动配置已核对。开机仍走独立的电源审批。站点部署方负责 PXE 服务、隔离网络和安装内容，系统安装结果与清理回收另行验收。[DMTF BootSourceOverride](https://redfish.dmtf.org/schemas/v1/DSP2046_2025.2.html)
 
+应用 `0320_redfish_pxe_evidence` 后，可用 `verify-redfish-hardware` 采集新操作前后的 `boot_override`。报告区分已禁用覆盖、一次性 PXE、其他覆盖和未报告。已有目标配置的零写入回查、以及 ETag 冲突导致未更新的操作，均不能作为成功写入的发布证据。 [Redfish 一次性 PXE 验收](../acceptance/release.md#redfish-一次性-pxe-验收)
+
 ### 裸金属部署与安装收据
 
 应用迁移 `0120_bare_metal_deployments`。先确认一次性 PXE 配置成功，再提交开机申请。在独立开机审批前，由项目管理员关联这两项操作、已选安装镜像的 SHA-256，以及本项目具有只读成员身份的专用安装器服务主体。两个操作必须属于同一账号、站点、物理 UUID 和资产代次。

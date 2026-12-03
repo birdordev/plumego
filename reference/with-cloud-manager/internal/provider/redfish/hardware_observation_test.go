@@ -21,9 +21,12 @@ func TestReadHardwareObservation(t *testing.T) {
 	for _, tt := range []struct {
 		name, fault  string
 		want         provider.FailureKind
+		boot         string
 		managerReads int32
 	}{
 		{name: "physical system observation", managerReads: 2},
+		{name: "stable one-time PXE", fault: "boot-staged", boot: "once-pxe", managerReads: 2},
+		{name: "boot override drift", fault: "boot-drift", want: provider.PreconditionFailed, managerReads: 1},
 		{name: "firmware drift", fault: "firmware", want: provider.PreconditionFailed, managerReads: 2},
 		{name: "protocol version drift", fault: "version", want: provider.PreconditionFailed, managerReads: 2},
 		{name: "service replaced", fault: "service", want: provider.Unauthorized, managerReads: 2},
@@ -68,7 +71,8 @@ func TestReadHardwareObservation(t *testing.T) {
 				return
 			}
 			if err != nil || observed.ServiceUUID != observationServiceUUID || observed.SystemUUID != observationSystemUUID || observed.RedfishVersion != "1.16.0" ||
-				observed.BIOSVersion != "4.15.0" || observed.PowerState != "off" || !slices.Equal(observed.BMCFirmware, []string{"7.1.12.0"}) {
+				observed.BIOSVersion != "4.15.0" || observed.PowerState != "off" || observed.BootOverride != tt.boot ||
+				!slices.Equal(observed.BMCFirmware, []string{"7.1.12.0"}) {
 				t.Fatalf("incomplete hardware observation: %+v %v", observed, err)
 			}
 			encoded, err := json.Marshal(observed)
@@ -135,6 +139,15 @@ func (f *hardwareObservationFixture) serve(t *testing.T, w http.ResponseWriter, 
 		}
 		machine := system{link: link{ID: observationSystem}, UUID: id, Name: "fixture", Type: "Physical", Power: "Off", BIOS: "4.15.0"}
 		machine.Links.ManagedBy = paths
+		switch f.fault {
+		case "boot-staged":
+			machine.Boot = bootOverride{Enabled: "Once", Target: "Pxe"}
+		case "boot-drift":
+			machine.Boot = bootOverride{Enabled: "Disabled"}
+			if count == 2 {
+				machine.Boot = bootOverride{Enabled: "Once", Target: "Pxe"}
+			}
+		}
 		data = machine
 	case observationManager:
 		count := f.managerReads.Add(1)

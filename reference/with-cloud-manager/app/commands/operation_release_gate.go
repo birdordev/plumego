@@ -62,7 +62,8 @@ type operationReleaseResult struct {
 	WorkloadConvergence     *releaseWorkloadConvergenceResult   `json:"workload_convergence,omitempty"`
 	WorkloadRestart         *releaseWorkloadRestartResult       `json:"workload_restart,omitempty"`
 	NodeDrain               *releaseNodeDrainResult             `json:"node_drain,omitempty"`
-	RedfishPower            *releaseRedfishPowerResult          `json:"redfish_power,omitempty"`
+	RedfishPower            *releaseRedfishChangeResult         `json:"redfish_power,omitempty"`
+	RedfishPXE              *releaseRedfishChangeResult         `json:"redfish_pxe,omitempty"`
 	WorkloadRestore         *releaseWorkloadRestoreResult       `json:"workload_restore,omitempty"`
 	ReceiptLossWitness      *releaseReceiptLossWitnessResult    `json:"receipt_loss_witness,omitempty"`
 }
@@ -180,7 +181,8 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		var convergence *releaseWorkloadConvergenceResult
 		var restart *releaseWorkloadRestartResult
 		var drain *releaseNodeDrainResult
-		var redfishPower *releaseRedfishPowerResult
+		var redfishPower *releaseRedfishChangeResult
+		var redfishPXE *releaseRedfishChangeResult
 		var receiptLossWitness *releaseReceiptLossWitnessResult
 		if len(issues) == 0 {
 			ok, checked := providerScopes[c.scope()]
@@ -233,8 +235,15 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 			}
 		}
 		if len(issues) == 0 && entry.RedfishPower != nil {
-			checked := verifyReleaseRedfishPower(archive, policy, c, *entry.RedfishPower, verified)
+			checked := verifyReleaseRedfishChange(archive, policy, c, *entry.RedfishPower, verified)
 			redfishPower = &checked
+			if !checked.Passed {
+				issues = append(issues, checked.Issue)
+			}
+		}
+		if len(issues) == 0 && entry.RedfishPXE != nil {
+			checked := verifyReleaseRedfishChange(archive, policy, c, *entry.RedfishPXE, verified)
+			redfishPXE = &checked
 			if !checked.Passed {
 				issues = append(issues, checked.Issue)
 			}
@@ -252,7 +261,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
 			WorkloadIsolation: isolation, WorkloadAccessPreflight: preflight, WorkloadConvergence: convergence,
-			WorkloadRestart: restart, NodeDrain: drain, RedfishPower: redfishPower, ReceiptLossWitness: receiptLossWitness})
+			WorkloadRestart: restart, NodeDrain: drain, RedfishPower: redfishPower, RedfishPXE: redfishPXE, ReceiptLossWitness: receiptLossWitness})
 		report.Passed = report.Passed && len(issues) == 0
 	}
 	if policy.RequireWorkloadConvergence && !verifyWorkloadRestorations(report.Cases, verifiedOperations) {
@@ -345,13 +354,13 @@ func releaseScopeObserved(ctx context.Context, project *url.URL, policy operatio
 }
 
 type releaseVerifiedOperation struct {
-	operation            operations.Operation
-	binding              *operations.OperationRolloutBinding
-	approvalEvent        operations.OperationEvent
-	dispatchEvent        operations.OperationEvent
-	terminalEvent        operations.OperationEvent
-	receiptLossEvent     operations.OperationEvent
-	redfishPowerReadback releaseReceiptLossReadback
+	operation             operations.Operation
+	binding               *operations.OperationRolloutBinding
+	approvalEvent         operations.OperationEvent
+	dispatchEvent         operations.OperationEvent
+	terminalEvent         operations.OperationEvent
+	receiptLossEvent      operations.OperationEvent
+	redfishChangeReadback releaseReceiptLossReadback
 }
 
 func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operationReleasePolicy, c operationReleaseCase,
@@ -396,7 +405,7 @@ func verifyReadReleaseOperation(ctx context.Context, target *url.URL, policy ope
 	if issue := releaseNodeDrainIntentIssue(policy, c, op); issue != "" {
 		return verified, issue
 	}
-	if issue := releaseRedfishPowerAdmissionIssue(c, op); issue != "" {
+	if issue := releaseRedfishChangeAdmissionIssue(c, op); issue != "" {
 		return verified, issue
 	}
 	verified, issue := verifyReleaseOperationEvents(ctx, target.JoinPath("events"), policy, c, op, token, transport)
@@ -437,7 +446,7 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				dispatchRevision = event.DispatchWorkerRevision
 				verified.dispatchEvent = event
 			}
-			if (c.RequireReceiptLossReadback || requiresRedfishPowerEvidence(c)) && event.Status == "observing" {
+			if (c.RequireReceiptLossReadback || requiresRedfishChangeEvidence(c)) && event.Status == "observing" {
 				readback.observations++
 				readback.observing = event
 			}
@@ -445,7 +454,7 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				event.Status == "queued" && last.Status == "awaiting_approval" && !event.RecordedAt.Before(last.RecordedAt) {
 				workloadApproved = event
 			}
-			if (requiresNodeDrainEvidence(c) || requiresRedfishPowerEvidence(c)) && event.Status == "queued" && last.Status == "awaiting_approval" &&
+			if (requiresNodeDrainEvidence(c) || requiresRedfishChangeEvidence(c)) && event.Status == "queued" && last.Status == "awaiting_approval" &&
 				!event.RecordedAt.Before(last.RecordedAt) {
 				verified.approvalEvent = event
 			}
@@ -478,8 +487,8 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				}
 				verified.receiptLossEvent = readback.observing
 			}
-			if requiresRedfishPowerEvidence(c) {
-				verified.redfishPowerReadback = readback
+			if requiresRedfishChangeEvidence(c) {
+				verified.redfishChangeReadback = readback
 			}
 			verified.terminalEvent = last
 			return verified, ""

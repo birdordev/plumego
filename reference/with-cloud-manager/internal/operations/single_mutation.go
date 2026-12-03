@@ -77,7 +77,12 @@ func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, 
 		return false, s.transition(cleanup, task, "applying", "failed", "bare_metal_deployment_preconditions_unconfirmed", "")
 	}
 	reason = "provider_accepted"
-	if callErr != nil {
+	switch {
+	case bareMetalPXEAction(w.Action) && provider.IsFailure(callErr, provider.BootOverrideAlreadyInState):
+		reason = "boot_override_already_in_state"
+	case bareMetalPXEAction(w.Action) && callErr != nil && !provider.IsFailure(callErr, provider.OutcomeUnknown):
+		reason = "boot_override_not_applied"
+	case callErr != nil:
 		reason = "submission_outcome_unknown"
 	}
 	if callErr != nil || receipt.persist == nil {

@@ -67,8 +67,8 @@ func TestOperationReleaseVerifiesRedfishPower(t *testing.T) {
 			if tc.editReport != nil {
 				tc.editReport(&after)
 			}
-			writeRedfishPowerReports(t, &f, before, after)
-			server := serveRedfishPowerReleaseFixture(t, f, tc.editEvents, tc.editOp)
+			writeRedfishChangeReports(t, &f, before, after)
+			server := serveRedfishChangeReleaseFixture(t, f, tc.editEvents, tc.editOp)
 			report, err := f.run(t, server, nil, nil)
 			if tc.issue == "" {
 				if err != nil || !report.Passed || len(report.Cases) != 2 || report.Cases[0].RedfishPower == nil ||
@@ -99,8 +99,8 @@ func TestOperationReleaseRequiresRedfishPowerReports(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, before, after := redfishPowerReleaseFixture(t, false)
-			writeRedfishPowerReports(t, &f, before, after)
-			server := serveRedfishPowerReleaseFixture(t, f, nil, nil)
+			writeRedfishChangeReports(t, &f, before, after)
+			server := serveRedfishChangeReleaseFixture(t, f, nil, nil)
 			tc.edit(&f)
 			if report, err := f.run(t, server, nil, nil); err == nil || report.Passed {
 				t.Fatalf("accepted incomplete evidence: %+v %v", report, err)
@@ -111,42 +111,56 @@ func TestOperationReleaseRequiresRedfishPowerReports(t *testing.T) {
 
 func redfishPowerReleaseFixture(t *testing.T, lost bool) (releaseGateFixture, cloud.RedfishHardwareEvidence, cloud.RedfishHardwareEvidence) {
 	t.Helper()
+	if lost {
+		return redfishChangeReleaseFixture(t, "power-on-bare-metal", "receipt-lost")
+	}
+	return redfishChangeReleaseFixture(t, "shutdown-bare-metal", "accepted")
+}
+
+func redfishChangeReleaseFixture(t *testing.T, action, outcome string) (releaseGateFixture, cloud.RedfishHardwareEvidence, cloud.RedfishHardwareEvidence) {
+	t.Helper()
 	const device = "10101010-2121-4343-8282-545454545454"
 	const service = "6dfa9bd0-98bf-49a1-ad93-a98567937e16"
 	const version = "1.16.0"
 	f := newReleaseGateFixture(t)
 	f.policy.RequireAPIRevision, f.policy.RequireWorkerRevision = true, true
 	f.headers = func(_ *http.Request, h http.Header) { h.Set(models.BuildRevisionHeader, f.policy.Revision) }
-	action, outcome := "shutdown-bare-metal", "accepted"
-	if lost {
-		action, outcome = "power-on-bare-metal", "receipt-lost"
-	}
+	transition := redfishChangeTransition(action)
 	for i := range f.policy.Cases {
 		c := &f.policy.Cases[i]
 		c.Provider, c.Action, c.Region, c.ProviderAPIVersion = provider.Redfish, action, "site-a", version
 		c.Target = &releaseOperationTarget{ResourceKind: provider.BareMetal, AssetID: device}
-		c.RedfishPower = &releaseRedfishPowerCase{ServiceUUID: service, BIOSVersion: "3.2.1", BMCFirmware: []string{"7.1.12.0"}}
+		change := &releaseRedfishChangeCase{ServiceUUID: service, BIOSVersion: "3.2.1", BMCFirmware: []string{"7.1.12.0"}}
+		if transition.pxe {
+			c.RedfishPXE = change
+		} else {
+			c.RedfishPower = change
+		}
 		if c.ExpectedStatus == "succeeded" {
-			c.RedfishPower.DispatchOutcome = outcome
+			change.DispatchOutcome = outcome
 		}
 		f.records[i].AssetID, f.records[i].ProviderAPIVersion, f.records[i].ProviderRequestID = device, version, ""
 	}
-	from, to, _ := redfishPowerTransition(action)
 	c := f.policy.Cases[0]
+	change := c.redfishChange()
 	before := cloud.RedfishHardwareEvidence{
 		Version: 1, Tenant: f.policy.Tenant, Project: f.policy.Project, Provider: c.Provider, Account: c.Account, Site: c.Region,
 		CredentialRevision: 3, OwnershipRevision: 2, BuildRevision: f.policy.Revision,
 		StartedAt: f.policy.From.Add(time.Second), CheckedAt: f.policy.From.Add(2 * time.Second),
-		Observation: redfish.HardwareObservation{ServiceUUID: service, SystemUUID: device, RedfishVersion: version, BIOSVersion: c.RedfishPower.BIOSVersion,
-			BMCFirmware: slices.Clone(c.RedfishPower.BMCFirmware), PowerState: from},
+		Observation: redfish.HardwareObservation{ServiceUUID: service, SystemUUID: device, RedfishVersion: version, BIOSVersion: change.BIOSVersion,
+			BMCFirmware: slices.Clone(change.BMCFirmware), PowerState: transition.before},
 	}
 	after := before
-	after.Observation.PowerState = to
+	after.Observation.PowerState = transition.after
+	if transition.pxe {
+		before.Observation.PowerState, after.Observation.PowerState = "off", "off"
+		before.Observation.BootOverride, after.Observation.BootOverride = transition.before, transition.after
+	}
 	after.StartedAt, after.CheckedAt = before.StartedAt.Add(2*time.Minute), before.CheckedAt.Add(2*time.Minute)
 	return f, before, after
 }
 
-func writeRedfishPowerReports(t *testing.T, f *releaseGateFixture, before, after cloud.RedfishHardwareEvidence) {
+func writeRedfishChangeReports(t *testing.T, f *releaseGateFixture, before, after cloud.RedfishHardwareEvidence) {
 	t.Helper()
 	file := func(name string, report cloud.RedfishHardwareEvidence) releaseArtifact {
 		t.Helper()
@@ -154,20 +168,31 @@ func writeRedfishPowerReports(t *testing.T, f *releaseGateFixture, before, after
 		writeReleaseFixture(t, f.root, name, data)
 		return releaseArtifact{Path: name, SHA256: releaseSHA256(data)}
 	}
-	f.records[0].RedfishPower = &releaseRedfishPowerArchive{Before: file("power-before.json", before), After: file("power-after.json", after)}
+	proofs := &releaseRedfishChangeArchive{Before: file("redfish-before.json", before), After: file("redfish-after.json", after)}
+	if f.policy.Cases[0].RedfishPXE != nil {
+		f.records[0].RedfishPXE = proofs
+	} else {
+		f.records[0].RedfishPower = proofs
+	}
 }
 
-func serveRedfishPowerReleaseFixture(t *testing.T, f releaseGateFixture, editEvents func([]operations.OperationEvent),
+func serveRedfishChangeReleaseFixture(t *testing.T, f releaseGateFixture, editEvents func([]operations.OperationEvent),
 	editOp func(*operations.Operation)) *httptest.Server {
 	t.Helper()
 	c := f.policy.Cases[0]
+	transition := redfishChangeTransition(c.Action)
 	return serveReleaseFixture(t, f, func(r *http.Request, data any) (int, any) {
 		if op, ok := data.(operations.Operation); ok {
 			op.ResourceKind = provider.BareMetal
-			op.BareMetalPowerAdmission = &operations.BareMetalPowerAdmission{CredentialRevision: 3, OwnershipRevision: 2,
-				CurrentRemoteIdentity: "redfish:" + c.RedfishPower.ServiceUUID + ":" + c.Region}
+			admission := &operations.BareMetalChangeAdmission{CredentialRevision: 3, OwnershipRevision: 2,
+				CurrentRemoteIdentity: "redfish:" + c.redfishChange().ServiceUUID + ":" + c.Region}
+			if transition.pxe {
+				op.BareMetalPXEAdmission = admission
+			} else {
+				op.BareMetalPowerAdmission = admission
+			}
 			if op.Status == "succeeded" {
-				op.OutcomeReason, op.BareMetalPowerAdmission.IndependentlyApproved = "desired_state_observed", true
+				op.OutcomeReason, admission.IndependentlyApproved = transition.terminalReason, true
 				if editOp != nil {
 					editOp(&op)
 				}
@@ -176,7 +201,7 @@ func serveRedfishPowerReleaseFixture(t *testing.T, f releaseGateFixture, editEve
 		}
 		if strings.HasSuffix(r.URL.Path, "/op-succeeded/events") {
 			reason := "provider_accepted"
-			if c.RedfishPower.DispatchOutcome == "receipt-lost" {
+			if c.redfishChange().DispatchOutcome == "receipt-lost" {
 				reason = "submission_outcome_unknown"
 			}
 			recorded := func(reason string) *operations.OperationEventPowerEvidence {
@@ -188,7 +213,7 @@ func serveRedfishPowerReleaseFixture(t *testing.T, f releaseGateFixture, editEve
 				{Sequence: 11, Status: "queued", RecordedAt: created.Add(time.Second)},
 				{Sequence: 12, Status: "applying", RecordedAt: created.Add(2 * time.Second), DispatchWorkerRevision: f.policy.Revision, PowerEvidence: recorded("dispatch_recorded")},
 				{Sequence: 13, Status: "observing", RecordedAt: created.Add(3 * time.Second), PowerEvidence: recorded(reason)},
-				{Sequence: 14, Status: "succeeded", RecordedAt: created.Add(time.Minute), PowerEvidence: recorded("desired_state_observed")},
+				{Sequence: 14, Status: "succeeded", RecordedAt: created.Add(time.Minute), PowerEvidence: recorded(transition.terminalReason)},
 			}
 			if editEvents != nil {
 				editEvents(events)

@@ -24,6 +24,7 @@ type HardwareObservation struct {
 	BIOSVersion    string   `json:"bios_version,omitempty"`
 	BMCFirmware    []string `json:"bmc_firmware_versions"`
 	PowerState     string   `json:"power_state"`
+	BootOverride   string   `json:"boot_override,omitempty"`
 }
 
 func (o HardwareObservation) VersionsValid() bool {
@@ -95,7 +96,8 @@ func (c *Client) ReadHardwareObservation(parent context.Context, scope provider.
 		return HardwareObservation{}, err
 	}
 	if latest.Type != "Physical" || !strings.EqualFold(latest.UUID, id) ||
-		latest.BIOS != machine.BIOS || latest.status() != machine.status() {
+		latest.BIOS != machine.BIOS || latest.status() != machine.status() ||
+		latest.Boot.observation() != machine.Boot.observation() {
 		return HardwareObservation{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	confirmed, err := c.observeManagers(ctx, managerCollection, resource, latest)
@@ -110,7 +112,7 @@ func (c *Client) ReadHardwareObservation(parent context.Context, scope provider.
 		return HardwareObservation{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	observed := HardwareObservation{ServiceUUID: c.config.UUID, SystemUUID: id, RedfishVersion: root.Version,
-		BIOSVersion: machine.BIOS, PowerState: machine.status()}
+		BIOSVersion: machine.BIOS, PowerState: machine.status(), BootOverride: machine.Boot.observation()}
 	for _, manager := range confirmed {
 		if manager.Kind == "BMC" {
 			observed.BMCFirmware = append(observed.BMCFirmware, manager.Firmware)

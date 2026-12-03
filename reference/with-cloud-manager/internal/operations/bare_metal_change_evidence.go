@@ -11,8 +11,9 @@ import (
 )
 
 const RedfishPowerEvidenceMigration = "0319_redfish_power_evidence"
+const RedfishPXEEvidenceMigration = "0320_redfish_pxe_evidence"
 
-type BareMetalPowerAdmission struct {
+type BareMetalChangeAdmission struct {
 	CredentialRevision    int64  `json:"credential_revision,string"`
 	OwnershipRevision     int64  `json:"ownership_revision,string"`
 	CurrentRemoteIdentity string `json:"current_remote_identity,omitempty"`
@@ -20,11 +21,12 @@ type BareMetalPowerAdmission struct {
 	DeploymentBoot        bool   `json:"deployment_boot"`
 }
 
-func readBareMetalPowerAdmission(ctx context.Context, tx *sql.Tx, actor identity.Scope, op *Operation) error {
-	if op.ResourceKind != provider.BareMetal || (op.Action != powerOnBareMetal && op.Action != shutdownBareMetal) {
+func readBareMetalChangeAdmission(ctx context.Context, tx *sql.Tx, actor identity.Scope, op *Operation) error {
+	pxe := bareMetalPXEAction(op.Action)
+	if op.ResourceKind != provider.BareMetal || (!pxe && op.Action != powerOnBareMetal && op.Action != shutdownBareMetal) {
 		return nil
 	}
-	var admission BareMetalPowerAdmission
+	var admission BareMetalChangeAdmission
 	err := tx.QueryRowContext(ctx, `SELECT o.credential_revision,o.ownership_revision,
 		CASE WHEN a.provider='redfish' AND a.credential_revision=o.credential_revision
 			AND a.mode IN ('read_only','write_enabled') THEN COALESCE(a.remote_identity,'') ELSE '' END,
@@ -49,6 +51,10 @@ func readBareMetalPowerAdmission(ctx context.Context, tx *sql.Tx, actor identity
 			admission.CurrentRemoteIdentity = ""
 		}
 	}
-	op.BareMetalPowerAdmission = &admission
+	if pxe {
+		op.BareMetalPXEAdmission = &admission
+	} else {
+		op.BareMetalPowerAdmission = &admission
+	}
 	return nil
 }

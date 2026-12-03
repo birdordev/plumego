@@ -50,7 +50,8 @@ type Input struct {
 type Operation struct {
 	RolloutBinding                  *OperationRolloutBinding       `json:"rollout_binding,omitempty"`
 	PowerCorrectionIntent           *PowerCorrectionIntent         `json:"power_correction_intent,omitempty"`
-	BareMetalPowerAdmission         *BareMetalPowerAdmission       `json:"bare_metal_power_admission,omitempty"`
+	BareMetalPowerAdmission         *BareMetalChangeAdmission      `json:"bare_metal_power_admission,omitempty"`
+	BareMetalPXEAdmission           *BareMetalChangeAdmission      `json:"bare_metal_pxe_admission,omitempty"`
 	BareMetalDeployment             *BareMetalDeploymentView       `json:"bare_metal_deployment,omitempty"`
 	InstanceRetirementIntent        *InstanceRetirementView        `json:"instance_retirement_intent,omitempty"`
 	CacheRenameIntent               *CacheRenameView               `json:"cache_rename_intent,omitempty"`
@@ -432,6 +433,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, RedfishPowerEvidenceMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, RedfishPXEEvidenceMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, WorkloadHPAPreflightEvidenceMigration); err != nil {
 		return err
 	}
@@ -788,7 +792,7 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 		if err := readPowerCorrection(ctx, tx, &op); err != nil {
 			return err
 		}
-		if err := readBareMetalPowerAdmission(ctx, tx, actor, &op); err != nil {
+		if err := readBareMetalChangeAdmission(ctx, tx, actor, &op); err != nil {
 			return err
 		}
 		return setCancellationCapability(ctx, tx, actor, requester, &op)

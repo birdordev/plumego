@@ -317,6 +317,12 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 成功用例的待签记录在 `redfish_power.before` 和 `redfish_power.after` 各填报告的相对 `path` 与 `sha256`。填入物理系统 `asset_id`，留空 `provider_request_id`。门禁核对签名、同一套设备和凭据绑定、电源状态确实改变、当前归属、独立审批、单次派发、回执状态与终态。设备已经处于目标状态时，仍可正常完成只读对账，账本标记 `power_already_in_state`，该记录不得用于证明写入。诊断见 `cases[].redfish_power` 和 `cases[].issues`。实际写入次数和访客关机结果由审阅人在签名前对照原始记录。
 
+### Redfish 一次性 PXE 验收
+
+执行 `cloud-manager migrate` 应用 `0320_redfish_pxe_evidence`，升级 API 和 Worker。为 `stage-bare-metal-pxe` 与 `cancel-bare-metal-pxe` 分别采集新操作。两次 [硬件采证](../virtualization/bare-metal.md#版本与物理系统核验) 都应来自同一台处于关机状态的设备。配置时 `boot_override` 从 `disabled` 变为 `once-pxe`，撤销时顺序相反。一次性覆盖由 Redfish 设备在成功启动后消费，采证须在另行发起开机前完成。 [DMTF Redfish 数据模型](https://redfish.dmtf.org/schemas/DSP0268_2026.1.html)
+
+批准策略沿用裸金属电源的设备、构建和版本字段，改用 `redfish_pxe` 指定服务 UUID、固件及回执预期。签名记录在 `redfish_pxe.before` 和 `redfish_pxe.after` 分别绑定报告相对路径和 SHA-256。门禁核对独立审批、单次派发、回执类别、关机状态与实际覆盖位变化。设备已满足目标状态、强 ETag 被拒、持续覆盖和缺失启动态均不能替代成功写入证据。诊断见 `cases[].redfish_pxe`。在签名前对照 BMC 或隔离测试代理的原始记录，确认每次成功变更恰好发出一次带 `If-Match` 的 PATCH，并验证配置撤销与原有启动顺序。
+
 ### Kubernetes 工作负载扩缩容发布证据
 
 `scale-workload` 用例须在批准策略中指定实际的 `provider_api_version`，并填写 `workload_scale`。以下示例批准在某个集群中将指定 Deployment 从 0 调整为 4。每个已批准的厂商、账号、地域、版本、父集群和工作负载类型组合都须有通过门禁的成功用例。

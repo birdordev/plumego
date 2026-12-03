@@ -22,6 +22,19 @@ var strongETag = regexp.MustCompile(`^"[!#-~]{1,256}"$`)
 
 func (b bootOverride) oncePXE() bool { return b.Enabled == "Once" && b.Target == "Pxe" }
 
+func (b bootOverride) observation() string {
+	switch {
+	case b.Enabled == "Disabled":
+		return "disabled"
+	case b.oncePXE():
+		return "once-pxe"
+	case b.Enabled == "":
+		return ""
+	default:
+		return "other"
+	}
+}
+
 func (c PowerOperator) PrepareBareMetalPXE(ctx context.Context, scope provider.Scope, id, action string) (func(context.Context) (string, error), error) {
 	if !c.config.AllowPXE {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
@@ -46,8 +59,11 @@ func (c PowerOperator) PrepareBareMetalPXE(ctx context.Context, scope provider.S
 			return "", pxeConflict()
 		}
 		payload, needed, err := pxeChange(latest, action)
-		if err != nil || !needed {
+		if err != nil {
 			return "", err
+		}
+		if !needed {
+			return "", &provider.Failure{Kind: provider.BootOverrideAlreadyInState}
 		}
 		return "", c.patchBoot(ctx, resource, latest.etag, payload)
 	}, nil
@@ -113,6 +129,8 @@ func (c PowerOperator) patchBoot(ctx context.Context, target *url.URL, etag stri
 	switch response.StatusCode {
 	case http.StatusOK, http.StatusAccepted, http.StatusNoContent:
 		return nil
+	case http.StatusConflict, http.StatusPreconditionFailed:
+		return pxeConflict()
 	default:
 		return &provider.Failure{Kind: provider.OutcomeUnknown}
 	}

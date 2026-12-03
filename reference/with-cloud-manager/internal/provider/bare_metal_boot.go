@@ -7,6 +7,8 @@ const (
 	CancelBareMetalPXE = "cancel-bare-metal-pxe"
 )
 
+const BootOverrideAlreadyInState FailureKind = "boot_override_already_in_state"
+
 type BareMetalBootOperator interface {
 	PrepareBareMetalPXE(context.Context, Scope, string, string) (func(context.Context) (string, error), error)
 	ObserveBareMetalPXE(context.Context, Scope, string, string) (bool, error)
