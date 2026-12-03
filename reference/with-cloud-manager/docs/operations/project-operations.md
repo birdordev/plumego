@@ -59,6 +59,8 @@ cloud-manager operations get-review-batch-receipt TENANT PROJECT --idempotency-k
 
 部署前运行 `cloud-manager migrate` 应用 `0311_operation_approval_batches`。
 
+配置 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL`（或对应的 `_FILE`）时，提交和查询都要等物理备库核对相同的项目、审批人、幂等键、请求指纹及完整回执后才返回 200。备库故障、重放落后或记录不一致时，两条接口均返回 503。此时主库可能已提交决定或开始执行已批准的操作。使用原幂等键再次查询，或按原清单重试提交，以取回同一回执。备库只读账号需对 `cmp_operation_approval_batches` 有 `SELECT` 权限。
+
 ### 项目操作配额
 
 运行 `migrate` 应用 `0173_operation_budget` 后，项目成员可在操作记录中打开「查看项目配额」，或请求 `GET /v1/tenants/{tenant}/projects/{project}/operation-budget`。响应从同一数据库快照返回活跃操作数、受管实例预留数和各自上限。未配置时两项上限均为 100，已有账本数值在升级时保留。

@@ -117,6 +117,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 	store := inventory.NewStore(db)
 	auditStore := audit.NewStore(db)
 	operationStore := operations.NewStore(db)
+	batchReviewer := operations.NewBatchReviewer(operationStore, standby)
 	buildRevision := models.CurrentBuildRevision()
 	if buildRevision != "" {
 		if err := app.Use(projectReadBuildRevision(buildRevision)); err != nil {
@@ -282,8 +283,8 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Get(operationhttp.OperationEventStreamRoute, stream),
 		app.Get(operationhttp.ProjectOperationsRoute+"/:operation/events", operationhttp.OperationEventsHandler(operationStore, app.Logger())),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/approval", approve),
-		app.Post(operationhttp.OperationApprovalBatchesRoute, operationhttp.OperationApprovalBatchHandler(operationStore, app.Logger())),
-		app.Get(operationhttp.OperationApprovalBatchReceiptRoute, operationhttp.OperationApprovalBatchReceiptHandler(operationStore, app.Logger())),
+		app.Post(operationhttp.OperationApprovalBatchesRoute, operationhttp.OperationApprovalBatchHandler(batchReviewer, app.Logger())),
+		app.Get(operationhttp.OperationApprovalBatchReceiptRoute, operationhttp.OperationApprovalBatchReceiptHandler(batchReviewer, app.Logger())),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/resolution", resolve),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/retry-observation", retryObservation),
 		app.Post(operationhttp.ProjectOperationsRoute+"/:operation/cancellation", operationhttp.CancelOperationHandler(operationStore, app.Logger())),

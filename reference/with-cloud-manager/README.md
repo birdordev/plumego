@@ -51,7 +51,7 @@ go test -race -timeout 25m ./...
 
 高可用部署可使用写入端点，或在连接串中列出候选节点并设置 `target_session_attrs=read-write`。提升备库前先隔离旧主。发布前可执行 [PostgreSQL 同步备库提升演练](docs/acceptance/local-recovery.md#postgresql-同步备库提升演练) 和 [PostgreSQL 时间点恢复演练](docs/acceptance/local-recovery.md#postgresql-时间点恢复演练)。[PostgreSQL 连接属性](https://www.postgresql.org/docs/current/libpq-connect.html)
 
-API 可通过 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL` 或 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL_FILE` 启用操作受理备库核验。连接串指向操作主库的物理备库，可列出主备候选节点。备库角色只需对 `cmp_instance_operations`、`cmp_operation_batches` 和 `cmp_operation_batch_items` 具备 `SELECT` 权限。启用后，`/readyz` 同时检查备库连接的角色、持久化设置和读取权限。备库须保持恢复状态并启用 `fsync`。
+API 可通过 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL` 或 `CLOUD_MANAGER_OPERATION_STANDBY_DATABASE_URL_FILE` 启用操作受理和批量审批的备库核验。连接串指向操作主库的物理备库，可列出主备候选节点。备库须保持恢复状态并启用 `fsync`。备库角色需要读取 `cmp_instance_operations`、`cmp_operation_batches`、`cmp_operation_batch_items` 和 `cmp_operation_approval_batches`。已有部署先在主库应用 `0311_operation_approval_batches` 并补齐授权，等待备库重放后再升级 API。启用后，`/readyz` 检查备库角色、持久化设置和四张表的读取权限。
 
 操作账本的单笔、服务目录发起和批次受理须从备库核对项目范围、操作标识、账号、地域、资源类型、动作、受理时间及目标云盘后才返回 `202`。回执已包含资产 ID 时，备库也必须确认该 ID。创建时尚未分配资产 ID 的回执允许备库已重放后续的分配结果。批次还须核对整批成员及顺序。备库未追平、记录不一致或备库不可用时，API 返回 `503`，主库可能已经提交并开始执行。保留原请求与 `Idempotency-Key` 重试即可继续取得同一回执。未配置此连接时沿用现有主库提交规则。[操作受理备库核验演练](docs/acceptance/local-recovery.md#操作受理备库核验)
 

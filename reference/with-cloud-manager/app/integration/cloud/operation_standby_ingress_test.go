@@ -16,7 +16,6 @@ import (
 	"github.com/birdordev/plumego/x/gateway"
 
 	"with-cloud-manager/app/models"
-	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 )
 
@@ -31,7 +30,7 @@ func TestAcceptanceOperationStandbyIngress(t *testing.T) {
 	cloud := seedPITRPower(t, source)
 	pitrExec(t, source, `CREATE ROLE admission_reader LOGIN;
 		GRANT USAGE ON SCHEMA public TO admission_reader;
-		GRANT SELECT ON cmp_instance_operations, cmp_operation_batches, cmp_operation_batch_items TO admission_reader`)
+		GRANT SELECT ON cmp_instance_operations, cmp_operation_batches, cmp_operation_batch_items, cmp_operation_approval_batches TO admission_reader`)
 	replica := startCloudFailoverStandby(t, primary, standby, source)
 
 	writer := failoverURL(t, primary)
@@ -82,9 +81,10 @@ func TestAcceptanceOperationStandbyIngress(t *testing.T) {
 	if err := json.NewDecoder(accepted.Body).Decode(&response); err != nil {
 		t.Fatal(err)
 	}
-	scope := identity.Scope{Tenant: "tenant", Project: "project"}
-	durable, err := operations.NewStore(replica).Get(t.Context(), pitrServiceToken, scope, id)
-	if err != nil || response.Data.ID != id || !response.Data.CreatedAt.Equal(durable.CreatedAt) {
+	var durableCreatedAt time.Time
+	err = replica.QueryRowContext(t.Context(), `SELECT created_at FROM cmp_instance_operations
+		WHERE pg_is_in_recovery() AND (tenant_id,project_id,operation_id)=('tenant','project',$1)`, id).Scan(&durableCreatedAt)
+	if err != nil || response.Data.ID != id || !response.Data.CreatedAt.Equal(durableCreatedAt) {
 		t.Fatalf("gateway returned a different receipt from the one verified on the standby: err=%v", err)
 	}
 	if got := accepted.Header.Get("Location"); got != rolloutOperations+"/"+id {

@@ -129,6 +129,7 @@ platform:
   project-operation-approval-deadlines: opt-in-admission-snapshot-with-database-approval-fence-and-bounded-expiry
   project-operation-review-queue: reviewer-bound-keyset-pages-ordered-by-active-deadline-then-age
   project-operation-review-batch: atomic-instance-decisions-with-snapshot-checks-and-reviewer-scoped-receipts
+  project-operation-review-batch-standby: optional-durable-standby-verification-of-the-exact-request-hash-and-ordered-receipt-on-submit-and-lookup
   inventory-account-dispatch: cross-replica-single-account-lease-least-recently-claimed-priority-and-shared-throttle-cooldown
   inventory-tenant-dispatch: durable-least-recently-claimed-tenant-rotation-before-account-and-plan-priority
   inventory-staleness-alerts: current-credential-full-scan-and-specialized-success-evidence

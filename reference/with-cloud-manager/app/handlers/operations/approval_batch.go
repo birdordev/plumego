@@ -20,7 +20,7 @@ const OperationApprovalBatchesPath = "operation-approval-batches"
 const OperationApprovalBatchesRoute = "/v1/tenants/:tenant/projects/:project/" + OperationApprovalBatchesPath
 const OperationApprovalBatchReceiptRoute = OperationApprovalBatchesRoute + "/" + AdmissionReceiptPath
 
-func OperationApprovalBatchHandler(store operations.Store, logger plumelog.StructuredLogger) http.Handler {
+func OperationApprovalBatchHandler(reviewer operations.BatchReviewer, logger plumelog.StructuredLogger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, authenticated := transport.RequestCredential(r)
@@ -41,7 +41,7 @@ func OperationApprovalBatchHandler(store operations.Store, logger plumelog.Struc
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		scope := identity.Scope{Tenant: router.Param(r, "tenant"), Project: router.Param(r, "project")}
-		receipt, err := store.ReviewBatch(ctx, token, scope, keys[0], input)
+		receipt, err := reviewer.ReviewBatch(ctx, token, scope, keys[0], input)
 		if err != nil {
 			writeApprovalBatchError(w, r, err, logger)
 			return
@@ -52,8 +52,8 @@ func OperationApprovalBatchHandler(store operations.Store, logger plumelog.Struc
 	})
 }
 
-func OperationApprovalBatchReceiptHandler(store operations.Store, logger plumelog.StructuredLogger) http.Handler {
-	return serveOperationRequestQuery(admissionReceiptKey, store.ReviewBatchReceipt, logger)
+func OperationApprovalBatchReceiptHandler(reviewer operations.BatchReviewer, logger plumelog.StructuredLogger) http.Handler {
+	return serveOperationRequestQuery(admissionReceiptKey, reviewer.ReviewBatchReceipt, logger)
 }
 
 func writeApprovalBatchError(w http.ResponseWriter, r *http.Request, err error, logger plumelog.StructuredLogger) {
@@ -92,15 +92,18 @@ func OperationApprovalBatchOpenAPI(hints map[string]openapi.Op, readAuth, writeA
 	receipt := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"id": openapi.String, "decision": openapi.String, "items": {Type: "array", Items: &receiptItem},
 	}}
-	hints["GET "+OperationApprovalBatchReceiptRoute] = admissionReceiptOpenAPI("getOperationApprovalBatchReceipt", "The requesting reviewer's immutable committed batch decision on the PostgreSQL primary.", receipt, readAuth)
-	write := admissionReceiptOpenAPI("reviewOperationBatch", "Atomically recorded decision and resulting states, in request order.", receipt, writeAuth)
+	unavailable := openapi.Response{Description: "The operation approval store is unavailable or the configured standby could not verify the committed receipt. Retry with the original key."}
+	read := admissionReceiptOpenAPI("getOperationApprovalBatchReceipt", "The requesting reviewer's immutable committed batch decision, verified on the durable standby when configured.", receipt, readAuth)
+	read.Responses["503"] = unavailable
+	hints["GET "+OperationApprovalBatchReceiptRoute] = read
+	write := admissionReceiptOpenAPI("reviewOperationBatch", "Atomically recorded decision and resulting states in request order, verified on the durable standby when configured.", receipt, writeAuth)
 	delete(write.Responses, "404")
 	write.Responses["400"] = openapi.Response{Description: "Invalid key, body, or batch item"}
 	write.Responses["409"] = openapi.Response{Description: "Conflicting key, expired approval, or current approval policy blocks an item"}
 	write.Responses["412"] = openapi.Response{Description: "An operation or its resource has changed since review"}
 	write.Responses["413"] = openapi.Response{Description: "Approval batch body exceeds the byte limit"}
 	write.Responses["415"] = openapi.Response{Description: "Approval batch body requires a JSON media type"}
-	write.Responses["503"] = openapi.Response{Description: "Operation approval store unavailable"}
+	write.Responses["503"] = unavailable
 	item := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"id": openapi.String, "observed_at": {Type: "string", Format: "date-time"},
 	}}

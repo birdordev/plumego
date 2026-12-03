@@ -149,6 +149,17 @@ CLOUD_MANAGER_TEST_STANDBY_BINARY=/tmp/cloud-manager-standby go test -race -coun
 
 暂停重放期间网关返回 503，客户端即使带同名请求头也无法取得备库核验标记。追平后沿用原幂等键，网关返回原操作、`Location` 和唯一的核验标记，并保留候选二进制提供的干净 Git 构建版本。仅把主库配为备库时，存活检查成功，就绪和操作受理均返回 503。目标部署使用实际入口复验响应头和连接路由。
 
+### 批量审批备库核验
+
+在云管模块使用同一套 PostgreSQL 工具运行以下演练。
+
+```sh
+CLOUD_MANAGER_TEST_FAILOVER=1 go test -race -count=1 -timeout=120s \
+  ./app/integration/cloud -run '^TestAcceptanceOperationStandbyApprovalBatch$' -v
+```
+
+演练先确认缺少审批回执表读取权限时 API 的就绪探针返回 503。授权重放后暂停备库，使用主库本地提交两项审批。此时主库已存在两项审批、两个队列任务和一份回执，提交和查询都返回 503。备库追平后，两条接口返回同一回执。只改主库回执的批内操作顺序或请求指纹，核验返回 503。恢复一致后停止旧主并提升备库，检查两项审批、队列任务及回执仍在。补齐新备库后用原幂等键从同一个 API 取得原回执。
+
 ### 受理归档库切换与重投
 
 沿用上述 PostgreSQL 工具，在云管模块运行以下命令。

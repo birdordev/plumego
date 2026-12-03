@@ -27,7 +27,8 @@ func (s AdmissionStandby) Ready(ctx context.Context) bool {
 	err := s.db.QueryRowContext(ctx, `SELECT `+pgstandby.DurableRead+`
 		AND has_table_privilege('cmp_instance_operations','SELECT')
 		AND has_table_privilege('cmp_operation_batches','SELECT')
-		AND has_table_privilege('cmp_operation_batch_items','SELECT')`).Scan(&ready)
+		AND has_table_privilege('cmp_operation_batch_items','SELECT')
+		AND has_table_privilege('cmp_operation_approval_batches','SELECT')`).Scan(&ready)
 	return err == nil && ready
 }
 

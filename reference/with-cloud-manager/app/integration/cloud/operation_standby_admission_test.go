@@ -45,7 +45,7 @@ func TestAcceptanceOperationStandbyAdmission(t *testing.T) {
 		cloud.provider, cloud.region, cloud.volumeID(), replacementVolume)
 	pitrExec(t, source, `CREATE ROLE admission_reader LOGIN;
 		GRANT USAGE ON SCHEMA public TO admission_reader;
-		GRANT SELECT ON cmp_instance_operations, cmp_operation_batches, cmp_operation_batch_items TO admission_reader`)
+		GRANT SELECT ON cmp_instance_operations, cmp_operation_batches, cmp_operation_batch_items, cmp_operation_approval_batches TO admission_reader`)
 	sink, err := delivery.NewDestination(delivery.Config{ID: "standby-admission", Tenant: "tenant", Project: "project",
 		Endpoint: "https://receiver.invalid/events", Secret: "fixture-standby-receipt-key-with-more-than-32-bytes", IncludeAdmissions: true})
 	if err != nil {

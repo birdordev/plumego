@@ -45,6 +45,15 @@ type BatchApprovalReceipt struct {
 	Items    []BatchApprovalResult `json:"items"`
 }
 
+type BatchReviewer struct {
+	store   Store
+	standby AdmissionStandby
+}
+
+func NewBatchReviewer(store Store, standby AdmissionStandby) BatchReviewer {
+	return BatchReviewer{store: store, standby: standby}
+}
+
 func (input BatchApprovalInput) normalized() (BatchApprovalInput, error) {
 	if len(input.Items) == 0 || len(input.Items) > MaxBatchItems || (input.Decision != "approve" && input.Decision != "reject") {
 		return BatchApprovalInput{}, ErrInvalid
@@ -85,7 +94,7 @@ func validBatchApprovalAction(name string) bool {
 	}
 }
 
-func (s Store) ReviewBatch(ctx context.Context, token string, scope identity.Scope, key string, input BatchApprovalInput) (BatchApprovalReceipt, error) {
+func (b BatchReviewer) ReviewBatch(ctx context.Context, token string, scope identity.Scope, key string, input BatchApprovalInput) (BatchApprovalReceipt, error) {
 	if !ValidOperationIdempotencyKey(key) {
 		return BatchApprovalReceipt{}, ErrInvalid
 	}
@@ -99,9 +108,11 @@ func (s Store) ReviewBatch(ctx context.Context, token string, scope identity.Sco
 	}
 	digest := sha256.Sum256(raw)
 	var receipt BatchApprovalReceipt
+	var reviewer identity.Scope
 	err = pgretry.Retry(ctx, func(ctx context.Context) error {
-		return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-			reviewer, err := operationActor(ctx, tx, token, scope, identity.Approve)
+		return dbutil.WithTransaction(ctx, b.store.db, nil, func(tx *sql.Tx) error {
+			var err error
+			reviewer, err = operationActor(ctx, tx, token, scope, identity.Approve)
 			if err != nil {
 				return err
 			}
@@ -124,7 +135,7 @@ func (s Store) ReviewBatch(ctx context.Context, token string, scope identity.Sco
 			if !errors.Is(err, ErrAdmissionReceiptNotFound) {
 				return err
 			}
-			receipt, err = s.applyBatchApproval(ctx, tx, reviewer, input)
+			receipt, err = b.store.applyBatchApproval(ctx, tx, reviewer, input)
 			if err != nil {
 				return err
 			}
@@ -139,6 +150,9 @@ func (s Store) ReviewBatch(ctx context.Context, token string, scope identity.Sco
 		})
 	})
 	if err != nil {
+		return BatchApprovalReceipt{}, err
+	}
+	if err := b.standby.verifyBatchApproval(ctx, reviewer, key, digest[:], receipt); err != nil {
 		return BatchApprovalReceipt{}, err
 	}
 	return receipt, nil
@@ -162,20 +176,29 @@ func (s Store) applyBatchApproval(ctx context.Context, tx *sql.Tx, reviewer iden
 	return receipt, nil
 }
 
-func (s Store) ReviewBatchReceipt(ctx context.Context, token string, scope identity.Scope, key string) (BatchApprovalReceipt, error) {
+func (b BatchReviewer) ReviewBatchReceipt(ctx context.Context, token string, scope identity.Scope, key string) (BatchApprovalReceipt, error) {
 	if !ValidOperationIdempotencyKey(key) {
 		return BatchApprovalReceipt{}, ErrInvalidQuery
 	}
 	var receipt BatchApprovalReceipt
-	err := pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) error {
-		reviewer, err := operationActor(ctx, tx, token, scope, identity.Approve)
+	var reviewer identity.Scope
+	var digest []byte
+	err := pgstandby.WithPrimaryRead(ctx, b.store.db, func(tx *sql.Tx) error {
+		var err error
+		reviewer, err = operationActor(ctx, tx, token, scope, identity.Approve)
 		if err != nil {
 			return err
 		}
-		receipt, _, err = loadBatchApproval(ctx, tx, reviewer, key)
+		receipt, digest, err = loadBatchApproval(ctx, tx, reviewer, key)
 		return err
 	})
-	return receipt, err
+	if err != nil {
+		return BatchApprovalReceipt{}, err
+	}
+	if err := b.standby.verifyBatchApproval(ctx, reviewer, key, digest, receipt); err != nil {
+		return BatchApprovalReceipt{}, err
+	}
+	return receipt, nil
 }
 
 func loadBatchApproval(ctx context.Context, tx *sql.Tx, reviewer identity.Scope, key string) (BatchApprovalReceipt, []byte, error) {
