@@ -84,7 +84,9 @@ JSON
 
 独立审批后，Worker 先核对节点 UID 和当前调度状态，再按远端资源版本条件写入。同一集群的活动变更串行执行。恢复调度要求节点为 Ready。禁用调度会保留已有 Pod，适合进入维护前停止接收新调度。响应丢失时凭同一操作的标记和节点状态进行只读核验。操作进入待复核后，审批人可通过「重试观测」恢复核验。节点列表按盘点计划刷新，操作详情单独显示写入核验的结果。 [Kubernetes 条件更新](https://kubernetes.io/docs/reference/using-api/api-concepts/#updates-to-existing-resources)
 
-发布验收使用 `verify-node-scheduling` 从独立节点读取身份采证，需额外允许该身份读取 `/version`。应用 `0322_node_scheduling_admission_version` 后重新盘点再提交验收操作，让受理账本保存版本与观测时间。先归档禁用调度证据，再提交恢复调度。每次采证都核对节点 UID、调度状态和同一操作的远端标记。 [自建集群节点调度验收](../acceptance/kubernetes.md#自建集群节点调度验收)
+节点读取身份需要对 `/version` 执行 `get`。对于已记录受理版本的请求，Worker 在准备派发和发送 PATCH 前核对实时 `gitVersion`，包括 K3s 后缀。版本不符时不发送写入，应刷新集群和节点快照后重新申请、审批。最后一次远端核验之后，Worker 再检查任务租约、审批、放量和恢复冻结。应用版本记录迁移前已受理的请求按节点标识、对象版本和授权核验。已发出的操作只读核对节点和操作标记，恢复调度只在实际状态可调度且节点为 Ready 时结案。
+
+发布验收使用 `verify-node-scheduling` 从独立节点读取身份采证。应用 `0322_node_scheduling_admission_version` 后重新盘点再提交验收操作，让受理账本保存版本与观测时间。先归档禁用调度证据，再提交恢复调度。每次采证都核对节点 UID、调度状态和同一操作的远端标记。 [自建集群节点调度验收](../acceptance/kubernetes.md#自建集群节点调度验收)
 
 #### 节点驱逐预检
 

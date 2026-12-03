@@ -1,8 +1,10 @@
 package kubernetes
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -19,7 +21,7 @@ func TestNodeSchedulingConvergenceAfterLostResponse(t *testing.T) {
 	config := fixture.config(t)
 	client := newNodeSchedulingTestClient(t, config)
 	change := provider.NodeSchedulingChange{UID: "node-uid", Name: "dev-node", Unschedulable: true}
-	apply, err := client.PrepareNodeScheduling(t.Context(), change, "cordon-operation")
+	apply, err := client.PrepareNodeScheduling(t.Context(), change, provider.NodeSchedulingDispatch{OperationID: "cordon-operation"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +36,7 @@ func TestNodeSchedulingConvergenceAfterLostResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer observer.CloseIdleConnections()
-	if _, err := observer.PrepareNodeScheduling(t.Context(), change, "cordon-operation"); !provider.IsFailure(err, provider.Unsupported) {
+	if _, err := observer.PrepareNodeScheduling(t.Context(), change, provider.NodeSchedulingDispatch{OperationID: "cordon-operation"}); !provider.IsFailure(err, provider.Unsupported) {
 		t.Fatalf("observer can prepare a mutation: %v", err)
 	}
 	assertNodeObservation(t, observer, change, "other-operation", provider.ActionPending)
@@ -44,13 +46,20 @@ func TestNodeSchedulingConvergenceAfterLostResponse(t *testing.T) {
 	fixture.dropResponse = false
 	fixture.mu.Unlock()
 	change.Unschedulable = false
-	apply, err = client.PrepareNodeScheduling(t.Context(), change, "uncordon-operation")
+	apply, err = client.PrepareNodeScheduling(t.Context(), change, provider.NodeSchedulingDispatch{OperationID: "uncordon-operation"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := apply(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	fixture.mu.Lock()
+	fixture.ready = "False"
+	fixture.mu.Unlock()
+	assertNodeObservation(t, observer, change, "uncordon-operation", provider.ActionPending)
+	fixture.mu.Lock()
+	fixture.ready = "True"
+	fixture.mu.Unlock()
 	assertNodeObservation(t, observer, change, "uncordon-operation", provider.ActionSucceeded)
 	fixture.mu.Lock()
 	fixture.wrongAnchor = true
@@ -62,6 +71,53 @@ func TestNodeSchedulingConvergenceAfterLostResponse(t *testing.T) {
 	defer fixture.mu.Unlock()
 	if fixture.writes != 2 {
 		t.Fatalf("expected one patch per operation, got %d", fixture.writes)
+	}
+}
+
+func TestNodeSchedulingFencesClusterUpgradeAndWriteAuthorization(t *testing.T) {
+	const admitted = "v1.31.4+k3s1"
+	const upgraded = "v1.31.4+k3s2"
+	fixture := nodeWriteFixture{ready: "True", gitVersion: upgraded}
+	client := newNodeSchedulingTestClient(t, fixture.config(t))
+	change := provider.NodeSchedulingChange{UID: "node-uid", Name: "dev-node", Unschedulable: true}
+	denied := errors.New("fixture write authorization was revoked")
+	guardCalls := 0
+	dispatch := provider.NodeSchedulingDispatch{
+		OperationID: "cordon-operation", KubernetesVersion: admitted,
+		BeforeWrite: func(context.Context) error {
+			guardCalls++
+			return denied
+		},
+	}
+	if apply, err := client.PrepareNodeScheduling(t.Context(), change, dispatch); apply != nil || !provider.IsFailure(err, provider.PreconditionFailed) {
+		t.Fatalf("preflight accepted a different K3s version: %v", err)
+	}
+	setVersion := func(version string) {
+		fixture.mu.Lock()
+		defer fixture.mu.Unlock()
+		fixture.gitVersion = version
+	}
+	setVersion(admitted)
+	apply, err := client.PrepareNodeScheduling(t.Context(), change, dispatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setVersion(upgraded)
+	if _, err := apply(t.Context()); !provider.IsFailure(err, provider.PreconditionFailed) || guardCalls != 0 {
+		t.Fatalf("dispatch accepted a version change after preflight: %v, guard calls %d", err, guardCalls)
+	}
+	setVersion(admitted)
+	apply, err = client.PrepareNodeScheduling(t.Context(), change, dispatch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := apply(t.Context()); !errors.Is(err, denied) || guardCalls != 1 {
+		t.Fatalf("dispatch bypassed the final authorization check: %v, guard calls %d", err, guardCalls)
+	}
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	if fixture.writes != 0 {
+		t.Fatalf("rejected scheduling requests reached the server: %d", fixture.writes)
 	}
 }
 
@@ -82,7 +138,7 @@ func TestNodeSchedulingChecksTargetAndVersion(t *testing.T) {
 		t.Run(test.name+"-"+test.uid, func(t *testing.T) {
 			_, err := client.PrepareNodeScheduling(t.Context(), provider.NodeSchedulingChange{
 				UID: test.uid, Name: test.name, Unschedulable: true,
-			}, "operation")
+			}, provider.NodeSchedulingDispatch{OperationID: "operation"})
 			if !provider.IsFailure(err, test.kind) {
 				t.Fatalf("invalid target returned %v", err)
 			}
@@ -92,7 +148,7 @@ func TestNodeSchedulingChecksTargetAndVersion(t *testing.T) {
 		t.Fatal("the reader token was accepted for writes")
 	}
 	change := provider.NodeSchedulingChange{UID: "node-uid", Name: "dev-node", Unschedulable: true}
-	apply, err := client.PrepareNodeScheduling(t.Context(), change, "stale-operation")
+	apply, err := client.PrepareNodeScheduling(t.Context(), change, provider.NodeSchedulingDispatch{OperationID: "stale-operation"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +164,7 @@ func TestNodeSchedulingChecksTargetAndVersion(t *testing.T) {
 	fixture.ready, fixture.cordoned = "False", true
 	fixture.mu.Unlock()
 	change.Unschedulable = false
-	if _, err := client.PrepareNodeScheduling(t.Context(), change, "unsafe-operation"); !provider.IsFailure(err, provider.PreconditionFailed) {
+	if _, err := client.PrepareNodeScheduling(t.Context(), change, provider.NodeSchedulingDispatch{OperationID: "unsafe-operation"}); !provider.IsFailure(err, provider.PreconditionFailed) {
 		t.Fatalf("unready node reopened for scheduling: %v", err)
 	}
 	fixture.mu.Lock()
@@ -138,6 +194,7 @@ func newNodeSchedulingTestClient(t *testing.T, config Config) *NodeSchedulingCli
 type nodeWriteFixture struct {
 	mu               sync.Mutex
 	ready, operation string
+	gitVersion       string
 	cordoned         bool
 	dropResponse     bool
 	versionAdvanced  bool
@@ -162,6 +219,10 @@ func (f *nodeWriteFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Re
 	defer f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	auth := r.Header.Get("Authorization")
+	if r.Method == http.MethodGet && r.URL.Path == "/version" && auth == "Bearer "+testNodeReadToken {
+		writeNodeFixture(t, w, map[string]string{"gitVersion": f.gitVersion})
+		return
+	}
 	if r.Method == http.MethodGet && r.URL.Path == "/api/v1/namespaces/anchor" {
 		if auth != "Bearer "+testNodeReadToken && auth != "Bearer "+testNodeWriteToken {
 			t.Error("unexpected anchor credential")

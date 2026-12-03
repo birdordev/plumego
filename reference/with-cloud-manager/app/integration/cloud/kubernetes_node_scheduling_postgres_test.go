@@ -2,6 +2,7 @@ package cloudtest
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
@@ -23,6 +25,7 @@ import (
 const siteNodeWriteToken = "fixture-node-maintenance-writer"
 const siteNodeSchedulingPath = projectBudgetRoot + "/kubernetes-nodes/scheduling"
 const nodeChangeAnnotation = "cloud-manager.plumego.io/node-scheduling-operation"
+const allowSiteNodeScheduling = `{"rules":[{"region":"dev-local","action":"set-node-scheduling"}]}`
 
 func TestAcceptanceKubernetesNodeScheduling(t *testing.T) {
 	t.Run("cordon", func(t *testing.T) { testSiteNodeScheduling(t, true) })
@@ -43,8 +46,7 @@ func testSiteNodeScheduling(t *testing.T, desired bool) {
 		UID: "server-uid", Name: "server-z", Unschedulable: &desired,
 	}
 	submitSiteWorkloadOperation(t, site.api, siteNodeSchedulingPath, "node-denied", site.version, input, http.StatusForbidden)
-	const allow = `{"rules":[{"region":"dev-local","action":"set-node-scheduling"}]}`
-	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allow, http.StatusOK)
+	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allowSiteNodeScheduling, http.StatusOK)
 	submitSiteWorkloadOperation(t, site.api, siteNodeSchedulingPath, "node-wrong-revision", `"2"`, input, http.StatusPreconditionFailed)
 	stale := input
 	stale.Snapshot = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
@@ -61,7 +63,8 @@ func testSiteNodeScheduling(t *testing.T, desired bool) {
 	if reason := waitWorkloadScale(t, site.db, frozen.ID, "failed"); reason != "dispatch_unavailable" {
 		t.Fatalf("revoked policy did not fence the approved task: %s", reason)
 	}
-	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"2"`, allow, http.StatusOK)
+	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"2"`, allowSiteNodeScheduling, http.StatusOK)
+	assertStaleSiteNodeSchedulingVersion(t, site, &fixture, input)
 	op := submitSiteNodeCLIOperation(t, site.api, input)
 	replay := submitSiteWorkloadOperation(t, site.api, siteNodeSchedulingPath, "node-cli", site.version, input, http.StatusAccepted)
 	if replay.ID != op.ID {
@@ -106,6 +109,75 @@ func testSiteNodeScheduling(t *testing.T, desired bool) {
 	defer fixture.mu.Unlock()
 	if fixture.writes != 1 || fixture.operation != op.ID || fixture.unschedulable != desired {
 		t.Fatalf("write was not reconciled exactly once: writes=%d, marker=%s", fixture.writes, fixture.operation)
+	}
+}
+
+func assertStaleSiteNodeSchedulingVersion(t *testing.T, site siteWriteFixture, fixture *siteNodeSchedulingFixture,
+	input operations.NodeSchedulingInput,
+) {
+	t.Helper()
+	op := submitSiteWorkloadOperation(t, site.api, siteNodeSchedulingPath, "node-admission-version", site.version, input, http.StatusAccepted)
+	fixture.mu.Lock()
+	fixture.readVersion = "v1.31.4+k3s2"
+	fixture.mu.Unlock()
+	approveSiteWorkload(t, site.api, op.ID, siteReviewerToken, http.StatusOK)
+	if reason := waitWorkloadScale(t, site.db, op.ID, "failed"); reason != "node_scheduling_preconditions_unconfirmed" {
+		t.Fatalf("cluster upgrade did not fence the approved task: %s", reason)
+	}
+	var dispatches int
+	if err := site.db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_instance_operation_events
+		WHERE operation_id=$1 AND status='applying'`, op.ID).Scan(&dispatches); err != nil || dispatches != 0 {
+		t.Fatalf("version mismatch was recorded as a dispatch: %d %v", dispatches, err)
+	}
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	fixture.readVersion = ""
+	if fixture.writes != 0 {
+		t.Fatalf("version mismatch reached Kubernetes: %d writes", fixture.writes)
+	}
+}
+
+func TestAcceptanceKubernetesNodeSchedulingRechecksAuthorizationBeforeWrite(t *testing.T) {
+	reached := make(chan struct{})
+	proceed := make(chan struct{})
+	fixture := siteNodeSchedulingFixture{}
+	site := prepareSiteNodeScheduler(t, &fixture)
+	fixture.mu.Lock()
+	fixture.onVersion = func(ctx context.Context, read int) {
+		if read == 2 {
+			close(reached)
+			select {
+			case <-proceed:
+			case <-ctx.Done():
+			}
+		}
+	}
+	fixture.mu.Unlock()
+	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allowSiteNodeScheduling, http.StatusOK)
+	input := operations.NodeSchedulingInput{
+		Account: localKubeAccount, Region: localKubeSite, AssetID: "anchor-uid", Snapshot: site.snapshot,
+		UID: "server-uid", Name: "server-z", Unschedulable: new(true),
+	}
+	op := submitSiteWorkloadOperation(t, site.api, siteNodeSchedulingPath, "node-final-write-guard", site.version, input, http.StatusAccepted)
+	approveSiteWorkload(t, site.api, op.ID, siteReviewerToken, http.StatusOK)
+	stop := startWorkloadScaleWorker(t, site.db, site.manifest)
+	defer stop()
+	func() {
+		defer close(proceed)
+		select {
+		case <-reached:
+		case <-time.After(10 * time.Second):
+			t.Fatal("worker did not reach the final remote version check")
+		}
+		scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"1"`, `{"rules":[]}`, http.StatusOK)
+	}()
+	if reason := waitWorkloadScale(t, site.db, op.ID, "failed"); reason != "dispatch_unavailable" {
+		t.Fatalf("revocation after remote preflight did not fence the write: %s", reason)
+	}
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	if fixture.writes != 0 {
+		t.Fatalf("revoked operation reached Kubernetes: %d writes", fixture.writes)
 	}
 }
 
@@ -238,6 +310,8 @@ type siteNodeSchedulingFixture struct {
 	unschedulable bool
 	blockReader   bool
 	readVersion   string
+	versionReads  int
+	onVersion     func(context.Context, int)
 	recovery      *convergenceFixture
 }
 
@@ -257,8 +331,14 @@ func (f *siteNodeSchedulingFixture) serve(t *testing.T, w http.ResponseWriter, r
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/version" && (normal || reader):
 		version := testNodeSchedulingVersion
-		if reader && f.readVersion != "" {
-			version = f.readVersion
+		if reader {
+			f.versionReads++
+			if f.onVersion != nil {
+				f.onVersion(r.Context(), f.versionReads)
+			}
+			if f.readVersion != "" {
+				version = f.readVersion
+			}
 		}
 		writeWorkloadFixture(t, w, map[string]string{"gitVersion": version})
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/namespaces/anchor" && (normal || reader || writer):

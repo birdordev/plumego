@@ -37,7 +37,8 @@ func (s Store) authorizeOperationWrite(ctx context.Context, task mq.Task, intent
 			current.databaseBackup != intent.databaseBackup || !current.databaseRecovery.Equal(intent.databaseRecovery) ||
 			current.cacheBackup != intent.cacheBackup || current.cacheBackupProvider != intent.cacheBackupProvider ||
 			current.cacheRecovery != intent.cacheRecovery || current.cacheRecoveryToken != intent.cacheRecoveryToken ||
-			current.cacheRecoveryBatchDigest != intent.cacheRecoveryBatchDigest {
+			current.cacheRecoveryBatchDigest != intent.cacheRecoveryBatchDigest ||
+			(intent.NodeSchedulingIntent != nil && (current.NodeSchedulingIntent == nil || *current.NodeSchedulingIntent != *intent.NodeSchedulingIntent)) {
 			return ErrConflict
 		}
 		var allowed bool

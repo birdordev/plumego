@@ -26,8 +26,14 @@ func (o NodeSchedulingObservation) Matches(change NodeSchedulingChange, operatio
 		(o.Ready == "True" || (change.Unschedulable && (o.Ready == "False" || o.Ready == "Unknown")))
 }
 
+type NodeSchedulingDispatch struct {
+	OperationID       string
+	KubernetesVersion string
+	BeforeWrite       func(context.Context) error
+}
+
 type NodeScheduler interface {
-	PrepareNodeScheduling(context.Context, NodeSchedulingChange, string) (func(context.Context) (string, error), error)
+	PrepareNodeScheduling(context.Context, NodeSchedulingChange, NodeSchedulingDispatch) (func(context.Context) (string, error), error)
 	ObserveNodeScheduling(context.Context, NodeSchedulingChange, string) (ActionResult, error)
 	CloseIdleConnections()
 }

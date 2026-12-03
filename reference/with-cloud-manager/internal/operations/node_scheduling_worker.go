@@ -31,9 +31,13 @@ func (s Store) processNodeScheduling(ctx context.Context, task mq.Task, w work) 
 		return true, nil
 	}
 	defer client.CloseIdleConnections()
-	change := w.NodeSchedulingIntent.NodeSchedulingChange
+	intent := w.NodeSchedulingIntent
+	change := intent.NodeSchedulingChange
 	if dispatch {
-		apply, err := client.PrepareNodeScheduling(ctx, change, w.ID)
+		apply, err := client.PrepareNodeScheduling(ctx, change, provider.NodeSchedulingDispatch{
+			OperationID: w.ID, KubernetesVersion: intent.KubernetesVersion,
+			BeforeWrite: func(ctx context.Context) error { return s.authorizeOperationWrite(ctx, task, w) },
+		})
 		return s.dispatchSingleMutation(ctx, task, w, apply, err, "node_scheduling")
 	}
 	if w.Status == "applying" {

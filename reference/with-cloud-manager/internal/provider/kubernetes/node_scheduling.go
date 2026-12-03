@@ -59,12 +59,18 @@ func (c *NodeSchedulingClient) CloseIdleConnections() {
 	}
 }
 
-func (c *NodeSchedulingClient) PrepareNodeScheduling(ctx context.Context, change provider.NodeSchedulingChange, operation string) (func(context.Context) (string, error), error) {
+func (c *NodeSchedulingClient) PrepareNodeScheduling(ctx context.Context, change provider.NodeSchedulingChange,
+	dispatch provider.NodeSchedulingDispatch,
+) (func(context.Context) (string, error), error) {
 	if c.writer == nil {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
+	operation := dispatch.OperationID
 	if _, allowed := c.allowed[change.Name]; !allowed || !change.Valid() || !provider.ValidWorkloadUID(operation) {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
+	}
+	if err := c.checkNodeSchedulingVersion(ctx, dispatch.KubernetesVersion); err != nil {
+		return nil, err
 	}
 	node, state, err := c.readNode(ctx, change)
 	if err != nil {
@@ -91,8 +97,30 @@ func (c *NodeSchedulingClient) PrepareNodeScheduling(ctx context.Context, change
 		if !sent.CompareAndSwap(false, true) {
 			return "", &provider.Failure{Kind: provider.PreconditionFailed}
 		}
+		if err := c.checkNodeSchedulingVersion(ctx, dispatch.KubernetesVersion); err != nil {
+			return "", &provider.Failure{Kind: provider.PreconditionFailed}
+		}
+		if dispatch.BeforeWrite != nil {
+			if err := dispatch.BeforeWrite(ctx); err != nil {
+				return "", err
+			}
+		}
 		return "", c.patchNodeScheduling(ctx, change, operation, version, body)
 	}, nil
+}
+
+func (c *NodeSchedulingClient) checkNodeSchedulingVersion(ctx context.Context, expected string) error {
+	if expected == "" {
+		return nil
+	}
+	version, err := c.reader.readGitVersion(ctx)
+	if err != nil {
+		return err
+	}
+	if version != expected {
+		return &provider.Failure{Kind: provider.PreconditionFailed}
+	}
+	return nil
 }
 
 func (c *NodeSchedulingClient) patchNodeScheduling(ctx context.Context, change provider.NodeSchedulingChange, operation, version string, body []byte) error {
@@ -125,7 +153,8 @@ func (c *NodeSchedulingClient) ObserveNodeScheduling(ctx context.Context, change
 	if err != nil {
 		return "", err
 	}
-	if node.Metadata.Annotations.SchedulingOperation == operation && state.Unschedulable == change.Unschedulable {
+	if node.Metadata.Annotations.SchedulingOperation == operation && state.Unschedulable == change.Unschedulable &&
+		(change.Unschedulable || state.Ready == "True") {
 		return provider.ActionSucceeded, nil
 	}
 	return provider.ActionPending, nil
