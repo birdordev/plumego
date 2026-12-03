@@ -75,6 +75,19 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
 
 ## 自建集群节点调度验收
 
+### 在临时集群演练禁用与恢复调度
+
+使用只有一个节点的专用集群，节点名设为 `cmp-k3s-acceptance-node`。应用前面的 [扩缩容清单](../../app/integration/cloud/testdata/kubernetes-site-scale.yaml) 和 [节点调度清单](../../app/integration/cloud/testdata/kubernetes-site-node-scheduling.yaml)，等待节点 Ready 且可调度，`acceptance-scale` 有一个 Ready 副本。在同一个私有 JSON 中填写 `node_reader_token` 和 `node_writer_token`，分别为清单中的 `node-reader` 和 `node-writer` 签发短时令牌。节点写权限限定到该验收节点。原有工作负载读取和测试扩缩容令牌仍分别使用各自的身份。
+
+```sh
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteNodeScheduling$'
+```
+
+验收先盘点节点，独立审批禁用调度，再审批恢复调度。两次请求都向真实 API Server 各发一次条件 PATCH，并在接收成功响应时通过代理断开客户端连接。撤下本轮写入配置后，验证 Worker 只读结案，采证核对节点 UID、操作标记、集群版本、审批和派发事件。禁用期间，原 Pod 持续就绪，新增副本待调度。恢复后，新增副本成功调度，两个 Pod 的就绪状态和控制器副本数都进入恢复报告。 [Kubernetes 节点调度](https://kubernetes.io/docs/concepts/architecture/nodes/#manual-node-administration)
+
+### 采集目标环境证据
+
 在 Kubernetes 或 k3s 环境运行 `cloud-manager migrate`，并部署同一干净 Git 提交构建的 API、Worker 和验收 CLI。发布窗口开始后先重新盘点父集群，刷新 Kubernetes 版本与节点快照。提交节点调度申请并独立审批。操作成功后立即采证，先归档禁用调度，再审批和执行恢复调度。
 
 ```sh

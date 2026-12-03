@@ -31,6 +31,8 @@ type liveKubernetesFixture struct {
 	Reader            kubernetes.Config `json:"reader"`
 	WriterToken       string            `json:"writer_token"`
 	RestartWriter     string            `json:"restart_writer_token,omitempty"`
+	NodeReader        string            `json:"node_reader_token,omitempty"`
+	NodeWriter        string            `json:"node_writer_token,omitempty"`
 	GitVersion        string            `json:"git_version"`
 	VerifyStatefulSet bool              `json:"verify_statefulset,omitempty"`
 	VerifyWatch       bool              `json:"verify_watch,omitempty"`

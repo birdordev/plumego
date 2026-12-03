@@ -2,21 +2,15 @@ package cloudtest
 
 import (
 	"encoding/json"
-	"encoding/pem"
-	"errors"
 	"net/http"
-	"net/http/httptest"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"slices"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
-	"with-cloud-manager/internal/provider/kubernetes"
 )
 
 func TestAcceptanceLiveKubernetesSiteWorkloadRestart(t *testing.T) {
@@ -51,7 +45,7 @@ func runLiveKubernetesRestart(t *testing.T, fixture liveKubernetesFixture, name,
 	reader := newLiveKubernetesReader(t, fixture.Reader)
 	originalPod := liveRestartPodUID(t, reader, name)
 	targetPath := "/apis/apps/v1/namespaces/" + liveKubernetesNamespace + "/" + resource + "/" + name
-	config, wire := liveRestartResponseLoss(t, fixture.Reader, reader.client.Transport, targetPath)
+	config, wire := liveKubernetesPatchResponseLoss(t, fixture.Reader, reader.client.Transport, targetPath)
 	site := prepareLiveKubernetesWrite(t, config, "restart", fixture.RestartWriter)
 	cluster := config.IdentityUID
 	items := readSiteWorkloads(t, site.api, siteWorkloadURL(cluster), http.StatusOK).Workloads
@@ -109,53 +103,4 @@ func liveRestartPodUID(t *testing.T, reader liveKubernetesReader, name string) s
 		t.Fatalf("expected exactly one active Kubernetes Pod for %s: %v", name, err)
 	}
 	return list.Items[0].Metadata.UID
-}
-
-type liveRestartTraffic struct {
-	patches atomic.Int32
-	dropped atomic.Int32
-}
-
-func liveRestartResponseLoss(t *testing.T, config kubernetes.Config, transport http.RoundTripper,
-	targetPath string,
-) (kubernetes.Config, *liveRestartTraffic) {
-	t.Helper()
-	upstream, err := url.Parse(config.Endpoint)
-	if err != nil {
-		t.Fatal("invalid Kubernetes acceptance endpoint")
-	}
-	wire := new(liveRestartTraffic)
-	drop := errors.New("discard the accepted restart response")
-	proxy := &httputil.ReverseProxy{
-		Rewrite:   func(req *httputil.ProxyRequest) { req.SetURL(upstream) },
-		Transport: transport,
-		ModifyResponse: func(response *http.Response) error {
-			if response.Request.Method == http.MethodPatch && response.StatusCode == http.StatusOK &&
-				wire.dropped.CompareAndSwap(0, 1) {
-				return drop
-			}
-			return nil
-		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			if errors.Is(err, drop) {
-				panic(http.ErrAbortHandler)
-			}
-			http.Error(w, "Kubernetes test upstream unavailable", http.StatusBadGateway)
-		},
-	}
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPatch {
-			wire.patches.Add(1)
-			if r.URL.Path != targetPath {
-				t.Error("restart attempted to patch an unexpected Kubernetes object")
-				w.WriteHeader(http.StatusForbidden)
-				return
-			}
-		}
-		proxy.ServeHTTP(w, r)
-	}))
-	t.Cleanup(server.Close)
-	config.Endpoint = server.URL
-	config.CA = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
-	return config, wire
 }

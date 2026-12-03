@@ -1,10 +1,8 @@
 package cloudtest
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -23,8 +21,6 @@ import (
 	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/provider/kubernetes"
 )
-
-const liveDeploymentCollection = "/apis/apps/v1/namespaces/" + liveKubernetesNamespace + "/deployments"
 
 func TestAcceptanceLiveKubernetesSiteWorkloadWatch(t *testing.T) {
 	fixture := loadLiveKubernetesFixture(t)
@@ -56,7 +52,7 @@ func TestAcceptanceLiveKubernetesSiteWorkloadWatch(t *testing.T) {
 		t.Fatal("interrupted watch replaced the published snapshot")
 	}
 
-	changeLiveWatchReplicas(t, reader, fixture.WriterToken, 2)
+	changeLiveDeploymentReplicas(t, reader, fixture.WriterToken, 2)
 	startLiveKubernetesWatch(t, db, execute)
 	resumed := wire.next(t)
 	if resumed.version != interrupted.version || wire.deploymentLists.Load() != 1 || wire.otherLists.Load() != 4 {
@@ -66,7 +62,7 @@ func TestAcceptanceLiveKubernetesSiteWorkloadWatch(t *testing.T) {
 	afterResume := waitLiveWatchReplicas(t, api, path, baseline, 2)
 
 	expired := wire.next(t)
-	changeLiveWatchReplicas(t, reader, fixture.WriterToken, 1)
+	changeLiveDeploymentReplicas(t, reader, fixture.WriterToken, 1)
 	expired.reply <- expireLiveWatch
 	relisted := wire.next(t)
 	if relisted.version == expired.version || wire.deploymentLists.Load() != 2 || wire.otherLists.Load() != 4 {
@@ -135,41 +131,6 @@ func waitLiveWatchReplicas(t *testing.T, api http.Handler, path, previous string
 		return false, nil
 	})
 	return snapshot
-}
-
-func changeLiveWatchReplicas(t *testing.T, reader liveKubernetesReader, token string, replicas int) {
-	t.Helper()
-	path := liveDeploymentCollection + "/" + liveKubernetesWorkload + "/scale"
-	var scale struct {
-		Kind       string          `json:"kind"`
-		APIVersion string          `json:"apiVersion"`
-		Metadata   json.RawMessage `json:"metadata"`
-		Spec       struct {
-			Replicas int `json:"replicas"`
-		} `json:"spec"`
-	}
-	if err := json.Unmarshal(reader.read(t, path, http.StatusOK), &scale); err != nil || len(scale.Metadata) == 0 {
-		t.Fatal("could not read the acceptance Deployment scale")
-	}
-	scale.Spec.Replicas = replicas
-	body, err := json.Marshal(scale)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPut, reader.endpoint+path, bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Authorization", "Bearer "+token)
-	response, err := reader.client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("acceptance Deployment scale update returned HTTP %d", response.StatusCode)
-	}
 }
 
 type liveWatchReply uint8
