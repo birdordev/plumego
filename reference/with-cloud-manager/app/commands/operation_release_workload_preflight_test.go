@@ -52,6 +52,7 @@ func TestAcceptanceOperationReleaseBindsWorkloadAccessPreflight(t *testing.T) {
 				version := pinSiteWorkloadPreflightFixture(&f)
 				report.Provider, report.ClusterVersion.Version, report.KubernetesGitVersion = provider.KubernetesSite, version, version
 				binding.KubernetesVersion = version
+				writeWorkloadConvergenceArtifact(t, &f, 0, fixtureWorkloadConvergenceReport(f, report, binding))
 			}
 			if tc.name == "explicit zero" || tc.name == "omitted target is not zero" {
 				f.policy.Cases[0].WorkloadScale.CurrentReplicas, f.policy.Cases[0].WorkloadScale.Replicas = new(3), new(0)

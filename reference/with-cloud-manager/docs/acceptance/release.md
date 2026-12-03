@@ -368,7 +368,7 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 #### 将 Pod 停运及恢复纳入签名验收
 
-在批准策略中启用 `require_workload_convergence`、`require_worker_revision` 和 `require_api_revision`。每项预期成功的 `scale-workload` 用例先等到终态事件，再使用同一候选构建执行 `verify-workload-convergence`。将通过的报告归档，在对应签名记录的 `workload_convergence` 中填写相对 `path` 和 `sha256`。缩至零后先完成该用例的报告采集，再恢复，并为恢复操作单独采集报告。 [只读核对命令](../resources/kubernetes.md#核对-pod-停运与恢复)
+自建 Kubernetes/K3s 的每项预期成功的 `scale-workload` 用例都必须提供收敛报告。托管集群可通过批准策略的 `require_workload_convergence` 启用同一检查。策略须启用 `require_worker_revision` 和 `require_api_revision`。每项需要收敛证据的用例先等到终态事件，再使用同一候选构建执行 `verify-workload-convergence`。将通过的报告归档，在对应签名记录的 `workload_convergence` 中填写相对 `path` 和 `sha256`。准备待签归档时可只填写路径，由命令计算摘要。缩至零后先采集该用例的报告，再恢复，并为恢复操作单独采集报告。 [只读核对命令](../resources/kubernetes.md#核对-pod-停运与恢复)
 
 门禁绑定候选构建、操作 ID、项目、厂商账号、地域、集群、工作负载 UID、期望副本数、受理时的快照和授权代次。它要求版本 2 报告，核对版本盘点时间、终态事件、观测窗口、Pod 数量和控制器副本计数。StatefulSet 恢复还须提供当前版本已收敛及 Pod 已更新的证据。升级前签发的版本 1 报告需用当前候选构建重新采集。诊断见 `cases[].workload_convergence`。现场审阅应核对厂商原始结果、应用探针和回退记录。账号凭据或归属在采集前发生变化时，重新安排用例并取得新证据。
 

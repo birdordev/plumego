@@ -18,7 +18,7 @@ type releaseWorkloadConvergenceResult struct {
 }
 
 func requiresWorkloadConvergence(policy operationReleasePolicy, c operationReleaseCase) bool {
-	return policy.RequireWorkloadConvergence && c.WorkloadScale != nil && c.ExpectedStatus == "succeeded"
+	return c.WorkloadScale != nil && c.ExpectedStatus == "succeeded" && (policy.RequireWorkloadConvergence || c.Provider == provider.KubernetesSite)
 }
 
 func verifyWorkloadConvergence(archive releaseArchive, policy operationReleasePolicy, c operationReleaseCase,
