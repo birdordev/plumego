@@ -44,6 +44,7 @@ type BareMetalReclaim struct {
 	Requester         string                    `json:"requester_id"`
 	Reviewer          string                    `json:"reviewer_id,omitempty"`
 	EvidenceSHA256    string                    `json:"evidence_sha256,omitempty"`
+	CredentialStale   bool                      `json:"credential_stale,omitempty"`
 	RequestedAt       time.Time                 `json:"requested_at"`
 	ReviewedAt        *time.Time                `json:"reviewed_at,omitempty"`
 	ClaimedAt         *time.Time                `json:"claimed_at,omitempty"`
@@ -56,6 +57,7 @@ type BareMetalReclaim struct {
 type reclaimRecord struct {
 	BareMetalReclaim
 	scope, credential, requesterRevision, reviewerRevision, sanitizerRevision, sanitizerGeneration int64
+	requestedOwnershipRevision                                                                     int64
 }
 
 type BareMetalReclaimTransfer struct {
@@ -66,13 +68,14 @@ type BareMetalReclaimTransfer struct {
 
 const reclaimColumns = `reclaim_id,account_id,site_id,system_id,sanitizer_id,state,ownership_revision,requester_id,
 	COALESCE(reviewer_id,''),COALESCE(evidence_sha256,''),requested_at,reviewed_at,claimed_at,verified_at,consumed_at,
-	scope_id,credential_revision,requester_revision,COALESCE(reviewer_revision,0),sanitizer_revision,sanitizer_generation`
+	scope_id,credential_revision,requester_revision,COALESCE(reviewer_revision,0),sanitizer_revision,sanitizer_generation,
+	COALESCE(requested_ownership_revision,ownership_revision)`
 
 func scanReclaim(row *sql.Row) (reclaimRecord, error) {
 	var r reclaimRecord
 	err := row.Scan(&r.ID, &r.Account, &r.Site, &r.SystemID, &r.Sanitizer, &r.State, &r.OwnershipRevision, &r.Requester,
 		&r.Reviewer, &r.EvidenceSHA256, &r.RequestedAt, &r.ReviewedAt, &r.ClaimedAt, &r.VerifiedAt, &r.ConsumedAt,
-		&r.scope, &r.credential, &r.requesterRevision, &r.reviewerRevision, &r.sanitizerRevision, &r.sanitizerGeneration)
+		&r.scope, &r.credential, &r.requesterRevision, &r.reviewerRevision, &r.sanitizerRevision, &r.sanitizerGeneration, &r.requestedOwnershipRevision)
 	return r, err
 }
 
@@ -102,7 +105,9 @@ func (s Store) GetBareMetalReclaim(ctx context.Context, token string, scope iden
 		if r.State == "consumed" {
 			_, err = identity.NewStore(tx).AuthorizeAccount(ctx, actor, r.Account, identity.View)
 		} else {
-			_, err = inventory.ReadBareMetalTarget(ctx, tx, actor, r.Account, r.Site, r.SystemID)
+			var target inventory.MutationTarget
+			target, err = inventory.ReadBareMetalTarget(ctx, tx, actor, r.Account, r.Site, r.SystemID)
+			r.CredentialStale = r.credential != target.CredentialRevision
 		}
 		if err != nil {
 			return err
@@ -170,6 +175,7 @@ func (s Store) CurrentBareMetalReclaim(ctx context.Context, token string, scope 
 		}
 		r.Recovery, err = latestReclaimRecovery(ctx, tx, actor, r.ID)
 		if err == nil {
+			r.CredentialStale = r.credential != target.CredentialRevision
 			view.Reclaim = &r.BareMetalReclaim
 		}
 		return err
@@ -206,7 +212,7 @@ func requestReclaim(ctx context.Context, tx *sql.Tx, actor identity.Scope, targe
 		` FROM cmp_bare_metal_reclaims WHERE (tenant_id,project_id,requester_id,request_key)=($1,$2,$3,$4)`,
 		actor.Tenant, actor.Project, actor.Principal, key))
 	if err == nil {
-		if r.BareMetalReclaimInput != input || r.OwnershipRevision != revision {
+		if r.BareMetalReclaimInput != input || r.requestedOwnershipRevision != revision {
 			return r, ErrConflict
 		}
 		return r, nil

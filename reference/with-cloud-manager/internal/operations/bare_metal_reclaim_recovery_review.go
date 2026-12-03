@@ -35,7 +35,7 @@ func (s Store) ReviewBareMetalReclaimRecovery(ctx context.Context, token string,
 			r.Recovery = recovery
 			return nil
 		}
-		if r.State != "claimed" || recovery.State != "requested" {
+		if !canRecoverBareMetalReclaim(r, target.CredentialRevision) || recovery.State != "requested" {
 			return ErrConflict
 		}
 		if next == "verified" {
@@ -60,6 +60,9 @@ func verifyReclaimRecovery(ctx context.Context, tx *sql.Tx, actor identity.Scope
 	if recovery.credential != target.CredentialRevision {
 		return identity.ErrAccountStale
 	}
+	if r.EvidenceSHA256 == recovery.EvidenceSHA256 {
+		return ErrConflict
+	}
 	member, err := lockProjectRole(ctx, tx, actor, recovery.Requester, "admin")
 	if err != nil {
 		return err
@@ -78,8 +81,9 @@ func verifyReclaimRecovery(ctx context.Context, tx *sql.Tx, actor identity.Scope
 		return err
 	}
 	*r, err = saveReclaim(ctx, tx, actor, `UPDATE cmp_bare_metal_reclaims SET state='verified',verified_at=statement_timestamp(),
-		evidence_sha256=$2,verified_boot_event=$3,credential_revision=$4 WHERE reclaim_id=$1`,
-		r.ID, recovery.EvidenceSHA256, event, target.CredentialRevision)
+		evidence_sha256=$2,verified_boot_event=$3,credential_revision=$4,
+		requested_ownership_revision=COALESCE(requested_ownership_revision,ownership_revision), ownership_revision=$5
+		WHERE reclaim_id=$1`, r.ID, recovery.EvidenceSHA256, event, target.CredentialRevision, target.OwnershipRevision)
 	return err
 }
 

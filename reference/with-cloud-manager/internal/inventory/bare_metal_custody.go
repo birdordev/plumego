@@ -60,6 +60,19 @@ func LatestBareMetalBoot(ctx context.Context, tx *sql.Tx, system string) (int64,
 }
 
 func checkBareMetalTransfer(ctx context.Context, tx *sql.Tx, actor identity.Scope, scopeID, credentialRevision, revision int64, input OwnershipTransfer) (string, error) {
+	// TransferOwnership 已锁定账号行，账号变更与共享授权更新不能越过本次校验。
+	store := identity.NewStore(tx)
+	if _, err := store.AuthorizeAccount(ctx, actor, input.Account, identity.View); err != nil {
+		return "", err
+	}
+	target := actor
+	target.Project = input.TargetProject
+	if _, err := store.AuthorizeAccount(ctx, target, input.Account, identity.View); err != nil {
+		if errors.Is(err, identity.ErrForbidden) {
+			return "", identity.ErrAccountConflict
+		}
+		return "", err
+	}
 	system := input.AssetID
 	if err := lockBareMetalCustody(ctx, tx, system); err != nil {
 		return "", err

@@ -126,7 +126,7 @@ func (s Store) changeBareMetalReclaim(ctx context.Context, token string, scope i
 			return identity.ErrForbidden
 		}
 		var target inventory.MutationTarget
-		r, target, err = lockReclaimTarget(ctx, tx, actor, r)
+		r, target, err = lockReclaimTarget(ctx, tx, actor, r, false)
 		if err != nil {
 			return err
 		}
@@ -139,13 +139,15 @@ func (s Store) changeBareMetalReclaim(ctx context.Context, token string, scope i
 	return r.BareMetalReclaim, err
 }
 
-func lockReclaimTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, r reclaimRecord) (reclaimRecord, inventory.MutationTarget, error) {
+func lockReclaimTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, r reclaimRecord, allowCredentialRebind bool) (reclaimRecord, inventory.MutationTarget, error) {
 	target, err := inventory.ResolveBareMetalObservation(ctx, tx, actor, r.Account, r.Site, r.SystemID)
 	if err != nil {
 		return r, target, err
 	}
 	r, err = readReclaim(ctx, tx, actor, r.ID)
-	if err == nil && (r.scope != target.ScopeID || r.OwnershipRevision != target.OwnershipRevision) {
+	inheritedRebind := allowCredentialRebind && target.OwnershipSource == "account" && r.OwnershipRevision == r.credential &&
+		target.OwnershipRevision == target.CredentialRevision && r.credential < target.CredentialRevision
+	if err == nil && (r.scope != target.ScopeID || (!inheritedRebind && r.OwnershipRevision != target.OwnershipRevision)) {
 		err = identity.ErrAccountStale
 	}
 	return r, target, err

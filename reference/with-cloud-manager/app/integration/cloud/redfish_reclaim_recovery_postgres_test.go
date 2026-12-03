@@ -27,8 +27,7 @@ func checkBareMetalReclaimRecovery(t *testing.T, db *sql.DB, reviewer, site, rev
 			t.Fatal(err)
 		}
 	}
-	apply(`INSERT INTO cmp_cloud_account_grants(tenant_id,account_id,project_id) VALUES ('tenant','bmc','other');
-		INSERT INTO cmp_memberships(tenant_id,project_id,principal_id,role)
+	apply(`INSERT INTO cmp_memberships(tenant_id,project_id,principal_id,role)
 		VALUES ('tenant','other','installer','viewer'),('tenant','other','reviewer','approver')`)
 	const actor = vSphereFixtureBearer
 	const collection = "/bare-metal/reclaims"

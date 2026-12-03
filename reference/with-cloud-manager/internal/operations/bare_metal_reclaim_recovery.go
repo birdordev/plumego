@@ -16,6 +16,7 @@ import (
 const BareMetalReclaimRecoveriesMigration = "0122_bare_metal_reclaim_recoveries"
 const RedfishAccountTransferMigration = "0221_redfish_account_transfer"
 const BareMetalRecoveryIsolationMigration = "0224_bare_metal_recovery_isolation"
+const BareMetalReclaimRebindingMigration = "0323_bare_metal_reclaim_rebinding"
 
 func MigrateBareMetalReclaimRecoveries(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, BareMetalReclaimRecoveriesMigration); err != nil {
@@ -24,7 +25,10 @@ func MigrateBareMetalReclaimRecoveries(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, RedfishAccountTransferMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, BareMetalRecoveryIsolationMigration)
+	if err := dbschema.Apply(ctx, db, BareMetalRecoveryIsolationMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, BareMetalReclaimRebindingMigration)
 }
 
 type BareMetalReclaimRecoveryInput struct {
@@ -102,7 +106,7 @@ func (s Store) RequestBareMetalReclaimRecovery(ctx context.Context, token string
 		if input.IsolationSHA256 == input.EvidenceSHA256 {
 			return ErrInvalid
 		}
-		if r.State != "claimed" {
+		if !canRecoverBareMetalReclaim(r, target.CredentialRevision) {
 			return ErrConflict
 		}
 		if err := requireReclaimSanitizerRevoked(ctx, tx, actor, *r); err != nil {
@@ -120,6 +124,10 @@ func (s Store) RequestBareMetalReclaimRecovery(ctx context.Context, token string
 		}
 		return recordReclaimAudit(ctx, tx, actor, *r, "bare_metal_reclaim_recovery_requested", input.ID)
 	})
+}
+
+func canRecoverBareMetalReclaim(r *reclaimRecord, credentialRevision int64) bool {
+	return r.State == "claimed" || (r.State == "verified" && r.credential < credentialRevision)
 }
 
 type reclaimRecoveryChange func(context.Context, *sql.Tx, identity.Scope, *reclaimRecord, inventory.MutationTarget) error
@@ -142,11 +150,13 @@ func (s Store) withReclaimRecovery(ctx context.Context, token string, scope iden
 			return identity.ErrForbidden
 		}
 		var target inventory.MutationTarget
-		r, target, err = lockReclaimTarget(ctx, tx, actor, r)
+		r, target, err = lockReclaimTarget(ctx, tx, actor, r, true)
 		if err != nil {
 			return err
 		}
-		return change(ctx, tx, actor, &r, target)
+		err = change(ctx, tx, actor, &r, target)
+		r.CredentialStale = r.State != "consumed" && r.credential != target.CredentialRevision
+		return err
 	})
 	return r.BareMetalReclaim, err
 }

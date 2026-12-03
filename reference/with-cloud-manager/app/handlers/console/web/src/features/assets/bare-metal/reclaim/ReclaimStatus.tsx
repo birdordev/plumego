@@ -13,6 +13,8 @@ const recoveryStates = { requested: translate('ui.pending_approval'), rejected: 
 export function ReclaimStatus({ reclaim }: { reclaim: Reclaim }) {
   const { recovery } = reclaim
   return <>
+    {reclaim.state === 'verified' && reclaim.credential_stale ?
+      <p role="status">{translate('ui.bare_metal_reclaim_credential_changed')}</p> : null}
     <DetailFields fields={[
       [translate('ui.recycle_id'), reclaim.id], [translate('ui.recovery_status'), states[reclaim.state]], [translate('ui.ownership_revision'), reclaim.ownership_revision],
       [translate('ui.cleanup_of_service_mains'), reclaim.sanitizer_id], [translate('ui.applicant'), reclaim.requester_id], [translate('ui.approver'), reclaim.reviewer_id],

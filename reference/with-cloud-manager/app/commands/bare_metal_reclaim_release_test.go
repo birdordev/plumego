@@ -25,6 +25,9 @@ func TestVerifyReclaimRelease(t *testing.T) {
 		forbidden           bool
 	}{
 		{name: "normal"},
+		{name: "stale account credential", issue: "live reclaim receipt", change: func(f *reclaimReleaseFixture) {
+			f.receipt.CredentialStale = true
+		}},
 		{name: "consumed", change: func(f *reclaimReleaseFixture) {
 			f.receipt.State, f.receipt.ConsumedAt = "consumed", new(f.policy.From.Add(4*time.Minute))
 		}},

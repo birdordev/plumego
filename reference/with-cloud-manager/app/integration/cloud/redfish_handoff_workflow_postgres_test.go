@@ -50,6 +50,8 @@ type redfishChainStep struct {
 
 func TestAcceptanceRedfishSignedHandoffWorkflow(t *testing.T) {
 	site := newRedfishChainSite(t)
+	site.redfishGrant(t, "share")
+	site.scan(t)
 	from := time.Now().UTC().Add(-time.Second)
 	stage := redfishChainStep{before: site.readHardware(t)}
 	stage.operation = site.submit(t, stage.before, "pxe", "/bare-metal/pxe", provider.StageBareMetalPXE)

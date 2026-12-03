@@ -21,6 +21,7 @@ func checkBareMetalReclaim(t *testing.T, db *sql.DB, fixture *redfishPowerFixtur
 	const transfer = `{"account":"bmc","region":"lab","kind":"bare-metal","asset_id":"` + powerSystem + `","target_project":"other"}`
 	const input = `{"account":"bmc","region":"lab","system_id":"` + powerSystem + `","sanitizer_id":"installer"}`
 	const claim = `{"system_id":"` + powerSystem + `"}`
+	pitrExec(t, db, `INSERT INTO cmp_cloud_account_grants(tenant_id,account_id,project_id) VALUES ('tenant','bmc','other')`)
 	call(project, "/assets/ownership", actor, "PATCH", revision, "", transfer, 409)
 	fixture.on.Store(true)
 	scan()

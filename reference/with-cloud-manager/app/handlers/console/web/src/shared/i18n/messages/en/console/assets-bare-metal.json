@@ -2,6 +2,7 @@
   "ui.after_acceptance_power_and_pxe_changes_are_locked_while_the_reque": "After acceptance, power and PXE changes are locked while the request awaits independent approval and site cleanup.",
   "ui.approval_decision": "Approval decision",
   "ui.authenticated": "Authenticated",
+  "ui.bare_metal_reclaim_credential_changed": "The BMC account credentials or access grants changed. Reverify the cleanup evidence before transferring ownership.",
   "ui.bare_metal_transferred": "Transferred to project {{0}}. New ownership revision: {{1}}.",
   "ui.cancel_one_time_pxe": "Cancel one time PXE",
   "ui.certificate_verified_awaiting_transfer_of_attribution": "Certificate verified, awaiting transfer of attribution",

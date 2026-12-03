@@ -251,8 +251,10 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	if err := cloud.RunRedfish(ctx, db, scan, path, nil); err != nil {
 		t.Fatal(err)
 	}
+	transfer(secondID, nextRevision, 409)
+	pitrExec(t, db, `INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('tenant','bmc','other')`)
 	transfer(secondID, nextRevision, 200)
-	if body := request("GET", "other"+assets, "", 200); !strings.Contains(body, secondID) || strings.Contains(body, firstID) {
+	if body := request("GET", "other"+assets+"&ownership=manual", "", 200); !strings.Contains(body, secondID) || strings.Contains(body, firstID) {
 		t.Fatalf("unexpected ownership after transfer: %s", body)
 	}
 	if body := request("GET", "project"+assets, "", 200); !strings.Contains(body, firstID) || strings.Contains(body, secondID) {
@@ -319,8 +321,7 @@ func assertRedfishHardwareEvidence(t *testing.T, db *sql.DB, path, system, servi
 func checkAccountTransferReclaim(t *testing.T, db *sql.DB, system string, assetRevision int64, blocked func()) {
 	t.Helper()
 	ctx := t.Context()
-	pitrExec(t, db, `INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('tenant','bmc','other');
-		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
+	pitrExec(t, db, `INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
 		VALUES ('tenant','cleaner','service','fixture','cleaner'),('tenant','site-reviewer','service','fixture','site-reviewer');
 		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role)
 		VALUES ('tenant','other','cleaner','viewer'),('tenant','other','site-reviewer','approver')`)

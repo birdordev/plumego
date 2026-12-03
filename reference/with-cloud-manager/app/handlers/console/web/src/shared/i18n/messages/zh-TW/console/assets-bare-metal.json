@@ -2,6 +2,7 @@
   "ui.after_acceptance_power_and_pxe_changes_are_locked_while_the_reque": "受理後將鎖定裝置的電源和 PXE 變更，等待獨立審批和站點清理。",
   "ui.approval_decision": "審批決定",
   "ui.authenticated": "已驗證",
+  "ui.bare_metal_reclaim_credential_changed": "BMC 帳號授權或憑證已變更。請重新驗證清理憑證後再移轉歸屬。",
   "ui.bare_metal_transferred": "已轉移至專案 {{0}}，新的歸屬版本為 {{1}}。",
   "ui.cancel_one_time_pxe": "取消一次性 PXE",
   "ui.certificate_verified_awaiting_transfer_of_attribution": "憑證已驗證，等待歸屬轉移",
