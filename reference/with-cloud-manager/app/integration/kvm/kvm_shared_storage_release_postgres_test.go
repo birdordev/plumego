@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/models"
@@ -59,10 +60,12 @@ func TestAcceptanceKVMSharedStorageRelease(t *testing.T) {
 	}
 	data := []byte("fixture exclusive fsync checkpoint")
 	locks := []map[string]any{
-		a.sharedStorageLock(one.ID, "acquire", "acquired", 0),
-		a.sharedStorageLock(two.ID, "contend", "blocked", 1),
+		a.sharedStorageLock(one, "acquire", "acquired", 0),
+		a.sharedStorageLock(two, "contend", "blocked", 1),
 	}
-	dataBefore := a.sharedStorageObservation("checkpoint.bin", data)
+	at := a.now()
+	dataBefore := map[string]any{"at": at, "file": a.record("checkpoint.bin", data)}
+	checkpoint := a.record("checkpoint.json", a.encode(sharedStorageWitnessEvent(one, at, "checkpoint", "synced", hostFenceDigest(data))))
 	fault := a.now()
 	probes := make([]kvm.PlacementInput, len(hosts))
 	for i, host := range hosts {
@@ -78,11 +81,11 @@ func TestAcceptanceKVMSharedStorageRelease(t *testing.T) {
 	}
 	reconnected := a.now()
 	locks = append(locks,
-		a.sharedStorageLock(two.ID, "contend", "blocked", 2),
-		a.sharedStorageLock(one.ID, "release", "released", 3),
-		a.sharedStorageLock(two.ID, "acquire", "acquired", 4),
-		a.sharedStorageLock(one.ID, "contend", "blocked", 5),
-		a.sharedStorageLock(two.ID, "release", "released", 6),
+		a.sharedStorageLock(two, "contend", "blocked", 2),
+		a.sharedStorageLock(one, "release", "released", 3),
+		a.sharedStorageLock(two, "acquire", "acquired", 4),
+		a.sharedStorageLock(one, "contend", "blocked", 5),
+		a.sharedStorageLock(two, "release", "released", 6),
 	)
 	for i, host := range hosts {
 		sample(i, 3, true, "recovered")
@@ -103,7 +106,7 @@ func TestAcceptanceKVMSharedStorageRelease(t *testing.T) {
 	trace := map[string]any{
 		"version": 1, "trial_id": fixtureSharedReleaseTrial, "fault_at": fault, "reconnected_at": reconnected,
 		"fault_log": a.record("fault.log", []byte("site fixture outage and reconnect")), "data_before": dataBefore,
-		"hosts": trials, "locks": locks,
+		"hosts": trials, "locks": locks, "witness_format": kvm.StorageWitnessFormat, "checkpoint_log": checkpoint,
 	}
 	verifySharedStorageReleaseFixture(t, a, second, policy, trace)
 }
@@ -113,12 +116,18 @@ func (a *hostFenceArchive) sharedStorageObservation(name string, content []byte)
 	return map[string]any{"at": a.now(), "file": a.record(name, content)}
 }
 
-func (a *hostFenceArchive) sharedStorageLock(host, action, outcome string, step int) map[string]any {
+func (a *hostFenceArchive) sharedStorageLock(host kvm.HostSpec, action, outcome string, step int) map[string]any {
 	a.t.Helper()
-	name := fmt.Sprintf("lock-%d.log", step)
-	event := a.sharedStorageObservation(name, []byte(fmt.Sprintf("site fixture %d %s %s %s", step, host, action, outcome)))
-	event["host"], event["action"], event["outcome"], event["witness"] = host, action, outcome, fixtureSharedReleaseTrial+".lock"
-	return event
+	at := a.now()
+	event := sharedStorageWitnessEvent(host, at, action, outcome, "")
+	return map[string]any{"at": at, "file": a.record(fmt.Sprintf("lock-%d.json", step), a.encode(event)),
+		"host": host.ID, "action": action, "outcome": outcome, "witness": event.Witness}
+}
+
+func sharedStorageWitnessEvent(host kvm.HostSpec, at time.Time, action, outcome, dataDigest string) kvm.StorageWitnessObservation {
+	return kvm.StorageWitnessObservation{At: at, Host: host.ID, UUID: host.UUID, Generation: 1,
+		Pool: host.SharedStoragePool, Trial: fixtureSharedReleaseTrial, Witness: fixtureSharedReleaseTrial + ".lock",
+		Action: action, Outcome: outcome, Digest: dataDigest}
 }
 
 func verifySharedStorageReleaseFixture(t *testing.T, a *hostFenceArchive, handler http.Handler, policy, trace map[string]any) {
@@ -189,6 +198,23 @@ func verifySharedStorageReleaseFixture(t *testing.T, a *hostFenceArchive, handle
 	brokenSteps[2]["outcome"] = "acquired"
 	brokenLock["locks"] = brokenSteps
 	reject("lock lost after reconnect", fixtureKVMOperator, "cross-host exclusion", policy, brokenLock)
+	missingCheckpoint := maps.Clone(trace)
+	delete(missingCheckpoint, "checkpoint_log")
+	reject("missing probe sync record", fixtureKVMOperator, "cross-host exclusion", policy, missingCheckpoint)
+	incorrectRaw := maps.Clone(trace)
+	steps := slices.Clone(trace["locks"].([]map[string]any))
+	steps[2] = maps.Clone(steps[2])
+	wrongWitness := sharedStorageWitnessEvent(kvm.HostSpec{ID: fixtureMigrationHost, UUID: fixtureKVMUUID,
+		SharedStoragePool: fixtureSharedStorage.ID}, steps[2]["at"].(time.Time), "contend", "blocked", "")
+	steps[2]["file"] = a.record("other-machine-lock.json", a.encode(wrongWitness))
+	incorrectRaw["locks"] = steps
+	reject("lock raw event from another machine", fixtureKVMOperator, "cross-host exclusion", policy, incorrectRaw)
+	legacy := maps.Clone(trace)
+	delete(legacy, "witness_format")
+	delete(legacy, "checkpoint_log")
+	if err := verify(fixtureKVMOperator, policy, legacy); err != nil {
+		t.Fatalf("legacy archive was rejected: %v", err)
+	}
 	reused := maps.Clone(trace)
 	reusedHosts := slices.Clone(trace["hosts"].([]map[string]any))
 	reusedHosts[1] = maps.Clone(reusedHosts[1])

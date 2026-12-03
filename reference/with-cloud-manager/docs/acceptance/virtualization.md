@@ -101,12 +101,52 @@ cloud-manager operations verify-host-fence-release lab compute \
 }
 ```
 
+### 宿主机采集
+
+现场人员在批准导出内预建专用目录 `.plumego-nfs-witness`，并为两台宿主机上的探针进程配置能读写同一 0600 文件的 NFS 身份。命令用项目凭据读取登记和宿主机代次，并校验本机 UUID、当前及持久 libvirt 配置、Linux 挂载及文件系统。采集输入使用与批准策略相同的试验 ID、宿主机 UUID、共享池、挂载路径和数据摘要。
+
+```json
+{
+  "trial_id": "nfs-recovery-01",
+  "host_uuid": "feaa8a19-4765-4bb4-a383-3a1011ba0001",
+  "shared_storage_pool_id": "shared-data",
+  "mount": "/mnt/kvm-a",
+  "data_sha256": "批准样本的 SHA-256",
+  "sample": "批准样本的 Base64 数据",
+  "hold_seconds": 900
+}
+```
+
+第一台用 `prime` 独占创建 `<trial_id>.lock`，取得锁后同步样本和目录，并输出 `checkpoint/synced` 事件。保留对应样本原件。第二台在断连前和恢复后各运行一次 `contend`，两次均须输出 `contend/blocked`。向第一台的探针进程发送 `SIGTERM` 或 `SIGINT`，等待 `release/released`。第二台以同一试验 ID 运行 `hold`，验证样本并取得锁。第一台再运行 `contend`，确认被拒后，按相同方式让第二台释放。两个持锁命令都要指定 1 至 3600 秒的 `hold_seconds`，持锁超时会以错误退出，正常释放须在时限内完成。
+
+```bash
+# 在第一台宿主机启动，保持进程直到明确释放。
+cloud-manager kvm shared-storage-witness lab compute site-a host-one 1 prime < a-prime.json > a-locks.jsonl &
+witness_pid=$!
+
+# 在第二台宿主机运行。断连前及恢复后分别归档。
+cloud-manager kvm shared-storage-witness lab compute site-a host-two 1 contend < b-probe.json > b-contend.json
+
+# 在第一台释放原持锁进程。
+kill -TERM "$witness_pid"
+wait "$witness_pid"
+
+# 在第二台取得原文件的锁并保持运行，随后从第一台验证竞争被拒。
+cloud-manager kvm shared-storage-witness lab compute site-a host-two 1 hold < b-hold.json > b-locks.jsonl
+```
+
+`sample` 仅用于 `prime`，解码后最多 64 KiB，其他动作省略该字段。`read`、`contend` 和 `mountinfo` 同时省略 `hold_seconds`。两端各运行 `read` 与 `mountinfo`，把标准输出分别保存为数据和挂载原件。`read` 使用 Linux `O_DIRECT` 绕过 NFS 客户端页缓存，同时验证长度和 SHA-256。服务端持久性由现场重启及数据观测证明。对 `prime` 与 `hold` 的多行输出按事件保存对应原始行。每行提供主时间线所需的主机、时刻、动作、结论及探针文件名。归档结束后由现场人员清理本轮专用文件。 [Linux open(2)](https://man7.org/linux/man-pages/man2/open.2.html)
+
+### 签名核验
+
 归档文件引用使用目录内相对路径 `path` 和原始字节摘要 `sha256`。时间观测使用 `{"at":"RFC3339 时间","file":{"path":"原件","sha256":"摘要"}}`。主时间线包含 `version: 1`、`trial_id`、`fault_at`、`reconnected_at`、服务端断连及恢复的 `fault_log` 引用、故障前已同步的数据观测 `data_before`，以及以下 `hosts`、`locks` 两个数组。
+
+使用宿主机采集器时，主时间线增加 `"witness_format":"cloud-manager-kvm-v1"` 和 `checkpoint_log` 文件引用。`checkpoint_log` 保存 `checkpoint/synced` 原始行，`data_before.at` 使用该事件时间。各锁步骤引用对应原始行。命令会逐条比对宿主机、UUID、代次、池、试验 ID、时间和结果，并比对同步确认中的数据摘要。既有人工取证归档可省略这两个字段。
 
 - 两个 `hosts` 项按批准顺序填写 `host`、`before`、`unavailable`、`withdrawal`、`rejected`、`recovered`、`mountinfo`、`readback`、`placement_id`、`placement_at`。`before`、`unavailable`、`recovered` 的原件是 `cloud-manager kvm get-host` 输出的 JSON。撤容路径使用 `reported_zero` 并保存新的零容量快照。心跳过期路径使用 `heartbeat_expired`，保存相同快照的独立原件，核对旧心跳已超过调度允许的年龄。
 - 在故障期使用独立幂等键向指定宿主机提交探针预留。将 `rejected` 原件保存为具有 `status`、`request`、`response` 的 JSON，包含 HTTP 409、原请求对象和实际错误响应对象，省略认证信息。请求固定 `required_host`、`storage_pool` 和 `shared_storage_pool_id`，填写批准的 `disk_mib`，GPU 为零。恢复后使用新幂等键提交相同请求，记录成功回执的 ID 和时间并释放预留。核验会回读两条已释放的回执，对照失败请求的网络与容量。
 - `mountinfo` 保存宿主机恢复后的 Linux `/proc/self/mountinfo` 原件。`readback` 保存各宿主机从同一导出重新读取的样本。两次读回各用独立文件，与故障前样本的字节相同。读回须晚于恢复后的双向锁冲突观测。
-- 每个 `locks` 对象在观测字段之外填写 `host`、`action`、`outcome` 和 `witness`，同一文件标识为 `trial_id` 加 `.lock`。故障前第一台取得锁，第二台竞争被拒，随后在锁保护下同步样本。断连、重新连接期间保持原锁的打开描述符。恢复后依次记录第二台竞争仍被拒、第一台释放、第二台取得、第一台竞争被拒、第二台释放。保留各步原始记录，包含主机、探针文件及实际结果。
+- 每个 `locks` 对象在观测字段之外填写 `host`、`action`、`outcome` 和 `witness`，同一文件标识为 `trial_id` 加 `.lock`。故障前记录第一台取得锁和第二台竞争被拒，样本在第一台持锁后同步。断连、重新连接期间保持原锁的打开描述符。恢复后依次记录第二台竞争仍被拒、第一台释放、第二台取得、第一台竞争被拒、第二台释放。保留各步原始记录，包含主机、探针文件及实际结果。
 
 独立审阅人核对实际故障、锁和文件读写证据，按以下格式生成清单并签署原始字节。
 

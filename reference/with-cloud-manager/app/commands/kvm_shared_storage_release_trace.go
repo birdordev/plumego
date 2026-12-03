@@ -46,6 +46,8 @@ type sharedStorageTrialTrace struct {
 	ReconnectedAt time.Time                 `json:"reconnected_at"`
 	FaultLog      releaseArtifact           `json:"fault_log"`
 	DataBefore    sharedStorageObservedFile `json:"data_before"`
+	WitnessFormat string                    `json:"witness_format,omitempty"`
+	CheckpointLog *releaseArtifact          `json:"checkpoint_log,omitempty"`
 	Hosts         []sharedStorageHostTrial  `json:"hosts"`
 	Locks         []sharedStorageLockStep   `json:"locks"`
 }
@@ -84,7 +86,8 @@ func verifySharedStorageTrace(archive releaseArchive, policy sharedStorageReleas
 		len(trace.Hosts) != len(policy.Hosts) || trace.Hosts[0].Placement == trace.Hosts[1].Placement {
 		return nil, errors.New("shared storage trace does not match the approved drill or durable checkpoint")
 	}
-	if !verifySharedStorageLocks(policy, trace, &proof) || trace.DataBefore.At.Before(trace.Locks[0].At) {
+	if !verifySharedStorageLocks(policy, trace, &proof) || trace.DataBefore.At.Before(trace.Locks[0].At) ||
+		!verifySharedStorageCheckpoint(policy, trace, &proof) {
 		return nil, errors.New("shared storage lock trace does not prove cross-host exclusion and handoff")
 	}
 	results := make([]sharedStorageHostResult, len(policy.Hosts))
@@ -179,6 +182,9 @@ func verifySharedStorageRejection(policy sharedStorageReleasePolicy, approved sh
 }
 
 func verifySharedStorageLocks(p sharedStorageReleasePolicy, trace sharedStorageTrialTrace, proof *sharedStorageProofs) bool {
+	if trace.WitnessFormat != "" && trace.WitnessFormat != kvm.StorageWitnessFormat {
+		return false
+	}
 	holder, other := p.Hosts[0].Host, p.Hosts[1].Host
 	expected := []struct{ host, action, outcome string }{
 		{holder, "acquire", "acquired"},
@@ -196,13 +202,44 @@ func verifySharedStorageLocks(p sharedStorageReleasePolicy, trace sharedStorageT
 	for i, step := range trace.Locks {
 		want := expected[i]
 		if step.Host != want.host || step.Action != want.action || step.Outcome != want.outcome || step.Witness != p.Trial+".lock" ||
-			!step.At.After(last) || step.At.After(p.Until) || !proof.verify(step.File) {
+			!step.At.After(last) || step.At.After(p.Until) {
 			return false
 		}
 		if i < 2 && !step.At.Before(trace.FailedAt) || i >= 2 && step.At.Before(trace.ReconnectedAt) {
 			return false
 		}
+		if trace.WitnessFormat == kvm.StorageWitnessFormat {
+			host := p.Hosts[0]
+			if step.Host == p.Hosts[1].Host {
+				host = p.Hosts[1]
+			}
+			if !verifyStorageWitnessObservation(proof, step.sharedStorageObservedFile, p, host, step.Action, step.Outcome, "") {
+				return false
+			}
+		} else if !proof.verify(step.File) {
+			return false
+		}
 		last = step.At
 	}
 	return ceilDurationMS(trace.Locks[5].At.Sub(trace.ReconnectedAt)) <= p.MaxRecoveryMillis
+}
+
+func verifySharedStorageCheckpoint(p sharedStorageReleasePolicy, trace sharedStorageTrialTrace, proof *sharedStorageProofs) bool {
+	if trace.WitnessFormat == "" {
+		return trace.CheckpointLog == nil
+	}
+	return trace.CheckpointLog != nil && verifyStorageWitnessObservation(proof,
+		sharedStorageObservedFile{At: trace.DataBefore.At, File: *trace.CheckpointLog}, p, p.Hosts[0], "checkpoint", "synced", p.DataSHA256)
+}
+
+func verifyStorageWitnessObservation(proof *sharedStorageProofs, expected sharedStorageObservedFile, p sharedStorageReleasePolicy,
+	host sharedStorageReleaseHost, action, outcome, digest string) bool {
+	if !proof.refs.add(expected.File) {
+		return false
+	}
+	raw, ok := proof.archive.readVerifiedWithin(expected.File, maxReleaseEvidence)
+	var event kvm.StorageWitnessObservation
+	return ok && models.DecodeUniqueJSONObject(raw, &event, true) && event.At.Equal(expected.At) &&
+		event.Host == host.Host && event.UUID == host.UUID && event.Generation == host.Generation && event.Pool == p.Pool.ID &&
+		event.Trial == p.Trial && event.Witness == p.Trial+".lock" && event.Action == action && event.Outcome == outcome && event.Digest == digest
 }

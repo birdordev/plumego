@@ -234,7 +234,7 @@ func writeKVMImage(ctx context.Context, root *os.Root, name, temp string, image 
 func sealKVMImageLink(root *os.Root, info os.FileInfo, temp string, authorize func() error) error {
 	switch KVMImageLinkCount(info) {
 	case 1:
-		return syncKVMImageDirectory(root, ".")
+		return syncKVMDirectory(root, ".")
 	case 2:
 		link, err := root.Lstat(temp)
 		if err != nil || !link.Mode().IsRegular() || !os.SameFile(info, link) {
@@ -243,7 +243,7 @@ func sealKVMImageLink(root *os.Root, info os.FileInfo, temp string, authorize fu
 	default:
 		return ErrKVMUnsafeTarget
 	}
-	if err := syncKVMImageDirectory(root, "."); err != nil {
+	if err := syncKVMDirectory(root, "."); err != nil {
 		return err
 	}
 	if err := authorize(); err != nil {
@@ -252,10 +252,10 @@ func sealKVMImageLink(root *os.Root, info os.FileInfo, temp string, authorize fu
 	if err := root.Remove(temp); err != nil {
 		return err
 	}
-	return syncKVMImageDirectory(root, kvmImageSpool)
+	return syncKVMDirectory(root, kvmImageSpool)
 }
 
-func syncKVMImageDirectory(root *os.Root, name string) error {
+func syncKVMDirectory(root *os.Root, name string) error {
 	file, err := root.Open(name)
 	if err != nil {
 		return err

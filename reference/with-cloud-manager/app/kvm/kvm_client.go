@@ -41,6 +41,7 @@ const kvmUsage = `usage: cloud-manager kvm COMMAND TENANT PROJECT SITE
   change-host-fence HOST REVISION < fence.json
   report-capacity HOST < report.json
   observe-host HOST GENERATION < limits.json
+  shared-storage-witness HOST GENERATION prime|hold|contend|read|mountinfo < witness.json
   reserve IDEMPOTENCY_KEY < placement.json
   get PLACEMENT
   release PLACEMENT
@@ -123,6 +124,11 @@ func RunKVMClient(ctx context.Context, args []string, address, token string, inp
 	if args[0] == "observe-host" {
 		return ObserveKVMHost(ctx, plan.Target, args[4], args[5], token, input, output, transport, KVMProbe{Read: runLocalVirsh, FreeMiB: kvmLocalFreeMiB})
 	}
+	if args[0] == "shared-storage-witness" {
+		generation, _ := strconv.ParseInt(args[5], 10, 64)
+		api := KVMVMAPI{Target: plan.Target, Token: token, Transport: transport}
+		return runKVMSharedStorageWitness(ctx, api, args[4], generation, args[6], input, output)
+	}
 	return projecthttp.Run(ctx, plan, token, input, output, transport)
 }
 
@@ -163,6 +169,16 @@ func PlanKVMRequest(base *url.URL, args []string) (projecthttp.Request, error) {
 	}
 	host := site.JoinPath("hosts", id)
 	placement := site.JoinPath("placements", id)
+	if args[0] == "shared-storage-witness" {
+		if len(args) != 7 || !kvmUnitName.MatchString(args[4]) || !validKVMStorageWitnessAction(args[6]) {
+			return projecthttp.Request{}, usage
+		}
+		generation, err := strconv.ParseInt(args[5], 10, 64)
+		if err != nil || generation < 1 || strconv.FormatInt(generation, 10) != args[5] {
+			return projecthttp.Request{}, usage
+		}
+		return projecthttp.Request{Target: host, Method: http.MethodGet, Status: http.StatusOK}, nil
+	}
 	switch args[0] {
 	case "request-volume-cleanup", "get-volume-cleanup", "list-volume-cleanups", "review-volume-cleanup", "resolve-volume-cleanup", "run-volume-cleanup":
 		return planKVMVolumeCleanupRequest(host, placement, args)
