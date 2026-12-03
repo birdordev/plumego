@@ -91,6 +91,7 @@ platform:
   operation-release-evidence: signed-case-and-artifact-bindings-with-live-provider-scope-and-terminal-ledger-verification
   operation-release-evidence-preparation: read-only-ledger-and-original-artifact-draft-for-independent-review
   signed-priority-cloud-instance-lifecycle: three-provider-same-instance-and-volume-sequence-with-post-dispatch-readback-and-provider-specific-cleanup
+  priority-cloud-instance-lifecycle-provider-witness: policy-bound-dynamic-instance-and-optional-release-gate-for-each-provider-observer-signature
   priority-cloud-instance-lifecycle-progress: read-only-policy-bound-ledger-prefix-and-current-rollout-check-with-stable-retry-key
   operation-release-api-revision: opt-in-clean-git-build-revision-verification-on-every-live-ledger-read
   operation-release-worker-revision: lease-fenced-first-dispatch-and-aws-launch-replay-build-provenance

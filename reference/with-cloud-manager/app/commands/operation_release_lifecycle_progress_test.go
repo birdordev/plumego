@@ -25,6 +25,9 @@ func TestAcceptanceInstanceLifecycleProgressUsesApprovedLedgerTargets(t *testing
 		{name: "attach-established-volume", steps: 1, state: "ready", command: "submit"},
 		{name: "detach-demands-guest-confirmation", steps: 2, state: "ready", command: "submit"},
 		{name: "receipt-loss-readback-is-marked", steps: 4, state: "ready", command: "submit"},
+		{name: "provider-witness-is-marked", steps: 4, state: "ready", command: "submit", edit: func(f *instanceLifecycleFixture) {
+			f.policy.Cases[4].ReceiptLossWitnessKey = strings.Repeat("b", 64)
+		}},
 		{name: "retirement-preview", steps: 7, state: "ready", command: "retire-instance"},
 		{name: "complete-readback", steps: 8, state: "complete"},
 		{name: "pending-create-without-cloud-id", steps: 1, state: "waiting_for_operation", edit: func(f *instanceLifecycleFixture) {
@@ -114,7 +117,7 @@ func TestAcceptanceInstanceLifecycleProgressUsesApprovedLedgerTargets(t *testing
 			if next == nil || next.Command != tc.command || next.Case != c.Name || next.Account != c.Account || next.Region != c.Region ||
 				next.VolumeID != lifecycleCaseVolume(c.Action, report.DataVolumeID) || (tc.steps > 0 && next.InstanceID != f.ledger[0].AssetID) ||
 				!validReleaseHex(next.IdempotencyKey, 32) || next.RequireGuestUnmount != (c.Action == "detach-volume") ||
-				next.RequireReceiptLossReadback != c.RequireReceiptLossReadback ||
+				next.RequireReceiptLossReadback != c.RequireReceiptLossReadback || next.RequireReceiptLossWitness != (c.ReceiptLossWitnessKey != "") ||
 				(c.Action == "retire-instance" && next.PreviewCommand != "preview-retire") {
 				t.Fatalf("next approved step not bound: %+v", next)
 			}

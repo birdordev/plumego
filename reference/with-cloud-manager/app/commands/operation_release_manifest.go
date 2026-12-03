@@ -42,9 +42,10 @@ type operationReleasePolicy struct {
 	RequireWorkloadConvergence      bool                           `json:"require_workload_convergence,omitempty"`
 	RequireWorkloadZeroRestore      bool                           `json:"require_workload_zero_restore,omitempty"`
 
-	InstanceLifecycles []releaseInstanceLifecyclePolicy `json:"instance_lifecycles,omitempty"`
-	NodeMaintenance    []releaseNodeMaintenancePolicy   `json:"node_maintenance,omitempty"`
-	RedfishHandoffs    []releaseRedfishHandoffPolicy    `json:"redfish_handoffs,omitempty"`
+	InstanceLifecycles                      []releaseInstanceLifecyclePolicy `json:"instance_lifecycles,omitempty"`
+	RequireInstanceLifecycleProviderWitness bool                             `json:"require_instance_lifecycle_provider_witness,omitempty"`
+	NodeMaintenance                         []releaseNodeMaintenancePolicy   `json:"node_maintenance,omitempty"`
+	RedfishHandoffs                         []releaseRedfishHandoffPolicy    `json:"redfish_handoffs,omitempty"`
 
 	InventoryPreservation *releaseInventoryPreservationPolicy `json:"inventory_preservation,omitempty"`
 	BillingClose          *releaseBillingClosePolicy          `json:"billing_close,omitempty"`

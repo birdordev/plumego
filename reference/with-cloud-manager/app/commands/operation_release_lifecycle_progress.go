@@ -63,6 +63,7 @@ type lifecycleNextStep struct {
 	IdempotencyKey             string `json:"idempotency_key"`
 	RequireGuestUnmount        bool   `json:"require_guest_unmount,omitempty"`
 	RequireReceiptLossReadback bool   `json:"require_receipt_loss_readback,omitempty"`
+	RequireReceiptLossWitness  bool   `json:"require_receipt_loss_witness,omitempty"`
 }
 
 func runInstanceLifecycleProgress(ctx context.Context, base *url.URL, args []string, token string,

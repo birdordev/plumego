@@ -87,8 +87,18 @@ func TestOperationReleaseRejectsIncompleteInstanceLifecyclePolicy(t *testing.T) 
 			p.InstanceLifecycles[0].Cases[6] = p.InstanceLifecycles[0].Cases[3]
 		}},
 		{name: "missing-receipt-loss-case", edit: func(p *operationReleasePolicy) { p.Cases[4].RequireReceiptLossReadback = false }},
-		{name: "dynamic-target-with-witness-key", edit: func(p *operationReleasePolicy) {
+		{name: "witness-requirement-without-lifecycles", edit: func(p *operationReleasePolicy) {
+			p.RequireInstanceLifecycleProviderWitness = true
+			p.InstanceLifecycles = nil
+		}},
+		{name: "witness-missing-for-one-provider", edit: func(p *operationReleasePolicy) {
+			p.RequireInstanceLifecycleProviderWitness = true
 			p.Cases[4].ReceiptLossWitnessKey = strings.Repeat("b", 64)
+			p.Cases[12].ReceiptLossWitnessKey = strings.Repeat("c", 64)
+		}},
+		{name: "dynamic-witness-without-resource-kind", edit: func(p *operationReleasePolicy) {
+			p.Cases[4].ReceiptLossWitnessKey = strings.Repeat("b", 64)
+			p.Cases[4].ExpectedResourceKind = ""
 		}},
 		{name: "version-unpinned", edit: func(p *operationReleasePolicy) { p.Cases[0].ProviderAPIVersion = "" }},
 		{name: "unsupported-preserving-delete", edit: func(p *operationReleasePolicy) { p.Cases[7].Action = "delete" }},

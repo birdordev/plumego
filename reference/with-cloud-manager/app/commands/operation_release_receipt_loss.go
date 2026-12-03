@@ -10,8 +10,8 @@ func validReleaseReceiptLossCase(policy operationReleasePolicy, c operationRelea
 		return true
 	}
 	bound := c.Target != nil && c.Target.ResourceKind == provider.Instance
-	if c.Target == nil && c.ReceiptLossWitnessKey == "" {
-		bound = instanceLifecycleBindsCase(policy, c.Name)
+	if c.Target == nil {
+		bound = c.ExpectedResourceKind == provider.Instance && instanceLifecycleBindsCase(policy, c.Name)
 	}
 	return policy.RequireAPIRevision && policy.RequireWorkerRevision && c.ExpectedStatus == "succeeded" &&
 		(c.Action == "start" || c.Action == "stop") && bound &&

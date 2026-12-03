@@ -29,7 +29,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   node-maintenance-progress --policy POLICY_FILE --maintenance NAME --artifacts DIRECTORY < progress.json
   prepare-release-evidence --policy POLICY_FILE --artifacts DIRECTORY < selection.json
   verify-release --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
-  build-receipt-witness --policy POLICY_FILE --case NAME < observer-trace.json
+  build-receipt-witness --policy POLICY_FILE --case NAME [--lifecycle-progress FILE] < observer-trace.json
   verify-live-migration --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json
   verify-host-fence-evidence SITE HOST --host-uuid UUID --fence-revision REV --rejoin-revision REV --artifacts DIRECTORY --isolation FILE --rejoin FILE [--api-revision COMMIT]
   verify-host-fence-release --policy POLICY_FILE --artifacts DIRECTORY --signature SIGNATURE_FILE < evidence.json

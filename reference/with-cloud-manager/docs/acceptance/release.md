@@ -265,7 +265,11 @@ openssl pkeyutl -sign -rawin -inkey observer-private.pem \
 
 依次执行创建、挂盘、卸盘、关机、开机、重启、清理前关机和清理。每一步成功结案后再提交下一步。每组固定同一云账号和地域，各用例分别批准 `provider_api_version`。腾讯云清理使用 `retire-instance`。阿里云和华为云可按独立批准的保盘策略选择 `delete` 或 `retire-instance`。用例始终遵守来宾文件系统卸载、系统盘及实例保护要求。 [实例变更与清理](../resources/instance-and-network-changes.md)
 
-实例 ID 尚未分配时，用例在顶层填写 `resource_kind: "instance"` 并省略 `target`。门禁用创建结果中的实例 ID 锚定后续操作，挂卸盘复用批准的数据盘。每组至少一个 `start` 或 `stop` 用例设置 `require_receipt_loss_readback`，保留写入回执丢失和只读结案记录。该用例可由本组创建结果绑定实例。启用独立观测器签名时，该用例仍须事先提供明确的 `target`。
+实例 ID 尚未分配时，用例在顶层填写 `resource_kind: "instance"` 并省略 `target`。门禁用创建结果中的实例 ID 锚定后续操作，挂卸盘复用批准的数据盘。每组至少一个 `start` 或 `stop` 用例设置 `require_receipt_loss_readback`，保留写入回执丢失和只读结案记录。
+
+为动态实例启用独立观测器签名时，预先批准该用例的 `receipt_loss_witness_public_key`，继续省略 `target`。调用 `worker receipt-witness` 和 `operations build-receipt-witness` 时均传入 `--lifecycle-progress progress.json`。文件使用下文的进度格式，填写当前策略摘要，并按顺序列出见证用例之前的全部用例及实际操作 ID。文件的最后一条是见证用例之前的操作。命令会从候选 API 重新验证这些步骤的结案、实例、数据盘和顺序，再将本次见证绑定到创建步骤分配的实例。
+
+三云实例变更放量策略在顶层启用 `require_instance_lifecycle_provider_witness`。启用后，每组至少有一个回执丢失用例预先批准独立观测公钥。准备和验证发布证据时，逐组核对观测签名、回执摘要和实际创建实例。任一组缺少已核验见证，联合验收失败。报告在每组的 `provider_witness_case` 中标明通过签名核验的用例。历史策略可以继续按原来的账本回查规则验证。
 
 #### 查询下一项批准操作
 
@@ -277,7 +281,7 @@ cloud-manager operations instance-lifecycle-progress lab compute \
   < progress.json > lifecycle-progress.json
 ```
 
-`ready` 时，`next` 提供批准的动作、账号、地域、厂商 API 版本和命令名称。创建成功后，后续操作使用该实例和策略指定的数据盘。卸盘会标记需要来宾卸载确认，清理会给出对应预览命令，开关机用例会标记是否要求回执丢失后的只读回查。填写现有操作要求的最新资源版本、创建参数或确认字段后再提交。
+`ready` 时，`next` 提供批准的动作、账号、地域、厂商 API 版本和命令名称。创建成功后，后续操作使用该实例和策略指定的数据盘。卸盘会标记需要来宾卸载确认，清理会给出对应预览命令，开关机用例会标记是否要求回执丢失后的只读回查。`next.require_receipt_loss_witness` 为真时，在派发前准备独立观测。填写现有操作要求的最新资源版本、创建参数或确认字段后再提交。
 
 如果提交后连接断开，使用原提交主体的凭据和 `next.idempotency_key` 回查 PostgreSQL 主库，再将返回的 `id` 登记到 `progress.json`。
 

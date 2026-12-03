@@ -24,6 +24,7 @@ func runReceiptLossWitnessBuild(ctx context.Context, base *url.URL, args []strin
 	flags.SetOutput(io.Discard)
 	policyPath := flags.String("policy", "", "")
 	caseName := flags.String("case", "", "")
+	progressPath := flags.String("lifecycle-progress", "", "")
 	if flags.Parse(args[2:]) != nil || flags.NArg() != 0 || *policyPath == "" || !releaseIdentifier(*caseName) {
 		return usage
 	}
@@ -59,15 +60,25 @@ func runReceiptLossWitnessBuild(ctx context.Context, base *url.URL, args []strin
 	if !ok {
 		return errors.New("receipt loss observer trace has invalid or incomplete exchange events")
 	}
-	entry := operationEvidenceRecord{Operation: trace.Operation, AssetID: c.Target.AssetID}
-	project := base.JoinPath("v1", "tenants", url.PathEscape(policy.Tenant), "projects", url.PathEscape(policy.Project))
+	project := operationReleaseProject(base, policy)
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
 	revision := &releaseRevisionTransport{next: transport, expected: policy.Revision}
+	target, err := resolveReceiptWitnessTarget(ctx, project, policy, c, digest, *progressPath, token, revision)
+	if err != nil {
+		return err
+	}
+	if trace.AssetID != target.assetID {
+		return errors.New("receipt loss observer trace does not match approved instance")
+	}
+	entry := operationEvidenceRecord{Operation: trace.Operation, AssetID: target.assetID}
 	verified, issue := verifyReleaseOperation(ctx, project, policy, c, entry, token, revision)
 	if !revision.verified() {
 		return errors.New("receipt loss witness API revision was not verified")
+	}
+	if issue == "" && c.Target == nil {
+		issue = instanceLifecycleStepIssue(verified, target.last, target.assetID, target.dataDiskID)
 	}
 	if issue != "" {
 		return errors.New("receipt loss witness ledger verification failed: " + issue)

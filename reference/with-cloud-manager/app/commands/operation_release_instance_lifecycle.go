@@ -14,19 +14,20 @@ type releaseInstanceLifecyclePolicy struct {
 }
 
 type releaseInstanceLifecycleResult struct {
-	Name            string `json:"name"`
-	InstanceID      string `json:"instance_id,omitempty"`
-	DataVolumeID    string `json:"data_volume_id"`
-	CasesVerified   int    `json:"cases_verified"`
-	ReceiptLossCase string `json:"receipt_loss_case,omitempty"`
-	FailedCase      string `json:"failed_case,omitempty"`
-	Issue           string `json:"issue,omitempty"`
-	Passed          bool   `json:"passed"`
+	Name                string `json:"name"`
+	InstanceID          string `json:"instance_id,omitempty"`
+	DataVolumeID        string `json:"data_volume_id"`
+	CasesVerified       int    `json:"cases_verified"`
+	ReceiptLossCase     string `json:"receipt_loss_case,omitempty"`
+	ProviderWitnessCase string `json:"provider_witness_case,omitempty"`
+	FailedCase          string `json:"failed_case,omitempty"`
+	Issue               string `json:"issue,omitempty"`
+	Passed              bool   `json:"passed"`
 }
 
 func validReleaseInstanceLifecycles(policy operationReleasePolicy) bool {
 	if policy.InstanceLifecycles == nil {
-		return true
+		return !policy.RequireInstanceLifecycleProviderWitness
 	}
 	// 前七步由三云共用，最后一步按厂商选择清理方式。
 	steps := [...]string{"create", "attach-volume", "detach-volume", "stop", "start", "reboot", "stop"}
@@ -51,7 +52,7 @@ func validReleaseInstanceLifecycles(policy operationReleasePolicy) bool {
 			return false
 		}
 		var assetID string
-		var receiptLoss bool
+		var receiptLoss, providerWitness bool
 		for i, name := range plan.Cases {
 			c, exists := byName[name]
 			if !exists || usedCases[name] || c.ExpectedStatus != "succeeded" || c.ProviderAPIVersion == "" ||
@@ -74,8 +75,9 @@ func validReleaseInstanceLifecycles(policy operationReleasePolicy) bool {
 				assetID = c.Target.AssetID
 			}
 			receiptLoss = receiptLoss || c.RequireReceiptLossReadback
+			providerWitness = providerWitness || c.ReceiptLossWitnessKey != ""
 		}
-		if !receiptLoss {
+		if !receiptLoss || (policy.RequireInstanceLifecycleProviderWitness && !providerWitness) {
 			return false
 		}
 		providers[origin.Provider] = true
@@ -103,7 +105,9 @@ func instanceLifecycleBindsCase(policy operationReleasePolicy, name string) bool
 	return false
 }
 
-func verifyReleaseInstanceLifecycle(plan releaseInstanceLifecyclePolicy, verified map[string]releaseVerifiedOperation) releaseInstanceLifecycleResult {
+func verifyReleaseInstanceLifecycle(plan releaseInstanceLifecyclePolicy, verified map[string]releaseVerifiedOperation,
+	requireProviderWitness bool,
+) releaseInstanceLifecycleResult {
 	result := releaseInstanceLifecycleResult{Name: plan.Name, DataVolumeID: plan.DataVolumeID}
 	var last operations.OperationEvent
 	for _, name := range plan.Cases {
@@ -123,12 +127,19 @@ func verifyReleaseInstanceLifecycle(plan releaseInstanceLifecyclePolicy, verifie
 		if result.ReceiptLossCase == "" && current.receiptLossEvent.Sequence > 0 {
 			result.ReceiptLossCase = name
 		}
+		if result.ProviderWitnessCase == "" && current.receiptLossWitnessVerified {
+			result.ProviderWitnessCase = name
+		}
 		last = current.terminalEvent
 		result.CasesVerified++
 	}
-	result.Passed = result.ReceiptLossCase != ""
-	if !result.Passed {
+	switch {
+	case result.ReceiptLossCase == "":
 		result.Issue = "instance_lifecycle_receipt_loss_unverified"
+	case requireProviderWitness && result.ProviderWitnessCase == "":
+		result.Issue = "instance_lifecycle_provider_witness_unverified"
+	default:
+		result.Passed = true
 	}
 	return result
 }

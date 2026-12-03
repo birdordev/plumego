@@ -33,7 +33,7 @@ type releaseReceiptLossTraceEvent struct {
 func (t releaseReceiptLossTrace) matches(digest string, policy operationReleasePolicy, c operationReleaseCase) bool {
 	return t.Version == 1 && t.PolicySHA256 == digest && t.Case == c.Name && releaseIdentifier(t.Operation) &&
 		t.Provider == c.Provider && t.Account == c.Account && t.Region == c.Region && t.Action == c.Action &&
-		t.AssetID == c.Target.AssetID && t.ProviderAPIVersion == c.ProviderAPIVersion &&
+		releaseIdentifier(t.AssetID) && (c.Target == nil || t.AssetID == c.Target.AssetID) && t.ProviderAPIVersion == c.ProviderAPIVersion &&
 		!t.ObservedFrom.Before(policy.From) && !t.ObservedUntil.After(policy.Until) && t.ObservedFrom.Before(t.ObservedUntil)
 }
 

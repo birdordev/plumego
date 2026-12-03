@@ -190,7 +190,8 @@ func nextLifecycleStep(c operationReleaseCase, instanceID, dataVolumeID, digest 
 	step := &lifecycleNextStep{Case: c.Name, Provider: c.Provider, ProviderAPIVersion: c.ProviderAPIVersion,
 		Account: c.Account, Region: c.Region, Action: c.Action, Command: "submit", InstanceID: instanceID,
 		VolumeID: lifecycleCaseVolume(c.Action, dataVolumeID), RequireGuestUnmount: c.Action == "detach-volume",
-		RequireReceiptLossReadback: c.RequireReceiptLossReadback, IdempotencyKey: releaseSHA256([]byte("instance-lifecycle-v1\x00" + digest + "\x00" + c.Name))}
+		RequireReceiptLossReadback: c.RequireReceiptLossReadback, RequireReceiptLossWitness: c.ReceiptLossWitnessKey != "",
+		IdempotencyKey: releaseSHA256([]byte("instance-lifecycle-v1\x00" + digest + "\x00" + c.Name))}
 	switch c.Action {
 	case "create":
 		step.Command = "create-instance"

@@ -279,6 +279,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		if len(issues) == 0 && entry.ReceiptLossWitnessSignature != nil {
 			checked := verifyReleaseReceiptLossWitness(archive, bundle.PolicySHA256, policy, c, entry, verified, providerReceipts)
 			receiptLossWitness = &checked
+			verified.receiptLossWitnessVerified = checked.Passed
 			if !checked.Passed {
 				issues = append(issues, checked.Issue)
 			}
@@ -303,7 +304,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		report.Passed = false
 	}
 	for _, plan := range policy.InstanceLifecycles {
-		result := verifyReleaseInstanceLifecycle(plan, verifiedOperations)
+		result := verifyReleaseInstanceLifecycle(plan, verifiedOperations, policy.RequireInstanceLifecycleProviderWitness)
 		report.InstanceLifecycles = append(report.InstanceLifecycles, result)
 		report.Passed = report.Passed && result.Passed
 	}
@@ -394,14 +395,15 @@ func releaseScopeObserved(ctx context.Context, project *url.URL, policy operatio
 }
 
 type releaseVerifiedOperation struct {
-	operation             operations.Operation
-	binding               *operations.OperationRolloutBinding
-	approvalEvent         operations.OperationEvent
-	dispatchEvent         operations.OperationEvent
-	terminalEvent         operations.OperationEvent
-	receiptLossEvent      operations.OperationEvent
-	redfishChangeReadback releaseReceiptLossReadback
-	nodeEvidenceCheckedAt time.Time
+	operation                  operations.Operation
+	binding                    *operations.OperationRolloutBinding
+	approvalEvent              operations.OperationEvent
+	dispatchEvent              operations.OperationEvent
+	terminalEvent              operations.OperationEvent
+	receiptLossEvent           operations.OperationEvent
+	receiptLossWitnessVerified bool
+	redfishChangeReadback      releaseReceiptLossReadback
+	nodeEvidenceCheckedAt      time.Time
 }
 
 func verifyReleaseOperation(ctx context.Context, project *url.URL, policy operationReleasePolicy, c operationReleaseCase,
