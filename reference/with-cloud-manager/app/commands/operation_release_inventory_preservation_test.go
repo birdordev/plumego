@@ -135,8 +135,16 @@ func fixtureInventoryPreservation(t *testing.T, f *releaseGateFixture, scenario 
 	for _, asset := range assets {
 		observation := inventory.PreservationObservation{Name: asset.Name, Current: true, Generation: 3, CredentialRevision: 1,
 			ScopeSHA256: releaseSHA256([]byte(asset.Name)), RemovedSHA256: releaseSHA256(nil)}
+		switch asset.Account {
+		case "tc":
+			observation.ScopeID = 1
+		case "ali":
+			observation.ScopeID = 2
+		case "hw":
+			observation.ScopeID = 3
+		}
 		baseline.Findings = append(baseline.Findings, inventoryPreservationFinding{PreservationObservation: observation, State: "baseline_observed"})
-		observation.Generation += 2
+		observation.Generation = 10
 		observation.PreviousStarted, observation.PreviousCompleted = &previousStart, &previousDone
 		observation.LatestStarted, observation.LatestCompleted = &latestStart, &latestDone
 		verification.Findings = append(verification.Findings, inventoryPreservationFinding{PreservationObservation: observation, State: "preserved"})

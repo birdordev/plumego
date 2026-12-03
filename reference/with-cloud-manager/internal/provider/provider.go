@@ -160,6 +160,7 @@ const (
 type Failure struct {
 	Kind                      FailureKind
 	RetryAfter                time.Duration
+	HTTPStatus                int  `json:"-"`
 	RemoteAuthorizationDenied bool `json:"-"`
 }
 

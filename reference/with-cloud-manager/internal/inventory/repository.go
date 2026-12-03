@@ -37,7 +37,8 @@ type Claim struct {
 }
 
 type Store struct {
-	db *sql.DB
+	db          *sql.DB
+	observeScan func(ScanObservation)
 }
 
 func NewStore(db *sql.DB) Store {

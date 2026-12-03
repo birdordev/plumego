@@ -44,14 +44,17 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 		}
 	}
 	store := controller.NewStore(db)
+	var scanObserver func(inventory.ScanObservation)
 	if dispatchLog != nil {
 		logger := newControllerLogger(dispatchLog, models.CurrentBuildRevision())
 		if watchOnly {
 			store = store.WithWorkloadWatchRoundObserver(workloadWatchRoundLogger(logger))
+		} else {
+			scanObserver = inventoryScanLogger(logger)
 		}
 		store = store.WithDispatchObserver(inventoryDispatchLogger(logger))
 	}
-	execute := InventoryScheduleExecutor(db, profiles, nil)
+	execute := InventoryScheduleExecutorWithScanObserver(db, profiles, nil, scanObserver)
 	if watchOnly {
 		if err := store.RunWorkloadWatch(ctx, execute); err != nil {
 			return errors.New("inventory controller storage unavailable")
@@ -135,6 +138,12 @@ func workloadWatchRoundLogger(logger plumelog.StructuredLogger) func(controller.
 }
 
 func InventoryScheduleExecutor(db *sql.DB, profiles map[string]string, transport http.RoundTripper) controller.Execute {
+	return InventoryScheduleExecutorWithScanObserver(db, profiles, transport, nil)
+}
+
+func InventoryScheduleExecutorWithScanObserver(db *sql.DB, profiles map[string]string, transport http.RoundTripper,
+	observe func(inventory.ScanObservation),
+) controller.Execute {
 	return func(ctx context.Context, task controller.Task) (controller.Publish, error) {
 		path := profiles[task.CredentialRef]
 		if path == "" {
@@ -158,20 +167,23 @@ func InventoryScheduleExecutor(db *sql.DB, profiles map[string]string, transport
 		case provider.VSphere:
 			return nil, scanScheduledVSphere(ctx, db, task, path, transport)
 		case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
-			return nil, scanScheduledPublicCloud(ctx, db, task, path, transport)
+			return nil, scanScheduledPublicCloud(ctx, db, task, path, transport, observe)
 		default:
 			return nil, errors.New("controller provider unavailable")
 		}
 	}
 }
 
-func scanScheduledPublicCloud(ctx context.Context, db *sql.DB, task controller.Task, path string, transport http.RoundTripper) error {
+func scanScheduledPublicCloud(ctx context.Context, db *sql.DB, task controller.Task, path string, transport http.RoundTripper,
+	observe func(inventory.ScanObservation),
+) error {
 	budget := &scheduledReadBudget{store: controller.NewStore(db), task: task}
 	client, err := connectScheduledPublicCloud(ctx, db, task, path, transport, budget)
 	if err != nil {
 		return err
 	}
-	return scanScheduledInventory(ctx, inventory.NewStore(db), task, scheduledDiscovery{Discovery: client, budget: budget})
+	store := inventory.NewStore(db).WithScanObserver(observe)
+	return scanScheduledInventory(ctx, store, task, scheduledDiscovery{Discovery: client, budget: budget})
 }
 
 func scanScheduledInventory(ctx context.Context, store inventory.Store, task controller.Task, reader provider.Discovery) error {

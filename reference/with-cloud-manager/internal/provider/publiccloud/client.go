@@ -489,7 +489,7 @@ func (c *Client) checkReadBudget(ctx context.Context) error {
 }
 
 func (c *Client) httpFailure(res *http.Response) error {
-	failure := &provider.Failure{Kind: provider.InvalidResponse}
+	failure := &provider.Failure{Kind: provider.InvalidResponse, HTTPStatus: res.StatusCode}
 	switch res.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		failure.Kind = provider.Unauthorized

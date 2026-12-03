@@ -33,7 +33,13 @@ func (s Store) ScanPage(ctx context.Context, claim Claim, adapter provider.Disco
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
 		_, _, restartErr := s.advance(cleanup, claim, provider.Page{}, true)
+		if restartErr == nil {
+			s.reportScanOutcome(cleanup, claim, false, true, err)
+		}
 		return Claim{}, false, errors.Join(err, restartErr)
+	}
+	if err != nil || done {
+		s.reportScanOutcome(ctx, claim, done, false, err)
 	}
 	return next, done, err
 }

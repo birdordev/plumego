@@ -249,6 +249,14 @@ cloud-manager verify-inventory-preservation lab compute --baseline baseline.json
 
 `operations prepare-release-evidence` 与 `operations verify-release` 共用该验收。门禁读取归档原件，检查报告的候选构建、清单、基线、故障范围及时间窗，并逐项重算资产保全结果。每个范围的两轮完整扫描都须在最后一次故障恢复后开始。发布报告的 `inventory_preservation` 给出通过的资产数、核对的故障文件数和失败原因。现场厂商响应与故障记录由签名审阅人核实。 [签名与发布命令](release.md)
 
+#### 用控制器原始记录核对故障和恢复
+
+在演练前为全部普通盘点控制器启用 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，使用候选提交的干净 Git 构建，并收集副本的原始 JSON 日志。三家优先云厂商的普通盘点会增加 `inventory_scan_observation` 记录。它包含已观测的故障分类、提交后主库时间、作用域、扫描代次、租约代次和凭据代次。厂商 HTTP 错误可带状态码。日志省略游标、资产内容、远端账号标识和凭据。
+
+在发布策略中设置 `inventory_preservation.require_scan_observations: true`，并使用新构建重新采集带 `scope_id` 的基线及复验报告。每条故障的 `raw_result` 文件存两行原始 JSON，先放故障观测，再放恢复后的 `completed` 观测。将两条记录中的 `scan.observed_at` 分别填入证据的 `observed_at` 和 `recovered_at`。同一故障的记录可由不同副本产生，归档时按故障和恢复顺序保留原行。
+
+门禁要求翻页中断发生在继续读取时。临时错误和 429 须以更新的租约接续原扫描代次。游标过期、重复游标或明确的厂商授权拒绝须先清除检查点，再由更新的扫描代次完成。限流记录须包含实际 HTTP 429。每份证据绑定候选控制器提交、项目租户、资产盘点作用域和凭据代次，再核对故障恢复后另行完成的两轮扫描。报告通过 `verified_scan_observations` 给出核对的原始记录条数。故障策略实际触发的方式和现场云资源状态由签名审阅人沿用沙箱原件核实。
+
 ## 目标环境资产查询验收
 
 在已批准的目标环境准备资产清单和只读项目令牌。将 `CLOUD_MANAGER_API_URL`、`CLOUD_MANAGER_API_TOKEN` 指向该环境。按实际资产和授权编写负载文件，至少覆盖首页、账号筛选、可辨识的稀有命中，以及预期空结果。测试共享场景时，在对应查询的 `allowed_projects` 显式列出允许返回的归属项目。以下示例采用每秒 200 次、30 秒和 250 毫秒的初始门槛，账号、地域、资产 ID、关键词及期望条数须换成目标环境的值。

@@ -12,7 +12,8 @@ import (
 )
 
 type releaseInventoryPreservationPolicy struct {
-	ManifestSHA256 string `json:"manifest_sha256"`
+	ManifestSHA256          string `json:"manifest_sha256"`
+	RequireScanObservations bool   `json:"require_scan_observations,omitempty"`
 }
 
 func (p *releaseInventoryPreservationPolicy) valid(requireAPIRevision bool) bool {
@@ -65,11 +66,12 @@ func (a *releaseInventoryPreservationArchive) matches(p *releaseInventoryPreserv
 }
 
 type releaseInventoryPreservationResult struct {
-	ManifestSHA256 string `json:"manifest_sha256"`
-	VerifiedAssets int    `json:"verified_assets"`
-	VerifiedFaults int    `json:"verified_faults"`
-	Issue          string `json:"issue,omitempty"`
-	Passed         bool   `json:"passed"`
+	ManifestSHA256           string `json:"manifest_sha256"`
+	VerifiedAssets           int    `json:"verified_assets"`
+	VerifiedFaults           int    `json:"verified_faults"`
+	VerifiedScanObservations int    `json:"verified_scan_observations,omitempty"`
+	Issue                    string `json:"issue,omitempty"`
+	Passed                   bool   `json:"passed"`
 }
 
 func verifyReleaseInventoryPreservation(archive releaseArchive, policy operationReleasePolicy, files releaseInventoryPreservationArchive) releaseInventoryPreservationResult {
@@ -101,12 +103,9 @@ func verifyReleaseInventoryPreservation(archive releaseArchive, policy operation
 		result.Issue = "inventory_preservation_fault_coverage_mismatch"
 		return result
 	}
-	for _, fault := range files.Faults {
-		if !archive.verify(fault.RawResult) {
-			result.Issue = "inventory_preservation_fault_archive_unverified"
-			return result
-		}
-		result.VerifiedFaults++
+	var watermarks map[releasePreflightScope]preservationScopeWatermark
+	if policy.InventoryPreservation.RequireScanObservations {
+		watermarks = make(map[releasePreflightScope]preservationScopeWatermark, len(scopes))
 	}
 	for i, asset := range manifest.Assets {
 		before, after := baseline.Findings[i], verification.Findings[i]
@@ -114,11 +113,36 @@ func verifyReleaseInventoryPreservation(archive releaseArchive, policy operation
 			result.Issue = "inventory_preservation_asset_unverified"
 			return result
 		}
-		if !after.PreviousStarted.After(recovered[preservationAssetScope(asset)]) {
+		scope := preservationAssetScope(asset)
+		if !after.PreviousStarted.After(recovered[scope]) {
 			result.Issue = "inventory_preservation_scans_before_recovery"
 			return result
 		}
+		if watermarks != nil && !recordPreservationWatermark(watermarks, scope, before.PreservationObservation, after.PreservationObservation) {
+			result.Issue = "inventory_preservation_scope_watermark_unverified"
+			return result
+		}
 		result.VerifiedAssets++
+	}
+	for _, fault := range files.Faults {
+		if watermarks == nil {
+			if !archive.verify(fault.RawResult) {
+				result.Issue = "inventory_preservation_fault_archive_unverified"
+				return result
+			}
+		} else {
+			raw, ok := archive.readVerifiedWithin(fault.RawResult, maxInventoryPreservationFaultLog)
+			if !ok {
+				result.Issue = "inventory_preservation_fault_archive_unverified"
+				return result
+			}
+			if !verifyPreservationScanObservations(raw, policy.Revision, policy.Tenant, fault, watermarks[fault.scope()]) {
+				result.Issue = "inventory_preservation_scan_observations_unverified"
+				return result
+			}
+			result.VerifiedScanObservations += 2
+		}
+		result.VerifiedFaults++
 	}
 	result.Passed = true
 	return result

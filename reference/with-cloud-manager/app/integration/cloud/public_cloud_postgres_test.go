@@ -88,7 +88,7 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 			elasticIPs := &elasticIPFixture{publicCloudResourceFixture: cloudResources}
 			snapshots := &cloudSnapshotFixture{publicCloudResourceFixture: cloudResources}
 			var firstPage, secondPage atomic.Int32
-			var pageThrottled atomic.Bool
+			var pageThrottled, pageInterrupted atomic.Bool
 			var volumeSize atomic.Int64
 			volumeSize.Store(60)
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +174,10 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 				if resumed && (secondPage.Add(1) == 1 || pageThrottled.CompareAndSwap(true, false)) {
 					w.Header().Set("Retry-After", "5")
 					w.WriteHeader(http.StatusTooManyRequests)
+					return
+				}
+				if resumed && pageInterrupted.CompareAndSwap(true, false) {
+					w.WriteHeader(http.StatusBadGateway)
 					return
 				}
 				if resumed && pageDenied.CompareAndSwap(true, false) {
@@ -316,6 +320,9 @@ func TestAcceptancePublicCloudInventory(t *testing.T) {
 				return cloud.RunPublicCloud(ctx, db, scan, item.name, path, transport)
 			})
 			verifyPreservation("preserved", "preserved")
+			verifyScheduledInventoryScanLogs(t, db, inventory.Key{Tenant: "tenant", Account: item.cli, Region: item.region, Kind: provider.Instance},
+				item.name, ref, path, transport, &pageInterrupted, &pageDenied, &pageThrottled,
+				[]string{key, secret, sharedToken, huaweiToken, nextAli, firstHuawei})
 			injectRestoredInventoryRemoval(t, db, assets.Data.Items[1])
 			verifyPreservation("preserved", "removal_history_changed")
 			replaceInventoryDiscovery(t, db, assets.Data.Items[0])

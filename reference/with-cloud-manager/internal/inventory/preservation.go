@@ -27,6 +27,7 @@ type PreservationAsset struct {
 
 type PreservationObservation struct {
 	Name               string     `json:"name"`
+	ScopeID            int64      `json:"scope_id,omitempty"`
 	ScopeSHA256        string     `json:"scope_sha256,omitempty"`
 	Current            bool       `json:"current"`
 	CredentialRevision int64      `json:"credential_revision,omitempty"`
@@ -95,7 +96,7 @@ const preservationSnapshotSQL = `WITH wanted AS MATERIALIZED (
 )
 SELECT w.name,CASE WHEN h.discovered_count=1 THEN encode(sha256(convert_to(
 		jsonb_build_array(v.scope_id,v.provider,v.remote_identity,v.external_id,h.discovery_id)::text,'UTF8')),'hex') ELSE '' END,
-	COALESCE(v.is_current,false),COALESCE(v.credential_revision,0),COALESCE(v.generation,0),
+	COALESCE(v.scope_id,0),COALESCE(v.is_current,false),COALESCE(v.credential_revision,0),COALESCE(v.generation,0),
 	COALESCE(h.removed_count,0),CASE WHEN v.scope_id IS NOT NULL THEN COALESCE(h.removed_sha256,encode(sha256(''::bytea),'hex')) ELSE '' END,
 	COALESCE(h.missing_count,0),
 	v.previous_tracked_started_at,v.previous_tracked_completed_at,v.tracked_started_at,v.tracked_completed_at
@@ -126,7 +127,7 @@ func (s Store) InventoryPreservation(ctx context.Context, token string, scope id
 		defer func() { retErr = errors.Join(retErr, rows.Close()) }()
 		for rows.Next() {
 			var item PreservationObservation
-			if err := rows.Scan(&item.Name, &item.ScopeSHA256, &item.Current, &item.CredentialRevision, &item.Generation,
+			if err := rows.Scan(&item.Name, &item.ScopeSHA256, &item.ScopeID, &item.Current, &item.CredentialRevision, &item.Generation,
 				&item.RemovedCount, &item.RemovedSHA256, &item.MissingCount, &item.PreviousStarted, &item.PreviousCompleted,
 				&item.LatestStarted, &item.LatestCompleted); err != nil {
 				return err
