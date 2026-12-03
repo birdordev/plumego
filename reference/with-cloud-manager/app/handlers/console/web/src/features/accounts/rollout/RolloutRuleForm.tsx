@@ -6,7 +6,9 @@ import { RolloutCopyFields, type CopyFields } from './RolloutCopyFields'
 
 const emptyCopy: CopyFields = { direction: '', account: '', region: '' }
 
-export function RolloutRuleForm({ rules, disabled, add }: { rules: RolloutRule[]; disabled: boolean; add: (rule: RolloutRule) => void }) {
+export function RolloutRuleForm({ rules, disabled, add, siteWorkloads }: {
+  rules: RolloutRule[]; disabled: boolean; add: (rule: RolloutRule) => void; siteWorkloads: boolean
+}) {
   const [region, setRegion] = useState('')
   const [action, setAction] = useState('')
   const [copy, setCopy] = useState(emptyCopy)
@@ -29,8 +31,14 @@ export function RolloutRuleForm({ rules, disabled, add }: { rules: RolloutRule[]
       <div className="filters">
         <label>{translate('ui.region')}<input value={region} onChange={(event) => setRegion(event.target.value)}
           placeholder={translate('ui.for_example_ap_guangzhou')} maxLength={rolloutValueLength} autoComplete="off" required /></label>
-        <label>{translate('ui.action_code')}<input value={action} onChange={(event) => setAction(event.target.value)}
-          placeholder={translate('ui.for_example_start')} maxLength={rolloutValueLength} autoComplete="off" required /></label>
+        <label>{translate('ui.action_code')}{siteWorkloads
+          ? <select value={action} onChange={(event) => setAction(event.target.value)} required>
+              <option value="" />
+              <option value="scale-workload">{translate('ui.adjust_working_load_copy')}</option>
+              <option value="restart-workload">{translate('kubernetes.restart.title')}</option>
+            </select>
+          : <input value={action} onChange={(event) => setAction(event.target.value)}
+            placeholder={translate('ui.for_example_start')} maxLength={rolloutValueLength} autoComplete="off" required />}</label>
         {isCopy && <RolloutCopyFields value={copy} onChange={setCopy} />}
         <button type="submit" disabled={!validated.success || duplicate}>{translate('ui.add_rules')}</button>
       </div>

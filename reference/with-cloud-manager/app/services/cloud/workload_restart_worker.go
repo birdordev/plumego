@@ -10,19 +10,18 @@ import (
 )
 
 func connectWorkloadRestarter(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string, dispatch bool) (*kubernetes.WorkloadRestartClient, error) {
-	scope := region + "/" + cluster
-	profile, reader, err := loadWorkloadReaderProfile(ctx, binding, path, scope)
+	paths, reader, err := loadWorkloadReaderProfile(ctx, binding, path, region, cluster)
 	if err != nil {
 		return nil, err
 	}
 	if !dispatch {
 		return kubernetes.NewWorkloadRestartClient(reader.Config, nil)
 	}
-	writerPath := profile.KubernetesRestartWriters[scope]
+	writerPath := paths.restartWriter
 	if writerPath == "" {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
-	if !filepath.IsAbs(writerPath) || writerPath == profile.KubernetesWorkloads[scope] || writerPath == profile.KubernetesWorkloadWriters[scope] {
+	if !filepath.IsAbs(writerPath) || writerPath == paths.reader || writerPath == paths.scaleWriter {
 		return nil, identity.ErrForbidden
 	}
 	var writer ClusterWorkloadProfile

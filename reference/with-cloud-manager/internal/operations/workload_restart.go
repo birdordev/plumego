@@ -17,6 +17,7 @@ const restartWorkload = "restart-workload"
 const workloadRestartTopic = "cmp.kubernetes.workload-restart.v1"
 const WorkloadRestartMigration = "0300_workload_restart"
 const WorkloadRestartAdmissionMigration = "0301_workload_restart_admission"
+const KubernetesSiteRolloutMigration = "0314_kubernetes_site_rollout"
 const WorkloadRestartConverged = "workload_restart_converged"
 
 func MigrateWorkloadOperations(ctx context.Context, db *sql.DB) error {
@@ -26,7 +27,10 @@ func MigrateWorkloadOperations(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, WorkloadRestartAdmissionMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, WorkloadOperationCooldownMigration)
+	if err := dbschema.Apply(ctx, db, WorkloadOperationCooldownMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, KubernetesSiteRolloutMigration)
 }
 
 type WorkloadRestartInput struct {
@@ -61,7 +65,7 @@ func (s Store) SubmitWorkloadRestart(ctx context.Context, token string, scope id
 	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.KubernetesCluster, input.Account, input.Region,
 		input.AssetID, restartWorkload, "", digest,
 		func(ctx context.Context, tx *sql.Tx, _ identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
-			if !publicCloudProvider(target.Provider) {
+			if !provider.SupportsWorkloadOperations(target.Provider) {
 				return nil, ErrInvalid
 			}
 			workload, err := inventory.WorkloadScaleTarget(ctx, tx, target, input.AssetID, input.Snapshot, input.WorkloadScaleTarget)
@@ -122,7 +126,7 @@ func checkWorkloadRestart(ctx context.Context, tx *sql.Tx, w *work) (inventory.M
 	if err != nil {
 		return inventory.MutationTarget{}, err
 	}
-	if !intent.Valid() || !publicCloudProvider(target.Provider) {
+	if !intent.Valid() || !provider.SupportsWorkloadOperations(target.Provider) {
 		return inventory.MutationTarget{}, identity.ErrAccountStale
 	}
 	if beforeWrite {

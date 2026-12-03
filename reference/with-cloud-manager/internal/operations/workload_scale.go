@@ -47,7 +47,7 @@ func (s Store) SubmitWorkloadScale(ctx context.Context, token string, scope iden
 	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.KubernetesCluster, input.Account, input.Region,
 		input.AssetID, scaleWorkload, "", digest,
 		func(ctx context.Context, tx *sql.Tx, _ identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
-			if !publicCloudProvider(target.Provider) {
+			if !provider.SupportsWorkloadOperations(target.Provider) {
 				return nil, ErrInvalid
 			}
 			item, err := inventory.WorkloadScaleTarget(ctx, tx, target, input.AssetID, input.Snapshot, input.WorkloadScaleTarget)
@@ -87,7 +87,7 @@ func checkWorkloadScale(ctx context.Context, tx *sql.Tx, w *work) (inventory.Mut
 	if err != nil {
 		return inventory.MutationTarget{}, err
 	}
-	if !change.Valid() || !publicCloudProvider(target.Provider) {
+	if !change.Valid() || !provider.SupportsWorkloadOperations(target.Provider) {
 		return inventory.MutationTarget{}, identity.ErrAccountStale
 	}
 	if beforeWrite {

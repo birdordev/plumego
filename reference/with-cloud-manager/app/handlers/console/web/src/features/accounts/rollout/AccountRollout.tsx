@@ -24,10 +24,11 @@ export function AccountRollout(props: Props) {
   </section>
 }
 
-function RolloutContent({ target, signal, stamp, back, reload }: Props & { reload: () => void }) {
+function RolloutContent({ account, target, signal, stamp, back, reload }: Props & { reload: () => void }) {
   const result = useResourceRead(target, readRollout, signal)
   if (result.state === 'ready') {
-    return <RolloutEditor initial={result.data} target={target} signal={signal} stamp={stamp} back={back} reload={reload} />
+    return <RolloutEditor initial={result.data} target={target} signal={signal} stamp={stamp} back={back} reload={reload}
+      siteWorkloads={account.provider === 'kubernetes-site'} />
   }
   return <>
     {result.state === 'loading'

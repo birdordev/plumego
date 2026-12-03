@@ -47,6 +47,7 @@ func workerMigrationGroups(cfg WorkerConfig) []workerMigrationGroup {
 		workerMigrationGroup{"workload scaling schema is unavailable", []string{operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration}},
 		workerMigrationGroup{"workload restart schema is unavailable", []string{operations.WorkloadRestartMigration, operations.WorkloadRestartAdmissionMigration}},
 		workerMigrationGroup{"workload operation cooldown schema is unavailable", []string{operations.WorkloadOperationCooldownMigration}},
+		workerMigrationGroup{"Kubernetes site rollout schema is unavailable", []string{operations.KubernetesSiteRolloutMigration}},
 		workerMigrationGroup{"database backup operation schema is unavailable", []string{
 			operations.AlibabaDatabaseBackupMigration, operations.TencentDatabaseBackupMigration, operations.RDSDatabaseBackupEnginesMigration,
 			operations.DatabaseRecoveryBackupsMigration, operations.HuaweiDatabaseRecoveryEnginesMigration,

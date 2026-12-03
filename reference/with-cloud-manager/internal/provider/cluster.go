@@ -11,6 +11,15 @@ const (
 	HuaweiCCE  = "huawei-cce"
 )
 
+func SupportsWorkloadOperations(name string) bool {
+	switch name {
+	case TencentCVM, AlibabaECS, HuaweiECS, KubernetesSite:
+		return true
+	default:
+		return false
+	}
+}
+
 // ClusterDetails holds cluster control-plane metadata. The node count follows the vendor's counting definition.
 type ClusterDetails struct {
 	Product   string `json:"product"`

@@ -15,7 +15,8 @@ const commands = new Map([
 export const verifyCommand = (id: string) => commands.get(id)
 export const priorityClouds = new Set<string>(['tencent-cvm', 'alibaba-ecs', 'huawei-ecs'])
 export const scheduleProviders = new Set<string>([...priorityClouds, 'redfish', 'kubernetes-site'])
-export const writableClouds = new Set<string>([...priorityClouds, 'aws-ec2', 'openstack'])
+export const rolloutProviders = new Set<string>([...priorityClouds, 'kubernetes-site'])
+export const writableClouds = new Set<string>([...rolloutProviders, 'aws-ec2', 'openstack'])
 
 export const modes: Record<Account['mode'], string> = {
   pending: translate('ui.pending_id_verification'), read_only: translate('ui.read_only'), write_enabled: translate('ui.enabled_for_writing'), suspended: translate('ui.disabled_a8c3698b'), revoked: translate('ui.revoked'),

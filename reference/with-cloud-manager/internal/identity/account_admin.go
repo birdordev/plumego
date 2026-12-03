@@ -220,7 +220,7 @@ func changeAccountWriteMode(account Account, action string) (string, error) {
 	switch action {
 	case "enable-write", "disable-write":
 		switch account.Provider {
-		case "aws-ec2", "openstack", provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
+		case "aws-ec2", "openstack", provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS, provider.KubernetesSite:
 		default:
 			return "", ErrAccountConflict
 		}

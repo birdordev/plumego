@@ -25,9 +25,7 @@ func validReleaseWorkloadRestartCase(policy operationReleasePolicy, c operationR
 		!provider.ValidClusterVersion(c.ProviderAPIVersion) || !policy.RequireWorkerRevision || !policy.RequireAPIRevision {
 		return false
 	}
-	switch c.Provider {
-	case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
-	default:
+	if !provider.SupportsWorkloadOperations(c.Provider) {
 		return false
 	}
 	return (c.ExpectedResourceKind == "" || c.ExpectedResourceKind == provider.KubernetesCluster) &&

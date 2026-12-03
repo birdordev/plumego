@@ -10,10 +10,10 @@ import { RolloutRuleForm } from './RolloutRuleForm'
 import { RolloutRulesTable } from './RolloutRulesTable'
 
 type Props = {
-  initial: RolloutPolicy; target: string; signal: AbortSignal; stamp: number; back: () => void; reload: () => void
+  initial: RolloutPolicy; target: string; signal: AbortSignal; stamp: number; back: () => void; reload: () => void; siteWorkloads: boolean
 }
 
-export function RolloutEditor({ initial, target, signal, stamp, back, reload }: Props) {
+export function RolloutEditor({ initial, target, signal, stamp, back, reload, siteWorkloads }: Props) {
   const [policy, setPolicy] = useState(initial)
   const [rules, setRules] = useState(initial.rules)
   const [stale, setStale] = useState(false)
@@ -21,7 +21,7 @@ export function RolloutEditor({ initial, target, signal, stamp, back, reload }: 
   const cancelFreeze = useRef<HTMLButtonElement>(null)
   const { busy, run } = useDetailAction(stamp)
   const disabled = busy || stale
-  const frozen = policy.revision !== '0' && policy.rules.length === 0
+  const frozen = policy.rules.length === 0 && (policy.revision !== '0' || siteWorkloads)
   const active = new Set(policy.rules.map(rolloutRuleKey))
   const changed = active.size !== rules.length || rules.some((rule) => !active.has(rolloutRuleKey(rule)))
 
@@ -55,7 +55,8 @@ export function RolloutEditor({ initial, target, signal, stamp, back, reload }: 
 
   return <>
     <DetailFields fields={[
-      [translate('ui.current_policy'), policy.revision === '0' ? translate('ui.follow_account_writing_rules') : frozen ? translate('ui.freezed') : translate('ui.quantification_on_a_white_list')],
+      [translate('ui.current_policy'), frozen ? translate('ui.freezed') : policy.revision === '0'
+        ? translate('ui.follow_account_writing_rules') : translate('ui.quantification_on_a_white_list')],
       [translate('ui.entry_into_force_version'), policy.revision],
       [translate('ui.rule_of_entry_into_force'), policy.rules.length],
     ]} />
@@ -71,7 +72,7 @@ export function RolloutEditor({ initial, target, signal, stamp, back, reload }: 
       <p>{translate('ui.each_rule_allows_one_exact_region_and_action_after_saving_a_new_v')}</p>
       {rules.length > 0 && <RolloutRulesTable rules={rules} disabled={disabled}
         remove={(rule) => edit(rules.filter((item) => item !== rule))} />}
-      <RolloutRuleForm key={policy.revision} rules={rules} disabled={disabled} add={(rule) => edit([...rules, rule])} />
+      <RolloutRuleForm key={policy.revision} rules={rules} disabled={disabled} siteWorkloads={siteWorkloads} add={(rule) => edit([...rules, rule])} />
       <div className="row-actions">
         {rules.length > 0 && <button type="button" className="primary" disabled={disabled || !changed}
           onClick={() => replace(rules)}>{translate('ui.save_release_policy')}</button>}

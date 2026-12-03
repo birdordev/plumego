@@ -1,0 +1,206 @@
+package cloudtest
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/services/cloud"
+	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
+)
+
+const siteWriteAccountPath = projectBudgetRoot + "/cloud-accounts/" + localKubeAccount
+const siteRolloutPath = siteWriteAccountPath + "/operation-rollout"
+const siteReviewerToken = "site-fixture-independent-workload-reviewer"
+
+type siteWriteFixture struct {
+	db         *sql.DB
+	api        http.Handler
+	manifest   string
+	writerPath string
+	snapshot   string
+	version    string
+}
+
+func TestAcceptanceKubernetesSiteWorkloadWrites(t *testing.T) {
+	t.Run("scale", testSiteWorkloadScale)
+	t.Run("restart", testSiteWorkloadRestart)
+}
+
+func testSiteWorkloadScale(t *testing.T) {
+	const path = projectBudgetRoot + "/kubernetes-workloads/scale"
+	scaler := &scaleFixture{}
+	scaler.mode.Store(scaleFixtureLoseReceipt)
+	collector := &workloadFixture{mutation: func(w http.ResponseWriter, r *http.Request) bool { return scaler.serve(t, w, r) }}
+	site := prepareSiteWorkloadWriter(t, collector, "scale")
+	input := operations.WorkloadScaleInput{Account: localKubeAccount, Region: localKubeSite, AssetID: "anchor-uid",
+		Snapshot: site.snapshot, WorkloadScaleTarget: siteWorkloadTarget(), Replicas: new(4)}
+	submit := func(key string, status int) operations.Operation {
+		t.Helper()
+		return submitSiteWorkloadOperation(t, site.api, path, key, site.version, input, status)
+	}
+	submit("site-no-allowlist", http.StatusForbidden)
+	for _, invalid := range []string{
+		`{"rules":[{"region":"other-site","action":"scale-workload"}]}`,
+		`{"rules":[{"region":"dev-local","action":"start"}]}`,
+	} {
+		scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, invalid, http.StatusBadRequest)
+	}
+	const allow = `{"rules":[{"region":"dev-local","action":"scale-workload"}]}`
+	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allow, http.StatusOK)
+	captured := submit("site-scale-frozen", http.StatusAccepted)
+	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"1"`, `{"rules":[]}`, http.StatusOK)
+	approveSiteWorkload(t, site.api, captured.ID, siteReviewerToken, http.StatusForbidden)
+	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"2"`, allow, http.StatusOK)
+	// Cancel the old reservation before capturing the new rollout revision.
+	workloadScaleHTTP(t, site.api, http.MethodPost, projectBudgetRoot+"/operations/"+captured.ID+"/cancellation", summaryAdmin, "", "", struct{}{}, http.StatusOK)
+	op := submit("site-scale-once", http.StatusAccepted)
+	if retry := submit("site-scale-once", http.StatusAccepted); retry.ID != op.ID {
+		t.Fatalf("wrong admission replay: %+v %+v", op, retry)
+	}
+	var details operations.Operation
+	testsupport.DecodeProjectData(t, workloadScaleHTTP(t, site.api, http.MethodGet, projectBudgetRoot+"/operations/"+op.ID,
+		summaryAdmin, "", "", nil, http.StatusOK), &details)
+	if details.RolloutBinding == nil || details.RolloutBinding.Destination.PolicyRevision != 3 {
+		t.Fatalf("wrong rollout captured at admission: %+v", details.RolloutBinding)
+	}
+	approveSiteWorkload(t, site.api, op.ID, summaryAdmin, http.StatusForbidden)
+	if scaler.writes.Load() != 0 {
+		t.Fatal("site wrote before independent approval")
+	}
+	approveSiteWorkload(t, site.api, op.ID, siteReviewerToken, http.StatusOK)
+	stop := startWorkloadScaleWorker(t, site.db, site.manifest)
+	defer stop()
+	waitWorkloadScale(t, site.db, op.ID, "observing")
+	if err := os.Remove(site.writerPath); err != nil {
+		t.Fatal(err)
+	}
+	expediteWorkloadScale(t, site.db, op.ID)
+	if reason := waitWorkloadScale(t, site.db, op.ID, "succeeded"); reason != "workload_scale_observed" || scaler.replicas.Load() != 4 || scaler.writes.Load() != 1 {
+		t.Fatalf("site scale did not reconcile one conditional write: %s, writes=%d", reason, scaler.writes.Load())
+	}
+}
+
+func testSiteWorkloadRestart(t *testing.T) {
+	const path = projectBudgetRoot + "/kubernetes-workloads/restart"
+	restart := &restartFixture{kind: "Deployment", resource: "deployments", generation: 7, ready: true}
+	collector := &workloadFixture{alternateBearer: restartWriterBearer, mutation: func(w http.ResponseWriter, r *http.Request) bool {
+		return restart.serve(t, w, r)
+	}}
+	site := prepareSiteWorkloadWriter(t, collector, "restart")
+	const allow = `{"rules":[{"region":"dev-local","action":"restart-workload"}]}`
+	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allow, http.StatusOK)
+	input := operations.WorkloadRestartInput{Account: localKubeAccount, Region: localKubeSite, AssetID: "anchor-uid", Snapshot: site.snapshot, WorkloadScaleTarget: siteWorkloadTarget()}
+	op := submitSiteWorkloadOperation(t, site.api, path, "site-restart-once", site.version, input, http.StatusAccepted)
+	workloadScaleHTTP(t, site.api, http.MethodPost, strings.Replace(path, "/finance/", "/shared/", 1), summaryAdmin,
+		"foreign-site-restart", site.version, input, http.StatusForbidden)
+	approveSiteWorkload(t, site.api, op.ID, siteReviewerToken, http.StatusOK)
+	stop := startWorkloadScaleWorker(t, site.db, site.manifest)
+	defer stop()
+	waitWorkloadScale(t, site.db, op.ID, "observing")
+	if err := os.Remove(site.writerPath); err != nil {
+		t.Fatal(err)
+	}
+	restart.mu.Lock()
+	restart.ready = true
+	restart.mu.Unlock()
+	expediteWorkloadScale(t, site.db, op.ID)
+	if reason := waitWorkloadScale(t, site.db, op.ID, "succeeded"); reason != operations.WorkloadRestartConverged {
+		t.Fatalf("unexpected restart outcome: %s", reason)
+	}
+	restart.mu.Lock()
+	defer restart.mu.Unlock()
+	if restart.patchCalls != 1 || restart.marker != op.ID || restart.generation != 8 {
+		t.Fatalf("expected one verified restart: writes=%d, marker=%s, generation=%d", restart.patchCalls, restart.marker, restart.generation)
+	}
+}
+
+func prepareSiteWorkloadWriter(t *testing.T, collector *workloadFixture, action string) siteWriteFixture {
+	t.Helper()
+	db, api := setupBillingSummary(t)
+	const ref = "site/fixture-writer"
+	scheduleResponse(t, api, http.MethodPost, projectBudgetRoot+"/cloud-accounts", summaryAdmin, "",
+		`{"id":"dev-kube","provider":"kubernetes-site","credential_ref":"`+ref+`"}`, http.StatusCreated)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/version" && r.Header.Get("Authorization") == "Bearer "+workloadBearer {
+			w.Header().Set("Content-Type", "application/json")
+			writeWorkloadFixture(t, w, map[string]string{"gitVersion": restartEvidenceGitVersion})
+			return
+		}
+		collector.serve(t, w, r)
+	}))
+	profile, path := saveLocalKubernetesFixture(t, ref, server)
+	verify := []string{"verify-kubernetes-site", "tenant", localKubeAccount}
+	if err := cloud.RunKubernetesSite(t.Context(), db, verify, path); err != nil {
+		t.Fatal(err)
+	}
+	scheduleResponse(t, api, http.MethodPatch, siteWriteAccountPath, summaryAdmin, `"2"`, `{"action":"enable-write"}`, http.StatusOK)
+	profile.CredentialRevision = 3
+	writerPath := filepath.Join(filepath.Dir(path), "workload-writer.json")
+	remote, _ := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
+	writer := cloud.ClusterWorkloadProfile{CloudIdentity: remote, CredentialRevision: profile.CredentialRevision, Config: profile.Config}
+	if action == "scale" {
+		profile.ScaleWriter = writerPath
+		writer.Token = scaleFixtureBearer
+		saveWorkloadProfile(t, writerPath, cloud.WorkloadScaleProfile{ClusterWorkloadProfile: writer, MaxReplicas: 8})
+	} else {
+		profile.RestartWriter = writerPath
+		writer.Token = restartWriterBearer
+		saveWorkloadProfile(t, writerPath, writer)
+	}
+	saveWorkloadProfile(t, path, profile)
+	scan := []string{"scan-kubernetes-site", "tenant", localKubeAccount, localKubeSite, "kubernetes-cluster"}
+	if err := cloud.RunKubernetesSite(t.Context(), db, scan, path); err != nil {
+		t.Fatal(err)
+	}
+	registerSiteReviewer(t, db)
+	const scheduleBody = `{"kind":"kubernetes-workloads","region":"dev-local","target_id":"anchor-uid","interval_seconds":600,"enabled":true}`
+	schedule := decodeSchedule(t, scheduleResponse(t, api, http.MethodPost, siteWriteAccountPath+"/inventory-schedules", summaryAdmin, "", scheduleBody, http.StatusCreated))
+	stop, wait := runManagedSchedule(t, db, cloud.InventoryScheduleExecutor(db, map[string]string{ref: path}, nil))
+	waitSiteScheduleOutcome(t, db, schedule.ID, "success")
+	stop()
+	wait()
+	workloads := readSiteWorkloads(t, api, localKubeWorkloads, http.StatusOK)
+	manifest := filepath.Join(filepath.Dir(path), "worker.json")
+	saveWorkloadProfile(t, manifest, map[string]string{ref: path})
+	return siteWriteFixture{db: db, api: api, manifest: manifest, writerPath: writerPath, snapshot: workloads.Snapshot, version: `"3"`}
+}
+
+func registerSiteReviewer(t *testing.T, db *sql.DB) {
+	t.Helper()
+	execBillingSummary(t, db, `INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject) VALUES
+		('tenant','site-reviewer','service','test','site-reviewer');
+		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role) VALUES ('tenant','finance','site-reviewer','approver')`)
+	digest := sha256.Sum256([]byte(siteReviewerToken))
+	execBillingSummary(t, db, `INSERT INTO cmp_service_tokens (tenant_id,principal_id,token_hash,expires_at)
+		VALUES ('tenant','site-reviewer',$1,now()+interval '1 hour')`, digest[:])
+}
+
+func siteWorkloadTarget() provider.WorkloadScaleTarget {
+	return provider.WorkloadScaleTarget{UID: "uid-billing", Namespace: "allowed", Kind: "Deployment", Name: "billing"}
+}
+
+func submitSiteWorkloadOperation(t *testing.T, api http.Handler, path, key, revision string, body any, status int) operations.Operation {
+	t.Helper()
+	w := workloadScaleHTTP(t, api, http.MethodPost, path, summaryAdmin, key, revision, body, status)
+	var result operations.Operation
+	if status == http.StatusAccepted {
+		testsupport.DecodeProjectData(t, w, &result)
+		if result.Status != "awaiting_approval" {
+			t.Fatalf("Kubernetes site operation bypassed approval: %+v", result)
+		}
+	}
+	return result
+}
+
+func approveSiteWorkload(t *testing.T, api http.Handler, id, token string, status int) {
+	t.Helper()
+	workloadScaleHTTP(t, api, http.MethodPost, projectBudgetRoot+"/operations/"+id+"/approval", token, "", "", operations.Approval{Decision: "approve"}, status)
+}

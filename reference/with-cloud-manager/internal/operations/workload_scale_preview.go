@@ -69,7 +69,7 @@ func (s Store) ReadWorkloadScalePreview(ctx context.Context, token string, proje
 		if target.OwnershipRevision != revision {
 			return identity.ErrAccountStale
 		}
-		if !publicCloudProvider(target.Provider) || (item.Desired == nil) {
+		if !provider.SupportsWorkloadOperations(target.Provider) || item.Desired == nil {
 			return ErrInvalid
 		}
 		change := provider.WorkloadScaleChange{WorkloadScaleTarget: input.WorkloadScaleTarget, Current: *item.Desired, Desired: *input.Replicas}

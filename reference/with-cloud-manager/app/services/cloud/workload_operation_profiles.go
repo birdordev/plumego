@@ -11,34 +11,56 @@ import (
 	"with-cloud-manager/internal/provider/kubernetes"
 )
 
-func loadWorkloadReaderProfile(ctx context.Context, binding identity.CloudAccountBinding, path, scope string) (PublicCloudProfile, ClusterWorkloadProfile, error) {
-	var profile PublicCloudProfile
+type workloadProfilePaths struct {
+	reader, scaleWriter, restartWriter string
+}
+
+func loadWorkloadReaderProfile(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string) (workloadProfilePaths, ClusterWorkloadProfile, error) {
+	var paths workloadProfilePaths
 	var reader ClusterWorkloadProfile
 	if err := ctx.Err(); err != nil {
-		return profile, reader, err
+		return paths, reader, err
 	}
-	switch binding.Provider {
-	case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
-	default:
-		return profile, reader, &provider.Failure{Kind: provider.Unsupported}
+	if !provider.SupportsWorkloadOperations(binding.Provider) {
+		return paths, reader, &provider.Failure{Kind: provider.Unsupported}
 	}
 	if binding.RemoteIdentity == "" || binding.CredentialRef == "" {
-		return profile, reader, identity.ErrForbidden
+		return paths, reader, identity.ErrForbidden
 	}
+	if binding.Provider == provider.KubernetesSite {
+		return loadKubernetesSiteWorkloadReader(binding, path, region, cluster)
+	}
+	var profile PublicCloudProfile
 	if err := LoadPrivateProfile(path, &profile); err != nil {
-		return profile, reader, err
+		return paths, reader, err
 	}
-	readerPath := profile.KubernetesWorkloads[scope]
-	if profile.Ref != binding.CredentialRef || !filepath.IsAbs(readerPath) {
-		return profile, reader, identity.ErrForbidden
+	scope := region + "/" + cluster
+	paths = workloadProfilePaths{reader: profile.KubernetesWorkloads[scope], scaleWriter: profile.KubernetesWorkloadWriters[scope],
+		restartWriter: profile.KubernetesRestartWriters[scope]}
+	if profile.Ref != binding.CredentialRef || !filepath.IsAbs(paths.reader) {
+		return paths, reader, identity.ErrForbidden
 	}
-	if err := LoadPrivateProfile(readerPath, &reader); err != nil {
-		return profile, reader, err
+	if err := LoadPrivateProfile(paths.reader, &reader); err != nil {
+		return paths, reader, err
 	}
 	if reader.CloudIdentity != binding.RemoteIdentity || reader.CredentialRevision != binding.Revision {
-		return profile, reader, identity.ErrForbidden
+		return paths, reader, identity.ErrForbidden
 	}
-	return profile, reader, nil
+	return paths, reader, nil
+}
+
+func loadKubernetesSiteWorkloadReader(binding identity.CloudAccountBinding, path, region, cluster string) (workloadProfilePaths, ClusterWorkloadProfile, error) {
+	var profile KubernetesSiteProfile
+	if err := LoadPrivateProfile(path, &profile); err != nil {
+		return workloadProfilePaths{}, ClusterWorkloadProfile{}, err
+	}
+	remote, valid := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
+	if !valid || profile.Site != region || profile.IdentityUID != cluster || !profile.matches(binding, remote, false) {
+		return workloadProfilePaths{}, ClusterWorkloadProfile{}, identity.ErrForbidden
+	}
+	paths := workloadProfilePaths{reader: path, scaleWriter: profile.ScaleWriter, restartWriter: profile.RestartWriter}
+	reader := ClusterWorkloadProfile{CloudIdentity: remote, CredentialRevision: profile.CredentialRevision, Config: profile.Config}
+	return paths, reader, nil
 }
 
 func workloadWriteBindingMatches(reader, writer kubernetes.Config) bool {

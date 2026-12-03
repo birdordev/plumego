@@ -18,6 +18,8 @@ type KubernetesSiteProfile struct {
 	CredentialRevision int64  `json:"credential_revision"`
 	Site               string `json:"site"`
 	Name               string `json:"name,omitempty"`
+	ScaleWriter        string `json:"scale_writer,omitempty"`
+	RestartWriter      string `json:"restart_writer,omitempty"`
 	kubernetes.Config
 }
 

@@ -39,7 +39,19 @@ cloud-manager verify-kubernetes-site TENANT dev-k3s
 cloud-manager scan-kubernetes-site TENANT dev-k3s dev-local kubernetes-cluster
 ```
 
-在 `CLOUD_MANAGER_CONTROLLER_PROFILES` 里把 `sites/dev-k3s` 映射到同一私有文件。进入「云账号 → 盘点计划」，登记 `kubernetes-cluster`，并为已盘点集群选择 `kubernetes-workloads` 或 `kubernetes-workload-watch`。集群盘点和工作负载快照由普通控制器执行，持续订阅由 `workload-controller` 执行。调度计划中的地域须匹配 `site`，工作负载计划的目标须匹配锚点 UID。网络故障、授权失效及 UID 不符会记录失败并保留最近的完整记录。自建集群本阶段提供项目内只读管理，控制台显示集群版本和工作负载状态。
+在 `CLOUD_MANAGER_CONTROLLER_PROFILES` 里把 `sites/dev-k3s` 映射到同一私有文件。进入「云账号 → 盘点计划」，登记 `kubernetes-cluster`，并为已盘点集群选择 `kubernetes-workloads` 或 `kubernetes-workload-watch`。集群盘点和工作负载快照由普通控制器执行，持续订阅由 `workload-controller` 执行。调度计划中的地域须匹配 `site`，工作负载计划的目标须匹配锚点 UID。网络故障、授权失效及 UID 不符会记录失败并保留最近的完整记录。控制台显示集群版本和工作负载状态。
+
+### 为自建集群启用审批写入
+
+执行 `cloud-manager migrate` 应用 `0314_kubernetes_site_rollout`，升级 API 和 Worker。账号默认只读。项目管理员须在「操作放量策略」按已核验站点逐项加入 `scale-workload` 或 `restart-workload`，并开启账号写入。未配置策略或规则为空时，提交会被拒绝。开启写入会推进凭据版本，按新版本更新私有配置并刷新集群和工作负载快照。
+
+```json
+{"rules":[{"region":"dev-local","action":"scale-workload"},{"region":"dev-local","action":"restart-workload"}]}
+```
+
+将账号凭据引用映射到 `CLOUD_MANAGER_WORKER_PROFILES` 中的站点私有文件。在站点文件里用 `scale_writer` 和 `restart_writer` 指向对应的独立私有配置，文件路径为绝对路径。写配置沿用下文[扩缩容](#调整工作负载副本)和[滚动重启](#deployment-与-statefulset-滚动重启)的权限要求，其中 `cloud_identity` 填 `kubernetes-site:<锚点 UID>:<站点>`。读写身份须绑定同一 HTTPS 端点、CA、锚点及凭据版本。写凭据的命名空间须在只读白名单内。扩缩容额外填写 `max_replicas`，并可按既有保护规则选择是否允许缩至零。
+
+操作中心复用现有申请、独立审批和回执流程。任务按工作负载 UID 及 Kubernetes 对象版本进行条件写入。扩缩容请求在 HPA 管理同一对象时会被拦截。滚动重启须确认新的实例已就绪，写响应丢失时通过只读身份继续核对结果。放量版本在申请时锁定，修改策略或清空白名单会拦截旧申请的首次派发。已发出的操作继续按现有流程对账。 [Kubernetes HPA](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/) · [Deployment 更新和回滚](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
 
 ## Kubernetes 集群盘点
 

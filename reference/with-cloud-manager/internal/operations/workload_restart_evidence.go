@@ -93,7 +93,7 @@ func resolveRestartEvidenceBinding(ctx context.Context, tx *sql.Tx, actor identi
 		return err
 	}
 	if scope.ScopeID != scopeID || scope.OwnershipRevision != intent.OwnershipRevision || scope.CredentialRevision != intent.CredentialRevision ||
-		!publicCloudProvider(scope.Provider) || item.Generation != intent.Generation+1 || item.Desired == nil || *item.Desired != intent.Replicas {
+		!provider.SupportsWorkloadOperations(scope.Provider) || item.Generation != intent.Generation+1 || item.Desired == nil || *item.Desired != intent.Replicas {
 		return identity.ErrAccountStale
 	}
 	target.membershipRevision = scope.MembershipRevision

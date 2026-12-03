@@ -87,7 +87,7 @@ func resolveWorkloadConvergenceBinding(ctx context.Context, tx *sql.Tx, actor id
 		return err
 	}
 	if scope.OwnershipRevision != target.Admission.OwnershipRevision || scope.CredentialRevision != target.Admission.CredentialRevision ||
-		!publicCloudProvider(scope.Provider) || item.Desired == nil || *item.Desired != target.Change.Desired {
+		!provider.SupportsWorkloadOperations(scope.Provider) || item.Desired == nil || *item.Desired != target.Change.Desired {
 		return identity.ErrAccountStale
 	}
 	target.Binding, err = identity.NewStore(tx).CloudAccountBinding(ctx, actor.Tenant, target.Account)

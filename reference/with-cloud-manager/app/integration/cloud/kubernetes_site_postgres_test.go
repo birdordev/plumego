@@ -70,7 +70,6 @@ func TestAcceptanceKubernetesSite(t *testing.T) {
 		strings.Contains(response.Body.String(), workloadBearer) || strings.Contains(response.Body.String(), profile.Endpoint) {
 		t.Fatalf("invalid cluster inventory: %+v", assets)
 	}
-	scheduleResponse(t, api, http.MethodPatch, projectBudgetRoot+"/cloud-accounts/"+localKubeAccount, summaryAdmin, `"2"`, `{"action":"enable-write"}`, http.StatusConflict)
 	assertKubernetesSiteSchedules(t, db, api, profile, path, &offline, requests)
 }
 
@@ -98,6 +97,12 @@ func localKubernetesFixture(t *testing.T, ref string, offline, wrongAnchor *atom
 		}
 		fixture.serve(t, w, r)
 	}))
+	profile, path := saveLocalKubernetesFixture(t, ref, server)
+	return profile, path, &fixture.calls
+}
+
+func saveLocalKubernetesFixture(t *testing.T, ref string, server *httptest.Server) (cloud.KubernetesSiteProfile, string) {
+	t.Helper()
 	t.Cleanup(server.Close)
 	profile := cloud.KubernetesSiteProfile{Ref: ref, CredentialRevision: 2, Site: localKubeSite, Name: "Development K3s", Config: kubernetes.Config{
 		Endpoint: server.URL, CA: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})),
@@ -105,7 +110,7 @@ func localKubernetesFixture(t *testing.T, ref string, offline, wrongAnchor *atom
 	}}
 	path := filepath.Join(t.TempDir(), "site.json")
 	saveWorkloadProfile(t, path, profile)
-	return profile, path, &fixture.calls
+	return profile, path
 }
 
 func assertKubernetesSiteSchedules(t *testing.T, db *sql.DB, api http.Handler, profile cloud.KubernetesSiteProfile, path string,

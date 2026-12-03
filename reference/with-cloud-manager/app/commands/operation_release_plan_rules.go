@@ -34,9 +34,7 @@ func buildReleaseRolloutPlan(cases []operationReleaseCase) releaseRolloutPlan {
 		if c.ExpectedStatus != "succeeded" {
 			continue
 		}
-		switch c.Provider {
-		case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
-		default:
+		if !provider.SupportsWorkloadOperations(c.Provider) {
 			continue
 		}
 		destination := releasePlanRule{Provider: c.Provider, Account: c.Account,

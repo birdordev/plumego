@@ -16,19 +16,18 @@ type WorkloadScaleProfile struct {
 }
 
 func connectWorkloadScaler(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string, dispatch bool) (*kubernetes.ScaleClient, error) {
-	scope := region + "/" + cluster
-	profile, reader, err := loadWorkloadReaderProfile(ctx, binding, path, scope)
+	paths, reader, err := loadWorkloadReaderProfile(ctx, binding, path, region, cluster)
 	if err != nil {
 		return nil, err
 	}
 	if !dispatch {
 		return kubernetes.NewScaleClient(reader.Config, nil)
 	}
-	writerPath := profile.KubernetesWorkloadWriters[scope]
+	writerPath := paths.scaleWriter
 	if writerPath == "" {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
-	if !filepath.IsAbs(writerPath) || writerPath == profile.KubernetesWorkloads[scope] {
+	if !filepath.IsAbs(writerPath) || writerPath == paths.reader {
 		return nil, identity.ErrForbidden
 	}
 	var writer WorkloadScaleProfile

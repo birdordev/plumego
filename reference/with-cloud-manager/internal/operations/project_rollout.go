@@ -61,7 +61,7 @@ func (r ProjectRolloutSnapshot) Validate() error {
 	seen := make(map[string]bool, len(r.Accounts))
 	total := 0
 	for _, a := range r.Accounts {
-		if !operationKey.MatchString(a.Account) || !publicCloudProvider(a.Provider) || seen[a.Account] ||
+		if !operationKey.MatchString(a.Account) || !provider.SupportsWorkloadOperations(a.Provider) || seen[a.Account] ||
 			a.CredentialRevision < 1 || a.Revision < 0 || (a.Revision == 0 && len(a.Rules) != 0) {
 			return ErrInvalidQuery
 		}
@@ -110,11 +110,11 @@ func readProjectRollout(ctx context.Context, tx *sql.Tx, result *ProjectRolloutS
 			SELECT revision,rules FROM cmp_account_operation_rollouts AS p WHERE (p.tenant_id,p.account_id)=(a.tenant_id,a.account_id)
 			ORDER BY revision DESC LIMIT 1
 		) AS p ON true
-		WHERE a.tenant_id=$1 AND a.mode='write_enabled' AND a.provider IN ($3,$4,$5)
+		WHERE a.tenant_id=$1 AND a.mode='write_enabled' AND a.provider IN ($3,$4,$5,$6)
 		AND (a.project_id=$2 OR EXISTS (SELECT 1 FROM cmp_cloud_account_grants AS g
 			WHERE (g.tenant_id,g.account_id,g.project_id)=(a.tenant_id,a.account_id,$2) AND g.allow_write))
-		ORDER BY a.account_id LIMIT $6`, result.Tenant, result.Project,
-		provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS, maxProjectRolloutAccounts+1)
+		ORDER BY a.account_id LIMIT $7`, result.Tenant, result.Project,
+		provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS, provider.KubernetesSite, maxProjectRolloutAccounts+1)
 	if err != nil {
 		return err
 	}

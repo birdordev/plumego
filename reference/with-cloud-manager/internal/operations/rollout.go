@@ -13,6 +13,7 @@ import (
 	dbutil "github.com/birdordev/plumego/store/db"
 
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/provider"
 )
 
 const OperationRolloutMigration = "0142_operation_rollout"
@@ -52,7 +53,7 @@ type OperationRolloutBinding struct {
 func (s Store) AccountRollout(ctx context.Context, token string, scope identity.Scope, account string) (RolloutPolicy, error) {
 	var policy RolloutPolicy
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
-		actor, err := rolloutAdmin(ctx, tx, token, scope, account, false)
+		actor, _, err := rolloutAdmin(ctx, tx, token, scope, account, false)
 		if err != nil {
 			return err
 		}
@@ -73,9 +74,14 @@ func (s Store) ReplaceAccountRollout(ctx context.Context, token string, scope id
 	}
 	policy := RolloutPolicy{Revision: expected + 1, Rules: rules}
 	err = dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		actor, err := rolloutAdmin(ctx, tx, token, scope, account, true)
+		actor, site, err := rolloutAdmin(ctx, tx, token, scope, account, true)
 		if err != nil {
 			return err
+		}
+		for _, rule := range rules {
+			if site != "" && (rule.Region != site || (rule.Action != scaleWorkload && rule.Action != restartWorkload)) {
+				return identity.ErrAccountInvalid
+			}
 		}
 		current, err := readRollout(ctx, tx, actor.Tenant, account)
 		if err != nil {
@@ -109,30 +115,37 @@ func (s Store) ReplaceAccountRollout(ctx context.Context, token string, scope id
 	return policy, nil
 }
 
-func rolloutAdmin(ctx context.Context, tx *sql.Tx, token string, scope identity.Scope, account string, write bool) (identity.Scope, error) {
+func rolloutAdmin(ctx context.Context, tx *sql.Tx, token string, scope identity.Scope, account string, write bool) (identity.Scope, string, error) {
 	if !operationKey.MatchString(account) {
-		return identity.Scope{}, identity.ErrAccountInvalid
+		return identity.Scope{}, "", identity.ErrAccountInvalid
 	}
 	actor, err := operationActor(ctx, tx, token, scope, identity.Manage)
 	if err != nil {
-		return identity.Scope{}, err
+		return identity.Scope{}, "", err
 	}
-	query := "SELECT provider FROM cmp_cloud_accounts WHERE tenant_id=$1 AND project_id=$2 AND account_id=$3"
+	query := "SELECT provider,COALESCE(remote_identity,'') FROM cmp_cloud_accounts WHERE tenant_id=$1 AND project_id=$2 AND account_id=$3"
 	if write {
 		query += " FOR NO KEY UPDATE"
 	}
-	var name string
-	err = tx.QueryRowContext(ctx, query, actor.Tenant, actor.Project, account).Scan(&name)
+	var name, remote string
+	err = tx.QueryRowContext(ctx, query, actor.Tenant, actor.Project, account).Scan(&name, &remote)
 	if errors.Is(err, sql.ErrNoRows) {
-		return identity.Scope{}, identity.ErrForbidden
+		return identity.Scope{}, "", identity.ErrForbidden
 	}
 	if err != nil {
-		return identity.Scope{}, err
+		return identity.Scope{}, "", err
+	}
+	if name == provider.KubernetesSite {
+		site, _, ok := provider.KubernetesSiteCoordinates(remote)
+		if !ok {
+			return identity.Scope{}, "", identity.ErrAccountConflict
+		}
+		return actor, site, nil
 	}
 	if !publicCloudProvider(name) {
-		return identity.Scope{}, identity.ErrAccountConflict
+		return identity.Scope{}, "", identity.ErrAccountConflict
 	}
-	return actor, nil
+	return actor, "", nil
 }
 
 func readRollout(ctx context.Context, tx *sql.Tx, tenant, account string) (RolloutPolicy, error) {
