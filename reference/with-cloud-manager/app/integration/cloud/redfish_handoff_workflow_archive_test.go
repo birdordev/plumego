@@ -27,7 +27,7 @@ func writeRedfishChainProfile(t *testing.T, name string, data any) string {
 	return filepath.Join(dir, file["path"])
 }
 
-func (f *redfishChainSite) reclaimAndTransfer(t *testing.T, revision int64) reclaimReleaseArchive {
+func (f *redfishChainSite) reclaimAndTransfer(t *testing.T, revision int64, recovered bool) reclaimReleaseArchive {
 	t.Helper()
 	f.scan(t)
 	match := strconv.Quote(strconv.FormatInt(revision, 10))
@@ -45,14 +45,44 @@ func (f *redfishChainSite) reclaimAndTransfer(t *testing.T, revision int64) recl
 	}
 	archive := prepareReclaimReleaseArchiveIn(t, f.dir, reclaim)
 	f.scan(t)
+	digest := archive.sanitization["sha256"]
+	if recovered {
+		digest = redfishEvidenceDigest("fixture initial receipt before recovery")
+	}
 	f.request(t, http.MethodPost, path+"/receipt", redfishChainInstaller, "", "",
-		map[string]string{"system_id": powerSystem, "evidence_sha256": archive.sanitization["sha256"]}, http.StatusOK)
+		map[string]string{"system_id": powerSystem, "evidence_sha256": digest}, http.StatusOK)
+	if recovered {
+		archive = f.recoverHandoffReclaim(t, path, reclaim)
+		revision = archive.receipt.OwnershipRevision
+		match = strconv.Quote(strconv.FormatInt(revision, 10))
+	}
 	f.request(t, http.MethodPatch, "/assets/ownership", vSphereFixtureBearer, match, "",
 		map[string]string{"account": "bmc", "region": "lab", "kind": "bare-metal", "asset_id": powerSystem, "target_project": "other"}, http.StatusOK)
 	testsupport.DecodeProjectData(t, f.request(t, http.MethodGet, path, vSphereFixtureBearer, "", "", nil, http.StatusOK), &archive.receipt)
 	if archive.receipt.Transfer == nil || archive.receipt.Transfer.TargetProject != "other" ||
 		archive.receipt.Transfer.OwnershipRevision != revision+1 {
 		t.Fatalf("missing linked transfer: %+v", archive.receipt)
+	}
+	return archive
+}
+
+func (f *redfishChainSite) recoverHandoffReclaim(t *testing.T, path string, initial operations.BareMetalReclaim) reclaimReleaseArchive {
+	t.Helper()
+	f.redfishGrant(t, "unshare")
+	f.redfishGrant(t, "share")
+	pitrExec(t, f.db, `UPDATE cmp_memberships SET revision=revision+1
+		WHERE (tenant_id,project_id,principal_id)=('tenant','project','installer')`)
+	archive := prepareReclaimReleaseArchiveFrom(t, f.dir, initial, time.Now().UTC())
+	const recoveryID = "approved-handoff-credential-recovery"
+	f.request(t, http.MethodPost, path+"/recovery", vSphereFixtureBearer, "", "",
+		map[string]string{"recovery_id": recoveryID, "system_id": powerSystem,
+			"isolation_sha256": archive.isolation["sha256"], "evidence_sha256": archive.sanitization["sha256"]}, http.StatusOK)
+	f.scan(t)
+	testsupport.DecodeProjectData(t, f.request(t, http.MethodPost, path+"/recovery/approval", redfishChainReviewer, "", "",
+		map[string]string{"recovery_id": recoveryID, "decision": "approve"}, http.StatusOK), &archive.receipt)
+	if archive.receipt.State != "verified" || archive.receipt.Recovery == nil || archive.receipt.Recovery.ID != recoveryID ||
+		archive.receipt.OwnershipRevision <= initial.OwnershipRevision {
+		t.Fatalf("credential recovery did not rebind the reclaim: %+v", archive.receipt)
 	}
 	return archive
 }
@@ -118,12 +148,16 @@ func (f *redfishChainSite) signHandoffReclaim(t *testing.T, from, until time.Tim
 		t.Fatal(err)
 	}
 	r := reclaim.receipt
-	policy := writeRedfishChainArtifact(t, f.dir, "reclaim-policy.json", marshalReclaimReleaseJSON(t, map[string]any{
+	approved := map[string]any{
 		"version": 1, "tenant": "tenant", "project": "project", "api_base": f.api.URL, "api_revision": redfishChainBuild,
 		"reviewer_public_key": hex.EncodeToString(pub), "account": r.Account, "site": r.Site, "reclaim_id": r.ID, "system_id": r.SystemID,
 		"ownership_revision": r.OwnershipRevision, "target_project": "other", "from": from, "until": until,
 		"disks": []map[string]string{{"id": "disk-a", "method": "fixture-approved-method"}}, "isolated_networks": []string{"tenant-net"},
-	}))
+	}
+	if r.Recovery != nil {
+		approved["recovery_id"] = r.Recovery.ID
+	}
+	policy := writeRedfishChainArtifact(t, f.dir, "reclaim-policy.json", marshalReclaimReleaseJSON(t, approved))
 	payload := marshalReclaimReleaseJSON(t, map[string]any{"version": 1, "policy_sha256": policy["sha256"],
 		"sanitization": reclaim.sanitization, "isolation": reclaim.isolation, "rollback": reclaim.rollback})
 	return policy, map[string]any{"policy": policy,
@@ -148,7 +182,7 @@ func (f *redfishChainSite) prepareHandoff(t *testing.T, policy redfishChainRelea
 }
 
 func (f *redfishChainSite) verifyHandoff(t *testing.T, policy redfishChainReleasePolicy, evidence redfishChainPreparedEvidence,
-	reclaim string, revision int64, wantPass bool,
+	reclaim operations.BareMetalReclaim, recovered, wantPass bool,
 ) {
 	t.Helper()
 	var output bytes.Buffer
@@ -161,6 +195,7 @@ func (f *redfishChainSite) verifyHandoff(t *testing.T, policy redfishChainReleas
 			ReclaimID    string                               `json:"reclaim_id"`
 			Issue        string                               `json:"issue"`
 			Transfer     *operations.BareMetalReclaimTransfer `json:"transfer"`
+			Recovery     *operations.BareMetalHandoffRecovery `json:"recovery"`
 			Measurements struct {
 				Disks    int `json:"verified_disks"`
 				Networks int `json:"isolated_networks"`
@@ -174,13 +209,17 @@ func (f *redfishChainSite) verifyHandoff(t *testing.T, policy redfishChainReleas
 	handoff := report.Handoffs[0]
 	if !wantPass {
 		if handoff.Passed || handoff.Issue != "redfish_handoff_operation_unverified" {
-			t.Fatalf("credential rotation did not invalidate operation evidence: %+v", handoff)
+			t.Fatalf("handoff passed without a valid historical binding: %+v", handoff)
 		}
 		return
 	}
-	if !handoff.Passed || handoff.ReclaimID != reclaim || handoff.Transfer == nil ||
-		handoff.Transfer.OwnershipRevision != revision || handoff.Transfer.TargetProject != "other" ||
+	if !handoff.Passed || handoff.ReclaimID != reclaim.ID || handoff.Transfer == nil ||
+		handoff.Transfer.OwnershipRevision != reclaim.Transfer.OwnershipRevision || handoff.Transfer.TargetProject != "other" ||
 		handoff.Measurements.Disks != 1 || handoff.Measurements.Networks != 1 {
 		t.Fatalf("wrong verified handoff: %+v", handoff)
+	}
+	if (handoff.Recovery != nil) != recovered || recovered && (handoff.Recovery.ID != reclaim.Recovery.ID ||
+		handoff.Recovery.OwnershipRevision != reclaim.OwnershipRevision || handoff.Recovery.CredentialRevision != reclaim.Recovery.CredentialRevision) {
+		t.Fatalf("wrong verified recovery: %+v", handoff.Recovery)
 	}
 }

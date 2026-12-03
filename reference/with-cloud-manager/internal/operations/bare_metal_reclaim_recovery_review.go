@@ -57,7 +57,7 @@ func (s Store) ReviewBareMetalReclaimRecovery(ctx context.Context, token string,
 }
 
 func verifyReclaimRecovery(ctx context.Context, tx *sql.Tx, actor identity.Scope, r *reclaimRecord, recovery *BareMetalReclaimRecovery, target inventory.MutationTarget) error {
-	if recovery.credential != target.CredentialRevision {
+	if recovery.CredentialRevision != target.CredentialRevision {
 		return identity.ErrAccountStale
 	}
 	if r.EvidenceSHA256 == recovery.EvidenceSHA256 {
@@ -82,6 +82,9 @@ func verifyReclaimRecovery(ctx context.Context, tx *sql.Tx, actor identity.Scope
 	}
 	*r, err = saveReclaim(ctx, tx, actor, `UPDATE cmp_bare_metal_reclaims SET state='verified',verified_at=statement_timestamp(),
 		evidence_sha256=$2,verified_boot_event=$3,credential_revision=$4,
+		requested_credential_revision=COALESCE(requested_credential_revision,CASE WHEN NOT EXISTS (
+			SELECT 1 FROM cmp_bare_metal_reclaim_recoveries WHERE reclaim_id=$1 AND state='verified'
+		) THEN credential_revision END),
 		requested_ownership_revision=COALESCE(requested_ownership_revision,ownership_revision), ownership_revision=$5
 		WHERE reclaim_id=$1`, r.ID, recovery.EvidenceSHA256, event, target.CredentialRevision, target.OwnershipRevision)
 	return err

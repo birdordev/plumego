@@ -238,9 +238,9 @@ func requestReclaim(ctx context.Context, tx *sql.Tx, actor identity.Scope, targe
 		return r, err
 	}
 	r, err = scanReclaim(tx.QueryRowContext(ctx, `INSERT INTO cmp_bare_metal_reclaims
-		(reclaim_id,tenant_id,project_id,scope_id,account_id,site_id,system_id,ownership_revision,credential_revision,
+		(reclaim_id,tenant_id,project_id,scope_id,account_id,site_id,system_id,ownership_revision,credential_revision,requested_credential_revision,
 		requester_id,requester_revision,request_key,sanitizer_id,sanitizer_revision,sanitizer_generation,state)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'requested')
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11,$12,$13,$14,$15,'requested')
 		ON CONFLICT DO NOTHING RETURNING `+reclaimColumns, rand.Text(), actor.Tenant, actor.Project, target.ScopeID,
 		input.Account, input.Site, input.SystemID, target.OwnershipRevision, target.CredentialRevision,
 		actor.Principal, requesterRevision, key, input.Sanitizer, sanitizerRevision, sanitizerGeneration))

@@ -13,6 +13,7 @@ import (
 type releaseRedfishHandoffResult struct {
 	releaseRedfishHandoffPolicy
 	Transfer     *operations.BareMetalReclaimTransfer `json:"transfer,omitempty"`
+	Recovery     *operations.BareMetalHandoffRecovery `json:"recovery,omitempty"`
 	Measurements *reclaimReleaseMeasurements          `json:"measurements,omitempty"`
 	Issue        string                               `json:"issue,omitempty"`
 	Passed       bool                                 `json:"passed"`
@@ -80,6 +81,7 @@ func (v redfishHandoffCheck) verifyOne(ctx context.Context, plan releaseRedfishH
 		return result
 	}
 	result.Transfer, result.Measurements, result.Passed = proof.transfer, &proof.measurements, true
+	result.Recovery = boot.operation.BareMetalPowerAdmission.Handoff.Recovery
 	return result
 }
 
@@ -87,14 +89,27 @@ func redfishHandoffOperationsMatch(id string, stage, boot, shutdown *operations.
 	if boot == nil || boot.Handoff == nil {
 		return false
 	}
+	recovery := boot.Handoff.Recovery
+	if recovery != nil && (!releaseIdentifier(recovery.ID) ||
+		recovery.CredentialRevision <= boot.CredentialRevision || recovery.OwnershipRevision < boot.OwnershipRevision) {
+		return false
+	}
 	for _, a := range [...]*operations.BareMetalChangeAdmission{stage, boot, shutdown} {
 		if a == nil || a.Handoff == nil || a.Handoff.ReclaimID != id || a.CurrentRemoteIdentity != "" ||
 			a.CredentialRevision != boot.CredentialRevision || a.OwnershipRevision != boot.OwnershipRevision ||
-			a.Handoff.RemoteIdentity != boot.Handoff.RemoteIdentity || !a.Handoff.RequestedAt.Equal(boot.Handoff.RequestedAt) {
+			a.Handoff.RemoteIdentity != boot.Handoff.RemoteIdentity || !a.Handoff.RequestedAt.Equal(boot.Handoff.RequestedAt) ||
+			!sameRedfishHandoffRecovery(recovery, a.Handoff.Recovery) {
 			return false
 		}
 	}
 	return true
+}
+
+func sameRedfishHandoffRecovery(a, b *operations.BareMetalHandoffRecovery) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func redfishHandoffShutdownOrdered(deploy *releaseRedfishDeploymentResult, off *releaseRedfishChangeResult,
@@ -121,9 +136,17 @@ func (v redfishHandoffCheck) readReclaimProof(ctx context.Context, plan releaseR
 	}
 	p, key, err := readReclaimReleasePolicy(raw, v.base, v.policy.Tenant, v.policy.Project)
 	a := boot.BareMetalPowerAdmission
+	ownership := a.OwnershipRevision
+	recovery := a.Handoff.Recovery
+	if recovery != nil {
+		ownership = recovery.OwnershipRevision
+		if p.Recovery != recovery.ID {
+			return proof, "redfish_handoff_reclaim_policy_unverified"
+		}
+	}
 	if err != nil || p.APIRevision != v.policy.Revision || p.Account != boot.Account || p.Site != boot.Region ||
 		p.SystemID != boot.AssetID || p.Reclaim != plan.ReclaimID || p.TargetProject != plan.TargetProject ||
-		p.OwnershipRevision != a.OwnershipRevision || p.From.Before(v.policy.From) || p.Until.After(v.policy.Until) {
+		p.OwnershipRevision != ownership || p.From.Before(v.policy.From) || p.Until.After(v.policy.Until) {
 		return proof, "redfish_handoff_reclaim_policy_unverified"
 	}
 	payload, payloadOK := v.archive.readVerifiedWithin(files.Evidence, maxReleaseEvidence)
@@ -134,6 +157,10 @@ func (v redfishHandoffCheck) readReclaimProof(ctx context.Context, plan releaseR
 	}
 	receipt, err := readReclaimReleaseReceipt(ctx, v.base, p, v.token, v.transport)
 	if err != nil || !receipt.RequestedAt.Equal(a.Handoff.RequestedAt) {
+		return proof, "redfish_handoff_reclaim_receipt_unverified"
+	}
+	if recovery != nil && (receipt.Recovery == nil || receipt.Recovery.ID != recovery.ID ||
+		receipt.Recovery.CredentialRevision != recovery.CredentialRevision) {
 		return proof, "redfish_handoff_reclaim_receipt_unverified"
 	}
 	deadline, ok := reclaimMaterialDeadline(p, receipt, signed)

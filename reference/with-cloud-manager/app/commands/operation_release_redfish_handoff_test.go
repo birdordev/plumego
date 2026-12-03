@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"with-cloud-manager/internal/operations"
 )
 
 func TestOperationReleaseVerifiesRedfishHandoff(t *testing.T) {
@@ -19,6 +21,19 @@ func TestOperationReleaseVerifiesRedfishHandoff(t *testing.T) {
 		{name: "approved-recovery", change: func(f *redfishHandoffFixture) {
 			f.reclaim.recoverReceipt()
 			f.reclaim.receipt.Recovery.RequestedAt = f.policy.From.Add(10*time.Minute + 30*time.Second)
+		}},
+		{name: "rebound-credential", change: fixtureReboundRedfishHandoff},
+		{name: "recovery-inconsistent-across-operations", issue: "redfish_handoff_generation_unverified", change: func(f *redfishHandoffFixture) {
+			fixtureReboundRedfishHandoff(f)
+			f.admission[2].Handoff.Recovery = nil
+		}},
+		{name: "unexpected-approved-recovery", issue: "redfish_handoff_reclaim_policy_unverified", change: func(f *redfishHandoffFixture) {
+			fixtureReboundRedfishHandoff(f)
+			f.reclaim.policy.Recovery = "another-recovery"
+		}},
+		{name: "receipt-credential-mismatch", issue: "redfish_handoff_reclaim_receipt_unverified", change: func(f *redfishHandoffFixture) {
+			fixtureReboundRedfishHandoff(f)
+			f.reclaim.receipt.Recovery.CredentialRevision++
 		}},
 		{name: "wrong-case-reclaim", issue: "redfish_handoff_operation_unverified", change: func(f *redfishHandoffFixture) {
 			f.admission[1].Handoff.ReclaimID = "another-reclaim"
@@ -82,11 +97,27 @@ func TestOperationReleaseVerifiesRedfishHandoff(t *testing.T) {
 				return
 			}
 			if err != nil || !report.Passed || !handoff.Passed || handoff.Transfer == nil || handoff.Transfer.TargetProject != "successor" ||
-				handoff.Transfer.OwnershipRevision != 3 || handoff.Measurements == nil ||
+				handoff.Transfer.OwnershipRevision != f.reclaim.receipt.Transfer.OwnershipRevision ||
+				!sameRedfishHandoffRecovery(handoff.Recovery, f.admission[0].Handoff.Recovery) || handoff.Measurements == nil ||
 				handoff.Measurements.VerifiedDisks != 2 || handoff.Measurements.IsolatedNetworks != 2 {
 				t.Fatalf("handoff evidence did not pass: %+v %v", report, err)
 			}
 		})
+	}
+}
+
+func fixtureReboundRedfishHandoff(f *redfishHandoffFixture) {
+	f.reclaim.recoverReceipt()
+	receipt := &f.reclaim.receipt
+	receipt.Recovery.RequestedAt = f.policy.From.Add(10*time.Minute + 30*time.Second)
+	receipt.Recovery.CredentialRevision = 5
+	receipt.OwnershipRevision = 4
+	f.reclaim.policy.OwnershipRevision = 4
+	receipt.Transfer.OwnershipRevision = 5
+	for i := range f.admission {
+		f.admission[i].Handoff.Recovery = &operations.BareMetalHandoffRecovery{
+			ID: receipt.Recovery.ID, CredentialRevision: 5, OwnershipRevision: 4,
+		}
 	}
 }
 

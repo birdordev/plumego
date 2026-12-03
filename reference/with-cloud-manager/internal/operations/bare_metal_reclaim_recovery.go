@@ -17,6 +17,7 @@ const BareMetalReclaimRecoveriesMigration = "0122_bare_metal_reclaim_recoveries"
 const RedfishAccountTransferMigration = "0221_redfish_account_transfer"
 const BareMetalRecoveryIsolationMigration = "0224_bare_metal_recovery_isolation"
 const BareMetalReclaimRebindingMigration = "0323_bare_metal_reclaim_rebinding"
+const BareMetalHandoffRecoveryMigration = "0324_bare_metal_handoff_recovery"
 
 func MigrateBareMetalReclaimRecoveries(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, BareMetalReclaimRecoveriesMigration); err != nil {
@@ -28,7 +29,10 @@ func MigrateBareMetalReclaimRecoveries(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, BareMetalRecoveryIsolationMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, BareMetalReclaimRebindingMigration)
+	if err := dbschema.Apply(ctx, db, BareMetalReclaimRebindingMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, BareMetalHandoffRecoveryMigration)
 }
 
 type BareMetalReclaimRecoveryInput struct {
@@ -44,15 +48,16 @@ type BareMetalReclaimRecoveryReview struct {
 }
 
 type BareMetalReclaimRecovery struct {
-	ID                            string     `json:"id"`
-	IsolationSHA256               string     `json:"isolation_sha256"`
-	EvidenceSHA256                string     `json:"evidence_sha256"`
-	State                         string     `json:"state"`
-	Requester                     string     `json:"requester_id"`
-	Reviewer                      string     `json:"reviewer_id,omitempty"`
-	RequestedAt                   time.Time  `json:"requested_at"`
-	ReviewedAt                    *time.Time `json:"reviewed_at,omitempty"`
-	credential, requesterRevision int64
+	ID                 string     `json:"id"`
+	IsolationSHA256    string     `json:"isolation_sha256"`
+	EvidenceSHA256     string     `json:"evidence_sha256"`
+	State              string     `json:"state"`
+	Requester          string     `json:"requester_id"`
+	Reviewer           string     `json:"reviewer_id,omitempty"`
+	RequestedAt        time.Time  `json:"requested_at"`
+	ReviewedAt         *time.Time `json:"reviewed_at,omitempty"`
+	CredentialRevision int64      `json:"credential_revision,string,omitempty"`
+	requesterRevision  int64
 }
 
 const recoveryColumns = `recovery_id,isolation_sha256,evidence_sha256,state,requester_id,COALESCE(reviewer_id,''),
@@ -64,7 +69,7 @@ const reclaimRecoveryQuery = `SELECT ` + recoveryColumns +
 func scanReclaimRecovery(row *sql.Row) (*BareMetalReclaimRecovery, error) {
 	var v BareMetalReclaimRecovery
 	if err := row.Scan(&v.ID, &v.IsolationSHA256, &v.EvidenceSHA256, &v.State, &v.Requester, &v.Reviewer,
-		&v.RequestedAt, &v.ReviewedAt, &v.credential, &v.requesterRevision); err != nil {
+		&v.RequestedAt, &v.ReviewedAt, &v.CredentialRevision, &v.requesterRevision); err != nil {
 		return nil, err
 	}
 	return &v, nil
