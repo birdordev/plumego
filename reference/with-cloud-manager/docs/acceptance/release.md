@@ -68,7 +68,7 @@
 
 #### 从现场材料生成待签归档
 
-在批准窗口结束后，用项目只读凭据和同一 API 地址运行 `prepare-release-evidence`。输入沿用上面的 `version` 和 `cases`。每条用例填写操作 ID、实际厂商版本、五项实测异常计数及归档相对路径。`policy_sha256`、`asset_id`、`provider_request_id` 和每条用例文件的 `sha256` 可以省略，命令会从批准策略、在线账本和原件取得这些值。手工提供的值也须匹配。策略要求的项目隔离、容量、容灾、厂商预检和资产保全归档使用各自约定的字段和摘要。 [三云盘点及指定资产保全](inventory-and-capacity.md#故障恢复后的指定资产保全)
+在批准窗口结束后，用项目凭据和同一 API 地址运行 `prepare-release-evidence`。输入沿用上面的 `version` 和 `cases`。每条用例填写操作 ID、实际厂商版本、五项实测异常计数及归档相对路径。`policy_sha256`、`asset_id`、`provider_request_id` 和每条用例文件的 `sha256` 可以省略，命令会从批准策略、在线账本和原件取得这些值。手工提供的值也须匹配。策略要求的项目隔离、容量、容灾、厂商预检和资产保全归档使用各自约定的字段和摘要。 [三云盘点及指定资产保全](inventory-and-capacity.md#故障恢复后的指定资产保全)
 
 ```sh
 cloud-manager operations prepare-release-evidence lab compute \
@@ -78,7 +78,7 @@ cloud-manager operations prepare-release-evidence lab compute \
 
 命令按批准顺序输出用例，使用与正式发布相同的在线账本和证据核验。用例未结束、材料有误或任一验收失败时退出非零，且不输出待签 JSON。先保存未经改写的输出，再交独立审阅人核对厂商原始结果、异常计数及回退记录。采证命令不会替代审阅人的签名。
 
-审阅人对 `evidence.json` 的原始字节生成 64 字节 Ed25519 分离签名。以下为 OpenSSL 3 示例。验证进程只使用批准策略中的公钥及只读项目凭据。
+审阅人对 `evidence.json` 的原始字节生成 64 字节 Ed25519 分离签名。以下为 OpenSSL 3 示例。验证进程使用批准策略中的公钥及项目凭据。常规核验可用项目只读凭据。启用月结核验时使用项目管理员服务凭据。
 
 ```sh
 openssl pkeyutl -sign -rawin -inkey "$REVIEW_KEY" -in evidence.json -out evidence.sig
@@ -104,6 +104,23 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
   go -C reference/with-cloud-manager test -count=1 -timeout=90s -parallel=3 \
   ./app/integration/cloud -run '^TestAcceptancePriorityCloudWorkerRevision$' -v
 ```
+
+### 三云项目月结发布证据
+
+在发布策略顶层加入 `billing_close`，并启用 `require_api_revision`。将 `manifest_sha256` 固定为独立批准的项目月结清单原始字节摘要。清单使用第 2 版，覆盖同一项目、账期和来源下所有符合条件的归属账号，腾讯云、阿里云和华为云各至少一个。清单包含原币种控制值、当前账单和分摊版本及每个成本中心的批准金额。若设置 `require_pull_evidence: true`，每个账号还须批准原始拉取批次的证据。[项目月结清单](../governance/cost-and-compliance.md#核对成本中心分摊)
+
+在批准窗口内运行月结核验并保留原始清单和通过核验的报告。把以下字段加入待签或正式证据，将摘要替换为各文件的 SHA-256。
+
+```json
+{
+  "billing_close": {
+    "manifest": {"path": "approved-project-close.json", "sha256": "清单原始字节的摘要"},
+    "report": {"path": "project-close-evidence.json", "sha256": "核验报告原始字节的摘要"}
+  }
+}
+```
+
+启用该检查时，两条发布命令都使用短期项目管理员服务凭据访问月结入口。它们把清单原件提交给候选 API，在当前 PostgreSQL 主库重放账单、获批拉取原件及分摊。门禁核对构建、项目、账期、来源、账号覆盖、原币种金额和版本。查询时间可以推进，其余月结结果必须与已归档报告一致。API 返回 422、429 或 503、报告超出批准窗口、账单或分摊换版，均阻止本次发布。该检查使用在线核验的容量限制，超出限制的月结仍可用直接连接主库的 CLI 对账。
 
 ### 双租户隔离发布证据
 

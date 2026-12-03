@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	dbutil "github.com/birdordev/plumego/store/db"
+	"with-cloud-manager/internal/pgstandby"
 )
 
 const maxProjectCloseAccounts = 64
@@ -103,7 +103,7 @@ func (s Store) verifyProjectClose(ctx context.Context, m ProjectCloseManifest, t
 	}
 	result := ProjectCloseReport{Tenant: m.Tenant, Project: m.Project, Period: m.Period, Source: m.Source,
 		Accounts: make([]ProjectCloseAccountResult, 0, len(approved)), Passed: true}
-	err = dbutil.WithTransaction(ctx, s.db, readOnly(), func(tx *sql.Tx) error {
+	err = pgstandby.WithPrimaryRead(ctx, s.db, func(tx *sql.Tx) error {
 		if token != nil {
 			if _, err := authorizeBilling(ctx, tx, *token, Key{Tenant: m.Tenant, Project: m.Project}); err != nil {
 				return err

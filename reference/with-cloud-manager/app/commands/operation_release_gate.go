@@ -47,6 +47,7 @@ type operationReleaseReport struct {
 	InstanceLifecycles []releaseInstanceLifecycleResult `json:"instance_lifecycles,omitempty"`
 
 	InventoryPreservation *releaseInventoryPreservationResult `json:"inventory_preservation,omitempty"`
+	BillingClose          *releaseBillingCloseResult          `json:"billing_close,omitempty"`
 }
 
 type operationReleaseResult struct {
@@ -152,6 +153,11 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 	if bundle.InventoryPreservation != nil {
 		result := verifyReleaseInventoryPreservation(archive, policy, *bundle.InventoryPreservation)
 		report.InventoryPreservation = &result
+		report.Passed = report.Passed && result.Passed
+	}
+	if bundle.BillingClose != nil {
+		result := verifyReleaseBillingClose(ctx, archive, project, policy, *bundle.BillingClose, token, transport)
+		report.BillingClose = &result
 		report.Passed = report.Passed && result.Passed
 	}
 	providerScopes := make(map[[4]string]bool)

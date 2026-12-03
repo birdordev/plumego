@@ -10,6 +10,8 @@ import (
 
 var ErrProjectCloseBusy = errors.New("online billing close capacity is busy")
 
+const ProjectCloseManifestLimit = 1 << 20
+
 type ProjectCloseEvidence struct {
 	billing.ProjectCloseReport
 	ManifestSHA256 string `json:"manifest_sha256"`

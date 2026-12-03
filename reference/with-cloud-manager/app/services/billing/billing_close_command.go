@@ -37,7 +37,7 @@ func runBillingClose(ctx context.Context, store billing.Store, args []string, ou
 
 func runBillingProjectClose(ctx context.Context, store billing.Store, path string, output io.Writer) error {
 	var manifest billing.ProjectCloseManifest
-	digest, err := readCloseManifest(path, 1<<20, &manifest)
+	digest, err := readCloseManifest(path, ProjectCloseManifestLimit, &manifest)
 	if err != nil {
 		return err
 	}

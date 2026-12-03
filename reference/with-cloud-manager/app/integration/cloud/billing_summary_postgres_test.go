@@ -147,6 +147,16 @@ func setupBillingSummary(t *testing.T) (*sql.DB, http.Handler) {
 	if err := cloudmanager.MigrateCloudManager(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	seedBillingSummaryScope(t, db)
+	app, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db, app
+}
+
+func seedBillingSummaryScope(t *testing.T, db *sql.DB) {
+	t.Helper()
 	execBillingSummary(t, db, `
 		INSERT INTO cmp_tenants VALUES ('tenant'),('outside');
 		INSERT INTO cmp_projects VALUES ('tenant','finance'),('tenant','shared'),('outside','finance');
@@ -168,11 +178,6 @@ func setupBillingSummary(t *testing.T) (*sql.DB, http.Handler) {
 		execBillingSummary(t, db, `INSERT INTO cmp_service_tokens(token_hash,tenant_id,principal_id,expires_at)
 			VALUES ($1,'tenant',$2,statement_timestamp()+interval '1 hour')`, hash[:], item.name)
 	}
-	app, err := routers.NewAPI(db, "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return db, app
 }
 
 func seedBillingSummary(t *testing.T, db *sql.DB) string {

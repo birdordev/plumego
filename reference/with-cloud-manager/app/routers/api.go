@@ -166,7 +166,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Get(billinghttp.BillingRoute, billinghttp.BillingHandler(billingStore, app.Logger())),
 		app.Get(billinghttp.BillingSummaryRoute, billinghttp.BillingSummaryHandler(billingStore, app.Logger())),
 		app.Get(billinghttp.ProjectAllocationSummaryRoute, billinghttp.ProjectAllocationSummaryHandler(billingStore, app.Logger())),
-		app.Post(billinghttp.ProjectCloseRoute, billinghttp.ProjectCloseHandler(billingservice.NewProjectCloseVerifier(billingStore), app.Logger())),
+		app.Post(billinghttp.ProjectCloseRoute, billinghttp.ProjectCloseHandler(billingservice.NewProjectCloseVerifier(billingStore), app.Logger(), buildRevision)),
 		app.Get(billinghttp.AllocationRoute, billinghttp.AllocationHandler(billingStore, app.Logger())),
 		app.Post(billinghttp.AllocationRoute, billinghttp.AllocationWriteHandler(billingStore, app.Logger(), false)),
 		app.Post(billinghttp.AllocationPreviewRoute, billinghttp.AllocationWriteHandler(billingStore, app.Logger(), true)),

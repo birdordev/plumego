@@ -13,6 +13,7 @@ import (
 	"github.com/birdordev/plumego/router"
 
 	"with-cloud-manager/app/handlers/transport"
+	"with-cloud-manager/app/models"
 	billingservice "with-cloud-manager/app/services/billing"
 	"with-cloud-manager/internal/billing"
 	"with-cloud-manager/internal/identity"
@@ -20,7 +21,7 @@ import (
 
 const ProjectCloseRoute = "/v1/tenants/:tenant/projects/:project/billing/close-verification"
 
-func ProjectCloseHandler(verifier billingservice.ProjectCloseVerifier, logger plumelog.StructuredLogger) http.Handler {
+func ProjectCloseHandler(verifier billingservice.ProjectCloseVerifier, logger plumelog.StructuredLogger, buildRevision string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, authenticated := transport.RequestCredential(r)
@@ -41,7 +42,7 @@ func ProjectCloseHandler(verifier billingservice.ProjectCloseVerifier, logger pl
 			}{io.TeeReader(r.Body, digest), r.Body}
 		}
 		var raw json.RawMessage
-		if err := contract.DecodeJSONRequest(r, &raw, contract.JSONRequestOptions{MaxBytes: 1 << 20}); err != nil {
+		if err := contract.DecodeJSONRequest(r, &raw, contract.JSONRequestOptions{MaxBytes: billingservice.ProjectCloseManifestLimit}); err != nil {
 			writeBillingError(w, r, err, logger)
 			return
 		}
@@ -66,6 +67,9 @@ func ProjectCloseHandler(verifier billingservice.ProjectCloseVerifier, logger pl
 			return
 		}
 		evidence := billingservice.ProjectCloseEvidence{ProjectCloseReport: report, ManifestSHA256: hex.EncodeToString(digest.Sum(nil))}
+		if buildRevision != "" {
+			w.Header().Set(models.BuildRevisionHeader, buildRevision)
+		}
 		if err := contract.WriteResponse(w, r, http.StatusOK, evidence, nil); err != nil {
 			logger.Warn("project billing close response write failed", plumelog.Fields{})
 		}

@@ -377,7 +377,8 @@ func serveReleaseFixture(t *testing.T, f releaseGateFixture, wire func(*http.Req
 	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		const prefix = "/prefix/v1/tenants/lab/projects/compute/"
-		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+releaseFixtureToken || !strings.HasPrefix(r.URL.Path, prefix) {
+		billingReplay := r.Method == http.MethodPost && r.URL.Path == prefix+"billing/close-verification"
+		if (r.Method != http.MethodGet && !billingReplay) || r.Header.Get("Authorization") != "Bearer "+releaseFixtureToken || !strings.HasPrefix(r.URL.Path, prefix) {
 			t.Errorf("unexpected release API request: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusBadRequest)
 			return

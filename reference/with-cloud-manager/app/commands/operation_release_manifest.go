@@ -45,6 +45,7 @@ type operationReleasePolicy struct {
 	InstanceLifecycles []releaseInstanceLifecyclePolicy `json:"instance_lifecycles,omitempty"`
 
 	InventoryPreservation *releaseInventoryPreservationPolicy `json:"inventory_preservation,omitempty"`
+	BillingClose          *releaseBillingClosePolicy          `json:"billing_close,omitempty"`
 }
 
 type operationReleaseCase struct {
@@ -93,6 +94,7 @@ type signedOperationEvidence struct {
 	Version          int                             `json:"version"`
 
 	InventoryPreservation *releaseInventoryPreservationArchive `json:"inventory_preservation,omitempty"`
+	BillingClose          *releaseBillingCloseArchive          `json:"billing_close,omitempty"`
 }
 
 type operationEvidenceRecord struct {
@@ -208,6 +210,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		return policy, nil, errors.New("invalid priority-cloud instance lifecycle policy")
 	}
 	if !validReleaseRecoveryPolicy(policy) || !validReleaseCloudPreflightPolicy(policy) || !policy.InventoryPreservation.valid(policy.RequireAPIRevision) ||
+		!policy.BillingClose.valid(policy.RequireAPIRevision) ||
 		(policy.ProjectIsolation != nil && !policy.ProjectIsolation.valid(policy)) {
 		return policy, nil, invalid
 	}
@@ -238,6 +241,7 @@ func operationEvidenceMatchesPolicy(bundle signedOperationEvidence, policy opera
 		(bundle.Capacity == nil) == (policy.Capacity == nil) &&
 		(bundle.Capacity == nil || bundle.Capacity.valid(policy.Capacity.InventoryDispatch != nil)) &&
 		bundle.ProjectIsolation.matches(policy.ProjectIsolation) && bundle.InventoryPreservation.matches(policy.InventoryPreservation) &&
+		bundle.BillingClose.matches(policy.BillingClose) &&
 		validReleaseCloudPreflightArchive(policy.CloudPreflight, bundle.CloudPreflight) && validReleaseRecoveryArchive(policy.Recovery, bundle.Recovery)
 }
 

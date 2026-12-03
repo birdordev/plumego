@@ -21,7 +21,7 @@ func ProjectCloseOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	}
 	return openapi.Op{
 		OperationID: "verifyProjectBillingClose",
-		Summary:     "Replay approved project billing archives in one read-only snapshot",
+		Summary:     "Replay approved project billing archives in one read-only primary database snapshot",
 		Security:    auth,
 		Body: &openapi.RequestBody{Required: true, Description: "Version 1 verifies bills. Version 2 requires current allocation revisions and policy hashes for all accounts, plus controls by cost center and native currency. Each pull_evidence requires observation_sha256 and at least one of completion_sha256 or archive_sha256.",
 			Content: map[string]openapi.MediaType{"application/json": {Schema: manifest}}},
@@ -35,7 +35,7 @@ func ProjectCloseOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 			"415": {Description: "JSON request required"},
 			"422": {Description: "too many eligible accounts or the archived reports exceed the online replay budget"},
 			"429": {Description: "one close verification is already running on this API replica"},
-			"503": {Description: "storage or verification time budget unavailable"},
+			"503": {Description: "primary storage or verification time budget unavailable"},
 		},
 	}
 }
