@@ -22,17 +22,19 @@ type releaseRecoveryCase struct {
 	MaximumAPIRecoveryMS    int64                           `json:"maximum_api_recovery_ms"`
 	MaximumReconciliationMS int64                           `json:"maximum_reconciliation_ms"`
 	AdmissionCoverage       *releaseRecoveryAdmissionPolicy `json:"admission_coverage,omitempty"`
+	AdmissionReconciliation *releaseRecoveryReadbackPolicy  `json:"admission_reconciliation,omitempty"`
 	RequireEventContinuity  bool                            `json:"require_event_continuity,omitempty"`
 	RequireLiveThawProof    bool                            `json:"require_live_thaw_proof,omitempty"`
 }
 
 type releaseRecoveryArchive struct {
-	Name              string                           `json:"name"`
-	Timeline          releaseArtifact                  `json:"timeline"`
-	ReceiptManifest   releaseArtifact                  `json:"receipt_manifest"`
-	ReceiptReport     releaseArtifact                  `json:"receipt_report"`
-	ThawProof         *releaseArtifact                 `json:"thaw_proof,omitempty"`
-	AdmissionCoverage *releaseRecoveryAdmissionArchive `json:"admission_coverage,omitempty"`
+	Name                    string                           `json:"name"`
+	Timeline                releaseArtifact                  `json:"timeline"`
+	ReceiptManifest         releaseArtifact                  `json:"receipt_manifest"`
+	ReceiptReport           releaseArtifact                  `json:"receipt_report"`
+	ThawProof               *releaseArtifact                 `json:"thaw_proof,omitempty"`
+	AdmissionCoverage       *releaseRecoveryAdmissionArchive `json:"admission_coverage,omitempty"`
+	AdmissionReconciliation *releaseRecoveryReadbackArchive  `json:"admission_reconciliation,omitempty"`
 }
 
 type releaseRecoveryTimeline struct {
@@ -87,8 +89,9 @@ type releaseRecoveryResult struct {
 	Issues             []string               `json:"issues"`
 	Passed             bool                   `json:"passed"`
 
-	EventContinuityVerified *bool `json:"event_continuity_verified,omitempty"`
-	ThawProofVerified       *bool `json:"thaw_proof_verified,omitempty"`
+	EventContinuityVerified         *bool `json:"event_continuity_verified,omitempty"`
+	ThawProofVerified               *bool `json:"thaw_proof_verified,omitempty"`
+	AdmissionReconciliationVerified *bool `json:"admission_reconciliation_verified,omitempty"`
 }
 
 func validReleaseRecoveryPolicy(policy operationReleasePolicy) bool {
@@ -112,7 +115,8 @@ func validReleaseRecoveryPolicy(policy operationReleasePolicy) bool {
 			confirmed.Provider != recovered.Provider || confirmed.Account != recovered.Account || confirmed.Region != recovered.Region ||
 			!validReleaseHex(r.ExpectedEffectsSHA256, sha256.Size) || r.MaximumRecoveryPointMS == nil || *r.MaximumRecoveryPointMS < 0 ||
 			r.MaximumAPIRecoveryMS <= 0 || r.MaximumReconciliationMS <= 0 ||
-			(r.AdmissionCoverage != nil && !r.AdmissionCoverage.valid()) {
+			(r.AdmissionCoverage != nil && !r.AdmissionCoverage.valid()) ||
+			(r.AdmissionReconciliation != nil && (!r.RequireLiveThawProof || !r.AdmissionReconciliation.valid())) {
 			return false
 		}
 		names[r.Name] = true
@@ -133,6 +137,7 @@ func validReleaseRecoveryArchive(cases []releaseRecoveryCase, files []releaseRec
 	for _, file := range files {
 		approved, known := names[file.Name]
 		if !known || (approved.AdmissionCoverage != nil) != (file.AdmissionCoverage != nil) ||
+			(approved.AdmissionReconciliation != nil) != (file.AdmissionReconciliation != nil) ||
 			approved.RequireLiveThawProof != (file.ThawProof != nil) {
 			return false
 		}
@@ -143,6 +148,9 @@ func validReleaseRecoveryArchive(cases []releaseRecoveryCase, files []releaseRec
 		}
 		if file.AdmissionCoverage != nil {
 			artifacts = append(artifacts, file.AdmissionCoverage.Workload, file.AdmissionCoverage.ClientReport, file.AdmissionCoverage.ArchiveExport)
+		}
+		if file.AdmissionReconciliation != nil {
+			artifacts = append(artifacts, file.AdmissionReconciliation.artifacts()...)
 		}
 		for _, artifact := range artifacts {
 			if !artifact.valid() || paths[artifact.Path] {
@@ -208,19 +216,32 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 		}
 	}
 	if c.RequireLiveThawProof {
-		clientReportDigests, issue := verifyLiveThawProof(archive, *file.ThawProof, timeline, snapshot, expected)
+		proof, issue := verifyLiveThawProof(archive, *file.ThawProof, timeline, snapshot, expected)
+		if c.AdmissionReconciliation != nil || (proof != nil && len(proof.AdmissionReconciliationSHA256) > 0) {
+			readbackIssue := "recovery_admission_reconciliation_unverified"
+			if proof != nil && c.AdmissionReconciliation == nil {
+				readbackIssue = "recovery_admission_reconciliation_required"
+			} else if proof != nil {
+				readbackIssue = verifyReleaseRecoveryReadback(archive, policy, timeline, *c.AdmissionReconciliation, *file.AdmissionReconciliation, *proof, expected)
+			}
+			passed := readbackIssue == ""
+			result.AdmissionReconciliationVerified = &passed
+			if !passed {
+				result.Issues = append(result.Issues, readbackIssue)
+			}
+		}
 		if issue == "" && c.AdmissionCoverage != nil && c.AdmissionCoverage.RequireClientReceiptBinding {
 			coverage := result.AdmissionCoverage
 			switch {
 			case coverage == nil || !coverage.Passed || coverage.clientReportObjectSHA256 == "":
 				issue = "recovery_thaw_client_report_unverified"
-			case !slices.Contains(clientReportDigests, coverage.clientReportObjectSHA256):
+			case !slices.Contains(proof.ClientReportSHA256, coverage.clientReportObjectSHA256):
 				issue = "recovery_thaw_client_report_mismatch"
 			}
 		}
-		passed := issue == ""
+		passed := issue == "" && (result.AdmissionReconciliationVerified == nil || *result.AdmissionReconciliationVerified)
 		result.ThawProofVerified = &passed
-		if !passed {
+		if issue != "" {
 			result.Issues = append(result.Issues, issue)
 		}
 	}
@@ -230,13 +251,13 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 
 func verifyLiveThawProof(archive releaseArchive, artifact releaseArtifact, timeline releaseRecoveryTimeline,
 	snapshot *operations.ProjectRolloutSnapshot, effects map[string]verifiedRecoveryEffect,
-) ([]string, string) {
+) (*operations.RecoveryProof, string) {
 	data, verified := archive.readVerified(artifact)
 	var proof operations.RecoveryProof
 	if !verified || !models.DecodeUniqueJSONObject(data, &proof, true) || proof.Validate() != nil || proof.CutoffAt.After(timeline.ThawedAt) {
 		return nil, "recovery_thaw_proof_unverified"
 	}
-	if snapshot == nil || snapshot.Recovery.Frozen || snapshot.Recovery.Generation != proof.Generation ||
+	if snapshot == nil || snapshot.Recovery == nil || snapshot.Recovery.Frozen || snapshot.Recovery.Generation != proof.Generation ||
 		!snapshot.Recovery.ThawedAt.Equal(timeline.ThawedAt) || snapshot.ThawProofSHA256 != artifact.SHA256 {
 		return nil, "recovery_live_thaw_mismatch"
 	}
@@ -257,7 +278,7 @@ func verifyLiveThawProof(archive releaseArchive, artifact releaseArtifact, timel
 	if len(effects) == 0 || matched != len(effects) {
 		return nil, "recovery_thaw_effect_mismatch"
 	}
-	return proof.ClientReportSHA256, ""
+	return &proof, ""
 }
 
 func ceilDurationMS(d time.Duration) int64 {

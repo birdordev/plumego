@@ -21,6 +21,11 @@ type admissionReviewReadback struct {
 	Reconciliation string `json:"reconciliation"`
 }
 
+type verifiedAdmissionReadback struct {
+	client operationAdmissionReport
+	result admissionReconciliation
+}
+
 func readReviewedReconciliations(items []admissionReviewReadback, cutoff time.Time, outcomes map[string]reviewedOutcome,
 ) (map[string]reviewedClientReceipt, []string, error) {
 	if len(items) > len(outcomes) {
@@ -39,17 +44,25 @@ func readReviewedReconciliations(items []admissionReviewReadback, cutoff time.Ti
 }
 
 func (item admissionReviewReadback) addReceipts(cutoff time.Time, outcomes map[string]reviewedOutcome, receipts map[string]reviewedClientReceipt) error {
+	evidence, err := item.verify(cutoff)
+	if err != nil {
+		return err
+	}
+	return evidence.addReceipts(cutoff, outcomes, receipts)
+}
+
+func (item admissionReviewReadback) verify(cutoff time.Time) (verifiedAdmissionReadback, error) {
 	client, clientDigest, err := readClientAdmissionReport(strings.NewReader(item.ClientReport), cutoff)
 	if err != nil || client.Interrupted {
-		return errReviewReconciliation
+		return verifiedAdmissionReadback{}, errReviewReconciliation
 	}
 	base, err := projecthttp.BaseURL(client.APIBase)
 	if err != nil {
-		return errReviewReconciliation
+		return verifiedAdmissionReadback{}, errReviewReconciliation
 	}
 	workload, workloadDigest, err := readOperationAdmissionManifest(strings.NewReader(item.Workload), base, client.Tenant, client.Project)
 	if err != nil {
-		return errReviewReconciliation
+		return verifiedAdmissionReadback{}, errReviewReconciliation
 	}
 	var result admissionReconciliation
 	if !models.DecodeUniqueJSONObject([]byte(item.Reconciliation), &result, true) || result.Version != 1 ||
@@ -57,13 +70,18 @@ func (item admissionReviewReadback) addReceipts(cutoff time.Time, outcomes map[s
 		result.ManifestSHA256 != workloadDigest || result.ClientSHA256 != clientDigest || result.SourceInterrupted ||
 		(result.ExpectedRevision != "" && !models.ValidBuildRevision(result.ExpectedRevision)) ||
 		result.StartedAt.Before(cutoff) || result.FinishedAt.Before(result.StartedAt) || result.FinishedAt.After(time.Now().UTC()) {
-		return errReviewReconciliation
+		return verifiedAdmissionReadback{}, errReviewReconciliation
 	}
 	known, expected, err := planAdmissionReconciliation(base, workload, workloadDigest, client, result.StartedAt)
 	if err != nil || len(result.Findings) != len(expected) || !validReconciliationFindings(workload, client, result, expected) ||
 		flagDuplicateReconciledAdmissions(result.Findings, known) != result.Unresolved {
-		return errReviewReconciliation
+		return verifiedAdmissionReadback{}, errReviewReconciliation
 	}
+	return verifiedAdmissionReadback{client: client, result: result}, nil
+}
+
+func (e verifiedAdmissionReadback) addReceipts(cutoff time.Time, outcomes map[string]reviewedOutcome, receipts map[string]reviewedClientReceipt) error {
+	client := e.client
 	add := func(id, digest string, asset *string) bool {
 		outcome, reviewed := outcomes[id]
 		_, duplicate := receipts[id]
@@ -84,7 +102,7 @@ func (item admissionReviewReadback) addReceipts(cutoff time.Time, outcomes map[s
 		}
 	}
 	var recovered int
-	for _, finding := range result.Findings {
+	for _, finding := range e.result.Findings {
 		sample := client.Samples[finding.Index-1]
 		if sample.SentAt.After(cutoff) {
 			continue

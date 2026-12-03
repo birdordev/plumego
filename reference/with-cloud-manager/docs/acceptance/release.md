@@ -430,6 +430,10 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 同时启用 `require_live_thaw_proof` 和 `admission_coverage.require_client_receipt_binding` 时，发布使用的客户端报告须与当时解冻证明签入的报告一致。将客户端报告对象原样嵌入解冻审阅的 `client_reports`，并将同一原始报告文件纳入发布归档。门禁比较 JSON 对象原文的 SHA-256，忽略对象外围的换行和空白，保留对象内的字段顺序和缩进。两份报告即使确认的是同一批操作，原文不同时也会返回 `recovery_thaw_client_report_mismatch`。客户端受理覆盖本身未通过时，返回 `recovery_thaw_client_report_unverified`。
 
+实际解冻使用第 4 版清单时，恢复策略开启 `require_live_thaw_proof`，并在 `admission_reconciliation` 中批准归档 `source` 和原负载的 `workload_sha256`。同名签名恢复证据项的 `admission_reconciliation` 随附 `workload`、`client_report`、`reconciliation`、`archive_export` 四个 `{path, sha256}` 引用。负载摘要沿用受理覆盖的去首尾空白规则，其余引用及解冻证明中的回查摘要均核对完整原始字节。使用批准的构建执行 `operations reconcile-admission --api-revision COMMIT`，并保留原件。[回查与待签清单](../operations/recovery-and-events.md#回查客户端未收到的受理回执)
+
+门禁要求回查发生在恢复 API 就绪与解冻之间，独立归档在解冻前完成持久确认，并核对回查对象和批准终态的资源目标、受理时间及作用域。结果见 `recovery[].admission_reconciliation_verified`。缺少补证报 `recovery_admission_reconciliation_required`，实际解冻证明签入其他报告报 `recovery_thaw_reconciliation_mismatch`。故障前 202 和按时归档仍由 `admission_coverage` 独立计量，可用单独批准的恢复用例验证。
+
 ```json
 {
   "recovery": [
