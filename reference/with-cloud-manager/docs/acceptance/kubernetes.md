@@ -102,6 +102,21 @@ cloud-manager verify-node-scheduling TENANT PROJECT OPERATION_ID > node-scheduli
 
 ## 自建集群节点维护联合验收
 
+### 在双节点临时集群验收驱逐
+
+使用专用的两个 Ready 节点 `cmp-k3s-acceptance-node` 和 `cmp-k3s-acceptance-target`。应用 [扩缩容清单](../../app/integration/cloud/testdata/kubernetes-site-scale.yaml)、[节点调度清单](../../app/integration/cloud/testdata/kubernetes-site-node-scheduling.yaml) 和 [驱逐清单](../../app/integration/cloud/testdata/kubernetes-site-node-drain.yaml)。在目标节点参与调度前，让原始 `acceptance-scale` 副本在源节点就绪。启动验收前两个节点均须可调度。
+
+在同一份私有 JSON 中增加 `drain_reader_token`、`drain_writer_token`，使用相应 ServiceAccount 的短时令牌，并保留节点调度所需的独立读写身份。驱逐读取身份需要按节点过滤全局 Pod 列表，写入身份可调用验收命名空间的 `pods/eviction`。运行测试时同时配置独立的 PostgreSQL 测试库。
+
+```sh
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteNodeDrain$'
+```
+
+测试核对禁用调度前的驱逐预测和禁用后的实际指纹。唯一副本受 `minAvailable: 1` 保护，首个驱逐收到真实 429，账本保留原 UID 并延后尝试。测试扩到两个健康副本以满足预算，保留原 PDB。代理丢弃第二次驱逐的成功回执，随后重启 Worker 并撤下写入配置。只读对账确认原 Pod 已退出，两份就绪副本在目标节点运行。源节点最后恢复调度，按顺序归档禁用、驱逐和恢复证据。重复演练时重建临时集群，以恢复原始副本位置和预算状态。 [Kubernetes 驱逐 API](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/)
+
+### 采集部署版本的联合证据
+
 在发布策略的顶层填写 `node_maintenance`。每组引用 `cases` 中的三条成功用例，名称和用例在联合验收中只能使用一次。
 
 ```json

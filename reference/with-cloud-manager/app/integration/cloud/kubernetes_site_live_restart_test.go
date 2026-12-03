@@ -45,7 +45,8 @@ func runLiveKubernetesRestart(t *testing.T, fixture liveKubernetesFixture, name,
 	reader := newLiveKubernetesReader(t, fixture.Reader)
 	originalPod := liveRestartPodUID(t, reader, name)
 	targetPath := "/apis/apps/v1/namespaces/" + liveKubernetesNamespace + "/" + resource + "/" + name
-	config, wire := liveKubernetesPatchResponseLoss(t, fixture.Reader, reader.client.Transport, targetPath)
+	config, wires := liveKubernetesResponseLoss(t, fixture.Reader, reader.client.Transport, map[string]string{http.MethodPatch: targetPath})
+	wire := wires[http.MethodPatch]
 	site := prepareLiveKubernetesWrite(t, config, "restart", fixture.RestartWriter)
 	cluster := config.IdentityUID
 	items := readSiteWorkloads(t, site.api, siteWorkloadURL(cluster), http.StatusOK).Workloads
@@ -82,7 +83,7 @@ func runLiveKubernetesRestart(t *testing.T, fixture liveKubernetesFixture, name,
 		report.Observation == nil || !report.Observation.MatchesRestart(change, op.ID) {
 		t.Fatalf("real Kubernetes restart evidence did not match the admitted change: %v", err)
 	}
-	if wire.patches.Load() != 1 || liveRestartPodUID(t, reader, name) == originalPod {
+	if wire.requests.Load() != 1 || liveRestartPodUID(t, reader, name) == originalPod {
 		t.Fatal("real Kubernetes restart did not replace the Pod with a single PATCH")
 	}
 }

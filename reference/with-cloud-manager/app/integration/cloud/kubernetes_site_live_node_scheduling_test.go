@@ -29,13 +29,12 @@ func TestAcceptanceLiveKubernetesSiteNodeScheduling(t *testing.T) {
 	if fixture.NodeReader == "" && fixture.NodeWriter == "" {
 		t.Skip("no dedicated live node identities configured")
 	}
-	tokens := []string{fixture.Reader.Token, fixture.WriterToken, fixture.NodeReader, fixture.NodeWriter}
-	slices.Sort(tokens)
-	if tokens[0] == "" || len(slices.Compact(tokens)) != len(tokens) {
-		t.Fatal("live node maintenance requires distinct inventory, scale, node read and node write identities")
-	}
+	checkLiveMaintenanceIdentities(t, fixture.Reader.Token, fixture.WriterToken, fixture.NodeReader, fixture.NodeWriter)
 	reader := newLiveKubernetesReader(t, fixture.Reader)
-	config, wire := liveKubernetesPatchResponseLoss(t, fixture.Reader, reader.client.Transport, "/api/v1/nodes/"+liveKubernetesNode)
+	config, wires := liveKubernetesResponseLoss(t, fixture.Reader, reader.client.Transport, map[string]string{
+		http.MethodPatch: "/api/v1/nodes/" + liveKubernetesNode,
+	})
+	wire := wires[http.MethodPatch]
 	site, writer, refresh := prepareLiveNodeScheduling(t, config, fixture)
 	initial := refresh()
 	if initial.Nodes[0].Unschedulable {
@@ -63,7 +62,7 @@ func TestAcceptanceLiveKubernetesSiteNodeScheduling(t *testing.T) {
 	workloads := operations.NodeRecoveryWorkloads{{WorkloadScaleTarget: target, Replicas: 2}}
 	recovery := readLiveNodeSchedulingEvidence(t, site, fixture.GitVersion, uncordon, false, workloads)
 	if recovery.Observation.UID != cordonProof.Observation.UID ||
-		recovery.Lifecycle.Approval.RecordedAt.Before(cordonProof.CheckedAt) || wire.patches.Load() != 2 || wire.dropped.Load() != 2 {
+		recovery.Lifecycle.Approval.RecordedAt.Before(cordonProof.CheckedAt) || wire.requests.Load() != 2 || wire.dropped.Load() != 2 {
 		t.Fatal("expected ordered evidence and one lost PATCH response for each scheduling change on the same node")
 	}
 	restored := refresh()
@@ -74,7 +73,15 @@ func TestAcceptanceLiveKubernetesSiteNodeScheduling(t *testing.T) {
 	waitLiveDeploymentReady(t, reader, 1)
 }
 
-func prepareLiveNodeScheduling(t *testing.T, config kubernetes.Config, fixture liveKubernetesFixture) (
+func checkLiveMaintenanceIdentities(t *testing.T, tokens ...string) {
+	t.Helper()
+	slices.Sort(tokens)
+	if tokens[0] == "" || len(slices.Compact(tokens)) != len(tokens) {
+		t.Fatal("live node maintenance requires distinct nonempty credentials")
+	}
+}
+
+func prepareLiveNodeScheduling(t *testing.T, config kubernetes.Config, fixture liveKubernetesFixture, additionalNodes ...string) (
 	siteWriteFixture, cloud.SiteNodeWriterProfile, func() inventory.ClusterNodesPage,
 ) {
 	t.Helper()
@@ -100,18 +107,24 @@ func prepareLiveNodeScheduling(t *testing.T, config kubernetes.Config, fixture l
 	writer.Token = fixture.NodeWriter
 	saveWorkloadProfile(t, profile.NodeReader, reader)
 	saveWorkloadProfile(t, profile.NodeWriter, writer)
+	rollout := allowSiteNodeScheduling
+	if len(additionalNodes) != 0 {
+		saveLiveNodeDrainProfiles(t, &profile, dir, reader, fixture)
+		rollout = `{"rules":[{"region":"dev-local","action":"set-node-scheduling"},{"region":"dev-local","action":"drain-node"}]}`
+	}
 	saveWorkloadProfile(t, path, profile)
 	if err := cloud.RunKubernetesSite(t.Context(), db, []string{"scan-kubernetes-site", "tenant", localKubeAccount, localKubeSite, "kubernetes-cluster"}, path); err != nil {
 		t.Fatal(err)
 	}
 	registerSiteReviewer(t, db)
-	scheduleResponse(t, api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allowSiteNodeScheduling, http.StatusOK)
+	scheduleResponse(t, api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, rollout, http.StatusOK)
 	body := fmt.Sprintf(`{"kind":"kubernetes-nodes","region":%q,"target_id":%q,"interval_seconds":600,"enabled":true}`, profile.Site, profile.IdentityUID)
 	schedule := decodeSchedule(t, scheduleResponse(t, api, http.MethodPost, siteWriteAccountPath+"/inventory-schedules", summaryAdmin, "", body, http.StatusCreated))
 	manifest := filepath.Join(dir, "worker.json")
 	profiles := map[string]string{ref: path}
 	saveWorkloadProfile(t, manifest, profiles)
 	nodesPath := strings.Replace(siteWorkloadURL(profile.IdentityUID), "/workloads?", "/nodes?", 1)
+	expected := append([]string{liveKubernetesNode}, additionalNodes...)
 	refresh := func() inventory.ClusterNodesPage {
 		t.Helper()
 		execBillingSummary(t, db, `UPDATE cmp_inventory_schedules SET next_at=statement_timestamp(),last_outcome=NULL WHERE schedule_id=$1::bigint`, schedule.ID)
@@ -120,19 +133,24 @@ func prepareLiveNodeScheduling(t *testing.T, config kubernetes.Config, fixture l
 		waitSiteScheduleOutcome(t, db, schedule.ID, "success")
 		var page inventory.ClusterNodesPage
 		testsupport.DecodeProjectData(t, scheduleResponse(t, api, http.MethodGet, nodesPath, summaryAdmin, "", "", http.StatusOK), &page)
-		if page.Snapshot == "" || len(page.Nodes) != 1 || page.Nodes[0].Name != liveKubernetesNode || page.Nodes[0].Ready != "True" {
-			t.Fatal("expected one Ready acceptance node in the live cluster snapshot")
+		if page.Snapshot == "" || len(page.Nodes) != len(expected) {
+			t.Fatal("live cluster snapshot has an unexpected node count")
+		}
+		for i, node := range page.Nodes {
+			if node.Name != expected[i] || node.Ready != "True" {
+				t.Fatal("live cluster snapshot has an unexpected or unready node")
+			}
 		}
 		return page
 	}
 	return siteWriteFixture{db: db, api: api, manifest: manifest, writerPath: profile.NodeWriter, version: `"3"`}, writer, refresh
 }
 
-func runLiveNodeScheduling(t *testing.T, site siteWriteFixture, wire *liveKubernetesPatchTraffic,
+func runLiveNodeScheduling(t *testing.T, site siteWriteFixture, wire *liveKubernetesMutationTraffic,
 	cluster string, page inventory.ClusterNodesPage, desired bool,
 ) operations.Operation {
 	t.Helper()
-	baseline := wire.patches.Load()
+	baseline := wire.requests.Load()
 	dropped := wire.dropped.Load()
 	node := page.Nodes[0]
 	input := operations.NodeSchedulingInput{Account: localKubeAccount, Region: localKubeSite,
@@ -140,7 +158,7 @@ func runLiveNodeScheduling(t *testing.T, site siteWriteFixture, wire *liveKubern
 	op := submitSiteWorkloadOperation(t, site.api, siteNodeSchedulingPath, fmt.Sprintf("live-node-unschedulable-%t", desired),
 		site.version, input, http.StatusAccepted)
 	approveSiteWorkload(t, site.api, op.ID, summaryAdmin, http.StatusForbidden)
-	if wire.patches.Load() != baseline {
+	if wire.requests.Load() != baseline {
 		t.Fatal("node was patched before independent approval")
 	}
 	approveSiteWorkload(t, site.api, op.ID, siteReviewerToken, http.StatusOK)
@@ -153,7 +171,7 @@ func runLiveNodeScheduling(t *testing.T, site siteWriteFixture, wire *liveKubern
 	expediteWorkloadScale(t, site.db, op.ID)
 	waitLiveKubernetesOperation(t, site.db, op.ID, "succeeded", operations.NodeSchedulingObserved)
 	assertSiteWorkloadApprovalEvents(t, site, op.ID)
-	if wire.patches.Load() != baseline+1 {
+	if wire.requests.Load() != baseline+1 {
 		t.Fatal("node scheduling did not reconcile with exactly one PATCH")
 	}
 	return op

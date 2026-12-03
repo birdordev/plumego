@@ -1,0 +1,118 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-scale
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: acceptance-scale
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: drain-reader
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: drain-writer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cmp-k3s-acceptance-drain-anchor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cmp-k3s-acceptance-anchor
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: drain-reader
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: drain-writer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cmp-k3s-acceptance-drain-reader
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["nodes"]
+    resourceNames: ["cmp-k3s-acceptance-node"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cmp-k3s-acceptance-drain-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cmp-k3s-acceptance-drain-reader
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: drain-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: drain-reader
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: drain-writer
+rules:
+  - apiGroups: [""]
+    resources: ["pods/eviction"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: drain-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: drain-reader
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: drain-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: drain-writer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: drain-writer
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: drain-writer

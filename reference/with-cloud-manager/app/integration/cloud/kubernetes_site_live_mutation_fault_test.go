@@ -13,31 +13,44 @@ import (
 	"with-cloud-manager/internal/provider/kubernetes"
 )
 
-type liveKubernetesPatchTraffic struct {
-	patches  atomic.Int32
-	dropped  atomic.Int32
-	dropNext atomic.Bool
+type liveKubernetesMutationTraffic struct {
+	requests  atomic.Int32
+	dropped   atomic.Int32
+	throttled atomic.Int32
+	dropNext  atomic.Bool
 }
 
-func liveKubernetesPatchResponseLoss(t *testing.T, config kubernetes.Config, transport http.RoundTripper,
-	targetPath string,
-) (kubernetes.Config, *liveKubernetesPatchTraffic) {
+func liveKubernetesResponseLoss(t *testing.T, config kubernetes.Config, transport http.RoundTripper,
+	targets map[string]string,
+) (kubernetes.Config, map[string]*liveKubernetesMutationTraffic) {
 	t.Helper()
 	upstream, err := url.Parse(config.Endpoint)
 	if err != nil {
 		t.Fatal("invalid Kubernetes acceptance endpoint")
 	}
-	wire := new(liveKubernetesPatchTraffic)
-	wire.dropNext.Store(true)
-	drop := errors.New("discard the accepted PATCH response")
+	wires := make(map[string]*liveKubernetesMutationTraffic, len(targets))
+	for method := range targets {
+		wire := new(liveKubernetesMutationTraffic)
+		wire.dropNext.Store(true)
+		wires[method] = wire
+	}
+	drop := errors.New("discard the accepted Kubernetes mutation response")
 	proxy := &httputil.ReverseProxy{
 		Rewrite:   func(req *httputil.ProxyRequest) { req.SetURL(upstream) },
 		Transport: transport,
 		ModifyResponse: func(response *http.Response) error {
-			if response.Request.Method == http.MethodPatch && response.StatusCode == http.StatusOK &&
-				wire.dropNext.Swap(false) {
-				wire.dropped.Add(1)
-				return drop
+			wire, observed := wires[response.Request.Method]
+			if !observed {
+				return nil
+			}
+			switch response.StatusCode {
+			case http.StatusTooManyRequests:
+				wire.throttled.Add(1)
+			case http.StatusOK, http.StatusCreated:
+				if wire.dropNext.Swap(false) {
+					wire.dropped.Add(1)
+					return drop
+				}
 			}
 			return nil
 		},
@@ -49,10 +62,10 @@ func liveKubernetesPatchResponseLoss(t *testing.T, config kubernetes.Config, tra
 		},
 	}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPatch {
-			wire.patches.Add(1)
+		if targetPath, observed := targets[r.Method]; observed {
+			wires[r.Method].requests.Add(1)
 			if r.URL.Path != targetPath {
-				t.Error("acceptance attempted to patch an unexpected Kubernetes object")
+				t.Error("acceptance attempted to mutate an unexpected Kubernetes object")
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
@@ -62,5 +75,5 @@ func liveKubernetesPatchResponseLoss(t *testing.T, config kubernetes.Config, tra
 	t.Cleanup(server.Close)
 	config.Endpoint = server.URL
 	config.CA = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
-	return config, wire
+	return config, wires
 }
