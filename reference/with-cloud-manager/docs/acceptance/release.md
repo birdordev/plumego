@@ -299,6 +299,8 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 对腾讯云 TKE、阿里云 ACK、华为云 CCE 分别执行。批准策略设置 `require_api_revision: true` 和 `require_worker_revision: true`。每条 `restart-workload` 用例在 `workload_restart` 固定 `cluster_id`、`kind`、`namespace`、`name`、`uid`、字符串格式的 `generation`、`replicas` 和 `/version` 返回的 `kubernetes_git_version`。`provider_api_version` 填厂商集群盘点报告的版本。每个厂商、账号、地域、集群、工作负载类型和版本组合须有成功用例。
 
+自建 Kubernetes/K3s 按每个站点执行同样的流程。`provider_api_version` 与 `workload_restart.kubernetes_git_version` 使用同一完整 `gitVersion`，包括 K3s 后缀。操作受理和只读采证须在该版本内完成。
+
 在批准窗口内刷新厂商集群盘点和工作负载快照，由项目操作员提交重启，再由独立审批人批准。成功后用候选构建执行[只读采证命令](../resources/kubernetes.md#核对滚动重启的发布证据)。将报告的相对 `path` 和 `sha256` 写入对应签名记录的 `workload_restart`，每项成功用例独立归档。操作关联由工作负载标记与账本提供，签名记录的 `provider_request_id` 留空。
 
 发布门禁从部署的 API 读取操作详情及事件，核对指定构建、审批事件、单次派发、成功终态、操作标记与控制器和 Pod 收敛，并核对签名报告中的受理绑定和两个版本来源。诊断见 `cases[].workload_restart` 与 `cases[].issues`。审阅人在签名前核对实际厂商环境、应用探针、原始结果与回退记录。
@@ -383,6 +385,8 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 批准策略设置 `require_workload_access_preflight: true`，并启用 `require_api_revision`、`require_worker_revision`。每个预期成功的 `scale-workload` 用例须使用同一候选构建及 Worker 私有配置执行[扩缩容权限预检](../resources/kubernetes.md#扩缩容前核对-worker-权限)。在对应签名记录中填写 `workload_access_preflight`，值为报告的归档相对 `path` 和 `sha256`。每项成功用例使用自己的报告。
 
 发布门禁验证归档摘要、候选构建、租户项目、厂商账号、地域、集群与工作负载目标，以及申请前后的账本关联。报告中的厂商盘点版本须同时匹配策略的 `provider_api_version` 和操作详情中的受理版本。盘点时间和预检时间须在批准窗口内，盘点先于或等于预检，预检完成须早于操作受理。快照、凭据代次或归属版本发生变化时，使用当前状态重新预检再申请。诊断记录在 `cases[].workload_access_preflight`。审阅人签名前需核对目标环境的原始报告，成功用例还需通过派发、回读及回退验收。
+
+每个 `kubernetes-site` 成功扩缩容用例都需要该预检报告，并启用 `require_api_revision` 和 `require_worker_revision`。报告的 `kubernetes_git_version`、盘点版本、策略的 `provider_api_version` 和受理版本都使用同一个完整字符串，包括 K3s 后缀。旧报告缺少实时版本或版本不符时，门禁报告 `workload_access_preflight_live_version_unverified`。
 
 #### 验证 HPA 托管目标在派发前被拒绝
 

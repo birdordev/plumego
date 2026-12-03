@@ -9,8 +9,7 @@ import (
 
 func (c *Client) authorizeWorkloadDispatch(ctx context.Context, dispatch provider.WorkloadDispatch) error {
 	if dispatch.KubernetesVersion != "" {
-		version, err := c.readGitVersion(ctx)
-		if err != nil || version != dispatch.KubernetesVersion {
+		if _, err := c.matchWorkloadGitVersion(ctx, dispatch.KubernetesVersion); err != nil {
 			// 版本查询发生在写请求发送之前。查询失败可以明确记为无写入。
 			return errors.Join(&provider.Failure{Kind: provider.PreconditionFailed}, err)
 		}
@@ -19,4 +18,15 @@ func (c *Client) authorizeWorkloadDispatch(ctx context.Context, dispatch provide
 		return dispatch.BeforeWrite(ctx)
 	}
 	return nil
+}
+
+func (c *Client) matchWorkloadGitVersion(ctx context.Context, expected string) (string, error) {
+	version, err := c.readGitVersion(ctx)
+	if err != nil {
+		return "", err
+	}
+	if version != expected {
+		return "", &provider.Failure{Kind: provider.PreconditionFailed}
+	}
+	return version, nil
 }

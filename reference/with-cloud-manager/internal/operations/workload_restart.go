@@ -91,7 +91,7 @@ func (s Store) SubmitWorkloadRestart(ctx context.Context, token string, scope id
 			if !change.Valid() {
 				return nil, identity.ErrAccountStale
 			}
-			version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, input.AssetID)
+			version, err := readWorkloadAdmissionVersion(ctx, tx, target, input.AssetID)
 			if err != nil {
 				return nil, err
 			}

@@ -31,6 +31,10 @@ func validReleaseWorkloadCase(policy operationReleasePolicy, c operationReleaseC
 	if p == nil || c.ProviderAPIVersion == "" || !releaseIdentifier(p.ClusterID) || p.CurrentReplicas == nil || p.Replicas == nil || !p.change().Valid() {
 		return false
 	}
+	if c.Provider == provider.KubernetesSite && (!provider.ValidKubernetesGitVersion(c.ProviderAPIVersion) ||
+		(c.ExpectedStatus == "succeeded" && (!policy.RequireAPIRevision || !policy.RequireWorkerRevision))) {
+		return false
+	}
 	if p.RequireHPABlock && (!policy.RequireWorkerRevision || c.ExpectedStatus != "failed" || !c.ExpectNoDispatch) {
 		return false
 	}

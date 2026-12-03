@@ -41,6 +41,9 @@ func RunWorkloadRestartEvidence(parent context.Context, store operations.Store, 
 		return errors.New("workload restart evidence clock precedes authoritative observations")
 	}
 	observation, version, readErr := client.ReadWorkloadRestartEvidence(ctx, before.Intent.WorkloadRestartChange, operation)
+	if readErr == nil && before.Binding.Provider == provider.KubernetesSite && version != before.Intent.KubernetesVersion {
+		readErr = &provider.Failure{Kind: provider.PreconditionFailed}
+	}
 	checked := time.Now().UTC()
 	after, err := read()
 	if err != nil || before != after {

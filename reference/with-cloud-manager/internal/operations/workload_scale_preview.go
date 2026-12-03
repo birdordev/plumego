@@ -20,23 +20,24 @@ type WorkloadScalePreview struct {
 }
 
 type WorkloadScalePreflightReport struct {
-	Version            int                                  `json:"version"`
-	Tenant             string                               `json:"tenant"`
-	Project            string                               `json:"project"`
-	Provider           string                               `json:"provider"`
-	Account            string                               `json:"account"`
-	Region             string                               `json:"region"`
-	Cluster            string                               `json:"cluster_id"`
-	Snapshot           string                               `json:"snapshot"`
-	CredentialRevision int64                                `json:"credential_revision"`
-	OwnershipRevision  int64                                `json:"ownership_revision"`
-	ClusterVersion     *inventory.ClusterVersionObservation `json:"cluster_version,omitempty"`
-	Change             WorkloadScalePreflightChange         `json:"workload_scale"`
-	BuildRevision      string                               `json:"build_revision,omitempty"`
-	CheckedAt          time.Time                            `json:"checked_at"`
-	Passed             bool                                 `json:"passed"`
-	Check              string                               `json:"check"`
-	Failure            provider.FailureKind                 `json:"failure,omitempty"`
+	Version              int                                  `json:"version"`
+	Tenant               string                               `json:"tenant"`
+	Project              string                               `json:"project"`
+	Provider             string                               `json:"provider"`
+	Account              string                               `json:"account"`
+	Region               string                               `json:"region"`
+	Cluster              string                               `json:"cluster_id"`
+	Snapshot             string                               `json:"snapshot"`
+	CredentialRevision   int64                                `json:"credential_revision"`
+	OwnershipRevision    int64                                `json:"ownership_revision"`
+	ClusterVersion       *inventory.ClusterVersionObservation `json:"cluster_version,omitempty"`
+	KubernetesGitVersion string                               `json:"kubernetes_git_version,omitempty"`
+	Change               WorkloadScalePreflightChange         `json:"workload_scale"`
+	BuildRevision        string                               `json:"build_revision,omitempty"`
+	CheckedAt            time.Time                            `json:"checked_at"`
+	Passed               bool                                 `json:"passed"`
+	Check                string                               `json:"check"`
+	Failure              provider.FailureKind                 `json:"failure,omitempty"`
 }
 
 type WorkloadScalePreflightChange struct {
@@ -80,7 +81,7 @@ func (s Store) ReadWorkloadScalePreview(ctx context.Context, token string, proje
 		if err != nil {
 			return err
 		}
-		version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, input.AssetID)
+		version, err := readWorkloadAdmissionVersion(ctx, tx, target, input.AssetID)
 		if err != nil {
 			return err
 		}

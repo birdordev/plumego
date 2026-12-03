@@ -100,6 +100,20 @@ func TestOperationReleaseRequiresDedicatedWorkloadRestartArtifact(t *testing.T) 
 	}
 }
 
+func TestOperationReleasePinsSelfManagedRestartToOneVersion(t *testing.T) {
+	f, _ := workloadRestartReleaseFixture(t, false)
+	c := f.policy.Cases[0]
+	c.Provider, c.ProviderAPIVersion = provider.KubernetesSite, "v1.31.4+k3s1"
+	c.WorkloadRestart.KubernetesGitVersion = "v1.31.4+k3s2"
+	if validReleaseWorkloadRestartCase(f.policy, c) {
+		t.Fatal("site release approved different inventory and live Kubernetes versions")
+	}
+	c.WorkloadRestart.KubernetesGitVersion = c.ProviderAPIVersion
+	if !validReleaseWorkloadRestartCase(f.policy, c) {
+		t.Fatal("site release rejected its pinned Kubernetes version")
+	}
+}
+
 func workloadRestartReleaseFixture(t *testing.T, stateful bool) (releaseGateFixture, operations.WorkloadRestartEvidenceReport) {
 	t.Helper()
 	f := newReleaseGateFixture(t)

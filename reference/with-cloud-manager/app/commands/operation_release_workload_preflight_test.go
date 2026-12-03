@@ -17,9 +17,17 @@ import (
 func TestAcceptanceOperationReleaseBindsWorkloadAccessPreflight(t *testing.T) {
 	for _, tc := range []struct {
 		name, issue string
+		site        bool
 		edit        func(*operations.WorkloadScalePreflightReport)
 	}{
 		{name: "approved report"},
+		{name: "approved report for self-managed site", site: true},
+		{name: "site report without a live version", site: true, issue: "workload_access_preflight_live_version_unverified", edit: func(r *operations.WorkloadScalePreflightReport) {
+			r.KubernetesGitVersion = ""
+		}},
+		{name: "site version upgraded after inventory", site: true, issue: "workload_access_preflight_live_version_unverified", edit: func(r *operations.WorkloadScalePreflightReport) {
+			r.KubernetesGitVersion = "v1.31.4+k3s2"
+		}},
 		{name: "explicit zero"},
 		{name: "omitted target is not zero", issue: "workload_access_preflight_target_mismatch"},
 		{name: "wrong build", issue: "workload_access_preflight_build_unverified", edit: func(r *operations.WorkloadScalePreflightReport) { r.BuildRevision = strings.Repeat("b", 40) }},
@@ -40,6 +48,11 @@ func TestAcceptanceOperationReleaseBindsWorkloadAccessPreflight(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, report, binding := workloadAccessReleaseFixture(t)
+			if tc.site {
+				version := pinSiteWorkloadPreflightFixture(&f)
+				report.Provider, report.ClusterVersion.Version, report.KubernetesGitVersion = provider.KubernetesSite, version, version
+				binding.KubernetesVersion = version
+			}
 			if tc.name == "explicit zero" || tc.name == "omitted target is not zero" {
 				f.policy.Cases[0].WorkloadScale.CurrentReplicas, f.policy.Cases[0].WorkloadScale.Replicas = new(3), new(0)
 				report.Change.Current, report.Change.Desired = new(3), new(0)
@@ -77,6 +90,9 @@ func TestAcceptanceOperationReleaseBindsWorkloadAccessPreflight(t *testing.T) {
 				!got.Cases[1].Passed || (!passed && !slices.Contains(got.Cases[0].Issues, tc.issue)) {
 				t.Fatalf("unexpected workload preflight release report: %+v %v", got, err)
 			}
+			if passed && tc.site && got.Cases[0].WorkloadAccessPreflight.KubernetesGitVersion != report.KubernetesGitVersion {
+				t.Fatal("release report did not retain the verified live version")
+			}
 		})
 	}
 }
@@ -87,6 +103,14 @@ func TestOperationReleaseRequiresScopedWorkloadAccessPreflight(t *testing.T) {
 		edit func(*releaseGateFixture)
 	}{
 		{"missing report", func(f *releaseGateFixture) { f.records[0].WorkloadAccessPreflight = nil }},
+		{"site missing mandatory report", func(f *releaseGateFixture) {
+			pinSiteWorkloadPreflightFixture(f)
+			f.records[0].WorkloadAccessPreflight = nil
+		}},
+		{"site missing mandatory worker revision", func(f *releaseGateFixture) {
+			pinSiteWorkloadPreflightFixture(f)
+			f.policy.RequireWorkerRevision = false
+		}},
 		{"report on failed case", func(f *releaseGateFixture) {
 			f.records[1].WorkloadAccessPreflight = f.records[0].WorkloadAccessPreflight
 		}},
@@ -105,6 +129,16 @@ func TestOperationReleaseRequiresScopedWorkloadAccessPreflight(t *testing.T) {
 			}
 		})
 	}
+}
+
+func pinSiteWorkloadPreflightFixture(f *releaseGateFixture) string {
+	const version = "v1.31.4+k3s1"
+	for i := range f.policy.Cases {
+		f.policy.Cases[i].Provider = provider.KubernetesSite
+		f.policy.Cases[i].ProviderAPIVersion, f.records[i].ProviderAPIVersion = version, version
+	}
+	f.policy.RequireWorkloadAccessPreflight = false
+	return version
 }
 
 func workloadAccessReleaseFixture(t *testing.T) (releaseGateFixture, operations.WorkloadScalePreflightReport, operations.WorkloadScaleAdmission) {

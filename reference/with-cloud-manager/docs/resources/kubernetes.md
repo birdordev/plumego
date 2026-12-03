@@ -146,7 +146,7 @@ cloud-manager verify-node-drain TENANT PROJECT OPERATION_ID > node-drain.json
 
 操作中心复用现有申请、独立审批和回执流程。任务按工作负载 UID 及 Kubernetes 对象版本进行条件写入。扩缩容请求在 HPA 管理同一对象时会被拦截。滚动重启须确认新的实例已就绪，写响应丢失时通过只读身份继续核对结果。放量版本在申请时锁定，修改策略或清空白名单会拦截旧申请的首次派发。已发出的操作继续按现有流程对账。 [Kubernetes HPA](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/) · [Deployment 更新和回滚](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
 
-自建站点的工作负载读取身份需要对非资源路径 `/version` 执行 `get`。已有受理版本的扩缩容和重启会在发送前比较实时完整 `gitVersion`，包括 K3s 后缀。版本不符或无法读取时，操作以未写入失败结案。完成集群核验后，Worker 在出站前再次核对当前租约、审批、放量、账号凭据和恢复冻结。集群升级后，刷新集群及工作负载盘点，再用新的幂等键提交和审批。早期未记录受理版本的申请仍核对对象前置条件和平台授权。
+自建站点的工作负载读取身份需要对非资源路径 `/version` 执行 `get`。新申请扩缩容或重启前须完成集群版本盘点。已有受理版本的扩缩容和重启会在发送前比较实时完整 `gitVersion`，包括 K3s 后缀。版本不符或无法读取时，操作以未写入失败结案。完成集群核验后，Worker 在出站前再次核对当前租约、审批、放量、账号凭据和恢复冻结。集群升级后，刷新集群及工作负载盘点，再用新的幂等键提交和审批。早期未记录受理版本的申请仍核对对象前置条件和平台授权。
 
 ## Kubernetes 集群盘点
 
@@ -373,6 +373,8 @@ cloud-manager preflight-workload-scale TENANT PROJECT < scale-preflight.json > s
 
 报告用 `live_target` 和 `update_authorization` 区分失败位置。权限拒绝、响应错配和求值异常返回非零退出码。核验前后发现项目权限、归属、快照、集群盘点或凭据代次变化时，拒绝输出当次报告。成功报告包含绑定代次、检查时间及已盘点的 Kubernetes 版本和观测时间。实际提交仍需独立审批，并由 Worker 重新核对派发条件。 [签名发布验收](../acceptance/release.md#将扩缩容权限预检纳入签名验收)
 
+自建 Kubernetes/K3s 的预检会在权限自查前后读取 `/version`。两次结果都必须与盘点的完整 `gitVersion` 一致，成功报告额外记录 `kubernetes_git_version`。版本不一致或读取失败时，报告将检查位置标为 `cluster_version`。先刷新集群及工作负载盘点，再重新预检。
+
 Worker 以数据库时间记录伸缩读回的起点。结案时若已发布的较新盘点与目标副本数冲突，保留该盘点并进入待复核。短暂数据库故障时，Worker 在原租约内沿用同一读回证据和时间重试。提交响应丢失时先核对账本，再结算队列。
 
 扩缩容的发布用例须批准侧固定父集群、工作负载身份、厂商 API 版本和前后副本数。发布门禁核对一次派发及已确认的回读结论。见[Kubernetes 工作负载扩缩容发布证据](../acceptance/release.md#kubernetes-工作负载扩缩容发布证据)。
@@ -407,6 +409,8 @@ cloud-manager verify-workload-restart tenant-id project-id operation-id > worklo
 ```
 
 命令使用工作负载只读身份。该身份需保有现有命名空间锚点、控制器、Pod 和 ReplicaSet 权限，以及对非资源 URL `/version` 的 `get` 权限。命令在观测前后比对 API Server 的 `gitVersion`，并核对操作标记、控制器代次、更新副本及 Pod 就绪状态。StatefulSet 还需校验更新版本及所属 Pod。报告记录厂商盘点版本与 Kubernetes API Server 版本。授权、凭据、归属或受理条件在采证中发生变化时，命令退出并丢弃当次报告。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [滚动重启发布验收](../acceptance/release.md#kubernetes-工作负载滚动重启发布证据)
+
+自建站点的实时版本还须等于操作受理版本。站点在重启结案后升级时，原操作的记录仍可查询，但无法用升级后的集群为原版本出具成功采证报告。
 
 `0301_workload_restart_admission` 应用前受理的操作仍可执行。发布取证需使用新版提交受理的操作，由操作详情记录受理时的厂商盘点版本、观测时间、凭据代次和归属版本。
 

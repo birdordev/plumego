@@ -9,22 +9,10 @@ import (
 	"github.com/birdordev/plumego/x/messaging/mq"
 
 	"with-cloud-manager/internal/identity"
-	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 )
 
 var errOperationWriteDenied = errors.New("operation request blocked before transmission")
-
-func checkWorkloadAdmissionVersion(ctx context.Context, tx *sql.Tx, target inventory.MutationTarget, asset, expected string) error {
-	if expected == "" {
-		return nil
-	}
-	version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, asset)
-	if err == nil && version.Version != expected {
-		return identity.ErrAccountStale
-	}
-	return err
-}
 
 func (s Store) workloadDispatch(task mq.Task, intent work, version string) provider.WorkloadDispatch {
 	if intent.binding.Provider != provider.KubernetesSite {

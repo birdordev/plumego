@@ -47,7 +47,11 @@ func RunWorkloadScalePreflight(parent context.Context, store operations.Store, p
 		return errors.New("workload scale preflight worker credentials do not match the target")
 	}
 	defer client.CloseIdleConnections()
-	check, checkErr := client.CheckWorkloadScaleAccess(ctx, before.Change)
+	var expectedGitVersion string
+	if before.Binding.Provider == provider.KubernetesSite {
+		expectedGitVersion = before.ClusterVersion.Version
+	}
+	check, gitVersion, checkErr := client.CheckWorkloadScaleAccess(ctx, before.Change, expectedGitVersion)
 	after, err := read()
 	if err != nil || before != after {
 		return errors.New("workload scale preflight target or authorization changed during verification")
@@ -56,7 +60,7 @@ func RunWorkloadScalePreflight(parent context.Context, store operations.Store, p
 		Account: request.Account, Region: request.Region, Cluster: request.AssetID, Snapshot: request.Snapshot,
 		CredentialRevision: before.Binding.Revision, OwnershipRevision: request.OwnershipRevision,
 		Change:        operations.WorkloadScalePreflightChange{WorkloadScaleTarget: before.Change.WorkloadScaleTarget, Current: &before.Change.Current, Desired: &before.Change.Desired},
-		BuildRevision: models.CurrentBuildRevision(), CheckedAt: time.Now().UTC(), Passed: checkErr == nil, Check: check}
+		BuildRevision: models.CurrentBuildRevision(), CheckedAt: time.Now().UTC(), Passed: checkErr == nil, Check: check, KubernetesGitVersion: gitVersion}
 	if before.ClusterVersion.Version != "" {
 		report.ClusterVersion = &before.ClusterVersion
 	}

@@ -57,7 +57,7 @@ func (s Store) SubmitWorkloadScale(ctx context.Context, token string, scope iden
 			if item.Desired == nil || *item.Desired == *input.Replicas {
 				return nil, ErrInvalid
 			}
-			version, err := inventory.ReadWorkloadScaleClusterVersion(ctx, tx, target, input.AssetID)
+			version, err := readWorkloadAdmissionVersion(ctx, tx, target, input.AssetID)
 			if err != nil {
 				return nil, err
 			}

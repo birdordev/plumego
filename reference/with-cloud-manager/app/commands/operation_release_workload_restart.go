@@ -25,7 +25,7 @@ func validReleaseWorkloadRestartCase(policy operationReleasePolicy, c operationR
 		!provider.ValidClusterVersion(c.ProviderAPIVersion) || !policy.RequireWorkerRevision || !policy.RequireAPIRevision {
 		return false
 	}
-	if !provider.SupportsWorkloadOperations(c.Provider) {
+	if !provider.SupportsWorkloadOperations(c.Provider) || (c.Provider == provider.KubernetesSite && r.KubernetesGitVersion != c.ProviderAPIVersion) {
 		return false
 	}
 	return (c.ExpectedResourceKind == "" || c.ExpectedResourceKind == provider.KubernetesCluster) &&

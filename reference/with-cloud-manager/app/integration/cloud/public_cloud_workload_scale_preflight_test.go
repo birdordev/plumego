@@ -47,41 +47,20 @@ func testPublicCloudWorkloadScalePreflight(t *testing.T, cluster *clusterFixture
 			return kube.serve(t, w, r)
 		}
 		reviews.Add(1)
-		var request struct {
-			Kind, APIVersion string
-			Spec             struct {
-				ResourceAttributes map[string]string
+		writeWorkloadScaleAccessReview(t, w, r, func(attributes map[string]string, status map[string]any) {
+			switch reviewMode.Load() {
+			case 1:
+				status["allowed"], status["denied"], status["reason"] = false, true, workloadValue
+			case 2:
+				attributes["name"] = "payments"
+			case 3:
+				status["evaluationError"] = workloadValue
+			case 4:
+				if _, err := db.ExecContext(r.Context(), "UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1"); err != nil {
+					t.Error(err)
+				}
 			}
-		}
-		attributes := map[string]string{
-			"verb": "update", "group": "apps", "version": "v1", "resource": "deployments", "subresource": "scale",
-			"namespace": "allowed", "name": "billing",
-		}
-		if r.Method != http.MethodPost || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "Bearer "+scaleFixtureBearer ||
-			json.NewDecoder(r.Body).Decode(&request) != nil || request.APIVersion != "authorization.k8s.io/v1" ||
-			request.Kind != "SelfSubjectAccessReview" ||
-			!maps.Equal(request.Spec.ResourceAttributes, attributes) {
-			t.Error("invalid authorization review for workload scale")
-			w.WriteHeader(http.StatusBadRequest)
-			return true
-		}
-		status := map[string]any{"allowed": true}
-		switch reviewMode.Load() {
-		case 1:
-			status = map[string]any{"allowed": false, "denied": true, "reason": workloadValue}
-		case 2:
-			attributes["name"] = "payments"
-		case 3:
-			status["evaluationError"] = workloadValue
-		case 4:
-			if _, err := db.ExecContext(r.Context(), "UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1"); err != nil {
-				t.Error(err)
-			}
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		writeWorkloadFixture(t, w, map[string]any{"apiVersion": request.APIVersion, "kind": request.Kind,
-			"spec": map[string]any{"resourceAttributes": attributes}, "status": status})
+		})
 		return true
 	}}
 	scan, refresh, profilePath, readerPath, credentials := prepareWorkloadFixture(t, db, cluster, collector)
@@ -178,4 +157,31 @@ func testPublicCloudWorkloadScalePreflight(t *testing.T, cluster *clusterFixture
 		operationsCount != 0 || kube.writes.Load() != 0 || kube.replicas.Load() != 0 || reviews.Load() != 5 {
 		t.Fatalf("preflight changed state or authorized ineligible targets: %d %d %d %v", operationsCount, kube.writes.Load(), reviews.Load(), err)
 	}
+}
+
+func writeWorkloadScaleAccessReview(t *testing.T, w http.ResponseWriter, r *http.Request, edit func(map[string]string, map[string]any)) {
+	t.Helper()
+	var request struct {
+		Kind, APIVersion string
+		Spec             struct{ ResourceAttributes map[string]string }
+	}
+	attributes := map[string]string{
+		"verb": "update", "group": "apps", "version": "v1", "resource": "deployments", "subresource": "scale",
+		"namespace": "allowed", "name": "billing",
+	}
+	if r.Method != http.MethodPost || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "Bearer "+scaleFixtureBearer ||
+		json.NewDecoder(r.Body).Decode(&request) != nil || request.APIVersion != "authorization.k8s.io/v1" ||
+		request.Kind != "SelfSubjectAccessReview" || !maps.Equal(request.Spec.ResourceAttributes, attributes) {
+		t.Error("invalid authorization review for workload scale")
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	status := map[string]any{"allowed": true}
+	if edit != nil {
+		edit(attributes, status)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	writeWorkloadFixture(t, w, map[string]any{"apiVersion": request.APIVersion, "kind": request.Kind,
+		"spec": map[string]any{"resourceAttributes": attributes}, "status": status})
 }

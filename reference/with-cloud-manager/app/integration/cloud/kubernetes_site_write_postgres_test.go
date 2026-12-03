@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"with-cloud-manager/app/integration/testsupport"
@@ -92,8 +93,14 @@ func testSiteWorkloadScale(t *testing.T) {
 func testSiteWorkloadRestart(t *testing.T) {
 	const path = projectBudgetRoot + "/kubernetes-workloads/restart"
 	restart := &restartFixture{kind: "Deployment", resource: "deployments", generation: 7, ready: true}
+	var upgraded atomic.Bool
 	collector := &workloadFixture{alternateBearer: restartWriterBearer, mutation: func(w http.ResponseWriter, r *http.Request) bool {
 		return restart.serve(t, w, r)
+	}, siteVersion: func(*http.Request) string {
+		if upgraded.Load() {
+			return "v1.31.4+k3s2"
+		}
+		return siteWorkloadGitVersion
 	}}
 	site := prepareSiteWorkloadWriter(t, collector, "restart")
 	const allow = `{"rules":[{"region":"dev-local","action":"restart-workload"}]}`
@@ -116,6 +123,16 @@ func testSiteWorkloadRestart(t *testing.T) {
 	if reason := waitWorkloadScale(t, site.db, op.ID, "succeeded"); reason != operations.WorkloadRestartConverged {
 		t.Fatalf("unexpected restart outcome: %s", reason)
 	}
+	if report, err := readKubernetesSiteRestartVersionEvidence(t, site, op.ID); err != nil || !report.Passed || report.KubernetesGitVersion != siteWorkloadGitVersion {
+		t.Fatalf("restart at admitted version could not be verified: %+v (%v)", report, err)
+	}
+	upgraded.Store(true)
+	if report, err := readKubernetesSiteRestartVersionEvidence(t, site, op.ID); err == nil || report.Passed || report.Failure != provider.PreconditionFailed {
+		t.Fatalf("restart evidence was accepted after the site version changed: %+v (%v)", report, err)
+	}
+	input.Snapshot = readSiteWorkloads(t, site.api, localKubeWorkloads, http.StatusOK).Snapshot
+	clearKubernetesSiteInventoryVersion(t, site)
+	workloadScaleHTTP(t, site.api, http.MethodPost, path, summaryAdmin, "restart-unversioned-site", site.version, input, http.StatusPreconditionFailed)
 	restart.mu.Lock()
 	defer restart.mu.Unlock()
 	if restart.patchCalls != 1 || restart.marker != op.ID || restart.generation != 8 {

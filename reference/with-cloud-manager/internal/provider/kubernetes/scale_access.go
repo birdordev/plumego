@@ -36,20 +36,36 @@ type scaleAccessReview struct {
 }
 
 // CheckWorkloadScaleAccess 核对现有状态和精确的更新权限，保持副本数。
-func (c *ScaleClient) CheckWorkloadScaleAccess(ctx context.Context, change provider.WorkloadScaleChange) (string, error) {
+func (c *ScaleClient) CheckWorkloadScaleAccess(ctx context.Context, change provider.WorkloadScaleChange, expectedGitVersion string) (check, gitVersion string, err error) {
 	if _, _, err := c.checkManualScale(ctx, change); err != nil {
-		return "live_target", err
+		return "live_target", "", err
+	}
+	if expectedGitVersion != "" {
+		if _, err := c.reader.matchWorkloadGitVersion(ctx, expectedGitVersion); err != nil {
+			return "cluster_version", "", err
+		}
 	}
 	for _, source := range workloadCollections {
 		if source.kind == change.Kind {
 			group, version, _ := strings.Cut(source.version, "/")
-			return "update_authorization", c.writer.checkScaleUpdate(ctx, scaleAccessAttributes{
+			err := c.writer.checkScaleUpdate(ctx, scaleAccessAttributes{
 				Namespace: change.Namespace, Group: group, Version: version, Resource: source.resource,
 				Subresource: "scale", Name: change.Name, Verb: "update",
 			})
+			if err != nil || expectedGitVersion == "" {
+				return "update_authorization", "", err
+			}
+			if err := c.reader.checkIdentity(ctx); err != nil {
+				return "cluster_version", "", err
+			}
+			gitVersion, err := c.reader.matchWorkloadGitVersion(ctx, expectedGitVersion)
+			if err != nil {
+				return "cluster_version", "", err
+			}
+			return "update_authorization", gitVersion, nil
 		}
 	}
-	return "live_target", &provider.Failure{Kind: provider.Unsupported}
+	return "live_target", "", &provider.Failure{Kind: provider.Unsupported}
 }
 
 func (c *Client) checkScaleUpdate(ctx context.Context, attributes scaleAccessAttributes) error {
