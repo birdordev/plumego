@@ -37,6 +37,18 @@ JSON
 
 单个 BMC 每轮至多接受 64 页、1,000 个 Systems 集合成员。所有页和成员都通过检查后，才向资产盘点提交一批结果。响应失败、重复成员或集合计数不一致时保留原资产。可在持久控制器配置同一凭据引用，并为账号及站点安排 `bare-metal` 类型的扫描。项目资产 API 和控制台可按裸金属类型筛选。真实设备兼容性与管理网验收仍待完成。
 
+### 版本与物理系统核验
+
+站点管理员使用 `CLOUD_MANAGER_API_TOKEN` 和只读的 `CLOUD_MANAGER_REDFISH_PROFILE` 生成某台已盘点设备的现场报告。
+
+```sh
+cloud-manager verify-redfish-hardware TENANT PROJECT ACCOUNT SITE SYSTEM_UUID > redfish-hardware.json
+```
+
+命令在连接前后通过主库复核项目成员权限、资产归属和云账号凭据。报告记录构建版本、服务 UUID、Redfish 协议版本、物理系统 UUID、电源状态、设备提供的 BIOS 版本，以及关联 BMC 的固件版本。管理路径、地址和凭据留在站点。
+
+适配器交叉核对系统的 `ManagedBy` 和 BMC 的 `ManagerForServers`，并在同一轮重新读取关键资源。服务身份、版本、系统 UUID、关联或状态发生变化时，命令退出失败并省略报告。缺少这些关联的 BMC 仍可使用常规盘点。 [DMTF Redfish 数据模型](https://redfish.dmtf.org/schemas/DSP0268_2026.1.html)
+
 ### 裸金属电源操作
 
 先应用迁移 `0118_bare_metal_power` 并更新 API 和 Worker。管理员使用账号当前 ETag 对 `/cloud-accounts/{account}` 提交 `{"action":"enable-bare-metal-power"}`，再对该站点执行完整盘点。账号初次校验、凭据轮换和恢复后进入待校验或只读状态，需重新启用。可用 `disable-bare-metal-power` 关闭派发。两种操作均递增账号代次并记录审计。

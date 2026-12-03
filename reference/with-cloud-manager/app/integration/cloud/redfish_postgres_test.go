@@ -1,6 +1,7 @@
 package cloudtest
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -20,6 +21,7 @@ import (
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/redfish"
@@ -35,6 +37,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	const firstID = "10101010-2121-4343-8282-545454545454"
 	const secondID = "20202020-3131-4444-8383-656565656565"
 	const systems = "/redfish/v1/Systems"
+	const managers = "/redfish/v1/Managers"
 	var fault atomic.Int32
 	var firstOff atomic.Bool
 	var reads atomic.Int32
@@ -64,7 +67,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 			if fault.Load() == 1 {
 				id = firstID
 			}
-			write(`{"UUID":"` + id + `","Systems":{"@odata.id":"` + systems + `"}}`)
+			write(`{"UUID":"` + id + `","Systems":{"@odata.id":"` + systems + `"},"RedfishVersion":"1.16.0","Managers":{"@odata.id":"` + managers + `"}}`)
 		case systems:
 			next := systems + "?page=2"
 			if fault.Load() == 4 {
@@ -95,7 +98,19 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 			if r.URL.Path == systems+"/virtual" {
 				kind = "Virtual"
 			}
-			write(`{"@odata.id":"` + r.URL.Path + `","UUID":"` + id + `","Name":"Node","SystemType":"` + kind + `","PowerState":"` + power + `"}`)
+			write(`{"@odata.id":"` + r.URL.Path + `","UUID":"` + id + `","Name":"Node","SystemType":"` + kind + `","PowerState":"` + power +
+				`","BiosVersion":"3.2.1","Links":{"ManagedBy":[{"@odata.id":"` + managers + `/bmc"}]}}`)
+		case managers + "/bmc":
+			if fault.CompareAndSwap(6, 0) {
+				if _, err := db.ExecContext(r.Context(), `UPDATE cmp_memberships SET revision=revision+1
+					WHERE (tenant_id,project_id)=('tenant','project')`); err != nil {
+					t.Error(err)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+			}
+			write(`{"@odata.id":"` + managers + `/bmc","@odata.type":"#Manager.v1_14_0.Manager","ManagerType":"BMC","FirmwareVersion":"7.1.12.0",
+				"Links":{"ManagerForServers":[{"@odata.id":"` + systems + `/one"},{"@odata.id":"` + systems + `/two"}]}}`)
 		default:
 			t.Errorf("unexpected Redfish request: %s", r.URL.RequestURI())
 			w.WriteHeader(http.StatusNotFound)
@@ -188,6 +203,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	if err := cloud.RunRedfish(ctx, db, scan, path, nil); err != nil {
 		t.Fatal(err)
 	}
+	assertRedfishHardwareEvidence(t, db, path, firstID, uuid, &fault, &reads)
 	const assets = "/assets?kind=bare-metal"
 	body := request("GET", "project"+assets, "", 200)
 	if !strings.Contains(body, firstID) || !strings.Contains(body, secondID) || strings.Count(body, `"name":"Node"`) != 2 {
@@ -258,6 +274,45 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	scope := identity.Scope{Tenant: "tenant", Project: "other", Principal: "admin"}
 	if _, err := identity.NewStore(db).AuthorizeAccount(ctx, scope, "bmc", identity.Execute); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatalf("Redfish write authorization did not fail closed: %v", err)
+	}
+}
+
+func assertRedfishHardwareEvidence(t *testing.T, db *sql.DB, path, system, service string, fault, reads *atomic.Int32) {
+	t.Helper()
+	args := []string{"tenant", "project", "bmc", "site-a", system}
+	if !cloudmanager.ValidCommand(append([]string{"verify-redfish-hardware"}, args...)) {
+		t.Fatal("Redfish hardware evidence CLI command unavailable")
+	}
+	var output bytes.Buffer
+	collect := func(project string) error {
+		output.Reset()
+		args[1] = project
+		return cloud.RunRedfishHardwareEvidence(t.Context(), inventory.NewStore(db), args, vSphereFixtureBearer, path, &output)
+	}
+	before := reads.Load()
+	if err := collect("other"); err == nil || output.Len() != 0 || reads.Load() != before {
+		t.Fatal("another project reached the BMC")
+	}
+	if err := collect("project"); err != nil {
+		t.Fatal(err)
+	}
+	var report cloud.RedfishHardwareEvidence
+	if err := json.Unmarshal(output.Bytes(), &report); err != nil || report.Version != 1 || report.Provider != "redfish" ||
+		report.Project != "project" || report.Account != "bmc" || report.Site != "site-a" || report.CredentialRevision < 1 ||
+		report.OwnershipRevision < 1 || report.CheckedAt.Before(report.StartedAt) ||
+		report.Observation.SystemUUID != system || report.Observation.ServiceUUID != service ||
+		report.Observation.RedfishVersion != "1.16.0" || report.Observation.PowerState != "on" ||
+		len(report.Observation.BMCFirmware) != 1 || report.Observation.BMCFirmware[0] != "7.1.12.0" {
+		t.Fatalf("unexpected Redfish hardware evidence: %+v %v", report, err)
+	}
+	for _, private := range []string{"fixture-secret", vSphereFixtureBearer, "/redfish/", "https://"} {
+		if bytes.Contains(output.Bytes(), []byte(private)) {
+			t.Fatal("hardware evidence disclosed credentials or a management endpoint")
+		}
+	}
+	fault.Store(6)
+	if err := collect("project"); err == nil || output.Len() != 0 || fault.Load() != 0 {
+		t.Fatalf("evidence survived changed membership: %v", err)
 	}
 }
 

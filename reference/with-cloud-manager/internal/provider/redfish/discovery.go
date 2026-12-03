@@ -18,12 +18,16 @@ type collection struct {
 
 type system struct {
 	link
-	Boot    bootOverride `json:"Boot"`
-	etag    string
-	UUID    string `json:"UUID"`
-	Name    string `json:"Name"`
-	Type    string `json:"SystemType"`
-	Power   string `json:"PowerState"`
+	Boot  bootOverride `json:"Boot"`
+	etag  string
+	UUID  string `json:"UUID"`
+	Name  string `json:"Name"`
+	Type  string `json:"SystemType"`
+	Power string `json:"PowerState"`
+	BIOS  string `json:"BiosVersion"`
+	Links struct {
+		ManagedBy []link `json:"ManagedBy"`
+	} `json:"Links"`
 	Actions struct {
 		Reset resetAction `json:"#ComputerSystem.Reset"`
 	} `json:"Actions"`
@@ -113,7 +117,7 @@ func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)
 				return invalidResponse()
 			}
 			id := strings.ToLower(machine.UUID)
-			if !validUUID(id) || ids[id] || machine.Name == "" || strings.ContainsRune(machine.Name, 0) {
+			if !ValidUUID(id) || ids[id] || machine.Name == "" || strings.ContainsRune(machine.Name, 0) {
 				return invalidResponse()
 			}
 			ids[id] = true

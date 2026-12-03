@@ -39,6 +39,11 @@ type link struct {
 	ID string `json:"@odata.id"`
 }
 
+type serviceRoot struct {
+	UUID    string `json:"UUID"`
+	Systems link   `json:"Systems"`
+}
+
 type Client struct {
 	config         Config
 	beforeRead     func(context.Context, bool) error
@@ -58,7 +63,7 @@ func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.Round
 	if err != nil || base.Scheme != "https" || base.Hostname() == "" || base.User != nil ||
 		base.Opaque != "" || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" ||
 		base.RawPath != "" || (base.Path != "" && base.Path != "/") ||
-		!validUUID(cfg.UUID) || !siteID.MatchString(cfg.Site) ||
+		!ValidUUID(cfg.UUID) || !siteID.MatchString(cfg.Site) ||
 		!credential(cfg.User, 256) || strings.Contains(cfg.User, ":") || !credential(cfg.Password, 4096) {
 		return nil, errors.New("invalid Redfish profile")
 	}
@@ -79,30 +84,35 @@ func ConnectWithReadBudget(ctx context.Context, cfg Config, transport http.Round
 			c.Close()
 		}
 	}()
-	var root struct {
-		UUID    string `json:"UUID"`
-		Systems link   `json:"Systems"`
-	}
+	var root serviceRoot
 	if err := c.get(ctx, &url.URL{Path: rootPath}, &root); err != nil {
 		return nil, err
 	}
-	if strings.ToLower(root.UUID) != cfg.UUID {
-		return nil, &provider.Failure{Kind: provider.Unauthorized}
+	systems, err := c.verifyServiceRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	c.systems = systems
+	connected = true
+	return c, nil
+}
+
+func (c *Client) verifyServiceRoot(root serviceRoot) (string, error) {
+	if !strings.EqualFold(root.UUID, c.config.UUID) {
+		return "", &provider.Failure{Kind: provider.Unauthorized}
 	}
 	systems, err := relativeLink(root.Systems.ID)
 	if err != nil || systems.RawQuery != "" {
-		return nil, invalidResponse()
+		return "", invalidResponse()
 	}
-	c.systems = strings.TrimSuffix(systems.Path, "/")
-	connected = true
-	return c, nil
+	return strings.TrimSuffix(systems.Path, "/"), nil
 }
 
 func (c *Client) Identity() string { return c.config.Identity() }
 
 func (cfg Config) Identity() string { return provider.Redfish + ":" + cfg.UUID + ":" + cfg.Site }
 
-func validUUID(value string) bool {
+func ValidUUID(value string) bool {
 	return value != "00000000-0000-0000-0000-000000000000" && uuid.MatchString(value)
 }
 

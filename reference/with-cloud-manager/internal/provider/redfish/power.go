@@ -49,9 +49,9 @@ func (c *Client) readSystem(ctx context.Context, target *url.URL) (system, error
 	return machine, nil
 }
 
-func (c PowerOperator) locate(ctx context.Context, scope provider.Scope, id string) (*url.URL, system, error) {
+func (c *Client) locate(ctx context.Context, scope provider.Scope, id string) (*url.URL, system, error) {
 	if scope.Provider != provider.Redfish || scope.RemoteIdentity != c.Identity() || scope.Region != c.config.Site ||
-		scope.Kind != provider.BareMetal || !validUUID(id) {
+		scope.Kind != provider.BareMetal || !ValidUUID(id) {
 		return nil, system{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
 	var path *url.URL
