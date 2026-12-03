@@ -16,6 +16,7 @@ func TestAcceptanceOperationReleaseBindsWorkloadConvergence(t *testing.T) {
 		name, issue string
 		edit        func(*operations.WorkloadConvergenceReport)
 		positive    bool
+		site        bool
 	}{
 		{name: "zero Pods"},
 		{name: "positive Ready Pods", positive: true},
@@ -34,11 +35,32 @@ func TestAcceptanceOperationReleaseBindsWorkloadConvergence(t *testing.T) {
 		{name: "wrong operation", issue: "workload_convergence_target_mismatch", edit: func(r *operations.WorkloadConvergenceReport) { r.Operation = "op-other" }},
 		{name: "wrong build", issue: "workload_convergence_build_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.BuildRevision = strings.Repeat("c", 40) }},
 		{name: "wrong version", issue: "workload_convergence_version_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.ClusterVersion.Version = "v1.34.0" }},
+		{name: "approved site live version", site: true},
+		{name: "missing site live version", site: true, issue: "workload_convergence_live_version_unverified", edit: func(r *operations.WorkloadConvergenceReport) {
+			r.KubernetesGitVersion = ""
+		}},
+		{name: "wrong site live version", site: true, issue: "workload_convergence_live_version_unverified", edit: func(r *operations.WorkloadConvergenceReport) {
+			r.KubernetesGitVersion = "v1.31.4+k3s2"
+		}},
 		{name: "changed ownership", issue: "workload_convergence_admission_unverified", edit: func(r *operations.WorkloadConvergenceReport) { r.Admission.OwnershipRevision++ }},
 		{name: "tampered evidence", issue: "workload_convergence_artifact_unverified"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, report, admission := workloadConvergenceReleaseFixture(t, !tc.positive)
+			if tc.site {
+				version := pinSiteWorkloadPreflightFixture(&f)
+				admission.KubernetesVersion = version
+				report.Provider, report.ClusterVersion.Version, report.Admission = provider.KubernetesSite, version, admission
+				report.KubernetesGitVersion = version
+				writeWorkloadAccessReleaseArtifact(t, &f, operations.WorkloadScalePreflightReport{
+					Version: 1, Tenant: report.Tenant, Project: report.Project, Provider: report.Provider,
+					Account: report.Account, Region: report.Region, Cluster: report.Cluster, Snapshot: admission.Snapshot,
+					CredentialRevision: admission.CredentialRevision, OwnershipRevision: admission.OwnershipRevision,
+					ClusterVersion: &report.ClusterVersion, KubernetesGitVersion: version, Change: report.Change,
+					BuildRevision: report.BuildRevision, CheckedAt: f.policy.From.Add(30 * time.Second), Passed: true,
+					Check: "update_authorization",
+				})
+			}
 			if tc.edit != nil {
 				tc.edit(&report)
 			}
@@ -65,6 +87,9 @@ func TestAcceptanceOperationReleaseBindsWorkloadConvergence(t *testing.T) {
 				got.Cases[0].WorkloadConvergence == nil || got.Cases[0].WorkloadConvergence.Passed != passed ||
 				got.Cases[0].WorkloadConvergence.Issue != tc.issue {
 				t.Fatalf("unexpected signed workload convergence release: %+v %v", got, err)
+			}
+			if passed && tc.site && got.Cases[0].WorkloadConvergence.KubernetesGitVersion != report.KubernetesGitVersion {
+				t.Fatal("release result did not retain the verified live version")
 			}
 		})
 	}

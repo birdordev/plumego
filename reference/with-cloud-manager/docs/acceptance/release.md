@@ -372,6 +372,8 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 门禁绑定候选构建、操作 ID、项目、厂商账号、地域、集群、工作负载 UID、期望副本数、受理时的快照和授权代次。它要求版本 2 报告，核对版本盘点时间、终态事件、观测窗口、Pod 数量和控制器副本计数。StatefulSet 恢复还须提供当前版本已收敛及 Pod 已更新的证据。升级前签发的版本 1 报告需用当前候选构建重新采集。诊断见 `cases[].workload_convergence`。现场审阅应核对厂商原始结果、应用探针和回退记录。账号凭据或归属在采集前发生变化时，重新安排用例并取得新证据。
 
+自建 Kubernetes/K3s 的版本 2 报告还须提供 `kubernetes_git_version`，与批准的 `provider_api_version` 完全一致，包括 K3s 后缀。采集在读取控制器和 Pod 前后分别检查实际版本。缺少此字段的自建站点旧报告需要重新采集。签名门禁会以 `workload_convergence_live_version_unverified` 标明缺失或错配。
+
 #### 将缩至零与恢复绑定到同一次演练
 
 在已启用 `require_workload_convergence` 的批准策略中设置 `require_workload_zero_restore: true`。每个预期成功的缩至零用例都必须在 `workload_scale.restore_case` 填写一个独立恢复用例的 `name`。恢复用例指定同一厂商、账号、地域、Kubernetes 版本、集群、命名空间、类型、名称和 UID，填写 `current_replicas: 0`，将 `replicas` 设为停运前的副本数。单个恢复用例只可对应一次停运。在仍启用 `require_workload_convergence` 的策略内，也可以仅为指定的缩至零用例填写 `restore_case`。

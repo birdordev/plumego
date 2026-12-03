@@ -46,7 +46,17 @@ func RunWorkloadConvergence(parent context.Context, store operations.Store, proj
 	if started.Before(before.CompletedAt) {
 		return errors.New("workload convergence clock precedes operation completion")
 	}
-	observation, readErr := client.ReadWorkloadConvergence(ctx, before.Change.WorkloadScaleTarget)
+	var observation provider.WorkloadConvergence
+	var readErr error
+	var gitVersion string
+	if before.Binding.Provider == provider.KubernetesSite {
+		observation, readErr = client.ReadWorkloadConvergenceAtVersion(ctx, before.Change.WorkloadScaleTarget, before.Admission.KubernetesVersion)
+		if readErr == nil {
+			gitVersion = before.Admission.KubernetesVersion
+		}
+	} else {
+		observation, readErr = client.ReadWorkloadConvergence(ctx, before.Change.WorkloadScaleTarget)
+	}
 	checked := time.Now().UTC()
 	after, err := read()
 	if err != nil || before != after {
@@ -54,7 +64,7 @@ func RunWorkloadConvergence(parent context.Context, store operations.Store, proj
 	}
 	report := operations.WorkloadConvergenceReport{Version: operations.WorkloadConvergenceReportVersion, Tenant: project.Tenant, Project: project.Project, Operation: operation,
 		Provider: before.Binding.Provider, Account: before.Account, Region: before.Region, Cluster: before.Cluster,
-		Admission: before.Admission, ClusterVersion: before.ClusterVersion, BuildRevision: models.CurrentBuildRevision(),
+		Admission: before.Admission, ClusterVersion: before.ClusterVersion, KubernetesGitVersion: gitVersion, BuildRevision: models.CurrentBuildRevision(),
 		Change: operations.WorkloadScalePreflightChange{WorkloadScaleTarget: before.Change.WorkloadScaleTarget, Current: &before.Change.Current,
 			Desired: &before.Change.Desired}, StartedAt: started, CheckedAt: checked}
 	if readErr == nil {

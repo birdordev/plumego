@@ -9,11 +9,12 @@ import (
 )
 
 type releaseWorkloadConvergenceResult struct {
-	SHA256      string                        `json:"sha256"`
-	CheckedAt   *time.Time                    `json:"checked_at,omitempty"`
-	Observation *provider.WorkloadConvergence `json:"observation,omitempty"`
-	Issue       string                        `json:"issue,omitempty"`
-	Passed      bool                          `json:"passed"`
+	SHA256               string                        `json:"sha256"`
+	CheckedAt            *time.Time                    `json:"checked_at,omitempty"`
+	Observation          *provider.WorkloadConvergence `json:"observation,omitempty"`
+	KubernetesGitVersion string                        `json:"kubernetes_git_version,omitempty"`
+	Issue                string                        `json:"issue,omitempty"`
+	Passed               bool                          `json:"passed"`
 }
 
 func requiresWorkloadConvergence(policy operationReleasePolicy, c operationReleaseCase) bool {
@@ -51,12 +52,17 @@ func verifyWorkloadConvergence(archive releaseArchive, policy operationReleasePo
 	case report.ClusterVersion.Version != c.ProviderAPIVersion || report.ClusterVersion.ObservedAt.Before(policy.From) ||
 		report.ClusterVersion.ObservedAt.After(report.StartedAt):
 		result.Issue = "workload_convergence_version_unverified"
+	case c.Provider == provider.KubernetesSite && report.KubernetesGitVersion != c.ProviderAPIVersion:
+		result.Issue = "workload_convergence_live_version_unverified"
 	case op.WorkloadScaleAdmission == nil || report.Admission != *op.WorkloadScaleAdmission ||
 		report.Admission.KubernetesVersion != c.ProviderAPIVersion || report.Admission.Snapshot == "" ||
 		report.Admission.CredentialRevision < 1 || report.Admission.OwnershipRevision < 1:
 		result.Issue = "workload_convergence_admission_unverified"
 	default:
 		result.Passed, result.CheckedAt, result.Observation = true, &report.CheckedAt, report.Observation
+		if c.Provider == provider.KubernetesSite {
+			result.KubernetesGitVersion = report.KubernetesGitVersion
+		}
 	}
 	return result
 }

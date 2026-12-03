@@ -80,7 +80,7 @@ func (c *WorkloadRestartClient) PrepareWorkloadRestart(ctx context.Context, chan
 		return nil, err
 	}
 	var version string
-	proof, err := c.reader.readWorkloadConvergence(ctx, change.WorkloadScaleTarget, func(item convergenceWorkload) error {
+	proof, err := c.reader.readWorkloadConvergence(ctx, change.WorkloadScaleTarget, "", func(item convergenceWorkload) error {
 		if item.Metadata.Generation != change.Generation || *item.Spec.Replicas != change.Replicas ||
 			!item.Spec.restartAllowed(change.Kind) || item.Spec.Template.Metadata.Annotations.RestartOperation == id {
 			return &provider.Failure{Kind: provider.PreconditionFailed}
@@ -144,7 +144,7 @@ func (c *WorkloadRestartClient) readRestartConvergence(ctx context.Context, chan
 	if !change.Valid() || !provider.ValidWorkloadUID(id) {
 		return result, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	proof, err := c.reader.readWorkloadConvergence(ctx, change.WorkloadScaleTarget, func(item convergenceWorkload) error {
+	proof, err := c.reader.readWorkloadConvergence(ctx, change.WorkloadScaleTarget, "", func(item convergenceWorkload) error {
 		result.Marker = item.Spec.Template.Metadata.Annotations.RestartOperation
 		return checkRestartMarker(item, change, id)
 	})

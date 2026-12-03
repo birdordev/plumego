@@ -45,8 +45,15 @@ func testSiteWorkloadScale(t *testing.T) {
 	scaler := &scaleFixture{}
 	scaler.mode.Store(scaleFixtureLoseReceipt)
 	convergence := &convergenceFixture{scale: scaler}
+	var versionReads, upgradeAt atomic.Int32
 	collector := &workloadFixture{mutation: func(w http.ResponseWriter, r *http.Request) bool {
 		return scaler.serve(t, w, r) || convergence.serve(t, w, r)
+	}, siteVersion: func(*http.Request) string {
+		at := upgradeAt.Load()
+		if at != 0 && versionReads.Add(1) >= at {
+			return "v1.31.4+k3s2"
+		}
+		return siteWorkloadGitVersion
 	}}
 	site := prepareSiteWorkloadWriter(t, collector, "scale")
 	input := operations.WorkloadScaleInput{Account: localKubeAccount, Region: localKubeSite, AssetID: "anchor-uid",
@@ -106,10 +113,13 @@ func testSiteWorkloadScale(t *testing.T) {
 	if reason := waitWorkloadScale(t, site.db, op.ID, "succeeded"); reason != "workload_scale_observed" || scaler.replicas.Load() != 4 || scaler.writes.Load() != 1 {
 		t.Fatalf("site scale did not reconcile one conditional write: %s, writes=%d", reason, scaler.writes.Load())
 	}
-	assertSiteConvergenceBudget(t, site, op.ID)
+	assertSiteConvergence(t, site, op.ID, func(at int32) {
+		versionReads.Store(0)
+		upgradeAt.Store(at)
+	})
 }
 
-func assertSiteConvergenceBudget(t *testing.T, site siteWriteFixture, operation string) {
+func assertSiteConvergence(t *testing.T, site siteWriteFixture, operation string, upgradeAt func(int32)) {
 	t.Helper()
 	project := identity.Scope{Tenant: "tenant", Project: "finance"}
 	collect := func() (operations.WorkloadConvergenceReport, error) {
@@ -122,9 +132,18 @@ func assertSiteConvergenceBudget(t *testing.T, site siteWriteFixture, operation 
 		}
 		return report, err
 	}
-	if report, err := collect(); err != nil || !report.Passed || report.Observation == nil || !report.Observation.Matches("Deployment", 4) {
+	if report, err := collect(); err != nil || !report.Passed || report.KubernetesGitVersion != siteWorkloadGitVersion ||
+		report.Observation == nil || !report.Observation.Matches("Deployment", 4) {
 		t.Fatalf("site convergence was not verified: %+v (%v)", report, err)
 	}
+	for _, at := range []int32{1, 2} {
+		upgradeAt(at)
+		if report, err := collect(); err == nil || report.Passed || report.Observation != nil ||
+			report.Failure != provider.PreconditionFailed || report.KubernetesGitVersion != "" {
+			t.Fatalf("site convergence accepted version drift at check %d: %+v (%v)", at, report, err)
+		}
+	}
+	upgradeAt(0)
 	execBillingSummary(t, site.db, `INSERT INTO cmp_cloud_read_budgets(provider,tenant_id,account_id,api_class,min_interval_ms,next_at)
 		VALUES ('kubernetes-site','tenant','dev-kube','identity',1,clock_timestamp()+interval '1 hour')`)
 	if report, err := collect(); err == nil || report.Passed || report.Observation != nil || report.Failure != provider.Throttled {

@@ -359,6 +359,8 @@ cloud-manager verify-workload-convergence tenant-id project-id operation-id > wo
 
 命令在列举 Pod 前后核对工作负载的 UID、资源版本、控制器观测代次及副本状态，按控制者 UID 归属 Pod。Deployment 通过 ReplicaSet 追溯，StatefulSet 直接关联。报告版本 2 要求控制器的总副本、已更新副本和可用副本数均达到目标值。缩至零还要求所属 Pod 全部消失。恢复时要求目标数量的 Pod 均为 `Running` 且 `Ready`，任何仍在终止的 Pod 都会阻止通过。StatefulSet 恢复还要求当前版本与更新版本一致，且所有现存 Pod 都属于该版本。遇到旧版本仍在服务、控制器未收敛、分页过期、归属不明、目标变动或权限不足，命令返回非零。状态稳定后可重新采集。 [Deployment 状态](https://kubernetes.io/docs/reference/kubernetes-api/apps/deployment-v1/#DeploymentStatus) · [StatefulSet 状态](https://kubernetes.io/docs/reference/kubernetes-api/apps/stateful-set-v1/#StatefulSetStatus) · [ReplicaSet 所有权](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#how-a-replicaset-works)
 
+对自建 Kubernetes/K3s，命令使用工作负载只读身份在采集前后读取 `/version`。两次完整 `gitVersion` 均须匹配操作受理时的版本。通过版本校验的报告记录 `kubernetes_git_version`。读取失败或版本漂移时，命令退出并省略副本观测。集群已升级时，先刷新盘点，再按新版本重新安排验收用例。
+
 报告记录 Kubernetes API 可见的控制器和所属 Pod 状态。应用流量恢复、节点上的进程退出和应急回退结果通过现场探针与节点证据独立归档。 [签名发布门禁](../acceptance/release.md#将-pod-停运及恢复纳入签名验收)
 
 ### 扩缩容前核对 Worker 权限

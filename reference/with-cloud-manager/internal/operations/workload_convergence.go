@@ -26,23 +26,24 @@ type WorkloadConvergenceTarget struct {
 }
 
 type WorkloadConvergenceReport struct {
-	Version        int                                 `json:"version"`
-	Tenant         string                              `json:"tenant"`
-	Project        string                              `json:"project"`
-	Operation      string                              `json:"operation_id"`
-	Provider       string                              `json:"provider"`
-	Account        string                              `json:"account"`
-	Region         string                              `json:"region"`
-	Cluster        string                              `json:"cluster_id"`
-	Admission      WorkloadScaleAdmission              `json:"admission"`
-	Change         WorkloadScalePreflightChange        `json:"workload_scale"`
-	ClusterVersion inventory.ClusterVersionObservation `json:"cluster_version"`
-	BuildRevision  string                              `json:"build_revision"`
-	StartedAt      time.Time                           `json:"started_at"`
-	CheckedAt      time.Time                           `json:"checked_at"`
-	Observation    *provider.WorkloadConvergence       `json:"observation,omitempty"`
-	Failure        provider.FailureKind                `json:"failure,omitempty"`
-	Passed         bool                                `json:"passed"`
+	Version              int                                 `json:"version"`
+	Tenant               string                              `json:"tenant"`
+	Project              string                              `json:"project"`
+	Operation            string                              `json:"operation_id"`
+	Provider             string                              `json:"provider"`
+	Account              string                              `json:"account"`
+	Region               string                              `json:"region"`
+	Cluster              string                              `json:"cluster_id"`
+	Admission            WorkloadScaleAdmission              `json:"admission"`
+	Change               WorkloadScalePreflightChange        `json:"workload_scale"`
+	ClusterVersion       inventory.ClusterVersionObservation `json:"cluster_version"`
+	KubernetesGitVersion string                              `json:"kubernetes_git_version,omitempty"`
+	BuildRevision        string                              `json:"build_revision"`
+	StartedAt            time.Time                           `json:"started_at"`
+	CheckedAt            time.Time                           `json:"checked_at"`
+	Observation          *provider.WorkloadConvergence       `json:"observation,omitempty"`
+	Failure              provider.FailureKind                `json:"failure,omitempty"`
+	Passed               bool                                `json:"passed"`
 }
 
 func (s Store) ReadWorkloadConvergenceTarget(ctx context.Context, token string, project identity.Scope, operation string) (WorkloadConvergenceTarget, error) {

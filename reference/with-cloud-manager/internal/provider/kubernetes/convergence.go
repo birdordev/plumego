@@ -38,17 +38,30 @@ func (s convergenceStatus) valid(generation int64) bool {
 }
 
 func (c *Client) ReadWorkloadConvergence(ctx context.Context, target provider.WorkloadScaleTarget) (provider.WorkloadConvergence, error) {
-	return c.readWorkloadConvergence(ctx, target, nil)
+	return c.readWorkloadConvergence(ctx, target, "", nil)
+}
+
+// ReadWorkloadConvergenceAtVersion 在控制器和 Pod 采集前后核对自建集群的实时版本。
+func (c *Client) ReadWorkloadConvergenceAtVersion(ctx context.Context, target provider.WorkloadScaleTarget, expectedGitVersion string) (provider.WorkloadConvergence, error) {
+	if !provider.ValidKubernetesGitVersion(expectedGitVersion) {
+		return provider.WorkloadConvergence{}, &provider.Failure{Kind: provider.PreconditionFailed}
+	}
+	return c.readWorkloadConvergence(ctx, target, expectedGitVersion, nil)
 }
 
 func (c *Client) readWorkloadConvergence(ctx context.Context, target provider.WorkloadScaleTarget,
-	check func(convergenceWorkload) error,
+	expectedGitVersion string, check func(convergenceWorkload) error,
 ) (provider.WorkloadConvergence, error) {
 	if !target.Valid() || !slices.Contains(c.config.Namespaces, target.Namespace) {
 		return provider.WorkloadConvergence{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
 	if err := c.checkIdentity(ctx); err != nil {
 		return provider.WorkloadConvergence{}, err
+	}
+	if expectedGitVersion != "" {
+		if _, err := c.matchWorkloadGitVersion(ctx, expectedGitVersion); err != nil {
+			return provider.WorkloadConvergence{}, err
+		}
 	}
 	budget := newObservationBudget()
 	before, err := c.readConvergenceWorkload(ctx, target, budget)
@@ -108,6 +121,11 @@ func (c *Client) readWorkloadConvergence(ctx context.Context, target provider.Wo
 	}
 	if err := c.checkIdentity(ctx); err != nil {
 		return provider.WorkloadConvergence{}, err
+	}
+	if expectedGitVersion != "" {
+		if _, err := c.matchWorkloadGitVersion(ctx, expectedGitVersion); err != nil {
+			return provider.WorkloadConvergence{}, err
+		}
 	}
 	result := provider.WorkloadConvergence{Generation: after.Metadata.Generation, ObservedGeneration: after.Status.ObservedGeneration,
 		Desired: after.Spec.Replicas, Pods: &pods, Ready: &ready, Terminating: &terminating, ControllerReplicas: &after.Status.Replicas,
