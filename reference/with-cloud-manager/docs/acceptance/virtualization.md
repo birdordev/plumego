@@ -73,6 +73,73 @@ cloud-manager operations verify-host-fence-release lab compute \
 
 命令用项目只读凭据读取指定构建的 API，校验独立审批链、归档签名与摘要，并确认当前宿主机已恢复放置、仍绑定批准的替换代理和代次、保留批准的网络记录，且已上报正值 CPU、内存和磁盘容量。同一代次的后续容量上报也可用于核验。报表包含审批事件和测量时刻。现场团队负责在真实站点采集原始材料并审核电源隔离和网络阻断效果。
 
+## KVM 故障疏散签名验收
+
+演练前批准项目、物理宿主机和 BMC UUID、目标来宾和疏散 ID、不可变备份、原 IPv4、隔离网络及恢复阈值。备份完成后从源来宾取得能代表验收恢复点的数据摘要，记录取得时间。由外部探针记录来宾首次不可用时刻。批准窗口须覆盖恢复点、故障、目标来宾数据读回和源端清理确认。
+
+```json
+{
+  "version": 1,
+  "tenant": "lab",
+  "project": "compute",
+  "site": "site-a",
+  "api_base": "https://cloud-manager.example.net",
+  "api_revision": "批准的 API Git 提交",
+  "reviewer_public_key": "独立审阅人的 Ed25519 公钥十六进制",
+  "from": "2026-11-28T08:00:00Z",
+  "until": "2026-11-28T08:30:00Z",
+  "vm_id": "4b97ab16-6a68-4d81-a860-1bcab1fd184b",
+  "migration_id": "evacuation-1",
+  "source_host": "host-one",
+  "source_uuid": "feaa8a19-4765-4bb4-a383-3a1011ba0001",
+  "target_host": "host-two",
+  "target_uuid": "feaa8a19-4765-4bb4-a383-3a1011ba0002",
+  "bmc_system_uuid": "c750f673-e41b-4dc6-8463-a3eb257322b4",
+  "source_fence_generation": 2,
+  "isolated_networks": ["app"],
+  "ipv4": "10.24.0.10",
+  "image_id": "backup-1",
+  "image_sha256": "已登记备份镜像的 SHA-256",
+  "guest_checkpoint_sha256": "备份恢复点来宾数据的 SHA-256",
+  "max_rpo_ms": 300000,
+  "max_rto_ms": 600000
+}
+```
+
+隔离使用 [宿主机隔离证据](#kvm-宿主机隔离签名验收) 的同一结构化格式。隔离确认写入原始 JSON 的 SHA-256。疏散申请的 `evidence_sha256` 对应备份来源和影响范围记录。源端清理文件使用 `version: 1`、`site`、`host`、`host_uuid`、`generation`、`vm_id`、`migration_id`、`inspected_at`、`domain_absent: true`、`autostart_removed: true`、`network_mappings_removed: true` 和现场原件引用 `raw`。由独立审批人用该文件摘要登记源端清理确认。
+
+独立审阅人核对时钟、故障观测、备份内容、物理目标、数据读回及回退记录后，对清单原始字节签名。每个归档引用包含归档内相对路径 `path` 和文件原始字节摘要 `sha256`。各用途采用独立文件，清除认证信息。来宾数据证据使用经批准的有限样本，每个文件最多 16 MiB。
+
+```json
+{
+  "version": 1,
+  "policy_sha256": "批准策略文件 SHA-256",
+  "fence_revision": 3,
+  "running_revision": 17,
+  "checkpoint_at": "2026-11-28T08:01:00Z",
+  "failure_at": "2026-11-28T08:02:00Z",
+  "restored_at": "2026-11-28T08:09:00Z",
+  "checkpoint_record": {"path": "checkpoint.log", "sha256": "恢复点记录 SHA-256"},
+  "failure_record": {"path": "failure.log", "sha256": "故障探针 SHA-256"},
+  "isolation": {"path": "isolation.json", "sha256": "隔离确认 SHA-256"},
+  "request_evidence": {"path": "evacuation-request.log", "sha256": "疏散申请证据 SHA-256"},
+  "restored_data": {"path": "guest-data.bin", "sha256": "目标来宾数据 SHA-256"},
+  "source_cleanup": {"path": "source-cleanup.json", "sha256": "源端清理确认 SHA-256"},
+  "rollback": {"path": "rollback.log", "sha256": "回退记录 SHA-256"}
+}
+```
+
+演练窗口关闭后，使用项目只读凭据，在目标虚拟机仍处于本次演练的运行版本、源卷仍保留期间执行。
+
+```bash
+openssl pkeyutl -sign -rawin -inkey "$REVIEW_KEY" -in evidence.json -out evidence.sig
+cloud-manager operations verify-evacuation-release lab compute \
+  --policy approved-policy.json --artifacts ./archive --signature evidence.sig \
+  < evidence.json > evacuation-release.json
+```
+
+命令按疏散 ID 读取回执，并核对指定 API 构建、审批、隔离证据、原放置释放及源卷保留、目标绑定、IPv4 和 MAC 延续、目标代理运行事件和当前镜像。RPO 从已批准恢复点算至故障观测，RTO 从故障观测算至目标来宾数据成功读回，两个值均按毫秒向上取整。物理隔离、备份正确性和来宾数据观测由现场原件及独立审阅证明。
+
 ## KVM 实时迁移现场测量
 
 在演练前批准站点、两端宿主机、来宾、迁移 ID 和时间窗口。外部探针在派发前启动，在完成后继续采样，使用与控制面校时的时钟。探针应验证响应来自目标来宾应用，并记录每次探测的时间和结果。事先在来宾应用数据路径准备固定内容，分别在派发前及完成后从来宾读取，留存两个文件及采样时刻。独立审阅人核对站点环境、探针原始记录、内容读取和回退记录后签名。

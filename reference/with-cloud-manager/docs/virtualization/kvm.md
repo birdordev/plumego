@@ -379,6 +379,7 @@ cloud-manager kvm register-image TENANT PROJECT SITE < image.json
 ```bash
 cloud-manager kvm request-cold-migration TENANT PROJECT SITE VM REVISION < migration.json
 cloud-manager kvm get-cold-migration TENANT PROJECT SITE VM
+cloud-manager kvm get-cold-migration TENANT PROJECT SITE VM MIGRATION_ID
 cloud-manager kvm review-cold-migration TENANT PROJECT SITE VM REVISION < review.json
 cloud-manager kvm get-vm TENANT PROJECT SITE VM
 ```
@@ -433,6 +434,8 @@ cloud-manager kvm abort-live-migration TENANT PROJECT SITE VM MIGRATION MIGRATIO
 控制台从当前已确认隔离的 VM 发起单机疏散，可自动选址或由管理员指定目标。申请绑定当前隔离代次，并可要求有效的备份校验回执。批准后到原宿主机的隔离工作台登记疏散源端清理证据。
 
 源宿主机保持隔离，直到站点人员确认原域和自动启动配置已清除、遗留网络映射已清理，并确保原域无法再次接入。独立审批人以当前宿主机 `If-Match` 向源宿主机的 `/fence/cleanup` 提交 `vm_id`、`migration_id` 和现场清理证据的 `evidence_sha256`。在该隔离代次内，`GET /fence/work` 将未完成清理的疏散显示为 `cleanup_required`，并提供 `evacuation_id`。所有阻塞清除后，仍需完成原宿主机重新接入审批及新的容量上报。
+
+站点可在疏散后使用签名归档核对隔离、备份数据恢复、源端清理、原 IPv4 和 MAC 转移以及 RPO/RTO。见 [KVM 故障疏散签名验收](../acceptance/virtualization.md#kvm-故障疏散签名验收)。
 
 ```bash
 cloud-manager kvm reserve TENANT PROJECT SITE EVACUATION_KEY < target-placement.json

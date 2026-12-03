@@ -49,7 +49,7 @@ const kvmUsage = `usage: cloud-manager kvm COMMAND TENANT PROJECT SITE
   get-vm-recovery VM
   request-vm-recovery VM REVISION < recovery.json
   review-vm-recovery VM REVISION < review.json
-  get-cold-migration VM
+  get-cold-migration VM [MIGRATION_ID]
   request-cold-migration VM REVISION < migration.json
   review-cold-migration VM REVISION < review.json
   request-live-migration VM REVISION < migration.json
@@ -175,6 +175,10 @@ func PlanKVMRequest(base *url.URL, args []string) (projecthttp.Request, error) {
 	}
 	if kvmMachineUUID.MatchString(args[4]) && len(args) >= 6 && kvmUnitName.MatchString(args[5]) {
 		switch args[0] {
+		case "get-cold-migration":
+			if len(args) == 6 {
+				return projecthttp.Request{Target: site.JoinPath("vms", id, "cold-migrations", args[5]), Method: http.MethodGet, Status: http.StatusOK}, nil
+			}
 		case "get-live-migration":
 			if len(args) == 6 {
 				return projecthttp.Request{Target: site.JoinPath("vms", id, "live-migrations", args[5]), Method: http.MethodGet, Status: http.StatusOK}, nil

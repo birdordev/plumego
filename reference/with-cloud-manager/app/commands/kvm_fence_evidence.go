@@ -101,7 +101,17 @@ func runHostFenceEvidenceCheck(ctx context.Context, base *url.URL, args []string
 
 func (r *fenceEvidenceReport) readEvents(ctx context.Context, plan projecthttp.Request, token string,
 	transport http.RoundTripper, confirmation, approval int64) error {
-	revisions := []int64{confirmation - 1, confirmation, approval - 1, approval}
+	found, err := r.readFenceHistory(ctx, plan, token, transport, []int64{confirmation - 1, confirmation, approval - 1, approval})
+	if err != nil {
+		return err
+	}
+	r.Request, r.Confirmation = found[confirmation-1], found[confirmation]
+	r.RejoinRequest, r.RejoinApproval = found[approval-1], found[approval]
+	return nil
+}
+
+func (r *fenceEvidenceReport) readFenceHistory(ctx context.Context, plan projecthttp.Request, token string,
+	transport http.RoundTripper, revisions []int64) (map[int64]kvm.HostFenceEvent, error) {
 	found := make(map[int64]kvm.HostFenceEvent, len(revisions))
 	target := *plan.Target
 	plan.Target = &target
@@ -111,24 +121,24 @@ func (r *fenceEvidenceReport) readEvents(ctx context.Context, plan projecthttp.R
 		target.RawQuery = query.Encode()
 		var payload bytes.Buffer
 		if err := projecthttp.Run(ctx, plan, token, nil, &payload, transport); err != nil {
-			return err
+			return nil, err
 		}
 		var page kvm.HostFenceHistory
 		if !models.DecodeUniqueJSONObject(payload.Bytes(), &page, false) || page.Host.ID != r.Host || page.Host.Site != r.Site ||
-			page.Host.UUID != r.HostUUID || page.SnapshotRevision < approval || page.Host.Revision < page.SnapshotRevision ||
+			page.Host.UUID != r.HostUUID || page.SnapshotRevision < revisions[len(revisions)-1] || page.Host.Revision < page.SnapshotRevision ||
 			page.Events == nil || len(page.Events) > 100 || (page.Next != "" && len(page.Events) == 0) {
-			return errors.New("invalid or mismatched host fence history")
+			return nil, errors.New("invalid or mismatched host fence history")
 		}
 		if r.SnapshotRevision == 0 {
 			r.SnapshotRevision = page.SnapshotRevision
 		} else if r.SnapshotRevision != page.SnapshotRevision {
-			return errors.New("host fence history snapshot changed")
+			return nil, errors.New("host fence history snapshot changed")
 		}
 		for _, event := range page.Events {
 			if event.Revision < 1 || event.Revision > page.SnapshotRevision ||
 				(oldest != 0 && event.Revision >= oldest) || event.Generation < 1 || event.Generation > page.Host.Generation ||
 				event.Actor == "" || event.OccurredAt.IsZero() {
-				return errors.New("invalid event in host fence history")
+				return nil, errors.New("invalid event in host fence history")
 			}
 			oldest = event.Revision
 			if slices.Contains(revisions, event.Revision) {
@@ -139,13 +149,11 @@ func (r *fenceEvidenceReport) readEvents(ctx context.Context, plan projecthttp.R
 			break
 		}
 		if !models.ValidRequestSegment(page.Next) || page.Next == query.Get("after") {
-			return errors.New("invalid host fence history continuation")
+			return nil, errors.New("invalid host fence history continuation")
 		}
 		query.Set("after", page.Next)
 	}
-	r.Request, r.Confirmation = found[confirmation-1], found[confirmation]
-	r.RejoinRequest, r.RejoinApproval = found[approval-1], found[approval]
-	return nil
+	return found, nil
 }
 
 func (r fenceEvidenceReport) hasApprovedLifecycle() bool {

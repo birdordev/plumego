@@ -19,6 +19,7 @@ func TestAcceptanceKVMEvacuation(t *testing.T) {
 	pool := fixtureIPv4Pool
 	pool.Last = pool.First
 	db, first, second, source, vm := prepareKVMVMWithPool(t, &pool)
+	a := newHostFenceArchive(t, db)
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
 		VALUES ('lab','spare-agent','service','kvm-test','spare-agent');
 		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role) VALUES ('lab','compute','spare-agent','viewer')`); err != nil {
@@ -45,9 +46,13 @@ func TestAcceptanceKVMEvacuation(t *testing.T) {
 		expectKVM(t, kvmRequest(t, first, actor, "POST", fencePath, version, "",
 			kvm.HostFenceChange{Action: action, UUID: fixtureKVMUUID, EvidenceSHA256: evidence, ReplacementAgent: replacement}), status, nil)
 	}
+	checkpointAt, failureAt := a.now(), a.now()
 	fence(fixtureKVMAdmin, `"1"`, "request", "", "", 200)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAdmin, "POST", fixtureVMPlacementPath, "", "pending-fence", spec), 409, nil)
-	fence(fixtureKVMReviewer, `"2"`, "confirm", strings.Repeat("a", 64), "", 200)
+	var fenced kvm.Host
+	expectKVM(t, kvmRequest(t, second, fixtureKVMOperator, "GET", fixtureVMHostPath, "", "", nil), 200, &fenced)
+	isolation := a.isolate(fenced)
+	fence(fixtureKVMReviewer, `"2"`, "confirm", isolation["sha256"], "", 200)
 	var target kvm.Placement
 	expectKVM(t, kvmRequest(t, second, fixtureKVMOperator, "POST", fixtureVMPlacementPath, "", "operator-evacuation", spec), 403, nil)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAdmin, "POST", fixtureVMPlacementPath, "", "evacuation-hold", spec), 201, &target)
@@ -60,8 +65,9 @@ func TestAcceptanceKVMEvacuation(t *testing.T) {
 	backup := []byte("preexisting recovery backup")
 	image := testKVMImage(backup)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAdmin, "POST", fixtureKVMSite+"/images", "", "", image), 201, nil)
+	requestEvidence := a.record("evacuation-request.log", []byte("fixture backup and source identity inspection"))
 	input := kvm.ColdMigrationInput{ID: "evacuation-1", Placement: target.ID, Image: image.ID,
-		Evidence: strings.Repeat("b", 64), SourceFenceGeneration: 1}
+		Evidence: requestEvidence["sha256"], SourceFenceGeneration: 1}
 	expectKVM(t, kvmRequest(t, first, fixtureKVMAdmin, "POST", migrationPath, revision, "", input), 412, nil)
 	input.SourceFenceGeneration = 2
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAdmin, "POST", migrationPath, revision, "", input), 202, nil)
@@ -85,6 +91,8 @@ func TestAcceptanceKVMEvacuation(t *testing.T) {
 		t.Fatalf("evacuation lost VM or IPv4 identity: %+v", runningOnTarget)
 	}
 	checkMigrationExecution(t, first, second, destination, runningOnTarget, backup)
+	expectKVM(t, kvmRequest(t, first, fixtureKVMOperator, "GET", vmPath, "", "", nil), 200, &runningOnTarget)
+	restoredAt := a.now()
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAgent, "POST", fixtureVMHostPath+"/vm-work", "", "",
 		kvm.AgentIdentity{UUID: fixtureKVMUUID, Generation: 1}), 412, nil)
 
@@ -99,7 +107,13 @@ func TestAcceptanceKVMEvacuation(t *testing.T) {
 	if state := kvmMaintenanceFixture(t, second, fixtureVMHostPath); state.Ready || state.EvacuationCleanup != 1 {
 		t.Fatalf("maintenance omitted outstanding source cleanup: %+v", state)
 	}
-	proof := kvm.EvacuationCleanup{VM: vm.ID, ID: input.ID, Evidence: strings.Repeat("d", 64)}
+	cleanup := a.record("source-cleanup.json", a.encode(map[string]any{
+		"version": 1, "site": "site-a", "host": fenced.ID, "host_uuid": fenced.UUID, "generation": fenced.Generation,
+		"vm_id": vm.ID, "migration_id": input.ID, "inspected_at": a.now(),
+		"domain_absent": true, "autostart_removed": true, "network_mappings_removed": true,
+		"raw": a.record("source-cleanup.log", []byte("site fixture inspection of prior domain, autostart and network mapping")),
+	}))
+	proof := kvm.EvacuationCleanup{VM: vm.ID, ID: input.ID, Evidence: cleanup["sha256"]}
 	expectKVM(t, kvmRequest(t, first, fixtureKVMReviewer, "POST", fencePath+"/cleanup", `"3"`, "", proof), 412, nil)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMAdmin, "POST", fencePath+"/cleanup", `"4"`, "", proof), 403, nil)
 	confirmEvacuationViaCLI(t, second, proof)
@@ -113,6 +127,10 @@ func TestAcceptanceKVMEvacuation(t *testing.T) {
 	}
 	fence(fixtureKVMReviewer, `"4"`, "approve-rejoin", "", "", 200)
 	expectKVM(t, kvmRequest(t, second, fixtureKVMReviewer, "POST", fencePath+"/cleanup", `"4"`, "", proof), 412, nil)
+	verifyEvacuationReleaseFixture(t, a, second, runningOnTarget, input.ID, image, evacuationTrial{
+		checkpointAt: checkpointAt, failureAt: failureAt, restoredAt: restoredAt,
+		isolation: isolation, request: requestEvidence, cleanup: cleanup,
+	})
 }
 
 func startEvacuationSourceVM(t *testing.T, handler http.Handler, vm kvm.VM) kvm.VM {

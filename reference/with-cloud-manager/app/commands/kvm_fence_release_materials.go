@@ -88,14 +88,9 @@ func verifyHostFenceMaterials(archive releaseArchive, p hostFenceReleasePolicy, 
 	if !isolated || !rejoined || !traced || !archive.verify(files.Rollback) {
 		return summary, errors.New("host fence release artifacts do not match signed references")
 	}
-	var off hostFenceIsolationEvidence
-	if !models.DecodeUniqueJSONObject(isolation, &off, true) || off.Version != 1 || off.hostFenceTarget != p.hostFenceTarget ||
-		off.Generation != p.FenceGeneration || off.BMCSystemUUID != p.BMCSystemUUID || off.PoweredOff == nil || !*off.PoweredOff ||
-		!hostFenceObservedBetween(off.OffAt, events.Request.OccurredAt, events.Confirmation.OccurredAt) || !verify(off.PowerRaw) {
-		return summary, errors.New("invalid power isolation evidence for the approved KVM host")
-	}
-	if !hostFenceNetworksMatch(off.Networks, p.Networks, events.Request.OccurredAt, events.Confirmation.OccurredAt, verify) {
-		return summary, errors.New("approved KVM host networks lack verified isolation observations")
+	off, err := verifyHostIsolation(isolation, p.hostFenceTarget, p.BMCSystemUUID, p.Networks, events.Request, events.Confirmation, verify)
+	if err != nil {
+		return summary, err
 	}
 	var inspection hostFenceRejoinEvidence
 	if !models.DecodeUniqueJSONObject(rejoin, &inspection, true) || inspection.Version != 1 || inspection.hostFenceTarget != p.hostFenceTarget ||
@@ -115,6 +110,20 @@ func verifyHostFenceMaterials(archive releaseArchive, p hostFenceReleasePolicy, 
 	return hostFenceMeasurements{PoweredOffAt: off.OffAt, IsolatedNetworks: len(off.Networks), RejoinInspectedAt: inspection.InspectedAt,
 		OldAgentRejectedAt: agents.Old.ObservedAt, WrongTargetRejectedAt: agents.WrongHost.ObservedAt,
 		ReplacementReportedAt: agents.New.ReportedAt, ReplacementSequence: agents.New.Sequence}, nil
+}
+
+func verifyHostIsolation(raw []byte, target hostFenceTarget, bmc string, networks []string,
+	request, confirmation kvm.HostFenceEvent, verify func(releaseArtifact) bool) (hostFenceIsolationEvidence, error) {
+	var off hostFenceIsolationEvidence
+	if !models.DecodeUniqueJSONObject(raw, &off, true) || off.Version != 1 || off.hostFenceTarget != target ||
+		off.Generation != confirmation.Generation || off.BMCSystemUUID != bmc || off.PoweredOff == nil || !*off.PoweredOff ||
+		!hostFenceObservedBetween(off.OffAt, request.OccurredAt, confirmation.OccurredAt) || !verify(off.PowerRaw) {
+		return off, errors.New("invalid power isolation evidence for the approved KVM host")
+	}
+	if !hostFenceNetworksMatch(off.Networks, networks, request.OccurredAt, confirmation.OccurredAt, verify) {
+		return off, errors.New("approved KVM host networks lack verified isolation observations")
+	}
+	return off, nil
 }
 
 func hostFenceNetworksMatch(observations []hostFenceNetworkObservation, approved []string, from, until time.Time, verify func(releaseArtifact) bool) bool {
