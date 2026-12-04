@@ -313,6 +313,14 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 成功后、恢复调度前，运行[只读采证命令](../resources/kubernetes.md#审批并执行节点驱逐)。在签名记录的 `node_drain` 填报告的相对 `path` 和 `sha256`，`asset_id` 填集群锚点 UID，`provider_request_id` 留空。采证要求每个获批 Pod 都经过持久化派发且已观测离开。门禁对照部署 API 的操作详情、审批、Worker 派发及成功事件、逐 Pod 步骤与两个版本来源。诊断见 `cases[].node_drain` 与 `cases[].issues`。应用探针和恢复调度证据由审阅人在签名前核对。
 
+### Redfish 事件送达验收
+
+应用 `0333`、`0334`、`0335` 并更新 API、控制器及 CLI。在批准的发布窗口内，用候选构建先采集 [Redfish 硬件报告](../virtualization/bare-metal.md#版本与物理系统核验)，再让站点实际投递新事件，并执行 [事件送达核验](../virtualization/bare-metal.md#核验事件送达和盘点完成)。保留首次受理批次的完整 JSON 正文，不含 HTTP 认证头。
+
+在现有发布策略启用 `require_api_revision`，并按每个账号、站点和投递主体添加一条 `redfish_event_deliveries`。设置 `name`、`account`、`site`、`principal`、`service_uuid`、`system_uuid`、`redfish_version`、`bmc_firmware_versions` 及设备提供的 `bios_version`。将 `schedule_id`、`credential_revision` 和 `source_revision` 写作十进制字符串。用整数 `max_scan_latency_seconds` 固定从事件受理到盘点完成的最长时间。
+
+待签记录使用同名 `redfish_event_deliveries` 条目，分别在 `delivery`、`verification` 和 `hardware` 给出原始事件、送达报告和硬件报告的相对路径。沿用 `operations prepare-release-evidence` 补齐各文件摘要，再由独立审阅人签名。 `operations verify-release` 检查摘要、事件身份、设备与固件绑定、构建版本、授权代次和扫描时序。它按接收端对 Redfish JSON 的同一序列化规则重新计算 `delivery_sha256`。旧回执缺少该摘要，需要用新事件验收。审阅人仍须对照站点实际的 BMC 或转发器日志核实投递来源。
+
 ### Redfish 裸金属电源验收
 
 先执行 `cloud-manager migrate` 应用 `0319_redfish_power_evidence`，升级 API 和 Worker。该迁移为之后写入的 Redfish 开关机事件保存回执状态。此前的事件保留原样，发布门禁需要用新的验收操作采证。

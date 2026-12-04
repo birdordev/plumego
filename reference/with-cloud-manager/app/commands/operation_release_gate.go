@@ -44,9 +44,10 @@ type operationReleaseReport struct {
 	Version                int                            `json:"version"`
 	Passed                 bool                           `json:"passed"`
 
-	InstanceLifecycles []releaseInstanceLifecycleResult `json:"instance_lifecycles,omitempty"`
-	NodeMaintenance    []releaseNodeMaintenanceResult   `json:"node_maintenance,omitempty"`
-	RedfishHandoffs    []releaseRedfishHandoffResult    `json:"redfish_handoffs,omitempty"`
+	InstanceLifecycles     []releaseInstanceLifecycleResult `json:"instance_lifecycles,omitempty"`
+	NodeMaintenance        []releaseNodeMaintenanceResult   `json:"node_maintenance,omitempty"`
+	RedfishHandoffs        []releaseRedfishHandoffResult    `json:"redfish_handoffs,omitempty"`
+	RedfishEventDeliveries []releaseRedfishDeliveryResult   `json:"redfish_event_deliveries,omitempty"`
 
 	InventoryPreservation *releaseInventoryPreservationResult `json:"inventory_preservation,omitempty"`
 	BillingClose          *releaseBillingCloseResult          `json:"billing_close,omitempty"`
@@ -167,6 +168,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		report.BillingClose = &result
 		report.Passed = report.Passed && result.Passed
 	}
+	verifyRedfishDeliveryArchives(archive, policy, bundle.RedfishEventDeliveries, &report)
 	providerScopes := make(map[[4]string]bool)
 	providerReceipts := releaseRecordedProviderReceipts(policy.Cases, records)
 	verifiedOperations := make(map[string]releaseVerifiedOperation, len(policy.Cases))

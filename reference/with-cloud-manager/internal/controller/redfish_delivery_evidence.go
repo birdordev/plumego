@@ -14,6 +14,7 @@ import (
 )
 
 const RedfishDeliveryReceiptsMigration = "0334_redfish_delivery_receipts"
+const RedfishDeliveryDigestMigration = "0335_redfish_delivery_digest"
 
 var (
 	ErrRedfishDeliveryMissing = errors.New("matching event receipt was not found")
@@ -27,6 +28,7 @@ type RedfishDeliveryEvidence struct {
 	Site               string    `json:"site"`
 	Principal          string    `json:"principal"`
 	ReceiptID          string    `json:"receipt_id"`
+	DeliverySHA256     string    `json:"delivery_sha256,omitempty"`
 	ScheduleID         int64     `json:"schedule_id,string"`
 	CredentialRevision int64     `json:"credential_revision,string"`
 	SourceRevision     int64     `json:"source_revision,string"`
@@ -88,13 +90,13 @@ func readRedfishDeliveryReceipt(ctx context.Context, tx *sql.Tx, e *RedfishDeliv
 	var fence, credential, source sql.NullInt64
 	var enabled bool
 	err := tx.QueryRowContext(ctx, `SELECT r.schedule_id,r.accepted_at,r.redfish_receipt_fence,r.redfish_credential_revision,
-			r.redfish_source_revision,s.enabled
+			r.redfish_source_revision,COALESCE(r.redfish_delivery_sha256,''),s.enabled
 		FROM cmp_inventory_event_receipts AS r JOIN cmp_inventory_schedules AS s
 		  ON (s.schedule_id,s.tenant_id,s.account_id,s.region,s.kind)=(r.schedule_id,r.tenant_id,r.account_id,r.region,r.kind)
 		WHERE (r.tenant_id,r.project_id,r.account_id,r.principal_id,r.event_id,r.region)=($1,$2,$3,$4,$5,$6)
 		  AND r.kind='bare-metal' AND s.target_id=''`,
 		e.Tenant, e.Project, e.Account, e.Principal, e.ReceiptID, e.Site).
-		Scan(&e.ScheduleID, &e.AcceptedAt, &fence, &credential, &source, &enabled)
+		Scan(&e.ScheduleID, &e.AcceptedAt, &fence, &credential, &source, &e.DeliverySHA256, &enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRedfishDeliveryMissing
 	}

@@ -170,6 +170,7 @@ platform:
   redfish-project-inventory-scheduling: project-api-cli-and-console-with-verified-site-and-bare-metal-scope
   redfish-event-inventory-refresh: authenticated-native-event-batches-with-per-event-receipts-and-site-readback
   redfish-event-delivery-evidence: scoped-receipt-and-current-credential-bound-post-delivery-scheduled-scan-publication
+  signed-redfish-event-delivery-release: approved-site-firmware-and-scan-latency-with-first-accepted-payload-digest
   redfish-event-subscription-management: site-CLI-with-durable-create-and-remove-fences-and-same-origin-reconciliation
   redfish-event-subscription-custody: recovery-isolated-dispatch-and-account-transfer-blocked-until-subscription-settlement
   redfish-event-subscription-recovery: rotated-site-credential-and-independent-evidence-review-with-readonly-rollback

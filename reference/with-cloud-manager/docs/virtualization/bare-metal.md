@@ -80,6 +80,8 @@ cloud-manager verify-redfish-event-delivery TENANT PROJECT ACCOUNT SITE PRINCIPA
 
 命令从主库核对已接收事件、当前授权来源、账号凭据代次和已启用的盘点计划。成功报告包含事件回执摘要、计划 ID、接收时间、扫描代次及完成时间。只有事件提交后才领取、且完整提交资产的调度扫描可以作为证据。手动扫描、仍在运行的扫描、旧凭据或旧授权的回执都无法通过核验。升级前的回执缺少绑定字段，使用升级后的新事件重新核验。报告可与现场 BMC 或转发器的送达记录一起归档。
 
+应用 `0335_redfish_delivery_digest` 并升级 API 后，新回执会在报告中提供首次受理批次的 `delivery_sha256`。重复投递或重组批次不会更新原摘要。保留首次投递的完整 JSON 正文，可用于[签名发布验收](../acceptance/release.md#redfish-事件送达验收)。
+
 #### 使用站点 CLI 管理 EventService 订阅
 
 先运行 `cloud-manager migrate` 应用 `0330_redfish_event_subscriptions` 和 `0331_redfish_subscription_guards`，再部署当前 CLI。CLI 通过 `CLOUD_MANAGER_DATABASE_URL` 或对应的 `_FILE` 连接主库，通过 `CLOUD_MANAGER_REDFISH_PROFILE` 读取私有 BMC 配置，并使用 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN` 指定接收器的 HTTPS 基址及项目管理员服务令牌。创建和停用需要账号处于 `write_enabled`，私有配置须设置 `"allow_event_subscriptions":true`。创建还需要 `CLOUD_MANAGER_REDFISH_EVENT_TOKEN`，该服务身份须已取得同一账号的事件来源授权。BMC 须信任接收器的 TLS 证书。

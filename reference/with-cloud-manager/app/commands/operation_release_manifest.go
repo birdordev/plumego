@@ -46,6 +46,7 @@ type operationReleasePolicy struct {
 	RequireInstanceLifecycleProviderWitness bool                             `json:"require_instance_lifecycle_provider_witness,omitempty"`
 	NodeMaintenance                         []releaseNodeMaintenancePolicy   `json:"node_maintenance,omitempty"`
 	RedfishHandoffs                         []releaseRedfishHandoffPolicy    `json:"redfish_handoffs,omitempty"`
+	RedfishEventDeliveries                  []releaseRedfishDeliveryPolicy   `json:"redfish_event_deliveries,omitempty"`
 
 	InventoryPreservation *releaseInventoryPreservationPolicy `json:"inventory_preservation,omitempty"`
 	BillingClose          *releaseBillingClosePolicy          `json:"billing_close,omitempty"`
@@ -93,14 +94,15 @@ func (c operationReleaseCase) scope() [4]string {
 }
 
 type signedOperationEvidence struct {
-	PolicySHA256     string                          `json:"policy_sha256"`
-	Cases            []operationEvidenceRecord       `json:"cases"`
-	Capacity         *releaseCapacityArchive         `json:"capacity,omitempty"`
-	ProjectIsolation *releaseProjectIsolationArchive `json:"project_isolation,omitempty"`
-	CloudPreflight   []releaseCloudPreflightArchive  `json:"cloud_preflight,omitempty"`
-	Recovery         []releaseRecoveryArchive        `json:"recovery,omitempty"`
-	RedfishHandoffs  []releaseRedfishHandoffArchive  `json:"redfish_handoffs,omitempty"`
-	Version          int                             `json:"version"`
+	PolicySHA256           string                          `json:"policy_sha256"`
+	Cases                  []operationEvidenceRecord       `json:"cases"`
+	Capacity               *releaseCapacityArchive         `json:"capacity,omitempty"`
+	ProjectIsolation       *releaseProjectIsolationArchive `json:"project_isolation,omitempty"`
+	CloudPreflight         []releaseCloudPreflightArchive  `json:"cloud_preflight,omitempty"`
+	Recovery               []releaseRecoveryArchive        `json:"recovery,omitempty"`
+	RedfishHandoffs        []releaseRedfishHandoffArchive  `json:"redfish_handoffs,omitempty"`
+	RedfishEventDeliveries []releaseRedfishDeliveryArchive `json:"redfish_event_deliveries,omitempty"`
+	Version                int                             `json:"version"`
 
 	InventoryPreservation *releaseInventoryPreservationArchive `json:"inventory_preservation,omitempty"`
 	BillingClose          *releaseBillingCloseArchive          `json:"billing_close,omitempty"`
@@ -230,6 +232,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	if !validReleaseRedfishHandoffs(policy) {
 		return policy, nil, errors.New("invalid redfish handoff policy")
 	}
+	if !validRedfishDeliveryPolicy(policy) {
+		return policy, nil, errors.New("invalid redfish event delivery policy")
+	}
 	policy.From, policy.Until = policy.From.UTC(), policy.Until.UTC()
 	if policy.Capacity != nil && (!policy.Capacity.valid(policy.From, policy.Until) ||
 		((policy.Capacity.RequireInventoryContinuity || policy.Capacity.RequireWorkloadAPIRevision ||
@@ -279,6 +284,7 @@ func operationEvidenceMatchesPolicy(bundle signedOperationEvidence, policy opera
 		bundle.ProjectIsolation.matches(policy.ProjectIsolation) && bundle.InventoryPreservation.matches(policy.InventoryPreservation) &&
 		bundle.BillingClose.matches(policy.BillingClose) &&
 		redfishHandoffArchiveNamesMatch(policy.RedfishHandoffs, bundle.RedfishHandoffs) &&
+		redfishDeliveryArchiveNamesMatch(policy.RedfishEventDeliveries, bundle.RedfishEventDeliveries) &&
 		validReleaseCloudPreflightArchive(policy.CloudPreflight, bundle.CloudPreflight) && validReleaseRecoveryArchive(policy.Recovery, bundle.Recovery)
 }
 
@@ -349,6 +355,9 @@ func validateOperationEvidence(bundle signedOperationEvidence, policy operationR
 	}
 	if !validRedfishHandoffArchives(policy, bundle) {
 		return nil, errors.New("invalid redfish handoff archive or approved policy digest")
+	}
+	if !validRedfishDeliveryArchives(bundle) {
+		return nil, errors.New("invalid or duplicated redfish event delivery artifacts")
 	}
 	return result, nil
 }

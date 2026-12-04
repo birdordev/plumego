@@ -122,6 +122,14 @@ func TestAcceptanceRedfishInventoryEvents(t *testing.T) {
 	if err != nil || evidence.ScanFence <= evidence.ReceiptFence || evidence.ScanStartedAt.Before(evidence.AcceptedAt) {
 		t.Fatalf("expected causal evidence for the first event: %+v %v", evidence, err)
 	}
+	var originalDelivery redfish.EventDelivery
+	if err := json.Unmarshal([]byte(batch), &originalDelivery); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := originalDelivery.Digest()
+	if err != nil || evidence.DeliverySHA256 != digest {
+		t.Fatalf("repackaged retry did not preserve the first accepted batch digest: %s %v", evidence.DeliverySHA256, err)
+	}
 	if _, err := verify(inventoryEventBridgeToken, relay, "first"); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatalf("event source gained access to project evidence: %v", err)
 	}

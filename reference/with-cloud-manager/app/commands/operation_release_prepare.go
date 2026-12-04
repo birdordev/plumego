@@ -113,6 +113,9 @@ func prepareReleaseEvidenceCases(ctx context.Context, base *url.URL, policy oper
 	if err := prepareRedfishHandoffArchives(archive, draft.RedfishHandoffs); err != nil {
 		return err
 	}
+	if err := prepareRedfishDeliveryArchives(archive, draft.RedfishEventDeliveries); err != nil {
+		return err
+	}
 	for i := range draft.Cases {
 		record := &draft.Cases[i]
 		for _, file := range releaseCaseArtifacts(record) {
@@ -181,6 +184,11 @@ func releaseEvidenceSelectionFailure(report operationReleaseReport) error {
 	for _, group := range report.RedfishHandoffs {
 		if !group.Passed {
 			return fmt.Errorf("release evidence selection redfish handoff %q: %s", group.Name, group.Issue)
+		}
+	}
+	for _, result := range report.RedfishEventDeliveries {
+		if !result.Passed {
+			return fmt.Errorf("release evidence selection redfish event delivery %q: %s", result.Name, result.Issue)
 		}
 	}
 	if result := report.ProjectIsolation; result != nil && !result.Passed {

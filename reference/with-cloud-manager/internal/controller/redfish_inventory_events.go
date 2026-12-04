@@ -34,7 +34,7 @@ func (s Store) SubmitRedfishInventoryEvents(ctx context.Context, token string, s
 		case err != nil:
 			return err
 		}
-		receipt, err = submitRedfishInventoryEvents(ctx, tx, actor, account, binding.credentialRevision, events)
+		receipt, err = submitRedfishInventoryEvents(ctx, tx, actor, account, binding.credentialRevision, events, delivery)
 		return err
 	})
 	if err != nil {
@@ -44,7 +44,7 @@ func (s Store) SubmitRedfishInventoryEvents(ctx context.Context, token string, s
 }
 
 func submitRedfishInventoryEvents(ctx context.Context, tx *sql.Tx, actor identity.Scope, account string, credentialRevision int64,
-	events redfish.InventoryEvents) (RedfishInventoryEventReceipt, error) {
+	events redfish.InventoryEvents, delivery redfish.EventDelivery) (RedfishInventoryEventReceipt, error) {
 	receipt := RedfishInventoryEventReceipt{Ignored: events.Ignored, Duplicates: events.Duplicates}
 	if len(events.IDs) == 0 {
 		return receipt, nil
@@ -76,15 +76,19 @@ func submitRedfishInventoryEvents(ctx context.Context, tx *sql.Tx, actor identit
 	if matches != 0 && previousSchedule != scheduleID {
 		return receipt, identity.ErrAccountConflict
 	}
+	deliveryDigest, err := delivery.Digest()
+	if err != nil {
+		return receipt, identity.ErrAccountInvalid
+	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO cmp_inventory_event_receipts
 		(tenant_id,project_id,account_id,principal_id,event_id,region,kind,schedule_id,
-		 redfish_receipt_fence,redfish_credential_revision,redfish_source_revision)
-		SELECT $1,$2,$3,$4,event_id,$6,$7,s.schedule_id,s.fence,$9,source.revision
+		 redfish_receipt_fence,redfish_credential_revision,redfish_source_revision,redfish_delivery_sha256)
+		SELECT $1,$2,$3,$4,event_id,$6,$7,s.schedule_id,s.fence,$9,source.revision,$10
 		FROM unnest($5::text[]) AS incoming(event_id) CROSS JOIN cmp_inventory_schedules AS s
 		JOIN cmp_inventory_event_sources AS source USING (tenant_id,account_id)
 		WHERE s.schedule_id=$8 AND (source.project_id,source.principal_id)=($2,$4)
 		ON CONFLICT DO NOTHING`, actor.Tenant, actor.Project, account, actor.Principal, events.IDs, events.Site, provider.BareMetal,
-		scheduleID, credentialRevision)
+		scheduleID, credentialRevision, deliveryDigest)
 	if err != nil {
 		return receipt, err
 	}

@@ -26,6 +26,15 @@ var (
 // EventDelivery 使用 Redfish 字段的原始大小写，并允许标准扩展字段。
 type EventDelivery map[string]json.RawMessage
 
+func (delivery EventDelivery) Digest() (string, error) {
+	data, err := json.Marshal(delivery)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:]), nil
+}
+
 type InventoryEvents struct {
 	Site       string
 	IDs        []string

@@ -14,6 +14,13 @@ import (
 
 const RedfishDeliveryEvidenceUsage = "verify-redfish-event-delivery TENANT PROJECT ACCOUNT SITE PRINCIPAL EVENT_ID"
 
+type RedfishDeliveryReport struct {
+	Version       int    `json:"version"`
+	Verification  string `json:"verification"`
+	BuildRevision string `json:"build_revision,omitempty"`
+	controller.RedfishDeliveryEvidence
+}
+
 func ValidRedfishDeliveryEvidenceArgs(args []string) bool {
 	if len(args) != 6 || args[5] == "" || len(args[5]) > 256 {
 		return false
@@ -37,10 +44,7 @@ func RunRedfishDeliveryEvidence(ctx context.Context, db *sql.DB, args []string, 
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(output).Encode(struct {
-		Version       int    `json:"version"`
-		Verification  string `json:"verification"`
-		BuildRevision string `json:"build_revision,omitempty"`
-		controller.RedfishDeliveryEvidence
-	}{Version: 1, Verification: "verified", BuildRevision: models.CurrentBuildRevision(), RedfishDeliveryEvidence: evidence})
+	return json.NewEncoder(output).Encode(RedfishDeliveryReport{
+		Version: 1, Verification: "verified", BuildRevision: models.CurrentBuildRevision(), RedfishDeliveryEvidence: evidence,
+	})
 }
