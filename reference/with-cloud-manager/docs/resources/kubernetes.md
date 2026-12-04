@@ -170,6 +170,21 @@ cloud-manager assets cluster-claims TENANT PROJECT CLUSTER_UID \
   --account ACCOUNT --region SITE --limit 50
 ```
 
+### 自建 Kubernetes / K3s 服务和后端盘点
+
+应用迁移 `0343_kubernetes_site_services`，升级 API、盘点控制器和控制台。完成集群身份核验及父集群盘点后，在站点私有文件中增加 `"service_reader": "/run/secrets/cloud-manager/services-reader.json"`。读取文件采用独立凭据，包含 `cloud_identity`、`credential_revision` 和 `bearer_token` 或 `bearer_token_file`，也可指定 `service_account` 核对身份。授予该身份对锚点命名空间的 `get`，以及对允许命名空间内核心 `services` 和 `discovery.k8s.io` 的 `endpointslices` 的 `list` 权限。收缩授权时，推进账号凭据代次并更新站点私有文件，使旧快照停止展示。 [Kubernetes 服务](https://kubernetes.io/docs/concepts/services-networking/service/) · [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+
+在账号所属项目的「盘点计划」选择「Kubernetes 服务快照」，地域填站点标识，目标填集群锚点 UID。在集群资产上打开「查看服务」，可核对暴露类型、无集群 IP 的服务、业务端口、NodePort、配置的外部 IP 数、负载均衡入口数和 EndpointSlice 的地址计数。每个命名空间分别分页，Service 和 EndpointSlice 各自核对列表版本。单轮最多接受 512 项 Service、1,024 个 EndpointSlice 和 32,768 个参与汇总的地址记录。单个服务的端口、外部 IP 和入口地址各上限 128 个。超限、翻页、权限或资源范围校验失败时保留上次完整快照。
+
+归属核验同时检查 EndpointSlice 的服务名标签和对应 Service 的名称与 UID。只有确认归属的切片才参与地址统计；标有当前服务名但归属无法确认的切片单独计数。相同地址合并，重复状态不一致时按未就绪或正在终止处理。就绪计数包含 Kubernetes 按就绪解释的缺省值，正在终止的地址单列。服务启用 `publishNotReadyAddresses` 时，界面会提示 Kubernetes 可以发布未就绪地址。ExternalName 记录暴露类型，省略 EndpointSlice 汇总。对外快照保留数量和端口，ClusterIP、后端地址、外部域名、标签和选择器留在站点。 [Kubernetes EndpointSlice API](https://kubernetes.io/docs/reference/kubernetes-api/discovery/endpoint-slice-v1/)
+
+所属项目成员可用 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/services?account=ACCOUNT&region=SITE` 查询。后续页必须携带首页的 `snapshot` 和返回的 `next_offset`，快照换代时返回 409。可在「机房与本地集群」查看该计划的新鲜度与最近结果。
+
+```sh
+cloud-manager assets cluster-services TENANT PROJECT CLUSTER_UID \
+  --account ACCOUNT --region SITE --limit 50
+```
+
 ### 为自建集群启用审批写入
 
 执行 `cloud-manager migrate` 应用 `0314_kubernetes_site_rollout`，升级 API 和 Worker。账号默认只读。项目管理员须在「操作放量策略」按已核验站点逐项加入 `scale-workload` 或 `restart-workload`，并开启账号写入。未配置策略或规则为空时，提交会被拒绝。开启写入会推进凭据版本，按新版本更新私有配置并刷新集群和工作负载快照。

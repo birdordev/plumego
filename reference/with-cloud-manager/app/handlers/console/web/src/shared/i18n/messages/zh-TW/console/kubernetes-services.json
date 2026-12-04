@@ -1,0 +1,18 @@
+{
+  "kubernetes.services.title": "Kubernetes 服務",
+  "kubernetes.services.view": "檢視服務",
+  "kubernetes.services.loading": "正在讀取 Kubernetes 服務",
+  "kubernetes.services.schedule": "Kubernetes 服務快照",
+  "kubernetes.services.type": "公開類型",
+  "kubernetes.services.ports": "服務連接埠",
+  "kubernetes.services.backends": "後端位址",
+  "kubernetes.services.headless": "無叢集 IP",
+  "kubernetes.services.port": "{{0}} / {{1}}",
+  "kubernetes.services.node_port": "NodePort {{0}}",
+  "kubernetes.services.ready_addresses": "{{1}} 個已驗證位址中 {{0}} 個就緒",
+  "kubernetes.services.terminating": "{{0}} 個正在終止",
+  "kubernetes.services.unverified_slices": "{{0}} 個 EndpointSlice 未通過歸屬驗證",
+  "kubernetes.services.publish_unready": "發佈未就緒位址",
+  "kubernetes.services.external_ip_count": "外部 IP {{0}} 個",
+  "kubernetes.services.ingress_count": "負載平衡入口 {{0}} 個"
+}

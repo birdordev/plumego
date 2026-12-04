@@ -30,7 +30,7 @@ WITH scoped AS (
             (a.provider='redfish' AND s.target_id='' AND s.kind IN ('region','bare-metal'))
             OR (a.provider='kubernetes-site' AND
                 ((s.target_id='' AND s.kind='kubernetes-cluster') OR
-                 (a.project_id=$2 AND s.target_id<>'' AND s.kind IN ('kubernetes-claims','kubernetes-nodes','kubernetes-workloads','kubernetes-workload-watch'))))
+                 (a.project_id=$2 AND s.target_id<>'' AND s.kind IN ('kubernetes-claims','kubernetes-services','kubernetes-nodes','kubernetes-workloads','kubernetes-workload-watch'))))
         ELSE s.target_id='' AND s.kind NOT IN
             ('object-bucket-encryption','object-bucket-versioning','object-bucket-acl','object-bucket-public-access-block')
         END

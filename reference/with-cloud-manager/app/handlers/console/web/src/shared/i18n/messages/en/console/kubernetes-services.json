@@ -1,0 +1,18 @@
+{
+  "kubernetes.services.title": "Kubernetes Services",
+  "kubernetes.services.view": "View services",
+  "kubernetes.services.loading": "Loading Kubernetes services",
+  "kubernetes.services.schedule": "Kubernetes service snapshot",
+  "kubernetes.services.type": "Exposure type",
+  "kubernetes.services.ports": "Service ports",
+  "kubernetes.services.backends": "Endpoint addresses",
+  "kubernetes.services.headless": "Headless",
+  "kubernetes.services.port": "{{0}} / {{1}}",
+  "kubernetes.services.node_port": "NodePort {{0}}",
+  "kubernetes.services.ready_addresses": "{{0}} ready of {{1}} verified addresses",
+  "kubernetes.services.terminating": "{{0}} terminating",
+  "kubernetes.services.unverified_slices": "{{0}} unverified EndpointSlices",
+  "kubernetes.services.publish_unready": "Publishes unready addresses",
+  "kubernetes.services.external_ip_count": "External IPs {{0}}",
+  "kubernetes.services.ingress_count": "Load balancer addresses {{0}}"
+}
