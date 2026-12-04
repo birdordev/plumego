@@ -31,9 +31,13 @@ func (s Store) armNodeDrainStep(ctx context.Context, task mq.Task, w work, plan 
 				return err
 			}
 		}
+		if _, err := tx.ExecContext(ctx, `SELECT set_config('cmp.node_drain_storage_guard', COALESCE(NULLIF($1,''),'-'), true)`,
+			step.StorageFingerprint); err != nil {
+			return err
+		}
 		if err := affectNodeDrainRow(tx.ExecContext(ctx, `UPDATE cmp_node_drain_steps SET phase='armed',
-			sends=sends+1,last_armed_at=clock_timestamp() WHERE (operation_id,ordinal,phase,sends)=($1,$2,'pending',$3) AND sends<$4`,
-			w.ID, step.Ordinal, step.Sends, maxNodeDrainSends)); err != nil {
+			sends=sends+1,last_armed_at=clock_timestamp() WHERE (operation_id,ordinal,phase,sends)=($1,$2,'pending',$3) AND sends<$4 AND storage_fingerprint=$5`,
+			w.ID, step.Ordinal, step.Sends, maxNodeDrainSends, step.StorageFingerprint)); err != nil {
 			return err
 		}
 		if status == "queued" {
@@ -97,8 +101,8 @@ func (s Store) authorizeNodeDrainWrite(ctx context.Context, task mq.Task, w work
 		err = tx.QueryRowContext(ctx, `SELECT cmp_operation_recovery_allows($1,true) AND EXISTS (
 			SELECT FROM cmp_node_drain_steps AS s JOIN cmp_node_drain_intents AS i USING (operation_id)
 			WHERE i.plan_verified_at IS NOT NULL AND
-			(s.operation_id,s.ordinal,s.phase,s.sends,s.namespace,s.pod_name,s.pod_uid)=($2,$3,'armed',$4,$5,$6,$7))`,
-			admittedAt, w.ID, step.Ordinal, step.Sends+1, step.Namespace, step.Name, step.UID).Scan(&allowed)
+			(s.operation_id,s.ordinal,s.phase,s.sends,s.namespace,s.pod_name,s.pod_uid,s.storage_fingerprint)=($2,$3,'armed',$4,$5,$6,$7,$8))`,
+			admittedAt, w.ID, step.Ordinal, step.Sends+1, step.Namespace, step.Name, step.UID, step.StorageFingerprint).Scan(&allowed)
 		if err != nil {
 			return err
 		}

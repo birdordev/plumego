@@ -37,6 +37,7 @@ export const computeIntents = {
     uid: text, name: text, fingerprint: text, snapshot: z.guid(), ownership_revision: text,
     steps: z.array(z.object({
       ordinal: integer.positive(), namespace: text, name: text, uid: text,
+      storage_fingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional(),
       phase: z.enum(['pending', 'armed', 'absent']), sends: integer.nonnegative(),
     })).max(512),
   }).optional(),

@@ -1,4 +1,6 @@
 {
+  "kubernetes.drain.storage_blocked": "The preflight found node-bound or unverified persistent storage. Check the blocked Pod entries and rerun the preflight after resolving storage.",
+  "kubernetes.drain.storage_bound": "Persistent volume binding recorded",
   "kubernetes.drain.absent": "Original Pod absent",
   "kubernetes.drain.action": "Drain node",
   "kubernetes.drain.armed": "Checking eviction",

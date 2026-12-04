@@ -34,13 +34,8 @@ type drainPod struct {
 		OwnerReferences []drainOwnerReference `json:"ownerReferences"`
 	} `json:"metadata"`
 	Spec struct {
-		NodeName string `json:"nodeName"`
-		Volumes  []struct {
-			EmptyDir  json.RawMessage `json:"emptyDir"`
-			HostPath  json.RawMessage `json:"hostPath"`
-			CSI       json.RawMessage `json:"csi"`
-			Ephemeral json.RawMessage `json:"ephemeral"`
-		} `json:"volumes"`
+		NodeName string           `json:"nodeName"`
+		Volumes  []drainPodVolume `json:"volumes"`
 	} `json:"spec"`
 }
 
@@ -62,6 +57,9 @@ func (s *Site) PreviewNodeDrain(ctx context.Context, target provider.NodeDrainTa
 	}
 	preview, err := buildDrainPreview(target, start.Unschedulable, pods, s.config.Namespaces)
 	if err != nil {
+		return provider.NodeDrainPreview{}, err
+	}
+	if err := s.checkDrainStorage(ctx, budget, &preview, pods); err != nil {
 		return provider.NodeDrainPreview{}, err
 	}
 	if err := s.applyDrainBudgets(ctx, budget, &preview, pods); err != nil {

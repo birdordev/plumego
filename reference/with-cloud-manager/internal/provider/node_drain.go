@@ -10,11 +10,12 @@ func (n NodeDrainTarget) Valid() bool {
 }
 
 type NodeDrainPod struct {
-	Namespace   string `json:"namespace"`
-	Name        string `json:"name"`
-	UID         string `json:"uid"`
-	Disposition string `json:"disposition"`
-	Reason      string `json:"reason,omitempty"`
+	Namespace          string `json:"namespace"`
+	Name               string `json:"name"`
+	UID                string `json:"uid"`
+	Disposition        string `json:"disposition"`
+	Reason             string `json:"reason,omitempty"`
+	StorageFingerprint string `json:"storage_fingerprint,omitempty"`
 }
 
 const (

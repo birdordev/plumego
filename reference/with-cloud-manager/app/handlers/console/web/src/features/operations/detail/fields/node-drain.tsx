@@ -14,7 +14,9 @@ export function nodeDrainFields(drain: NonNullable<OperationDetail['node_drain_i
     [translate('kubernetes.nodes.name'), drain.name + ' / ' + drain.uid],
     [translate('kubernetes.drain.pods'), <details>
       <summary>{translate('kubernetes.drain.progress', formatNumber(absent), formatNumber(drain.steps.length))}</summary>
-      <ul>{drain.steps.map((item) => <li key={item.uid}>{item.namespace}/{item.name} · {phases[item.phase]}</li>)}</ul>
+      <ul>{drain.steps.map((item) => <li key={item.uid}>{item.namespace}/{item.name} · {phases[item.phase]}
+        {item.storage_fingerprint && <span className="minor">{translate('kubernetes.drain.storage_bound')}</span>}
+      </li>)}</ul>
     </details>],
   ]
 }

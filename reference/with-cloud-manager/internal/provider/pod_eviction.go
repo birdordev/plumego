@@ -1,18 +1,31 @@
 package provider
 
-import "context"
+import (
+	"context"
+	"errors"
+	"regexp"
+)
+
+var ErrPodEvictionStorageUnverified = errors.New("pod eviction storage changed before dispatch")
+
+var storageFingerprint = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func ValidDrainStorageFingerprint(value string) bool {
+	return value == "" || storageFingerprint.MatchString(value)
+}
 
 type PodEvictionTarget struct {
-	Node              NodeDrainTarget `json:"node"`
-	Namespace         string          `json:"namespace"`
-	Name              string          `json:"name"`
-	UID               string          `json:"uid"`
-	KubernetesVersion string          `json:"kubernetes_version,omitempty"`
+	Node               NodeDrainTarget `json:"node"`
+	Namespace          string          `json:"namespace"`
+	Name               string          `json:"name"`
+	UID                string          `json:"uid"`
+	KubernetesVersion  string          `json:"kubernetes_version,omitempty"`
+	StorageFingerprint string          `json:"storage_fingerprint,omitempty"`
 }
 
 func (t PodEvictionTarget) Valid() bool {
 	return t.Node.Valid() && ValidWorkloadNamespace(t.Namespace) && ValidWorkloadName(t.Name) && ValidWorkloadUID(t.UID) &&
-		(t.KubernetesVersion == "" || ValidKubernetesGitVersion(t.KubernetesVersion))
+		(t.KubernetesVersion == "" || ValidKubernetesGitVersion(t.KubernetesVersion)) && ValidDrainStorageFingerprint(t.StorageFingerprint)
 }
 
 type PodEvictionObservation string

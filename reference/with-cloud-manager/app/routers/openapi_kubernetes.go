@@ -9,8 +9,9 @@ func nodeDrainHint(receipt func(string, string) openapi.Op, submit openapi.Op) o
 	op.Responses["429"] = submit.Responses["429"]
 	pod := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"namespace": openapi.String, "name": openapi.String, "uid": openapi.String,
+		"storage_fingerprint": openapi.String,
 	}}
-	op.Body = &openapi.RequestBody{Required: true, Description: "Bind the cordoned node, its current snapshot, the live preflight fingerprint, and every approved candidate Pod UID.",
+	op.Body = &openapi.RequestBody{Required: true, Description: "Bind the cordoned node, its current snapshot, the live preflight fingerprint, and every approved candidate Pod UID. For each Pod, copy storage_fingerprint when present in preflight.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"account": openapi.String, "region": openapi.String, "asset_id": openapi.String, "snapshot": {Type: "string", Format: "uuid"},
 			"uid": openapi.String, "name": openapi.String, "fingerprint": openapi.String, "pods": {Type: "array", Items: &pod},

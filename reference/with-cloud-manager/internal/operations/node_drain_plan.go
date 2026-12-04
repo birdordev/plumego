@@ -58,7 +58,7 @@ func readNodeDrainIntent(ctx context.Context, tx *sql.Tx, id string, includeStep
 }
 
 func readNodeDrainSteps(ctx context.Context, tx *sql.Tx, id string) (_ []NodeDrainStep, retErr error) {
-	rows, err := tx.QueryContext(ctx, `SELECT ordinal,namespace,pod_name,pod_uid,phase,sends,last_armed_at,observed_absent_at
+	rows, err := tx.QueryContext(ctx, `SELECT ordinal,namespace,pod_name,pod_uid,storage_fingerprint,phase,sends,last_armed_at,observed_absent_at
 		FROM cmp_node_drain_steps WHERE operation_id=$1 ORDER BY ordinal`, id)
 	if err != nil {
 		return nil, err
@@ -68,7 +68,7 @@ func readNodeDrainSteps(ctx context.Context, tx *sql.Tx, id string) (_ []NodeDra
 	for rows.Next() {
 		var step NodeDrainStep
 		var armed, absent sql.NullTime
-		if err := rows.Scan(&step.Ordinal, &step.Namespace, &step.Name, &step.UID, &step.Phase, &step.Sends, &armed, &absent); err != nil {
+		if err := rows.Scan(&step.Ordinal, &step.Namespace, &step.Name, &step.UID, &step.StorageFingerprint, &step.Phase, &step.Sends, &armed, &absent); err != nil {
 			return nil, err
 		}
 		step.ArmedAt, step.AbsentAt = armed.Time.UTC(), absent.Time.UTC()
@@ -123,7 +123,7 @@ func matchesNodeDrainPlan(plan nodeDrainRecord, live provider.NodeDrainPreview) 
 		eligible := pod.Disposition == provider.DrainEligible ||
 			(pod.Disposition == provider.DrainBlocked && pod.Reason == "disruption_budget_exhausted")
 		if !eligible ||
-			index >= len(plan.Steps) || plan.Steps[index].NodeDrainPodRef != (NodeDrainPodRef{Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID}) {
+			index >= len(plan.Steps) || plan.Steps[index].NodeDrainPodRef != (NodeDrainPodRef{Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID, StorageFingerprint: pod.StorageFingerprint}) {
 			return false
 		}
 		index++

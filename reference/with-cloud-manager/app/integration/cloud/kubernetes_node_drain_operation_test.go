@@ -25,7 +25,7 @@ const drainWriterToken = "fixture-site-pod-eviction-writer"
 const siteDrainPath = projectBudgetRoot + "/kubernetes-nodes/drain"
 
 func TestAcceptanceKubernetesNodeDrainOperation(t *testing.T) {
-	fixture := &nodeDrainOperationFixture{inventory: siteNodeSchedulingFixture{unschedulable: true}}
+	fixture := &nodeDrainOperationFixture{inventory: siteNodeSchedulingFixture{unschedulable: true}, volumeMode: "nfs"}
 	site, writer := prepareNodeDrainOperation(t, fixture)
 	input := nodeDrainSubmitInput(t, site, fixture)
 	submit := func(key string, status int) operations.Operation {
@@ -163,7 +163,7 @@ func assertDrainOperationReceipt(t *testing.T, site siteWriteFixture, fixture *n
 		t.Fatalf("operation detail is missing the durable plan: %+v", details.NodeDrainIntent)
 	}
 	for _, row := range details.NodeDrainIntent.Steps {
-		if row.Phase != "absent" || row.Sends != row.Ordinal {
+		if row.Phase != "absent" || row.Sends != row.Ordinal || (row.Name == "app-a" && len(row.StorageFingerprint) != 64) {
 			t.Fatalf("wrong per-Pod ledger: %+v", row)
 		}
 	}
@@ -191,6 +191,7 @@ func prepareNodeDrainOperation(t *testing.T, fixture *nodeDrainOperationFixture)
 	scheduleResponse(t, api, http.MethodPost, projectBudgetRoot+"/cloud-accounts", summaryAdmin, "",
 		`{"id":"dev-kube","provider":"kubernetes-site","credential_ref":"`+ref+`"}`, http.StatusCreated)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
+	t.Cleanup(server.Close)
 	profile, path := saveLocalKubernetesFixture(t, ref, server)
 	if err := cloud.RunKubernetesSite(t.Context(), db, []string{"verify-kubernetes-site", "tenant", localKubeAccount}, path); err != nil {
 		t.Fatal(err)
@@ -239,9 +240,8 @@ func nodeDrainSubmitInput(t *testing.T, site siteWriteFixture, fixture *nodeDrai
 		after.AfterCordonFingerprint != "" || after.Fingerprint != before.AfterCordonFingerprint {
 		t.Fatalf("preflight did not reproduce the forecast after cordon: before %+v, after %+v", before, after)
 	}
-	return operations.NodeDrainInput{Account: localKubeAccount, Region: localKubeSite, AssetID: "anchor-uid", Snapshot: site.snapshot,
-		Fingerprint: before.AfterCordonFingerprint, NodeDrainTarget: target,
-		Pods: []operations.NodeDrainPodRef{{Namespace: "allowed", Name: "app-b", UID: "app-b-uid"}, {Namespace: "allowed", Name: "app-a", UID: "app-a-uid"}}}
+	return makeNodeDrainStorageTestInput(site, after)
+
 }
 
 func readNodeDrainOperationPreview(t *testing.T, site siteWriteFixture, target provider.NodeDrainTarget) provider.NodeDrainPreview {
@@ -273,6 +273,7 @@ type nodeDrainOperationFixture struct {
 	goneA, goneB       bool
 	extra              bool
 	writerAnchors      int
+	volumeMode         string
 	onWriterAnchor     func(context.Context, int)
 }
 
@@ -315,6 +316,10 @@ func (f *nodeDrainOperationFixture) serve(t *testing.T, w http.ResponseWriter, r
 		f.getPod(t, w, "app-a", f.goneA, f.attemptA > 0)
 	case reader && r.Method == http.MethodGet && r.URL.Path == podRoot+"app-b":
 		f.getPod(t, w, "app-b", f.goneB, false)
+	case reader && r.Method == http.MethodGet && r.URL.Path == "/api/v1/namespaces/allowed/persistentvolumeclaims/app-data":
+		f.writeDrainClaim(t, w)
+	case reader && r.Method == http.MethodGet && r.URL.Path == "/api/v1/persistentvolumes/fixture-data":
+		f.writeDrainVolume(t, w)
 	case reader && r.Method == http.MethodGet && r.URL.Path == "/apis/apps/v1/namespaces/allowed/replicasets/owner":
 		writeWorkloadFixture(t, w, map[string]any{"apiVersion": "apps/v1", "kind": "ReplicaSet", "metadata": map[string]string{
 			"name": "owner", "uid": "owner-uid", "namespace": "allowed",
@@ -340,13 +345,13 @@ func (f *nodeDrainOperationFixture) listPods(t *testing.T, w http.ResponseWriter
 	t.Helper()
 	items := make([]any, 0, 2)
 	if !f.goneA {
-		items = append(items, drainOperationPod("app-a", f.attemptA > 0))
+		items = append(items, f.drainOperationPod("app-a", f.attemptA > 0))
 	}
 	if !f.goneB {
-		items = append(items, drainOperationPod("app-b", false))
+		items = append(items, f.drainOperationPod("app-b", false))
 	}
 	if f.extra {
-		items = append(items, drainOperationPod("unapproved", false))
+		items = append(items, f.drainOperationPod("unapproved", false))
 	}
 	writeWorkloadFixture(t, w, map[string]any{"apiVersion": "v1", "kind": "PodList",
 		"metadata": map[string]string{"resourceVersion": "40"}, "items": items})
@@ -358,10 +363,10 @@ func (f *nodeDrainOperationFixture) getPod(t *testing.T, w http.ResponseWriter, 
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	writeWorkloadFixture(t, w, drainOperationPod(name, terminating))
+	writeWorkloadFixture(t, w, f.drainOperationPod(name, terminating))
 }
 
-func drainOperationPod(name string, terminating bool) map[string]any {
+func (f *nodeDrainOperationFixture) drainOperationPod(name string, terminating bool) map[string]any {
 	pod := makeDrainPod("allowed", name, "ReplicaSet", false)
 	meta, _ := pod["metadata"].(map[string]any)
 	meta["resourceVersion"] = "41"
@@ -369,6 +374,10 @@ func drainOperationPod(name string, terminating bool) map[string]any {
 		meta["deletionTimestamp"] = "2026-01-01T00:00:00Z"
 	}
 	pod["apiVersion"], pod["kind"] = "v1", "Pod"
+	if name == "app-a" && f.volumeMode != "" {
+		spec, _ := pod["spec"].(map[string]any)
+		spec["volumes"] = []map[string]any{{"name": "app-data", "persistentVolumeClaim": map[string]string{"claimName": "app-data"}}}
+	}
 	return pod
 }
 

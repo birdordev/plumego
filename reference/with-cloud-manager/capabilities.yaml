@@ -196,6 +196,7 @@ platform:
   standalone-kubernetes-site-node-drain-preflight: live-readonly-pod-impact-and-disruption-budget-preview-with-project-and-snapshot-binding
   standalone-kubernetes-site-node-drain-cordon-forecast: before-cordon-approval-fingerprint-for-the-exact-observed-impact-with-live-plan-revalidation
   standalone-kubernetes-site-node-drain: independent-approval-bound-live-plan-with-sequential-durable-evictions-and-readonly-recovery
+  standalone-kubernetes-site-node-drain-storage: read-only-claim-volume-binding-and-node-local-protection-with-durable-fingerprints-and-final-eviction-fence
   signed-standalone-kubernetes-site-node-drain-release: approved-build-and-cluster-version-with-durable-eviction-ledger-and-live-readonly-node-evidence
   signed-standalone-kubernetes-site-node-maintenance-release: ordered-cordon-drain-and-uncordon-with-same-node-and-generation-and-readback-before-next-admission
   signed-standalone-kubernetes-site-node-workload-recovery: approved-workload-uids-and-replicas-with-live-controller-and-pod-readback-after-uncordon

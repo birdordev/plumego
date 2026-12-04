@@ -64,9 +64,9 @@ func (s Store) loadNodeDrainWork(ctx context.Context, task mq.Task) (nodeDrainRe
 			}
 		}
 		var armedAt sql.NullTime
-		err = tx.QueryRowContext(ctx, `SELECT ordinal,namespace,pod_name,pod_uid,phase,sends,last_armed_at
+		err = tx.QueryRowContext(ctx, `SELECT ordinal,namespace,pod_name,pod_uid,storage_fingerprint,phase,sends,last_armed_at
 			FROM cmp_node_drain_steps WHERE operation_id=$1 AND phase<>'absent' ORDER BY ordinal LIMIT 1`, task.ID).
-			Scan(&step.Ordinal, &step.Namespace, &step.Name, &step.UID, &step.Phase, &step.Sends, &armedAt)
+			Scan(&step.Ordinal, &step.Namespace, &step.Name, &step.UID, &step.StorageFingerprint, &step.Phase, &step.Sends, &armedAt)
 		step.ArmedAt = armedAt.Time.UTC()
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -127,7 +127,7 @@ func (s Store) dispatchNodeDrainStep(ctx context.Context, task mq.Task, w work, 
 		s.readBudget.blocked = nil
 		return false, s.recordNodeDrainBlocked(cleanup, task, armed, step)
 	}
-	if errors.Is(sendErr, errOperationWriteDenied) {
+	if errors.Is(sendErr, errOperationWriteDenied) || errors.Is(sendErr, provider.ErrPodEvictionStorageUnverified) {
 		return false, s.recordNodeDrainBlocked(cleanup, task, armed, step)
 	}
 	return s.recordNodeDrainDispatch(cleanup, task, armed, step, sendErr)

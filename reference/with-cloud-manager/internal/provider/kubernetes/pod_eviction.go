@@ -101,6 +101,9 @@ func (c *PodEvictionClient) PreparePodEviction(parent context.Context, target pr
 	if err := c.checkPodOwner(ctx, target.Namespace, owner); err != nil {
 		return nil, err
 	}
+	if err := c.checkEvictionStorage(ctx, pod, target); err != nil {
+		return nil, err
+	}
 	body, err := encodePodEviction(target, pod.Metadata.ResourceVersion)
 	if err != nil {
 		return nil, err
@@ -129,6 +132,11 @@ func (c *PodEvictionClient) PreparePodEviction(parent context.Context, target pr
 		}
 		if err := c.writer.checkIdentity(ctx); err != nil {
 			return err
+		}
+		if target.StorageFingerprint != "" {
+			if err := c.checkEvictionStorage(ctx, pod, target); err != nil {
+				return errors.Join(provider.ErrPodEvictionStorageUnverified, err)
+			}
 		}
 		if authorizeWrite != nil {
 			if err := authorizeWrite(ctx); err != nil {

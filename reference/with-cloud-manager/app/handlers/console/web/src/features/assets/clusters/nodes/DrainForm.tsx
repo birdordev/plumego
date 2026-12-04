@@ -13,6 +13,7 @@ export function showNodeDrain(base: string, cluster: NodeCluster, snapshot: stri
       submitLabel={translate('kubernetes.drain.action')} payload={(form) => {
         const payload = parseDrainReport(form.get('report'), base, cluster, snapshot, node)
         if (!payload) throw new Error(translate('kubernetes.drain.invalid_report'))
+        if ('storageBlocked' in payload) throw new Error(translate('kubernetes.drain.storage_blocked'))
         return payload
       }}>
       <label>{translate('kubernetes.drain.report')}

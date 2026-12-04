@@ -94,7 +94,10 @@ func loadNodeDrainConfig(binding identity.CloudAccountBinding, path, region, clu
 		readerPath == filepath.Clean(site.NodeDrainWriter) {
 		return KubernetesSiteProfile{}, kubernetes.Config{}, identity.ErrForbidden
 	}
-	var reader SiteNodeProfile
+	var reader struct {
+		SiteNodeProfile
+		PortableCSIDrivers []string `json:"portable_csi_drivers,omitempty"`
+	}
 	if err := LoadPrivateProfile(readerPath, &reader); err != nil {
 		return KubernetesSiteProfile{}, kubernetes.Config{}, err
 	}
@@ -108,5 +111,6 @@ func loadNodeDrainConfig(binding identity.CloudAccountBinding, path, region, clu
 	if !site.IndependentBearerCredential(config) {
 		return KubernetesSiteProfile{}, kubernetes.Config{}, identity.ErrForbidden
 	}
+	config.DrainPortableCSIDrivers = reader.PortableCSIDrivers
 	return site, config, nil
 }

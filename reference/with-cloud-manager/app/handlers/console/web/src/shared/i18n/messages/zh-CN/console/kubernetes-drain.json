@@ -1,4 +1,6 @@
 {
+  "kubernetes.drain.storage_blocked": "预检发现绑定节点或无法核验的持久卷。请查看报告中的阻塞 Pod，处理存储后重新预检。",
+  "kubernetes.drain.storage_bound": "已记录持久卷绑定",
   "kubernetes.drain.absent": "原 Pod 已离开",
   "kubernetes.drain.action": "申请驱逐",
   "kubernetes.drain.armed": "等待驱逐核验",

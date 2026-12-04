@@ -17,7 +17,7 @@ try {
     server: { middlewareMode: true, ws: false, watch: null } })
   try {
     for (const path of ['session/store.ts', 'operations/forms/submission.ts', 'operations/forms/attempts.ts',
-      'catalog/launch/attempts.ts', 'catalog/launch/submit.ts', 'batches/receipt/api.ts']) {
+      'catalog/launch/attempts.ts', 'catalog/launch/submit.ts', 'batches/receipt/api.ts', 'assets/clusters/nodes/drain-report.ts']) {
       Object.assign(modules, await server.ssrLoadModule('/src/features/' + path))
     }
   } finally {
@@ -27,7 +27,7 @@ try {
   await rm(cache, { recursive: true, force: true })
 }
 const { setSession, requestVersionedOperation, clearOperationAttempts, catalogAttempt, pendingCatalogLaunch,
-  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey } = modules
+  clearCatalogAttempts, sendCatalogLaunch, submitBatch, lookupBatchByKey, parseDrainReport } = modules
 
 const project = '/v1/tenants/lab/projects/compute'
 const target = project + '/instance-operations'
@@ -168,4 +168,27 @@ test('manual batch lookup is read only and refuses an incomplete batch response'
   assert.deepEqual(await read(), batchReceipt)
   assert.equal(count(), 3)
   for (const call of calls) checkRead(call, batchKey, batchLookup)
+})
+
+test('preserves approved drain storage bindings and blocks node-bound reports', () => {
+  const node = { uid: 'node-uid', name: 'dev-node' }
+  const snapshot = '37a6e040-3956-4abd-acbf-81b1b6085654'
+  const cluster = { id: 'anchor-uid', account: 'development', region: 'local', ownership_revision: 3 }
+  const digest = 'a'.repeat(64)
+  const pod = { namespace: 'lab', name: 'db-0', uid: 'pod-uid', disposition: 'eligible', storage_fingerprint: digest }
+  const report = {
+    version: 1, tenant: 'lab', project: 'compute', account: cluster.account, region: cluster.region,
+    cluster_id: cluster.id, snapshot, ownership_revision: '3',
+    preview: { cordoned: true, node, outside_scope: 0, fingerprint: 'b'.repeat(64), pods: [pod] },
+  }
+  const parse = () => parseDrainReport(JSON.stringify(report), project, cluster, snapshot, node)
+  assert.equal(parse().pods[0].storage_fingerprint, digest)
+  pod.storage_fingerprint = 'invalid'
+  assert.equal(parse(), undefined)
+  delete pod.storage_fingerprint
+  pod.disposition = 'blocked'
+  pod.reason = 'persistent_volume_node_bound'
+  assert.deepEqual(parse(), { storageBlocked: true })
+  report.project = 'other'
+  assert.equal(parse(), undefined)
 })

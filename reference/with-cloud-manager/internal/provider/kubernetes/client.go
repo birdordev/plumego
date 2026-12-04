@@ -23,16 +23,17 @@ import (
 )
 
 type Config struct {
-	Endpoint          string                 `json:"endpoint"`
-	CA                string                 `json:"ca_pem"`
-	EndpointNetworks  []string               `json:"allowed_endpoint_cidrs,omitempty"`
-	Token             string                 `json:"bearer_token"`
-	TokenFile         string                 `json:"bearer_token_file,omitempty"`
-	ServiceAccount    *ServiceAccountBinding `json:"service_account,omitempty"`
-	IdentityNamespace string                 `json:"identity_namespace"`
-	IdentityUID       string                 `json:"identity_uid"`
-	Namespaces        []string               `json:"namespaces"`
-	tokenSource       *bearerFileSource
+	Endpoint                string                 `json:"endpoint"`
+	CA                      string                 `json:"ca_pem"`
+	EndpointNetworks        []string               `json:"allowed_endpoint_cidrs,omitempty"`
+	Token                   string                 `json:"bearer_token"`
+	TokenFile               string                 `json:"bearer_token_file,omitempty"`
+	ServiceAccount          *ServiceAccountBinding `json:"service_account,omitempty"`
+	IdentityNamespace       string                 `json:"identity_namespace"`
+	IdentityUID             string                 `json:"identity_uid"`
+	Namespaces              []string               `json:"namespaces"`
+	DrainPortableCSIDrivers []string               `json:"-"`
+	tokenSource             *bearerFileSource
 }
 
 type Client struct {
@@ -51,7 +52,7 @@ func NewClient(cfg Config) (*Client, error) {
 	endpoint, err := url.Parse(cfg.Endpoint)
 	if err != nil || strings.Contains(cfg.Endpoint, "#") || !validEndpoint(endpoint) ||
 		!provider.ValidWorkloadNamespace(cfg.IdentityNamespace) || !provider.ValidWorkloadUID(cfg.IdentityUID) ||
-		!ValidNamespaceScope(cfg.Namespaces) {
+		!ValidNamespaceScope(cfg.Namespaces) || !validDrainCSIDrivers(cfg.DrainPortableCSIDrivers) {
 		return nil, errors.New("invalid Kubernetes workload profile")
 	}
 	roots := x509.NewCertPool()
@@ -66,7 +67,8 @@ func NewClient(cfg Config) (*Client, error) {
 		binding := *cfg.ServiceAccount
 		cfg.ServiceAccount = &binding
 	}
-	cfg.Namespaces = append([]string(nil), cfg.Namespaces...)
+	cfg.Namespaces = slices.Clone(cfg.Namespaces)
+	cfg.DrainPortableCSIDrivers = slices.Clone(cfg.DrainPortableCSIDrivers)
 	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
 	networks, err := siteendpoint.Parse(cfg.EndpointNetworks)
 	if err != nil {

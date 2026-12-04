@@ -51,7 +51,7 @@ func workerMigrationGroups(cfg WorkerConfig) []workerMigrationGroup {
 		workerMigrationGroup{"workload operation cooldown schema is unavailable", []string{operations.WorkloadOperationCooldownMigration}},
 		workerMigrationGroup{"Kubernetes site rollout schema is unavailable", []string{operations.KubernetesSiteRolloutMigration}},
 		workerMigrationGroup{"Kubernetes node maintenance schema is unavailable", []string{
-			operations.NodeSchedulingMigration, operations.NodeDrainMigration, operations.NodeDrainAdmissionVersionMigration,
+			operations.NodeSchedulingMigration, operations.NodeDrainMigration, operations.NodeDrainAdmissionVersionMigration, operations.NodeDrainStorageMigration,
 		}},
 		workerMigrationGroup{"database backup operation schema is unavailable", []string{
 			operations.AlibabaDatabaseBackupMigration, operations.TencentDatabaseBackupMigration, operations.RDSDatabaseBackupEnginesMigration,

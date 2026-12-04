@@ -121,23 +121,27 @@ JSON
 
 报告的 `cordoned` 表示节点当前是否禁用调度。镜像 Pod 需要匹配节点拥有者才能跳过，DaemonSet 单独标记。未识别的控制器、正在终止的 Pod、`emptyDir`、`hostPath`、内联 CSI 或通用临时卷，以及过期、重叠、耗尽的 PDB 会列为阻塞。相同 PDB 的当前额度按稳定的 Pod 顺序分配，未分配额度的 Pod 可在工作负载恢复后重新预检。报告至多收集单节点 512 个 Pod 和每命名空间 128 个 PDB，超过上限、分页版本变化或授权变化会使整份报告失败。 [Kubernetes 节点维护](https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/) · [配置 PDB](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
 
+对允许命名空间中可驱逐 Pod 引用的 PVC，预检读取同命名空间的 PVC 及其绑定的 PV，核对两侧的名称、UID、绑定状态和资源版本。读取身份需要在允许的命名空间对 `persistentvolumeclaims` 执行 `get`，并有集群级 `persistentvolumes` 的 `get` 权限。无需授予存储对象的 `list` 或写权限。每轮至多检查 128 个不同 PVC，同一 PVC 在预检中只读取一次。越界命名空间仍只计数。
+
+带节点亲和性、`spec.local` 或 `spec.hostPath` 的 PV 会返回 `persistent_volume_node_bound`，涵盖 K3s 默认 `local-path`。找不到卷、权限不足、绑定不匹配或对象正在删除时返回 `persistent_volume_binding_unverified`。无节点亲和性的 NFS，或已验证可跨节点挂载的 CSI，可生成可批准的绑定摘要。CSI 驱动名须列入独立的 `node_drain_reader` 私有文件中的 `portable_csi_drivers`。其他来源返回 `persistent_volume_portability_unverified`。摘要只记录散列，报告省略 PV/PVC 的名称、路径、存储服务器和卷句柄。 [K3s 本地存储](https://docs.k3s.io/add-ons/storage) · [Kubernetes PersistentVolume](https://kubernetes.io/docs/reference/kubernetes-api/core/persistent-volume-v1/)
+
 有效的预检报告可包含阻塞，退出成功表示观测完成。候选项反映当时的策略和额度，后续执行仍须重新查询并经过驱逐 API 的准入检查。
 
-当 `preview.cordoned` 为 `false` 时，`preview.after_cordon_fingerprint` 根据同一份 Pod 和中断预算观测计算，并将面向执行的节点状态设为禁用调度。可用该值在维护前批准预期的驱逐计划。实际禁用调度后，重新预检并以当前 `preview.fingerprint` 与批准值核对。Pod 身份、影响范围或预算判定改变时须重新审批。禁用调度后的报告仍使用原有指纹格式。
+当 `preview.cordoned` 为 `false` 时，`preview.after_cordon_fingerprint` 根据同一份 Pod 和中断预算观测计算，并将面向执行的节点状态设为禁用调度。可用该值在维护前批准预期的驱逐计划。实际禁用调度后，重新预检并以当前 `preview.fingerprint` 与批准值核对。Pod 身份、存储绑定、影响范围或预算判定改变时须重新预检并审批。禁用调度后的报告仍使用原有指纹格式。
 
 #### 审批并执行节点驱逐
 
-执行 `cloud-manager migrate` 应用 `0317_kubernetes_node_drain` 和 `0318_node_drain_admission_version`，升级 API 和 Worker。在账号所属项目启用写入，为站点增加 `drain-node` 放量规则。先禁用节点调度，刷新集群和节点快照，再执行驱逐预检。
+停用旧驱逐 Worker 后运行 `cloud-manager migrate`，应用 `0317_kubernetes_node_drain`、`0318_node_drain_admission_version` 和 `0341_kubernetes_node_drain_storage`，再升级 API、控制台、预检 CLI 和 Worker。数据库从迁移后拒绝旧 Worker 登记新的驱逐派发。已登记的步骤继续按原 UID 只读对账，待派发的旧持久卷计划须重新预检。在账号所属项目启用写入，为站点增加 `drain-node` 放量规则。先禁用节点调度，刷新集群和节点快照，再执行驱逐预检。
 
 站点私有配置增加 `node_drain_writer`，指向独立的绝对路径。写入文件包含 `cloud_identity`、`credential_revision`、`bearer_token`、`allowed_node_names` 和 `allowed_namespaces`。在允许的命名空间为写入身份授予核心 API 的 `pods/eviction` 的 `create`，并授予锚点命名空间单资源 `get`。预检读取身份增加允许命名空间内目标 Pod 与其 ReplicaSet、StatefulSet、ReplicationController、Job 控制器的 `get`，以及非资源路径 `/version` 的 `get`。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [Eviction API](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/)
 
-控制台在已禁用调度的节点行提供「申请驱逐」，可粘贴同一项目和节点快照的预检报告。项目 API 为 `POST /v1/tenants/{tenant}/projects/{project}/kubernetes-nodes/drain`。请求携带 `Idempotency-Key` 和父集群归属版本 `If-Match`。请求体包含预检报告中的集群作用域、`snapshot`、节点 `uid` 和 `name`、`fingerprint`，以及所有待驱逐 Pod 的 `namespace`、`name` 和 `uid`。候选清单包含当前 PDB 额度已耗尽的 Pod，镜像 Pod 和 DaemonSet 已在预检中单列。
+控制台在已禁用调度的节点行提供「申请驱逐」，可粘贴同一项目和节点快照的预检报告。项目 API 为 `POST /v1/tenants/{tenant}/projects/{project}/kubernetes-nodes/drain`。请求携带 `Idempotency-Key` 和父集群归属版本 `If-Match`。请求体包含预检报告中的集群作用域、`snapshot`、节点 `uid` 和 `name`、`fingerprint`，以及所有待驱逐 Pod 的 `namespace`、`name` 和 `uid`。若预检为某个 Pod 输出 `storage_fingerprint`，须原样提交该字段。候选清单包含当前 PDB 额度已耗尽的 Pod，镜像 Pod 和 DaemonSet 已在预检中单列。
 
 ```sh
 cloud-manager operations drain-node TENANT PROJECT --idempotency-key node-drain-01 --if-match OWNERSHIP_REVISION < drain-request.json
 ```
 
-独立审批后，Worker 首次派发前重新验证预检指纹和完整候选清单，再按稳定顺序逐个执行。每次只处理一个 Pod，先保存派发账本，完成集群预检后，在发送请求前再次核对队列租约、审批、放量、凭据、恢复冻结和已登记的 Pod。已确认拦截且租约仍有效时，本次派发登记撤回，操作进入 `node_drain_dispatch_blocked` 待复核，之前的步骤保留。租约已失效时，接管 Worker 对已登记的步骤只读核对。明确收到 Eviction API 的 429 时，按响应等待后重试。响应丢失后先只读核对原 UID，原 Pod 离开后才继续。若节点有新增待驱逐 Pod，操作转入待复核。操作详情提供逐 Pod 进度和派发尝试次数。人工「重试观测」沿用已存计划，只执行读取核验。 [Eviction API 状态与终止流程](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/#how-api-initiated-eviction-works)
+独立审批后，Worker 首次派发前重新验证预检指纹和完整候选清单，再按稳定顺序逐个执行。每次只处理一个 Pod，复核该 Pod 的持久卷绑定并保存派发账本。发送前再次读取已绑定的存储对象，然后核对队列租约、审批、放量、凭据、恢复冻结和已登记的 Pod。驱逐 API 使用 Pod UID 和资源版本条件，平台通过独立只读请求核对 PVC/PV 资源版本。已确认拦截且租约仍有效时，本次派发登记撤回，操作进入 `node_drain_dispatch_blocked` 待复核，之前的步骤保留。租约已失效时，接管 Worker 对已登记的步骤只读核对。明确收到 Eviction API 的 429 时，按响应等待后重试。响应丢失后先只读核对原 UID，原 Pod 离开后才继续。若节点有新增待驱逐 Pod，操作转入待复核。操作详情提供逐 Pod 进度和派发尝试次数。人工「重试观测」沿用已存计划，只执行读取核验。 [Eviction API 状态与终止流程](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/#how-api-initiated-eviction-works)
 
 #### 核对节点驱逐的发布证据
 

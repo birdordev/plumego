@@ -1,4 +1,6 @@
 {
+  "kubernetes.drain.storage_blocked": "預檢發現綁定節點或無法驗證的持久磁碟區。請查看報告中的受阻 Pod，處理儲存後重新預檢。",
+  "kubernetes.drain.storage_bound": "已記錄持久磁碟區繫結",
   "kubernetes.drain.absent": "原有 Pod 已離開",
   "kubernetes.drain.action": "申請驅逐",
   "kubernetes.drain.armed": "等待驅逐確認",

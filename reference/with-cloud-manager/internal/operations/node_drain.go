@@ -18,6 +18,7 @@ const drainNode = "drain-node"
 const nodeDrainTopic = "cmp.kubernetes.node-drain.v1"
 const NodeDrainMigration = "0317_kubernetes_node_drain"
 const NodeDrainAdmissionVersionMigration = "0318_node_drain_admission_version"
+const NodeDrainStorageMigration = "0341_kubernetes_node_drain_storage"
 const NodeDrainObserved = "node_drain_observed"
 const NodeDrainBodyLimit = 320 << 10
 const maxNodeDrainSteps = 512
@@ -36,13 +37,14 @@ type NodeDrainInput struct {
 }
 
 type NodeDrainPodRef struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-	UID       string `json:"uid"`
+	Namespace          string `json:"namespace"`
+	Name               string `json:"name"`
+	UID                string `json:"uid"`
+	StorageFingerprint string `json:"storage_fingerprint,omitempty"`
 }
 
 func (p NodeDrainPodRef) target(node provider.NodeDrainTarget) provider.PodEvictionTarget {
-	return provider.PodEvictionTarget{Node: node, Namespace: p.Namespace, Name: p.Name, UID: p.UID}
+	return provider.PodEvictionTarget{Node: node, Namespace: p.Namespace, Name: p.Name, UID: p.UID, StorageFingerprint: p.StorageFingerprint}
 }
 
 func (input NodeDrainInput) normalize() ([]NodeDrainPodRef, error) {
@@ -112,8 +114,8 @@ func (s Store) SubmitNodeDrain(ctx context.Context, token string, scope identity
 					id, input.UID, input.Name, input.Snapshot, input.Fingerprint, version.Version, version.ObservedAt); err != nil {
 					return err
 				}
-				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_node_drain_steps (operation_id,ordinal,namespace,pod_name,pod_uid)
-					SELECT $1,entry.ordinal,entry.pod->>'namespace',entry.pod->>'name',entry.pod->>'uid'
+				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_node_drain_steps (operation_id,ordinal,namespace,pod_name,pod_uid,storage_fingerprint)
+					SELECT $1,entry.ordinal,entry.pod->>'namespace',entry.pod->>'name',entry.pod->>'uid',COALESCE(entry.pod->>'storage_fingerprint','')
 					FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entry(pod,ordinal)`, id, string(rows))
 				return err
 			}, nil

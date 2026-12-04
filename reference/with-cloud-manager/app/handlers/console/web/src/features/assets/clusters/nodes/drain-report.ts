@@ -8,6 +8,7 @@ const pod = z.object({
   uid: z.string().min(1).max(128),
   disposition: z.enum(['eligible', 'skipped', 'blocked']),
   reason: z.string().optional(),
+  storage_fingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 })
 
 const report = z.object({
@@ -46,10 +47,13 @@ export function parseDrainReport(value: FormDataEntryValue | null, base: string,
     source.snapshot !== snapshot || source.ownership_revision !== String(cluster.ownership_revision) ||
     source.preview.node.uid !== node.uid || source.preview.node.name !== node.name) return
   const candidates = source.preview.pods.filter((item) => item.disposition !== 'skipped')
+  if (candidates.some((item) => item.disposition === 'blocked' && item.reason?.startsWith('persistent_volume_'))) {
+    return { storageBlocked: true }
+  }
   if (candidates.length === 0 || candidates.some((item) => item.disposition === 'blocked' && item.reason !== 'disruption_budget_exhausted')) return
   return {
     account: cluster.account, region: cluster.region, asset_id: cluster.id, snapshot,
     uid: node.uid, name: node.name, fingerprint: source.preview.fingerprint,
-    pods: candidates.map(({ namespace, name, uid }) => ({ namespace, name, uid })),
+    pods: candidates.map(({ namespace, name, uid, storage_fingerprint }) => ({ namespace, name, uid, storage_fingerprint })),
   }
 }
