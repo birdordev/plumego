@@ -104,21 +104,33 @@ func (o nodeObject) project() (provider.ClusterNode, bool) {
 	if (o.Version != "" && o.Version != "v1") || (o.Kind != "" && o.Kind != "Node") || o.Metadata.Namespace != "" {
 		return provider.ClusterNode{}, false
 	}
-	ready := ""
+	node := provider.ClusterNode{UID: o.Metadata.UID, Name: o.Metadata.Name, Unschedulable: o.Spec.Unschedulable,
+		Kubelet: o.Status.NodeInfo.KubeletVersion, Capacity: nodeResources(o.Status.Capacity), Allocatable: nodeResources(o.Status.Allocatable)}
 	for _, condition := range o.Status.Conditions {
-		if condition.Type != "Ready" {
+		var value *string
+		switch condition.Type {
+		case "Ready":
+			value = &node.Ready
+		case "MemoryPressure":
+			value = &node.Conditions.MemoryPressure
+		case "DiskPressure":
+			value = &node.Conditions.DiskPressure
+		case "PIDPressure":
+			value = &node.Conditions.PIDPressure
+		case "NetworkUnavailable":
+			value = &node.Conditions.NetworkUnavailable
+		default:
 			continue
 		}
-		if ready != "" || condition.Status == "" {
+		if *value != "" || condition.Status == "" {
 			return provider.ClusterNode{}, false
 		}
-		ready = condition.Status
+		*value = condition.Status
 	}
-	if ready == "" {
-		ready = "Unknown"
+	if node.Ready == "" {
+		node.Ready = "Unknown"
 	}
-	return provider.ClusterNode{UID: o.Metadata.UID, Name: o.Metadata.Name, Ready: ready, Unschedulable: o.Spec.Unschedulable,
-		Kubelet: o.Status.NodeInfo.KubeletVersion, Capacity: nodeResources(o.Status.Capacity), Allocatable: nodeResources(o.Status.Allocatable)}, true
+	return node, true
 }
 
 func nodeResources(resources map[string]string) provider.NodeResources {

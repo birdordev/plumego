@@ -17,6 +17,7 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = {
   instance_power_drift: translate('ui.project_instance_power_drift'),
   bare_metal_health: translate('ui.bare_metal_health_alert'),
   kubernetes_node_not_ready: translate('ui.kubernetes_node_not_ready'),
+  kubernetes_node_condition: translate('ui.kubernetes_node_condition'),
   billing_budget_warning: translate('ui.budget_early_warning'),
   billing_budget_exceeded: translate('ui.reached_budget_level'),
 }
@@ -28,6 +29,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
   }
   if (rule === 'kubernetes_node_not_ready') {
     if (reason === 'aligned') return translate('ui.kubernetes_node_ready_again')
+    if (reason === 'monitoring_ended') return translate('ui.kubernetes_node_monitoring_ended')
+  }
+  if (rule === 'kubernetes_node_condition') {
+    if (reason === 'aligned') return translate('ui.kubernetes_node_condition_recovered')
     if (reason === 'monitoring_ended') return translate('ui.kubernetes_node_monitoring_ended')
   }
   if (rule === 'bare_metal_health') {
@@ -51,7 +56,18 @@ export function bareMetalAlertSource(rule: string, source: string | undefined) {
 }
 
 export function alertTitle(rule: string, source: string | undefined) {
-  return bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
+  return nodeConditionAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
+}
+
+const conditionSources: Readonly<Partial<Record<string, string>>> = {
+  memory_pressure: translate('kubernetes.nodes.memory_pressure'),
+  disk_pressure: translate('kubernetes.nodes.disk_pressure'),
+  pid_pressure: translate('kubernetes.nodes.pid_pressure'),
+  network_unavailable: translate('kubernetes.nodes.network_unavailable'),
+}
+
+export function nodeConditionAlertSource(rule: string, source: string | undefined) {
+  if (rule === 'kubernetes_node_condition' && source) return conditionSources[source]
 }
 
 export const databaseAlertFindings: Readonly<Partial<Record<string, string>>> = {

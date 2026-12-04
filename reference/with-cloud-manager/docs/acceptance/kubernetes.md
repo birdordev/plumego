@@ -53,6 +53,19 @@ sh app/integration/cloud/testdata/kubernetes-site-node-alert-supervisor.sh \
 
 其他专用集群可直接运行 `TestAcceptanceLiveKubernetesSiteNodeAlerts`，将 `CLOUD_MANAGER_TEST_KUBERNETES_NODE_FAULT_DIRECTORY` 指向权限为 `0700` 的空目录。故障管理进程监听 `interrupt-agent` 和 `restore-agent` 文件，在对应时刻中断及恢复测试 Agent 的心跳，并在退出时恢复节点。测试通过目标站点的新快照确认结果。验收结束后销毁临时集群及私有令牌配置。
 
+### 验证节点压力与网络条件
+
+沿用前述双节点集群、只读节点身份和隔离的 PostgreSQL。从云管模块执行以下命令。本用例读取真实 API Server，核对两个节点均上报内存、磁盘及进程号压力，并检查新鲜快照中每个 True 条件都产生对应节点告警。网络条件按集群实际报告处理。
+
+```sh
+export CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json
+export CLOUD_MANAGER_TEST_DATABASE_URL=postgresql://localhost/test
+CLOUD_MANAGER_TEST_KUBERNETES_NODE_CONDITIONS=1 \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteNodeConditions$' -v
+```
+
+TLS 夹具中的 `TestAcceptanceKubernetesSiteNodes` 和 `TestAcceptanceKubernetesSiteNodeConditionAlerts` 覆盖重复条件保留上一份完整快照、同一节点多条件独立告警、确定恢复、未知及缺失保留告警、同名节点替换和项目隔离。
+
 ### 验证 StatefulSet 数据卷保留
 
 在同一专用测试集群应用 [StatefulSet 和本地卷清单](../../app/integration/cloud/testdata/kubernetes-site-statefulset.yaml)。应用前在测试节点内准备两个空目录，路径与清单中两个 PV 的 `local.path` 一致，并给该节点添加 `cloud-manager.plumego.io/acceptance-storage=true` 标签。等待 `acceptance-retain-0` 和 `acceptance-delete-0` 就绪，两份 PVC 均已绑定。清单依赖前述读写 ServiceAccount。 [Kubernetes 本地卷](https://kubernetes.io/docs/concepts/storage/volumes/#local)

@@ -1,4 +1,13 @@
 {
+  "kubernetes.nodes.condition_active": "異常",
+  "kubernetes.nodes.condition_active_count": "{{0}} 項異常",
+  "kubernetes.nodes.condition_inactive": "正常",
+  "kubernetes.nodes.condition_unreported": "未回報",
+  "kubernetes.nodes.conditions": "節點條件",
+  "kubernetes.nodes.disk_pressure": "磁碟壓力",
+  "kubernetes.nodes.memory_pressure": "記憶體壓力",
+  "kubernetes.nodes.network_unavailable": "網路無法使用",
+  "kubernetes.nodes.pid_pressure": "程序識別碼壓力",
   "kubernetes.nodes.cordon": "停用排程",
   "kubernetes.nodes.cpu": "可分配 CPU",
   "kubernetes.nodes.kubelet": "Kubelet 版本",

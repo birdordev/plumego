@@ -10,13 +10,21 @@ import (
 const MaxClusterNodes = 2000
 
 type ClusterNode struct {
-	UID           string        `json:"uid"`
-	Name          string        `json:"name"`
-	Ready         string        `json:"ready"`
-	Unschedulable bool          `json:"unschedulable"`
-	Kubelet       string        `json:"kubelet_version,omitempty"`
-	Capacity      NodeResources `json:"capacity,omitzero"`
-	Allocatable   NodeResources `json:"allocatable,omitzero"`
+	UID           string         `json:"uid"`
+	Name          string         `json:"name"`
+	Ready         string         `json:"ready"`
+	Unschedulable bool           `json:"unschedulable"`
+	Kubelet       string         `json:"kubelet_version,omitempty"`
+	Capacity      NodeResources  `json:"capacity,omitzero"`
+	Allocatable   NodeResources  `json:"allocatable,omitzero"`
+	Conditions    NodeConditions `json:"conditions,omitzero"`
+}
+
+type NodeConditions struct {
+	MemoryPressure     string `json:"memory_pressure,omitempty"`
+	DiskPressure       string `json:"disk_pressure,omitempty"`
+	PIDPressure        string `json:"pid_pressure,omitempty"`
+	NetworkUnavailable string `json:"network_unavailable,omitempty"`
 }
 
 type NodeResources struct {
@@ -55,8 +63,21 @@ func NormalizeClusterNodes(nodes []ClusterNode) error {
 
 func (n ClusterNode) Valid() bool {
 	return ValidWorkloadUID(n.UID) && ValidWorkloadName(n.Name) &&
-		(n.Ready == "True" || n.Ready == "False" || n.Ready == "Unknown") &&
-		(n.Kubelet == "" || ValidKubernetesGitVersion(n.Kubelet)) && n.Capacity.valid() && n.Allocatable.valid()
+		validNodeCondition(n.Ready) && (n.Kubelet == "" || ValidKubernetesGitVersion(n.Kubelet)) &&
+		n.Capacity.valid() && n.Allocatable.valid() && n.Conditions.valid()
+}
+
+func validNodeCondition(value string) bool {
+	return value == "True" || value == "False" || value == "Unknown"
+}
+
+func (c NodeConditions) valid() bool {
+	for _, value := range [...]string{c.MemoryPressure, c.DiskPressure, c.PIDPressure, c.NetworkUnavailable} {
+		if value != "" && !validNodeCondition(value) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r NodeResources) valid() bool {

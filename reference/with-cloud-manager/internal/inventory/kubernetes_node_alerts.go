@@ -20,7 +20,7 @@ const kubernetesNodeAlertEvidence = `WITH monitored AS MATERIALIZED (
 	JOIN cmp_inventory_objects AS o ON (o.scope_id,o.external_id)=(s.scope_id,schedule.target_id)
 	LEFT JOIN cmp_cluster_nodes AS snapshot ON (snapshot.scope_id,snapshot.external_id)=(o.scope_id,o.external_id)` +
 	directInventoryOwnershipJoins + `
-	WHERE s.tenant_id=$1 AND a.project_id=$2 AND a.provider='kubernetes-site' AND a.mode<>'suspended'
+	WHERE s.tenant_id=$1 AND a.project_id=$2 AND a.provider='kubernetes-site' AND a.mode NOT IN ('suspended','revoked')
 		AND schedule.kind='kubernetes-nodes' AND schedule.enabled AND o.removed_at IS NULL AND (` + directAssetVisibility + `)
 )`
 

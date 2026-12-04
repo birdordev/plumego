@@ -42,9 +42,14 @@ func startLiveNodeAlertReceiver(t *testing.T, db *sql.DB) <-chan liveNodeAlertDe
 		if err != nil || json.Unmarshal(signed.Body, &event) != nil || r.Method != http.MethodPost ||
 			r.Header.Get("X-Webhook-Id") != destination || event.ID == "" || event.ID != r.Header.Get("X-Webhook-Delivery") ||
 			event.Type != r.Header.Get("X-Webhook-Event") || event.SchemaVersion != 1 ||
-			event.Tenant != "tenant" || event.Project != "finance" || event.Rule != alerts.KubernetesNodeNotReadyRule {
+			event.Tenant != "tenant" || event.Project != "finance" ||
+			(event.Rule != alerts.KubernetesNodeNotReadyRule && event.Rule != alerts.KubernetesNodeConditionRule) {
 			t.Error("live node notification did not match the signed project contract")
 			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if event.Rule == alerts.KubernetesNodeConditionRule {
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		event.PayloadSHA256 = sha256.Sum256(signed.Body)

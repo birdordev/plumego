@@ -6,7 +6,7 @@ import { openDetail } from '../../shared/detail/store'
 import { useDetailAction } from '../../shared/detail/useDetailAction'
 import { useResourceRead } from '../../shared/api/useResourceRead'
 import { workspaceHref } from '../../shared/navigation/workspace-link'
-import { alertRules, bareMetalAlertSource, bucketAlertFindings, databaseAlertFindings, alertResolutionLabel, queueAlertSources } from './labels'
+import { alertRules, bareMetalAlertSource, bucketAlertFindings, databaseAlertFindings, alertResolutionLabel, nodeConditionAlertSource, queueAlertSources } from './labels'
 import { kinds } from '../assets/labels'
 import { statuses } from '../../shared/display/status-labels'
 import { timestamp } from '../../shared/display/time'
@@ -47,7 +47,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const isCacheAlert = alert.rule === 'cache_backup_coverage'
   const isPowerAlert = alert.rule === 'instance_power_drift'
   const isBareMetalAlert = alert.rule === 'bare_metal_health'
-  const isNodeAlert = alert.rule === 'kubernetes_node_not_ready'
+  const isNodeAlert = alert.rule === 'kubernetes_node_not_ready' || alert.rule === 'kubernetes_node_condition'
   const project = sessionSnapshot()?.project.id
   const bucketReport = finding && project
     ? workspaceHref(project, 'bucket-protection', new URLSearchParams({ account: alert.account, finding }).toString())
@@ -73,7 +73,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const powerSource = isPowerAlert ? translate('ui.instance_power_drifted') : undefined
   const bucketSource = finding === 'acl_public' || finding === 'public_access_block_incomplete' ? alertRules[alert.rule] : undefined
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
-  const nodeSource = isNodeAlert ? translate('ui.kubernetes_node_not_ready') : undefined
+  const nodeSource = isNodeAlert ? nodeConditionAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
   const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? nodeSource ?? bareMetalAlertSource(alert.rule, alert.source_status) ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
   const scope = alert.budget_scope

@@ -18,6 +18,7 @@ const rules = [
   ['instance_power_drift', translate('ui.project_instance_power_drift')],
   ['bare_metal_health', translate('ui.bare_metal_health_alert')],
   ['kubernetes_node_not_ready', translate('ui.kubernetes_node_not_ready')],
+  ['kubernetes_node_condition', translate('ui.kubernetes_node_condition')],
 ] as const
 
 const billingRules = [

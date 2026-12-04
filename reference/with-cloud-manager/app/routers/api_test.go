@@ -353,6 +353,12 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := alerts.MigrateInventoryResolution(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	if err := alertservice.RunController(t.Context(), db); err == nil {
+		t.Fatal("alert controller started before the node condition migration")
+	}
+	if err := alerts.MigrateKubernetesNodeConditions(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	if err := operations.MigrateDatabaseBackupCreation(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +448,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		operations.WorkloadOperationCooldownMigration, operations.KubernetesSiteRolloutMigration, operations.NodeSchedulingMigration,
 		operations.NodeDrainMigration, operations.NodeDrainAdmissionVersionMigration, operations.NodeSchedulingAdmissionVersionMigration, operations.RedfishPowerEvidenceMigration, operations.RedfishPXEEvidenceMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
-		alerts.BucketProtectionMigration, alerts.BucketPublicAccessBlockAlertsMigration, alerts.InstancePowerDriftMigration, alerts.BareMetalHealthMigration, alerts.KubernetesNodeAlertsMigration, alerts.InventoryResolutionMigration, inventory.TagPolicyAlertsMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
+		alerts.BucketProtectionMigration, alerts.BucketPublicAccessBlockAlertsMigration, alerts.InstancePowerDriftMigration, alerts.BareMetalHealthMigration, alerts.KubernetesNodeAlertsMigration, alerts.InventoryResolutionMigration, alerts.KubernetesNodeConditionsMigration, inventory.TagPolicyAlertsMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
 		operations.CacheBackupCreationMigration, operations.TencentCacheBackupMigration, operations.AlibabaCacheBackupMigration, operations.AlibabaCacheBackupCheckpointsMigration, operations.CacheRecoveryMigration, operations.AlibabaCacheRecoveryMigration, operations.HuaweiCacheRecoveryMigration, operations.AlibabaClassicCacheRecoveryMigration, operations.CacheRecoverySourcesMigration, operations.HuaweiClusterCacheRecoveryMigration, operations.BucketPublicAccessBlockEnableMigration, operations.DatabaseBackupCreationMigration, operations.AlibabaDatabaseBackupMigration, operations.TencentDatabaseBackupMigration, operations.RDSDatabaseBackupEnginesMigration, operations.DatabaseRecoveryBackupsMigration, operations.HuaweiDatabaseRecoveryEnginesMigration, operations.TencentPostgresRecoveryMigration, operations.AlibabaPostgresRecoveryMigration, operations.AlibabaSQLServerRecoveryMigration, operations.TencentSQLServerRecoveryMigration, operations.TencentSQLServerPointRecoveryMigration, operations.TencentSQLServerSelectedRecoveryMigration, operations.TencentSQLServerFileRecoveryMigration, operations.TencentSQLServerRegionalRecoveryMigration, operations.TencentSQLServerRegionalPointRecoveryMigration, operations.TencentSQLServerRegionalFileRecoveryMigration,
 		operations.FirstLeaseMigration, operations.QueueSnapshotMigration, alerts.OperationQueueMigration, operations.QueueFindingsMigration,
 		operations.ObservationQueueRepairMigration, operations.PowerObservationMigration, inventory.VolumeInventoryMigration, operations.VolumeResizeMigration, operations.VolumeCreationMigration, operations.VolumeReleaseMigration, inventory.InstanceTypeInventoryMigration, inventory.BareMetalInventoryMigration, operations.InstanceResizeMigration, inventory.InstanceResizeOptionsMigration, operations.BucketVersioningMigration, operations.BucketEncryptionEnableMigration, operations.DNSRecordUpdateMigration, billing.AllocationPublishMigration, inventory.DatabaseBackupsMigration, inventory.DatabaseRestoreWindowsMigration, operations.DatabaseRecoveryMigration, inventory.DatabaseProtectionMigration, alerts.DatabaseProtectionMigration,

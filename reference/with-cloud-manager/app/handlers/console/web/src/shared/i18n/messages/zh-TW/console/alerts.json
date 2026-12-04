@@ -19,6 +19,8 @@
   "ui.kubernetes_node_monitoring_ended": "節點監控已結束",
   "ui.inventory_collection_restored": "盤點收集已恢復",
   "ui.kubernetes_node_not_ready": "Kubernetes 節點未就緒",
+  "ui.kubernetes_node_condition": "Kubernetes 節點條件異常",
+  "ui.kubernetes_node_condition_recovered": "節點條件已恢復",
   "ui.kubernetes_node_ready_again": "節點已恢復就緒",
   "ui.label_rule_version": "標籤規則版本",
   "ui.not_recovered": "未恢復",

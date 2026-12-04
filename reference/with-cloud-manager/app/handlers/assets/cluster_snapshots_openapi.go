@@ -8,11 +8,20 @@ func ClusterNodesOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
 	resources := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"cpu": openapi.String, "memory": openapi.String, "pods": openapi.String, "ephemeral_storage": openapi.String,
 	}}
+	conditions := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"memory_pressure": openapi.String, "disk_pressure": openapi.String, "pid_pressure": openapi.String,
+		"network_unavailable": openapi.String,
+	}}
 	item := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"uid": openapi.String, "name": openapi.String, "ready": openapi.String,
 		"unschedulable": openapi.Boolean, "kubelet_version": openapi.String, "capacity": resources, "allocatable": resources,
+		"conditions": conditions,
 	}}
-	return clusterSnapshotOpenAPI("readProjectClusterNodes", "nodes", "nodes", item, readAuth)
+	op := clusterSnapshotOpenAPI("readProjectClusterNodes", "nodes", "nodes", item, readAuth)
+	ok := op.Responses["200"]
+	ok.Description += ". Reported conditions are True, False or Unknown. Unreported conditions are omitted."
+	op.Responses["200"] = ok
+	return op
 }
 
 func ClusterNodePoolsOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {

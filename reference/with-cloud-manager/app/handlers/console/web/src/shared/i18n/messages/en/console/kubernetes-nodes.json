@@ -1,4 +1,13 @@
 {
+  "kubernetes.nodes.condition_active": "Active",
+  "kubernetes.nodes.condition_active_count": "Active conditions ({{0}})",
+  "kubernetes.nodes.condition_inactive": "Normal",
+  "kubernetes.nodes.condition_unreported": "Unreported",
+  "kubernetes.nodes.conditions": "Node conditions",
+  "kubernetes.nodes.disk_pressure": "Disk pressure",
+  "kubernetes.nodes.memory_pressure": "Memory pressure",
+  "kubernetes.nodes.network_unavailable": "Network unavailable",
+  "kubernetes.nodes.pid_pressure": "PID pressure",
   "kubernetes.nodes.cordon": "Disable scheduling",
   "kubernetes.nodes.cpu": "Allocatable CPU",
   "kubernetes.nodes.kubelet": "Kubelet version",

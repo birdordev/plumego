@@ -19,6 +19,8 @@
   "ui.kubernetes_node_monitoring_ended": "Node monitoring ended",
   "ui.inventory_collection_restored": "Inventory collection recovered",
   "ui.kubernetes_node_not_ready": "Kubernetes node not ready",
+  "ui.kubernetes_node_condition": "Kubernetes node condition alert",
+  "ui.kubernetes_node_condition_recovered": "Node condition recovered",
   "ui.kubernetes_node_ready_again": "Node is ready again",
   "ui.label_rule_version": "Label rule version",
   "ui.not_recovered": "Not recovered",

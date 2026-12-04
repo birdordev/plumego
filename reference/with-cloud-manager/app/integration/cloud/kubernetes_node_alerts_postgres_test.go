@@ -19,36 +19,7 @@ import (
 )
 
 func TestAcceptanceKubernetesSiteNodeAlerts(t *testing.T) {
-	db, api := setupBillingSummary(t)
-	const ref = "fixture/site-node-alerts"
-	var fixture siteNodeFixture
-	kubernetesAPI := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
-	profile, path := saveLocalKubernetesFixture(t, ref, kubernetesAPI)
-	profile.NodeReader = filepath.Join(filepath.Dir(path), "nodes.json")
-	saveWorkloadProfile(t, path, profile)
-	saveWorkloadProfile(t, profile.NodeReader, cloud.SiteNodeProfile{CloudIdentity: "kubernetes-site:anchor-uid:dev-local",
-		CredentialRevision: 2, Token: nodeBearer})
-	accounts := projectBudgetRoot + "/cloud-accounts"
-	scheduleResponse(t, api, http.MethodPost, accounts, summaryAdmin, "",
-		`{"id":"dev-kube","provider":"kubernetes-site","credential_ref":"`+ref+`"}`, http.StatusCreated)
-	for _, args := range [][]string{
-		{"verify-kubernetes-site", "tenant", localKubeAccount},
-		{"scan-kubernetes-site", "tenant", localKubeAccount, localKubeSite, "kubernetes-cluster"},
-	} {
-		if err := cloud.RunKubernetesSite(t.Context(), db, args, path); err != nil {
-			t.Fatal(err)
-		}
-	}
-	execBillingSummary(t, db, `INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('tenant','dev-kube','shared');
-		INSERT INTO cmp_operation_event_sinks (sink_id,tenant_id,project_id,endpoint_hash,include_alerts) VALUES
-		('kube-owner','tenant','finance',decode(repeat('71',32),'hex'),true),
-		('kube-shared','tenant','shared',decode(repeat('72',32),'hex'),true)`)
-	const plan = `{"kind":"kubernetes-nodes","region":"dev-local","target_id":"anchor-uid","enabled":true,"interval_seconds":60}`
-	schedule := decodeSchedule(t, scheduleResponse(t, api, http.MethodPost, accounts+"/dev-kube/inventory-schedules",
-		summaryAdmin, "", plan, http.StatusCreated))
-	stop, wait := runManagedSchedule(t, db, cloud.InventoryScheduleExecutor(db, map[string]string{ref: path}, nil))
-	defer func() { stop(); wait() }()
-	waitSiteScheduleOutcome(t, db, schedule.ID, "success")
+	db, api, fixture, scheduleID := prepareKubernetesSiteNodeAlertFixture(t)
 
 	const rule = alerts.KubernetesNodeNotReadyRule
 	evaluator := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
@@ -89,8 +60,8 @@ func TestAcceptanceKubernetesSiteNodeAlerts(t *testing.T) {
 	observe := func(uid, ready, outcome string) {
 		t.Helper()
 		fixture.secondNode.Store(&provider.ClusterNode{UID: uid, Name: "agent-a", Ready: ready})
-		execBillingSummary(t, db, `UPDATE cmp_inventory_schedules SET next_at=statement_timestamp(),last_outcome=NULL WHERE schedule_id=$1::bigint`, schedule.ID)
-		waitSiteScheduleOutcome(t, db, schedule.ID, outcome)
+		execBillingSummary(t, db, `UPDATE cmp_inventory_schedules SET next_at=statement_timestamp(),last_outcome=NULL WHERE schedule_id=$1::bigint`, scheduleID)
+		waitSiteScheduleOutcome(t, db, scheduleID, outcome)
 	}
 
 	const reject = `ALTER TABLE cmp_operation_event_outbox ADD CONSTRAINT fixture_reject_node_event
@@ -151,6 +122,41 @@ func TestAcceptanceKubernetesSiteNodeAlerts(t *testing.T) {
 		t.Fatal("an old credential revision resolved the incident")
 	}
 	checkNodeAlertDelivery(t, db, api, replacement)
+}
+
+func prepareKubernetesSiteNodeAlertFixture(t *testing.T) (*sql.DB, http.Handler, *siteNodeFixture, string) {
+	t.Helper()
+	db, api := setupBillingSummary(t)
+	const ref = "fixture/site-node-alerts"
+	fixture := &siteNodeFixture{}
+	kubernetesAPI := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
+	profile, path := saveLocalKubernetesFixture(t, ref, kubernetesAPI)
+	profile.NodeReader = filepath.Join(filepath.Dir(path), "nodes.json")
+	saveWorkloadProfile(t, path, profile)
+	saveWorkloadProfile(t, profile.NodeReader, cloud.SiteNodeProfile{CloudIdentity: "kubernetes-site:anchor-uid:dev-local",
+		CredentialRevision: 2, Token: nodeBearer})
+	accounts := projectBudgetRoot + "/cloud-accounts"
+	scheduleResponse(t, api, http.MethodPost, accounts, summaryAdmin, "",
+		`{"id":"dev-kube","provider":"kubernetes-site","credential_ref":"`+ref+`"}`, http.StatusCreated)
+	for _, args := range [][]string{
+		{"verify-kubernetes-site", "tenant", localKubeAccount},
+		{"scan-kubernetes-site", "tenant", localKubeAccount, localKubeSite, "kubernetes-cluster"},
+	} {
+		if err := cloud.RunKubernetesSite(t.Context(), db, args, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	execBillingSummary(t, db, `INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('tenant','dev-kube','shared');
+		INSERT INTO cmp_operation_event_sinks (sink_id,tenant_id,project_id,endpoint_hash,include_alerts) VALUES
+		('kube-owner','tenant','finance',decode(repeat('71',32),'hex'),true),
+		('kube-shared','tenant','shared',decode(repeat('72',32),'hex'),true)`)
+	const plan = `{"kind":"kubernetes-nodes","region":"dev-local","target_id":"anchor-uid","enabled":true,"interval_seconds":60}`
+	schedule := decodeSchedule(t, scheduleResponse(t, api, http.MethodPost, accounts+"/dev-kube/inventory-schedules",
+		summaryAdmin, "", plan, http.StatusCreated))
+	stop, wait := runManagedSchedule(t, db, cloud.InventoryScheduleExecutor(db, map[string]string{ref: path}, nil))
+	t.Cleanup(func() { stop(); wait() })
+	waitSiteScheduleOutcome(t, db, schedule.ID, "success")
+	return db, api, fixture, schedule.ID
 }
 
 func checkNodeAlertDelivery(t *testing.T, db *sql.DB, api http.Handler, expected alerts.Alert) {
