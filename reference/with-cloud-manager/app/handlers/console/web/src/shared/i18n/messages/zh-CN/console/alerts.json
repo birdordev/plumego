@@ -17,6 +17,7 @@
   "ui.inventory_data_is_stale": "盘点数据过期",
   "ui.kubernetes_alert_node_uid": "节点 UID",
   "ui.kubernetes_node_monitoring_ended": "节点监控已结束",
+  "ui.inventory_collection_restored": "盘点采集已恢复",
   "ui.kubernetes_node_not_ready": "Kubernetes 节点未就绪",
   "ui.kubernetes_node_ready_again": "节点已恢复就绪",
   "ui.label_rule_version": "标签规则版本",

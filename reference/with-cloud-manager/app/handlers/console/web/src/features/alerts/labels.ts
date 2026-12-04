@@ -22,6 +22,10 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = {
 }
 
 export function alertResolutionLabel(rule: string, reason: string | undefined) {
+  if (rule === 'scan_failures' || rule === 'scan_stale') {
+    if (reason === 'aligned') return translate('ui.inventory_collection_restored')
+    if (reason === 'monitoring_ended') return translate('ui.power_alert_monitoring_ended')
+  }
   if (rule === 'kubernetes_node_not_ready') {
     if (reason === 'aligned') return translate('ui.kubernetes_node_ready_again')
     if (reason === 'monitoring_ended') return translate('ui.kubernetes_node_monitoring_ended')

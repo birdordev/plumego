@@ -73,6 +73,12 @@ func TestAcceptanceAlertMigrationWithOperationBacklog(t *testing.T) {
 
 func TestAcceptanceSignedAlertDelivery(t *testing.T) {
 	db, ctx := openDeliveryTestDB(t), t.Context()
+	if err := alerts.MigrateInstancePowerDrift(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := alerts.MigrateInventoryResolution(ctx, db); err != nil {
+		t.Fatal(err)
+	}
 	exec := func(statement string, args ...any) {
 		t.Helper()
 		if _, err := db.ExecContext(ctx, statement, args...); err != nil {
@@ -91,6 +97,7 @@ func TestAcceptanceSignedAlertDelivery(t *testing.T) {
 	type delivered struct {
 		ID, Type, Rule, Tenant, Project string
 		AlertID                         string `json:"alert_id"`
+		ResolutionReason                string `json:"resolution_reason"`
 		SchemaVersion                   int    `json:"schema_version"`
 		Revision                        int64  `json:"revision"`
 	}
@@ -183,12 +190,13 @@ func TestAcceptanceSignedAlertDelivery(t *testing.T) {
 	if replay := step(); replay.event.ID != initial.event.ID || !bytes.Equal(replay.body, initial.body) {
 		t.Fatal("alert retry changed identity or payload")
 	}
-	exec(`UPDATE cmp_inventory_schedules SET failures=0,last_outcome='success';
+	exec(`UPDATE cmp_inventory_schedules SET failures=0,last_outcome='success',last_finished_at=statement_timestamp(),
+	        last_verified_success_at=statement_timestamp(),last_verified_success_revision=1;
 	      UPDATE cmp_project_alert_checks SET next_at=statement_timestamp();`)
 	evaluate()
 	recovery := step()
 	if recovery.event.Type != "project.alert.resolved" || recovery.event.AlertID != initial.event.AlertID ||
-		recovery.event.ID == initial.event.ID || recovery.event.Revision != 2 {
+		recovery.event.ID == initial.event.ID || recovery.event.Revision != 2 || recovery.event.ResolutionReason != "aligned" {
 		t.Fatalf("inconsistent recovery: %+v", recovery.event)
 	}
 	if worked, err := publisher.step(ctx, PublisherLive); err != nil || worked {

@@ -915,7 +915,7 @@ func alertOpenAPI(hints map[string]openapi.Op, operation func(string, string, st
 		{Name: "limit", In: "query", Schema: openapi.Integer},
 	}
 	list.Responses["400"] = openapi.Response{Description: "Invalid filter or continuation position"}
-	get := operation("getProjectAlert", "200", "Alert details and the current revision ETag. A kubernetes_node_not_ready alert includes the cluster asset_id and node_uid. Power drift, cache backup coverage and bare_metal_health alerts also include asset_id. These rules and bucket_public_access_block_incomplete include resolution_reason when closed. bare_metal_health can close with severity_changed. Budget alerts include billing period, source, currency and cost basis.", false)
+	get := operation("getProjectAlert", "200", "Alert details and the current revision ETag. A kubernetes_node_not_ready alert includes the cluster asset_id and node_uid. Power drift, cache backup coverage and bare_metal_health alerts also include asset_id. These rules and bucket_public_access_block_incomplete include resolution_reason when closed. bare_metal_health can close with severity_changed. Scan failure and staleness alerts closed by the current controller include aligned or monitoring_ended. Budget alerts include billing period, source, currency and cost basis.", false)
 	get.Responses["400"] = openapi.Response{Description: "Invalid alert ID"}
 	ack := operation("acknowledgeProjectAlert", "200", "Administrator acknowledged the alert; returns the new revision ETag", true)
 	ack.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}

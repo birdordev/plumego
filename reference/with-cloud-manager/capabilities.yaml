@@ -136,6 +136,7 @@ platform:
   inventory-tenant-dispatch: durable-least-recently-claimed-tenant-rotation-before-account-and-plan-priority
   inventory-staleness-alerts: current-credential-full-scan-and-specialized-success-evidence
   inventory-failure-alerts: current-credential-failure-streak-shared-by-retry-api-and-alerts
+  inventory-alert-resolution: current-scan-evidence-and-explicit-monitoring-end-with-project-webhooks
   priority-cloud-inventory-read-budgets: shared-per-request-pacing-with-fenced-checkpoint-resume
   inventory-dispatch-observation: opt-in-post-commit-structured-claims-with-database-due-and-claim-times
   inventory-dispatch-stats: offline-claim-evidence-with-replica-deduplication-and-per-tenant-provider-wait-thresholds

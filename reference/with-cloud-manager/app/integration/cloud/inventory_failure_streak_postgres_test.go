@@ -3,9 +3,12 @@ package cloudtest
 import (
 	"context"
 	"testing"
+	"time"
 
+	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/controller"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -54,6 +57,18 @@ func TestAcceptanceInventoryFailureStreakUsesCurrentCredentials(t *testing.T) {
 	}
 	check(3, true)
 	pitrExec(t, db, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1 WHERE (tenant_id,account_id)=('tenant','tc')`)
+	check(0, true)
+	run(1)
+	check(1, true)
+	success := func(ctx context.Context, task controller.Task) (controller.Publish, error) {
+		store := inventory.NewStore(db)
+		claim, err := store.ClaimScheduled(ctx, task.Key, time.Minute, task.CredentialRevision, task.Lease)
+		if err != nil {
+			return nil, err
+		}
+		return nil, cloud.ScanInventoryPages(ctx, store, claim, freshnessDiscovery{})
+	}
+	runClusterSchedule(t, db, id, success, "success", 0)
 	check(0, false)
 	for attempt := 1; attempt <= 3; attempt++ {
 		run(attempt)

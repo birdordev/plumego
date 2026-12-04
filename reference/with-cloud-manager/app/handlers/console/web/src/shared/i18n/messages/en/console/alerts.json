@@ -17,6 +17,7 @@
   "ui.inventory_data_is_stale": "Inventory data is stale",
   "ui.kubernetes_alert_node_uid": "Node UID",
   "ui.kubernetes_node_monitoring_ended": "Node monitoring ended",
+  "ui.inventory_collection_restored": "Inventory collection recovered",
   "ui.kubernetes_node_not_ready": "Kubernetes node not ready",
   "ui.kubernetes_node_ready_again": "Node is ready again",
   "ui.label_rule_version": "Label rule version",
