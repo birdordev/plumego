@@ -9,6 +9,7 @@ import (
 
 const kubernetesWorkloadAlertEvidence = `WITH monitored AS MATERIALIZED (
 	SELECT s.scope_id,o.external_id AS cluster_id,s.account_id,s.region,schedule.last_finished_at,
+		schedule.schedule_id,schedule.scheduled_at,a.credential_revision,(` + currentCluster + `) AS current_cluster,
 		GREATEST(date_trunc('second',schedule.scheduled_at),
 			transaction_timestamp()-make_interval(secs=>GREATEST(3*schedule.interval_seconds,$3))) AS failure_from,
 		CASE WHEN (` + currentCluster + `) AND snapshot.credential_revision=a.credential_revision
@@ -31,6 +32,12 @@ const kubernetesWorkloadAlertEvidence = `WITH monitored AS MATERIALIZED (
 )`
 
 func EvaluateKubernetesWorkloadAlerts(ctx context.Context, tx *sql.Tx, tenant, project string) error {
-	_, err := tx.ExecContext(ctx, kubernetesWorkloadAlertEvidence+migrations.KubernetesWorkloadAlerts(), tenant, project, DefaultFreshnessWindow)
+	query := kubernetesWorkloadAlertEvidence + migrations.KubernetesJobFailureWitnesses()
+	var endedJobs bool
+	err := tx.QueryRowContext(ctx, query+migrations.KubernetesWorkloadAlerts(), tenant, project, DefaultFreshnessWindow).Scan(&endedJobs)
+	if err != nil || !endedJobs {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, query+migrations.KubernetesJobFailureSettlement(), tenant, project, DefaultFreshnessWindow)
 	return err
 }

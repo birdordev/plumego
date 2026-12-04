@@ -31,7 +31,7 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 	if len(profiles) == 0 {
 		return errors.New("controller needs a credential reference map")
 	}
-	required := []string{controller.KubernetesSiteReadBudgetMigration}
+	required := []string{controller.KubernetesSiteReadBudgetMigration, inventory.KubernetesJobFailureObservationsMigration}
 	if !watchOnly {
 		required = append(required,
 			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, controller.HybridReadBudgetMigration, controller.SiteReadBudgetMigration,

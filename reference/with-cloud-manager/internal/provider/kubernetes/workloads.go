@@ -182,8 +182,9 @@ func (c *Client) checkIdentity(ctx context.Context) error {
 }
 
 type collectionSnapshot struct {
-	version string
-	items   []provider.ClusterWorkload
+	version     string
+	items       []provider.ClusterWorkload
+	jobFailures map[string]provider.JobFailureObservation
 }
 
 func (c *Client) list(ctx context.Context, source workloadSource, budget *observationBudget) (collectionSnapshot, error) {

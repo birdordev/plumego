@@ -77,6 +77,7 @@ func (c *Client) ObserveWorkloads(parent context.Context, previous provider.Work
 	if err := provider.NormalizeClusterWorkloads(result.Items); err != nil {
 		return provider.WorkloadObservation{}, err
 	}
+	result.DisappearedJobFailures = disappearedJobFailures(previous, result.Items, updated)
 	return result, nil
 }
 
@@ -161,7 +162,14 @@ func (c *Client) observeSource(ctx context.Context, source workloadSource, base 
 		result, err = c.watch(ctx, source, base, budget)
 	}
 	if provider.IsFailure(err, provider.ExpiredCursor) || errors.Is(err, errWatchInternal) {
-		return start()
+		fresh, err := start()
+		if err != nil {
+			return collectionSnapshot{}, err
+		}
+		for uid, failure := range result.jobFailures {
+			fresh.jobFailures[uid] = failure
+		}
+		return fresh, nil
 	}
 	return result, err
 }

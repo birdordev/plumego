@@ -323,7 +323,9 @@ Deployment 发布超时按工作负载 UID 告警，使用账号归属项目可�
 
 Job 告警使用同一套账号归属、订阅成功和新鲜度检查。Job 须上报 `Failed=True` 和有效的终态发生时间。发生时间须处于近一个新鲜度窗口内，并从当前计划启用的秒起算。告警使用 Job 的失败终态。Pod 重试期间及 Kubernetes 仅上报 `FailureTarget` 时继续等待。采集只保留受控原因代码和时间。API 和 Webhook 的 `source_status` 可为 `backoff_limit_exceeded`、`deadline_exceeded`、`pod_failure_policy` 或 `failed`。 [Kubernetes Job 终态](https://kubernetes.io/docs/concepts/workloads/controllers/job/#terminal-job-conditions)
 
-同一项目对同一 Job UID 只生成一次告警，结案后重复读到该 UID 也沿用原记录。另一次执行或重试成功时，原执行仍记录失败。完整快照确认原 UID 已移除，或账号、订阅停止监控时，以 `monitoring_ended` 结案。告警详情含父集群和 Job UID。订阅未能看到终态即被清理的 Job 需要通过集群事件或独立的任务执行日志追踪。部署先应用 `0349_kubernetes_job_alerts`，再升级 API、控制台、订阅和告警进程。
+同一项目对同一 Job UID 只生成一次告警，结案后重复读到该 UID 也沿用原记录。另一次执行或重试成功时，原执行仍记录失败。完整快照确认原 UID 已移除，或账号、订阅停止监控时，以 `monitoring_ended` 结案。告警详情含父集群和 Job UID。
+
+Job 的失败终态可来自当前快照，也可来自订阅已经收到但在本轮结束前消失的对象。后一种证据与订阅游标在同一事务保存，包含 UID、失败时刻和受控原因，并绑定账号归属项目、凭据代次及当前计划启用期。确认对象已经消失时，评估在同一事务创建告警、以 `monitoring_ended` 结案、记录两种通知并消费证据。失败证据按捕获时的新鲜度窗口到期。Kubernetes 的历史游标已过期且平台从未收到该终态时，追踪依赖集群事件或独立执行日志。部署先应用 `0349_kubernetes_job_alerts` 与 `0350_kubernetes_job_failure_observations`，再升级 API、订阅及告警进程。 [Kubernetes 订阅游标](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)
 
 项目成员可在控制台「项目告警」、CLI 或 `GET /v1/tenants/{tenant}/projects/{project}/alerts` 查看。列表默认返回未恢复告警，可用 `status` 和 `rule` 筛选。状态筛选支持 `active`、`open`、`acknowledged`、`resolved`、`all`。每页默认 50 条，最多 100 条。将响应的 `next` 用作下一页的 `after`。详情 `GET /alerts/{alert}` 返回当前 `ETag`。项目管理员以 `POST /alerts/{alert}/acknowledgement` 和当前 `If-Match` 确认告警，状态或修订号变更时返回 412。
 

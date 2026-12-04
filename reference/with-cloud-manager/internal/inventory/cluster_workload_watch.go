@@ -43,15 +43,27 @@ func (s Store) PrepareClusterWorkloadWatch(ctx context.Context, key Key, id stri
 	if len(observation.Versions) < 1 || len(observation.Versions) > 160 || len(versions) > 256<<10 {
 		return nil, &provider.Failure{Kind: provider.InvalidResponse}
 	}
+	failures, err := encodeDisappearedJobFailures(parent.scope, observation.DisappearedJobFailures)
+	if err != nil {
+		return nil, err
+	}
 	return func(ctx context.Context, tx *sql.Tx) error {
 		if err := parent.lock(ctx, tx); err != nil {
 			return err
 		}
 		args := []any{parent.scopeID, id, revision, parent.started, items, binding[:], string(versions)}
+		var err error
 		if base.snapshot != "" {
-			return requireClusterWrite(tx.ExecContext(ctx, updateWorkloadWatch, append(args, base.snapshot, base.started)...))
+			err = requireClusterWrite(tx.ExecContext(ctx, updateWorkloadWatch, append(args, base.snapshot, base.started)...))
+		} else {
+			err = requireClusterWrite(tx.ExecContext(ctx, insertWorkloadWatch, args...))
 		}
-		return requireClusterWrite(tx.ExecContext(ctx, insertWorkloadWatch, args...))
+		if err != nil || failures == "" {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, insertDisappearedJobFailures, parent.scopeID, id, revision, parent.started,
+			failures, parent.projectID, DefaultFreshnessWindow)
+		return err
 	}, nil
 }
 

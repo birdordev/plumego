@@ -131,6 +131,7 @@ type WorkloadVersion struct {
 }
 
 type WorkloadObservation struct {
-	Items    []ClusterWorkload
-	Versions []WorkloadVersion
+	Items                  []ClusterWorkload
+	Versions               []WorkloadVersion
+	DisappearedJobFailures []JobFailureObservation
 }

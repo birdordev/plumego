@@ -75,6 +75,7 @@ func CheckClusterObservationTarget(ctx context.Context, tx *sql.Tx, project iden
 type clusterParent struct {
 	scopeID            int64
 	workloadGeneration int64
+	projectID          string
 	scope              provider.Scope
 	seen, started      time.Time
 	args               []any
@@ -86,17 +87,18 @@ func (s Store) currentClusterParent(ctx context.Context, key Key, id string, rev
 	}
 	scope := provider.Scope{Kind: key.Kind, Region: key.Region}
 	var scopeID, workloadGeneration int64
+	var projectID string
 	var parentSeen, started time.Time
 	args := []any{key.Tenant, key.Account, key.Region, id, revision}
-	err := s.db.QueryRowContext(ctx, "SELECT s.scope_id,a.provider,a.remote_identity,o.observed_at,clock_timestamp(),o.workload_change_generation"+selectCluster, args...).
-		Scan(&scopeID, &scope.Provider, &scope.RemoteIdentity, &parentSeen, &started, &workloadGeneration)
+	err := s.db.QueryRowContext(ctx, "SELECT s.scope_id,a.provider,a.remote_identity,o.observed_at,clock_timestamp(),o.workload_change_generation,a.project_id"+selectCluster, args...).
+		Scan(&scopeID, &scope.Provider, &scope.RemoteIdentity, &parentSeen, &started, &workloadGeneration, &projectID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return clusterParent{}, ErrStale
 	}
 	if err != nil {
 		return clusterParent{}, err
 	}
-	return clusterParent{scopeID: scopeID, scope: scope, seen: parentSeen, started: started, workloadGeneration: workloadGeneration, args: args}, nil
+	return clusterParent{scopeID: scopeID, scope: scope, seen: parentSeen, started: started, workloadGeneration: workloadGeneration, projectID: projectID, args: args}, nil
 }
 
 func (p clusterParent) lock(ctx context.Context, tx *sql.Tx) error {

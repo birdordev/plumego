@@ -44,11 +44,16 @@ type watchEvent struct {
 func (c *Client) watch(ctx context.Context, source workloadSource, base collectionSnapshot, budget *observationBudget) (collectionSnapshot, error) {
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
 	items := make(map[string]provider.ClusterWorkload, len(base.items))
+	var failures map[string]provider.JobFailureObservation
+	if source.kind == "Job" {
+		failures = make(map[string]provider.JobFailureObservation)
+	}
 	for _, item := range base.items {
 		if _, exists := items[item.Name]; exists {
 			return collectionSnapshot{}, invalid
 		}
 		items[item.Name] = item
+		rememberJobFailure(failures, item)
 	}
 	query := url.Values{"watch": {"true"}, "allowWatchBookmarks": {"true"}, "resourceVersion": {base.version}, "timeoutSeconds": {"5"}}
 	resp, err := c.openJSON(ctx, source.path(), query)
@@ -83,8 +88,11 @@ func (c *Client) watch(ctx context.Context, source workloadSource, base collecti
 			}
 			return collectionSnapshot{}, invalid
 		}
-		checkpoint, err := event.apply(source, items)
+		checkpoint, err := event.apply(source, items, failures)
 		if err != nil {
+			if !resp.Uncompressed && provider.IsFailure(err, provider.ExpiredCursor) {
+				return collectionSnapshot{jobFailures: failures}, err
+			}
 			return collectionSnapshot{}, err
 		}
 		version = checkpoint
@@ -100,14 +108,14 @@ func (c *Client) watch(ctx context.Context, source workloadSource, base collecti
 			return collectionSnapshot{}, invalid
 		}
 	}
-	updated := collectionSnapshot{version: version, items: make([]provider.ClusterWorkload, 0, len(items))}
+	updated := collectionSnapshot{version: version, items: make([]provider.ClusterWorkload, 0, len(items)), jobFailures: failures}
 	for _, item := range items {
 		updated.items = append(updated.items, item)
 	}
 	return updated, nil
 }
 
-func (event watchEvent) apply(source workloadSource, items map[string]provider.ClusterWorkload) (string, error) {
+func (event watchEvent) apply(source workloadSource, items map[string]provider.ClusterWorkload, failures map[string]provider.JobFailureObservation) (string, error) {
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
 	if event.Type == "ERROR" {
 		return "", watchStatusError(event.Object)
@@ -137,11 +145,13 @@ func (event watchEvent) apply(source workloadSource, items map[string]provider.C
 		items[item.Name] = item
 	case "DELETED":
 		if exists && previous.UID == item.UID {
+			rememberJobFailure(failures, previous)
 			delete(items, item.Name)
 		}
 	default:
 		return "", invalid
 	}
+	rememberJobFailure(failures, item)
 	return version, nil
 }
 

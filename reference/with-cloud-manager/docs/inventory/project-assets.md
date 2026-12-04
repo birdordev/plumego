@@ -78,7 +78,7 @@ cloud-manager cloud-accounts inventory-event-submit TENANT PROJECT ACCOUNT < eve
 cloud-manager inventory-events-purge
 ```
 
-前四个命令复用 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN`。为来源分配独立服务凭据，转发时使用该身份。运维可定时运行清理命令，每次用数据库连接清理最多 1,000 条超过七天的回执并返回清理数量。超过保留期且回执已清理的同标识投递会作为新事件受理。
+前四个命令复用 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN`。为来源分配独立服务凭据，转发时使用该身份。清理命令每次删除最多 1,000 条超过七天的回执和最多 1,000 条到期的 Kubernetes Job 失败证据，返回本次删除的总数。超过保留期且回执已清理的同标识投递会作为新事件受理。 [Job 告警证据](../operations/project-operations.md#项目告警)
 
 三家云也可直接使用仓库提供的私有事件函数转发原始实例通知。`POST /v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/native` 使用同一来源授权与持久回执。服务端按云账号当前已核验的厂商和身份选择解析器，并检查通知中的地域、账号及项目字段。CLI 可用 `cloud-manager cloud-accounts inventory-event-submit-native TENANT PROJECT ACCOUNT < notice.json` 提交相同格式。函数部署、支持的通知和错误重试见 [原始实例事件接入](../../deploy/inventory-event-function/README.md)。
 

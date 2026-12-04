@@ -82,6 +82,16 @@ var kubernetesWorkloadAlertsSQL string
 
 func KubernetesWorkloadAlerts() string { return kubernetesWorkloadAlertsSQL }
 
+//go:embed sql/kubernetes_job_failure_witnesses.sql
+var kubernetesJobFailureWitnessesSQL string
+
+func KubernetesJobFailureWitnesses() string { return kubernetesJobFailureWitnessesSQL }
+
+//go:embed sql/kubernetes_job_failure_settlement.sql
+var kubernetesJobFailureSettlementSQL string
+
+func KubernetesJobFailureSettlement() string { return kubernetesJobFailureSettlementSQL }
+
 //go:embed sql/idle_report.sql
 var idleReportSQL string
 

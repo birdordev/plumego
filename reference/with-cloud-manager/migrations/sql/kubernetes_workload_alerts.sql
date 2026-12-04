@@ -24,8 +24,14 @@
     UPDATE cmp_project_alerts AS a
     SET resolved_at=GREATEST(clock_timestamp(),a.opened_at,a.acknowledged_at),revision=a.revision+1,resolution_reason=c.reason
     FROM closing AS c WHERE a.alert_id=c.alert_id AND a.resolved_at IS NULL
+), inserted AS (
+    INSERT INTO cmp_project_alerts (tenant_id,project_id,rule,subject_id,asset_id,resource_kind,account_id,region,source_status)
+    SELECT $1,$2,w.rule,w.subject_id,w.cluster_id,'kubernetes-cluster',w.account_id,w.region,w.failure
+    FROM observed AS w WHERE w.failure IS NOT NULL
+    UNION ALL
+    SELECT $1,$2,'kubernetes_job_failed',d.subject_id,d.external_id,'kubernetes-cluster',d.account_id,d.region,d.failure_code
+    FROM departed AS d
+    WHERE NOT EXISTS (SELECT 1 FROM observed AS w WHERE w.rule='kubernetes_job_failed' AND w.subject_id=d.subject_id)
+    ON CONFLICT DO NOTHING
 )
-INSERT INTO cmp_project_alerts (tenant_id,project_id,rule,subject_id,asset_id,resource_kind,account_id,region,source_status)
-SELECT $1,$2,w.rule,w.subject_id,w.cluster_id,'kubernetes-cluster',w.account_id,w.region,w.failure
-FROM observed AS w WHERE w.failure IS NOT NULL
-ON CONFLICT DO NOTHING;
+SELECT EXISTS(SELECT 1 FROM departed);

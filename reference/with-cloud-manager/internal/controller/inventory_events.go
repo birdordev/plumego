@@ -194,14 +194,19 @@ func priorInventoryEvent(ctx context.Context, tx *sql.Tx, actor identity.Scope, 
 }
 
 func (s Store) PurgeExpiredInventoryEvents(ctx context.Context) (int64, error) {
-	result, err := s.db.ExecContext(ctx, `WITH expired AS (
+	var removed int64
+	err := s.db.QueryRowContext(ctx, `WITH expired AS (
 		SELECT ctid FROM cmp_inventory_event_receipts
 		WHERE accepted_at<statement_timestamp()-interval '7 days'
 		ORDER BY accepted_at LIMIT 1000 FOR UPDATE SKIP LOCKED
+	), receipts AS (
+		DELETE FROM cmp_inventory_event_receipts AS event USING expired WHERE event.ctid=expired.ctid RETURNING 1
+	), expired_jobs AS (
+		SELECT ctid FROM cmp_kubernetes_job_failure_observations WHERE expires_at<=statement_timestamp()
+		ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED
+	), failures AS (
+		DELETE FROM cmp_kubernetes_job_failure_observations AS failure USING expired_jobs WHERE failure.ctid=expired_jobs.ctid RETURNING 1
 	)
-	DELETE FROM cmp_inventory_event_receipts AS event USING expired WHERE event.ctid=expired.ctid`)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	SELECT (SELECT count(*) FROM receipts)+(SELECT count(*) FROM failures)`).Scan(&removed)
+	return removed, err
 }

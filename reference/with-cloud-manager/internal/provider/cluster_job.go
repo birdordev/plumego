@@ -27,6 +27,17 @@ type CronJobOwner struct {
 	Name string `json:"name"`
 }
 
+// JobFailureObservation 只保留构建失败告警所需的字段。
+type JobFailureObservation struct {
+	UID        string         `json:"job_uid"`
+	FinishedAt time.Time      `json:"finished_at"`
+	Code       JobFailureCode `json:"failure_code"`
+}
+
+func (j JobFailureObservation) Valid() bool {
+	return ValidWorkloadUID(j.UID) && ValidJobTransitionTime(j.FinishedAt) && j.Code.valid()
+}
+
 func (j ClusterJob) valid() bool {
 	if j.CronJob != nil && (!ValidWorkloadUID(j.CronJob.UID) || !ValidWorkloadName(j.CronJob.Name)) {
 		return false
@@ -40,12 +51,18 @@ func (j ClusterJob) valid() bool {
 	case JobComplete:
 		return j.FailureCode == ""
 	case JobFailed:
-		switch j.FailureCode {
-		case JobBackoffLimit, JobDeadline, JobPodPolicy, JobOtherFailure:
-			return true
-		}
+		return j.FailureCode.valid()
 	}
 	return false
+}
+
+func (c JobFailureCode) valid() bool {
+	switch c {
+	case JobBackoffLimit, JobDeadline, JobPodPolicy, JobOtherFailure:
+		return true
+	default:
+		return false
+	}
 }
 
 func ValidJobTransitionTime(t time.Time) bool {
