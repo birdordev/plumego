@@ -12,18 +12,26 @@ Object.defineProperty(globalThis, 'window', { value: { location }, configurable:
 after(() => { delete globalThis.location; delete globalThis.window })
 
 const cache = await mkdtemp(join(tmpdir(), 'plumego-export-console-test.'))
-let saveLargeAssetCSV
+let assetCSVQuery, saveLargeAssetCSV
 try {
   const server = await createServer({ appType: 'custom', cacheDir: cache, optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, ws: false, watch: null } })
   try {
-    ({ saveLargeAssetCSV } = await server.ssrLoadModule('/src/features/assets/inventory/export/api.ts'))
+    ({ assetCSVQuery, saveLargeAssetCSV } = await server.ssrLoadModule('/src/features/assets/inventory/export/api.ts'))
   } finally {
     await server.close()
   }
 } finally {
   await rm(cache, { recursive: true, force: true })
 }
+
+test('requests optional hardware export columns for bare-metal assets', () => {
+  const params = new URLSearchParams(assetCSVQuery('kind=bare-metal&account=rack'))
+  assert.equal(params.get('include_storage'), 'true')
+  assert.equal(params.get('include_network'), 'true')
+  assert.equal(params.get('account'), 'rack')
+  assert.equal(assetCSVQuery('kind=instance'), '?kind=instance')
+})
 
 const path = '/v1/tenants/lab/projects/demo/assets/export-large?kind=instance'
 const csvType = { 'Content-Type': 'text/csv; charset=utf-8' }

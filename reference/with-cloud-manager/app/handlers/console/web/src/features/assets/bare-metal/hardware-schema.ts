@@ -2,6 +2,8 @@ import { z } from 'zod'
 
 const count = z.number().int().nonnegative().optional()
 const storageCount = z.number().int().nonnegative().max(4096)
+const networkCount = z.number().int().nonnegative().max(256)
+const unsignedDecimal = z.string().regex(/^(0|[1-9][0-9]{0,19})$/)
 
 export const bareMetalHardwareSchema = z.object({
   manufacturer: z.string().optional(),
@@ -17,7 +19,16 @@ export const bareMetalHardwareSchema = z.object({
     healthy_drives: storageCount,
     warning_drives: storageCount,
     critical_drives: storageCount,
-    raw_capacity_bytes: z.string().regex(/^(0|[1-9][0-9]{0,19})$/).optional(),
+    raw_capacity_bytes: unsignedDecimal.optional(),
+  }).optional(),
+  network: z.object({
+    interface_count: networkCount,
+    link_up: networkCount,
+    link_down: networkCount,
+    no_link: networkCount,
+    disabled: networkCount,
+    unknown: networkCount,
+    link_up_speed_mbps: unsignedDecimal.optional(),
   }).optional(),
 })
 

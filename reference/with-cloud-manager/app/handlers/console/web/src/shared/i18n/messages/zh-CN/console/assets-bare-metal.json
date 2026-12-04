@@ -1,4 +1,11 @@
 {
+  "ui.bare_metal_network_counts": "主机以太网接口 {{0}} 个，链路已建立 {{1}} 个",
+  "ui.bare_metal_network_link_down": "链路已断开 {{0}} 个",
+  "ui.bare_metal_network_no_link": "无链路 {{0}} 个",
+  "ui.bare_metal_network_disabled": "已禁用接口 {{0}} 个",
+  "ui.bare_metal_network_unknown": "链路状态未知 {{0}} 个",
+  "ui.bare_metal_network_speed": "已建立链路上报速率合计 {{0}} Mbps",
+  "ui.bare_metal_network_speed_unknown": "已建立链路的速率上报不完整",
   "ui.bare_metal_storage_counts": "存储子系统 {{0}} 个，物理盘 {{1}} 块",
   "ui.bare_metal_storage_capacity_bytes": "原始容量 {{0}} 字节",
   "ui.bare_metal_storage_capacity_unknown": "原始容量未完整上报",

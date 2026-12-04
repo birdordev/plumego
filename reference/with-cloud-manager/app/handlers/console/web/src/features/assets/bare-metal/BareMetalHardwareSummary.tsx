@@ -1,6 +1,7 @@
 import { formatDecimal, formatNumber } from '../../../shared/display/number'
 import { translate } from '../../../shared/i18n/runtime'
 import type { BareMetalHardware } from './hardware-schema'
+import { bareMetalNetworkText } from './network-labels'
 import { bareMetalStorageText } from './storage-labels'
 
 const healthLabels = {
@@ -19,6 +20,7 @@ export function bareMetalHardwareText(details: BareMetalHardware | undefined): s
     details.memory_gib === undefined ? undefined : translate('ui.bare_metal_memory_gib', formatDecimal(details.memory_gib)),
     details.health === undefined ? undefined : healthLabels[details.health],
     bareMetalStorageText(details.storage),
+    bareMetalNetworkText(details.network),
   ].filter(Boolean).join(' · ')
 }
 

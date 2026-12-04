@@ -20,15 +20,16 @@ type collection struct {
 type system struct {
 	link
 	systemHardware
-	Boot    bootOverride `json:"Boot"`
-	etag    string
-	UUID    string          `json:"UUID"`
-	Name    string          `json:"Name"`
-	Type    string          `json:"SystemType"`
-	Power   string          `json:"PowerState"`
-	BIOS    string          `json:"BiosVersion"`
-	Storage json.RawMessage `json:"Storage"`
-	Links   struct {
+	Boot               bootOverride `json:"Boot"`
+	etag               string
+	UUID               string          `json:"UUID"`
+	Name               string          `json:"Name"`
+	Type               string          `json:"SystemType"`
+	Power              string          `json:"PowerState"`
+	BIOS               string          `json:"BiosVersion"`
+	Storage            json.RawMessage `json:"Storage"`
+	EthernetInterfaces json.RawMessage `json:"EthernetInterfaces"`
+	Links              struct {
 		ManagedBy []link          `json:"ManagedBy"`
 		Chassis   json.RawMessage `json:"Chassis"`
 	} `json:"Links"`
@@ -82,6 +83,18 @@ func (c *Client) readSystems(ctx context.Context) (provider.Page, error) {
 					details = &provider.BareMetalDetails{}
 				}
 				details.Storage = storage
+			}
+		}
+		if c.config.InventoryNetwork && machine.Status.State != "Absent" {
+			network, err := c.discoverNetwork(ctx, path, machine.EthernetInterfaces)
+			if err != nil {
+				return err
+			}
+			if network != nil {
+				if details == nil {
+					details = &provider.BareMetalDetails{}
+				}
+				details.Network = network
 			}
 		}
 		page.Objects = append(page.Objects, provider.Object{ID: strings.ToLower(machine.UUID), Name: machine.Name, Status: machine.status(), BareMetal: details})

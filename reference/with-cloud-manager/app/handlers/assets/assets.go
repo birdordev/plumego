@@ -195,7 +195,7 @@ func assetQueryValues(r *http.Request, values url.Values, export bool) (inventor
 			query.Ownership = entries[0]
 		case "q":
 			query.Search = entries[0]
-		case "include_storage":
+		case "include_storage", "include_network":
 			if !export || (entries[0] != "true" && entries[0] != "false") {
 				return inventory.Query{}, inventory.ErrInvalidQuery
 			}
@@ -216,7 +216,7 @@ func assetQueryValues(r *http.Request, values url.Values, export bool) (inventor
 			return inventory.Query{}, inventory.ErrInvalidQuery
 		}
 	}
-	if values.Has("include_storage") && query.Kind != provider.BareMetal {
+	if (values.Has("include_storage") || values.Has("include_network")) && query.Kind != provider.BareMetal {
 		return inventory.Query{}, inventory.ErrInvalidQuery
 	}
 	return query, nil

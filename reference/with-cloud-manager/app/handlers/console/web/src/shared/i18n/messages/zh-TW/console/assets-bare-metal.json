@@ -1,4 +1,11 @@
 {
+  "ui.bare_metal_network_counts": "主機乙太網路介面 {{0}} 個，鏈路已建立 {{1}} 個",
+  "ui.bare_metal_network_link_down": "鏈路已中斷 {{0}} 個",
+  "ui.bare_metal_network_no_link": "無鏈路 {{0}} 個",
+  "ui.bare_metal_network_disabled": "已停用介面 {{0}} 個",
+  "ui.bare_metal_network_unknown": "鏈路狀態未知 {{0}} 個",
+  "ui.bare_metal_network_speed": "已建立鏈路回報速率合計 {{0}} Mbps",
+  "ui.bare_metal_network_speed_unknown": "已建立鏈路的速率回報不完整",
   "ui.bare_metal_storage_counts": "儲存子系統 {{0}} 個，實體磁碟 {{1}} 顆",
   "ui.bare_metal_storage_capacity_bytes": "原始容量 {{0}} 位元組",
   "ui.bare_metal_storage_capacity_unknown": "原始容量未完整回報",

@@ -168,6 +168,7 @@ platform:
   redfish-inventory: readonly-site-scoped-physical-system-discovery-and-durable-schedule
   redfish-hardware-inventory: project-scoped-processor-memory-and-health-summary-with-history-and-csv
   redfish-physical-storage-inventory: optional-system-bound-drive-counts-health-and-exact-raw-bytes-with-project-history-and-csv
+  redfish-host-ethernet-inventory: optional-system-bound-link-state-and-reported-active-speed-with-project-history-and-csv
   redfish-physical-storage-alerts: independently-scoped-severity-with-conservative-recovery-and-signed-project-delivery
   redfish-hardware-alerts: current-complete-scan-and-asset-ownership-bound-warning-critical-and-recovery-notifications
   redfish-session-authentication: verified-bmc-identity-with-same-origin-login-and-bounded-session-cleanup

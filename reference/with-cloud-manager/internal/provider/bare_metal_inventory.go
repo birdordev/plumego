@@ -16,6 +16,7 @@ type BareMetalDetails struct {
 	MemoryGiB             *float64          `json:"memory_gib,omitempty"`
 	Health                string            `json:"health,omitempty"`
 	Storage               *BareMetalStorage `json:"storage,omitempty"`
+	Network               *BareMetalNetwork `json:"network,omitempty"`
 }
 
 const MaxBareMetalStorageSubsystems = 64
@@ -44,7 +45,7 @@ func (d BareMetalDetails) Valid() bool {
 	if d.MemoryGiB != nil && (math.IsNaN(*d.MemoryGiB) || *d.MemoryGiB < 0 || *d.MemoryGiB > 1<<53-1) {
 		return false
 	}
-	if d.Storage != nil && !d.Storage.valid() {
+	if (d.Storage != nil && !d.Storage.valid()) || (d.Network != nil && !d.Network.valid()) {
 		return false
 	}
 	switch d.Health {

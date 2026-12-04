@@ -69,6 +69,19 @@ cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOU
 
 运行告警控制器后，项目成员可以在「项目告警」筛选「裸金属磁盘健康」，从告警详情打开对应设备，查看已报告的物理盘健康计数。磁盘告警沿用现有的项目签名 Webhook。 [触发与结案条件](../operations/project-operations.md#项目告警)
 
+### 主机以太网接口盘点
+
+在站点的 Redfish 只读盘点配置中设置 `"inventory_network": true` 后，手动和定时盘点读取物理系统公布的 `ComputerSystem.EthernetInterfaces`。每台系统最多读取 256 个成员，范围为主机接口集合，包括其中公开的逻辑接口。BMC 管理器的独立接口集合不在采集范围内。缺少该集合链接时省略摘要，空集合报告零。请求沿用已配置地址、TLS 和站点读取额度。越界链接、重复成员、分页计数不一致及读取失败会终止本轮盘点并保留上次快照。 [DMTF EthernetInterface 模型](https://redfish.dmtf.org/schemas/v1/EthernetInterface.json)
+
+项目资产详情和历史包含 `bare_metal.network`。在位接口分为已建立链路、链路断开、无链路、已禁用以及状态未知五组。`Absent` 成员不参与统计，已禁用接口优先归到禁用组。所有已建立链路都上报正速率时，`link_up_speed_mbps` 以十进制字符串保存这些链路的 `SpeedMbps` 合计。已建立链路为零时合计为 `"0"`，任一已建立链路缺少有效速率时省略合计。该值仅描述盘点时上报的活动链路速率。摘要只保存计数和速率，MAC、IP、VLAN 与设备 URI 不入库。
+
+使用 `kind=bare-metal&include_network=true` 可在普通及大批量 CSV 上追加 `network_interface_count`、`network_link_up`、`network_link_down`、`network_no_link`、`network_disabled`、`network_unknown` 和 `network_link_up_speed_mbps`。摘要或速率缺失时相应单元格留空。控制台按裸金属类型导出时自动请求这些列，滚动部署时先升级所有 API 实例，再切换控制台。
+
+```sh
+cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-network
+cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-network --output hosts.csv
+```
+
 ### Redfish 事件触发盘点
 
 先启用该账号的裸金属盘点计划，再由项目管理员在「盘点事件来源」给 BMC 专用项目服务身份授权。机房管理网内配置 Redfish EventService 订阅，`Destination` 指向云管 HTTPS 地址下的 `/v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/redfish`。填 `Protocol` 为 `Redfish`、`EventFormatType` 为 `Event`，并把账号已核验的 `redfish:服务UUID:站点` 原样填入 `Context`。支持 `HttpHeaders` 的 BMC 可以配置专用服务 Bearer，其他设备可通过受信任的站点转发器投递。凭据和订阅配置由机房运维保管。 [DMTF Redfish EventService](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html#post-to-subscription-collection)

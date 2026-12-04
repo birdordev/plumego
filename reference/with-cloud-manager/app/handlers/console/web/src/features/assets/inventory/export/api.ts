@@ -3,7 +3,10 @@ import { request } from '../../../session/client'
 
 export function assetCSVQuery(filters: string): string {
   const values = new URLSearchParams(filters)
-  if (values.get('kind') === 'bare-metal') values.set('include_storage', 'true')
+  if (values.get('kind') === 'bare-metal') {
+    values.set('include_storage', 'true')
+    values.set('include_network', 'true')
+  }
   const query = values.toString()
   return query ? '?' + query : ''
 }

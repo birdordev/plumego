@@ -3,6 +3,7 @@ package assets
 import (
 	"encoding/csv"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -12,16 +13,28 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+type assetCSVOptions struct {
+	storage bool
+	network bool
+}
+
+func readAssetCSVOptions(values url.Values) assetCSVOptions {
+	return assetCSVOptions{
+		storage: values.Get("include_storage") == "true",
+		network: values.Get("include_network") == "true",
+	}
+}
+
 func WriteAssetCSV(w http.ResponseWriter, r *http.Request, assets []inventory.Asset) error {
 	setCSVDownloadHeaders(w)
 	out := csv.NewWriter(w)
 	values := r.URL.Query()
 	kind := provider.Kind(values.Get("kind"))
-	includeStorage := values.Get("include_storage") == "true"
-	if err := writeAssetCSVHeader(out, kind, includeStorage); err != nil {
+	options := readAssetCSVOptions(values)
+	if err := writeAssetCSVHeader(out, kind, options); err != nil {
 		return err
 	}
-	if err := writeAssetCSVRows(out, kind, includeStorage, assets); err != nil {
+	if err := writeAssetCSVRows(out, kind, options, assets); err != nil {
 		return err
 	}
 	out.Flush()
@@ -34,7 +47,7 @@ func setCSVDownloadHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 }
 
-func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind, includeStorage bool) error {
+func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind, options assetCSVOptions) error {
 	loadBalancers := kind == provider.LoadBalancer
 	addresses := kind == provider.ElasticIP || loadBalancers
 	snapshots := kind == provider.Snapshot
@@ -55,8 +68,11 @@ func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind, includeStorage boo
 	}
 	if kind == provider.BareMetal {
 		columns = append(columns, "manufacturer", "model", "processor_count", "core_count", "logical_processor_count", "memory_gib", "health")
-		if includeStorage {
+		if options.storage {
 			columns = append(columns, "storage_subsystem_count", "drive_count", "healthy_drives", "warning_drives", "critical_drives", "raw_capacity_bytes")
+		}
+		if options.network {
+			columns = append(columns, bareMetalNetworkColumns[:]...)
 		}
 	}
 	if loadBalancers {
@@ -77,7 +93,7 @@ func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind, includeStorage boo
 	return out.Write(columns)
 }
 
-func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, includeStorage bool, assets []inventory.Asset) error {
+func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, options assetCSVOptions, assets []inventory.Asset) error {
 	loadBalancers := kind == provider.LoadBalancer
 	addresses := kind == provider.ElasticIP || loadBalancers
 	snapshots := kind == provider.Snapshot
@@ -124,8 +140,11 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, includeStorage bool,
 		}
 		if kind == provider.BareMetal {
 			record = append(record, bareMetalCSVFields(asset.BareMetal)...)
-			if includeStorage {
+			if options.storage {
 				record = append(record, bareMetalStorageCSVFields(asset.BareMetal)...)
+			}
+			if options.network {
+				record = append(record, bareMetalNetworkCSVFields(asset.BareMetal)...)
 			}
 		}
 		if loadBalancers {

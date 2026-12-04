@@ -1,4 +1,11 @@
 {
+  "ui.bare_metal_network_counts": "Host Ethernet interfaces: {{0}}, link up: {{1}}",
+  "ui.bare_metal_network_link_down": "Link down: {{0}}",
+  "ui.bare_metal_network_no_link": "No link: {{0}}",
+  "ui.bare_metal_network_disabled": "Disabled interfaces: {{0}}",
+  "ui.bare_metal_network_unknown": "Unknown link state: {{0}}",
+  "ui.bare_metal_network_speed": "Reported active link speed total: {{0}} Mbps",
+  "ui.bare_metal_network_speed_unknown": "Complete active link speed unavailable",
   "ui.bare_metal_storage_counts": "Storage subsystems ({{0}}), physical drives ({{1}})",
   "ui.bare_metal_storage_capacity_bytes": "Raw capacity {{0}} bytes",
   "ui.bare_metal_storage_capacity_unknown": "Complete raw capacity unavailable",

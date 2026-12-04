@@ -30,8 +30,11 @@ func InventoryReadOpenAPI(readAuth []openapi.SecurityRequirement) (list, history
 	history.Responses["200"] = openapi.Response{Description: "A page of project-visible asset differences and a continuation cursor, including applicable before and after instance types, bare-metal hardware and health, public addresses, volume attributes, snapshot attributes, load balancer details, managed database, object bucket, managed cache or Kubernetes cluster details."}
 	export = list
 	export.OperationID = "exportProjectAssets"
-	export.Params = append(export.Params[:5:5], openapi.Param{Name: "include_storage", In: "query", Schema: openapi.Boolean,
-		Description: "With kind=bare-metal, appends physical drive counts, known health counts and exact raw capacity in bytes"})
+	export.Params = append(export.Params[:5:5],
+		openapi.Param{Name: "include_storage", In: "query", Schema: openapi.Boolean,
+			Description: "With kind=bare-metal, appends physical drive counts, known health counts and exact raw capacity in bytes"},
+		openapi.Param{Name: "include_network", In: "query", Schema: openapi.Boolean,
+			Description: "With kind=bare-metal, appends host Ethernet interface counts by link state and the reported LinkUp speed sum in Mbps when complete"})
 	export.Responses = map[string]openapi.Response{}
 	for status, response := range list.Responses {
 		export.Responses[status] = response
