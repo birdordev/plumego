@@ -1,7 +1,7 @@
 , active AS MATERIALIZED (
     SELECT alert_id,rule,subject_id,source_status FROM cmp_project_alerts
     WHERE (tenant_id,project_id)=($1,$2) AND rule IN (
-        'bare_metal_health','bare_metal_storage_health','bare_metal_fan_health','bare_metal_power_supply_health')
+        'bare_metal_health','bare_metal_storage_health','bare_metal_fan_health','bare_metal_power_supply_health','bare_metal_temperature_health')
         AND resolved_at IS NULL
 ), storage AS (
     SELECT e.subject_id,e.asset_id,e.account_id,e.region,
@@ -27,9 +27,11 @@
 ), chassis_components AS (
     SELECT e.subject_id,e.asset_id,e.account_id,e.region,c.rule,d."count" AS device_count,d.healthy,d.warning,d.critical,
         h.unverified_chassis=0 AND d.reporting_chassis=h.verified_chassis AND
-            d.healthy+d.warning+d.critical=d."count" AS complete
+            d.healthy+d.warning+d.critical=d."count" AND
+            (c.family<>'temperature_sensors' OR component.summary->'unclassified'='0'::jsonb) AS complete
     FROM evidence AS e
-    CROSS JOIN (VALUES ('bare_metal_fan_health','fans'),('bare_metal_power_supply_health','power_supplies')) AS c(rule,family)
+    CROSS JOIN (VALUES ('bare_metal_fan_health','fans'),('bare_metal_power_supply_health','power_supplies'),
+        ('bare_metal_temperature_health','temperature_sensors')) AS c(rule,family)
     LEFT JOIN LATERAL jsonb_to_record(CASE
         WHEN jsonb_typeof(e.details->'chassis_health')='object'
             AND jsonb_typeof(e.details#>'{chassis_health,verified_chassis}')='number'

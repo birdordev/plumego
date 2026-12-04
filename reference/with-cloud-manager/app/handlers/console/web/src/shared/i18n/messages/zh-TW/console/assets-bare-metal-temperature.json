@@ -1,0 +1,9 @@
+{
+  "redfish.temperature.sensors": "溫度感測器",
+  "redfish.temperature.maximum": "已讀取 {{1}} 個溫度感測器，最高 {{0}} °C",
+  "redfish.temperature.unclassified": "{{0}} 個感測器未回報類型",
+  "redfish.temperature.alert_title": "裸機溫度感測器健康",
+  "redfish.temperature.alert_warning": "溫度感測器健康警告",
+  "redfish.temperature.alert_critical": "溫度感測器嚴重異常",
+  "redfish.temperature.alert_restored": "溫度感測器健康已恢復"
+}

@@ -1,0 +1,9 @@
+{
+  "redfish.temperature.sensors": "Temperature sensors",
+  "redfish.temperature.maximum": "Maximum {{0}} °C across {{1}} temperature readings",
+  "redfish.temperature.unclassified": "{{0}} sensors have no reported type",
+  "redfish.temperature.alert_title": "Bare-metal temperature sensor health",
+  "redfish.temperature.alert_warning": "Temperature sensor health warning",
+  "redfish.temperature.alert_critical": "Critical temperature sensor health",
+  "redfish.temperature.alert_restored": "Temperature sensor health restored"
+}

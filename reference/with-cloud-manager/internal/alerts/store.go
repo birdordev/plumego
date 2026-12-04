@@ -124,7 +124,7 @@ func validAlertRule(rule string) bool {
 	case "", "operation_review", "operation_delayed", "scan_failures", "scan_stale", "billing_budget_warning", "billing_budget_exceeded",
 		"bucket_encryption_unconfigured", "bucket_versioning_inactive", "bucket_acl_public", "bucket_public_access_block_incomplete", "tag_noncompliant", "operation_queue_anomaly", "operation_queue_recovery",
 		"database_backup_coverage", "database_restore_coverage", "cache_backup_coverage", "instance_power_drift", "bare_metal_health",
-		KubernetesNodeNotReadyRule, KubernetesNodeConditionRule, KubernetesRolloutDeadlineRule, KubernetesJobFailedRule, BareMetalStorageHealthRule, BareMetalFanHealthRule, BareMetalPowerSupplyHealthRule:
+		KubernetesNodeNotReadyRule, KubernetesNodeConditionRule, KubernetesRolloutDeadlineRule, KubernetesJobFailedRule, BareMetalStorageHealthRule, BareMetalFanHealthRule, BareMetalPowerSupplyHealthRule, BareMetalTemperatureHealthRule:
 		return true
 	default:
 		return false

@@ -616,6 +616,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := inventory.MigrateKubernetesJobFailureObservations(ctx, db); err != nil {
 		return errors.New("job watch failure observation migration failed")
 	}
+	if err := alerts.MigrateBareMetalTemperatureHealth(ctx, db); err != nil {
+		return errors.New("bare-metal temperature health alert migration failed")
+	}
 	if err := operations.MigrateDatabaseBackupCreation(ctx, db); err != nil {
 		return errors.New("database backup operation migration failed")
 	}

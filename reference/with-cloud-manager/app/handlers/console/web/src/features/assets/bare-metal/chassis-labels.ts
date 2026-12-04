@@ -15,9 +15,14 @@ function componentText(label: string, component: ComponentHealth): string | unde
 
 export function bareMetalChassisText(chassis: ChassisHealth | undefined): string | undefined {
   if (!chassis) return
+  const temperatures = chassis.temperature_sensors
   return [
     translate('redfish.chassis.coverage', formatNumber(chassis.verified_chassis), formatNumber(chassis.unverified_chassis)),
     componentText(translate('redfish.chassis.fans'), chassis.fans),
     componentText(translate('redfish.chassis.power_supplies'), chassis.power_supplies),
+    componentText(translate('redfish.temperature.sensors'), temperatures),
+    temperatures?.max_celsius === undefined ? undefined
+      : translate('redfish.temperature.maximum', formatNumber(temperatures.max_celsius), formatNumber(temperatures.measured)),
+    temperatures?.unclassified ? translate('redfish.temperature.unclassified', formatNumber(temperatures.unclassified)) : undefined,
   ].filter(Boolean).join(' · ')
 }

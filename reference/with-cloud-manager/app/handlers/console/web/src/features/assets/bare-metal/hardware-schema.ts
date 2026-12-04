@@ -14,6 +14,12 @@ const componentHealth = z.object({
   warning: componentCount,
   critical: componentCount,
 }).refine((group) => group.healthy + group.warning + group.critical <= group.count)
+const temperatureHealth = componentHealth.safeExtend({
+  unclassified: componentCount,
+  measured: componentCount,
+  max_celsius: z.number().int().min(-273).max(1000).optional(),
+}).refine((group) => group.unclassified + group.count <= 512 && group.measured <= group.count &&
+  (group.measured === 0) === (group.max_celsius === undefined))
 
 export const bareMetalHardwareSchema = z.object({
   manufacturer: z.string().optional(),
@@ -50,11 +56,13 @@ export const bareMetalHardwareSchema = z.object({
     unverified_chassis: chassisCount,
     fans: componentHealth.optional(),
     power_supplies: componentHealth.optional(),
+    temperature_sensors: temperatureHealth.optional(),
   }).refine((chassis) => {
     const total = chassis.verified_chassis + chassis.unverified_chassis
     return total > 0 && total <= 16 &&
       (chassis.fans?.reporting_chassis ?? 0) <= chassis.verified_chassis &&
-      (chassis.power_supplies?.reporting_chassis ?? 0) <= chassis.verified_chassis
+      (chassis.power_supplies?.reporting_chassis ?? 0) <= chassis.verified_chassis &&
+      (chassis.temperature_sensors?.reporting_chassis ?? 0) <= chassis.verified_chassis
   }).optional(),
 })
 

@@ -34,3 +34,22 @@ func writeChassisComponentCSV(fields []string, health *provider.BareMetalCompone
 		fields[index] = strconv.Itoa(value)
 	}
 }
+
+var bareMetalTemperatureColumns = [...]string{
+	"temperature_reporting_chassis", "temperature_count", "temperature_healthy", "temperature_warning",
+	"temperature_critical", "temperature_unknown", "temperature_unclassified", "temperature_measured", "temperature_max_celsius",
+}
+
+func bareMetalTemperatureCSVFields(details *provider.BareMetalDetails) []string {
+	var fields [len(bareMetalTemperatureColumns)]string
+	if details == nil || details.ChassisHealth == nil || details.ChassisHealth.TemperatureSensors == nil {
+		return fields[:]
+	}
+	temperature := details.ChassisHealth.TemperatureSensors
+	writeChassisComponentCSV(fields[:6], &temperature.BareMetalComponentHealth)
+	fields[6], fields[7] = strconv.Itoa(temperature.Unclassified), strconv.Itoa(temperature.Measured)
+	if temperature.MaxCelsius != nil {
+		fields[8] = strconv.Itoa(*temperature.MaxCelsius)
+	}
+	return fields[:]
+}

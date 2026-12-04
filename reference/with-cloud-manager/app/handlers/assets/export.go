@@ -14,18 +14,20 @@ import (
 )
 
 type assetCSVOptions struct {
-	storage       bool
-	network       bool
-	firmware      bool
-	chassisHealth bool
+	storage            bool
+	network            bool
+	firmware           bool
+	chassisHealth      bool
+	chassisTemperature bool
 }
 
 func readAssetCSVOptions(values url.Values) assetCSVOptions {
 	return assetCSVOptions{
-		storage:       values.Get("include_storage") == "true",
-		network:       values.Get("include_network") == "true",
-		firmware:      values.Get("include_firmware") == "true",
-		chassisHealth: values.Get("include_chassis_health") == "true",
+		storage:            values.Get("include_storage") == "true",
+		network:            values.Get("include_network") == "true",
+		firmware:           values.Get("include_firmware") == "true",
+		chassisHealth:      values.Get("include_chassis_health") == "true",
+		chassisTemperature: values.Get("include_chassis_temperature") == "true",
 	}
 }
 
@@ -83,6 +85,9 @@ func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind, options assetCSVOp
 		}
 		if options.chassisHealth {
 			columns = append(columns, bareMetalChassisColumns[:]...)
+		}
+		if options.chassisTemperature {
+			columns = append(columns, bareMetalTemperatureColumns[:]...)
 		}
 	}
 	if loadBalancers {
@@ -161,6 +166,9 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, options assetCSVOpti
 			}
 			if options.chassisHealth {
 				record = append(record, bareMetalChassisCSVFields(asset.BareMetal)...)
+			}
+			if options.chassisTemperature {
+				record = append(record, bareMetalTemperatureCSVFields(asset.BareMetal)...)
 			}
 		}
 		if loadBalancers {

@@ -117,7 +117,7 @@ func (c *Client) readSystems(ctx context.Context) (provider.Page, error) {
 				details.Firmware = versions
 			}
 		}
-		if c.config.InventoryChassisHealth && machine.Status.State != "Absent" {
+		if (c.config.InventoryChassisHealth || c.config.InventoryChassisTemperature) && machine.Status.State != "Absent" {
 			chassis, err := c.discoverChassisHealth(ctx, path, machine)
 			if err != nil {
 				return err

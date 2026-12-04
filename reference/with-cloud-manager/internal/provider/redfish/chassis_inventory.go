@@ -15,6 +15,7 @@ type inventoryChassis struct {
 	inventoryResource
 	Thermal          json.RawMessage `json:"Thermal"`
 	ThermalSubsystem json.RawMessage `json:"ThermalSubsystem"`
+	Sensors          json.RawMessage `json:"Sensors"`
 	Power            json.RawMessage `json:"Power"`
 	PowerSubsystem   json.RawMessage `json:"PowerSubsystem"`
 	Links            struct {
@@ -32,6 +33,7 @@ func (c *Client) discoverChassisHealth(ctx context.Context, systemPath *url.URL,
 	}
 	summary := &provider.BareMetalChassisHealth{}
 	var fans, supplies chassisComponentCounter
+	var temperatures chassisTemperatureCounter
 	for _, key := range slices.Sorted(maps.Keys(references)) {
 		chassisPath := references[key]
 		var chassis inventoryChassis
@@ -50,14 +52,17 @@ func (c *Client) discoverChassisHealth(ctx context.Context, systemPath *url.URL,
 			continue
 		}
 		summary.VerifiedChassis++
-		if err := c.readChassisComponents(ctx, chassisPath, chassis.ThermalSubsystem, chassis.Thermal, "Thermal", "Fan", "Fans", &fans); err != nil {
+		if err := c.readChassisThermal(ctx, chassisPath, chassis, &fans, &temperatures); err != nil {
 			return nil, err
 		}
-		if err := c.readChassisComponents(ctx, chassisPath, chassis.PowerSubsystem, chassis.Power, "Power", "PowerSupply", "PowerSupplies", &supplies); err != nil {
-			return nil, err
+		if c.config.InventoryChassisHealth {
+			if err := c.readChassisComponents(ctx, chassisPath, chassis.PowerSubsystem, chassis.Power, "Power", "PowerSupply", "PowerSupplies", &supplies); err != nil {
+				return nil, err
+			}
 		}
 	}
 	summary.Fans, summary.PowerSupplies = fans.summary, supplies.summary
+	summary.TemperatureSensors = temperatures.summary
 	return summary, nil
 }
 

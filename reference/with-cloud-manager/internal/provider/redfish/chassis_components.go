@@ -35,6 +35,9 @@ type legacyChassisSubsystem struct {
 	PowerSupplies    []chassisComponent `json:"PowerSupplies"`
 	PowerSupplyCount *int               `json:"PowerSupplies@odata.count"`
 	PowerSupplyNext  string             `json:"PowerSupplies@odata.nextLink"`
+	Temperatures     json.RawMessage    `json:"Temperatures"`
+	TemperatureCount json.RawMessage    `json:"Temperatures@odata.count"`
+	TemperatureNext  json.RawMessage    `json:"Temperatures@odata.nextLink"`
 }
 
 type chassisComponentCounter struct {
@@ -45,21 +48,29 @@ type chassisComponentCounter struct {
 func (c *Client) readChassisComponents(ctx context.Context, chassis *url.URL, modern, legacy json.RawMessage,
 	family, member, collection string, counter *chassisComponentCounter,
 ) error {
-	root, err := c.chassisChildResource(chassis, modern, family+"Subsystem")
-	if err != nil {
+	found, err := c.readModernChassisComponents(ctx, chassis, modern, family, member, collection, counter)
+	if err != nil || found {
 		return err
 	}
-	if root != nil {
-		found, err := c.readChassisComponentCollection(ctx, root, family+"Subsystem", member, collection, counter)
-		if err != nil || found {
-			return err
-		}
-	}
-	root, err = c.chassisChildResource(chassis, legacy, family)
+	root, err := c.chassisChildResource(chassis, legacy, family)
 	if err != nil || root == nil {
 		return err
 	}
-	return c.readLegacyChassisComponents(ctx, root, family, counter)
+	subsystem, err := c.readLegacyChassisSubsystem(ctx, root, family)
+	if err != nil {
+		return err
+	}
+	return addLegacyChassisComponents(subsystem, family, counter)
+}
+
+func (c *Client) readModernChassisComponents(ctx context.Context, chassis *url.URL, advertised json.RawMessage,
+	family, member, collection string, counter *chassisComponentCounter,
+) (bool, error) {
+	root, err := c.chassisChildResource(chassis, advertised, family+"Subsystem")
+	if err != nil || root == nil {
+		return false, err
+	}
+	return c.readChassisComponentCollection(ctx, root, family+"Subsystem", member, collection, counter)
 }
 
 func (c *Client) chassisChildResource(parent *url.URL, advertised json.RawMessage, child string) (*url.URL, error) {
@@ -111,14 +122,18 @@ func (c *Client) readChassisComponentCollection(ctx context.Context, root *url.U
 	return true, nil
 }
 
-func (c *Client) readLegacyChassisComponents(ctx context.Context, root *url.URL, family string, counter *chassisComponentCounter) error {
+func (c *Client) readLegacyChassisSubsystem(ctx context.Context, root *url.URL, family string) (legacyChassisSubsystem, error) {
 	var subsystem legacyChassisSubsystem
 	if err := c.get(ctx, root, &subsystem); err != nil {
-		return err
+		return legacyChassisSubsystem{}, err
 	}
 	if !c.inventoryResourceMatches(subsystem.inventoryResource, root, family) {
-		return invalidResponse()
+		return legacyChassisSubsystem{}, invalidResponse()
 	}
+	return subsystem, nil
+}
+
+func addLegacyChassisComponents(subsystem legacyChassisSubsystem, family string, counter *chassisComponentCounter) error {
 	members, count, next := subsystem.Fans, subsystem.FanCount, subsystem.FanNext
 	if family == "Power" {
 		members, count, next = subsystem.PowerSupplies, subsystem.PowerSupplyCount, subsystem.PowerSupplyNext

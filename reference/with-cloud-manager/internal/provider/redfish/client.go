@@ -28,21 +28,22 @@ var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 var siteID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 type Config struct {
-	Endpoint                string   `json:"endpoint"`
-	UUID                    string   `json:"service_uuid"`
-	Site                    string   `json:"site"`
-	User                    string   `json:"username"`
-	Password                string   `json:"password"`
-	AuthMode                string   `json:"auth_mode,omitempty"`
-	CAPEM                   string   `json:"ca_pem,omitempty"`
-	EndpointNetworks        []string `json:"allowed_endpoint_cidrs,omitempty"`
-	InventoryStorage        bool     `json:"inventory_storage,omitempty"`
-	InventoryNetwork        bool     `json:"inventory_network,omitempty"`
-	InventoryFirmware       bool     `json:"inventory_firmware,omitempty"`
-	InventoryChassisHealth  bool     `json:"inventory_chassis_health,omitempty"`
-	AllowPXE                bool     `json:"allow_pxe,omitempty"`
-	AllowPower              bool     `json:"allow_power,omitempty"`
-	AllowEventSubscriptions bool     `json:"allow_event_subscriptions,omitempty"`
+	Endpoint                    string   `json:"endpoint"`
+	UUID                        string   `json:"service_uuid"`
+	Site                        string   `json:"site"`
+	User                        string   `json:"username"`
+	Password                    string   `json:"password"`
+	AuthMode                    string   `json:"auth_mode,omitempty"`
+	CAPEM                       string   `json:"ca_pem,omitempty"`
+	EndpointNetworks            []string `json:"allowed_endpoint_cidrs,omitempty"`
+	InventoryStorage            bool     `json:"inventory_storage,omitempty"`
+	InventoryNetwork            bool     `json:"inventory_network,omitempty"`
+	InventoryFirmware           bool     `json:"inventory_firmware,omitempty"`
+	InventoryChassisHealth      bool     `json:"inventory_chassis_health,omitempty"`
+	InventoryChassisTemperature bool     `json:"inventory_chassis_temperature,omitempty"`
+	AllowPXE                    bool     `json:"allow_pxe,omitempty"`
+	AllowPower                  bool     `json:"allow_power,omitempty"`
+	AllowEventSubscriptions     bool     `json:"allow_event_subscriptions,omitempty"`
 }
 
 type link struct {
