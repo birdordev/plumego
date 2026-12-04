@@ -47,11 +47,16 @@ func (m cloudPreflightManifest) matchesAccountBindings(bindings map[string]ident
 	for _, entry := range m.Cases {
 		binding := bindings[entry.Account]
 		if binding.Provider != entry.Provider || binding.RemoteIdentity != entry.ExpectedIdentity || binding.CredentialRef != entry.CredentialRef ||
-			binding.Revision <= 0 || (binding.Mode != "read_only" && binding.Mode != "write_enabled") {
+			binding.Revision <= 0 || (binding.Mode != "read_only" && binding.Mode != "write_enabled") ||
+			(entry.hasSiteSnapshotProbes() && binding.OwnerProject != m.Project) {
 			return false
 		}
 	}
 	return true
+}
+
+func (m cloudPreflightManifest) hasSiteSnapshotProbes() bool {
+	return slices.ContainsFunc(m.Cases, cloudPreflightCase.hasSiteSnapshotProbes)
 }
 
 func makeCloudPreflightProjectBinding(scope identity.Scope, snapshot identity.CloudAccountBindingSnapshot) *cloudPreflightProjectBinding {

@@ -21,6 +21,7 @@ type CloudAccountBindingSnapshot struct {
 
 type CloudAccountBindingEvidence struct {
 	Account            string `json:"account"`
+	Owned              bool   `json:"owned"`
 	Provider           string `json:"provider"`
 	Mode               string `json:"mode"`
 	CredentialRevision int64  `json:"credential_revision,string"`
@@ -49,7 +50,7 @@ func (a AccountAdmin) ReadAccountBindingEvidence(ctx context.Context, token stri
 		if (binding.Mode != "read_only" && binding.Mode != "write_enabled") || binding.Revision <= 0 || fingerprint == "" {
 			return ProjectAccountBindingEvidence{}, ErrForbidden
 		}
-		result.Accounts = append(result.Accounts, CloudAccountBindingEvidence{Account: id, Provider: binding.Provider,
+		result.Accounts = append(result.Accounts, CloudAccountBindingEvidence{Account: id, Owned: binding.OwnerProject == scope.Project, Provider: binding.Provider,
 			Mode: binding.Mode, CredentialRevision: binding.Revision, BindingFingerprint: fingerprint})
 	}
 	return result, nil

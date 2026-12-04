@@ -28,7 +28,7 @@ func prepareScheduledSiteNodes(ctx context.Context, db *sql.DB, task controller.
 	if task.TargetID != profile.IdentityUID {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	config, err := loadIndependentSiteReader(profile, profile.NodeReader)
+	config, err := loadIndependentSiteReader(profile, profile.snapshotReader(controller.NodeScheduleKind).path)
 	if err != nil {
 		return nil, err
 	}
@@ -51,15 +51,19 @@ func loadIndependentSiteReader(profile KubernetesSiteProfile, path string) (kube
 	if err := LoadPrivateProfile(path, &reader); err != nil {
 		return kubernetes.Config{}, err
 	}
-	identity, _ := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
-	if reader.CloudIdentity != identity || reader.CredentialRevision != profile.CredentialRevision {
+	remote, valid := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
+	if !valid || reader.CloudIdentity != remote || reader.CredentialRevision != profile.CredentialRevision {
 		return kubernetes.Config{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	config, err := profile.WithBearerCredential(reader.Token, reader.TokenFile, reader.ServiceAccount)
+	base, err := profile.WithResolvedBearerToken()
 	if err != nil {
 		return kubernetes.Config{}, err
 	}
-	if !profile.IndependentBearerCredential(config) {
+	config, err := base.WithBearerCredential(reader.Token, reader.TokenFile, reader.ServiceAccount)
+	if err != nil {
+		return kubernetes.Config{}, err
+	}
+	if !base.IndependentBearerCredential(config) {
 		return kubernetes.Config{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
 	return config, nil

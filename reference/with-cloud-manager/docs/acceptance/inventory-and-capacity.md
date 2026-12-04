@@ -86,7 +86,7 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 
 两种快照都使用 `binding_fingerprint` 绑定厂商、远端账号身份和凭据引用。`verify-release` 按批准清单重算摘要，摘要不符时返回 `cloud_preflight_account_bindings_unverified`。快照只公开摘要，省略远端账号 ID 和凭据引用原文。完全不含摘要的旧放量快照仍可用于仅含放量账号的独立历史归档核验。
 
-`GET /v1/tenants/{tenant}/projects/{project}/cloud-account-preflight-bindings` 按重复的 `account` 查询参数接收 1 到 64 个不同账号。接口使用同一个 PostgreSQL 主库快照逐个核对项目读授权和账号状态，并返回凭据代次、绑定指纹及恢复状态。任一账号未验证、停用或已撤权时，整批返回 403。热备或主库读失败返回 503。响应使用 `Cache-Control: no-store`。
+`GET /v1/tenants/{tenant}/projects/{project}/cloud-account-preflight-bindings` 按重复的 `account` 查询参数接收 1 到 64 个不同账号。接口使用同一个 PostgreSQL 主库快照逐个核对项目读授权和账号状态，并返回凭据代次、绑定指纹及恢复状态。`owned` 表示账号是否归当前项目所有。任一账号未验证、停用或已撤权时，整批返回 403。热备或主库读失败返回 503。响应使用 `Cache-Control: no-store`。
 
 #### 验证误配凭据被拒绝
 
@@ -198,6 +198,29 @@ cloud-manager preflight-cloud lab compute < approved-k3s.json > k3s-preflight.js
 `minimum_objects` 约束集群数，每个站点返回一个集群。`minimum_workloads` 可设为零，允许验证空命名空间。命名空间须与部署者私有配置中的集合完全一致，顺序可以不同。每项站点用例预算为 2 至 1024 次，包含身份、版本、分页与订阅请求。已配置的管理网约束、令牌文件和 ServiceAccount 绑定继续参与现场核验。报告记录版本、探测模式和命名空间与工作负载的数量，可与批准清单一并归档。盘点、订阅检查点和写任务均由原有入口管理。
 
 签名验证要求报告类型和版本与批准清单一致，并核对实时放量快照里的账号绑定指纹和凭据代次。用于写入发布时，在启用账号写入后按当前代次重跑只读预检。预检过程中发生授权、凭据或恢复状态变化时，整批证据失效。扩缩容和节点维护使用各自的写入验收用例。 [站点接入配置](../resources/kubernetes.md#自建-kubernetes-和-k3s) · [签名归档合同](#纳入签名发布验收)
+
+#### 专项盘点预检
+
+升级 CLI 和 API 后，可在版本 3 清单的 `kubernetes` 对象内声明 `inventory_probes`。用账号所属项目的服务令牌运行，同一用例中各类型只能出现一次。每项须提供 `minimum_objects`，可填零来验收空范围。
+
+```json
+{
+  "inventory_probes": [
+    {"kind":"kubernetes-nodes","minimum_objects":1},
+    {"kind":"kubernetes-claims","minimum_objects":0},
+    {"kind":"kubernetes-services","minimum_objects":1},
+    {"kind":"kubernetes-ingresses","minimum_objects":0},
+    {"kind":"kubernetes-namespace-policies","minimum_objects":0},
+    {"kind":"kubernetes-workload-policies","minimum_objects":0}
+  ]
+}
+```
+
+预检按清单顺序使用各计划的独立私有读取配置和同一套采集器。选入某项后须先配置对应的读取身份。所有计入 `max_requests` 的请求共享同一预算，包括锚点核对、版本、分页及实际采集所需的资源关联读取。各项完整读完后报告才记录对象数，失败时输出稳定错误码及已完成项。预检以只读方式执行并输出独立报告。账号归属、凭据或恢复状态变化时，丢弃该批专项证据。
+
+如需验收 PV 的读取权限，批准范围内需有已绑定的 PVC，采集器会读取其对应的 PV。空范围的验收覆盖该范围的列表读取。
+
+签名核验按批准清单校验专项的顺序、数量、明确的对象计数和最低数量要求。门禁通过主库绑定接口复核账号仍归当前项目、凭据代次和绑定指纹一致。只读账号可直接验收。 [各专项的读取身份与权限](../resources/kubernetes.md#自建-kubernetes-和-k3s)
 
 ### 已纳管范围采样
 

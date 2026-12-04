@@ -66,7 +66,8 @@ func (r releasePreflightBindingReaders) verify(manifest cloudPreflightManifest, 
 		expected := identity.CloudAccountBinding{Provider: entry.Provider, RemoteIdentity: entry.ExpectedIdentity, CredentialRef: entry.CredentialRef}
 		revision := binding.Revisions[entry.Account]
 		if current, found := inventory[entry.Account]; found {
-			if current.Provider != entry.Provider || current.CredentialRevision != revision || current.BindingFingerprint != expected.Fingerprint() {
+			if current.Provider != entry.Provider || current.CredentialRevision != revision || current.BindingFingerprint != expected.Fingerprint() ||
+				(entry.hasSiteSnapshotProbes() && !current.Owned) {
 				return nil
 			}
 			continue
@@ -83,7 +84,7 @@ func (r releasePreflightBindingReaders) verify(manifest cloudPreflightManifest, 
 func (m cloudPreflightManifest) inventoryPreflightAccounts() []string {
 	inventory := make(map[string]struct{})
 	for _, entry := range m.Cases {
-		if !provider.SupportsWorkloadOperations(entry.Provider) {
+		if !provider.SupportsWorkloadOperations(entry.Provider) || entry.hasSiteSnapshotProbes() {
 			inventory[entry.Account] = struct{}{}
 		}
 	}

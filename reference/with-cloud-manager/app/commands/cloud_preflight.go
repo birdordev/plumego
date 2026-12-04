@@ -140,7 +140,8 @@ func runCloudPreflight(parent context.Context, getenv func(string) string, input
 			report.Passed = verifyCloudPreflightCredentialRejections(ctx, manifest, profiles, report.Cases, transport)
 		}
 	}
-	if project != nil && report.Passed {
+	hasSiteProbes := manifest.hasSiteSnapshotProbes()
+	if project != nil && (report.Passed || (hasSiteProbes && report.BindingIssue == "")) {
 		after, err := project.read(ctx, accounts)
 		if err == nil {
 			report.FinishedAt = after.AsOf
@@ -151,9 +152,14 @@ func runCloudPreflight(parent context.Context, getenv func(string) string, input
 		case !before.Recovery.Equal(after.Recovery) || after.AsOf.Before(before.AsOf):
 			report.BindingIssue = "recovery_binding_changed"
 		default:
-			report.Binding = makeCloudPreflightProjectBinding(project.scope, before)
+			if report.Passed {
+				report.Binding = makeCloudPreflightProjectBinding(project.scope, before)
+			}
 		}
-		report.Passed = report.BindingIssue == ""
+		if hasSiteProbes && report.BindingIssue != "" {
+			report.Cases = report.Cases[:0]
+		}
+		report.Passed = report.Passed && report.BindingIssue == ""
 	}
 	if report.FinishedAt.IsZero() {
 		report.FinishedAt = time.Now().UTC()

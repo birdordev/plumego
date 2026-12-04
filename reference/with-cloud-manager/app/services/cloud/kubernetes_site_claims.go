@@ -17,7 +17,7 @@ func prepareScheduledSiteClaims(ctx context.Context, db *sql.DB, task controller
 	if task.TargetID != profile.IdentityUID {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	config, err := loadIndependentSiteReader(profile, profile.StorageReader)
+	config, err := loadIndependentSiteReader(profile, profile.snapshotReader(controller.ClaimScheduleKind).path)
 	if err != nil {
 		return nil, err
 	}

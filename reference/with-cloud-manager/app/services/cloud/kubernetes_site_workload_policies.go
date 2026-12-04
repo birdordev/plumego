@@ -17,7 +17,7 @@ func prepareScheduledSiteWorkloadPolicies(ctx context.Context, db *sql.DB, task 
 	if task.TargetID != profile.IdentityUID {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	config, err := loadIndependentSiteReader(profile, profile.WorkloadPolicyReader)
+	config, err := loadIndependentSiteReader(profile, profile.snapshotReader(controller.WorkloadPolicyScheduleKind).path)
 	if err != nil {
 		return nil, err
 	}

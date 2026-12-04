@@ -17,7 +17,7 @@ func prepareScheduledSiteNamespacePolicies(ctx context.Context, db *sql.DB, task
 	if task.TargetID != profile.IdentityUID {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	config, err := loadIndependentSiteReader(profile, profile.NamespacePolicyReader)
+	config, err := loadIndependentSiteReader(profile, profile.snapshotReader(controller.NamespacePolicyScheduleKind).path)
 	if err != nil {
 		return nil, err
 	}

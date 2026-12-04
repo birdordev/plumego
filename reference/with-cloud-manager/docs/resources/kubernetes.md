@@ -54,7 +54,7 @@ cloud-manager scan-kubernetes-site TENANT dev-k3s dev-local kubernetes-cluster
 
 集群、节点、工作负载快照和持续订阅可共享站点读取预算。升级普通控制器及持续订阅控制器前应用 `0325_kubernetes_site_read_budgets`。 [站点预算配置](../inventory/project-assets.md#自建-kubernetes-与-k3s-定时采集读取预算)
 
-上线前可用项目只读预检核对站点版本、采集命名空间和实际列举或订阅权限，并将脱敏结果纳入签名发布材料。 [自建站点项目预检](../acceptance/inventory-and-capacity.md#自建-kubernetes-和-k3s-的项目预检)
+上线前可用项目只读预检核对站点版本、采集命名空间和实际列举或订阅权限。账号所属项目还可在启用专项计划前验证各独立读取身份，并将脱敏结果纳入签名发布材料。 [自建站点项目预检](../acceptance/inventory-and-capacity.md#自建-kubernetes-和-k3s-的项目预检) · [专项盘点预检](../acceptance/inventory-and-capacity.md#专项盘点预检)
 
 ### 查看自建集群节点
 

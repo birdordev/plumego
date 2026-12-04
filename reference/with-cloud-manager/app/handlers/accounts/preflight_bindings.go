@@ -68,6 +68,7 @@ func preflightBindingQuery(raw string) ([]string, error) {
 func PreflightBindingsOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	account := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"account": openapi.String, "provider": openapi.String, "mode": openapi.String,
+		"owned":               openapi.Boolean,
 		"credential_revision": openapi.String, "binding_fingerprint": openapi.String,
 	}}
 	evidence := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{

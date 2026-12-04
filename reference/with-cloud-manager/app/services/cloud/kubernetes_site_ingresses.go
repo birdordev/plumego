@@ -17,7 +17,7 @@ func prepareScheduledSiteIngresses(ctx context.Context, db *sql.DB, task control
 	if task.TargetID != profile.IdentityUID {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	config, err := loadIndependentSiteReader(profile, profile.IngressReader)
+	config, err := loadIndependentSiteReader(profile, profile.snapshotReader(controller.IngressScheduleKind).path)
 	if err != nil {
 		return nil, err
 	}

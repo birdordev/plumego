@@ -10,6 +10,7 @@ import (
 )
 
 type CloudAccountBinding struct {
+	OwnerProject   string
 	Provider       string
 	RemoteIdentity string
 	CredentialRef  string
@@ -33,9 +34,9 @@ func (b CloudAccountBinding) Fingerprint() string {
 
 func (s Store) CloudAccountBinding(ctx context.Context, tenant, account string) (CloudAccountBinding, error) {
 	var binding CloudAccountBinding
-	err := s.db.QueryRowContext(ctx, `SELECT provider,COALESCE(remote_identity,''),credential_ref,credential_revision,mode
+	err := s.db.QueryRowContext(ctx, `SELECT project_id,provider,COALESCE(remote_identity,''),credential_ref,credential_revision,mode
 		FROM cmp_cloud_accounts WHERE tenant_id=$1 AND account_id=$2 AND mode IN ('pending','read_only','write_enabled')`,
-		tenant, account).Scan(&binding.Provider, &binding.RemoteIdentity, &binding.CredentialRef, &binding.Revision, &binding.Mode)
+		tenant, account).Scan(&binding.OwnerProject, &binding.Provider, &binding.RemoteIdentity, &binding.CredentialRef, &binding.Revision, &binding.Mode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CloudAccountBinding{}, ErrForbidden
 	}
