@@ -120,6 +120,10 @@ func ServeInventory[Q, T any](parse func(*http.Request) (Q, error), queryInvento
 			reply(contract.TypeConflict, "cluster namespace policy snapshot changed")
 		case errors.Is(err, inventory.ErrClusterNamespacePoliciesNotFound):
 			reply(contract.TypeNotFound, "cluster namespace policies are unavailable")
+		case errors.Is(err, inventory.ErrClusterWorkloadPoliciesChanged):
+			reply(contract.TypeConflict, "cluster workload policy snapshot changed")
+		case errors.Is(err, inventory.ErrClusterWorkloadPoliciesNotFound):
+			reply(contract.TypeNotFound, "cluster workload policies are unavailable")
 		case errors.Is(err, inventory.ErrClusterIngressesChanged):
 			reply(contract.TypeConflict, "cluster ingress snapshot changed")
 		case errors.Is(err, inventory.ErrClusterIngressesNotFound):

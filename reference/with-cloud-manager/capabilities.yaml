@@ -190,6 +190,7 @@ platform:
   management-site-endpoint-networks: optional-cidr-guarded-redfish-and-kubernetes-dialing-with-original-tls-hostname
   standalone-kubernetes-site-ingresses: scoped-ingress-routes-and-tls-metadata-with-service-uid-and-port-bound-endpoint-observation
   standalone-kubernetes-site-namespace-policies: namespace-scoped-quota-usage-and-limit-range-snapshots-with-exact-quantity-comparison
+  standalone-kubernetes-site-workload-policies: namespace-scoped-autoscaler-and-disruption-budget-snapshots-with-generation-checked-controller-status
   standalone-kubernetes-site-services: namespace-scoped-service-exposure-and-uid-bound-endpoint-summary-with-project-snapshot-api-cli-and-console
   standalone-kubernetes-site-claims: namespace-scoped-persistent-claims-and-verified-bound-volumes-with-project-snapshot-api-cli-and-console
   standalone-kubernetes-site-nodes: scheduled-cluster-node-snapshots-with-revision-bound-reader-and-owner-scope

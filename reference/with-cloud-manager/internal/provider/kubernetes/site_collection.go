@@ -49,3 +49,9 @@ func readSiteCollection[T any](ctx context.Context, client *Client, budget *obse
 	}
 	return nil, invalid
 }
+
+func validSiteCollectionObject(typ typeMeta, meta objectMeta, namespace, version, kind string) bool {
+	return meta.Namespace == namespace && provider.ValidWorkloadName(meta.Name) && provider.ValidWorkloadUID(meta.UID) &&
+		validResourceVersion(meta.ResourceVersion) && (typ.Version == "" || typ.Version == version) &&
+		(typ.Kind == "" || typ.Kind == kind)
+}

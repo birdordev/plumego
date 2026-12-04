@@ -41,7 +41,7 @@ cloud-manager governance inventory-freshness TENANT PROJECT --provider huawei-ec
 cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state ready --order next_at
 ```
 
-从项目总览打开「机房与本地集群」，或在盘点新鲜度里选择同名范围，可在一张报表中查看 Redfish 地域和裸金属，以及自建 Kubernetes 集群、节点、持久卷、服务、入口路由、配额与限额、工作负载快照及持续订阅。账号所属项目可查看带目标 ID 的计划，授权共享项目可查看站点的全量盘点计划。使用 `scope=site` 查询，响应中的 `target_id` 返回快照及订阅计划所绑定的集群 ID。
+从项目总览打开「机房与本地集群」，或在盘点新鲜度里选择同名范围，可在一张报表中查看 Redfish 地域和裸金属，以及自建 Kubernetes 集群、节点、持久卷、服务、入口路由、配额与限额、工作负载快照、HPA 和 PDB 策略快照及持续订阅。账号所属项目可查看带目标 ID 的计划，授权共享项目可查看站点的全量盘点计划。使用 `scope=site` 查询，响应中的 `target_id` 返回快照及订阅计划所绑定的集群 ID。
 
 站点报表的完成时间须对应当前凭据代次，且不早于计划最近启用时间。节点、快照及订阅采用控制器已提交的成功结果。持续订阅采用独立的账号租约额度，普通盘点的账号冷却不影响订阅调度状态。发布采证使用默认全量盘点范围，并在该范围查询指纹和重复完成计数。
 

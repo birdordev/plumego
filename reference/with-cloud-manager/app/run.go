@@ -562,6 +562,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, controller.SiteNamespacePoliciesMigration); err != nil {
 		return errors.New("site namespace policy inventory migration failed")
 	}
+	if err := dbschema.Apply(ctx, db, controller.SiteWorkloadPoliciesMigration); err != nil {
+		return errors.New("site workload policy inventory migration failed")
+	}
 	if err := inventory.MigrateCacheProtection(ctx, db); err != nil {
 		return errors.New("cache protection migration failed")
 	}

@@ -153,9 +153,7 @@ func projectNamespaceLimitRange(namespace string, doc siteLimitRangeDocument) (p
 }
 
 func projectNamespacePolicy(namespace, kind string, typ typeMeta, meta objectMeta) (provider.ClusterNamespacePolicy, error) {
-	if meta.Namespace != namespace || !provider.ValidWorkloadName(meta.Name) || !provider.ValidWorkloadUID(meta.UID) ||
-		!validResourceVersion(meta.ResourceVersion) || (typ.Version != "" && typ.Version != "v1") ||
-		(typ.Kind != "" && typ.Kind != kind) {
+	if !validSiteCollectionObject(typ, meta, namespace, "v1", kind) {
 		return provider.ClusterNamespacePolicy{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return provider.ClusterNamespacePolicy{UID: meta.UID, Namespace: namespace, Name: meta.Name, Kind: kind}, nil

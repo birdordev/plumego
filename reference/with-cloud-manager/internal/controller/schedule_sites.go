@@ -30,7 +30,7 @@ func supportsScheduleScope(binding scheduleAccountBinding, kind provider.Kind, r
 
 func isSiteClusterObservationSchedule(kind provider.Kind) bool {
 	switch kind {
-	case NodeScheduleKind, ClaimScheduleKind, ServiceScheduleKind, IngressScheduleKind, NamespacePolicyScheduleKind:
+	case NodeScheduleKind, ClaimScheduleKind, ServiceScheduleKind, IngressScheduleKind, NamespacePolicyScheduleKind, WorkloadPolicyScheduleKind:
 		return true
 	default:
 		return false

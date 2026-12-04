@@ -215,6 +215,25 @@ cloud-manager assets cluster-namespace-policies TENANT PROJECT CLUSTER_UID \
   --account ACCOUNT --region SITE --limit 50
 ```
 
+### 自建 Kubernetes / K3s 工作负载策略盘点
+
+应用迁移 `0346_kubernetes_site_workload_policies`，升级 API、盘点控制器、CLI 和控制台。完成父集群盘点后，在站点私有配置中增加 `"workload_policy_reader": "/run/secrets/cloud-manager/workload-policy-reader.json"`。该文件配置独立的 `cloud_identity`、`credential_revision` 及 `bearer_token` 或 `bearer_token_file`，可附加 `service_account` 绑定。
+
+读取身份需要锚点命名空间的 `get`，以及白名单内各命名空间 `autoscaling` API 组的 `horizontalpodautoscalers` 和 `policy` API 组的 `poddisruptionbudgets` 的 `list`。采集使用 `autoscaling/v2` 和 `policy/v1`。在所属项目创建「Kubernetes 工作负载策略快照」计划，地域填站点名，目标填集群锚点 UID。
+
+从集群的「查看工作负载策略」查看 HPA 的伸缩目标、副本上下限和上报的当前及期望副本数。缺少代次确认或计数时，界面标记「当前版本待确认」，上报计数仍可供参考。伸缩目标来自该策略的配置引用。 [HPA API](https://kubernetes.io/docs/reference/kubernetes-api/autoscaling/horizontal-pod-autoscaler-v2/)
+
+PDB 展示 Pod 匹配范围、可用性阈值和不健康 Pod 驱逐策略。若选择器为 null，范围为零个 Pod。若为空对象，范围为命名空间内全部 Pod。带有标签条件的选择器只暴露匹配类型。只有上报状态的代次与当前对象代次一致且计数完整时，才展示健康数和可中断数。维护时以实时驱逐预检与 Kubernetes 驱逐 API 的结果为准。 [PDB API](https://kubernetes.io/docs/reference/kubernetes-api/policy/pod-disruption-budget-v1/) · [PDB 配置语义](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
+
+两类对象完整读取后一起发布，每轮最多 512 个对象。权限错误、同一列表分页版本漂移、命名空间不匹配或字段无效时保留上次快照。快照省略标签选择器原文、指标内容、历史驱逐记录和标注。收窄授权或轮换凭据时推进账号凭据代次并更新私有文件，旧代次快照将停止展示。
+
+项目 API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/workload-policies?account=ACCOUNT&region=SITE`。续页使用首页的快照 ID 与 `next_offset`，快照换代返回 409。可在「机房与本地集群」查看计划的新鲜度。
+
+```sh
+cloud-manager assets cluster-workload-policies TENANT PROJECT CLUSTER_UID \
+  --account ACCOUNT --region SITE --limit 50
+```
+
 ### 为自建集群启用审批写入
 
 执行 `cloud-manager migrate` 应用 `0314_kubernetes_site_rollout`，升级 API 和 Worker。账号默认只读。项目管理员须在「操作放量策略」按已核验站点逐项加入 `scale-workload` 或 `restart-workload`，并开启账号写入。未配置策略或规则为空时，提交会被拒绝。开启写入会推进凭据版本，按新版本更新私有配置并刷新集群和工作负载快照。
