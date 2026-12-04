@@ -87,23 +87,23 @@ func TestAcceptanceRedfishDMTFRackmount(t *testing.T) {
 
 func serveDMTFRackmount(t *testing.T, dir string) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
+	return serveDMTFDocuments(t, dir, []string{"", "Systems", "Systems/437XR1138R2", "Managers/BMC"}, nil)
+}
+
+func serveDMTFDocuments(t *testing.T, dir string, paths []string, response func(string, []byte) ([]byte, int)) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	documents := make(map[string][]byte, 4)
-	for route, name := range map[string]string{
-		"/redfish/v1/":                    "index.json",
-		"/redfish/v1/Systems":             "Systems/index.json",
-		"/redfish/v1/Systems/437XR1138R2": "Systems/437XR1138R2/index.json",
-		"/redfish/v1/Managers/BMC":        "Managers/BMC/index.json",
-	} {
-		body, err := root.ReadFile(name)
+	documents := make(map[string][]byte, len(paths))
+	for _, path := range paths {
+		body, err := root.ReadFile(filepath.Join(path, "index.json"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		documents[route] = body
+		documents["/redfish/v1/"+path] = body
 	}
 	reads := new(atomic.Int32)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +122,15 @@ func serveDMTFRackmount(t *testing.T, dir string) (*httptest.Server, *atomic.Int
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		status := http.StatusOK
+		if response != nil {
+			body, status = response(r.URL.Path, body)
+		}
 		w.Header().Set("Content-Type", "application/json")
+		if status == http.StatusTooManyRequests {
+			w.Header().Set("Retry-After", "5")
+		}
+		w.WriteHeader(status)
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(server.Close)

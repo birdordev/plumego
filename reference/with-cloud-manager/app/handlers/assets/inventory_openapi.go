@@ -7,7 +7,7 @@ func InventoryReadOpenAPI(readAuth []openapi.SecurityRequirement) (list, history
 		OperationID: "listProjectAssets",
 		Security:    readAuth,
 		Responses: map[string]openapi.Response{
-			"200": {Description: "A page of project-visible assets and a continuation cursor. Instances may include the vendor instance_type. Redfish assets may include bare_metal hardware and health. Allocated elastic IPs include public_addresses. Volumes may include volume capacity, storage class, usage and bootable information. Volume snapshots include parent_id and known snapshot.class and snapshot.size_gib. Load balancers include the load_balancer product, address type, known domain names and private addresses, and may return multiple public addresses. Managed databases include the database_instance product, engine and known version. Object buckets include the object_bucket product, actual region, available storage classes and creation time. Managed caches include the cache_instance product, engine, known version and capacity. Kubernetes clusters include the kubernetes_cluster product, type, known version and node count."},
+			"200": {Description: "A page of project-visible assets and a continuation cursor. Instances may include the vendor instance_type. Redfish assets may include bare_metal hardware and health. Optional bare_metal.storage reports physical-drive totals, known health counts and raw_capacity_bytes as a decimal string when complete. Allocated elastic IPs include public_addresses. Volumes may include volume capacity, storage class, usage and bootable information. Volume snapshots include parent_id and known snapshot.class and snapshot.size_gib. Load balancers include the load_balancer product, address type, known domain names and private addresses, and may return multiple public addresses. Managed databases include the database_instance product, engine and known version. Object buckets include the object_bucket product, actual region, available storage classes and creation time. Managed caches include the cache_instance product, engine, known version and capacity. Kubernetes clusters include the kubernetes_cluster product, type, known version and node count."},
 			"400": {Description: "Invalid query parameter or cursor"},
 			"401": {Description: "Missing, invalid, expired or revoked service credential"},
 			"403": {Description: "Project not accessible"},
@@ -30,7 +30,8 @@ func InventoryReadOpenAPI(readAuth []openapi.SecurityRequirement) (list, history
 	history.Responses["200"] = openapi.Response{Description: "A page of project-visible asset differences and a continuation cursor, including applicable before and after instance types, bare-metal hardware and health, public addresses, volume attributes, snapshot attributes, load balancer details, managed database, object bucket, managed cache or Kubernetes cluster details."}
 	export = list
 	export.OperationID = "exportProjectAssets"
-	export.Params = export.Params[:5]
+	export.Params = append(export.Params[:5:5], openapi.Param{Name: "include_storage", In: "query", Schema: openapi.Boolean,
+		Description: "With kind=bare-metal, appends physical drive counts, known health counts and exact raw capacity in bytes"})
 	export.Responses = map[string]openapi.Response{}
 	for status, response := range list.Responses {
 		export.Responses[status] = response

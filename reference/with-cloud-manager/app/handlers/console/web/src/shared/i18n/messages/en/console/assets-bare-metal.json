@@ -1,4 +1,10 @@
 {
+  "ui.bare_metal_storage_counts": "Storage subsystems ({{0}}), physical drives ({{1}})",
+  "ui.bare_metal_storage_capacity_bytes": "Raw capacity {{0}} bytes",
+  "ui.bare_metal_storage_capacity_unknown": "Complete raw capacity unavailable",
+  "ui.bare_metal_storage_warning_drives": "Drive warnings ({{0}})",
+  "ui.bare_metal_storage_critical_drives": "Critical drive health ({{0}})",
+  "ui.bare_metal_storage_unknown_health": "Unknown drive health ({{0}})",
   "ui.after_acceptance_power_and_pxe_changes_are_locked_while_the_reque": "After acceptance, power and PXE changes are locked while the request awaits independent approval and site cleanup.",
   "ui.approval_decision": "Approval decision",
   "ui.authenticated": "Authenticated",

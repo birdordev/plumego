@@ -1,4 +1,10 @@
 {
+  "ui.bare_metal_storage_counts": "存储子系统 {{0}} 个，物理盘 {{1}} 块",
+  "ui.bare_metal_storage_capacity_bytes": "原始容量 {{0}} 字节",
+  "ui.bare_metal_storage_capacity_unknown": "原始容量未完整上报",
+  "ui.bare_metal_storage_warning_drives": "{{0}} 块盘告警",
+  "ui.bare_metal_storage_critical_drives": "{{0}} 块盘严重异常",
+  "ui.bare_metal_storage_unknown_health": "{{0}} 块盘健康未知",
   "ui.after_acceptance_power_and_pxe_changes_are_locked_while_the_reque": "受理后将锁定设备的电源和 PXE 变更，等待独立审批和站点清理。",
   "ui.approval_decision": "审批决定",
   "ui.authenticated": "已验证",

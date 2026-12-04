@@ -1,4 +1,10 @@
 {
+  "ui.bare_metal_storage_counts": "儲存子系統 {{0}} 個，實體磁碟 {{1}} 顆",
+  "ui.bare_metal_storage_capacity_bytes": "原始容量 {{0}} 位元組",
+  "ui.bare_metal_storage_capacity_unknown": "原始容量未完整回報",
+  "ui.bare_metal_storage_warning_drives": "磁碟警告 {{0}} 顆",
+  "ui.bare_metal_storage_critical_drives": "磁碟嚴重異常 {{0}} 顆",
+  "ui.bare_metal_storage_unknown_health": "磁碟健康未知 {{0}} 顆",
   "ui.after_acceptance_power_and_pxe_changes_are_locked_while_the_reque": "受理後將鎖定裝置的電源和 PXE 變更，等待獨立審批和站點清理。",
   "ui.approval_decision": "審批決定",
   "ui.authenticated": "已驗證",

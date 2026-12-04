@@ -15,11 +15,13 @@ import (
 func WriteAssetCSV(w http.ResponseWriter, r *http.Request, assets []inventory.Asset) error {
 	setCSVDownloadHeaders(w)
 	out := csv.NewWriter(w)
-	kind := provider.Kind(r.URL.Query().Get("kind"))
-	if err := writeAssetCSVHeader(out, kind); err != nil {
+	values := r.URL.Query()
+	kind := provider.Kind(values.Get("kind"))
+	includeStorage := values.Get("include_storage") == "true"
+	if err := writeAssetCSVHeader(out, kind, includeStorage); err != nil {
 		return err
 	}
-	if err := writeAssetCSVRows(out, kind, assets); err != nil {
+	if err := writeAssetCSVRows(out, kind, includeStorage, assets); err != nil {
 		return err
 	}
 	out.Flush()
@@ -32,7 +34,7 @@ func setCSVDownloadHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 }
 
-func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind) error {
+func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind, includeStorage bool) error {
 	loadBalancers := kind == provider.LoadBalancer
 	addresses := kind == provider.ElasticIP || loadBalancers
 	snapshots := kind == provider.Snapshot
@@ -53,6 +55,9 @@ func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind) error {
 	}
 	if kind == provider.BareMetal {
 		columns = append(columns, "manufacturer", "model", "processor_count", "core_count", "logical_processor_count", "memory_gib", "health")
+		if includeStorage {
+			columns = append(columns, "storage_subsystem_count", "drive_count", "healthy_drives", "warning_drives", "critical_drives", "raw_capacity_bytes")
+		}
 	}
 	if loadBalancers {
 		columns = append(columns, "product", "address_type", "dns_name", "private_addresses")
@@ -72,7 +77,7 @@ func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind) error {
 	return out.Write(columns)
 }
 
-func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, assets []inventory.Asset) error {
+func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, includeStorage bool, assets []inventory.Asset) error {
 	loadBalancers := kind == provider.LoadBalancer
 	addresses := kind == provider.ElasticIP || loadBalancers
 	snapshots := kind == provider.Snapshot
@@ -119,6 +124,9 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, assets []inventory.A
 		}
 		if kind == provider.BareMetal {
 			record = append(record, bareMetalCSVFields(asset.BareMetal)...)
+			if includeStorage {
+				record = append(record, bareMetalStorageCSVFields(asset.BareMetal)...)
+			}
 		}
 		if loadBalancers {
 			product, addressType, dns, private := "", "", "", ""
@@ -167,6 +175,19 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, assets []inventory.A
 		}
 	}
 	return nil
+}
+
+func bareMetalStorageCSVFields(details *provider.BareMetalDetails) []string {
+	if details == nil || details.Storage == nil {
+		return []string{"", "", "", "", "", ""}
+	}
+	value := details.Storage
+	capacity := ""
+	if value.RawCapacityBytes != nil {
+		capacity = strconv.FormatUint(*value.RawCapacityBytes, 10)
+	}
+	return []string{strconv.Itoa(value.SubsystemCount), strconv.Itoa(value.DriveCount), strconv.Itoa(value.HealthyDrives),
+		strconv.Itoa(value.WarningDrives), strconv.Itoa(value.CriticalDrives), capacity}
 }
 
 func bareMetalCSVFields(details *provider.BareMetalDetails) []string {

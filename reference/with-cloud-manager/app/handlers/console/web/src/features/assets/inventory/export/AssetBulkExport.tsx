@@ -4,7 +4,7 @@ import type { CollectionScope } from '../../../../shared/collection/store'
 import { setWorkspaceNotice } from '../../../../shared/feedback/notice'
 import { translate } from '../../../../shared/i18n/runtime'
 import { assetsCollection } from '../collection'
-import { saveLargeAssetCSV } from './api'
+import { assetCSVQuery, saveLargeAssetCSV } from './api'
 import './asset-export.css'
 
 type SaveFileWindow = Window & {
@@ -16,7 +16,7 @@ export function AssetBulkExport({ scope, filters }: { scope: CollectionScope; fi
   const active = useRef<AbortController>(undefined)
   useEffect(() => () => active.current?.abort(), [])
 
-  const path = scope.base + '/assets/export-large' + (filters ? '?' + filters : '')
+  const path = scope.base + '/assets/export-large' + assetCSVQuery(filters)
   const picker = (window as SaveFileWindow).showSaveFilePicker
   const label = translate('ui.download_large_asset_csv')
   if (typeof picker !== 'function') {

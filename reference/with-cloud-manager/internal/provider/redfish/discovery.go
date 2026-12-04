@@ -20,15 +20,17 @@ type collection struct {
 type system struct {
 	link
 	systemHardware
-	Boot  bootOverride `json:"Boot"`
-	etag  string
-	UUID  string `json:"UUID"`
-	Name  string `json:"Name"`
-	Type  string `json:"SystemType"`
-	Power string `json:"PowerState"`
-	BIOS  string `json:"BiosVersion"`
-	Links struct {
-		ManagedBy []link `json:"ManagedBy"`
+	Boot    bootOverride `json:"Boot"`
+	etag    string
+	UUID    string          `json:"UUID"`
+	Name    string          `json:"Name"`
+	Type    string          `json:"SystemType"`
+	Power   string          `json:"PowerState"`
+	BIOS    string          `json:"BiosVersion"`
+	Storage json.RawMessage `json:"Storage"`
+	Links   struct {
+		ManagedBy []link          `json:"ManagedBy"`
+		Chassis   json.RawMessage `json:"Chassis"`
 	} `json:"Links"`
 	Actions struct {
 		Reset resetAction `json:"#ComputerSystem.Reset"`
@@ -65,10 +67,22 @@ func (c *Client) Discover(ctx context.Context, scope provider.Scope, cursor stri
 
 func (c *Client) readSystems(ctx context.Context) (provider.Page, error) {
 	var page provider.Page
-	err := c.walkSystems(ctx, func(_ *url.URL, machine system) error {
+	err := c.walkSystems(ctx, func(path *url.URL, machine system) error {
 		details, err := machine.hardwareSummary()
 		if err != nil {
 			return err
+		}
+		if c.config.InventoryStorage && machine.Status.State != "Absent" {
+			storage, err := c.discoverStorage(ctx, path, machine)
+			if err != nil {
+				return err
+			}
+			if storage != nil {
+				if details == nil {
+					details = &provider.BareMetalDetails{}
+				}
+				details.Storage = storage
+			}
 		}
 		page.Objects = append(page.Objects, provider.Object{ID: strings.ToLower(machine.UUID), Name: machine.Name, Status: machine.status(), BareMetal: details})
 		return nil

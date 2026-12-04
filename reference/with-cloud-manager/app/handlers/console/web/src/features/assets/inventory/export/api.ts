@@ -1,6 +1,13 @@
 import { translate } from '../../../../shared/i18n/runtime'
 import { request } from '../../../session/client'
 
+export function assetCSVQuery(filters: string): string {
+  const values = new URLSearchParams(filters)
+  if (values.get('kind') === 'bare-metal') values.set('include_storage', 'true')
+  const query = values.toString()
+  return query ? '?' + query : ''
+}
+
 export async function saveLargeAssetCSV(path: string, file: FileSystemFileHandle, signal: AbortSignal,
   onProgress: (fraction: number) => void) {
   const response = await request(path, { csv: true, stream: true, signal })

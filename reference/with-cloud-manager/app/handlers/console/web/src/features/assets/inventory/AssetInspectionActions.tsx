@@ -7,6 +7,7 @@ import { setWorkspaceNotice } from '../../../shared/feedback/notice'
 import { request } from '../../session/client'
 import { assetsCollection } from './collection'
 import { AssetBulkExport } from './export/AssetBulkExport'
+import { assetCSVQuery } from './export/api'
 import { showAssetHistory, showAssetTopology } from './inspection/drawers'
 
 export function AssetInspectionActions({ scope, filters }: { scope: CollectionScope; filters: string }) {
@@ -29,7 +30,7 @@ export function AssetInspectionActions({ scope, filters }: { scope: CollectionSc
     active.current = controller
     setDownloading(true)
     try {
-      const blob = await request(scope.base + '/assets/export' + (filters ? '?' + filters : ''), { csv: true, signal })
+      const blob = await request(scope.base + '/assets/export' + assetCSVQuery(filters), { csv: true, signal })
       if (isCurrent()) downloadBlob(blob, 'assets.csv')
     } catch (error) {
       if (isCurrent()) setWorkspaceNotice(requestErrorMessage(error), true)

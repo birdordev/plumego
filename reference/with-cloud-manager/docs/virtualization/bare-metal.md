@@ -53,6 +53,20 @@ JSON
 
 启用定时盘点并部署告警控制器后，可在「项目告警」筛选「裸金属硬件健康」，从告警直接打开对应设备的资产列表。 [触发条件与 Webhook](../operations/project-operations.md#项目告警)
 
+### 物理存储盘点
+
+升级盘点组件后，在站点的 Redfish 只读盘点配置中设置 `"inventory_storage": true`，然后重新盘点。手动盘点和定时控制器共用该选项。采集只读取当前物理系统关联的 Storage 集合和物理盘。支持存储子系统下的磁盘，以及该系统关联机箱下的磁盘。每系统最多读取 64 个存储子系统、4096 个不同的磁盘引用。空槽位不计入物理盘，多个子系统引用同一磁盘时只读取和计算一次。所有请求沿用站点的管理网、TLS、凭据及读取额度。跨来源链接、未绑定的机箱、分页不一致及读失败会使本轮盘点失败并保留原资产。 [DMTF 存储模型](https://redfish.dmtf.org/schemas/v1/Storage.json)
+
+资产及历史的 `bare_metal.storage` 显示存储子系统数、物理盘数和已报告的正常、告警、严重异常盘数。其余磁盘的健康未知。所有在位盘都报告容量时，`raw_capacity_bytes` 以十进制字符串保存原始字节合计。字符串可保留超出 JavaScript 安全整数范围的精度。原始容量口径不扣除 RAID 冗余。缺少 Storage 链接时省略摘要，所有在位盘的容量未齐时省略合计。项目资产接口、历史、CLI 和控制台共用该口径。
+
+普通及大批量 CSV 可在 `kind=bare-metal` 时使用 `include_storage=true` 追加存储列。控制台按裸金属类型导出时自动包含这些列。CLI 示例
+
+```sh
+cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-storage
+```
+
+存储摘要只保留计数、健康和容量。数据库沿用已有硬件摘要字段。所有 API 实例识别 `include_storage` 后再切换控制台，确保滚动部署期间能正常导出。
+
 ### Redfish 事件触发盘点
 
 先启用该账号的裸金属盘点计划，再由项目管理员在「盘点事件来源」给 BMC 专用项目服务身份授权。机房管理网内配置 Redfish EventService 订阅，`Destination` 指向云管 HTTPS 地址下的 `/v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/redfish`。填 `Protocol` 为 `Redfish`、`EventFormatType` 为 `Event`，并把账号已核验的 `redfish:服务UUID:站点` 原样填入 `Context`。支持 `HttpHeaders` 的 BMC 可以配置专用服务 Bearer，其他设备可通过受信任的站点转发器投递。凭据和订阅配置由机房运维保管。 [DMTF Redfish EventService](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html#post-to-subscription-collection)
@@ -139,6 +153,13 @@ git clone https://github.com/DMTF/Redfish-Mockup-Server.git /path/to/redfish-moc
 git -C /path/to/redfish-mockups checkout --detach 23d21f9a3610f6b6fbb71ffc941296b159a524d2
 CLOUD_MANAGER_TEST_REDFISH_MOCKUP_DIR=/path/to/redfish-mockups/public-rackmount1 \
   go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceRedfishDMTFRackmount$'
+```
+
+物理存储验收使用 DMTF 的 `public-localstorage` 模型。准备独立 PostgreSQL，下载 DMTF Redfish Publications 的 `2026.2` 版本，检出提交 `4f81814e399213c9055863ddaff42791c6b3706a` 后按下例执行。测试先读取原始样例，再注入明确的磁盘健康变化与 429，核对资产历史、两种 CSV、CLI 和项目隔离。 [DMTF 样例发布仓库](https://github.com/DMTF/Redfish-Publications/tree/4f81814e399213c9055863ddaff42791c6b3706a/mockups/public-localstorage)
+
+```sh
+CLOUD_MANAGER_TEST_REDFISH_STORAGE_MOCKUP_DIR=/path/to/Redfish-Publications/mockups/public-localstorage \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceRedfishDMTFStorage$'
 ```
 
 ### 裸金属电源操作

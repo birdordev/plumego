@@ -36,6 +36,7 @@ type Config struct {
 	AuthMode                string   `json:"auth_mode,omitempty"`
 	CAPEM                   string   `json:"ca_pem,omitempty"`
 	EndpointNetworks        []string `json:"allowed_endpoint_cidrs,omitempty"`
+	InventoryStorage        bool     `json:"inventory_storage,omitempty"`
 	AllowPXE                bool     `json:"allow_pxe,omitempty"`
 	AllowPower              bool     `json:"allow_power,omitempty"`
 	AllowEventSubscriptions bool     `json:"allow_event_subscriptions,omitempty"`

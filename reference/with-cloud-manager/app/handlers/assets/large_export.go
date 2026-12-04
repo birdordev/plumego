@@ -56,6 +56,7 @@ func LargeAssetExportHandler(store inventory.Store, logger plumelog.StructuredLo
 func writeLargeAssetExport(ctx context.Context, w http.ResponseWriter, r *http.Request, store inventory.Store, token string,
 	query inventory.Query, slots *snapshotExportSlots, logger plumelog.StructuredLogger,
 ) {
+	includeStorage := r.URL.Query().Get("include_storage") == "true"
 	var file *os.File
 	var name string
 	var writer *csv.Writer
@@ -93,10 +94,10 @@ func writeLargeAssetExport(ctx context.Context, w http.ResponseWriter, r *http.R
 		}
 		sink.output = io.MultiWriter(file, digest)
 		writer = csv.NewWriter(&sink)
-		return writeAssetCSVHeader(writer, query.Kind)
+		return writeAssetCSVHeader(writer, query.Kind, includeStorage)
 	}
 	rows, err := store.BuildAssetExport(ctx, token, query, start, func(items []inventory.Asset) error {
-		if err := writeAssetCSVRows(writer, query.Kind, items); err != nil {
+		if err := writeAssetCSVRows(writer, query.Kind, includeStorage, items); err != nil {
 			return err
 		}
 		writer.Flush()
