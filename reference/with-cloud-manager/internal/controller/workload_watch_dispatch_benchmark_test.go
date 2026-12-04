@@ -65,7 +65,7 @@ func BenchmarkWorkloadWatchCandidate(b *testing.B) {
 			}
 			for b.Loop() {
 				var id int64
-				err := db.QueryRowContext(ctx, migrations.WorkloadWatchClaim(), workloadWatchAccountLimit-1).Scan(&id)
+				err := db.QueryRowContext(ctx, migrations.WorkloadWatchClaim(), migrations.WorkloadWatchAccountLeaseLimit-1).Scan(&id)
 				if err != nil || id != expected {
 					b.Fatalf("watch candidate=%d, want %d: %v", id, expected, err)
 				}

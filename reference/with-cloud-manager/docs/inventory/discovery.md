@@ -41,6 +41,14 @@ cloud-manager governance inventory-freshness TENANT PROJECT --provider huawei-ec
 cloud-manager governance inventory-freshness TENANT PROJECT --dispatch-state ready --order next_at
 ```
 
+从项目总览打开「机房与本地集群」，或在盘点新鲜度里选择同名范围，可在一张报表中查看 Redfish 地域和裸金属、Kubernetes 集群、节点、工作负载快照及持续订阅。账号所属项目可查看带目标 ID 的计划，授权共享项目可查看站点的全量盘点计划。使用 `scope=site` 查询，响应中的 `target_id` 返回节点、快照及订阅计划所绑定的集群 ID。
+
+站点报表的完成时间须对应当前凭据代次，且不早于计划最近启用时间。节点、快照及订阅采用控制器已提交的成功结果。持续订阅采用独立的账号租约额度，普通盘点的账号冷却不影响订阅调度状态。发布采证使用默认全量盘点范围，并在该范围查询指纹和重复完成计数。
+
+```sh
+cloud-manager governance inventory-freshness TENANT PROJECT --scope site --order next_at
+```
+
 目标环境可通过 `cloud-manager governance asset-capacity TENANT PROJECT < workload.json` 验收项目资产查询。它使用同一个只读资产 API，按清单中的预期条数和资源作用域验证响应，并输出带清单摘要的固定到达率报告。清单可加入 `inventory`，采样三家优先云的盘点新鲜度与范围指纹。加入 `operations` 后，命令按预定时刻启动负载，并使用同一时间窗口核验操作受理数量、队列等待和云端收敛。配置和发布判定见[目标环境资产查询验收](../acceptance/inventory-and-capacity.md#目标环境资产查询验收)。
 
 目标沙箱可并行运行 `cloud-manager operations measure-admission TENANT PROJECT < admission-workload.json`。命令向既有提交端点发送清单内的单项或批量请求，错过完整到达时隙的请求计为丢弃。报告从 HTTP 传输交接起记录实际尝试，分开记录客户端排队、HTTP 受理往返和回执，并可用同一窗口关联操作延迟报告。[操作受理 API 往返验收](../acceptance/inventory-and-capacity.md#操作受理-api-往返验收)

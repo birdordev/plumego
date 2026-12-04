@@ -21,7 +21,7 @@ type FreshnessRepeatSummary struct {
 func readFreshnessRepeat(ctx context.Context, tx *sql.Tx, args []any, since time.Time) (*FreshnessRepeatSummary, error) {
 	summary := FreshnessRepeatSummary{Since: since, WindowBasis: FreshnessRepeatWindowBasis}
 	err := tx.QueryRowContext(ctx, migrations.Freshness()+`, repeat_scopes AS (
-		SELECT scope_id,completed_at,GREATEST($6::timestamptz,scheduled_at) AS eligible_since
+		SELECT scope_id,completed_at,GREATEST($8::timestamptz,scheduled_at) AS eligible_since
 		FROM freshness
 	), completions AS (
 		SELECT CASE WHEN f.completed_at=i.tracked_completed_at AND

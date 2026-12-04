@@ -145,6 +145,8 @@ func inventoryFreshnessQuery(r *http.Request) (inventory.FreshnessQuery, error) 
 			q.State = value
 		case "dispatch_state":
 			q.DispatchState = value
+		case "scope":
+			q.Scope = value
 		case "order":
 			q.Order = value
 		case "after":
@@ -176,7 +178,7 @@ func inventoryFreshnessQuery(r *http.Request) (inventory.FreshnessQuery, error) 
 func InventoryFreshnessOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
 	dateTime := openapi.Schema{Type: "string", Format: "date-time"}
 	item := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
-		"account": openapi.String, "provider": openapi.String, "region": openapi.String, "kind": openapi.String,
+		"account": openapi.String, "provider": openapi.String, "region": openapi.String, "kind": openapi.String, "target_id": openapi.String,
 		"state": openapi.String, "running": {Type: "boolean"}, "completed_at": dateTime, "next_at": dateTime,
 		"dispatch_state": openapi.String, "schedule_lease_until": dateTime,
 		"account_lease_until": dateTime, "account_cooldown_until": dateTime,
@@ -185,7 +187,7 @@ func InventoryFreshnessOpenAPI(readAuth []openapi.SecurityRequirement) openapi.O
 		"total": openapi.Integer, "fresh": openapi.Integer, "stale": openapi.Integer, "pending": openapi.Integer,
 	}}
 	report := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
-		"as_of": dateTime, "window_seconds": openapi.Integer, "summary": summary,
+		"as_of": dateTime, "window_seconds": openapi.Integer, "summary": summary, "scope": openapi.String,
 		"dispatch_summary": {Type: "object", Properties: map[string]openapi.Schema{
 			"scheduled": openapi.Integer, "ready": openapi.Integer, "account_busy": openapi.Integer,
 			"cooldown": openapi.Integer, "leased": openapi.Integer, "longest_ready_overdue_seconds": openapi.Integer,
@@ -201,6 +203,8 @@ func InventoryFreshnessOpenAPI(readAuth []openapi.SecurityRequirement) openapi.O
 		{Name: "account", In: "query", Schema: openapi.String},
 		{Name: "state", In: "query", Schema: openapi.String, Description: "Filters details only; supports fresh, stale, and pending."},
 		{Name: "dispatch_state", In: "query", Schema: openapi.String, Description: "Filters details only; supports scheduled, ready, account_busy, cooldown, and leased."},
+		{Name: "scope", In: "query", Schema: openapi.String,
+			Description: "Use site to show Redfish and standalone Kubernetes schedules. Targeted plans are visible to their account's owning project. This scope omits full-inventory release fingerprints and repeat counts."},
 		{Name: "order", In: "query", Schema: openapi.String, Description: "Sorts details by next_at in ascending scheduled time, with plan ID as the tiebreaker. Omit to sort by plan ID."},
 		{Name: "window_seconds", In: "query", Schema: openapi.Integer, Description: "60 to 604800 seconds, default 900 seconds."},
 		{Name: "after", In: "query", Schema: openapi.String, Description: "Keep the filters and pass the next from the previous page."},

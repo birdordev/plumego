@@ -6,11 +6,13 @@ import { formatNumber, formatPercent } from '../../../shared/display/number'
 import { providerName } from '../../../shared/display/providers'
 import { timestamp } from '../../../shared/display/time'
 import type { FreshnessReport } from './api'
+import { siteFreshnessScope } from './api'
 import { DispatchOverview, DispatchStateCell } from './DispatchStatus'
-import { freshnessStateLabels, freshnessStates } from './labels'
+import { freshnessStateLabels, freshnessStates, sitePlanLabel } from './labels'
 
 export function FreshnessResults({ report }: { report: FreshnessReport }) {
   const { summary, items } = report
+  const site = report.scope === siteFreshnessScope
   return <>
     <section className="panel report-panel" aria-labelledby="freshness-summary-title">
       <header className="report-heading">
@@ -26,9 +28,12 @@ export function FreshnessResults({ report }: { report: FreshnessReport }) {
     </section>
     {report.dispatch_summary && <DispatchOverview summary={report.dispatch_summary} />}
     {items.length ? <ConsoleTable
-      columns={[translate('ui.account'), translate('ui.cloud_provider'), translate('ui.region'), translate('ui.resource_type'), translate('ui.freshness'), translate('ui.schedule_status'), translate('ui.last_full_inventory'), translate('ui.next_plan')]}
-      rows={items.map((item) => ({ key: JSON.stringify([item.account, item.region, item.kind]), cells: [
-        item.account, providerName(item.provider), item.region || translate('ui.global'), item.kind,
+      columns={[translate('ui.account'), translate('ui.cloud_provider'), site ? translate('ui.site') : translate('ui.region'), translate('ui.resource_type'),
+        ...(site ? [translate('ui.cluster_schedule_target_id')] : []),
+        translate('ui.freshness'), translate('ui.schedule_status'), site ? translate('ui.last_site_collection') : translate('ui.last_full_inventory'), translate('ui.next_plan')]}
+      rows={items.map((item) => ({ key: JSON.stringify([item.account, item.region, item.kind, item.target_id]), cells: [
+        item.account, providerName(item.provider), item.region || translate('ui.global'), site ? sitePlanLabel(item.kind) : item.kind,
+        ...(site ? [item.target_id] : []),
         <><StateBadge status={item.state} label={freshnessStateLabels.get(item.state)} />
           {item.running && <span className="minor">{translate('ui.inventory_in_progress')}</span>}</>,
         <DispatchStateCell item={item} />,

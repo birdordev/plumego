@@ -4,3 +4,15 @@ export const freshnessStates = [
 ] as const
 
 export const freshnessStateLabels = new Map<string, string>(freshnessStates)
+
+const siteKinds = new Map([
+  ['bare-metal', translate('ui.naked_metal_servers')],
+  ['kubernetes-cluster', translate('ui.kubernetes_cluster')],
+  ['kubernetes-nodes', translate('kubernetes.nodes.schedule')],
+  ['kubernetes-workloads', translate('ui.cluster_schedule_workload_snapshot')],
+  ['kubernetes-workload-watch', translate('ui.cluster_schedule_workload_watch')],
+])
+
+export function sitePlanLabel(kind: string) {
+  return siteKinds.get(kind) ?? kind
+}

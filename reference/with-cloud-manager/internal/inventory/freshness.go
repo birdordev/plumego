@@ -13,6 +13,7 @@ import (
 
 const DefaultFreshnessWindow = 900
 const DefaultFreshnessLimit = 50
+const SiteFreshnessScope = "site"
 
 var freshnessFilterID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 
@@ -20,6 +21,7 @@ type FreshnessQuery struct {
 	Tenant, Project                 string
 	Provider, Account, State, After string
 	DispatchState, Order            string
+	Scope                           string
 	Window, Limit                   int
 	ScopeFingerprint                bool
 	RepeatSince                     time.Time
@@ -46,6 +48,7 @@ type FreshnessItem struct {
 	Provider             string     `json:"provider"`
 	Region               string     `json:"region"`
 	Kind                 string     `json:"kind"`
+	TargetID             string     `json:"target_id,omitempty"`
 	State                string     `json:"state"`
 	Running              bool       `json:"running"`
 	CompletedAt          *time.Time `json:"completed_at,omitempty"`
@@ -59,6 +62,7 @@ type FreshnessItem struct {
 type FreshnessReport struct {
 	AsOf                    time.Time                `json:"as_of"`
 	Window                  int                      `json:"window_seconds"`
+	Scope                   string                   `json:"scope,omitempty"`
 	Summary                 FreshnessSummary         `json:"summary"`
 	DispatchSummary         FreshnessDispatchSummary `json:"dispatch_summary"`
 	ScopeFingerprint        string                   `json:"scope_fingerprint,omitempty"`
@@ -70,6 +74,7 @@ type FreshnessReport struct {
 
 func (q FreshnessQuery) position() (int64, *time.Time, error) {
 	if q.Window < 60 || q.Window > 604800 || q.Limit < 1 || q.Limit > 100 ||
+		(q.Scope != "" && (q.Scope != SiteFreshnessScope || q.ScopeFingerprint)) ||
 		(!q.RepeatSince.IsZero() && (!q.ScopeFingerprint || q.RepeatSince.Nanosecond()%1000 != 0)) ||
 		(q.Provider != "" && !freshnessFilterID.MatchString(q.Provider)) || (q.Account != "" && !freshnessFilterID.MatchString(q.Account)) {
 		return 0, nil, ErrInvalidQuery
@@ -112,9 +117,9 @@ func (s Store) Freshness(ctx context.Context, token string, q FreshnessQuery) (F
 	if err != nil {
 		return FreshnessReport{}, err
 	}
-	report := FreshnessReport{Window: q.Window, Items: make([]FreshnessItem, 0, q.Limit)}
+	report := FreshnessReport{Window: q.Window, Scope: q.Scope, Items: make([]FreshnessItem, 0, q.Limit)}
 	err = s.readProject(ctx, token, Query{Tenant: q.Tenant, Project: q.Project}, func(tx *sql.Tx) error {
-		args := []any{q.Tenant, q.Project, q.Provider, q.Account, q.Window}
+		args := []any{q.Tenant, q.Project, q.Provider, q.Account, q.Window, q.Scope == SiteFreshnessScope, migrations.WorkloadWatchAccountLeaseLimit - 1}
 		dispatch := &report.DispatchSummary
 		err := tx.QueryRowContext(ctx, migrations.Freshness()+`
 			SELECT transaction_timestamp(),count(*),count(*) FILTER (WHERE state='fresh'),
@@ -144,15 +149,15 @@ func (s Store) Freshness(ctx context.Context, token string, q FreshnessQuery) (F
 			}
 		}
 		pageArgs := append(args, q.State, q.DispatchState, q.Limit+1, after)
-		pageOrder := "AND schedule_id>$9 ORDER BY schedule_id LIMIT $8"
+		pageOrder := "AND schedule_id>$11 ORDER BY schedule_id LIMIT $10"
 		if q.Order == "next_at" {
 			pageArgs = append(pageArgs, afterTime)
-			pageOrder = "AND ($10::timestamptz IS NULL OR (next_at,schedule_id)>($10,$9)) ORDER BY next_at,schedule_id LIMIT $8"
+			pageOrder = "AND ($12::timestamptz IS NULL OR (next_at,schedule_id)>($12,$11)) ORDER BY next_at,schedule_id LIMIT $10"
 		}
 		rows, err := tx.QueryContext(ctx, migrations.Freshness()+`
-			SELECT schedule_id,account_id,provider,region,kind,state,running,completed_at,next_at,
+			SELECT schedule_id,account_id,provider,region,kind,target_id,state,running,completed_at,next_at,
 				dispatch_state,schedule_lease_until,account_lease_until,account_cooldown_until
-			FROM freshness WHERE ($6='' OR state=$6) AND ($7='' OR dispatch_state=$7)
+			FROM freshness WHERE ($8='' OR state=$8) AND ($9='' OR dispatch_state=$9)
 			`+pageOrder, pageArgs...)
 		if err != nil {
 			return err
@@ -169,7 +174,7 @@ func (s Store) Freshness(ctx context.Context, token string, q FreshnessQuery) (F
 				break
 			}
 			var item FreshnessItem
-			if err := rows.Scan(&last, &item.Account, &item.Provider, &item.Region, &item.Kind,
+			if err := rows.Scan(&last, &item.Account, &item.Provider, &item.Region, &item.Kind, &item.TargetID,
 				&item.State, &item.Running, &item.CompletedAt, &item.NextAt, &item.DispatchState,
 				&item.ScheduleLeaseUntil, &item.AccountLeaseUntil, &item.AccountCooldownUntil); err != nil {
 				return err

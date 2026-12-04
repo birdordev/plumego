@@ -13,8 +13,6 @@ import (
 	"with-cloud-manager/migrations"
 )
 
-const workloadWatchAccountLimit = 2
-
 const (
 	WorkloadWatchRoundEvent            = "workload_watch_round_committed"
 	WorkloadWatchRoundFailedEvent      = "workload_watch_round_failed"
@@ -80,7 +78,7 @@ func (s Store) tryWorkloadWatch(ctx context.Context, lease time.Duration) (job, 
 	var dueAt, claimedAt time.Time
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *sql.Tx) error {
 		var id int64
-		err := tx.QueryRowContext(ctx, migrations.WorkloadWatchClaim(), workloadWatchAccountLimit-1).Scan(&id)
+		err := tx.QueryRowContext(ctx, migrations.WorkloadWatchClaim(), migrations.WorkloadWatchAccountLeaseLimit-1).Scan(&id)
 		if err != nil {
 			return err
 		}
@@ -105,7 +103,7 @@ func (s Store) tryWorkloadWatch(ctx context.Context, lease time.Duration) (job, 
 			  )
 			RETURNING s.schedule_id,s.fence,s.tenant_id,s.account_id,s.region,s.kind,s.target_id,
 				a.provider,a.credential_ref,a.credential_revision,s.interval_seconds,s.failures,`+verifiedFailureRevision+`,s.next_at,stamp.claimed_at,s.xmin::text,s.lease_until`,
-			workloadWatchAccountLimit-1, id, lease.Milliseconds()), &dueAt, &claimedAt, &leased.version, &leased.expiry)
+			migrations.WorkloadWatchAccountLeaseLimit-1, id, lease.Milliseconds()), &dueAt, &claimedAt, &leased.version, &leased.expiry)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errDispatchContended
 		}

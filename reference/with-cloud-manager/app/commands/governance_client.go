@@ -39,7 +39,7 @@ const governanceUsage = `usage: cloud-manager governance COMMAND TENANT PROJECT
   compliance KIND [--state STATE] [--account ACCOUNT] [--region REGION] [--cursor CURSOR] [--limit LIMIT]
   idle [--state STATE] [--account ACCOUNT] [--region REGION] [--cursor CURSOR] [--limit LIMIT]
   idle-resources [--kind volume|elastic-ip] [--account ACCOUNT] [--region REGION] [--cursor CURSOR] [--limit LIMIT]
-  inventory-freshness [--provider PROVIDER] [--account ACCOUNT] [--state STATE] [--dispatch-state STATE] [--order next_at] [--window-seconds SECONDS] [--after CURSOR] [--limit LIMIT]
+  inventory-freshness [--scope site] [--provider PROVIDER] [--account ACCOUNT] [--state STATE] [--dispatch-state STATE] [--order next_at] [--window-seconds SECONDS] [--after CURSOR] [--limit LIMIT]
   {database-protection,cache-protection} [--provider PROVIDER] [--account ACCOUNT] [--region REGION] [--finding FINDING] [--window-seconds SECONDS] [--max-age-seconds SECONDS] [--after CURSOR] [--limit COUNT]
   bucket-protection [--provider PROVIDER] [--account ACCOUNT] [--location REGION] [--finding FINDING] [--window-seconds SECONDS] [--after CURSOR] [--limit LIMIT]
   inventory-sample {--expected-scopes COUNT|--scope-manifest < scopes.json} [--provider PROVIDER] [--account ACCOUNT] [--samples COUNT] [--interval DURATION] [--repeat-since TIME]
@@ -222,16 +222,18 @@ func inventoryFreshnessOptions(args []string) (url.Values, bool) {
 	account := flags.String("account", "", "")
 	state := flags.String("state", "", "")
 	dispatch := flags.String("dispatch-state", "", "")
+	scope := flags.String("scope", "", "")
 	order := flags.String("order", "", "")
 	window := flags.Int("window-seconds", inventory.DefaultFreshnessWindow, "")
 	after := flags.String("after", "", "")
 	limit := flags.Int("limit", inventory.DefaultFreshnessLimit, "")
-	if flags.Parse(args) != nil || flags.NArg() != 0 || *limit < 1 || *limit > 100 || *window < 60 || *window > 604800 {
+	if flags.Parse(args) != nil || flags.NArg() != 0 || *limit < 1 || *limit > 100 || *window < 60 || *window > 604800 ||
+		(*scope != "" && *scope != inventory.SiteFreshnessScope) {
 		return nil, false
 	}
 	query := url.Values{"limit": {strconv.Itoa(*limit)}, "window_seconds": {strconv.Itoa(*window)}}
 	for key, value := range map[string]string{
-		"provider": *cloud, "account": *account, "state": *state, "dispatch_state": *dispatch, "order": *order, "after": *after,
+		"provider": *cloud, "account": *account, "scope": *scope, "state": *state, "dispatch_state": *dispatch, "order": *order, "after": *after,
 	} {
 		if value != "" {
 			query.Set(key, value)

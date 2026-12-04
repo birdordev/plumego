@@ -2,7 +2,7 @@ import { translate } from '../../../shared/i18n/runtime'
 import { useState } from 'react'
 import { requestErrorMessage } from '../../../shared/api/requests'
 import { useResourceRead } from '../../../shared/api/useResourceRead'
-import { readInventoryFreshness } from './api'
+import { readInventoryFreshness, siteFreshnessScope } from './api'
 import { FreshnessFilters } from './FreshnessFilters'
 import { FreshnessResults } from './FreshnessResults'
 
@@ -27,7 +27,9 @@ function ProjectFreshness({ base, filters, commitFilters }: Props) {
     <FreshnessFilters filters={filters} apply={(input) => {
       if (commitFilters(input) === filters) showFirstPage()
     }} />
-    <p className="hint">{translate('ui.counts_enabled_full_inventory_schedules_the_status_filter_affects')}</p>
+    <p className="hint">{params.get('scope') === siteFreshnessScope
+      ? translate('ui.site_inventory_scope_help')
+      : translate('ui.counts_enabled_full_inventory_schedules_the_status_filter_affects')}</p>
     <div className="row-actions"><button type="button" onClick={showFirstPage}>{translate('ui.refresh_inventory_status')}</button></div>
     <FreshnessPage key={target + '#' + revision} target={target}
       previous={after ? () => setCursors((current) => current.slice(0, -1)) : undefined}

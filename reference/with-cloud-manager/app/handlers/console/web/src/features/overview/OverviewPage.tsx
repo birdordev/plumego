@@ -1,6 +1,7 @@
 import { translate } from '../../shared/i18n/runtime'
 import { useState } from 'react'
 import { ConsoleIcon } from '../../shared/components/ConsoleIcon'
+import { siteFreshnessScope } from '../governance/freshness/api'
 import { InventoryCoverage } from './InventoryCoverage'
 import { OverviewActivity } from './OverviewActivity'
 import type { WorkspaceLink } from './navigation'
@@ -15,6 +16,8 @@ export default function OverviewPage(props: Props) {
   return <div className="overview">
     <div className="overview-toolbar">
       <a {...props.link('assets')}><ConsoleIcon name="assets" />{translate('ui.view_resource_list')}</a>
+      <a {...props.link('inventory-freshness', new URLSearchParams({ scope: siteFreshnessScope }).toString())}>
+        <ConsoleIcon name="time" />{translate('ui.site_inventory_scope')}</a>
       <button className="workspace-refresh" type="button" onClick={reload}>
         <ConsoleIcon name="refresh" />{translate('ui.refresh_overview')}</button>
     </div>

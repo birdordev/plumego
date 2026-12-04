@@ -120,4 +120,6 @@ func TagPolicyAlerts() string { return tagPolicyAlertsSQL }
 //go:embed sql/workload_watch_claim.sql
 var workloadWatchClaimSQL string
 
+const WorkloadWatchAccountLeaseLimit = 2
+
 func WorkloadWatchClaim() string { return workloadWatchClaimSQL }
