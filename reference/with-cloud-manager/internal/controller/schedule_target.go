@@ -11,10 +11,10 @@ import (
 
 func isClusterObservationSchedule(kind provider.Kind) bool {
 	switch kind {
-	case NodeScheduleKind, ClaimScheduleKind, ServiceScheduleKind, IngressScheduleKind, NodePoolScheduleKind, WorkloadScheduleKind, WorkloadWatchScheduleKind:
+	case NodePoolScheduleKind, WorkloadScheduleKind, WorkloadWatchScheduleKind:
 		return true
 	default:
-		return false
+		return isSiteClusterObservationSchedule(kind)
 	}
 }
 

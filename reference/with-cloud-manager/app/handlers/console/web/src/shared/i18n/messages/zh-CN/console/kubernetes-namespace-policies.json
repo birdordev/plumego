@@ -1,0 +1,23 @@
+{
+  "kubernetes.namespace_policies.title": "Kubernetes 配额与限额",
+  "kubernetes.namespace_policies.view": "查看配额与限额",
+  "kubernetes.namespace_policies.loading": "正在读取命名空间配额与限额",
+  "kubernetes.namespace_policies.schedule": "Kubernetes 配额与限额快照",
+  "kubernetes.namespace_policies.details": "策略详情",
+  "kubernetes.namespace_policies.scope": "匹配范围",
+  "kubernetes.namespace_policies.resource": "资源项",
+  "kubernetes.namespace_policies.configured": "配置上限",
+  "kubernetes.namespace_policies.hard": "已生效上限",
+  "kubernetes.namespace_policies.used": "已用量",
+  "kubernetes.namespace_policies.state": "配额状态",
+  "kubernetes.namespace_policies.limit_pending": "上限待同步",
+  "kubernetes.namespace_policies.usage_unreported": "用量未上报",
+  "kubernetes.namespace_policies.within_limit": "低于上限",
+  "kubernetes.namespace_policies.at_limit": "达到上限",
+  "kubernetes.namespace_policies.over_limit": "超过上限",
+  "kubernetes.namespace_policies.min": "最小值",
+  "kubernetes.namespace_policies.max": "最大值",
+  "kubernetes.namespace_policies.default": "默认限制",
+  "kubernetes.namespace_policies.default_request": "默认请求",
+  "kubernetes.namespace_policies.ratio": "限制与请求的最大比值"
+}

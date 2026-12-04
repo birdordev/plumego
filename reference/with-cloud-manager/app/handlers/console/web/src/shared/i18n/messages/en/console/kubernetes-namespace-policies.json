@@ -1,0 +1,23 @@
+{
+  "kubernetes.namespace_policies.title": "Kubernetes quotas and limits",
+  "kubernetes.namespace_policies.view": "View quotas and limits",
+  "kubernetes.namespace_policies.loading": "Loading namespace quotas and limits",
+  "kubernetes.namespace_policies.schedule": "Kubernetes quota and limit snapshot",
+  "kubernetes.namespace_policies.details": "Policy details",
+  "kubernetes.namespace_policies.scope": "Matching scope",
+  "kubernetes.namespace_policies.resource": "Resource",
+  "kubernetes.namespace_policies.configured": "Configured limit",
+  "kubernetes.namespace_policies.hard": "Enforced limit",
+  "kubernetes.namespace_policies.used": "Reported usage",
+  "kubernetes.namespace_policies.state": "Quota state",
+  "kubernetes.namespace_policies.limit_pending": "Limit pending reconciliation",
+  "kubernetes.namespace_policies.usage_unreported": "Usage unreported",
+  "kubernetes.namespace_policies.within_limit": "Within limit",
+  "kubernetes.namespace_policies.at_limit": "At limit",
+  "kubernetes.namespace_policies.over_limit": "Over limit",
+  "kubernetes.namespace_policies.min": "Minimum",
+  "kubernetes.namespace_policies.max": "Maximum",
+  "kubernetes.namespace_policies.default": "Default limit",
+  "kubernetes.namespace_policies.default_request": "Default request",
+  "kubernetes.namespace_policies.ratio": "Max limit/request ratio"
+}

@@ -29,6 +29,7 @@ const SiteNodesMigration = "0315_kubernetes_site_nodes"
 const SiteClaimsMigration = "0342_kubernetes_site_claims"
 const SiteServicesMigration = "0343_kubernetes_site_services"
 const SiteIngressesMigration = "0344_kubernetes_site_ingresses"
+const SiteNamespacePoliciesMigration = "0345_kubernetes_site_namespace_policies"
 
 var ErrStale = errors.New("inventory schedule lease expired or was replaced")
 
@@ -140,6 +141,7 @@ const (
 	ClaimScheduleKind                 = "kubernetes-claims"
 	ServiceScheduleKind               = "kubernetes-services"
 	IngressScheduleKind               = "kubernetes-ingresses"
+	NamespacePolicyScheduleKind       = "kubernetes-namespace-policies"
 	NodePoolScheduleKind              = "kubernetes-node-pools"
 	WorkloadScheduleKind              = "kubernetes-workloads"
 	WorkloadWatchScheduleKind         = "kubernetes-workload-watch"
@@ -202,9 +204,10 @@ func scanLeasedSchedule(row *sql.Row, extra ...any) (job, error) {
 		j.failures = 0
 	}
 	j.task.Key.Kind = provider.Kind(j.task.ScheduleKind)
-	switch j.task.ScheduleKind {
-	case NodeScheduleKind, ClaimScheduleKind, ServiceScheduleKind, IngressScheduleKind, NodePoolScheduleKind, WorkloadScheduleKind, WorkloadWatchScheduleKind:
+	if isClusterObservationSchedule(j.task.Key.Kind) {
 		j.task.Key.Kind = provider.KubernetesCluster
+	}
+	switch j.task.ScheduleKind {
 	case IdleScheduleKind:
 		j.task.Key.Kind = provider.Instance
 	case BucketEncryptionScheduleKind, BucketVersioningScheduleKind, BucketACLScheduleKind, BucketPublicAccessBlockScheduleKind:

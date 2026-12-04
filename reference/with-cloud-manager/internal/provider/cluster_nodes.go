@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -37,8 +36,6 @@ type NodeResources struct {
 type ClusterNodeReader interface {
 	ReadClusterNodes(ctx context.Context, scope Scope, clusterID string) ([]ClusterNode, error)
 }
-
-var nodeQuantity = regexp.MustCompile(`^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+|[KMGTPE]i|[numkMGTPE])?$`)
 
 func NormalizeClusterNodes(nodes []ClusterNode) error {
 	invalid := &Failure{Kind: InvalidResponse}

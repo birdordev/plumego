@@ -2,6 +2,7 @@ import { translate } from '../../../shared/i18n/runtime'
 import type { ListAssetActions } from '../row-action'
 import { showClaims } from './claims/view'
 import { showIngresses } from './ingresses/view'
+import { showNamespacePolicies } from './namespace-policies/view'
 import { showNodePools } from './node-pools/view'
 import { showNodes } from './nodes/view'
 import { showServices } from './services/view'
@@ -18,6 +19,7 @@ export const clusterActions: ListAssetActions = (asset, context) =>
               { label: translate('kubernetes.claims.view'), run: () => showClaims(asset) },
               { label: translate('kubernetes.services.view'), run: () => showServices(asset) },
               { label: translate('kubernetes.ingresses.view'), run: () => showIngresses(asset) },
+              { label: translate('kubernetes.namespace_policies.view'), run: () => showNamespacePolicies(asset) },
             ]
           : []),
         { label: translate('ui.view_task_load'), run: () => showWorkloads(asset, context.canExecute) },

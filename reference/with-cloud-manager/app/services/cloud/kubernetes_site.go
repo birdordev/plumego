@@ -14,19 +14,20 @@ import (
 const KubernetesSiteProfileEnv = "CLOUD_MANAGER_KUBERNETES_SITE_PROFILE"
 
 type KubernetesSiteProfile struct {
-	Ref                string `json:"credential_ref"`
-	CredentialRevision int64  `json:"credential_revision"`
-	Site               string `json:"site"`
-	Name               string `json:"name,omitempty"`
-	ScaleWriter        string `json:"scale_writer,omitempty"`
-	RestartWriter      string `json:"restart_writer,omitempty"`
-	NodeReader         string `json:"node_reader,omitempty"`
-	StorageReader      string `json:"storage_reader,omitempty"`
-	ServiceReader      string `json:"service_reader,omitempty"`
-	IngressReader      string `json:"ingress_reader,omitempty"`
-	NodeWriter         string `json:"node_writer,omitempty"`
-	NodeDrainReader    string `json:"node_drain_reader,omitempty"`
-	NodeDrainWriter    string `json:"node_drain_writer,omitempty"`
+	Ref                   string `json:"credential_ref"`
+	CredentialRevision    int64  `json:"credential_revision"`
+	Site                  string `json:"site"`
+	Name                  string `json:"name,omitempty"`
+	ScaleWriter           string `json:"scale_writer,omitempty"`
+	RestartWriter         string `json:"restart_writer,omitempty"`
+	NodeReader            string `json:"node_reader,omitempty"`
+	StorageReader         string `json:"storage_reader,omitempty"`
+	ServiceReader         string `json:"service_reader,omitempty"`
+	IngressReader         string `json:"ingress_reader,omitempty"`
+	NamespacePolicyReader string `json:"namespace_policy_reader,omitempty"`
+	NodeWriter            string `json:"node_writer,omitempty"`
+	NodeDrainReader       string `json:"node_drain_reader,omitempty"`
+	NodeDrainWriter       string `json:"node_drain_writer,omitempty"`
 	kubernetes.Config
 }
 

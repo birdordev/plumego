@@ -200,6 +200,21 @@ cloud-manager assets cluster-ingresses TENANT PROJECT CLUSTER_UID \
   --account ACCOUNT --region SITE --limit 50
 ```
 
+### 自建 Kubernetes / K3s 命名空间配额与限额盘点
+
+应用迁移 `0345_kubernetes_site_namespace_policies`，升级 API、盘点控制器、CLI 和控制台。在完成父集群盘点后，在站点私有配置中设置 `"namespace_policy_reader": "/run/secrets/cloud-manager/namespace-policy-reader.json"`。独立的读取文件填写 `cloud_identity`、`credential_revision` 以及 `bearer_token` 或 `bearer_token_file`，可附加 `service_account` 绑定。对应身份需要锚点命名空间的 `get`，以及白名单内每个命名空间的核心 API `resourcequotas` 和 `limitranges` 的 `list`。在站点所属项目新建「Kubernetes 配额与限额快照」计划，地域填写站点名，目标填写集群锚点 UID。
+
+从集群的「查看配额与限额」分别查看每份 ResourceQuota 的作用范围、配置上限、生效上限和上报用量。平台按 Kubernetes 数量的单位和值比较，保留原单位供核对。配置与生效上限不同或缺失时，显示「上限待同步」。上限已生效但缺少用量时，显示「用量未上报」。配额按对象显示，避免对作用范围可能重叠的对象汇总。LimitRange 按容器、Pod 或持久卷声明列出最小值、最大值、默认限制、默认请求及限制和请求比值。 [ResourceQuota API](https://kubernetes.io/docs/reference/kubernetes-api/core/resource-quota-v1/) · [LimitRange API](https://kubernetes.io/docs/reference/kubernetes-api/core/limit-range-v1/)
+
+两类对象全部读取成功后一起发布，每个 Kubernetes 列表的续页须维持自身的资源版本。一次最多发布 512 个对象、4,096 条资源记录，每组最多 128 条资源记录。越界、权限错误、分页漂移或上游字段无效时，保留上次完整快照。快照省略上游标注等非策略字段。收窄白名单或轮换授权时，推进账号凭据代次并更新私有文件，旧代次快照将停止展示。
+
+项目 API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/namespace-policies?account=ACCOUNT&region=SITE`。续页须带上首页的快照 ID 和 `next_offset`，快照换代返回 409。可在「机房与本地集群」查看该计划的盘点新鲜度。
+
+```sh
+cloud-manager assets cluster-namespace-policies TENANT PROJECT CLUSTER_UID \
+  --account ACCOUNT --region SITE --limit 50
+```
+
 ### 为自建集群启用审批写入
 
 执行 `cloud-manager migrate` 应用 `0314_kubernetes_site_rollout`，升级 API 和 Worker。账号默认只读。项目管理员须在「操作放量策略」按已核验站点逐项加入 `scale-workload` 或 `restart-workload`，并开启账号写入。未配置策略或规则为空时，提交会被拒绝。开启写入会推进凭据版本，按新版本更新私有配置并刷新集群和工作负载快照。
