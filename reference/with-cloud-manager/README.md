@@ -137,7 +137,7 @@ API 容器使用镜像里的 `cloud-manager probe ready` 检查 `/readyz`，`up 
 
 登录后进入项目总览。页内并行读取资产盘点覆盖、最近五条操作和最近五条未恢复告警。可从盘点统计进入对应筛选，或直接打开操作与告警详情。三个区域独立报告加载和查询失败，刷新总览会重新读取当前项目。
 
-总览中的「机房与本地集群」打开站点盘点报表，统一查看 Redfish 裸金属和自建 Kubernetes / K3s 的集群、节点、持久卷、服务、工作负载快照与订阅计划。 [站点盘点报表与 CLI](docs/inventory/discovery.md#盘点新鲜度)
+总览中的「机房与本地集群」打开站点盘点报表，统一查看 Redfish 裸金属和自建 Kubernetes / K3s 的集群、节点、持久卷、服务、入口路由及工作负载快照与订阅计划。 [站点盘点报表与 CLI](docs/inventory/discovery.md#盘点新鲜度)
 
 侧栏按资源、运维、治理和费用分组，入口随当前项目角色变化。桌面端可折叠侧栏，窄屏可用导航按钮展开。主题可跟随系统或手动切换。
 
@@ -147,7 +147,7 @@ API 容器使用镜像里的 `cloud-manager probe ready` 检查 `/readyz`，`up 
 
 - **资产与盘点** [资产盘点和厂商接入](docs/inventory/discovery.md)、[项目资产与盘点控制器](docs/inventory/project-assets.md)
 - **身份、费用与治理** [组织、项目和云账号](docs/governance/access.md)、[账单、预算与资源合规](docs/governance/cost-and-compliance.md)、[外部工单与 CMDB 同步](docs/governance/integrations.md)
-- **资源管理** [对象存储、托管数据库和缓存](docs/resources/object-storage-and-databases.md)、[Kubernetes 集群、节点池、存储、服务和工作负载](docs/resources/kubernetes.md)、[公网 DNS、负载均衡和弹性公网 IP](docs/resources/public-networking.md)、[云盘、快照和镜像](docs/resources/block-storage-and-images.md)、[实例和网络资源变更](docs/resources/instance-and-network-changes.md)
+- **资源管理** [对象存储、托管数据库和缓存](docs/resources/object-storage-and-databases.md)、[Kubernetes 集群、节点池、存储、服务、入口和工作负载](docs/resources/kubernetes.md)、[公网 DNS、负载均衡和弹性公网 IP](docs/resources/public-networking.md)、[云盘、快照和镜像](docs/resources/block-storage-and-images.md)、[实例和网络资源变更](docs/resources/instance-and-network-changes.md)
 - **操作与恢复** [项目操作、审计、服务目录和告警](docs/operations/project-operations.md)、[浏览器和云厂商控制台](docs/operations/console.md)、[操作执行、故障恢复和事件投递](docs/operations/recovery-and-events.md)
 - **私有云与裸金属** [Redfish 裸金属管理](docs/virtualization/bare-metal.md)、[自有 KVM 站点和虚拟机管理](docs/virtualization/kvm.md)
 - **验收** [验收合同、发布门禁与演练](acceptance.md)

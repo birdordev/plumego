@@ -49,22 +49,14 @@ func (s *Site) ReadClusterServices(ctx context.Context, scope provider.Scope, cl
 	limits := endpointInventoryLimit{}
 	items := make([]provider.ClusterService, 0)
 	for _, namespace := range s.config.Namespaces {
-		documents, err := readSiteCollection[siteServiceDocument](ctx, s.Client, budget, "/api/v1/namespaces/"+namespace+"/services",
-			"v1", "ServiceList", make(url.Values), provider.MaxClusterServices-len(items))
+		services, err := s.readSiteServices(ctx, budget, namespace, provider.MaxClusterServices-len(items))
 		if err != nil {
 			return nil, err
 		}
-		from := len(items)
-		for _, document := range documents {
-			item, err := projectSiteService(namespace, document)
-			if err != nil {
-				return nil, err
-			}
-			items = append(items, item)
-		}
-		if err := s.inventoryServiceEndpoints(ctx, budget, namespace, items[from:], &limits); err != nil {
+		if err := s.inventoryServiceEndpoints(ctx, budget, namespace, services, &limits); err != nil {
 			return nil, err
 		}
+		items = append(items, services...)
 	}
 	if err := s.checkIdentity(ctx); err != nil {
 		return nil, err
@@ -73,6 +65,26 @@ func (s *Site) ReadClusterServices(ctx context.Context, scope provider.Scope, cl
 		return nil, err
 	}
 	return items, nil
+}
+
+func (s *Site) readSiteServices(ctx context.Context, budget *observationBudget, namespace string, maximum int) ([]provider.ClusterService, error) {
+	documents, err := readSiteCollection[siteServiceDocument](ctx, s.Client, budget, "/api/v1/namespaces/"+namespace+"/services",
+		"v1", "ServiceList", make(url.Values), maximum)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]provider.ClusterService, 0, len(documents))
+	for _, document := range documents {
+		item, err := projectSiteService(namespace, document)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, item)
+	}
+	if err := provider.NormalizeClusterServices(result); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func projectSiteService(namespace string, document siteServiceDocument) (provider.ClusterService, error) {
@@ -113,8 +125,7 @@ type serviceAddressCounts struct {
 }
 
 func servicePublishedAddresses(document siteServiceDocument) (serviceAddressCounts, error) {
-	if len(document.Spec.ExternalIPs) > provider.MaxServicePublishedAddresses ||
-		len(document.Status.LoadBalancer.Ingress) > provider.MaxServicePublishedAddresses {
+	if len(document.Spec.ExternalIPs) > provider.MaxServicePublishedAddresses {
 		return serviceAddressCounts{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	external := make(map[netip.Addr]struct{}, len(document.Spec.ExternalIPs))
@@ -125,25 +136,37 @@ func servicePublishedAddresses(document siteServiceDocument) (serviceAddressCoun
 		}
 		external[address] = struct{}{}
 	}
-	ingress := make(map[string]struct{}, len(document.Status.LoadBalancer.Ingress))
-	for _, published := range document.Status.LoadBalancer.Ingress {
+	ingress, err := countLoadBalancerIngress(document.Status.LoadBalancer.Ingress)
+	if err != nil {
+		return serviceAddressCounts{}, err
+	}
+	return serviceAddressCounts{externalIPs: len(external), ingress: ingress}, nil
+}
+
+func countLoadBalancerIngress(publishedEntries []siteServiceIngress) (int, error) {
+	if len(publishedEntries) > provider.MaxServicePublishedAddresses {
+		return 0, &provider.Failure{Kind: provider.InvalidResponse}
+	}
+
+	ingress := make(map[string]struct{}, len(publishedEntries))
+	for _, published := range publishedEntries {
 		if published.IP != "" {
 			address, err := netip.ParseAddr(published.IP)
 			if err != nil || address.Zone() != "" || address.Is4In6() {
-				return serviceAddressCounts{}, &provider.Failure{Kind: provider.InvalidResponse}
+				return 0, &provider.Failure{Kind: provider.InvalidResponse}
 			}
 			ingress[address.String()] = struct{}{}
 		}
 		if published.Hostname != "" {
 			name, valid := canonicalEndpointAddress("FQDN", published.Hostname)
 			if !valid {
-				return serviceAddressCounts{}, &provider.Failure{Kind: provider.InvalidResponse}
+				return 0, &provider.Failure{Kind: provider.InvalidResponse}
 			}
 			ingress[name] = struct{}{}
 		}
 	}
 	if len(ingress) > provider.MaxServicePublishedAddresses {
-		return serviceAddressCounts{}, &provider.Failure{Kind: provider.InvalidResponse}
+		return 0, &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	return serviceAddressCounts{externalIPs: len(external), ingress: len(ingress)}, nil
+	return len(ingress), nil
 }

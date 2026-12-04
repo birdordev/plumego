@@ -19,7 +19,7 @@ const scheduleFailureField = `CASE WHEN last_outcome IN ('failure','throttled') 
 	THEN COALESCE(last_failure_reason,'') ELSE '' END`
 const scheduleFields = "schedule_id::text,region,kind,target_id,interval_seconds,enabled,config_revision,next_at,failures,COALESCE(last_outcome,''),last_finished_at,bucket_batch_rejected," + scheduleFailureField + "," + verifiedFailureRevision
 const manageableSchedule = `(target_id='' OR kind IN ('database-backups','database-restore-windows','cache-backups',
-	'kubernetes-nodes','kubernetes-claims','kubernetes-services','kubernetes-node-pools','kubernetes-workloads','kubernetes-workload-watch','` + IdleScheduleKind + `'))`
+	'kubernetes-nodes','kubernetes-claims','kubernetes-services','kubernetes-ingresses','kubernetes-node-pools','kubernetes-workloads','kubernetes-workload-watch','` + IdleScheduleKind + `'))`
 
 var regionIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 var scheduleTargetID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)

@@ -185,6 +185,21 @@ cloud-manager assets cluster-services TENANT PROJECT CLUSTER_UID \
   --account ACCOUNT --region SITE --limit 50
 ```
 
+### 自建 Kubernetes / K3s Ingress 盘点
+
+应用迁移 `0344_kubernetes_site_ingresses`，升级 API、盘点控制器、CLI 和控制台。在已完成父集群盘点的站点配置中增加 `"ingress_reader": "/run/secrets/cloud-manager/ingress-reader.json"`。该读取文件使用独立的 `cloud_identity`、`credential_revision` 和 `bearer_token` 或 `bearer_token_file`，可附加 `service_account` 绑定。读取身份需要锚点命名空间的 `get`，以及允许命名空间中的 `networking.k8s.io` `ingresses`、核心 `services` 和 `discovery.k8s.io` `endpointslices` 的 `list`。在所属项目设置「Kubernetes 入口快照」计划，地域填站点、目标填集群锚点 UID。 [Ingress API](https://kubernetes.io/docs/reference/kubernetes-api/networking/ingress-v1/) · [EndpointSlice API](https://kubernetes.io/docs/reference/kubernetes-api/discovery/endpoint-slice-v1/)
+
+从集群的「查看入口路由」展开配置的主机、路径、匹配方式和默认后端。快照保留入口类、TLS 是否配置及其主机、负载均衡入口地址数，以及同命名空间的 Service 或资源引用。资源引用只展示元数据。TLS Secret 名称、Ingress 标注、实际地址与 ExternalName 域名均留在站点。
+
+Service 引用按名称或数值核对 Service 的 TCP 端口，再按当前 Service UID 及解析后的端口名称统计 EndpointSlice。找不到 Service 或 TCP 端口、ExternalName、端点关联未通过核验和未报告就绪地址分别展示。状态来自本轮 API 读取。启用 `publishNotReadyAddresses` 的 Service 会单列提示。单轮接受最多 512 个 Ingress、2,048 条路由、512 个 Service、1,024 个 EndpointSlice 及 32,768 条参与统计的地址和端口关联。每个 Ingress 最多 128 条路由及 128 个 TLS 主机。越界资源、权限错误、超限及同一列表分页不一致时保留上次完整快照。 [Kubernetes Ingress 配置](https://kubernetes.io/docs/concepts/services-networking/ingress/)
+
+项目 API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/ingresses?account=ACCOUNT&region=SITE`。续页应携带首页的快照 ID 与 `next_offset`，快照换代返回 409。可在「机房与本地集群」查看盘点新鲜度。限制命名空间或权限后应推进账号凭据代次并更新读取文件，旧代次的数据会停止展示。
+
+```sh
+cloud-manager assets cluster-ingresses TENANT PROJECT CLUSTER_UID \
+  --account ACCOUNT --region SITE --limit 50
+```
+
 ### 为自建集群启用审批写入
 
 执行 `cloud-manager migrate` 应用 `0314_kubernetes_site_rollout`，升级 API 和 Worker。账号默认只读。项目管理员须在「操作放量策略」按已核验站点逐项加入 `scale-workload` 或 `restart-workload`，并开启账号写入。未配置策略或规则为空时，提交会被拒绝。开启写入会推进凭据版本，按新版本更新私有配置并刷新集群和工作负载快照。

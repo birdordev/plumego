@@ -305,6 +305,9 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := dbschema.Apply(t.Context(), db, controller.SiteServicesMigration); err != nil {
 		t.Fatal(err)
 	}
+	if err := dbschema.Apply(t.Context(), db, controller.SiteIngressesMigration); err != nil {
+		t.Fatal(err)
+	}
 	get("/readyz", http.StatusServiceUnavailable, "storage is unavailable")
 	if err := inventory.MigrateCacheProtection(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -450,7 +453,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		inventory.InstanceSearchTermsMigration,
 		operations.PowerCorrectionMigration, operations.ApprovalDeadlineMigration, operations.ApprovalBatchMigration, operations.DispatchRevisionMigration, identity.AccountWriteModeMigration, controller.ScheduleConfigMigration,
 		controller.AccountDispatchMigration, controller.TenantDispatchMigration, controller.DatabaseObservationScheduleMigration, operations.ObservationWorkerMigration,
-		controller.WorkloadWatchDispatchMigration, controller.WorkloadWatchAccountDueMigration, controller.ScheduleFailureMigration, controller.SiteNodesMigration, controller.SiteClaimsMigration, controller.SiteServicesMigration,
+		controller.WorkloadWatchDispatchMigration, controller.WorkloadWatchAccountDueMigration, controller.ScheduleFailureMigration, controller.SiteNodesMigration, controller.SiteClaimsMigration, controller.SiteServicesMigration, controller.SiteIngressesMigration,
 		controller.VerifiedSuccessMigration, controller.VerifiedFailureMigration, controller.IdleReadCooldownMigration,
 		operations.EffectIDMigration, operations.BareMetalReclaimTransferMigration, operations.TerminalEventTimeMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration,
 		operations.VolumeObservationMigration, operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration,

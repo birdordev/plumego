@@ -8,6 +8,7 @@ export const freshnessStateLabels = new Map<string, string>(freshnessStates)
 const siteKinds = new Map([
   ['bare-metal', translate('ui.naked_metal_servers')],
   ['kubernetes-cluster', translate('ui.kubernetes_cluster')],
+  ['kubernetes-ingresses', translate('kubernetes.ingresses.schedule')],
   ['kubernetes-services', translate('kubernetes.services.schedule')],
   ['kubernetes-claims', translate('kubernetes.claims.schedule')],
   ['kubernetes-nodes', translate('kubernetes.nodes.schedule')],

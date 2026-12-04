@@ -92,8 +92,9 @@ func (s ClusterService) valid() bool {
 		Protocol string
 		Port     int
 	}]struct{}, len(s.Ports))
+	names := make(map[string]struct{}, len(s.Ports))
 	for _, port := range s.Ports {
-		if !port.valid() {
+		if !port.valid() || (port.Name == "" && len(s.Ports) > 1) {
 			return false
 		}
 		key := struct {
@@ -103,7 +104,10 @@ func (s ClusterService) valid() bool {
 		if _, duplicate := ports[key]; duplicate {
 			return false
 		}
-		ports[key] = struct{}{}
+		if _, duplicate := names[port.Name]; duplicate {
+			return false
+		}
+		ports[key], names[port.Name] = struct{}{}, struct{}{}
 	}
 	return true
 }

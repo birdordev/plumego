@@ -4,6 +4,14 @@ import { snapshotMetaSchema } from '../snapshot'
 const count = z.number().int().nonnegative()
 const port = z.number().int().min(1).max(65535)
 
+export const serviceEndpointsSchema = z.object({
+  slices: count.max(1024),
+  unverified_slices: count.max(1024),
+  addresses: count.max(32768),
+  ready: count.max(32768),
+  terminating: count.max(32768),
+})
+
 const service = z.object({
   uid: z.string().min(1).max(128),
   namespace: z.string().min(1).max(63),
@@ -19,13 +27,7 @@ const service = z.object({
     port,
     node_port: port.optional(),
   })).max(128).optional(),
-  endpoints: z.object({
-    slices: count.max(1024),
-    unverified_slices: count.max(1024),
-    addresses: count.max(32768),
-    ready: count.max(32768),
-    terminating: count.max(32768),
-  }).optional(),
+  endpoints: serviceEndpointsSchema.optional(),
 })
 
 export const servicePageSchema = snapshotMetaSchema(512).extend({

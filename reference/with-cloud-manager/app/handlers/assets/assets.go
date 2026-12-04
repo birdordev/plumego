@@ -116,6 +116,10 @@ func ServeInventory[Q, T any](parse func(*http.Request) (Q, error), queryInvento
 			reply(contract.TypeNotFound, "load balancer configuration is unavailable")
 		case errors.Is(err, inventory.ErrClusterNodePoolsChanged):
 			reply(contract.TypeConflict, "cluster node pool snapshot changed")
+		case errors.Is(err, inventory.ErrClusterIngressesChanged):
+			reply(contract.TypeConflict, "cluster ingress snapshot changed")
+		case errors.Is(err, inventory.ErrClusterIngressesNotFound):
+			reply(contract.TypeNotFound, "cluster ingresses are unavailable")
 		case errors.Is(err, inventory.ErrClusterServicesChanged):
 			reply(contract.TypeConflict, "cluster service snapshot changed")
 		case errors.Is(err, inventory.ErrClusterServicesNotFound):

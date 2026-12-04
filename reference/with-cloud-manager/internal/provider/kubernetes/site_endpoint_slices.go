@@ -23,7 +23,8 @@ type siteEndpointSliceDocument struct {
 			UID        string `json:"uid"`
 		} `json:"ownerReferences"`
 	} `json:"metadata"`
-	AddressType string `json:"addressType"`
+	AddressType string             `json:"addressType"`
+	Ports       []siteEndpointPort `json:"ports"`
 	Endpoints   []struct {
 		Addresses  []string `json:"addresses"`
 		Conditions struct {
@@ -31,6 +32,12 @@ type siteEndpointSliceDocument struct {
 			Terminating bool  `json:"terminating"`
 		} `json:"conditions"`
 	} `json:"endpoints"`
+}
+
+type siteEndpointPort struct {
+	Name     string `json:"name"`
+	Protocol string `json:"protocol"`
+	Port     *int   `json:"port"`
 }
 
 type endpointInventoryLimit struct {
@@ -44,6 +51,34 @@ type endpointAddressState struct {
 }
 
 func (s *Site) inventoryServiceEndpoints(ctx context.Context, budget *observationBudget, namespace string, services []provider.ClusterService, limits *endpointInventoryLimit) error {
+	byService := make(map[string]map[string]endpointAddressState)
+	err := s.visitServiceEndpointSlices(ctx, budget, namespace, services, limits, func(service *provider.ClusterService, document siteEndpointSliceDocument) error {
+		if !document.belongsTo(service) {
+			service.Endpoints.UnverifiedSlices++
+			return nil
+		}
+		service.Endpoints.Slices++
+		addresses := byService[service.UID]
+		if addresses == nil {
+			addresses = make(map[string]endpointAddressState)
+			byService[service.UID] = addresses
+		}
+		return document.recordAddresses(addresses, limits)
+	})
+	if err != nil {
+		return err
+	}
+	for _, service := range services {
+		if service.Endpoints != nil {
+			countEndpointStates(service.Endpoints, byService[service.UID])
+		}
+	}
+	return nil
+}
+
+func (s *Site) visitServiceEndpointSlices(ctx context.Context, budget *observationBudget, namespace string,
+	services []provider.ClusterService, limits *endpointInventoryLimit, visit func(*provider.ClusterService, siteEndpointSliceDocument) error,
+) error {
 	byName := make(map[string]*provider.ClusterService, len(services))
 	for index := range services {
 		item := &services[index]
@@ -62,7 +97,6 @@ func (s *Site) inventoryServiceEndpoints(ctx context.Context, budget *observatio
 	limits.slices += len(documents)
 	seenNames := make(map[string]struct{}, len(documents))
 	seenUIDs := make(map[string]struct{}, len(documents))
-	byService := make(map[string]map[string]endpointAddressState, len(byName))
 	for _, document := range documents {
 		metadata := document.Metadata.objectMeta
 		if metadata.Namespace != namespace || !provider.ValidWorkloadName(metadata.Name) ||
@@ -81,32 +115,23 @@ func (s *Site) inventoryServiceEndpoints(ctx context.Context, budget *observatio
 		if service == nil {
 			continue
 		}
-		if !document.belongsTo(service) {
-			service.Endpoints.UnverifiedSlices++
-			continue
-		}
-		service.Endpoints.Slices++
-		addresses := byService[service.UID]
-		if addresses == nil {
-			addresses = make(map[string]endpointAddressState)
-			byService[service.UID] = addresses
-		}
-		if err := document.recordAddresses(addresses, limits); err != nil {
+		if err := visit(service, document); err != nil {
 			return err
 		}
 	}
-	for _, service := range byName {
-		for _, state := range byService[service.UID] {
-			service.Endpoints.Addresses++
-			switch {
-			case state.terminating:
-				service.Endpoints.Terminating++
-			case state.ready:
-				service.Endpoints.Ready++
-			}
+	return nil
+}
+
+func countEndpointStates(summary *provider.ServiceEndpoints, addresses map[string]endpointAddressState) {
+	for _, state := range addresses {
+		summary.Addresses++
+		switch {
+		case state.terminating:
+			summary.Terminating++
+		case state.ready:
+			summary.Ready++
 		}
 	}
-	return nil
 }
 
 func (d siteEndpointSliceDocument) belongsTo(service *provider.ClusterService) bool {
