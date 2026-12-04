@@ -1,4 +1,7 @@
 {
+  "ui.bare_metal_redfish_version": "Redfish 版本 {{0}}",
+  "ui.bare_metal_bios_version": "BIOS 版本 {{0}}",
+  "ui.bare_metal_bmc_firmware_versions": "BMC 韌體版本 {{0}}",
   "ui.bare_metal_network_counts": "主機乙太網路介面 {{0}} 個，鏈路已建立 {{1}} 個",
   "ui.bare_metal_network_link_down": "鏈路已中斷 {{0}} 個",
   "ui.bare_metal_network_no_link": "無鏈路 {{0}} 個",

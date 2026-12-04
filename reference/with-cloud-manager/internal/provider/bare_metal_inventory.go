@@ -8,15 +8,16 @@ import (
 )
 
 type BareMetalDetails struct {
-	Manufacturer          string            `json:"manufacturer,omitempty"`
-	Model                 string            `json:"model,omitempty"`
-	ProcessorCount        *int              `json:"processor_count,omitempty"`
-	CoreCount             *int              `json:"core_count,omitempty"`
-	LogicalProcessorCount *int              `json:"logical_processor_count,omitempty"`
-	MemoryGiB             *float64          `json:"memory_gib,omitempty"`
-	Health                string            `json:"health,omitempty"`
-	Storage               *BareMetalStorage `json:"storage,omitempty"`
-	Network               *BareMetalNetwork `json:"network,omitempty"`
+	Manufacturer          string             `json:"manufacturer,omitempty"`
+	Model                 string             `json:"model,omitempty"`
+	ProcessorCount        *int               `json:"processor_count,omitempty"`
+	CoreCount             *int               `json:"core_count,omitempty"`
+	LogicalProcessorCount *int               `json:"logical_processor_count,omitempty"`
+	MemoryGiB             *float64           `json:"memory_gib,omitempty"`
+	Health                string             `json:"health,omitempty"`
+	Storage               *BareMetalStorage  `json:"storage,omitempty"`
+	Network               *BareMetalNetwork  `json:"network,omitempty"`
+	Firmware              *BareMetalFirmware `json:"firmware,omitempty"`
 }
 
 const MaxBareMetalStorageSubsystems = 64
@@ -45,7 +46,8 @@ func (d BareMetalDetails) Valid() bool {
 	if d.MemoryGiB != nil && (math.IsNaN(*d.MemoryGiB) || *d.MemoryGiB < 0 || *d.MemoryGiB > 1<<53-1) {
 		return false
 	}
-	if (d.Storage != nil && !d.Storage.valid()) || (d.Network != nil && !d.Network.valid()) {
+	if (d.Storage != nil && !d.Storage.valid()) || (d.Network != nil && !d.Network.valid()) ||
+		(d.Firmware != nil && !d.Firmware.Valid()) {
 		return false
 	}
 	switch d.Health {

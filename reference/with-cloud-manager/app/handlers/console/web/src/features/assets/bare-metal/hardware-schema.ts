@@ -3,6 +3,7 @@ import { z } from 'zod'
 const count = z.number().int().nonnegative().optional()
 const storageCount = z.number().int().nonnegative().max(4096)
 const networkCount = z.number().int().nonnegative().max(256)
+const version = z.string().min(1).max(96)
 const unsignedDecimal = z.string().regex(/^(0|[1-9][0-9]{0,19})$/)
 
 export const bareMetalHardwareSchema = z.object({
@@ -29,6 +30,11 @@ export const bareMetalHardwareSchema = z.object({
     disabled: networkCount,
     unknown: networkCount,
     link_up_speed_mbps: unsignedDecimal.optional(),
+  }).optional(),
+  firmware: z.object({
+    redfish_version: version.optional(),
+    bios_version: version.optional(),
+    bmc_firmware_versions: z.array(version).max(8).optional(),
   }).optional(),
 })
 

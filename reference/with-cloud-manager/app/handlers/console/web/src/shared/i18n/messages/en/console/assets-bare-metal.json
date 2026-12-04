@@ -1,4 +1,7 @@
 {
+  "ui.bare_metal_redfish_version": "Redfish {{0}}",
+  "ui.bare_metal_bios_version": "BIOS {{0}}",
+  "ui.bare_metal_bmc_firmware_versions": "BMC firmware {{0}}",
   "ui.bare_metal_network_counts": "Host Ethernet interfaces: {{0}}, link up: {{1}}",
   "ui.bare_metal_network_link_down": "Link down: {{0}}",
   "ui.bare_metal_network_no_link": "No link: {{0}}",

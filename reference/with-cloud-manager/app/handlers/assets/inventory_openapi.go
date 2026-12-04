@@ -7,17 +7,18 @@ func InventoryReadOpenAPI(readAuth []openapi.SecurityRequirement) (list, history
 		OperationID: "listProjectAssets",
 		Security:    readAuth,
 		Responses: map[string]openapi.Response{
-			"200": {Description: "A page of project-visible assets and a continuation cursor. Instances may include the vendor instance_type. Redfish assets may include bare_metal hardware and health. Optional bare_metal.storage reports physical-drive totals, known health counts and raw_capacity_bytes as a decimal string when complete. Allocated elastic IPs include public_addresses. Volumes may include volume capacity, storage class, usage and bootable information. Volume snapshots include parent_id and known snapshot.class and snapshot.size_gib. Load balancers include the load_balancer product, address type, known domain names and private addresses, and may return multiple public addresses. Managed databases include the database_instance product, engine and known version. Object buckets include the object_bucket product, actual region, available storage classes and creation time. Managed caches include the cache_instance product, engine, known version and capacity. Kubernetes clusters include the kubernetes_cluster product, type, known version and node count."},
+			"200": {Description: "A page of project-visible assets and a continuation cursor. Instances may include the vendor instance_type. Redfish assets may include bare_metal hardware and health. Optional bare_metal.storage reports physical-drive totals, known health counts and raw_capacity_bytes as a decimal string when complete. Optional bare_metal.network reports host Ethernet link-state counts and speeds. Optional bare_metal.firmware reports Redfish protocol, BIOS and BMC versions. Allocated elastic IPs include public_addresses. Volumes may include volume capacity, storage class, usage and bootable information. Volume snapshots include parent_id and known snapshot.class and snapshot.size_gib. Load balancers include the load_balancer product, address type, known domain names and private addresses, and may return multiple public addresses. Managed databases include the database_instance product, engine and known version. Object buckets include the object_bucket product, actual region, available storage classes and creation time. Managed caches include the cache_instance product, engine, known version and capacity. Kubernetes clusters include the kubernetes_cluster product, type, known version and node count."},
 			"400": {Description: "Invalid query parameter or cursor"},
 			"401": {Description: "Missing, invalid, expired or revoked service credential"},
 			"403": {Description: "Project not accessible"},
 			"503": {Description: "Asset store unavailable"},
 		},
 	}
-	for _, name := range []string{"account", "region", "kind", "q"} {
+	for _, name := range []string{"account", "region", "kind"} {
 		list.Params = append(list.Params, openapi.Param{Name: name, In: "query", Schema: openapi.String})
 	}
 	list.Params = append(list.Params,
+		openapi.Param{Name: "q", In: "query", Description: "Asset text search, including reported Redfish, BIOS and BMC versions for bare-metal assets", Schema: openapi.String},
 		openapi.Param{Name: "ownership", In: "query", Description: "Current source: account, manual, remote_project, tag_rule, pending, security_group or source_volume", Schema: openapi.String},
 		openapi.Param{Name: "cursor", In: "query", Schema: openapi.String},
 		openapi.Param{Name: "limit", In: "query", Schema: openapi.Integer})
@@ -27,14 +28,16 @@ func InventoryReadOpenAPI(readAuth []openapi.SecurityRequirement) (list, history
 	for status, response := range list.Responses {
 		history.Responses[status] = response
 	}
-	history.Responses["200"] = openapi.Response{Description: "A page of project-visible asset differences and a continuation cursor, including applicable before and after instance types, bare-metal hardware and health, public addresses, volume attributes, snapshot attributes, load balancer details, managed database, object bucket, managed cache or Kubernetes cluster details."}
+	history.Responses["200"] = openapi.Response{Description: "A page of project-visible asset differences and a continuation cursor, including applicable before and after instance types, bare-metal hardware, health and firmware, public addresses, volume attributes, snapshot attributes, load balancer details, managed database, object bucket, managed cache or Kubernetes cluster details."}
 	export = list
 	export.OperationID = "exportProjectAssets"
 	export.Params = append(export.Params[:5:5],
 		openapi.Param{Name: "include_storage", In: "query", Schema: openapi.Boolean,
 			Description: "With kind=bare-metal, appends physical drive counts, known health counts and exact raw capacity in bytes"},
 		openapi.Param{Name: "include_network", In: "query", Schema: openapi.Boolean,
-			Description: "With kind=bare-metal, appends host Ethernet interface counts by link state and the reported LinkUp speed sum in Mbps when complete"})
+			Description: "With kind=bare-metal, appends host Ethernet interface counts by link state and the reported LinkUp speed sum in Mbps when complete"},
+		openapi.Param{Name: "include_firmware", In: "query", Schema: openapi.Boolean,
+			Description: "With kind=bare-metal, appends reported Redfish protocol, BIOS and BMC firmware versions"})
 	export.Responses = map[string]openapi.Response{}
 	for status, response := range list.Responses {
 		export.Responses[status] = response

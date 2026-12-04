@@ -29,6 +29,7 @@ test('requests optional hardware export columns for bare-metal assets', () => {
   const params = new URLSearchParams(assetCSVQuery('kind=bare-metal&account=rack'))
   assert.equal(params.get('include_storage'), 'true')
   assert.equal(params.get('include_network'), 'true')
+  assert.equal(params.get('include_firmware'), 'true')
   assert.equal(params.get('account'), 'rack')
   assert.equal(assetCSVQuery('kind=instance'), '?kind=instance')
 })

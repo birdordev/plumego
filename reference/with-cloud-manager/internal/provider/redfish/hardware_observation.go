@@ -11,11 +11,6 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-const maxSystemManagers = 8
-
-var protocolVersion = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`)
-var firmwareVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+()-]{0,95}$`)
-var biosReleaseDate = regexp.MustCompile(`^ \(([0-9]{1,2}/[0-9]{1,2}/[0-9]{4}|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})\)$`)
 var managerType = regexp.MustCompile(`^#Manager\.v[0-9]+_[0-9]+_[0-9]+\.Manager$`)
 
 type HardwareObservation struct {
@@ -29,27 +24,8 @@ type HardwareObservation struct {
 }
 
 func (o HardwareObservation) VersionsValid() bool {
-	if !protocolVersion.MatchString(o.RedfishVersion) || !validBIOSVersion(o.BIOSVersion) ||
-		len(o.BMCFirmware) == 0 || len(o.BMCFirmware) > maxSystemManagers || !slices.IsSorted(o.BMCFirmware) {
-		return false
-	}
-	for _, firmware := range o.BMCFirmware {
-		if !firmwareVersion.MatchString(firmware) {
-			return false
-		}
-	}
-	return true
-}
-
-func validBIOSVersion(value string) bool {
-	if len(value) > 96 {
-		return false
-	}
-	if value == "" || firmwareVersion.MatchString(value) {
-		return true
-	}
-	start := strings.LastIndex(value, " (")
-	return start > 0 && firmwareVersion.MatchString(value[:start]) && biosReleaseDate.MatchString(value[start:])
+	versions := provider.BareMetalFirmware{RedfishVersion: o.RedfishVersion, BIOSVersion: o.BIOSVersion, BMCFirmware: o.BMCFirmware}
+	return o.RedfishVersion != "" && len(o.BMCFirmware) != 0 && versions.Valid()
 }
 
 type hardwareRoot struct {
@@ -88,7 +64,7 @@ func (c *Client) ReadHardwareObservation(parent context.Context, scope provider.
 	}
 	managers, err := relativeLink(root.Managers.ID)
 	systemsPath := strings.TrimSuffix(systems, "/")
-	if err != nil || managers.RawQuery != "" || systemsPath != strings.TrimSuffix(c.systems, "/") || !protocolVersion.MatchString(root.Version) {
+	if err != nil || managers.RawQuery != "" || systemsPath != strings.TrimSuffix(c.systems, "/") || !provider.ValidRedfishProtocolVersion(root.Version) {
 		return HardwareObservation{}, invalidResponse()
 	}
 	managerCollection := strings.TrimSuffix(managers.Path, "/")
@@ -126,12 +102,7 @@ func (c *Client) ReadHardwareObservation(parent context.Context, scope provider.
 	}
 	observed := HardwareObservation{ServiceUUID: c.config.UUID, SystemUUID: id, RedfishVersion: root.Version,
 		BIOSVersion: machine.BIOS, PowerState: machine.status(), BootOverride: machine.Boot.observation()}
-	for _, manager := range confirmed {
-		if manager.Kind == "BMC" {
-			observed.BMCFirmware = append(observed.BMCFirmware, manager.Firmware)
-		}
-	}
-	slices.Sort(observed.BMCFirmware)
+	observed.BMCFirmware = managerVersions(confirmed)
 	if !observed.VersionsValid() {
 		return HardwareObservation{}, invalidResponse()
 	}
@@ -149,7 +120,7 @@ func (c *Client) readHardwareRoot(ctx context.Context) (hardwareRoot, string, er
 
 func (c *Client) observeManagers(ctx context.Context, collection string, resource *url.URL, machine system) ([]managerObservation, error) {
 	links := machine.Links.ManagedBy
-	if len(links) == 0 || len(links) > maxSystemManagers {
+	if len(links) == 0 || len(links) > provider.MaxBareMetalManagers {
 		return nil, invalidResponse()
 	}
 	paths := make([]string, 0, len(links))
@@ -191,7 +162,7 @@ func (c *Client) observeManager(ctx context.Context, path, systemPath string) (m
 		return managerObservation{Path: path, Kind: manager.Kind}, nil
 	}
 	if len(manager.Links.Servers) == 0 || len(manager.Links.Servers) > provider.MaxPageObjects ||
-		!firmwareVersion.MatchString(manager.Firmware) {
+		!provider.ValidBMCFirmwareVersion(manager.Firmware) {
 		return managerObservation{}, invalidResponse()
 	}
 	matches := 0

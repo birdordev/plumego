@@ -206,8 +206,10 @@ const (
 		o.cache_instance->>'version',o.cache_instance->>'product')),` + foldedAssetSearch + `)>0`
 	searchAssetCluster = `strpos(lower(concat_ws(' ',o.kubernetes_cluster->>'cluster_type',
 		o.kubernetes_cluster->>'version',o.kubernetes_cluster->>'product')),` + foldedAssetSearch + `)>0`
-	searchBareMetal = `strpos(lower(concat_ws(' ',o.bare_metal_details->>'manufacturer',o.bare_metal_details->>'model')),` + foldedAssetSearch + `)>0`
-	searchAssetAll  = `CASE s.kind
+	searchBareMetal = `strpos(lower(concat_ws(' ',o.bare_metal_details->>'manufacturer',o.bare_metal_details->>'model',
+		o.bare_metal_details#>>'{firmware,redfish_version}',o.bare_metal_details#>>'{firmware,bios_version}',
+		o.bare_metal_details#>>'{firmware,bmc_firmware_versions}')),` + foldedAssetSearch + `)>0`
+	searchAssetAll = `CASE s.kind
 		WHEN 'snapshot' THEN ` + searchAssetSnapshot + `
 		WHEN 'instance' THEN ` + searchInstanceType + `
 		WHEN 'volume' THEN ` + searchAssetVolume + `

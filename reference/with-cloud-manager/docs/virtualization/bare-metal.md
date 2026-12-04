@@ -82,6 +82,19 @@ cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOU
 cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-network --output hosts.csv
 ```
 
+### BIOS 和 BMC 固件版本盘点
+
+在站点的 Redfish 只读盘点配置中设置 `"inventory_firmware": true`，然后运行一次手动盘点或等待定时盘点。资产和历史的 `bare_metal.firmware` 展示服务报告的 `redfish_version`、物理系统的 `bios_version` 和按版本排序的 `bmc_firmware_versions`。缺少协议或 BIOS 版本时相应字段留空。BMC 列表只纳入设备的 `ManagedBy` 所指向且通过 `ManagerForServers` 反向确认的 BMC，每台物理系统最多检查 8 个关联管理器。没有关联 BMC 时省略 BMC 版本；关联已公布但地址、版本或反向关系无法验证时保留上次成功盘点。读取沿用站点 TLS 和请求额度，管理 URI 和凭据留在站点。 [DMTF ComputerSystem](https://redfish.dmtf.org/schemas/v1/ComputerSystem.json) · [DMTF Manager](https://redfish.dmtf.org/schemas/v1/Manager.json)
+
+项目资产搜索支持按上述版本做不区分大小写的子串查找。变更历史同时查找更新前后的版本。资产中的版本以最近一次成功盘点为准。需要单台设备的现场发布报告时，使用[版本与物理系统核验](#版本与物理系统核验)，由该命令独立复查设备及其管理器。
+
+普通及大批量 CSV 用 `kind=bare-metal&include_firmware=true` 追加 `redfish_version`、`bios_version` 和 `bmc_firmware_versions`。多个 BMC 版本在同一单元格内以分号分隔。控制台按裸金属类型导出时自动请求版本列。滚动部署时先升级所有 API 实例，再切换控制台。
+
+```sh
+cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-firmware
+cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-firmware --output firmware.csv
+```
+
 ### Redfish 事件触发盘点
 
 先启用该账号的裸金属盘点计划，再由项目管理员在「盘点事件来源」给 BMC 专用项目服务身份授权。机房管理网内配置 Redfish EventService 订阅，`Destination` 指向云管 HTTPS 地址下的 `/v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/redfish`。填 `Protocol` 为 `Redfish`、`EventFormatType` 为 `Event`，并把账号已核验的 `redfish:服务UUID:站点` 原样填入 `Context`。支持 `HttpHeaders` 的 BMC 可以配置专用服务 Bearer，其他设备可通过受信任的站点转发器投递。凭据和订阅配置由机房运维保管。 [DMTF Redfish EventService](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html#post-to-subscription-collection)

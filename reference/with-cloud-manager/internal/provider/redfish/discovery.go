@@ -67,6 +67,14 @@ func (c *Client) Discover(ctx context.Context, scope provider.Scope, cursor stri
 }
 
 func (c *Client) readSystems(ctx context.Context) (provider.Page, error) {
+	var firmware firmwareInventory
+	if c.config.InventoryFirmware {
+		var err error
+		firmware, err = c.readFirmwareInventory(ctx)
+		if err != nil {
+			return provider.Page{}, err
+		}
+	}
 	var page provider.Page
 	err := c.walkSystems(ctx, func(path *url.URL, machine system) error {
 		details, err := machine.hardwareSummary()
@@ -95,6 +103,18 @@ func (c *Client) readSystems(ctx context.Context) (provider.Page, error) {
 					details = &provider.BareMetalDetails{}
 				}
 				details.Network = network
+			}
+		}
+		if c.config.InventoryFirmware && machine.Status.State != "Absent" {
+			versions, err := c.discoverFirmware(ctx, firmware, path, machine)
+			if err != nil {
+				return err
+			}
+			if versions != nil {
+				if details == nil {
+					details = &provider.BareMetalDetails{}
+				}
+				details.Firmware = versions
 			}
 		}
 		page.Objects = append(page.Objects, provider.Object{ID: strings.ToLower(machine.UUID), Name: machine.Name, Status: machine.status(), BareMetal: details})

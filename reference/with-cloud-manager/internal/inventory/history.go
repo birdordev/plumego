@@ -124,7 +124,10 @@ func listHistory(ctx context.Context, tx *sql.Tx, q Query, cursor historyPositio
 		     OR (s.kind='volume' AND strpos(lower(concat_ws(' ',h.volume_details->>'storage_class',h.volume_details->>'usage',
 		         h.previous_volume_details->>'storage_class',h.previous_volume_details->>'usage')),lower($6))>0)
 		     OR (s.kind='bare-metal' AND strpos(lower(concat_ws(' ',h.bare_metal_details->>'manufacturer',h.bare_metal_details->>'model',
-		         h.previous_bare_metal_details->>'manufacturer',h.previous_bare_metal_details->>'model')),lower($6))>0))
+		         h.previous_bare_metal_details->>'manufacturer',h.previous_bare_metal_details->>'model',
+		         h.bare_metal_details#>>'{firmware,redfish_version}',h.bare_metal_details#>>'{firmware,bios_version}',
+		         h.bare_metal_details#>>'{firmware,bmc_firmware_versions}',h.previous_bare_metal_details#>>'{firmware,redfish_version}',
+		         h.previous_bare_metal_details#>>'{firmware,bios_version}',h.previous_bare_metal_details#>>'{firmware,bmc_firmware_versions}')),lower($6))>0))
 		AND ($7::timestamptz IS NULL OR (h.occurred_at,h.event_id)<($7,$8::uuid))
 		ORDER BY h.occurred_at DESC,h.event_id DESC LIMIT $9`,
 		q.Tenant, q.Project, q.Account, q.Region, q.Kind, q.Search, stamp, event, q.Limit+1, q.Ownership)
