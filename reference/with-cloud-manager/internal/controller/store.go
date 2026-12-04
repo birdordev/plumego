@@ -108,6 +108,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, InventoryEventRefreshMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, RedfishEventSubscriptionsMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, WorkloadWatchDispatchMigration); err != nil {
 		return err
 	}

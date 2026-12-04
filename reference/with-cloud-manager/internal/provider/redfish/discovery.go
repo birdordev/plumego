@@ -144,7 +144,7 @@ func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)
 			}
 			return nil
 		}
-		next, err := c.nextSystemsPage(list.Next, collectionPath)
+		next, err := c.nextCollectionPage(list.Next, collectionPath)
 		if err != nil {
 			return err
 		}
@@ -152,7 +152,7 @@ func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)
 	}
 }
 
-func (c *Client) nextSystemsPage(value, collectionPath string) (*url.URL, error) {
+func (c *Client) nextCollectionPage(value, collectionPath string) (*url.URL, error) {
 	target, err := c.sameOriginLink(value)
 	if err != nil || target.RawQuery == "" || strings.TrimSuffix(target.Path, "/") != collectionPath {
 		return nil, invalidResponse()

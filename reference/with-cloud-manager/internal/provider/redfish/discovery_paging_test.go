@@ -118,11 +118,11 @@ func TestRedfishSystemsPaginationDefaultHTTPSPort(t *testing.T) {
 	} {
 		t.Run(tc.endpoint, func(t *testing.T) {
 			client := &Client{base: &url.URL{Scheme: "https", Host: tc.endpoint}}
-			next, err := client.nextSystemsPage("https://"+tc.nextAuthority+systems+"?$skip=1", systems)
+			next, err := client.nextCollectionPage("https://"+tc.nextAuthority+systems+"?$skip=1", systems)
 			if err != nil || next.String() != systems+"?$skip=1" {
 				t.Fatalf("equivalent HTTPS authority was rejected: %v, %v", next, err)
 			}
-			if _, err := client.nextSystemsPage("https://"+tc.endpoint+systems+"/?page=2#", systems); !provider.IsFailure(err, provider.InvalidResponse) {
+			if _, err := client.nextCollectionPage("https://"+tc.endpoint+systems+"/?page=2#", systems); !provider.IsFailure(err, provider.InvalidResponse) {
 				t.Fatalf("empty fragment accepted: %v", err)
 			}
 		})

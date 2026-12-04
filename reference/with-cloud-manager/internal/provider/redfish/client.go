@@ -27,15 +27,16 @@ var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 var siteID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 type Config struct {
-	Endpoint   string `json:"endpoint"`
-	UUID       string `json:"service_uuid"`
-	Site       string `json:"site"`
-	User       string `json:"username"`
-	Password   string `json:"password"`
-	AuthMode   string `json:"auth_mode,omitempty"`
-	CAPEM      string `json:"ca_pem,omitempty"`
-	AllowPXE   bool   `json:"allow_pxe,omitempty"`
-	AllowPower bool   `json:"allow_power,omitempty"`
+	Endpoint                string `json:"endpoint"`
+	UUID                    string `json:"service_uuid"`
+	Site                    string `json:"site"`
+	User                    string `json:"username"`
+	Password                string `json:"password"`
+	AuthMode                string `json:"auth_mode,omitempty"`
+	CAPEM                   string `json:"ca_pem,omitempty"`
+	AllowPXE                bool   `json:"allow_pxe,omitempty"`
+	AllowPower              bool   `json:"allow_power,omitempty"`
+	AllowEventSubscriptions bool   `json:"allow_event_subscriptions,omitempty"`
 }
 
 type link struct {
@@ -43,9 +44,10 @@ type link struct {
 }
 
 type serviceRoot struct {
-	UUID    string `json:"UUID"`
-	Systems link   `json:"Systems"`
-	Links   struct {
+	UUID         string `json:"UUID"`
+	Systems      link   `json:"Systems"`
+	EventService link   `json:"EventService"`
+	Links        struct {
 		Sessions link `json:"Sessions"`
 	} `json:"Links"`
 }
@@ -57,6 +59,7 @@ type Client struct {
 	base           *url.URL
 	http           http.Client
 	systems        string
+	eventService   string
 	session        atomic.Pointer[bmcSession]
 }
 
@@ -115,6 +118,7 @@ func ConnectWithRequestBudget(ctx context.Context, cfg Config, transport http.Ro
 		return nil, err
 	}
 	c.systems = systems
+	c.eventService = root.EventService.ID
 	if cfg.AuthMode == sessionAuth {
 		if err := c.openSession(ctx, root.Links.Sessions.ID); err != nil {
 			return nil, err
@@ -215,6 +219,10 @@ func (c *Client) get(ctx context.Context, target *url.URL, value any) error {
 }
 
 func (c *Client) getDocument(ctx context.Context, target *url.URL, value any) (string, error) {
+	return c.readDocument(ctx, target, value, false)
+}
+
+func (c *Client) readDocument(ctx context.Context, target *url.URL, value any, allowAbsent bool) (string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base.ResolveReference(target).String(), nil)
 	if err != nil {
 		return "", invalidResponse()
@@ -236,6 +244,9 @@ func (c *Client) getDocument(ctx context.Context, target *url.URL, value any) (s
 		return "", &provider.Failure{Kind: provider.Transient}
 	}
 	defer func() { _ = response.Body.Close() }()
+	if allowAbsent && (response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone) {
+		return "", &provider.Failure{Kind: provider.Absent}
+	}
 	if response.StatusCode != http.StatusOK {
 		return "", responseFailure(response)
 	}

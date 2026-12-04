@@ -70,6 +70,20 @@ JSON
 cloud-manager cloud-accounts inventory-event-submit-redfish TENANT PROJECT ACCOUNT < event.json
 ```
 
+#### 使用站点 CLI 管理 EventService 订阅
+
+先运行 `cloud-manager migrate` 应用 `0330_redfish_event_subscriptions`。CLI 通过 `CLOUD_MANAGER_DATABASE_URL` 或对应的 `_FILE` 连接主库，通过 `CLOUD_MANAGER_REDFISH_PROFILE` 读取私有 BMC 配置，并使用 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN` 指定接收器的 HTTPS 基址及项目管理员服务令牌。创建和停用需要账号处于 `write_enabled`，私有配置须设置 `"allow_event_subscriptions":true`。创建还需要 `CLOUD_MANAGER_REDFISH_EVENT_TOKEN`，该服务身份须已取得同一账号的事件来源授权。BMC 须信任接收器的 TLS 证书。
+
+```sh
+cloud-manager redfish-subscription status TENANT PROJECT ACCOUNT SITE
+cloud-manager redfish-subscription enable TENANT PROJECT ACCOUNT SITE
+cloud-manager redfish-subscription disable TENANT PROJECT ACCOUNT SITE
+```
+
+`enable` 在已启用盘点计划和事件来源授权下登记创建，再向已验证 BMC 的 EventService 派发。命令保存登记版本和目标摘要，订阅令牌仅随 HTTPS 请求送往 BMC。`status` 读回订阅并核验站点、接收地址和 TLS 校验设置。`unmanaged` 表示存在匹配的站点自建订阅，由站点运维处理。`disable` 对云管已登记的订阅复核归属和强 ETag，再用 `If-Match` 停用。账号转移前应完成订阅停用。
+
+回执中断时，`creating` 或 `deleting` 会保留在 PostgreSQL。再次运行命令时，云管只读核验这条登记，确认创建存在或停用后确实消失再更新状态。看到待确认状态时可再次运行 `status`。`missing` 表示已登记的订阅在 BMC 上消失，用 `disable` 结清该登记后可重新创建。拒绝或回执变化会保留在项目审计中。 [DMTF EventDestination 数据模型](https://redfish.dmtf.org/schemas/v1/EventDestination.v1_16_0.json)
+
 ### 版本与物理系统核验
 
 站点管理员使用 `CLOUD_MANAGER_API_TOKEN` 和只读的 `CLOUD_MANAGER_REDFISH_PROFILE` 生成某台已盘点设备的现场报告。
