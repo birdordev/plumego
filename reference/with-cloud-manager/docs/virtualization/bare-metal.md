@@ -105,6 +105,8 @@ cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC
 
 项目告警可分别追踪风扇和电源模块健康。已确认的故障可以触发告警，降级和恢复要求所有关联机箱均完成独占核验，并完整上报对应组件的健康状态。在「项目告警」筛选「裸金属风扇健康」或「裸金属电源模块健康」，再从详情跳转到资产。 [项目告警](../operations/project-operations.md#项目告警)
 
+在接入现场 BMC 时，账号归属项目可用 `preflight-cloud` 按批准的系统数、风扇数和电源模块数采集只读签名验收证据。 [机箱覆盖验收](../acceptance/inventory-and-capacity.md#redfish-机箱覆盖验收)
+
 ```sh
 cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-chassis-health
 cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-chassis-health --output hosts.csv

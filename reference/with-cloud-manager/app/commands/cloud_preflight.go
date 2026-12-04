@@ -42,6 +42,7 @@ type cloudPreflightCase struct {
 	MaxRequests              int                          `json:"max_requests"`
 	MismatchedCredentialCase string                       `json:"mismatched_credential_case,omitempty"`
 	Kubernetes               *kubernetesSitePreflightSpec `json:"kubernetes,omitempty"`
+	RedfishChassis           *redfishChassisPreflightSpec `json:"redfish_chassis,omitempty"`
 }
 
 func (c cloudPreflightCase) profileKey() string {
@@ -67,6 +68,7 @@ type cloudPreflightResult struct {
 	CredentialRejection *cloudPreflightCredentialRejection `json:"credential_rejection,omitempty"`
 	ProfileRevision     int64                              `json:"profile_credential_revision,omitempty"`
 	Kubernetes          *kubernetesSitePreflightResult     `json:"kubernetes,omitempty"`
+	RedfishChassis      *redfishChassisPreflightResult     `json:"redfish_chassis,omitempty"`
 }
 
 type cloudPreflightReport struct {
@@ -140,8 +142,8 @@ func runCloudPreflight(parent context.Context, getenv func(string) string, input
 			report.Passed = verifyCloudPreflightCredentialRejections(ctx, manifest, profiles, report.Cases, transport)
 		}
 	}
-	hasSiteProbes := manifest.hasSiteSnapshotProbes()
-	if project != nil && (report.Passed || (hasSiteProbes && report.BindingIssue == "")) {
+	requiresOwnership := manifest.requiresAccountOwnership()
+	if project != nil && (report.Passed || (requiresOwnership && report.BindingIssue == "")) {
 		after, err := project.read(ctx, accounts)
 		if err == nil {
 			report.FinishedAt = after.AsOf
@@ -156,7 +158,7 @@ func runCloudPreflight(parent context.Context, getenv func(string) string, input
 				report.Binding = makeCloudPreflightProjectBinding(project.scope, before)
 			}
 		}
-		if hasSiteProbes && report.BindingIssue != "" {
+		if requiresOwnership && report.BindingIssue != "" {
 			report.Cases = report.Cases[:0]
 		}
 		report.Passed = report.Passed && report.BindingIssue == ""
@@ -206,7 +208,8 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 			return cloudPreflightManifest{}, invalid
 		}
 		global := c.Kind == provider.DNSZone || c.Kind == provider.ObjectBucket
-		if !validPreflightProviderScope(c) || !c.validKubernetesScope(manifest.Version) || !models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
+		if !validPreflightProviderScope(c) || !c.validKubernetesScope(manifest.Version) || !c.validRedfishChassisScope(manifest.Version) ||
+			!models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
 			!releaseIdentifier(c.ExpectedIdentity) || !c.Kind.Valid() ||
 			global != (c.Region == provider.DNSGlobalScope) || c.MaxRequests < 2 || c.MaxRequests > c.requestLimit() ||
 			c.MinimumObjects == nil || *c.MinimumObjects < 0 || *c.MinimumObjects > maxPreflightObjects ||
@@ -297,6 +300,9 @@ func checkCloudPreflight(ctx context.Context, selected preflightProfile, c cloud
 	if result.Issue == "" && result.Objects < *c.MinimumObjects {
 		result.Issue = "minimum_objects_not_met"
 	}
+	if result.Issue == "" && !redfishChassisPreflightVerified(c.RedfishChassis, result.RedfishChassis, result.Objects) {
+		result.Issue = "minimum_redfish_chassis_coverage_not_met"
+	}
 	result.Passed = result.Completed && result.Issue == ""
 	return result
 }
@@ -304,6 +310,9 @@ func checkCloudPreflight(ctx context.Context, selected preflightProfile, c cloud
 func probeCloudInventoryPreflight(ctx context.Context, selected preflightProfile, c cloudPreflightCase, transport http.RoundTripper,
 	budget *preflightRequestBudget, result *cloudPreflightResult,
 ) string {
+	if c.RedfishChassis != nil && !selected.redfish.InventoryChassisHealth {
+		return "redfish_chassis_inventory_disabled"
+	}
 	client, closeClient, err := selected.connect(ctx, c, transport, budget)
 	var issue string
 	if err != nil {
@@ -312,7 +321,7 @@ func probeCloudInventoryPreflight(ctx context.Context, selected preflightProfile
 		issue = string(provider.Unauthorized)
 	} else {
 		scope := provider.Scope{Provider: c.Provider, RemoteIdentity: c.ExpectedIdentity, Region: c.Region, Kind: c.Kind}
-		issue = scanCloudPreflight(ctx, client, scope, result)
+		issue = scanCloudPreflight(ctx, client, scope, c.RedfishChassis, result)
 	}
 	if closeClient != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -325,9 +334,12 @@ func probeCloudInventoryPreflight(ctx context.Context, selected preflightProfile
 	return issue
 }
 
-func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope provider.Scope, result *cloudPreflightResult) string {
+func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope provider.Scope,
+	chassisSpec *redfishChassisPreflightSpec, result *cloudPreflightResult,
+) string {
 	objects := make(map[[sha256.Size]byte]struct{})
 	cursors := make(map[[sha256.Size]byte]struct{})
+	var chassis redfishChassisPreflightResult
 	for cursor := ""; ; {
 		if err := ctx.Err(); err != nil {
 			return preflightIssue(err)
@@ -341,7 +353,14 @@ func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope pr
 		}
 		result.Pages++
 		for _, item := range page.Objects {
-			objects[sha256.Sum256([]byte(item.ID))] = struct{}{}
+			key := sha256.Sum256([]byte(item.ID))
+			if chassisSpec != nil {
+				if _, duplicate := objects[key]; duplicate {
+					return string(provider.InvalidResponse)
+				}
+				chassis.observe(chassisSpec, item)
+			}
+			objects[key] = struct{}{}
 		}
 		result.Objects = len(objects)
 		if result.Objects > maxPreflightObjects {
@@ -349,6 +368,9 @@ func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope pr
 		}
 		if page.Next == "" {
 			result.Completed = true
+			if chassisSpec != nil {
+				result.RedfishChassis = &chassis
+			}
 			return ""
 		}
 		next := sha256.Sum256([]byte(page.Next))

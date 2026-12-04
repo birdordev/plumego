@@ -48,15 +48,19 @@ func (m cloudPreflightManifest) matchesAccountBindings(bindings map[string]ident
 		binding := bindings[entry.Account]
 		if binding.Provider != entry.Provider || binding.RemoteIdentity != entry.ExpectedIdentity || binding.CredentialRef != entry.CredentialRef ||
 			binding.Revision <= 0 || (binding.Mode != "read_only" && binding.Mode != "write_enabled") ||
-			(entry.hasSiteSnapshotProbes() && binding.OwnerProject != m.Project) {
+			(entry.requiresAccountOwnership() && binding.OwnerProject != m.Project) {
 			return false
 		}
 	}
 	return true
 }
 
-func (m cloudPreflightManifest) hasSiteSnapshotProbes() bool {
-	return slices.ContainsFunc(m.Cases, cloudPreflightCase.hasSiteSnapshotProbes)
+func (c cloudPreflightCase) requiresAccountOwnership() bool {
+	return c.RedfishChassis != nil || c.hasSiteSnapshotProbes()
+}
+
+func (m cloudPreflightManifest) requiresAccountOwnership() bool {
+	return slices.ContainsFunc(m.Cases, cloudPreflightCase.requiresAccountOwnership)
 }
 
 func makeCloudPreflightProjectBinding(scope identity.Scope, snapshot identity.CloudAccountBindingSnapshot) *cloudPreflightProjectBinding {

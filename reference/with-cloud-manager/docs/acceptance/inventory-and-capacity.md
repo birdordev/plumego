@@ -160,6 +160,26 @@ AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-
 
 使用可信系统证书或配置内的 `ca_pem`，按同一批准清单执行两轮，留存脱敏报告与候选构建。核对各用例的完整状态、请求预算和对象数。具备资产写入或电源操作权限的账号验收沿用独立用例。
 
+#### Redfish 机箱覆盖验收
+
+使用账号归属项目的版本 3 清单。先在部署实际使用的 Redfish 私有配置中设置 `"inventory_chassis_health": true`，并确认配置的 `credential_revision` 对应当前账号代次。在该账号的 `bare-metal` 用例中加入 `redfish_chassis`。例如，以下门槛要求至少一台设备完整上报机箱健康，并至少盘点到两个在位风扇和两个在位电源模块。
+
+```json
+{
+  "redfish_chassis": {
+    "minimum_complete_systems": 1,
+    "minimum_fans_per_system": 2,
+    "minimum_power_supplies_per_system": 2
+  }
+}
+```
+
+系统数量门槛支持 1 至 1,000，每台设备的风扇和电源模块数量门槛各支持 1 至 512。每台入选设备的所有关联机箱都须确认由该设备独占。每个机箱都须报告风扇和电源模块清单，且所有在位组件都须上报已识别的健康状态。Warning 和 Critical 都计入健康读数覆盖。清单门槛按设备分别检查。共享机箱、缺失清单及未知读数会使该设备失去完整覆盖资格。
+
+报告的 `redfish_chassis` 只包含 `systems_with_complete_coverage` 和 `systems_meeting_minimums` 两个计数。额外机箱请求使用同一 `max_requests` 额度，Redfish 会话继续预留注销额度。采集选项关闭时报告 `redfish_chassis_inventory_disabled`，机箱门槛未达到时报告 `minimum_redfish_chassis_coverage_not_met`。采证期间账号归属、授权、凭据代次或恢复状态变化时丢弃用例证据。
+
+将清单和报告按现有只读盘点门禁归档。签名验证重新核对采集数量、清单门槛和项目当前账号归属。用真实 BMC 运行两轮后，再按 [项目告警验收](../operations/project-operations.md#项目告警) 核对实际告警路由和通知。
+
 ### 自建 Kubernetes 和 K3s 的项目预检
 
 先登记和核验站点账号，再用 `CLOUD_MANAGER_CONTROLLER_PROFILES` 提供部署使用的私有配置映射。通过项目只读服务令牌执行版本 3 预检。清单固定站点、锚点 UID、完整 `gitVersion` 及允许采集的全部命名空间。`workload_probe` 支持 `list` 和 `watch`。`watch` 使用控制器的初次列举和订阅路径核对读权限。站点版本在工作负载读取前后各复核一次。 [Kubernetes 列举与订阅](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)

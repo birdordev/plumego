@@ -123,12 +123,13 @@ func TestAcceptanceSignedRedfishInventoryPreflight(t *testing.T) {
 		}
 		return inventoryPreflightResponse{res.Code, envelope.Data}
 	}
-	server := serveReleaseFixture(t, f, func(_ *http.Request, v any) (int, any) {
+	wire := func(_ *http.Request, v any) (int, any) {
 		if res, ok := v.(inventoryPreflightResponse); ok {
 			return res.status, res.data
 		}
 		return http.StatusOK, v
-	})
+	}
+	server := serveReleaseFixture(t, f, wire)
 	verify := func(t *testing.T, issue string) {
 		t.Helper()
 		result, err := f.run(t, server, nil, nil)
@@ -148,13 +149,90 @@ func TestAcceptanceSignedRedfishInventoryPreflight(t *testing.T) {
 	if f.cloudPreflight[0].Report.SHA256 != archive.Report.SHA256 {
 		t.Fatal("approved archive was not restored")
 	}
-	t.Run("binding changed without revision change", func(t *testing.T) {
+	t.Run("撤销项目查看授权", func(t *testing.T) {
+		exec(`DELETE FROM cmp_cloud_account_grants WHERE (tenant_id,account_id,project_id)=('lab','rack','compute')`)
+		verify(t, "cloud_preflight_account_bindings_unverified")
+		exec(`INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('lab','rack','compute')`)
+	})
+	t.Run("凭据绑定变化", func(t *testing.T) {
 		exec(`UPDATE cmp_cloud_accounts SET credential_ref='new-private-ref' WHERE tenant_id='lab' AND account_id='rack'`)
 		verify(t, "cloud_preflight_account_bindings_unverified")
 		exec(`UPDATE cmp_cloud_accounts SET credential_ref=$1 WHERE tenant_id='lab' AND account_id='rack'`, entry.CredentialRef)
 	})
-	t.Run("project view grant withdrawn", func(t *testing.T) {
-		exec(`DELETE FROM cmp_cloud_account_grants WHERE (tenant_id,account_id,project_id)=('lab','rack','compute')`)
+	t.Run("机箱证据绑定账号归属", func(t *testing.T) {
+		bmc, chassisEntry, source := newSitePreflightFixture(t, provider.Redfish, "session chassis")
+		chassisEntry.Account = entry.Account
+		chassisEntry.MaxRequests = 11
+		chassisEntry.RedfishChassis = fixtureRedfishChassisSpec()
+		var chassisProfile cloud.RedfishProfile
+		if err := cloud.LoadPrivateProfile(source, &chassisProfile); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRowContext(t.Context(), `SELECT credential_revision FROM cmp_cloud_accounts
+			WHERE tenant_id='lab' AND account_id='rack'`).Scan(&chassisProfile.CredentialRevision); err != nil {
+			t.Fatal(err)
+		}
+		path := writeReleaseFixture(t, t.TempDir(), "chassis.json", marshalReleasePreflightFixture(t, chassisProfile))
+		getenv := preflightControllerProfiles(t, map[string]string{chassisEntry.CredentialRef: path})
+		chassisManifest := marshalReleasePreflightFixture(t, cloudPreflightManifest{
+			Version: 3, Tenant: scope.Tenant, Project: scope.Project, Cases: []cloudPreflightCase{chassisEntry},
+		})
+		collect := func(expectedIssue string) cloudPreflightReport {
+			t.Helper()
+			var output bytes.Buffer
+			err := RunProjectCloudPreflight(t.Context(), identity.NewAccountAdmin(db), scope, siteToken,
+				getenv, bytes.NewReader(chassisManifest), &output, nil)
+			var report cloudPreflightReport
+			passed := expectedIssue == ""
+			if json.Unmarshal(output.Bytes(), &report) != nil || report.BindingIssue != expectedIssue ||
+				report.Passed != passed || (err == nil) != passed {
+				t.Fatalf("机箱预检的项目绑定结果不符，错误 %v，报告 %s", err, &output)
+			}
+			if strings.Contains(output.String(), fixturePowerSerial) || strings.Contains(output.String(), fixtureSessionToken) ||
+				strings.Contains(output.String(), fixtureRack) || strings.Contains(output.String(), "private-node-one") {
+				t.Fatal("机箱报告泄露了组件标识、管理路径、主机名或会话凭据")
+			}
+			return report
+		}
+		if report := collect("account_binding_unverified"); len(report.Cases) != 0 || bmc.requests.Load() != 0 {
+			t.Fatal("共享项目触发了归属项目的专用机箱预检")
+		}
+		exec(`UPDATE cmp_cloud_accounts SET project_id='compute' WHERE tenant_id='lab' AND account_id='rack'`)
+		report := collect("")
+		report.BuildRevision = f.policy.Revision
+		f.policy.Until = report.FinishedAt
+		server = serveReleaseFixture(t, f, wire)
+		evidence := report.Cases[0].RedfishChassis
+		if evidence == nil || evidence.SystemsWithCompleteCoverage != 1 || evidence.SystemsMeetingMinimums != 1 {
+			t.Fatalf("应有一台服务器具备完整机箱证据，实际 %+v", evidence)
+		}
+		writeInventoryPreflightArchive(t, &f, chassisManifest, report)
+		verify(t, "")
+
+		for _, incorrect := range []*redfishChassisPreflightResult{nil, {}, {SystemsWithCompleteCoverage: 3, SystemsMeetingMinimums: 1}} {
+			report.Cases[0].RedfishChassis = incorrect
+			writeInventoryPreflightArchive(t, &f, chassisManifest, report)
+			verify(t, "cloud_preflight_cases_unverified")
+		}
+		report.Cases[0].RedfishChassis = evidence
+		writeInventoryPreflightArchive(t, &f, chassisManifest, report)
+
+		reads := 0
+		admin := identity.NewAccountAdmin(db)
+		binding := cloudPreflightBindingSource{scope: scope, read: func(ctx context.Context, accounts []string) (identity.CloudAccountBindingSnapshot, error) {
+			reads++
+			if reads == 2 {
+				exec(`UPDATE cmp_cloud_accounts SET project_id='facilities' WHERE tenant_id='lab' AND account_id='rack'`)
+			}
+			return admin.ReadCloudAccountBindings(ctx, siteToken, scope, accounts)
+		}}
+		var changed bytes.Buffer
+		err := runCloudPreflight(t.Context(), getenv, bytes.NewReader(chassisManifest), &changed, nil, &binding)
+		var invalidated cloudPreflightReport
+		if err == nil || json.Unmarshal(changed.Bytes(), &invalidated) != nil || reads != 2 ||
+			invalidated.BindingIssue != "account_binding_changed" || invalidated.Binding != nil || len(invalidated.Cases) != 0 {
+			t.Fatalf("预检期间移交账号后，采证结果未撤销，错误 %v，报告 %s", err, &changed)
+		}
 		verify(t, "cloud_preflight_account_bindings_unverified")
 	})
 }

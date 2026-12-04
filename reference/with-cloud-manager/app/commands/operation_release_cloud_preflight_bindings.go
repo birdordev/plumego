@@ -67,7 +67,7 @@ func (r releasePreflightBindingReaders) verify(manifest cloudPreflightManifest, 
 		revision := binding.Revisions[entry.Account]
 		if current, found := inventory[entry.Account]; found {
 			if current.Provider != entry.Provider || current.CredentialRevision != revision || current.BindingFingerprint != expected.Fingerprint() ||
-				(entry.hasSiteSnapshotProbes() && !current.Owned) {
+				(entry.requiresAccountOwnership() && !current.Owned) {
 				return nil
 			}
 			continue

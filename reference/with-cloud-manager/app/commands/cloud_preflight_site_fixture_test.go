@@ -51,6 +51,7 @@ func newSitePreflightFixture(t *testing.T, vendor, failure string) (*sitePreflig
 	if vendor == provider.Redfish {
 		p := cloud.RedfishProfile{Ref: "private-bmc-ref", Config: redfish.Config{
 			Endpoint: server.URL, UUID: fixtureRedfishUUID, Site: "lab-bmc", User: "readonly", Password: fixtureSitePassword, CAPEM: ca,
+			InventoryChassisHealth: f.redfishChassisProbe(),
 		}}
 		entry.Name, entry.CredentialRef, entry.ExpectedIdentity = "bmc", p.Ref, p.Identity()
 		entry.Region, entry.Kind, entry.MaxRequests = p.Site, provider.BareMetal, 5
@@ -218,11 +219,19 @@ func (f *sitePreflightFixture) serveRedfish(w http.ResponseWriter, r *http.Reque
 		body = `{"Members@odata.count":2,"Members":[{"@odata.id":"` + systems + `/two"}]}`
 	case systems + "/one":
 		body = `{"@odata.id":"` + r.URL.Path + `","UUID":"10101010-2121-4343-8282-545454545454","Name":"private-node-one","SystemType":"Physical"}`
+		if f.redfishChassisProbe() {
+			body = withFixtureChassis(body, fixtureRack)
+		}
 	case systems + "/two":
 		body = `{"@odata.id":"` + r.URL.Path + `","UUID":"20202020-3131-4444-8383-656565656565","Name":"private-node-two","SystemType":"Physical"}`
+		if f.redfishChassisProbe() {
+			body = withFixtureChassis(body, fixtureSharedRack)
+		}
 	default:
-		f.t.Error("unexpected Redfish preflight path")
-		w.WriteHeader(http.StatusNotFound)
+		if !f.redfishChassisProbe() || !f.serveRedfishChassis(w, r) {
+			f.t.Error("Redfish 预检请求了意外的路径")
+			w.WriteHeader(http.StatusNotFound)
+		}
 		return
 	}
 	if _, err := io.WriteString(w, body); err != nil {
