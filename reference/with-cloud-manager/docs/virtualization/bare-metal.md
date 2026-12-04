@@ -67,6 +67,8 @@ cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOU
 
 存储摘要只保留计数、健康和容量。数据库沿用已有硬件摘要字段。所有 API 实例识别 `include_storage` 后再切换控制台，确保滚动部署期间能正常导出。
 
+运行告警控制器后，项目成员可以在「项目告警」筛选「裸金属磁盘健康」，从告警详情打开对应设备，查看已报告的物理盘健康计数。磁盘告警沿用现有的项目签名 Webhook。 [触发与结案条件](../operations/project-operations.md#项目告警)
+
 ### Redfish 事件触发盘点
 
 先启用该账号的裸金属盘点计划，再由项目管理员在「盘点事件来源」给 BMC 专用项目服务身份授权。机房管理网内配置 Redfish EventService 订阅，`Destination` 指向云管 HTTPS 地址下的 `/v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/redfish`。填 `Protocol` 为 `Redfish`、`EventFormatType` 为 `Event`，并把账号已核验的 `redfish:服务UUID:站点` 原样填入 `Context`。支持 `HttpHeaders` 的 BMC 可以配置专用服务 Bearer，其他设备可通过受信任的站点转发器投递。凭据和订阅配置由机房运维保管。 [DMTF Redfish EventService](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html#post-to-subscription-collection)

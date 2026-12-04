@@ -16,8 +16,9 @@ func RunController(ctx context.Context, db *sql.DB) error {
 	check, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	var ready bool
-	err := db.QueryRowContext(check, `SELECT count(*)=3 FROM cmp_migrations WHERE version IN ($1,$2,$3)`,
-		alerts.KubernetesNodeAlertsMigration, alerts.InventoryResolutionMigration, alerts.KubernetesNodeConditionsMigration).Scan(&ready)
+	err := db.QueryRowContext(check, `SELECT count(*)=4 FROM cmp_migrations WHERE version IN ($1,$2,$3,$4)`,
+		alerts.KubernetesNodeAlertsMigration, alerts.InventoryResolutionMigration, alerts.KubernetesNodeConditionsMigration,
+		alerts.BareMetalStorageHealthMigration).Scan(&ready)
 	if err != nil || !ready {
 		return errors.New("project alert storage migration required")
 	}

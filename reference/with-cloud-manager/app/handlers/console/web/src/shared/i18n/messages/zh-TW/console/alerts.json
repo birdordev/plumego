@@ -1,4 +1,8 @@
 {
+  "ui.bare_metal_storage_health_alert": "裸機磁碟健康",
+  "ui.bare_metal_storage_health_warning": "實體磁碟健康警告",
+  "ui.bare_metal_storage_health_critical": "實體磁碟嚴重異常",
+  "ui.bare_metal_storage_health_restored": "實體磁碟健康已恢復",
   "ui.alert_details": "告警詳情",
   "ui.alert_rule": "告警規則",
   "ui.alert_status": "告警狀態",

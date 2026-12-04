@@ -46,7 +46,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const isTagAlert = alert.rule === 'tag_noncompliant'
   const isCacheAlert = alert.rule === 'cache_backup_coverage'
   const isPowerAlert = alert.rule === 'instance_power_drift'
-  const isBareMetalAlert = alert.rule === 'bare_metal_health'
+  const isBareMetalAlert = alert.rule === 'bare_metal_health' || alert.rule === 'bare_metal_storage_health'
   const isNodeAlert = alert.rule === 'kubernetes_node_not_ready' || alert.rule === 'kubernetes_node_condition'
   const project = sessionSnapshot()?.project.id
   const bucketReport = finding && project

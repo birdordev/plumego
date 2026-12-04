@@ -586,6 +586,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := alerts.MigrateKubernetesNodeConditions(ctx, db); err != nil {
 		return errors.New("site node condition alert migration failed")
 	}
+	if err := alerts.MigrateBareMetalStorageHealth(ctx, db); err != nil {
+		return errors.New("bare-metal storage health alert migration failed")
+	}
 	if err := operations.MigrateDatabaseBackupCreation(ctx, db); err != nil {
 		return errors.New("database backup operation migration failed")
 	}

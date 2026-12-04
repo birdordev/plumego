@@ -16,6 +16,7 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = {
   tag_noncompliant: translate('ui.missing_required_tags'),
   instance_power_drift: translate('ui.project_instance_power_drift'),
   bare_metal_health: translate('ui.bare_metal_health_alert'),
+  bare_metal_storage_health: translate('ui.bare_metal_storage_health_alert'),
   kubernetes_node_not_ready: translate('ui.kubernetes_node_not_ready'),
   kubernetes_node_condition: translate('ui.kubernetes_node_condition'),
   billing_budget_warning: translate('ui.budget_early_warning'),
@@ -35,8 +36,9 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
     if (reason === 'aligned') return translate('ui.kubernetes_node_condition_recovered')
     if (reason === 'monitoring_ended') return translate('ui.kubernetes_node_monitoring_ended')
   }
-  if (rule === 'bare_metal_health') {
-    if (reason === 'aligned') return translate('ui.bare_metal_health_restored')
+  if (rule === 'bare_metal_health' || rule === 'bare_metal_storage_health') {
+    if (reason === 'aligned') return rule === 'bare_metal_storage_health'
+      ? translate('ui.bare_metal_storage_health_restored') : translate('ui.bare_metal_health_restored')
     if (reason === 'monitoring_ended') return translate('ui.bare_metal_health_monitoring_ended')
     if (reason === 'severity_changed') return translate('ui.bare_metal_health_severity_changed')
   }
@@ -50,6 +52,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
 }
 
 export function bareMetalAlertSource(rule: string, source: string | undefined) {
+  if (rule === 'bare_metal_storage_health') {
+    if (source === 'warning') return translate('ui.bare_metal_storage_health_warning')
+    if (source === 'critical') return translate('ui.bare_metal_storage_health_critical')
+  }
   if (rule !== 'bare_metal_health') return
   if (source === 'warning') return translate('ui.bare_metal_health_warning')
   if (source === 'critical') return translate('ui.bare_metal_health_critical')

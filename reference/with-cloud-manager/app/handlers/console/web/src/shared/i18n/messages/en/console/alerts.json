@@ -1,4 +1,8 @@
 {
+  "ui.bare_metal_storage_health_alert": "Bare-metal drive health",
+  "ui.bare_metal_storage_health_warning": "Physical drive health warning",
+  "ui.bare_metal_storage_health_critical": "Critical physical drive health",
+  "ui.bare_metal_storage_health_restored": "Physical drive health restored",
   "ui.alert_details": "Alert details",
   "ui.alert_rule": "Alert rule",
   "ui.alert_status": "Alert status",

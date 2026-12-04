@@ -279,6 +279,7 @@ go run ./cmd/cloud-manager catalog retire tenant-id project-id linux-small --if-
 | `database_restore_coverage` | 启用恢复窗口采集的实例，经新鲜观测确认最近可恢复时间缺失或过旧 |
 | `instance_power_drift` | 实例有明确的期望电源状态，并且有效观测确认实际状态与期望不一致 |
 | `bare_metal_health` | 已启用 Redfish 裸金属盘点的设备，在当前凭据代次的完整盘点中呈现 Warning 或 Critical |
+| `bare_metal_storage_health` | 同一份有效盘点报告至少一块在位物理盘健康为 Warning 或 Critical |
 | `kubernetes_node_not_ready` | 自建 Kubernetes / K3s 已启用节点采集计划，当前完整快照中的节点 Ready 为 False 或 Unknown |
 | `kubernetes_node_condition` | 同一完整快照中，节点的内存压力、磁盘压力、进程号压力或网络不可用为 True |
 
@@ -298,6 +299,10 @@ Redfish 硬件健康告警归设备当前所属项目，并要求该项目具有
 
 部署先运行 `migrate` 应用 `0336_redfish_hardware_alerts`，再升级所有 API 副本与内嵌控制台，最后切换 `alert-controller`。此前已打开的控制台页面需要刷新，才能识别新的结案原因。
 
+Redfish 磁盘健康告警按设备单独评估，可与整机健康告警同时存在。启用站点的 `inventory_storage` 及裸金属盘点计划后，当前凭据代次的完整盘点可触发该规则。任一磁盘明确报告 Critical 即触发严重异常。已报告的 Warning 可触发告警，已有严重异常时须等在位盘的健康状态全部上报，才可降级。等级变更以 `severity_changed` 关闭旧告警，并创建待确认的新告警。
+
+当前完整盘点确认所有在位盘均健康时以 `aligned` 结案。完整盘点确认没有在位盘，或计划停用、账号停用、设备移出监控范围时，以 `monitoring_ended` 结案。存储摘要缺失、观测过期和凭据换代期间保留已有告警。控制台可按「裸金属磁盘健康」筛选并打开对应资产。API、审计与 Webhook 使用相同的告警规则、级别和结案原因。先运行 `migrate` 应用 `0340_redfish_storage_health_alerts`，再升级 API、控制台和告警控制器。
+
 自建 Kubernetes / K3s 节点告警只在账号所属项目展示，父集群还须对该项目可见。评估使用节点采集计划最近启用后开始的完整快照，要求当前凭据代次，且快照年龄不超过采集间隔的三倍与 15 分钟中的较长值。False 和 Unknown 共用同一条未结案告警。快照过期、采集失败或凭据轮换时保留告警。当前快照确认同一 UID 恢复 Ready 时以 `aligned` 结案。确认 UID 已移除，或停用计划、停用账号、移出监控范围时以 `monitoring_ended` 结案。同名替换节点按新 UID 单独评估。API 返回父集群 `asset_id` 和 `node_uid`，Webhook 使用 `scope_id/cluster_id/node_uid` 形式的 `subject_id`。部署先运行 `migrate` 应用 `0337_kubernetes_site_node_alerts`，再升级 API、控制台及 `alert-controller`。
 
 节点条件异常按节点 UID 和条件分别告警，使用相同的快照新鲜度、凭据及项目边界。只有同一 UID 的新鲜快照中 Ready 为 True，且对应条件明确为 False，才以 `aligned` 结案。条件缺失、为 Unknown 或节点失联时保留告警。节点移除、账号停用或监控范围结束时以 `monitoring_ended` 结案。API 与 Webhook 的 `source_status` 标识具体条件，Webhook 的 `subject_id` 格式为 `scope_id/cluster_id/node_uid/condition`。部署时先运行 `migrate` 应用 `0339_kubernetes_site_node_conditions`，再升级 API、控制台、盘点控制器及告警控制器。已存在的节点快照在下一次成功采集时补齐条件。
@@ -310,6 +315,7 @@ go run ./cmd/cloud-manager alerts list tenant-id project-id --rule operation_que
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule database_restore_coverage
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule instance_power_drift
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule bare_metal_health
+go run ./cmd/cloud-manager alerts list tenant-id project-id --rule bare_metal_storage_health
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule kubernetes_node_not_ready
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule kubernetes_node_condition
 go run ./cmd/cloud-manager alerts get tenant-id project-id ALERT_ID

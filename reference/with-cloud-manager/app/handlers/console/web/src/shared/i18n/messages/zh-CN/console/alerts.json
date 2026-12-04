@@ -1,4 +1,8 @@
 {
+  "ui.bare_metal_storage_health_alert": "裸金属磁盘健康",
+  "ui.bare_metal_storage_health_warning": "物理盘健康告警",
+  "ui.bare_metal_storage_health_critical": "物理盘严重异常",
+  "ui.bare_metal_storage_health_restored": "物理盘健康已恢复",
   "ui.alert_details": "告警详情",
   "ui.alert_rule": "告警规则",
   "ui.alert_status": "告警状态",
