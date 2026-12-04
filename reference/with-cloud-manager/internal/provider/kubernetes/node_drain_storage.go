@@ -1,7 +1,6 @@
 package kubernetes
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -137,42 +136,11 @@ func (s *Site) drainStorageFingerprint(ctx context.Context, budget *observationB
 	return hex.EncodeToString(digest[:]), "", nil
 }
 
-type drainVolumeMeta struct {
-	objectMeta
-	DeletionTimestamp string `json:"deletionTimestamp"`
-}
-
 type drainClaimDocument struct {
 	typeMeta
-	Metadata drainVolumeMeta `json:"metadata"`
+	Metadata persistentVolumeMeta `json:"metadata"`
 	Spec     struct {
 		VolumeName string `json:"volumeName"`
-	} `json:"spec"`
-	Status struct {
-		Phase string `json:"phase"`
-	} `json:"status"`
-}
-
-type drainVolumeDocument struct {
-	typeMeta
-	Metadata drainVolumeMeta `json:"metadata"`
-	Spec     struct {
-		ClaimRef *struct {
-			Name      string `json:"name"`
-			Namespace string `json:"namespace"`
-			UID       string `json:"uid"`
-		} `json:"claimRef"`
-		Local    json.RawMessage `json:"local"`
-		HostPath json.RawMessage `json:"hostPath"`
-		Affinity json.RawMessage `json:"nodeAffinity"`
-		NFS      *struct {
-			Server string `json:"server"`
-			Path   string `json:"path"`
-		} `json:"nfs"`
-		CSI *struct {
-			Driver string `json:"driver"`
-			Handle string `json:"volumeHandle"`
-		} `json:"csi"`
 	} `json:"spec"`
 	Status struct {
 		Phase string `json:"phase"`
@@ -190,16 +158,11 @@ func (s *Site) readDrainVolumeBinding(ctx context.Context, budget *observationBu
 		claim.Status.Phase != "Bound" || !provider.ValidWorkloadName(claim.Spec.VolumeName) {
 		return unverified, nil
 	}
-	var volume drainVolumeDocument
-	if err := s.get(ctx, "/api/v1/persistentvolumes/"+claim.Spec.VolumeName, nil, maxPageBytes, budget, &volume); err != nil {
+	volume, err := s.readBoundPersistentVolume(ctx, budget, claim.Metadata.objectMeta, claim.Spec.VolumeName)
+	if err != nil {
 		return drainVolumeReadFailure(err)
 	}
-	ref := volume.Spec.ClaimRef
-	if volume.Version != "v1" || volume.Kind != "PersistentVolume" || !volume.Metadata.valid("", claim.Spec.VolumeName) ||
-		volume.Status.Phase != "Bound" || ref == nil || ref.Namespace != key.namespace || ref.Name != key.name || ref.UID != claim.Metadata.UID {
-		return unverified, nil
-	}
-	if drainVolumeFieldPresent(volume.Spec.Local) || drainVolumeFieldPresent(volume.Spec.HostPath) || drainVolumeFieldPresent(volume.Spec.Affinity) {
+	if volume.nodeBound() {
 		return drainClaimCheck{reason: "persistent_volume_node_bound"}, nil
 	}
 	portable := volume.Spec.NFS != nil && volume.Spec.NFS.Server != "" && strings.HasPrefix(volume.Spec.NFS.Path, "/")
@@ -215,18 +178,9 @@ func (s *Site) readDrainVolumeBinding(ctx context.Context, budget *observationBu
 	}}, nil
 }
 
-func (m drainVolumeMeta) valid(namespace, name string) bool {
-	return m.Namespace == namespace && m.Name == name && m.DeletionTimestamp == "" &&
-		provider.ValidWorkloadUID(m.UID) && validResourceVersion(m.ResourceVersion)
-}
-
-func drainVolumeFieldPresent(value json.RawMessage) bool {
-	return len(value) != 0 && !bytes.Equal(value, []byte("null"))
-}
-
 func drainVolumeReadFailure(err error) (drainClaimCheck, error) {
 	var failure *provider.Failure
-	if errors.As(err, &failure) && (failure.HTTPStatus == http.StatusNotFound || failure.HTTPStatus == http.StatusForbidden ||
+	if provider.IsFailure(err, provider.PreconditionFailed) || errors.As(err, &failure) && (failure.HTTPStatus == http.StatusNotFound || failure.HTTPStatus == http.StatusForbidden ||
 		failure.HTTPStatus == http.StatusUnauthorized) {
 		return drainClaimCheck{reason: "persistent_volume_binding_unverified"}, nil
 	}

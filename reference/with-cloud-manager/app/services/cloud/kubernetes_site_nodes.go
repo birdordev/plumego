@@ -28,7 +28,7 @@ func prepareScheduledSiteNodes(ctx context.Context, db *sql.DB, task controller.
 	if task.TargetID != profile.IdentityUID {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	config, err := loadSiteNodeReader(profile)
+	config, err := loadIndependentSiteReader(profile, profile.NodeReader)
 	if err != nil {
 		return nil, err
 	}
@@ -40,15 +40,15 @@ func prepareScheduledSiteNodes(ctx context.Context, db *sql.DB, task controller.
 	return inventory.NewStore(db).PrepareClusterNodes(ctx, task.Key, task.TargetID, task.CredentialRevision, client)
 }
 
-func loadSiteNodeReader(profile KubernetesSiteProfile) (kubernetes.Config, error) {
-	if profile.NodeReader == "" {
+func loadIndependentSiteReader(profile KubernetesSiteProfile, path string) (kubernetes.Config, error) {
+	if path == "" {
 		return kubernetes.Config{}, &provider.Failure{Kind: provider.Unsupported}
 	}
-	if !filepath.IsAbs(profile.NodeReader) {
+	if !filepath.IsAbs(path) {
 		return kubernetes.Config{}, identity.ErrForbidden
 	}
 	var reader SiteNodeProfile
-	if err := LoadPrivateProfile(profile.NodeReader, &reader); err != nil {
+	if err := LoadPrivateProfile(path, &reader); err != nil {
 		return kubernetes.Config{}, err
 	}
 	identity, _ := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)

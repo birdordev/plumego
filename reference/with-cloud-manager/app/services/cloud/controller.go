@@ -37,7 +37,7 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, controller.HybridReadBudgetMigration, controller.SiteReadBudgetMigration,
 			inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration,
 			inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
-			controller.SiteNodesMigration)
+			controller.SiteNodesMigration, controller.SiteClaimsMigration)
 	}
 	check, cancelCheck := context.WithTimeout(ctx, time.Second)
 	var ready bool
@@ -155,6 +155,8 @@ func InventoryScheduleExecutorWithScanObserver(db *sql.DB, profiles map[string]s
 		switch task.ScheduleKind {
 		case controller.NodeScheduleKind:
 			return prepareScheduledSiteNodes(ctx, db, task, path)
+		case controller.ClaimScheduleKind:
+			return prepareScheduledSiteClaims(ctx, db, task, path)
 		case controller.NodePoolScheduleKind:
 			return prepareScheduledNodePools(ctx, db, task, path, transport)
 		case controller.WorkloadScheduleKind, controller.WorkloadWatchScheduleKind:

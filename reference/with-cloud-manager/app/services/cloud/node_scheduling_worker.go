@@ -22,7 +22,7 @@ func connectNodeScheduler(binding identity.CloudAccountBinding, path, region, cl
 	if !ok || site.Site != region || site.IdentityUID != cluster || !site.matches(binding, remote, false) {
 		return nil, identity.ErrForbidden
 	}
-	reader, err := loadSiteNodeReader(site)
+	reader, err := loadIndependentSiteReader(site, site.NodeReader)
 	if err != nil {
 		return nil, err
 	}

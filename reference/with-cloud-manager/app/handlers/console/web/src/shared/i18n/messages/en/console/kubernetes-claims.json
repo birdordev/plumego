@@ -1,0 +1,19 @@
+{
+  "kubernetes.claims.view": "View storage",
+  "kubernetes.claims.title": "Persistent volume claims",
+  "kubernetes.claims.schedule": "Kubernetes storage snapshot",
+  "kubernetes.claims.loading": "Loading Kubernetes storage",
+  "kubernetes.claims.phase": "Phase",
+  "kubernetes.claims.pending": "Pending",
+  "kubernetes.claims.bound": "Bound",
+  "kubernetes.claims.lost": "Binding lost",
+  "kubernetes.claims.unknown": "Unknown",
+  "kubernetes.claims.deleting": "Deleting",
+  "kubernetes.claims.requested": "Requested",
+  "kubernetes.claims.capacity": "Capacity",
+  "kubernetes.claims.volume": "Persistent volume",
+  "kubernetes.claims.node_bound": "Node-bound",
+  "kubernetes.claims.access_modes": "Access modes",
+  "kubernetes.claims.storage_class": "Storage class",
+  "kubernetes.claims.reclaim_policy": "Reclaim policy {{0}}"
+}

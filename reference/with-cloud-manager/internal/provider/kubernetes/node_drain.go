@@ -107,7 +107,7 @@ func drainPreviewFingerprint(identity string, preview provider.NodeDrainPreview)
 }
 
 func (s *Site) readDrainPods(ctx context.Context, budget *observationBudget, target provider.NodeDrainTarget) ([]drainPod, error) {
-	return readDrainCollection[drainPod](ctx, s.Client, budget, "/api/v1/pods", "v1", "PodList",
+	return readSiteCollection[drainPod](ctx, s.Client, budget, "/api/v1/pods", "v1", "PodList",
 		url.Values{"fieldSelector": {"spec.nodeName=" + target.Name}}, maxDrainPods)
 }
 

@@ -8,9 +8,9 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-const maxDrainCollectionPages = 12
+const maxSiteCollectionPages = 12
 
-func readDrainCollection[T any](ctx context.Context, client *Client, budget *observationBudget,
+func readSiteCollection[T any](ctx context.Context, client *Client, budget *observationBudget,
 	path, version, kind string, query url.Values, maximum int) ([]T, error) {
 	type list struct {
 		typeMeta
@@ -20,9 +20,9 @@ func readDrainCollection[T any](ctx context.Context, client *Client, budget *obs
 	query.Set("limit", strconv.Itoa(pageSize))
 	var collectionVersion string
 	var items []T
-	seen := make(map[string]struct{}, maxDrainCollectionPages)
+	seen := make(map[string]struct{}, maxSiteCollectionPages)
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
-	for range maxDrainCollectionPages {
+	for range maxSiteCollectionPages {
 		if budget.lists.Add(1) > maxListCalls {
 			return nil, invalid
 		}

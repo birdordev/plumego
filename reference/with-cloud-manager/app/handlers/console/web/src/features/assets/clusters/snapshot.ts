@@ -28,7 +28,7 @@ export function snapshotMetaSchema(maxItems: number) {
 }
 
 export function clusterSnapshotReader<T>(
-  resource: 'node-pools' | 'nodes' | 'workloads',
+  resource: 'node-pools' | 'nodes' | 'workloads' | 'claims',
   schema: z.ZodType<ClusterSnapshot<T>>,
 ): ClusterSnapshotReader<T> {
   return (base, cluster, signal, previous) => {

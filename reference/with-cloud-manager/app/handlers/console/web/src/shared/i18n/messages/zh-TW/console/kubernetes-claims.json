@@ -1,0 +1,19 @@
+{
+  "kubernetes.claims.view": "檢視儲存",
+  "kubernetes.claims.title": "持久磁碟區宣告",
+  "kubernetes.claims.schedule": "Kubernetes 持久磁碟區快照",
+  "kubernetes.claims.loading": "正在讀取 Kubernetes 儲存",
+  "kubernetes.claims.phase": "狀態",
+  "kubernetes.claims.pending": "等待繫結",
+  "kubernetes.claims.bound": "已繫結",
+  "kubernetes.claims.lost": "繫結遺失",
+  "kubernetes.claims.unknown": "未知",
+  "kubernetes.claims.deleting": "正在刪除",
+  "kubernetes.claims.requested": "申請容量",
+  "kubernetes.claims.capacity": "已回報容量",
+  "kubernetes.claims.volume": "持久磁碟區",
+  "kubernetes.claims.node_bound": "綁定節點",
+  "kubernetes.claims.access_modes": "存取模式",
+  "kubernetes.claims.storage_class": "儲存類別",
+  "kubernetes.claims.reclaim_policy": "回收原則 {{0}}"
+}

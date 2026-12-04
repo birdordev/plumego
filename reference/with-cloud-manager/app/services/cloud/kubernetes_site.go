@@ -21,6 +21,7 @@ type KubernetesSiteProfile struct {
 	ScaleWriter        string `json:"scale_writer,omitempty"`
 	RestartWriter      string `json:"restart_writer,omitempty"`
 	NodeReader         string `json:"node_reader,omitempty"`
+	StorageReader      string `json:"storage_reader,omitempty"`
 	NodeWriter         string `json:"node_writer,omitempty"`
 	NodeDrainReader    string `json:"node_drain_reader,omitempty"`
 	NodeDrainWriter    string `json:"node_drain_writer,omitempty"`

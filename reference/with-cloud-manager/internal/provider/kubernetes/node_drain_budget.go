@@ -64,7 +64,7 @@ func (s *Site) applyDrainBudgets(ctx context.Context, budget *observationBudget,
 }
 
 func (s *Site) readDrainBudgets(ctx context.Context, budget *observationBudget, namespace string) ([]drainBudget, error) {
-	policies, err := readDrainCollection[drainBudget](ctx, s.Client, budget, "/apis/policy/v1/namespaces/"+namespace+"/poddisruptionbudgets",
+	policies, err := readSiteCollection[drainBudget](ctx, s.Client, budget, "/apis/policy/v1/namespaces/"+namespace+"/poddisruptionbudgets",
 		"policy/v1", "PodDisruptionBudgetList", make(url.Values), maxDrainBudgetsPerNamespace)
 	if err != nil {
 		return nil, err

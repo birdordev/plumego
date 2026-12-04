@@ -666,6 +666,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + assets.BucketACLRoute:                                                   bucketSetting("readProjectBucketACL", "Bucket ACL has no public grant, or grants public read, write or access control administration."),
 		"GET " + assets.BucketPublicAccessBlockRoute:                                     bucketSetting("readProjectBucketPublicAccessBlock", "Bucket-level public access block is enabled, partial or disabled on supported OSS and OBS buckets."),
 		"GET " + assets.ClusterNodePoolsRoute:                                            assets.ClusterNodePoolsOpenAPI(readAuth),
+		"GET " + assets.ClusterClaimsRoute:                                               assets.ClusterClaimsOpenAPI(readAuth),
 		"GET " + assets.ClusterNodesRoute:                                                assets.ClusterNodesOpenAPI(readAuth),
 		"GET " + assets.ClusterWorkloadsRoute:                                            assets.ClusterWorkloadsOpenAPI(readAuth),
 		"GET " + assets.ClusterWorkloadStatusRoute:                                       assets.ClusterWorkloadStatusOpenAPI(readAuth),
@@ -801,7 +802,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	hints["GET "+operationhttp.AdmissionReceiptRoute] = operationhttp.AdmissionReceiptOpenAPI(readAuth)
 	hints["GET "+operationhttp.BatchAdmissionReceiptRoute] = operationhttp.BatchAdmissionReceiptOpenAPI(readAuth)
 	for _, route := range []string{operationhttp.AdmissionReceiptRoute, operationhttp.BatchAdmissionReceiptRoute, operationhttp.OperationLatencyRoute, operationhttp.ProjectRolloutRoute, operationhttp.ProjectOperationsRoute + "/:operation",
-		operationhttp.ProjectOperationsRoute + "/:operation/events", assets.ClusterNodePoolsRoute, assets.ClusterNodesRoute,
+		operationhttp.ProjectOperationsRoute + "/:operation/events", assets.ClusterNodePoolsRoute, assets.ClusterNodesRoute, assets.ClusterClaimsRoute,
 		assets.ClusterWorkloadsRoute, assets.ClusterWorkloadStatusRoute} {
 		key := "GET " + route
 		op := hints[key]

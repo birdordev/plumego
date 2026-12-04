@@ -155,6 +155,21 @@ cloud-manager verify-node-drain TENANT PROJECT OPERATION_ID > node-drain.json
 
 成功报告核对站点锚点、集群完整版本、节点 UID、禁用调度状态、审批与派发事件，以及每个获批 Pod 的账本和原 UID。DaemonSet 与匹配节点的镜像 Pod 单独计数。已经出现新的节点调度或驱逐操作、归属或凭据版本变化、存在原 Pod UID 或仍有待迁移 Pod 时，报告无法用于发布。用于签名和门禁的字段见[自建 Kubernetes 节点驱逐验收](../acceptance/release.md#自建-kubernetes-节点驱逐验收)。
 
+### 自建 Kubernetes / K3s 持久卷盘点
+
+应用迁移 `0342_kubernetes_site_claims`，升级 API、盘点控制器和控制台。完成集群身份核验及父集群盘点后，在账号的站点私有文件中添加 `"storage_reader": "/run/secrets/cloud-manager/storage-reader.json"`。该文件采用独立只读凭据，字段包括 `cloud_identity`、`credential_revision`，以及 `bearer_token` 或 `bearer_token_file`。可配置 `service_account` 核对读取身份。只需对身份锚点命名空间执行 `get`、在站点允许的命名空间对 `persistentvolumeclaims` 执行 `list`，并对 `persistentvolumes` 执行 `get`。收缩命名空间或读取授权时，推进账号凭据代次并同步私有配置，旧代次的快照随即停止展示。 [Kubernetes PVC API](https://kubernetes.io/docs/reference/kubernetes-api/core/persistent-volume-claim-v1/) · [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+
+在所属项目的「盘点计划」选择「Kubernetes 持久卷快照」，地域填站点标识，目标填集群锚点 UID。控制器逐命名空间分页读取，并核对 Bound PVC 指向的 PV 是否以同一命名空间、名称与 UID 回引该声明。每轮最多发布 512 条声明。任一页或绑定校验失败时，保留上次完整快照。列表凭据只驻留于站点。原始标注、节点亲和条件、磁盘路径、存储服务器和驱动句柄均不对外输出。 [Kubernetes 分页一致性](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)
+
+从项目资产的自建集群行打开「查看存储」，可查看 PVC 的状态、申请容量、已报告容量、访问模式、存储类及关联 PV。PV 摘要包括名称、回收策略及节点绑定标记。正在删除的 PVC 保留删除状态，有效绑定信息只在当前无删除标记的 Bound PVC 上展示。节点绑定标记覆盖 PV 的本地卷、主机路径和节点亲和性。在「机房与本地集群」查看此计划的最近完成时间与失败状态。
+
+项目接口为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/claims?account=ACCOUNT&region=SITE`。响应包含 `snapshot`、`observed_at` 和 `claims`。后续页同时传 `offset` 和第一页的 `snapshot`，已换代返回 409，由客户端从第一页重新读取。存储清单限账号所属项目中能读取父集群的成员。共享项目仍可访问获授权的父集群基础清单。
+
+```sh
+cloud-manager assets cluster-claims TENANT PROJECT CLUSTER_UID \
+  --account ACCOUNT --region SITE --limit 50
+```
+
 ### 为自建集群启用审批写入
 
 执行 `cloud-manager migrate` 应用 `0314_kubernetes_site_rollout`，升级 API 和 Worker。账号默认只读。项目管理员须在「操作放量策略」按已核验站点逐项加入 `scale-workload` 或 `restart-workload`，并开启账号写入。未配置策略或规则为空时，提交会被拒绝。开启写入会推进凭据版本，按新版本更新私有配置并刷新集群和工作负载快照。

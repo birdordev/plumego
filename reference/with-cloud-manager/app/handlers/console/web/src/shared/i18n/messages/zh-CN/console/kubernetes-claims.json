@@ -1,0 +1,19 @@
+{
+  "kubernetes.claims.view": "查看存储",
+  "kubernetes.claims.title": "持久卷声明",
+  "kubernetes.claims.schedule": "Kubernetes 持久卷快照",
+  "kubernetes.claims.loading": "正在读取 Kubernetes 存储",
+  "kubernetes.claims.phase": "状态",
+  "kubernetes.claims.pending": "等待绑定",
+  "kubernetes.claims.bound": "已绑定",
+  "kubernetes.claims.lost": "绑定丢失",
+  "kubernetes.claims.unknown": "未知",
+  "kubernetes.claims.deleting": "正在删除",
+  "kubernetes.claims.requested": "申请容量",
+  "kubernetes.claims.capacity": "已报告容量",
+  "kubernetes.claims.volume": "持久卷",
+  "kubernetes.claims.node_bound": "绑定节点",
+  "kubernetes.claims.access_modes": "访问模式",
+  "kubernetes.claims.storage_class": "存储类型",
+  "kubernetes.claims.reclaim_policy": "回收策略 {{0}}"
+}

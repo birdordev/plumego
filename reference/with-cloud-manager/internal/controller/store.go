@@ -26,6 +26,7 @@ const ScheduleFailureMigration = "0227_inventory_schedule_failure"
 const VerifiedSuccessMigration = "0228_inventory_verified_success"
 const VerifiedFailureMigration = "0229_inventory_verified_failure"
 const SiteNodesMigration = "0315_kubernetes_site_nodes"
+const SiteClaimsMigration = "0342_kubernetes_site_claims"
 
 var ErrStale = errors.New("inventory schedule lease expired or was replaced")
 
@@ -134,6 +135,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 
 const (
 	NodeScheduleKind                  = "kubernetes-nodes"
+	ClaimScheduleKind                 = "kubernetes-claims"
 	NodePoolScheduleKind              = "kubernetes-node-pools"
 	WorkloadScheduleKind              = "kubernetes-workloads"
 	WorkloadWatchScheduleKind         = "kubernetes-workload-watch"
@@ -197,7 +199,7 @@ func scanLeasedSchedule(row *sql.Row, extra ...any) (job, error) {
 	}
 	j.task.Key.Kind = provider.Kind(j.task.ScheduleKind)
 	switch j.task.ScheduleKind {
-	case NodeScheduleKind, NodePoolScheduleKind, WorkloadScheduleKind, WorkloadWatchScheduleKind:
+	case NodeScheduleKind, ClaimScheduleKind, NodePoolScheduleKind, WorkloadScheduleKind, WorkloadWatchScheduleKind:
 		j.task.Key.Kind = provider.KubernetesCluster
 	case IdleScheduleKind:
 		j.task.Key.Kind = provider.Instance
