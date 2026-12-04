@@ -75,8 +75,7 @@ func (delivery EventDelivery) InventoryEvents(identity string) (InventoryEvents,
 			result.Ignored++
 			continue
 		}
-		digest := sha256.Sum256([]byte(identity + "\x00" + key))
-		id := InventoryEventIDPrefix + hex.EncodeToString(digest[:])
+		id := inventoryEventDigest(identity, key)
 		if _, duplicate := seen[id]; duplicate {
 			result.Duplicates++
 			continue
@@ -85,6 +84,18 @@ func (delivery EventDelivery) InventoryEvents(identity string) (InventoryEvents,
 		result.IDs = append(result.IDs, id)
 	}
 	return result, nil
+}
+
+func InventoryEventReceiptID(identity, eventID string) (string, error) {
+	if eventID == "" || !validEventText(eventID, 256) {
+		return "", ErrInvalidEventDelivery
+	}
+	return inventoryEventDigest(identity, "id:"+eventID), nil
+}
+
+func inventoryEventDigest(identity, key string) string {
+	digest := sha256.Sum256([]byte(identity + "\x00" + key))
+	return InventoryEventIDPrefix + hex.EncodeToString(digest[:])
 }
 
 func inventoryEventKey(record map[string]json.RawMessage) (string, error) {
@@ -140,9 +151,12 @@ func eventText(raw json.RawMessage, limit int) (string, error) {
 	if len(raw) == 0 {
 		return "", nil
 	}
-	if err := json.Unmarshal(raw, &value); err != nil || len(value) > limit || value != strings.TrimSpace(value) ||
-		strings.ContainsFunc(value, unicode.IsControl) {
+	if err := json.Unmarshal(raw, &value); err != nil || !validEventText(value, limit) {
 		return "", ErrInvalidEventDelivery
 	}
 	return value, nil
+}
+
+func validEventText(value string, limit int) bool {
+	return len(value) <= limit && value == strings.TrimSpace(value) && !strings.ContainsFunc(value, unicode.IsControl)
 }

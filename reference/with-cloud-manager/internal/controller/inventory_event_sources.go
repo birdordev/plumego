@@ -91,7 +91,7 @@ func (s Store) SetInventoryEventSource(ctx context.Context, token string, scope 
 	err := s.scheduleAccount(ctx, token, scope, account, true, func(tx *sql.Tx, actor identity.Scope, _ scheduleAccountBinding) error {
 		if source.Active {
 			member := identity.Scope{Tenant: actor.Tenant, Project: actor.Project, Principal: source.Principal}
-			if err := requireInventoryEventMember(ctx, tx, member); err != nil {
+			if err := requireInventoryEventMember(ctx, tx, member, true); err != nil {
 				return err
 			}
 		}
@@ -118,11 +118,14 @@ func (s Store) SetInventoryEventSource(ctx context.Context, token string, scope 
 	return source, err
 }
 
-func requireInventoryEventMember(ctx context.Context, tx *sql.Tx, scope identity.Scope) error {
+func requireInventoryEventMember(ctx context.Context, tx *sql.Tx, scope identity.Scope, lock bool) error {
 	var member string
-	err := tx.QueryRowContext(ctx, `SELECT m.principal_id FROM cmp_memberships m JOIN cmp_principals p USING (tenant_id,principal_id)
-		WHERE (m.tenant_id,m.project_id,m.principal_id)=($1,$2,$3) AND m.active AND p.active AND p.kind='service'
-		FOR SHARE OF m,p`, scope.Tenant, scope.Project, scope.Principal).Scan(&member)
+	query := `SELECT m.principal_id FROM cmp_memberships m JOIN cmp_principals p USING (tenant_id,principal_id)
+		WHERE (m.tenant_id,m.project_id,m.principal_id)=($1,$2,$3) AND m.active AND p.active AND p.kind='service'`
+	if lock {
+		query += " FOR SHARE OF m,p"
+	}
+	err := tx.QueryRowContext(ctx, query, scope.Tenant, scope.Project, scope.Principal).Scan(&member)
 	if errors.Is(err, sql.ErrNoRows) {
 		return identity.ErrForbidden
 	}

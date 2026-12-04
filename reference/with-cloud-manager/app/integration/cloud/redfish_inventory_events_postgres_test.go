@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,10 +17,12 @@ import (
 
 	"github.com/birdordev/plumego/x/openapi"
 
+	cloudmanager "with-cloud-manager/app"
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/controller"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/provider/redfish"
 )
 
@@ -62,6 +65,12 @@ func TestAcceptanceRedfishInventoryEvents(t *testing.T) {
 	}
 	schedule := decodeSchedule(t, post(base+"/inventory-schedules", freshnessToken, `{"region":"lab","kind":"bare-metal","interval_seconds":300,"enabled":true}`, 201))
 	execFreshness(t, db, `UPDATE cmp_inventory_schedules SET next_at=now()+interval '1 hour' WHERE schedule_id=$1::bigint`, schedule.ID)
+	verify := func(token, principal, eventID string) (controller.RedfishDeliveryEvidence, error) {
+		return verifyRedfishDelivery(t, db, token, "bmc", principal, eventID)
+	}
+	if _, err := verify(freshnessToken, relay, "never-delivered"); !errors.Is(err, controller.ErrRedfishDeliveryMissing) {
+		t.Fatalf("absent receipt returned %v", err)
+	}
 
 	fixture := &redfishPowerFixture{}
 	bmc := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
@@ -96,6 +105,9 @@ func TestAcceptanceRedfishInventoryEvents(t *testing.T) {
 	}
 	verifyConcurrentRedfishDelivery(t, app, path, `{"Events":[`+first+`,`+recordStart+`simultaneous"}]}`, schedule.ID)
 	assertRedfishEventPower(t, db, "off")
+	if _, err := verify(freshnessToken, relay, "first"); !errors.Is(err, controller.ErrRedfishDeliveryPending) {
+		t.Fatalf("a manual scan qualified for delivery evidence: %v", err)
+	}
 	var durable int
 	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_inventory_event_receipts WHERE account_id='bmc' AND region='lab' AND kind='bare-metal'
 		AND event_id LIKE 'native:redfish:%'`).Scan(&durable); err != nil || durable != 4 {
@@ -106,6 +118,13 @@ func TestAcceptanceRedfishInventoryEvents(t *testing.T) {
 	stop()
 	wait()
 	assertRedfishEventPower(t, db, "on")
+	evidence, err := verify(freshnessToken, relay, "first")
+	if err != nil || evidence.ScanFence <= evidence.ReceiptFence || evidence.ScanStartedAt.Before(evidence.AcceptedAt) {
+		t.Fatalf("expected causal evidence for the first event: %+v %v", evidence, err)
+	}
+	if _, err := verify(inventoryEventBridgeToken, relay, "first"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("event source gained access to project evidence: %v", err)
+	}
 	if fixture.writes.Load() != 0 || fixture.pxeWrites.Load() != 0 {
 		t.Fatal("event refresh attempted a BMC write")
 	}
@@ -115,7 +134,11 @@ func TestAcceptanceRedfishInventoryEvents(t *testing.T) {
 		Scan(&future); err != nil || !future {
 		t.Fatalf("duplicate delivery advanced the completed schedule: %t %v", future, err)
 	}
+	verifyRedfishEventDuringScan(t, db, app, path, relay, recordStart, cloud.InventoryScheduleExecutor(db, map[string]string{ref: profilePath}, nil))
 	execFreshness(t, db, `UPDATE cmp_inventory_schedules SET enabled=false WHERE schedule_id=$1::bigint`, schedule.ID)
+	if _, err := verify(freshnessToken, relay, "first"); !errors.Is(err, identity.ErrAccountConflict) {
+		t.Fatalf("disabled plan still verified delivery: %v", err)
+	}
 	testsupport.DecodeProjectData(t, post(path, inventoryEventBridgeToken, repacked, 202), &receipt)
 	if receipt.Duplicates != 3 || receipt.Accepted != 0 {
 		t.Fatalf("disabled plan lost its existing receipts: %+v", receipt)
@@ -123,6 +146,36 @@ func TestAcceptanceRedfishInventoryEvents(t *testing.T) {
 	post(path, inventoryEventBridgeToken, sample, 409)
 	scheduleResponse(t, app, http.MethodPut, grant, freshnessToken, `"1"`, `{"active":false}`, 200)
 	post(path, inventoryEventBridgeToken, repacked, 403)
+	if _, err := verify(freshnessToken, relay, "first"); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("revoked source still verified delivery: %v", err)
+	}
+	scheduleResponse(t, app, http.MethodPut, grant, freshnessToken, `"2"`, `{"active":true}`, 200)
+	if _, err := verify(freshnessToken, relay, "first"); !errors.Is(err, identity.ErrAccountStale) {
+		t.Fatalf("new source generation reused the original receipt: %v", err)
+	}
+}
+
+func verifyRedfishDelivery(t *testing.T, db *sql.DB, token, account, principal, eventID string) (controller.RedfishDeliveryEvidence, error) {
+	t.Helper()
+	args := []string{"lab", "compute", account, "lab", principal, eventID}
+	if !cloudmanager.ValidCommand(append([]string{"verify-redfish-event-delivery"}, args...)) {
+		t.Fatal("startup rejected Redfish event delivery verification")
+	}
+	var output bytes.Buffer
+	if err := cloud.RunRedfishDeliveryEvidence(t.Context(), db, args, token, &output); err != nil {
+		if output.Len() != 0 {
+			t.Fatal("failed verification wrote evidence")
+		}
+		return controller.RedfishDeliveryEvidence{}, err
+	}
+	var report struct {
+		Verification string
+		controller.RedfishDeliveryEvidence
+	}
+	if err := json.Unmarshal(output.Bytes(), &report); err != nil || report.Verification != "verified" {
+		t.Fatalf("invalid event evidence: %v", err)
+	}
+	return report.RedfishDeliveryEvidence, nil
 }
 
 func verifyConcurrentRedfishDelivery(t *testing.T, app http.Handler, path, body, schedule string) {

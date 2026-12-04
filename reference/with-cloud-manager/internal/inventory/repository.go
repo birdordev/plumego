@@ -182,6 +182,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, BareMetalScanProofMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, RedfishScheduledScanEvidenceMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, InventoryRepeatWindowMigration); err != nil {
 		return err
 	}
@@ -372,6 +375,9 @@ func (s Store) writePage(ctx context.Context, claim Claim, page provider.Page, r
 			_, err = tx.ExecContext(ctx, "UPDATE cmp_inventory_scopes SET cursor=$2,pages=pages+1,last_page_write_id=$3 WHERE scope_id=$1", scopeID, page.Next, writeID)
 		default:
 			err = complete(ctx, tx, scopeID, claim.generation, writeID, kind)
+			if err == nil && kind == provider.BareMetal && claim.schedule.ID != 0 {
+				err = recordRedfishScheduledScan(ctx, tx, scopeID, claim.schedule)
+			}
 		}
 		if err != nil {
 			return err

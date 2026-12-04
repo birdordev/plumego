@@ -34,7 +34,7 @@ func (s Store) SubmitRedfishInventoryEvents(ctx context.Context, token string, s
 		case err != nil:
 			return err
 		}
-		receipt, err = submitRedfishInventoryEvents(ctx, tx, actor, account, events)
+		receipt, err = submitRedfishInventoryEvents(ctx, tx, actor, account, binding.credentialRevision, events)
 		return err
 	})
 	if err != nil {
@@ -43,7 +43,7 @@ func (s Store) SubmitRedfishInventoryEvents(ctx context.Context, token string, s
 	return receipt, nil
 }
 
-func submitRedfishInventoryEvents(ctx context.Context, tx *sql.Tx, actor identity.Scope, account string,
+func submitRedfishInventoryEvents(ctx context.Context, tx *sql.Tx, actor identity.Scope, account string, credentialRevision int64,
 	events redfish.InventoryEvents) (RedfishInventoryEventReceipt, error) {
 	receipt := RedfishInventoryEventReceipt{Ignored: events.Ignored, Duplicates: events.Duplicates}
 	if len(events.IDs) == 0 {
@@ -77,9 +77,14 @@ func submitRedfishInventoryEvents(ctx context.Context, tx *sql.Tx, actor identit
 		return receipt, identity.ErrAccountConflict
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO cmp_inventory_event_receipts
-		(tenant_id,project_id,account_id,principal_id,event_id,region,kind,schedule_id)
-		SELECT $1,$2,$3,$4,event_id,$6,$7,$8 FROM unnest($5::text[]) AS incoming(event_id)
-		ON CONFLICT DO NOTHING`, actor.Tenant, actor.Project, account, actor.Principal, events.IDs, events.Site, provider.BareMetal, scheduleID)
+		(tenant_id,project_id,account_id,principal_id,event_id,region,kind,schedule_id,
+		 redfish_receipt_fence,redfish_credential_revision,redfish_source_revision)
+		SELECT $1,$2,$3,$4,event_id,$6,$7,s.schedule_id,s.fence,$9,source.revision
+		FROM unnest($5::text[]) AS incoming(event_id) CROSS JOIN cmp_inventory_schedules AS s
+		JOIN cmp_inventory_event_sources AS source USING (tenant_id,account_id)
+		WHERE s.schedule_id=$8 AND (source.project_id,source.principal_id)=($2,$4)
+		ON CONFLICT DO NOTHING`, actor.Tenant, actor.Project, account, actor.Principal, events.IDs, events.Site, provider.BareMetal,
+		scheduleID, credentialRevision)
 	if err != nil {
 		return receipt, err
 	}

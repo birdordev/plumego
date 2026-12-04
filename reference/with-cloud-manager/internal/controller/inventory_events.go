@@ -106,7 +106,7 @@ func authorizeInventoryEvent(ctx context.Context, tx *sql.Tx, token string, scop
 	if err != nil {
 		return identity.Scope{}, scheduleAccountBinding{}, err
 	}
-	if err := requireInventoryEventMember(ctx, tx, actor); err != nil {
+	if err := requireInventoryEventMember(ctx, tx, actor, true); err != nil {
 		return identity.Scope{}, scheduleAccountBinding{}, err
 	}
 	source := InventoryEventSource{Principal: actor.Principal}
