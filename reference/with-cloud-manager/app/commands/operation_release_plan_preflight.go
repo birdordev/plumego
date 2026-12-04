@@ -2,8 +2,10 @@ package commands
 
 import (
 	"errors"
+	"time"
 
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
@@ -40,14 +42,16 @@ func readReleasePlanPreflightIndex(path, digest string, policy operationReleaseP
 }
 
 func (p releasePlanPreflight) verify(policy operationReleasePolicy, snapshot *operations.ProjectRolloutSnapshot,
-	plan releaseRolloutPlan, report *operationReleasePlanReport) {
+	plan releaseRolloutPlan, report *operationReleasePlanReport,
+	readInventory func([]string, time.Time) *identity.ProjectAccountBindingEvidence,
+) {
 	// 只接受在本次主库快照之前已完成的预检。
 	policy.Until = snapshot.AsOf
-	currentRollout := func() *operations.ProjectRolloutSnapshot { return snapshot }
+	bindings := releasePreflightBindingReaders{rollout: func() *operations.ProjectRolloutSnapshot { return snapshot }, inventory: readInventory}
 	covered := make(map[releasePreflightScope]bool)
 	passed := true
 	for _, approved := range policy.CloudPreflight {
-		result := verifyReleaseCloudPreflight(p.archive, policy, approved, p.batches[approved.Name], currentRollout, covered)
+		result := verifyReleaseCloudPreflight(p.archive, policy, approved, p.batches[approved.Name], bindings, covered)
 		report.CloudPreflight = append(report.CloudPreflight, result)
 		passed = passed && result.Passed
 	}

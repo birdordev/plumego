@@ -5,8 +5,7 @@ import (
 	"slices"
 
 	"with-cloud-manager/app/models"
-	"with-cloud-manager/internal/identity"
-	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -75,7 +74,7 @@ func validReleaseCloudPreflightArchive(approved []releaseCloudPreflightPolicy, a
 }
 
 func verifyReleaseCloudPreflight(archive releaseArchive, policy operationReleasePolicy, approved releaseCloudPreflightPolicy,
-	files releaseCloudPreflightArchive, currentRollout func() *operations.ProjectRolloutSnapshot,
+	files releaseCloudPreflightArchive, readers releasePreflightBindingReaders,
 	covered map[releasePreflightScope]bool) releaseCloudPreflightResult {
 	result := releaseCloudPreflightResult{Name: approved.Name, ManifestSHA256: approved.ManifestSHA256}
 	manifestBytes, manifestOK := archive.readVerifiedWithin(files.Manifest, maxCloudPreflightManifest)
@@ -110,11 +109,14 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 	if !result.Passed {
 		result.Issue = "cloud_preflight_cases_unverified"
 	} else if manifest.Version == 3 {
-		snapshot := currentRollout()
 		requireFingerprint := covered != nil || slices.ContainsFunc(manifest.Cases, func(entry cloudPreflightCase) bool {
 			return entry.Provider == provider.KubernetesSite || entry.MismatchedCredentialCase != ""
 		})
-		verified := report.BindingIssue == "" && verifyPreflightProjectBinding(manifest, report.Binding, snapshot, requireFingerprint)
+		var recovery *dbschema.OperationRecoveryState
+		if report.BindingIssue == "" {
+			recovery = readers.verify(manifest, report.Binding, policy.Until, requireFingerprint)
+		}
+		verified := recovery != nil
 		result.BindingsVerified = &verified
 		result.Passed = verified
 		if !verified {
@@ -123,18 +125,20 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 			result.Issue = "cloud_preflight_profile_revisions_unverified"
 			result.Passed = false
 		} else if covered != nil {
-			if thawedAt := snapshot.Recovery.ThawedAt; !thawedAt.IsZero() && !report.StartedAt.After(thawedAt) {
+			if thawedAt := recovery.ThawedAt; !thawedAt.IsZero() && !report.StartedAt.After(thawedAt) {
 				result.Issue = "cloud_preflight_before_recovery_thaw"
 				result.Passed = false
 				return result
 			}
-			if binding := report.Binding.Recovery; binding == nil || binding.Frozen || !binding.Equal(*snapshot.Recovery) {
+			if binding := report.Binding.Recovery; binding == nil || binding.Frozen || !binding.Equal(*recovery) {
 				result.Issue = "cloud_preflight_recovery_binding_unverified"
 				result.Passed = false
 				return result
 			}
 			for _, entry := range manifest.Cases {
-				covered[releasePreflightScope{entry.Provider, entry.Account, entry.Region, entry.Kind}] = true
+				if provider.SupportsWorkloadOperations(entry.Provider) {
+					covered[releasePreflightScope{entry.Provider, entry.Account, entry.Region, entry.Kind}] = true
+				}
 			}
 		}
 	}
@@ -145,40 +149,6 @@ func cloudPreflightProfileRevisionsMatch(manifest cloudPreflightManifest, report
 	for index, entry := range manifest.Cases {
 		if releaseRequiresPreflightProfileRevision(entry.Provider) && report.Cases[index].ProfileRevision != report.Binding.Revisions[entry.Account] {
 			return false
-		}
-	}
-	return true
-}
-
-func verifyPreflightProjectBinding(manifest cloudPreflightManifest, binding *cloudPreflightProjectBinding,
-	snapshot *operations.ProjectRolloutSnapshot, requireFingerprint bool) bool {
-	if binding == nil || binding.Tenant != manifest.Tenant || binding.Project != manifest.Project || len(binding.Revisions) != len(manifest.accounts()) {
-		return false
-	}
-	for _, entry := range manifest.Cases {
-		if binding.Revisions[entry.Account] <= 0 {
-			return false
-		}
-	}
-	if snapshot == nil {
-		return false
-	}
-	accounts := make(map[string]operations.AccountRollout, len(snapshot.Accounts))
-	checkFingerprint := requireFingerprint
-	for _, account := range snapshot.Accounts {
-		accounts[account.Account] = account
-		checkFingerprint = checkFingerprint || account.BindingFingerprint != ""
-	}
-	for _, entry := range manifest.Cases {
-		current := accounts[entry.Account]
-		if current.Provider != entry.Provider || current.CredentialRevision != binding.Revisions[entry.Account] {
-			return false
-		}
-		if checkFingerprint {
-			expected := identity.CloudAccountBinding{Provider: entry.Provider, RemoteIdentity: entry.ExpectedIdentity, CredentialRef: entry.CredentialRef}
-			if current.BindingFingerprint != expected.Fingerprint() {
-				return false
-			}
 		}
 	}
 	return true

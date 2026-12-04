@@ -305,6 +305,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Post(accounts.AccountSchedulesRoute, accountSchedules),
 		app.Patch(accounts.AccountScheduleRoute, accountSchedules),
 		app.Get(accounts.AccountsRoute, accounts.AccountInventoryHandler(accountAdmin, app.Logger(), false)),
+		app.Get(accounts.PreflightBindingsRoute, accounts.PreflightBindingsHandler(accountAdmin, app.Logger())),
 		app.Get(accounts.AccountGrantsRoute, accounts.AccountInventoryHandler(accountAdmin, app.Logger(), true)),
 		app.Get(accounts.TagAssignmentRoute, accounts.TagAssignmentHandler(store, app.Logger())),
 		app.Put(accounts.TagAssignmentRoute, accounts.TagAssignmentHandler(store, app.Logger())),

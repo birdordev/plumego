@@ -10,10 +10,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"with-cloud-manager/app/handlers/accounts"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/controller"
@@ -70,6 +72,28 @@ func TestAcceptanceReleasePlanWithCollectedPreflight(t *testing.T) {
 		exec(`INSERT INTO cmp_account_operation_rollouts (tenant_id,account_id,revision,rules)
 			VALUES ('lab',$1,1,jsonb_build_array(jsonb_build_object('region',$2::text,'action',$3::text)))`, c.Account, c.Region, c.Action)
 	}
+	_, site, siteProfile := newSitePreflightFixture(t, provider.VSphere, "")
+	site.Account = "site-vmware"
+	profiles[site.CredentialRef] = siteProfile
+	exec(`INSERT INTO cmp_cloud_accounts (tenant_id,project_id,account_id,provider,remote_identity,credential_ref,mode,credential_revision)
+		VALUES ('lab','compute',$1,$2,$3,$4,'read_only',1)`, site.Account, site.Provider, site.ExpectedIdentity, site.CredentialRef)
+	// 站点模拟服务器使用独立的 TLS 信任链，因此单独采集站点用例。
+	siteManifest := marshalReleasePreflightFixture(t, cloudPreflightManifest{Version: 3, Tenant: scope.Tenant, Project: scope.Project, Cases: []cloudPreflightCase{site}})
+	var siteResult bytes.Buffer
+	if err := RunProjectCloudPreflight(ctx, identity.NewAccountAdmin(db), scope, token, preflightControllerProfiles(t, profiles),
+		bytes.NewReader(siteManifest), &siteResult, nil); err != nil {
+		t.Fatalf("site preflight collection failed: %s %v", &siteResult, err)
+	}
+	var siteReport cloudPreflightReport
+	if err := json.Unmarshal(siteResult.Bytes(), &siteReport); err != nil {
+		t.Fatal(err)
+	}
+	siteReport.BuildRevision = f.policy.Revision
+	siteEvidence := marshalReleasePreflightFixture(t, siteReport)
+	siteBatch := releaseCloudPreflightArchive{Name: "site", Manifest: releaseArtifact{Path: "site-manifest.json", SHA256: releaseSHA256(siteManifest)},
+		Report: releaseArtifact{Path: "site-report.json", SHA256: releaseSHA256(siteEvidence)}}
+	writeReleaseFixture(t, f.root, siteBatch.Manifest.Path, siteManifest)
+	writeReleaseFixture(t, f.root, siteBatch.Report.Path, siteEvidence)
 	manifest := marshalReleasePreflightFixture(t, cloudPreflightManifest{Version: 3, Tenant: scope.Tenant, Project: scope.Project, Cases: entries})
 	var result bytes.Buffer
 	if err := RunProjectCloudPreflight(ctx, identity.NewAccountAdmin(db), scope, token,
@@ -87,16 +111,35 @@ func TestAcceptanceReleasePlanWithCollectedPreflight(t *testing.T) {
 		Report: releaseArtifact{Path: "report.json", SHA256: releaseSHA256(reportBytes)}}
 	writeReleaseFixture(t, f.root, batch.Manifest.Path, manifest)
 	writeReleaseFixture(t, f.root, batch.Report.Path, reportBytes)
-	f.policy.CloudPreflight = []releaseCloudPreflightPolicy{{Name: batch.Name, ManifestSHA256: batch.Manifest.SHA256}}
+	f.policy.CloudPreflight = []releaseCloudPreflightPolicy{
+		{Name: batch.Name, ManifestSHA256: batch.Manifest.SHA256},
+		{Name: siteBatch.Name, ManifestSHA256: siteBatch.Manifest.SHA256},
+	}
 	revision := f.policy.Revision
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/v1/tenants/lab/projects/compute/operation-rollout" ||
-			r.Header.Get("Authorization") != "Bearer "+token {
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+token {
 			t.Errorf("unexpected preflight verification request")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		snapshot, err := operations.NewStore(db).ProjectRollout(r.Context(), token, scope)
+		var snapshot any
+		var err error
+		switch r.URL.Path {
+		case "/v1/tenants/lab/projects/compute/operation-rollout":
+			snapshot, err = operations.NewStore(db).ProjectRollout(r.Context(), token, scope)
+		case "/v1/tenants/lab/projects/compute/" + accounts.PreflightBindingsPath:
+			requested := r.URL.Query()["account"]
+			if !slices.Equal(requested, []string{site.Account}) {
+				t.Errorf("unexpected preflight accounts: %v", requested)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			snapshot, err = identity.NewAccountAdmin(db).ReadAccountBindingEvidence(r.Context(), token, scope, requested)
+		default:
+			t.Errorf("unexpected preflight request path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		if err != nil {
 			t.Errorf("primary rollout snapshot: %v", err)
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -112,7 +155,7 @@ func TestAcceptanceReleasePlanWithCollectedPreflight(t *testing.T) {
 	public, _ := fixtureReceiptLossWitnessKey(t)
 	f.policy.APIBase, f.policy.ReviewerPublicKey = server.URL, hex.EncodeToString(public)
 	policy := marshalReleasePreflightFixture(t, f.policy)
-	index := releasePlanPreflightIndex{Version: 1, PolicySHA256: releaseSHA256(policy), CloudPreflight: []releaseCloudPreflightArchive{batch}}
+	index := releasePlanPreflightIndex{Version: 1, PolicySHA256: releaseSHA256(policy), CloudPreflight: []releaseCloudPreflightArchive{batch, siteBatch}}
 	policyFile := writeReleaseFixture(t, f.root, "policy.json", policy)
 	indexFile := writeReleaseFixture(t, f.root, "index.json", marshalReleasePreflightFixture(t, index))
 	args := []string{"check-release-plan", "lab", "compute", "--policy", policyFile, "--preflight-index", indexFile, "--artifacts", f.root}

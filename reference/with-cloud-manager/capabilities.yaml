@@ -167,6 +167,7 @@ platform:
   redfish-hardware-inventory: project-scoped-processor-memory-and-health-summary-with-history-and-csv
   redfish-session-authentication: verified-bmc-identity-with-same-origin-login-and-bounded-session-cleanup
   redfish-hardware-evidence: project-bound-readonly-service-system-and-manager-version-observation
+  signed-readonly-provider-preflight: primary-bound-project-inventory-evidence-for-redfish-vsphere-aws-and-openstack
   redfish-project-inventory-scheduling: project-api-cli-and-console-with-verified-site-and-bare-metal-scope
   redfish-event-inventory-refresh: authenticated-native-event-batches-with-per-event-receipts-and-site-readback
   redfish-event-delivery-evidence: scoped-receipt-and-current-credential-bound-post-delivery-scheduled-scan-publication

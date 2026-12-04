@@ -13,6 +13,7 @@ import (
 
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/identity"
 )
 
 const releasePlanMaxClockSkew = 30 * time.Second
@@ -131,7 +132,17 @@ func checkOperationReleasePlan(ctx context.Context, base *url.URL, policy operat
 	default:
 		planned.compare(snapshot, &report.releaseRolloutCoverage)
 		if preflight != nil {
-			preflight.verify(policy, snapshot, planned, &report)
+			preflight.verify(policy, snapshot, planned, &report,
+				func(accounts []string, minimum time.Time) *identity.ProjectAccountBindingEvidence {
+					evidence := readReleasePreflightBindings(ctx, project, policy, token, revision, accounts, minimum)
+					observed := time.Now().UTC()
+					if evidence == nil || !evidence.AsOf.Before(policy.Until) || !observed.Before(policy.Until) ||
+						evidence.AsOf.After(observed.Add(releasePlanMaxClockSkew)) {
+						return nil
+					}
+					return evidence
+				})
+			report.APIRevisionVerified = revision.verified()
 		}
 	}
 	report.Passed = len(report.Issues) == 0 && (report.RolloutPreflightVerified == nil || *report.RolloutPreflightVerified)

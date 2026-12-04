@@ -129,7 +129,7 @@ func (p preflightProfile) matchesScope(c cloudPreflightCase) bool {
 }
 
 func releaseRequiresPreflightProfileRevision(vendor string) bool {
-	return vendor == provider.KubernetesSite || priorityPreflightProvider(vendor)
+	return vendor == provider.KubernetesSite || vendor == provider.Redfish || priorityPreflightProvider(vendor)
 }
 
 func (p preflightProfile) checkedProfileRevision(vendor string) (int64, bool) {

@@ -797,6 +797,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	operationhttp.OperationApprovalBatchOpenAPI(hints, readAuth, writeAuth)
 	hints["GET "+operationhttp.OperationLatencyRoute] = operationhttp.OperationLatencyOpenAPI(readAuth)
 	hints["GET "+operationhttp.ProjectRolloutRoute] = operationhttp.ProjectRolloutOpenAPI(readAuth)
+	hints["GET "+accounts.PreflightBindingsRoute] = accounts.PreflightBindingsOpenAPI(readAuth)
 	hints["GET "+operationhttp.AdmissionReceiptRoute] = operationhttp.AdmissionReceiptOpenAPI(readAuth)
 	hints["GET "+operationhttp.BatchAdmissionReceiptRoute] = operationhttp.BatchAdmissionReceiptOpenAPI(readAuth)
 	for _, route := range []string{operationhttp.AdmissionReceiptRoute, operationhttp.BatchAdmissionReceiptRoute, operationhttp.OperationLatencyRoute, operationhttp.ProjectRolloutRoute, operationhttp.ProjectOperationsRoute + "/:operation",

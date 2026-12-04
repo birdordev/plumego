@@ -16,6 +16,7 @@ import (
 
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 )
 
@@ -341,8 +342,12 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 	if policy.RequireRolloutPreflightCoverage {
 		coveredPreflight = make(map[releasePreflightScope]bool)
 	}
+	bindings := releasePreflightBindingReaders{rollout: currentRollout,
+		inventory: func(accounts []string, minimum time.Time) *identity.ProjectAccountBindingEvidence {
+			return readReleasePreflightBindings(ctx, project, policy, token, transport, accounts, minimum)
+		}}
 	for _, approved := range policy.CloudPreflight {
-		result := verifyReleaseCloudPreflight(archive, policy, approved, preflightArchives[approved.Name], currentRollout, coveredPreflight)
+		result := verifyReleaseCloudPreflight(archive, policy, approved, preflightArchives[approved.Name], bindings, coveredPreflight)
 		report.CloudPreflight = append(report.CloudPreflight, result)
 		report.Passed = report.Passed && result.Passed
 	}

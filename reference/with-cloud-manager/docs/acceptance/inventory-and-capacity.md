@@ -82,9 +82,11 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 
 命令使用 `CLOUD_MANAGER_DATABASE_URL` 或 `CLOUD_MANAGER_DATABASE_URL_FILE` 连接当前 PostgreSQL 主库，并用 `CLOUD_MANAGER_API_TOKEN` 验证项目查看权限。数据库账号可只授予读取权限。项目自有及获共享读取授权的账号均可用，账号需处于 `read_only` 或 `write_enabled`。在访问厂商前，命令在同一个只读数据库快照内核对所有账号的授权、云厂商、远端身份、凭据引用和恢复状态。连接到热备或任一匹配失败均报告 `account_binding_unverified`，发出零次厂商请求。读取完成后重新取主库快照，期间轮换、停用或失去授权会报告 `account_binding_changed`，跨越冻结或解冻会报告 `recovery_binding_changed`。成功报告使用两次数据库快照的时间，`binding` 保存租户、项目、云管账号 ID、凭据代次和恢复状态。冻结状态持续不变时，仍可执行只读预检以收集恢复证据。
 
-将版本 3 清单和报告登记到签名归档后，`verify-release` 还会核对批准项目，并使用该项目的放量快照确认各账号仍有写权限且凭据代次与预检一致。多批预检和放量覆盖核验共用一份快照。启写、停用、撤销共享写权限或凭据轮换后，先确认账号具备当前发布所需权限，再重跑预检并签发新证据。报告使用 `account_bindings_verified` 表示在线核对结果。
+将版本 3 清单和报告登记到签名归档后，`verify-release` 会在线核对批准项目及当前凭据代次。腾讯云、阿里云、华为云及自建 Kubernetes 使用项目放量快照核对可写范围。Redfish、VMware、AWS 和 OpenStack 使用项目只读绑定证据，项目自有账号和获共享读授权的账号均可使用。两类账号可以同批归档，核验要求两份主库快照来自相同恢复状态，且只读绑定快照的时间达到放量快照时间。报告中的 `account_bindings_verified` 给出在线核对结果。停用账号、撤权、凭据轮换或绑定变化后，重新确认当前权限、采集预检并签发新证据。
 
-当前放量快照还从同一个主库视图为每个可写账号生成 `binding_fingerprint`，绑定厂商、远端账号身份和凭据引用。`verify-release` 按批准清单重算摘要。同名账号及凭据代次相同，摘要不符也返回 `cloud_preflight_account_bindings_unverified`。快照只公开摘要，省略远端账号 ID 和凭据引用原文。完全不含摘要的旧快照仍可用于独立历史归档核验。快照含有摘要时，所有参与核验的账号都须提供匹配的摘要。
+两种快照都使用 `binding_fingerprint` 绑定厂商、远端账号身份和凭据引用。`verify-release` 按批准清单重算摘要，摘要不符时返回 `cloud_preflight_account_bindings_unverified`。快照只公开摘要，省略远端账号 ID 和凭据引用原文。完全不含摘要的旧放量快照仍可用于仅含放量账号的独立历史归档核验。
+
+`GET /v1/tenants/{tenant}/projects/{project}/cloud-account-preflight-bindings` 按重复的 `account` 查询参数接收 1 到 64 个不同账号。接口使用同一个 PostgreSQL 主库快照逐个核对项目读授权和账号状态，并返回凭据代次、绑定指纹及恢复状态。任一账号未验证、停用或已撤权时，整批返回 403。热备或主库读失败返回 503。响应使用 `Cache-Control: no-store`。
 
 #### 验证误配凭据被拒绝
 
@@ -112,7 +114,7 @@ cloud-manager preflight-cloud lab compute < approved-registered-scopes.json > cl
 
 旧版清单的归档仍可一并核验。放量覆盖只计入已通过账号绑定复核的版本 3 清单。缺项时，`rollout_coverage.issues` 返回 `rollout_preflight_scope_unverified`，并给出对应账号、地域、动作、资源类型及适用的复制方向。当前版本的成功操作缺少可识别的资源类型时，返回 `rollout_preflight_kind_unverified`。
 
-严格放量覆盖要求快照提供且匹配每个版本 3 清单账号的 `binding_fingerprint`，缺失时返回 `cloud_preflight_account_bindings_unverified`。报告还须绑定当前未冻结的恢复代次和解冻记录。缺少恢复绑定、代次不同或同代次的解冻记录不同均返回 `cloud_preflight_recovery_binding_unverified`。解冻后，报告的数据库开始时间须严格晚于解冻时间，时间未达要求会返回 `cloud_preflight_before_recovery_thaw`。早期版本 3 报告可以作为历史归档在独立核验中使用。
+严格放量覆盖只采用写入放量账号用例，并要求实时快照提供匹配的 `binding_fingerprint`。各批次中的只读账号同样要通过项目绑定核验。报告须绑定当前未冻结的恢复代次和解冻记录。放量快照和报告的恢复代次或解冻记录不同，门禁返回 `cloud_preflight_recovery_binding_unverified`。独立只读绑定变化会使账号核验失败。解冻后，报告的数据库开始时间须严格晚于解冻时间，时间未达要求会返回 `cloud_preflight_before_recovery_thaw`。
 
 完成只读预检后，可在提交云端变更前用 `operations check-release-plan --preflight-index` 核对归档、当前凭据与恢复代次，并检查预检是否覆盖批准用例的资源类型。[演练前核验命令与归档格式](release.md#核对当前三云放量范围)
 
@@ -135,7 +137,7 @@ AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-
 
 使用 `preflight-cloud` 在隔离站点核对证书、远端身份、读取范围和最少对象数。版本 1 读取 `CLOUD_MANAGER_VSPHERE_PROFILE` 与 `CLOUD_MANAGER_REDFISH_PROFILE`。版本 2 和 3 使用 `CLOUD_MANAGER_CONTROLLER_PROFILES`，已纳管项目可用版本 3 核对授权及凭据代次。现有三云的签名写入放量核验沿用原范围。
 
-基于项目账号的版本 3 Redfish 预检要求私有配置的 `credential_revision` 等于平台账号当前代次。缺少代次或代次不符时，该用例报告 `profile_revision_mismatch`，不会向 BMC 发送请求。授权或代次在读取期间发生变化时，预检结果无法作为项目绑定证据。
+基于项目账号的版本 3 Redfish 预检要求私有配置的 `credential_revision` 等于平台账号当前代次。缺少代次或代次不符时，该用例报告 `profile_revision_mismatch`，不会向 BMC 发送请求。成功用例记录 `profile_credential_revision`，签名门禁核对其与当前项目账号代次一致。归档里的旧报告缺少该字段时，需要重新采集。授权或代次在读取期间发生变化时，预检结果无法作为项目绑定证据。
 
 三个优先公有云的版本 3 项目预检也要求私有配置声明当前 `credential_revision`。代次缺失或不匹配时，该用例在厂商身份请求前报告 `profile_revision_mismatch`。成功用例记录 `profile_credential_revision`，发布门禁核对它与报告中的账号代次以及实时放量快照一致。已有版本 3 报告缺少该字段时需重新采集。版本 1 和 2 可继续用作独立的只读探测。
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"with-cloud-manager/app/commands"
+	"with-cloud-manager/app/handlers/accounts"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/internal/identity"
@@ -146,6 +147,9 @@ func TestAcceptanceReleaseRolloutRejectsLaggingStandby(t *testing.T) {
 	}
 	readReceipt(replicaAPI, http.StatusServiceUnavailable)
 	t.Run("preflight binding", func(t *testing.T) {
+		route := rolloutProject + "/" + accounts.PreflightBindingsPath + "?account=" + url.QueryEscape(cloud.provider)
+		res := freshnessRequest(t, replicaAPI, route, pitrServiceToken)
+		requireFreshnessStatus(t, res, http.StatusServiceUnavailable)
 		manifest := fmt.Sprintf(`{"version":3,"tenant":"tenant","project":"project","cases":[{"name":"instances",
 			"provider":%q,"account":%q,"credential_ref":"fixture/pitr","expected_identity":%q,
 			"region":%q,"kind":"instance","minimum_objects":1,"max_requests":2}]}`,
@@ -185,5 +189,14 @@ func TestAcceptanceReleaseRolloutRejectsLaggingStandby(t *testing.T) {
 	bindings, err := identity.NewAccountAdmin(replica).ReadCloudAccountBindings(ctx, pitrServiceToken, scope, []string{cloud.provider})
 	if err != nil || bindings.Accounts[cloud.provider].Revision != 2 {
 		t.Fatalf("promoted primary did not supply the current credential revision: %v", err)
+	}
+	res = freshnessRequest(t, replicaAPI, rolloutProject+"/"+accounts.PreflightBindingsPath+"?account="+url.QueryEscape(cloud.provider), pitrServiceToken)
+	requireFreshnessStatus(t, res, http.StatusOK)
+	var evidence struct {
+		Data identity.ProjectAccountBindingEvidence
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &evidence); err != nil || len(evidence.Data.Accounts) != 1 ||
+		evidence.Data.Accounts[0].CredentialRevision != 2 || evidence.Data.Accounts[0].BindingFingerprint != bindings.Accounts[cloud.provider].Fingerprint() {
+		t.Fatalf("promoted primary did not issue fresh binding evidence: %s, %v", res.Body, err)
 	}
 }
