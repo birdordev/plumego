@@ -607,6 +607,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := alerts.MigrateBareMetalChassisHealth(ctx, db); err != nil {
 		return errors.New("bare-metal chassis health alert migration failed")
 	}
+	if err := alerts.MigrateKubernetesRolloutAlerts(ctx, db); err != nil {
+		return errors.New("deployment rollout alert migration failed")
+	}
 	if err := operations.MigrateDatabaseBackupCreation(ctx, db); err != nil {
 		return errors.New("database backup operation migration failed")
 	}

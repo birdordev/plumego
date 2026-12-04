@@ -9,18 +9,27 @@ import (
 
 const MaxClusterWorkloads = 5000
 
+type WorkloadRolloutState string
+
+const (
+	WorkloadRolloutDeadlineExceeded WorkloadRolloutState = "deadline_exceeded"
+	WorkloadRolloutComplete         WorkloadRolloutState = "complete"
+	WorkloadRolloutScaledToZero     WorkloadRolloutState = "scaled_to_zero"
+)
+
 type ClusterWorkload struct {
-	UID        string `json:"uid"`
-	Namespace  string `json:"namespace"`
-	Kind       string `json:"kind"`
-	Name       string `json:"name"`
-	Desired    *int   `json:"desired,omitempty"`
-	Ready      *int   `json:"ready,omitempty"`
-	Active     *int   `json:"active,omitempty"`
-	Succeeded  *int   `json:"succeeded,omitempty"`
-	Failed     *int   `json:"failed,omitempty"`
-	Suspended  *bool  `json:"suspended,omitempty"`
-	Generation int64  `json:"generation,string,omitempty"`
+	UID          string               `json:"uid"`
+	Namespace    string               `json:"namespace"`
+	Kind         string               `json:"kind"`
+	Name         string               `json:"name"`
+	Desired      *int                 `json:"desired,omitempty"`
+	Ready        *int                 `json:"ready,omitempty"`
+	Active       *int                 `json:"active,omitempty"`
+	Succeeded    *int                 `json:"succeeded,omitempty"`
+	Failed       *int                 `json:"failed,omitempty"`
+	Suspended    *bool                `json:"suspended,omitempty"`
+	Generation   int64                `json:"generation,string,omitempty"`
+	RolloutState WorkloadRolloutState `json:"rollout_state,omitempty"`
 }
 
 var workloadLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -72,6 +81,22 @@ func compareWorkloads(a, b ClusterWorkload) int {
 
 func (w ClusterWorkload) Valid() bool {
 	if !ValidWorkloadNamespace(w.Namespace) || !ValidWorkloadUID(w.UID) || !ValidWorkloadName(w.Name) {
+		return false
+	}
+	if w.RolloutState != "" && (w.Kind != "Deployment" || w.Generation <= 0 || w.Desired == nil) {
+		return false
+	}
+	switch w.RolloutState {
+	case "":
+	case WorkloadRolloutDeadlineExceeded, WorkloadRolloutComplete:
+		if *w.Desired <= 0 {
+			return false
+		}
+	case WorkloadRolloutScaledToZero:
+		if *w.Desired != 0 {
+			return false
+		}
+	default:
 		return false
 	}
 	switch w.Kind {

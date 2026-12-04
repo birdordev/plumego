@@ -26,6 +26,8 @@ func (c *Client) ObservationBinding() [32]byte {
 		fields[0] = "kubernetes-workload-watch/v3"
 		fields = append(fields, account.username(), account.UID)
 	}
+	// 投影变化后重新列举，补齐未产生新事件的对象。
+	fields = append([]string{"kubernetes-workload-projection/v2"}, fields...)
 	if len(c.endpointNetworks) != 0 {
 		// 保留既有绑定作为子域，区分命名空间、认证模式和管理网策略。
 		fields = append([]string{"kubernetes-workload-watch/networks/v1", strconv.Itoa(len(c.endpointNetworks))}, fields...)

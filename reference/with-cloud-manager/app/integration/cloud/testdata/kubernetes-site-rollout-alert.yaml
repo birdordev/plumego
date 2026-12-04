@@ -1,0 +1,52 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: rollout-writer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: rollout-writer
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["acceptance-rollout"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: rollout-writer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rollout-writer
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: rollout-writer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-rollout
+  labels:
+    app.kubernetes.io/managed-by: plumego-acceptance
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 8
+  selector:
+    matchLabels:
+      app: acceptance-rollout
+  template:
+    metadata:
+      labels:
+        app: acceptance-rollout
+    spec:
+      containers:
+        - name: pause
+          image: rancher/mirrored-pause:3.10.2

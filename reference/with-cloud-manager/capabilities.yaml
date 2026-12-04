@@ -200,6 +200,7 @@ platform:
   standalone-kubernetes-site-nodes: scheduled-cluster-node-snapshots-with-revision-bound-reader-and-owner-scope
   standalone-kubernetes-site-node-alerts: owner-scoped-node-uid-alerts-and-transactional-notifications-from-current-complete-ready-evidence
   standalone-kubernetes-site-node-condition-alerts: sanitized-pressure-and-network-conditions-with-independent-node-uid-alerts-and-confirmed-recovery
+  standalone-kubernetes-site-deployment-rollout-alerts: watch-bound-current-controller-generation-deadline-alerts-and-confirmed-recovery
   standalone-kubernetes-site-node-scheduling: version-fenced-conditional-cordon-and-uncordon-with-final-write-authorization-and-ready-readback
   signed-standalone-kubernetes-site-node-scheduling-release: approved-build-and-admission-cluster-version-with-single-dispatch-and-live-node-identity-state-and-marker
   standalone-kubernetes-site-node-drain-preflight: live-readonly-pod-impact-and-disruption-budget-preview-with-project-and-snapshot-binding

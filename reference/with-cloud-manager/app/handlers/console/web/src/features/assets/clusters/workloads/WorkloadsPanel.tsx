@@ -8,7 +8,13 @@ import { readWorkloads } from './api'
 import type { Workload } from './schema'
 import { WorkloadStatusPanel } from './WorkloadStatusPanel'
 
-const columns = [translate('ui.name'), translate('ui.namespace'), translate('ui.type'), translate('ui.number_of_expectations'), translate('ui.ready_b073db9c'), translate('ui.activities'), translate('ui.succeeded'), translate('ui.failed'), translate('ui.pause')]
+const columns = [translate('ui.name'), translate('ui.namespace'), translate('ui.type'), translate('ui.number_of_expectations'), translate('ui.ready_b073db9c'), translate('ui.activities'), translate('ui.succeeded'), translate('ui.failed'), translate('ui.pause'), translate('ui.kubernetes_rollout_status')]
+
+const rolloutLabels = {
+  deadline_exceeded: translate('ui.kubernetes_deployment_rollout_deadline'),
+  complete: translate('ui.kubernetes_rollout_complete'),
+  scaled_to_zero: translate('ui.kubernetes_rollout_scaled_to_zero'),
+}
 
 function workloadRow(item: Workload, action?: { enabled: boolean; scale: () => void; restart: () => void }) {
   const canScale = item.desired !== undefined && (item.kind === 'Deployment' || item.kind === 'StatefulSet')
@@ -17,6 +23,7 @@ function workloadRow(item: Workload, action?: { enabled: boolean; scale: () => v
     key: item.uid,
     cells: [item.name, item.namespace, item.kind, item.desired, item.ready, item.active,
       item.succeeded, item.failed, item.suspended === undefined ? '—' : item.suspended ? translate('ui.yes_b5141d3d') : translate('ui.yes'),
+      item.rollout_state ? rolloutLabels[item.rollout_state] : '—',
       ...(action ? [canScale ? <div className="row-actions">
         <button type="button" disabled={!action.enabled} onClick={action.scale}>{translate('ui.adjust_copy')}</button>
         {canRestart && <button type="button" disabled={!action.enabled} onClick={action.restart}>{translate('kubernetes.restart.title')}</button>}

@@ -20,6 +20,7 @@ const projectAlertRules = {
   ...bareMetalAlertTitles,
   kubernetes_node_not_ready: translate('ui.kubernetes_node_not_ready'),
   kubernetes_node_condition: translate('ui.kubernetes_node_condition'),
+  kubernetes_deployment_rollout_deadline: translate('ui.kubernetes_deployment_rollout_deadline'),
 }
 
 const billingAlertRules = {
@@ -44,6 +45,10 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
   if (rule === 'kubernetes_node_condition') {
     if (reason === 'aligned') return translate('ui.kubernetes_node_condition_recovered')
     if (reason === 'monitoring_ended') return translate('ui.kubernetes_node_monitoring_ended')
+  }
+  if (rule === 'kubernetes_deployment_rollout_deadline') {
+    if (reason === 'aligned') return translate('ui.kubernetes_deployment_rollout_recovered')
+    if (reason === 'monitoring_ended') return translate('ui.kubernetes_workload_monitoring_ended')
   }
   const hardware = bareMetalAlertLabels(rule)
   if (hardware) {

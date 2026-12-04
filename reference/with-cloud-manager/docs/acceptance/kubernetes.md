@@ -93,6 +93,18 @@ CLOUD_MANAGER_TEST_KUBERNETES_NODE_CONDITIONS=1 \
 
 TLS 夹具中的 `TestAcceptanceKubernetesSiteNodes` 和 `TestAcceptanceKubernetesSiteNodeConditionAlerts` 覆盖重复条件保留上一份完整快照、同一节点多条件独立告警、确定恢复、未知及缺失保留告警、同名节点替换和项目隔离。
 
+### 验证 Deployment 发布超时与恢复
+
+在专用 Kubernetes / K3s 测试集群，依次应用[基础读权限清单](../../app/integration/cloud/testdata/kubernetes-site-scale.yaml)、[订阅权限清单](../../app/integration/cloud/testdata/kubernetes-site-watch.yaml)和[发布告警清单](../../app/integration/cloud/testdata/kubernetes-site-rollout-alert.yaml)。等待 `acceptance-rollout` Deployment 完成发布。沿用扩缩容验收的私有夹具格式，`reader` 使用 `inventory-reader`，`writer_token` 使用只能 PATCH 专用 Deployment 的 `rollout-writer` 短时令牌。
+
+```sh
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
+CLOUD_MANAGER_TEST_KUBERNETES_ROLLOUT_ALERT=1 \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesRolloutAlert$' -v
+```
+
+验收给专用 Deployment 临时设置无法调度的节点选择器，让真实控制器上报超时，再移除该选择器。核对同一工作负载 UID 产生一次告警和一次恢复，订阅失败期间保留告警，共享项目无告警，触发与结案只写入归属项目的通知发件箱。使用独立 PostgreSQL 数据库，验收后销毁专用集群和私有令牌文件。
+
 ### 验证 StatefulSet 数据卷保留
 
 在同一专用测试集群应用 [StatefulSet 和本地卷清单](../../app/integration/cloud/testdata/kubernetes-site-statefulset.yaml)。应用前在测试节点内准备两个空目录，路径与清单中两个 PV 的 `local.path` 一致，并给该节点添加 `cloud-manager.plumego.io/acceptance-storage=true` 标签。等待 `acceptance-retain-0` 和 `acceptance-delete-0` 就绪，两份 PVC 均已绑定。清单依赖前述读写 ServiceAccount。 [Kubernetes 本地卷](https://kubernetes.io/docs/concepts/storage/volumes/#local)

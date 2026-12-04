@@ -348,6 +348,8 @@ JSON
 
 项目接口为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/workloads?account=…&region=…`。返回 `workloads`、`observed_at`、`snapshot` 和分页信息。续页携带同一个 `snapshot`，遇到 409 从第一页读取。父集群不可见、凭据代次过期或尚无完整快照时返回 404。控制台在集群资产行提供“查看工作负载”。
 
+Deployment 的可选 `rollout_state` 字段发布当前控制器代次可确认的状态，包括 `deadline_exceeded`、`complete` 和 `scaled_to_zero`。控制台在工作负载列表展示这些状态。自建 Kubernetes / K3s 的工作负载订阅可据此生成项目告警。 [项目告警](../operations/project-operations.md#项目告警)
+
 目标环境可用 `cloud-manager governance verify-cluster-workloads TENANT PROJECT < workload-scope.json` 核对项目可见的完整快照。命令逐页固定同一个快照，与批准清单中的工作负载身份逐项匹配，并输出清单摘要及核验结果。清单可固定 API 构建提交，并验证指定时刻之后提交的订阅轮次仍对应同一快照。现场用例和归档字段见[目标环境 Kubernetes 工作负载验收](../acceptance/kubernetes.md#目标环境-kubernetes-工作负载验收)。
 
 快照公开工作负载 UID、名称、命名空间、类型和已知计数或暂停状态。采集凭据、Pod 模板、环境变量、日志、容器镜像、任意标签及注解不入库。

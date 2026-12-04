@@ -64,6 +64,7 @@ type workloadObject struct {
 		Replicas    *int  `json:"replicas"`
 		Completions *int  `json:"completions"`
 		Suspend     *bool `json:"suspend"`
+		Paused      bool  `json:"paused"`
 	} `json:"spec"`
 	StatusFields struct {
 		ReadyReplicas *int        `json:"readyReplicas"`
@@ -72,6 +73,7 @@ type workloadObject struct {
 		Succeeded     *int        `json:"succeeded"`
 		Failed        *int        `json:"failed"`
 		Active        activeCount `json:"active"`
+		deploymentRolloutStatus
 	} `json:"status"`
 }
 
@@ -79,7 +81,10 @@ func (w workloadObject) workload(kind string) provider.ClusterWorkload {
 	item := provider.ClusterWorkload{UID: w.Metadata.UID, Namespace: w.Metadata.Namespace, Kind: kind, Name: w.Metadata.Name}
 	status := w.StatusFields
 	switch kind {
-	case "Deployment", "StatefulSet":
+	case "Deployment":
+		item.RolloutState = w.deploymentRolloutState()
+		fallthrough
+	case "StatefulSet":
 		item.Desired, item.Ready, item.Generation = w.Spec.Replicas, status.ReadyReplicas, w.Metadata.Generation
 	case "DaemonSet":
 		item.Desired, item.Ready = status.DesiredNodes, status.ReadyNodes

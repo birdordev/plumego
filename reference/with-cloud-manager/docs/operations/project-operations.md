@@ -284,6 +284,7 @@ go run ./cmd/cloud-manager catalog retire tenant-id project-id linux-small --if-
 | `bare_metal_power_supply_health` | 已核验归属的机箱中，至少一个在位电源模块上报 Warning 或 Critical |
 | `kubernetes_node_not_ready` | 自建 Kubernetes / K3s 已启用节点采集计划，当前完整快照中的节点 Ready 为 False 或 Unknown |
 | `kubernetes_node_condition` | 同一完整快照中，节点的内存压力、磁盘压力、进程号压力或网络不可用为 True |
+| `kubernetes_deployment_rollout_deadline` | 自建 Kubernetes / K3s 的当前订阅快照确认 Deployment 超过发布进度期限 |
 
 盘点告警归当前云账号所属项目。只有可读账号的启用计划可触发盘点告警。每条规则对同一对象至多保留一条未结案告警。确认记录管理员及时间。结案后同一问题再次出现时生成新的告警 ID。触发、确认和结案均写入项目审计。操作超时使用当前状态的最后更新时间，首次受理状态使用创建时间。
 
@@ -315,6 +316,10 @@ Redfish 风扇和电源模块告警按资产和组件类型独立评估。启用
 
 节点条件异常按节点 UID 和条件分别告警，使用相同的快照新鲜度、凭据及项目边界。只有同一 UID 的新鲜快照中 Ready 为 True，且对应条件明确为 False，才以 `aligned` 结案。条件缺失、为 Unknown 或节点失联时保留告警。节点移除、账号停用或监控范围结束时以 `monitoring_ended` 结案。API 与 Webhook 的 `source_status` 标识具体条件，Webhook 的 `subject_id` 格式为 `scope_id/cluster_id/node_uid/condition`。部署时先运行 `migrate` 应用 `0339_kubernetes_site_node_conditions`，再升级 API、控制台、盘点控制器及告警控制器。已存在的节点快照在下一次成功采集时补齐条件。
 
+Deployment 发布超时按工作负载 UID 告警，使用账号归属项目可见的集群和启用的 `kubernetes-workload-watch`。最近一次订阅须成功结算，且快照须绑定当前凭据代次，并在当前启用期及新鲜度窗口内。窗口为订阅间隔三倍与 15 分钟中的较长者。当前 Deployment 控制器代次明确上报 `ProgressDeadlineExceeded` 才打开告警。未知状态、暂停、订阅失败和旧快照保留已有告警。
+
+同一 UID 的当前代次确认发布完成，且总副本、已更新副本和可用副本均等于目标数量时，以 `aligned` 结案。确认缩至零或移除该 UID，或停用计划、账号、移出监控范围时，以 `monitoring_ended` 结案。告警详情返回集群 `asset_id` 和 `workload_uid`，Webhook 的 `subject_id` 为 `scope_id/cluster_id/workload_uid`。部署先运行 `migrate` 应用 `0348_kubernetes_rollout_alerts`，再更新 API、控制台、工作负载订阅进程及告警控制器。订阅进程升级后重新列举，补齐新投影字段。 [Kubernetes Deployment 状态](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#deployment-status)
+
 项目成员可在控制台「项目告警」、CLI 或 `GET /v1/tenants/{tenant}/projects/{project}/alerts` 查看。列表默认返回未恢复告警，可用 `status` 和 `rule` 筛选。状态筛选支持 `active`、`open`、`acknowledged`、`resolved`、`all`。每页默认 50 条，最多 100 条。将响应的 `next` 用作下一页的 `after`。详情 `GET /alerts/{alert}` 返回当前 `ETag`。项目管理员以 `POST /alerts/{alert}/acknowledgement` 和当前 `If-Match` 确认告警，状态或修订号变更时返回 412。
 
 ```sh
@@ -328,6 +333,7 @@ go run ./cmd/cloud-manager alerts list tenant-id project-id --rule bare_metal_fa
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule bare_metal_power_supply_health
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule kubernetes_node_not_ready
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule kubernetes_node_condition
+go run ./cmd/cloud-manager alerts list tenant-id project-id --rule kubernetes_deployment_rollout_deadline
 go run ./cmd/cloud-manager alerts get tenant-id project-id ALERT_ID
 go run ./cmd/cloud-manager alerts acknowledge tenant-id project-id ALERT_ID --if-match 1
 ```

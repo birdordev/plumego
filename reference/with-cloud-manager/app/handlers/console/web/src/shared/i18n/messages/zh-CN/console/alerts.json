@@ -1,4 +1,11 @@
 {
+  "ui.kubernetes_deployment_rollout_deadline": "Deployment 发布超时",
+  "ui.kubernetes_deployment_rollout_recovered": "Deployment 发布已恢复",
+  "ui.kubernetes_workload_monitoring_ended": "工作负载监控已结束",
+  "ui.kubernetes_alert_workload_uid": "工作负载 UID",
+  "ui.kubernetes_rollout_status": "发布状态",
+  "ui.kubernetes_rollout_complete": "发布完成",
+  "ui.kubernetes_rollout_scaled_to_zero": "已缩至零",
   "ui.bare_metal_fan_health_alert": "裸金属风扇健康",
   "ui.bare_metal_fan_health_warning": "机箱风扇健康告警",
   "ui.bare_metal_fan_health_critical": "机箱风扇严重异常",
