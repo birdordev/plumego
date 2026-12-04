@@ -175,6 +175,7 @@ platform:
   redfish-event-subscription-custody: recovery-isolated-dispatch-and-account-transfer-blocked-until-subscription-settlement
   redfish-event-subscription-recovery: rotated-site-credential-and-independent-evidence-review-with-readonly-rollback
   standalone-kubernetes-site-inventory: verified-unique-anchored-kubernetes-and-k3s-with-project-inventory-snapshots-and-durable-workload-watch
+  standalone-kubernetes-site-token-rotation: bounded-private-file-and-projected-volume-tokens-with-client-pinning-and-watch-relist
   standalone-kubernetes-site-nodes: scheduled-cluster-node-snapshots-with-revision-bound-reader-and-owner-scope
   standalone-kubernetes-site-node-scheduling: version-fenced-conditional-cordon-and-uncordon-with-final-write-authorization-and-ready-readback
   signed-standalone-kubernetes-site-node-scheduling-release: approved-build-and-admission-cluster-version-with-single-dispatch-and-live-node-identity-state-and-marker

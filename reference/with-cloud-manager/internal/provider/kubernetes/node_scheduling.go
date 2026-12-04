@@ -2,7 +2,6 @@ package kubernetes
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 	"sync/atomic"
@@ -33,8 +32,11 @@ func NewNodeSchedulingClient(reader Config, writer *NodeSchedulingWriter) (*Node
 	if writer == nil {
 		return client, nil
 	}
-	if len(writer.Names) == 0 || len(writer.Names) > provider.MaxClusterNodes ||
-		subtle.ConstantTimeCompare([]byte(reader.Token), []byte(writer.Token)) == 1 {
+	writeConfig, err := readClient.config.WithBearerToken(writer.Token, "")
+	if err != nil {
+		return nil, err
+	}
+	if len(writer.Names) == 0 || len(writer.Names) > provider.MaxClusterNodes || readClient.config.SharesBearerCredential(writeConfig) {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
 	client.allowed = make(map[string]struct{}, len(writer.Names))
@@ -44,8 +46,7 @@ func NewNodeSchedulingClient(reader Config, writer *NodeSchedulingWriter) (*Node
 		}
 		client.allowed[name] = struct{}{}
 	}
-	reader.Token = writer.Token
-	client.writer, err = NewClient(reader)
+	client.writer, err = NewClient(writeConfig)
 	if err != nil {
 		return nil, err
 	}

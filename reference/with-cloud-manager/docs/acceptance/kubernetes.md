@@ -73,6 +73,18 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
 
 测试从真实 API Server 列举并订阅工作负载。代理中断一轮 Deployment 订阅，确认已发布快照保持原样。控制器重启后，下一轮使用 PostgreSQL 中保存的游标续接，读取停机期间由独立测试身份写入的副本变化。随后代理对 Deployment 订阅返回 410，验证控制器只重列该集合，并使用新的版本继续订阅。其他四类集合继续使用各自的游标。测试前后均检查其他项目无法读取站点快照。游标过期由代理注入，集群提供真实的列表、订阅事件和副本变化。 [Kubernetes 资源版本及 410 合同](https://kubernetes.io/docs/reference/using-api/api-concepts/#410-gone-responses)
 
+### 验证令牌文件轮换
+
+沿用临时集群、订阅权限清单和 PostgreSQL。为同一个 `inventory-reader` 生成两份内容不同、仍有效的短时令牌。第一份放入验收配置的 `reader.bearer_token`，第二份保存在独立的私有文件。保留专用验收 Deployment，副本数可为零。
+
+```sh
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_ROTATED_TOKEN_FILE=/path/to/private-rotated-token \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteTokenFileRotation$'
+```
+
+验收向真实 API Server 发起列表与订阅请求。控制器持续运行，测试先发布完整快照，再用投射卷式的符号链接切换模拟坏令牌，然后换入第二份有效令牌。检查失败轮次保留旧快照，恢复后检查点绑定新令牌，平台凭据代次和内容未变的公开快照编号保持一致。
+
 ## 自建集群节点调度验收
 
 ### 在临时集群演练禁用与恢复调度

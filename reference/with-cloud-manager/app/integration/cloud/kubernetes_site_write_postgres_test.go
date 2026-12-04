@@ -254,9 +254,13 @@ func prepareSiteWorkloadConnection(t *testing.T, profile cloud.KubernetesSitePro
 	scheduleResponse(t, api, http.MethodPatch, siteWriteAccountPath, summaryAdmin, `"2"`, `{"action":"enable-write"}`, http.StatusOK)
 	profile.CredentialRevision = 3
 	writerPath := filepath.Join(filepath.Dir(path), "workload-writer.json")
+	writerTokenPath := filepath.Join(filepath.Dir(path), "workload-writer-token")
+	if err := os.WriteFile(writerTokenPath, []byte(writerToken), 0600); err != nil {
+		t.Fatal(err)
+	}
 	remote, _ := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
 	writer := cloud.ClusterWorkloadProfile{CloudIdentity: remote, CredentialRevision: profile.CredentialRevision, Config: profile.Config}
-	writer.Token = writerToken
+	writer.Token, writer.TokenFile = "", writerTokenPath
 	if action == "scale" {
 		profile.ScaleWriter = writerPath
 		saveWorkloadProfile(t, writerPath, cloud.WorkloadScaleProfile{ClusterWorkloadProfile: writer, MaxReplicas: 8})

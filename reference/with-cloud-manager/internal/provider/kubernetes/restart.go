@@ -30,6 +30,9 @@ func NewWorkloadRestartClient(reader Config, writer *Config) (*WorkloadRestartCl
 		if err != nil {
 			return nil, err
 		}
+		if readClient.config.SharesBearerCredential(client.writer.config) {
+			return nil, &provider.Failure{Kind: provider.Unauthorized}
+		}
 	}
 	return client, nil
 }

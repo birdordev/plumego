@@ -28,6 +28,10 @@ func connectWorkloadRestarter(ctx context.Context, binding identity.CloudAccount
 	if err := LoadPrivateProfile(writerPath, &writer); err != nil {
 		return nil, err
 	}
+	writer.Config, err = writer.WithResolvedBearerToken()
+	if err != nil {
+		return nil, err
+	}
 	if writer.CloudIdentity != binding.RemoteIdentity || writer.CredentialRevision != binding.Revision ||
 		!workloadWriteBindingMatches(reader.Config, writer.Config) {
 		return nil, identity.ErrForbidden

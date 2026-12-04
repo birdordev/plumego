@@ -2,7 +2,6 @@ package kubernetes
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -38,8 +37,11 @@ func NewPodEvictionClient(config Config, site string, writer *PodEvictionWriter)
 	if writer == nil {
 		return client, nil
 	}
-	if len(writer.Nodes) == 0 || len(writer.Nodes) > provider.MaxClusterNodes ||
-		subtle.ConstantTimeCompare([]byte(config.Token), []byte(writer.Token)) == 1 {
+	writeConfig, err := reader.config.WithBearerToken(writer.Token, "")
+	if err != nil {
+		return nil, err
+	}
+	if len(writer.Nodes) == 0 || len(writer.Nodes) > provider.MaxClusterNodes || reader.config.SharesBearerCredential(writeConfig) {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
 	client.nodes = make(map[string]struct{}, len(writer.Nodes))
@@ -54,8 +56,8 @@ func NewPodEvictionClient(config Config, site string, writer *PodEvictionWriter)
 			return nil, &provider.Failure{Kind: provider.Unauthorized}
 		}
 	}
-	config.Token, config.Namespaces = writer.Token, writer.Namespaces
-	client.writer, err = NewClient(config)
+	writeConfig.Namespaces = writer.Namespaces
+	client.writer, err = NewClient(writeConfig)
 	if err != nil {
 		return nil, err
 	}

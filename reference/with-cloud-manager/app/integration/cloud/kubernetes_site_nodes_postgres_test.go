@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -27,8 +28,17 @@ func TestAcceptanceKubernetesSiteNodes(t *testing.T) {
 		fixture.serve(t, w, r)
 	})))
 	profile.NodeReader = filepath.Join(filepath.Dir(path), "nodes.json")
+	profile.TokenFile = filepath.Join(filepath.Dir(path), "cluster-token")
+	if err := os.WriteFile(profile.TokenFile, []byte(profile.Token), 0600); err != nil {
+		t.Fatal(err)
+	}
+	profile.Token = ""
 	saveWorkloadProfile(t, path, profile)
-	nodes := cloud.SiteNodeProfile{CloudIdentity: "kubernetes-site:anchor-uid:dev-local", CredentialRevision: 2, Token: nodeBearer}
+	nodes := cloud.SiteNodeProfile{CloudIdentity: "kubernetes-site:anchor-uid:dev-local", CredentialRevision: 2,
+		TokenFile: filepath.Join(filepath.Dir(path), "nodes-token")}
+	if err := os.WriteFile(nodes.TokenFile, []byte(nodeBearer+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	saveWorkloadProfile(t, profile.NodeReader, nodes)
 	scheduleResponse(t, api, http.MethodPost, projectBudgetRoot+"/cloud-accounts", summaryAdmin, "",
 		`{"id":"dev-kube","provider":"kubernetes-site","credential_ref":"`+ref+`"}`, http.StatusCreated)

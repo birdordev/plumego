@@ -28,8 +28,8 @@ type KubernetesSiteProfile struct {
 }
 
 func RunKubernetesSite(ctx context.Context, db *sql.DB, args []string, path string) error {
-	var profile KubernetesSiteProfile
-	if err := LoadPrivateProfile(path, &profile); err != nil {
+	profile, err := loadKubernetesSiteProfile(path)
+	if err != nil {
 		return err
 	}
 	if len(args) == 5 && (args[3] != profile.Site || args[4] != string(provider.KubernetesCluster)) {
@@ -53,6 +53,19 @@ func RunKubernetesSite(ctx context.Context, db *sql.DB, args []string, path stri
 		}
 		return client, nil
 	})
+}
+
+func loadKubernetesSiteProfile(path string) (KubernetesSiteProfile, error) {
+	var profile KubernetesSiteProfile
+	if err := LoadPrivateProfile(path, &profile); err != nil {
+		return KubernetesSiteProfile{}, err
+	}
+	config, err := profile.WithResolvedBearerToken()
+	if err != nil {
+		return KubernetesSiteProfile{}, err
+	}
+	profile.Config = config
+	return profile, nil
 }
 
 func (p KubernetesSiteProfile) matches(binding identity.CloudAccountBinding, remoteIdentity string, verification bool) bool {
@@ -79,8 +92,8 @@ func scheduledKubernetesSite(db *sql.DB, task controller.Task, profile Kubernete
 }
 
 func loadScheduledKubernetesSite(ctx context.Context, db *sql.DB, task controller.Task, path string) (KubernetesSiteProfile, error) {
-	var profile KubernetesSiteProfile
-	if err := LoadPrivateProfile(path, &profile); err != nil {
+	profile, err := loadKubernetesSiteProfile(path)
+	if err != nil {
 		return KubernetesSiteProfile{}, err
 	}
 	binding, err := scheduledCloudBinding(ctx, db, task, profile.Ref)

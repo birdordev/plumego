@@ -2,7 +2,6 @@ package cloud
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -83,8 +82,8 @@ func connectNodeDrainSite(binding identity.CloudAccountBinding, path, region, cl
 }
 
 func loadNodeDrainConfig(binding identity.CloudAccountBinding, path, region, cluster string) (KubernetesSiteProfile, kubernetes.Config, error) {
-	var site KubernetesSiteProfile
-	if err := LoadPrivateProfile(path, &site); err != nil {
+	site, err := loadKubernetesSiteProfile(path)
+	if err != nil {
 		return KubernetesSiteProfile{}, kubernetes.Config{}, err
 	}
 	remote, valid := provider.KubernetesSiteIdentity(site.Site, site.IdentityUID)
@@ -99,11 +98,15 @@ func loadNodeDrainConfig(binding identity.CloudAccountBinding, path, region, clu
 	if err := LoadPrivateProfile(readerPath, &reader); err != nil {
 		return KubernetesSiteProfile{}, kubernetes.Config{}, err
 	}
-	if reader.CloudIdentity != remote || reader.CredentialRevision != binding.Revision ||
-		subtle.ConstantTimeCompare([]byte(site.Token), []byte(reader.Token)) == 1 {
+	if reader.CloudIdentity != remote || reader.CredentialRevision != binding.Revision {
 		return KubernetesSiteProfile{}, kubernetes.Config{}, identity.ErrForbidden
 	}
-	config := site.Config
-	config.Token = reader.Token
+	config, err := site.WithBearerToken(reader.Token, reader.TokenFile)
+	if err != nil {
+		return KubernetesSiteProfile{}, kubernetes.Config{}, err
+	}
+	if site.SharesBearerCredential(config) {
+		return KubernetesSiteProfile{}, kubernetes.Config{}, identity.ErrForbidden
+	}
 	return site, config, nil
 }

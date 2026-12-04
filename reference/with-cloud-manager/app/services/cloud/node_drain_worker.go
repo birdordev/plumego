@@ -1,7 +1,6 @@
 package cloud
 
 import (
-	"crypto/subtle"
 	"path/filepath"
 
 	"with-cloud-manager/internal/identity"
@@ -36,10 +35,16 @@ func connectNodeDrainer(binding identity.CloudAccountBinding, path, region, clus
 	if err := LoadPrivateProfile(writerPath, &writer); err != nil {
 		return nil, err
 	}
-	if writer.CloudIdentity != binding.RemoteIdentity || writer.CredentialRevision != binding.Revision ||
-		subtle.ConstantTimeCompare([]byte(site.Token), []byte(writer.Token)) == 1 {
+	if writer.CloudIdentity != binding.RemoteIdentity || writer.CredentialRevision != binding.Revision {
+		return nil, identity.ErrForbidden
+	}
+	credential, err := site.WithBearerToken(writer.Token, writer.TokenFile)
+	if err != nil {
+		return nil, err
+	}
+	if site.SharesBearerCredential(credential) || config.SharesBearerCredential(credential) {
 		return nil, identity.ErrForbidden
 	}
 	return kubernetes.NewPodEvictionClient(config, site.Site,
-		&kubernetes.PodEvictionWriter{Token: writer.Token, Namespaces: writer.Namespaces, Nodes: writer.Nodes})
+		&kubernetes.PodEvictionWriter{Token: credential.Token, Namespaces: writer.Namespaces, Nodes: writer.Nodes})
 }

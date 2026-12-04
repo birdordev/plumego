@@ -25,9 +25,11 @@ type Config struct {
 	Endpoint          string   `json:"endpoint"`
 	CA                string   `json:"ca_pem"`
 	Token             string   `json:"bearer_token"`
+	TokenFile         string   `json:"bearer_token_file,omitempty"`
 	IdentityNamespace string   `json:"identity_namespace"`
 	IdentityUID       string   `json:"identity_uid"`
 	Namespaces        []string `json:"namespaces"`
+	tokenSource       *bearerFileSource
 }
 
 type Client struct {
@@ -43,7 +45,7 @@ var bearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
 func NewClient(cfg Config) (*Client, error) {
 	endpoint, err := url.Parse(cfg.Endpoint)
-	if err != nil || strings.Contains(cfg.Endpoint, "#") || !validEndpoint(endpoint) || len(cfg.Token) > 8192 || !bearerToken.MatchString(cfg.Token) ||
+	if err != nil || strings.Contains(cfg.Endpoint, "#") || !validEndpoint(endpoint) ||
 		!provider.ValidWorkloadNamespace(cfg.IdentityNamespace) || !provider.ValidWorkloadUID(cfg.IdentityUID) ||
 		len(cfg.Namespaces) == 0 || len(cfg.Namespaces) > maxNamespaces {
 		return nil, errors.New("invalid Kubernetes workload profile")
@@ -58,6 +60,10 @@ func NewClient(cfg Config) (*Client, error) {
 	roots := x509.NewCertPool()
 	if len(cfg.CA) > 24<<10 || !roots.AppendCertsFromPEM([]byte(cfg.CA)) {
 		return nil, errors.New("invalid Kubernetes workload CA")
+	}
+	cfg, err = cfg.WithResolvedBearerToken()
+	if err != nil {
+		return nil, err
 	}
 	cfg.Namespaces = append([]string(nil), cfg.Namespaces...)
 	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}

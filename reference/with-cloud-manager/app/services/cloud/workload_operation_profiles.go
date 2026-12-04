@@ -2,7 +2,6 @@ package cloud
 
 import (
 	"context"
-	"crypto/subtle"
 	"path/filepath"
 	"slices"
 
@@ -46,12 +45,14 @@ func loadWorkloadReaderProfile(ctx context.Context, binding identity.CloudAccoun
 	if reader.CloudIdentity != binding.RemoteIdentity || reader.CredentialRevision != binding.Revision {
 		return paths, reader, identity.ErrForbidden
 	}
-	return paths, reader, nil
+	var err error
+	reader.Config, err = reader.WithResolvedBearerToken()
+	return paths, reader, err
 }
 
 func loadKubernetesSiteWorkloadReader(binding identity.CloudAccountBinding, path, region, cluster string) (workloadProfilePaths, ClusterWorkloadProfile, error) {
-	var profile KubernetesSiteProfile
-	if err := LoadPrivateProfile(path, &profile); err != nil {
+	profile, err := loadKubernetesSiteProfile(path)
+	if err != nil {
 		return workloadProfilePaths{}, ClusterWorkloadProfile{}, err
 	}
 	remote, valid := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
@@ -66,7 +67,7 @@ func loadKubernetesSiteWorkloadReader(binding identity.CloudAccountBinding, path
 func workloadWriteBindingMatches(reader, writer kubernetes.Config) bool {
 	if reader.Endpoint != writer.Endpoint || reader.CA != writer.CA ||
 		reader.IdentityNamespace != writer.IdentityNamespace || reader.IdentityUID != writer.IdentityUID ||
-		subtle.ConstantTimeCompare([]byte(reader.Token), []byte(writer.Token)) == 1 {
+		reader.SharesBearerCredential(writer) {
 		return false
 	}
 	for _, namespace := range writer.Namespaces {

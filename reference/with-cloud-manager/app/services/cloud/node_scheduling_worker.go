@@ -1,7 +1,6 @@
 package cloud
 
 import (
-	"crypto/subtle"
 	"path/filepath"
 
 	"with-cloud-manager/internal/identity"
@@ -15,8 +14,8 @@ type SiteNodeWriterProfile struct {
 }
 
 func connectNodeScheduler(binding identity.CloudAccountBinding, path, region, cluster string, dispatch bool) (*kubernetes.NodeSchedulingClient, error) {
-	var site KubernetesSiteProfile
-	if err := LoadPrivateProfile(path, &site); err != nil {
+	site, err := loadKubernetesSiteProfile(path)
+	if err != nil {
 		return nil, err
 	}
 	remote, ok := provider.KubernetesSiteIdentity(site.Site, site.IdentityUID)
@@ -42,9 +41,15 @@ func connectNodeScheduler(binding identity.CloudAccountBinding, path, region, cl
 	if err := LoadPrivateProfile(writerPath, &writer); err != nil {
 		return nil, err
 	}
-	if writer.CloudIdentity != remote || writer.CredentialRevision != binding.Revision ||
-		subtle.ConstantTimeCompare([]byte(site.Token), []byte(writer.Token)) == 1 {
+	if writer.CloudIdentity != remote || writer.CredentialRevision != binding.Revision {
 		return nil, identity.ErrForbidden
 	}
-	return kubernetes.NewNodeSchedulingClient(reader, &kubernetes.NodeSchedulingWriter{Token: writer.Token, Names: writer.Nodes})
+	credential, err := site.WithBearerToken(writer.Token, writer.TokenFile)
+	if err != nil {
+		return nil, err
+	}
+	if site.SharesBearerCredential(credential) || reader.SharesBearerCredential(credential) {
+		return nil, identity.ErrForbidden
+	}
+	return kubernetes.NewNodeSchedulingClient(reader, &kubernetes.NodeSchedulingWriter{Token: credential.Token, Names: writer.Nodes})
 }

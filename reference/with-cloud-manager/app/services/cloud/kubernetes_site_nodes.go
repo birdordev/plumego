@@ -2,7 +2,6 @@ package cloud
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"path/filepath"
 
@@ -17,6 +16,7 @@ type SiteNodeProfile struct {
 	CloudIdentity      string `json:"cloud_identity"`
 	CredentialRevision int64  `json:"credential_revision"`
 	Token              string `json:"bearer_token"`
+	TokenFile          string `json:"bearer_token_file,omitempty"`
 }
 
 func prepareScheduledSiteNodes(ctx context.Context, db *sql.DB, task controller.Task, path string) (controller.Publish, error) {
@@ -51,11 +51,15 @@ func loadSiteNodeReader(profile KubernetesSiteProfile) (kubernetes.Config, error
 		return kubernetes.Config{}, err
 	}
 	identity, _ := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
-	if reader.CloudIdentity != identity || reader.CredentialRevision != profile.CredentialRevision ||
-		subtle.ConstantTimeCompare([]byte(profile.Token), []byte(reader.Token)) == 1 {
+	if reader.CloudIdentity != identity || reader.CredentialRevision != profile.CredentialRevision {
 		return kubernetes.Config{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	config := profile.Config
-	config.Token = reader.Token
+	config, err := profile.WithBearerToken(reader.Token, reader.TokenFile)
+	if err != nil {
+		return kubernetes.Config{}, err
+	}
+	if profile.SharesBearerCredential(config) {
+		return kubernetes.Config{}, &provider.Failure{Kind: provider.Unauthorized}
+	}
 	return config, nil
 }

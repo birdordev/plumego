@@ -31,7 +31,11 @@
 | 锚点 | `namespaces` 的 `get`，`resourceNames` 限定到锚点名称 |
 | 每个采集命名空间 | `apps` 的 `deployments`、`statefulsets`、`daemonsets`，以及 `batch` 的 `jobs`、`cronjobs`，授权 `list` 和 `watch` |
 
-资源权限使用命名空间内的 RoleBinding。对采集身份签发短时 TokenRequest 凭据，维护私有配置中的凭据更新。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [ServiceAccount 凭据](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/)
+资源权限使用命名空间内的 RoleBinding。建议为采集身份使用短时 TokenRequest 凭据。私有配置可填写 `bearer_token`，也可改用绝对路径 `bearer_token_file`，例如将 Pod 中 `serviceAccountToken` 投射卷内的令牌路径配置给控制器。两种字段择一，令牌须为仅文件所有者可读的常规文件。投射卷应以目录挂载，`subPath` 单文件挂载无法接收更新。支持挂载目录内的符号链接更新，机房外的控制器也可由站点凭据代理原子替换私有令牌文件。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [Kubernetes 投射令牌](https://kubernetes.io/docs/concepts/storage/projected-volumes/#serviceaccounttoken-projected-volumes)
+
+CLI、控制器和 Worker 在每轮创建 Kubernetes 客户端时读取一次令牌。文件不存在、权限过宽或内容无效时，该轮以失败结束。下一轮读取更新后的文件。同一 ServiceAccount 在原有授权范围内自动续签时，无须改写 JSON 或推进平台凭据版本。撤销旧权限、变更服务身份或调整采集范围时，仍按账号凭据轮换流程执行。
+
+独立节点读取、节点调度、驱逐预检、驱逐执行、扩缩容和重启配置也可使用 `bearer_token_file`。各角色继续使用独立 ServiceAccount 和文件。云管在出站前核对实际令牌，并拒绝把已读取的同一令牌文件作为另一角色的凭据。
 
 ```sh
 export CLOUD_MANAGER_KUBERNETES_SITE_PROFILE=/run/secrets/cloud-manager/dev-k3s.json
@@ -278,7 +282,7 @@ JSON
 
 订阅检查点、公开快照和计划完成状态在同一事务中写入。提交时核对父集群、凭据版本和读取时的快照基线，并在锁定计划后和提交前用数据库时钟复查租约。等待计划锁或工作负载锁期间到期时，整批回滚，接管控制器从最后提交的书签继续订阅。只有书签或游标变化时，保留公开快照标识和内容的 `observed_at`，避免在翻页中途无故换代。手动全量刷新会生成新快照，下一轮订阅重新建立检查点。
 
-持续订阅按端点、信任根、集群锚点、命名空间白名单及采集凭据指纹绑定检查点。升级后的首次订阅和 Bearer Token 更新后的首次订阅会逐集合重新获取完整列表，再正式续订。新令牌的 List 授权不足时，该轮失败并保留上一份完整快照。撤销旧授权或变更采集范围时，推进平台云账号凭据版本可立即隐藏旧快照，并屏蔽旧执行者发布。数据库保存绑定摘要，令牌保留在私有配置中。
+持续订阅按端点、信任根、集群锚点、命名空间白名单及采集凭据指纹绑定检查点。升级后的首次订阅和 Bearer Token 更新后的首次订阅会逐集合重新获取完整列表，再正式续订。新令牌的 List 授权不足时，该轮失败并保留上一份完整快照。撤销旧授权或变更采集范围时，推进平台云账号凭据版本可立即隐藏旧快照，并屏蔽旧执行者发布。数据库保存绑定摘要，令牌留在私有配置或令牌文件中。
 
 在工作负载抽屉可查看并手动刷新订阅状态。API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/workloads/status?account=…&region=…`，CLI 复用同一只读接口。
 
