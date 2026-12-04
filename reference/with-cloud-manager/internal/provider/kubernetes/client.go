@@ -22,13 +22,14 @@ import (
 )
 
 type Config struct {
-	Endpoint          string   `json:"endpoint"`
-	CA                string   `json:"ca_pem"`
-	Token             string   `json:"bearer_token"`
-	TokenFile         string   `json:"bearer_token_file,omitempty"`
-	IdentityNamespace string   `json:"identity_namespace"`
-	IdentityUID       string   `json:"identity_uid"`
-	Namespaces        []string `json:"namespaces"`
+	Endpoint          string                 `json:"endpoint"`
+	CA                string                 `json:"ca_pem"`
+	Token             string                 `json:"bearer_token"`
+	TokenFile         string                 `json:"bearer_token_file,omitempty"`
+	ServiceAccount    *ServiceAccountBinding `json:"service_account,omitempty"`
+	IdentityNamespace string                 `json:"identity_namespace"`
+	IdentityUID       string                 `json:"identity_uid"`
+	Namespaces        []string               `json:"namespaces"`
 	tokenSource       *bearerFileSource
 }
 
@@ -64,6 +65,10 @@ func NewClient(cfg Config) (*Client, error) {
 	cfg, err = cfg.WithResolvedBearerToken()
 	if err != nil {
 		return nil, err
+	}
+	if cfg.ServiceAccount != nil {
+		binding := *cfg.ServiceAccount
+		cfg.ServiceAccount = &binding
 	}
 	cfg.Namespaces = append([]string(nil), cfg.Namespaces...)
 	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
@@ -142,8 +147,8 @@ func (c *Client) sendKubernetesJSON(ctx context.Context, method, path string, qu
 		request.GetBody = nil
 	}
 	request.Header.Set("Authorization", "Bearer "+c.config.Token)
-	if c.beforeRead != nil && (method == http.MethodGet || (method == http.MethodPost && path == scaleAccessReviewPath)) {
-		if err := c.beforeRead(ctx, path == "/api/v1/namespaces/"+c.config.IdentityNamespace); err != nil {
+	if c.beforeRead != nil && (method == http.MethodGet || (method == http.MethodPost && (path == scaleAccessReviewPath || path == selfSubjectReviewPath))) {
+		if err := c.beforeRead(ctx, path == selfSubjectReviewPath || path == "/api/v1/namespaces/"+c.config.IdentityNamespace); err != nil {
 			return nil, err
 		}
 	}

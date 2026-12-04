@@ -154,6 +154,11 @@ func workloadObjectPath(target provider.WorkloadScaleTarget) string {
 }
 
 func (c *Client) checkIdentity(ctx context.Context) error {
+	if account := c.config.ServiceAccount; account != nil {
+		if err := c.checkServiceAccount(ctx, *account); err != nil {
+			return err
+		}
+	}
 	var ns struct {
 		typeMeta
 		Metadata objectMeta `json:"metadata"`

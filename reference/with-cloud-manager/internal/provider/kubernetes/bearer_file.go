@@ -20,6 +20,9 @@ type bearerFileSource struct {
 
 // WithResolvedBearerToken 为本次采集或操作固定凭据，避免在同一轮读取中混用权限。
 func (cfg Config) WithResolvedBearerToken() (Config, error) {
+	if cfg.ServiceAccount != nil && !cfg.ServiceAccount.valid() {
+		return Config{}, errInvalidBearer
+	}
 	if cfg.TokenFile != "" {
 		if cfg.Token != "" || !filepath.IsAbs(cfg.TokenFile) {
 			return Config{}, errInvalidBearer
@@ -36,17 +39,22 @@ func (cfg Config) WithResolvedBearerToken() (Config, error) {
 	return cfg, nil
 }
 
-func (cfg Config) WithBearerToken(token, tokenFile string) (Config, error) {
+func (cfg Config) WithBearerCredential(token, tokenFile string, account *ServiceAccountBinding) (Config, error) {
 	cfg.Token, cfg.TokenFile, cfg.tokenSource = token, tokenFile, nil
+	cfg.ServiceAccount = account
 	return cfg.WithResolvedBearerToken()
 }
 
-func (cfg Config) SharesBearerCredential(other Config) bool {
-	if subtle.ConstantTimeCompare([]byte(cfg.Token), []byte(other.Token)) == 1 {
-		return true
+func (cfg Config) IndependentBearerCredential(other Config) bool {
+	a, b := cfg.ServiceAccount, other.ServiceAccount
+	if (a == nil) != (b == nil) || (a != nil && (a.UID == b.UID || a.username() == b.username())) {
+		return false
 	}
-	a, b := cfg.tokenSource, other.tokenSource
-	return a != nil && b != nil && (a.path == b.path || os.SameFile(a.info, b.info))
+	if subtle.ConstantTimeCompare([]byte(cfg.Token), []byte(other.Token)) == 1 {
+		return false
+	}
+	first, second := cfg.tokenSource, other.tokenSource
+	return first == nil || second == nil || (first.path != second.path && !os.SameFile(first.info, second.info))
 }
 
 func readBearerFile(path string) (string, *bearerFileSource, error) {

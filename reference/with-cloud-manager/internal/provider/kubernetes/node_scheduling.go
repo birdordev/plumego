@@ -12,8 +12,9 @@ import (
 const nodeSchedulingAnnotation = "cloud-manager.plumego.io/node-scheduling-operation"
 
 type NodeSchedulingWriter struct {
-	Token string
-	Names []string
+	Token          string
+	ServiceAccount *ServiceAccountBinding
+	Names          []string
 }
 
 type NodeSchedulingClient struct {
@@ -32,11 +33,11 @@ func NewNodeSchedulingClient(reader Config, writer *NodeSchedulingWriter) (*Node
 	if writer == nil {
 		return client, nil
 	}
-	writeConfig, err := readClient.config.WithBearerToken(writer.Token, "")
+	writeConfig, err := readClient.config.WithBearerCredential(writer.Token, "", writer.ServiceAccount)
 	if err != nil {
 		return nil, err
 	}
-	if len(writer.Names) == 0 || len(writer.Names) > provider.MaxClusterNodes || readClient.config.SharesBearerCredential(writeConfig) {
+	if len(writer.Names) == 0 || len(writer.Names) > provider.MaxClusterNodes || !readClient.config.IndependentBearerCredential(writeConfig) {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
 	client.allowed = make(map[string]struct{}, len(writer.Names))

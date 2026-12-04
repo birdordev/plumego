@@ -38,13 +38,13 @@ func connectNodeDrainer(binding identity.CloudAccountBinding, path, region, clus
 	if writer.CloudIdentity != binding.RemoteIdentity || writer.CredentialRevision != binding.Revision {
 		return nil, identity.ErrForbidden
 	}
-	credential, err := site.WithBearerToken(writer.Token, writer.TokenFile)
+	credential, err := site.WithBearerCredential(writer.Token, writer.TokenFile, writer.ServiceAccount)
 	if err != nil {
 		return nil, err
 	}
-	if site.SharesBearerCredential(credential) || config.SharesBearerCredential(credential) {
+	if !site.IndependentBearerCredential(credential) || !config.IndependentBearerCredential(credential) {
 		return nil, identity.ErrForbidden
 	}
 	return kubernetes.NewPodEvictionClient(config, site.Site,
-		&kubernetes.PodEvictionWriter{Token: credential.Token, Namespaces: writer.Namespaces, Nodes: writer.Nodes})
+		&kubernetes.PodEvictionWriter{Token: credential.Token, ServiceAccount: credential.ServiceAccount, Namespaces: writer.Namespaces, Nodes: writer.Nodes})
 }

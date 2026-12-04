@@ -101,11 +101,11 @@ func loadNodeDrainConfig(binding identity.CloudAccountBinding, path, region, clu
 	if reader.CloudIdentity != remote || reader.CredentialRevision != binding.Revision {
 		return KubernetesSiteProfile{}, kubernetes.Config{}, identity.ErrForbidden
 	}
-	config, err := site.WithBearerToken(reader.Token, reader.TokenFile)
+	config, err := site.WithBearerCredential(reader.Token, reader.TokenFile, reader.ServiceAccount)
 	if err != nil {
 		return KubernetesSiteProfile{}, kubernetes.Config{}, err
 	}
-	if site.SharesBearerCredential(config) {
+	if !site.IndependentBearerCredential(config) {
 		return KubernetesSiteProfile{}, kubernetes.Config{}, identity.ErrForbidden
 	}
 	return site, config, nil

@@ -11,10 +11,23 @@ import (
 
 func TestScaleStatefulSetChecksNamespaceAndLimits(t *testing.T) {
 	var calls, replicas atomic.Int32
+	var writerUsesReaderIdentity atomic.Bool
+	readerBinding := ServiceAccountBinding{Namespace: "work", Name: "reader", UID: "reader-object-uid"}
+	writerBinding := ServiceAccountBinding{Namespace: "work", Name: "writer", UID: "writer-object-uid"}
+	const writerToken = "fixture-scale-write-token"
 	replicas.Store(2)
 	cfg := fixtureConfig(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == selfSubjectReviewPath {
+			account := readerBinding
+			if r.Header.Get("Authorization") == "Bearer "+writerToken && !writerUsesReaderIdentity.Load() {
+				account = writerBinding
+			}
+			writeWatchFixture(t, w, map[string]any{"kind": "SelfSubjectReview", "apiVersion": selfSubjectReviewVersion,
+				"status": map[string]any{"userInfo": map[string]string{"username": account.username(), "uid": account.UID}}})
+			return
+		}
 		if r.URL.Path == "/api/v1/namespaces/anchor" {
 			writeWatchFixture(t, w, map[string]any{"kind": "Namespace", "apiVersion": "v1",
 				"metadata": map[string]string{"name": "anchor", "uid": "anchor-fixture-uid"}})
@@ -47,8 +60,9 @@ func TestScaleStatefulSetChecksNamespaceAndLimits(t *testing.T) {
 			"metadata": map[string]string{"name": "queue", "namespace": "work", "uid": "uid-fixture", "resourceVersion": "52"},
 			"spec":     map[string]int32{"replicas": replicas.Load()}})
 	}))
+	cfg.ServiceAccount = &readerBinding
 	writer := cfg
-	writer.Token = "fixture-scale-write-token"
+	writer.Token, writer.ServiceAccount = writerToken, &writerBinding
 	client, err := NewScaleClient(cfg, &ScaleWriterConfig{Config: writer, MaxReplicas: 4})
 	if err != nil {
 		t.Fatal(err)
@@ -65,8 +79,14 @@ func TestScaleStatefulSetChecksNamespaceAndLimits(t *testing.T) {
 		t.Fatalf("scale limit failed: %v", err)
 	}
 	change.Desired = 3
+	writerUsesReaderIdentity.Store(true)
+	if send, err := client.PrepareWorkloadScale(t.Context(), change, provider.WorkloadDispatch{}); !provider.IsFailure(err, provider.Unauthorized) || send != nil || replicas.Load() != 2 {
+		t.Fatalf("writer with the reader identity was allowed to prepare a write: %v", err)
+	}
+	writerUsesReaderIdentity.Store(false)
+	calls.Store(0)
 	send, err := client.PrepareWorkloadScale(t.Context(), change, provider.WorkloadDispatch{})
-	if err != nil || send == nil || calls.Load() != 4 {
+	if err != nil || send == nil || calls.Load() != 6 {
 		t.Fatalf("valid StatefulSet scale preflight failed: %v", err)
 	}
 	if _, err := send(t.Context()); err != nil || replicas.Load() != 3 {
@@ -77,10 +97,10 @@ func TestScaleStatefulSetChecksNamespaceAndLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer readOnly.CloseIdleConnections()
-	if send, err := readOnly.PrepareWorkloadScale(t.Context(), change, provider.WorkloadDispatch{}); !provider.IsFailure(err, provider.Unsupported) || send != nil || calls.Load() != 5 {
+	if send, err := readOnly.PrepareWorkloadScale(t.Context(), change, provider.WorkloadDispatch{}); !provider.IsFailure(err, provider.Unsupported) || send != nil || calls.Load() != 7 {
 		t.Fatalf("read-only client attempted to prepare a write: %v", err)
 	}
-	if observed, err := readOnly.ObserveWorkloadScale(t.Context(), change); err != nil || observed != provider.ActionSucceeded || calls.Load() != 7 {
+	if observed, err := readOnly.ObserveWorkloadScale(t.Context(), change); err != nil || observed != provider.ActionSucceeded || calls.Load() != 10 {
 		t.Fatalf("StatefulSet scale was not observed: %s %v", observed, err)
 	}
 }

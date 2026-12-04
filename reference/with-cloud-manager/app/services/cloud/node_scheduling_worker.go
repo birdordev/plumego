@@ -44,12 +44,14 @@ func connectNodeScheduler(binding identity.CloudAccountBinding, path, region, cl
 	if writer.CloudIdentity != remote || writer.CredentialRevision != binding.Revision {
 		return nil, identity.ErrForbidden
 	}
-	credential, err := site.WithBearerToken(writer.Token, writer.TokenFile)
+	credential, err := site.WithBearerCredential(writer.Token, writer.TokenFile, writer.ServiceAccount)
 	if err != nil {
 		return nil, err
 	}
-	if site.SharesBearerCredential(credential) || reader.SharesBearerCredential(credential) {
+	if !site.IndependentBearerCredential(credential) || !reader.IndependentBearerCredential(credential) {
 		return nil, identity.ErrForbidden
 	}
-	return kubernetes.NewNodeSchedulingClient(reader, &kubernetes.NodeSchedulingWriter{Token: credential.Token, Names: writer.Nodes})
+	return kubernetes.NewNodeSchedulingClient(reader, &kubernetes.NodeSchedulingWriter{
+		Token: credential.Token, ServiceAccount: credential.ServiceAccount, Names: writer.Nodes,
+	})
 }

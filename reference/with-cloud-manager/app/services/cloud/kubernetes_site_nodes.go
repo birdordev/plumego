@@ -13,10 +13,11 @@ import (
 )
 
 type SiteNodeProfile struct {
-	CloudIdentity      string `json:"cloud_identity"`
-	CredentialRevision int64  `json:"credential_revision"`
-	Token              string `json:"bearer_token"`
-	TokenFile          string `json:"bearer_token_file,omitempty"`
+	CloudIdentity      string                            `json:"cloud_identity"`
+	CredentialRevision int64                             `json:"credential_revision"`
+	Token              string                            `json:"bearer_token"`
+	TokenFile          string                            `json:"bearer_token_file,omitempty"`
+	ServiceAccount     *kubernetes.ServiceAccountBinding `json:"service_account,omitempty"`
 }
 
 func prepareScheduledSiteNodes(ctx context.Context, db *sql.DB, task controller.Task, path string) (controller.Publish, error) {
@@ -54,11 +55,11 @@ func loadSiteNodeReader(profile KubernetesSiteProfile) (kubernetes.Config, error
 	if reader.CloudIdentity != identity || reader.CredentialRevision != profile.CredentialRevision {
 		return kubernetes.Config{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	config, err := profile.WithBearerToken(reader.Token, reader.TokenFile)
+	config, err := profile.WithBearerCredential(reader.Token, reader.TokenFile, reader.ServiceAccount)
 	if err != nil {
 		return kubernetes.Config{}, err
 	}
-	if profile.SharesBearerCredential(config) {
+	if !profile.IndependentBearerCredential(config) {
 		return kubernetes.Config{}, &provider.Failure{Kind: provider.Unauthorized}
 	}
 	return config, nil

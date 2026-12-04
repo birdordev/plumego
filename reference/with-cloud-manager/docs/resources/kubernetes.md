@@ -37,6 +37,10 @@ CLI、控制器和 Worker 在每轮创建 Kubernetes 客户端时读取一次令
 
 独立节点读取、节点调度、驱逐预检、驱逐执行、扩缩容和重启配置也可使用 `bearer_token_file`。各角色继续使用独立 ServiceAccount 和文件。云管在出站前核对实际令牌，并拒绝把已读取的同一令牌文件作为另一角色的凭据。
 
+Kubernetes 1.28 及以上建议在站点及各角色的私有配置中填写 `"service_account": {"namespace":"cloud-manager","name":"inventory-reader","uid":"<ServiceAccount UID>"}`。用 `kubectl -n cloud-manager get serviceaccount inventory-reader -o jsonpath='{.metadata.uid}'` 获取 UID。云管用本轮令牌调用 `authentication.k8s.io/v1` 的 `SelfSubjectReview`，同时核对 API Server 识别的名称和 UID，再检查集群锚点。该接口通常由 Kubernetes 的 `system:basic-user` ClusterRole 授权，请求计入身份读取预算。 [Kubernetes 客户端身份查询](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#api-access-to-authentication-information-for-a-client)
+
+启用后，与站点或读者配对的角色也须配置自己的 ServiceAccount。两份由同一 ServiceAccount 签发的令牌不能分别作为读写凭据。令牌误换成另一账户或 ServiceAccount 被同名重建时，采集保留上轮完整快照，写任务无法通过派发校验。同一对象的令牌续签可以继续热轮换。更改绑定会让工作负载订阅重新列举。
+
 ```sh
 export CLOUD_MANAGER_KUBERNETES_SITE_PROFILE=/run/secrets/cloud-manager/dev-k3s.json
 cloud-manager verify-kubernetes-site TENANT dev-k3s

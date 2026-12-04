@@ -40,15 +40,15 @@ func TestProjectedBearerTokenPinsEachClientAndChangesWatchBinding(t *testing.T) 
 	if <-tokens != "Bearer "+testToken || <-tokens != "Bearer fixture-rotated-reader-token" {
 		t.Fatal("a client used a token other than the one pinned at construction")
 	}
-	if first.ObservationBinding() == second.ObservationBinding() || !first.config.SharesBearerCredential(second.config) {
+	if first.ObservationBinding() == second.ObservationBinding() || first.config.IndependentBearerCredential(second.config) {
 		t.Fatal("watch binding or credential source did not follow token rotation")
 	}
 	alias := filepath.Join(root, "other-link")
 	if err := os.Symlink("..data/token", alias); err != nil {
 		t.Fatal(err)
 	}
-	aliasConfig, err := cfg.WithBearerToken("", alias)
-	if err != nil || !second.config.SharesBearerCredential(aliasConfig) {
+	aliasConfig, err := cfg.WithBearerCredential("", alias, nil)
+	if err != nil || second.config.IndependentBearerCredential(aliasConfig) {
 		t.Fatal("a second link to the same credential was treated as independent")
 	}
 	if _, err := NewScaleClient(cfg, &ScaleWriterConfig{Config: aliasConfig, MaxReplicas: 2}); err == nil {

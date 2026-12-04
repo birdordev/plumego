@@ -21,6 +21,10 @@ func (c *Client) ObservationBinding() [32]byte {
 	namespaces := slices.Clone(c.config.Namespaces)
 	slices.Sort(namespaces)
 	fields := append([]string{"kubernetes-workload-watch/v2", c.endpoint, c.config.CA, c.config.IdentityNamespace, c.config.IdentityUID}, namespaces...)
+	if account := c.config.ServiceAccount; account != nil {
+		fields[0] = "kubernetes-workload-watch/v3"
+		fields = append(fields, account.username(), account.UID)
+	}
 	var encoded []byte
 	for _, field := range fields {
 		encoded = binary.AppendUvarint(encoded, uint64(len(field)))

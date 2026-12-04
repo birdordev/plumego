@@ -67,7 +67,7 @@ func loadKubernetesSiteWorkloadReader(binding identity.CloudAccountBinding, path
 func workloadWriteBindingMatches(reader, writer kubernetes.Config) bool {
 	if reader.Endpoint != writer.Endpoint || reader.CA != writer.CA ||
 		reader.IdentityNamespace != writer.IdentityNamespace || reader.IdentityUID != writer.IdentityUID ||
-		reader.SharesBearerCredential(writer) {
+		!reader.IndependentBearerCredential(writer) {
 		return false
 	}
 	for _, namespace := range writer.Namespaces {

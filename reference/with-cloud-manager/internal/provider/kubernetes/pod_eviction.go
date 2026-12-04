@@ -15,9 +15,10 @@ import (
 const podEvictionTimeout = 25 * time.Second
 
 type PodEvictionWriter struct {
-	Token      string
-	Namespaces []string
-	Nodes      []string
+	Token          string
+	ServiceAccount *ServiceAccountBinding
+	Namespaces     []string
+	Nodes          []string
 }
 
 type PodEvictionClient struct {
@@ -37,11 +38,11 @@ func NewPodEvictionClient(config Config, site string, writer *PodEvictionWriter)
 	if writer == nil {
 		return client, nil
 	}
-	writeConfig, err := reader.config.WithBearerToken(writer.Token, "")
+	writeConfig, err := reader.config.WithBearerCredential(writer.Token, "", writer.ServiceAccount)
 	if err != nil {
 		return nil, err
 	}
-	if len(writer.Nodes) == 0 || len(writer.Nodes) > provider.MaxClusterNodes || reader.config.SharesBearerCredential(writeConfig) {
+	if len(writer.Nodes) == 0 || len(writer.Nodes) > provider.MaxClusterNodes || !reader.config.IndependentBearerCredential(writeConfig) {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
 	}
 	client.nodes = make(map[string]struct{}, len(writer.Nodes))

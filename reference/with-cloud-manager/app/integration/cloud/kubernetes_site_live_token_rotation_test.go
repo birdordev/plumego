@@ -21,8 +21,8 @@ func TestAcceptanceLiveKubernetesSiteTokenFileRotation(t *testing.T) {
 		t.Skip("no second short-lived reader token configured")
 	}
 	fixture := loadLiveKubernetesFixture(t)
-	rotated, err := fixture.Reader.WithBearerToken("", rotatedPath)
-	if err != nil || fixture.Reader.SharesBearerCredential(rotated) {
+	rotated, err := fixture.Reader.WithBearerCredential("", rotatedPath, fixture.Reader.ServiceAccount)
+	if err != nil || fixture.Reader.Token == rotated.Token {
 		t.Fatal("expected a second valid short-lived reader token")
 	}
 	root := t.TempDir()
@@ -50,6 +50,19 @@ func TestAcceptanceLiveKubernetesSiteTokenFileRotation(t *testing.T) {
 	waitSiteScheduleOutcome(t, db, schedule.ID, "failure")
 	if current := readSiteWorkloads(t, api, workloads, http.StatusOK); current.Snapshot != before.Snapshot {
 		t.Fatal("unreadable credentials replaced the last complete workload snapshot")
+	}
+	if cfg.ServiceAccount != nil {
+		writeLiveTokenProjection(t, root, "..wrong-service-account", fixture.WriterToken)
+		execBillingSummary(t, db, `UPDATE cmp_inventory_schedules SET next_at=clock_timestamp(),last_outcome=NULL WHERE schedule_id=$1::bigint`, schedule.ID)
+		waitSiteScheduleOutcome(t, db, schedule.ID, "failure")
+		var reason string
+		err := db.QueryRowContext(t.Context(), `SELECT last_failure_reason FROM cmp_inventory_schedules WHERE schedule_id=$1::bigint`, schedule.ID).Scan(&reason)
+		if err != nil || reason != "unauthorized" {
+			t.Fatalf("replaced ServiceAccount failure reason = %q, error = %v", reason, err)
+		}
+		if current := readSiteWorkloads(t, api, workloads, http.StatusOK); current.Snapshot != before.Snapshot {
+			t.Fatal("credentials for a different ServiceAccount replaced the last complete workload snapshot")
+		}
 	}
 
 	writeLiveTokenProjection(t, root, "..rotated", rotated.Token)

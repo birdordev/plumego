@@ -85,6 +85,8 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_ROTATED_TOKEN_FILE=/path/to/private-rotated-t
 
 验收向真实 API Server 发起列表与订阅请求。控制器持续运行，测试先发布完整快照，再用投射卷式的符号链接切换模拟坏令牌，然后换入第二份有效令牌。检查失败轮次保留旧快照，恢复后检查点绑定新令牌，平台凭据代次和内容未变的公开快照编号保持一致。
 
+在私有验收配置的 `reader.service_account` 中填写 `inventory-reader` 的命名空间、名称和 UID，可同时验证 API Server 的身份绑定。同一测试会额外将 `scale-writer` 的有效令牌换入采集路径，核对计划以 `unauthorized` 失败并保留快照，再换回原 ServiceAccount 续签的令牌并恢复。在目标集群运营配置中，为每个启用的写角色填写该角色自己的绑定。
+
 ## 自建集群节点调度验收
 
 ### 在临时集群演练禁用与恢复调度
