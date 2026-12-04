@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,7 +17,7 @@ import (
 const parallelWorkloadWatches = 8
 
 // ObservationBinding restricts resume to the same endpoint, cluster anchor, trust root,
-// namespace set, and collection credential.
+// namespace set, collection credential, and approved management networks.
 func (c *Client) ObservationBinding() [32]byte {
 	namespaces := slices.Clone(c.config.Namespaces)
 	slices.Sort(namespaces)
@@ -24,6 +25,13 @@ func (c *Client) ObservationBinding() [32]byte {
 	if account := c.config.ServiceAccount; account != nil {
 		fields[0] = "kubernetes-workload-watch/v3"
 		fields = append(fields, account.username(), account.UID)
+	}
+	if len(c.endpointNetworks) != 0 {
+		// 保留既有绑定作为子域，区分命名空间、认证模式和管理网策略。
+		fields = append([]string{"kubernetes-workload-watch/networks/v1", strconv.Itoa(len(c.endpointNetworks))}, fields...)
+		for _, network := range c.endpointNetworks {
+			fields = append(fields, network.String())
+		}
 	}
 	var encoded []byte
 	for _, field := range fields {

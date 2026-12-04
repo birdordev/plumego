@@ -11,6 +11,7 @@
   "credential_ref": "redfish/site-a/reader",
   "credential_revision": 2,
   "endpoint": "https://bmc-site-a.example.net",
+  "allowed_endpoint_cidrs": ["10.24.15.0/24"],
   "service_uuid": "6dfa9bd0-98bf-49a1-ad93-a98567937e16",
   "site": "site-a",
   "username": "inventory-reader",
@@ -19,6 +20,8 @@
 ```
 
 `credential_revision` 使用平台账号代次。待校验账号填当前代次加一，新账号从 `1` 开始，因此首次配置填 `2`。已就绪账号填当前代次。轮换凭据、调整账号授权或启停电源写入会推进代次，使用新绑定更新盘点、Worker 和采证各自的私有配置。代次缺失或不符时，平台在连接 BMC 前拒绝该配置。升级部署时，先准备带代次的私有配置和映射，再排空旧控制器和 Worker 并切换至新构建及新配置。
+
+在盘点、Worker、订阅管理和只读采证使用的 Redfish 私有配置中，可将 `allowed_endpoint_cidrs` 设为实际管理网的 IPv4 或 IPv6 CIDR。填写网络地址，单一设备可使用 `/32` 或 `/128`。域名的新建连接会检查本次解析的完整地址集合，然后只用已检查的数值地址拨号。混有范围外地址时整次连接被拒绝，TLS 仍校验原始 BMC 地址和证书。空清单、全网前缀和带主机位的前缀属于无效配置。策略以每个新建客户端的私有配置为准。 [Go HTTP Transport](https://pkg.go.dev/net/http#Transport)
 
 ```bash
 cloud-manager verify-redfish tenant-id bmc-account

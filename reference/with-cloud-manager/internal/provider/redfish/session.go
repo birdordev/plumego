@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"with-cloud-manager/internal/provider"
+	"with-cloud-manager/internal/provider/siteendpoint"
 )
 
 const sessionAuth = "session"
@@ -72,6 +74,9 @@ func (c *Client) openSession(ctx context.Context, link string) error {
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if errors.Is(err, siteendpoint.ErrOutsidePolicy) {
+			return &provider.Failure{Kind: provider.Unauthorized}
 		}
 		return &provider.Failure{Kind: provider.Transient}
 	}

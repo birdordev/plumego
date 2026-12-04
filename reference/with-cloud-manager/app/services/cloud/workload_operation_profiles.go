@@ -8,6 +8,7 @@ import (
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/kubernetes"
+	"with-cloud-manager/internal/provider/siteendpoint"
 )
 
 type workloadProfilePaths struct {
@@ -68,6 +69,11 @@ func workloadWriteBindingMatches(reader, writer kubernetes.Config) bool {
 	if reader.Endpoint != writer.Endpoint || reader.CA != writer.CA ||
 		reader.IdentityNamespace != writer.IdentityNamespace || reader.IdentityUID != writer.IdentityUID ||
 		!reader.IndependentBearerCredential(writer) {
+		return false
+	}
+	readerNetworks, readErr := siteendpoint.Parse(reader.EndpointNetworks)
+	writerNetworks, writeErr := siteendpoint.Parse(writer.EndpointNetworks)
+	if readErr != nil || writeErr != nil || !slices.Equal(readerNetworks, writerNetworks) {
 		return false
 	}
 	for _, namespace := range writer.Namespaces {

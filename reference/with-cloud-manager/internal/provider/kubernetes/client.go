@@ -19,11 +19,13 @@ import (
 	"time"
 
 	"with-cloud-manager/internal/provider"
+	"with-cloud-manager/internal/provider/siteendpoint"
 )
 
 type Config struct {
 	Endpoint          string                 `json:"endpoint"`
 	CA                string                 `json:"ca_pem"`
+	EndpointNetworks  []string               `json:"allowed_endpoint_cidrs,omitempty"`
 	Token             string                 `json:"bearer_token"`
 	TokenFile         string                 `json:"bearer_token_file,omitempty"`
 	ServiceAccount    *ServiceAccountBinding `json:"service_account,omitempty"`
@@ -34,10 +36,11 @@ type Config struct {
 }
 
 type Client struct {
-	client     *http.Client
-	endpoint   string
-	config     Config
-	beforeRead func(context.Context, bool) error
+	client           *http.Client
+	endpoint         string
+	config           Config
+	endpointNetworks siteendpoint.Policy
+	beforeRead       func(context.Context, bool) error
 }
 
 const maxNamespaces = 32
@@ -72,9 +75,21 @@ func NewClient(cfg Config) (*Client, error) {
 	}
 	cfg.Namespaces = append([]string(nil), cfg.Namespaces...)
 	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+	networks, err := siteendpoint.Parse(cfg.EndpointNetworks)
+	if err != nil {
+		return nil, err
+	}
+	cfg.EndpointNetworks = slices.Clone(cfg.EndpointNetworks)
+	dial, err := networks.DialContext(endpoint, dialer)
+	if errors.Is(err, siteendpoint.ErrOutsidePolicy) {
+		return nil, &provider.Failure{Kind: provider.Unauthorized}
+	}
+	if err != nil {
+		return nil, err
+	}
 	client := &http.Client{
 		Transport: &http.Transport{
-			DialContext: dialer.DialContext, ForceAttemptHTTP2: true,
+			DialContext: dial, ForceAttemptHTTP2: true,
 			TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 			TLSHandshakeTimeout: 5 * time.Second, IdleConnTimeout: 30 * time.Second,
 			MaxResponseHeaderBytes: 64 << 10,
@@ -82,7 +97,7 @@ func NewClient(cfg Config) (*Client, error) {
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &Client{client: client, endpoint: strings.TrimSuffix(endpoint.String(), "/"), config: cfg}, nil
+	return &Client{client: client, endpoint: strings.TrimSuffix(endpoint.String(), "/"), config: cfg, endpointNetworks: networks}, nil
 }
 
 func validEndpoint(u *url.URL) bool {
@@ -156,6 +171,9 @@ func (c *Client) sendKubernetesJSON(ctx context.Context, method, path string, qu
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if errors.Is(err, siteendpoint.ErrOutsidePolicy) {
+			return nil, &provider.Failure{Kind: provider.Unauthorized}
 		}
 		return nil, &provider.Failure{Kind: provider.Transient}
 	}

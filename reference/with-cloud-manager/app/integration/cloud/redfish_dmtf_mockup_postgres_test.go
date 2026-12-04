@@ -37,7 +37,8 @@ func TestAcceptanceRedfishDMTFRackmount(t *testing.T) {
 	profile := cloud.RedfishProfile{Ref: ref, CredentialRevision: 2, Config: redfish.Config{
 		Endpoint: server.URL, Site: "rackmount", UUID: dmtfRackmountService,
 		User: dmtfMockupUsername, Password: dmtfMockupPassword,
-		CAPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})),
+		CAPEM:            string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})),
+		EndpointNetworks: []string{"127.0.0.1/32", "::1/128"},
 	}}
 	path := filepath.Join(t.TempDir(), "site.json")
 	saveWorkloadProfile(t, path, profile)

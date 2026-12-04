@@ -198,6 +198,13 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	if err := cloud.RunRedfish(ctx, db, scan, path, nil); err == nil || reads.Load() != 0 {
 		t.Fatalf("pending account reached the BMC: %v", err)
 	}
+	profile.EndpointNetworks = []string{"192.0.2.0/24"}
+	saveProfile()
+	if err := cloud.RunRedfish(ctx, db, verify, path, nil); !provider.IsFailure(err, provider.Unauthorized) || reads.Load() != 0 {
+		t.Fatalf("Redfish verification dialed an endpoint outside the configured networks: %v", err)
+	}
+	profile.EndpointNetworks = []string{"127.0.0.1/32", "::1/128"}
+	saveProfile()
 	for _, failure := range []int32{1, 2, 3, 4, 5} {
 		fault.Store(failure)
 		if err := cloud.RunRedfish(ctx, db, verify, path, nil); err == nil {

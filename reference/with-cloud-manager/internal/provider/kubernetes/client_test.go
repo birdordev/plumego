@@ -68,3 +68,39 @@ func TestClientRefusesRedirectAndHidesRemoteBody(t *testing.T) {
 		t.Fatalf("unsafe redirect handling: redirect=%t error=%v", redirected.Load(), err)
 	}
 }
+
+func TestClientNetworkPolicyGuardsEndpointAndWatchCheckpoint(t *testing.T) {
+	var requests atomic.Int32
+	cfg := fixtureConfig(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"kind":"Namespace","apiVersion":"v1","metadata":{"name":"anchor","uid":"anchor-fixture-uid"}}`))
+	}))
+	legacy, err := NewClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer legacy.CloseIdleConnections()
+	cfg.EndpointNetworks = []string{"192.0.2.0/24"}
+	if _, err := NewClient(cfg); !provider.IsFailure(err, provider.Unauthorized) || requests.Load() != 0 {
+		t.Fatalf("disallowed Kubernetes endpoint opened a session: %v", err)
+	}
+	cfg.EndpointNetworks = []string{"::1/128", "127.0.0.1/32"}
+	guarded, err := NewClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guarded.CloseIdleConnections()
+	if err := guarded.checkIdentity(t.Context()); err != nil || requests.Load() != 1 {
+		t.Fatalf("approved Kubernetes endpoint did not verify: %v", err)
+	}
+	cfg.EndpointNetworks = []string{"127.0.0.1/32", "0:0:0:0:0:0:0:1/128"}
+	equivalent, err := NewClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer equivalent.CloseIdleConnections()
+	if guarded.ObservationBinding() == legacy.ObservationBinding() || guarded.ObservationBinding() != equivalent.ObservationBinding() {
+		t.Fatal("watch continuity did not track the effective management networks")
+	}
+}

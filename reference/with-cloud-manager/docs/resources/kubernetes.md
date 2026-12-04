@@ -17,6 +17,7 @@
   "site": "dev-local",
   "name": "开发集群",
   "endpoint": "https://k3s.dev.example:6443",
+  "allowed_endpoint_cidrs": ["10.24.18.0/24"],
   "ca_pem": "<API Server CA PEM>",
   "bearer_token": "<专用采集凭据>",
   "identity_namespace": "cloud-manager-anchor",
@@ -30,6 +31,8 @@
 | 控制面 | 非资源路径 `/version` 的 `get` |
 | 锚点 | `namespaces` 的 `get`，`resourceNames` 限定到锚点名称 |
 | 每个采集命名空间 | `apps` 的 `deployments`、`statefulsets`、`daemonsets`，以及 `batch` 的 `jobs`、`cronjobs`，授权 `list` 和 `watch` |
+
+可填写 `allowed_endpoint_cidrs`，将站点采集和操作限制在部署批准的 API Server 管理网。每次新建连接核对所有解析结果，范围外的任一地址都会使连接被拒绝。实际拨号使用本次检查过的数值地址，证书仍匹配原始主机名。独立节点凭据沿用站点网段。单独配置的扩缩容与重启凭据须填写和采集配置等价的网段，修改网段后订阅会重新列举。 [网段填写规则](../virtualization/bare-metal.md#redfish-裸金属只读盘点)
 
 资源权限使用命名空间内的 RoleBinding。建议为采集身份使用短时 TokenRequest 凭据。私有配置可填写 `bearer_token`，也可改用绝对路径 `bearer_token_file`，例如将 Pod 中 `serviceAccountToken` 投射卷内的令牌路径配置给控制器。两种字段择一，令牌须为仅文件所有者可读的常规文件。投射卷应以目录挂载，`subPath` 单文件挂载无法接收更新。支持挂载目录内的符号链接更新，机房外的控制器也可由站点凭据代理原子替换私有令牌文件。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [Kubernetes 投射令牌](https://kubernetes.io/docs/concepts/storage/projected-volumes/#serviceaccounttoken-projected-volumes)
 

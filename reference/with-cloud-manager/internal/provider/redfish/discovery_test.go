@@ -8,6 +8,19 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+func TestEndpointNetworkPolicyRejectsUncontrolledTransport(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("custom transport bypassed the network policy")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(server.Close)
+	cfg := Config{Endpoint: server.URL, Site: "site-a", UUID: "6dfa9bd0-98bf-49a1-ad93-a98567937e16",
+		User: "reader", Password: "fixture-token", EndpointNetworks: []string{"127.0.0.1/32", "::1/128"}}
+	if _, err := Connect(t.Context(), cfg, server.Client().Transport); err == nil {
+		t.Fatal("endpoint policy accepted an uncontrolled injected transport")
+	}
+}
+
 func TestDiscoverRedfishEmptySystemSlots(t *testing.T) {
 	const systems = "/redfish/v1/Systems"
 	const slot = systems + "/blade-1"

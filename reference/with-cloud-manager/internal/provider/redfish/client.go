@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"with-cloud-manager/internal/provider"
+	"with-cloud-manager/internal/provider/siteendpoint"
 )
 
 const rootPath = "/redfish/v1/"
@@ -27,16 +28,17 @@ var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 var siteID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 type Config struct {
-	Endpoint                string `json:"endpoint"`
-	UUID                    string `json:"service_uuid"`
-	Site                    string `json:"site"`
-	User                    string `json:"username"`
-	Password                string `json:"password"`
-	AuthMode                string `json:"auth_mode,omitempty"`
-	CAPEM                   string `json:"ca_pem,omitempty"`
-	AllowPXE                bool   `json:"allow_pxe,omitempty"`
-	AllowPower              bool   `json:"allow_power,omitempty"`
-	AllowEventSubscriptions bool   `json:"allow_event_subscriptions,omitempty"`
+	Endpoint                string   `json:"endpoint"`
+	UUID                    string   `json:"service_uuid"`
+	Site                    string   `json:"site"`
+	User                    string   `json:"username"`
+	Password                string   `json:"password"`
+	AuthMode                string   `json:"auth_mode,omitempty"`
+	CAPEM                   string   `json:"ca_pem,omitempty"`
+	EndpointNetworks        []string `json:"allowed_endpoint_cidrs,omitempty"`
+	AllowPXE                bool     `json:"allow_pxe,omitempty"`
+	AllowPower              bool     `json:"allow_power,omitempty"`
+	AllowEventSubscriptions bool     `json:"allow_event_subscriptions,omitempty"`
 }
 
 type link struct {
@@ -92,9 +94,16 @@ func ConnectWithRequestBudget(ctx context.Context, cfg Config, transport http.Ro
 		!credential(cfg.User, 256) || strings.Contains(cfg.User, ":") || !credential(cfg.Password, 4096) {
 		return nil, errors.New("invalid Redfish profile")
 	}
+	networks, err := siteendpoint.Parse(cfg.EndpointNetworks)
+	if err != nil {
+		return nil, err
+	}
 	owned := transport == nil
+	if !owned && len(networks) != 0 {
+		return nil, errors.New("endpoint network policy requires the built-in Redfish transport")
+	}
 	if owned {
-		transport, err = newTransport(cfg.CAPEM)
+		transport, err = newTransport(base, cfg.CAPEM, networks)
 		if err != nil {
 			return nil, err
 		}
@@ -151,7 +160,7 @@ func credential(value string, limit int) bool {
 	return value != "" && len(value) <= limit && !strings.ContainsAny(value, "\x00\r\n")
 }
 
-func newTransport(ca string) (*http.Transport, error) {
+func newTransport(endpoint *url.URL, ca string, networks siteendpoint.Policy) (*http.Transport, error) {
 	config := &tls.Config{MinVersion: tls.VersionTLS12}
 	if ca != "" {
 		roots := x509.NewCertPool()
@@ -161,7 +170,14 @@ func newTransport(ca string) (*http.Transport, error) {
 		config.RootCAs = roots
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
-	return &http.Transport{DialContext: dialer.DialContext, TLSClientConfig: config,
+	dial, err := networks.DialContext(endpoint, dialer)
+	if errors.Is(err, siteendpoint.ErrOutsidePolicy) {
+		return nil, &provider.Failure{Kind: provider.Unauthorized}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &http.Transport{DialContext: dial, TLSClientConfig: config,
 		TLSHandshakeTimeout: 5 * time.Second, IdleConnTimeout: 30 * time.Second,
 		MaxIdleConnsPerHost: 2, ForceAttemptHTTP2: true}, nil
 }
@@ -240,6 +256,9 @@ func (c *Client) readDocument(ctx context.Context, target *url.URL, value any, a
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
+		}
+		if errors.Is(err, siteendpoint.ErrOutsidePolicy) {
+			return "", &provider.Failure{Kind: provider.Unauthorized}
 		}
 		return "", &provider.Failure{Kind: provider.Transient}
 	}
