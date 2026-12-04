@@ -1,0 +1,6 @@
+{
+  "redfish.chassis.coverage": "已核驗機箱 {{0}} 個，未確認專屬 {{1}} 個",
+  "redfish.chassis.fans": "風扇",
+  "redfish.chassis.power_supplies": "電源模組",
+  "redfish.chassis.components": "{{0}} {{2}} 個，來自 {{1}} 個機箱（正常 {{3}}，警告 {{4}}，嚴重 {{5}}，未知 {{6}}）"
+}

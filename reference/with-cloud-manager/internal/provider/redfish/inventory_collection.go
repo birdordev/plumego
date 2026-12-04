@@ -2,6 +2,7 @@ package redfish
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strings"
 )
@@ -75,4 +76,20 @@ func (c *Client) inventoryResourceMatches(resource inventoryResource, target *ur
 func inventoryChild(path, parent string) bool {
 	child, ok := strings.CutPrefix(strings.TrimSuffix(path, "/"), parent+"/")
 	return ok && child != "" && !strings.Contains(child, "/")
+}
+
+func (c *Client) linkedSystemChassis(raw json.RawMessage) (map[string]*url.URL, error) {
+	var chassis []link
+	if len(raw) != 0 && json.Unmarshal(raw, &chassis) != nil {
+		return nil, invalidResponse()
+	}
+	parents := make(map[string]*url.URL, len(chassis))
+	for _, ref := range chassis {
+		path, err := c.sameOriginLink(ref.ID)
+		if err != nil || path.RawQuery != "" || !inventoryChild(path.Path, rootPath+"Chassis") {
+			return nil, invalidResponse()
+		}
+		parents[strings.TrimSuffix(path.Path, "/")] = path
+	}
+	return parents, nil
 }

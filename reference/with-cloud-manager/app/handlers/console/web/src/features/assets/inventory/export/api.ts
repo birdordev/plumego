@@ -7,6 +7,7 @@ export function assetCSVQuery(filters: string): string {
     values.set('include_storage', 'true')
     values.set('include_network', 'true')
     values.set('include_firmware', 'true')
+    values.set('include_chassis_health', 'true')
   }
   const query = values.toString()
   return query ? '?' + query : ''

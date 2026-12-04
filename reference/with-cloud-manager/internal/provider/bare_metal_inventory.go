@@ -8,16 +8,17 @@ import (
 )
 
 type BareMetalDetails struct {
-	Manufacturer          string             `json:"manufacturer,omitempty"`
-	Model                 string             `json:"model,omitempty"`
-	ProcessorCount        *int               `json:"processor_count,omitempty"`
-	CoreCount             *int               `json:"core_count,omitempty"`
-	LogicalProcessorCount *int               `json:"logical_processor_count,omitempty"`
-	MemoryGiB             *float64           `json:"memory_gib,omitempty"`
-	Health                string             `json:"health,omitempty"`
-	Storage               *BareMetalStorage  `json:"storage,omitempty"`
-	Network               *BareMetalNetwork  `json:"network,omitempty"`
-	Firmware              *BareMetalFirmware `json:"firmware,omitempty"`
+	Manufacturer          string                  `json:"manufacturer,omitempty"`
+	Model                 string                  `json:"model,omitempty"`
+	ProcessorCount        *int                    `json:"processor_count,omitempty"`
+	CoreCount             *int                    `json:"core_count,omitempty"`
+	LogicalProcessorCount *int                    `json:"logical_processor_count,omitempty"`
+	MemoryGiB             *float64                `json:"memory_gib,omitempty"`
+	Health                string                  `json:"health,omitempty"`
+	Storage               *BareMetalStorage       `json:"storage,omitempty"`
+	Network               *BareMetalNetwork       `json:"network,omitempty"`
+	Firmware              *BareMetalFirmware      `json:"firmware,omitempty"`
+	ChassisHealth         *BareMetalChassisHealth `json:"chassis_health,omitempty"`
 }
 
 const MaxBareMetalStorageSubsystems = 64
@@ -47,7 +48,7 @@ func (d BareMetalDetails) Valid() bool {
 		return false
 	}
 	if (d.Storage != nil && !d.Storage.valid()) || (d.Network != nil && !d.Network.valid()) ||
-		(d.Firmware != nil && !d.Firmware.Valid()) {
+		(d.Firmware != nil && !d.Firmware.Valid()) || (d.ChassisHealth != nil && !d.ChassisHealth.valid()) {
 		return false
 	}
 	switch d.Health {

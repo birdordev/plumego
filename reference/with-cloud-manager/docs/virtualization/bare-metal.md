@@ -95,6 +95,19 @@ cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOU
 cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-firmware --output firmware.csv
 ```
 
+### 机箱风扇和电源模块健康
+
+在站点的 Redfish 只读盘点配置中设置 `"inventory_chassis_health": true`，再运行手动或定时盘点。采集读取 `ComputerSystem.Links.Chassis`，并用机箱公布的 `Links.ComputerSystems` 反向核对归属。只读取当前物理系统独占机箱的组件。共享及未确认独占的机箱计入未核验数量。每系统最多检查 16 个机箱，以及风扇和电源模块各 512 个成员，含缺席槽位。 [DMTF Chassis](https://redfish.dmtf.org/schemas/v1/Chassis.json)
+
+风扇优先读取 `ThermalSubsystem.Fans` 集合，电源模块优先读取 `PowerSubsystem.PowerSupplies` 集合。未公布对应集合时，兼容 `Thermal.Fans` 和 `Power.PowerSupplies` 的内联数组。跨来源链接、分页不完整、重复成员或读取失败会保留上次成功盘点。请求使用既有 TLS、站点身份及读取额度。 [DMTF 数据模型](https://redfish.dmtf.org/schemas/v1/DSP0268_2025.2.html)
+
+资产及变更历史的 `bare_metal.chassis_health` 记录机箱覆盖范围和已上报组件的数量及健康。已确认的空集合报告零，缺少组件集合时省略对应摘要。缺席槽位从设备计数中排除，未上报健康状态的在位模块计入未知。资产仅保存汇总值。使用 `kind=bare-metal&include_chassis_health=true` 可为普通及大批量 CSV 追加机箱覆盖、风扇和电源模块的健康列。控制台自动请求这些列，滚动部署时先升级 API 实例，再切换控制台。
+
+```sh
+cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-chassis-health
+cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-chassis-health --output hosts.csv
+```
+
 ### Redfish 事件触发盘点
 
 先启用该账号的裸金属盘点计划，再由项目管理员在「盘点事件来源」给 BMC 专用项目服务身份授权。机房管理网内配置 Redfish EventService 订阅，`Destination` 指向云管 HTTPS 地址下的 `/v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/redfish`。填 `Protocol` 为 `Redfish`、`EventFormatType` 为 `Event`，并把账号已核验的 `redfish:服务UUID:站点` 原样填入 `Context`。支持 `HttpHeaders` 的 BMC 可以配置专用服务 Bearer，其他设备可通过受信任的站点转发器投递。凭据和订阅配置由机房运维保管。 [DMTF Redfish EventService](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html#post-to-subscription-collection)
@@ -188,6 +201,13 @@ CLOUD_MANAGER_TEST_REDFISH_MOCKUP_DIR=/path/to/redfish-mockups/public-rackmount1
 ```sh
 CLOUD_MANAGER_TEST_REDFISH_STORAGE_MOCKUP_DIR=/path/to/Redfish-Publications/mockups/public-localstorage \
   go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceRedfishDMTFStorage$'
+```
+
+机箱健康使用同一 `public-rackmount1` 样例。验收现代集合优先读取，并通过隐藏样例中的现代入口复验原始内联数组。测试同时覆盖风扇状态变化、资产历史、CSV 和限流回退。
+
+```sh
+CLOUD_MANAGER_TEST_REDFISH_CHASSIS_MOCKUP_DIR=/path/to/redfish-mockups/public-rackmount1 \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceRedfishDMTFChassisHealth$'
 ```
 
 ### 裸金属电源操作

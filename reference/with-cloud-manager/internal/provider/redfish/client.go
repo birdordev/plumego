@@ -39,6 +39,7 @@ type Config struct {
 	InventoryStorage        bool     `json:"inventory_storage,omitempty"`
 	InventoryNetwork        bool     `json:"inventory_network,omitempty"`
 	InventoryFirmware       bool     `json:"inventory_firmware,omitempty"`
+	InventoryChassisHealth  bool     `json:"inventory_chassis_health,omitempty"`
 	AllowPXE                bool     `json:"allow_pxe,omitempty"`
 	AllowPower              bool     `json:"allow_power,omitempty"`
 	AllowEventSubscriptions bool     `json:"allow_event_subscriptions,omitempty"`

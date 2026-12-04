@@ -42,7 +42,7 @@ func (c *Client) discoverStorage(ctx context.Context, systemPath *url.URL, machi
 	if err != nil {
 		return nil, err
 	}
-	chassis, err := c.storageChassis(machine.Links.Chassis)
+	chassis, err := c.linkedSystemChassis(machine.Links.Chassis)
 	if err != nil {
 		return nil, err
 	}
@@ -115,24 +115,8 @@ func (c *Client) storageDrives(ctx context.Context, target *url.URL) ([]link, er
 	return subsystem.Drives, nil
 }
 
-func (c *Client) storageChassis(raw json.RawMessage) (map[string]bool, error) {
-	var chassis []link
-	if len(raw) != 0 && json.Unmarshal(raw, &chassis) != nil {
-		return nil, invalidResponse()
-	}
-	parents := make(map[string]bool, len(chassis))
-	for _, ref := range chassis {
-		path, err := c.sameOriginLink(ref.ID)
-		if err != nil || path.RawQuery != "" || !inventoryChild(path.Path, rootPath+"Chassis") {
-			return nil, invalidResponse()
-		}
-		parents[strings.TrimSuffix(path.Path, "/")] = true
-	}
-	return parents, nil
-}
-
-func storageDrivePath(path, subsystem string, chassis map[string]bool) bool {
+func storageDrivePath(path, subsystem string, chassis map[string]*url.URL) bool {
 	index := strings.LastIndex(path, "/Drives/")
 	return index >= 0 && inventoryChild(path, path[:index]+"/Drives") &&
-		(path[:index] == strings.TrimSuffix(subsystem, "/") || chassis[path[:index]])
+		(path[:index] == strings.TrimSuffix(subsystem, "/") || chassis[path[:index]] != nil)
 }

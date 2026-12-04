@@ -117,6 +117,18 @@ func (c *Client) readSystems(ctx context.Context) (provider.Page, error) {
 				details.Firmware = versions
 			}
 		}
+		if c.config.InventoryChassisHealth && machine.Status.State != "Absent" {
+			chassis, err := c.discoverChassisHealth(ctx, path, machine)
+			if err != nil {
+				return err
+			}
+			if chassis != nil {
+				if details == nil {
+					details = &provider.BareMetalDetails{}
+				}
+				details.ChassisHealth = chassis
+			}
+		}
 		page.Objects = append(page.Objects, provider.Object{ID: strings.ToLower(machine.UUID), Name: machine.Name, Status: machine.status(), BareMetal: details})
 		return nil
 	})

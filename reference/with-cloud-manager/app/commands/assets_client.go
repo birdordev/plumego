@@ -20,7 +20,7 @@ const assetsUsage = `usage: cloud-manager assets {list,changes,topology,export} 
   [--account ACCOUNT] [--region REGION] [--kind KIND] [--ownership SOURCE] [--q TEXT]
   list, changes and topology also accept --limit COUNT and --cursor CURSOR
   cloud-manager assets export-large TENANT PROJECT --output FILE [--account ACCOUNT] [--region REGION] [--kind KIND] [--ownership SOURCE] [--q TEXT]
-  export and export-large accept --include-storage, --include-network and --include-firmware with --kind bare-metal
+  export and export-large accept --include-storage, --include-network, --include-firmware and --include-chassis-health with --kind bare-metal
   cloud-manager assets assign-ownership TENANT PROJECT ASSET --account ACCOUNT --kind KIND --target-project PROJECT --revision VERSION [--region REGION]
   cloud-manager assets power-drift TENANT PROJECT [--account ACCOUNT] [--region REGION] [--limit COUNT] [--cursor CURSOR]
   cloud-manager assets {database-backups,cache-backups} TENANT PROJECT ASSET --account ACCOUNT --region REGION [--limit COUNT] [--offset OFFSET --observed-at TIME]
@@ -87,13 +87,14 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 	}
 	var limit int
 	var cursor, outputPath string
-	var includeStorage, includeNetwork, includeFirmware bool
+	var includeStorage, includeNetwork, includeFirmware, includeChassisHealth bool
 	largeExport := command == models.AssetExportLargePath
 	export := command == "export" || largeExport
 	if export {
 		flags.BoolVar(&includeStorage, "include-storage", false, "")
 		flags.BoolVar(&includeNetwork, "include-network", false, "")
 		flags.BoolVar(&includeFirmware, "include-firmware", false, "")
+		flags.BoolVar(&includeChassisHealth, "include-chassis-health", false, "")
 	}
 	if largeExport {
 		flags.StringVar(&outputPath, "output", "", "")
@@ -104,7 +105,7 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 	}
 	if flags.Parse(args[3:]) != nil || flags.NArg() != 0 ||
 		(kind != "" && !provider.Kind(kind).Valid()) || !inventory.ValidOwnershipFilter(ownership) ||
-		((includeStorage || includeNetwork || includeFirmware) && provider.Kind(kind) != provider.BareMetal) ||
+		((includeStorage || includeNetwork || includeFirmware || includeChassisHealth) && provider.Kind(kind) != provider.BareMetal) ||
 		(largeExport && (outputPath == "" || outputPath == "-")) ||
 		(!export && (limit < 1 || limit > maximum || len(cursor) > cursorLimit)) {
 		return usage
@@ -132,6 +133,9 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 	}
 	if includeFirmware {
 		query.Set("include_firmware", "true")
+	}
+	if includeChassisHealth {
+		query.Set("include_chassis_health", "true")
 	}
 	base, err := projecthttp.BaseURL(address)
 	if err != nil {

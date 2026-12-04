@@ -1,5 +1,6 @@
 import { formatDecimal, formatNumber } from '../../../shared/display/number'
 import { translate } from '../../../shared/i18n/runtime'
+import { bareMetalChassisText } from './chassis-labels'
 import { bareMetalFirmwareText } from './firmware-labels'
 import type { BareMetalHardware } from './hardware-schema'
 import { bareMetalNetworkText } from './network-labels'
@@ -23,6 +24,7 @@ export function bareMetalHardwareText(details: BareMetalHardware | undefined): s
     bareMetalStorageText(details.storage),
     bareMetalNetworkText(details.network),
     bareMetalFirmwareText(details.firmware),
+    bareMetalChassisText(details.chassis_health),
   ].filter(Boolean).join(' · ')
 }
 

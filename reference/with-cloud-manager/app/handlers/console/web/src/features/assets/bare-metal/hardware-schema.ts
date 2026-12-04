@@ -5,6 +5,15 @@ const storageCount = z.number().int().nonnegative().max(4096)
 const networkCount = z.number().int().nonnegative().max(256)
 const version = z.string().min(1).max(96)
 const unsignedDecimal = z.string().regex(/^(0|[1-9][0-9]{0,19})$/)
+const chassisCount = z.number().int().nonnegative().max(16)
+const componentCount = z.number().int().nonnegative().max(512)
+const componentHealth = z.object({
+  reporting_chassis: chassisCount.min(1),
+  count: componentCount,
+  healthy: componentCount,
+  warning: componentCount,
+  critical: componentCount,
+}).refine((group) => group.healthy + group.warning + group.critical <= group.count)
 
 export const bareMetalHardwareSchema = z.object({
   manufacturer: z.string().optional(),
@@ -35,6 +44,17 @@ export const bareMetalHardwareSchema = z.object({
     redfish_version: version.optional(),
     bios_version: version.optional(),
     bmc_firmware_versions: z.array(version).max(8).optional(),
+  }).optional(),
+  chassis_health: z.object({
+    verified_chassis: chassisCount,
+    unverified_chassis: chassisCount,
+    fans: componentHealth.optional(),
+    power_supplies: componentHealth.optional(),
+  }).refine((chassis) => {
+    const total = chassis.verified_chassis + chassis.unverified_chassis
+    return total > 0 && total <= 16 &&
+      (chassis.fans?.reporting_chassis ?? 0) <= chassis.verified_chassis &&
+      (chassis.power_supplies?.reporting_chassis ?? 0) <= chassis.verified_chassis
   }).optional(),
 })
 

@@ -14,16 +14,18 @@ import (
 )
 
 type assetCSVOptions struct {
-	storage  bool
-	network  bool
-	firmware bool
+	storage       bool
+	network       bool
+	firmware      bool
+	chassisHealth bool
 }
 
 func readAssetCSVOptions(values url.Values) assetCSVOptions {
 	return assetCSVOptions{
-		storage:  values.Get("include_storage") == "true",
-		network:  values.Get("include_network") == "true",
-		firmware: values.Get("include_firmware") == "true",
+		storage:       values.Get("include_storage") == "true",
+		network:       values.Get("include_network") == "true",
+		firmware:      values.Get("include_firmware") == "true",
+		chassisHealth: values.Get("include_chassis_health") == "true",
 	}
 }
 
@@ -78,6 +80,9 @@ func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind, options assetCSVOp
 		}
 		if options.firmware {
 			columns = append(columns, "redfish_version", "bios_version", "bmc_firmware_versions")
+		}
+		if options.chassisHealth {
+			columns = append(columns, bareMetalChassisColumns[:]...)
 		}
 	}
 	if loadBalancers {
@@ -153,6 +158,9 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, options assetCSVOpti
 			}
 			if options.firmware {
 				record = append(record, bareMetalFirmwareCSVFields(asset.BareMetal)...)
+			}
+			if options.chassisHealth {
+				record = append(record, bareMetalChassisCSVFields(asset.BareMetal)...)
 			}
 		}
 		if loadBalancers {

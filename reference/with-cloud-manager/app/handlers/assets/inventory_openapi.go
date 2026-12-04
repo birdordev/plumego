@@ -37,7 +37,9 @@ func InventoryReadOpenAPI(readAuth []openapi.SecurityRequirement) (list, history
 		openapi.Param{Name: "include_network", In: "query", Schema: openapi.Boolean,
 			Description: "With kind=bare-metal, appends host Ethernet interface counts by link state and the reported LinkUp speed sum in Mbps when complete"},
 		openapi.Param{Name: "include_firmware", In: "query", Schema: openapi.Boolean,
-			Description: "With kind=bare-metal, appends reported Redfish protocol, BIOS and BMC firmware versions"})
+			Description: "With kind=bare-metal, appends reported Redfish protocol, BIOS and BMC firmware versions"},
+		openapi.Param{Name: "include_chassis_health", In: "query", Schema: openapi.Boolean,
+			Description: "With kind=bare-metal, appends verified chassis coverage and reported fan and power supply counts by health"})
 	export.Responses = map[string]openapi.Response{}
 	for status, response := range list.Responses {
 		export.Responses[status] = response

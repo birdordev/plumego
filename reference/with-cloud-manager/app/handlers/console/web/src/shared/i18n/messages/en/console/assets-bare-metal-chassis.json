@@ -1,0 +1,6 @@
+{
+  "redfish.chassis.coverage": "Chassis: {{0}} verified, {{1}} unverified",
+  "redfish.chassis.fans": "Fans",
+  "redfish.chassis.power_supplies": "Power supplies",
+  "redfish.chassis.components": "{{0}}: {{2}} across {{1}} chassis ({{3}} healthy, {{4}} warning, {{5}} critical, {{6}} unknown)"
+}
