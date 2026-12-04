@@ -335,6 +335,7 @@ func TestAcceptanceRedfishInventory(t *testing.T) {
 	}
 	transfer(firstID, nextRevision, 200)
 	checkAccountTransferReclaim(t, db, secondID, nextRevision+1, func() { accountTransfer(nextRevision, 409) })
+	checkAccountTransferSubscription(t, db, func() { accountTransfer(nextRevision, 409) })
 	accountTransfer(nextRevision, 200)
 	request("GET", "project/cloud-accounts/bmc", "", 403)
 	request("GET", "other/cloud-accounts/bmc", "", 200)

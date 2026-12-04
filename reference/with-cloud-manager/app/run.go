@@ -499,6 +499,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateBareMetalReclaimRecoveries(ctx, db); err != nil {
 		return errors.New("bare-metal reclaim recovery migration failed")
 	}
+	if err := dbschema.Apply(ctx, db, controller.RedfishSubscriptionGuardsMigration); err != nil {
+		return errors.New("bare-metal event subscription guards migration failed")
+	}
 	if err := operations.MigrateBudget(ctx, db); err != nil {
 		return errors.New("project operation budget migration failed")
 	}

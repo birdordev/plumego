@@ -17,7 +17,10 @@ import (
 	"with-cloud-manager/internal/sitebudget"
 )
 
-const RedfishEventSubscriptionsMigration = "0330_redfish_event_subscriptions"
+const (
+	RedfishEventSubscriptionsMigration = "0330_redfish_event_subscriptions"
+	RedfishSubscriptionGuardsMigration = "0331_redfish_subscription_guards"
+)
 
 type RedfishSubscriptionPhase string
 
@@ -41,11 +44,12 @@ type RedfishSubscriptionState struct {
 	Revision int64
 }
 
-func (s Store) ReadRedfishEventSubscription(ctx context.Context, target RedfishSubscriptionTarget, token string) (identity.CloudAccountBinding, RedfishSubscriptionState, error) {
+func (s Store) ReadRedfishEventSubscription(ctx context.Context, target RedfishSubscriptionTarget, token string) (identity.CloudAccountBinding, RedfishSubscriptionState, time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var binding identity.CloudAccountBinding
 	var state RedfishSubscriptionState
+	var startedAt time.Time
 	err := dbutil.WithTransaction(ctx, s.db, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
 		if err := pgstandby.RequirePrimary(ctx, tx); err != nil {
 			return err
@@ -56,9 +60,12 @@ func (s Store) ReadRedfishEventSubscription(ctx context.Context, target RedfishS
 			return err
 		}
 		state, err = readRedfishSubscription(ctx, tx, target, binding, false)
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.QueryRowContext(ctx, "SELECT transaction_timestamp()").Scan(&startedAt)
 	})
-	return binding, state, err
+	return binding, state, startedAt, err
 }
 
 func (s Store) RedfishSubscriptionReadGuard(target RedfishSubscriptionTarget, token string, binding identity.CloudAccountBinding) func(context.Context, bool) error {

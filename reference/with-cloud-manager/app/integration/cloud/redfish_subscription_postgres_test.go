@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	cloudmanager "with-cloud-manager/app"
@@ -39,7 +40,17 @@ func TestAcceptanceRedfishEventSubscription(t *testing.T) {
 	schedule := scheduleResponse(t, app, http.MethodPost, base+"/inventory-schedules", freshnessToken, "",
 		`{"region":"lab","kind":"bare-metal","interval_seconds":300,"enabled":true}`, 201)
 	fixture := &redfishSubscriptionFixture{dropPost: true, dropDelete: true}
-	bmc := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
+	var recoverDuringPreflight atomic.Bool
+	bmc := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == eventCollectionPath && recoverDuringPreflight.Swap(false) {
+			if err := setSubscriptionRecoveryFence(r.Context(), db, true); err != nil {
+				t.Error(err)
+			} else if err := setSubscriptionRecoveryFence(r.Context(), db, false); err != nil {
+				t.Error(err)
+			}
+		}
+		fixture.serve(t, w, r)
+	}))
 	defer bmc.Close()
 	profile := cloud.RedfishProfile{Ref: ref, CredentialRevision: 1, Config: redfish.Config{Endpoint: bmc.URL, Site: "lab", UUID: powerBMC,
 		User: "subscription-admin", Password: "fixture-bmc-password", AllowEventSubscriptions: true,
@@ -107,6 +118,31 @@ func TestAcceptanceRedfishEventSubscription(t *testing.T) {
 	if err := os.WriteFile(profilePath, data, 0600); err != nil {
 		t.Fatal(err)
 	}
+	setFrozen := func(frozen bool) {
+		t.Helper()
+		if err := setSubscriptionRecoveryFence(t.Context(), db, frozen); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertFrozen := func(action string, posts, deletes int) {
+		t.Helper()
+		if _, err := run(action, api, freshnessToken); !errors.Is(err, controller.ErrRedfishSubscriptionFrozen) {
+			t.Fatalf("recovery allowed %s: %v", action, err)
+		}
+		assertCalls(posts, deletes)
+	}
+	setFrozen(true)
+	assertFrozen("enable", 0, 0)
+	_, err = db.ExecContext(t.Context(), `INSERT INTO cmp_redfish_event_subscriptions
+		(tenant_id,account_id,project_id,remote_identity,destination_sha256,status,revision)
+		VALUES ('lab',$1,'compute',$2,repeat('0',64),'creating',1)`, account, remote)
+	var guard interface{ SQLState() string }
+	if !errors.As(err, &guard) || guard.SQLState() != "PT409" {
+		t.Fatalf("legacy subscription write bypassed the database recovery guard: %v", err)
+	}
+	setFrozen(false)
+	recoverDuringPreflight.Store(true)
+	assertFrozen("enable", 0, 0)
 	if _, err := run("enable", api, freshnessToken); !provider.IsFailure(err, provider.OutcomeUnknown) {
 		t.Fatalf("lost create reply yielded unexpected result: %v", err)
 	}
@@ -119,8 +155,11 @@ func TestAcceptanceRedfishEventSubscription(t *testing.T) {
 	fixture.hide = false
 	source, destination := fixture.source, fixture.destination
 	fixture.mu.Unlock()
+	setFrozen(true)
 	assertStatus("status", "active")
 	assertStatus("enable", "active")
+	assertFrozen("disable", 1, 0)
+	setFrozen(false)
 	if source != remote || destination != api+base+"/inventory-events/redfish" {
 		t.Fatal("subscription was not bound to its verified site and project destination")
 	}

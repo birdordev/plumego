@@ -1,11 +1,40 @@
 package cloudtest
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"sync"
 	"testing"
 )
+
+func setSubscriptionRecoveryFence(ctx context.Context, db *sql.DB, frozen bool) error {
+	_, err := db.ExecContext(ctx, `UPDATE cmp_operation_recovery_fence
+		SET frozen=$1, generation=generation+CASE WHEN $1 THEN 1 ELSE 0 END,
+		    cutoff_at=CASE WHEN $1 THEN clock_timestamp() ELSE cutoff_at END
+		WHERE singleton`, frozen)
+	return err
+}
+
+func checkAccountTransferSubscription(t *testing.T, db *sql.DB, blocked func()) {
+	t.Helper()
+	for _, phase := range []string{"creating", "active", "deleting"} {
+		member := eventSubscriptionMember
+		if phase == "creating" {
+			member = ""
+		}
+		pitrExec(t, db, `INSERT INTO cmp_redfish_event_subscriptions
+			(tenant_id,account_id,project_id,remote_identity,destination_sha256,status,member_path,revision)
+			SELECT tenant_id,account_id,project_id,remote_identity,repeat('0',64),$1,$2,1 FROM cmp_cloud_accounts
+			WHERE (tenant_id,account_id)=('tenant','bmc')
+			ON CONFLICT (tenant_id,account_id) DO UPDATE SET status=$1,member_path=$2,revision=cmp_redfish_event_subscriptions.revision+1`,
+			phase, member)
+		blocked()
+	}
+	pitrExec(t, db, `UPDATE cmp_redfish_event_subscriptions SET status='absent',member_path='',revision=revision+1
+		WHERE (tenant_id,account_id)=('tenant','bmc')`)
+}
 
 const eventServicePath = "/redfish/v1/EventService"
 const eventCollectionPath = eventServicePath + "/Subscriptions"

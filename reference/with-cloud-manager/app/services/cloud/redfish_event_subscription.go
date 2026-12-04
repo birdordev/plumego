@@ -26,6 +26,7 @@ type redfishSubscriptionCommand struct {
 	binding       identity.CloudAccountBinding
 	operatorToken string
 	remote        redfish.EventSubscriptions
+	startedAt     time.Time
 }
 
 type redfishSubscriptionReport struct {
@@ -66,7 +67,7 @@ func RunRedfishSubscription(parent context.Context, db *sql.DB, args []string, p
 	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	defer cancel()
 	store := controller.NewStore(db)
-	binding, state, err := store.ReadRedfishEventSubscription(ctx, target, token)
+	binding, state, startedAt, err := store.ReadRedfishEventSubscription(ctx, target, token)
 	if err != nil {
 		return err
 	}
@@ -82,7 +83,9 @@ func RunRedfishSubscription(parent context.Context, db *sql.DB, args []string, p
 	if err != nil {
 		return err
 	}
-	command := redfishSubscriptionCommand{store: store, target: target, binding: binding, operatorToken: token, remote: remote}
+	command := redfishSubscriptionCommand{
+		store: store, target: target, binding: binding, operatorToken: token, remote: remote, startedAt: startedAt,
+	}
 	result, err := command.run(ctx, args[0], deliveryToken, state)
 	if err != nil {
 		return err
@@ -189,7 +192,7 @@ func (c redfishSubscriptionCommand) observe(ctx context.Context, state controlle
 
 func (c redfishSubscriptionCommand) change(ctx context.Context, deliveryToken string, before controller.RedfishSubscriptionState,
 	phase controller.RedfishSubscriptionPhase, member string) (controller.RedfishSubscriptionState, error) {
-	return c.store.ChangeRedfishEventSubscription(ctx, c.target, c.operatorToken, deliveryToken, c.binding, before,
+	return c.store.ChangeRedfishEventSubscription(ctx, c.target, c.operatorToken, deliveryToken, c.binding, c.startedAt, before,
 		controller.RedfishSubscriptionState{Phase: phase, Member: member})
 }
 

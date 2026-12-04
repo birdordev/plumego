@@ -13,9 +13,11 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+var ErrRedfishSubscriptionFrozen = errors.New("event subscription requires a new verification after operation recovery")
+
 // ChangeRedfishEventSubscription 以账号代次与登记版本限制订阅派发及回执提交。
 func (s Store) ChangeRedfishEventSubscription(ctx context.Context, target RedfishSubscriptionTarget, token, deliveryToken string,
-	binding identity.CloudAccountBinding, before, after RedfishSubscriptionState) (RedfishSubscriptionState, error) {
+	binding identity.CloudAccountBinding, startedAt time.Time, before, after RedfishSubscriptionState) (RedfishSubscriptionState, error) {
 	if !validRedfishSubscriptionChange(before, after) {
 		return RedfishSubscriptionState{}, identity.ErrAccountInvalid
 	}
@@ -32,8 +34,17 @@ func (s Store) ChangeRedfishEventSubscription(ctx context.Context, target Redfis
 		if current != binding {
 			return identity.ErrAccountStale
 		}
-		if (after.Phase == RedfishSubscriptionCreating || after.Phase == RedfishSubscriptionDeleting) && current.Mode != "write_enabled" {
-			return identity.ErrForbidden
+		if after.Phase == RedfishSubscriptionCreating || after.Phase == RedfishSubscriptionDeleting {
+			if current.Mode != "write_enabled" {
+				return identity.ErrForbidden
+			}
+			var allowed bool
+			if err := tx.QueryRowContext(ctx, `SELECT cmp_operation_recovery_allows($1,true)`, startedAt).Scan(&allowed); err != nil {
+				return err
+			}
+			if !allowed {
+				return ErrRedfishSubscriptionFrozen
+			}
 		}
 		if after.Phase == RedfishSubscriptionCreating {
 			if _, _, err := authorizeInventoryEvent(ctx, tx, deliveryToken, target.Scope, target.Account); err != nil {
