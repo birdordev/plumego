@@ -16,7 +16,7 @@ export function OverviewActivity({ operations, alerts, link, onReload }: {
   })) : []
   const activeAlerts = alerts.state === 'ready' ? alerts.data.items.map((item) => ({
     id: item.id, title: alertTitle(item.rule, item.source_status),
-    subject: [item.account, item.region, item.asset_id || item.subject_id].filter(Boolean).join(' / '),
+    subject: [item.account, item.region, item.node_uid || item.asset_id || item.subject_id].filter(Boolean).join(' / '),
     at: item.opened_at, status: item.status,
   })) : []
   return <div className="overview-panels">

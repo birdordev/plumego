@@ -72,6 +72,11 @@ var bareMetalHealthAlertsSQL string
 
 func BareMetalHealthAlerts() string { return bareMetalHealthAlertsSQL }
 
+//go:embed sql/kubernetes_node_alerts.sql
+var kubernetesNodeAlertsSQL string
+
+func KubernetesNodeAlerts() string { return kubernetesNodeAlertsSQL }
+
 //go:embed sql/idle_report.sql
 var idleReportSQL string
 

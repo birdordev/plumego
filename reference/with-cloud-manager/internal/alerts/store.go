@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
+	"strings"
 	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
@@ -24,6 +25,7 @@ type Alert struct {
 	SubjectID        string       `json:"subject_id"`
 	ResourceKind     string       `json:"resource_kind"`
 	AssetID          string       `json:"asset_id,omitempty"`
+	NodeUID          string       `json:"node_uid,omitempty"`
 	Account          string       `json:"account"`
 	Region           string       `json:"region,omitempty"`
 	SourceStatus     string       `json:"source_status"`
@@ -84,8 +86,12 @@ const alertFields = `alert_id::text,rule,subject_id,resource_kind,account_id,reg
 	COALESCE(asset_id,''),COALESCE(resolution_reason,'')`
 
 func scanAlert(row interface{ Scan(...any) error }, a *Alert) error {
-	return row.Scan(&a.ID, &a.Rule, &a.SubjectID, &a.ResourceKind, &a.Account, &a.Region, &a.SourceStatus,
+	err := row.Scan(&a.ID, &a.Rule, &a.SubjectID, &a.ResourceKind, &a.Account, &a.Region, &a.SourceStatus,
 		&a.Status, &a.OpenedAt, &a.AcknowledgedAt, &a.AcknowledgedBy, &a.ResolvedAt, &a.Revision, &a.AssetID, &a.ResolutionReason)
+	if err == nil && a.Rule == KubernetesNodeNotReadyRule {
+		a.NodeUID = a.SubjectID[strings.LastIndexByte(a.SubjectID, '/')+1:]
+	}
+	return err
 }
 
 func alertStatusCondition(status string) (string, error) {
@@ -109,7 +115,7 @@ func validAlertRule(rule string) bool {
 	switch rule {
 	case "", "operation_review", "operation_delayed", "scan_failures", "scan_stale", "billing_budget_warning", "billing_budget_exceeded",
 		"bucket_encryption_unconfigured", "bucket_versioning_inactive", "bucket_acl_public", "bucket_public_access_block_incomplete", "tag_noncompliant", "operation_queue_anomaly", "operation_queue_recovery",
-		"database_backup_coverage", "database_restore_coverage", "cache_backup_coverage", "instance_power_drift", "bare_metal_health":
+		"database_backup_coverage", "database_restore_coverage", "cache_backup_coverage", "instance_power_drift", "bare_metal_health", KubernetesNodeNotReadyRule:
 		return true
 	default:
 		return false

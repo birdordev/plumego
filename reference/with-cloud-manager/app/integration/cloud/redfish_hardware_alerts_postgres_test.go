@@ -129,7 +129,7 @@ func TestAcceptanceRedfishHardwareAlerts(t *testing.T) {
 	observe("OK", 2)
 	evaluate("compute")
 	if current, closed := list("compute", "active"), list("compute", "resolved"); len(current) != 0 || len(closed) != 2 ||
-		!hasHardwareAlertResolution(closed, critical.ID, "aligned") {
+		!hasAlertResolution(closed, critical.ID, "aligned") {
 		t.Fatalf("current OK health did not resolve the alert: %+v %+v", current, closed)
 	}
 	observe("Critical", 2)
@@ -140,7 +140,7 @@ func TestAcceptanceRedfishHardwareAlerts(t *testing.T) {
 	evaluate("compute")
 	evaluate("shared")
 	afterTransfer := active("shared", "critical")
-	if len(list("compute", "active")) != 0 || !hasHardwareAlertResolution(list("compute", "resolved"), beforeTransfer.ID, "monitoring_ended") ||
+	if len(list("compute", "active")) != 0 || !hasAlertResolution(list("compute", "resolved"), beforeTransfer.ID, "monitoring_ended") ||
 		afterTransfer.ID == beforeTransfer.ID {
 		t.Fatal("hardware alert did not follow the approved asset owner")
 	}
@@ -187,7 +187,7 @@ func dueHardwareAlert(t *testing.T, db *sql.DB, project string) {
 		CASE WHEN (tenant_id,project_id)=('lab',$1) THEN interval '-1 second' ELSE interval '1 hour' END`, project)
 }
 
-func hasHardwareAlertResolution(items []alerts.Alert, id, reason string) bool {
+func hasAlertResolution(items []alerts.Alert, id, reason string) bool {
 	for _, item := range items {
 		if item.ID == id && item.ResolutionReason == reason {
 			return true

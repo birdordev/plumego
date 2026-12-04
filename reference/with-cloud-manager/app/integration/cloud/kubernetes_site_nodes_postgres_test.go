@@ -14,6 +14,7 @@ import (
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/provider"
 )
 
 const localKubeNodes = projectBudgetRoot + "/assets/kubernetes-clusters/anchor-uid/nodes?account=" + localKubeAccount + "&region=" + localKubeSite
@@ -139,6 +140,7 @@ func readSiteNodes(t *testing.T, api http.Handler, path string, status int) inve
 type siteNodeFixture struct {
 	inconsistent atomic.Bool
 	nodeRequests atomic.Int32
+	secondNode   atomic.Pointer[provider.ClusterNode]
 }
 
 func (f *siteNodeFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -182,6 +184,12 @@ func (f *siteNodeFixture) list(t *testing.T, w http.ResponseWriter, cursor strin
 	case "":
 	case "node-page-2":
 		node = map[string]any{"metadata": map[string]string{"name": "agent-a", "uid": "uid-agent"}}
+		if replacement := f.secondNode.Load(); replacement != nil {
+			node = map[string]any{
+				"metadata": map[string]string{"name": replacement.Name, "uid": replacement.UID},
+				"status":   map[string]any{"conditions": []map[string]string{{"type": "Ready", "status": replacement.Ready}}},
+			}
+		}
 		delete(meta, "continue")
 		if f.inconsistent.Load() {
 			meta["resourceVersion"] = "5"

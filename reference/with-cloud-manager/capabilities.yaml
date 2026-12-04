@@ -184,6 +184,7 @@ platform:
   kubernetes-service-account-binding: optional-apiserver-verified-account-name-and-uid-with-independent-reader-and-writer-roles
   management-site-endpoint-networks: optional-cidr-guarded-redfish-and-kubernetes-dialing-with-original-tls-hostname
   standalone-kubernetes-site-nodes: scheduled-cluster-node-snapshots-with-revision-bound-reader-and-owner-scope
+  standalone-kubernetes-site-node-alerts: owner-scoped-node-uid-alerts-and-transactional-notifications-from-current-complete-ready-evidence
   standalone-kubernetes-site-node-scheduling: version-fenced-conditional-cordon-and-uncordon-with-final-write-authorization-and-ready-readback
   signed-standalone-kubernetes-site-node-scheduling-release: approved-build-and-admission-cluster-version-with-single-dispatch-and-live-node-identity-state-and-marker
   standalone-kubernetes-site-node-drain-preflight: live-readonly-pod-impact-and-disruption-budget-preview-with-project-and-snapshot-binding

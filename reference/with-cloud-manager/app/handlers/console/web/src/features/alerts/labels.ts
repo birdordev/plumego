@@ -16,11 +16,16 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = {
   tag_noncompliant: translate('ui.missing_required_tags'),
   instance_power_drift: translate('ui.project_instance_power_drift'),
   bare_metal_health: translate('ui.bare_metal_health_alert'),
+  kubernetes_node_not_ready: translate('ui.kubernetes_node_not_ready'),
   billing_budget_warning: translate('ui.budget_early_warning'),
   billing_budget_exceeded: translate('ui.reached_budget_level'),
 }
 
 export function alertResolutionLabel(rule: string, reason: string | undefined) {
+  if (rule === 'kubernetes_node_not_ready') {
+    if (reason === 'aligned') return translate('ui.kubernetes_node_ready_again')
+    if (reason === 'monitoring_ended') return translate('ui.kubernetes_node_monitoring_ended')
+  }
   if (rule === 'bare_metal_health') {
     if (reason === 'aligned') return translate('ui.bare_metal_health_restored')
     if (reason === 'monitoring_ended') return translate('ui.bare_metal_health_monitoring_ended')

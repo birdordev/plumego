@@ -83,6 +83,8 @@ cloud-manager assets cluster-nodes TENANT PROJECT ANCHOR_UID --account dev-k3s -
 
 快照包含节点名称、UID、就绪和可调度状态、Kubelet 版本，以及 CPU、内存、Pod 数和临时存储的容量与可分配量。资源数量沿用 Kubernetes 原始单位。每个集群最多接收 2000 个节点。远端分页必须来自同一个集合版本，游标过期、采集失败或超过上限时保留上一份完整快照。 [Kubernetes Node 状态](https://kubernetes.io/docs/reference/node/node-status/) · [Kubernetes 分页语义](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks)
 
+启用「Kubernetes 节点快照」并运行告警控制器后，可在「项目告警」筛选「Kubernetes 节点未就绪」。告警详情展示节点 UID，并链接到该集群的资源清单。 [触发与恢复条件](../operations/project-operations.md#项目告警)
+
 #### 禁用或恢复节点调度
 
 执行 `cloud-manager migrate` 应用 `0316_kubernetes_node_scheduling`，升级 API 和 Worker。在账号所属项目启用写入，并为站点添加 `set-node-scheduling` 放量规则。账号写入状态变化后，按新凭据版本更新站点、节点读取和节点写入配置，再重新盘点。审批和首次派发会复核放量规则。
