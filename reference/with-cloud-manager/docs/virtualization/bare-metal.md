@@ -86,6 +86,17 @@ cloud-manager redfish-subscription disable TENANT PROJECT ACCOUNT SITE
 
 `operation-recovery freeze` 生效期间，PostgreSQL 拒绝登记新的创建和停用，已有登记仍可通过 `status` 读回结算。解冻后，冻结前已开始核验的 CLI 也须退出，由新的命令发起核验。冻结前已经派发的 BMC 请求需要继续对账。账号转移遇到 `creating`、`active` 或 `deleting` 登记会返回 409。源项目管理员须先将登记结清为 `absent`，再提交转移。若升级前已转移账号且存在旧订阅，先由站点管理员核对 BMC 上的接收地址和项目归属。
 
+#### 结算未生效的订阅变更
+
+应用迁移 `0332_redfish_subscription_recovery`。创建或停用回执丢失后，先运行 `status`。若订阅仍处于待确认状态，站点管理员须隔离原派发进程、撤销其旧 BMC 凭据，并查明旧请求已结束。将现场审计、隔离和只读检查结果归档，计算归档的 SHA-256。完成账号凭据轮换及重新校验后，将新代次写入私有配置。平台还要求登记已满一分钟。
+
+```sh
+cloud-manager redfish-subscription request-recovery TENANT PROJECT ACCOUNT SITE REVISION EVIDENCE_SHA256
+cloud-manager redfish-subscription approve-recovery TENANT PROJECT ACCOUNT SITE REVISION EVIDENCE_SHA256
+```
+
+申请使用项目管理员的服务令牌，`REVISION` 取待确认登记的 `status` 输出。独立审批人核对归档原件后，用项目审批人服务令牌提交相同版本与摘要。审批命令用新凭据读取 BMC。完整订阅清单中无匹配条目时才可撤销待创建登记。原订阅仍精确匹配时才可撤销待停用登记。BMC 上已确认生效的操作继续用 `status` 结算。这两条恢复命令均不派发 BMC 订阅写入。平台原子保存结论和项目审计，站点保管原始证据。原申请的审批可在登记和账号代次保持有效时重试。
+
 ### 版本与物理系统核验
 
 站点管理员使用 `CLOUD_MANAGER_API_TOKEN` 和只读的 `CLOUD_MANAGER_REDFISH_PROFILE` 生成某台已盘点设备的现场报告。

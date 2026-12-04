@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	RedfishEventSubscriptionsMigration = "0330_redfish_event_subscriptions"
-	RedfishSubscriptionGuardsMigration = "0331_redfish_subscription_guards"
+	RedfishEventSubscriptionsMigration   = "0330_redfish_event_subscriptions"
+	RedfishSubscriptionGuardsMigration   = "0331_redfish_subscription_guards"
+	RedfishSubscriptionRecoveryMigration = "0332_redfish_subscription_recovery"
 )
 
 type RedfishSubscriptionPhase string
@@ -55,7 +56,7 @@ func (s Store) ReadRedfishEventSubscription(ctx context.Context, target RedfishS
 			return err
 		}
 		var err error
-		binding, _, err = authorizeRedfishSubscription(ctx, tx, target, token, false)
+		binding, _, err = authorizeRedfishSubscription(ctx, tx, target, token, identity.Manage, false)
 		if err != nil {
 			return err
 		}
@@ -68,10 +69,10 @@ func (s Store) ReadRedfishEventSubscription(ctx context.Context, target RedfishS
 	return binding, state, startedAt, err
 }
 
-func (s Store) RedfishSubscriptionReadGuard(target RedfishSubscriptionTarget, token string, binding identity.CloudAccountBinding) func(context.Context, bool) error {
+func (s Store) RedfishSubscriptionReadGuard(target RedfishSubscriptionTarget, token string, binding identity.CloudAccountBinding, permission identity.Permission) func(context.Context, bool) error {
 	scope := sitebudget.Scope{Provider: provider.Redfish, Tenant: target.Scope.Tenant, Account: target.Account, Region: target.Site, RemoteIdentity: binding.RemoteIdentity}
 	return sitebudget.ReadGuard(s.db, scope, func(ctx context.Context, tx *sql.Tx) error {
-		current, _, err := authorizeRedfishSubscription(ctx, tx, target, token, false)
+		current, _, err := authorizeRedfishSubscription(ctx, tx, target, token, permission, false)
 		if err == nil && current != binding {
 			return identity.ErrAccountStale
 		}
@@ -79,7 +80,7 @@ func (s Store) RedfishSubscriptionReadGuard(target RedfishSubscriptionTarget, to
 	})
 }
 
-func authorizeRedfishSubscription(ctx context.Context, tx *sql.Tx, target RedfishSubscriptionTarget, token string, lock bool) (identity.CloudAccountBinding, identity.Scope, error) {
+func authorizeRedfishSubscription(ctx context.Context, tx *sql.Tx, target RedfishSubscriptionTarget, token string, permission identity.Permission, lock bool) (identity.CloudAccountBinding, identity.Scope, error) {
 	store := identity.NewStore(tx)
 	actor, err := store.AuthenticateService(ctx, token)
 	if err != nil {
@@ -89,7 +90,7 @@ func authorizeRedfishSubscription(ctx context.Context, tx *sql.Tx, target Redfis
 		return identity.CloudAccountBinding{}, identity.Scope{}, identity.ErrForbidden
 	}
 	actor.Project = target.Scope.Project
-	if _, err := store.AuthorizeProject(ctx, actor, identity.Manage); err != nil {
+	if _, err := store.AuthorizeProject(ctx, actor, permission); err != nil {
 		return identity.CloudAccountBinding{}, actor, err
 	}
 	bound, err := readScheduleAccount(ctx, tx, actor, target.Account, lock)

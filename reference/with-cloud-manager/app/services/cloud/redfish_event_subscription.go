@@ -18,7 +18,11 @@ import (
 	"with-cloud-manager/internal/provider/redfish"
 )
 
-const RedfishEventTokenEnv = "CLOUD_MANAGER_REDFISH_EVENT_TOKEN"
+const (
+	RedfishEventTokenEnv     = "CLOUD_MANAGER_REDFISH_EVENT_TOKEN"
+	RedfishSubscriptionUsage = "redfish-subscription {status|enable|disable} TENANT PROJECT ACCOUNT SITE|" +
+		"redfish-subscription {request-recovery|approve-recovery} TENANT PROJECT ACCOUNT SITE REVISION EVIDENCE_SHA256"
+)
 
 type redfishSubscriptionCommand struct {
 	store         controller.Store
@@ -36,21 +40,28 @@ type redfishSubscriptionReport struct {
 }
 
 func ValidRedfishSubscriptionArgs(args []string) bool {
-	if len(args) != 5 || (args[0] != "status" && args[0] != "enable" && args[0] != "disable") {
+	if len(args) < 5 {
 		return false
 	}
-	for _, arg := range args[1:] {
+	for _, arg := range args[1:5] {
 		if !models.ValidRequestSegment(arg) {
 			return false
 		}
 	}
-	return true
+	switch args[0] {
+	case "status", "enable", "disable":
+		return len(args) == 5
+	case "request-recovery", "approve-recovery":
+		return len(args) == 7 && redfishSubscriptionRecoveryArgs(args[5:]).Valid()
+	default:
+		return false
+	}
 }
 
 func RunRedfishSubscription(parent context.Context, db *sql.DB, args []string, profilePath, apiURL, token, deliveryToken string,
 	output io.Writer, transport http.RoundTripper) (retErr error) {
 	if !ValidRedfishSubscriptionArgs(args) {
-		return errors.New("usage: cloud-manager redfish-subscription {status|enable|disable} TENANT PROJECT ACCOUNT SITE")
+		return errors.New("usage: cloud-manager " + RedfishSubscriptionUsage)
 	}
 	base, err := projecthttp.BaseURL(apiURL)
 	if err != nil || base.Scheme != "https" {
@@ -60,33 +71,50 @@ func RunRedfishSubscription(parent context.Context, db *sql.DB, args []string, p
 		Scope: identity.Scope{Tenant: args[1], Project: args[2]}, Account: args[3], Site: args[4],
 		Destination: base.JoinPath("v1", "tenants", args[1], "projects", args[2], "cloud-accounts", args[3], "inventory-events", "redfish").String(),
 	}
+	ctx, cancel := context.WithTimeout(parent, time.Minute)
+	defer cancel()
+	store := controller.NewStore(db)
+	var input controller.RedfishSubscriptionRecovery
+	if len(args) == 7 {
+		input = redfishSubscriptionRecoveryArgs(args[5:])
+	}
+	if args[0] == "request-recovery" {
+		if err := store.RequestRedfishSubscriptionRecovery(ctx, target, token, input); err != nil {
+			return err
+		}
+		return json.NewEncoder(output).Encode(redfishSubscriptionReport{Status: "recovery_requested", Revision: input.Revision})
+	}
+	command := redfishSubscriptionCommand{store: store, target: target, operatorToken: token}
+	state, permission, settled, err := command.prepare(ctx, args[0], input)
+	if err != nil {
+		return err
+	}
+	if settled {
+		return json.NewEncoder(output).Encode(command.report(state))
+	}
 	var profile RedfishProfile
 	if err := LoadPrivateProfile(profilePath, &profile); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(parent, time.Minute)
-	defer cancel()
-	store := controller.NewStore(db)
-	binding, state, startedAt, err := store.ReadRedfishEventSubscription(ctx, target, token)
-	if err != nil {
-		return err
-	}
+	binding := command.binding
 	if !profile.matches(binding, false) || profile.Site != target.Site {
 		return identity.ErrForbidden
 	}
-	client, err := redfish.ConnectWithReadBudget(ctx, profile.Config, transport, store.RedfishSubscriptionReadGuard(target, token, binding))
+	client, err := redfish.ConnectWithReadBudget(ctx, profile.Config, transport, store.RedfishSubscriptionReadGuard(target, token, binding, permission))
 	if err != nil {
 		return err
 	}
 	defer func() { retErr = errors.Join(retErr, client.Close(ctx)) }()
-	remote, err := client.EventSubscriptions(ctx)
+	command.remote, err = client.EventSubscriptions(ctx)
 	if err != nil {
 		return err
 	}
-	command := redfishSubscriptionCommand{
-		store: store, target: target, binding: binding, operatorToken: token, remote: remote, startedAt: startedAt,
+	var result redfishSubscriptionReport
+	if args[0] == "approve-recovery" {
+		result, err = command.approveRecovery(ctx, input, state)
+	} else {
+		result, err = command.run(ctx, args[0], deliveryToken, state)
 	}
-	result, err := command.run(ctx, args[0], deliveryToken, state)
 	if err != nil {
 		return err
 	}

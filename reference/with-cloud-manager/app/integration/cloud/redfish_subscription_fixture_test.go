@@ -46,7 +46,9 @@ type redfishSubscriptionFixture struct {
 	posts, deletes                   int
 	present, hide, weak              bool
 	dropPost, dropDelete, rejectPost bool
+	dropBeforeApply                  bool
 	destination, source, eventBearer string
+	password                         string
 }
 
 func (f *redfishSubscriptionFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -62,12 +64,14 @@ func (f *redfishSubscriptionFixture) serve(t *testing.T, w http.ResponseWriter, 
 			"EventService": map[string]string{"@odata.id": eventServicePath}})
 		return
 	}
-	if user, password, ok := r.BasicAuth(); !ok || user != "subscription-admin" || password != "fixture-bmc-password" {
+	if user, password, ok := r.BasicAuth(); !ok || user != "subscription-admin" || password != f.password {
 		t.Error("incorrect BMC credentials")
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
 	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/redfish/v1/Systems":
+		writeSubscriptionFixture(t, w, map[string]any{"Members@odata.count": 0, "Members": []string{}})
 	case r.Method == http.MethodGet && r.URL.Path == eventServicePath:
 		writeSubscriptionFixture(t, w, map[string]any{"@odata.id": eventServicePath, "ServiceEnabled": true,
 			"Subscriptions": map[string]string{"@odata.id": eventCollectionPath}})
@@ -92,6 +96,11 @@ func (f *redfishSubscriptionFixture) serve(t *testing.T, w http.ResponseWriter, 
 			"HttpHeaders": []map[string]string{{"Authorization": f.eventBearer}}})
 	case r.Method == http.MethodPost && r.URL.Path == eventCollectionPath:
 		f.posts++
+		if f.dropBeforeApply {
+			f.dropBeforeApply = false
+			dropSubscriptionFixtureResponse(t, w)
+			return
+		}
 		if f.rejectPost {
 			f.rejectPost = false
 			w.WriteHeader(400)
@@ -124,6 +133,11 @@ func (f *redfishSubscriptionFixture) serve(t *testing.T, w http.ResponseWriter, 
 		if !f.present || f.weak || r.Header.Get("If-Match") != subscriptionETag {
 			t.Error("BMC subscription deletion lacked a current strong ETag")
 			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
+		if f.dropBeforeApply {
+			f.dropBeforeApply = false
+			dropSubscriptionFixtureResponse(t, w)
 			return
 		}
 		f.present = false

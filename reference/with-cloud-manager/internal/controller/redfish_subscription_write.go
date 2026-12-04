@@ -27,7 +27,7 @@ func (s Store) ChangeRedfishEventSubscription(ctx context.Context, target Redfis
 		if err := pgstandby.RequirePrimary(ctx, tx); err != nil {
 			return err
 		}
-		current, actor, err := authorizeRedfishSubscription(ctx, tx, target, token, true)
+		current, actor, err := authorizeRedfishSubscription(ctx, tx, target, token, identity.Manage, true)
 		if err != nil {
 			return err
 		}

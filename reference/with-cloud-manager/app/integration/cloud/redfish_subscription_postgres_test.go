@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,7 +40,7 @@ func TestAcceptanceRedfishEventSubscription(t *testing.T) {
 		VALUES ('lab',$1,'compute','redfish',$2,$3,'read_only')`, account, remote, ref)
 	schedule := scheduleResponse(t, app, http.MethodPost, base+"/inventory-schedules", freshnessToken, "",
 		`{"region":"lab","kind":"bare-metal","interval_seconds":300,"enabled":true}`, 201)
-	fixture := &redfishSubscriptionFixture{dropPost: true, dropDelete: true}
+	fixture := &redfishSubscriptionFixture{dropPost: true, dropDelete: true, password: "fixture-bmc-password"}
 	var recoverDuringPreflight atomic.Bool
 	bmc := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == eventCollectionPath && recoverDuringPreflight.Swap(false) {
@@ -55,17 +56,11 @@ func TestAcceptanceRedfishEventSubscription(t *testing.T) {
 	profile := cloud.RedfishProfile{Ref: ref, CredentialRevision: 1, Config: redfish.Config{Endpoint: bmc.URL, Site: "lab", UUID: powerBMC,
 		User: "subscription-admin", Password: "fixture-bmc-password", AllowEventSubscriptions: true,
 		CAPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: bmc.Certificate().Raw}))}}
-	data, err := json.Marshal(profile)
-	if err != nil {
-		t.Fatal(err)
-	}
 	profilePath := filepath.Join(t.TempDir(), "event-subscription.json")
-	if err := os.WriteFile(profilePath, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	run := func(action, baseURL, token string) (string, error) {
+	saveSubscriptionFixtureProfile(t, profilePath, profile)
+	run := func(action, baseURL, token string, extra ...string) (string, error) {
 		t.Helper()
-		args := []string{action, "lab", "compute", account, "lab"}
+		args := append([]string{action, "lab", "compute", account, "lab"}, extra...)
 		if !cloudmanager.ValidCommand(append([]string{"redfish-subscription"}, args...)) {
 			t.Fatal("subscription command is unavailable")
 		}
@@ -111,13 +106,7 @@ func TestAcceptanceRedfishEventSubscription(t *testing.T) {
 		t.Fatalf("account did not advance to a writable generation: %+v %v", binding, err)
 	}
 	profile.CredentialRevision = binding.Revision
-	data, err = json.Marshal(profile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(profilePath, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	saveSubscriptionFixtureProfile(t, profilePath, profile)
 	setFrozen := func(frozen bool) {
 		t.Helper()
 		if err := setSubscriptionRecoveryFence(t.Context(), db, frozen); err != nil {
@@ -204,5 +193,39 @@ func TestAcceptanceRedfishEventSubscription(t *testing.T) {
 	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_project_audit WHERE action='redfish-event-subscription'
 		AND (tenant_id,project_id,account_id)=('lab','compute',$1)`, account).Scan(&transitions); err != nil || transitions != 8 {
 		t.Fatalf("unexpected subscription audit count %d: %v", transitions, err)
+	}
+	advanceCredentials := func() {
+		t.Helper()
+		scheduleResponse(t, app, http.MethodPatch, base, freshnessToken, redfishSubscriptionRevisionTag(profile.CredentialRevision),
+			`{"action":"rotate","credential_ref":"`+ref+`"}`, 200)
+		profile.CredentialRevision += 2
+		profile.Password = "fixture-bmc-password-" + strconv.FormatInt(profile.CredentialRevision, 10)
+		fixture.mu.Lock()
+		fixture.password = profile.Password
+		fixture.mu.Unlock()
+		saveSubscriptionFixtureProfile(t, profilePath, profile)
+		if err := cloud.RunRedfish(t.Context(), db, []string{"verify-redfish", "lab", account}, profilePath, nil); err != nil {
+			t.Fatal(err)
+		}
+		scheduleResponse(t, app, http.MethodPatch, base, freshnessToken, redfishSubscriptionRevisionTag(profile.CredentialRevision),
+			`{"action":"enable-bare-metal-power"}`, 200)
+		profile.CredentialRevision++
+		saveSubscriptionFixtureProfile(t, profilePath, profile)
+	}
+	checkManualSubscriptionRecovery(t, db, fixture, account, api, run, advanceCredentials)
+}
+
+func redfishSubscriptionRevisionTag(revision int64) string {
+	return strconv.Quote(strconv.FormatInt(revision, 10))
+}
+
+func saveSubscriptionFixtureProfile(t *testing.T, path string, profile cloud.RedfishProfile) {
+	t.Helper()
+	data, err := json.Marshal(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
 	}
 }
