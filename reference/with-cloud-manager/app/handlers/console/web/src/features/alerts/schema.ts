@@ -12,7 +12,8 @@ export const alertSchema = z.object({
   resource_kind: z.string(),
   asset_id: z.string().optional(),
   status: z.string(),
-  resolution_reason: z.enum(['aligned', 'monitoring_ended']).optional(),
+  source_status: z.string().optional(),
+  resolution_reason: z.enum(['aligned', 'monitoring_ended', 'severity_changed']).optional(),
 })
 
 export const alertDetailSchema = alertSchema.extend({

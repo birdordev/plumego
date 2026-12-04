@@ -910,12 +910,12 @@ func alertOpenAPI(hints map[string]openapi.Op, operation func(string, string, st
 	list := operation("listProjectAlerts", "200", "Project alerts and a continuation position in descending occurrence order", false)
 	list.Params = []openapi.Param{
 		{Name: "status", In: "query", Description: "active, open, acknowledged, resolved or all; defaults to active", Schema: openapi.String},
-		{Name: "rule", In: "query", Description: "operation_review, operation_delayed, operation_queue_recovery, operation_queue_anomaly, scan_failures, scan_stale, bucket_encryption_unconfigured, bucket_versioning_inactive, bucket_acl_public, bucket_public_access_block_incomplete, database_backup_coverage, database_restore_coverage, cache_backup_coverage, tag_noncompliant, instance_power_drift, or for administrators billing_budget_warning, billing_budget_exceeded", Schema: openapi.String},
+		{Name: "rule", In: "query", Description: "operation_review, operation_delayed, operation_queue_recovery, operation_queue_anomaly, scan_failures, scan_stale, bucket_encryption_unconfigured, bucket_versioning_inactive, bucket_acl_public, bucket_public_access_block_incomplete, database_backup_coverage, database_restore_coverage, cache_backup_coverage, tag_noncompliant, instance_power_drift, bare_metal_health, or for administrators billing_budget_warning, billing_budget_exceeded", Schema: openapi.String},
 		{Name: "after", In: "query", Schema: openapi.String},
 		{Name: "limit", In: "query", Schema: openapi.Integer},
 	}
 	list.Responses["400"] = openapi.Response{Description: "Invalid filter or continuation position"}
-	get := operation("getProjectAlert", "200", "Alert details and the current revision ETag. Power drift and cache backup coverage alerts include asset_id. These rules and bucket_public_access_block_incomplete include resolution_reason when closed (aligned or monitoring_ended). Budget alerts include billing period, source, currency and cost basis.", false)
+	get := operation("getProjectAlert", "200", "Alert details and the current revision ETag. Power drift, cache backup coverage and bare_metal_health alerts include asset_id. These rules and bucket_public_access_block_incomplete include resolution_reason when closed. bare_metal_health reports warning or critical and can close with severity_changed. Budget alerts include billing period, source, currency and cost basis.", false)
 	get.Responses["400"] = openapi.Response{Description: "Invalid alert ID"}
 	ack := operation("acknowledgeProjectAlert", "200", "Administrator acknowledged the alert; returns the new revision ETag", true)
 	ack.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}

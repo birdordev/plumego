@@ -16,6 +16,7 @@ const rules = [
   ['database_backup_coverage', translate('ui.insufficient_database_backup_security')], ['database_restore_coverage', translate('ui.database_restoration_window_is_not_secure_enough')],
   ['tag_noncompliant', translate('ui.missing_required_tags')],
   ['instance_power_drift', translate('ui.project_instance_power_drift')],
+  ['bare_metal_health', translate('ui.bare_metal_health_alert')],
 ] as const
 
 const billingRules = [

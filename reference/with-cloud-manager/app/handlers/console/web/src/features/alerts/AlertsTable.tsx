@@ -3,7 +3,7 @@ import type { z } from 'zod'
 import type { alertSchema } from './schema'
 import { RowAction, StateBadge } from '../../shared/components/RowAction'
 import { ConsoleTable } from '../../shared/components/ConsoleTable'
-import { alertRules, alertResolutionLabel, queueAlertSources } from './labels'
+import { alertTitle, alertResolutionLabel, queueAlertSources } from './labels'
 import { kinds } from '../assets/labels'
 import { timestamp } from '../../shared/display/time'
 import { showAlert } from './detail'
@@ -15,7 +15,7 @@ export function AlertsTable({ items }: { items: readonly Alert[] }) {
   const rows = items.map((item) => ({
     key: item.id,
     cells: [
-      timestamp(item.opened_at), alertRules[item.rule as keyof typeof alertRules] || item.rule,
+      timestamp(item.opened_at), alertTitle(item.rule, item.source_status),
       item.region ? item.account + ' / ' + item.region : item.account,
       queueAlertSources[item.rule] ? translate('ui.operation_queue')
         : item.asset_id || (item.rule.startsWith('operation_') ? item.subject_id : kinds[item.resource_kind as keyof typeof kinds] || item.resource_kind),

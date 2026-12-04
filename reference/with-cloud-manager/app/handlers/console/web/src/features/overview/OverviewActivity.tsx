@@ -1,6 +1,6 @@
 import { translate } from '../../shared/i18n/runtime'
 import { showAlert } from '../alerts/detail'
-import { alertRules } from '../alerts/labels'
+import { alertTitle } from '../alerts/labels'
 import { showOperation } from '../operations/detail/open'
 import { actions } from '../operations/labels'
 import { ActivityPanel } from './ActivityPanel'
@@ -15,8 +15,8 @@ export function OverviewActivity({ operations, alerts, link, onReload }: {
     subject: item.asset_id || translate('ui.to_be_allocated'), at: item.created_at, status: item.status,
   })) : []
   const activeAlerts = alerts.state === 'ready' ? alerts.data.items.map((item) => ({
-    id: item.id, title: alertRules[item.rule as keyof typeof alertRules] || item.rule,
-    subject: [item.account, item.region, item.subject_id].filter(Boolean).join(' / '),
+    id: item.id, title: alertTitle(item.rule, item.source_status),
+    subject: [item.account, item.region, item.asset_id || item.subject_id].filter(Boolean).join(' / '),
     at: item.opened_at, status: item.status,
   })) : []
   return <div className="overview-panels">

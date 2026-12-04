@@ -67,6 +67,11 @@ var instancePowerDriftAlertsSQL string
 
 func InstancePowerDriftAlerts() string { return instancePowerDriftAlertsSQL }
 
+//go:embed sql/bare_metal_health_alerts.sql
+var bareMetalHealthAlertsSQL string
+
+func BareMetalHealthAlerts() string { return bareMetalHealthAlertsSQL }
+
 //go:embed sql/idle_report.sql
 var idleReportSQL string
 

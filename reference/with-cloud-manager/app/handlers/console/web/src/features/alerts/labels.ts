@@ -15,11 +15,17 @@ export const alertRules: Readonly<Partial<Record<string, string>>> = {
   database_restore_coverage: translate('ui.database_restoration_window_is_not_secure_enough'),
   tag_noncompliant: translate('ui.missing_required_tags'),
   instance_power_drift: translate('ui.project_instance_power_drift'),
+  bare_metal_health: translate('ui.bare_metal_health_alert'),
   billing_budget_warning: translate('ui.budget_early_warning'),
   billing_budget_exceeded: translate('ui.reached_budget_level'),
 }
 
 export function alertResolutionLabel(rule: string, reason: string | undefined) {
+  if (rule === 'bare_metal_health') {
+    if (reason === 'aligned') return translate('ui.bare_metal_health_restored')
+    if (reason === 'monitoring_ended') return translate('ui.bare_metal_health_monitoring_ended')
+    if (reason === 'severity_changed') return translate('ui.bare_metal_health_severity_changed')
+  }
   if (rule === 'bucket_public_access_block_incomplete') {
     if (reason === 'aligned') return translate('ui.bucket_public_access_block_restored')
     if (reason === 'monitoring_ended') return translate('ui.bucket_public_access_block_monitoring_ended')
@@ -27,6 +33,16 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
   const cache = rule === 'cache_backup_coverage'
   if (reason === 'aligned') return cache ? translate('ui.cache_protection_restored') : translate('ui.instance_power_aligned')
   if (reason === 'monitoring_ended') return cache ? translate('ui.cache_protection_monitoring_ended') : translate('ui.power_alert_monitoring_ended')
+}
+
+export function bareMetalAlertSource(rule: string, source: string | undefined) {
+  if (rule !== 'bare_metal_health') return
+  if (source === 'warning') return translate('ui.bare_metal_health_warning')
+  if (source === 'critical') return translate('ui.bare_metal_health_critical')
+}
+
+export function alertTitle(rule: string, source: string | undefined) {
+  return bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
 }
 
 export const databaseAlertFindings: Readonly<Partial<Record<string, string>>> = {

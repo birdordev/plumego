@@ -574,6 +574,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := alerts.MigrateBucketPublicAccessBlockAlerts(ctx, db); err != nil {
 		return errors.New("bucket public access block alert migration failed")
 	}
+	if err := alerts.MigrateBareMetalHealth(ctx, db); err != nil {
+		return errors.New("bare-metal health alert migration failed")
+	}
 	if err := operations.MigrateDatabaseBackupCreation(ctx, db); err != nil {
 		return errors.New("database backup operation migration failed")
 	}

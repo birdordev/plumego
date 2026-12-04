@@ -278,6 +278,7 @@ go run ./cmd/cloud-manager catalog retire tenant-id project-id linux-small --if-
 | `database_backup_coverage` | 启用备份采集的实例，经新鲜观测确认近期备份证据缺失或过旧 |
 | `database_restore_coverage` | 启用恢复窗口采集的实例，经新鲜观测确认最近可恢复时间缺失或过旧 |
 | `instance_power_drift` | 实例有明确的期望电源状态，并且有效观测确认实际状态与期望不一致 |
+| `bare_metal_health` | 已启用 Redfish 裸金属盘点的设备，在当前凭据代次的完整盘点中呈现 Warning 或 Critical |
 
 盘点告警归当前云账号所属项目，只评估启用计划和可读账号。每条规则对同一对象至多保留一条未恢复告警。确认记录管理员及时间，条件解除时评估器自动恢复。恢复后同一问题再次出现时生成新的告警 ID。触发、确认和恢复均写入项目审计。操作超时使用当前状态的最后更新时间，首次受理状态使用创建时间。
 
@@ -289,6 +290,10 @@ go run ./cmd/cloud-manager catalog retire tenant-id project-id linux-small --if-
 
 电源偏差告警与项目偏差清单共用观测判定，每个项目、账号、地域内的实例最多有一条未结案告警。过期观测、临时不可读和过渡状态保留已有告警。新观测确认符合期望后结案，`resolution_reason` 为 `aligned`。清除期望、确认移除或资源离开项目监控范围时以 `monitoring_ended` 结案。偏差再次出现会生成新告警。API 与 Webhook 均提供 `asset_id`，结案事件包含 `resolution_reason`。部署时先运行 `migrate` 应用 `0193_instance_power_drift_alerts`，再升级 API 和 `alert-controller`。
 
+Redfish 硬件健康告警归设备当前所属项目，并要求该项目具有云账号读权限。评估使用计划最近启用后开始并完成的当前代次盘点，新鲜度窗口为盘点间隔的三倍与 15 分钟中的较长者。部分盘点、过期或缺失观测保留当前告警。有效观测变为 OK 时以 `aligned` 结案。计划停用、账号停用、设备移除或移出项目监控范围时以 `monitoring_ended` 结案。Warning 与 Critical 互相切换时以 `severity_changed` 关闭旧告警，并为新等级生成待确认告警。告警、审计和已启用的 Webhook 通知随同一事务提交。
+
+部署先运行 `migrate` 应用 `0336_redfish_hardware_alerts`，再升级所有 API 副本与内嵌控制台，最后切换 `alert-controller`。此前已打开的控制台页面需要刷新，才能识别新的结案原因。
+
 项目成员可在控制台「项目告警」、CLI 或 `GET /v1/tenants/{tenant}/projects/{project}/alerts` 查看。列表默认返回未恢复告警，可用 `status` 和 `rule` 筛选。状态筛选支持 `active`、`open`、`acknowledged`、`resolved`、`all`。每页默认 50 条，最多 100 条。将响应的 `next` 用作下一页的 `after`。详情 `GET /alerts/{alert}` 返回当前 `ETag`。项目管理员以 `POST /alerts/{alert}/acknowledgement` 和当前 `If-Match` 确认告警，状态或修订号变更时返回 412。
 
 ```sh
@@ -296,6 +301,7 @@ go run ./cmd/cloud-manager alerts list tenant-id project-id --status active --ru
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule operation_queue_recovery
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule database_restore_coverage
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule instance_power_drift
+go run ./cmd/cloud-manager alerts list tenant-id project-id --rule bare_metal_health
 go run ./cmd/cloud-manager alerts get tenant-id project-id ALERT_ID
 go run ./cmd/cloud-manager alerts acknowledge tenant-id project-id ALERT_ID --if-match 1
 ```

@@ -51,6 +51,8 @@ JSON
 
 当 Systems 成员为 `Absent`、类型为 `Physical` 或未报告，且 UUID 缺失或全零时，盘点将它视为空槽位。空槽位参与分页计数、地址校验和去重，资产清单仅接收有身份的物理设备。已知 UUID 的缺席设备仍显示为 `absent`，在该状态下无法派发电源或 PXE 写入。 [DMTF Redfish 规范第 9.11.2 节](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html)
 
+启用定时盘点并部署告警控制器后，可在「项目告警」筛选「裸金属硬件健康」，从告警直接打开对应设备的资产列表。 [触发条件与 Webhook](../operations/project-operations.md#项目告警)
+
 ### Redfish 事件触发盘点
 
 先启用该账号的裸金属盘点计划，再由项目管理员在「盘点事件来源」给 BMC 专用项目服务身份授权。机房管理网内配置 Redfish EventService 订阅，`Destination` 指向云管 HTTPS 地址下的 `/v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/redfish`。填 `Protocol` 为 `Redfish`、`EventFormatType` 为 `Event`，并把账号已核验的 `redfish:服务UUID:站点` 原样填入 `Context`。支持 `HttpHeaders` 的 BMC 可以配置专用服务 Bearer，其他设备可通过受信任的站点转发器投递。凭据和订阅配置由机房运维保管。 [DMTF Redfish EventService](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html#post-to-subscription-collection)

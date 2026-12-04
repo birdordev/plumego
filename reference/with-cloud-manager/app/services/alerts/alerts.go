@@ -17,7 +17,7 @@ func RunController(ctx context.Context, db *sql.DB) error {
 	defer cancel()
 	var ready bool
 	err := db.QueryRowContext(check, `SELECT EXISTS (SELECT 1 FROM cmp_migrations WHERE version=$1)`,
-		alerts.BucketPublicAccessBlockAlertsMigration).Scan(&ready)
+		alerts.BareMetalHealthMigration).Scan(&ready)
 	if err != nil || !ready {
 		return errors.New("project alert storage migration required")
 	}
@@ -44,6 +44,9 @@ func EvaluateProjectAlerts(ctx context.Context, tx *sql.Tx, tenant, project stri
 		return err
 	}
 	if err := inventory.EvaluateInstancePowerAlerts(ctx, tx, tenant, project); err != nil {
+		return err
+	}
+	if err := inventory.EvaluateBareMetalHealthAlerts(ctx, tx, tenant, project); err != nil {
 		return err
 	}
 	return alerts.EvaluateOperationQueueAlerts(ctx, tx, tenant, project)

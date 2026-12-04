@@ -6,7 +6,7 @@ import { openDetail } from '../../shared/detail/store'
 import { useDetailAction } from '../../shared/detail/useDetailAction'
 import { useResourceRead } from '../../shared/api/useResourceRead'
 import { workspaceHref } from '../../shared/navigation/workspace-link'
-import { alertRules, bucketAlertFindings, databaseAlertFindings, alertResolutionLabel, queueAlertSources } from './labels'
+import { alertRules, bareMetalAlertSource, bucketAlertFindings, databaseAlertFindings, alertResolutionLabel, queueAlertSources } from './labels'
 import { kinds } from '../assets/labels'
 import { statuses } from '../../shared/display/status-labels'
 import { timestamp } from '../../shared/display/time'
@@ -46,13 +46,14 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const isTagAlert = alert.rule === 'tag_noncompliant'
   const isCacheAlert = alert.rule === 'cache_backup_coverage'
   const isPowerAlert = alert.rule === 'instance_power_drift'
+  const isBareMetalAlert = alert.rule === 'bare_metal_health'
   const project = sessionSnapshot()?.project.id
   const bucketReport = finding && project
     ? workspaceHref(project, 'bucket-protection', new URLSearchParams({ account: alert.account, finding }).toString())
     : undefined
   const tagReport = isTagAlert && project ? workspaceHref(project, 'tag-compliance') : undefined
-  const powerAsset = isPowerAlert && alert.asset_id && project ? workspaceHref(project, 'assets', new URLSearchParams({
-    account: alert.account, region: alert.region ?? '', kind: 'instance', q: alert.asset_id,
+  const affectedAsset = (isPowerAlert || isBareMetalAlert) && alert.asset_id && project ? workspaceHref(project, 'assets', new URLSearchParams({
+    account: alert.account, region: alert.region ?? '', kind: alert.resource_kind, q: alert.asset_id,
   }).toString()) : undefined
   const databaseReport = databaseFinding && project ? workspaceHref(project, 'database-protection', new URLSearchParams({
     account: alert.account, region: alert.region ?? '', finding: databaseFinding,
@@ -71,7 +72,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const powerSource = isPowerAlert ? translate('ui.instance_power_drifted') : undefined
   const bucketSource = finding === 'acl_public' || finding === 'public_access_block_incomplete' ? alertRules[alert.rule] : undefined
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
-  const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
+  const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? bareMetalAlertSource(alert.rule, alert.source_status) ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
   const scope = alert.budget_scope
   const projectBudgetScope = alert.resource_kind === 'billing-project-budget' || alert.resource_kind === 'billing-cost-center-budget'
@@ -91,7 +92,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   )
   if (scope?.center) fields.push([translate('ui.cost_centre'), scope.center])
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
-  if (alert.resolved_at) fields.push([(isPowerAlert || isCacheAlert || finding === 'public_access_block_incomplete') ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
+  if (alert.resolved_at) fields.push([(isPowerAlert || isBareMetalAlert || isCacheAlert || finding === 'public_access_block_incomplete') ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
   function acknowledge() {
     void run(() => request(target + '/acknowledgement', { method: 'POST', match: alert.revision }),
@@ -110,7 +111,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
       {cacheReport ? <a href={cacheReport}>{translate('ui.cache_protection_title')}</a> : null}
       {cacheAsset ? <a href={cacheAsset}>{translate('ui.view_resource_list')}</a> : null}
       {tagReport ? <a href={tagReport}>{translate('ui.view_current_label_compliance')}</a> : null}
-      {powerAsset ? <a href={powerAsset}>{translate('ui.view_resource_list')}</a> : null}
+      {affectedAsset ? <a href={affectedAsset}>{translate('ui.view_resource_list')}</a> : null}
       {alert.status === 'open' && admin ? <button type="button" disabled={busy} onClick={acknowledge}>{translate('ui.acknowledge_alert')}</button> : null}
     </div>
   </>
