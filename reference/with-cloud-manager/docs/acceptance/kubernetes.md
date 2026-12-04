@@ -36,6 +36,23 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
 
 重复测试前将专用 Deployment 恢复为一个 Ready 副本，或重建临时集群。完成后销毁测试集群和私有配置。正式发布时分别归档停运和恢复报告，并按发布策略签验。 [停运及恢复签名验收](release.md#将缩至零与恢复绑定到同一次演练)
 
+### 验证节点断联与签名告警
+
+使用专用双节点 Kubernetes / K3s 环境。控制平面命名为 `cmp-k3s-acceptance-node`，测试 Agent 命名为 `cmp-k3s-acceptance-target`。先确认两台节点都 Ready，按前文准备私有站点配置和隔离 PostgreSQL。应用 [节点采集验收清单](../../app/integration/cloud/testdata/kubernetes-site-node-scheduling.yaml)，给 `node-reader` 签发专用短时令牌并写入 `node_reader_token`。演练使用只读站点账号。
+
+使用 Docker 时，将两个专用容器命名为 `<标识>-server` 和 `<标识>-agent`，分别添加 `plumego.acceptance=<标识>` 标签。进入云管模块目录。准备一个私有临时父目录，将下例最后的目录设为其中一个尚不存在的路径。脚本核对两处容器身份，只暂停和恢复测试 Agent。
+
+```sh
+export CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json
+export CLOUD_MANAGER_TEST_DATABASE_URL=postgresql://localhost/test
+sh app/integration/cloud/testdata/kubernetes-site-node-alert-supervisor.sh \
+  colima TEST_LABEL /path/to/private-run/fault
+```
+
+测试比较当前快照与批准的 API Server 版本，并验证同一 Agent UID 的 Ready 从 True 变为 Unknown，再恢复为 True，期间控制平面保持 Ready。项目告警只为 Agent 打开一次，共享项目没有对应告警。TLS 接收器验签后对首次打开通知返回 503，重试须沿用原投递 ID 和正文。恢复会结案同一告警，发出独立的恢复通知。测试还核对发件箱的两条成功投递及各自尝试次数。
+
+其他专用集群可直接运行 `TestAcceptanceLiveKubernetesSiteNodeAlerts`，将 `CLOUD_MANAGER_TEST_KUBERNETES_NODE_FAULT_DIRECTORY` 指向权限为 `0700` 的空目录。故障管理进程监听 `interrupt-agent` 和 `restore-agent` 文件，在对应时刻中断及恢复测试 Agent 的心跳，并在退出时恢复节点。测试通过目标站点的新快照确认结果。验收结束后销毁临时集群及私有令牌配置。
+
 ### 验证 StatefulSet 数据卷保留
 
 在同一专用测试集群应用 [StatefulSet 和本地卷清单](../../app/integration/cloud/testdata/kubernetes-site-statefulset.yaml)。应用前在测试节点内准备两个空目录，路径与清单中两个 PV 的 `local.path` 一致，并给该节点添加 `cloud-manager.plumego.io/acceptance-storage=true` 标签。等待 `acceptance-retain-0` 和 `acceptance-delete-0` 就绪，两份 PVC 均已绑定。清单依赖前述读写 ServiceAccount。 [Kubernetes 本地卷](https://kubernetes.io/docs/concepts/storage/volumes/#local)
