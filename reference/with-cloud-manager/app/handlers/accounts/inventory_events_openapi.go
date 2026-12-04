@@ -22,6 +22,7 @@ func InventoryEventsOpenAPI(hints map[string]openapi.Op, operation func(string, 
 	native.Body = scheduleBody("The function supplies the verified remote identity and resource region along with one native notification object.",
 		map[string]openapi.Schema{"remote_identity": openapi.String, "region": openapi.String, "event": {Type: "object"}})
 	hints["POST "+AccountNativeInventoryEventsRoute] = native
+	hints["POST "+AccountRedfishInventoryEventsRoute] = redfishInventoryEventOpenAPI(operation, submit.Security)
 
 	source := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"principal": openapi.String, "active": openapi.Boolean, "revision": openapi.String,
@@ -50,6 +51,21 @@ func InventoryEventsOpenAPI(hints map[string]openapi.Op, operation func(string, 
 	set.Body = scheduleBody("The active field is required. The target must be an active project service identity when granting access.",
 		map[string]openapi.Schema{"active": openapi.Boolean})
 	hints["PUT "+AccountInventoryEventSourceRoute] = set
+}
+
+func redfishInventoryEventOpenAPI(operation func(string, string, string, bool) openapi.Op, security []openapi.SecurityRequirement) openapi.Op {
+	op := operation("submitRedfishInventoryEvents", "202", "Accept a Redfish Event delivery and expedite the account's bare-metal inventory", true)
+	op.Security = security
+	op.Responses["202"] = eventResponse(op.Responses["202"], openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"schedule_id": openapi.String, "accepted": openapi.Integer, "duplicates": openapi.Integer, "ignored": openapi.Integer,
+	}})
+	op.Responses["403"] = openapi.Response{Description: "The service identity lacks an event-source grant or the subscription Context does not match the verified Redfish identity."}
+	op.Responses["409"] = openapi.Response{Description: "The account or bare-metal plan cannot run."}
+	op.Responses["413"] = openapi.Response{Description: "Event delivery exceeds 1 MiB."}
+	op.Body = scheduleBody("Redfish Event delivery with the verified account identity in each Context, or in the legacy delivery Context. Entries for Systems and Chassis advance the existing discovery plan.",
+		map[string]openapi.Schema{"@odata.type": openapi.String, "Context": openapi.String,
+			"Events": {Type: "array", Items: &openapi.Schema{Type: "object"}}})
+	return op
 }
 
 func eventResponse(response openapi.Response, schema openapi.Schema) openapi.Response {

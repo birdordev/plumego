@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	dbutil "github.com/birdordev/plumego/store/db"
@@ -14,6 +15,7 @@ import (
 	"with-cloud-manager/internal/pgretry"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/publiccloud"
+	"with-cloud-manager/internal/provider/redfish"
 )
 
 const InventoryEventRefreshMigration = "0191_inventory_event_refresh"
@@ -34,7 +36,8 @@ type InventoryEventReceipt struct {
 
 func (s Store) SubmitInventoryEvent(ctx context.Context, token string, scope identity.Scope, account string,
 	event InventoryEvent) (InventoryEventReceipt, error) {
-	if !inventoryEventID.MatchString(event.ID) || !validDiscoverySchedule(event.Region, event.Kind) {
+	if !inventoryEventID.MatchString(event.ID) || strings.HasPrefix(event.ID, redfish.InventoryEventIDPrefix) ||
+		!validDiscoverySchedule(event.Region, event.Kind) {
 		return InventoryEventReceipt{}, identity.ErrAccountInvalid
 	}
 	return s.acceptInventoryEvent(ctx, token, scope, account, func(_ scheduleAccountBinding) (InventoryEvent, error) {
@@ -60,27 +63,34 @@ func (s Store) SubmitNativeInventoryEvent(ctx context.Context, token string, sco
 
 func (s Store) acceptInventoryEvent(ctx context.Context, token string, scope identity.Scope, account string,
 	resolve func(scheduleAccountBinding) (InventoryEvent, error)) (InventoryEventReceipt, error) {
-	ctx, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
-	defer cancel()
 	var receipt InventoryEventReceipt
-	err := pgretry.Retry(ctx, func(ctx context.Context) error {
-		return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-			actor, binding, err := authorizeInventoryEvent(ctx, tx, token, scope, account)
-			if err != nil {
-				return err
-			}
-			event, err := resolve(binding)
-			if err != nil {
-				return err
-			}
-			receipt, err = submitInventoryEvent(ctx, tx, actor, account, event)
+	err := s.withInventoryEventSource(ctx, token, scope, account, func(ctx context.Context, tx *sql.Tx, actor identity.Scope, binding scheduleAccountBinding) error {
+		event, err := resolve(binding)
+		if err != nil {
 			return err
-		})
+		}
+		receipt, err = submitInventoryEvent(ctx, tx, actor, account, event)
+		return err
 	})
 	if err != nil {
 		return InventoryEventReceipt{}, err
 	}
 	return receipt, nil
+}
+
+func (s Store) withInventoryEventSource(ctx context.Context, token string, scope identity.Scope, account string,
+	work func(context.Context, *sql.Tx, identity.Scope, scheduleAccountBinding) error) error {
+	ctx, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
+	defer cancel()
+	return pgretry.Retry(ctx, func(ctx context.Context) error {
+		return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+			actor, binding, err := authorizeInventoryEvent(ctx, tx, token, scope, account)
+			if err != nil {
+				return err
+			}
+			return work(ctx, tx, actor, binding)
+		})
+	})
 }
 
 func authorizeInventoryEvent(ctx context.Context, tx *sql.Tx, token string, scope identity.Scope, account string) (identity.Scope, scheduleAccountBinding, error) {
@@ -118,10 +128,7 @@ func submitInventoryEvent(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	if !errors.Is(err, sql.ErrNoRows) {
 		return receipt, err
 	}
-	var scheduleID int64
-	err = tx.QueryRowContext(ctx, `SELECT schedule_id FROM cmp_inventory_schedules
-		WHERE (tenant_id,account_id,region,kind,target_id)=($1,$2,$3,$4,'') AND enabled
-		FOR UPDATE`, actor.Tenant, account, event.Region, event.Kind).Scan(&scheduleID)
+	scheduleID, err := lockInventoryEventSchedule(ctx, tx, actor.Tenant, account, event.Region, event.Kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		// The plan may be deactivated while waiting for the lock; an event that already committed still returns its original receipt.
 		if receipt, err := priorInventoryEvent(ctx, tx, actor, account, event); !errors.Is(err, sql.ErrNoRows) {
@@ -143,17 +150,30 @@ func submitInventoryEvent(ctx context.Context, tx *sql.Tx, actor identity.Scope,
 	if err != nil {
 		return InventoryEventReceipt{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE cmp_inventory_schedules AS plan
+	if err := requestInventoryRefresh(ctx, tx, scheduleID); err != nil {
+		return InventoryEventReceipt{}, err
+	}
+	return receipt, nil
+}
+
+func lockInventoryEventSchedule(ctx context.Context, tx *sql.Tx, tenant, account, region string, kind provider.Kind) (int64, error) {
+	var scheduleID int64
+	err := tx.QueryRowContext(ctx, `SELECT schedule_id FROM cmp_inventory_schedules
+		WHERE (tenant_id,account_id,region,kind,target_id)=($1,$2,$3,$4,'') AND enabled
+		FOR UPDATE`, tenant, account, region, kind).Scan(&scheduleID)
+	return scheduleID, err
+}
+
+func requestInventoryRefresh(ctx context.Context, tx *sql.Tx, scheduleID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE cmp_inventory_schedules AS plan
 		SET next_at=CASE WHEN lease_until IS NULL AND failures=0 AND NOT event_refresh_pending
 		                 THEN LEAST(next_at,statement_timestamp()) ELSE next_at END,
 		    event_refresh_pending=event_refresh_pending OR lease_until IS NOT NULL OR EXISTS (
 			    SELECT 1 FROM cmp_inventory_scopes AS scan
 			    WHERE (scan.tenant_id,scan.account_id,scan.region,scan.kind)=(plan.tenant_id,plan.account_id,plan.region,plan.kind)
 			      AND scan.running)
-		WHERE plan.schedule_id=$1`, scheduleID); err != nil {
-		return InventoryEventReceipt{}, err
-	}
-	return receipt, nil
+		WHERE plan.schedule_id=$1`, scheduleID)
+	return err
 }
 
 func priorInventoryEvent(ctx context.Context, tx *sql.Tx, actor identity.Scope, account string, event InventoryEvent) (InventoryEventReceipt, error) {

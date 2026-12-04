@@ -82,6 +82,8 @@ cloud-manager inventory-events-purge
 
 三家云也可直接使用仓库提供的私有事件函数转发原始实例通知。`POST /v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/native` 使用同一来源授权与持久回执。服务端按云账号当前已核验的厂商和身份选择解析器，并检查通知中的地域、账号及项目字段。CLI 可用 `cloud-manager cloud-accounts inventory-event-submit-native TENANT PROJECT ACCOUNT < notice.json` 提交相同格式。函数部署、支持的通知和错误重试见 [原始实例事件接入](../../deploy/inventory-event-function/README.md)。
 
+Redfish 账号使用同一套项目事件来源授权。BMC 可向 `inventory-events/redfish` 投递标准事件，触发已核验站点的裸金属盘点。 [Redfish 事件触发盘点](../virtualization/bare-metal.md#redfish-事件触发盘点)
+
 #### 三云定时盘点读取预算
 
 应用 `0178_inventory_read_budgets` 并升级普通盘点控制器后，可在 `cmp_inventory_read_budgets` 为腾讯云、阿里云和华为云配置共享请求间隔。每个 JSON 或 XML 请求在发送前检查计划租约、凭据版本和全部匹配规则。身份校验用 `identity` 类，盘点数据用 `inventory` 类，两类各用自己的额度。

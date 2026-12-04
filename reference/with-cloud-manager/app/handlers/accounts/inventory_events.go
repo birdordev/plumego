@@ -13,11 +13,14 @@ import (
 	"with-cloud-manager/app/handlers/transport"
 	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/provider/redfish"
 )
 
 const AccountInventoryEventsRoute = AccountsRoute + "/:account/inventory-events"
 const AccountNativeInventoryEventsRoute = AccountInventoryEventsRoute + "/native"
 const AccountNativeEventInputLimit = 128 << 10
+const AccountRedfishInventoryEventsRoute = AccountInventoryEventsRoute + "/redfish"
+const AccountRedfishEventInputLimit = 1 << 20
 const AccountInventoryEventSourcesRoute = AccountsRoute + "/:account/inventory-event-sources"
 const AccountInventoryEventSourceRoute = AccountInventoryEventSourcesRoute + "/:principal"
 
@@ -29,8 +32,12 @@ func NativeInventoryEventsHandler(store controller.Store, logger plumelog.Struct
 	return inventoryEventHandler(logger, AccountNativeEventInputLimit, store.SubmitNativeInventoryEvent)
 }
 
-func inventoryEventHandler[Event any](logger plumelog.StructuredLogger, inputLimit int64,
-	submit func(context.Context, string, identity.Scope, string, Event) (controller.InventoryEventReceipt, error)) http.Handler {
+func RedfishInventoryEventsHandler(store controller.Store, logger plumelog.StructuredLogger) http.Handler {
+	return inventoryEventHandler[redfish.EventDelivery](logger, AccountRedfishEventInputLimit, store.SubmitRedfishInventoryEvents)
+}
+
+func inventoryEventHandler[Event, Receipt any](logger plumelog.StructuredLogger, inputLimit int64,
+	submit func(context.Context, string, identity.Scope, string, Event) (Receipt, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		token, ok := transport.RequestCredential(r)

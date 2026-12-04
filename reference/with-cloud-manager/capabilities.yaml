@@ -168,6 +168,7 @@ platform:
   redfish-session-authentication: verified-bmc-identity-with-same-origin-login-and-bounded-session-cleanup
   redfish-hardware-evidence: project-bound-readonly-service-system-and-manager-version-observation
   redfish-project-inventory-scheduling: project-api-cli-and-console-with-verified-site-and-bare-metal-scope
+  redfish-event-inventory-refresh: authenticated-native-event-batches-with-per-event-receipts-and-site-readback
   standalone-kubernetes-site-inventory: verified-unique-anchored-kubernetes-and-k3s-with-project-inventory-snapshots-and-durable-workload-watch
   standalone-kubernetes-site-nodes: scheduled-cluster-node-snapshots-with-revision-bound-reader-and-owner-scope
   standalone-kubernetes-site-node-scheduling: version-fenced-conditional-cordon-and-uncordon-with-final-write-authorization-and-ready-readback

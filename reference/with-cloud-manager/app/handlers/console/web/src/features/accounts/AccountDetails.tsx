@@ -67,7 +67,7 @@ function AccountWorkspace({ account, ...props }: Props & { account: Account }) {
       <button type="button" onClick={props.refresh}>{translate('ui.refresh_cloud_account')}</button>
       {canChange && <button type="button" onClick={() => setView('tag-assignment')}>{translate('ui.account_tag_assignment')}</button>}
       {scheduleProviders.has(account.provider) && <button type="button" onClick={() => setView('schedules')}>{translate('ui.inventory_schedule')}</button>}
-      {priorityClouds.has(account.provider) && <button type="button" onClick={() => setView('events')}>{translate('ui.inventory_event_sources')}</button>}
+      {(priorityClouds.has(account.provider) || account.provider === 'redfish') && <button type="button" onClick={() => setView('events')}>{translate('ui.inventory_event_sources')}</button>}
       {rolloutProviders.has(account.provider) && <button type="button" onClick={() => setView('rollout')}>{translate('ui.operation_quantification_policy')}</button>}
       {canChange && options.map((action) => <button type="button" key={action} onClick={() => choose({ action })}>{actions[action]}</button>)}
     </div>

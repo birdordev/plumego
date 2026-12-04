@@ -33,7 +33,8 @@ const cloudAccountsUsage = `usage: cloud-manager cloud-accounts COMMAND TENANT P
   inventory-event-source-get ACCOUNT PRINCIPAL
   inventory-event-source-set ACCOUNT PRINCIPAL REVISION < grant.json
   inventory-event-submit ACCOUNT < event.json
-  inventory-event-submit-native ACCOUNT < notice.json`
+  inventory-event-submit-native ACCOUNT < notice.json
+  inventory-event-submit-redfish ACCOUNT < event.json`
 
 func RunCloudAccountsClient(ctx context.Context, args []string, address, token string, input io.Reader, output io.Writer, transport http.RoundTripper) error {
 	usage := errors.New(cloudAccountsUsage)
@@ -60,7 +61,7 @@ func RunCloudAccountsClient(ctx context.Context, args []string, address, token s
 		if !planAccountSchedule(&plan, args[0], options) {
 			return usage
 		}
-	case "inventory-event-sources", "inventory-event-source-get", "inventory-event-source-set", "inventory-event-submit", "inventory-event-submit-native":
+	case "inventory-event-sources", "inventory-event-source-get", "inventory-event-source-set", "inventory-event-submit", "inventory-event-submit-native", "inventory-event-submit-redfish":
 		if !planInventoryEvent(&plan, args[0], options) {
 			return usage
 		}

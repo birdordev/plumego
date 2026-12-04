@@ -15,15 +15,20 @@ func planInventoryEvent(plan *projecthttp.Request, command string, args []string
 		return false
 	}
 	account := plan.Target.JoinPath(url.PathEscape(args[0]))
-	if command == "inventory-event-submit" || command == "inventory-event-submit-native" {
+	switch command {
+	case "inventory-event-submit", "inventory-event-submit-native", "inventory-event-submit-redfish":
 		if len(args) != 1 {
 			return false
 		}
 		plan.Target = account.JoinPath("inventory-events")
 		plan.Method, plan.Status, plan.InputLimit = http.MethodPost, http.StatusAccepted, accounts.AccountInputLimit
-		if command == "inventory-event-submit-native" {
+		switch command {
+		case "inventory-event-submit-native":
 			plan.Target = plan.Target.JoinPath("native")
 			plan.InputLimit = accounts.AccountNativeEventInputLimit
+		case "inventory-event-submit-redfish":
+			plan.Target = plan.Target.JoinPath("redfish")
+			plan.InputLimit = accounts.AccountRedfishEventInputLimit
 		}
 		return true
 	}

@@ -48,6 +48,28 @@ JSON
 
 当 Systems 成员为 `Absent`、类型为 `Physical` 或未报告，且 UUID 缺失或全零时，盘点将它视为空槽位。空槽位参与分页计数、地址校验和去重，资产清单仅接收有身份的物理设备。已知 UUID 的缺席设备仍显示为 `absent`，在该状态下无法派发电源或 PXE 写入。 [DMTF Redfish 规范第 9.11.2 节](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html)
 
+### Redfish 事件触发盘点
+
+先启用该账号的裸金属盘点计划，再由项目管理员在「盘点事件来源」给 BMC 专用项目服务身份授权。机房管理网内配置 Redfish EventService 订阅，`Destination` 指向云管 HTTPS 地址下的 `/v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/redfish`。填 `Protocol` 为 `Redfish`、`EventFormatType` 为 `Event`，并把账号已核验的 `redfish:服务UUID:站点` 原样填入 `Context`。支持 `HttpHeaders` 的 BMC 可以配置专用服务 Bearer，其他设备可通过受信任的站点转发器投递。凭据和订阅配置由机房运维保管。 [DMTF Redfish EventService](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html#post-to-subscription-collection)
+
+每次投递最多 1 MiB、1,024 条事件。云管复核账号、事件来源授权和订阅 `Context`，接受每条事件自己的 `Context` 或旧版投递的顶层 `Context`。带 `/redfish/v1/Systems` 或 `/redfish/v1/Chassis` 路径的条目触发本站点裸金属盘点。其他条目计入 `ignored`。域名、查询参数和带片段的来源地址会被拒绝。所有事件链接仅用于校验和去重，实际读回由盘点计划使用已配置的 BMC 地址发起。
+
+```json
+{
+  "Destination": "https://cloud-manager.example.net/v1/tenants/TENANT/projects/PROJECT/cloud-accounts/ACCOUNT/inventory-events/redfish",
+  "Protocol": "Redfish",
+  "EventFormatType": "Event",
+  "Context": "redfish:6dfa9bd0-98bf-49a1-ad93-a98567937e16:site-a",
+  "HttpHeaders": [{"Authorization": "Bearer <项目专用服务令牌>"}]
+}
+```
+
+整批通过校验后持久受理并返回 HTTP 202。回执中的 `accepted`、`duplicates` 和 `ignored` 分别记录新增、重复和忽略的条数。条目按 `EventId` 去重。缺少 `EventId` 时使用事件时间、来源路径、消息标识及参数判重。重组投递沿用已保存的逐条回执。正在执行的盘点保留原检查点，限流退避继续生效。可通过 CLI 提交事件并检查回执。
+
+```sh
+cloud-manager cloud-accounts inventory-event-submit-redfish TENANT PROJECT ACCOUNT < event.json
+```
+
 ### 版本与物理系统核验
 
 站点管理员使用 `CLOUD_MANAGER_API_TOKEN` 和只读的 `CLOUD_MANAGER_REDFISH_PROFILE` 生成某台已盘点设备的现场报告。
