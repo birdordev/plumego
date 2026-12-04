@@ -112,7 +112,7 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 	} else if manifest.Version == 3 {
 		snapshot := currentRollout()
 		requireFingerprint := covered != nil || slices.ContainsFunc(manifest.Cases, func(entry cloudPreflightCase) bool {
-			return entry.MismatchedCredentialCase != ""
+			return entry.Provider == provider.KubernetesSite || entry.MismatchedCredentialCase != ""
 		})
 		verified := report.BindingIssue == "" && verifyPreflightProjectBinding(manifest, report.Binding, snapshot, requireFingerprint)
 		result.BindingsVerified = &verified
@@ -143,7 +143,7 @@ func verifyReleaseCloudPreflight(archive releaseArchive, policy operationRelease
 
 func cloudPreflightProfileRevisionsMatch(manifest cloudPreflightManifest, report cloudPreflightReport) bool {
 	for index, entry := range manifest.Cases {
-		if priorityPreflightProvider(entry.Provider) && report.Cases[index].ProfileRevision != report.Binding.Revisions[entry.Account] {
+		if releaseRequiresPreflightProfileRevision(entry.Provider) && report.Cases[index].ProfileRevision != report.Binding.Revisions[entry.Account] {
 			return false
 		}
 	}
@@ -185,6 +185,9 @@ func verifyPreflightProjectBinding(manifest cloudPreflightManifest, binding *clo
 }
 
 func cloudPreflightCaseVerified(expected cloudPreflightCase, actual cloudPreflightResult) bool {
+	if expected.Kubernetes != nil && (actual.Pages != 1 || actual.Objects != 1) {
+		return false
+	}
 	rejection := actual.CredentialRejection
 	if expected.MismatchedCredentialCase == "" {
 		if rejection != nil {
@@ -195,6 +198,7 @@ func cloudPreflightCaseVerified(expected cloudPreflightCase, actual cloudPreflig
 		return false
 	}
 	return actual.Name == expected.Name && actual.Provider == expected.Provider && actual.Region == expected.Region && actual.Kind == expected.Kind &&
+		kubernetesSitePreflightVerified(expected.Kubernetes, actual.Kubernetes) &&
 		actual.Completed && actual.Passed && actual.Issue == "" && actual.MinimumObjects == *expected.MinimumObjects &&
 		actual.MaxRequests == expected.MaxRequests && actual.Requests <= expected.MaxRequests && actual.Pages > 0 && actual.Pages < actual.Requests &&
 		actual.Objects >= *expected.MinimumObjects && actual.Objects <= min(maxPreflightObjects, actual.Pages*provider.MaxPageObjects)

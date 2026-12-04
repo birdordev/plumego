@@ -54,6 +54,8 @@ cloud-manager scan-kubernetes-site TENANT dev-k3s dev-local kubernetes-cluster
 
 集群、节点、工作负载快照和持续订阅可共享站点读取预算。升级普通控制器及持续订阅控制器前应用 `0325_kubernetes_site_read_budgets`。 [站点预算配置](../inventory/project-assets.md#自建-kubernetes-与-k3s-定时采集读取预算)
 
+上线前可用项目只读预检核对站点版本、采集命名空间和实际列举或订阅权限，并将脱敏结果纳入签名发布材料。 [自建站点项目预检](../acceptance/inventory-and-capacity.md#自建-kubernetes-和-k3s-的项目预检)
+
 ### 查看自建集群节点
 
 执行 `cloud-manager migrate` 应用 `0315_kubernetes_site_nodes`，升级 API 和普通 `controller`。先核验账号并盘点父集群，再为节点采集创建独立的只读 ServiceAccount。通过 ClusterRole 授予核心 API 组中 `nodes` 的 `list`，以及 `namespaces` 的 `get`，后者用 `resourceNames` 限定为锚点名称。节点采集复用站点 HTTPS 端点和 CA，前后都复核锚点 UID。 [Node API](https://kubernetes.io/docs/reference/kubernetes-api/core/node-v1/) · [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)

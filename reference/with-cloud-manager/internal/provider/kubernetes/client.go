@@ -51,15 +51,8 @@ func NewClient(cfg Config) (*Client, error) {
 	endpoint, err := url.Parse(cfg.Endpoint)
 	if err != nil || strings.Contains(cfg.Endpoint, "#") || !validEndpoint(endpoint) ||
 		!provider.ValidWorkloadNamespace(cfg.IdentityNamespace) || !provider.ValidWorkloadUID(cfg.IdentityUID) ||
-		len(cfg.Namespaces) == 0 || len(cfg.Namespaces) > maxNamespaces {
+		!ValidNamespaceScope(cfg.Namespaces) {
 		return nil, errors.New("invalid Kubernetes workload profile")
-	}
-	namespaces := make(map[string]bool, len(cfg.Namespaces))
-	for _, namespace := range cfg.Namespaces {
-		if !provider.ValidWorkloadNamespace(namespace) || namespaces[namespace] {
-			return nil, errors.New("invalid Kubernetes workload namespaces")
-		}
-		namespaces[namespace] = true
 	}
 	roots := x509.NewCertPool()
 	if len(cfg.CA) > 24<<10 || !roots.AppendCertsFromPEM([]byte(cfg.CA)) {
@@ -98,6 +91,21 @@ func NewClient(cfg Config) (*Client, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return &Client{client: client, endpoint: strings.TrimSuffix(endpoint.String(), "/"), config: cfg, endpointNetworks: networks}, nil
+}
+
+// ValidNamespaceScope 校验工作负载采集使用的命名空间集合。
+func ValidNamespaceScope(namespaces []string) bool {
+	if len(namespaces) == 0 || len(namespaces) > maxNamespaces {
+		return false
+	}
+	seen := make(map[string]bool, len(namespaces))
+	for _, namespace := range namespaces {
+		if !provider.ValidWorkloadNamespace(namespace) || seen[namespace] {
+			return false
+		}
+		seen[namespace] = true
+	}
+	return true
 }
 
 func validEndpoint(u *url.URL) bool {

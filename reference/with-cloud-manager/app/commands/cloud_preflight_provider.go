@@ -16,12 +16,13 @@ import (
 )
 
 type preflightProfile struct {
-	config    cloud.PublicCloudProfile
-	aws       cloud.AWSProfile
-	openstack cloud.OpenStackProfile
-	vsphere   cloud.VSphereProfile
-	redfish   cloud.RedfishProfile
-	issue     string
+	config     cloud.PublicCloudProfile
+	aws        cloud.AWSProfile
+	openstack  cloud.OpenStackProfile
+	vsphere    cloud.VSphereProfile
+	redfish    cloud.RedfishProfile
+	kubernetes cloud.KubernetesSiteProfile
+	issue      string
 }
 
 func priorityPreflightProvider(vendor string) bool {
@@ -37,6 +38,8 @@ func validPreflightProviderScope(c cloudPreflightCase) bool {
 		return vsphere.SupportsInventory(c.Region, c.Kind)
 	case provider.Redfish:
 		return redfish.SupportsInventory(c.Region, c.Kind)
+	case provider.KubernetesSite:
+		return c.Kind == provider.KubernetesCluster
 	}
 	if c.Kind == provider.BareMetal {
 		return false
@@ -90,6 +93,8 @@ func readPreflightProfile(path string, c cloudPreflightCase) preflightProfile {
 		target, ref = &profile.vsphere, &profile.vsphere.Ref
 	case provider.Redfish:
 		target, ref = &profile.redfish, &profile.redfish.Ref
+	case provider.KubernetesSite:
+		target, ref = &profile.kubernetes, &profile.kubernetes.Ref
 	}
 	if path == "" || cloud.LoadPrivateProfile(path, target) != nil {
 		return preflightProfile{issue: "profile_unavailable"}
@@ -111,12 +116,30 @@ func (p preflightProfile) matchesScope(c cloudPreflightCase) bool {
 		return p.vsphere.Identity() == c.ExpectedIdentity && slices.Contains(p.vsphere.Datacenters, c.Region)
 	case provider.Redfish:
 		return p.redfish.Identity() == c.ExpectedIdentity && p.redfish.Site == c.Region
+	case provider.KubernetesSite:
+		remote, ok := provider.KubernetesSiteIdentity(p.kubernetes.Site, p.kubernetes.IdentityUID)
+		return ok && remote == c.ExpectedIdentity && p.kubernetes.Site == c.Region && c.Kubernetes.matchesNamespaces(p.kubernetes.Namespaces)
 	default:
 		expected := p.config.AccountID
 		if c.Provider == provider.HuaweiECS {
 			expected += ":" + p.config.ProjectID
 		}
 		return expected == c.ExpectedIdentity && (c.Region == provider.DNSGlobalScope || slices.Contains(p.config.Regions, c.Region))
+	}
+}
+
+func releaseRequiresPreflightProfileRevision(vendor string) bool {
+	return vendor == provider.KubernetesSite || priorityPreflightProvider(vendor)
+}
+
+func (p preflightProfile) checkedProfileRevision(vendor string) (int64, bool) {
+	switch vendor {
+	case provider.KubernetesSite:
+		return p.kubernetes.CredentialRevision, true
+	case provider.Redfish:
+		return p.redfish.CredentialRevision, true
+	default:
+		return p.config.CredentialRevision, priorityPreflightProvider(vendor)
 	}
 }
 

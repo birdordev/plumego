@@ -158,6 +158,45 @@ AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-
 
 使用可信系统证书或配置内的 `ca_pem`，按同一批准清单执行两轮，留存脱敏报告与候选构建。核对各用例的完整状态、请求预算和对象数。具备资产写入或电源操作权限的账号验收沿用独立用例。
 
+### 自建 Kubernetes 和 K3s 的项目预检
+
+先登记和核验站点账号，再用 `CLOUD_MANAGER_CONTROLLER_PROFILES` 提供部署使用的私有配置映射。通过项目只读服务令牌执行版本 3 预检。清单固定站点、锚点 UID、完整 `gitVersion` 及允许采集的全部命名空间。`workload_probe` 支持 `list` 和 `watch`。`watch` 使用控制器的初次列举和订阅路径核对读权限。站点版本在工作负载读取前后各复核一次。 [Kubernetes 列举与订阅](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)
+
+```json
+{
+  "version": 3,
+  "tenant": "lab",
+  "project": "compute",
+  "cases": [
+    {
+      "name": "dev-k3s-watch",
+      "provider": "kubernetes-site",
+      "account": "dev-k3s",
+      "credential_ref": "sites/dev-k3s",
+      "expected_identity": "kubernetes-site:anchor-uid:dev-local",
+      "region": "dev-local",
+      "kind": "kubernetes-cluster",
+      "minimum_objects": 1,
+      "max_requests": 64,
+      "kubernetes": {
+        "git_version": "v1.34.12+k3s1",
+        "namespaces": ["dev", "test"],
+        "workload_probe": "watch",
+        "minimum_workloads": 0
+      }
+    }
+  ]
+}
+```
+
+```sh
+cloud-manager preflight-cloud lab compute < approved-k3s.json > k3s-preflight.json
+```
+
+`minimum_objects` 约束集群数，每个站点返回一个集群。`minimum_workloads` 可设为零，允许验证空命名空间。命名空间须与部署者私有配置中的集合完全一致，顺序可以不同。每项站点用例预算为 2 至 1024 次，包含身份、版本、分页与订阅请求。已配置的管理网约束、令牌文件和 ServiceAccount 绑定继续参与现场核验。报告记录版本、探测模式和命名空间与工作负载的数量，可与批准清单一并归档。盘点、订阅检查点和写任务均由原有入口管理。
+
+签名验证要求报告类型和版本与批准清单一致，并核对实时放量快照里的账号绑定指纹和凭据代次。用于写入发布时，在启用账号写入后按当前代次重跑只读预检。预检过程中发生授权、凭据或恢复状态变化时，整批证据失效。扩缩容和节点维护使用各自的写入验收用例。 [站点接入配置](../resources/kubernetes.md#自建-kubernetes-和-k3s) · [签名归档合同](#纳入签名发布验收)
+
 ### 已纳管范围采样
 
 按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。

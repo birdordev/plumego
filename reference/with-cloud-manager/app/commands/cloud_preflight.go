@@ -31,16 +31,17 @@ type cloudPreflightManifest struct {
 }
 
 type cloudPreflightCase struct {
-	Name                     string        `json:"name"`
-	Provider                 string        `json:"provider"`
-	Account                  string        `json:"account,omitempty"`
-	CredentialRef            string        `json:"credential_ref,omitempty"`
-	ExpectedIdentity         string        `json:"expected_identity"`
-	Region                   string        `json:"region"`
-	Kind                     provider.Kind `json:"kind"`
-	MinimumObjects           *int          `json:"minimum_objects"`
-	MaxRequests              int           `json:"max_requests"`
-	MismatchedCredentialCase string        `json:"mismatched_credential_case,omitempty"`
+	Name                     string                       `json:"name"`
+	Provider                 string                       `json:"provider"`
+	Account                  string                       `json:"account,omitempty"`
+	CredentialRef            string                       `json:"credential_ref,omitempty"`
+	ExpectedIdentity         string                       `json:"expected_identity"`
+	Region                   string                       `json:"region"`
+	Kind                     provider.Kind                `json:"kind"`
+	MinimumObjects           *int                         `json:"minimum_objects"`
+	MaxRequests              int                          `json:"max_requests"`
+	MismatchedCredentialCase string                       `json:"mismatched_credential_case,omitempty"`
+	Kubernetes               *kubernetesSitePreflightSpec `json:"kubernetes,omitempty"`
 }
 
 func (c cloudPreflightCase) profileKey() string {
@@ -65,6 +66,7 @@ type cloudPreflightResult struct {
 	Issue               string                             `json:"issue,omitempty"`
 	CredentialRejection *cloudPreflightCredentialRejection `json:"credential_rejection,omitempty"`
 	ProfileRevision     int64                              `json:"profile_credential_revision,omitempty"`
+	Kubernetes          *kubernetesSitePreflightResult     `json:"kubernetes,omitempty"`
 }
 
 type cloudPreflightReport struct {
@@ -123,15 +125,13 @@ func runCloudPreflight(parent context.Context, getenv func(string) string, input
 			selected := profiles[entry.profileKey()]
 			if project != nil && selected.issue == "" {
 				current := before.Accounts[entry.Account].Revision
-				switch {
-				case entry.Provider == provider.Redfish && selected.redfish.CredentialRevision != current,
-					priorityPreflightProvider(entry.Provider) && selected.config.CredentialRevision != current:
+				if revision, required := selected.checkedProfileRevision(entry.Provider); required && revision != current {
 					selected.issue = "profile_revision_mismatch"
 				}
 			}
 			result := checkCloudPreflight(ctx, selected, entry, transport)
-			if result.Passed && project != nil && priorityPreflightProvider(entry.Provider) {
-				result.ProfileRevision = selected.config.CredentialRevision
+			if result.Passed && project != nil && releaseRequiresPreflightProfileRevision(entry.Provider) {
+				result.ProfileRevision, _ = selected.checkedProfileRevision(entry.Provider)
 			}
 			report.Cases = append(report.Cases, result)
 			report.Passed = report.Passed && result.Passed
@@ -200,9 +200,9 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 			return cloudPreflightManifest{}, invalid
 		}
 		global := c.Kind == provider.DNSZone || c.Kind == provider.ObjectBucket
-		if !validPreflightProviderScope(c) || !models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
+		if !validPreflightProviderScope(c) || !c.validKubernetesScope(manifest.Version) || !models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
 			!releaseIdentifier(c.ExpectedIdentity) || !c.Kind.Valid() ||
-			global != (c.Region == provider.DNSGlobalScope) || c.MaxRequests < 2 || c.MaxRequests > 256 ||
+			global != (c.Region == provider.DNSGlobalScope) || c.MaxRequests < 2 || c.MaxRequests > c.requestLimit() ||
 			c.MinimumObjects == nil || *c.MinimumObjects < 0 || *c.MinimumObjects > maxPreflightObjects ||
 			duplicateName || scopes[scope] {
 			return cloudPreflightManifest{}, invalid
@@ -278,22 +278,10 @@ func checkCloudPreflight(ctx context.Context, selected preflightProfile, c cloud
 		return result
 	}
 	budget := preflightRequestBudget{ctx: ctx, max: c.MaxRequests}
-	client, closeClient, err := selected.connect(ctx, c, transport, &budget)
-	if err != nil {
-		result.Issue = preflightIssue(err)
-	} else if client.Identity() != c.ExpectedIdentity {
-		result.Issue = string(provider.Unauthorized)
+	if c.Kubernetes != nil {
+		result.Issue = probeKubernetesSitePreflight(ctx, selected.kubernetes, c, &budget, &result)
 	} else {
-		scope := provider.Scope{Provider: c.Provider, RemoteIdentity: c.ExpectedIdentity, Region: c.Region, Kind: c.Kind}
-		result.Issue = scanCloudPreflight(ctx, client, scope, &result)
-	}
-	if closeClient != nil {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		err := closeClient(cleanup)
-		cancel()
-		if err != nil && result.Issue == "" {
-			result.Issue = "session_cleanup_failed"
-		}
+		result.Issue = probeCloudInventoryPreflight(ctx, selected, c, transport, &budget, &result)
 	}
 	var exhausted bool
 	result.Requests, exhausted = budget.finish()
@@ -305,6 +293,30 @@ func checkCloudPreflight(ctx context.Context, selected preflightProfile, c cloud
 	}
 	result.Passed = result.Completed && result.Issue == ""
 	return result
+}
+
+func probeCloudInventoryPreflight(ctx context.Context, selected preflightProfile, c cloudPreflightCase, transport http.RoundTripper,
+	budget *preflightRequestBudget, result *cloudPreflightResult,
+) string {
+	client, closeClient, err := selected.connect(ctx, c, transport, budget)
+	var issue string
+	if err != nil {
+		issue = preflightIssue(err)
+	} else if client.Identity() != c.ExpectedIdentity {
+		issue = string(provider.Unauthorized)
+	} else {
+		scope := provider.Scope{Provider: c.Provider, RemoteIdentity: c.ExpectedIdentity, Region: c.Region, Kind: c.Kind}
+		issue = scanCloudPreflight(ctx, client, scope, result)
+	}
+	if closeClient != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		err := closeClient(cleanup)
+		cancel()
+		if err != nil && issue == "" {
+			issue = "session_cleanup_failed"
+		}
+	}
+	return issue
 }
 
 func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope provider.Scope, result *cloudPreflightResult) string {
