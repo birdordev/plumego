@@ -108,6 +108,50 @@ func TestAcceptanceOperationReleaseRecomputesWorkloadIsolation(t *testing.T) {
 	}
 }
 
+func TestAcceptanceOperationReleaseAcceptsSelfManagedWatchIsolation(t *testing.T) {
+	f, convergence, admission := workloadConvergenceReleaseFixture(t, false)
+	bindSiteWorkloadConvergence(t, &f, &convergence, &admission)
+	writeWorkloadConvergenceArtifact(t, &f, 0, convergence)
+	f.policy.RequireWorkloadIsolation = true
+	watch := releaseIsolationFixture(t, &f, "")
+	f.additionalRead = func(r *http.Request) any {
+		data := releaseIsolationFixtureRead(r, watch, f.policy.Until, "")
+		if data != nil && strings.Contains(r.URL.Path, "/"+watch.Healthy.Cluster+"/") &&
+			r.URL.Query().Get("account") != "healthy-k3s-account" {
+			t.Error("signed release read the healthy site through a different account")
+		}
+		return data
+	}
+	server := serveReleaseFixture(t, f, func(_ *http.Request, payload any) (int, any) {
+		if op, ok := payload.(operations.Operation); ok {
+			change := f.policy.Cases[0].WorkloadScale.change()
+			op.ResourceKind, op.OutcomeReason = provider.KubernetesCluster, "workload_scale_observed"
+			op.WorkloadScaleIntent, op.WorkloadScaleAdmission = &change, &admission
+			payload = op
+		}
+		return http.StatusOK, payload
+	})
+	got, err := f.run(t, server, nil, nil)
+	if err != nil || !got.Passed || len(got.Cases) != 2 {
+		t.Fatalf("signed release rejected self-managed watch evidence: %+v (%v)", got, err)
+	}
+	result := got.Cases[0].WorkloadIsolation
+	if result == nil || !result.Passed || result.Proof == nil || result.Proof.HealthyClusterVersion == nil ||
+		result.Proof.HealthyClusterVersion.Version != "v1.34.12+k3s1" || result.Proof.HealthyAccount != "healthy-k3s-account" {
+		t.Fatalf("signed report did not preserve the approved healthy site: %+v", result)
+	}
+	_, policyPath, _ := prepareReleaseFixturePolicy(t, instanceLifecycleFixture{releaseGateFixture: f}, server)
+	var draft bytes.Buffer
+	if err := runReleaseSelection(t, server, f.root, policyPath, releaseLifecycleSelection(f.records), &draft); err != nil {
+		t.Fatalf("release preparation rejected self-managed watch evidence: %v", err)
+	}
+	var prepared signedOperationEvidence
+	if err := json.Unmarshal(draft.Bytes(), &prepared); err != nil || len(prepared.Cases) != 2 ||
+		prepared.Cases[0].WorkloadIsolation == nil || *prepared.Cases[0].WorkloadIsolation != *f.records[0].WorkloadIsolation {
+		t.Fatalf("prepared evidence did not bind the site isolation archive: %v", err)
+	}
+}
+
 func releaseIsolationFixture(t *testing.T, f *releaseGateFixture, scenario string) watchIsolationPolicy {
 	t.Helper()
 	c := &f.policy.Cases[0]
@@ -125,6 +169,11 @@ func releaseIsolationFixture(t *testing.T, f *releaseGateFixture, scenario strin
 		},
 		Version: 1, HealthyMinRounds: 1, HealthyMaxWait: &maxWait, ObservedSince: start,
 		Expected: []workloadIdentity{{Namespace: "approved", Kind: "Deployment", Name: "billing", UID: "approved-uid"}},
+	}
+	if c.Provider == provider.KubernetesSite {
+		watch.HealthyAccount = "healthy-k3s-account"
+		watch.HealthyKubernetesVersion = "v1.34.12+k3s1"
+		watch.Healthy.Region = "healthy-site"
 	}
 	switch scenario {
 	case "isolation for different Kubernetes version":
@@ -185,7 +234,11 @@ func releaseIsolationFixtureLog(t *testing.T, watch watchIsolationPolicy, scenar
 	appendEvent := func(message string, schedule, fence int, fields map[string]any) {
 		t.Helper()
 		fields["msg"], fields["schema_version"], fields["schedule_id"], fields["fence"] = message, 1, schedule, fence
-		fields["tenant"], fields["provider"], fields["account"] = watch.Tenant, watch.Provider, watch.Account
+		account := watch.Account
+		if schedule == 7 && watch.HealthyAccount != "" {
+			account = watch.HealthyAccount
+		}
+		fields["tenant"], fields["provider"], fields["account"] = watch.Tenant, watch.Provider, account
 		fields["controller_revision"] = watch.ControllerRevision
 		switch {
 		case scenario == "failed round has no controller build" && message == controller.WorkloadWatchRoundFailedEvent:
@@ -227,6 +280,8 @@ func releaseIsolationFixtureLog(t *testing.T, watch watchIsolationPolicy, scenar
 			switch {
 			case scenario == "healthy round ran on an unapproved cluster version" && round.id == 7:
 				version.Version = "v1.32.0"
+			case round.id == 7 && watch.HealthyKubernetesVersion != "":
+				version.Version = watch.HealthyKubernetesVersion
 			case scenario == "recovery round has stale cluster version" && round.id == 9:
 				version.ObservedAt = watch.ClusterVersionObservedSince.Add(-time.Second)
 			case scenario == "cluster version was observed in the future" && round.id == 9:
@@ -267,6 +322,9 @@ func releaseIsolationFixtureRead(r *http.Request, watch watchIsolationPolicy, at
 			Snapshot: &inventory.ClusterWorkloadStatusSnapshot{ID: info.Snapshot, ObservedAt: observed, Total: 1, WatchRoundStartedAt: &started},
 			Watch:    &inventory.ClusterWorkloadStatusPlan{Enabled: true, ScheduleID: watch.Affected.ScheduleID, Provider: watch.Provider}}
 	case strings.HasSuffix(r.URL.Path, "/"+watch.Healthy.Cluster+"/workloads/status"):
+		if watch.HealthyKubernetesVersion != "" {
+			version.Version = watch.HealthyKubernetesVersion
+		}
 		return inventory.ClusterWorkloadStatus{AsOf: at, State: "observing", ClusterVersion: &version,
 			Watch: &inventory.ClusterWorkloadStatusPlan{Enabled: true, ScheduleID: watch.Healthy.ScheduleID, Provider: watch.Provider}}
 	}

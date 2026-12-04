@@ -31,11 +31,13 @@ func (r *watchIsolationReport) readDispatch(ctx context.Context, capture io.Read
 		return err
 	}
 	cohort := DispatchCohort{Tenant: r.Tenant, Provider: r.Provider}
+	sites := map[int64]watchIsolationSite{healthyID: r.Healthy, affectedID: r.Affected}
 	for _, claim := range claims {
-		if claim.ScheduleID != healthyID && claim.ScheduleID != affectedID {
+		site, relevant := sites[claim.ScheduleID]
+		if !relevant {
 			continue
 		}
-		if claim.DispatchCohort != cohort || claim.Account != r.Account {
+		if claim.DispatchCohort != cohort || claim.Account != r.scope(site).Account {
 			return errors.New("watch dispatch claim is outside the approved account scope")
 		}
 		if r.ControllerRevision != "" && claim.ControllerRevision != r.ControllerRevision {
@@ -43,16 +45,17 @@ func (r *watchIsolationReport) readDispatch(ctx context.Context, capture io.Read
 		}
 	}
 	for _, round := range rounds {
-		if round.ScheduleID != healthyID && round.ScheduleID != affectedID {
+		site, relevant := sites[round.ScheduleID]
+		if !relevant {
 			continue
 		}
-		if round.DispatchCohort != cohort || round.Account != r.Account {
+		if round.DispatchCohort != cohort || round.Account != r.scope(site).Account {
 			return errors.New("committed watch round is outside the approved account scope")
 		}
 		if r.ControllerRevision != "" && round.ControllerRevision != r.ControllerRevision {
 			return errWatchControllerRevision
 		}
-		if round.Outcome == "" && !r.approvedClusterVersion(&round.ClusterVersion, round.FinishedAt) {
+		if round.Outcome == "" && !r.approvedClusterVersion(site, &round.ClusterVersion, round.FinishedAt) {
 			return errWatchClusterVersion
 		}
 	}

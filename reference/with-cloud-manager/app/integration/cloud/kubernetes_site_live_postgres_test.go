@@ -183,6 +183,11 @@ func loadLiveKubernetesFixture(t *testing.T) liveKubernetesFixture {
 	if path == "" {
 		t.Skip("no dedicated live Kubernetes test fixture configured")
 	}
+	return readLiveKubernetesFixture(t, path)
+}
+
+func readLiveKubernetesFixture(t *testing.T, path string) liveKubernetesFixture {
+	t.Helper()
 	if os.Getenv("CLOUD_MANAGER_TEST_DATABASE_URL") == "" {
 		t.Fatal("live Kubernetes acceptance requires the PostgreSQL test database")
 	}

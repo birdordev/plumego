@@ -29,10 +29,12 @@ type watchIsolationCoordinates struct {
 	Tenant                      string             `json:"tenant"`
 	Project                     string             `json:"project"`
 	Account                     string             `json:"account"`
+	HealthyAccount              string             `json:"healthy_account,omitempty"`
 	Provider                    string             `json:"provider"`
 	APIRevision                 string             `json:"api_revision"`
 	ControllerRevision          string             `json:"controller_revision,omitempty"`
 	KubernetesVersion           string             `json:"kubernetes_version,omitempty"`
+	HealthyKubernetesVersion    string             `json:"healthy_kubernetes_version,omitempty"`
 	ClusterVersionObservedSince *time.Time         `json:"cluster_version_observed_since,omitempty"`
 	FaultStartedAt              time.Time          `json:"fault_started_at"`
 	FaultEndedAt                time.Time          `json:"fault_ended_at"`
@@ -83,18 +85,40 @@ type watchRecoverySnapshot struct {
 }
 
 func (p watchIsolationCoordinates) scope(site watchIsolationSite) clusterVerificationScope {
-	return clusterVerificationScope{Tenant: p.Tenant, Project: p.Project, Account: p.Account, Region: site.Region, Cluster: site.Cluster}
+	account := p.Account
+	if site == p.Healthy && p.HealthyAccount != "" {
+		account = p.HealthyAccount
+	}
+	return clusterVerificationScope{Tenant: p.Tenant, Project: p.Project, Account: account, Region: site.Region, Cluster: site.Cluster}
+}
+
+func (p watchIsolationCoordinates) clusterVersion(site watchIsolationSite) string {
+	if site == p.Healthy && p.HealthyKubernetesVersion != "" {
+		return p.HealthyKubernetesVersion
+	}
+	return p.KubernetesVersion
+}
+
+func (p watchIsolationCoordinates) validProviderScope() bool {
+	switch p.Provider {
+	case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
+		return p.HealthyAccount == "" && p.HealthyKubernetesVersion == ""
+	case provider.KubernetesSite:
+		_, healthyOK := provider.KubernetesSiteIdentity(p.Healthy.Region, p.Healthy.Cluster)
+		_, affectedOK := provider.KubernetesSiteIdentity(p.Affected.Region, p.Affected.Cluster)
+		return healthyOK && affectedOK && p.Healthy.Cluster != p.Affected.Cluster &&
+			p.HealthyAccount != "" && p.HealthyAccount != p.Account &&
+			provider.ValidKubernetesGitVersion(p.HealthyKubernetesVersion) && provider.ValidKubernetesGitVersion(p.KubernetesVersion) &&
+			p.ClusterVersionObservedSince != nil && models.ValidBuildRevision(p.ControllerRevision)
+	default:
+		return false
+	}
 }
 
 func (p watchIsolationPolicy) valid(tenant, project string) bool {
 	_, healthyErr := controller.ParseScheduleID(p.Healthy.ScheduleID)
 	_, affectedErr := controller.ParseScheduleID(p.Affected.ScheduleID)
-	switch p.Provider {
-	case provider.TencentCVM, provider.AlibabaECS, provider.HuaweiECS:
-	default:
-		return false
-	}
-	return p.Version == 1 && models.ValidBuildRevision(p.APIRevision) && p.scope(p.Healthy).valid(tenant, project) &&
+	return p.Version == 1 && p.validProviderScope() && models.ValidBuildRevision(p.APIRevision) && p.scope(p.Healthy).valid(tenant, project) &&
 		(p.ControllerRevision == "" || models.ValidBuildRevision(p.ControllerRevision)) &&
 		p.scope(p.Affected).valid(tenant, project) && healthyErr == nil && affectedErr == nil &&
 		(p.KubernetesVersion == "" || releaseIdentifier(p.KubernetesVersion)) &&
@@ -196,10 +220,10 @@ func (r *watchIsolationReport) readLive(ctx context.Context, project *url.URL, t
 		return errors.New("affected watch plan does not match the approved cluster scope")
 	}
 	r.HealthyClusterVersion, r.AffectedClusterVersion = healthy.ClusterVersion, status.ClusterVersion
-	if !r.approvedClusterVersion(healthy.ClusterVersion, healthy.AsOf) {
+	if !r.approvedClusterVersion(r.Healthy, healthy.ClusterVersion, healthy.AsOf) {
 		r.Issues = append(r.Issues, "healthy_cluster_version_unverified")
 	}
-	if !r.approvedClusterVersion(status.ClusterVersion, status.AsOf) {
+	if !r.approvedClusterVersion(r.Affected, status.ClusterVersion, status.AsOf) {
 		r.Issues = append(r.Issues, "affected_cluster_version_unverified")
 	}
 	started, issue, err := verifyClusterWorkloadWatch(status, snapshot, r.FaultEndedAt)
@@ -223,7 +247,7 @@ func (r watchIsolationReport) matchesPlan(status inventory.ClusterWorkloadStatus
 	return status.Watch != nil && status.Watch.ScheduleID == site.ScheduleID && status.Watch.Provider == r.Provider
 }
 
-func (r watchIsolationReport) approvedClusterVersion(version *inventory.ClusterVersionObservation, at time.Time) bool {
-	return r.ClusterVersionObservedSince == nil || (version != nil && version.Version == r.KubernetesVersion &&
+func (r watchIsolationReport) approvedClusterVersion(site watchIsolationSite, version *inventory.ClusterVersionObservation, at time.Time) bool {
+	return r.ClusterVersionObservedSince == nil || (version != nil && version.Version == r.clusterVersion(site) &&
 		!version.ObservedAt.Before(*r.ClusterVersionObservedSince) && !version.ObservedAt.After(at))
 }

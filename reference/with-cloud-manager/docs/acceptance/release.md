@@ -412,11 +412,11 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 在该用例的签名证据中填写 `workload_isolation`。其中 `manifest` 指向批准清单，`dispatch_log` 指向控制器 NDJSON，`fault_result` 指向故障注入的现场原始记录。三项均使用归档相对 `path` 和 `sha256`。清单上限为 2 MiB，其余两项各为 16 MiB。审阅人签名前核对现场记录中的断连方式、实际影响、厂商版本和解除时间。门禁验证原始记录的签名绑定和摘要，并从日志和只读 API 独立复算隔离结果。
 
-批准清单的 `kubernetes_version` 须等于扩缩容用例的 `provider_api_version`。清单须绑定同一租户、项目、云厂商、账号、受影响集群及地域，预期工作负载集合须包含扩缩容目标的命名空间、类型、名称和 UID。故障开始至恢复期限须处于批准的发布窗口内。通过操作账本核验后，门禁复算故障窗口内健康集群的观测和受影响集群的已提交失败轮次，再复算期限内的恢复快照并读取指定 API 构建的当前状态。结果记录在 `cases[].workload_isolation`。任一核验失败，该用例无法用于放量覆盖或恢复验收。
+批准清单的 `kubernetes_version` 须等于扩缩容用例的 `provider_api_version`。清单须绑定同一租户、项目、云厂商、受影响账号、集群及地域，预期工作负载集合须包含扩缩容目标的命名空间、类型、名称和 UID。故障开始至恢复期限须处于批准的发布窗口内。通过操作账本核验后，门禁复算故障窗口内健康集群的观测和受影响集群的已提交失败轮次，再复算期限内的恢复快照并读取指定 API 构建的当前状态。结果记录在 `cases[].workload_isolation`。任一核验失败，该用例无法用于放量覆盖或恢复验收。
 
 清单中的 `api_revision` 和 `controller_revision` 均须等于批准的发布提交。批准窗口内两条计划的领取及已确认轮次缺少版本或来自其他版本时，门禁返回 `workload_isolation_controller_revision_unverified`。滚动部署完成后再采集这一窗口的证据。
 
-清单还须指定 `cluster_version_observed_since`，时间不得早于发布窗口起点或晚于故障开始。进入故障窗口前，先用厂商管理面盘点两个集群。成功轮次和当前状态记录的是厂商盘点得到的版本及观测时间。两处都须匹配 `kubernetes_version` 的原始版本字符串，观测时间须达到批准下限。历史证据缺失、过期或版本不同会触发 `workload_isolation_cluster_version_unverified`。当前健康或受影响集群不匹配时，证明分别报告 `healthy_cluster_version_unverified` 或 `affected_cluster_version_unverified`。
+清单还须指定 `cluster_version_observed_since`，时间不得早于发布窗口起点或晚于故障开始。进入故障窗口前先盘点两个集群。成功轮次和当前状态记录盘点得到的版本及观测时间。公有云两处均匹配 `kubernetes_version`。自建站点在 `healthy_account` 下核对 `healthy_kubernetes_version`，在受影响账号下核对 `kubernetes_version`。观测时间均须达到批准下限。历史证据缺失、过期或版本不同会触发 `workload_isolation_cluster_version_unverified`。当前健康或受影响集群不匹配时，证明分别报告 `healthy_cluster_version_unverified` 或 `affected_cluster_version_unverified`。
 
 三云集成测试可在隔离 PostgreSQL 上执行。将同一提交构建的 `cloud-manager` 传入测试，使订阅控制器以独立进程运行。该测试使用厂商协议夹具，真实厂商沙箱应采集各自的签名归档。
 

@@ -208,7 +208,7 @@ cloud-manager governance inventory-dispatch-stats --workload-watch --schedule-id
 
 ## 目标环境 Kubernetes 订阅隔离联合验收
 
-为每个云账号的隔离演练准备批准清单。两条计划须分别对应同账号下的健康集群和受影响集群。清单固定厂商、Git 构建、故障开始和解除时刻、最晚恢复期限，以及恢复后可接受的工作负载集合。使用演练采集的控制器 NDJSON 和项目只读令牌。
+为隔离演练准备批准清单。腾讯云、阿里云和华为云的两条计划对应同账号下的健康集群和受影响集群。自建站点的两条计划对应同项目下的不同账号和集群锚点。清单固定厂商、Git 构建、故障开始和解除时刻、最晚恢复期限，以及恢复后可接受的工作负载集合。使用演练采集的控制器 NDJSON 和项目只读令牌。
 
 ```json
 {
@@ -245,6 +245,24 @@ cloud-manager governance verify-cluster-watch-isolation lab compute \
 CLI 从两个集群的项目状态 API 核对 `watch.schedule_id` 与 `watch.provider`。每次读取必须来自批准的 `api_revision`。健康计划的成功轮次数和 p95 只使用故障开始至解除的记录。受影响计划须在故障窗口内有已提交的失败或限流轮次，解除后至恢复期限内至少有一次新的领取及配对的成功提交确认。该轮次的身份摘要必须匹配清单，内容观测时间须达到 `observed_since`。两个窗口均为左闭右开。当前受影响集群须处于观测状态，最近轮次开始于故障解除后，工作负载身份和内容观测时间也须达到清单要求。内容未变时，`observed_since` 可沿用故障前快照的门槛。旧日志可用于领取和轮次统计，联合验收须重新采集带快照摘要的日志。
 
 报告包含清单和日志原始字节的 SHA-256、批准范围、等待统计、轮次数、满足期限的首个快照、当前快照和问题标识。核对清单摘要时保留文件中的空白和末尾换行，使独立核验和发布核验使用同一份原件。期限内曾完成轮次但无法证明预期身份已发布时，报告 `affected_recovery_snapshot_unverified` 并退出非零。作用域、计划映射、构建版本或日志结构有误时直接退出非零。故障注入的时刻、手段与影响仍需存入现场原始记录。日志应来自同一部署及数据库历史。
+
+### 自建站点的独立账号和版本
+
+把 `provider` 设为 `kubernetes-site`，`account` 填受影响站点账号，新增 `healthy_account` 填健康站点账号。`healthy` 和 `affected` 内各自填写站点标识、锚点 UID 和订阅计划 ID。`kubernetes_version` 与 `healthy_kubernetes_version` 分别填写两处 API Server 的完整 `gitVersion`。两处可以使用不同版本。清单还须填写 `controller_revision` 和 `cluster_version_observed_since`。在观测下限后、断连前盘点两个父集群，记录对应版本和时刻。
+
+命令分别按照批准的账号读取两个站点，并按计划核对日志中的账号、控制器构建和集群版本。交换两处账号、使用相同锚点、漏填版本证据或读到未批准的当前版本都会使核验失败。签名发布仍将缩放用例绑定到受影响站点的账号、锚点和版本。 [绑定签名发布用例](release.md#将订阅隔离证据纳入扩缩容发布)
+
+可用两个独立临时 K3s 集群执行 `TestAcceptanceLiveKubernetesSitesWatchIsolation`。每处按照前文应用 `kubernetes-site-scale.yaml` 和 `kubernetes-site-watch.yaml`，准备独立的短时令牌和专用零副本 Deployment。把两份私有验收配置、临时 PostgreSQL URL 和干净构建的控制器路径传给测试。
+
+```sh
+CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/affected.json \
+CLOUD_MANAGER_TEST_KUBERNETES_HEALTHY_SITE_FIXTURE=/path/to/healthy.json \
+CLOUD_MANAGER_TEST_WORKLOAD_CONTROLLER_BINARY=/path/to/clean-build/cloud-manager \
+  go test -race -count=1 -timeout 4m ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSitesWatchIsolation$'
+```
+
+验收在同一运行中的控制器阻塞受影响站点的 API 请求，等另一站点发布成功再返回 503。解除故障后，核对来自真实 API Server 的重新列举和恢复订阅、PostgreSQL 的已提交轮次，以及 CLI 对原始日志和项目 API 的联合核验。
 
 ## Kubernetes 订阅领取基准
 
