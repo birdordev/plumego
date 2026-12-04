@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,7 +19,7 @@ import (
 	"with-cloud-manager/internal/delivery"
 )
 
-type redfishStorageReceipt struct {
+type redfishAlertReceipt struct {
 	ID, Type, Rule, Tenant, Project string
 	AlertID                         string `json:"alert_id"`
 	AssetID                         string `json:"asset_id"`
@@ -29,29 +30,29 @@ type redfishStorageReceipt struct {
 	retry                           bool
 }
 
-func startRedfishStorageAlertReceiver(t *testing.T, db *sql.DB) <-chan redfishStorageReceipt {
+func startRedfishAlertReceiver(t *testing.T, db *sql.DB, privateMarker string, rules ...string) <-chan redfishAlertReceipt {
 	t.Helper()
-	const secret = "fixture-redfish-storage-alert-signing-key"
-	const id = "rack-storage-alerts"
-	received := make(chan redfishStorageReceipt, 16)
+	const secret = "fixture-redfish-alert-signing-key"
+	const id = "rack-health-alerts"
+	received := make(chan redfishAlertReceipt, 16)
 	var rejectOnce atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		verified, err := webhook.VerifyHMAC(r, webhook.HMACConfig{Secret: []byte(secret), Header: "X-Webhook-Signature",
 			Prefix: "v1=", SignedFormat: webhook.PayloadTimestampBody, Replay: webhook.HMACReplayConfig{TimestampHeader: "X-Webhook-Timestamp"}})
-		var receipt redfishStorageReceipt
+		var receipt redfishAlertReceipt
 		if err != nil || json.Unmarshal(verified.Body, &receipt) != nil || r.Method != http.MethodPost ||
 			r.Header.Get("X-Webhook-Id") != id || receipt.ID == "" || receipt.ID != r.Header.Get("X-Webhook-Delivery") ||
 			receipt.Type != r.Header.Get("X-Webhook-Event") || receipt.Tenant != "lab" || receipt.Project != "compute" {
-			t.Error("storage Webhook failed signature or project binding validation")
+			t.Error("Redfish 告警 Webhook 签名或项目归属验证失败")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if receipt.Rule != redfishStorageAlertRule {
+		if !slices.Contains(rules, receipt.Rule) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if receipt.AssetID != powerSystem || strings.Contains(string(verified.Body), "fixture-private-drive-serial") {
-			t.Error("storage Webhook asset binding or redaction failed")
+		if receipt.AssetID != powerSystem || strings.Contains(string(verified.Body), privateMarker) {
+			t.Error("Redfish 告警 Webhook 的资产归属或脱敏验证失败")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -60,7 +61,7 @@ func startRedfishStorageAlertReceiver(t *testing.T, db *sql.DB) <-chan redfishSt
 		select {
 		case received <- receipt:
 		default:
-			t.Error("unexpected extra storage notifications")
+			t.Error("收到多余的 Redfish 告警通知")
 		}
 		if receipt.retry {
 			w.Header().Set("Retry-After", "1")
@@ -94,23 +95,20 @@ func startRedfishStorageAlertReceiver(t *testing.T, db *sql.DB) <-chan redfishSt
 				t.Error(err)
 			}
 		case <-time.After(10 * time.Second):
-			t.Error("storage alert publisher did not stop")
+			t.Error("Redfish 告警通知发布器未停止")
 		}
 	})
 	return received
 }
 
-func verifyRedfishStorageAlertDeliveries(t *testing.T, db *sql.DB, events <-chan redfishStorageReceipt, closed []alerts.Alert) {
+func verifyRedfishAlertDeliveries(t *testing.T, db *sql.DB, events <-chan redfishAlertReceipt, closed []alerts.Alert, rules ...string) {
 	t.Helper()
-	if len(closed) != 5 {
-		t.Fatalf("expected five distinct storage alarm lifecycles, got %d", len(closed))
-	}
 	expected := make(map[string]alerts.Alert, len(closed))
 	for _, item := range closed {
 		expected[item.ID] = item
 	}
 	seen := make(map[[2]string]bool)
-	var rejected redfishStorageReceipt
+	var rejected redfishAlertReceipt
 	timer := time.NewTimer(25 * time.Second)
 	defer timer.Stop()
 	for len(seen) < 2*len(closed) {
@@ -122,35 +120,35 @@ func verifyRedfishStorageAlertDeliveries(t *testing.T, db *sql.DB, events <-chan
 			}
 			key := [2]string{receipt.AlertID, receipt.Type}
 			alert, ok := expected[receipt.AlertID]
-			if !ok || seen[key] || alert.SourceStatus != receipt.SourceStatus {
-				t.Fatalf("unexpected storage alert delivery: %+v", receipt)
+			if !ok || seen[key] || alert.Rule != receipt.Rule || alert.SourceStatus != receipt.SourceStatus {
+				t.Fatalf("收到意外的 Redfish 告警通知 %+v", receipt)
 			}
 			switch receipt.Type {
 			case "project.alert.opened":
 				if receipt.Revision != 1 || receipt.ResolutionReason != "" {
-					t.Fatal("invalid opening notification")
+					t.Fatal("告警触发通知的版本或恢复原因错误")
 				}
 			case "project.alert.resolved":
 				if receipt.Revision != alert.Revision || receipt.ResolutionReason != alert.ResolutionReason {
-					t.Fatal("storage notification did not preserve the resolution")
+					t.Fatal("告警恢复通知的版本或恢复原因错误")
 				}
 			default:
-				t.Fatal("unexpected storage event type")
+				t.Fatal("收到意外的 Redfish 告警事件类型")
 			}
 			if receipt.ID == rejected.ID && receipt.bodyHash != rejected.bodyHash {
-				t.Fatal("storage notification retry changed the payload")
+				t.Fatal("重试改变了 Redfish 告警通知正文")
 			}
 			seen[key] = true
 		case <-timer.C:
-			t.Fatalf("received %d successful storage notifications", len(seen))
+			t.Fatalf("已成功接收 %d 条 Redfish 告警通知", len(seen))
 		}
 	}
-	pitrWait(t, "delivered storage alerts and one retry", func(ctx context.Context) (bool, error) {
+	pitrWait(t, "Redfish 告警通知均已送达且有一次重试", func(ctx context.Context) (bool, error) {
 		var count, attempts, retried int
 		err := db.QueryRowContext(ctx, `SELECT count(*),COALESCE(sum(attempts),0),
 			count(*) FILTER (WHERE public_id::text=$1 AND attempts=2)
-			FROM cmp_operation_event_outbox WHERE sink_id='rack-storage-alerts' AND delivered_at IS NOT NULL
-			  AND convert_from(body,'UTF8')::jsonb->>'rule'=$2`, rejected.ID, redfishStorageAlertRule).Scan(&count, &attempts, &retried)
+			FROM cmp_operation_event_outbox WHERE sink_id='rack-health-alerts' AND delivered_at IS NOT NULL
+			  AND convert_from(body,'UTF8')::jsonb->>'rule'=ANY($2)`, rejected.ID, rules).Scan(&count, &attempts, &retried)
 		return count == len(seen) && attempts == count+1 && retried == 1, err
 	})
 }

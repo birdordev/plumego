@@ -171,6 +171,7 @@ platform:
   redfish-host-ethernet-inventory: optional-system-bound-link-state-and-reported-active-speed-with-project-history-and-csv
   redfish-firmware-inventory: optional-reciprocally-bound-bmc-and-system-versions-with-project-search-history-and-csv
   redfish-chassis-health-inventory: optional-exclusive-chassis-coverage-and-modern-or-legacy-fan-and-power-supply-health-summary
+  redfish-chassis-health-alerts: independent-fan-and-power-supply-alerts-with-complete-coverage-required-for-downgrade-or-recovery
   redfish-physical-storage-alerts: independently-scoped-severity-with-conservative-recovery-and-signed-project-delivery
   redfish-hardware-alerts: current-complete-scan-and-asset-ownership-bound-warning-critical-and-recovery-notifications
   redfish-session-authentication: verified-bmc-identity-with-same-origin-login-and-bounded-session-cleanup

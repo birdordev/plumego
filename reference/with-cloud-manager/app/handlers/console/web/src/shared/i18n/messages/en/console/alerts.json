@@ -1,4 +1,12 @@
 {
+  "ui.bare_metal_fan_health_alert": "Bare-metal fan health",
+  "ui.bare_metal_fan_health_warning": "Chassis fan health warning",
+  "ui.bare_metal_fan_health_critical": "Critical chassis fan health",
+  "ui.bare_metal_fan_health_restored": "Chassis fan health restored",
+  "ui.bare_metal_power_supply_health_alert": "Bare-metal power supply health",
+  "ui.bare_metal_power_supply_health_warning": "Power supply health warning",
+  "ui.bare_metal_power_supply_health_critical": "Critical power supply health",
+  "ui.bare_metal_power_supply_health_restored": "Power supply health restored",
   "ui.bare_metal_storage_health_alert": "Bare-metal drive health",
   "ui.bare_metal_storage_health_warning": "Physical drive health warning",
   "ui.bare_metal_storage_health_critical": "Critical physical drive health",

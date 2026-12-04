@@ -27,7 +27,7 @@ func TestAcceptanceRedfishStorageAlerts(t *testing.T) {
 		VALUES ('lab','rack','lab','bare-metal',300)`)
 	observe := redfishStorageAlertFixture(t, db)
 	store := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
-	received := startRedfishStorageAlertReceiver(t, db)
+	received := startRedfishAlertReceiver(t, db, "fixture-private-drive-serial", redfishStorageAlertRule)
 	evaluate := func(project string) {
 		t.Helper()
 		dueHardwareAlert(t, db, project)
@@ -122,7 +122,11 @@ func TestAcceptanceRedfishStorageAlerts(t *testing.T) {
 	if len(list("compute", "active")) != 0 || !hasAlertResolution(list("compute", "resolved"), current.ID, "monitoring_ended") {
 		t.Fatal("stopping the inventory plan did not end monitoring")
 	}
-	verifyRedfishStorageAlertDeliveries(t, db, received, list("compute", "resolved"))
+	closed := list("compute", "resolved")
+	if len(closed) != 5 {
+		t.Fatalf("预期 5 个物理盘告警周期，实际 %d 个", len(closed))
+	}
+	verifyRedfishAlertDeliveries(t, db, received, closed, redfishStorageAlertRule)
 }
 
 func redfishStorageAlertFixture(t *testing.T, db *sql.DB) func(string, string, int64) {

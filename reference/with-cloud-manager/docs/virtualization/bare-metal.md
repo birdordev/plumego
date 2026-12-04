@@ -103,6 +103,8 @@ cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC
 
 资产及变更历史的 `bare_metal.chassis_health` 记录机箱覆盖范围和已上报组件的数量及健康。已确认的空集合报告零，缺少组件集合时省略对应摘要。缺席槽位从设备计数中排除，未上报健康状态的在位模块计入未知。资产仅保存汇总值。使用 `kind=bare-metal&include_chassis_health=true` 可为普通及大批量 CSV 追加机箱覆盖、风扇和电源模块的健康列。控制台自动请求这些列，滚动部署时先升级 API 实例，再切换控制台。
 
+项目告警可分别追踪风扇和电源模块健康。已确认的故障可以触发告警，降级和恢复要求所有关联机箱均完成独占核验，并完整上报对应组件的健康状态。在「项目告警」筛选「裸金属风扇健康」或「裸金属电源模块健康」，再从详情跳转到资产。 [项目告警](../operations/project-operations.md#项目告警)
+
 ```sh
 cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-chassis-health
 cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-chassis-health --output hosts.csv
