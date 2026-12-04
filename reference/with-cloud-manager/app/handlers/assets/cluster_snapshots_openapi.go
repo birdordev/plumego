@@ -36,10 +36,21 @@ func ClusterNodePoolsOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op 
 }
 
 func ClusterWorkloadsOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op {
+	stamp := openapi.Schema{Type: "string", Format: "date-time"}
 	workload := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"uid": openapi.String, "namespace": openapi.String, "kind": openapi.String, "name": openapi.String,
 		"desired": openapi.Integer, "ready": openapi.Integer, "active": openapi.Integer,
 		"succeeded": openapi.Integer, "failed": openapi.Integer, "suspended": openapi.Boolean,
+		"generation": openapi.String, "rollout_state": openapi.String,
+		"job": {Type: "object", Properties: map[string]openapi.Schema{
+			"state": openapi.String, "finished_at": stamp, "failure_code": openapi.String, "scheduled_at": stamp,
+			"cron_job": {Type: "object", Properties: map[string]openapi.Schema{"uid": openapi.String, "name": openapi.String}},
+		}},
+		"cron_job": {Type: "object", Properties: map[string]openapi.Schema{
+			"schedule": openapi.String, "time_zone": openapi.String, "concurrency_policy": openapi.String,
+			"starting_deadline_seconds": openapi.String, "last_scheduled_at": stamp, "last_successful_at": stamp,
+			"latest_run": {Type: "object", Properties: map[string]openapi.Schema{"state": openapi.String, "job_uid": openapi.String}},
+		}},
 	}}
 	return clusterSnapshotOpenAPI("readProjectClusterWorkloads", "workloads", "workloads", workload, readAuth)
 }

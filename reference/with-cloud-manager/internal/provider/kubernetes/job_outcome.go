@@ -1,10 +1,6 @@
 package kubernetes
 
-import (
-	"time"
-
-	"with-cloud-manager/internal/provider"
-)
+import "with-cloud-manager/internal/provider"
 
 type workloadCondition struct {
 	Type           string `json:"type"`
@@ -23,15 +19,15 @@ type workloadOwner struct {
 
 func (w workloadObject) clusterJob() *provider.ClusterJob {
 	job := provider.ClusterJob{CronJob: controllingCronJob(w.Metadata.Owners)}
+	if job.CronJob != nil {
+		job.ScheduledAt = workloadTime(w.Metadata.Annotations.CronScheduled)
+	}
 	if condition := terminalJobCondition(w.StatusFields.Conditions); condition != nil {
 		job.State = provider.JobComplete
 		if condition.Type == "Failed" {
 			job.State, job.FailureCode = provider.JobFailed, jobFailureCode(condition.Reason)
 		}
-		if at, err := time.Parse(time.RFC3339, condition.LastTransition); err == nil && provider.ValidJobTransitionTime(at.UTC()) {
-			utc := at.UTC()
-			job.FinishedAt = &utc
-		}
+		job.FinishedAt = workloadTime(condition.LastTransition)
 	}
 	if job.State == "" && job.CronJob == nil {
 		return nil

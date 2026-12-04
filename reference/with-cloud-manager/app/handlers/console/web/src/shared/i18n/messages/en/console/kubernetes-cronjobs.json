@@ -1,0 +1,16 @@
+{
+  "kubernetes.cronjobs.schedule": "Schedule",
+  "kubernetes.cronjobs.time_zone": "Schedule time zone",
+  "kubernetes.cronjobs.controller_default": "Controller default",
+  "kubernetes.cronjobs.concurrency": "Concurrency",
+  "kubernetes.cronjobs.allow": "Allow",
+  "kubernetes.cronjobs.forbid": "Forbid",
+  "kubernetes.cronjobs.replace": "Replace",
+  "kubernetes.cronjobs.startup_deadline": "Start deadline (seconds)",
+  "kubernetes.cronjobs.last_scheduled": "Last scheduled",
+  "kubernetes.cronjobs.last_successful": "Last successful",
+  "kubernetes.cronjobs.latest_job": "Latest Job UID",
+  "kubernetes.cronjobs.observed": "Job observed",
+  "kubernetes.cronjobs.unobserved": "Latest Job unobserved",
+  "kubernetes.cronjobs.ambiguous": "Multiple Jobs for latest schedule"
+}

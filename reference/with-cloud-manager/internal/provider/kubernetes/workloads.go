@@ -58,14 +58,18 @@ type workloadObject struct {
 	typeMeta
 	Metadata struct {
 		objectMeta
-		Generation int64           `json:"generation"`
-		Owners     []workloadOwner `json:"ownerReferences"`
+		Generation  int64           `json:"generation"`
+		Owners      []workloadOwner `json:"ownerReferences"`
+		Annotations struct {
+			CronScheduled string `json:"batch.kubernetes.io/cronjob-scheduled-timestamp"`
+		} `json:"annotations"`
 	} `json:"metadata"`
 	Spec struct {
 		Replicas    *int  `json:"replicas"`
 		Completions *int  `json:"completions"`
 		Suspend     *bool `json:"suspend"`
 		Paused      bool  `json:"paused"`
+		cronJobSpec
 	} `json:"spec"`
 	StatusFields struct {
 		ReadyReplicas *int                `json:"readyReplicas"`
@@ -75,6 +79,7 @@ type workloadObject struct {
 		Failed        *int                `json:"failed"`
 		Active        activeCount         `json:"active"`
 		Conditions    []workloadCondition `json:"conditions"`
+		cronJobStatus
 		deploymentRolloutStatus
 	} `json:"status"`
 }
@@ -96,6 +101,7 @@ func (w workloadObject) workload(kind string) provider.ClusterWorkload {
 		item.Job = w.clusterJob()
 	case "CronJob":
 		item.Active, item.Suspended = status.Active.references, w.Spec.Suspend
+		item.CronJob = w.cronJobDetails()
 	}
 	return item
 }
@@ -134,7 +140,7 @@ func (c *Client) ReadWorkloads(ctx context.Context) ([]provider.ClusterWorkload,
 	budget := newObservationBudget()
 	items := make([]provider.ClusterWorkload, 0)
 	for _, source := range c.sources() {
-		fresh, err := c.list(ctx, source, budget)
+		fresh, err := c.list(ctx, source, budget, "")
 		if err != nil {
 			return nil, err
 		}
@@ -183,14 +189,19 @@ func (c *Client) checkIdentity(ctx context.Context) error {
 
 type collectionSnapshot struct {
 	version     string
+	cronDetails bool
 	items       []provider.ClusterWorkload
 	jobFailures map[string]provider.JobFailureObservation
 }
 
-func (c *Client) list(ctx context.Context, source workloadSource, budget *observationBudget) (collectionSnapshot, error) {
+func (c *Client) list(ctx context.Context, source workloadSource, budget *observationBudget, exactVersion string) (collectionSnapshot, error) {
 	query := url.Values{"limit": {strconv.Itoa(pageSize)}}
+	if exactVersion != "" {
+		query.Set("resourceVersion", exactVersion)
+		query.Set("resourceVersionMatch", "Exact")
+	}
 	seen := make(map[string]struct{})
-	var result collectionSnapshot
+	result := collectionSnapshot{cronDetails: source.wantsCronDetails()}
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
 	for {
 		if budget.lists.Add(1) > maxListCalls {
@@ -202,6 +213,7 @@ func (c *Client) list(ctx context.Context, source workloadSource, budget *observ
 		}
 		version := page.Metadata.ResourceVersion
 		if page.Version != source.version || page.Kind != source.kind+"List" || !validResourceVersion(version) ||
+			(exactVersion != "" && version != exactVersion) ||
 			(result.version != "" && version != result.version) || page.Items == nil || len(page.Items) > pageSize ||
 			len(result.items)+len(page.Items) > provider.MaxClusterWorkloads {
 			return collectionSnapshot{}, invalid
@@ -222,6 +234,8 @@ func (c *Client) list(ctx context.Context, source workloadSource, budget *observ
 			return collectionSnapshot{}, invalid
 		}
 		seen[cursor] = struct{}{}
+		query.Del("resourceVersion")
+		query.Del("resourceVersionMatch")
 		query.Set("continue", cursor)
 	}
 }

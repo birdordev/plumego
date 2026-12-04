@@ -12,8 +12,21 @@ const workloadSchema = z.object({
   job: z.object({
     state: z.enum(['complete', 'failed']).optional(),
     finished_at: z.string().optional(),
+    scheduled_at: z.string().optional(),
     failure_code: z.enum(['backoff_limit_exceeded', 'deadline_exceeded', 'pod_failure_policy', 'failed']).optional(),
     cron_job: z.object({ uid: z.string().min(1).max(128), name: z.string().min(1).max(253) }).optional(),
+  }).optional(),
+  cron_job: z.object({
+    schedule: z.string().min(1).max(256),
+    time_zone: z.string().max(128).optional(),
+    concurrency_policy: z.enum(['Allow', 'Forbid', 'Replace']).optional(),
+    starting_deadline_seconds: z.string().regex(/^(0|[1-9][0-9]{0,18})$/).optional(),
+    last_scheduled_at: z.string().optional(),
+    last_successful_at: z.string().optional(),
+    latest_run: z.object({
+      state: z.enum(['unobserved', 'observed', 'complete', 'failed', 'ambiguous']),
+      job_uid: z.string().min(1).max(128).optional(),
+    }).optional(),
   }).optional(),
   desired: count.optional(),
   ready: count.optional(),

@@ -31,6 +31,7 @@ type ClusterWorkload struct {
 	Generation   int64                `json:"generation,string,omitempty"`
 	RolloutState WorkloadRolloutState `json:"rollout_state,omitempty"`
 	Job          *ClusterJob          `json:"job,omitempty"`
+	CronJob      *ClusterCronJob      `json:"cron_job,omitempty"`
 }
 
 var workloadLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -73,6 +74,7 @@ func NormalizeClusterWorkloads(items []ClusterWorkload) error {
 			return invalid
 		}
 	}
+	attachCronJobRuns(items)
 	return nil
 }
 
@@ -85,6 +87,9 @@ func (w ClusterWorkload) Valid() bool {
 		return false
 	}
 	if w.Job != nil && (w.Kind != "Job" || !w.Job.valid()) {
+		return false
+	}
+	if w.CronJob != nil && (w.Kind != "CronJob" || !w.CronJob.valid()) {
 		return false
 	}
 	if w.RolloutState != "" && (w.Kind != "Deployment" || w.Generation <= 0 || w.Desired == nil) {
@@ -125,9 +130,10 @@ func (w ClusterWorkload) Valid() bool {
 
 // WorkloadVersion is a subscription checkpoint for a single namespace and resource kind.
 type WorkloadVersion struct {
-	Namespace string `json:"namespace"`
-	Kind      string `json:"kind"`
-	Version   string `json:"version"`
+	Namespace   string `json:"namespace"`
+	Kind        string `json:"kind"`
+	Version     string `json:"version"`
+	CronDetails bool   `json:"cron_details,omitempty"`
 }
 
 type WorkloadObservation struct {

@@ -7,8 +7,9 @@ import { showWorkloadRestart } from './RestartForm'
 import { readWorkloads } from './api'
 import type { Workload } from './schema'
 import { WorkloadStatusPanel } from './WorkloadStatusPanel'
+import { CronJobScheduleCell, cronJobRunLabels } from './CronJobScheduleCell'
 
-const columns = [translate('ui.name'), translate('ui.namespace'), translate('ui.type'), translate('ui.number_of_expectations'), translate('ui.ready_b073db9c'), translate('ui.activities'), translate('ui.succeeded'), translate('ui.failed'), translate('ui.pause'), translate('ui.kubernetes_workload_status'), translate('ui.kubernetes_job_cron_owner')]
+const columns = [translate('ui.name'), translate('ui.namespace'), translate('ui.type'), translate('ui.number_of_expectations'), translate('ui.ready_b073db9c'), translate('ui.activities'), translate('ui.succeeded'), translate('ui.failed'), translate('ui.pause'), translate('ui.kubernetes_workload_status'), translate('ui.kubernetes_job_cron_owner'), translate('kubernetes.cronjobs.schedule')]
 
 const rolloutLabels = {
   deadline_exceeded: translate('ui.kubernetes_deployment_rollout_deadline'),
@@ -24,12 +25,15 @@ const jobLabels = {
 function workloadRow(item: Workload, action?: { enabled: boolean; scale: () => void; restart: () => void }) {
   const canScale = item.desired !== undefined && (item.kind === 'Deployment' || item.kind === 'StatefulSet')
   const canRestart = Boolean(item.generation && item.desired && item.desired <= 100)
-  const state = item.job?.state ? jobLabels[item.job.state] : item.rollout_state ? rolloutLabels[item.rollout_state] : '—'
+  const cronRun = item.cron_job?.latest_run
+  const state = cronRun ? cronJobRunLabels[cronRun.state]
+    : item.job?.state ? jobLabels[item.job.state]
+    : item.rollout_state ? rolloutLabels[item.rollout_state] : '—'
   return {
     key: item.uid,
     cells: [item.name, item.namespace, item.kind, item.desired, item.ready, item.active,
       item.succeeded, item.failed, item.suspended === undefined ? '—' : item.suspended ? translate('ui.yes_b5141d3d') : translate('ui.yes'),
-      state, item.job?.cron_job?.name,
+      state, item.job?.cron_job?.name, item.cron_job ? <CronJobScheduleCell cron={item.cron_job} /> : '—',
       ...(action ? [canScale ? <div className="row-actions">
         <button type="button" disabled={!action.enabled} onClick={action.scale}>{translate('ui.adjust_copy')}</button>
         {canRestart && <button type="button" disabled={!action.enabled} onClick={action.restart}>{translate('kubernetes.restart.title')}</button>}

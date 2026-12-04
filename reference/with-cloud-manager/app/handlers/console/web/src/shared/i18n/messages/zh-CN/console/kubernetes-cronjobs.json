@@ -1,0 +1,16 @@
+{
+  "kubernetes.cronjobs.schedule": "调度计划",
+  "kubernetes.cronjobs.time_zone": "调度时区",
+  "kubernetes.cronjobs.controller_default": "控制器默认时区",
+  "kubernetes.cronjobs.concurrency": "并发策略",
+  "kubernetes.cronjobs.allow": "允许并发",
+  "kubernetes.cronjobs.forbid": "禁止并发",
+  "kubernetes.cronjobs.replace": "替换运行中任务",
+  "kubernetes.cronjobs.startup_deadline": "启动期限（秒）",
+  "kubernetes.cronjobs.last_scheduled": "最近调度",
+  "kubernetes.cronjobs.last_successful": "最近成功",
+  "kubernetes.cronjobs.latest_job": "最近一次 Job UID",
+  "kubernetes.cronjobs.observed": "已观察到 Job",
+  "kubernetes.cronjobs.unobserved": "尚未观察到本次 Job",
+  "kubernetes.cronjobs.ambiguous": "本次调度对应多个 Job"
+}

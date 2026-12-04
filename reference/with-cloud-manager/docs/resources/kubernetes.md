@@ -352,9 +352,20 @@ Deployment 的可选 `rollout_state` 字段发布当前控制器代次可确认�
 
 Job 的可选 `job` 对象展示终态、终态时间、受控失败代码及控制器引用中的 CronJob 名称和 UID。可识别的失败原因包括重试上限、任务时限和 Pod 失败策略。控制台在工作负载列表展示状态及所属 CronJob。 [Job API](https://kubernetes.io/docs/reference/kubernetes-api/batch/job-v1/)
 
+CronJob 的可选 `cron_job` 对象展示调度表达式、时区、并发策略、启动期限、最近调度和最近成功时间。启动期限以十进制秒数字符串保留完整精度。最近两项时间取自 Kubernetes 控制器状态。Kubernetes 1.32 起为调度创建的 Job 添加原定调度时间注解，采集时将其投影为 `job.scheduled_at`。 [Kubernetes CronJob](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#job-creation)
+
+有最近调度时间时，`cron_job.latest_run` 只关联同一命名空间、同一控制器 UID 和名字、且原定调度时间恰好相同的 Job。唯一匹配时返回 Job UID 和 `observed`、`complete` 或 `failed` 状态。Job 尚未采集、历史被清理或没有调度注解时显示 `unobserved`，匹配多个 Job 时显示 `ambiguous`。控制台在“调度计划”列展开这些信息。
+
+```sh
+cloud-manager assets cluster-workloads tenant-id project-id cls-example \
+  --account account-id --region ap-guangzhou --limit 50
+```
+
+续页同时传入 `--snapshot` 和 `--offset`。旧订阅首次发布调度字段时，Job 和 CronJob 集合在原 `resourceVersion` 仍可用的情况下，从该版本回填并续订，保留仍可读取的短生命周期 Job 事件。原版本过期时按已有规则重列举该集合。其他集合继续使用各自的检查点。
+
 目标环境可用 `cloud-manager governance verify-cluster-workloads TENANT PROJECT < workload-scope.json` 核对项目可见的完整快照。命令逐页固定同一个快照，与批准清单中的工作负载身份逐项匹配，并输出清单摘要及核验结果。清单可固定 API 构建提交，并验证指定时刻之后提交的订阅轮次仍对应同一快照。现场用例和归档字段见[目标环境 Kubernetes 工作负载验收](../acceptance/kubernetes.md#目标环境-kubernetes-工作负载验收)。
 
-快照公开工作负载 UID、名称、命名空间、类型和已知计数或暂停状态。采集凭据、Pod 模板、环境变量、日志、容器镜像、任意标签及注解不入库。
+快照公开工作负载 UID、名称、命名空间、类型、已知计数或暂停状态，以及上文列明的状态与调度字段。采集凭据、Pod 模板、环境变量、日志、容器镜像、原始标签及注解不入库。
 
 ### 持续订阅
 

@@ -108,7 +108,7 @@ func (c *Client) watch(ctx context.Context, source workloadSource, base collecti
 			return collectionSnapshot{}, invalid
 		}
 	}
-	updated := collectionSnapshot{version: version, items: make([]provider.ClusterWorkload, 0, len(items)), jobFailures: failures}
+	updated := collectionSnapshot{version: version, cronDetails: base.cronDetails, items: make([]provider.ClusterWorkload, 0, len(items)), jobFailures: failures}
 	for _, item := range items {
 		updated.items = append(updated.items, item)
 	}

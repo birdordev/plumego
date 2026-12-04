@@ -72,7 +72,9 @@ func (c *Client) ObserveWorkloads(parent context.Context, previous provider.Work
 		}
 		result.Items = append(result.Items, snapshot.items...)
 		source := sources[index]
-		result.Versions = append(result.Versions, provider.WorkloadVersion{Namespace: source.namespace, Kind: source.kind, Version: snapshot.version})
+		result.Versions = append(result.Versions, provider.WorkloadVersion{
+			Namespace: source.namespace, Kind: source.kind, Version: snapshot.version, CronDetails: snapshot.cronDetails,
+		})
 	}
 	if err := provider.NormalizeClusterWorkloads(result.Items); err != nil {
 		return provider.WorkloadObservation{}, err
@@ -96,7 +98,7 @@ func snapshotBySource(sources []workloadSource, previous provider.WorkloadObserv
 		if !allowed[key] || base[key].version != "" || !validResourceVersion(version.Version) {
 			return nil, invalid
 		}
-		base[key] = collectionSnapshot{version: version.Version}
+		base[key] = collectionSnapshot{version: version.Version, cronDetails: version.CronDetails}
 	}
 	if len(base) != len(sources) {
 		return nil, invalid
@@ -148,7 +150,7 @@ func (c *Client) observeSources(parent context.Context, sources []workloadSource
 
 func (c *Client) observeSource(ctx context.Context, source workloadSource, base collectionSnapshot, budget *observationBudget) (collectionSnapshot, error) {
 	start := func() (collectionSnapshot, error) {
-		fresh, err := c.list(ctx, source, budget)
+		fresh, err := c.list(ctx, source, budget, "")
 		if err != nil {
 			return collectionSnapshot{}, err
 		}
@@ -156,6 +158,13 @@ func (c *Client) observeSource(ctx context.Context, source workloadSource, base 
 	}
 	var result collectionSnapshot
 	var err error
+	if base.version != "" && source.wantsCronDetails() && !base.cronDetails {
+		// 在原游标处补齐投影，保留已排队的短生命周期 Job 事件。
+		base, err = c.list(ctx, source, budget, base.version)
+		if err != nil && !provider.IsFailure(err, provider.ExpiredCursor) {
+			return collectionSnapshot{}, err
+		}
+	}
 	if base.version == "" {
 		result, err = start()
 	} else {

@@ -20,6 +20,7 @@ type ClusterJob struct {
 	FinishedAt  *time.Time     `json:"finished_at,omitempty"`
 	FailureCode JobFailureCode `json:"failure_code,omitempty"`
 	CronJob     *CronJobOwner  `json:"cron_job,omitempty"`
+	ScheduledAt *time.Time     `json:"scheduled_at,omitempty"`
 }
 
 type CronJobOwner struct {
@@ -43,6 +44,9 @@ func (j ClusterJob) valid() bool {
 		return false
 	}
 	if j.FinishedAt != nil && !ValidJobTransitionTime(*j.FinishedAt) {
+		return false
+	}
+	if j.ScheduledAt != nil && (j.CronJob == nil || !ValidJobTransitionTime(*j.ScheduledAt)) {
 		return false
 	}
 	switch j.State {

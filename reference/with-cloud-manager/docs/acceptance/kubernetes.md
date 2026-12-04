@@ -118,6 +118,20 @@ CLOUD_MANAGER_TEST_KUBERNETES_JOB_FIXTURE=/path/to/private-fixture.json \
 
 同一套清单还可验证短生命周期 Job。重置专用测试 Job 后，沿用上述环境变量，把 `-run` 设为 `^TestAcceptanceLiveKubernetesShortLivedJobAlert$`。测试先发布订阅游标，再使 Job 在两轮之间失败并删除。重启订阅后，当前资产列表不包含该 Job，失败证据仍可触发独立告警。测试注入结案通知写入失败，确认告警和消费一起回滚，并验证重试、过期证据清理和项目隔离。
 
+### 验证 CronJob 调度观测
+
+在专用 Kubernetes 1.32 及以上的验收集群沿用上述基础读权限、订阅权限和 Job 验收清单，再应用 [CronJob 调度清单](../../app/integration/cloud/testdata/kubernetes-site-cronjob-observation.yaml)。等待控制器实际调度并完成一次 Job。
+
+```sh
+kubectl -n cmp-k3s-acceptance wait --timeout=90s \
+  --for=jsonpath='{.status.lastSuccessfulTime}' cronjob/acceptance-native-cron
+CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+CLOUD_MANAGER_TEST_KUBERNETES_CRONJOB_FIXTURE=/path/to/private-fixture.json \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesCronJobObservation$' -v
+```
+
+测试使用相同的私有夹具格式和独立 PostgreSQL，通过真实 API Server 核对调度表达式、时区、启动期限、最近成功时间，以及最近一次调度关联的 Job UID。测试模拟保有游标的旧快照，再核对字段回填、项目授权前后的读取边界和 `assets cluster-workloads` 响应。TLS 夹具单独验证历史版本分页、从原游标续订及过期后的重列举。
+
 ### 验证 StatefulSet 数据卷保留
 
 在同一专用测试集群应用 [StatefulSet 和本地卷清单](../../app/integration/cloud/testdata/kubernetes-site-statefulset.yaml)。应用前在测试节点内准备两个空目录，路径与清单中两个 PV 的 `local.path` 一致，并给该节点添加 `cloud-manager.plumego.io/acceptance-storage=true` 标签。等待 `acceptance-retain-0` 和 `acceptance-delete-0` 就绪，两份 PVC 均已绑定。清单依赖前述读写 ServiceAccount。 [Kubernetes 本地卷](https://kubernetes.io/docs/concepts/storage/volumes/#local)
