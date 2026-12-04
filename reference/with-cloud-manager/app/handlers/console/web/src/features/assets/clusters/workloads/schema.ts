@@ -9,6 +9,12 @@ const workloadSchema = z.object({
   name: z.string().min(1).max(253),
   generation: z.string().regex(/^[1-9][0-9]{0,18}$/).optional(),
   rollout_state: z.enum(['deadline_exceeded', 'complete', 'scaled_to_zero']).optional(),
+  job: z.object({
+    state: z.enum(['complete', 'failed']).optional(),
+    finished_at: z.string().optional(),
+    failure_code: z.enum(['backoff_limit_exceeded', 'deadline_exceeded', 'pod_failure_policy', 'failed']).optional(),
+    cron_job: z.object({ uid: z.string().min(1).max(128), name: z.string().min(1).max(253) }).optional(),
+  }).optional(),
   desired: count.optional(),
   ready: count.optional(),
   active: count.optional(),

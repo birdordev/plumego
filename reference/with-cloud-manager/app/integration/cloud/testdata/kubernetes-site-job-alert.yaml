@@ -1,0 +1,84 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: job-test-writer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: job-test-writer
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    resourceNames: ["acceptance-job-failure"]
+    verbs: ["delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: job-test-writer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: job-test-writer
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: job-test-writer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: job-test-verification
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    resourceNames: ["acceptance-batch"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    resourceNames: ["acceptance-job-history", "acceptance-job-failure", "acceptance-job-retry"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: job-test-verification
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: job-test-verification
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: inventory-reader
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-batch
+  labels:
+    app.kubernetes.io/managed-by: plumego-acceptance
+spec:
+  schedule: "0 0 * * *"
+  suspend: true
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: task
+              image: busybox:1.36.1
+              command: ["sh", "-c", "exit 0"]

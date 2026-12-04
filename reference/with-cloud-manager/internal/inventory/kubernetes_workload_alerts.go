@@ -7,8 +7,10 @@ import (
 	"with-cloud-manager/migrations"
 )
 
-const kubernetesRolloutAlertEvidence = `WITH monitored AS MATERIALIZED (
-	SELECT s.scope_id,o.external_id AS cluster_id,s.account_id,s.region,
+const kubernetesWorkloadAlertEvidence = `WITH monitored AS MATERIALIZED (
+	SELECT s.scope_id,o.external_id AS cluster_id,s.account_id,s.region,schedule.last_finished_at,
+		GREATEST(date_trunc('second',schedule.scheduled_at),
+			transaction_timestamp()-make_interval(secs=>GREATEST(3*schedule.interval_seconds,$3))) AS failure_from,
 		CASE WHEN (` + currentCluster + `) AND snapshot.credential_revision=a.credential_revision
 			AND snapshot.watch_snapshot_id=snapshot.snapshot_id
 			AND snapshot.refresh_started_at>=schedule.scheduled_at
@@ -28,7 +30,7 @@ const kubernetesRolloutAlertEvidence = `WITH monitored AS MATERIALIZED (
 		AND schedule.kind='kubernetes-workload-watch' AND schedule.enabled AND o.removed_at IS NULL AND (` + directAssetVisibility + `)
 )`
 
-func EvaluateKubernetesRolloutAlerts(ctx context.Context, tx *sql.Tx, tenant, project string) error {
-	_, err := tx.ExecContext(ctx, kubernetesRolloutAlertEvidence+migrations.KubernetesRolloutAlerts(), tenant, project, DefaultFreshnessWindow)
+func EvaluateKubernetesWorkloadAlerts(ctx context.Context, tx *sql.Tx, tenant, project string) error {
+	_, err := tx.ExecContext(ctx, kubernetesWorkloadAlertEvidence+migrations.KubernetesWorkloadAlerts(), tenant, project, DefaultFreshnessWindow)
 	return err
 }

@@ -285,6 +285,7 @@ go run ./cmd/cloud-manager catalog retire tenant-id project-id linux-small --if-
 | `kubernetes_node_not_ready` | 自建 Kubernetes / K3s 已启用节点采集计划，当前完整快照中的节点 Ready 为 False 或 Unknown |
 | `kubernetes_node_condition` | 同一完整快照中，节点的内存压力、磁盘压力、进程号压力或网络不可用为 True |
 | `kubernetes_deployment_rollout_deadline` | 自建 Kubernetes / K3s 的当前订阅快照确认 Deployment 超过发布进度期限 |
+| `kubernetes_job_failed` | 自建 Kubernetes / K3s 的当前订阅快照确认 Job 在本次监控期达到失败终态 |
 
 盘点告警归当前云账号所属项目。只有可读账号的启用计划可触发盘点告警。每条规则对同一对象至多保留一条未结案告警。确认记录管理员及时间。结案后同一问题再次出现时生成新的告警 ID。触发、确认和结案均写入项目审计。操作超时使用当前状态的最后更新时间，首次受理状态使用创建时间。
 
@@ -320,6 +321,10 @@ Deployment 发布超时按工作负载 UID 告警，使用账号归属项目可�
 
 同一 UID 的当前代次确认发布完成，且总副本、已更新副本和可用副本均等于目标数量时，以 `aligned` 结案。确认缩至零或移除该 UID，或停用计划、账号、移出监控范围时，以 `monitoring_ended` 结案。告警详情返回集群 `asset_id` 和 `workload_uid`，Webhook 的 `subject_id` 为 `scope_id/cluster_id/workload_uid`。部署先运行 `migrate` 应用 `0348_kubernetes_rollout_alerts`，再更新 API、控制台、工作负载订阅进程及告警控制器。订阅进程升级后重新列举，补齐新投影字段。 [Kubernetes Deployment 状态](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#deployment-status)
 
+Job 告警使用同一套账号归属、订阅成功和新鲜度检查。Job 须上报 `Failed=True` 和有效的终态发生时间。发生时间须处于近一个新鲜度窗口内，并从当前计划启用的秒起算。告警使用 Job 的失败终态。Pod 重试期间及 Kubernetes 仅上报 `FailureTarget` 时继续等待。采集只保留受控原因代码和时间。API 和 Webhook 的 `source_status` 可为 `backoff_limit_exceeded`、`deadline_exceeded`、`pod_failure_policy` 或 `failed`。 [Kubernetes Job 终态](https://kubernetes.io/docs/concepts/workloads/controllers/job/#terminal-job-conditions)
+
+同一项目对同一 Job UID 只生成一次告警，结案后重复读到该 UID 也沿用原记录。另一次执行或重试成功时，原执行仍记录失败。完整快照确认原 UID 已移除，或账号、订阅停止监控时，以 `monitoring_ended` 结案。告警详情含父集群和 Job UID。订阅未能看到终态即被清理的 Job 需要通过集群事件或独立的任务执行日志追踪。部署先应用 `0349_kubernetes_job_alerts`，再升级 API、控制台、订阅和告警进程。
+
 项目成员可在控制台「项目告警」、CLI 或 `GET /v1/tenants/{tenant}/projects/{project}/alerts` 查看。列表默认返回未恢复告警，可用 `status` 和 `rule` 筛选。状态筛选支持 `active`、`open`、`acknowledged`、`resolved`、`all`。每页默认 50 条，最多 100 条。将响应的 `next` 用作下一页的 `after`。详情 `GET /alerts/{alert}` 返回当前 `ETag`。项目管理员以 `POST /alerts/{alert}/acknowledgement` 和当前 `If-Match` 确认告警，状态或修订号变更时返回 412。
 
 ```sh
@@ -334,6 +339,7 @@ go run ./cmd/cloud-manager alerts list tenant-id project-id --rule bare_metal_po
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule kubernetes_node_not_ready
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule kubernetes_node_condition
 go run ./cmd/cloud-manager alerts list tenant-id project-id --rule kubernetes_deployment_rollout_deadline
+go run ./cmd/cloud-manager alerts list tenant-id project-id --rule kubernetes_job_failed
 go run ./cmd/cloud-manager alerts get tenant-id project-id ALERT_ID
 go run ./cmd/cloud-manager alerts acknowledge tenant-id project-id ALERT_ID --if-match 1
 ```

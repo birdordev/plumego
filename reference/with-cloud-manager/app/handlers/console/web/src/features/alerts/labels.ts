@@ -21,6 +21,7 @@ const projectAlertRules = {
   kubernetes_node_not_ready: translate('ui.kubernetes_node_not_ready'),
   kubernetes_node_condition: translate('ui.kubernetes_node_condition'),
   kubernetes_deployment_rollout_deadline: translate('ui.kubernetes_deployment_rollout_deadline'),
+  kubernetes_job_failed: translate('ui.kubernetes_job_failed'),
 }
 
 const billingAlertRules = {
@@ -50,6 +51,7 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
     if (reason === 'aligned') return translate('ui.kubernetes_deployment_rollout_recovered')
     if (reason === 'monitoring_ended') return translate('ui.kubernetes_workload_monitoring_ended')
   }
+  if (rule === 'kubernetes_job_failed' && reason === 'monitoring_ended') return translate('ui.kubernetes_workload_monitoring_ended')
   const hardware = bareMetalAlertLabels(rule)
   if (hardware) {
     if (reason === 'aligned') return hardware.restored
@@ -66,7 +68,7 @@ export function alertResolutionLabel(rule: string, reason: string | undefined) {
 }
 
 export function alertTitle(rule: string, source: string | undefined) {
-  return nodeConditionAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
+  return kubernetesAlertSource(rule, source) ?? bareMetalAlertSource(rule, source) ?? alertRules[rule] ?? rule
 }
 
 const conditionSources: Readonly<Partial<Record<string, string>>> = {
@@ -76,8 +78,15 @@ const conditionSources: Readonly<Partial<Record<string, string>>> = {
   network_unavailable: translate('kubernetes.nodes.network_unavailable'),
 }
 
-export function nodeConditionAlertSource(rule: string, source: string | undefined) {
+const jobFailureSources: Readonly<Partial<Record<string, string>>> = {
+  backoff_limit_exceeded: translate('ui.kubernetes_job_backoff_limit'),
+  deadline_exceeded: translate('ui.kubernetes_job_deadline'),
+  pod_failure_policy: translate('ui.kubernetes_job_pod_failure_policy'),
+}
+
+export function kubernetesAlertSource(rule: string, source: string | undefined) {
   if (rule === 'kubernetes_node_condition' && source) return conditionSources[source]
+  if (rule === 'kubernetes_job_failed' && source) return jobFailureSources[source]
 }
 
 export const databaseAlertFindings: Readonly<Partial<Record<string, string>>> = {

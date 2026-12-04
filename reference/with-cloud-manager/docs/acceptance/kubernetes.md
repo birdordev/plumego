@@ -105,6 +105,17 @@ CLOUD_MANAGER_TEST_KUBERNETES_ROLLOUT_ALERT=1 \
 
 验收给专用 Deployment 临时设置无法调度的节点选择器，让真实控制器上报超时，再移除该选择器。核对同一工作负载 UID 产生一次告警和一次恢复，订阅失败期间保留告警，共享项目无告警，触发与结案只写入归属项目的通知发件箱。使用独立 PostgreSQL 数据库，验收后销毁专用集群和私有令牌文件。
 
+### 验证 Job 失败告警和重试隔离
+
+在临时 Kubernetes / K3s 集群应用[基础读权限清单](../../app/integration/cloud/testdata/kubernetes-site-scale.yaml)、[订阅权限清单](../../app/integration/cloud/testdata/kubernetes-site-watch.yaml)和 [Job 验收清单](../../app/integration/cloud/testdata/kubernetes-site-job-alert.yaml)。使用独立 PostgreSQL 测试库，沿用上面的私有夹具结构，由 `inventory-reader` 采集，`writer_token` 使用 `job-test-writer` 的短时令牌。隔离环境可预先导入 `busybox:1.36.1`。
+
+```sh
+CLOUD_MANAGER_TEST_KUBERNETES_JOB_FIXTURE=/path/to/private-fixture.json \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesJobAlert$' -v
+```
+
+验收使用已暂停的专用 CronJob，分别创建计划启用前的失败 Job、计划启用后的失败 Job 和成功的重试 Job。通过真实 API Server 和订阅快照核对 CronJob 引用、告警去重、项目隔离、CLI 筛选及通知发件箱。清理失败 Job 后确认结束监控。测试结束后销毁专用集群、测试库和私有令牌文件。
+
 ### 验证 StatefulSet 数据卷保留
 
 在同一专用测试集群应用 [StatefulSet 和本地卷清单](../../app/integration/cloud/testdata/kubernetes-site-statefulset.yaml)。应用前在测试节点内准备两个空目录，路径与清单中两个 PV 的 `local.path` 一致，并给该节点添加 `cloud-manager.plumego.io/acceptance-storage=true` 标签。等待 `acceptance-retain-0` 和 `acceptance-delete-0` 就绪，两份 PVC 均已绑定。清单依赖前述读写 ServiceAccount。 [Kubernetes 本地卷](https://kubernetes.io/docs/concepts/storage/volumes/#local)

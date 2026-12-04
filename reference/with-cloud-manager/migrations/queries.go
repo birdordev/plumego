@@ -77,10 +77,10 @@ var kubernetesNodeAlertsSQL string
 
 func KubernetesNodeAlerts() string { return kubernetesNodeAlertsSQL }
 
-//go:embed sql/kubernetes_rollout_alerts.sql
-var kubernetesRolloutAlertsSQL string
+//go:embed sql/kubernetes_workload_alerts.sql
+var kubernetesWorkloadAlertsSQL string
 
-func KubernetesRolloutAlerts() string { return kubernetesRolloutAlertsSQL }
+func KubernetesWorkloadAlerts() string { return kubernetesWorkloadAlertsSQL }
 
 //go:embed sql/idle_report.sql
 var idleReportSQL string

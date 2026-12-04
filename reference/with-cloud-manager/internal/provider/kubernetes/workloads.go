@@ -58,7 +58,8 @@ type workloadObject struct {
 	typeMeta
 	Metadata struct {
 		objectMeta
-		Generation int64 `json:"generation"`
+		Generation int64           `json:"generation"`
+		Owners     []workloadOwner `json:"ownerReferences"`
 	} `json:"metadata"`
 	Spec struct {
 		Replicas    *int  `json:"replicas"`
@@ -67,12 +68,13 @@ type workloadObject struct {
 		Paused      bool  `json:"paused"`
 	} `json:"spec"`
 	StatusFields struct {
-		ReadyReplicas *int        `json:"readyReplicas"`
-		DesiredNodes  *int        `json:"desiredNumberScheduled"`
-		ReadyNodes    *int        `json:"numberReady"`
-		Succeeded     *int        `json:"succeeded"`
-		Failed        *int        `json:"failed"`
-		Active        activeCount `json:"active"`
+		ReadyReplicas *int                `json:"readyReplicas"`
+		DesiredNodes  *int                `json:"desiredNumberScheduled"`
+		ReadyNodes    *int                `json:"numberReady"`
+		Succeeded     *int                `json:"succeeded"`
+		Failed        *int                `json:"failed"`
+		Active        activeCount         `json:"active"`
+		Conditions    []workloadCondition `json:"conditions"`
 		deploymentRolloutStatus
 	} `json:"status"`
 }
@@ -91,6 +93,7 @@ func (w workloadObject) workload(kind string) provider.ClusterWorkload {
 	case "Job":
 		item.Desired, item.Active = w.Spec.Completions, status.Active.number
 		item.Succeeded, item.Failed, item.Suspended = status.Succeeded, status.Failed, w.Spec.Suspend
+		item.Job = w.clusterJob()
 	case "CronJob":
 		item.Active, item.Suspended = status.Active.references, w.Spec.Suspend
 	}

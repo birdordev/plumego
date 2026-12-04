@@ -6,7 +6,7 @@ import { openDetail } from '../../shared/detail/store'
 import { useDetailAction } from '../../shared/detail/useDetailAction'
 import { useResourceRead } from '../../shared/api/useResourceRead'
 import { workspaceHref } from '../../shared/navigation/workspace-link'
-import { alertRules, bucketAlertFindings, databaseAlertFindings, alertResolutionLabel, nodeConditionAlertSource, queueAlertSources } from './labels'
+import { alertRules, bucketAlertFindings, databaseAlertFindings, alertResolutionLabel, kubernetesAlertSource, queueAlertSources } from './labels'
 import { bareMetalAlertLabels, bareMetalAlertSource } from './bare-metal-labels'
 import { kinds } from '../assets/labels'
 import { statuses } from '../../shared/display/status-labels'
@@ -49,13 +49,13 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const isPowerAlert = alert.rule === 'instance_power_drift'
   const isBareMetalAlert = Boolean(bareMetalAlertLabels(alert.rule))
   const isNodeAlert = alert.rule === 'kubernetes_node_not_ready' || alert.rule === 'kubernetes_node_condition'
-  const isRolloutAlert = alert.rule === 'kubernetes_deployment_rollout_deadline'
+  const isWorkloadAlert = alert.rule === 'kubernetes_deployment_rollout_deadline' || alert.rule === 'kubernetes_job_failed'
   const project = sessionSnapshot()?.project.id
   const bucketReport = finding && project
     ? workspaceHref(project, 'bucket-protection', new URLSearchParams({ account: alert.account, finding }).toString())
     : undefined
   const tagReport = isTagAlert && project ? workspaceHref(project, 'tag-compliance') : undefined
-  const affectedAsset = (isPowerAlert || isBareMetalAlert || isNodeAlert || isRolloutAlert) && alert.asset_id && project ? workspaceHref(project, 'assets', new URLSearchParams({
+  const affectedAsset = (isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert) && alert.asset_id && project ? workspaceHref(project, 'assets', new URLSearchParams({
     account: alert.account, region: alert.region ?? '', kind: alert.resource_kind, q: alert.asset_id,
   }).toString()) : undefined
   const databaseReport = databaseFinding && project ? workspaceHref(project, 'database-protection', new URLSearchParams({
@@ -75,7 +75,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const powerSource = isPowerAlert ? translate('ui.instance_power_drifted') : undefined
   const bucketSource = finding === 'acl_public' || finding === 'public_access_block_incomplete' ? alertRules[alert.rule] : undefined
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
-  const kubernetesSource = (isNodeAlert || isRolloutAlert) ? nodeConditionAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
+  const kubernetesSource = (isNodeAlert || isWorkloadAlert) ? kubernetesAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
   const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? bareMetalAlertSource(alert.rule, alert.source_status) ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
   const scope = alert.budget_scope
@@ -98,7 +98,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   if (alert.node_uid) fields.push([translate('ui.kubernetes_alert_node_uid'), alert.node_uid])
   if (alert.workload_uid) fields.push([translate('ui.kubernetes_alert_workload_uid'), alert.workload_uid])
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
-  if (alert.resolved_at) fields.push([(isPowerAlert || isBareMetalAlert || isNodeAlert || isRolloutAlert || isCacheAlert || finding === 'public_access_block_incomplete') ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
+  if (alert.resolved_at) fields.push([(isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isCacheAlert || finding === 'public_access_block_incomplete') ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
   function acknowledge() {
     void run(() => request(target + '/acknowledgement', { method: 'POST', match: alert.revision }),

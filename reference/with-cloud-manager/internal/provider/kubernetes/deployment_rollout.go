@@ -7,11 +7,6 @@ type deploymentRolloutStatus struct {
 	Replicas           int   `json:"replicas"`
 	UpdatedReplicas    int   `json:"updatedReplicas"`
 	AvailableReplicas  int   `json:"availableReplicas"`
-	Conditions         []struct {
-		Type   string `json:"type"`
-		Status string `json:"status"`
-		Reason string `json:"reason"`
-	} `json:"conditions"`
 }
 
 func (w workloadObject) deploymentRolloutState() provider.WorkloadRolloutState {
@@ -28,7 +23,7 @@ func (w workloadObject) deploymentRolloutState() provider.WorkloadRolloutState {
 	}
 	var state provider.WorkloadRolloutState
 	found := false
-	for _, condition := range status.Conditions {
+	for _, condition := range w.StatusFields.Conditions {
 		if condition.Type != "Progressing" {
 			continue
 		}

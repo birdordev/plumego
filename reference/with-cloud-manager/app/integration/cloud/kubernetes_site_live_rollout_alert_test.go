@@ -93,7 +93,7 @@ func TestAcceptanceLiveKubernetesRolloutAlert(t *testing.T) {
 		active[0].SourceStatus != "deadline_exceeded" || len(list("shared", "all")) != 0 {
 		t.Fatalf("告警去重、对象归属或共享边界错误，报告 %+v", active)
 	}
-	checkLiveRolloutAlertCLI(t, api, active[0])
+	checkLiveWorkloadAlertCLI(t, api, active[0])
 
 	patchLiveRolloutPlacement(t, reader, fixture.WriterToken, initial.UID, nil)
 	waitLiveRolloutCondition(t, reader, initial.UID, "NewReplicaSetAvailable")
@@ -126,7 +126,7 @@ func TestAcceptanceLiveKubernetesRolloutAlert(t *testing.T) {
 	}
 }
 
-func checkLiveRolloutAlertCLI(t *testing.T, api http.Handler, item alerts.Alert) {
+func checkLiveWorkloadAlertCLI(t *testing.T, api http.Handler, item alerts.Alert) {
 	t.Helper()
 	server := httptest.NewTLSServer(api)
 	defer server.Close()
@@ -134,7 +134,7 @@ func checkLiveRolloutAlertCLI(t *testing.T, api http.Handler, item alerts.Alert)
 	err := commands.RunAlertsClient(t.Context(), []string{"list", "tenant", "finance", "--rule", item.Rule},
 		server.URL, summaryAdmin, &output, server.Client().Transport)
 	if err != nil || !bytes.Contains(output.Bytes(), []byte(item.WorkloadUID)) {
-		t.Fatalf("CLI 未返回目标 Deployment 告警，错误 %v", err)
+		t.Fatalf("CLI 未返回目标工作负载告警，错误 %v", err)
 	}
 }
 

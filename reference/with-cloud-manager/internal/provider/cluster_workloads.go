@@ -30,6 +30,7 @@ type ClusterWorkload struct {
 	Suspended    *bool                `json:"suspended,omitempty"`
 	Generation   int64                `json:"generation,string,omitempty"`
 	RolloutState WorkloadRolloutState `json:"rollout_state,omitempty"`
+	Job          *ClusterJob          `json:"job,omitempty"`
 }
 
 var workloadLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -81,6 +82,9 @@ func compareWorkloads(a, b ClusterWorkload) int {
 
 func (w ClusterWorkload) Valid() bool {
 	if !ValidWorkloadNamespace(w.Namespace) || !ValidWorkloadUID(w.UID) || !ValidWorkloadName(w.Name) {
+		return false
+	}
+	if w.Job != nil && (w.Kind != "Job" || !w.Job.valid()) {
 		return false
 	}
 	if w.RolloutState != "" && (w.Kind != "Deployment" || w.Generation <= 0 || w.Desired == nil) {
