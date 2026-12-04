@@ -1,5 +1,5 @@
-import { ConsoleTable } from '../../../../shared/components/ConsoleTable'
-import { translate } from '../../../../shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { translate } from '@/shared/i18n/runtime'
 import type { ClusterNamespacePolicy } from './schema'
 
 type LimitRanges = NonNullable<ClusterNamespacePolicy['limit_range']>

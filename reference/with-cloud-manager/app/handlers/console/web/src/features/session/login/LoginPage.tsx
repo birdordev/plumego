@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState, type FormEvent } from 'react'
-import { ConsoleBrand } from '../../../shared/components/ConsoleBrand'
-import { LanguageSelect } from '../../../shared/i18n/LanguageSelect'
+import { ConsoleBrand } from '@/shared/components/ConsoleBrand'
+import { LanguageSelect } from '@/shared/i18n/LanguageSelect'
 import { tenantSchema } from '../schema'
 import './styles.css'
 

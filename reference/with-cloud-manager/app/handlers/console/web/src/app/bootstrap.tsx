@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { loadConsoleLocale, translate } from '../shared/i18n/runtime'
+import { loadConsoleLocale, translate } from '@/shared/i18n/runtime'
 
 export async function bootstrap() {
   const root = document.getElementById('root')

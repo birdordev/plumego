@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { ConsoleRequestError } from '../../../shared/api/requests'
-import { DetailForm } from '../../../shared/detail/DetailForm'
-import { openDetail } from '../../../shared/detail/store'
-import { translate } from '../../../shared/i18n/runtime'
+import { ConsoleRequestError } from '@/shared/api/requests'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { openDetail } from '@/shared/detail/store'
+import { translate } from '@/shared/i18n/runtime'
 import { lookupReview, reviewKey, type ReviewReceipt } from './api'
 import { BatchReviewReceipt } from './ReviewReceipt'
 

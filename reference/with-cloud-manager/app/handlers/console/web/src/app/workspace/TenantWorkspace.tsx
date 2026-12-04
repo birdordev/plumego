@@ -1,11 +1,11 @@
 import { lazy, Suspense } from 'react'
-import type { Profile } from '../../features/session/store'
-import { ConsoleBrand } from '../../shared/components/ConsoleBrand'
-import { FeatureBoundary } from '../../shared/components/FeatureBoundary'
-import { WorkspaceNotice } from '../../shared/feedback/WorkspaceNotice'
-import { LanguageSelect } from '../../shared/i18n/LanguageSelect'
-import { translate } from '../../shared/i18n/runtime'
-import { workspaceHref } from '../../shared/navigation/workspace-link'
+import type { Profile } from '@/features/session/store'
+import { ConsoleBrand } from '@/shared/components/ConsoleBrand'
+import { FeatureBoundary } from '@/shared/components/FeatureBoundary'
+import { WorkspaceNotice } from '@/shared/feedback/WorkspaceNotice'
+import { LanguageSelect } from '@/shared/i18n/LanguageSelect'
+import { translate } from '@/shared/i18n/runtime'
+import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { loadTenantProjects } from '../routes/tenant'
 
 const TenantProjects = lazy(loadTenantProjects)

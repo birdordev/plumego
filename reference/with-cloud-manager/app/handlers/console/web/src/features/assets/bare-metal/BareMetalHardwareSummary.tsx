@@ -1,5 +1,5 @@
-import { formatDecimal, formatNumber } from '../../../shared/display/number'
-import { translate } from '../../../shared/i18n/runtime'
+import { formatDecimal, formatNumber } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
 import { bareMetalChassisText } from './chassis-labels'
 import { bareMetalFirmwareText } from './firmware-labels'
 import type { BareMetalHardware } from './hardware-schema'

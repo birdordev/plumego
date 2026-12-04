@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { statuses } from '../../../shared/display/status-labels'
-import { showOperation } from '../../operations/detail/open'
-import { actions } from '../../operations/labels'
+import { translate } from '@/shared/i18n/runtime'
+import { statuses } from '@/shared/display/status-labels'
+import { showOperation } from '@/features/operations/detail/open'
+import { actions } from '@/features/operations/labels'
 import type { BatchReceipt } from './schema'
 
 export function BatchReceiptReport({ receipt }: { receipt: BatchReceipt }) {

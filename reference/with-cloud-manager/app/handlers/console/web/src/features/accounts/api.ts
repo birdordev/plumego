@@ -1,4 +1,4 @@
-import { request } from '../session/client'
+import { request } from '@/features/session/client'
 import { accountPage, accountSchema, grantPage, type AccountChange, type AccountInput } from './schema'
 
 function query(after: string) {

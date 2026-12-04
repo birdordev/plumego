@@ -1,7 +1,7 @@
 import { lazy, type ComponentType } from 'react'
-import type { Session } from '../../features/session/store'
-import type { CollectionLifecycle } from '../../shared/collection/store'
-import type { WorkspaceLink } from '../../shared/navigation/workspace-link'
+import type { Session } from '@/features/session/store'
+import type { CollectionLifecycle } from '@/shared/collection/store'
+import type { WorkspaceLink } from '@/shared/navigation/workspace-link'
 
 export type ProjectPageLink = WorkspaceLink<'assets' | 'inventory-freshness' | 'operations' | 'alerts' | 'billing'>
 

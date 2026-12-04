@@ -1,7 +1,7 @@
-import type { Profile, Session } from '../../features/session/store'
-import { carryConsoleLocale } from '../../shared/i18n/runtime'
+import type { Profile, Session } from '@/features/session/store'
+import { carryConsoleLocale } from '@/shared/i18n/runtime'
 import { canOpenView, routes, type View } from '../routes/registry'
-import { filterPrefix, workspaceHref } from '../../shared/navigation/workspace-link'
+import { filterPrefix, workspaceHref } from '@/shared/navigation/workspace-link'
 import { filterQuery } from './workspace-filters'
 
 export type HistoryAction = 'pushState' | 'replaceState'

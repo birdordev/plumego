@@ -1,4 +1,4 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useSyncExternalStore } from 'react'
 import { catalogCollection } from './collection'
 import { subscribeCatalogRetry } from './launch/attempts'

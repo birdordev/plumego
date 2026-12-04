@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { revision } from '../../../shared/api/fields'
-import { request } from '../../session/client'
+import { revision } from '@/shared/api/fields'
+import { request } from '@/features/session/client'
 
 const previewSchema = z.object({
   system_disk_id: z.string().min(1),

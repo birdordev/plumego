@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { time } from '../../../shared/api/fields'
+import { time } from '@/shared/api/fields'
 import { billingAmount, billingDigest, billingQuerySchema, billingRevision } from '../schema'
 
 export const allocationQuerySchema = billingQuerySchema.extend({

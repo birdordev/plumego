@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { operationsCollection } from '../history/collection'
 import { showOperationBacklog } from './open'
 

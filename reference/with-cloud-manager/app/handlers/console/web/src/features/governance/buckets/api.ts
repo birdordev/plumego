@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import { bucketPublicAccessBlockState } from '../../../shared/api/bucket-public-access-block'
-import { bucketACLState } from '../../../shared/api/bucket-acl'
-import { account, time } from '../../../shared/api/fields'
-import { pageSchema } from '../../../shared/api/page'
-import { request } from '../../session/client'
+import { bucketPublicAccessBlockState } from '@/shared/api/bucket-public-access-block'
+import { bucketACLState } from '@/shared/api/bucket-acl'
+import { account, time } from '@/shared/api/fields'
+import { pageSchema } from '@/shared/api/page'
+import { request } from '@/features/session/client'
 
 function observation<S extends z.ZodType<string>>(state: S) {
   return z.discriminatedUnion('status', [

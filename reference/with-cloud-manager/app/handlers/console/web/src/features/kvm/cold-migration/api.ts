@@ -1,5 +1,5 @@
-import { pageSchema } from '../../../shared/api/page'
-import { request } from '../../session/client'
+import { pageSchema } from '@/shared/api/page'
+import { request } from '@/features/session/client'
 import { eligibilitySchema, receiptSchema, type Attempt, type Receipt } from './schema'
 
 const historySchema = pageSchema(receiptSchema)

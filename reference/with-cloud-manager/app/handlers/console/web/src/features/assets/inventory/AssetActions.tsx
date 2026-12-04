@@ -1,4 +1,4 @@
-import { RowAction } from '../../../shared/components/RowAction'
+import { RowAction } from '@/shared/components/RowAction'
 import type { AssetRowAction } from '../row-action'
 
 export function AssetActions({ actions }: { actions: AssetRowAction[] }) {

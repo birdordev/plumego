@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
-import { SelectField } from '../../../shared/components/SelectField'
+import { translate } from '@/shared/i18n/runtime'
+import { CollectionFilters } from '@/shared/collection/CollectionFilters'
+import { SelectField } from '@/shared/components/SelectField'
 
 export function ProtectionFilters({ filters, apply, findings }: {
   filters: string; apply: (input: string) => void; findings: readonly (readonly [string, string])[]

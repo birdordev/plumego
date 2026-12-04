@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { z } from 'zod'
 import type { Asset } from '../types'
 

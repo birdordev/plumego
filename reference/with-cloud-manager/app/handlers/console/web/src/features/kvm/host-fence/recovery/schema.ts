@@ -1,7 +1,7 @@
-import { translate } from '../../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { z } from 'zod'
-import { revision, time } from '../../../../shared/api/fields'
-import { evidenceSchema, siteID } from '../../schema'
+import { revision, time } from '@/shared/api/fields'
+import { evidenceSchema, siteID } from '@/features/kvm/schema'
 
 export const observationSchema = z.enum(['defined', 'running', 'absent'])
 export type Observation = z.infer<typeof observationSchema>

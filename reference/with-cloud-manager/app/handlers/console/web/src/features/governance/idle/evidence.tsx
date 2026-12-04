@@ -1,9 +1,9 @@
-import { formatSeconds } from '../../../shared/display/number'
-import { translate } from '../../../shared/i18n/runtime'
-import { DetailFields } from '../../../shared/components/DetailFields'
-import { openDetail } from '../../../shared/detail/store'
-import { formatDecimal, formatPrecisePercent } from '../../../shared/display/number'
-import { timestamp } from '../../../shared/display/time'
+import { formatSeconds } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { openDetail } from '@/shared/detail/store'
+import { formatDecimal, formatPrecisePercent } from '@/shared/display/number'
+import { timestamp } from '@/shared/display/time'
 import type { IdleInstance } from './schema'
 
 export function formatNetwork(rate: number | undefined) {

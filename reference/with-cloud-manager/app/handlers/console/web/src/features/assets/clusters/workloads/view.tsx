@@ -1,9 +1,9 @@
-import { translate } from '../../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
-import { openDetail } from '../../../../shared/detail/store'
-import { projectURL } from '../../../session/project'
+import { openDetail } from '@/shared/detail/store'
+import { projectURL } from '@/features/session/project'
 import type { ClusterAsset } from '../snapshot'
-import type { Asset } from '../../types'
+import type { Asset } from '@/features/assets/types'
 
 const WorkloadsPanel = lazy(() => import('./WorkloadsPanel'))
 

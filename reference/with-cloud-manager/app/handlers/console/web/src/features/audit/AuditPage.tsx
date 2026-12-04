@@ -1,9 +1,9 @@
 import { auditCollection } from './collection'
-import { CollectionPage } from '../../shared/collection/CollectionPage'
-import { useCollection } from '../../shared/collection/useCollection'
+import { CollectionPage } from '@/shared/collection/CollectionPage'
+import { useCollection } from '@/shared/collection/useCollection'
 import { AuditTable } from './AuditTable'
 import { AuditExport } from './AuditExport'
-import { CollectionFilters } from '../../shared/collection/CollectionFilters'
+import { CollectionFilters } from '@/shared/collection/CollectionFilters'
 import { AuditFilters } from './filters'
 
 export default function AuditPage({ nativeConsole, nativeSerial }: { nativeConsole: boolean; nativeSerial: boolean }) {

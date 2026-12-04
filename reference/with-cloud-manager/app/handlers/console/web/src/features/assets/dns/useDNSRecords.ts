@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
-import { request } from '../../session/client'
+import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
+import { request } from '@/features/session/client'
 import { dnsPageSchema } from './schema'
 import type { DNSAsset, DNSRecord } from './types'
 

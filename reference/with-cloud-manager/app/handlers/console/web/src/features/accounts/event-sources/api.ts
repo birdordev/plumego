@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { pageSchema } from '../../../shared/api/page'
-import { request } from '../../session/client'
+import { pageSchema } from '@/shared/api/page'
+import { request } from '@/features/session/client'
 import { identifier } from '../schema'
 
 const source = z.object({

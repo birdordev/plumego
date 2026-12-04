@@ -1,8 +1,8 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { z } from 'zod'
-import { ConsoleRequestError } from '../../../shared/api/requests'
-import { account, time } from '../../../shared/api/fields'
-import { request } from '../../session/client'
+import { ConsoleRequestError } from '@/shared/api/requests'
+import { account, time } from '@/shared/api/fields'
+import { request } from '@/features/session/client'
 import { budgetInputSchema, budgetKeySchema } from '../budgets/schema'
 import { billingAmount, billingRevision } from '../schema'
 

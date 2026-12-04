@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
-import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
+import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { readAllocation } from './api'
 import type { Allocation, AllocationQuery } from './schema'
 

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { request } from '../../session/client'
+import { request } from '@/features/session/client'
 import { identifier, optionalOrganization } from './api'
 
 export const organizationInput = z.object({

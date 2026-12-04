@@ -1,8 +1,8 @@
-import { translate } from '../../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useRef } from 'react'
-import { DetailForm } from '../../../../shared/detail/DetailForm'
-import { formText } from '../../../../shared/detail/form-values'
-import type { Asset } from '../../types'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { formText } from '@/shared/detail/form-values'
+import type { Asset } from '@/features/assets/types'
 import { createReclaim } from './api'
 import { operationID, type Reclaim } from './schema'
 

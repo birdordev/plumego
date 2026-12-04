@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { time } from '../../shared/api/fields'
+import { time } from '@/shared/api/fields'
 
 export const operationSchema = z.object({
   id: z.string(),

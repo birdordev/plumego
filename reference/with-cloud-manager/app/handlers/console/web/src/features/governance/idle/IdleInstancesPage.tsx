@@ -1,8 +1,8 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
-import { CollectionPage } from '../../../shared/collection/CollectionPage'
-import { useCollection } from '../../../shared/collection/useCollection'
-import { SelectField } from '../../../shared/components/SelectField'
+import { translate } from '@/shared/i18n/runtime'
+import { CollectionFilters } from '@/shared/collection/CollectionFilters'
+import { CollectionPage } from '@/shared/collection/CollectionPage'
+import { useCollection } from '@/shared/collection/useCollection'
+import { SelectField } from '@/shared/components/SelectField'
 import { idleCollection } from './collection'
 import { IdleInstancesTable } from './IdleInstancesTable'
 

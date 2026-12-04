@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { submitProjectAdmission, type OperationAttempt } from '../forms/admission'
 import type { Operation } from '../schema'
-import { request } from '../../session/client'
+import { request } from '@/features/session/client'
 
 export const maxReviewItems = 25
 const commands = new Set(['start', 'stop', 'reboot', 'delete', 'attach-volume', 'detach-volume'])

@@ -1,6 +1,6 @@
-import { pageSchema } from '../../shared/api/page'
-import { collectionReader, type PageRequest } from '../../shared/collection/read-page'
-import { request } from '../session/client'
+import { pageSchema } from '@/shared/api/page'
+import { collectionReader, type PageRequest } from '@/shared/collection/read-page'
+import { request } from '@/features/session/client'
 import { hostDetail, hostSummary, vmDetail, vmSummary, type InventoryItem, type InventoryKind } from './schema'
 
 const removeKind = (query: URLSearchParams) => query.delete('kind')

@@ -1,4 +1,4 @@
-import { request } from '../../../session/client'
+import { request } from '@/features/session/client'
 import { deploymentSchema, type Registration } from './schema'
 
 export function registerDeployment(project: string, input: Registration) {

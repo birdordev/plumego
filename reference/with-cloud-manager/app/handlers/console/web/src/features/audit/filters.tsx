@@ -1,6 +1,6 @@
-import { translate } from '../../shared/i18n/runtime'
-import { SelectField } from '../../shared/components/SelectField'
-import { localDateTime } from '../../shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
+import { SelectField } from '@/shared/components/SelectField'
+import { localDateTime } from '@/shared/display/time'
 
 const categories = [
   ['', translate('ui.all_events')], ['account', translate('ui.cloud_account')], ['project_access', translate('ui.project_members')], ['ownership', translate('ui.asset_attribution')], ['operation', translate('ui.operation_status')], ['operation_budget', translate('ui.project_operation_quota')],

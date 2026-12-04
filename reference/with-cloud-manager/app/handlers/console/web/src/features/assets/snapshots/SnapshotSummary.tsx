@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { SnapshotSummaryData } from './schema'
 
 type Props = { parentID?: string; snapshot?: SnapshotSummaryData }

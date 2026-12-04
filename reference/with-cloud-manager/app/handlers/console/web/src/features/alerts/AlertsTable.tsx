@@ -1,11 +1,11 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { z } from 'zod'
 import type { alertSchema } from './schema'
-import { RowAction, StateBadge } from '../../shared/components/RowAction'
-import { ConsoleTable } from '../../shared/components/ConsoleTable'
+import { RowAction, StateBadge } from '@/shared/components/RowAction'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { alertTitle, alertResolutionLabel, queueAlertSources } from './labels'
-import { kinds } from '../assets/labels'
-import { timestamp } from '../../shared/display/time'
+import { kinds } from '@/features/assets/labels'
+import { timestamp } from '@/shared/display/time'
 import { showAlert } from './detail'
 
 type Alert = z.infer<typeof alertSchema>

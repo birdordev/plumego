@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState } from 'react'
-import { useDetailAction } from '../../../shared/detail/useDetailAction'
+import { useDetailAction } from '@/shared/detail/useDetailAction'
 import { addSchedule, changeSchedule, type Schedule } from './api'
 import { hasGlobalScheduleScope, scheduleIntervalBounds, scheduleIntervalLabel, scheduleKindLabel, scheduleKindsForProvider, scheduleRegionLabel, scheduleTargetLabel } from './kinds'
 

@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { AssetRowAction, ListAssetActions } from '../row-action'
 import { canCreateSnapshot, canDeleteSnapshot, showSnapshotCreation, showSnapshotDeletion } from './actions'
 import { showSnapshotRestore, showSnapshotRollback } from './recovery'

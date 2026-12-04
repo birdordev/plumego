@@ -1,6 +1,6 @@
-import { translate, translateRich } from '../../../../shared/i18n/runtime'
-import { DetailForm } from '../../../../shared/detail/DetailForm'
-import { formText } from '../../../../shared/detail/form-values'
+import { translate, translateRich } from '@/shared/i18n/runtime'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { formText } from '@/shared/detail/form-values'
 import { registerDeployment } from './api'
 import { registrationSchema } from './schema'
 

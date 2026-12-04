@@ -1,5 +1,5 @@
-import { formatNumber } from '../../../../shared/display/number'
-import { translate } from '../../../../shared/i18n/runtime'
+import { formatNumber } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
 import type { ClusterService } from './schema'
 
 export function ServiceEndpoints({ service }: { service: ClusterService }) {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 type Props = { id: string; busy: boolean; setID: (id: string) => void; lookup: (mode: 'id' | 'key', value: string) => void }
 
 export function BatchReceiptLookup({ id, busy, setID, lookup }: Props) {

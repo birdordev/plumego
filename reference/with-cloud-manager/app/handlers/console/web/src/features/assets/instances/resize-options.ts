@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { time } from '../../../shared/api/fields'
-import { request } from '../../session/client'
+import { time } from '@/shared/api/fields'
+import { request } from '@/features/session/client'
 import { instanceType } from './schema'
 
 const resizeOptions = z.object({

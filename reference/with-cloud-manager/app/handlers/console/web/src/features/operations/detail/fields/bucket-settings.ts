@@ -1,6 +1,6 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import type { DetailField } from '../../../../shared/components/DetailFields'
-import { bucketEncryptionLabels, bucketPublicAccessBlockLabels, bucketVersioningLabels } from '../../../../shared/display/bucket-settings'
+import { translate } from '@/shared/i18n/runtime'
+import type { DetailField } from '@/shared/components/DetailFields'
+import { bucketEncryptionLabels, bucketPublicAccessBlockLabels, bucketVersioningLabels } from '@/shared/display/bucket-settings'
 import type { OperationDetail } from '../schema'
 
 export function bucketSettingFields(operation: OperationDetail): DetailField[] {

@@ -1,8 +1,8 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
-import { DetailFields } from '../../../shared/components/DetailFields'
-import { formText } from '../../../shared/detail/form-values'
+import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { formText } from '@/shared/detail/form-values'
 import { writeBudget } from './api'
 import { budgetInputSchema, type Budget, type BudgetKey } from './schema'
 

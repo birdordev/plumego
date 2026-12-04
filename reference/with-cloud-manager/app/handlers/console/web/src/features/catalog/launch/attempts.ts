@@ -1,4 +1,4 @@
-import type { OperationAttempt } from '../../operations/forms/admission'
+import type { OperationAttempt } from '@/features/operations/forms/admission'
 
 export type LaunchAttempt = OperationAttempt & {
   project: string

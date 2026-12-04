@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useSyncExternalStore } from 'react'
-import { setWorkspaceNotice } from '../../../shared/feedback/notice'
+import { setWorkspaceNotice } from '@/shared/feedback/notice'
 import { assetKey, type Asset } from '../types'
 import { assetSelected, setSelectedAsset, subscribeSelection } from './selection-store'
 

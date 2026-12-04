@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useSyncExternalStore } from 'react'
-import { selectionCount, subscribeSelection } from '../../assets/instances/selection-store'
+import { selectionCount, subscribeSelection } from '@/features/assets/instances/selection-store'
 
 type Props = {
   canExecute: boolean

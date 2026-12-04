@@ -1,7 +1,7 @@
-import type { DetailField } from '../../../../shared/components/DetailFields'
-import { powerLabels, powerObservationSources } from '../../../../shared/display/instance-power'
-import { timestamp } from '../../../../shared/display/time'
-import { translate } from '../../../../shared/i18n/runtime'
+import type { DetailField } from '@/shared/components/DetailFields'
+import { powerLabels, powerObservationSources } from '@/shared/display/instance-power'
+import { timestamp } from '@/shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
 import type { OperationDetail } from '../schema'
 
 export function powerCorrectionFields(operation: OperationDetail): DetailField[] {

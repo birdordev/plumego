@@ -1,7 +1,7 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
-import { closeDetail, openDetail } from '../../shared/detail/store'
-import { setWorkspaceNotice } from '../../shared/feedback/notice'
+import { closeDetail, openDetail } from '@/shared/detail/store'
+import { setWorkspaceNotice } from '@/shared/feedback/notice'
 
 const AccountDetails = lazy(() => import('./AccountDetails'))
 const CreateAccount = lazy(() => import('./CreateAccount'))

@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { pageSchema } from '../../../shared/api/page'
-import { request } from '../../session/client'
+import { pageSchema } from '@/shared/api/page'
+import { request } from '@/features/session/client'
 import { protectionCounts, protectionEvidence, protectionItem, protectionReportFields, protectionSummary } from '../protection/api'
 
 const summary = protectionSummary.extend({ restore_windows: protectionCounts })

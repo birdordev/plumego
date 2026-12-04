@@ -1,4 +1,4 @@
-import { request } from '../../session/client'
+import { request } from '@/features/session/client'
 import { batchPreviewSchema } from './schema'
 
 export function previewBatch(base: string, body: string, signal: AbortSignal) {

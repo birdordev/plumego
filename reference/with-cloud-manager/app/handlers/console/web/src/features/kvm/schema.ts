@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { revision, time } from '../../shared/api/fields'
+import { revision, time } from '@/shared/api/fields'
 
 export const siteIDPattern = String.raw`[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}`
 export const siteID = z.string().regex(new RegExp('^' + siteIDPattern + '$'))

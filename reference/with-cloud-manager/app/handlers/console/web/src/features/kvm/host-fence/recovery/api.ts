@@ -1,5 +1,5 @@
-import { request } from '../../../session/client'
-import type { HostDetail } from '../../schema'
+import { request } from '@/features/session/client'
+import type { HostDetail } from '@/features/kvm/schema'
 import { recoverySchema, recoveryView, type Observation, type Recovery } from './schema'
 
 export function readRecovery(target: string, signal: AbortSignal) {

@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { ListAssetActions } from '../row-action'
 import { showCacheBackupRequest } from './backup-request'
 import { showCacheBackups } from './backups'

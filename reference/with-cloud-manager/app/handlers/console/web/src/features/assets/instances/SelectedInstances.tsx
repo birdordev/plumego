@@ -1,5 +1,5 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { formatNumber } from '../../../shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
+import { formatNumber } from '@/shared/display/number'
 import { useSyncExternalStore } from 'react'
 import { selectionCount, subscribeSelection } from './selection-store'
 

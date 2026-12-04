@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { DetailFields } from '../../../shared/components/DetailFields'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { StateBadge } from '../../../shared/components/RowAction'
+import { translate } from '@/shared/i18n/runtime'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { StateBadge } from '@/shared/components/RowAction'
 import type { ReviewReceipt } from './api'
 
 export function BatchReviewReceipt({ receipt, requestKey }: { receipt: ReviewReceipt; requestKey?: string }) {

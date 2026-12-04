@@ -1,9 +1,9 @@
-import { translate } from '../../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { ReactNode } from 'react'
-import { requestErrorMessage } from '../../../../shared/api/requests'
-import { DetailFields, type DetailField } from '../../../../shared/components/DetailFields'
-import { useResourceRead } from '../../../../shared/api/useResourceRead'
-import { timestamp } from '../../../../shared/display/time'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { DetailFields, type DetailField } from '@/shared/components/DetailFields'
+import { useResourceRead } from '@/shared/api/useResourceRead'
+import { timestamp } from '@/shared/display/time'
 import { readChangeTicket } from './api'
 
 type Props = {

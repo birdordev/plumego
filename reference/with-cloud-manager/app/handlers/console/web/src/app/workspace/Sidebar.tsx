@@ -1,12 +1,12 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import type { Session } from '../../features/session/store'
-import { ConsoleBrand } from '../../shared/components/ConsoleBrand'
-import { ConsoleIcon } from '../../shared/components/ConsoleIcon'
+import type { Session } from '@/features/session/store'
+import { ConsoleBrand } from '@/shared/components/ConsoleBrand'
+import { ConsoleIcon } from '@/shared/components/ConsoleIcon'
 import { canOpenView, routes, type View } from '../routes/registry'
 import { navigationGroups, viewPresentation } from './navigation'
 import { themeOptions, type Theme } from './useWorkspacePreferences'
-import { workspaceHref } from '../../shared/navigation/workspace-link'
+import { workspaceHref } from '@/shared/navigation/workspace-link'
 import { followWorkspaceLink } from './workspace-link'
 
 type Props = {

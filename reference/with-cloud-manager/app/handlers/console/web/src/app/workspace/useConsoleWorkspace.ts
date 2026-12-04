@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { sessionSnapshot, type Session } from '../../features/session/store'
+import { sessionSnapshot, type Session } from '@/features/session/store'
 import { canOpenView, type View } from '../routes/registry'
 import { useWorkspaceNavigation } from './useWorkspaceNavigation'
 import { useWorkspaceSession } from './useWorkspaceSession'

@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { FormEvent } from 'react'
-import { kinds } from '../../assets/labels'
+import { kinds } from '@/features/assets/labels'
 import { TagComplianceTable } from './TagComplianceTable'
 import type { TagPolicy } from './schema'
 import { useTagReport } from './useTagReport'

@@ -1,6 +1,6 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useEffect, useState } from 'react'
-import { ConsoleRequestError } from '../../shared/api/requests'
+import { ConsoleRequestError } from '@/shared/api/requests'
 import { readSession } from './api'
 import type { Profile } from './store'
 

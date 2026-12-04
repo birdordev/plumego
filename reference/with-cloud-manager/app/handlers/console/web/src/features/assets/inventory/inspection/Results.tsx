@@ -1,9 +1,9 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import { timestamp } from '../../../../shared/display/time'
-import { statuses } from '../../../../shared/display/status-labels'
-import { kinds } from '../../labels'
-import { bareMetalHardwareText } from '../../bare-metal/BareMetalHardwareSummary'
-import { volumeSummaryText } from '../../volumes/VolumeSummary'
+import { translate } from '@/shared/i18n/runtime'
+import { timestamp } from '@/shared/display/time'
+import { statuses } from '@/shared/display/status-labels'
+import { kinds } from '@/features/assets/labels'
+import { bareMetalHardwareText } from '@/features/assets/bare-metal/BareMetalHardwareSummary'
+import { volumeSummaryText } from '@/features/assets/volumes/VolumeSummary'
 import type { AssetHistoryPage, AssetTopologyPage } from './schema'
 
 const changes: Readonly<Record<string, string>> = {

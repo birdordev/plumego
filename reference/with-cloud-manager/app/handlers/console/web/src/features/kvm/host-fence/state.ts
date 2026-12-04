@@ -1,5 +1,5 @@
-import { translate } from '../../../shared/i18n/runtime'
-import type { Project } from '../../session/store'
+import { translate } from '@/shared/i18n/runtime'
+import type { Project } from '@/features/session/store'
 import type { HostDetail } from '../schema'
 import type { HostAction } from './api'
 import type { FenceHistory, WorkPage } from './schema'

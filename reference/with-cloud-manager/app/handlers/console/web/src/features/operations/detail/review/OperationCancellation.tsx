@@ -1,7 +1,7 @@
-import { useDetailAction } from '../../../../shared/detail/useDetailAction'
-import { translate } from '../../../../shared/i18n/runtime'
-import { request } from '../../../session/client'
-import { operationsCollection } from '../../history/collection'
+import { useDetailAction } from '@/shared/detail/useDetailAction'
+import { translate } from '@/shared/i18n/runtime'
+import { request } from '@/features/session/client'
+import { operationsCollection } from '@/features/operations/history/collection'
 
 export function OperationCancellation({ target, stamp, onSaved }: { target: string; stamp: number; onSaved: () => void }) {
   const { busy, run } = useDetailAction(stamp)

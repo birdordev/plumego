@@ -1,4 +1,4 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { bareMetalAlertLabels, bareMetalAlertSource, bareMetalAlertTitles } from './bare-metal-labels'
 
 const projectAlertRules = {

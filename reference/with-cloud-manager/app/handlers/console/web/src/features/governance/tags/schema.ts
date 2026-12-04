@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { pageSchema } from '../../../shared/api/page'
+import { pageSchema } from '@/shared/api/page'
 
 export const tagKinds = z.enum([
   'instance', 'volume', 'snapshot', 'network', 'subnet', 'security-group', 'security-group-rule',

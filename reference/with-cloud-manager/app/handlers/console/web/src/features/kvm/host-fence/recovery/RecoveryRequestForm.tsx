@@ -1,8 +1,8 @@
-import { translate } from '../../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useRef, useState, type FormEvent } from 'react'
-import { setDetailNotice } from '../../../../shared/detail/store'
-import { useDetailAction } from '../../../../shared/detail/useDetailAction'
-import { evidenceSchema, type HostDetail, type VMDetail } from '../../schema'
+import { setDetailNotice } from '@/shared/detail/store'
+import { useDetailAction } from '@/shared/detail/useDetailAction'
+import { evidenceSchema, type HostDetail, type VMDetail } from '@/features/kvm/schema'
 import { requestRecovery } from './api'
 import { observationLabels, observationSchema, observationsFor, type Recovery } from './schema'
 

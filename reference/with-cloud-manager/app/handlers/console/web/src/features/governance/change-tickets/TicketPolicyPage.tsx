@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState } from 'react'
-import { requestErrorMessage } from '../../../shared/api/requests'
-import { useResourceRead } from '../../../shared/api/useResourceRead'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { useResourceRead } from '@/shared/api/useResourceRead'
 import { readTicketPolicy } from './api'
 import { TicketPolicyEditor } from './TicketPolicyEditor'
 

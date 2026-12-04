@@ -1,5 +1,5 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import { timestamp } from '../../../../shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
+import { timestamp } from '@/shared/display/time'
 import type { Workload } from './schema'
 
 const concurrencyLabels = {

@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
-import { SelectField } from '../../../shared/components/SelectField'
+import { translate } from '@/shared/i18n/runtime'
+import { CollectionFilters } from '@/shared/collection/CollectionFilters'
+import { SelectField } from '@/shared/components/SelectField'
 
 const providers = [
   ['', translate('ui.all_manufacturers')], ['tencent-cvm', translate('ui.it_s_a_twilight')], ['alibaba-ecs', translate('ui.aliyun')], ['huawei-ecs', translate('ui.the_clouds_of_hua')],

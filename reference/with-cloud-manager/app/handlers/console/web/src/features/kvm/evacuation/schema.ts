@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { z } from 'zod'
-import { revision, time } from '../../../shared/api/fields'
-import { pageSchema } from '../../../shared/api/page'
+import { revision, time } from '@/shared/api/fields'
+import { pageSchema } from '@/shared/api/page'
 import { receiptSchema } from '../cold-migration/schema'
 import { evidenceSchema, siteID } from '../schema'
 

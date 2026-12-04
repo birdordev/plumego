@@ -1,9 +1,9 @@
 import { useCallback, useEffect } from 'react'
-import { readPage as readAlerts } from '../alerts/api'
-import { readInventoryFreshness } from '../governance/freshness/api'
-import { readPage as readOperations } from '../operations/history/api'
-import { ConsoleRequestError } from '../../shared/api/requests'
-import { useResourceRead } from '../../shared/api/useResourceRead'
+import { readPage as readAlerts } from '@/features/alerts/api'
+import { readInventoryFreshness } from '@/features/governance/freshness/api'
+import { readPage as readOperations } from '@/features/operations/history/api'
+import { ConsoleRequestError } from '@/shared/api/requests'
+import { useResourceRead } from '@/shared/api/useResourceRead'
 
 const recentLimit = 5
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { openDetail } from '../../../shared/detail/store'
-import { translate } from '../../../shared/i18n/runtime'
+import { openDetail } from '@/shared/detail/store'
+import { translate } from '@/shared/i18n/runtime'
 import { operationsCollection } from '../history/collection'
 import { OperationsTable } from '../history/OperationsTable'
 import type { Operation } from '../schema'

@@ -1,9 +1,9 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { lazy, Suspense, type Ref } from 'react'
-import type { BatchEditor } from '../../features/batches/BatchPage'
-import { FeatureBoundary } from '../../shared/components/FeatureBoundary'
+import type { BatchEditor } from '@/features/batches/BatchPage'
+import { FeatureBoundary } from '@/shared/components/FeatureBoundary'
 
-const BatchPage = lazy(() => import('../../features/batches/BatchPage'))
+const BatchPage = lazy(() => import('@/features/batches/BatchPage'))
 
 type Props = {
   base: string

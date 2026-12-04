@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { draftSchema, type Draft } from './schema'
 
 export function draftKey(base: string, principal: string) {

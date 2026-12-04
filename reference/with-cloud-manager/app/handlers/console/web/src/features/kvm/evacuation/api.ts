@@ -1,4 +1,4 @@
-import { request } from '../../session/client'
+import { request } from '@/features/session/client'
 import { batchHistory, batchSchema, candidatePage, planHistory, planSchema, type Draft } from './schema'
 
 function pagePath(target: string, collection: string, after: string) {

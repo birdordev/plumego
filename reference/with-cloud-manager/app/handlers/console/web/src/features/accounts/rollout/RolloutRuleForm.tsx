@@ -1,5 +1,5 @@
-import { formatNumber } from '../../../shared/display/number'
-import { translate } from '../../../shared/i18n/runtime'
+import { formatNumber } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
 import { useState } from 'react'
 import { maxRolloutRules, rolloutRule, rolloutRulesConflict, rolloutValueLength, type RolloutRule } from './schema'
 import { RolloutCopyFields, type CopyFields } from './RolloutCopyFields'

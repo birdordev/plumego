@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { time } from '../../../../shared/api/fields'
+import { time } from '@/shared/api/fields'
 
 const text = z.string()
 const integer = z.number().int()

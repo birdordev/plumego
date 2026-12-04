@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
-import { requestErrorMessage } from '../../../shared/api/requests'
+import { requestErrorMessage } from '@/shared/api/requests'
 import { readTagReport } from './api'
 import type { TagReport } from './schema'
 

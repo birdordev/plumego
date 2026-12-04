@@ -1,5 +1,5 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { SelectField } from '../../../shared/components/SelectField'
+import { translate } from '@/shared/i18n/runtime'
+import { SelectField } from '@/shared/components/SelectField'
 
 const statuses = [
   ['', translate('ui.all_status')], ['awaiting_approval', translate('ui.pending_approval')], ['queued', translate('ui.queue')], ['applying', translate('ui.under_implementation')],

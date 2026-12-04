@@ -1,9 +1,9 @@
 import { lazy, Suspense } from 'react'
-import { openDetail } from '../../../../shared/detail/store'
-import { translate } from '../../../../shared/i18n/runtime'
-import { projectPath } from '../../../session/project'
-import { sessionSnapshot } from '../../../session/store'
-import type { ListAssetActions } from '../../row-action'
+import { openDetail } from '@/shared/detail/store'
+import { translate } from '@/shared/i18n/runtime'
+import { projectPath } from '@/features/session/project'
+import { sessionSnapshot } from '@/features/session/store'
+import type { ListAssetActions } from '@/features/assets/row-action'
 
 const Panel = lazy(() => import('./DesiredPowerPanel'))
 const Management = lazy(() => import('./PowerManagementPanel'))

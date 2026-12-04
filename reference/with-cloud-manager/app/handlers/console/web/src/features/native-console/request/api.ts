@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { revision } from '../../../shared/api/fields'
-import { request } from '../../session/client'
+import { revision } from '@/shared/api/fields'
+import { request } from '@/features/session/client'
 import { grantSchema } from '../schema'
 
 const availabilitySchema = z.object({ ownership_revision: revision })

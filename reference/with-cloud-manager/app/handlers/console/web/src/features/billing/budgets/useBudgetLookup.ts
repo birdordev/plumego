@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
+import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { readBudget } from './api'
 import type { Budget, BudgetKey } from './schema'
 

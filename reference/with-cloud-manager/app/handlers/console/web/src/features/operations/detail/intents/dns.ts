@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { dnsRecordSchema, dnsRecordTypes } from '../../../assets/dns/schema'
+import { dnsRecordSchema, dnsRecordTypes } from '@/features/assets/dns/schema'
 
 const text = z.string()
 const integer = z.number().int()

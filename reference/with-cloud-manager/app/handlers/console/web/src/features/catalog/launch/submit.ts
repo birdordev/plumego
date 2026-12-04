@@ -1,4 +1,4 @@
-import { submitProjectOperation } from '../../operations/forms/admission'
+import { submitProjectOperation } from '@/features/operations/forms/admission'
 import { notifyCatalogRetry, removeCatalogAttempt, type LaunchAttempt } from './attempts'
 
 export async function sendCatalogLaunch(attempt: LaunchAttempt) {

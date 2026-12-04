@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { rolloutPeerAccountLength, rolloutValueLength } from './schema'
 
 export type CopyFields = { direction: string; account: string; region: string }

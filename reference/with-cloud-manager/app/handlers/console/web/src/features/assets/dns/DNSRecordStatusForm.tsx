@@ -1,7 +1,7 @@
-import { formatSeconds } from '../../../shared/display/number'
-import { translate } from '../../../shared/i18n/runtime'
-import { formatList } from '../../../shared/display/list'
-import { OperationForm } from '../../operations/forms/OperationForm'
+import { formatSeconds } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
+import { formatList } from '@/shared/display/list'
+import { OperationForm } from '@/features/operations/forms/OperationForm'
 import { dnsStatusInputSchema } from './schema'
 import type { DNSAsset, DNSRecord } from './types'
 

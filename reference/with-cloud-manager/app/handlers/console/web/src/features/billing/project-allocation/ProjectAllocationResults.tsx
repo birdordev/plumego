@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { providerName } from '../../../shared/display/providers'
-import { timestamp } from '../../../shared/display/time'
-import { translate } from '../../../shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { providerName } from '@/shared/display/providers'
+import { timestamp } from '@/shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
 import type { BillingReportLink } from '../report-link'
 import type { ProjectAllocationSummary } from './api'
 

@@ -1,12 +1,12 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState } from 'react'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { DetailFields } from '../../../shared/components/DetailFields'
-import { setDetailNotice } from '../../../shared/detail/store'
-import { useDetailAction } from '../../../shared/detail/useDetailAction'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { setDetailNotice } from '@/shared/detail/store'
+import { useDetailAction } from '@/shared/detail/useDetailAction'
 import type { VMDetail } from '../schema'
 import { listTargets, requestMigration } from './api'
-import { PagedResults } from '../../../shared/collection/PagedResults'
+import { PagedResults } from '@/shared/collection/PagedResults'
 import type { Target } from './schema'
 
 type Props = {

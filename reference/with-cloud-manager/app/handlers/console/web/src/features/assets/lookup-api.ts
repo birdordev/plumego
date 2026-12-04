@@ -1,5 +1,5 @@
-import { request } from '../session/client'
-import { projectURL } from '../session/project'
+import { request } from '@/features/session/client'
+import { projectURL } from '@/features/session/project'
 import { assetPageSchema } from './schema'
 import type { Asset } from './types'
 

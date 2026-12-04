@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { PagedResults } from '../../../shared/collection/PagedResults'
+import { translate } from '@/shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { PagedResults } from '@/shared/collection/PagedResults'
 import { listVolumes } from './api'
 import { statuses, type RetainedVolume } from './schema'
 

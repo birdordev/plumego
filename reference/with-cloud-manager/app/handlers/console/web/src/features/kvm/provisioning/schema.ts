@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { time } from '../../../shared/api/fields'
+import { time } from '@/shared/api/fields'
 import { bootImage, capacity, placementGroup, siteID } from '../schema'
 
 export const hostSchema = z.object({

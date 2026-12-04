@@ -1,6 +1,6 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import { DetailFields } from '../../../../shared/components/DetailFields'
-import { timestamp } from '../../../../shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { timestamp } from '@/shared/display/time'
 import type { Deployment } from './schema'
 
 const states = {

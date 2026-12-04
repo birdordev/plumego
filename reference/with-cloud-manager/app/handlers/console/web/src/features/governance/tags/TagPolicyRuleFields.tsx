@@ -1,6 +1,6 @@
-import { formatNumber } from '../../../shared/display/number'
-import { translate } from '../../../shared/i18n/runtime'
-import { kinds } from '../../assets/labels'
+import { formatNumber } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
+import { kinds } from '@/features/assets/labels'
 import { tagKinds } from './schema'
 
 export type RuleDraft = { id: string; kind: string; keys: string }

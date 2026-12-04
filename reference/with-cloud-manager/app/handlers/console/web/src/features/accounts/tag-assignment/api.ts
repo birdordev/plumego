@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { request } from '../../session/client'
+import { request } from '@/features/session/client'
 
 const path = '/tag-assignment'
 export const maxTagAssignmentRules = 128

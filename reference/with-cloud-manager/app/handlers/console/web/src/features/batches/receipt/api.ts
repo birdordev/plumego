@@ -1,7 +1,7 @@
-import { ConsoleRequestError } from '../../../shared/api/requests'
-import { translate } from '../../../shared/i18n/runtime'
-import { submitProjectAdmission, type OperationAttempt } from '../../operations/forms/admission'
-import { request } from '../../session/client'
+import { ConsoleRequestError } from '@/shared/api/requests'
+import { translate } from '@/shared/i18n/runtime'
+import { submitProjectAdmission, type OperationAttempt } from '@/features/operations/forms/admission'
+import { request } from '@/features/session/client'
 import { batchReceiptSchema } from './schema'
 
 export const batchCollectionPath = '/operation-batches'

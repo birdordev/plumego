@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
-import { SelectField } from '../../../shared/components/SelectField'
+import { translate } from '@/shared/i18n/runtime'
+import { CollectionFilters } from '@/shared/collection/CollectionFilters'
+import { SelectField } from '@/shared/components/SelectField'
 
 const findings = [
   ['', translate('ui.all_object_drums')],

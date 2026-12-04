@@ -1,6 +1,6 @@
 import { catalogCollection } from './collection'
-import { CollectionPage } from '../../shared/collection/CollectionPage'
-import { useCollection } from '../../shared/collection/useCollection'
+import { CollectionPage } from '@/shared/collection/CollectionPage'
+import { useCollection } from '@/shared/collection/useCollection'
 import { CatalogTable } from './CatalogTable'
 import { CatalogTools } from './CatalogTools'
 

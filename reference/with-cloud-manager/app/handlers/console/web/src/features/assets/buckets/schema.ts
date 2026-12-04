@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { bucketPublicAccessBlockState } from '../../../shared/api/bucket-public-access-block'
-import { bucketACLState } from '../../../shared/api/bucket-acl'
-import { time } from '../../../shared/api/fields'
+import { bucketPublicAccessBlockState } from '@/shared/api/bucket-public-access-block'
+import { bucketACLState } from '@/shared/api/bucket-acl'
+import { time } from '@/shared/api/fields'
 
 export const objectBucketSchema = z.object({
   product: z.string().min(1),

@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
-import { openDetail } from '../../../shared/detail/store'
-import type { Project } from '../../session/store'
+import { openDetail } from '@/shared/detail/store'
+import type { Project } from '@/features/session/store'
 
 const HostFencePanel = lazy(() => import('./HostFencePanel'))
 

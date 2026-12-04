@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
+import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { readTagPolicy, saveTagPolicy } from './api'
 import type { TagPolicy, TagPolicyInput } from './schema'
 

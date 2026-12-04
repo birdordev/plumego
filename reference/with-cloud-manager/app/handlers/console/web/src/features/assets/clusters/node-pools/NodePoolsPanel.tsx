@@ -1,5 +1,5 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import { ConsoleTable } from '../../../../shared/components/ConsoleTable'
+import { translate } from '@/shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { ClusterSnapshotPanel } from '../ClusterSnapshotPanel'
 import type { ClusterAsset } from '../snapshot'
 import { readNodePools } from './api'

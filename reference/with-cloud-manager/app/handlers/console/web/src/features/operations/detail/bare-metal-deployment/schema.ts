@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { time } from '../../../../shared/api/fields'
+import { time } from '@/shared/api/fields'
 
 const operationID = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}$/)
 const digest = z.string().regex(/^[0-9a-f]{64}$/)

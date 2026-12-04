@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { formatList } from '../../../shared/display/list'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { timestamp } from '../../../shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
+import { formatList } from '@/shared/display/list'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { timestamp } from '@/shared/display/time'
 import type { TagReport } from './schema'
 
 const states = { compliant: translate('ui.compliance'), noncompliant: translate('ui.missing_required_tags'), unknown: translate('ui.insufficient_evidence') }

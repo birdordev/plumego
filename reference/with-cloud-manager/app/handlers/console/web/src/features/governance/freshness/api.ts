@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { account, time } from '../../../shared/api/fields'
-import { pageSchema } from '../../../shared/api/page'
-import { request } from '../../session/client'
+import { account, time } from '@/shared/api/fields'
+import { pageSchema } from '@/shared/api/page'
+import { request } from '@/features/session/client'
 
 const count = z.int().nonnegative()
 const state = z.enum(['fresh', 'stale', 'pending'])

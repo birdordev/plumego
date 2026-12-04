@@ -1,8 +1,8 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
-import { requestErrorMessage } from '../../../shared/api/requests'
-import { openDetail } from '../../../shared/detail/store'
-import { sessionSnapshot, type Project } from '../../session/store'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { openDetail } from '@/shared/detail/store'
+import { sessionSnapshot, type Project } from '@/features/session/store'
 import { migrationKey, readAttempt } from './attempt'
 import type { Attempt, Eligibility } from './schema'
 

@@ -1,9 +1,9 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { ComponentProps } from 'react'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { MetricStrip } from '../../../shared/components/MetricStrip'
-import { bucketACLLabels, bucketEncryptionLabels, bucketPublicAccessBlockLabels, bucketVersioningLabels } from '../../../shared/display/bucket-settings'
-import { timestamp } from '../../../shared/display/time'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { MetricStrip } from '@/shared/components/MetricStrip'
+import { bucketACLLabels, bucketEncryptionLabels, bucketPublicAccessBlockLabels, bucketVersioningLabels } from '@/shared/display/bucket-settings'
+import { timestamp } from '@/shared/display/time'
 import type { BucketProtectionReport } from './api'
 
 const providerLabels = { 'tencent-cvm': translate('ui.quest_clouds_cos'), 'alibaba-ecs': translate('ui.aliyun_oss'), 'huawei-ecs': translate('ui.obs') }

@@ -1,8 +1,8 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { formatList } from '../../../shared/display/list'
+import { translate } from '@/shared/i18n/runtime'
+import { formatList } from '@/shared/display/list'
 import { useCallback } from 'react'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { PagedResults } from '../../../shared/collection/PagedResults'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { PagedResults } from '@/shared/collection/PagedResults'
 import { listHosts } from './api'
 import type { HostOption } from './schema'
 

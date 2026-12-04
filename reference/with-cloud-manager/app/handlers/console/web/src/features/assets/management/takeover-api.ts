@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { z } from 'zod'
-import { useResourceRead } from '../../../shared/api/useResourceRead'
-import { request } from '../../session/client'
+import { useResourceRead } from '@/shared/api/useResourceRead'
+import { request } from '@/features/session/client'
 
 export const takeoverSchema = z.object({
   id: z.string(), mode: z.enum(['observe', 'platform', 'external']), coverage: z.enum(['power', 'lifecycle']).optional(),

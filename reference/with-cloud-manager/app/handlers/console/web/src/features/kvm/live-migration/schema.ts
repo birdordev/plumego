@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { revision, time } from '../../../shared/api/fields'
+import { revision, time } from '@/shared/api/fields'
 import { siteID } from '../schema'
 
 export const migrationSchema = z.object({

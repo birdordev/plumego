@@ -1,6 +1,6 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState } from 'react'
-import { useDetailAction } from '../../shared/detail/useDetailAction'
+import { useDetailAction } from '@/shared/detail/useDetailAction'
 import { changeAccount } from './api'
 import { actions } from './labels'
 import { credentialPattern, credentialRef, type Account, type AccountChange } from './schema'

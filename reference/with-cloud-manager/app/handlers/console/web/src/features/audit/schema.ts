@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { time } from '../../shared/api/fields'
-import { pageSchema } from '../../shared/api/page'
+import { time } from '@/shared/api/fields'
+import { pageSchema } from '@/shared/api/page'
 
 export const auditEventSchema = z.object({
   id: z.string(),

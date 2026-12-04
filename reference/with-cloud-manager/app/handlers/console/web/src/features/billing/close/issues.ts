@@ -1,5 +1,5 @@
-import { formatList } from '../../../shared/display/list'
-import { translate } from '../../../shared/i18n/runtime'
+import { formatList } from '@/shared/display/list'
+import { translate } from '@/shared/i18n/runtime'
 
 const labels = new Map([
   ['account_not_approved', translate('ui.billing_close_account_not_approved')],

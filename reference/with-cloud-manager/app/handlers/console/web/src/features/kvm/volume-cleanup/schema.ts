@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { z } from 'zod'
-import { revision, time } from '../../../shared/api/fields'
+import { revision, time } from '@/shared/api/fields'
 import { bootImage, evidenceSchema, siteID } from '../schema'
 
 export const cleanupStatus = z.enum(['pending', 'approved', 'dispatched', 'completed', 'rejected', 'aborted'])

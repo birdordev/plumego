@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { pageSchema } from '../../../../shared/api/page'
-import { collectionReader } from '../../../../shared/collection/read-page'
-import { createCollection } from '../../../../shared/collection/store'
-import { request } from '../../../session/client'
+import { pageSchema } from '@/shared/api/page'
+import { collectionReader } from '@/shared/collection/read-page'
+import { createCollection } from '@/shared/collection/store'
+import { request } from '@/features/session/client'
 import { takeoverItemSchema } from '../takeover-api'
 
 const pending = takeoverItemSchema.extend({ status: z.literal('pending') })

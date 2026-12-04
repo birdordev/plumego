@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { revision, time } from '../../../../shared/api/fields'
+import { revision, time } from '@/shared/api/fields'
 
 export const operationID = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}$/)
 export const evidenceDigest = z.string().regex(/^[0-9a-f]{64}$/)

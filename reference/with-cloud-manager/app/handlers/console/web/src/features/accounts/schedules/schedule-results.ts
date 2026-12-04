@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 
 const failureLabels = new Map<string, () => string>([
   ['cursor_loop', () => translate('ui.schedule_failure_cursor_loop')],

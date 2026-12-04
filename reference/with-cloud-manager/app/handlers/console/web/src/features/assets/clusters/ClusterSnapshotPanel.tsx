@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { ReactNode } from 'react'
-import { formatNumber } from '../../../shared/display/number'
-import { timestamp } from '../../../shared/display/time'
+import { formatNumber } from '@/shared/display/number'
+import { timestamp } from '@/shared/display/time'
 import type { ClusterAsset, ClusterSnapshotReader } from './snapshot'
 import { useClusterSnapshot } from './useClusterSnapshot'
 

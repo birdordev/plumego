@@ -1,4 +1,4 @@
-import { request } from '../../session/client'
+import { request } from '@/features/session/client'
 import { tagPolicySchema, tagReportSchema, type TagPolicyInput } from './schema'
 
 export function readTagPolicy(base: string, signal: AbortSignal) {

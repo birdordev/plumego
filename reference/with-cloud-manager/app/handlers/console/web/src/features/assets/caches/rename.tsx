@@ -1,9 +1,9 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { z } from 'zod'
-import { formText } from '../../../shared/detail/form-values'
-import { openDetail } from '../../../shared/detail/store'
-import { OperationForm } from '../../operations/forms/OperationForm'
-import { projectURL } from '../../session/project'
+import { formText } from '@/shared/detail/form-values'
+import { openDetail } from '@/shared/detail/store'
+import { OperationForm } from '@/features/operations/forms/OperationForm'
+import { projectURL } from '@/features/session/project'
 import type { Asset } from '../types'
 
 const nameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{3,59}$/)

@@ -1,7 +1,7 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
-import { requestErrorMessage } from '../../shared/api/requests'
-import { setDetailNotice } from '../../shared/detail/store'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { setDetailNotice } from '@/shared/detail/store'
 import type { Asset } from './types'
 import { findEditableAsset } from './lookup-api'
 

@@ -1,7 +1,7 @@
-import { translate } from '../../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useRef } from 'react'
-import { DetailForm } from '../../../../shared/detail/DetailForm'
-import { formText } from '../../../../shared/detail/form-values'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { formText } from '@/shared/detail/form-values'
 import { requestRecovery } from './api'
 import { evidenceSchema, type Reclaim } from './schema'
 

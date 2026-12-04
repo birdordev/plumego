@@ -1,5 +1,5 @@
-import { supportsBucketPublicAccessBlock } from '../../../shared/api/bucket-public-access-block'
-import { translate } from '../../../shared/i18n/runtime'
+import { supportsBucketPublicAccessBlock } from '@/shared/api/bucket-public-access-block'
+import { translate } from '@/shared/i18n/runtime'
 
 const idleScheduleKind = 'instance-idle'
 

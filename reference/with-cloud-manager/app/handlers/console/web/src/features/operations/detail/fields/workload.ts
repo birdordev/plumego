@@ -1,5 +1,5 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import type { DetailField } from '../../../../shared/components/DetailFields'
+import { translate } from '@/shared/i18n/runtime'
+import type { DetailField } from '@/shared/components/DetailFields'
 import type { OperationDetail } from '../schema'
 import { nodeDrainFields } from './node-drain'
 

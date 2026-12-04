@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { closeErrorMessage, verifyProjectClose, type CloseScope } from './api'
 import { CloseResults } from './CloseResults'
 import type { CloseEvidence } from './schema'

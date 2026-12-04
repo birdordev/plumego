@@ -1,7 +1,7 @@
-import { databaseEngineName } from '../../../../shared/display/database'
-import { formatNumber } from '../../../../shared/display/number'
-import { translate } from '../../../../shared/i18n/runtime'
-import type { DetailField } from '../../../../shared/components/DetailFields'
+import { databaseEngineName } from '@/shared/display/database'
+import { formatNumber } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
+import type { DetailField } from '@/shared/components/DetailFields'
 import type { OperationDetail } from '../schema'
 
 export function databaseRecoveryFields(operation: OperationDetail): DetailField[] {

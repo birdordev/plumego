@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { SelectField } from '../../../shared/components/SelectField'
-import { DetailForm } from '../../../shared/detail/DetailForm'
-import { closeDetail, openDetail } from '../../../shared/detail/store'
+import { translate } from '@/shared/i18n/runtime'
+import { SelectField } from '@/shared/components/SelectField'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { closeDetail, openDetail } from '@/shared/detail/store'
 import { roleOptions } from '../members/roles'
 import { createServiceAccount, serviceAccountInput } from './api'
 

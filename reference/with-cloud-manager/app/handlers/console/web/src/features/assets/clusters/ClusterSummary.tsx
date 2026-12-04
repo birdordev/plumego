@@ -1,5 +1,5 @@
-import { formatNumber } from '../../../shared/display/number'
-import { translate } from '../../../shared/i18n/runtime'
+import { formatNumber } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
 import type { z } from 'zod'
 import type { clusterSchema } from './schema'
 

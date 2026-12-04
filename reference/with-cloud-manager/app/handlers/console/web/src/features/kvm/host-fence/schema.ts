@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { revision, time } from '../../../shared/api/fields'
+import { revision, time } from '@/shared/api/fields'
 import { evidenceSchema, hostDetail, siteID as identifier } from '../schema'
 
 export const fenceAction = z.enum(['request', 'confirm', 'request-rejoin', 'approve-rejoin', 'reject-rejoin'])

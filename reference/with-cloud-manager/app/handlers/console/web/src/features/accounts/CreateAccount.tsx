@@ -1,7 +1,7 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState } from 'react'
-import { useDetailAction } from '../../shared/detail/useDetailAction'
-import { providerOptions } from '../../shared/display/providers'
+import { useDetailAction } from '@/shared/detail/useDetailAction'
+import { providerOptions } from '@/shared/display/providers'
 import { registerAccount } from './api'
 import { credentialPattern, credentialRef, identifier, identifierPattern, type Account } from './schema'
 

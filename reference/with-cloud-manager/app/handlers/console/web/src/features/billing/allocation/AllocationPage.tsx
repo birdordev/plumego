@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { FormEvent } from 'react'
-import { formText } from '../../../shared/detail/form-values'
+import { formText } from '@/shared/detail/form-values'
 import { AllocationEditor } from './AllocationEditor'
 import { AllocationResult } from './AllocationResult'
 import { allocationQuerySchema } from './schema'

@@ -1,6 +1,6 @@
-import { formatList } from '../../../shared/display/list'
-import { formatNumber } from '../../../shared/display/number'
-import { translate } from '../../../shared/i18n/runtime'
+import { formatList } from '@/shared/display/list'
+import { formatNumber } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
 import { reasons } from './labels'
 import type { BatchPreview } from './schema'
 

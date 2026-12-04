@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { request } from '../../session/client'
+import { request } from '@/features/session/client'
 
 export const principalID = z.string().min(1).max(256).refine((id) =>
   id !== '.' && id !== '..' && !/[/\\\p{Cc}]/u.test(id) && new TextEncoder().encode(id).length <= 256)

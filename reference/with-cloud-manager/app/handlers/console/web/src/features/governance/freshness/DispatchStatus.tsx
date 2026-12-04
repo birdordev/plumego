@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { MetricStrip } from '../../../shared/components/MetricStrip'
-import { timestamp } from '../../../shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
+import { MetricStrip } from '@/shared/components/MetricStrip'
+import { timestamp } from '@/shared/display/time'
 import type { DispatchState, FreshnessReport, FreshnessScope } from './api'
 
 const labels = {

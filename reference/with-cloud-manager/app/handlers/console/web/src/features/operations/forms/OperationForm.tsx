@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { DetailForm } from '../../../shared/detail/DetailForm'
+import { DetailForm } from '@/shared/detail/DetailForm'
 import { showOperation } from '../detail/open'
 import { requestVersionedOperation } from './submission'
 

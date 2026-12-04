@@ -1,10 +1,10 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { ReactNode } from 'react'
 import type { Operation } from '../schema'
-import { RowAction, StateBadge } from '../../../shared/components/RowAction'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
+import { RowAction, StateBadge } from '@/shared/components/RowAction'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { actions, operationOutcomeLabel } from '../labels'
-import { timestamp } from '../../../shared/display/time'
+import { timestamp } from '@/shared/display/time'
 import { showOperation } from '../detail/open'
 
 const queueIssueReasons: Readonly<Partial<Record<string, string>>> = {

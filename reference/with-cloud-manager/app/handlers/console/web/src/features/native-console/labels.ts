@@ -1,4 +1,4 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 export const grantPurposes: Readonly<Partial<Record<string, string>>> = {
   troubleshoot: translate('ui.fault_check'),
   maintenance: translate('ui.maintenance'),

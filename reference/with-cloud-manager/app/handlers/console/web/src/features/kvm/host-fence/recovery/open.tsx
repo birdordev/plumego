@@ -1,8 +1,8 @@
-import { translate } from '../../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
-import { openDetail } from '../../../../shared/detail/store'
-import type { Project } from '../../../session/store'
-import type { HostDetail } from '../../schema'
+import { openDetail } from '@/shared/detail/store'
+import type { Project } from '@/features/session/store'
+import type { HostDetail } from '@/features/kvm/schema'
 import type { WorkItem } from '../schema'
 
 const RecoveryPanel = lazy(() => import('./RecoveryPanel'))

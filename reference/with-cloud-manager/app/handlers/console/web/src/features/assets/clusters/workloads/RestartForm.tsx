@@ -1,7 +1,7 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import { formatNumber } from '../../../../shared/display/number'
-import { openDetail } from '../../../../shared/detail/store'
-import { OperationForm } from '../../../operations/forms/OperationForm'
+import { translate } from '@/shared/i18n/runtime'
+import { formatNumber } from '@/shared/display/number'
+import { openDetail } from '@/shared/detail/store'
+import { OperationForm } from '@/features/operations/forms/OperationForm'
 import type { Workload } from './schema'
 import type { WorkloadCluster } from './view'
 

@@ -1,5 +1,5 @@
-import { translate } from '../../shared/i18n/runtime'
-import { SelectField } from '../../shared/components/SelectField'
+import { translate } from '@/shared/i18n/runtime'
+import { SelectField } from '@/shared/components/SelectField'
 import { billingAlertOptions, projectAlertOptions } from './labels'
 
 const states = [

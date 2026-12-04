@@ -1,4 +1,4 @@
-import { request } from '../../session/client'
+import { request } from '@/features/session/client'
 import { hostDetail, type HostDetail } from '../schema'
 import { cleanupReceipt, fenceHistory, workPage, type FenceAction } from './schema'
 

@@ -1,5 +1,5 @@
-import { pageSchema } from '../../../shared/api/page'
-import { request } from '../../session/client'
+import { pageSchema } from '@/shared/api/page'
+import { request } from '@/features/session/client'
 import { bootImage } from '../schema'
 import { cleanupRecord, retainedVolume } from './schema'
 

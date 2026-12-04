@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { z } from 'zod'
-import { account, time } from '../../../shared/api/fields'
-import { request } from '../../session/client'
+import { account, time } from '@/shared/api/fields'
+import { request } from '@/features/session/client'
 import { billingAmount, billingDigest, billingRevision, period, source } from '../schema'
 
 const provider = z.enum(['tencent-cvm', 'alibaba-ecs', 'huawei-ecs'])

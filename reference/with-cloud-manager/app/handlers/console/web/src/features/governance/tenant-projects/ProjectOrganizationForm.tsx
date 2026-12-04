@@ -1,7 +1,7 @@
-import { ConsoleRequestError } from '../../../shared/api/requests'
-import { DetailForm } from '../../../shared/detail/DetailForm'
-import { closeDetail, openDetail } from '../../../shared/detail/store'
-import { translate } from '../../../shared/i18n/runtime'
+import { ConsoleRequestError } from '@/shared/api/requests'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { closeDetail, openDetail } from '@/shared/detail/store'
+import { translate } from '@/shared/i18n/runtime'
 import { optionalOrganization, setProjectOrganization, type ProjectOrganization } from './api'
 
 export function openProjectOrganizationForm(target: string, assignment: ProjectOrganization, refresh: () => void) {

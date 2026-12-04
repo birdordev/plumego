@@ -1,8 +1,8 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { DetailFields } from '../../../shared/components/DetailFields'
-import { formatNumber } from '../../../shared/display/number'
-import { timestamp } from '../../../shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { formatNumber } from '@/shared/display/number'
+import { timestamp } from '@/shared/display/time'
 import type { BillingReport } from './schema'
 
 export function BillingReportView({ report }: { report: BillingReport }) {

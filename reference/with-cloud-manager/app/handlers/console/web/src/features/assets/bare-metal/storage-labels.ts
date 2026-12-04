@@ -1,5 +1,5 @@
-import { formatNumber } from '../../../shared/display/number'
-import { translate } from '../../../shared/i18n/runtime'
+import { formatNumber } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
 import type { BareMetalHardware } from './hardware-schema'
 
 export function bareMetalStorageText(storage: BareMetalHardware['storage']): string | undefined {

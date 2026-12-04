@@ -1,4 +1,4 @@
-import { request } from '../../session/client'
+import { request } from '@/features/session/client'
 import { rolloutPolicy, type RolloutRule } from './schema'
 
 const path = '/operation-rollout'

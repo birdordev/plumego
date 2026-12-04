@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { RowAction } from '../../../shared/components/RowAction'
-import { timestamp } from '../../../shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { RowAction } from '@/shared/components/RowAction'
+import { timestamp } from '@/shared/display/time'
 import { formatCPU, formatNetwork, showIdleEvidence } from './evidence'
 import type { IdleInstance } from './schema'
 

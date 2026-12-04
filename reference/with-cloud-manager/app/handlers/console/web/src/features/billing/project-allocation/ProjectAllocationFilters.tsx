@@ -1,7 +1,7 @@
-import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
-import { SelectField } from '../../../shared/components/SelectField'
-import { providerName } from '../../../shared/display/providers'
-import { translate } from '../../../shared/i18n/runtime'
+import { CollectionFilters } from '@/shared/collection/CollectionFilters'
+import { SelectField } from '@/shared/components/SelectField'
+import { providerName } from '@/shared/display/providers'
+import { translate } from '@/shared/i18n/runtime'
 
 const providers = [
   ['', translate('ui.all_manufacturers')], ['tencent-cvm', providerName('tencent-cvm')],

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { ConsoleTable } from '../../../../shared/components/ConsoleTable'
-import { translate } from '../../../../shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { translate } from '@/shared/i18n/runtime'
 import { ClusterSnapshotPanel } from '../ClusterSnapshotPanel'
 import { readNodes } from './api'
 import { showNodeDrain } from './DrainForm'

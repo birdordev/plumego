@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import ts from 'typescript'
 import { firstImportCycle } from './import-cycles.mjs'
-import { canImport, sourceArea } from './import-policy.mjs'
+import { canImport, importPathViolation, sourceArea } from './import-policy.mjs'
 import { moduleReferences } from './module-references.mjs'
 
 test('distinguishes static runtime imports, type references, and lazy loading', () => {
@@ -93,4 +93,43 @@ test('business domains may share implementations; cross-domain imports only reac
   assert.equal(allowed(assets, 'features/operations/detail/OperationPanel.tsx'), false)
   assert.equal(allowed(assets, 'features/operations/detail/review/schema.ts', 'type'), false)
   assert.equal(allowed(assets, 'features/catalog/launch/attempts.ts'), false)
+})
+
+test('nearby imports stay relative within a feature and deeper or cross-module imports require the alias', () => {
+  const from = area('features/assets/inventory/export/api.ts')
+  const filters = area('features/assets/inventory/filters.ts')
+  const labels = area('features/assets/labels.ts')
+  const session = area('features/session/client.ts')
+  const i18n = area('shared/i18n/runtime.ts')
+
+  assert.equal(importPathViolation(from, filters, '../filters'), undefined)
+  assert.match(importPathViolation(from, labels, '../../labels'), /deep relative/)
+  assert.equal(importPathViolation(from, labels, '@/features/assets/labels'), undefined)
+  assert.equal(importPathViolation(from, session, '@/features/session/client'), undefined)
+  assert.equal(importPathViolation(from, i18n, '@/shared/i18n/runtime'), undefined)
+  assert.match(importPathViolation(from, undefined, '@/shared/missing'), /does not resolve/)
+  assert.match(importPathViolation(area('features/assets/labels.ts'), session, '../session/client'), /across modules/)
+  assert.match(importPathViolation(area('main.tsx'), area('app/bootstrap.tsx'), './app/bootstrap'), /across modules/)
+})
+
+test('the project alias resolves to the same files and enforces the same feature boundary', () => {
+  const config = ts.getParsedCommandLineOfConfigFile(resolve('tsconfig.json'), {}, {
+    ...ts.sys,
+    onUnRecoverableConfigFileDiagnostic(error) {
+      assert.fail(ts.flattenDiagnosticMessageText(error.messageText, '\n'))
+    },
+  })
+  const file = resolve(sourceRoot, 'features/assets/inventory/export/api.ts')
+  const resolveImport = (name) => ts.resolveModuleName(name, file, config.options, ts.sys).resolvedModule?.resolvedFileName
+
+  const session = resolveImport('@/features/session/client')
+  assert.ok(session)
+  assert.equal(session, resolveImport('../../../session/client'))
+  assert.equal(canImport(sourceArea(sourceRoot, file), sourceArea(sourceRoot, session), 'static'), true)
+
+  const privateAPI = resolveImport('@/features/operations/detail/review/schema')
+  assert.ok(privateAPI)
+  for (const kind of ['static', 'dynamic', 'type']) {
+    assert.equal(canImport(sourceArea(sourceRoot, file), sourceArea(sourceRoot, privateAPI), kind), false)
+  }
 })

@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { providerName } from '../../../shared/display/providers'
-import { compactTimestamp, timestamp } from '../../../shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { providerName } from '@/shared/display/providers'
+import { compactTimestamp, timestamp } from '@/shared/display/time'
 import type { BacklogCounts, BacklogReport } from './schema'
 import './styles.css'
 

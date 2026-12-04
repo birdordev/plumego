@@ -1,6 +1,6 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import { DetailForm } from '../../../../shared/detail/DetailForm'
-import { formText } from '../../../../shared/detail/form-values'
+import { translate } from '@/shared/i18n/runtime'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { formText } from '@/shared/detail/form-values'
 import { decisionSchema, type Decision, type Reclaim } from './schema'
 
 type Props = { stamp: number; label: string; canApprove: boolean; submit: (decision: Decision) => Promise<Reclaim>; onSaved: (value: Reclaim) => void }

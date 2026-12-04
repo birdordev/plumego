@@ -1,6 +1,6 @@
-import { translate } from '../../shared/i18n/runtime'
-import { PagedResults } from '../../shared/collection/PagedResults'
-import { ConsoleTable } from '../../shared/components/ConsoleTable'
+import { translate } from '@/shared/i18n/runtime'
+import { PagedResults } from '@/shared/collection/PagedResults'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { listGrants } from './api'
 
 export function AccountGrants({ target, signal, revoke }: {

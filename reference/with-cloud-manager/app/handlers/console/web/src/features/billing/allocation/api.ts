@@ -1,5 +1,5 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { request } from '../../session/client'
+import { translate } from '@/shared/i18n/runtime'
+import { request } from '@/features/session/client'
 import { allocationPreviewSchema, allocationSchema, type AllocationPreview, type AllocationQuery, type AllocationWriteQuery } from './schema'
 
 export async function readAllocation(base: string, key: AllocationQuery, signal: AbortSignal) {

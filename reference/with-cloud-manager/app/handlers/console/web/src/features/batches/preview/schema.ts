@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { revision } from '../../../shared/api/fields'
+import { revision } from '@/shared/api/fields'
 
 export const batchPreviewSchema = z.object({
   items: z.array(z.object({

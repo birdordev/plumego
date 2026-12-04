@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { request } from '../../session/client'
+import { request } from '@/features/session/client'
 
 const limits = z.object({
   max_active: z.int().min(1).max(10000),

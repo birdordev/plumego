@@ -1,6 +1,6 @@
-import type { DetailField } from '../../../../shared/components/DetailFields'
-import { formatNumber } from '../../../../shared/display/number'
-import { translate } from '../../../../shared/i18n/runtime'
+import type { DetailField } from '@/shared/components/DetailFields'
+import { formatNumber } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
 import type { OperationDetail } from '../schema'
 
 export function nodeDrainFields(drain: NonNullable<OperationDetail['node_drain_intent']>): DetailField[] {

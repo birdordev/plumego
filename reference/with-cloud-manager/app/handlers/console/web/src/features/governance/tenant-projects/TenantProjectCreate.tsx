@@ -1,7 +1,7 @@
-import { ConsoleRequestError } from '../../../shared/api/requests'
-import { DetailForm } from '../../../shared/detail/DetailForm'
-import { closeDetail, openDetail } from '../../../shared/detail/store'
-import { translate } from '../../../shared/i18n/runtime'
+import { ConsoleRequestError } from '@/shared/api/requests'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { closeDetail, openDetail } from '@/shared/detail/store'
+import { translate } from '@/shared/i18n/runtime'
 import { createTenantProject, tenantProjectInput } from './api'
 
 export function openTenantProjectCreate(target: string, principal: string, refresh: () => void) {

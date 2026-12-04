@@ -1,5 +1,5 @@
-import { DetailForm } from '../../../shared/detail/DetailForm'
-import { translate } from '../../../shared/i18n/runtime'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { translate } from '@/shared/i18n/runtime'
 import { reviewTakeover, type Takeover } from './takeover-api'
 
 export function TakeoverReviewForm({ path, stamp, signal, id, onSaved, refresh }: {

@@ -1,4 +1,4 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 export const kinds: Readonly<Partial<Record<string, string>>> = {
   'billing-budget': translate('ui.cloud_budget'),
   'billing-project-budget': translate('ui.project_budget'),

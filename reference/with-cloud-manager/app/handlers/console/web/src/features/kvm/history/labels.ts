@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 
 const labels = new Map(Object.entries({
   vm_submit: translate('kvm.history.create_requested'),

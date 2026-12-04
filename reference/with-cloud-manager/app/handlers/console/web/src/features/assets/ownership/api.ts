@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { request } from '../../session/client'
+import { request } from '@/features/session/client'
 import type { Asset } from '../types'
 
 const receipt = z.object({ project: z.string().min(1), revision: z.number().int().positive() })

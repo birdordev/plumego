@@ -1,28 +1,28 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { consoleFlags, isAdmin } from './project-context'
 import { projectPage } from './project-page'
 
 export const operationRoutes = {
-  operations: projectPage(translate('ui.operations_history'), () => import('../../features/operations/history/OperationsPage'),
+  operations: projectPage(translate('ui.operations_history'), () => import('@/features/operations/history/OperationsPage'),
     ({ session }) => ({ canReview: session.project.role === 'approver' }), {
-      loadCollection: () => import('../../features/operations/history/collection').then(({ operationsCollection }) => operationsCollection),
+      loadCollection: () => import('@/features/operations/history/collection').then(({ operationsCollection }) => operationsCollection),
     }),
   batch: { title: translate('ui.batch_operations') },
   'management-takeovers': projectPage(translate('ui.management_takeover_inbox'),
-    () => import('../../features/assets/management/inbox/TakeoverInboxPage'),
+    () => import('@/features/assets/management/inbox/TakeoverInboxPage'),
     ({ session }) => ({ canReview: session.project.role === 'approver' }), {
       allowed: ({ project }) => project.role === 'admin' || project.role === 'approver',
-      loadCollection: () => import('../../features/assets/management/inbox/collection')
+      loadCollection: () => import('@/features/assets/management/inbox/collection')
         .then(({ managementTakeoverCollection }) => managementTakeoverCollection),
     }),
   'management-takeover-history': projectPage(translate('ui.management_takeover_history'),
-    () => import('../../features/assets/management/history/TakeoverHistoryPage'), () => ({}), {
+    () => import('@/features/assets/management/history/TakeoverHistoryPage'), () => ({}), {
       allowed: ({ project }) => project.role === 'admin' || project.role === 'approver',
-      loadCollection: () => import('../../features/assets/management/history/collection')
+      loadCollection: () => import('@/features/assets/management/history/collection')
         .then(({ managementTakeoverHistory }) => managementTakeoverHistory),
     }),
-  audit: projectPage(translate('ui.project_audit'), () => import('../../features/audit/AuditPage'), ({ session }) => consoleFlags(session), {
+  audit: projectPage(translate('ui.project_audit'), () => import('@/features/audit/AuditPage'), ({ session }) => consoleFlags(session), {
     allowed: isAdmin,
-    loadCollection: () => import('../../features/audit/collection').then(({ auditCollection }) => auditCollection),
+    loadCollection: () => import('@/features/audit/collection').then(({ auditCollection }) => auditCollection),
   }),
 }

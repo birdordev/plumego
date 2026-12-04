@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { time } from '../../../../shared/api/fields'
+import { time } from '@/shared/api/fields'
 
 const revision = z.string().regex(/^[1-9][0-9]*$/)
 export const changeTicketSchema = z.object({

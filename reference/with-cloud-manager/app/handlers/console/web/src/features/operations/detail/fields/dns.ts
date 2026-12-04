@@ -1,9 +1,9 @@
-import { formatNumber, formatSeconds } from '../../../../shared/display/number'
-import { translate } from '../../../../shared/i18n/runtime'
-import { formatList } from '../../../../shared/display/list'
-import type { DetailField } from '../../../../shared/components/DetailFields'
+import { formatNumber, formatSeconds } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
+import { formatList } from '@/shared/display/list'
+import type { DetailField } from '@/shared/components/DetailFields'
 import type { OperationDetail } from '../schema'
-import { dnsRecordTypes } from '../../../assets/dns/schema'
+import { dnsRecordTypes } from '@/features/assets/dns/schema'
 
 export function dnsOperationFields(operation: OperationDetail): DetailField[] {
   if (operation.dns_record_creation_intent) {

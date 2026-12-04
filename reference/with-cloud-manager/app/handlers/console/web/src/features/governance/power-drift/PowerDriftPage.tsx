@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { requestErrorMessage } from '../../../shared/api/requests'
-import { useResourceRead } from '../../../shared/api/useResourceRead'
-import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
-import { translate } from '../../../shared/i18n/runtime'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { useResourceRead } from '@/shared/api/useResourceRead'
+import { CollectionFilters } from '@/shared/collection/CollectionFilters'
+import { translate } from '@/shared/i18n/runtime'
 import { readPowerDrift } from './api'
 import { PowerDriftResults, type InstanceAssetLink } from './PowerDriftResults'
 

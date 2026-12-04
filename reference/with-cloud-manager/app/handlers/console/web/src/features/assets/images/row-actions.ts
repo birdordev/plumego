@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { ListAssetActions } from '../row-action'
 import { canCreateImage, canDeleteImage, showImageCopy, showImageCreation, showImageDeletion } from './actions'
 

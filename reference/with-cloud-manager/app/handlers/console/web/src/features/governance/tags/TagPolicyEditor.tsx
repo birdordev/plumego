@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState, type FormEvent } from 'react'
-import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
+import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { tagKinds, tagPolicyInput, type TagPolicy, type TagPolicyInput } from './schema'
 import { TagPolicyRuleFields, type RuleDraft } from './TagPolicyRuleFields'
 

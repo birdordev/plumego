@@ -15,6 +15,17 @@ export function sourceArea(source, file) {
   return parts.length ? { layer, parts } : { layer: 'entry', parts: [] }
 }
 
+export function importPathViolation(from, to, name) {
+  const usesAlias = name.startsWith('@/')
+  if (usesAlias && !to) return 'does not resolve to a console source module'
+  if (name.startsWith('../../')) return 'uses a deep relative path; use the @/ alias'
+  if (!to || usesAlias) return
+
+  const crossesLayer = from.layer !== to.layer
+  const crossesFeature = from.layer === 'features' && from.parts[0] !== to.parts[0]
+  if (crossesLayer || crossesFeature) return 'must use the @/ alias across modules'
+}
+
 export function canImport(from, to, kind) {
   if (!layers[from.layer]?.has(to.layer)) return false
   if (to.layer !== 'features') return true

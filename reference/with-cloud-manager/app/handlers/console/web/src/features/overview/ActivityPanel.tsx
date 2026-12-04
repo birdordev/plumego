@@ -1,8 +1,8 @@
-import { translate } from '../../shared/i18n/runtime'
-import { requestErrorMessage } from '../../shared/api/requests'
-import { ConsoleIcon, type ConsoleIconName } from '../../shared/components/ConsoleIcon'
-import { RowAction, StateBadge } from '../../shared/components/RowAction'
-import { timestamp } from '../../shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { ConsoleIcon, type ConsoleIconName } from '@/shared/components/ConsoleIcon'
+import { RowAction, StateBadge } from '@/shared/components/RowAction'
+import { timestamp } from '@/shared/display/time'
 import type { WorkspaceLink } from './navigation'
 
 export type Activity = {

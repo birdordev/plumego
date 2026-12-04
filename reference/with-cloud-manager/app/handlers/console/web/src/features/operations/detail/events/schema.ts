@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { time } from '../../../../shared/api/fields'
+import { time } from '@/shared/api/fields'
 
 export const eventCursorFingerprint = /^[a-f0-9]{64}$/
 

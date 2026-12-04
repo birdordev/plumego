@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { ListAssetActions } from '../row-action'
 import { showClaims } from './claims/view'
 import { showIngresses } from './ingresses/view'

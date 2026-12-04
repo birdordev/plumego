@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { revision, time } from '../../shared/api/fields'
-import { pageSchema } from '../../shared/api/page'
+import { revision, time } from '@/shared/api/fields'
+import { pageSchema } from '@/shared/api/page'
 
 export const catalogVersionSchema = z.object({
   id: z.string(),

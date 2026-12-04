@@ -1,5 +1,5 @@
-import { ConsoleRequestError } from '../../../shared/api/requests'
-import { request } from '../../session/client'
+import { ConsoleRequestError } from '@/shared/api/requests'
+import { request } from '@/features/session/client'
 import { ticketPolicy, type PolicyInput } from './schema'
 
 export async function readTicketPolicy(target: string, signal: AbortSignal) {

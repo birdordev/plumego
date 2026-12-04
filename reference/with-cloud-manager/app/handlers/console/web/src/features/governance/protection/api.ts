@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { account, time } from '../../../shared/api/fields'
+import { account, time } from '@/shared/api/fields'
 
 const status = z.enum(['ready', 'outdated', 'missing', 'stale', 'unobserved', 'unsupported'])
 export const protectionEvidence = z.object({

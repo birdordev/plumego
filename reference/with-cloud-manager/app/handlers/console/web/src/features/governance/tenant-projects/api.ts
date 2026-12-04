@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { time } from '../../../shared/api/fields'
-import { request } from '../../session/client'
+import { time } from '@/shared/api/fields'
+import { request } from '@/features/session/client'
 import { memberRole } from '../members/api'
 
 export const identifier = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/)

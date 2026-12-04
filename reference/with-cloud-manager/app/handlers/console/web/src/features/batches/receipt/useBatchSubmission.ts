@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useRef, useState } from 'react'
-import type { OperationAttempt } from '../../operations/forms/admission'
-import { sessionSnapshot } from '../../session/store'
+import type { OperationAttempt } from '@/features/operations/forms/admission'
+import { sessionSnapshot } from '@/features/session/store'
 import { batchCollectionPath, submitBatch } from './api'
 import type { BatchReceipt } from './schema'
 

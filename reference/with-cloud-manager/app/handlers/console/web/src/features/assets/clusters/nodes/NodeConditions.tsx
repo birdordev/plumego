@@ -1,5 +1,5 @@
-import { DetailFields } from '../../../../shared/components/DetailFields'
-import { translate } from '../../../../shared/i18n/runtime'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { translate } from '@/shared/i18n/runtime'
 import type { ClusterNode } from './schema'
 
 export function NodeConditions({ conditions }: { conditions: ClusterNode['conditions'] }) {

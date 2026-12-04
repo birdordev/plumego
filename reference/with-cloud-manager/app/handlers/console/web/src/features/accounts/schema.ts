@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { revision } from '../../shared/api/fields'
-import { pageSchema } from '../../shared/api/page'
+import { revision } from '@/shared/api/fields'
+import { pageSchema } from '@/shared/api/page'
 
 export const identifierPattern = String.raw`[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}`
 export const credentialPattern = String.raw`[A-Za-z0-9][A-Za-z0-9_.:\/\-]{0,255}`

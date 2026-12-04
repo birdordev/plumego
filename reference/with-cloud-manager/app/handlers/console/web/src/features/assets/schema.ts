@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { assetId } from '../../shared/api/fields'
-import { pageSchema } from '../../shared/api/page'
+import { assetId } from '@/shared/api/fields'
+import { pageSchema } from '@/shared/api/page'
 import { bareMetalHardwareSchema } from './bare-metal/hardware-schema'
 import { objectBucketSchema } from './buckets/schema'
 import { cacheSchema } from './caches/schema'

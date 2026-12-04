@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState } from 'react'
-import { DetailFields } from '../../../shared/components/DetailFields'
+import { DetailFields } from '@/shared/components/DetailFields'
 import { SiteImagePicker } from '../detail/SiteImagePicker'
 import { vmStatus } from '../labels'
 import type { Image } from '../provisioning/schema'

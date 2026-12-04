@@ -1,8 +1,8 @@
 import { lazy, Suspense } from 'react'
-import { openDetail } from '../../../shared/detail/store'
-import { translate } from '../../../shared/i18n/runtime'
-import { sessionSnapshot } from '../../session/store'
-import { projectPath } from '../../session/project'
+import { openDetail } from '@/shared/detail/store'
+import { translate } from '@/shared/i18n/runtime'
+import { sessionSnapshot } from '@/features/session/store'
+import { projectPath } from '@/features/session/project'
 import type { ListAssetActions } from '../row-action'
 
 const OwnershipPanel = lazy(() => import('./OwnershipPanel'))

@@ -1,6 +1,6 @@
 import { grantsCollection } from './collection'
-import { CollectionPage } from '../../../shared/collection/CollectionPage'
-import { useCollection } from '../../../shared/collection/useCollection'
+import { CollectionPage } from '@/shared/collection/CollectionPage'
+import { useCollection } from '@/shared/collection/useCollection'
 import { GrantsTable } from './GrantsTable'
 
 export default function GrantsPage() {

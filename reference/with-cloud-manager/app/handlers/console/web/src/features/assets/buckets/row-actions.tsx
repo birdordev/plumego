@@ -1,8 +1,8 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
-import { supportsBucketPublicAccessBlock } from '../../../shared/api/bucket-public-access-block'
-import { openDetail } from '../../../shared/detail/store'
-import { projectURL } from '../../session/project'
+import { supportsBucketPublicAccessBlock } from '@/shared/api/bucket-public-access-block'
+import { openDetail } from '@/shared/detail/store'
+import { projectURL } from '@/features/session/project'
 import type { ListAssetActions } from '../row-action'
 import type { Asset } from '../types'
 

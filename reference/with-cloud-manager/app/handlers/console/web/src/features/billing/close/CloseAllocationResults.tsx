@@ -1,6 +1,6 @@
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { DetailFields } from '../../../shared/components/DetailFields'
-import { translate } from '../../../shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { translate } from '@/shared/i18n/runtime'
 import { issueText } from './issues'
 import type { CloseEvidence } from './schema'
 

@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { attemptSchema, type Attempt } from './schema'
 
 export function migrationKey(target: string, principal: string) {

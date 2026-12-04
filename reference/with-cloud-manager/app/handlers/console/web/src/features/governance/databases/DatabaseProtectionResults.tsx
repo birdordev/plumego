@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { ProtectionResults, type ProtectionAssetLink } from '../protection/ProtectionResults'
 import type { DatabaseProtectionReport } from './api'
 

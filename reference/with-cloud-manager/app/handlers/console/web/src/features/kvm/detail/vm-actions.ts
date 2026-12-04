@@ -1,5 +1,5 @@
-import { translate } from '../../../shared/i18n/runtime'
-import type { Project } from '../../session/store'
+import { translate } from '@/shared/i18n/runtime'
+import type { Project } from '@/features/session/store'
 import type { VMAction } from '../api'
 
 export function availableActions(role: Project['role'], state: string): readonly VMAction[] {

@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { recoveryDatabaseNames } from '../../../../shared/api/database-recovery'
-import { time } from '../../../../shared/api/fields'
+import { recoveryDatabaseNames } from '@/shared/api/database-recovery'
+import { time } from '@/shared/api/fields'
 
 export const databaseRecoveryIntent = z.object({
   source_id: z.string(), name: z.string(), restore_time: time.optional(), backup_id: z.string().optional(), observed_at: time,

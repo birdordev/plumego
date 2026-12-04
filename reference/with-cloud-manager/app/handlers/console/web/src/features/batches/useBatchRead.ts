@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { requestErrorMessage } from '../../shared/api/requests'
-import { sessionSnapshot } from '../session/store'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { sessionSnapshot } from '@/features/session/store'
 
 export function useBatchRead(onError: (message: string) => void) {
   const active = useRef<AbortController | null>(null)

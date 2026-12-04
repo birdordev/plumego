@@ -1,5 +1,5 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { DetailFields } from '../../../shared/components/DetailFields'
+import { translate } from '@/shared/i18n/runtime'
+import { DetailFields } from '@/shared/components/DetailFields'
 import type { Member } from './schema'
 
 export function MemberFields({ member }: { member: Member }) {

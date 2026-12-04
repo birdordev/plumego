@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { time } from '../../../shared/api/fields'
+import { time } from '@/shared/api/fields'
 
 const listenerSchema = z.object({
   id: z.string(),

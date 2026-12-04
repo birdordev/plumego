@@ -1,6 +1,6 @@
-import { openDetail } from '../../../../shared/detail/store'
-import { translate } from '../../../../shared/i18n/runtime'
-import { OperationForm } from '../../../operations/forms/OperationForm'
+import { openDetail } from '@/shared/detail/store'
+import { translate } from '@/shared/i18n/runtime'
+import { OperationForm } from '@/features/operations/forms/OperationForm'
 import type { ClusterNode } from './schema'
 import type { NodeCluster } from './view'
 

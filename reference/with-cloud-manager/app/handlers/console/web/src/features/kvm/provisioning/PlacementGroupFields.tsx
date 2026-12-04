@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { placementPolicyLabels } from '../labels'
 import { siteIDPattern } from '../schema'
 

@@ -1,9 +1,9 @@
-import { translate } from '../../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { lazy, Suspense } from 'react'
-import { openDetail } from '../../../../shared/detail/store'
-import { projectPath } from '../../../session/project'
-import { sessionSnapshot } from '../../../session/store'
-import type { Asset } from '../../types'
+import { openDetail } from '@/shared/detail/store'
+import { projectPath } from '@/features/session/project'
+import { sessionSnapshot } from '@/features/session/store'
+import type { Asset } from '@/features/assets/types'
 
 const ReclaimPanel = lazy(() => import('./ReclaimPanel'))
 

@@ -1,9 +1,9 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { Grant } from '../schema'
-import { RowAction, StateBadge } from '../../../shared/components/RowAction'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
+import { RowAction, StateBadge } from '@/shared/components/RowAction'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { grantPurposes } from '../labels'
-import { timestamp } from '../../../shared/display/time'
+import { timestamp } from '@/shared/display/time'
 import { showNativeGrant } from '../access/detail'
 
 export function GrantsTable({ items }: { items: readonly Grant[] }) {

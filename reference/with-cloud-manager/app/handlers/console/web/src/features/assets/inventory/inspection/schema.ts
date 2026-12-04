@@ -1,10 +1,10 @@
 import { z } from 'zod'
-import { time } from '../../../../shared/api/fields'
-import { pageSchema } from '../../../../shared/api/page'
-import { bareMetalHardwareSchema } from '../../bare-metal/hardware-schema'
-import { instanceType } from '../../instances/schema'
-import { assetSchema } from '../../schema'
-import { volumeSchema } from '../../volumes/schema'
+import { time } from '@/shared/api/fields'
+import { pageSchema } from '@/shared/api/page'
+import { bareMetalHardwareSchema } from '@/features/assets/bare-metal/hardware-schema'
+import { instanceType } from '@/features/assets/instances/schema'
+import { assetSchema } from '@/features/assets/schema'
+import { volumeSchema } from '@/features/assets/volumes/schema'
 
 const assetChange = z.object({
   account: z.string(), region: z.string(), kind: z.string(), asset_id: z.string(), action: z.string(),

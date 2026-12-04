@@ -1,5 +1,5 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import { ConsoleTable } from '../../../../shared/components/ConsoleTable'
+import { translate } from '@/shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { ClusterSnapshotPanel } from '../ClusterSnapshotPanel'
 import type { WorkloadCluster } from './view'
 import { showWorkloadScale } from './ScaleForm'

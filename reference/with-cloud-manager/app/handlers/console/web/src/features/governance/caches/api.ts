@@ -1,5 +1,5 @@
-import { pageSchema } from '../../../shared/api/page'
-import { request } from '../../session/client'
+import { pageSchema } from '@/shared/api/page'
+import { request } from '@/features/session/client'
 import { protectionItem, protectionReportFields, protectionSummary } from '../protection/api'
 
 const summary = protectionSummary.refine(({ total, inventory_unavailable, refresh_failed, backups }) => (

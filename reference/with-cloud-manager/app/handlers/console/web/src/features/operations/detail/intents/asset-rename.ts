@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { revision } from '../../../../shared/api/fields'
+import { revision } from '@/shared/api/fields'
 
 const renameIntent = z.object({
   product: z.string(),

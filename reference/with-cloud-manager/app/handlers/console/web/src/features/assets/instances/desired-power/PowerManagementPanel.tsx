@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { requestErrorMessage } from '../../../../shared/api/requests'
-import { useResourceRead } from '../../../../shared/api/useResourceRead'
-import { DetailFields } from '../../../../shared/components/DetailFields'
-import { DetailForm } from '../../../../shared/detail/DetailForm'
-import { translate } from '../../../../shared/i18n/runtime'
-import { TakeoverActivity } from '../../management/TakeoverActivity'
-import { needsTakeover, requestTakeover, useManagementTakeover, type Takeover } from '../../management/takeover-api'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { useResourceRead } from '@/shared/api/useResourceRead'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { translate } from '@/shared/i18n/runtime'
+import { TakeoverActivity } from '@/features/assets/management/TakeoverActivity'
+import { needsTakeover, requestTakeover, useManagementTakeover, type Takeover } from '@/features/assets/management/takeover-api'
 import { editableModes, managementCoverages, readPowerManagement, setPowerManagement, type ManagementCoverage, type PowerManagement, type PowerMode } from './management-api'
 
 const modeLabels: Record<PowerMode, string> = {

@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { openDetail } from '../../../shared/detail/store'
-import { OperationForm } from '../../operations/forms/OperationForm'
-import { projectURL } from '../../session/project'
+import { translate } from '@/shared/i18n/runtime'
+import { openDetail } from '@/shared/detail/store'
+import { OperationForm } from '@/features/operations/forms/OperationForm'
+import { projectURL } from '@/features/session/project'
 import type { Asset } from '../types'
 
 export const networkDeletionLabels: Partial<Record<string, string>> = {

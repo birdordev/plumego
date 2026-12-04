@@ -1,5 +1,5 @@
-import { translate } from '../../shared/i18n/runtime'
-import type { ConsoleIconName } from '../../shared/components/ConsoleIcon'
+import { translate } from '@/shared/i18n/runtime'
+import type { ConsoleIconName } from '@/shared/components/ConsoleIcon'
 import type { View } from '../routes/registry'
 
 export const navigationGroups = [

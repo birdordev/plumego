@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { pageSchema } from '../../../../shared/api/page'
-import { collectionReader } from '../../../../shared/collection/read-page'
-import { createCollection } from '../../../../shared/collection/store'
-import { request } from '../../../session/client'
+import { pageSchema } from '@/shared/api/page'
+import { collectionReader } from '@/shared/collection/read-page'
+import { createCollection } from '@/shared/collection/store'
+import { request } from '@/features/session/client'
 import { takeoverHistoryStates, takeoverItemSchema } from '../takeover-api'
 
 export const takeoverRecordSchema = takeoverItemSchema.extend({

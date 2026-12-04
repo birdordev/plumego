@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { revision, time } from '../../../shared/api/fields'
+import { revision, time } from '@/shared/api/fields'
 import { billingQuerySchema } from '../schema'
 
 const currency = z.string().regex(/^[A-Z]{3}$/)

@@ -1,4 +1,4 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 
 type HardwareAlertLabels = Readonly<{ title: string; warning: string; critical: string; restored: string }>
 

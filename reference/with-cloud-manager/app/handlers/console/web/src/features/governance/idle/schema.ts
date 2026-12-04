@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { pageSchema } from '../../../shared/api/page'
+import { pageSchema } from '@/shared/api/page'
 
 const evidence = z.object({
   from: z.iso.datetime({ offset: true }), until: z.iso.datetime({ offset: true }),

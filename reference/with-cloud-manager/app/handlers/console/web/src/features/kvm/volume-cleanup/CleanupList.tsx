@@ -1,8 +1,8 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { DetailFields } from '../../../shared/components/DetailFields'
-import { timestamp } from '../../../shared/display/time'
-import { PagedResults } from '../../../shared/collection/PagedResults'
+import { translate } from '@/shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { timestamp } from '@/shared/display/time'
+import { PagedResults } from '@/shared/collection/PagedResults'
 import { listCleanups } from './api'
 import { isActive, statuses, type Cleanup, type RetainedVolume } from './schema'
 

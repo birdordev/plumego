@@ -1,6 +1,6 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState } from 'react'
-import { clearSelection } from '../assets/instances/selection-store'
+import { clearSelection } from '@/features/assets/instances/selection-store'
 import { previewBatch } from './preview/api'
 import type { BatchPreview } from './preview/schema'
 import { lookupBatch, lookupBatchByKey } from './receipt/api'

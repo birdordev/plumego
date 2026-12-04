@@ -1,9 +1,9 @@
 import type { ZodType } from 'zod'
-import { ConsoleRequestError } from '../../../shared/api/requests'
-import { translate } from '../../../shared/i18n/runtime'
-import { request } from '../../session/client'
-import { projectPath } from '../../session/project'
-import { sessionSnapshot } from '../../session/store'
+import { ConsoleRequestError } from '@/shared/api/requests'
+import { translate } from '@/shared/i18n/runtime'
+import { request } from '@/features/session/client'
+import { projectPath } from '@/features/session/project'
+import { sessionSnapshot } from '@/features/session/store'
 import { admissionReceiptSchema, operationReceiptSchema } from './schema'
 
 export type OperationAttempt = {

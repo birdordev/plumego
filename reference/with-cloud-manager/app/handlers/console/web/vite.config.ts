@@ -12,6 +12,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: '/console/',
     plugins: [consoleLocales(), react()],
+    resolve: { tsconfigPaths: true },
     server: { host: 'localhost', proxy },
     build: {
       outDir: '_embedded',

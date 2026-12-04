@@ -1,4 +1,4 @@
-import { projectURL } from '../../session/project'
+import { projectURL } from '@/features/session/project'
 import { submitProjectOperation } from './admission'
 import { operationAttempt, removeOperationAttempt } from './attempts'
 

@@ -1,5 +1,5 @@
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { translate } from '../../../shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { translate } from '@/shared/i18n/runtime'
 import { copyDirectionLabels } from './RolloutCopyFields'
 import { rolloutRuleKey, type RolloutRule } from './schema'
 

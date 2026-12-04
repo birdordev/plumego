@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { requestErrorMessage } from '../../../shared/api/requests'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { timestamp } from '../../../shared/display/time'
-import { translate } from '../../../shared/i18n/runtime'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { timestamp } from '@/shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
 import { readTenantAudit, type TenantAdministrationEvent } from './api'
 import { useTenantRead } from './useTenantRead'
 

@@ -1,11 +1,11 @@
-import { translate } from '../../shared/i18n/runtime'
-import type { Session } from '../../features/session/store'
-import { ConsoleIcon } from '../../shared/components/ConsoleIcon'
-import { LanguageSelect } from '../../shared/i18n/LanguageSelect'
+import { translate } from '@/shared/i18n/runtime'
+import type { Session } from '@/features/session/store'
+import { ConsoleIcon } from '@/shared/components/ConsoleIcon'
+import { LanguageSelect } from '@/shared/i18n/LanguageSelect'
 import { routes, type View } from '../routes/registry'
 import { PageLink } from './PageLink'
 import { viewPresentation } from './navigation'
-import { tenantProjectsHref, workspaceHref } from '../../shared/navigation/workspace-link'
+import { tenantProjectsHref, workspaceHref } from '@/shared/navigation/workspace-link'
 
 const roleLabel = { viewer: translate('ui.viewer'), operator: translate('ui.operator'), approver: translate('ui.approver'), admin: translate('ui.administrator') } as const
 

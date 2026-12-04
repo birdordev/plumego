@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { ListAssetActions } from '../row-action'
-import { showNativeRequest } from '../../native-console/request/open'
-import { isVNCInstance } from '../../native-console/labels'
+import { showNativeRequest } from '@/features/native-console/request/open'
+import { isVNCInstance } from '@/features/native-console/labels'
 
 export const nativeAssetActions: ListAssetActions = (asset, context) => {
   if (!context.canExecute || asset.inventory_state !== 'observed' || asset.ownership_revision <= 0) return []

@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { revision, time } from '../../../shared/api/fields'
-import { pageSchema } from '../../../shared/api/page'
-import { request } from '../../session/client'
+import { revision, time } from '@/shared/api/fields'
+import { pageSchema } from '@/shared/api/page'
+import { request } from '@/features/session/client'
 
 const collection = '/inventory-schedules'
 const schedule = z.object({

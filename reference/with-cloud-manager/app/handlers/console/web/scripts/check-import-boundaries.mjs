@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { appFeatureEntrypoints, featureEntrypoints } from './feature-entrypoints.mjs'
 import { firstImportCycle } from './import-cycles.mjs'
-import { canImport, sourceArea } from './import-policy.mjs'
+import { canImport, importPathViolation, sourceArea } from './import-policy.mjs'
 import { moduleReferences } from './module-references.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -43,9 +43,10 @@ for (const file of project.fileNames) {
     }
 
     const { resolvedModule } = ts.resolveModuleName(name, file, project.options, ts.sys, resolutionCache)
-    if (!resolvedModule) continue
-    const dependency = resolvedModule.resolvedFileName
-    const target = sourceArea(source, dependency)
+    const dependency = resolvedModule?.resolvedFileName
+    const target = dependency && sourceArea(source, dependency)
+    const pathViolation = importPathViolation(from, target, name)
+    if (pathViolation) report(`${location} import "${name}" ${pathViolation}`)
     if (!target) continue
     if (!canImport(from, target, kind)) report(`${location} import "${name}" crosses a module boundary`)
     if (kind === 'static') dependencies.push(dependency)

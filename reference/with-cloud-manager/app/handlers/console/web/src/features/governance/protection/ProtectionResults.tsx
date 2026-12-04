@@ -1,9 +1,9 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { ComponentProps } from 'react'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { MetricStrip } from '../../../shared/components/MetricStrip'
-import { providerName } from '../../../shared/display/providers'
-import { timestamp } from '../../../shared/display/time'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { MetricStrip } from '@/shared/components/MetricStrip'
+import { providerName } from '@/shared/display/providers'
+import { timestamp } from '@/shared/display/time'
 import type { ProtectionEvidence } from './api'
 
 const statusLabels = {

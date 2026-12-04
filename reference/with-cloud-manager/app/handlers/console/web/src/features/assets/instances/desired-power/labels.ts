@@ -1,5 +1,5 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import { powerLabels } from '../../../../shared/display/instance-power'
+import { translate } from '@/shared/i18n/runtime'
+import { powerLabels } from '@/shared/display/instance-power'
 import type { PowerReport } from './api'
 
 export const observations: Record<PowerReport['observed']['availability'], string> = {

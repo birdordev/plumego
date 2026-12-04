@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
+import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { saveTicketPolicy } from './api'
 import { policyInput, type TicketPolicy } from './schema'
 

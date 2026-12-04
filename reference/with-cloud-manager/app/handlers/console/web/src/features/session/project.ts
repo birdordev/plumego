@@ -1,4 +1,4 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { sessionSnapshot, type Session } from './store'
 
 export function projectPath({ profile, project }: Session) {

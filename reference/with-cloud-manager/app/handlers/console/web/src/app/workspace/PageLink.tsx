@@ -1,6 +1,6 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState } from 'react'
-import { ConsoleIcon } from '../../shared/components/ConsoleIcon'
+import { ConsoleIcon } from '@/shared/components/ConsoleIcon'
 
 export function PageLink({ href }: { href: string }) {
   const [result, setResult] = useState<'copied' | 'error'>()

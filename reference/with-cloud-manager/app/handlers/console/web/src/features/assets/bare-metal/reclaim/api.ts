@@ -1,5 +1,5 @@
-import { request } from '../../../session/client'
-import type { Asset } from '../../types'
+import { request } from '@/features/session/client'
+import type { Asset } from '@/features/assets/types'
 import { currentReclaimSchema, reclaimSchema, transferredOwnershipSchema, type Decision, type Evidence, type Reclaim } from './schema'
 
 function reclaimsURL(project: string) {

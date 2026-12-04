@@ -1,9 +1,9 @@
 import type { ComponentProps } from 'react'
-import { ConsoleTable } from '../../../shared/components/ConsoleTable'
-import { powerLabels, powerObservationSources } from '../../../shared/display/instance-power'
-import { providerName } from '../../../shared/display/providers'
-import { timestamp } from '../../../shared/display/time'
-import { translate } from '../../../shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { powerLabels, powerObservationSources } from '@/shared/display/instance-power'
+import { providerName } from '@/shared/display/providers'
+import { timestamp } from '@/shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
 import type { PowerDrift } from './api'
 
 export type InstanceAssetLink = (item: PowerDrift) => Pick<ComponentProps<'a'>, 'href' | 'onClick'>

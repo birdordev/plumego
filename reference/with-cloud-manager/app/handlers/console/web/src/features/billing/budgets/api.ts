@@ -1,5 +1,5 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { request } from '../../session/client'
+import { translate } from '@/shared/i18n/runtime'
+import { request } from '@/features/session/client'
 import { budgetSchema, type Budget, type BudgetInput, type BudgetKey } from './schema'
 
 function budgetURL(base: string, key: BudgetKey) {

@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { AssetRowAction, ListAssetActions } from '../row-action'
 import { showLoadBalancerRename } from './rename'
 import { canViewLoadBalancerConfiguration, showLoadBalancerConfiguration } from './view'

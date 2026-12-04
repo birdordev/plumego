@@ -1,7 +1,7 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import type { DetailField } from '../../../../shared/components/DetailFields'
+import { translate } from '@/shared/i18n/runtime'
+import type { DetailField } from '@/shared/components/DetailFields'
 import type { OperationDetail } from '../schema'
-import { databaseEngineName } from '../../../../shared/display/database'
+import { databaseEngineName } from '@/shared/display/database'
 
 const methodLabels = {
   Physical: () => translate('ui.database_manual_backup_physical'),

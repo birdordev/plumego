@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 
 export function HuaweiRecoveryModeFields() {
   const [mode, setMode] = useState('')

@@ -1,5 +1,5 @@
-import { projectPath } from '../../features/session/project'
-import type { Session } from '../../features/session/store'
+import { projectPath } from '@/features/session/project'
+import type { Session } from '@/features/session/store'
 
 export const isAdmin = ({ project }: Session) => project.role === 'admin'
 

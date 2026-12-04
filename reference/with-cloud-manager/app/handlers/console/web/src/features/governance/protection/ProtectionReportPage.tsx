@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState, type ReactNode } from 'react'
-import { requestErrorMessage } from '../../../shared/api/requests'
-import { useResourceRead } from '../../../shared/api/useResourceRead'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { useResourceRead } from '@/shared/api/useResourceRead'
 import { ProtectionFilters } from './ProtectionFilters'
 
 export type ProtectionPageProps = { base: string; filters: string; commitFilters: (filters: string) => string }

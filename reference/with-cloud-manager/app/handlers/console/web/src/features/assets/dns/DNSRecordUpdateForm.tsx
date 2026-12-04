@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { formatList } from '../../../shared/display/list'
-import { OperationForm } from '../../operations/forms/OperationForm'
+import { translate } from '@/shared/i18n/runtime'
+import { formatList } from '@/shared/display/list'
+import { OperationForm } from '@/features/operations/forms/OperationForm'
 import { dnsRecordTypes, dnsUpdateInputSchema, dnsValueLimit, dnsTXTCaps } from './schema'
 import type { DNSAsset, DNSRecord } from './types'
 

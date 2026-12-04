@@ -1,4 +1,4 @@
-import { translate } from '../../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { OperationDetail } from '../schema'
 import { DeploymentRegistration } from './DeploymentRegistration'
 import { DeploymentSummary } from './DeploymentSummary'

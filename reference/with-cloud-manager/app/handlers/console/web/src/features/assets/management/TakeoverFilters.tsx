@@ -1,5 +1,5 @@
-import { CollectionFilters } from '../../../shared/collection/CollectionFilters'
-import { translate } from '../../../shared/i18n/runtime'
+import { CollectionFilters } from '@/shared/collection/CollectionFilters'
+import { translate } from '@/shared/i18n/runtime'
 import { takeoverStatuses } from './TakeoverActivity'
 import { takeoverHistoryStates } from './takeover-api'
 

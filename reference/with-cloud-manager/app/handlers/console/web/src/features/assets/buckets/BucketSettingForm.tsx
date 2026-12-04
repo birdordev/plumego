@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { bucketVersioningLabels } from '../../../shared/display/bucket-settings'
-import { OperationForm } from '../../operations/forms/OperationForm'
+import { translate } from '@/shared/i18n/runtime'
+import { bucketVersioningLabels } from '@/shared/display/bucket-settings'
+import { OperationForm } from '@/features/operations/forms/OperationForm'
 
 type BucketVersioning = keyof typeof bucketVersioningLabels
 

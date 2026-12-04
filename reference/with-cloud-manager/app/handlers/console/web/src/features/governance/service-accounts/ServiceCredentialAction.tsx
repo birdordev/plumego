@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { ConsoleRequestError } from '../../../shared/api/requests'
-import { DetailForm } from '../../../shared/detail/DetailForm'
+import { translate } from '@/shared/i18n/runtime'
+import { ConsoleRequestError } from '@/shared/api/requests'
+import { DetailForm } from '@/shared/detail/DetailForm'
 import { issueServiceCredential, maxCredentialTTL, revokeServiceCredential, serviceCredentialInput, type ServiceCredential } from './api'
 
 export type CredentialAction = { kind: 'issue' } | { kind: 'rotate' | 'revoke'; id: string }

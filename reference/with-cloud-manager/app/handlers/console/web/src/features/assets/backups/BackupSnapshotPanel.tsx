@@ -1,9 +1,9 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useState, type ReactNode } from 'react'
-import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
-import { useResourceRead } from '../../../shared/api/useResourceRead'
-import { DetailFields } from '../../../shared/components/DetailFields'
-import { timestamp } from '../../../shared/display/time'
+import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
+import { useResourceRead } from '@/shared/api/useResourceRead'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { timestamp } from '@/shared/display/time'
 
 type Snapshot = {
   observed_at: string; window_start: string; window_end: string; total: number; next_offset?: number

@@ -1,4 +1,4 @@
-import type { Session } from '../../features/session/store'
+import type { Session } from '@/features/session/store'
 import { billingRoutes } from './billing'
 import { governanceRoutes } from './governance'
 import { operationRoutes } from './operations'

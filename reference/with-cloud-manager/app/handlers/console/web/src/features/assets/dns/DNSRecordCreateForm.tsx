@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { translate } from '../../../shared/i18n/runtime'
-import { OperationForm } from '../../operations/forms/OperationForm'
+import { translate } from '@/shared/i18n/runtime'
+import { OperationForm } from '@/features/operations/forms/OperationForm'
 import { dnsRecordTypes, dnsCreationInputSchema, dnsTXTCaps } from './schema'
 import type { DNSAsset } from './types'
 

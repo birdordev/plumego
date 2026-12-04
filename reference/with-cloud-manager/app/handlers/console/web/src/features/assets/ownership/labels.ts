@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 
 export const ownershipLabels = new Map([
   ['pending', translate('ui.asset_ownership_pending')],

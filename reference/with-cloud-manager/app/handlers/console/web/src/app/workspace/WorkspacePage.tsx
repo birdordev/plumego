@@ -1,7 +1,7 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { Suspense } from 'react'
-import type { Session } from '../../features/session/store'
-import { FeatureBoundary } from '../../shared/components/FeatureBoundary'
+import type { Session } from '@/features/session/store'
+import { FeatureBoundary } from '@/shared/components/FeatureBoundary'
 import type { ProjectPageLink } from '../routes/project-page'
 import { routes, type PageView } from '../routes/registry'
 

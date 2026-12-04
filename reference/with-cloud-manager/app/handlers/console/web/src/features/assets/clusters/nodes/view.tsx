@@ -1,8 +1,8 @@
 import { lazy, Suspense } from 'react'
-import { openDetail } from '../../../../shared/detail/store'
-import { translate } from '../../../../shared/i18n/runtime'
-import { projectURL } from '../../../session/project'
-import type { Asset } from '../../types'
+import { openDetail } from '@/shared/detail/store'
+import { translate } from '@/shared/i18n/runtime'
+import { projectURL } from '@/features/session/project'
+import type { Asset } from '@/features/assets/types'
 import type { ClusterAsset } from '../snapshot'
 
 const NodesPanel = lazy(() => import('./NodesPanel'))

@@ -1,8 +1,8 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import { DetailForm } from '../../../../shared/detail/DetailForm'
-import { formText } from '../../../../shared/detail/form-values'
-import type { Project } from '../../../session/store'
-import type { Asset } from '../../types'
+import { translate } from '@/shared/i18n/runtime'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { formText } from '@/shared/detail/form-values'
+import type { Project } from '@/features/session/store'
+import type { Asset } from '@/features/assets/types'
 import { transferReclaimedAsset } from './api'
 import type { Reclaim, TransferredOwnership } from './schema'
 

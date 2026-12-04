@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { maxRemoteProjectBindings, type Binding, type RemoteProjectKind } from './api'
 
 export type BindingDraft = Binding & { id: number }

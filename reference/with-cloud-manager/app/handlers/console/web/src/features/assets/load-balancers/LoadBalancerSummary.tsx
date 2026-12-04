@@ -1,5 +1,5 @@
-import { formatList } from '../../../shared/display/list'
-import { translate } from '../../../shared/i18n/runtime'
+import { formatList } from '@/shared/display/list'
+import { translate } from '@/shared/i18n/runtime'
 import type { LoadBalancerSummaryData } from './summary-schema'
 
 export function LoadBalancerSummary({ product, dns_name, private_addresses }: LoadBalancerSummaryData) {

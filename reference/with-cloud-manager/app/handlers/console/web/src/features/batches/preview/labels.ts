@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 export const reasons: Readonly<Partial<Record<string, string>>> = {
   ready: translate('ui.admissibility'),
   stale: translate('ui.instance_version_changed'),

@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
-import { openDetail } from '../../../shared/detail/store'
-import { translate } from '../../../shared/i18n/runtime'
+import { openDetail } from '@/shared/detail/store'
+import { translate } from '@/shared/i18n/runtime'
 
 const VMHistoryPanel = lazy(() => import('./VMHistoryPanel'))
 

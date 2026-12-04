@@ -1,8 +1,8 @@
-import { translate } from '../../../shared/i18n/runtime'
-import { requestErrorMessage } from '../../../shared/api/requests'
-import { useResourceRead } from '../../../shared/api/useResourceRead'
-import { DetailFields } from '../../../shared/components/DetailFields'
-import { timestamp } from '../../../shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { useResourceRead } from '@/shared/api/useResourceRead'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { timestamp } from '@/shared/display/time'
 import { statuses } from '../cold-migration/schema'
 import { readBatch } from './api'
 

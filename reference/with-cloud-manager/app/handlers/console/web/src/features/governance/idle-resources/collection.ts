@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import { assetId, time } from '../../../shared/api/fields'
-import { pageSchema } from '../../../shared/api/page'
-import { collectionReader } from '../../../shared/collection/read-page'
-import { createCollection } from '../../../shared/collection/store'
-import { request } from '../../session/client'
+import { assetId, time } from '@/shared/api/fields'
+import { pageSchema } from '@/shared/api/page'
+import { collectionReader } from '@/shared/collection/read-page'
+import { createCollection } from '@/shared/collection/store'
+import { request } from '@/features/session/client'
 
 const idleResource = z.object({
   account: z.string(),

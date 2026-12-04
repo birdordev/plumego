@@ -1,4 +1,4 @@
-import { request } from '../../../session/client'
+import { request } from '@/features/session/client'
 import { changeTicketSchema } from './schema'
 
 export function readChangeTicket(target: string, signal: AbortSignal) {

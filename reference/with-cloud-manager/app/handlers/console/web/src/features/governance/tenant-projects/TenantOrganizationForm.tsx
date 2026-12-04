@@ -1,7 +1,7 @@
-import { ConsoleRequestError } from '../../../shared/api/requests'
-import { DetailForm } from '../../../shared/detail/DetailForm'
-import { closeDetail, openDetail } from '../../../shared/detail/store'
-import { translate } from '../../../shared/i18n/runtime'
+import { ConsoleRequestError } from '@/shared/api/requests'
+import { DetailForm } from '@/shared/detail/DetailForm'
+import { closeDetail, openDetail } from '@/shared/detail/store'
+import { translate } from '@/shared/i18n/runtime'
 import { identifier } from './api'
 import { organizationInput, setOrganization, type TenantOrganization } from './organization-api'
 

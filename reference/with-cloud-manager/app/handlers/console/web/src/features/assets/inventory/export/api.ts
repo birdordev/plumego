@@ -1,5 +1,5 @@
-import { translate } from '../../../../shared/i18n/runtime'
-import { request } from '../../../session/client'
+import { translate } from '@/shared/i18n/runtime'
+import { request } from '@/features/session/client'
 
 export function assetCSVQuery(filters: string): string {
   const values = new URLSearchParams(filters)

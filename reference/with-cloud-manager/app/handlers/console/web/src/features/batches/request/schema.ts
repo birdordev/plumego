@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { account, assetId, revision } from '../../../shared/api/fields'
+import { account, assetId, revision } from '@/shared/api/fields'
 
 export const batchInputSchema = z.looseObject({
   items: z.array(z.looseObject({

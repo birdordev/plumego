@@ -1,4 +1,4 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 export const auditKinds: Readonly<Partial<Record<string, string>>> = {
   account: translate('ui.cloud_account'),
   project_access: translate('ui.project_members'),

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { revision, time } from '../../../shared/api/fields'
+import { revision, time } from '@/shared/api/fields'
 import { grantSchema } from '../schema'
 
 export const grantDetailSchema = grantSchema.extend({

@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { revision, time } from '../../../shared/api/fields'
-import { request } from '../../session/client'
+import { revision, time } from '@/shared/api/fields'
+import { request } from '@/features/session/client'
 
 const count = z.int().nonnegative()
 const readiness = z.object({

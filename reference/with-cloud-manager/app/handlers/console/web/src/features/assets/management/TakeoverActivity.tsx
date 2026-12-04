@@ -1,6 +1,6 @@
-import { requestErrorMessage } from '../../../shared/api/requests'
-import { DetailFields } from '../../../shared/components/DetailFields'
-import { translate } from '../../../shared/i18n/runtime'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { DetailFields } from '@/shared/components/DetailFields'
+import { translate } from '@/shared/i18n/runtime'
 import { type Takeover, type useManagementTakeover } from './takeover-api'
 import { TakeoverReviewForm } from './TakeoverReviewForm'
 

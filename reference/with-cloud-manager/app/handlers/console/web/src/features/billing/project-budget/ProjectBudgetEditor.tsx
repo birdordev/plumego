@@ -1,7 +1,7 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
-import { formText } from '../../../shared/detail/form-values'
+import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
+import { formText } from '@/shared/detail/form-values'
 import { projectBudgetInput, saveProjectBudget, type ProjectBudget } from './api'
 
 export function ProjectBudgetEditor({ target, budget, onSaved }: { target: string; budget?: ProjectBudget; onSaved: () => void }) {

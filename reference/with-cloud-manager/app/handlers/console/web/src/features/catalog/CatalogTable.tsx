@@ -1,8 +1,8 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { z } from 'zod'
 import type { catalogTemplateSchema } from './schema'
-import { RowAction } from '../../shared/components/RowAction'
-import { ConsoleTable } from '../../shared/components/ConsoleTable'
+import { RowAction } from '@/shared/components/RowAction'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { showCatalogTemplate } from './templates/detail'
 
 type Template = z.infer<typeof catalogTemplateSchema>

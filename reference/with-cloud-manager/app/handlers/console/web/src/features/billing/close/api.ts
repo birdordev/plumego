@@ -1,6 +1,6 @@
-import { ConsoleRequestError, requestErrorMessage } from '../../../shared/api/requests'
-import { translate } from '../../../shared/i18n/runtime'
-import { request } from '../../session/client'
+import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
+import { translate } from '@/shared/i18n/runtime'
+import { request } from '@/features/session/client'
 import { closeEvidenceSchema, closeManifestSchema } from './schema'
 
 export type CloseScope = { base: string; tenant: string; project: string }

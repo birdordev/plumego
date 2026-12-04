@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { time } from '../../../shared/api/fields'
+import { time } from '@/shared/api/fields'
 
 const action = z.string().regex(/^(?:[a-z][a-z0-9-]*|\*)$/).max(128)
 const actions = z.array(action).max(64).refine((values) =>

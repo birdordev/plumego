@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { request } from '../../../session/client'
+import { request } from '@/features/session/client'
 
 const revision = z.string().regex(/^(0|[1-9][0-9]{0,18})$/)
 export const editableModes = z.enum(['observe', 'platform', 'external'])

@@ -1,6 +1,6 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ConsoleRequestError } from '../../../shared/api/requests'
+import { ConsoleRequestError } from '@/shared/api/requests'
 import type { ClusterAsset, ClusterSnapshot, ClusterSnapshotReader } from './snapshot'
 
 export function useClusterSnapshot<T>(base: string, cluster: ClusterAsset, read: ClusterSnapshotReader<T>, label: string, signal: AbortSignal) {

@@ -1,4 +1,4 @@
-import { translate } from '../../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import type { BareMetalHardware } from './hardware-schema'
 
 export function bareMetalFirmwareText(firmware: BareMetalHardware['firmware']): string | undefined {

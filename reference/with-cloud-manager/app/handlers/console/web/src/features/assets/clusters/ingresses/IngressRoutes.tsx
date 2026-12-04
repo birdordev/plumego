@@ -1,6 +1,6 @@
-import { ConsoleTable } from '../../../../shared/components/ConsoleTable'
-import { formatNumber } from '../../../../shared/display/number'
-import { translate } from '../../../../shared/i18n/runtime'
+import { ConsoleTable } from '@/shared/components/ConsoleTable'
+import { formatNumber } from '@/shared/display/number'
+import { translate } from '@/shared/i18n/runtime'
 import type { IngressRoute } from './schema'
 
 const stateLabels = {

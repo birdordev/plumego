@@ -1,9 +1,9 @@
-import { translate } from '../../shared/i18n/runtime'
+import { translate } from '@/shared/i18n/runtime'
 import { useEffect, useRef, useState } from 'react'
-import { requestErrorMessage } from '../../shared/api/requests'
-import { downloadBlob } from '../../shared/api/download'
-import { request } from '../session/client'
-import { setWorkspaceNotice } from '../../shared/feedback/notice'
+import { requestErrorMessage } from '@/shared/api/requests'
+import { downloadBlob } from '@/shared/api/download'
+import { request } from '@/features/session/client'
+import { setWorkspaceNotice } from '@/shared/feedback/notice'
 import { auditCollection } from './collection'
 
 export function AuditExport() {

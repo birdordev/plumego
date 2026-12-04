@@ -1,7 +1,7 @@
 import type { z } from 'zod'
-import { translate } from '../../../shared/i18n/runtime'
-import { formText } from '../../../shared/detail/form-values'
-import { recoveryDatabaseNames } from '../../../shared/api/database-recovery'
+import { translate } from '@/shared/i18n/runtime'
+import { formText } from '@/shared/detail/form-values'
+import { recoveryDatabaseNames } from '@/shared/api/database-recovery'
 import type { databaseRestoreWindowsSchema } from './schema'
 
 type Snapshot = z.infer<typeof databaseRestoreWindowsSchema>

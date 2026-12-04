@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { useResourceRead } from '../../../../shared/api/useResourceRead'
-import { timestamp } from '../../../../shared/display/time'
-import { translate } from '../../../../shared/i18n/runtime'
+import { useResourceRead } from '@/shared/api/useResourceRead'
+import { timestamp } from '@/shared/display/time'
+import { translate } from '@/shared/i18n/runtime'
 import type { ClusterAsset } from '../snapshot'
 import { readWorkloadStatus } from './api'
 
