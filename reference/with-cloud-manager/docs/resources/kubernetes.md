@@ -221,7 +221,7 @@ cloud-manager assets cluster-namespace-policies TENANT PROJECT CLUSTER_UID \
 
 读取身份需要锚点命名空间的 `get`，以及白名单内各命名空间 `autoscaling` API 组的 `horizontalpodautoscalers` 和 `policy` API 组的 `poddisruptionbudgets` 的 `list`。采集使用 `autoscaling/v2` 和 `policy/v1`。在所属项目创建「Kubernetes 工作负载策略快照」计划，地域填站点名，目标填集群锚点 UID。
 
-从集群的「查看工作负载策略」查看 HPA 的伸缩目标、副本上下限和上报的当前及期望副本数。缺少代次确认或计数时，界面标记「当前版本待确认」，上报计数仍可供参考。伸缩目标来自该策略的配置引用。 [HPA API](https://kubernetes.io/docs/reference/kubernetes-api/autoscaling/horizontal-pod-autoscaler-v2/)
+从集群的「查看工作负载策略」查看 HPA 的伸缩目标、副本上下限和上报的当前及期望副本数。HPA 若缺少对象代次、控制器代次或计数，界面标记「当前版本待确认」，上报计数仍可供参考。伸缩目标来自该策略的配置引用。 [HPA API](https://kubernetes.io/docs/reference/kubernetes-api/autoscaling/horizontal-pod-autoscaler-v2/)
 
 PDB 展示 Pod 匹配范围、可用性阈值和不健康 Pod 驱逐策略。若选择器为 null，范围为零个 Pod。若为空对象，范围为命名空间内全部 Pod。带有标签条件的选择器只暴露匹配类型。只有上报状态的代次与当前对象代次一致且计数完整时，才展示健康数和可中断数。维护时以实时驱逐预检与 Kubernetes 驱逐 API 的结果为准。 [PDB API](https://kubernetes.io/docs/reference/kubernetes-api/policy/pod-disruption-budget-v1/) · [PDB 配置语义](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
 

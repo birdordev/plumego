@@ -222,6 +222,8 @@ cloud-manager preflight-cloud lab compute < approved-k3s.json > k3s-preflight.js
 
 签名核验按批准清单校验专项的顺序、数量、明确的对象计数和最低数量要求。门禁通过主库绑定接口复核账号仍归当前项目、凭据代次和绑定指纹一致。只读账号可直接验收。 [各专项的读取身份与权限](../resources/kubernetes.md#自建-kubernetes-和-k3s)
 
+临时集群可运行现场验收夹具，在同一 Kubernetes API Server 上核对只读预检、定时执行和项目快照。 [六类专项盘点现场验收](kubernetes.md#在临时集群验证六类专项盘点)
+
 ### 已纳管范围采样
 
 按批准的账号、地域和资源类型清单核对启用计划，分别为腾讯云、阿里云和华为云运行 `governance inventory-sample --scope-manifest`。留存批准清单和 NDJSON，归档版本、环境、账号作用域和发布负载。检查命令成功退出且末行 `threshold_met` 为 `true`，确认每个样本的范围指纹与预期一致。调度状态和就绪逾期提供每次观测的积压证据，采样间隔内的变化需要结合运行指标核对。

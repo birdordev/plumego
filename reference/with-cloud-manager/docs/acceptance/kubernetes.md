@@ -4,6 +4,33 @@
 
 [返回验收目录](../../acceptance.md)
 
+## 在临时集群验证六类专项盘点
+
+准备一个 API Server 绑定到本机回环 HTTPS 地址的专用 Kubernetes / K3s 集群，以及独立的 PostgreSQL 测试库。使用专用 kubeconfig 应用[只读权限清单](../../app/integration/cloud/testdata/kubernetes-site-inventory-access.yaml)和[资源清单](../../app/integration/cloud/testdata/kubernetes-site-inventory-resources.yaml)。七个 ServiceAccount 分别承担基础读取和六类专项读取。PV 读取权限限定到测试 PVC 对应的 PV。Pod 会触发集群控制器创建真实 EndpointSlice。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+
+隔离环境可将清单使用的 `rancher/mirrored-pause:3.10.2` 提前导入测试节点的容器运行时。 [K3s 镜像导入](https://docs.k3s.io/add-ons/import-images)
+
+在云管模块目录执行以下命令。先设置 `CLOUD_MANAGER_TEST_DATABASE_URL` 和 `KUBERNETES_TEST_KUBECONFIG`，后者指向临时集群专用 kubeconfig。
+
+```sh
+fixture_dir=$(mktemp -d)
+kubectl_live() {
+  kubectl --kubeconfig "$KUBERNETES_TEST_KUBECONFIG" --cache-dir "$fixture_dir/cache" "$@"
+}
+kubectl_live apply -f app/integration/cloud/testdata/kubernetes-site-inventory-access.yaml
+kubectl_live apply -f app/integration/cloud/testdata/kubernetes-site-inventory-resources.yaml
+kubectl_live -n cmp-k3s-acceptance rollout status deployment/acceptance-inventory --timeout=180s
+kubectl_live -n cmp-k3s-acceptance wait --for='jsonpath={.status.phase}=Bound' pvc/acceptance-claim --timeout=60s
+kubectl_live -n cmp-k3s-acceptance wait --for='jsonpath={.status.currentHealthy}=1' pdb/acceptance-pdb --timeout=60s
+kubectl_live -n cmp-k3s-acceptance wait --for='jsonpath={.status.used.pods}=1' resourcequota/acceptance-quota --timeout=60s
+fixture=$(python3 app/integration/cloud/testdata/kubernetes-site-inventory-fixture.py \
+  "$KUBERNETES_TEST_KUBECONFIG" "$fixture_dir/credentials")
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_INVENTORY_FIXTURE="$fixture" \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteInventory$' -v
+```
+
+生成器将短时令牌和对应 ServiceAccount UID 保存在私有目录，标准输出为夹具文件路径。测试运行实际预检和定时盘点，核对实时 RBAC 拒绝、PVC 与 PV 绑定、Service 及 Ingress 的端口和就绪后端、ResourceQuota、LimitRange、HPA、PDB，以及站点新鲜度和共享项目隔离。验收结束后清理专用集群、测试数据库和私有目录。 [专项预检清单格式](inventory-and-capacity.md#专项盘点预检)
+
 ## 在临时集群验证扩缩容
 
 在专用的 Kubernetes 或 K3s 测试集群应用 [验收清单](../../app/integration/cloud/testdata/kubernetes-site-scale.yaml)，等待 `cmp-k3s-acceptance` 命名空间下的 `acceptance-scale` 有一个 Ready 副本。清单为盘点和扩缩容分别创建 `inventory-reader`、`scale-writer` 两个 ServiceAccount。分别用 `kubectl create token` 签发短时令牌。验收使用真实 API Server 和本地测试 PostgreSQL。

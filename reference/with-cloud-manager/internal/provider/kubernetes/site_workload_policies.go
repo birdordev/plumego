@@ -97,18 +97,19 @@ func (s *Site) ReadClusterWorkloadPolicies(ctx context.Context, scope provider.S
 }
 
 func projectSiteAutoscaler(namespace string, doc siteAutoscalerDocument) (provider.ClusterWorkloadPolicy, error) {
+	generation, status := doc.Metadata.Generation, doc.Status
 	if !validSiteCollectionObject(doc.typeMeta, doc.Metadata.objectMeta, namespace, siteAutoscalerVersion, provider.WorkloadPolicyHPA) ||
-		doc.Metadata.Generation <= 0 || doc.Status.ObservedGeneration < 0 || doc.Status.ObservedGeneration > doc.Metadata.Generation {
+		generation < 0 || status.ObservedGeneration < 0 || (generation > 0 && status.ObservedGeneration > generation) {
 		return provider.ClusterWorkloadPolicy{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	minimum := int32(1)
 	if doc.Spec.MinReplicas != nil {
 		minimum = *doc.Spec.MinReplicas
 	}
-	ref, status := doc.Spec.Target, doc.Status
+	ref := doc.Spec.Target
 	return provider.ClusterWorkloadPolicy{
 		UID: doc.Metadata.UID, Namespace: namespace, Name: doc.Metadata.Name, Kind: provider.WorkloadPolicyHPA,
-		Observed: status.ObservedGeneration == doc.Metadata.Generation && status.CurrentReplicas != nil && status.DesiredReplicas != nil,
+		Observed: generation > 0 && status.ObservedGeneration == generation && status.CurrentReplicas != nil && status.DesiredReplicas != nil,
 		Autoscaler: &provider.PolicyAutoscaler{
 			TargetAPIVersion: ref.Version, TargetKind: ref.Kind, TargetName: ref.Name, MinReplicas: minimum, MaxReplicas: doc.Spec.MaxReplicas,
 			CurrentReplicas: status.CurrentReplicas, DesiredReplicas: status.DesiredReplicas,

@@ -1,0 +1,305 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cmp-k3s-acceptance-anchor
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cmp-k3s-acceptance
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: inventory-reader
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: node-reader
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: storage-reader
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: service-reader
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: ingress-reader
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: namespace-policy-reader
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: workload-policy-reader
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cmp-k3s-acceptance-anchor
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["cmp-k3s-acceptance-anchor"]
+    verbs: ["get"]
+  - nonResourceURLs: ["/version"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cmp-k3s-acceptance-anchor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cmp-k3s-acceptance-anchor
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: inventory-reader
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: node-reader
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: storage-reader
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: service-reader
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: ingress-reader
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: namespace-policy-reader
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: workload-policy-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cmp-k3s-acceptance-node-list
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cmp-k3s-acceptance-node-list
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cmp-k3s-acceptance-node-list
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: node-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cmp-k3s-acceptance-volume-get
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    resourceNames: ["cmp-k3s-acceptance-volume"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cmp-k3s-acceptance-volume-get
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cmp-k3s-acceptance-volume-get
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: storage-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: inventory-reader
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: inventory-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: inventory-reader
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: inventory-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: storage-reader
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: storage-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: storage-reader
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: storage-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: service-reader
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["list"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: service-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: service-reader
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: service-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: ingress-reader
+rules:
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["list"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: ingress-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ingress-reader
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: ingress-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: namespace-policy-reader
+rules:
+  - apiGroups: [""]
+    resources: ["resourcequotas", "limitranges"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: namespace-policy-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: namespace-policy-reader
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: namespace-policy-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: workload-policy-reader
+rules:
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["list"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: workload-policy-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: workload-policy-reader
+subjects:
+  - kind: ServiceAccount
+    namespace: cmp-k3s-acceptance
+    name: workload-policy-reader

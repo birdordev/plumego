@@ -1,0 +1,136 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: cmp-k3s-acceptance-volume
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: cmp-k3s-acceptance
+    name: acceptance-claim
+  hostPath:
+    path: /var/lib/rancher/k3s/storage/plumego-acceptance
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-claim
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: ""
+  volumeName: cmp-k3s-acceptance-volume
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-inventory
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: acceptance-inventory
+  template:
+    metadata:
+      labels:
+        app: acceptance-inventory
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: pause
+          image: rancher/mirrored-pause:3.10.2
+          resources:
+            requests:
+              cpu: 100m
+              memory: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-service
+spec:
+  selector:
+    app: acceptance-inventory
+  ports:
+    - name: test
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-ingress
+spec:
+  rules:
+    - host: inventory.example.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: acceptance-service
+                port:
+                  name: test
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-quota
+spec:
+  hard:
+    pods: "10"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-limit
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: "1"
+      defaultRequest:
+        cpu: 100m
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: acceptance-inventory
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  namespace: cmp-k3s-acceptance
+  name: acceptance-pdb
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: acceptance-inventory

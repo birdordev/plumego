@@ -55,7 +55,8 @@ func writeSiteWorkloadAutoscalers(t *testing.T, w http.ResponseWriter, r *http.R
 		"metrics":        []any{map[string]any{"external": map[string]any{"metric": workloadPolicyPrivate}}},
 	}
 	status := map[string]any{"observedGeneration": 2, "currentReplicas": 2, "desiredReplicas": 3}
-	switch r.URL.Query().Get("continue") {
+	cursor := r.URL.Query().Get("continue")
+	switch cursor {
 	case "":
 	case "autoscale+page":
 		name, next = "custom-scale", ""
@@ -73,10 +74,14 @@ func writeSiteWorkloadAutoscalers(t *testing.T, w http.ResponseWriter, r *http.R
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	metadata := workloadPolicyMetadata(name, namespace)
+	if cursor != "" {
+		delete(metadata, "generation")
+	}
 	writeWorkloadFixture(t, w, map[string]any{
 		"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscalerList",
 		"metadata": map[string]string{"resourceVersion": version, "continue": next},
-		"items":    []any{map[string]any{"metadata": workloadPolicyMetadata(name, namespace), "spec": spec, "status": status}},
+		"items":    []any{map[string]any{"metadata": metadata, "spec": spec, "status": status}},
 	})
 }
 

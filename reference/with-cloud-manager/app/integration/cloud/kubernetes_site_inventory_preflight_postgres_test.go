@@ -72,7 +72,7 @@ func TestAcceptanceKubernetesSiteInventoryPreflight(t *testing.T) {
 	}
 	run := func(project string, maxRequests int, approved []siteInventoryProbeSpec) siteInventoryPreflightReport {
 		t.Helper()
-		payload := siteInventoryPreflightManifest(t, project, identityRef, ref, maxRequests, approved)
+		payload := siteInventoryPreflightManifest(t, project, identityRef, ref, "v1.31.4+k3s1", []string{"allowed"}, maxRequests, approved)
 		var output bytes.Buffer
 		start := fixture.requests.Load()
 		err := commands.RunProjectCloudPreflight(t.Context(), identity.NewAccountAdmin(db), identity.Scope{Tenant: "tenant", Project: project},
@@ -143,13 +143,15 @@ func TestAcceptanceKubernetesSiteInventoryPreflight(t *testing.T) {
 	assertSiteInventoryPreflightHasNoWrites(t, db)
 }
 
-func siteInventoryPreflightManifest(t *testing.T, project, identityRef, ref string, maxRequests int, probes []siteInventoryProbeSpec) []byte {
+func siteInventoryPreflightManifest(t *testing.T, project, identityRef, ref, version string, namespaces []string,
+	maxRequests int, probes []siteInventoryProbeSpec,
+) []byte {
 	t.Helper()
 	payload, err := json.Marshal(map[string]any{"version": 3, "tenant": "tenant", "project": project, "cases": []any{map[string]any{
 		"name": "local-verified-readers", "provider": provider.KubernetesSite, "account": localKubeAccount, "credential_ref": ref,
 		"region": localKubeSite, "expected_identity": identityRef, "kind": provider.KubernetesCluster,
 		"minimum_objects": 1, "max_requests": maxRequests,
-		"kubernetes": map[string]any{"git_version": "v1.31.4+k3s1", "namespaces": []string{"allowed"}, "workload_probe": "list",
+		"kubernetes": map[string]any{"git_version": version, "namespaces": namespaces, "workload_probe": "list",
 			"minimum_workloads": 1, "inventory_probes": probes},
 	}}})
 	if err != nil {
