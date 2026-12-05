@@ -39,13 +39,14 @@ func (c *Client) PrepareLoadBalancerBackendAttach(ctx context.Context, scope pro
 		return provider.LoadBalancerBackendPlan{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return provider.LoadBalancerBackendPlan{BindingKey: backendAttachmentKey(target, endpoint), Apply: func(ctx context.Context) (string, error) {
-		switch c.name {
+		writer := c.writeRequestClient()
+		switch writer.name {
 		case provider.TencentCVM:
-			return c.attachTencentBackend(ctx, scope.Region, target, endpoint)
+			return writer.attachTencentBackend(ctx, scope.Region, target, endpoint)
 		case provider.AlibabaECS:
-			return c.attachAlibabaBackend(ctx, scope.Region, target, endpoint)
+			return writer.attachAlibabaBackend(ctx, scope.Region, target, endpoint)
 		case provider.HuaweiECS:
-			return c.attachHuaweiBackend(ctx, scope.Region, target, endpoint)
+			return writer.attachHuaweiBackend(ctx, scope.Region, target, endpoint)
 		default:
 			return "", &provider.Failure{Kind: provider.Unsupported}
 		}

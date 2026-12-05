@@ -49,20 +49,30 @@ func TestAcceptancePublicCloudLoadBalancerBackendWeight(t *testing.T) {
 
 func publicCloudBackendFixtures(t *testing.T, run func(*testing.T, *backendWeightFixture)) {
 	t.Helper()
+	for _, f := range newPublicCloudBackendFixtures() {
+		t.Run(f.product, func(t *testing.T) {
+			t.Parallel()
+			run(t, f)
+		})
+	}
+}
+
+func newPublicCloudBackendFixtures() []*backendWeightFixture {
+	var fixtures []*backendWeightFixture
 	for _, test := range []struct{ vendor, account, region, product, asset, group, member, other string }{
 		{provider.TencentCVM, "100000000001", "ap-guangzhou", "tencent-clb", "lb-fixture", "lbtg-fixture", "ins-weight", "ins-sibling"},
 		{provider.AlibabaECS, "1000000000000002", "cn-hangzhou", "alibaba-alb", "alb-fixture", "sgp-fixture", "i-weight", "i-sibling"},
 		{provider.AlibabaECS, "1000000000000002", "cn-hangzhou", "alibaba-nlb", "nlb-fixture", "sgp-fixture", "i-weight", "i-sibling"},
 		{provider.HuaweiECS, "1234567890abcdef1234567890abcdef", "cn-north-4", "huawei-elb", lbConfigurationHuaweiID, lbConfigurationHuaweiPool, "70000000-0000-4000-8000-000000000031", "70000000-0000-4000-8000-000000000032"},
 	} {
-		t.Run(test.product, func(t *testing.T) {
-			t.Parallel()
-			f := &backendWeightFixture{loadBalancerRenameFixture: loadBalancerRenameFixture{loadBalancerConfigurationFixture: loadBalancerConfigurationFixture{
-				vpcCreationFixture: vpcCreationFixture{vendor: test.vendor, account: test.account, region: test.region}, product: test.product, id: test.asset, group: test.group,
-			}}, member: test.member, other: test.other}
-			run(t, f)
-		})
+		fixtures = append(fixtures, &backendWeightFixture{loadBalancerRenameFixture: loadBalancerRenameFixture{
+			loadBalancerConfigurationFixture: loadBalancerConfigurationFixture{
+				vpcCreationFixture: vpcCreationFixture{vendor: test.vendor, account: test.account, region: test.region},
+				product:            test.product, id: test.asset, group: test.group,
+			},
+		}, member: test.member, other: test.other})
 	}
+	return fixtures
 }
 
 func (f *backendWeightFixture) memberKey(secret []byte, id, address string) string {

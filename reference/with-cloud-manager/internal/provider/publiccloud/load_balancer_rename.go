@@ -32,13 +32,14 @@ func (c *Client) PrepareLoadBalancerRename(ctx context.Context, scope provider.S
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return func(ctx context.Context) (string, error) {
-		switch c.name {
+		writer := c.writeRequestClient()
+		switch writer.name {
 		case provider.TencentCVM:
-			return c.renameTencentLoadBalancer(ctx, scope.Region, target)
+			return writer.renameTencentLoadBalancer(ctx, scope.Region, target)
 		case provider.AlibabaECS:
-			return c.renameAlibabaLoadBalancer(ctx, scope.Region, target)
+			return writer.renameAlibabaLoadBalancer(ctx, scope.Region, target)
 		case provider.HuaweiECS:
-			return c.renameHuaweiLoadBalancer(ctx, scope.Region, target)
+			return writer.renameHuaweiLoadBalancer(ctx, scope.Region, target)
 		default:
 			return "", &provider.Failure{Kind: provider.Unsupported}
 		}

@@ -23,13 +23,14 @@ func (c *Client) prepareLoadBalancerTargetGroupRename(ctx context.Context, scope
 		return nil, err
 	}
 	return func(ctx context.Context) (string, error) {
-		switch c.name {
+		writer := c.writeRequestClient()
+		switch writer.name {
 		case provider.TencentCVM:
-			return c.renameTencentTargetGroup(ctx, scope.Region, target)
+			return writer.renameTencentTargetGroup(ctx, scope.Region, target)
 		case provider.AlibabaECS:
-			return c.renameAlibabaTargetGroup(ctx, scope.Region, target)
+			return writer.renameAlibabaTargetGroup(ctx, scope.Region, target)
 		case provider.HuaweiECS:
-			return c.renameHuaweiTargetGroup(ctx, scope.Region, target)
+			return writer.renameHuaweiTargetGroup(ctx, scope.Region, target)
 		default:
 			return "", &provider.Failure{Kind: provider.Unsupported}
 		}

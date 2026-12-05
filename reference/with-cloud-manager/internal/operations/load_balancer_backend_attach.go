@@ -137,6 +137,9 @@ func checkLoadBalancerBackendAttach(ctx context.Context, tx *sql.Tx, w *work) (i
 
 func (s Store) processLoadBalancerBackendAttach(ctx context.Context, task mq.Task, w work, client provider.InstanceOperator, scope provider.Scope) (bool, error) {
 	scope.Kind = provider.LoadBalancer
+	if w.Status == "queued" {
+		client = s.guardPublicCloudWrite(task, &w, client)
+	}
 	attacher, ok := client.(provider.LoadBalancerBackendAttacher)
 	if !ok {
 		return false, s.endUnavailable(ctx, task, w)

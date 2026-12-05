@@ -103,10 +103,10 @@ func (c *Client) readAlibabaClassicBackendMember(ctx context.Context, scope prov
 		found = backendMemberRead{present: true, ready: true, weight: *row.Weight,
 			bindingKey: selector.bindingKey(reader),
 			setWeight: func(ctx context.Context, weight int) (string, error) {
-				return c.writeAlibabaClassicBackendMember(ctx, scope.Region, target.GroupID, "SetVServerGroupAttribute", selector, strconv.Itoa(weight))
+				return c.writeRequestClient().writeAlibabaClassicBackendMember(ctx, scope.Region, target.GroupID, "SetVServerGroupAttribute", selector, strconv.Itoa(weight))
 			},
 			detach: func(ctx context.Context) (string, error) {
-				return c.writeAlibabaClassicBackendMember(ctx, scope.Region, target.GroupID, "RemoveVServerGroupBackendServers", selector, "")
+				return c.writeRequestClient().writeAlibabaClassicBackendMember(ctx, scope.Region, target.GroupID, "RemoveVServerGroupBackendServers", selector, "")
 			}}
 	}
 	return found, nil

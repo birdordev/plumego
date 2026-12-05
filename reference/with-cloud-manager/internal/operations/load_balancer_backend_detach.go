@@ -116,6 +116,9 @@ func (s Store) recordBackendBinding(ctx context.Context, task mq.Task, action, b
 
 func (s Store) processLoadBalancerBackendDetach(ctx context.Context, task mq.Task, w work, client provider.InstanceOperator, scope provider.Scope) (bool, error) {
 	scope.Kind = provider.LoadBalancer
+	if w.Status == "queued" {
+		client = s.guardPublicCloudWrite(task, &w, client)
+	}
 	detacher, ok := client.(provider.LoadBalancerBackendDetacher)
 	if !ok {
 		return false, s.endUnavailable(ctx, task, w)

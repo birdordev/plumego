@@ -24,13 +24,14 @@ func (c *Client) prepareLoadBalancerListenerRename(ctx context.Context, scope pr
 		return nil, err
 	}
 	return func(ctx context.Context) (string, error) {
-		switch c.name {
+		writer := c.writeRequestClient()
+		switch writer.name {
 		case provider.TencentCVM:
-			return c.renameTencentListener(ctx, scope.Region, target)
+			return writer.renameTencentListener(ctx, scope.Region, target)
 		case provider.AlibabaECS:
-			return c.renameAlibabaListener(ctx, scope.Region, target)
+			return writer.renameAlibabaListener(ctx, scope.Region, target)
 		default:
-			return c.renameHuaweiListener(ctx, scope.Region, target)
+			return writer.renameHuaweiListener(ctx, scope.Region, target)
 		}
 	}, nil
 }

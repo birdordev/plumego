@@ -37,6 +37,8 @@ func checksPublicCloudWriteAtSend(kind provider.Kind, action string) bool {
 		return action == createElasticIP || action == releaseElasticIP || isElasticIPBinding(action)
 	case provider.DNSZone:
 		return isDNSRecordMutation(action)
+	case provider.LoadBalancer:
+		return isLoadBalancerRename(action) || action == setLoadBalancerBackendWeight
 	default:
 		return false
 	}

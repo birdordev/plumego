@@ -163,7 +163,7 @@ func (c *Client) readTencentBackendMember(ctx context.Context, region string, ta
 			return "", err
 		}
 		var result struct{ RequestId string }
-		if err := c.tencent(ctx, "clb", region, action, "2018-03-17", body, &result); err != nil {
+		if err := c.writeRequestClient().tencent(ctx, "clb", region, action, "2018-03-17", body, &result); err != nil {
 			return "", err
 		}
 		return loadBalancerRenameReceipt(result.RequestId)
@@ -251,7 +251,7 @@ func (c *Client) readAlibabaBackendMember(ctx context.Context, region string, ta
 			form = fields.Encode()
 		}
 		var result struct{ Code, JobId, ServerGroupId string }
-		if err := c.alibabaRPC(ctx, host, action, version, query, form, &result); err != nil {
+		if err := c.writeRequestClient().alibabaRPC(ctx, host, action, version, query, form, &result); err != nil {
 			return "", err
 		}
 		if result.Code != "" {
@@ -309,7 +309,7 @@ func (c *Client) readHuaweiBackendMember(ctx context.Context, region string, tar
 				return "", invalidLoadBalancerBackend()
 			}
 			req.Header.Set("X-Auth-Token", c.profile.IAMToken)
-			return "", c.request(req, nil, http.StatusNoContent)
+			return "", c.writeRequestClient().request(req, nil, http.StatusNoContent)
 		},
 		setWeight: func(ctx context.Context, weight int) (string, error) {
 			body, err := json.Marshal(map[string]map[string]int{"member": {"weight": weight}})
@@ -327,7 +327,7 @@ func (c *Client) readHuaweiBackendMember(ctx context.Context, region string, tar
 				RequestID string `json:"request_id"`
 				Member    huaweiELBMember
 			}
-			if err := c.request(req, &result); err != nil {
+			if err := c.writeRequestClient().request(req, &result); err != nil {
 				return "", err
 			}
 			member := result.Member
