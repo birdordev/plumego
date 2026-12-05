@@ -28,16 +28,17 @@ const liveKubernetesAnchor = "cmp-k3s-acceptance-anchor"
 const liveKubernetesWorkload = "acceptance-scale"
 
 type liveKubernetesFixture struct {
-	Reader            kubernetes.Config `json:"reader"`
-	WriterToken       string            `json:"writer_token"`
-	RestartWriter     string            `json:"restart_writer_token,omitempty"`
-	NodeReader        string            `json:"node_reader_token,omitempty"`
-	NodeWriter        string            `json:"node_writer_token,omitempty"`
-	DrainReader       string            `json:"drain_reader_token,omitempty"`
-	DrainWriter       string            `json:"drain_writer_token,omitempty"`
-	GitVersion        string            `json:"git_version"`
-	VerifyStatefulSet bool              `json:"verify_statefulset,omitempty"`
-	VerifyWatch       bool              `json:"verify_watch,omitempty"`
+	Reader               kubernetes.Config                 `json:"reader"`
+	WriterToken          string                            `json:"writer_token"`
+	WriterServiceAccount *kubernetes.ServiceAccountBinding `json:"writer_service_account,omitempty"`
+	RestartWriter        string                            `json:"restart_writer_token,omitempty"`
+	NodeReader           string                            `json:"node_reader_token,omitempty"`
+	NodeWriter           string                            `json:"node_writer_token,omitempty"`
+	DrainReader          string                            `json:"drain_reader_token,omitempty"`
+	DrainWriter          string                            `json:"drain_writer_token,omitempty"`
+	GitVersion           string                            `json:"git_version"`
+	VerifyStatefulSet    bool                              `json:"verify_statefulset,omitempty"`
+	VerifyWatch          bool                              `json:"verify_watch,omitempty"`
 }
 
 func TestAcceptanceLiveKubernetesSiteWorkloadScale(t *testing.T) {
@@ -96,10 +97,15 @@ func prepareLiveKubernetesWrite(t *testing.T, reader kubernetes.Config, action, 
 		Name: "Kubernetes acceptance", Config: reader}
 	profilePath := filepath.Join(t.TempDir(), "site.json")
 	saveWorkloadProfile(t, profilePath, profile)
-	site := prepareSiteWorkloadConnection(t, profile, profilePath, action, token)
-	allow := fmt.Sprintf(`{"rules":[{"region":%q,"action":%q}]}`, localKubeSite, action+"-workload")
-	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allow, http.StatusOK)
+	site := prepareSiteWorkloadConnection(t, profile, profilePath, action, token, nil)
+	allowLiveKubernetesWrite(t, site, action+"-workload")
 	return site
+}
+
+func allowLiveKubernetesWrite(t *testing.T, site siteWriteFixture, action string) {
+	t.Helper()
+	allow := fmt.Sprintf(`{"rules":[{"region":%q,"action":%q}]}`, localKubeSite, action)
+	scheduleResponse(t, site.api, http.MethodPut, siteRolloutPath, summaryAdmin, `"0"`, allow, http.StatusOK)
 }
 
 func enableLiveKubernetesScaleToZero(t *testing.T, site siteWriteFixture) {

@@ -20,6 +20,7 @@ import (
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
+	"with-cloud-manager/internal/provider/kubernetes"
 )
 
 const siteWriteAccountPath = projectBudgetRoot + "/cloud-accounts/" + localKubeAccount
@@ -242,10 +243,12 @@ func prepareSiteWorkloadWriter(t *testing.T, collector *workloadFixture, action 
 	case "cronjob":
 		token = cronJobWorkerToken
 	}
-	return prepareSiteWorkloadConnection(t, profile, path, action, token)
+	return prepareSiteWorkloadConnection(t, profile, path, action, token, nil)
 }
 
-func prepareSiteWorkloadConnection(t *testing.T, profile cloud.KubernetesSiteProfile, path, action, writerToken string) siteWriteFixture {
+func prepareSiteWorkloadConnection(t *testing.T, profile cloud.KubernetesSiteProfile, path, action, writerToken string,
+	writerAccount *kubernetes.ServiceAccountBinding,
+) siteWriteFixture {
 	t.Helper()
 	db, api := setupBillingSummary(t)
 	scheduleResponse(t, api, http.MethodPost, projectBudgetRoot+"/cloud-accounts", summaryAdmin, "",
@@ -264,6 +267,9 @@ func prepareSiteWorkloadConnection(t *testing.T, profile cloud.KubernetesSitePro
 	remote, _ := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
 	writer := cloud.ClusterWorkloadProfile{CloudIdentity: remote, CredentialRevision: profile.CredentialRevision, Config: profile.Config}
 	writer.Token, writer.TokenFile = "", writerTokenPath
+	if writerAccount != nil {
+		writer.ServiceAccount = writerAccount
+	}
 	switch action {
 	case "scale":
 		profile.ScaleWriter = writerPath

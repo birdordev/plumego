@@ -14,6 +14,7 @@ import (
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/services/cloud"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 )
 
@@ -90,6 +91,20 @@ func TestAcceptanceKubernetesSiteCronJobOperation(t *testing.T) {
 	if err := os.WriteFile(site.writerPath, writerProfile, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	input.Snapshot = refreshCronJobOperationSnapshot(t, site, "anchor-uid").Snapshot
+	input.Suspended = new(false)
+	resume := submitSiteWorkloadOperation(t, site.api, siteCronJobOperationRoute, "cronjob-resume", site.version, input, http.StatusAccepted)
+	approveSiteWorkload(t, site.api, resume.ID, siteReviewerToken, http.StatusOK)
+	waitWorkloadScale(t, site.db, resume.ID, "observing")
+	expediteWorkloadScale(t, site.db, resume.ID)
+	if reason := waitWorkloadScale(t, site.db, resume.ID, "succeeded"); reason != "cronjob_suspension_observed" {
+		t.Fatalf("the approved resume was not reconciled: %q", reason)
+	}
+	resource.assertState(t, 2, false, 9, resume.ID)
+}
+
+func refreshCronJobOperationSnapshot(t *testing.T, site siteWriteFixture, cluster string) inventory.ClusterWorkloadsPage {
+	t.Helper()
 	var profiles map[string]string
 	if err := cloud.LoadPrivateProfile(site.manifest, &profiles); err != nil {
 		t.Fatal(err)
@@ -103,16 +118,7 @@ func TestAcceptanceKubernetesSiteCronJobOperation(t *testing.T) {
 	waitSiteScheduleOutcome(t, site.db, schedule, "success")
 	stopInventory()
 	waitInventory()
-	input.Snapshot = readSiteWorkloads(t, site.api, siteWorkloadURL("anchor-uid"), http.StatusOK).Snapshot
-	input.Suspended = new(false)
-	resume := submitSiteWorkloadOperation(t, site.api, siteCronJobOperationRoute, "cronjob-resume", site.version, input, http.StatusAccepted)
-	approveSiteWorkload(t, site.api, resume.ID, siteReviewerToken, http.StatusOK)
-	waitWorkloadScale(t, site.db, resume.ID, "observing")
-	expediteWorkloadScale(t, site.db, resume.ID)
-	if reason := waitWorkloadScale(t, site.db, resume.ID, "succeeded"); reason != "cronjob_suspension_observed" {
-		t.Fatalf("the approved resume was not reconciled: %q", reason)
-	}
-	resource.assertState(t, 2, false, 9, resume.ID)
+	return readSiteWorkloads(t, site.api, siteWorkloadURL(cluster), http.StatusOK)
 }
 
 type cronJobWorkerFixture struct {
