@@ -151,8 +151,7 @@ func validRecoveryAdmissionPlan(manifest operationAdmissionManifest, report oper
 	}
 	for i, sample := range report.Samples {
 		request := manifest.Requests[i]
-		at := report.From.Add(time.Duration(i) * time.Second / time.Duration(manifest.Rate))
-		if sample.Case != request.Case || (sample.SentAt != nil && sample.SentAt.Before(at)) {
+		if sample.Case != request.Case || !manifest.matchesSchedule(i, sample) {
 			return false
 		}
 		if (sample.State == "accepted" || sample.State == "duplicate_receipt") &&

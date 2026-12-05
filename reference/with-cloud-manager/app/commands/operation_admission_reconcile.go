@@ -141,7 +141,7 @@ func planAdmissionReconciliation(base *url.URL, m operationAdmissionManifest, di
 			!operations.ValidOperationIdempotencyKey(request.Key) {
 			return nil, nil, errAdmissionReconcileSource
 		}
-		if sample.SentAt != nil && sample.SentAt.Before(client.From.Add(time.Duration(index)*time.Second/time.Duration(m.Rate))) {
+		if !m.matchesSchedule(index, sample) {
 			return nil, nil, errAdmissionReconcileSource
 		}
 		switch sample.State {

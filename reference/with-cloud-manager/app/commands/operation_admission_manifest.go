@@ -55,6 +55,20 @@ type operationAdmissionScope struct {
 	VolumeID     string        `json:"volume_id,omitempty"`
 }
 
+func (m operationAdmissionManifest) arrivalPlan(maximumP95 int) assetArrivalRate {
+	plan := AssetArrivalPlan(m.DurationSeconds, m.Rate, m.Workers, time.Duration(maximumP95)*time.Millisecond)
+	plan.dropElapsedSlots = true
+	return plan
+}
+
+func (m operationAdmissionManifest) scheduledAt(index int) time.Time {
+	return m.StartAt.Add(time.Duration(index) * time.Second / time.Duration(m.Rate))
+}
+
+func (m operationAdmissionManifest) matchesSchedule(index int, sample operationAdmissionSample) bool {
+	return sample.SentAt == nil || !sample.SentAt.Before(m.scheduledAt(index))
+}
+
 func readOperationAdmissionManifest(input io.Reader, base *url.URL, tenant, project string) (operationAdmissionManifest, string, error) {
 	var manifest operationAdmissionManifest
 	data, err := projecthttp.ReadInput(input, maxOperationAdmissionManifest)

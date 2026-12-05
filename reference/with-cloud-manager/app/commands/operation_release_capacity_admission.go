@@ -4,7 +4,6 @@ import (
 	"math"
 	"net/url"
 	"slices"
-	"time"
 )
 
 type releaseCapacityAdmissionArchivePolicy struct {
@@ -36,7 +35,7 @@ func releaseAdmissionReceipts(report operationAdmissionReport, base *url.URL, po
 	for _, c := range manifest.Cases {
 		maxP95 = max(maxP95, c.MaxP95MS)
 	}
-	plan := AssetArrivalPlan(manifest.DurationSeconds, manifest.Rate, manifest.Workers, time.Duration(maxP95)*time.Millisecond)
+	plan := manifest.arrivalPlan(maxP95)
 	if !matchesCapacityBase(report.APIBase, base) || report.Version != 1 ||
 		report.Tenant != policy.Tenant || report.Project != policy.Project || report.ManifestSHA256 != window.AdmissionWorkloadSHA256 ||
 		!report.From.Equal(window.From) || !report.Until.Equal(window.Until) || report.FinishedAt.After(policy.Until) ||
@@ -48,14 +47,14 @@ func releaseAdmissionReceipts(report operationAdmissionReport, base *url.URL, po
 	receipts := make(map[[3]string][]releaseCapacityReceipt)
 	for i, request := range manifest.Requests {
 		sample := &report.Samples[i]
-		at := window.From.Add(time.Duration(i) * time.Second / time.Duration(manifest.Rate))
+		at := manifest.scheduledAt(i)
 		if sample.Case != request.Case || sample.State != "accepted" || len(sample.OperationIDs) != len(request.Expected) ||
 			(request.Command == "submit-batch" && !releaseIdentifier(sample.BatchID)) ||
 			(request.Command != "submit-batch" && sample.BatchID != "") {
 			return nil, false
 		}
 		observedAt, valid := observedAdmissionResponse(report, i, *sample)
-		if !valid || sample.SentAt.Before(at) || math.Abs(sample.QueueMS-durationMS(sample.SentAt.Sub(at))) > 0.001 {
+		if !valid || !manifest.matchesSchedule(i, *sample) || math.Abs(sample.QueueMS-durationMS(sample.SentAt.Sub(at))) > 0.001 {
 			return nil, false
 		}
 		sample.rtt = observedAt.Sub(*sample.SentAt)

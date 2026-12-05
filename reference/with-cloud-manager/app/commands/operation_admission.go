@@ -82,8 +82,7 @@ func runOperationAdmission(ctx context.Context, base *url.URL, tenant, project, 
 	if !time.Now().Before(from) {
 		return errors.New("operation admission workload start must be in the future")
 	}
-	arrivals := AssetArrivalPlan(manifest.DurationSeconds, manifest.Rate, manifest.Workers, time.Duration(maximumP95)*time.Millisecond)
-	arrivals.dropElapsedSlots = true
+	arrivals := manifest.arrivalPlan(maximumP95)
 	report := operationAdmissionReport{APIBase: base.String(), APIRevision: manifest.APIRevision, Version: 1, Tenant: tenant, Project: project, ManifestSHA256: digest, From: from, Until: until,
 		Rate: manifest.Rate, Workers: manifest.Workers, QueueLimit: arrivals.waiting, Samples: make([]operationAdmissionSample, len(plans))}
 	for i, req := range manifest.Requests {
