@@ -520,6 +520,8 @@ cloud-manager operations check-release-plan lab compute --policy approved-policy
 
 报告须在批准窗口内完成，且结束时间不晚于本次主库快照。命令核对已批准的全部批次、候选构建、凭据绑定和恢复代次，并按用例的 `target.resource_kind` 或顶层 `resource_kind` 检查资源覆盖。缺少类型时报告 `rollout_preflight_kind_unverified`。镜像复制分别检查源端和目标端的 `image`。结果记录在 `rollout_preflight_verified` 与 `cloud_preflight`，缺项报告对应的用例、账号和地域。未传入预检索引时仅运行规则核对。演练结束后运行 `verify-release`，核对实际派发、收敛结果和签名归档。
 
+传入预检索引并通过归档和规则检查后，`check-release-plan` 在返回通过前复核放量规则和站点账号绑定。窗口已关闭、候选 API 版本变化、最新读数不可用或规则与账号绑定发生变化时，命令返回失败，`rollout_preflight_verified` 为 `false`，原因记录在 `issues`。成功报告的 `as_of` 使用最终放量快照时间。
+
 `require_rollout_coverage` 与 `require_api_revision` 一起启用。`verify-release` 使用同一只读项目凭据，读取 `/v1/tenants/{tenant}/projects/{project}/operation-rollout`。快照覆盖腾讯云、阿里云和华为云当前启写的项目自有账号及可写共享账号，采用数据库时间。API 在读取授权和账号状态前确认 PostgreSQL 连接已退出备库恢复模式。连接到热备时返回 503，核验报告 `rollout_snapshot_unverified`。项目上限为 128 个账号、4,096 条规则。超出时 API 返回 422，核验失败。
 
 每条生效规则都须对应通过核验的成功用例，按厂商、账号、地域、动作精确匹配。操作的 `rollout_binding` 须同时匹配当前策略版本和凭据版本，事件账本须有唯一的首次派发记录。未登记策略的启写账号返回 `rollout_allowlist_missing`。已显式冻结的账号允许保留零条规则。未覆盖的规则返回 `rollout_scope_unverified`，缺少或不匹配的版本返回 `rollout_revision_unverified`。用例缺少唯一派发时返回 `rollout_dispatch_unverified`。

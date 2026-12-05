@@ -14,6 +14,7 @@ import (
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/operations"
 )
 
 const releasePlanMaxClockSkew = 30 * time.Second
@@ -110,7 +111,10 @@ func checkOperationReleasePlan(ctx context.Context, base *url.URL, policy operat
 	}
 	revision := &releaseRevisionTransport{next: transport, expected: policy.Revision}
 	project := base.JoinPath("v1", "tenants", url.PathEscape(policy.Tenant), "projects", url.PathEscape(policy.Project))
-	snapshot := readBoundReleaseRollout(ctx, project, policy, token, revision)
+	readRollout := func() *operations.ProjectRolloutSnapshot {
+		return readBoundReleaseRollout(ctx, project, policy, token, revision)
+	}
+	snapshot := readRollout()
 	report.APIRevisionVerified = revision.verified()
 	if snapshot == nil {
 		code := "rollout_snapshot_unverified"
@@ -121,30 +125,74 @@ func checkOperationReleasePlan(ctx context.Context, base *url.URL, policy operat
 		return report
 	}
 	report.AsOf, report.Recovery = &snapshot.AsOf, snapshot.Recovery
-	observed := time.Now().UTC()
+	issue := releasePlanSnapshotTimeIssue(snapshot.AsOf, started, policy.Until)
 	switch {
-	case !snapshot.AsOf.Before(policy.Until) || !observed.Before(policy.Until):
-		report.Issues = append(report.Issues, releaseRolloutIssue{Code: "release_plan_window_closed"})
-	case snapshot.AsOf.Before(started.Add(-releasePlanMaxClockSkew)) || snapshot.AsOf.After(observed.Add(releasePlanMaxClockSkew)):
-		report.Issues = append(report.Issues, releaseRolloutIssue{Code: "rollout_snapshot_outside_read_window"})
+	case issue != "":
+		report.Issues = append(report.Issues, releaseRolloutIssue{Code: issue})
 	case snapshot.Recovery.Frozen:
 		report.Issues = append(report.Issues, releaseRolloutIssue{Code: "rollout_recovery_frozen"})
 	default:
 		planned.compare(snapshot, &report.releaseRolloutCoverage)
 		if preflight != nil {
-			preflight.verify(policy, snapshot, planned, &report,
-				func(accounts []string, minimum time.Time) *identity.ProjectAccountBindingEvidence {
+			inventoryReads := releasePreflightInventoryReads{
+				read: func(accounts []string, minimum time.Time) *identity.ProjectAccountBindingEvidence {
 					evidence := readReleasePreflightBindings(ctx, project, policy, token, revision, accounts, minimum)
-					observed := time.Now().UTC()
-					if evidence == nil || !evidence.AsOf.Before(policy.Until) || !observed.Before(policy.Until) ||
-						evidence.AsOf.After(observed.Add(releasePlanMaxClockSkew)) {
+					if evidence == nil || releasePlanSnapshotTimeIssue(evidence.AsOf, started, policy.Until) != "" {
 						return nil
 					}
 					return evidence
-				})
+				}}
+			preflight.verify(policy, snapshot, planned, &report, inventoryReads.observe)
+			if len(report.Issues) == 0 && *report.RolloutPreflightVerified {
+				latest := readRollout()
+				issue := recheckReleasePlanSnapshot(snapshot, latest, started, policy.Until, revision, &inventoryReads)
+				if issue == "" {
+					report.AsOf = &latest.AsOf
+				} else {
+					report.Issues = append(report.Issues, releaseRolloutIssue{Code: issue})
+					*report.RolloutPreflightVerified = false
+				}
+			}
 			report.APIRevisionVerified = revision.verified()
 		}
 	}
 	report.Passed = len(report.Issues) == 0 && (report.RolloutPreflightVerified == nil || *report.RolloutPreflightVerified)
 	return report
+}
+
+func releasePlanSnapshotTimeIssue(asOf, started, until time.Time) string {
+	observed := time.Now().UTC()
+	switch {
+	case !asOf.Before(until) || !observed.Before(until):
+		return "release_plan_window_closed"
+	case asOf.Before(started.Add(-releasePlanMaxClockSkew)) || asOf.After(observed.Add(releasePlanMaxClockSkew)):
+		return "rollout_snapshot_outside_read_window"
+	default:
+		return ""
+	}
+}
+
+func recheckReleasePlanSnapshot(first, latest *operations.ProjectRolloutSnapshot, started, until time.Time,
+	revision *releaseRevisionTransport, inventory *releasePreflightInventoryReads,
+) string {
+	if latest == nil {
+		if revision.hasRejected() {
+			return "api_revision_unverified"
+		}
+		return "rollout_snapshot_unverified"
+	}
+	if issue := releasePlanSnapshotTimeIssue(latest.AsOf, started, until); issue != "" {
+		return issue
+	}
+	if !sameReleaseRollout(first, latest) {
+		return "rollout_snapshot_changed"
+	}
+	issue := inventory.recheck(latest)
+	if revision.hasRejected() {
+		return "api_revision_unverified"
+	}
+	if !time.Now().Before(until) {
+		return "release_plan_window_closed"
+	}
+	return issue
 }

@@ -6,17 +6,20 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
 
 func TestCheckReleasePlanPreflight(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
-		name, batchIssue, scopeIssue string
+		name, batchIssue, scopeIssue, finalIssue string
 	}{
 		{name: "three-clouds"},
 		{name: "target-kind"},
@@ -30,10 +33,45 @@ func TestCheckReleasePlanPreflight(t *testing.T) {
 		{name: "incomplete-window", batchIssue: "cloud_preflight_report_mismatch", scopeIssue: "rollout_preflight_scope_unverified"},
 		{name: "tampered-report", batchIssue: "cloud_preflight_archive_unverified", scopeIssue: "rollout_preflight_scope_unverified"},
 		{name: "wrong-index-policy"},
+		{name: "rollout changes during preflight", finalIssue: "rollout_snapshot_changed"},
+		{name: "standby during final rollout read", finalIssue: "rollout_snapshot_unverified"},
+		{name: "older final rollout snapshot", finalIssue: "rollout_snapshot_changed"},
+		{name: "final rollout outside read window", finalIssue: "rollout_snapshot_outside_read_window"},
+		{name: "final rollout after window closure", finalIssue: "release_plan_window_closed"},
+		{name: "candidate revision changes", finalIssue: "api_revision_unverified"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := releasePlanPreflightFixture(t, tc.name)
-			server := serveReleaseFixture(t, f, nil)
+			var reads atomic.Int32
+			if tc.name == "candidate revision changes" {
+				f.headers = func(_ *http.Request, h http.Header) {
+					if reads.Load() == 2 {
+						h.Set(models.BuildRevisionHeader, strings.Repeat("f", 40))
+						return
+					}
+					h.Set(models.BuildRevisionHeader, f.policy.Revision)
+				}
+			}
+			server := serveReleaseFixture(t, f, func(_ *http.Request, data any) (int, any) {
+				snapshot, ok := data.(operations.ProjectRolloutSnapshot)
+				if !ok || reads.Add(1) != 2 {
+					return http.StatusOK, data
+				}
+				switch tc.name {
+				case "rollout changes during preflight":
+					snapshot.Recovery = &dbschema.OperationRecoveryState{Generation: 1, Frozen: true}
+				case "standby during final rollout read":
+					return http.StatusServiceUnavailable, nil
+				case "older final rollout snapshot":
+					snapshot.AsOf = snapshot.AsOf.Add(-time.Second)
+				case "final rollout outside read window":
+					snapshot.AsOf = snapshot.AsOf.Add(time.Minute)
+				case "final rollout after window closure":
+					snapshot.AsOf = f.policy.Until
+				}
+				return http.StatusOK, snapshot
+			})
 			public, _ := fixtureReceiptLossWitnessKey(t)
 			f.policy.APIBase, f.policy.ReviewerPublicKey = server.URL+"/prefix", hex.EncodeToString(public)
 			raw := marshalReleasePreflightFixture(t, f.policy)
@@ -57,7 +95,7 @@ func TestCheckReleasePlanPreflight(t *testing.T) {
 			if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil {
 				t.Fatalf("could not read plan report: %v, %v", decodeErr, err)
 			}
-			passed := tc.scopeIssue == ""
+			passed := tc.scopeIssue == "" && tc.finalIssue == ""
 			if report.RolloutPreflightVerified == nil || *report.RolloutPreflightVerified != passed || report.Passed != passed ||
 				(err == nil) != passed || len(report.CloudPreflight) != len(f.cloudPreflight) || report.CloudPreflight[2].Issue != tc.batchIssue ||
 				strings.Contains(output.String(), "private/") || strings.Contains(output.String(), "100000000001") {
@@ -66,6 +104,11 @@ func TestCheckReleasePlanPreflight(t *testing.T) {
 			if passed {
 				if len(report.Issues) != 0 {
 					t.Fatalf("verified plan had issues: %+v", report.Issues)
+				}
+			} else if tc.finalIssue != "" {
+				if len(report.Issues) != 1 || report.Issues[0].Code != tc.finalIssue || reads.Load() != 2 ||
+					report.APIRevisionVerified == (tc.finalIssue == "api_revision_unverified") {
+					t.Fatalf("unexpected final rollout check: %+v, reads=%d", report, reads.Load())
 				}
 			} else {
 				wantIssues := 1

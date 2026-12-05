@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -116,6 +117,8 @@ func TestAcceptanceReleasePlanWithCollectedPreflight(t *testing.T) {
 		{Name: siteBatch.Name, ManifestSHA256: siteBatch.Manifest.SHA256},
 	}
 	revision := f.policy.Revision
+	var siteReads atomic.Int32
+	var rotateSiteAfterRead atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+token {
 			t.Errorf("unexpected preflight verification request")
@@ -135,6 +138,11 @@ func TestAcceptanceReleasePlanWithCollectedPreflight(t *testing.T) {
 				return
 			}
 			snapshot, err = identity.NewAccountAdmin(db).ReadAccountBindingEvidence(r.Context(), token, scope, requested)
+			siteReads.Add(1)
+			if err == nil && rotateSiteAfterRead.Swap(false) {
+				_, err = db.ExecContext(r.Context(), `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
+					WHERE tenant_id=$1 AND account_id=$2`, scope.Tenant, site.Account)
+			}
 		default:
 			t.Errorf("unexpected preflight request path: %s", r.URL.Path)
 			w.WriteHeader(http.StatusBadRequest)
@@ -161,8 +169,16 @@ func TestAcceptanceReleasePlanWithCollectedPreflight(t *testing.T) {
 	args := []string{"check-release-plan", "lab", "compute", "--policy", policyFile, "--preflight-index", indexFile, "--artifacts", f.root}
 	var out bytes.Buffer
 	if err := RunOperationsClient(ctx, args, server.URL, token, nil, &out, server.Client().Transport); err != nil ||
-		!strings.Contains(out.String(), `"rollout_preflight_verified":true`) {
+		!strings.Contains(out.String(), `"rollout_preflight_verified":true`) || siteReads.Load() != 2 {
 		t.Fatalf("collected preflight rejected: %s %v", out.String(), err)
+	}
+	out.Reset()
+	siteReads.Store(0)
+	rotateSiteAfterRead.Store(true)
+	if err := RunOperationsClient(ctx, args, server.URL, token, nil, &out, server.Client().Transport); err == nil ||
+		!strings.Contains(out.String(), `"rollout_preflight_verified":false`) ||
+		!strings.Contains(out.String(), "cloud_preflight_binding_snapshot_changed") || siteReads.Load() != 2 {
+		t.Fatalf("changed site account passed final plan check: %s %v", out.String(), err)
 	}
 	exec(`UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1 WHERE tenant_id='lab'`)
 	out.Reset()
