@@ -62,7 +62,7 @@ func (c *Client) ReadHardwareObservation(parent context.Context, scope provider.
 	if err != nil {
 		return HardwareObservation{}, err
 	}
-	managers, err := relativeLink(root.Managers.ID)
+	managers, err := c.sameOriginLink(root.Managers.ID)
 	systemsPath := strings.TrimSuffix(systems, "/")
 	if err != nil || managers.RawQuery != "" || systemsPath != strings.TrimSuffix(c.systems, "/") || !provider.ValidRedfishProtocolVersion(root.Version) {
 		return HardwareObservation{}, invalidResponse()
@@ -126,7 +126,7 @@ func (c *Client) observeManagers(ctx context.Context, collection string, resourc
 	paths := make([]string, 0, len(links))
 	prefix := collection + "/"
 	for _, candidate := range links {
-		target, err := relativeLink(candidate.ID)
+		target, err := c.sameOriginLink(candidate.ID)
 		if err != nil || target.RawQuery != "" {
 			return nil, invalidResponse()
 		}
@@ -154,7 +154,7 @@ func (c *Client) observeManager(ctx context.Context, path, systemPath string) (m
 	if err := c.get(ctx, &url.URL{Path: path}, &manager); err != nil {
 		return managerObservation{}, err
 	}
-	self, err := relativeLink(manager.ID)
+	self, err := c.sameOriginLink(manager.ID)
 	if err != nil || self.RawQuery != "" || strings.TrimSuffix(self.Path, "/") != path || !managerType.MatchString(manager.Schema) {
 		return managerObservation{}, invalidResponse()
 	}
@@ -167,7 +167,7 @@ func (c *Client) observeManager(ctx context.Context, path, systemPath string) (m
 	}
 	matches := 0
 	for _, candidate := range manager.Links.Servers {
-		target, err := relativeLink(candidate.ID)
+		target, err := c.sameOriginLink(candidate.ID)
 		if err != nil || target.RawQuery != "" {
 			return managerObservation{}, invalidResponse()
 		}

@@ -119,8 +119,8 @@ func inventoryEventKey(record map[string]json.RawMessage) (string, error) {
 	if err != nil || uri == "" {
 		return "", err
 	}
-	target, err := relativeLink(uri)
-	if err != nil || target.RawQuery != "" || strings.ContainsRune(uri, '#') {
+	target, err := parseRedfishLink(uri)
+	if err != nil || target.IsAbs() || target.Host != "" || target.RawQuery != "" {
 		return "", ErrInvalidEventDelivery
 	}
 	path := strings.TrimSuffix(target.Path, "/")

@@ -165,7 +165,7 @@ func (c *Client) walkSystems(ctx context.Context, observe func(*url.URL, system)
 			expected = *list.Count
 		}
 		for _, member := range list.Members {
-			resource, err := relativeLink(member.ID)
+			resource, err := c.sameOriginLink(member.ID)
 			if err != nil || resource.RawQuery != "" {
 				return invalidResponse()
 			}

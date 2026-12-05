@@ -146,7 +146,7 @@ func (c *Client) verifyServiceRoot(root serviceRoot) (string, error) {
 	if !strings.EqualFold(root.UUID, c.config.UUID) {
 		return "", &provider.Failure{Kind: provider.Unauthorized}
 	}
-	systems, err := relativeLink(root.Systems.ID)
+	systems, err := c.sameOriginLink(root.Systems.ID)
 	if err != nil || systems.RawQuery != "" {
 		return "", invalidResponse()
 	}
@@ -187,18 +187,10 @@ func newTransport(endpoint *url.URL, ca string, networks siteendpoint.Policy) (*
 		MaxIdleConnsPerHost: 2, ForceAttemptHTTP2: true}, nil
 }
 
-func relativeLink(value string) (*url.URL, error) {
-	target, err := parseRedfishLink(value)
-	if err != nil || target.IsAbs() || target.Host != "" {
-		return nil, invalidResponse()
-	}
-	return target, nil
-}
-
 func parseRedfishLink(value string) (*url.URL, error) {
 	target, err := url.Parse(value)
 	if err != nil || len(value) > 2048 || target.User != nil ||
-		target.Opaque != "" || target.Fragment != "" || strings.Contains(target.EscapedPath(), "%") || target.ForceQuery ||
+		target.Opaque != "" || strings.ContainsRune(value, '#') || strings.Contains(target.EscapedPath(), "%") || target.ForceQuery ||
 		!strings.HasPrefix(target.Path, rootPath) || target.Path == rootPath || strings.Contains(target.Path, "\\") {
 		return nil, invalidResponse()
 	}
@@ -212,7 +204,7 @@ func parseRedfishLink(value string) (*url.URL, error) {
 
 func (c *Client) sameOriginLink(value string) (*url.URL, error) {
 	target, err := parseRedfishLink(value)
-	if err != nil || strings.ContainsRune(value, '#') {
+	if err != nil {
 		return nil, invalidResponse()
 	}
 	if target.IsAbs() && (target.Scheme != "https" || target.Host == "") {

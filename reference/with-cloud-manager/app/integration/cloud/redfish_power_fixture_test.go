@@ -19,15 +19,17 @@ const powerManagerPath = "/redfish/v1/Managers/fixture"
 type redfishReadHook func(context.Context, string) error
 
 type redfishPowerFixture struct {
-	requests                                atomic.Int32
-	on, drop, unsafeTarget, revoke, pending atomic.Bool
-	writes                                  atomic.Int32
-	pxeWrites                               atomic.Int32
-	bootMode                                atomic.Int32
-	weakETag, pxeConflict, dropPXE          atomic.Bool
-	asyncReceipt                            atomic.Bool
-	revokeApproval                          func() error
-	readHook                                atomic.Pointer[redfishReadHook]
+	requests                       atomic.Int32
+	on, drop, revoke, pending      atomic.Bool
+	targetOverride                 atomic.Pointer[string]
+	authorityLinks                 bool
+	writes                         atomic.Int32
+	pxeWrites                      atomic.Int32
+	bootMode                       atomic.Int32
+	weakETag, pxeConflict, dropPXE atomic.Bool
+	asyncReceipt                   atomic.Bool
+	revokeApproval                 func() error
+	readHook                       atomic.Pointer[redfishReadHook]
 }
 
 func (f *redfishPowerFixture) changeDuringRead(db *sql.DB, operationID, path string, change func(context.Context) error) {
@@ -51,13 +53,18 @@ func (f *redfishPowerFixture) changeDuringRead(db *sql.DB, operationID, path str
 func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	f.requests.Add(1)
 	w.Header().Set("Content-Type", "application/json")
+	var origin, authority string
+	if f.authorityLinks {
+		authority = "//" + r.Host
+		origin = "https:" + authority
+	}
 	if r.URL.Path == "/redfish/v1/" {
 		if r.Header.Get("Authorization") != "" {
 			t.Error("credentials sent before verification")
 		}
 		f.respond(t, w, map[string]any{"UUID": powerBMC, "RedfishVersion": "1.18.0",
 			"Links":   map[string]any{"Sessions": map[string]string{"@odata.id": fixtureSessionCollection}},
-			"Systems": map[string]string{"@odata.id": "/redfish/v1/Systems"}, "Managers": map[string]string{"@odata.id": "/redfish/v1/Managers"}})
+			"Systems": map[string]string{"@odata.id": origin + "/redfish/v1/Systems"}, "Managers": map[string]string{"@odata.id": authority + "/redfish/v1/Managers"}})
 		return
 	}
 	if user, pass, ok := r.BasicAuth(); !ok || pass != "fake-password" ||
@@ -74,12 +81,12 @@ func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http
 	}
 	switch r.URL.Path {
 	case powerManagerPath:
-		f.respond(t, w, map[string]any{"@odata.id": powerManagerPath, "@odata.type": "#Manager.v1_20_0.Manager",
+		f.respond(t, w, map[string]any{"@odata.id": origin + powerManagerPath, "@odata.type": "#Manager.v1_20_0.Manager",
 			"ManagerType": "BMC", "FirmwareVersion": "7.3.1", "Links": map[string]any{
-				"ManagerForServers": []map[string]string{{"@odata.id": powerSystemPath}},
+				"ManagerForServers": []map[string]string{{"@odata.id": authority + powerSystemPath}},
 			}})
 	case "/redfish/v1/Systems":
-		f.respond(t, w, map[string]any{"Members@odata.count": 1, "Members": []map[string]string{{"@odata.id": powerSystemPath}}})
+		f.respond(t, w, map[string]any{"Members@odata.count": 1, "Members": []map[string]string{{"@odata.id": authority + powerSystemPath}}})
 	case powerSystemPath:
 		if r.Method == http.MethodPatch {
 			f.patchPXE(t, w, r)
@@ -94,9 +101,9 @@ func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http
 		if f.on.Load() {
 			power = "On"
 		}
-		target := powerSystemPath + "/Actions/ComputerSystem.Reset"
-		if f.unsafeTarget.Load() {
-			target = "/redfish/v1/Systems/another/Actions/ComputerSystem.Reset"
+		target := origin + powerSystemPath + "/Actions/ComputerSystem.Reset"
+		if override := f.targetOverride.Load(); override != nil {
+			target = *override
 		}
 		mode := f.bootMode.Load()
 		enabled, targetKind := "Disabled", "None"
@@ -112,9 +119,9 @@ func (f *redfishPowerFixture) serve(t *testing.T, w http.ResponseWriter, r *http
 		}
 		w.Header().Set("ETag", etag)
 		f.respond(t, w, map[string]any{"Boot": map[string]any{"BootSourceOverrideEnabled": enabled, "BootSourceOverrideTarget": targetKind,
-			"BootSourceOverrideTarget@Redfish.AllowableValues": []string{"Hdd", "Pxe"}}, "@odata.id": powerSystemPath, "UUID": powerSystem, "Name": "server", "SystemType": "Physical", "PowerState": power,
-			"BiosVersion": "2.5.1", "Links": map[string]any{"ManagedBy": []map[string]string{{"@odata.id": powerManagerPath}}},
-			"Actions": map[string]any{"#ComputerSystem.Reset": map[string]string{"target": target, "@Redfish.ActionInfo": powerActionInfoPath}}})
+			"BootSourceOverrideTarget@Redfish.AllowableValues": []string{"Hdd", "Pxe"}}, "@odata.id": origin + powerSystemPath, "UUID": powerSystem, "Name": "server", "SystemType": "Physical", "PowerState": power,
+			"BiosVersion": "2.5.1", "Links": map[string]any{"ManagedBy": []map[string]string{{"@odata.id": authority + powerManagerPath}}},
+			"Actions": map[string]any{"#ComputerSystem.Reset": map[string]string{"target": target, "@Redfish.ActionInfo": authority + powerActionInfoPath}}})
 	case powerActionInfoPath:
 		f.respond(t, w, map[string]any{"Parameters": []map[string]any{{"Name": "ResetType", "AllowableValues": []string{"On", "GracefulShutdown"}}}})
 	case powerSystemPath + "/Actions/ComputerSystem.Reset":

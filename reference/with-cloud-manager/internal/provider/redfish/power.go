@@ -42,7 +42,7 @@ func (c *Client) readSystem(ctx context.Context, target *url.URL) (system, error
 	if err != nil {
 		return system{}, err
 	}
-	link, err := relativeLink(machine.ID)
+	link, err := c.sameOriginLink(machine.ID)
 	if err != nil || link.RawQuery != "" || strings.TrimSuffix(link.Path, "/") != strings.TrimSuffix(target.Path, "/") {
 		return system{}, invalidResponse()
 	}
@@ -150,7 +150,7 @@ func (c PowerOperator) preparePower(ctx context.Context, scope provider.Scope, i
 }
 
 func (c PowerOperator) resetTarget(ctx context.Context, resource *url.URL, action resetAction, reset string) (*url.URL, error) {
-	target, err := relativeLink(action.Target)
+	target, err := c.sameOriginLink(action.Target)
 	base := strings.TrimSuffix(resource.Path, "/")
 	if err != nil || target.RawQuery != "" || target.Path != base+"/Actions/ComputerSystem.Reset" {
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
@@ -164,7 +164,7 @@ func (c PowerOperator) resetTarget(ctx context.Context, resource *url.URL, actio
 		}
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
-	info, err := relativeLink(action.Info)
+	info, err := c.sameOriginLink(action.Info)
 	if err != nil || info.RawQuery != "" || !strings.HasPrefix(info.Path, base+"/") {
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}

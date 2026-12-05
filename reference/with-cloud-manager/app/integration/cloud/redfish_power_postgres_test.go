@@ -47,7 +47,7 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 		VALUES ('tenant','reviewer',$1,now()+interval '10 minutes')`, reviewerHash[:]); err != nil {
 		t.Fatal(err)
 	}
-	fixture := &redfishPowerFixture{revokeApproval: func() error {
+	fixture := &redfishPowerFixture{authorityLinks: true, revokeApproval: func() error {
 		_, err := db.ExecContext(ctx, `UPDATE cmp_memberships SET revision=revision+1
 			WHERE (tenant_id,project_id,principal_id)=('tenant','project','reviewer')`)
 		return err
@@ -218,13 +218,25 @@ func TestAcceptanceRedfishPower(t *testing.T) {
 	}
 	profile.CredentialRevision++
 	saveProfile()
-	op = submit("wrong-target", "power-on-bare-metal", 202)
-	fixture.unsafeTarget.Store(true)
-	approve(op)
-	if got := wait(op, "failed"); got.OutcomeReason != "power_target_unconfirmed" || fixture.writes.Load() != 0 {
-		t.Fatalf("wrong action target reached write: %+v", got)
+	var foreignCalls atomic.Int32
+	foreign := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		foreignCalls.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(foreign.Close)
+	for _, tc := range []struct{ key, target string }{
+		{"wrong-target", server.URL + "/redfish/v1/Systems/another/Actions/ComputerSystem.Reset"},
+		{"foreign-target", foreign.URL + powerSystemPath + "/Actions/ComputerSystem.Reset"},
+	} {
+		op = submit(tc.key, "power-on-bare-metal", 202)
+		fixture.targetOverride.Store(&tc.target)
+		approve(op)
+		if got := wait(op, "failed"); got.OutcomeReason != "power_target_unconfirmed" ||
+			fixture.writes.Load() != 0 || foreignCalls.Load() != 0 {
+			t.Fatalf("unapproved action target reached write: %+v", got)
+		}
 	}
-	fixture.unsafeTarget.Store(false)
+	fixture.targetOverride.Store(nil)
 	op = submit("revoked-approval", "power-on-bare-metal", 202)
 	fixture.revoke.Store(true)
 	approve(op)

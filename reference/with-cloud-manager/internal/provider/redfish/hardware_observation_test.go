@@ -23,9 +23,12 @@ func TestReadHardwareObservation(t *testing.T) {
 		want         provider.FailureKind
 		boot         string
 		bios         string
+		linkScheme   string
 		managerReads int32
 	}{
 		{name: "physical system observation", managerReads: 2},
+		{name: "same-origin absolute references", linkScheme: "https://", managerReads: 2},
+		{name: "same-origin authority references", linkScheme: "//", managerReads: 2},
 		{name: "BIOS release date", bios: "P79 v1.45 (12/06/2017)", managerReads: 2},
 		{name: "year first BIOS release date", bios: "P79 v1.45 (2017/12/06)", managerReads: 2},
 		{name: "BIOS management path", bios: "3.2.1 (/redfish/v1/Systems)", want: provider.InvalidResponse, managerReads: 2},
@@ -50,7 +53,7 @@ func TestReadHardwareObservation(t *testing.T) {
 			if bios == "" {
 				bios = "4.15.0"
 			}
-			fixture := &hardwareObservationFixture{fault: tt.fault, bios: bios}
+			fixture := &hardwareObservationFixture{fault: tt.fault, bios: bios, linkScheme: tt.linkScheme}
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				fixture.serve(t, w, r)
 			}))
@@ -101,6 +104,7 @@ func TestReadHardwareObservation(t *testing.T) {
 type hardwareObservationFixture struct {
 	fault        string
 	bios         string
+	linkScheme   string
 	rootReads    atomic.Int32
 	systemReads  atomic.Int32
 	managerReads atomic.Int32
@@ -117,6 +121,10 @@ func (f *hardwareObservationFixture) serve(t *testing.T, w http.ResponseWriter, 
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	authority := ""
+	if f.linkScheme != "" {
+		authority = f.linkScheme + r.Host
+	}
 	var data any
 	switch r.URL.Path {
 	case rootPath:
@@ -131,14 +139,14 @@ func (f *hardwareObservationFixture) serve(t *testing.T, w http.ResponseWriter, 
 			}
 		}
 		data = hardwareRoot{
-			serviceRoot: serviceRoot{UUID: id, Systems: link{ID: "/redfish/v1/PhysicalSystems"}},
-			Version:     version, Managers: link{ID: "/redfish/v1/Controllers"},
+			serviceRoot: serviceRoot{UUID: id, Systems: link{ID: authority + "/redfish/v1/PhysicalSystems"}},
+			Version:     version, Managers: link{ID: authority + "/redfish/v1/Controllers"},
 		}
 	case "/redfish/v1/PhysicalSystems":
-		data = collection{Members: []link{{ID: observationSystem}}, Count: new(1)}
+		data = collection{Members: []link{{ID: authority + observationSystem}}, Count: new(1)}
 	case observationSystem:
 		count := f.systemReads.Add(1)
-		id, paths := observationSystemUUID, []link{{ID: observationManager}}
+		id, paths := observationSystemUUID, []link{{ID: authority + observationManager}}
 		if count == 2 && f.fault == "system" {
 			id = observationServiceUUID
 		}
@@ -152,7 +160,7 @@ func (f *hardwareObservationFixture) serve(t *testing.T, w http.ResponseWriter, 
 		case "duplicate":
 			paths = append(paths, link{ID: observationManager + "/"})
 		}
-		machine := system{link: link{ID: observationSystem}, UUID: id, Name: "fixture", Type: "Physical", Power: "Off", BIOS: f.bios}
+		machine := system{link: link{ID: authority + observationSystem}, UUID: id, Name: "fixture", Type: "Physical", Power: "Off", BIOS: f.bios}
 		machine.Links.ManagedBy = paths
 		switch f.fault {
 		case "boot-staged":
@@ -166,8 +174,8 @@ func (f *hardwareObservationFixture) serve(t *testing.T, w http.ResponseWriter, 
 		data = machine
 	case observationManager:
 		count := f.managerReads.Add(1)
-		manager := managerDocument{link: link{ID: observationManager}, Schema: "#Manager.v1_14_0.Manager", Kind: "BMC", Firmware: "7.1.12.0"}
-		manager.Links.Servers = []link{{ID: observationSystem}}
+		manager := managerDocument{link: link{ID: authority + observationManager}, Schema: "#Manager.v1_14_0.Manager", Kind: "BMC", Firmware: "7.1.12.0"}
+		manager.Links.Servers = []link{{ID: authority + observationSystem}}
 		switch {
 		case f.fault == "other-system":
 			manager.Links.Servers[0].ID += "-different"

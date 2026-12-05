@@ -26,7 +26,7 @@ func (c *Client) readFirmwareInventory(ctx context.Context) (firmwareInventory, 
 	}
 	result := firmwareInventory{protocol: root.Version}
 	if root.Managers.ID != "" {
-		target, err := relativeLink(root.Managers.ID)
+		target, err := c.sameOriginLink(root.Managers.ID)
 		if err != nil || target.RawQuery != "" || strings.TrimSuffix(target.Path, "/") == systemsPath {
 			return firmwareInventory{}, invalidResponse()
 		}
