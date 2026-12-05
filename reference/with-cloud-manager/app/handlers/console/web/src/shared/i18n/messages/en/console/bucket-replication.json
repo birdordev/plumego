@@ -1,0 +1,9 @@
+{
+  "ui.bucket_replication_active": "Active",
+  "ui.bucket_replication_inactive": "All rules disabled",
+  "ui.bucket_replication_title": "Source bucket replication",
+  "ui.bucket_replication_transitioning": "Starting or stopping",
+  "ui.bucket_replication_unconfigured": "No replication rules",
+  "ui.bucket_replication_versioning_guard": "The worker checks source bucket replication before sending the change. Active or transitioning rules and unreadable configurations block dispatch. For a destination bucket, review the corresponding source rules before approval.",
+  "ui.bucket_replication_view": "View source bucket replication"
+}

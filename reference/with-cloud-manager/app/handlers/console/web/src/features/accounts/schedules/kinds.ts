@@ -8,6 +8,7 @@ const publicAccessBlockKind = 'object-bucket-public-access-block'
 const bucketSettingKinds: Record<string, string> = {
   'object-bucket-encryption': translate('ui.default_encryption_for_object_drums'),
   'object-bucket-versioning': translate('ui.object_barrel_version_control'),
+  'object-bucket-replication': translate('ui.bucket_replication_title'),
   'object-bucket-acl': translate('ui.bucket_acl_title'),
   [publicAccessBlockKind]: translate('ui.bucket_public_access_block_title'),
 }

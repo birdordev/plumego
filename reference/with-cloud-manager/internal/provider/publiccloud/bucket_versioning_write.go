@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/xml"
 	"net/http"
+	"strings"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -23,6 +24,26 @@ func (c *Client) PrepareBucketVersioningChange(ctx context.Context, scope provid
 	if err != nil {
 		return nil, err
 	}
-	return prepareBucketSetting(ctx, c, scope, change.ID, change.Location, change.Current, c.getBucketVersioning,
+	read := func(req *http.Request) (provider.BucketVersioning, error) {
+		current, err := c.getBucketVersioning(req)
+		if err != nil || current != change.Current {
+			return current, err
+		}
+		name, _, _ := strings.Cut(change.ID, "@")
+		replication, err := c.bucketSettingRequest(req.Context(), http.MethodGet, name, change.Location,
+			bucketReplicationQuery, bucketReplicationAction, nil)
+		if err != nil {
+			return "", err
+		}
+		state, err := c.getBucketReplication(replication)
+		if err != nil {
+			return "", err
+		}
+		if state != provider.BucketReplicationUnconfigured && state != provider.BucketReplicationInactive {
+			return "", &provider.Failure{Kind: provider.PreconditionFailed}
+		}
+		return current, nil
+	}
+	return prepareBucketSetting(ctx, c, scope, change.ID, change.Location, change.Current, read,
 		bucketVersioningQuery, bucketVersioningReadAction, "PutBucketVersioning", body, http.StatusOK)
 }

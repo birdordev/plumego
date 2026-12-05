@@ -112,6 +112,7 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 	for _, args := range [][]string{
 		{"scan-" + f.command, "tenant", f.vendor, "global", "object-bucket"},
 		{"refresh-" + f.command + "-bucket-versioning", "tenant", f.vendor, id},
+		{"refresh-" + f.command + "-bucket-replication", "tenant", f.vendor, id},
 	} {
 		if err := cloud.RunPublicCloud(ctx, db, args, f.vendor, profile, transport); err != nil {
 			t.Fatal(err)
@@ -168,6 +169,11 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 
 	suspend := enable
 	suspend.Current, suspend.Target = provider.BucketVersioningEnabled, provider.BucketVersioningSuspended
+	checkBucketReplicationGuard(t, f, &writes, func(key string) operations.Operation {
+		op := submit("project", key, "1", suspend, http.StatusAccepted)
+		approve(op)
+		return wait(op, "failed")
+	})
 	loseReceipt.Store(true)
 	paused := submit("project", "suspend", "1", suspend, http.StatusAccepted)
 	approve(paused)
@@ -179,8 +185,10 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 		t.Fatalf("manual success bypassed remote evidence: %v", err)
 	}
 	f.versionMode.Store(3)
+	f.replicationMode.Store(fixtureReplicationDenied)
 	retryNameChangeObservation(t, ops, scope, bucketVersionApprover, paused.ID)
 	wait(paused, "succeeded")
+	f.replicationMode.Store(fixtureReplicationAbsent)
 	if writes.Load() != 2 {
 		t.Fatalf("observation retried the provider write: %d", writes.Load())
 	}

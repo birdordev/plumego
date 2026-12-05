@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
@@ -27,10 +28,7 @@ func runBucketSettingClient(ctx context.Context, args []string, address, token s
 	if err != nil {
 		return err
 	}
-	setting := "acl"
-	if args[0] == "bucket-public-access-block" {
-		setting = "public-access-block"
-	}
+	setting := strings.TrimPrefix(args[0], "bucket-")
 	target := base.JoinPath("v1", "tenants", url.PathEscape(args[1]), "projects", url.PathEscape(args[2]),
 		"assets", "object-buckets", url.PathEscape(args[3]), setting)
 	target.RawQuery = url.Values{"account": {*account}}.Encode()

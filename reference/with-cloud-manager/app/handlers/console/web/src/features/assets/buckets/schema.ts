@@ -20,6 +20,11 @@ export const bucketEncryptionSchema = z.object({
   observed_at: time,
 })
 
+export const bucketReplicationSchema = z.object({
+  state: z.enum(['unconfigured', 'inactive', 'active', 'transitioning']),
+  observed_at: time,
+})
+
 export const bucketACLSchema = z.object({ state: bucketACLState, observed_at: time })
 
 export const bucketPublicAccessBlockSchema = z.object({ state: bucketPublicAccessBlockState, observed_at: time })

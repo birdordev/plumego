@@ -218,7 +218,7 @@ func scanLeasedSchedule(row *sql.Row, extra ...any) (job, error) {
 	switch j.task.ScheduleKind {
 	case IdleScheduleKind:
 		j.task.Key.Kind = provider.Instance
-	case BucketEncryptionScheduleKind, BucketVersioningScheduleKind, BucketACLScheduleKind, BucketPublicAccessBlockScheduleKind:
+	case BucketEncryptionScheduleKind, BucketVersioningScheduleKind, BucketACLScheduleKind, BucketPublicAccessBlockScheduleKind, BucketReplicationScheduleKind:
 		j.task.Key.Kind = provider.ObjectBucket
 	case CacheBackupScheduleKind:
 		j.task.Key.Kind = provider.CacheInstance

@@ -133,13 +133,13 @@ func (p PublicCloudProfile) identityRegion() string {
 func PublicCloudCommand(command string) (name, variable string) {
 	switch command {
 	case "verify-tencent", "scan-tencent", "refresh-tencent-load-balancer", "refresh-tencent-database-backups", "refresh-tencent-cache-backups", "refresh-tencent-dns-zone", "refresh-tencent-cluster-node-pools", "refresh-tencent-cluster-workloads",
-		"refresh-tencent-bucket-versioning", "refresh-tencent-bucket-encryption", "refresh-tencent-bucket-acl", "refresh-tencent-database-restore-windows":
+		"refresh-tencent-bucket-versioning", "refresh-tencent-bucket-encryption", "refresh-tencent-bucket-acl", "refresh-tencent-bucket-replication", "refresh-tencent-database-restore-windows":
 		return provider.TencentCVM, "CLOUD_MANAGER_TENCENT_PROFILE"
 	case "verify-alibaba", "scan-alibaba", "refresh-alibaba-load-balancer", "refresh-alibaba-database-backups", "refresh-alibaba-cache-backups", "refresh-alibaba-dns-zone", "refresh-alibaba-cluster-node-pools", "refresh-alibaba-cluster-workloads",
-		"refresh-alibaba-bucket-versioning", "refresh-alibaba-bucket-encryption", "refresh-alibaba-bucket-acl", "refresh-alibaba-bucket-public-access-block", "refresh-alibaba-database-restore-windows":
+		"refresh-alibaba-bucket-versioning", "refresh-alibaba-bucket-encryption", "refresh-alibaba-bucket-acl", "refresh-alibaba-bucket-replication", "refresh-alibaba-bucket-public-access-block", "refresh-alibaba-database-restore-windows":
 		return provider.AlibabaECS, "CLOUD_MANAGER_ALIBABA_PROFILE"
 	case "verify-huawei", "scan-huawei", "refresh-huawei-load-balancer", "refresh-huawei-database-backups", "refresh-huawei-cache-backups", "refresh-huawei-dns-zone", "refresh-huawei-cluster-node-pools", "refresh-huawei-cluster-workloads",
-		"refresh-huawei-bucket-versioning", "refresh-huawei-bucket-encryption", "refresh-huawei-bucket-acl", "refresh-huawei-bucket-public-access-block", "refresh-huawei-database-restore-windows":
+		"refresh-huawei-bucket-versioning", "refresh-huawei-bucket-encryption", "refresh-huawei-bucket-acl", "refresh-huawei-bucket-replication", "refresh-huawei-bucket-public-access-block", "refresh-huawei-database-restore-windows":
 		return provider.HuaweiECS, "CLOUD_MANAGER_HUAWEI_PROFILE"
 	default:
 		return "", ""
@@ -155,6 +155,7 @@ func runInventoryCommand(parent context.Context, db *sql.DB, args []string, prov
 	refreshDNS := strings.HasPrefix(args[0], "refresh-") && strings.HasSuffix(args[0], "-dns-zone")
 	refreshVersioning := strings.HasSuffix(args[0], "-bucket-versioning")
 	refreshEncryption := strings.HasSuffix(args[0], "-bucket-encryption")
+	refreshReplication := strings.HasSuffix(args[0], "-bucket-replication")
 	refreshACL := strings.HasSuffix(args[0], "-bucket-acl")
 	refreshPublicAccessBlock := strings.HasSuffix(args[0], "-bucket-public-access-block")
 	refreshCluster := strings.HasPrefix(args[0], "refresh-") && strings.HasSuffix(args[0], "-cluster-node-pools")
@@ -162,7 +163,7 @@ func runInventoryCommand(parent context.Context, db *sql.DB, args []string, prov
 	var region string
 	if refreshDNS {
 		kind, region = provider.DNSZone, provider.DNSGlobalScope
-	} else if refreshVersioning || refreshEncryption || refreshACL || refreshPublicAccessBlock {
+	} else if refreshVersioning || refreshEncryption || refreshReplication || refreshACL || refreshPublicAccessBlock {
 		kind, region = provider.ObjectBucket, provider.ObjectBucketGlobalScope
 	} else if !verify {
 		kind, region = provider.Kind(args[4]), args[3]
@@ -227,6 +228,13 @@ func runInventoryCommand(parent context.Context, db *sql.DB, args []string, prov
 			return &provider.Failure{Kind: provider.Unsupported}
 		}
 		return inventoryCommandError(store.RefreshBucketEncryption(ctx, key, args[3], binding.Revision, reader))
+	}
+	if refreshReplication {
+		reader, ok := client.(provider.BucketReplicationReader)
+		if !ok {
+			return &provider.Failure{Kind: provider.Unsupported}
+		}
+		return inventoryCommandError(store.RefreshBucketReplication(ctx, key, args[3], binding.Revision, reader))
 	}
 	if refreshACL {
 		reader, ok := client.(provider.BucketACLReader)

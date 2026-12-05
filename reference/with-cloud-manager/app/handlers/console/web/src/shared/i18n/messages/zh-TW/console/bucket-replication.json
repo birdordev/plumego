@@ -1,0 +1,9 @@
+{
+  "ui.bucket_replication_active": "正在複寫",
+  "ui.bucket_replication_inactive": "所有規則均已停用",
+  "ui.bucket_replication_title": "來源儲存貯體複寫",
+  "ui.bucket_replication_transitioning": "正在啟動或停止",
+  "ui.bucket_replication_unconfigured": "未設定複寫規則",
+  "ui.bucket_replication_versioning_guard": "工作程序會在派送變更前即時檢查來源儲存貯體的複寫。規則運作中、狀態轉換中或設定無法讀取時，會阻擋變更。變更目的儲存貯體前，請在核准時確認對應來源儲存貯體的規則。",
+  "ui.bucket_replication_view": "檢視來源儲存貯體複寫"
+}

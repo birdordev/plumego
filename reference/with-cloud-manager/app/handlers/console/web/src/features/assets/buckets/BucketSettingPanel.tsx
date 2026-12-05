@@ -3,17 +3,17 @@ import { useState } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { DetailFields } from '@/shared/components/DetailFields'
-import { bucketACLLabels, bucketEncryptionLabels, bucketPublicAccessBlockLabels, bucketVersioningLabels } from '@/shared/display/bucket-settings'
+import { bucketACLLabels, bucketEncryptionLabels, bucketPublicAccessBlockLabels, bucketReplicationLabels, bucketVersioningLabels } from '@/shared/display/bucket-settings'
 import { timestamp } from '@/shared/display/time'
 import { request } from '@/features/session/client'
 import { EncryptionEnableForm, PublicAccessBlockEnableForm, VersioningChangeForm, type BucketWriteTarget } from './BucketSettingForm'
-import { bucketACLSchema, bucketEncryptionSchema, bucketPublicAccessBlockSchema, bucketVersioningSchema } from './schema'
+import { bucketACLSchema, bucketEncryptionSchema, bucketPublicAccessBlockSchema, bucketReplicationSchema, bucketVersioningSchema } from './schema'
 
 type Snapshot = { state: string; observedAt: string } & (
   | { setting: 'versioning'; value: keyof typeof bucketVersioningLabels }
   | { setting: 'encryption'; value: keyof typeof bucketEncryptionLabels }
   | { setting: 'public-access-block'; value: keyof typeof bucketPublicAccessBlockLabels }
-  | { setting: 'acl' }
+  | { setting: 'acl' | 'replication' }
 )
 
 const readers = {
@@ -29,14 +29,21 @@ const readers = {
     const snapshot = await request(target, { signal }, bucketACLSchema)
     return { state: bucketACLLabels[snapshot.state], observedAt: snapshot.observed_at, setting: 'acl' }
   },
+  replication: async (target: string, signal: AbortSignal): Promise<Snapshot> => {
+    const snapshot = await request(target, { signal }, bucketReplicationSchema)
+    return { state: bucketReplicationLabels[snapshot.state], observedAt: snapshot.observed_at, setting: 'replication' }
+  },
   'public-access-block': async (target: string, signal: AbortSignal): Promise<Snapshot> => {
     const snapshot = await request(target, { signal }, bucketPublicAccessBlockSchema)
     return { state: bucketPublicAccessBlockLabels[snapshot.state], observedAt: snapshot.observed_at, setting: 'public-access-block', value: snapshot.state }
   },
 }
 
-type Props = { target: string; name: string; signal: AbortSignal; setting: keyof typeof readers; mutation?: BucketWriteTarget; stamp: number }
+export type BucketSetting = keyof typeof readers
+
+type Props = { target: string; name: string; signal: AbortSignal; setting: BucketSetting; mutation?: BucketWriteTarget; stamp: number }
 const headings = { versioning: translate('ui.version_control'), encryption: translate('ui.default_encryption'), acl: translate('ui.bucket_acl_title'),
+  replication: translate('ui.bucket_replication_title'),
   'public-access-block': translate('ui.bucket_public_access_block_title'),
 }
 

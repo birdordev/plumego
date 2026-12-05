@@ -13,3 +13,10 @@ export const bucketACLLabels = {
   public_write: translate('ui.bucket_acl_write_grant'),
   public_admin: translate('ui.bucket_acl_admin_grant'),
 } as const
+
+export const bucketReplicationLabels = {
+  unconfigured: translate('ui.bucket_replication_unconfigured'),
+  inactive: translate('ui.bucket_replication_inactive'),
+  active: translate('ui.bucket_replication_active'),
+  transitioning: translate('ui.bucket_replication_transitioning'),
+} as const
