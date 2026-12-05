@@ -532,6 +532,8 @@ cloud-manager operations check-release-plan lab compute --policy approved-policy
 
 云预检或解冻证明提前读取过放量快照时，`prepare-release-evidence` 和 `verify-release` 在其余证据核验通过后再读一次主库。两次读数须覆盖同一账号范围，恢复代次、解冻摘要、共享状态、规则、策略版本、凭据版本和绑定指纹须一致。检测到变化时报告 `rollout_snapshot_issue: rollout_snapshot_changed`，无法验证最终快照时报告 `rollout_snapshot_unverified`。这种情况下签名前的命令不生成草稿，已签名的证据也无法通过。
 
+从 `cloud-account-preflight-bindings` 读取的账号同样在签名前和签名验收时复核，包括使用站点快照探针的 Kubernetes 和 Redfish。复核只请求已批准的账号，相同账号只复核一次，每批最多 64 个。快照时间须递增或持平，且每批都须与首次读取的恢复状态和账号绑定一致。凭据版本、指纹、归属、访问模式或恢复状态发生变化时，报告的 `preflight_binding_snapshot_issue` 为 `cloud_preflight_binding_snapshot_changed`。授权撤销、主库不可用或快照时间回退时，报告 `cloud_preflight_binding_snapshot_unverified`。两种情况都拒绝通过发布门槛。
+
 沿用同步备库提升演练的 PostgreSQL 工具和 Unix 套接字环境，验证发布门禁与凭据预检在备库延迟时的行为。
 
 ```sh

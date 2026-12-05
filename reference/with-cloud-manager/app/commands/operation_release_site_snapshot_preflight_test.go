@@ -1,8 +1,10 @@
 package commands
 
 import (
+	"bytes"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,10 +17,31 @@ import (
 )
 
 func TestAcceptanceReleaseVerifiesSiteSnapshotPreflight(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
-		name, issue string
+		name, issue, finalIssue string
+		change                  func(*identity.ProjectAccountBindingEvidence)
 	}{
 		{name: "owned read-only site"},
+		{name: "credential rotation", finalIssue: "cloud_preflight_binding_snapshot_changed", change: func(snapshot *identity.ProjectAccountBindingEvidence) {
+			snapshot.Accounts[0].CredentialRevision++
+		}},
+		{name: "ownership changed", finalIssue: "cloud_preflight_binding_snapshot_changed", change: func(snapshot *identity.ProjectAccountBindingEvidence) {
+			snapshot.Accounts[0].Owned = false
+		}},
+		{name: "access mode changed", finalIssue: "cloud_preflight_binding_snapshot_changed", change: func(snapshot *identity.ProjectAccountBindingEvidence) {
+			snapshot.Accounts[0].Mode = "write_enabled"
+		}},
+		{name: "fingerprint changed", finalIssue: "cloud_preflight_binding_snapshot_changed", change: func(snapshot *identity.ProjectAccountBindingEvidence) {
+			snapshot.Accounts[0].BindingFingerprint = strings.Repeat("a", 64)
+		}},
+		{name: "recovery frozen", finalIssue: "cloud_preflight_binding_snapshot_changed", change: func(snapshot *identity.ProjectAccountBindingEvidence) {
+			snapshot.Recovery = &dbschema.OperationRecoveryState{Generation: 1, Frozen: true}
+		}},
+		{name: "snapshot older than first read", finalIssue: "cloud_preflight_binding_snapshot_unverified", change: func(snapshot *identity.ProjectAccountBindingEvidence) {
+			snapshot.AsOf = snapshot.AsOf.Add(-time.Second)
+		}},
+		{name: "authorization withdrawn", finalIssue: "cloud_preflight_binding_snapshot_unverified"},
 		{name: "shared site", issue: "cloud_preflight_account_bindings_unverified"},
 		{name: "missing probe", issue: "cloud_preflight_cases_unverified"},
 		{name: "omitted zero count", issue: "cloud_preflight_cases_unverified"},
@@ -28,6 +51,7 @@ func TestAcceptanceReleaseVerifiesSiteSnapshotPreflight(t *testing.T) {
 		{name: "objects exceed reader limit", issue: "cloud_preflight_cases_unverified"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			f := newReleaseGateFixture(t)
 			f.policy.RequireAPIRevision = true
 			f.headers = func(_ *http.Request, header http.Header) { header.Set(models.BuildRevisionHeader, f.policy.Revision) }
@@ -73,6 +97,7 @@ func TestAcceptanceReleaseVerifiesSiteSnapshotPreflight(t *testing.T) {
 			writeInventoryPreflightArchive(t, &f, manifest, report)
 
 			fingerprint := identity.CloudAccountBinding{Provider: entry.Provider, RemoteIdentity: entry.ExpectedIdentity, CredentialRef: entry.CredentialRef}.Fingerprint()
+			var reads atomic.Int32
 			f.additionalRead = func(r *http.Request) any {
 				if !strings.HasSuffix(r.URL.Path, "/"+accounts.PreflightBindingsPath) {
 					return nil
@@ -80,17 +105,48 @@ func TestAcceptanceReleaseVerifiesSiteSnapshotPreflight(t *testing.T) {
 				if r.URL.RawQuery != "account="+entry.Account {
 					t.Errorf("实时核验请求扩大了范围: %s", r.URL.RawQuery)
 				}
-				return identity.ProjectAccountBindingEvidence{Tenant: f.policy.Tenant, Project: f.policy.Project, AsOf: f.policy.Until,
+				snapshot := identity.ProjectAccountBindingEvidence{Tenant: f.policy.Tenant, Project: f.policy.Project, AsOf: f.policy.Until,
 					Recovery: recovery, Accounts: []identity.CloudAccountBindingEvidence{{
 						Account: entry.Account, Provider: entry.Provider, CredentialRevision: 2, Mode: "read_only",
 						BindingFingerprint: fingerprint, Owned: scenario.name != "shared site",
 					}}}
+				if reads.Add(1) == 2 && scenario.change != nil {
+					scenario.change(&snapshot)
+				}
+				return snapshot
 			}
-			got, err := f.run(t, serveReleaseFixture(t, f, nil), nil, nil)
-			passed := scenario.issue == ""
+			wire := func(r *http.Request, data any) (int, any) {
+				if scenario.name == "authorization withdrawn" && reads.Load() == 2 && strings.HasSuffix(r.URL.Path, "/"+accounts.PreflightBindingsPath) {
+					return http.StatusForbidden, nil
+				}
+				return http.StatusOK, data
+			}
+			server := serveReleaseFixture(t, f, wire)
+			got, err := f.run(t, server, nil, nil)
+			initiallyPassed := scenario.issue == ""
+			passed := initiallyPassed && scenario.finalIssue == ""
 			if (err == nil) != passed || got.Passed != passed || len(got.CloudPreflight) != 1 ||
-				got.CloudPreflight[0].Passed != passed || got.CloudPreflight[0].Issue != scenario.issue {
-				t.Fatalf("签名预检结果不匹配: %+v (%v)", got.CloudPreflight, err)
+				got.CloudPreflight[0].Passed != initiallyPassed || got.CloudPreflight[0].Issue != scenario.issue ||
+				got.PreflightBindingSnapshotIssue != scenario.finalIssue {
+				t.Fatalf("签名预检结果不匹配: %+v，最终核验 %q (%v)", got.CloudPreflight, got.PreflightBindingSnapshotIssue, err)
+			}
+			if initiallyPassed && reads.Load() != 2 {
+				t.Fatalf("账号绑定读取次数为 %d，预期 2", reads.Load())
+			}
+			if scenario.name == "owned read-only site" || scenario.name == "credential rotation" {
+				reads.Store(0)
+				_, policyPath, _ := prepareReleaseFixturePolicy(t, instanceLifecycleFixture{releaseGateFixture: f}, server)
+				selection := releaseLifecycleSelection(f.records)
+				selection.CloudPreflight = f.cloudPreflight
+				var draft bytes.Buffer
+				err := runReleaseSelection(t, server, f.root, policyPath, selection, &draft)
+				if passed {
+					if err != nil || draft.Len() == 0 || reads.Load() != 2 {
+						t.Fatalf("预检稳定时应生成待签名草稿，错误 %v，读取 %d 次", err, reads.Load())
+					}
+				} else if err == nil || !strings.Contains(err.Error(), scenario.finalIssue) || draft.Len() != 0 || reads.Load() != 2 {
+					t.Fatalf("过期预检应阻止生成待签名草稿，错误 %v，读取 %d 次", err, reads.Load())
+				}
 			}
 		})
 	}

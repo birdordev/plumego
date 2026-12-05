@@ -232,6 +232,9 @@ func releaseEvidenceSelectionFailure(report operationReleaseReport) error {
 			return fmt.Errorf("release evidence selection cloud preflight %q: %s", result.Name, result.Issue)
 		}
 	}
+	if report.PreflightBindingSnapshotIssue != "" {
+		return fmt.Errorf("release evidence selection cloud preflight: %s", report.PreflightBindingSnapshotIssue)
+	}
 	if result := report.InventoryPreservation; result != nil && !result.Passed {
 		return fmt.Errorf("release evidence selection: %s", result.Issue)
 	}

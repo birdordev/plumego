@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -139,6 +140,25 @@ func TestAcceptanceSignedRedfishInventoryPreflight(t *testing.T) {
 		}
 	}
 	verify(t, "")
+	verifyBindingChange := func(t *testing.T, change, issue string) {
+		t.Helper()
+		var reads atomic.Int32
+		changingServer := serveReleaseFixture(t, f, func(r *http.Request, v any) (int, any) {
+			status, data := wire(r, v)
+			if _, ok := v.(inventoryPreflightResponse); ok && reads.Add(1) == 1 && status == http.StatusOK {
+				if _, err := db.ExecContext(r.Context(), change); err != nil {
+					t.Errorf("更新主库账号状态失败: %v", err)
+					return http.StatusInternalServerError, nil
+				}
+			}
+			return status, data
+		})
+		result, err := f.run(t, changingServer, nil, nil)
+		if err == nil || result.Passed || reads.Load() != 2 || len(result.CloudPreflight) != 1 ||
+			!result.CloudPreflight[0].Passed || result.PreflightBindingSnapshotIssue != issue {
+			t.Fatalf("发布未拒绝过期的主库账号绑定: %+v，读取 %d 次，错误 %v", result, reads.Load(), err)
+		}
+	}
 	t.Run("stale Redfish profile recorded in archive", func(t *testing.T) {
 		preflight.Cases[0].ProfileRevision = 1
 		writeInventoryPreflightArchive(t, &f, manifest, preflight)
@@ -154,7 +174,20 @@ func TestAcceptanceSignedRedfishInventoryPreflight(t *testing.T) {
 		verify(t, "cloud_preflight_account_bindings_unverified")
 		exec(`INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('lab','rack','compute')`)
 	})
+	t.Run("核验期间撤销共享授权", func(t *testing.T) {
+		verifyBindingChange(t, `DELETE FROM cmp_cloud_account_grants WHERE (tenant_id,account_id,project_id)=('lab','rack','compute')`,
+			"cloud_preflight_binding_snapshot_unverified")
+	})
+	exec(`INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('lab','rack','compute') ON CONFLICT DO NOTHING`)
+	t.Run("核验期间轮换凭据", func(t *testing.T) {
+		verifyBindingChange(t, `UPDATE cmp_cloud_accounts SET credential_revision=3 WHERE (tenant_id,account_id)=('lab','rack')`,
+			"cloud_preflight_binding_snapshot_changed")
+	})
 	t.Run("凭据绑定变化", func(t *testing.T) {
+		preflight.Cases[0].ProfileRevision = 3
+		preflight.Binding.Revisions[entry.Account] = 3
+		writeInventoryPreflightArchive(t, &f, manifest, preflight)
+		verify(t, "")
 		exec(`UPDATE cmp_cloud_accounts SET credential_ref='new-private-ref' WHERE tenant_id='lab' AND account_id='rack'`)
 		verify(t, "cloud_preflight_account_bindings_unverified")
 		exec(`UPDATE cmp_cloud_accounts SET credential_ref=$1 WHERE tenant_id='lab' AND account_id='rack'`, entry.CredentialRef)

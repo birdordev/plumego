@@ -51,8 +51,9 @@ type operationReleaseReport struct {
 	RedfishHandoffs        []releaseRedfishHandoffResult    `json:"redfish_handoffs,omitempty"`
 	RedfishEventDeliveries []releaseRedfishDeliveryResult   `json:"redfish_event_deliveries,omitempty"`
 
-	InventoryPreservation *releaseInventoryPreservationResult `json:"inventory_preservation,omitempty"`
-	BillingClose          *releaseBillingCloseResult          `json:"billing_close,omitempty"`
+	InventoryPreservation         *releaseInventoryPreservationResult `json:"inventory_preservation,omitempty"`
+	BillingClose                  *releaseBillingCloseResult          `json:"billing_close,omitempty"`
+	PreflightBindingSnapshotIssue string                              `json:"preflight_binding_snapshot_issue,omitempty"`
 }
 
 type operationReleaseResult struct {
@@ -363,10 +364,11 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 	if policy.RequireRolloutPreflightCoverage {
 		coveredPreflight = make(map[releasePreflightScope]bool)
 	}
-	bindings := releasePreflightBindingReaders{rollout: currentRollout,
-		inventory: func(accounts []string, minimum time.Time) *identity.ProjectAccountBindingEvidence {
+	inventoryReads := releasePreflightInventoryReads{
+		read: func(accounts []string, minimum time.Time) *identity.ProjectAccountBindingEvidence {
 			return readReleasePreflightBindings(ctx, project, policy, token, transport, accounts, minimum)
 		}}
+	bindings := releasePreflightBindingReaders{rollout: currentRollout, inventory: inventoryReads.observe}
 	for _, approved := range policy.CloudPreflight {
 		result := verifyReleaseCloudPreflight(archive, policy, approved, preflightArchives[approved.Name], bindings, coveredPreflight)
 		report.CloudPreflight = append(report.CloudPreflight, result)
@@ -386,6 +388,9 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 			report.RolloutSnapshotIssue = "rollout_snapshot_changed"
 		}
 		report.Passed = report.RolloutSnapshotIssue == ""
+		if report.Passed {
+			rollout = latest
+		}
 		if coverage := report.RolloutCoverage; coverage != nil {
 			coverage.Passed = report.Passed
 			if report.Passed {
@@ -394,6 +399,10 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 				coverage.Issues = append(coverage.Issues, releaseRolloutIssue{Code: report.RolloutSnapshotIssue})
 			}
 		}
+	}
+	if report.Passed {
+		report.PreflightBindingSnapshotIssue = inventoryReads.recheck(rollout)
+		report.Passed = report.PreflightBindingSnapshotIssue == ""
 	}
 	if revisionCheck != nil {
 		verified := revisionCheck.verified()
