@@ -69,15 +69,15 @@ func (c *Client) prepareHuaweiDatabaseBackup(ctx context.Context, scope provider
 	req.Header.Set("X-Auth-Token", c.profile.IAMToken)
 	req.GetBody = nil
 	return func(ctx context.Context) (provider.DatabaseBackupReceipt, error) {
-		if err := c.beforeWrite(ctx); err != nil {
-			return provider.DatabaseBackupReceipt{}, err
-		}
-		id, err := c.submitHuaweiDatabaseBackup(req.WithContext(ctx), target)
+		id, err := c.writeRequestClient().submitHuaweiDatabaseBackup(req.WithContext(ctx), target)
 		return provider.DatabaseBackupReceipt{RequestID: id}, err
 	}, nil
 }
 
 func (c *Client) submitHuaweiDatabaseBackup(req *http.Request, target provider.DatabaseBackupCreate) (string, error) {
+	if err := c.checkRequestBeforeSend(req.Context()); err != nil {
+		return "", err
+	}
 	res, err := c.http.Do(req)
 	if err != nil {
 		return "", &provider.Failure{Kind: provider.OutcomeUnknown}

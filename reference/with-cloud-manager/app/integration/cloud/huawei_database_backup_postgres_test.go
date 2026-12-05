@@ -25,6 +25,11 @@ import (
 )
 
 func TestAcceptanceHuaweiDatabaseManualBackup(t *testing.T) {
+	runHuaweiDatabaseManualBackupCases(t, false)
+}
+
+func runHuaweiDatabaseManualBackupCases(t *testing.T, checkSendGuard bool) {
+	t.Helper()
 	for _, source := range []struct{ engine, id string }{
 		{"mysql", "97000000000040008000000000000001in01"},
 		{"postgresql", "97000000000040008000000000000001in03"},
@@ -36,12 +41,12 @@ func TestAcceptanceHuaweiDatabaseManualBackup(t *testing.T) {
 				vpcCreationFixture: vpcCreationFixture{vendor: provider.HuaweiECS, region: "cn-north-4", account: "1234567890abcdef1234567890abcdef"},
 				engine:             source.engine, instance: source.id,
 			}
-			checkHuaweiDatabaseManualBackup(t, f)
+			checkHuaweiDatabaseManualBackup(t, f, checkSendGuard)
 		})
 	}
 }
 
-func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixture) {
+func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixture, checkSendGuard bool) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	if err := cloudmanager.MigrateCloudManager(ctx, db); err != nil {
@@ -64,6 +69,10 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 		t.Fatal(err)
 	}
 	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
+	if checkSendGuard {
+		verifyDatabaseBackupWriteBlocked(t, db, &f.vpcCreationFixture, f.instance, transport, f.writes.Load)
+		return
+	}
 	app, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)

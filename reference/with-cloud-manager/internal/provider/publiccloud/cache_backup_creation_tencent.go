@@ -19,11 +19,8 @@ func (c *Client) prepareTencentCacheBackup(ctx context.Context, scope provider.S
 		return nil, err
 	}
 	return func(ctx context.Context) (string, error) {
-		if err := c.beforeWrite(ctx); err != nil {
-			return "", err
-		}
 		var receipt struct{ TaskId int64 }
-		if err := c.tencent(ctx, "redis", scope.Region, "ManualBackupInstance", "2018-04-12", body, &receipt); err != nil {
+		if err := c.writeRequestClient().tencent(ctx, "redis", scope.Region, "ManualBackupInstance", "2018-04-12", body, &receipt); err != nil {
 			return "", err
 		}
 		if receipt.TaskId <= 0 {

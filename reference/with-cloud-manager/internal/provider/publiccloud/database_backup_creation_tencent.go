@@ -51,14 +51,11 @@ func (c *Client) prepareTencentDatabaseBackup(ctx context.Context, scope provide
 		return nil, err
 	}
 	return func(ctx context.Context) (provider.DatabaseBackupReceipt, error) {
-		if err := c.beforeWrite(ctx); err != nil {
-			return provider.DatabaseBackupReceipt{}, err
-		}
 		var result struct {
 			RequestId, BaseBackupId string
 			BackupId, FlowId        uint64
 		}
-		if err := c.tencent(ctx, service, scope.Region, action, version, body, &result); err != nil {
+		if err := c.writeRequestClient().tencent(ctx, service, scope.Region, action, version, body, &result); err != nil {
 			return provider.DatabaseBackupReceipt{}, err
 		}
 		receipt := provider.DatabaseBackupReceipt{RequestID: result.RequestId, BackupID: result.BaseBackupId, Method: method}

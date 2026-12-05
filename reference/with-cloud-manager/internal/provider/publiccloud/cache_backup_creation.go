@@ -57,10 +57,7 @@ func (c *Client) prepareHuaweiCacheBackup(ctx context.Context, scope provider.Sc
 	req.Header.Set("X-Auth-Token", c.profile.IAMToken)
 	req.GetBody = nil
 	return func(ctx context.Context) (string, error) {
-		if err := c.beforeWrite(ctx); err != nil {
-			return "", err
-		}
-		return c.submitHuaweiCacheBackup(req.WithContext(ctx))
+		return c.writeRequestClient().submitHuaweiCacheBackup(req.WithContext(ctx))
 	}, nil
 }
 
@@ -94,6 +91,9 @@ func (c *Client) huaweiCacheBackupInstance(ctx context.Context, scope provider.S
 }
 
 func (c *Client) submitHuaweiCacheBackup(req *http.Request) (string, error) {
+	if err := c.checkRequestBeforeSend(req.Context()); err != nil {
+		return "", err
+	}
 	res, err := c.http.Do(req)
 	if err != nil {
 		return "", &provider.Failure{Kind: provider.OutcomeUnknown}

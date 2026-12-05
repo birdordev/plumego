@@ -24,6 +24,11 @@ import (
 )
 
 func TestAcceptanceAlibabaDatabaseManualBackup(t *testing.T) {
+	runAlibabaDatabaseManualBackupCases(t, false)
+}
+
+func runAlibabaDatabaseManualBackupCases(t *testing.T, checkSendGuard bool) {
+	t.Helper()
 	for _, source := range []struct{ name, engine, instance, storage, method string }{
 		{"mysql", "mysql", "rm-fixtureprimary", "cloud_essd", "Snapshot"},
 		{"postgresql", "postgresql", "pgm-fixtureprimary", "local_ssd", "Physical"},
@@ -36,12 +41,12 @@ func TestAcceptanceAlibabaDatabaseManualBackup(t *testing.T) {
 			f := &alibabaDatabaseBackupFixture{vpcCreationFixture: vpcCreationFixture{
 				vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou",
 			}, engine: source.engine, instance: source.instance, storage: source.storage, method: source.method}
-			checkAlibabaDatabaseManualBackup(t, f)
+			checkAlibabaDatabaseManualBackup(t, f, checkSendGuard)
 		})
 	}
 }
 
-func checkAlibabaDatabaseManualBackup(t *testing.T, f *alibabaDatabaseBackupFixture) {
+func checkAlibabaDatabaseManualBackup(t *testing.T, f *alibabaDatabaseBackupFixture, checkSendGuard bool) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	if err := cloudmanager.MigrateCloudManager(ctx, db); err != nil {
@@ -61,6 +66,10 @@ func checkAlibabaDatabaseManualBackup(t *testing.T, f *alibabaDatabaseBackupFixt
 	endpoint, err := url.Parse(remote.URL)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if checkSendGuard {
+		verifyDatabaseBackupWriteBlocked(t, db, &f.vpcCreationFixture, f.instance, cloudFixtureTransport{endpoint, remote.Client().Transport}, f.writes.Load)
+		return
 	}
 	app, err := routers.NewAPI(db, "", nil)
 	if err != nil {

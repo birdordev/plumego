@@ -20,6 +20,11 @@ import (
 )
 
 func TestAcceptanceTencentCacheBackupCreation(t *testing.T) {
+	testTencentCacheBackupCreation(t, false)
+}
+
+func testTencentCacheBackupCreation(t *testing.T, checkSendGuard bool) {
+	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	fixture := &tencentCacheBackupCreationFixture{cacheRenameFixture: &cacheRenameFixture{cacheFixture: cacheFixture{
 		vpcCreationFixture: vpcCreationFixture{vendor: provider.TencentCVM, account: "100000012345", region: "ap-guangzhou"},
@@ -32,6 +37,10 @@ func TestAcceptanceTencentCacheBackupCreation(t *testing.T) {
 	endpoint, err := url.Parse(remote.URL)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if checkSendGuard {
+		verifyCacheBackupWriteBlocked(t, db, fixture.cacheRenameFixture, cloudFixtureTransport{endpoint, remote.Client().Transport}, fixture.backupWrites.Load)
+		return
 	}
 	api, err := routers.NewAPI(db, "", nil)
 	if err != nil {

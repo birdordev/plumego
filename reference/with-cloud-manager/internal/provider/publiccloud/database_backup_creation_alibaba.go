@@ -38,14 +38,11 @@ func (c *Client) prepareAlibabaDatabaseBackup(ctx context.Context, scope provide
 		params.Set("BackupMethod", "Physical")
 	}
 	return func(ctx context.Context) (provider.DatabaseBackupReceipt, error) {
-		if err := c.beforeWrite(ctx); err != nil {
-			return provider.DatabaseBackupReceipt{}, err
-		}
 		var result struct {
 			RequestId   string
 			BackupJobId json.Number
 		}
-		if err := c.alibabaRDSRPC(ctx, scope.Region, "CreateBackup", params, &result); err != nil {
+		if err := c.writeRequestClient().alibabaRDSRPC(ctx, scope.Region, "CreateBackup", params, &result); err != nil {
 			return provider.DatabaseBackupReceipt{}, err
 		}
 		receipt := provider.DatabaseBackupReceipt{RequestID: result.RequestId, JobID: result.BackupJobId.String(), Method: method}

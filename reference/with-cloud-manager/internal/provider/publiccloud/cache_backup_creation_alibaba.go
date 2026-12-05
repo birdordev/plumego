@@ -16,11 +16,8 @@ func (c *Client) prepareAlibabaCacheBackup(ctx context.Context, scope provider.S
 	}
 	params := url.Values{"InstanceId": {target.ID}}
 	return func(ctx context.Context) (provider.CacheBackupReceipt, error) {
-		if err := c.beforeWrite(ctx); err != nil {
-			return provider.CacheBackupReceipt{}, err
-		}
 		var result struct{ BackupJobID, RequestId, Code string }
-		if err := c.alibaba(ctx, alibabaCacheEndpoint(scope.Region), "CreateBackup", "2015-01-01", params, &result); err != nil {
+		if err := c.writeRequestClient().alibaba(ctx, alibabaCacheEndpoint(scope.Region), "CreateBackup", "2015-01-01", params, &result); err != nil {
 			return provider.CacheBackupReceipt{}, err
 		}
 		if result.Code != "" {

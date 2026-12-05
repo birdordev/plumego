@@ -89,7 +89,7 @@ func assertFixtureDispatchBlockedAtSend(t *testing.T, db *sql.DB, id string, con
 	})
 	pitrWait(t, "dispatch authorization rejection or provider write", func(ctx context.Context) (bool, error) {
 		if writes() != 0 {
-			t.Fatal("派发后的权限变化已经生效，适配器仍发送了写请求")
+			t.Fatalf("适配器发出了应拦截的写请求，已注入派发后的授权变化=%t", invalidated.Load())
 		}
 		var failed bool
 		err := db.QueryRowContext(ctx, `SELECT status='failed' FROM cmp_instance_operations WHERE operation_id=$1`, id).Scan(&failed)

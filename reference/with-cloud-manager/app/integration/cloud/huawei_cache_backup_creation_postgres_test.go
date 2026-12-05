@@ -22,6 +22,11 @@ import (
 )
 
 func TestAcceptanceHuaweiCacheBackupCreation(t *testing.T) {
+	testHuaweiCacheBackupCreation(t, false)
+}
+
+func testHuaweiCacheBackupCreation(t *testing.T, checkSendGuard bool) {
+	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	fixture := &huaweiCacheBackupCreationFixture{cacheRenameFixture: &cacheRenameFixture{cacheFixture: cacheFixture{
 		vpcCreationFixture: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"},
@@ -37,6 +42,10 @@ func TestAcceptanceHuaweiCacheBackupCreation(t *testing.T) {
 		t.Fatal(err)
 	}
 	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
+	if checkSendGuard {
+		verifyCacheBackupWriteBlocked(t, db, fixture.cacheRenameFixture, transport, fixture.writes.Load)
+		return
+	}
 	api, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)

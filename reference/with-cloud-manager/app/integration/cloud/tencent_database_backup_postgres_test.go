@@ -23,6 +23,11 @@ import (
 )
 
 func TestAcceptanceTencentDatabaseManualBackup(t *testing.T) {
+	runTencentDatabaseManualBackupCases(t, false)
+}
+
+func runTencentDatabaseManualBackupCases(t *testing.T, checkSendGuard bool) {
+	t.Helper()
 	for _, target := range []struct{ name, product, engine, service, version, instance, method, device string }{
 		{"mysql-logical", provider.TencentCDB, "mysql", "cdb", "2017-03-20", "cdb-fixture", "Logical", "UNIVERSAL"},
 		{"mysql-snapshot", provider.TencentCDB, "mysql", "cdb", "2017-03-20", "cdb-fixture", "Snapshot", "CLOUD_NATIVE_CLUSTER"},
@@ -32,12 +37,12 @@ func TestAcceptanceTencentDatabaseManualBackup(t *testing.T) {
 		t.Run(target.name, func(t *testing.T) {
 			t.Parallel()
 			testTencentDatabaseBackup(t, &tencentDatabaseBackupFixture{product: target.product, engine: target.engine,
-				instance: target.instance, service: target.service, version: target.version, method: target.method, device: target.device})
+				instance: target.instance, service: target.service, version: target.version, method: target.method, device: target.device}, checkSendGuard)
 		})
 	}
 }
 
-func testTencentDatabaseBackup(t *testing.T, fixture *tencentDatabaseBackupFixture) {
+func testTencentDatabaseBackup(t *testing.T, fixture *tencentDatabaseBackupFixture, checkSendGuard bool) {
 	t.Helper()
 	const region = "ap-guangzhou"
 	ctx, db := t.Context(), dbtest.Open(t)
@@ -60,6 +65,10 @@ func testTencentDatabaseBackup(t *testing.T, fixture *tencentDatabaseBackupFixtu
 	endpoint, err := url.Parse(remote.URL)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if checkSendGuard {
+		verifyDatabaseBackupWriteBlocked(t, db, &binding, fixture.instance, cloudFixtureTransport{endpoint, remote.Client().Transport}, fixture.writes.Load)
+		return
 	}
 	api, err := routers.NewAPI(db, "", nil)
 	if err != nil {

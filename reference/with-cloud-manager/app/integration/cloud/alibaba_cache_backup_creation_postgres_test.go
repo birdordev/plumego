@@ -21,15 +21,20 @@ import (
 )
 
 func TestAcceptanceAlibabaCacheBackupCreation(t *testing.T) {
+	runAlibabaCacheBackupCreationCases(t, false)
+}
+
+func runAlibabaCacheBackupCreationCases(t *testing.T, checkSendGuard bool) {
+	t.Helper()
 	for _, name := range []string{"standard", "classic", "cloud-native"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			testAlibabaCacheBackupCreation(t, name)
+			testAlibabaCacheBackupCreation(t, name, checkSendGuard)
 		})
 	}
 }
 
-func testAlibabaCacheBackupCreation(t *testing.T, layout string) {
+func testAlibabaCacheBackupCreation(t *testing.T, layout string, checkSendGuard bool) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	classic := layout == "classic"
@@ -43,6 +48,10 @@ func testAlibabaCacheBackupCreation(t *testing.T, layout string) {
 	endpoint, err := url.Parse(remote.URL)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if checkSendGuard {
+		verifyCacheBackupWriteBlocked(t, db, fixture.cacheRenameFixture, cloudFixtureTransport{endpoint, remote.Client().Transport}, fixture.backupWrites.Load)
+		return
 	}
 	api, err := routers.NewAPI(db, "", nil)
 	if err != nil {
