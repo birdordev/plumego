@@ -65,6 +65,7 @@ func TestAcceptanceTencentSQLServerRegionalFileRecovery(t *testing.T) {
 type sqlRecoveryScenario struct {
 	point, selected, file bool
 	destinationRegion     string
+	checkSendGuard        bool
 }
 
 func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
@@ -122,6 +123,7 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 		target.CrossRegionSources = []string{f.region}
 		cfg.TencentSQLServerRecoveryTargets[sqlRecoveryTarget] = target
 	}
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
 	connect := func(ctx context.Context) (*publiccloud.Client, error) {
 		profile := cfg
 		if f.mode.Load() == sqlRecoveryCrossPolicyMissing {
@@ -129,7 +131,7 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 			target.CrossRegionSources = nil
 			profile.TencentSQLServerRecoveryTargets = map[string]publiccloud.TencentSQLServerRecoveryTarget{sqlRecoveryTarget: target}
 		}
-		return publiccloud.Connect(ctx, f.vendor, profile, cloudFixtureTransport{endpoint, remote.Client().Transport})
+		return publiccloud.Connect(ctx, f.vendor, profile, transport)
 	}
 	client, err := connect(ctx)
 	if err != nil {
@@ -225,6 +227,15 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 		if err != nil || count != want || scoped != want {
 			t.Fatalf("database reservations: total %d, scoped %d, want %d: %v", count, scoped, want, err)
 		}
+	}
+	if scenario.checkSendGuard {
+		seedFixtureOperationRollout(t, db, input.Account, input.Region, "recover-database-instance")
+		op := submit("sqlserver-recovery-send-guard", input, http.StatusAccepted)
+		assertReservations(op.ID, 2)
+		approve(op)
+		verifySQLServerRecoveryWriteBlocked(t, db, input, op.ID, cloudDispatchFixtureConnector(cfg, transport), f.writes.Load)
+		assertReservations(op.ID, 0)
+		return
 	}
 
 	stale := input

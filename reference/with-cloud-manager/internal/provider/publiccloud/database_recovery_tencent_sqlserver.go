@@ -115,11 +115,11 @@ func (c *Client) prepareTencentSQLServerRecovery(ctx context.Context, region str
 		RenameRestore                []tencentSQLServerRecoveryName
 	}{point, spec.SourceID, spec.DestinationID, 1, databases, names}
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
-		if err := c.beforeWrite(ctx); err != nil {
-			return provider.LaunchReceipt{}, err
-		}
 		var result struct{ FlowId int64 }
-		if err := c.tencentJSON(ctx, "sqlserver", region, action, tencentSQLServerVersion, input, &result); err != nil || result.FlowId <= 0 {
+		if err := c.writeRequestClient().tencentJSON(ctx, "sqlserver", region, action, tencentSQLServerVersion, input, &result); err != nil {
+			return provider.LaunchReceipt{}, writeOutcomeUnknown(err)
+		}
+		if result.FlowId <= 0 {
 			return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 		}
 		return provider.LaunchReceipt{RequestID: strconv.FormatInt(result.FlowId, 10), ResourceID: spec.DestinationID}, nil
