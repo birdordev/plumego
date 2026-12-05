@@ -18,15 +18,15 @@ import (
 const InstanceResizeMigration = "0161_instance_resize"
 const InstanceResizeEvidenceMigration = "0355_instance_resize_evidence"
 const InstanceResizeAuditMigration = "0356_instance_resize_audit"
+const InstanceResizeAlibabaTokenMigration = "0357_instance_resize_alibaba_token"
 
 func MigrateInstanceResize(ctx context.Context, db *sql.DB) error {
-	if err := dbschema.Apply(ctx, db, InstanceResizeMigration); err != nil {
-		return err
+	for _, version := range []string{InstanceResizeMigration, InstanceResizeEvidenceMigration, InstanceResizeAuditMigration, InstanceResizeAlibabaTokenMigration} {
+		if err := dbschema.Apply(ctx, db, version); err != nil {
+			return err
+		}
 	}
-	if err := dbschema.Apply(ctx, db, InstanceResizeEvidenceMigration); err != nil {
-		return err
-	}
-	return dbschema.Apply(ctx, db, InstanceResizeAuditMigration)
+	return nil
 }
 
 const resizeInstance = "resize-instance"

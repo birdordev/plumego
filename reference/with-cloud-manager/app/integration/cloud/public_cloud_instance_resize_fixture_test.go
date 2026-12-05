@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/internal/provider"
@@ -34,7 +35,7 @@ type instanceResizeFixture struct {
 	auditReads           atomic.Int32
 	auditEventAt         atomic.Int64
 	auditMarker          atomic.Pointer[string]
-	checkTencentDispatch func(context.Context, string)
+	checkResizeDispatch  func(context.Context, string)
 }
 
 func (f *instanceResizeFixture) handle(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -129,11 +130,7 @@ func (f *instanceResizeFixture) serveTencentResize(t *testing.T, w http.Response
 				t.Error("resize request missing its signed audit marker")
 				return false
 			}
-			if f.checkTencentDispatch != nil {
-				f.checkTencentDispatch(r.Context(), marker)
-			}
-			f.auditEventAt.Store(eventAt)
-			f.auditMarker.Store(&marker)
+			f.captureResizeDispatch(r.Context(), marker, eventAt)
 			f.recordWrite()
 			testsupport.WriteJSON(t, w, map[string]any{"Response": map[string]string{"RequestId": instanceResizeReceipt}})
 			return true
@@ -144,6 +141,9 @@ func (f *instanceResizeFixture) serveTencentResize(t *testing.T, w http.Response
 
 func (f *instanceResizeFixture) serveAlibabaResize(t *testing.T, w http.ResponseWriter, r *http.Request) bool {
 	t.Helper()
+	if r.Host == "actiontrail."+f.region+".aliyuncs.com" {
+		return f.serveAlibabaResizeAudit(t, w, r)
+	}
 	if r.Host != "ecs."+f.region+".aliyuncs.com" || r.Method != http.MethodPost || r.URL.Path != "/" ||
 		r.Header.Get("X-ACS-Version") != "2014-05-26" || r.Header.Get("X-ACS-Security-Token") != fixtureLaunchSession ||
 		!validFixtureAlibabaSignature(r, fixtureLaunchKey, fixtureLaunchSecret) {
@@ -182,13 +182,28 @@ func (f *instanceResizeFixture) serveAlibabaResize(t *testing.T, w http.Response
 		}
 	case "ModifyInstanceSpec":
 		if query.Get("InstanceId") == f.id && query.Get("InstanceType") == f.target &&
-			query.Get("Async") == "false" && query.Get("AllowMigrateAcrossZone") == "false" && len(query) == 4 {
+			query.Get("Async") == "false" && query.Get("AllowMigrateAcrossZone") == "false" && len(query) == 5 {
+			marker := query.Get("ClientToken")
+			eventAt, err := time.Parse(time.RFC3339, r.Header.Get("X-ACS-Date"))
+			if err != nil || !strings.HasPrefix(marker, "plumego-ecs-resize-") || len(marker) > 64 {
+				t.Error("Aliyun resize request missing its signed client token")
+				return false
+			}
+			f.captureResizeDispatch(r.Context(), marker, eventAt.Unix())
 			f.recordWrite()
 			testsupport.WriteJSON(t, w, map[string]string{"RequestId": instanceResizeReceipt})
 			return true
 		}
 	}
 	return false
+}
+
+func (f *instanceResizeFixture) captureResizeDispatch(ctx context.Context, marker string, eventAt int64) {
+	if f.checkResizeDispatch != nil {
+		f.checkResizeDispatch(ctx, marker)
+	}
+	f.auditEventAt.Store(eventAt)
+	f.auditMarker.Store(&marker)
 }
 
 func (f *instanceResizeFixture) serveHuaweiResize(t *testing.T, w http.ResponseWriter, r *http.Request) bool {

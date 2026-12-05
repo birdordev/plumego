@@ -755,7 +755,7 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 					return err
 				}
 			}
-			if w.Action == resizeInstance && w.binding.Provider == provider.TencentCVM {
+			if w.Action == resizeInstance && (w.binding.Provider == provider.TencentCVM || w.binding.Provider == provider.AlibabaECS) {
 				if evidence.resizeAuditMarker == "" {
 					return ErrConflict
 				}

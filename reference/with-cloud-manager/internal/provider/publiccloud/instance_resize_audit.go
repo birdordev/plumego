@@ -8,11 +8,6 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-const (
-	tencentAuditClockSkew      = 2 * time.Minute
-	tencentResizeAuditDeadline = 10 * time.Minute
-)
-
 type tencentResizeAuditEvent struct {
 	RequestID         string          `json:"requestID"`
 	Name              string          `json:"eventName"`
@@ -31,14 +26,9 @@ type tencentResizeAuditEvent struct {
 
 func (c *Client) tencentResizeAuditMatches(ctx context.Context, region string, change provider.InstanceResize, evidence provider.InstanceResizeEvidence, receipt string) (bool, error) {
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
-	now := time.Now().UTC()
-	start := evidence.DispatchedAt.Add(-tencentAuditClockSkew)
-	end := evidence.DispatchedAt.Add(tencentResizeAuditDeadline)
-	if now.Before(end) {
-		end = now
-	}
-	if start.Before(now.AddDate(0, 0, -90)) || start.Unix() >= end.Unix() {
-		return false, invalid
+	start, end, err := instanceResizeAuditWindow(evidence.DispatchedAt, time.Now())
+	if err != nil {
+		return false, err
 	}
 	type attribute struct{ AttributeKey, AttributeValue string }
 	input := struct {
@@ -74,6 +64,19 @@ func (c *Client) tencentResizeAuditMatches(ctx context.Context, region string, c
 		return false, nil
 	}
 	return tencentResizeAuditRequestMatches(event.RequestParameters, change), nil
+}
+
+func instanceResizeAuditWindow(dispatchedAt, now time.Time) (time.Time, time.Time, error) {
+	now = now.UTC().Truncate(time.Second)
+	start := dispatchedAt.UTC().Add(-2 * time.Minute).Truncate(time.Second)
+	end := dispatchedAt.UTC().Add(10 * time.Minute).Truncate(time.Second)
+	if now.Before(end) {
+		end = now
+	}
+	if start.Before(now.AddDate(0, 0, -90)) || !start.Before(end) {
+		return time.Time{}, time.Time{}, &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	return start, end, nil
 }
 
 func tencentResizeAuditRequestMatches(parameters json.RawMessage, change provider.InstanceResize) bool {

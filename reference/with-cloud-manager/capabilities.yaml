@@ -502,6 +502,7 @@ providers:
     create-recovery: observe-scoped-launch-tag-or-manual-review
     create-local-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
     reboot-confirmation: manual-review
+    resize-recovery: synchronous-request-id-or-scoped-actiontrail-client-token-with-current-flavor-confirmation
     deletion-confirmation: manual-review
     deletion-local-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
     power-local-evidence: acs3-signed-tls-protocol-fixture-and-postgresql

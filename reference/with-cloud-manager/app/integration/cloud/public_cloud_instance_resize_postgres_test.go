@@ -38,9 +38,12 @@ func TestAcceptanceInstanceResizeEvidenceWorkerMigration(t *testing.T) {
 	for _, migration := range []struct{ version, dropColumns string }{
 		{operations.InstanceResizeEvidenceMigration, `ALTER TABLE cmp_instance_resize_intents DROP COLUMN previous_request_id`},
 		{operations.InstanceResizeAuditMigration, `ALTER TABLE cmp_instance_resize_intents DROP COLUMN audit_marker, DROP COLUMN audit_dispatched_at`},
+		{operations.InstanceResizeAlibabaTokenMigration, ""},
 	} {
-		if _, err := db.ExecContext(ctx, migration.dropColumns); err != nil {
-			t.Fatal(err)
+		if migration.dropColumns != "" {
+			if _, err := db.ExecContext(ctx, migration.dropColumns); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if _, err := db.ExecContext(ctx, `DELETE FROM cmp_migrations WHERE version=$1`, migration.version); err != nil {
 			t.Fatal(err)
@@ -79,15 +82,19 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	if err := cloudmanager.MigrateCloudManager(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if f.vendor == provider.TencentCVM {
-		f.checkTencentDispatch = func(ctx context.Context, marker string) {
+	if f.vendor == provider.TencentCVM || f.vendor == provider.AlibabaECS {
+		var wantPrevious string
+		if f.vendor == provider.TencentCVM {
+			wantPrevious = historicalTencentResizeReceipt
+		}
+		f.checkResizeDispatch = func(ctx context.Context, marker string) {
 			var previous, storedMarker string
 			var dispatchedAt time.Time
 			err := db.QueryRowContext(ctx, `SELECT i.previous_request_id,i.audit_marker,i.audit_dispatched_at FROM cmp_instance_resize_intents i
 				JOIN cmp_instance_operations o USING(operation_id)
 				WHERE o.external_id=$1 AND (o.status, o.outcome_reason)=('applying','dispatch_recorded')`, f.id).
 				Scan(&previous, &storedMarker, &dispatchedAt)
-			if err != nil || previous != historicalTencentResizeReceipt || storedMarker != marker || dispatchedAt.IsZero() {
+			if err != nil || previous != wantPrevious || storedMarker != marker || dispatchedAt.IsZero() {
 				t.Errorf("resize audit evidence was not committed before dispatch: %v", err)
 			}
 		}
@@ -243,9 +250,11 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 		waitPendingCloudObservation(t, db, op.ID)
 		if f.vendor == provider.TencentCVM {
 			f.tencentForeignJob.Store(true)
-			f.wrongRead.Store(false)
-			f.pending.Store(false)
+		} else {
+			f.auditMode.Store(fixtureAlibabaAuditForeign)
 		}
+		f.wrongRead.Store(false)
+		f.pending.Store(false)
 		if _, err := db.ExecContext(ctx, `UPDATE cmp_operation_tasks SET max_attempts=attempts+1 WHERE id=$1 AND status='queued'`, op.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -255,14 +264,15 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 			t.Fatalf("uncorrelated resize had status=%q reason=%q sends=%d err=%v",
 				pending.Status, pending.OutcomeReason, f.sends.Load(), err)
 		}
-		if f.vendor == provider.TencentCVM && f.auditReads.Load() == 0 {
-			t.Fatal("concurrent Tencent resize was not checked against CloudAudit")
+		if f.auditReads.Load() == 0 {
+			t.Fatal("uncorrelated resize was not checked against provider audit")
 		}
 		if _, err := ops.Resolve(ctx, instanceResizeReviewer, project, op.ID, operations.Resolution{Decision: "succeeded", EvidenceRef: "fixture/manual"}); !errors.Is(err, operations.ErrConflict) {
 			t.Fatalf("manual success bypassed evidence: %v", err)
 		}
 		f.tencentHistoricalJob.Store(false)
 		f.tencentForeignJob.Store(false)
+		f.auditMode.Store(0)
 		f.wrongRead.Store(false)
 		loseConfirmationReply.Store(true)
 		f.pending.Store(false)
@@ -304,11 +314,16 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 		intent.AcceptAutoStart != input.AcceptAutoStart || intent.OwnershipRevision != 2 || f.sends.Load() != 1 {
 		t.Fatalf("wrong persisted intent or repeated write: %+v, sends=%d", intent, f.sends.Load())
 	}
-	if f.vendor == provider.TencentCVM {
+	if f.vendor == provider.TencentCVM || f.vendor == provider.AlibabaECS {
 		if done.ProviderRequestID != instanceResizeReceipt {
 			t.Fatalf("recovered resize receipt was not recorded: %q", done.ProviderRequestID)
 		}
+	}
+	switch f.vendor {
+	case provider.TencentCVM:
 		testTencentResizeObservationEvidence(t, db, f, client, done)
+	case provider.AlibabaECS:
+		testAlibabaResizeObservationEvidence(t, db, f, client, done)
 	}
 	if _, _, err := assets.ScanPage(ctx, staleScan, staleAssetDiscovery{item: provider.Object{ID: f.id, InstanceType: f.original}}); !errors.Is(err, inventory.ErrStale) {
 		t.Fatalf("pre-resize scan was not fenced: %v", err)

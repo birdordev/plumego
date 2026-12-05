@@ -11,6 +11,7 @@ import (
 
 const (
 	tencentResizeInstanceAction = "ResetInstancesType"
+	alibabaResizeInstanceAction = "ModifyInstanceSpec"
 	huaweiResizeInstanceJob     = "resizeServer"
 )
 
@@ -29,15 +30,18 @@ func (c *Client) PrepareInstanceResize(ctx context.Context, scope provider.Scope
 		return provider.InstanceResizePlan{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	var auditMarker string
-	if c.name == provider.TencentCVM {
+	switch c.name {
+	case provider.TencentCVM:
 		auditMarker = "plumego-cvm-resize/" + strings.ToLower(rand.Text())
+	case provider.AlibabaECS:
+		auditMarker = "plumego-ecs-resize-" + strings.ToLower(rand.Text())
 	}
 	apply := func(ctx context.Context) (string, error) {
 		switch c.name {
 		case provider.TencentCVM:
 			return c.resizeTencentInstance(ctx, scope.Region, change, auditMarker)
 		case provider.AlibabaECS:
-			return c.resizeAlibabaInstance(ctx, scope.Region, change)
+			return c.resizeAlibabaInstance(ctx, scope.Region, change, auditMarker)
 		default:
 			return c.resizeHuaweiInstance(ctx, scope.Region, change)
 		}
@@ -108,22 +112,14 @@ func (c *Client) ObserveInstanceResize(ctx context.Context, scope provider.Scope
 	if !change.ValidFor(c.name) || (receipt != "" && !resourceID.MatchString(receipt)) {
 		return provider.InstanceResizeObservation{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	if c.name == provider.TencentCVM {
+	switch c.name {
+	case provider.TencentCVM:
 		return c.observeTencentInstanceResize(ctx, scope.Region, change, evidence)
+	case provider.AlibabaECS:
+		return c.observeAlibabaInstanceResize(ctx, scope.Region, change, evidence)
 	}
 	pending := provider.InstanceResizeObservation{Result: provider.ActionPending}
 	stopped := provider.InstanceStoppedState(c.name)
-	if c.name == provider.AlibabaECS {
-		row, err := c.describeAlibabaInstance(ctx, scope.Region, change.ID)
-		if err != nil {
-			return provider.InstanceResizeObservation{}, err
-		}
-		if row.InstanceType == change.TargetType && row.Status == stopped &&
-			row.StoppedMode == "KeepCharging" && row.InstanceChargeType == "PostPaid" && row.SpotStrategy == "NoSpot" {
-			return provider.InstanceResizeObservation{Result: provider.ActionSucceeded, State: row.Status}, nil
-		}
-		return pending, nil
-	}
 	if receipt != "" {
 		result, err := c.observeHuaweiJob(ctx, scope.Region, change.ID, receipt, huaweiResizeInstanceJob, huaweiResizeInstanceJob)
 		if err != nil || result != provider.ActionSucceeded {

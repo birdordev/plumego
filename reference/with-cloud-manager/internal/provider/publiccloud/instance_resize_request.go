@@ -26,10 +26,11 @@ func (c *Client) resizeTencentInstance(ctx context.Context, region string, chang
 	return operationReceipt(response.RequestId)
 }
 
-func (c *Client) resizeAlibabaInstance(ctx context.Context, region string, change provider.InstanceResize) (string, error) {
-	query := url.Values{"InstanceId": {change.ID}, "InstanceType": {change.TargetType}, "Async": {"false"}, "AllowMigrateAcrossZone": {"false"}}
+func (c *Client) resizeAlibabaInstance(ctx context.Context, region string, change provider.InstanceResize, clientToken string) (string, error) {
+	query := url.Values{"InstanceId": {change.ID}, "InstanceType": {change.TargetType}, "Async": {"false"},
+		"AllowMigrateAcrossZone": {"false"}, "ClientToken": {clientToken}}
 	var response struct{ RequestId, Code string }
-	if err := c.alibaba(ctx, "ecs."+region+".aliyuncs.com", "ModifyInstanceSpec", "2014-05-26", query, &response); err != nil {
+	if err := c.alibaba(ctx, "ecs."+region+".aliyuncs.com", alibabaResizeInstanceAction, "2014-05-26", query, &response); err != nil {
 		return "", err
 	}
 	if response.Code != "" {
