@@ -106,6 +106,8 @@ type Config struct {
 
 type Client struct {
 	powerObserver               *powerExchangeObserver
+	resizeObserver              *resizeExchangeObserver
+	resizeWrite                 bool
 	powerWire                   *powerExchangeWire
 	onThrottle                  func(time.Duration)
 	beforeRead                  func(context.Context, bool) error
@@ -468,6 +470,9 @@ func (c *Client) requestStatusWithHeaders(req *http.Request, dst any, alsoAccept
 	req.Header.Set("Accept", "application/json")
 	if c.powerWire != nil {
 		c.powerWire.recordRequest()
+	}
+	if c.resizeWrite {
+		c.resizeObserver.record(ResizeExchangeEvent{Kind: ResizeWriteRequested, At: time.Now().UTC()})
 	}
 	res, err := c.http.Do(req)
 	if err != nil {

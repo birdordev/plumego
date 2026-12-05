@@ -19,6 +19,9 @@ func (c *Client) PrepareInstanceResize(ctx context.Context, scope provider.Scope
 	if err := c.checkInstanceScope(scope, change.ID); err != nil {
 		return provider.InstanceResizePlan{}, err
 	}
+	if !c.resizeObserverMatches(scope.Region, change) {
+		return provider.InstanceResizePlan{}, &provider.Failure{Kind: provider.InvalidResponse}
+	}
 	if !change.ValidFor(c.name) || !slices.Contains(c.profile.InstanceResizeSizes, change.TargetType) {
 		return provider.InstanceResizePlan{}, &provider.Failure{Kind: provider.Unsupported}
 	}
@@ -37,16 +40,21 @@ func (c *Client) PrepareInstanceResize(ctx context.Context, scope provider.Scope
 		auditMarker = "plumego-ecs-resize-" + strings.ToLower(rand.Text())
 	}
 	apply := func(ctx context.Context) (provider.InstanceResizeDispatchReceipt, error) {
+		sender := c.resizeWriteClient()
+		var receipt string
+		var err error
 		switch c.name {
 		case provider.TencentCVM:
-			id, err := c.resizeTencentInstance(ctx, scope.Region, change, auditMarker)
-			return provider.InstanceResizeDispatchReceipt{RequestID: id}, err
+			receipt, err = sender.resizeTencentInstance(ctx, scope.Region, change, auditMarker)
 		case provider.AlibabaECS:
-			id, err := c.resizeAlibabaInstance(ctx, scope.Region, change, auditMarker)
-			return provider.InstanceResizeDispatchReceipt{RequestID: id}, err
+			receipt, err = sender.resizeAlibabaInstance(ctx, scope.Region, change, auditMarker)
 		default:
-			return c.resizeHuaweiInstance(ctx, scope.Region, change)
+			return sender.resizeHuaweiInstance(ctx, scope.Region, change)
 		}
+		if err != nil {
+			return provider.InstanceResizeDispatchReceipt{RequestID: receipt}, err
+		}
+		return sender.finishResizeWrite(receipt, "")
 	}
 	return provider.InstanceResizePlan{Apply: apply, PreviousRequestID: previous, AuditMarker: auditMarker}, nil
 }
@@ -111,17 +119,23 @@ func (c *Client) ObserveInstanceResize(ctx context.Context, scope provider.Scope
 		return provider.InstanceResizeObservation{}, err
 	}
 	receipt := evidence.RequestID
-	if !change.ValidFor(c.name) || (receipt != "" && !resourceID.MatchString(receipt)) {
+	if !change.ValidFor(c.name) || !c.resizeObserverMatches(scope.Region, change) || (receipt != "" && !resourceID.MatchString(receipt)) {
 		return provider.InstanceResizeObservation{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
+	var observed provider.InstanceResizeObservation
+	var err error
 	switch c.name {
 	case provider.TencentCVM:
-		return c.observeTencentInstanceResize(ctx, scope.Region, change, evidence)
+		observed, err = c.observeTencentInstanceResize(ctx, scope.Region, change, evidence)
 	case provider.AlibabaECS:
-		return c.observeAlibabaInstanceResize(ctx, scope.Region, change, evidence)
+		observed, err = c.observeAlibabaInstanceResize(ctx, scope.Region, change, evidence)
 	default:
-		return c.observeHuaweiInstanceResize(ctx, scope.Region, change, evidence)
+		observed, err = c.observeHuaweiInstanceResize(ctx, scope.Region, change, evidence)
 	}
+	if err == nil {
+		c.recordResizeRead(observed)
+	}
+	return observed, err
 }
 
 func (c *Client) observeTencentInstanceResize(ctx context.Context, region string, change provider.InstanceResize, evidence provider.InstanceResizeEvidence) (provider.InstanceResizeObservation, error) {

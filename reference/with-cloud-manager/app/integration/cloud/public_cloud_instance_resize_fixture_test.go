@@ -284,10 +284,10 @@ func (f *instanceResizeFixture) serveHuaweiResize(t *testing.T, w http.ResponseW
 		if f.huaweiLoseHeaders {
 			panic(http.ErrAbortHandler)
 		}
+		f.auditEventAt.Store(time.Now().UnixMilli())
+		w.Header().Set("X-Request-Id", fixtureHuaweiResizeRequestID)
 		if f.huaweiLoseBody {
-			f.auditEventAt.Store(time.Now().UnixMilli())
 			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Request-Id", fixtureHuaweiResizeRequestID)
 			w.WriteHeader(http.StatusAccepted)
 			if _, err := w.Write([]byte(`{"job_id":`)); err != nil {
 				t.Error(err)
