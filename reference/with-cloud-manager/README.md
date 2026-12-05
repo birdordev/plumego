@@ -44,7 +44,7 @@ go run ./cmd/cloud-manager api
 
 迁移读取 `CLOUD_MANAGER_DATABASE_URL`。同一数据库可重复执行迁移。API 默认监听 `127.0.0.1:8096`，可用 `CLOUD_MANAGER_LISTEN_ADDR` 设置。`/healthz` 报告进程状态，`/readyz` 同时检查迁移、主库角色和当前连接的读写状态。
 
-在仓库根目录运行 `make cloud-manager-postgres-check`，通过 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向专用测试库。完整测试并行创建和清理独立 schema。CI 的临时 PostgreSQL 将 `max_locks_per_transaction` 设置为 `384`，以覆盖测试期间同时锁定的大量迁移对象。验收要求租户授权、资产盘点、操作池、历史账本及三云容量签名五组测试确实通过。缺少数据库连接串或任一指定用例被跳过都会失败。可设置 `CLOUD_MANAGER_POSTGRES_TEST_REPORT` 将原始 Go 测试 JSON Lines 保存到指定文件。依赖目标云、物理备库或真实集群的演练继续按各自验收文档运行。
+在仓库根目录运行 `make cloud-manager-postgres-check`，通过 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向专用测试库。完整测试并行创建和清理独立 schema。CI 的临时 PostgreSQL 将 `max_locks_per_transaction` 设置为 `384`，以覆盖测试期间同时锁定的大量迁移对象。Go 测试按包限时 65 分钟，覆盖包含数百项用例的云管集成包。验收要求租户授权、资产盘点、操作池、历史账本及三云容量签名五组测试确实通过。缺少数据库连接串或任一指定用例被跳过都会失败。可设置 `CLOUD_MANAGER_POSTGRES_TEST_REPORT` 将原始 Go 测试 JSON Lines 保存到指定文件。依赖目标云、物理备库或真实集群的演练继续按各自验收文档运行。
 
 使用私有文件交付主库连接串时，将 `CLOUD_MANAGER_DATABASE_URL_FILE` 设为文件路径。每个连接只设置直接变量或 `_FILE` 变量之一。文件须为采用 POSIX 私有权限的常规文件，例如 `0400` 或 `0600`，由运行用户读取。文件最多 16 KiB，内容为单行 PostgreSQL 连接串，可带一个末尾换行。应用会拒绝 URI 中无法解析的查询参数，避免静默忽略 TLS 等连接选项。应用在进程启动时读取，更新文件后重启对应进程以应用新连接。文件异常或两个来源同时设置都会阻止启动。
 
