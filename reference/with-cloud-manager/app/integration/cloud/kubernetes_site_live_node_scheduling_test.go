@@ -102,9 +102,10 @@ func prepareLiveNodeScheduling(t *testing.T, config kubernetes.Config, fixture l
 	profile.NodeReader = filepath.Join(dir, "node-reader.json")
 	profile.NodeWriter = filepath.Join(dir, "node-writer.json")
 	remote, _ := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
-	reader := cloud.SiteNodeProfile{CloudIdentity: remote, CredentialRevision: profile.CredentialRevision, Token: fixture.NodeReader}
+	reader := cloud.SiteNodeProfile{CloudIdentity: remote, CredentialRevision: profile.CredentialRevision,
+		Token: fixture.NodeReader, ServiceAccount: fixture.NodeReaderAccount}
 	writer := cloud.SiteNodeWriterProfile{SiteNodeProfile: reader, Nodes: []string{liveKubernetesNode}}
-	writer.Token = fixture.NodeWriter
+	writer.Token, writer.ServiceAccount = fixture.NodeWriter, fixture.NodeWriterAccount
 	saveWorkloadProfile(t, profile.NodeReader, reader)
 	saveWorkloadProfile(t, profile.NodeWriter, writer)
 	rollout := allowSiteNodeScheduling

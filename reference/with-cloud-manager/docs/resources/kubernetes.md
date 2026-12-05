@@ -143,6 +143,8 @@ cloud-manager operations drain-node TENANT PROJECT --idempotency-key node-drain-
 
 独立审批后，Worker 首次派发前重新验证预检指纹和完整候选清单，再按稳定顺序逐个执行。每次只处理一个 Pod，复核该 Pod 的持久卷绑定并保存派发账本。发送前再次读取已绑定的存储对象，然后核对队列租约、审批、放量、凭据、恢复冻结和已登记的 Pod。驱逐 API 使用 Pod UID 和资源版本条件，平台通过独立只读请求核对 PVC/PV 资源版本。已确认拦截且租约仍有效时，本次派发登记撤回，操作进入 `node_drain_dispatch_blocked` 待复核，之前的步骤保留。租约已失效时，接管 Worker 对已登记的步骤只读核对。明确收到 Eviction API 的 429 时，按响应等待后重试。响应丢失后先只读核对原 UID，原 Pod 离开后才继续。若节点有新增待驱逐 Pod，操作转入待复核。操作详情提供逐 Pod 进度和派发尝试次数。人工「重试观测」沿用已存计划，只执行读取核验。 [Eviction API 状态与终止流程](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/#how-api-initiated-eviction-works)
 
+登记后若节点已恢复调度、Pod 所属控制器或集群版本变化、写入身份查验失败，Worker 将当前步骤按发送前拦截结算。只要仍持原租约，本次派发次数和时间会恢复为登记前的值。已经发送的请求继续使用原派发记录核验 Kubernetes 回执和 Pod 状态。
+
 #### 核对节点驱逐的发布证据
 
 新申请记录受理时盘点得到的完整 Kubernetes `gitVersion`，包括 K3s 后缀。每次出站驱逐前，Worker 会用只读身份重新查询 `/version`，版本不一致时停止派发。升级迁移前受理的操作保留原执行语义，现场发布证据要求申请已记录版本。

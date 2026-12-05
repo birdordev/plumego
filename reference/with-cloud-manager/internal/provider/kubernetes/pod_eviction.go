@@ -115,36 +115,40 @@ func (c *PodEvictionClient) PreparePodEviction(parent context.Context, target pr
 		}
 		ctx, cancel := context.WithTimeout(parent, podEvictionTimeout)
 		defer cancel()
-		if err := c.checkCordonedNode(ctx, target.Node); err != nil {
-			return err
-		}
-		if err := c.checkPodOwner(ctx, target.Namespace, owner); err != nil {
-			return err
-		}
-		if target.KubernetesVersion != "" {
-			version, err := c.reader.readGitVersion(ctx)
-			if err != nil {
-				return err
-			}
-			if version != target.KubernetesVersion {
-				return &provider.Failure{Kind: provider.PreconditionFailed}
-			}
-		}
-		if err := c.writer.checkIdentity(ctx); err != nil {
-			return err
-		}
-		if target.StorageFingerprint != "" {
-			if err := c.checkEvictionStorage(ctx, pod, target); err != nil {
-				return errors.Join(provider.ErrPodEvictionStorageUnverified, err)
-			}
-		}
-		if authorizeWrite != nil {
-			if err := authorizeWrite(ctx); err != nil {
-				return err
-			}
+		if err := c.checkPodEvictionDispatch(ctx, target, pod, owner, authorizeWrite); err != nil {
+			return errors.Join(provider.ErrPodEvictionNotSent, err)
 		}
 		return c.sendPodEviction(ctx, target, body)
 	}, nil
+}
+
+func (c *PodEvictionClient) checkPodEvictionDispatch(ctx context.Context, target provider.PodEvictionTarget,
+	pod drainPod, owner drainOwnerReference, authorizeWrite func(context.Context) error) error {
+	if err := c.checkCordonedNode(ctx, target.Node); err != nil {
+		return err
+	}
+	if err := c.checkPodOwner(ctx, target.Namespace, owner); err != nil {
+		return err
+	}
+	if target.KubernetesVersion != "" {
+		if _, err := c.reader.matchWorkloadGitVersion(ctx, target.KubernetesVersion); err != nil {
+			return err
+		}
+	}
+	if err := c.writer.checkIdentity(ctx); err != nil {
+		return err
+	}
+	if target.StorageFingerprint != "" {
+		if err := c.checkEvictionStorage(ctx, pod, target); err != nil {
+			return err
+		}
+	}
+	if authorizeWrite != nil {
+		if err := authorizeWrite(ctx); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
 }
 
 func (c *PodEvictionClient) checkCordonedNode(ctx context.Context, target provider.NodeDrainTarget) error {

@@ -124,8 +124,8 @@ func (s Store) recordNodeDrainBlocked(ctx context.Context, task mq.Task, w work,
 		previous := sql.NullTime{Time: step.ArmedAt, Valid: !step.ArmedAt.IsZero()}
 		if err := affectNodeDrainRow(tx.ExecContext(ctx, `UPDATE cmp_node_drain_steps
 			SET phase='pending',sends=$3,last_armed_at=$4
-			WHERE (operation_id,ordinal,phase,sends,namespace,pod_name,pod_uid)=($1,$2,'armed',$5,$6,$7,$8)`,
-			w.ID, step.Ordinal, step.Sends, previous, step.Sends+1, step.Namespace, step.Name, step.UID)); err != nil {
+			WHERE (operation_id,ordinal,phase,sends,namespace,pod_name,pod_uid,storage_fingerprint)=($1,$2,'armed',$5,$6,$7,$8,$9)`,
+			w.ID, step.Ordinal, step.Sends, previous, step.Sends+1, step.Namespace, step.Name, step.UID, step.StorageFingerprint)); err != nil {
 			return err
 		}
 		return writeTransition(ctx, tx, w.ID, w.Status, "needs_review", reason, "")

@@ -127,7 +127,7 @@ func (s Store) dispatchNodeDrainStep(ctx context.Context, task mq.Task, w work, 
 		s.readBudget.blocked = nil
 		return false, s.recordNodeDrainBlocked(cleanup, task, armed, step)
 	}
-	if errors.Is(sendErr, errOperationWriteDenied) || errors.Is(sendErr, provider.ErrPodEvictionStorageUnverified) {
+	if errors.Is(sendErr, errOperationWriteDenied) || errors.Is(sendErr, provider.ErrPodEvictionNotSent) {
 		return false, s.recordNodeDrainBlocked(cleanup, task, armed, step)
 	}
 	return s.recordNodeDrainDispatch(cleanup, task, armed, step, sendErr)

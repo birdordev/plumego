@@ -36,6 +36,10 @@ type liveKubernetesFixture struct {
 	NodeWriter           string                            `json:"node_writer_token,omitempty"`
 	DrainReader          string                            `json:"drain_reader_token,omitempty"`
 	DrainWriter          string                            `json:"drain_writer_token,omitempty"`
+	NodeReaderAccount    *kubernetes.ServiceAccountBinding `json:"node_reader_service_account,omitempty"`
+	NodeWriterAccount    *kubernetes.ServiceAccountBinding `json:"node_writer_service_account,omitempty"`
+	DrainReaderAccount   *kubernetes.ServiceAccountBinding `json:"drain_reader_service_account,omitempty"`
+	DrainWriterAccount   *kubernetes.ServiceAccountBinding `json:"drain_writer_service_account,omitempty"`
 	GitVersion           string                            `json:"git_version"`
 	VerifyStatefulSet    bool                              `json:"verify_statefulset,omitempty"`
 	VerifyWatch          bool                              `json:"verify_watch,omitempty"`

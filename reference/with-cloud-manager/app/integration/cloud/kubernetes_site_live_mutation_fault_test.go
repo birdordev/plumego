@@ -39,10 +39,11 @@ func liveKubernetesResponseLoss(t *testing.T, config kubernetes.Config, transpor
 		Rewrite:   func(req *httputil.ProxyRequest) { req.SetURL(upstream) },
 		Transport: transport,
 		ModifyResponse: func(response *http.Response) error {
-			wire, observed := wires[response.Request.Method]
-			if !observed {
+			method := response.Request.Method
+			if target, observed := targets[method]; !observed || response.Request.URL.Path != target {
 				return nil
 			}
+			wire := wires[method]
 			switch response.StatusCode {
 			case http.StatusTooManyRequests:
 				wire.throttled.Add(1)
@@ -62,13 +63,16 @@ func liveKubernetesResponseLoss(t *testing.T, config kubernetes.Config, transpor
 		},
 	}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if targetPath, observed := targets[r.Method]; observed {
-			wires[r.Method].requests.Add(1)
+		// 身份与权限自检使用 POST，且不会写入受测的工作负载或节点。
+		verification := r.Method == http.MethodPost && (r.URL.Path == "/apis/authentication.k8s.io/v1/selfsubjectreviews" ||
+			r.URL.Path == "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews")
+		if targetPath, observed := targets[r.Method]; observed && !verification {
 			if r.URL.Path != targetPath {
 				t.Error("acceptance attempted to mutate an unexpected Kubernetes object")
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
+			wires[r.Method].requests.Add(1)
 		}
 		proxy.ServeHTTP(w, r)
 	}))

@@ -275,6 +275,7 @@ type nodeDrainOperationFixture struct {
 	writerAnchors      int
 	volumeMode         string
 	onWriterAnchor     func(context.Context, int)
+	interceptRead      func(http.ResponseWriter, *http.Request) bool
 }
 
 func (f *nodeDrainOperationFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -289,6 +290,9 @@ func (f *nodeDrainOperationFixture) serve(t *testing.T, w http.ResponseWriter, r
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
+	if r.Method == http.MethodGet && f.interceptRead != nil && f.interceptRead(w, r) {
+		return
+	}
 	const podRoot = "/api/v1/namespaces/allowed/pods/"
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/namespaces/anchor":

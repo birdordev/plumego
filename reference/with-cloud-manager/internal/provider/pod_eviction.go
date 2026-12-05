@@ -6,7 +6,8 @@ import (
 	"regexp"
 )
 
-var ErrPodEvictionStorageUnverified = errors.New("pod eviction storage changed before dispatch")
+// ErrPodEvictionNotSent 仅表示首次派发在交给 HTTP 客户端前已经停止。
+var ErrPodEvictionNotSent = errors.New("pod eviction blocked before transmission")
 
 var storageFingerprint = regexp.MustCompile(`^[0-9a-f]{64}$`)
 

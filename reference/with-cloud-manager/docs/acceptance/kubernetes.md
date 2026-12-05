@@ -261,6 +261,8 @@ cloud-manager verify-node-scheduling TENANT PROJECT OPERATION_ID > node-scheduli
 
 在同一份私有 JSON 中增加 `drain_reader_token`、`drain_writer_token`，使用相应 ServiceAccount 的短时令牌，并保留节点调度所需的独立读写身份。驱逐读取身份需要按节点过滤全局 Pod 列表，写入身份可调用验收命名空间的 `pods/eviction`。运行测试时同时配置独立的 PostgreSQL 测试库。
 
+启用 `reader.service_account` 时，同时填写 `writer_service_account`、`node_reader_service_account`、`node_writer_service_account`、`drain_reader_service_account` 和 `drain_writer_service_account`。每项填写对应 ServiceAccount 的命名空间、名称和 UID。验收代理允许身份和权限自检，将故障注入限定在批准的节点 PATCH 与 Pod Eviction POST。
+
 ```sh
 CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
   go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteNodeDrain$'

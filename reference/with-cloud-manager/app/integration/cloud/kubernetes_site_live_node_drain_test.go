@@ -45,7 +45,7 @@ func TestAcceptanceLiveKubernetesSiteNodeDrain(t *testing.T) {
 		return stop
 	}
 	drainConfig := fixture.Reader
-	drainConfig.Token = fixture.DrainReader
+	drainConfig.Token, drainConfig.ServiceAccount = fixture.DrainReader, fixture.DrainReaderAccount
 	policyReader := newLiveKubernetesReader(t, drainConfig)
 	waitLiveDrainBudget(t, policyReader, 1, 0)
 	nodeWire, evictionWire := wires[http.MethodPatch], wires[http.MethodPost]
@@ -108,9 +108,9 @@ func saveLiveNodeDrainProfiles(t *testing.T, profile *cloud.KubernetesSiteProfil
 	t.Helper()
 	profile.NodeDrainReader = filepath.Join(dir, "node-drain-reader.json")
 	profile.NodeDrainWriter = filepath.Join(dir, liveDrainWriterFile)
-	reader.Token = fixture.DrainReader
+	reader.Token, reader.ServiceAccount = fixture.DrainReader, fixture.DrainReaderAccount
 	saveWorkloadProfile(t, profile.NodeDrainReader, reader)
-	reader.Token = fixture.DrainWriter
+	reader.Token, reader.ServiceAccount = fixture.DrainWriter, fixture.DrainWriterAccount
 	saveWorkloadProfile(t, profile.NodeDrainWriter, cloud.SiteNodeDrainWriterProfile{
 		SiteNodeProfile: reader, Nodes: []string{liveKubernetesNode}, Namespaces: []string{liveKubernetesNamespace},
 	})

@@ -26,10 +26,10 @@ func TestPodEvictionReconcilesLostResponseByOriginalUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := send(t.Context()); !provider.IsFailure(err, provider.OutcomeUnknown) {
+	if err := send(t.Context()); !provider.IsFailure(err, provider.OutcomeUnknown) || errors.Is(err, provider.ErrPodEvictionNotSent) {
 		t.Fatalf("lost eviction receipt = %v", err)
 	}
-	if err := send(t.Context()); !provider.IsFailure(err, provider.PreconditionFailed) {
+	if err := send(t.Context()); !provider.IsFailure(err, provider.PreconditionFailed) || errors.Is(err, provider.ErrPodEvictionNotSent) {
 		t.Fatalf("duplicate callback result = %v", err)
 	}
 	observer, err := NewPodEvictionClient(config, "development", nil)
@@ -73,6 +73,9 @@ func TestPodEvictionPreservesAPIOutcome(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = send(t.Context())
+			if errors.Is(err, provider.ErrPodEvictionNotSent) {
+				t.Fatalf("API response was classified as unsent: %v", err)
+			}
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -130,7 +133,7 @@ func TestPodEvictionChecksOwnersScopesAndNodeState(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := canceledSend(canceled); !errors.Is(err, context.Canceled) {
+	if err := canceledSend(canceled); !errors.Is(err, context.Canceled) || !errors.Is(err, provider.ErrPodEvictionNotSent) {
 		t.Fatalf("canceled eviction = %v", err)
 	}
 	send, err := client.PreparePodEviction(t.Context(), target, nil)
@@ -138,7 +141,7 @@ func TestPodEvictionChecksOwnersScopesAndNodeState(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture.update(func(f *podEvictionFixture) { f.cordoned = false })
-	if err := send(t.Context()); !provider.IsFailure(err, provider.PreconditionFailed) {
+	if err := send(t.Context()); !provider.IsFailure(err, provider.PreconditionFailed) || !errors.Is(err, provider.ErrPodEvictionNotSent) {
 		t.Fatalf("uncordoned node allowed eviction: %v", err)
 	}
 	fixture.assertWrites(t, 0)
@@ -155,7 +158,7 @@ func TestPodEvictionChecksAcceptedVersionBeforeWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture.update(func(f *podEvictionFixture) { f.gitVersion = "v1.32.0+k3s1" })
-	if err := send(t.Context()); !provider.IsFailure(err, provider.PreconditionFailed) {
+	if err := send(t.Context()); !provider.IsFailure(err, provider.PreconditionFailed) || !errors.Is(err, provider.ErrPodEvictionNotSent) {
 		t.Fatalf("eviction accepted an unapproved cluster version: %v", err)
 	}
 	fixture.assertWrites(t, 0)
