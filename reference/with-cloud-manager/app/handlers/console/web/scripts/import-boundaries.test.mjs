@@ -133,3 +133,18 @@ test('the project alias resolves to the same files and enforces the same feature
     assert.equal(canImport(sourceArea(sourceRoot, file), sourceArea(sourceRoot, privateAPI), kind), false)
   }
 })
+
+test('alternative path spellings cannot bypass the console import convention', () => {
+  const from = area('features/assets/inventory/export/api.ts')
+  const labels = area('features/assets/labels.ts')
+  const filters = area('features/assets/inventory/filters.ts')
+
+  for (const name of ['./../../labels', '.././../labels', '../shape/../../labels']) {
+    assert.match(importPathViolation(from, labels, name), /deep relative/, name)
+  }
+  assert.match(importPathViolation(from, filters, './../filters'), /canonical relative/)
+  assert.match(importPathViolation(from, labels, '@/features/assets/inventory/../labels'), /canonical alias/)
+  assert.match(importPathViolation(from, undefined, '/src/features/operations/detail/review/schema.ts'), /root-relative/)
+  assert.equal(importPathViolation(from, undefined, '@tanstack/react-query'), undefined)
+  assert.equal(importPathViolation(from, undefined, 'virtual:console-locales'), undefined)
+})

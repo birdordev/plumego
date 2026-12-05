@@ -16,10 +16,20 @@ export function sourceArea(source, file) {
 }
 
 export function importPathViolation(from, to, name) {
-  const usesAlias = name.startsWith('@/')
-  if (usesAlias && !to) return 'does not resolve to a console source module'
-  if (name.startsWith('../../')) return 'uses a deep relative path; use the @/ alias'
-  if (!to || usesAlias) return
+  if (name.startsWith('/')) return 'uses a root-relative path; use the @/ alias'
+
+  const [prefix, ...parts] = name.split('/')
+  const usesAlias = prefix === '@' && parts.length > 0
+  const usesRelativePath = prefix === '.' || prefix === '..'
+  if (usesAlias || usesRelativePath) {
+    const parents = parts.filter((part) => part === '..').length + Number(prefix === '..')
+    if (usesRelativePath && parents > 1) return 'uses a deep relative path; use the @/ alias'
+    if (parts.some((part) => part === '' || part === '.' || part === '..')) {
+      return usesAlias ? 'must use a canonical alias path' : 'must use a canonical relative path'
+    }
+  }
+  if (usesAlias) return to ? undefined : 'does not resolve to a console source module'
+  if (!to) return
 
   const crossesLayer = from.layer !== to.layer
   const crossesFeature = from.layer === 'features' && from.parts[0] !== to.parts[0]
