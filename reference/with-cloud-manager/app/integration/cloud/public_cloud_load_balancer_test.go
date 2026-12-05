@@ -34,12 +34,12 @@ const (
 
 func TestAcceptancePublicCloudLoadBalancerInventory(t *testing.T) {
 	for _, cloud := range []struct {
-		vendor, account, region, first, second, vpc, subnet, product string
-		count                                                        int
+		vendor, scan, account, region, first, second, vpc, subnet, product string
+		count                                                              int
 	}{
-		{provider.TencentCVM, "100000000001", "ap-guangzhou", "lb-first", "lb-second", "vpc-fixture", "subnet-fixture", "tencent-clb", 2},
-		{provider.AlibabaECS, "1000000000000002", "cn-hangzhou", "alb-first", "alb-second", "vpc-fixture", "vsw-fixture", "alibaba-alb", 4},
-		{provider.HuaweiECS, "1234567890abcdef1234567890abcdef", "cn-north-4",
+		{provider.TencentCVM, "scan-tencent", "100000000001", "ap-guangzhou", "lb-first", "lb-second", "vpc-fixture", "subnet-fixture", "tencent-clb", 2},
+		{provider.AlibabaECS, "scan-alibaba", "1000000000000002", "cn-hangzhou", "alb-first", "alb-second", "vpc-fixture", "vsw-fixture", "alibaba-alb", 4},
+		{provider.HuaweiECS, "scan-huawei", "1234567890abcdef1234567890abcdef", "cn-north-4",
 			"70000000-0000-4000-8000-000000000001", "70000000-0000-4000-8000-000000000002",
 			"70000000-0000-4000-8000-000000000011", "70000000-0000-4000-8000-000000000012", "huawei-elb", 2},
 	} {
@@ -47,12 +47,12 @@ func TestAcceptancePublicCloudLoadBalancerInventory(t *testing.T) {
 			t.Parallel()
 			fixture := &loadBalancerFixture{cloud: vpcCreationFixture{vendor: cloud.vendor, account: cloud.account, region: cloud.region},
 				first: cloud.first, second: cloud.second, vpc: cloud.vpc, subnet: cloud.subnet}
-			testPublicCloudLoadBalancerInventory(t, fixture, cloud.product, cloud.count)
+			testPublicCloudLoadBalancerInventory(t, fixture, cloud.scan, cloud.product, cloud.count)
 		})
 	}
 }
 
-func testPublicCloudLoadBalancerInventory(t *testing.T, f *loadBalancerFixture, product string, wantCount int) {
+func testPublicCloudLoadBalancerInventory(t *testing.T, f *loadBalancerFixture, scanCommand, product string, wantCount int) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	if err := cloudmanager.MigrateCloudManager(ctx, db); err != nil {
@@ -95,7 +95,7 @@ func testPublicCloudLoadBalancerInventory(t *testing.T, f *loadBalancerFixture, 
 		t.Fatal(err)
 	}
 	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
-	basic := []string{"scan", "tenant", cloud.vendor, cloud.region, "load-balancer"}
+	basic := []string{scanCommand, "tenant", cloud.vendor, cloud.region, "load-balancer"}
 	scan := func(ctx context.Context) error {
 		return cloudservice.RunPublicCloud(ctx, db, basic, cloud.vendor, path, transport)
 	}
