@@ -60,7 +60,7 @@ func (c *Client) PrepareNetworkDeletion(ctx context.Context, scope provider.Scop
 		}
 	}
 	return func(ctx context.Context) (string, error) {
-		return c.deleteNetwork(ctx, scope.Region, target)
+		return c.writeRequestClient().deleteNetwork(ctx, scope.Region, target)
 	}, nil
 }
 

@@ -55,12 +55,7 @@ func TestAcceptancePublicCloudElasticIPCreation(t *testing.T) {
 
 func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 	t.Helper()
-	for _, fixture := range []*vpcCreationFixture{
-		{vendor: provider.TencentCVM, region: "ap-guangzhou", account: "100000000001", first: "vpc-first", second: "vpc-second"},
-		{vendor: provider.AlibabaECS, region: "cn-hangzhou", account: "1000000000000002", first: "vpc-first", second: "vpc-second"},
-		{vendor: provider.HuaweiECS, region: "cn-north-4", account: "1234567890abcdef1234567890abcdef",
-			first: "20000000-0000-4000-8000-000000000010", second: "20000000-0000-4000-8000-000000000011"},
-	} {
+	for _, fixture := range networkCreationFixtures() {
 		t.Run(fixture.vendor, func(t *testing.T) {
 			fixture.kind = kind
 			switch kind {
@@ -472,6 +467,15 @@ func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 				assertFixtureDispatchBlocked(t, db, stale.ID, 2, fixture.writes.Load)
 			}
 		})
+	}
+}
+
+func networkCreationFixtures() []*vpcCreationFixture {
+	return []*vpcCreationFixture{
+		{vendor: provider.TencentCVM, region: "ap-guangzhou", account: "100000000001", first: "vpc-first", second: "vpc-second"},
+		{vendor: provider.AlibabaECS, region: "cn-hangzhou", account: "1000000000000002", first: "vpc-first", second: "vpc-second"},
+		{vendor: provider.HuaweiECS, region: "cn-north-4", account: "1234567890abcdef1234567890abcdef",
+			first: "20000000-0000-4000-8000-000000000010", second: "20000000-0000-4000-8000-000000000011"},
 	}
 }
 

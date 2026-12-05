@@ -69,7 +69,7 @@ func verifyImageCopyBlockedAtSend(t *testing.T, f *imageCopyFixture, side string
 	assertFixtureDispatchBlockedAtSend(t, db, op.ID, imageCopyFixtureConnector(f, remoteIdentity, transport, func() bool { return true }),
 		f.writes.Load, func(ctx context.Context) error { return invalidate(ctx, db, account) })
 	assertImageDispatchSourceRetained(t, db, f.source)
-	assertImageDispatchOutputMissing(t, db, op.ID, f.target)
+	assertCloudDispatchOutputMissing(t, db, op.ID, f.target)
 	var released bool
 	err = db.QueryRowContext(ctx, `SELECT NOT EXISTS (
 		SELECT FROM cmp_image_copy_reservations WHERE operation_id=$1

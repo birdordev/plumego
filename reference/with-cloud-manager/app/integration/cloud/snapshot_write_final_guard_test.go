@@ -60,7 +60,7 @@ func verifySnapshotCreationBlockedAtSend(t *testing.T, f *snapshotCreationFixtur
 	config.AllowSnapshotCreation, config.HuaweiSnapshotAPI = true, f.mode
 	assertSnapshotDispatchBlockedAtSend(t, db, op, account, config, f.serve, f.writes.Load)
 	assertSnapshotTombstone(t, db, f.volume, false)
-	assertSnapshotOutputMissing(t, db, op.ID, f.id)
+	assertCloudDispatchOutputMissing(t, db, op.ID, f.id)
 }
 
 func verifySnapshotDeletionBlockedAtSend(t *testing.T, source *snapshotDeletionFixture) {
@@ -107,7 +107,7 @@ func verifySnapshotRestoreBlockedAtSend(t *testing.T, f *snapshotRestoreFixture)
 	config.SnapshotRestoreMaxGiB = 80
 	assertSnapshotDispatchBlockedAtSend(t, db, op, account, config, f.serve, f.writes.Load)
 	assertSnapshotTombstone(t, db, source.id, false)
-	assertSnapshotOutputMissing(t, db, op.ID, f.id)
+	assertCloudDispatchOutputMissing(t, db, op.ID, f.id)
 }
 
 func setupSnapshotDispatchFixture(t *testing.T, source *snapshotDeletionFixture, action string) (*sql.DB, identity.Scope, *vpcCreationFixture, operations.SnapshotDeletion) {
@@ -137,15 +137,4 @@ func assertSnapshotDispatchBlockedAtSend(t *testing.T, db *sql.DB, op operations
 	})
 	approveAndAssertCloudWriteBlockedAtSend(t, db, op, snapshotDispatchReviewer,
 		cloudDispatchFixtureConnector(config, transport), writes)
-}
-
-func assertSnapshotOutputMissing(t *testing.T, db *sql.DB, operationID, id string) {
-	t.Helper()
-	var clean bool
-	err := db.QueryRowContext(t.Context(), `SELECT provider_resource_id='' AND NOT EXISTS (
-		SELECT FROM cmp_inventory_objects WHERE external_id=$2
-	) FROM cmp_network_intents WHERE operation_id=$1`, operationID, id).Scan(&clean)
-	if err != nil || !clean {
-		t.Fatalf("拦截后发现目标资产或回执 clean=%t err=%v", clean, err)
-	}
 }

@@ -25,6 +25,10 @@ func checksPublicCloudWriteAtSend(kind provider.Kind, action string) bool {
 		return action == createSnapshot || action == deleteSnapshot || action == rollbackSnapshot
 	case provider.Image:
 		return action == createImage || action == deleteImage
+	case provider.Network:
+		return action == "create-network" || action == deleteNetwork
+	case provider.Subnet:
+		return action == "create-subnet" || action == deleteSubnet
 	default:
 		return false
 	}

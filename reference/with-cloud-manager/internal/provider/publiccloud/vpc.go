@@ -86,11 +86,11 @@ func (c *Client) PrepareNetworkCreation(ctx context.Context, scope provider.Scop
 			return nil, err
 		}
 		return func(ctx context.Context) (provider.LaunchReceipt, error) {
-			return c.createSubnet(ctx, scope.Region, spec, token, marker)
+			return c.writeRequestClient().createSubnet(ctx, scope.Region, spec, token, marker)
 		}, nil
 	}
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
-		return c.createVPC(ctx, scope.Region, spec, token, marker)
+		return c.writeRequestClient().createVPC(ctx, scope.Region, spec, token, marker)
 	}, nil
 }
 

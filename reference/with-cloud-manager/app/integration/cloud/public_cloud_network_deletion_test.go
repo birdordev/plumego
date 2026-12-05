@@ -3,6 +3,7 @@ package cloudtest
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -27,6 +28,16 @@ import (
 )
 
 func TestAcceptancePublicCloudNetworkDeletion(t *testing.T) {
+	for _, fixture := range networkDeletionFixtures() {
+		t.Run(fixture.cloud.vendor+"/"+string(fixture.kind), func(t *testing.T) {
+			t.Parallel()
+			testPublicCloudNetworkDeletion(t, fixture)
+		})
+	}
+}
+
+func networkDeletionFixtures() []*networkDeleteFixture {
+	var fixtures []*networkDeleteFixture
 	for _, cloud := range []struct{ vendor, account, region, vpc, subnet string }{
 		{provider.TencentCVM, "100000000001", "ap-guangzhou", "vpc-fixture", "subnet-fixture"},
 		{provider.AlibabaECS, "1000000000000002", "cn-hangzhou", "vpc-fixture", "vsw-fixture"},
@@ -34,15 +45,13 @@ func TestAcceptancePublicCloudNetworkDeletion(t *testing.T) {
 			"40000000-0000-4000-8000-000000000010", "40000000-0000-4000-8000-000000000020"},
 	} {
 		for _, kind := range []provider.Kind{provider.Network, provider.Subnet} {
-			t.Run(cloud.vendor+"/"+string(kind), func(t *testing.T) {
-				t.Parallel()
-				testPublicCloudNetworkDeletion(t, &networkDeleteFixture{
-					cloud: vpcCreationFixture{vendor: cloud.vendor, account: cloud.account, region: cloud.region},
-					vpc:   cloud.vpc, subnet: cloud.subnet, kind: kind,
-				})
+			fixtures = append(fixtures, &networkDeleteFixture{
+				cloud: vpcCreationFixture{vendor: cloud.vendor, account: cloud.account, region: cloud.region},
+				vpc:   cloud.vpc, subnet: cloud.subnet, kind: kind,
 			})
 		}
 	}
+	return fixtures
 }
 
 func testPublicCloudNetworkDeletion(t *testing.T, fixture *networkDeleteFixture) {
@@ -62,18 +71,7 @@ func testPublicCloudNetworkDeletion(t *testing.T, fixture *networkDeleteFixture)
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
-		SELECT 'tenant',$1,$2,kind,1,now() FROM unnest(ARRAY['network','subnet','instance']) AS kind`, cloud.vendor, cloud.region)
-	exec(`INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
-		SELECT scope_id,$1,'sample VPC','available',1 FROM cmp_inventory_scopes WHERE kind='network'`, fixture.vpc)
-	id, action := fixture.vpc, "delete-network"
-	if fixture.kind == provider.Subnet {
-		id, action = fixture.subnet, "delete-subnet"
-		exec(`INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation,links)
-			SELECT scope_id,$1,'sample subnet','available',1,
-				jsonb_build_array(jsonb_build_object('kind','network','id',$2::text,'relation','in_network'))
-			FROM cmp_inventory_scopes WHERE kind='subnet'`, fixture.subnet, fixture.vpc)
-	}
+	id, action := seedNetworkDeletionAssets(t, db, fixture)
 
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fixture.serve(t, w, r)
@@ -304,6 +302,24 @@ func testPublicCloudNetworkDeletion(t *testing.T, fixture *networkDeleteFixture)
 	if replay := submit("project", "delete", `"1"`, http.StatusAccepted); replay.ID != op.ID {
 		t.Fatalf("replay after deletion: %+v", replay)
 	}
+}
+
+func seedNetworkDeletionAssets(t *testing.T, db *sql.DB, fixture *networkDeleteFixture) (string, string) {
+	t.Helper()
+	cloud := &fixture.cloud
+	pitrExec(t, db, `INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
+		SELECT 'tenant',$1,$2,kind,1,now() FROM unnest(ARRAY['network','subnet','instance']) AS kind`, cloud.vendor, cloud.region)
+	pitrExec(t, db, `INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
+		SELECT scope_id,$1,'sample VPC','available',1 FROM cmp_inventory_scopes WHERE kind='network'`, fixture.vpc)
+	id, action := fixture.vpc, "delete-network"
+	if fixture.kind == provider.Subnet {
+		id, action = fixture.subnet, "delete-subnet"
+		pitrExec(t, db, `INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation,links)
+			SELECT scope_id,$1,'sample subnet','available',1,
+				jsonb_build_array(jsonb_build_object('kind','network','id',$2::text,'relation','in_network'))
+			FROM cmp_inventory_scopes WHERE kind='subnet'`, fixture.subnet, fixture.vpc)
+	}
+	return id, action
 }
 
 type networkDeleteFixture struct {

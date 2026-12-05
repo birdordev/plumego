@@ -144,3 +144,14 @@ func approveAndAssertCloudWriteBlockedAtSend(t *testing.T, db *sql.DB, op operat
 		}
 	})
 }
+
+func assertCloudDispatchOutputMissing(t *testing.T, db *sql.DB, operationID, id string) {
+	t.Helper()
+	var clean bool
+	err := db.QueryRowContext(t.Context(), `SELECT provider_resource_id='' AND NOT EXISTS (
+		SELECT FROM cmp_inventory_objects WHERE external_id=$2
+	) FROM cmp_network_intents WHERE operation_id=$1`, operationID, id).Scan(&clean)
+	if err != nil || !clean {
+		t.Fatalf("拦截后账本出现目标资产或回执 clean=%t err=%v", clean, err)
+	}
+}

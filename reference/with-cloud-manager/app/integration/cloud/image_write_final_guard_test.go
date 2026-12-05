@@ -70,7 +70,7 @@ func verifyImageWriteBlockedAtSend(t *testing.T, f *cloudImageCreateFixture, act
 	approveAndAssertCloudWriteBlockedAtSend(t, db, op, imageDispatchReviewer, cloudDispatchFixtureConnector(config, transport), writes)
 	assertImageDispatchSourceRetained(t, db, source)
 	if action == "create-image" {
-		assertImageDispatchOutputMissing(t, db, op.ID, f.image)
+		assertCloudDispatchOutputMissing(t, db, op.ID, f.image)
 		var released bool
 		err = db.QueryRowContext(t.Context(), `SELECT NOT EXISTS (
 			SELECT FROM cmp_instance_image_reservations WHERE operation_id=$1
@@ -96,17 +96,6 @@ func assertImageDispatchSourceRetained(t *testing.T, db *sql.DB, id string) {
 	err := db.QueryRowContext(t.Context(), `SELECT removed_at IS NULL FROM cmp_inventory_objects WHERE external_id=$1`, id).Scan(&kept)
 	if err != nil || !kept {
 		t.Fatalf("拦截后源资产记录缺失 kept=%t err=%v", kept, err)
-	}
-}
-
-func assertImageDispatchOutputMissing(t *testing.T, db *sql.DB, operationID, id string) {
-	t.Helper()
-	var clean bool
-	err := db.QueryRowContext(t.Context(), `SELECT provider_resource_id='' AND NOT EXISTS (
-		SELECT FROM cmp_inventory_objects WHERE external_id=$2
-	) FROM cmp_network_intents WHERE operation_id=$1`, operationID, id).Scan(&clean)
-	if err != nil || !clean {
-		t.Fatalf("拦截后账本出现目标镜像 clean=%t err=%v", clean, err)
 	}
 }
 
