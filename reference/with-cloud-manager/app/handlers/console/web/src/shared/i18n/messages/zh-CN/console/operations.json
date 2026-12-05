@@ -3,6 +3,7 @@
   "operations.admission.notVisible": "暂时无法确认提交结果。如需重试，请保留原表单内容并再次提交。",
   "operations.admission.scopeChanged": "会话或项目已切换。请回到原项目恢复这项操作。",
   "operations.ticket.dispatchApproval": "回执版本 {{0}} · 核验于 {{1}} · 有效至 {{2}}",
+  "operations.instanceResize.auditConfirmed": "已通过云审计确认变配",
   "operations.ticket.firstDispatch": "首次派发批准",
   "operations.ticket.launchReplay": "创建重放批准",
   "ui.account_0": "账号 {{0}}",

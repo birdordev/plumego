@@ -53,7 +53,8 @@ func (c *Client) observeAlibabaInstanceResize(ctx context.Context, region string
 			return pending, err
 		}
 	}
-	return provider.InstanceResizeObservation{Result: provider.ActionSucceeded, State: row.Status, RequestID: receipt}, nil
+	return provider.InstanceResizeObservation{Result: provider.ActionSucceeded, State: row.Status,
+		RequestID: receipt, RecoveredFromAudit: evidence.RequestID == ""}, nil
 }
 
 func (c *Client) alibabaResizeAuditReceipt(ctx context.Context, region string, change provider.InstanceResize, evidence provider.InstanceResizeEvidence) (string, error) {

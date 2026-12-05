@@ -393,6 +393,7 @@ providers:
     create-local-evidence: tc3-signed-tls-protocol-fixture-and-postgresql
     reboot-confirmation: instance-latest-operation-request-id
     resize-recovery: original-request-id-or-scoped-cloud-audit-dispatch-marker-with-current-flavor-confirmation
+    resize-release-proof: signed-candidate-ledger-and-provider-result-binding
     power-local-evidence: tc3-signed-tls-protocol-fixture-and-postgresql
     volume-local-evidence: tc3-signed-tls-protocol-fixture-and-postgresql
     snapshot-rollback: original-detached-data-volume
@@ -503,6 +504,7 @@ providers:
     create-local-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
     reboot-confirmation: manual-review
     resize-recovery: synchronous-request-id-or-scoped-actiontrail-client-token-with-current-flavor-confirmation
+    resize-release-proof: signed-candidate-ledger-and-provider-result-binding
     deletion-confirmation: manual-review
     deletion-local-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
     power-local-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
@@ -608,6 +610,7 @@ providers:
     create-local-evidence: scoped-iam-tls-protocol-fixture-and-postgresql
     reboot-confirmation: scoped-job-and-target-instance
     resize-recovery: scoped-job-or-cts-request-id-with-job-and-current-flavor-confirmation
+    resize-release-proof: signed-candidate-ledger-and-provider-result-binding
     deletion-confirmation: scoped-delete-job-and-target-instance
     deletion-local-evidence: scoped-iam-tls-protocol-fixture-and-postgresql
     power-local-evidence: scoped-iam-tls-protocol-fixture-and-postgresql

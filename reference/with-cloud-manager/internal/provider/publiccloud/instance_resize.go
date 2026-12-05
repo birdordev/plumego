@@ -163,7 +163,8 @@ func (c *Client) observeTencentInstanceResize(ctx context.Context, region string
 				return pending, err
 			}
 		}
-		return provider.InstanceResizeObservation{Result: provider.ActionSucceeded, State: row.InstanceState, RequestID: latest}, nil
+		return provider.InstanceResizeObservation{Result: provider.ActionSucceeded, State: row.InstanceState,
+			RequestID: latest, RecoveredFromAudit: receipt == ""}, nil
 	default:
 		return provider.InstanceResizeObservation{}, invalid
 	}

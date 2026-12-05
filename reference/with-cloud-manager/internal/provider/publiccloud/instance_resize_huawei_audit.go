@@ -55,7 +55,8 @@ func (c *Client) observeHuaweiInstanceResize(ctx context.Context, region string,
 	}
 	if row.Flavor.ID == change.TargetType && row.TaskState == "" && row.Locked != nil && !*row.Locked &&
 		row.Status == provider.InstanceStoppedState(c.name) && row.Metadata.ChargingMode == "0" {
-		return provider.InstanceResizeObservation{Result: provider.ActionSucceeded, State: row.Status, RequestID: receipt}, nil
+		return provider.InstanceResizeObservation{Result: provider.ActionSucceeded, State: row.Status,
+			RequestID: receipt, RecoveredFromAudit: evidence.RequestID == ""}, nil
 	}
 	return provider.InstanceResizeObservation{Result: provider.ActionPending}, nil
 }

@@ -38,6 +38,7 @@ type instanceResizeFixture struct {
 	auditReads           atomic.Int32
 	auditEventAt         atomic.Int64
 	auditMarker          atomic.Pointer[string]
+	writeTime            atomic.Pointer[time.Time]
 	checkResizeDispatch  func(context.Context, string)
 }
 
@@ -304,6 +305,7 @@ func (f *instanceResizeFixture) serveHuaweiResize(t *testing.T, w http.ResponseW
 }
 
 func (f *instanceResizeFixture) recordWrite() {
+	f.writeTime.CompareAndSwap(nil, new(time.Now().UTC()))
 	f.sends.Add(1)
 	f.written.Store(true)
 	if f.loseReply.Load() {

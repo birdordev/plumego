@@ -85,9 +85,10 @@ type InstanceResizeEvidence struct {
 }
 
 type InstanceResizeObservation struct {
-	Result    ActionResult
-	State     string
-	RequestID string
+	Result             ActionResult
+	State              string
+	RequestID          string
+	RecoveredFromAudit bool
 }
 
 type InstanceResizeOptions struct {

@@ -33,6 +33,9 @@ func MigrateInstanceResize(ctx context.Context, db *sql.DB) error {
 
 const resizeInstance = "resize-instance"
 
+const InstanceTypeObserved = "instance_type_observed"
+const InstanceTypeObservedFromAudit = "instance_type_observed_from_audit"
+
 type InstanceResizeInput struct {
 	Account         string `json:"account"`
 	Region          string `json:"region"`
@@ -160,7 +163,12 @@ func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, 
 		expected = "RUNNING"
 	}
 	if err == nil && observation.Result == provider.ActionSucceeded && observation.State == expected {
-		return false, s.confirmInstanceResize(ctx, task, w, observation)
+		if requestIDPattern.MatchString(observation.RequestID) &&
+			((w.ProviderRequestID == "" && observation.RecoveredFromAudit) ||
+				(w.ProviderRequestID == observation.RequestID && !observation.RecoveredFromAudit)) {
+			return false, s.confirmInstanceResize(ctx, task, w, observation)
+		}
+		err = &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if observation.Result == provider.ActionFailed || task.Attempts >= task.MaxAttempts || provider.IsFailure(err, provider.InvalidResponse) ||
 		provider.IsFailure(err, provider.Unauthorized) || provider.IsFailure(err, provider.Unsupported) {
@@ -190,7 +198,10 @@ func instanceResizeDispatch(id string, apply func(context.Context) (provider.Ins
 }
 
 func (s Store) confirmInstanceResize(ctx context.Context, task mq.Task, w work, observed provider.InstanceResizeObservation) error {
-	const reason = "instance_type_observed"
+	reason := InstanceTypeObserved
+	if observed.RecoveredFromAudit {
+		reason = InstanceTypeObservedFromAudit
+	}
 	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason, requestID: observed.RequestID}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockInstanceScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {

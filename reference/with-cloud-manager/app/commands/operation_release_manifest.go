@@ -54,6 +54,7 @@ type operationReleasePolicy struct {
 }
 
 type operationReleaseCase struct {
+	InstanceResize             *releaseInstanceResizeCase    `json:"instance_resize,omitempty"`
 	WorkloadScale              *releaseWorkloadScaleCase     `json:"workload_scale,omitempty"`
 	WorkloadRestart            *releaseWorkloadRestartCase   `json:"workload_restart,omitempty"`
 	CronJobSuspension          *releaseCronJobSuspensionCase `json:"cronjob_suspension,omitempty"`
@@ -197,7 +198,8 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			!validReleaseWorkloadRestartCase(policy, c) || !validReleaseNodeDrainCase(policy, c) ||
 			!validReleaseCronJobSuspensionCase(policy, c) ||
 			!validReleaseNodeSchedulingCase(policy, c) || !validReleaseRedfishChangeCase(policy, c) ||
-			!validReleaseReceiptLossCase(policy, c) || !validReleaseReceiptLossWitnessPolicy(policy, c) {
+			!validReleaseReceiptLossCase(policy, c) || !validReleaseReceiptLossWitnessPolicy(policy, c) ||
+			!validReleaseInstanceResizeCase(policy, c) {
 			return policy, nil, invalid
 		}
 		names[c.Name] = true

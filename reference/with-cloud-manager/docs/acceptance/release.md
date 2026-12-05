@@ -295,6 +295,23 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 签名归档沿用各项用例原始结果及回退材料。门禁核对每步候选构建、在线事件顺序、一次派发及厂商观测结案。退役用例还核对系统盘标识及其归属版本，并要求系统盘与测试数据盘不同。报告在 `instance_lifecycles` 中列出每组实例、数据盘、通过步数和回执丢失用例。失败时附首个未通过用例和问题编号。现场人员还需核对真实厂商证据、数据盘保留和恢复记录。
 
+### 三云实例变配放量
+
+腾讯云、阿里云和华为云的 `resize-instance` 成功用例启用 `require_rollout_coverage` 时，必须在批准策略中提供 `instance_resize`。填写 `current_type`、`target_type`、`receipt_source`，并用 `target` 固定实例 ID 与 `resource_kind: "instance"`。同时固定厂商 API 版本，启用 `require_api_revision` 和 `require_worker_revision`。`receipt_source` 使用 `native` 验证原生响应回执，或使用 `audit` 验证从云审计恢复回执。分别用实际结案的新操作验收，两种路径可以使用不同测试实例。
+
+将现场观测的下列字段保存为该用例的 `raw_result`，由审阅人随放量证据签名。
+
+| 字段 | 记录内容 |
+| --- | --- |
+| `version`、`policy_sha256`、`case` | 格式版本 `1`、批准策略完整文件的 SHA-256、用例名称。 |
+| `operation_id`、`provider`、`account`、`region`、`asset_id`、`provider_api_version` | 与本次操作相同的标识和作用域。 |
+| `current_type`、`target_type`、`receipt_source` | 与策略匹配的原规格、目标规格和回执来源。 |
+| `provider_receipt_sha256` | 最终厂商请求 ID 或任务 ID 的原始 UTF-8 字节的 SHA-256。华为云填写恢复后实际任务 ID 的摘要。 |
+| `write_attempts`、`requested_at`、`provider_accepted_at`、`observed_at` | 现场覆盖完整写入窗口的次数，以及首次请求、厂商受理、读回目标的 UTC 时间。只允许一次写入。 |
+| `power_state` | 腾讯云填 `running`。阿里云和华为云填 `stopped`。 |
+
+使用同步时钟采集厂商写入、审计和实例回读。保留原件供审阅人核对，归档证据 JSON 只记录回执摘要，不包含关联令牌、会话字段或原始请求。`prepare-release-evidence` 和 `verify-release` 都会核对在线审批、候选版本、一次派发、观测、终态、回执来源和摘要。旧成功记录缺少审计恢复终态原因时无法用于 `audit` 用例。现场仍需以厂商记录确认审计关联和实际写入次数。
+
 ### Kubernetes 工作负载滚动重启发布证据
 
 对腾讯云 TKE、阿里云 ACK、华为云 CCE 分别执行。批准策略设置 `require_api_revision: true` 和 `require_worker_revision: true`。每条 `restart-workload` 用例在 `workload_restart` 固定 `cluster_id`、`kind`、`namespace`、`name`、`uid`、字符串格式的 `generation`、`replicas` 和 `/version` 返回的 `kubernetes_git_version`。`provider_api_version` 填厂商集群盘点报告的版本。每个厂商、账号、地域、集群、工作负载类型和版本组合须有成功用例。

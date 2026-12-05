@@ -3,6 +3,7 @@
   "operations.admission.notVisible": "暫時無法確認提交結果。如需重試，請保留原表單內容並再次提交。",
   "operations.admission.scopeChanged": "工作階段或專案已切換。請回到原專案恢復這項操作。",
   "operations.ticket.dispatchApproval": "回執版本 {{0}} · 驗證於 {{1}} · 有效至 {{2}}",
+  "operations.instanceResize.auditConfirmed": "已透過雲端稽核確認規格變更",
   "operations.ticket.firstDispatch": "首次派送核准",
   "operations.ticket.launchReplay": "建立重播核准",
   "ui.account_0": "賬號 {{0}}",

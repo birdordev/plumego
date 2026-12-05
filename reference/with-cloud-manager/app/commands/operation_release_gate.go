@@ -209,6 +209,11 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 				}
 			}
 		}
+		if len(issues) == 0 && c.InstanceResize != nil {
+			if issue := releaseInstanceResizeEvidenceIssue(archive, bundle.PolicySHA256, c, entry, verified); issue != "" {
+				issues = append(issues, issue)
+			}
+		}
 		if len(issues) == 0 && entry.WorkloadIsolation != nil {
 			isolation = verifyReleaseWorkloadIsolation(ctx, archive, base, project, token, transport, policy, c, *entry.WorkloadIsolation)
 			if !isolation.Passed {
@@ -423,6 +428,7 @@ type releaseVerifiedOperation struct {
 	dispatchEvent              operations.OperationEvent
 	terminalEvent              operations.OperationEvent
 	receiptLossEvent           operations.OperationEvent
+	resizeObservingEvent       operations.OperationEvent
 	receiptLossWitnessVerified bool
 	redfishChangeReadback      releaseReceiptLossReadback
 	nodeEvidenceCheckedAt      time.Time
@@ -521,11 +527,15 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				readback.observations++
 				readback.observing = event
 			}
+			if c.InstanceResize != nil && event.Status == "observing" && verified.dispatchEvent.Sequence != 0 &&
+				!event.RecordedAt.Before(verified.dispatchEvent.RecordedAt) {
+				verified.resizeObservingEvent = event
+			}
 			if (c.WorkloadScale != nil || requiresWorkloadRestartEvidence(c)) &&
 				event.Status == "queued" && last.Status == "awaiting_approval" && !event.RecordedAt.Before(last.RecordedAt) {
 				workloadPendingApproval, workloadApproved = last, event
 			}
-			if (requiresCronJobSuspensionEvidence(c) || requiresNodeDrainEvidence(c) || requiresNodeSchedulingEvidence(c) || requiresRedfishChangeEvidence(c)) &&
+			if (requiresCronJobSuspensionEvidence(c) || requiresNodeDrainEvidence(c) || requiresNodeSchedulingEvidence(c) || requiresRedfishChangeEvidence(c) || c.InstanceResize != nil) &&
 				event.Status == "queued" && last.Status == "awaiting_approval" &&
 				!event.RecordedAt.Before(last.RecordedAt) {
 				verified.approvalEvent = event
@@ -548,6 +558,11 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 			}
 			if issue := releaseOperationDispatchIssue(policy, c, op, dispatches, dispatchRevision); issue != "" {
 				return verified, issue
+			}
+			if c.InstanceResize != nil && (verified.resizeObservingEvent.Sequence == 0 || verified.approvalEvent.Sequence == 0 ||
+				verified.approvalEvent.Sequence >= verified.dispatchEvent.Sequence ||
+				verified.approvalEvent.RecordedAt.After(verified.dispatchEvent.RecordedAt)) {
+				return verified, "instance_resize_lifecycle_unverified"
 			}
 			if requireHPABlock {
 				if issue := releaseWorkloadHPABlockIssue(policy, op, workloadApproved, last); issue != "" {

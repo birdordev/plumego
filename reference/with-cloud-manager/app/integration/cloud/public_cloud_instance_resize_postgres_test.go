@@ -17,6 +17,7 @@ import (
 	cloudmanager "with-cloud-manager/app"
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/routers"
 	cloudservice "with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbtest"
@@ -29,6 +30,7 @@ import (
 
 const instanceResizeActor = "fixture-instance-resize-operator-token"
 const instanceResizeReviewer = "fixture-instance-resize-reviewer-token"
+const instanceResizeWorkerRevision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func TestAcceptanceInstanceResizeEvidenceWorkerMigration(t *testing.T) {
 	ctx, db := t.Context(), dbtest.Open(t)
@@ -120,7 +122,7 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	installComputeConfirmationConflict(t, db)
 	workerDB, fault := workerDBWithLostCommitReply(t, db)
 	var loseConfirmationReply atomic.Bool
-	connect := startInstanceResizeWorker(t, operations.NewStore(workerDB), f, func() {
+	connect := startInstanceResizeWorker(t, operations.NewStore(workerDB).WithDispatchRevision(instanceResizeWorkerRevision), f, func() {
 		if loseConfirmationReply.Swap(false) {
 			fault.armed.Store(true)
 		}
@@ -209,7 +211,10 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	}
 	f.prepaid.Store(false)
 
-	local := httptest.NewTLSServer(app)
+	local := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(models.BuildRevisionHeader, instanceResizeWorkerRevision)
+		app.ServeHTTP(w, r)
+	}))
 	t.Cleanup(local.Close)
 	testInstanceResizeOptions(t, db, local, f, connect)
 	f.optionsUnavailable.Store(true)
@@ -348,6 +353,14 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	if done.ProviderRequestID != instanceResizeReceipt {
 		t.Fatalf("resize job receipt was not recorded: %q", done.ProviderRequestID)
 	}
+	wantReason := "instance_type_observed"
+	if f.loseReply.Load() || f.huaweiLoseBody {
+		wantReason = "instance_type_observed_from_audit"
+	}
+	if done.OutcomeReason != wantReason {
+		t.Fatalf("resize settlement reason = %q, want %q", done.OutcomeReason, wantReason)
+	}
+	verifyFixtureInstanceResizeRelease(t, local, f, done)
 	switch f.vendor {
 	case provider.TencentCVM:
 		testTencentResizeObservationEvidence(t, db, f, client, done)
@@ -529,7 +542,7 @@ func installComputeConfirmationConflict(t *testing.T, db *sql.DB) {
 				PERFORM nextval('fixture_volume_detach_confirmation_conflict');
 				RAISE EXCEPTION 'fixture volume detach serialization failure' USING ERRCODE='40001';
 			ELSIF NEW.action IN ('resize-instance','attach-volume')
-				AND NEW.outcome_reason IN ('instance_type_observed','volume_relationship_confirmed')
+				AND NEW.outcome_reason IN ('instance_type_observed','instance_type_observed_from_audit','volume_relationship_confirmed')
 				AND NOT (SELECT is_called FROM fixture_compute_confirmation_conflict) THEN
 				PERFORM nextval('fixture_compute_confirmation_conflict');
 				RAISE EXCEPTION 'fixture compute confirmation serialization failure' USING ERRCODE='40001';
