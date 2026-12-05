@@ -63,7 +63,7 @@ func (s Store) processCronJobSuspension(ctx context.Context, task mq.Task, w wor
 }
 
 func (s Store) confirmCronJobSuspension(ctx context.Context, task mq.Task, w work) error {
-	const reason = "cronjob_suspension_observed"
+	const reason = CronJobSuspensionObserved
 	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		prepared := w.CronJobSuspensionIntent
 		if err := checkCronJobSuspension(ctx, tx, &w); err != nil {

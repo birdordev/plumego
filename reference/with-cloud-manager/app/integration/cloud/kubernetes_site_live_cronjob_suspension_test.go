@@ -9,7 +9,9 @@ import (
 	"slices"
 	"testing"
 
+	cloudmanager "with-cloud-manager/app"
 	"with-cloud-manager/app/services/cloud"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
@@ -81,11 +83,19 @@ func TestAcceptanceLiveKubernetesSiteCronJobSuspension(t *testing.T) {
 	}
 	execBillingSummary(t, site.db, `UPDATE cmp_operation_read_budgets SET next_at='-infinity' WHERE action='set-cronjob-suspension'`)
 	expediteWorkloadScale(t, site.db, pause.ID)
-	waitLiveKubernetesOperation(t, site.db, pause.ID, "succeeded", "cronjob_suspension_observed")
+	waitLiveKubernetesOperation(t, site.db, pause.ID, "succeeded", operations.CronJobSuspensionObserved)
 	assertSiteWorkloadApprovalEvents(t, site, pause.ID)
 	original.assertChange(t, readLiveCronJobSuspension(t, reader, target), pause.ID, true, 1)
 	if wire.requests.Load() != 1 {
 		t.Fatal("只读对账期间再次派发了暂停请求")
+	}
+
+	assertLiveCronJobSuspensionEvidence(t, site, pause.ID, original.Metadata.UID, true)
+	var forbidden bytes.Buffer
+	store := operations.NewStore(site.db)
+	wrongProject := identity.Scope{Tenant: "tenant", Project: "shared"}
+	if err := cloud.RunCronJobSuspensionEvidence(t.Context(), store, wrongProject, summaryAdmin, site.manifest, pause.ID, &forbidden); err == nil || forbidden.Len() != 0 {
+		t.Fatal("其他项目不应收到调度证据")
 	}
 
 	if err := os.WriteFile(site.writerPath, writerProfile, 0o600); err != nil {
@@ -102,11 +112,41 @@ func TestAcceptanceLiveKubernetesSiteCronJobSuspension(t *testing.T) {
 	approveSiteWorkload(t, site.api, resume.ID, siteReviewerToken, http.StatusOK)
 	waitWorkloadScale(t, site.db, resume.ID, "observing")
 	expediteWorkloadScale(t, site.db, resume.ID)
-	waitLiveKubernetesOperation(t, site.db, resume.ID, "succeeded", "cronjob_suspension_observed")
+	waitLiveKubernetesOperation(t, site.db, resume.ID, "succeeded", operations.CronJobSuspensionObserved)
 	assertSiteWorkloadApprovalEvents(t, site, resume.ID)
 	original.assertChange(t, readLiveCronJobSuspension(t, reader, target), resume.ID, false, 2)
+	if err := os.Remove(site.writerPath); err != nil {
+		t.Fatal(err)
+	}
+	assertLiveCronJobSuspensionEvidence(t, site, resume.ID, original.Metadata.UID, false)
+	project := identity.Scope{Tenant: "tenant", Project: "finance"}
+	if err := cloud.RunCronJobSuspensionEvidence(t.Context(), store, project, summaryAdmin, site.manifest, pause.ID, &forbidden); err == nil || forbidden.Len() != 0 {
+		t.Fatal("被后续调度操作覆盖的账本记录不应重新生成证据")
+	}
 	if wire.requests.Load() != 2 || wire.dropped.Load() != 1 {
 		t.Fatal("暂停和恢复各自应只有一次真实写入")
+	}
+}
+
+func assertLiveCronJobSuspensionEvidence(t *testing.T, site siteWriteFixture, operation, uid string, suspended bool) {
+	t.Helper()
+	project := identity.Scope{Tenant: "tenant", Project: "finance"}
+	if !cloudmanager.ValidCommand([]string{"verify-cronjob-suspension", project.Tenant, project.Project, operation}) {
+		t.Fatal("CLI 未注册 CronJob 调度采证")
+	}
+	var output bytes.Buffer
+	if err := cloud.RunCronJobSuspensionEvidence(t.Context(), operations.NewStore(site.db), project, summaryAdmin, site.manifest, operation, &output); err != nil {
+		t.Fatalf("只读采证失败: %v", err)
+	}
+	var report operations.CronJobSuspensionEvidenceReport
+	if err := json.Unmarshal(output.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if !report.Passed || report.Operation != operation || report.Project != project.Project ||
+		report.Intent.UID != uid || report.Intent.Suspended != suspended || report.Observation == nil ||
+		!report.Observation.Matches(report.Intent.CronJobSuspensionChange, operation) || !report.Lifecycle.Valid(operation) ||
+		report.KubernetesGitVersion != report.Intent.KubernetesVersion || report.InventoryVersion.Version != report.KubernetesGitVersion {
+		t.Fatal("采证未关联真实状态、审批和集群版本")
 	}
 }
 

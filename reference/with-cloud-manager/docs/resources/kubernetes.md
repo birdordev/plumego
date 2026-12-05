@@ -546,6 +546,16 @@ cloud-manager operations set-cronjob-suspension tenant-id project-id \
 
 独立审批后，Worker 按已批准的快照代次和集群版本核对目标，通过条件写入更新调度状态。HTTP 202 表示请求已持久受理。Worker 只在独立读身份确认操作标记、新代次和目标状态后记录成功。回执丢失后按原任务继续只读核对。工作负载列表随订阅更新，已有订阅会从原游标补齐 CronJob 代次。
 
+### 采集 CronJob 调度发布证据
+
+在调度变更成功后、提交同一 CronJob 的下一次变更前，从候选构建采证。使用归属项目中具备管理权限的 `CLOUD_MANAGER_API_TOKEN`、数据库连接和 `CLOUD_MANAGER_WORKER_PROFILES`。只读身份需要读取目标 CronJob、集群锚点和 `/version`，以及配置身份绑定所需的 ServiceAccount 自检权限。
+
+```sh
+cloud-manager verify-cronjob-suspension tenant-id project-id operation-id > cronjob-suspension.json
+```
+
+命令关联独立审批、单次派发和成功终态，检查受理时的快照、凭据与归属版本，并核对真实 CronJob UID、代次、`spec.suspend` 和操作标记。读取前后都检查集群版本。授权或站点绑定中途变化、存在更新的调度操作或原操作标记被覆盖时，采证失败。暂停与恢复分别使用各自的报告。 [调度发布签名归档](../acceptance/release.md#自建-kubernetes-cronjob-调度发布证据)
+
 ### Kubernetes 操作限流
 
 先应用 `0302_workload_operation_cooldown`，再升级操作 Worker。扩缩容和滚动重启遇到 Kubernetes API `429` 时，Worker 根据 `Retry-After` 将同一集群的操作退避至数据库记录的时间。退避最短 15 秒，最长 24 小时，任务的原有效期仍适用。写请求已发送时，操作进入待观测，后续只读核对。退避不会消耗操作尝试次数。

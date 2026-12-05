@@ -23,3 +23,15 @@ type CronJobSuspender interface {
 	ObserveCronJobSuspension(context.Context, CronJobSuspensionChange, string) (ActionResult, error)
 	CloseIdleConnections()
 }
+
+type CronJobSuspensionObservation struct {
+	UID        string `json:"uid"`
+	Generation int64  `json:"generation,string"`
+	Suspended  *bool  `json:"suspended"`
+	Marker     string `json:"marker"`
+}
+
+func (o CronJobSuspensionObservation) Matches(change CronJobSuspensionChange, operation string) bool {
+	return change.Valid() && ValidWorkloadUID(operation) && o.UID == change.UID && o.Generation == change.Generation+1 &&
+		o.Suspended != nil && *o.Suspended == change.Suspended && o.Marker == operation
+}

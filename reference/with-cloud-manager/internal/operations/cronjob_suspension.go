@@ -16,6 +16,8 @@ const setCronJobSuspension = "set-cronjob-suspension"
 const cronJobSuspensionTopic = "cmp.kubernetes.cronjob-suspension.v1"
 const CronJobSuspensionMigration = "0352_kubernetes_cronjob_suspension"
 
+const CronJobSuspensionObserved = "cronjob_suspension_observed"
+
 type CronJobSuspensionInput struct {
 	Account   string `json:"account"`
 	Region    string `json:"region"`
@@ -29,9 +31,11 @@ type CronJobSuspensionInput struct {
 
 type CronJobSuspensionIntent struct {
 	provider.CronJobSuspensionChange
-	Snapshot          string    `json:"snapshot"`
-	KubernetesVersion string    `json:"kubernetes_version"`
-	VersionObservedAt time.Time `json:"version_observed_at"`
+	Snapshot           string    `json:"snapshot"`
+	OwnershipRevision  int64     `json:"ownership_revision,string"`
+	CredentialRevision int64     `json:"credential_revision,string"`
+	KubernetesVersion  string    `json:"kubernetes_version"`
+	VersionObservedAt  time.Time `json:"version_observed_at"`
 }
 
 func (s Store) SubmitCronJobSuspension(ctx context.Context, token string, scope identity.Scope, key string,
@@ -87,11 +91,11 @@ type cronJobSuspensionRecord struct {
 func readCronJobSuspensionIntent(ctx context.Context, tx *sql.Tx, id string) (cronJobSuspensionRecord, error) {
 	var intent cronJobSuspensionRecord
 	err := tx.QueryRowContext(ctx, `SELECT i.uid,i.namespace,i.name,i.generation,i.suspended,i.admission_snapshot_id::text,
-		i.admission_cluster_version,i.admission_version_observed_at,o.scope_id,i.observation_reviewer,
+		i.admission_cluster_version,i.admission_version_observed_at,o.scope_id,o.ownership_revision,o.credential_revision,i.observation_reviewer,
 		i.observation_membership_revision,i.observation_credential_revision
 		FROM cmp_cronjob_suspension_intents AS i JOIN cmp_instance_operations AS o USING(operation_id) WHERE i.operation_id=$1`, id).
 		Scan(&intent.UID, &intent.Namespace, &intent.Name, &intent.Generation, &intent.Suspended, &intent.Snapshot,
-			&intent.KubernetesVersion, &intent.VersionObservedAt, &intent.scopeID,
+			&intent.KubernetesVersion, &intent.VersionObservedAt, &intent.scopeID, &intent.OwnershipRevision, &intent.CredentialRevision,
 			&intent.observer.principal, &intent.observer.membership, &intent.observer.credential)
 	intent.VersionObservedAt = intent.VersionObservedAt.UTC()
 	return intent, err

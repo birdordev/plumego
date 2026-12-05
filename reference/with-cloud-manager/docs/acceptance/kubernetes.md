@@ -159,6 +159,8 @@ CLOUD_MANAGER_TEST_KUBERNETES_CRONJOB_SUSPENSION_FIXTURE=/path/to/private-fixtur
 
 测试通过项目 API 核对放量和独立审批，再由 Worker 向真实 API Server 派发暂停。代理丢弃一次成功回执，测试删除写配置并验证只读身份能按原操作标记完成对账。刷新快照后重复审批流程以恢复调度。两次操作各发出一条 PATCH，CronJob UID、调度表达式、时区、启动期限和 Job 模板保持原值。
 
+测试还在缺少写配置时分别读取两次成功操作的证据，核对集群版本、审批链、UID、代次和显式调度状态。其他项目读取失败。恢复操作覆盖暂停后，原暂停记录无法重新采证。 [调度发布签名归档](release.md#自建-kubernetes-cronjob-调度发布证据)
+
 ### 验证 StatefulSet 数据卷保留
 
 在同一专用测试集群应用 [StatefulSet 和本地卷清单](../../app/integration/cloud/testdata/kubernetes-site-statefulset.yaml)。应用前在测试节点内准备两个空目录，路径与清单中两个 PV 的 `local.path` 一致，并给该节点添加 `cloud-manager.plumego.io/acceptance-storage=true` 标签。等待 `acceptance-retain-0` 和 `acceptance-delete-0` 就绪，两份 PVC 均已绑定。清单依赖前述读写 ServiceAccount。 [Kubernetes 本地卷](https://kubernetes.io/docs/concepts/storage/volumes/#local)

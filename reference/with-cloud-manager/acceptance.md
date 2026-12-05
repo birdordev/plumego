@@ -82,6 +82,7 @@
 | 自建 Kubernetes 短生命周期 Job 告警 | 隔离 K3s `v1.34.11+k3s1` 与 PostgreSQL 验证 Job 在两轮订阅之间失败并删除后，恢复订阅仍持久化失败证据。共享项目无法消费，过期证据可清理。结案通知写入失败时告警与证据消费一起回滚，重试后触发和结案各记录一次。TLS 夹具验证同轮删除及收到失败后游标过期并重列举两种路径。 |
 | Kubernetes CronJob 调度观测 | 隔离 K3s `v1.34.11+k3s1` 与 PostgreSQL 验证控制器实际调度的 Job、最近调度和成功时间、旧订阅检查点回填、项目授权边界及 API 和 CLI 的 Job UID 一致。TLS 夹具验证原版本分页、续订保留短任务失败事件及过期后重新列举。 |
 | 自建 Kubernetes CronJob 暂停与恢复适配器 | `TestAcceptanceLiveCronJobSuspension` 在隔离 K3s `v1.34.11+k3s1` 验证独立读写身份、真实 API Server 拒绝过期资源版本，以及暂停和恢复后的精确读回。TLS 夹具验证回执丢失后的只读确认、重复派发拒绝、凭据和命名空间隔离、版本漂移、授权撤销与取消。 |
+| 自建 Kubernetes CronJob 调度发布证据 | 真实 K3s 和 PostgreSQL 在撤下写配置后分别采集暂停与恢复证据，核对审批、派发、操作标记、UID、代次、状态和版本，验证越权和被覆盖的记录无法重新采证。签名门禁用例覆盖证据缺失、归档复用、错误摘要、凭据代次、作用域、构建版本与终态时序。目标站点按实际版本与授权配置另行签名验收。 |
 | 自建 Kubernetes CronJob 调度变更 | `TestAcceptanceKubernetesSiteCronJobOperation` 在 PostgreSQL 18 与 TLS API Server 夹具中验证项目放量、快照及代次绑定、API 与 CLI 幂等回执、独立审批、旧队列主题拒绝、暂停丢回执后移除写配置仍能对账，以及刷新盘点后恢复调度。控制台校验三语申请及审批内容。 |
 | 自建 Kubernetes CronJob 调度端到端 | `TestAcceptanceLiveKubernetesSiteCronJobSuspension` 在隔离 K3s `v1.34.11+k3s1` 和 PostgreSQL 18 上验证项目放量、独立审批、持久化执行、真实成功回执丢失后的只读结案及恢复。两次操作各发送一条 PATCH，保存原 CronJob UID、调度参数及 Job 模板。用两套真实 ServiceAccount 检查，读身份无法写入，写身份只可修改指定 CronJob。 |
 | 自建 Kubernetes / K3s 节点调度 | PostgreSQL 与 TLS 夹具覆盖当前快照和归属版本、独立审批、派发前版本变化、写前撤销放量、单次条件写入、断连及撤下写凭据后的只读重查。恢复调度的只读结案同时检查节点 Ready。真实集群验收使用具名节点和独立读写身份。 |

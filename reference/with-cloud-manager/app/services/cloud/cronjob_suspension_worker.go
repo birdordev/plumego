@@ -12,7 +12,7 @@ import (
 
 func connectCronJobSuspender(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string,
 	dispatch bool,
-) (provider.CronJobSuspender, error) {
+) (*kubernetes.CronJobSuspensionClient, error) {
 	if binding.Provider != provider.KubernetesSite {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}

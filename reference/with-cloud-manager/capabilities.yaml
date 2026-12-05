@@ -208,6 +208,7 @@ platform:
   standalone-kubernetes-site-short-lived-job-alerts: atomic-watch-checkpoint-and-bounded-failure-evidence-with-transactional-alert-settlement
   kubernetes-cronjob-observation: schedule-status-and-exact-latest-job-correlation-with-watch-checkpoint-backfill
   standalone-kubernetes-cronjob-suspension: project-owner-approval-and-version-fenced-scheduling-change-with-durable-readonly-reconciliation
+  standalone-kubernetes-cronjob-suspension-evidence: readonly-native-state-and-operation-ledger-proof-with-signed-release-verification
   standalone-kubernetes-site-node-scheduling: version-fenced-conditional-cordon-and-uncordon-with-final-write-authorization-and-ready-readback
   signed-standalone-kubernetes-site-node-scheduling-release: approved-build-and-admission-cluster-version-with-single-dispatch-and-live-node-identity-state-and-marker
   standalone-kubernetes-site-node-drain-preflight: live-readonly-pod-impact-and-disruption-budget-preview-with-project-and-snapshot-binding

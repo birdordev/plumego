@@ -65,6 +65,7 @@ type operationReleaseResult struct {
 	WorkloadAccessPreflight *releaseWorkloadPreflightResult     `json:"workload_access_preflight,omitempty"`
 	WorkloadConvergence     *releaseWorkloadConvergenceResult   `json:"workload_convergence,omitempty"`
 	WorkloadRestart         *releaseWorkloadRestartResult       `json:"workload_restart,omitempty"`
+	CronJobSuspension       *releaseCronJobSuspensionResult     `json:"cronjob_suspension,omitempty"`
 	NodeDrain               *releaseNodeDrainResult             `json:"node_drain,omitempty"`
 	NodeScheduling          *releaseNodeSchedulingResult        `json:"node_scheduling,omitempty"`
 	RedfishPower            *releaseRedfishChangeResult         `json:"redfish_power,omitempty"`
@@ -187,6 +188,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		var preflight *releaseWorkloadPreflightResult
 		var convergence *releaseWorkloadConvergenceResult
 		var restart *releaseWorkloadRestartResult
+		var cronJob *releaseCronJobSuspensionResult
 		var drain *releaseNodeDrainResult
 		var scheduling *releaseNodeSchedulingResult
 		var redfishPower *releaseRedfishChangeResult
@@ -232,6 +234,13 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		if len(issues) == 0 && entry.WorkloadRestart != nil {
 			checked := verifyWorkloadRestartEvidence(archive, policy, c, *entry.WorkloadRestart, verified)
 			restart = &checked
+			if !checked.Passed {
+				issues = append(issues, checked.Issue)
+			}
+		}
+		if len(issues) == 0 && entry.CronJobSuspension != nil {
+			checked := verifyReleaseCronJobSuspensionEvidence(archive, policy, c, *entry.CronJobSuspension, verified)
+			cronJob = &checked
 			if !checked.Passed {
 				issues = append(issues, checked.Issue)
 			}
@@ -295,7 +304,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		report.Cases = append(report.Cases, operationReleaseResult{Case: c, Operation: entry.Operation,
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
 			WorkloadIsolation: isolation, WorkloadAccessPreflight: preflight, WorkloadConvergence: convergence,
-			WorkloadRestart: restart, NodeDrain: drain, NodeScheduling: scheduling, RedfishPower: redfishPower, RedfishPXE: redfishPXE,
+			WorkloadRestart: restart, CronJobSuspension: cronJob, NodeDrain: drain, NodeScheduling: scheduling, RedfishPower: redfishPower, RedfishPXE: redfishPXE,
 			RedfishDeployment: redfishDeployment, ReceiptLossWitness: receiptLossWitness})
 		report.Passed = report.Passed && len(issues) == 0
 	}
@@ -452,6 +461,9 @@ func verifyReadReleaseOperation(ctx context.Context, target *url.URL, policy ope
 	if issue := releaseWorkloadRestartIntentIssue(policy, c, op); issue != "" {
 		return verified, issue
 	}
+	if issue := releaseCronJobSuspensionIntentIssue(policy, c, op); issue != "" {
+		return verified, issue
+	}
 	if issue := releaseNodeDrainIntentIssue(policy, c, op); issue != "" {
 		return verified, issue
 	}
@@ -507,7 +519,7 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				event.Status == "queued" && last.Status == "awaiting_approval" && !event.RecordedAt.Before(last.RecordedAt) {
 				workloadPendingApproval, workloadApproved = last, event
 			}
-			if (requiresNodeDrainEvidence(c) || requiresNodeSchedulingEvidence(c) || requiresRedfishChangeEvidence(c)) &&
+			if (requiresCronJobSuspensionEvidence(c) || requiresNodeDrainEvidence(c) || requiresNodeSchedulingEvidence(c) || requiresRedfishChangeEvidence(c)) &&
 				event.Status == "queued" && last.Status == "awaiting_approval" &&
 				!event.RecordedAt.Before(last.RecordedAt) {
 				verified.approvalEvent = event

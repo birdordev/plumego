@@ -70,7 +70,7 @@ type suspensionCronJob struct {
 		} `json:"annotations"`
 	} `json:"metadata"`
 	Spec *struct {
-		Suspend bool `json:"suspend"`
+		Suspend *bool `json:"suspend"`
 	} `json:"spec"`
 }
 
@@ -187,9 +187,9 @@ func (j suspensionCronJob) validate(change provider.CronJobSuspensionChange) err
 }
 
 func (j suspensionCronJob) awaitingSuspension(change provider.CronJobSuspensionChange, operation string) bool {
-	return j.Metadata.Generation == change.Generation && j.Metadata.Annotations.Operation != operation && j.Spec.Suspend != change.Suspended
+	return j.Metadata.Generation == change.Generation && j.Metadata.Annotations.Operation != operation && (j.Spec.Suspend != nil && *j.Spec.Suspend) != change.Suspended
 }
 
 func (j suspensionCronJob) matchesSuspension(change provider.CronJobSuspensionChange, operation string) bool {
-	return j.Metadata.Generation == change.Generation+1 && j.Metadata.Annotations.Operation == operation && j.Spec.Suspend == change.Suspended
+	return j.Metadata.Generation == change.Generation+1 && j.Metadata.Annotations.Operation == operation && j.Spec.Suspend != nil && *j.Spec.Suspend == change.Suspended
 }

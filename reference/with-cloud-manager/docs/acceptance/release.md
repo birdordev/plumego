@@ -305,6 +305,14 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 发布门禁从部署的 API 读取操作详情及事件，核对指定构建、审批事件、单次派发、成功终态、操作标记与控制器和 Pod 收敛，并核对签名报告中的受理绑定和两个版本来源。诊断见 `cases[].workload_restart` 与 `cases[].issues`。审阅人在签名前核对实际厂商环境、应用探针、原始结果与回退记录。
 
+### 自建 Kubernetes CronJob 调度发布证据
+
+在每个待放量的站点为暂停和恢复分别配置 `set-cronjob-suspension` 用例。厂商使用 `kubernetes-site`，`provider_api_version` 写入站点的完整 `gitVersion`。启用 `require_api_revision` 和 `require_worker_revision`，并在批准窗口开始后刷新站点盘点。每项用例的 `cronjob_suspension` 固定 `cluster_id`、`uid`、`namespace`、`name` 和显式布尔值 `suspended`。
+
+等待暂停的成功事件后，先用候选二进制执行 `verify-cronjob-suspension` 并归档，再刷新快照、提交并审批恢复，最后归档恢复报告。每项成功用例的签名记录须包含各自的 `cronjob_suspension.path` 和 `sha256`。待签归档只填写相对路径时，准备命令会计算摘要。门禁核对归档摘要、候选构建、作用域、受理意图、独立审批、单次派发、终态指纹和实时状态。采证须从操作终态起在批准窗口内完成。
+
+现场演练还需记录成功写入后断开响应、撤下写凭据后依靠只读身份结案，以及暂停和恢复各自的真实写入次数。写入故障演练步骤及测试数据见 [CronJob 审批与持久执行](kubernetes.md#验证-cronjob-审批与持久执行)。
+
 ### 自建 Kubernetes 节点驱逐验收
 
 为每个待放量站点选择专用验收节点和允许迁移的工作负载。先记录初始资产快照、应用健康和 PDB，再禁用调度、预检并独立审批。用站点实际运行的 Kubernetes 或 K3s 版本验证驱逐后原 UID 消失、新副本就绪和 PDB 仍满足。至少演练一次 PDB 延迟或丢失写响应后的恢复，采集应用探针、原始结果和恢复调度记录。
