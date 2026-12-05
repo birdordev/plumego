@@ -16,8 +16,8 @@ type reservationTarget struct {
 	taskID string
 }
 
-// Reserve claims eligible tasks. By default it migrates expired tasks in the same
-// transaction; a cleanup failure aborts the reservation.
+// Reserve 领取可执行的任务，默认在同一事务内清理过期任务。
+// 清理失败会回滚领取。PostgreSQL 跳过已锁定的过期任务，由后续领取继续清理。
 func (s *SQLStore) Reserve(ctx context.Context, opts mq.ReserveOptions) ([]mq.Task, error) {
 	return s.reserve(ctx, opts, reservationTarget{})
 }
@@ -255,12 +255,20 @@ func (s *SQLStore) reservePredicate(opts mq.ReserveOptions, now time.Time, targe
 }
 
 func (s *SQLStore) expireUnavailable(ctx context.Context, tx *sql.Tx, now time.Time, target reservationTarget) error {
-	query := fmt.Sprintf("UPDATE %s SET status = %s, lease_owner = NULL, lease_until = NULL, updated_at = %s"+
-		" WHERE expires_at IS NOT NULL AND expires_at <= %s AND (status = %s OR (status = %s AND lease_until < %s))",
-		s.cfg.Table, s.placeholder(1), s.placeholder(2), s.placeholder(3), s.placeholder(4), s.placeholder(5), s.placeholder(6))
+	update := fmt.Sprintf("UPDATE %s SET status = %s, lease_owner = NULL, lease_until = NULL, updated_at = %s",
+		s.cfg.Table, s.placeholder(1), s.placeholder(2))
+	where := fmt.Sprintf("expires_at IS NOT NULL AND expires_at <= %s AND (status = %s OR (status = %s AND lease_until < %s))",
+		s.placeholder(3), s.placeholder(4), s.placeholder(5), s.placeholder(6))
 	args := []any{mq.TaskStatusExpired, now, now, mq.TaskStatusQueued, mq.TaskStatusLeased, now}
-	query, args = s.withReservationTarget(query, args, target)
-	_, err := tx.ExecContext(ctx, query+s.reservationScope(), args...)
+	where, args = s.withReservationTarget(where, args, target)
+	where += s.reservationScope()
+	query := update + " WHERE " + where
+	if s.cfg.Dialect == DialectPostgres {
+		query = fmt.Sprintf(`WITH candidates AS (
+			SELECT id FROM %s WHERE %s FOR UPDATE SKIP LOCKED
+		) %s WHERE id IN (SELECT id FROM candidates)`, s.cfg.Table, where, update)
+	}
+	_, err := tx.ExecContext(ctx, query, args...)
 	return err
 }
 

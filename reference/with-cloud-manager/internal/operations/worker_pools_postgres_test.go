@@ -17,7 +17,13 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func TestAcceptanceOperationWorkerPools(t *testing.T) {
+type workerPoolFixture struct {
+	t  *testing.T
+	db *sql.DB
+}
+
+func prepareWorkerPoolFixture(t *testing.T) workerPoolFixture {
+	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	for _, migrate := range []func(context.Context, *sql.DB) error{
 		identity.Migrate, identity.MigrateAccounts, inventory.Migrate, Migrate, MigrateWorkerTenantIndexes,
@@ -26,13 +32,8 @@ func TestAcceptanceOperationWorkerPools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := db.ExecContext(ctx, query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exec(`INSERT INTO cmp_tenants VALUES ('hot'),('quiet');
+	fixture := workerPoolFixture{t: t, db: db}
+	fixture.exec(`INSERT INTO cmp_tenants VALUES ('hot'),('quiet');
 		INSERT INTO cmp_projects SELECT tenant_id,'project' FROM cmp_tenants;
 		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
 			SELECT tenant_id,'operator','service','fixture','operator' FROM cmp_tenants;
@@ -40,14 +41,19 @@ func TestAcceptanceOperationWorkerPools(t *testing.T) {
 			SELECT tenant_id,'account','project','tencent-cvm','fixture',tenant_id FROM cmp_tenants;
 		INSERT INTO cmp_inventory_scopes (tenant_id,account_id,region,kind,credential_revision,lease_until)
 			SELECT tenant_id,'account','region','instance',1,now() FROM cmp_tenants;`)
-	legacy := NewStore(db)
-	now, err := legacy.dbTime(ctx)
-	if err != nil {
-		t.Fatal(err)
+	return fixture
+}
+
+func (f workerPoolFixture) exec(query string, args ...any) {
+	f.t.Helper()
+	if _, err := f.db.ExecContext(f.t.Context(), query, args...); err != nil {
+		f.t.Fatal(err)
 	}
-	seed := func(tenant, id, action string, count, priority int, available time.Time) {
-		t.Helper()
-		exec(`WITH assets AS (
+}
+
+func (f workerPoolFixture) seed(tenant, id, action string, count, priority int, available time.Time) {
+	f.t.Helper()
+	f.exec(`WITH assets AS (
 			INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
 				SELECT scope_id,$2||'-'||n,'fixture','running',1
 				FROM cmp_inventory_scopes CROSS JOIN generate_series(1,$4::integer) AS n WHERE tenant_id=$1
@@ -60,7 +66,17 @@ func TestAcceptanceOperationWorkerPools(t *testing.T) {
 		)
 		INSERT INTO cmp_operation_tasks(id,topic,tenant_id,priority,status,attempts,max_attempts,available_at,created_at,updated_at)
 			SELECT operation_id,$7,$1,$5,'queued',0,8,$6,$6,$6 FROM operations`,
-			tenant, id, action, count, priority, available, topic)
+		tenant, id, action, count, priority, available, topic)
+}
+
+func TestAcceptanceOperationWorkerPools(t *testing.T) {
+	fixture := prepareWorkerPoolFixture(t)
+	ctx, db := t.Context(), fixture.db
+	exec, seed := fixture.exec, fixture.seed
+	legacy := NewStore(db)
+	now, err := legacy.dbTime(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
 	seed("hot", "older-long", "delete", 1000, 100, now.Add(-time.Hour))
 	seed("hot", "short", "start", 3, 10, now)
