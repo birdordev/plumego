@@ -266,6 +266,9 @@ func (r *admissionArchiveAudit) compare(item observedAdmission, receipt delivery
 		r.Counts.ArchivedLate++
 		finding.State, finding.ReceivedAt, finding.ConfirmedAt = "archive_standby_after_cutoff", &receipt.ReceivedAt, receipt.ConfirmedAt
 		finding.StandbyVerifiedAt = receipt.StandbyVerifiedAt
+	case compareClientReceipts && r.ClientReceiptBindingRequired && (item.clientDigest == "" || receipt.AssetID == nil):
+		r.Counts.Conflicts++
+		finding.State = "archive_client_receipt_unverified"
 	default:
 		if compareClientReceipts && item.clientDigest != "" && receipt.AssetID != nil {
 			if archivedOperationReceipt(receipt.AdmissionEvent).digest() != item.clientDigest {

@@ -5,9 +5,12 @@ import (
 	"net/url"
 	"slices"
 	"time"
-
-	"with-cloud-manager/app/models"
 )
+
+type releaseCapacityAdmissionArchivePolicy struct {
+	Source                     string `json:"source"`
+	RequireStandbyVerification bool   `json:"require_standby_verification,omitempty"`
+}
 
 type releaseCapacityReceipt struct {
 	id string
@@ -25,17 +28,16 @@ func (m operationAdmissionManifest) hasExplicitTargets(bindResources bool) bool 
 	return true
 }
 
-func releaseAdmissionReceipts(data []byte, base *url.URL, policy operationReleasePolicy,
+func releaseAdmissionReceipts(report operationAdmissionReport, base *url.URL, policy operationReleasePolicy,
 	manifest operationAdmissionManifest,
 ) (map[[3]string][]releaseCapacityReceipt, bool) {
 	window := policy.Capacity
-	var report operationAdmissionReport
 	maxP95 := 0
 	for _, c := range manifest.Cases {
 		maxP95 = max(maxP95, c.MaxP95MS)
 	}
 	plan := AssetArrivalPlan(manifest.DurationSeconds, manifest.Rate, manifest.Workers, time.Duration(maxP95)*time.Millisecond)
-	if !models.DecodeUniqueJSONObject(data, &report, false) || !matchesCapacityBase(report.APIBase, base) || report.Version != 1 ||
+	if !matchesCapacityBase(report.APIBase, base) || report.Version != 1 ||
 		report.Tenant != policy.Tenant || report.Project != policy.Project || report.ManifestSHA256 != window.AdmissionWorkloadSHA256 ||
 		!report.From.Equal(window.From) || !report.Until.Equal(window.Until) || report.FinishedAt.After(policy.Until) ||
 		report.APIRevision != manifest.APIRevision || report.UnverifiedAPIResponses != 0 ||
@@ -70,4 +72,50 @@ func releaseAdmissionReceipts(data []byte, base *url.URL, policy operationReleas
 	report.Cases = nil
 	report.summarize(manifest.Cases)
 	return receipts, report.ThresholdMet && slices.Equal(report.Cases, saved)
+}
+
+func verifyCapacityAdmissionArchive(archive releaseArchive, policy operationReleasePolicy, files releaseCapacityArchive,
+	manifest operationAdmissionManifest, report operationAdmissionReport,
+) (*admissionArchiveAudit, string) {
+	const invalid = "capacity_admission_archive_unverified"
+	data, ok := archive.readVerified(*files.AdmissionArchive)
+	if !ok {
+		return nil, invalid
+	}
+	approved := policy.Capacity.AdmissionArchive
+	byID, valid := readRecoveryArchiveExport(data, approved.Source, report, policy.Until)
+	if !valid {
+		return nil, invalid
+	}
+	result := newAdmissionArchiveAudit(report, approved.Source, files.AdmissionReport.SHA256, policy.Until)
+	result.StandbyVerificationRequired = approved.RequireStandbyVerification
+	result.ClientReceiptBindingRequired = true
+	expected, _, err := result.collect(report)
+	if err != nil {
+		return nil, invalid
+	}
+	result.evaluate(expected, byID, true)
+	for _, item := range expected {
+		receipt, found := byID[item.id]
+		if !found || receipt.AssetID == nil {
+			continue
+		}
+		planned := manifest.Requests[item.index-1].Expected[item.position]
+		var issue string
+		switch {
+		case !planned.matches(archivedOperationReceipt(receipt.AdmissionEvent).operationAdmissionScope):
+			issue = "capacity_admission_archive_scope_mismatch"
+		case receipt.AcceptedAt.After(report.Samples[item.index-1].observedAt()):
+			issue = "capacity_admission_archive_timestamp_mismatch"
+		}
+		if issue != "" {
+			result.Counts.Conflicts++
+			result.Findings = append(result.Findings, admissionAuditEntry{Index: item.index, OperationID: item.id, State: issue})
+			result.Passed = false
+		}
+	}
+	if !result.Passed {
+		return &result, "capacity_admission_archive_failed"
+	}
+	return &result, ""
 }

@@ -12,21 +12,23 @@ import (
 	"strings"
 	"time"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/operations"
 )
 
 type releaseCapacityPolicy struct {
-	From                             time.Time              `json:"from"`
-	Until                            time.Time              `json:"until"`
-	AssetWorkloadSHA256              string                 `json:"asset_workload_sha256"`
-	AdmissionWorkloadSHA256          string                 `json:"admission_workload_sha256"`
-	InventoryDispatch                *releaseDispatchPolicy `json:"inventory_dispatch,omitempty"`
-	RequireInventoryContinuity       bool                   `json:"require_inventory_continuity,omitempty"`
-	RequireWorkloadAPIRevision       bool                   `json:"require_workload_api_revision,omitempty"`
-	RequireExportPressure            bool                   `json:"require_export_pressure,omitempty"`
-	RequireOperationTargetBinding    bool                   `json:"require_operation_target_binding,omitempty"`
-	RequireOperationResourceBinding  bool                   `json:"require_operation_resource_binding,omitempty"`
-	RequireOperationProviderCoverage bool                   `json:"require_operation_provider_coverage,omitempty"`
+	From                             time.Time                              `json:"from"`
+	Until                            time.Time                              `json:"until"`
+	AssetWorkloadSHA256              string                                 `json:"asset_workload_sha256"`
+	AdmissionWorkloadSHA256          string                                 `json:"admission_workload_sha256"`
+	InventoryDispatch                *releaseDispatchPolicy                 `json:"inventory_dispatch,omitempty"`
+	AdmissionArchive                 *releaseCapacityAdmissionArchivePolicy `json:"admission_archive,omitempty"`
+	RequireInventoryContinuity       bool                                   `json:"require_inventory_continuity,omitempty"`
+	RequireWorkloadAPIRevision       bool                                   `json:"require_workload_api_revision,omitempty"`
+	RequireExportPressure            bool                                   `json:"require_export_pressure,omitempty"`
+	RequireOperationTargetBinding    bool                                   `json:"require_operation_target_binding,omitempty"`
+	RequireOperationResourceBinding  bool                                   `json:"require_operation_resource_binding,omitempty"`
+	RequireOperationProviderCoverage bool                                   `json:"require_operation_provider_coverage,omitempty"`
 }
 
 func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
@@ -34,6 +36,7 @@ func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
 	return window.Valid() && p.Until.Sub(p.From) <= 600*time.Second && !p.From.Before(from) && !p.Until.After(until) &&
 		validReleaseHex(p.AssetWorkloadSHA256, 32) && validReleaseHex(p.AdmissionWorkloadSHA256, 32) &&
 		(!p.RequireExportPressure || p.RequireWorkloadAPIRevision) &&
+		(p.AdmissionArchive == nil || (p.RequireWorkloadAPIRevision && releaseIdentifier(p.AdmissionArchive.Source))) &&
 		(p.InventoryDispatch == nil || (p.InventoryDispatch.valid() &&
 			(!p.InventoryDispatch.RequireScopeBinding || p.RequireInventoryContinuity) &&
 			(p.RequireExportPressure || (!p.InventoryDispatch.RequireExportOverlap && !p.InventoryDispatch.RequirePeerClaimOverlap))))
@@ -45,6 +48,7 @@ type releaseCapacityArchive struct {
 	AdmissionWorkload    releaseArtifact  `json:"admission_workload"`
 	AdmissionReport      releaseArtifact  `json:"admission_report"`
 	InventoryDispatchLog *releaseArtifact `json:"inventory_dispatch_log,omitempty"`
+	AdmissionArchive     *releaseArtifact `json:"admission_archive,omitempty"`
 }
 
 type capacityArchiveArtifact struct {
@@ -62,6 +66,9 @@ func (a *releaseCapacityArchive) artifacts() []capacityArchiveArtifact {
 	if a.InventoryDispatchLog != nil {
 		files = append(files, capacityArchiveArtifact{role: "inventory_dispatch_log", ref: a.InventoryDispatchLog})
 	}
+	if a.AdmissionArchive != nil {
+		files = append(files, capacityArchiveArtifact{role: "admission_archive", ref: a.AdmissionArchive})
+	}
 	return files
 }
 
@@ -69,7 +76,7 @@ func (a *releaseCapacityArchive) matches(policy *releaseCapacityPolicy, allowMis
 	if a == nil || policy == nil {
 		return a == nil && policy == nil
 	}
-	if (a.InventoryDispatchLog != nil) != (policy.InventoryDispatch != nil) {
+	if (a.InventoryDispatchLog != nil) != (policy.InventoryDispatch != nil) || (a.AdmissionArchive != nil) != (policy.AdmissionArchive != nil) {
 		return false
 	}
 	files := a.artifacts()
@@ -93,6 +100,7 @@ type releaseCapacityResult struct {
 	Cases                     []releaseCapacityCaseResult      `json:"cases,omitempty"`
 	InventoryDispatch         *releaseDispatchResult           `json:"inventory_dispatch,omitempty"`
 	InventoryContinuity       []releaseInventoryContinuityCase `json:"inventory_continuity,omitempty"`
+	AdmissionArchive          *admissionArchiveAudit           `json:"admission_archive,omitempty"`
 	WorkloadAPIRevision       string                           `json:"workload_api_revision,omitempty"`
 	ExportPressure            *assetCapacityExportEvidence     `json:"export_pressure,omitempty"`
 	MissingOperationProviders []string                         `json:"missing_operation_providers,omitempty"`
@@ -162,7 +170,12 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 		return result
 	}
 	saved := assetReport.Operations
-	receipts, valid := releaseAdmissionReceipts(admissionJSON, base, policy, admission)
+	var admissionReport operationAdmissionReport
+	if !models.DecodeUniqueJSONObject(admissionJSON, &admissionReport, false) {
+		result.Issues = append(result.Issues, "admission_report_mismatch")
+		return result
+	}
+	receipts, valid := releaseAdmissionReceipts(admissionReport, base, policy, admission)
 	if !valid {
 		result.Issues = append(result.Issues, "admission_report_mismatch")
 		return result
@@ -183,6 +196,14 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 	}
 	result.ExportPressure = assetReport.ExportPressure
 	result.Passed = true
+	if window.AdmissionArchive != nil {
+		var issue string
+		result.AdmissionArchive, issue = verifyCapacityAdmissionArchive(archive, policy, files, admission, admissionReport)
+		if issue != "" {
+			result.Issues = append(result.Issues, issue)
+			result.Passed = false
+		}
+	}
 	if window.RequireInventoryContinuity {
 		result.InventoryContinuity = verifyReleaseInventoryContinuity(ctx, monitor, assetReport.Inventory)
 		if slices.ContainsFunc(result.InventoryContinuity, func(check releaseInventoryContinuityCase) bool { return check.Issue != "" }) {
