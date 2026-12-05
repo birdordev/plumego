@@ -665,6 +665,7 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
   "name": "loss-ap-guangzhou",
   "lost_case": "original-start",
   "survivor_case": "independent-start",
+  "require_ledger_lease_expiry": true,
   "maximum_survivor_dispatch_ms": 5000,
   "maximum_takeover_lag_ms": 5000,
   "maximum_reconciliation_ms": 5000
@@ -674,6 +675,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 两个用例须属于同一厂商、账号和地域的不同实例，均预期成功。原操作须启用 `require_receipt_loss_readback`。受理客户端须在发出终止指令前收到原操作的回执，在确认 Worker 退出后受理另一操作。存活 Worker 的独立写入须发生在同一容量窗口及原租约过期前。接管只能在租约到期后开始，借助只读回查结算原操作。
 
 证据在 `capacity.worker_loss` 使用一份 `{path, sha256}` 引用。归档对象含 `version: 1`、`tenant`、`project`、`environment`、`revision`、容量窗口 `from` 和 `until`、受理报告完整字节的 `admission_report_sha256`，以及以策略名称为键的 `cases` 对象。各条目记录 `lost_operation`、`survivor_operation`，还有 `original_effect_at`、`kill_requested_at`、`worker_absent_at`、`survivor_effect_at`、`original_lease_until`、`takeover_at`、`settled_at` 七个 UTC 时刻。`takeover_at` 取接管 Worker 的首次只读请求时间，`settled_at` 取核实终态后的观测时间。
+
+启用 `require_ledger_lease_expiry` 时，`original_lease_until` 须与在线观察事件的 `power_evidence.expired_dispatch_lease_until` 精确相等。迁移 `0353_operation_expired_dispatch_lease` 在数据库更换已到期的派发租约时保留原到期时间，后续接管失败也继续保留同一时间。仅记录开关机结果未知后的观察证据，现有事件游标与指纹格式继续沿用。采证前须应用迁移并运行新一次故障演练。缺少在线值或两值不一致时，门禁返回 `capacity_worker_loss_lease_evidence_unverified`。匹配时报告 `ledger_lease_expiry_verified: true`。历史策略可省略该配置以复核历史证据。
 
 对每个条目保留原操作的 `lost_dispatch`、`lost_observation`、`lost_terminal`，以及独立操作的 `survivor_dispatch`、`survivor_terminal`。每个事件引用包含 `sequence` 字符串及 `cursor_fingerprint`，门禁用在线账本重算。现场还须证明 `old_lease_ack_rejected: true`，两项原始写入数 `original_provider_writes`、`survivor_provider_writes` 各为 1，`recovery_provider_writes` 及 `failures` 的五项异常计数均为零。正式报告逐项给出退出到独立派发、租约到期到接管、接管到结算的耗时与问题码。进程退出、旧租约拒写和厂商外部调用原始记录由签名审阅人核实。
 

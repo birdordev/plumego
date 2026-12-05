@@ -20,11 +20,11 @@ func TestAcceptanceCapacityWorkerLossPolicy(t *testing.T) {
 		"admission_workload_sha256":"2222222222222222222222222222222222222222222222222222222222222222",
 		"require_workload_api_revision":true,
 		"admission_archive":{"source":"remote-archive"},
-		"worker_loss":[{"name":"loss-ap-guangzhou","lost_case":"original","survivor_case":"survivor",
+		"worker_loss":[{"name":"loss-ap-guangzhou","lost_case":"original","survivor_case":"survivor","require_ledger_lease_expiry":true,
 			"maximum_survivor_dispatch_ms":1000,"maximum_takeover_lag_ms":5000,"maximum_reconciliation_ms":5000}]
 	}`)
 	var plan releaseCapacityPolicy
-	if !models.DecodeUniqueJSONObject(raw, &plan, true) || !plan.valid(plan.From, plan.Until.Add(3*time.Minute)) {
+	if !models.DecodeUniqueJSONObject(raw, &plan, true) || !plan.valid(plan.From, plan.Until.Add(3*time.Minute)) || !plan.WorkerLoss[0].RequireLedgerLeaseExpiry {
 		t.Fatal("Worker 减员策略应能引用两项获批操作和独立受理归档")
 	}
 	files := releaseCapacityArchive{AssetWorkload: releaseArtifact{Path: "assets.json"}, AssetReport: releaseArtifact{Path: "assets-report.json"},
@@ -132,6 +132,42 @@ func TestAcceptanceCapacityWorkerLossBindsReceiptsAndLiveEvents(t *testing.T) {
 			if issue == "" && (len(result) != 1 || !result[0].Passed || *result[0].SurvivorDispatchMS != 2300 ||
 				*result[0].TakeoverLagMS != 1250 || *result[0].ReconciliationMS != 1750) {
 				t.Fatalf("时间门槛应按各阶段分别计算: %+v", result)
+			}
+		})
+	}
+}
+
+func TestAcceptanceCapacityWorkerLossChecksRecordedLease(t *testing.T) {
+	const mismatch = "capacity_worker_loss_lease_evidence_unverified"
+	for _, test := range []struct {
+		name, issue string
+		strict      bool
+		ledger      bool
+		shift       time.Duration
+	}{
+		{name: "same expiry", strict: true, ledger: true},
+		{name: "shifted expiry still inside timing thresholds", strict: true, ledger: true, shift: -time.Millisecond, issue: mismatch},
+		{name: "missing expiry in online ledger", strict: true, issue: mismatch},
+		{name: "historical policy remains verifiable"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newWorkerLossReleaseTestFixture()
+			plan := f.policy.Capacity.WorkerLoss[0]
+			plan.RequireLedgerLeaseExpiry = test.strict
+			lost, survivor := f.verified["original"], f.verified["survivor"]
+			if test.ledger {
+				lost.receiptLossEvent.PowerEvidence = &operations.OperationEventPowerEvidence{
+					OutcomeReason: "submission_outcome_unknown", ProviderReceiptPresent: new(false),
+					ExpiredDispatchLeaseUntil: new(f.run.OriginalLeaseUntil),
+				}
+			}
+			f.run.OriginalLeaseUntil = f.run.OriginalLeaseUntil.Add(test.shift)
+			result := releaseCapacityWorkerLossResult{LostOperation: lost.operation.ID, SurvivorOperation: survivor.operation.ID}
+			receipts := map[string]time.Time{lost.operation.ID: f.admission.Samples[0].observedAt(), survivor.operation.ID: f.admission.Samples[1].observedAt()}
+			result.verify(f.policy.Capacity, f.policy.Until, plan, f.run, lost, survivor, receipts)
+			if result.Issue != test.issue || result.Passed != (test.issue == "") ||
+				result.LedgerLeaseExpiryVerified != (test.strict && test.issue == "") {
+				t.Fatalf("在线租约与归档对账结果不符: %+v", result)
 			}
 		})
 	}

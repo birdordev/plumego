@@ -11,6 +11,7 @@ type releaseCapacityWorkerLossPlan struct {
 	Name                      string `json:"name"`
 	LostCase                  string `json:"lost_case"`
 	SurvivorCase              string `json:"survivor_case"`
+	RequireLedgerLeaseExpiry  bool   `json:"require_ledger_lease_expiry,omitempty"`
 	MaximumSurvivorDispatchMS int64  `json:"maximum_survivor_dispatch_ms"`
 	MaximumTakeoverLagMS      int64  `json:"maximum_takeover_lag_ms"`
 	MaximumReconciliationMS   int64  `json:"maximum_reconciliation_ms"`
@@ -69,14 +70,15 @@ type releaseCapacityWorkerLossRun struct {
 }
 
 type releaseCapacityWorkerLossResult struct {
-	Name               string `json:"name"`
-	LostOperation      string `json:"lost_operation,omitempty"`
-	SurvivorOperation  string `json:"survivor_operation,omitempty"`
-	SurvivorDispatchMS *int64 `json:"survivor_dispatch_ms,omitempty"`
-	TakeoverLagMS      *int64 `json:"takeover_lag_ms,omitempty"`
-	ReconciliationMS   *int64 `json:"reconciliation_ms,omitempty"`
-	Issue              string `json:"issue,omitempty"`
-	Passed             bool   `json:"passed"`
+	Name                      string `json:"name"`
+	LostOperation             string `json:"lost_operation,omitempty"`
+	SurvivorOperation         string `json:"survivor_operation,omitempty"`
+	SurvivorDispatchMS        *int64 `json:"survivor_dispatch_ms,omitempty"`
+	TakeoverLagMS             *int64 `json:"takeover_lag_ms,omitempty"`
+	ReconciliationMS          *int64 `json:"reconciliation_ms,omitempty"`
+	LedgerLeaseExpiryVerified bool   `json:"ledger_lease_expiry_verified,omitempty"`
+	Issue                     string `json:"issue,omitempty"`
+	Passed                    bool   `json:"passed"`
 }
 
 func verifyCapacityWorkerLoss(archive releaseArchive, policy operationReleasePolicy, files releaseCapacityArchive,
@@ -143,6 +145,7 @@ func (r *releaseCapacityWorkerLossResult) verify(window *releaseCapacityPolicy, 
 	run releaseCapacityWorkerLossRun, lost, survivor releaseVerifiedOperation, receiptTimes map[string]time.Time,
 ) {
 	lostReceipt, survivorReceipt := receiptTimes[r.LostOperation], receiptTimes[r.SurvivorOperation]
+	ledger := lost.receiptLossEvent.PowerEvidence
 	switch {
 	case lostReceipt.Before(lost.operation.CreatedAt) || !lostReceipt.Before(run.KillRequestedAt) ||
 		survivorReceipt.Before(survivor.operation.CreatedAt) || !survivorReceipt.Before(window.Until):
@@ -153,9 +156,13 @@ func (r *releaseCapacityWorkerLossResult) verify(window *releaseCapacityPolicy, 
 		r.Issue = "capacity_worker_loss_event_mismatch"
 	case !run.validTimeline(window, releaseUntil, lost, survivor):
 		r.Issue = "capacity_worker_loss_timeline_invalid"
+	case plan.RequireLedgerLeaseExpiry && (ledger == nil || ledger.ExpiredDispatchLeaseUntil == nil ||
+		!ledger.ExpiredDispatchLeaseUntil.Equal(run.OriginalLeaseUntil)):
+		r.Issue = "capacity_worker_loss_lease_evidence_unverified"
 	case !run.effectsVerified():
 		r.Issue = "capacity_worker_loss_effects_unverified"
 	default:
+		r.LedgerLeaseExpiryVerified = plan.RequireLedgerLeaseExpiry
 		r.SurvivorDispatchMS = new(ceilDurationMS(run.SurvivorEffectAt.Sub(run.WorkerAbsentAt)))
 		r.TakeoverLagMS = new(ceilDurationMS(run.TakeoverAt.Sub(run.OriginalLeaseUntil)))
 		r.ReconciliationMS = new(ceilDurationMS(run.SettledAt.Sub(run.TakeoverAt)))
