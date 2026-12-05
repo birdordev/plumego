@@ -361,6 +361,8 @@ cloud-manager verify-inventory-preservation lab compute --baseline baseline.json
 
 在演练前为全部普通盘点控制器启用 `CLOUD_MANAGER_CONTROLLER_DISPATCH_LOG=1`，使用候选提交的干净 Git 构建，并收集副本的原始 JSON 日志。三家优先云厂商的普通盘点会增加 `inventory_scan_observation` 记录。它包含已观测的故障分类、提交后主库时间、作用域、扫描代次、租约代次和凭据代次。厂商 HTTP 错误可带状态码。日志省略游标、资产内容、远端账号标识和凭据。
 
+只有成功发布的盘点记录包含 `scan.publication`。调度运行同时记录 `schedule_id` 和 `schedule_fence`，与相同作用域及凭据代次的 `inventory_dispatch_claimed` 对应。数据库写入的 `completed_at` 是完成更新的时间下界，提交后主库读到同一代次时记录的 `observed_at` 是发布可见的时间上界。需要证明某次盘点发生在外部请求内时，保留这两个时点及原始领取日志。
+
 在发布策略中设置 `inventory_preservation.require_scan_observations: true`，并使用新构建重新采集带 `scope_id` 的基线及复验报告。每条故障的 `raw_result` 文件存两行原始 JSON，先放故障观测，再放恢复后的 `completed` 观测。将两条记录中的 `scan.observed_at` 分别填入证据的 `observed_at` 和 `recovered_at`。同一故障的记录可由不同副本产生，归档时按故障和恢复顺序保留原行。
 
 门禁要求翻页中断发生在继续读取时。临时错误和 429 须以更新的租约接续原扫描代次。游标过期、重复游标或明确的厂商授权拒绝须先清除检查点，再由更新的扫描代次完成。限流记录须包含实际 HTTP 429。每份证据绑定候选控制器提交、项目租户、资产盘点作用域和凭据代次，再核对故障恢复后另行完成的两轮扫描。报告通过 `verified_scan_observations` 给出核对的原始记录条数。故障策略实际触发的方式和现场云资源状态由签名审阅人沿用沙箱原件核实。
