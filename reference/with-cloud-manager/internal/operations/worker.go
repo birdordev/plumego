@@ -269,7 +269,7 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 	}
 	if w.Status == "queued" && w.ResourceKind == provider.Instance {
 		switch w.Action {
-		case "create", "delete", retireInstance:
+		case "create", "delete", retireInstance, "start", "stop", "reboot":
 			client = s.guardInstanceWrite(task, &w, client)
 			if client == nil {
 				return false, s.endUnavailable(ctx, task, w)
@@ -538,7 +538,7 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 	case callErr != nil:
 		reason = "submission_outcome_unknown"
 	}
-	if w.Action == "reboot" {
+	if w.Action == "reboot" && state == "observing" {
 		_, observesReboot := client.(provider.RebootObserver)
 		if callErr != nil || !observesReboot || !requestIDPattern.MatchString(requestID) {
 			state, reason = "needs_review", "reboot_completion_requires_evidence"

@@ -109,13 +109,14 @@ func (c *Client) PrepareObservedInstancePower(ctx context.Context, scope provide
 		return provider.Object{}, nil, err
 	}
 	return observation, func(sendCtx context.Context) (string, error) {
+		sender := c.writeRequestClient()
 		switch c.name {
 		case provider.TencentCVM:
-			return c.tencentPower(sendCtx, scope.Region, id, action)
+			return sender.tencentPower(sendCtx, scope.Region, id, action)
 		case provider.AlibabaECS:
-			return c.alibabaPower(sendCtx, scope.Region, id, action)
+			return sender.alibabaPower(sendCtx, scope.Region, id, action)
 		case provider.HuaweiECS:
-			return c.huaweiPower(sendCtx, scope.Region, id, action)
+			return sender.huaweiPower(sendCtx, scope.Region, id, action)
 		default:
 			return "", &provider.Failure{Kind: provider.Unsupported}
 		}
