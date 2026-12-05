@@ -1,6 +1,13 @@
 import { z } from 'zod'
 import { time } from '@/shared/api/fields'
 
+const listenerTLSSchema = z.object({
+  security_policy: z.string().optional(),
+  server_certificate_configured: z.boolean().optional(),
+  client_ca_configured: z.boolean().optional(),
+  mutual_authentication: z.boolean().optional(),
+})
+
 const listenerSchema = z.object({
   id: z.string(),
   name: z.string().optional(),
@@ -8,6 +15,7 @@ const listenerSchema = z.object({
   port: z.number().int(),
   end_port: z.number().int().optional(),
   target_group_ids: z.array(z.string()).optional(),
+  tls: listenerTLSSchema.optional(),
 })
 
 const targetGroupSchema = z.object({
@@ -49,4 +57,5 @@ export const configurationSchema = z.object({
 })
 
 export type BackendMember = z.infer<typeof backendSchema>
+export type ListenerTLS = z.infer<typeof listenerTLSSchema>
 export type TargetGroup = z.infer<typeof targetGroupSchema>

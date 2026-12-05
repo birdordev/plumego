@@ -1,0 +1,8 @@
+{
+  "ui.load_balancer_tls_client_ca": "客户端 CA 证书",
+  "ui.load_balancer_tls_configured": "已配置",
+  "ui.load_balancer_tls_mutual_authentication": "双向 TLS 配置",
+  "ui.load_balancer_tls_not_configured": "未配置",
+  "ui.load_balancer_tls_security_policy": "TLS 安全策略",
+  "ui.load_balancer_tls_server_certificate": "服务端证书"
+}

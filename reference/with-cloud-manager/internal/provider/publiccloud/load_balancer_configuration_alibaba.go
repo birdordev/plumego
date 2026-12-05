@@ -55,6 +55,9 @@ type alibabaLBListener struct {
 	ServerGroupId, StartPort, EndPort                                           string
 	ListenerPort                                                                int
 	DefaultActions                                                              []alibabaLBAction
+	SecurityPolicyId                                                            string
+	CertificateIds, CaCertificateIds                                            []string
+	CaEnabled                                                                   *bool
 }
 
 type alibabaLBRule struct {
@@ -139,6 +142,7 @@ func (c *Client) alibabaLoadBalancerConfiguration(ctx context.Context, region, i
 			return provider.LoadBalancerConfiguration{}, &provider.Failure{Kind: provider.Unauthorized}
 		}
 		item := provider.LoadBalancerListener{ID: row.ListenerId, Name: row.ListenerDescription, Protocol: row.ListenerProtocol, Port: row.ListenerPort}
+		item.TLS = row.tlsObservation(product)
 		if product == alibabaNLB && row.ListenerPort == 0 {
 			var startErr, endErr error
 			item.Port, startErr = strconv.Atoi(row.StartPort)

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -35,6 +36,41 @@ const (
 	lbConfigurationHuaweiPool     = "70000000-0000-4000-8000-000000000021"
 )
 
+func assertLoadBalancerTLS(t *testing.T, f *loadBalancerConfigurationFixture, response *httptest.ResponseRecorder, snapshot inventory.LoadBalancerConfiguration) {
+	t.Helper()
+	for _, privateValue := range []string{lbFixtureServerCertificate, lbFixtureClientCA, lbFixtureUnprojectedKey} {
+		if strings.Contains(response.Body.String(), privateValue) {
+			t.Fatal("the public snapshot exposed a provider certificate reference or key")
+		}
+	}
+	var expected *provider.LoadBalancerListenerTLS
+	switch f.product {
+	case "tencent-clb":
+		expected = &provider.LoadBalancerListenerTLS{ServerCertificateConfigured: new(true), ClientCAConfigured: new(true)}
+		if f.classic {
+			expected.ClientCAConfigured = nil
+			expected.MutualAuthentication = new(false)
+		}
+	case "alibaba-alb":
+		expected = &provider.LoadBalancerListenerTLS{SecurityPolicy: "Tls-ALB-Policy"}
+	case "alibaba-nlb":
+		expected = &provider.LoadBalancerListenerTLS{SecurityPolicy: "tls_cipher_policy_1_2", ServerCertificateConfigured: new(true), ClientCAConfigured: new(false), MutualAuthentication: new(false)}
+	case "huawei-elb":
+		expected = &provider.LoadBalancerListenerTLS{SecurityPolicy: "Custom-Huawei-Policy", ServerCertificateConfigured: new(true), ClientCAConfigured: new(true)}
+	}
+	for _, listener := range snapshot.Listeners {
+		want := expected
+		if listener.ID != f.listener {
+			want = nil
+		}
+		if !reflect.DeepEqual(listener.TLS, want) {
+			got, _ := json.Marshal(listener.TLS)
+			want, _ := json.Marshal(want)
+			t.Fatalf("listener %s tls = %s, want %s", listener.ID, got, want)
+		}
+	}
+}
+
 type loadBalancerConfigurationFixture struct {
 	vpcCreationFixture
 	command, product, id, listener, group string
@@ -43,6 +79,12 @@ type loadBalancerConfigurationFixture struct {
 	failure                               atomic.Int32
 	backendFailure                        atomic.Int32
 }
+
+const (
+	lbFixtureServerCertificate = "fixture-server-cert-id"
+	lbFixtureClientCA          = "fixture-client-ca-id"
+	lbFixtureUnprojectedKey    = "fixture-unprojected-certificate-key"
+)
 
 func TestAcceptancePublicCloudLoadBalancerConfiguration(t *testing.T) {
 	for _, f := range []*loadBalancerConfigurationFixture{
@@ -129,6 +171,7 @@ func testLoadBalancerConfiguration(t *testing.T, f *loadBalancerConfigurationFix
 		t.Fatal("shared target group disclosed its other parent")
 	}
 	testsupport.DecodeProjectData(t, response, &saved)
+	assertLoadBalancerTLS(t, f, response, saved)
 	if saved.Backends != nil || saved.ObservedAt.IsZero() || len(saved.Listeners) != f.listeners || len(saved.TargetGroups) != f.groups ||
 		!slices.ContainsFunc(saved.Listeners, func(value provider.LoadBalancerListener) bool {
 			return value.ID == f.listener && value.Port == 443 &&
@@ -146,13 +189,15 @@ func testLoadBalancerConfiguration(t *testing.T, f *loadBalancerConfigurationFix
 		for _, mode := range []struct {
 			value int32
 			kind  provider.FailureKind
-		}{{1, provider.Throttled}, {2, provider.InvalidResponse}} {
+		}{{1, provider.Throttled}, {2, provider.InvalidResponse}, {3, provider.InvalidResponse}} {
 			f.failure.Store(mode.value)
 			if err := refresh(); !provider.IsFailure(err, mode.kind) {
 				t.Fatalf("refresh accepted failed second page: %v", err)
 			}
 			var kept inventory.LoadBalancerConfiguration
-			testsupport.DecodeProjectData(t, get("project", "", lbConfigurationActor, http.StatusOK), &kept)
+			keptResponse := get("project", "", lbConfigurationActor, http.StatusOK)
+			testsupport.DecodeProjectData(t, keptResponse, &kept)
+			assertLoadBalancerTLS(t, f, keptResponse, kept)
 			if !kept.ObservedAt.Equal(saved.ObservedAt) || len(kept.Listeners) != f.listeners {
 				t.Fatalf("saved snapshot was partially replaced: %+v", kept)
 			}
@@ -175,6 +220,7 @@ func testLoadBalancerConfiguration(t *testing.T, f *loadBalancerConfigurationFix
 	}
 	var enriched inventory.LoadBalancerConfiguration
 	testsupport.DecodeProjectData(t, response, &enriched)
+	assertLoadBalancerTLS(t, f, response, enriched)
 	expectedMembers, expectedChecks := f.groups, 1
 	if f.vendor == provider.HuaweiECS || f.product == "alibaba-alb" {
 		expectedMembers, expectedChecks = 2, 2
@@ -318,18 +364,22 @@ func (f *loadBalancerConfigurationFixture) tencentConfiguration(t *testing.T, w 
 			return false
 		}
 		return write(map[string]any{"TotalCount": 2, "Listeners": []map[string]any{
-			{"ListenerId": f.listener, "ListenerName": "edge", "Protocol": "HTTPS", "Port": 443,
+			{"ListenerId": f.listener, "ListenerName": "edge", "Protocol": "HTTPS", "Port": 443, "SniSwitch": 1,
+				"Certificate": map[string]string{"SSLMode": "UNIDIRECTIONAL"},
 				"Rules": []map[string]any{
-					{"LocationId": "loc-fixture", "TargetGroupList": []map[string]string{{"TargetGroupId": f.group}}},
+					{"LocationId": "loc-fixture", "TargetGroupList": []map[string]string{{"TargetGroupId": f.group}},
+						"Certificate": map[string]any{"SSLMode": "MUTUAL", "ExtCertIds": []string{lbFixtureServerCertificate},
+							"CertCaId": lbFixtureClientCA, "CertKey": lbFixtureUnprojectedKey}},
 					{"LocationId": "loc-direct"},
 				}},
-			{"ListenerId": "lbl-direct", "Protocol": "TCP", "Port": 8443},
+			{"ListenerId": "lbl-direct", "Protocol": "TCP", "Port": 8443, "Certificate": map[string]string{"CertId": lbFixtureServerCertificate}},
 		}})
 	case "DescribeClassicalLBListeners":
 		if request.LoadBalancerId != f.id || !f.classic {
 			return false
 		}
-		return write(map[string]any{"Listeners": []map[string]any{{"ListenerId": f.listener, "Protocol": "tcp", "ListenerPort": 443}}})
+		return write(map[string]any{"Listeners": []map[string]any{{"ListenerId": f.listener, "Protocol": "https", "ListenerPort": 443,
+			"SSLMode": "UNIDIRECTIONAL", "CertId": lbFixtureServerCertificate}}})
 	case "DescribeTargetGroups":
 		if f.classic || !singleTarget(request.TargetGroupIds, f.group) {
 			return false
@@ -412,8 +462,16 @@ func (f *loadBalancerConfigurationFixture) alibabaConfiguration(t *testing.T, w 
 		}
 		row := map[string]any{"LoadBalancerId": parent, "ListenerId": listener, "ListenerPort": 443, "ListenerProtocol": "HTTPS"}
 		if nlb {
-			row["ListenerPort"], row["StartPort"], row["EndPort"], row["ListenerProtocol"], row["ServerGroupId"] = 0, "443", "450", "TCP", f.group
+			row["ListenerPort"], row["StartPort"], row["EndPort"], row["ListenerProtocol"], row["ServerGroupId"] = 0, "443", "450", "TCPSSL", f.group
+			row["CertificateIds"], row["CaCertificateIds"], row["CaEnabled"] = []string{lbFixtureServerCertificate}, []string{}, false
+			row["SecurityPolicyId"] = "tls_cipher_policy_1_2"
 		} else {
+			if listener == f.listener {
+				row["SecurityPolicyId"] = "Tls-ALB-Policy"
+			}
+			if f.failure.Load() == 3 && listener != f.listener {
+				row["SecurityPolicyId"] = lbFixtureUnprojectedKey + "\n"
+			}
 			row["DefaultActions"] = []map[string]any{{"ForwardGroupConfig": map[string]any{
 				"ServerGroupTuples": []map[string]any{{"ServerGroupId": f.group}},
 			}}}
@@ -510,8 +568,15 @@ func (f *loadBalancerConfigurationFixture) huaweiConfiguration(t *testing.T, w h
 				parent = "70000000-0000-4000-8000-000000000002"
 			}
 		}
-		return page(leaf, map[string]any{"id": id, "loadbalancers": []map[string]string{{"id": parent}},
-			"protocol_port": 443, "protocol": "TCP", "default_pool_id": f.group}, marker)
+		row := map[string]any{"id": id, "loadbalancers": []map[string]string{{"id": parent}},
+			"protocol_port": 443, "protocol": "HTTPS", "default_pool_id": f.group}
+		if id == f.listener {
+			row["security_policy_id"], row["tls_ciphers_policy"] = "Custom-Huawei-Policy", "tls-1-2"
+			row["default_tls_container_ref"], row["client_ca_tls_container_ref"] = lbFixtureServerCertificate, lbFixtureClientCA
+		} else if f.failure.Load() == 3 {
+			row["tls_ciphers_policy"] = lbFixtureUnprojectedKey + "\n"
+		}
+		return page(leaf, row, marker)
 	}
 	if leaf == "pools" && !q.Has("marker") {
 		return page(leaf, map[string]any{"id": f.group, "name": "pool", "protocol": "TCP", "lb_algorithm": "ROUND_ROBIN",

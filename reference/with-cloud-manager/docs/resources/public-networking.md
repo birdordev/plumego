@@ -215,6 +215,16 @@ cloud-manager refresh-huawei-load-balancer TENANT ACCOUNT REGION ASSET_ID
 
 有父实例查看权限的项目可以使用控制台的“查看配置”，或调用 `GET /v1/tenants/{tenant}/projects/{project}/assets/load-balancers/{asset}/configuration?account=ACCOUNT&region=REGION`。返回采集时间、监听器及后端组，以及厂商提供的监听器到组的关联。快照没有可访问结果时返回 404，共享组的其他实例引用不进入响应。此入口使用数据库保存的快照。
 
+### 监听器 TLS 配置盘点
+
+使用相同的刷新命令采集 `listeners[].tls`，控制台在对应监听器下显示观测到的字段。已有快照可继续读取，刷新后才会出现新增字段。字段缺失表示厂商列表未提供可确认的值。显式的 `false` 表示厂商报告该项未配置或未启用。快照只保存策略标识与布尔值。证书内容、证书标识、密钥和域名均不进入快照。双向认证字段表示厂商配置，握手验证和证书有效期需另行核对。
+
+| 厂商 | 当前可观测范围 |
+| --- | --- |
+| 腾讯云 CLB | 应用型和传统型可观测服务端证书、客户端 CA 和监听器认证模式。应用型支持汇总监听器及 SNI 转发规则的证书存在性。启用 SNI 或厂商未报告开关时，省略统一的认证模式。 [监听器与证书结构](https://cloud.tencent.com/document/api/214/30694) |
+| 阿里云 | ALB 的 HTTPS 监听器返回安全策略。NLB 的 TCPSSL 监听器返回安全策略、服务端证书与客户端 CA 的配置状态，以及双向认证开关。传统 CLB 的现有列表快照不含 TLS 字段。 [ALB](https://www.alibabacloud.com/help/en/slb/application-load-balancer/developer-reference/api-alb-2020-06-16-listlisteners) · [NLB](https://www.alibabacloud.com/help/en/slb/network-load-balancer/developer-reference/api-nlb-2022-04-30-listlisteners) |
+| 华为云 ELB V3 | 返回安全策略和服务端证书或 SNI 证书、客户端 CA 的存在性。厂商同时报告自定义和预设策略时，采用自定义策略。 [监听器列表](https://support.huaweicloud.com/api-elb/ListListeners.html) |
+
 ## 后端成员和健康检查
 
 在刷新命令末尾添加 `--include-backends`，同时采集关联组的成员和厂商报告的健康结果。常规刷新保存基础配置快照，带该参数的刷新保存同一采集批次的配置和后端状态。对应的附加读取权限如下。

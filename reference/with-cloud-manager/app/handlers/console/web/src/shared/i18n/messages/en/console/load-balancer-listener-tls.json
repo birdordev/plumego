@@ -1,0 +1,8 @@
+{
+  "ui.load_balancer_tls_client_ca": "Client CA certificate",
+  "ui.load_balancer_tls_configured": "Configured",
+  "ui.load_balancer_tls_mutual_authentication": "Mutual TLS configured",
+  "ui.load_balancer_tls_not_configured": "Not configured",
+  "ui.load_balancer_tls_security_policy": "TLS security policy",
+  "ui.load_balancer_tls_server_certificate": "Server certificate"
+}

@@ -372,6 +372,7 @@ providers:
     dns-record-deletion: independently-approved-disabled-a-aaaa-cname-mx-txt-and-caa-with-two-complete-absence-observations
     load-balancer-inventory: clb
     load-balancer-configuration: [clb-listeners, classic-clb-listeners, attached-target-groups]
+    load-balancer-listener-tls: [clb-certificate-presence, classic-clb-certificate-presence, listener-authentication-mode]
     load-balancer-backends: [clb-target-group-members, clb-direct-members, clb-health-checks, classic-clb-default-members, classic-clb-health-checks]
     load-balancer-missing-evidence: complete-exact-scope-list
     load-balancer-rename: independently-approved-and-scoped-name-observation
@@ -485,6 +486,7 @@ providers:
     dns-record-deletion: independently-approved-disabled-a-aaaa-cname-mx-txt-and-caa-with-two-complete-absence-observations
     load-balancer-inventory: alb-nlb-classic-clb
     load-balancer-configuration: [alb-listeners, alb-associated-server-groups, nlb-listeners, nlb-associated-server-groups, clb-listeners, clb-vserver-groups]
+    load-balancer-listener-tls: [alb-https-policy, nlb-tcpssl-policy, nlb-certificate-presence, nlb-authentication-mode]
     load-balancer-backends: [alb-server-group-members, nlb-server-group-members, clb-default-members, clb-primary-secondary-members, clb-vserver-group-members, alb-reported-health-checks, nlb-reported-health-checks, clb-health-checks]
     load-balancer-missing-evidence: complete-exact-scope-list
     load-balancer-rename: independently-approved-and-scoped-name-observation
@@ -600,6 +602,7 @@ providers:
     dns-record-deletion: independently-approved-disabled-a-aaaa-cname-mx-txt-and-caa-with-two-complete-absence-observations
     load-balancer-inventory: elb-v3
     load-balancer-configuration: [elb-v3-listeners, elb-v3-associated-pools]
+    load-balancer-listener-tls: [elb-v3-tls-policy, elb-v3-certificate-presence]
     load-balancer-backends: [elb-v3-pool-members, elb-v3-scoped-health-checks]
     load-balancer-missing-evidence: complete-exact-scope-list
     load-balancer-rename: independently-approved-and-scoped-name-observation

@@ -19,12 +19,16 @@ type tencentLBListener struct {
 	ListenerId, ListenerName, Protocol string
 	Port, ListenerPort, EndPort        int
 	tencentLBGroupRefs
-	Rules []tencentLBRule
+	Rules       []tencentLBRule
+	SniSwitch   *int
+	Certificate *tencentLBCertificate
+	tencentLBClassicCertificate
 }
 
 type tencentLBRule struct {
 	LocationId string
 	tencentLBGroupRefs
+	Certificate *tencentLBCertificate
 }
 
 func (refs tencentLBGroupRefs) hasGroups() bool {
@@ -87,6 +91,7 @@ func (c *Client) tencentLoadBalancerConfiguration(ctx context.Context, region, i
 			return provider.LoadBalancerConfiguration{}, &provider.Failure{Kind: provider.InvalidResponse}
 		}
 		item := provider.LoadBalancerListener{ID: row.ListenerId, Name: row.ListenerName, Protocol: row.Protocol, Port: row.Port, EndPort: row.EndPort}
+		item.TLS = row.tlsObservation(classic)
 		if classic {
 			item.Port = row.ListenerPort
 			item.TargetGroupIDs = []string{defaultGroup}

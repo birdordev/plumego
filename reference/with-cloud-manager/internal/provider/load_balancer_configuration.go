@@ -26,12 +26,29 @@ type LoadBalancerConfiguration struct {
 }
 
 type LoadBalancerListener struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name,omitempty"`
-	Protocol       string   `json:"protocol"`
-	Port           int      `json:"port"`
-	EndPort        int      `json:"end_port,omitempty"`
-	TargetGroupIDs []string `json:"target_group_ids,omitempty"`
+	ID             string                   `json:"id"`
+	Name           string                   `json:"name,omitempty"`
+	Protocol       string                   `json:"protocol"`
+	Port           int                      `json:"port"`
+	EndPort        int                      `json:"end_port,omitempty"`
+	TargetGroupIDs []string                 `json:"target_group_ids,omitempty"`
+	TLS            *LoadBalancerListenerTLS `json:"tls,omitempty"`
+}
+
+// LoadBalancerListenerTLS 只保存厂商报告的配置，空字段表示未观测到该项。
+type LoadBalancerListenerTLS struct {
+	SecurityPolicy              string `json:"security_policy,omitempty"`
+	ServerCertificateConfigured *bool  `json:"server_certificate_configured,omitempty"`
+	ClientCAConfigured          *bool  `json:"client_ca_configured,omitempty"`
+	MutualAuthentication        *bool  `json:"mutual_authentication,omitempty"`
+}
+
+// Observation 区分没有观测到 TLS 配置和显式返回的布尔值。
+func (tls LoadBalancerListenerTLS) Observation() *LoadBalancerListenerTLS {
+	if tls == (LoadBalancerListenerTLS{}) {
+		return nil
+	}
+	return &tls
 }
 
 type LoadBalancerTargetGroup struct {
@@ -95,6 +112,14 @@ func (cfg *LoadBalancerConfiguration) Normalize() error {
 			linkCount > 8*MaxLoadBalancerComponents {
 			return &Failure{Kind: InvalidResponse}
 		}
+		if tls := listener.TLS; tls != nil {
+			if !validLoadBalancerTLSPolicy(listener.Protocol, tls.SecurityPolicy) {
+				return &Failure{Kind: InvalidResponse}
+			}
+			if *tls == (LoadBalancerListenerTLS{}) {
+				listener.TLS = nil
+			}
+		}
 		listeners[listener.ID] = struct{}{}
 		slices.Sort(listener.TargetGroupIDs)
 		listener.TargetGroupIDs = slices.Compact(listener.TargetGroupIDs)
@@ -110,6 +135,15 @@ func (cfg *LoadBalancerConfiguration) Normalize() error {
 		return cfg.Backends.normalize(cfg.Listeners, groups)
 	}
 	return nil
+}
+
+func validLoadBalancerTLSPolicy(protocol, policy string) bool {
+	switch protocol {
+	case "HTTPS", "TERMINATED_HTTPS", "TLS", "TCP_SSL", "TCPSSL", "QUIC":
+		return len(policy) <= 128 && loadBalancerCharacters(policy, "-_.")
+	default:
+		return false
+	}
 }
 
 func ValidLoadBalancerListenerID(id string) bool {

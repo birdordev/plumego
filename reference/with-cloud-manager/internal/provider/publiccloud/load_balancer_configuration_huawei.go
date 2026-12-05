@@ -19,8 +19,13 @@ type huaweiELBResource struct {
 
 type huaweiELBListener struct {
 	huaweiELBResource
-	Port        int    `json:"protocol_port"`
-	DefaultPool string `json:"default_pool_id"`
+	Port              int      `json:"protocol_port"`
+	DefaultPool       string   `json:"default_pool_id"`
+	TLSPolicy         string   `json:"tls_ciphers_policy"`
+	CustomPolicy      string   `json:"security_policy_id"`
+	ServerCertificate string   `json:"default_tls_container_ref"`
+	ClientCA          string   `json:"client_ca_tls_container_ref"`
+	SNICertificates   []string `json:"sni_container_refs"`
 }
 
 type huaweiELBPool struct {
@@ -42,6 +47,7 @@ func (c *Client) huaweiLoadBalancerConfiguration(ctx context.Context, region, id
 			return provider.LoadBalancerConfiguration{}, &provider.Failure{Kind: provider.InvalidResponse}
 		}
 		listener := provider.LoadBalancerListener{ID: row.ID, Name: row.Name, Protocol: row.Protocol, Port: row.Port}
+		listener.TLS = row.tlsObservation()
 		if row.DefaultPool != "" {
 			listener.TargetGroupIDs = []string{row.DefaultPool}
 			directGroups[row.DefaultPool] = true

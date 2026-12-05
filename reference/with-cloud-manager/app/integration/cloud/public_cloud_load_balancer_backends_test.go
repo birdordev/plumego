@@ -98,7 +98,7 @@ func (f *loadBalancerConfigurationFixture) tencentBackends(t *testing.T, w http.
 			port = 80
 		}
 		return write(map[string]any{"HealthList": []map[string]any{{
-			"ListenerPort": port, "Protocol": "TCP", "Port": 8080, "IP": fixtureBackendIP, "HealthStatus": 0,
+			"ListenerPort": port, "Protocol": "HTTPS", "Port": 8080, "IP": fixtureBackendIP, "HealthStatus": 0,
 		}}})
 	case "DescribeClassicalLBTargets":
 		if !f.classic || req.LoadBalancerId != f.id {

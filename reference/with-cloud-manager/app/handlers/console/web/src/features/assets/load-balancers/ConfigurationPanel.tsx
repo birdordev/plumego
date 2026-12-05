@@ -8,6 +8,7 @@ import { canExecute } from '@/features/session/project'
 import type { Asset } from '../types'
 import { showLoadBalancerBackendAttach } from './attach'
 import { BackendSections } from './BackendSections'
+import { ListenerTLSDetails } from './ListenerTLSDetails'
 import { showLoadBalancerRename } from './rename'
 import { configurationSchema } from './schema'
 
@@ -46,6 +47,7 @@ export default function ConfigurationPanel({ target, asset, signal }: { target: 
       return <li key={item.id}>
         {[item.name || item.id, item.protocol + ' ' + ports, item.target_group_ids && formatList(item.target_group_ids)].filter(Boolean).join(' · ')}
         {editable || (canRequestChanges && classicRename) ? <> <button type="button" onClick={() => showLoadBalancerRename(asset, item)}>{translate('ui.request_to_change_the_name_of_the_listening_device')}</button></> : null}
+        {item.tls ? <ListenerTLSDetails tls={item.tls} /> : null}
       </li>
     })}</ul> : <p>{translate('ui.no_record')}</p>}
     <h3>{translate('ui.backend_group')}</h3>

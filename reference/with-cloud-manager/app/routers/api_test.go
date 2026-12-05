@@ -38,6 +38,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		}
 	}
 	get("/healthz", http.StatusOK, `"ok"`)
+	get("/openapi.json", http.StatusOK, `"server_certificate_configured"`)
 	get("/openapi.json", http.StatusOK, `"renameCacheInstance"`)
 	get("/openapi.json", http.StatusOK, `"resizeVolume"`)
 	get("/openapi.json", http.StatusOK, `"setBucketVersioning"`)
