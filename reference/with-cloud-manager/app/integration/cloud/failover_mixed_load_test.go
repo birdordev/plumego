@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -28,15 +29,19 @@ func TestAcceptancePriorityCloudDatabaseFailoverUnderLoad(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Fatal("mixed-load failover drill requires Linux certificate-file trust")
 	}
+	revision := cleanCandidateBuildRevision(t, binary)
+	if revision == "" {
+		t.Fatal("主备切换演练须使用干净提交构建的候选程序")
+	}
 	for _, target := range priorityRolloutTargets() {
 		t.Run(target.provider, func(t *testing.T) {
 			t.Parallel()
-			exerciseMixedDatabaseFailover(t, binary, target)
+			exerciseMixedDatabaseFailover(t, binary, revision, target)
 		})
 	}
 }
 
-func exerciseMixedDatabaseFailover(t *testing.T, binary string, target rolloutPowerTarget) {
+func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target rolloutPowerTarget) {
 	t.Helper()
 	primary, standby, _ := newPITRClusters(t)
 	source := primary.start(t)
@@ -46,18 +51,18 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary string, target rolloutPo
 	defer gate.releaseRecoveryRead()
 	seedPowerDrillData(t, source, gate.primary, target.parked)
 	seedRolloutAuditReader(t, source)
-	sink, err := delivery.NewDestination(delivery.Config{ID: "mixed-failover-fixture", Tenant: "tenant", Project: "project",
-		Endpoint: "https://receiver.invalid/events", Secret: "fixture-mixed-failover-key-over-32-bytes"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := delivery.NewStore(source).Register(t.Context(), sink); err != nil {
+	seedSignedOverlapPeer(t, source, gate.primary)
+	pitrExec(t, source, `CREATE ROLE admission_reader LOGIN;
+		GRANT USAGE ON SCHEMA public TO admission_reader;
+		GRANT SELECT ON cmp_instance_operations, cmp_operation_batches, cmp_operation_batch_items, cmp_operation_approval_batches TO admission_reader`)
+	receiver := startPITREventReceiver(t, filepath.Dir(primary.data), target, target.parked)
+	if err := delivery.NewStore(source).Register(t.Context(), receiver.destination); err != nil {
 		t.Fatal(err)
 	}
 	replica := startCloudFailoverStandby(t, primary, standby, source)
 	writer := cloudFailoverWriter(t, primary, standby)
 	dsn := cloudFailoverDSN(t, primary, standby)
-	api := startRolloutAPI(t, binary, dsn, rolloutAddress(t))
+	api := startMixedFailoverStandbyAPI(t, binary, dsn)
 	api.waitProbe(t, "/readyz", http.StatusOK)
 	workers := rolloutWorkerProcessStarter(t, dsn, pitrWorkerProfile(t, gate.primary), "short", target.hosts, handler)
 	stopOriginal := workers(binary, "dispatch", "cmp-mixed-failover-original")
@@ -68,14 +73,21 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary string, target rolloutPo
 	policy := rolloutProject + "/cloud-accounts/" + target.provider + "/operation-rollout"
 	allowed := fmt.Sprintf(`{"rules":[{"region":%q,"action":"start"},{"region":%q,"action":"stop"}]}`, target.region, target.region)
 	setRolloutAccount(t, admin, http.MethodPut, policy, `"0"`, allowed)
-	confirmed := submitWorkerLossPower(t, api, target, target.parked, "failover-confirmed")
+	admissions := measureMixedFailoverAdmissions(t, binary, revision, api, target)
+	confirmed := readWorkerLossReceipt(t, api, mixedFailoverConfirmedKey)
 	waitPITRDone(t, writer, confirmed.ID)
 	deliveryID := assertPITREvidence(t, replica, confirmed.ID, "succeeded", "done", true)
-	critical := submitWorkerLossPower(t, api, target, target.instance, "failover-in-flight")
+	critical := readWorkerLossReceipt(t, api, mixedFailoverApplyingKey)
+	admissions.client.receiptTimes(t, confirmed.ID, critical.ID)
 	waitLossStage(t, gate.firstEffect, "provider effect before database loss", 8*time.Second)
 	owner, leaseUntil := readWorkerLossLease(t, replica, critical.ID)
 	assertPITREvidence(t, replica, critical.ID, "applying", "leased", false)
 	setRolloutAccount(t, admin, http.MethodPut, policy, `"1"`, `{"rules":[]}`)
+	frozenAt := capacityDatabaseTime(t, source).UTC()
+	confirmedEvent := readWorkerLossEvents(t, api, revision, confirmed.ID, "succeeded")["succeeded"]
+	dispatchEvent := readWorkerLossEvents(t, api, revision, critical.ID, "applying")["applying"]
+	receiver.publish(t, source)
+	archived := readMixedFailoverArchive(t, receiver, admissions, confirmed.ID, critical.ID)
 	staleConnection, err := source.Conn(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +103,7 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary string, target rolloutPo
 	load := startFailoverMixedReads(t, api, target)
 	load.wait(t, failoverBefore)
 	load.phase.Store(failoverTransition)
+	recoveryPoint := mixedFailoverReplayPoint(t, replica, confirmedEvent.RecordedAt, dispatchEvent.RecordedAt)
 	disruptedAt := time.Now().UTC()
 	pitrCommand(t, "pg_ctl", "-D", primary.data, "-m", "immediate", "-w", "stop")
 	assertCloudPrimaryStopped(t, primary)
@@ -100,6 +113,7 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary string, target rolloutPo
 	if staleWrite == nil {
 		t.Fatal("connection to the stopped primary still accepted writes")
 	}
+	fencedAt := time.Now().UTC()
 	api.waitProbe(t, "/healthz", http.StatusOK)
 	api.waitProbe(t, "/readyz", http.StatusServiceUnavailable)
 	load.phase.Store(failoverUnavailable)
@@ -118,6 +132,16 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary string, target rolloutPo
 
 	load.phase.Store(failoverTransition)
 	pitrCommand(t, "pg_ctl", "-D", standby.data, "-w", "-t", "20", "promote")
+	pitrWait(t, "promoted primary accepts read-write sessions", func(ctx context.Context) (bool, error) {
+		var writable bool
+		err := writer.QueryRowContext(ctx, `SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only')='off'`).Scan(&writable)
+		return writable, err
+	})
+	writableAt := capacityDatabaseTime(t, writer).UTC()
+	api.waitProbe(t, "/readyz", http.StatusServiceUnavailable)
+	assertMixedReplayWithoutStandby(t, api, target)
+	replacement := pitrCluster{data: primary.data + "-replacement", socket: primary.socket}
+	startCloudFailoverStandby(t, standby, replacement, replica)
 	api.waitProbe(t, "/readyz", http.StatusOK)
 	readyAt := time.Now().UTC()
 	load.phase.Store(failoverRecovered)
@@ -153,14 +177,36 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary string, target rolloutPo
 	assertPITREvidence(t, writer, critical.ID, "succeeded", "done", true)
 	assertRolloutOperation(t, api, critical.ID, "succeeded")
 	settledAt := capacityDatabaseTime(t, writer).UTC()
+	observation := readWorkerLossEvents(t, api, revision, critical.ID, "observing", "succeeded")
+	if evidence := observation["observing"].PowerEvidence; evidence == nil || evidence.ExpiredDispatchLeaseUntil == nil ||
+		!evidence.ExpiredDispatchLeaseUntil.Equal(leaseUntil) {
+		t.Fatalf("新主库上的只读观察未保留原租约到期时间: %+v", evidence)
+	}
 	watchedEvents := watch.assertCompleted(t, api, critical.ID)
 	stopObserver(false)
 	if gate.primary.writes.Load() != 1 || gate.other.writes.Load() != 1 {
 		t.Fatal("observation before resuming dispatch repeated or lost an effect")
 	}
 
+	assertPITRProjection(t, writer, gate.primary, "running")
+	assertPITRProjection(t, writer, gate.other, "running")
+	peer := api
+	peer.credential = signedOverlapPeerToken
+	for _, id := range []string{confirmed.ID, critical.ID} {
+		status, _, err := peer.request(t.Context(), http.MethodGet, rolloutOperations+"/"+id, "", nil)
+		if err != nil || (status != http.StatusForbidden && status != http.StatusNotFound) {
+			t.Fatalf("切换后其他租户的操作读取应被拒绝: HTTP %d %v", status, err)
+		}
+	}
+	material := captureMixedFailoverRelease(t, api, writer, receiver, admissions, archived, confirmed.ID, critical.ID)
 	setRolloutAccount(t, admin, http.MethodPut, policy, `"2"`, allowed)
-	replayed := submitWorkerLossPower(t, api, target, target.parked, "failover-confirmed")
+	thawedAt := capacityDatabaseTime(t, writer).UTC()
+	checkMixedFailoverRelease(t, binary, revision, api, target, material, mixedFailoverTimeline{
+		frozen: frozenAt, point: recoveryPoint, disrupted: disruptedAt, fenced: fencedAt,
+		writable: writableAt, ready: readyAt, settled: settledAt, thawed: thawedAt,
+		confirmed: workerLossAnchor(confirmedEvent), dispatch: workerLossAnchor(dispatchEvent), terminal: workerLossAnchor(observation["succeeded"]),
+	})
+	replayed := submitWorkerLossPower(t, api, target, target.parked, mixedFailoverConfirmedKey)
 	if replayed.ID != confirmed.ID || replayed.Status != "succeeded" {
 		t.Fatal("confirmed receipt could not be replayed after failover")
 	}

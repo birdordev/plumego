@@ -21,7 +21,7 @@ const (
 	failoverRecovered
 )
 
-const mixedReadRate, mixedReadSeconds, mixedPhaseMinimum = 20, 12, 5
+const mixedReadRate, mixedReadSeconds, mixedPhaseMinimum = 20, 20, 5
 
 type mixedFailoverReads struct {
 	Phase       string  `json:"phase"`

@@ -190,7 +190,7 @@ CLOUD_MANAGER_TEST_FAILOVER=1 go test -race -count=1 -timeout=120s -parallel=2 \
 
 ### 混合读写下的主备切换
 
-在具备 PostgreSQL 工具的非 root Linux 环境，从仓库根目录运行 `make cloud-manager-console`，再运行 `go -C reference/with-cloud-manager build -o /absolute/path/candidate/cloud-manager ./cmd/cloud-manager`。进入云管模块后执行以下命令。
+在具备 PostgreSQL 工具的非 root Linux 环境，从仓库根目录运行 `make cloud-manager-console`。用干净 Git 提交运行 `go -C reference/with-cloud-manager build -buildvcs=true -o /absolute/path/candidate/cloud-manager ./cmd/cloud-manager`。进入云管模块后执行以下命令。
 
 ```sh
 CLOUD_MANAGER_TEST_MIXED_FAILOVER_BINARY=/absolute/path/candidate/cloud-manager \
@@ -198,11 +198,15 @@ CLOUD_MANAGER_TEST_MIXED_FAILOVER_BINARY=/absolute/path/candidate/cloud-manager 
   -run '^TestAcceptancePriorityCloudDatabaseFailoverUnderLoad$' -v
 ```
 
-腾讯云、阿里云和华为云各运行一套独立的同步主备，以及实际的 API 和 Worker 进程。每套持续 12 秒以每秒 20 次查询资产。在云端夹具已生效、回执仍未返回时冻结项目所用账号的操作放量规则，再停止主库。稳定停写窗口内，资产查询和三笔新操作须返回结构化 503。旧库已有连接的写入须失败。CLI 事件跟踪先输出执行中事件，停写期间须以该游标重连并实际收到 503，之后才允许提升备库。关闭原 Worker 后提升备库，由同一 API 进程恢复就绪和资产查询。查询正常阶段的 p95 门槛为 250 毫秒。
+腾讯云、阿里云和华为云各运行一套独立的同步主备、接收回执的第三套 PostgreSQL，以及实际的 API 和 Worker 进程。候选 CLI 记录两次带备库核验的 HTTP 202。当一笔已结算，另一笔在厂商夹具已生效且厂商回执尚未返回时，冻结账号放量规则。停主库之前，独立归档须已持久确认两笔原始受理，备库 WAL 重放点须覆盖已确认操作的终态和在途操作的派发事件。
 
-提升后核对先前已确认的操作与终态投递 ID、原任务租约，以及故障窗口和冻结窗口内拒绝的请求均无受理记录。只读 Worker 等待原租约自然到期后通过远端观测结算，旧租约无法确认。CLI 续读至成功终态，输出须与分页事件账本逐条一致。结算后恢复放量规则，原已确认请求可用同一幂等键重放，停写窗口被拒的请求可重试并产生一次预期云端效果。归档 `mixed_db_failover` 中的各阶段请求数、p95、故障至就绪的时间点、接管与结算时点、操作 ID 和跟踪事件数。该场景使用真实 PostgreSQL 和本地签名协议夹具，现场容量及厂商限额以目标环境证据为准。
+围绕停主库持续 20 秒以每秒 20 次查询资产。稳定停写窗口内，资产查询和三笔新操作须返回结构化 503，旧库连接须拒绝写入。CLI 事件跟踪先输出执行中事件，停写期间须以该游标重连并实际收到 503。关闭原 Worker 并提升备库后，原 API 仍应拒绝就绪及同键受理回放。旧主保持关闭，以原端点的新数据目录重建同步备库后才恢复受保护就绪。查询正常阶段的 p95 门槛为 250 毫秒。
 
-在限额 4 CPU 的 Linux arm64 容器中复跑 PostgreSQL 17 演练，三家云从开始停主库到 API 恢复就绪耗时 3.90–3.91 秒，每家正常和恢复阶段的查询 p95 最高为 5.92–7.70 毫秒。三家均验证已确认操作可重放、观察接管后旧租约不能确认、CLI 事件续读与账本一致。同步备库提升和 WAL 时间点恢复的独立演练也通过。
+提升后核对先前的操作与终态投递 ID、原任务租约，以及故障及冻结期间拒绝的请求均无受理记录。只读 Worker 等待原租约自然到期后通过远端观测结算，旧租约无法确认。CLI 续读至成功终态，输出须与分页事件账本逐条一致。解冻前，将独立归档的终态回执与新主库对账。恢复放量规则后，同键重放仍返回原受理，停写窗口被拒的请求可重试并产生一次预期云端效果。
+
+候选 CLI 用故障前的独立受理导出、原始客户端报告、新主终态回执对账和事件指纹生成待签材料，签名后复核 WAL 重放点、受保护 API 恢复和云端结算耗时。将其中一笔归档确认改到切换之后，再次签名也须被拒绝。测试输出 `mixed_db_failover` 记录各阶段请求数、p95、故障至就绪的时间点、接管与结算时点、操作 ID 和跟踪事件数。该场景使用真实 PostgreSQL 和本地签名协议夹具，现场容量及厂商限额以目标环境证据为准。
+
+在 4 CPU 的断网 Linux arm64 容器中以 PostgreSQL 17 并行运行三家演练。每家完成 400 次查询尝试，健康阶段查询 p95 的最大值为 8.34–13.33 毫秒。切换至受保护的 API 就绪耗时 4.148–4.159 秒，就绪至只读结算耗时 86.186–86.198 秒，包含等待原租约自然到期。三份签名均核对了故障前的两笔受理及其恢复后终态。各改动一笔归档确认时间后重新签名，三份材料均被拒绝。
 
 ## PostgreSQL 时间点恢复演练
 

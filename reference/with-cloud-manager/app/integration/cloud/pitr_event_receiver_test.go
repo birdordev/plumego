@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ type pitrEventReceiver struct {
 	destination delivery.Destination
 }
 
-func startPITREventReceiver(t *testing.T, root string, target rolloutPowerTarget) pitrEventReceiver {
+func startPITREventReceiver(t *testing.T, root string, target rolloutPowerTarget, otherAssets ...string) pitrEventReceiver {
 	t.Helper()
 	cluster := pitrCluster{data: filepath.Join(root, "receiver"), socket: filepath.Join(root, "c")}
 	if err := os.Mkdir(cluster.socket, 0700); err != nil {
@@ -81,7 +82,8 @@ func startPITREventReceiver(t *testing.T, root string, target rolloutPowerTarget
 		if err := json.Unmarshal(verified.Body, &event); err != nil || event.ID == "" ||
 			event.ID != r.Header.Get("X-Webhook-Delivery") || event.Type != r.Header.Get("X-Webhook-Event") ||
 			event.Tenant != "tenant" || event.Project != "project" ||
-			event.Status != "succeeded" || event.Type != "instance.operation.succeeded" || event.Asset != target.instance ||
+			event.Status != "succeeded" || event.Type != "instance.operation.succeeded" ||
+			(event.Asset != target.instance && !slices.Contains(otherAssets, event.Asset)) ||
 			event.Account != target.provider || event.Region != target.region ||
 			event.Operation == "" || event.Effect != "cmp-op-final-v1:"+event.Operation ||
 			(event.Action != "start" && event.Action != "stop") {
