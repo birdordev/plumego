@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -112,6 +114,52 @@ type mixedReadLoad struct {
 	waitLimit time.Duration
 }
 
+func TestAcceptanceFailoverReadCrossesPhaseBoundary(t *testing.T) {
+	for _, crossing := range []bool{true, false} {
+		t.Run(fmt.Sprintf("crossing=%t", crossing), func(t *testing.T) {
+			started := make(chan struct{})
+			finish := make(chan struct{}, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				close(started)
+				<-finish
+				w.WriteHeader(http.StatusServiceUnavailable)
+				if _, err := fmt.Fprintf(w, `{"error":{"code":%q,"message":"asset inventory is unavailable"}}`, contract.CodeUnavailable); err != nil {
+					t.Error(err)
+				}
+			}))
+			t.Cleanup(server.Close)
+			defer close(finish)
+			api := rolloutAPI{address: strings.TrimPrefix(server.URL, "http://"), client: server.Client()}
+			load := startFailoverMixedReads(t, api, mixedReadProfile{rate: 1, seconds: 1, workers: 1,
+				cases: []mixedReadCase{{name: "assets", path: "/assets"}}})
+			select {
+			case <-started:
+			case <-time.After(3 * time.Second):
+				t.Fatal("资产查询没有进入服务端")
+			}
+			if crossing {
+				load.phase.Store(failoverTransition)
+			}
+			finish <- struct{}{}
+			if crossing {
+				phases := load.report(t)
+				if phases[failoverBefore].Unavailable != 0 || phases[failoverTransition].Unavailable != 1 {
+					t.Fatalf("跨阶段的 503 必须归入切换阶段: %+v", phases)
+				}
+				return
+			}
+			select {
+			case result := <-load.done:
+				if result.err == nil || !strings.Contains(result.err.Error(), "phase 0 returned HTTP 503") {
+					t.Fatalf("健康阶段收到 503 必须失败: %v", result.err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("健康阶段的错误未返回")
+			}
+		})
+	}
+}
+
 func startFailoverMixedReads(t *testing.T, api rolloutAPI, profile mixedReadProfile) *mixedReadLoad {
 	t.Helper()
 	load := &mixedReadLoad{done: make(chan mixedReadResult, 1), waitLimit: time.Duration(profile.seconds) * time.Second}
@@ -134,6 +182,10 @@ func startFailoverMixedReads(t *testing.T, api rolloutAPI, profile mixedReadProf
 			status, body, err := api.request(ctx, http.MethodGet, probe.path, "", nil)
 			if err != nil {
 				return err
+			}
+			// 跨越阶段边界的请求单独计入切换阶段，稳定阶段保留原有状态门槛。
+			if load.phase.Load() != phase {
+				phase = failoverTransition
 			}
 			if status == http.StatusOK && phase != failoverUnavailable {
 				err = probe.validate(body)
