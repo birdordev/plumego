@@ -22,6 +22,7 @@ type instanceResizeFixture struct {
 	written, pending     atomic.Bool
 	loseReply, wrongRead atomic.Bool
 	optionsUnavailable   atomic.Bool
+	huaweiDirectJobType  atomic.Pointer[string]
 }
 
 func (f *instanceResizeFixture) handle(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -208,7 +209,13 @@ func (f *instanceResizeFixture) serveHuaweiResize(t *testing.T, w http.ResponseW
 			state = "RUNNING"
 		}
 		f.jobReads.Add(1)
+		if jobType := f.huaweiDirectJobType.Load(); jobType != nil {
+			testsupport.WriteJSON(t, w, map[string]any{"job_id": instanceResizeReceipt, "job_type": *jobType,
+				"status": state, "entities": map[string]string{"server_id": f.id}})
+			return true
+		}
 		testsupport.WriteJSON(t, w, map[string]any{"job_id": instanceResizeReceipt, "status": state,
+			"job_type": "resizeServer",
 			"entities": map[string]any{"sub_jobs_total": 1, "sub_jobs": []any{map[string]any{
 				"status": state, "job_type": "resizeServer", "entities": map[string]string{"server_id": f.id},
 			}}}})

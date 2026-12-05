@@ -117,7 +117,7 @@ func (c *Client) readHuaweiJob(ctx context.Context, region, receipt string) (hua
 
 func (job huaweiInstanceJob) result(id, receipt, jobType, childType string) (provider.ActionResult, error) {
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
-	if job.ID != receipt || (jobType != "" && job.Type != jobType) {
+	if job.ID != receipt || job.Type == "" || job.Type != jobType {
 		return "", invalid
 	}
 	entities := job.Entities
@@ -133,7 +133,7 @@ func (job huaweiInstanceJob) result(id, receipt, jobType, childType string) (pro
 	if len(entities.Subjobs) == 1 {
 		child := entities.Subjobs[0]
 		if (child.Entities.ServerID != "" && child.Entities.ServerID != id) ||
-			(childType != "" && child.Type != childType) {
+			child.Type == "" || child.Type != childType {
 			return "", invalid
 		}
 		targetConfirmed = targetConfirmed || child.Entities.ServerID == id

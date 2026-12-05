@@ -217,8 +217,22 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 		if _, err := db.ExecContext(ctx, `UPDATE cmp_inventory_objects SET status='RESIZE' WHERE external_id=$1`, f.id); err != nil {
 			t.Fatal(err)
 		}
+		for _, jobType := range []string{"deleteVMs", ""} {
+			f.huaweiDirectJobType.Store(&jobType)
+			if !f.pending.Swap(false) {
+				retryFixtureObservation(t, ops, project, instanceResizeReviewer, op.ID, "fixture/recheck-resize-job-type")
+			}
+			waitPITRDone(t, db, op.ID)
+			pending, err := ops.Get(ctx, instanceResizeActor, project, op.ID)
+			if err != nil || pending.Status != "needs_review" || pending.OutcomeReason != "instance_resize_requires_evidence" ||
+				pending.ProviderRequestID != instanceResizeReceipt || f.sends.Load() != 1 {
+				t.Fatalf("resize job type %q yielded state=%q reason=%q sends=%d err=%v",
+					jobType, pending.Status, pending.OutcomeReason, f.sends.Load(), err)
+			}
+		}
+		f.huaweiDirectJobType.Store(nil)
 		loseConfirmationReply.Store(true)
-		f.pending.Store(false)
+		retryFixtureObservation(t, ops, project, instanceResizeReviewer, op.ID, "fixture/confirmed-resize-job-type")
 	}
 
 	done := wait(op, "succeeded")

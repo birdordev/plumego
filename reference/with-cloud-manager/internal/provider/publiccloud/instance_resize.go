@@ -8,7 +8,10 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-const tencentResizeInstanceAction = "ResetInstancesType"
+const (
+	tencentResizeInstanceAction = "ResetInstancesType"
+	huaweiResizeInstanceJob     = "resizeServer"
+)
 
 func (c *Client) PrepareInstanceResize(ctx context.Context, scope provider.Scope, change provider.InstanceResize) (func(context.Context) (string, error), error) {
 	if err := c.checkInstanceScope(scope, change.ID); err != nil {
@@ -106,7 +109,7 @@ func (c *Client) ObserveInstanceResize(ctx context.Context, scope provider.Scope
 		return provider.ActionPending, "", nil
 	}
 	if receipt != "" {
-		result, err := c.observeHuaweiJob(ctx, scope.Region, change.ID, receipt, "", "resizeServer")
+		result, err := c.observeHuaweiJob(ctx, scope.Region, change.ID, receipt, huaweiResizeInstanceJob, huaweiResizeInstanceJob)
 		if err != nil || result != provider.ActionSucceeded {
 			return result, "", err
 		}
