@@ -1,0 +1,13 @@
+{
+  "ui.bucket_retention_bucket_locked": "Bucket retention locked",
+  "ui.bucket_retention_bucket_pending": "Bucket retention awaiting lock",
+  "ui.bucket_retention_days": "{{0}} d",
+  "ui.bucket_retention_default_period": "Default retention period",
+  "ui.bucket_retention_no_default": "No default retention period",
+  "ui.bucket_retention_object_lock": "Object lock enabled",
+  "ui.bucket_retention_period": "Retention period",
+  "ui.bucket_retention_title": "Compliance retention",
+  "ui.bucket_retention_unconfigured": "No retention configuration",
+  "ui.bucket_retention_view": "View compliance retention",
+  "ui.bucket_retention_years": "{{0}} yr"
+}

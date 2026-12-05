@@ -37,7 +37,7 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 			controller.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, controller.HybridReadBudgetMigration, controller.SiteReadBudgetMigration,
 			controller.RedfishDeliveryScanProofMigration, controller.RedfishPendingDeliveryIndexMigration,
 			inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration,
-			inventory.BucketReplicationMigration, inventory.BucketLifecycleMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
+			inventory.BucketReplicationMigration, inventory.BucketLifecycleMigration, inventory.BucketRetentionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
 			controller.SiteNodesMigration, controller.SiteClaimsMigration, controller.SiteServicesMigration, controller.SiteIngressesMigration, controller.SiteNamespacePoliciesMigration, controller.SiteWorkloadPoliciesMigration, controller.SiteNetworkPoliciesMigration, controller.SiteStorageClassesMigration, controller.SiteVolumeSnapshotsMigration)
 	}
 	check, cancelCheck := context.WithTimeout(ctx, time.Second)
@@ -176,7 +176,7 @@ func InventoryScheduleExecutorWithScanObserver(db *sql.DB, profiles map[string]s
 			return prepareScheduledNodePools(ctx, db, task, path, transport)
 		case controller.WorkloadScheduleKind, controller.WorkloadWatchScheduleKind:
 			return prepareScheduledWorkloads(ctx, db, task, path)
-		case controller.BucketEncryptionScheduleKind, controller.BucketVersioningScheduleKind, controller.BucketACLScheduleKind, controller.BucketPublicAccessBlockScheduleKind, controller.BucketReplicationScheduleKind, controller.BucketLifecycleScheduleKind:
+		case controller.BucketEncryptionScheduleKind, controller.BucketVersioningScheduleKind, controller.BucketACLScheduleKind, controller.BucketPublicAccessBlockScheduleKind, controller.BucketReplicationScheduleKind, controller.BucketLifecycleScheduleKind, controller.BucketRetentionScheduleKind:
 			return prepareScheduledBucketSetting(ctx, db, task, path, transport)
 		case controller.CacheBackupScheduleKind, controller.DatabaseBackupScheduleKind, controller.DatabaseRestoreWindowScheduleKind:
 			return prepareScheduledBackupObservation(ctx, db, task, path, transport)

@@ -3,7 +3,6 @@ package publiccloud
 import (
 	"context"
 	"errors"
-	"net/http"
 	"slices"
 	"strings"
 
@@ -11,15 +10,15 @@ import (
 )
 
 func (c *Client) ReadBucketVersioningBatch(ctx context.Context, scope provider.Scope, targets []provider.BucketSettingTarget) ([]provider.BucketSettingResult[provider.BucketVersioning], error) {
-	return readBucketSettingBatch(ctx, c, scope, targets, "versioning", "GetBucketVersioning", c.getBucketVersioning)
+	return readBucketSettingBatch(ctx, c, scope, targets, signedBucketSettingRead(c, "versioning", "GetBucketVersioning", c.getBucketVersioning))
 }
 
 func (c *Client) ReadBucketEncryptionBatch(ctx context.Context, scope provider.Scope, targets []provider.BucketSettingTarget) ([]provider.BucketSettingResult[provider.BucketEncryption], error) {
-	return readBucketSettingBatch(ctx, c, scope, targets, "encryption", "GetEncryptionConfiguration", c.getBucketEncryption)
+	return readBucketSettingBatch(ctx, c, scope, targets, signedBucketSettingRead(c, "encryption", "GetEncryptionConfiguration", c.getBucketEncryption))
 }
 
 func readBucketSettingBatch[T any](ctx context.Context, c *Client, scope provider.Scope, targets []provider.BucketSettingTarget,
-	query, action string, read func(*http.Request) (T, error),
+	read bucketSettingRead[T],
 ) ([]provider.BucketSettingResult[T], error) {
 	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {
 		return nil, &provider.Failure{Kind: provider.Unauthorized}
@@ -53,10 +52,8 @@ func readBucketSettingBatch[T any](ctx context.Context, c *Client, scope provide
 			continue
 		}
 		name, _, _ := strings.Cut(target.ID, "@")
-		req, err := c.bucketSettingRequest(ctx, http.MethodGet, name, target.Location, query, action, nil)
-		if err == nil {
-			results[i].State, err = read(req)
-		}
+		state, err := read(ctx, name, target.Location)
+		results[i].State = state
 		if provider.IsFailure(err, provider.Throttled) {
 			throttle, results = err, results[:i]
 			break

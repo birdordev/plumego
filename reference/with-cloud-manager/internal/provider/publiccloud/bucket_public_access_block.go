@@ -18,14 +18,14 @@ func (c *Client) ReadBucketPublicAccessBlock(ctx context.Context, scope provider
 	if !provider.SupportsBucketPublicAccessBlock(c.name) {
 		return "", &provider.Failure{Kind: provider.Unsupported}
 	}
-	return readBucketSetting(ctx, c, scope, id, location, bucketPublicAccessBlockQuery, bucketPublicAccessBlockAction, c.getBucketPublicAccessBlock)
+	return readBucketSetting(ctx, c, scope, id, location, signedBucketSettingRead(c, bucketPublicAccessBlockQuery, bucketPublicAccessBlockAction, c.getBucketPublicAccessBlock))
 }
 
 func (c *Client) ReadBucketPublicAccessBlockBatch(ctx context.Context, scope provider.Scope, targets []provider.BucketSettingTarget) ([]provider.BucketSettingResult[provider.BucketPublicAccessBlock], error) {
 	if !provider.SupportsBucketPublicAccessBlock(c.name) {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
-	return readBucketSettingBatch(ctx, c, scope, targets, bucketPublicAccessBlockQuery, bucketPublicAccessBlockAction, c.getBucketPublicAccessBlock)
+	return readBucketSettingBatch(ctx, c, scope, targets, signedBucketSettingRead(c, bucketPublicAccessBlockQuery, bucketPublicAccessBlockAction, c.getBucketPublicAccessBlock))
 }
 
 type bucketBlockSwitch struct {

@@ -23,7 +23,7 @@ type bucketVersioningXML struct {
 }
 
 func (c *Client) ReadBucketVersioning(ctx context.Context, scope provider.Scope, id, location string) (provider.BucketVersioning, error) {
-	return readBucketSetting(ctx, c, scope, id, location, bucketVersioningQuery, bucketVersioningReadAction, c.getBucketVersioning)
+	return readBucketSetting(ctx, c, scope, id, location, signedBucketSettingRead(c, bucketVersioningQuery, bucketVersioningReadAction, c.getBucketVersioning))
 }
 
 func (c *Client) getBucketVersioning(req *http.Request) (provider.BucketVersioning, error) {

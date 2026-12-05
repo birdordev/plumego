@@ -11,6 +11,7 @@ import (
 const (
 	BucketEncryptionScheduleKind        = "object-bucket-encryption"
 	BucketVersioningScheduleKind        = "object-bucket-versioning"
+	BucketRetentionScheduleKind         = "object-bucket-retention"
 	BucketLifecycleScheduleKind         = "object-bucket-lifecycle"
 	BucketReplicationScheduleKind       = "object-bucket-replication"
 	BucketACLScheduleKind               = "object-bucket-acl"
@@ -19,7 +20,7 @@ const (
 
 func isBucketSettingSchedule(kind string) bool {
 	switch kind {
-	case BucketEncryptionScheduleKind, BucketVersioningScheduleKind, BucketACLScheduleKind, BucketPublicAccessBlockScheduleKind, BucketReplicationScheduleKind, BucketLifecycleScheduleKind:
+	case BucketEncryptionScheduleKind, BucketVersioningScheduleKind, BucketACLScheduleKind, BucketPublicAccessBlockScheduleKind, BucketReplicationScheduleKind, BucketLifecycleScheduleKind, BucketRetentionScheduleKind:
 		return true
 	default:
 		return false

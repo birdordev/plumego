@@ -29,11 +29,11 @@ type bucketACLGrant struct {
 }
 
 func (c *Client) ReadBucketACL(ctx context.Context, scope provider.Scope, id, location string) (provider.BucketACL, error) {
-	return readBucketSetting(ctx, c, scope, id, location, bucketACLQuery, bucketACLAction, c.getBucketACL)
+	return readBucketSetting(ctx, c, scope, id, location, signedBucketSettingRead(c, bucketACLQuery, bucketACLAction, c.getBucketACL))
 }
 
 func (c *Client) ReadBucketACLBatch(ctx context.Context, scope provider.Scope, targets []provider.BucketSettingTarget) ([]provider.BucketSettingResult[provider.BucketACL], error) {
-	return readBucketSettingBatch(ctx, c, scope, targets, bucketACLQuery, bucketACLAction, c.getBucketACL)
+	return readBucketSettingBatch(ctx, c, scope, targets, signedBucketSettingRead(c, bucketACLQuery, bucketACLAction, c.getBucketACL))
 }
 
 func (c *Client) getBucketACL(req *http.Request) (provider.BucketACL, error) {

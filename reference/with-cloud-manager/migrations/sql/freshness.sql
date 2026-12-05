@@ -32,7 +32,7 @@ WITH scoped AS (
                 ((s.target_id='' AND s.kind='kubernetes-cluster') OR
                  (a.project_id=$2 AND s.target_id<>'' AND s.kind IN ('kubernetes-claims','kubernetes-services','kubernetes-ingresses','kubernetes-namespace-policies','kubernetes-workload-policies','kubernetes-network-policies','kubernetes-storage-classes','kubernetes-volume-snapshots','kubernetes-nodes','kubernetes-workloads','kubernetes-workload-watch'))))
         ELSE s.target_id='' AND s.kind NOT IN
-            ('object-bucket-encryption','object-bucket-versioning','object-bucket-acl','object-bucket-public-access-block','object-bucket-replication','object-bucket-lifecycle')
+            ('object-bucket-encryption','object-bucket-versioning','object-bucket-acl','object-bucket-public-access-block','object-bucket-replication','object-bucket-lifecycle','object-bucket-retention')
         END
         AND (a.project_id=$2 OR EXISTS (
             SELECT 1 FROM cmp_cloud_account_grants AS g

@@ -19,9 +19,22 @@ func (c *Client) WithOperationWriteGuard(beforeWrite func(context.Context) error
 	return operator.InstanceOperator()
 }
 
-func readBucketSetting[T any](ctx context.Context, c *Client, scope provider.Scope, id, region, query, obsAction string, read func(*http.Request) (T, error)) (T, error) {
+type bucketSettingRead[T any] func(context.Context, string, string) (T, error)
+
+func signedBucketSettingRead[T any](c *Client, query, obsAction string, get func(*http.Request) (T, error)) bucketSettingRead[T] {
+	return func(ctx context.Context, name, region string) (T, error) {
+		req, err := c.bucketSettingRequest(ctx, http.MethodGet, name, region, query, obsAction, nil)
+		if err != nil {
+			var zero T
+			return zero, err
+		}
+		return get(req)
+	}
+}
+
+func readBucketSetting[T any](ctx context.Context, c *Client, scope provider.Scope, id, region string, read bucketSettingRead[T]) (T, error) {
 	var zero T
-	state, err := readCurrentBucketSetting(ctx, c, scope, id, region, query, obsAction, read)
+	state, err := readCurrentBucketSetting(ctx, c, scope, id, region, read)
 	if err != nil {
 		return zero, err
 	}
@@ -31,7 +44,7 @@ func readBucketSetting[T any](ctx context.Context, c *Client, scope provider.Sco
 	return state, nil
 }
 
-func readCurrentBucketSetting[T any](ctx context.Context, c *Client, scope provider.Scope, id, region, query, obsAction string, read func(*http.Request) (T, error)) (T, error) {
+func readCurrentBucketSetting[T any](ctx context.Context, c *Client, scope provider.Scope, id, region string, read bucketSettingRead[T]) (T, error) {
 	var zero T
 	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {
 		return zero, &provider.Failure{Kind: provider.Unauthorized}
@@ -44,18 +57,14 @@ func readCurrentBucketSetting[T any](ctx context.Context, c *Client, scope provi
 	if err := c.checkBucketIncarnation(ctx, scope, id, region); err != nil {
 		return zero, err
 	}
-	req, err := c.bucketSettingRequest(ctx, http.MethodGet, name, region, query, obsAction, nil)
-	if err != nil {
-		return zero, err
-	}
-	return read(req)
+	return read(ctx, name, region)
 }
 
 func prepareBucketSetting[T ~string](ctx context.Context, c *Client, scope provider.Scope, id, location string,
 	expected T, read func(*http.Request) (T, error),
 	query, readAction, writeAction string, body []byte, successStatus int,
 ) (func(context.Context) (string, error), error) {
-	current, err := readCurrentBucketSetting(ctx, c, scope, id, location, query, readAction, read)
+	current, err := readCurrentBucketSetting(ctx, c, scope, id, location, signedBucketSettingRead(c, query, readAction, read))
 	if err != nil {
 		return nil, bucketWritePreflightError(err)
 	}

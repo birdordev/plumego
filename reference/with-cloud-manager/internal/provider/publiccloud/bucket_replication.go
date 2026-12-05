@@ -19,11 +19,11 @@ type replicationXMLText struct {
 }
 
 func (c *Client) ReadBucketReplication(ctx context.Context, scope provider.Scope, id, region string) (provider.BucketReplication, error) {
-	return readBucketSetting(ctx, c, scope, id, region, bucketReplicationQuery, bucketReplicationAction, c.getBucketReplication)
+	return readBucketSetting(ctx, c, scope, id, region, signedBucketSettingRead(c, bucketReplicationQuery, bucketReplicationAction, c.getBucketReplication))
 }
 
 func (c *Client) ReadBucketReplicationBatch(ctx context.Context, scope provider.Scope, targets []provider.BucketSettingTarget) ([]provider.BucketSettingResult[provider.BucketReplication], error) {
-	return readBucketSettingBatch(ctx, c, scope, targets, bucketReplicationQuery, bucketReplicationAction, c.getBucketReplication)
+	return readBucketSettingBatch(ctx, c, scope, targets, signedBucketSettingRead(c, bucketReplicationQuery, bucketReplicationAction, c.getBucketReplication))
 }
 
 func (c *Client) getBucketReplication(req *http.Request) (provider.BucketReplication, error) {
@@ -36,18 +36,15 @@ func (c *Client) getBucketReplication(req *http.Request) (provider.BucketReplica
 	case http.StatusOK:
 		return decodeBucketReplication(c.name, res.Body)
 	case http.StatusNotFound:
-		var response struct {
-			XMLName xml.Name             `xml:"Error"`
-			Codes   []replicationXMLText `xml:"Code"`
-		}
-		if err := decodeObjectStorageXML(res.Body, &response, 4096, false); err != nil {
+		code, err := readObjectStorageErrorCode(res.Body)
+		if err != nil {
 			return "", err
 		}
 		missingCode := "NoSuchReplicationConfiguration"
 		if c.name == provider.TencentCVM {
 			missingCode = "ReplicationConfigurationNotFoundError"
 		}
-		if len(response.Codes) == 1 && len(response.Codes[0].Children) == 0 && response.Codes[0].Value == missingCode {
+		if code == missingCode {
 			return provider.BucketReplicationUnconfigured, nil
 		}
 	}

@@ -664,6 +664,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"POST " + operationhttp.BucketVersioningChangeRoute:                              bucketVersioningChange,
 		"GET " + assets.BucketVersioningRoute:                                            bucketSetting("readProjectBucketVersioning", "Versioning state is disabled, enabled or suspended."),
 		"GET " + assets.BucketEncryptionRoute:                                            bucketSetting("readProjectBucketEncryption", "Default server-side encryption mode is unconfigured, aes256, sm4 or kms."),
+		"GET " + assets.BucketRetentionRoute:                                             assets.BucketRetentionOpenAPI(readAuth),
 		"GET " + assets.BucketLifecycleRoute:                                             assets.BucketLifecycleOpenAPI(readAuth),
 		"GET " + assets.BucketReplicationRoute:                                           bucketSetting("readProjectBucketReplication", "Outgoing source bucket replication is unconfigured, inactive, active or transitioning."),
 		"GET " + assets.BucketACLRoute:                                                   bucketSetting("readProjectBucketACL", "Bucket ACL has no public grant, or grants public read, write or access control administration."),

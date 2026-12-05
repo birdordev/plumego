@@ -59,6 +59,27 @@ cloud-manager operations set-bucket-versioning TENANT PROJECT --idempotency-key 
 
 升级时先用 [恢复冻结](../operations/recovery-and-events.md#恢复期间冻结云端派发) 暂停新派发，等旧 Worker 退出并核对在途写入，再升级所有写入 Worker 和运行迁移。用沙箱桶确认新增的复制读取权限，再按恢复流程提交对账证据并解冻。回退到不执行复制复核的旧 Worker 前同样冻结，保留桶版本控制写入关闭状态，或通过厂商侧变更流程核对复制关系。
 
+## 对象桶合规保留盘点
+
+执行 `cloud-manager migrate` 应用 `0368_bucket_retention`，升级 API、CLI、控制台和普通盘点控制器。完成对象桶盘点后，可登记 `kind=object-bucket-retention`、`region=global` 的定时计划，资源 ID 留空。计划沿用桶创建批次和地域校验、账号读取预算、分批续跑和凭据代次隔离。回退控制器前先停用并排空该计划。
+
+```sh
+cloud-manager refresh-tencent-bucket-retention TENANT ACCOUNT BUCKET_ID
+cloud-manager refresh-alibaba-bucket-retention TENANT ACCOUNT BUCKET_ID
+cloud-manager refresh-huawei-bucket-retention TENANT ACCOUNT BUCKET_ID
+cloud-manager assets bucket-retention TENANT PROJECT BUCKET_ID --account ACCOUNT
+```
+
+控制台对象桶操作提供「查看合规保留」。项目 API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/object-buckets/{asset}/retention?account=ACCOUNT`。响应包含 `retention.state` 和观测时间，有保留期时同时返回 `period` 和 `unit`，单位为 `days` 或 `years`，保留厂商原始单位。支持状态包括明确未配置、对象锁已开启、桶级 WORM 待锁定、桶级 WORM 已锁定。对象锁与默认保留期分别反映开关和策略。单个对象版本的实际保留状态需按版本核对。
+
+| 厂商 | 读取权限与判断 |
+|---|---|
+| 腾讯云 COS | 使用已授权的对象锁配置读权限，查询 `GET /?object-lock`。默认保留期以天为单位。仅 404 `NoSuchObjectLockConfiguration` 记为未配置。 [配置读取](https://cloud.tencent.com/document/product/436/55291) · [COS 错误码](https://cloud.tencent.com/document/product/436/7730) |
+| 阿里云 OSS | 先以 `oss:GetBucketWorm` 查询桶级策略。明确返回 404 `NoSuchWORMConfiguration` 后，再以 `oss:GetBucketObjectWormConfiguration` 查询对象级配置。只有两项读取均明确缺少对应配置时才报告未配置。任一步限流均使用同一读取预算与账号冷却。 [桶级 WORM](https://www.alibabacloud.com/help/en/oss/developer-reference/getbucketworm) · [对象级 WORM](https://help.aliyun.com/en/oss/developer-reference/getbucketobjectwormconfiguration) · [对象级缺失响应](https://help.aliyun.com/en/oss/developer-reference/get-bucket-object-worm-configuration-ossutil) |
+| 华为云 OBS | 通过 `obs:bucket:GetBucketObjectLockConfiguration` 申请只包含该桶和此动作的临时凭据。该接口返回 400 `InvalidRequest` 时，按接口文档记为桶级 WORM 开关未开启。 [OBS API](https://support.huaweicloud.com/api-obs/obs_04_0168.html) |
+
+权限拒绝、桶缺失、未知状态和格式异常保留上一份有效观测。未采集、桶失效或凭据代次变化时，项目查询返回 404。策略标识与厂商错误原文留在适配器内。
+
 ## 对象桶生命周期盘点
 
 执行 `cloud-manager migrate` 应用 `0367_bucket_lifecycle`，升级 API、CLI、控制台和普通盘点控制器。先完成对象桶盘点，在相应云账号下登记 `kind=object-bucket-lifecycle`、`region=global` 的定时计划，资源 ID 留空。调度沿用账号读取预算、分批前后的桶身份校验与限流续跑。回退控制器前先停用并排空该计划。

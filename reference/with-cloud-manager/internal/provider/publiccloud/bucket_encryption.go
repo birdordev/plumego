@@ -20,7 +20,7 @@ type bucketEncryptionDefault struct {
 }
 
 func (c *Client) ReadBucketEncryption(ctx context.Context, scope provider.Scope, id, location string) (provider.BucketEncryption, error) {
-	return readBucketSetting(ctx, c, scope, id, location, bucketEncryptionQuery, bucketEncryptionReadAction, c.getBucketEncryption)
+	return readBucketSetting(ctx, c, scope, id, location, signedBucketSettingRead(c, bucketEncryptionQuery, bucketEncryptionReadAction, c.getBucketEncryption))
 }
 
 func (c *Client) getBucketEncryption(req *http.Request) (provider.BucketEncryption, error) {

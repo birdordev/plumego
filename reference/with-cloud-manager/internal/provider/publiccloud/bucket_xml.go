@@ -74,3 +74,20 @@ func decodeObjectStorageXML(source io.Reader, dst any, limit int64, allowEmpty b
 		return &provider.Failure{Kind: provider.InvalidResponse}
 	}
 }
+
+func readObjectStorageErrorCode(body io.Reader) (string, error) {
+	var document struct {
+		XMLName xml.Name `xml:"Error"`
+		Codes   []struct {
+			Value    string     `xml:",chardata"`
+			Children []xml.Name `xml:",any"`
+		} `xml:"Code"`
+	}
+	if err := decodeObjectStorageXML(body, &document, 4096, false); err != nil {
+		return "", err
+	}
+	if len(document.Codes) != 1 || len(document.Codes[0].Children) != 0 {
+		return "", nil
+	}
+	return document.Codes[0].Value, nil
+}

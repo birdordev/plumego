@@ -337,6 +337,7 @@ providers:
     cache-rename-local-evidence: tls-protocol-fixture-and-postgresql
     object-bucket-inventory: tencent-cos-owned-paginated
     object-bucket-default-encryption: sse-mode-snapshot-with-incarnation-check
+    object-bucket-retention: scoped-object-lock-observation-with-optional-default-retention
     object-bucket-lifecycle: project-scoped-summary-of-enabled-expiration-transition-and-cleanup-rules
     object-bucket-replication: project-scoped-outgoing-rule-state-with-live-versioning-guard
     object-bucket-acl: cos-canonical-and-public-group-grants
@@ -454,6 +455,7 @@ providers:
     cache-rename-local-evidence: tls-protocol-fixture-and-postgresql
     object-bucket-inventory: alibaba-oss-owned-paginated
     object-bucket-default-encryption: sse-mode-snapshot-with-incarnation-check
+    object-bucket-retention: scoped-bucket-worm-and-object-worm-observation-with-optional-default-retention
     object-bucket-lifecycle: project-scoped-summary-of-enabled-expiration-transition-and-cleanup-rules
     object-bucket-replication: project-scoped-outgoing-rule-state-with-live-versioning-guard
     object-bucket-acl: oss-canned-bucket-acl
@@ -568,6 +570,7 @@ providers:
     cache-rename-local-evidence: tls-protocol-fixture-and-postgresql
     object-bucket-inventory: huawei-obs-owned-object-buckets
     object-bucket-default-encryption: sse-mode-snapshot-with-bucket-scoped-temporary-credentials
+    object-bucket-retention: scoped-object-lock-observation-with-optional-default-retention
     object-bucket-lifecycle: project-scoped-summary-of-enabled-expiration-transition-and-cleanup-rules
     object-bucket-replication: project-scoped-outgoing-rule-state-with-live-versioning-guard
     object-bucket-acl: obs-everyone-and-wildcard-account-grants

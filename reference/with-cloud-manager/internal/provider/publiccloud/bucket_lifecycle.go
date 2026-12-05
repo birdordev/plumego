@@ -14,11 +14,11 @@ const bucketLifecycleQuery = "lifecycle"
 const bucketLifecycleAction = "GetLifecycleConfiguration"
 
 func (c *Client) ReadBucketLifecycle(ctx context.Context, scope provider.Scope, id, region string) (provider.BucketLifecycle, error) {
-	return readBucketSetting(ctx, c, scope, id, region, bucketLifecycleQuery, bucketLifecycleAction, c.getBucketLifecycle)
+	return readBucketSetting(ctx, c, scope, id, region, signedBucketSettingRead(c, bucketLifecycleQuery, bucketLifecycleAction, c.getBucketLifecycle))
 }
 
 func (c *Client) ReadBucketLifecycleBatch(ctx context.Context, scope provider.Scope, targets []provider.BucketSettingTarget) ([]provider.BucketSettingResult[provider.BucketLifecycle], error) {
-	return readBucketSettingBatch(ctx, c, scope, targets, bucketLifecycleQuery, bucketLifecycleAction, c.getBucketLifecycle)
+	return readBucketSettingBatch(ctx, c, scope, targets, signedBucketSettingRead(c, bucketLifecycleQuery, bucketLifecycleAction, c.getBucketLifecycle))
 }
 
 func (c *Client) getBucketLifecycle(req *http.Request) (provider.BucketLifecycle, error) {
@@ -31,18 +31,15 @@ func (c *Client) getBucketLifecycle(req *http.Request) (provider.BucketLifecycle
 	case http.StatusOK:
 		return decodeBucketLifecycle(c.name, res.Body)
 	case http.StatusNotFound:
-		var response struct {
-			XMLName xml.Name                  `xml:"Error"`
-			Codes   []bucketLifecycleXMLField `xml:"Code"`
-		}
-		if err := decodeObjectStorageXML(res.Body, &response, 4096, false); err != nil {
+		code, err := readObjectStorageErrorCode(res.Body)
+		if err != nil {
 			return provider.BucketLifecycle{}, err
 		}
 		missingCode := "NoSuchLifecycleConfiguration"
 		if c.name == provider.AlibabaECS {
 			missingCode = "NoSuchLifecycle"
 		}
-		if len(response.Codes) == 1 && len(response.Codes[0].Children) == 0 && response.Codes[0].Value == missingCode {
+		if code == missingCode {
 			return provider.BucketLifecycle{Status: provider.BucketLifecycleUnconfigured}, nil
 		}
 	}

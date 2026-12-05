@@ -1,0 +1,13 @@
+{
+  "ui.bucket_retention_bucket_locked": "桶级保留已锁定",
+  "ui.bucket_retention_bucket_pending": "桶级保留待锁定",
+  "ui.bucket_retention_days": "{{0}} 天",
+  "ui.bucket_retention_default_period": "默认保留期",
+  "ui.bucket_retention_no_default": "未设置默认保留期",
+  "ui.bucket_retention_object_lock": "对象锁已开启",
+  "ui.bucket_retention_period": "保留期",
+  "ui.bucket_retention_title": "合规保留",
+  "ui.bucket_retention_unconfigured": "未配置合规保留",
+  "ui.bucket_retention_view": "查看合规保留",
+  "ui.bucket_retention_years": "{{0}} 年"
+}

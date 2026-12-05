@@ -1,0 +1,13 @@
+{
+  "ui.bucket_retention_bucket_locked": "儲存貯體保留已鎖定",
+  "ui.bucket_retention_bucket_pending": "儲存貯體保留待鎖定",
+  "ui.bucket_retention_days": "{{0}} 天",
+  "ui.bucket_retention_default_period": "預設保留期",
+  "ui.bucket_retention_no_default": "未設定預設保留期",
+  "ui.bucket_retention_object_lock": "物件鎖定已啟用",
+  "ui.bucket_retention_period": "保留期",
+  "ui.bucket_retention_title": "合規保留",
+  "ui.bucket_retention_unconfigured": "未設定合規保留",
+  "ui.bucket_retention_view": "檢視合規保留",
+  "ui.bucket_retention_years": "{{0}} 年"
+}
