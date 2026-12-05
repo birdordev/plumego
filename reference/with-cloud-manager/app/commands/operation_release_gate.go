@@ -40,6 +40,7 @@ type operationReleaseReport struct {
 	CloudPreflight         []releaseCloudPreflightResult  `json:"cloud_preflight,omitempty"`
 	Recovery               []releaseRecoveryResult        `json:"recovery,omitempty"`
 	RolloutCoverage        *releaseRolloutCoverage        `json:"rollout_coverage,omitempty"`
+	RolloutSnapshotIssue   string                         `json:"rollout_snapshot_issue,omitempty"`
 	APIRevisionVerified    *bool                          `json:"api_revision_verified,omitempty"`
 	WorkerRevisionRequired bool                           `json:"worker_revision_required,omitempty"`
 	Version                int                            `json:"version"`
@@ -371,9 +372,28 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		report.CloudPreflight = append(report.CloudPreflight, result)
 		report.Passed = report.Passed && result.Passed
 	}
+	recheckRollout := rolloutRead
 	if policy.RequireRolloutCoverage {
 		report.RolloutCoverage = verifyReleaseRollout(currentRollout(), policy.Cases, verifiedOperations, coveredPreflight)
 		report.Passed = report.Passed && report.RolloutCoverage.Passed
+	}
+	if report.Passed && recheckRollout && rollout != nil {
+		latest := readReleaseRollout(ctx, project, policy, token, transport)
+		switch {
+		case latest == nil:
+			report.RolloutSnapshotIssue = "rollout_snapshot_unverified"
+		case !sameReleaseRollout(rollout, latest):
+			report.RolloutSnapshotIssue = "rollout_snapshot_changed"
+		}
+		report.Passed = report.RolloutSnapshotIssue == ""
+		if coverage := report.RolloutCoverage; coverage != nil {
+			coverage.Passed = report.Passed
+			if report.Passed {
+				coverage.AsOf = &latest.AsOf
+			} else {
+				coverage.Issues = append(coverage.Issues, releaseRolloutIssue{Code: report.RolloutSnapshotIssue})
+			}
+		}
 	}
 	if revisionCheck != nil {
 		verified := revisionCheck.verified()

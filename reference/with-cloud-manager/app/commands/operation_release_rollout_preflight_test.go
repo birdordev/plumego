@@ -15,6 +15,7 @@ import (
 )
 
 func TestReleaseRolloutPreflightMatchesActiveScopes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, issue string
 		kind        provider.Kind
@@ -61,6 +62,7 @@ func TestReleaseRolloutPreflightMatchesActiveScopes(t *testing.T) {
 }
 
 func TestReleaseRolloutPreflightRequiresBothCopyEndpoints(t *testing.T) {
+	t.Parallel()
 	for _, missing := range []string{"", "source", "destination"} {
 		name := missing
 		if name == "" {
@@ -109,14 +111,19 @@ func TestReleaseRolloutPreflightRequiresBothCopyEndpoints(t *testing.T) {
 				expected.Account, expected.Region = c.SourceAccount, c.SourceRegion
 			}
 			assertRolloutPreflightReport(t, report, err, issue, expected, provider.Image, missing)
-			if reads.Load() != 1 {
-				t.Fatalf("expected one shared rollout snapshot, read %d", reads.Load())
+			wantReads := int32(1)
+			if issue == "" {
+				wantReads++
+			}
+			if reads.Load() != wantReads {
+				t.Fatalf("expected %d rollout snapshot reads, got %d", wantReads, reads.Load())
 			}
 		})
 	}
 }
 
 func TestReleaseRolloutPreflightRequiresPostThawReport(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		fromThaw time.Duration

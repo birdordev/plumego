@@ -17,6 +17,7 @@ import (
 )
 
 func TestOperationReleaseRecoveryBindsSameClientReportAtThaw(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, issue string
 		strict      bool
@@ -43,10 +44,12 @@ func TestOperationReleaseRecoveryBindsSameClientReportAtThaw(t *testing.T) {
 			if tc.unverified {
 				f.client.Samples[0].ReceiptSHA256 = nil
 			}
-			rollout := make(chan operations.ProjectRolloutSnapshot, 1)
+			var rollout operations.ProjectRolloutSnapshot
+			ready := make(chan struct{})
 			f.gate.additionalRead = func(r *http.Request) any {
 				if strings.HasSuffix(r.URL.Path, "/operation-rollout") {
-					return <-rollout
+					<-ready
+					return rollout
 				}
 				return nil
 			}
@@ -89,10 +92,10 @@ func TestOperationReleaseRecoveryBindsSameClientReportAtThaw(t *testing.T) {
 			digest := releaseSHA256(proofBody)
 			writeReleaseFixture(t, f.gate.root, "thaw.json", proofBody)
 			f.gate.recovery[0].ThawProof = &releaseArtifact{Path: "thaw.json", SHA256: digest}
-			rollout <- operations.ProjectRolloutSnapshot{Tenant: f.timeline.Tenant, Project: f.timeline.Project, AsOf: f.gate.policy.Until,
+			rollout = operations.ProjectRolloutSnapshot{Tenant: f.timeline.Tenant, Project: f.timeline.Project, AsOf: f.gate.policy.Until,
 				Accounts: []operations.AccountRollout{}, ThawProofSHA256: digest,
 				Recovery: &dbschema.OperationRecoveryState{Generation: proof.Generation, ThawedAt: f.timeline.ThawedAt}}
-			close(rollout)
+			close(ready)
 			report, err := f.gate.run(t, server, nil, nil)
 			passed := tc.issue == ""
 			if (err == nil) != passed || report.Passed != passed || len(report.Recovery) != 1 {
@@ -108,6 +111,7 @@ func TestOperationReleaseRecoveryBindsSameClientReportAtThaw(t *testing.T) {
 }
 
 func TestOperationReleaseRecoveryAdmissionCoverage(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, issue string
 		edit        func(*releaseRecoveryAdmissionFixture)
@@ -313,6 +317,7 @@ func TestOperationReleaseRecoveryBindsBatchClientReceiptOrder(t *testing.T) {
 }
 
 func TestOperationReleaseRecoverySupplementalAdmission(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, issue string
 		edit        func(*releaseRecoveryAdmissionFixture)

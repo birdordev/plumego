@@ -123,6 +123,25 @@ func readBoundReleaseRollout(ctx context.Context, project *url.URL, policy opera
 	return &snapshot
 }
 
+func sameReleaseRollout(first, latest *operations.ProjectRolloutSnapshot) bool {
+	if latest.AsOf.Before(first.AsOf) || !first.Recovery.Equal(*latest.Recovery) ||
+		first.ThawProofSHA256 != latest.ThawProofSHA256 || len(first.Accounts) != len(latest.Accounts) {
+		return false
+	}
+	accounts := make(map[string]operations.AccountRollout, len(latest.Accounts))
+	for _, account := range latest.Accounts {
+		accounts[account.Account] = account
+	}
+	for _, account := range first.Accounts {
+		current, found := accounts[account.Account]
+		if !found || current.Provider != account.Provider || current.Shared != account.Shared || current.Version() != account.Version() ||
+			current.BindingFingerprint != account.BindingFingerprint || !slices.Equal(current.Rules, account.Rules) {
+			return false
+		}
+	}
+	return true
+}
+
 func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, cases []operationReleaseCase,
 	operationsByCase map[string]releaseVerifiedOperation, preflight map[releasePreflightScope]bool) *releaseRolloutCoverage {
 	result := &releaseRolloutCoverage{Issues: []releaseRolloutIssue{}}

@@ -530,6 +530,8 @@ cloud-manager operations check-release-plan lab compute --policy approved-policy
 
 报告 `rollout_coverage` 保留快照时间、各账号策略和凭据版本、已启用规则数量及核验问题。通过账本核验的用例记录自己的 `rollout_binding`。可用 `cloud-manager operations rollout TENANT PROJECT` 查看完整快照。启用严格放量核验时，应先部署包含这些字段的 API。策略换版、凭据轮换或账号写入模式切换后，在新版本下采集成功用例。共享关系变化后，重新核验当前可写范围。
 
+云预检或解冻证明提前读取过放量快照时，`prepare-release-evidence` 和 `verify-release` 在其余证据核验通过后再读一次主库。两次读数须覆盖同一账号范围，恢复代次、解冻摘要、共享状态、规则、策略版本、凭据版本和绑定指纹须一致。检测到变化时报告 `rollout_snapshot_issue: rollout_snapshot_changed`，无法验证最终快照时报告 `rollout_snapshot_unverified`。这种情况下签名前的命令不生成草稿，已签名的证据也无法通过。
+
 沿用同步备库提升演练的 PostgreSQL 工具和 Unix 套接字环境，验证发布门禁与凭据预检在备库延迟时的行为。
 
 ```sh

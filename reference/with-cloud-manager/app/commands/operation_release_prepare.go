@@ -238,6 +238,9 @@ func releaseEvidenceSelectionFailure(report operationReleaseReport) error {
 	if result := report.BillingClose; result != nil && !result.Passed {
 		return fmt.Errorf("release evidence selection: %s", result.Issue)
 	}
+	if report.RolloutSnapshotIssue != "" {
+		return fmt.Errorf("release evidence selection rollout: %s", report.RolloutSnapshotIssue)
+	}
 	if result := report.RolloutCoverage; result != nil && len(result.Issues) > 0 {
 		return fmt.Errorf("release evidence selection rollout: %s", result.Issues[0].Code)
 	}
