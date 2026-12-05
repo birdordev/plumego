@@ -110,6 +110,7 @@ type capacityReleaseFixture struct {
 	RequireExportPressure              bool
 	RequireOperationTargetBinding      bool
 	RequireOperationResourceBinding    bool
+	RequireOperationProviderCoverage   bool
 }
 
 type workloadIsolationReleaseFixture struct {
@@ -118,10 +119,16 @@ type workloadIsolationReleaseFixture struct {
 }
 
 type operationReleaseFixtureOptions struct {
-	Capacity          *capacityReleaseFixture
-	RequireRollout    bool
-	WorkloadIsolation *workloadIsolationReleaseFixture
-	Target            *releaseTargetFixture
+	Capacity             *capacityReleaseFixture
+	RequireRollout       bool
+	WorkloadIsolation    *workloadIsolationReleaseFixture
+	Target               *releaseTargetFixture
+	AdditionalOperations []releaseOperationFixture
+}
+
+type releaseOperationFixture struct {
+	Provider  string
+	Operation operations.Operation
 }
 
 type releaseTargetFixture struct {
@@ -158,8 +165,11 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		}
 		return data
 	}
-	approvedCase := map[string]any{"name": "start", "provider": providerName, "account": op.Account, "region": op.Region,
-		"action": op.Action, "expected_status": op.Status, "provider_api_version": providerAPIVersion}
+	newApprovedCase := func(name, providerName string, op operations.Operation) map[string]any {
+		return map[string]any{"name": name, "provider": providerName, "account": op.Account, "region": op.Region,
+			"action": op.Action, "expected_status": op.Status, "provider_api_version": providerAPIVersion}
+	}
+	approvedCase := newApprovedCase("start", providerName, op)
 	if options.Target != nil {
 		approvedCase["target"] = options.Target
 	}
@@ -171,9 +181,13 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		}
 		approvedCase["workload_scale"] = workload
 	}
+	approvedCases := []map[string]any{approvedCase}
+	for _, extra := range options.AdditionalOperations {
+		approvedCases = append(approvedCases, newApprovedCase("start-"+extra.Provider, extra.Provider, extra.Operation))
+	}
 	approved := map[string]any{"version": 1, "revision": strings.Repeat("a", 40), "environment": "tls-fixture",
 		"tenant": "tenant", "project": "project", "api_base": base, "reviewer_public_key": hex.EncodeToString(public),
-		"from": from.UTC(), "until": until.UTC(), "cases": []map[string]any{approvedCase}}
+		"from": from.UTC(), "until": until.UTC(), "cases": approvedCases}
 	if options.RequireRollout {
 		approved["require_api_revision"], approved["require_rollout_coverage"] = true, true
 	}
@@ -214,6 +228,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 			checks["require_operation_resource_binding"] = true
 			approved["require_api_revision"] = true
 		}
+		if capacity.RequireOperationProviderCoverage {
+			checks["require_operation_provider_coverage"] = true
+		}
 		approved["capacity"] = checks
 		if capacity.WorkerRevision != "" {
 			approved["revision"] = capacity.WorkerRevision
@@ -235,12 +252,17 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		write(name, data)
 		return map[string]string{"path": name, "sha256": fmt.Sprintf("%x", sha256.Sum256(data))}
 	}
-	signedCase := map[string]any{
-		"name": "start", "operation_id": op.ID, "asset_id": op.AssetID, "provider_request_id": op.ProviderRequestID,
-		"provider_api_version": providerAPIVersion, "load_profile": artifact("load.json", []byte(`{"requests":1}`)),
-		"raw_result": artifact("result.json", marshal(op)), "rollback": artifact("rollback.json", []byte(`{"fixture":"no live resources"}`)),
-		"failures": map[string]int{"cross_tenant_leaks": 0, "unintended_deletions": 0, "accepted_lost": 0, "duplicate_effects": 0, "stale_writer_success": 0},
+	load := artifact("load.json", []byte(`{"requests":1}`))
+	rollback := artifact("rollback.json", []byte(`{"fixture":"no live resources"}`))
+	newSignedCase := func(name, path string, op operations.Operation) map[string]any {
+		return map[string]any{
+			"name": name, "operation_id": op.ID, "asset_id": op.AssetID, "provider_request_id": op.ProviderRequestID,
+			"provider_api_version": providerAPIVersion, "load_profile": load,
+			"raw_result": artifact(path, marshal(op)), "rollback": rollback,
+			"failures": map[string]int{"cross_tenant_leaks": 0, "unintended_deletions": 0, "accepted_lost": 0, "duplicate_effects": 0, "stale_writer_success": 0},
+		}
 	}
+	signedCase := newSignedCase("start", "result.json", op)
 	if isolation := options.WorkloadIsolation; isolation != nil {
 		signedCase["workload_isolation"] = map[string]any{
 			"manifest":     artifact("isolation-manifest.json", isolation.Manifest),
@@ -248,7 +270,12 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 			"fault_result": artifact("isolation-fault.json", isolation.FaultResult),
 		}
 	}
-	bundle := map[string]any{"version": 1, "policy_sha256": fmt.Sprintf("%x", sha256.Sum256(policy)), "cases": []map[string]any{signedCase}}
+	signedCases := []map[string]any{signedCase}
+	for _, extra := range options.AdditionalOperations {
+		name := "start-" + extra.Provider
+		signedCases = append(signedCases, newSignedCase(name, name+".json", extra.Operation))
+	}
+	bundle := map[string]any{"version": 1, "policy_sha256": fmt.Sprintf("%x", sha256.Sum256(policy)), "cases": signedCases}
 	if capacity != nil {
 		files := map[string]any{
 			"asset_workload": artifact("asset-workload.json", capacity.AssetWorkload), "asset_report": artifact("asset-report.json", capacity.AssetReport),

@@ -16,16 +16,17 @@ import (
 )
 
 type releaseCapacityPolicy struct {
-	From                            time.Time              `json:"from"`
-	Until                           time.Time              `json:"until"`
-	AssetWorkloadSHA256             string                 `json:"asset_workload_sha256"`
-	AdmissionWorkloadSHA256         string                 `json:"admission_workload_sha256"`
-	InventoryDispatch               *releaseDispatchPolicy `json:"inventory_dispatch,omitempty"`
-	RequireInventoryContinuity      bool                   `json:"require_inventory_continuity,omitempty"`
-	RequireWorkloadAPIRevision      bool                   `json:"require_workload_api_revision,omitempty"`
-	RequireExportPressure           bool                   `json:"require_export_pressure,omitempty"`
-	RequireOperationTargetBinding   bool                   `json:"require_operation_target_binding,omitempty"`
-	RequireOperationResourceBinding bool                   `json:"require_operation_resource_binding,omitempty"`
+	From                             time.Time              `json:"from"`
+	Until                            time.Time              `json:"until"`
+	AssetWorkloadSHA256              string                 `json:"asset_workload_sha256"`
+	AdmissionWorkloadSHA256          string                 `json:"admission_workload_sha256"`
+	InventoryDispatch                *releaseDispatchPolicy `json:"inventory_dispatch,omitempty"`
+	RequireInventoryContinuity       bool                   `json:"require_inventory_continuity,omitempty"`
+	RequireWorkloadAPIRevision       bool                   `json:"require_workload_api_revision,omitempty"`
+	RequireExportPressure            bool                   `json:"require_export_pressure,omitempty"`
+	RequireOperationTargetBinding    bool                   `json:"require_operation_target_binding,omitempty"`
+	RequireOperationResourceBinding  bool                   `json:"require_operation_resource_binding,omitempty"`
+	RequireOperationProviderCoverage bool                   `json:"require_operation_provider_coverage,omitempty"`
 }
 
 func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
@@ -87,15 +88,16 @@ func (a *releaseCapacityArchive) matches(policy *releaseCapacityPolicy, allowMis
 }
 
 type releaseCapacityResult struct {
-	From                time.Time                        `json:"from"`
-	Until               time.Time                        `json:"until"`
-	Cases               []releaseCapacityCaseResult      `json:"cases,omitempty"`
-	InventoryDispatch   *releaseDispatchResult           `json:"inventory_dispatch,omitempty"`
-	InventoryContinuity []releaseInventoryContinuityCase `json:"inventory_continuity,omitempty"`
-	WorkloadAPIRevision string                           `json:"workload_api_revision,omitempty"`
-	ExportPressure      *assetCapacityExportEvidence     `json:"export_pressure,omitempty"`
-	Issues              []string                         `json:"issues"`
-	Passed              bool                             `json:"passed"`
+	From                      time.Time                        `json:"from"`
+	Until                     time.Time                        `json:"until"`
+	Cases                     []releaseCapacityCaseResult      `json:"cases,omitempty"`
+	InventoryDispatch         *releaseDispatchResult           `json:"inventory_dispatch,omitempty"`
+	InventoryContinuity       []releaseInventoryContinuityCase `json:"inventory_continuity,omitempty"`
+	WorkloadAPIRevision       string                           `json:"workload_api_revision,omitempty"`
+	ExportPressure            *assetCapacityExportEvidence     `json:"export_pressure,omitempty"`
+	MissingOperationProviders []string                         `json:"missing_operation_providers,omitempty"`
+	Issues                    []string                         `json:"issues"`
+	Passed                    bool                             `json:"passed"`
 }
 
 type releaseCapacityCaseResult struct {
@@ -168,6 +170,13 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 	if !capacityCoversCases(policy.Cases, records, saved.Cases, receipts) {
 		result.Issues = append(result.Issues, "capacity_scope_mismatch")
 		return result
+	}
+	if window.RequireOperationProviderCoverage {
+		result.MissingOperationProviders = missingCapacityOperationProviders(assets.Inventory, saved.Cases)
+		if len(result.MissingOperationProviders) > 0 {
+			result.Issues = append(result.Issues, "capacity_operation_provider_coverage_missing")
+			return result
+		}
 	}
 	if window.RequireWorkloadAPIRevision {
 		result.WorkloadAPIRevision = policy.Revision
@@ -304,6 +313,26 @@ func capacityCoversCases(policy []operationReleaseCase, records map[string]opera
 		}
 	}
 	return true
+}
+
+func missingCapacityOperationProviders(inventory *AssetCapacityInventoryManifest, cohorts []operationLatencyGateResult) []string {
+	operationScopes := make(map[[3]string]bool, len(cohorts))
+	for _, entry := range cohorts {
+		cohort := entry.Case
+		operationScopes[[3]string{cohort.Provider, cohort.Account, cohort.Region}] = true
+	}
+	covered := make(map[string]bool)
+	for _, scope := range inventory.Scopes {
+		covered[scope.Provider] = covered[scope.Provider] || operationScopes[[3]string{scope.Provider, scope.Account, scope.Region}]
+	}
+	var missing []string
+	for provider, present := range covered {
+		if !present {
+			missing = append(missing, provider)
+		}
+	}
+	slices.Sort(missing)
+	return missing
 }
 
 func matchesCapacityBase(archived string, wanted *url.URL) bool {

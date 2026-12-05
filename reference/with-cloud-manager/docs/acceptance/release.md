@@ -636,6 +636,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 `verify-release` 检查两份报告的部署地址、租户、项目、负载清单摘要和时间窗口。它核对资产查询次数和 p95、盘点前中后各次采样的范围指纹和新鲜度，并从受理逐条记录重新计算往返 p95、确认回执唯一性。按操作组将报告中的 ID 按字节排序，以换行分隔后计算 SHA-256，与实时账本同窗口、同作用域的 `operation_ids_sha256` 比较。验收同时检查归档与实时账本的队列等待、收敛门槛。摘要不匹配时，即使账本条数相同，命令也以非零状态退出。单独排查可在 `operations latency` 加 `--operation-ids-sha256`。
 
+三云联合容量验收可开启 `capacity.require_operation_provider_coverage: true`。资产负载 `inventory.scopes` 中的每家厂商都须有至少一组容量操作，其厂商、账号、地域要与该厂商的一个批准盘点范围一致。每组仍须有实际受理回执、同组签名成功用例，并通过在线账本核验。缺少符合条件的操作组时，待签和正式核验返回 `capacity_operation_provider_coverage_missing`，正式报告的 `capacity.missing_operation_providers` 列出缺失厂商。
+
 受理核验根据每笔的发送时刻和往返耗时重算响应读完的时间。该时间须早于容量窗口终点，并且不得晚于受理报告的生成时刻。三家云的 PostgreSQL 与 TLS 验收覆盖重新签名的迟到响应，以及报告先于响应读完的时间线，两种情况均返回 `admission_report_mismatch`。
 
 对于目标资产已知的负载，在策略顶层启用 `require_api_revision: true`，并设置 `capacity.require_operation_target_binding: true`。受理清单中每条 `expected_operations` 都须有 `asset_id`，批量请求也按原项目顺序逐项填写。缺少目标时返回 `admission_workload_mismatch`。适用于受理前即可明确目标 ID 的操作。目标 ID 要到创建完成后才由厂商分配的请求可继续使用原有容量策略。
@@ -703,7 +705,7 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 三云联合验收同时开启 `require_export_provider_coverage: true`，并在负载清单的 `inventory.scopes` 中列全三家厂商的批准范围。每项成功 CSV 或 CMDB 下载期间，清单中每家厂商都须至少有一次发布。某家厂商发布缺失时返回 `inventory_dispatch_export_provider_coverage_missing`，相应下载的 `missing_providers` 列出缺失厂商。未启用该选项的策略仍以每项成功下载至少一次发布为门槛。
 
-可在独立的 PostgreSQL 测试库复现这条签名链路。单厂商用例分别运行腾讯云、阿里云和华为云协议夹具。三云用例在同一窗口由项目 API 受理一笔开机操作，两台 API 实例保持两租户的 CSV 和 CMDB 下载重叠，同时使三家厂商的计划盘点实际写入主库。用发布日志生成待签归档并验证签名。只删去其中一家厂商的发布、保留其领取记录时，逐厂商策略拒绝生成待签归档，独立重新签署也会失败。构建标识由本地夹具设置，目标环境使用候选构建输出的原始日志。
+可在独立的 PostgreSQL 测试库复现这条签名链路。单厂商用例分别运行腾讯云、阿里云和华为云协议夹具。三云用例在同一窗口由项目 API 批量受理三家云各一笔开机操作，每家厂商仅执行一次，逐组检查受理、目标和 Worker 版本。两台 API 实例保持两租户的 CSV 和 CMDB 下载重叠，同时使三家厂商的计划盘点实际写入主库。用发布日志生成待签归档并验证签名。仅保留一家厂商的操作时，逐厂商操作门禁会列出缺失厂商。只删去一家厂商的发布并保留其领取记录时，逐厂商导出门禁同样拒绝，独立重新签署也会失败。构建标识由本地夹具设置，目标环境使用候选构建输出的原始日志。
 
 ```sh
 CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
