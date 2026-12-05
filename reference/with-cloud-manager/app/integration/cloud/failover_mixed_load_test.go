@@ -22,6 +22,15 @@ import (
 )
 
 func TestAcceptancePriorityCloudDatabaseFailoverUnderLoad(t *testing.T) {
+	runMixedFailoverMatrix(t, false)
+}
+
+func TestAcceptancePriorityCloudDatabaseFailoverWithLostAdmission(t *testing.T) {
+	runMixedFailoverMatrix(t, true)
+}
+
+func runMixedFailoverMatrix(t *testing.T, dropReceipt bool) {
+	t.Helper()
 	binary := os.Getenv("CLOUD_MANAGER_TEST_MIXED_FAILOVER_BINARY")
 	if binary == "" {
 		t.Skip("provide the Linux cloud-manager binary for the mixed-load failover drill")
@@ -36,12 +45,12 @@ func TestAcceptancePriorityCloudDatabaseFailoverUnderLoad(t *testing.T) {
 	for _, target := range priorityRolloutTargets() {
 		t.Run(target.provider, func(t *testing.T) {
 			t.Parallel()
-			exerciseMixedDatabaseFailover(t, binary, revision, target)
+			exerciseMixedDatabaseFailover(t, binary, revision, target, dropReceipt)
 		})
 	}
 }
 
-func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target rolloutPowerTarget) {
+func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target rolloutPowerTarget, dropReceipt bool) {
 	t.Helper()
 	primary, standby, _ := newPITRClusters(t)
 	source := primary.start(t)
@@ -64,6 +73,12 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	dsn := cloudFailoverDSN(t, primary, standby)
 	api := startMixedFailoverStandbyAPI(t, binary, dsn)
 	api.waitProbe(t, "/readyz", http.StatusOK)
+	releaseAPI := api
+	var fault *mixedAdmissionReadbackRelay
+	if dropReceipt {
+		fault = startMixedAdmissionReadbackRelay(t, api, revision)
+		releaseAPI = fault.api
+	}
 	workers := rolloutWorkerProcessStarter(t, dsn, pitrWorkerProfile(t, gate.primary), "short", target.hosts, handler)
 	stopOriginal := workers(binary, "dispatch", "cmp-mixed-failover-original")
 	waitCapacityWorker(t, source, "cmp-mixed-failover-original", true)
@@ -73,12 +88,16 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	policy := rolloutProject + "/cloud-accounts/" + target.provider + "/operation-rollout"
 	allowed := fmt.Sprintf(`{"rules":[{"region":%q,"action":"start"},{"region":%q,"action":"stop"}]}`, target.region, target.region)
 	setRolloutAccount(t, admin, http.MethodPut, policy, `"0"`, allowed)
-	admissions := measureMixedFailoverAdmissions(t, binary, revision, api, target)
+	admissions := measureMixedFailoverAdmissions(t, binary, revision, releaseAPI, target, dropReceipt)
 	confirmed := readWorkerLossReceipt(t, api, mixedFailoverConfirmedKey)
 	waitPITRDone(t, writer, confirmed.ID)
 	deliveryID := assertPITREvidence(t, replica, confirmed.ID, "succeeded", "done", true)
 	critical := readWorkerLossReceipt(t, api, mixedFailoverApplyingKey)
-	admissions.client.receiptTimes(t, confirmed.ID, critical.ID)
+	if fault == nil {
+		admissions.client.receiptTimes(t, confirmed.ID, critical.ID)
+	} else {
+		fault.assertDropped(t, admissions.client.output, confirmed.ID, critical)
+	}
 	waitLossStage(t, gate.firstEffect, "provider effect before database loss", 8*time.Second)
 	owner, leaseUntil := readWorkerLossLease(t, replica, critical.ID)
 	assertPITREvidence(t, replica, critical.ID, "applying", "leased", false)
@@ -157,6 +176,9 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	if err := writer.QueryRowContext(t.Context(), "SELECT count(*) FROM cmp_instance_operations WHERE idempotency_key LIKE 'failover-retry-%'").Scan(&accepted); err != nil || accepted != 0 {
 		t.Fatalf("failed or frozen requests persisted operations: count=%d error=%v", accepted, err)
 	}
+	if fault != nil {
+		admissions.reconciliation = fault.reconcile(t, binary, revision, admissions, critical)
+	}
 	thaw := reviewMixedFailoverThaw(t, binary, dsn, receiver, admissions, fence, confirmed.ID, critical.ID)
 	thaw.assertBlocked(t, critical.ID)
 	stopObserver := workers(binary, "observe-only", "cmp-mixed-failover-observer")
@@ -214,7 +236,7 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	}
 	thawedAt := thaw.commit(t, api)
 	material.thaw = thaw.proof
-	checkMixedFailoverRelease(t, binary, revision, api, target, material, mixedFailoverTimeline{
+	checkMixedFailoverRelease(t, binary, revision, releaseAPI, target, material, mixedFailoverTimeline{
 		frozen: frozenAt, point: recoveryPoint, disrupted: disruptedAt, fenced: fencedAt,
 		writable: writableAt, ready: readyAt, settled: settledAt, thawed: thawedAt,
 		confirmed: workerLossAnchor(confirmedEvent), dispatch: workerLossAnchor(dispatchEvent), terminal: workerLossAnchor(observation["succeeded"]),

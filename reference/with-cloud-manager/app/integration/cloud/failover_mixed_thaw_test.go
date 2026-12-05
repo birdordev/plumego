@@ -54,7 +54,7 @@ func reviewMixedFailoverThaw(t *testing.T, binary, dsn string, receiver pitrEven
 	fence operations.RecoveryFence, confirmed, applying string,
 ) mixedFailoverThaw {
 	t.Helper()
-	review := marshalReclaimReleaseJSON(t, map[string]any{
+	document := map[string]any{
 		"version": 1, "generation": fence.Generation, "freeze_evidence_ref": fence.FreezeEvidence,
 		"evidence_ref": mixedFailoverThawRef, "cutoff_at": fence.CutoffAt, "coverage_from": admissions.from,
 		"require_archive_resource_binding": true,
@@ -62,21 +62,42 @@ func reviewMixedFailoverThaw(t *testing.T, binary, dsn string, receiver pitrEven
 			{"operation_id": confirmed, "tenant": "tenant", "project": "project", "status": "succeeded"},
 			{"operation_id": applying, "tenant": "tenant", "project": "project", "status": "succeeded"},
 		},
-	})
-	// 保留受理报告对象原文，包含对象内部空白及字段顺序。
+	}
+	version := operations.RecoveryProofVersion
 	client := bytes.TrimSpace(admissions.client.output)
-	review = bytes.Join([][]byte{bytes.TrimSuffix(review, []byte("}")), []byte(`,"client_reports":[`), client, []byte("]}")}, nil)
+	if admissions.reconciliation != nil {
+		version = operations.RecoveryProofReconciliationVersion
+		document["reconciliations"] = []map[string]string{{
+			"workload": string(admissions.client.input), "client_report": string(admissions.client.output),
+			"reconciliation": string(admissions.reconciliation),
+		}}
+	}
+	review := marshalReclaimReleaseJSON(t, document)
+	if admissions.reconciliation == nil {
+		// 保留受理报告对象原文，包含对象内部空白及字段顺序。
+		review = bytes.Join([][]byte{bytes.TrimSuffix(review, []byte("}")), []byte(`,"client_reports":[`), client, []byte("]}")}, nil)
+	}
 	var draft bytes.Buffer
 	if err := commands.RunAdmissionArchiveProof(t.Context(), delivery.NewAdmissionArchive(receiver.db), pitrArchiveSource,
 		bytes.NewReader(review), &draft); err != nil {
 		t.Fatalf("独立归档无法生成恢复证明: %v", err)
 	}
 	var proof operations.RecoveryProof
-	clientDigest := sha256.Sum256(client)
 	if err := json.Unmarshal(draft.Bytes(), &proof); err != nil || proof.Validate() != nil ||
-		proof.Version != operations.RecoveryProofVersion || proof.Generation != fence.Generation || len(proof.ExpectedOperations) != 2 ||
-		len(proof.ClientReportSHA256) != 1 || proof.ClientReportSHA256[0] != hex.EncodeToString(clientDigest[:]) {
+		proof.Version != version || proof.Generation != fence.Generation || len(proof.ExpectedOperations) != 2 {
 		t.Fatalf("恢复证明未绑定原始受理报告和两个目标: %v %s", err, draft.Bytes())
+	}
+	if admissions.reconciliation == nil {
+		clientDigest := sha256.Sum256(client)
+		if len(proof.ClientReportSHA256) != 1 || proof.ClientReportSHA256[0] != hex.EncodeToString(clientDigest[:]) {
+			t.Fatal("第 3 版恢复证明未绑定客户端报告原文")
+		}
+	} else {
+		readbackDigest := sha256.Sum256(admissions.reconciliation)
+		if len(proof.AdmissionReconciliationSHA256) != 1 || proof.AdmissionReconciliationSHA256[0] != hex.EncodeToString(readbackDigest[:]) ||
+			len(proof.ClientReportSHA256) != 0 {
+			t.Fatal("第 4 版解冻证明未绑定原始回查报告")
+		}
 	}
 	pub, key, err := ed25519.GenerateKey(nil)
 	if err != nil {

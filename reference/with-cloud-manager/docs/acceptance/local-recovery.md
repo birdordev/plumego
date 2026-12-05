@@ -210,6 +210,22 @@ CLOUD_MANAGER_TEST_MIXED_FAILOVER_BINARY=/absolute/path/candidate/cloud-manager 
 
 在 4 CPU 的断网 Linux arm64 容器中以 PostgreSQL 17 并行运行三家演练。每家完成 400 次查询尝试，健康阶段查询 p95 的最大值为 17.18–17.66 毫秒。切换至受保护的 API 就绪耗时 4.187–4.189 秒，就绪至只读结算耗时 86.079–86.083 秒，包含等待原租约自然到期。三份签名均核对了故障前的两笔受理、恢复后终态和实际解冻证明。各修改一笔归档确认时间或改写解冻证明原文后重新签名，共六份材料均被拒绝。
 
+### 主备切换后回查断连受理
+
+沿用上述候选二进制和同步主备环境，执行以下演练。
+
+```sh
+CLOUD_MANAGER_TEST_MIXED_FAILOVER_BINARY=/absolute/path/candidate/cloud-manager \
+  go test -count=1 -timeout=180s -parallel=3 ./app/integration/cloud \
+  -run '^TestAcceptancePriorityCloudDatabaseFailoverWithLostAdmission$' -v
+```
+
+每家云提交两笔操作。回环代理确认第二笔已获得候选 API 的备库核验 202 后，在转发任何响应字节前断开客户端连接。原负载报告保留该笔的 `unknown` 状态，归档继续独立接收首次受理。切换完成并重建替代备库后，候选 CLI 用同一入口、原清单、原报告和指定的 API 构建执行 `reconcile-admission`。代理须只观测到两次 GET，分别回查原幂等键和操作详情。回查须保留原操作 ID、受理时间和目标，整个过程不重发 POST。
+
+审阅用同一原始回查报告生成第 4 版解冻证明。只读结算前拒绝解冻，终态对账通过后用原签名解除数据库冻结。发布签名核验新主库内已提交的解冻摘要及 `admission_reconciliation_verified`，并逐笔核对原始归档和结算结果。仅改动回查报告外围空白，或将归档确认改到解冻之后，即使重新签名也须失败。断连的受理不纳入故障前客户端已收到 202 的覆盖率。
+
+在 4 CPU 的断网 Linux arm64 容器中以 PostgreSQL 17 并行运行三家演练。每家完成 400 次查询尝试，健康阶段查询 p95 的最大值为 16.72–18.11 毫秒，受保护的 API 就绪耗时 4.142–4.164 秒。三份原始发布签名通过，两类改动重新签名后共六份材料均被拒绝。
+
 ## PostgreSQL 时间点恢复演练
 
 在仓库根目录运行 `make cloud-manager-console`。使用支持 Unix 套接字的非 root 环境，将同一 PostgreSQL 主版本的 `initdb`、`pg_ctl` 和 `pg_basebackup` 加入 PATH。进入云管模块后运行以下命令。演练只连接自行创建的临时 PostgreSQL 集群，远端状态由本地签名 TLS 夹具保存。
