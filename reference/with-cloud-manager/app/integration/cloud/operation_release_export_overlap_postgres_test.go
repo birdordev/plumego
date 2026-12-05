@@ -108,9 +108,7 @@ func exerciseSignedExportPublicationOverlap(t *testing.T, activeAccounts int, ta
 	csvPhase.awaitExports(t, ctx)
 	close(csvAccepted)
 	cmdbPhase.awaitExports(t, ctx)
-	for _, scope := range scopes {
-		publishSignedOverlapScan(t, db, scope.fixture, scope.parked, &rawLogs)
-	}
+	publishSignedOverlapScans(t, db, scopes, &rawLogs)
 	close(csvPhase.release)
 	close(cmdbPhase.release)
 	select {
@@ -129,7 +127,7 @@ func exerciseSignedExportPublicationOverlap(t *testing.T, activeAccounts int, ta
 
 	ops := signedOverlapOperations(t, db, active, accepted.operationIDs(t, len(active)))
 	until := capacityDatabaseTime(t, db).Truncate(time.Microsecond)
-	capacity.DispatchLog = overlapControllerArchive(t, rawLogs.Bytes(), revision, "", len(scopes))
+	capacity.DispatchLog = overlapControllerArchive(t, rawLogs.Bytes(), revision, "", len(scopes)+1)
 	if len(active) < len(scopes) {
 		assertSignedOverlapMissingOperationProviders(t, server, capacity, ops[0].Operation, until)
 		capacity.RequireOperationProviderCoverage = false
@@ -137,8 +135,11 @@ func exerciseSignedExportPublicationOverlap(t *testing.T, activeAccounts int, ta
 		return
 	}
 	assertSignedOverlapRelease(t, server, capacity, ops, until, "", "", len(scopes))
+	if len(scopes) > 1 {
+		assertSignedOverlapPeerPressureRejected(t, server, capacity, ops, until)
+	}
 	omitted := scopes[len(scopes)-1].fixture.provider
-	capacity.DispatchLog = overlapControllerArchive(t, rawLogs.Bytes(), revision, omitted, len(scopes))
+	capacity.DispatchLog = overlapControllerArchive(t, rawLogs.Bytes(), revision, omitted, len(scopes)+1)
 	if capacity.RequireDispatchProviderCoverage {
 		assertSignedOverlapRelease(t, server, capacity, ops, until, "inventory_dispatch_export_provider_coverage_missing", omitted, len(scopes)-1)
 		capacity.RequireDispatchProviderCoverage = false
@@ -259,6 +260,8 @@ func seedSignedOverlapPeer(t *testing.T, db *sql.DB, fixture *powerFixture) {
 		VALUES ('export-peer','peer-account',$1,'instance',1,now()) RETURNING scope_id
 	) INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
 	SELECT scope_id,'peer-instance','peer-marker','stopped',1 FROM scope`, fixture.region)
+	pitrExec(t, db, `INSERT INTO cmp_inventory_schedules(tenant_id,account_id,region,kind,interval_seconds,next_at)
+		VALUES ('export-peer','peer-account',$1,'instance',60,clock_timestamp()+interval '10 minutes')`, fixture.region)
 }
 
 type signedOverlapPhase struct {
@@ -314,13 +317,28 @@ func (w *signedOverlapWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
-func publishSignedOverlapScan(t *testing.T, db *sql.DB, fixture *powerFixture, parked string, logs *bytes.Buffer) {
+func publishSignedOverlapScans(t *testing.T, db *sql.DB, scopes []signedOverlapScope, logs *bytes.Buffer) {
 	t.Helper()
-	var original int64
-	if err := db.QueryRowContext(t.Context(), `UPDATE cmp_inventory_schedules SET next_at=clock_timestamp()
-		WHERE (tenant_id,account_id,region,kind)=('tenant',$1,$2,'instance') RETURNING fence`, fixture.provider, fixture.region).Scan(&original); err != nil {
-		t.Fatal(err)
+	expected := int64(len(scopes) + 1)
+	var scheduled int64
+	if err := db.QueryRowContext(t.Context(), `WITH ready AS (
+		UPDATE cmp_inventory_schedules SET next_at=statement_timestamp() WHERE fence=0 RETURNING 1
+	) SELECT count(*) FROM ready`).Scan(&scheduled); err != nil || scheduled != expected {
+		t.Fatalf("主租户与对照租户应有 %d 项计划共同到期，实际 %d: %v", expected, scheduled, err)
 	}
+	objects := make(map[inventory.Key][]provider.Object, expected)
+	for _, scope := range scopes {
+		fixture := scope.fixture
+		status := "stopped"
+		if fixture.running.Load() {
+			status = "running"
+		}
+		key := inventory.Key{Tenant: "tenant", Account: fixture.provider, Region: fixture.region, Kind: provider.Instance}
+		objects[key] = []provider.Object{{ID: fixture.instance, Name: "fixture-instance", Status: status},
+			{ID: scope.parked, Name: "fixture-instance", Status: "stopped"}}
+	}
+	peer := inventory.Key{Tenant: "export-peer", Account: "peer-account", Region: scopes[0].fixture.region, Kind: provider.Instance}
+	objects[peer] = []provider.Object{{ID: "peer-instance", Name: "peer-marker", Status: "stopped"}}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	scan := inventory.NewStore(db).WithScanObserver(cloud.InventoryScanLogger(logs))
@@ -328,27 +346,22 @@ func publishSignedOverlapScan(t *testing.T, db *sql.DB, fixture *powerFixture, p
 	done := make(chan error, 1)
 	go func() {
 		done <- schedule.Run(ctx, func(ctx context.Context, task controller.Task) (controller.Publish, error) {
+			listed, ok := objects[task.Key]
+			if !ok {
+				return nil, fmt.Errorf("unplanned inventory scope: %+v", task.Key)
+			}
 			claim, err := scan.ClaimScheduled(ctx, task.Key, time.Minute, task.CredentialRevision, task.Lease)
 			if err != nil {
 				return nil, err
 			}
-			status := "stopped"
-			if fixture.running.Load() {
-				status = "running"
-			}
-			discovery := freshnessDiscovery{objects: []provider.Object{
-				{ID: fixture.instance, Name: "fixture-instance", Status: status},
-				{ID: parked, Name: "fixture-instance", Status: "stopped"},
-			}}
-			return nil, cloud.ScanInventoryPages(ctx, scan, claim, discovery)
+			return nil, cloud.ScanInventoryPages(ctx, scan, claim, freshnessDiscovery{objects: listed})
 		})
 	}()
 	pitrWait(t, "same-window inventory publication", func(ctx context.Context) (bool, error) {
-		var done bool
-		err := db.QueryRowContext(ctx, `SELECT fence>$3 AND lease_until IS NULL AND COALESCE(last_outcome='success',false)
-		FROM cmp_inventory_schedules WHERE (tenant_id,account_id,region,kind)=('tenant',$1,$2,'instance')`,
-			fixture.provider, fixture.region, original).Scan(&done)
-		return done, err
+		var completed int64
+		err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_inventory_schedules
+			WHERE fence>0 AND lease_until IS NULL AND last_outcome='success'`).Scan(&completed)
+		return completed == expected, err
 	})
 	stop()
 	if err := awaitManagedSchedule(t, done); err != nil {
@@ -373,11 +386,12 @@ func overlapControllerArchive(t *testing.T, raw []byte, revision, omitProvider s
 			publications++
 			var scan struct {
 				Provider string `json:"provider"`
+				Tenant   string `json:"tenant"`
 			}
 			if err := json.Unmarshal(record["scan"], &scan); err != nil || scan.Provider == "" {
 				t.Fatalf("盘点发布缺少厂商: %v", err)
 			}
-			if scan.Provider == omitProvider {
+			if scan.Tenant == "tenant" && scan.Provider == omitProvider {
 				continue
 			}
 		default:
@@ -424,6 +438,7 @@ func assertSignedOverlapRelease(t *testing.T, server *httptest.Server, capacity 
 		t.Fatalf("缺少发布的归档进入了待签流程: %v", err)
 	}
 	dispatch := verifyCapacityRelease(t, server, args, evidence, issue)
+	assertSignedOverlapPeerClaims(t, dispatch, 1, "")
 	var details struct {
 		Overlap *struct {
 			Passed  bool `json:"passed"`
@@ -543,6 +558,7 @@ func signedOverlapWorkload(t *testing.T, scopes []signedOverlapScope, activeAcco
 		inventoryScopes = append(inventoryScopes, inventory.FreshnessScopeKey{Provider: account, Account: account, Region: scope.fixture.region, Kind: "instance"})
 		dispatchCohorts = append(dispatchCohorts, map[string]any{"tenant": "tenant", "provider": account, "minimum_claims": 1, "maximum_p95_ms": 1000})
 	}
+	dispatchCohorts = append(dispatchCohorts, map[string]any{"tenant": "export-peer", "provider": fixture.provider, "minimum_claims": 1, "maximum_p95_ms": 1000})
 	operationCohorts := make([]commands.OperationLatencyGateCase, 0, activeAccounts)
 	batch := operations.BatchInput{Items: make([]operations.BatchItem, 0, activeAccounts)}
 	expected := make([]map[string]any, 0, activeAccounts)
@@ -583,6 +599,7 @@ func signedOverlapWorkload(t *testing.T, scopes []signedOverlapScope, activeAcco
 		RequireInventoryContinuity: true, RequireWorkloadAPIRevision: true, RequireExportPressure: true,
 		WorkerRevision: revision, RequireOperationResourceBinding: true, RequireOperationProviderCoverage: len(scopes) > 1,
 		RequireDispatchScopeCoverage: true, RequireDispatchScopeBinding: true, RequireDispatchControllerRevision: true,
-		RequireDispatchExportOverlap: true, RequireDispatchProviderCoverage: len(scopes) > 1, DispatchCohorts: dispatchCohorts,
+		RequireDispatchExportOverlap: true, RequireDispatchProviderCoverage: len(scopes) > 1,
+		RequireDispatchPeerClaimOverlap: true, DispatchCohorts: dispatchCohorts,
 	}
 }

@@ -105,6 +105,7 @@ type capacityReleaseFixture struct {
 	RequireDispatchControllerRevision  bool
 	RequireDispatchExportOverlap       bool
 	RequireDispatchProviderCoverage    bool
+	RequireDispatchPeerClaimOverlap    bool
 	RequireInventoryContinuity         bool
 	RequireWorkloadAPIRevision         bool
 	RequireExportPressure              bool
@@ -206,6 +207,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 				"require_scope_binding": capacity.RequireDispatchScopeBinding, "require_export_overlap": capacity.RequireDispatchExportOverlap}
 			if capacity.RequireDispatchProviderCoverage {
 				dispatch["require_export_provider_coverage"] = true
+			}
+			if capacity.RequireDispatchPeerClaimOverlap {
+				dispatch["require_peer_claim_overlap"] = true
 			}
 			checks["inventory_dispatch"] = dispatch
 		}
