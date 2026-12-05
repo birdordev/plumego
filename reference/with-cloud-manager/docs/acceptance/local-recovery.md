@@ -340,7 +340,7 @@ CLOUD_MANAGER_TEST_INVENTORY_ROLLOUT_CANDIDATE=/absolute/path/candidate/cloud-ma
 
 ## 混合负载下 Worker 进程丢失演练
 
-在 Linux 构建候选云管二进制，准备 `initdb`、`pg_ctl` 和 `pg_basebackup`，以非 root 用户运行。演练为腾讯云、阿里云和华为云各创建独立的临时 PostgreSQL，复用只连接回环地址的厂商协议 TLS 夹具。
+从干净的 Git 提交在 Linux 用 `go build -buildvcs=true` 构建候选云管二进制，准备 `initdb`、`pg_ctl` 和 `pg_basebackup`，以非 root 用户运行。演练为腾讯云、阿里云和华为云各创建独立的临时 PostgreSQL，复用只连接回环地址的厂商协议 TLS 夹具。
 
 ```sh
 CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY=/absolute/path/candidate/cloud-manager \
@@ -350,4 +350,6 @@ CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY=/absolute/path/candidate/cloud-manager \
 
 在 15 秒内每秒发出 20 次资产查询，并采样盘点新鲜度。第一个操作已经在云端夹具生效、回执尚未返回时，启动第二个 Worker，确认两者都已连接 PostgreSQL，再强制终止第一个进程。API 保持就绪，第二个 Worker 在同一负载窗口内为另一实例派发操作。使用原幂等键重试获得同一受理 ID。
 
-保留原操作的 90 秒租约直到自然到期，记录第二个 Worker 接管时点。旧租约确认应被拒，接管仅通过远端读取收敛，两台实例各产生一次预期写入，并保留终态审计和发件箱待投递记录。归档 `worker_loss_capacity` JSON，其中包含故障和派发时点、原租约到期时点、接管与结算时点，以及查询 p95、盘点采样、操作首次领取和云端收敛报告。目标沙箱使用批准规模验证同一故障场景，并核对真实账号事件与业务副作用。
+保留原操作的 90 秒租约直到自然到期，记录第二个 Worker 接管时点。旧租约确认应被拒，接管仅通过远端读取收敛，两台实例各产生一次预期写入，并保留终态审计和发件箱待投递记录。归档 `worker_loss_capacity` JSON，其中包含故障、受理回执和厂商写入的观测时点、原租约到期时点、首次接管读回与结算时点，以及写入次数、旧租约拒绝和在线事件引用。演练从候选 API 读回事件，重算事件指纹并核对两笔首次派发的 Worker 构建。原有的资产查询 p95、盘点采样、操作首次领取和云端收敛报告一并保留。目标沙箱使用批准规模验证同一故障场景，结合原始受理报告、独立归档及现场计数生成签名证据。 [Worker 减员签名合同](release.md#worker-减员与租约接管)
+
+三云用例在 4 CPU 的断网 Linux arm64 容器内用 PostgreSQL 17 并行通过。原 Worker 退出后 989–1040 毫秒观测到存活 Worker 的独立写入。原租约到期后 93–109 毫秒观察到接管首次读回，再经 58–62 毫秒核实最终结算。每家云的旧租约确认均被拒绝，接管未产生额外写入。

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type workerLossProvider struct {
@@ -19,6 +20,9 @@ type workerLossProvider struct {
 	releaseMissingResponse func()
 	releaseRecoveryRead    func()
 	killed                 atomic.Bool
+	firstEffectAt          time.Time
+	otherEffectAt          time.Time
+	recoveryReadAt         time.Time
 }
 
 func newWorkerLossProvider(t *testing.T, target rolloutPowerTarget) (*workerLossProvider, http.Handler) {
@@ -29,8 +33,14 @@ func newWorkerLossProvider(t *testing.T, target rolloutPowerTarget) (*workerLoss
 	missingResponse, recoveryRead := make(chan struct{}), make(chan struct{})
 	g.releaseMissingResponse = sync.OnceFunc(func() { close(missingResponse) })
 	g.releaseRecoveryRead = sync.OnceFunc(func() { close(recoveryRead) })
-	signalPrimary := sync.OnceFunc(func() { close(g.firstEffect) })
-	signalOther := sync.OnceFunc(func() { close(g.otherEffect) })
+	signalPrimary := sync.OnceFunc(func() {
+		g.firstEffectAt = time.Now().UTC().Truncate(time.Microsecond)
+		close(g.firstEffect)
+	})
+	signalOther := sync.OnceFunc(func() {
+		g.otherEffectAt = time.Now().UTC().Truncate(time.Microsecond)
+		close(g.otherEffect)
+	})
 	var recoverySeen atomic.Bool
 	return g, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, err := io.ReadAll(r.Body)
@@ -40,15 +50,16 @@ func newWorkerLossProvider(t *testing.T, target rolloutPowerTarget) (*workerLoss
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(data))
+		response := httptest.NewRecorder()
 		if strings.Contains(r.URL.Path, g.other.instance) || strings.Contains(r.URL.RawQuery, g.other.instance) ||
 			bytes.Contains(data, []byte(g.other.instance)) {
-			g.other.serve(t, w, r)
+			g.other.serve(t, response, r)
 			if g.other.writes.Load() != 0 {
 				signalOther()
 			}
+			writeWorkerLossFixtureResponse(t, w, response)
 			return
 		}
-		response := httptest.NewRecorder()
 		writes, reads := g.primary.writes.Load(), g.primary.reads.Load()
 		g.primary.serve(t, response, r)
 		switch {
@@ -62,6 +73,7 @@ func newWorkerLossProvider(t *testing.T, target rolloutPowerTarget) (*workerLoss
 			}
 			return
 		case g.killed.Load() && g.primary.reads.Load() > reads && recoverySeen.CompareAndSwap(false, true):
+			g.recoveryReadAt = time.Now().UTC().Truncate(time.Microsecond)
 			close(g.recoveryRead)
 			select {
 			case <-recoveryRead:
@@ -69,12 +81,17 @@ func newWorkerLossProvider(t *testing.T, target rolloutPowerTarget) (*workerLoss
 				return
 			}
 		}
-		for name, values := range response.Header() {
-			w.Header()[name] = values
-		}
-		w.WriteHeader(response.Code)
-		if _, err := w.Write(response.Body.Bytes()); err != nil {
-			t.Error("write fixture response: ", err)
-		}
+		writeWorkerLossFixtureResponse(t, w, response)
 	})
+}
+
+func writeWorkerLossFixtureResponse(t *testing.T, w http.ResponseWriter, response *httptest.ResponseRecorder) {
+	t.Helper()
+	for name, values := range response.Header() {
+		w.Header()[name] = values
+	}
+	w.WriteHeader(response.Code)
+	if _, err := w.Write(response.Body.Bytes()); err != nil {
+		t.Error("write fixture response: ", err)
+	}
 }

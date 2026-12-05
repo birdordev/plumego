@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -33,15 +35,19 @@ func TestAcceptancePriorityCloudWorkerLossUnderLoad(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Fatal("Worker loss drill requires Linux certificate-file trust")
 	}
+	revision := cleanCandidateBuildRevision(t, binary)
+	if revision == "" {
+		t.Fatal("Worker 减员演练须使用干净 Git 提交构建的候选程序")
+	}
 	for _, target := range priorityRolloutTargets() {
 		t.Run(target.provider, func(t *testing.T) {
 			t.Parallel()
-			exerciseWorkerLossUnderLoad(t, binary, target)
+			exerciseWorkerLossUnderLoad(t, binary, revision, target)
 		})
 	}
 }
 
-func exerciseWorkerLossUnderLoad(t *testing.T, binary string, target rolloutPowerTarget) {
+func exerciseWorkerLossUnderLoad(t *testing.T, binary, revision string, target rolloutPowerTarget) {
 	t.Helper()
 	primary, _, _ := newPITRClusters(t)
 	db := primary.start(t)
@@ -78,7 +84,9 @@ func exerciseWorkerLossUnderLoad(t *testing.T, binary string, target rolloutPowe
 		t.Fatal(t.Context().Err())
 	}
 	critical := submitWorkerLossPower(t, api, target, target.instance, "capacity-lost-worker")
+	lostReceiptObservedAt := capacityDatabaseTime(t, db)
 	waitLossStage(t, gate.firstEffect, "initial provider effect", 8*time.Second)
+	originalWrites := gate.primary.writes.Load()
 	oldOwner, leaseUntil := readWorkerLossLease(t, db, critical.ID)
 	assertPITREvidence(t, db, critical.ID, "applying", "leased", false)
 	keep := workers(binary, "dispatch", alive)
@@ -90,13 +98,14 @@ func exerciseWorkerLossUnderLoad(t *testing.T, binary string, target rolloutPowe
 	gate.releaseMissingResponse()
 	waitCapacityWorker(t, db, lost, false)
 	afterKill := capacityDatabaseTime(t, db)
-	if beforeKill.Before(from) || !afterKill.Before(until) || !afterKill.Before(leaseUntil) {
+	if beforeKill.Before(from) || !lostReceiptObservedAt.Before(beforeKill) || !afterKill.Before(until) || !afterKill.Before(leaseUntil) {
 		t.Fatalf("Worker loss escaped the load or live lease window: start=%s after=%s load end=%s lease=%s", beforeKill, afterKill, until, leaseUntil)
 	}
 	api.waitProbe(t, "/readyz", http.StatusOK)
 	other := submitWorkerLossPower(t, api, target, target.parked, "capacity-surviving-worker")
+	survivorReceiptObservedAt := capacityDatabaseTime(t, db)
 	waitLossStage(t, gate.otherEffect, "surviving Worker provider effect", 8*time.Second)
-	otherEffectAt := capacityDatabaseTime(t, db)
+	otherEffectAt := gate.otherEffectAt
 	if !otherEffectAt.Before(until) || other.CreatedAt.Before(afterKill) || other.ID == critical.ID {
 		t.Fatalf("surviving Worker did not process a new operation during load: accepted=%s dispatched=%s", other.CreatedAt, otherEffectAt)
 	}
@@ -132,9 +141,19 @@ func exerciseWorkerLossUnderLoad(t *testing.T, binary string, target rolloutPowe
 	})
 	assertPITREvidence(t, db, critical.ID, "succeeded", "done", true)
 	assertPITREvidence(t, db, other.ID, "succeeded", "done", true)
+	assertPITRProjection(t, db, gate.primary, "running")
+	assertPITRProjection(t, db, gate.other, "running")
 	settledAt := capacityDatabaseTime(t, db)
-	if gate.primary.writes.Load() != 1 || gate.other.writes.Load() != 1 {
+	if originalWrites != 1 || gate.primary.writes.Load() != originalWrites || gate.other.writes.Load() != 1 {
 		t.Fatalf("unexpected provider effects: original=%d independent=%d", gate.primary.writes.Load(), gate.other.writes.Load())
+	}
+	lostEvents := readWorkerLossEvents(t, api, revision, critical.ID, "applying", "observing", "succeeded")
+	survivorEvents := readWorkerLossEvents(t, api, revision, other.ID, "applying", "succeeded")
+	if gate.firstEffectAt.Before(lostEvents["applying"].RecordedAt) || gate.firstEffectAt.After(beforeKill) ||
+		otherEffectAt.Before(survivorEvents["applying"].RecordedAt) || otherEffectAt.After(survivorEvents["succeeded"].RecordedAt) ||
+		lostEvents["observing"].RecordedAt.Before(leaseUntil) || gate.recoveryReadAt.Before(lostEvents["observing"].RecordedAt) ||
+		gate.recoveryReadAt.After(lostEvents["succeeded"].RecordedAt) || lostEvents["succeeded"].RecordedAt.After(settledAt) {
+		t.Fatal("厂商时序与持久化派发、回查或结算事件不符")
 	}
 	select {
 	case result := <-assetResult:
@@ -143,9 +162,17 @@ func exerciseWorkerLossUnderLoad(t *testing.T, binary string, target rolloutPowe
 		}
 		sample := result.report.Cases[0]
 		t.Logf("asset queries during load=%d, p95=%.2fms, inventory rounds=%d", sample.Succeeded, sample.P95MS, len(result.report.Inventory.Rounds))
-		evidence := workerLossEvidence{Provider: target.provider, KillRequestedAt: beforeKill, WorkerAbsentAt: afterKill,
-			IndependentDispatchAt: otherEffectAt, OriginalLeaseUntil: leaseUntil, TakeoverAt: recoveredAt, SettledAt: settledAt,
-			LostWorkerOperation: critical.ID, IndependentOperation: other.ID, AssetReport: result.report}
+		evidence := workerLossEvidence{Provider: target.provider, Revision: revision, OriginalEffectAt: gate.firstEffectAt,
+			LostReceiptObservedAt: lostReceiptObservedAt, SurvivorReceiptObservedAt: survivorReceiptObservedAt,
+			KillRequestedAt: beforeKill, WorkerAbsentAt: afterKill, IndependentDispatchAt: otherEffectAt, OriginalLeaseUntil: leaseUntil,
+			TakeoverAt: gate.recoveryReadAt, SettledAt: settledAt, LostWorkerOperation: critical.ID, IndependentOperation: other.ID,
+			OriginalProviderWrites: originalWrites, SurvivorProviderWrites: gate.other.writes.Load(),
+			RecoveryProviderWrites: gate.primary.writes.Load() - originalWrites, OldLeaseAckRejected: true,
+			EventAnchors: map[string]workerLossEventAnchor{
+				"lost_dispatch": workerLossAnchor(lostEvents["applying"]), "lost_observation": workerLossAnchor(lostEvents["observing"]),
+				"lost_terminal": workerLossAnchor(lostEvents["succeeded"]), "survivor_dispatch": workerLossAnchor(survivorEvents["applying"]),
+				"survivor_terminal": workerLossAnchor(survivorEvents["succeeded"]),
+			}, AssetReport: result.report}
 		data, err := json.Marshal(evidence)
 		if err != nil {
 			t.Fatal(err)
@@ -159,16 +186,57 @@ func exerciseWorkerLossUnderLoad(t *testing.T, binary string, target rolloutPowe
 }
 
 type workerLossEvidence struct {
-	Provider              string                         `json:"provider"`
-	KillRequestedAt       time.Time                      `json:"kill_requested_at"`
-	WorkerAbsentAt        time.Time                      `json:"worker_absent_at"`
-	IndependentDispatchAt time.Time                      `json:"independent_dispatch_at"`
-	OriginalLeaseUntil    time.Time                      `json:"original_lease_until"`
-	TakeoverAt            time.Time                      `json:"takeover_at"`
-	SettledAt             time.Time                      `json:"settled_at"`
-	LostWorkerOperation   string                         `json:"lost_worker_operation"`
-	IndependentOperation  string                         `json:"independent_operation"`
-	AssetReport           commands.AssetCapacityEvidence `json:"asset_report"`
+	Provider                  string                           `json:"provider"`
+	Revision                  string                           `json:"revision"`
+	OriginalEffectAt          time.Time                        `json:"original_effect_at"`
+	LostReceiptObservedAt     time.Time                        `json:"lost_receipt_observed_at"`
+	SurvivorReceiptObservedAt time.Time                        `json:"survivor_receipt_observed_at"`
+	KillRequestedAt           time.Time                        `json:"kill_requested_at"`
+	WorkerAbsentAt            time.Time                        `json:"worker_absent_at"`
+	IndependentDispatchAt     time.Time                        `json:"independent_dispatch_at"`
+	OriginalLeaseUntil        time.Time                        `json:"original_lease_until"`
+	TakeoverAt                time.Time                        `json:"takeover_at"`
+	SettledAt                 time.Time                        `json:"settled_at"`
+	LostWorkerOperation       string                           `json:"lost_worker_operation"`
+	IndependentOperation      string                           `json:"independent_operation"`
+	OldLeaseAckRejected       bool                             `json:"old_lease_ack_rejected"`
+	OriginalProviderWrites    int32                            `json:"original_provider_writes"`
+	SurvivorProviderWrites    int32                            `json:"survivor_provider_writes"`
+	RecoveryProviderWrites    int32                            `json:"recovery_provider_writes"`
+	EventAnchors              map[string]workerLossEventAnchor `json:"event_anchors"`
+	AssetReport               commands.AssetCapacityEvidence   `json:"asset_report"`
+}
+
+type workerLossEventAnchor struct {
+	Sequence          string `json:"sequence"`
+	CursorFingerprint string `json:"cursor_fingerprint"`
+}
+
+func workerLossAnchor(event operations.OperationEvent) workerLossEventAnchor {
+	return workerLossEventAnchor{Sequence: strconv.FormatInt(event.Sequence, 10), CursorFingerprint: event.CursorFingerprint}
+}
+
+func readWorkerLossEvents(t *testing.T, api rolloutAPI, revision, id string, states ...string) map[string]operations.OperationEvent {
+	t.Helper()
+	page := decodeRollout[operations.EventPage](t, api, http.MethodGet, rolloutOperations+"/"+id+"/events", "", nil, http.StatusOK)
+	if page.HasMore {
+		t.Fatalf("Worker 减员演练的事件超出单页: %s", id)
+	}
+	selected := make(map[string]operations.OperationEvent, len(states))
+	for _, event := range page.Events {
+		if !slices.Contains(states, event.Status) {
+			continue
+		}
+		if _, exists := selected[event.Status]; exists || event.CursorFingerprint != event.CursorFingerprintFor(id) ||
+			(event.Status == "applying" && event.DispatchWorkerRevision != revision) {
+			t.Fatalf("Worker 减员事件重复、指纹错误或派发版本不符: %s %s", id, event.Status)
+		}
+		selected[event.Status] = event
+	}
+	if len(selected) != len(states) {
+		t.Fatalf("Worker 减员操作缺少预期的在线事件: %s %+v", id, selected)
+	}
+	return selected
 }
 
 type workerLossLoadResult struct {

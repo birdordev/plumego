@@ -24,7 +24,7 @@ func TestAcceptanceOperationStandbyIngress(t *testing.T) {
 	if binary == "" {
 		t.Skip("provide CLOUD_MANAGER_TEST_STANDBY_BINARY to run the process and ingress drill")
 	}
-	revision := standbyIngressBuildRevision(t, binary)
+	revision := cleanCandidateBuildRevision(t, binary)
 	primary, standby, _ := newPITRClusters(t)
 	source := primary.start(t)
 	cloud := seedPITRPower(t, source)
@@ -165,7 +165,7 @@ func sendStandbyIngressOperation(t *testing.T, ingress *httptest.Server, payload
 	return response
 }
 
-func standbyIngressBuildRevision(t *testing.T, binary string) string {
+func cleanCandidateBuildRevision(t *testing.T, binary string) string {
 	t.Helper()
 	info, err := buildinfo.ReadFile(binary)
 	if err != nil {
