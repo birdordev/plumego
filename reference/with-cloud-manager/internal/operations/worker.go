@@ -92,6 +92,23 @@ func (s Store) dbTime(ctx context.Context) (time.Time, error) {
 	return stamp, err
 }
 
+func operationWorkerTopics() []string {
+	return []string{
+		topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
+		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic,
+		alibabaClassicListenerRenameTopic, alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic,
+		alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic,
+		cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic,
+		huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic,
+		bucketPublicAccessBlockTopic, databaseBackupTopic, alibabaDatabaseBackupTopic, tencentDatabaseBackupTopic,
+		rdsDatabaseBackupTopic, databaseRecoveryBackupTopic, huaweiDatabaseRecoveryTopic, tencentPostgresRecoveryTopic,
+		alibabaPostgresRecoveryTopic, alibabaSQLServerRecoveryTopic, tencentSQLServerRecoveryTopic,
+		tencentSQLServerPointRecoveryTopic, tencentSQLServerSelectedRecoveryTopic, tencentSQLServerFileRecoveryTopic,
+		tencentSQLServerRegionalRecoveryTopic, tencentSQLServerRegionalPointRecoveryTopic, tencentSQLServerRegionalFileRecoveryTopic,
+		workloadRestartTopic, nodeSchedulingTopic, nodeDrainTopic, cronJobSuspensionTopic,
+	}
+}
+
 func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) {
 	claim, cancelClaim := context.WithTimeout(ctx, pgretry.QueryTimeout)
 	now, err := s.dbTime(claim)
@@ -99,10 +116,8 @@ func (s Store) step(ctx context.Context, connect ConnectOperator) (bool, error) 
 		cancelClaim()
 		return false, err
 	}
-	topics := []string{topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
-		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic, alibabaClassicListenerRenameTopic,
-		alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic, bucketPublicAccessBlockTopic, databaseBackupTopic, alibabaDatabaseBackupTopic, tencentDatabaseBackupTopic, rdsDatabaseBackupTopic, databaseRecoveryBackupTopic, huaweiDatabaseRecoveryTopic, tencentPostgresRecoveryTopic, alibabaPostgresRecoveryTopic, alibabaSQLServerRecoveryTopic, tencentSQLServerRecoveryTopic, tencentSQLServerPointRecoveryTopic, tencentSQLServerSelectedRecoveryTopic, tencentSQLServerFileRecoveryTopic, tencentSQLServerRegionalRecoveryTopic, tencentSQLServerRegionalPointRecoveryTopic, tencentSQLServerRegionalFileRecoveryTopic, workloadRestartTopic, nodeSchedulingTopic, nodeDrainTopic, cronJobSuspensionTopic}
-	tasks, err := s.reserveWorkerTask(claim, mq.ReserveOptions{Topics: topics, Limit: 1, Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
+	tasks, err := s.reserveWorkerTask(claim, mq.ReserveOptions{Topics: operationWorkerTopics(), Limit: 1,
+		Lease: 90 * time.Second, ConsumerID: rand.Text(), Now: now})
 	if claimErr := claim.Err(); claimErr != nil && errors.Is(err, sql.ErrTxDone) {
 		// 取消可能先触发 database/sql 自动回滚，再由提交返回已结束事务。
 		err = claimErr

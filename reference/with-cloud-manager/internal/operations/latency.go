@@ -108,9 +108,9 @@ const latencyCohortScopeSQL = `
 
 const latencyCohortSQL = `WITH cohort AS MATERIALIZED (
 	SELECT o.operation_id,o.account_id,o.status,o.outcome_reason,
-		CASE WHEN $17::boolean OR $18::boolean THEN o.external_id END AS external_id,
-		CASE WHEN $18::boolean THEN o.resource_kind END AS resource_kind,
-		CASE WHEN $18::boolean THEN o.volume_id END AS volume_id` + latencyCohortScopeSQL
+		CASE WHEN $10::boolean OR $11::boolean THEN o.external_id END AS external_id,
+		CASE WHEN $11::boolean THEN o.resource_kind END AS resource_kind,
+		CASE WHEN $11::boolean THEN o.volume_id END AS volume_id` + latencyCohortScopeSQL
 
 const latencyFullScopeSQL = "AND o.account_id=$5 AND o.region=$6 AND o.action=$7\n"
 
@@ -121,12 +121,12 @@ const latencyReportSQL = latencyCohortLimitSQL + `
 ), cohort_size AS (SELECT count(*) AS total FROM cohort), operation_hashes AS (
 	SELECT encode(sha256(convert_to(COALESCE(string_agg(operation_id,E'\n' ORDER BY operation_id COLLATE "C"),''),'UTF8')),'hex') AS ids,
 		encode(sha256(convert_to(COALESCE(string_agg(operation_id||':'||encode(convert_to(COALESCE(external_id,''),'UTF8'),'hex'),
-			E'\n' ORDER BY operation_id COLLATE "C") FILTER (WHERE $17::boolean),''),'UTF8')),'hex') AS targets,
+			E'\n' ORDER BY operation_id COLLATE "C") FILTER (WHERE $10::boolean),''),'UTF8')),'hex') AS targets,
 		encode(sha256(convert_to(COALESCE(string_agg(
 			encode(convert_to(operation_id,'UTF8'),'hex')||':'||encode(convert_to(resource_kind,'UTF8'),'hex')||':'||
 			encode(convert_to(COALESCE(external_id,''),'UTF8'),'hex')||':'||encode(convert_to(COALESCE(volume_id,''),'UTF8'),'hex'),
-			E'\n' ORDER BY operation_id COLLATE "C") FILTER (WHERE $18::boolean),''),'UTF8')),'hex') AS resources
-	FROM cohort WHERE $10::boolean AND (SELECT total FROM cohort_size)<$8
+			E'\n' ORDER BY operation_id COLLATE "C") FILTER (WHERE $11::boolean),''),'UTF8')),'hex') AS resources
+	FROM cohort WHERE $9::boolean AND (SELECT total FROM cohort_size)<$8
 ), timings AS (
 	SELECT a.provider,o.status,t.id IS NOT NULL AS enqueued,
 		CASE WHEN t.first_lease_at BETWEEN t.created_at AND statement_timestamp()
@@ -135,7 +135,7 @@ const latencyReportSQL = latencyCohortLimitSQL + `
 			THEN floor(extract(epoch FROM (e.succeeded_at-e.dispatched_at))*1000)::bigint END AS convergence_ms
 	FROM cohort AS o
 	JOIN cmp_cloud_accounts AS a ON (a.tenant_id,a.account_id)=($1,o.account_id)
-	LEFT JOIN cmp_operation_tasks AS t ON (t.tenant_id,t.id)=($1,o.operation_id) AND t.topic IN ($9,$11,$12,$13,$14,$15,$16,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53,$54,$55)
+	LEFT JOIN cmp_operation_tasks AS t ON (t.tenant_id,t.id)=($1,o.operation_id) AND t.topic=ANY($12::text[])
 	LEFT JOIN LATERAL (
 		SELECT first.recorded_at AS dispatched_at,
 			(SELECT recorded_at FROM cmp_instance_operation_events
@@ -149,9 +149,9 @@ const latencyReportSQL = latencyCohortLimitSQL + `
 	WHERE (SELECT total FROM cohort_size)<$8
 )
 SELECT statement_timestamp(),(SELECT total FROM cohort_size),GROUPING(provider),COALESCE(provider,''),
-	CASE WHEN $10 AND GROUPING(provider)=1 THEN (SELECT ids FROM operation_hashes) ELSE '' END,
-	CASE WHEN $17 AND GROUPING(provider)=1 THEN (SELECT targets FROM operation_hashes) ELSE '' END,
-	CASE WHEN $18 AND GROUPING(provider)=1 THEN (SELECT resources FROM operation_hashes) ELSE '' END,
+	CASE WHEN $9 AND GROUPING(provider)=1 THEN (SELECT ids FROM operation_hashes) ELSE '' END,
+	CASE WHEN $10 AND GROUPING(provider)=1 THEN (SELECT targets FROM operation_hashes) ELSE '' END,
+	CASE WHEN $11 AND GROUPING(provider)=1 THEN (SELECT resources FROM operation_hashes) ELSE '' END,
 	count(*),count(*) FILTER (WHERE enqueued),count(*) FILTER (WHERE status='succeeded'),
 	count(*) FILTER (WHERE status='failed'),count(*) FILTER (WHERE status='needs_review'),
 	count(*) FILTER (WHERE status NOT IN ('succeeded','failed','needs_review')),
@@ -171,9 +171,8 @@ func latencyQuery(filter LatencyFilter) string {
 
 func readLatency(ctx context.Context, tx *sql.Tx, actor identity.Scope, filter LatencyFilter, report *LatencyReport) (retErr error) {
 	rows, err := tx.QueryContext(ctx, latencyQuery(filter), actor.Tenant, actor.Project, filter.From, filter.Until,
-		filter.Account, filter.Region, filter.Action, LatencyLimit+1, topic, filter.OperationIDsHash, powerCorrectionTopic, deletionObservationTopic,
-		volumeObservationTopic, alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic,
-		filter.OperationTargetsHash, filter.OperationResourcesHash, alibabaClassicListenerRenameTopic, alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic, alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic, huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic, bucketPublicAccessBlockTopic, databaseBackupTopic, alibabaDatabaseBackupTopic, tencentDatabaseBackupTopic, rdsDatabaseBackupTopic, databaseRecoveryBackupTopic, huaweiDatabaseRecoveryTopic, tencentPostgresRecoveryTopic, alibabaPostgresRecoveryTopic, alibabaSQLServerRecoveryTopic, tencentSQLServerRecoveryTopic, tencentSQLServerPointRecoveryTopic, tencentSQLServerSelectedRecoveryTopic, tencentSQLServerFileRecoveryTopic, tencentSQLServerRegionalRecoveryTopic, tencentSQLServerRegionalPointRecoveryTopic, tencentSQLServerRegionalFileRecoveryTopic, workloadRestartTopic, nodeSchedulingTopic, nodeDrainTopic, cronJobSuspensionTopic)
+		filter.Account, filter.Region, filter.Action, LatencyLimit+1, filter.OperationIDsHash,
+		filter.OperationTargetsHash, filter.OperationResourcesHash, operationWorkerTopics())
 	if err != nil {
 		return err
 	}

@@ -20,9 +20,9 @@ func TestAcceptanceLatencyCohortIndexUnderHistoryGrowth(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec := func(query string) {
+	exec := func(query string, args ...any) {
 		t.Helper()
-		if _, err := db.ExecContext(ctx, query); err != nil {
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -45,6 +45,9 @@ func TestAcceptanceLatencyCohortIndexUnderHistoryGrowth(t *testing.T) {
 		FROM generate_series(1,200012) n
 		JOIN cmp_inventory_scopes s ON s.account_id=CASE WHEN n>200000 THEN 'cold' ELSE 'hot' END;
 		ANALYZE cmp_instance_operations`)
+	exec(`INSERT INTO cmp_operation_tasks (id,topic,tenant_id,priority,status,attempts,max_attempts,available_at,created_at,updated_at)
+		VALUES ('op-200001',$1,'tenant',0,'done',1,8,now(),now(),now()),
+		       ('op-200002','unrelated-topic','tenant',0,'done',1,8,now(),now(),now())`, cronJobSuspensionTopic)
 
 	exec("CREATE INDEX cmp_project_operation_latency_cohort ON cmp_instance_operations (account_id,created_at)")
 	if err := MigrateLatencyCohortIndex(ctx, db); !errors.Is(err, ErrLatencyCohortIndexConflict) {
@@ -91,8 +94,7 @@ func TestAcceptanceLatencyCohortIndexUnderHistoryGrowth(t *testing.T) {
 	var plan string
 	err = tx.QueryRowContext(ctx, `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE cmp_latency_fixture
 		('tenant','project','2026-11-10T00:00:00Z','2026-11-15T00:00:00Z','cold','ap-test','start',10001,
-		 'cmp.instance.v1',true,'cmp.instance.power-correction.v1','cmp.instance.deletion-observation.v1','cmp.instance.volume-observation.v1',
-		 'cmp.instance.alibaba-deletion-observation.v1','cmp.instance.tencent-retirement-observation.v1','cmp.instance.huawei-deletion-observation.v1',true,true)`).Scan(&plan)
+		 true,true,true,ARRAY['cmp.instance.v1'])`).Scan(&plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +129,8 @@ func TestAcceptanceLatencyCohortIndexUnderHistoryGrowth(t *testing.T) {
 	if err := readLatency(ctx, tx, identity.Scope{Tenant: "tenant", Project: "project"}, filter, &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.Summary.Accepted != 12 || report.Summary.Failed != 12 || report.Summary.Pending != 0 ||
-		len(report.Providers) != 1 || report.Providers[0].Provider != "tencent-cvm" || len(report.OperationIDsSHA256) != 64 ||
+	if report.Summary.Accepted != 12 || report.Summary.Enqueued != 1 || report.Summary.Failed != 12 || report.Summary.Pending != 0 ||
+		len(report.Providers) != 1 || report.Providers[0].Provider != "tencent-cvm" || report.Providers[0].Enqueued != 1 || len(report.OperationIDsSHA256) != 64 ||
 		len(report.OperationTargetsSHA256) != 64 || len(report.OperationResourcesSHA256) != 64 {
 		t.Fatalf("cohort report included unrelated history or lost its digest: %+v", report)
 	}

@@ -744,7 +744,7 @@ CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
 
 ## 目标环境操作时延验收
 
-发布候选前执行 `cloud-manager migrate`。在线迁移 `0182_operation_latency_cohort_index` 为同时指定账号、地域和动作的时延查询建立组合索引，保留按租户、项目及受理窗口的过滤。迁移期间已有查询可继续运行。迁移中断后可重跑。大账本回归用例 `TestAcceptanceLatencyCohortIndexUnderHistoryGrowth` 在 20 万条同项目历史下强制 PostgreSQL 使用通用预编译计划，并核对索引范围、受理统计和操作 ID 摘要。
+发布候选前执行 `cloud-manager migrate`。在线迁移 `0182_operation_latency_cohort_index` 为同时指定账号、地域和动作的时延查询建立组合索引，保留按租户、项目及受理窗口的过滤。迁移期间已有查询可继续运行。迁移中断后可重跑。大账本回归用例 `TestAcceptanceLatencyCohortIndexUnderHistoryGrowth` 在 20 万条同项目历史下强制 PostgreSQL 使用通用预编译计划，并核对索引范围、受理统计和操作摘要。入队统计使用与 Worker 领取相同的任务主题集合，在查询中绑定为一个数组参数。测试同时检查 CronJob 操作主题计入，其他主题被排除。
 
 使用目标环境的只读项目凭据，对每个已批准的厂商、账号、地域和动作声明门槛。以下为单项示例，同一窗口内可列出最多 32 个不同的账号、地域和动作组合。阈值按实际放量档案填写。
 
