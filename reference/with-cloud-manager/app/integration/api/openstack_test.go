@@ -32,6 +32,9 @@ func TestAcceptanceOpenStackScan(t *testing.T) {
 	if err := inventory.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
+	if err := cloud.MigrateController(ctx, db); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_tenants VALUES ('tenant');
 		INSERT INTO cmp_projects VALUES ('tenant','project');
 		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject) VALUES ('tenant','reader','service','fixture','reader');
