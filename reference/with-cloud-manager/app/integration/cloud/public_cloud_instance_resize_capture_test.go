@@ -119,30 +119,25 @@ func testResizeWorkerCapture(t *testing.T, f *instanceResizeFixture, source stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	workerContext, stop := context.WithCancel(ctx)
-	defer stop()
-	workerDone := make(chan error, 1)
-	go func() {
-		workerDone <- store.WithDispatchRevision(instanceResizeWorkerRevision).RunWorker(workerContext,
+	var trace, result bytes.Buffer
+	read := func(ctx context.Context) (operations.Operation, error) {
+		settled, err := ops.Get(ctx, instanceResizeReviewer, project, op.ID)
+		if err == nil && settled.Status == "observing" {
+			_, err = db.ExecContext(ctx, `UPDATE cmp_operation_tasks SET available_at=clock_timestamp()
+				WHERE id=$1 AND status='queued' AND available_at>clock_timestamp()`, op.ID)
+		}
+		return settled, err
+	}
+	run := func(ctx context.Context) error {
+		return store.WithDispatchRevision(instanceResizeWorkerRevision).RunWorker(ctx,
 			func(context.Context, identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 				return client.InstanceOperator(), nil
 			})
-	}()
-	settled := waitFixturePower(t, db, ops, project, instanceResizeReviewer, op.ID, "succeeded", true)
-	waitPITRDone(t, db, op.ID)
-	stop()
-	select {
-	case err := <-workerDone:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("resize worker did not stop")
 	}
-	var trace, result bytes.Buffer
-	if err := capture.WriteTrace(settled, &trace); err != nil {
+	if err := capture.Run(ctx, read, run, &trace); err != nil {
 		t.Fatal(err)
 	}
+	waitPITRDone(t, db, op.ID)
 	args := []string{"build-resize-evidence", project.Tenant, project.Project, "--policy", policy, "--case", target.Case}
 	if err := commands.RunOperationsClient(ctx, args, server.URL, instanceResizeReviewer, &trace, &result, server.Client().Transport); err != nil {
 		t.Fatal(err)

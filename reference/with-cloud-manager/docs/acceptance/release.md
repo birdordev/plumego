@@ -303,6 +303,14 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 在获批沙箱的同一观测窗口内采集全部变配写入和目标规格回读。用项目只读凭据生成该用例的 `raw_result`，再由审阅人随放量证据签名。
 
+候选构建的定向 Worker 可以生成 `resize-observer.json`。先提交并独立批准变配，再让该 Worker 领取指定任务，避免普通 Worker 抢先派发。它沿用变配 Worker 的数据库和厂商凭据配置，使用 `long` 或共享池。命令先比对候选 API 与连接的主库，再等待结案并自动退出。`native` 保存原生回执摘要。`audit` 在收到完整回执后模拟业务侧回执丢失，华为云保留审计关联请求 ID。超时、进入待复核或关联失败时命令返回错误，不输出证据。此方式覆盖指定 Worker 的实际请求，其他进程的写入次数由独立出口观测或厂商原件核对。
+
+```sh
+CLOUD_MANAGER_WORKER_TENANT=lab CLOUD_MANAGER_WORKER_POOL=long \
+  cloud-manager worker resize-witness lab compute "$OPERATION_ID" \
+  --policy approved-policy.json --case huawei-resize-audit > resize-observer.json
+```
+
 ```sh
 cloud-manager operations build-resize-evidence lab compute \
   --policy approved-policy.json --case huawei-resize-audit \

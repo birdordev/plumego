@@ -1,18 +1,92 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbschema"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
+
+func TestResizeWitnessAdmissionBindsCandidateAndLocalLedger(t *testing.T) {
+	c := resizeReleaseCasePair(provider.HuaweiECS, "account", "region")[0]
+	now := time.Now().UTC()
+	revision := strings.Repeat("a", 40)
+	policy := operationReleasePolicy{Tenant: "tenant", Project: "project", Revision: revision, From: now.Add(-time.Minute), Until: now.Add(time.Minute), RequireRolloutCoverage: true}
+	account := operations.AccountRollout{Account: c.Account, Provider: c.Provider, CredentialRevision: 3,
+		RolloutPolicy: operations.RolloutPolicy{Revision: 2, Rules: []operations.RolloutRule{{Region: c.Region, Action: c.Action}}}}
+	for _, scenario := range []string{"match", "wrong build", "wrong ownership", "different local binding", "rotated credentials", "disabled action", "not queued"} {
+		t.Run(scenario, func(t *testing.T) {
+			intent := operations.InstanceResizeView{CurrentType: c.InstanceResize.CurrentType, TargetType: c.InstanceResize.TargetType, OwnershipRevision: 1}
+			candidate := operations.Operation{ID: "resize", Account: c.Account, Region: c.Region, AssetID: c.Target.AssetID,
+				Status: "queued", Action: c.Action, ResourceKind: provider.Instance, InstanceResizeIntent: &intent, CreatedAt: now,
+				RolloutBinding: &operations.OperationRolloutBinding{Destination: account.Version()}}
+			local := candidate
+			current := account
+			build := revision
+			switch scenario {
+			case "wrong build":
+				build = strings.Repeat("b", 40)
+			case "wrong ownership":
+				local.InstanceResizeIntent = new(intent)
+				local.InstanceResizeIntent.OwnershipRevision++
+			case "different local binding":
+				local.RolloutBinding = nil
+			case "rotated credentials":
+				current.CredentialRevision++
+			case "disabled action":
+				current.Rules = []operations.RolloutRule{}
+			case "not queued":
+				candidate.Status = "observing"
+			}
+			capture, err := cloud.NewResizeReceiptCapture(cloud.ResizeReceiptCaptureTarget{Tenant: policy.Tenant, Project: policy.Project,
+				Operation: candidate.ID, Case: c.Name, Provider: c.Provider, Account: c.Account, Region: c.Region, PolicySHA256: strings.Repeat("c", 64),
+				ProviderVersion: c.ProviderAPIVersion, ReceiptSource: c.InstanceResize.ReceiptSource, From: policy.From, Until: policy.Until,
+				Change: provider.InstanceResize{ID: candidate.AssetID, CurrentType: intent.CurrentType, TargetType: intent.TargetType}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var data any
+				w.Header().Set(models.BuildRevisionHeader, build)
+				switch r.URL.Path {
+				case "/operations/resize":
+					data = candidate
+				case "/operation-rollout":
+					data = operations.ProjectRolloutSnapshot{Tenant: policy.Tenant, Project: policy.Project, AsOf: time.Now().UTC(),
+						Accounts: []operations.AccountRollout{current}, Recovery: &dbschema.OperationRecoveryState{}}
+				default:
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer server.Close()
+			project, err := url.Parse(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = verifyResizeWitnessAdmission(t.Context(), project, policy, c, candidate.ID, releaseFixtureToken,
+				&releaseRevisionTransport{next: server.Client().Transport, expected: revision}, capture,
+				func(context.Context) (operations.Operation, error) { return local, nil })
+			if (err == nil) != (scenario == "match") {
+				t.Fatalf("unexpected capture admission: %v", err)
+			}
+		})
+	}
+}
 
 func TestOperationReleaseRequiresApprovedInstanceResizeEvidence(t *testing.T) {
 	policy := operationReleasePolicy{RequireRolloutCoverage: true, RequireAPIRevision: true, RequireWorkerRevision: true}

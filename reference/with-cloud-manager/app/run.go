@@ -213,6 +213,10 @@ func Run(parent context.Context, args []string) (retErr error) {
 			Tenant:   os.Getenv("CLOUD_MANAGER_WORKER_TENANT"),
 			Pool:     os.Getenv("CLOUD_MANAGER_WORKER_POOL"),
 		}
+		if len(args) > 1 && args[1] == "resize-witness" {
+			return commands.RunResizeWitnessWorker(parent, db, cfg, args[2:], os.Getenv("CLOUD_MANAGER_API_URL"),
+				os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Stdout)
+		}
 		if len(args) > 1 {
 			return commands.RunReceiptWitnessWorker(parent, db, cfg, args[2:], os.Getenv("CLOUD_MANAGER_API_URL"),
 				os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Stdout)
@@ -722,7 +726,7 @@ func ValidCommand(args []string) bool {
 	case "operation-recovery":
 		return commands.ValidOperationRecoveryCommand(args[1:])
 	case "worker":
-		return len(args) == 1 || (len(args) >= 5 && args[1] == "receipt-witness")
+		return len(args) == 1 || (len(args) >= 5 && (args[1] == "receipt-witness" || args[1] == "resize-witness"))
 	case "migrate", "api", "ingress", "controller", "workload-controller", "kvm-evacuation-controller", "alert-controller", "idle-controller", "billing-pull-controller", "ticket-bridge", "sessions-purge", "inventory-events-purge":
 		return len(args) == 1
 	case "event-publisher":
