@@ -152,10 +152,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		revisionCheck = &releaseRevisionTransport{next: transport, expected: policy.Revision}
 		transport = revisionCheck
 	}
-	if bundle.Capacity != nil {
-		report.Capacity = verifyReleaseCapacity(ctx, archive, base, project, policy, *bundle.Capacity, records, token, transport)
-		report.Passed = report.Capacity.Passed
-	}
+	workerLossRequested := bundle.Capacity != nil && bundle.Capacity.WorkerLoss != nil
 	if bundle.ProjectIsolation != nil {
 		result := verifyReleaseProjectIsolation(archive, base, policy, *bundle.ProjectIsolation)
 		report.ProjectIsolation = &result
@@ -297,7 +294,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 				issues = append(issues, checked.Issue)
 			}
 		}
-		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0 || policy.RequireWorkloadConvergence ||
+		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0 || policy.RequireWorkloadConvergence || workerLossRequested ||
 			len(policy.InstanceLifecycles) != 0 || len(policy.NodeMaintenance) != 0 ||
 			(len(policy.CronJobSuspensionPairs) != 0 && c.CronJobSuspension != nil) || c.RedfishPXE != nil || c.RedfishDeployment != nil ||
 			approvedRedfishHandoffReclaim(policy, c.Name) != "") {
@@ -309,6 +306,10 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 			WorkloadRestart: restart, CronJobSuspension: cronJob, NodeDrain: drain, NodeScheduling: scheduling, RedfishPower: redfishPower, RedfishPXE: redfishPXE,
 			RedfishDeployment: redfishDeployment, ReceiptLossWitness: receiptLossWitness})
 		report.Passed = report.Passed && len(issues) == 0
+	}
+	if bundle.Capacity != nil {
+		report.Capacity = verifyReleaseCapacity(ctx, archive, base, project, policy, *bundle.Capacity, records, verifiedOperations, token, transport)
+		report.Passed = report.Passed && report.Capacity.Passed
 	}
 	releaseRedfishDeploymentCheck{project: project, token: token, transport: transport, policy: policy}.
 		verify(ctx, archive, records, verifiedOperations, &report)

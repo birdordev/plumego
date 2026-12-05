@@ -23,6 +23,7 @@ type releaseCapacityPolicy struct {
 	AdmissionWorkloadSHA256          string                                 `json:"admission_workload_sha256"`
 	InventoryDispatch                *releaseDispatchPolicy                 `json:"inventory_dispatch,omitempty"`
 	AdmissionArchive                 *releaseCapacityAdmissionArchivePolicy `json:"admission_archive,omitempty"`
+	WorkerLoss                       []releaseCapacityWorkerLossPlan        `json:"worker_loss,omitempty"`
 	RequireInventoryContinuity       bool                                   `json:"require_inventory_continuity,omitempty"`
 	RequireWorkloadAPIRevision       bool                                   `json:"require_workload_api_revision,omitempty"`
 	RequireExportPressure            bool                                   `json:"require_export_pressure,omitempty"`
@@ -37,6 +38,7 @@ func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
 		validReleaseHex(p.AssetWorkloadSHA256, 32) && validReleaseHex(p.AdmissionWorkloadSHA256, 32) &&
 		(!p.RequireExportPressure || p.RequireWorkloadAPIRevision) &&
 		(p.AdmissionArchive == nil || (p.RequireWorkloadAPIRevision && releaseIdentifier(p.AdmissionArchive.Source))) &&
+		(p.WorkerLoss == nil || (p.AdmissionArchive != nil && validCapacityWorkerLossPlans(p.WorkerLoss))) &&
 		(p.InventoryDispatch == nil || (p.InventoryDispatch.valid() &&
 			(!p.InventoryDispatch.RequireScopeBinding || p.RequireInventoryContinuity) &&
 			(p.RequireExportPressure || (!p.InventoryDispatch.RequireExportOverlap && !p.InventoryDispatch.RequirePeerClaimOverlap))))
@@ -49,6 +51,7 @@ type releaseCapacityArchive struct {
 	AdmissionReport      releaseArtifact  `json:"admission_report"`
 	InventoryDispatchLog *releaseArtifact `json:"inventory_dispatch_log,omitempty"`
 	AdmissionArchive     *releaseArtifact `json:"admission_archive,omitempty"`
+	WorkerLoss           *releaseArtifact `json:"worker_loss,omitempty"`
 }
 
 type capacityArchiveArtifact struct {
@@ -69,6 +72,9 @@ func (a *releaseCapacityArchive) artifacts() []capacityArchiveArtifact {
 	if a.AdmissionArchive != nil {
 		files = append(files, capacityArchiveArtifact{role: "admission_archive", ref: a.AdmissionArchive})
 	}
+	if a.WorkerLoss != nil {
+		files = append(files, capacityArchiveArtifact{role: "worker_loss", ref: a.WorkerLoss})
+	}
 	return files
 }
 
@@ -76,7 +82,8 @@ func (a *releaseCapacityArchive) matches(policy *releaseCapacityPolicy, allowMis
 	if a == nil || policy == nil {
 		return a == nil && policy == nil
 	}
-	if (a.InventoryDispatchLog != nil) != (policy.InventoryDispatch != nil) || (a.AdmissionArchive != nil) != (policy.AdmissionArchive != nil) {
+	if (a.InventoryDispatchLog != nil) != (policy.InventoryDispatch != nil) || (a.AdmissionArchive != nil) != (policy.AdmissionArchive != nil) ||
+		(a.WorkerLoss != nil) != (len(policy.WorkerLoss) > 0) {
 		return false
 	}
 	files := a.artifacts()
@@ -95,17 +102,18 @@ func (a *releaseCapacityArchive) matches(policy *releaseCapacityPolicy, allowMis
 }
 
 type releaseCapacityResult struct {
-	From                      time.Time                        `json:"from"`
-	Until                     time.Time                        `json:"until"`
-	Cases                     []releaseCapacityCaseResult      `json:"cases,omitempty"`
-	InventoryDispatch         *releaseDispatchResult           `json:"inventory_dispatch,omitempty"`
-	InventoryContinuity       []releaseInventoryContinuityCase `json:"inventory_continuity,omitempty"`
-	AdmissionArchive          *admissionArchiveAudit           `json:"admission_archive,omitempty"`
-	WorkloadAPIRevision       string                           `json:"workload_api_revision,omitempty"`
-	ExportPressure            *assetCapacityExportEvidence     `json:"export_pressure,omitempty"`
-	MissingOperationProviders []string                         `json:"missing_operation_providers,omitempty"`
-	Issues                    []string                         `json:"issues"`
-	Passed                    bool                             `json:"passed"`
+	From                      time.Time                         `json:"from"`
+	Until                     time.Time                         `json:"until"`
+	Cases                     []releaseCapacityCaseResult       `json:"cases,omitempty"`
+	InventoryDispatch         *releaseDispatchResult            `json:"inventory_dispatch,omitempty"`
+	InventoryContinuity       []releaseInventoryContinuityCase  `json:"inventory_continuity,omitempty"`
+	AdmissionArchive          *admissionArchiveAudit            `json:"admission_archive,omitempty"`
+	WorkerLoss                []releaseCapacityWorkerLossResult `json:"worker_loss,omitempty"`
+	WorkloadAPIRevision       string                            `json:"workload_api_revision,omitempty"`
+	ExportPressure            *assetCapacityExportEvidence      `json:"export_pressure,omitempty"`
+	MissingOperationProviders []string                          `json:"missing_operation_providers,omitempty"`
+	Issues                    []string                          `json:"issues"`
+	Passed                    bool                              `json:"passed"`
 }
 
 type releaseCapacityCaseResult struct {
@@ -119,7 +127,8 @@ type releaseCapacityCaseResult struct {
 }
 
 func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, project *url.URL, policy operationReleasePolicy,
-	files releaseCapacityArchive, records map[string]operationEvidenceRecord, token string, transport http.RoundTripper,
+	files releaseCapacityArchive, records map[string]operationEvidenceRecord, verified map[string]releaseVerifiedOperation,
+	token string, transport http.RoundTripper,
 ) *releaseCapacityResult {
 	window := policy.Capacity
 	result := &releaseCapacityResult{From: window.From.UTC(), Until: window.Until.UTC(), Issues: []string{}}
@@ -199,6 +208,14 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 	if window.AdmissionArchive != nil {
 		var issue string
 		result.AdmissionArchive, issue = verifyCapacityAdmissionArchive(archive, policy, files, admission, admissionReport)
+		if issue != "" {
+			result.Issues = append(result.Issues, issue)
+			result.Passed = false
+		}
+	}
+	if files.WorkerLoss != nil {
+		var issue string
+		result.WorkerLoss, issue = verifyCapacityWorkerLoss(archive, policy, files, admissionReport, verified)
 		if issue != "" {
 			result.Issues = append(result.Issues, issue)
 			result.Passed = false

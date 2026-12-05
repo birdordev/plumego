@@ -656,6 +656,27 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 发布核验报告包含容量窗口、各操作组数量与摘要及失败原因。原有 `cases` 继续核对终态、厂商回执和五类异常计数。签名审阅人仍需核对现场故障注入、厂商实际限额、计费和业务副作用。
 
+#### Worker 减员与租约接管
+
+把 [Worker 进程丢失演练](local-recovery.md#混合负载下-worker-进程丢失演练) 纳入发布时，启用 `require_worker_revision` 和 `capacity.admission_archive`，并为每组操作在 `capacity.worker_loss` 批准一个条目。
+
+```json
+{
+  "name": "loss-ap-guangzhou",
+  "lost_case": "original-start",
+  "survivor_case": "independent-start",
+  "maximum_survivor_dispatch_ms": 5000,
+  "maximum_takeover_lag_ms": 5000,
+  "maximum_reconciliation_ms": 5000
+}
+```
+
+两个用例须属于同一厂商、账号和地域的不同实例，均预期成功。原操作须启用 `require_receipt_loss_readback`。受理客户端须在发出终止指令前收到原操作的回执，在确认 Worker 退出后受理另一操作。存活 Worker 的独立写入须发生在同一容量窗口及原租约过期前。接管只能在租约到期后开始，借助只读回查结算原操作。
+
+证据在 `capacity.worker_loss` 使用一份 `{path, sha256}` 引用。归档对象含 `version: 1`、`tenant`、`project`、`environment`、`revision`、容量窗口 `from` 和 `until`、受理报告完整字节的 `admission_report_sha256`，以及以策略名称为键的 `cases` 对象。各条目记录 `lost_operation`、`survivor_operation`，还有 `original_effect_at`、`kill_requested_at`、`worker_absent_at`、`survivor_effect_at`、`original_lease_until`、`takeover_at`、`settled_at` 七个 UTC 时刻。`takeover_at` 取接管 Worker 的首次只读请求时间，`settled_at` 取核实终态后的观测时间。
+
+对每个条目保留原操作的 `lost_dispatch`、`lost_observation`、`lost_terminal`，以及独立操作的 `survivor_dispatch`、`survivor_terminal`。每个事件引用包含 `sequence` 字符串及 `cursor_fingerprint`，门禁用在线账本重算。现场还须证明 `old_lease_ack_rejected: true`，两项原始写入数 `original_provider_writes`、`survivor_provider_writes` 各为 1，`recovery_provider_writes` 及 `failures` 的五项异常计数均为零。正式报告逐项给出退出到独立派发、租约到期到接管、接管到结算的耗时与问题码。进程退出、旧租约拒写和厂商外部调用原始记录由签名审阅人核实。
+
 #### 负载采集时的 API 构建核验
 
 在发布策略启用顶层 `require_api_revision` 和 `capacity.require_workload_api_revision`。两份负载清单的顶层 `api_revision` 都填写策略批准的完整 Git 提交。代理须原样转发构建版本头。清单中的提交缺失或不符时，发布核验报告 `capacity_workload_api_revision_mismatch`。
