@@ -251,7 +251,8 @@ cloud-manager preflight-cloud lab compute < approved-k3s.json > k3s-preflight.js
     {"kind":"kubernetes-namespace-policies","minimum_objects":0},
     {"kind":"kubernetes-workload-policies","minimum_objects":0},
     {"kind":"kubernetes-network-policies","minimum_objects":0},
-    {"kind":"kubernetes-storage-classes","minimum_objects":0}
+    {"kind":"kubernetes-storage-classes","minimum_objects":0},
+    {"kind":"kubernetes-volume-snapshots","minimum_objects":0}
   ]
 }
 ```
@@ -262,7 +263,7 @@ cloud-manager preflight-cloud lab compute < approved-k3s.json > k3s-preflight.js
 
 签名核验按批准清单校验专项的顺序、数量、明确的对象计数和最低数量要求。门禁通过主库绑定接口复核账号仍归当前项目、凭据代次和绑定指纹一致。只读账号可直接验收。 [各专项的读取身份与权限](../resources/kubernetes.md#自建-kubernetes-和-k3s)
 
-临时集群可运行现场验收夹具，在同一 Kubernetes API Server 上核对只读预检、定时执行和项目快照。 [基础专项盘点现场验收](kubernetes.md#在临时集群验证六类专项盘点) · [网络策略现场验收](kubernetes.md#在临时集群验证网络策略) · [存储类现场验收](kubernetes.md#在临时集群验证存储类)
+临时集群可运行现场验收夹具，在同一 Kubernetes API Server 上核对只读预检、定时执行和项目快照。 [基础专项盘点现场验收](kubernetes.md#在临时集群验证六类专项盘点) · [网络策略现场验收](kubernetes.md#在临时集群验证网络策略) · [存储类现场验收](kubernetes.md#在临时集群验证存储类) · [CSI 卷快照现场验收](kubernetes.md#在临时集群验证-csi-卷快照)
 
 ### 已纳管范围采样
 

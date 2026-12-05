@@ -31,6 +31,51 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_INVENTORY_FIXTURE="$fixture" \
 
 生成器将短时令牌和对应 ServiceAccount UID 保存在私有目录，标准输出为夹具文件路径。测试运行实际预检和定时盘点，核对实时 RBAC 拒绝、PVC 与 PV 绑定、Service 及 Ingress 的端口和就绪后端、ResourceQuota、LimitRange、HPA、PDB，以及站点新鲜度和共享项目隔离。验收结束后清理专用集群、测试数据库和私有目录。 [专项预检清单格式](inventory-and-capacity.md#专项盘点预检)
 
+## 在临时集群验证 CSI 卷快照
+
+准备独立 PostgreSQL 和绑定到回环 HTTPS 的专用 Kubernetes/K3s 集群。应用 external-snapshotter `v8.4.0` 的 SnapshotClass、SnapshotContent 和 Snapshot CRD，等待三者建立后应用 [卷快照验收清单](../../app/integration/cloud/testdata/kubernetes-site-volume-snapshots.yaml)。清单创建基础读取和快照读取身份，以及白名单内外的测试对象。 [官方 CRD](https://github.com/kubernetes-csi/external-snapshotter/tree/v8.4.0/client/config/crd)
+
+在云管模块目录执行以下命令。先设置 `CLOUD_MANAGER_TEST_DATABASE_URL` 和指向临时集群的 `KUBERNETES_TEST_KUBECONFIG`。
+
+```sh
+fixture_dir=$(mktemp -d)
+kubectl_live() {
+  kubectl --kubeconfig "$KUBERNETES_TEST_KUBECONFIG" --cache-dir "$fixture_dir/cache" "$@"
+}
+kubectl_live apply -f app/integration/cloud/testdata/kubernetes-site-volume-snapshots.yaml
+namespace=cmp-k3s-acceptance
+snapshot_uid=$(kubectl_live -n "$namespace" get volumesnapshot cmp-seeded-snapshot -o jsonpath='{.metadata.uid}')
+cat <<EOF | kubectl_live apply -f -
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotContent
+metadata:
+  name: cmp-seeded-content
+spec:
+  driver: test.csi.example
+  deletionPolicy: Retain
+  source:
+    snapshotHandle: fixture-csi-private-handle-error
+  volumeSnapshotRef:
+    name: cmp-seeded-snapshot
+    namespace: $namespace
+    uid: $snapshot_uid
+EOF
+kubectl_live patch --subresource=status volumesnapshotcontent cmp-seeded-content --type=merge \
+  -p '{"status":{"readyToUse":true,"restoreSize":4294967296,"snapshotHandle":"fixture-csi-private-handle-error"}}'
+for snapshot in cmp-seeded-snapshot cmp-unverified-snapshot; do
+  kubectl_live -n "$namespace" patch --subresource=status volumesnapshot "$snapshot" --type=merge \
+    -p '{"status":{"boundVolumeSnapshotContentName":"cmp-seeded-content","readyToUse":true,"restoreSize":"4Gi"}}'
+done
+kubectl_live -n "$namespace" patch --subresource=status volumesnapshot cmp-seeded-snapshot --type=merge \
+  -p '{"status":{"restoreSize":4294967296}}'
+fixture=$(python3 app/integration/cloud/testdata/kubernetes-site-inventory-fixture.py \
+  "$KUBERNETES_TEST_KUBECONFIG" "$fixture_dir/credentials" --only-volume-snapshots)
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_VOLUME_SNAPSHOTS_FIXTURE="$fixture" \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteVolumeSnapshots$' -v
+```
+
+测试核对基础身份的读权限拒绝、独立读身份的探测与定时采集、白名单外对象排除、真实 API 对错绑对象的安全投影和项目隔离。此用例通过状态子资源注入可观测回报。目标 CSI 驱动上的数据恢复需要使用真实卷快照和恢复后的内容校验。结束后清理临时集群、数据库和夹具目录。
+
 ## 在临时集群验证存储类
 
 使用专用回环 HTTPS Kubernetes/K3s 集群和隔离 PostgreSQL。部署 [StorageClass 验收清单](../../app/integration/cloud/testdata/kubernetes-site-storage-classes.yaml) 并签发基础与专项两个读取身份。验收端点、凭据和原始 API 结果按临时集群生命周期保留。

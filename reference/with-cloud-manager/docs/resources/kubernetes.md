@@ -236,6 +236,24 @@ cloud-manager assets cluster-workload-policies TENANT PROJECT CLUSTER_UID \
   --account ACCOUNT --region SITE --limit 50
 ```
 
+### 自建 Kubernetes / K3s CSI 卷快照盘点
+
+应用迁移 `0366_kubernetes_site_volume_snapshots`，升级 API、CLI、控制台和普通盘点控制器。目标集群须提供 `snapshot.storage.k8s.io/v1`。在站点私有配置中设置 `"volume_snapshot_reader": "/run/secrets/cloud-manager/volume-snapshot-reader.json"`。独立文件使用 `cloud_identity`、`credential_revision` 和 `bearer_token` 或 `bearer_token_file`，可通过 `service_account` 固定读取身份。 [CSI 卷快照](https://kubernetes.io/docs/concepts/storage/volume-snapshots/)
+
+读取身份需要锚点命名空间的 `get`、白名单命名空间中 `volumesnapshots` 的 `list`、以及受管快照引用的 `volumesnapshotcontents` 的集群级 `get`。已知内容名时可用 `resourceNames` 限制读取范围。动态快照的内容名随对象生成，配置读取策略时须覆盖这些名称。内容按快照的已绑定引用逐条读取。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) · [CSI 快照 API 类型](https://github.com/kubernetes-csi/external-snapshotter/blob/v8.4.0/client/apis/volumesnapshot/v1/types.go)
+
+```sh
+cloud-manager cloud-accounts schedule-add TENANT PROJECT ACCOUNT <<'JSON'
+{"kind":"kubernetes-volume-snapshots","region":"SITE","target_id":"CLUSTER_UID","enabled":true,"interval_seconds":600}
+JSON
+
+cloud-manager assets cluster-volume-snapshots TENANT PROJECT CLUSTER_UID --account ACCOUNT --region SITE
+```
+
+项目 API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/volume-snapshots?account=ACCOUNT&region=SITE`。账号归属项目可在集群资产行打开「查看 CSI 卷快照」。计划新鲜度见「机房与本地集群」。每次最多采集 512 个对象，分页绑定观测代次。卷快照列表不可用、权限拒绝、分页不一致或限流时保留上一份有效盘点，凭据代次切换会隐藏旧观测。回退控制器前先停用并排空该计划。
+
+视图包含源 PVC、快照类、报告的最小恢复容量，以及已核验内容的名称、驱动和删除策略。容量以文本传输，兼容 Kubernetes 返回的数量字符串与整数字节数。内容回链须匹配快照的命名空间、名称与 UID。内容缺失或回链不符时标记为绑定未核验。双方均报告 `readyToUse`、内容已绑定且快照无删除或报错状态时，显示「已报告可用」。动态快照同时需要内容状态报告有效快照句柄。原始句柄与错误详情仅由适配器解析。可用状态反映 API 声明，恢复出的数据完整性由存储后端验收。 [卷快照绑定规则](https://kubernetes.io/docs/concepts/storage/volume-snapshots/#binding) · [真实 CRD 验收步骤](../acceptance/kubernetes.md#在临时集群验证-csi-卷快照)
+
 ### 自建 Kubernetes / K3s 存储类盘点
 
 应用迁移 `0365_kubernetes_site_storage_classes`，升级 API、CLI、控制台和普通盘点控制器。完成父集群盘点后，在站点私有配置中设置 `"storage_class_reader": "/run/secrets/cloud-manager/storage-class-reader.json"`。读取配置包含 `cloud_identity`、`credential_revision` 与 `bearer_token` 或 `bearer_token_file`，并可通过 `service_account` 固定读取身份。专用身份需要锚点命名空间的 `get`，以及 `storage.k8s.io` API 组的 `storageclasses` 集群级 `list`。StorageClass 属于整个集群，命名空间白名单仍用于 PVC 等命名空间资源。 [StorageClass API](https://kubernetes.io/docs/reference/kubernetes-api/storage/storage-class-v1/) · [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)

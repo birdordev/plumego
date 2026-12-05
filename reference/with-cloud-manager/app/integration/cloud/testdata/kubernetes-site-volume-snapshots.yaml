@@ -1,0 +1,131 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cmp-k3s-acceptance-anchor
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cmp-k3s-acceptance
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cmp-k3s-acceptance-outside
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: inventory-reader
+  namespace: cmp-k3s-acceptance
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: volume-snapshot-reader
+  namespace: cmp-k3s-acceptance
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cmp-volume-snapshot-anchor-reader
+rules:
+  - apiGroups: ['']
+    resources: ['namespaces']
+    resourceNames: ['cmp-k3s-acceptance-anchor']
+    verbs: ['get']
+  - nonResourceURLs: ['/version']
+    verbs: ['get']
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cmp-volume-snapshot-anchor-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cmp-volume-snapshot-anchor-reader
+subjects:
+  - {kind: ServiceAccount, name: inventory-reader, namespace: cmp-k3s-acceptance}
+  - {kind: ServiceAccount, name: volume-snapshot-reader, namespace: cmp-k3s-acceptance}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cmp-volume-snapshot-list
+  namespace: cmp-k3s-acceptance
+rules:
+  - apiGroups: ['snapshot.storage.k8s.io']
+    resources: ['volumesnapshots']
+    verbs: ['list']
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cmp-volume-snapshot-list
+  namespace: cmp-k3s-acceptance
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cmp-volume-snapshot-list
+subjects:
+  - {kind: ServiceAccount, name: volume-snapshot-reader, namespace: cmp-k3s-acceptance}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cmp-volume-snapshot-content-get
+rules:
+  - apiGroups: ['snapshot.storage.k8s.io']
+    resources: ['volumesnapshotcontents']
+    resourceNames: ['cmp-seeded-content']
+    verbs: ['get']
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cmp-volume-snapshot-content-get
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cmp-volume-snapshot-content-get
+subjects:
+  - {kind: ServiceAccount, name: volume-snapshot-reader, namespace: cmp-k3s-acceptance}
+---
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshot
+metadata:
+  name: cmp-dynamic-snapshot
+  namespace: cmp-k3s-acceptance
+spec:
+  source:
+    persistentVolumeClaimName: fixture-unbound-claim
+---
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshot
+metadata:
+  name: cmp-seeded-snapshot
+  namespace: cmp-k3s-acceptance
+spec:
+  source:
+    volumeSnapshotContentName: cmp-seeded-content
+---
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshot
+metadata:
+  name: cmp-unverified-snapshot
+  namespace: cmp-k3s-acceptance
+spec:
+  source:
+    volumeSnapshotContentName: cmp-seeded-content
+---
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshot
+metadata:
+  name: cmp-outside-snapshot
+  namespace: cmp-k3s-acceptance-outside
+spec:
+  source:
+    persistentVolumeClaimName: fixture-outside-claim

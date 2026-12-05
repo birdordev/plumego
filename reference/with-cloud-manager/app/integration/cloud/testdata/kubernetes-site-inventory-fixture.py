@@ -106,9 +106,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kubeconfig", type=Path, help="专用回环集群的 kubeconfig")
     parser.add_argument("directory", type=Path, help="尚未创建的私有输出目录")
-    parser.add_argument("--only-storage-classes", action="store_true", help="仅签发基础盘点及存储类读取身份")
+    specialty = parser.add_mutually_exclusive_group()
+    specialty.add_argument("--only-storage-classes", action="store_true", help="仅签发基础盘点及存储类读取身份")
+    specialty.add_argument("--only-volume-snapshots", action="store_true", help="仅签发基础盘点及卷快照读取身份")
     args = parser.parse_args()
-    readers = {"storage_class_reader": "storage-class-reader"} if args.only_storage_classes else READERS
+    readers = READERS
+    if args.only_storage_classes:
+        readers = {"storage_class_reader": "storage-class-reader"}
+    elif args.only_volume_snapshots:
+        readers = {"volume_snapshot_reader": "volume-snapshot-reader"}
 
     kubeconfig = args.kubeconfig.resolve()
     directory = args.directory.resolve()

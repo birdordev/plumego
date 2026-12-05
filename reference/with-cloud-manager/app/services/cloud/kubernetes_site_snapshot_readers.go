@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"context"
+	"database/sql"
 
 	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/provider"
@@ -27,6 +28,8 @@ func (profile KubernetesSiteProfile) snapshotReader(kind provider.Kind) siteSnap
 	switch kind {
 	case controller.NodeScheduleKind:
 		return siteSnapshotReader{profile.NodeReader, provider.MaxClusterNodes, siteSnapshotCount((*kubernetes.Site).ReadClusterNodes)}
+	case controller.VolumeSnapshotScheduleKind:
+		return siteSnapshotReader{profile.VolumeSnapshotReader, provider.MaxClusterVolumeSnapshots, siteSnapshotCount((*kubernetes.Site).ReadClusterVolumeSnapshots)}
 	case controller.StorageClassScheduleKind:
 		return siteSnapshotReader{profile.StorageClassReader, provider.MaxClusterStorageClasses, siteSnapshotCount((*kubernetes.Site).ReadClusterStorageClasses)}
 	case controller.ClaimScheduleKind:
@@ -64,4 +67,19 @@ func ProbeKubernetesSiteSnapshot(ctx context.Context, profile KubernetesSiteProf
 	}
 	defer client.CloseIdleConnections()
 	return reader.count(ctx, client, scope, profile.IdentityUID)
+}
+
+func connectScheduledSiteSnapshotReader(ctx context.Context, db *sql.DB, task controller.Task, path string) (*kubernetes.Site, error) {
+	profile, err := loadScheduledKubernetesSite(ctx, db, task, path)
+	if err != nil {
+		return nil, err
+	}
+	if task.TargetID != profile.IdentityUID {
+		return nil, &provider.Failure{Kind: provider.Unauthorized}
+	}
+	config, err := loadIndependentSiteReader(profile, profile.snapshotReader(provider.Kind(task.ScheduleKind)).path)
+	if err != nil {
+		return nil, err
+	}
+	return scheduledKubernetesSite(db, task, profile, config)
 }

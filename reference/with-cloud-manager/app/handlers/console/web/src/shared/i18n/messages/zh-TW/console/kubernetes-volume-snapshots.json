@@ -1,0 +1,18 @@
+{
+  "kubernetes.volume_snapshots.binding_unverified": "繫結未驗證",
+  "kubernetes.volume_snapshots.claim": "來源 PVC",
+  "kubernetes.volume_snapshots.content": "快照內容",
+  "kubernetes.volume_snapshots.deleting": "刪除中",
+  "kubernetes.volume_snapshots.deletion_policy": "刪除原則",
+  "kubernetes.volume_snapshots.driver": "CSI 驅動程式",
+  "kubernetes.volume_snapshots.error": "快照錯誤",
+  "kubernetes.volume_snapshots.loading": "正在讀取 CSI 磁碟區快照…",
+  "kubernetes.volume_snapshots.pending": "等待中",
+  "kubernetes.volume_snapshots.policy_delete": "刪除",
+  "kubernetes.volume_snapshots.policy_retain": "保留",
+  "kubernetes.volume_snapshots.ready": "已回報可用",
+  "kubernetes.volume_snapshots.restore_size": "最小還原容量",
+  "kubernetes.volume_snapshots.snapshot_class": "快照類別",
+  "kubernetes.volume_snapshots.title": "CSI 磁碟區快照",
+  "kubernetes.volume_snapshots.view": "檢視 CSI 磁碟區快照"
+}

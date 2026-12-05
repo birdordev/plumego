@@ -1,0 +1,18 @@
+{
+  "kubernetes.volume_snapshots.binding_unverified": "Binding unverified",
+  "kubernetes.volume_snapshots.claim": "Source PVC",
+  "kubernetes.volume_snapshots.content": "Snapshot content",
+  "kubernetes.volume_snapshots.deleting": "Deleting",
+  "kubernetes.volume_snapshots.deletion_policy": "Deletion policy",
+  "kubernetes.volume_snapshots.driver": "CSI driver",
+  "kubernetes.volume_snapshots.error": "Snapshot error",
+  "kubernetes.volume_snapshots.loading": "Loading CSI volume snapshots…",
+  "kubernetes.volume_snapshots.pending": "Pending",
+  "kubernetes.volume_snapshots.policy_delete": "Delete",
+  "kubernetes.volume_snapshots.policy_retain": "Retain",
+  "kubernetes.volume_snapshots.ready": "Reported ready",
+  "kubernetes.volume_snapshots.restore_size": "Minimum restore size",
+  "kubernetes.volume_snapshots.snapshot_class": "Snapshot class",
+  "kubernetes.volume_snapshots.title": "CSI volume snapshots",
+  "kubernetes.volume_snapshots.view": "View CSI volume snapshots"
+}

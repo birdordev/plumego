@@ -582,6 +582,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, controller.SiteStorageClassesMigration); err != nil {
 		return errors.New("site storage class inventory migration failed")
 	}
+	if err := dbschema.Apply(ctx, db, controller.SiteVolumeSnapshotsMigration); err != nil {
+		return errors.New("site volume snapshot inventory migration failed")
+	}
 	if err := inventory.MigrateCacheProtection(ctx, db); err != nil {
 		return errors.New("cache protection migration failed")
 	}
