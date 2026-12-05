@@ -23,6 +23,8 @@ func checksPublicCloudWriteAtSend(kind provider.Kind, action string) bool {
 		return action == createVolume || action == resizeVolume || action == releaseVolume || action == restoreSnapshot
 	case provider.Snapshot:
 		return action == createSnapshot || action == deleteSnapshot || action == rollbackSnapshot
+	case provider.Image:
+		return action == createImage || action == deleteImage
 	default:
 		return false
 	}

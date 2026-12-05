@@ -40,13 +40,14 @@ func (c *Client) PrepareImageCreation(ctx context.Context, scope provider.Scope,
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
+		sender := c.writeRequestClient()
 		switch c.name {
 		case provider.TencentCVM:
-			return c.createTencentImage(ctx, scope.Region, spec, marker)
+			return sender.createTencentImage(ctx, scope.Region, spec, marker)
 		case provider.AlibabaECS:
-			return c.createAlibabaImage(ctx, scope.Region, spec, token, marker)
+			return sender.createAlibabaImage(ctx, scope.Region, spec, token, marker)
 		default:
-			return c.createHuaweiImage(ctx, scope.Region, spec, marker)
+			return sender.createHuaweiImage(ctx, scope.Region, spec, marker)
 		}
 	}, nil
 }

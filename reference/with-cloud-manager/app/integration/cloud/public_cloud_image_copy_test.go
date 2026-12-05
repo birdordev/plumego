@@ -3,6 +3,7 @@ package cloudtest
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,17 +37,7 @@ const (
 )
 
 func TestAcceptancePublicCloudImageCopy(t *testing.T) {
-	for _, f := range []*imageCopyFixture{
-		{cloud: vpcCreationFixture{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou"}, to: "ap-shanghai", source: "img-source", target: "img-target", state: "NORMAL"},
-		{cloud: vpcCreationFixture{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou"}, to: "ap-shanghai", source: "img-source", target: "img-target", state: "NORMAL", lost: true},
-		{cloud: vpcCreationFixture{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou"}, to: "cn-shanghai", source: "m-source", target: "m-target", state: "Available", lost: true},
-		{cloud: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"}, to: "cn-east-3",
-			source: "40000000-0000-4000-8000-000000000010", target: "40000000-0000-4000-8000-000000000020", state: "active"},
-		{cloud: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"}, to: "cn-east-3",
-			source: "40000000-0000-4000-8000-000000000010", target: "40000000-0000-4000-8000-000000000020", state: "active", lost: true},
-		{cloud: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"}, to: "cn-east-3",
-			source: "40000000-0000-4000-8000-000000000010", target: "40000000-0000-4000-8000-000000000020", state: "active", rotateSource: true},
-	} {
+	for _, f := range imageCopyFixtures() {
 		name := f.cloud.vendor
 		if f.lost {
 			name += "/lost-receipt"
@@ -58,6 +49,20 @@ func TestAcceptancePublicCloudImageCopy(t *testing.T) {
 	}
 }
 
+func imageCopyFixtures() []*imageCopyFixture {
+	return []*imageCopyFixture{
+		{cloud: vpcCreationFixture{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou"}, to: "ap-shanghai", source: "img-source", target: "img-target", state: "NORMAL"},
+		{cloud: vpcCreationFixture{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou"}, to: "ap-shanghai", source: "img-source", target: "img-target", state: "NORMAL", lost: true},
+		{cloud: vpcCreationFixture{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou"}, to: "cn-shanghai", source: "m-source", target: "m-target", state: "Available", lost: true},
+		{cloud: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"}, to: "cn-east-3",
+			source: "40000000-0000-4000-8000-000000000010", target: "40000000-0000-4000-8000-000000000020", state: "active"},
+		{cloud: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"}, to: "cn-east-3",
+			source: "40000000-0000-4000-8000-000000000010", target: "40000000-0000-4000-8000-000000000020", state: "active", lost: true},
+		{cloud: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"}, to: "cn-east-3",
+			source: "40000000-0000-4000-8000-000000000010", target: "40000000-0000-4000-8000-000000000020", state: "active", rotateSource: true},
+	}
+}
+
 func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
@@ -66,31 +71,13 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 	}
 	const actor, reviewer = "fixture-image-copy-operator-token", "fixture-image-copy-reviewer-token"
 	cloud := &f.cloud
-	seedSnapshotDeletion(t, db, &snapshotDeletionFixture{vendor: cloud.vendor, region: cloud.region,
-		volume: "unused-volume", id: "unused-snapshot", class: "standard"}, cloud.remoteIdentity(), actor, reviewer)
-	seedRolloutAuditReader(t, db)
+	targetAccount, targetIdentity := seedImageCopyFixture(t, db, f, actor, reviewer)
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := db.ExecContext(ctx, query, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	targetAccount := cloud.vendor
-	targetIdentity := cloud.remoteIdentity()
-	if cloud.vendor == provider.HuaweiECS {
-		targetAccount, targetIdentity = "destination-account", cloud.account+":"+copyTargetProject
-		exec(`INSERT INTO cmp_cloud_accounts(tenant_id,account_id,project_id,provider,credential_ref,remote_identity,mode)
-			VALUES ('tenant',$1,'project',$2,'fixture/copy-target',$3,'write_enabled')`, targetAccount, cloud.vendor, targetIdentity)
-	}
-	exec(`INSERT INTO cmp_cloud_accounts(tenant_id,account_id,project_id,provider,credential_ref,remote_identity,mode)
-		VALUES ('tenant','outside','other',$1,'fixture/copy-outside','outside-identity','write_enabled')`, cloud.vendor)
-	exec(`INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
-		VALUES ('tenant',$1,$2,'image',1,now())`, cloud.vendor, cloud.region)
-	exec(`INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
-		SELECT scope_id,$1,'source image',$2,1 FROM cmp_inventory_scopes WHERE kind='image'`, f.source, f.state)
-	exec(`INSERT INTO cmp_operation_read_budgets(provider,tenant_id,account_id,region,api_class,action,min_interval_ms)
-		VALUES ($1,'tenant',$1,$2,'preflight','copy-image',2),($1,'tenant',$3,$4,'identity','copy-image',2)`,
-		cloud.vendor, cloud.region, targetAccount, f.to)
 
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host == "sts.tencentcloudapi.com" || r.Host == "sts.aliyuncs.com" {
@@ -111,27 +98,8 @@ func testPublicCloudImageCopy(t *testing.T, f *imageCopyFixture) {
 	worker, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	var enabled atomic.Bool
-	store = store.WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, check func(context.Context, bool) error) (provider.InstanceOperator, error) {
-		if binding.Provider != cloud.vendor || (binding.RemoteIdentity != cloud.remoteIdentity() && binding.RemoteIdentity != targetIdentity) {
-			return nil, identity.ErrForbidden
-		}
-		profile := publiccloud.Config{AccountID: cloud.account, Regions: []string{cloud.region, f.to}, AllowImageCopy: enabled.Load()}
-		if cloud.vendor == provider.HuaweiECS {
-			profile.Regions = []string{cloud.region}
-			profile.ProjectID, profile.IAMToken, profile.HuaweiImageCopyAgency = fixtureHuaweiProject, fixtureHuaweiIAM, copyAgency
-			if binding.RemoteIdentity == targetIdentity {
-				profile.Regions = []string{f.to}
-				profile.ProjectID, profile.IAMToken, profile.HuaweiImageCopyAgency = copyTargetProject, copyTargetToken, ""
-			}
-		} else {
-			profile.AccessKeyID, profile.AccessKeySecret, profile.SecurityToken = fixtureLaunchKey, fixtureLaunchSecret, fixtureLaunchSession
-		}
-		client, err := publiccloud.ConnectWithReadBudget(ctx, binding.Provider, profile, cloudFixtureTransport{endpoint, remote.Client().Transport}, check)
-		if err != nil {
-			return nil, err
-		}
-		return client.InstanceOperator(), nil
-	})
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
+	store = store.WithReadBudgetConnector(imageCopyFixtureConnector(f, targetIdentity, transport, enabled.Load))
 	go func() {
 		done <- store.RunWorker(worker, func(context.Context, identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			return nil, errors.New("unbudgeted image copy connector")
@@ -389,6 +357,57 @@ func imageCopyRolloutEditor(t *testing.T, api http.Handler, input operations.Ima
 				t.Fatalf("paired rule was not persisted: %s", res.Body)
 			}
 		}
+	}
+}
+
+func seedImageCopyFixture(t *testing.T, db *sql.DB, f *imageCopyFixture, actor, reviewer string) (string, string) {
+	t.Helper()
+	cloud := &f.cloud
+	seedSnapshotDeletion(t, db, &snapshotDeletionFixture{vendor: cloud.vendor, region: cloud.region,
+		volume: "unused-volume", id: "unused-snapshot", class: "standard"}, cloud.remoteIdentity(), actor, reviewer)
+	seedRolloutAuditReader(t, db)
+	targetAccount := cloud.vendor
+	targetIdentity := cloud.remoteIdentity()
+	if cloud.vendor == provider.HuaweiECS {
+		targetAccount, targetIdentity = "destination-account", cloud.account+":"+copyTargetProject
+		pitrExec(t, db, `INSERT INTO cmp_cloud_accounts(tenant_id,account_id,project_id,provider,credential_ref,remote_identity,mode)
+			VALUES ('tenant',$1,'project',$2,'fixture/copy-target',$3,'write_enabled')`, targetAccount, cloud.vendor, targetIdentity)
+	}
+	pitrExec(t, db, `INSERT INTO cmp_cloud_accounts(tenant_id,account_id,project_id,provider,credential_ref,remote_identity,mode)
+		VALUES ('tenant','outside','other',$1,'fixture/copy-outside','outside-identity','write_enabled')`, cloud.vendor)
+	pitrExec(t, db, `INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
+		VALUES ('tenant',$1,$2,'image',1,now())`, cloud.vendor, cloud.region)
+	pitrExec(t, db, `INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
+		SELECT scope_id,$1,'source image',$2,1 FROM cmp_inventory_scopes WHERE kind='image'`, f.source, f.state)
+	pitrExec(t, db, `INSERT INTO cmp_operation_read_budgets(provider,tenant_id,account_id,region,api_class,action,min_interval_ms)
+		VALUES ($1,'tenant',$1,$2,'preflight','copy-image',2),($1,'tenant',$3,$4,'identity','copy-image',2)`,
+		cloud.vendor, cloud.region, targetAccount, f.to)
+
+	return targetAccount, targetIdentity
+}
+
+func imageCopyFixtureConnector(f *imageCopyFixture, targetIdentity string, transport http.RoundTripper, enabled func() bool) operations.ConnectBudgetedOperator {
+	cloud := &f.cloud
+	return func(ctx context.Context, binding identity.CloudAccountBinding, check func(context.Context, bool) error) (provider.InstanceOperator, error) {
+		if binding.Provider != cloud.vendor || (binding.RemoteIdentity != cloud.remoteIdentity() && binding.RemoteIdentity != targetIdentity) {
+			return nil, identity.ErrForbidden
+		}
+		profile := publiccloud.Config{AccountID: cloud.account, Regions: []string{cloud.region, f.to}, AllowImageCopy: enabled()}
+		if cloud.vendor == provider.HuaweiECS {
+			profile.Regions = []string{cloud.region}
+			profile.ProjectID, profile.IAMToken, profile.HuaweiImageCopyAgency = fixtureHuaweiProject, fixtureHuaweiIAM, copyAgency
+			if binding.RemoteIdentity == targetIdentity {
+				profile.Regions = []string{f.to}
+				profile.ProjectID, profile.IAMToken, profile.HuaweiImageCopyAgency = copyTargetProject, copyTargetToken, ""
+			}
+		} else {
+			profile.AccessKeyID, profile.AccessKeySecret, profile.SecurityToken = fixtureLaunchKey, fixtureLaunchSecret, fixtureLaunchSession
+		}
+		client, err := publiccloud.ConnectWithReadBudget(ctx, binding.Provider, profile, transport, check)
+		if err != nil {
+			return nil, err
+		}
+		return client.InstanceOperator(), nil
 	}
 }
 

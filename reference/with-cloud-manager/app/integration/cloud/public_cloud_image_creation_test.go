@@ -28,18 +28,22 @@ import (
 )
 
 func TestAcceptancePublicCloudImageCreation(t *testing.T) {
-	for _, f := range []*cloudImageCreateFixture{
-		{cloud: vpcCreationFixture{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou"}, source: "ins-fixture", image: "img-fixture", stopped: "STOPPED", ready: "NORMAL"},
-		{cloud: vpcCreationFixture{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou"}, source: "i-fixture", image: "m-fixture", stopped: "Stopped", ready: "Available"},
-		{cloud: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"},
-			source: "30000000-0000-4000-8000-000000000010", image: "40000000-0000-4000-8000-000000000010", stopped: "SHUTOFF", ready: "active"},
-	} {
+	for _, f := range imageCreationFixtures() {
 		t.Run(f.cloud.vendor, func(t *testing.T) { testPublicCloudImageCreation(t, f) })
 		if f.cloud.vendor == provider.HuaweiECS {
 			lost := &cloudImageCreateFixture{cloud: vpcCreationFixture{vendor: f.cloud.vendor, account: f.cloud.account, region: f.cloud.region},
 				source: f.source, image: f.image, stopped: f.stopped, ready: f.ready, loseJob: true}
 			t.Run(f.cloud.vendor+"/lost-job", func(t *testing.T) { testPublicCloudImageCreation(t, lost) })
 		}
+	}
+}
+
+func imageCreationFixtures() []*cloudImageCreateFixture {
+	return []*cloudImageCreateFixture{
+		{cloud: vpcCreationFixture{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou"}, source: "ins-fixture", image: "img-fixture", stopped: "STOPPED", ready: "NORMAL"},
+		{cloud: vpcCreationFixture{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou"}, source: "i-fixture", image: "m-fixture", stopped: "Stopped", ready: "Available"},
+		{cloud: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"},
+			source: "30000000-0000-4000-8000-000000000010", image: "40000000-0000-4000-8000-000000000010", stopped: "SHUTOFF", ready: "active"},
 	}
 }
 

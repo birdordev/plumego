@@ -57,13 +57,14 @@ func (c *Client) PrepareImageCopy(ctx context.Context, source, destination provi
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
+		sender := c.writeRequestClient()
 		switch c.name {
 		case provider.TencentCVM:
-			return c.copyTencentImage(ctx, source.Region, destination.Region, spec)
+			return sender.copyTencentImage(ctx, source.Region, destination.Region, spec)
 		case provider.AlibabaECS:
-			return c.copyAlibabaImage(ctx, source.Region, destination.Region, spec, token, marker)
+			return sender.copyAlibabaImage(ctx, source.Region, destination.Region, spec, token, marker)
 		default:
-			return c.copyHuaweiImage(ctx, source.Region, destination.Region, target.projectName, spec, marker)
+			return sender.copyHuaweiImage(ctx, source.Region, destination.Region, target.projectName, spec, marker)
 		}
 	}, nil
 }

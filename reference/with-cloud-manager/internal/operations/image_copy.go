@@ -229,17 +229,22 @@ func (s Store) processImageCopy(ctx context.Context, task mq.Task, w work, clien
 	if !ok {
 		return false, s.endUnavailable(ctx, task, w)
 	}
-	source := target
+	sourceClient := client
 	if w.imageCopy.account != w.Account || (s.readBudget != nil && w.imageCopy.region != w.Region) {
-		connected, err := connect(ctx, operationTarget{account: w.imageCopy.account, region: w.imageCopy.region,
+		var err error
+		sourceClient, err = connect(ctx, operationTarget{account: w.imageCopy.account, region: w.imageCopy.region,
 			action: w.Action, binding: w.imageCopy.binding, preflight: w.Status == "queued"})
 		if err != nil {
 			return s.unavailableCopyConnector(ctx, task, w, err)
 		}
-		source, ok = connected.(provider.ImageCopier)
-		if !ok {
-			return false, s.endUnavailable(ctx, task, w)
-		}
+	}
+	if w.Status == "queued" {
+		// 复制写请求使用源账号发送，在选定源客户端后安装复核。
+		sourceClient = s.guardPublicCloudWrite(task, &w, sourceClient)
+	}
+	source, ok := sourceClient.(provider.ImageCopier)
+	if !ok {
+		return false, s.endUnavailable(ctx, task, w)
 	}
 	from := provider.Scope{Provider: w.imageCopy.binding.Provider, RemoteIdentity: w.imageCopy.binding.RemoteIdentity, Region: w.imageCopy.region, Kind: provider.Image}
 	to := provider.Scope{Provider: w.binding.Provider, RemoteIdentity: w.binding.RemoteIdentity, Region: w.Region, Kind: provider.Image}

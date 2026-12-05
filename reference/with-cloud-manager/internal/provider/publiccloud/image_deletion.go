@@ -44,7 +44,7 @@ func (c *Client) PrepareImageDeletion(ctx context.Context, scope provider.Scope,
 		return nil, &provider.Failure{Kind: provider.DeletionBlocked}
 	}
 	return func(ctx context.Context) (string, error) {
-		return c.deleteOwnedImage(ctx, scope.Region, id)
+		return c.writeRequestClient().deleteOwnedImage(ctx, scope.Region, id)
 	}, nil
 }
 
