@@ -32,7 +32,9 @@ func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
 	return window.Valid() && p.Until.Sub(p.From) <= 600*time.Second && !p.From.Before(from) && !p.Until.After(until) &&
 		validReleaseHex(p.AssetWorkloadSHA256, 32) && validReleaseHex(p.AdmissionWorkloadSHA256, 32) &&
 		(!p.RequireExportPressure || p.RequireWorkloadAPIRevision) &&
-		(p.InventoryDispatch == nil || (p.InventoryDispatch.valid() && (!p.InventoryDispatch.RequireScopeBinding || p.RequireInventoryContinuity)))
+		(p.InventoryDispatch == nil || (p.InventoryDispatch.valid() &&
+			(!p.InventoryDispatch.RequireScopeBinding || p.RequireInventoryContinuity) &&
+			(!p.InventoryDispatch.RequireExportOverlap || p.RequireExportPressure)))
 }
 
 type releaseCapacityArchive struct {
@@ -165,7 +167,8 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 				bindings[provider.Provider] = provider.Sample.ScopeBindingFingerprint
 			}
 		}
-		result.InventoryDispatch = verifyReleaseDispatch(ctx, archive, *window, *files.InventoryDispatchLog, assets.Inventory, policy.Tenant, policy.Revision, bindings)
+		result.InventoryDispatch = verifyReleaseDispatch(ctx, archive, *window, *files.InventoryDispatchLog, assets.Inventory,
+			policy.Tenant, policy.Revision, bindings, assetReport.ExportPressure)
 		if !result.InventoryDispatch.Passed {
 			result.Issues = append(result.Issues, "capacity_dispatch_failed")
 			result.Passed = false

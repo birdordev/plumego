@@ -14,6 +14,7 @@ type releaseDispatchPolicy struct {
 	RequireScopeCoverage      bool                    `json:"require_scope_coverage,omitempty"`
 	RequireScopeBinding       bool                    `json:"require_scope_binding,omitempty"`
 	RequireControllerRevision bool                    `json:"require_controller_revision,omitempty"`
+	RequireExportOverlap      bool                    `json:"require_export_overlap,omitempty"`
 }
 
 type releaseDispatchCohort struct {
@@ -23,7 +24,8 @@ type releaseDispatchCohort struct {
 }
 
 func (p releaseDispatchPolicy) valid() bool {
-	if len(p.Cohorts) == 0 || len(p.Cohorts) > maximumReleaseDispatchCohorts || (p.RequireScopeBinding && !p.RequireScopeCoverage) {
+	if len(p.Cohorts) == 0 || len(p.Cohorts) > maximumReleaseDispatchCohorts || (p.RequireScopeBinding && !p.RequireScopeCoverage) ||
+		(p.RequireExportOverlap && (!p.RequireControllerRevision || !p.RequireScopeBinding)) {
 		return false
 	}
 	seen := make(map[DispatchCohort]bool, len(p.Cohorts))
@@ -38,11 +40,12 @@ func (p releaseDispatchPolicy) valid() bool {
 }
 
 type releaseDispatchResult struct {
-	InputSHA256        string                        `json:"input_sha256,omitempty"`
-	ControllerRevision string                        `json:"controller_revision,omitempty"`
-	Cohorts            []releaseDispatchCohortResult `json:"cohorts,omitempty"`
-	Issue              string                        `json:"issue,omitempty"`
-	Passed             bool                          `json:"passed"`
+	InputSHA256        string                         `json:"input_sha256,omitempty"`
+	ControllerRevision string                         `json:"controller_revision,omitempty"`
+	Cohorts            []releaseDispatchCohortResult  `json:"cohorts,omitempty"`
+	ExportOverlap      *releaseInventoryExportOverlap `json:"export_overlap,omitempty"`
+	Issue              string                         `json:"issue,omitempty"`
+	Passed             bool                           `json:"passed"`
 }
 
 type releaseDispatchCohortResult struct {
@@ -61,7 +64,7 @@ type releaseDispatchScopeCoverage struct {
 }
 
 func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window releaseCapacityPolicy, artifact releaseArtifact,
-	manifest *AssetCapacityInventoryManifest, tenant, revision string, expectedBindings map[string]string,
+	manifest *AssetCapacityInventoryManifest, tenant, revision string, expectedBindings map[string]string, exports *assetCapacityExportEvidence,
 ) *releaseDispatchResult {
 	policy := window.InventoryDispatch
 	result := &releaseDispatchResult{}
@@ -152,6 +155,13 @@ func verifyReleaseDispatch(ctx context.Context, archive releaseArchive, window r
 		}
 		result.Cohorts = append(result.Cohorts, check)
 		result.Passed = result.Passed && len(check.Issues) == 0
+	}
+	if policy.RequireExportOverlap && result.Passed {
+		result.ExportOverlap = verifyInventoryExportOverlap(ctx, data, options, claims, coverage, tenant, revision, exports)
+		result.Passed = result.ExportOverlap.Passed
+		if !result.Passed {
+			result.Issue = result.ExportOverlap.Issue
+		}
 	}
 	return result
 }

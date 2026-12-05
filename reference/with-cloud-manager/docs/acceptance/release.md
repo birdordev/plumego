@@ -691,6 +691,14 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 启用 `require_scope_binding` 时，同时启用 `require_scope_coverage`、`capacity.require_inventory_continuity` 和顶层 `require_api_revision`。普通盘点控制器从领取事务读取 `schedule_id`、`credential_revision` 和 `schedule_activated_at` 并写入日志。CLI 按当前项目所属租户的批准范围重算每家厂商的 `scope-binding-v1:` 摘要，与归档采样摘要对照，实时回读也须通过盘点连续性核验。字段缺失、同范围出现多份绑定或摘要不符均报告 `inventory_dispatch_binding_unverified`。`scope_binding` 给出预期摘要、可重算的实际摘要、缺字段的领取数和冲突范围数。其他批准租户继续使用各自的领取与时延门槛。三云 PostgreSQL 与 TLS 夹具覆盖计划替换、凭据代次变化、重新启用和混合日志。
 
+#### 核对盘点发布与导出的时间重叠
+
+需要证明 CSV 和 CMDB 成功下载期间仍在发布盘点时，在 `capacity.inventory_dispatch` 设置 `require_export_overlap: true`。同时启用 `require_scope_binding`、`require_scope_coverage`、`require_controller_revision`、`capacity.require_inventory_continuity`、`capacity.require_export_pressure`、`capacity.require_workload_api_revision` 和顶层 `require_api_revision`。
+
+把同一部署的 `inventory_dispatch_claimed` 和 `inventory_scan_observation` 原始行一起放入签名的 `capacity.inventory_dispatch_log`。门禁按调度计划 ID 和租约代次匹配记录，再核对租户、厂商、账号、地域、资源类型、凭据代次和候选构建。只计入批准范围且在容量窗口内得到主库确认的发布。
+
+每项成功下载都须覆盖至少一次盘点发布。完成更新时间 `scan.publication.completed_at` 须达到该请求的开始时点，提交后的 `scan.observed_at` 须早于完成时点。重复采集同一次发布只计一次。报告在 `capacity.inventory_dispatch.export_overlap.exports` 列出每项成功下载的发布数。缺少重叠时返回 `inventory_dispatch_export_overlap_unverified`，关联字段矛盾或同一租约证据冲突时返回 `inventory_dispatch_publication_log_invalid`。采集主机与数据库须使用同步时钟。 [混合容量复现步骤](inventory-and-capacity.md#候选双副本下的查询盘点和导出联合验收)
+
 ## 目标环境操作时延验收
 
 发布候选前执行 `cloud-manager migrate`。在线迁移 `0182_operation_latency_cohort_index` 为同时指定账号、地域和动作的时延查询建立组合索引，保留按租户、项目及受理窗口的过滤。迁移期间已有查询可继续运行。迁移中断后可重跑。大账本回归用例 `TestAcceptanceLatencyCohortIndexUnderHistoryGrowth` 在 20 万条同项目历史下强制 PostgreSQL 使用通用预编译计划，并核对索引范围、受理统计和操作 ID 摘要。
