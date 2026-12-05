@@ -43,7 +43,7 @@ func (f *instanceResizeFixture) serveTencentResizeAudit(t *testing.T, w http.Res
 	for _, filter := range input.LookupAttributes {
 		filters[filter.AttributeKey] = filter.AttributeValue
 	}
-	receipt := instanceResizeReceipt
+	receipt := f.resizeReceipt()
 	if f.tencentForeignJob.Load() {
 		receipt = foreignTencentResizeReceipt
 	}

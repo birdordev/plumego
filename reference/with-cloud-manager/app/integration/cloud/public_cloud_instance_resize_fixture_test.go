@@ -24,6 +24,7 @@ const foreignTencentResizeReceipt = "fixture-concurrent-instance-resize"
 type instanceResizeFixture struct {
 	vpcCreationFixture
 	id, original, target string
+	receiptID            string
 	sends, jobReads      atomic.Int32
 	enabled, prepaid     atomic.Bool
 	written, pending     atomic.Bool
@@ -40,6 +41,13 @@ type instanceResizeFixture struct {
 	auditMarker          atomic.Pointer[string]
 	writeTime            atomic.Pointer[time.Time]
 	checkResizeDispatch  func(context.Context, string)
+}
+
+func (f *instanceResizeFixture) resizeReceipt() string {
+	if f.receiptID != "" {
+		return f.receiptID
+	}
+	return instanceResizeReceipt
 }
 
 func (f *instanceResizeFixture) handle(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -96,7 +104,7 @@ func (f *instanceResizeFixture) serveTencentResize(t *testing.T, w http.Response
 				charge = "PREPAID"
 			}
 			if f.written.Load() {
-				operation, receipt = "ResetInstancesType", instanceResizeReceipt
+				operation, receipt = "ResetInstancesType", f.resizeReceipt()
 				if f.pending.Load() {
 					operationState = "OPERATING"
 				}
@@ -136,7 +144,7 @@ func (f *instanceResizeFixture) serveTencentResize(t *testing.T, w http.Response
 			}
 			f.captureResizeDispatch(r.Context(), marker, eventAt)
 			f.recordWrite()
-			testsupport.WriteJSON(t, w, map[string]any{"Response": map[string]string{"RequestId": instanceResizeReceipt}})
+			testsupport.WriteJSON(t, w, map[string]any{"Response": map[string]string{"RequestId": f.resizeReceipt()}})
 			return true
 		}
 	}
@@ -195,7 +203,7 @@ func (f *instanceResizeFixture) serveAlibabaResize(t *testing.T, w http.Response
 			}
 			f.captureResizeDispatch(r.Context(), marker, eventAt.Unix())
 			f.recordWrite()
-			testsupport.WriteJSON(t, w, map[string]string{"RequestId": instanceResizeReceipt})
+			testsupport.WriteJSON(t, w, map[string]string{"RequestId": f.resizeReceipt()})
 			return true
 		}
 	}
@@ -257,18 +265,18 @@ func (f *instanceResizeFixture) serveHuaweiResize(t *testing.T, w http.ResponseW
 		}
 		testsupport.WriteJSON(t, w, map[string]any{"flavors": rows})
 		return true
-	case r.Method == http.MethodGet && r.URL.Path == "/v1/"+fixtureHuaweiProject+"/jobs/"+instanceResizeReceipt:
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/"+fixtureHuaweiProject+"/jobs/"+f.resizeReceipt():
 		state := "SUCCESS"
 		if f.pending.Load() {
 			state = "RUNNING"
 		}
 		f.jobReads.Add(1)
 		if jobType := f.huaweiDirectJobType.Load(); jobType != nil {
-			testsupport.WriteJSON(t, w, map[string]any{"job_id": instanceResizeReceipt, "job_type": *jobType,
+			testsupport.WriteJSON(t, w, map[string]any{"job_id": f.resizeReceipt(), "job_type": *jobType,
 				"status": state, "entities": map[string]string{"server_id": f.id}})
 			return true
 		}
-		testsupport.WriteJSON(t, w, map[string]any{"job_id": instanceResizeReceipt, "status": state,
+		testsupport.WriteJSON(t, w, map[string]any{"job_id": f.resizeReceipt(), "status": state,
 			"job_type": "resizeServer",
 			"entities": map[string]any{"sub_jobs_total": 1, "sub_jobs": []any{map[string]any{
 				"status": state, "job_type": "resizeServer", "entities": map[string]string{"server_id": f.id},
@@ -298,7 +306,7 @@ func (f *instanceResizeFixture) serveHuaweiResize(t *testing.T, w http.ResponseW
 			panic(http.ErrAbortHandler)
 		}
 		w.WriteHeader(http.StatusAccepted)
-		testsupport.WriteJSON(t, w, map[string]string{"job_id": instanceResizeReceipt})
+		testsupport.WriteJSON(t, w, map[string]string{"job_id": f.resizeReceipt()})
 		return true
 	}
 	return false

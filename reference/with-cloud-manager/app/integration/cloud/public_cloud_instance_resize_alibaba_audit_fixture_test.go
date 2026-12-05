@@ -56,7 +56,7 @@ func (f *instanceResizeFixture) serveAlibabaResizeAudit(t *testing.T, w http.Res
 		testsupport.WriteJSON(t, w, map[string]any{"Events": []any{}})
 		return true
 	}
-	request, token, next := instanceResizeReceipt, *marker, ""
+	request, token, next := f.resizeReceipt(), *marker, ""
 	if page == 1 || mode == fixtureAlibabaAuditEndlessPages || mode == fixtureAlibabaAuditCyclicCursor {
 		request, token = "fixture-other-alibaba-request", "fixture-other-alibaba-token"
 		next = fixtureAlibabaAuditCursor + strconv.Itoa(page+1)

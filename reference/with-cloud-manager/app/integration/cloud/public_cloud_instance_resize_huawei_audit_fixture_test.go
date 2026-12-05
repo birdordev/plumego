@@ -89,7 +89,7 @@ func (f *instanceResizeFixture) huaweiResizeTraceEvent(mode uint32, id, request 
 	if err != nil {
 		return nil, err
 	}
-	reply, err := json.Marshal(map[string]string{"job_id": instanceResizeReceipt, "order_id": order})
+	reply, err := json.Marshal(map[string]string{"job_id": f.resizeReceipt(), "order_id": order})
 	if err != nil {
 		return nil, err
 	}
