@@ -267,13 +267,10 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 			return s.authorizeOperationWrite(ctx, task, w)
 		})
 	}
-	if w.Status == "queued" && w.ResourceKind == provider.Instance {
-		switch w.Action {
-		case "create", "delete", retireInstance, "start", "stop", "reboot":
-			client = s.guardInstanceWrite(task, &w, client)
-			if client == nil {
-				return false, s.endUnavailable(ctx, task, w)
-			}
+	if w.Status == "queued" && checksPublicCloudWriteAtSend(w.ResourceKind, w.Action) {
+		client = s.guardPublicCloudWrite(task, &w, client)
+		if client == nil {
+			return false, s.endUnavailable(ctx, task, w)
 		}
 	}
 	if scope.Kind == provider.BareMetal {

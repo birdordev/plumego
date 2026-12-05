@@ -44,7 +44,7 @@ func testPowerAuthorizationAtSend(t *testing.T, target rolloutPowerTarget, actio
 	f.running.Store(wasRunning)
 	seedPowerDrillData(t, db, f, target.parked)
 	seedRolloutManagementReviewer(t, db)
-	seedInstanceOperationRollout(t, db, f.provider, f.region, action)
+	seedFixtureOperationRollout(t, db, f.provider, f.region, action)
 	pitrExec(t, db, `INSERT INTO cmp_instance_approval_rules VALUES ('tenant','project',$1)`, action)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	store := operations.NewStore(db)
@@ -64,7 +64,7 @@ func testPowerAuthorizationAtSend(t *testing.T, target rolloutPowerTarget, actio
 	if _, err := store.Approve(ctx, managementReviewerToken, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 		t.Fatal(err)
 	}
-	transport := instanceDispatchFixtureTransport(t, func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) })
+	transport := cloudDispatchFixtureTransport(t, func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) })
 	config := publiccloud.Config{AccountID: f.account, Regions: []string{f.region}, AllowInstancePower: true, AllowInstanceReboot: true}
 	if f.provider == provider.HuaweiECS {
 		config.ProjectID, config.IAMToken = f.project, f.token
@@ -88,7 +88,7 @@ func testPowerAuthorizationAtSend(t *testing.T, target rolloutPowerTarget, actio
 		}), nil
 	}
 	writes := func() int32 { return f.writes.Load() + f.reboots.Load() }
-	assertInstanceDispatchBlockedAtSend(t, db, op.ID, connect, writes, invalidate)
+	assertFixtureDispatchBlockedAtSend(t, db, op.ID, connect, writes, invalidate)
 	if requested.Load() != 0 || f.running.Load() != wasRunning {
 		t.Fatal("拦截后仍记录出站见证或改变了远端电源状态")
 	}

@@ -15,7 +15,18 @@ func requiresAdapterWriteGuard(w work) bool {
 		w.Action == createCacheBackup || w.Action == recoverCacheInstance || w.databaseRecovery.DestinationID != ""
 }
 
-func (s Store) guardInstanceWrite(task mq.Task, intent *work, client provider.InstanceOperator) provider.InstanceOperator {
+func checksPublicCloudWriteAtSend(kind provider.Kind, action string) bool {
+	switch kind {
+	case provider.Instance:
+		return action == "create" || action == "delete" || action == retireInstance || instancePowerAction(action) || volumeAction(action)
+	case provider.Volume:
+		return action == createVolume || action == resizeVolume || action == releaseVolume
+	default:
+		return false
+	}
+}
+
+func (s Store) guardPublicCloudWrite(task mq.Task, intent *work, client provider.InstanceOperator) provider.InstanceOperator {
 	if guard, ok := client.(provider.OperationWriteGuard); ok && publicCloudProvider(intent.binding.Provider) {
 		intent.guardWriteAtSend = true
 		return guard.WithOperationWriteGuard(func(ctx context.Context) error {

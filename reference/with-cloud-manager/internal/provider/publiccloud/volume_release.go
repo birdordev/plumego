@@ -39,7 +39,7 @@ func (c *Client) PrepareVolumeRelease(ctx context.Context, scope provider.Scope,
 		return nil, &provider.Failure{Kind: provider.DeletionBlocked}
 	}
 	return func(ctx context.Context) (string, error) {
-		return c.releaseVolume(ctx, scope.Region, target.ID)
+		return c.writeRequestClient().releaseVolume(ctx, scope.Region, target.ID)
 	}, nil
 }
 

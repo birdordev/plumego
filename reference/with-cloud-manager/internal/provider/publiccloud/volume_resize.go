@@ -48,13 +48,14 @@ func (c *Client) PrepareVolumeResize(ctx context.Context, scope provider.Scope, 
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return func(ctx context.Context) (string, error) {
+		sender := c.writeRequestClient()
 		switch c.name {
 		case provider.TencentCVM:
-			return c.resizeTencentDisk(ctx, scope.Region, change)
+			return sender.resizeTencentDisk(ctx, scope.Region, change)
 		case provider.AlibabaECS:
-			return c.resizeAlibabaDisk(ctx, scope.Region, change)
+			return sender.resizeAlibabaDisk(ctx, scope.Region, change)
 		default:
-			return c.resizeHuaweiDisk(ctx, scope.Region, change)
+			return sender.resizeHuaweiDisk(ctx, scope.Region, change)
 		}
 	}, nil
 }

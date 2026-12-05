@@ -62,13 +62,14 @@ func (c *Client) PrepareVolume(ctx context.Context, scope provider.Scope, change
 		return nil, &provider.Failure{Kind: provider.VolumeBlocked}
 	}
 	return func(ctx context.Context) (string, error) {
+		sender := c.writeRequestClient()
 		switch c.name {
 		case provider.TencentCVM:
-			return c.tencentVolumeChange(ctx, scope.Region, change)
+			return sender.tencentVolumeChange(ctx, scope.Region, change)
 		case provider.AlibabaECS:
-			return c.alibabaVolumeChange(ctx, scope.Region, change)
+			return sender.alibabaVolumeChange(ctx, scope.Region, change)
 		case provider.HuaweiECS:
-			return c.huaweiVolumeChange(ctx, scope.Region, change)
+			return sender.huaweiVolumeChange(ctx, scope.Region, change)
 		default:
 			return "", &provider.Failure{Kind: provider.Unsupported}
 		}

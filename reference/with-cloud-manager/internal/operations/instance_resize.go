@@ -138,7 +138,7 @@ func checkInstanceResize(ctx context.Context, tx *sql.Tx, w *work) error {
 
 func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, client provider.InstanceOperator, scope provider.Scope) (bool, error) {
 	if w.Status == "queued" {
-		client = s.guardInstanceWrite(task, &w, client)
+		client = s.guardPublicCloudWrite(task, &w, client)
 	}
 	resizer, ok := client.(provider.InstanceResizer)
 	if !ok {

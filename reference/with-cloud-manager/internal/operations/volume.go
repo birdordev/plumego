@@ -150,6 +150,8 @@ func (s Store) dispatchVolume(ctx context.Context, task mq.Task, w work, operato
 	requestID, callErr := send(ctx)
 	state, reason := "observing", "provider_accepted"
 	switch {
+	case errors.Is(callErr, errOperationWriteDenied):
+		state, reason = "failed", "dispatch_unavailable"
 	case provider.IsFailure(callErr, provider.VolumeBlocked):
 		state, reason = "failed", "provider_volume_precondition"
 	case callErr != nil:

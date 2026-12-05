@@ -13,16 +13,17 @@ import (
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
+	"with-cloud-manager/internal/provider/publiccloud"
 )
 
-func seedInstanceOperationRollout(t *testing.T, db *sql.DB, account, region, action string) {
+func seedFixtureOperationRollout(t *testing.T, db *sql.DB, account, region, action string) {
 	t.Helper()
 	pitrExec(t, db, `INSERT INTO cmp_account_operation_rollouts(tenant_id,account_id,revision,rules)
 		VALUES ('tenant',$1,1,jsonb_build_array(jsonb_build_object('region',$2::text,'action',$3::text)))`,
 		account, region, action)
 }
 
-func instanceDispatchFixtureTransport(t *testing.T, handler http.HandlerFunc) http.RoundTripper {
+func cloudDispatchFixtureTransport(t *testing.T, handler http.HandlerFunc) http.RoundTripper {
 	t.Helper()
 	server := httptest.NewTLSServer(handler)
 	t.Cleanup(server.Close)
@@ -33,7 +34,20 @@ func instanceDispatchFixtureTransport(t *testing.T, handler http.HandlerFunc) ht
 	return cloudFixtureTransport{endpoint, server.Client().Transport}
 }
 
-func assertInstanceDispatchBlockedAtSend(t *testing.T, db *sql.DB, id string, connect operations.ConnectBudgetedOperator,
+func cloudDispatchFixtureConnector(config publiccloud.Config, transport http.RoundTripper) operations.ConnectBudgetedOperator {
+	return func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
+		client, err := publiccloud.ConnectWithReadBudget(ctx, binding.Provider, config, transport, beforeRead)
+		if err != nil {
+			return nil, err
+		}
+		if client.Identity() != binding.RemoteIdentity {
+			return nil, identity.ErrForbidden
+		}
+		return client.InstanceOperator(), nil
+	}
+}
+
+func assertFixtureDispatchBlockedAtSend(t *testing.T, db *sql.DB, id string, connect operations.ConnectBudgetedOperator,
 	writes func() int32, invalidate func(context.Context) error,
 ) {
 	t.Helper()
