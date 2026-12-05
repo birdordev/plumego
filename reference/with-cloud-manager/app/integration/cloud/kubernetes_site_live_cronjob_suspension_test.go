@@ -148,7 +148,8 @@ func (r liveCronJobRelease) captureEvidence(t *testing.T, site siteWriteFixture,
 	var raw []byte
 	if r.binary != "" {
 		var err error
-		raw, err = r.command(t, site.manifest, nil, "verify-cronjob-suspension", project.Tenant, project.Project, operation)
+		raw, err = r.command(t, "CLOUD_MANAGER_WORKER_PROFILES="+site.manifest, nil,
+			"verify-cronjob-suspension", project.Tenant, project.Project, operation)
 		if err != nil {
 			t.Fatalf("候选进程只读采证失败: %v", err)
 		}

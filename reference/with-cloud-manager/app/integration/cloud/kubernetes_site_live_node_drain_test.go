@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/identity"
@@ -35,7 +36,14 @@ func TestAcceptanceLiveKubernetesSiteNodeDrain(t *testing.T) {
 		http.MethodPatch: "/api/v1/nodes/" + liveKubernetesNode,
 		http.MethodPost:  liveDrainPodsPath + "/" + original.Name + "/eviction",
 	})
+	releaseFrom := time.Now().UTC().Truncate(time.Microsecond)
 	site, nodeWriter, refresh := prepareLiveNodeScheduling(t, config, fixture, liveKubernetesDrainDestination)
+	release := startLiveKubernetesRelease(t, &site, liveNodeMaintenanceReleaseBinaryEnv)
+	startWorker := func() func() {
+		stop := sync.OnceFunc(release.startWorker(t, site))
+		t.Cleanup(stop)
+		return stop
+	}
 	drainConfig := fixture.Reader
 	drainConfig.Token = fixture.DrainReader
 	policyReader := newLiveKubernetesReader(t, drainConfig)
@@ -49,9 +57,10 @@ func TestAcceptanceLiveKubernetesSiteNodeDrain(t *testing.T) {
 	}
 	forecast := readLiveDrainPreview(t, site, config.IdentityUID, initial.Snapshot, node)
 	assertLiveDrainBlocked(t, forecast, original)
-	stop := startLiveDrainWorker(t, site)
+	stop := startWorker()
 	cordon := runLiveNodeScheduling(t, site, nodeWire, config.IdentityUID, initial, true)
 	cordonProof := readLiveNodeSchedulingEvidence(t, site, fixture.GitVersion, cordon, true, nil)
+	cordonCapture := release.captureNodeScheduling(t, site, "cordon", cordonProof, nil)
 
 	current := refresh()
 	preview := readLiveDrainPreview(t, site, config.IdentityUID, current.Snapshot, node)
@@ -67,24 +76,31 @@ func TestAcceptanceLiveKubernetesSiteNodeDrain(t *testing.T) {
 	changeLiveDeploymentReplicas(t, reader, fixture.WriterToken, 2)
 	waitLiveDeploymentReady(t, reader, 2)
 	waitLiveDrainBudget(t, policyReader, 2, 1)
-	executeLiveDrainRetry(t, site, evictionWire, op.ID)
+	executeLiveDrainRetry(t, site, evictionWire, op.ID, startWorker)
 	workload := waitLiveDeploymentReady(t, reader, 2)
 	waitLiveDrainBudget(t, policyReader, 2, 1)
 	assertLiveDrainRelocated(t, reader, original.UID)
 	drainProof := readLiveDrainEvidence(t, site, fixture.GitVersion, op.ID, preview)
+	drainCapture := release.captureNodeDrain(t, site, drainProof)
 	if drainProof.Lifecycle.Approval.RecordedAt.Before(cordonProof.CheckedAt) {
 		t.Fatal("drain approval preceded cordon evidence")
 	}
 
 	saveWorkloadProfile(t, site.writerPath, nodeWriter)
 	nodeWire.dropNext.Store(true)
-	startLiveDrainWorker(t, site)
+	startWorker()
 	uncordon := runLiveNodeScheduling(t, site, nodeWire, config.IdentityUID, refresh(), false)
-	recovery := readLiveNodeSchedulingEvidence(t, site, fixture.GitVersion, uncordon, false,
-		operations.NodeRecoveryWorkloads{{WorkloadScaleTarget: workload, Replicas: 2}})
+	workloads := operations.NodeRecoveryWorkloads{{WorkloadScaleTarget: workload, Replicas: 2}}
+	recovery := readLiveNodeSchedulingEvidence(t, site, fixture.GitVersion, uncordon, false, workloads)
+	uncordonCapture := release.captureNodeScheduling(t, site, "uncordon", recovery, workloads)
 	if recovery.Lifecycle.Approval.RecordedAt.Before(drainProof.CheckedAt) || recovery.Observation.UID != node.UID ||
 		evictionWire.requests.Load() != 2 || nodeWire.requests.Load() != 2 {
 		t.Fatal("live maintenance did not preserve the operation order, target and dispatch counts")
+	}
+	if release.binary != "" {
+		release.verifyNodeMaintenance(t, releaseFrom, []liveNodeMaintenanceCapture{cordonCapture, drainCapture, uncordonCapture},
+			liveNodeMaintenanceRun{NodePatches: nodeWire.requests.Load(), EvictionPosts: evictionWire.requests.Load(),
+				ThrottledEvictions: evictionWire.throttled.Load(), DroppedEvictions: evictionWire.dropped.Load(), Recovery: recovery})
 	}
 }
 
@@ -98,13 +114,6 @@ func saveLiveNodeDrainProfiles(t *testing.T, profile *cloud.KubernetesSiteProfil
 	saveWorkloadProfile(t, profile.NodeDrainWriter, cloud.SiteNodeDrainWriterProfile{
 		SiteNodeProfile: reader, Nodes: []string{liveKubernetesNode}, Namespaces: []string{liveKubernetesNamespace},
 	})
-}
-
-func startLiveDrainWorker(t *testing.T, site siteWriteFixture) func() {
-	t.Helper()
-	stop := sync.OnceFunc(startWorkloadScaleWorker(t, site.db, site.manifest))
-	t.Cleanup(stop)
-	return stop
 }
 
 func readLiveDrainPreview(t *testing.T, site siteWriteFixture, cluster, snapshot string, target provider.NodeDrainTarget) provider.NodeDrainPreview {

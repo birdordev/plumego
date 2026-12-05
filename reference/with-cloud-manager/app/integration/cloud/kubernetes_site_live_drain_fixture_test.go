@@ -92,10 +92,10 @@ func waitLiveDrainBudget(t *testing.T, reader liveKubernetesReader, healthy, all
 	})
 }
 
-func executeLiveDrainRetry(t *testing.T, site siteWriteFixture, wire *liveKubernetesMutationTraffic, operation string) {
+func executeLiveDrainRetry(t *testing.T, site siteWriteFixture, wire *liveKubernetesMutationTraffic, operation string, startWorker func() func()) {
 	t.Helper()
 	expediteWorkloadScale(t, site.db, operation)
-	stop := startLiveDrainWorker(t, site)
+	stop := startWorker()
 	pitrWait(t, "Kubernetes accepted the second eviction", func(context.Context) (bool, error) {
 		return wire.dropped.Load() == 1, nil
 	})
@@ -105,7 +105,7 @@ func executeLiveDrainRetry(t *testing.T, site siteWriteFixture, wire *liveKubern
 		t.Fatal(err)
 	}
 	expediteWorkloadScale(t, site.db, operation)
-	finish := startLiveDrainWorker(t, site)
+	finish := startWorker()
 	defer finish()
 	waitLiveKubernetesOperation(t, site.db, operation, "succeeded", operations.NodeDrainObserved)
 	if wire.requests.Load() != 2 || wire.throttled.Load() != 1 {

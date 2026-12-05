@@ -2,17 +2,10 @@ package cloudtest
 
 import (
 	"bytes"
-	"context"
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,8 +19,7 @@ import (
 const liveCronJobReleaseBinaryEnv = "CLOUD_MANAGER_TEST_CRONJOB_RELEASE_BINARY"
 
 type liveCronJobRelease struct {
-	binary, revision, dsn, baseURL string
-	api                            rolloutAPI
+	liveKubernetesReleaseProcess
 }
 
 type liveCronJobEvidence struct {
@@ -37,42 +29,7 @@ type liveCronJobEvidence struct {
 
 func startLiveCronJobRelease(t *testing.T, site *siteWriteFixture) liveCronJobRelease {
 	t.Helper()
-	binary := os.Getenv(liveCronJobReleaseBinaryEnv)
-	if binary == "" {
-		return liveCronJobRelease{}
-	}
-	revision := cleanProcessRevision(t, binary)
-	dsn := testSchemaProcessDSN(t, site.db)
-	api := startRolloutAPI(t, binary, dsn, rolloutAddress(t))
-	api.credential = summaryAdmin
-	base := &url.URL{Scheme: "http", Host: api.address}
-	site.api = httputil.NewSingleHostReverseProxy(base)
-	return liveCronJobRelease{binary: binary, revision: revision, dsn: dsn, baseURL: base.String(), api: api}
-}
-
-func (r liveCronJobRelease) startWorker(t *testing.T, site siteWriteFixture) func() {
-	t.Helper()
-	if r.binary == "" {
-		return startWorkloadScaleWorker(t, site.db, site.manifest)
-	}
-	env := append(rolloutProcessEnv(r.dsn, ""), "CLOUD_MANAGER_WORKER_PROFILES="+site.manifest, "CLOUD_MANAGER_WORKER_POOL=long")
-	stop, _ := startRolloutProcess(t, r.binary, "worker", env)
-	return stop
-}
-
-func (r liveCronJobRelease) command(t *testing.T, profiles string, input []byte, args ...string) ([]byte, error) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, r.binary, args...)
-	cmd.Env = append(rolloutProcessEnv(r.dsn, ""), "CLOUD_MANAGER_API_URL="+r.baseURL,
-		"CLOUD_MANAGER_API_TOKEN="+summaryAdmin, "CLOUD_MANAGER_WORKER_PROFILES="+profiles)
-	cmd.Stdin = bytes.NewReader(input)
-	output, err := cmd.Output()
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		return output, fmt.Errorf("%w: %s", err, bytes.TrimSpace(exit.Stderr))
-	}
-	return output, err
+	return liveCronJobRelease{startLiveKubernetesRelease(t, site, liveCronJobReleaseBinaryEnv)}
 }
 
 func (r liveCronJobRelease) verify(t *testing.T, from time.Time, cluster, gitVersion string, pause, resume liveCronJobEvidence,

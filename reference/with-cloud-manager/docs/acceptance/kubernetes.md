@@ -268,6 +268,8 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
 
 测试核对禁用调度前的驱逐预测和禁用后的实际指纹。唯一副本受 `minAvailable: 1` 保护，首个驱逐收到真实 429，账本保留原 UID 并延后尝试。测试扩到两个健康副本以满足预算，保留原 PDB。代理丢弃第二次驱逐的成功回执，随后重启 Worker 并撤下写入配置。只读对账确认原 Pod 已退出，两份就绪副本在目标节点运行。源节点最后恢复调度，按顺序归档禁用、驱逐和恢复证据。重复演练时重建临时集群，以恢复原始副本位置和预算状态。 [Kubernetes 驱逐 API](https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/)
 
+联合签名回归还需要一个有干净 Git 构建元数据的候选程序。在干净工作区构建 `cloud-manager`，将其绝对路径设置为 `CLOUD_MANAGER_TEST_NODE_MAINTENANCE_RELEASE_BINARY`，再运行同一测试。测试使用该程序启动独立 API、Worker 和只读采证命令，经实际项目 API 读取 PostgreSQL 账本，生成待签归档并执行 Ed25519 验签。最后改写已签的驱逐报告，确认门禁拒绝通过并指明驱逐步骤。临时签名密钥和归档由测试清理。
+
 ### 采集部署版本的联合证据
 
 在发布策略的顶层填写 `node_maintenance`。每组引用 `cases` 中的三条成功用例，名称和用例在联合验收中只能使用一次。
@@ -285,7 +287,7 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
 }
 ```
 
-三条用例必须绑定同一云账号、站点、Kubernetes 版本、集群锚点和节点 UID 与名称。账本中的资产归属版本与账号凭据代次须一致。在禁用调度前运行 `preflight-node-drain`，使用报告的 `preview.after_cordon_fingerprint` 填写待批准的 `node_drain.plan_fingerprint`。
+三条用例必须绑定同一云账号、站点、Kubernetes 版本、集群锚点和节点 UID 与名称。账本中的资产归属版本与账号凭据代次须一致。在批准窗口开始后运行一次集群盘点，再进行节点预检。门禁要求操作使用的 Kubernetes 版本观测时间在窗口开始与操作受理之间。在禁用调度前运行 `preflight-node-drain`，使用报告的 `preview.after_cordon_fingerprint` 填写待批准的 `node_drain.plan_fingerprint`。
 
 先提交禁用调度并归档 `verify-node-scheduling` 报告，再刷新节点快照并重跑驱逐预检。当前 `preview.fingerprint` 须匹配批准值才提交驱逐，变化时重新审批。归档 `verify-node-drain` 报告后，使用当前节点快照提交恢复调度，再归档其报告。下一步的受理时间须达到上一步的只读采证时间，下一步的审批事件序号须晚于上一步的终态事件。请使用时间同步的采证主机。
 
