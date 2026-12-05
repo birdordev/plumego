@@ -97,6 +97,8 @@ type capacityReleaseFixture struct {
 	From, Until                        time.Time
 	AssetWorkload, AssetReport         []byte
 	AdmissionWorkload, AdmissionReport []byte
+	AdmissionArchive                   []byte
+	AdmissionArchiveSource             string
 	WorkerRevision                     string
 	DispatchCohorts                    []map[string]any
 	DispatchLog                        []byte
@@ -235,6 +237,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		if capacity.RequireOperationProviderCoverage {
 			checks["require_operation_provider_coverage"] = true
 		}
+		if capacity.AdmissionArchiveSource != "" {
+			checks["admission_archive"] = map[string]string{"source": capacity.AdmissionArchiveSource}
+		}
 		approved["capacity"] = checks
 		if capacity.WorkerRevision != "" {
 			approved["revision"] = capacity.WorkerRevision
@@ -287,6 +292,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		}
 		if capacity.DispatchLog != nil {
 			files["inventory_dispatch_log"] = artifact("dispatch.ndjson", capacity.DispatchLog)
+		}
+		if capacity.AdmissionArchive != nil {
+			files["admission_archive"] = artifact("admission-archive.json", capacity.AdmissionArchive)
 		}
 		bundle["capacity"] = files
 	}

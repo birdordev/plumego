@@ -57,6 +57,10 @@ func exerciseSignedExportPublicationOverlap(t *testing.T, activeAccounts int, ta
 	}
 	scopes, since := seedSignedOverlapScopes(t, db, targets)
 	active := scopes[:activeAccounts]
+	var receiptArchive *signedCapacityReceiptArchive
+	if len(active) > 1 {
+		receiptArchive = startSignedCapacityReceiptArchive(t, db)
+	}
 	seedSignedOverlapPeer(t, db, scopes[0].fixture)
 	seedRolloutAuditReader(t, db)
 	api, cmdbAPI := pitrAPI(t, db), pitrAPI(t, db)
@@ -126,6 +130,10 @@ func exerciseSignedExportPublicationOverlap(t *testing.T, activeAccounts int, ta
 	capacity.AssetReport, capacity.AdmissionReport = assets.Bytes(), accepted.raw
 
 	ops := signedOverlapOperations(t, db, active, accepted.operationIDs(t, len(active)))
+	if receiptArchive != nil {
+		capacity.AdmissionArchive = receiptArchive.export(t, db, capacity.From, capacity.Until, len(ops))
+		capacity.AdmissionArchiveSource = signedCapacityAdmissionSource
+	}
 	until := capacityDatabaseTime(t, db).Truncate(time.Microsecond)
 	capacity.DispatchLog = overlapControllerArchive(t, rawLogs.Bytes(), revision, "", len(scopes)+1)
 	if len(active) < len(scopes) {
@@ -135,6 +143,9 @@ func exerciseSignedExportPublicationOverlap(t *testing.T, activeAccounts int, ta
 		return
 	}
 	assertSignedOverlapRelease(t, server, capacity, ops, until, "", "", len(scopes))
+	if receiptArchive != nil {
+		assertSignedCapacityReceiptSubstitutionRejected(t, server, capacity, ops, until)
+	}
 	if len(scopes) > 1 {
 		assertSignedOverlapPeerPressureRejected(t, server, capacity, ops, until)
 	}
@@ -439,6 +450,9 @@ func assertSignedOverlapRelease(t *testing.T, server *httptest.Server, capacity 
 	}
 	dispatch := verifyCapacityRelease(t, server, args, evidence, issue)
 	assertSignedOverlapPeerClaims(t, dispatch, 1, "")
+	if capacity.AdmissionArchiveSource != "" && issue == "" {
+		assertSignedCapacityAdmissionArchiveReport(t, server, args, evidence, len(ops), "")
+	}
 	var details struct {
 		Overlap *struct {
 			Passed  bool `json:"passed"`
@@ -471,8 +485,8 @@ func signedOverlapCapacitySelection(t *testing.T, evidence []byte) ([]byte, map[
 	if err := json.Unmarshal(evidence, &selection); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(selection["capacity"], &expected); err != nil || len(expected) != 5 {
-		t.Fatalf("容量夹具应包含五份材料: %v", err)
+	if err := json.Unmarshal(selection["capacity"], &expected); err != nil || len(expected) < 5 {
+		t.Fatalf("容量夹具缺少负载、受理或控制器材料: %v", err)
 	}
 	paths := make(map[string]overlapCapacityRef, len(expected))
 	for role, ref := range expected {

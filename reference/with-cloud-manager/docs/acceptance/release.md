@@ -640,6 +640,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 需要证明客户端收到的每笔 202 回执已保存在独立归档中时，在 `capacity.admission_archive` 配置已批准的 `source`，并启用 `capacity.require_workload_api_revision` 和顶层 `require_api_revision`。在该来源运行 `admission-archive export`，导出区间须覆盖整个容量窗口。把原始导出文件以 `capacity.admission_archive` 的 `{path, sha256}` 引用加入证据，待签输入可省略该摘要。门禁逐笔核对客户端回执摘要、归档的账号和资源目标，并验证归档确认时间早于或等于发布窗口终点。批量请求的每个成员都须匹配。启用 `require_standby_verification` 时，每笔归档还须在同一截止时点前通过备库复核。正式报告的 `capacity.admission_archive` 给出匹配数，失败时附请求序号、操作 ID 和原因。 [受理归档导出](../operations/recovery-and-events.md#操作事件与-webhook-投递)
 
+三云联合回归把一次真实批量受理的三个事件从事务发件箱经 HTTPS 投递到独立的 PostgreSQL 归档模式。三条客户端回执全部核对后通过签名验收。保留归档、操作 ID 和目标，只替换批次中一个客户端回执的摘要时，待签命令和重新签署后的正式验签均拒绝，报告定位到该批次成员。
+
 受理核验根据每笔的发送时刻和往返耗时重算响应读完的时间。该时间须早于容量窗口终点，并且不得晚于受理报告的生成时刻。三家云的 PostgreSQL 与 TLS 验收覆盖重新签名的迟到响应，以及报告先于响应读完的时间线，两种情况均返回 `admission_report_mismatch`。
 
 对于目标资产已知的负载，在策略顶层启用 `require_api_revision: true`，并设置 `capacity.require_operation_target_binding: true`。受理清单中每条 `expected_operations` 都须有 `asset_id`，批量请求也按原项目顺序逐项填写。缺少目标时返回 `admission_workload_mismatch`。适用于受理前即可明确目标 ID 的操作。目标 ID 要到创建完成后才由厂商分配的请求可继续使用原有容量策略。
