@@ -105,7 +105,7 @@ func (c *Client) findTencentCreation(ctx context.Context, region string, spec pr
 	if !validLaunchID(row.InstanceId, "ins-") || (instanceID != "" && row.InstanceId != instanceID) ||
 		!matchingLaunchTag(row.Tags, marker) || row.InstanceName != spec.Name || row.ImageId != spec.ImageID ||
 		row.InstanceType != spec.Size || row.InstanceChargeType != "POSTPAID_BY_HOUR" || row.VirtualPrivateCloud.SubnetId != spec.NetworkID ||
-		!slices.Equal(row.SecurityGroupIds, []string{spec.SecurityGroup}) || row.InstanceState == "" {
+		!slices.Equal(row.SecurityGroupIds, []string{spec.SecurityGroup}) || row.InstanceState == "" || row.reportsPublicAddress() {
 		return provider.Object{}, invalid
 	}
 	return row.object(), nil

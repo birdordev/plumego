@@ -164,7 +164,7 @@ func (c *Client) findHuaweiCreation(ctx context.Context, region string, spec pro
 	}
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
 	if row.Status != "ACTIVE" || row.Name != spec.Name || row.Image.ID != spec.ImageID || row.Flavor.ID != spec.Size ||
-		row.Metadata.ChargingMode != "0" || len(row.SecurityGroups) != 1 || row.SecurityGroups[0].ID != spec.SecurityGroup {
+		row.Metadata.ChargingMode != "0" || len(row.SecurityGroups) != 1 || row.SecurityGroups[0].ID != spec.SecurityGroup || row.reportsPublicAddress() {
 		return provider.Object{}, invalid
 	}
 	endpoint := url.URL{Scheme: "https", Host: "ecs." + region + ".myhuaweicloud.com",

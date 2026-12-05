@@ -96,11 +96,20 @@ func (f *publicCloudCreationFixture) huawei(t *testing.T, w http.ResponseWriter,
 		if f.ready.Load() {
 			status = "ACTIVE"
 		}
-		send(map[string]any{"server": map[string]any{"id": instanceID, "name": f.spec.Name, "tenant_id": fixtureHuaweiProject,
+		server := map[string]any{"id": instanceID, "name": f.spec.Name, "tenant_id": fixtureHuaweiProject,
 			"status": status, "image": map[string]string{"id": f.spec.ImageID}, "flavor": map[string]string{"id": f.spec.Size},
 			"metadata": map[string]string{"vpc_id": fixtureHuaweiVPC, "charging_mode": "0"}, "OS-EXT-AZ:availability_zone": zone,
 			"security_groups": []map[string]string{{"id": f.spec.SecurityGroup}},
-		}})
+		}
+		addresses := []map[string]string{{"addr": "10.0.0.10", "OS-EXT-IPS:type": "fixed"}}
+		switch f.exposure.Load() {
+		case fixtureAllocatedPublicIP:
+			addresses = append(addresses, map[string]string{"addr": fixturePublicIP, "OS-EXT-IPS:type": "floating"})
+		case fixtureAssociatedElasticIP:
+			server["network_interfaces"] = []map[string]any{{"port_id": fixtureHuaweiPort, "association": map[string]string{"public_ip_address": fixturePublicIP}}}
+		}
+		server["addresses"] = map[string][]map[string]string{fixtureHuaweiVPC: addresses}
+		send(map[string]any{"server": server})
 	case instance + "/tags":
 		send(map[string]any{"tags": []map[string]string{{"key": fixtureLaunchTag, "value": *marker}}})
 	case instance + "/os-interface":

@@ -157,6 +157,10 @@ type tencentInstanceObservation struct {
 	Tags                []*tag
 }
 
+func (row tencentInstanceObservation) reportsPublicAddress() bool {
+	return len(row.PublicIpAddresses) != 0
+}
+
 func (c *Client) observeTencentInstance(ctx context.Context, region, id string) (provider.Object, error) {
 	row, err := c.describeTencentInstance(ctx, region, id)
 	if err != nil {
@@ -217,6 +221,10 @@ type alibabaInstanceObservation struct {
 	OperationLocks     struct {
 		LockReason []struct{ LockReason string }
 	}
+}
+
+func (row alibabaInstanceObservation) reportsPublicAddress() bool {
+	return len(row.PublicIpAddress.IpAddress) != 0 || row.EipAddress.AllocationId != "" || row.EipAddress.IpAddress != ""
 }
 
 func (c *Client) observeAlibabaInstance(ctx context.Context, region, id string) (provider.Object, error) {
@@ -288,11 +296,35 @@ type huaweiInstanceObservation struct {
 		ChargingMode string `json:"charging_mode"`
 	}
 	SecurityGroups []struct{ ID string } `json:"security_groups"`
-	Volumes        []struct {
+	Addresses      map[string][]struct {
+		Type string `json:"OS-EXT-IPS:type"`
+	}
+	NetworkInterfaces []struct {
+		Association struct {
+			PublicIP string `json:"public_ip_address"`
+		}
+	} `json:"network_interfaces"`
+	Volumes []struct {
 		ID, Device          string
 		BootIndex           string          `json:"bootIndex"`
 		DeleteOnTermination json.RawMessage `json:"delete_on_termination"`
 	} `json:"os-extended-volumes:volumes_attached"`
+}
+
+func (row huaweiInstanceObservation) reportsPublicAddress() bool {
+	for _, addresses := range row.Addresses {
+		for _, address := range addresses {
+			if address.Type == "floating" {
+				return true
+			}
+		}
+	}
+	for _, iface := range row.NetworkInterfaces {
+		if iface.Association.PublicIP != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Client) observeHuaweiInstance(ctx context.Context, region, id string) (provider.Object, error) {

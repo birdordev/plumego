@@ -319,6 +319,39 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 				t.Fatalf("remote mismatch accepted: %+v", review)
 			}
 			fixture.wrongResult.Store(false)
+			for _, exposure := range []struct {
+				kind int32
+				ref  string
+			}{
+				{fixtureAllocatedPublicIP, "fixture/public-ip-still-present"},
+				{fixtureAssociatedElasticIP, "fixture/elastic-ip-still-present"},
+			} {
+				if tc.name == provider.TencentCVM && exposure.kind == fixtureAssociatedElasticIP {
+					continue
+				}
+				waitPITRDone(t, db, mismatch.ID)
+				fixture.exposure.Store(exposure.kind)
+				if _, err := store.RetryCreationObservation(ctx, reviewer, scope, mismatch.ID, operations.ObservationRetry{
+					EvidenceRef: exposure.ref,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				waitPITRDone(t, db, mismatch.ID)
+				review, err := store.Get(ctx, actor, scope, mismatch.ID)
+				if err != nil || review.Status != "needs_review" || review.OutcomeReason != "creation_requires_evidence" ||
+					review.AssetID != "" || review.ProviderRequestID != "fixture-launch-receipt" || fixture.writes.Load() != 2 {
+					t.Fatalf("exposed instance completed or was re-created: %+v (%v)", review, err)
+				}
+				var reserved, registered bool
+				if err := db.QueryRowContext(ctx, `SELECT released_at IS NULL,
+					EXISTS (SELECT FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING(scope_id)
+						WHERE (s.tenant_id,s.account_id,s.region,s.kind,o.external_id)=('tenant',$2,$3,'instance',$4))
+					FROM cmp_instance_launches WHERE operation_id=$1`, mismatch.ID, tc.name, tc.region, fixture.currentInstance()).
+					Scan(&reserved, &registered); err != nil || !reserved || registered {
+					t.Fatalf("public-address conflict changed project reservation or inventory: reserved=%t registered=%t err=%v", reserved, registered, err)
+				}
+			}
+			fixture.exposure.Store(0)
 			stopped := provider.Object{ID: fixture.currentInstance(), Name: input.Name, Status: provider.InstanceStoppedState(tc.name), InstanceType: tc.size}
 			assertCreationFencesInventoryPage(t, db, key, []provider.Object{stopped}, func() provider.Object {
 				if _, err := store.RetryCreationObservation(ctx, reviewer, scope, mismatch.ID, operations.ObservationRetry{
@@ -336,6 +369,12 @@ func TestAcceptancePublicCloudInstanceCreation(t *testing.T) {
 				t.Fatalf("creation recovery replaced an observed lifecycle state: %q %v", status, err)
 			}
 			waitPITRDone(t, db, mismatch.ID)
+			if err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_operation_event_outbox AS d
+				JOIN cmp_instance_operation_events AS e ON e.event_id=d.sequence
+				WHERE d.event_type='instance.operation.succeeded' AND e.operation_id=$1`, mismatch.ID).
+				Scan(&published); err != nil || published != 1 {
+				t.Fatalf("recovery did not publish exactly one success event: count=%d err=%v", published, err)
+			}
 
 			conflict := submit("conflicting-receipt", input, http.StatusAccepted)
 			const pinnedResource, pinnedReceipt = "fixture-original-resource", "fixture-original-receipt"
@@ -365,6 +404,12 @@ const (
 	fixtureLaunchKey     = "fixture-launch-key"
 	fixtureLaunchSecret  = "fixture-launch-secret"
 	fixtureLaunchSession = "fixture-launch-session"
+	fixturePublicIP      = "203.0.113.18"
+)
+
+const (
+	fixtureAllocatedPublicIP int32 = iota + 1
+	fixtureAssociatedElasticIP
 )
 
 type publicCloudCreationFixture struct {
@@ -374,6 +419,7 @@ type publicCloudCreationFixture struct {
 	persistedToken                      func(context.Context) (string, error)
 	revokeOnRead, ready, wrongResult    atomic.Bool
 	jobPending                          atomic.Bool
+	exposure                            atomic.Int32
 	writes                              atomic.Int32
 	marker                              atomic.Pointer[string]
 }
@@ -493,6 +539,9 @@ func (f *publicCloudCreationFixture) tencent(t *testing.T, w http.ResponseWriter
 		row["InstanceState"], row["VirtualPrivateCloud"] = status, map[string]string{"VpcId": "vpc-fixture", "SubnetId": f.spec.NetworkID}
 		row["InstanceChargeType"], row["SecurityGroupIds"] = "POSTPAID_BY_HOUR", []string{f.spec.SecurityGroup}
 		row["Tags"] = []map[string]string{{"Key": fixtureLaunchTag, "Value": *marker}}
+		if f.exposure.Load() == fixtureAllocatedPublicIP {
+			row["PublicIpAddresses"] = []string{fixturePublicIP}
+		}
 		send(map[string]any{"TotalCount": 1, "InstanceSet": []map[string]any{row}})
 		return true
 	}
@@ -542,6 +591,12 @@ func (f *publicCloudCreationFixture) alibaba(t *testing.T, w http.ResponseWriter
 		row["RegionId"], row["InstanceChargeType"] = f.region, "PostPaid"
 		row["SecurityGroupIds"] = map[string][]string{"SecurityGroupId": {f.spec.SecurityGroup}}
 		row["Tags"] = map[string]any{"Tag": []map[string]string{{"TagKey": fixtureLaunchTag, "TagValue": *marker}}}
+		switch f.exposure.Load() {
+		case fixtureAllocatedPublicIP:
+			row["PublicIpAddress"] = map[string][]string{"IpAddress": {fixturePublicIP}}
+		case fixtureAssociatedElasticIP:
+			row["EipAddress"] = map[string]string{"AllocationId": "eip-fixture"}
+		}
 		testsupport.WriteJSON(t, w, map[string]any{"Instances": map[string]any{"Instance": []map[string]any{row}}})
 	default:
 		return false

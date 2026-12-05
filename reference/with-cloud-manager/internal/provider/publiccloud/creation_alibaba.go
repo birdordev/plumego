@@ -52,7 +52,7 @@ func (c *Client) findAlibabaCreation(ctx context.Context, region string, spec pr
 	if row.RegionId != region || !validLaunchID(row.InstanceId, "i-") || (instanceID != "" && row.InstanceId != instanceID) ||
 		!matchingLaunchTag(row.Tags.normalized(), marker) || row.InstanceName != spec.Name || row.ImageId != spec.ImageID ||
 		row.InstanceType != spec.Size || row.InstanceChargeType != "PostPaid" || row.VpcAttributes.VSwitchId != spec.NetworkID ||
-		!slices.Equal(row.SecurityGroupIds.SecurityGroupId, []string{spec.SecurityGroup}) || row.Status == "" {
+		!slices.Equal(row.SecurityGroupIds.SecurityGroupId, []string{spec.SecurityGroup}) || row.Status == "" || row.reportsPublicAddress() {
 		return provider.Object{}, invalid
 	}
 	return row.object(), nil

@@ -95,7 +95,7 @@ func (c *Client) verifyElasticIPInstance(ctx context.Context, region string, tar
 			return "", err
 		}
 		if (row.InstanceState != "RUNNING" && row.InstanceState != "STOPPED") ||
-			(target.Bind && len(row.PublicIpAddresses) != 0) {
+			(target.Bind && row.reportsPublicAddress()) {
 			return "", blocked
 		}
 		return "", nil
@@ -106,7 +106,7 @@ func (c *Client) verifyElasticIPInstance(ctx context.Context, region string, tar
 		}
 		if (row.Status != "Running" && row.Status != "Stopped") || !validLaunchID(row.VpcAttributes.VpcId, "vpc-") ||
 			len(row.OperationLocks.LockReason) != 0 ||
-			(target.Bind && (len(row.PublicIpAddress.IpAddress) != 0 || row.EipAddress.AllocationId != "" || row.EipAddress.IpAddress != "")) {
+			(target.Bind && row.reportsPublicAddress()) {
 			return "", blocked
 		}
 		return "", nil
