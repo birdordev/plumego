@@ -1,0 +1,14 @@
+{
+  "ui.request_security_rule_creation": "申请创建安全组规则",
+  "ui.security_rule_approval_note": "{{0}} · {{1}} / {{2}}。创建允许规则需要独立审批。",
+  "ui.invalid_security_rule_input": "请填写有效的 IPv4 或 IPv6 网络前缀及连续端口范围。",
+  "ui.security_rule_direction": "流量方向",
+  "ui.security_rule_ingress": "入站",
+  "ui.security_rule_egress": "出站",
+  "ui.security_rule_protocol": "协议",
+  "ui.security_rule_from_port": "起始端口",
+  "ui.security_rule_to_port": "结束端口",
+  "ui.security_rule_tcp": "TCP",
+  "ui.security_rule_udp": "UDP",
+  "ui.security_rule_remote_cidr_example": "2001:db8:100::/64"
+}

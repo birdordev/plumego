@@ -24,7 +24,7 @@ func (c *Client) networkScope(scope provider.Scope, spec provider.NetworkSpec, t
 		return netip.Prefix{}, blocked
 	}
 	if scope.Kind == provider.SecurityGroupRule {
-		if spec.Rule == nil || !spec.Rule.Valid() || spec.Name != "" || spec.CIDR != "" || !validResourceID(spec.ParentID, "sg-") {
+		if spec.Rule == nil || !spec.Rule.Valid() || spec.Rule.Family() != "IPv4" || spec.Name != "" || spec.CIDR != "" || !validResourceID(spec.ParentID, "sg-") {
 			return netip.Prefix{}, blocked
 		}
 		return netip.Prefix{}, nil

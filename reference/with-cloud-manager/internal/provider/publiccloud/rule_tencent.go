@@ -9,7 +9,11 @@ import (
 )
 
 func (c *Client) createTencentRule(ctx context.Context, region, group string, rule provider.SecurityRule, marker, version string) (provider.LaunchReceipt, error) {
-	type entry struct{ Protocol, Port, CidrBlock, Action, PolicyDescription string }
+	type entry struct {
+		Protocol, Port, Action, PolicyDescription string
+		CidrBlock                                 string `json:",omitempty"`
+		Ipv6CidrBlock                             string `json:",omitempty"`
+	}
 	payload := struct {
 		SecurityGroupId        string
 		SecurityGroupPolicySet struct {
@@ -18,7 +22,12 @@ func (c *Client) createTencentRule(ctx context.Context, region, group string, ru
 			Egress  []entry `json:",omitempty"`
 		}
 	}{SecurityGroupId: group}
-	row := entry{strings.ToUpper(rule.Protocol), contiguousRulePorts(rule), rule.RemoteCIDR, "ACCEPT", marker}
+	row := entry{Protocol: strings.ToUpper(rule.Protocol), Port: contiguousRulePorts(rule), Action: "ACCEPT", PolicyDescription: marker}
+	if rule.Family() == "IPv6" {
+		row.Ipv6CidrBlock = rule.RemoteCIDR
+	} else {
+		row.CidrBlock = rule.RemoteCIDR
+	}
 	payload.SecurityGroupPolicySet.Version = version
 	if rule.Direction == "ingress" {
 		payload.SecurityGroupPolicySet.Ingress = []entry{row}
@@ -67,9 +76,13 @@ func (c *Client) findTencentRule(ctx context.Context, region, group string, rule
 }
 
 func matchesTencentRule(row tencentPolicy, rule provider.SecurityRule) bool {
+	remote, otherFamily := row.CidrBlock, row.Ipv6CidrBlock
+	if rule.Family() == "IPv6" {
+		remote, otherFamily = otherFamily, remote
+	}
 	return strings.EqualFold(row.Protocol, rule.Protocol) && matchesContiguousRulePorts(row.Port, rule) &&
-		row.CidrBlock == rule.RemoteCIDR && strings.EqualFold(row.Action, "ACCEPT") &&
-		row.Ipv6CidrBlock == "" && row.SecurityGroupId == "" &&
+		provider.CanonicalSecurityRuleCIDR(remote) == rule.RemoteCIDR && strings.EqualFold(row.Action, "ACCEPT") &&
+		otherFamily == "" && row.SecurityGroupId == "" &&
 		row.AddressTemplate.AddressId == "" && row.AddressTemplate.AddressGroupId == "" &&
 		row.ServiceTemplate.ServiceId == "" && row.ServiceTemplate.ServiceGroupId == ""
 }

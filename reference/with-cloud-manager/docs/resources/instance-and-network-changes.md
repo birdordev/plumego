@@ -266,7 +266,7 @@ Worker 凭据配置使用独立的 `"allow_security_group_creation": true` 启�
 
 ## 创建安全组规则
 
-在 `network-operations` 入口提交 `kind: security-group-rule`、`account`、`region`、父安全组 `parent_id` 和 `rule`。`rule` 包含 `direction`（`ingress` 或 `egress`）、`protocol`（`tcp` 或 `udp`）、`from_port`、`to_port` 及 `remote_cidr`。端口范围为 1 至 65535，远端须为规范的 IPv4 CIDR。携带父安全组当前 `ownership_revision` 对应的 `If-Match` 和 `Idempotency-Key`。父安全组须属于同一项目、云账号和区域。相同键重放返回原操作。另一键提交同定义的有效创建意图返回 409，规则经确认撤销后可用新键重新申请。
+在 `network-operations` 入口提交 `kind: security-group-rule`、`account`、`region`、父安全组 `parent_id` 和 `rule`。`rule` 包含 `direction`（`ingress` 或 `egress`）、`protocol`（`tcp` 或 `udp`）、`from_port`、`to_port` 及 `remote_cidr`。端口范围为 1 至 65535。腾讯云、阿里云和华为云接受 IPv4 或 IPv6 CIDR，AWS 与 OpenStack 接受 IPv4 CIDR。提交前缀时主机位须为零，IPv6 的展开写法和大小写会归一化，带接口区标识或 IPv4 映射的 IPv6 地址会被拒绝。携带父安全组当前 `ownership_revision` 对应的 `If-Match` 和 `Idempotency-Key`。父安全组须属于同一项目、云账号和区域。相同键重放返回原操作。另一键提交同定义的有效创建意图返回 409，规则经确认撤销后可用新键重新申请。
 
 ```json
 {
@@ -282,13 +282,31 @@ CLI 使用 `cloud-manager operations create-network TENANT PROJECT --idempotency
 
 应用 `0031_security_group_rules` 迁移并升级 Worker 和 API 后，在确认可操作的云账号 Worker 凭据中设置 `"allow_security_group_rules": true`。AWS 需要读取组与规则、对应方向的授权操作权限和创建时打标权限。Neutron 需要读取组与规则、创建规则的权限以及 `standard-attr-description` 扩展。Worker 最多发出一次写请求，按远端 ID 或原关联标记查找唯一规则，核对归属、父组和完整参数后提交资产、拓扑和 `security-group-rule.operation.succeeded`。结果未知可由独立审批人恢复只读观测。已确认创建的规则和只读发现的已有规则使用同一父组归属。真实厂商站点和规则撤销分别验收。 [EC2 入站授权](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_AuthorizeSecurityGroupIngress.html) · [EC2 出站授权](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_AuthorizeSecurityGroupEgress.html) · [Neutron 安全组规则](https://docs.openstack.org/api-ref/network/v2/#security-group-rules)
 
-腾讯云、阿里云和华为云共用这个默认关闭的创建开关。升级时先运行 `cloud-manager migrate`，应用 `0034_security_rule_outbox`。该迁移使安全组规则终态与项目告警能写入同一发件箱，并保留已有记录。就绪探针会检查迁移版本。三家创建的都是显式允许规则，使用 IPv4 CIDR、TCP 或 UDP 和连续目的端口。Worker 在写请求中记录派生的关联描述，审批版本变化时拒绝发送。匹配结果须与申请的方向、协议、端口、CIDR 和允许动作相符，且只能有一条。证据冲突进入 `needs_review`。
+腾讯云、阿里云和华为云共用这个默认关闭的创建开关。升级时先运行 `cloud-manager migrate`，应用 `0034_security_rule_outbox`。该迁移使安全组规则终态与项目告警能写入同一发件箱，并保留已有记录。就绪探针会检查迁移版本。三家创建的都是显式允许规则，使用 IPv4 或 IPv6 CIDR、TCP 或 UDP 和连续目的端口。Worker 在写请求中记录派生的关联描述，审批版本变化时拒绝发送。匹配结果须与申请的方向、协议、端口、地址族、CIDR 和允许动作相符，且只能有一条。证据冲突进入 `needs_review`。
 
 | 厂商 | 写入与对账 |
 | --- | --- |
 | 腾讯云 | 点查非默认父组及策略版本，携带版本在指定方向的末尾追加规则。读取组策略完备核对关联描述，使用与盘点相同的规则 ID。[CreateSecurityGroupPolicies](https://cloud.tencent.com/document/product/215/15807) · [DescribeSecurityGroupPolicies](https://cloud.tencent.com/document/api/215/15804) |
 | 阿里云 | 限定在 VPC 高级安全组，显式设置优先级 100 并携带持久 `ClientToken`。厂商对重复规则可能返回成功，Worker 仍须分页找到带本次关联描述的规则才确认。[入站规则](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-authorizesecuritygroup) · [出站规则](https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-authorizesecuritygroupegress) |
 | 华为云 | 在原 IAM 项目的非默认父组创建启用的 V3 规则，显式设置优先级 100。有规则 ID 时点查规则，响应丢失时读取同一父组的规则集合。[CreateSecurityGroupRule](https://support.huaweicloud.com/api-vpc/vpc_apiv3_0016.html) · [ShowSecurityGroup](https://support.huaweicloud.com/api-vpc/vpc_apiv3_0012.html) |
+
+### 三云 IPv6 创建与发布
+
+应用 `0362_security_rule_ipv6` 迁移，升级 API 和 Worker。在项目安全组资产行选择「申请创建安全组规则」，填写方向、协议、端口范围和远端 CIDR。以下规则允许来自示例 IPv6 网段的 TCP 443 流量。
+
+```json
+{
+  "account": "account-id",
+  "region": "ap-guangzhou",
+  "kind": "security-group-rule",
+  "parent_id": "sg-example",
+  "rule": {"direction": "ingress", "protocol": "tcp", "from_port": 443, "to_port": 443, "remote_cidr": "2001:db8:100::/64"}
+}
+```
+
+腾讯云使用 `Ipv6CidrBlock`，阿里云按方向使用 `Ipv6SourceCidrIp` 或 `Ipv6DestCidrIp`，华为云使用 `ethertype: IPv6`。厂商返回的同一 IPv6 前缀可按等价表示确认；错误地址族和附带的跨地址族约束会使操作转待复核。发布前，使用已配置 IPv6 的真实网络验收流量方向、允许端口以及范围外拒绝结果。
+
+IPv6 创建使用 `cmp.network.security-rule-ipv6.v1`，旧 Worker 只领取其已知队列。IPv4 创建沿用原队列。回退前暂停受理新的规则，处理已受理的 IPv6 审批、待复核操作和队列任务，再停止新 Worker。已经创建的规则仍可按资产 ID 走现有撤销流程。
 
 ## 撤销安全组规则
 

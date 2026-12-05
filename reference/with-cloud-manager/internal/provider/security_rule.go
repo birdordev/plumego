@@ -31,14 +31,32 @@ type SecurityRule struct {
 }
 
 func (r SecurityRule) Valid() bool {
-	prefix, err := netip.ParsePrefix(r.RemoteCIDR)
-	return err == nil && prefix.Addr().Is4() && prefix.Masked().String() == r.RemoteCIDR &&
+	return r.RemoteCIDR != "" && CanonicalSecurityRuleCIDR(r.RemoteCIDR) == r.RemoteCIDR &&
 		(r.Direction == "ingress" || r.Direction == "egress") && (r.Protocol == "tcp" || r.Protocol == "udp") &&
 		r.FromPort >= 1 && r.ToPort >= r.FromPort && r.ToPort <= 65535
 }
 
+func CanonicalSecurityRuleCIDR(value string) string {
+	prefix, err := netip.ParsePrefix(value)
+	if err != nil || prefix.Addr().Is4In6() || prefix != prefix.Masked() {
+		return ""
+	}
+	return prefix.String()
+}
+
+func (r SecurityRule) Family() string {
+	prefix, err := netip.ParsePrefix(r.RemoteCIDR)
+	if err != nil || prefix.Addr().Is4In6() {
+		return ""
+	}
+	if prefix.Addr().Is4() {
+		return "IPv4"
+	}
+	return "IPv6"
+}
+
 func (r SecurityRule) Asset(id, group string) Object {
-	return ObservedSecurityRule(id, group, r.Direction, r.Protocol, "IPv4", &r.FromPort, &r.ToPort, r.RemoteCIDR)
+	return ObservedSecurityRule(id, group, r.Direction, r.Protocol, r.Family(), &r.FromPort, &r.ToPort, r.RemoteCIDR)
 }
 
 func ObservedSecurityRule(id, group, direction, protocol, family string, from, to *int32, remote string) Object {

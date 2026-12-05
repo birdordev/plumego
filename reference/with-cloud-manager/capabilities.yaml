@@ -307,6 +307,7 @@ providers:
     billing-pull-local-evidence: signed-tls-fixture-and-postgresql
     inventory: [configured-regions, zones, instances, networks, subnets, security-groups, security-group-rules, elastic-ips, volumes, volume-snapshots, owned-images, load-balancers, public-dns-zones, database-instances, cache-instances, object-buckets, kubernetes-clusters]
     inventory-local-evidence: tc3-signed-tls-protocol-fixture-and-postgresql
+    security-rule-create-scope: ipv4-ipv6-tcp-udp-ingress-egress
     cache-inventory: tencent-redis-describe-instances
     cache-backups: tencent-redis-scoped-describe-instance-backups
     cache-backup-refresh: manual-and-fenced-per-instance-schedule
@@ -419,6 +420,7 @@ providers:
     billing-pull-local-evidence: signed-tls-fixture-and-postgresql
     inventory: [configured-regions, zones, instances, networks, subnets, security-groups, security-group-rules, elastic-ips, volumes, volume-snapshots, owned-images, load-balancers, public-dns-zones, database-instances, cache-instances, object-buckets, kubernetes-clusters]
     inventory-local-evidence: acs3-signed-tls-protocol-fixture-and-postgresql
+    security-rule-create-scope: ipv4-ipv6-tcp-udp-ingress-egress
     cache-inventory: alibaba-tair-describe-instances
     cache-backups: tair-scoped-classic-and-cloud-native-cluster-backups
     cache-backup-refresh: manual-and-fenced-per-instance-schedule
@@ -532,6 +534,7 @@ providers:
     billing-pull-local-evidence: signed-tls-fixture-and-postgresql
     inventory: [configured-regions, zones, instances, networks, subnets, security-groups, security-group-rules, elastic-ips, volumes, volume-snapshots, owned-images, load-balancers, public-dns-zones, database-instances, cache-instances, object-buckets, kubernetes-clusters]
     inventory-local-evidence: scoped-iam-tls-protocol-fixture-and-postgresql
+    security-rule-create-scope: ipv4-ipv6-tcp-udp-ingress-egress
     cache-inventory: huawei-dcs-v2-list-instances
     cache-backups: dcs-project-scoped-list-backup-records
     cache-backup-refresh: manual-and-fenced-per-instance-schedule

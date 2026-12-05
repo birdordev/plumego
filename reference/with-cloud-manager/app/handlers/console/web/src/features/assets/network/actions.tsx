@@ -9,7 +9,11 @@ export const networkDeletionLabels: Partial<Record<string, string>> = {
 }
 
 export function canDeleteNetwork(asset: Asset) {
-  return Object.hasOwn(networkDeletionLabels, asset.kind) && ['tencent-cvm', 'alibaba-ecs', 'huawei-ecs'].includes(asset.provider) &&
+  return Object.hasOwn(networkDeletionLabels, asset.kind) && hasCurrentNetworkOwnership(asset)
+}
+
+export function hasCurrentNetworkOwnership(asset: Asset) {
+  return ['tencent-cvm', 'alibaba-ecs', 'huawei-ecs'].includes(asset.provider) &&
     asset.inventory_state === 'observed' && asset.ownership_revision > 0
 }
 

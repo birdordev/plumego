@@ -474,6 +474,9 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := operations.MigrateDNSCAA(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	if err := operations.MigrateSecurityRuleIPv6(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	get("/readyz", http.StatusOK, `"ready"`)
 	for _, version := range []string{kvm.HostFenceMigration, kvm.FencedVMRecoveryMigration, kvm.ColdMigrationVersion,
 		kvm.EvacuationMigration, kvm.AutomaticEvacuationMigration, kvm.EvacuationBatchMigration, kvm.EvacuationPlanMigration,
@@ -497,7 +500,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		operations.EffectIDMigration, operations.BareMetalReclaimTransferMigration, operations.TerminalEventTimeMigration, operations.RolloutCopyPairsMigration, operations.DeletionObservationMigration,
 		operations.VolumeObservationMigration, operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration,
 		operations.TencentRetirementEvidenceMigration, operations.HuaweiDeletionPreservationMigration, operations.RecoveryFenceMigration, operations.RecoveryProofMigration,
-		operations.ConsecutiveEvidenceMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.DNSCAAMigration, operations.WorkloadHPAPreflightEvidenceMigration,
+		operations.ConsecutiveEvidenceMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.DNSCAAMigration, operations.SecurityRuleIPv6Migration, operations.WorkloadHPAPreflightEvidenceMigration,
 		operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration, operations.WorkloadRestartMigration, operations.WorkloadRestartAdmissionMigration,
 		operations.WorkloadOperationCooldownMigration, operations.KubernetesSiteRolloutMigration, operations.NodeSchedulingMigration,
 		operations.CronJobSuspensionMigration,

@@ -34,30 +34,30 @@ const fixtureVPCTag = "plumego-cmp-network"
 const fixtureVPCReceipt = "fixture-vpc-receipt"
 
 func TestAcceptancePublicCloudVPCCreation(t *testing.T) {
-	testPublicCloudNetworkCreation(t, provider.Network)
+	testPublicCloudNetworkCreation(t, provider.Network, false)
 }
 
 func TestAcceptancePublicCloudSubnetCreation(t *testing.T) {
-	testPublicCloudNetworkCreation(t, provider.Subnet)
+	testPublicCloudNetworkCreation(t, provider.Subnet, false)
 }
 
 func TestAcceptancePublicCloudSecurityGroupCreation(t *testing.T) {
-	testPublicCloudNetworkCreation(t, provider.SecurityGroup)
+	testPublicCloudNetworkCreation(t, provider.SecurityGroup, false)
 }
 
 func TestAcceptancePublicCloudSecurityRuleLifecycle(t *testing.T) {
-	testPublicCloudNetworkCreation(t, provider.SecurityGroupRule)
+	testPublicCloudNetworkCreation(t, provider.SecurityGroupRule, false)
 }
 
 func TestAcceptancePublicCloudElasticIPCreation(t *testing.T) {
-	testPublicCloudNetworkCreation(t, provider.ElasticIP)
+	testPublicCloudNetworkCreation(t, provider.ElasticIP, false)
 }
 
-func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
+func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind, ipv6Rules bool) {
 	t.Helper()
 	for _, fixture := range networkCreationFixtures() {
 		t.Run(fixture.vendor, func(t *testing.T) {
-			fixture.kind = kind
+			fixture.kind, fixture.ipv6Rules = kind, ipv6Rules
 			switch kind {
 			case provider.Subnet:
 				fixture.useSubnet()
@@ -262,6 +262,9 @@ func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 				if _, err := store.Approve(ctx, reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 					t.Fatal(err)
 				}
+				if kind == provider.SecurityGroupRule {
+					assertSecurityRuleTask(t, db, op.ID, fixture.ipv6Rules, false)
+				}
 			}
 			wait := func(op operations.Operation, state string, advance bool) operations.Operation {
 				t.Helper()
@@ -275,8 +278,12 @@ func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 				firstCIDR, secondCIDR = "", ""
 				submit("invalid-group-cidr", fixtureVPCCIDR, http.StatusBadRequest)
 			case provider.SecurityGroupRule:
-				firstCIDR, secondCIDR = fixtureFirstRuleCIDR, fixtureSecondRuleCIDR
+				firstCIDR, secondCIDR = fixture.ruleCIDRs()
 				submit("invalid-rule-cidr", "192.0.2.1/24", http.StatusBadRequest)
+				if fixture.ipv6Rules {
+					submit("host-bits", "2001:db8:10::1/64", http.StatusBadRequest)
+					submit("mapped-ipv4", "::ffff:c000:200/120", http.StatusBadRequest)
+				}
 			case provider.ElasticIP:
 				firstCIDR, secondCIDR = "", ""
 				submit("invalid-bandwidth", firstCIDR, http.StatusBadRequest)
@@ -328,7 +335,11 @@ func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 				t.Fatalf("stale approval allowed a write: %+v", failed)
 			}
 			first := submit("first", firstCIDR, http.StatusAccepted)
-			if repeat := submit("first", firstCIDR, http.StatusAccepted); repeat.ID != first.ID || fixture.writes.Load() != 0 {
+			replayCIDR := firstCIDR
+			if fixture.ipv6Rules {
+				replayCIDR = fixtureExpandedRuleIPv6
+			}
+			if repeat := submit("first", replayCIDR, http.StatusAccepted); repeat.ID != first.ID || fixture.writes.Load() != 0 {
 				t.Fatalf("idempotent VPC submission: %+v", repeat)
 			}
 			if kind != provider.Network {
@@ -446,6 +457,7 @@ func testPublicCloudNetworkCreation(t *testing.T, kind provider.Kind) {
 				t.Fatalf("read-only recovery did not resolve resource: %+v", recovered)
 			}
 			if kind == provider.SecurityGroupRule {
+				assertSecurityRuleTask(t, db, second.ID, fixture.ipv6Rules, true)
 				fixture.exerciseRuleRevocation(t, db, store, app, scope, actor, reviewer, recovered.AssetID, &revocationEnabled)
 				submit("recreate-revoked-rule", secondCIDR, http.StatusAccepted)
 			}
@@ -484,6 +496,7 @@ const fixtureVPCName, fixtureVPCCIDR = "private-network", "10.0.0.0/16"
 type vpcCreationFixture struct {
 	vendor, region, account, first, second string
 	kind                                   provider.Kind
+	ipv6Rules                              bool
 	parent, zone, addressPool              string
 	revoke                                 func(context.Context) error
 	token                                  func(context.Context) (string, error)

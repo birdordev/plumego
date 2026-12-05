@@ -104,6 +104,7 @@ func operationWorkerTopics() []string {
 		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic,
 		alibabaClassicListenerRenameTopic, alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic,
 		alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, dnsCAATopic,
+		securityRuleIPv6Topic,
 		cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic,
 		huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic,
 		bucketPublicAccessBlockTopic, databaseBackupTopic, alibabaDatabaseBackupTopic, tencentDatabaseBackupTopic,
@@ -696,6 +697,10 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 			}
 		case cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic:
 			if w.Action != createCacheBackup || w.ResourceKind != provider.CacheInstance {
+				return ErrConflict
+			}
+		case securityRuleIPv6Topic:
+			if w.Action != "create-security-group-rule" || w.ResourceKind != provider.SecurityGroupRule {
 				return ErrConflict
 			}
 		case dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, dnsCAATopic:

@@ -1,0 +1,14 @@
+{
+  "ui.request_security_rule_creation": "Request security group rule",
+  "ui.security_rule_approval_note": "{{0}} · {{1}} / {{2}}. Allow rules require independent approval.",
+  "ui.invalid_security_rule_input": "Enter a valid IPv4 or IPv6 network prefix and a contiguous port range.",
+  "ui.security_rule_direction": "Traffic direction",
+  "ui.security_rule_ingress": "Inbound",
+  "ui.security_rule_egress": "Outbound",
+  "ui.security_rule_protocol": "Protocol",
+  "ui.security_rule_from_port": "Start port",
+  "ui.security_rule_to_port": "End port",
+  "ui.security_rule_tcp": "TCP",
+  "ui.security_rule_udp": "UDP",
+  "ui.security_rule_remote_cidr_example": "2001:db8:100::/64"
+}

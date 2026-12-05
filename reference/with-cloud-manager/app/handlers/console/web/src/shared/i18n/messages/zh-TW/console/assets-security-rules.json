@@ -1,0 +1,14 @@
+{
+  "ui.request_security_rule_creation": "申請建立安全群組規則",
+  "ui.security_rule_approval_note": "{{0}} · {{1}} / {{2}}。建立允許規則須經獨立核准。",
+  "ui.invalid_security_rule_input": "請填寫有效的 IPv4 或 IPv6 網路前綴及連續連接埠範圍。",
+  "ui.security_rule_direction": "流量方向",
+  "ui.security_rule_ingress": "入站",
+  "ui.security_rule_egress": "出站",
+  "ui.security_rule_protocol": "通訊協定",
+  "ui.security_rule_from_port": "起始連接埠",
+  "ui.security_rule_to_port": "結束連接埠",
+  "ui.security_rule_tcp": "TCP",
+  "ui.security_rule_udp": "UDP",
+  "ui.security_rule_remote_cidr_example": "2001:db8:100::/64"
+}

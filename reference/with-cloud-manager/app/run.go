@@ -681,6 +681,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateDNSCAA(ctx, db); err != nil {
 		return errors.New("DNS CAA operation migration failed")
 	}
+	if err := operations.MigrateSecurityRuleIPv6(ctx, db); err != nil {
+		return errors.New("IPv6 security group rule migration failed")
+	}
 	return nil
 }
 

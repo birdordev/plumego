@@ -47,7 +47,7 @@ func (c *Client) networkEndpoint(scope provider.Scope, spec provider.NetworkSpec
 	case provider.SecurityGroup:
 		valid = valid && spec.CIDR == "" && spec.ParentID == "" && spec.Name != "" && !strings.EqualFold(spec.Name, "default")
 	case provider.SecurityGroupRule:
-		valid = valid && spec.CIDR == "" && spec.Name == "" && novaUUID.MatchString(spec.ParentID) && spec.Rule != nil && spec.Rule.Valid()
+		valid = valid && spec.CIDR == "" && spec.Name == "" && novaUUID.MatchString(spec.ParentID) && spec.Rule != nil && spec.Rule.Valid() && spec.Rule.Family() == "IPv4"
 	default:
 		valid = false
 	}

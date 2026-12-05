@@ -19,6 +19,9 @@ func alibabaRuleAction(rule provider.SecurityRule) (action, cidrField string) {
 
 func (c *Client) createAlibabaRule(ctx context.Context, region, group string, rule provider.SecurityRule, marker, token string) (provider.LaunchReceipt, error) {
 	action, cidrField := alibabaRuleAction(rule)
+	if rule.Family() == "IPv6" {
+		cidrField = "Ipv6" + cidrField
+	}
 	query := url.Values{"RegionId": {region}, "SecurityGroupId": {group}, "ClientToken": {token},
 		"Permissions.1." + cidrField: {rule.RemoteCIDR}, "Permissions.1.PortRange": {alibabaRulePorts(rule)},
 		"Permissions.1.IpProtocol": {strings.ToUpper(rule.Protocol)}, "Permissions.1.Policy": {"accept"},
@@ -59,15 +62,22 @@ func alibabaRulePorts(rule provider.SecurityRule) string {
 }
 
 func matchesAlibabaRule(row alibabaRule, rule provider.SecurityRule) bool {
-	remote, opposite := row.SourceCidrIp, row.DestCidrIp
+	source, destination := row.SourceCidrIp, row.DestCidrIp
+	otherSource, otherDestination := row.Ipv6SourceCidrIp, row.Ipv6DestCidrIp
+	unrestricted := "0.0.0.0/0"
+	if rule.Family() == "IPv6" {
+		source, destination, otherSource, otherDestination = otherSource, otherDestination, source, destination
+		unrestricted = "::/0"
+	}
+	remote, opposite := source, destination
 	if rule.Direction == "egress" {
 		remote, opposite = opposite, remote
 	}
 	return row.Direction == rule.Direction && strings.EqualFold(row.IpProtocol, rule.Protocol) &&
-		row.PortRange == alibabaRulePorts(rule) && remote == rule.RemoteCIDR &&
-		(opposite == "" || opposite == "0.0.0.0/0") && strings.EqualFold(row.Policy, "accept") &&
+		row.PortRange == alibabaRulePorts(rule) && provider.CanonicalSecurityRuleCIDR(remote) == rule.RemoteCIDR &&
+		(opposite == "" || provider.CanonicalSecurityRuleCIDR(opposite) == unrestricted) && strings.EqualFold(row.Policy, "accept") &&
 		row.Priority == strconv.Itoa(rulePriorityLowest) && row.NicType == "intranet" &&
 		(row.SourcePortRange == "" || row.SourcePortRange == "-1/-1") && row.PortRangeListId == "" &&
-		row.Ipv6SourceCidrIp == "" && row.Ipv6DestCidrIp == "" && row.SourceGroupId == "" && row.DestGroupId == "" &&
+		otherSource == "" && otherDestination == "" && row.SourceGroupId == "" && row.DestGroupId == "" &&
 		row.SourcePrefixListId == "" && row.DestPrefixListId == "" && row.SourceGroupOwnerAccount == "" && row.DestGroupOwnerAccount == ""
 }

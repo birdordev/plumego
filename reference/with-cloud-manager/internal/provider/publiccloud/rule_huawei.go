@@ -27,7 +27,7 @@ func (c *Client) createHuaweiRule(ctx context.Context, region, group string, rul
 	}
 	payload := struct {
 		Rule entry `json:"security_group_rule"`
-	}{entry{group, marker, rule.Direction, "IPv4", rule.Protocol, contiguousRulePorts(rule), rule.RemoteCIDR, "allow", rulePriorityLowest, true}}
+	}{entry{group, marker, rule.Direction, rule.Family(), rule.Protocol, contiguousRulePorts(rule), rule.RemoteCIDR, "allow", rulePriorityLowest, true}}
 	var result huaweiRuleResponse
 	if err := c.postHuaweiNetwork(ctx, region, "/v3/"+c.profile.ProjectID+"/vpc/security-group-rules", payload, &result); err != nil {
 		return provider.LaunchReceipt{}, err
@@ -100,8 +100,8 @@ func (c *Client) findHuaweiRule(ctx context.Context, region, group string, rule 
 }
 
 func matchesHuaweiRule(row huaweiRule, rule provider.SecurityRule) bool {
-	return row.Direction == rule.Direction && row.Protocol == rule.Protocol && row.EtherType == "IPv4" &&
-		matchesContiguousRulePorts(row.Multiport, rule) && row.RemoteCIDR == rule.RemoteCIDR &&
+	return row.Direction == rule.Direction && row.Protocol == rule.Protocol && row.EtherType == rule.Family() &&
+		matchesContiguousRulePorts(row.Multiport, rule) && provider.CanonicalSecurityRuleCIDR(row.RemoteCIDR) == rule.RemoteCIDR &&
 		row.RemoteGroup == "" && row.RemoteAddressGroup == "" && row.Action == "allow" &&
 		row.Enabled != nil && *row.Enabled && row.Priority != nil && *row.Priority == rulePriorityLowest
 }

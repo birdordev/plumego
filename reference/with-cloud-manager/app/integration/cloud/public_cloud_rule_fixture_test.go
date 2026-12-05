@@ -2,6 +2,7 @@ package cloudtest
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,14 +13,45 @@ import (
 
 const fixtureFirstRuleCIDR = "192.0.2.0/24"
 const fixtureSecondRuleCIDR = "198.51.100.0/24"
+const fixtureFirstRuleIPv6 = "2001:db8:10::/64"
+const fixtureSecondRuleIPv6 = "2001:db8:20::/64"
+const fixtureExpandedRuleIPv6 = "2001:0DB8:0010:0000:0000:0000:0000:0000/64"
 const fixtureRuleMarker = "plumego-cmp-rule:"
 
 func fixtureSecurityRule(cidr string) provider.SecurityRule {
 	rule := provider.SecurityRule{Direction: "ingress", Protocol: "tcp", FromPort: 443, ToPort: 443, RemoteCIDR: cidr}
-	if cidr == fixtureSecondRuleCIDR {
+	if cidr == fixtureSecondRuleCIDR || cidr == fixtureSecondRuleIPv6 {
 		rule.Direction, rule.Protocol, rule.FromPort, rule.ToPort = "egress", "udp", 1000, 1002
 	}
 	return rule
+}
+
+func (f *vpcCreationFixture) ruleCIDRs() (string, string) {
+	if f.ipv6Rules {
+		return fixtureFirstRuleIPv6, fixtureSecondRuleIPv6
+	}
+	return fixtureFirstRuleCIDR, fixtureSecondRuleCIDR
+}
+
+func (f *vpcCreationFixture) ruleWireFamily() string {
+	if f.ipv6Rules {
+		return "IPv6"
+	}
+	return "IPv4"
+}
+
+func (f *vpcCreationFixture) observedFirstRuleCIDR() string {
+	if f.ipv6Rules {
+		return fixtureExpandedRuleIPv6
+	}
+	return fixtureFirstRuleCIDR
+}
+
+func (f *vpcCreationFixture) acceptsTencentRuleCIDR(ipv4, ipv6, expected string) bool {
+	if f.ipv6Rules {
+		return ipv4 == "" && ipv6 == expected
+	}
+	return ipv6 == "" && ipv4 == expected
 }
 
 func (f *vpcCreationFixture) useRule() {
@@ -46,6 +78,11 @@ func (f *vpcCreationFixture) rememberRule(t *testing.T, r *http.Request, marker,
 
 func (f *vpcCreationFixture) tencentRule(t *testing.T, w http.ResponseWriter, r *http.Request, body []byte, action string, send func(any)) bool {
 	t.Helper()
+	first, second := f.ruleCIDRs()
+	cidrField := "CidrBlock"
+	if f.ipv6Rules {
+		cidrField = "Ipv6CidrBlock"
+	}
 	switch action {
 	case "DescribeSecurityGroups":
 		var query struct{ SecurityGroupIds []string }
@@ -67,24 +104,24 @@ func (f *vpcCreationFixture) tencentRule(t *testing.T, w http.ResponseWriter, r 
 		if marker := f.marker.Load(); marker != nil && f.visible.Load() {
 			row := map[string]any{"PolicyDescription": fixtureRuleMarker + *marker, "Action": "ACCEPT", "PolicyIndex": 0}
 			if f.writes.Load() == 1 {
-				row["Protocol"], row["Port"], row["CidrBlock"] = "TCP", "443", fixtureFirstRuleCIDR
+				row["Protocol"], row["Port"], row[cidrField] = "TCP", "443", f.observedFirstRuleCIDR()
 				ingress = append(ingress, row)
 			} else {
-				row["Protocol"], row["Port"], row["CidrBlock"] = "UDP", "1000-1002", fixtureSecondRuleCIDR
+				row["Protocol"], row["Port"], row[cidrField] = "UDP", "1000-1002", second
 				if f.badEvidence.Load() {
 					row["CidrBlock"] = "0.0.0.0/0"
 				}
 				egress = append(egress, row)
 				if f.duplicateRule.Load() {
-					duplicate := map[string]any{"PolicyDescription": row["PolicyDescription"], "Action": row["Action"],
-						"Protocol": row["Protocol"], "Port": row["Port"], "CidrBlock": row["CidrBlock"], "PolicyIndex": 1}
+					duplicate := maps.Clone(row)
+					duplicate["PolicyIndex"] = 1
 					egress = append(egress, duplicate)
 				}
 			}
 		}
 		if f.revokes.Load() > 0 && !f.visible.Load() {
 			ingress = append(ingress, map[string]any{"PolicyDescription": "retained", "Protocol": "TCP", "Port": "443",
-				"CidrBlock": fixtureFirstRuleCIDR, "PolicyIndex": 0, "Action": "ACCEPT"})
+				cidrField: f.observedFirstRuleCIDR(), "PolicyIndex": 0, "Action": "ACCEPT"})
 		}
 		send(map[string]any{"SecurityGroupPolicySet": map[string]any{"Version": "7", "Ingress": ingress, "Egress": egress}})
 	case "DeleteSecurityGroupPolicies":
@@ -106,7 +143,7 @@ func (f *vpcCreationFixture) tencentRule(t *testing.T, w http.ResponseWriter, r 
 		}
 		w.WriteHeader(http.StatusServiceUnavailable)
 	case "CreateSecurityGroupPolicies":
-		type entry struct{ Protocol, Port, CidrBlock, Action, PolicyDescription string }
+		type entry struct{ Protocol, Port, CidrBlock, Ipv6CidrBlock, Action, PolicyDescription string }
 		var payload struct {
 			SecurityGroupId        string
 			SecurityGroupPolicySet struct {
@@ -123,13 +160,13 @@ func (f *vpcCreationFixture) tencentRule(t *testing.T, w http.ResponseWriter, r 
 		switch f.writes.Load() {
 		case 0:
 			if len(in) != 1 || len(out) != 0 || in[0].Protocol != "TCP" || in[0].Port != "443" || in[0].Action != "ACCEPT" ||
-				in[0].CidrBlock != fixtureFirstRuleCIDR || !f.rememberRule(t, r, in[0].PolicyDescription, "") {
+				!f.acceptsTencentRuleCIDR(in[0].CidrBlock, in[0].Ipv6CidrBlock, first) || !f.rememberRule(t, r, in[0].PolicyDescription, "") {
 				return false
 			}
 			w.WriteHeader(http.StatusServiceUnavailable)
 		case 1:
 			if len(in) != 0 || len(out) != 1 || out[0].Protocol != "UDP" || out[0].Port != "1000-1002" || out[0].Action != "ACCEPT" ||
-				out[0].CidrBlock != fixtureSecondRuleCIDR || !f.rememberRule(t, r, out[0].PolicyDescription, "") {
+				!f.acceptsTencentRuleCIDR(out[0].CidrBlock, out[0].Ipv6CidrBlock, second) || !f.rememberRule(t, r, out[0].PolicyDescription, "") {
 				return false
 			}
 			send(map[string]string{"RequestId": fixtureVPCReceipt})
@@ -144,6 +181,11 @@ func (f *vpcCreationFixture) tencentRule(t *testing.T, w http.ResponseWriter, r 
 
 func (f *vpcCreationFixture) alibabaRule(t *testing.T, w http.ResponseWriter, r *http.Request, action string, send func(any)) bool {
 	t.Helper()
+	first, second := f.ruleCIDRs()
+	sourceField, destField := "SourceCidrIp", "DestCidrIp"
+	if f.ipv6Rules {
+		sourceField, destField = "Ipv6SourceCidrIp", "Ipv6DestCidrIp"
+	}
 	q := r.URL.Query()
 	if r.Host != "ecs."+f.region+".aliyuncs.com" || r.Header.Get("X-ACS-Version") != "2014-05-26" ||
 		q.Get("RegionId") != f.region || q.Get("SecurityGroupId") != f.parent {
@@ -161,13 +203,15 @@ func (f *vpcCreationFixture) alibabaRule(t *testing.T, w http.ResponseWriter, r 
 		groups := []map[string]string{{"SecurityGroupId": f.parent, "VpcId": "vpc-parent", "SecurityGroupType": groupType}}
 		send(map[string]any{"RegionId": f.region, "SecurityGroups": map[string]any{"SecurityGroup": groups}})
 	case "AuthorizeSecurityGroup", "AuthorizeSecurityGroupEgress":
-		expectedAction, cidr, port, protocol := "AuthorizeSecurityGroup", fixtureFirstRuleCIDR, "443/443", "TCP"
-		remote, opposite := "SourceCidrIp", "DestCidrIp"
+		expectedAction, cidr, port, protocol := "AuthorizeSecurityGroup", first, "443/443", "TCP"
+		remote, opposite := sourceField, destField
 		if f.writes.Load() == 1 {
-			expectedAction, cidr, port, protocol = "AuthorizeSecurityGroupEgress", fixtureSecondRuleCIDR, "1000/1002", "UDP"
+			expectedAction, cidr, port, protocol = "AuthorizeSecurityGroupEgress", second, "1000/1002", "UDP"
 			remote, opposite = opposite, remote
 		}
 		if action != expectedAction || q.Get("Permissions.1."+remote) != cidr || q.Has("Permissions.1."+opposite) ||
+			q.Has("Permissions.1.SourceCidrIp") != (remote == "SourceCidrIp") || q.Has("Permissions.1.DestCidrIp") != (remote == "DestCidrIp") ||
+			q.Has("Permissions.1.Ipv6SourceCidrIp") != (remote == "Ipv6SourceCidrIp") || q.Has("Permissions.1.Ipv6DestCidrIp") != (remote == "Ipv6DestCidrIp") ||
 			q.Get("Permissions.1.PortRange") != port || q.Get("Permissions.1.IpProtocol") != protocol ||
 			q.Get("Permissions.1.Policy") != "accept" || q.Get("Permissions.1.Priority") != "100" ||
 			!f.rememberRule(t, r, q.Get("Permissions.1.Description"), q.Get("ClientToken")) {
@@ -201,10 +245,10 @@ func (f *vpcCreationFixture) alibabaRule(t *testing.T, w http.ResponseWriter, r 
 					return false
 				}
 				row["SecurityGroupRuleId"], row["Direction"], row["IpProtocol"] = f.first, "ingress", "TCP"
-				row["SourceCidrIp"], row["PortRange"] = fixtureFirstRuleCIDR, "443/443"
+				row[sourceField], row["PortRange"] = f.observedFirstRuleCIDR(), "443/443"
 			} else {
 				row["SecurityGroupRuleId"], row["Direction"], row["IpProtocol"] = f.second, "egress", "UDP"
-				row["DestCidrIp"], row["PortRange"] = fixtureSecondRuleCIDR, "1000/1002"
+				row[destField], row["PortRange"] = second, "1000/1002"
 				if f.badEvidence.Load() {
 					row["DestCidrIp"] = "0.0.0.0/0"
 				}
@@ -236,6 +280,8 @@ func (f *vpcCreationFixture) alibabaRule(t *testing.T, w http.ResponseWriter, r 
 
 func (f *vpcCreationFixture) huaweiRule(t *testing.T, w http.ResponseWriter, r *http.Request, send func(any)) bool {
 	t.Helper()
+	first, second := f.ruleCIDRs()
+	family := f.ruleWireFamily()
 	base := "/v3/" + fixtureHuaweiProject + "/vpc/"
 	rulePath, groupPath := base+"security-group-rules", base+"security-groups/"+f.parent
 	if r.Method == http.MethodDelete && r.URL.Path == rulePath+"/"+f.second {
@@ -253,13 +299,13 @@ func (f *vpcCreationFixture) huaweiRule(t *testing.T, w http.ResponseWriter, r *
 			return false
 		}
 		row := data.Rule
-		direction, protocol, cidr, port := "ingress", "tcp", fixtureFirstRuleCIDR, "443"
+		direction, protocol, cidr, port := "ingress", "tcp", first, "443"
 		if f.writes.Load() == 1 {
-			direction, protocol, cidr, port = "egress", "udp", fixtureSecondRuleCIDR, "1000-1002"
+			direction, protocol, cidr, port = "egress", "udp", second, "1000-1002"
 		}
 		marker, _ := row["description"].(string)
 		if len(row) != 10 || row["security_group_id"] != f.parent || row["direction"] != direction ||
-			row["ethertype"] != "IPv4" || row["protocol"] != protocol || row["remote_ip_prefix"] != cidr ||
+			row["ethertype"] != family || row["protocol"] != protocol || row["remote_ip_prefix"] != cidr ||
 			row["multiport"] != port || row["action"] != "allow" || row["enabled"] != true || row["priority"] != float64(100) ||
 			!f.rememberRule(t, r, marker, "") {
 			return false
@@ -280,13 +326,17 @@ func (f *vpcCreationFixture) huaweiRule(t *testing.T, w http.ResponseWriter, r *
 	rows := []map[string]any{}
 	if marker := f.marker.Load(); marker != nil && (f.visible.Load() || (r.URL.Path != groupPath && f.holdRulePoint.Load())) {
 		row := map[string]any{"project_id": fixtureHuaweiProject, "security_group_id": f.parent, "description": fixtureRuleMarker + *marker,
-			"ethertype": "IPv4", "action": "allow", "enabled": true, "priority": 100}
+			"ethertype": family, "action": "allow", "enabled": true, "priority": 100}
 		if f.writes.Load() == 1 {
-			row["id"], row["direction"], row["protocol"], row["remote_ip_prefix"], row["multiport"] = f.first, "ingress", "tcp", fixtureFirstRuleCIDR, "443"
+			row["id"], row["direction"], row["protocol"], row["remote_ip_prefix"], row["multiport"] = f.first, "ingress", "tcp", f.observedFirstRuleCIDR(), "443"
 		} else {
-			row["id"], row["direction"], row["protocol"], row["remote_ip_prefix"], row["multiport"] = f.second, "egress", "udp", fixtureSecondRuleCIDR, "1000-1002"
+			row["id"], row["direction"], row["protocol"], row["remote_ip_prefix"], row["multiport"] = f.second, "egress", "udp", second, "1000-1002"
 			if f.badEvidence.Load() {
-				row["remote_ip_prefix"] = "0.0.0.0/0"
+				if f.ipv6Rules {
+					row["ethertype"] = "IPv4"
+				} else {
+					row["remote_ip_prefix"] = "0.0.0.0/0"
+				}
 			}
 		}
 		rows = append(rows, row)

@@ -97,6 +97,11 @@ func (s Store) SubmitNetworkCreation(ctx context.Context, token string, scope id
 
 func (s Store) submitResourceCreation(ctx context.Context, token string, scope identity.Scope, key string, parentRevision int64, input NetworkInput, allowAttached bool) (Operation, error) {
 	input.Name = strings.TrimSpace(input.Name)
+	if input.Kind == provider.SecurityGroupRule && input.Rule != nil {
+		rule := *input.Rule
+		rule.RemoteCIDR = provider.CanonicalSecurityRuleCIDR(rule.RemoteCIDR)
+		input.Rule = &rule
+	}
 	if !operationKey.MatchString(key) || !validCreationInput(input, parentRevision) {
 		return Operation{}, ErrInvalid
 	}
@@ -186,17 +191,17 @@ func validNetworkVendor(input NetworkInput, name string) bool {
 	if input.Kind == provider.ElasticIP {
 		return input.ValidPublicCloudElasticIP(name)
 	}
+	if input.Kind == provider.SecurityGroupRule {
+		return input.Rule != nil && (publicCloudProvider(name) ||
+			((name == "aws-ec2" || name == "openstack") && input.Rule.Family() == "IPv4"))
+	}
 	if publicCloudProvider(name) {
 		return (input.Kind == provider.Network && input.ValidPublicCloudVPC(name)) ||
 			(input.Kind == provider.Subnet && input.ValidPublicCloudSubnet(name, input.Region)) ||
-			(input.Kind == provider.SecurityGroup && input.ValidPublicCloudSecurityGroup(name)) ||
-			input.Kind == provider.SecurityGroupRule
+			(input.Kind == provider.SecurityGroup && input.ValidPublicCloudSecurityGroup(name))
 	}
 	if input.Zone != "" {
 		return false
-	}
-	if input.Kind == provider.SecurityGroupRule {
-		return name == "aws-ec2" || name == "openstack"
 	}
 	if input.Kind == provider.SecurityGroup {
 		switch name {
@@ -331,6 +336,11 @@ func checkNetworkIntent(ctx context.Context, tx *sql.Tx, w *work, beforeWrite bo
 	access, err := checkCreationAuthority(ctx, tx, w, network.observer, beforeWrite)
 	if err != nil {
 		return err
+	}
+	if w.ResourceKind == provider.SecurityGroupRule &&
+		(!validNetworkVendor(NetworkInput{Kind: w.ResourceKind, NetworkSpec: network.NetworkSpec}, access.Provider) ||
+			!network.Rule.Valid() || (w.queueTopic != "" && w.queueTopic != securityRuleCreateTopic(*network.Rule))) {
+		return identity.ErrAccountStale
 	}
 	mandatory := w.ResourceKind == provider.SecurityGroupRule || w.ResourceKind == provider.ElasticIP || w.ResourceKind == provider.Snapshot || w.ResourceKind == provider.Image
 	if w.Status == "queued" && (mandatory || publicCloudProvider(access.Provider)) {

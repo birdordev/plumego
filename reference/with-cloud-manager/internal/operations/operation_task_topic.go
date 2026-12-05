@@ -10,6 +10,10 @@ import (
 
 func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
 	switch op.ResourceKind {
+	case provider.SecurityGroupRule:
+		if op.Action == "create-security-group-rule" {
+			return securityRuleEnqueueTopic(ctx, tx, op.ID)
+		}
 	case provider.KubernetesCluster:
 		switch op.Action {
 		case restartWorkload:
