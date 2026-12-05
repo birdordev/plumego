@@ -26,6 +26,7 @@ const DatabaseRestoreWindowsRoute = AssetsRoute + "/databases/:asset/restore-win
 const DNSRecordsRoute = AssetsRoute + "/dns-zones/:asset/records"
 const BucketVersioningRoute = AssetsRoute + "/object-buckets/:asset/versioning"
 const BucketEncryptionRoute = AssetsRoute + "/object-buckets/:asset/encryption"
+const BucketLifecycleRoute = AssetsRoute + "/object-buckets/:asset/lifecycle"
 const BucketReplicationRoute = AssetsRoute + "/object-buckets/:asset/replication"
 const BucketACLRoute = AssetsRoute + "/object-buckets/:asset/acl"
 const BucketPublicAccessBlockRoute = AssetsRoute + "/object-buckets/:asset/public-access-block"

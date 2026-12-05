@@ -1,0 +1,14 @@
+{
+  "ui.bucket_lifecycle_active": "Enabled rules present",
+  "ui.bucket_lifecycle_current_expiration": "Current-version expiration",
+  "ui.bucket_lifecycle_delete_marker": "Expired delete marker cleanup",
+  "ui.bucket_lifecycle_disabled_rules": "Disabled rules",
+  "ui.bucket_lifecycle_enabled_rules": "Enabled rules",
+  "ui.bucket_lifecycle_inactive": "All rules disabled",
+  "ui.bucket_lifecycle_multipart_cleanup": "Incomplete multipart upload cleanup",
+  "ui.bucket_lifecycle_previous_expiration": "Noncurrent-version expiration",
+  "ui.bucket_lifecycle_title": "Bucket lifecycle",
+  "ui.bucket_lifecycle_transition": "Storage class transitions",
+  "ui.bucket_lifecycle_unconfigured": "No lifecycle rules",
+  "ui.bucket_lifecycle_view": "View bucket lifecycle"
+}

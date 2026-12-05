@@ -19,32 +19,34 @@ func (c *Client) WithOperationWriteGuard(beforeWrite func(context.Context) error
 	return operator.InstanceOperator()
 }
 
-func readBucketSetting[T ~string](ctx context.Context, c *Client, scope provider.Scope, id, region, query, obsAction string, read func(*http.Request) (T, error)) (T, error) {
+func readBucketSetting[T any](ctx context.Context, c *Client, scope provider.Scope, id, region, query, obsAction string, read func(*http.Request) (T, error)) (T, error) {
+	var zero T
 	state, err := readCurrentBucketSetting(ctx, c, scope, id, region, query, obsAction, read)
 	if err != nil {
-		return "", err
+		return zero, err
 	}
 	if err := c.checkBucketIncarnation(ctx, scope, id, region); err != nil {
-		return "", err
+		return zero, err
 	}
 	return state, nil
 }
 
-func readCurrentBucketSetting[T ~string](ctx context.Context, c *Client, scope provider.Scope, id, region, query, obsAction string, read func(*http.Request) (T, error)) (T, error) {
+func readCurrentBucketSetting[T any](ctx context.Context, c *Client, scope provider.Scope, id, region, query, obsAction string, read func(*http.Request) (T, error)) (T, error) {
+	var zero T
 	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {
-		return "", &provider.Failure{Kind: provider.Unauthorized}
+		return zero, &provider.Failure{Kind: provider.Unauthorized}
 	}
 	name, _, _ := strings.Cut(id, "@")
 	if scope.Kind != provider.ObjectBucket || scope.Region != provider.ObjectBucketGlobalScope ||
 		!provider.ValidBucketSettingAssetID(id) || !slices.Contains(c.profile.Regions, region) {
-		return "", &provider.Failure{Kind: provider.Unsupported}
+		return zero, &provider.Failure{Kind: provider.Unsupported}
 	}
 	if err := c.checkBucketIncarnation(ctx, scope, id, region); err != nil {
-		return "", err
+		return zero, err
 	}
 	req, err := c.bucketSettingRequest(ctx, http.MethodGet, name, region, query, obsAction, nil)
 	if err != nil {
-		return "", err
+		return zero, err
 	}
 	return read(req)
 }

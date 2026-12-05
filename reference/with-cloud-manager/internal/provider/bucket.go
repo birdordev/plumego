@@ -51,7 +51,7 @@ type BucketSettingTarget struct {
 	ID, Location string
 }
 
-type BucketSettingResult[T ~string] struct {
+type BucketSettingResult[T any] struct {
 	State T
 	Err   error
 }

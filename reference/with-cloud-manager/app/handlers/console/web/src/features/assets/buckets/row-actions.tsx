@@ -14,6 +14,7 @@ export const bucketActions: ListAssetActions = (asset, { canExecute }) =>
   asset.object_bucket && asset.inventory_state === 'observed'
     ? [{ label: translate('ui.view_version_control'), run: () => showSetting(asset, 'versioning', translate('ui.object_barrel_version_control'), canExecute) },
       { label: translate('ui.view_default_encryption'), run: () => showSetting(asset, 'encryption', translate('ui.default_encryption_for_object_drums'), canExecute) },
+      { label: translate('ui.bucket_lifecycle_view'), run: () => showSetting(asset, 'lifecycle', translate('ui.bucket_lifecycle_title'), false) },
       { label: translate('ui.bucket_replication_view'), run: () => showSetting(asset, 'replication', translate('ui.bucket_replication_title'), false) },
       { label: translate('ui.bucket_acl_view'), run: () => showSetting(asset, 'acl', translate('ui.bucket_acl_title'), false) },
       ...(supportsBucketPublicAccessBlock(asset.provider) ? [{ label: translate('ui.bucket_public_access_block_view'),

@@ -1,0 +1,14 @@
+{
+  "ui.bucket_lifecycle_active": "有已启用规则",
+  "ui.bucket_lifecycle_current_expiration": "当前版本过期",
+  "ui.bucket_lifecycle_delete_marker": "过期删除标记清理",
+  "ui.bucket_lifecycle_disabled_rules": "已停用规则",
+  "ui.bucket_lifecycle_enabled_rules": "已启用规则",
+  "ui.bucket_lifecycle_inactive": "所有规则均已停用",
+  "ui.bucket_lifecycle_multipart_cleanup": "未完成分片上传清理",
+  "ui.bucket_lifecycle_previous_expiration": "历史版本过期",
+  "ui.bucket_lifecycle_title": "对象桶生命周期",
+  "ui.bucket_lifecycle_transition": "存储类型转换",
+  "ui.bucket_lifecycle_unconfigured": "未配置生命周期",
+  "ui.bucket_lifecycle_view": "查看对象桶生命周期"
+}

@@ -41,6 +41,7 @@ type bucketFixture struct {
 	recreated                        atomic.Bool
 	versionMode                      atomic.Int32
 	replicationMode                  atomic.Int32
+	lifecycleMode                    atomic.Int32
 	encryptionMode                   atomic.Int32
 	names                            []string
 	settingFault                     func(http.ResponseWriter, *http.Request, string) bool
@@ -77,6 +78,7 @@ func (f *bucketFixture) serveBuckets(t *testing.T, w http.ResponseWriter, r *htt
 		readSetting := slices.ContainsFunc(f.settingNames(), func(name string) bool {
 			return strings.Contains(policy, `"Action":["obs:bucket:GetBucketVersioning"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
 				strings.Contains(policy, `"Action":["obs:bucket:GetReplicationConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
+				strings.Contains(policy, `"Action":["obs:bucket:GetLifecycleConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
 				strings.Contains(policy, `"Action":["obs:bucket:GetEncryptionConfiguration"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
 				strings.Contains(policy, `"Action":["obs:bucket:GetBucketAcl"],"Resource":["OBS:*:*:bucket:`+name+`"]`) ||
 				strings.Contains(policy, `"Action":["obs:bucket:GetBucketPublicAccessBlock"],"Resource":["OBS:*:*:bucket:`+name+`"]`)
@@ -105,7 +107,7 @@ func (f *bucketFixture) serveBuckets(t *testing.T, w http.ResponseWriter, r *htt
 	}
 
 	query := r.URL.Query()
-	if query.Has("versioning") || query.Has("encryption") || query.Has("acl") || query.Has("publicAccessBlock") || query.Has("replication") {
+	if query.Has("versioning") || query.Has("encryption") || query.Has("acl") || query.Has("publicAccessBlock") || query.Has("replication") || query.Has("lifecycle") {
 		f.serveBucketSetting(t, w, r)
 		return
 	}
@@ -313,7 +315,7 @@ func (f *bucketFixture) serveBucketSetting(t *testing.T, w http.ResponseWriter, 
 		}
 	}
 	valid := slices.Contains(f.settingNames(), name) && (r.Method == http.MethodGet || write != nil) && r.URL.Path == "/" &&
-		(query == "versioning" || query == "encryption" || query == "acl" || query == "publicAccessBlock" || query == "replication")
+		(query == "versioning" || query == "encryption" || query == "acl" || query == "publicAccessBlock" || query == "replication" || query == "lifecycle")
 	switch f.vendor {
 	case provider.TencentCVM:
 		valid = valid && r.Host == name+".cos."+f.location+".myqcloud.com" && validFixtureCOSSignature(r, query)
@@ -336,6 +338,10 @@ func (f *bucketFixture) serveBucketSetting(t *testing.T, w http.ResponseWriter, 
 		return
 	}
 	w.Header().Set("Content-Type", "application/xml")
+	if query == "lifecycle" {
+		f.serveBucketLifecycle(t, w, name)
+		return
+	}
 	if query == "replication" {
 		f.serveBucketReplication(t, w)
 		return

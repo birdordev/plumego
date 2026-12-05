@@ -22,7 +22,10 @@ func BucketPublicAccessBlockMutationTarget(ctx context.Context, tx *sql.Tx, targ
 	return bucketSettingMutationTarget[provider.BucketPublicAccessBlock](ctx, tx, bucketPublicAccessBlockTable, target, id)
 }
 
-func bucketSettingMutationTarget[T bucketSettingValue](ctx context.Context, tx *sql.Tx, table string, target MutationTarget, id string) (string, T, error) {
+func bucketSettingMutationTarget[T interface {
+	~string
+	bucketSettingValue
+}](ctx context.Context, tx *sql.Tx, table string, target MutationTarget, id string) (string, T, error) {
 	var location string
 	var state T
 	err := tx.QueryRowContext(ctx, `SELECT o.object_bucket->>'location',COALESCE(v.state,'')
@@ -49,7 +52,10 @@ func RecordObservedBucketPublicAccessBlock(ctx context.Context, tx *sql.Tx, targ
 	return recordObservedBucketSetting(ctx, tx, bucketPublicAccessBlockTable, target, id, location, provider.BucketPublicAccessBlockEnabled, started)
 }
 
-func recordObservedBucketSetting[T bucketSettingValue](ctx context.Context, tx *sql.Tx, table string,
+func recordObservedBucketSetting[T interface {
+	~string
+	bucketSettingValue
+}](ctx context.Context, tx *sql.Tx, table string,
 	target MutationTarget, id, location string, expected T, started time.Time,
 ) error {
 	updated, err := upsertBucketSetting(ctx, tx, table, target.ScopeID, id, target.CredentialRevision, location, expected, started)

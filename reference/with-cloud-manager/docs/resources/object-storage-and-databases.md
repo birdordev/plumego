@@ -59,6 +59,27 @@ cloud-manager operations set-bucket-versioning TENANT PROJECT --idempotency-key 
 
 升级时先用 [恢复冻结](../operations/recovery-and-events.md#恢复期间冻结云端派发) 暂停新派发，等旧 Worker 退出并核对在途写入，再升级所有写入 Worker 和运行迁移。用沙箱桶确认新增的复制读取权限，再按恢复流程提交对账证据并解冻。回退到不执行复制复核的旧 Worker 前同样冻结，保留桶版本控制写入关闭状态，或通过厂商侧变更流程核对复制关系。
 
+## 对象桶生命周期盘点
+
+执行 `cloud-manager migrate` 应用 `0367_bucket_lifecycle`，升级 API、CLI、控制台和普通盘点控制器。先完成对象桶盘点，在相应云账号下登记 `kind=object-bucket-lifecycle`、`region=global` 的定时计划，资源 ID 留空。调度沿用账号读取预算、分批前后的桶身份校验与限流续跑。回退控制器前先停用并排空该计划。
+
+```sh
+cloud-manager refresh-tencent-bucket-lifecycle TENANT ACCOUNT BUCKET_ID
+cloud-manager refresh-alibaba-bucket-lifecycle TENANT ACCOUNT BUCKET_ID
+cloud-manager refresh-huawei-bucket-lifecycle TENANT ACCOUNT BUCKET_ID
+cloud-manager assets bucket-lifecycle TENANT PROJECT BUCKET_ID --account ACCOUNT
+```
+
+控制台提供「查看对象桶生命周期」。项目 API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/object-buckets/{asset}/lifecycle?account=ACCOUNT`，返回 `summary` 和观测时间。摘要包含已启用、已停用的规则数，以及已启用规则中配置了当前对象过期、历史版本过期、过期删除标记清理、存储类型转换和未完成分片上传清理的规则数。同一规则可以计入多类动作。同一规则中的多段存储类型转换只计一次。过期删除标记清理只统计显式启用该动作的规则。规则标识、筛选条件与厂商错误原文留在适配器内。
+
+| 厂商 | 读取权限 | 无生命周期规则的明确响应 |
+|---|---|---|
+| 腾讯云 COS | `cos:GetBucketLifecycle` | 404 `NoSuchLifecycleConfiguration`。 [读取 API](https://cloud.tencent.com/document/product/436/8278) · [规则节点](https://cloud.tencent.com/document/product/436/8280) |
+| 阿里云 OSS | `oss:GetBucketLifecycle` | 404 `NoSuchLifecycle`。 [读取 API](https://www.alibabacloud.com/help/en/oss/developer-reference/getbucketlifecycle) · [规则节点](https://www.alibabacloud.com/help/en/oss/developer-reference/putbucketlifecycle) |
+| 华为云 OBS | `obs:bucket:GetLifecycleConfiguration`，临时凭据限定桶与单一动作 | 404 `NoSuchLifecycleConfiguration`。 [读取 API](https://support.huaweicloud.com/api-obs/obs_04_0035.html) |
+
+状态为 `unconfigured`、`inactive` 或 `active`。权限不足、桶缺失、启用规则无法解析或中途失去读取资格时保留上一份有效观测。未采集、桶已失效或凭据代次切换后，项目查询返回 404。摘要只描述厂商配置的规则及动作，实际对象匹配和过期时间取决于厂商评估与对象状态。
+
 ## 源桶复制盘点
 
 执行 `cloud-manager migrate` 应用 `0364_bucket_replication`，升级 API 和盘点控制器。先完成对象桶盘点，再在三云账号下登记 `kind=object-bucket-replication`、`region=global` 的定时计划，资源 ID 留空。计划沿用桶配置的账号读取预算和分批续跑，独立于全量盘点新鲜度。回退盘点控制器前先停用并排空该计划。

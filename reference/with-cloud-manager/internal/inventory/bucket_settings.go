@@ -21,7 +21,6 @@ type BucketSettingQuery struct {
 }
 
 type bucketSettingValue interface {
-	~string
 	Valid() bool
 }
 

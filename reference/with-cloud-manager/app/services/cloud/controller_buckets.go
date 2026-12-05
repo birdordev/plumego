@@ -17,6 +17,8 @@ func prepareScheduledBucketSetting(ctx context.Context, db *sql.DB, task control
 	store := inventory.NewStore(db)
 	return controller.NewStore(db).PrepareBucketSettingSweep(ctx, task, func(ctx context.Context, after string) (inventory.BucketSettingBatch, error) {
 		switch task.ScheduleKind {
+		case controller.BucketLifecycleScheduleKind:
+			return store.PrepareBucketLifecycleBatch(ctx, task.Key, task.CredentialRevision, after, client.ReadBucketLifecycleBatch)
 		case controller.BucketReplicationScheduleKind:
 			return store.PrepareBucketReplicationBatch(ctx, task.Key, task.CredentialRevision, after, client.ReadBucketReplicationBatch)
 		case controller.BucketEncryptionScheduleKind:

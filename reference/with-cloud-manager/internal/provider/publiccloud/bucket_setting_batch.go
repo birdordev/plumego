@@ -18,7 +18,7 @@ func (c *Client) ReadBucketEncryptionBatch(ctx context.Context, scope provider.S
 	return readBucketSettingBatch(ctx, c, scope, targets, "encryption", "GetEncryptionConfiguration", c.getBucketEncryption)
 }
 
-func readBucketSettingBatch[T ~string](ctx context.Context, c *Client, scope provider.Scope, targets []provider.BucketSettingTarget,
+func readBucketSettingBatch[T any](ctx context.Context, c *Client, scope provider.Scope, targets []provider.BucketSettingTarget,
 	query, action string, read func(*http.Request) (T, error),
 ) ([]provider.BucketSettingResult[T], error) {
 	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {

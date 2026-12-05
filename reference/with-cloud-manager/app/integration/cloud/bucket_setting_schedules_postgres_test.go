@@ -150,6 +150,20 @@ func testBucketSettingSweeps(t *testing.T, f *bucketFixture) {
 
 func setupBucketSettingSweep(t *testing.T, f *bucketFixture) (*sql.DB, http.Handler, controller.Execute) {
 	t.Helper()
+	fixture := setupBucketSettingEnvironment(t, f)
+	return fixture.db, fixture.api, fixture.execute
+}
+
+type bucketSettingEnvironment struct {
+	db        *sql.DB
+	api       http.Handler
+	execute   controller.Execute
+	profile   string
+	transport http.RoundTripper
+}
+
+func setupBucketSettingEnvironment(t *testing.T, f *bucketFixture) bucketSettingEnvironment {
+	t.Helper()
 	db := dbtest.Open(t)
 	if err := cloudmanager.MigrateCloudManager(t.Context(), db); err != nil {
 		t.Fatal(err)
@@ -195,7 +209,8 @@ func setupBucketSettingSweep(t *testing.T, f *bucketFixture) (*sql.DB, http.Hand
 	if err != nil {
 		t.Fatal(err)
 	}
-	return db, app, cloud.InventoryScheduleExecutor(db, map[string]string{bucketScheduleRef: path}, transport)
+	return bucketSettingEnvironment{db: db, api: app, profile: path, transport: transport,
+		execute: cloud.InventoryScheduleExecutor(db, map[string]string{bucketScheduleRef: path}, transport)}
 }
 
 type bucketSweepState struct {
