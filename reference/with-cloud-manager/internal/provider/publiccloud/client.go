@@ -467,11 +467,16 @@ func (c *Client) requestStatusWithHeaders(req *http.Request, dst any, alsoAccept
 	if err := c.checkReadBudget(req.Context()); err != nil {
 		return 0, nil, err
 	}
+	if c.resizeWrite && c.beforeWrite != nil {
+		if err := c.beforeWrite(req.Context()); err != nil {
+			return 0, nil, err
+		}
+	}
 	req.Header.Set("Accept", "application/json")
 	if c.powerWire != nil {
 		c.powerWire.recordRequest()
 	}
-	if c.resizeWrite {
+	if c.resizeWrite && c.resizeObserver != nil {
 		c.resizeObserver.record(ResizeExchangeEvent{Kind: ResizeWriteRequested, At: time.Now().UTC()})
 	}
 	res, err := c.http.Do(req)

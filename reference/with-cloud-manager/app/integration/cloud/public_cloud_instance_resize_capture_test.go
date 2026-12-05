@@ -103,6 +103,15 @@ func testResizeWorkerCapture(t *testing.T, f *instanceResizeFixture, source stri
 
 func resizeCaptureFixtureClient(t *testing.T, f *instanceResizeFixture) *publiccloud.Client {
 	t.Helper()
+	client, err := resizeFixtureConnector(t, f)(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func resizeFixtureConnector(t *testing.T, f *instanceResizeFixture) func(context.Context, func(context.Context, bool) error) (*publiccloud.Client, error) {
+	t.Helper()
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.handle(t, w, r) }))
 	t.Cleanup(remote.Close)
 	endpoint, err := url.Parse(remote.URL)
@@ -115,11 +124,9 @@ func resizeCaptureFixtureClient(t *testing.T, f *instanceResizeFixture) *publicc
 	} else {
 		cfg.AccessKeyID, cfg.AccessKeySecret, cfg.SecurityToken = fixtureLaunchKey, fixtureLaunchSecret, fixtureLaunchSession
 	}
-	client, err := publiccloud.Connect(t.Context(), f.vendor, cfg, cloudFixtureTransport{endpoint, remote.Client().Transport})
-	if err != nil {
-		t.Fatal(err)
+	return func(ctx context.Context, beforeRead func(context.Context, bool) error) (*publiccloud.Client, error) {
+		return publiccloud.ConnectWithReadBudget(ctx, f.vendor, cfg, cloudFixtureTransport{endpoint, remote.Client().Transport}, beforeRead)
 	}
-	return client
 }
 
 func captureFixtureResize(t *testing.T, db *sql.DB, client *publiccloud.Client, target cloudservice.ResizeReceiptCaptureTarget) []byte {

@@ -61,16 +61,13 @@ func (c *Client) resizeObserverMatches(region string, change provider.InstanceRe
 }
 
 func (c *Client) resizeWriteClient() *Client {
-	if c.resizeObserver == nil {
-		return c
-	}
 	client := *c
 	client.resizeWrite = true
 	return &client
 }
 
 func (c *Client) finishResizeWrite(requestID, gatewayID string) (provider.InstanceResizeDispatchReceipt, error) {
-	if !c.resizeWrite {
+	if c.resizeObserver == nil {
 		return provider.InstanceResizeDispatchReceipt{RequestID: requestID}, nil
 	}
 	c.resizeObserver.record(ResizeExchangeEvent{Kind: ResizeWriteAccepted, At: time.Now().UTC(), ReceiptSHA256: sha([]byte(requestID))})
