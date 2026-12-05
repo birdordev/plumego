@@ -565,4 +565,23 @@ CLOUD_MANAGER_TEST_ASSET_TARGET_RATE=1 go test -race ./app/integration/cloud \
   -run '^TestAssetCapacityClientWithExportPressure$' -cpu=4 -count=1 -v
 ```
 
+### 候选双副本下的查询、盘点和导出联合验收
+
+在独立 PostgreSQL 测试库使用有权创建临时 schema 的角色，从干净 Git 提交构建候选程序。以下命令启动两台候选 API 进程，用同一构建的 CLI 经本机回环代理发送负载。
+
+```sh
+go build -buildvcs=true -o /path/to/private-stage/cloud-manager ./cmd/cloud-manager
+CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+CLOUD_MANAGER_TEST_ASSET_TARGET_RATE=1 \
+CLOUD_MANAGER_TEST_MIXED_ASSET_CAPACITY_BINARY=/path/to/private-stage/cloud-manager \
+GOMAXPROCS=4 \
+  go test ./app/integration/cloud -run '^TestAcceptanceMixedAssetCapacityWithCandidateProcesses$' -cpu=4 -count=1 -v
+```
+
+查询租户和导出租户各有 50 个三云账号、10 万条实例。查询项目能访问其中 98,000 条和 196 个启用盘点范围。沿用第三租户的同名资产隔离对照。30 秒内按每秒 200 次发出 6,000 次请求，核对六类查询的成功数和 250 毫秒 p95 门槛。四个本地盘点循环在同一窗口实际提交两页数据，逐范围验证代次、条数和状态变更。
+
+回环代理将对照租户对同一格式的两次导出发往不同 API 副本，检查两种格式的成功请求、429 和完整性核验。通过数据库完成时间确认成功导出与盘点写入有实际重叠。容量 CLI 逐请求核对候选构建，并在窗口前、中、后按厂商核对范围指纹及新鲜度。演练使用本地发现夹具，目标环境容量审批仍需以实际云端响应、限流和部署配置定标。
+
+本机 macOS arm64 和 PostgreSQL 18.4 以 `GOMAXPROCS=4` 运行完成了全部 6,000 次查询，零失败、零丢弃，分组 p95 为 14.09–29.12 毫秒，204 个实际调度范围均完成。主项目的完整 CSV 和 CMDB 快照分别用时 0.76 秒和 13.42 秒。对照租户两种格式各有一次成功及一次跨副本 429，四份成功导出均与实际盘点提交重叠。测试进程启用竞态检测后复跑，仍完成 6,000 次查询和 204 个范围，分组 p95 为 4.73–12.98 毫秒。
+
 可单独运行 `go test ./internal/inventory -run '^TestAcceptanceInstanceSearchIndex$' -count=1 -v` 验证独立 schema 中的索引构建和并发重建，以及字符边界、短关键词、大小写、地址、分页和权限过滤。
