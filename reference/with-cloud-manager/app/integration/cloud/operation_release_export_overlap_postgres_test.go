@@ -1,0 +1,393 @@
+package cloudtest
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	cloudmanager "with-cloud-manager/app"
+	"with-cloud-manager/app/commands"
+	"with-cloud-manager/app/models"
+	"with-cloud-manager/app/services/cloud"
+	"with-cloud-manager/internal/controller"
+	"with-cloud-manager/internal/dbtest"
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/operations"
+	"with-cloud-manager/internal/provider"
+)
+
+const signedOverlapPeerToken = "fixture-signed-overlap-peer-reader"
+
+func TestAcceptancePriorityCloudSignedExportPublicationOverlap(t *testing.T) {
+	for _, target := range priorityRolloutTargets() {
+		t.Run(target.provider, func(t *testing.T) { exerciseSignedExportPublicationOverlap(t, target) })
+	}
+}
+
+func exerciseSignedExportPublicationOverlap(t *testing.T, target rolloutPowerTarget) {
+	t.Helper()
+	db := dbtest.Open(t)
+	if err := cloudmanager.MigrateCloudManager(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	fixture := target.fixture()
+	seedPowerDrillData(t, db, fixture, target.parked)
+	seedSignedOverlapPeer(t, db, fixture)
+	seedRolloutAuditReader(t, db)
+	store := inventory.NewStore(db)
+	scanCapacityReleaseInventory(t, store, fixture, target.parked, 1)
+	since := capacityDatabaseTime(t, db).Truncate(time.Microsecond)
+	pitrExec(t, db, `INSERT INTO cmp_inventory_schedules(tenant_id,account_id,region,kind,interval_seconds,next_at)
+		VALUES ('tenant',$1,$2,'instance',60,clock_timestamp()+interval '10 minutes')`, target.provider, target.region)
+	scanCapacityReleaseInventory(t, store, fixture, target.parked, 2)
+	api, cmdbAPI := pitrAPI(t, db), pitrAPI(t, db)
+	releaseRolloutEditor(t, api, fixture.provider, fixture.region)(`"0"`, "start")
+
+	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fixture.serve(t, w, r) }))
+	defer remote.Close()
+	endpoint, err := url.Parse(remote.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := startPITRWorker(t, db, pitrWorkerProfile(t, fixture), "dispatch", cloudFixtureTransport{endpoint, remote.Client().Transport})
+	defer stop()
+
+	revision := strings.Repeat("a", 40)
+	csvPhase, cmdbPhase := newSignedOverlapPhase(), newSignedOverlapPhase()
+	csvAccepted := make(chan struct{})
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(models.BuildRevisionHeader, revision)
+		if strings.HasSuffix(r.URL.Path, cmdbSnapshotExport) {
+			if r.Method == http.MethodGet {
+				select {
+				case <-csvAccepted:
+				case <-r.Context().Done():
+					return
+				}
+				w = &signedOverlapWriter{ResponseWriter: w, phase: cmdbPhase, ctx: r.Context()}
+			}
+			cmdbAPI.ServeHTTP(w, r)
+			return
+		}
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, largeCSVExport) {
+			w = &signedOverlapWriter{ResponseWriter: w, phase: csvPhase, ctx: r.Context()}
+		}
+		api.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	from := time.Now().UTC().Add(2 * time.Second).Truncate(time.Microsecond)
+	capacity := signedOverlapWorkload(t, fixture, from, since, revision, server.URL)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	assetDone := make(chan error, 1)
+	var assets bytes.Buffer
+	go func() {
+		assetDone <- commands.RunAssetCapacityClient(ctx, []string{"tenant", "project"}, server.URL, pitrServiceToken,
+			signedOverlapPeerToken, bytes.NewReader(capacity.AssetWorkload), &assets, server.Client().Transport)
+	}()
+	admission := make(chan signedOverlapAdmission, 1)
+	go func() {
+		var out bytes.Buffer
+		err := commands.RunOperationsClient(ctx, []string{"measure-admission", "tenant", "project"}, server.URL, pitrServiceToken,
+			bytes.NewReader(capacity.AdmissionWorkload), &out, server.Client().Transport)
+		admission <- signedOverlapAdmission{out.Bytes(), err}
+	}()
+	var rawLogs bytes.Buffer
+	csvPhase.awaitExports(t, ctx)
+	close(csvAccepted)
+	cmdbPhase.awaitExports(t, ctx)
+	publishSignedOverlapScan(t, db, fixture, target.parked, &rawLogs)
+	close(csvPhase.release)
+	close(cmdbPhase.release)
+	select {
+	case err := <-assetDone:
+		if err != nil {
+			t.Fatalf("同窗资产容量采集失败: %v\n%s", err, assets.Bytes())
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("未取得结算后的资产容量报告")
+	}
+	accepted := awaitManagedSchedule(t, admission)
+	if accepted.err != nil {
+		t.Fatalf("实际 API 受理采集失败: %v\n%s", accepted.err, accepted.raw)
+	}
+	capacity.AssetReport, capacity.AdmissionReport = assets.Bytes(), accepted.raw
+
+	op, err := operations.NewStore(db).Get(t.Context(), pitrServiceToken, identity.Scope{Tenant: "tenant", Project: "project"}, accepted.operation(t))
+	if err != nil || op.Status != "succeeded" || fixture.writes.Load() != 1 {
+		t.Fatalf("未能核对单次云端效果和账本成功记录: %v", err)
+	}
+	until := capacityDatabaseTime(t, db).Truncate(time.Microsecond)
+	capacity.DispatchLog = overlapControllerArchive(t, rawLogs.Bytes(), revision, true)
+	assertSignedOverlapRelease(t, server, capacity, op, until, "")
+	capacity.DispatchLog = overlapControllerArchive(t, rawLogs.Bytes(), revision, false)
+	assertSignedOverlapRelease(t, server, capacity, op, until, "inventory_dispatch_export_overlap_unverified")
+}
+
+type signedOverlapAdmission struct {
+	raw []byte
+	err error
+}
+
+func (a signedOverlapAdmission) operation(t *testing.T) string {
+	t.Helper()
+	var report struct {
+		Samples []struct {
+			OperationIDs []string `json:"operation_ids"`
+		} `json:"samples"`
+	}
+	if err := json.Unmarshal(a.raw, &report); err != nil || len(report.Samples) != 1 || len(report.Samples[0].OperationIDs) != 1 {
+		t.Fatalf("受理报告缺少操作 ID: %v", err)
+	}
+	return report.Samples[0].OperationIDs[0]
+}
+
+func seedSignedOverlapPeer(t *testing.T, db *sql.DB, fixture *powerFixture) {
+	t.Helper()
+	pitrExec(t, db, `INSERT INTO cmp_tenants VALUES ('export-peer');
+		INSERT INTO cmp_projects VALUES ('export-peer','exports');
+		INSERT INTO cmp_principals(tenant_id,principal_id,kind,issuer,subject)
+		VALUES ('export-peer','reader','service','fixture','reader');
+		INSERT INTO cmp_memberships(tenant_id,project_id,principal_id,role)
+		VALUES ('export-peer','exports','reader','viewer');`)
+	hash := sha256.Sum256([]byte(signedOverlapPeerToken))
+	pitrExec(t, db, `INSERT INTO cmp_service_tokens(token_hash,tenant_id,principal_id,expires_at)
+		VALUES ($1,'export-peer','reader',now()+interval '1 hour')`, hash[:])
+	pitrExec(t, db, `INSERT INTO cmp_cloud_accounts(tenant_id,account_id,project_id,provider,credential_ref,remote_identity,mode)
+		VALUES ('export-peer','peer-account','exports',$1,'fixture/peer','peer-remote','read_only')`, fixture.provider)
+	pitrExec(t, db, `WITH scope AS (
+		INSERT INTO cmp_inventory_scopes(tenant_id,account_id,region,kind,credential_revision,lease_until)
+		VALUES ('export-peer','peer-account',$1,'instance',1,now()) RETURNING scope_id
+	) INSERT INTO cmp_inventory_objects(scope_id,external_id,name,status,seen_generation)
+	SELECT scope_id,'peer-instance','peer-marker','stopped',1 FROM scope`, fixture.region)
+}
+
+type signedOverlapPhase struct {
+	status  chan int
+	release chan struct{}
+}
+
+func newSignedOverlapPhase() *signedOverlapPhase {
+	return &signedOverlapPhase{status: make(chan int, 3), release: make(chan struct{})}
+}
+
+func (p *signedOverlapPhase) awaitExports(t *testing.T, ctx context.Context) {
+	t.Helper()
+	deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	success, busy := 0, 0
+	for range 3 {
+		select {
+		case code := <-p.status:
+			switch code {
+			case http.StatusOK:
+				success++
+			case http.StatusTooManyRequests:
+				busy++
+			default:
+				t.Fatalf("导出争用返回非预期状态 %d", code)
+			}
+		case <-deadline.Done():
+			t.Fatal("导出未进入预期的双租户争用窗口")
+		}
+	}
+	if success != 2 || busy != 1 {
+		t.Fatalf("导出争用应有两个成功和一个 429，实际成功 %d，429 %d", success, busy)
+	}
+}
+
+type signedOverlapWriter struct {
+	http.ResponseWriter
+	phase *signedOverlapPhase
+	ctx   context.Context
+}
+
+func (w *signedOverlapWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *signedOverlapWriter) WriteHeader(code int) {
+	w.phase.status <- code
+	if code == http.StatusOK {
+		select {
+		case <-w.ctx.Done():
+		case <-w.phase.release:
+		}
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func publishSignedOverlapScan(t *testing.T, db *sql.DB, fixture *powerFixture, parked string, logs *bytes.Buffer) {
+	t.Helper()
+	var original int64
+	if err := db.QueryRowContext(t.Context(), `UPDATE cmp_inventory_schedules SET next_at=clock_timestamp()
+		WHERE (tenant_id,account_id,region,kind)=('tenant',$1,$2,'instance') RETURNING fence`, fixture.provider, fixture.region).Scan(&original); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	scan := inventory.NewStore(db).WithScanObserver(cloud.InventoryScanLogger(logs))
+	schedule := controller.NewStore(db).WithDispatchObserver(cloud.InventoryDispatchLogger(logs))
+	done := make(chan error, 1)
+	go func() {
+		done <- schedule.Run(ctx, func(ctx context.Context, task controller.Task) (controller.Publish, error) {
+			claim, err := scan.ClaimScheduled(ctx, task.Key, time.Minute, task.CredentialRevision, task.Lease)
+			if err != nil {
+				return nil, err
+			}
+			status := "stopped"
+			if fixture.running.Load() {
+				status = "running"
+			}
+			discovery := freshnessDiscovery{objects: []provider.Object{
+				{ID: fixture.instance, Name: "fixture-instance", Status: status},
+				{ID: parked, Name: "fixture-instance", Status: "stopped"},
+			}}
+			return nil, cloud.ScanInventoryPages(ctx, scan, claim, discovery)
+		})
+	}()
+	pitrWait(t, "same-window inventory publication", func(ctx context.Context) (bool, error) {
+		var done bool
+		err := db.QueryRowContext(ctx, `SELECT fence>$3 AND lease_until IS NULL AND COALESCE(last_outcome='success',false)
+		FROM cmp_inventory_schedules WHERE (tenant_id,account_id,region,kind)=('tenant',$1,$2,'instance')`,
+			fixture.provider, fixture.region, original).Scan(&done)
+		return done, err
+	})
+	stop()
+	if err := awaitManagedSchedule(t, done); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func overlapControllerArchive(t *testing.T, raw []byte, revision string, includePublications bool) []byte {
+	t.Helper()
+	var output bytes.Buffer
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
+	claims, publications := 0, 0
+	for scanner.Scan() {
+		var record map[string]json.RawMessage
+		if err := json.Unmarshal(scanner.Bytes(), &record); err != nil {
+			t.Fatal(err)
+		}
+		switch string(record["msg"]) {
+		case `"inventory_dispatch_claimed"`:
+			claims++
+		case `"inventory_scan_observation"`:
+			publications++
+			if !includePublications {
+				continue
+			}
+		default:
+			t.Fatal("归档收到了非预期的控制器记录")
+		}
+		record["controller_revision"] = marshalReclaimReleaseJSON(t, revision)
+		if err := json.NewEncoder(&output).Encode(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := scanner.Err(); err != nil || claims != 1 || publications != 1 {
+		t.Fatalf("应读取到一条实际领取和一条发布，实际 %d / %d: %v", claims, publications, err)
+	}
+	return output.Bytes()
+}
+
+func assertSignedOverlapRelease(t *testing.T, server *httptest.Server, capacity capacityReleaseFixture, op operations.Operation, until time.Time, issue string) {
+	t.Helper()
+	args, evidence, key := operationReleaseFixtureWithReviewKey(t, server.URL, op.Account, op, capacity.From, until,
+		operationReleaseFixtureOptions{Capacity: &capacity})
+	prepare := append([]string{"prepare-release-evidence"}, args[1:7]...)
+	var draft bytes.Buffer
+	err := commands.RunOperationsClient(t.Context(), prepare, server.URL, pitrServiceToken,
+		bytes.NewReader(evidence), &draft, server.Client().Transport)
+	if issue == "" {
+		if err != nil || draft.Len() == 0 {
+			t.Fatalf("未生成真实待签归档: %v", err)
+		}
+		evidence = draft.Bytes()
+		if err := os.WriteFile(args[len(args)-1], ed25519.Sign(key, evidence), 0600); err != nil {
+			t.Fatal(err)
+		}
+	} else if err == nil || draft.Len() != 0 || !strings.Contains(err.Error(), "capacity_dispatch_failed") {
+		t.Fatalf("缺少发布的归档进入了待签流程: %v", err)
+	}
+	dispatch := verifyCapacityRelease(t, server, args, evidence, issue)
+	var details struct {
+		Overlap *struct {
+			Passed  bool `json:"passed"`
+			Exports []struct {
+				Publications int `json:"publications"`
+			} `json:"exports"`
+		} `json:"export_overlap"`
+	}
+	if err := json.Unmarshal(dispatch, &details); err != nil || details.Overlap == nil ||
+		details.Overlap.Passed != (issue == "") || len(details.Overlap.Exports) != 4 {
+		t.Fatalf("未获得四次成功下载的发布重叠诊断: %s (%v)", dispatch, err)
+	}
+	for _, export := range details.Overlap.Exports {
+		if (export.Publications == 1) != (issue == "") {
+			t.Fatalf("该导出的发布证据数有误: %d", export.Publications)
+		}
+	}
+}
+
+func signedOverlapWorkload(t *testing.T, fixture *powerFixture, from, since time.Time, revision, base string) capacityReleaseFixture {
+	t.Helper()
+	scope := func(account, project, id, name string, rows int) map[string]any {
+		return map[string]any{"expected_csv_rows": rows, "expected_cmdb_rows": rows,
+			"allowed_accounts": []string{account}, "allowed_projects": []string{project},
+			"required_asset": map[string]any{"account": account, "region": fixture.region, "kind": "instance", "id": id, "name": name}}
+	}
+	plan := []map[string]any{}
+	for i, format := range []string{"csv", "cmdb"} {
+		for _, actor := range []string{"primary", "peer", "peer-contender"} {
+			role, offset := actor, i*175
+			if actor == "peer-contender" {
+				role, offset = "peer", offset+100
+			}
+			plan = append(plan, map[string]any{"name": fmt.Sprintf("%s-%s", actor, format), "actor": role, "format": format, "offset_ms": offset})
+		}
+	}
+	cohort := latencyGateFixtureCase(fixture.provider, fixture.provider)
+	cohort.Region, cohort.MinimumAccepted, cohort.MinimumSuccessBPS = fixture.region, 1, 10000
+	cohort.Queue.MaximumP95MS, cohort.Convergence.MaximumP95MS = new(int64(10000)), new(int64(25000))
+	assets := commands.AssetCapacityManifest{Tenant: "tenant", Project: "project", APIRevision: revision, Workers: 2, Rate: 5,
+		DurationSeconds: 1, MaxP95MS: 1000,
+		Cases: []commands.AssetCapacityQueryCase{{Name: "instances", Kind: provider.Instance, Limit: 5, ExpectedItems: new(2)}},
+		Inventory: &commands.AssetCapacityInventoryManifest{RepeatSince: &since, IntervalSeconds: 1, Scopes: []inventory.FreshnessScopeKey{
+			{Provider: fixture.provider, Account: fixture.provider, Region: fixture.region, Kind: "instance"},
+		}},
+		Operations: &commands.AssetCapacityOperationsManifest{StartAt: from, SettleSeconds: 22, Cases: []commands.OperationLatencyGateCase{cohort}},
+	}
+	assetWorkload := struct {
+		commands.AssetCapacityManifest
+		Exports map[string]any `json:"export_pressure"`
+	}{assets, map[string]any{"peer_tenant": "export-peer", "peer_project": "exports", "cases": plan,
+		"primary": scope(fixture.provider, "project", fixture.instance, "fixture-instance", 2),
+		"peer":    scope("peer-account", "exports", "peer-instance", "peer-marker", 1)}}
+	item := operations.Input{Account: fixture.provider, Region: fixture.region, AssetID: fixture.instance, Action: "start"}
+	expected := map[string]any{"account": item.Account, "region": item.Region, "action": item.Action, "asset_id": item.AssetID, "resource_kind": provider.Instance}
+	admission := map[string]any{"api_base": base, "api_revision": revision, "tenant": "tenant", "project": "project", "start_at": from,
+		"duration_seconds": 1, "requests_per_second": 1, "workers": 1,
+		"cases": []map[string]any{{"name": "single", "maximum_p95_ms": 1000}},
+		"requests": []map[string]any{{"case": "single", "command": "submit", "idempotency_key": "signed-overlap", "if_match": 1,
+			"body": item, "expected_operations": []map[string]any{expected}}}}
+	return capacityReleaseFixture{From: from, Until: from.Add(time.Second),
+		AssetWorkload: marshalReclaimReleaseJSON(t, assetWorkload), AdmissionWorkload: marshalReclaimReleaseJSON(t, admission),
+		RequireInventoryContinuity: true, RequireWorkloadAPIRevision: true, RequireExportPressure: true,
+		RequireDispatchScopeCoverage: true, RequireDispatchScopeBinding: true, RequireDispatchControllerRevision: true,
+		RequireDispatchExportOverlap: true, DispatchCohorts: []map[string]any{
+			{"tenant": "tenant", "provider": fixture.provider, "minimum_claims": 1, "maximum_p95_ms": 1000},
+		},
+	}
+}

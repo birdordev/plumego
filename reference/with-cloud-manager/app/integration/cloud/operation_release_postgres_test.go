@@ -103,6 +103,7 @@ type capacityReleaseFixture struct {
 	RequireDispatchScopeCoverage       bool
 	RequireDispatchScopeBinding        bool
 	RequireDispatchControllerRevision  bool
+	RequireDispatchExportOverlap       bool
 	RequireInventoryContinuity         bool
 	RequireWorkloadAPIRevision         bool
 	RequireExportPressure              bool
@@ -131,6 +132,14 @@ type releaseTargetFixture struct {
 func operationReleaseFixture(t *testing.T, base, providerName string, op operations.Operation, from, until time.Time,
 	options operationReleaseFixtureOptions,
 ) ([]string, []byte) {
+	t.Helper()
+	args, evidence, _ := operationReleaseFixtureWithReviewKey(t, base, providerName, op, from, until, options)
+	return args, evidence
+}
+
+func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName string, op operations.Operation, from, until time.Time,
+	options operationReleaseFixtureOptions,
+) ([]string, []byte, ed25519.PrivateKey) {
 	t.Helper()
 	providerAPIVersion := "fixture-v1"
 	if options.WorkloadIsolation != nil {
@@ -179,7 +188,7 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 		if capacity.DispatchCohorts != nil {
 			checks["inventory_dispatch"] = map[string]any{"cohorts": capacity.DispatchCohorts,
 				"require_scope_coverage": capacity.RequireDispatchScopeCoverage, "require_controller_revision": capacity.RequireDispatchControllerRevision,
-				"require_scope_binding": capacity.RequireDispatchScopeBinding}
+				"require_scope_binding": capacity.RequireDispatchScopeBinding, "require_export_overlap": capacity.RequireDispatchExportOverlap}
 		}
 		if capacity.RequireInventoryContinuity {
 			checks["require_inventory_continuity"] = true
@@ -247,7 +256,7 @@ func operationReleaseFixture(t *testing.T, base, providerName string, op operati
 	}
 	evidence := marshal(bundle)
 	return []string{"verify-release", "tenant", "project", "--policy", write("policy.json", policy),
-		"--artifacts", dir, "--signature", write("evidence.sig", ed25519.Sign(private, evidence))}, evidence
+		"--artifacts", dir, "--signature", write("evidence.sig", ed25519.Sign(private, evidence))}, evidence, private
 }
 
 func assertPriorityReleaseRollout(t *testing.T, db *sql.DB, server *httptest.Server, set func(string, ...string),
