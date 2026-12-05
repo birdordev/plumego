@@ -299,6 +299,8 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 腾讯云、阿里云和华为云的 `resize-instance` 成功用例启用 `require_rollout_coverage` 时，必须在批准策略中提供 `instance_resize`。填写 `current_type`、`target_type`、`receipt_source`，并用 `target` 固定实例 ID 与 `resource_kind: "instance"`。同时固定厂商 API 版本，启用 `require_api_revision` 和 `require_worker_revision`。`receipt_source` 使用 `native` 验证原生响应回执，或使用 `audit` 验证从云审计恢复回执。分别用实际结案的新操作验收，两种路径可以使用不同测试实例。
 
+按同一厂商、账号、地域、API 版本、原规格和目标规格登记 `native` 与 `audit` 两个成功用例。`check-release-plan` 在联系候选 API 前校验配对。对于每条已启用的变配规则，签名前后的门禁均要求每对各有一笔已验证操作，且操作的放量策略与凭据代次匹配主库当前快照，派发时间晚于最近一次恢复解冻。缺失一类当前证明时，部分覆盖会报告 `rollout_resize_receipt_source_unverified` 及需补证的用例。
+
 将现场观测的下列字段保存为该用例的 `raw_result`，由审阅人随放量证据签名。
 
 | 字段 | 记录内容 |

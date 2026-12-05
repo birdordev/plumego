@@ -118,6 +118,8 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	}
 	seedSnapshotDeletion(t, db, &snapshotDeletionFixture{vendor: f.vendor, region: f.region, volume: "seed-disk", id: "seed-snapshot", class: "standard"},
 		f.remoteIdentity(), instanceResizeActor, instanceResizeReviewer)
+	pitrExec(t, db, `INSERT INTO cmp_account_operation_rollouts(tenant_id,account_id,revision,rules)
+		VALUES ('tenant',$1,1,jsonb_build_array(jsonb_build_object('region',$2::text,'action','resize-instance')))`, f.vendor, f.region)
 	ops, assets := operations.NewStore(db), inventory.NewStore(db)
 	installComputeConfirmationConflict(t, db)
 	workerDB, fault := workerDBWithLostCommitReply(t, db)
@@ -352,6 +354,11 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	}
 	if done.ProviderRequestID != instanceResizeReceipt {
 		t.Fatalf("resize job receipt was not recorded: %q", done.ProviderRequestID)
+	}
+	rollout, err := ops.ProjectRollout(ctx, instanceResizeReviewer, project)
+	if err != nil || len(rollout.Accounts) != 1 || rollout.Accounts[0].Account != f.vendor || done.RolloutBinding == nil ||
+		done.RolloutBinding.Destination != rollout.Accounts[0].Version() {
+		t.Fatalf("resize did not retain its policy and credential revisions: %+v, snapshot=%+v, err=%v", done.RolloutBinding, rollout, err)
 	}
 	wantReason := "instance_type_observed"
 	if f.loseReply.Load() || f.huaweiLoseBody {

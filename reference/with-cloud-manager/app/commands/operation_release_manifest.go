@@ -239,6 +239,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			return policy, nil, errors.New("each approved scope and provider API version requires a successful case, including each workload cluster and kind")
 		}
 	}
+	if policy.RequireRolloutCoverage && !completeReleaseResizePairs(policy.Cases) {
+		return policy, nil, errors.New("each instance resize rollout requires native and audit cases for the same scope, API version and size transition")
+	}
 	if !validReleaseRedfishDeploymentPairs(policy.Cases) {
 		return policy, nil, errors.New("invalid redfish deployment stage pairing")
 	}

@@ -44,6 +44,52 @@ type releaseRolloutProof struct {
 	kind    provider.Kind
 }
 
+type releaseResizePair struct {
+	native, audit []string
+}
+
+func releaseResizePairs(cases []operationReleaseCase) map[[4]string][]releaseResizePair {
+	type group struct {
+		scope                               [4]string
+		apiVersion, currentType, targetType string
+	}
+	indices := make(map[group]int)
+	pairs := make(map[[4]string][]releaseResizePair)
+	for _, c := range cases {
+		resize := c.InstanceResize
+		if resize == nil {
+			continue
+		}
+		key := group{c.scope(), c.ProviderAPIVersion, resize.CurrentType, resize.TargetType}
+		scoped := pairs[key.scope]
+		index, exists := indices[key]
+		if !exists {
+			index = len(scoped)
+			indices[key] = index
+			scoped = append(scoped, releaseResizePair{})
+			pairs[key.scope] = scoped
+		}
+		switch resize.ReceiptSource {
+		case "native":
+			scoped[index].native = append(scoped[index].native, c.Name)
+		case "audit":
+			scoped[index].audit = append(scoped[index].audit, c.Name)
+		}
+	}
+	return pairs
+}
+
+func completeReleaseResizePairs(cases []operationReleaseCase) bool {
+	for _, scoped := range releaseResizePairs(cases) {
+		for _, pair := range scoped {
+			if len(pair.native) == 0 || len(pair.audit) == 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 type releaseCopyPair struct {
 	Provider, SourceAccount, SourceRegion, DestinationAccount, DestinationRegion string
 }
@@ -92,6 +138,7 @@ func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, cases []o
 		return result
 	}
 	verified, copies := releaseRolloutProofs(cases, operationsByCase, snapshot.Recovery.ThawedAt)
+	resizePairs := releaseResizePairs(cases)
 	result.AccountRevisions = make(map[string]string, len(snapshot.Accounts))
 	result.CredentialRevisions = make(map[string]string, len(snapshot.Accounts))
 	accounts := make(map[string]operations.AccountRollout, len(snapshot.Accounts))
@@ -133,6 +180,10 @@ func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, cases []o
 				result.Issues = append(result.Issues, scope)
 				continue
 			}
+			if rule.Action == "resize-instance" {
+				pairs := resizePairs[[4]string{account.Provider, account.Account, rule.Region, rule.Action}]
+				result.Issues = appendReleaseResizeProofIssues(result.Issues, scope, pairs, operationsByCase, account.Version(), snapshot.Recovery.ThawedAt)
+			}
 			if preflight != nil {
 				result.Issues = appendReleaseRolloutPreflightIssues(result.Issues, scope, kinds, preflight)
 			}
@@ -140,6 +191,25 @@ func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, cases []o
 	}
 	result.Passed = len(result.Issues) == 0
 	return result
+}
+
+func appendReleaseResizeProofIssues(issues []releaseRolloutIssue, scope releaseRolloutIssue, pairs []releaseResizePair,
+	verified map[string]releaseVerifiedOperation, version operations.RolloutVersion, thawedAt time.Time) []releaseRolloutIssue {
+	matches := func(name string) bool {
+		op, found := verified[name]
+		return found && op.binding != nil && op.binding.Destination == version &&
+			(thawedAt.IsZero() || op.dispatchEvent.RecordedAt.After(thawedAt))
+	}
+	for _, pair := range pairs {
+		for _, names := range [...][]string{pair.native, pair.audit} {
+			if len(names) != 0 && !slices.ContainsFunc(names, matches) {
+				missing := scope
+				missing.Code, missing.Case = "rollout_resize_receipt_source_unverified", names[0]
+				issues = append(issues, missing)
+			}
+		}
+	}
+	return issues
 }
 
 func releaseRolloutProofs(cases []operationReleaseCase, verified map[string]releaseVerifiedOperation, thawedAt time.Time) (
