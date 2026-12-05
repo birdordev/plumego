@@ -22,12 +22,20 @@ import (
 )
 
 func TestAcceptanceTencentPostgresRecovery(t *testing.T) {
-	t.Run("point-in-time", func(t *testing.T) { checkTencentPostgresRecovery(t, false) })
-	t.Run("backup", func(t *testing.T) { checkTencentPostgresRecovery(t, true) })
+	runTencentPostgresRecoveryCases(t, false)
 }
 
-func checkTencentPostgresRecovery(t *testing.T, fromBackup bool) {
+func runTencentPostgresRecoveryCases(t *testing.T, checkSendGuard bool) {
 	t.Helper()
+	t.Run("point-in-time", func(t *testing.T) { checkTencentPostgresRecovery(t, false, checkSendGuard) })
+	t.Run("backup", func(t *testing.T) { checkTencentPostgresRecovery(t, true, checkSendGuard) })
+}
+
+func checkTencentPostgresRecovery(t *testing.T, fromBackup, checkSendGuard bool) {
+	t.Helper()
+	if checkSendGuard {
+		t.Parallel()
+	}
 	ctx, db := t.Context(), dbtest.Open(t)
 	point := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	f := &tencentPostgresRecoveryFixture{
@@ -51,11 +59,12 @@ func checkTencentPostgresRecovery(t *testing.T, fromBackup bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
 	cfg := publiccloud.Config{Regions: []string{f.region}, AccountID: f.account, AccessKeyID: fixtureLaunchKey,
 		AccessKeySecret: fixtureLaunchSecret, SecurityToken: fixtureLaunchSession,
 		TencentPostgresRecoveryPlacements: map[string]provider.DatabaseRecoveryPlacement{f.region: f.spec.DatabaseRecoveryPlacement}}
 	connect := func(ctx context.Context) (*publiccloud.Client, error) {
-		return publiccloud.Connect(ctx, f.vendor, cfg, cloudFixtureTransport{endpoint, remote.Client().Transport})
+		return publiccloud.Connect(ctx, f.vendor, cfg, transport)
 	}
 	client, err := connect(ctx)
 	if err != nil {
@@ -76,6 +85,11 @@ func checkTencentPostgresRecovery(t *testing.T, fromBackup bool) {
 			t.Fatal(err)
 		}
 		input.ObservedAt = window.ObservedAt
+	}
+	if checkSendGuard {
+		verifyDatabaseRecoveryWriteBlocked(t, db, input, cloudDispatchFixtureConnector(cfg, transport), f.writes.Load,
+			func(id string) { f.operation.Store(&id) }, fromBackup)
+		return
 	}
 
 	app, err := routers.NewAPI(db, "", nil)

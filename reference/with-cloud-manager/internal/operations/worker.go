@@ -266,8 +266,7 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 		client = guard.WithOperationWriteGuard(func(ctx context.Context) error {
 			return s.authorizeOperationWrite(ctx, task, w)
 		})
-	}
-	if w.Status == "queued" && checksPublicCloudWriteAtSend(w.ResourceKind, w.Action) {
+	} else if w.Status == "queued" && checksPublicCloudWriteAtSend(w.ResourceKind, w.Action) {
 		client = s.guardPublicCloudWrite(task, &w, client)
 		if client == nil {
 			return false, s.endUnavailable(ctx, task, w)

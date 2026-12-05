@@ -30,14 +30,22 @@ const recoveryActor, recoveryReviewer = "fixture-database-recovery-operator", "f
 const recoveryRoute = "/v1/tenants/tenant/projects/project/databases/recover"
 
 func TestAcceptanceHuaweiDatabaseRecovery(t *testing.T) {
+	runHuaweiDatabaseRecoveryCases(t, false)
+}
+
+func runHuaweiDatabaseRecoveryCases(t *testing.T, checkSendGuard bool) {
+	t.Helper()
 	for _, engine := range []string{"mysql", "postgresql", "sqlserver"} {
-		t.Run(engine+"/point-in-time", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, engine, false) })
-		t.Run(engine+"/backup", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, engine, true) })
+		t.Run(engine+"/point-in-time", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, engine, false, checkSendGuard) })
+		t.Run(engine+"/backup", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, engine, true, checkSendGuard) })
 	}
 }
 
-func checkHuaweiDatabaseRecovery(t *testing.T, engine string, fromBackup bool) {
+func checkHuaweiDatabaseRecovery(t *testing.T, engine string, fromBackup, checkSendGuard bool) {
 	t.Helper()
+	if checkSendGuard {
+		t.Parallel()
+	}
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &databaseRecoveryFixture{
 		databaseFixture: databaseFixture{
@@ -66,13 +74,13 @@ func checkHuaweiDatabaseRecovery(t *testing.T, engine string, fromBackup bool) {
 	}
 	seedDatabaseRecovery(t, db, f)
 	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
-	defer remote.Close()
+	t.Cleanup(remote.Close)
 	endpoint, err := url.Parse(remote.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
-	connect := func(ctx context.Context, enabled bool) (*publiccloud.Client, error) {
+	profile := func(enabled bool) publiccloud.Config {
 		cfg := publiccloud.Config{Regions: []string{f.region}, AccountID: f.account, ProjectID: fixtureHuaweiProject, IAMToken: fixtureHuaweiIAM}
 		if enabled {
 			placements := map[string]provider.DatabaseRecoveryPlacement{f.region: f.placement}
@@ -82,7 +90,10 @@ func checkHuaweiDatabaseRecovery(t *testing.T, engine string, fromBackup bool) {
 				cfg.HuaweiDatabaseRecoveryEnginePlacements = map[string]map[string]provider.DatabaseRecoveryPlacement{engine: placements}
 			}
 		}
-		return publiccloud.Connect(ctx, f.vendor, cfg, transport)
+		return cfg
+	}
+	connect := func(ctx context.Context, enabled bool) (*publiccloud.Client, error) {
+		return publiccloud.Connect(ctx, f.vendor, profile(enabled), transport)
 	}
 	client, err := connect(ctx, false)
 	if err != nil {
@@ -105,6 +116,10 @@ func checkHuaweiDatabaseRecovery(t *testing.T, engine string, fromBackup bool) {
 	}
 	if fromBackup {
 		selectDatabaseRecoveryBackup(t, assets, assetKey, client, &input, f.backupID)
+	}
+	if checkSendGuard {
+		verifyDatabaseRecoveryWriteBlocked(t, db, input, cloudDispatchFixtureConnector(profile(true), transport), f.writes.Load, nil, false)
+		return
 	}
 	app, err := routers.NewAPI(db, "", nil)
 	if err != nil {

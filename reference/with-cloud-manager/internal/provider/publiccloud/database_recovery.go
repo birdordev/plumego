@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -137,7 +138,7 @@ func (c *Client) prepareHuaweiDatabaseRecovery(ctx context.Context, region strin
 		return nil, err
 	}
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
-		return c.createHuaweiRecoveryInstance(ctx, region, spec, body)
+		return c.writeRequestClient().createHuaweiRecoveryInstance(ctx, region, spec, body)
 	}, nil
 }
 
@@ -201,12 +202,22 @@ func (c *Client) createHuaweiRecoveryInstance(ctx context.Context, region string
 		Instance struct{ ID, Name string }
 	}
 	status, err := c.requestStatus(req, &result, http.StatusAccepted)
-	if err != nil || status != http.StatusAccepted || !resourceID.MatchString(result.JobID) ||
+	if err != nil {
+		return provider.LaunchReceipt{}, databaseRecoverySendError(err)
+	}
+	if status != http.StatusAccepted || !resourceID.MatchString(result.JobID) ||
 		!provider.ValidDatabaseRecoveryInstanceID(c.name, spec.RecoveryEngine(), result.Instance.ID) || result.Instance.ID == spec.SourceID ||
 		result.Instance.Name != spec.Name || result.OrderID != "" {
 		return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 	}
 	return provider.LaunchReceipt{RequestID: result.JobID, ResourceID: result.Instance.ID}, nil
+}
+
+func databaseRecoverySendError(err error) error {
+	if _, blocked := errors.AsType[*writeAuthorizationError](err); blocked {
+		return err
+	}
+	return &provider.Failure{Kind: provider.OutcomeUnknown}
 }
 
 func (c *Client) ObserveDatabaseRecovery(ctx context.Context, scope provider.Scope, spec provider.DatabaseRecovery, token string, receipt provider.LaunchReceipt) (provider.Object, error) {

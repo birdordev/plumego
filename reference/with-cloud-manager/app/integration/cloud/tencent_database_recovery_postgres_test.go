@@ -22,12 +22,20 @@ import (
 )
 
 func TestAcceptanceTencentDatabaseRecovery(t *testing.T) {
-	t.Run("point-in-time", func(t *testing.T) { checkTencentDatabaseRecovery(t, false) })
-	t.Run("backup", func(t *testing.T) { checkTencentDatabaseRecovery(t, true) })
+	runTencentDatabaseRecoveryCases(t, false)
 }
 
-func checkTencentDatabaseRecovery(t *testing.T, fromBackup bool) {
+func runTencentDatabaseRecoveryCases(t *testing.T, checkSendGuard bool) {
 	t.Helper()
+	t.Run("point-in-time", func(t *testing.T) { checkTencentDatabaseRecovery(t, false, checkSendGuard) })
+	t.Run("backup", func(t *testing.T) { checkTencentDatabaseRecovery(t, true, checkSendGuard) })
+}
+
+func checkTencentDatabaseRecovery(t *testing.T, fromBackup, checkSendGuard bool) {
+	t.Helper()
+	if checkSendGuard {
+		t.Parallel()
+	}
 	ctx, db := t.Context(), dbtest.Open(t)
 	point := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	f := &tencentDatabaseRecoveryFixture{
@@ -54,11 +62,12 @@ func checkTencentDatabaseRecovery(t *testing.T, fromBackup bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
 	cfg := publiccloud.Config{Regions: []string{f.region}, AccountID: f.account, AccessKeyID: fixtureLaunchKey, AccessKeySecret: fixtureLaunchSecret,
 		SecurityToken: fixtureLaunchSession, DatabaseBackupTimeZones: map[string]string{f.id: "Asia/Shanghai"},
 		TencentDatabaseRecoveryPlacements: map[string]provider.DatabaseRecoveryPlacement{f.region: f.placement}}
 	connect := func(ctx context.Context) (*publiccloud.Client, error) {
-		return publiccloud.Connect(ctx, f.vendor, cfg, cloudFixtureTransport{endpoint, remote.Client().Transport})
+		return publiccloud.Connect(ctx, f.vendor, cfg, transport)
 	}
 	client, err := connect(ctx)
 	if err != nil {
@@ -78,6 +87,14 @@ func checkTencentDatabaseRecovery(t *testing.T, fromBackup bool) {
 		DatabaseRecovery: provider.DatabaseRecovery{SourceID: f.id, Name: recoveryName, RestoreTime: point, DatabaseRecoveryPlacement: f.placement}}
 	if fromBackup {
 		selectDatabaseRecoveryBackup(t, assets, key, client, &input, "9007199254740993")
+	}
+	if checkSendGuard {
+		verifyDatabaseRecoveryWriteBlocked(t, db, input, cloudDispatchFixtureConnector(cfg, transport), f.writes.Load,
+			func(id string) { f.operation.Store(id) }, false)
+		if f.dryRuns.Load() != 1 {
+			t.Fatalf("发送前必须完成一次厂商 dry run，实际=%d", f.dryRuns.Load())
+		}
+		return
 	}
 	store := operations.NewStore(db)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}

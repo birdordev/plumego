@@ -25,17 +25,31 @@ import (
 )
 
 func TestAcceptanceAlibabaDatabaseRecovery(t *testing.T) {
-	t.Run("mysql/point-in-time", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "MySQL", "Basic", false) })
-	t.Run("mysql/backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "MySQL", "Basic", true) })
-	t.Run("postgresql/basic-backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "Basic", true) })
-	t.Run("postgresql/ha-backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", true) })
-	t.Run("postgresql/ha-point-in-time", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", false) })
-	t.Run("sqlserver/basic-snapshot", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "SQLServer", "Basic", true) })
-	t.Run("sqlserver/ha-physical", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "SQLServer", "HighAvailability", true) })
+	runAlibabaDatabaseRecoveryCases(t, false)
 }
 
-func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBackup bool) {
+func runAlibabaDatabaseRecoveryCases(t *testing.T, checkSendGuard bool) {
 	t.Helper()
+	t.Run("mysql/point-in-time", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "MySQL", "Basic", false, checkSendGuard) })
+	t.Run("mysql/backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "MySQL", "Basic", true, checkSendGuard) })
+	t.Run("postgresql/basic-backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "Basic", true, checkSendGuard) })
+	t.Run("postgresql/ha-backup", func(t *testing.T) {
+		checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", true, checkSendGuard)
+	})
+	t.Run("postgresql/ha-point-in-time", func(t *testing.T) {
+		checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", false, checkSendGuard)
+	})
+	t.Run("sqlserver/basic-snapshot", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "SQLServer", "Basic", true, checkSendGuard) })
+	t.Run("sqlserver/ha-physical", func(t *testing.T) {
+		checkAlibabaDatabaseRecovery(t, "SQLServer", "HighAvailability", true, checkSendGuard)
+	})
+}
+
+func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBackup, checkSendGuard bool) {
+	t.Helper()
+	if checkSendGuard {
+		t.Parallel()
+	}
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &alibabaDatabaseRecoveryFixture{
 		databaseFixture: databaseFixture{
@@ -73,6 +87,7 @@ func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBac
 	if err != nil {
 		t.Fatal(err)
 	}
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
 	cfg := publiccloud.Config{Regions: []string{f.region}, AccountID: f.account, AccessKeyID: fixtureLaunchKey, AccessKeySecret: fixtureLaunchSecret,
 		SecurityToken: fixtureLaunchSession}
 	placements := map[string]provider.DatabaseRecoveryPlacement{f.region: f.placement}
@@ -85,7 +100,7 @@ func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBac
 		cfg.AlibabaDatabaseRecoveryPlacements = placements
 	}
 	connect := func(ctx context.Context) (*publiccloud.Client, error) {
-		return publiccloud.Connect(ctx, f.vendor, cfg, cloudFixtureTransport{endpoint, remote.Client().Transport})
+		return publiccloud.Connect(ctx, f.vendor, cfg, transport)
 	}
 	client, err := connect(ctx)
 	if err != nil {
@@ -112,6 +127,11 @@ func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBac
 	}
 	if fromBackup {
 		selectDatabaseRecoveryBackup(t, assets, assetKey, client, &input, f.backupID)
+	}
+	if checkSendGuard {
+		verifyDatabaseRecoveryWriteBlocked(t, db, input, cloudDispatchFixtureConnector(cfg, transport), f.writes.Load,
+			func(id string) { f.token.Store(id) }, false)
+		return
 	}
 	app, err := routers.NewAPI(db, "", nil)
 	if err != nil {

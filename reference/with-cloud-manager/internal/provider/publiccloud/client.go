@@ -497,6 +497,12 @@ func (c *Client) requestStatusWithHeaders(req *http.Request, dst any, alsoAccept
 	return res.StatusCode, res.Header, nil
 }
 
+type writeAuthorizationError struct{ cause error }
+
+func (e *writeAuthorizationError) Error() string { return "provider write blocked before transmission" }
+
+func (e *writeAuthorizationError) Unwrap() error { return e.cause }
+
 func (c *Client) checkRequestBeforeSend(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -505,7 +511,9 @@ func (c *Client) checkRequestBeforeSend(ctx context.Context) error {
 		return err
 	}
 	if c.guardWriteAtSend && c.beforeWrite != nil {
-		return c.beforeWrite(ctx)
+		if err := c.beforeWrite(ctx); err != nil {
+			return &writeAuthorizationError{cause: err}
+		}
 	}
 	return nil
 }
