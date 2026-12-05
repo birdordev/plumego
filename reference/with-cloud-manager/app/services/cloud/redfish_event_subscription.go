@@ -167,12 +167,9 @@ func (c redfishSubscriptionCommand) enable(ctx context.Context, state controller
 	if err != nil {
 		return redfishSubscriptionReport{}, err
 	}
-	member, err := create(ctx)
-	if errors.Is(err, redfish.ErrSubscriptionRejected) {
-		return redfishSubscriptionReport{}, errors.Join(err, c.revert(ctx, armed, state))
-	}
+	member, err := create(ctx, c.subscriptionDispatchGuard(armed, deliveryToken))
 	if err != nil {
-		return redfishSubscriptionReport{}, err
+		return redfishSubscriptionReport{}, c.revertRejectedDispatch(ctx, armed, state, err)
 	}
 	return c.record(ctx, armed, controller.RedfishSubscriptionActive, member)
 }
@@ -187,11 +184,8 @@ func (c redfishSubscriptionCommand) disable(ctx context.Context, state controlle
 		return redfishSubscriptionReport{}, err
 	}
 	if remove != nil {
-		if err := remove(ctx); err != nil {
-			if errors.Is(err, redfish.ErrSubscriptionRejected) {
-				err = errors.Join(err, c.revert(ctx, armed, state))
-			}
-			return redfishSubscriptionReport{}, err
+		if err := remove(ctx, c.subscriptionDispatchGuard(armed, "")); err != nil {
+			return redfishSubscriptionReport{}, c.revertRejectedDispatch(ctx, armed, state, err)
 		}
 	}
 	return c.observe(ctx, armed)
@@ -230,9 +224,18 @@ func (c redfishSubscriptionCommand) record(ctx context.Context, before controlle
 	return c.report(state), err
 }
 
-func (c redfishSubscriptionCommand) revert(ctx context.Context, armed, original controller.RedfishSubscriptionState) error {
+func (c redfishSubscriptionCommand) subscriptionDispatchGuard(armed controller.RedfishSubscriptionState, deliveryToken string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		return c.store.AuthorizeRedfishSubscriptionDispatch(ctx, c.target, c.operatorToken, deliveryToken, c.binding, c.startedAt, armed)
+	}
+}
+
+func (c redfishSubscriptionCommand) revertRejectedDispatch(ctx context.Context, armed, original controller.RedfishSubscriptionState, failure error) error {
+	if !errors.Is(failure, redfish.ErrSubscriptionNotSent) && !errors.Is(failure, redfish.ErrSubscriptionRejected) {
+		return failure
+	}
 	_, err := c.change(context.WithoutCancel(ctx), "", armed, original.Phase, original.Member)
-	return err
+	return errors.Join(failure, err)
 }
 
 func (c redfishSubscriptionCommand) report(state controller.RedfishSubscriptionState) redfishSubscriptionReport {

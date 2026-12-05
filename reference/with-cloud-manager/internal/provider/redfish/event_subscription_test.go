@@ -1,7 +1,9 @@
 package redfish
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -85,8 +87,11 @@ func TestSubscriptionLinksStayOnVerifiedBMC(t *testing.T) {
 				if prepareErr != nil {
 					t.Fatal(prepareErr)
 				}
+				if _, err := create(ctx, nil); !errors.Is(err, ErrSubscriptionNotSent) {
+					t.Fatalf("subscription creation accepted a missing dispatch check: %v", err)
+				}
 				want = provider.OutcomeUnknown
-				_, err = create(ctx)
+				_, err = create(ctx, func(context.Context) error { return nil })
 			}
 			if !provider.IsFailure(err, want) || foreignCalls.Load() != 0 {
 				t.Fatalf("unsafe URI did not fail closed: %v, foreign calls=%d", err, foreignCalls.Load())

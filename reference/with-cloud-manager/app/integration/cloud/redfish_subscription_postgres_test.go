@@ -25,6 +25,11 @@ import (
 )
 
 func TestAcceptanceRedfishEventSubscription(t *testing.T) {
+	checkRedfishEventSubscription(t, redfishSubscriptionSendScenario{})
+}
+
+func checkRedfishEventSubscription(t *testing.T, scenario redfishSubscriptionSendScenario) {
+	t.Helper()
 	db, app := prepareFreshnessReport(t)
 	const account, ref, api = "subscription-bmc", "bmc/event-subscription", "https://manager.example.test"
 	const remote = "redfish:" + powerBMC + ":lab"
@@ -107,6 +112,32 @@ func TestAcceptanceRedfishEventSubscription(t *testing.T) {
 	}
 	profile.CredentialRevision = binding.Revision
 	saveSubscriptionFixtureProfile(t, profilePath, profile)
+	if scenario.operation != "" {
+		fixture.mu.Lock()
+		fixture.dropPost, fixture.dropDelete = false, false
+		fixture.mu.Unlock()
+		posts := 0
+		if scenario.operation == "disable" {
+			assertStatus("enable", "active")
+			posts = 1
+		}
+		injectRedfishSubscriptionCommitChange(t, db, scenario.change)
+		_, err := run(scenario.operation, api, freshnessToken)
+		assertCalls(posts, 0)
+		if !errors.Is(err, redfish.ErrSubscriptionNotSent) || !errors.Is(err, scenario.want) {
+			t.Fatalf("派发复核返回 %v，期望 %v", err, scenario.want)
+		}
+		var stored string
+		if err := db.QueryRowContext(t.Context(), `SELECT status FROM cmp_redfish_event_subscriptions
+			WHERE (tenant_id,account_id)=('lab',$1)`, account).Scan(&stored); err != nil || stored != scenario.phase {
+			t.Fatalf("订阅登记状态为 %q，期望 %q，错误 %v", stored, scenario.phase, err)
+		}
+		if scenario.phase == "deleting" {
+			assertStatus("disable", "deleting")
+			assertCalls(posts, 0)
+		}
+		return
+	}
 	setFrozen := func(frozen bool) {
 		t.Helper()
 		if err := setSubscriptionRecoveryFence(t.Context(), db, frozen); err != nil {

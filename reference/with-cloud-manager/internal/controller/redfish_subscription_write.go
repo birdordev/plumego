@@ -21,50 +21,20 @@ func (s Store) ChangeRedfishEventSubscription(ctx context.Context, target Redfis
 	if !validRedfishSubscriptionChange(before, after) {
 		return RedfishSubscriptionState{}, identity.ErrAccountInvalid
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
-		if err := pgstandby.RequirePrimary(ctx, tx); err != nil {
-			return err
-		}
-		current, actor, err := authorizeRedfishSubscription(ctx, tx, target, token, identity.Manage, true)
-		if err != nil {
-			return err
-		}
-		if current != binding {
-			return identity.ErrAccountStale
-		}
+	err := s.withRedfishSubscriptionWrite(ctx, target, token, binding, func(ctx context.Context, tx *sql.Tx, actor identity.Scope) error {
 		if after.Phase == RedfishSubscriptionCreating || after.Phase == RedfishSubscriptionDeleting {
-			if current.Mode != "write_enabled" {
-				return identity.ErrForbidden
-			}
-			var allowed bool
-			if err := tx.QueryRowContext(ctx, `SELECT cmp_operation_recovery_allows($1,true)`, startedAt).Scan(&allowed); err != nil {
-				return err
-			}
-			if !allowed {
-				return ErrRedfishSubscriptionFrozen
-			}
-		}
-		if after.Phase == RedfishSubscriptionCreating {
-			if _, _, err := authorizeInventoryEvent(ctx, tx, deliveryToken, target.Scope, target.Account); err != nil {
-				return err
-			}
-			if _, err := lockInventoryEventSchedule(ctx, tx, actor.Tenant, target.Account, target.Site, provider.BareMetal); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					return identity.ErrAccountConflict
-				}
+			if err := checkRedfishSubscriptionDispatch(ctx, tx, target, deliveryToken, binding, startedAt, after.Phase); err != nil {
 				return err
 			}
 		}
-		stored, err := readRedfishSubscription(ctx, tx, target, current, true)
+		stored, err := readRedfishSubscription(ctx, tx, target, binding, true)
 		if err != nil {
 			return err
 		}
 		if stored != before {
 			return identity.ErrAccountStale
 		}
-		if err := writeRedfishSubscription(ctx, tx, target, current, before.Revision, &after); err != nil {
+		if err := writeRedfishSubscription(ctx, tx, target, binding, before.Revision, &after); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO cmp_project_audit
@@ -77,6 +47,71 @@ func (s Store) ChangeRedfishEventSubscription(ctx context.Context, target Redfis
 		return RedfishSubscriptionState{}, err
 	}
 	return after, nil
+}
+
+// AuthorizeRedfishSubscriptionDispatch 在 BMC 写入前复核已提交的订阅登记。
+func (s Store) AuthorizeRedfishSubscriptionDispatch(ctx context.Context, target RedfishSubscriptionTarget, token, deliveryToken string,
+	binding identity.CloudAccountBinding, startedAt time.Time, armed RedfishSubscriptionState) error {
+	if armed.Revision < 1 || (armed.Phase != RedfishSubscriptionCreating && armed.Phase != RedfishSubscriptionDeleting) {
+		return identity.ErrAccountInvalid
+	}
+	return s.withRedfishSubscriptionWrite(ctx, target, token, binding, func(ctx context.Context, tx *sql.Tx, _ identity.Scope) error {
+		if err := checkRedfishSubscriptionDispatch(ctx, tx, target, deliveryToken, binding, startedAt, armed.Phase); err != nil {
+			return err
+		}
+		stored, err := readRedfishSubscription(ctx, tx, target, binding, true)
+		if err != nil {
+			return err
+		}
+		if stored != armed {
+			return identity.ErrAccountStale
+		}
+		return nil
+	})
+}
+
+func (s Store) withRedfishSubscriptionWrite(ctx context.Context, target RedfishSubscriptionTarget, token string, binding identity.CloudAccountBinding,
+	write func(context.Context, *sql.Tx, identity.Scope) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		if err := pgstandby.RequirePrimary(ctx, tx); err != nil {
+			return err
+		}
+		current, actor, err := authorizeRedfishSubscription(ctx, tx, target, token, identity.Manage, true)
+		if err != nil {
+			return err
+		}
+		if current != binding {
+			return identity.ErrAccountStale
+		}
+		return write(ctx, tx, actor)
+	})
+}
+
+func checkRedfishSubscriptionDispatch(ctx context.Context, tx *sql.Tx, target RedfishSubscriptionTarget, deliveryToken string,
+	binding identity.CloudAccountBinding, startedAt time.Time, phase RedfishSubscriptionPhase) error {
+	if binding.Mode != "write_enabled" {
+		return identity.ErrForbidden
+	}
+	var allowed bool
+	if err := tx.QueryRowContext(ctx, `SELECT cmp_operation_recovery_allows($1,true)`, startedAt).Scan(&allowed); err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrRedfishSubscriptionFrozen
+	}
+	if phase != RedfishSubscriptionCreating {
+		return nil
+	}
+	if _, _, err := authorizeInventoryEvent(ctx, tx, deliveryToken, target.Scope, target.Account); err != nil {
+		return err
+	}
+	_, err := lockInventoryEventSchedule(ctx, tx, target.Scope.Tenant, target.Account, target.Site, provider.BareMetal)
+	if errors.Is(err, sql.ErrNoRows) {
+		return identity.ErrAccountConflict
+	}
+	return err
 }
 
 func writeRedfishSubscription(ctx context.Context, tx *sql.Tx, target RedfishSubscriptionTarget, binding identity.CloudAccountBinding,

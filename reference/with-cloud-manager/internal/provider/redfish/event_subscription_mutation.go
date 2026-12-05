@@ -13,10 +13,11 @@ import (
 )
 
 var ErrSubscriptionRejected = errors.New("event subscription request rejected by the BMC")
+var ErrSubscriptionNotSent = errors.New("event subscription request blocked before transmission")
 var subscriptionBearer = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
 // PrepareCreate 校验发往 BMC 的配置，调用返回函数才派发创建。
-func (s EventSubscriptions) PrepareCreate(destination, token string) (func(context.Context) (string, error), error) {
+func (s EventSubscriptions) PrepareCreate(destination, token string) (func(context.Context, func(context.Context) error) (string, error), error) {
 	if !s.client.config.AllowEventSubscriptions || !s.enabled {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
@@ -38,8 +39,8 @@ func (s EventSubscriptions) PrepareCreate(destination, token string) (func(conte
 	if err != nil {
 		return nil, invalidResponse()
 	}
-	return func(ctx context.Context) (string, error) {
-		response, err := s.send(ctx, http.MethodPost, s.collection, payload, "")
+	return func(ctx context.Context, authorize func(context.Context) error) (string, error) {
+		response, err := s.send(ctx, http.MethodPost, s.collection, payload, "", authorize)
 		if err != nil {
 			return "", err
 		}
@@ -60,7 +61,7 @@ func (s EventSubscriptions) PrepareCreate(destination, token string) (func(conte
 }
 
 // PrepareDelete 复核本站点订阅资源及强 ETag。
-func (s EventSubscriptions) PrepareDelete(ctx context.Context, path, destination string) (func(context.Context) error, error) {
+func (s EventSubscriptions) PrepareDelete(ctx context.Context, path, destination string) (func(context.Context, func(context.Context) error) error, error) {
 	if !s.client.config.AllowEventSubscriptions {
 		return nil, &provider.Failure{Kind: provider.Unsupported}
 	}
@@ -75,8 +76,8 @@ func (s EventSubscriptions) PrepareDelete(ctx context.Context, path, destination
 	if !doc.matches(s.client.Identity(), destination) || !strongETag.MatchString(etag) {
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
-	return func(ctx context.Context) error {
-		response, err := s.send(ctx, http.MethodDelete, member, nil, etag)
+	return func(ctx context.Context, authorize func(context.Context) error) error {
+		response, err := s.send(ctx, http.MethodDelete, member, nil, etag, authorize)
 		if err != nil {
 			return err
 		}
@@ -90,7 +91,8 @@ func (s EventSubscriptions) PrepareDelete(ctx context.Context, path, destination
 	}, nil
 }
 
-func (s EventSubscriptions) send(ctx context.Context, method string, target *url.URL, payload []byte, etag string) (*http.Response, error) {
+func (s EventSubscriptions) send(ctx context.Context, method string, target *url.URL, payload []byte, etag string,
+	authorize func(context.Context) error) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, method, s.client.base.ResolveReference(target).String(), bytes.NewReader(payload))
 	if err != nil {
 		return nil, ErrSubscriptionRejected
@@ -103,6 +105,15 @@ func (s EventSubscriptions) send(ctx context.Context, method string, target *url
 	}
 	if etag != "" {
 		request.Header.Set("If-Match", etag)
+	}
+	if authorize == nil {
+		return nil, ErrSubscriptionNotSent
+	}
+	if err := authorize(request.Context()); err != nil {
+		return nil, errors.Join(ErrSubscriptionNotSent, err)
+	}
+	if err := request.Context().Err(); err != nil {
+		return nil, errors.Join(ErrSubscriptionNotSent, err)
 	}
 	response, err := s.client.http.Do(request)
 	if err != nil {
