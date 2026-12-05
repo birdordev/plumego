@@ -54,6 +54,15 @@ type releaseInstanceResizeResult struct {
 
 func releaseInstanceResizeEvidenceIssue(archive releaseArchive, policyDigest string, c operationReleaseCase,
 	entry operationEvidenceRecord, verified releaseVerifiedOperation) string {
+	raw, ok := archive.readVerifiedWithin(entry.RawResult, maxReleaseInstanceResizeResult)
+	var result releaseInstanceResizeResult
+	if !ok || !models.DecodeUniqueJSONObject(raw, &result, true) {
+		return "instance_resize_provider_result_unverified"
+	}
+	return result.issue(policyDigest, c, verified)
+}
+
+func (result releaseInstanceResizeResult) issue(policyDigest string, c operationReleaseCase, verified releaseVerifiedOperation) string {
 	resize := c.InstanceResize
 	op := verified.operation
 	intent := op.InstanceResizeIntent
@@ -71,11 +80,6 @@ func releaseInstanceResizeEvidenceIssue(archive releaseArchive, policyDigest str
 	}
 	if op.OutcomeReason != expectedReason || op.ProviderRequestID == "" {
 		return "instance_resize_receipt_source_unverified"
-	}
-	raw, ok := archive.readVerifiedWithin(entry.RawResult, maxReleaseInstanceResizeResult)
-	var result releaseInstanceResizeResult
-	if !ok || !models.DecodeUniqueJSONObject(raw, &result, true) {
-		return "instance_resize_provider_result_unverified"
 	}
 	if result.Version != 1 || result.PolicySHA256 != policyDigest || result.Case != c.Name || result.Operation != op.ID ||
 		result.Provider != c.Provider || result.Account != c.Account || result.Region != c.Region || result.AssetID != op.AssetID ||

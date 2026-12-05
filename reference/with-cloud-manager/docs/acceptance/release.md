@@ -301,7 +301,17 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 按同一厂商、账号、地域、API 版本、原规格和目标规格登记 `native` 与 `audit` 两个成功用例。`check-release-plan` 在联系候选 API 前校验配对。对于每条已启用的变配规则，签名前后的门禁均要求每对各有一笔已验证操作，且操作的放量策略与凭据代次匹配主库当前快照，派发时间晚于最近一次恢复解冻。缺失一类当前证明时，部分覆盖会报告 `rollout_resize_receipt_source_unverified` 及需补证的用例。
 
-将现场观测的下列字段保存为该用例的 `raw_result`，由审阅人随放量证据签名。
+在获批沙箱的同一观测窗口内采集全部变配写入和目标规格回读。用项目只读凭据生成该用例的 `raw_result`，再由审阅人随放量证据签名。
+
+```sh
+cloud-manager operations build-resize-evidence lab compute \
+  --policy approved-policy.json --case huawei-resize-audit \
+  < resize-observer.json > resize-raw-result.json
+```
+
+`resize-observer.json` 使用版本 `1`，上限为 16 KiB。顶层填写 `policy_sha256`、`case`、`operation_id`、`provider`、`account`、`region`、`asset_id`、`provider_api_version`、`current_type`，以及覆盖账本派发至结案的 `observed_from` 和 `observed_until`。`writes` 数组登记窗口内的全部变配写入，每项填写 `target_type`、`provider_receipt_sha256`、`requested_at` 和 `provider_accepted_at`。`readback` 填写 `instance_type`、`power_state`、`receipt_source` 和 `observed_at`。时钟使用 UTC 并保持同步，回执仅保留 SHA-256 摘要。命令读取候选 API 上的实际操作及分页事件，验证目标、候选版本、独立审批、单次派发、终态和现场时间。严格放量还复核当前放量与凭据代次及最近解冻时间。命令只读，任何核验失败均不给出归档结果。
+
+输出 JSON 与 `prepare-release-evidence`、`verify-release` 共用以下合同。
 
 | 字段 | 记录内容 |
 | --- | --- |
