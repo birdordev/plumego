@@ -10,7 +10,7 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func (c *Client) resizeTencentInstance(ctx context.Context, region string, change provider.InstanceResize) (string, error) {
+func (c *Client) resizeTencentInstance(ctx context.Context, region string, change provider.InstanceResize, auditMarker string) (string, error) {
 	body, err := json.Marshal(struct {
 		InstanceIds  []string
 		InstanceType string
@@ -20,7 +20,7 @@ func (c *Client) resizeTencentInstance(ctx context.Context, region string, chang
 		return "", err
 	}
 	var response struct{ RequestId string }
-	if err := c.tencent(ctx, "cvm", region, tencentResizeInstanceAction, "2017-03-12", body, &response); err != nil {
+	if err := c.tencentWithRequestClient(ctx, "cvm", region, tencentResizeInstanceAction, "2017-03-12", body, &response, auditMarker); err != nil {
 		return "", err
 	}
 	return operationReceipt(response.RequestId)

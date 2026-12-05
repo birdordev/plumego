@@ -49,7 +49,9 @@ func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, 
 		}
 		return true, nil
 	}
-	armed, err := s.prepareMutation(ctx, task, dispatchEvidence{resizePreviousRequest: w.resizePreviousRequest})
+	armed, err := s.prepareMutation(ctx, task, dispatchEvidence{
+		resizePreviousRequest: w.resizePreviousRequest, resizeAuditMarker: w.resizeAuditMarker,
+	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return false, s.endUnavailable(ctx, task, armed)
 	}

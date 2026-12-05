@@ -392,6 +392,7 @@ providers:
     create-recovery: observe-scoped-launch-tag-or-manual-review
     create-local-evidence: tc3-signed-tls-protocol-fixture-and-postgresql
     reboot-confirmation: instance-latest-operation-request-id
+    resize-recovery: original-request-id-or-scoped-cloud-audit-dispatch-marker-with-current-flavor-confirmation
     power-local-evidence: tc3-signed-tls-protocol-fixture-and-postgresql
     volume-local-evidence: tc3-signed-tls-protocol-fixture-and-postgresql
     snapshot-rollback: original-detached-data-volume

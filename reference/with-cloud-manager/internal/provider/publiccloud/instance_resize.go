@@ -2,6 +2,7 @@ package publiccloud
 
 import (
 	"context"
+	"crypto/rand"
 	"slices"
 	"strings"
 
@@ -27,17 +28,21 @@ func (c *Client) PrepareInstanceResize(ctx context.Context, scope provider.Scope
 	if !slices.Contains(options.Types, change.TargetType) {
 		return provider.InstanceResizePlan{}, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
+	var auditMarker string
+	if c.name == provider.TencentCVM {
+		auditMarker = "plumego-cvm-resize/" + strings.ToLower(rand.Text())
+	}
 	apply := func(ctx context.Context) (string, error) {
 		switch c.name {
 		case provider.TencentCVM:
-			return c.resizeTencentInstance(ctx, scope.Region, change)
+			return c.resizeTencentInstance(ctx, scope.Region, change, auditMarker)
 		case provider.AlibabaECS:
 			return c.resizeAlibabaInstance(ctx, scope.Region, change)
 		default:
 			return c.resizeHuaweiInstance(ctx, scope.Region, change)
 		}
 	}
-	return provider.InstanceResizePlan{Apply: apply, PreviousRequestID: previous}, nil
+	return provider.InstanceResizePlan{Apply: apply, PreviousRequestID: previous, AuditMarker: auditMarker}, nil
 }
 
 type resizePreflight struct {
@@ -138,7 +143,7 @@ func (c *Client) ObserveInstanceResize(ctx context.Context, scope provider.Scope
 func (c *Client) observeTencentInstanceResize(ctx context.Context, region string, change provider.InstanceResize, evidence provider.InstanceResizeEvidence) (provider.InstanceResizeObservation, error) {
 	receipt, previous := evidence.RequestID, evidence.PreviousRequestID
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
-	if (receipt == "" && !resourceID.MatchString(previous)) || (receipt != "" && receipt == previous) {
+	if (receipt == "" && (evidence.AuditMarker == "" || evidence.DispatchedAt.IsZero())) || (receipt != "" && receipt == previous) {
 		return provider.InstanceResizeObservation{}, invalid
 	}
 	row, err := c.describeTencentInstance(ctx, region, change.ID)
@@ -165,10 +170,16 @@ func (c *Client) observeTencentInstanceResize(ctx context.Context, region string
 		}
 		return provider.InstanceResizeObservation{Result: provider.ActionFailed}, nil
 	case "SUCCESS":
-		if row.InstanceType == change.TargetType && row.InstanceState == "RUNNING" && row.InstanceChargeType == "POSTPAID_BY_HOUR" {
-			return provider.InstanceResizeObservation{Result: provider.ActionSucceeded, State: row.InstanceState, RequestID: latest}, nil
+		if row.InstanceType != change.TargetType || row.InstanceState != "RUNNING" || row.InstanceChargeType != "POSTPAID_BY_HOUR" {
+			return pending, nil
 		}
-		return pending, nil
+		if receipt == "" {
+			matched, err := c.tencentResizeAuditMatches(ctx, region, change, evidence, latest)
+			if err != nil || !matched {
+				return pending, err
+			}
+		}
+		return provider.InstanceResizeObservation{Result: provider.ActionSucceeded, State: row.InstanceState, RequestID: latest}, nil
 	default:
 		return provider.InstanceResizeObservation{}, invalid
 	}

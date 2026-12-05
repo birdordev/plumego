@@ -46,6 +46,8 @@ type work struct {
 	bucketPublicAccessBlock  BucketPublicAccessBlockView
 	instanceResize           provider.InstanceResize
 	resizePreviousRequest    string
+	resizeAuditMarker        string
+	resizeDispatchedAt       time.Time
 	volumeResize             provider.VolumeResize
 	workloadScale            provider.WorkloadScaleChange
 	workloadScaleVersion     string
@@ -622,6 +624,7 @@ func checkOperationDispatchPolicy(ctx context.Context, tx *sql.Tx, w *work) erro
 type dispatchEvidence struct {
 	preservedDisks        *provider.PreservedDeletionDisks
 	resizePreviousRequest string
+	resizeAuditMarker     string
 }
 
 func (s Store) prepareMutation(ctx context.Context, task mq.Task, evidence dispatchEvidence) (work, error) {
@@ -752,9 +755,13 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 					return err
 				}
 			}
-			if w.Action == resizeInstance && w.binding.Provider == provider.TencentCVM && evidence.resizePreviousRequest != "" {
-				if _, err := tx.ExecContext(ctx, `UPDATE cmp_instance_resize_intents SET previous_request_id=$2 WHERE operation_id=$1`,
-					w.ID, evidence.resizePreviousRequest); err != nil {
+			if w.Action == resizeInstance && w.binding.Provider == provider.TencentCVM {
+				if evidence.resizeAuditMarker == "" {
+					return ErrConflict
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE cmp_instance_resize_intents
+					SET previous_request_id=$2,audit_marker=$3,audit_dispatched_at=clock_timestamp() WHERE operation_id=$1`,
+					w.ID, evidence.resizePreviousRequest, evidence.resizeAuditMarker); err != nil {
 					return err
 				}
 			}

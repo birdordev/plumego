@@ -556,10 +556,16 @@ func validFixtureTencentSignature(r *http.Request, body []byte, key, secret stri
 	date := time.Unix(timestamp, 0).UTC().Format("2006-01-02")
 	service, _, _ := strings.Cut(r.Host, ".")
 	scope := fmt.Sprintf("%s/%s/tc3_request", date, service)
-	canonical := fmt.Sprintf("POST\n/\n\ncontent-type:%s\nhost:%s\n\ncontent-type;host\n%s", r.Header.Get("Content-Type"), r.Host, fixtureDigest(body))
+	headers := "content-type;host"
+	canonicalHeaders := fmt.Sprintf("content-type:%s\nhost:%s\n", r.Header.Get("Content-Type"), r.Host)
+	if marker := r.Header.Get("X-TC-RequestClient"); marker != "" {
+		headers += ";x-tc-requestclient"
+		canonicalHeaders += "x-tc-requestclient:" + marker + "\n"
+	}
+	canonical := "POST\n/\n\n" + canonicalHeaders + "\n" + headers + "\n" + fixtureDigest(body)
 	message := strings.Join([]string{"TC3-HMAC-SHA256", r.Header.Get("X-TC-Timestamp"), scope, fixtureDigest([]byte(canonical))}, "\n")
 	sig := fixtureHMAC(fixtureHMAC(fixtureHMAC(fixtureHMAC([]byte("TC3"+secret), date), service), "tc3_request"), message)
-	return r.Header.Get("Authorization") == fmt.Sprintf("TC3-HMAC-SHA256 Credential=%s/%s, SignedHeaders=content-type;host, Signature=%x", key, scope, sig)
+	return r.Header.Get("Authorization") == fmt.Sprintf("TC3-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%x", key, scope, headers, sig)
 }
 
 func validFixtureAlibabaSignature(r *http.Request, key, secret string) bool {

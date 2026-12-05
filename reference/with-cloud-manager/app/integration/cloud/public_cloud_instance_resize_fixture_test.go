@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -15,6 +17,7 @@ import (
 
 const instanceResizeReceipt = "fixture-instance-resize"
 const historicalTencentResizeReceipt = "fixture-previous-instance-resize"
+const foreignTencentResizeReceipt = "fixture-concurrent-instance-resize"
 
 type instanceResizeFixture struct {
 	vpcCreationFixture
@@ -26,7 +29,12 @@ type instanceResizeFixture struct {
 	optionsUnavailable   atomic.Bool
 	huaweiDirectJobType  atomic.Pointer[string]
 	tencentHistoricalJob atomic.Bool
-	checkTencentDispatch func(context.Context)
+	tencentForeignJob    atomic.Bool
+	auditMode            atomic.Uint32
+	auditReads           atomic.Int32
+	auditEventAt         atomic.Int64
+	auditMarker          atomic.Pointer[string]
+	checkTencentDispatch func(context.Context, string)
 }
 
 func (f *instanceResizeFixture) handle(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -52,6 +60,9 @@ func (f *instanceResizeFixture) handle(t *testing.T, w http.ResponseWriter, r *h
 
 func (f *instanceResizeFixture) serveTencentResize(t *testing.T, w http.ResponseWriter, r *http.Request) bool {
 	t.Helper()
+	if r.Host == "cloudaudit.tencentcloudapi.com" {
+		return f.serveTencentResizeAudit(t, w, r)
+	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil || r.Host != "cvm.tencentcloudapi.com" || r.Method != http.MethodPost || r.URL.RequestURI() != "/" ||
 		r.Header.Get("X-TC-Region") != f.region || r.Header.Get("X-TC-Version") != "2017-03-12" ||
@@ -88,6 +99,9 @@ func (f *instanceResizeFixture) serveTencentResize(t *testing.T, w http.Response
 			if f.tencentHistoricalJob.Load() {
 				operation, receipt, operationState = "ResetInstancesType", historicalTencentResizeReceipt, "SUCCESS"
 			}
+			if f.tencentForeignJob.Load() {
+				operation, receipt, operationState = "ResetInstancesType", foreignTencentResizeReceipt, "SUCCESS"
+			}
 			row := map[string]any{"InstanceId": f.id, "InstanceName": "Fixture instance", "InstanceType": f.observedType(),
 				"InstanceState": f.observedState(), "InstanceChargeType": charge,
 				"Placement": map[string]string{"Zone": f.region + "-1"}, "SystemDisk": map[string]string{"DiskType": "CLOUD_SSD"},
@@ -109,9 +123,17 @@ func (f *instanceResizeFixture) serveTencentResize(t *testing.T, w http.Response
 		}
 	case "ResetInstancesType":
 		if exact && req.InstanceType == f.target && req.ForceStop != nil && !*req.ForceStop {
-			if f.checkTencentDispatch != nil {
-				f.checkTencentDispatch(r.Context())
+			marker := r.Header.Get("X-TC-RequestClient")
+			eventAt, err := strconv.ParseInt(r.Header.Get("X-TC-Timestamp"), 10, 64)
+			if err != nil || !strings.HasPrefix(marker, "plumego-cvm-resize/") || r.UserAgent() != marker {
+				t.Error("resize request missing its signed audit marker")
+				return false
 			}
+			if f.checkTencentDispatch != nil {
+				f.checkTencentDispatch(r.Context(), marker)
+			}
+			f.auditEventAt.Store(eventAt)
+			f.auditMarker.Store(&marker)
 			f.recordWrite()
 			testsupport.WriteJSON(t, w, map[string]any{"Response": map[string]string{"RequestId": instanceResizeReceipt}})
 			return true

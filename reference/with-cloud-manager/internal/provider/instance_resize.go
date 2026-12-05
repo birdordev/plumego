@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"regexp"
+	"time"
 )
 
 var instanceTypePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
@@ -66,11 +67,14 @@ type InstanceResizer interface {
 type InstanceResizePlan struct {
 	Apply             func(context.Context) (string, error)
 	PreviousRequestID string
+	AuditMarker       string
 }
 
 type InstanceResizeEvidence struct {
 	RequestID         string
 	PreviousRequestID string
+	AuditMarker       string
+	DispatchedAt      time.Time
 }
 
 type InstanceResizeObservation struct {

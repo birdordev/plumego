@@ -17,12 +17,16 @@ import (
 
 const InstanceResizeMigration = "0161_instance_resize"
 const InstanceResizeEvidenceMigration = "0355_instance_resize_evidence"
+const InstanceResizeAuditMigration = "0356_instance_resize_audit"
 
 func MigrateInstanceResize(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, InstanceResizeMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, InstanceResizeEvidenceMigration)
+	if err := dbschema.Apply(ctx, db, InstanceResizeEvidenceMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, InstanceResizeAuditMigration)
 }
 
 const resizeInstance = "resize-instance"
@@ -102,16 +106,20 @@ func checkInstanceResizeTarget(ctx context.Context, tx *sql.Tx, target inventory
 func checkInstanceResize(ctx context.Context, tx *sql.Tx, w *work) error {
 	var scopeID int64
 	var observer creationObserver
+	var dispatchedAt sql.NullTime
 	change := &w.instanceResize
 	change.ID = w.AssetID
 	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,i.current_type,i.target_type,i.accept_auto_start,
-		i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision,i.previous_request_id
+		i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision,
+		i.previous_request_id,i.audit_marker,i.audit_dispatched_at
 		FROM cmp_instance_resize_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
 		WHERE operation_id=$1`, w.ID).Scan(&scopeID, &change.CurrentType, &change.TargetType, &change.AcceptAutoStart,
-		&observer.principal, &observer.membership, &observer.credential, &w.resizePreviousRequest)
+		&observer.principal, &observer.membership, &observer.credential, &w.resizePreviousRequest,
+		&w.resizeAuditMarker, &dispatchedAt)
 	if err != nil {
 		return err
 	}
+	w.resizeDispatchedAt = dispatchedAt.Time
 	target, beforeWrite, err := resolveApprovedAssetChange(ctx, tx, w, scopeID, observer, provider.Instance)
 	if err != nil {
 		return err
@@ -130,6 +138,7 @@ func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, 
 	if w.Status == "queued" {
 		plan, err := resizer.PrepareInstanceResize(ctx, scope, w.instanceResize)
 		w.resizePreviousRequest = plan.PreviousRequestID
+		w.resizeAuditMarker = plan.AuditMarker
 		return s.dispatchSingleMutation(ctx, task, w, plan.Apply, err, "instance_resize")
 	}
 	if w.Status == "applying" {
@@ -140,6 +149,7 @@ func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, 
 	}
 	observation, err := resizer.ObserveInstanceResize(ctx, scope, w.instanceResize, provider.InstanceResizeEvidence{
 		RequestID: w.ProviderRequestID, PreviousRequestID: w.resizePreviousRequest,
+		AuditMarker: w.resizeAuditMarker, DispatchedAt: w.resizeDispatchedAt,
 	})
 	expected := provider.InstanceStoppedState(scope.Provider)
 	if w.instanceResize.AcceptAutoStart {

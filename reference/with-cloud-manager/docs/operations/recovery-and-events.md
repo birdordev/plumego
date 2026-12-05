@@ -202,13 +202,13 @@ cloud-manager operations resize-instance TENANT PROJECT --idempotency-key REQUES
 
 | 厂商 | 前置条件和验收证据 |
 |---|---|
-| 腾讯云 CVM | 使用受支持云硬盘的已停止按小时实例。发送 `ResetInstancesType` 时指定 `ForceStop=false`。厂商变更完成后会启动实例。已知回执时核对同一请求 ID、目标规格和运行状态。回执丢失时还须证明实例最新变配请求 ID 不同于派发前已登记的请求 ID，确认后将新 ID 写入操作账本。 [调整实例配置](https://cloud.tencent.com/document/product/213/15744) · [云服务器数据结构](https://cloud.tencent.com/document/api/213/15753) |
+| 腾讯云 CVM | 使用受支持云硬盘的已停止按小时实例。发送 `ResetInstancesType` 时指定 `ForceStop=false`。厂商变更完成后会启动实例。已知回执时核对同一请求 ID、目标规格和运行状态。回执丢失时拒绝派发前已知的请求 ID，并查询 CloudAudit 核对候选请求的派发标识、账号、地域、实例、规格和事件时间。成功后将厂商请求 ID 写入操作账本。 [调整实例配置](https://cloud.tencent.com/document/product/213/15744) · [查询操作审计日志](https://cloud.tencent.com/document/product/629/54488) |
 | 阿里云 ECS | 普通停机模式下的按量非抢占实例。使用 `ModifyInstanceSpec`，关闭跨可用区变配。确认点查返回目标规格，后续单独启动实例时应用新规格。 [修改实例规格](https://help.aliyun.com/zh/ecs/developer-reference/api-ecs-2014-05-26-modifyinstancespec) |
 | 华为云 ECS | 已关机、未锁定且无活动任务的按需实例。使用 `ResizePostPaidServer`，带回执时核对项目内的原任务及其目标实例，父任务和存在的子任务均须为 `resizeServer`。任务成功后再核对已关机实例的目标规格。任务类型缺失或不符时保留原回执并进入待复核。 [变更按需实例规格](https://support.huaweicloud.com/api-ecs/ecs_02_0210.html) · [查询任务](https://support.huaweicloud.com/api-ecs/ecs_02_0901.html) |
 
 申请需独立审批。平台在派发前重新检查权限、归属、原规格、停机、厂商计费条件及当前可变配列表，持久登记后最多派发一次。与同实例其他活动操作及系统盘镜像制作预约互斥。回执丢失时只读检查目标实例，证据不足进入 `needs_review`，独立复核可以重新触发只读核验。确认后同事务写入当前规格、电源状态、差异历史、终态和发件箱，并废弃先前的盘点领取。
 
-升级时先应用 `0355_instance_resize_evidence`，再排空旧的变配 Worker。腾讯云派发前的请求 ID 与派发登记同事务提交。旧任务或厂商未给出可用历史 ID 的任务，若同时丢失本次回执，进入待复核。`DescribeInstances` 只给出最新请求，同一实例的厂商侧变配需要与平台保持单一写入主体。 [腾讯云查看实例列表](https://cloud.tencent.com/document/api/213/15728)
+升级时应用 `0355_instance_resize_evidence` 和 `0356_instance_resize_audit`，再排空旧的变配 Worker。腾讯云派发前的请求 ID、随机标识和派发时间与派发登记同事务提交。丢失回执后用于续查的云端身份需要 `cloudaudit:DescribeEvents`。查询在实例地域使用候选请求 ID 定位审计事件，受操作读取额度约束。旧任务缺少本次派发标识、审计未到达、无读取权限或证据冲突时，任务保持观测或进入待复核。原生回执仍可直接核对。审计原文、关联标识和会话字段不进入操作响应或发件箱。现场应验证目标地域会在审计中保留客户端标识及写请求字段。 [腾讯云查看实例列表](https://cloud.tencent.com/document/api/213/15728) · [腾讯云操作审计事件字段](https://cloud.tencent.com/document/product/629/56259)
 
 ##### 查询可变配规格
 
