@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/birdordev/plumego/x/openapi"
 
@@ -89,6 +90,8 @@ func TestAcceptanceRedfishInventoryEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRedfishEventPower(t, db, "off")
+	releaseFrom := time.Now().UTC().Truncate(time.Microsecond)
+	hardware := captureRedfishDeliveryHardware(t, db, profilePath)
 	fixture.on.Store(true)
 	const first = recordStart + `first"}`
 	const second = recordStart + `second"}`
@@ -159,20 +162,25 @@ func TestAcceptanceRedfishInventoryEvents(t *testing.T) {
 	if current, err := verify(freshnessToken, relay, "second"); err != nil || current != legacy {
 		t.Fatalf("覆盖旧盘点记录时未保留升级前证据，原代次 %d，当前代次 %d，错误 %v", legacy.ScanGeneration, current.ScanGeneration, err)
 	}
+	verifyRelease := prepareRedfishEventOnlyRelease(t, app, releaseFrom, hardware, evidence, []byte(batch))
+	verifyRelease("")
 	execFreshness(t, db, `UPDATE cmp_inventory_schedules SET enabled=false WHERE schedule_id=$1::bigint`, schedule.ID)
 	if _, err := verify(freshnessToken, relay, "first"); !errors.Is(err, identity.ErrAccountConflict) {
 		t.Fatalf("disabled plan still verified delivery: %v", err)
 	}
+	verifyRelease("redfish_event_delivery_live_receipt_unverified")
 	testsupport.DecodeProjectData(t, post(path, inventoryEventBridgeToken, repacked, 202), &receipt)
 	if receipt.Duplicates != 3 || receipt.Accepted != 0 {
 		t.Fatalf("disabled plan lost its existing receipts: %+v", receipt)
 	}
 	post(path, inventoryEventBridgeToken, sample, 409)
+	execFreshness(t, db, `UPDATE cmp_inventory_schedules SET enabled=true WHERE schedule_id=$1::bigint`, schedule.ID)
 	scheduleResponse(t, app, http.MethodPut, grant, freshnessToken, `"1"`, `{"active":false}`, 200)
 	post(path, inventoryEventBridgeToken, repacked, 403)
 	if _, err := verify(freshnessToken, relay, "first"); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatalf("revoked source still verified delivery: %v", err)
 	}
+	verifyRelease("redfish_event_delivery_live_receipt_unverified")
 	scheduleResponse(t, app, http.MethodPut, grant, freshnessToken, `"2"`, `{"active":true}`, 200)
 	if _, err := verify(freshnessToken, relay, "first"); !errors.Is(err, identity.ErrAccountStale) {
 		t.Fatalf("new source generation reused the original receipt: %v", err)
@@ -270,5 +278,12 @@ func verifyRedfishEventCLIAndContract(t *testing.T, app http.Handler, body, sche
 	}
 	if _, present := post.Security[0]["serviceBearer"]; !present {
 		t.Fatal("Redfish deliveries require a service credential in OpenAPI")
+	}
+	get := document.Paths["/v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/redfish/evidence"].Get
+	if get == nil || get.OperationID != "getRedfishDeliveryEvidence" || len(get.Security) != 1 || get.RequestBody != nil {
+		t.Fatalf("invalid OpenAPI Redfish evidence operation: %+v", get)
+	}
+	if _, present := get.Security[0]["serviceBearer"]; !present {
+		t.Fatal("Redfish evidence requires a service credential in OpenAPI")
 	}
 }

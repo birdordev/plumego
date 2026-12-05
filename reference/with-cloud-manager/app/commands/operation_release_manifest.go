@@ -162,7 +162,8 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	invalid := errors.New("invalid operation release policy or scope")
 	if !models.DecodeUniqueJSONObject(data, &policy, true) || policy.Version != 1 || policy.Tenant != tenant || policy.Project != project ||
 		!releaseIdentifier(policy.Environment) || !models.ValidBuildRevision(policy.Revision) ||
-		len(policy.Cases) == 0 || len(policy.Cases) > maximumReleaseCases ||
+		len(policy.Cases) > maximumReleaseCases || !(operations.LatencyFilter{From: policy.From, Until: policy.Until}).Valid() ||
+		(len(policy.Cases) == 0 && (len(policy.RedfishEventDeliveries) == 0 || policy.RequireRolloutCoverage || policy.RequireWorkerRevision)) ||
 		((policy.RequireWorkerRevision || policy.RequireRolloutCoverage || policy.RequireWorkloadIsolation) && !policy.RequireAPIRevision) ||
 		((policy.RequireWorkloadAccessPreflight || policy.RequireWorkloadConvergence) && !policy.RequireWorkerRevision) {
 		return policy, nil, invalid

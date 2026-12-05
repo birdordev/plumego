@@ -102,6 +102,16 @@ func InventoryEventReceiptID(identity, eventID string) (string, error) {
 	return inventoryEventDigest(identity, "id:"+eventID), nil
 }
 
+func ValidInventoryEventReceiptID(value string) bool {
+	digest, ok := strings.CutPrefix(value, InventoryEventIDPrefix)
+	if !ok || len(digest) != 2*sha256.Size || digest != strings.ToLower(digest) {
+		return false
+	}
+	var decoded [sha256.Size]byte
+	_, err := hex.Decode(decoded[:], []byte(digest))
+	return err == nil
+}
+
 func inventoryEventDigest(identity, key string) string {
 	digest := sha256.Sum256([]byte(identity + "\x00" + key))
 	return InventoryEventIDPrefix + hex.EncodeToString(digest[:])

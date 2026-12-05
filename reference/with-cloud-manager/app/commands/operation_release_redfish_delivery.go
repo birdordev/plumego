@@ -1,14 +1,20 @@
 package commands
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
+	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"with-cloud-manager/app/clients/projecthttp"
+	"with-cloud-manager/app/handlers/accounts"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/services/cloud"
+	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/redfish"
 )
@@ -124,8 +130,15 @@ type releaseRedfishDeliveryResult struct {
 	Passed    bool   `json:"passed"`
 }
 
-func verifyRedfishDeliveryArchives(archive releaseArchive, policy operationReleasePolicy, files []releaseRedfishDeliveryArchive,
-	report *operationReleaseReport) {
+type redfishDeliveryCheck struct {
+	project   *url.URL
+	token     string
+	transport http.RoundTripper
+}
+
+func (check redfishDeliveryCheck) verify(ctx context.Context, archive releaseArchive, policy operationReleasePolicy,
+	files []releaseRedfishDeliveryArchive, report *operationReleaseReport,
+) {
 	if len(files) == 0 {
 		return
 	}
@@ -134,14 +147,15 @@ func verifyRedfishDeliveryArchives(archive releaseArchive, policy operationRelea
 		byName[file.Name] = file
 	}
 	for _, plan := range policy.RedfishEventDeliveries {
-		result := verifyRedfishDeliveryRelease(archive, policy, plan, byName[plan.Name])
+		result := check.verifyDelivery(ctx, archive, policy, plan, byName[plan.Name])
 		report.RedfishEventDeliveries = append(report.RedfishEventDeliveries, result)
 		report.Passed = report.Passed && result.Passed
 	}
 }
 
-func verifyRedfishDeliveryRelease(archive releaseArchive, policy operationReleasePolicy, plan releaseRedfishDeliveryPolicy,
-	files releaseRedfishDeliveryArchive) releaseRedfishDeliveryResult {
+func (check redfishDeliveryCheck) verifyDelivery(ctx context.Context, archive releaseArchive, policy operationReleasePolicy,
+	plan releaseRedfishDeliveryPolicy, files releaseRedfishDeliveryArchive,
+) releaseRedfishDeliveryResult {
 	result := releaseRedfishDeliveryResult{Name: plan.Name}
 	data, ok := archive.readVerifiedWithin(files.Verification, 64<<10)
 	var delivery cloud.RedfishDeliveryReport
@@ -174,16 +188,39 @@ func verifyRedfishDeliveryRelease(archive releaseArchive, policy operationReleas
 		result.Issue = "redfish_event_delivery_payload_unverified"
 		return result
 	}
+	if issue := check.readReceiptIssue(ctx, plan, delivery.RedfishDeliveryEvidence); issue != "" {
+		result.Issue = issue
+		return result
+	}
 	result.ReceiptID, result.Passed = delivery.ReceiptID, true
 	return result
 }
 
+func (check redfishDeliveryCheck) readReceiptIssue(ctx context.Context, plan releaseRedfishDeliveryPolicy,
+	approved controller.RedfishDeliveryEvidence,
+) string {
+	target := check.project.JoinPath("cloud-accounts", url.PathEscape(plan.Account), accounts.RedfishDeliveryEvidencePath)
+	target.RawQuery = url.Values{"site": {plan.Site}, "principal": {plan.Principal}, "receipt_id": {approved.ReceiptID}}.Encode()
+	request := projecthttp.Request{Target: target, Method: http.MethodGet, Status: http.StatusOK, ResponseLimit: accounts.RedfishDeliveryEvidenceResponseLimit}
+	var current controller.RedfishDeliveryEvidence
+	if !readReleaseRequest(ctx, request, check.token, check.transport, &current) {
+		return "redfish_event_delivery_live_receipt_unverified"
+	}
+	if current.AcceptedAt.Equal(approved.AcceptedAt) && current.ScanStartedAt.Equal(approved.ScanStartedAt) &&
+		current.ScanCompletedAt.Equal(approved.ScanCompletedAt) {
+		current.AcceptedAt, current.ScanStartedAt, current.ScanCompletedAt = approved.AcceptedAt, approved.ScanStartedAt, approved.ScanCompletedAt
+	}
+	if current != approved {
+		return "redfish_event_delivery_live_receipt_mismatch"
+	}
+	return ""
+}
+
 func matchesReleaseRedfishDelivery(policy operationReleasePolicy, plan releaseRedfishDeliveryPolicy, report cloud.RedfishDeliveryReport) bool {
-	receipt, native := strings.CutPrefix(report.ReceiptID, redfish.InventoryEventIDPrefix)
 	return report.Version == 1 && report.Verification == "verified" && report.BuildRevision == policy.Revision &&
 		report.Tenant == policy.Tenant && report.Project == policy.Project && report.Account == plan.Account && report.Site == plan.Site &&
 		report.Principal == plan.Principal && report.ScheduleID == plan.ScheduleID && report.CredentialRevision == plan.CredentialRevision &&
-		report.SourceRevision == plan.SourceRevision && native && validReleaseHex(receipt, sha256.Size) &&
+		report.SourceRevision == plan.SourceRevision && redfish.ValidInventoryEventReceiptID(report.ReceiptID) &&
 		validReleaseHex(report.DeliverySHA256, sha256.Size) && report.ReceiptFence >= 0 && report.ScanFence > report.ReceiptFence &&
 		report.ScanGeneration > 0 && !report.AcceptedAt.Before(policy.From) && !report.ScanStartedAt.Before(report.AcceptedAt) &&
 		!report.ScanCompletedAt.Before(report.ScanStartedAt) && !report.ScanCompletedAt.After(policy.Until) &&

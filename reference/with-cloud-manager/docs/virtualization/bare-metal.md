@@ -163,6 +163,8 @@ cloud-manager verify-redfish-event-delivery TENANT PROJECT ACCOUNT SITE PRINCIPA
 
 应用 `0359_redfish_delivery_scan_proof` 和 `0360_redfish_pending_delivery_index` 后，事件回执在首次符合条件的全量调度盘点提交时固定扫描代次、租约与开始和完成时间。后续盘点仍更新现有资产快照，事件证据继续使用原完成时间。升级前的回执如果还能从现有盘点记录核对，会在该记录被替换前保留对应证明。账号凭据、事件来源授权或计划状态仍按核验时的主库状态检查。分离数据库角色时，盘点控制器需要读取回执并更新这四个 `redfish_scan_*` 列。事件清理会一并移除附在该回执上的证明，需长期保存的材料应在回执保留期内归档。
 
+候选 API 的 `GET /v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/redfish/evidence` 接受 `site`、`principal` 和报告中的哈希 `receipt_id`。接口使用项目管理员服务令牌读取同一份主库证明，响应带 `Cache-Control: no-store`。待签和正式验签使用此接口核对归档，账号换代、授权撤销或计划停用均会阻止通过。
+
 #### 使用站点 CLI 管理 EventService 订阅
 
 先运行 `cloud-manager migrate` 应用 `0330_redfish_event_subscriptions` 和 `0331_redfish_subscription_guards`，再部署当前 CLI。CLI 通过 `CLOUD_MANAGER_DATABASE_URL` 或对应的 `_FILE` 连接主库，通过 `CLOUD_MANAGER_REDFISH_PROFILE` 读取私有 BMC 配置，并使用 `CLOUD_MANAGER_API_URL` 和 `CLOUD_MANAGER_API_TOKEN` 指定接收器的 HTTPS 基址及项目管理员服务令牌。创建和停用需要账号处于 `write_enabled`，私有配置须设置 `"allow_event_subscriptions":true`。创建还需要 `CLOUD_MANAGER_REDFISH_EVENT_TOKEN`，该服务身份须已取得同一账号的事件来源授权。BMC 须信任接收器的 TLS 证书。

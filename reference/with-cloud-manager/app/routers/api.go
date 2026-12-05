@@ -330,6 +330,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		app.Post(accounts.AccountInventoryEventsRoute, accounts.InventoryEventsHandler(inventoryController, app.Logger())),
 		app.Post(accounts.AccountNativeInventoryEventsRoute, accounts.NativeInventoryEventsHandler(inventoryController, app.Logger())),
 		app.Post(accounts.AccountRedfishInventoryEventsRoute, accounts.RedfishInventoryEventsHandler(inventoryController, app.Logger())),
+		app.Get(accounts.RedfishDeliveryEvidenceRoute, accounts.RedfishDeliveryEvidenceHandler(inventoryController, app.Logger())),
 		app.Get(accounts.AccountInventoryEventSourcesRoute, eventSources),
 		app.Get(accounts.AccountInventoryEventSourceRoute, eventSources),
 		app.Put(accounts.AccountInventoryEventSourceRoute, eventSources),

@@ -376,7 +376,9 @@ cloud-manager operations build-resize-evidence lab compute \
 
 在现有发布策略启用 `require_api_revision`，并按每个账号、站点和投递主体添加一条 `redfish_event_deliveries`。设置 `name`、`account`、`site`、`principal`、`service_uuid`、`system_uuid`、`redfish_version`、`bmc_firmware_versions` 及设备提供的 `bios_version`。将 `schedule_id`、`credential_revision` 和 `source_revision` 写作十进制字符串。用整数 `max_scan_latency_seconds` 固定从事件受理到盘点完成的最长时间。
 
-待签记录使用同名 `redfish_event_deliveries` 条目，分别在 `delivery`、`verification` 和 `hardware` 给出原始事件、送达报告和硬件报告的相对路径。沿用 `operations prepare-release-evidence` 补齐各文件摘要，再由独立审阅人签名。 `operations verify-release` 检查摘要、事件身份、设备与固件绑定、构建版本、授权代次和扫描时序。它按接收端对 Redfish JSON 的同一序列化规则重新计算 `delivery_sha256`。旧回执缺少该摘要，需要用新事件验收。审阅人仍须对照站点实际的 BMC 或转发器日志核实投递来源。
+只读站点可以在发布策略和待签记录中使用 `"cases": []`，并提供至少一条有效的 `redfish_event_deliveries`。这种验收使用项目管理员服务令牌，只读取送达回执，适用于无需测试 BMC 写操作的站点。只有操作用例才能满足 Worker 版本或写入放量覆盖要求。
+
+待签记录使用同名 `redfish_event_deliveries` 条目，分别在 `delivery`、`verification` 和 `hardware` 给出原始事件、送达报告和硬件报告的相对路径。`operations prepare-release-evidence` 补齐摘要并读取主库送达回执，通过后由独立审阅人签名。`operations verify-release` 再次核对候选 API、当前授权、回执摘要、设备与固件绑定及扫描证据。主库回执不可验证时报告 `redfish_event_delivery_live_receipt_unverified`，与归档不符时报告 `redfish_event_delivery_live_receipt_mismatch`。门禁按接收端对 Redfish JSON 的同一序列化规则重新计算 `delivery_sha256`。旧回执缺少该摘要时，使用新事件验收。审阅人仍须对照站点实际的 BMC 或转发器日志核实投递来源。
 
 ### Redfish 裸金属电源验收
 

@@ -23,6 +23,7 @@ func InventoryEventsOpenAPI(hints map[string]openapi.Op, operation func(string, 
 		map[string]openapi.Schema{"remote_identity": openapi.String, "region": openapi.String, "event": {Type: "object"}})
 	hints["POST "+AccountNativeInventoryEventsRoute] = native
 	hints["POST "+AccountRedfishInventoryEventsRoute] = redfishInventoryEventOpenAPI(operation, submit.Security)
+	hints["GET "+RedfishDeliveryEvidenceRoute] = redfishDeliveryEvidenceOpenAPI(operation)
 
 	source := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"principal": openapi.String, "active": openapi.Boolean, "revision": openapi.String,

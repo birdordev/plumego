@@ -170,7 +170,6 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		report.BillingClose = &result
 		report.Passed = report.Passed && result.Passed
 	}
-	verifyRedfishDeliveryArchives(archive, policy, bundle.RedfishEventDeliveries, &report)
 	providerScopes := make(map[[4]string]bool)
 	providerReceipts := releaseRecordedProviderReceipts(policy.Cases, records)
 	verifiedOperations := make(map[string]releaseVerifiedOperation, len(policy.Cases))
@@ -404,6 +403,8 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		report.PreflightBindingSnapshotIssue = inventoryReads.recheck(rollout)
 		report.Passed = report.PreflightBindingSnapshotIssue == ""
 	}
+	redfishDeliveryCheck{project: project, token: token, transport: transport}.
+		verify(ctx, archive, policy, bundle.RedfishEventDeliveries, &report)
 	if revisionCheck != nil {
 		verified := revisionCheck.verified()
 		report.APIRevisionVerified = &verified

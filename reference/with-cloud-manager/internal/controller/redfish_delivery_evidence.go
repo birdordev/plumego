@@ -42,6 +42,22 @@ type RedfishDeliveryEvidence struct {
 
 func (s Store) RedfishEventDeliveryEvidence(ctx context.Context, target RedfishSubscriptionTarget, token,
 	principal, eventID string) (RedfishDeliveryEvidence, error) {
+	return s.redfishEventDeliveryEvidence(ctx, target, token, principal, func(remote string) (string, error) {
+		return redfish.InventoryEventReceiptID(remote, eventID)
+	})
+}
+
+func (s Store) RedfishEventDeliveryEvidenceByReceipt(ctx context.Context, target RedfishSubscriptionTarget, token,
+	principal, receipt string) (RedfishDeliveryEvidence, error) {
+	if !redfish.ValidInventoryEventReceiptID(receipt) {
+		return RedfishDeliveryEvidence{}, identity.ErrAccountInvalid
+	}
+	return s.redfishEventDeliveryEvidence(ctx, target, token, principal, func(string) (string, error) { return receipt, nil })
+}
+
+func (s Store) redfishEventDeliveryEvidence(ctx context.Context, target RedfishSubscriptionTarget, token, principal string,
+	resolveReceipt func(string) (string, error),
+) (RedfishDeliveryEvidence, error) {
 	if !eventPrincipalID.MatchString(principal) {
 		return RedfishDeliveryEvidence{}, identity.ErrAccountInvalid
 	}
@@ -58,7 +74,7 @@ func (s Store) RedfishEventDeliveryEvidence(ctx context.Context, target RedfishS
 		if err != nil {
 			return err
 		}
-		evidence.ReceiptID, err = redfish.InventoryEventReceiptID(binding.RemoteIdentity, eventID)
+		evidence.ReceiptID, err = resolveReceipt(binding.RemoteIdentity)
 		if err != nil {
 			return identity.ErrAccountInvalid
 		}

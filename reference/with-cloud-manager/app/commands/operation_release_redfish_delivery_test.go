@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"with-cloud-manager/app/handlers/accounts"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/controller"
@@ -17,9 +20,30 @@ import (
 )
 
 func TestAcceptanceSignedRedfishEventDelivery(t *testing.T) {
+	t.Run("with-operations", func(t *testing.T) { testAcceptanceSignedRedfishEventDelivery(t, false) })
+	t.Run("event-only", func(t *testing.T) { testAcceptanceSignedRedfishEventDelivery(t, true) })
+}
+
+func testAcceptanceSignedRedfishEventDelivery(t *testing.T, eventOnly bool) {
+	t.Helper()
 	f, material := newReleaseRedfishDeliveryFixture(t)
+	if eventOnly {
+		f.policy.Cases, f.records = nil, nil
+	}
 	files := material.write(t, f.root)
-	server := serveReleaseFixture(t, f, nil)
+	var fault atomic.Int32
+	server := serveReleaseFixture(t, f, func(_ *http.Request, data any) (int, any) {
+		if receipt, ok := data.(controller.RedfishDeliveryEvidence); ok {
+			switch fault.Load() {
+			case 1:
+				return http.StatusForbidden, nil
+			case 2:
+				receipt.ScanGeneration++
+				return http.StatusOK, receipt
+			}
+		}
+		return http.StatusOK, data
+	})
 	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -54,9 +78,20 @@ func TestAcceptanceSignedRedfishEventDelivery(t *testing.T) {
 		return result, err
 	}
 	if result, err := verify(); err != nil || !result.Passed || len(result.RedfishEventDeliveries) != 1 ||
-		result.RedfishEventDeliveries[0].ReceiptID != material.report.ReceiptID {
+		result.RedfishEventDeliveries[0].ReceiptID != material.report.ReceiptID || result.APIRevisionVerified == nil || !*result.APIRevisionVerified {
 		t.Fatalf("signed delivery evidence was rejected: %+v %v", result.RedfishEventDeliveries, err)
 	}
+	for i, issue := range []string{"redfish_event_delivery_live_receipt_unverified", "redfish_event_delivery_live_receipt_mismatch"} {
+		fault.Store(int32(i + 1))
+		if result, err := verify(); err == nil || result.Passed || len(result.RedfishEventDeliveries) != 1 || result.RedfishEventDeliveries[0].Issue != issue {
+			t.Fatalf("live receipt failure was not identified as %s: %+v %v", issue, result.RedfishEventDeliveries, err)
+		}
+		var rejected bytes.Buffer
+		if err := runReleaseSelection(t, server, f.root, policyPath, selection, &rejected); err == nil || rejected.Len() != 0 || !strings.Contains(err.Error(), issue) {
+			t.Fatalf("live receipt failure created a signing draft: length=%d error=%v", rejected.Len(), err)
+		}
+	}
+	fault.Store(0)
 	writeReleaseFixture(t, f.root, files.Delivery.Path, []byte(`{"Events":[]}`))
 	if result, err := verify(); err == nil || result.Passed || len(result.RedfishEventDeliveries) != 1 ||
 		result.RedfishEventDeliveries[0].Issue != "redfish_event_delivery_payload_unverified" {
@@ -145,7 +180,7 @@ func newReleaseRedfishDeliveryFixture(t *testing.T) (releaseGateFixture, release
 		t.Fatal(err)
 	}
 	accepted := f.policy.From.Add(3 * time.Minute)
-	return f, releaseRedfishDeliveryMaterial{body: body,
+	material := releaseRedfishDeliveryMaterial{body: body,
 		hardware: cloud.RedfishHardwareEvidence{
 			Version: 1, Tenant: f.policy.Tenant, Project: f.policy.Project, Provider: "redfish", Account: p.Account, Site: p.Site,
 			BuildRevision: f.policy.Revision, CredentialRevision: p.CredentialRevision, OwnershipRevision: 1,
@@ -161,6 +196,18 @@ func newReleaseRedfishDeliveryFixture(t *testing.T) (releaseGateFixture, release
 				AcceptedAt: accepted, ScanStartedAt: accepted.Add(time.Second), ScanCompletedAt: accepted.Add(3 * time.Second),
 			}},
 	}
+	f.additionalRead = func(r *http.Request) any {
+		if r.URL.Path != "/prefix/v1/tenants/lab/projects/compute/cloud-accounts/"+p.Account+"/"+accounts.RedfishDeliveryEvidencePath {
+			return nil
+		}
+		want := url.Values{"site": {p.Site}, "principal": {p.Principal}, "receipt_id": {material.report.ReceiptID}}
+		if r.URL.RawQuery != want.Encode() {
+			t.Errorf("Redfish receipt lookup expanded its scope: %s", r.URL.RawQuery)
+			return nil
+		}
+		return material.report.RedfishDeliveryEvidence
+	}
+	return f, material
 }
 
 func (m releaseRedfishDeliveryMaterial) write(t *testing.T, root string) releaseRedfishDeliveryArchive {
