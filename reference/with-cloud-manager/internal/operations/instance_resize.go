@@ -19,9 +19,11 @@ const InstanceResizeMigration = "0161_instance_resize"
 const InstanceResizeEvidenceMigration = "0355_instance_resize_evidence"
 const InstanceResizeAuditMigration = "0356_instance_resize_audit"
 const InstanceResizeAlibabaTokenMigration = "0357_instance_resize_alibaba_token"
+const InstanceResizeHuaweiTraceMigration = "0358_instance_resize_huawei_trace"
 
 func MigrateInstanceResize(ctx context.Context, db *sql.DB) error {
-	for _, version := range []string{InstanceResizeMigration, InstanceResizeEvidenceMigration, InstanceResizeAuditMigration, InstanceResizeAlibabaTokenMigration} {
+	for _, version := range []string{InstanceResizeMigration, InstanceResizeEvidenceMigration, InstanceResizeAuditMigration,
+		InstanceResizeAlibabaTokenMigration, InstanceResizeHuaweiTraceMigration} {
 		if err := dbschema.Apply(ctx, db, version); err != nil {
 			return err
 		}
@@ -106,20 +108,21 @@ func checkInstanceResizeTarget(ctx context.Context, tx *sql.Tx, target inventory
 func checkInstanceResize(ctx context.Context, tx *sql.Tx, w *work) error {
 	var scopeID int64
 	var observer creationObserver
-	var dispatchedAt sql.NullTime
+	var dispatchedAt, traceAcceptedAt sql.NullTime
 	change := &w.instanceResize
 	change.ID = w.AssetID
 	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,i.current_type,i.target_type,i.accept_auto_start,
 		i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision,
-		i.previous_request_id,i.audit_marker,i.audit_dispatched_at
+		i.previous_request_id,i.audit_marker,i.audit_dispatched_at,i.huawei_trace_request_id,i.huawei_trace_accepted_at
 		FROM cmp_instance_resize_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
 		WHERE operation_id=$1`, w.ID).Scan(&scopeID, &change.CurrentType, &change.TargetType, &change.AcceptAutoStart,
 		&observer.principal, &observer.membership, &observer.credential, &w.resizePreviousRequest,
-		&w.resizeAuditMarker, &dispatchedAt)
+		&w.resizeAuditMarker, &dispatchedAt, &w.resizeTraceRequest, &traceAcceptedAt)
 	if err != nil {
 		return err
 	}
 	w.resizeDispatchedAt = dispatchedAt.Time
+	w.resizeTraceAcceptedAt = traceAcceptedAt.Time
 	target, beforeWrite, err := resolveApprovedAssetChange(ctx, tx, w, scopeID, observer, provider.Instance)
 	if err != nil {
 		return err
@@ -139,7 +142,7 @@ func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, 
 		plan, err := resizer.PrepareInstanceResize(ctx, scope, w.instanceResize)
 		w.resizePreviousRequest = plan.PreviousRequestID
 		w.resizeAuditMarker = plan.AuditMarker
-		return s.dispatchSingleMutation(ctx, task, w, plan.Apply, err, "instance_resize")
+		return s.dispatchSingleMutationReceipt(ctx, task, w, instanceResizeDispatch(w.ID, plan.Apply), err, "instance_resize")
 	}
 	if w.Status == "applying" {
 		if err := s.transition(ctx, task, "applying", "observing", "submission_outcome_unknown", ""); err != nil {
@@ -150,6 +153,7 @@ func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, 
 	observation, err := resizer.ObserveInstanceResize(ctx, scope, w.instanceResize, provider.InstanceResizeEvidence{
 		RequestID: w.ProviderRequestID, PreviousRequestID: w.resizePreviousRequest,
 		AuditMarker: w.resizeAuditMarker, DispatchedAt: w.resizeDispatchedAt,
+		TraceRequestID: w.resizeTraceRequest, TraceAcceptedAt: w.resizeTraceAcceptedAt,
 	})
 	expected := provider.InstanceStoppedState(scope.Provider)
 	if w.instanceResize.AcceptAutoStart {
@@ -163,6 +167,26 @@ func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, 
 		return false, s.transition(ctx, task, w.Status, "needs_review", "instance_resize_requires_evidence", "")
 	}
 	return true, nil
+}
+
+func instanceResizeDispatch(id string, apply func(context.Context) (provider.InstanceResizeDispatchReceipt, error)) func(context.Context) (singleMutationReceipt, error) {
+	if apply == nil {
+		return nil
+	}
+	return func(ctx context.Context) (singleMutationReceipt, error) {
+		receipt, err := apply(ctx)
+		if err != nil || receipt.TraceRequestID == "" {
+			return singleMutationReceipt{requestID: receipt.RequestID}, err
+		}
+		if receipt.RequestID != "" || !requestIDPattern.MatchString(receipt.TraceRequestID) {
+			return singleMutationReceipt{}, &provider.Failure{Kind: provider.InvalidResponse}
+		}
+		return singleMutationReceipt{withoutRequestID: true, persist: func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE cmp_instance_resize_intents SET huawei_trace_request_id=$2,
+				huawei_trace_accepted_at=clock_timestamp() WHERE operation_id=$1`, id, receipt.TraceRequestID)
+			return err
+		}}, nil
+	}
 }
 
 func (s Store) confirmInstanceResize(ctx context.Context, task mq.Task, w work, observed provider.InstanceResizeObservation) error {

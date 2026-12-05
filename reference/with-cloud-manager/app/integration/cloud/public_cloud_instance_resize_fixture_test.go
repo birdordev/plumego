@@ -17,6 +17,7 @@ import (
 )
 
 const instanceResizeReceipt = "fixture-instance-resize"
+const fixtureHuaweiResizeRequestID = "30a05e3963154d68902fd63c09fe430a"
 const historicalTencentResizeReceipt = "fixture-previous-instance-resize"
 const foreignTencentResizeReceipt = "fixture-concurrent-instance-resize"
 
@@ -29,6 +30,8 @@ type instanceResizeFixture struct {
 	loseReply, wrongRead atomic.Bool
 	optionsUnavailable   atomic.Bool
 	huaweiDirectJobType  atomic.Pointer[string]
+	huaweiLoseBody       bool
+	huaweiLoseHeaders    bool
 	tencentHistoricalJob atomic.Bool
 	tencentForeignJob    atomic.Bool
 	auditMode            atomic.Uint32
@@ -208,6 +211,9 @@ func (f *instanceResizeFixture) captureResizeDispatch(ctx context.Context, marke
 
 func (f *instanceResizeFixture) serveHuaweiResize(t *testing.T, w http.ResponseWriter, r *http.Request) bool {
 	t.Helper()
+	if r.Host == "cts."+f.region+".myhuaweicloud.com" {
+		return f.serveHuaweiResizeTrace(t, w, r)
+	}
 	if r.Host != "ecs."+f.region+".myhuaweicloud.com" || r.Header.Get("X-Auth-Token") != fixtureHuaweiIAM {
 		return false
 	}
@@ -274,6 +280,22 @@ func (f *instanceResizeFixture) serveHuaweiResize(t *testing.T, w http.ResponseW
 			return false
 		}
 		f.recordWrite()
+		if f.huaweiLoseHeaders {
+			panic(http.ErrAbortHandler)
+		}
+		if f.huaweiLoseBody {
+			f.auditEventAt.Store(time.Now().UnixMilli())
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Request-Id", fixtureHuaweiResizeRequestID)
+			w.WriteHeader(http.StatusAccepted)
+			if _, err := w.Write([]byte(`{"job_id":`)); err != nil {
+				t.Error(err)
+			}
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Error(err)
+			}
+			panic(http.ErrAbortHandler)
+		}
 		w.WriteHeader(http.StatusAccepted)
 		testsupport.WriteJSON(t, w, map[string]string{"job_id": instanceResizeReceipt})
 		return true

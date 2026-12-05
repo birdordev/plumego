@@ -48,6 +48,8 @@ type work struct {
 	resizePreviousRequest    string
 	resizeAuditMarker        string
 	resizeDispatchedAt       time.Time
+	resizeTraceRequest       string
+	resizeTraceAcceptedAt    time.Time
 	volumeResize             provider.VolumeResize
 	workloadScale            provider.WorkloadScaleChange
 	workloadScaleVersion     string

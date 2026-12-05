@@ -65,9 +65,14 @@ type InstanceResizer interface {
 }
 
 type InstanceResizePlan struct {
-	Apply             func(context.Context) (string, error)
+	Apply             func(context.Context) (InstanceResizeDispatchReceipt, error)
 	PreviousRequestID string
 	AuditMarker       string
+}
+
+type InstanceResizeDispatchReceipt struct {
+	RequestID      string
+	TraceRequestID string
 }
 
 type InstanceResizeEvidence struct {
@@ -75,6 +80,8 @@ type InstanceResizeEvidence struct {
 	PreviousRequestID string
 	AuditMarker       string
 	DispatchedAt      time.Time
+	TraceRequestID    string
+	TraceAcceptedAt   time.Time
 }
 
 type InstanceResizeObservation struct {

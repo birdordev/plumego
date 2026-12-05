@@ -454,11 +454,16 @@ func (c *Client) request(req *http.Request, dst any, alsoAccept ...int) error {
 }
 
 func (c *Client) requestStatus(req *http.Request, dst any, alsoAccept ...int) (int, error) {
+	status, _, err := c.requestStatusWithHeaders(req, dst, alsoAccept...)
+	return status, err
+}
+
+func (c *Client) requestStatusWithHeaders(req *http.Request, dst any, alsoAccept ...int) (int, http.Header, error) {
 	if err := req.Context().Err(); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if err := c.checkReadBudget(req.Context()); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	if c.powerWire != nil {
@@ -467,26 +472,26 @@ func (c *Client) requestStatus(req *http.Request, dst any, alsoAccept ...int) (i
 	res, err := c.http.Do(req)
 	if err != nil {
 		if req.Context().Err() != nil {
-			return 0, req.Context().Err()
+			return 0, nil, req.Context().Err()
 		}
-		return 0, &provider.Failure{Kind: provider.Transient}
+		return 0, nil, &provider.Failure{Kind: provider.Transient}
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK && !slices.Contains(alsoAccept, res.StatusCode) {
-		return res.StatusCode, c.httpFailure(res)
+		return res.StatusCode, res.Header, c.httpFailure(res)
 	}
 	if res.StatusCode == http.StatusNoContent {
-		return res.StatusCode, nil
+		return res.StatusCode, res.Header, nil
 	}
 	limited := &io.LimitedReader{R: res.Body, N: (8 << 20) + 1}
 	decoder := json.NewDecoder(limited)
 	if err := decoder.Decode(dst); err != nil {
-		return res.StatusCode, &provider.Failure{Kind: provider.InvalidResponse}
+		return res.StatusCode, res.Header, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	if decoder.Decode(new(json.RawMessage)) != io.EOF || limited.N == 0 {
-		return res.StatusCode, &provider.Failure{Kind: provider.InvalidResponse}
+		return res.StatusCode, res.Header, &provider.Failure{Kind: provider.InvalidResponse}
 	}
-	return res.StatusCode, nil
+	return res.StatusCode, res.Header, nil
 }
 
 func (c *Client) checkReadBudget(ctx context.Context) error {

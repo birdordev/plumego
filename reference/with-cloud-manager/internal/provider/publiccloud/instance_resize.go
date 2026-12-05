@@ -36,12 +36,14 @@ func (c *Client) PrepareInstanceResize(ctx context.Context, scope provider.Scope
 	case provider.AlibabaECS:
 		auditMarker = "plumego-ecs-resize-" + strings.ToLower(rand.Text())
 	}
-	apply := func(ctx context.Context) (string, error) {
+	apply := func(ctx context.Context) (provider.InstanceResizeDispatchReceipt, error) {
 		switch c.name {
 		case provider.TencentCVM:
-			return c.resizeTencentInstance(ctx, scope.Region, change, auditMarker)
+			id, err := c.resizeTencentInstance(ctx, scope.Region, change, auditMarker)
+			return provider.InstanceResizeDispatchReceipt{RequestID: id}, err
 		case provider.AlibabaECS:
-			return c.resizeAlibabaInstance(ctx, scope.Region, change, auditMarker)
+			id, err := c.resizeAlibabaInstance(ctx, scope.Region, change, auditMarker)
+			return provider.InstanceResizeDispatchReceipt{RequestID: id}, err
 		default:
 			return c.resizeHuaweiInstance(ctx, scope.Region, change)
 		}
@@ -117,23 +119,9 @@ func (c *Client) ObserveInstanceResize(ctx context.Context, scope provider.Scope
 		return c.observeTencentInstanceResize(ctx, scope.Region, change, evidence)
 	case provider.AlibabaECS:
 		return c.observeAlibabaInstanceResize(ctx, scope.Region, change, evidence)
+	default:
+		return c.observeHuaweiInstanceResize(ctx, scope.Region, change, evidence)
 	}
-	pending := provider.InstanceResizeObservation{Result: provider.ActionPending}
-	stopped := provider.InstanceStoppedState(c.name)
-	if receipt != "" {
-		result, err := c.observeHuaweiJob(ctx, scope.Region, change.ID, receipt, huaweiResizeInstanceJob, huaweiResizeInstanceJob)
-		if err != nil || result != provider.ActionSucceeded {
-			return provider.InstanceResizeObservation{Result: result}, err
-		}
-	}
-	row, err := c.describeHuaweiInstance(ctx, scope.Region, change.ID)
-	if err != nil {
-		return provider.InstanceResizeObservation{}, err
-	}
-	if row.Flavor.ID == change.TargetType && row.TaskState == "" && row.Status == stopped && row.Metadata.ChargingMode == "0" {
-		return provider.InstanceResizeObservation{Result: provider.ActionSucceeded, State: row.Status}, nil
-	}
-	return pending, nil
 }
 
 func (c *Client) observeTencentInstanceResize(ctx context.Context, region string, change provider.InstanceResize, evidence provider.InstanceResizeEvidence) (provider.InstanceResizeObservation, error) {

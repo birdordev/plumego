@@ -99,6 +99,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		inventory.VolumeInventoryMigration, operations.VolumeResizeMigration, operations.VolumeCreationMigration, operations.VolumeReleaseMigration,
 		inventory.InstanceTypeInventoryMigration, inventory.BareMetalInventoryMigration, operations.InstanceResizeMigration, inventory.InstanceResizeOptionsMigration, operations.BucketVersioningMigration, operations.BucketEncryptionEnableMigration, operations.DNSRecordUpdateMigration, billing.AllocationPublishMigration, inventory.DatabaseBackupsMigration, inventory.DatabaseRestoreWindowsMigration, operations.DatabaseRecoveryMigration, inventory.DatabaseProtectionMigration, alerts.DatabaseProtectionMigration,
 		operations.InstanceResizeEvidenceMigration, operations.InstanceResizeAuditMigration, operations.InstanceResizeAlibabaTokenMigration,
+		operations.InstanceResizeHuaweiTraceMigration,
 		operations.BudgetMigration, operations.AccountCooldownMigration, operations.WorkerRotationMigration, operations.WorkerPoolsMigration,
 		operations.DispatchBudgetMigration, controller.ReadBudgetMigration, controller.InventoryEventRefreshMigration, operations.ReadBudgetMigration, billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration,
 		billing.PullCompletionMigration, billing.PullArchiveProfileMigration, nativeconsole.PriorityVNCGrantMigration, identity.ProjectMemberAdminMigration, identity.ProjectServiceAccountsMigration,

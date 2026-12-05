@@ -607,6 +607,7 @@ providers:
     create-recovery: observe-scoped-create-job-or-launch-tag-and-verify-interface
     create-local-evidence: scoped-iam-tls-protocol-fixture-and-postgresql
     reboot-confirmation: scoped-job-and-target-instance
+    resize-recovery: scoped-job-or-cts-request-id-with-job-and-current-flavor-confirmation
     deletion-confirmation: scoped-delete-job-and-target-instance
     deletion-local-evidence: scoped-iam-tls-protocol-fixture-and-postgresql
     power-local-evidence: scoped-iam-tls-protocol-fixture-and-postgresql

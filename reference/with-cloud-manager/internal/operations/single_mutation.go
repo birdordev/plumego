@@ -15,6 +15,7 @@ import (
 type singleMutationReceipt struct {
 	requestID        string
 	persist          func(context.Context, *sql.Tx) error
+	withoutRequestID bool
 	observeNotBefore time.Time
 }
 
@@ -116,7 +117,7 @@ func (s Store) dispatchSingleMutationReceipt(ctx context.Context, task mq.Task, 
 		return true, s.transition(cleanup, task, "applying", "observing", reason, receipt.requestID)
 	}
 	requestID := receipt.requestID
-	if !requestIDPattern.MatchString(requestID) {
+	if !requestIDPattern.MatchString(requestID) && (!receipt.withoutRequestID || requestID != "") {
 		return true, s.transition(cleanup, task, "applying", "observing", "submission_outcome_unknown", "")
 	}
 	return true, s.recordWorkerResult(cleanup, task, workerResult{status: "observing", reason: reason, requestID: requestID}, func(ctx context.Context, tx *sql.Tx) error {

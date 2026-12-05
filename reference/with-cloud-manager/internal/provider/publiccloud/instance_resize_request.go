@@ -39,7 +39,12 @@ func (c *Client) resizeAlibabaInstance(ctx context.Context, region string, chang
 	return operationReceipt(response.RequestId)
 }
 
-func (c *Client) resizeHuaweiInstance(ctx context.Context, region string, change provider.InstanceResize) (string, error) {
+type huaweiResizeReply struct {
+	JobID   string `json:"job_id"`
+	OrderID string `json:"order_id"`
+}
+
+func (c *Client) resizeHuaweiInstance(ctx context.Context, region string, change provider.InstanceResize) (provider.InstanceResizeDispatchReceipt, error) {
 	endpoint := url.URL{Scheme: "https", Host: "ecs." + region + ".myhuaweicloud.com",
 		Path: "/v1/" + c.profile.ProjectID + "/cloudservers/" + change.ID + "/resize"}
 	var input struct {
@@ -50,23 +55,28 @@ func (c *Client) resizeHuaweiInstance(ctx context.Context, region string, change
 	input.Resize.Flavor = change.TargetType
 	body, err := json.Marshal(input)
 	if err != nil {
-		return "", err
+		return provider.InstanceResizeDispatchReceipt{}, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return "", &provider.Failure{Kind: provider.InvalidResponse}
+		return provider.InstanceResizeDispatchReceipt{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	req.Header.Set("X-Auth-Token", c.profile.IAMToken)
 	req.Header.Set("Content-Type", "application/json")
-	var response struct {
-		JobID   string `json:"job_id"`
-		OrderID string `json:"order_id"`
+	req.GetBody = nil
+	var response huaweiResizeReply
+	status, headers, err := c.requestStatusWithHeaders(req, &response, http.StatusAccepted)
+	if err == nil && response.OrderID == "" && resourceID.MatchString(response.JobID) {
+		return provider.InstanceResizeDispatchReceipt{RequestID: response.JobID}, nil
 	}
-	if err := c.request(req, &response, http.StatusAccepted); err != nil {
-		return "", err
+	if status == http.StatusAccepted && response.OrderID == "" {
+		ids := headers.Values("X-Request-Id")
+		if len(ids) == 1 && resourceID.MatchString(ids[0]) {
+			return provider.InstanceResizeDispatchReceipt{TraceRequestID: ids[0]}, nil
+		}
 	}
-	if response.OrderID != "" || !resourceID.MatchString(response.JobID) {
-		return "", &provider.Failure{Kind: provider.OutcomeUnknown}
+	if err != nil {
+		return provider.InstanceResizeDispatchReceipt{}, err
 	}
-	return response.JobID, nil
+	return provider.InstanceResizeDispatchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 }

@@ -39,6 +39,7 @@ func TestAcceptanceInstanceResizeEvidenceWorkerMigration(t *testing.T) {
 		{operations.InstanceResizeEvidenceMigration, `ALTER TABLE cmp_instance_resize_intents DROP COLUMN previous_request_id`},
 		{operations.InstanceResizeAuditMigration, `ALTER TABLE cmp_instance_resize_intents DROP COLUMN audit_marker, DROP COLUMN audit_dispatched_at`},
 		{operations.InstanceResizeAlibabaTokenMigration, ""},
+		{operations.InstanceResizeHuaweiTraceMigration, `ALTER TABLE cmp_instance_resize_intents DROP COLUMN huawei_trace_request_id, DROP COLUMN huawei_trace_accepted_at`},
 	} {
 		if migration.dropColumns != "" {
 			if _, err := db.ExecContext(ctx, migration.dropColumns); err != nil {
@@ -74,6 +75,20 @@ func TestAcceptancePublicCloudInstanceResize(t *testing.T) {
 			testPublicCloudInstanceResize(t, f)
 		})
 	}
+}
+
+func TestAcceptanceHuaweiInstanceResizeReceiptLoss(t *testing.T) {
+	f := &instanceResizeFixture{vpcCreationFixture: vpcCreationFixture{vendor: provider.HuaweiECS,
+		account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"},
+		id: "30000000-0000-4000-8000-000000000010", original: "c6.large.2", target: "c6.xlarge.2", huaweiLoseBody: true}
+	testPublicCloudInstanceResize(t, f)
+}
+
+func TestAcceptanceHuaweiInstanceResizeNoReceipt(t *testing.T) {
+	f := &instanceResizeFixture{vpcCreationFixture: vpcCreationFixture{vendor: provider.HuaweiECS,
+		account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"},
+		id: "30000000-0000-4000-8000-000000000010", original: "c6.large.2", target: "c6.xlarge.2", huaweiLoseHeaders: true}
+	testPublicCloudInstanceResize(t, f)
 }
 
 func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
@@ -234,23 +249,39 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.pending.Store(true)
+	f.pending.Store(!f.huaweiLoseHeaders)
 	f.loseReply.Store(f.vendor != provider.HuaweiECS)
 	f.tencentHistoricalJob.Store(f.vendor == provider.TencentCVM)
+	if f.huaweiLoseBody {
+		f.auditMode.Store(fixtureHuaweiTraceForeign)
+	}
 	approve(op)
+	if f.huaweiLoseHeaders {
+		pending := wait(op, "needs_review")
+		waitPITRDone(t, db, op.ID)
+		if pending.ProviderRequestID != "" || pending.OutcomeReason != "instance_resize_requires_evidence" ||
+			f.sends.Load() != 1 || f.auditReads.Load() != 0 || f.jobReads.Load() != 0 {
+			t.Fatalf("resize without response headers bypassed review: %+v", pending)
+		}
+		return
+	}
 	observing := wait(op, "observing")
 	wantReceipt := ""
-	if f.vendor == provider.HuaweiECS {
+	if f.vendor == provider.HuaweiECS && !f.huaweiLoseBody {
 		wantReceipt = instanceResizeReceipt
 	}
 	if observing.ProviderRequestID != wantReceipt || f.sends.Load() != 1 {
 		t.Fatalf("unexpected observation receipt: %+v, sends=%d", observing, f.sends.Load())
 	}
-	if f.loseReply.Load() {
+	if f.huaweiLoseBody {
+		assertHuaweiResizeTraceReceipt(t, db, observing.ID)
+	}
+	if f.loseReply.Load() || f.huaweiLoseBody {
 		waitPendingCloudObservation(t, db, op.ID)
-		if f.vendor == provider.TencentCVM {
+		switch f.vendor {
+		case provider.TencentCVM:
 			f.tencentForeignJob.Store(true)
-		} else {
+		case provider.AlibabaECS:
 			f.auditMode.Store(fixtureAlibabaAuditForeign)
 		}
 		f.wrongRead.Store(false)
@@ -314,16 +345,20 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 		intent.AcceptAutoStart != input.AcceptAutoStart || intent.OwnershipRevision != 2 || f.sends.Load() != 1 {
 		t.Fatalf("wrong persisted intent or repeated write: %+v, sends=%d", intent, f.sends.Load())
 	}
-	if f.vendor == provider.TencentCVM || f.vendor == provider.AlibabaECS {
-		if done.ProviderRequestID != instanceResizeReceipt {
-			t.Fatalf("recovered resize receipt was not recorded: %q", done.ProviderRequestID)
-		}
+	if done.ProviderRequestID != instanceResizeReceipt {
+		t.Fatalf("resize job receipt was not recorded: %q", done.ProviderRequestID)
 	}
 	switch f.vendor {
 	case provider.TencentCVM:
 		testTencentResizeObservationEvidence(t, db, f, client, done)
 	case provider.AlibabaECS:
 		testAlibabaResizeObservationEvidence(t, db, f, client, done)
+	case provider.HuaweiECS:
+		if f.huaweiLoseBody {
+			testHuaweiResizeObservationEvidence(t, db, f, client, done)
+		} else if f.auditReads.Load() != 0 {
+			t.Fatal("native job receipt unexpectedly required CTS")
+		}
 	}
 	if _, _, err := assets.ScanPage(ctx, staleScan, staleAssetDiscovery{item: provider.Object{ID: f.id, InstanceType: f.original}}); !errors.Is(err, inventory.ErrStale) {
 		t.Fatalf("pre-resize scan was not fenced: %v", err)

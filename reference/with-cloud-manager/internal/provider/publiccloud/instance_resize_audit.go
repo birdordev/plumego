@@ -26,7 +26,7 @@ type tencentResizeAuditEvent struct {
 
 func (c *Client) tencentResizeAuditMatches(ctx context.Context, region string, change provider.InstanceResize, evidence provider.InstanceResizeEvidence, receipt string) (bool, error) {
 	invalid := &provider.Failure{Kind: provider.InvalidResponse}
-	start, end, err := instanceResizeAuditWindow(evidence.DispatchedAt, time.Now())
+	start, end, err := instanceResizeAuditWindow(evidence.DispatchedAt, time.Now(), 90, time.Second)
 	if err != nil {
 		return false, err
 	}
@@ -66,14 +66,14 @@ func (c *Client) tencentResizeAuditMatches(ctx context.Context, region string, c
 	return tencentResizeAuditRequestMatches(event.RequestParameters, change), nil
 }
 
-func instanceResizeAuditWindow(dispatchedAt, now time.Time) (time.Time, time.Time, error) {
-	now = now.UTC().Truncate(time.Second)
-	start := dispatchedAt.UTC().Add(-2 * time.Minute).Truncate(time.Second)
-	end := dispatchedAt.UTC().Add(10 * time.Minute).Truncate(time.Second)
+func instanceResizeAuditWindow(dispatchedAt, now time.Time, retentionDays int, precision time.Duration) (time.Time, time.Time, error) {
+	now = now.UTC().Truncate(precision)
+	start := dispatchedAt.UTC().Add(-2 * time.Minute).Truncate(precision)
+	end := dispatchedAt.UTC().Add(10 * time.Minute).Truncate(precision)
 	if now.Before(end) {
 		end = now
 	}
-	if start.Before(now.AddDate(0, 0, -90)) || !start.Before(end) {
+	if start.Before(now.AddDate(0, 0, -retentionDays)) || !start.Before(end) {
 		return time.Time{}, time.Time{}, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return start, end, nil

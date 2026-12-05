@@ -44,6 +44,7 @@ func workerMigrationGroups(cfg WorkerConfig) []workerMigrationGroup {
 			inventory.InstanceManagementCoverageMigration, inventory.AssetManagementMigration, operations.LaunchNetworkPolicyMigration,
 			operations.OperationPowerEvidenceMigration, operations.RedfishPowerEvidenceMigration, operations.RedfishPXEEvidenceMigration,
 			operations.InstanceResizeEvidenceMigration, operations.InstanceResizeAuditMigration, operations.InstanceResizeAlibabaTokenMigration,
+			operations.InstanceResizeHuaweiTraceMigration,
 		}},
 		workerMigrationGroup{"classic load balancer operation schema is unavailable", []string{
 			operations.AlibabaClassicListenerRenameMigration, operations.AlibabaClassicTargetGroupRenameMigration,

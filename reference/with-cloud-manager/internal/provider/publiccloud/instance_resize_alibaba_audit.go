@@ -57,7 +57,7 @@ func (c *Client) observeAlibabaInstanceResize(ctx context.Context, region string
 }
 
 func (c *Client) alibabaResizeAuditReceipt(ctx context.Context, region string, change provider.InstanceResize, evidence provider.InstanceResizeEvidence) (string, error) {
-	start, end, err := instanceResizeAuditWindow(evidence.DispatchedAt, time.Now())
+	start, end, err := instanceResizeAuditWindow(evidence.DispatchedAt, time.Now(), 90, time.Second)
 	if err != nil {
 		return "", err
 	}
