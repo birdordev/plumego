@@ -30,6 +30,9 @@ func (c *Client) putHuaweiResourceName(ctx context.Context, endpoint url.URL, na
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Auth-Token", c.profile.IAMToken)
 	req.GetBody = nil
+	if err := c.checkRequestBeforeSend(req.Context()); err != nil {
+		return "", err
+	}
 	res, err := c.http.Do(req)
 	if err != nil {
 		return "", &provider.Failure{Kind: provider.OutcomeUnknown}

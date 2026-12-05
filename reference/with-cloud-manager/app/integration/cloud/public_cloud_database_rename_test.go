@@ -72,6 +72,16 @@ func managedRenameConfirmationFault(t *testing.T, db *sql.DB, transport http.Rou
 }
 
 func TestAcceptancePublicCloudDatabaseRename(t *testing.T) {
+	for _, f := range databaseRenameFixtures() {
+		t.Run(f.id, func(t *testing.T) {
+			t.Parallel()
+			testPublicCloudDatabaseRename(t, f)
+		})
+	}
+}
+
+func databaseRenameFixtures() []*databaseRenameFixture {
+	var fixtures []*databaseRenameFixture
 	for _, target := range []struct{ vendor, account, region, product, id string }{
 		{provider.TencentCVM, "100000000001", "ap-guangzhou", provider.TencentCDB, "cdb-fixture"},
 		{provider.TencentCVM, "100000000001", "ap-guangzhou", provider.TencentPostgreSQL, "postgres-db-fixture"},
@@ -80,15 +90,12 @@ func TestAcceptancePublicCloudDatabaseRename(t *testing.T) {
 		{provider.AlibabaECS, "1000000000000002", "cn-hangzhou", provider.AlibabaRDS, "rm-fixture"},
 		{provider.HuaweiECS, "1234567890abcdef1234567890abcdef", "cn-north-4", provider.HuaweiRDS, "97000000000040008000000000000001in01"},
 	} {
-		t.Run(target.id, func(t *testing.T) {
-			t.Parallel()
-			f := &databaseRenameFixture{databaseFixture: databaseFixture{
-				vpcCreationFixture: vpcCreationFixture{vendor: target.vendor, account: target.account, region: target.region},
-				id:                 target.id, product: target.product,
-			}}
-			testPublicCloudDatabaseRename(t, f)
-		})
+		fixtures = append(fixtures, &databaseRenameFixture{databaseFixture: databaseFixture{
+			vpcCreationFixture: vpcCreationFixture{vendor: target.vendor, account: target.account, region: target.region},
+			id:                 target.id, product: target.product,
+		}})
 	}
+	return fixtures
 }
 
 func testPublicCloudDatabaseRename(t *testing.T, f *databaseRenameFixture) {

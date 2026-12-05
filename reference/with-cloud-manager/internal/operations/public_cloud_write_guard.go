@@ -39,6 +39,10 @@ func checksPublicCloudWriteAtSend(kind provider.Kind, action string) bool {
 		return isDNSRecordMutation(action)
 	case provider.LoadBalancer:
 		return isLoadBalancerRename(action) || action == setLoadBalancerBackendWeight
+	case provider.DatabaseInstance:
+		return action == renameDatabaseInstance
+	case provider.CacheInstance:
+		return action == renameCacheInstance
 	default:
 		return false
 	}

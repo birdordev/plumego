@@ -462,16 +462,8 @@ func (c *Client) requestStatus(req *http.Request, dst any, alsoAccept ...int) (i
 }
 
 func (c *Client) requestStatusWithHeaders(req *http.Request, dst any, alsoAccept ...int) (int, http.Header, error) {
-	if err := req.Context().Err(); err != nil {
+	if err := c.checkRequestBeforeSend(req.Context()); err != nil {
 		return 0, nil, err
-	}
-	if err := c.checkReadBudget(req.Context()); err != nil {
-		return 0, nil, err
-	}
-	if c.guardWriteAtSend && c.beforeWrite != nil {
-		if err := c.beforeWrite(req.Context()); err != nil {
-			return 0, nil, err
-		}
 	}
 	req.Header.Set("Accept", "application/json")
 	if c.powerWire != nil {
@@ -503,6 +495,19 @@ func (c *Client) requestStatusWithHeaders(req *http.Request, dst any, alsoAccept
 		return res.StatusCode, res.Header, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return res.StatusCode, res.Header, nil
+}
+
+func (c *Client) checkRequestBeforeSend(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := c.checkReadBudget(ctx); err != nil {
+		return err
+	}
+	if c.guardWriteAtSend && c.beforeWrite != nil {
+		return c.beforeWrite(ctx)
+	}
+	return nil
 }
 
 func (c *Client) writeRequestClient() *Client {

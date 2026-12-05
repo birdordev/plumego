@@ -24,13 +24,14 @@ func (c *Client) PrepareDatabaseRename(ctx context.Context, scope provider.Scope
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return func(ctx context.Context) (string, error) {
-		switch c.name {
+		writer := c.writeRequestClient()
+		switch writer.name {
 		case provider.TencentCVM:
-			return c.renameTencentDatabase(ctx, scope.Region, change)
+			return writer.renameTencentDatabase(ctx, scope.Region, change)
 		case provider.AlibabaECS:
-			return c.renameAlibabaDatabase(ctx, scope.Region, change)
+			return writer.renameAlibabaDatabase(ctx, scope.Region, change)
 		case provider.HuaweiECS:
-			return c.renameHuaweiDatabase(ctx, scope.Region, change)
+			return writer.renameHuaweiDatabase(ctx, scope.Region, change)
 		default:
 			return "", &provider.Failure{Kind: provider.Unsupported}
 		}

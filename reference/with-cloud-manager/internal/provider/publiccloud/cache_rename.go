@@ -25,7 +25,7 @@ func (c *Client) PrepareCacheRename(ctx context.Context, scope provider.Scope, c
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return func(ctx context.Context) (string, error) {
-		return c.renameCache(ctx, scope.Region, change)
+		return c.writeRequestClient().renameCache(ctx, scope.Region, change)
 	}, nil
 }
 

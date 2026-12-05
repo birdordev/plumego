@@ -24,20 +24,27 @@ import (
 const cacheRenameBase = "/v1/tenants/tenant/projects/"
 
 func TestAcceptancePublicCloudCacheRename(t *testing.T) {
+	for _, f := range cacheRenameFixtures() {
+		t.Run(f.id, func(t *testing.T) {
+			t.Parallel()
+			testPublicCloudCacheRename(t, f)
+		})
+	}
+}
+
+func cacheRenameFixtures() []*cacheRenameFixture {
+	var fixtures []*cacheRenameFixture
 	for _, target := range []struct{ vendor, account, region, product, id string }{
 		{provider.TencentCVM, "100000000001", "ap-guangzhou", provider.TencentRedis, "crs-fixture"},
 		{provider.AlibabaECS, "1000000000000002", "cn-beijing", provider.AlibabaTair, "r-fixture"},
 		{provider.HuaweiECS, "1234567890abcdef1234567890abcdef", "cn-north-4", provider.HuaweiDCS, "70000000-0000-4000-8000-000000000019"},
 	} {
-		t.Run(target.id, func(t *testing.T) {
-			t.Parallel()
-			f := &cacheRenameFixture{cacheFixture: cacheFixture{
-				vpcCreationFixture: vpcCreationFixture{vendor: target.vendor, account: target.account, region: target.region},
-				id:                 target.id, product: target.product,
-			}}
-			testPublicCloudCacheRename(t, f)
-		})
+		fixtures = append(fixtures, &cacheRenameFixture{cacheFixture: cacheFixture{
+			vpcCreationFixture: vpcCreationFixture{vendor: target.vendor, account: target.account, region: target.region},
+			id:                 target.id, product: target.product,
+		}})
 	}
+	return fixtures
 }
 
 func testPublicCloudCacheRename(t *testing.T, f *cacheRenameFixture) {
