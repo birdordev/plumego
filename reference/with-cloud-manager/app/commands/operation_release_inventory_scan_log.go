@@ -42,38 +42,45 @@ type releaseInventoryScanLog struct {
 }
 
 func verifyPreservationScanObservations(data []byte, revision, tenant string, fault releaseInventoryPreservationFault,
-	watermark preservationScopeWatermark,
-) bool {
+	watermark preservationScopeWatermark, prior inventory.ScanObservation,
+) (inventory.ScanObservation, bool) {
 	failedLine, completedLine, found := bytes.Cut(bytes.TrimSpace(data), []byte("\n"))
 	if !found || bytes.ContainsRune(completedLine, '\n') {
-		return false
+		return inventory.ScanObservation{}, false
 	}
 	failed, ok := readPreservationScanLog(failedLine, revision, tenant, fault, watermark)
 	recovered, committed := readPreservationScanLog(completedLine, revision, tenant, fault, watermark)
+	publication := recovered.Publication
 	if !ok || !committed || !fault.ObservedAt.Equal(failed.ObservedAt) || !fault.RecoveredAt.Equal(recovered.ObservedAt) ||
 		recovered.Outcome != inventory.ScanCompleted || recovered.CheckpointReset || recovered.HTTPStatus != 0 ||
+		failed.Fence <= prior.Fence || failed.Generation <= prior.Generation || failed.CredentialRevision < prior.CredentialRevision ||
 		recovered.Fence <= failed.Fence || recovered.CredentialRevision < failed.CredentialRevision ||
 		watermark.endGeneration-recovered.Generation < 2 {
-		return false
+		return inventory.ScanObservation{}, false
+	}
+	if failed.Publication != nil || publication == nil || !publication.CompletedAt.After(failed.ObservedAt) ||
+		publication.CompletedAt.After(recovered.ObservedAt) || publication.ScheduleID < 0 || publication.ScheduleFence < 0 ||
+		(publication.ScheduleID == 0) != (publication.ScheduleFence == 0) {
+		return inventory.ScanObservation{}, false
 	}
 	if failed.CheckpointReset {
 		if recovered.Generation <= failed.Generation {
-			return false
+			return inventory.ScanObservation{}, false
 		}
 	} else if recovered.Generation != failed.Generation || recovered.CredentialRevision != failed.CredentialRevision ||
 		(failed.Continuation && !recovered.Continuation) {
-		return false
+		return inventory.ScanObservation{}, false
 	}
 	switch fault.Failure {
 	case preservationPaginationFailure:
-		return failed.Continuation && ((failed.Outcome == string(provider.Transient) && !failed.CheckpointReset) ||
+		return recovered, failed.Continuation && ((failed.Outcome == string(provider.Transient) && !failed.CheckpointReset) ||
 			((failed.Outcome == inventory.ScanCursorLoop || failed.Outcome == string(provider.ExpiredCursor)) && failed.CheckpointReset))
 	case preservationPermissionFailure:
-		return failed.Outcome == string(provider.Unauthorized) && failed.CheckpointReset
+		return recovered, failed.Outcome == string(provider.Unauthorized) && failed.CheckpointReset
 	case preservationThrottleFailure:
-		return failed.Outcome == string(provider.Throttled) && !failed.CheckpointReset && failed.HTTPStatus == http.StatusTooManyRequests
+		return recovered, failed.Outcome == string(provider.Throttled) && !failed.CheckpointReset && failed.HTTPStatus == http.StatusTooManyRequests
 	default:
-		return false
+		return inventory.ScanObservation{}, false
 	}
 }
 

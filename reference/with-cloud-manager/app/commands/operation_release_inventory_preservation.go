@@ -124,7 +124,14 @@ func verifyReleaseInventoryPreservation(archive releaseArchive, policy operation
 		}
 		result.VerifiedAssets++
 	}
-	for _, fault := range files.Faults {
+	faults := files.Faults
+	var priorCommits map[releasePreflightScope]inventory.ScanObservation
+	if watermarks != nil {
+		faults = slices.Clone(faults)
+		slices.SortStableFunc(faults, func(a, b releaseInventoryPreservationFault) int { return a.ObservedAt.Compare(b.ObservedAt) })
+		priorCommits = make(map[releasePreflightScope]inventory.ScanObservation, len(scopes))
+	}
+	for _, fault := range faults {
 		if watermarks == nil {
 			if !archive.verify(fault.RawResult) {
 				result.Issue = "inventory_preservation_fault_archive_unverified"
@@ -136,10 +143,13 @@ func verifyReleaseInventoryPreservation(archive releaseArchive, policy operation
 				result.Issue = "inventory_preservation_fault_archive_unverified"
 				return result
 			}
-			if !verifyPreservationScanObservations(raw, policy.Revision, policy.Tenant, fault, watermarks[fault.scope()]) {
+			scope := fault.scope()
+			committed, valid := verifyPreservationScanObservations(raw, policy.Revision, policy.Tenant, fault, watermarks[scope], priorCommits[scope])
+			if !valid {
 				result.Issue = "inventory_preservation_scan_observations_unverified"
 				return result
 			}
+			priorCommits[scope] = committed
 			result.VerifiedScanObservations += 2
 		}
 		result.VerifiedFaults++

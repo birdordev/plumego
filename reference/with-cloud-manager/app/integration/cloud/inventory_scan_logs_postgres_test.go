@@ -129,10 +129,17 @@ func assertInventoryScanObservationPairs(t *testing.T, raw []byte, key inventory
 			recovered.ScopeID != bad.ScopeID || (reset && recovered.Generation != bad.Generation+1) || (!reset && recovered.Generation != bad.Generation) {
 			t.Fatalf("invalid inventory recovery pair: failed=%+v recovered=%+v", bad, recovered)
 		}
+		if i > 0 {
+			previous := events[2*i-1]
+			if bad.Generation <= previous.Generation || bad.Fence <= previous.Fence || bad.CredentialRevision < previous.CredentialRevision {
+				t.Fatalf("next fault reused a completed inventory scan: previous=%+v failed=%+v", previous, bad)
+			}
+		}
 		publication, claim := recovered.Publication, claims[2*i+1]
 		if publication == nil || publication.ScheduleID != claim.ScheduleID || publication.ScheduleFence != claim.Fence ||
 			recovered.CredentialRevision != claim.CredentialRevision || !publication.CompletedAt.Equal(completions[i]) ||
-			publication.CompletedAt.Before(claim.ClaimedAt) || recovered.ObservedAt.Before(publication.CompletedAt) {
+			!publication.CompletedAt.After(bad.ObservedAt) || publication.CompletedAt.Before(claim.ClaimedAt) ||
+			recovered.ObservedAt.Before(publication.CompletedAt) {
 			t.Fatalf("publication was not tied to the committed scope and scheduled claim: %+v", publication)
 		}
 	}
