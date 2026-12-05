@@ -1,0 +1,91 @@
+name: cloud-manager-postgres
+
+on:
+  pull_request:
+    paths:
+      - reference/with-cloud-manager/**
+      - '**/*.go'
+      - '**/go.mod'
+      - '**/go.sum'
+      - Makefile
+      - .github/workflows/cloud-manager-postgres.yml
+  push:
+    branches:
+      - main
+      - release/**
+    paths:
+      - reference/with-cloud-manager/**
+      - '**/*.go'
+      - '**/go.mod'
+      - '**/go.sum'
+      - Makefile
+      - .github/workflows/cloud-manager-postgres.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: reference/with-cloud-manager/go.mod
+          cache-dependency-path: reference/with-cloud-manager/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: reference/with-cloud-manager/app/handlers/console/web/package-lock.json
+
+      - name: Start an isolated PostgreSQL test server
+        run: |
+          set -euo pipefail
+          container="plumego-postgres-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          password=$(openssl rand -hex 32)
+          printf '::add-mask::%s\n' "$password"
+          printf 'CLOUD_MANAGER_POSTGRES_CONTAINER=%s\n' "$container" >> "$GITHUB_ENV"
+          POSTGRES_PASSWORD="$password" docker run -d --name "$container" --publish 127.0.0.1::5432 --shm-size=256m \
+            --env POSTGRES_PASSWORD postgres:17-alpine \
+            -c max_locks_per_transaction=384
+          for ((attempt = 0; attempt < 60; attempt++)); do
+            if [[ $(docker inspect --format '{{.State.Running}}' "$container") != true ]]; then
+              break
+            fi
+            if docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres; then
+              address=$(docker port "$container" 5432/tcp)
+              printf 'CLOUD_MANAGER_TEST_DATABASE_URL=postgres://postgres:%s@%s/postgres?sslmode=disable\n' "$password" "$address" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs "$container" >&2
+          exit 1
+
+      - name: Run the PostgreSQL race suite
+        env:
+          CLOUD_MANAGER_POSTGRES_TEST_REPORT: ${{ runner.temp }}/cloud-manager-postgres.jsonl
+        run: make cloud-manager-postgres-check
+
+      - name: Upload Go test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cloud-manager-postgres
+          path: ${{ runner.temp }}/cloud-manager-postgres.jsonl
+          retention-days: 30
+
+      - name: Remove the test server
+        if: always()
+        run: |
+          if [[ -n "${CLOUD_MANAGER_POSTGRES_CONTAINER:-}" ]] && \
+             docker container inspect "$CLOUD_MANAGER_POSTGRES_CONTAINER" >/dev/null 2>&1; then
+            docker rm -fv "$CLOUD_MANAGER_POSTGRES_CONTAINER"
+          fi

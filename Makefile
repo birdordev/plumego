@@ -11,7 +11,7 @@ export M C N TITLE ID SLUG R TASK MODULE COVERAGE_FILE
 
 .PHONY: help validate-diff validate-diff-dry bundle $(TASK_TARGETS) \
 	gates go-gates check boundary-check api-check doc-check fmt fmt-check vet lint test test-race \
-	reference-vet reference-test cloud-manager-console stable-coverage cli-check website-check-generated \
+	reference-vet reference-test cloud-manager-console cloud-manager-postgres-check stable-coverage cli-check website-check-generated \
 	website-gates website-sync setup-hooks tooling-test pre-push-check
 
 help: ## Show available commands
@@ -84,6 +84,11 @@ cloud-manager-console: ## Build the console assets embedded in cloud-manager
 	done
 	npm --prefix "$(CLOUD_MANAGER_CONSOLE)" ci --include=dev
 	npm --prefix "$(CLOUD_MANAGER_CONSOLE)" run build
+
+cloud-manager-postgres-check: ## Run the cloud manager race suite with mandatory PostgreSQL evidence
+	@test -n "$$CLOUD_MANAGER_TEST_DATABASE_URL" || { printf '%s\n' 'CLOUD_MANAGER_TEST_DATABASE_URL is required'; exit 1; }
+	$(MAKE) -j1 cloud-manager-console
+	@bash -o pipefail -c 'go -C "$(CLOUD_MANAGER)" test -json -race -count=1 -p 4 -parallel 3 -timeout 25m ./... | tee -- "$${CLOUD_MANAGER_POSTGRES_TEST_REPORT:-/dev/null}" | python3 "$(CLOUD_MANAGER)/scripts/check-postgres-test-report.py"'
 
 stable-coverage: ## Require 90% stable coverage; optionally save COVERAGE_FILE=<path>
 	@set -e; tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/plumego-coverage.XXXXXX"); \
