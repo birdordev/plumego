@@ -47,6 +47,7 @@ const dueAccountSchedule = `
 			ORDER BY s.next_at,s.schedule_id LIMIT 1
 		) AS head
 		WHERE a.mode IN ('read_only','write_enabled')
+		  AND a.tenant_id IS DISTINCT FROM $1::text
 		  AND (d.lease_until IS NULL OR d.lease_until<=statement_timestamp())
 		  AND (d.cooldown_until IS NULL OR d.cooldown_until<=statement_timestamp())
 	), picked AS (
@@ -62,8 +63,18 @@ const dueAccountSchedule = `
 	       EXISTS (SELECT 1 FROM eligible)`
 
 func (s Store) claimAccountSchedule(ctx context.Context, lease time.Duration) (job, error) {
+	j, err := s.inventorySlots.claim(ctx, func(excluded sql.NullString) (job, error) {
+		return s.claimDueAccountSchedule(ctx, lease, excluded)
+	})
+	if err == nil {
+		s.reportDispatch(j, j.dueAt, j.claimedAt)
+	}
+	return j, err
+}
+
+func (s Store) claimDueAccountSchedule(ctx context.Context, lease time.Duration, excluded sql.NullString) (job, error) {
 	for _, delay := range []time.Duration{5 * time.Millisecond, 10 * time.Millisecond, 20 * time.Millisecond} {
-		j, err := s.tryAccountSchedule(ctx, lease)
+		j, err := s.tryAccountSchedule(ctx, lease, excluded)
 		if !errors.Is(err, errDispatchContended) {
 			return j, err
 		}
@@ -74,14 +85,14 @@ func (s Store) claimAccountSchedule(ctx context.Context, lease time.Duration) (j
 		case <-time.After(delay):
 		}
 	}
-	j, err := s.tryAccountSchedule(ctx, lease)
+	j, err := s.tryAccountSchedule(ctx, lease, excluded)
 	if errors.Is(err, errDispatchContended) {
 		return job{}, sql.ErrNoRows
 	}
 	return j, err
 }
 
-func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job, error) {
+func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration, excluded sql.NullString) (job, error) {
 	var j job
 	var claim scheduleClaim
 	var dueAt, claimedAt time.Time
@@ -89,7 +100,7 @@ func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job
 	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
 		var id, turn int64
 		var eligible bool
-		if err := tx.QueryRowContext(ctx, dueAccountSchedule).Scan(&id, &turn, &eligible); err != nil {
+		if err := tx.QueryRowContext(ctx, dueAccountSchedule, excluded).Scan(&id, &turn, &eligible); err != nil {
 			return err
 		}
 		if id == 0 {
@@ -154,8 +165,7 @@ func (s Store) tryAccountSchedule(ctx context.Context, lease time.Duration) (job
 	if err := s.confirmScheduleClaim(ctx, j, claim, err); err != nil {
 		return job{}, err
 	}
-	j.activatedAt = activatedAt.Time
-	s.reportDispatch(j, dueAt, claimedAt)
+	j.dueAt, j.claimedAt, j.activatedAt = dueAt, claimedAt, activatedAt.Time
 	return j, nil
 }
 

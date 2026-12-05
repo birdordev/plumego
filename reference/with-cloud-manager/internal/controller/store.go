@@ -166,18 +166,19 @@ type Task struct {
 }
 
 type job struct {
-	task           Task
-	id, fence      int64
-	interval       time.Duration
-	failures       int
-	accountLimited bool
-	activatedAt    time.Time
+	task                          Task
+	id, fence                     int64
+	interval                      time.Duration
+	failures                      int
+	accountLimited                bool
+	dueAt, claimedAt, activatedAt time.Time
 }
 
 type Store struct {
 	db                *sql.DB
 	observeDispatch   func(DispatchObservation)
 	observeWatchRound func(WorkloadWatchRoundObservation)
+	inventorySlots    *inventoryTenantSlots
 }
 
 func NewStore(db *sql.DB) Store { return Store{db: db} }

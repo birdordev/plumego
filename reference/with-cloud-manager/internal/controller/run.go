@@ -29,9 +29,10 @@ func (s Store) Run(ctx context.Context, execute Execute) error {
 	return s.run(ctx, execute, inventoryPool)
 }
 
-// RunInventory 为普通盘点保留独立的执行槽，账号租约仍限制同一账号的并发。
+// RunInventory 保留一个执行槽给当前未占满配额的租户。
 func (s Store) RunInventory(ctx context.Context, execute Execute) error {
-	return s.runConcurrent(ctx, execute, inventoryPool, 4)
+	s.inventorySlots = newInventoryTenantSlots()
+	return s.runConcurrent(ctx, execute, inventoryPool, inventorySlotsPerProcess)
 }
 
 func (s Store) RunIdleAnalysis(ctx context.Context, execute Execute) error {
@@ -83,6 +84,9 @@ func (s Store) step(ctx context.Context, execute Execute, pool schedulePool) (bo
 	}
 	if err != nil {
 		return false, err
+	}
+	if s.inventorySlots != nil {
+		defer s.inventorySlots.release(j.task.Key.Tenant)
 	}
 	attempt, cancel := context.WithTimeout(ctx, timeout)
 	publish, executionErr := execute(attempt, j.task)

@@ -37,26 +37,19 @@ func TestCapacityProjectAssetsWithInventoryWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, stop := context.WithCancel(t.Context())
-	const controllers = 4
-	errs := make(chan error, controllers)
-	var workers sync.WaitGroup
-	defer func() {
-		stop()
-		workers.Wait()
+	done := make(chan error, 1)
+	go func() {
+		done <- controller.NewStore(db).RunInventory(ctx, assetCapacityScan(inventory.NewStore(db)))
 	}()
-	for range controllers {
-		workers.Go(func() {
-			errs <- controller.NewStore(db).Run(ctx, assetCapacityScan(inventory.NewStore(db)))
-		})
-	}
-	runAssetCapacityRate(t, server, cases, start)
-	stop()
-	workers.Wait()
-	for range controllers {
-		if err := <-errs; err != nil {
+	stopInventory := sync.OnceFunc(func() {
+		stop()
+		if err := <-done; err != nil {
 			t.Errorf("inventory controller: %v", err)
 		}
-	}
+	})
+	defer stopInventory()
+	runAssetCapacityRate(t, server, cases, start)
+	stopInventory()
 	checkAssetCapacityInventory(t, db, start.Add(assetCapacityWindow))
 }
 

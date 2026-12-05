@@ -10,6 +10,7 @@ import (
 
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 )
 
@@ -224,7 +225,7 @@ func prepareAccountDispatch(t *testing.T, accounts int) (*sql.DB, Store) {
 func prepareDispatchFixture(t *testing.T, accounts, otherEvery int) (*sql.DB, Store) {
 	t.Helper()
 	db, ctx := dbtest.Open(t), t.Context()
-	for _, migrate := range []func(context.Context, *sql.DB) error{identity.Migrate, Migrate} {
+	for _, migrate := range []func(context.Context, *sql.DB) error{identity.Migrate, inventory.Migrate, Migrate} {
 		if err := migrate(ctx, db); err != nil {
 			t.Fatal(err)
 		}
