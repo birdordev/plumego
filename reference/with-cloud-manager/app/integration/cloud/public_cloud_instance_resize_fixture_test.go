@@ -1,6 +1,7 @@
 package cloudtest
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 )
 
 const instanceResizeReceipt = "fixture-instance-resize"
+const historicalTencentResizeReceipt = "fixture-previous-instance-resize"
 
 type instanceResizeFixture struct {
 	vpcCreationFixture
@@ -23,6 +25,8 @@ type instanceResizeFixture struct {
 	loseReply, wrongRead atomic.Bool
 	optionsUnavailable   atomic.Bool
 	huaweiDirectJobType  atomic.Pointer[string]
+	tencentHistoricalJob atomic.Bool
+	checkTencentDispatch func(context.Context)
 }
 
 func (f *instanceResizeFixture) handle(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -81,6 +85,9 @@ func (f *instanceResizeFixture) serveTencentResize(t *testing.T, w http.Response
 					operationState = "OPERATING"
 				}
 			}
+			if f.tencentHistoricalJob.Load() {
+				operation, receipt, operationState = "ResetInstancesType", historicalTencentResizeReceipt, "SUCCESS"
+			}
 			row := map[string]any{"InstanceId": f.id, "InstanceName": "Fixture instance", "InstanceType": f.observedType(),
 				"InstanceState": f.observedState(), "InstanceChargeType": charge,
 				"Placement": map[string]string{"Zone": f.region + "-1"}, "SystemDisk": map[string]string{"DiskType": "CLOUD_SSD"},
@@ -102,6 +109,9 @@ func (f *instanceResizeFixture) serveTencentResize(t *testing.T, w http.Response
 		}
 	case "ResetInstancesType":
 		if exact && req.InstanceType == f.target && req.ForceStop != nil && !*req.ForceStop {
+			if f.checkTencentDispatch != nil {
+				f.checkTencentDispatch(r.Context())
+			}
 			f.recordWrite()
 			testsupport.WriteJSON(t, w, map[string]any{"Response": map[string]string{"RequestId": instanceResizeReceipt}})
 			return true

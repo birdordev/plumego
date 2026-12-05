@@ -45,6 +45,7 @@ type work struct {
 	bucketEncryptionLocation string
 	bucketPublicAccessBlock  BucketPublicAccessBlockView
 	instanceResize           provider.InstanceResize
+	resizePreviousRequest    string
 	volumeResize             provider.VolumeResize
 	workloadScale            provider.WorkloadScaleChange
 	workloadScaleVersion     string
@@ -482,7 +483,7 @@ func (s Store) dispatchInstance(ctx context.Context, task mq.Task, w work, clien
 		send = prepared
 	}
 
-	armed, err := s.prepareMutation(ctx, task, true, preservedDisks)
+	armed, err := s.prepareMutation(ctx, task, dispatchEvidence{preservedDisks: preservedDisks})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return false, s.endUnavailable(ctx, task, armed)
 	}
@@ -601,7 +602,10 @@ func (s Store) endUnavailable(ctx context.Context, task mq.Task, w work) error {
 }
 
 func (s Store) prepare(ctx context.Context, task mq.Task, arm bool) (work, error) {
-	return s.prepareMutation(ctx, task, arm, nil)
+	if !arm {
+		return s.prepareMutationOnce(ctx, task, false, dispatchEvidence{})
+	}
+	return s.prepareMutation(ctx, task, dispatchEvidence{})
 }
 
 func checkOperationDispatchPolicy(ctx context.Context, tx *sql.Tx, w *work) error {
@@ -615,22 +619,24 @@ func checkOperationDispatchPolicy(ctx context.Context, tx *sql.Tx, w *work) erro
 	return err
 }
 
-func (s Store) prepareMutation(ctx context.Context, task mq.Task, arm bool, preservedDisks *provider.PreservedDeletionDisks) (work, error) {
-	if !arm {
-		return s.prepareMutationOnce(ctx, task, false, preservedDisks)
-	}
+type dispatchEvidence struct {
+	preservedDisks        *provider.PreservedDeletionDisks
+	resizePreviousRequest string
+}
+
+func (s Store) prepareMutation(ctx context.Context, task mq.Task, evidence dispatchEvidence) (work, error) {
 	ctx, cancel := context.WithTimeout(ctx, pgretry.QueryTimeout)
 	defer cancel()
 	var prepared work
 	err := pgretry.Retry(ctx, func(ctx context.Context) error {
 		var err error
-		prepared, err = s.prepareMutationOnce(ctx, task, true, preservedDisks)
+		prepared, err = s.prepareMutationOnce(ctx, task, true, evidence)
 		return err
 	})
 	return prepared, err
 }
 
-func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, preservedDisks *provider.PreservedDeletionDisks) (work, error) {
+func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, evidence dispatchEvidence) (work, error) {
 	w := work{queueTopic: task.Topic}
 	var deferred bool
 	err := s.withLease(ctx, task, func(tx *sql.Tx) error {
@@ -729,6 +735,7 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 			return mq.ErrLeaseLost
 		}
 		if arm {
+			preservedDisks := evidence.preservedDisks
 			if (w.Action == "delete" && preservesDeletionDisks(w.binding.Provider)) != (preservedDisks != nil) {
 				return ErrConflict
 			}
@@ -742,6 +749,12 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 			}
 			if preservedDisks != nil {
 				if err := storeDeletionPreservation(ctx, tx, w, *preservedDisks); err != nil {
+					return err
+				}
+			}
+			if w.Action == resizeInstance && w.binding.Provider == provider.TencentCVM && evidence.resizePreviousRequest != "" {
+				if _, err := tx.ExecContext(ctx, `UPDATE cmp_instance_resize_intents SET previous_request_id=$2 WHERE operation_id=$1`,
+					w.ID, evidence.resizePreviousRequest); err != nil {
 					return err
 				}
 			}

@@ -59,8 +59,24 @@ func InstanceStoppedState(name string) string {
 }
 
 type InstanceResizer interface {
-	PrepareInstanceResize(context.Context, Scope, InstanceResize) (func(context.Context) (string, error), error)
-	ObserveInstanceResize(context.Context, Scope, InstanceResize, string) (ActionResult, string, error)
+	PrepareInstanceResize(context.Context, Scope, InstanceResize) (InstanceResizePlan, error)
+	ObserveInstanceResize(context.Context, Scope, InstanceResize, InstanceResizeEvidence) (InstanceResizeObservation, error)
+}
+
+type InstanceResizePlan struct {
+	Apply             func(context.Context) (string, error)
+	PreviousRequestID string
+}
+
+type InstanceResizeEvidence struct {
+	RequestID         string
+	PreviousRequestID string
+}
+
+type InstanceResizeObservation struct {
+	Result    ActionResult
+	State     string
+	RequestID string
 }
 
 type InstanceResizeOptions struct {

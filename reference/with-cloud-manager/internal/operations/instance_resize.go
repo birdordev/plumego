@@ -16,9 +16,13 @@ import (
 )
 
 const InstanceResizeMigration = "0161_instance_resize"
+const InstanceResizeEvidenceMigration = "0355_instance_resize_evidence"
 
 func MigrateInstanceResize(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, InstanceResizeMigration)
+	if err := dbschema.Apply(ctx, db, InstanceResizeMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, InstanceResizeEvidenceMigration)
 }
 
 const resizeInstance = "resize-instance"
@@ -101,10 +105,10 @@ func checkInstanceResize(ctx context.Context, tx *sql.Tx, w *work) error {
 	change := &w.instanceResize
 	change.ID = w.AssetID
 	err := tx.QueryRowContext(ctx, `SELECT o.scope_id,i.current_type,i.target_type,i.accept_auto_start,
-		i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision
+		i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision,i.previous_request_id
 		FROM cmp_instance_resize_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
 		WHERE operation_id=$1`, w.ID).Scan(&scopeID, &change.CurrentType, &change.TargetType, &change.AcceptAutoStart,
-		&observer.principal, &observer.membership, &observer.credential)
+		&observer.principal, &observer.membership, &observer.credential, &w.resizePreviousRequest)
 	if err != nil {
 		return err
 	}
@@ -124,8 +128,9 @@ func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, 
 		return false, s.endUnavailable(ctx, task, w)
 	}
 	if w.Status == "queued" {
-		apply, err := resizer.PrepareInstanceResize(ctx, scope, w.instanceResize)
-		return s.dispatchSingleMutation(ctx, task, w, apply, err, "instance_resize")
+		plan, err := resizer.PrepareInstanceResize(ctx, scope, w.instanceResize)
+		w.resizePreviousRequest = plan.PreviousRequestID
+		return s.dispatchSingleMutation(ctx, task, w, plan.Apply, err, "instance_resize")
 	}
 	if w.Status == "applying" {
 		if err := s.transition(ctx, task, "applying", "observing", "submission_outcome_unknown", ""); err != nil {
@@ -133,24 +138,26 @@ func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, 
 		}
 		w.Status = "observing"
 	}
-	result, state, err := resizer.ObserveInstanceResize(ctx, scope, w.instanceResize, w.ProviderRequestID)
+	observation, err := resizer.ObserveInstanceResize(ctx, scope, w.instanceResize, provider.InstanceResizeEvidence{
+		RequestID: w.ProviderRequestID, PreviousRequestID: w.resizePreviousRequest,
+	})
 	expected := provider.InstanceStoppedState(scope.Provider)
 	if w.instanceResize.AcceptAutoStart {
 		expected = "RUNNING"
 	}
-	if err == nil && result == provider.ActionSucceeded && state == expected {
-		return false, s.confirmInstanceResize(ctx, task, w, state)
+	if err == nil && observation.Result == provider.ActionSucceeded && observation.State == expected {
+		return false, s.confirmInstanceResize(ctx, task, w, observation)
 	}
-	if result == provider.ActionFailed || task.Attempts >= task.MaxAttempts || provider.IsFailure(err, provider.InvalidResponse) ||
+	if observation.Result == provider.ActionFailed || task.Attempts >= task.MaxAttempts || provider.IsFailure(err, provider.InvalidResponse) ||
 		provider.IsFailure(err, provider.Unauthorized) || provider.IsFailure(err, provider.Unsupported) {
 		return false, s.transition(ctx, task, w.Status, "needs_review", "instance_resize_requires_evidence", "")
 	}
 	return true, nil
 }
 
-func (s Store) confirmInstanceResize(ctx context.Context, task mq.Task, w work, observed string) error {
+func (s Store) confirmInstanceResize(ctx context.Context, task mq.Task, w work, observed provider.InstanceResizeObservation) error {
 	const reason = "instance_type_observed"
-	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason, requestID: observed.RequestID}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockInstanceScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -158,10 +165,10 @@ func (s Store) confirmInstanceResize(ctx context.Context, task mq.Task, w work, 
 		if err := checkInstanceResize(ctx, tx, &w); err != nil {
 			return err
 		}
-		if err := inventory.RecordObservedInstanceType(ctx, tx, scopeID, w.instanceResize, observed); err != nil {
+		if err := inventory.RecordObservedInstanceType(ctx, tx, scopeID, w.instanceResize, observed.State); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, observed.RequestID)
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)

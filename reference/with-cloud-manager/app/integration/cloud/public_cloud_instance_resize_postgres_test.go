@@ -18,6 +18,7 @@ import (
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/routers"
+	cloudservice "with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
@@ -28,6 +29,29 @@ import (
 
 const instanceResizeActor = "fixture-instance-resize-operator-token"
 const instanceResizeReviewer = "fixture-instance-resize-reviewer-token"
+
+func TestAcceptanceInstanceResizeEvidenceWorkerMigration(t *testing.T) {
+	ctx, db := t.Context(), dbtest.Open(t)
+	if err := cloudmanager.MigrateCloudManagerSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `ALTER TABLE cmp_instance_resize_intents DROP COLUMN previous_request_id`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM cmp_migrations WHERE version=$1`, operations.InstanceResizeEvidenceMigration); err != nil {
+		t.Fatal(err)
+	}
+	if err := cloudservice.RunWorker(ctx, db, cloudservice.WorkerConfig{}); err == nil ||
+		err.Error() != "instance operation observation schema is unavailable; run cloud-manager migrate" {
+		t.Fatalf("worker started without the resize evidence schema: %v", err)
+	}
+	if err := cloudmanager.MigrateCloudManagerSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := cloudservice.RunWorker(ctx, db, cloudservice.WorkerConfig{}); err == nil || err.Error() != "cannot open profile" {
+		t.Fatalf("worker did not reach credential loading after migration: %v", err)
+	}
+}
 
 func TestAcceptancePublicCloudInstanceResize(t *testing.T) {
 	for _, target := range []struct{ vendor, account, region, id, original, target string }{
@@ -49,6 +73,17 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	ctx, db := t.Context(), dbtest.Open(t)
 	if err := cloudmanager.MigrateCloudManager(ctx, db); err != nil {
 		t.Fatal(err)
+	}
+	if f.vendor == provider.TencentCVM {
+		f.checkTencentDispatch = func(ctx context.Context) {
+			var previous string
+			err := db.QueryRowContext(ctx, `SELECT i.previous_request_id FROM cmp_instance_resize_intents i
+				JOIN cmp_instance_operations o USING(operation_id)
+				WHERE o.external_id=$1 AND (o.status, o.outcome_reason)=('applying','dispatch_recorded')`, f.id).Scan(&previous)
+			if err != nil || previous != historicalTencentResizeReceipt {
+				t.Errorf("historical resize receipt was not committed before dispatch: %q %v", previous, err)
+			}
+		}
 	}
 	seedSnapshotDeletion(t, db, &snapshotDeletionFixture{vendor: f.vendor, region: f.region, volume: "seed-disk", id: "seed-snapshot", class: "standard"},
 		f.remoteIdentity(), instanceResizeActor, instanceResizeReviewer)
@@ -187,6 +222,7 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	}
 	f.pending.Store(true)
 	f.loseReply.Store(f.vendor != provider.HuaweiECS)
+	f.tencentHistoricalJob.Store(f.vendor == provider.TencentCVM)
 	approve(op)
 	observing := wait(op, "observing")
 	wantReceipt := ""
@@ -198,13 +234,23 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 	}
 	if f.loseReply.Load() {
 		waitPendingCloudObservation(t, db, op.ID)
+		if f.vendor == provider.TencentCVM {
+			f.wrongRead.Store(false)
+			f.pending.Store(false)
+		}
 		if _, err := db.ExecContext(ctx, `UPDATE cmp_operation_tasks SET max_attempts=attempts+1 WHERE id=$1 AND status='queued'`, op.ID); err != nil {
 			t.Fatal(err)
 		}
-		wait(op, "needs_review")
+		waitPITRDone(t, db, op.ID)
+		pending, err := ops.Get(ctx, instanceResizeActor, project, op.ID)
+		if err != nil || pending.Status != "needs_review" || pending.ProviderRequestID != "" || f.sends.Load() != 1 {
+			t.Fatalf("uncorrelated resize had status=%q reason=%q sends=%d err=%v",
+				pending.Status, pending.OutcomeReason, f.sends.Load(), err)
+		}
 		if _, err := ops.Resolve(ctx, instanceResizeReviewer, project, op.ID, operations.Resolution{Decision: "succeeded", EvidenceRef: "fixture/manual"}); !errors.Is(err, operations.ErrConflict) {
 			t.Fatalf("manual success bypassed evidence: %v", err)
 		}
+		f.tencentHistoricalJob.Store(false)
 		f.wrongRead.Store(false)
 		loseConfirmationReply.Store(true)
 		f.pending.Store(false)
@@ -246,6 +292,12 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 		intent.AcceptAutoStart != input.AcceptAutoStart || intent.OwnershipRevision != 2 || f.sends.Load() != 1 {
 		t.Fatalf("wrong persisted intent or repeated write: %+v, sends=%d", intent, f.sends.Load())
 	}
+	if f.vendor == provider.TencentCVM {
+		if done.ProviderRequestID != instanceResizeReceipt {
+			t.Fatalf("recovered resize receipt was not recorded: %q", done.ProviderRequestID)
+		}
+		testTencentResizeObservationEvidence(t, f, client)
+	}
 	if _, _, err := assets.ScanPage(ctx, staleScan, staleAssetDiscovery{item: provider.Object{ID: f.id, InstanceType: f.original}}); !errors.Is(err, inventory.ErrStale) {
 		t.Fatalf("pre-resize scan was not fenced: %v", err)
 	}
@@ -261,6 +313,36 @@ func testPublicCloudInstanceResize(t *testing.T, f *instanceResizeFixture) {
 		t.Fatalf("resize inventory history missing: %+v %v", history, err)
 	}
 	assertInstanceResizePublication(t, db, op.ID)
+}
+
+func testTencentResizeObservationEvidence(t *testing.T, f *instanceResizeFixture, client *publiccloud.Client) {
+	t.Helper()
+	scope := provider.Scope{Provider: f.vendor, RemoteIdentity: f.remoteIdentity(), Region: f.region, Kind: provider.Instance}
+	change := provider.InstanceResize{ID: f.id, CurrentType: f.original, TargetType: f.target, AcceptAutoStart: true}
+	for _, tc := range []struct {
+		name, request, previous string
+		result                  provider.ActionResult
+	}{
+		{"original receipt without a baseline", instanceResizeReceipt, "", provider.ActionSucceeded},
+		{"different receipt", "fixture-different-request", historicalTencentResizeReceipt, provider.ActionPending},
+		{"reused receipt", instanceResizeReceipt, instanceResizeReceipt, ""},
+		{"legacy operation with neither identifier", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := client.ObserveInstanceResize(t.Context(), scope, change, provider.InstanceResizeEvidence{
+				RequestID: tc.request, PreviousRequestID: tc.previous,
+			})
+			if tc.result == "" {
+				if got != (provider.InstanceResizeObservation{}) || !provider.IsFailure(err, provider.InvalidResponse) {
+					t.Fatalf("unverified resize result: %+v %v", got, err)
+				}
+				return
+			}
+			if err != nil || got.Result != tc.result || (tc.result == provider.ActionSucceeded && got.RequestID != instanceResizeReceipt) {
+				t.Fatalf("observed resize result: %+v %v", got, err)
+			}
+		})
+	}
 }
 
 func startInstanceResizeWorker(t *testing.T, store operations.Store, f *instanceResizeFixture, onConnected func()) func(context.Context, identity.CloudAccountBinding) (*publiccloud.Client, error) {

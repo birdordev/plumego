@@ -13,18 +13,24 @@ import (
 const maxInstanceResizeRows = 4000
 
 func (c *Client) InstanceResizeOptions(ctx context.Context, scope provider.Scope, id, current string) (provider.InstanceResizeOptions, error) {
+	options, _, err := c.instanceResizeOptions(ctx, scope, id, current)
+	return options, err
+}
+
+func (c *Client) instanceResizeOptions(ctx context.Context, scope provider.Scope, id, current string) (provider.InstanceResizeOptions, string, error) {
 	if err := c.checkInstanceScope(scope, id); err != nil {
-		return provider.InstanceResizeOptions{}, err
+		return provider.InstanceResizeOptions{}, "", err
 	}
 	if !provider.ValidInstanceType(current) || len(c.profile.InstanceResizeSizes) == 0 {
-		return provider.InstanceResizeOptions{}, &provider.Failure{Kind: provider.Unsupported}
+		return provider.InstanceResizeOptions{}, "", &provider.Failure{Kind: provider.Unsupported}
 	}
-	zone, err := c.checkInstanceResize(ctx, scope.Region, id, current)
+	target, err := c.checkInstanceResize(ctx, scope.Region, id, current)
 	if err != nil {
-		return provider.InstanceResizeOptions{}, err
+		return provider.InstanceResizeOptions{}, "", err
 	}
+	zone := target.zone
 	if !resourceID.MatchString(zone) {
-		return provider.InstanceResizeOptions{}, &provider.Failure{Kind: provider.InvalidResponse}
+		return provider.InstanceResizeOptions{}, "", &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	var available []string
 	switch c.name {
@@ -36,7 +42,7 @@ func (c *Client) InstanceResizeOptions(ctx context.Context, scope provider.Scope
 		available, err = c.huaweiResizeTypes(ctx, scope.Region, id)
 	}
 	if err != nil {
-		return provider.InstanceResizeOptions{}, err
+		return provider.InstanceResizeOptions{}, "", err
 	}
 	allowed := make([]string, 0, len(c.profile.InstanceResizeSizes))
 	for _, size := range available {
@@ -45,7 +51,7 @@ func (c *Client) InstanceResizeOptions(ctx context.Context, scope provider.Scope
 		}
 	}
 	slices.Sort(allowed)
-	return provider.InstanceResizeOptions{Zone: zone, Types: slices.Compact(allowed)}, nil
+	return provider.InstanceResizeOptions{Zone: zone, Types: slices.Compact(allowed)}, target.previousRequestID, nil
 }
 
 func (c *Client) tencentResizeTypes(ctx context.Context, region, id, zone string) ([]string, error) {

@@ -1,7 +1,7 @@
 package operations
 
 func matchesPreparedInstanceWrite(intent, current work) bool {
-	if intent.instanceResize != current.instanceResize || intent.retirement != current.retirement ||
+	if intent.instanceResize != current.instanceResize || intent.resizePreviousRequest != current.resizePreviousRequest || intent.retirement != current.retirement ||
 		intent.retirementScope != current.retirementScope || intent.retirementDiskScope != current.retirementDiskScope {
 		return false
 	}
