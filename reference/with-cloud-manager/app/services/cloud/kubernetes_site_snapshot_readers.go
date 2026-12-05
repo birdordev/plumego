@@ -27,6 +27,8 @@ func (profile KubernetesSiteProfile) snapshotReader(kind provider.Kind) siteSnap
 	switch kind {
 	case controller.NodeScheduleKind:
 		return siteSnapshotReader{profile.NodeReader, provider.MaxClusterNodes, siteSnapshotCount((*kubernetes.Site).ReadClusterNodes)}
+	case controller.StorageClassScheduleKind:
+		return siteSnapshotReader{profile.StorageClassReader, provider.MaxClusterStorageClasses, siteSnapshotCount((*kubernetes.Site).ReadClusterStorageClasses)}
 	case controller.ClaimScheduleKind:
 		return siteSnapshotReader{profile.StorageReader, provider.MaxClusterClaims, siteSnapshotCount((*kubernetes.Site).ReadClusterClaims)}
 	case controller.ServiceScheduleKind:

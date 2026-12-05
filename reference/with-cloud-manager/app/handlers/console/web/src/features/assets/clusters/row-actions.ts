@@ -7,6 +7,7 @@ import { showNetworkPolicies } from './network-policies/view'
 import { showNodePools } from './node-pools/view'
 import { showNodes } from './nodes/view'
 import { showServices } from './services/view'
+import { showStorageClasses } from './storage-classes/view'
 import { showWorkloadPolicies } from './workload-policies/view'
 import { showWorkloads } from './workloads/view'
 
@@ -19,6 +20,7 @@ export const clusterActions: ListAssetActions = (asset, context) =>
         ...(asset.provider === 'kubernetes-site'
           ? [
               { label: translate('kubernetes.claims.view'), run: () => showClaims(asset) },
+              { label: translate('kubernetes.storage_classes.view'), run: () => showStorageClasses(asset) },
               { label: translate('kubernetes.services.view'), run: () => showServices(asset) },
               { label: translate('kubernetes.ingresses.view'), run: () => showIngresses(asset) },
               { label: translate('kubernetes.namespace_policies.view'), run: () => showNamespacePolicies(asset) },

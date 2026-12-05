@@ -670,6 +670,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"GET " + assets.ClusterNodePoolsRoute:                                            assets.ClusterNodePoolsOpenAPI(readAuth),
 		"GET " + assets.ClusterNamespacePoliciesRoute:                                    assets.ClusterNamespacePoliciesOpenAPI(readAuth),
 		"GET " + assets.ClusterWorkloadPoliciesRoute:                                     assets.ClusterWorkloadPoliciesOpenAPI(readAuth),
+		"GET " + assets.ClusterStorageClassesRoute:                                       assets.ClusterStorageClassesOpenAPI(readAuth),
 		"GET " + assets.ClusterNetworkPoliciesRoute:                                      assets.ClusterNetworkPoliciesOpenAPI(readAuth),
 		"GET " + assets.ClusterIngressesRoute:                                            assets.ClusterIngressesOpenAPI(readAuth),
 		"GET " + assets.ClusterServicesRoute:                                             assets.ClusterServicesOpenAPI(readAuth),
@@ -810,7 +811,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	hints["GET "+operationhttp.AdmissionReceiptRoute] = operationhttp.AdmissionReceiptOpenAPI(readAuth)
 	hints["GET "+operationhttp.BatchAdmissionReceiptRoute] = operationhttp.BatchAdmissionReceiptOpenAPI(readAuth)
 	for _, route := range []string{operationhttp.AdmissionReceiptRoute, operationhttp.BatchAdmissionReceiptRoute, operationhttp.OperationLatencyRoute, operationhttp.ProjectRolloutRoute, operationhttp.ProjectOperationsRoute + "/:operation",
-		operationhttp.ProjectOperationsRoute + "/:operation/events", assets.ClusterNodePoolsRoute, assets.ClusterNodesRoute, assets.ClusterClaimsRoute, assets.ClusterServicesRoute, assets.ClusterIngressesRoute, assets.ClusterNamespacePoliciesRoute, assets.ClusterWorkloadPoliciesRoute, assets.ClusterNetworkPoliciesRoute,
+		operationhttp.ProjectOperationsRoute + "/:operation/events", assets.ClusterNodePoolsRoute, assets.ClusterNodesRoute, assets.ClusterClaimsRoute, assets.ClusterServicesRoute, assets.ClusterIngressesRoute, assets.ClusterNamespacePoliciesRoute, assets.ClusterWorkloadPoliciesRoute, assets.ClusterNetworkPoliciesRoute, assets.ClusterStorageClassesRoute,
 		assets.ClusterWorkloadsRoute, assets.ClusterWorkloadStatusRoute} {
 		key := "GET " + route
 		op := hints[key]

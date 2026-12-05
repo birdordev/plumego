@@ -31,6 +31,22 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_INVENTORY_FIXTURE="$fixture" \
 
 生成器将短时令牌和对应 ServiceAccount UID 保存在私有目录，标准输出为夹具文件路径。测试运行实际预检和定时盘点，核对实时 RBAC 拒绝、PVC 与 PV 绑定、Service 及 Ingress 的端口和就绪后端、ResourceQuota、LimitRange、HPA、PDB，以及站点新鲜度和共享项目隔离。验收结束后清理专用集群、测试数据库和私有目录。 [专项预检清单格式](inventory-and-capacity.md#专项盘点预检)
 
+## 在临时集群验证存储类
+
+使用专用回环 HTTPS Kubernetes/K3s 集群和隔离 PostgreSQL。部署 [StorageClass 验收清单](../../app/integration/cloud/testdata/kubernetes-site-storage-classes.yaml) 并签发基础与专项两个读取身份。验收端点、凭据和原始 API 结果按临时集群生命周期保留。
+
+```sh
+fixture_dir=$(mktemp -d)
+kubectl --kubeconfig "$KUBERNETES_TEST_KUBECONFIG" --cache-dir "$fixture_dir/cache" \
+  apply -f app/integration/cloud/testdata/kubernetes-site-storage-classes.yaml
+fixture=$(python3 app/integration/cloud/testdata/kubernetes-site-inventory-fixture.py \
+  "$KUBERNETES_TEST_KUBECONFIG" "$fixture_dir/credentials" --only-storage-classes)
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_STORAGE_CLASSES_FIXTURE="$fixture" \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteStorageClasses$' -v
+```
+
+设置 `CLOUD_MANAGER_TEST_DATABASE_URL` 后运行。测试核对基础身份被拒绝、专项身份可预检并定时采集，以及项目成员可读取发布的快照、共享项目无法读取。真实对象覆盖标准与兼容默认类标记、默认或显式回收策略、扩容和拓扑约束。验收完成后清理专用集群、数据库和夹具目录。
+
 ## 在临时集群验证网络策略
 
 准备一个 HTTPS API Server 绑定到回环地址的专用 Kubernetes/K3s 集群和隔离 PostgreSQL。向专用集群应用 [网络策略验收清单](../../app/integration/cloud/testdata/kubernetes-site-network-policies.yaml)。清单为 `inventory-reader` 和 `network-policy-reader` 分配独立身份，允许读取锚点，仅后者能在验收命名空间列出 NetworkPolicy。使用短时令牌，将站点配置及独立读取配置保存在权限为 `0600` 的私有文件中。 [网络策略读取配置](../resources/kubernetes.md#自建-kubernetes--k3s-网络策略盘点)

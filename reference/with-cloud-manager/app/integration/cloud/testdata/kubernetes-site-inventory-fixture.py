@@ -76,7 +76,7 @@ def write_reader(directory, name, credentials):
     return {"bearer_token_file": str(path), "service_account": account}
 
 
-def write_fixture(directory, identity, issued):
+def write_fixture(directory, identity, issued, readers):
     server, ca, version, uid = identity
     profile = {
         "credential_ref": "fixture/live-k3s-inventory",
@@ -89,7 +89,7 @@ def write_fixture(directory, identity, issued):
         "namespaces": [NAMESPACE],
         **write_reader(directory, "inventory-reader", issued["inventory-reader"]),
     }
-    for key, name in READERS.items():
+    for key, name in readers.items():
         private_reader = directory / f"{name}.json"
         private_reader.write_text(json.dumps({
             "cloud_identity": f"kubernetes-site:{uid}:{SITE}",
@@ -106,7 +106,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kubeconfig", type=Path, help="专用回环集群的 kubeconfig")
     parser.add_argument("directory", type=Path, help="尚未创建的私有输出目录")
+    parser.add_argument("--only-storage-classes", action="store_true", help="仅签发基础盘点及存储类读取身份")
     args = parser.parse_args()
+    readers = {"storage_class_reader": "storage-class-reader"} if args.only_storage_classes else READERS
 
     kubeconfig = args.kubeconfig.resolve()
     directory = args.directory.resolve()
@@ -121,14 +123,14 @@ def main():
             return query(kubeconfig, cache, *arguments)
 
         identity = prepare_cluster(kubectl)
-        issued = {name: issue_reader(kubectl, name) for name in ("inventory-reader", *READERS.values())}
+        issued = {name: issue_reader(kubectl, name) for name in ("inventory-reader", *readers.values())}
     if len({token for _, token in issued.values()}) != len(issued):
         raise SystemExit("专项读取身份必须具有独立令牌")
 
     os.umask(0o077)
     directory.mkdir(mode=0o700)
     try:
-        path = write_fixture(directory, identity, issued)
+        path = write_fixture(directory, identity, issued, readers)
     except BaseException:
         shutil.rmtree(directory)
         raise

@@ -1,0 +1,20 @@
+{
+  "kubernetes.storage_classes.allowed": "允許",
+  "kubernetes.storage_classes.binding": "磁碟區繫結",
+  "kubernetes.storage_classes.binding_immediate": "立即繫結",
+  "kubernetes.storage_classes.binding_wait": "等待首個使用者",
+  "kubernetes.storage_classes.default": "預設儲存類別",
+  "kubernetes.storage_classes.disallowed": "禁止",
+  "kubernetes.storage_classes.expansion": "磁碟區擴充",
+  "kubernetes.storage_classes.is_default": "預設",
+  "kubernetes.storage_classes.loading": "正在讀取儲存類別…",
+  "kubernetes.storage_classes.provisioner": "佈建器",
+  "kubernetes.storage_classes.reclaim": "回收原則",
+  "kubernetes.storage_classes.reclaim_delete": "刪除",
+  "kubernetes.storage_classes.reclaim_retain": "保留",
+  "kubernetes.storage_classes.reclaim_unspecified": "未指定",
+  "kubernetes.storage_classes.restricted": "已限制",
+  "kubernetes.storage_classes.title": "儲存類別",
+  "kubernetes.storage_classes.topology": "拓撲",
+  "kubernetes.storage_classes.view": "檢視儲存類別"
+}

@@ -1,0 +1,20 @@
+{
+  "kubernetes.storage_classes.allowed": "Allowed",
+  "kubernetes.storage_classes.binding": "Volume binding",
+  "kubernetes.storage_classes.binding_immediate": "Immediate",
+  "kubernetes.storage_classes.binding_wait": "Wait for first consumer",
+  "kubernetes.storage_classes.default": "Default",
+  "kubernetes.storage_classes.disallowed": "Disallowed",
+  "kubernetes.storage_classes.expansion": "Volume expansion",
+  "kubernetes.storage_classes.is_default": "Default",
+  "kubernetes.storage_classes.loading": "Loading storage classes…",
+  "kubernetes.storage_classes.provisioner": "Provisioner",
+  "kubernetes.storage_classes.reclaim": "Reclaim policy",
+  "kubernetes.storage_classes.reclaim_delete": "Delete",
+  "kubernetes.storage_classes.reclaim_retain": "Retain",
+  "kubernetes.storage_classes.reclaim_unspecified": "Unspecified",
+  "kubernetes.storage_classes.restricted": "Restricted",
+  "kubernetes.storage_classes.title": "Storage classes",
+  "kubernetes.storage_classes.topology": "Topology",
+  "kubernetes.storage_classes.view": "View storage classes"
+}

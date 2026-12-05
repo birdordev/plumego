@@ -1,0 +1,99 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cmp-k3s-acceptance-anchor
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cmp-k3s-acceptance
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: inventory-reader
+  namespace: cmp-k3s-acceptance
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: storage-class-reader
+  namespace: cmp-k3s-acceptance
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cmp-storage-class-anchor-reader
+rules:
+  - apiGroups: ['']
+    resources: ['namespaces']
+    resourceNames: ['cmp-k3s-acceptance-anchor']
+    verbs: ['get']
+  - nonResourceURLs: ['/version']
+    verbs: ['get']
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cmp-storage-class-anchor-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cmp-storage-class-anchor-reader
+subjects:
+  - {kind: ServiceAccount, name: inventory-reader, namespace: cmp-k3s-acceptance}
+  - {kind: ServiceAccount, name: storage-class-reader, namespace: cmp-k3s-acceptance}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cmp-storage-class-list
+rules:
+  - apiGroups: ['storage.k8s.io']
+    resources: ['storageclasses']
+    verbs: ['list']
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cmp-storage-class-list
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cmp-storage-class-list
+subjects:
+  - {kind: ServiceAccount, name: storage-class-reader, namespace: cmp-k3s-acceptance}
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: cmp-immediate-storage
+  annotations:
+    storageclass.kubernetes.io/is-default-class: 'true'
+provisioner: kubernetes.io/no-provisioner
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: cmp-retained-storage
+  annotations:
+    storageclass.beta.kubernetes.io/is-default-class: 'true'
+provisioner: cmp-acceptance.storage.example
+allowVolumeExpansion: true
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+parameters:
+  fixture: fixture-storage-class-private
+allowedTopologies:
+  - matchLabelExpressions:
+      - key: topology.kubernetes.io/zone
+        values: [fixture-storage-class-private]
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: cmp-unspecified-storage
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: ''

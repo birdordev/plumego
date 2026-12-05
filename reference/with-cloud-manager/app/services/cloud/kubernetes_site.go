@@ -22,6 +22,7 @@ type KubernetesSiteProfile struct {
 	RestartWriter         string `json:"restart_writer,omitempty"`
 	CronJobWriter         string `json:"cronjob_writer,omitempty"`
 	NodeReader            string `json:"node_reader,omitempty"`
+	StorageClassReader    string `json:"storage_class_reader,omitempty"`
 	StorageReader         string `json:"storage_reader,omitempty"`
 	ServiceReader         string `json:"service_reader,omitempty"`
 	IngressReader         string `json:"ingress_reader,omitempty"`

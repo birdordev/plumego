@@ -236,6 +236,22 @@ cloud-manager assets cluster-workload-policies TENANT PROJECT CLUSTER_UID \
   --account ACCOUNT --region SITE --limit 50
 ```
 
+### 自建 Kubernetes / K3s 存储类盘点
+
+应用迁移 `0365_kubernetes_site_storage_classes`，升级 API、CLI、控制台和普通盘点控制器。完成父集群盘点后，在站点私有配置中设置 `"storage_class_reader": "/run/secrets/cloud-manager/storage-class-reader.json"`。读取配置包含 `cloud_identity`、`credential_revision` 与 `bearer_token` 或 `bearer_token_file`，并可通过 `service_account` 固定读取身份。专用身份需要锚点命名空间的 `get`，以及 `storage.k8s.io` API 组的 `storageclasses` 集群级 `list`。StorageClass 属于整个集群，命名空间白名单仍用于 PVC 等命名空间资源。 [StorageClass API](https://kubernetes.io/docs/reference/kubernetes-api/storage/storage-class-v1/) · [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+
+```sh
+cloud-manager cloud-accounts schedule-add TENANT PROJECT ACCOUNT <<'JSON'
+{"kind":"kubernetes-storage-classes","region":"SITE","target_id":"CLUSTER_UID","enabled":true,"interval_seconds":600}
+JSON
+
+cloud-manager assets cluster-storage-classes TENANT PROJECT CLUSTER_UID --account ACCOUNT --region SITE
+```
+
+项目 API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/storage-classes?account=ACCOUNT&region=SITE`。控制台在集群资产行提供「查看存储类」，并在「机房与本地集群」展示该计划的新鲜度。读取限定在账号归属项目。分页以快照标识续读，刷新后旧页游标返回 409。权限拒绝或读取中途失败会保留上一份有效快照。凭据代次切换时，旧代次停止发布，已有旧快照停止展示。回退控制器前先停用并排空该计划。
+
+快照包含制备器、默认类标记、回收策略、绑定模式、是否允许扩容及是否配置拓扑约束。省略的回收策略和绑定模式采用 Kubernetes 的 `Delete` 和 `Immediate`，显式空回收策略显示为 `unspecified`。集群可同时标记多个默认类，控制台逐项展示其声明。拓扑约束只保留存在标记，制备参数、挂载选项和拓扑值留在适配器内。回收策略与扩容标记描述存储类配置，已有 PV 的实际回收策略仍可通过 PVC 快照核对。 [Kubernetes 存储类](https://kubernetes.io/docs/concepts/storage/storage-classes/) · [默认类判定](https://github.com/kubernetes/kubernetes/blob/v1.34.11/pkg/volume/util/storageclass.go)
+
 ### 自建 Kubernetes / K3s 网络策略盘点
 
 应用迁移 `0363_kubernetes_site_network_policies`，先升级 API、CLI、控制台和所有普通盘点控制器，再启用计划。完成父集群盘点后，在站点私有配置中设置 `"network_policy_reader": "/run/secrets/cloud-manager/network-policy-reader.json"`。该文件使用独立的 `cloud_identity`、`credential_revision` 和 `bearer_token` 或 `bearer_token_file`，可绑定 ServiceAccount 名称与 UID。读取身份需要锚点命名空间的 `get`，以及白名单内各命名空间 `networking.k8s.io` API 组的 `networkpolicies` 列表读取。 [NetworkPolicy API](https://kubernetes.io/docs/reference/kubernetes-api/networking/network-policy-v1/)

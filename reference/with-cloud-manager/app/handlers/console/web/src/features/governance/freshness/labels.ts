@@ -9,6 +9,7 @@ const siteKinds = new Map([
   ['bare-metal', translate('ui.naked_metal_servers')],
   ['kubernetes-cluster', translate('ui.kubernetes_cluster')],
   ['kubernetes-workload-policies', translate('kubernetes.workload_policies.schedule')],
+  ['kubernetes-storage-classes', translate('kubernetes.storage_classes.title')],
   ['kubernetes-network-policies', translate('kubernetes.network_policies.schedule')],
   ['kubernetes-namespace-policies', translate('kubernetes.namespace_policies.schedule')],
   ['kubernetes-ingresses', translate('kubernetes.ingresses.schedule')],

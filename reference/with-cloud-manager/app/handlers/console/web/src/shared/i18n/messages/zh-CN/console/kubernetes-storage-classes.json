@@ -1,0 +1,20 @@
+{
+  "kubernetes.storage_classes.allowed": "允许",
+  "kubernetes.storage_classes.binding": "卷绑定",
+  "kubernetes.storage_classes.binding_immediate": "立即绑定",
+  "kubernetes.storage_classes.binding_wait": "等待首个使用者",
+  "kubernetes.storage_classes.default": "默认存储类",
+  "kubernetes.storage_classes.disallowed": "禁止",
+  "kubernetes.storage_classes.expansion": "卷扩容",
+  "kubernetes.storage_classes.is_default": "默认",
+  "kubernetes.storage_classes.loading": "正在读取存储类…",
+  "kubernetes.storage_classes.provisioner": "制备器",
+  "kubernetes.storage_classes.reclaim": "回收策略",
+  "kubernetes.storage_classes.reclaim_delete": "删除",
+  "kubernetes.storage_classes.reclaim_retain": "保留",
+  "kubernetes.storage_classes.reclaim_unspecified": "未指定",
+  "kubernetes.storage_classes.restricted": "已限制",
+  "kubernetes.storage_classes.title": "存储类",
+  "kubernetes.storage_classes.topology": "拓扑",
+  "kubernetes.storage_classes.view": "查看存储类"
+}
