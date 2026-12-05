@@ -104,6 +104,7 @@ type capacityReleaseFixture struct {
 	RequireDispatchScopeBinding        bool
 	RequireDispatchControllerRevision  bool
 	RequireDispatchExportOverlap       bool
+	RequireDispatchProviderCoverage    bool
 	RequireInventoryContinuity         bool
 	RequireWorkloadAPIRevision         bool
 	RequireExportPressure              bool
@@ -186,9 +187,13 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 			"asset_workload_sha256":     fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(capacity.AssetWorkload))),
 			"admission_workload_sha256": fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(capacity.AdmissionWorkload)))}
 		if capacity.DispatchCohorts != nil {
-			checks["inventory_dispatch"] = map[string]any{"cohorts": capacity.DispatchCohorts,
+			dispatch := map[string]any{"cohorts": capacity.DispatchCohorts,
 				"require_scope_coverage": capacity.RequireDispatchScopeCoverage, "require_controller_revision": capacity.RequireDispatchControllerRevision,
 				"require_scope_binding": capacity.RequireDispatchScopeBinding, "require_export_overlap": capacity.RequireDispatchExportOverlap}
+			if capacity.RequireDispatchProviderCoverage {
+				dispatch["require_export_provider_coverage"] = true
+			}
+			checks["inventory_dispatch"] = dispatch
 		}
 		if capacity.RequireInventoryContinuity {
 			checks["require_inventory_continuity"] = true

@@ -701,7 +701,9 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 每项成功下载都须覆盖至少一次盘点发布。完成更新时间 `scan.publication.completed_at` 须达到该请求的开始时点，提交后的 `scan.observed_at` 须早于完成时点。重复采集同一次发布只计一次。报告在 `capacity.inventory_dispatch.export_overlap.exports` 列出每项成功下载的发布数。缺少重叠时返回 `inventory_dispatch_export_overlap_unverified`，关联字段矛盾或同一租约证据冲突时返回 `inventory_dispatch_publication_log_invalid`。采集主机与数据库须使用同步时钟。 [混合容量复现步骤](inventory-and-capacity.md#候选双副本下的查询盘点和导出联合验收)
 
-可在独立的 PostgreSQL 测试库复现这条签名链路。用例分别运行腾讯云、阿里云和华为云协议夹具，经项目 API 受理开机，读取持久化操作账本，并实际下载两租户的 CSV 和 CMDB。两台 API 实例保持两种格式的下载重叠，再触发获批盘点计划，用真实发布日志生成待签归档并验证签名。删去发布行后，待签命令须拒绝输出，独立重新签署的归档仍须返回缺少重叠的诊断。构建标识由本地夹具设置，目标环境使用候选构建输出的原始日志。
+三云联合验收同时开启 `require_export_provider_coverage: true`，并在负载清单的 `inventory.scopes` 中列全三家厂商的批准范围。每项成功 CSV 或 CMDB 下载期间，清单中每家厂商都须至少有一次发布。某家厂商发布缺失时返回 `inventory_dispatch_export_provider_coverage_missing`，相应下载的 `missing_providers` 列出缺失厂商。未启用该选项的策略仍以每项成功下载至少一次发布为门槛。
+
+可在独立的 PostgreSQL 测试库复现这条签名链路。单厂商用例分别运行腾讯云、阿里云和华为云协议夹具。三云用例在同一窗口由项目 API 受理一笔开机操作，两台 API 实例保持两租户的 CSV 和 CMDB 下载重叠，同时使三家厂商的计划盘点实际写入主库。用发布日志生成待签归档并验证签名。只删去其中一家厂商的发布、保留其领取记录时，逐厂商策略拒绝生成待签归档，独立重新签署也会失败。构建标识由本地夹具设置，目标环境使用候选构建输出的原始日志。
 
 ```sh
 CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \

@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"with-cloud-manager/app/models"
@@ -19,18 +21,20 @@ type releaseInventoryExportOverlap struct {
 }
 
 type releaseExportPublicationOverlap struct {
-	Name         string `json:"name"`
-	Publications int    `json:"publications"`
+	Name             string   `json:"name"`
+	Publications     int      `json:"publications"`
+	MissingProviders []string `json:"missing_providers,omitempty"`
 }
 
 type scanPublicationInterval struct {
 	completed, observed        time.Time
 	scopeID, generation, fence int64
+	provider                   string
 }
 
 func verifyInventoryExportOverlap(ctx context.Context, data []byte, window dispatchStatsOptions,
 	claims map[dispatchClaimKey]dispatchClaim, approved map[inventory.FreshnessScopeKey]bool,
-	tenant, revision string, exports *assetCapacityExportEvidence,
+	tenant, revision string, exports *assetCapacityExportEvidence, requireProviderCoverage bool,
 ) *releaseInventoryExportOverlap {
 	result := &releaseInventoryExportOverlap{Issue: "inventory_dispatch_export_overlap_unverified"}
 	if exports == nil || !exports.ThresholdMet {
@@ -41,19 +45,39 @@ func verifyInventoryExportOverlap(ctx context.Context, data []byte, window dispa
 		result.Issue = "inventory_dispatch_publication_log_invalid"
 		return result
 	}
+	var requiredProviders []string
+	if requireProviderCoverage {
+		providers := make(map[string]bool)
+		for scope := range approved {
+			providers[scope.Provider] = true
+		}
+		requiredProviders = slices.Sorted(maps.Keys(providers))
+	}
 	result.Passed = true
 	for _, attempt := range exports.Attempts {
 		if attempt.Status != http.StatusOK {
 			continue
 		}
-		count := 0
+		overlap := releaseExportPublicationOverlap{Name: attempt.Name}
+		covered := make(map[string]bool, len(requiredProviders))
 		for _, publication := range publications {
 			if !publication.completed.Before(attempt.StartedAt) && publication.observed.Before(attempt.FinishedAt) {
-				count++
+				overlap.Publications++
+				if requireProviderCoverage {
+					covered[publication.provider] = true
+				}
 			}
 		}
-		result.Exports = append(result.Exports, releaseExportPublicationOverlap{Name: attempt.Name, Publications: count})
-		result.Passed = result.Passed && count > 0
+		for _, provider := range requiredProviders {
+			if !covered[provider] {
+				overlap.MissingProviders = append(overlap.MissingProviders, provider)
+			}
+		}
+		if len(overlap.MissingProviders) != 0 {
+			result.Issue = "inventory_dispatch_export_provider_coverage_missing"
+		}
+		result.Exports = append(result.Exports, overlap)
+		result.Passed = result.Passed && overlap.Publications > 0 && len(overlap.MissingProviders) == 0
 	}
 	result.Passed = result.Passed && len(result.Exports) > 0
 	if result.Passed {
@@ -106,7 +130,7 @@ func archiveInventoryPublications(ctx context.Context, data []byte, window dispa
 			return nil, false
 		}
 		record := scanPublicationInterval{completed: publication.CompletedAt.UTC(), observed: event.ObservedAt.UTC(),
-			scopeID: event.ScopeID, generation: event.Generation, fence: event.Fence}
+			scopeID: event.ScopeID, generation: event.Generation, fence: event.Fence, provider: event.Provider}
 		if prior, exists := records[key]; exists && prior != record {
 			return nil, false
 		}
