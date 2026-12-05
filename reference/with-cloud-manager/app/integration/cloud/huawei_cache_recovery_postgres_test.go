@@ -25,6 +25,11 @@ import (
 )
 
 func TestAcceptanceHuaweiCacheRecovery(t *testing.T) {
+	runHuaweiCacheRecoveryCases(t, false)
+}
+
+func runHuaweiCacheRecoveryCases(t *testing.T, checkSendGuard bool) {
+	t.Helper()
 	for _, mode := range []struct {
 		name        string
 		topology    string
@@ -36,14 +41,17 @@ func TestAcceptanceHuaweiCacheRecovery(t *testing.T) {
 		{name: "proxy-single-db", topology: provider.HuaweiCacheProxy},
 		{name: "proxy-multi-db", topology: provider.HuaweiCacheProxy, multiDB: true, loseReceipt: true},
 	} {
+		if checkSendGuard && mode.topology == "" && mode.loseReceipt {
+			continue
+		}
 		t.Run(mode.name, func(t *testing.T) {
 			t.Parallel()
-			testHuaweiCacheRecovery(t, mode.topology, mode.multiDB, mode.loseReceipt)
+			testHuaweiCacheRecovery(t, mode.topology, mode.multiDB, mode.loseReceipt, checkSendGuard)
 		})
 	}
 }
 
-func testHuaweiCacheRecovery(t *testing.T, topology string, multiDB, loseReceipt bool) {
+func testHuaweiCacheRecovery(t *testing.T, topology string, multiDB, loseReceipt, checkSendGuard bool) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &huaweiCacheRecoveryFixture{cacheFixture: cacheFixture{
@@ -62,6 +70,15 @@ func testHuaweiCacheRecovery(t *testing.T, topology string, multiDB, loseReceipt
 	if err != nil {
 		t.Fatal(err)
 	}
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
+	input := operations.CacheRecoveryInput{Account: f.vendor, Region: f.region, CacheRecovery: provider.CacheRecovery{
+		SourceID: f.id, BackupID: huaweiRestoreBackupID, Name: huaweiRestoreTargetName, DestinationID: huaweiRestoreTargetID,
+		DestinationRevision: 1, DestinationMode: topology, ProxyMultiDB: multiDB, CacheRecoveryPlacement: f.placement}}
+	if checkSendGuard {
+		connector := cloudDispatchFixtureConnector(huaweiCacheRecoveryFixtureConfig(f, true), transport)
+		verifyCacheRecoveryWriteBlocked(t, db, input, connector, f.writes.Load)
+		return
+	}
 	api, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -71,11 +88,8 @@ func testHuaweiCacheRecovery(t *testing.T, topology string, multiDB, loseReceipt
 	store := operations.NewStore(db)
 	var enabled atomic.Bool
 	enabled.Store(true)
-	startHuaweiCacheRecoveryWorker(t, store, f, cloudFixtureTransport{endpoint, remote.Client().Transport}, &enabled)
+	startHuaweiCacheRecoveryWorker(t, store, f, transport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
-	input := operations.CacheRecoveryInput{Account: f.vendor, Region: f.region, CacheRecovery: provider.CacheRecovery{
-		SourceID: f.id, BackupID: huaweiRestoreBackupID, Name: huaweiRestoreTargetName, DestinationID: huaweiRestoreTargetID,
-		DestinationRevision: 1, DestinationMode: topology, ProxyMultiDB: multiDB, CacheRecoveryPlacement: f.placement}}
 	submit := func(key string) operations.Operation {
 		t.Helper()
 		payload, err := json.Marshal(input)
@@ -116,7 +130,7 @@ func testHuaweiCacheRecovery(t *testing.T, topology string, multiDB, loseReceipt
 	}
 
 	pending := submit("canceled")
-	checkHuaweiRecoveryReservations(t, db, pending.ID, 2)
+	checkCacheRecoveryReservations(t, db, pending.ID, 2)
 	for index, asset := range []string{f.id, huaweiRestoreTargetID} {
 		if _, err := store.SubmitCacheBackup(ctx, cacheRenameActor, scope, fmt.Sprintf("reserved-%d", index), 1, operations.CacheBackupInput{
 			Account: f.vendor, Region: f.region, AssetID: asset,
@@ -127,7 +141,7 @@ func testHuaweiCacheRecovery(t *testing.T, topology string, multiDB, loseReceipt
 	if _, err := store.CancelBeforeDispatch(ctx, cacheRenameActor, scope, pending.ID); err != nil {
 		t.Fatal(err)
 	}
-	checkHuaweiRecoveryReservations(t, db, pending.ID, 0)
+	checkCacheRecoveryReservations(t, db, pending.ID, 0)
 
 	if !loseReceipt {
 		f.hasData.Store(true)
@@ -152,7 +166,7 @@ func testHuaweiCacheRecovery(t *testing.T, topology string, multiDB, loseReceipt
 	if submit("restore").ID != op.ID {
 		t.Fatal("idempotent replay returned a new operation")
 	}
-	checkHuaweiRecoveryReservations(t, db, op.ID, 2)
+	checkCacheRecoveryReservations(t, db, op.ID, 2)
 	if _, err := store.Approve(ctx, cacheRenameActor, scope, op.ID, operations.Approval{Decision: "approve"}); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatalf("requester could approve their operation: %v", err)
 	}
@@ -165,13 +179,13 @@ func testHuaweiCacheRecovery(t *testing.T, topology string, multiDB, loseReceipt
 		if op.ProviderRequestID != "" || op.OutcomeReason != "cache_recovery_requires_evidence" || f.writes.Load() != 1 {
 			t.Fatal("mismatched read-back was accepted after the receipt was lost")
 		}
-		checkHuaweiRecoveryReservations(t, db, op.ID, 2)
+		checkCacheRecoveryReservations(t, db, op.ID, 2)
 		enabled.Store(false)
 		f.badReadback.Store(false)
 		retryNameChangeObservation(t, store, scope, cacheRenameReviewer, op.ID)
 	}
 	op = wait(op, "succeeded")
-	checkHuaweiRecoveryReservations(t, db, op.ID, 0)
+	checkCacheRecoveryReservations(t, db, op.ID, 0)
 	expectedReceipt := huaweiRestoreTaskID
 	if loseReceipt {
 		expectedReceipt = ""
@@ -205,7 +219,7 @@ func seedHuaweiCacheRecoveryDestination(t *testing.T, db *sql.DB, f *huaweiCache
 	}
 }
 
-func checkHuaweiRecoveryReservations(t *testing.T, db *sql.DB, id string, want int) {
+func checkCacheRecoveryReservations(t *testing.T, db *sql.DB, id string, want int) {
 	t.Helper()
 	var count int
 	err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM cmp_cache_rename_reservations WHERE operation_id=$1`, id).Scan(&count)
@@ -243,17 +257,7 @@ func startHuaweiCacheRecoveryWorker(t *testing.T, store operations.Store, f *hua
 	done := make(chan error, 1)
 	go func() {
 		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
-			opts := publiccloud.HuaweiCacheRecoveryTarget{CacheRecoveryPlacement: f.placement, AllowedIP: huaweiRestoreAccessIP}
-			if f.cluster != nil {
-				opts.Mode = f.cluster.mode
-			}
-			write := enabled.Load()
-			if write {
-				opts.Password = huaweiRestorePassword
-			}
-			cfg := publiccloud.Config{AccountID: f.account, ProjectID: fixtureHuaweiProject, IAMToken: fixtureHuaweiIAM, Regions: []string{f.region},
-				AllowHuaweiCacheRecovery: write, HuaweiCacheRecoveryTargets: map[string]publiccloud.HuaweiCacheRecoveryTarget{huaweiRestoreTargetID: opts}}
-			client, err := publiccloud.Connect(ctx, binding.Provider, cfg, transport)
+			client, err := publiccloud.Connect(ctx, binding.Provider, huaweiCacheRecoveryFixtureConfig(f, enabled.Load()), transport)
 			if err != nil {
 				return nil, err
 			}
@@ -274,4 +278,18 @@ func startHuaweiCacheRecoveryWorker(t *testing.T, store operations.Store, f *hua
 			t.Error("cache recovery worker did not stop")
 		}
 	})
+}
+
+func huaweiCacheRecoveryFixtureConfig(f *huaweiCacheRecoveryFixture, enabled bool) publiccloud.Config {
+	opts := publiccloud.HuaweiCacheRecoveryTarget{CacheRecoveryPlacement: f.placement, AllowedIP: huaweiRestoreAccessIP}
+	if f.cluster != nil {
+		opts.Mode = f.cluster.mode
+	}
+	if enabled {
+		opts.Password = huaweiRestorePassword
+	}
+	cfg := publicCloudDispatchFixtureConfig(&f.vpcCreationFixture)
+	cfg.AllowHuaweiCacheRecovery = enabled
+	cfg.HuaweiCacheRecoveryTargets = map[string]publiccloud.HuaweiCacheRecoveryTarget{huaweiRestoreTargetID: opts}
+	return cfg
 }

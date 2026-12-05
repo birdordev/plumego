@@ -24,6 +24,11 @@ import (
 )
 
 func TestAcceptanceTencentCacheRecovery(t *testing.T) {
+	testTencentCacheRecovery(t, false)
+}
+
+func testTencentCacheRecovery(t *testing.T, checkSendGuard bool) {
+	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &cacheCloneFixture{cacheFixture: cacheFixture{vpcCreationFixture: vpcCreationFixture{
 		vendor: provider.TencentCVM, account: "100000012345", region: "ap-guangzhou"}, id: "crs-fixture", product: provider.TencentRedis},
@@ -35,6 +40,14 @@ func TestAcceptanceTencentCacheRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
+	input := operations.CacheRecoveryInput{Account: f.vendor, Region: f.region, CacheRecovery: provider.CacheRecovery{
+		SourceID: f.id, BackupID: tencentFixtureBackupID, Name: "isolated-cache", CacheRecoveryPlacement: f.placement}}
+	if checkSendGuard {
+		connector := cloudDispatchFixtureConnector(tencentCacheRecoveryFixtureConfig(f, true), transport)
+		verifyCacheRecoveryWriteBlocked(t, db, input, connector, f.writes.Load)
+		return
+	}
 	api, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -43,10 +56,8 @@ func TestAcceptanceTencentCacheRecovery(t *testing.T) {
 	t.Cleanup(local.Close)
 	store := operations.NewStore(db)
 	var enabled atomic.Bool
-	startTencentCacheRecoveryWorker(t, store, f, cloudFixtureTransport{endpoint, remote.Client().Transport}, &enabled)
+	startTencentCacheRecoveryWorker(t, store, f, transport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
-	input := operations.CacheRecoveryInput{Account: f.vendor, Region: f.region, CacheRecovery: provider.CacheRecovery{
-		SourceID: f.id, BackupID: tencentFixtureBackupID, Name: "isolated-cache", CacheRecoveryPlacement: f.placement}}
 	submit := func(key string) operations.Operation {
 		t.Helper()
 		op, err := store.SubmitCacheRecovery(ctx, cacheRenameActor, scope, key, 1, input)
@@ -190,14 +201,7 @@ func startTencentCacheRecoveryWorker(t *testing.T, store operations.Store, f *ca
 	done := make(chan error, 1)
 	go func() {
 		done <- store.RunWorker(ctx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
-			cfg := publiccloud.Config{AccountID: f.account, Regions: []string{f.region}, AccessKeyID: fixtureLaunchKey,
-				AccessKeySecret: fixtureLaunchSecret, SecurityToken: fixtureLaunchSession}
-			if enabled.Load() {
-				cfg.TencentCacheRecoveryTargets = map[string]publiccloud.TencentCacheRecoveryTarget{f.region: {
-					CacheRecoveryPlacement: f.placement, Password: fixtureCacheClonePassword,
-				}}
-			}
-			client, err := publiccloud.Connect(ctx, binding.Provider, cfg, transport)
+			client, err := publiccloud.Connect(ctx, binding.Provider, tencentCacheRecoveryFixtureConfig(f, enabled.Load()), transport)
 			if err != nil {
 				return nil, err
 			}
@@ -218,6 +222,16 @@ func startTencentCacheRecoveryWorker(t *testing.T, store operations.Store, f *ca
 			t.Error("cache recovery worker did not stop")
 		}
 	})
+}
+
+func tencentCacheRecoveryFixtureConfig(f *cacheCloneFixture, enabled bool) publiccloud.Config {
+	cfg := publicCloudDispatchFixtureConfig(&f.vpcCreationFixture)
+	if enabled {
+		cfg.TencentCacheRecoveryTargets = map[string]publiccloud.TencentCacheRecoveryTarget{f.region: {
+			CacheRecoveryPlacement: f.placement, Password: fixtureCacheClonePassword,
+		}}
+	}
+	return cfg
 }
 
 func checkTencentCacheRecoveryResult(t *testing.T, db *sql.DB, api http.Handler, f *cacheCloneFixture, op operations.Operation, receipt string) {

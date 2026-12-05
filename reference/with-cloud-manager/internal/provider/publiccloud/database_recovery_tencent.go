@@ -95,7 +95,7 @@ func (c *Client) prepareTencentDatabaseRecovery(ctx context.Context, scope provi
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
 		var result struct{ AsyncRequestId string }
 		if err := c.writeRequestClient().tencentJSON(ctx, "cdb", scope.Region, "CreateCloneInstance", "2017-03-20", input, &result); err != nil {
-			return provider.LaunchReceipt{}, databaseRecoverySendError(err)
+			return provider.LaunchReceipt{}, writeOutcomeUnknown(err)
 		}
 		if !resourceID.MatchString(result.AsyncRequestId) {
 			return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}

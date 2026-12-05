@@ -20,6 +20,11 @@ import (
 )
 
 func TestAcceptanceAlibabaClassicCacheRecovery(t *testing.T) {
+	testAlibabaClassicCacheRecovery(t, false)
+}
+
+func testAlibabaClassicCacheRecovery(t *testing.T, checkSendGuard bool) {
+	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &alibabaCacheCloneFixture{cacheFixture: cacheFixture{vpcCreationFixture: vpcCreationFixture{
 		vendor: provider.AlibabaECS, account: "1234567890123456", region: "cn-shanghai"}, id: "r-fixture", product: provider.AlibabaTair},
@@ -44,7 +49,8 @@ func TestAcceptanceAlibabaClassicCacheRecovery(t *testing.T) {
 	store := operations.NewStore(db)
 	var enabled atomic.Bool
 	enabled.Store(true)
-	startAlibabaCacheRecoveryWorker(t, store, f, cloudFixtureTransport{endpoint, remote.Client().Transport}, &enabled)
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
+	stop := startAlibabaCacheRecoveryWorker(t, store, f, transport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	approve := func(op operations.Operation) {
 		t.Helper()
@@ -71,6 +77,12 @@ func TestAcceptanceAlibabaClassicCacheRecovery(t *testing.T) {
 	backup = wait(backup, "succeeded")
 	if backup.CacheBackupIntent == nil || len(backup.CacheBackupIntent.BackupFileIDs) != 2 || backup.CacheBackupIntent.BackupID != "" {
 		t.Fatal("the classic backup did not leave shard evidence")
+	}
+	if checkSendGuard {
+		stop()
+		connector := cloudDispatchFixtureConnector(alibabaCacheRecoveryFixtureConfig(f, true), transport)
+		verifyCacheRecoveryWriteBlocked(t, db, input, connector, f.writes.Load)
+		return
 	}
 	alsoFile := input
 	alsoFile.BackupID = "111"

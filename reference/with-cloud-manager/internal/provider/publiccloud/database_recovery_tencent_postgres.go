@@ -80,7 +80,7 @@ func (c *Client) prepareTencentPostgresRecovery(ctx context.Context, scope provi
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
 		var result struct{ DealName, DBInstanceId, RequestId string }
 		if err := c.writeRequestClient().tencentJSON(ctx, "postgres", scope.Region, "CloneDBInstance", tencentPostgresVersion, request, &result); err != nil {
-			return provider.LaunchReceipt{}, databaseRecoverySendError(err)
+			return provider.LaunchReceipt{}, writeOutcomeUnknown(err)
 		}
 		if !validTencentPostgresDeal(result.DealName) || !resourceID.MatchString(result.RequestId) ||
 			!provider.ValidDatabaseRecoveryInstanceID(c.name, "postgresql", result.DBInstanceId) || result.DBInstanceId == spec.SourceID {

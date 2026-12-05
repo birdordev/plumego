@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -203,7 +202,7 @@ func (c *Client) createHuaweiRecoveryInstance(ctx context.Context, region string
 	}
 	status, err := c.requestStatus(req, &result, http.StatusAccepted)
 	if err != nil {
-		return provider.LaunchReceipt{}, databaseRecoverySendError(err)
+		return provider.LaunchReceipt{}, writeOutcomeUnknown(err)
 	}
 	if status != http.StatusAccepted || !resourceID.MatchString(result.JobID) ||
 		!provider.ValidDatabaseRecoveryInstanceID(c.name, spec.RecoveryEngine(), result.Instance.ID) || result.Instance.ID == spec.SourceID ||
@@ -211,13 +210,6 @@ func (c *Client) createHuaweiRecoveryInstance(ctx context.Context, region string
 		return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 	}
 	return provider.LaunchReceipt{RequestID: result.JobID, ResourceID: result.Instance.ID}, nil
-}
-
-func databaseRecoverySendError(err error) error {
-	if _, blocked := errors.AsType[*writeAuthorizationError](err); blocked {
-		return err
-	}
-	return &provider.Failure{Kind: provider.OutcomeUnknown}
 }
 
 func (c *Client) ObserveDatabaseRecovery(ctx context.Context, scope provider.Scope, spec provider.DatabaseRecovery, token string, receipt provider.LaunchReceipt) (provider.Object, error) {

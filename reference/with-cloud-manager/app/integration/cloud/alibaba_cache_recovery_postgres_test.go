@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,18 +25,23 @@ import (
 )
 
 func TestAcceptanceAlibabaCacheRecovery(t *testing.T) {
+	runAlibabaCacheRecoveryCases(t, false)
+}
+
+func runAlibabaCacheRecoveryCases(t *testing.T, checkSendGuard bool) {
+	t.Helper()
 	for _, mode := range []struct {
 		name, backup string
 		cluster      bool
 	}{{"standard", strconv.FormatUint(alibabaBackupFileA, 10), false}, {"cloud-native-cluster", fixtureAlibabaCloneCluster, true}} {
 		t.Run(mode.name, func(t *testing.T) {
 			t.Parallel()
-			testAlibabaCacheRecovery(t, mode.backup, mode.cluster)
+			testAlibabaCacheRecovery(t, mode.backup, mode.cluster, checkSendGuard)
 		})
 	}
 }
 
-func testAlibabaCacheRecovery(t *testing.T, backupID string, cluster bool) {
+func testAlibabaCacheRecovery(t *testing.T, backupID string, cluster, checkSendGuard bool) {
 	t.Helper()
 	ctx, db := t.Context(), dbtest.Open(t)
 	f := &alibabaCacheCloneFixture{cacheFixture: cacheFixture{vpcCreationFixture: vpcCreationFixture{
@@ -48,6 +54,14 @@ func testAlibabaCacheRecovery(t *testing.T, backupID string, cluster bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
+	input := operations.CacheRecoveryInput{Account: f.vendor, Region: f.region, CacheRecovery: provider.CacheRecovery{
+		SourceID: f.id, BackupID: backupID, Name: "restored-cache", CacheRecoveryPlacement: f.placement}}
+	if checkSendGuard {
+		connector := cloudDispatchFixtureConnector(alibabaCacheRecoveryFixtureConfig(f, true), transport)
+		verifyCacheRecoveryWriteBlocked(t, db, input, connector, f.writes.Load)
+		return
+	}
 	api, err := routers.NewAPI(db, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -57,10 +71,8 @@ func testAlibabaCacheRecovery(t *testing.T, backupID string, cluster bool) {
 	store := operations.NewStore(db)
 	var enabled atomic.Bool
 	enabled.Store(true)
-	startAlibabaCacheRecoveryWorker(t, store, f, cloudFixtureTransport{endpoint, remote.Client().Transport}, &enabled)
+	startAlibabaCacheRecoveryWorker(t, store, f, transport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
-	input := operations.CacheRecoveryInput{Account: f.vendor, Region: f.region, CacheRecovery: provider.CacheRecovery{
-		SourceID: f.id, BackupID: backupID, Name: "restored-cache", CacheRecoveryPlacement: f.placement}}
 	submit := func(key string) operations.Operation {
 		t.Helper()
 		body, err := json.Marshal(input)
@@ -161,20 +173,13 @@ func testAlibabaCacheRecovery(t *testing.T, backupID string, cluster bool) {
 	}
 }
 
-func startAlibabaCacheRecoveryWorker(t *testing.T, store operations.Store, f *alibabaCacheCloneFixture, transport http.RoundTripper, enabled *atomic.Bool) {
+func startAlibabaCacheRecoveryWorker(t *testing.T, store operations.Store, f *alibabaCacheCloneFixture, transport http.RoundTripper, enabled *atomic.Bool) func() {
 	t.Helper()
 	worker, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
 		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
-			cfg := publiccloud.Config{AccountID: f.account, Regions: []string{f.region}, AccessKeyID: fixtureLaunchKey,
-				AccessKeySecret: fixtureLaunchSecret, SecurityToken: fixtureLaunchSession, AllowCacheBackup: f.classic != nil}
-			if enabled.Load() {
-				cfg.AlibabaCacheRecoveryTargets = map[string]publiccloud.AlibabaCacheRecoveryTarget{f.region: {
-					CacheRecoveryPlacement: f.placement, Password: fixtureAlibabaClonePassword,
-				}}
-			}
-			client, err := publiccloud.Connect(ctx, binding.Provider, cfg, transport)
+			client, err := publiccloud.Connect(ctx, binding.Provider, alibabaCacheRecoveryFixtureConfig(f, enabled.Load()), transport)
 			if err != nil {
 				return nil, err
 			}
@@ -184,7 +189,7 @@ func startAlibabaCacheRecoveryWorker(t *testing.T, store operations.Store, f *al
 			return client.InstanceOperator(), nil
 		})
 	}()
-	t.Cleanup(func() {
+	stop := sync.OnceFunc(func() {
 		cancel()
 		select {
 		case err := <-done:
@@ -195,4 +200,17 @@ func startAlibabaCacheRecoveryWorker(t *testing.T, store operations.Store, f *al
 			t.Error("cache recovery worker did not stop")
 		}
 	})
+	t.Cleanup(stop)
+	return stop
+}
+
+func alibabaCacheRecoveryFixtureConfig(f *alibabaCacheCloneFixture, enabled bool) publiccloud.Config {
+	cfg := publicCloudDispatchFixtureConfig(&f.vpcCreationFixture)
+	cfg.AllowCacheBackup = f.classic != nil
+	if enabled {
+		cfg.AlibabaCacheRecoveryTargets = map[string]publiccloud.AlibabaCacheRecoveryTarget{f.region: {
+			CacheRecoveryPlacement: f.placement, Password: fixtureAlibabaClonePassword,
+		}}
+	}
+	return cfg
 }

@@ -503,6 +503,13 @@ func (e *writeAuthorizationError) Error() string { return "provider write blocke
 
 func (e *writeAuthorizationError) Unwrap() error { return e.cause }
 
+func writeOutcomeUnknown(err error) error {
+	if _, blocked := errors.AsType[*writeAuthorizationError](err); blocked {
+		return err
+	}
+	return &provider.Failure{Kind: provider.OutcomeUnknown}
+}
+
 func (c *Client) checkRequestBeforeSend(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err

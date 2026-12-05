@@ -97,7 +97,7 @@ func (c *Client) prepareAlibabaDatabaseRecovery(ctx context.Context, region stri
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
 		var result struct{ DBInstanceId, RequestId string }
 		if err := c.writeRequestClient().alibabaRDSRPC(ctx, region, "CloneDBInstance", params, &result); err != nil {
-			return provider.LaunchReceipt{}, databaseRecoverySendError(err)
+			return provider.LaunchReceipt{}, writeOutcomeUnknown(err)
 		}
 		if !resourceID.MatchString(result.RequestId) || !provider.ValidDatabaseRecoveryInstanceID(c.name, engine, result.DBInstanceId) ||
 			result.DBInstanceId == spec.SourceID {

@@ -105,11 +105,8 @@ func (c *Client) prepareHuaweiCacheRecovery(ctx context.Context, scope provider.
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Auth-Token", c.profile.IAMToken)
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
-		if err := c.beforeWrite(ctx); err != nil {
-			return provider.LaunchReceipt{}, err
-		}
 		var result struct{ ID, Name, Status string }
-		if err := c.request(req.WithContext(ctx), &result); err != nil {
+		if err := c.writeRequestClient().request(req.WithContext(ctx), &result); err != nil {
 			return provider.LaunchReceipt{}, err
 		}
 		if !huaweiCacheImportTaskID.MatchString(result.ID) || result.Status == "" || (result.Name != input.Name && result.Name != target.Name) {

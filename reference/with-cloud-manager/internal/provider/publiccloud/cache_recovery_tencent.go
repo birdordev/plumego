@@ -59,14 +59,11 @@ func (c *Client) prepareTencentCacheRecovery(ctx context.Context, scope provider
 		return nil, err
 	}
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
-		if err := c.beforeWrite(ctx); err != nil {
-			return provider.LaunchReceipt{}, err
-		}
 		var result struct {
 			InstanceIds []string
 			RequestId   string
 		}
-		if err := c.tencent(ctx, "redis", scope.Region, "CloneInstances", "2018-04-12", body, &result); err != nil {
+		if err := c.writeRequestClient().tencent(ctx, "redis", scope.Region, "CloneInstances", "2018-04-12", body, &result); err != nil {
 			return provider.LaunchReceipt{}, err
 		}
 		if !resourceID.MatchString(result.RequestId) || len(result.InstanceIds) != 1 ||

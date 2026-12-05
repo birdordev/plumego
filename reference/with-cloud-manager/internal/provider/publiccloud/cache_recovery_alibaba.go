@@ -87,12 +87,11 @@ func (c *Client) prepareAlibabaCacheRecovery(ctx context.Context, scope provider
 		fields.Set("ShardCount", strconv.Itoa(source.ShardCount))
 	}
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
-		if err := c.beforeWrite(ctx); err != nil {
-			return provider.LaunchReceipt{}, err
-		}
 		var result struct{ Code, InstanceId, RequestId string }
-		err := c.alibabaForm(ctx, alibabaCacheEndpoint(scope.Region), action, "2015-01-01", fields, &result)
-		if err != nil || result.Code != "" || !resourceID.MatchString(result.RequestId) || result.InstanceId == spec.SourceID ||
+		if err := c.writeRequestClient().alibabaForm(ctx, alibabaCacheEndpoint(scope.Region), action, "2015-01-01", fields, &result); err != nil {
+			return provider.LaunchReceipt{}, writeOutcomeUnknown(err)
+		}
+		if result.Code != "" || !resourceID.MatchString(result.RequestId) || result.InstanceId == spec.SourceID ||
 			!provider.ValidCacheBackupSource(provider.AlibabaECS, result.InstanceId) {
 			return provider.LaunchReceipt{}, &provider.Failure{Kind: provider.OutcomeUnknown}
 		}
