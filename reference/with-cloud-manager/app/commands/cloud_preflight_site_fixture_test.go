@@ -51,7 +51,8 @@ func newSitePreflightFixture(t *testing.T, vendor, failure string) (*sitePreflig
 	if vendor == provider.Redfish {
 		p := cloud.RedfishProfile{Ref: "private-bmc-ref", Config: redfish.Config{
 			Endpoint: server.URL, UUID: fixtureRedfishUUID, Site: "lab-bmc", User: "readonly", Password: fixtureSitePassword, CAPEM: ca,
-			InventoryChassisHealth: f.redfishChassisProbe(),
+			InventoryChassisHealth:      f.redfishChassisProbe() && !f.redfishTemperatureProbe(),
+			InventoryChassisTemperature: f.redfishTemperatureProbe(),
 		}}
 		entry.Name, entry.CredentialRef, entry.ExpectedIdentity = "bmc", p.Ref, p.Identity()
 		entry.Region, entry.Kind, entry.MaxRequests = p.Site, provider.BareMetal, 5

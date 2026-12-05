@@ -31,18 +31,19 @@ type cloudPreflightManifest struct {
 }
 
 type cloudPreflightCase struct {
-	Name                     string                       `json:"name"`
-	Provider                 string                       `json:"provider"`
-	Account                  string                       `json:"account,omitempty"`
-	CredentialRef            string                       `json:"credential_ref,omitempty"`
-	ExpectedIdentity         string                       `json:"expected_identity"`
-	Region                   string                       `json:"region"`
-	Kind                     provider.Kind                `json:"kind"`
-	MinimumObjects           *int                         `json:"minimum_objects"`
-	MaxRequests              int                          `json:"max_requests"`
-	MismatchedCredentialCase string                       `json:"mismatched_credential_case,omitempty"`
-	Kubernetes               *kubernetesSitePreflightSpec `json:"kubernetes,omitempty"`
-	RedfishChassis           *redfishChassisPreflightSpec `json:"redfish_chassis,omitempty"`
+	Name                     string                           `json:"name"`
+	Provider                 string                           `json:"provider"`
+	Account                  string                           `json:"account,omitempty"`
+	CredentialRef            string                           `json:"credential_ref,omitempty"`
+	ExpectedIdentity         string                           `json:"expected_identity"`
+	Region                   string                           `json:"region"`
+	Kind                     provider.Kind                    `json:"kind"`
+	MinimumObjects           *int                             `json:"minimum_objects"`
+	MaxRequests              int                              `json:"max_requests"`
+	MismatchedCredentialCase string                           `json:"mismatched_credential_case,omitempty"`
+	Kubernetes               *kubernetesSitePreflightSpec     `json:"kubernetes,omitempty"`
+	RedfishChassis           *redfishChassisPreflightSpec     `json:"redfish_chassis,omitempty"`
+	RedfishTemperature       *redfishTemperaturePreflightSpec `json:"redfish_chassis_temperature,omitempty"`
 }
 
 func (c cloudPreflightCase) profileKey() string {
@@ -69,6 +70,7 @@ type cloudPreflightResult struct {
 	ProfileRevision     int64                              `json:"profile_credential_revision,omitempty"`
 	Kubernetes          *kubernetesSitePreflightResult     `json:"kubernetes,omitempty"`
 	RedfishChassis      *redfishChassisPreflightResult     `json:"redfish_chassis,omitempty"`
+	RedfishTemperature  *redfishChassisPreflightResult     `json:"redfish_chassis_temperature,omitempty"`
 }
 
 type cloudPreflightReport struct {
@@ -209,6 +211,7 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 		}
 		global := c.Kind == provider.DNSZone || c.Kind == provider.ObjectBucket
 		if !validPreflightProviderScope(c) || !c.validKubernetesScope(manifest.Version) || !c.validRedfishChassisScope(manifest.Version) ||
+			!c.validRedfishTemperatureScope(manifest.Version) ||
 			!models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
 			!releaseIdentifier(c.ExpectedIdentity) || !c.Kind.Valid() ||
 			global != (c.Region == provider.DNSGlobalScope) || c.MaxRequests < 2 || c.MaxRequests > c.requestLimit() ||
@@ -303,6 +306,9 @@ func checkCloudPreflight(ctx context.Context, selected preflightProfile, c cloud
 	if result.Issue == "" && !redfishChassisPreflightVerified(c.RedfishChassis, result.RedfishChassis, result.Objects) {
 		result.Issue = "minimum_redfish_chassis_coverage_not_met"
 	}
+	if result.Issue == "" && !redfishTemperaturePreflightVerified(c.RedfishTemperature, result.RedfishTemperature, result.Objects) {
+		result.Issue = "minimum_redfish_temperature_coverage_not_met"
+	}
 	result.Passed = result.Completed && result.Issue == ""
 	return result
 }
@@ -313,6 +319,9 @@ func probeCloudInventoryPreflight(ctx context.Context, selected preflightProfile
 	if c.RedfishChassis != nil && !selected.redfish.InventoryChassisHealth {
 		return "redfish_chassis_inventory_disabled"
 	}
+	if c.RedfishTemperature != nil && !selected.redfish.InventoryChassisTemperature {
+		return "redfish_temperature_inventory_disabled"
+	}
 	client, closeClient, err := selected.connect(ctx, c, transport, budget)
 	var issue string
 	if err != nil {
@@ -321,7 +330,7 @@ func probeCloudInventoryPreflight(ctx context.Context, selected preflightProfile
 		issue = string(provider.Unauthorized)
 	} else {
 		scope := provider.Scope{Provider: c.Provider, RemoteIdentity: c.ExpectedIdentity, Region: c.Region, Kind: c.Kind}
-		issue = scanCloudPreflight(ctx, client, scope, c.RedfishChassis, result)
+		issue = scanCloudPreflight(ctx, client, scope, c, result)
 	}
 	if closeClient != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -335,11 +344,11 @@ func probeCloudInventoryPreflight(ctx context.Context, selected preflightProfile
 }
 
 func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope provider.Scope,
-	chassisSpec *redfishChassisPreflightSpec, result *cloudPreflightResult,
+	entry cloudPreflightCase, result *cloudPreflightResult,
 ) string {
 	objects := make(map[[sha256.Size]byte]struct{})
 	cursors := make(map[[sha256.Size]byte]struct{})
-	var chassis redfishChassisPreflightResult
+	var chassis, temperature redfishChassisPreflightResult
 	for cursor := ""; ; {
 		if err := ctx.Err(); err != nil {
 			return preflightIssue(err)
@@ -354,11 +363,16 @@ func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope pr
 		result.Pages++
 		for _, item := range page.Objects {
 			key := sha256.Sum256([]byte(item.ID))
-			if chassisSpec != nil {
+			if entry.RedfishChassis != nil || entry.RedfishTemperature != nil {
 				if _, duplicate := objects[key]; duplicate {
 					return string(provider.InvalidResponse)
 				}
-				chassis.observe(chassisSpec, item)
+			}
+			if entry.RedfishChassis != nil {
+				chassis.observe(entry.RedfishChassis, item)
+			}
+			if entry.RedfishTemperature != nil {
+				temperature.observeTemperature(entry.RedfishTemperature, item)
 			}
 			objects[key] = struct{}{}
 		}
@@ -368,8 +382,11 @@ func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope pr
 		}
 		if page.Next == "" {
 			result.Completed = true
-			if chassisSpec != nil {
+			if entry.RedfishChassis != nil {
 				result.RedfishChassis = &chassis
+			}
+			if entry.RedfishTemperature != nil {
+				result.RedfishTemperature = &temperature
 			}
 			return ""
 		}

@@ -174,6 +174,7 @@ platform:
   redfish-chassis-health-alerts: independent-fan-and-power-supply-alerts-with-complete-coverage-required-for-downgrade-or-recovery
   redfish-chassis-temperature-inventory: optional-exclusive-chassis-modern-sensors-or-legacy-thermal-summary-with-history-and-csv
   redfish-chassis-temperature-alerts: independent-project-alerts-from-reported-sensor-health-with-complete-coverage-for-recovery
+  redfish-chassis-temperature-preflight: signed-account-owner-bound-coverage-with-per-system-sensor-and-celsius-reading-thresholds
   redfish-chassis-health-preflight: signed-account-owner-bound-coverage-and-per-system-component-thresholds
   redfish-physical-storage-alerts: independently-scoped-severity-with-conservative-recovery-and-signed-project-delivery
   redfish-hardware-alerts: current-complete-scan-and-asset-ownership-bound-warning-critical-and-recovery-notifications

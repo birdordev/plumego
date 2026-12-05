@@ -7,13 +7,19 @@ import (
 )
 
 const (
-	fixtureRack        = "/redfish/v1/Chassis/private-rack"
-	fixtureSharedRack  = "/redfish/v1/Chassis/private-shared-rack"
-	fixturePowerSerial = "private-power-serial"
+	fixtureRack              = "/redfish/v1/Chassis/private-rack"
+	fixtureSharedRack        = "/redfish/v1/Chassis/private-shared-rack"
+	fixturePowerSerial       = "private-power-serial"
+	fixtureTemperatures      = fixtureRack + "/Sensors"
+	fixtureTemperatureSensor = fixtureTemperatures + "/private-temperature-probe"
 )
 
 func (f *sitePreflightFixture) redfishChassisProbe() bool {
 	return strings.HasPrefix(f.failure, "session chassis")
+}
+
+func (f *sitePreflightFixture) redfishTemperatureProbe() bool {
+	return strings.HasPrefix(f.failure, "session chassis temperature")
 }
 
 func withFixtureChassis(body, chassis string) string {
@@ -29,6 +35,9 @@ func (f *sitePreflightFixture) serveRedfishChassis(w http.ResponseWriter, r *htt
 		document["@odata.type"] = "#Chassis.v1_27_0.Chassis"
 		document["Links"] = map[string]any{"ComputerSystems": []map[string]string{link("/redfish/v1/Systems/one")}}
 		document["Thermal"] = link(fixtureRack + "/Thermal")
+		if f.redfishTemperatureProbe() {
+			document["Sensors"] = link(fixtureTemperatures)
+		}
 		if f.failure != "session chassis missing power" {
 			document["Power"] = link(fixtureRack + "/Power")
 		}
@@ -47,6 +56,19 @@ func (f *sitePreflightFixture) serveRedfishChassis(w http.ResponseWriter, r *htt
 			status["Health"] = "Warning"
 		}
 		document["PowerSupplies"] = []map[string]any{{"MemberId": "1", "SerialNumber": fixturePowerSerial, "Status": status}}
+	case fixtureTemperatures:
+		document["@odata.type"] = "#SensorCollection.SensorCollection"
+		document["Members@odata.count"] = 1
+		document["Members"] = []map[string]string{link(fixtureTemperatureSensor)}
+	case fixtureTemperatureSensor:
+		document["@odata.type"] = "#Sensor.v1_0_0.Sensor"
+		if f.failure != "session chassis temperature unclassified" {
+			document["ReadingType"] = "Temperature"
+		}
+		if f.failure != "session chassis temperature missing reading" {
+			document["ReadingUnits"], document["Reading"] = "Cel", 87.4
+		}
+		document["Status"] = map[string]string{"State": "Enabled", "Health": "Warning"}
 	default:
 		return false
 	}

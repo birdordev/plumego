@@ -22,11 +22,8 @@ func (c cloudPreflightCase) validRedfishChassisScope(version int) bool {
 }
 
 func (r *redfishChassisPreflightResult) observe(spec *redfishChassisPreflightSpec, item provider.Object) {
-	if item.BareMetal == nil || item.Status == "absent" {
-		return
-	}
-	chassis := item.BareMetal.ChassisHealth
-	if chassis == nil || chassis.VerifiedChassis == 0 || chassis.UnverifiedChassis != 0 ||
+	chassis := exclusivePreflightChassis(item)
+	if chassis == nil ||
 		!completeChassisComponent(chassis.Fans, chassis.VerifiedChassis) ||
 		!completeChassisComponent(chassis.PowerSupplies, chassis.VerifiedChassis) {
 		return
@@ -35,6 +32,17 @@ func (r *redfishChassisPreflightResult) observe(spec *redfishChassisPreflightSpe
 	if chassis.Fans.Count >= spec.MinimumFansPerSystem && chassis.PowerSupplies.Count >= spec.MinimumPowerSuppliesPerSystem {
 		r.SystemsMeetingMinimums++
 	}
+}
+
+func exclusivePreflightChassis(item provider.Object) *provider.BareMetalChassisHealth {
+	if item.BareMetal == nil || item.Status == "absent" {
+		return nil
+	}
+	chassis := item.BareMetal.ChassisHealth
+	if chassis == nil || chassis.VerifiedChassis == 0 || chassis.UnverifiedChassis != 0 {
+		return nil
+	}
+	return chassis
 }
 
 func completeChassisComponent(component *provider.BareMetalComponentHealth, verifiedChassis int) bool {
@@ -46,7 +54,11 @@ func redfishChassisPreflightVerified(spec *redfishChassisPreflightSpec, result *
 	if spec == nil {
 		return result == nil
 	}
-	return result != nil && result.SystemsMeetingMinimums >= spec.MinimumCompleteSystems &&
-		result.SystemsMeetingMinimums <= result.SystemsWithCompleteCoverage &&
-		result.SystemsWithCompleteCoverage <= objects && objects <= provider.MaxPageObjects
+	return result.meetsMinimum(spec.MinimumCompleteSystems, objects)
+}
+
+func (r *redfishChassisPreflightResult) meetsMinimum(minimum, objects int) bool {
+	return r != nil && r.SystemsMeetingMinimums >= minimum &&
+		r.SystemsMeetingMinimums <= r.SystemsWithCompleteCoverage &&
+		r.SystemsWithCompleteCoverage <= objects && objects <= provider.MaxPageObjects
 }

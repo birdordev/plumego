@@ -56,7 +56,7 @@ func (m cloudPreflightManifest) matchesAccountBindings(bindings map[string]ident
 }
 
 func (c cloudPreflightCase) requiresAccountOwnership() bool {
-	return c.RedfishChassis != nil || c.hasSiteSnapshotProbes()
+	return c.RedfishChassis != nil || c.RedfishTemperature != nil || c.hasSiteSnapshotProbes()
 }
 
 func (m cloudPreflightManifest) requiresAccountOwnership() bool {

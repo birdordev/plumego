@@ -272,6 +272,7 @@
 | Redfish 风扇与电源模块告警 | TLS 夹具和 PostgreSQL 验证两类告警独立触发、升级、降级、恢复和结束监控。覆盖共享机箱、缺失或未知读数、凭据轮换、空集合、停止盘点、项目隔离及 API 和 CLI 筛选。通知写入失败时告警事务回滚，签名接收端返回 503 后以同一投递 ID 和正文重试。 |
 | Redfish 机箱温度盘点与告警 | `TestAcceptanceRedfishChassisTemperature` 覆盖现代集合分页、旧版内联数组、独立开启选项、共享机箱和无效链接拒绝。`TestAcceptanceRedfishTemperatureAlerts` 在 TLS 夹具和 PostgreSQL 18 验证资产、历史、普通与大批量 CSV、CLI、项目隔离及签名通知。已覆盖正常高温仅展示、告警升级、证据不完整时保持告警、确认恢复和空集合结案。现场 BMC 温度采证仍待实测。 |
 | Redfish 机箱签名预检 | TLS 夹具验证逐系统计数、共享机箱排除、未知或缺失读数、未开启采集时零请求和注销额度预留。PostgreSQL 与签名门禁验证账号归属及采证期间移交，拒绝缺失、低于门槛或计数矛盾的归档。现场 BMC 需按实际设备规格设定门槛并复验。 |
+| Redfish 温度签名预检 | `TestAcceptanceRedfishTemperaturePreflight` 验证独立采集、组合采集、逐系统的健康与摄氏读数门槛、共享机箱排除及会话清理预算。`TestAcceptanceSignedRedfishInventoryPreflight` 使用 PostgreSQL 18 和 TLS 夹具验证签名归档通过、缺失或计数矛盾被拒绝，以及共享授权与采证期间移交均无法产出有效温度证据。现场 BMC 的两轮签名结果仍待实测。 |
 | Redfish 物理盘健康告警 | Redfish TLS 与 PostgreSQL 验证整机健康时单独触发物理盘告警、部分观测下保留严重级别、完整证据降级和恢复、旧凭据观测保留告警、空盘或停用计划时监控结束，以及项目隔离。等级变更与发件箱一起回滚。签名接收端首次返回 503 后，验证同一投递 ID 和正文重试，并核对五条告警的触发与结案通知。 |
 | Redfish 裸金属电源 | 验证账号及 Worker 开关、同键重放、物理 UUID 互斥、审批撤销、错误目标拒绝、单次派发、回执丢失后只读续查、状态与发件箱同事务。PostgreSQL 和 TLS 夹具在 `applying` 后的动作信息读取中撤销审批或令租约失效，核对 BMC 收到零次 POST，并验证租约接管只读对账。实际 BMC 核对权限、ResetType 和访客优雅关机。 |
 | Redfish 一次性 PXE | 验证已关机才可修改、强 ETag、其他启动覆盖保护、授权和一次派发。覆盖 PATCH 回执丢失、412 冲突、重复配置、取消及终态事件。在派发登记后的设备读取中冻结恢复写入，核对 BMC 收到零次 PATCH。目标设备验证 BMC 条件更新、独立启动和一次性覆盖的消费行为。 |

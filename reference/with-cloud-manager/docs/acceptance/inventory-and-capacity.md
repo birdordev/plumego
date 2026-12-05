@@ -180,6 +180,24 @@ AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-
 
 将清单和报告按现有只读盘点门禁归档。签名验证重新核对采集数量、清单门槛和项目当前账号归属。用真实 BMC 运行两轮后，再按 [项目告警验收](../operations/project-operations.md#项目告警) 核对实际告警路由和通知。
 
+#### Redfish 温度覆盖验收
+
+在部署使用的只读 Redfish 私有配置中开启 `inventory_chassis_temperature`。在账号归属项目的版本 3 清单中，为该账号的 `bare-metal` 用例添加 `redfish_chassis_temperature`。同一用例可同时要求风扇及电源覆盖，两个结果分别统计。下面的门槛要求至少一台设备完整上报温度传感器健康，至少有两个在位传感器且其中至少一个有有效摄氏读数。
+
+```json
+{
+  "redfish_chassis_temperature": {
+    "minimum_complete_systems": 1,
+    "minimum_sensors_per_system": 2,
+    "minimum_measured_per_system": 1
+  }
+}
+```
+
+系统门槛支持 1 至 1,000，传感器门槛支持 1 至 512，读数门槛支持 0 至该用例的传感器门槛，省略时为 0。每台入选设备的所有关联机箱均须确认由它独占并上报温度清单，所有在位温度传感器均须报告已识别的健康状态，且传感器清单中没有仍待分类的成员。Warning 和 Critical 都计入健康状态覆盖。只有盘点接受的摄氏读数计入读数门槛。机箱实际数量、传感器与读数门槛按每台设备分别核对。
+
+执行 `cloud-manager preflight-cloud TENANT PROJECT < approved-redfish.json > redfish-preflight.json`。温度检查复用账号确认、会话注销和 `max_requests` 预算。报告的 `redfish_chassis_temperature` 只保存完整覆盖系统数和达标系统数。未开启采集时报告 `redfish_temperature_inventory_disabled`，覆盖数量不足时报告 `minimum_redfish_temperature_coverage_not_met`。采证期间发生账号移交、凭据轮换或恢复状态变化时，用例结果失效。按现有签名盘点门禁归档，用真实 BMC 运行两轮并保留批准清单、候选构建和签名结果。
+
 ### 自建 Kubernetes 和 K3s 的项目预检
 
 先登记和核验站点账号，再用 `CLOUD_MANAGER_CONTROLLER_PROFILES` 提供部署使用的私有配置映射。通过项目只读服务令牌执行版本 3 预检。清单固定站点、锚点 UID、完整 `gitVersion` 及允许采集的全部命名空间。`workload_probe` 支持 `list` 和 `watch`。`watch` 使用控制器的初次列举和订阅路径核对读权限。站点版本在工作负载读取前后各复核一次。 [Kubernetes 列举与订阅](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)

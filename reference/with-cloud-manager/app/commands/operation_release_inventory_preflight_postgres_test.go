@@ -159,11 +159,17 @@ func TestAcceptanceSignedRedfishInventoryPreflight(t *testing.T) {
 		verify(t, "cloud_preflight_account_bindings_unverified")
 		exec(`UPDATE cmp_cloud_accounts SET credential_ref=$1 WHERE tenant_id='lab' AND account_id='rack'`, entry.CredentialRef)
 	})
-	t.Run("机箱证据绑定账号归属", func(t *testing.T) {
-		bmc, chassisEntry, source := newSitePreflightFixture(t, provider.Redfish, "session chassis")
+	checkChassisEvidence := func(t *testing.T, mode string, temperature bool) {
+		bmc, chassisEntry, source := newSitePreflightFixture(t, provider.Redfish, mode)
 		chassisEntry.Account = entry.Account
 		chassisEntry.MaxRequests = 11
-		chassisEntry.RedfishChassis = fixtureRedfishChassisSpec()
+		coverage := func(result *cloudPreflightResult) **redfishChassisPreflightResult { return &result.RedfishChassis }
+		if temperature {
+			chassisEntry.RedfishTemperature = fixtureRedfishTemperatureSpec()
+			coverage = func(result *cloudPreflightResult) **redfishChassisPreflightResult { return &result.RedfishTemperature }
+		} else {
+			chassisEntry.RedfishChassis = fixtureRedfishChassisSpec()
+		}
 		var chassisProfile cloud.RedfishProfile
 		if err := cloud.LoadPrivateProfile(source, &chassisProfile); err != nil {
 			t.Fatal(err)
@@ -189,7 +195,8 @@ func TestAcceptanceSignedRedfishInventoryPreflight(t *testing.T) {
 				t.Fatalf("机箱预检的项目绑定结果不符，错误 %v，报告 %s", err, &output)
 			}
 			if strings.Contains(output.String(), fixturePowerSerial) || strings.Contains(output.String(), fixtureSessionToken) ||
-				strings.Contains(output.String(), fixtureRack) || strings.Contains(output.String(), "private-node-one") {
+				strings.Contains(output.String(), fixtureRack) || strings.Contains(output.String(), "private-node-one") ||
+				strings.Contains(output.String(), "87.4") {
 				t.Fatal("机箱报告泄露了组件标识、管理路径、主机名或会话凭据")
 			}
 			return report
@@ -202,7 +209,8 @@ func TestAcceptanceSignedRedfishInventoryPreflight(t *testing.T) {
 		report.BuildRevision = f.policy.Revision
 		f.policy.Until = report.FinishedAt
 		server = serveReleaseFixture(t, f, wire)
-		evidence := report.Cases[0].RedfishChassis
+		result := coverage(&report.Cases[0])
+		evidence := *result
 		if evidence == nil || evidence.SystemsWithCompleteCoverage != 1 || evidence.SystemsMeetingMinimums != 1 {
 			t.Fatalf("应有一台服务器具备完整机箱证据，实际 %+v", evidence)
 		}
@@ -210,11 +218,11 @@ func TestAcceptanceSignedRedfishInventoryPreflight(t *testing.T) {
 		verify(t, "")
 
 		for _, incorrect := range []*redfishChassisPreflightResult{nil, {}, {SystemsWithCompleteCoverage: 3, SystemsMeetingMinimums: 1}} {
-			report.Cases[0].RedfishChassis = incorrect
+			*result = incorrect
 			writeInventoryPreflightArchive(t, &f, chassisManifest, report)
 			verify(t, "cloud_preflight_cases_unverified")
 		}
-		report.Cases[0].RedfishChassis = evidence
+		*result = evidence
 		writeInventoryPreflightArchive(t, &f, chassisManifest, report)
 
 		reads := 0
@@ -234,6 +242,12 @@ func TestAcceptanceSignedRedfishInventoryPreflight(t *testing.T) {
 			t.Fatalf("预检期间移交账号后，采证结果未撤销，错误 %v，报告 %s", err, &changed)
 		}
 		verify(t, "cloud_preflight_account_bindings_unverified")
+	}
+	t.Run("机箱证据绑定账号归属", func(t *testing.T) {
+		checkChassisEvidence(t, "session chassis", false)
+	})
+	t.Run("温度证据绑定账号归属", func(t *testing.T) {
+		checkChassisEvidence(t, "session chassis temperature", true)
 	})
 }
 

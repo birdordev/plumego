@@ -120,6 +120,8 @@ cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC
 
 普通和大批量 CSV 可用 `kind=bare-metal&include_chassis_temperature=true` 追加温度列。控制台在裸金属导出时自动请求该选项。升级时先运行数据库迁移并升级 API，再切换控制台。温度告警使用 BMC 上报的健康状态，摄氏读数供查看和导出。 [项目告警](../operations/project-operations.md#项目告警)
 
+账号归属项目可用 `preflight-cloud` 按每台设备的传感器数量和有效摄氏读数门槛采集签名证据。 [温度覆盖验收](../acceptance/inventory-and-capacity.md#redfish-温度覆盖验收)
+
 ```sh
 cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-chassis-temperature
 cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-chassis-temperature --output temperatures.csv

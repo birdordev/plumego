@@ -170,6 +170,7 @@ func cloudPreflightCaseVerified(expected cloudPreflightCase, actual cloudPreflig
 	return actual.Name == expected.Name && actual.Provider == expected.Provider && actual.Region == expected.Region && actual.Kind == expected.Kind &&
 		kubernetesSitePreflightVerified(expected.Kubernetes, actual.Kubernetes) &&
 		redfishChassisPreflightVerified(expected.RedfishChassis, actual.RedfishChassis, actual.Objects) &&
+		redfishTemperaturePreflightVerified(expected.RedfishTemperature, actual.RedfishTemperature, actual.Objects) &&
 		actual.Completed && actual.Passed && actual.Issue == "" && actual.MinimumObjects == *expected.MinimumObjects &&
 		actual.MaxRequests == expected.MaxRequests && actual.Requests <= expected.MaxRequests && actual.Pages > 0 && actual.Pages < actual.Requests &&
 		actual.Objects >= *expected.MinimumObjects && actual.Objects <= min(maxPreflightObjects, actual.Pages*provider.MaxPageObjects)
