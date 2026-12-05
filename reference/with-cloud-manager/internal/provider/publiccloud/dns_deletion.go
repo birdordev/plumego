@@ -29,7 +29,7 @@ func (c *Client) PrepareDNSRecordDeletion(ctx context.Context, scope provider.Sc
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	return func(ctx context.Context) (string, error) {
-		return c.deleteDNSRecord(ctx, target)
+		return c.writeRequestClient().deleteDNSRecord(ctx, target)
 	}, nil
 }
 

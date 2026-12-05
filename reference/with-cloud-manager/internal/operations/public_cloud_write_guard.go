@@ -35,6 +35,8 @@ func checksPublicCloudWriteAtSend(kind provider.Kind, action string) bool {
 		return action == "create-security-group-rule" || action == revokeSecurityRule
 	case provider.ElasticIP:
 		return action == createElasticIP || action == releaseElasticIP || isElasticIPBinding(action)
+	case provider.DNSZone:
+		return isDNSRecordMutation(action)
 	default:
 		return false
 	}

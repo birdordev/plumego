@@ -45,15 +45,15 @@ func (c *Client) PrepareDNSRecordCreation(ctx context.Context, scope provider.Sc
 	switch c.name {
 	case provider.TencentCVM:
 		return func(ctx context.Context) (provider.LaunchReceipt, error) {
-			return c.createTencentDNSRecord(ctx, zone, spec, dnsCreationMarker(operation))
+			return c.writeRequestClient().createTencentDNSRecord(ctx, zone, spec, dnsCreationMarker(operation))
 		}, nil
 	case provider.AlibabaECS:
 		return func(ctx context.Context) (provider.LaunchReceipt, error) {
-			return c.createAlibabaDNSRecord(ctx, zone, spec)
+			return c.writeRequestClient().createAlibabaDNSRecord(ctx, zone, spec)
 		}, nil
 	case provider.HuaweiECS:
 		return func(ctx context.Context) (provider.LaunchReceipt, error) {
-			return c.createHuaweiDNSRecord(ctx, zone, spec, dnsCreationMarker(operation))
+			return c.writeRequestClient().createHuaweiDNSRecord(ctx, zone, spec, dnsCreationMarker(operation))
 		}, nil
 	default:
 		return nil, &provider.Failure{Kind: provider.Unsupported}

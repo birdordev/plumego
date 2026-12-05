@@ -27,13 +27,14 @@ func (c *Client) PrepareDNSRecordUpdate(ctx context.Context, scope provider.Scop
 		return nil, err
 	}
 	return func(ctx context.Context) (string, error) {
-		switch c.name {
+		writer := c.writeRequestClient()
+		switch writer.name {
 		case provider.TencentCVM:
-			return c.updateTencentDNSRecord(ctx, change)
+			return writer.updateTencentDNSRecord(ctx, change)
 		case provider.AlibabaECS:
-			return c.updateAlibabaDNSRecord(ctx, change)
+			return writer.updateAlibabaDNSRecord(ctx, change)
 		case provider.HuaweiECS:
-			return c.updateHuaweiDNSRecord(ctx, change)
+			return writer.updateHuaweiDNSRecord(ctx, change)
 		default:
 			return "", &provider.Failure{Kind: provider.Unsupported}
 		}
