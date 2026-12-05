@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	cloudmanager "with-cloud-manager/app"
+	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
@@ -97,4 +99,48 @@ func assertFixtureDispatchBlockedAtSend(t *testing.T, db *sql.DB, id string, con
 		t.Fatal("未在派发登记后触发权限变化")
 	}
 	assertFixtureDispatchBlocked(t, db, id, 0, writes)
+}
+
+func publicCloudDispatchFixtureConfig(f *vpcCreationFixture) publiccloud.Config {
+	config := publiccloud.Config{AccountID: f.account, Regions: []string{f.region}}
+	if f.vendor == provider.HuaweiECS {
+		config.ProjectID, config.IAMToken = fixtureHuaweiProject, fixtureHuaweiIAM
+	} else {
+		config.AccessKeyID, config.AccessKeySecret, config.SecurityToken = fixtureLaunchKey, fixtureLaunchSecret, fixtureLaunchSession
+	}
+	return config
+}
+
+func openCloudDispatchFixture(t *testing.T) *sql.DB {
+	t.Helper()
+	db := dbtest.Open(t)
+	if err := cloudmanager.MigrateCloudManager(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func approveAndAssertCloudWriteBlockedAtSend(t *testing.T, db *sql.DB, op operations.Operation, reviewer string,
+	connect operations.ConnectBudgetedOperator, writes func() int32,
+) {
+	t.Helper()
+	scope := identity.Scope{Tenant: "tenant", Project: "project"}
+	if _, err := operations.NewStore(db).Approve(t.Context(), reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
+		t.Fatal(err)
+	}
+	assertFixtureDispatchBlockedAtSend(t, db, op.ID, connect, writes, func(ctx context.Context) error {
+		switch op.Account {
+		case provider.TencentCVM:
+			_, err := db.ExecContext(ctx, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
+				WHERE (tenant_id,account_id)=('tenant',$1)`, op.Account)
+			return err
+		case provider.AlibabaECS:
+			_, err := db.ExecContext(ctx, `UPDATE cmp_account_operation_rollouts SET revision=revision+1,rules='[]'
+				WHERE (tenant_id,account_id)=('tenant',$1)`, op.Account)
+			return err
+		default:
+			_, err := operations.NewStore(db).FreezeRecoveryDispatch(ctx, "fixture/late-cloud-write-freeze")
+			return err
+		}
+	})
 }

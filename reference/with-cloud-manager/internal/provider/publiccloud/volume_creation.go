@@ -28,7 +28,7 @@ func (c *Client) PrepareVolumeCreation(_ context.Context, scope provider.Scope, 
 		(c.name == provider.HuaweiECS && spec.Encrypted && !huaweiResourceID.MatchString(c.profile.HuaweiVolumeKMSKeyID)) {
 		return nil, &provider.Failure{Kind: provider.CreationBlocked}
 	}
-	return c.writeRequestClient().prepareVolumeOrder(scope, volumeOrder{spec: spec, tagKey: volumeCreationTag}, token), nil
+	return c.prepareVolumeOrder(scope, volumeOrder{spec: spec, tagKey: volumeCreationTag}, token), nil
 }
 
 func (c *Client) FindCreatedVolume(ctx context.Context, scope provider.Scope, spec provider.VolumeSpec, token, id string) (provider.Object, error) {

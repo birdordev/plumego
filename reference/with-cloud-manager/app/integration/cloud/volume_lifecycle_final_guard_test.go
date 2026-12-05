@@ -8,7 +8,6 @@ import (
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
-	"with-cloud-manager/internal/provider/publiccloud"
 )
 
 func TestAcceptanceVolumeLifecycleRejectsLateAuthorizationChanges(t *testing.T) {
@@ -28,7 +27,7 @@ func TestAcceptanceVolumeLifecycleRejectsLateAuthorizationChanges(t *testing.T) 
 
 func verifyVolumeCreationBlockedAtSend(t *testing.T) {
 	t.Helper()
-	db := openVolumeDispatchFixture(t)
+	db := openCloudDispatchFixture(t)
 	f := &volumeCreationFixture{vpcCreationFixture: vpcCreationFixture{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou"},
 		zone: "ap-guangzhou-2", class: "CLOUD_SSD", firstID: "disk-first"}
 	seedSnapshotDeletion(t, db, &snapshotDeletionFixture{vendor: f.vendor, region: f.region, volume: "fixture-source",
@@ -47,9 +46,9 @@ func verifyVolumeCreationBlockedAtSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	transport := cloudDispatchFixtureTransport(t, func(w http.ResponseWriter, r *http.Request) { f.serveVolume(t, w, r) })
-	config := volumeDispatchFixtureConfig(&f.vpcCreationFixture)
+	config := publicCloudDispatchFixtureConfig(&f.vpcCreationFixture)
 	config.VolumeCreateMaxGiB = 100
-	verifyVolumeWriteBlockedAtSend(t, db, op, volumeCreateReviewer, cloudDispatchFixtureConnector(config, transport), f.sends.Load)
+	approveAndAssertCloudWriteBlockedAtSend(t, db, op, volumeCreateReviewer, cloudDispatchFixtureConnector(config, transport), f.sends.Load)
 	var recorded bool
 	err = db.QueryRowContext(t.Context(), `SELECT provider_resource_id<>'' FROM cmp_network_intents WHERE operation_id=$1`, op.ID).Scan(&recorded)
 	if err != nil || recorded {
@@ -59,7 +58,7 @@ func verifyVolumeCreationBlockedAtSend(t *testing.T) {
 
 func verifyVolumeResizeBlockedAtSend(t *testing.T) {
 	t.Helper()
-	db := openVolumeDispatchFixture(t)
+	db := openCloudDispatchFixture(t)
 	f := &volumeResizeFixture{vpcCreationFixture: vpcCreationFixture{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou"},
 		id: "d-fixture", snapshot: "s-fixture", available: "Available", resizing: "Expanding"}
 	seedVolumeLifecycleDisk(t, db, f, false)
@@ -71,15 +70,15 @@ func verifyVolumeResizeBlockedAtSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	transport := cloudDispatchFixtureTransport(t, func(w http.ResponseWriter, r *http.Request) { f.serveResize(t, w, r) })
-	config := volumeDispatchFixtureConfig(&f.vpcCreationFixture)
+	config := publicCloudDispatchFixtureConfig(&f.vpcCreationFixture)
 	config.AllowVolumeResize = true
-	verifyVolumeWriteBlockedAtSend(t, db, op, volumeResizeReviewer, cloudDispatchFixtureConnector(config, transport), f.sendCount.Load)
+	approveAndAssertCloudWriteBlockedAtSend(t, db, op, volumeResizeReviewer, cloudDispatchFixtureConnector(config, transport), f.sendCount.Load)
 	assertVolumeLifecycleDiskRetained(t, db, f)
 }
 
 func verifyVolumeReleaseBlockedAtSend(t *testing.T) {
 	t.Helper()
-	db := openVolumeDispatchFixture(t)
+	db := openCloudDispatchFixture(t)
 	f := &volumeReleaseFixture{volumeResizeFixture: volumeResizeFixture{
 		vpcCreationFixture: vpcCreationFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4"},
 		id:                 "30000000-0000-4000-8000-000000000010", snapshot: "40000000-0000-4000-8000-000000000010", available: "available",
@@ -93,20 +92,10 @@ func verifyVolumeReleaseBlockedAtSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	transport := cloudDispatchFixtureTransport(t, func(w http.ResponseWriter, r *http.Request) { f.serveRelease(t, w, r) })
-	config := volumeDispatchFixtureConfig(&f.vpcCreationFixture)
+	config := publicCloudDispatchFixtureConfig(&f.vpcCreationFixture)
 	config.AllowVolumeRelease = true
-	verifyVolumeWriteBlockedAtSend(t, db, op, volumeResizeReviewer, cloudDispatchFixtureConnector(config, transport), f.sendCount.Load)
+	approveAndAssertCloudWriteBlockedAtSend(t, db, op, volumeResizeReviewer, cloudDispatchFixtureConnector(config, transport), f.sendCount.Load)
 	assertVolumeLifecycleDiskRetained(t, db, &f.volumeResizeFixture)
-}
-
-func volumeDispatchFixtureConfig(f *vpcCreationFixture) publiccloud.Config {
-	config := publiccloud.Config{AccountID: f.account, Regions: []string{f.region}}
-	if f.vendor == provider.HuaweiECS {
-		config.ProjectID, config.IAMToken = fixtureHuaweiProject, fixtureHuaweiIAM
-	} else {
-		config.AccessKeyID, config.AccessKeySecret, config.SecurityToken = fixtureLaunchKey, fixtureLaunchSecret, fixtureLaunchSession
-	}
-	return config
 }
 
 func seedVolumeLifecycleDisk(t *testing.T, db *sql.DB, f *volumeResizeFixture, withoutSnapshot bool) {

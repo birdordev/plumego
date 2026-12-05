@@ -23,13 +23,14 @@ func volumeOrderMarker(scope provider.Scope, tagKey, token string) string {
 func (c *Client) prepareVolumeOrder(scope provider.Scope, order volumeOrder, token string) func(context.Context) (provider.LaunchReceipt, error) {
 	order.marker = volumeOrderMarker(scope, order.tagKey, token)
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
+		sender := c.writeRequestClient()
 		switch c.name {
 		case provider.TencentCVM:
-			return c.orderTencentVolume(ctx, scope.Region, order, token)
+			return sender.orderTencentVolume(ctx, scope.Region, order, token)
 		case provider.AlibabaECS:
-			return c.orderAlibabaVolume(ctx, scope.Region, order, token)
+			return sender.orderAlibabaVolume(ctx, scope.Region, order, token)
 		default:
-			return c.orderHuaweiVolume(ctx, scope.Region, order)
+			return sender.orderHuaweiVolume(ctx, scope.Region, order)
 		}
 	}
 }

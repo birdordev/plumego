@@ -31,7 +31,13 @@ const fixtureRestoreTag = "plumego-cmp-restore"
 const fixtureRestoreName = "restored-volume"
 
 func TestAcceptancePublicCloudSnapshotRestore(t *testing.T) {
-	fixtures := []*snapshotRestoreFixture{
+	for _, fixture := range snapshotRestoreFixtures() {
+		t.Run(fixture.source.vendor+"/"+fixture.source.class, func(t *testing.T) { testPublicCloudSnapshotRestore(t, fixture) })
+	}
+}
+
+func snapshotRestoreFixtures() []*snapshotRestoreFixture {
+	return []*snapshotRestoreFixture{
 		{source: snapshotDeletionFixture{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou",
 			volume: "disk-fixture", id: "snap-fixture", class: "PRIVATE_SNAPSHOT"},
 			zone: "ap-guangzhou-2", diskType: "CLOUD_SSD", id: "disk-restored", encrypted: true, loseReceipt: true},
@@ -44,9 +50,6 @@ func TestAcceptancePublicCloudSnapshotRestore(t *testing.T) {
 		{source: snapshotDeletionFixture{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4",
 			volume: "30000000-0000-4000-8000-000000000010", id: "40000000-0000-4000-8000-000000000010", class: "standard"},
 			zone: "cn-north-4a", diskType: "GPSSD", id: "50000000-0000-4000-8000-000000000010", encrypted: true},
-	}
-	for _, fixture := range fixtures {
-		t.Run(fixture.source.vendor+"/"+fixture.source.class, func(t *testing.T) { testPublicCloudSnapshotRestore(t, fixture) })
 	}
 }
 

@@ -44,13 +44,14 @@ func (c *Client) PrepareSnapshotCreation(ctx context.Context, scope provider.Sco
 	}
 	marker := snapshotMarker(scope, token)
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
+		sender := c.writeRequestClient()
 		switch c.name {
 		case provider.TencentCVM:
-			return c.createTencentSnapshot(ctx, scope.Region, spec, marker)
+			return sender.createTencentSnapshot(ctx, scope.Region, spec, marker)
 		case provider.AlibabaECS:
-			return c.createAlibabaSnapshot(ctx, scope.Region, spec, token, marker)
+			return sender.createAlibabaSnapshot(ctx, scope.Region, spec, token, marker)
 		default:
-			return c.createHuaweiSnapshot(ctx, scope.Region, spec, marker, attached)
+			return sender.createHuaweiSnapshot(ctx, scope.Region, spec, marker, attached)
 		}
 	}, nil
 }

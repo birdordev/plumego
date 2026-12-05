@@ -30,15 +30,19 @@ import (
 )
 
 func TestAcceptancePublicCloudSnapshotDeletion(t *testing.T) {
-	for _, f := range []*snapshotDeletionFixture{
+	for _, f := range snapshotDeletionFixtures() {
+		t.Run(f.vendor+"/"+f.class, func(t *testing.T) { testPublicCloudSnapshotDeletion(t, f) })
+	}
+}
+
+func snapshotDeletionFixtures() []*snapshotDeletionFixture {
+	return []*snapshotDeletionFixture{
 		{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou", volume: "disk-fixture", id: "snap-fixture", class: "PRIVATE_SNAPSHOT"},
 		{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou", volume: "d-fixture", id: "s-fixture", class: "standard"},
 		{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4", class: "flash",
 			volume: "30000000-0000-4000-8000-000000000010", id: "40000000-0000-4000-8000-000000000010"},
 		{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4", class: "standard",
 			volume: "30000000-0000-4000-8000-000000000010", id: "40000000-0000-4000-8000-000000000010"},
-	} {
-		t.Run(f.vendor+"/"+f.class, func(t *testing.T) { testPublicCloudSnapshotDeletion(t, f) })
 	}
 }
 

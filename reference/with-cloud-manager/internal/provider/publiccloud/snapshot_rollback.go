@@ -32,7 +32,7 @@ func (c *Client) PrepareSnapshotRollback(ctx context.Context, scope provider.Sco
 		return nil, &provider.Failure{Kind: provider.DeletionBlocked}
 	}
 	return func(ctx context.Context) (string, error) {
-		return c.rollbackSnapshot(ctx, scope.Region, target)
+		return c.writeRequestClient().rollbackSnapshot(ctx, scope.Region, target)
 	}, nil
 }
 

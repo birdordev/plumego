@@ -29,16 +29,7 @@ import (
 const fixtureRollbackReceipt = "fixture-rollback-request"
 
 func TestAcceptancePublicCloudSnapshotRollback(t *testing.T) {
-	fixtures := []snapshotDeletionFixture{
-		{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou", volume: "disk-fixture", id: "snap-fixture", class: "PRIVATE_SNAPSHOT"},
-		{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou", volume: "d-fixture", id: "s-fixture", class: "standard"},
-		{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4",
-			volume: "30000000-0000-4000-8000-000000000010", id: "40000000-0000-4000-8000-000000000010", class: "flash"},
-		{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4",
-			volume: "30000000-0000-4000-8000-000000000010", id: "40000000-0000-4000-8000-000000000010", class: "standard"},
-	}
-	for i := range fixtures {
-		source := &fixtures[i]
+	for _, source := range snapshotDeletionFixtures() {
 		t.Run(source.vendor+"/"+source.class, func(t *testing.T) { testPublicCloudSnapshotRollback(t, source, false) })
 		if source.vendor == provider.HuaweiECS && source.class == "standard" {
 			t.Run(source.vendor+"/standard-job-failed", func(t *testing.T) { testPublicCloudSnapshotRollback(t, source, true) })
@@ -67,9 +58,7 @@ func testPublicCloudSnapshotRollback(t *testing.T, source *snapshotDeletionFixtu
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &snapshotRollbackFixture{source: source}
-	f.snapshots.source.vendor, f.snapshots.source.region = source.vendor, source.region
-	f.snapshots.source.volume, f.snapshots.source.id, f.snapshots.source.class = source.volume, source.id, source.class
+	f := newSnapshotRollbackFixture(source)
 	cloud := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host == "sts.tencentcloudapi.com" || r.Host == "sts.aliyuncs.com" || r.Host == "iam.myhuaweicloud.com" {
 			identityFixture.serve(t, w, r)
@@ -300,6 +289,13 @@ type snapshotRollbackFixture struct {
 	attached  atomic.Bool
 	writes    atomic.Int32
 	jobState  atomic.Int32
+}
+
+func newSnapshotRollbackFixture(source *snapshotDeletionFixture) *snapshotRollbackFixture {
+	f := &snapshotRollbackFixture{source: source}
+	f.snapshots.source.vendor, f.snapshots.source.region = source.vendor, source.region
+	f.snapshots.source.volume, f.snapshots.source.id, f.snapshots.source.class = source.volume, source.id, source.class
+	return f
 }
 
 func (f *snapshotRollbackFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) bool {

@@ -36,7 +36,7 @@ func (c *Client) PrepareSnapshotDeletion(ctx context.Context, scope provider.Sco
 		return nil, &provider.Failure{Kind: provider.DeletionBlocked}
 	}
 	return func(ctx context.Context) (string, error) {
-		return c.deleteSnapshot(ctx, scope.Region, target)
+		return c.writeRequestClient().deleteSnapshot(ctx, scope.Region, target)
 	}, nil
 }
 

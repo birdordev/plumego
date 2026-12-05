@@ -37,17 +37,21 @@ const (
 )
 
 func TestAcceptancePublicCloudSnapshotCreation(t *testing.T) {
-	for _, f := range []*snapshotCreationFixture{
+	for _, f := range snapshotCreationFixtures() {
+		t.Run(f.vendor+f.mode, func(t *testing.T) {
+			testPublicCloudSnapshotCreation(t, f)
+		})
+	}
+}
+
+func snapshotCreationFixtures() []*snapshotCreationFixture {
+	return []*snapshotCreationFixture{
 		{vendor: provider.TencentCVM, account: "100000000001", region: "ap-guangzhou", volume: "disk-fixture", id: "snap-fixture"},
 		{vendor: provider.AlibabaECS, account: "1000000000000002", region: "cn-hangzhou", volume: "d-fixture", id: "s-fixture"},
 		{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4", mode: "v2",
 			volume: "30000000-0000-4000-8000-000000000010", id: "40000000-0000-4000-8000-000000000010"},
 		{vendor: provider.HuaweiECS, account: "1234567890abcdef1234567890abcdef", region: "cn-north-4", mode: "v5",
 			volume: "30000000-0000-4000-8000-000000000010", id: "40000000-0000-4000-8000-000000000010"},
-	} {
-		t.Run(f.vendor+f.mode, func(t *testing.T) {
-			testPublicCloudSnapshotCreation(t, f)
-		})
 	}
 }
 

@@ -1,13 +1,10 @@
 package cloudtest
 
 import (
-	"context"
 	"database/sql"
 	"net/http"
 	"testing"
 
-	cloudmanager "with-cloud-manager/app"
-	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
@@ -27,7 +24,7 @@ func TestAcceptanceVolumeAttachmentRejectsLateAuthorizationChanges(t *testing.T)
 
 func verifyVolumeAttachmentBlockedAtSend(t *testing.T, target rolloutPowerTarget, action string) {
 	t.Helper()
-	db := openVolumeDispatchFixture(t)
+	db := openCloudDispatchFixture(t)
 	f := target.fixture()
 	attached := action == "detach-volume"
 	f.volumeAttached.Store(attached)
@@ -56,7 +53,7 @@ func verifyVolumeAttachmentBlockedAtSend(t *testing.T, target rolloutPowerTarget
 		config.AccessKeyID, config.AccessKeySecret, config.SecurityToken = f.key, f.secret, f.session
 	}
 	transport := cloudDispatchFixtureTransport(t, func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) })
-	verifyVolumeWriteBlockedAtSend(t, db, op, managementReviewerToken, cloudDispatchFixtureConnector(config, transport), f.volumeWrites.Load)
+	approveAndAssertCloudWriteBlockedAtSend(t, db, op, managementReviewerToken, cloudDispatchFixtureConnector(config, transport), f.volumeWrites.Load)
 	if f.volumeAttached.Load() != attached {
 		t.Fatal("拦截后远端挂载关系发生改变")
 	}
@@ -94,38 +91,4 @@ func seedVolumeRelationship(t *testing.T, db *sql.DB, f *powerFixture, attached 
 				AND (s.account_id,s.region,s.kind,o.external_id)=($1,$2,'instance',$3)`,
 			f.provider, f.region, f.instance, f.volumeID())
 	}
-}
-
-func openVolumeDispatchFixture(t *testing.T) *sql.DB {
-	t.Helper()
-	db := dbtest.Open(t)
-	if err := cloudmanager.MigrateCloudManager(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	return db
-}
-
-func verifyVolumeWriteBlockedAtSend(t *testing.T, db *sql.DB, op operations.Operation, reviewer string,
-	connect operations.ConnectBudgetedOperator, writes func() int32,
-) {
-	t.Helper()
-	scope := identity.Scope{Tenant: "tenant", Project: "project"}
-	if _, err := operations.NewStore(db).Approve(t.Context(), reviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
-		t.Fatal(err)
-	}
-	assertFixtureDispatchBlockedAtSend(t, db, op.ID, connect, writes, func(ctx context.Context) error {
-		switch op.Account {
-		case provider.TencentCVM:
-			_, err := db.ExecContext(ctx, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
-				WHERE (tenant_id,account_id)=('tenant',$1)`, op.Account)
-			return err
-		case provider.AlibabaECS:
-			_, err := db.ExecContext(ctx, `UPDATE cmp_account_operation_rollouts SET revision=revision+1,rules='[]'
-				WHERE (tenant_id,account_id)=('tenant',$1)`, op.Account)
-			return err
-		default:
-			_, err := operations.NewStore(db).FreezeRecoveryDispatch(ctx, "fixture/late-volume-freeze")
-			return err
-		}
-	})
 }
