@@ -4,7 +4,8 @@ import ts from 'typescript'
 import { appFeatureEntrypoints, featureEntrypoints } from './feature-entrypoints.mjs'
 import { firstImportCycle } from './import-cycles.mjs'
 import { canImport, importPathViolation, sourceArea } from './import-policy.mjs'
-import { moduleReferences } from './module-references.mjs'
+import { consoleSourceFiles, moduleReferences } from './module-references.mjs'
+import { consoleImportResolver, loadsRuntimeModule, modulePath } from './resolve-import.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const source = resolve(root, 'src')
@@ -16,7 +17,7 @@ const project = ts.getParsedCommandLineOfConfigFile(config, {}, {
   },
 })
 
-const resolutionCache = ts.createModuleResolutionCache(root, (path) => path, project.options)
+const resolveImport = await consoleImportResolver(root, project.options)
 const runtimeImports = new Map()
 let violations = 0
 
@@ -29,7 +30,7 @@ for (const entry of [...featureEntrypoints, ...appFeatureEntrypoints]) {
   if (!ts.sys.fileExists(resolve(source, 'features', entry))) report(`module entry does not exist: ${entry}`)
 }
 
-for (const file of project.fileNames) {
+for (const file of consoleSourceFiles(source)) {
   const from = sourceArea(source, file)
   if (!from) continue
   const parsed = ts.createSourceFile(file, ts.sys.readFile(file), ts.ScriptTarget.Latest, true)
@@ -42,14 +43,13 @@ for (const file of project.fileNames) {
       continue
     }
 
-    const { resolvedModule } = ts.resolveModuleName(name, file, project.options, ts.sys, resolutionCache)
-    const dependency = resolvedModule?.resolvedFileName
+    const dependency = await resolveImport(name, file, kind)
     const target = dependency && sourceArea(source, dependency)
-    const pathViolation = importPathViolation(from, target, name)
+    const pathViolation = importPathViolation(from, target, modulePath(name))
     if (pathViolation) report(`${location} import "${name}" ${pathViolation}`)
     if (!target) continue
     if (!canImport(from, target, kind)) report(`${location} import "${name}" crosses a module boundary`)
-    if (kind === 'static') dependencies.push(dependency)
+    if (kind === 'static' && loadsRuntimeModule(name)) dependencies.push(dependency)
   }
 }
 

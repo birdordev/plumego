@@ -17,6 +17,7 @@ export function sourceArea(source, file) {
 
 export function importPathViolation(from, to, name) {
   if (name.startsWith('/')) return 'uses a root-relative path; use the @/ alias'
+  if (name.includes('\\')) return 'must use forward slashes in module paths'
 
   const [prefix, ...parts] = name.split('/')
   const usesAlias = prefix === '@' && parts.length > 0
@@ -29,6 +30,7 @@ export function importPathViolation(from, to, name) {
     }
   }
   if (usesAlias) return to ? undefined : 'does not resolve to a console source module'
+  if (usesRelativePath && !to) return 'must resolve to a file inside the console source tree'
   if (!to) return
 
   const crossesLayer = from.layer !== to.layer

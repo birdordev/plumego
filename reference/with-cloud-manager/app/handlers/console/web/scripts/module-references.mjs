@@ -1,5 +1,10 @@
 import ts from 'typescript'
 
+export function consoleSourceFiles(source) {
+  // TypeScript 的项目文件列表可能因同名声明文件省略 JavaScript 实现。
+  return ts.sys.readDirectory(source, ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'])
+}
+
 export function moduleReferences(sourceFile) {
   const references = []
 

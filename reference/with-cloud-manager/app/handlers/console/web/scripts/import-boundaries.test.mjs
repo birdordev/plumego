@@ -4,7 +4,8 @@ import { test } from 'node:test'
 import ts from 'typescript'
 import { firstImportCycle } from './import-cycles.mjs'
 import { canImport, importPathViolation, sourceArea } from './import-policy.mjs'
-import { moduleReferences } from './module-references.mjs'
+import { consoleSourceFiles, moduleReferences } from './module-references.mjs'
+import { consoleImportResolver, loadsRuntimeModule, modulePath } from './resolve-import.mjs'
 
 test('distinguishes static runtime imports, type references, and lazy loading', () => {
   const source = ts.createSourceFile('example.tsx', [
@@ -145,6 +146,36 @@ test('alternative path spellings cannot bypass the console import convention', (
   assert.match(importPathViolation(from, filters, './../filters'), /canonical relative/)
   assert.match(importPathViolation(from, labels, '@/features/assets/inventory/../labels'), /canonical alias/)
   assert.match(importPathViolation(from, undefined, '/src/features/operations/detail/review/schema.ts'), /root-relative/)
+  assert.match(importPathViolation(from, undefined, '..\\other'), /forward slashes/)
+  assert.match(importPathViolation(from, undefined, './missing.css'), /inside the console source tree/)
   assert.equal(importPathViolation(from, undefined, '@tanstack/react-query'), undefined)
   assert.equal(importPathViolation(from, undefined, 'virtual:console-locales'), undefined)
+})
+
+test('uses Vite file identities for stylesheet, queried, and JavaScript imports', async () => {
+  const root = resolve('.')
+  const config = ts.getParsedCommandLineOfConfigFile(resolve(root, 'tsconfig.json'), {}, ts.sys)
+  const resolveImport = await consoleImportResolver(root, config.options)
+  const main = resolve(sourceRoot, 'main.tsx')
+  const stylesheet = await resolveImport('./app/styles.css', main, 'static')
+  assert.equal(stylesheet, resolve(sourceRoot, 'app/styles.css'))
+  assert.equal(await resolveImport('@/app/styles.css', main, 'static'), stylesheet)
+  assert.match(importPathViolation(area('main.tsx'), sourceArea(sourceRoot, stylesheet), './app/styles.css'), /across modules/)
+
+  const importer = resolve(sourceRoot, 'features/assets/inventory/export/api.ts')
+  const name = '@/features/operations/detail/review/schema.ts?raw'
+  const privateSchema = await resolveImport(name, importer, 'static')
+  assert.equal(privateSchema, resolve(sourceRoot, 'features/operations/detail/review/schema.ts'))
+  assert.equal(canImport(sourceArea(sourceRoot, importer), sourceArea(sourceRoot, privateSchema), 'static'), false)
+  assert.equal(modulePath(name), '@/features/operations/detail/review/schema.ts')
+  assert.equal(loadsRuntimeModule(name), false)
+  assert.equal(loadsRuntimeModule('./worker.ts?worker&inline'), false)
+  assert.equal(loadsRuntimeModule('./schema.ts?cache=2'), true)
+  assert.equal(loadsRuntimeModule('./schema.ts#section?raw'), true)
+
+  const matcher = await resolveImport('@/shared/i18n/match-locale.mjs', main, 'static')
+  assert.equal(matcher, resolve(sourceRoot, 'shared/i18n/match-locale.mjs'))
+  assert.ok(consoleSourceFiles(sourceRoot).includes(matcher))
+  assert.equal(await resolveImport(name, matcher, 'static'), privateSchema)
+  assert.equal(canImport(sourceArea(sourceRoot, matcher), sourceArea(sourceRoot, privateSchema), 'static'), false)
 })
