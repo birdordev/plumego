@@ -42,7 +42,7 @@ func (c *Client) prepareAlibabaRuleRevocation(ctx context.Context, region string
 	query := url.Values{"RegionId": {region}, "SecurityGroupId": {target.GroupID}, "SecurityGroupRuleId.1": {target.ID}}
 	return func(ctx context.Context) (string, error) {
 		var result struct{ RequestId, Code string }
-		if err := c.alibaba(ctx, "ecs."+region+".aliyuncs.com", action, "2014-05-26", query, &result); err != nil {
+		if err := c.writeRequestClient().alibaba(ctx, "ecs."+region+".aliyuncs.com", action, "2014-05-26", query, &result); err != nil {
 			return "", err
 		}
 		if result.Code != "" {

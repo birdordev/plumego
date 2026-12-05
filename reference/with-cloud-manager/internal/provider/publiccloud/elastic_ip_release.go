@@ -26,7 +26,7 @@ func (c *Client) PrepareElasticIPRelease(ctx context.Context, scope provider.Sco
 		return nil, &provider.Failure{Kind: provider.DeletionBlocked}
 	}
 	return func(ctx context.Context) (string, error) {
-		return c.releaseElasticIP(ctx, scope.Region, target.ID)
+		return c.writeRequestClient().releaseElasticIP(ctx, scope.Region, target.ID)
 	}, nil
 }
 

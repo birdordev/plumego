@@ -42,7 +42,7 @@ func (c *Client) prepareRuleCreation(ctx context.Context, scope provider.Scope, 
 			return nil, blocked
 		}
 		return func(ctx context.Context) (provider.LaunchReceipt, error) {
-			return c.createTencentRule(ctx, region, group, rule, marker, *set.Version)
+			return c.writeRequestClient().createTencentRule(ctx, region, group, rule, marker, *set.Version)
 		}, nil
 	case provider.AlibabaECS:
 		row, err := c.readAlibabaGroup(ctx, region, "", group, "")
@@ -53,7 +53,7 @@ func (c *Client) prepareRuleCreation(ctx context.Context, scope provider.Scope, 
 			return nil, blocked
 		}
 		return func(ctx context.Context) (provider.LaunchReceipt, error) {
-			return c.createAlibabaRule(ctx, region, group, rule, marker, token)
+			return c.writeRequestClient().createAlibabaRule(ctx, region, group, rule, marker, token)
 		}, nil
 	default:
 		row, err := c.readHuaweiGroup(ctx, region, group)
@@ -64,7 +64,7 @@ func (c *Client) prepareRuleCreation(ctx context.Context, scope provider.Scope, 
 			return nil, blocked
 		}
 		return func(ctx context.Context) (provider.LaunchReceipt, error) {
-			return c.createHuaweiRule(ctx, region, group, rule, marker)
+			return c.writeRequestClient().createHuaweiRule(ctx, region, group, rule, marker)
 		}, nil
 	}
 }

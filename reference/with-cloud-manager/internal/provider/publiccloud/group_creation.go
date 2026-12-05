@@ -21,13 +21,14 @@ func (c *Client) prepareGroupCreation(ctx context.Context, scope provider.Scope,
 	}
 	marker := vpcMarker(scope, token)
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
-		switch c.name {
+		writer := c.writeRequestClient()
+		switch writer.name {
 		case provider.TencentCVM:
-			return c.createTencentGroup(ctx, scope.Region, spec, marker)
+			return writer.createTencentGroup(ctx, scope.Region, spec, marker)
 		case provider.AlibabaECS:
-			return c.createAlibabaGroup(ctx, scope.Region, spec, token, marker)
+			return writer.createAlibabaGroup(ctx, scope.Region, spec, token, marker)
 		default:
-			return c.createHuaweiGroup(ctx, scope.Region, spec, networkIntentTag+":"+marker)
+			return writer.createHuaweiGroup(ctx, scope.Region, spec, networkIntentTag+":"+marker)
 		}
 	}, nil
 }

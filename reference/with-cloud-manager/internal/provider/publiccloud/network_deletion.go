@@ -46,7 +46,7 @@ func (c *Client) PrepareNetworkDeletion(ctx context.Context, scope provider.Scop
 			return nil, err
 		}
 		return func(ctx context.Context) (string, error) {
-			return c.deleteSecurityGroup(ctx, scope.Region, target.ID)
+			return c.writeRequestClient().deleteSecurityGroup(ctx, scope.Region, target.ID)
 		}, nil
 	}
 	if scope.Kind == provider.Network {

@@ -60,7 +60,7 @@ func (c *Client) prepareHuaweiRuleRevocation(ctx context.Context, region string,
 			return "", err
 		}
 		req.Header.Set("X-Auth-Token", c.profile.IAMToken)
-		return "", c.request(req, nil, http.StatusNoContent)
+		return "", c.writeRequestClient().request(req, nil, http.StatusNoContent)
 	}, nil
 }
 

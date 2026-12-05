@@ -227,12 +227,15 @@ func (s Store) dispatchSecurityRuleRevocation(ctx context.Context, task mq.Task,
 		return false, err
 	}
 	requestID, callErr := apply(ctx)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
+	defer cancel()
+	if errors.Is(callErr, errOperationWriteDenied) {
+		return false, s.transition(cleanup, task, "applying", "failed", "dispatch_unavailable", "")
+	}
 	reason := "provider_accepted"
 	if callErr != nil {
 		reason = "submission_outcome_unknown"
 	}
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountingTimeout)
-	defer cancel()
 	return true, s.transition(cleanup, task, "applying", "observing", reason, requestID)
 }
 

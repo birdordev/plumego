@@ -20,13 +20,14 @@ func (c *Client) prepareElasticIPCreation(scope provider.Scope, spec provider.Ne
 	}
 	marker := vpcMarker(scope, token)
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
-		switch c.name {
+		writer := c.writeRequestClient()
+		switch writer.name {
 		case provider.TencentCVM:
-			return c.createTencentElasticIP(ctx, scope.Region, spec, token, marker)
+			return writer.createTencentElasticIP(ctx, scope.Region, spec, token, marker)
 		case provider.AlibabaECS:
-			return c.createAlibabaElasticIP(ctx, scope.Region, spec, token, marker)
+			return writer.createAlibabaElasticIP(ctx, scope.Region, spec, token, marker)
 		default:
-			return c.createHuaweiElasticIP(ctx, scope.Region, spec, networkIntentTag+":"+marker)
+			return writer.createHuaweiElasticIP(ctx, scope.Region, spec, networkIntentTag+":"+marker)
 		}
 	}, nil
 }

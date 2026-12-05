@@ -97,7 +97,7 @@ func (c *Client) prepareTencentRuleRevocation(ctx context.Context, region string
 	}
 	return func(ctx context.Context) (string, error) {
 		var result struct{ RequestId string }
-		err := c.tencent(ctx, "vpc", region, "DeleteSecurityGroupPolicies", "2017-03-12", body, &result)
+		err := c.writeRequestClient().tencent(ctx, "vpc", region, "DeleteSecurityGroupPolicies", "2017-03-12", body, &result)
 		return result.RequestId, err
 	}, nil
 }

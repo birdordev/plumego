@@ -27,19 +27,27 @@ import (
 )
 
 func TestAcceptancePublicCloudSecurityGroupDeletion(t *testing.T) {
+	for _, f := range groupDeletionFixtures() {
+		t.Run(f.cloud.vendor, func(t *testing.T) {
+			t.Parallel()
+			testPublicCloudSecurityGroupDeletion(t, f)
+		})
+	}
+}
+
+func groupDeletionFixtures() []*groupDeleteFixture {
+	var fixtures []*groupDeleteFixture
 	for _, cloud := range []struct{ vendor, account, region, group, vpc string }{
 		{provider.TencentCVM, "100000000001", "ap-guangzhou", "sg-fixture", ""},
 		{provider.AlibabaECS, "1000000000000002", "cn-hangzhou", "sg-fixture", "vpc-fixture"},
 		{provider.HuaweiECS, "1234567890abcdef1234567890abcdef", "cn-north-4", "40000000-0000-4000-8000-000000000020", ""},
 	} {
-		t.Run(cloud.vendor, func(t *testing.T) {
-			t.Parallel()
-			testPublicCloudSecurityGroupDeletion(t, &groupDeleteFixture{
-				cloud: vpcCreationFixture{vendor: cloud.vendor, account: cloud.account, region: cloud.region},
-				id:    cloud.group, vpc: cloud.vpc,
-			})
+		fixtures = append(fixtures, &groupDeleteFixture{
+			cloud: vpcCreationFixture{vendor: cloud.vendor, account: cloud.account, region: cloud.region},
+			id:    cloud.group, vpc: cloud.vpc,
 		})
 	}
+	return fixtures
 }
 
 func testPublicCloudSecurityGroupDeletion(t *testing.T, f *groupDeleteFixture) {

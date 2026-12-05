@@ -29,6 +29,12 @@ func checksPublicCloudWriteAtSend(kind provider.Kind, action string) bool {
 		return action == "create-network" || action == deleteNetwork
 	case provider.Subnet:
 		return action == "create-subnet" || action == deleteSubnet
+	case provider.SecurityGroup:
+		return action == "create-security-group" || action == deleteSecurityGroup
+	case provider.SecurityGroupRule:
+		return action == "create-security-group-rule" || action == revokeSecurityRule
+	case provider.ElasticIP:
+		return action == createElasticIP || action == releaseElasticIP || isElasticIPBinding(action)
 	default:
 		return false
 	}
