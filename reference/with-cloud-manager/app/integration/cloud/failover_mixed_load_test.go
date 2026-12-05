@@ -83,7 +83,7 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	owner, leaseUntil := readWorkerLossLease(t, replica, critical.ID)
 	assertPITREvidence(t, replica, critical.ID, "applying", "leased", false)
 	setRolloutAccount(t, admin, http.MethodPut, policy, `"1"`, `{"rules":[]}`)
-	frozenAt := capacityDatabaseTime(t, source).UTC()
+	fence, frozenAt := freezeMixedFailover(t, binary, dsn, source)
 	confirmedEvent := readWorkerLossEvents(t, api, revision, confirmed.ID, "succeeded")["succeeded"]
 	dispatchEvent := readWorkerLossEvents(t, api, revision, critical.ID, "applying")["applying"]
 	receiver.publish(t, source)
@@ -157,6 +157,8 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	if err := writer.QueryRowContext(t.Context(), "SELECT count(*) FROM cmp_instance_operations WHERE idempotency_key LIKE 'failover-retry-%'").Scan(&accepted); err != nil || accepted != 0 {
 		t.Fatalf("failed or frozen requests persisted operations: count=%d error=%v", accepted, err)
 	}
+	thaw := reviewMixedFailoverThaw(t, binary, dsn, receiver, admissions, fence, confirmed.ID, critical.ID)
+	thaw.assertBlocked(t, critical.ID)
 	stopObserver := workers(binary, "observe-only", "cmp-mixed-failover-observer")
 	load.wait(t, failoverRecovered)
 	reads := load.report(t)
@@ -200,7 +202,18 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	}
 	material := captureMixedFailoverRelease(t, api, writer, receiver, admissions, archived, confirmed.ID, critical.ID)
 	setRolloutAccount(t, admin, http.MethodPut, policy, `"2"`, allowed)
-	thawedAt := capacityDatabaseTime(t, writer).UTC()
+	retried := decodeRollout[operations.Operation](t, api, http.MethodPost, rolloutOperations, "failover-retry-0", payload, http.StatusAccepted)
+	if retried.ID == "" || retried.ID == confirmed.ID || retried.ID == critical.ID || !retried.CreatedAt.After(*fence.CutoffAt) {
+		t.Fatal("retry during recovery did not create a distinct post-cutoff operation")
+	}
+	const resumedName = "cmp-mixed-failover-resumed"
+	resumed := workers(binary, "dispatch", resumedName)
+	assertMixedFailoverFrozenTask(t, writer, resumedName, retried.ID)
+	if gate.primary.writes.Load() != 1 || gate.other.writes.Load() != 1 {
+		t.Fatal("normal Worker executed a queued task while recovery was frozen")
+	}
+	thawedAt := thaw.commit(t, api)
+	material.thaw = thaw.proof
 	checkMixedFailoverRelease(t, binary, revision, api, target, material, mixedFailoverTimeline{
 		frozen: frozenAt, point: recoveryPoint, disrupted: disruptedAt, fenced: fencedAt,
 		writable: writableAt, ready: readyAt, settled: settledAt, thawed: thawedAt,
@@ -210,11 +223,6 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	if replayed.ID != confirmed.ID || replayed.Status != "succeeded" {
 		t.Fatal("confirmed receipt could not be replayed after failover")
 	}
-	retried := decodeRollout[operations.Operation](t, api, http.MethodPost, rolloutOperations, "failover-retry-0", payload, http.StatusAccepted)
-	if retried.ID == "" || retried.ID == confirmed.ID || retried.ID == critical.ID {
-		t.Fatal("retry after thaw did not receive a distinct operation ID")
-	}
-	resumed := workers(binary, "dispatch", "cmp-mixed-failover-resumed")
 	waitPITRDone(t, writer, retried.ID)
 	resumed(false)
 	assertPITREvidence(t, writer, retried.ID, "succeeded", "done", true)

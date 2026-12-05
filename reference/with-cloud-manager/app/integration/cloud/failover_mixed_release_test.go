@@ -117,6 +117,7 @@ type mixedFailoverMaterial struct {
 	manifest   delivery.ReceiptManifest
 	reconcile  delivery.Reconciliation
 	operations [2]operations.Operation
+	thaw       []byte
 }
 
 type mixedFailoverTimeline struct {
@@ -155,14 +156,13 @@ func checkMixedFailoverRelease(t *testing.T, binary, revision string, api rollou
 	m mixedFailoverMaterial, timeline mixedFailoverTimeline,
 ) {
 	t.Helper()
-	for _, late := range []bool{false, true} {
-		args, evidence, key := mixedFailoverSignedFixture(t, api, m, revision, target, timeline, late)
+	for _, issue := range []string{"", "recovery_admission_coverage_failed", "recovery_live_thaw_mismatch"} {
+		args, evidence, key := mixedFailoverSignedFixture(t, api, m, revision, target, timeline, issue)
 		prepare := append([]string{"operations", "prepare-release-evidence"}, args[1:7]...)
 		draft, err := runWorkerLossClient(t.Context(), binary, api, evidence, prepare...)
-		const failure = "recovery_admission_coverage_failed"
-		if late {
-			if err == nil || len(draft) != 0 || !strings.Contains(err.Error(), failure) {
-				t.Fatalf("故障后才补记的归档不能生成草稿: %v %s", err, draft)
+		if issue != "" {
+			if err == nil || len(draft) != 0 || !strings.Contains(err.Error(), issue) {
+				t.Fatalf("无效恢复证据应因 %s 拒绝生成草稿: %v %s", issue, err, draft)
 			}
 		} else {
 			if err != nil || len(draft) == 0 {
@@ -174,12 +174,12 @@ func checkMixedFailoverRelease(t *testing.T, binary, revision string, api rollou
 			t.Fatal(err)
 		}
 		output, err := runWorkerLossClient(t.Context(), binary, api, evidence, append([]string{"operations"}, args...)...)
-		assertMixedFailoverReleaseReport(t, output, err, late, failure)
+		assertMixedFailoverReleaseReport(t, output, err, issue)
 	}
 }
 
 func mixedFailoverSignedFixture(t *testing.T, api rolloutAPI, m mixedFailoverMaterial, revision string, target rolloutPowerTarget,
-	tl mixedFailoverTimeline, late bool,
+	tl mixedFailoverTimeline, issue string,
 ) ([]string, []byte, ed25519.PrivateKey) {
 	t.Helper()
 	base := "http://" + api.address
@@ -218,6 +218,7 @@ func mixedFailoverSignedFixture(t *testing.T, api rolloutAPI, m mixedFailoverMat
 	policy["recovery"] = marshalReclaimReleaseJSON(t, []map[string]any{{
 		"name": mixedFailoverReleaseName, "kind": "failover", "confirmed_case": "start", "recovered_case": "start-" + target.provider,
 		"expected_effects_sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(expected))), "require_event_continuity": true,
+		"require_live_thaw_proof":       true,
 		"maximum_recovery_point_lag_ms": 5000, "maximum_api_recovery_ms": 20000, "maximum_reconciliation_ms": 110000,
 		"admission_coverage": map[string]any{"source": pitrArchiveSource,
 			"workload_sha256": fmt.Sprintf("%x", sha256.Sum256(m.admissions.client.input)), "require_api_standby_receipt": true,
@@ -236,9 +237,13 @@ func mixedFailoverSignedFixture(t *testing.T, api rolloutAPI, m mixedFailoverMat
 		return map[string]string{"path": name, "sha256": fmt.Sprintf("%x", sha256.Sum256(raw))}
 	}
 	archived := m.archived
-	if late {
+	if issue == "recovery_admission_coverage_failed" {
 		archived.Receipts = slices.Clone(archived.Receipts)
 		archived.Receipts[1].ConfirmedAt = new(tl.disrupted.Add(time.Millisecond))
+	}
+	proof := m.thaw
+	if issue == "recovery_live_thaw_mismatch" {
+		proof = append([]byte{'\n'}, proof...)
 	}
 	stamps := marshalReclaimReleaseJSON(t, map[string]any{
 		"version": 1, "name": mixedFailoverReleaseName, "kind": "failover", "revision": revision, "environment": "tls-fixture",
@@ -252,6 +257,7 @@ func mixedFailoverSignedFixture(t *testing.T, api rolloutAPI, m mixedFailoverMat
 	signed["recovery"] = marshalReclaimReleaseJSON(t, []map[string]any{{"name": mixedFailoverReleaseName,
 		"timeline": artifact("failover-timeline.json", stamps), "receipt_manifest": artifact("terminal-receipts.json", marshalReclaimReleaseJSON(t, m.manifest)),
 		"receipt_report": artifact("terminal-reconcile.json", marshalReclaimReleaseJSON(t, m.reconcile)),
+		"thaw_proof":     artifact("committed-thaw.json", proof),
 		"admission_coverage": map[string]any{"workload": artifact("admission-workload.json", m.admissions.client.input),
 			"client_report":  artifact("admission-client.json", m.admissions.client.output),
 			"archive_export": artifact("admission-archive.json", marshalReclaimReleaseJSON(t, archived))},
@@ -259,13 +265,14 @@ func mixedFailoverSignedFixture(t *testing.T, api rolloutAPI, m mixedFailoverMat
 	return args, marshalReclaimReleaseJSON(t, signed), key
 }
 
-func assertMixedFailoverReleaseReport(t *testing.T, output []byte, runErr error, late bool, failure string) {
+func assertMixedFailoverReleaseReport(t *testing.T, output []byte, runErr error, issue string) {
 	t.Helper()
 	var report struct {
 		Passed   bool `json:"passed"`
 		Recovery []struct {
 			Passed   bool     `json:"passed"`
 			Events   bool     `json:"event_continuity_verified"`
+			Thaw     *bool    `json:"thaw_proof_verified"`
 			Issues   []string `json:"issues"`
 			Coverage struct {
 				Passed bool `json:"passed"`
@@ -279,23 +286,33 @@ func assertMixedFailoverReleaseReport(t *testing.T, output []byte, runErr error,
 			} `json:"admission_coverage"`
 		} `json:"recovery"`
 	}
-	if err := json.Unmarshal(output, &report); err != nil || report.Passed == late || (runErr == nil) == late || len(report.Recovery) != 1 {
+	passed := issue == ""
+	late := issue == "recovery_admission_coverage_failed"
+	if err := json.Unmarshal(output, &report); err != nil || report.Passed != passed || (runErr == nil) != passed || len(report.Recovery) != 1 {
 		t.Fatalf("签名恢复报告不符: %v %v %s", runErr, err, output)
 	}
 	result := report.Recovery[0]
 	counts := result.Coverage.Counts
-	if result.Passed == late || result.Coverage.Passed == late || !result.Events || counts.Confirmed != 2 || counts.Standby != 2 {
+	if result.Passed != passed || result.Thaw == nil || *result.Thaw != passed || result.Coverage.Passed == late ||
+		!result.Events || counts.Confirmed != 2 || counts.Standby != 2 {
 		t.Fatalf("恢复报告未核实备库受理及事件接续: %s", output)
 	}
 	if late {
-		if !slices.Equal(result.Issues, []string{failure}) || counts.Late != 1 || counts.Archived != 1 {
+		if !slices.Equal(result.Issues, []string{issue, "recovery_thaw_client_report_unverified"}) || counts.Late != 1 || counts.Archived != 1 {
 			t.Fatalf("重新签名后的迟到回执应单独阻止放行: %s", output)
 		}
-		t.Logf("re-signed failover admission archive rejected after cutoff: %s", failure)
-	} else {
-		if counts.Matched != 2 || counts.Archived != 2 || counts.Late != 0 {
-			t.Fatalf("故障前两笔受理应分别关联原回执和新主终态: %s", output)
-		}
-		t.Log("signed failover verified: 2 protected 202 receipts, 2 pre-fault archive confirmations, 2 reconciled provider effects")
+		t.Logf("re-signed failover admission archive rejected after cutoff: %s", issue)
+		return
 	}
+	if counts.Matched != 2 || counts.Archived != 2 || counts.Late != 0 {
+		t.Fatalf("故障前两笔受理应分别关联原回执和新主终态: %s", output)
+	}
+	if !passed {
+		if !slices.Equal(result.Issues, []string{issue}) {
+			t.Fatalf("重新签名后的非原始解冻证明应单独阻止放行: %s", output)
+		}
+		t.Logf("re-signed proof rejected against the live thaw digest: %s", issue)
+		return
+	}
+	t.Log("signed failover verified: 2 protected 202 receipts, 2 pre-fault archive confirmations, 2 reconciled provider effects, live thaw proven")
 }
