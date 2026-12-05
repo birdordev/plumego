@@ -40,6 +40,8 @@
   "ui.dns_mx_value": "MX value (priority and mail server hostname)",
   "ui.dns_mx_value_per_line": "MX values (one priority and mail server hostname per line)",
   "ui.dns_mx_value_example": "10 mail.example.com",
+  "ui.dns_caa_value": "CAA value (flags, tag, property)",
+  "ui.dns_caa_value_per_line": "CAA values (one per line)",
   "ui.dns_txt_value": "TXT text",
   "ui.dns_txt_value_per_line": "TXT text (one value per line)",
   "ui.dns_txt_invalid_value": "Enter 1–255 printable ASCII characters without quotes, backslashes or surrounding spaces, and check the TTL.",

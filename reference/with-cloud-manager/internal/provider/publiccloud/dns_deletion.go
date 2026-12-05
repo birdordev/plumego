@@ -12,7 +12,7 @@ func (c *Client) PrepareDNSRecordDeletion(ctx context.Context, scope provider.Sc
 	if !c.profile.AllowDNSRecordDeletion {
 		return nil, &provider.Failure{Kind: provider.DeletionDisabled}
 	}
-	if !target.Valid() {
+	if !target.ValidFor(c.name) {
 		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	if err := c.validateDNSRecordScope(scope, target.Zone); err != nil {
@@ -34,7 +34,7 @@ func (c *Client) PrepareDNSRecordDeletion(ctx context.Context, scope provider.Sc
 }
 
 func (c *Client) ObserveDNSRecordDeletion(ctx context.Context, scope provider.Scope, target provider.DNSRecordDeletion) (provider.ActionResult, error) {
-	if !target.Valid() {
+	if !target.ValidFor(c.name) {
 		return "", &provider.Failure{Kind: provider.PreconditionFailed}
 	}
 	if err := c.validateDNSRecordScope(scope, target.Zone); err != nil {

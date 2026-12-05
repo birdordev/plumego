@@ -10,7 +10,7 @@ import { DNSRecordDeleteForm } from './DNSRecordDeleteForm'
 import { DNSRecordStatusForm } from './DNSRecordStatusForm'
 import { DNSRecordUpdateForm } from './DNSRecordUpdateForm'
 import type { DNSAsset } from './types'
-import { dnsRecordTypes } from './schema'
+import { dnsRecordTypes, dnsValueLimit } from './schema'
 import { useDNSRecords } from './useDNSRecords'
 
 export default function DNSRecordsPanel({ base, asset, signal }: { base: string; asset: DNSAsset; signal: AbortSignal }) {
@@ -36,7 +36,9 @@ export default function DNSRecordsPanel({ base, asset, signal }: { base: string;
           const enabled = record.status === 'active' || record.status === 'enable'
           const isMX = record.type === dnsRecordTypes.mx
           const isTXT = record.type === dnsRecordTypes.txt
-          const validType = isMX || record.type === dnsRecordTypes.ipv4 || record.type === dnsRecordTypes.ipv6 ||
+          const validCAA = record.type === dnsRecordTypes.caa && record.value_count <= dnsValueLimit(record.type, asset.provider) &&
+            (asset.provider === 'huawei-ecs' ? !record.line : Boolean(record.line))
+          const validType = isMX || validCAA || record.type === dnsRecordTypes.ipv4 || record.type === dnsRecordTypes.ipv6 ||
             (record.type === dnsRecordTypes.cname && record.name !== asset.name && record.values?.length === 1 && record.values[0] !== record.name)
           const editable = mayApply && !changed && !error && (enabled || record.status === 'disable') &&
             (isTXT ? record.txt_manageable === true : validType && Boolean(record.values?.length))

@@ -46,6 +46,8 @@ func assertDNSRecordTaskTopic(t *testing.T, db *sql.DB, id, recordType string) {
 		expected = "cmp.dns.mx.v1"
 	case "TXT":
 		expected = "cmp.dns.txt.v1"
+	case "CAA":
+		expected = "cmp.dns.caa.v1"
 	}
 	var topic string
 	if err := db.QueryRowContext(t.Context(), `SELECT topic FROM cmp_operation_tasks WHERE id=$1`, id).Scan(&topic); err != nil || topic != expected {

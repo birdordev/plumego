@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { translate } from '@/shared/i18n/runtime'
 import { OperationForm } from '@/features/operations/forms/OperationForm'
+import { dnsCAACaps, dnsCAAExample } from './caa'
 import { dnsRecordTypes, dnsCreationInputSchema, dnsTXTCaps } from './schema'
 import type { DNSAsset } from './types'
 
@@ -11,6 +12,7 @@ export function DNSRecordCreateForm({ base, asset, observedAt, stamp }: Props) {
   const [type, setType] = useState<string>(dnsRecordTypes.ipv4)
   const isMX = type === dnsRecordTypes.mx
   const isTXT = type === dnsRecordTypes.txt
+  const isCAA = type === dnsRecordTypes.caa
   return <>
     <p>{translate('ui.dns_record_create_approval_hint', asset.account, asset.name)}</p>
     <OperationForm stamp={stamp} target={base + '/dns-zones/records'} revision={asset.ownership_revision} submitLabel={translate('ui.submit_a_creation_application')}
@@ -28,9 +30,11 @@ export function DNSRecordCreateForm({ base, asset, observedAt, stamp }: Props) {
       <label>{translate('ui.type')}<select name="type" value={type} onChange={(event) => setType(event.target.value)}>
         {Object.values(dnsRecordTypes).map((type) => <option key={type} value={type}>{type}</option>)}
       </select></label>
-      <label>{isTXT ? translate('ui.dns_txt_value') : isMX ? translate('ui.dns_mx_value') : translate('ui.dns_record_value')}
+      {isCAA ? <label>{translate('ui.dns_caa_value')}
+        <input name="value" required maxLength={dnsCAACaps.presentationLength} placeholder={dnsCAAExample} />
+      </label> : <label>{isTXT ? translate('ui.dns_txt_value') : isMX ? translate('ui.dns_mx_value') : translate('ui.dns_record_value')}
         <input name="value" required maxLength={isTXT ? dnsTXTCaps.valueLength : isMX ? 260 : 254} placeholder={isMX ? translate('ui.dns_mx_value_example') : undefined} />
-      </label>
+      </label>}
       {isTXT ? <p>{translate('ui.dns_txt_hidden_approval')}</p> : null}
       <label>{translate('ui.ttl_seconds')}<input name="ttl" type="number" min={1} max={604800} defaultValue={600} required /></label>
     </OperationForm>

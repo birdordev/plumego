@@ -50,7 +50,7 @@ func workerMigrationGroups(cfg WorkerConfig) []workerMigrationGroup {
 			operations.AlibabaClassicListenerRenameMigration, operations.AlibabaClassicTargetGroupRenameMigration,
 			operations.AlibabaClassicBackendWeightMigration, operations.AlibabaClassicBackendDetachMigration, operations.AlibabaClassicBackendAttachMigration,
 		}},
-		workerMigrationGroup{"DNS record type operation schema is unavailable", []string{operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration}},
+		workerMigrationGroup{"DNS record type operation schema is unavailable", []string{operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.DNSCAAMigration}},
 		workerMigrationGroup{"workload scaling schema is unavailable", []string{operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration}},
 		workerMigrationGroup{"workload restart schema is unavailable", []string{operations.WorkloadRestartMigration, operations.WorkloadRestartAdmissionMigration}},
 		workerMigrationGroup{"CronJob suspension schema is unavailable", []string{operations.CronJobSuspensionMigration}},

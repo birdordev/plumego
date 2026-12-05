@@ -67,7 +67,7 @@ func TestDNSTXTRejectsAmbiguousOrUnsupportedWrites(t *testing.T) {
 		t.Fatal("TXT write under delegated subdomain was accepted")
 	}
 	if err := original.SetValues([]string{`"large" "segmented"`}, nil); err != nil || original.TXTProof != "" || original.ValueCount != 1 ||
-		(DNSRecordDeletion{Zone: zone, Record: original}).Valid() {
+		(DNSRecordDeletion{Zone: zone, Record: original}).ValidFor(HuaweiECS) {
 		t.Fatal("complex TXT record was not preserved as count-only")
 	}
 }

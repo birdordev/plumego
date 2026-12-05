@@ -167,6 +167,12 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	base := body(spec, snapshot.ObservedAt)
 	submit("project", "stale", body(spec, snapshot.ObservedAt.Add(time.Second)), http.StatusPreconditionFailed)
 	conflict := provider.DNSRecordSpec{Name: "www-100.example.test", Type: "A", Value: "192.0.2.43", TTL: 60}
+	if f.caa {
+		conflict.Type, conflict.Value = provider.DNSCAARecordType, f.recordValue("192.0.2.42")
+		invalid := spec
+		invalid.Value = `1 issue "ca.example.net"`
+		submit("project", "invalid-flags", body(invalid, snapshot.ObservedAt), http.StatusBadRequest)
+	}
 	if f.txt {
 		conflict.Type, conflict.Value = provider.DNSTXTRecordType, f.recordValue("192.0.2.42")
 		invalid := spec
@@ -197,6 +203,9 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	submit("other", "not-owned", base, http.StatusForbidden)
 
 	store := operations.NewStore(db)
+	if f.caa {
+		assertDNSCAACancelQueued(t, db, store, scope, actor, reviewer, submit("project", "cancel-queued", base, http.StatusAccepted))
+	}
 	installDNSConfirmationConflict(t, db)
 	var writeEnabled atomic.Bool
 	worker, cancel := context.WithCancel(ctx)
@@ -356,6 +365,12 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 	if f.txt && final.DNSRecordCreationIntent.Value != "" {
 		t.Fatal("operation detail exposed TXT creation plaintext")
 	}
+	if f.caa {
+		assertDNSCAAFirstLease(t, db, op.ID)
+		if final.DNSRecordCreationIntent.Value != spec.Value {
+			t.Fatal("operation detail lost the public CAA value")
+		}
+	}
 	request(http.MethodGet, recordsPath, actor, "", nil, http.StatusNotFound)
 	if err := refresh(); err != nil {
 		t.Fatal(err)
@@ -393,6 +408,13 @@ func testPublicCloudDNSCreation(t *testing.T, f *dnsCreationFixture) {
 }
 
 func (f *dnsCreationFixture) spec() provider.DNSRecordSpec {
+	if f.caa {
+		owner := "www-100.example.test"
+		if f.vendor == provider.HuaweiECS {
+			owner = "www-new.example.test"
+		}
+		return provider.DNSRecordSpec{Name: owner, Type: provider.DNSCAARecordType, Value: `0 issuewild "ca.example.net"`, TTL: 600}
+	}
 	if f.txt {
 		return provider.DNSRecordSpec{Name: "www-new.example.test", Type: provider.DNSTXTRecordType, Value: "Case-Sensitive Proof=1.", TTL: 600}
 	}

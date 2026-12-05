@@ -54,7 +54,7 @@ func (s Store) SubmitDNSRecordDeletion(ctx context.Context, token string, scope 
 				return nil, err
 			}
 			targetRecord := provider.DNSRecordDeletion{Zone: zone, Record: record}
-			if !targetRecord.Valid() {
+			if !targetRecord.ValidFor(target.Provider) {
 				return nil, ErrInvalid
 			}
 			encoded, err := json.Marshal(record)
@@ -90,7 +90,7 @@ func checkDNSRecordDeletion(ctx context.Context, tx *sql.Tx, w *work) (int64, er
 	if err := json.Unmarshal(encoded, &deletion.Record); err != nil {
 		return 0, err
 	}
-	if !deletion.Valid() || !dnsTaskMatches(w, deletion.Record.Type) {
+	if !deletion.ValidFor(target.Provider) || !dnsTaskMatches(w, deletion.Record.Type) {
 		return 0, identity.ErrAccountStale
 	}
 	if err := inventory.CheckDNSZoneName(ctx, tx, scopeID, deletion.Zone); err != nil {

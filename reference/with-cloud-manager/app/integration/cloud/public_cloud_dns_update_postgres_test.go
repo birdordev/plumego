@@ -136,8 +136,8 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	snapshot := read()
 	update := operations.DNSRecordUpdateInput{Account: f.vendor, AssetID: f.id, RecordID: f.recordID(),
 		ObservedAt: snapshot.ObservedAt, Values: []string{f.recordValue("192.0.2.44")}, TTL: 300}
-	if f.txt {
-		update.Type = provider.DNSTXTRecordType
+	if f.txt || f.caa {
+		update.Type = f.recordType()
 	}
 	if f.vendor == provider.HuaweiECS && !f.alias {
 		update.Values = append(update.Values, f.recordValue("192.0.2.43"))
@@ -156,6 +156,14 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 		unspecified := update
 		unspecified.Type, unspecified.Values = "", []string{"example.test"}
 		send("txt-without-type", unspecified, http.StatusBadRequest)
+	}
+	if f.caa {
+		unspecified := update
+		unspecified.Type, unspecified.Values = "", []string{"example.test"}
+		send("caa-without-type", unspecified, http.StatusBadRequest)
+		invalid.Values = []string{`0 issue CA.EXAMPLE.NET.`, `0 ISSUE "ca.example.net"`}
+		send("caa-duplicate-value", invalid, http.StatusBadRequest)
+		invalid.Values = []string{`0 iodef "https://user:pass@report.example.net"`}
 	}
 	send("wrong-address-family", invalid, http.StatusBadRequest)
 	invalid.Values = []string{"192.0.2.44", "192.0.2.44"}
@@ -233,7 +241,7 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 		t.Fatalf("stale remote record was updated: %+v", done)
 	}
 	f.drift.Store(false)
-	if !f.alias && !f.mx && !f.txt {
+	if !f.alias && !f.mx && !f.txt && !f.caa {
 		changed := send("dns-values-changed-after-dispatch", update, http.StatusAccepted)
 		invalidateFixtureDispatch(t, db, `UPDATE cmp_dns_record_update_intents
 			SET target_values=jsonb_set(target_values,'{-1}','"192.0.2.99"') WHERE operation_id=NEW.operation_id;`)
@@ -272,6 +280,12 @@ func testPublicCloudDNSUpdate(t *testing.T, f *dnsUpdateFixture) {
 	if f.mx {
 		replayInput.Values = slices.Clone(update.Values)
 		replayInput.Values[0] = strings.ToUpper(replayInput.Values[0]) + "."
+	}
+	if f.caa {
+		replayInput.Values = slices.Clone(update.Values)
+		slices.Reverse(replayInput.Values)
+		flagTag, domain, _ := strings.Cut(replayInput.Values[0], ` "`)
+		replayInput.Values[0] = strings.ToUpper(flagTag) + " " + strings.ToUpper(strings.TrimSuffix(domain, `"`)) + "."
 	}
 	if replay := send("begin", replayInput, http.StatusAccepted); replay.ID != op.ID || op.Status != "awaiting_approval" {
 		t.Fatalf("wrong idempotent receipt: %+v %+v", op, replay)

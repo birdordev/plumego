@@ -25,6 +25,9 @@ func (s DNSRecordSpec) Normalize() (DNSRecordSpec, bool) {
 	case "MX":
 		s.Value = NormalizeDNSMailExchange(s.Value)
 		return s, s.Value != ""
+	case DNSCAARecordType:
+		s.Value = normalizeDNSCAAValue(s.Value)
+		return s, s.Value != ""
 	case DNSTXTRecordType:
 		return s, validDNSTXTValue(s.Value)
 	case "A", "AAAA":
@@ -39,6 +42,8 @@ func (s DNSRecordSpec) ValidFor(vendor string) bool {
 	switch s.Type {
 	case "MX":
 		return DNSMailExchangeWritable(vendor, s.Value)
+	case DNSCAARecordType:
+		return s.Value != "" && normalizeDNSCAAValue(s.Value) == s.Value && s.DefaultLineRecord(vendor).caaValuesWritable(vendor)
 	case DNSTXTRecordType:
 		return (vendor == TencentCVM || vendor == AlibabaECS || vendor == HuaweiECS) && validDNSTXTValue(s.Value)
 	default:
@@ -56,6 +61,9 @@ func (s DNSRecordSpec) ConflictsWith(zone DNSZoneRef, vendor string, record DNSR
 	}
 	if record.Name == s.Name && record.Type == DNSTXTRecordType && s.Type == DNSTXTRecordType {
 		return s.DefaultLineRecord(vendor).conflictsWithTXT(vendor, record)
+	}
+	if record.Name == s.Name && record.Type == DNSCAARecordType && s.Type == DNSCAARecordType {
+		return s.DefaultLineRecord(vendor).conflictsWithCAA(vendor, record)
 	}
 	if record.Name == s.Name && (record.Type == s.Type || record.Type == "CNAME" || s.Type == "CNAME") {
 		return true

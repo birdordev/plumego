@@ -60,6 +60,7 @@ type dnsFixture struct {
 	alias        bool
 	mx           bool
 	txt          bool
+	caa          bool
 	mode         atomic.Int32
 	infoReads    atomic.Int32
 	lastDisabled atomic.Bool
@@ -383,6 +384,9 @@ type dnsFixtureUpdateRecord struct {
 }
 
 func (f *dnsFixture) recordType() string {
+	if f.caa {
+		return provider.DNSCAARecordType
+	}
 	if f.txt {
 		return provider.DNSTXTRecordType
 	}
@@ -396,6 +400,9 @@ func (f *dnsFixture) recordType() string {
 }
 
 func (f *dnsFixture) recordValue(address string) string {
+	if f.caa {
+		return `0 issue "ca-` + address[strings.LastIndexByte(address, '.')+1:] + `.example.net"`
+	}
 	if f.txt {
 		return "Public Proof=" + address[strings.LastIndexByte(address, '.')+1:] + "."
 	}

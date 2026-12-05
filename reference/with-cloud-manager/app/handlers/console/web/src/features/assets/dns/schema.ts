@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { account, time } from '@/shared/api/fields'
+import { dnsCAACaps, dnsCAAValue } from './caa'
 
 const zoneId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)
 
@@ -15,7 +16,7 @@ export const dnsPageSchema = z.object({
 })
 
 const dnsRecordTarget = { account, asset_id: zoneId, record_id: zoneId, observed_at: time }
-export const dnsRecordTypes = { ipv4: 'A', ipv6: 'AAAA', cname: 'CNAME', mx: 'MX', txt: 'TXT' } as const
+export const dnsRecordTypes = { ipv4: 'A', ipv6: 'AAAA', cname: 'CNAME', mx: 'MX', txt: 'TXT', caa: 'CAA' } as const
 
 export const dnsTXTCaps = { valueLength: 255, huaweiValueCount: 50 } as const
 const txtValue = z.string().min(1).max(dnsTXTCaps.valueLength)
@@ -35,6 +36,10 @@ function mailExchange(provider: string) {
 }
 
 export const dnsDeletionInputSchema = z.strictObject(dnsRecordTarget)
+export function dnsExplicitUpdateType(type: string) {
+  if (type === dnsRecordTypes.txt || type === dnsRecordTypes.caa) return type
+}
+
 export function dnsUpdateInputSchema(type: string, provider: string) {
   const schemas: Record<string, z.ZodType<string>> = {
     [dnsRecordTypes.cname]: aliasTarget,
@@ -42,19 +47,22 @@ export function dnsUpdateInputSchema(type: string, provider: string) {
     [dnsRecordTypes.ipv6]: z.ipv6(),
     [dnsRecordTypes.mx]: mailExchange(provider),
     [dnsRecordTypes.txt]: txtValue,
+    [dnsRecordTypes.caa]: dnsCAAValue,
   }
   const value = schemas[type] ?? z.never()
   const limit = dnsValueLimit(type, provider)
+  const explicitType = dnsExplicitUpdateType(type)
   return z.strictObject({
     ...dnsRecordTarget, values: z.array(value).min(1).max(limit),
     ttl: z.number().int().min(1).max(604800),
-    type: type === dnsRecordTypes.txt ? z.literal(dnsRecordTypes.txt) : z.undefined().optional(),
+    type: explicitType ? z.literal(explicitType) : z.undefined().optional(),
   })
 }
 
 export function dnsValueLimit(type: string, provider: string) {
   if (type === dnsRecordTypes.cname || provider !== 'huawei-ecs') return 1
   if (type === dnsRecordTypes.txt) return dnsTXTCaps.huaweiValueCount
+  if (type === dnsRecordTypes.caa) return dnsCAACaps.huaweiValueCount
   return type === dnsRecordTypes.mx ? 50 : 128
 }
 
@@ -71,5 +79,6 @@ export function dnsCreationInputSchema(provider: string) {
     z.strictObject({ ...dnsCreationFields, type: z.literal(dnsRecordTypes.cname), value: aliasTarget }),
     z.strictObject({ ...dnsCreationFields, type: z.literal(dnsRecordTypes.mx), value: mailExchange(provider) }),
     z.strictObject({ ...dnsCreationFields, type: z.literal(dnsRecordTypes.txt), value: txtValue }),
+    z.strictObject({ ...dnsCreationFields, type: z.literal(dnsRecordTypes.caa), value: dnsCAAValue }),
   ])
 }

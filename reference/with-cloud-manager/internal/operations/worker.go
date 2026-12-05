@@ -103,7 +103,7 @@ func operationWorkerTopics() []string {
 		topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
 		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic,
 		alibabaClassicListenerRenameTopic, alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic,
-		alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic,
+		alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, dnsCAATopic,
 		cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic,
 		huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic,
 		bucketPublicAccessBlockTopic, databaseBackupTopic, alibabaDatabaseBackupTopic, tencentDatabaseBackupTopic,
@@ -698,7 +698,7 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 			if w.Action != createCacheBackup || w.ResourceKind != provider.CacheInstance {
 				return ErrConflict
 			}
-		case dnsCNAMETopic, dnsMXTopic, dnsTXTTopic:
+		case dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, dnsCAATopic:
 			switch w.Action {
 			case createDNSRecord, setDNSRecordStatus, updateDNSRecord, deleteDNSRecord:
 			default:

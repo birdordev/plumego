@@ -33,6 +33,7 @@ func (c DNSRecordStatusChange) ValidFor(vendor string) bool {
 	enabled, stable := DNSRecordEnabled(vendor, c.Record.Status)
 	return stable && enabled != c.Enabled && validDNSManagedRecord(c.Zone, c.Record) &&
 		(c.Record.Type != DNSTXTRecordType || c.Record.dnsTXTValuesWritable(vendor)) &&
+		(c.Record.Type != DNSCAARecordType || c.Record.caaValuesWritable(vendor)) &&
 		(!c.Enabled || c.Record.Type != "MX" || validDNSMailExchanges(vendor, c.Record.Values))
 }
 
@@ -40,7 +41,7 @@ func validDNSManagedRecord(zone DNSZoneRef, record DNSRecord) bool {
 	switch record.Type {
 	case DNSTXTRecordType:
 		return validDNSTXTProof(record.TXTProof) && NormalizeDNSRecords(zone, []DNSRecord{record}) == nil
-	case "A", "AAAA", "MX":
+	case "A", "AAAA", "MX", DNSCAARecordType:
 	case "CNAME":
 		if len(record.Values) != 1 || record.Name == zone.Name || record.Values[0] == record.Name ||
 			dnsAliasTarget(record.Values[0]) != record.Values[0] {

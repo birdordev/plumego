@@ -8,8 +8,9 @@ type DNSRecordDeletion struct {
 	Record DNSRecord
 }
 
-func (d DNSRecordDeletion) Valid() bool {
-	return d.Record.Status == "disable" && validDNSManagedRecord(d.Zone, d.Record)
+func (d DNSRecordDeletion) ValidFor(vendor string) bool {
+	return d.Record.Status == "disable" && validDNSManagedRecord(d.Zone, d.Record) &&
+		(d.Record.Type != DNSCAARecordType || d.Record.caaValuesWritable(vendor))
 }
 
 type DNSRecordDeleter interface {

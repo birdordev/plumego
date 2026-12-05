@@ -40,6 +40,8 @@
   "ui.dns_mx_value": "MX 值（優先順序 郵件伺服器網域）",
   "ui.dns_mx_value_per_line": "MX 值（每行填寫優先順序與郵件伺服器網域）",
   "ui.dns_mx_value_example": "10 mail.example.com",
+  "ui.dns_caa_value": "CAA 值（旗標、標籤、屬性值）",
+  "ui.dns_caa_value_per_line": "CAA 值（每行一筆）",
   "ui.dns_txt_value": "TXT 文字",
   "ui.dns_txt_value_per_line": "TXT 文字（每列一筆）",
   "ui.dns_txt_invalid_value": "請填寫 1–255 個可見 ASCII 字元，不含引號、反斜線或首尾空格，並檢查 TTL。",

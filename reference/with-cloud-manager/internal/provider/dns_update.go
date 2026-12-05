@@ -69,6 +69,10 @@ func (c DNSRecordUpdate) ValidFor(vendor string) bool {
 		}
 	}
 	target := c.Target()
+	if c.Record.Type == DNSCAARecordType {
+		return c.Record.caaValuesWritable(vendor) && target.caaValuesWritable(vendor) &&
+			validDNSManagedRecord(c.Zone, target) && !c.Record.MatchesData(target)
+	}
 	values, ok := NormalizeDNSUpdateValues(c.Values)
 	return ok && slices.Equal(values, c.Values) && validDNSManagedRecord(c.Zone, target) && !c.Record.MatchesData(target) &&
 		(c.Record.Type != "MX" || validDNSMailExchanges(vendor, c.Values))

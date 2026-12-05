@@ -63,7 +63,8 @@ func (c *Client) readDNSStatusTarget(ctx context.Context, scope provider.Scope, 
 	if !change.ValidFor(c.name) {
 		return provider.DNSRecord{}, &provider.Failure{Kind: provider.Unsupported}
 	}
-	restrictedHuawei := change.Record.Type == "CNAME" || change.Record.Type == "MX" || change.Record.Type == provider.DNSTXTRecordType
+	restrictedHuawei := change.Record.Type == "CNAME" || change.Record.Type == "MX" ||
+		change.Record.Type == provider.DNSTXTRecordType || change.Record.Type == provider.DNSCAARecordType
 	return c.readDNSRecordMatchingData(ctx, scope, change.Zone, change.Record, restrictedHuawei)
 }
 

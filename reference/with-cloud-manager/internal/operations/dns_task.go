@@ -14,6 +14,8 @@ const DNSMXMigration = "0260_dns_mx_operations"
 const dnsMXTopic = "cmp.dns.mx.v1"
 const DNSTXTMigration = "0266_dns_txt_operations"
 const dnsTXTTopic = "cmp.dns.txt.v1"
+const DNSCAAMigration = "0361_dns_caa_operations"
+const dnsCAATopic = "cmp.dns.caa.v1"
 
 func MigrateDNSCNAME(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, DNSCNAMEMigration)
@@ -25,6 +27,10 @@ func MigrateDNSMX(ctx context.Context, db *sql.DB) error {
 
 func MigrateDNSTXT(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, DNSTXTMigration)
+}
+
+func MigrateDNSCAA(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, DNSCAAMigration)
 }
 
 func dnsEnqueueTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
@@ -56,6 +62,8 @@ func dnsRecordTaskTopic(recordType string) string {
 		return dnsMXTopic
 	case provider.DNSTXTRecordType:
 		return dnsTXTTopic
+	case provider.DNSCAARecordType:
+		return dnsCAATopic
 	default:
 		return topic
 	}

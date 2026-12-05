@@ -49,6 +49,8 @@ func (s Store) SubmitDNSRecordUpdate(ctx context.Context, token string, scope id
 		values, valid = provider.NormalizeDNSUpdateValues(input.Values)
 	case provider.DNSTXTRecordType:
 		values, valid = provider.NormalizeDNSTXTValues(input.Values)
+	case provider.DNSCAARecordType:
+		values, valid = provider.NormalizeDNSCAAValues(input.Values)
 	}
 	if !valid || input.TTL < 1 || input.TTL > 604800 || input.ObservedAt.IsZero() ||
 		!provider.ValidDNSRecordID(input.AssetID) || !provider.ValidDNSRecordID(input.RecordID) {
@@ -71,7 +73,11 @@ func (s Store) SubmitDNSRecordUpdate(ctx context.Context, token string, scope id
 			if err != nil {
 				return nil, err
 			}
-			if (record.Type == provider.DNSTXTRecordType) != (input.Type == provider.DNSTXTRecordType) {
+			var expectedType string
+			if record.Type == provider.DNSTXTRecordType || record.Type == provider.DNSCAARecordType {
+				expectedType = record.Type
+			}
+			if input.Type != expectedType {
 				return nil, ErrInvalid
 			}
 			change := provider.DNSRecordUpdate{Zone: zone, Record: record, Values: values, TTL: input.TTL}

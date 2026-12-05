@@ -20,6 +20,8 @@ func (r DNSRecord) NeedsTopologyCheck(zone DNSZoneRef) bool {
 	switch r.Type {
 	case DNSTXTRecordType:
 		return r.TXTProof != ""
+	case DNSCAARecordType:
+		return len(r.Values) > 0
 	case "CNAME":
 		return len(r.Values) == 1 && r.Values[0] != ""
 	case "MX":
@@ -33,14 +35,15 @@ func (r DNSRecord) NeedsTopologyCheck(zone DNSZoneRef) bool {
 	return false
 }
 
-// ConflictsWithTopology 将候选视为在用记录，检查同区别名环路和 MX、NS 的别名依赖。
+// ConflictsWithTopology 将候选视为在用记录，检查同区冲突和别名依赖。
 func (r DNSRecord) ConflictsWithTopology(zone DNSZoneRef, vendor string, records []DNSRecord) bool {
 	if !r.NeedsTopologyCheck(zone) {
 		return false
 	}
-	if r.Type == DNSTXTRecordType {
+	if r.Type == DNSTXTRecordType || r.Type == DNSCAARecordType {
 		for _, observed := range records {
-			if r.conflictsWithTXT(vendor, observed) ||
+			if (r.Type == DNSTXTRecordType && r.conflictsWithTXT(vendor, observed)) ||
+				(r.Type == DNSCAARecordType && r.conflictsWithCAA(vendor, observed)) ||
 				((observed.Type == "NS" || observed.Type == "DNAME") && observed.Name != zone.Name &&
 					dnsZoneContains(observed.Name, r.Name)) {
 				return true
@@ -54,6 +57,9 @@ func (r DNSRecord) ConflictsWithTopology(zone DNSZoneRef, vendor string, records
 	for _, observed := range records {
 		if !graph.includes(observed, r.ID) {
 			continue
+		}
+		if r.Type == "CNAME" && observed.Type == DNSCAARecordType && observed.Name == r.Name {
+			return true
 		}
 		graph.add(observed)
 		if r.Type == "CNAME" && r.Line == defaultLine && observed.Type == "CNAME" {

@@ -297,7 +297,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	dnsRecordCreation.Responses["412"] = openapi.Response{Description: "Current hosted zone ownership revision and record snapshot required"}
 	dnsRecordCreation.Responses["429"] = submit.Responses["429"]
 	dnsRecordCreation.Body = &openapi.RequestBody{Required: true,
-		Description: "account, asset_id, observed_at, name, type, value and ttl are required. name is within the hosted zone. Supported types are A, AAAA, CNAME, MX and TXT. MX uses priority mail.example.com. TXT accepts one plain, unquoted ASCII value up to 255 bytes. If-Match uses the hosted zone ownership revision.",
+		Description: "account, asset_id, observed_at, name, type, value and ttl are required. name is within the hosted zone. Supported types are A, AAAA, CNAME, MX, TXT and CAA. CAA uses flags, tag and property. MX uses priority mail.example.com. TXT accepts one plain, unquoted ASCII value up to 255 bytes. If-Match uses the hosted zone ownership revision.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 			"account": openapi.String, "asset_id": openapi.String, "observed_at": {Type: "string", Format: "date-time"},
 			"name": openapi.String, "type": openapi.String, "value": openapi.String, "ttl": openapi.Integer,
@@ -307,7 +307,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	dnsRecordDeletion.Responses["412"] = openapi.Response{Description: "Current hosted zone ownership revision and record snapshot required"}
 	dnsRecordDeletion.Responses["429"] = submit.Responses["429"]
 	dnsRecordDeletion.Body = &openapi.RequestBody{Required: true,
-		Description: "account, asset_id, record_id and observed_at are required. The target must be a disabled A, AAAA, CNAME, MX or supported TXT record. If-Match uses the hosted zone ownership revision.",
+		Description: "account, asset_id, record_id and observed_at are required. The target must be a disabled A, AAAA, CNAME, MX, TXT or CAA record with supported values. If-Match uses the hosted zone ownership revision.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 			Type: "object",
 			Properties: map[string]openapi.Schema{
@@ -322,7 +322,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	dnsRecordUpdate.Responses["412"] = openapi.Response{Description: "Current hosted zone ownership revision and record snapshot required"}
 	dnsRecordUpdate.Responses["429"] = submit.Responses["429"]
 	dnsRecordUpdate.Body = &openapi.RequestBody{Required: true,
-		Description: "account, asset_id, record_id, observed_at, values and ttl are required. The target is an enabled public A, AAAA, CNAME, MX or TXT record. CNAME requires one target. MX uses priority mail.example.com. For TXT, explicitly set type to TXT and submit unquoted ASCII values up to 255 bytes each. Omit type for other record types.",
+		Description: "account, asset_id, record_id, observed_at, values and ttl are required. The target is an enabled public A, AAAA, CNAME, MX, TXT or CAA record. For CAA, set type to CAA and submit the full value set. CNAME requires one target. MX uses priority mail.example.com. For TXT, explicitly set type to TXT and submit unquoted ASCII values up to 255 bytes each. Omit type for other record types.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 			Type: "object", Properties: map[string]openapi.Schema{
 				"account": openapi.String, "asset_id": openapi.String, "record_id": openapi.String,
@@ -337,7 +337,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	dnsRecordStatus.Responses["412"] = openapi.Response{Description: "Current hosted zone ownership revision and record snapshot required"}
 	dnsRecordStatus.Responses["429"] = submit.Responses["429"]
 	dnsRecordStatus.Body = &openapi.RequestBody{Required: true,
-		Description: "account, asset_id, record_id, observed_at and enabled are required. Supports A, AAAA, CNAME, MX and TXT records with projected values. If-Match uses the hosted zone ownership revision.",
+		Description: "account, asset_id, record_id, observed_at and enabled are required. Supports A, AAAA, CNAME, MX, TXT and CAA records with supported values. If-Match uses the hosted zone ownership revision.",
 		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{
 			Type: "object",
 			Properties: map[string]openapi.Schema{

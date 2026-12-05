@@ -93,6 +93,9 @@ func (r *DNSRecord) SetValues(raw []string, mxPriority *int) error {
 	r.TXTProof = ""
 	r.TXTManageable = false
 	switch r.Type {
+	case DNSCAARecordType:
+		// 无法确认全部值时，仍保留记录和条数供盘点及冲突检查。
+		r.Values, _ = NormalizeDNSCAAValues(raw)
 	case DNSTXTRecordType:
 		// 复杂 TXT 仍保留记录和条数，以维持完整盘点与冲突检查。
 		if values, ok := NormalizeDNSTXTValues(raw); ok {
@@ -168,6 +171,13 @@ func NormalizeDNSRecords(zone DNSZoneRef, records []DNSRecord) error {
 		}
 		seen[record.ID] = struct{}{}
 		switch record.Type {
+		case DNSCAARecordType:
+			if len(record.Values) > 0 {
+				values, ok := NormalizeDNSCAAValues(record.Values)
+				if !ok || record.ValueCount != len(values) || !slices.Equal(record.Values, values) {
+					return &Failure{Kind: InvalidResponse}
+				}
+			}
 		case DNSTXTRecordType:
 			if len(record.Values) != 0 || (record.TXTProof != "" &&
 				(!validDNSTXTProof(record.TXTProof) || record.ValueCount < 1 || record.ValueCount > maxHuaweiDNSTXTValues)) {

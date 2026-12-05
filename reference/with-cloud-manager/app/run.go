@@ -678,6 +678,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateWorkloadOperations(ctx, db); err != nil {
 		return errors.New("workload operation migration failed")
 	}
+	if err := operations.MigrateDNSCAA(ctx, db); err != nil {
+		return errors.New("DNS CAA operation migration failed")
+	}
 	return nil
 }
 

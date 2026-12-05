@@ -302,7 +302,7 @@ func testPublicCloudDNSStatus(t *testing.T, f *dnsStatusFixture) {
 		}
 		f.loopTarget.Store(nil)
 	}
-	if f.alias || f.mx || f.txt {
+	if f.alias || f.mx || f.txt || f.caa {
 		f.enable.Store(true)
 		writeAccess.Store(true)
 		if f.mx {
@@ -416,7 +416,7 @@ func (f *dnsStatusFixture) serveStatus(t *testing.T, w http.ResponseWriter, r *h
 			}
 		} else {
 			version := "/v2"
-			if f.alias || f.mx || f.txt {
+			if f.alias || f.mx || f.txt || f.caa {
 				version = "/v2.1"
 			}
 			if r.Method != http.MethodGet || r.URL.Path != version+"/zones/"+f.id+"/recordsets/"+recordID {
