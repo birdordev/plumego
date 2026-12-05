@@ -31,6 +31,7 @@ const SiteServicesMigration = "0343_kubernetes_site_services"
 const SiteIngressesMigration = "0344_kubernetes_site_ingresses"
 const SiteNamespacePoliciesMigration = "0345_kubernetes_site_namespace_policies"
 const SiteWorkloadPoliciesMigration = "0346_kubernetes_site_workload_policies"
+const SiteNetworkPoliciesMigration = "0363_kubernetes_site_network_policies"
 
 var ErrStale = errors.New("inventory schedule lease expired or was replaced")
 
@@ -147,6 +148,7 @@ const (
 	IngressScheduleKind               = "kubernetes-ingresses"
 	NamespacePolicyScheduleKind       = "kubernetes-namespace-policies"
 	WorkloadPolicyScheduleKind        = "kubernetes-workload-policies"
+	NetworkPolicyScheduleKind         = "kubernetes-network-policies"
 	NodePoolScheduleKind              = "kubernetes-node-pools"
 	WorkloadScheduleKind              = "kubernetes-workloads"
 	WorkloadWatchScheduleKind         = "kubernetes-workload-watch"

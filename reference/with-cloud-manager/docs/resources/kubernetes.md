@@ -236,6 +236,21 @@ cloud-manager assets cluster-workload-policies TENANT PROJECT CLUSTER_UID \
   --account ACCOUNT --region SITE --limit 50
 ```
 
+### 自建 Kubernetes / K3s 网络策略盘点
+
+应用迁移 `0363_kubernetes_site_network_policies`，先升级 API、CLI、控制台和所有普通盘点控制器，再启用计划。完成父集群盘点后，在站点私有配置中设置 `"network_policy_reader": "/run/secrets/cloud-manager/network-policy-reader.json"`。该文件使用独立的 `cloud_identity`、`credential_revision` 和 `bearer_token` 或 `bearer_token_file`，可绑定 ServiceAccount 名称与 UID。读取身份需要锚点命名空间的 `get`，以及白名单内各命名空间 `networking.k8s.io` API 组的 `networkpolicies` 列表读取。 [NetworkPolicy API](https://kubernetes.io/docs/reference/kubernetes-api/networking/network-policy-v1/)
+
+在站点所属项目创建「Kubernetes 网络策略快照」计划，地域填站点名，目标填集群锚点 UID。在集群资产上选择「查看网络策略」。每项显示被策略选中的 Pod 范围、入站和出站。方向缺失表示该策略未声明此方向，方向存在且规则为空表示该策略在此方向无放行规则。方向上存在空规则时，分别显示对端不限和端口不限。规则摘要显示协议、端口名称或区间、命名空间和 Pod 的选择类型，以及 IP 网段的地址族和排除项数量。选择器和具体网段留在站点。实际通信由所有适用策略与集群网络插件共同决定。 [Kubernetes 网络策略语义](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
+
+单轮最多采集 512 个策略、2,048 条规则和 16,384 条端口及对端记录。 单次快照最多保存 1 MiB 投影。列表分页保持同一资源版本，锚点身份在采集前后复核。越界、权限错误、无效记录或分页漂移均保留上次完整快照。账户凭据换代后，读入口停止展示旧快照。共享账号的其他项目没有该快照的读权限。
+
+项目 API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/network-policies?account=ACCOUNT&region=SITE`。续页使用首页的快照 ID 和 `next_offset`，快照换代返回 409。可在「机房与本地集群」查看盘点新鲜度。回退前停用网络策略计划，待本轮结束后再回退控制器。
+
+```sh
+cloud-manager assets cluster-network-policies TENANT PROJECT CLUSTER_UID \
+  --account ACCOUNT --region SITE --limit 50
+```
+
 ### 为自建集群启用审批写入
 
 执行 `cloud-manager migrate` 应用 `0314_kubernetes_site_rollout`，升级 API 和 Worker。账号默认只读。项目管理员须在「操作放量策略」按已核验站点逐项加入 `scale-workload` 或 `restart-workload`，并开启账号写入。未配置策略或规则为空时，提交会被拒绝。开启写入会推进凭据版本，按新版本更新私有配置并刷新集群和工作负载快照。

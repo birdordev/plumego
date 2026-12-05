@@ -31,7 +31,7 @@ type liveSiteInventoryFixture struct {
 }
 
 func TestAcceptanceLiveKubernetesSiteInventory(t *testing.T) {
-	fixture := loadLiveSiteInventoryFixture(t)
+	fixture := loadLiveSiteInventoryFixture(t, liveSiteInventoryFixtureEnv)
 	profile := fixture.Profile
 	db, api := setupBillingSummary(t)
 	path := filepath.Join(t.TempDir(), "site.json")
@@ -76,9 +76,9 @@ func TestAcceptanceLiveKubernetesSiteInventory(t *testing.T) {
 	t.Logf("已验证 %s 的六类专项盘点及项目快照", fixture.GitVersion)
 }
 
-func loadLiveSiteInventoryFixture(t *testing.T) liveSiteInventoryFixture {
+func loadLiveSiteInventoryFixture(t *testing.T, env string) liveSiteInventoryFixture {
 	t.Helper()
-	path := os.Getenv(liveSiteInventoryFixtureEnv)
+	path := os.Getenv(env)
 	if path == "" {
 		t.Skip("未配置专用的真实 Kubernetes 专项盘点夹具")
 	}

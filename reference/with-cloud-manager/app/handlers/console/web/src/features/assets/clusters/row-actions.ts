@@ -3,6 +3,7 @@ import type { ListAssetActions } from '../row-action'
 import { showClaims } from './claims/view'
 import { showIngresses } from './ingresses/view'
 import { showNamespacePolicies } from './namespace-policies/view'
+import { showNetworkPolicies } from './network-policies/view'
 import { showNodePools } from './node-pools/view'
 import { showNodes } from './nodes/view'
 import { showServices } from './services/view'
@@ -22,6 +23,7 @@ export const clusterActions: ListAssetActions = (asset, context) =>
               { label: translate('kubernetes.ingresses.view'), run: () => showIngresses(asset) },
               { label: translate('kubernetes.namespace_policies.view'), run: () => showNamespacePolicies(asset) },
               { label: translate('kubernetes.workload_policies.view'), run: () => showWorkloadPolicies(asset) },
+              { label: translate('kubernetes.network_policies.view'), run: () => showNetworkPolicies(asset) },
             ]
           : []),
         { label: translate('ui.view_task_load'), run: () => showWorkloads(asset, context.canExecute) },

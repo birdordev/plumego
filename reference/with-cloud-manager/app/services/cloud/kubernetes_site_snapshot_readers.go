@@ -37,6 +37,8 @@ func (profile KubernetesSiteProfile) snapshotReader(kind provider.Kind) siteSnap
 		return siteSnapshotReader{profile.NamespacePolicyReader, provider.MaxClusterNamespacePolicies, siteSnapshotCount((*kubernetes.Site).ReadClusterNamespacePolicies)}
 	case controller.WorkloadPolicyScheduleKind:
 		return siteSnapshotReader{profile.WorkloadPolicyReader, provider.MaxClusterWorkloadPolicies, siteSnapshotCount((*kubernetes.Site).ReadClusterWorkloadPolicies)}
+	case controller.NetworkPolicyScheduleKind:
+		return siteSnapshotReader{profile.NetworkPolicyReader, provider.MaxClusterNetworkPolicies, siteSnapshotCount((*kubernetes.Site).ReadClusterNetworkPolicies)}
 	default:
 		return siteSnapshotReader{}
 	}

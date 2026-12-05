@@ -24,10 +24,12 @@ const siteServicesKind = 'kubernetes-services'
 const siteIngressesKind = 'kubernetes-ingresses'
 const sitePoliciesKind = 'kubernetes-namespace-policies'
 const siteWorkloadPoliciesKind = 'kubernetes-workload-policies'
-const siteSnapshotKinds = [siteNodesKind, siteClaimsKind, siteServicesKind, siteIngressesKind, sitePoliciesKind, siteWorkloadPoliciesKind]
+const siteNetworkPoliciesKind = 'kubernetes-network-policies'
+const siteSnapshotKinds = [siteNodesKind, siteClaimsKind, siteServicesKind, siteIngressesKind, sitePoliciesKind, siteWorkloadPoliciesKind, siteNetworkPoliciesKind]
 
 const clusterObservationKinds: Record<string, string> = {
   [siteWorkloadPoliciesKind]: translate('kubernetes.workload_policies.schedule'),
+  [siteNetworkPoliciesKind]: translate('kubernetes.network_policies.schedule'),
   [sitePoliciesKind]: translate('kubernetes.namespace_policies.schedule'),
   [siteIngressesKind]: translate('kubernetes.ingresses.schedule'),
   [siteServicesKind]: translate('kubernetes.services.schedule'),

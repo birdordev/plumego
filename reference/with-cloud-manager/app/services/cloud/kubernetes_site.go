@@ -27,6 +27,7 @@ type KubernetesSiteProfile struct {
 	IngressReader         string `json:"ingress_reader,omitempty"`
 	NamespacePolicyReader string `json:"namespace_policy_reader,omitempty"`
 	WorkloadPolicyReader  string `json:"workload_policy_reader,omitempty"`
+	NetworkPolicyReader   string `json:"network_policy_reader,omitempty"`
 	NodeWriter            string `json:"node_writer,omitempty"`
 	NodeDrainReader       string `json:"node_drain_reader,omitempty"`
 	NodeDrainWriter       string `json:"node_drain_writer,omitempty"`

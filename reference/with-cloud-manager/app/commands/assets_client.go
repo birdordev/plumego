@@ -28,7 +28,7 @@ const assetsUsage = `usage: cloud-manager assets {list,changes,topology,export} 
   cloud-manager assets database-restore-windows TENANT PROJECT ASSET --account ACCOUNT --region REGION
   cloud-manager assets {bucket-acl,bucket-public-access-block} TENANT PROJECT BUCKET --account ACCOUNT
   cloud-manager assets cluster-workload-status TENANT PROJECT CLUSTER --account ACCOUNT --region REGION
-  cloud-manager assets {cluster-nodes,cluster-claims,cluster-services,cluster-ingresses,cluster-namespace-policies,cluster-workload-policies,cluster-workloads} TENANT PROJECT CLUSTER --account ACCOUNT --region REGION [--limit COUNT] [--offset OFFSET --snapshot SNAPSHOT]`
+  cloud-manager assets {cluster-nodes,cluster-claims,cluster-services,cluster-ingresses,cluster-namespace-policies,cluster-workload-policies,cluster-network-policies,cluster-workloads} TENANT PROJECT CLUSTER --account ACCOUNT --region REGION [--limit COUNT] [--offset OFFSET --snapshot SNAPSHOT]`
 
 func RunAssetsClient(ctx context.Context, args []string, address, token string, output io.Writer, transport http.RoundTripper) error {
 	usage := errors.New(assetsUsage)
@@ -52,6 +52,9 @@ func RunAssetsClient(ctx context.Context, args []string, address, token string, 
 	}
 	if args[0] == "cluster-namespace-policies" {
 		return runClusterPageClient(ctx, args, address, token, output, transport, "namespace-policies", provider.MaxClusterNamespacePolicies)
+	}
+	if args[0] == "cluster-network-policies" {
+		return runClusterPageClient(ctx, args, address, token, output, transport, "network-policies", provider.MaxClusterNetworkPolicies)
 	}
 	if args[0] == "cluster-workload-policies" {
 		return runClusterPageClient(ctx, args, address, token, output, transport, "workload-policies", provider.MaxClusterWorkloadPolicies)

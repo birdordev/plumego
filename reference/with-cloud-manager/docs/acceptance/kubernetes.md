@@ -31,6 +31,19 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_INVENTORY_FIXTURE="$fixture" \
 
 生成器将短时令牌和对应 ServiceAccount UID 保存在私有目录，标准输出为夹具文件路径。测试运行实际预检和定时盘点，核对实时 RBAC 拒绝、PVC 与 PV 绑定、Service 及 Ingress 的端口和就绪后端、ResourceQuota、LimitRange、HPA、PDB，以及站点新鲜度和共享项目隔离。验收结束后清理专用集群、测试数据库和私有目录。 [专项预检清单格式](inventory-and-capacity.md#专项盘点预检)
 
+## 在临时集群验证网络策略
+
+准备一个 HTTPS API Server 绑定到回环地址的专用 Kubernetes/K3s 集群和隔离 PostgreSQL。向专用集群应用 [网络策略验收清单](../../app/integration/cloud/testdata/kubernetes-site-network-policies.yaml)。清单为 `inventory-reader` 和 `network-policy-reader` 分配独立身份，允许读取锚点，仅后者能在验收命名空间列出 NetworkPolicy。使用短时令牌，将站点配置及独立读取配置保存在权限为 `0600` 的私有文件中。 [网络策略读取配置](../resources/kubernetes.md#自建-kubernetes--k3s-网络策略盘点)
+
+验收夹具使用顶层 `profile` 和 `git_version`，其中 `profile` 为实际站点配置，`credential_revision` 为 `2`，锚点命名空间为 `cmp-k3s-acceptance-anchor`，白名单仅含 `cmp-k3s-acceptance`。版本和 UID 从专用集群取得。测试会执行真实读取预检、定时盘点和项目快照核对。
+
+```sh
+CLOUD_MANAGER_TEST_KUBERNETES_SITE_NETWORK_POLICIES_FIXTURE="$fixture" \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteNetworkPolicies$' -v
+```
+
+验收检查空声明、端口区间、命名端口、IPv6 对端摘要、白名单外策略不可见及共享项目隔离。真实 API Server 证明对象和读取权限，集群网络插件的流量执行依据另行验证。
+
 ## 在临时集群验证扩缩容
 
 在专用的 Kubernetes 或 K3s 测试集群应用 [验收清单](../../app/integration/cloud/testdata/kubernetes-site-scale.yaml)，等待 `cmp-k3s-acceptance` 命名空间下的 `acceptance-scale` 有一个 Ready 副本。清单为盘点和扩缩容分别创建 `inventory-reader`、`scale-writer` 两个 ServiceAccount。分别用 `kubectl create token` 签发短时令牌。验收使用真实 API Server 和本地测试 PostgreSQL。

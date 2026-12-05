@@ -38,7 +38,7 @@ func RunController(ctx context.Context, db *sql.DB, path string, watchOnly bool,
 			controller.RedfishDeliveryScanProofMigration, controller.RedfishPendingDeliveryIndexMigration,
 			inventory.InventoryPageWriteIDMigration, controller.IdleReadCooldownMigration,
 			inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,
-			controller.SiteNodesMigration, controller.SiteClaimsMigration, controller.SiteServicesMigration, controller.SiteIngressesMigration, controller.SiteNamespacePoliciesMigration, controller.SiteWorkloadPoliciesMigration)
+			controller.SiteNodesMigration, controller.SiteClaimsMigration, controller.SiteServicesMigration, controller.SiteIngressesMigration, controller.SiteNamespacePoliciesMigration, controller.SiteWorkloadPoliciesMigration, controller.SiteNetworkPoliciesMigration)
 	}
 	check, cancelCheck := context.WithTimeout(ctx, time.Second)
 	var ready bool
@@ -166,6 +166,8 @@ func InventoryScheduleExecutorWithScanObserver(db *sql.DB, profiles map[string]s
 			return prepareScheduledSiteNamespacePolicies(ctx, db, task, path)
 		case controller.WorkloadPolicyScheduleKind:
 			return prepareScheduledSiteWorkloadPolicies(ctx, db, task, path)
+		case controller.NetworkPolicyScheduleKind:
+			return prepareScheduledSiteNetworkPolicies(ctx, db, task, path)
 		case controller.NodePoolScheduleKind:
 			return prepareScheduledNodePools(ctx, db, task, path, transport)
 		case controller.WorkloadScheduleKind, controller.WorkloadWatchScheduleKind:
