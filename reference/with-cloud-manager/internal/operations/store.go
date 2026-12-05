@@ -126,7 +126,7 @@ type Store struct {
 	connectNodeDrainer       ConnectNodeDrainer
 	connectNodeScheduler     ConnectNodeScheduler
 	connectBudgeted          ConnectBudgetedOperator
-	powerObservation         *powerOperationObservation
+	instanceObservation      *instanceOperationObservation
 	readBudget               *operationReadBudget
 	meterSiteReads           bool
 	db                       *sql.DB

@@ -18,11 +18,12 @@ import (
 )
 
 type WorkerConfig struct {
-	PowerWitness *PowerReceiptCapture
-	Profiles     string
-	Mode         string
-	Tenant       string
-	Pool         string
+	PowerWitness  *PowerReceiptCapture
+	ResizeWitness *ResizeReceiptCapture
+	Profiles      string
+	Mode          string
+	Tenant        string
+	Pool          string
 }
 
 func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
@@ -78,6 +79,12 @@ func ConfiguredOperationWorkerStore(db *sql.DB, cfg WorkerConfig) (operations.St
 	}
 	switch cfg.Mode {
 	case "", "dispatch":
+		if cfg.ResizeWitness != nil {
+			if cfg.PowerWitness != nil || cfg.Tenant != cfg.ResizeWitness.target.Tenant || cfg.Pool == "short" {
+				return operations.Store{}, errors.New("resize capture requires its approved tenant and long or shared pool")
+			}
+			return store.WithInstanceOperationObserver(cfg.ResizeWitness.target.Operation, "resize-instance", cfg.ResizeWitness.ObserveOperation)
+		}
 		if cfg.PowerWitness != nil {
 			if cfg.Tenant == "" || cfg.Tenant != cfg.PowerWitness.target.Tenant {
 				return operations.Store{}, errors.New("receipt capture requires the approved worker tenant")
@@ -85,11 +92,11 @@ func ConfiguredOperationWorkerStore(db *sql.DB, cfg WorkerConfig) (operations.St
 			if cfg.Pool == "long" {
 				return operations.Store{}, errors.New("receipt capture requires the short or shared worker pool")
 			}
-			return store.WithPowerOperationObserver(cfg.PowerWitness.target.Operation, cfg.PowerWitness.ObserveOperation)
+			return store.WithInstanceOperationObserver(cfg.PowerWitness.target.Operation, cfg.PowerWitness.target.Action, cfg.PowerWitness.ObserveOperation)
 		}
 		return store, nil
 	case "observe-only":
-		if cfg.PowerWitness != nil {
+		if cfg.PowerWitness != nil || cfg.ResizeWitness != nil {
 			return operations.Store{}, errors.New("receipt capture requires a dispatch worker")
 		}
 		return store.WithObservationOnly(), nil

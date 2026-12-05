@@ -198,8 +198,8 @@ func (s Store) finishWorkerTask(ctx context.Context, task mq.Task, retry bool) e
 }
 
 func (s Store) reserveWorkerTask(ctx context.Context, opts mq.ReserveOptions) ([]mq.Task, error) {
-	if s.powerObservation != nil {
-		return s.queue.ReserveTenantTask(ctx, opts, s.workerTenant, s.powerObservation.operation)
+	if s.instanceObservation != nil {
+		return s.queue.ReserveTenantTask(ctx, opts, s.workerTenant, s.instanceObservation.operation)
 	}
 	if s.workerTenant != "" {
 		return s.queue.ReserveTenant(ctx, opts, s.workerTenant)
@@ -218,6 +218,10 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 	}
 	if err != nil || terminal(w.Status) || w.Status == "awaiting_approval" {
 		return false, err
+	}
+	if observation := s.instanceObservation; observation != nil &&
+		(w.ID != observation.operation || w.ResourceKind != provider.Instance || w.Action != observation.action) {
+		return false, errors.New("worker operation does not match the approved observation target")
 	}
 
 	if w.Action == scaleWorkload {
@@ -243,9 +247,11 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 		return true, nil
 	}
 	scope := provider.Scope{Provider: w.binding.Provider, RemoteIdentity: w.binding.RemoteIdentity, Region: w.Region, Kind: provider.Instance}
-	if observation := s.powerObservation; observation != nil && w.ID == observation.operation &&
-		w.ResourceKind == provider.Instance && (w.Action == "start" || w.Action == "stop") {
+	if observation := s.instanceObservation; observation != nil {
 		client = observation.observe(w.actor, w.Operation, scope.Provider, client)
+		if client == nil {
+			return false, errors.New("operation observer could not attach to the approved provider and target")
+		}
 	}
 	if w.ResourceKind == provider.BareMetal {
 		defer closeBareMetalOperator(ctx, client)

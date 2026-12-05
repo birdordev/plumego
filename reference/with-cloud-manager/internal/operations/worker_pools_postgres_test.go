@@ -176,7 +176,7 @@ func TestAcceptanceOperationWorkerPools(t *testing.T) {
 	exec(`UPDATE cmp_operation_tasks SET expires_at=$1 WHERE id LIKE 'capture-expiring-%'`, now)
 	targeted := func(tenant, id string) Store {
 		t.Helper()
-		store, err := short.WithWorkerTenant(tenant).WithPowerOperationObserver(id,
+		store, err := short.WithWorkerTenant(tenant).WithInstanceOperationObserver(id, "start",
 			func(_ identity.Scope, _ Operation, _ string, client provider.InstanceOperator) provider.InstanceOperator {
 				return client
 			})

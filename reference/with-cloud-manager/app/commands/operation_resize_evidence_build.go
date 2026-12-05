@@ -10,49 +10,17 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"time"
 
 	"with-cloud-manager/app/clients/projecthttp"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/operations"
 )
 
-type instanceResizeObserverTrace struct {
-	PolicySHA256       string                `json:"policy_sha256"`
-	Case               string                `json:"case"`
-	Operation          string                `json:"operation_id"`
-	Provider           string                `json:"provider"`
-	Account            string                `json:"account"`
-	Region             string                `json:"region"`
-	Asset              string                `json:"asset_id"`
-	ProviderAPIVersion string                `json:"provider_api_version"`
-	CurrentType        string                `json:"current_type"`
-	ObservedFrom       time.Time             `json:"observed_from"`
-	ObservedUntil      time.Time             `json:"observed_until"`
-	Writes             []instanceResizeWrite `json:"writes"`
-	Readback           instanceResizeRead    `json:"readback"`
-	Version            int                   `json:"version"`
-}
-
-type instanceResizeWrite struct {
-	TargetType    string    `json:"target_type"`
-	ReceiptSHA256 string    `json:"provider_receipt_sha256"`
-	RequestedAt   time.Time `json:"requested_at"`
-	AcceptedAt    time.Time `json:"provider_accepted_at"`
-}
-
-type instanceResizeRead struct {
-	Type          string    `json:"instance_type"`
-	State         string    `json:"power_state"`
-	ReceiptSource string    `json:"receipt_source"`
-	At            time.Time `json:"observed_at"`
-}
-
-func (t instanceResizeObserverTrace) result(digest string, policy operationReleasePolicy, c operationReleaseCase) (releaseInstanceResizeResult, bool) {
+func resizeObserverResult(t models.ResizeObserverTrace, digest string, policy operationReleasePolicy, c operationReleaseCase) (releaseInstanceResizeResult, bool) {
 	var result releaseInstanceResizeResult
 	resize := c.InstanceResize
 	if t.Version != 1 || t.PolicySHA256 != digest || t.Case != c.Name || !releaseIdentifier(t.Operation) ||
-		t.Provider != c.Provider || t.Account != c.Account || t.Region != c.Region || t.Asset != c.Target.AssetID ||
+		t.Provider != c.Provider || t.Account != c.Account || t.Region != c.Region || t.AssetID != c.Target.AssetID ||
 		t.ProviderAPIVersion != c.ProviderAPIVersion || t.CurrentType != resize.CurrentType ||
 		t.ObservedFrom.Before(policy.From) || t.ObservedUntil.After(policy.Until) || !t.ObservedFrom.Before(t.ObservedUntil) || len(t.Writes) != 1 {
 		return result, false
@@ -65,7 +33,7 @@ func (t instanceResizeObserverTrace) result(digest string, policy operationRelea
 		return result, false
 	}
 	return releaseInstanceResizeResult{Version: 1, PolicySHA256: digest, Case: c.Name, Operation: t.Operation,
-		Provider: t.Provider, Account: t.Account, Region: t.Region, AssetID: t.Asset, ProviderAPIVersion: t.ProviderAPIVersion,
+		Provider: t.Provider, Account: t.Account, Region: t.Region, AssetID: t.AssetID, ProviderAPIVersion: t.ProviderAPIVersion,
 		CurrentType: t.CurrentType, TargetType: t.Readback.Type, ReceiptSource: t.Readback.ReceiptSource, ReceiptSHA256: write.ReceiptSHA256,
 		PowerState: t.Readback.State, RequestedAt: write.RequestedAt.UTC(), AcceptedAt: write.AcceptedAt.UTC(),
 		ObservedAt: t.Readback.At.UTC(), WriteAttempts: len(t.Writes)}, true
@@ -106,12 +74,12 @@ func runInstanceResizeEvidenceBuild(ctx context.Context, base *url.URL, args []s
 	if err != nil || len(raw) > maxReleaseInstanceResizeResult {
 		return errors.New("cannot read bounded resize observer trace")
 	}
-	var trace instanceResizeObserverTrace
+	var trace models.ResizeObserverTrace
 	if !models.DecodeUniqueJSONObject(raw, &trace, true) {
 		return errors.New("invalid resize observer trace or scope")
 	}
 	digest, c := releaseSHA256(data), policy.Cases[index]
-	result, ok := trace.result(digest, policy, c)
+	result, ok := resizeObserverResult(trace, digest, policy, c)
 	if !ok {
 		return errors.New("invalid resize observer trace or scope")
 	}
@@ -125,7 +93,7 @@ func runInstanceResizeEvidenceBuild(ctx context.Context, base *url.URL, args []s
 	if !readReleaseAPI(ctx, target, token, revision, &op) {
 		return errors.New("resize evidence could not read the approved operation and API revision")
 	}
-	entry := operationEvidenceRecord{Operation: trace.Operation, AssetID: trace.Asset, ProviderRequestID: op.ProviderRequestID}
+	entry := operationEvidenceRecord{Operation: trace.Operation, AssetID: trace.AssetID, ProviderRequestID: op.ProviderRequestID}
 	verified, issue := verifyReadReleaseOperation(ctx, target, policy, c, entry, op, token, revision)
 	if !revision.verified() {
 		return errors.New("resize evidence API revision was not verified")
