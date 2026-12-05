@@ -226,6 +226,22 @@ CLOUD_MANAGER_TEST_MIXED_FAILOVER_BINARY=/absolute/path/candidate/cloud-manager 
 
 在 4 CPU 的断网 Linux arm64 容器中以 PostgreSQL 17 并行运行三家演练。每家完成 400 次查询尝试，健康阶段查询 p95 的最大值为 16.72–18.11 毫秒，受保护的 API 就绪耗时 4.142–4.164 秒。三份原始发布签名通过，两类改动重新签名后共六份材料均被拒绝。
 
+### 初始容量档案下的主备切换
+
+沿用上述候选二进制和同步主备环境，执行以下演练。三家厂商分开运行，每次为查询租户准备 50 个三云账号、200 个地域实例范围和 10 万条实例。隔离数据还包含同租户的私有账号和其他租户的同名资产。
+
+```sh
+CLOUD_MANAGER_TEST_MIXED_FAILOVER_BINARY=/absolute/path/candidate/cloud-manager \
+  go test -count=1 -timeout=600s ./app/integration/cloud \
+  -run '^TestAcceptancePriorityCloudDatabaseFailoverAtCapacity$' -v
+```
+
+切换窗口内以每秒 200 次计划速率持续 30 秒，轮询首页、账号筛选、稀有关键词、空结果、共享账号和私有账号六类查询。切换前及恢复后分别确认每类查询结果、租户范围和含排队延迟的 p95，门槛为 250 毫秒。稳定停写阶段校验结构化 503 且无资产数据。验收核对全部 6,000 次计划请求，提升后的主库须保留原有 50 个账号、200 个范围和 10 万条实例。
+
+同一次演练运行断连回查和第 4 版签名解冻。发布证据的 `load_profile` 引用原始查询档案及各阶段、各查询类型的测量结果。这一容量档案使用本地协议夹具与合成资产，真实沙箱的厂商配额、同步新鲜度和目标部署容量仍须单独认证。
+
+在 4 CPU 的断网 Linux arm64 容器中使用 PostgreSQL 17。三家共完成 18,000 次计划查询。健康阶段按查询类型统计的最高 p95 分别为腾讯云 19.35 毫秒、阿里云 13.05 毫秒和华为云 62.86 毫秒。三轮稳定停写阶段共返回 1,742 次结构化 503。替代备库建成并恢复受保护就绪耗时 3.335–3.364 秒。三份带容量记录的恢复签名均通过。
+
 ## PostgreSQL 时间点恢复演练
 
 在仓库根目录运行 `make cloud-manager-console`。使用支持 Unix 套接字的非 root 环境，将同一 PostgreSQL 主版本的 `initdb`、`pg_ctl` 和 `pg_basebackup` 加入 PATH。进入云管模块后运行以下命令。演练只连接自行创建的临时 PostgreSQL 集群，远端状态由本地签名 TLS 夹具保存。

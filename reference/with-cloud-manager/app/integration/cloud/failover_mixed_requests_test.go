@@ -1,7 +1,9 @@
 package cloudtest
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -21,18 +23,81 @@ const (
 	failoverRecovered
 )
 
-const mixedReadRate, mixedReadSeconds, mixedPhaseMinimum = 20, 20, 5
+const mixedReadBudget = 250 * time.Millisecond
+
+type mixedReadProfile struct {
+	rate, seconds, workers int
+	minimum                [4]int
+	credential             string
+	cases                  []mixedReadCase
+}
+
+type mixedReadCase struct {
+	name, path string
+	validate   func([]byte) error
+}
+
+func smallFailoverReadProfile(target rolloutPowerTarget) mixedReadProfile {
+	return mixedReadProfile{rate: 20, seconds: 20, workers: 6, minimum: [4]int{5, 0, 5, 5},
+		cases: []mixedReadCase{{name: "operation-assets", path: rolloutProject + "/assets?limit=5&kind=instance",
+			validate: func(body []byte) error { return checkFailoverAssets(body, target) }}}}
+}
+
+func capacityFailoverReadProfile() mixedReadProfile {
+	profile := mixedReadProfile{rate: 200, seconds: 30, workers: 32, minimum: [4]int{600, 0, 100, 600}, credential: assetCapacityToken}
+	for _, sample := range []assetCapacityCase{
+		{name: "first", count: 50},
+		{name: "account", query: "&account=account-50", count: 50, wantAccount: "account-50"},
+		{name: "rare", query: "&q=needle", count: 1, wantAccount: "account-50"},
+		{name: "empty", query: "&q=no-such-asset"},
+		{name: "shared", query: "&account=account-48", count: 50, wantAccount: "account-48"},
+		{name: "private", query: "&account=account-49"},
+	} {
+		profile.cases = append(profile.cases, mixedReadCase{name: sample.name, path: mixedCapacityAssetPath + "?kind=instance&limit=50" + sample.query,
+			validate: func(body []byte) error { return checkCapacityAssets(json.NewDecoder(bytes.NewReader(body)), sample) }})
+	}
+	return profile
+}
+
+func assertFailoverAssetCapacitySize(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var providers, accounts, scopes, assets int
+	err := db.QueryRowContext(t.Context(), `SELECT count(DISTINCT a.provider), count(DISTINCT s.account_id), count(DISTINCT s.scope_id), count(*)
+		FROM cmp_inventory_scopes AS s JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)
+		JOIN cmp_inventory_objects AS o USING (scope_id)
+		WHERE s.tenant_id='bench' AND s.kind='instance'`).Scan(&providers, &accounts, &scopes, &assets)
+	if err != nil || providers != 3 || accounts != 50 || scopes != 200 || assets != 100000 {
+		t.Fatalf("容量资产基线不符: 厂商=%d 账号=%d 范围=%d 资产=%d err=%v", providers, accounts, scopes, assets, err)
+	}
+}
+
+func archiveFailoverReadProfile(t *testing.T, revision string, profile mixedReadProfile, phases []mixedFailoverReads) []byte {
+	t.Helper()
+	return marshalReclaimReleaseJSON(t, map[string]any{
+		"version": 1, "api_revision": revision, "accounts": 50, "inventory_scopes": 200, "assets": 100000, "maximum_p95_ms": mixedReadBudget.Milliseconds(),
+		"requests_per_second": profile.rate, "duration_seconds": profile.seconds, "requests": profile.rate * profile.seconds,
+		"workers": profile.workers, "phases": phases,
+	})
+}
 
 type mixedFailoverReads struct {
-	Phase       string  `json:"phase"`
-	Reads       int     `json:"ok"`
-	Unavailable int     `json:"unavailable"`
-	P95MS       float64 `json:"p95_ms"`
+	Phase       string               `json:"phase"`
+	Reads       int                  `json:"ok"`
+	Unavailable int                  `json:"unavailable"`
+	P95MS       float64              `json:"p95_ms"`
+	Cases       []mixedReadCaseStats `json:"cases"`
+}
+
+type mixedReadCaseStats struct {
+	Name    string  `json:"name"`
+	Samples int     `json:"samples"`
+	P95MS   float64 `json:"p95_ms"`
 }
 
 type mixedReadSample struct {
-	phase  uint32
-	status int
+	phase   uint32
+	status  int
+	latency time.Duration
 }
 
 type mixedReadResult struct {
@@ -41,41 +106,44 @@ type mixedReadResult struct {
 }
 
 type mixedReadLoad struct {
-	phase    atomic.Uint32
-	progress [4]chan struct{}
-	done     chan mixedReadResult
+	phase     atomic.Uint32
+	progress  [4]chan struct{}
+	done      chan mixedReadResult
+	waitLimit time.Duration
 }
 
-func startFailoverMixedReads(t *testing.T, api rolloutAPI, target rolloutPowerTarget) *mixedReadLoad {
+func startFailoverMixedReads(t *testing.T, api rolloutAPI, profile mixedReadProfile) *mixedReadLoad {
 	t.Helper()
-	load := &mixedReadLoad{done: make(chan mixedReadResult, 1)}
+	load := &mixedReadLoad{done: make(chan mixedReadResult, 1), waitLimit: time.Duration(profile.seconds) * time.Second}
 	var counts [4]atomic.Int32
 	for i := range load.progress {
 		load.progress[i] = make(chan struct{})
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	path := rolloutProject + "/assets?limit=5&kind=instance"
-	const budget = 250 * time.Millisecond
+	if profile.credential != "" {
+		api.credential = profile.credential
+	}
 	start := time.Now()
 	go func() {
-		plan := commands.AssetArrivalPlan(mixedReadSeconds, mixedReadRate, 6, budget)
-		samples := make([]mixedReadSample, mixedReadRate*mixedReadSeconds)
+		plan := commands.AssetArrivalPlan(profile.seconds, profile.rate, profile.workers, mixedReadBudget)
+		samples := make([]mixedReadSample, plan.Requests)
 		arrivals, err := commands.DriveAssetArrivals(ctx, start, plan, func(ctx context.Context, index int, _ time.Time) error {
 			phase := load.phase.Load()
-			status, body, err := api.request(ctx, http.MethodGet, path, "", nil)
+			probe := profile.cases[index%len(profile.cases)]
+			status, body, err := api.request(ctx, http.MethodGet, probe.path, "", nil)
 			if err != nil {
 				return err
 			}
 			if status == http.StatusOK && phase != failoverUnavailable {
-				err = checkFailoverAssets(body, target)
+				err = probe.validate(body)
 			} else if status == http.StatusServiceUnavailable && (phase == failoverTransition || phase == failoverUnavailable) {
 				err = checkFailoverError(body, contract.CodeUnavailable, "asset inventory is unavailable")
 			} else {
 				err = fmt.Errorf("phase %d returned HTTP %d", phase, status)
 			}
-			samples[index] = mixedReadSample{phase, status}
-			if err == nil && counts[phase].Add(1) == mixedPhaseMinimum {
+			samples[index] = mixedReadSample{phase: phase, status: status}
+			if err == nil && counts[phase].Add(1) == int32(profile.minimum[phase]) {
 				close(load.progress[phase])
 			}
 			return err
@@ -84,33 +152,55 @@ func startFailoverMixedReads(t *testing.T, api rolloutAPI, target rolloutPowerTa
 			load.done <- mixedReadResult{err: err}
 			return
 		}
-		phases := []mixedFailoverReads{{Phase: "before"}, {Phase: "transition"}, {Phase: "unavailable"}, {Phase: "recovered"}}
-		var latency [4][]time.Duration
 		for i, result := range arrivals {
 			if result.Err != nil || result.Dropped {
-				load.done <- mixedReadResult{err: fmt.Errorf("asset arrival %d: dropped=%t, error=%v", i, result.Dropped, result.Err)}
+				probe := profile.cases[i%len(profile.cases)]
+				load.done <- mixedReadResult{err: fmt.Errorf("asset arrival %d (%s): dropped=%t, error=%v", i, probe.name, result.Dropped, result.Err)}
 				return
 			}
-			sample := samples[i]
-			latency[sample.phase] = append(latency[sample.phase], result.Latency)
-			if sample.status == http.StatusOK {
-				phases[sample.phase].Reads++
-			} else {
-				phases[sample.phase].Unavailable++
-			}
+			samples[i].latency = result.Latency
 		}
-		for i, phase := range phases {
-			p95 := commands.AssetLatencyP95(latency[i])
-			phases[i].P95MS = p95.Seconds() * 1000
-			if phase.Phase != "transition" && len(latency[i]) < mixedPhaseMinimum ||
-				(uint32(i) == failoverBefore || uint32(i) == failoverRecovered) && p95 > budget {
-				load.done <- mixedReadResult{err: fmt.Errorf("asset phase %s: samples=%d, p95=%s", phase.Phase, len(latency[i]), p95)}
-				return
-			}
-		}
-		load.done <- mixedReadResult{phases: phases}
+		phases, err := summarizeFailoverReads(profile, samples)
+		load.done <- mixedReadResult{phases: phases, err: err}
 	}()
 	return load
+}
+
+func summarizeFailoverReads(profile mixedReadProfile, samples []mixedReadSample) ([]mixedFailoverReads, error) {
+	phases := []mixedFailoverReads{{Phase: "before"}, {Phase: "transition"}, {Phase: "unavailable"}, {Phase: "recovered"}}
+	var latency [4][]time.Duration
+	var byCase [4][][]time.Duration
+	for i := range byCase {
+		byCase[i] = make([][]time.Duration, len(profile.cases))
+	}
+	for i, sample := range samples {
+		position := i % len(profile.cases)
+		latency[sample.phase] = append(latency[sample.phase], sample.latency)
+		byCase[sample.phase][position] = append(byCase[sample.phase][position], sample.latency)
+		if sample.status == http.StatusOK {
+			phases[sample.phase].Reads++
+		} else {
+			phases[sample.phase].Unavailable++
+		}
+	}
+	for i := range phases {
+		phase := &phases[i]
+		p95 := commands.AssetLatencyP95(latency[i])
+		phase.P95MS = p95.Seconds() * 1000
+		healthy := uint32(i) == failoverBefore || uint32(i) == failoverRecovered
+		if len(latency[i]) < profile.minimum[i] || (healthy && p95 > mixedReadBudget) {
+			return nil, fmt.Errorf("asset phase %s: samples=%d, p95=%s", phase.Phase, len(latency[i]), p95)
+		}
+		for j, probe := range profile.cases {
+			samples := byCase[i][j]
+			tail := commands.AssetLatencyP95(samples)
+			if healthy && (len(samples) < profile.minimum[i]/len(profile.cases)/2 || tail > mixedReadBudget) {
+				return nil, fmt.Errorf("asset phase %s case %s: samples=%d, p95=%s", phase.Phase, probe.name, len(samples), tail)
+			}
+			phase.Cases = append(phase.Cases, mixedReadCaseStats{Name: probe.name, Samples: len(samples), P95MS: tail.Seconds() * 1000})
+		}
+	}
+	return phases, nil
 }
 
 func (l *mixedReadLoad) wait(t *testing.T, phase uint32) {
@@ -119,7 +209,7 @@ func (l *mixedReadLoad) wait(t *testing.T, phase uint32) {
 	case <-l.progress[phase]:
 	case result := <-l.done:
 		t.Fatalf("asset load ended before reaching phase %d: %v", phase, result.err)
-	case <-time.After(mixedReadSeconds * time.Second):
+	case <-time.After(l.waitLimit):
 		t.Fatalf("asset load did not reach phase %d", phase)
 	}
 }
@@ -132,7 +222,7 @@ func (l *mixedReadLoad) report(t *testing.T) []mixedFailoverReads {
 			t.Fatal(result.err)
 		}
 		return result.phases
-	case <-time.After(mixedReadSeconds * time.Second):
+	case <-time.After(l.waitLimit):
 		t.Fatal("asset load report did not finish")
 		return nil
 	}

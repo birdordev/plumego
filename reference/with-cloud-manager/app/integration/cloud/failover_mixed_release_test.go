@@ -72,6 +72,17 @@ func measureMixedFailoverAdmissions(t *testing.T, binary, revision string, api r
 	if (err != nil) != dropReceipt || len(output) == 0 {
 		t.Fatalf("切换前受理采集结果不符: drop=%t %v %s", dropReceipt, err, output)
 	}
+	if dropReceipt {
+		var report struct {
+			Samples []struct {
+				State string `json:"state"`
+			} `json:"samples"`
+		}
+		if err := json.Unmarshal(output, &report); err != nil || len(report.Samples) != 2 ||
+			report.Samples[0].State != "accepted" || report.Samples[1].State != "unknown" {
+			t.Fatalf("故障前必须采到一笔已确认受理和一笔响应断连: %v %s", err, output)
+		}
+	}
 	return mixedFailoverAdmissions{from: from, until: from.Add(duration * time.Second), client: workerLossAdmissions{input: input, output: output}}
 }
 
@@ -113,12 +124,13 @@ func assertMixedReplayWithoutStandby(t *testing.T, api rolloutAPI, target rollou
 }
 
 type mixedFailoverMaterial struct {
-	admissions mixedFailoverAdmissions
-	archived   delivery.AdmissionExport
-	manifest   delivery.ReceiptManifest
-	reconcile  delivery.Reconciliation
-	operations [2]operations.Operation
-	thaw       []byte
+	admissions  mixedFailoverAdmissions
+	archived    delivery.AdmissionExport
+	manifest    delivery.ReceiptManifest
+	reconcile   delivery.Reconciliation
+	operations  [2]operations.Operation
+	thaw        []byte
+	loadProfile []byte
 }
 
 type mixedFailoverTimeline struct {
@@ -249,6 +261,17 @@ func mixedFailoverSignedFixture(t *testing.T, api rolloutAPI, m mixedFailoverMat
 			t.Fatal(err)
 		}
 		return map[string]string{"path": name, "sha256": fmt.Sprintf("%x", sha256.Sum256(raw))}
+	}
+	if m.loadProfile != nil {
+		var signedCases []map[string]json.RawMessage
+		if err := json.Unmarshal(signed["cases"], &signedCases); err != nil || len(signedCases) != 2 {
+			t.Fatalf("容量证据缺少两笔签名操作: %v", err)
+		}
+		load := marshalReclaimReleaseJSON(t, artifact("failover-capacity-load.json", m.loadProfile))
+		for _, approved := range signedCases {
+			approved["load_profile"] = load
+		}
+		signed["cases"] = marshalReclaimReleaseJSON(t, signedCases)
 	}
 	archived := m.archived
 	switch issue {

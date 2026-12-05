@@ -90,10 +90,15 @@ func startAssetCapacity(t testing.TB) (*httptest.Server, []assetCapacityCase, *s
 
 func seedAssetCapacity(b testing.TB, db *sql.DB) {
 	b.Helper()
-	ctx := b.Context()
-	if err := cloudmanager.MigrateCloudManager(ctx, db); err != nil {
+	if err := cloudmanager.MigrateCloudManager(b.Context(), db); err != nil {
 		b.Fatal(err)
 	}
+	seedAssetCapacityData(b, db)
+}
+
+func seedAssetCapacityData(b testing.TB, db *sql.DB) {
+	b.Helper()
+	ctx := b.Context()
 	_, err := db.ExecContext(ctx, `INSERT INTO cmp_tenants VALUES ('bench');
 		INSERT INTO cmp_projects VALUES ('bench','ops');
 		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject)
@@ -104,11 +109,11 @@ func seedAssetCapacity(b testing.TB, db *sql.DB) {
 				'remote-'||g,'fixture-profile','read_only' FROM generate_series(1,50) AS g;
 		INSERT INTO cmp_inventory_scopes (tenant_id,account_id,region,kind,credential_revision,running,lease_until,completed_at)
 			SELECT tenant_id,account_id,'region-'||r,'instance',1,false,now(),now()
-			FROM cmp_cloud_accounts CROSS JOIN generate_series(1,4) AS r;
+			FROM cmp_cloud_accounts CROSS JOIN generate_series(1,4) AS r WHERE tenant_id='bench';
 		INSERT INTO cmp_inventory_objects (scope_id,external_id,name,status,seen_generation)
 			SELECT scope_id,'i-'||lpad(g::text,5,'0'),CASE
 				WHEN account_id='account-50' AND region='region-4' AND g=500 THEN 'end-of-fleet needle'
-				ELSE 'instance '||g END,'running',1 FROM cmp_inventory_scopes CROSS JOIN generate_series(1,500) AS g;
+				ELSE 'instance '||g END,'running',1 FROM cmp_inventory_scopes CROSS JOIN generate_series(1,500) AS g WHERE tenant_id='bench';
 		ANALYZE cmp_cloud_accounts;
 		ANALYZE cmp_inventory_scopes;
 		ANALYZE cmp_inventory_objects;`)
@@ -137,8 +142,12 @@ func readCapacityAssets(ctx context.Context, client *http.Client, base string, s
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s: unexpected status %d", sample.name, response.StatusCode)
 	}
+	return checkCapacityAssets(json.NewDecoder(response.Body), sample)
+}
+
+func checkCapacityAssets(decoder *json.Decoder, sample assetCapacityCase) error {
 	var payload struct{ Data inventory.Assets }
-	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+	if err := decoder.Decode(&payload); err != nil {
 		return err
 	}
 	if len(payload.Data.Items) != sample.count ||

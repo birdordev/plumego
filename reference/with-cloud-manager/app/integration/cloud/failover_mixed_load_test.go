@@ -22,14 +22,23 @@ import (
 )
 
 func TestAcceptancePriorityCloudDatabaseFailoverUnderLoad(t *testing.T) {
-	runMixedFailoverMatrix(t, false)
+	runMixedFailoverMatrix(t, mixedFailoverConfig{})
 }
 
 func TestAcceptancePriorityCloudDatabaseFailoverWithLostAdmission(t *testing.T) {
-	runMixedFailoverMatrix(t, true)
+	runMixedFailoverMatrix(t, mixedFailoverConfig{dropReceipt: true})
 }
 
-func runMixedFailoverMatrix(t *testing.T, dropReceipt bool) {
+func TestAcceptancePriorityCloudDatabaseFailoverAtCapacity(t *testing.T) {
+	runMixedFailoverMatrix(t, mixedFailoverConfig{dropReceipt: true, capacity: true})
+}
+
+type mixedFailoverConfig struct {
+	dropReceipt bool
+	capacity    bool
+}
+
+func runMixedFailoverMatrix(t *testing.T, config mixedFailoverConfig) {
 	t.Helper()
 	binary := os.Getenv("CLOUD_MANAGER_TEST_MIXED_FAILOVER_BINARY")
 	if binary == "" {
@@ -44,13 +53,15 @@ func runMixedFailoverMatrix(t *testing.T, dropReceipt bool) {
 	}
 	for _, target := range priorityRolloutTargets() {
 		t.Run(target.provider, func(t *testing.T) {
-			t.Parallel()
-			exerciseMixedDatabaseFailover(t, binary, revision, target, dropReceipt)
+			if !config.capacity {
+				t.Parallel()
+			}
+			exerciseMixedDatabaseFailover(t, binary, revision, target, config)
 		})
 	}
 }
 
-func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target rolloutPowerTarget, dropReceipt bool) {
+func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target rolloutPowerTarget, config mixedFailoverConfig) {
 	t.Helper()
 	primary, standby, _ := newPITRClusters(t)
 	source := primary.start(t)
@@ -61,6 +72,13 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	seedPowerDrillData(t, source, gate.primary, target.parked)
 	seedRolloutAuditReader(t, source)
 	seedSignedOverlapPeer(t, source, gate.primary)
+	profile := smallFailoverReadProfile(target)
+	if config.capacity {
+		seedAssetCapacityData(t, source)
+		seedAssetCapacityIsolation(t, source)
+		profile = capacityFailoverReadProfile()
+		assertFailoverAssetCapacitySize(t, source)
+	}
 	pitrExec(t, source, `CREATE ROLE admission_reader LOGIN;
 		GRANT USAGE ON SCHEMA public TO admission_reader;
 		GRANT SELECT ON cmp_instance_operations, cmp_operation_batches, cmp_operation_batch_items, cmp_operation_approval_batches TO admission_reader`)
@@ -75,7 +93,7 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	api.waitProbe(t, "/readyz", http.StatusOK)
 	releaseAPI := api
 	var fault *mixedAdmissionReadbackRelay
-	if dropReceipt {
+	if config.dropReceipt {
 		fault = startMixedAdmissionReadbackRelay(t, api, revision)
 		releaseAPI = fault.api
 	}
@@ -88,7 +106,10 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	policy := rolloutProject + "/cloud-accounts/" + target.provider + "/operation-rollout"
 	allowed := fmt.Sprintf(`{"rules":[{"region":%q,"action":"start"},{"region":%q,"action":"stop"}]}`, target.region, target.region)
 	setRolloutAccount(t, admin, http.MethodPut, policy, `"0"`, allowed)
-	admissions := measureMixedFailoverAdmissions(t, binary, revision, releaseAPI, target, dropReceipt)
+	admissions := measureMixedFailoverAdmissions(t, binary, revision, releaseAPI, target, config.dropReceipt)
+	if fault != nil && len(fault.dropped) != 1 {
+		t.Fatalf("客户端断连必须对应已在备库核验的实际 202: %s", admissions.client.output)
+	}
 	confirmed := readWorkerLossReceipt(t, api, mixedFailoverConfirmedKey)
 	waitPITRDone(t, writer, confirmed.ID)
 	deliveryID := assertPITREvidence(t, replica, confirmed.ID, "succeeded", "done", true)
@@ -119,7 +140,7 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 
 	watch := startFailoverWatch(t, api, critical.ID)
 	startingCursor := watch.assertStarted(t)
-	load := startFailoverMixedReads(t, api, target)
+	load := startFailoverMixedReads(t, api, profile)
 	load.wait(t, failoverBefore)
 	load.phase.Store(failoverTransition)
 	recoveryPoint := mixedFailoverReplayPoint(t, replica, confirmedEvent.RecordedAt, dispatchEvent.RecordedAt)
@@ -184,6 +205,9 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 	stopObserver := workers(binary, "observe-only", "cmp-mixed-failover-observer")
 	load.wait(t, failoverRecovered)
 	reads := load.report(t)
+	if config.capacity {
+		assertFailoverAssetCapacitySize(t, writer)
+	}
 
 	waitLossStage(t, gate.recoveryRead, "read-only reconciliation after lease expiry", time.Until(leaseUntil)+15*time.Second)
 	takeoverAt := capacityDatabaseTime(t, writer).UTC()
@@ -223,6 +247,9 @@ func exerciseMixedDatabaseFailover(t *testing.T, binary, revision string, target
 		}
 	}
 	material := captureMixedFailoverRelease(t, api, writer, receiver, admissions, archived, confirmed.ID, critical.ID)
+	if config.capacity {
+		material.loadProfile = archiveFailoverReadProfile(t, revision, profile, reads)
+	}
 	setRolloutAccount(t, admin, http.MethodPut, policy, `"2"`, allowed)
 	retried := decodeRollout[operations.Operation](t, api, http.MethodPost, rolloutOperations, "failover-retry-0", payload, http.StatusAccepted)
 	if retried.ID == "" || retried.ID == confirmed.ID || retried.ID == critical.ID || !retried.CreatedAt.After(*fence.CutoffAt) {
