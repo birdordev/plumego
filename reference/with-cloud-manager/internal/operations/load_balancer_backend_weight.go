@@ -18,7 +18,7 @@ const setLoadBalancerBackendWeight = "set-load-balancer-backend-weight"
 const AlibabaClassicBackendWeightMigration = "0256_alibaba_classic_backend_weight"
 
 func isLoadBalancerMutation(action string) bool {
-	return isLoadBalancerRename(action) || action == setLoadBalancerBackendWeight || action == detachLoadBalancerBackend || action == attachLoadBalancerBackend
+	return action == setLoadBalancerTLSPolicy || isLoadBalancerRename(action) || action == setLoadBalancerBackendWeight || action == detachLoadBalancerBackend || action == attachLoadBalancerBackend
 }
 
 type LoadBalancerBackendWeightInput struct {

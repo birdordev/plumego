@@ -1,0 +1,8 @@
+{
+  "ui.load_balancer_tls_current_policy": "目前的 TLS 原則",
+  "ui.load_balancer_tls_current_policy_value": "目前的 TLS 原則為 {{0}}",
+  "ui.load_balancer_tls_new_policy": "新 TLS 原則 ID",
+  "ui.load_balancer_tls_policy_change": "修改接聽程式 TLS 原則",
+  "ui.load_balancer_tls_policy_differs": "請輸入與目前原則不同的 ID。",
+  "ui.load_balancer_tls_policy_request": "申請修改 TLS 原則"
+}

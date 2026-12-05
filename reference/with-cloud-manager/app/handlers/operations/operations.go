@@ -51,6 +51,7 @@ const CacheRecoveryRoute = "/v1/tenants/:tenant/projects/:project/caches/recover
 const CacheBackupRoute = "/v1/tenants/:tenant/projects/:project/caches/backups"
 const CacheRenameRoute = "/v1/tenants/:tenant/projects/:project/caches/rename"
 const LoadBalancerRenameRoute = "/v1/tenants/:tenant/projects/:project/load-balancers/rename"
+const LoadBalancerTLSPolicyRoute = "/v1/tenants/:tenant/projects/:project/load-balancers/tls-policy"
 const LoadBalancerListenerRenameRoute = "/v1/tenants/:tenant/projects/:project/load-balancers/rename-listener"
 const LoadBalancerBackendAttachRoute = "/v1/tenants/:tenant/projects/:project/load-balancers/attach-backend"
 const LoadBalancerBackendDetachRoute = "/v1/tenants/:tenant/projects/:project/load-balancers/detach-backend"
@@ -487,6 +488,11 @@ func LoadBalancerBackendWeightRevisionError() error {
 func LoadBalancerTargetGroupRenameRevisionError() error {
 	return contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).
 		Message("current target group name, parent ownership revision and exclusive association required").Build()
+}
+
+func LoadBalancerTLSPolicyRevisionError() error {
+	return contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).
+		Message("current listener TLS policy, parent ownership revision and configuration snapshot required").Build()
 }
 
 func LoadBalancerListenerRenameRevisionError() error {

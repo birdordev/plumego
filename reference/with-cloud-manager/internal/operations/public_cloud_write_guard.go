@@ -11,7 +11,7 @@ import (
 )
 
 func requiresAdapterWriteGuard(w work) bool {
-	return w.ResourceKind == provider.BareMetal || isBucketSettingMutation(w.Action) || w.Action == createDatabaseBackup ||
+	return w.ResourceKind == provider.BareMetal || isBucketSettingMutation(w.Action) || w.Action == createDatabaseBackup || w.Action == setLoadBalancerTLSPolicy ||
 		w.Action == createCacheBackup || w.Action == recoverCacheInstance || w.databaseRecovery.DestinationID != ""
 }
 
@@ -38,7 +38,7 @@ func checksPublicCloudWriteAtSend(kind provider.Kind, action string) bool {
 	case provider.DNSZone:
 		return isDNSRecordMutation(action)
 	case provider.LoadBalancer:
-		return isLoadBalancerRename(action) || action == setLoadBalancerBackendWeight
+		return isLoadBalancerRename(action) || action == setLoadBalancerBackendWeight || action == setLoadBalancerTLSPolicy
 	case provider.DatabaseInstance:
 		return action == renameDatabaseInstance || action == recoverDatabaseInstance
 	case provider.CacheInstance:

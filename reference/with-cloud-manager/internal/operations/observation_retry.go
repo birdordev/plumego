@@ -223,6 +223,17 @@ func (s Store) RetryCreationObservation(ctx context.Context, token string, scope
 			query = `UPDATE cmp_cache_rename_intents SET observation_reviewer=$2,
 				observation_membership_revision=$3,observation_credential_revision=$4 WHERE operation_id=$1`
 		}
+		if op.Action == setLoadBalancerTLSPolicy {
+			dispatched, err := instanceDispatchRecorded(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if !dispatched {
+				return ErrConflict
+			}
+			query = `UPDATE cmp_load_balancer_tls_intents SET observation_reviewer=$2,
+				observation_membership_revision=$3,observation_credential_revision=$4 WHERE operation_id=$1`
+		}
 		if isLoadBalancerRename(op.Action) {
 			query = `UPDATE cmp_load_balancer_rename_intents SET observation_reviewer=$2,
 				observation_membership_revision=$3,observation_credential_revision=$4 WHERE operation_id=$1`

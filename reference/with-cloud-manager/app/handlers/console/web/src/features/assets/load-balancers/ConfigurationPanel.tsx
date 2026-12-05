@@ -11,6 +11,7 @@ import { BackendSections } from './BackendSections'
 import { ListenerTLSDetails } from './ListenerTLSDetails'
 import { showLoadBalancerRename } from './rename'
 import { configurationSchema } from './schema'
+import { canEditListenerTLSPolicy, showListenerTLSPolicy } from './tls-policy'
 
 const groupTypes: Partial<Record<string, string>> = {
   default: translate('ui.default_backend_group'), 'primary-secondary': translate('ui.main_backend_group'), virtual: translate('ui.virtual_server_group'), direct: translate('ui.direct_binding'),
@@ -48,6 +49,8 @@ export default function ConfigurationPanel({ target, asset, signal }: { target: 
         {[item.name || item.id, item.protocol + ' ' + ports, item.target_group_ids && formatList(item.target_group_ids)].filter(Boolean).join(' · ')}
         {editable || (canRequestChanges && classicRename) ? <> <button type="button" onClick={() => showLoadBalancerRename(asset, item)}>{translate('ui.request_to_change_the_name_of_the_listening_device')}</button></> : null}
         {item.tls ? <ListenerTLSDetails tls={item.tls} /> : null}
+        {editable && item.tls?.security_policy && canEditListenerTLSPolicy(product, item.protocol) ? <button type="button"
+          onClick={() => showListenerTLSPolicy(asset, item.id, item.tls?.security_policy ?? '')}>{translate('ui.load_balancer_tls_policy_request')}</button> : null}
       </li>
     })}</ul> : <p>{translate('ui.no_record')}</p>}
     <h3>{translate('ui.backend_group')}</h3>

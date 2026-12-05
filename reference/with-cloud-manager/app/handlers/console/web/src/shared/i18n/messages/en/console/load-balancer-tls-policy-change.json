@@ -1,0 +1,8 @@
+{
+  "ui.load_balancer_tls_current_policy": "Current TLS policy",
+  "ui.load_balancer_tls_current_policy_value": "Current TLS policy: {{0}}",
+  "ui.load_balancer_tls_new_policy": "New TLS policy ID",
+  "ui.load_balancer_tls_policy_change": "Change listener TLS policy",
+  "ui.load_balancer_tls_policy_differs": "Enter a policy ID different from the current one.",
+  "ui.load_balancer_tls_policy_request": "Request TLS policy change"
+}

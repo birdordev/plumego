@@ -1,0 +1,105 @@
+package publiccloud
+
+import (
+	"context"
+	"net/url"
+	"slices"
+	"strings"
+
+	"with-cloud-manager/internal/provider"
+)
+
+func (c *Client) PrepareLoadBalancerTLSPolicy(ctx context.Context, scope provider.Scope, change provider.LoadBalancerTLSPolicyChange) (func(context.Context) (string, error), error) {
+	if !c.profile.AllowLoadBalancerTLSPolicy {
+		return nil, &provider.Failure{Kind: provider.Unsupported}
+	}
+	policy, ready, err := c.readLoadBalancerTLSPolicy(ctx, scope, change)
+	if provider.IsFailure(err, provider.Absent) || (err == nil && (!ready || policy != change.CurrentPolicy)) {
+		return nil, &provider.Failure{Kind: provider.PreconditionFailed}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (string, error) {
+		writer := c.writeRequestClient()
+		return writer.writeAlibabaListenerPolicy(ctx, scope.Region, change)
+	}, nil
+}
+
+func (c *Client) ObserveLoadBalancerTLSPolicy(ctx context.Context, scope provider.Scope, change provider.LoadBalancerTLSPolicyChange, receipt string) (provider.ActionResult, error) {
+	policy, ready, err := c.readLoadBalancerTLSPolicy(ctx, scope, change)
+	if err != nil {
+		return "", err
+	}
+	if receipt != "" {
+		if !resourceID.MatchString(receipt) {
+			return "", &provider.Failure{Kind: provider.InvalidResponse}
+		}
+		var status provider.ActionResult
+		if change.Product == "alibaba-alb" {
+			status, err = c.alibabaALBJob(ctx, scope.Region, change.ListenerID, receipt, "listener", "UpdateListenerAttribute")
+		} else {
+			status, err = c.alibabaNLBJob(ctx, scope.Region, receipt)
+		}
+		if err != nil || status != provider.ActionSucceeded {
+			return status, err
+		}
+	}
+	if ready && policy == change.Policy {
+		return provider.ActionSucceeded, nil
+	}
+	if ready && policy != change.CurrentPolicy {
+		return provider.ActionFailed, nil
+	}
+	return provider.ActionPending, nil
+}
+
+func (c *Client) readLoadBalancerTLSPolicy(ctx context.Context, scope provider.Scope, change provider.LoadBalancerTLSPolicyChange) (string, bool, error) {
+	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {
+		return "", false, &provider.Failure{Kind: provider.Unauthorized}
+	}
+	product := alibabaLBProduct(strings.TrimPrefix(change.Product, "alibaba-"))
+	if scope.Kind != provider.LoadBalancer || !change.ValidFor(c.name) || !slices.Contains(c.profile.Regions, scope.Region) ||
+		!validLaunchID(change.ID, string(product)+"-") || !validAlibabaLoadBalancerListenerID(product, change.ListenerID) {
+		return "", false, &provider.Failure{Kind: provider.Unsupported}
+	}
+	host, version := alibabaModernLBEndpoint(scope.Region, product)
+	query := url.Values{"ListenerId": {change.ListenerID}}
+	if product == alibabaNLB {
+		query.Set("RegionId", scope.Region)
+	}
+	var item struct {
+		Code, ListenerId, LoadBalancerId, RegionId, ListenerProtocol, ListenerStatus, SecurityPolicyId string
+	}
+	if err := c.alibaba(ctx, host, "GetListenerAttribute", version, query, &item); err != nil {
+		return "", false, err
+	}
+	if item.Code != "" {
+		return "", false, c.codeFailure(item.Code)
+	}
+	if item.LoadBalancerId != change.ID || item.ListenerId != change.ListenerID ||
+		(product == alibabaNLB && item.RegionId != scope.Region) || (item.RegionId != "" && item.RegionId != scope.Region) ||
+		!change.MatchesProtocol(item.ListenerProtocol) || item.ListenerStatus == "" || !provider.ValidLoadBalancerPolicyID(item.SecurityPolicyId) {
+		return "", false, &provider.Failure{Kind: provider.InvalidResponse}
+	}
+	return item.SecurityPolicyId, item.ListenerStatus == "Running" || item.ListenerStatus == "Stopped", nil
+}
+
+func (c *Client) writeAlibabaListenerPolicy(ctx context.Context, region string, change provider.LoadBalancerTLSPolicyChange) (string, error) {
+	product := alibabaLBProduct(strings.TrimPrefix(change.Product, "alibaba-"))
+	host, version := alibabaModernLBEndpoint(region, product)
+	query := url.Values{"ListenerId": {change.ListenerID}, "SecurityPolicyId": {change.Policy}}
+	call := c.alibaba
+	if product == alibabaNLB {
+		query.Set("RegionId", region)
+		call = c.alibabaForm
+	}
+	var result struct{ Code, JobId string }
+	if err := call(ctx, host, "UpdateListenerAttribute", version, query, &result); err != nil {
+		return "", err
+	}
+	if result.Code != "" {
+		return "", c.codeFailure(result.Code)
+	}
+	return loadBalancerRenameReceipt(result.JobId)
+}

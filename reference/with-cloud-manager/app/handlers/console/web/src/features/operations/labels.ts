@@ -75,6 +75,7 @@ export const actions: Readonly<Partial<Record<string, string>>> = {
   'update-dns-record': translate('ui.modify_a_public_network_dns_address_or_ttl'),
   'set-dns-record-status': translate('ui.demonet_dns_parsing'),
   'rename-load-balancer-listener': translate('ui.load_balance_listener_changed_name'),
+  'set-load-balancer-tls-policy': translate('ui.load_balancer_tls_policy_change'),
   'rename-load-balancer-target-group': translate('ui.load_balance_backend_group_rename'),
   'set-load-balancer-backend-weight': translate('ui.modify_backend_member_weights'),
   'detach-load-balancer-backend': translate('ui.untie_the_backend_members'),

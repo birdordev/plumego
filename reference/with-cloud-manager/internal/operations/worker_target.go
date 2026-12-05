@@ -95,6 +95,9 @@ func checkOperationTarget(ctx context.Context, tx *sql.Tx, w *work) error {
 		_, err := checkDNSRecordStatus(ctx, tx, w)
 		return err
 	}
+	if w.Action == setLoadBalancerTLSPolicy {
+		return checkLoadBalancerTLSPolicy(ctx, tx, w)
+	}
 	if isLoadBalancerRename(w.Action) {
 		return checkLoadBalancerRename(ctx, tx, w)
 	}

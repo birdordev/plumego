@@ -4,6 +4,11 @@ import type { OperationDetail } from '../schema'
 
 export function loadBalancerOperationFields(op: OperationDetail): DetailField[] {
   const fields: DetailField[] = [];
+  if (op.load_balancer_tls_policy_intent) {
+    const { product, listener_id, current_policy, policy } = op.load_balancer_tls_policy_intent;
+    fields.push([translate('ui.products'), product], [translate('ui.listener'), listener_id],
+      [translate('ui.load_balancer_tls_current_policy'), current_policy], [translate('ui.load_balancer_tls_new_policy'), policy]);
+  }
   if (op.load_balancer_backend_attach_intent) {
     const { target_group_id, instance_id, instance_revision, port, member_key, ownership_revision } = op.load_balancer_backend_attach_intent;
     fields.push([translate('ui.backend_group'), target_group_id], [translate('ui.source_instance_attribution_version'), `${instance_id} / ${instance_revision}`], [translate('ui.backend'), port],

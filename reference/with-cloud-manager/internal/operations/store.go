@@ -106,6 +106,7 @@ type Operation struct {
 	LoadBalancerBackendAttachIntent *LoadBalancerBackendAttachView `json:"load_balancer_backend_attach_intent,omitempty"`
 	LoadBalancerBackendDetachIntent *LoadBalancerBackendDetachView `json:"load_balancer_backend_detach_intent,omitempty"`
 	LoadBalancerBackendWeightIntent *LoadBalancerBackendWeightView `json:"load_balancer_backend_weight_intent,omitempty"`
+	LoadBalancerTLSPolicyIntent     *LoadBalancerTLSPolicyView     `json:"load_balancer_tls_policy_intent,omitempty"`
 	LoadBalancerRenameIntent        *LoadBalancerRenameView        `json:"load_balancer_rename_intent,omitempty"`
 	ImageDeletionIntent             *ImageDeletionView             `json:"image_deletion_intent,omitempty"`
 	SnapshotRestoreIntent           *SnapshotRestoreSpecView       `json:"snapshot_restore_intent,omitempty"`
@@ -699,6 +700,14 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 				return err
 			}
 			op.CacheRenameIntent = &intent
+		}
+		if err == nil && op.Action == setLoadBalancerTLSPolicy {
+			var intent LoadBalancerTLSPolicyView
+			if err := tx.QueryRowContext(ctx, `SELECT listener_id,product,current_policy,policy FROM cmp_load_balancer_tls_intents WHERE operation_id=$1`, op.ID).
+				Scan(&intent.ListenerID, &intent.Product, &intent.CurrentPolicy, &intent.Policy); err != nil {
+				return err
+			}
+			op.LoadBalancerTLSPolicyIntent = &intent
 		}
 		if err == nil && isLoadBalancerRename(op.Action) {
 			var intent LoadBalancerRenameView

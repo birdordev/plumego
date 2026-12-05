@@ -32,6 +32,9 @@ func loadBalancerTaskTopic(action, product string) string {
 }
 
 func loadBalancerEnqueueTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
+	if op.Action == setLoadBalancerTLSPolicy {
+		return loadBalancerTLSPolicyTopic, nil
+	}
 	var query string
 	switch op.Action {
 	case renameLoadBalancerListener, renameLoadBalancerTargetGroup:

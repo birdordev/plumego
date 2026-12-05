@@ -692,6 +692,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"POST " + operationhttp.LoadBalancerBackendDetachRoute:                           backendDetach,
 		"POST " + operationhttp.LoadBalancerBackendWeightRoute:                           backendWeight,
 		"POST " + operationhttp.LoadBalancerTargetGroupRenameRoute:                       targetGroupRename,
+		"POST " + operationhttp.LoadBalancerTLSPolicyRoute:                               loadBalancerTLSPolicyOpenAPI(receiptOp("setLoadBalancerTLSPolicy", "Durably accepted listener TLS policy change requiring independent approval"), submit),
 		"POST " + operationhttp.LoadBalancerListenerRenameRoute:                          listenerRename,
 		"POST " + operationhttp.DNSRecordCreationRoute:                                   dnsRecordCreation,
 		"POST " + operationhttp.DNSRecordDeletionRoute:                                   dnsRecordDeletion,

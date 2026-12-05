@@ -151,7 +151,7 @@ func ticketPolicyAction(action string) bool {
 		createElasticIP, releaseElasticIP, bindElasticIP, unbindElasticIP,
 		createSnapshot, deleteSnapshot, rollbackSnapshot, restoreSnapshot, resizeVolume, resizeInstance, setBucketVersioning, enableBucketEncryption, enableBucketPublicAccessBlock, createVolume, releaseVolume, createImage, copyImage, deleteImage,
 		scaleWorkload, restartWorkload, setCronJobSuspension, setNodeScheduling, drainNode, createDNSRecord, setDNSRecordStatus, updateDNSRecord, deleteDNSRecord,
-		renameLoadBalancer, renameLoadBalancerListener, renameLoadBalancerTargetGroup, renameDatabaseInstance, recoverDatabaseInstance, createDatabaseBackup, renameCacheInstance, createCacheBackup, recoverCacheInstance,
+		renameLoadBalancer, renameLoadBalancerListener, renameLoadBalancerTargetGroup, setLoadBalancerTLSPolicy, renameDatabaseInstance, recoverDatabaseInstance, createDatabaseBackup, renameCacheInstance, createCacheBackup, recoverCacheInstance,
 		setLoadBalancerBackendWeight, detachLoadBalancerBackend, attachLoadBalancerBackend:
 		return true
 	default:

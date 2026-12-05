@@ -30,6 +30,7 @@ const fixtureLoadBalancerReceipt = "cf4ccf28-62ba-47d7-8498-884dd29143f2"
 type loadBalancerRenameFixture struct {
 	loadBalancerConfigurationFixture
 	classicProtocol string
+	tlsPolicy       bool
 	name            atomic.Value
 	previousName    atomic.Value
 	writes          atomic.Int32
@@ -773,8 +774,15 @@ func (f *loadBalancerRenameFixture) alibabaRename(t *testing.T, w http.ResponseW
 		if f.dropReply.Load() && !f.settled.Load() {
 			readiness = "Configuring"
 		}
-		return sendNetworkFixture(t, w, map[string]any{"ListenerId": f.listener, "LoadBalancerId": id,
-			"RegionId": f.region, "ListenerDescription": f.name.Load(), "ListenerStatus": readiness})
+		row := map[string]any{"ListenerId": f.listener, "LoadBalancerId": id,
+			"RegionId": f.region, "ListenerDescription": f.name.Load(), "ListenerStatus": readiness}
+		if f.tlsPolicy {
+			row["SecurityPolicyId"], row["ListenerProtocol"] = f.name.Load(), "HTTPS"
+			if f.product == "alibaba-nlb" {
+				row["ListenerProtocol"] = "TCPSSL"
+			}
+		}
+		return sendNetworkFixture(t, w, row)
 	case "UpdateListenerAttribute":
 		expected := 2
 		if f.product == "alibaba-nlb" {
@@ -783,7 +791,11 @@ func (f *loadBalancerRenameFixture) alibabaRename(t *testing.T, w http.ResponseW
 		if f.listener == "" || q.Get("ListenerId") != f.listener || len(q) != expected {
 			return false
 		}
-		return f.acceptRename(t, w, f.id, q.Get("ListenerDescription"), func() bool {
+		field := "ListenerDescription"
+		if f.tlsPolicy {
+			field = "SecurityPolicyId"
+		}
+		return f.acceptRename(t, w, f.id, q.Get(field), func() bool {
 			return sendNetworkFixture(t, w, map[string]any{"JobId": fixtureLoadBalancerReceipt})
 		})
 	case "ListAsynJobs":

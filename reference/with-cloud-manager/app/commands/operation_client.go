@@ -85,6 +85,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   create-database-backup --idempotency-key KEY --if-match REVISION < request.json
   create-cache-backup --idempotency-key KEY --if-match REVISION < request.json
   rename-load-balancer --idempotency-key KEY --if-match REVISION < request.json
+  set-load-balancer-tls-policy --idempotency-key KEY --if-match REVISION < request.json
   rename-load-balancer-listener --idempotency-key KEY --if-match REVISION < request.json
   rename-load-balancer-target-group --idempotency-key KEY --if-match REVISION < request.json
   set-load-balancer-backend-weight --idempotency-key KEY --if-match REVISION < request.json

@@ -225,6 +225,18 @@ cloud-manager refresh-huawei-load-balancer TENANT ACCOUNT REGION ASSET_ID
 | 阿里云 | ALB 的 HTTPS 监听器返回安全策略。NLB 的 TCPSSL 监听器返回安全策略、服务端证书与客户端 CA 的配置状态，以及双向认证开关。传统 CLB 的现有列表快照不含 TLS 字段。 [ALB](https://www.alibabacloud.com/help/en/slb/application-load-balancer/developer-reference/api-alb-2020-06-16-listlisteners) · [NLB](https://www.alibabacloud.com/help/en/slb/network-load-balancer/developer-reference/api-nlb-2022-04-30-listlisteners) |
 | 华为云 ELB V3 | 返回安全策略和服务端证书或 SNI 证书、客户端 CA 的存在性。厂商同时报告自定义和预设策略时，采用自定义策略。 [监听器列表](https://support.huaweicloud.com/api-elb/ListListeners.html) |
 
+### 审批变更阿里云监听器 TLS 策略
+
+执行迁移 `0369_load_balancer_tls_policy`，升级 API 与操作 Worker。可申请修改 ALB 的 HTTPS 监听器和 NLB 的 TCPSSL 监听器。每笔操作需要当前配置快照、父实例归属版本、幂等键和独立审批。同一父实例的操作互斥。Worker 默认关闭该写入，启用时使用 `"allow_load_balancer_tls_policy": true`，并遵守账号的写入与放量设置。
+
+控制台从相应监听器发起申请。API 使用 `POST /v1/tenants/{tenant}/projects/{project}/load-balancers/tls-policy`，请求体包含 `account`、`region`、父实例 `asset_id`、`listener_id`、`current_policy` 和目标 `policy`。`If-Match` 使用父实例归属版本。CLI 使用相同的请求体。
+
+```bash
+cloud-manager operations set-load-balancer-tls-policy TENANT PROJECT --idempotency-key REQUEST_KEY --if-match 7 < listener-tls.json
+```
+
+Worker 先用 `GetListenerAttribute` 点查所属实例、监听协议和旧策略，再用 `UpdateListenerAttribute` 发送单次变更。收到任务回执时，ALB 用 `ListAsynJobs`，NLB 用 `GetJobStatus` 核对结果。即使回执丢失也只做只读观测。成功时将新策略和终态同事务入库，保留快照中的证书状态和后端组。厂商 API 的点查和写入之间仍存在外部修改窗口。回退到旧 Worker 前，停用写入并排空 `cmp.load-balancer.tls-policy.v1` 队列。真实云沙箱仍需验收。 [ALB 更新](https://www.alibabacloud.com/help/en/slb/application-load-balancer/developer-reference/api-alb-2020-06-16-updatelistenerattribute) · [NLB 更新](https://www.alibabacloud.com/help/en/slb/network-load-balancer/developer-reference/api-nlb-2022-04-30-updatelistenerattribute)
+
 ## 后端成员和健康检查
 
 在刷新命令末尾添加 `--include-backends`，同时采集关联组的成员和厂商报告的健康结果。常规刷新保存基础配置快照，带该参数的刷新保存同一采集批次的配置和后端状态。对应的附加读取权限如下。

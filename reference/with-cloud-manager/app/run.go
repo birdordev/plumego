@@ -702,6 +702,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := operations.MigrateSecurityRuleIPv6(ctx, db); err != nil {
 		return errors.New("IPv6 security group rule migration failed")
 	}
+	if err := operations.MigrateLoadBalancerTLSPolicy(ctx, db); err != nil {
+		return errors.New("load balancer TLS policy migration failed")
+	}
 	return nil
 }
 

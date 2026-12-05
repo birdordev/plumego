@@ -487,6 +487,7 @@ providers:
     load-balancer-inventory: alb-nlb-classic-clb
     load-balancer-configuration: [alb-listeners, alb-associated-server-groups, nlb-listeners, nlb-associated-server-groups, clb-listeners, clb-vserver-groups]
     load-balancer-listener-tls: [alb-https-policy, nlb-tcpssl-policy, nlb-certificate-presence, nlb-authentication-mode]
+    load-balancer-listener-tls-write: [alb-https-policy-change, nlb-tcpssl-policy-change]
     load-balancer-backends: [alb-server-group-members, nlb-server-group-members, clb-default-members, clb-primary-secondary-members, clb-vserver-group-members, alb-reported-health-checks, nlb-reported-health-checks, clb-health-checks]
     load-balancer-missing-evidence: complete-exact-scope-list
     load-balancer-rename: independently-approved-and-scoped-name-observation

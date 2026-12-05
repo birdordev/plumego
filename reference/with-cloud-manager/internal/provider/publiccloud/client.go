@@ -80,6 +80,7 @@ type Config struct {
 	AllowLoadBalancerBackendWeight     bool                                          `json:"allow_load_balancer_backend_weight,omitempty"`
 	AllowLoadBalancerTargetGroupRename bool                                          `json:"allow_load_balancer_target_group_rename,omitempty"`
 	AllowLoadBalancerListenerRename    bool                                          `json:"allow_load_balancer_listener_rename,omitempty"`
+	AllowLoadBalancerTLSPolicy         bool                                          `json:"allow_load_balancer_tls_policy,omitempty"`
 	AllowLoadBalancerRename            bool                                          `json:"allow_load_balancer_rename,omitempty"`
 	AllowDatabaseRename                bool                                          `json:"allow_database_rename,omitempty"`
 	HuaweiDatabaseRecoveryPlacements   map[string]provider.DatabaseRecoveryPlacement `json:"huawei_database_recovery_placements,omitempty"`

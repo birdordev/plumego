@@ -31,6 +31,8 @@ func sameDNSRecord(a, b provider.DNSRecord) bool {
 
 func matchesPreparedLoadBalancerWrite(intent, current work) bool {
 	switch intent.Action {
+	case setLoadBalancerTLSPolicy:
+		return intent.tlsPolicy == current.tlsPolicy
 	case attachLoadBalancerBackend:
 		a, b := intent.backendAttach, current.backendAttach
 		return intent.backendAttachBinding == current.backendAttachBinding &&

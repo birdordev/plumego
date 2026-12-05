@@ -72,6 +72,7 @@ type work struct {
 	networkDeletionScope                 int64
 	imageCopy                            imageCopyIntent
 	rename                               provider.LoadBalancerRename
+	tlsPolicy                            provider.LoadBalancerTLSPolicyChange
 	backendWeight                        provider.LoadBalancerBackendWeight
 	backendDetach                        provider.LoadBalancerBackendTarget
 	backendDetachBinding                 string
@@ -103,7 +104,7 @@ func operationWorkerTopics() []string {
 		topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
 		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic,
 		alibabaClassicListenerRenameTopic, alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic,
-		alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, dnsCAATopic,
+		alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, loadBalancerTLSPolicyTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, dnsCAATopic,
 		securityRuleIPv6Topic,
 		cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic,
 		huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic,
@@ -338,6 +339,9 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 	}
 	if w.Action == setDNSRecordStatus {
 		return s.processDNSRecordStatus(ctx, task, w, client, scope)
+	}
+	if w.Action == setLoadBalancerTLSPolicy {
+		return s.processLoadBalancerTLSPolicy(ctx, task, w, client, scope)
 	}
 	if isLoadBalancerRename(w.Action) {
 		return s.processLoadBalancerRename(ctx, task, w, client, scope)
@@ -676,6 +680,9 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 			return ErrConflict
 		}
 		if (task.Topic == workloadRestartTopic) != (w.Action == restartWorkload && w.ResourceKind == provider.KubernetesCluster) {
+			return ErrConflict
+		}
+		if (task.Topic == loadBalancerTLSPolicyTopic) != (w.Action == setLoadBalancerTLSPolicy && w.ResourceKind == provider.LoadBalancer) {
 			return ErrConflict
 		}
 		switch task.Topic {

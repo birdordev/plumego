@@ -1,0 +1,154 @@
+package operations
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"github.com/birdordev/plumego/x/messaging/mq"
+
+	"with-cloud-manager/internal/dbschema"
+	"with-cloud-manager/internal/identity"
+	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/provider"
+)
+
+func MigrateLoadBalancerTLSPolicy(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, LoadBalancerTLSPolicyMigration)
+}
+
+const (
+	setLoadBalancerTLSPolicy       = "set-load-balancer-tls-policy"
+	loadBalancerTLSPolicyTopic     = "cmp.load-balancer.tls-policy.v1"
+	LoadBalancerTLSPolicyMigration = "0369_load_balancer_tls_policy"
+)
+
+type LoadBalancerTLSPolicyInput struct {
+	Account       string `json:"account"`
+	Region        string `json:"region"`
+	AssetID       string `json:"asset_id"`
+	ListenerID    string `json:"listener_id"`
+	CurrentPolicy string `json:"current_policy"`
+	Policy        string `json:"policy"`
+}
+
+type LoadBalancerTLSPolicyView struct {
+	ListenerID    string `json:"listener_id"`
+	Product       string `json:"product"`
+	CurrentPolicy string `json:"current_policy"`
+	Policy        string `json:"policy"`
+}
+
+func (s Store) SubmitLoadBalancerTLSPolicy(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input LoadBalancerTLSPolicyInput) (Operation, error) {
+	if !provider.ValidLoadBalancerListenerID(input.ListenerID) || !provider.ValidLoadBalancerPolicyID(input.CurrentPolicy) ||
+		!provider.ValidLoadBalancerPolicyID(input.Policy) || input.CurrentPolicy == input.Policy {
+		return Operation{}, ErrInvalid
+	}
+	encoded, err := json.Marshal(struct {
+		LoadBalancerTLSPolicyInput
+		Revision int64
+	}{input, revision})
+	if err != nil {
+		return Operation{}, err
+	}
+	digest := sha256.Sum256(append([]byte(setLoadBalancerTLSPolicy+"\x00"), encoded...))
+	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.LoadBalancer, input.Account, input.Region, input.AssetID,
+		setLoadBalancerTLSPolicy, "", digest, func(ctx context.Context, tx *sql.Tx, _ identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
+			change := provider.LoadBalancerTLSPolicyChange{ID: input.AssetID, ListenerID: input.ListenerID,
+				CurrentPolicy: input.CurrentPolicy, Policy: input.Policy}
+			product, policy, protocol, err := inventory.LoadBalancerTLSPolicy(ctx, tx, target, change)
+			if err != nil {
+				return nil, err
+			}
+			change.Product = product
+			if !change.ValidFor(target.Provider) {
+				return nil, ErrInvalid
+			}
+			if policy != change.CurrentPolicy || !change.MatchesProtocol(protocol) {
+				return nil, identity.ErrAccountStale
+			}
+			return func(id string) error {
+				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_load_balancer_tls_intents(operation_id,listener_id,product,current_policy,policy)
+     VALUES ($1,$2,$3,$4,$5)`, id, change.ListenerID, change.Product, change.CurrentPolicy, change.Policy)
+				return err
+			}, nil
+		})
+}
+
+func checkLoadBalancerTLSPolicy(ctx context.Context, tx *sql.Tx, w *work) error {
+	var scopeID int64
+	var observer creationObserver
+	change := &w.tlsPolicy
+	change.ID = w.AssetID
+	if err := tx.QueryRowContext(ctx, `SELECT o.scope_id,i.listener_id,i.product,i.current_policy,i.policy,
+       i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision
+       FROM cmp_load_balancer_tls_intents AS i JOIN cmp_instance_operations AS o USING(operation_id) WHERE operation_id=$1`, w.ID).
+		Scan(&scopeID, &change.ListenerID, &change.Product, &change.CurrentPolicy, &change.Policy, &observer.principal, &observer.membership, &observer.credential); err != nil {
+		return err
+	}
+	if w.queueTopic != "" && w.queueTopic != loadBalancerTLSPolicyTopic {
+		return identity.ErrAccountStale
+	}
+	target, beforeWrite, err := resolveApprovedAssetChange(ctx, tx, w, scopeID, observer, provider.LoadBalancer)
+	if err != nil {
+		return err
+	}
+	product, policy, protocol, err := inventory.LoadBalancerTLSPolicy(ctx, tx, target, *change)
+	if err != nil {
+		return err
+	}
+	if product != change.Product || !change.ValidFor(target.Provider) || !change.MatchesProtocol(protocol) ||
+		(policy != change.CurrentPolicy && (beforeWrite || policy != change.Policy)) {
+		return identity.ErrAccountStale
+	}
+	return nil
+}
+
+func (s Store) processLoadBalancerTLSPolicy(ctx context.Context, task mq.Task, w work, client provider.InstanceOperator, scope provider.Scope) (bool, error) {
+	scope.Kind = provider.LoadBalancer
+	if w.Status == "applying" {
+		if err := s.transition(ctx, task, "applying", "observing", "submission_outcome_unknown", ""); err != nil {
+			return false, err
+		}
+		w.Status = "observing"
+	}
+	operator, ok := client.(provider.LoadBalancerTLSPolicyOperator)
+	if !ok {
+		return false, s.endUnavailable(ctx, task, w)
+	}
+	if w.Status == "queued" {
+		apply, err := operator.PrepareLoadBalancerTLSPolicy(ctx, scope, w.tlsPolicy)
+		return s.dispatchSingleMutation(ctx, task, w, apply, err, "load_balancer_tls_policy")
+	}
+	status, err := operator.ObserveLoadBalancerTLSPolicy(ctx, scope, w.tlsPolicy, w.ProviderRequestID)
+	if err == nil && status == provider.ActionSucceeded {
+		return false, s.confirmLoadBalancerTLSPolicy(ctx, task, w)
+	}
+	if status == provider.ActionFailed || task.Attempts >= task.MaxAttempts || provider.IsFailure(err, provider.InvalidResponse) || provider.IsFailure(err, provider.Unauthorized) {
+		return false, s.transition(ctx, task, w.Status, "needs_review", "load_balancer_tls_policy_requires_evidence", "")
+	}
+	return true, nil
+}
+
+func (s Store) confirmLoadBalancerTLSPolicy(ctx context.Context, task mq.Task, w work) error {
+	const reason = "load_balancer_tls_policy_observed"
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
+		scopeID, err := inventory.LockLoadBalancerScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
+		if err != nil {
+			return err
+		}
+		if err := checkLoadBalancerTLSPolicy(ctx, tx, &w); err != nil {
+			return err
+		}
+		if err := inventory.RecordLoadBalancerTLSPolicy(ctx, tx, scopeID, w.tlsPolicy); err != nil {
+			return err
+		}
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
+	})
+	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
+		return s.endUnavailable(ctx, task, w)
+	}
+	return err
+}
