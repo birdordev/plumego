@@ -10,10 +10,41 @@ import (
 	"testing"
 	"time"
 
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/controller"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 )
+
+func TestAcceptanceReleaseDispatchPeerClaimPolicy(t *testing.T) {
+	raw := []byte(`{
+		"require_peer_claim_overlap":true,
+		"require_controller_revision":true,
+		"cohorts":[
+			{"tenant":"primary","provider":"tencent-cvm","minimum_claims":1,"maximum_p95_ms":40},
+			{"tenant":"quiet","provider":"tencent-cvm","minimum_claims":1,"maximum_p95_ms":40}
+		]
+	}`)
+	var dispatch releaseDispatchPolicy
+	if !models.DecodeUniqueJSONObject(raw, &dispatch, true) || !dispatch.valid() {
+		t.Fatal("应接受带候选控制器版本的低流量租户同窗领取策略")
+	}
+	start := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	policy := releaseCapacityPolicy{From: start, Until: start.Add(time.Second), InventoryDispatch: &dispatch,
+		AssetWorkloadSHA256: strings.Repeat("1", 64), AdmissionWorkloadSHA256: strings.Repeat("2", 64),
+		RequireWorkloadAPIRevision: true, RequireExportPressure: true}
+	if !policy.valid(start, start.Add(time.Minute)) {
+		t.Fatal("应接受已配置双租户导出证据的容量策略")
+	}
+	policy.RequireExportPressure = false
+	if policy.valid(start, start.Add(time.Minute)) {
+		t.Fatal("缺少双租户导出时不应接受同窗领取策略")
+	}
+	dispatch.RequireControllerRevision = false
+	if dispatch.valid() {
+		t.Fatal("缺少控制器版本约束时不应接受同窗领取策略")
+	}
+}
 
 func TestReleaseDispatchCoverageBindsExactScopes(t *testing.T) {
 	from := time.Date(2026, 11, 29, 8, 0, 0, 0, time.UTC)
@@ -79,7 +110,7 @@ func TestReleaseDispatchCoverageBindsExactScopes(t *testing.T) {
 				},
 			}}
 			files := releaseArtifact{Path: "scoped.ndjson", SHA256: releaseSHA256(log.Bytes())}
-			result := verifyReleaseDispatch(t.Context(), releaseArchive{root: root}, window, files, workload, "primary", "", nil, nil)
+			result := verifyReleaseDispatch(t.Context(), releaseArchive{root: root}, window, files, AssetCapacityManifest{Inventory: workload}, "primary", "", nil, nil)
 			if result.Passed != (len(tc.missing) == 0) || len(result.Cohorts) != 2 {
 				t.Fatalf("unexpected dispatch result: %+v", result)
 			}
@@ -193,7 +224,7 @@ func TestReleaseDispatchRequiresPublicationDuringEverySuccessfulExport(t *testin
 			}
 			workload := &AssetCapacityInventoryManifest{Scopes: []inventory.FreshnessScopeKey{scope}}
 			files := releaseArtifact{Path: "controller.ndjson", SHA256: releaseSHA256(archive.Bytes())}
-			result := verifyReleaseDispatch(t.Context(), releaseArchive{root: root}, window, files, workload, "primary", revision,
+			result := verifyReleaseDispatch(t.Context(), releaseArchive{root: root}, window, files, AssetCapacityManifest{Inventory: workload}, "primary", revision,
 				map[string]string{scope.Provider: digest}, exports)
 			if result.ExportOverlap == nil || result.Passed != (tc.invalidate == "") || result.Issue != tc.invalidate {
 				t.Fatalf("unexpected overlap verification: %+v (%+v)", result, result.ExportOverlap)
@@ -201,6 +232,107 @@ func TestReleaseDispatchRequiresPublicationDuringEverySuccessfulExport(t *testin
 			if tc.invalidate == "" && (len(result.ExportOverlap.Exports) != 2 || result.ExportOverlap.Exports[0].Publications != 1 ||
 				result.ExportOverlap.Exports[1].Publications != 1) {
 				t.Fatalf("duplicates or failed downloads inflated evidence: %+v", result.ExportOverlap.Exports)
+			}
+		})
+	}
+}
+
+func TestAcceptanceReleaseDispatchMeasuresPeerClaimsDuringExportPressure(t *testing.T) {
+	from := time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC)
+	at := func(ms int) time.Time { return from.Add(time.Duration(ms) * time.Millisecond) }
+	revision := strings.Repeat("a", 40)
+	workload := AssetCapacityManifest{
+		Inventory: &AssetCapacityInventoryManifest{Scopes: []inventory.FreshnessScopeKey{{
+			Provider: provider.TencentCVM, Account: "hot", Region: "ap-test", Kind: "instance",
+		}}},
+		ExportPressure: &assetCapacityExportManifest{PeerTenant: "quiet", Peer: assetCapacityExportScope{AllowedAccounts: []string{"cold"}},
+			Cases: []assetCapacityExportCase{
+				{Actor: exportPrimary, Format: exportCSV}, {Actor: exportPeer, Format: exportCSV},
+				{Actor: exportPrimary, Format: exportCMDB}, {Actor: exportPeer, Format: exportCMDB}, {Actor: exportPeer, Format: exportCMDB},
+			}},
+	}
+	exports := &assetCapacityExportEvidence{ThresholdMet: true, Attempts: []assetCapacityExportAttempt{
+		{Status: http.StatusOK, StartedAt: at(100), FinishedAt: at(450)},
+		{Status: http.StatusOK, StartedAt: at(200), FinishedAt: at(400)},
+		{Status: http.StatusOK, StartedAt: at(350), FinishedAt: at(570)},
+		{Status: http.StatusOK, StartedAt: at(360), FinishedAt: at(550)},
+		{Status: http.StatusTooManyRequests, StartedAt: at(365), FinishedAt: at(565)},
+	}}
+	for _, tc := range []struct {
+		name              string
+		first, second     int
+		wait, claims, p95 int
+		issue             string
+		omitPeerCohort    bool
+	}{
+		{name: "left boundary and simultaneous formats", first: 200, second: 390, wait: 24, claims: 2, p95: 24},
+		{name: "right boundary and throttled export excluded", first: 550, second: 560, wait: 5, issue: "inventory_dispatch_peer_overlap_minimum_claims_not_met"},
+		{name: "window-wide p95 hides slow overlap", first: 200, second: 390, wait: 80, claims: 2, p95: 80, issue: "inventory_dispatch_peer_overlap_maximum_p95_exceeded"},
+		{name: "export tenant missing from approved cohorts", omitPeerCohort: true, issue: "inventory_dispatch_peer_cohort_missing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log bytes.Buffer
+			id := 0
+			claim := func(tenant, account string, claimed, wait int) {
+				t.Helper()
+				id++
+				event := map[string]any{"msg": controller.InventoryDispatchEvent, "schema_version": 1,
+					"tenant": tenant, "account": account, "provider": provider.TencentCVM, "kind": "instance", "region": "ap-test",
+					"schedule_id": id, "fence": 1, "controller_revision": revision,
+					"due_at": at(claimed - wait), "claimed_at": at(claimed), "due_wait_ms": wait}
+				if err := json.NewEncoder(&log).Encode(event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			claim("primary", "hot", 375, 7)
+			claim("quiet", "outside-export", 375, 6)
+			claim("quiet", "cold", 550, 8)
+			if !tc.omitPeerCohort {
+				claim("quiet", "cold", tc.first, tc.wait)
+				claim("quiet", "cold", tc.second, 13)
+			}
+			for i := range 20 {
+				claim("quiet", "cold", 600+i, 5)
+			}
+			dir := t.TempDir()
+			writeReleaseFixture(t, dir, "dispatch.ndjson", log.Bytes())
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := root.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			limit := int64(40)
+			cohorts := []releaseDispatchCohort{
+				{DispatchCohort: DispatchCohort{Tenant: "primary", Provider: provider.TencentCVM}, MinimumClaims: 1, MaximumP95MS: &limit},
+			}
+			if !tc.omitPeerCohort {
+				cohorts = append(cohorts, releaseDispatchCohort{DispatchCohort: DispatchCohort{Tenant: "quiet", Provider: provider.TencentCVM}, MinimumClaims: 2, MaximumP95MS: &limit})
+			}
+			window := releaseCapacityPolicy{From: from, Until: at(1000), InventoryDispatch: &releaseDispatchPolicy{
+				Cohorts: cohorts, RequireControllerRevision: true, RequirePeerClaimOverlap: true,
+			}}
+			artifact := releaseArtifact{Path: "dispatch.ndjson", SHA256: releaseSHA256(log.Bytes())}
+			result := verifyReleaseDispatch(t.Context(), releaseArchive{root: root}, window, artifact, workload, "primary", revision, nil, exports)
+			if result.Passed != (tc.issue == "") {
+				t.Fatalf("同窗领取核验结果不符: %+v", result)
+			}
+			if tc.omitPeerCohort {
+				if result.Issue != tc.issue {
+					t.Fatalf("应指出缺少获批的低流量租户: %+v", result)
+				}
+				return
+			}
+			if len(result.Cohorts) != 2 || result.Cohorts[0].ExportOverlapClaims != nil {
+				t.Fatalf("只应对导出对照租户统计同窗领取: %+v", result.Cohorts)
+			}
+			peer := result.Cohorts[1]
+			if peer.Observed.Claims != 24 || peer.Observed.P95 > limit || peer.ExportOverlapClaims == nil ||
+				peer.ExportOverlapClaims.Claims != tc.claims || peer.ExportOverlapClaims.P95 != int64(tc.p95) || strings.Join(peer.Issues, ",") != tc.issue {
+				t.Fatalf("全窗口或同窗领取证据不符: %+v, 同窗统计 %+v", peer, peer.ExportOverlapClaims)
 			}
 		})
 	}

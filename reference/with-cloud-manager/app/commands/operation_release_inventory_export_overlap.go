@@ -32,6 +32,38 @@ type scanPublicationInterval struct {
 	provider                   string
 }
 
+type dispatchExportInterval struct {
+	from, until time.Time
+}
+
+func dispatchPeerExportIntervals(plan *assetCapacityExportManifest, exports *assetCapacityExportEvidence) []dispatchExportInterval {
+	if plan == nil || exports == nil || !exports.ThresholdMet || len(plan.Cases) != len(exports.Attempts) {
+		return nil
+	}
+	var windows []dispatchExportInterval
+	for i, primary := range exports.Attempts {
+		if plan.Cases[i].Actor != exportPrimary || primary.Status != http.StatusOK {
+			continue
+		}
+		for j, peer := range exports.Attempts {
+			if plan.Cases[j].Actor != exportPeer || plan.Cases[j].Format != plan.Cases[i].Format || peer.Status != http.StatusOK {
+				continue
+			}
+			from, until := primary.StartedAt, primary.FinishedAt
+			if peer.StartedAt.After(from) {
+				from = peer.StartedAt
+			}
+			if peer.FinishedAt.Before(until) {
+				until = peer.FinishedAt
+			}
+			if from.Before(until) {
+				windows = append(windows, dispatchExportInterval{from, until})
+			}
+		}
+	}
+	return windows
+}
+
 func verifyInventoryExportOverlap(ctx context.Context, data []byte, window dispatchStatsOptions,
 	claims map[dispatchClaimKey]dispatchClaim, approved map[inventory.FreshnessScopeKey]bool,
 	tenant, revision string, exports *assetCapacityExportEvidence, requireProviderCoverage bool,

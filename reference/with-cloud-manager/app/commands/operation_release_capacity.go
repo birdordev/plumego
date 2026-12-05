@@ -36,7 +36,7 @@ func (p releaseCapacityPolicy) valid(from, until time.Time) bool {
 		(!p.RequireExportPressure || p.RequireWorkloadAPIRevision) &&
 		(p.InventoryDispatch == nil || (p.InventoryDispatch.valid() &&
 			(!p.InventoryDispatch.RequireScopeBinding || p.RequireInventoryContinuity) &&
-			(!p.InventoryDispatch.RequireExportOverlap || p.RequireExportPressure)))
+			(p.RequireExportPressure || (!p.InventoryDispatch.RequireExportOverlap && !p.InventoryDispatch.RequirePeerClaimOverlap))))
 }
 
 type releaseCapacityArchive struct {
@@ -199,7 +199,7 @@ func verifyReleaseCapacity(ctx context.Context, archive releaseArchive, base, pr
 				bindings[provider.Provider] = provider.Sample.ScopeBindingFingerprint
 			}
 		}
-		result.InventoryDispatch = verifyReleaseDispatch(ctx, archive, *window, *files.InventoryDispatchLog, assets.Inventory,
+		result.InventoryDispatch = verifyReleaseDispatch(ctx, archive, *window, *files.InventoryDispatchLog, assets,
 			policy.Tenant, policy.Revision, bindings, assetReport.ExportPressure)
 		if !result.InventoryDispatch.Passed {
 			result.Issues = append(result.Issues, "capacity_dispatch_failed")
