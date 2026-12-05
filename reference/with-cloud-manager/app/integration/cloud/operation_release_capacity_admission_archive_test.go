@@ -24,7 +24,11 @@ type signedCapacityReceiptArchive struct {
 
 func startSignedCapacityReceiptArchive(t *testing.T, source *sql.DB) *signedCapacityReceiptArchive {
 	t.Helper()
-	db := dbtest.Open(t)
+	return startSignedCapacityReceiptArchiveWithDB(t, source, dbtest.Open(t))
+}
+
+func startSignedCapacityReceiptArchiveWithDB(t *testing.T, source, db *sql.DB) *signedCapacityReceiptArchive {
+	t.Helper()
 	store := delivery.NewAdmissionArchive(db)
 	if err := store.Migrate(t.Context()); err != nil {
 		t.Fatal(err)

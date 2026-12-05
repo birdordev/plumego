@@ -99,6 +99,8 @@ type capacityReleaseFixture struct {
 	AdmissionWorkload, AdmissionReport []byte
 	AdmissionArchive                   []byte
 	AdmissionArchiveSource             string
+	WorkerLoss                         []byte
+	WorkerLossPlans                    []map[string]any
 	WorkerRevision                     string
 	DispatchCohorts                    []map[string]any
 	DispatchLog                        []byte
@@ -122,11 +124,12 @@ type workloadIsolationReleaseFixture struct {
 }
 
 type operationReleaseFixtureOptions struct {
-	Capacity             *capacityReleaseFixture
-	RequireRollout       bool
-	WorkloadIsolation    *workloadIsolationReleaseFixture
-	Target               *releaseTargetFixture
-	AdditionalOperations []releaseOperationFixture
+	Capacity                   *capacityReleaseFixture
+	RequireRollout             bool
+	WorkloadIsolation          *workloadIsolationReleaseFixture
+	Target                     *releaseTargetFixture
+	AdditionalOperations       []releaseOperationFixture
+	RequireReceiptLossReadback bool
 }
 
 type releaseOperationFixture struct {
@@ -175,6 +178,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	approvedCase := newApprovedCase("start", providerName, op)
 	if options.Target != nil {
 		approvedCase["target"] = options.Target
+	}
+	if options.RequireReceiptLossReadback {
+		approvedCase["require_receipt_loss_readback"] = true
 	}
 	if intent := op.WorkloadScaleIntent; intent != nil {
 		workload := map[string]any{"cluster_id": op.AssetID, "uid": intent.UID, "namespace": intent.Namespace,
@@ -240,6 +246,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		if capacity.AdmissionArchiveSource != "" {
 			checks["admission_archive"] = map[string]string{"source": capacity.AdmissionArchiveSource}
 		}
+		if capacity.WorkerLossPlans != nil {
+			checks["worker_loss"] = capacity.WorkerLossPlans
+		}
 		approved["capacity"] = checks
 		if capacity.WorkerRevision != "" {
 			approved["revision"] = capacity.WorkerRevision
@@ -295,6 +304,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		}
 		if capacity.AdmissionArchive != nil {
 			files["admission_archive"] = artifact("admission-archive.json", capacity.AdmissionArchive)
+		}
+		if capacity.WorkerLoss != nil {
+			files["worker_loss"] = artifact("worker-loss.json", capacity.WorkerLoss)
 		}
 		bundle["capacity"] = files
 	}

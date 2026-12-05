@@ -1,7 +1,6 @@
 package cloudtest
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -19,13 +18,14 @@ import (
 	mqstore "github.com/birdordev/plumego/x/messaging/mq/store"
 
 	"with-cloud-manager/app/commands"
-	"with-cloud-manager/internal/delivery"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
 
 const workerLossLoadSeconds = 15
+const workerLossOriginalKey = "capacity-lost-worker"
+const workerLossSurvivorKey = "capacity-surviving-worker"
 
 func TestAcceptancePriorityCloudWorkerLossUnderLoad(t *testing.T) {
 	binary := os.Getenv("CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY")
@@ -49,22 +49,18 @@ func TestAcceptancePriorityCloudWorkerLossUnderLoad(t *testing.T) {
 
 func exerciseWorkerLossUnderLoad(t *testing.T, binary, revision string, target rolloutPowerTarget) {
 	t.Helper()
-	primary, _, _ := newPITRClusters(t)
+	primary, archiveCluster, _ := newPITRClusters(t)
 	db := primary.start(t)
 	rolloutMigrate(t, binary, primary.dsn())
 	gate, handler := newWorkerLossProvider(t, target)
 	seedPowerDrillData(t, db, gate.primary, target.parked)
-	sink, err := delivery.NewDestination(delivery.Config{ID: "worker-loss-fixture", Tenant: "tenant", Project: "project",
-		Endpoint: "https://receiver.invalid/events", Secret: "fixture-worker-loss-outbox-key-over-32-bytes"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := delivery.NewStore(db).Register(t.Context(), sink); err != nil {
-		t.Fatal(err)
-	}
+	pitrCommand(t, "initdb", "-D", archiveCluster.data, "-U", "postgres", "--no-locale", "--auth-local=trust", "--auth-host=reject")
+	archiveCluster.configure(t, "\nlisten_addresses = ''\nunix_socket_directories = "+pitrSetting(archiveCluster.socket)+"\n")
+	archive := startSignedCapacityReceiptArchiveWithDB(t, db, archiveCluster.start(t))
 	pitrExec(t, db, `UPDATE cmp_inventory_scopes SET completed_at=clock_timestamp(),completed_credential_revision=credential_revision;
 		INSERT INTO cmp_inventory_schedules(tenant_id,account_id,region,kind,interval_seconds,next_at)
 		SELECT tenant_id,account_id,region,kind,300,clock_timestamp()+interval '5 minutes' FROM cmp_inventory_scopes`)
+	seedSignedOverlapPeer(t, db, gate.primary)
 	api := startRolloutAPI(t, binary, primary.dsn(), rolloutAddress(t))
 	api.waitProbe(t, "/readyz", http.StatusOK)
 	workers := rolloutWorkerProcessStarter(t, primary.dsn(), pitrWorkerProfile(t, gate.primary), "short", target.hosts, handler)
@@ -75,17 +71,10 @@ func exerciseWorkerLossUnderLoad(t *testing.T, binary, revision string, target r
 	waitCapacityWorker(t, db, lost, true)
 	from := time.Now().UTC().Add(2 * time.Second).Truncate(time.Microsecond)
 	until := from.Add(workerLossLoadSeconds * time.Second)
-	assetResult := startWorkerLossAssetLoad(t, api, target, from)
-	timer := time.NewTimer(time.Until(from))
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-t.Context().Done():
-		t.Fatal(t.Context().Err())
-	}
-	critical := submitWorkerLossPower(t, api, target, target.instance, "capacity-lost-worker")
-	lostReceiptObservedAt := capacityDatabaseTime(t, db)
+	assetResult := startWorkerLossAssetLoad(t, binary, api, target, revision, from)
+	admissionResult := startWorkerLossAdmissions(t, binary, api, target, revision, from)
 	waitLossStage(t, gate.firstEffect, "initial provider effect", 8*time.Second)
+	critical := readWorkerLossReceipt(t, api, workerLossOriginalKey)
 	originalWrites := gate.primary.writes.Load()
 	oldOwner, leaseUntil := readWorkerLossLease(t, db, critical.ID)
 	assertPITREvidence(t, db, critical.ID, "applying", "leased", false)
@@ -98,18 +87,17 @@ func exerciseWorkerLossUnderLoad(t *testing.T, binary, revision string, target r
 	gate.releaseMissingResponse()
 	waitCapacityWorker(t, db, lost, false)
 	afterKill := capacityDatabaseTime(t, db)
-	if beforeKill.Before(from) || !lostReceiptObservedAt.Before(beforeKill) || !afterKill.Before(until) || !afterKill.Before(leaseUntil) {
+	if beforeKill.Before(from) || !afterKill.Before(until) || !afterKill.Before(leaseUntil) {
 		t.Fatalf("Worker loss escaped the load or live lease window: start=%s after=%s load end=%s lease=%s", beforeKill, afterKill, until, leaseUntil)
 	}
 	api.waitProbe(t, "/readyz", http.StatusOK)
-	other := submitWorkerLossPower(t, api, target, target.parked, "capacity-surviving-worker")
-	survivorReceiptObservedAt := capacityDatabaseTime(t, db)
-	waitLossStage(t, gate.otherEffect, "surviving Worker provider effect", 8*time.Second)
+	waitLossStage(t, gate.otherEffect, "surviving Worker provider effect", time.Until(until))
+	other := readWorkerLossReceipt(t, api, workerLossSurvivorKey)
 	otherEffectAt := gate.otherEffectAt
 	if !otherEffectAt.Before(until) || other.CreatedAt.Before(afterKill) || other.ID == critical.ID {
 		t.Fatalf("surviving Worker did not process a new operation during load: accepted=%s dispatched=%s", other.CreatedAt, otherEffectAt)
 	}
-	if got := submitWorkerLossPower(t, api, target, target.instance, "capacity-lost-worker"); got.ID != critical.ID {
+	if got := submitWorkerLossPower(t, api, target, target.instance, workerLossOriginalKey); got.ID != critical.ID {
 		t.Fatal("idempotent replay changed the acknowledged receipt after loss")
 	}
 	pitrWait(t, "surviving Worker settling the independent operation", func(ctx context.Context) (bool, error) {
@@ -155,6 +143,16 @@ func exerciseWorkerLossUnderLoad(t *testing.T, binary, revision string, target r
 		gate.recoveryReadAt.After(lostEvents["succeeded"].RecordedAt) || lostEvents["succeeded"].RecordedAt.After(settledAt) {
 		t.Fatal("厂商时序与持久化派发、回查或结算事件不符")
 	}
+	var admissions workerLossAdmissions
+	select {
+	case admissions = <-admissionResult:
+		if admissions.err != nil {
+			t.Fatal(admissions.err)
+		}
+	case <-t.Context().Done():
+		t.Fatal(t.Context().Err())
+	}
+	lostReceiptObservedAt, survivorReceiptObservedAt := admissions.receiptTimes(t, critical.ID, other.ID)
 	select {
 	case result := <-assetResult:
 		if result.err != nil {
@@ -173,6 +171,7 @@ func exerciseWorkerLossUnderLoad(t *testing.T, binary, revision string, target r
 				"lost_terminal": workerLossAnchor(lostEvents["succeeded"]), "survivor_dispatch": workerLossAnchor(survivorEvents["applying"]),
 				"survivor_terminal": workerLossAnchor(survivorEvents["succeeded"]),
 			}, AssetReport: result.report}
+		assertSignedWorkerLossRelease(t, binary, api, db, archive, result, admissions, evidence, from, until)
 		data, err := json.Marshal(evidence)
 		if err != nil {
 			t.Fatal(err)
@@ -240,17 +239,20 @@ func readWorkerLossEvents(t *testing.T, api rolloutAPI, revision, id string, sta
 }
 
 type workerLossLoadResult struct {
-	report commands.AssetCapacityEvidence
-	err    error
+	report        commands.AssetCapacityEvidence
+	input, output []byte
+	err           error
 }
 
-func startWorkerLossAssetLoad(t *testing.T, api rolloutAPI, target rolloutPowerTarget, from time.Time) <-chan workerLossLoadResult {
+func startWorkerLossAssetLoad(t *testing.T, binary string, api rolloutAPI, target rolloutPowerTarget, revision string,
+	from time.Time,
+) <-chan workerLossLoadResult {
 	t.Helper()
 	count := 2
 	cohort := latencyGateFixtureCase(target.provider, target.provider)
 	cohort.Region, cohort.MinimumAccepted, cohort.MinimumSuccessBPS = target.region, 2, 10000
 	cohort.Queue.MaximumP95MS, cohort.Convergence.MaximumP95MS = latencyGateNumber(10000), latencyGateNumber(110000)
-	manifest, err := json.Marshal(commands.AssetCapacityManifest{Tenant: "tenant", Project: "project", Workers: 4, Rate: 20,
+	manifest, err := json.Marshal(commands.AssetCapacityManifest{Tenant: "tenant", Project: "project", Workers: 4, Rate: 20, APIRevision: revision,
 		DurationSeconds: workerLossLoadSeconds, MaxP95MS: 250,
 		Cases: []commands.AssetCapacityQueryCase{{Name: "instances", Kind: provider.Instance, Account: target.provider, Limit: 5, ExpectedItems: &count}},
 		Inventory: &commands.AssetCapacityInventoryManifest{IntervalSeconds: 2, Scopes: []inventory.FreshnessScopeKey{{Provider: target.provider,
@@ -262,15 +264,13 @@ func startWorkerLossAssetLoad(t *testing.T, api rolloutAPI, target rolloutPowerT
 	done := make(chan workerLossLoadResult, 1)
 	ctx := t.Context()
 	go func() {
-		var output bytes.Buffer
-		err := commands.RunGovernanceClient(ctx, []string{"asset-capacity", "tenant", "project"}, "http://"+api.address,
-			pitrServiceToken, bytes.NewReader(manifest), &output, nil)
+		output, err := runWorkerLossClient(ctx, binary, api, manifest, "governance", "asset-capacity", "tenant", "project")
 		if err != nil {
-			done <- workerLossLoadResult{err: fmt.Errorf("degraded capacity report: %w (%s)", err, output.String())}
+			done <- workerLossLoadResult{err: fmt.Errorf("degraded capacity report: %w (%s)", err, output)}
 			return
 		}
-		var result workerLossLoadResult
-		result.err = json.Unmarshal(output.Bytes(), &result.report)
+		result := workerLossLoadResult{input: manifest, output: output}
+		result.err = json.Unmarshal(output, &result.report)
 		if result.err == nil && (!result.report.ThresholdMet || len(result.report.Cases) != 1 || result.report.Inventory == nil || result.report.Operations == nil) {
 			result.err = errors.New("degraded capacity report missed an expected phase")
 		}

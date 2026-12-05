@@ -340,7 +340,7 @@ CLOUD_MANAGER_TEST_INVENTORY_ROLLOUT_CANDIDATE=/absolute/path/candidate/cloud-ma
 
 ## 混合负载下 Worker 进程丢失演练
 
-从干净的 Git 提交在 Linux 用 `go build -buildvcs=true` 构建候选云管二进制，准备 `initdb`、`pg_ctl` 和 `pg_basebackup`，以非 root 用户运行。演练为腾讯云、阿里云和华为云各创建独立的临时 PostgreSQL，复用只连接回环地址的厂商协议 TLS 夹具。
+从干净的 Git 提交在 Linux 用 `go build -buildvcs=true` 构建候选云管二进制，准备 `initdb`、`pg_ctl` 和 `pg_basebackup`，以非 root 用户运行。演练为腾讯云、阿里云和华为云各创建两套临时 PostgreSQL，分别承载操作账本和受理回执归档。厂商协议 TLS 夹具和归档接收端均只监听回环地址。
 
 ```sh
 CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY=/absolute/path/candidate/cloud-manager \
@@ -348,8 +348,10 @@ CLOUD_MANAGER_TEST_WORKER_LOSS_BINARY=/absolute/path/candidate/cloud-manager \
   -run '^TestAcceptancePriorityCloudWorkerLossUnderLoad$'
 ```
 
-在 15 秒内每秒发出 20 次资产查询，并采样盘点新鲜度。第一个操作已经在云端夹具生效、回执尚未返回时，启动第二个 Worker，确认两者都已连接 PostgreSQL，再强制终止第一个进程。API 保持就绪，第二个 Worker 在同一负载窗口内为另一实例派发操作。使用原幂等键重试获得同一受理 ID。
+候选 CLI 在 15 秒内每秒发出 20 次资产查询，并采样盘点新鲜度。同一候选的 `operations measure-admission` 在窗口开始和第 8 秒各提交一笔开机。首次开机在厂商夹具生效，厂商回执暂扣。演练启动第二个 Worker，确认两者都已连接 PostgreSQL，再强制终止第一个进程。签名门禁核对客户端在终止前已观测到 API 的 HTTP 202。API 保持就绪，第二个 Worker 为另一实例派发窗口内的新操作。使用原幂等键重试获得同一受理 ID，操作账本仍只有两笔记录。
 
-保留原操作的 90 秒租约直到自然到期，记录第二个 Worker 接管时点。旧租约确认应被拒，接管仅通过远端读取收敛，两台实例各产生一次预期写入，并保留终态审计和发件箱待投递记录。归档 `worker_loss_capacity` JSON，其中包含故障、受理回执和厂商写入的观测时点、原租约到期时点、首次接管读回与结算时点，以及写入次数、旧租约拒绝和在线事件引用。演练从候选 API 读回事件，重算事件指纹并核对两笔首次派发的 Worker 构建。原有的资产查询 p95、盘点采样、操作首次领取和云端收敛报告一并保留。目标沙箱使用批准规模验证同一故障场景，结合原始受理报告、独立归档及现场计数生成签名证据。 [Worker 减员签名合同](release.md#worker-减员与租约接管)
+保留原操作的 90 秒租约直到自然到期，记录第二个 Worker 接管时点。旧租约确认须被拒，接管仅通过远端读取收敛，两台实例各产生一次预期写入，并保留终态审计和发件箱投递记录。演练从候选 API 读回事件，重算事件指纹并核对两笔首次派发的 Worker 构建。另一租户凭据无法读取这两笔操作。
 
-三云用例在 4 CPU 的断网 Linux arm64 容器内用 PostgreSQL 17 并行通过。原 Worker 退出后 989–1040 毫秒观测到存活 Worker 的独立写入。原租约到期后 93–109 毫秒观察到接管首次读回，再经 58–62 毫秒核实最终结算。每家云的旧租约确认均被拒绝，接管未产生额外写入。
+结算后，独立归档从签名发件箱接收两笔首次受理记录。候选的 `prepare-release-evidence` 和 `verify-release` 逐笔比对归档与原始受理报告，把资产查询、盘点、派发、租约到期及只读接管关联到同一容量窗口。用临时审阅密钥对草稿原字节签名后，核验须返回三项实际时延。把证据中的原租约到期时间改到接管之后时，生成草稿须失败，重新编码并签名的材料也须被拒绝。测试输出的 `worker_loss_capacity` JSON 保存故障及 HTTP 受理观测、厂商写入、租约和结算时点，以及写入次数和在线事件引用。目标沙箱还需使用批准规模和实际厂商环境复跑。 [Worker 减员签名合同](release.md#worker-减员与租约接管)
+
+在 4 CPU 的断网 Linux arm64 容器中用 PostgreSQL 17 并行运行三家用例。每家完成 300 次资产查询及 10 轮盘点采样，查询 p95 为 12.26–15.46 毫秒。签名报告记录存活 Worker 于原进程消失后 7,133–7,154 毫秒独立写入，包含等待第二个提交时隙的时间。原租约到期至接管首次读回耗时 71–85 毫秒，读回至结算耗时 59–60 毫秒。三份原签名证据均通过，改动租约时序后重新签名的三份材料均被拒绝。
