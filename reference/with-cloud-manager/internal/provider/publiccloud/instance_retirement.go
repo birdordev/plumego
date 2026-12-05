@@ -60,7 +60,7 @@ func (c *Client) prepareTencentRetirement(ctx context.Context, scope provider.Sc
 			return "", err
 		}
 		var result struct{ RequestId string }
-		if err := c.tencent(ctx, "cvm", scope.Region, "TerminateInstances", "2017-03-12", body, &result); err != nil {
+		if err := c.writeRequestClient().tencent(ctx, "cvm", scope.Region, "TerminateInstances", "2017-03-12", body, &result); err != nil {
 			return "", err
 		}
 		return operationReceipt(result.RequestId)

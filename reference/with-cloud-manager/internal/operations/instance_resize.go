@@ -137,21 +137,14 @@ func checkInstanceResize(ctx context.Context, tx *sql.Tx, w *work) error {
 }
 
 func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, client provider.InstanceOperator, scope provider.Scope) (bool, error) {
+	if w.Status == "queued" {
+		client = s.guardInstanceWrite(task, &w, client)
+	}
 	resizer, ok := client.(provider.InstanceResizer)
 	if !ok {
 		return false, s.endUnavailable(ctx, task, w)
 	}
 	if w.Status == "queued" {
-		if guard, ok := client.(provider.OperationWriteGuard); ok && publicCloudProvider(scope.Provider) {
-			guarded := guard.WithOperationWriteGuard(func(ctx context.Context) error {
-				return s.authorizeOperationWrite(ctx, task, w)
-			})
-			resizer, ok = guarded.(provider.InstanceResizer)
-			if !ok {
-				return false, s.endUnavailable(ctx, task, w)
-			}
-			w.guardWriteAtSend = true
-		}
 		plan, err := resizer.PrepareInstanceResize(ctx, scope, w.instanceResize)
 		w.resizePreviousRequest = plan.PreviousRequestID
 		w.resizeAuditMarker = plan.AuditMarker

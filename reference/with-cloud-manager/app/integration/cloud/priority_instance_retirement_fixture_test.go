@@ -23,6 +23,15 @@ type priorityRetirementFixture struct {
 	statusStillVisible   atomic.Bool
 }
 
+func priorityRetirementFixtures() []*priorityRetirementFixture {
+	return []*priorityRetirementFixture{
+		{vpcCreationFixture: vpcCreationFixture{vendor: provider.AlibabaECS, region: "cn-hangzhou", account: "1000000000000002"},
+			instance: "i-retirefixture", disk: "d-rootfixture", zone: "cn-hangzhou-a"},
+		{vpcCreationFixture: vpcCreationFixture{vendor: provider.HuaweiECS, region: "cn-north-4", account: "1234567890abcdef1234567890abcdef"},
+			instance: "90eea036-a806-474b-956e-485343e1a891", disk: "287b09ee-2373-4fea-a43c-d3ed9acd9c43", zone: "cn-north-4a"},
+	}
+}
+
 func (f *priorityRetirementFixture) serveRetirement(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
 	var handled bool

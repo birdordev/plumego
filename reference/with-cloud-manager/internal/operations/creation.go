@@ -242,16 +242,6 @@ func (s Store) processCreation(ctx context.Context, task mq.Task, w work, client
 		return false, s.endUnavailable(ctx, task, w)
 	}
 	if w.Status == "queued" {
-		if guard, ok := client.(provider.OperationWriteGuard); ok && publicCloudProvider(scope.Provider) {
-			guarded := guard.WithOperationWriteGuard(func(ctx context.Context) error {
-				return s.authorizeOperationWrite(ctx, task, w)
-			})
-			creator, ok = guarded.(provider.InstanceCreator)
-			if !ok {
-				return false, s.endUnavailable(ctx, task, w)
-			}
-			w.guardWriteAtSend = true
-		}
 		return s.dispatchCreation(ctx, task, w, scope, creator)
 	}
 	if w.Status == "applying" {

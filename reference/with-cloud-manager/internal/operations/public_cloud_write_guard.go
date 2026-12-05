@@ -15,6 +15,16 @@ func requiresAdapterWriteGuard(w work) bool {
 		w.Action == createCacheBackup || w.Action == recoverCacheInstance || w.databaseRecovery.DestinationID != ""
 }
 
+func (s Store) guardInstanceWrite(task mq.Task, intent *work, client provider.InstanceOperator) provider.InstanceOperator {
+	if guard, ok := client.(provider.OperationWriteGuard); ok && publicCloudProvider(intent.binding.Provider) {
+		intent.guardWriteAtSend = true
+		return guard.WithOperationWriteGuard(func(ctx context.Context) error {
+			return s.authorizeOperationWrite(ctx, task, *intent)
+		})
+	}
+	return client
+}
+
 func matchesPreparedPublicCloudWrite(intent, current work) bool {
 	switch intent.ResourceKind {
 	case provider.Instance:

@@ -267,6 +267,15 @@ func (s Store) process(ctx context.Context, task mq.Task, connect operationConne
 			return s.authorizeOperationWrite(ctx, task, w)
 		})
 	}
+	if w.Status == "queued" && w.ResourceKind == provider.Instance {
+		switch w.Action {
+		case "create", "delete", retireInstance:
+			client = s.guardInstanceWrite(task, &w, client)
+			if client == nil {
+				return false, s.endUnavailable(ctx, task, w)
+			}
+		}
+	}
 	if scope.Kind == provider.BareMetal {
 		return s.processBareMetalPower(ctx, task, w, client, scope)
 	}

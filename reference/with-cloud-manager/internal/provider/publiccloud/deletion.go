@@ -26,7 +26,7 @@ func (c *Client) PrepareInstanceDeletion(ctx context.Context, scope provider.Sco
 func (c *Client) deleteAlibabaInstance(ctx context.Context, region, id string) (string, error) {
 	query := url.Values{"InstanceId": {id}, "Force": {"false"}, "TerminateSubscription": {"false"}}
 	var response struct{ RequestId, Code string }
-	if err := c.alibaba(ctx, "ecs."+region+".aliyuncs.com", "DeleteInstance", "2014-05-26", query, &response); err != nil {
+	if err := c.writeRequestClient().alibaba(ctx, "ecs."+region+".aliyuncs.com", "DeleteInstance", "2014-05-26", query, &response); err != nil {
 		return "", err
 	}
 	if response.Code != "" {
@@ -115,7 +115,7 @@ func (c *Client) deleteHuaweiInstance(ctx context.Context, region, id string) (s
 	var response struct {
 		JobID string `json:"job_id"`
 	}
-	if err := c.request(req, &response, http.StatusAccepted); err != nil {
+	if err := c.writeRequestClient().request(req, &response, http.StatusAccepted); err != nil {
 		return "", err
 	}
 	return operationReceipt(response.JobID)
