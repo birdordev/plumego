@@ -203,14 +203,14 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
 
 ### 验证工作负载订阅续接和游标过期
 
-在上述专用测试集群应用 [订阅权限清单](../../app/integration/cloud/testdata/kubernetes-site-watch.yaml)。它为 `inventory-reader` 增加验收命名空间的五类工作负载订阅权限。确认 `acceptance-scale` 有一个 Ready 副本，在私有 JSON 中设置 `"verify_watch": true`，沿用独立的 `scale-writer` 短时令牌和测试 PostgreSQL。
+在上述专用测试集群应用 [订阅权限清单](../../app/integration/cloud/testdata/kubernetes-site-watch.yaml)。它为 `inventory-reader` 增加验收命名空间的五类工作负载订阅权限。把 `acceptance-scale` 的期望副本数设为 1，在私有 JSON 中设置 `"verify_watch": true`，沿用独立的 `scale-writer` 短时令牌和测试 PostgreSQL。此用例按期望副本数和订阅游标判断，可在没有工作节点的临时控制面运行。
 
 ```sh
 CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
   go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteWorkloadWatch$'
 ```
 
-测试从真实 API Server 列举并订阅工作负载。代理中断一轮 Deployment 订阅，确认已发布快照保持原样。控制器重启后，下一轮使用 PostgreSQL 中保存的游标续接，读取停机期间由独立测试身份写入的副本变化。随后代理对 Deployment 订阅返回 410，验证控制器只重列该集合，并使用新的版本继续订阅。其他四类集合继续使用各自的游标。测试前后均检查其他项目无法读取站点快照。游标过期由代理注入，集群提供真实的列表、订阅事件和副本变化。 [Kubernetes 资源版本及 410 合同](https://kubernetes.io/docs/reference/using-api/api-concepts/#410-gone-responses)
+测试从真实 API Server 列举并订阅工作负载。代理允许用于核对 ServiceAccount 身份的 `SelfSubjectReview` 请求，阻止其他非 GET 请求。代理中断一轮 Deployment 订阅，确认已发布快照保持原样。控制器重启后，下一轮使用 PostgreSQL 中保存的游标续接，读取停机期间由独立测试身份写入的副本变化。随后代理对 Deployment 订阅返回 410，验证控制器只重列该集合，并使用新的版本继续订阅。其他四类集合继续使用各自的游标。测试前后均检查其他项目无法读取站点快照。游标过期由代理注入，集群提供真实的列表、订阅事件和副本变化。 [Kubernetes 资源版本及 410 合同](https://kubernetes.io/docs/reference/using-api/api-concepts/#410-gone-responses)
 
 ### 验证令牌文件轮换
 
@@ -401,7 +401,9 @@ CLOUD_MANAGER_TEST_WORKLOAD_CONTROLLER_BINARY=/path/to/clean-build/cloud-manager
   go test -race -count=1 -timeout 4m ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSitesWatchIsolation$'
 ```
 
-验收在同一运行中的控制器阻塞受影响站点的 API 请求，等另一站点发布成功再返回 503。解除故障后，核对来自真实 API Server 的重新列举和恢复订阅、PostgreSQL 的已提交轮次，以及 CLI 对原始日志和项目 API 的联合核验。
+验收先保存受影响站点的零副本快照，再通过代理阻塞该站点的 API 请求。健康站点发布成功后，测试绕过故障代理，通过受影响站点的 API Server 把专用 Deployment 的期望副本数改为 1，然后让代理返回 503。项目 API 必须继续返回原快照和原副本数。解除故障后，控制器必须发布包含新副本数的快照。CLI 核对原始调度日志、项目 API 和快照 ID。把清单中的工作负载 UID 换成另一站点同名 Deployment 的 UID 后，CLI 必须拒绝该证据。测试退出前将期望副本数恢复为 0。
+
+2026-12-05 使用两个独立的 K3s `v1.34.11+k3s1` API Server、PostgreSQL 18.4 和从 `fed864b90` 干净构建的候选程序连续运行两次竞态验收。每轮均记录一个健康站点成功轮次、一个受影响站点故障轮次和一个受影响站点恢复轮次。两次均通过旧快照保留、新快照发布和跨站点 UID 拒绝检查。使用其中一个临时控制面另外复验了控制器重启续订、410 后单集合重列、短时令牌轮换和错误 ServiceAccount 拒绝。本次仅覆盖本地控制面和订阅数据，实际 Pod 调度、就绪副本和目标站点网络仍按现场用例验收。
 
 ## Kubernetes 订阅领取基准
 

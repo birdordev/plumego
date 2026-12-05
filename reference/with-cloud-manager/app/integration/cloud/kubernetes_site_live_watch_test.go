@@ -182,6 +182,10 @@ func liveKubernetesWatchProxy(t *testing.T, config kubernetes.Config, transport 
 		},
 	}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/apis/authentication.k8s.io/v1/selfsubjectreviews" {
+			proxy.ServeHTTP(w, r)
+			return
+		}
 		query := r.URL.Query()
 		if r.Method != http.MethodGet {
 			t.Error("workload watch used a write method")
