@@ -85,13 +85,13 @@ func (c *Client) PrepareInstanceCreation(ctx context.Context, scope provider.Sco
 			return nil, err
 		}
 		return func(ctx context.Context) (provider.LaunchReceipt, error) {
-			return c.createTencentInstance(ctx, scope.Region, spec, token, marker, subnet)
+			return c.writeRequestClient().createTencentInstance(ctx, scope.Region, spec, token, marker, subnet)
 		}, nil
 	case provider.HuaweiECS:
 		return c.prepareHuaweiCreation(ctx, scope.Region, spec, token, marker)
 	default:
 		return func(ctx context.Context) (provider.LaunchReceipt, error) {
-			return c.createAlibabaInstance(ctx, scope.Region, spec, token, marker)
+			return c.writeRequestClient().createAlibabaInstance(ctx, scope.Region, spec, token, marker)
 		}, nil
 	}
 }

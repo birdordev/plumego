@@ -45,7 +45,7 @@ type work struct {
 	bucketEncryptionLocation string
 	bucketPublicAccessBlock  BucketPublicAccessBlockView
 	instanceResize           provider.InstanceResize
-	resizeWriteGuard         bool
+	guardWriteAtSend         bool
 	resizePreviousRequest    string
 	resizeAuditMarker        string
 	resizeDispatchedAt       time.Time

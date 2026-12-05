@@ -40,7 +40,8 @@ func (c *Client) PrepareInstanceResize(ctx context.Context, scope provider.Scope
 		auditMarker = "plumego-ecs-resize-" + strings.ToLower(rand.Text())
 	}
 	apply := func(ctx context.Context) (provider.InstanceResizeDispatchReceipt, error) {
-		sender := c.resizeWriteClient()
+		sender := c.writeRequestClient()
+		sender.resizeWrite = true
 		var receipt string
 		var err error
 		switch c.name {

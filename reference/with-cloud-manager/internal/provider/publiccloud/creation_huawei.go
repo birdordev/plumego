@@ -33,7 +33,7 @@ func (c *Client) prepareHuaweiCreation(ctx context.Context, region string, spec 
 		return nil, err
 	}
 	return func(ctx context.Context) (provider.LaunchReceipt, error) {
-		return c.createHuaweiInstance(ctx, region, spec, token, marker, subnet)
+		return c.writeRequestClient().createHuaweiInstance(ctx, region, spec, token, marker, subnet)
 	}, nil
 }
 

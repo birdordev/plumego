@@ -112,6 +112,7 @@ type Client struct {
 	onThrottle                  func(time.Duration)
 	beforeRead                  func(context.Context, bool) error
 	beforeWrite                 func(context.Context) error
+	guardWriteAtSend            bool
 	name, identity, projectName string
 	profile                     Config
 	http                        http.Client
@@ -467,7 +468,7 @@ func (c *Client) requestStatusWithHeaders(req *http.Request, dst any, alsoAccept
 	if err := c.checkReadBudget(req.Context()); err != nil {
 		return 0, nil, err
 	}
-	if c.resizeWrite && c.beforeWrite != nil {
+	if c.guardWriteAtSend && c.beforeWrite != nil {
 		if err := c.beforeWrite(req.Context()); err != nil {
 			return 0, nil, err
 		}
@@ -502,6 +503,12 @@ func (c *Client) requestStatusWithHeaders(req *http.Request, dst any, alsoAccept
 		return res.StatusCode, res.Header, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return res.StatusCode, res.Header, nil
+}
+
+func (c *Client) writeRequestClient() *Client {
+	client := *c
+	client.guardWriteAtSend = true
+	return &client
 }
 
 func (c *Client) checkReadBudget(ctx context.Context) error {

@@ -150,7 +150,7 @@ func (s Store) processInstanceResize(ctx context.Context, task mq.Task, w work, 
 			if !ok {
 				return false, s.endUnavailable(ctx, task, w)
 			}
-			w.resizeWriteGuard = true
+			w.guardWriteAtSend = true
 		}
 		plan, err := resizer.PrepareInstanceResize(ctx, scope, w.instanceResize)
 		w.resizePreviousRequest = plan.PreviousRequestID

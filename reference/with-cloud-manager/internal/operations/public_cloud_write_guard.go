@@ -58,7 +58,7 @@ func matchesPreparedNetworkIntent(intent, current networkIntent) bool {
 
 // rejectStalePublicCloudDispatch 在派发账本提交后复核直接发送的写操作。
 func (s Store) rejectStalePublicCloudDispatch(ctx context.Context, task mq.Task, intent work) (bool, error) {
-	if !publicCloudProvider(intent.binding.Provider) || requiresAdapterWriteGuard(intent) || intent.resizeWriteGuard ||
+	if !publicCloudProvider(intent.binding.Provider) || requiresAdapterWriteGuard(intent) || intent.guardWriteAtSend ||
 		intent.Action == scaleWorkload || intent.Action == restartWorkload {
 		return false, nil
 	}

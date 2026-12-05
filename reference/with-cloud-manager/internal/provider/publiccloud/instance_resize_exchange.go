@@ -60,12 +60,6 @@ func (c *Client) resizeObserverMatches(region string, change provider.InstanceRe
 	return watch == nil || (watch.region == region && watch.change == change)
 }
 
-func (c *Client) resizeWriteClient() *Client {
-	client := *c
-	client.resizeWrite = true
-	return &client
-}
-
 func (c *Client) finishResizeWrite(requestID, gatewayID string) (provider.InstanceResizeDispatchReceipt, error) {
 	if c.resizeObserver == nil {
 		return provider.InstanceResizeDispatchReceipt{RequestID: requestID}, nil
