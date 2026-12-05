@@ -51,6 +51,9 @@ func runPrepareReleaseEvidence(ctx context.Context, base *url.URL, args []string
 	}
 	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	archive := releaseArchive{root: root, digests: make(map[string]string)}
+	if err := prepareReleaseCapacityArchive(ctx, archive, draft.Capacity); err != nil {
+		return err
+	}
 	if err := prepareReleaseEvidenceCases(ctx, base, policy, &draft, archive, token, transport); err != nil {
 		return err
 	}
@@ -86,7 +89,7 @@ func readReleaseEvidenceSelection(input io.Reader, policy operationReleasePolicy
 	}
 	raw, err := io.ReadAll(io.LimitReader(input, maxReleaseEvidence+1))
 	if err != nil || len(raw) == 0 || len(raw) > maxReleaseEvidence || !models.DecodeUniqueJSONObject(raw, &draft, true) ||
-		(draft.PolicySHA256 != "" && draft.PolicySHA256 != digest) || !operationEvidenceMatchesPolicy(draft, policy) {
+		(draft.PolicySHA256 != "" && draft.PolicySHA256 != digest) || !operationEvidenceMatchesPolicy(draft, policy, true) {
 		return draft, invalid
 	}
 	draft.PolicySHA256 = digest
@@ -107,6 +110,33 @@ func readReleaseEvidenceSelection(input io.Reader, policy operationReleasePolicy
 	return draft, nil
 }
 
+func prepareReleaseCapacityArchive(ctx context.Context, archive releaseArchive, draft *releaseCapacityArchive) error {
+	if draft == nil {
+		return nil
+	}
+	for _, file := range draft.artifacts() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !prepareReleaseArtifact(archive, file.ref) {
+			return fmt.Errorf("release evidence selection capacity: %s_unverified", file.role)
+		}
+	}
+	return nil
+}
+
+func prepareReleaseArtifact(archive releaseArchive, ref *releaseArtifact) bool {
+	if !validReleaseArtifactPath(ref.Path) {
+		return false
+	}
+	digest := archive.digest(ref.Path)
+	if digest == "" || (ref.SHA256 != "" && ref.SHA256 != digest) {
+		return false
+	}
+	ref.SHA256 = digest
+	return true
+}
+
 func prepareReleaseEvidenceCases(ctx context.Context, base *url.URL, policy operationReleasePolicy, draft *signedOperationEvidence,
 	archive releaseArchive, token string, transport http.RoundTripper,
 ) error {
@@ -122,14 +152,9 @@ func prepareReleaseEvidenceCases(ctx context.Context, base *url.URL, policy oper
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if !validReleaseArtifactPath(file.ref.Path) {
+			if !prepareReleaseArtifact(archive, file.ref) {
 				return fmt.Errorf("release evidence selection case %q: %s_unverified", record.Name, file.role)
 			}
-			digest := archive.digest(file.ref.Path)
-			if digest == "" || (file.ref.SHA256 != "" && file.ref.SHA256 != digest) {
-				return fmt.Errorf("release evidence selection case %q: %s_unverified", record.Name, file.role)
-			}
-			file.ref.SHA256 = digest
 		}
 		if !record.valid() {
 			return fmt.Errorf("release evidence selection case %q is invalid", record.Name)

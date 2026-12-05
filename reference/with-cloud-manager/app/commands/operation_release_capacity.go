@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -45,20 +46,42 @@ type releaseCapacityArchive struct {
 	InventoryDispatchLog *releaseArtifact `json:"inventory_dispatch_log,omitempty"`
 }
 
-func (a releaseCapacityArchive) valid(requireDispatch bool) bool {
-	if (a.InventoryDispatchLog != nil) != requireDispatch {
+type capacityArchiveArtifact struct {
+	role string
+	ref  *releaseArtifact
+}
+
+func (a *releaseCapacityArchive) artifacts() []capacityArchiveArtifact {
+	files := []capacityArchiveArtifact{
+		{role: "asset_workload", ref: &a.AssetWorkload},
+		{role: "asset_report", ref: &a.AssetReport},
+		{role: "admission_workload", ref: &a.AdmissionWorkload},
+		{role: "admission_report", ref: &a.AdmissionReport},
+	}
+	if a.InventoryDispatchLog != nil {
+		files = append(files, capacityArchiveArtifact{role: "inventory_dispatch_log", ref: a.InventoryDispatchLog})
+	}
+	return files
+}
+
+func (a *releaseCapacityArchive) matches(policy *releaseCapacityPolicy, allowMissingDigest bool) bool {
+	if a == nil || policy == nil {
+		return a == nil && policy == nil
+	}
+	if (a.InventoryDispatchLog != nil) != (policy.InventoryDispatch != nil) {
 		return false
 	}
-	artifacts := []releaseArtifact{a.AssetWorkload, a.AssetReport, a.AdmissionWorkload, a.AdmissionReport}
-	if a.InventoryDispatchLog != nil {
-		artifacts = append(artifacts, *a.InventoryDispatchLog)
-	}
-	seen := make(map[string]bool, len(artifacts))
-	for _, artifact := range artifacts {
-		if !artifact.valid() || seen[artifact.Path] {
+	files := a.artifacts()
+	seen := make(map[string]bool, len(files))
+	for _, file := range files {
+		ref := file.ref
+		if !validReleaseArtifactPath(ref.Path) || seen[ref.Path] {
 			return false
 		}
-		seen[artifact.Path] = true
+		if (!allowMissingDigest || ref.SHA256 != "") && !validReleaseHex(ref.SHA256, sha256.Size) {
+			return false
+		}
+		seen[ref.Path] = true
 	}
 	return true
 }

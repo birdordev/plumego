@@ -291,10 +291,9 @@ func readSignedOperationEvidence(data, signature []byte, key ed25519.PublicKey, 
 	return records, bundle, err
 }
 
-func operationEvidenceMatchesPolicy(bundle signedOperationEvidence, policy operationReleasePolicy) bool {
+func operationEvidenceMatchesPolicy(bundle signedOperationEvidence, policy operationReleasePolicy, allowMissingCapacityDigest bool) bool {
 	return bundle.Version == 1 && len(bundle.Cases) == len(policy.Cases) &&
-		(bundle.Capacity == nil) == (policy.Capacity == nil) &&
-		(bundle.Capacity == nil || bundle.Capacity.valid(policy.Capacity.InventoryDispatch != nil)) &&
+		bundle.Capacity.matches(policy.Capacity, allowMissingCapacityDigest) &&
 		bundle.ProjectIsolation.matches(policy.ProjectIsolation) && bundle.InventoryPreservation.matches(policy.InventoryPreservation) &&
 		bundle.BillingClose.matches(policy.BillingClose) &&
 		redfishHandoffArchiveNamesMatch(policy.RedfishHandoffs, bundle.RedfishHandoffs) &&
@@ -303,7 +302,7 @@ func operationEvidenceMatchesPolicy(bundle signedOperationEvidence, policy opera
 }
 
 func validateOperationEvidence(bundle signedOperationEvidence, policy operationReleasePolicy) (map[string]operationEvidenceRecord, error) {
-	if !operationEvidenceMatchesPolicy(bundle, policy) {
+	if !operationEvidenceMatchesPolicy(bundle, policy, false) {
 		return nil, errors.New("operation release evidence does not match the approved policy")
 	}
 	result := make(map[string]operationEvidenceRecord, len(bundle.Cases))

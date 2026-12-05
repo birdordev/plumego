@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -307,14 +308,22 @@ func assertSignedOverlapRelease(t *testing.T, server *httptest.Server, capacity 
 	args, evidence, key := operationReleaseFixtureWithReviewKey(t, server.URL, op.Account, op, capacity.From, until,
 		operationReleaseFixtureOptions{Capacity: &capacity})
 	prepare := append([]string{"prepare-release-evidence"}, args[1:7]...)
+	selection, expected := signedOverlapCapacitySelection(t, evidence)
 	var draft bytes.Buffer
 	err := commands.RunOperationsClient(t.Context(), prepare, server.URL, pitrServiceToken,
-		bytes.NewReader(evidence), &draft, server.Client().Transport)
+		bytes.NewReader(selection), &draft, server.Client().Transport)
 	if issue == "" {
 		if err != nil || draft.Len() == 0 {
 			t.Fatalf("未生成真实待签归档: %v", err)
 		}
 		evidence = draft.Bytes()
+		var prepared struct {
+			Capacity map[string]overlapCapacityRef `json:"capacity"`
+		}
+		if err := json.Unmarshal(evidence, &prepared); err != nil || !maps.Equal(prepared.Capacity, expected) {
+			t.Fatalf("待签容量材料的摘要与原件不一致: %v, %v", prepared.Capacity, err)
+		}
+		assertIncompleteCapacitySelectionRejected(t, server, args, prepare, key, selection)
 		if err := os.WriteFile(args[len(args)-1], ed25519.Sign(key, evidence), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -338,6 +347,78 @@ func assertSignedOverlapRelease(t *testing.T, server *httptest.Server, capacity 
 		if (export.Publications == 1) != (issue == "") {
 			t.Fatalf("该导出的发布证据数有误: %d", export.Publications)
 		}
+	}
+}
+
+type overlapCapacityRef struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+func signedOverlapCapacitySelection(t *testing.T, evidence []byte) ([]byte, map[string]overlapCapacityRef) {
+	t.Helper()
+	var selection map[string]json.RawMessage
+	var expected map[string]overlapCapacityRef
+	if err := json.Unmarshal(evidence, &selection); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(selection["capacity"], &expected); err != nil || len(expected) != 5 {
+		t.Fatalf("容量夹具应包含五份材料: %v", err)
+	}
+	paths := make(map[string]overlapCapacityRef, len(expected))
+	for role, ref := range expected {
+		paths[role] = overlapCapacityRef{Path: ref.Path}
+	}
+	selection["capacity"] = marshalReclaimReleaseJSON(t, paths)
+	return marshalReclaimReleaseJSON(t, selection), expected
+}
+
+func assertIncompleteCapacitySelectionRejected(t *testing.T, server *httptest.Server, args, prepare []string,
+	key ed25519.PrivateKey, selection []byte,
+) {
+	t.Helper()
+	var output bytes.Buffer
+	if err := os.WriteFile(args[len(args)-1], ed25519.Sign(key, selection), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := commands.RunOperationsClient(t.Context(), args, server.URL, pitrServiceToken,
+		bytes.NewReader(selection), &output, server.Client().Transport)
+	if err == nil || output.Len() != 0 || !strings.Contains(err.Error(), "does not match the approved policy") {
+		t.Fatalf("有签名但缺少容量摘要的归档应被拒绝: %v", err)
+	}
+	var incomplete map[string]json.RawMessage
+	var refs map[string]overlapCapacityRef
+	if err := json.Unmarshal(selection, &incomplete); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(incomplete["capacity"], &refs); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, role string
+		ref        overlapCapacityRef
+		issue      string
+	}{
+		{"digest_mismatch", "asset_report", overlapCapacityRef{Path: refs["asset_report"].Path, SHA256: strings.Repeat("0", 64)}, "asset_report_unverified"},
+		{"missing_file", "asset_report", overlapCapacityRef{Path: "missing.json"}, "asset_report_unverified"},
+		{"duplicate_path", "asset_report", refs["asset_workload"], "does not match the approved policy"},
+		{"missing_dispatch", "inventory_dispatch_log", overlapCapacityRef{}, "does not match the approved policy"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			files := maps.Clone(refs)
+			if test.ref.Path == "" {
+				delete(files, test.role)
+			} else {
+				files[test.role] = test.ref
+			}
+			incomplete["capacity"] = marshalReclaimReleaseJSON(t, files)
+			var output bytes.Buffer
+			err := commands.RunOperationsClient(t.Context(), prepare, server.URL, pitrServiceToken,
+				bytes.NewReader(marshalReclaimReleaseJSON(t, incomplete)), &output, server.Client().Transport)
+			if err == nil || output.Len() != 0 || !strings.Contains(err.Error(), test.issue) {
+				t.Fatalf("待签命令应拒绝无效容量材料且不给出归档: %v", err)
+			}
+		})
 	}
 }
 

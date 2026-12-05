@@ -68,7 +68,7 @@
 
 #### 从现场材料生成待签归档
 
-在批准窗口结束后，用项目凭据和同一 API 地址运行 `prepare-release-evidence`。输入沿用上面的 `version` 和 `cases`。每条用例填写操作 ID、实际厂商版本、五项实测异常计数及归档相对路径。`policy_sha256`、`asset_id`、`provider_request_id` 和每条用例文件的 `sha256` 可以省略，命令会从批准策略、在线账本和原件取得这些值。手工提供的值也须匹配。策略要求的项目隔离、容量、容灾、厂商预检和资产保全归档使用各自约定的字段和摘要。 [三云盘点及指定资产保全](inventory-and-capacity.md#故障恢复后的指定资产保全)
+在批准窗口结束后，用项目凭据和同一 API 地址运行 `prepare-release-evidence`。输入沿用上面的 `version` 和 `cases`。每条用例填写操作 ID、实际厂商版本、五项实测异常计数及归档相对路径。`policy_sha256`、`asset_id`、`provider_request_id`、用例文件和容量材料的 `sha256` 可以省略，命令会从批准策略、在线账本和原件取得这些值。手工提供的值也须匹配。项目隔离、容灾、厂商预检和资产保全归档使用各自约定的字段和摘要。 [三云盘点及指定资产保全](inventory-and-capacity.md#故障恢复后的指定资产保全)
 
 ```sh
 cloud-manager operations prepare-release-evidence lab compute \
@@ -631,6 +631,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 ```
 
 签名证据也加入 `capacity`，包含四个互不相同的归档引用。字段为 `asset_workload`、`asset_report`、`admission_workload` 和 `admission_report`，每项使用现有的 `{path, sha256}` 格式，按归档文件的完整字节校验。`asset_report` 和 `admission_report` 分别采用 `asset-capacity` 与 `measure-admission` 的原始 JSON 输出。每个容量操作组以厂商、账号、地域、动作匹配批准策略，并至少包含一个签名的成功操作用例。
+
+在 `prepare-release-evidence` 的输入中，这四项可只填相对于 `--artifacts` 的 `path`。批准策略包含 `inventory_dispatch` 时，同样填写 `inventory_dispatch_log` 的路径。命令从原始文件的完整字节补齐各项 `sha256`，手工填写的摘要须与原件一致。待签输出包含完整摘要，`verify-release` 要求签名覆盖这些摘要。策略中的两份工作负载清单摘要仍按去除首尾空白后的字节计算。
 
 `verify-release` 检查两份报告的部署地址、租户、项目、负载清单摘要和时间窗口。它核对资产查询次数和 p95、盘点前中后各次采样的范围指纹和新鲜度，并从受理逐条记录重新计算往返 p95、确认回执唯一性。按操作组将报告中的 ID 按字节排序，以换行分隔后计算 SHA-256，与实时账本同窗口、同作用域的 `operation_ids_sha256` 比较。验收同时检查归档与实时账本的队列等待、收敛门槛。摘要不匹配时，即使账本条数相同，命令也以非零状态退出。单独排查可在 `operations latency` 加 `--operation-ids-sha256`。
 
