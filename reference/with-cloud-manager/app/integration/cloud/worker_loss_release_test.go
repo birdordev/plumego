@@ -122,12 +122,16 @@ func assertSignedWorkerLossRelease(t *testing.T, binary string, api rolloutAPI, 
 		AdmissionArchiveSource: signedCapacityAdmissionSource, AdmissionArchive: archive.export(t, db, from, until, len(ops)),
 		RequireWorkloadAPIRevision: true, RequireOperationResourceBinding: true,
 		WorkerLossPlans: []map[string]any{{"name": "natural-expiry", "lost_case": "start", "survivor_case": "start-" + witness.Provider,
+			"require_ledger_lease_expiry":  true,
 			"maximum_survivor_dispatch_ms": 13000, "maximum_takeover_lag_ms": 5000, "maximum_reconciliation_ms": 5000}}}
 	releaseUntil := capacityDatabaseTime(t, db)
-	for _, issue := range []string{"", "capacity_worker_loss_timeline_invalid"} {
+	for _, issue := range []string{"", "capacity_worker_loss_timeline_invalid", "capacity_worker_loss_lease_evidence_unverified"} {
 		evidence := witness
-		if issue != "" {
+		switch issue {
+		case "capacity_worker_loss_timeline_invalid":
 			evidence.OriginalLeaseUntil = witness.TakeoverAt.Add(time.Second)
+		case "capacity_worker_loss_lease_evidence_unverified":
+			evidence.OriginalLeaseUntil = witness.OriginalLeaseUntil.Add(-time.Millisecond)
 		}
 		capacity.WorkerLoss = marshalWorkerLossWitness(t, capacity, evidence)
 		options := operationReleaseFixtureOptions{Capacity: &capacity, RequireReceiptLossReadback: true,
@@ -178,13 +182,14 @@ func checkWorkerLossSignature(t *testing.T, binary string, api rolloutAPI, args 
 		Passed   bool `json:"passed"`
 		Capacity struct {
 			WorkerLoss []struct {
-				Original         string `json:"lost_operation"`
-				Survivor         string `json:"survivor_operation"`
-				Issue            string `json:"issue"`
-				Passed           bool   `json:"passed"`
-				SurvivorDispatch *int64 `json:"survivor_dispatch_ms"`
-				TakeoverLag      *int64 `json:"takeover_lag_ms"`
-				Reconciliation   *int64 `json:"reconciliation_ms"`
+				Original             string `json:"lost_operation"`
+				Survivor             string `json:"survivor_operation"`
+				Issue                string `json:"issue"`
+				Passed               bool   `json:"passed"`
+				SurvivorDispatch     *int64 `json:"survivor_dispatch_ms"`
+				TakeoverLag          *int64 `json:"takeover_lag_ms"`
+				Reconciliation       *int64 `json:"reconciliation_ms"`
+				LedgerExpiryVerified bool   `json:"ledger_lease_expiry_verified"`
 			} `json:"worker_loss"`
 			AdmissionArchive *struct {
 				Passed bool `json:"passed"`
@@ -198,7 +203,8 @@ func checkWorkerLossSignature(t *testing.T, binary string, api rolloutAPI, args 
 		t.Fatalf("发布签名报告未匹配故障及独立归档预期: %v %v %s", err, decodeErr, output)
 	}
 	result := report.Capacity.WorkerLoss[0]
-	if result.Original != ids[0] || result.Survivor != ids[1] || result.Issue != issue || result.Passed != wantPass {
+	if result.Original != ids[0] || result.Survivor != ids[1] || result.Issue != issue || result.Passed != wantPass ||
+		result.LedgerExpiryVerified != wantPass {
 		t.Fatalf("签名核验未匹配两笔真实操作及预期结果: %+v", result)
 	}
 	if wantPass {
