@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	cloudmanager "with-cloud-manager/app"
 	"with-cloud-manager/app/services/cloud"
@@ -44,7 +45,9 @@ func TestAcceptanceLiveKubernetesSiteCronJobSuspension(t *testing.T) {
 		Name: "Kubernetes acceptance", Config: proxy}
 	profilePath := filepath.Join(t.TempDir(), "site.json")
 	saveWorkloadProfile(t, profilePath, profile)
+	releaseFrom := time.Now().UTC().Truncate(time.Microsecond)
 	site := prepareSiteWorkloadConnection(t, profile, profilePath, "cronjob", fixture.WriterToken, writerAccount)
+	release := startLiveCronJobRelease(t, &site)
 	cluster := fixture.Reader.IdentityUID
 	workloads := readSiteWorkloads(t, site.api, siteWorkloadURL(cluster), http.StatusOK)
 	position := slices.IndexFunc(workloads.Workloads, func(item provider.ClusterWorkload) bool {
@@ -73,7 +76,7 @@ func TestAcceptanceLiveKubernetesSiteCronJobSuspension(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop := startWorkloadScaleWorker(t, site.db, site.manifest)
+	stop := release.startWorker(t, site)
 	defer stop()
 	if reason := waitWorkloadScale(t, site.db, pause.ID, "observing"); reason != "submission_outcome_unknown" || wire.dropped.Load() != 1 || wire.requests.Load() != 1 {
 		t.Fatalf("未能在真实写入成功后丢弃唯一的第一个回执: %s", reason)
@@ -90,12 +93,13 @@ func TestAcceptanceLiveKubernetesSiteCronJobSuspension(t *testing.T) {
 		t.Fatal("只读对账期间再次派发了暂停请求")
 	}
 
-	assertLiveCronJobSuspensionEvidence(t, site, pause.ID, original.Metadata.UID, true)
+	pauseEvidence := release.captureEvidence(t, site, pause.ID, original.Metadata.UID, true)
 	var forbidden bytes.Buffer
 	store := operations.NewStore(site.db)
-	wrongProject := identity.Scope{Tenant: "tenant", Project: "shared"}
-	if err := cloud.RunCronJobSuspensionEvidence(t.Context(), store, wrongProject, summaryAdmin, site.manifest, pause.ID, &forbidden); err == nil || forbidden.Len() != 0 {
-		t.Fatal("其他项目不应收到调度证据")
+	for _, denied := range []identity.Scope{{Tenant: "tenant", Project: "shared"}, {Tenant: "outside", Project: "finance"}} {
+		if err := cloud.RunCronJobSuspensionEvidence(t.Context(), store, denied, summaryAdmin, site.manifest, pause.ID, &forbidden); err == nil || forbidden.Len() != 0 {
+			t.Fatal("其他项目或租户不应收到调度证据")
+		}
 	}
 
 	if err := os.WriteFile(site.writerPath, writerProfile, 0o600); err != nil {
@@ -107,18 +111,21 @@ func TestAcceptanceLiveKubernetesSiteCronJobSuspension(t *testing.T) {
 	}) {
 		t.Fatal("暂停后未发布新的真实快照")
 	}
-	input.Snapshot, input.Suspended = updated.Snapshot, new(false)
+	input.Suspended = new(false)
+	submit("live-cronjob-stale-snapshot", http.StatusPreconditionFailed)
+	input.Snapshot = updated.Snapshot
 	resume := submit("live-cronjob-resume", http.StatusAccepted)
 	approveSiteWorkload(t, site.api, resume.ID, siteReviewerToken, http.StatusOK)
 	waitWorkloadScale(t, site.db, resume.ID, "observing")
 	expediteWorkloadScale(t, site.db, resume.ID)
 	waitLiveKubernetesOperation(t, site.db, resume.ID, "succeeded", operations.CronJobSuspensionObserved)
 	assertSiteWorkloadApprovalEvents(t, site, resume.ID)
-	original.assertChange(t, readLiveCronJobSuspension(t, reader, target), resume.ID, false, 2)
+	restored := readLiveCronJobSuspension(t, reader, target)
+	original.assertChange(t, restored, resume.ID, false, 2)
 	if err := os.Remove(site.writerPath); err != nil {
 		t.Fatal(err)
 	}
-	assertLiveCronJobSuspensionEvidence(t, site, resume.ID, original.Metadata.UID, false)
+	resumeEvidence := release.captureEvidence(t, site, resume.ID, original.Metadata.UID, false)
 	project := identity.Scope{Tenant: "tenant", Project: "finance"}
 	if err := cloud.RunCronJobSuspensionEvidence(t.Context(), store, project, summaryAdmin, site.manifest, pause.ID, &forbidden); err == nil || forbidden.Len() != 0 {
 		t.Fatal("被后续调度操作覆盖的账本记录不应重新生成证据")
@@ -126,20 +133,34 @@ func TestAcceptanceLiveKubernetesSiteCronJobSuspension(t *testing.T) {
 	if wire.requests.Load() != 2 || wire.dropped.Load() != 1 {
 		t.Fatal("暂停和恢复各自应只有一次真实写入")
 	}
+	if release.binary != "" {
+		release.verify(t, releaseFrom, cluster, fixture.GitVersion, pauseEvidence, resumeEvidence, restored,
+			wire.requests.Load(), wire.dropped.Load())
+	}
 }
 
-func assertLiveCronJobSuspensionEvidence(t *testing.T, site siteWriteFixture, operation, uid string, suspended bool) {
+func (r liveCronJobRelease) captureEvidence(t *testing.T, site siteWriteFixture, operation, uid string, suspended bool) liveCronJobEvidence {
 	t.Helper()
 	project := identity.Scope{Tenant: "tenant", Project: "finance"}
 	if !cloudmanager.ValidCommand([]string{"verify-cronjob-suspension", project.Tenant, project.Project, operation}) {
 		t.Fatal("CLI 未注册 CronJob 调度采证")
 	}
-	var output bytes.Buffer
-	if err := cloud.RunCronJobSuspensionEvidence(t.Context(), operations.NewStore(site.db), project, summaryAdmin, site.manifest, operation, &output); err != nil {
-		t.Fatalf("只读采证失败: %v", err)
+	var raw []byte
+	if r.binary != "" {
+		var err error
+		raw, err = r.command(t, site.manifest, nil, "verify-cronjob-suspension", project.Tenant, project.Project, operation)
+		if err != nil {
+			t.Fatalf("候选进程只读采证失败: %v", err)
+		}
+	} else {
+		var output bytes.Buffer
+		if err := cloud.RunCronJobSuspensionEvidence(t.Context(), operations.NewStore(site.db), project, summaryAdmin, site.manifest, operation, &output); err != nil {
+			t.Fatalf("只读采证失败: %v", err)
+		}
+		raw = output.Bytes()
 	}
 	var report operations.CronJobSuspensionEvidenceReport
-	if err := json.Unmarshal(output.Bytes(), &report); err != nil {
+	if err := json.Unmarshal(raw, &report); err != nil {
 		t.Fatal(err)
 	}
 	if !report.Passed || report.Operation != operation || report.Project != project.Project ||
@@ -148,6 +169,10 @@ func assertLiveCronJobSuspensionEvidence(t *testing.T, site siteWriteFixture, op
 		report.KubernetesGitVersion != report.Intent.KubernetesVersion || report.InventoryVersion.Version != report.KubernetesGitVersion {
 		t.Fatal("采证未关联真实状态、审批和集群版本")
 	}
+	if r.binary != "" && (report.BuildRevision != r.revision || report.Lifecycle.Dispatch.DispatchWorkerRevision != r.revision) {
+		t.Fatal("采证和账本中的 Worker 构建版本须与候选一致")
+	}
+	return liveCronJobEvidence{report: report, raw: raw}
 }
 
 type liveCronJobSuspensionState struct {

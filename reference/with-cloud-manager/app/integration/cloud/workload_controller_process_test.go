@@ -29,6 +29,11 @@ func readWorkloadControllerProcess(t *testing.T, db *sql.DB) workloadControllerP
 	if binary == "" {
 		return workloadControllerProcess{}
 	}
+	return workloadControllerProcess{binary: binary, revision: cleanProcessRevision(t, binary), dsn: testSchemaProcessDSN(t, db)}
+}
+
+func cleanProcessRevision(t *testing.T, binary string) string {
+	t.Helper()
 	info, err := buildinfo.ReadFile(binary)
 	if err != nil {
 		t.Fatal(err)
@@ -39,8 +44,13 @@ func readWorkloadControllerProcess(t *testing.T, db *sql.DB) workloadControllerP
 	}
 	revision := settings["vcs.revision"]
 	if settings["vcs"] != "git" || settings["vcs.modified"] != "false" || !models.ValidBuildRevision(revision) {
-		t.Fatal("workload controller fixture needs a clean Git build")
+		t.Fatal("process fixture needs a clean Git build")
 	}
+	return revision
+}
+
+func testSchemaProcessDSN(t *testing.T, db *sql.DB) string {
+	t.Helper()
 	var schema string
 	if err := db.QueryRowContext(t.Context(), "SELECT current_schema()").Scan(&schema); err != nil {
 		t.Fatal(err)
@@ -58,7 +68,7 @@ func readWorkloadControllerProcess(t *testing.T, db *sql.DB) workloadControllerP
 	} else {
 		dsn += " search_path=" + schema
 	}
-	return workloadControllerProcess{binary: binary, revision: revision, dsn: dsn}
+	return dsn
 }
 
 func (p workloadControllerProcess) run(ctx context.Context, profiles string, output io.Writer) error {

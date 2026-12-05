@@ -161,6 +161,20 @@ CLOUD_MANAGER_TEST_KUBERNETES_CRONJOB_SUSPENSION_FIXTURE=/path/to/private-fixtur
 
 测试还在缺少写配置时分别读取两次成功操作的证据，核对集群版本、审批链、UID、代次和显式调度状态。其他项目读取失败。恢复操作覆盖暂停后，原暂停记录无法重新采证。 [调度发布签名归档](release.md#自建-kubernetes-cronjob-调度发布证据)
 
+#### 对真实 CronJob 账本执行签名发布验收
+
+在云管模块目录用干净 Git 提交构建候选程序。使用新建的 CronJob 测试对象，沿用上面的 K3s 私有夹具和独立 PostgreSQL 测试库。
+
+```sh
+go build -buildvcs=true -o /path/to/private-stage/cloud-manager ./cmd/cloud-manager
+CLOUD_MANAGER_TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+CLOUD_MANAGER_TEST_KUBERNETES_CRONJOB_SUSPENSION_FIXTURE=/path/to/private-fixture.json \
+CLOUD_MANAGER_TEST_CRONJOB_RELEASE_BINARY=/path/to/private-stage/cloud-manager \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteCronJobSuspension$' -v
+```
+
+指定候选二进制后，测试启动独立的 API 与 Worker 进程，并用同一构建采集两份只读报告。测试将真实操作事件、写入次数和恢复状态归档，执行 `prepare-release-evidence`，用临时 Ed25519 密钥签署原始字节，再运行 `verify-release`。同时核对 API、Worker 和采证的提交版本，以及签名后修改报告会使配对失败。该用例的签名和凭据属于隔离测试，站点发布归档由该站点的审批人按发布验收流程签发。 [发布验收流程](release.md#自建-kubernetes-cronjob-调度发布证据)
+
 ### 验证 StatefulSet 数据卷保留
 
 在同一专用测试集群应用 [StatefulSet 和本地卷清单](../../app/integration/cloud/testdata/kubernetes-site-statefulset.yaml)。应用前在测试节点内准备两个空目录，路径与清单中两个 PV 的 `local.path` 一致，并给该节点添加 `cloud-manager.plumego.io/acceptance-storage=true` 标签。等待 `acceptance-retain-0` 和 `acceptance-delete-0` 就绪，两份 PVC 均已绑定。清单依赖前述读写 ServiceAccount。 [Kubernetes 本地卷](https://kubernetes.io/docs/concepts/storage/volumes/#local)
