@@ -309,7 +309,19 @@ cloud-manager operations get-receipt lab compute --idempotency-key "$IDEMPOTENCY
 
 在每个待放量的站点为暂停和恢复分别配置 `set-cronjob-suspension` 用例。厂商使用 `kubernetes-site`，`provider_api_version` 写入站点的完整 `gitVersion`。启用 `require_api_revision` 和 `require_worker_revision`，并在批准窗口开始后刷新站点盘点。每项用例的 `cronjob_suspension` 固定 `cluster_id`、`uid`、`namespace`、`name` 和显式布尔值 `suspended`。
 
+在批准策略的 `cronjob_suspension_pairs` 中为每个验收对象声明一组配对，`pause_case` 和 `resume_case` 引用对应的用例名。启用配对后，每个成功的 CronJob 调度用例须恰好属于一组。仍可在单次动作验收中独立验证一份报告。
+
+```json
+{
+  "cronjob_suspension_pairs": [
+    {"name": "development-nightly", "pause_case": "nightly-pause", "resume_case": "nightly-resume"}
+  ]
+}
+```
+
 等待暂停的成功事件后，先用候选二进制执行 `verify-cronjob-suspension` 并归档，再刷新快照、提交并审批恢复，最后归档恢复报告。每项成功用例的签名记录须包含各自的 `cronjob_suspension.path` 和 `sha256`。待签归档只填写相对路径时，准备命令会计算摘要。门禁核对归档摘要、候选构建、作用域、受理意图、独立审批、单次派发、终态指纹和实时状态。采证须从操作终态起在批准窗口内完成。
+
+配对门禁要求相同账号、地域、集群、Kubernetes 版本及 CronJob 身份。恢复受理须晚于暂停采证完成，恢复审批事件须排在暂停终态之后。恢复使用新的工作负载快照，受理代次须等于暂停报告中的集群代次，凭据与归属版本须保持一致。配对结果见暂停用例的 `cases[].cronjob_resume`，待签归档准备与正式验签使用同一检查。
 
 现场演练还需记录成功写入后断开响应、撤下写凭据后依靠只读身份结案，以及暂停和恢复各自的真实写入次数。写入故障演练步骤及测试数据见 [CronJob 审批与持久执行](kubernetes.md#验证-cronjob-审批与持久执行)。
 

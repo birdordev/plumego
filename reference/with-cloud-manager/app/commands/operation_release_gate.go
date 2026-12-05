@@ -66,6 +66,7 @@ type operationReleaseResult struct {
 	WorkloadConvergence     *releaseWorkloadConvergenceResult   `json:"workload_convergence,omitempty"`
 	WorkloadRestart         *releaseWorkloadRestartResult       `json:"workload_restart,omitempty"`
 	CronJobSuspension       *releaseCronJobSuspensionResult     `json:"cronjob_suspension,omitempty"`
+	CronJobResume           *releaseCronJobResumeResult         `json:"cronjob_resume,omitempty"`
 	NodeDrain               *releaseNodeDrainResult             `json:"node_drain,omitempty"`
 	NodeScheduling          *releaseNodeSchedulingResult        `json:"node_scheduling,omitempty"`
 	RedfishPower            *releaseRedfishChangeResult         `json:"redfish_power,omitempty"`
@@ -297,7 +298,8 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 			}
 		}
 		if len(issues) == 0 && (policy.RequireRolloutCoverage || len(policy.Recovery) != 0 || policy.RequireWorkloadConvergence ||
-			len(policy.InstanceLifecycles) != 0 || len(policy.NodeMaintenance) != 0 || c.RedfishPXE != nil || c.RedfishDeployment != nil ||
+			len(policy.InstanceLifecycles) != 0 || len(policy.NodeMaintenance) != 0 ||
+			(len(policy.CronJobSuspensionPairs) != 0 && c.CronJobSuspension != nil) || c.RedfishPXE != nil || c.RedfishDeployment != nil ||
 			approvedRedfishHandoffReclaim(policy, c.Name) != "") {
 			verifiedOperations[c.Name] = verified
 		}
@@ -319,6 +321,9 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		result := verifyReleaseInstanceLifecycle(plan, verifiedOperations, policy.RequireInstanceLifecycleProviderWitness)
 		report.InstanceLifecycles = append(report.InstanceLifecycles, result)
 		report.Passed = report.Passed && result.Passed
+	}
+	if !verifyReleaseCronJobSuspensionPairs(policy.CronJobSuspensionPairs, report.Cases, verifiedOperations) {
+		report.Passed = false
 	}
 	for _, plan := range policy.NodeMaintenance {
 		result := verifyReleaseNodeMaintenance(plan, verifiedOperations)

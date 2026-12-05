@@ -44,6 +44,7 @@ type operationReleasePolicy struct {
 
 	InstanceLifecycles                      []releaseInstanceLifecyclePolicy `json:"instance_lifecycles,omitempty"`
 	RequireInstanceLifecycleProviderWitness bool                             `json:"require_instance_lifecycle_provider_witness,omitempty"`
+	CronJobSuspensionPairs                  []releaseCronJobSuspensionPair   `json:"cronjob_suspension_pairs,omitempty"`
 	NodeMaintenance                         []releaseNodeMaintenancePolicy   `json:"node_maintenance,omitempty"`
 	RedfishHandoffs                         []releaseRedfishHandoffPolicy    `json:"redfish_handoffs,omitempty"`
 	RedfishEventDeliveries                  []releaseRedfishDeliveryPolicy   `json:"redfish_event_deliveries,omitempty"`
@@ -256,6 +257,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	}
 	if !validReleaseInstanceLifecycles(policy) {
 		return policy, nil, errors.New("invalid priority-cloud instance lifecycle policy")
+	}
+	if !validReleaseCronJobSuspensionPairs(policy) {
+		return policy, nil, errors.New("invalid Kubernetes CronJob suspension pairs")
 	}
 	if !validReleaseNodeMaintenance(policy) {
 		return policy, nil, errors.New("invalid Kubernetes node maintenance policy")
