@@ -19,6 +19,81 @@ import (
 
 const admissionTestToken = "fixture-admission-bearer"
 
+func TestAcceptanceOperationAdmissionHonorsSparseArrivalOffsets(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		receipt := operationAdmissionReceipt{ID: r.Header.Get("Idempotency-Key"), CreatedAt: time.Now().UTC().Truncate(time.Microsecond),
+			operationAdmissionScope: admissionFixtureScope()}
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": receipt}); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	from := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
+	manifest := admissionFixtureManifest(server.URL, from, "before-fault", "after-fault")
+	manifest.DurationSeconds, manifest.Rate = 2, 4
+	base, err := projecthttp.BaseURL(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data map[string]json.RawMessage
+	encoded, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(encoded, &data); err != nil {
+		t.Fatal(err)
+	}
+	data["arrival_offsets_ms"] = json.RawMessage(`[100,830]`)
+	encoded, err = json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err = readOperationAdmissionManifest(bytes.NewReader(encoded), base, "tenant", "project")
+	if err != nil {
+		t.Fatalf("显式到达时间应允许在 2 秒窗口内安排两笔请求: %v", err)
+	}
+	report, body, err := runAdmissionFixture(t, t.Context(), server, manifest)
+	if err != nil || !report.ThresholdMet || len(report.Samples) != 2 {
+		t.Fatalf("分时受理失败: %v %s", err, body)
+	}
+	for i, offset := range []time.Duration{100 * time.Millisecond, 830 * time.Millisecond} {
+		sent := report.Samples[i].SentAt
+		due := from.Add(offset)
+		if sent == nil || sent.Before(due) || !sent.Before(due.Add(250*time.Millisecond)) {
+			t.Fatalf("请求 %d 的实际发送时间不在批准时隙: %v", i+1, sent)
+		}
+	}
+	policy := operationReleasePolicy{Tenant: manifest.Tenant, Project: manifest.Project, Until: report.Until.Add(time.Second),
+		Capacity: &releaseCapacityPolicy{From: from, Until: report.Until, AdmissionWorkloadSHA256: report.ManifestSHA256}}
+	if _, ok := releaseAdmissionReceipts(report, base, policy, manifest); !ok || !validRecoveryAdmissionPlan(manifest, report) {
+		t.Fatal("容量签名与恢复回查应接受同一份按时发出的受理报告")
+	}
+	for _, offset := range []time.Duration{700 * time.Millisecond, 1090 * time.Millisecond} {
+		forged := report
+		forged.Samples = append([]operationAdmissionSample(nil), report.Samples...)
+		forged.Samples[1].SentAt = new(from.Add(offset))
+		forged.Samples[1].QueueMS = durationMS(offset - 830*time.Millisecond)
+		forged.FinishedAt = report.Until
+		_, capacityOK := releaseAdmissionReceipts(forged, base, policy, manifest)
+		_, _, reconcileErr := planAdmissionReconciliation(base, manifest, report.ManifestSHA256, forged, policy.Until)
+		if capacityOK || validRecoveryAdmissionPlan(manifest, forged) || reconcileErr == nil {
+			t.Fatalf("三条证据路径均应拒绝在批准时隙外发出的请求: %v", offset)
+		}
+	}
+	for _, offset := range []string{`[]`, `[0]`, `[null,830]`, `[-1,830]`, `[900,830]`, `[100,349]`, `[100,2000]`} {
+		data["arrival_offsets_ms"] = json.RawMessage(offset)
+		rejected, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := readOperationAdmissionManifest(bytes.NewReader(rejected), base, "tenant", "project"); err == nil {
+			t.Fatalf("应拒绝无效或超过峰值速率的到达计划: %s", offset)
+		}
+	}
+}
+
 func TestOperationAdmissionTracksReceiptIntegrityAndHTTPFailures(t *testing.T) {
 	start := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
 	revision := strings.Repeat("a", 40)
@@ -280,14 +355,16 @@ func (f admissionTestTransport) RoundTrip(r *http.Request) (*http.Response, erro
 
 func TestOperationAdmissionRecordsOnlyTransportAttempts(t *testing.T) {
 	for _, scenario := range []struct {
-		name    string
-		expired bool
-		early   bool
-		cancel  bool
-		want    string
+		name        string
+		expired     bool
+		slotExpired bool
+		early       bool
+		cancel      bool
+		want        string
 	}{
 		{name: "context-canceled-before-transport", cancel: true, want: "not_sent"},
 		{name: "window-ended-before-transport", expired: true, want: "not_sent"},
+		{name: "sparse-slot-ended-during-workload", slotExpired: true, want: "not_sent"},
 		{name: "before-planned-arrival", early: true, want: "not_sent"},
 		{name: "transport-error-after-handoff", want: "unknown"},
 	} {
@@ -302,6 +379,10 @@ func TestOperationAdmissionRecordsOnlyTransportAttempts(t *testing.T) {
 			if scenario.expired {
 				until = now.Add(-time.Second)
 			}
+			sendUntil := until
+			if scenario.slotExpired {
+				sendUntil = now.Add(-time.Millisecond)
+			}
 			at := from
 			if scenario.early {
 				at = now.Add(time.Second)
@@ -314,7 +395,7 @@ func TestOperationAdmissionRecordsOnlyTransportAttempts(t *testing.T) {
 				return nil, errors.New("fixture transport error")
 			})
 			sample := operationAdmissionSample{State: "not_sent"}
-			measureOperationAdmission(ctx, plan, operationAdmissionRequest{}, from, until, at, admissionTestToken, transport, &sample)
+			measureOperationAdmission(ctx, plan, operationAdmissionRequest{}, from, until, at, sendUntil, admissionTestToken, transport, &sample)
 			if sample.State != scenario.want {
 				t.Fatalf("unexpected send evidence: %+v, calls=%d", sample, calls)
 			}

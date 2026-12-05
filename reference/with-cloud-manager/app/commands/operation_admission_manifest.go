@@ -20,16 +20,17 @@ import (
 const maxOperationAdmissionManifest = 8 << 20
 
 type operationAdmissionManifest struct {
-	APIBase         string                      `json:"api_base"`
-	APIRevision     string                      `json:"api_revision,omitempty"`
-	Tenant          string                      `json:"tenant"`
-	Project         string                      `json:"project"`
-	StartAt         time.Time                   `json:"start_at"`
-	DurationSeconds int                         `json:"duration_seconds"`
-	Rate            int                         `json:"requests_per_second"`
-	Workers         int                         `json:"workers"`
-	Cases           []operationAdmissionCase    `json:"cases"`
-	Requests        []operationAdmissionRequest `json:"requests"`
+	APIBase          string                      `json:"api_base"`
+	APIRevision      string                      `json:"api_revision,omitempty"`
+	Tenant           string                      `json:"tenant"`
+	Project          string                      `json:"project"`
+	StartAt          time.Time                   `json:"start_at"`
+	DurationSeconds  int                         `json:"duration_seconds"`
+	Rate             int                         `json:"requests_per_second"`
+	ArrivalOffsetsMS []*int                      `json:"arrival_offsets_ms,omitempty"`
+	Workers          int                         `json:"workers"`
+	Cases            []operationAdmissionCase    `json:"cases"`
+	Requests         []operationAdmissionRequest `json:"requests"`
 }
 
 type operationAdmissionCase struct {
@@ -58,15 +59,50 @@ type operationAdmissionScope struct {
 func (m operationAdmissionManifest) arrivalPlan(maximumP95 int) assetArrivalRate {
 	plan := AssetArrivalPlan(m.DurationSeconds, m.Rate, m.Workers, time.Duration(maximumP95)*time.Millisecond)
 	plan.dropElapsedSlots = true
+	if m.ArrivalOffsetsMS != nil {
+		plan.Requests = len(m.ArrivalOffsetsMS)
+		plan.slots = make([]assetArrivalSlot, plan.Requests)
+		for i := range plan.slots {
+			plan.slots[i] = m.sparseSlot(i)
+		}
+	}
 	return plan
 }
 
+func (m operationAdmissionManifest) sparseSlot(index int) assetArrivalSlot {
+	offset := time.Duration(*m.ArrivalOffsetsMS[index]) * time.Millisecond
+	return assetArrivalSlot{offset: offset, expires: min(offset+fixedArrivalOffset(m.Rate, 1), time.Duration(m.DurationSeconds)*time.Second)}
+}
+
 func (m operationAdmissionManifest) scheduledAt(index int) time.Time {
-	return m.StartAt.Add(time.Duration(index) * time.Second / time.Duration(m.Rate))
+	if m.ArrivalOffsetsMS != nil {
+		return m.StartAt.Add(m.sparseSlot(index).offset)
+	}
+	return m.StartAt.Add(fixedArrivalOffset(m.Rate, index))
 }
 
 func (m operationAdmissionManifest) matchesSchedule(index int, sample operationAdmissionSample) bool {
-	return sample.SentAt == nil || !sample.SentAt.Before(m.scheduledAt(index))
+	if sample.SentAt == nil {
+		return true
+	}
+	return !sample.SentAt.Before(m.scheduledAt(index)) && (m.ArrivalOffsetsMS == nil || sample.SentAt.Before(m.StartAt.Add(m.sparseSlot(index).expires)))
+}
+
+func (m operationAdmissionManifest) validArrivalSchedule() bool {
+	if m.ArrivalOffsetsMS == nil {
+		return len(m.Requests) == m.Rate*m.DurationSeconds
+	}
+	if len(m.ArrivalOffsetsMS) == 0 || len(m.ArrivalOffsetsMS) != len(m.Requests) {
+		return false
+	}
+	previous := 0
+	for i, offset := range m.ArrivalOffsetsMS {
+		if offset == nil || *offset < 0 || *offset >= m.DurationSeconds*1000 || (i > 0 && (*offset-previous)*m.Rate < 1000) {
+			return false
+		}
+		previous = *offset
+	}
+	return true
 }
 
 func readOperationAdmissionManifest(input io.Reader, base *url.URL, tenant, project string) (operationAdmissionManifest, string, error) {
@@ -84,8 +120,8 @@ func readOperationAdmissionManifest(input io.Reader, base *url.URL, tenant, proj
 		(manifest.APIRevision != "" && !models.ValidBuildRevision(manifest.APIRevision)) ||
 		manifest.Tenant != tenant || manifest.Project != project || manifest.StartAt.IsZero() || manifest.StartAt.Nanosecond()%1000 != 0 ||
 		manifest.DurationSeconds < 1 || manifest.DurationSeconds > 600 || manifest.Rate < 1 || manifest.Rate > 1000 ||
-		manifest.Workers < 1 || manifest.Workers > 128 || len(manifest.Requests) != manifest.Rate*manifest.DurationSeconds ||
-		len(manifest.Requests) > operations.LatencyLimit || len(manifest.Cases) < 1 || len(manifest.Cases) > 32 {
+		manifest.Workers < 1 || manifest.Workers > 128 || len(manifest.Requests) > operations.LatencyLimit ||
+		len(manifest.Cases) < 1 || len(manifest.Cases) > 32 || !manifest.validArrivalSchedule() {
 		return manifest, "", invalid
 	}
 	return manifest, releaseSHA256(data), nil

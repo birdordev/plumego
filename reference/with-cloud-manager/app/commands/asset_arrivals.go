@@ -10,6 +10,22 @@ import (
 type assetArrivalRate struct {
 	Requests, rate, workers, waiting int
 	dropElapsedSlots                 bool
+	slots                            []assetArrivalSlot
+}
+
+type assetArrivalSlot struct {
+	offset, expires time.Duration
+}
+
+func fixedArrivalOffset(rate, index int) time.Duration {
+	return time.Duration(index) * time.Second / time.Duration(rate)
+}
+
+func (p assetArrivalRate) slot(index int) assetArrivalSlot {
+	if p.slots != nil {
+		return p.slots[index]
+	}
+	return assetArrivalSlot{offset: fixedArrivalOffset(p.rate, index), expires: fixedArrivalOffset(p.rate, index+1)}
 }
 
 func AssetLatencyP95(latencies []time.Duration) time.Duration {
@@ -57,7 +73,8 @@ func DriveAssetArrivals(ctx context.Context, start time.Time, plan assetArrivalR
 	defer timer.Stop()
 schedule:
 	for i := range plan.Requests {
-		at := start.Add(time.Duration(i) * time.Second / time.Duration(plan.rate))
+		slot := plan.slot(i)
+		at := start.Add(slot.offset)
 		if delay := time.Until(at); delay > 0 {
 			timer.Reset(delay)
 			select {
@@ -69,7 +86,7 @@ schedule:
 		if ctx.Err() != nil {
 			break
 		}
-		if plan.dropElapsedSlots && !time.Now().Before(start.Add(time.Duration(i+1)*time.Second/time.Duration(plan.rate))) {
+		if plan.dropElapsedSlots && !time.Now().Before(start.Add(slot.expires)) {
 			results[i].Dropped = true
 			continue
 		}

@@ -89,8 +89,12 @@ func runOperationAdmission(ctx context.Context, base *url.URL, tenant, project, 
 		report.Samples[i] = operationAdmissionSample{Index: i + 1, Case: req.Case, State: "not_sent"}
 	}
 	results, runErr := DriveAssetArrivals(ctx, from, arrivals, func(ctx context.Context, i int, at time.Time) error {
-		if time.Now().Before(until) && ctx.Err() == nil {
-			measureOperationAdmission(ctx, plans[i], manifest.Requests[i], from, until, at, token, transport, &report.Samples[i])
+		sendUntil := until
+		if manifest.ArrivalOffsetsMS != nil {
+			sendUntil = from.Add(arrivals.slot(i).expires)
+		}
+		if time.Now().Before(sendUntil) && ctx.Err() == nil {
+			measureOperationAdmission(ctx, plans[i], manifest.Requests[i], from, until, at, sendUntil, token, transport, &report.Samples[i])
 		}
 		return nil
 	})
@@ -112,13 +116,13 @@ func runOperationAdmission(ctx context.Context, base *url.URL, tenant, project, 
 }
 
 func measureOperationAdmission(ctx context.Context, plan projecthttp.Request, request operationAdmissionRequest,
-	from, until, at time.Time, token string, transport http.RoundTripper, sample *operationAdmissionSample,
+	from, until, at, sendUntil time.Time, token string, transport http.RoundTripper, sample *operationAdmissionSample,
 ) {
 	var output bytes.Buffer
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	evidence := admissionReceiptTransport{next: transport, plannedAt: at, until: until}
+	evidence := admissionReceiptTransport{next: transport, plannedAt: at, until: sendUntil}
 	err := projecthttp.Run(ctx, plan, token, nil, &output, &evidence)
 	if evidence.startedAt.IsZero() {
 		return
