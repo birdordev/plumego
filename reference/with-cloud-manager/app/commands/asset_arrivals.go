@@ -71,19 +71,10 @@ func DriveAssetArrivals(ctx context.Context, start time.Time, plan assetArrivalR
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()
 	defer timer.Stop()
-schedule:
 	for i := range plan.Requests {
 		slot := plan.slot(i)
 		at := start.Add(slot.offset)
-		if delay := time.Until(at); delay > 0 {
-			timer.Reset(delay)
-			select {
-			case <-ctx.Done():
-				break schedule
-			case <-timer.C:
-			}
-		}
-		if ctx.Err() != nil {
+		if waitForAssetArrival(ctx, timer, at, time.Until) != nil {
 			break
 		}
 		if plan.dropElapsedSlots && !time.Now().Before(start.Add(slot.expires)) {
@@ -102,4 +93,17 @@ schedule:
 		return results, err
 	}
 	return results, nil
+}
+
+func waitForAssetArrival(ctx context.Context, timer *time.Timer, at time.Time, until func(time.Time) time.Duration) error {
+	// 等待期间墙上时钟可能回拨，计时器唤醒后复核计划时刻。
+	for delay := until(at); delay > 0; delay = until(at) {
+		timer.Reset(delay)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return ctx.Err()
 }
