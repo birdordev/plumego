@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -209,6 +210,15 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 	exec("UPDATE cmp_operation_tasks SET available_at=clock_timestamp() WHERE id=$1", online.ID)
 	step()
 	status(online.ID, "succeeded")
+	onlineEvents, err := store.Events(ctx, token, scope, online.ID, EventCursor{}, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range onlineEvents.Events {
+		if event.PowerEvidence != nil && event.PowerEvidence.ExpiredDispatchLeaseUntil != nil {
+			t.Fatalf("正常重试意外记录了过期派发租约: %+v", event.PowerEvidence)
+		}
+	}
 	if !firstLease(online.ID).Equal(onlineLease) {
 		t.Fatal("observation retry replaced the first lease timestamp")
 	}
@@ -249,7 +259,21 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 	if op := status(crashed.ID, "applying"); op.ProviderRequestID != "" {
 		t.Fatalf("expired transitions left a provider receipt: %+v", op)
 	}
-	exec("UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1", crashed.ID)
+	var expiredAt time.Time
+	if err := db.QueryRowContext(ctx, `UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()-interval '1 second'
+		WHERE id=$1 RETURNING lease_until`, crashed.ID).Scan(&expiredAt); err != nil {
+		t.Fatal(err)
+	}
+	now, err = store.dbTime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interrupted, err := store.queue.Reserve(ctx, mq.ReserveOptions{Limit: 1, Topics: []string{topic}, ConsumerID: "interrupted-takeover",
+		Lease: time.Minute, Now: now})
+	if err != nil || len(interrupted) != 1 || interrupted[0].ID != crashed.ID {
+		t.Fatalf("首次接管未领取过期操作: %v", err)
+	}
+	exec("UPDATE cmp_operation_tasks SET lease_until=clock_timestamp()-interval '500 milliseconds' WHERE id=$1", crashed.ID)
 	if worked, err := store.WithDispatchRevision(strings.Repeat("b", 40)).WithObservationOnly().step(ctx, connect); !worked || err != nil {
 		t.Fatalf("read-only takeover processed=%t error=%v", worked, err)
 	}
@@ -258,16 +282,40 @@ func TestAcceptanceRecoverableInstanceWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var dispatches int
+	var dispatches, recoveredLeases int
 	for _, event := range page.Events {
 		if event.Status == "applying" && event.DispatchWorkerRevision == firstBuild {
 			dispatches++
 		} else if event.Status == "applying" || event.DispatchWorkerRevision != "" {
 			t.Fatalf("invalid build provenance after takeover: %+v", event)
 		}
+		if event.Status == "observing" {
+			data, err := json.Marshal(event.PowerEvidence)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var proof struct {
+				ExpiredLeaseUntil time.Time `json:"expired_dispatch_lease_until"`
+			}
+			if err := json.Unmarshal(data, &proof); err != nil || !proof.ExpiredLeaseUntil.Equal(expiredAt) ||
+				proof.ExpiredLeaseUntil.After(event.RecordedAt) {
+				t.Fatalf("接管事件未保留被替换租约的实际到期时间: %s，期望 %s: %v", data, expiredAt, err)
+			}
+			previousAPI := event
+			previousAPI.PowerEvidence = nil
+			if previousAPI.CursorFingerprintFor(crashed.ID) != event.CursorFingerprint {
+				t.Fatal("新增租约证据改变了既有的事件游标")
+			}
+			recoveredLeases++
+		} else if event.PowerEvidence != nil && event.PowerEvidence.ExpiredDispatchLeaseUntil != nil {
+			t.Fatalf("租约到期证据写入了错误的事件: %s", event.Status)
+		}
 	}
 	if dispatches != 1 {
 		t.Fatalf("expected one dispatch from the original build, got %d", dispatches)
+	}
+	if recoveredLeases != 1 {
+		t.Fatalf("期望一条接管事件，实际 %d", recoveredLeases)
 	}
 	if !firstLease(crashed.ID).Equal(crashedLease) {
 		t.Fatal("lease takeover replaced the first lease timestamp")

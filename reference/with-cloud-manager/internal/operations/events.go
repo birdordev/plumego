@@ -21,6 +21,7 @@ const TerminalEventTimeMigration = "0141_operation_terminal_event_time"
 const DispatchRevisionMigration = "0196_operation_dispatch_revisions"
 const OperationPowerEvidenceMigration = "0253_operation_power_evidence"
 const WorkloadHPAPreflightEvidenceMigration = "0261_workload_hpa_preflight_evidence"
+const ExpiredDispatchLeaseMigration = "0353_operation_expired_dispatch_lease"
 
 func (s Store) WithDispatchRevision(revision string) Store {
 	s.dispatchRevision = revision
@@ -45,8 +46,9 @@ type OperationEvent struct {
 }
 
 type OperationEventPowerEvidence struct {
-	OutcomeReason          string `json:"outcome_reason"`
-	ProviderReceiptPresent *bool  `json:"provider_receipt_present"`
+	OutcomeReason             string     `json:"outcome_reason"`
+	ProviderReceiptPresent    *bool      `json:"provider_receipt_present"`
+	ExpiredDispatchLeaseUntil *time.Time `json:"expired_dispatch_lease_until,omitempty"`
 }
 
 type OperationEventPreflightEvidence struct {
@@ -185,20 +187,24 @@ func (s Store) events(ctx context.Context, token string, scope identity.Scope, i
 }
 
 const operationEventFields = `event_id,status,recorded_at,COALESCE(dispatch_worker_revision,''),power_evidence_reason,power_receipt_present,
-    COALESCE(preflight_evidence_reason,''),COALESCE(preflight_worker_revision,'')`
+    COALESCE(preflight_evidence_reason,''),COALESCE(preflight_worker_revision,''),expired_dispatch_lease_until`
 
 func scanOperationEvent(row interface{ Scan(...any) error }) (OperationEvent, error) {
 	var event OperationEvent
 	var reason sql.NullString
 	var receipt sql.NullBool
+	var expiredLease sql.NullTime
 	var preflight OperationEventPreflightEvidence
 	err := row.Scan(&event.Sequence, &event.Status, &event.RecordedAt, &event.DispatchWorkerRevision, &reason, &receipt,
-		&preflight.OutcomeReason, &preflight.WorkerRevision)
+		&preflight.OutcomeReason, &preflight.WorkerRevision, &expiredLease)
 	if err != nil {
 		return event, err
 	}
 	if reason.Valid && receipt.Valid {
 		event.PowerEvidence = &OperationEventPowerEvidence{OutcomeReason: reason.String, ProviderReceiptPresent: &receipt.Bool}
+		if expiredLease.Valid {
+			event.PowerEvidence.ExpiredDispatchLeaseUntil = new(expiredLease.Time.UTC())
+		}
 	}
 	if preflight.OutcomeReason != "" && preflight.WorkerRevision != "" {
 		event.PreflightEvidence = &preflight

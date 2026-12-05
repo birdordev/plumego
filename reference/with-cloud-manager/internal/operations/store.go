@@ -439,6 +439,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, OperationPowerEvidenceMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, ExpiredDispatchLeaseMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, RedfishPowerEvidenceMigration); err != nil {
 		return err
 	}
