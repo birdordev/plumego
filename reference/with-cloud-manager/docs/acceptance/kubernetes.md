@@ -132,6 +132,19 @@ CLOUD_MANAGER_TEST_KUBERNETES_CRONJOB_FIXTURE=/path/to/private-fixture.json \
 
 测试使用相同的私有夹具格式和独立 PostgreSQL，通过真实 API Server 核对调度表达式、时区、启动期限、最近成功时间，以及最近一次调度关联的 Job UID。测试模拟保有游标的旧快照，再核对字段回填、项目授权前后的读取边界和 `assets cluster-workloads` 响应。TLS 夹具单独验证历史版本分页、从原游标续订及过期后的重列举。
 
+### 验证 CronJob 暂停与恢复适配器
+
+在专用测试集群应用 [CronJob 和最小权限清单](../../internal/provider/kubernetes/testdata/cronjob-suspension.yaml)。读身份只能读取目标 CronJob，写身份只对该对象拥有 `patch` 权限。两者都可以核对集群锚点。为这两个身份分别签发短时令牌，并从集群读取两者的 ServiceAccount UID、锚点 UID、目标 CronJob UID 和当前代次。
+
+在权限为 `0600` 的 JSON 文件中填写 `Reader`、`Writer`、`Version` 和 `Target`。`Reader` 使用已有 Kubernetes 读配置，`Writer` 使用 `Token` 或 `TokenFile`，同时提供 `ServiceAccount` 和 `Namespaces`。`Version` 是 API Server 的完整 `gitVersion`，`Target` 包含 `uid`、`namespace`、`name` 和用十进制字符串表示的 `generation`。目标须使用清单中新建的未暂停 CronJob。
+
+```sh
+CLOUD_MANAGER_TEST_CRONJOB_SUSPENSION_FIXTURE=/path/to/private-fixture.json \
+  go test -race -count=1 ./internal/provider/kubernetes -run '^TestAcceptanceLiveCronJobSuspension$' -v
+```
+
+该验收先通过并发元数据更新使已准备的 `resourceVersion` 失效，确认 API Server 拒绝陈旧写入，再由独立读身份核对每次暂停和恢复的操作标记、调度状态和代次。TLS 测试另覆盖提交后回执丢失、重复派发、授权撤销、版本漂移与请求取消。Kubernetes 恢复调度时可能补跑错过的计划，现场审批需核对调度和启动期限。 [Kubernetes 调度暂停语义](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#schedule-suspension)
+
 ### 验证 StatefulSet 数据卷保留
 
 在同一专用测试集群应用 [StatefulSet 和本地卷清单](../../app/integration/cloud/testdata/kubernetes-site-statefulset.yaml)。应用前在测试节点内准备两个空目录，路径与清单中两个 PV 的 `local.path` 一致，并给该节点添加 `cloud-manager.plumego.io/acceptance-storage=true` 标签。等待 `acceptance-retain-0` 和 `acceptance-delete-0` 就绪，两份 PVC 均已绑定。清单依赖前述读写 ServiceAccount。 [Kubernetes 本地卷](https://kubernetes.io/docs/concepts/storage/volumes/#local)

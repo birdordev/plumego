@@ -1,0 +1,119 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: anchor
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dev
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: inventory-reader
+  namespace: dev
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cronjob-writer
+  namespace: dev
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cronjob-test-identity
+rules:
+- apiGroups: [""]
+  resources: ["namespaces"]
+  resourceNames: ["anchor"]
+  verbs: ["get"]
+- nonResourceURLs: ["/version"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cronjob-test-identity
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cronjob-test-identity
+subjects:
+- kind: ServiceAccount
+  name: inventory-reader
+  namespace: dev
+- kind: ServiceAccount
+  name: cronjob-writer
+  namespace: dev
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronjob-observer
+  namespace: dev
+rules:
+- apiGroups: ["batch"]
+  resources: ["cronjobs"]
+  resourceNames: ["report"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronjob-observer
+  namespace: dev
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cronjob-observer
+subjects:
+- kind: ServiceAccount
+  name: inventory-reader
+  namespace: dev
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: cronjob-suspender
+  namespace: dev
+rules:
+- apiGroups: ["batch"]
+  resources: ["cronjobs"]
+  resourceNames: ["report"]
+  verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: cronjob-suspender
+  namespace: dev
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cronjob-suspender
+subjects:
+- kind: ServiceAccount
+  name: cronjob-writer
+  namespace: dev
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: report
+  namespace: dev
+spec:
+  schedule: "0 0 31 12 *"
+  timeZone: Etc/UTC
+  startingDeadlineSeconds: 20
+  suspend: false
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: report
+            image: busybox:1.36.1
+            command: ["true"]

@@ -15,6 +15,10 @@ func (c *WorkloadRestartClient) SetReadBudget(beforeRead func(context.Context, b
 	setOperationReadBudget(c.reader, c.writer, beforeRead)
 }
 
+func (c *CronJobSuspensionClient) SetReadBudget(beforeRead func(context.Context, bool) error) {
+	setOperationReadBudget(c.reader, c.writer, beforeRead)
+}
+
 func (c *NodeSchedulingClient) SetReadBudget(beforeRead func(context.Context, bool) error) {
 	setOperationReadBudget(c.reader, c.writer, beforeRead)
 }
