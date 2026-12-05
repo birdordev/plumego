@@ -315,6 +315,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			},
 		}}}}
 	workloadScale, workloadRestart := kubernetesMutationHints(receiptOp, submit)
+	cronJobSuspension := cronJobSuspensionHint(receiptOp, submit)
 
 	dnsRecordUpdate := receiptOp("updateDNSRecord", "Public DNS value and TTL modification accepted, requiring independent approval")
 	dnsRecordUpdate.Params = submit.Params
@@ -684,6 +685,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"POST " + operationhttp.DNSRecordDeletionRoute:                                   dnsRecordDeletion,
 		"POST " + operationhttp.WorkloadScaleRoute:                                       workloadScale,
 		"POST " + operationhttp.WorkloadRestartRoute:                                     workloadRestart,
+		"POST " + operationhttp.CronJobSuspensionRoute:                                   cronJobSuspension,
 		"POST " + operationhttp.NodeSchedulingRoute:                                      nodeSchedulingHint(receiptOp, submit),
 		"POST " + operationhttp.NodeDrainRoute:                                           nodeDrainHint(receiptOp, submit),
 		"POST " + operationhttp.DNSRecordUpdateRoute:                                     dnsRecordUpdate,

@@ -48,6 +48,7 @@ func workerMigrationGroups(cfg WorkerConfig) []workerMigrationGroup {
 		workerMigrationGroup{"DNS record type operation schema is unavailable", []string{operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration}},
 		workerMigrationGroup{"workload scaling schema is unavailable", []string{operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration}},
 		workerMigrationGroup{"workload restart schema is unavailable", []string{operations.WorkloadRestartMigration, operations.WorkloadRestartAdmissionMigration}},
+		workerMigrationGroup{"CronJob suspension schema is unavailable", []string{operations.CronJobSuspensionMigration}},
 		workerMigrationGroup{"workload operation cooldown schema is unavailable", []string{operations.WorkloadOperationCooldownMigration}},
 		workerMigrationGroup{"Kubernetes site rollout schema is unavailable", []string{operations.KubernetesSiteRolloutMigration}},
 		workerMigrationGroup{"Kubernetes node maintenance schema is unavailable", []string{

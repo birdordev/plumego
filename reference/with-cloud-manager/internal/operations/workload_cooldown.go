@@ -17,7 +17,7 @@ const WorkloadOperationCooldownMigration = "0302_workload_operation_cooldown"
 var errWorkloadDeferred = errors.New("workload operation deferred by cluster cooldown")
 
 func (s Store) deferThrottledWorkload(ctx context.Context, task mq.Task, w work, failure error) (bool, error) {
-	if failure == nil || (w.Action != scaleWorkload && w.Action != restartWorkload) {
+	if failure == nil || (w.Action != scaleWorkload && w.Action != restartWorkload && w.Action != setCronJobSuspension) {
 		return false, nil
 	}
 	var remote *provider.Failure

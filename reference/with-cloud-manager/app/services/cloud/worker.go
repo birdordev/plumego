@@ -49,6 +49,9 @@ func RunWorker(ctx context.Context, db *sql.DB, cfg WorkerConfig) error {
 	store = store.WithWorkloadRestarter(func(ctx context.Context, binding identity.CloudAccountBinding, region, cluster string, dispatch bool) (provider.WorkloadRestarter, error) {
 		return connectWorkloadRestarter(ctx, binding, profiles[binding.CredentialRef], region, cluster, dispatch)
 	})
+	store = store.WithCronJobSuspender(func(ctx context.Context, binding identity.CloudAccountBinding, region, cluster string, dispatch bool) (provider.CronJobSuspender, error) {
+		return connectCronJobSuspender(ctx, binding, profiles[binding.CredentialRef], region, cluster, dispatch)
+	})
 	store = store.WithNodeScheduler(func(_ context.Context, binding identity.CloudAccountBinding, region, cluster string, dispatch bool) (provider.NodeScheduler, error) {
 		return connectNodeScheduler(binding, profiles[binding.CredentialRef], region, cluster, dispatch)
 	})

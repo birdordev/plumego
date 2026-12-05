@@ -12,5 +12,14 @@
   "kubernetes.cronjobs.latest_job": "最近一次 Job UID",
   "kubernetes.cronjobs.observed": "已观察到 Job",
   "kubernetes.cronjobs.unobserved": "尚未观察到本次 Job",
-  "kubernetes.cronjobs.ambiguous": "本次调度对应多个 Job"
+  "kubernetes.cronjobs.ambiguous": "本次调度对应多个 Job",
+  "kubernetes.cronjobs.suspension": "CronJob 调度变更",
+  "kubernetes.cronjobs.pause": "暂停调度",
+  "kubernetes.cronjobs.resume": "恢复调度",
+  "kubernetes.cronjobs.pause_hint": "已启动的 Job 会继续运行。",
+  "kubernetes.cronjobs.resume_hint": "恢复调度可能立即补跑错过的 Job。",
+  "kubernetes.cronjobs.approval_impact": "对 Job 的影响",
+  "kubernetes.cronjobs.suspension_observed": "已核对 CronJob 调度变更",
+  "kubernetes.cronjobs.suspension_stale": "CronJob 目标或集群版本已变化，请刷新盘点后重新申请。",
+  "kubernetes.cronjobs.suspension_review": "请核对 CronJob 调度状态，再处置此操作。"
 }

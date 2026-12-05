@@ -236,8 +236,11 @@ func prepareSiteWorkloadWriter(t *testing.T, collector *workloadFixture, action 
 	}))
 	profile, path := saveLocalKubernetesFixture(t, ref, server)
 	token := scaleFixtureBearer
-	if action == "restart" {
+	switch action {
+	case "restart":
 		token = restartWriterBearer
+	case "cronjob":
+		token = cronJobWorkerToken
 	}
 	return prepareSiteWorkloadConnection(t, profile, path, action, token)
 }
@@ -261,10 +264,14 @@ func prepareSiteWorkloadConnection(t *testing.T, profile cloud.KubernetesSitePro
 	remote, _ := provider.KubernetesSiteIdentity(profile.Site, profile.IdentityUID)
 	writer := cloud.ClusterWorkloadProfile{CloudIdentity: remote, CredentialRevision: profile.CredentialRevision, Config: profile.Config}
 	writer.Token, writer.TokenFile = "", writerTokenPath
-	if action == "scale" {
+	switch action {
+	case "scale":
 		profile.ScaleWriter = writerPath
 		saveWorkloadProfile(t, writerPath, cloud.WorkloadScaleProfile{ClusterWorkloadProfile: writer, MaxReplicas: 8})
-	} else {
+	case "cronjob":
+		profile.CronJobWriter = writerPath
+		saveWorkloadProfile(t, writerPath, writer)
+	default:
 		profile.RestartWriter = writerPath
 		saveWorkloadProfile(t, writerPath, writer)
 	}

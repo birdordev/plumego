@@ -12,5 +12,14 @@
   "kubernetes.cronjobs.latest_job": "最近一次 Job UID",
   "kubernetes.cronjobs.observed": "已觀察到 Job",
   "kubernetes.cronjobs.unobserved": "尚未觀察到這次的 Job",
-  "kubernetes.cronjobs.ambiguous": "這次排程對應多個 Job"
+  "kubernetes.cronjobs.ambiguous": "這次排程對應多個 Job",
+  "kubernetes.cronjobs.suspension": "CronJob 排程變更",
+  "kubernetes.cronjobs.pause": "暫停排程",
+  "kubernetes.cronjobs.resume": "恢復排程",
+  "kubernetes.cronjobs.pause_hint": "已啟動的 Job 會繼續執行。",
+  "kubernetes.cronjobs.resume_hint": "恢復排程可能立即補跑錯過的 Job。",
+  "kubernetes.cronjobs.approval_impact": "對 Job 的影響",
+  "kubernetes.cronjobs.suspension_observed": "已核對 CronJob 排程變更",
+  "kubernetes.cronjobs.suspension_stale": "CronJob 目標或叢集版本已變更，請重新整理盤點後再申請。",
+  "kubernetes.cronjobs.suspension_review": "請核對 CronJob 排程狀態後再處理此操作。"
 }

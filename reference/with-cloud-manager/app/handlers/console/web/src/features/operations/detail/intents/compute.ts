@@ -30,6 +30,10 @@ export const computeIntents = {
   workload_restart_intent: z.object({
     uid: text, namespace: text, kind: text, name: text, generation: text, replicas: integer.positive(), snapshot: z.guid(),
   }).optional(),
+  cronjob_suspension_intent: z.object({
+    uid: text, namespace: text, name: text, generation: text, suspended: flag,
+    snapshot: z.guid(), kubernetes_version: text, version_observed_at: time,
+  }).optional(),
   node_scheduling_intent: z.object({
     uid: text, name: text, unschedulable: flag, snapshot: z.guid(), ownership_revision: text,
   }).optional(),

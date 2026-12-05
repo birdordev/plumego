@@ -12,5 +12,14 @@
   "kubernetes.cronjobs.latest_job": "Latest Job UID",
   "kubernetes.cronjobs.observed": "Job observed",
   "kubernetes.cronjobs.unobserved": "Latest Job unobserved",
-  "kubernetes.cronjobs.ambiguous": "Multiple Jobs for latest schedule"
+  "kubernetes.cronjobs.ambiguous": "Multiple Jobs for latest schedule",
+  "kubernetes.cronjobs.suspension": "CronJob scheduling",
+  "kubernetes.cronjobs.pause": "Pause scheduling",
+  "kubernetes.cronjobs.resume": "Resume scheduling",
+  "kubernetes.cronjobs.pause_hint": "Previously started Jobs continue to run.",
+  "kubernetes.cronjobs.resume_hint": "Resuming can start a missed Job immediately.",
+  "kubernetes.cronjobs.approval_impact": "Effect on Jobs",
+  "kubernetes.cronjobs.suspension_observed": "CronJob scheduling change verified",
+  "kubernetes.cronjobs.suspension_stale": "CronJob target or cluster version changed. Refresh the inventory and submit again.",
+  "kubernetes.cronjobs.suspension_review": "Verify the CronJob scheduling state before resolving this operation."
 }

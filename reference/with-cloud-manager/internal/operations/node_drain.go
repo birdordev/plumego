@@ -94,7 +94,7 @@ func (s Store) SubmitNodeDrain(ctx context.Context, token string, scope identity
 	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.KubernetesCluster, input.Account, input.Region,
 		input.AssetID, drainNode, "", digest,
 		func(ctx context.Context, tx *sql.Tx, actor identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
-			if err := inventory.CheckSiteNodeOwner(ctx, tx, target, actor.Project); err != nil {
+			if err := inventory.CheckKubernetesSiteOwner(ctx, tx, target, actor.Project); err != nil {
 				return nil, err
 			}
 			if err := inventory.CheckNodeDrainTarget(ctx, tx, target, input.AssetID, input.Snapshot, input.NodeDrainTarget); err != nil {

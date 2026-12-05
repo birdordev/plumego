@@ -14,6 +14,8 @@ func operationTaskTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, 
 		switch op.Action {
 		case restartWorkload:
 			return workloadRestartTopic, nil
+		case setCronJobSuspension:
+			return cronJobSuspensionTopic, nil
 		case setNodeScheduling:
 			return nodeSchedulingTopic, nil
 		case drainNode:

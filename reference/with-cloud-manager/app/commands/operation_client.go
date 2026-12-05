@@ -92,6 +92,7 @@ const operationsUsage = `usage: cloud-manager operations COMMAND TENANT PROJECT 
   delete-dns-record --idempotency-key KEY --if-match REVISION < request.json
   scale-workload --idempotency-key KEY --if-match REVISION < request.json
   restart-workload --idempotency-key KEY --if-match REVISION < request.json
+  set-cronjob-suspension --idempotency-key KEY --if-match REVISION < request.json
   set-node-scheduling --idempotency-key KEY --if-match REVISION < request.json
   drain-node --idempotency-key KEY --if-match REVISION < request.json
   update-dns-record --idempotency-key KEY --if-match REVISION < request.json

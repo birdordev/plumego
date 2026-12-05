@@ -10,7 +10,7 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func CheckSiteNodeOwner(ctx context.Context, tx *sql.Tx, target MutationTarget, project string) error {
+func CheckKubernetesSiteOwner(ctx context.Context, tx *sql.Tx, target MutationTarget, project string) error {
 	if target.Provider != provider.KubernetesSite {
 		return identity.ErrForbidden
 	}
@@ -43,7 +43,7 @@ func PreviewSiteNodeTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope
 	if err != nil {
 		return MutationTarget{}, err
 	}
-	if err := CheckSiteNodeOwner(ctx, tx, target, actor.Project); err != nil {
+	if err := CheckKubernetesSiteOwner(ctx, tx, target, actor.Project); err != nil {
 		return MutationTarget{}, err
 	}
 	if _, err := readSiteNode(ctx, tx, target, cluster, snapshot, node.UID, node.Name, false); err != nil {

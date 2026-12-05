@@ -4,6 +4,16 @@ import type { OperationDetail } from '../schema'
 import { nodeDrainFields } from './node-drain'
 
 export function workloadFields(op: OperationDetail): DetailField[] {
+  const cron = op.cronjob_suspension_intent
+  if (cron) return [
+    [translate('ui.task_load'), 'CronJob / ' + cron.namespace + ' / ' + cron.name],
+    [translate('ui.task_load_uid'), cron.uid],
+    [translate('kubernetes.restart.generation'), cron.generation],
+    [translate('kubernetes.cronjobs.suspension'), cron.suspended
+      ? translate('kubernetes.cronjobs.pause') : translate('kubernetes.cronjobs.resume')],
+    [translate('kubernetes.cronjobs.approval_impact'), cron.suspended
+      ? translate('kubernetes.cronjobs.pause_hint') : translate('kubernetes.cronjobs.resume_hint')],
+  ]
   if (op.node_drain_intent) return nodeDrainFields(op.node_drain_intent)
   const node = op.node_scheduling_intent
   if (node) return [

@@ -109,11 +109,11 @@ func (w ClusterWorkload) Valid() bool {
 		return false
 	}
 	switch w.Kind {
-	case "Deployment", "StatefulSet":
+	case "Deployment", "StatefulSet", "CronJob":
 		if w.Generation < 0 {
 			return false
 		}
-	case "DaemonSet", "Job", "CronJob":
+	case "DaemonSet", "Job":
 		if w.Generation != 0 {
 			return false
 		}

@@ -23,6 +23,10 @@ export function operationOutcomeLabel(reason?: string) {
     case 'node_scheduling_disabled':
     case 'node_scheduling_preflight_unavailable': return translate('kubernetes.nodes.scheduling_unavailable')
     case 'node_scheduling_requires_evidence': return translate('kubernetes.nodes.scheduling_review')
+    case 'cronjob_suspension_observed': return translate('kubernetes.cronjobs.suspension_observed')
+    case 'cronjob_suspension_rejected':
+    case 'cronjob_suspension_preconditions_unconfirmed': return translate('kubernetes.cronjobs.suspension_stale')
+    case 'cronjob_suspension_requires_evidence': return translate('kubernetes.cronjobs.suspension_review')
     case 'node_drain_observed': return translate('kubernetes.drain.observed')
     case 'node_drain_plan_changed': return translate('kubernetes.drain.plan_changed')
     case 'node_drain_eviction_wait_exhausted':
@@ -64,6 +68,7 @@ export const actions: Readonly<Partial<Record<string, string>>> = {
   'delete-dns-record': translate('ui.remove_public_network_dns_records'),
   'scale-workload': translate('ui.adjust_working_load_copy'),
   'restart-workload': translate('kubernetes.restart.title'),
+  'set-cronjob-suspension': translate('kubernetes.cronjobs.suspension'),
   'set-node-scheduling': translate('kubernetes.nodes.scheduling_operation'),
   'drain-node': translate('kubernetes.drain.action'),
   'update-dns-record': translate('ui.modify_a_public_network_dns_address_or_ttl'),

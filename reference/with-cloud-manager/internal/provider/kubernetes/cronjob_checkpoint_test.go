@@ -81,3 +81,41 @@ func TestCronJobDetailsBackfillAtCheckpoint(t *testing.T) {
 		})
 	}
 }
+
+func TestCronJobGenerationBackfillsExistingDetails(t *testing.T) {
+	var lists, watches atomic.Int32
+	cfg := fixtureConfig(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		q := r.URL.Query()
+		if q.Get("watch") == "true" {
+			watches.Add(1)
+			if q.Get("resourceVersion") != "7" {
+				t.Error("expected the watch to keep the approved checkpoint")
+			}
+			return
+		}
+		lists.Add(1)
+		if q.Get("resourceVersion") != "7" || q.Get("resourceVersionMatch") != "Exact" {
+			t.Error("generation backfill discarded the existing checkpoint")
+		}
+		writeWatchFixture(t, w, map[string]any{"kind": "CronJobList", "apiVersion": "batch/v1",
+			"metadata": map[string]string{"resourceVersion": "7"}, "items": []any{
+				map[string]any{"metadata": map[string]any{"name": "reports", "uid": "cron-uid", "namespace": "work", "generation": 5},
+					"spec": map[string]string{"schedule": "0 0 * * *"}},
+			},
+		})
+	}))
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.CloseIdleConnections)
+	source := workloadSource{namespace: "work", collection: collection{"batch/v1", "cronjobs", "CronJob"}}
+	initial := collectionSnapshot{version: "7", cronDetails: true, items: []provider.ClusterWorkload{
+		{Kind: "CronJob", Name: "reports", UID: "cron-uid", Namespace: "work", CronJob: &provider.ClusterCronJob{Schedule: "0 0 * * *"}},
+	}}
+	updated, err := client.observeSource(t.Context(), source, initial, newObservationBudget())
+	if err != nil || len(updated.items) != 1 || updated.items[0].Generation != 5 || lists.Load() != 1 || watches.Load() != 1 {
+		t.Fatalf("generation backfill = %+v, %v; lists=%d, watches=%d", updated, err, lists.Load(), watches.Load())
+	}
+}

@@ -100,7 +100,7 @@ func (w workloadObject) workload(kind string) provider.ClusterWorkload {
 		item.Succeeded, item.Failed, item.Suspended = status.Succeeded, status.Failed, w.Spec.Suspend
 		item.Job = w.clusterJob()
 	case "CronJob":
-		item.Active, item.Suspended = status.Active.references, w.Spec.Suspend
+		item.Active, item.Suspended, item.Generation = status.Active.references, w.Spec.Suspend, w.Metadata.Generation
 		item.CronJob = w.cronJobDetails()
 	}
 	return item

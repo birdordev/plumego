@@ -66,7 +66,11 @@ func (s Store) authorizeOperationWrite(ctx context.Context, task mq.Task, intent
 			(intent.NodeSchedulingIntent != nil && (current.NodeSchedulingIntent == nil || *current.NodeSchedulingIntent != *intent.NodeSchedulingIntent)) {
 			return ErrConflict
 		}
-		workload := intent.Action == scaleWorkload || intent.Action == restartWorkload
+		workload := intent.Action == scaleWorkload || intent.Action == restartWorkload || intent.Action == setCronJobSuspension
+		if intent.Action == setCronJobSuspension && (current.CronJobSuspensionIntent == nil || intent.CronJobSuspensionIntent == nil ||
+			*current.CronJobSuspensionIntent != *intent.CronJobSuspensionIntent) {
+			return ErrConflict
+		}
 		if workload && (current.workloadScale != intent.workloadScale || current.workloadScaleVersion != intent.workloadScaleVersion ||
 			(intent.WorkloadRestartIntent != nil && (current.WorkloadRestartIntent == nil || *current.WorkloadRestartIntent != *intent.WorkloadRestartIntent))) {
 			return ErrConflict

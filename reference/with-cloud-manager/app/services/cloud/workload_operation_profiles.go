@@ -12,7 +12,8 @@ import (
 )
 
 type workloadProfilePaths struct {
-	reader, scaleWriter, restartWriter string
+	reader, scaleWriter, restartWriter     string
+	cronJobWriter, nodeWriter, drainWriter string
 }
 
 func loadWorkloadReaderProfile(ctx context.Context, binding identity.CloudAccountBinding, path, region, cluster string) (workloadProfilePaths, ClusterWorkloadProfile, error) {
@@ -60,7 +61,8 @@ func loadKubernetesSiteWorkloadReader(binding identity.CloudAccountBinding, path
 	if !valid || profile.Site != region || profile.IdentityUID != cluster || !profile.matches(binding, remote, false) {
 		return workloadProfilePaths{}, ClusterWorkloadProfile{}, identity.ErrForbidden
 	}
-	paths := workloadProfilePaths{reader: path, scaleWriter: profile.ScaleWriter, restartWriter: profile.RestartWriter}
+	paths := workloadProfilePaths{reader: path, scaleWriter: profile.ScaleWriter, restartWriter: profile.RestartWriter,
+		cronJobWriter: profile.CronJobWriter, nodeWriter: profile.NodeWriter, drainWriter: profile.NodeDrainWriter}
 	reader := ClusterWorkloadProfile{CloudIdentity: remote, CredentialRevision: profile.CredentialRevision, Config: profile.Config}
 	return paths, reader, nil
 }

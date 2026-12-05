@@ -55,3 +55,17 @@ func kubernetesMutationHints(receipt func(string, string) openapi.Op, submit ope
 		"Provide a current Deployment or StatefulSet snapshot with an observed generation and 1 to 100 replicas. If-Match uses the parent cluster ownership revision.", nil)
 	return scale, restart
 }
+
+func cronJobSuspensionHint(receipt func(string, string) openapi.Op, submit openapi.Op) openapi.Op {
+	op := receipt("setKubernetesCronJobSuspension", "Durably accepted CronJob scheduling change requiring independent approval")
+	op.Params = submit.Params
+	op.Responses["412"] = openapi.Response{Description: "Current cluster ownership, workload snapshot, CronJob generation and site version required"}
+	op.Responses["429"] = submit.Responses["429"]
+	op.Body = &openapi.RequestBody{Required: true, Description: "All fields are required. If-Match uses the owning cluster asset revision. Resuming can trigger missed schedules.",
+		Content: map[string]openapi.MediaType{"application/json": {Schema: openapi.Schema{Type: "object",
+			Properties: map[string]openapi.Schema{"account": openapi.String, "region": openapi.String, "asset_id": openapi.String,
+				"snapshot": {Type: "string", Format: "uuid"}, "uid": openapi.String, "namespace": openapi.String,
+				"name": openapi.String, "suspended": {Type: "boolean"}},
+		}}}}
+	return op
+}

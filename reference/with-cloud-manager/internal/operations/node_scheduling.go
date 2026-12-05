@@ -56,7 +56,7 @@ func (s Store) SubmitNodeScheduling(ctx context.Context, token string, scope ide
 	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.KubernetesCluster, input.Account, input.Region,
 		input.AssetID, setNodeScheduling, "", digest,
 		func(ctx context.Context, tx *sql.Tx, actor identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
-			if err := inventory.CheckSiteNodeOwner(ctx, tx, target, actor.Project); err != nil {
+			if err := inventory.CheckKubernetesSiteOwner(ctx, tx, target, actor.Project); err != nil {
 				return nil, err
 			}
 			if err := inventory.CheckNodeSchedulingTarget(ctx, tx, target, input.AssetID, input.Snapshot, change); err != nil {
@@ -111,7 +111,7 @@ func checkNodeScheduling(ctx context.Context, tx *sql.Tx, w *work) error {
 	if !row.Valid() {
 		return identity.ErrAccountStale
 	}
-	if err := inventory.CheckSiteNodeOwner(ctx, tx, target, w.actor.Project); err != nil {
+	if err := inventory.CheckKubernetesSiteOwner(ctx, tx, target, w.actor.Project); err != nil {
 		return err
 	}
 	if beforeWrite {
@@ -136,6 +136,12 @@ func readKubernetesOperationIntent(ctx context.Context, tx *sql.Tx, op *Operatio
 			return err
 		}
 		op.NodeDrainIntent = &intent.NodeDrainIntent
+	case setCronJobSuspension:
+		intent, err := readCronJobSuspensionIntent(ctx, tx, op.ID)
+		if err != nil {
+			return err
+		}
+		op.CronJobSuspensionIntent = &intent.CronJobSuspensionIntent
 	case setNodeScheduling:
 		intent, err := readNodeSchedulingIntent(ctx, tx, op.ID)
 		if err != nil {

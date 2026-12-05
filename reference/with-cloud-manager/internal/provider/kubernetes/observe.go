@@ -158,7 +158,10 @@ func (c *Client) observeSource(ctx context.Context, source workloadSource, base 
 	}
 	var result collectionSnapshot
 	var err error
-	if base.version != "" && source.wantsCronDetails() && !base.cronDetails {
+	needsGeneration := source.kind == "CronJob" && slices.ContainsFunc(base.items, func(item provider.ClusterWorkload) bool {
+		return item.Generation <= 0
+	})
+	if base.version != "" && ((source.wantsCronDetails() && !base.cronDetails) || needsGeneration) {
 		// 在原游标处补齐投影，保留已排队的短生命周期 Job 事件。
 		base, err = c.list(ctx, source, budget, base.version)
 		if err != nil && !provider.IsFailure(err, provider.ExpiredCursor) {

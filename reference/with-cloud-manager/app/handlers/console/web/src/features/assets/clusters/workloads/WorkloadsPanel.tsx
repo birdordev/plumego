@@ -8,6 +8,7 @@ import { readWorkloads } from './api'
 import type { Workload } from './schema'
 import { WorkloadStatusPanel } from './WorkloadStatusPanel'
 import { CronJobScheduleCell, cronJobRunLabels } from './CronJobScheduleCell'
+import { showCronJobSuspension } from './CronJobSuspensionForm'
 
 const columns = [translate('ui.name'), translate('ui.namespace'), translate('ui.type'), translate('ui.number_of_expectations'), translate('ui.ready_b073db9c'), translate('ui.activities'), translate('ui.succeeded'), translate('ui.failed'), translate('ui.pause'), translate('ui.kubernetes_workload_status'), translate('ui.kubernetes_job_cron_owner'), translate('kubernetes.cronjobs.schedule')]
 
@@ -22,7 +23,7 @@ const jobLabels = {
   failed: translate('ui.kubernetes_job_failed'),
 }
 
-function workloadRow(item: Workload, action?: { enabled: boolean; scale: () => void; restart: () => void }) {
+function workloadRow(item: Workload, action?: { enabled: boolean; scale: () => void; restart: () => void; suspend?: () => void }) {
   const canScale = item.desired !== undefined && (item.kind === 'Deployment' || item.kind === 'StatefulSet')
   const canRestart = Boolean(item.generation && item.desired && item.desired <= 100)
   const cronRun = item.cron_job?.latest_run
@@ -37,19 +38,24 @@ function workloadRow(item: Workload, action?: { enabled: boolean; scale: () => v
       ...(action ? [canScale ? <div className="row-actions">
         <button type="button" disabled={!action.enabled} onClick={action.scale}>{translate('ui.adjust_copy')}</button>
         {canRestart && <button type="button" disabled={!action.enabled} onClick={action.restart}>{translate('kubernetes.restart.title')}</button>}
-      </div> : '—'] : [])],
+      </div> : action.suspend && item.generation
+        ? <button type="button" disabled={!action.enabled} onClick={action.suspend}>{item.suspended
+          ? translate('kubernetes.cronjobs.resume') : translate('kubernetes.cronjobs.pause')}</button>
+        : '—'] : [])],
   }
 }
 
 export default function WorkloadsPanel({ base, cluster, signal, canExecute }: { base: string; signal: AbortSignal; cluster: WorkloadCluster; canExecute: boolean }) {
-  const canScale = canExecute && cluster.ownership_revision > 0
+  const canMutate = canExecute && cluster.ownership_revision > 0
   return <>
     <WorkloadStatusPanel base={base} cluster={cluster} signal={signal} />
     <ClusterSnapshotPanel base={base} signal={signal} cluster={cluster} label={translate('ui.task_load')} read={readWorkloads}>
-      {(items, snapshot, usable) => <ConsoleTable columns={canScale ? [...columns, translate('ui.operation')] : columns}
-        rows={items.map((item) => workloadRow(item, canScale
+      {(items, snapshot, usable) => <ConsoleTable columns={canMutate ? [...columns, translate('ui.operation')] : columns}
+        rows={items.map((item) => workloadRow(item, canMutate
           ? { enabled: usable, scale: () => showWorkloadScale(base, cluster, snapshot, item),
-            restart: () => showWorkloadRestart(base, cluster, snapshot, item) } : undefined))} />}
+            restart: () => showWorkloadRestart(base, cluster, snapshot, item),
+            suspend: cluster.provider === 'kubernetes-site' && item.kind === 'CronJob'
+              ? () => showCronJobSuspension(base, cluster, snapshot, item) : undefined } : undefined))} />}
     </ClusterSnapshotPanel>
   </>
 }

@@ -533,6 +533,19 @@ cloud-manager verify-workload-restart tenant-id project-id operation-id > worklo
 
 `0301_workload_restart_admission` 应用前受理的操作仍可执行。发布取证需使用新版提交受理的操作，由操作详情记录受理时的厂商盘点版本、观测时间、凭据代次和归属版本。
 
+## 暂停和恢复自建集群的 CronJob 调度
+
+应用迁移 `0352_kubernetes_cronjob_suspension` 后升级 API、Worker 和控制台。由账号归属项目开启账号写入，并在该站点的操作放量规则中加入 `set-cronjob-suspension`。把 `cronjob_writer` 配置为独立私有文件的绝对路径。该文件使用工作负载写凭据格式，与站点的读配置绑定相同 API Server、CA、锚点和凭据代次，写身份的命名空间须在读范围内。写身份需要读取锚点和对授权的 `batch/cronjobs` 执行 `patch`，读身份需读取目标 CronJob 和 `/version`。
+
+在资产的工作负载详情中，从 CronJob 行打开「暂停调度」或「恢复调度」。CLI 使用同一项目入口和审批流程。请求的 `account`、`region`、`asset_id`、`snapshot`、`uid`、`namespace`、`name` 和布尔值 `suspended` 均须明确提供。`If-Match` 使用所属集群的资产归属版本。暂停后，已启动的 Job 会继续运行。恢复时，Kubernetes 可能立即补跑错过的计划。 [Kubernetes CronJob 调度暂停](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#schedule-suspension)
+
+```sh
+cloud-manager operations set-cronjob-suspension tenant-id project-id \
+  --idempotency-key request-key --if-match ownership-revision < request.json
+```
+
+独立审批后，Worker 按已批准的快照代次和集群版本核对目标，通过条件写入更新调度状态。HTTP 202 表示请求已持久受理。Worker 只在独立读身份确认操作标记、新代次和目标状态后记录成功。回执丢失后按原任务继续只读核对。工作负载列表随订阅更新，已有订阅会从原游标补齐 CronJob 代次。
+
 ### Kubernetes 操作限流
 
 先应用 `0302_workload_operation_cooldown`，再升级操作 Worker。扩缩容和滚动重启遇到 Kubernetes API `429` 时，Worker 根据 `Retry-After` 将同一集群的操作退避至数据库记录的时间。退避最短 15 秒，最长 24 小时，任务的原有效期仍适用。写请求已发送时，操作进入待观测，后续只读核对。退避不会消耗操作尝试次数。

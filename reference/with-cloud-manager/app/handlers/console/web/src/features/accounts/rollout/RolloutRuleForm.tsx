@@ -36,6 +36,7 @@ export function RolloutRuleForm({ rules, disabled, add, siteWorkloads }: {
               <option value="" />
               <option value="scale-workload">{translate('ui.adjust_working_load_copy')}</option>
               <option value="restart-workload">{translate('kubernetes.restart.title')}</option>
+              <option value="set-cronjob-suspension">{translate('kubernetes.cronjobs.suspension')}</option>
               <option value="set-node-scheduling">{translate('kubernetes.nodes.scheduling_operation')}</option>
               <option value="drain-node">{translate('kubernetes.drain.action')}</option>
             </select>

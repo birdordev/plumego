@@ -33,6 +33,7 @@ const DNSRecordCreationRoute = "/v1/tenants/:tenant/projects/:project/dns-zones/
 const DNSRecordDeletionRoute = "/v1/tenants/:tenant/projects/:project/dns-zones/record-deletion"
 const WorkloadScaleRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-workloads/scale"
 const WorkloadRestartRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-workloads/restart"
+const CronJobSuspensionRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-cronjobs/suspension"
 const NodeSchedulingRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-nodes/scheduling"
 const NodeDrainRoute = "/v1/tenants/:tenant/projects/:project/kubernetes-nodes/drain"
 const DNSRecordUpdateRoute = "/v1/tenants/:tenant/projects/:project/dns-zones/record-update"

@@ -7,7 +7,7 @@ import type { Asset } from '@/features/assets/types'
 
 const WorkloadsPanel = lazy(() => import('./WorkloadsPanel'))
 
-export type WorkloadCluster = ClusterAsset & Pick<Asset, 'ownership_revision'>
+export type WorkloadCluster = ClusterAsset & Pick<Asset, 'ownership_revision' | 'provider'>
 
 export function showWorkloads(cluster: WorkloadCluster, canExecute: boolean) {
   const base = projectURL()

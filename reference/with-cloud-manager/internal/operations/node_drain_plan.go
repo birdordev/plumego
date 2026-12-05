@@ -93,7 +93,7 @@ func checkNodeDrainTarget(ctx context.Context, tx *sql.Tx, w *work, row nodeDrai
 	if !row.Valid() {
 		return identity.ErrAccountStale
 	}
-	if err := inventory.CheckSiteNodeOwner(ctx, tx, target, w.actor.Project); err != nil {
+	if err := inventory.CheckKubernetesSiteOwner(ctx, tx, target, w.actor.Project); err != nil {
 		return err
 	}
 	if beforeWrite {
