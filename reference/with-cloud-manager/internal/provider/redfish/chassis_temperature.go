@@ -107,18 +107,10 @@ func (c *Client) readTemperatureSensors(ctx context.Context, path *url.URL, coun
 }
 
 func addLegacyTemperatures(subsystem legacyChassisSubsystem, counter *chassisTemperatureCounter) error {
-	var members []legacyChassisTemperature
-	var count *int
-	var next string
-	if (len(subsystem.Temperatures) != 0 && json.Unmarshal(subsystem.Temperatures, &members) != nil) ||
-		(len(subsystem.TemperatureCount) != 0 && json.Unmarshal(subsystem.TemperatureCount, &count) != nil) ||
-		(len(subsystem.TemperatureNext) != 0 && json.Unmarshal(subsystem.TemperatureNext, &next) != nil) ||
-		next != "" || (count != nil && (members == nil || *count != len(members))) ||
-		len(members) > provider.MaxBareMetalChassisComponents-counter.read {
-		return invalidResponse()
-	}
-	if members == nil {
-		return nil
+	members, err := decodeLegacyChassisMembers[legacyChassisTemperature](subsystem.Temperatures, subsystem.TemperatureCount,
+		subsystem.TemperatureNext, provider.MaxBareMetalChassisComponents-counter.read)
+	if err != nil || members == nil {
+		return err
 	}
 	counter.startChassis(len(members))
 	seen := make(map[string]bool, len(members))

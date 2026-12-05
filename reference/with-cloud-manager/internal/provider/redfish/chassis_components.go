@@ -29,15 +29,15 @@ type chassisSubsystem struct {
 
 type legacyChassisSubsystem struct {
 	inventoryResource
-	Fans             []chassisComponent `json:"Fans"`
-	FanCount         *int               `json:"Fans@odata.count"`
-	FanNext          string             `json:"Fans@odata.nextLink"`
-	PowerSupplies    []chassisComponent `json:"PowerSupplies"`
-	PowerSupplyCount *int               `json:"PowerSupplies@odata.count"`
-	PowerSupplyNext  string             `json:"PowerSupplies@odata.nextLink"`
-	Temperatures     json.RawMessage    `json:"Temperatures"`
-	TemperatureCount json.RawMessage    `json:"Temperatures@odata.count"`
-	TemperatureNext  json.RawMessage    `json:"Temperatures@odata.nextLink"`
+	Fans             json.RawMessage `json:"Fans"`
+	FanCount         json.RawMessage `json:"Fans@odata.count"`
+	FanNext          json.RawMessage `json:"Fans@odata.nextLink"`
+	PowerSupplies    json.RawMessage `json:"PowerSupplies"`
+	PowerSupplyCount json.RawMessage `json:"PowerSupplies@odata.count"`
+	PowerSupplyNext  json.RawMessage `json:"PowerSupplies@odata.nextLink"`
+	Temperatures     json.RawMessage `json:"Temperatures"`
+	TemperatureCount json.RawMessage `json:"Temperatures@odata.count"`
+	TemperatureNext  json.RawMessage `json:"Temperatures@odata.nextLink"`
 }
 
 type chassisComponentCounter struct {
@@ -134,15 +134,13 @@ func (c *Client) readLegacyChassisSubsystem(ctx context.Context, root *url.URL, 
 }
 
 func addLegacyChassisComponents(subsystem legacyChassisSubsystem, family string, counter *chassisComponentCounter) error {
-	members, count, next := subsystem.Fans, subsystem.FanCount, subsystem.FanNext
+	raw, count, next := subsystem.Fans, subsystem.FanCount, subsystem.FanNext
 	if family == "Power" {
-		members, count, next = subsystem.PowerSupplies, subsystem.PowerSupplyCount, subsystem.PowerSupplyNext
+		raw, count, next = subsystem.PowerSupplies, subsystem.PowerSupplyCount, subsystem.PowerSupplyNext
 	}
-	if next != "" || (count != nil && (members == nil || *count != len(members))) || len(members) > provider.MaxBareMetalChassisComponents-counter.read {
-		return invalidResponse()
-	}
-	if members == nil {
-		return nil
+	members, err := decodeLegacyChassisMembers[chassisComponent](raw, count, next, provider.MaxBareMetalChassisComponents-counter.read)
+	if err != nil || members == nil {
+		return err
 	}
 	counter.startChassis(len(members))
 	seen := make(map[string]bool, len(members))
@@ -155,6 +153,19 @@ func addLegacyChassisComponents(subsystem legacyChassisSubsystem, family string,
 		counter.add(item.Status)
 	}
 	return nil
+}
+
+func decodeLegacyChassisMembers[T any](raw, rawCount, rawNext json.RawMessage, limit int) ([]T, error) {
+	var members []T
+	var count *int
+	var next string
+	if (len(raw) != 0 && json.Unmarshal(raw, &members) != nil) ||
+		(len(rawCount) != 0 && json.Unmarshal(rawCount, &count) != nil) ||
+		(len(rawNext) != 0 && json.Unmarshal(rawNext, &next) != nil) ||
+		next != "" || (count != nil && (members == nil || *count != len(members))) || len(members) > limit {
+		return nil, invalidResponse()
+	}
+	return members, nil
 }
 
 func (counter *chassisComponentCounter) startChassis(read int) {

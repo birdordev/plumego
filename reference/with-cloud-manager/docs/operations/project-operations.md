@@ -282,6 +282,7 @@ go run ./cmd/cloud-manager catalog retire tenant-id project-id linux-small --if-
 | `bare_metal_storage_health` | 同一份有效盘点报告至少一块在位物理盘健康为 Warning 或 Critical |
 | `bare_metal_fan_health` | 已核验归属的机箱中，至少一个在位风扇上报 Warning 或 Critical |
 | `bare_metal_power_supply_health` | 已核验归属的机箱中，至少一个在位电源模块上报 Warning 或 Critical |
+| `bare_metal_temperature_health` | 已核验归属的机箱中，至少一个在位温度传感器上报 Warning 或 Critical |
 | `kubernetes_node_not_ready` | 自建 Kubernetes / K3s 已启用节点采集计划，当前完整快照中的节点 Ready 为 False 或 Unknown |
 | `kubernetes_node_condition` | 同一完整快照中，节点的内存压力、磁盘压力、进程号压力或网络不可用为 True |
 | `kubernetes_deployment_rollout_deadline` | 自建 Kubernetes / K3s 的当前订阅快照确认 Deployment 超过发布进度期限 |
@@ -312,6 +313,8 @@ Redfish 风扇和电源模块告警按资产和组件类型独立评估。启用
 降级、恢复或按空集合结案需要所有关联机箱均完成独占核验、均报告该类组件且所有在位组件均报告健康状态。达到该覆盖条件后，全健康以 `aligned` 结案，确认零在位组件以 `monitoring_ended` 结案。严重程度改变时以 `severity_changed` 结束旧告警并创建新告警。缺少组件摘要、未知读数或过期证据时保留已有告警。停用盘点计划或资产移出监控范围时，两类告警均以 `monitoring_ended` 结案。
 
 控制台可按组件类型筛选，并从告警详情打开资产。告警 Webhook 提供规则、资产、级别和结案原因。部署先运行 `migrate` 应用 `0347_redfish_chassis_health_alerts`，再升级 API 与控制台，最后切换 `alert-controller`。
+
+温度告警独立于风扇和电源模块。启用 `inventory_chassis_temperature` 和裸金属盘点计划后，按相同的当前盘点与项目归属规则评估。缺少温度摘要、传感器类型未分类、状态未知或机箱覆盖不完整时保留活动告警。降级和恢复需要完整的状态证据，确认空集合或停止监控以 `monitoring_ended` 结案。部署温度规则时先运行 `migrate` 应用 `0351_redfish_temperature_alerts`，再升级 API、控制台和告警控制器。
 
 自建 Kubernetes / K3s 节点告警只在账号所属项目展示，父集群还须对该项目可见。评估使用节点采集计划最近启用后开始的完整快照，要求当前凭据代次，且快照年龄不超过采集间隔的三倍与 15 分钟中的较长值。False 和 Unknown 共用同一条未结案告警。快照过期、采集失败或凭据轮换时保留告警。当前快照确认同一 UID 恢复 Ready 时以 `aligned` 结案。确认 UID 已移除，或停用计划、停用账号、移出监控范围时以 `monitoring_ended` 结案。同名替换节点按新 UID 单独评估。API 返回父集群 `asset_id` 和 `node_uid`，Webhook 使用 `scope_id/cluster_id/node_uid` 形式的 `subject_id`。部署先运行 `migrate` 应用 `0337_kubernetes_site_node_alerts`，再升级 API、控制台及 `alert-controller`。
 

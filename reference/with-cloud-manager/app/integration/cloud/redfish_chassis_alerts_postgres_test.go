@@ -21,7 +21,7 @@ func TestAcceptanceRedfishChassisAlerts(t *testing.T) {
 	execFreshness(t, db, `INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('lab','rack','shared');
 		INSERT INTO cmp_inventory_schedules (tenant_id,account_id,region,kind,interval_seconds)
 		VALUES ('lab','rack','lab','bare-metal',300)`)
-	observe := redfishChassisAlertFixture(t, db)
+	observe := redfishChassisAlertFixture(t, db, false)
 	store := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
 	received := startRedfishAlertReceiver(t, db, privateChassisSerial, fan, supply)
 	evaluate := func(project string) {

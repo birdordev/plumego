@@ -112,6 +112,19 @@ cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOU
 cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-chassis-health --output hosts.csv
 ```
 
+### 机箱温度传感器
+
+在站点的 Redfish 只读配置中设置 `"inventory_chassis_temperature": true`，再运行手动或定时盘点。该选项独立于风扇和电源模块采集，只读取经双向关联确认由当前系统独占的机箱。每系统最多检查 512 个传感器成员，包含缺席、其他类型和未分类成员。优先读取 `Chassis.Sensors` 集合中的 `Temperature` 类型，机箱未公布该集合时使用旧版 `Thermal.Temperatures`。分页、归属、自链接或读取校验失败时保留上次成功盘点。 [DMTF Redfish 数据模型](https://redfish.dmtf.org/schemas/DSP0268_2026.1.html)
+
+资产和变更历史以 `bare_metal.chassis_health.temperature_sensors` 提供覆盖数量、健康计数、未分类数量、有效摄氏读数数量和可选的最高温度。只有可用且带摄氏单位的现代读数或有效的 `ReadingCelsius` 参与汇总。最高温度四舍五入到整数。缺少温度数据时省略摘要，完整的空集合报告零。原始传感器标识保留在 BMC。
+
+普通和大批量 CSV 可用 `kind=bare-metal&include_chassis_temperature=true` 追加温度列。控制台在裸金属导出时自动请求该选项。升级时先运行数据库迁移并升级 API，再切换控制台。温度告警使用 BMC 上报的健康状态，摄氏读数供查看和导出。 [项目告警](../operations/project-operations.md#项目告警)
+
+```sh
+cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-chassis-temperature
+cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-chassis-temperature --output temperatures.csv
+```
+
 ### Redfish 事件触发盘点
 
 先启用该账号的裸金属盘点计划，再由项目管理员在「盘点事件来源」给 BMC 专用项目服务身份授权。机房管理网内配置 Redfish EventService 订阅，`Destination` 指向云管 HTTPS 地址下的 `/v1/tenants/{tenant}/projects/{project}/cloud-accounts/{account}/inventory-events/redfish`。填 `Protocol` 为 `Redfish`、`EventFormatType` 为 `Event`，并把账号已核验的 `redfish:服务UUID:站点` 原样填入 `Context`。支持 `HttpHeaders` 的 BMC 可以配置专用服务 Bearer，其他设备可通过受信任的站点转发器投递。凭据和订阅配置由机房运维保管。 [DMTF Redfish EventService](https://redfish.dmtf.org/schemas/DSP0266_1.20.1.html#post-to-subscription-collection)
