@@ -507,7 +507,9 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		operations.InstanceResizeEvidenceMigration, operations.InstanceResizeAuditMigration, operations.InstanceResizeAlibabaTokenMigration,
 		operations.InstanceResizeHuaweiTraceMigration,
 		operations.BudgetMigration, operations.AccountCooldownMigration, operations.WorkerRotationMigration, operations.WorkerPoolsMigration,
-		operations.DispatchBudgetMigration, controller.ReadBudgetMigration, controller.InventoryEventRefreshMigration, operations.ReadBudgetMigration, billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, billing.PullCompletionMigration, billing.PullArchiveProfileMigration,
+		operations.DispatchBudgetMigration, controller.ReadBudgetMigration, controller.InventoryEventRefreshMigration,
+		controller.RedfishDeliveryScanProofMigration, controller.RedfishPendingDeliveryIndexMigration,
+		operations.ReadBudgetMigration, billing.ReadBudgetMigration, dbschema.CloudReadBudgetMigration, billing.PullCompletionMigration, billing.PullArchiveProfileMigration,
 		nativeconsole.PriorityVNCGrantMigration, identity.ProjectMemberAdminMigration, identity.ProjectServiceAccountsMigration,
 		identity.IdentityInstallMigration, identity.HumanIdentityStateMigration, identity.TenantProjectAdministrationMigration, identity.TenantOrganizationsMigration} {
 		if _, err := db.ExecContext(t.Context(), "DELETE FROM cmp_migrations WHERE version=$1", version); err != nil {

@@ -78,6 +78,9 @@ func (s Store) RedfishEventDeliveryEvidence(ctx context.Context, target RedfishS
 		if err := readRedfishDeliveryReceipt(ctx, tx, &evidence); err != nil {
 			return err
 		}
+		if evidence.ScanFence > 0 {
+			return nil
+		}
 		return readRedfishDeliveryScan(ctx, tx, &evidence)
 	})
 	if err != nil {
@@ -88,15 +91,18 @@ func (s Store) RedfishEventDeliveryEvidence(ctx context.Context, target RedfishS
 
 func readRedfishDeliveryReceipt(ctx context.Context, tx *sql.Tx, e *RedfishDeliveryEvidence) error {
 	var fence, credential, source sql.NullInt64
+	var started, completed sql.NullTime
 	var enabled bool
 	err := tx.QueryRowContext(ctx, `SELECT r.schedule_id,r.accepted_at,r.redfish_receipt_fence,r.redfish_credential_revision,
-			r.redfish_source_revision,COALESCE(r.redfish_delivery_sha256,''),s.enabled
+			r.redfish_source_revision,COALESCE(r.redfish_delivery_sha256,''),s.enabled,
+			COALESCE(r.redfish_scan_fence,0),COALESCE(r.redfish_scan_generation,0),r.redfish_scan_started_at,r.redfish_scan_completed_at
 		FROM cmp_inventory_event_receipts AS r JOIN cmp_inventory_schedules AS s
 		  ON (s.schedule_id,s.tenant_id,s.account_id,s.region,s.kind)=(r.schedule_id,r.tenant_id,r.account_id,r.region,r.kind)
 		WHERE (r.tenant_id,r.project_id,r.account_id,r.principal_id,r.event_id,r.region)=($1,$2,$3,$4,$5,$6)
 		  AND r.kind='bare-metal' AND s.target_id=''`,
 		e.Tenant, e.Project, e.Account, e.Principal, e.ReceiptID, e.Site).
-		Scan(&e.ScheduleID, &e.AcceptedAt, &fence, &credential, &source, &e.DeliverySHA256, &enabled)
+		Scan(&e.ScheduleID, &e.AcceptedAt, &fence, &credential, &source, &e.DeliverySHA256, &enabled,
+			&e.ScanFence, &e.ScanGeneration, &started, &completed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrRedfishDeliveryMissing
 	}
@@ -110,6 +116,7 @@ func readRedfishDeliveryReceipt(ctx context.Context, tx *sql.Tx, e *RedfishDeliv
 		return identity.ErrAccountConflict
 	}
 	e.ReceiptFence = fence.Int64
+	e.ScanStartedAt, e.ScanCompletedAt = started.Time, completed.Time
 	return nil
 }
 

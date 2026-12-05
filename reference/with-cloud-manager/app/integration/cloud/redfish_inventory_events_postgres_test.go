@@ -142,7 +142,23 @@ func TestAcceptanceRedfishInventoryEvents(t *testing.T) {
 		Scan(&future); err != nil || !future {
 		t.Fatalf("duplicate delivery advanced the completed schedule: %t %v", future, err)
 	}
+	legacy, err := verify(freshnessToken, relay, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 模拟升级前已经完成盘点，但回执还没有固定证明的情况。
+	execFreshness(t, db, `UPDATE cmp_inventory_event_receipts SET redfish_scan_fence=NULL,redfish_scan_generation=NULL,
+		redfish_scan_started_at=NULL,redfish_scan_completed_at=NULL WHERE event_id=$1`, legacy.ReceiptID)
+	if current, err := verify(freshnessToken, relay, "second"); err != nil || current != legacy {
+		t.Fatalf("升级前证据无法从现有盘点记录读取: %v", err)
+	}
 	verifyRedfishEventDuringScan(t, db, app, path, relay, recordStart, cloud.InventoryScheduleExecutor(db, map[string]string{ref: profilePath}, nil))
+	if current, err := verify(freshnessToken, relay, "first"); err != nil || current != evidence {
+		t.Fatalf("后续盘点改写了首次送达证据，首次代次 %d，当前代次 %d，错误 %v", evidence.ScanGeneration, current.ScanGeneration, err)
+	}
+	if current, err := verify(freshnessToken, relay, "second"); err != nil || current != legacy {
+		t.Fatalf("覆盖旧盘点记录时未保留升级前证据，原代次 %d，当前代次 %d，错误 %v", legacy.ScanGeneration, current.ScanGeneration, err)
+	}
 	execFreshness(t, db, `UPDATE cmp_inventory_schedules SET enabled=false WHERE schedule_id=$1::bigint`, schedule.ID)
 	if _, err := verify(freshnessToken, relay, "first"); !errors.Is(err, identity.ErrAccountConflict) {
 		t.Fatalf("disabled plan still verified delivery: %v", err)

@@ -372,7 +372,7 @@ cloud-manager operations build-resize-evidence lab compute \
 
 ### Redfish 事件送达验收
 
-应用 `0333`、`0334`、`0335` 并更新 API、控制器及 CLI。在批准的发布窗口内，用候选构建先采集 [Redfish 硬件报告](../virtualization/bare-metal.md#版本与物理系统核验)，再让站点实际投递新事件，并执行 [事件送达核验](../virtualization/bare-metal.md#核验事件送达和盘点完成)。保留首次受理批次的完整 JSON 正文，不含 HTTP 认证头。
+应用 `0333`、`0334`、`0335`、`0359` 和 `0360`，更新 API、控制器及 CLI。在批准的发布窗口内，用候选构建先采集 [Redfish 硬件报告](../virtualization/bare-metal.md#版本与物理系统核验)，再让站点实际投递新事件，并执行 [事件送达核验](../virtualization/bare-metal.md#核验事件送达和盘点完成)。保留首次受理批次的完整 JSON 正文，不含 HTTP 认证头。送达延迟以首次符合条件的调度盘点完成时间计算。
 
 在现有发布策略启用 `require_api_revision`，并按每个账号、站点和投递主体添加一条 `redfish_event_deliveries`。设置 `name`、`account`、`site`、`principal`、`service_uuid`、`system_uuid`、`redfish_version`、`bmc_firmware_versions` 及设备提供的 `bios_version`。将 `schedule_id`、`credential_revision` 和 `source_revision` 写作十进制字符串。用整数 `max_scan_latency_seconds` 固定从事件受理到盘点完成的最长时间。
 
