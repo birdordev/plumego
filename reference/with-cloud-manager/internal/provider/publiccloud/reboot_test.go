@@ -15,19 +15,24 @@ func TestHuaweiRebootRequiresCorrelatedTarget(t *testing.T) {
 		{"pending without a target", `{"job_id":"job-1","status":"INIT"}`, provider.ActionPending},
 		{"direct target", `{"job_id":"job-1","status":"SUCCESS","entities":{"server_id":"target"}}`, provider.ActionSucceeded},
 		{"failed target", `{"job_id":"job-1","status":"FAIL","entities":{"server_id":"target"}}`, provider.ActionFailed},
+		{"successful server action", `{"job_id":"job-1","status":"SUCCESS","entities":{"sub_jobs":[{"job_type":"serverActions","status":"SUCCESS","entities":{"server_id":"target"}}]}}`, provider.ActionSucceeded},
+		{"unrelated parent action", `{"job_id":"job-1","job_type":"deleteVMs","status":"SUCCESS","entities":{"server_id":"target"}}`, ""},
+		{"missing parent action", `{"job_id":"job-1","job_type":"","status":"SUCCESS","entities":{"server_id":"target"}}`, ""},
 		{"unrelated job", `{"job_id":"job-2","status":"SUCCESS","entities":{"server_id":"target"}}`, ""},
 		{"missing target", `{"job_id":"job-1","status":"SUCCESS"}`, ""},
 		{"unrelated instance", `{"job_id":"job-1","status":"SUCCESS","entities":{"server_id":"foreign"}}`, ""},
-		{"wrong child instance", `{"job_id":"job-1","status":"SUCCESS","entities":{"server_id":"target","sub_jobs_total":1,"sub_jobs":[{"status":"SUCCESS","entities":{"server_id":"foreign"}}]}}`, ""},
-		{"disagreeing child", `{"job_id":"job-1","status":"SUCCESS","entities":{"sub_jobs":[{"status":"FAIL","entities":{"server_id":"target"}}]}}`, ""},
+		{"unrelated child action", `{"job_id":"job-1","status":"SUCCESS","entities":{"sub_jobs":[{"job_type":"resizeServer","status":"SUCCESS","entities":{"server_id":"target"}}]}}`, ""},
+		{"missing child action", `{"job_id":"job-1","status":"SUCCESS","entities":{"sub_jobs":[{"status":"SUCCESS","entities":{"server_id":"target"}}]}}`, ""},
+		{"wrong child instance", `{"job_id":"job-1","status":"SUCCESS","entities":{"server_id":"target","sub_jobs_total":1,"sub_jobs":[{"job_type":"serverActions","status":"SUCCESS","entities":{"server_id":"foreign"}}]}}`, ""},
+		{"disagreeing child", `{"job_id":"job-1","status":"SUCCESS","entities":{"sub_jobs":[{"job_type":"serverActions","status":"FAIL","entities":{"server_id":"target"}}]}}`, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var job huaweiInstanceJob
+			job := huaweiInstanceJob{Type: "serversAction"}
 			if err := json.Unmarshal([]byte(c.body), &job); err != nil {
 				t.Fatal(err)
 			}
-			got, err := job.result("target", "job-1", "", "")
+			got, err := job.result("target", "job-1", huaweiBatchServerActionJob, huaweiServerActionSubjob)
 			if c.want == "" {
 				if !provider.IsFailure(err, provider.InvalidResponse) || got != "" {
 					t.Fatalf("unverified job yielded %q, %v", got, err)

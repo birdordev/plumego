@@ -182,6 +182,8 @@ AWS 和 OpenStack 的 Worker 确认开关机目标状态后，会在同一事务
 
 重启采用软重启，每项任务只发送一次。腾讯云核对同一实例的最新操作名和操作请求 ID，华为云核对项目内的任务 ID 和任务中的目标实例。阿里云保留请求回执，由独立审批人提供与回执匹配的完成证据并处置。无法确认匹配回执或观测证据的重启进入 `needs_review`。 [腾讯云重启](https://cloud.tencent.com/document/api/213/15742) · [腾讯云实例详情](https://cloud.tencent.com/document/api/213/15728) · [阿里云重启](https://www.alibabacloud.com/help/zh/ecs/developer-reference/api-ecs-2014-05-26-rebootinstance) · [华为云重启](https://support.huaweicloud.com/api-ecs/ecs_02_0302.html) · [华为云任务详情](https://support.huaweicloud.com/api-ecs/ecs_02_0901.html)
 
+华为云批量重启的回读要求原回执对应 `serversAction` 任务。存在子任务时，其类型须为 `serverActions`，且整个任务只允许一个子任务。父子状态和目标证据须一致。类型缺失或不符时保留原任务 ID 并进入待复核，独立审批人可凭新证据续查原任务。该类型只标识批量电源操作，重启关联以原重启请求返回的任务 ID 为准。 [华为云批量重启](https://support.huaweicloud.com/api-ecs/ecs_02_0302.html) · [华为云任务响应结构](https://support.huaweicloud.com/api-ecs/ecs_02_0901.html)
+
 TLS 协议夹具和真实 PostgreSQL 已覆盖发送前撤权、断连后只读恢复、旧盘点隔离、重启证据匹配和人工复核。真实账号沙箱验收保持待验证。
 
 #### 腾讯云、阿里云和华为云实例规格变更

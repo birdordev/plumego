@@ -316,6 +316,34 @@ func TestAcceptancePublicCloudInstancePower(t *testing.T) {
 				t.Fatal("reboot dispatched before approval")
 			}
 			approve(reboot)
+			if item.name == provider.HuaweiECS {
+				for _, condition := range []struct {
+					types huaweiRebootJobTypes
+					ref   string
+				}{
+					{huaweiRebootJobTypes{parent: "deleteVMs", child: "serverActions"}, "verify/reboot-parent-type"},
+					{huaweiRebootJobTypes{parent: "serversAction", child: "resizeServer"}, "verify/reboot-child-type"},
+					{huaweiRebootJobTypes{parent: "", child: "serverActions"}, "verify/reboot-missing-type"},
+				} {
+					wait(reboot.ID, "observing", false)
+					waitPendingCloudObservation(t, db, reboot.ID)
+					fixture.rebootJobTypes.Store(&condition.types)
+					fixture.rebootReady.Store(true)
+					waitPITRDone(t, db, reboot.ID)
+					review, err := store.Get(ctx, actorToken, scope, reboot.ID)
+					if err != nil || review.Status != "needs_review" || review.OutcomeReason != "reboot_completion_requires_evidence" ||
+						review.ProviderRequestID != fixtureRebootReceipt || !review.CanRetryPowerObservation || fixture.reboots.Load() != 1 {
+						t.Fatalf("unverified reboot job status=%q reason=%q writes=%d err=%v",
+							review.Status, review.OutcomeReason, fixture.reboots.Load(), err)
+					}
+					fixture.rebootReady.Store(false)
+					fixture.rebootJobTypes.Store(nil)
+					if _, err := store.RetryCreationObservation(ctx, reviewerToken, scope, reboot.ID,
+						operations.ObservationRetry{EvidenceRef: condition.ref}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
 			if item.name == provider.AlibabaECS {
 				review := wait(reboot.ID, "needs_review", false)
 				if review.ProviderRequestID != fixtureRebootReceipt || review.OutcomeReason != "reboot_completion_requires_evidence" {
@@ -559,7 +587,12 @@ type powerFixture struct {
 	returnStopReceipt                                            bool
 	beforeRead                                                   func(context.Context) error
 	running, wrongScope, revokeOnRead, rebootReady, rebootFailed atomic.Bool
+	rebootJobTypes                                               atomic.Pointer[huaweiRebootJobTypes]
 	writes, reads, reboots                                       atomic.Int32
+}
+
+type huaweiRebootJobTypes struct {
+	parent, child string
 }
 
 func (f *powerFixture) rebootReceipt() string {
@@ -653,15 +686,19 @@ func (f *powerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Reques
 		case r.Method == http.MethodGet && r.URL.Path == base+f.instance:
 			action = "DescribeInstances"
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/"+f.project+"/jobs/"+f.rebootReceipt():
-			result := map[string]any{"job_id": f.rebootReceipt(), "status": "RUNNING"}
+			result := map[string]any{"job_id": f.rebootReceipt(), "job_type": "serversAction", "status": "RUNNING"}
 			if f.rebootReady.Load() {
+				childType := "serverActions"
+				if jobTypes := f.rebootJobTypes.Load(); jobTypes != nil {
+					result["job_type"], childType = jobTypes.parent, jobTypes.child
+				}
 				status := "SUCCESS"
 				if f.rebootFailed.Load() {
 					status = "FAIL"
 				}
 				result["status"] = status
 				result["entities"] = map[string]any{"sub_jobs_total": 1, "sub_jobs": []any{map[string]any{
-					"status": status, "entities": map[string]string{"server_id": f.instance},
+					"job_type": childType, "status": status, "entities": map[string]string{"server_id": f.instance},
 				}}}
 			}
 			write(result)

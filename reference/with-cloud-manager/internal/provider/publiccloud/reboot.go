@@ -10,6 +10,11 @@ import (
 
 type rebootObserver struct{ *Client }
 
+const (
+	huaweiBatchServerActionJob = "serversAction"
+	huaweiServerActionSubjob   = "serverActions"
+)
+
 func (c *Client) InstanceOperator() provider.InstanceOperator {
 	switch c.name {
 	case provider.TencentCVM:
@@ -42,7 +47,7 @@ func (c rebootObserver) ObserveReboot(ctx context.Context, scope provider.Scope,
 	case provider.TencentCVM:
 		return c.observeTencentReboot(ctx, scope.Region, id, receipt)
 	case provider.HuaweiECS:
-		return c.observeHuaweiJob(ctx, scope.Region, id, receipt, "", "")
+		return c.observeHuaweiJob(ctx, scope.Region, id, receipt, huaweiBatchServerActionJob, huaweiServerActionSubjob)
 	default:
 		return "", &provider.Failure{Kind: provider.Unsupported}
 	}
