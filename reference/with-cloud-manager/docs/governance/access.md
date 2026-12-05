@@ -20,6 +20,8 @@
 
 命令可以同时创建租户和首个项目，也可以在已有租户内创建新项目。项目、必要的人类身份、初始管理员授权和审计同事务提交。相同配置重试返回 `"created":false`，权限以当前成员记录为准。旧项目或身份绑定冲突时返回失败。该命令由安装侧执行，浏览器继续通过受信任的 OIDC 网关登录。
 
+应用 `0354_operation_worker_pool_rotation` 后，为新租户初始化时，安装数据库角色还需要向短操作池和长操作池的租户轮转表插入记录。 [执行池数据库权限](../operations/recovery-and-events.md#执行池与连接预算)
+
 为已有租户登记其他人员时，使用相同的 JSON 字段并省略 `project`，调用 `cloud-manager identity register-human < identity.json`。随后由项目管理员在「治理 → 项目成员」授予项目访问。安装历史可用 `cloud-manager identity history TENANT --limit 50` 查询，下一页把 `next_after` 传给 `--after`。历史显示数据库执行角色和本地标识，项目初始化还会出现在项目审计中。
 
 ### 停用与恢复人员身份

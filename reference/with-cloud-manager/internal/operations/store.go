@@ -25,6 +25,7 @@ import (
 const ObservationWorkerMigration = "0139_operation_observation_worker"
 const WorkerRotationMigration = "0175_operation_worker_rotation"
 const WorkerPoolsMigration = "0176_operation_worker_pools"
+const WorkerPoolRotationMigration = "0354_operation_worker_pool_rotation"
 
 const topic = "cmp.instance.v1"
 
@@ -138,7 +139,7 @@ type Store struct {
 	observationOnly          bool
 	rotateTenants            bool
 	workerTenant             string
-	workerScopeTable         string
+	workerPool               string
 	dispatchRevision         string
 }
 
@@ -168,12 +169,8 @@ func (s Store) WithTenantRotation() Store {
 // WithWorkerPool limits the Worker's reservation and expiration cleanup to an operation pool.
 func (s Store) WithWorkerPool(pool string) (Store, error) {
 	switch pool {
-	case "", "all":
-		s.workerScopeTable = ""
-	case "short":
-		s.workerScopeTable = "cmp_operation_short_tasks"
-	case "long":
-		s.workerScopeTable = "cmp_operation_long_tasks"
+	case "", "all", "short", "long":
+		s.workerPool = pool
 	default:
 		return Store{}, errors.New("operation worker pool must be all, short or long")
 	}
@@ -186,9 +183,17 @@ func (s Store) withWorkerQueue() Store {
 	cfg.DLQTable = "cmp_operation_dlq"
 	cfg.AttemptsTable = "cmp_operation_attempts"
 	cfg.BlockedClaimsTable = "cmp_operation_cooldown_blocked_claims"
-	cfg.ReservationScopeTable = s.workerScopeTable
+	rotationTable := "cmp_operation_tenant_dispatch"
+	switch s.workerPool {
+	case "short":
+		cfg.ReservationScopeTable = "cmp_operation_short_tasks"
+		rotationTable = "cmp_operation_short_tenant_dispatch"
+	case "long":
+		cfg.ReservationScopeTable = "cmp_operation_long_tasks"
+		rotationTable = "cmp_operation_long_tenant_dispatch"
+	}
 	if s.rotateTenants {
-		cfg.TenantRotationTable = "cmp_operation_tenant_dispatch"
+		cfg.TenantRotationTable = rotationTable
 	}
 	if s.observationOnly {
 		cfg.BlockedClaimsTable = "cmp_operation_observation_blocked_claims"
@@ -365,6 +370,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if err := dbschema.Apply(ctx, db, WorkerPoolsMigration); err != nil {
+		return err
+	}
+	if err := dbschema.Apply(ctx, db, WorkerPoolRotationMigration); err != nil {
 		return err
 	}
 	if err := dbschema.Apply(ctx, db, DispatchBudgetMigration); err != nil {

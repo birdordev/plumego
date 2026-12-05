@@ -63,8 +63,9 @@ func TestAcceptanceOperationWorkerPools(t *testing.T) {
 			tenant, id, action, count, priority, available, topic)
 	}
 	seed("hot", "older-long", "delete", 1000, 100, now.Add(-time.Hour))
-	seed("hot", "short", "start", 1, 10, now)
+	seed("hot", "short", "start", 3, 10, now)
 	seed("quiet", "quiet-short", "reboot", 2, 1, now)
+	seed("quiet", "quiet-long", "delete", 3, 1, now)
 	pool := func(store Store, name string) Store {
 		t.Helper()
 		configured, err := store.WithWorkerPool(name)
@@ -89,11 +90,26 @@ func TestAcceptanceOperationWorkerPools(t *testing.T) {
 	if len(firstLong) != 1 || firstLong[0].ID != "older-long-1" {
 		t.Fatalf("long pool reservation: %+v", firstLong)
 	}
-	if tasks := claim(short, now, "short"); len(tasks) != 1 || tasks[0].ID != "quiet-short-1" {
-		t.Fatalf("short pool lost quiet-tenant rotation: %+v", tasks)
+	for _, turn := range []struct {
+		longIDs []string
+		shortID string
+	}{
+		{nil, "short-1"},
+		{[]string{"quiet-long-1"}, "quiet-short-1"},
+		{[]string{"older-long-10", "quiet-long-2"}, "short-2"},
+		{[]string{"older-long-100", "quiet-long-3"}, "quiet-short-2"},
+	} {
+		for _, id := range turn.longIDs {
+			if tasks := claim(long, now, "long"); len(tasks) != 1 || tasks[0].ID != id {
+				t.Fatalf("long pool changed its tenant order: want %s, got %+v", id, tasks)
+			}
+		}
+		if tasks := claim(short, now, "short"); len(tasks) != 1 || tasks[0].ID != turn.shortID {
+			t.Fatalf("long pool activity changed short-pool tenant order: want %s, got %+v", turn.shortID, tasks)
+		}
 	}
 	hotShort := claim(short.WithWorkerTenant("hot"), now, "hot-short")
-	if len(hotShort) != 1 || hotShort[0].TenantID != "hot" || hotShort[0].ID != "short-1" {
+	if len(hotShort) != 1 || hotShort[0].TenantID != "hot" || hotShort[0].ID != "short-3" {
 		t.Fatalf("dedicated short worker crossed scope: %+v", hotShort)
 	}
 	if tasks := claim(short.WithWorkerTenant("hot"), now, "hot-short-idle"); len(tasks) != 0 {

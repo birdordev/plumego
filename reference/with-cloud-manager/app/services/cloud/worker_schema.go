@@ -27,6 +27,9 @@ func workerMigrationGroups(cfg WorkerConfig) []workerMigrationGroup {
 	}
 	if cfg.Pool != "" && cfg.Pool != "all" {
 		groups = append(groups, workerMigrationGroup{"operation worker pool schema is unavailable", []string{operations.WorkerPoolsMigration}})
+		if cfg.Tenant == "" {
+			groups = append(groups, workerMigrationGroup{"operation worker pool rotation schema is unavailable", []string{operations.WorkerPoolRotationMigration}})
+		}
 	}
 	return append(groups,
 		workerMigrationGroup{"operation dispatch budget schema is unavailable", []string{operations.DispatchBudgetMigration}},

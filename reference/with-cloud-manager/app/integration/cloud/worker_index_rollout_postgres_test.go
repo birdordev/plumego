@@ -20,6 +20,9 @@ func TestAcceptanceOperationWorkerPoolMigration(t *testing.T) {
 	if err := app.MigrateCloudManagerSchema(ctx, db); err != nil {
 		t.Fatal(err)
 	}
+	if err := operations.MigrateWorkerTenantIndexes(ctx, db); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.ExecContext(ctx, `DROP VIEW cmp_operation_short_tasks, cmp_operation_long_tasks, cmp_operation_worker_pools`); err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +45,46 @@ func TestAcceptanceOperationWorkerPoolMigration(t *testing.T) {
 		if err := cloud.RunWorker(ctx, db, cloud.WorkerConfig{Pool: pool}); err == nil || err.Error() != "cannot open profile" {
 			t.Fatalf("%s did not reach credential loading after pool migration: %v", pool, err)
 		}
+	}
+	if _, err := db.ExecContext(ctx, `DROP TRIGGER cmp_register_operation_pool_tenant ON cmp_tenants;
+		DROP FUNCTION cmp_register_operation_pool_tenant();
+		DROP TABLE cmp_operation_short_tenant_dispatch, cmp_operation_long_tenant_dispatch;
+		INSERT INTO cmp_tenants VALUES ('before-pool-rotation');
+		UPDATE cmp_operation_tenant_dispatch SET last_turn=DEFAULT WHERE tenant_id='before-pool-rotation'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM cmp_migrations WHERE version=$1`, operations.WorkerPoolRotationMigration); err != nil {
+		t.Fatal(err)
+	}
+	for _, pool := range []string{"short", "long"} {
+		if err := cloud.RunWorker(ctx, db, cloud.WorkerConfig{Pool: pool}); err == nil ||
+			err.Error() != "operation worker pool rotation schema is unavailable; run cloud-manager migrate" {
+			t.Fatalf("shared %s worker started before independent rotation migration: %v", pool, err)
+		}
+		if err := cloud.RunWorker(ctx, db, cloud.WorkerConfig{Pool: pool, Tenant: "before-pool-rotation"}); err == nil ||
+			err.Error() != "cannot open profile" {
+			t.Fatalf("dedicated %s worker unexpectedly required pool rotation: %v", pool, err)
+		}
+	}
+	if err := cloud.RunWorker(ctx, db, cloud.WorkerConfig{Pool: "all"}); err == nil || err.Error() != "cannot open profile" {
+		t.Fatalf("all-pool worker unexpectedly required pool rotation: %v", err)
+	}
+	if err := app.MigrateCloudManagerSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO cmp_tenants VALUES ('after-pool-rotation')`); err != nil {
+		t.Fatal(err)
+	}
+	var copied, initialized int
+	if err := db.QueryRowContext(ctx, `SELECT
+		count(*) FILTER (WHERE shared.tenant_id='before-pool-rotation' AND shared.last_turn>0
+			AND short.last_turn=shared.last_turn AND long.last_turn=shared.last_turn),
+		count(*) FILTER (WHERE shared.tenant_id='after-pool-rotation' AND shared.last_turn IS NULL
+			AND short.last_turn IS NULL AND long.last_turn IS NULL)
+		FROM cmp_operation_tenant_dispatch AS shared
+		JOIN cmp_operation_short_tenant_dispatch AS short USING (tenant_id)
+		JOIN cmp_operation_long_tenant_dispatch AS long USING (tenant_id)`).Scan(&copied, &initialized); err != nil || copied != 1 || initialized != 1 {
+		t.Fatalf("pool migration lost existing or new tenant turns: copied=%d initialized=%d err=%v", copied, initialized, err)
 	}
 	for _, migration := range []struct{ version, message string }{
 		{operations.DispatchRevisionMigration, "operation dispatch revision schema"},
