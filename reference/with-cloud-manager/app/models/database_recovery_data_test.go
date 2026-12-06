@@ -1,6 +1,8 @@
 package models
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"testing"
@@ -15,12 +17,16 @@ func TestDatabaseRecoveryDataSamples(t *testing.T) {
 	marker := strings.Repeat("3", 64)
 	postCut := runID + "|post-cut|" + marker + "\n"
 	stamp := time.Now().UTC()
-	baseline, err := CaptureDatabaseRecoveryDataBaseline(strings.NewReader(rowA+rowB), runID, stamp)
+	baseline, err := DatabaseRecoveryData.CaptureBaseline(strings.NewReader(rowA+rowB), runID, stamp)
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := DatabaseRecoveryDataPlan{Baseline: baseline, RecoveryPoint: stamp.Add(time.Second), PostCutSHA256: marker}
-	if _, err := CaptureDatabaseRecoveryDataBaseline(strings.NewReader(rowA+postCut), runID, stamp); err == nil {
+	previousDigest := sha256.Sum256([]byte("cloud-manager/database-recovery-data/v1\n" + rowA + rowB))
+	if baseline.SHA256 != hex.EncodeToString(previousDigest[:]) {
+		t.Fatal("既有数据库基线摘要发生变化")
+	}
+	plan := RecoveryDataPlan{Baseline: baseline, RecoveryPoint: stamp.Add(time.Second), PostCutSHA256: marker}
+	if _, err := DatabaseRecoveryData.CaptureBaseline(strings.NewReader(rowA+postCut), runID, stamp); err == nil {
 		t.Fatal("基线接受了恢复点后的标记")
 	}
 	for _, tc := range []struct {
@@ -40,7 +46,7 @@ func TestDatabaseRecoveryDataSamples(t *testing.T) {
 		{"no rows", rowA + rowB + postCut, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := VerifyDatabaseRecoveryDataSamples(strings.NewReader(tc.source), strings.NewReader(tc.target), plan)
+			err := DatabaseRecoveryData.VerifySamples(strings.NewReader(tc.source), strings.NewReader(tc.target), plan)
 			if (err == nil) != tc.ok {
 				t.Fatalf("样本校验结果 %v，期望通过=%t", err, tc.ok)
 			}
@@ -52,14 +58,14 @@ func TestDatabaseRecoveryDataBaselineBound(t *testing.T) {
 	t.Parallel()
 	var rows strings.Builder
 	runID, hash := strings.Repeat("a", 32), strings.Repeat("b", 64)
-	for i := range DatabaseRecoveryDataMaxRows {
+	for i := range RecoveryDataMaxRows {
 		_, _ = fmt.Fprintf(&rows, "%s|%s%04d|%s\n", runID, strings.Repeat("k", 60), i, hash)
 	}
-	if baseline, err := CaptureDatabaseRecoveryDataBaseline(strings.NewReader(rows.String()), runID, time.Now()); err != nil || baseline.Rows != DatabaseRecoveryDataMaxRows {
+	if baseline, err := DatabaseRecoveryData.CaptureBaseline(strings.NewReader(rows.String()), runID, time.Now()); err != nil || baseline.Rows != RecoveryDataMaxRows {
 		t.Fatalf("行数上限以内的有效基线变成不可读 %+v %v", baseline, err)
 	}
 	_, _ = fmt.Fprintf(&rows, "%s|extra|%s\n", runID, hash)
-	if _, err := CaptureDatabaseRecoveryDataBaseline(strings.NewReader(rows.String()), runID, time.Now()); err == nil {
+	if _, err := DatabaseRecoveryData.CaptureBaseline(strings.NewReader(rows.String()), runID, time.Now()); err == nil {
 		t.Fatal("接受了超过行数上限的基线")
 	}
 }

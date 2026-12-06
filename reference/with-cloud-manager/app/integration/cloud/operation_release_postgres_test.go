@@ -135,7 +135,7 @@ type operationReleaseFixtureOptions struct {
 	DatabaseBackup             *operations.ManagedBackupEvidenceReport
 	DatabaseRecovery           *databaseRecoveryReleaseFixture
 	CacheBackup                *operations.ManagedBackupEvidenceReport
-	CacheRecovery              *operations.CacheRecoveryEvidenceReport
+	CacheRecovery              *cacheRecoveryReleaseFixture
 	RequireRollout             bool
 	RequireExactRollout        bool
 	WorkloadIsolation          *workloadIsolationReleaseFixture
@@ -209,7 +209,7 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		providerAPIVersion = options.CacheBackup.ProviderAPIVersion
 	}
 	if options.CacheRecovery != nil {
-		providerAPIVersion = options.CacheRecovery.ProviderAPIVersion
+		providerAPIVersion = options.CacheRecovery.Control.ProviderAPIVersion
 	}
 	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -293,8 +293,10 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		}
 		approvedCase["cache_recovery"] = struct {
 			operations.CacheRecoveryEvidenceIntent
-			Receipt string `json:"receipt"`
-		}{options.CacheRecovery.Intent, receipt}
+			Receipt string         `json:"receipt"`
+			Data    map[string]any `json:"data"`
+		}{options.CacheRecovery.Control.Intent, receipt,
+			map[string]any{"plan": options.CacheRecovery.Plan, "witness_public_key": options.CacheRecovery.Witness}}
 	}
 	if options.RequireReceiptLossReadback {
 		approvedCase["require_receipt_loss_readback"] = true
@@ -418,7 +420,11 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		}
 	}
 	if options.CacheRecovery != nil {
-		signedCase["raw_result"] = artifact("cache-recovery.json", marshal(options.CacheRecovery))
+		signedCase["raw_result"] = artifact("cache-recovery.json", options.CacheRecovery.Raw)
+		signedCase["cache_recovery_data"] = map[string]any{
+			"evidence":  artifact("cache-recovery-data.json", options.CacheRecovery.Evidence),
+			"signature": artifact("cache-recovery-data.sig", options.CacheRecovery.Signed),
+		}
 	}
 	if options.CacheBackup != nil {
 		signedCase["raw_result"] = artifact("cache-backup.json", marshal(options.CacheBackup))

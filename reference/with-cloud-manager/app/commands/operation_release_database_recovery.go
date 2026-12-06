@@ -13,8 +13,8 @@ const databaseRecoveryReleaseAction = "recover-database-instance"
 
 type releaseDatabaseRecoveryCase struct {
 	operations.DatabaseRecoveryEvidenceIntent
-	Receipt string                          `json:"receipt"`
-	Data    releaseDatabaseRecoveryDataCase `json:"data"`
+	Receipt string                  `json:"receipt"`
+	Data    releaseRecoveryDataCase `json:"data"`
 }
 
 func validReleaseDatabaseRecoveryCase(policy operationReleasePolicy, c operationReleaseCase) bool {
@@ -77,5 +77,6 @@ func releaseDatabaseRecoveryEvidenceIssue(archive releaseArchive, policy operati
 	if !report.Passed || report.Failure != "" || report.ReadbackFingerprint != approved.ReadbackFingerprint(op.ProviderRequestID) {
 		return "database_recovery_readback_unverified"
 	}
-	return releaseDatabaseRecoveryDataIssue(archive, policy, approved.Data, entry, op, report)
+	return releaseRecoveryDataIssue(models.DatabaseRecoveryData, archive, policy, approved.Data, entry.DatabaseRecoveryData,
+		entry.RawResult.SHA256, databaseRecoveryDataControl(report), intent.RestoreTime)
 }

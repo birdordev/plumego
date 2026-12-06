@@ -13,7 +13,8 @@ const cacheRecoveryReleaseAction = "recover-cache-instance"
 
 type releaseCacheRecoveryCase struct {
 	operations.CacheRecoveryEvidenceIntent
-	Receipt string `json:"receipt"`
+	Receipt string                  `json:"receipt"`
+	Data    releaseRecoveryDataCase `json:"data"`
 }
 
 func validReleaseCacheRecoveryCase(policy operationReleasePolicy, c operationReleaseCase) bool {
@@ -22,7 +23,7 @@ func validReleaseCacheRecoveryCase(policy operationReleasePolicy, c operationRel
 		return intent == nil
 	}
 	if intent == nil || c.Target == nil || c.Target.ResourceKind != provider.CacheInstance || c.Target.VolumeID != "" ||
-		!policy.RequireAPIRevision || !policy.RequireWorkerRevision || !validReleaseHex(intent.SpecSHA256, sha256.Size) ||
+		!policy.RequireAPIRevision || !policy.RequireWorkerRevision || !validReleaseHex(intent.SpecSHA256, sha256.Size) || !intent.Data.valid(policy) ||
 		(intent.ClassicBackupSHA256 != "" && (c.Provider != provider.AlibabaECS || !validReleaseHex(intent.ClassicBackupSHA256, sha256.Size))) {
 		return false
 	}
@@ -71,5 +72,6 @@ func releaseCacheRecoveryEvidenceIssue(archive releaseArchive, policy operationR
 	if !report.Passed || report.Failure != "" || report.ReadbackFingerprint != approved.ReadbackFingerprint(op.ProviderRequestID) {
 		return "cache_recovery_readback_unverified"
 	}
-	return ""
+	return releaseRecoveryDataIssue(models.CacheRecoveryData, archive, policy, approved.Data, entry.CacheRecoveryData,
+		entry.RawResult.SHA256, cacheRecoveryDataControl(report), time.Time{})
 }

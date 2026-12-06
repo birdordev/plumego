@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"crypto/ed25519"
+	"encoding/hex"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,6 +23,10 @@ func TestAcceptanceOperationReleaseVerifiesCacheRecovery(t *testing.T) {
 		editPolicy   func(*operationReleaseCase)
 		editEvidence func(*operations.CacheRecoveryEvidenceReport)
 		editOnline   func(*operations.CacheRecoveryView)
+		editData     func(*models.RecoveryDataEvidence)
+		omitData     bool
+		badSignature bool
+		sharedSigner bool
 	}{
 		{name: "原生回执和目标读回"},
 		{name: "丢失回执后的目标读回", absent: true},
@@ -36,6 +42,12 @@ func TestAcceptanceOperationReleaseVerifiesCacheRecovery(t *testing.T) {
 		{name: "另一个操作的报告", issue: "cache_recovery_evidence_target_mismatch", editEvidence: func(e *operations.CacheRecoveryEvidenceReport) { e.Operation = "another-operation" }},
 		{name: "结案前采证", issue: "cache_recovery_evidence_window_unverified", editEvidence: func(e *operations.CacheRecoveryEvidenceReport) { e.StartedAt = e.Lifecycle.Dispatch.RecordedAt }},
 		{name: "读回摘要错配", issue: "cache_recovery_readback_unverified", editEvidence: func(e *operations.CacheRecoveryEvidenceReport) { e.ReadbackFingerprint = strings.Repeat("b", 64) }},
+		{name: "缺少数据见证", issue: "policy", omitData: true},
+		{name: "数据见证与发布使用同一签名者", issue: "policy", sharedSigner: true},
+		{name: "数据见证签名错误", issue: "cache_recovery_data_signature_unverified", badSignature: true},
+		{name: "见证绑定到另一个控制面报告", issue: "cache_recovery_data_target_mismatch", editData: func(e *models.RecoveryDataEvidence) { e.ControlPlaneSHA256 = strings.Repeat("b", 64) }},
+		{name: "见证使用另一组批准标记", issue: "cache_recovery_data_target_mismatch", editData: func(e *models.RecoveryDataEvidence) { e.Plan.PostCutSHA256 = strings.Repeat("b", 64) }},
+		{name: "目标采样早于恢复结案", issue: "cache_recovery_data_timeline_unverified", editData: func(e *models.RecoveryDataEvidence) { e.TargetCapturedAt = e.Plan.RecoveryPoint }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -86,6 +98,19 @@ func TestAcceptanceOperationReleaseVerifiesCacheRecovery(t *testing.T) {
 				Account: c.Account, Region: c.Region, AssetID: entry.AssetID, Intent: intent, ReadbackFingerprint: intent.ReadbackFingerprint(entry.ProviderRequestID),
 				Lifecycle:     operations.OperationEvidenceLifecycle{Approval: events[1], Dispatch: events[2], Complete: events[4]},
 				BuildRevision: f.policy.Revision, StartedAt: completed.Add(time.Second), CheckedAt: completed.Add(2 * time.Second), Passed: true}
+			witnessKey, signer, err := ed25519.GenerateKey(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			point := created.Add(-time.Minute)
+			plan := models.RecoveryDataPlan{
+				Baseline:      models.RecoveryDataBaseline{RunID: strings.Repeat("a", 32), SHA256: strings.Repeat("d", 64), Rows: 2, CapturedAt: point.Add(-time.Second)},
+				RecoveryPoint: point, PostCutSHA256: strings.Repeat("a", 64),
+			}
+			c.CacheRecovery.Data = releaseRecoveryDataCase{Plan: plan, WitnessPublicKey: hex.EncodeToString(witnessKey)}
+			if tc.sharedSigner {
+				c.CacheRecovery.Data.WitnessPublicKey = f.policy.ReviewerPublicKey
+			}
 			if tc.editPolicy != nil {
 				tc.editPolicy(c)
 			}
@@ -98,6 +123,27 @@ func TestAcceptanceOperationReleaseVerifiesCacheRecovery(t *testing.T) {
 			raw := marshalReleasePreflightFixture(t, report)
 			entry.RawResult.SHA256 = releaseSHA256(raw)
 			writeReleaseFixture(t, f.root, entry.RawResult.Path, raw)
+			if !tc.omitData {
+				data := models.RecoveryDataEvidence{
+					Version: models.RecoveryDataVersion, OperationID: entry.Operation, TargetID: intent.TargetID,
+					Plan: plan, ControlPlaneSHA256: entry.RawResult.SHA256, PostCutCommittedAt: point.Add(time.Second),
+					SourceCapturedAt: created, TargetCapturedAt: completed, CheckedAt: completed.Add(3 * time.Second),
+				}
+				if tc.editData != nil {
+					tc.editData(&data)
+				}
+				body := marshalReleasePreflightFixture(t, data)
+				signature := ed25519.Sign(signer, body)
+				if tc.badSignature {
+					signature[0] ^= 1
+				}
+				writeReleaseFixture(t, f.root, "cache-data.json", body)
+				writeReleaseFixture(t, f.root, "cache-data.sig", signature)
+				entry.CacheRecoveryData = &releaseRecoveryDataArchive{
+					Evidence:  releaseArtifact{Path: "cache-data.json", SHA256: releaseSHA256(body)},
+					Signature: releaseArtifact{Path: "cache-data.sig", SHA256: releaseSHA256(signature)},
+				}
+			}
 			server := serveReleaseFixture(t, f, func(_ *http.Request, data any) (int, any) {
 				switch response := data.(type) {
 				case operations.Operation:

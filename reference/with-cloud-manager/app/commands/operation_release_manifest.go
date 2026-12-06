@@ -121,27 +121,28 @@ type signedOperationEvidence struct {
 }
 
 type operationEvidenceRecord struct {
-	Name                        string                              `json:"name"`
-	Operation                   string                              `json:"operation_id"`
-	AssetID                     string                              `json:"asset_id,omitempty"`
-	ProviderRequestID           string                              `json:"provider_request_id,omitempty"`
-	ProviderAPIVersion          string                              `json:"provider_api_version"`
-	LoadProfile                 releaseArtifact                     `json:"load_profile"`
-	RawResult                   releaseArtifact                     `json:"raw_result"`
-	DatabaseRecoveryData        *releaseDatabaseRecoveryDataArchive `json:"database_recovery_data,omitempty"`
-	Rollback                    releaseArtifact                     `json:"rollback"`
-	WorkloadIsolation           *releaseWorkloadIsolationArchive    `json:"workload_isolation,omitempty"`
-	WorkloadAccessPreflight     *releaseArtifact                    `json:"workload_access_preflight,omitempty"`
-	WorkloadConvergence         *releaseArtifact                    `json:"workload_convergence,omitempty"`
-	WorkloadRestart             *releaseArtifact                    `json:"workload_restart,omitempty"`
-	CronJobSuspension           *releaseArtifact                    `json:"cronjob_suspension,omitempty"`
-	NodeDrain                   *releaseArtifact                    `json:"node_drain,omitempty"`
-	NodeScheduling              *releaseArtifact                    `json:"node_scheduling,omitempty"`
-	RedfishPower                *releaseRedfishChangeArchive        `json:"redfish_power,omitempty"`
-	RedfishPXE                  *releaseRedfishChangeArchive        `json:"redfish_pxe,omitempty"`
-	RedfishDeployment           *releaseRedfishDeploymentArchive    `json:"redfish_deployment,omitempty"`
-	ReceiptLossWitnessSignature *releaseArtifact                    `json:"receipt_loss_witness_signature,omitempty"`
-	Failures                    releaseFailureCounters              `json:"failures"`
+	Name                        string                           `json:"name"`
+	Operation                   string                           `json:"operation_id"`
+	AssetID                     string                           `json:"asset_id,omitempty"`
+	ProviderRequestID           string                           `json:"provider_request_id,omitempty"`
+	ProviderAPIVersion          string                           `json:"provider_api_version"`
+	LoadProfile                 releaseArtifact                  `json:"load_profile"`
+	RawResult                   releaseArtifact                  `json:"raw_result"`
+	DatabaseRecoveryData        *releaseRecoveryDataArchive      `json:"database_recovery_data,omitempty"`
+	CacheRecoveryData           *releaseRecoveryDataArchive      `json:"cache_recovery_data,omitempty"`
+	Rollback                    releaseArtifact                  `json:"rollback"`
+	WorkloadIsolation           *releaseWorkloadIsolationArchive `json:"workload_isolation,omitempty"`
+	WorkloadAccessPreflight     *releaseArtifact                 `json:"workload_access_preflight,omitempty"`
+	WorkloadConvergence         *releaseArtifact                 `json:"workload_convergence,omitempty"`
+	WorkloadRestart             *releaseArtifact                 `json:"workload_restart,omitempty"`
+	CronJobSuspension           *releaseArtifact                 `json:"cronjob_suspension,omitempty"`
+	NodeDrain                   *releaseArtifact                 `json:"node_drain,omitempty"`
+	NodeScheduling              *releaseArtifact                 `json:"node_scheduling,omitempty"`
+	RedfishPower                *releaseRedfishChangeArchive     `json:"redfish_power,omitempty"`
+	RedfishPXE                  *releaseRedfishChangeArchive     `json:"redfish_pxe,omitempty"`
+	RedfishDeployment           *releaseRedfishDeploymentArchive `json:"redfish_deployment,omitempty"`
+	ReceiptLossWitnessSignature *releaseArtifact                 `json:"receipt_loss_witness_signature,omitempty"`
+	Failures                    releaseFailureCounters           `json:"failures"`
 }
 
 type releaseFailureCounters struct {
@@ -347,6 +348,9 @@ func validateOperationEvidence(bundle signedOperationEvidence, policy operationR
 		if (entry.DatabaseRecoveryData != nil) != (c.DatabaseRecovery != nil) {
 			return nil, errors.New("database recovery data evidence does not match the approved case")
 		}
+		if (entry.CacheRecoveryData != nil) != (c.CacheRecovery != nil) {
+			return nil, errors.New("cache recovery data evidence does not match the approved case")
+		}
 		if (entry.WorkloadRestart != nil) != requiresWorkloadRestartEvidence(c) ||
 			(c.WorkloadRestart != nil && (entry.AssetID != c.WorkloadRestart.ClusterID || entry.ProviderRequestID != "")) {
 			return nil, errors.New("workload restart evidence does not match the approved case")
@@ -411,6 +415,7 @@ func (r operationEvidenceRecord) valid() bool {
 		r.LoadProfile.Path == r.Rollback.Path || r.RawResult.Path == r.Rollback.Path ||
 		(r.WorkloadIsolation != nil && !r.WorkloadIsolation.valid()) ||
 		(r.DatabaseRecoveryData != nil && !r.DatabaseRecoveryData.valid()) ||
+		(r.CacheRecoveryData != nil && !r.CacheRecoveryData.valid()) ||
 		(r.WorkloadAccessPreflight != nil && !r.WorkloadAccessPreflight.valid()) ||
 		(r.WorkloadConvergence != nil && !r.WorkloadConvergence.valid()) ||
 		(r.WorkloadRestart != nil && !r.WorkloadRestart.valid()) ||

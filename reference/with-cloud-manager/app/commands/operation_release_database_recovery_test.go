@@ -23,7 +23,7 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 		editPolicy    func(*operationReleaseCase)
 		editEvidence  func(*operations.DatabaseRecoveryEvidenceReport)
 		editOnline    func(*operations.DatabaseRecoveryView)
-		editData      func(*models.DatabaseRecoveryDataEvidence)
+		editData      func(*models.RecoveryDataEvidence)
 		omitData      bool
 		badSignature  bool
 		sharedSigner  bool
@@ -44,10 +44,10 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 		{name: "缺少数据见证", issue: "policy", omitData: true},
 		{name: "数据见证与发布使用同一签名者", issue: "policy", sharedSigner: true},
 		{name: "数据见证签名错误", issue: "database_recovery_data_signature_unverified", badSignature: true},
-		{name: "数据见证错配控制面报告", issue: "database_recovery_data_target_mismatch", editData: func(e *models.DatabaseRecoveryDataEvidence) { e.ControlPlaneSHA256 = strings.Repeat("b", 64) }},
-		{name: "数据见证使用另一份基线", issue: "database_recovery_data_target_mismatch", editData: func(e *models.DatabaseRecoveryDataEvidence) { e.Plan.Baseline.SHA256 = strings.Repeat("b", 64) }},
-		{name: "派发后才提交恢复点后标记", issue: "database_recovery_data_timeline_unverified", editData: func(e *models.DatabaseRecoveryDataEvidence) { e.PostCutCommittedAt = e.TargetCapturedAt }},
-		{name: "结案前读取目标", issue: "database_recovery_data_timeline_unverified", editData: func(e *models.DatabaseRecoveryDataEvidence) { e.TargetCapturedAt = e.Plan.RecoveryPoint }},
+		{name: "数据见证错配控制面报告", issue: "database_recovery_data_target_mismatch", editData: func(e *models.RecoveryDataEvidence) { e.ControlPlaneSHA256 = strings.Repeat("b", 64) }},
+		{name: "数据见证使用另一份基线", issue: "database_recovery_data_target_mismatch", editData: func(e *models.RecoveryDataEvidence) { e.Plan.Baseline.SHA256 = strings.Repeat("b", 64) }},
+		{name: "派发后才提交恢复点后标记", issue: "database_recovery_data_timeline_unverified", editData: func(e *models.RecoveryDataEvidence) { e.PostCutCommittedAt = e.TargetCapturedAt }},
+		{name: "结案前读取目标", issue: "database_recovery_data_timeline_unverified", editData: func(e *models.RecoveryDataEvidence) { e.TargetCapturedAt = e.Plan.RecoveryPoint }},
 		{name: "批准及见证恢复点与账本错配", issue: "database_recovery_data_timeline_unverified", wrongCut: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,14 +104,14 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan := models.DatabaseRecoveryDataPlan{
-				Baseline:      models.DatabaseRecoveryDataBaseline{RunID: strings.Repeat("9", 32), SHA256: strings.Repeat("a", 64), Rows: 2, CapturedAt: cut.Add(-time.Second)},
+			plan := models.RecoveryDataPlan{
+				Baseline:      models.RecoveryDataBaseline{RunID: strings.Repeat("9", 32), SHA256: strings.Repeat("a", 64), Rows: 2, CapturedAt: cut.Add(-time.Second)},
 				RecoveryPoint: cut, PostCutSHA256: strings.Repeat("c", 64),
 			}
 			if tc.wrongCut {
 				plan.RecoveryPoint = cut.Add(-time.Millisecond)
 			}
-			c.DatabaseRecovery.Data = releaseDatabaseRecoveryDataCase{Plan: plan, WitnessPublicKey: hex.EncodeToString(witnessKey)}
+			c.DatabaseRecovery.Data = releaseRecoveryDataCase{Plan: plan, WitnessPublicKey: hex.EncodeToString(witnessKey)}
 			if tc.sharedSigner {
 				c.DatabaseRecovery.Data.WitnessPublicKey = f.policy.ReviewerPublicKey
 			}
@@ -129,8 +129,8 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 			writeReleaseFixture(t, f.root, entry.RawResult.Path, raw)
 			if !tc.omitData {
 				checkedAt := completed.Add(3 * time.Second)
-				data := models.DatabaseRecoveryDataEvidence{
-					Version: models.DatabaseRecoveryDataVersion, OperationID: entry.Operation, TargetID: intent.TargetID,
+				data := models.RecoveryDataEvidence{
+					Version: models.RecoveryDataVersion, OperationID: entry.Operation, TargetID: intent.TargetID,
 					Plan: plan, ControlPlaneSHA256: entry.RawResult.SHA256, PostCutCommittedAt: cut.Add(time.Second),
 					SourceCapturedAt: created, TargetCapturedAt: completed, CheckedAt: checkedAt,
 				}
@@ -144,7 +144,7 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 				}
 				writeReleaseFixture(t, f.root, "data.json", payload)
 				writeReleaseFixture(t, f.root, "data.sig", signature)
-				entry.DatabaseRecoveryData = &releaseDatabaseRecoveryDataArchive{
+				entry.DatabaseRecoveryData = &releaseRecoveryDataArchive{
 					Evidence:  releaseArtifact{Path: "data.json", SHA256: releaseSHA256(payload)},
 					Signature: releaseArtifact{Path: "data.sig", SHA256: releaseSHA256(signature)},
 				}

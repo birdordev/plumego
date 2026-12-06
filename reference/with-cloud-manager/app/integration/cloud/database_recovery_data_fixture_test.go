@@ -19,9 +19,13 @@ import (
 )
 
 type databaseRecoveryReleaseFixture struct {
-	Control  operations.DatabaseRecoveryEvidenceReport
+	Control operations.DatabaseRecoveryEvidenceReport
+	recoveryDataReleaseFixture
+}
+
+type recoveryDataReleaseFixture struct {
 	Raw      []byte
-	Plan     models.DatabaseRecoveryDataPlan
+	Plan     models.RecoveryDataPlan
 	Witness  string
 	Evidence []byte
 	Signed   []byte
@@ -47,12 +51,21 @@ func captureDatabaseRecoveryFixtureData(t *testing.T, db *sql.DB, op operations.
 	if cut.IsZero() {
 		cut = control.Lifecycle.Dispatch.RecordedAt.Add(-time.Minute)
 	}
-	baseline, err := models.CaptureDatabaseRecoveryDataBaseline(bytes.NewReader(target), runID, cut.Add(-time.Second))
+	baseline, err := models.DatabaseRecoveryData.CaptureBaseline(bytes.NewReader(target), runID, cut.Add(-time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte(marker))
-	plan := models.DatabaseRecoveryDataPlan{Baseline: baseline, RecoveryPoint: cut, PostCutSHA256: hex.EncodeToString(digest[:])}
+	plan := models.RecoveryDataPlan{Baseline: baseline, RecoveryPoint: cut, PostCutSHA256: hex.EncodeToString(digest[:])}
+	return databaseRecoveryReleaseFixture{
+		Control: control, recoveryDataReleaseFixture: attestRecoveryDataFixture(t, models.DatabaseRecoveryData, control, plan, source, target),
+	}
+}
+
+func attestRecoveryDataFixture(t *testing.T, domain models.RecoveryDataDomain, control any, plan models.RecoveryDataPlan,
+	source, target []byte,
+) recoveryDataReleaseFixture {
+	t.Helper()
 	dir := t.TempDir()
 	write := func(name string, data []byte) string {
 		t.Helper()
@@ -62,31 +75,35 @@ func captureDatabaseRecoveryFixtureData(t *testing.T, db *sql.DB, op operations.
 		}
 		return file
 	}
-	raw := marshalDatabaseRecoveryFixture(t, control)
+	raw := marshalRecoveryDataFixture(t, control)
 	stamp := time.Now().UTC()
 	request := map[string]any{
-		"plan": plan, "control_plane": write("control-plane.json", raw), "post_cut_committed_at": cut.Add(time.Second),
+		"plan": plan, "control_plane": write("control-plane.json", raw), "post_cut_committed_at": plan.RecoveryPoint.Add(time.Second),
 		"source": map[string]any{"file": write("source.txt", source), "captured_at": stamp},
 		"target": map[string]any{"file": write("target.txt", target), "captured_at": stamp},
 	}
 	var checked bytes.Buffer
-	if err := commands.RunDatabaseRecoveryData([]string{"attest"}, bytes.NewReader(marshalDatabaseRecoveryFixture(t, request)), &checked); err != nil {
-		t.Fatalf("数据库样本校验失败 %v", err)
+	run := commands.RunDatabaseRecoveryData
+	if domain == models.CacheRecoveryData {
+		run = commands.RunCacheRecoveryData
 	}
-	if strings.Contains(checked.String(), marker) || strings.Contains(checked.String(), "test-order-paid") {
+	if err := run([]string{"attest"}, bytes.NewReader(marshalRecoveryDataFixture(t, request)), &checked); err != nil {
+		t.Fatalf("恢复样本校验失败 %v", err)
+	}
+	if strings.Contains(checked.String(), "committed-after-recovery-point") || strings.Contains(checked.String(), "test-order-paid") {
 		t.Fatal("数据见证包含样本记录的原文")
 	}
 	witness, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return databaseRecoveryReleaseFixture{
-		Control: control, Raw: raw, Plan: plan, Witness: hex.EncodeToString(witness),
+	return recoveryDataReleaseFixture{
+		Raw: raw, Plan: plan, Witness: hex.EncodeToString(witness),
 		Evidence: checked.Bytes(), Signed: ed25519.Sign(key, checked.Bytes()),
 	}
 }
 
-func marshalDatabaseRecoveryFixture(t *testing.T, value any) []byte {
+func marshalRecoveryDataFixture(t *testing.T, value any) []byte {
 	t.Helper()
 	data, err := json.Marshal(value)
 	if err != nil {

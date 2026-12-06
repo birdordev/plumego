@@ -22,7 +22,8 @@ cloud-manager verify-cache-recovery TENANT PROJECT OPERATION_ID > cache-recovery
 | `classic_backup_sha256` | 阿里云经典分片恢复操作详情返回的备份任务及文件集合摘要。其他路径省略。 |
 | `ownership_revision`、`credential_revision`、`target_ownership_revision` | 源归属版本、凭据代次及目标归属版本。 |
 | `receipt` | 正常回执使用 `native`。发生回执丢失且以厂商关联证据只读结案时使用 `absent`。 |
+| `data` | 事前登记的键值基线、批准的备份时间、恢复点后标记集合摘要和数据见证公钥。 [Redis 数据见证](cache-recovery-data.md) |
 
 腾讯云 Redis、阿里云 Tair 和华为云 DCS 分别绑定 `2018-04-12`、`2015-01-01` 和 `v2`。将报告用作该用例的 `raw_result`，待签和验签阶段都会对照在线账本校验独立审批、一次派发、观察、成功终态、候选构建和证据窗口。已有恢复成功用例需要补齐策略字段和独立读回报告。 [签名发布流程](release.md#目标环境操作发布证据)
 
-沙箱现场验收还需通过隔离目标读回应用键值，核对恢复范围、数据一致性和恢复耗时。 [缓存恢复操作](../resources/object-storage-and-databases.md)
+成功用例还须归档隔离目标的数据见证及其独立签名。沙箱现场演练记录覆盖的分片、样本验证结果和恢复耗时。 [缓存恢复操作](../resources/object-storage-and-databases.md)

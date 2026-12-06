@@ -94,12 +94,13 @@ func checkCacheRecoveryEvidence(t *testing.T, db *sql.DB, config publiccloud.Con
 		t.Fatal(err)
 	}
 	server := managedBackupEvidenceAPI(t, api)
+	report.BuildRevision = managedBackupEvidenceRevision
+	fixture := captureCacheRecoveryFixtureData(t, report)
 	var until time.Time
 	if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&until); err != nil {
 		t.Fatal(err)
 	}
-	report.BuildRevision = managedBackupEvidenceRevision
-	verifyCollectedOperationRelease(t, server, binding.Provider, token, op, until, operationReleaseFixtureOptions{CacheRecovery: &report})
+	verifyCollectedOperationRelease(t, server, binding.Provider, token, op, until, operationReleaseFixtureOptions{CacheRecovery: &fixture})
 	if op.CacheRecoveryIntent.ClassicBackupSHA256 != "" {
 		pitrExec(t, db, `UPDATE cmp_cache_recovery_intents SET classic_backup_digest=decode(repeat('bf',32),'hex') WHERE operation_id=$1`, op.ID)
 		if failed, requests, err := run(scope, token); err == nil || requests != 0 || failed.Version != 0 {

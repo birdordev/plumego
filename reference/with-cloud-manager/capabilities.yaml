@@ -42,6 +42,7 @@ platform:
   signed-priority-cloud-database-recovery-data: approved-baseline-and-post-cut-marker-bound-to-provider-readback-and-independent-data-witness
   signed-priority-cloud-cache-backup: approved-source-and-version-bound-to-single-dispatch-and-fresh-provider-backup-or-shard-file-readback
   signed-priority-cloud-cache-recovery: approved-restore-intent-and-classic-backup-digest-bound-to-single-dispatch-and-independent-provider-readback
+  signed-priority-cloud-cache-recovery-data: approved-redis-sample-baseline-and-per-shard-marker-absence-bound-to-provider-readback-and-independent-witness
   priority-cloud-instance-retirement: independently-approved-system-disk-bound-single-dispatch-and-two-evidence-rounds
   project-billing-summary: owner-scoped-original-currency-monthly-coverage-with-exact-source-revisions
   project-billing-allocation-summary: owner-scoped-cross-cloud-cost-centers-with-current-revision-coverage-and-native-currency-reconciliation
