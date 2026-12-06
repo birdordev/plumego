@@ -131,11 +131,7 @@ func (s Store) processWorkloadScale(ctx context.Context, task mq.Task, w work) (
 		apply, err := client.PrepareWorkloadScale(ctx, w.workloadScale, s.workloadDispatch(task, w, w.workloadScaleVersion))
 		switch {
 		case provider.IsFailure(err, provider.WorkloadManagedByHPA):
-			var event operationEventWrite
-			if s.dispatchRevision != "" {
-				event.preflight = OperationEventPreflightEvidence{OutcomeReason: WorkloadScaleManagedByHPA, WorkerRevision: s.dispatchRevision}
-			}
-			return false, s.transitionWithEvent(ctx, task, w.Status, "failed", WorkloadScaleManagedByHPA, "", event)
+			return false, s.transitionWithEvent(ctx, task, w.Status, "failed", WorkloadScaleManagedByHPA, "", s.preflightRejectionEvent(WorkloadScaleManagedByHPA))
 		case provider.IsFailure(err, provider.WorkloadScaleZeroDisabled):
 			return false, s.transition(ctx, task, w.Status, "failed", string(provider.WorkloadScaleZeroDisabled), "")
 		case provider.IsFailure(err, provider.WorkloadScaleVolumeRetentionUnsafe):

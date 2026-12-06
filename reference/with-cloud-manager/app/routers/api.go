@@ -82,7 +82,7 @@ func NewAPIWithAdmissionStandby(db *sql.DB, addr string, console *consolehttp.Co
 		operations.VolumeObservationMigration, operations.RetirementEvidenceMigration, operations.DeletionPreservationMigration,
 		operations.TencentRetirementEvidenceMigration, operations.HuaweiDeletionPreservationMigration, operations.RecoveryFenceMigration, operations.RecoveryProofMigration,
 		operations.ConsecutiveEvidenceMigration, operations.OperationPowerEvidenceMigration, operations.ExpiredDispatchLeaseMigration, operations.RedfishPowerEvidenceMigration, operations.RedfishPXEEvidenceMigration,
-		operations.WorkloadHPAPreflightEvidenceMigration, operations.AlibabaClassicListenerRenameMigration,
+		operations.WorkloadHPAPreflightEvidenceMigration, operations.BucketRetentionPreflightEvidenceMigration, operations.AlibabaClassicListenerRenameMigration,
 		operations.AlibabaClassicTargetGroupRenameMigration, operations.AlibabaClassicBackendWeightMigration,
 		operations.AlibabaClassicBackendDetachMigration, operations.AlibabaClassicBackendAttachMigration,
 		operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.DNSCAAMigration, operations.SecurityRuleIPv6Migration, operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration, operations.WorkloadRestartMigration, operations.WorkloadRestartAdmissionMigration,

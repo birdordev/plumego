@@ -48,6 +48,9 @@ func (c *Client) PrepareBucketVersioningChange(ctx context.Context, scope provid
 				return "", err
 			}
 			if retention.State != provider.BucketRetentionUnconfigured {
+				if err := c.checkBucketIncarnation(req.Context(), scope, change.ID, change.Location); err != nil {
+					return "", err
+				}
 				return "", &provider.Failure{Kind: provider.BucketRetentionProtected}
 			}
 		}

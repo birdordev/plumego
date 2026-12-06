@@ -61,6 +61,8 @@ cloud-manager operations set-bucket-versioning TENANT PROJECT --idempotency-key 
 
 升级时先用 [恢复冻结](../operations/recovery-and-events.md#恢复期间冻结云端派发) 暂停新派发，等旧 Worker 退出并核对在途写入，再升级所有写入 Worker 和运行迁移。用沙箱桶确认复制读取权限和暂停动作所需的保留配置读取权限，再按恢复流程提交对账证据并解冻。回退旧 Worker 前同样冻结。各写入 Worker 按相同的复制与保留复核规则部署后再启写。
 
+合规保留拦截以读取后的桶身份核对为准。部署 `0373_bucket_retention_preflight_evidence` 后，干净构建的 Worker 为确认的拦截写入带构建版本的操作终态证据。发布可将该事件与批准的桶和暂停意图一并签验。 [合规保留拦截的签名验收](../acceptance/bucket-setting.md#合规保留拦截的签名验收)
+
 ## 对象桶合规保留盘点
 
 执行 `cloud-manager migrate` 应用 `0368_bucket_retention`，升级 API、CLI、控制台和普通盘点控制器。完成对象桶盘点后，可登记 `kind=object-bucket-retention`、`region=global` 的定时计划，资源 ID 留空。计划沿用桶创建批次和地域校验、账号读取预算、分批续跑和凭据代次隔离。回退控制器前先停用并排空该计划。

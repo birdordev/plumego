@@ -619,7 +619,7 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 			if issue := releaseLoadBalancerTLSLifecycleIssue(c, op, verified, last); issue != "" {
 				return verified, issue
 			}
-			if issue := releaseBucketSettingLifecycleIssue(c, op, verified, last); issue != "" {
+			if issue := releaseBucketSettingLifecycleIssue(policy, c, op, verified, last); issue != "" {
 				return verified, issue
 			}
 			if c.InstanceResize != nil && (verified.resizeObservingEvent.Sequence == 0 || verified.approvalEvent.Sequence == 0 ||

@@ -217,6 +217,13 @@ type operationEventWrite struct {
 	preflight        OperationEventPreflightEvidence
 }
 
+func (s Store) preflightRejectionEvent(reason string) operationEventWrite {
+	if s.dispatchRevision == "" {
+		return operationEventWrite{}
+	}
+	return operationEventWrite{preflight: OperationEventPreflightEvidence{OutcomeReason: reason, WorkerRevision: s.dispatchRevision}}
+}
+
 func recordOperationEvent(ctx context.Context, tx *sql.Tx, id, status string, evidence operationEventWrite) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO cmp_instance_operation_events
 		(operation_id,status,dispatch_worker_revision,preflight_evidence_reason,preflight_worker_revision)

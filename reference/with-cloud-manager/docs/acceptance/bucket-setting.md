@@ -42,3 +42,17 @@ cloud-manager verify-bucket-setting lab storage OPERATION_ID > bucket-readback.j
 将 `bucket-readback.json` 作为该用例的 `raw_result` 原样归档并签名。`operations verify-release` 核对批准窗口内的构建、在线账本、审批到读回的事件顺序、桶身份、配置和回执。旧版对象桶成功用例需要补采证据并更新策略后才可通过当前门禁。 [签名归档通用步骤](release.md#目标环境操作发布证据)
 
 使用 `require_exact_rollout_coverage` 时，对象桶用例以账号、`global` 和动作为放量规则，厂商实际地域仍由 `bucket_setting.location` 核对。 [发布时核对完整启写范围](release.md#发布时核对完整启写范围)
+
+## 合规保留拦截的签名验收
+
+执行 `cloud-manager migrate` 应用 `0373_bucket_retention_preflight_evidence` 后再升级 API 和 Worker。在批准的沙箱使用已经启用版本控制且已配置对象锁或 WORM 的专用桶。申请暂停版本控制并独立审批。Worker 在读取合规保留后重新核对同一桶的创建时间和地域，再以 `bucket_versioning_retention_protected` 结束操作。候选提交的干净 Worker 构建会在同一事务保存带构建版本的终态证据。
+
+用例沿用上面的桶身份、实际地域、归属及凭据代次字段。将 `expected_status` 设为 `failed`，`expect_no_dispatch` 设为 `true`。在 `bucket_setting` 中填写 `current_state` 为 `enabled`、`target_state` 为 `suspended`，并设置 `receipt` 为 `absent`、`require_retention_block` 为 `true`。策略同时要求 API 和 Worker 的构建版本，并包含同厂商、账号、`global`、动作和协议版本下的成功用例。
+
+```sh
+cloud-manager operations events TENANT PROJECT OPERATION_ID --limit 50 > bucket-retention-events.json
+jq -e '.events[] | select(.status == "failed" and .preflight_evidence.outcome_reason == "bucket_versioning_retention_protected")' \
+  bucket-retention-events.json > bucket-retention-block.json
+```
+
+将 `bucket-retention-block.json` 作为该用例的 `raw_result`。待签和正式验签都核对独立审批、当前构建、桶及配置意图、终态指纹，以及线上事件中的零派发和无回执。权限不足、无法确认桶身份和厂商响应异常无法充当该证据。 [COS 对象锁限制](https://cloud.tencent.com/document/product/436/55293) · [OSS 对象级保留](https://www.alibabacloud.com/help/en/oss/user-guide/object-level-retention-policy-object-worm) · [OBS 版本控制限制](https://support.huaweicloud.com/intl/en-us/api-obs/obs_04_0038.html)

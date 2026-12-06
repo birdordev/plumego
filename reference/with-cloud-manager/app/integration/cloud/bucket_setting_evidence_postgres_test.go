@@ -16,7 +16,7 @@ import (
 	"with-cloud-manager/internal/operations"
 )
 
-func checkBucketSettingEvidence(t *testing.T, db *sql.DB, f *bucketFixture, op operations.Operation, profilePath string, transport http.RoundTripper, superseded string) {
+func checkBucketSettingEvidence(t *testing.T, db *sql.DB, f *bucketFixture, op operations.Operation, profilePath string, transport http.RoundTripper, superseded string) operations.BucketSettingEvidenceReport {
 	t.Helper()
 	const token = "fixture-bucket-setting-evidence-admin"
 	const ref = "fixture/snapshot-delete"
@@ -82,7 +82,7 @@ func checkBucketSettingEvidence(t *testing.T, db *sql.DB, f *bucketFixture, op o
 		t.Fatalf("厂商只读回查未生成匹配的证据，读取=%d，报告=%+v，错误=%v", n, report, err)
 	}
 	if superseded == "" {
-		return
+		return report
 	}
 	var old bytes.Buffer
 	before := calls
@@ -109,6 +109,7 @@ func checkBucketSettingEvidence(t *testing.T, db *sql.DB, f *bucketFixture, op o
 	if rejected, n, err := run(scope, token); err == nil || n != 1 || rejected.Version != 0 {
 		t.Fatal("采证撤权后继续访问厂商或发布报告")
 	}
+	return report
 }
 
 func bucketEvidenceIdentityRequest(r *http.Request) bool {

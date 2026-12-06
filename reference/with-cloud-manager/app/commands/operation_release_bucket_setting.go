@@ -10,18 +10,26 @@ import (
 
 type releaseBucketSettingCase struct {
 	operations.BucketSettingEvidenceIntent
-	Receipt string `json:"receipt"`
+	Receipt               string `json:"receipt"`
+	RequireRetentionBlock bool   `json:"require_retention_block,omitempty"`
 }
 
 func validReleaseBucketSettingCase(policy operationReleasePolicy, c operationReleaseCase) bool {
-	if operations.BucketSettingObservedReason(c.Action) == "" || c.ExpectedStatus != "succeeded" {
-		return c.BucketSetting == nil
-	}
 	setting := c.BucketSetting
-	return setting != nil && c.Target != nil && c.Target.ResourceKind == provider.ObjectBucket && c.Target.VolumeID == "" &&
-		c.Region == provider.ObjectBucketGlobalScope && c.ProviderAPIVersion == operations.BucketSettingEvidenceProtocol(c.Provider) &&
-		models.ValidRequestSegment(setting.Location) && setting.Valid(c.Provider, c.Action, c.Target.AssetID) &&
-		policy.RequireAPIRevision && policy.RequireWorkerRevision && (setting.Receipt == "native" || setting.Receipt == "absent")
+	if setting == nil {
+		return c.ExpectedStatus != "succeeded" || operations.BucketSettingObservedReason(c.Action) == ""
+	}
+	if c.Target == nil || c.Target.ResourceKind != provider.ObjectBucket || c.Target.VolumeID != "" ||
+		c.Region != provider.ObjectBucketGlobalScope || c.ProviderAPIVersion != operations.BucketSettingEvidenceProtocol(c.Provider) ||
+		!models.ValidRequestSegment(setting.Location) || !setting.Valid(c.Provider, c.Action, c.Target.AssetID) ||
+		!policy.RequireAPIRevision || !policy.RequireWorkerRevision {
+		return false
+	}
+	if setting.RequireRetentionBlock {
+		return c.Action == "set-bucket-versioning" && c.ExpectedStatus == "failed" && c.ExpectNoDispatch && setting.Receipt == "absent" &&
+			setting.Current == string(provider.BucketVersioningEnabled) && setting.Target == string(provider.BucketVersioningSuspended)
+	}
+	return c.ExpectedStatus == "succeeded" && (setting.Receipt == "native" || setting.Receipt == "absent")
 }
 
 func releaseSettingLifecycleOrdered(verified releaseVerifiedOperation, last operations.OperationEvent) bool {
@@ -30,9 +38,12 @@ func releaseSettingLifecycleOrdered(verified releaseVerifiedOperation, last oper
 		!approval.RecordedAt.After(dispatch.RecordedAt) && !dispatch.RecordedAt.After(observing.RecordedAt) && !observing.RecordedAt.After(last.RecordedAt)
 }
 
-func releaseBucketSettingLifecycleIssue(c operationReleaseCase, op operations.Operation, verified releaseVerifiedOperation, last operations.OperationEvent) string {
+func releaseBucketSettingLifecycleIssue(policy operationReleasePolicy, c operationReleaseCase, op operations.Operation, verified releaseVerifiedOperation, last operations.OperationEvent) string {
 	if c.BucketSetting == nil {
 		return ""
+	}
+	if c.BucketSetting.RequireRetentionBlock {
+		return releaseBucketRetentionBlockIssue(policy, op, verified.approvalEvent, last)
 	}
 	if !releaseSettingLifecycleOrdered(verified, last) {
 		return "bucket_setting_lifecycle_unverified"
@@ -43,11 +54,40 @@ func releaseBucketSettingLifecycleIssue(c operationReleaseCase, op operations.Op
 	return ""
 }
 
+func releaseBucketRetentionBlockIssue(policy operationReleasePolicy, op operations.Operation, approved, final operations.OperationEvent) string {
+	const reason = operations.BucketVersioningRetentionProtected
+	if op.OutcomeReason != reason {
+		return "bucket_retention_block_reason_unverified"
+	}
+	if approved.Sequence == 0 || final.Sequence <= approved.Sequence || final.RecordedAt.Before(approved.RecordedAt) ||
+		approved.CursorFingerprint != approved.CursorFingerprintFor(op.ID) {
+		return "bucket_retention_approval_unverified"
+	}
+	evidence := final.PreflightEvidence
+	if evidence == nil || evidence.OutcomeReason != reason || final.DispatchWorkerRevision != "" || final.PowerEvidence != nil ||
+		final.CursorFingerprint != final.CursorFingerprintFor(op.ID) {
+		return "bucket_retention_preflight_event_unverified"
+	}
+	if evidence.WorkerRevision != policy.Revision {
+		return "bucket_retention_worker_revision_unverified"
+	}
+	return ""
+}
+
 func releaseBucketSettingEvidenceIssue(archive releaseArchive, policy operationReleasePolicy, c operationReleaseCase, entry operationEvidenceRecord, verified releaseVerifiedOperation) string {
 	op := verified.operation
 	intent := c.BucketSetting.BucketSettingEvidenceIntent
 	if op.BucketSettingEvidenceIntent() != intent {
 		return "bucket_setting_intent_mismatch"
+	}
+	if c.BucketSetting.RequireRetentionBlock {
+		var archived operations.OperationEvent
+		data, ok := archive.readVerifiedWithin(entry.RawResult, 64<<10)
+		if !ok || !models.DecodeUniqueJSONObject(data, &archived, true) || archived.PowerEvidence != nil ||
+			archived.CursorFingerprint != verified.terminalEvent.CursorFingerprint || archived.CursorFingerprint != archived.CursorFingerprintFor(op.ID) {
+			return "bucket_retention_artifact_unverified"
+		}
+		return ""
 	}
 	if op.OutcomeReason != operations.BucketSettingObservedReason(c.Action) {
 		return "bucket_setting_readback_unverified"

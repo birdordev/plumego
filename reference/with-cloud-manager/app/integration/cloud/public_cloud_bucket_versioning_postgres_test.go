@@ -20,6 +20,7 @@ import (
 	cloudmanager "with-cloud-manager/app"
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbtest"
@@ -32,6 +33,7 @@ import (
 
 const bucketVersionActor = "fixture-bucket-versioning-operator"
 const bucketVersionApprover = "fixture-bucket-versioning-approver"
+const bucketMutationFixtureRevision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func TestAcceptancePublicCloudBucketVersioningChange(t *testing.T) {
 	for _, f := range bucketMutationFixtures() {
@@ -127,7 +129,10 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewTLSServer(app)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(models.BuildRevisionHeader, bucketMutationFixtureRevision)
+		app.ServeHTTP(w, r)
+	}))
 	t.Cleanup(server.Close)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	approve := func(op operations.Operation) {
@@ -168,7 +173,7 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 		done.BucketVersioningIntent.Target != provider.BucketVersioningEnabled || done.ProviderRequestID == "" {
 		t.Fatalf("incomplete enable: %+v writes=%d", done, writes.Load())
 	}
-	checkBucketSettingEvidence(t, db, f, done, profile, transport, "")
+	successEvidence := checkBucketSettingEvidence(t, db, f, done, profile, transport, "")
 	f.retentionMode.Store(fixtureRetentionAbsent)
 
 	suspend := enable
@@ -178,7 +183,7 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 		approve(op)
 		return wait(op, "failed")
 	})
-	checkBucketRetentionVersioningGuard(t, db, f, &writes, func(key string) operations.Operation {
+	checkBucketRetentionVersioningGuard(t, db, server, f, &writes, done, successEvidence, func(key string) operations.Operation {
 		op := submit("project", key, "1", suspend, http.StatusAccepted)
 		approve(op)
 		return wait(op, "failed")
@@ -310,7 +315,7 @@ func startBucketMutationFixtureWorker(t *testing.T, db *sql.DB, profile, setting
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	stopped := make(chan error, 1)
-	store := operations.NewStore(workerDB).WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
+	store := operations.NewStore(workerDB).WithDispatchRevision(bucketMutationFixtureRevision).WithReadBudgetConnector(func(ctx context.Context, binding identity.CloudAccountBinding, beforeRead func(context.Context, bool) error) (provider.InstanceOperator, error) {
 		return cloud.ConnectPublicCloudOperatorWithReadBudget(ctx, binding, profile, workerTransport, beforeRead)
 	})
 	go func() {
