@@ -68,7 +68,7 @@ func TestAcceptanceLiveKubernetesSiteNodeDrain(t *testing.T) {
 	if !preview.Cordoned || forecast.AfterCordonFingerprint == "" || preview.Fingerprint != forecast.AfterCordonFingerprint {
 		t.Fatal("live drain preflight did not match the forecast")
 	}
-	op := submitLiveDrain(t, site, config.IdentityUID, current.Snapshot, preview, original)
+	op := submitLiveDrain(t, site, config.IdentityUID, current.Snapshot, "live-node-drain", preview, original)
 	waitNodeDrainStep(t, site.db, op.ID, 1, "pending", 1)
 	stop()
 	assertLiveDrainDeferral(t, site, reader, evictionWire, op.ID, original)
@@ -80,7 +80,7 @@ func TestAcceptanceLiveKubernetesSiteNodeDrain(t *testing.T) {
 	workload := waitLiveDeploymentReady(t, reader, 2)
 	waitLiveDrainBudget(t, policyReader, 2, 1)
 	assertLiveDrainRelocated(t, reader, original.UID)
-	drainProof := readLiveDrainEvidence(t, site, fixture.GitVersion, op.ID, preview)
+	drainProof := readLiveDrainEvidence(t, site, fixture.GitVersion, op.ID, preview, 2)
 	drainCapture := release.captureNodeDrain(t, site, drainProof)
 	if drainProof.Lifecycle.Approval.RecordedAt.Before(cordonProof.CheckedAt) {
 		t.Fatal("drain approval preceded cordon evidence")
@@ -149,14 +149,14 @@ func assertLiveDrainBlocked(t *testing.T, preview provider.NodeDrainPreview, ori
 	}
 }
 
-func submitLiveDrain(t *testing.T, site siteWriteFixture, cluster, snapshot string, preview provider.NodeDrainPreview,
+func submitLiveDrain(t *testing.T, site siteWriteFixture, cluster, snapshot, key string, preview provider.NodeDrainPreview,
 	original liveDrainPod,
 ) operations.Operation {
 	t.Helper()
 	input := operations.NodeDrainInput{Account: localKubeAccount, Region: localKubeSite, AssetID: cluster, Snapshot: snapshot,
 		Fingerprint: preview.Fingerprint, NodeDrainTarget: preview.Node,
 		Pods: []operations.NodeDrainPodRef{{Namespace: liveKubernetesNamespace, Name: original.Name, UID: original.UID}}}
-	op := submitSiteWorkloadOperation(t, site.api, siteDrainPath, "live-node-drain", site.version, input, http.StatusAccepted)
+	op := submitSiteWorkloadOperation(t, site.api, siteDrainPath, key, site.version, input, http.StatusAccepted)
 	approveSiteWorkload(t, site.api, op.ID, summaryAdmin, http.StatusForbidden)
 	approveSiteWorkload(t, site.api, op.ID, siteReviewerToken, http.StatusOK)
 	return op
@@ -177,7 +177,7 @@ func assertLiveDrainDeferral(t *testing.T, site siteWriteFixture, reader liveKub
 	}
 }
 
-func readLiveDrainEvidence(t *testing.T, site siteWriteFixture, version, operation string, preview provider.NodeDrainPreview) operations.NodeDrainEvidenceReport {
+func readLiveDrainEvidence(t *testing.T, site siteWriteFixture, version, operation string, preview provider.NodeDrainPreview, sends int) operations.NodeDrainEvidenceReport {
 	t.Helper()
 	var output bytes.Buffer
 	store := operations.NewStore(site.db)
@@ -195,7 +195,7 @@ func readLiveDrainEvidence(t *testing.T, site siteWriteFixture, version, operati
 	if err := json.Unmarshal(output.Bytes(), &report); err != nil || !report.Passed || report.Plan.Fingerprint != preview.Fingerprint ||
 		report.KubernetesGitVersion != version || !report.Lifecycle.Valid(operation) || report.Observation == nil ||
 		!report.Observation.Matches(preview.Node) || len(report.Steps) != 1 || report.Steps[0].UID != preview.Pods[0].UID ||
-		report.Steps[0].Sends != 2 || report.Steps[0].Phase != "absent" {
+		report.Steps[0].Sends != sends || report.Steps[0].Phase != "absent" {
 		t.Fatalf("invalid live node drain evidence: %v", err)
 	}
 	return report

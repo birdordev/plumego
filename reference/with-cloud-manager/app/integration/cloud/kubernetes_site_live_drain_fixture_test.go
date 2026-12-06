@@ -16,8 +16,8 @@ import (
 const liveDrainPodsPath = "/api/v1/namespaces/" + liveKubernetesNamespace + "/pods"
 
 type liveDrainPod struct {
-	Name, UID, Node string
-	Ready           bool
+	Name, UID, Node, Phase string
+	Ready                  bool
 }
 
 func readLiveDrainPods(t *testing.T, reader liveKubernetesReader) []liveDrainPod {
@@ -32,6 +32,7 @@ func readLiveDrainPods(t *testing.T, reader liveKubernetesReader) []liveDrainPod
 				Node string `json:"nodeName"`
 			} `json:"spec"`
 			Status struct {
+				Phase      string `json:"phase"`
 				Conditions []struct {
 					Type, Status string
 				} `json:"conditions"`
@@ -44,7 +45,7 @@ func readLiveDrainPods(t *testing.T, reader liveKubernetesReader) []liveDrainPod
 	}
 	pods := make([]liveDrainPod, 0, len(list.Items))
 	for _, item := range list.Items {
-		pod := liveDrainPod{Name: item.Metadata.Name, UID: item.Metadata.UID, Node: item.Spec.Node}
+		pod := liveDrainPod{Name: item.Metadata.Name, UID: item.Metadata.UID, Node: item.Spec.Node, Phase: item.Status.Phase}
 		for _, condition := range item.Status.Conditions {
 			if condition.Type == "Ready" {
 				pod.Ready = condition.Status == "True"

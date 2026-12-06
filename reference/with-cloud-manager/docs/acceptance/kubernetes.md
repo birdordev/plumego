@@ -346,6 +346,26 @@ CLOUD_MANAGER_TEST_KUBERNETES_SITE_FIXTURE=/path/to/private-fixture.json \
 
 联合签名回归还需要一个有干净 Git 构建元数据的候选程序。在干净工作区构建 `cloud-manager`，将其绝对路径设置为 `CLOUD_MANAGER_TEST_NODE_MAINTENANCE_RELEASE_BINARY`，再运行同一测试。测试使用该程序启动独立 API、Worker 和只读采证命令，经实际项目 API 读取 PostgreSQL 账本，生成待签归档并执行 Ed25519 验签。最后改写已签的驱逐报告，确认门禁拒绝通过并指明驱逐步骤。临时签名密钥和归档由测试清理。
 
+### 验证未就绪 Pod 的中断预算策略
+
+为这个用例单独准备双节点临时集群，沿用上述三份清单、身份配置和专用 PostgreSQL。再应用 [单 PDB 策略变更权限](../../app/integration/cloud/testdata/kubernetes-site-unhealthy-drain.yaml)，它只允许验收用 `scale-writer` 修改 `acceptance-scale` 的 PDB。保留 PDB 默认策略和 `minAvailable: 1`。
+
+使用临时集群的专用 kubeconfig。先让目标节点退出调度候选，再给 Deployment 设置就绪门。等源节点上只剩一个 `Running` 且 `Ready=False` 的副本，确认两节点均已注册后，禁用源节点调度并让目标节点重新参与调度。
+
+```sh
+kubectl_live cordon cmp-k3s-acceptance-target
+kubectl_live -n cmp-k3s-acceptance patch deployment acceptance-scale --type merge \
+  -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null},"template":{"spec":{"readinessGates":[{"conditionType":"acceptance.plumego.dev/ready"}]}}}}'
+kubectl_live -n cmp-k3s-acceptance get pods -l app=acceptance-scale -o wide
+# 确认带就绪门的唯一副本已稳定在源节点后再执行以下命令。
+kubectl_live cordon cmp-k3s-acceptance-node
+kubectl_live uncordon cmp-k3s-acceptance-target
+CLOUD_MANAGER_TEST_KUBERNETES_UNHEALTHY_DRAIN_FIXTURE=/path/to/private-fixture.json \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceLiveKubernetesSiteUnhealthyPodDrain$'
+```
+
+测试先以原 Pod UID 执行真实 Eviction dry-run 并取得 429，再用限权身份将 PDB 切换到 `AlwaysAllow`。新旧预检引用同一个 Pod UID 和节点快照，审批指纹随判定变化。旧审批以 `node_drain_plan_changed` 结案且零派发，新审批只发送一次驱逐。最终核对原 UID 消失、替代 Pod 到达目标节点、中断额度仍为零，以及项目范围内的只读证据。完成后销毁专用集群和私有配置。 [Kubernetes PDB 策略](https://kubernetes.io/docs/tasks/run-application/configure-pdb/#unhealthy-pod-eviction-policy)
+
 ### 采集部署版本的联合证据
 
 在发布策略的顶层填写 `node_maintenance`。每组引用 `cases` 中的三条成功用例，名称和用例在联合验收中只能使用一次。
