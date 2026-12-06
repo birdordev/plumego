@@ -25,29 +25,29 @@ import (
 )
 
 func TestAcceptanceAlibabaDatabaseRecovery(t *testing.T) {
-	runAlibabaDatabaseRecoveryCases(t, false)
+	runAlibabaDatabaseRecoveryCases(t, recoveryNoGuard)
 }
 
-func runAlibabaDatabaseRecoveryCases(t *testing.T, checkSendGuard bool) {
+func runAlibabaDatabaseRecoveryCases(t *testing.T, guard databaseRecoveryGuard) {
 	t.Helper()
-	t.Run("mysql/point-in-time", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "MySQL", "Basic", false, checkSendGuard) })
-	t.Run("mysql/backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "MySQL", "Basic", true, checkSendGuard) })
-	t.Run("postgresql/basic-backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "Basic", true, checkSendGuard) })
+	t.Run("mysql/point-in-time", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "MySQL", "Basic", false, guard) })
+	t.Run("mysql/backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "MySQL", "Basic", true, guard) })
+	t.Run("postgresql/basic-backup", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "PostgreSQL", "Basic", true, guard) })
 	t.Run("postgresql/ha-backup", func(t *testing.T) {
-		checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", true, checkSendGuard)
+		checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", true, guard)
 	})
 	t.Run("postgresql/ha-point-in-time", func(t *testing.T) {
-		checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", false, checkSendGuard)
+		checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", false, guard)
 	})
-	t.Run("sqlserver/basic-snapshot", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "SQLServer", "Basic", true, checkSendGuard) })
+	t.Run("sqlserver/basic-snapshot", func(t *testing.T) { checkAlibabaDatabaseRecovery(t, "SQLServer", "Basic", true, guard) })
 	t.Run("sqlserver/ha-physical", func(t *testing.T) {
-		checkAlibabaDatabaseRecovery(t, "SQLServer", "HighAvailability", true, checkSendGuard)
+		checkAlibabaDatabaseRecovery(t, "SQLServer", "HighAvailability", true, guard)
 	})
 }
 
-func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBackup, checkSendGuard bool) {
+func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBackup bool, guard databaseRecoveryGuard) {
 	t.Helper()
-	if checkSendGuard {
+	if guard != recoveryNoGuard {
 		t.Parallel()
 	}
 	ctx, db := t.Context(), dbtest.Open(t)
@@ -128,7 +128,11 @@ func checkAlibabaDatabaseRecovery(t *testing.T, engine, category string, fromBac
 	if fromBackup {
 		selectDatabaseRecoveryBackup(t, assets, assetKey, client, &input, f.backupID)
 	}
-	if checkSendGuard {
+	if guard == recoverySettlementGuard {
+		verifyDatabaseRecoverySettlementGuard(t, db, input, cfg, transport, f.writes.Load, func(id string) { f.token.Store(id) }, f.target)
+		return
+	}
+	if guard == recoverySendGuard {
 		verifyDatabaseRecoveryWriteBlocked(t, db, input, cloudDispatchFixtureConnector(cfg, transport), f.writes.Load,
 			func(id string) { f.token.Store(id) }, false)
 		return

@@ -18,6 +18,7 @@ platform:
   tenant-organizations: tenant-scoped-hierarchy-and-project-placement-with-revision-and-transactional-audit
   priority-cloud-database-backups: credential-fenced-instance-snapshot-with-scope-and-pagination-evidence
   priority-cloud-database-restore-windows: provider-reported-utc-windows-with-credential-fenced-project-read
+  priority-cloud-new-database-recovery-placement: approval-bound-network-ownership-revisions-checked-during-observation-and-atomic-settlement
   priority-cloud-database-observation-schedules: independent-instance-backup-and-restore-window-plans-with-account-cooldown-and-fenced-publication
   priority-cloud-database-protection-report: project-visible-backup-and-restore-evidence-freshness-with-schedule-status-and-keyset-pagination
   priority-cloud-database-protection-alerts: per-owned-instance-backup-and-restore-coverage-alerts-from-enabled-schedules-and-transactional-notification

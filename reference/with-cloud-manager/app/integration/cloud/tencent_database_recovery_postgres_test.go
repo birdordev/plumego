@@ -22,18 +22,18 @@ import (
 )
 
 func TestAcceptanceTencentDatabaseRecovery(t *testing.T) {
-	runTencentDatabaseRecoveryCases(t, false)
+	runTencentDatabaseRecoveryCases(t, recoveryNoGuard)
 }
 
-func runTencentDatabaseRecoveryCases(t *testing.T, checkSendGuard bool) {
+func runTencentDatabaseRecoveryCases(t *testing.T, guard databaseRecoveryGuard) {
 	t.Helper()
-	t.Run("point-in-time", func(t *testing.T) { checkTencentDatabaseRecovery(t, false, checkSendGuard) })
-	t.Run("backup", func(t *testing.T) { checkTencentDatabaseRecovery(t, true, checkSendGuard) })
+	t.Run("point-in-time", func(t *testing.T) { checkTencentDatabaseRecovery(t, false, guard) })
+	t.Run("backup", func(t *testing.T) { checkTencentDatabaseRecovery(t, true, guard) })
 }
 
-func checkTencentDatabaseRecovery(t *testing.T, fromBackup, checkSendGuard bool) {
+func checkTencentDatabaseRecovery(t *testing.T, fromBackup bool, guard databaseRecoveryGuard) {
 	t.Helper()
-	if checkSendGuard {
+	if guard != recoveryNoGuard {
 		t.Parallel()
 	}
 	ctx, db := t.Context(), dbtest.Open(t)
@@ -88,7 +88,11 @@ func checkTencentDatabaseRecovery(t *testing.T, fromBackup, checkSendGuard bool)
 	if fromBackup {
 		selectDatabaseRecoveryBackup(t, assets, key, client, &input, "9007199254740993")
 	}
-	if checkSendGuard {
+	if guard == recoverySettlementGuard {
+		verifyDatabaseRecoverySettlementGuard(t, db, input, cfg, transport, f.writes.Load, func(id string) { f.operation.Store(id) }, tencentRecoveryTarget)
+		return
+	}
+	if guard == recoverySendGuard {
 		verifyDatabaseRecoveryWriteBlocked(t, db, input, cloudDispatchFixtureConnector(cfg, transport), f.writes.Load,
 			func(id string) { f.operation.Store(id) }, false)
 		if f.dryRuns.Load() != 1 {

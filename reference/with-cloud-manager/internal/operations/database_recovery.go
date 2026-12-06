@@ -192,7 +192,7 @@ func (s Store) SubmitDatabaseRecovery(ctx context.Context, token string, scope i
 				var destinationScope int64
 				var err error
 				if input.DestinationID == "" {
-					revisions, err = inventory.CheckDatabaseRecoveryPlacement(ctx, tx, actor, input.Account, input.Region, target, input.DatabaseRecovery)
+					revisions, err = inventory.CheckDatabaseRecoveryPlacement(ctx, tx, actor, input.Account, input.Region, target, input.DatabaseRecovery, true)
 				} else {
 					destinationScope, err = checkExistingDatabaseRecoveryDestination(ctx, tx, actor, input.Account, input.Region, target, input.DatabaseRecovery, true)
 				}
@@ -266,11 +266,11 @@ func checkDatabaseRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	if err := lockOwnedCreationAccount(ctx, tx, w.actor, w.Account); err != nil {
 		return err
 	}
+	actor := w.actor
+	if !beforeWrite && observer.principal != "" {
+		actor.Principal = observer.principal
+	}
 	if w.databaseRecovery.DestinationID != "" {
-		actor := w.actor
-		if !beforeWrite && observer.principal != "" {
-			actor.Principal = observer.principal
-		}
 		destinationScope, err := checkExistingDatabaseRecoveryDestination(ctx, tx, actor, w.Account, w.Region, target, w.databaseRecovery, beforeWrite)
 		if err != nil {
 			return err
@@ -283,10 +283,7 @@ func checkDatabaseRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 		}
 		return nil
 	}
-	if !beforeWrite {
-		return nil
-	}
-	if w.databaseRecovery.BackupID != "" {
+	if beforeWrite && w.databaseRecovery.BackupID != "" {
 		if err := inventory.CheckDatabaseRecoveryBackup(ctx, tx, target, w.databaseRecovery, time.Time{}); err != nil {
 			return err
 		}
@@ -295,7 +292,7 @@ func checkDatabaseRecovery(ctx context.Context, tx *sql.Tx, w *work) error {
 	if err := json.Unmarshal(encodedRevisions, &expected); err != nil {
 		return err
 	}
-	revisions, err := inventory.CheckDatabaseRecoveryPlacement(ctx, tx, w.actor, w.Account, w.Region, target, w.databaseRecovery)
+	revisions, err := inventory.CheckDatabaseRecoveryPlacement(ctx, tx, actor, w.Account, w.Region, target, w.databaseRecovery, beforeWrite)
 	if err == nil && revisions != expected {
 		return identity.ErrAccountStale
 	}
@@ -354,8 +351,12 @@ func (s Store) confirmDatabaseRecovery(ctx context.Context, task mq.Task, w work
 		if err != nil {
 			return err
 		}
-		if err := checkDatabaseRecovery(ctx, tx, &w); err != nil {
+		current := w
+		if err := checkDatabaseRecovery(ctx, tx, &current); err != nil {
 			return err
+		}
+		if !current.databaseRecovery.Equal(w.databaseRecovery) || current.network.resourceID != w.network.resourceID {
+			return ErrConflict
 		}
 		if w.databaseRecovery.DestinationID != "" {
 			if w.databaseRecovery.DestinationID != object.ID || w.network.resourceID != object.ID ||

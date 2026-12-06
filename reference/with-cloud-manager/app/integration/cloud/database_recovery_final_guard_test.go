@@ -9,11 +9,19 @@ import (
 	"with-cloud-manager/internal/operations"
 )
 
+type databaseRecoveryGuard uint8
+
+const (
+	recoveryNoGuard databaseRecoveryGuard = iota
+	recoverySendGuard
+	recoverySettlementGuard
+)
+
 func TestAcceptanceDatabaseRecoveryRejectsLateChanges(t *testing.T) {
-	t.Run("tencent-mysql", func(t *testing.T) { runTencentDatabaseRecoveryCases(t, true) })
+	t.Run("tencent-mysql", func(t *testing.T) { runTencentDatabaseRecoveryCases(t, recoverySendGuard) })
 	t.Run("tencent-postgresql", func(t *testing.T) { runTencentPostgresRecoveryCases(t, true) })
-	t.Run("alibaba-rds", func(t *testing.T) { runAlibabaDatabaseRecoveryCases(t, true) })
-	t.Run("huawei-rds", func(t *testing.T) { runHuaweiDatabaseRecoveryCases(t, true) })
+	t.Run("alibaba-rds", func(t *testing.T) { runAlibabaDatabaseRecoveryCases(t, recoverySendGuard) })
+	t.Run("huawei-rds", func(t *testing.T) { runHuaweiDatabaseRecoveryCases(t, recoverySendGuard) })
 }
 
 func verifyDatabaseRecoveryWriteBlocked(t *testing.T, db *sql.DB, input operations.DatabaseRecoveryInput,

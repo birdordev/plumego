@@ -30,20 +30,20 @@ const recoveryActor, recoveryReviewer = "fixture-database-recovery-operator", "f
 const recoveryRoute = "/v1/tenants/tenant/projects/project/databases/recover"
 
 func TestAcceptanceHuaweiDatabaseRecovery(t *testing.T) {
-	runHuaweiDatabaseRecoveryCases(t, false)
+	runHuaweiDatabaseRecoveryCases(t, recoveryNoGuard)
 }
 
-func runHuaweiDatabaseRecoveryCases(t *testing.T, checkSendGuard bool) {
+func runHuaweiDatabaseRecoveryCases(t *testing.T, guard databaseRecoveryGuard) {
 	t.Helper()
 	for _, engine := range []string{"mysql", "postgresql", "sqlserver"} {
-		t.Run(engine+"/point-in-time", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, engine, false, checkSendGuard) })
-		t.Run(engine+"/backup", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, engine, true, checkSendGuard) })
+		t.Run(engine+"/point-in-time", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, engine, false, guard) })
+		t.Run(engine+"/backup", func(t *testing.T) { checkHuaweiDatabaseRecovery(t, engine, true, guard) })
 	}
 }
 
-func checkHuaweiDatabaseRecovery(t *testing.T, engine string, fromBackup, checkSendGuard bool) {
+func checkHuaweiDatabaseRecovery(t *testing.T, engine string, fromBackup bool, guard databaseRecoveryGuard) {
 	t.Helper()
-	if checkSendGuard {
+	if guard != recoveryNoGuard {
 		t.Parallel()
 	}
 	ctx, db := t.Context(), dbtest.Open(t)
@@ -117,7 +117,11 @@ func checkHuaweiDatabaseRecovery(t *testing.T, engine string, fromBackup, checkS
 	if fromBackup {
 		selectDatabaseRecoveryBackup(t, assets, assetKey, client, &input, f.backupID)
 	}
-	if checkSendGuard {
+	if guard == recoverySettlementGuard {
+		verifyDatabaseRecoverySettlementGuard(t, db, input, profile(true), transport, f.writes.Load, nil, f.targetID)
+		return
+	}
+	if guard == recoverySendGuard {
 		verifyDatabaseRecoveryWriteBlocked(t, db, input, cloudDispatchFixtureConnector(profile(true), transport), f.writes.Load, nil, false)
 		return
 	}

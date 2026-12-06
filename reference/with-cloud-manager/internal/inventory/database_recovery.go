@@ -68,7 +68,7 @@ func CheckDatabaseRecoveryBackup(ctx context.Context, tx *sql.Tx, target Mutatio
 }
 
 func CheckDatabaseRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
-	source MutationTarget, spec provider.DatabaseRecovery) ([3]int64, error) {
+	source MutationTarget, spec provider.DatabaseRecovery, beforeWrite bool) ([3]int64, error) {
 	var revisions [3]int64
 	var sourceVPC string
 	var db provider.DatabaseDetails
@@ -85,7 +85,7 @@ func CheckDatabaseRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor ident
 	}
 	return checkRecoveryPlacement(ctx, tx, actor, account, region, source, provider.CacheRecoveryPlacement{
 		VPC: spec.VPC, Subnet: spec.Subnet, SecurityGroup: spec.SecurityGroup, Zone: spec.Zone,
-	}, ResolveNetworkMutation)
+	}, beforeWrite)
 }
 
 func CheckCacheRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
@@ -102,17 +102,16 @@ func CheckCacheRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity
 	if err != nil {
 		return [3]int64{}, err
 	}
+	return checkRecoveryPlacement(ctx, tx, actor, account, region, source, spec.CacheRecoveryPlacement, beforeWrite)
+}
+
+func checkRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
+	source MutationTarget, spec provider.CacheRecoveryPlacement, beforeWrite bool,
+) ([3]int64, error) {
 	resolve := ResolveNetworkObservation
 	if beforeWrite {
 		resolve = ResolveNetworkMutation
 	}
-	return checkRecoveryPlacement(ctx, tx, actor, account, region, source, spec.CacheRecoveryPlacement, resolve)
-}
-
-func checkRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
-	source MutationTarget, spec provider.CacheRecoveryPlacement,
-	resolve func(context.Context, *sql.Tx, identity.Scope, string, string, string, provider.Kind) (MutationTarget, error),
-) ([3]int64, error) {
 	var revisions [3]int64
 	for i, dep := range []struct {
 		kind provider.Kind
