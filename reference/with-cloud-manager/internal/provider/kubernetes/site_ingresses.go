@@ -87,6 +87,11 @@ func (s *Site) ReadClusterIngresses(ctx context.Context, scope provider.Scope, c
 		}
 		serviceCount += serviceReads
 	}
+	if s.config.ObserveIngressClasses {
+		if err := s.observeIngressClasses(ctx, budget, items); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.checkIdentity(ctx); err != nil {
 		return nil, err
 	}

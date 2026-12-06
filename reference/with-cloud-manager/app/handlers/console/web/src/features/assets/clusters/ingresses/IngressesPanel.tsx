@@ -3,6 +3,7 @@ import { formatNumber } from '@/shared/display/number'
 import { translate } from '@/shared/i18n/runtime'
 import { ClusterSnapshotPanel } from '../ClusterSnapshotPanel'
 import { clusterSnapshotReader, type ClusterAsset } from '../snapshot'
+import { IngressClass } from './IngressClass'
 import { IngressRoutes } from './IngressRoutes'
 import { ingressPageSchema, type ClusterIngress } from './schema'
 
@@ -13,7 +14,7 @@ function ingressRow(ingress: ClusterIngress) {
     key: ingress.uid,
     cells: [
       <>{ingress.name}<span className="minor">{ingress.namespace}</span></>,
-      ingress.class_name,
+      <IngressClass ingress={ingress} />,
       ingress.tls_configured ? <>
         {translate('kubernetes.ingresses.tls')}
         {!!ingress.tls_hosts?.length && <span className="minor">{ingress.tls_hosts.join(', ')}</span>}

@@ -29,14 +29,15 @@ type ClusterIngressReader interface {
 }
 
 type ClusterIngress struct {
-	UID                   string         `json:"uid"`
-	Namespace             string         `json:"namespace"`
-	Name                  string         `json:"name"`
-	ClassName             string         `json:"class_name,omitempty"`
-	TLSConfigured         bool           `json:"tls_configured"`
-	TLSHosts              []string       `json:"tls_hosts,omitempty"`
-	LoadBalancerAddresses int            `json:"load_balancer_ingress_count"`
-	Routes                []IngressRoute `json:"routes"`
+	UID                   string                   `json:"uid"`
+	Namespace             string                   `json:"namespace"`
+	Name                  string                   `json:"name"`
+	ClassName             string                   `json:"class_name,omitempty"`
+	ClassObservation      *IngressClassObservation `json:"class_observation,omitempty"`
+	TLSConfigured         bool                     `json:"tls_configured"`
+	TLSHosts              []string                 `json:"tls_hosts,omitempty"`
+	LoadBalancerAddresses int                      `json:"load_balancer_ingress_count"`
+	Routes                []IngressRoute           `json:"routes"`
 }
 
 type IngressRoute struct {
@@ -98,6 +99,7 @@ func NormalizeClusterIngresses(items []ClusterIngress) error {
 func (i ClusterIngress) valid() bool {
 	if !ValidWorkloadUID(i.UID) || !ValidWorkloadNamespace(i.Namespace) || !ValidWorkloadName(i.Name) ||
 		(i.ClassName != "" && !ValidWorkloadName(i.ClassName)) ||
+		(i.ClassObservation != nil && (i.ClassName == "" || !i.ClassObservation.Valid())) ||
 		i.LoadBalancerAddresses < 0 || i.LoadBalancerAddresses > MaxServicePublishedAddresses ||
 		len(i.TLSHosts) > MaxIngressTLSHosts || (!i.TLSConfigured && len(i.TLSHosts) != 0) || i.Routes == nil || len(i.Routes) > MaxIngressRoutes {
 		return false

@@ -37,8 +37,12 @@ func ClusterIngressesOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op 
 	}}
 	item := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"uid": openapi.String, "namespace": openapi.String, "name": openapi.String, "class_name": openapi.String,
+		"class_observation": {Type: "object", Properties: map[string]openapi.Schema{
+			"state": openapi.String, "uid": openapi.String, "controller": openapi.String,
+			"default": openapi.Boolean, "parameters_scope": openapi.String,
+		}},
 		"tls_configured": openapi.Boolean, "tls_hosts": {Type: "array", Items: &host},
 		"load_balancer_ingress_count": openapi.Integer, "routes": {Type: "array", Items: &route},
 	}}
-	return clusterSnapshotOpenAPI("readProjectClusterIngresses", "ingress routes and their Service port observations", "ingresses", item, readAuth)
+	return clusterSnapshotOpenAPI("readProjectClusterIngresses", "ingress class and route observations", "ingresses", item, readAuth)
 }

@@ -193,6 +193,8 @@ cloud-manager assets cluster-services TENANT PROJECT CLUSTER_UID \
 
 从集群的「查看入口路由」展开配置的主机、路径、匹配方式和默认后端。快照保留入口类、TLS 是否配置及其主机、负载均衡入口地址数，以及同命名空间的 Service 或资源引用。资源引用只展示元数据。TLS Secret 名称、Ingress 标注、实际地址与 ExternalName 域名均留在站点。
 
+在站点私有配置中设置 `"observe_ingress_classes": true`，即可核验入口引用的类。为 `ingress_reader` 的身份增加集群级 `networking.k8s.io` `ingressclasses` 的 `get` 权限。可以用 RBAC `resourceNames` 约束允许读取的具体类。每轮只读取允许命名空间内入口显式引用的类，同一个类只读取一次。启用后，API、CLI 和控制台会区分已核验的类和已缺失的类。已核验的类包含 UID、控制器标识、默认类标记和参数作用域。控制器标识来自类的配置。默认标记适用于新建入口。参数对象、参数名称和参数命名空间留在站点。拒绝访问、限流和响应错配保留上次完整快照。 [IngressClass API](https://kubernetes.io/docs/reference/kubernetes-api/networking/ingress-class-v1/) · [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+
 Service 引用按名称或数值核对 Service 的 TCP 端口，再按当前 Service UID 及解析后的端口名称统计 EndpointSlice。找不到 Service 或 TCP 端口、ExternalName、端点关联未通过核验和未报告就绪地址分别展示。状态来自本轮 API 读取。启用 `publishNotReadyAddresses` 的 Service 会单列提示。单轮接受最多 512 个 Ingress、2,048 条路由、512 个 Service、1,024 个 EndpointSlice 及 32,768 条参与统计的地址和端口关联。每个 Ingress 最多 128 条路由及 128 个 TLS 主机。越界资源、权限错误、超限及同一列表分页不一致时保留上次完整快照。 [Kubernetes Ingress 配置](https://kubernetes.io/docs/concepts/services-networking/ingress/)
 
 项目 API 为 `GET /v1/tenants/{tenant}/projects/{project}/assets/kubernetes-clusters/{asset}/ingresses?account=ACCOUNT&region=SITE`。续页应携带首页的快照 ID 与 `next_offset`，快照换代返回 409。可在「机房与本地集群」查看盘点新鲜度。限制命名空间或权限后应推进账号凭据代次并更新读取文件，旧代次的数据会停止展示。

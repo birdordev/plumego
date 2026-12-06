@@ -197,6 +197,7 @@ platform:
   kubernetes-service-account-binding: optional-apiserver-verified-account-name-and-uid-with-independent-reader-and-writer-roles
   management-site-endpoint-networks: optional-cidr-guarded-redfish-and-kubernetes-dialing-with-original-tls-hostname
   standalone-kubernetes-site-ingresses: scoped-ingress-routes-and-tls-metadata-with-service-uid-and-port-bound-endpoint-observation
+  standalone-kubernetes-site-ingress-classes: opt-in-referenced-class-identity-and-controller-observation-with-exact-name-read-authorization
   standalone-kubernetes-site-volume-snapshots: namespaced-csi-snapshots-with-verified-content-backreferences-and-owner-scoped-publication
   standalone-kubernetes-site-storage-classes: owner-scoped-versioned-provisioning-policy-snapshot-with-independent-reader
   standalone-kubernetes-site-network-policies: owner-scoped-per-direction-rule-and-peer-projections-with-versioned-snapshots

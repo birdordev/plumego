@@ -3,6 +3,16 @@ import { serviceEndpointsSchema } from '../services/schema'
 import { snapshotMetaSchema } from '../snapshot'
 
 const name = z.string().min(1).max(253)
+const classObservation = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('missing') }),
+  z.object({
+    state: z.literal('resolved'),
+    uid: z.string().min(1).max(128),
+    controller: z.string().min(1).max(250),
+    default: z.boolean(),
+    parameters_scope: z.enum(['Cluster', 'Namespace']).optional(),
+  }),
+])
 const backend = z.object({
   name,
   port_name: z.string().min(1).max(63).optional(),
@@ -28,6 +38,7 @@ const ingress = z.object({
   namespace: z.string().min(1).max(63),
   name,
   class_name: name.optional(),
+  class_observation: classObservation.optional(),
   tls_configured: z.boolean(),
   tls_hosts: z.array(name).max(128).optional(),
   load_balancer_ingress_count: z.number().int().min(0).max(128),

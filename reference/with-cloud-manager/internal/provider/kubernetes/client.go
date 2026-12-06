@@ -32,6 +32,7 @@ type Config struct {
 	IdentityNamespace       string                 `json:"identity_namespace"`
 	IdentityUID             string                 `json:"identity_uid"`
 	Namespaces              []string               `json:"namespaces"`
+	ObserveIngressClasses   bool                   `json:"observe_ingress_classes,omitempty"`
 	DrainPortableCSIDrivers []string               `json:"-"`
 	tokenSource             *bearerFileSource
 }

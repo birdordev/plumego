@@ -27,6 +27,7 @@ func TestAcceptanceKubernetesSiteIngresses(t *testing.T) {
 		fixture.serve(t, w, r)
 	}))
 	profile, profilePath := saveLocalKubernetesFixture(t, ref, server)
+	profile.ObserveIngressClasses = true
 	profile.IngressReader = filepath.Join(filepath.Dir(profilePath), "ingresses.json")
 	saveWorkloadProfile(t, profile.IngressReader, cloud.SiteNodeProfile{
 		CloudIdentity: "kubernetes-site:anchor-uid:dev-local", CredentialRevision: 2, Token: ingressBearer,
@@ -68,6 +69,16 @@ func TestAcceptanceKubernetesSiteIngresses(t *testing.T) {
 		t.Fatalf("入口快照翻页不完整: %+v", final)
 	}
 	assertIngressBackends(t, final.Ingresses[0], provider.IngressEndpointsUnverified)
+	for _, item := range []provider.ClusterIngress{first.Ingresses[0], final.Ingresses[0]} {
+		class := item.ClassObservation
+		if class == nil || class.State != provider.IngressClassResolved || class.UID != "class-uid" ||
+			class.Controller != "traefik.io/ingress-controller" || class.Default == nil || !*class.Default || class.ParametersScope != "Namespace" {
+			t.Fatalf("快照没有核验入口类: %+v", class)
+		}
+	}
+	if fixture.classReads.Load() != 1 {
+		t.Fatal("同一类被重复读取")
+	}
 	assertSiteIngressCLI(t, api, first.Snapshot)
 	readSiteIngressPage(t, api, siteIngressesPath+"&offset=1", summaryViewer, http.StatusBadRequest)
 	execBillingSummary(t, db, `INSERT INTO cmp_cloud_account_grants(tenant_id,account_id,project_id) VALUES ('tenant','dev-kube','shared')`)
@@ -79,13 +90,20 @@ func TestAcceptanceKubernetesSiteIngresses(t *testing.T) {
 		execBillingSummary(t, db, `UPDATE cmp_inventory_schedules SET next_at=statement_timestamp(),last_outcome=NULL WHERE schedule_id=$1::bigint`, schedule.ID)
 		waitSiteScheduleOutcome(t, db, schedule.ID, outcome)
 	}
-	for _, mode := range []string{"endpoint-forbidden", "ingress-page-drift", "ingress-other-namespace"} {
+	for _, mode := range []string{"endpoint-forbidden", "ingress-page-drift", "ingress-other-namespace", "class-forbidden", "class-wrong-name"} {
 		run(mode, "failure")
 		retained := readSiteIngressPage(t, api, nextPath, summaryViewer, http.StatusOK)
 		if retained.Snapshot != first.Snapshot || len(retained.Ingresses) != 1 {
 			t.Fatalf("读取失败后替换了完整快照: %s", mode)
 		}
 		assertIngressBackends(t, retained.Ingresses[0], provider.IngressEndpointsUnverified)
+	}
+	run("class-absent", "success")
+	missing := readSiteIngressPage(t, api, siteIngressesPath, summaryViewer, http.StatusOK)
+	for _, item := range missing.Ingresses {
+		if class := item.ClassObservation; class == nil || class.State != provider.IngressClassMissing || class.Default != nil || class.UID != "" {
+			t.Fatalf("未准确记录缺失的入口类: %+v", class)
+		}
 	}
 	run("healthy-admin", "success")
 	readSiteIngressPage(t, api, nextPath, summaryViewer, http.StatusConflict)
@@ -94,6 +112,15 @@ func TestAcceptanceKubernetesSiteIngresses(t *testing.T) {
 		t.Fatal("重新盘点后的快照不完整")
 	}
 	assertIngressBackends(t, updated.Ingresses[1], provider.IngressReportedReady)
+	previousReads := fixture.classReads.Load()
+	profile.ObserveIngressClasses = false
+	saveWorkloadProfile(t, profilePath, profile)
+	run("healthy-admin", "success")
+	withoutClassReads := readSiteIngressPage(t, api, siteIngressesPath, summaryViewer, http.StatusOK)
+	if len(withoutClassReads.Ingresses) != 2 || withoutClassReads.Ingresses[1].ClassName != "traefik" ||
+		withoutClassReads.Ingresses[1].ClassObservation != nil || fixture.classReads.Load() != previousReads {
+		t.Fatal("关闭入口类核验后，原有入口盘点发生变化")
+	}
 	execBillingSummary(t, db, `UPDATE cmp_cloud_accounts SET credential_revision=3 WHERE (tenant_id,account_id)=('tenant','dev-kube')`)
 	readSiteIngressPage(t, api, siteIngressesPath, summaryViewer, http.StatusNotFound)
 }
@@ -130,7 +157,8 @@ func assertIngressBackends(t *testing.T, item provider.ClusterIngress, adminStat
 func readSiteIngressPage(t *testing.T, api http.Handler, path, token string, status int) inventory.ClusterIngressesPage {
 	t.Helper()
 	result := scheduleResponse(t, api, http.MethodGet, path, token, "", "", status)
-	for _, private := range []string{ingressBearer, "private-tls-key", "private-annotation", "192.0.2.57", "10.42.0.", "old-web-uid", "private.example.test"} {
+	for _, private := range []string{ingressBearer, "private-tls-key", "private-annotation", "192.0.2.57", "10.42.0.", "old-web-uid", "private.example.test",
+		"private-parameters-namespace", "private-class-config"} {
 		if strings.Contains(result.Body.String(), private) {
 			t.Fatal("入口快照暴露了 TLS Secret 名称、实际地址或私有限定信息")
 		}
@@ -150,7 +178,8 @@ func assertSiteIngressCLI(t *testing.T, api http.Handler, snapshot string) {
 	args := []string{"cluster-ingresses", "tenant", "finance", "anchor-uid", "--account", localKubeAccount, "--region", localKubeSite,
 		"--offset", "1", "--limit", "1", "--snapshot", snapshot}
 	err := commands.RunAssetsClient(t.Context(), args, server.URL, summaryViewer, &output, server.Client().Transport)
-	if err != nil || !strings.Contains(output.String(), `"state":"endpoints_unverified"`) || strings.Contains(output.String(), `"name":"placeholder"`) {
+	if err != nil || !strings.Contains(output.String(), `"state":"endpoints_unverified"`) || !strings.Contains(output.String(), `"controller":"traefik.io/ingress-controller"`) ||
+		strings.Contains(output.String(), `"name":"placeholder"`) {
 		t.Fatalf("CLI 未读取指定的入口快照页: %v %s", err, &output)
 	}
 }

@@ -7,7 +7,8 @@ import (
 )
 
 type siteIngressFixture struct {
-	mode atomic.Pointer[string]
+	mode       atomic.Pointer[string]
+	classReads atomic.Int32
 }
 
 func (f *siteIngressFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -33,6 +34,9 @@ func (f *siteIngressFixture) serve(t *testing.T, w http.ResponseWriter, r *http.
 			"metadata": map[string]string{"uid": "anchor-uid", "name": "anchor"}})
 	case "/apis/networking.k8s.io/v1/namespaces/allowed/ingresses":
 		writeIngressFixturePage(t, w, r, mode)
+	case "/apis/networking.k8s.io/v1/ingressclasses/traefik":
+		f.classReads.Add(1)
+		writeIngressClassFixture(t, w, mode)
 	case "/api/v1/namespaces/allowed/services":
 		writeIngressServicesFixture(t, w)
 	case "/apis/discovery.k8s.io/v1/namespaces/allowed/endpointslices":
@@ -41,6 +45,29 @@ func (f *siteIngressFixture) serve(t *testing.T, w http.ResponseWriter, r *http.
 		t.Error("入口盘点访问了未授权资源或命名空间")
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+func writeIngressClassFixture(t *testing.T, w http.ResponseWriter, mode string) {
+	t.Helper()
+	name := "traefik"
+	switch mode {
+	case "class-forbidden":
+		w.WriteHeader(http.StatusForbidden)
+		return
+	case "class-absent":
+		w.WriteHeader(http.StatusNotFound)
+		return
+	case "class-wrong-name":
+		name = "another-class"
+	}
+	writeWorkloadFixture(t, w, map[string]any{"apiVersion": "networking.k8s.io/v1", "kind": "IngressClass",
+		"metadata": map[string]any{"name": name, "uid": "class-uid", "resourceVersion": "84", "annotations": map[string]string{
+			"ingressclass.kubernetes.io/is-default-class": "true", "private-annotation": "undisclosed",
+		}},
+		"spec": map[string]any{"controller": "traefik.io/ingress-controller", "parameters": map[string]string{
+			"scope": "Namespace", "namespace": "private-parameters-namespace", "name": "private-class-config", "kind": "ConfigMap",
+		}},
+	})
 }
 
 func writeIngressFixturePage(t *testing.T, w http.ResponseWriter, r *http.Request, mode string) {
@@ -59,7 +86,8 @@ func writeIngressFixturePage(t *testing.T, w http.ResponseWriter, r *http.Reques
 			ns = "outside"
 		}
 		item = map[string]any{"metadata": map[string]string{"name": "placeholder", "uid": "placeholder-uid",
-			"namespace": ns, "resourceVersion": version}, "spec": map[string]any{"rules": []any{map[string]string{"host": "placeholder.example.test"}}}}
+			"namespace": ns, "resourceVersion": version}, "spec": map[string]any{"ingressClassName": "traefik",
+			"rules": []any{map[string]string{"host": "placeholder.example.test"}}}}
 	default:
 		t.Error("Ingress 分页没有保留原始游标")
 		w.WriteHeader(http.StatusBadRequest)
