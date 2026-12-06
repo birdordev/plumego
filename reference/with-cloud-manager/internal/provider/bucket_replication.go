@@ -2,6 +2,8 @@ package provider
 
 import "context"
 
+const BucketReplicationProtected FailureKind = "bucket_replication_protected"
+
 // BucketReplication describes the rules reported by the source bucket.
 type BucketReplication string
 

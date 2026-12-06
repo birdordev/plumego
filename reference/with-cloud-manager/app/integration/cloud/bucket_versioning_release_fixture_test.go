@@ -13,10 +13,34 @@ import (
 	"time"
 
 	"with-cloud-manager/app/commands"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
 )
 
-func checkBucketRetentionRelease(t *testing.T, db *sql.DB, server *httptest.Server, vendor string,
+func checkBucketVersioningGuardEvent(t *testing.T, db *sql.DB, op operations.Operation, expected string) operations.OperationEvent {
+	t.Helper()
+	scope := identity.Scope{Tenant: "tenant", Project: "project"}
+	page, err := operations.NewStore(db).Events(t.Context(), bucketVersionActor, scope, op.ID, operations.EventCursor{}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if op.OutcomeReason != expected || op.ProviderRequestID != "" || page.HasMore || len(page.Events) != 3 ||
+		page.Events[0].Status != "awaiting_approval" || page.Events[1].Status != "queued" || page.Events[2].Status != "failed" {
+		t.Fatalf("版本控制未在派发前以 %s 拒绝，实际原因=%s，事件=%+v", expected, op.OutcomeReason, page.Events)
+	}
+	final := page.Events[2]
+	if expected == operations.BucketVersioningRetentionProtected || expected == operations.BucketVersioningReplicationProtected {
+		want := operations.OperationEventPreflightEvidence{OutcomeReason: expected, WorkerRevision: bucketMutationFixtureRevision}
+		if final.PreflightEvidence == nil || *final.PreflightEvidence != want || final.CursorFingerprint != final.CursorFingerprintFor(op.ID) {
+			t.Fatalf("保护终态缺少构建证据：%+v", final)
+		}
+	} else if final.PreflightEvidence != nil {
+		t.Fatalf("未核验的状态生成了签名证据：%+v", final)
+	}
+	return final
+}
+
+func checkBucketVersioningGuardRelease(t *testing.T, db *sql.DB, server *httptest.Server, vendor string,
 	successful operations.Operation, successEvidence operations.BucketSettingEvidenceReport,
 	blocked operations.Operation, event operations.OperationEvent,
 ) {
@@ -39,15 +63,18 @@ func checkBucketRetentionRelease(t *testing.T, db *sql.DB, server *httptest.Serv
 		return data
 	}
 	protocol := operations.BucketSettingEvidenceProtocol(vendor)
-	const successName, blockName = "enable-versioning", "retention-block"
+	const successName, blockName = "enable-versioning", "versioning-preflight-block"
 	approvedCase := func(name string, op operations.Operation, requireBlock bool) map[string]any {
 		setting := struct {
 			operations.BucketSettingEvidenceIntent
-			Receipt               string `json:"receipt"`
-			RequireRetentionBlock bool   `json:"require_retention_block,omitempty"`
-		}{op.BucketSettingEvidenceIntent(), "native", requireBlock}
+			Receipt                 string `json:"receipt"`
+			RequireRetentionBlock   bool   `json:"require_retention_block,omitempty"`
+			RequireReplicationBlock bool   `json:"require_replication_block,omitempty"`
+		}{BucketSettingEvidenceIntent: op.BucketSettingEvidenceIntent(), Receipt: "native"}
 		if requireBlock {
 			setting.Receipt = "absent"
+			setting.RequireRetentionBlock = op.OutcomeReason == operations.BucketVersioningRetentionProtected
+			setting.RequireReplicationBlock = op.OutcomeReason == operations.BucketVersioningReplicationProtected
 		}
 		return map[string]any{"name": name, "provider": vendor, "account": op.Account, "region": op.Region, "action": op.Action,
 			"expected_status": op.Status, "provider_api_version": protocol, "expect_no_dispatch": requireBlock,
@@ -85,7 +112,7 @@ func checkBucketRetentionRelease(t *testing.T, db *sql.DB, server *httptest.Serv
 	prepareArgs := []string{"prepare-release-evidence", "tenant", "project", "--policy", policy, "--artifacts", dir}
 	if err := commands.RunOperationsClient(ctx, prepareArgs, server.URL, bucketVersionActor, bytes.NewReader(draft), &prepared,
 		server.Client().Transport); err != nil {
-		t.Fatalf("真实账本中的合规保留事件未通过待签核验：%v", err)
+		t.Fatalf("真实账本中的版本控制保护事件未通过待签核验：%v", err)
 	}
 	signature := write("evidence.sig", ed25519.Sign(key, prepared.Bytes()))
 	var verified bytes.Buffer
@@ -95,6 +122,6 @@ func checkBucketRetentionRelease(t *testing.T, db *sql.DB, server *httptest.Serv
 		Passed bool `json:"passed"`
 	}
 	if json.Unmarshal(verified.Bytes(), &report) != nil || err != nil || !report.Passed {
-		t.Fatalf("真实账本中的合规保留事件未通过签名验收，报告=%s，错误=%v", &verified, err)
+		t.Fatalf("真实账本中的版本控制保护事件未通过签名验收，报告=%s，错误=%v", &verified, err)
 	}
 }

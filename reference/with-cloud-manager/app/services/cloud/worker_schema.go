@@ -53,7 +53,7 @@ func workerMigrationGroups(cfg WorkerConfig) []workerMigrationGroup {
 		workerMigrationGroup{"IPv6 security group rule schema is unavailable", []string{operations.SecurityRuleIPv6Migration}},
 		workerMigrationGroup{"DNS record type operation schema is unavailable", []string{operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.DNSCAAMigration}},
 		workerMigrationGroup{"workload scaling schema is unavailable", []string{operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration}},
-		workerMigrationGroup{"bucket retention preflight evidence schema is unavailable", []string{operations.BucketRetentionPreflightEvidenceMigration}},
+		workerMigrationGroup{"bucket versioning preflight evidence schema is unavailable", []string{operations.BucketRetentionPreflightEvidenceMigration, operations.BucketReplicationPreflightEvidenceMigration}},
 		workerMigrationGroup{"workload restart schema is unavailable", []string{operations.WorkloadRestartMigration, operations.WorkloadRestartAdmissionMigration}},
 		workerMigrationGroup{"CronJob suspension schema is unavailable", []string{operations.CronJobSuspensionMigration}},
 		workerMigrationGroup{"load balancer TLS policy schema is unavailable", []string{operations.LoadBalancerTLSPolicyMigration, operations.HuaweiLoadBalancerTLSPolicyMigration, operations.TencentLoadBalancerTLSPolicyMigration}},

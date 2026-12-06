@@ -178,16 +178,16 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 
 	suspend := enable
 	suspend.Current, suspend.Target = provider.BucketVersioningEnabled, provider.BucketVersioningSuspended
-	checkBucketReplicationGuard(t, f, &writes, func(key string) operations.Operation {
+	applyRejectedSuspension := func(key string) operations.Operation {
 		op := submit("project", key, "1", suspend, http.StatusAccepted)
 		approve(op)
 		return wait(op, "failed")
-	})
-	checkBucketRetentionVersioningGuard(t, db, server, f, &writes, done, successEvidence, func(key string) operations.Operation {
-		op := submit("project", key, "1", suspend, http.StatusAccepted)
-		approve(op)
-		return wait(op, "failed")
-	})
+	}
+	checkBucketReplicationGuard(t, db, server, f, &writes, done, successEvidence, applyRejectedSuspension)
+	checkBucketRetentionVersioningGuard(t, db, server, f, &writes, done, successEvidence, applyRejectedSuspension)
+	if f.vendor == provider.TencentCVM {
+		f.replicationMode.Store(fixtureReplicationInactive)
+	}
 	loseReceipt.Store(true)
 	paused := submit("project", "suspend", "1", suspend, http.StatusAccepted)
 	approve(paused)
@@ -208,6 +208,18 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 	f.retentionMode.Store(fixtureRetentionAbsent)
 	if writes.Load() != 2 {
 		t.Fatalf("observation retried the provider write: %d", writes.Load())
+	}
+	if f.vendor == provider.HuaweiECS {
+		f.replicationMode.Store(fixtureReplicationInactive)
+		resume := enable
+		resume.Current = provider.BucketVersioningSuspended
+		op := submit("project", "obs-inactive-replication-resume", "1", resume, http.StatusAccepted)
+		approve(op)
+		checkBucketVersioningGuardEvent(t, db, wait(op, "failed"), operations.BucketVersioningReplicationProtected)
+		f.replicationMode.Store(fixtureReplicationAbsent)
+		if writes.Load() != 2 {
+			t.Fatalf("保留停用复制规则的 OBS 桶收到恢复版本控制的写入：%d", writes.Load())
+		}
 	}
 	var snapshot inventory.BucketVersioningSnapshot
 	path := "/v1/tenants/tenant/projects/project/assets/object-buckets/" + url.PathEscape(id) + "/versioning?account=" + url.QueryEscape(f.vendor)

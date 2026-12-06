@@ -4,6 +4,7 @@
   "ui.bucket_replication_title": "源桶复制",
   "ui.bucket_replication_transitioning": "正在启动或停止",
   "ui.bucket_replication_unconfigured": "未配置复制规则",
-  "ui.bucket_replication_versioning_guard": "工作进程会在派发变更前实时检查源桶复制。存在运行中或状态转换中的规则，或无法读取配置时，变更会被拦截。变更目标桶前，请在审批时核对对应源桶的规则。",
-  "ui.bucket_replication_view": "查看源桶复制"
+  "ui.bucket_replication_versioning_guard": "工作进程会在派发变更前实时检查源桶复制。存在运行中或状态转换中的规则，或无法读取配置时，变更会被拦截。OBS 要求先移除源桶复制规则，包括已停用的规则。变更目标桶前，请在审批时核对对应源桶的规则。",
+  "ui.bucket_replication_view": "查看源桶复制",
+  "ui.bucket_versioning_replication_protected": "源桶复制规则阻止了版本控制变更"
 }

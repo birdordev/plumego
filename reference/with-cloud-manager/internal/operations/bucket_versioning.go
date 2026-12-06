@@ -18,7 +18,9 @@ import (
 
 const BucketVersioningMigration = "0163_bucket_versioning_change"
 const BucketRetentionPreflightEvidenceMigration = "0373_bucket_retention_preflight_evidence"
+const BucketReplicationPreflightEvidenceMigration = "0374_bucket_replication_preflight_evidence"
 const BucketVersioningRetentionProtected = "bucket_versioning_retention_protected"
+const BucketVersioningReplicationProtected = "bucket_versioning_replication_protected"
 const setBucketVersioning = "set-bucket-versioning"
 const bucketVersioningObserved = "bucket_versioning_observed"
 
@@ -111,8 +113,11 @@ func (s Store) processBucketVersioning(ctx context.Context, task mq.Task, w work
 	scope.Kind = provider.ObjectBucket
 	if w.Status == "queued" {
 		apply, err := operator.PrepareBucketVersioningChange(ctx, scope, w.bucketVersioning)
-		if provider.IsFailure(err, provider.BucketRetentionProtected) {
-			return false, s.rejectBucketVersioningForRetention(ctx, task, w)
+		switch {
+		case provider.IsFailure(err, provider.BucketRetentionProtected):
+			return false, s.rejectBucketVersioningPreflight(ctx, task, w, BucketVersioningRetentionProtected)
+		case provider.IsFailure(err, provider.BucketReplicationProtected):
+			return false, s.rejectBucketVersioningPreflight(ctx, task, w, BucketVersioningReplicationProtected)
 		}
 		return s.dispatchSingleMutation(ctx, task, w, apply, err, "bucket_versioning")
 	}
@@ -124,8 +129,7 @@ func (s Store) processBucketVersioning(ctx context.Context, task mq.Task, w work
 	})
 }
 
-func (s Store) rejectBucketVersioningForRetention(ctx context.Context, task mq.Task, w work) error {
-	const reason = BucketVersioningRetentionProtected
+func (s Store) rejectBucketVersioningPreflight(ctx context.Context, task mq.Task, w work, reason string) error {
 	err := s.recordWorkerResult(ctx, task, workerResult{status: "failed", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := checkBucketVersioning(ctx, tx, &w); err != nil {
 			return err

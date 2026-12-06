@@ -1,9 +1,12 @@
 package cloudtest
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 
@@ -18,6 +21,8 @@ const (
 	fixtureReplicationUnknownBucket
 	fixtureReplicationMalformed
 	fixtureReplicationTransitioning
+	fixtureReplicationInactive
+	fixtureReplicationClosing
 )
 
 func (f *bucketFixture) serveBucketReplication(t *testing.T, w http.ResponseWriter) {
@@ -32,12 +37,18 @@ func (f *bucketFixture) serveBucketReplication(t *testing.T, w http.ResponseWrit
 	case fixtureReplicationAbsent:
 		statusCode = http.StatusNotFound
 		body = "<Error><Code>" + code + "</Code></Error>"
-	case fixtureReplicationActive, fixtureReplicationTransitioning:
+	case fixtureReplicationActive, fixtureReplicationTransitioning, fixtureReplicationClosing, fixtureReplicationInactive:
 		status := "Enabled"
-		if f.vendor == provider.AlibabaECS {
-			status = "doing"
-			if f.replicationMode.Load() == fixtureReplicationTransitioning {
-				status = "starting"
+		switch f.replicationMode.Load() {
+		case fixtureReplicationInactive:
+			status = "Disabled"
+		case fixtureReplicationTransitioning:
+			status = "starting"
+		case fixtureReplicationClosing:
+			status = "closing"
+		case fixtureReplicationActive:
+			if f.vendor == provider.AlibabaECS {
+				status = "doing"
 			}
 		}
 		body = fmt.Sprintf("<ReplicationConfiguration><Rule><Status>%s</Status><Destination><Bucket>fixture-private-destination</Bucket></Destination></Rule></ReplicationConfiguration>", status)
@@ -59,26 +70,48 @@ func (f *bucketFixture) serveBucketReplication(t *testing.T, w http.ResponseWrit
 	}
 }
 
-func checkBucketReplicationGuard(t *testing.T, f *bucketFixture, writes *atomic.Int32, apply func(string) operations.Operation) {
+func checkBucketReplicationGuard(t *testing.T, db *sql.DB, server *httptest.Server, f *bucketFixture, writes *atomic.Int32,
+	successful operations.Operation, successEvidence operations.BucketSettingEvidenceReport, apply func(string) operations.Operation,
+) {
 	t.Helper()
+	const protected = operations.BucketVersioningReplicationProtected
 	type probe struct {
 		key    string
 		mode   int32
 		reason string
 	}
 	probes := []probe{
-		{"replication-active", fixtureReplicationActive, "bucket_versioning_preconditions_unconfirmed"},
+		{"replication-active", fixtureReplicationActive, protected},
 		{"replication-denied", fixtureReplicationDenied, "bucket_versioning_preflight_unavailable"},
 		{"replication-malformed", fixtureReplicationMalformed, "bucket_versioning_preflight_unavailable"},
+		{"replication-replaced-bucket", fixtureReplicationActive, "bucket_versioning_preconditions_unconfirmed"},
 	}
 	if f.vendor == provider.AlibabaECS {
-		probes = append(probes, probe{"replication-starting", fixtureReplicationTransitioning, "bucket_versioning_preconditions_unconfirmed"})
+		probes = append(probes, probe{"replication-starting", fixtureReplicationTransitioning, protected},
+			probe{"replication-closing", fixtureReplicationClosing, protected})
 	}
+	signedMode := fixtureReplicationActive
+	if f.vendor == provider.HuaweiECS {
+		signedMode = fixtureReplicationInactive
+		probes = append(probes, probe{"obs-replication-disabled", fixtureReplicationInactive, protected})
+	}
+	beforeWrites, beforeCredentials := writes.Load(), f.writeCredentials.Load()
 	for _, probe := range probes {
 		f.replicationMode.Store(probe.mode)
+		if probe.key == "replication-replaced-bucket" {
+			f.changeDuringBucketRead(2, func(context.Context) error {
+				f.recreated.Store(true)
+				return nil
+			})
+		}
 		result := apply(probe.key)
-		if result.OutcomeReason != probe.reason || writes.Load() != 1 {
-			t.Fatalf("replication guard %s: reason=%s writes=%d", probe.key, result.OutcomeReason, writes.Load())
+		f.recreated.Store(false)
+		final := checkBucketVersioningGuardEvent(t, db, result, probe.reason)
+		if writes.Load() != beforeWrites || f.writeCredentials.Load() != beforeCredentials {
+			t.Fatalf("复制复核 %s 触发了厂商写入或写凭据申请", probe.key)
+		}
+		if probe.reason == protected && probe.mode == int32(signedMode) {
+			checkBucketVersioningGuardRelease(t, db, server, f.vendor, successful, successEvidence, result, final)
 		}
 	}
 	f.replicationMode.Store(fixtureReplicationAbsent)

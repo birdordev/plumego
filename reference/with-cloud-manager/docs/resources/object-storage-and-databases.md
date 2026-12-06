@@ -55,7 +55,9 @@ cloud-manager operations set-bucket-versioning TENANT PROJECT --idempotency-key 
 
 应用迁移 `0163_bucket_versioning_change` 并更新 API 和 Worker。派发要求账号启用写入、Worker 私有配置设置 `allow_bucket_versioning_changes`，且请求获得独立审批。厂商凭据须允许在受管地域列举自有桶、读取桶版本控制与源桶复制配置，并更新版本控制。启用过的桶采用 `suspended` 暂停后续版本行为，已有对象版本按厂商规则保留。 [腾讯云 PUT Bucket versioning](https://cloud.tencent.com/document/product/436/19889) · [阿里云 PutBucketVersioning](https://help.aliyun.com/en/oss/developer-reference/putbucketversioning) · [华为云 SetBucketVersioning](https://support.huaweicloud.com/api-obs/obs_04_0037.html)
 
-平台在登记派发前复核远端桶身份和原状态，实时读取源桶复制，并在获取所需临时凭据后完成最后一次列桶核对。源桶未配置复制或所有规则已停用时可继续派发。存在活动或转换中的规则、权限不足或厂商响应无法确认时，Worker 拦截写入。回执丢失后的对账继续读取原版本控制接口。这些请求使用操作读取预算及共享远端账号额度。当前尝试期限内无法取得额度时，任务在登记派发前延期并归还本次尝试次数。Worker 在发送 PUT 前复核当前租约、审批、工单、放量规则、账号及桶的写入授权、变更意图和恢复冻结，通过后最多发送一次 PUT。持有效租约但复核未通过时，以 `dispatch_unavailable` 失败。租约失效后，接管者对已登记的操作进行只读核对。厂商写入接口按桶名寻址，桶标识包含创建时间，现场仍需协调厂商侧并行变化。结果未知时只读对账，证据不足时进入待复核。确认目标状态后，版本控制观测、操作终态和事件发件箱同事务提交。版本控制观测服务与操作观测按采集开始时间排序，防止迟到结果覆盖较新观测。
+平台在登记派发前复核远端桶身份和原状态，实时读取源桶复制，并在获取所需临时凭据后完成最后一次列桶核对。COS 的复制规则全部停用时可继续复核。OSS 须等复制任务清理完成，OBS 须先移除源桶复制配置，包括全部规则停用的配置。存在活动或转换中的规则、权限不足或厂商响应无法确认时，Worker 拦截写入。确认复制约束并重新核对桶身份后，记录 `bucket_versioning_replication_protected`。干净构建可通过迁移 `0374_bucket_replication_preflight_evidence` 保存带 Worker 版本的终态证据。 [COS 复制规则状态](https://cloud.tencent.com/document/api/436/19222) · [OSS 复制状态](https://www.alibabacloud.com/help/en/oss/developer-reference/getbucketreplication) · [OBS 变更要求](https://support.huaweicloud.com/usermanual-obs/obs_03_0003.html) · [复制拦截签验](../acceptance/bucket-setting.md#源桶复制拦截的签名验收)
+
+这些读取使用操作预算及共享远端账号额度。当前尝试期限内无法取得额度时，任务在登记派发前延期并归还本次尝试次数。Worker 在发送 PUT 前复核当前租约、审批、工单、放量规则、账号及桶的写入授权、变更意图和恢复冻结，通过后最多发送一次 PUT。持有效租约但复核未通过时，以 `dispatch_unavailable` 失败。租约失效后，接管者对已登记的操作进行只读核对。厂商写入接口按桶名寻址，桶标识包含创建时间，现场仍需协调厂商侧并行变化。结果未知时只读查询原版本控制接口，证据不足时进入待复核。确认目标状态后，版本控制观测、操作终态和事件发件箱同事务提交。版本控制观测服务与操作观测按采集开始时间排序，防止迟到结果覆盖较新观测。
 
 暂停版本控制还须实时确认合规保留未配置。已启用对象锁、OSS 对象级 WORM、待锁定或已锁定的桶级 WORM 时，操作在登记派发前以 `bucket_versioning_retention_protected` 失败。读取被拒或配置无法解析也会阻止发送。暂停动作的额外读取权限与下面的合规保留盘点相同。 [COS 对象锁定限制](https://cloud.tencent.com/document/product/436/55293) · [OSS 桶级 WORM](https://www.alibabacloud.com/help/en/oss/user-guide/oss-retention-policies) · [OSS 对象级 WORM](https://www.alibabacloud.com/help/en/oss/user-guide/object-level-retention-policy-object-worm) · [OBS 版本控制限制](https://support.huaweicloud.com/intl/en-us/api-obs/obs_04_0038.html)
 
@@ -120,9 +122,9 @@ cloud-manager assets bucket-replication TENANT PROJECT BUCKET_ID --account ACCOU
 
 | 厂商 | 读取权限 | 状态映射 |
 |---|---|---|
-| 腾讯云 COS | `cos:GetBucketReplication` | 任一规则 `Enabled` 为 `active`，全部 `Disabled` 为 `inactive`。仅明确的 `ReplicationConfigurationNotFoundError` 记为 `unconfigured)。 [读取 API](https://cloud.tencent.com/document/api/436/19222) · [错误码](https://www-sg.tencentcloud.com/document/product/436/7730) |
-| 阿里云 OSS | `oss:GetBucketReplication` | 存在 `doing` 为 `active`，只有 `starting` 或 `closing` 为 `transitioning`。明确的 `NoSuchReplicationConfiguration` 记为 `unconfigured)。 [读取 API](https://www.alibabacloud.com/help/en/oss/developer-reference/getbucketreplication) |
-| 华为云 OBS | `obs:bucket:GetReplicationConfiguration`，临时凭据限定桶和单一动作 | 任一规则 `Enabled` 为 `active`，全部 `Disabled` 为 `inactive`。明确的 `NoSuchReplicationConfiguration` 记为 `unconfigured)。 [读取 API](https://support.huaweicloud.com/api-obs/obs_04_0047.html) |
+| 腾讯云 COS | `cos:GetBucketReplication` | 任一规则 `Enabled` 为 `active`，全部 `Disabled` 为 `inactive`。仅明确的 `ReplicationConfigurationNotFoundError` 记为 `unconfigured`。 [读取 API](https://cloud.tencent.com/document/api/436/19222) · [错误码](https://www-sg.tencentcloud.com/document/product/436/7730) |
+| 阿里云 OSS | `oss:GetBucketReplication` | 存在 `doing` 为 `active`，只有 `starting` 或 `closing` 为 `transitioning`。明确的 `NoSuchReplicationConfiguration` 记为 `unconfigured`。 [读取 API](https://www.alibabacloud.com/help/en/oss/developer-reference/getbucketreplication) |
+| 华为云 OBS | `obs:bucket:GetReplicationConfiguration`，临时凭据限定桶和单一动作 | 任一规则 `Enabled` 为 `active`，全部 `Disabled` 为 `inactive`。明确的 `NoSuchReplicationConfiguration` 记为 `unconfigured`。 [读取 API](https://support.huaweicloud.com/api-obs/obs_04_0047.html) |
 
 源桶读取只覆盖该桶发起的复制关系。目标桶的入站关系需在对应源桶逐一核对。审批和运行窗口中须协调源桶、目标桶和厂商侧变更，因为复制读取与版本控制 PUT 是独立请求。 [COS 版本控制限制](https://cloud.tencent.com/document/product/436/19889) · [OSS 版本控制与复制](https://www.alibabacloud.com/help/en/oss/user-guide/crr-in-specific-scenarios) · [OBS 版本控制与复制](https://support.huaweicloud.com/usermanual-obs/obs_03_0003.html)
 

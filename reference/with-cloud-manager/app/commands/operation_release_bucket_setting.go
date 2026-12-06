@@ -10,8 +10,19 @@ import (
 
 type releaseBucketSettingCase struct {
 	operations.BucketSettingEvidenceIntent
-	Receipt               string `json:"receipt"`
-	RequireRetentionBlock bool   `json:"require_retention_block,omitempty"`
+	Receipt                 string `json:"receipt"`
+	RequireRetentionBlock   bool   `json:"require_retention_block,omitempty"`
+	RequireReplicationBlock bool   `json:"require_replication_block,omitempty"`
+}
+
+func (s releaseBucketSettingCase) preflightRejection() (reason, issuePrefix string) {
+	if s.RequireRetentionBlock {
+		return operations.BucketVersioningRetentionProtected, "bucket_retention_"
+	}
+	if s.RequireReplicationBlock {
+		return operations.BucketVersioningReplicationProtected, "bucket_replication_"
+	}
+	return "", ""
 }
 
 func validReleaseBucketSettingCase(policy operationReleasePolicy, c operationReleaseCase) bool {
@@ -25,9 +36,12 @@ func validReleaseBucketSettingCase(policy operationReleasePolicy, c operationRel
 		!policy.RequireAPIRevision || !policy.RequireWorkerRevision {
 		return false
 	}
-	if setting.RequireRetentionBlock {
-		return c.Action == "set-bucket-versioning" && c.ExpectedStatus == "failed" && c.ExpectNoDispatch && setting.Receipt == "absent" &&
-			setting.Current == string(provider.BucketVersioningEnabled) && setting.Target == string(provider.BucketVersioningSuspended)
+	if setting.RequireRetentionBlock || setting.RequireReplicationBlock {
+		if (setting.RequireRetentionBlock && setting.RequireReplicationBlock) || c.Action != "set-bucket-versioning" ||
+			c.ExpectedStatus != "failed" || !c.ExpectNoDispatch || setting.Receipt != "absent" {
+			return false
+		}
+		return !setting.RequireRetentionBlock || setting.Target == string(provider.BucketVersioningSuspended)
 	}
 	return c.ExpectedStatus == "succeeded" && (setting.Receipt == "native" || setting.Receipt == "absent")
 }
@@ -42,8 +56,8 @@ func releaseBucketSettingLifecycleIssue(policy operationReleasePolicy, c operati
 	if c.BucketSetting == nil {
 		return ""
 	}
-	if c.BucketSetting.RequireRetentionBlock {
-		return releaseBucketRetentionBlockIssue(policy, op, verified.approvalEvent, last)
+	if reason, prefix := c.BucketSetting.preflightRejection(); reason != "" {
+		return releaseBucketPreflightRejectionIssue(policy, op, verified.approvalEvent, last, reason, prefix)
 	}
 	if !releaseSettingLifecycleOrdered(verified, last) {
 		return "bucket_setting_lifecycle_unverified"
@@ -54,22 +68,21 @@ func releaseBucketSettingLifecycleIssue(policy operationReleasePolicy, c operati
 	return ""
 }
 
-func releaseBucketRetentionBlockIssue(policy operationReleasePolicy, op operations.Operation, approved, final operations.OperationEvent) string {
-	const reason = operations.BucketVersioningRetentionProtected
+func releaseBucketPreflightRejectionIssue(policy operationReleasePolicy, op operations.Operation, approved, final operations.OperationEvent, reason, prefix string) string {
 	if op.OutcomeReason != reason {
-		return "bucket_retention_block_reason_unverified"
+		return prefix + "block_reason_unverified"
 	}
 	if approved.Sequence == 0 || final.Sequence <= approved.Sequence || final.RecordedAt.Before(approved.RecordedAt) ||
 		approved.CursorFingerprint != approved.CursorFingerprintFor(op.ID) {
-		return "bucket_retention_approval_unverified"
+		return prefix + "approval_unverified"
 	}
 	evidence := final.PreflightEvidence
 	if evidence == nil || evidence.OutcomeReason != reason || final.DispatchWorkerRevision != "" || final.PowerEvidence != nil ||
 		final.CursorFingerprint != final.CursorFingerprintFor(op.ID) {
-		return "bucket_retention_preflight_event_unverified"
+		return prefix + "preflight_event_unverified"
 	}
 	if evidence.WorkerRevision != policy.Revision {
-		return "bucket_retention_worker_revision_unverified"
+		return prefix + "worker_revision_unverified"
 	}
 	return ""
 }
@@ -80,12 +93,12 @@ func releaseBucketSettingEvidenceIssue(archive releaseArchive, policy operationR
 	if op.BucketSettingEvidenceIntent() != intent {
 		return "bucket_setting_intent_mismatch"
 	}
-	if c.BucketSetting.RequireRetentionBlock {
+	if reason, prefix := c.BucketSetting.preflightRejection(); reason != "" {
 		var archived operations.OperationEvent
 		data, ok := archive.readVerifiedWithin(entry.RawResult, 64<<10)
 		if !ok || !models.DecodeUniqueJSONObject(data, &archived, true) || archived.PowerEvidence != nil ||
 			archived.CursorFingerprint != verified.terminalEvent.CursorFingerprint || archived.CursorFingerprint != archived.CursorFingerprintFor(op.ID) {
-			return "bucket_retention_artifact_unverified"
+			return prefix + "artifact_unverified"
 		}
 		return ""
 	}

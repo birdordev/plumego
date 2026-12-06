@@ -219,7 +219,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 	}
 	retirementPreview := accountOp("previewTencentInstanceRetirement", "200", "Ownership revision of currently stopped instances across the three preferred clouds and inventoried disk IDs pending vendor verification", true)
 	retirementPreview.Params = preview.Params
-	events := accountOp("listInstanceOperationEvents", "200", "Ordered project operation events from the PostgreSQL primary with a continuation cursor and optional verified_after_fingerprint. Applying events may include dispatch_worker_revision. Eligible power transitions include power_evidence. HPA and bucket retention preflight rejections by clean Worker builds include preflight_evidence with the rejection reason and worker_revision.", false)
+	events := accountOp("listInstanceOperationEvents", "200", "Ordered project operation events from the PostgreSQL primary with a continuation cursor and optional verified_after_fingerprint. Applying events may include dispatch_worker_revision. Eligible power transitions include power_evidence. HPA, source bucket replication, and bucket retention preflight rejections by clean Worker builds include preflight_evidence with the rejection reason and worker_revision.", false)
 	events.Responses["503"] = openapi.Response{Description: "Operation ledger unavailable or connected to a PostgreSQL standby"}
 	events.Responses["400"] = openapi.Response{Description: "Invalid event cursor or page size"}
 	events.Responses["409"] = openapi.Response{Description: "The requested cursor is ahead of available history or its event fingerprint changed"}
@@ -804,7 +804,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 			{Name: "Prefer", In: "header", Description: "Use operation-terminal-status to return the already consumed terminal result without opening a stream.", Schema: openapi.String},
 		},
 		Responses: map[string]openapi.Response{
-			"200": {Description: "Bounded SSE. Each event carries a decimal sequence, status, recorded time, and cursor_fingerprint. Eligible power transitions carry power_evidence and verified HPA and bucket retention rejections carry preflight_evidence. The stream sends access-revoked when reauthorization detects revoked access. If delivery stalls past the page authorization deadline, the stream closes and clients can resume from their last complete event.",
+			"200": {Description: "Bounded SSE. Each event carries a decimal sequence, status, recorded time, and cursor_fingerprint. Eligible power transitions carry power_evidence. Verified HPA, source bucket replication, and bucket retention rejections carry preflight_evidence. The stream sends access-revoked when reauthorization detects revoked access. If delivery stalls past the page authorization deadline, the stream closes and clients can resume from their last complete event.",
 				Content: map[string]openapi.MediaType{"text/event-stream": {Schema: openapi.String}}},
 			"204": {Description: "The requested cursor is exactly the last event for a terminal operation. Operation-Status reports succeeded or failed."},
 			"400": {Description: "Invalid cursor"}, "401": {Description: "Missing or invalid credential"},

@@ -39,8 +39,12 @@ func (c *Client) PrepareBucketVersioningChange(ctx context.Context, scope provid
 		if err != nil {
 			return "", err
 		}
-		if state != provider.BucketReplicationUnconfigured && state != provider.BucketReplicationInactive {
-			return "", &provider.Failure{Kind: provider.PreconditionFailed}
+		// OBS 变更源桶版本控制前要求移除复制配置，停用规则也会保留配置。
+		if state != provider.BucketReplicationUnconfigured && (state != provider.BucketReplicationInactive || c.name == provider.HuaweiECS) {
+			if err := c.checkBucketIncarnation(req.Context(), scope, change.ID, change.Location); err != nil {
+				return "", err
+			}
+			return "", &provider.Failure{Kind: provider.BucketReplicationProtected}
 		}
 		if change.Target == provider.BucketVersioningSuspended {
 			retention, err := c.readBucketRetention(req.Context(), name, change.Location)

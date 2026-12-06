@@ -56,3 +56,17 @@ jq -e '.events[] | select(.status == "failed" and .preflight_evidence.outcome_re
 ```
 
 将 `bucket-retention-block.json` 作为该用例的 `raw_result`。待签和正式验签都核对独立审批、当前构建、桶及配置意图、终态指纹，以及线上事件中的零派发和无回执。权限不足、无法确认桶身份和厂商响应异常无法充当该证据。 [COS 对象锁限制](https://cloud.tencent.com/document/product/436/55293) · [OSS 对象级保留](https://www.alibabacloud.com/help/en/oss/user-guide/object-level-retention-policy-object-worm) · [OBS 版本控制限制](https://support.huaweicloud.com/intl/en-us/api-obs/obs_04_0038.html)
+
+## 源桶复制拦截的签名验收
+
+执行 `cloud-manager migrate` 应用 `0374_bucket_replication_preflight_evidence` 后再升级 API 和 Worker。使用事先批准的专用源桶。COS 可验证活动规则，OSS 可验证活动、启动或清理中的规则，OBS 可验证全部停用但仍保留配置的规则。测试使用现有复制配置，发布门禁只读取账本和归档。 [COS 复制与版本控制](https://intl.cloud.tencent.com/zh/document/product/436/19237) · [OSS 复制状态](https://www.alibabacloud.com/help/en/oss/developer-reference/getbucketreplication) · [OBS 源桶变更要求](https://support.huaweicloud.com/usermanual-obs/obs_03_0003.html)
+
+沿用合规保留用例的桶身份、归属代次、构建版本和零派发设置。以 `require_replication_block: true` 指定复制拦截，按独立审批填写本次版本控制的当前和目标状态。验收需要同范围的成功用例及读回证据。用例只声明一种拦截原因。
+
+```sh
+cloud-manager operations events TENANT PROJECT OPERATION_ID --limit 50 > bucket-replication-events.json
+jq -e '.events[] | select(.status == "failed" and .preflight_evidence.outcome_reason == "bucket_versioning_replication_protected")' \
+  bucket-replication-events.json > bucket-replication-block.json
+```
+
+将 `bucket-replication-block.json` 作为 `raw_result`。同名重建桶、读权限不足、格式异常和合规保留拦截均无法提供复制保护证据。回执丢失后的已派发操作走现有只读对账路径。

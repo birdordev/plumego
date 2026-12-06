@@ -403,6 +403,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, BucketRetentionPreflightEvidenceMigration); err != nil {
 		return err
 	}
+	if err := dbschema.Apply(ctx, db, BucketReplicationPreflightEvidenceMigration); err != nil {
+		return err
+	}
 	if err := dbschema.Apply(ctx, db, WorkloadScaleAdmissionMigration); err != nil {
 		return err
 	}

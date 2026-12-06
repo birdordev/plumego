@@ -10,6 +10,7 @@ export function operationOutcomeLabel(reason?: string) {
     case 'cache_backup_receipt_missing': return translate('ui.cache_backup_receipt_missing')
     case 'database_backup_receipt_missing': return translate('ui.database_manual_backup_receipt_missing')
     case 'bucket_versioning_retention_protected': return translate('ui.bucket_versioning_retention_protected')
+    case 'bucket_versioning_replication_protected': return translate('ui.bucket_versioning_replication_protected')
     case 'instance_type_observed_from_audit': return translate('operations.instanceResize.auditConfirmed')
     case 'cache_backup_preconditions_unconfirmed': return translate('ui.cache_backup_preconditions')
     case 'cache_backup_disabled': return translate('ui.cache_backup_write_disabled')

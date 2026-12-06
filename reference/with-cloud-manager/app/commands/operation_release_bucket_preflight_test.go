@@ -10,12 +10,20 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func TestAcceptanceOperationReleaseVerifiesBucketRetentionBlock(t *testing.T) {
+func TestAcceptanceOperationReleaseVerifiesBucketPreflightBlock(t *testing.T) {
 	for _, tc := range []struct {
 		name, issue string
+		replication bool
 		edit        func(*operationReleaseCase, *operations.Operation, []operations.OperationEvent, *operations.OperationEvent)
 	}{
 		{name: "approved-retention-block"},
+		{name: "approved-replication-block", replication: true},
+		{name: "retention-cannot-prove-replication", replication: true, issue: "bucket_replication_block_reason_unverified", edit: func(_ *operationReleaseCase, op *operations.Operation, _ []operations.OperationEvent, _ *operations.OperationEvent) {
+			op.OutcomeReason = operations.BucketVersioningRetentionProtected
+		}},
+		{name: "conflicting-protection-requirements", replication: true, issue: "policy", edit: func(c *operationReleaseCase, _ *operations.Operation, _ []operations.OperationEvent, _ *operations.OperationEvent) {
+			c.BucketSetting.RequireRetentionBlock = true
+		}},
 		{name: "unrelated-failure", issue: "bucket_retention_block_reason_unverified", edit: func(_ *operationReleaseCase, op *operations.Operation, _ []operations.OperationEvent, _ *operations.OperationEvent) {
 			op.OutcomeReason = "bucket_versioning_preflight_unavailable"
 		}},
@@ -54,13 +62,14 @@ func TestAcceptanceOperationReleaseVerifiesBucketRetentionBlock(t *testing.T) {
 			c, entry := &f.policy.Cases[1], &f.records[1]
 			setting := *c.BucketSetting
 			c.BucketSetting = &setting
-			c.Name, entry.Name, entry.Operation, entry.RawResult.Path = "retention-block", "retention-block", "op-retention-block", "retention-block.json"
+			c.Name, entry.Name, entry.Operation, entry.RawResult.Path = "preflight-block", "preflight-block", "op-preflight-block", "preflight-block.json"
 			c.ExpectedStatus, c.ExpectNoDispatch = "failed", true
 			op := successOp
 			op.BucketVersioningIntent = &operations.BucketVersioningView{Location: setting.Location, Current: provider.BucketVersioningEnabled, Target: provider.BucketVersioningSuspended}
 			c.BucketSetting.BucketSettingEvidenceIntent = op.BucketSettingEvidenceIntent()
-			c.BucketSetting.RequireRetentionBlock = true
-			op.OutcomeReason = operations.BucketVersioningRetentionProtected
+			c.BucketSetting.RequireRetentionBlock = !tc.replication
+			c.BucketSetting.RequireReplicationBlock = tc.replication
+			op.OutcomeReason, _ = c.BucketSetting.preflightRejection()
 			events := []operations.OperationEvent{successEvents[0], successEvents[1], successEvents[4]}
 			terminal := &events[2]
 			terminal.Status = "failed"
@@ -99,14 +108,14 @@ func TestAcceptanceOperationReleaseVerifiesBucketRetentionBlock(t *testing.T) {
 			report, err := f.run(t, server, nil, nil)
 			if tc.issue == "policy" {
 				if err == nil || report.Version != 0 {
-					t.Fatalf("放量门禁接受了无效的合规保留策略，报告=%+v，错误=%v", report, err)
+					t.Fatalf("放量门禁接受了无效的版本控制保护策略，报告=%+v，错误=%v", report, err)
 				}
 				return
 			}
 			wantPass := tc.issue == ""
 			if (err == nil) != wantPass || report.Passed != wantPass || len(report.Cases) != 2 || !report.Cases[0].Passed ||
 				(!wantPass && !slices.Contains(report.Cases[1].Issues, tc.issue)) {
-				t.Fatalf("合规保留签验期望 %q，报告=%+v，错误=%v", tc.issue, report, err)
+				t.Fatalf("版本控制保护签验期望 %q，报告=%+v，错误=%v", tc.issue, report, err)
 			}
 		})
 	}
