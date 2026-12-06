@@ -2,7 +2,7 @@
     SELECT alert_id,rule,subject_id,source_status FROM cmp_project_alerts
     WHERE (tenant_id,project_id)=($1,$2) AND rule IN (
         'bare_metal_health','bare_metal_storage_health','bare_metal_fan_health','bare_metal_power_supply_health',
-        'bare_metal_temperature_health','bare_metal_memory_health')
+        'bare_metal_temperature_health','bare_metal_memory_health','bare_metal_processor_health')
         AND resolved_at IS NULL
 ), storage AS (
     SELECT e.subject_id,e.asset_id,e.account_id,e.region,
@@ -67,39 +67,50 @@
     FROM chassis_components AS c
     LEFT JOIN active AS critical ON critical.rule=c.rule AND critical.source_status='critical'
         AND critical.subject_id=c.subject_id||'/critical'
-), memory AS (
-    SELECT e.subject_id,e.asset_id,e.account_id,e.region,
+), system_components AS (
+    SELECT e.subject_id,e.asset_id,e.account_id,e.region,c.rule,
         CASE WHEN d.critical>0 THEN 'critical'
             WHEN d.warning>0 AND (complete.covered OR prior.alert_id IS NULL) THEN 'warning'
             WHEN complete.covered AND d.installed=0 THEN 'empty'
             WHEN complete.covered AND d.healthy=d.installed THEN 'ok'
         END AS health
     FROM evidence AS e
+    CROSS JOIN (VALUES ('bare_metal_memory_health','memory','slots',$7::numeric),
+        ('bare_metal_processor_health','processors','members',$8::numeric)) AS c(rule,family,total_key,max_members)
+    CROSS JOIN LATERAL (SELECT e.details->c.family AS summary) AS component
+    CROSS JOIN LATERAL (SELECT
+        CASE WHEN jsonb_typeof(summary->c.total_key)='number' THEN (summary->>c.total_key)::numeric END AS members,
+        CASE WHEN c.family='memory' THEN 0
+            WHEN jsonb_typeof(summary->'other')='number' THEN (summary->>'other')::numeric END AS other
+    ) AS counts
     LEFT JOIN LATERAL jsonb_to_record(CASE
-        WHEN jsonb_typeof(e.details->'memory')='object'
-            AND jsonb_typeof(e.details#>'{memory,slots}')='number'
-            AND jsonb_typeof(e.details#>'{memory,installed}')='number'
-            AND jsonb_typeof(e.details#>'{memory,absent}')='number'
-            AND jsonb_typeof(e.details#>'{memory,unclassified}')='number'
-            AND jsonb_typeof(e.details#>'{memory,healthy}')='number'
-            AND jsonb_typeof(e.details#>'{memory,warning}')='number'
-            AND jsonb_typeof(e.details#>'{memory,critical}')='number'
-            AND jsonb_typeof(e.details#>'{memory,unknown_health}')='number'
-        THEN e.details->'memory' END)
-        AS d(slots numeric,installed numeric,absent numeric,unclassified numeric,
+        WHEN jsonb_typeof(summary)='object'
+            AND jsonb_typeof(summary->'installed')='number'
+            AND jsonb_typeof(summary->'absent')='number'
+            AND jsonb_typeof(summary->'unclassified')='number'
+            AND jsonb_typeof(summary->'healthy')='number'
+            AND jsonb_typeof(summary->'warning')='number'
+            AND jsonb_typeof(summary->'critical')='number'
+            AND jsonb_typeof(summary->'unknown_health')='number'
+        THEN summary END)
+        AS d(installed numeric,absent numeric,unclassified numeric,
             healthy numeric,warning numeric,critical numeric,unknown_health numeric)
-        ON CASE WHEN d.slots BETWEEN 0 AND $7 AND d.slots=trunc(d.slots)
-            AND d.installed BETWEEN 0 AND d.slots AND d.installed=trunc(d.installed)
-            AND d.absent BETWEEN 0 AND d.slots AND d.absent=trunc(d.absent)
-            AND d.unclassified BETWEEN 0 AND d.slots AND d.unclassified=trunc(d.unclassified)
+        ON CASE WHEN counts.members BETWEEN 0 AND c.max_members AND counts.members=trunc(counts.members)
+            AND counts.other BETWEEN 0 AND counts.members AND counts.other=trunc(counts.other)
+            AND d.installed BETWEEN 0 AND counts.members AND d.installed=trunc(d.installed)
+            AND d.absent BETWEEN 0 AND counts.members AND d.absent=trunc(d.absent)
+            AND d.unclassified BETWEEN 0 AND counts.members AND d.unclassified=trunc(d.unclassified)
             AND d.healthy BETWEEN 0 AND d.installed AND d.healthy=trunc(d.healthy)
             AND d.warning BETWEEN 0 AND d.installed AND d.warning=trunc(d.warning)
             AND d.critical BETWEEN 0 AND d.installed AND d.critical=trunc(d.critical)
             AND d.unknown_health BETWEEN 0 AND d.installed AND d.unknown_health=trunc(d.unknown_health)
-            THEN d.installed+d.absent+d.unclassified=d.slots
+            THEN d.installed+d.absent+d.unclassified+counts.other=counts.members
                 AND d.healthy+d.warning+d.critical+d.unknown_health=d.installed END
-    CROSS JOIN LATERAL (SELECT d.unclassified=0 AND d.unknown_health=0 AS covered) AS complete
-    LEFT JOIN active AS prior ON prior.rule='bare_metal_memory_health' AND prior.source_status='critical'
+    CROSS JOIN LATERAL (
+        SELECT d.unclassified=0 AND d.unknown_health=0 AND
+            (c.family='memory' OR NOT (e.details ? 'processor_count') OR e.details->'processor_count'=to_jsonb(d.installed)) AS covered
+    ) AS complete
+    LEFT JOIN active AS prior ON prior.rule=c.rule AND prior.source_status='critical'
         AND prior.subject_id=e.subject_id||'/critical'
 ), tracked AS MATERIALIZED (
     SELECT e.subject_id,e.asset_id,e.account_id,e.region,'bare_metal_health' AS rule,
@@ -112,8 +123,8 @@
     SELECT c.subject_id,c.asset_id,c.account_id,c.region,c.rule,c.health
     FROM chassis_health AS c
     UNION ALL
-    SELECT m.subject_id,m.asset_id,m.account_id,m.region,'bare_metal_memory_health',m.health
-    FROM memory AS m
+    SELECT c.subject_id,c.asset_id,c.account_id,c.region,c.rule,c.health
+    FROM system_components AS c
 ), closing AS (
     SELECT a.alert_id,CASE
         WHEN t.subject_id IS NULL OR t.health='empty' THEN 'monitoring_ended'

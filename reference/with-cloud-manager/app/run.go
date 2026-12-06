@@ -668,6 +668,9 @@ func MigrateCloudManagerSchema(ctx context.Context, db *sql.DB) error {
 	if err := alerts.MigrateBareMetalMemoryHealth(ctx, db); err != nil {
 		return errors.New("bare-metal memory health alert migration failed")
 	}
+	if err := alerts.MigrateBareMetalProcessorHealth(ctx, db); err != nil {
+		return errors.New("bare-metal processor health alert migration failed")
+	}
 	if err := operations.MigrateDatabaseBackupCreation(ctx, db); err != nil {
 		return errors.New("database backup operation migration failed")
 	}

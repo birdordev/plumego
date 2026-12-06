@@ -936,7 +936,7 @@ func alertOpenAPI(hints map[string]openapi.Op, operation func(string, string, st
 			"bucket_encryption_unconfigured, bucket_versioning_inactive, bucket_acl_public, bucket_public_access_block_incomplete, " +
 			"bucket_replication_not_active, bucket_lifecycle_expiration_configured, bucket_retention_incomplete, " +
 			"database_backup_coverage, database_restore_coverage, cache_backup_coverage, tag_noncompliant, instance_power_drift, bare_metal_health, " +
-			"bare_metal_storage_health, bare_metal_fan_health, bare_metal_power_supply_health, bare_metal_temperature_health, bare_metal_memory_health, kubernetes_node_not_ready, " +
+			"bare_metal_storage_health, bare_metal_fan_health, bare_metal_power_supply_health, bare_metal_temperature_health, bare_metal_memory_health, bare_metal_processor_health, kubernetes_node_not_ready, " +
 			"kubernetes_node_condition, kubernetes_deployment_rollout_deadline, kubernetes_job_failed, or for administrators billing_budget_warning, billing_budget_exceeded", Schema: openapi.String},
 		{Name: "after", In: "query", Schema: openapi.String},
 		{Name: "limit", In: "query", Schema: openapi.Integer},

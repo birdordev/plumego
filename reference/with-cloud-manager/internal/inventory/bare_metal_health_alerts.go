@@ -32,6 +32,6 @@ const bareMetalAlertEvidence = `WITH evidence AS MATERIALIZED (
 func EvaluateBareMetalHealthAlerts(ctx context.Context, tx *sql.Tx, tenant, project string) error {
 	_, err := tx.ExecContext(ctx, bareMetalAlertEvidence+migrations.BareMetalHealthAlerts(), tenant, project,
 		DefaultFreshnessWindow, provider.MaxBareMetalDrives, provider.MaxBareMetalChassis, provider.MaxBareMetalChassisComponents,
-		provider.MaxBareMetalMemorySlots)
+		provider.MaxBareMetalMemorySlots, provider.MaxBareMetalProcessorMembers)
 	return err
 }

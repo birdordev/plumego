@@ -2,5 +2,9 @@
   "ui.bare_metal_processor_coverage": "CPU 插槽：{{0}} 已安装、{{1}} 空置、{{2}} 其他处理器、{{3}} 未分类",
   "ui.bare_metal_processor_health_counts": "CPU 健康：{{0}} 正常、{{1}} 告警、{{2}} 严重、{{3}} 未知",
   "ui.bare_metal_processor_fault_socket": "{{0}}：CPU 插槽 {{1}}",
-  "ui.bare_metal_processor_fault_sockets": "查看 CPU 故障插槽"
+  "ui.bare_metal_processor_fault_sockets": "查看 CPU 故障插槽",
+  "redfish.processor.alert_title": "裸金属 CPU 健康",
+  "redfish.processor.alert_warning": "CPU 健康告警",
+  "redfish.processor.alert_critical": "CPU 严重故障",
+  "redfish.processor.alert_restored": "CPU 健康已恢复"
 }

@@ -126,7 +126,7 @@ func validAlertRule(rule string) bool {
 		"bucket_replication_not_active", "bucket_lifecycle_expiration_configured", "bucket_retention_incomplete",
 		"database_backup_coverage", "database_restore_coverage", "cache_backup_coverage", "instance_power_drift", "bare_metal_health",
 		KubernetesNodeNotReadyRule, KubernetesNodeConditionRule, KubernetesRolloutDeadlineRule, KubernetesJobFailedRule,
-		BareMetalStorageHealthRule, BareMetalFanHealthRule, BareMetalPowerSupplyHealthRule, BareMetalTemperatureHealthRule, BareMetalMemoryHealthRule:
+		BareMetalStorageHealthRule, BareMetalFanHealthRule, BareMetalPowerSupplyHealthRule, BareMetalTemperatureHealthRule, BareMetalMemoryHealthRule, BareMetalProcessorHealthRule:
 		return true
 	default:
 		return false
