@@ -170,6 +170,7 @@ platform:
   site-inventory-freshness: unified-redfish-and-standalone-kubernetes-schedule-observation-with-project-scoped-targets
   redfish-inventory: readonly-site-scoped-physical-system-discovery-and-durable-schedule
   redfish-hardware-inventory: project-scoped-processor-memory-and-health-summary-with-history-and-csv
+  redfish-memory-module-inventory: optional-system-bound-slot-health-capacity-and-verified-fault-coordinates-with-project-history-and-csv
   redfish-physical-storage-inventory: optional-system-bound-drive-counts-health-and-exact-raw-bytes-with-project-history-and-csv
   redfish-host-ethernet-inventory: optional-system-bound-link-state-and-reported-active-speed-with-project-history-and-csv
   redfish-firmware-inventory: optional-reciprocally-bound-bmc-and-system-versions-with-project-search-history-and-csv

@@ -1,0 +1,7 @@
+{
+  "ui.bare_metal_memory_coverage": "内存槽位 {{0}}，已装 {{1}}，空槽 {{2}}，状态未分类 {{3}}",
+  "ui.bare_metal_memory_health_counts": "内存健康 {{0}}，警告 {{1}}，严重 {{2}}，健康未知 {{3}}",
+  "ui.bare_metal_memory_installed_mib": "模块容量合计 {{0}} MiB",
+  "ui.bare_metal_memory_fault_location": "{{0}}：插座 {{1}}／控制器 {{2}}／通道 {{3}}／槽位 {{4}}",
+  "ui.bare_metal_memory_fault_locations": "查看内存故障槽位"
+}

@@ -78,6 +78,21 @@ func inventoryChild(path, parent string) bool {
 	return ok && child != "" && !strings.Contains(child, "/")
 }
 
+func (c *Client) inventoryChildResource(parent *url.URL, advertised json.RawMessage, child string) (*url.URL, error) {
+	if len(advertised) == 0 || string(advertised) == "null" {
+		return nil, nil
+	}
+	var ref link
+	if json.Unmarshal(advertised, &ref) != nil {
+		return nil, invalidResponse()
+	}
+	path, err := c.sameOriginLink(ref.ID)
+	if err != nil || path.RawQuery != "" || strings.TrimSuffix(path.Path, "/") != strings.TrimSuffix(parent.Path, "/")+"/"+child {
+		return nil, invalidResponse()
+	}
+	return path, nil
+}
+
 func (c *Client) linkedSystemChassis(raw json.RawMessage) (map[string]*url.URL, error) {
 	var chassis []link
 	if len(raw) != 0 && json.Unmarshal(raw, &chassis) != nil {

@@ -1,0 +1,7 @@
+{
+  "ui.bare_metal_memory_coverage": "記憶體插槽 {{0}}，已安裝 {{1}}，空槽 {{2}}，狀態未分類 {{3}}",
+  "ui.bare_metal_memory_health_counts": "記憶體健康 {{0}}，警告 {{1}}，嚴重 {{2}}，健康未知 {{3}}",
+  "ui.bare_metal_memory_installed_mib": "模組容量合計 {{0}} MiB",
+  "ui.bare_metal_memory_fault_location": "{{0}}：插座 {{1}}／控制器 {{2}}／通道 {{3}}／插槽 {{4}}",
+  "ui.bare_metal_memory_fault_locations": "檢視記憶體故障插槽"
+}

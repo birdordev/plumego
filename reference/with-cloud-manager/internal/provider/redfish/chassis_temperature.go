@@ -42,7 +42,7 @@ func (c *Client) readChassisThermal(ctx context.Context, chassisPath *url.URL, c
 	}
 	legacyTemperatures := false
 	if c.config.InventoryChassisTemperature {
-		sensors, err := c.chassisChildResource(chassisPath, chassis.Sensors, "Sensors")
+		sensors, err := c.inventoryChildResource(chassisPath, chassis.Sensors, "Sensors")
 		if err != nil {
 			return err
 		}
@@ -56,7 +56,7 @@ func (c *Client) readChassisThermal(ctx context.Context, chassisPath *url.URL, c
 	if !legacyFans && !legacyTemperatures {
 		return nil
 	}
-	path, err := c.chassisChildResource(chassisPath, chassis.Thermal, "Thermal")
+	path, err := c.inventoryChildResource(chassisPath, chassis.Thermal, "Thermal")
 	if err != nil || path == nil {
 		return err
 	}

@@ -52,7 +52,7 @@ func (c *Client) readChassisComponents(ctx context.Context, chassis *url.URL, mo
 	if err != nil || found {
 		return err
 	}
-	root, err := c.chassisChildResource(chassis, legacy, family)
+	root, err := c.inventoryChildResource(chassis, legacy, family)
 	if err != nil || root == nil {
 		return err
 	}
@@ -66,26 +66,11 @@ func (c *Client) readChassisComponents(ctx context.Context, chassis *url.URL, mo
 func (c *Client) readModernChassisComponents(ctx context.Context, chassis *url.URL, advertised json.RawMessage,
 	family, member, collection string, counter *chassisComponentCounter,
 ) (bool, error) {
-	root, err := c.chassisChildResource(chassis, advertised, family+"Subsystem")
+	root, err := c.inventoryChildResource(chassis, advertised, family+"Subsystem")
 	if err != nil || root == nil {
 		return false, err
 	}
 	return c.readChassisComponentCollection(ctx, root, family+"Subsystem", member, collection, counter)
-}
-
-func (c *Client) chassisChildResource(parent *url.URL, advertised json.RawMessage, child string) (*url.URL, error) {
-	if len(advertised) == 0 || string(advertised) == "null" {
-		return nil, nil
-	}
-	var ref link
-	if json.Unmarshal(advertised, &ref) != nil {
-		return nil, invalidResponse()
-	}
-	path, err := c.sameOriginLink(ref.ID)
-	if err != nil || path.RawQuery != "" || strings.TrimSuffix(path.Path, "/") != strings.TrimSuffix(parent.Path, "/")+"/"+child {
-		return nil, invalidResponse()
-	}
-	return path, nil
 }
 
 func (c *Client) readChassisComponentCollection(ctx context.Context, root *url.URL, family, member, collection string, counter *chassisComponentCounter) (bool, error) {
@@ -100,7 +85,7 @@ func (c *Client) readChassisComponentCollection(ctx context.Context, root *url.U
 	if collection == "PowerSupplies" {
 		ref = subsystem.PowerSupplies
 	}
-	path, err := c.chassisChildResource(root, ref, collection)
+	path, err := c.inventoryChildResource(root, ref, collection)
 	if err != nil || path == nil {
 		return false, err
 	}

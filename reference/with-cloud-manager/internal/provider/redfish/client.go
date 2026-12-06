@@ -37,6 +37,7 @@ type Config struct {
 	CAPEM                       string   `json:"ca_pem,omitempty"`
 	EndpointNetworks            []string `json:"allowed_endpoint_cidrs,omitempty"`
 	InventoryStorage            bool     `json:"inventory_storage,omitempty"`
+	InventoryMemory             bool     `json:"inventory_memory,omitempty"`
 	InventoryNetwork            bool     `json:"inventory_network,omitempty"`
 	InventoryFirmware           bool     `json:"inventory_firmware,omitempty"`
 	InventoryChassisHealth      bool     `json:"inventory_chassis_health,omitempty"`

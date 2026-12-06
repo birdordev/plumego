@@ -18,8 +18,8 @@ export function AssetHistory({ page }: { page: AssetHistoryPage }) {
       const before = volumeSummaryText(row.previous_volume)
       const after = volumeSummaryText(row.volume)
       const volume = before && before !== after ? translate('ui.inventory_value_change', before, after || translate('ui.organisation')) : after
-      const previousHardware = bareMetalHardwareText(row.previous_bare_metal)
-      const currentHardware = bareMetalHardwareText(row.bare_metal)
+      const previousHardware = bareMetalHardwareText(row.previous_bare_metal, true)
+      const currentHardware = bareMetalHardwareText(row.bare_metal, true)
       const hardware = previousHardware && previousHardware !== currentHardware
         ? translate('ui.inventory_value_change', previousHardware, currentHardware || translate('ui.no_specification_at_this_time')) : currentHardware
       const type = row.previous_instance_type && row.previous_instance_type !== row.instance_type

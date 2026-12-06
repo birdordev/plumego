@@ -82,6 +82,19 @@ cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOU
 cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-network --output hosts.csv
 ```
 
+### 内存模块健康与槽位
+
+在站点 Redfish 只读配置中设置 `"inventory_memory": true` 后，手动和定时盘点会读取各物理系统公布的 `Memory` 集合。每台系统最多读取 256 个成员。集合、分页和成员自链接须属于当前系统。错配、重复成员、重复完整槽位坐标和读取失败会保留上一次成功盘点。查询沿用站点凭据、TLS 和读取额度。 [DMTF Memory](https://redfish.dmtf.org/schemas/v1/Memory.json) · [Redfish 状态定义](https://redfish.dmtf.org/schemas/v1/Resource.json)
+
+项目资产和历史中的 `bare_metal.memory` 分别保存上报的槽位、在位、空槽、状态未分类、健康、警告、严重及健康未知的数量。状态已分类且所有在位模块均报告正容量时，`installed_mib` 给出容量合计。完整空集合报告零，未公布集合时省略模块摘要。`memory_gib` 继续表示整机报告的可用内存摘要。控制台可展开警告和严重故障的数字槽位。只有插座、控制器、通道和槽位都上报且可核验时才发布坐标。序列号、设备标签和 BMC 资源路径留在站点。
+
+普通及大批量 CSV 使用 `kind=bare-metal&include_memory=true` 追加内存覆盖、健康、容量及故障槽位列。位置格式为 `严重程度:插座/控制器/通道/槽位`。部署时先升级 API，再切换自动请求新列的控制台。
+
+```sh
+cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-memory
+cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-memory --output memory.csv
+```
+
 ### BIOS 和 BMC 固件版本盘点
 
 在站点的 Redfish 只读盘点配置中设置 `"inventory_firmware": true`，然后运行一次手动盘点或等待定时盘点。资产和历史的 `bare_metal.firmware` 展示服务报告的 `redfish_version`、物理系统的 `bios_version` 和按版本排序的 `bmc_firmware_versions`。缺少协议或 BIOS 版本时相应字段留空。BMC 列表只纳入设备的 `ManagedBy` 所指向且通过 `ManagerForServers` 反向确认的 BMC，每台物理系统最多检查 8 个关联管理器。没有关联 BMC 时省略 BMC 版本；关联已公布但地址、版本或反向关系无法验证时保留上次成功盘点。读取沿用站点 TLS 和请求额度，管理 URI 和凭据留在站点。 [DMTF ComputerSystem](https://redfish.dmtf.org/schemas/v1/ComputerSystem.json) · [DMTF Manager](https://redfish.dmtf.org/schemas/v1/Manager.json)
