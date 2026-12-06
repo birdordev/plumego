@@ -32,13 +32,16 @@ func classicCacheBackupArgs(actor identity.Scope, target inventory.MutationTarge
 }
 
 func readClassicCacheRecoveryBatch(ctx context.Context, tx *sql.Tx, actor identity.Scope, spec provider.CacheRecovery,
-	target inventory.MutationTarget, admission bool) (provider.ClassicCacheRecoveryBatch, [32]byte, error) {
+	target inventory.MutationTarget, admission, lock bool) (provider.ClassicCacheRecoveryBatch, [32]byte, error) {
 	var batch provider.ClassicCacheRecoveryBatch
 	var jobs, files []byte
 	args := append(classicCacheBackupArgs(actor, target, spec.SourceID), spec.BackupOperationID, admission)
-	err := tx.QueryRowContext(ctx, `SELECT first.recorded_at,o.updated_at,to_jsonb(b.provider_job_ids),to_jsonb(b.backup_file_ids)`+
-		classicCacheBackupEvidence+` AND o.operation_id=$10 AND (NOT $11::boolean OR `+classicCacheBackupDeadline+`>statement_timestamp())
-		FOR SHARE OF o,b`, args...).Scan(&batch.DispatchedAt, &batch.CompletedAt, &jobs, &files)
+	query := `SELECT first.recorded_at,o.updated_at,to_jsonb(b.provider_job_ids),to_jsonb(b.backup_file_ids)` +
+		classicCacheBackupEvidence + ` AND o.operation_id=$10 AND (NOT $11::boolean OR ` + classicCacheBackupDeadline + `>statement_timestamp())`
+	if lock {
+		query += ` FOR SHARE OF o,b`
+	}
+	err := tx.QueryRowContext(ctx, query, args...).Scan(&batch.DispatchedAt, &batch.CompletedAt, &jobs, &files)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrConflict
 	}
@@ -64,7 +67,7 @@ func readClassicCacheRecoveryBatch(ctx context.Context, tx *sql.Tx, actor identi
 }
 
 func loadClassicCacheRecoveryBatch(ctx context.Context, tx *sql.Tx, w *work, actor identity.Scope, target inventory.MutationTarget, expected []byte, beforeWrite bool) error {
-	batch, digest, err := readClassicCacheRecoveryBatch(ctx, tx, actor, w.cacheRecovery, target, beforeWrite)
+	batch, digest, err := readClassicCacheRecoveryBatch(ctx, tx, actor, w.cacheRecovery, target, beforeWrite, true)
 	if err != nil {
 		return err
 	}

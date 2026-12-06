@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 
@@ -18,6 +19,7 @@ import (
 
 const CacheRecoveryMigration = "0275_tencent_cache_recovery"
 const recoverCacheInstance = "recover-cache-instance"
+const CacheRecoveryObserved = "cache_recovery_observed"
 const cacheRecoveryTopic = "cmp.cache-recovery.tencent.v1"
 const alibabaCacheRecoveryTopic = "cmp.cache-recovery.alibaba.v1"
 const AlibabaCacheRecoveryMigration = "0276_alibaba_cache_recovery"
@@ -37,7 +39,8 @@ type CacheRecoveryInput struct {
 
 type CacheRecoveryView struct {
 	provider.CacheRecovery
-	TargetID string `json:"target_id,omitempty"`
+	TargetID            string `json:"target_id,omitempty"`
+	ClassicBackupSHA256 string `json:"classic_backup_sha256,omitempty"`
 }
 
 func MigrateCacheRecovery(ctx context.Context, db *sql.DB) error {
@@ -119,7 +122,7 @@ func (s Store) SubmitCacheRecovery(ctx context.Context, token string, scope iden
 			}
 			var proof []byte
 			if input.BackupOperationID != "" {
-				_, digest, err := readClassicCacheRecoveryBatch(ctx, tx, actor, input.CacheRecovery, target, true)
+				_, digest, err := readClassicCacheRecoveryBatch(ctx, tx, actor, input.CacheRecovery, target, true, true)
 				if err != nil {
 					return nil, err
 				}
@@ -241,10 +244,15 @@ func (s Store) processCacheRecovery(ctx context.Context, task mq.Task, w work, c
 }
 
 func (s Store) confirmCacheRecovery(ctx context.Context, task mq.Task, w work, object provider.Object) error {
-	const reason = "cache_recovery_observed"
+	const reason = CacheRecoveryObserved
 	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
-		if err := checkCacheRecovery(ctx, tx, &w); err != nil {
+		current := w
+		if err := checkCacheRecovery(ctx, tx, &current); err != nil {
 			return err
+		}
+		if current.cacheRecovery != w.cacheRecovery || current.cacheRecoveryToken != w.cacheRecoveryToken ||
+			current.network.resourceID != w.network.resourceID || current.cacheRecoveryBatchDigest != w.cacheRecoveryBatchDigest {
+			return ErrConflict
 		}
 		scopeID, err := inventory.LockCacheScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
@@ -276,13 +284,14 @@ func (s Store) confirmCacheRecovery(ctx context.Context, task mq.Task, w work, o
 
 func readCacheRecoveryIntent(ctx context.Context, tx *sql.Tx, id string) (*CacheRecoveryView, error) {
 	var view CacheRecoveryView
-	var data []byte
-	if err := tx.QueryRowContext(ctx, `SELECT spec,provider_resource_id FROM cmp_cache_recovery_intents WHERE operation_id=$1`, id).
-		Scan(&data, &view.TargetID); err != nil {
+	var data, digest []byte
+	if err := tx.QueryRowContext(ctx, `SELECT spec,provider_resource_id,classic_backup_digest FROM cmp_cache_recovery_intents WHERE operation_id=$1`, id).
+		Scan(&data, &view.TargetID, &digest); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(data, &view.CacheRecovery); err != nil {
 		return nil, err
 	}
+	view.ClassicBackupSHA256 = hex.EncodeToString(digest)
 	return &view, nil
 }

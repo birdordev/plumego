@@ -56,7 +56,7 @@ func testTencentCacheRecovery(t *testing.T, checkSendGuard bool) {
 	t.Cleanup(local.Close)
 	store := operations.NewStore(db)
 	var enabled atomic.Bool
-	startTencentCacheRecoveryWorker(t, store, f, transport, &enabled)
+	startTencentCacheRecoveryWorker(t, store.WithDispatchRevision(managedBackupEvidenceRevision), f, transport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	submit := func(key string) operations.Operation {
 		t.Helper()
@@ -117,6 +117,7 @@ func testTencentCacheRecovery(t *testing.T, checkSendGuard bool) {
 	approve(first)
 	first = wait(first, "succeeded")
 	checkTencentCacheRecoveryResult(t, db, api, f, first, fixtureCacheCloneReceipt)
+	checkCacheRecoveryEvidence(t, db, tencentCacheRecoveryFixtureConfig(f, false), transport, first, f.writes.Load, nil)
 
 	input.Name = "isolated-cache-lost"
 	f.dropReply.Store(true)
@@ -135,6 +136,7 @@ func testTencentCacheRecovery(t *testing.T, checkSendGuard bool) {
 	retryNameChangeObservation(t, store, scope, cacheRenameReviewer, lost.ID)
 	lost = wait(lost, "succeeded")
 	checkTencentCacheRecoveryResult(t, db, api, f, lost, "")
+	checkCacheRecoveryEvidence(t, db, tencentCacheRecoveryFixtureConfig(f, false), transport, lost, f.writes.Load, f.disableSSL.Store)
 	if f.writes.Load() != 2 {
 		t.Fatal("read-only reconciliation repeated a clone")
 	}

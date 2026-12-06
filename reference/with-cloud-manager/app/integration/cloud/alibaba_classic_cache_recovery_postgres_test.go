@@ -50,7 +50,7 @@ func testAlibabaClassicCacheRecovery(t *testing.T, checkSendGuard bool) {
 	var enabled atomic.Bool
 	enabled.Store(true)
 	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
-	stop := startAlibabaCacheRecoveryWorker(t, store, f, transport, &enabled)
+	stop := startAlibabaCacheRecoveryWorker(t, store.WithDispatchRevision(managedBackupEvidenceRevision), f, transport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	approve := func(op operations.Operation) {
 		t.Helper()
@@ -145,6 +145,7 @@ func testAlibabaClassicCacheRecovery(t *testing.T, checkSendGuard bool) {
 		ok.CacheRecoveryIntent.BackupOperationID != backup.ID || ok.CacheRecoveryIntent.TargetID != f.last.Load().id {
 		t.Fatal("the read-only review did not settle the original recovery")
 	}
+	checkCacheRecoveryEvidence(t, db, alibabaCacheRecoveryFixtureConfig(f, false), transport, ok, f.writes.Load, nil)
 	var topic, reference string
 	var leases bool
 	var publication int

@@ -74,13 +74,14 @@ func CheckDatabaseRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor ident
 
 func ReadDatabaseRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
 	source MutationTarget, spec provider.DatabaseRecovery) ([3]int64, error) {
-	return checkDatabaseRecoveryPlacement(ctx, tx, actor, account, region, source, spec,
-		func(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string, kind provider.Kind) (MutationTarget, error) {
-			return resolveMutation(ctx, tx, actor, account, region, id, kind, true, identity.View, false)
-		})
+	return checkDatabaseRecoveryPlacement(ctx, tx, actor, account, region, source, spec, readRecoveryNetwork)
 }
 
 type recoveryNetworkResolver func(context.Context, *sql.Tx, identity.Scope, string, string, string, provider.Kind) (MutationTarget, error)
+
+func readRecoveryNetwork(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string, kind provider.Kind) (MutationTarget, error) {
+	return resolveMutation(ctx, tx, actor, account, region, id, kind, true, identity.View, false)
+}
 
 func recoveryPlacementResolver(beforeWrite bool) recoveryNetworkResolver {
 	if beforeWrite {
@@ -112,6 +113,16 @@ func checkDatabaseRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor ident
 
 func CheckCacheRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
 	source MutationTarget, spec provider.CacheRecovery, beforeWrite bool) ([3]int64, error) {
+	return checkCacheRecoveryPlacement(ctx, tx, actor, account, region, source, spec, recoveryPlacementResolver(beforeWrite))
+}
+
+func ReadCacheRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
+	source MutationTarget, spec provider.CacheRecovery) ([3]int64, error) {
+	return checkCacheRecoveryPlacement(ctx, tx, actor, account, region, source, spec, readRecoveryNetwork)
+}
+
+func checkCacheRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,
+	source MutationTarget, spec provider.CacheRecovery, resolve recoveryNetworkResolver) ([3]int64, error) {
 	var valid bool
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE(o.cache_instance->>'product'=$5 AND o.cache_instance->>'engine'='redis',false)
 		AND EXISTS (SELECT 1 FROM jsonb_array_elements(o.links) AS link WHERE
@@ -124,7 +135,7 @@ func CheckCacheRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity
 	if err != nil {
 		return [3]int64{}, err
 	}
-	return checkRecoveryPlacement(ctx, tx, actor, account, region, source, spec.CacheRecoveryPlacement, recoveryPlacementResolver(beforeWrite))
+	return checkRecoveryPlacement(ctx, tx, actor, account, region, source, spec.CacheRecoveryPlacement, resolve)
 }
 
 func checkRecoveryPlacement(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region string,

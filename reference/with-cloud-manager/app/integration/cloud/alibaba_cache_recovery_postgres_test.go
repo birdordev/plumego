@@ -71,7 +71,7 @@ func testAlibabaCacheRecovery(t *testing.T, backupID string, cluster, checkSendG
 	store := operations.NewStore(db)
 	var enabled atomic.Bool
 	enabled.Store(true)
-	startAlibabaCacheRecoveryWorker(t, store, f, transport, &enabled)
+	startAlibabaCacheRecoveryWorker(t, store.WithDispatchRevision(managedBackupEvidenceRevision), f, transport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	submit := func(key string) operations.Operation {
 		t.Helper()
@@ -147,6 +147,7 @@ func testAlibabaCacheRecovery(t *testing.T, backupID string, cluster, checkSendG
 		recovery.CacheRecoveryIntent.BackupID != backupID || f.writes.Load() != expectedWrites {
 		t.Fatal("read-only reconciliation did not settle exactly one clone")
 	}
+	checkCacheRecoveryEvidence(t, db, alibabaCacheRecoveryFixtureConfig(f, false), transport, recovery, f.writes.Load, nil)
 	var topic, product, project, original string
 	var leased bool
 	var succeeded int

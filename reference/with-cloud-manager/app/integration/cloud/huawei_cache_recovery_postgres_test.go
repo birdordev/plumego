@@ -88,7 +88,7 @@ func testHuaweiCacheRecovery(t *testing.T, topology string, multiDB, loseReceipt
 	store := operations.NewStore(db)
 	var enabled atomic.Bool
 	enabled.Store(true)
-	startHuaweiCacheRecoveryWorker(t, store, f, transport, &enabled)
+	startHuaweiCacheRecoveryWorker(t, store.WithDispatchRevision(managedBackupEvidenceRevision), f, transport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	submit := func(key string) operations.Operation {
 		t.Helper()
@@ -196,6 +196,7 @@ func testHuaweiCacheRecovery(t *testing.T, topology string, multiDB, loseReceipt
 		t.Fatalf("unexpected recovery evidence %s %q", op.Status, op.ProviderRequestID)
 	}
 	assertHuaweiCacheRecoveryPublication(t, db, op.ID, topology)
+	checkCacheRecoveryEvidence(t, db, huaweiCacheRecoveryFixtureConfig(f, false), transport, op, f.writes.Load, nil)
 	if _, err := store.SubmitCacheRecovery(ctx, cacheRenameActor, scope, "reuse-target", 1, input); !errors.Is(err, operations.ErrConflict) {
 		t.Fatalf("previously used target was available for another import: %v", err)
 	}

@@ -135,6 +135,7 @@ type operationReleaseFixtureOptions struct {
 	DatabaseBackup             *operations.ManagedBackupEvidenceReport
 	DatabaseRecovery           *databaseRecoveryReleaseFixture
 	CacheBackup                *operations.ManagedBackupEvidenceReport
+	CacheRecovery              *operations.CacheRecoveryEvidenceReport
 	RequireRollout             bool
 	RequireExactRollout        bool
 	WorkloadIsolation          *workloadIsolationReleaseFixture
@@ -206,6 +207,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	}
 	if options.CacheBackup != nil {
 		providerAPIVersion = options.CacheBackup.ProviderAPIVersion
+	}
+	if options.CacheRecovery != nil {
+		providerAPIVersion = options.CacheRecovery.ProviderAPIVersion
 	}
 	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -281,6 +285,17 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 			Receipt string `json:"receipt"`
 		}{*options.CacheBackup.CacheBackup, receipt}
 	}
+	if options.CacheRecovery != nil {
+		approvedCase["target"] = releaseTargetFixture{AssetID: op.AssetID, ResourceKind: op.ResourceKind}
+		receipt := "native"
+		if op.ProviderRequestID == "" {
+			receipt = "absent"
+		}
+		approvedCase["cache_recovery"] = struct {
+			operations.CacheRecoveryEvidenceIntent
+			Receipt string `json:"receipt"`
+		}{options.CacheRecovery.Intent, receipt}
+	}
 	if options.RequireReceiptLossReadback {
 		approvedCase["require_receipt_loss_readback"] = true
 	}
@@ -305,7 +320,7 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	if options.RequireExactRollout {
 		approved["require_exact_rollout_coverage"], approved["require_worker_revision"] = true, true
 	}
-	if options.ManagedRename != nil || options.DatabaseBackup != nil || options.CacheBackup != nil || options.DatabaseRecovery != nil {
+	if options.ManagedRename != nil || options.DatabaseBackup != nil || options.CacheBackup != nil || options.DatabaseRecovery != nil || options.CacheRecovery != nil {
 		approved["require_api_revision"], approved["require_worker_revision"] = true, true
 	}
 	if options.WorkloadIsolation != nil {
@@ -401,6 +416,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 			"evidence":  artifact("database-recovery-data.json", options.DatabaseRecovery.Evidence),
 			"signature": artifact("database-recovery-data.sig", options.DatabaseRecovery.Signed),
 		}
+	}
+	if options.CacheRecovery != nil {
+		signedCase["raw_result"] = artifact("cache-recovery.json", marshal(options.CacheRecovery))
 	}
 	if options.CacheBackup != nil {
 		signedCase["raw_result"] = artifact("cache-backup.json", marshal(options.CacheBackup))
