@@ -438,6 +438,12 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	if err := alerts.MigrateBucketDataProtectionAlerts(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	if err := alertservice.RunController(t.Context(), db); err == nil {
+		t.Fatal("告警控制器必须等待内存健康告警迁移")
+	}
+	if err := alerts.MigrateBareMetalMemoryHealth(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	if err := operations.MigrateDatabaseBackupCreation(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
@@ -510,7 +516,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	}
 	get("/readyz", http.StatusOK, `"ready"`)
 	for _, version := range []string{kvm.HostFenceMigration, kvm.FencedVMRecoveryMigration, kvm.ColdMigrationVersion,
-		alerts.BucketDataProtectionAlertsMigration,
+		alerts.BucketDataProtectionAlertsMigration, alerts.BareMetalMemoryHealthMigration,
 		kvm.EvacuationMigration, kvm.AutomaticEvacuationMigration, kvm.EvacuationBatchMigration, kvm.EvacuationPlanMigration,
 		kvm.HostImageMigration, kvm.SharedStorageMigration, kvm.LiveMigrationVersion, kvm.VolumeCleanupMigration, kvm.VMRestartMigration,
 		inventory.InventoryCompletionMigration, inventory.InventoryRepeatCompletionMigration, inventory.InventoryRepeatWindowMigration,

@@ -1,7 +1,8 @@
 , active AS MATERIALIZED (
     SELECT alert_id,rule,subject_id,source_status FROM cmp_project_alerts
     WHERE (tenant_id,project_id)=($1,$2) AND rule IN (
-        'bare_metal_health','bare_metal_storage_health','bare_metal_fan_health','bare_metal_power_supply_health','bare_metal_temperature_health')
+        'bare_metal_health','bare_metal_storage_health','bare_metal_fan_health','bare_metal_power_supply_health',
+        'bare_metal_temperature_health','bare_metal_memory_health')
         AND resolved_at IS NULL
 ), storage AS (
     SELECT e.subject_id,e.asset_id,e.account_id,e.region,
@@ -66,6 +67,40 @@
     FROM chassis_components AS c
     LEFT JOIN active AS critical ON critical.rule=c.rule AND critical.source_status='critical'
         AND critical.subject_id=c.subject_id||'/critical'
+), memory AS (
+    SELECT e.subject_id,e.asset_id,e.account_id,e.region,
+        CASE WHEN d.critical>0 THEN 'critical'
+            WHEN d.warning>0 AND (complete.covered OR prior.alert_id IS NULL) THEN 'warning'
+            WHEN complete.covered AND d.installed=0 THEN 'empty'
+            WHEN complete.covered AND d.healthy=d.installed THEN 'ok'
+        END AS health
+    FROM evidence AS e
+    LEFT JOIN LATERAL jsonb_to_record(CASE
+        WHEN jsonb_typeof(e.details->'memory')='object'
+            AND jsonb_typeof(e.details#>'{memory,slots}')='number'
+            AND jsonb_typeof(e.details#>'{memory,installed}')='number'
+            AND jsonb_typeof(e.details#>'{memory,absent}')='number'
+            AND jsonb_typeof(e.details#>'{memory,unclassified}')='number'
+            AND jsonb_typeof(e.details#>'{memory,healthy}')='number'
+            AND jsonb_typeof(e.details#>'{memory,warning}')='number'
+            AND jsonb_typeof(e.details#>'{memory,critical}')='number'
+            AND jsonb_typeof(e.details#>'{memory,unknown_health}')='number'
+        THEN e.details->'memory' END)
+        AS d(slots numeric,installed numeric,absent numeric,unclassified numeric,
+            healthy numeric,warning numeric,critical numeric,unknown_health numeric)
+        ON CASE WHEN d.slots BETWEEN 0 AND $7 AND d.slots=trunc(d.slots)
+            AND d.installed BETWEEN 0 AND d.slots AND d.installed=trunc(d.installed)
+            AND d.absent BETWEEN 0 AND d.slots AND d.absent=trunc(d.absent)
+            AND d.unclassified BETWEEN 0 AND d.slots AND d.unclassified=trunc(d.unclassified)
+            AND d.healthy BETWEEN 0 AND d.installed AND d.healthy=trunc(d.healthy)
+            AND d.warning BETWEEN 0 AND d.installed AND d.warning=trunc(d.warning)
+            AND d.critical BETWEEN 0 AND d.installed AND d.critical=trunc(d.critical)
+            AND d.unknown_health BETWEEN 0 AND d.installed AND d.unknown_health=trunc(d.unknown_health)
+            THEN d.installed+d.absent+d.unclassified=d.slots
+                AND d.healthy+d.warning+d.critical+d.unknown_health=d.installed END
+    CROSS JOIN LATERAL (SELECT d.unclassified=0 AND d.unknown_health=0 AS covered) AS complete
+    LEFT JOIN active AS prior ON prior.rule='bare_metal_memory_health' AND prior.source_status='critical'
+        AND prior.subject_id=e.subject_id||'/critical'
 ), tracked AS MATERIALIZED (
     SELECT e.subject_id,e.asset_id,e.account_id,e.region,'bare_metal_health' AS rule,
         CASE WHEN e.details->>'health' IN ('ok','warning','critical') THEN e.details->>'health' END AS health
@@ -76,6 +111,9 @@
     UNION ALL
     SELECT c.subject_id,c.asset_id,c.account_id,c.region,c.rule,c.health
     FROM chassis_health AS c
+    UNION ALL
+    SELECT m.subject_id,m.asset_id,m.account_id,m.region,'bare_metal_memory_health',m.health
+    FROM memory AS m
 ), closing AS (
     SELECT a.alert_id,CASE
         WHEN t.subject_id IS NULL OR t.health='empty' THEN 'monitoring_ended'

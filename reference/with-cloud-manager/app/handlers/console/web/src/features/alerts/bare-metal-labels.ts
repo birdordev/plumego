@@ -33,6 +33,12 @@ const hardwareAlerts = {
     critical: translate('redfish.temperature.alert_critical'),
     restored: translate('redfish.temperature.alert_restored'),
   },
+  bare_metal_memory_health: {
+    title: translate('redfish.memory.alert_title'),
+    warning: translate('redfish.memory.alert_warning'),
+    critical: translate('redfish.memory.alert_critical'),
+    restored: translate('redfish.memory.alert_restored'),
+  },
 } satisfies Record<string, HardwareAlertLabels>
 
 export const bareMetalAlertTitles = Object.fromEntries(

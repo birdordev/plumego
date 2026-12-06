@@ -3,5 +3,9 @@
   "ui.bare_metal_memory_health_counts": "Memory health: {{0}} healthy, {{1}} warning, {{2}} critical, {{3}} unknown",
   "ui.bare_metal_memory_installed_mib": "Installed module capacity {{0}} MiB",
   "ui.bare_metal_memory_fault_location": "{{0}}: socket {{1}}, controller {{2}}, channel {{3}}, slot {{4}}",
-  "ui.bare_metal_memory_fault_locations": "Show memory fault locations"
+  "ui.bare_metal_memory_fault_locations": "Show memory fault locations",
+  "redfish.memory.alert_title": "Bare-metal memory health",
+  "redfish.memory.alert_warning": "Memory module warning",
+  "redfish.memory.alert_critical": "Critical memory module fault",
+  "redfish.memory.alert_restored": "Memory module health restored"
 }

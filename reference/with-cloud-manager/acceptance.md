@@ -328,6 +328,7 @@
 | Redfish 机箱签名预检 | TLS 夹具验证逐系统计数、共享机箱排除、未知或缺失读数、未开启采集时零请求和注销额度预留。PostgreSQL 与签名门禁验证账号归属及采证期间移交，拒绝缺失、低于门槛或计数矛盾的归档。现场 BMC 需按实际设备规格设定门槛并复验。 |
 | Redfish 温度签名预检 | `TestAcceptanceRedfishTemperaturePreflight` 验证独立采集、组合采集、逐系统的健康与摄氏读数门槛、共享机箱排除及会话清理预算。`TestAcceptanceSignedRedfishInventoryPreflight` 使用 PostgreSQL 18 和 TLS 夹具验证签名归档通过、缺失或计数矛盾被拒绝，以及共享授权与采证期间移交均无法产出有效温度证据。现场 BMC 的两轮签名结果仍待实测。 |
 | Redfish 内存签名预检 | `TestAcceptanceRedfishMemoryPreflight` 验证逐设备的模块容量和健康门槛、身份替换、额外设备、缺测和会话预算。`TestAcceptanceSignedRedfishInventoryPreflight` 使用 PostgreSQL 与 TLS 夹具验证批准设备清单和签名复核，拒绝重复或缺失证据及低容量，共享授权与采证期间移交均无法产出可用报告。 |
+| Redfish 内存模块告警 | `TestAcceptanceRedfishMemoryAlerts` 在 PostgreSQL 与 TLS 夹具上验证同设备告警去重、升级、完整覆盖后降级或恢复、空槽确认、共享项目隔离、API 与 CLI 规则筛选和签名通知重试。现场核对实际模块读数与项目接收端。 |
 | Redfish 物理盘健康告警 | Redfish TLS 与 PostgreSQL 验证整机健康时单独触发物理盘告警、部分观测下保留严重级别、完整证据降级和恢复、旧凭据观测保留告警、空盘或停用计划时监控结束，以及项目隔离。等级变更与发件箱一起回滚。签名接收端首次返回 503 后，验证同一投递 ID 和正文重试，并核对五条告警的触发与结案通知。 |
 | Redfish 事件送达证明 | PostgreSQL 和 TLS 夹具验证首次符合条件的调度盘点与回执同事务绑定。后续成功盘点、重组事件批次以及升级前仍存的盘点证明都保持原代次、租约和延迟。采证继续拒绝停用计划、撤销授权、旧授权代次和在领取后才到达的事件。现场 BMC 仍须归档实际投递。 |
 | Redfish 只读站点签名发布 | PostgreSQL 与 TLS BMC 夹具通过只有事件证据的发布策略，联合核对原始事件、硬件报告、盘点证明、候选 API 版本和主库回执。跨项目和事件投递主体不能读取回执。停用计划或撤销授权后拒绝同一份签名，TLS 发布客户端未调用写接口。实际机房仍须用其 BMC 或站点转发器重新采证。 |

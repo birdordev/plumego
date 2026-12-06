@@ -3,5 +3,9 @@
   "ui.bare_metal_memory_health_counts": "記憶體健康 {{0}}，警告 {{1}}，嚴重 {{2}}，健康未知 {{3}}",
   "ui.bare_metal_memory_installed_mib": "模組容量合計 {{0}} MiB",
   "ui.bare_metal_memory_fault_location": "{{0}}：插座 {{1}}／控制器 {{2}}／通道 {{3}}／插槽 {{4}}",
-  "ui.bare_metal_memory_fault_locations": "檢視記憶體故障插槽"
+  "ui.bare_metal_memory_fault_locations": "檢視記憶體故障插槽",
+  "redfish.memory.alert_title": "裸機內建記憶體健康",
+  "redfish.memory.alert_warning": "記憶體模組警告",
+  "redfish.memory.alert_critical": "記憶體模組嚴重故障",
+  "redfish.memory.alert_restored": "記憶體模組已復原"
 }

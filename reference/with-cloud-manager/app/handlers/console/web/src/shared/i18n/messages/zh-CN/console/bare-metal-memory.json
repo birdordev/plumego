@@ -3,5 +3,9 @@
   "ui.bare_metal_memory_health_counts": "内存健康 {{0}}，警告 {{1}}，严重 {{2}}，健康未知 {{3}}",
   "ui.bare_metal_memory_installed_mib": "模块容量合计 {{0}} MiB",
   "ui.bare_metal_memory_fault_location": "{{0}}：插座 {{1}}／控制器 {{2}}／通道 {{3}}／槽位 {{4}}",
-  "ui.bare_metal_memory_fault_locations": "查看内存故障槽位"
+  "ui.bare_metal_memory_fault_locations": "查看内存故障槽位",
+  "redfish.memory.alert_title": "裸金属内存健康",
+  "redfish.memory.alert_warning": "内存模块警告",
+  "redfish.memory.alert_critical": "内存模块严重故障",
+  "redfish.memory.alert_restored": "内存模块已恢复"
 }

@@ -15,6 +15,8 @@ const BareMetalFanHealthRule = "bare_metal_fan_health"
 const BareMetalPowerSupplyHealthRule = "bare_metal_power_supply_health"
 const BareMetalTemperatureHealthMigration = "0351_redfish_temperature_alerts"
 const BareMetalTemperatureHealthRule = "bare_metal_temperature_health"
+const BareMetalMemoryHealthMigration = "0372_redfish_memory_health_alerts"
+const BareMetalMemoryHealthRule = "bare_metal_memory_health"
 
 func MigrateBareMetalHealth(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, BareMetalHealthMigration)
@@ -30,4 +32,8 @@ func MigrateBareMetalChassisHealth(ctx context.Context, db *sql.DB) error {
 
 func MigrateBareMetalTemperatureHealth(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, BareMetalTemperatureHealthMigration)
+}
+
+func MigrateBareMetalMemoryHealth(ctx context.Context, db *sql.DB) error {
+	return dbschema.Apply(ctx, db, BareMetalMemoryHealthMigration)
 }

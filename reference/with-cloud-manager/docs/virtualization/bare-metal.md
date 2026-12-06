@@ -92,6 +92,8 @@ cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC
 
 现场接入可使用账号归属项目的签名预检，逐台核对批准的设备、模块数、容量和故障槽位覆盖。 [内存覆盖验收](../acceptance/inventory-and-capacity.md#redfish-内存模块覆盖验收)
 
+部署前执行 `cloud-manager migrate`，然后升级 API 和告警控制器。启用定时裸金属盘点后，「项目告警」可筛选「裸金属内存健康」。在位模块上报 Warning 或 Critical 时，系统为设备生成一条告警，可从告警打开资产查看已核验的故障槽位。告警降级或恢复需要新鲜盘点完整覆盖槽位状态与在位模块健康。完整证据确认无在位模块时结束监控。 [告警与签名通知](../operations/project-operations.md#项目告警)
+
 ```sh
 cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-memory
 cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-memory --output memory.csv

@@ -283,6 +283,7 @@ go run ./cmd/cloud-manager catalog retire tenant-id project-id linux-small --if-
 | `bare_metal_fan_health` | 已核验归属的机箱中，至少一个在位风扇上报 Warning 或 Critical |
 | `bare_metal_power_supply_health` | 已核验归属的机箱中，至少一个在位电源模块上报 Warning 或 Critical |
 | `bare_metal_temperature_health` | 已核验归属的机箱中，至少一个在位温度传感器上报 Warning 或 Critical |
+| `bare_metal_memory_health` | 设备当前完整扫描中的内存集合报告至少一个在位模块的健康为 Warning 或 Critical。降级、恢复和确认无在位模块均要求所有槽位及在位模块的健康覆盖完整。 |
 | `kubernetes_node_not_ready` | 自建 Kubernetes / K3s 已启用节点采集计划，当前完整快照中的节点 Ready 为 False 或 Unknown |
 | `kubernetes_node_condition` | 同一完整快照中，节点的内存压力、磁盘压力、进程号压力或网络不可用为 True |
 | `kubernetes_deployment_rollout_deadline` | 自建 Kubernetes / K3s 的当前订阅快照确认 Deployment 超过发布进度期限 |
