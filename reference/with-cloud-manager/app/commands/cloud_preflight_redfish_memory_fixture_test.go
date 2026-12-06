@@ -10,7 +10,7 @@ const fixtureRedfishSystemOne = "10101010-2121-4343-8282-545454545454"
 const fixtureRedfishSystemTwo = "20202020-3131-4444-8383-656565656565"
 
 func (f *sitePreflightFixture) redfishMemoryProbe() bool {
-	return strings.HasPrefix(f.failure, "session memory") || f.failure == "session processors and memory"
+	return strings.HasPrefix(f.failure, "session memory") || strings.HasPrefix(f.failure, "session processors and memory")
 }
 
 func withFixtureMemory(system, path string) string {

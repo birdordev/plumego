@@ -85,6 +85,8 @@ cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOU
 
 运行告警控制器后，项目成员可以在「项目告警」筛选「裸金属磁盘健康」，从告警详情打开对应设备，查看已报告的物理盘健康计数。磁盘告警沿用现有的项目签名 Webhook。 [触发与结案条件](../operations/project-operations.md#项目告警)
 
+机房接入预检可按批准的设备清单核对各系统上报的在位盘数、原始容量和健康门槛。使用 `preflight-cloud` 采证，由签名发布门禁复核当前账号归属、凭据代次和硬件证据。 [物理盘覆盖验收](../acceptance/inventory-and-capacity.md#redfish-物理盘覆盖验收)
+
 ### 主机以太网接口盘点
 
 在站点的 Redfish 只读盘点配置中设置 `"inventory_network": true` 后，手动和定时盘点读取物理系统公布的 `ComputerSystem.EthernetInterfaces`。每台系统最多读取 256 个成员，范围为主机接口集合，包括其中公开的逻辑接口。BMC 管理器的独立接口集合不在采集范围内。缺少该集合链接时省略摘要，空集合报告零。请求沿用已配置地址、TLS 和站点读取额度。越界链接、重复成员、分页计数不一致及读取失败会终止本轮盘点并保留上次快照。 [DMTF EthernetInterface 模型](https://redfish.dmtf.org/schemas/v1/EthernetInterface.json)

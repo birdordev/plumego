@@ -191,6 +191,7 @@ platform:
   redfish-memory-module-preflight: signed-owner-bound-exact-system-roster-with-per-system-capacity-health-and-optional-fault-location-coverage
   redfish-memory-module-alerts: asset-bound-project-alerts-with-complete-slot-and-health-coverage-for-recovery-and-signed-delivery
   redfish-physical-storage-inventory: optional-system-bound-drive-counts-health-and-exact-raw-bytes-with-project-history-and-csv
+  redfish-physical-storage-preflight: signed-owner-bound-exact-system-and-installed-drive-count-with-raw-capacity-and-health-thresholds
   redfish-host-ethernet-inventory: optional-system-bound-link-state-and-reported-active-speed-with-project-history-and-csv
   redfish-firmware-inventory: optional-reciprocally-bound-bmc-and-system-versions-with-project-search-history-and-csv
   redfish-chassis-health-inventory: optional-exclusive-chassis-coverage-and-modern-or-legacy-fan-and-power-supply-health-summary

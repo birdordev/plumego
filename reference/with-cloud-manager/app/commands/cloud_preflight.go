@@ -46,6 +46,7 @@ type cloudPreflightCase struct {
 	RedfishTemperature       *redfishTemperaturePreflightSpec `json:"redfish_chassis_temperature,omitempty"`
 	RedfishMemory            *redfishMemoryPreflightSpec      `json:"redfish_memory,omitempty"`
 	RedfishProcessors        *redfishProcessorPreflightSpec   `json:"redfish_processors,omitempty"`
+	RedfishStorage           *redfishStoragePreflightSpec     `json:"redfish_storage,omitempty"`
 }
 
 func (c cloudPreflightCase) profileKey() string {
@@ -56,8 +57,8 @@ func (c cloudPreflightCase) profileKey() string {
 }
 
 func (c cloudPreflightCase) requestLimit() int {
-	if c.Provider == provider.Redfish && (c.RedfishMemory != nil || c.RedfishProcessors != nil) {
-		// 逐系统读取内存或处理器集合及各自的成员。
+	if c.Provider == provider.Redfish && (c.RedfishMemory != nil || c.RedfishProcessors != nil || c.RedfishStorage != nil) {
+		// 逐系统核对硬件集合及成员。
 		return 4096
 	}
 	if c.Provider == provider.KubernetesSite {
@@ -87,6 +88,7 @@ type cloudPreflightResult struct {
 	RedfishTemperature  *redfishChassisPreflightResult     `json:"redfish_chassis_temperature,omitempty"`
 	RedfishMemory       *redfishMemoryPreflightResult      `json:"redfish_memory,omitempty"`
 	RedfishProcessors   *redfishProcessorPreflightResult   `json:"redfish_processors,omitempty"`
+	RedfishStorage      *redfishStoragePreflightResult     `json:"redfish_storage,omitempty"`
 }
 
 type cloudPreflightReport struct {
@@ -228,7 +230,7 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 		global := c.Kind == provider.DNSZone || c.Kind == provider.ObjectBucket
 		if !validPreflightProviderScope(c) || !c.validKubernetesScope(manifest.Version) || !c.validRedfishChassisScope(manifest.Version) ||
 			!c.validRedfishTemperatureScope(manifest.Version) || !c.validRedfishMemoryScope(manifest.Version) ||
-			!c.validRedfishProcessorScope(manifest.Version) ||
+			!c.validRedfishProcessorScope(manifest.Version) || !c.validRedfishStorageScope(manifest.Version) ||
 			!models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
 			!releaseIdentifier(c.ExpectedIdentity) || !c.Kind.Valid() ||
 			global != (c.Region == provider.DNSGlobalScope) || c.MaxRequests < 2 || c.MaxRequests > c.requestLimit() ||
@@ -332,6 +334,9 @@ func checkCloudPreflight(ctx context.Context, selected preflightProfile, c cloud
 	if result.Issue == "" && !redfishProcessorPreflightVerified(c.RedfishProcessors, result.RedfishProcessors, result.Objects) {
 		result.Issue = "redfish_processor_coverage_unverified"
 	}
+	if result.Issue == "" && !redfishStoragePreflightVerified(c.RedfishStorage, result.RedfishStorage, result.Objects) {
+		result.Issue = "redfish_storage_coverage_unverified"
+	}
 	result.Passed = result.Completed && result.Issue == ""
 	return result
 }
@@ -350,6 +355,9 @@ func probeCloudInventoryPreflight(ctx context.Context, selected preflightProfile
 	}
 	if c.RedfishProcessors != nil && !selected.redfish.InventoryProcessors {
 		return "redfish_processor_inventory_disabled"
+	}
+	if c.RedfishStorage != nil && !selected.redfish.InventoryStorage {
+		return "redfish_storage_inventory_disabled"
 	}
 	selected.redfish.InventoryProcessors = c.RedfishProcessors != nil
 	client, closeClient, err := selected.connect(ctx, c, transport, budget)
@@ -381,6 +389,7 @@ func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope pr
 	var chassis, temperature redfishChassisPreflightResult
 	memory := newRedfishMemoryPreflightCollector(entry.RedfishMemory)
 	processors := newRedfishProcessorPreflightCollector(entry.RedfishProcessors)
+	storage := newRedfishStoragePreflightCollector(entry.RedfishStorage)
 	for cursor := ""; ; {
 		if err := ctx.Err(); err != nil {
 			return preflightIssue(err)
@@ -408,6 +417,7 @@ func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope pr
 			}
 			memory.observe(item)
 			processors.observe(item)
+			storage.observe(item)
 			objects[key] = struct{}{}
 		}
 		result.Objects = len(objects)
@@ -424,6 +434,7 @@ func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope pr
 			}
 			result.RedfishMemory = memory.completed()
 			result.RedfishProcessors = processors.completed()
+			result.RedfishStorage = storage.completed()
 			return ""
 		}
 		next := sha256.Sum256([]byte(page.Next))

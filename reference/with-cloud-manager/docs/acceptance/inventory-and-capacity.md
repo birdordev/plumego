@@ -248,6 +248,31 @@ AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-
 
 报告只保存系统 UUID 的 SHA-256 摘要和硬件计数。签名门禁按原批准清单重新检查设备集合、覆盖和故障门槛，以及主库中的当前账号归属和凭据代次。实际放量前，用现场 BMC 连续采集两轮并归档批准清单和验签结果。 [处理器资产与故障插槽](../virtualization/bare-metal.md#处理器插槽盘点)
 
+#### Redfish 物理盘覆盖验收
+
+为站点只读配置启用 `inventory_storage`，在账号归属项目的版本 3 清单中为 `bare-metal` 用例加入 `redfish_storage.systems`。登记该 BMC 可见的每台物理系统以及批准的在位物理盘总数。容量门槛使用以字节计的正整数字符串。
+
+```json
+{
+  "redfish_storage": {
+    "systems": [
+      {
+        "uuid": "10101010-2121-4343-8282-545454545454",
+        "expected_installed_drives": 2,
+        "minimum_raw_capacity_bytes": "1920000000000",
+        "maximum_warning_drives": 1
+      }
+    ]
+  }
+}
+```
+
+预检核对每台系统的实际在位盘数和完整的健康计数。缺少存储集合或任一在位盘的容量时，无法满足预检。Redfish 上报为 `Absent` 的空槽不计入。容量按各系统公布的可见物理盘原始字节合计，适用于与装机清单核对。警告和严重故障上限各自默认 0，支持 0 至批准的盘数。 [DMTF Drive](https://redfish.dmtf.org/schemas/v1/Drive.json) · [DMTF Storage](https://redfish.dmtf.org/schemas/v1/Storage.json)
+
+执行 `cloud-manager preflight-cloud TENANT PROJECT < approved-redfish.json > redfish-preflight.json`。带物理盘门槛的用例可批准至多 4096 个请求，包含身份核验、集合分页和会话注销。常规预检继续沿用站点的存储采集配置，只有批准清单含物理盘门槛时才生成逐台存储验收报告。已批准该门槛但站点未启用采集时返回 `redfish_storage_inventory_disabled`，设备清单、容量、盘数或健康覆盖不符时返回 `redfish_storage_coverage_unverified`。
+
+报告保存系统 UUID 的 SHA-256、计数和原始容量。设备序列号和资源 URI 留在站点。签名发布门禁使用原批准清单和当前主库绑定重新校验，可与 CPU 和内存一起采集。现场验收使用真实 BMC 和装机清单连续采集两轮。 [物理盘盘点与告警](../virtualization/bare-metal.md#物理存储盘点)
+
 ### 自建 Kubernetes 和 K3s 的项目预检
 
 先登记和核验站点账号，再用 `CLOUD_MANAGER_CONTROLLER_PROFILES` 提供部署使用的私有配置映射。通过项目只读服务令牌执行版本 3 预检。清单固定站点、锚点 UID、完整 `gitVersion` 及允许采集的全部命名空间。`workload_probe` 支持 `list` 和 `watch`。`watch` 使用控制器的初次列举和订阅路径核对读权限。站点版本在工作负载读取前后各复核一次。 [Kubernetes 列举与订阅](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)

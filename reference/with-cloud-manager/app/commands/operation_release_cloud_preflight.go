@@ -173,6 +173,7 @@ func cloudPreflightCaseVerified(expected cloudPreflightCase, actual cloudPreflig
 		redfishTemperaturePreflightVerified(expected.RedfishTemperature, actual.RedfishTemperature, actual.Objects) &&
 		redfishMemoryPreflightVerified(expected.RedfishMemory, actual.RedfishMemory, actual.Objects) &&
 		redfishProcessorPreflightVerified(expected.RedfishProcessors, actual.RedfishProcessors, actual.Objects) &&
+		redfishStoragePreflightVerified(expected.RedfishStorage, actual.RedfishStorage, actual.Objects) &&
 		actual.Completed && actual.Passed && actual.Issue == "" && actual.MinimumObjects == *expected.MinimumObjects &&
 		actual.MaxRequests == expected.MaxRequests && actual.Requests <= expected.MaxRequests && actual.Pages > 0 && actual.Pages < actual.Requests &&
 		actual.Objects >= *expected.MinimumObjects && actual.Objects <= min(maxPreflightObjects, actual.Pages*provider.MaxPageObjects)
