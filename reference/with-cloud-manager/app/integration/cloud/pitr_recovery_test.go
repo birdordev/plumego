@@ -196,8 +196,19 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 	recoveryStore := operations.NewStore(restored)
 	const freezeRef = "fixture/pitr/restored-database"
 	fence, err := recoveryStore.FreezeRecoveryDispatch(t.Context(), freezeRef)
-	if err != nil || !fence.Frozen || fence.Undispatched != 1 || fence.PendingReadback != 1 {
+	if err != nil || !fence.Frozen || fence.CutoffAt == nil || fence.Undispatched != 1 || fence.PendingReadback != 1 {
 		t.Fatalf("restored queue was not fenced: %+v, error %v", fence, err)
+	}
+	var frozenAt time.Time
+	if err := restored.QueryRowContext(t.Context(), `SELECT recorded_at FROM cmp_operation_recovery_fence_events
+		WHERE generation=$1 AND action='freeze'`, fence.Generation).Scan(&frozenAt); err != nil {
+		t.Fatal(err)
+	}
+	scope := identity.Scope{Tenant: "tenant", Project: "project"}
+	snapshot, err := recoveryStore.ProjectRollout(t.Context(), pitrServiceToken, scope)
+	if err != nil || !snapshot.Recovery.Frozen || snapshot.Recovery.Generation != fence.Generation ||
+		!snapshot.RecoveryFrozenAt.Equal(frozenAt) || !snapshot.RecoveryCutoffAt.Equal(*fence.CutoffAt) {
+		t.Fatalf("恢复主库的放量快照未返回当前冻结代次: %+v, %v", snapshot, err)
 	}
 	if got := assertPITREvidence(t, restored, prior.ID, "succeeded", "done", true); got != priorDelivery {
 		t.Fatal("pre-target delivery identity changed after recovery")
@@ -318,7 +329,7 @@ func exercisePointInTimeRecovery(t *testing.T, target rolloutPowerTarget) {
 		t.Fatal("replayed deliveries changed the recovery draft")
 	}
 	reconciledAt := time.Now().UTC()
-	if canceled, err := recoveryStore.CancelBeforeDispatch(t.Context(), pitrServiceToken, identity.Scope{Tenant: "tenant", Project: "project"}, parked.ID); err != nil || canceled.Status != "failed" {
+	if canceled, err := recoveryStore.CancelBeforeDispatch(t.Context(), pitrServiceToken, scope, parked.ID); err != nil || canceled.Status != "failed" {
 		t.Fatalf("could not dispose of the unchanged restored operation: %+v, %v", canceled, err)
 	}
 	if state, err := recoveryStore.RecoveryFenceStatus(t.Context()); err != nil || !state.Frozen || state.Undispatched != 0 || state.PendingReadback != 0 {

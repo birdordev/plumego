@@ -261,6 +261,9 @@ func verifyLiveThawProof(archive releaseArchive, artifact releaseArtifact, timel
 		!snapshot.Recovery.ThawedAt.Equal(timeline.ThawedAt) || snapshot.ThawProofSHA256 != artifact.SHA256 {
 		return nil, "recovery_live_thaw_mismatch"
 	}
+	if !snapshot.RecoveryFrozenAt.Equal(timeline.FrozenAt) || !snapshot.RecoveryCutoffAt.Equal(proof.CutoffAt) {
+		return nil, "recovery_live_freeze_mismatch"
+	}
 	matched := 0
 	for _, item := range proof.ExpectedOperations {
 		effect, approved := effects[item.ID]

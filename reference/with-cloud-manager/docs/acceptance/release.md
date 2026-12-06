@@ -596,6 +596,8 @@ go -C reference/with-cloud-manager test -race ./app/integration/cloud \
 
 核验目标环境最近一次实际解冻时，在相应 `recovery` 策略项开启 `require_live_thaw_proof: true`，并在同名签名证据项提供 `thaw_proof` 的 `{path, sha256}`。保留已通过 `operation-recovery thaw` 的签名证明原始字节。门禁读取当前项目的主库放量快照，核对解冻代次、实际解冻时刻以及主库提交的证明摘要，并逐笔比较批准操作的作用域、终态、受理时间和资源目标。受理时尚未分配的资产 ID 可沿用证明中的空字符串。新一轮冻结、当前证明缺失或与时间线不符时，报告 `recovery_live_thaw_mismatch`。证明本身无效或操作对不上时，分别报告 `recovery_thaw_proof_unverified`、`recovery_thaw_effect_mismatch`。历史演练可继续使用原有时间线规则。
 
+主库放量快照同时提供当前代次的 `recovery_frozen_at` 和 `recovery_cutoff_at`。启用 `require_live_thaw_proof` 时，时间线里的 `writes_frozen_at` 须与前者一致，已提交解冻证明里的 `cutoff_at` 须与后者一致。冻结时刻取自冻结事件，受理截止点取自冻结状态，两者分别归档。旧 API 未提供这组字段，或时间线、解冻证明与有效快照不符时，待签和验签均报 `recovery_live_freeze_mismatch`。只返回其中一个字段的快照无效。现场采证须使用返回这两个字段的候选 API。
+
 同时启用 `require_live_thaw_proof` 和 `admission_coverage.require_client_receipt_binding` 时，发布使用的客户端报告须与当时解冻证明签入的报告一致。将客户端报告对象原样嵌入解冻审阅的 `client_reports`，并将同一原始报告文件纳入发布归档。门禁比较 JSON 对象原文的 SHA-256，忽略对象外围的换行和空白，保留对象内的字段顺序和缩进。两份报告即使确认的是同一批操作，原文不同时也会返回 `recovery_thaw_client_report_mismatch`。客户端受理覆盖本身未通过时，返回 `recovery_thaw_client_report_unverified`。
 
 实际解冻使用第 4 版清单时，恢复策略开启 `require_live_thaw_proof`，并在 `admission_reconciliation` 中批准归档 `source` 和原负载的 `workload_sha256`。同名签名恢复证据项的 `admission_reconciliation` 随附 `workload`、`client_report`、`reconciliation`、`archive_export` 四个 `{path, sha256}` 引用。负载摘要沿用受理覆盖的去首尾空白规则，其余引用及解冻证明中的回查摘要均核对完整原始字节。使用批准的构建执行 `operations reconcile-admission --api-revision COMMIT`，并保留原件。[回查与待签清单](../operations/recovery-and-events.md#回查客户端未收到的受理回执)

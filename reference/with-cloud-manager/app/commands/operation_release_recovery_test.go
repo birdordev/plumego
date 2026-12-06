@@ -19,9 +19,10 @@ import (
 
 func TestOperationReleaseRecoveryBindsLiveThawProof(t *testing.T) {
 	for _, scenario := range []struct {
-		name, issue string
-		editProof   func(*operations.RecoveryProof)
-		editLive    func(*operations.ProjectRolloutSnapshot)
+		name, issue  string
+		editProof    func(*operations.RecoveryProof)
+		editLive     func(*operations.ProjectRolloutSnapshot)
+		editTimeline func(*releaseRecoveryTimeline)
 	}{
 		{name: "actual committed proof"},
 		{name: "legacy API without digest", issue: "recovery_live_thaw_mismatch", editLive: func(s *operations.ProjectRolloutSnapshot) {
@@ -35,6 +36,15 @@ func TestOperationReleaseRecoveryBindsLiveThawProof(t *testing.T) {
 		}},
 		{name: "different thaw time", issue: "recovery_live_thaw_mismatch", editLive: func(s *operations.ProjectRolloutSnapshot) {
 			s.Recovery.ThawedAt = s.Recovery.ThawedAt.Add(time.Microsecond)
+		}},
+		{name: "legacy API without committed freeze timing", issue: "recovery_live_freeze_mismatch", editLive: func(s *operations.ProjectRolloutSnapshot) {
+			s.RecoveryFrozenAt, s.RecoveryCutoffAt = time.Time{}, time.Time{}
+		}},
+		{name: "signed timeline changes the freeze time", issue: "recovery_live_freeze_mismatch", editTimeline: func(timeline *releaseRecoveryTimeline) {
+			timeline.FrozenAt = timeline.FrozenAt.Add(-time.Microsecond)
+		}},
+		{name: "signed cutoff differs from the live cutoff", issue: "recovery_live_freeze_mismatch", editProof: func(p *operations.RecoveryProof) {
+			p.CutoffAt = p.CutoffAt.Add(time.Microsecond)
 		}},
 		{name: "new freeze", issue: "recovery_live_thaw_mismatch", editLive: func(s *operations.ProjectRolloutSnapshot) {
 			s.Recovery = &dbschema.OperationRecoveryState{Generation: s.Recovery.Generation + 1, Frozen: true}
@@ -59,9 +69,13 @@ func TestOperationReleaseRecoveryBindsLiveThawProof(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			f := newReleaseRecoveryFixture(t)
 			f.gate.policy.Recovery[0].RequireLiveThawProof = true
+			frozenAt, cutoffAt := f.timeline.FrozenAt, f.timeline.DisruptedAt
+			if scenario.editTimeline != nil {
+				scenario.editTimeline(&f.timeline)
+			}
 			f.writeArchive(t)
 			proof := operations.RecoveryProof{Version: operations.RecoveryProofVersion, Generation: 2,
-				FreezeEvidence: "fixture/freeze", Evidence: "fixture/reviewed", CoverageFrom: f.gate.policy.From, CutoffAt: f.timeline.DisruptedAt,
+				FreezeEvidence: "fixture/freeze", Evidence: "fixture/reviewed", CoverageFrom: f.gate.policy.From, CutoffAt: cutoffAt,
 				RequireArchiveResourceBinding: true}
 			for _, receipt := range f.manifest.Receipts {
 				asset, volume := receipt.Asset, receipt.Volume
@@ -80,6 +94,7 @@ func TestOperationReleaseRecoveryBindsLiveThawProof(t *testing.T) {
 			f.gate.recovery[0].ThawProof = &releaseArtifact{Path: "thaw.json", SHA256: releaseSHA256(body)}
 			f.gate.rollout = &operations.ProjectRolloutSnapshot{AsOf: f.gate.policy.Until, Tenant: f.timeline.Tenant, Project: f.timeline.Project,
 				Accounts: []operations.AccountRollout{}, ThawProofSHA256: releaseSHA256(body),
+				RecoveryFrozenAt: frozenAt, RecoveryCutoffAt: cutoffAt,
 				Recovery: &dbschema.OperationRecoveryState{Generation: proof.Generation, ThawedAt: f.timeline.ThawedAt}}
 			if scenario.editLive != nil {
 				scenario.editLive(f.gate.rollout)

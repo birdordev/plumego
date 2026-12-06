@@ -38,6 +38,8 @@ func ProjectRolloutOpenAPI(auth []openapi.SecurityRequirement) openapi.Op {
 	snapshot := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"tenant": openapi.String, "project": openapi.String, "as_of": {Type: "string", Format: "date-time"},
 		"accounts": {Type: "array", Items: &account}, "thaw_proof_sha256": openapi.String,
+		"recovery_frozen_at": {Type: "string", Format: "date-time"},
+		"recovery_cutoff_at": {Type: "string", Format: "date-time"},
 		"recovery": {Type: "object", Properties: map[string]openapi.Schema{
 			"generation": openapi.String, "frozen": openapi.Boolean, "thawed_at": {Type: "string", Format: "date-time"},
 		}},

@@ -131,6 +131,7 @@ func readBoundReleaseRollout(ctx context.Context, project *url.URL, policy opera
 
 func sameReleaseRollout(first, latest *operations.ProjectRolloutSnapshot) bool {
 	if latest.AsOf.Before(first.AsOf) || !first.Recovery.Equal(*latest.Recovery) ||
+		!first.RecoveryFrozenAt.Equal(latest.RecoveryFrozenAt) || !first.RecoveryCutoffAt.Equal(latest.RecoveryCutoffAt) ||
 		first.ThawProofSHA256 != latest.ThawProofSHA256 || len(first.Accounts) != len(latest.Accounts) {
 		return false
 	}

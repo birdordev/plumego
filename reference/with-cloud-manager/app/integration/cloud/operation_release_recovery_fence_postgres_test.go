@@ -41,6 +41,20 @@ func TestAcceptanceReleaseRolloutAfterRecovery(t *testing.T) {
 	defer server.Close()
 	store := operations.NewStore(db)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
+	readSnapshot := func(t *testing.T) operations.ProjectRolloutSnapshot {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/tenants/tenant/projects/project/operation-rollout", nil)
+		r.Header.Set("Authorization", "Bearer "+pitrServiceToken)
+		api.ServeHTTP(w, r)
+		var payload struct {
+			Data operations.ProjectRolloutSnapshot `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || w.Code != http.StatusOK || payload.Data.Validate() != nil {
+			t.Fatalf("无法读取有效的放量快照: HTTP %d %s (%v)", w.Code, w.Body.String(), err)
+		}
+		return payload.Data
+	}
 	now := func() time.Time {
 		t.Helper()
 		var timestamp time.Time
@@ -62,6 +76,9 @@ func TestAcceptanceReleaseRolloutAfterRecovery(t *testing.T) {
 	from := now()
 	old := dispatch("before-recovery")
 	until := now()
+	if snapshot := readSnapshot(t); !snapshot.RecoveryFrozenAt.IsZero() || !snapshot.RecoveryCutoffAt.IsZero() {
+		t.Fatal("未创建恢复代次时，放量快照包含冻结证据")
+	}
 	check := func(t *testing.T, op operations.Operation, start, end time.Time, issue string) {
 		t.Helper()
 		args, evidence := operationReleaseFixture(t, server.URL, cloud.provider, op, start, end, operationReleaseFixtureOptions{RequireRollout: true})
@@ -84,8 +101,18 @@ func TestAcceptanceReleaseRolloutAfterRecovery(t *testing.T) {
 	if err != nil || !frozen.Frozen || frozen.CutoffAt == nil {
 		t.Fatalf("could not freeze recovery: %v", err)
 	}
+	var frozenAt time.Time
+	if err := db.QueryRowContext(ctx, `SELECT recorded_at FROM cmp_operation_recovery_fence_events
+		WHERE generation=$1 AND action='freeze'`, frozen.Generation).Scan(&frozenAt); err != nil {
+		t.Fatal(err)
+	}
 	t.Run("frozen", func(t *testing.T) {
 		check(t, old, from, until, "rollout_recovery_frozen")
+		snapshot := readSnapshot(t)
+		if !snapshot.Recovery.Frozen || snapshot.Recovery.Generation != frozen.Generation ||
+			!snapshot.RecoveryFrozenAt.Equal(frozenAt) || !snapshot.RecoveryCutoffAt.Equal(*frozen.CutoffAt) || snapshot.ThawProofSHA256 != "" {
+			t.Fatalf("放量快照未返回已提交的冻结记录: %+v", snapshot)
+		}
 	})
 	proof := operations.RecoveryProof{Version: 1, Generation: frozen.Generation, FreezeEvidence: frozen.FreezeEvidence,
 		Evidence: "fixture/recovery-thaw", CutoffAt: *frozen.CutoffAt, CoverageFrom: from,
@@ -94,17 +121,11 @@ func TestAcceptanceReleaseRolloutAfterRecovery(t *testing.T) {
 	if err != nil || thawed.Frozen {
 		t.Fatalf("could not thaw recovery: %v", err)
 	}
-	w := httptest.NewRecorder()
-	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/tenants/tenant/projects/project/operation-rollout", nil)
-	r.Header.Set("Authorization", "Bearer "+pitrServiceToken)
-	api.ServeHTTP(w, r)
-	var payload struct {
-		Data operations.ProjectRolloutSnapshot `json:"data"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || w.Code != http.StatusOK || payload.Data.Recovery == nil ||
-		payload.Data.Recovery.Generation != frozen.Generation || payload.Data.Recovery.ThawedAt.IsZero() ||
-		payload.Data.ThawProofSHA256 == "" || payload.Data.ThawProofSHA256 != thawed.ThawProofSHA256 {
-		t.Fatalf("rollout did not expose the committed thaw proof: %d %s (%v)", w.Code, w.Body.String(), err)
+	snapshot := readSnapshot(t)
+	if snapshot.Recovery.Frozen || snapshot.Recovery.Generation != frozen.Generation || snapshot.Recovery.ThawedAt.IsZero() ||
+		!snapshot.RecoveryFrozenAt.Equal(frozenAt) || !snapshot.RecoveryCutoffAt.Equal(proof.CutoffAt) ||
+		snapshot.ThawProofSHA256 == "" || snapshot.ThawProofSHA256 != thawed.ThawProofSHA256 {
+		t.Fatalf("放量快照未关联同一代次的冻结和解冻记录: %+v", snapshot)
 	}
 	t.Run("old dispatch", func(t *testing.T) {
 		check(t, old, from, until, "rollout_scope_unverified")

@@ -94,6 +94,7 @@ func TestOperationReleaseRecoveryBindsSameClientReportAtThaw(t *testing.T) {
 			f.gate.recovery[0].ThawProof = &releaseArtifact{Path: "thaw.json", SHA256: digest}
 			rollout = operations.ProjectRolloutSnapshot{Tenant: f.timeline.Tenant, Project: f.timeline.Project, AsOf: f.gate.policy.Until,
 				Accounts: []operations.AccountRollout{}, ThawProofSHA256: digest,
+				RecoveryFrozenAt: f.timeline.FrozenAt, RecoveryCutoffAt: proof.CutoffAt,
 				Recovery: &dbschema.OperationRecoveryState{Generation: proof.Generation, ThawedAt: f.timeline.ThawedAt}}
 			close(ready)
 			report, err := f.gate.run(t, server, nil, nil)

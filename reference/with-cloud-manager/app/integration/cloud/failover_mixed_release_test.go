@@ -170,7 +170,7 @@ func checkMixedFailoverRelease(t *testing.T, binary, revision string, api rollou
 ) {
 	t.Helper()
 	withReadback := m.admissions.reconciliation != nil
-	issues := []string{"", "recovery_admission_coverage_failed", "recovery_live_thaw_mismatch"}
+	issues := []string{"", "recovery_admission_coverage_failed", "recovery_live_thaw_mismatch", "recovery_live_freeze_mismatch"}
 	if withReadback {
 		issues = []string{"", "recovery_thaw_reconciliation_mismatch", "recovery_admission_reconciliation_archive_mismatch"}
 	}
@@ -286,6 +286,9 @@ func mixedFailoverSignedFixture(t *testing.T, api rolloutAPI, m mixedFailoverMat
 	if issue == "recovery_live_thaw_mismatch" {
 		proof = append([]byte{'\n'}, proof...)
 	}
+	if issue == "recovery_live_freeze_mismatch" {
+		tl.frozen = tl.frozen.Add(-time.Microsecond)
+	}
 	stamps := marshalReclaimReleaseJSON(t, map[string]any{
 		"version": 1, "name": mixedFailoverReleaseName, "kind": "failover", "revision": revision, "environment": "tls-fixture",
 		"tenant": "tenant", "project": "project", "provider": target.provider, "account": target.provider, "region": target.region,
@@ -377,9 +380,9 @@ func assertMixedFailoverReleaseReport(t *testing.T, output []byte, runErr error,
 	}
 	if !passed {
 		if !slices.Equal(result.Issues, []string{issue}) {
-			t.Fatalf("重新签名后的非原始解冻证明应单独阻止放行: %s", output)
+			t.Fatalf("重新签名后的冻结或解冻证据应按指定原因拒绝: %s", output)
 		}
-		t.Logf("re-signed proof rejected against the live thaw digest: %s", issue)
+		t.Logf("re-signed evidence rejected against the committed recovery fence: %s", issue)
 		return
 	}
 	t.Log("signed failover verified: 2 protected 202 receipts, 2 pre-fault archive confirmations, 2 reconciled provider effects, live thaw proven")

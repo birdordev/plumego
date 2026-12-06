@@ -21,12 +21,14 @@ const maxProjectRolloutRules = 4096
 var ErrRolloutSnapshotTooLarge = errors.New("project rollout snapshot is too large")
 
 type ProjectRolloutSnapshot struct {
-	AsOf            time.Time                        `json:"as_of"`
-	Tenant          string                           `json:"tenant"`
-	Project         string                           `json:"project"`
-	Accounts        []AccountRollout                 `json:"accounts"`
-	Recovery        *dbschema.OperationRecoveryState `json:"recovery"`
-	ThawProofSHA256 string                           `json:"thaw_proof_sha256,omitempty"`
+	AsOf             time.Time                        `json:"as_of"`
+	Tenant           string                           `json:"tenant"`
+	Project          string                           `json:"project"`
+	Accounts         []AccountRollout                 `json:"accounts"`
+	Recovery         *dbschema.OperationRecoveryState `json:"recovery"`
+	RecoveryFrozenAt time.Time                        `json:"recovery_frozen_at,omitzero"`
+	RecoveryCutoffAt time.Time                        `json:"recovery_cutoff_at,omitzero"`
+	ThawProofSHA256  string                           `json:"thaw_proof_sha256,omitempty"`
 }
 
 type AccountRollout struct {
@@ -45,6 +47,11 @@ func (a AccountRollout) Version() RolloutVersion {
 func (r ProjectRolloutSnapshot) Validate() error {
 	if r.AsOf.IsZero() || r.Accounts == nil || !operationKey.MatchString(r.Tenant) || !operationKey.MatchString(r.Project) ||
 		r.Recovery == nil || !r.Recovery.ValidAt(r.AsOf) {
+		return ErrInvalidQuery
+	}
+	if r.RecoveryFrozenAt.IsZero() != r.RecoveryCutoffAt.IsZero() ||
+		(!r.RecoveryFrozenAt.IsZero() && (r.Recovery.Generation == 0 || r.RecoveryFrozenAt.After(r.AsOf) ||
+			(!r.Recovery.Frozen && (r.RecoveryFrozenAt.After(r.Recovery.ThawedAt) || r.RecoveryCutoffAt.After(r.Recovery.ThawedAt))))) {
 		return ErrInvalidQuery
 	}
 	if r.ThawProofSHA256 != "" {
@@ -89,11 +96,17 @@ func (s Store) ProjectRollout(ctx context.Context, token string, scope identity.
 			return err
 		}
 		result = ProjectRolloutSnapshot{Tenant: actor.Tenant, Project: actor.Project, Accounts: []AccountRollout{}, Recovery: &recovery, AsOf: at}
-		if !recovery.ThawedAt.IsZero() {
-			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(encode(proof_sha256,'hex'),'') FROM cmp_operation_recovery_fence_events
-				WHERE generation=$1 AND action='thaw'`, recovery.Generation).Scan(&result.ThawProofSHA256); err != nil {
+		if recovery.Generation > 0 {
+			if err := tx.QueryRowContext(ctx, `SELECT frozen_event.recorded_at, f.cutoff_at, COALESCE(encode(thaw.proof_sha256,'hex'),'')
+				FROM cmp_operation_recovery_fence AS f
+				JOIN cmp_operation_recovery_fence_events AS frozen_event ON frozen_event.generation=f.generation AND frozen_event.action='freeze'
+				LEFT JOIN cmp_operation_recovery_fence_events AS thaw ON thaw.generation=f.generation AND thaw.action='thaw'
+				WHERE f.singleton AND f.generation=$1`, recovery.Generation).
+				Scan(&result.RecoveryFrozenAt, &result.RecoveryCutoffAt, &result.ThawProofSHA256); err != nil {
 				return err
 			}
+			result.RecoveryFrozenAt = result.RecoveryFrozenAt.UTC()
+			result.RecoveryCutoffAt = result.RecoveryCutoffAt.UTC()
 		}
 		return readProjectRollout(ctx, tx, &result)
 	})

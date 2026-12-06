@@ -119,6 +119,7 @@ func TestOperationReleaseBindsAdmissionReconciliationToActualThaw(t *testing.T) 
 			evidence.ThawProof = &thaw
 			rollout = operations.ProjectRolloutSnapshot{Tenant: f.timeline.Tenant, Project: f.timeline.Project, AsOf: f.gate.policy.Until,
 				Accounts: []operations.AccountRollout{}, ThawProofSHA256: thaw.SHA256,
+				RecoveryFrozenAt: f.timeline.FrozenAt, RecoveryCutoffAt: proof.CutoffAt,
 				Recovery: &dbschema.OperationRecoveryState{Generation: proof.Generation, ThawedAt: f.timeline.ThawedAt}}
 			close(ready)
 			report, err := f.gate.run(t, server, nil, nil)
