@@ -47,6 +47,7 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"target_group_ids": {Type: "array", Items: &openapi.String},
 		"tls": {Type: "object", Properties: map[string]openapi.Schema{
 			"security_policy":               openapi.String,
+			"security_policy_editable":      {Type: "boolean"},
 			"server_certificate_configured": {Type: "boolean"},
 			"client_ca_configured":          {Type: "boolean"},
 			"mutual_authentication":         {Type: "boolean"},

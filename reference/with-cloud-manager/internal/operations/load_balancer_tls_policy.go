@@ -16,14 +16,26 @@ import (
 )
 
 func MigrateLoadBalancerTLSPolicy(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, LoadBalancerTLSPolicyMigration)
+	if err := dbschema.Apply(ctx, db, LoadBalancerTLSPolicyMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, HuaweiLoadBalancerTLSPolicyMigration)
 }
 
 const (
-	setLoadBalancerTLSPolicy       = "set-load-balancer-tls-policy"
-	loadBalancerTLSPolicyTopic     = "cmp.load-balancer.tls-policy.v1"
-	LoadBalancerTLSPolicyMigration = "0369_load_balancer_tls_policy"
+	setLoadBalancerTLSPolicy             = "set-load-balancer-tls-policy"
+	loadBalancerTLSPolicyTopic           = "cmp.load-balancer.tls-policy.v1"
+	LoadBalancerTLSPolicyMigration       = "0369_load_balancer_tls_policy"
+	huaweiLoadBalancerTLSPolicyTopic     = "cmp.load-balancer.huawei-tls-policy.v1"
+	HuaweiLoadBalancerTLSPolicyMigration = "0370_huawei_load_balancer_tls_policy"
 )
+
+func loadBalancerTLSTaskTopic(product string) string {
+	if product == "huawei-elb" {
+		return huaweiLoadBalancerTLSPolicyTopic
+	}
+	return loadBalancerTLSPolicyTopic
+}
 
 type LoadBalancerTLSPolicyInput struct {
 	Account       string `json:"account"`
@@ -58,15 +70,15 @@ func (s Store) SubmitLoadBalancerTLSPolicy(ctx context.Context, token string, sc
 		setLoadBalancerTLSPolicy, "", digest, func(ctx context.Context, tx *sql.Tx, _ identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
 			change := provider.LoadBalancerTLSPolicyChange{ID: input.AssetID, ListenerID: input.ListenerID,
 				CurrentPolicy: input.CurrentPolicy, Policy: input.Policy}
-			product, policy, protocol, err := inventory.LoadBalancerTLSPolicy(ctx, tx, target, change)
+			snapshot, err := inventory.LoadBalancerTLSPolicy(ctx, tx, target, change)
 			if err != nil {
 				return nil, err
 			}
-			change.Product = product
+			change.Product = snapshot.Product
 			if !change.ValidFor(target.Provider) {
 				return nil, ErrInvalid
 			}
-			if policy != change.CurrentPolicy || !change.MatchesProtocol(protocol) {
+			if snapshot.Policy != change.CurrentPolicy || !change.MatchesProtocol(snapshot.Protocol) || (change.Product == "huawei-elb" && !snapshot.Editable) {
 				return nil, identity.ErrAccountStale
 			}
 			return func(id string) error {
@@ -88,19 +100,20 @@ func checkLoadBalancerTLSPolicy(ctx context.Context, tx *sql.Tx, w *work) error 
 		Scan(&scopeID, &change.ListenerID, &change.Product, &change.CurrentPolicy, &change.Policy, &observer.principal, &observer.membership, &observer.credential); err != nil {
 		return err
 	}
-	if w.queueTopic != "" && w.queueTopic != loadBalancerTLSPolicyTopic {
+	if w.queueTopic != "" && w.queueTopic != loadBalancerTLSTaskTopic(change.Product) {
 		return identity.ErrAccountStale
 	}
 	target, beforeWrite, err := resolveApprovedAssetChange(ctx, tx, w, scopeID, observer, provider.LoadBalancer)
 	if err != nil {
 		return err
 	}
-	product, policy, protocol, err := inventory.LoadBalancerTLSPolicy(ctx, tx, target, *change)
+	snapshot, err := inventory.LoadBalancerTLSPolicy(ctx, tx, target, *change)
 	if err != nil {
 		return err
 	}
-	if product != change.Product || !change.ValidFor(target.Provider) || !change.MatchesProtocol(protocol) ||
-		(policy != change.CurrentPolicy && (beforeWrite || policy != change.Policy)) {
+	if snapshot.Product != change.Product || !change.ValidFor(target.Provider) || !change.MatchesProtocol(snapshot.Protocol) ||
+		(change.Product == "huawei-elb" && !snapshot.Editable) ||
+		(snapshot.Policy != change.CurrentPolicy && (beforeWrite || snapshot.Policy != change.Policy)) {
 		return identity.ErrAccountStale
 	}
 	return nil

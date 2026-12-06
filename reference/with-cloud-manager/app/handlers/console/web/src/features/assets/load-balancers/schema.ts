@@ -3,6 +3,7 @@ import { time } from '@/shared/api/fields'
 
 const listenerTLSSchema = z.object({
   security_policy: z.string().optional(),
+  security_policy_editable: z.boolean().optional(),
   server_certificate_configured: z.boolean().optional(),
   client_ca_configured: z.boolean().optional(),
   mutual_authentication: z.boolean().optional(),

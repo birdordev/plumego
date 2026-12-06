@@ -237,6 +237,14 @@ cloud-manager operations set-load-balancer-tls-policy TENANT PROJECT --idempoten
 
 Worker 先用 `GetListenerAttribute` 点查所属实例、监听协议和旧策略，再用 `UpdateListenerAttribute` 发送单次变更。收到任务回执时，ALB 用 `ListAsynJobs`，NLB 用 `GetJobStatus` 核对结果。即使回执丢失也只做只读观测。成功时将新策略和终态同事务入库，保留快照中的证书状态和后端组。厂商 API 的点查和写入之间仍存在外部修改窗口。回退到旧 Worker 前，停用写入并排空 `cmp.load-balancer.tls-policy.v1` 队列。真实云沙箱仍需验收。 [ALB 更新](https://www.alibabacloud.com/help/en/slb/application-load-balancer/developer-reference/api-alb-2020-06-16-updatelistenerattribute) · [NLB 更新](https://www.alibabacloud.com/help/en/slb/network-load-balancer/developer-reference/api-nlb-2022-04-30-updatelistenerattribute)
 
+### 审批变更华为云监听器 TLS 策略
+
+执行 `0370_huawei_load_balancer_tls_policy`，升级 API 与操作 Worker，再刷新目标实例的配置。华为云 ELB V3 独享型实例的 HTTPS 监听器在观测到当前策略后开放申请入口，配置响应以 `security_policy_editable` 表示该能力。使用同一 API、CLI、独立审批和默认关闭的 `allow_load_balancer_tls_policy` 开关。
+
+目标可填华为云预置策略标识或自定义策略 UUID。Worker 每次先核对独享型实例、IAM 项目、所属监听器与当前策略。写入自定义策略前执行 `ShowSecurityPolicy`，核对策略 UUID 和 IAM 项目。切回预置策略时，在同一个请求里选择预置策略并显式清空 `security_policy_id`。写入后的确认需要父实例处于 `ACTIVE` 且监听器点查返回确切目标策略。回执丢失时只读观测，厂商点查与写入之间仍有外部修改窗口。 [父实例点查](https://support.huaweicloud.com/api-elb/ShowLoadBalancer.html) · [监听器更新](https://support.huaweicloud.com/api-elb/UpdateListener.html) · [厂商 Terraform 实现](https://github.com/huaweicloud/terraform-provider-huaweicloud/blob/master/huaweicloud/services/elb/resource_huaweicloud_elb_listener.go#L798)
+
+执行凭据需要 `elb:loadbalancers:show`、`elb:listeners:show`、`elb:listeners:update`。选择自定义策略时还需要 `elb:security-policies:show`。相关操作进入 `cmp.load-balancer.huawei-tls-policy.v1`，回退前先关闭写入并排空此队列。实际华为云沙箱验收仍待完成。
+
 ## 后端成员和健康检查
 
 在刷新命令末尾添加 `--include-backends`，同时采集关联组的成员和厂商报告的健康结果。常规刷新保存基础配置快照，带该参数的刷新保存同一采集批次的配置和后端状态。对应的附加读取权限如下。

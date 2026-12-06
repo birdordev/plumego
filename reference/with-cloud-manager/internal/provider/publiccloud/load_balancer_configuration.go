@@ -43,6 +43,14 @@ func (c *Client) ReadLoadBalancerConfiguration(ctx context.Context, scope provid
 			cfg, err = c.alibabaLoadBalancerConfiguration(ctx, scope.Region, id, parent.LoadBalancer.Product, backends)
 		case provider.HuaweiECS:
 			cfg, err = c.huaweiLoadBalancerConfiguration(ctx, scope.Region, id, backends)
+			if err == nil && parent.LoadBalancer.Dedicated {
+				for i := range cfg.Listeners {
+					listener := &cfg.Listeners[i]
+					if strings.EqualFold(listener.Protocol, "HTTPS") && listener.TLS != nil && listener.TLS.SecurityPolicy != "" {
+						listener.TLS.SecurityPolicyEditable = true
+					}
+				}
+			}
 		default:
 			err = &provider.Failure{Kind: provider.Unsupported}
 		}

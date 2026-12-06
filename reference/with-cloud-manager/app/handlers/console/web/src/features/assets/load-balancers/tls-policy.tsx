@@ -7,7 +7,8 @@ import type { Asset } from '../types'
 
 const supportedProtocols = new Map([['alibaba-alb', 'HTTPS'], ['alibaba-nlb', 'TCPSSL']])
 
-export function canEditListenerTLSPolicy(product: string | undefined, protocol: string) {
+export function canEditListenerTLSPolicy(product: string | undefined, protocol: string, available?: boolean) {
+  if (product === 'huawei-elb') return available === true && protocol === 'HTTPS'
   return product !== undefined && supportedProtocols.get(product) === protocol
 }
 

@@ -55,7 +55,7 @@ func workerMigrationGroups(cfg WorkerConfig) []workerMigrationGroup {
 		workerMigrationGroup{"workload scaling schema is unavailable", []string{operations.WorkloadHPAPreflightEvidenceMigration, operations.WorkloadScaleZeroMigration}},
 		workerMigrationGroup{"workload restart schema is unavailable", []string{operations.WorkloadRestartMigration, operations.WorkloadRestartAdmissionMigration}},
 		workerMigrationGroup{"CronJob suspension schema is unavailable", []string{operations.CronJobSuspensionMigration}},
-		workerMigrationGroup{"load balancer TLS policy schema is unavailable", []string{operations.LoadBalancerTLSPolicyMigration}},
+		workerMigrationGroup{"load balancer TLS policy schema is unavailable", []string{operations.LoadBalancerTLSPolicyMigration, operations.HuaweiLoadBalancerTLSPolicyMigration}},
 		workerMigrationGroup{"workload operation cooldown schema is unavailable", []string{operations.WorkloadOperationCooldownMigration}},
 		workerMigrationGroup{"Kubernetes site rollout schema is unavailable", []string{operations.KubernetesSiteRolloutMigration}},
 		workerMigrationGroup{"Kubernetes node maintenance schema is unavailable", []string{

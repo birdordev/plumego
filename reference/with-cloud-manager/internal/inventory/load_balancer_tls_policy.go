@@ -9,17 +9,24 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func LoadBalancerTLSPolicy(ctx context.Context, tx *sql.Tx, target MutationTarget, change provider.LoadBalancerTLSPolicyChange) (product, policy, protocol string, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT o.load_balancer->>'product',item->'tls'->>'security_policy',item->>'protocol'
+type LoadBalancerTLSPolicySnapshot struct {
+	Product, Policy, Protocol string
+	Editable                  bool
+}
+
+func LoadBalancerTLSPolicy(ctx context.Context, tx *sql.Tx, target MutationTarget, change provider.LoadBalancerTLSPolicyChange) (LoadBalancerTLSPolicySnapshot, error) {
+	var snapshot LoadBalancerTLSPolicySnapshot
+	err := tx.QueryRowContext(ctx, `SELECT o.load_balancer->>'product',item->'tls'->>'security_policy',item->>'protocol',
+      COALESCE(item->'tls'->'security_policy_editable'='true'::jsonb,false)
     FROM cmp_load_balancer_configurations AS c JOIN cmp_inventory_objects AS o USING(scope_id,external_id)
     CROSS JOIN LATERAL jsonb_array_elements(c.configuration->'listeners') AS listener(item)
     WHERE (c.scope_id,c.external_id,c.credential_revision)=($1,$2,$3)
       AND item->>'id'=$4 AND item->'tls'->>'security_policy' IS NOT NULL AND o.load_balancer->>'product' IS NOT NULL`,
-		target.ScopeID, change.ID, target.CredentialRevision, change.ListenerID).Scan(&product, &policy, &protocol)
+		target.ScopeID, change.ID, target.CredentialRevision, change.ListenerID).Scan(&snapshot.Product, &snapshot.Policy, &snapshot.Protocol, &snapshot.Editable)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", "", identity.ErrAccountStale
+		return LoadBalancerTLSPolicySnapshot{}, identity.ErrAccountStale
 	}
-	return product, policy, protocol, err
+	return snapshot, err
 }
 
 func RecordLoadBalancerTLSPolicy(ctx context.Context, tx *sql.Tx, scopeID int64, change provider.LoadBalancerTLSPolicyChange) error {

@@ -11,6 +11,7 @@ const MaxLoadBalancerAddresses = 128
 type LoadBalancerDetails struct {
 	Product          string   `json:"product"`
 	AddressType      string   `json:"address_type"`
+	Dedicated        bool     `json:"-"`
 	DNSName          string   `json:"dns_name,omitempty"`
 	PrivateAddresses []string `json:"private_addresses,omitempty"`
 }

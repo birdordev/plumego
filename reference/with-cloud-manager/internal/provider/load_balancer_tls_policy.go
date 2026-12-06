@@ -1,6 +1,9 @@
 package provider
 
-import "context"
+import (
+	"context"
+	"regexp"
+)
 
 type LoadBalancerTLSPolicyChange struct {
 	ID, ListenerID, Product, CurrentPolicy, Policy string
@@ -16,11 +19,34 @@ func ValidLoadBalancerPolicyID(id string) bool {
 }
 
 func (change LoadBalancerTLSPolicyChange) ValidFor(vendor string) bool {
-	return vendor == AlibabaECS && (change.Product == "alibaba-alb" || change.Product == "alibaba-nlb") &&
-		validLoadBalancerComponentID(change.ID) && ValidLoadBalancerListenerID(change.ListenerID) &&
-		ValidLoadBalancerPolicyID(change.CurrentPolicy) && ValidLoadBalancerPolicyID(change.Policy) && change.CurrentPolicy != change.Policy
+	if !validLoadBalancerComponentID(change.ID) || !ValidLoadBalancerListenerID(change.ListenerID) ||
+		!ValidLoadBalancerPolicyID(change.CurrentPolicy) || !ValidLoadBalancerPolicyID(change.Policy) || change.CurrentPolicy == change.Policy {
+		return false
+	}
+	switch vendor {
+	case AlibabaECS:
+		return change.Product == "alibaba-alb" || change.Product == "alibaba-nlb"
+	case HuaweiECS:
+		return change.Product == "huawei-elb" && huaweiLoadBalancerPolicyUUID.MatchString(change.ID) &&
+			huaweiLoadBalancerPolicyUUID.MatchString(change.ListenerID) && (HuaweiBuiltinLoadBalancerPolicy(change.Policy) || huaweiLoadBalancerPolicyUUID.MatchString(change.Policy))
+	default:
+		return false
+	}
 }
 
 func (change LoadBalancerTLSPolicyChange) MatchesProtocol(protocol string) bool {
-	return (change.Product == "alibaba-alb" && protocol == "HTTPS") || (change.Product == "alibaba-nlb" && protocol == "TCPSSL")
+	return ((change.Product == "alibaba-alb" || change.Product == "huawei-elb") && protocol == "HTTPS") ||
+		(change.Product == "alibaba-nlb" && protocol == "TCPSSL")
+}
+
+var huaweiLoadBalancerPolicyUUID = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
+
+func HuaweiBuiltinLoadBalancerPolicy(id string) bool {
+	switch id {
+	case "tls-1-0-inherit", "tls-1-0", "tls-1-1", "tls-1-2", "tls-1-2-strict", "tls-1-2-fs",
+		"tls-1-0-with-1-3", "tls-1-2-fs-with-1-3", "hybrid-policy-1-0", "tls-1-2-strict-no-cbc":
+		return true
+	default:
+		return false
+	}
 }

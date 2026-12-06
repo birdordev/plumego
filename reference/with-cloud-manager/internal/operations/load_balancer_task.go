@@ -33,7 +33,11 @@ func loadBalancerTaskTopic(action, product string) string {
 
 func loadBalancerEnqueueTopic(ctx context.Context, tx *sql.Tx, op Operation) (string, error) {
 	if op.Action == setLoadBalancerTLSPolicy {
-		return loadBalancerTLSPolicyTopic, nil
+		var product string
+		if err := tx.QueryRowContext(ctx, "SELECT product FROM cmp_load_balancer_tls_intents WHERE operation_id=$1", op.ID).Scan(&product); err != nil {
+			return "", err
+		}
+		return loadBalancerTLSTaskTopic(product), nil
 	}
 	var query string
 	switch op.Action {

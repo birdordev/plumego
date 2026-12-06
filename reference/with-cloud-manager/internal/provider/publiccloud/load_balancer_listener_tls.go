@@ -86,16 +86,19 @@ func (row huaweiELBListener) tlsObservation() *provider.LoadBalancerListenerTLS 
 	default:
 		return nil
 	}
-	policy := row.CustomPolicy
-	if policy == "" {
-		policy = row.TLSPolicy
-	}
 	tls := provider.LoadBalancerListenerTLS{
-		SecurityPolicy:              policy,
+		SecurityPolicy:              row.effectiveTLSPolicy(),
 		ServerCertificateConfigured: observedCertificate(row.ServerCertificate != "" || hasCertificateReference(row.SNICertificates)),
 		ClientCAConfigured:          observedCertificate(row.ClientCA != ""),
 	}
 	return tls.Observation()
+}
+
+func (row huaweiELBListener) effectiveTLSPolicy() string {
+	if row.CustomPolicy != "" {
+		return row.CustomPolicy
+	}
+	return row.TLSPolicy
 }
 
 func observedCertificate(present bool) *bool {

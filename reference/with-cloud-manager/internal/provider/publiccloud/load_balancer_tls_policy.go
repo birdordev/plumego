@@ -20,8 +20,16 @@ func (c *Client) PrepareLoadBalancerTLSPolicy(ctx context.Context, scope provide
 	if err != nil {
 		return nil, err
 	}
+	if c.name == provider.HuaweiECS && !provider.HuaweiBuiltinLoadBalancerPolicy(change.Policy) {
+		if err := c.checkHuaweiListenerPolicyTarget(ctx, scope.Region, change.Policy); err != nil {
+			return nil, err
+		}
+	}
 	return func(ctx context.Context) (string, error) {
 		writer := c.writeRequestClient()
+		if writer.name == provider.HuaweiECS {
+			return writer.writeHuaweiListenerPolicy(ctx, scope.Region, change)
+		}
 		return writer.writeAlibabaListenerPolicy(ctx, scope.Region, change)
 	}, nil
 }
@@ -35,14 +43,16 @@ func (c *Client) ObserveLoadBalancerTLSPolicy(ctx context.Context, scope provide
 		if !resourceID.MatchString(receipt) {
 			return "", &provider.Failure{Kind: provider.InvalidResponse}
 		}
-		var status provider.ActionResult
-		if change.Product == "alibaba-alb" {
-			status, err = c.alibabaALBJob(ctx, scope.Region, change.ListenerID, receipt, "listener", "UpdateListenerAttribute")
-		} else {
-			status, err = c.alibabaNLBJob(ctx, scope.Region, receipt)
-		}
-		if err != nil || status != provider.ActionSucceeded {
-			return status, err
+		if c.name == provider.AlibabaECS {
+			var status provider.ActionResult
+			if change.Product == "alibaba-alb" {
+				status, err = c.alibabaALBJob(ctx, scope.Region, change.ListenerID, receipt, "listener", "UpdateListenerAttribute")
+			} else {
+				status, err = c.alibabaNLBJob(ctx, scope.Region, receipt)
+			}
+			if err != nil || status != provider.ActionSucceeded {
+				return status, err
+			}
 		}
 	}
 	if ready && policy == change.Policy {
@@ -58,15 +68,24 @@ func (c *Client) readLoadBalancerTLSPolicy(ctx context.Context, scope provider.S
 	if scope.Provider != c.name || scope.RemoteIdentity != c.identity {
 		return "", false, &provider.Failure{Kind: provider.Unauthorized}
 	}
-	product := alibabaLBProduct(strings.TrimPrefix(change.Product, "alibaba-"))
-	if scope.Kind != provider.LoadBalancer || !change.ValidFor(c.name) || !slices.Contains(c.profile.Regions, scope.Region) ||
-		!validLaunchID(change.ID, string(product)+"-") || !validAlibabaLoadBalancerListenerID(product, change.ListenerID) {
+	if scope.Kind != provider.LoadBalancer || !change.ValidFor(c.name) || !slices.Contains(c.profile.Regions, scope.Region) {
 		return "", false, &provider.Failure{Kind: provider.Unsupported}
 	}
-	host, version := alibabaModernLBEndpoint(scope.Region, product)
+	if c.name == provider.HuaweiECS {
+		return c.readHuaweiListenerPolicy(ctx, scope.Region, change)
+	}
+	return c.readAlibabaListenerPolicy(ctx, scope.Region, change)
+}
+
+func (c *Client) readAlibabaListenerPolicy(ctx context.Context, region string, change provider.LoadBalancerTLSPolicyChange) (string, bool, error) {
+	product := alibabaLBProduct(strings.TrimPrefix(change.Product, "alibaba-"))
+	if !validLaunchID(change.ID, string(product)+"-") || !validAlibabaLoadBalancerListenerID(product, change.ListenerID) {
+		return "", false, &provider.Failure{Kind: provider.Unsupported}
+	}
+	host, version := alibabaModernLBEndpoint(region, product)
 	query := url.Values{"ListenerId": {change.ListenerID}}
 	if product == alibabaNLB {
-		query.Set("RegionId", scope.Region)
+		query.Set("RegionId", region)
 	}
 	var item struct {
 		Code, ListenerId, LoadBalancerId, RegionId, ListenerProtocol, ListenerStatus, SecurityPolicyId string
@@ -78,7 +97,7 @@ func (c *Client) readLoadBalancerTLSPolicy(ctx context.Context, scope provider.S
 		return "", false, c.codeFailure(item.Code)
 	}
 	if item.LoadBalancerId != change.ID || item.ListenerId != change.ListenerID ||
-		(product == alibabaNLB && item.RegionId != scope.Region) || (item.RegionId != "" && item.RegionId != scope.Region) ||
+		(product == alibabaNLB && item.RegionId != region) || (item.RegionId != "" && item.RegionId != region) ||
 		!change.MatchesProtocol(item.ListenerProtocol) || item.ListenerStatus == "" || !provider.ValidLoadBalancerPolicyID(item.SecurityPolicyId) {
 		return "", false, &provider.Failure{Kind: provider.InvalidResponse}
 	}

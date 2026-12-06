@@ -38,6 +38,7 @@ type LoadBalancerListener struct {
 // LoadBalancerListenerTLS 只保存厂商报告的配置，空字段表示未观测到该项。
 type LoadBalancerListenerTLS struct {
 	SecurityPolicy              string `json:"security_policy,omitempty"`
+	SecurityPolicyEditable      bool   `json:"security_policy_editable,omitempty"`
 	ServerCertificateConfigured *bool  `json:"server_certificate_configured,omitempty"`
 	ClientCAConfigured          *bool  `json:"client_ca_configured,omitempty"`
 	MutualAuthentication        *bool  `json:"mutual_authentication,omitempty"`
@@ -113,7 +114,7 @@ func (cfg *LoadBalancerConfiguration) Normalize() error {
 			return &Failure{Kind: InvalidResponse}
 		}
 		if tls := listener.TLS; tls != nil {
-			if !validLoadBalancerTLSPolicy(listener.Protocol, tls.SecurityPolicy) {
+			if !validLoadBalancerTLSPolicy(listener.Protocol, tls.SecurityPolicy) || (tls.SecurityPolicyEditable && tls.SecurityPolicy == "") {
 				return &Failure{Kind: InvalidResponse}
 			}
 			if *tls == (LoadBalancerListenerTLS{}) {

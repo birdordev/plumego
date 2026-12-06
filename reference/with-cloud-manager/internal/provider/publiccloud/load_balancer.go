@@ -194,6 +194,7 @@ type huaweiLoadBalancer struct {
 	Project    string             `json:"project_id"`
 	VPC        string             `json:"vpc_id"`
 	State      string             `json:"provisioning_status"`
+	Guaranteed bool               `json:"guaranteed"`
 	IPv4       string             `json:"vip_address"`
 	IPv6       string             `json:"ipv6_vip_address"`
 	IPv6Subnet string             `json:"ipv6_vip_virsubnet_id"`
@@ -291,6 +292,7 @@ func (row huaweiLoadBalancer) asset() (provider.Object, error) {
 	if err != nil {
 		return provider.Object{}, err
 	}
+	object.LoadBalancer.Dedicated = row.Guaranteed
 	object.Link(provider.Network, row.VPC, "in_network")
 	for _, id := range append(row.Subnets, row.IPv6Subnet) {
 		if id != "" && !huaweiResourceID.MatchString(id) {

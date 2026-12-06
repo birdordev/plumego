@@ -218,13 +218,11 @@ func (c *Client) alibabaALBJob(ctx context.Context, region, id, receipt, resourc
 	return alibabaLoadBalancerJobStatus(job.Status)
 }
 
-type huaweiListenerRenameResult struct {
+type huaweiListenerResult struct {
 	RequestID string `json:"request_id"`
 	Listener  struct {
-		ID            string
-		Name          *string
-		ProjectID     string                `json:"project_id"`
-		LoadBalancers []struct{ ID string } `json:"loadbalancers"`
+		huaweiELBListener
+		Name *string
 	} `json:"listener"`
 }
 
@@ -236,9 +234,12 @@ func (c *Client) readHuaweiListener(ctx context.Context, scope provider.Scope, t
 	if err != nil {
 		return "", false, err
 	}
-	result, err := c.huaweiListenerRequest(ctx, scope.Region, http.MethodGet, target, nil)
+	result, err := c.huaweiListenerRequest(ctx, scope.Region, http.MethodGet, target.ID, target.ListenerID, nil)
 	if err != nil {
 		return "", false, err
+	}
+	if result.Listener.Name == nil {
+		return "", false, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return *result.Listener.Name, loadBalancerReady(target.Product, item.Status), nil
 }
@@ -248,19 +249,19 @@ func (c *Client) renameHuaweiListener(ctx context.Context, region string, target
 	if err != nil {
 		return "", err
 	}
-	result, err := c.huaweiListenerRequest(ctx, region, http.MethodPut, target, body)
+	result, err := c.huaweiListenerRequest(ctx, region, http.MethodPut, target.ID, target.ListenerID, body)
 	if err != nil {
 		return "", err
 	}
-	if *result.Listener.Name != target.Name {
+	if result.Listener.Name == nil || *result.Listener.Name != target.Name {
 		return "", &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return loadBalancerRenameReceipt(result.RequestID)
 }
 
-func (c *Client) huaweiListenerRequest(ctx context.Context, region, method string, target provider.LoadBalancerRename, body []byte) (huaweiListenerRenameResult, error) {
-	var result huaweiListenerRenameResult
-	u := url.URL{Scheme: "https", Host: "elb." + region + ".myhuaweicloud.com", Path: "/v3/" + c.profile.ProjectID + "/elb/listeners/" + target.ListenerID}
+func (c *Client) huaweiListenerRequest(ctx context.Context, region, method, parentID, listenerID string, body []byte) (huaweiListenerResult, error) {
+	var result huaweiListenerResult
+	u := c.huaweiELBEndpoint(region, "/listeners/"+listenerID)
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(body))
 	if err != nil {
 		return result, &provider.Failure{Kind: provider.InvalidResponse}
@@ -274,8 +275,8 @@ func (c *Client) huaweiListenerRequest(ctx context.Context, region, method strin
 		return result, err
 	}
 	item := result.Listener
-	if item.ID != target.ListenerID || item.Name == nil || item.ProjectID != c.profile.ProjectID ||
-		len(item.LoadBalancers) != 1 || item.LoadBalancers[0].ID != target.ID {
+	if item.ID != listenerID || item.ProjectID != c.profile.ProjectID ||
+		len(item.LoadBalancers) != 1 || item.LoadBalancers[0].ID != parentID {
 		return result, &provider.Failure{Kind: provider.InvalidResponse}
 	}
 	return result, nil

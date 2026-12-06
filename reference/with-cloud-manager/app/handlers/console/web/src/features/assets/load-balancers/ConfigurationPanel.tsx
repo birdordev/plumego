@@ -49,7 +49,7 @@ export default function ConfigurationPanel({ target, asset, signal }: { target: 
         {[item.name || item.id, item.protocol + ' ' + ports, item.target_group_ids && formatList(item.target_group_ids)].filter(Boolean).join(' · ')}
         {editable || (canRequestChanges && classicRename) ? <> <button type="button" onClick={() => showLoadBalancerRename(asset, item)}>{translate('ui.request_to_change_the_name_of_the_listening_device')}</button></> : null}
         {item.tls ? <ListenerTLSDetails tls={item.tls} /> : null}
-        {editable && item.tls?.security_policy && canEditListenerTLSPolicy(product, item.protocol) ? <button type="button"
+        {editable && item.tls?.security_policy && canEditListenerTLSPolicy(product, item.protocol, item.tls.security_policy_editable) ? <button type="button"
           onClick={() => showListenerTLSPolicy(asset, item.id, item.tls?.security_policy ?? '')}>{translate('ui.load_balancer_tls_policy_request')}</button> : null}
       </li>
     })}</ul> : <p>{translate('ui.no_record')}</p>}
