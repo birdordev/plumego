@@ -5,6 +5,7 @@ export function assetCSVQuery(filters: string): string {
   const values = new URLSearchParams(filters)
   if (values.get('kind') === 'bare-metal') {
     values.set('include_storage', 'true')
+    values.set('include_processors', 'true')
     values.set('include_memory', 'true')
     values.set('include_network', 'true')
     values.set('include_firmware', 'true')

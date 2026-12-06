@@ -27,6 +27,7 @@ type system struct {
 	Type               string          `json:"SystemType"`
 	Power              string          `json:"PowerState"`
 	BIOS               string          `json:"BiosVersion"`
+	ProcessorMembers   json.RawMessage `json:"Processors"`
 	MemoryModules      json.RawMessage `json:"Memory"`
 	Storage            json.RawMessage `json:"Storage"`
 	EthernetInterfaces json.RawMessage `json:"EthernetInterfaces"`
@@ -81,6 +82,18 @@ func (c *Client) readSystems(ctx context.Context) (provider.Page, error) {
 		details, err := machine.hardwareSummary()
 		if err != nil {
 			return err
+		}
+		if c.config.InventoryProcessors && machine.Status.State != "Absent" {
+			processors, err := c.discoverProcessors(ctx, path, machine.ProcessorMembers)
+			if err != nil {
+				return err
+			}
+			if processors != nil {
+				if details == nil {
+					details = &provider.BareMetalDetails{}
+				}
+				details.Processors = processors
+			}
 		}
 		if c.config.InventoryMemory && machine.Status.State != "Absent" {
 			memory, err := c.discoverMemory(ctx, path, machine.MemoryModules)

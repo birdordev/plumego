@@ -1,0 +1,6 @@
+{
+  "ui.bare_metal_processor_coverage": "CPU 插槽：{{0}} 已安裝、{{1}} 空置、{{2}} 其他處理器、{{3}} 未分類",
+  "ui.bare_metal_processor_health_counts": "CPU 健康：{{0}} 正常、{{1}} 警示、{{2}} 嚴重、{{3}} 未知",
+  "ui.bare_metal_processor_fault_socket": "{{0}}：CPU 插槽 {{1}}",
+  "ui.bare_metal_processor_fault_sockets": "檢視 CPU 故障插槽"
+}

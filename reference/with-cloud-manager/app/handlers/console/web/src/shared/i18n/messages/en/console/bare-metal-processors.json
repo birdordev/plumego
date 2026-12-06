@@ -1,0 +1,6 @@
+{
+  "ui.bare_metal_processor_coverage": "CPU sockets: {{0}} installed, {{1}} empty, {{2}} other processors, {{3}} unclassified",
+  "ui.bare_metal_processor_health_counts": "CPU health: {{0}} healthy, {{1}} warning, {{2}} critical, {{3}} unknown",
+  "ui.bare_metal_processor_fault_socket": "{{0}}: CPU socket {{1}}",
+  "ui.bare_metal_processor_fault_sockets": "Show CPU fault sockets"
+}

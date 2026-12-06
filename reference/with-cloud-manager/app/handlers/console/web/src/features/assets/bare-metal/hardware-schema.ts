@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { bareMetalMemorySchema } from './memory-schema'
+import { bareMetalProcessorSchema } from './processor-schema'
 
 const count = z.number().int().nonnegative().optional()
 const storageCount = z.number().int().nonnegative().max(4096)
@@ -28,6 +29,7 @@ export const bareMetalHardwareSchema = z.object({
   processor_count: count,
   core_count: count,
   logical_processor_count: count,
+  processors: bareMetalProcessorSchema.optional(),
   memory_gib: z.number().nonnegative().optional(),
   memory: bareMetalMemorySchema.optional(),
   health: z.enum(['ok', 'warning', 'critical']).optional(),

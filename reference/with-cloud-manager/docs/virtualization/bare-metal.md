@@ -53,6 +53,18 @@ JSON
 
 启用定时盘点并部署告警控制器后，可在「项目告警」筛选「裸金属硬件健康」，从告警直接打开对应设备的资产列表。 [触发条件与 Webhook](../operations/project-operations.md#项目告警)
 
+### 处理器插槽盘点
+
+升级 API 和盘点控制器后，在 Redfish 站点私有配置中设置 `"inventory_processors": true`。手动刷新和定时盘点都会读取物理系统公布的 `Processors` 集合，每系统最多 256 个成员。集合页和成员请求沿用站点的只读身份与读取额度。未公布集合时省略摘要，已确认的空集合则报告零。越界或错配的资源、重复成员、重复 CPU 插槽和分页计数不一致会使盘点失败并保留原快照。 [DMTF Processor 模型](https://redfish.dmtf.org/schemas/v1/Processor.json)
+
+资产和历史的 `bare_metal.processors` 按 BMC 报告分别统计在位 CPU、空 CPU 插槽、其他处理器和未分类成员。只有明确分类为 CPU 且在位的成员计入 CPU 健康统计。缺少可靠健康值时显示未知。已上报告警或严重故障的 CPU 可附带经校验的 `Socket` 标签，控制台在资产摘要中展开，历史中保留前后值。处理器序列号、识别寄存器和设备地址不写入快照。
+
+普通及大批量 CSV 使用 `kind=bare-metal&include_processors=true` 追加处理器列。控制台按裸金属类型导出时自动包含这些列。滚动部署时先使所有 API 实例识别该参数，再切换控制台。旧快照缺少该摘要时，新列留空。
+
+```sh
+cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-processors
+```
+
 ### 物理存储盘点
 
 升级盘点组件后，在站点的 Redfish 只读盘点配置中设置 `"inventory_storage": true`，然后重新盘点。手动盘点和定时控制器共用该选项。采集只读取当前物理系统关联的 Storage 集合和物理盘。支持存储子系统下的磁盘，以及该系统关联机箱下的磁盘。每系统最多读取 64 个存储子系统、4096 个不同的磁盘引用。空槽位不计入物理盘，多个子系统引用同一磁盘时只读取和计算一次。所有请求沿用站点的管理网、TLS、凭据及读取额度。跨来源链接、未绑定的机箱、分页不一致及读失败会使本轮盘点失败并保留原资产。 [DMTF 存储模型](https://redfish.dmtf.org/schemas/v1/Storage.json)

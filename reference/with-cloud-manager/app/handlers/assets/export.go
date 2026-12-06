@@ -15,6 +15,7 @@ import (
 
 type assetCSVOptions struct {
 	storage            bool
+	processors         bool
 	memory             bool
 	network            bool
 	firmware           bool
@@ -25,6 +26,7 @@ type assetCSVOptions struct {
 func readAssetCSVOptions(values url.Values) assetCSVOptions {
 	return assetCSVOptions{
 		storage:            values.Get("include_storage") == "true",
+		processors:         values.Get("include_processors") == "true",
 		memory:             values.Get("include_memory") == "true",
 		network:            values.Get("include_network") == "true",
 		firmware:           values.Get("include_firmware") == "true",
@@ -90,6 +92,9 @@ func writeAssetCSVHeader(out *csv.Writer, kind provider.Kind, options assetCSVOp
 		}
 		if options.chassisTemperature {
 			columns = append(columns, bareMetalTemperatureColumns[:]...)
+		}
+		if options.processors {
+			columns = append(columns, bareMetalProcessorColumns[:]...)
 		}
 		if options.memory {
 			columns = append(columns, bareMetalMemoryColumns[:]...)
@@ -174,6 +179,9 @@ func writeAssetCSVRows(out *csv.Writer, kind provider.Kind, options assetCSVOpti
 			}
 			if options.chassisTemperature {
 				record = append(record, bareMetalTemperatureCSVFields(asset.BareMetal)...)
+			}
+			if options.processors {
+				record = append(record, bareMetalProcessorCSVFields(asset.BareMetal)...)
 			}
 			if options.memory {
 				record = append(record, bareMetalMemoryCSVFields(asset.BareMetal)...)
