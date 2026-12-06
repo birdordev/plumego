@@ -141,7 +141,7 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 		t.Fatalf("queued backup was not canceled: %v", err)
 	}
 	var enabled atomic.Bool
-	startHuaweiDatabaseBackupWorker(t, store, f, transport, &enabled)
+	startHuaweiDatabaseBackupWorker(t, store.WithDispatchRevision(databaseBackupEvidenceRevision), f, transport, &enabled)
 
 	disabled := submit("project", "disabled", `"1"`, http.StatusAccepted)
 	if _, err := store.Approve(ctx, recoveryActor, scope, disabled.ID, operations.Approval{Decision: "approve"}); !errors.Is(err, identity.ErrForbidden) {
@@ -160,8 +160,7 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 	}
 	f.replica.Store(false)
 
-	local := httptest.NewTLSServer(app)
-	t.Cleanup(local.Close)
+	local := databaseBackupEvidenceAPI(t, app)
 	var output bytes.Buffer
 	if err := commands.RunOperationsClient(ctx, []string{"create-database-backup", "tenant", "project", "--idempotency-key", "first", "--if-match", "1"},
 		local.URL, recoveryActor, bytes.NewReader(payload), &output, local.Client().Transport); err != nil {
@@ -189,7 +188,9 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 		t.Fatalf("backup did not reserve database ownership: %v", err)
 	}
 	approve(first)
-	checkHuaweiDatabaseBackupResult(t, wait(first, "succeeded"), f, true)
+	first = wait(first, "succeeded")
+	checkHuaweiDatabaseBackupResult(t, first, f, true)
+	checkDatabaseBackupEvidence(t, db, local, &f.vpcCreationFixture, transport, first, f.writes.Load)
 	if f.writes.Load() != 1 || f.exact.Load() == 0 {
 		t.Fatal("normal receipt did not use exactly one write and a scoped lookup")
 	}
@@ -214,7 +215,9 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 	f.partial.Store(false)
 	enabled.Store(false)
 	retryNameChangeObservation(t, store, scope, recoveryReviewer, lost.ID)
-	checkHuaweiDatabaseBackupResult(t, wait(lost, "succeeded"), f, false)
+	lost = wait(lost, "succeeded")
+	checkHuaweiDatabaseBackupResult(t, lost, f, false)
+	checkDatabaseBackupEvidence(t, db, local, &f.vpcCreationFixture, transport, lost, f.writes.Load)
 	if f.writes.Load() != 2 || f.byName.Load() < 2 {
 		t.Fatal("lost receipt recovery did not remain read-only")
 	}

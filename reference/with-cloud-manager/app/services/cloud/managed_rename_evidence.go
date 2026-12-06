@@ -31,11 +31,8 @@ func RunManagedRenameEvidence(parent context.Context, store operations.Store, pr
 	if err != nil {
 		return errors.New("rename evidence target is invalid, stale, or unauthorized")
 	}
-	var profiles map[string]string
-	var profile PublicCloudProfile
-	if LoadPrivateProfile(profilesPath, &profiles) != nil || LoadPrivateProfile(profiles[target.Binding.CredentialRef], &profile) != nil ||
-		!profile.MatchesCredential(target.Binding.CredentialRef, target.Binding.Revision) || profile.CredentialRevision != target.Binding.Revision ||
-		profile.RemoteIdentity(target.Binding.Provider) != target.Binding.RemoteIdentity {
+	profile, ok := readOperationEvidenceProfile(profilesPath, target.Binding)
+	if !ok {
 		return errors.New("rename evidence reader does not match the target binding")
 	}
 	guard := func(ctx context.Context, _ bool) error {

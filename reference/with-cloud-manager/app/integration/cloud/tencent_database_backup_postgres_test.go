@@ -128,7 +128,8 @@ func testTencentDatabaseBackup(t *testing.T, fixture *tencentDatabaseBackupFixtu
 	}
 	var enabled atomic.Bool
 	enabled.Store(true)
-	startTencentDatabaseBackupWorker(t, store, &binding, cloudFixtureTransport{endpoint, remote.Client().Transport}, &enabled)
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
+	startTencentDatabaseBackupWorker(t, store.WithDispatchRevision(databaseBackupEvidenceRevision), &binding, transport, &enabled)
 	fixture.mode.Store(tencentBackupReplica)
 	replica := submit("project", "replica", `"1"`, http.StatusAccepted)
 	if _, err := store.Approve(ctx, recoveryActor, scope, replica.ID, operations.Approval{Decision: "approve"}); !errors.Is(err, identity.ErrForbidden) {
@@ -157,6 +158,8 @@ func testTencentDatabaseBackup(t *testing.T, fixture *tencentDatabaseBackupFixtu
 	retryFixtureObservation(t, store, scope, recoveryReviewer, backup.ID, "fixture/tencent-native-receipt")
 	result := wait(backup, "succeeded")
 	assertTencentDatabaseBackup(t, result, fixture)
+	local := databaseBackupEvidenceAPI(t, api)
+	checkDatabaseBackupEvidence(t, db, local, &binding, transport, result, fixture.writes.Load)
 	var firstLease bool
 	var events int
 	if err := db.QueryRowContext(ctx, `SELECT first_lease_at IS NOT NULL,

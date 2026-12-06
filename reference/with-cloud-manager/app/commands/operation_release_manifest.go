@@ -57,6 +57,7 @@ type operationReleasePolicy struct {
 type operationReleaseCase struct {
 	BucketSetting              *releaseBucketSettingCase     `json:"bucket_setting,omitempty"`
 	DatabaseRename             *releaseManagedRenameCase     `json:"database_rename,omitempty"`
+	DatabaseBackup             *releaseDatabaseBackupCase    `json:"database_backup,omitempty"`
 	CacheRename                *releaseManagedRenameCase     `json:"cache_rename,omitempty"`
 	LoadBalancerTLS            *releaseLoadBalancerTLSCase   `json:"load_balancer_tls_policy,omitempty"`
 	InstanceResize             *releaseInstanceResizeCase    `json:"instance_resize,omitempty"`
@@ -207,7 +208,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 			!validReleaseNodeSchedulingCase(policy, c) || !validReleaseRedfishChangeCase(policy, c) ||
 			!validReleaseReceiptLossCase(policy, c) || !validReleaseReceiptLossWitnessPolicy(policy, c) ||
 			!validReleaseInstanceResizeCase(policy, c) || !validReleaseLoadBalancerTLSCase(policy, c) || !validReleaseBucketSettingCase(policy, c) ||
-			!validReleaseManagedRenameCase(policy, c) {
+			!validReleaseManagedRenameCase(policy, c) || !validReleaseDatabaseBackupCase(policy, c) {
 			return policy, nil, invalid
 		}
 		names[c.Name] = true

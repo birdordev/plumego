@@ -12,11 +12,12 @@ func (c *Client) prepareTencentDatabaseBackup(ctx context.Context, scope provide
 	if _, err := c.databaseBackupTimeZone(target.ID); err != nil {
 		return nil, err
 	}
-	var service, version, action, method string
+	version := provider.DatabaseBackupAPIVersion(c.name, target.Engine, target.ID)
+	var service, action, method string
 	var input any
 	switch target.Engine {
 	case "mysql":
-		service, version, action = "cdb", "2017-03-20", "CreateBackup"
+		service, action = "cdb", "CreateBackup"
 		source, err := c.readTencentRecoveryInstance(ctx, scope.Region, target.ID, "")
 		if provider.IsFailure(err, provider.Absent) {
 			return nil, &provider.Failure{Kind: provider.PreconditionFailed}
@@ -31,13 +32,13 @@ func (c *Client) prepareTencentDatabaseBackup(ctx context.Context, scope provide
 		}
 		input = struct{ InstanceId, BackupMethod, ManualBackupName string }{target.ID, strings.ToLower(method), target.Marker}
 	case "postgresql":
-		service, version, action, method = "postgres", "2017-03-12", "CreateBaseBackup", "Physical"
+		service, action, method = "postgres", "CreateBaseBackup", "Physical"
 		if err := c.checkTencentPostgresBackupSource(ctx, scope.Region, target.ID); err != nil {
 			return nil, err
 		}
 		input = struct{ DBInstanceId, BackupMethod string }{target.ID, "physical"}
 	case "sqlserver":
-		service, version, action, method = "sqlserver", "2018-03-28", "CreateBackup", "Instance"
+		service, action, method = "sqlserver", "CreateBackup", "Instance"
 		if err := c.checkTencentSQLServerBackupSource(ctx, scope.Region, target.ID); err != nil {
 			return nil, err
 		}

@@ -695,6 +695,8 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			if op.DatabaseBackupIntent, err = readDatabaseBackupIntent(ctx, tx, id); err != nil {
 				return err
 			}
+			op.DatabaseBackupIntent.OwnershipRevision = ownershipRevision
+			op.DatabaseBackupIntent.CredentialRevision = destination.CredentialRevision
 		}
 		if err == nil && op.Action == createCacheBackup {
 			if op.CacheBackupIntent, err = readCacheBackupIntent(ctx, tx, id); err != nil {

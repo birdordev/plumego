@@ -242,6 +242,11 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 				issues = append(issues, issue)
 			}
 		}
+		if len(issues) == 0 && c.DatabaseBackup != nil {
+			if issue := releaseDatabaseBackupEvidenceIssue(archive, policy, c, entry, verified); issue != "" {
+				issues = append(issues, issue)
+			}
+		}
 		if len(issues) == 0 && entry.WorkloadIsolation != nil {
 			isolation = verifyReleaseWorkloadIsolation(ctx, archive, base, project, token, transport, policy, c, *entry.WorkloadIsolation)
 			if !isolation.Passed {
@@ -559,7 +564,7 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 	var last operations.OperationEvent
 	var workloadPendingApproval, workloadApproved operations.OperationEvent
 	requireHPABlock := c.WorkloadScale != nil && c.WorkloadScale.RequireHPABlock
-	settingObservation := c.LoadBalancerTLS != nil || c.BucketSetting != nil || c.managedRenameCase() != nil
+	settingObservation := c.LoadBalancerTLS != nil || c.BucketSetting != nil || c.managedRenameCase() != nil || c.DatabaseBackup != nil
 	var readback releaseReceiptLossReadback
 	var dispatches int
 	var dispatchRevision string

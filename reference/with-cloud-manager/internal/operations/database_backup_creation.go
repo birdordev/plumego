@@ -21,6 +21,7 @@ const AlibabaDatabaseBackupMigration = "0284_alibaba_database_backup_creation"
 const TencentDatabaseBackupMigration = "0285_tencent_database_backup_creation"
 const RDSDatabaseBackupEnginesMigration = "0286_rds_database_backup_engines"
 const createDatabaseBackup = "create-database-backup"
+const DatabaseBackupObserved = "database_backup_observed"
 const databaseBackupTopic = "cmp.database-backup.huawei.v1"
 const alibabaDatabaseBackupTopic = "cmp.database-backup.alibaba.v1"
 const tencentDatabaseBackupTopic = "cmp.database-backup.tencent.v1"
@@ -35,7 +36,7 @@ type DatabaseBackupInput struct {
 }
 
 type DatabaseBackupView struct {
-	Engine           string `json:"engine"`
+	DatabaseBackupEvidenceIntent
 	Name             string `json:"name,omitempty"`
 	BackupID         string `json:"backup_id,omitempty"`
 	ProviderJobID    string `json:"provider_job_id,omitempty"`
@@ -205,8 +206,7 @@ func databaseBackupDispatch(id, vendor, engine string, apply func(context.Contex
 }
 
 func (s Store) confirmDatabaseBackup(ctx context.Context, task mq.Task, w work, backup string) error {
-	const reason = "database_backup_observed"
-	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: DatabaseBackupObserved}, func(ctx context.Context, tx *sql.Tx) error {
 		current := w
 		if err := checkDatabaseBackup(ctx, tx, &current); err != nil {
 			return err
@@ -218,7 +218,7 @@ func (s Store) confirmDatabaseBackup(ctx context.Context, task mq.Task, w work, 
 		if _, err := tx.ExecContext(ctx, `UPDATE cmp_database_backup_intents SET backup_id=$2 WHERE operation_id=$1`, w.ID, backup); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", DatabaseBackupObserved, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)

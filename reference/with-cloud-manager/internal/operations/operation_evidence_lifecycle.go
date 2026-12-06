@@ -49,3 +49,8 @@ func (l OperationEvidenceLifecycle) Valid(id string) bool {
 		approval.CursorFingerprint == approval.CursorFingerprintFor(id) && dispatch.CursorFingerprint == dispatch.CursorFingerprintFor(id) &&
 		complete.CursorFingerprint == complete.CursorFingerprintFor(id)
 }
+
+func (l OperationEvidenceLifecycle) SameEvents(other OperationEvidenceLifecycle) bool {
+	return l.Approval.CursorFingerprint == other.Approval.CursorFingerprint &&
+		l.Dispatch.CursorFingerprint == other.Dispatch.CursorFingerprint && l.Complete.CursorFingerprint == other.Complete.CursorFingerprint
+}

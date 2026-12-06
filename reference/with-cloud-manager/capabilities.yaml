@@ -36,6 +36,7 @@ platform:
   signed-priority-cloud-bucket-settings: approved-bucket-incarnation-and-setting-bound-to-live-ledger-and-independent-provider-readback
   signed-priority-cloud-cache-rename: approved-instance-product-and-names-bound-to-live-ledger-and-independent-provider-readback
   signed-priority-cloud-database-rename: approved-instance-product-and-names-bound-to-live-ledger-and-independent-provider-readback
+  signed-priority-cloud-database-backup: approved-source-engine-and-version-bound-to-single-dispatch-and-independent-full-backup-readback
   priority-cloud-instance-retirement: independently-approved-system-disk-bound-single-dispatch-and-two-evidence-rounds
   project-billing-summary: owner-scoped-original-currency-monthly-coverage-with-exact-source-revisions
   project-billing-allocation-summary: owner-scoped-cross-cloud-cost-centers-with-current-revision-coverage-and-native-currency-reconciliation

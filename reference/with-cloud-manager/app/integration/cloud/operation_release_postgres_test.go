@@ -132,6 +132,7 @@ type workloadIsolationReleaseFixture struct {
 type operationReleaseFixtureOptions struct {
 	Capacity                   *capacityReleaseFixture
 	ManagedRename              *operations.ManagedRenameEvidenceReport
+	DatabaseBackup             *operations.DatabaseBackupEvidenceReport
 	RequireRollout             bool
 	RequireExactRollout        bool
 	WorkloadIsolation          *workloadIsolationReleaseFixture
@@ -169,6 +170,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	}
 	if options.ManagedRename != nil {
 		providerAPIVersion = options.ManagedRename.ProviderAPIVersion
+	}
+	if options.DatabaseBackup != nil {
+		providerAPIVersion = options.DatabaseBackup.ProviderAPIVersion
 	}
 	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -209,6 +213,17 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 			Receipt string `json:"receipt"`
 		}{*intent, receipt}
 	}
+	if options.DatabaseBackup != nil {
+		approvedCase["target"] = releaseTargetFixture{AssetID: op.AssetID, ResourceKind: op.ResourceKind}
+		receipt := "native"
+		if op.ProviderRequestID == "" {
+			receipt = "absent"
+		}
+		approvedCase["database_backup"] = struct {
+			operations.DatabaseBackupEvidenceIntent
+			Receipt string `json:"receipt"`
+		}{options.DatabaseBackup.Intent, receipt}
+	}
 	if options.RequireReceiptLossReadback {
 		approvedCase["require_receipt_loss_readback"] = true
 	}
@@ -233,7 +248,7 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	if options.RequireExactRollout {
 		approved["require_exact_rollout_coverage"], approved["require_worker_revision"] = true, true
 	}
-	if options.ManagedRename != nil {
+	if options.ManagedRename != nil || options.DatabaseBackup != nil {
 		approved["require_api_revision"], approved["require_worker_revision"] = true, true
 	}
 	if options.WorkloadIsolation != nil {
@@ -319,6 +334,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	signedCase := newSignedCase("start", "result.json", op)
 	if options.ManagedRename != nil {
 		signedCase["raw_result"] = artifact("managed-rename.json", marshal(options.ManagedRename))
+	}
+	if options.DatabaseBackup != nil {
+		signedCase["raw_result"] = artifact("database-backup.json", marshal(options.DatabaseBackup))
 	}
 	if isolation := options.WorkloadIsolation; isolation != nil {
 		signedCase["workload_isolation"] = map[string]any{

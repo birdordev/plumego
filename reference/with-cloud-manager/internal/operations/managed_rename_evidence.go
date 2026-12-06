@@ -71,8 +71,7 @@ type ManagedRenameEvidenceTarget struct {
 func (t ManagedRenameEvidenceTarget) Matches(other ManagedRenameEvidenceTarget) bool {
 	left, right := t.Lifecycle, other.Lifecycle
 	t.Lifecycle, other.Lifecycle = OperationEvidenceLifecycle{}, OperationEvidenceLifecycle{}
-	return t == other && left.Approval.CursorFingerprint == right.Approval.CursorFingerprint &&
-		left.Dispatch.CursorFingerprint == right.Dispatch.CursorFingerprint && left.Complete.CursorFingerprint == right.Complete.CursorFingerprint
+	return t == other && left.SameEvents(right)
 }
 
 type ManagedRenameEvidenceReport struct {
@@ -155,7 +154,7 @@ func readManagedRenameEvidenceTarget(ctx context.Context, tx *sql.Tx, token stri
 	if err != nil {
 		return err
 	}
-	asset, err := inventory.ReadManagedRenameObservationTarget(ctx, tx, actor, target.Account, target.Region, target.AssetID, kind)
+	asset, err := inventory.ReadManagedServiceObservationTarget(ctx, tx, actor, target.Account, target.Region, target.AssetID, kind)
 	if err != nil {
 		return err
 	}

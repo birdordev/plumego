@@ -44,6 +44,27 @@ func databaseBackupProduct(vendor, id string) string {
 	}
 }
 
+func DatabaseBackupAPIVersion(vendor, engine, id string) string {
+	product := databaseBackupProduct(vendor, id)
+	if product == "" || !ValidDatabaseBackupTarget(vendor, id, DatabaseDetails{Product: product, Engine: engine}) {
+		return ""
+	}
+	switch product {
+	case HuaweiRDS:
+		return "v3"
+	case AlibabaRDS:
+		return "2014-08-15"
+	case TencentCDB:
+		return "2017-03-20"
+	case TencentPostgreSQL:
+		return "2017-03-12"
+	case TencentSQLServer:
+		return "2018-03-28"
+	default:
+		return ""
+	}
+}
+
 func ValidDatabaseBackupSource(id string) bool {
 	return databaseBackupProduct(HuaweiECS, id) != "" || databaseBackupProduct(AlibabaECS, id) != "" ||
 		databaseBackupProduct(TencentCVM, id) != ""
