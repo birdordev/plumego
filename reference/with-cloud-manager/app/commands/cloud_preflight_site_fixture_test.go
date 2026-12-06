@@ -56,6 +56,7 @@ func newSitePreflightFixture(t *testing.T, vendor, failure string) (*sitePreflig
 			InventoryMemory:             f.redfishMemoryProbe(),
 			InventoryProcessors:         f.redfishProcessorProbe(),
 			InventoryStorage:            f.redfishStorageProbe(),
+			InventoryNetwork:            f.redfishNetworkProbe(),
 		}}
 		entry.Name, entry.CredentialRef, entry.ExpectedIdentity = "bmc", p.Ref, p.Identity()
 		entry.Region, entry.Kind, entry.MaxRequests = p.Site, provider.BareMetal, 5
@@ -235,6 +236,9 @@ func (f *sitePreflightFixture) serveRedfish(w http.ResponseWriter, r *http.Reque
 		if f.redfishStorageProbe() {
 			body = withFixtureStorage(body, r.URL.Path)
 		}
+		if f.redfishNetworkProbe() {
+			body = withFixtureNetwork(body, r.URL.Path)
+		}
 	case systems + "/two":
 		body = `{"@odata.id":"` + r.URL.Path + `","UUID":"` + fixtureRedfishSystemTwo + `","Name":"private-node-two","SystemType":"Physical"}`
 		if f.redfishChassisProbe() {
@@ -249,10 +253,14 @@ func (f *sitePreflightFixture) serveRedfish(w http.ResponseWriter, r *http.Reque
 		if f.redfishStorageProbe() && f.failure != "session storage unreported" {
 			body = withFixtureStorage(body, r.URL.Path)
 		}
+		if f.redfishNetworkProbe() && f.failure != "session network unreported" {
+			body = withFixtureNetwork(body, r.URL.Path)
+		}
 	default:
 		if (f.redfishMemoryProbe() && f.serveRedfishMemory(w, r)) ||
 			(f.redfishProcessorProbe() && f.serveRedfishProcessors(w, r)) ||
-			(f.redfishStorageProbe() && f.serveRedfishStorage(w, r)) {
+			(f.redfishStorageProbe() && f.serveRedfishStorage(w, r)) ||
+			(f.redfishNetworkProbe() && f.serveRedfishNetwork(w, r)) {
 			return
 		}
 		if !f.redfishChassisProbe() || !f.serveRedfishChassis(w, r) {

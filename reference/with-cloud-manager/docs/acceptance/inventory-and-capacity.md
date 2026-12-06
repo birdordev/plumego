@@ -273,6 +273,31 @@ AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-
 
 报告保存系统 UUID 的 SHA-256、计数和原始容量。设备序列号和资源 URI 留在站点。签名发布门禁使用原批准清单和当前主库绑定重新校验，可与 CPU 和内存一起采集。现场验收使用真实 BMC 和装机清单连续采集两轮。 [物理盘盘点与告警](../virtualization/bare-metal.md#物理存储盘点)
 
+#### Redfish 主机链路覆盖验收
+
+在站点只读配置中启用 `inventory_network`，在账号归属项目的版本 3 清单中为 `bare-metal` 用例加入 `redfish_network.systems`。为 BMC 可见的每台物理系统登记批准的 UUID、在位接口数、最少活动链路数和活动链路速率合计下限。
+
+```json
+{
+  "redfish_network": {
+    "systems": [
+      {
+        "uuid": "10101010-2121-4343-8282-545454545454",
+        "expected_interfaces": 3,
+        "minimum_link_up": 2,
+        "minimum_link_up_speed_mbps": "20000"
+      }
+    ]
+  }
+}
+```
+
+接口数按系统公布的主机以太网集合核对，包含上报的逻辑接口。全部在位接口须有明确分类，只有活动链路的 `SpeedMbps` 计入合计。全部活动链路都须报告正速率，门槛按 Mbit/s 以正整数字符串填写。现场仍需通过流量测试及链路切换验证业务吞吐和冗余路径。 [DMTF EthernetInterface](https://redfish.dmtf.org/schemas/v1/EthernetInterface.v1_12_6.json)
+
+执行 `cloud-manager preflight-cloud TENANT PROJECT < approved-redfish.json > redfish-preflight.json`。带链路门槛的用例可批准至多 4096 个请求，包含身份核验、集合分页及会话注销。站点未启用采集时返回 `redfish_network_inventory_disabled`，设备或接口覆盖、链路数量或速率不符时返回 `redfish_network_coverage_unverified`。
+
+报告保存系统 UUID 的 SHA-256、各状态接口计数和活动速率合计。签名门禁按批准清单和主库中的最新账号绑定复核结果。使用真实 BMC 连续采集两轮并与现场接线和链路配置核对。 [主机接口盘点](../virtualization/bare-metal.md#主机以太网接口盘点)
+
 ### 自建 Kubernetes 和 K3s 的项目预检
 
 先登记和核验站点账号，再用 `CLOUD_MANAGER_CONTROLLER_PROFILES` 提供部署使用的私有配置映射。通过项目只读服务令牌执行版本 3 预检。清单固定站点、锚点 UID、完整 `gitVersion` 及允许采集的全部命名空间。`workload_probe` 支持 `list` 和 `watch`。`watch` 使用控制器的初次列举和订阅路径核对读权限。站点版本在工作负载读取前后各复核一次。 [Kubernetes 列举与订阅](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)

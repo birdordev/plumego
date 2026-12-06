@@ -9,7 +9,7 @@ import (
 const fixtureRedfishDriveBytes uint64 = 960_000_000_000
 
 func (f *sitePreflightFixture) redfishStorageProbe() bool {
-	return strings.HasPrefix(f.failure, "session storage") || f.failure == "session processors and memory and storage"
+	return strings.HasPrefix(f.failure, "session storage") || strings.HasPrefix(f.failure, "session processors and memory and storage")
 }
 
 func withFixtureStorage(system, path string) string {

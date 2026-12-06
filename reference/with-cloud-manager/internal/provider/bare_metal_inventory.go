@@ -50,7 +50,7 @@ func (d BareMetalDetails) Valid() bool {
 		return false
 	}
 	if (d.Processors != nil && !d.Processors.valid()) || (d.Memory != nil && !d.Memory.valid()) ||
-		(d.Storage != nil && !d.Storage.valid()) || (d.Network != nil && !d.Network.valid()) ||
+		(d.Storage != nil && !d.Storage.valid()) || (d.Network != nil && !d.Network.Valid()) ||
 		(d.Firmware != nil && !d.Firmware.Valid()) || (d.ChassisHealth != nil && !d.ChassisHealth.valid()) {
 		return false
 	}

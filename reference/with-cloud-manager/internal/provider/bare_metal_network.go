@@ -12,7 +12,8 @@ type BareMetalNetwork struct {
 	LinkUpSpeedMbps *uint64 `json:"link_up_speed_mbps,omitempty,string"`
 }
 
-func (n BareMetalNetwork) valid() bool {
+// Valid 校验接口分组和已上报的链路速率。
+func (n BareMetalNetwork) Valid() bool {
 	if n.InterfaceCount < 0 || n.InterfaceCount > MaxBareMetalNetworkInterfaces {
 		return false
 	}

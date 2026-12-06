@@ -18,10 +18,11 @@ func checkSignedRedfishComponentPreflight(t *testing.T, db *sql.DB, scope identi
 	wire func(*http.Request, any) (int, any),
 ) {
 	t.Helper()
-	bmc, entry, source := newSitePreflightFixture(t, provider.Redfish, "session processors and memory and storage")
-	entry.Account, entry.MaxRequests, entry.RedfishMemory = "rack", 22, fixtureRedfishMemorySpec()
+	bmc, entry, source := newSitePreflightFixture(t, provider.Redfish, "session processors and memory and storage and network")
+	entry.Account, entry.MaxRequests, entry.RedfishMemory = "rack", 27, fixtureRedfishMemorySpec()
 	entry.RedfishProcessors = fixtureRedfishProcessorSpec()
 	entry.RedfishStorage = fixtureRedfishStorageSpec()
+	entry.RedfishNetwork = fixtureRedfishNetworkSpec()
 	var profile cloud.RedfishProfile
 	if err := cloud.LoadPrivateProfile(source, &profile); err != nil {
 		t.Fatal(err)
@@ -52,7 +53,8 @@ func checkSignedRedfishComponentPreflight(t *testing.T, db *sql.DB, scope identi
 		}
 		if strings.Contains(output.String(), fixtureRedfishSystemOne) || strings.Contains(output.String(), "private-dimm-serial") ||
 			strings.Contains(output.String(), "private CPU socket") || strings.Contains(output.String(), "private-processor-serial") ||
-			strings.Contains(output.String(), "private-drive-serial") {
+			strings.Contains(output.String(), "private-drive-serial") || strings.Contains(output.String(), "02:30:40:50:60:70") ||
+			strings.Contains(output.String(), "192.0.2.91") {
 			t.Fatal("component collection exposed source identifiers")
 		}
 		return report
@@ -113,6 +115,7 @@ func checkSignedRedfishComponentPreflight(t *testing.T, db *sql.DB, scope identi
 	}
 	checkSignedRedfishProcessorCases(t, &report.Cases[0], verify)
 	checkSignedRedfishStorageCases(t, &report.Cases[0], verify)
+	checkSignedRedfishNetworkCases(t, &report.Cases[0], verify)
 	verify("")
 	reads := 0
 	binding := &cloudPreflightBindingSource{scope: scope, read: func(ctx context.Context, accounts []string) (identity.CloudAccountBindingSnapshot, error) {
@@ -126,6 +129,46 @@ func checkSignedRedfishComponentPreflight(t *testing.T, db *sql.DB, scope identi
 		t.Fatal("account transfer did not invalidate component coverage evidence")
 	}
 	verify("cloud_preflight_account_bindings_unverified")
+}
+
+func checkSignedRedfishNetworkCases(t *testing.T, actual *cloudPreflightResult, verify func(string)) {
+	t.Helper()
+	const unverified = "cloud_preflight_cases_unverified"
+	network := actual.RedfishNetwork
+	if network == nil || len(network.Systems) != 2 {
+		t.Fatal("主机链路证据未覆盖全部批准设备")
+	}
+	first, second := network.Systems[0], network.Systems[1]
+	for _, broken := range []*redfishNetworkPreflightResult{
+		nil,
+		{Systems: []redfishNetworkSystemObservation{first}},
+		{Systems: []redfishNetworkSystemObservation{first, first}},
+		{Systems: []redfishNetworkSystemObservation{first, {SystemSHA256: second.SystemSHA256}}},
+		{Systems: []redfishNetworkSystemObservation{first, {
+			SystemSHA256: releaseSHA256([]byte("unapproved-system")), Network: second.Network,
+		}}},
+	} {
+		actual.RedfishNetwork = broken
+		verify(unverified)
+	}
+	actual.RedfishNetwork = network
+	for _, row := range network.Systems {
+		observed := row.Network
+		original := *observed
+		observed.LinkUpSpeedMbps = nil
+		verify(unverified)
+		*observed = original
+		observed.LinkUpSpeedMbps = new(*original.LinkUpSpeedMbps - 1)
+		verify(unverified)
+		*observed = original
+		observed.LinkUp--
+		observed.LinkDown++
+		verify(unverified)
+		*observed = original
+		observed.Disabled++
+		verify(unverified)
+		*observed = original
+	}
 }
 
 func checkSignedRedfishStorageCases(t *testing.T, actual *cloudPreflightResult, verify func(string)) {

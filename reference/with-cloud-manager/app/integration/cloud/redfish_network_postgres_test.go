@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/services/cloud"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/redfish"
@@ -105,7 +107,38 @@ func TestAcceptanceRedfishDMTFNetwork(t *testing.T) {
 		t.Fatal("未获资产授权的项目收到了主机网络摘要")
 	}
 
+	profilesPath := filepath.Join(filepath.Dir(path), "controller-profiles.json")
+	saveWorkloadProfile(t, profilesPath, map[string]string{ref: path})
+	manifest := fmt.Sprintf(`{"version":3,"tenant":"tenant","project":"finance","cases":[
+		{"name":"host-links","provider":"redfish","account":"network-bmc","credential_ref":%q,"expected_identity":%q,
+		 "region":"rackmount","kind":"bare-metal","minimum_objects":1,"max_requests":16,
+		 "redfish_network":{"systems":[{"uuid":%q,"expected_interfaces":2,"minimum_link_up":2,"minimum_link_up_speed_mbps":"2000"}]}}]}`,
+		ref, profile.Identity(), dmtfRackmountSystem)
+	checkPreflight := func(wantIssue string) {
+		t.Helper()
+		var output bytes.Buffer
+		err := commands.RunProjectCloudPreflight(t.Context(), identity.NewAccountAdmin(db), identity.Scope{Tenant: "tenant", Project: "finance"},
+			summaryViewer, func(name string) string {
+				if name == cloud.ControllerProfilesEnv {
+					return profilesPath
+				}
+				return ""
+			}, strings.NewReader(manifest), &output, nil)
+		var report struct {
+			Passed bool `json:"passed"`
+			Cases  []struct {
+				Issue string `json:"issue"`
+			} `json:"cases"`
+		}
+		if (err == nil) != (wantIssue == "") || json.Unmarshal(output.Bytes(), &report) != nil ||
+			report.Passed != (wantIssue == "") || len(report.Cases) != 1 || report.Cases[0].Issue != wantIssue {
+			t.Fatalf("DMTF 样例的链路预检期望 %q，报告=%s，错误=%v", wantIssue, &output, err)
+		}
+	}
+	checkPreflight("")
+
 	phase.Store(1)
+	checkPreflight("redfish_network_coverage_unverified")
 	schedule := decodeSchedule(t, scheduleResponse(t, api, http.MethodPost, createAccount+"/network-bmc/inventory-schedules", summaryAdmin, "",
 		`{"kind":"bare-metal","region":"rackmount","interval_seconds":60,"enabled":true}`, http.StatusCreated))
 	stop, wait := runManagedSchedule(t, db, cloud.InventoryScheduleExecutor(db, map[string]string{ref: path}, nil))

@@ -339,6 +339,7 @@
 | Redfish 物理盘盘点 | DMTF `2026.2` 机架存储样例与 PostgreSQL 验证 4 块物理盘、原始字节合计、健康变更历史、跨项目隔离、普通及大批量 CSV 和 CLI。定时盘点读到 429 后保留上次完整摘要。协议夹具另覆盖同源分页、共享盘去重、空槽、容量未知及无关联机箱拒绝。 |
 | Redfish 物理盘签名预检 | `TestAcceptanceRedfishStoragePreflight` 核对精确盘数、容量下限、健康门槛、空槽、缺测和会话注销预算。`TestAcceptanceSignedRedfishInventoryPreflight` 在 PostgreSQL 上联合核验 CPU、内存和物理盘，拒绝不完整、错配或低于门槛的签名报告及账号移交后的证据。现场使用真实 BMC 复验。 [物理盘覆盖验收](docs/acceptance/inventory-and-capacity.md#redfish-物理盘覆盖验收) |
 | Redfish 主机以太网接口盘点 | DMTF `2026.2` 机架存储样例与 PostgreSQL 验证两条已建立链路及 2,000 Mbps 上报速率，模拟链路断开后核对历史和 CSV，再模拟 429 确认保留上次快照。回归项目隔离、普通及大批量 CSV、CLI 和既有物理盘盘点。独立 TLS 夹具覆盖开关、分页、空集合、未上报数据、禁用接口和越界链接拒绝。 |
+| Redfish 主机链路签名预检 | `TestAcceptanceRedfishNetworkPreflight` 核对逐设备接口数、活动链路数及速率合计、缺测、禁用接口和会话预算。`TestAcceptanceRedfishDMTFNetwork` 使用官方机架样例验证两条链路时通过、掉线降至一条时拒绝。`TestAcceptanceSignedRedfishInventoryPreflight` 使用 PostgreSQL 联合核验链路、物理盘、CPU 和内存，拒绝伪造速率、链路计数、设备清单和账号移交后的证据。现场核对真实接线和业务流量。 [主机链路覆盖验收](docs/acceptance/inventory-and-capacity.md#redfish-主机链路覆盖验收) |
 | Redfish 固件版本盘点 | DMTF `2026.2` 机架样例与 PostgreSQL 验证 Redfish、BIOS 和 BMC 版本，项目隔离、版本搜索、定时盘点、历史前后值、普通及大批量 CSV 与 CLI。模拟 BMC 版本变化及 429，核对历史和原快照保留。TLS 夹具覆盖默认无额外读取、反向绑定不符、重复、跨源和越界引用。独立物理系统版本采证同步回归。 |
 | Redfish 机箱风扇与电源模块健康 | DMTF 机架样例与 PostgreSQL 验证现代结构的 4 个风扇、旧版内联数组的 2 个风扇及电源模块健康。覆盖定时盘点、历史、普通及大批量 CSV、CLI、项目隔离和 429 保留上次摘要。TLS 夹具验证共享机箱跳过组件读取、同源分页、现代与旧版优先级、重复成员和越界引用拒绝。 |
 | Redfish 风扇与电源模块告警 | TLS 夹具和 PostgreSQL 验证两类告警独立触发、升级、降级、恢复和结束监控。覆盖共享机箱、缺失或未知读数、凭据轮换、空集合、停止盘点、项目隔离及 API 和 CLI 筛选。通知写入失败时告警事务回滚，签名接收端返回 503 后以同一投递 ID 和正文重试。 |

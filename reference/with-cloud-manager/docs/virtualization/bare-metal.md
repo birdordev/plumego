@@ -100,6 +100,8 @@ cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOU
 cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-network --output hosts.csv
 ```
 
+机房接入预检可逐台核对在位接口数、最少活动链路数和 BMC 上报速率合计。签名发布门禁复核批准清单及当前账号绑定。 [主机链路覆盖验收](../acceptance/inventory-and-capacity.md#redfish-主机链路覆盖验收)
+
 ### 内存模块健康与槽位
 
 在站点 Redfish 只读配置中设置 `"inventory_memory": true` 后，手动和定时盘点会读取各物理系统公布的 `Memory` 集合。每台系统最多读取 256 个成员。集合、分页和成员自链接须属于当前系统。错配、重复成员、重复完整槽位坐标和读取失败会保留上一次成功盘点。查询沿用站点凭据、TLS 和读取额度。 [DMTF Memory](https://redfish.dmtf.org/schemas/v1/Memory.json) · [Redfish 状态定义](https://redfish.dmtf.org/schemas/v1/Resource.json)
@@ -261,6 +263,13 @@ CLOUD_MANAGER_TEST_REDFISH_MOCKUP_DIR=/path/to/redfish-mockups/public-rackmount1
 ```sh
 CLOUD_MANAGER_TEST_REDFISH_STORAGE_MOCKUP_DIR=/path/to/Redfish-Publications/mockups/public-localstorage \
   go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceRedfishDMTFStorage$'
+```
+
+使用同一份 `public-localstorage` 样例可验证主机链路预检。测试先核对两条活动链路、合计 2,000 Mbit/s，再注入一条链路断开，确认批准清单的链路门槛拒绝该设备。
+
+```sh
+CLOUD_MANAGER_TEST_REDFISH_NETWORK_MOCKUP_DIR=/path/to/Redfish-Publications/mockups/public-localstorage \
+  go test -race -count=1 ./app/integration/cloud -run '^TestAcceptanceRedfishDMTFNetwork$'
 ```
 
 机箱健康使用同一 `public-rackmount1` 样例。验收现代集合优先读取，并通过隐藏样例中的现代入口复验原始内联数组。测试同时覆盖风扇状态变化、资产历史、CSV 和限流回退。
