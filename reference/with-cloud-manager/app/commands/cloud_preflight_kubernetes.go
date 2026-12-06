@@ -41,14 +41,6 @@ func (c cloudPreflightCase) validKubernetesScope(manifestVersion int) bool {
 		validSiteSnapshotProbes(spec.InventoryProbes)
 }
 
-func (c cloudPreflightCase) requestLimit() int {
-	if c.Provider == provider.KubernetesSite {
-		// 覆盖完整命名空间列表、并行订阅和过期资源版本的重列举。
-		return 1024
-	}
-	return 256
-}
-
 func (spec *kubernetesSitePreflightSpec) matchesNamespaces(namespaces []string) bool {
 	return len(namespaces) == len(spec.Namespaces) && !slices.ContainsFunc(spec.Namespaces, func(namespace string) bool {
 		return !slices.Contains(namespaces, namespace)

@@ -53,6 +53,7 @@ func newSitePreflightFixture(t *testing.T, vendor, failure string) (*sitePreflig
 			Endpoint: server.URL, UUID: fixtureRedfishUUID, Site: "lab-bmc", User: "readonly", Password: fixtureSitePassword, CAPEM: ca,
 			InventoryChassisHealth:      f.redfishChassisProbe() && !f.redfishTemperatureProbe(),
 			InventoryChassisTemperature: f.redfishTemperatureProbe(),
+			InventoryMemory:             f.redfishMemoryProbe(),
 		}}
 		entry.Name, entry.CredentialRef, entry.ExpectedIdentity = "bmc", p.Ref, p.Identity()
 		entry.Region, entry.Kind, entry.MaxRequests = p.Site, provider.BareMetal, 5
@@ -219,16 +220,25 @@ func (f *sitePreflightFixture) serveRedfish(w http.ResponseWriter, r *http.Reque
 	case systems + "?page=2":
 		body = `{"Members@odata.count":2,"Members":[{"@odata.id":"` + systems + `/two"}]}`
 	case systems + "/one":
-		body = `{"@odata.id":"` + r.URL.Path + `","UUID":"10101010-2121-4343-8282-545454545454","Name":"private-node-one","SystemType":"Physical"}`
+		body = `{"@odata.id":"` + r.URL.Path + `","UUID":"` + fixtureRedfishSystemOne + `","Name":"private-node-one","SystemType":"Physical"}`
 		if f.redfishChassisProbe() {
 			body = withFixtureChassis(body, fixtureRack)
 		}
+		if f.redfishMemoryProbe() {
+			body = withFixtureMemory(body, r.URL.Path)
+		}
 	case systems + "/two":
-		body = `{"@odata.id":"` + r.URL.Path + `","UUID":"20202020-3131-4444-8383-656565656565","Name":"private-node-two","SystemType":"Physical"}`
+		body = `{"@odata.id":"` + r.URL.Path + `","UUID":"` + fixtureRedfishSystemTwo + `","Name":"private-node-two","SystemType":"Physical"}`
 		if f.redfishChassisProbe() {
 			body = withFixtureChassis(body, fixtureSharedRack)
 		}
+		if f.redfishMemoryProbe() && f.failure != "session memory unreported" {
+			body = withFixtureMemory(body, r.URL.Path)
+		}
 	default:
+		if f.redfishMemoryProbe() && f.serveRedfishMemory(w, r) {
+			return
+		}
 		if !f.redfishChassisProbe() || !f.serveRedfishChassis(w, r) {
 			f.t.Error("Redfish 预检请求了意外的路径")
 			w.WriteHeader(http.StatusNotFound)

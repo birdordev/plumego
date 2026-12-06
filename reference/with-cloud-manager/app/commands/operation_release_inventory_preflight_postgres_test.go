@@ -282,6 +282,9 @@ func TestAcceptanceSignedRedfishInventoryPreflight(t *testing.T) {
 	t.Run("温度证据绑定账号归属", func(t *testing.T) {
 		checkChassisEvidence(t, "session chassis temperature", true)
 	})
+	t.Run("内存模块证据绑定账号归属和设备清单", func(t *testing.T) {
+		checkSignedRedfishMemoryPreflight(t, db, scope, siteToken, &f, wire)
+	})
 }
 
 type inventoryPreflightResponse struct {

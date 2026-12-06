@@ -198,6 +198,31 @@ AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-
 
 执行 `cloud-manager preflight-cloud TENANT PROJECT < approved-redfish.json > redfish-preflight.json`。温度检查复用账号确认、会话注销和 `max_requests` 预算。报告的 `redfish_chassis_temperature` 只保存完整覆盖系统数和达标系统数。未开启采集时报告 `redfish_temperature_inventory_disabled`，覆盖数量不足时报告 `minimum_redfish_temperature_coverage_not_met`。采证期间发生账号移交、凭据轮换或恢复状态变化时，用例结果失效。按现有签名盘点门禁归档，用真实 BMC 运行两轮并保留批准清单、候选构建和签名结果。
 
+#### Redfish 内存模块覆盖验收
+
+在站点只读 Redfish 配置中启用 `inventory_memory`。使用账号归属项目的版本 3 清单，在 `bare-metal` 用例中加入 `redfish_memory.systems`。为该 BMC 可见的每台物理设备登记批准的 UUID、最低在位模块数和最低模块容量。故障槽位定位可逐设备设为验收门槛。
+
+```json
+{
+  "redfish_memory": {
+    "systems": [
+      {
+        "uuid": "10101010-2121-4343-8282-545454545454",
+        "minimum_installed_modules": 4,
+        "minimum_installed_mib": 131072,
+        "require_fault_locations": true
+      }
+    ]
+  }
+}
+```
+
+系统清单须与实际发现的物理设备一致。每台设备须有可核验的内存集合、完整模块容量和完整的在位模块健康计数。Warning 和 Critical 计入健康覆盖。启用 `require_fault_locations` 的设备须报告每个告警或严重模块的完整数字槽位，槽位坐标留在资产库存。报告只登记批准设备的 UUID SHA-256、容量及计数；未能观测的设备缺少对应记录或内存摘要。追加设备、替换设备、计数矛盾及缺少所需采证均使门禁失败。
+
+与其他 Redfish 预检一样执行 `cloud-manager preflight-cloud TENANT PROJECT < approved-redfish.json > redfish-preflight.json`。内存采集使用同一请求额度，包含会话注销。在带内存门槛的用例中，`max_requests` 最高为 4096。配置未开启时返回 `redfish_memory_inventory_disabled`，未满足设备清单或覆盖要求时返回 `redfish_memory_coverage_unverified`。签名验证依据批准清单逐台复核覆盖，并核对实时账号归属及凭据代次。采证期间移交账号会使报告失效。
+
+用真实 BMC 连续采集两轮并保留批准清单、候选构建和签名结果。将库存中的故障坐标与现场插槽标识核对后再用于维护。
+
 ### 自建 Kubernetes 和 K3s 的项目预检
 
 先登记和核验站点账号，再用 `CLOUD_MANAGER_CONTROLLER_PROFILES` 提供部署使用的私有配置映射。通过项目只读服务令牌执行版本 3 预检。清单固定站点、锚点 UID、完整 `gitVersion` 及允许采集的全部命名空间。`workload_probe` 支持 `list` 和 `watch`。`watch` 使用控制器的初次列举和订阅路径核对读权限。站点版本在工作负载读取前后各复核一次。 [Kubernetes 列举与订阅](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)

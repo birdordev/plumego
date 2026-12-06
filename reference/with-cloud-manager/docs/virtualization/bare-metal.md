@@ -90,6 +90,8 @@ cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC
 
 普通及大批量 CSV 使用 `kind=bare-metal&include_memory=true` 追加内存覆盖、健康、容量及故障槽位列。位置格式为 `严重程度:插座/控制器/通道/槽位`。部署时先升级 API，再切换自动请求新列的控制台。
 
+现场接入可使用账号归属项目的签名预检，逐台核对批准的设备、模块数、容量和故障槽位覆盖。 [内存覆盖验收](../acceptance/inventory-and-capacity.md#redfish-内存模块覆盖验收)
+
 ```sh
 cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-memory
 cloud-manager assets export-large TENANT PROJECT --kind bare-metal --account BMC_ACCOUNT --include-memory --output memory.csv
