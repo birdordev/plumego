@@ -80,18 +80,24 @@ func (a releaseRecoveryEventAnchor) matches(operation string, event operations.O
 }
 
 type releaseRecoveryResult struct {
-	Name               string                 `json:"name"`
-	Kind               string                 `json:"kind"`
-	RecoveryPointLagMS *int64                 `json:"recovery_point_lag_ms,omitempty"`
-	APIRecoveryMS      *int64                 `json:"api_recovery_ms,omitempty"`
-	ReconciliationMS   *int64                 `json:"reconciliation_ms,omitempty"`
-	AdmissionCoverage  *admissionArchiveAudit `json:"admission_coverage,omitempty"`
-	Issues             []string               `json:"issues"`
-	Passed             bool                   `json:"passed"`
+	Name                   string                   `json:"name"`
+	Kind                   string                   `json:"kind"`
+	RecoveryPointLagMS     *int64                   `json:"recovery_point_lag_ms,omitempty"`
+	APIRecoveryMS          *int64                   `json:"api_recovery_ms,omitempty"`
+	ReconciliationMS       *int64                   `json:"reconciliation_ms,omitempty"`
+	LatestExpectedTerminal *releaseRecoveryTerminal `json:"latest_expected_terminal,omitempty"`
+	AdmissionCoverage      *admissionArchiveAudit   `json:"admission_coverage,omitempty"`
+	Issues                 []string                 `json:"issues"`
+	Passed                 bool                     `json:"passed"`
 
 	EventContinuityVerified         *bool `json:"event_continuity_verified,omitempty"`
 	ThawProofVerified               *bool `json:"thaw_proof_verified,omitempty"`
 	AdmissionReconciliationVerified *bool `json:"admission_reconciliation_verified,omitempty"`
+}
+
+type releaseRecoveryTerminal struct {
+	OperationID string    `json:"operation_id"`
+	RecordedAt  time.Time `json:"recorded_at"`
 }
 
 func validReleaseRecoveryPolicy(policy operationReleasePolicy) bool {
@@ -207,6 +213,18 @@ func verifyReleaseRecovery(archive releaseArchive, policy operationReleasePolicy
 	expected := verifiedRecoveryReceipts(archive, file, timeline, c.ExpectedEffectsSHA256, representatives)
 	if expected == nil {
 		result.Issues = append(result.Issues, "recovery_receipts_unverified")
+	} else {
+		var latest releaseRecoveryTerminal
+		for id, effect := range expected {
+			if effect.terminalAt.After(latest.RecordedAt) ||
+				(effect.terminalAt.Equal(latest.RecordedAt) && id < latest.OperationID) {
+				latest = releaseRecoveryTerminal{OperationID: id, RecordedAt: effect.terminalAt}
+			}
+		}
+		result.LatestExpectedTerminal = &latest
+		if latest.RecordedAt.After(timeline.CloudReconciledAt) {
+			result.Issues = append(result.Issues, "recovery_completion_before_expected_terminal")
+		}
 	}
 	if c.AdmissionCoverage != nil && expected != nil {
 		var issue string

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -293,6 +294,75 @@ func TestOperationReleaseRecoveryReceiptTimes(t *testing.T) {
 			}
 			if !passed && !slices.Contains(report.Recovery[0].Issues, tc.issue) {
 				t.Fatalf("missing %s in %+v", tc.issue, report.Recovery[0])
+			}
+		})
+	}
+}
+
+func TestOperationReleaseRecoveryBindsCompletionToExpectedTerminals(t *testing.T) {
+	for _, tc := range []struct {
+		name, state string
+		late        bool
+		unapproved  bool
+	}{
+		{name: "approved terminal exactly at completion", state: "matched"},
+		{name: "approved matched terminal after declared completion", state: "matched", late: true},
+		{name: "approved regenerated terminal after declared completion", state: "regenerated", late: true},
+		{name: "unapproved receipt after declared completion", state: "matched", late: true, unapproved: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReleaseRecoveryFixture(t)
+			policy := &f.gate.policy.Recovery[0]
+			approvedDigest := policy.ExpectedEffectsSHA256
+			f.addSupplementalReceipt(tc.state)
+			terminal := f.timeline.CloudReconciledAt
+			if tc.late {
+				terminal = terminal.Add(time.Microsecond)
+			}
+			f.report.Items[2].SourceOccurredAt = &terminal
+			if tc.state == "matched" {
+				f.manifest.Receipts[2].OccurredAt = &terminal
+			} else {
+				receipt, item := f.manifest.Receipts[2], f.report.Items[2]
+				receipt.DeliveryID, receipt.OccurredAt = "supplemental-exact", &f.finishedAt
+				item.DeliveryID, item.SourceDelivery = receipt.DeliveryID, receipt.DeliveryID
+				item.State, item.SourceOccurredAt = "matched", receipt.OccurredAt
+				f.manifest.Receipts = append(f.manifest.Receipts, receipt)
+				f.report.Items = append(f.report.Items, item)
+				f.report.Counts["matched"]++
+			}
+			want := releaseRecoveryTerminal{OperationID: f.manifest.Receipts[2].OperationID, RecordedAt: terminal}
+			if tc.unapproved {
+				policy.ExpectedEffectsSHA256 = approvedDigest
+				f.manifest.ExpectedEffects = f.manifest.ExpectedEffects[:2]
+				f.report.ExpectedEffects = f.report.ExpectedEffects[:2]
+				want = releaseRecoveryTerminal{OperationID: f.timeline.RecoveredOperation, RecordedAt: f.finishedAt}
+			}
+			rejected := tc.late && !tc.unapproved
+			f.writeArchive(t)
+			server := f.serve(t)
+			_, policyPath, digest := prepareReleaseFixturePolicy(t, instanceLifecycleFixture{releaseGateFixture: f.gate}, server)
+			selection := signedOperationEvidence{Version: 1, PolicySHA256: digest, Cases: f.gate.records, Recovery: f.gate.recovery}
+			const issue = "recovery_completion_before_expected_terminal"
+			var prepared bytes.Buffer
+			err := runReleaseSelection(t, server, f.gate.root, policyPath, selection, &prepared)
+			if rejected {
+				if err == nil || !strings.Contains(err.Error(), issue) || prepared.Len() != 0 {
+					t.Errorf("待签未按预期拒绝迟到的已批准终态，输出长度=%d，错误=%v", prepared.Len(), err)
+				}
+			} else if err != nil || prepared.Len() == 0 {
+				t.Errorf("符合时序的恢复证据被拒绝: %v", err)
+			}
+			report, err := f.gate.run(t, server, nil, nil)
+			if (err != nil) != rejected || report.Passed == rejected || len(report.Recovery) != 1 {
+				t.Fatalf("签验拒绝预期=%t，报告通过=%t，恢复用例数=%d，错误=%v", rejected, report.Passed, len(report.Recovery), err)
+			}
+			result := report.Recovery[0]
+			if latest := result.LatestExpectedTerminal; latest == nil || latest.OperationID != want.OperationID || !latest.RecordedAt.Equal(want.RecordedAt) {
+				t.Fatalf("报告中的最晚已批准终态为 %+v，期望 %+v", latest, want)
+			}
+			if slices.Contains(result.Issues, issue) != rejected {
+				t.Fatalf("预期拒绝=%t，签验问题=%v", rejected, result.Issues)
 			}
 		})
 	}

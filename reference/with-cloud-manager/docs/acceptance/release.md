@@ -682,6 +682,8 @@ cloud-manager event-reconcile project-a-audit < receipts.json > reconcile.json
 
 两条代表操作还须匹配在线账本的账号、地域、动作、资源类型、资产和云盘。报告提供的受理及终态时间须与在线记录一致。重建投递还会核对原首次派发时间。代表操作的旧报告缺少时间时使用在线账本，其余操作须在签名报告中携带这两个字段。即使签名有效且报告标记 `clean`，时间证明缺失或不一致仍返回 `recovery_receipts_unverified`。
 
+待签和正式验签都会从批准的 `expected_effects` 中找出最晚的终态。一次操作有多份已核验投递时，取还原账本终态中最晚的时间。报告在 `latest_expected_terminal` 中记录该操作 ID 和时间。若某个批准终态晚于时间线所填的 `cloud_reconciled_at`，门禁返回 `recovery_completion_before_expected_terminal`。终态时间恰好等于对账完成时间时通过。该检查为云端对账完成时间提供账本下界，实际云端读回仍由现场记录证明。
+
 生成和核验新报告时使用同一构建版本。旧版 `verify-release` 的严格解码会拒绝新增的 `source_accepted_at` 字段。
 
 在要求独立受理归档覆盖的恢复用例中启用 `admission_coverage`，预先批准归档来源及受理负载摘要。策略摘要按负载文件去除首尾空白后的原始字节计算，签名证据引用的各文件摘要使用完整原始字节。归档三个原始文件。负载来自获批的 `measure-admission` 输入，客户端报告由独立客户端保存，归档导出由对应来源的 `admission-archive export` 产生，覆盖客户端负载窗口截至故障点的部分。
