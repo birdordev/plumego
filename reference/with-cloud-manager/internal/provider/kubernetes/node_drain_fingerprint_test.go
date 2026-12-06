@@ -22,6 +22,10 @@ func TestNodeDrainForecastPreservesExistingFingerprints(t *testing.T) {
 	if err := bindDrainPreview(identity, &preview); err != nil || preview.Fingerprint != cordoned || preview.AfterCordonFingerprint != "" {
 		t.Fatalf("cordoned preview did not match the forecast: %+v %v", preview, err)
 	}
+	preview.Pods[0].Reason = "unhealthy_eviction_always_allow"
+	if err := bindDrainPreview(identity, &preview); err != nil || preview.Fingerprint == cordoned {
+		t.Fatalf("fingerprint did not bind the reason for an eligible pod: %+v %v", preview, err)
+	}
 	preview.Pods[0].Disposition, preview.Pods[0].Reason = provider.DrainBlocked, "disruption_budget_exhausted"
 	if err := bindDrainPreview(identity, &preview); err != nil || preview.Fingerprint == cordoned {
 		t.Fatalf("forecast matched a different disruption budget decision: %+v %v", preview, err)

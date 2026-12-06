@@ -37,6 +37,13 @@ type drainPod struct {
 		NodeName string           `json:"nodeName"`
 		Volumes  []drainPodVolume `json:"volumes"`
 	} `json:"spec"`
+	Status struct {
+		Phase      string `json:"phase"`
+		Conditions []struct {
+			Type   string `json:"type"`
+			Status string `json:"status"`
+		} `json:"conditions"`
+	} `json:"status"`
 }
 
 func (s *Site) PreviewNodeDrain(ctx context.Context, target provider.NodeDrainTarget) (provider.NodeDrainPreview, error) {

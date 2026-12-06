@@ -15,9 +15,11 @@ const (
 	WorkloadPolicyHPA = "HorizontalPodAutoscaler"
 	WorkloadPolicyPDB = "PodDisruptionBudget"
 
-	DisruptionSelectNone     = "none"
-	DisruptionSelectAll      = "all"
-	DisruptionSelectFiltered = "filtered"
+	DisruptionSelectNone      = "none"
+	DisruptionSelectAll       = "all"
+	DisruptionSelectFiltered  = "filtered"
+	DisruptionIfHealthyBudget = "IfHealthyBudget"
+	DisruptionAlwaysAllow     = "AlwaysAllow"
 )
 
 type ClusterWorkloadPolicyReader interface {
@@ -117,7 +119,7 @@ func (b DisruptionBudget) valid(observed bool) bool {
 	default:
 		return false
 	}
-	if b.UnhealthyEvictionPolicy != "IfHealthyBudget" && b.UnhealthyEvictionPolicy != "AlwaysAllow" {
+	if b.UnhealthyEvictionPolicy != DisruptionIfHealthyBudget && b.UnhealthyEvictionPolicy != DisruptionAlwaysAllow {
 		return false
 	}
 	if !validDisruptionThreshold(b.MinAvailable) || !validDisruptionThreshold(b.MaxUnavailable) ||

@@ -119,7 +119,11 @@ cloud-manager preflight-node-drain TENANT PROJECT <<'JSON'
 JSON
 ```
 
-报告的 `cordoned` 表示节点当前是否禁用调度。镜像 Pod 需要匹配节点拥有者才能跳过，DaemonSet 单独标记。未识别的控制器、正在终止的 Pod、`emptyDir`、`hostPath`、内联 CSI 或通用临时卷，以及过期、重叠、耗尽的 PDB 会列为阻塞。相同 PDB 的当前额度按稳定的 Pod 顺序分配，未分配额度的 Pod 可在工作负载恢复后重新预检。报告至多收集单节点 512 个 Pod 和每命名空间 128 个 PDB，超过上限、分页版本变化或授权变化会使整份报告失败。 [Kubernetes 节点维护](https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/) · [配置 PDB](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
+报告的 `cordoned` 表示节点当前是否禁用调度。镜像 Pod 需要匹配节点拥有者才能跳过，DaemonSet 单独标记。未识别的控制器、正在终止的 Pod、`emptyDir`、`hostPath`、内联 CSI 或通用临时卷会阻塞驱逐。报告至多收集单节点 512 个 Pod 和每命名空间 128 个 PDB，超过上限、分页版本变化或授权变化会使整份报告失败。 [Kubernetes 节点维护](https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/)
+
+通过控制器与存储检查的 `Pending`、`Succeeded` 和 `Failed` Pod 标记为 `pod_phase_no_disruption_budget`。未就绪的 `Running` Pod 命中单个 `AlwaysAllow` PDB 时标记为 `unhealthy_eviction_always_allow`。使用默认 `IfHealthyBudget` 时，预检要求中断预算状态代次有效、目标健康副本数大于零，且扣除先前预留后仍达到该目标，才会标记为 `unhealthy_eviction_healthy_budget`。这三种情况均可在预检通过 PDB 检查且无需占用中断额度。 [Kubernetes PDB 策略](https://kubernetes.io/docs/tasks/run-application/configure-pdb/#unhealthy-pod-eviction-policy) · [Kubernetes 驱逐实现](https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.1/pkg/registry/core/pod/storage/eviction.go)
+
+其余需要额度的候选 Pod 按稳定顺序预留同一 PDB 的额度。重叠匹配会阻塞，依赖过期状态或额度耗尽的候选项也会阻塞，待工作负载恢复后可重新预检。适用的驱逐原因参与审批指纹计算。 [PodDisruptionBudget API](https://kubernetes.io/docs/reference/kubernetes-api/policy/pod-disruption-budget-v1/)
 
 对允许命名空间中可驱逐 Pod 引用的 PVC，预检读取同命名空间的 PVC 及其绑定的 PV，核对两侧的名称、UID、绑定状态和资源版本。读取身份需要在允许的命名空间对 `persistentvolumeclaims` 执行 `get`，并有集群级 `persistentvolumes` 的 `get` 权限。无需授予存储对象的 `list` 或写权限。每轮至多检查 128 个不同 PVC，同一 PVC 在预检中只读取一次。越界命名空间仍只计数。
 

@@ -50,6 +50,7 @@ func TestAcceptanceKubernetesNodeDrainPreflight(t *testing.T) {
 	if err != nil || checkDrainReport(t, repeated).Fingerprint != preview.Fingerprint {
 		t.Fatalf("same plan did not reproduce its fingerprint: %v", err)
 	}
+	checkDrainPodBudgetPolicy(t, fixture, preview, func() (string, error) { return run("finance") })
 	execBillingSummary(t, db, `INSERT INTO cmp_cloud_account_grants (tenant_id,account_id,project_id) VALUES ('tenant','dev-kube','shared')`)
 	before := fixture.calls.Load()
 	if output, err := run("shared"); err == nil || output != "" || fixture.calls.Load() != before {
@@ -111,6 +112,18 @@ func prepareNodeDrainSite(t *testing.T, db *sql.DB, api http.Handler, fixture *n
 
 func checkDrainReport(t *testing.T, output string) provider.NodeDrainPreview {
 	t.Helper()
+	preview := decodeDrainReport(t, output)
+	want := map[string]string{"app-a": "", "app-b": "disruption_budget_exhausted", "daemon": "daemon_set", "stateful-local": "local_pod_data"}
+	for _, pod := range preview.Pods {
+		if reason, found := want[pod.Name]; !found || reason != pod.Reason || pod.Namespace != "allowed" {
+			t.Fatalf("unexpected pod disposition: %+v", pod)
+		}
+	}
+	return preview
+}
+
+func decodeDrainReport(t *testing.T, output string) provider.NodeDrainPreview {
+	t.Helper()
 	for _, private := range []string{drainReaderToken, "private-sibling", "hidden-pod", "private-label"} {
 		if strings.Contains(output, private) {
 			t.Fatal("preflight exposed private cluster metadata")
@@ -126,12 +139,6 @@ func checkDrainReport(t *testing.T, output string) provider.NodeDrainPreview {
 	if preview.Cordoned || len(preview.Pods) != 4 || len(preview.Fingerprint) != 64 || preview.OutsideScope != 1 || preview.OutsideScopeSkipped != 1 {
 		t.Fatalf("unexpected impact preview: %+v", preview)
 	}
-	want := map[string]string{"app-a": "", "app-b": "disruption_budget_exhausted", "daemon": "daemon_set", "stateful-local": "local_pod_data"}
-	for _, pod := range preview.Pods {
-		if reason, found := want[pod.Name]; !found || reason != pod.Reason || pod.Namespace != "allowed" {
-			t.Fatalf("unexpected pod disposition: %+v", pod)
-		}
-	}
 	return preview
 }
 
@@ -142,6 +149,8 @@ type nodeDrainFixture struct {
 	inconsistent atomic.Bool
 	rotate       atomic.Bool
 	rotatedAt    atomic.Int32
+	budgetReads  atomic.Int32
+	budget       atomic.Pointer[drainBudgetScenario]
 }
 
 func (f *nodeDrainFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -166,11 +175,18 @@ func (f *nodeDrainFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Re
 	case "/api/v1/pods":
 		f.pods(t, w, r)
 	case "/apis/policy/v1/namespaces/allowed/poddisruptionbudgets":
+		f.budgetReads.Add(1)
+		spec := map[string]any{"selector": map[string]any{"matchLabels": map[string]string{"service": "private-label"}}}
+		status := map[string]int{"observedGeneration": 2, "disruptionsAllowed": 1}
+		if scenario := f.budget.Load(); scenario != nil {
+			spec["unhealthyPodEvictionPolicy"] = scenario.policy
+			status["disruptionsAllowed"], status["currentHealthy"], status["desiredHealthy"] = scenario.allowed, scenario.current, scenario.desired
+		}
 		writeWorkloadFixture(t, w, map[string]any{"apiVersion": "policy/v1", "kind": "PodDisruptionBudgetList",
 			"metadata": map[string]string{"resourceVersion": "42"}, "items": []any{map[string]any{
 				"metadata": map[string]any{"namespace": "allowed", "name": "app-budget", "uid": "pdb-uid", "generation": 2},
-				"spec":     map[string]any{"selector": map[string]any{"matchLabels": map[string]string{"service": "private-label"}}},
-				"status":   map[string]int{"observedGeneration": 2, "disruptionsAllowed": 1},
+				"spec":     spec,
+				"status":   status,
 			}}})
 	default:
 		t.Error("preflight escaped the approved scopes")
@@ -210,6 +226,14 @@ func (f *nodeDrainFixture) pods(t *testing.T, w http.ResponseWriter, r *http.Req
 		t.Error("unexpected pod cursor")
 		w.WriteHeader(http.StatusBadRequest)
 		return
+	}
+	if scenario := f.budget.Load(); scenario != nil {
+		for _, item := range items {
+			name := item["metadata"].(map[string]any)["name"].(string)
+			if status, found := scenario.pods[name]; found {
+				item["status"] = status
+			}
+		}
 	}
 	writeWorkloadFixture(t, w, map[string]any{"kind": "PodList", "apiVersion": "v1", "metadata": meta, "items": items})
 }

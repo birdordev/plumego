@@ -31,7 +31,7 @@ func projectSiteDisruption(namespace string, doc siteDisruptionDocument) (provid
 	}
 	unhealthy := doc.Spec.UnhealthyEvictionPolicy
 	if unhealthy == "" {
-		unhealthy = "IfHealthyBudget"
+		unhealthy = provider.DisruptionIfHealthyBudget
 	}
 	budget := &provider.DisruptionBudget{Selector: selector, MinAvailable: minimum, MaxUnavailable: maximum, UnhealthyEvictionPolicy: unhealthy}
 	status := doc.Status

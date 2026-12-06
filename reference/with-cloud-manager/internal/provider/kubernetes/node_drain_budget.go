@@ -17,12 +17,16 @@ type drainBudget struct {
 		Generation int64 `json:"generation"`
 	} `json:"metadata"`
 	Spec struct {
-		Selector *drainSelector `json:"selector"`
+		Selector                *drainSelector `json:"selector"`
+		UnhealthyEvictionPolicy string         `json:"unhealthyPodEvictionPolicy"`
 	} `json:"spec"`
 	Status struct {
-		ObservedGeneration int64 `json:"observedGeneration"`
-		DisruptionsAllowed int   `json:"disruptionsAllowed"`
+		ObservedGeneration int64  `json:"observedGeneration"`
+		DisruptionsAllowed int    `json:"disruptionsAllowed"`
+		CurrentHealthy     *int32 `json:"currentHealthy"`
+		DesiredHealthy     *int32 `json:"desiredHealthy"`
 	} `json:"status"`
+	reservedHealthy int32
 }
 
 type drainSelector struct {
@@ -37,14 +41,20 @@ type drainExpression struct {
 }
 
 func (s *Site) applyDrainBudgets(ctx context.Context, budget *observationBudget, preview *provider.NodeDrainPreview, pods []drainPod) error {
-	labels := make(map[string]map[string]string, len(pods))
-	for _, pod := range pods {
-		labels[pod.Metadata.UID] = pod.Metadata.Labels
+	byUID := make(map[string]*drainPod, len(pods))
+	for i := range pods {
+		byUID[pods[i].Metadata.UID] = &pods[i]
 	}
 	byNamespace := make(map[string][]drainBudget)
 	for i := range preview.Pods {
 		pod := &preview.Pods[i]
 		if pod.Disposition != provider.DrainEligible {
+			continue
+		}
+		remote := byUID[pod.UID]
+		switch remote.Status.Phase {
+		case "Pending", "Succeeded", "Failed":
+			pod.Reason = "pod_phase_no_disruption_budget"
 			continue
 		}
 		budgets, found := byNamespace[pod.Namespace]
@@ -56,8 +66,10 @@ func (s *Site) applyDrainBudgets(ctx context.Context, budget *observationBudget,
 			}
 			byNamespace[pod.Namespace] = budgets
 		}
-		if reason := reserveDrainBudget(budgets, labels[pod.UID]); reason != "" {
-			pod.Disposition, pod.Reason = provider.DrainBlocked, reason
+		allowed, reason := reserveDrainBudget(budgets, remote)
+		pod.Reason = reason
+		if !allowed {
+			pod.Disposition = provider.DrainBlocked
 		}
 	}
 	return nil
@@ -77,6 +89,9 @@ func (s *Site) readDrainBudgets(ctx context.Context, budget *observationBudget, 
 		_, duplicateUID := uids[meta.UID]
 		if meta.Namespace != namespace || !provider.ValidWorkloadName(meta.Name) || !provider.ValidWorkloadUID(meta.UID) ||
 			duplicateName || duplicateUID || meta.Generation <= 0 || policy.Status.DisruptionsAllowed < 0 ||
+			policy.Status.ObservedGeneration < 0 || policy.Status.ObservedGeneration > meta.Generation ||
+			(policy.Status.CurrentHealthy != nil && *policy.Status.CurrentHealthy < 0) ||
+			(policy.Status.DesiredHealthy != nil && *policy.Status.DesiredHealthy < 0) ||
 			(policy.Kind != "" && policy.Kind != "PodDisruptionBudget") || (policy.Version != "" && policy.Version != "policy/v1") ||
 			!policy.Spec.Selector.valid() {
 			return nil, &provider.Failure{Kind: provider.InvalidResponse}
@@ -87,29 +102,63 @@ func (s *Site) readDrainBudgets(ctx context.Context, budget *observationBudget, 
 	return policies, nil
 }
 
-func reserveDrainBudget(policies []drainBudget, labels map[string]string) string {
+func reserveDrainBudget(policies []drainBudget, pod *drainPod) (bool, string) {
 	var matched *drainBudget
 	for index := range policies {
 		policy := &policies[index]
-		if !policy.Spec.Selector.matches(labels) {
+		if !policy.Spec.Selector.matches(pod.Metadata.Labels) {
 			continue
 		}
 		if matched != nil {
-			return "overlapping_disruption_budgets"
+			return false, "overlapping_disruption_budgets"
 		}
 		matched = policy
 	}
 	if matched == nil {
-		return ""
+		return true, ""
+	}
+	unready := drainPodRunningUnready(pod)
+	if unready {
+		switch matched.Spec.UnhealthyEvictionPolicy {
+		case provider.DisruptionAlwaysAllow:
+			return true, "unhealthy_eviction_always_allow"
+		case "", provider.DisruptionIfHealthyBudget:
+		default:
+			return false, "disruption_budget_policy_unverified"
+		}
 	}
 	if matched.Status.ObservedGeneration != matched.Metadata.Generation {
-		return "disruption_budget_stale"
+		return false, "disruption_budget_stale"
+	}
+	if unready && matched.Status.CurrentHealthy != nil && matched.Status.DesiredHealthy != nil && *matched.Status.DesiredHealthy > 0 &&
+		*matched.Status.CurrentHealthy-matched.reservedHealthy >= *matched.Status.DesiredHealthy {
+		return true, "unhealthy_eviction_healthy_budget"
 	}
 	if matched.Status.DisruptionsAllowed == 0 {
-		return "disruption_budget_exhausted"
+		return false, "disruption_budget_exhausted"
 	}
 	matched.Status.DisruptionsAllowed--
-	return ""
+	if !unready {
+		matched.reservedHealthy++
+	}
+	return true, ""
+}
+
+func drainPodRunningUnready(pod *drainPod) bool {
+	if pod.Status.Phase != "Running" {
+		return false
+	}
+	var readyCondition bool
+	for _, condition := range pod.Status.Conditions {
+		if condition.Type != "Ready" {
+			continue
+		}
+		if readyCondition || (condition.Status != "False" && condition.Status != "Unknown") {
+			return false
+		}
+		readyCondition = true
+	}
+	return true
 }
 
 func (s *drainSelector) valid() bool {
