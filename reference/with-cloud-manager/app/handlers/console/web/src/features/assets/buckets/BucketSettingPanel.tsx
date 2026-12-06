@@ -3,12 +3,13 @@ import { useState } from 'react'
 import { ConsoleRequestError, requestErrorMessage } from '@/shared/api/requests'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { DetailFields } from '@/shared/components/DetailFields'
-import { bucketACLLabels, bucketEncryptionLabels, bucketPublicAccessBlockLabels, bucketReplicationLabels, bucketVersioningLabels } from '@/shared/display/bucket-settings'
+import { bucketACLLabels, bucketEncryptionLabels, bucketLifecycleLabels, bucketPublicAccessBlockLabels,
+  bucketReplicationLabels, bucketRetentionLabels, bucketVersioningLabels } from '@/shared/display/bucket-settings'
 import { timestamp } from '@/shared/display/time'
 import { request } from '@/features/session/client'
-import { BucketLifecycleFields, lifecycleStatusLabels } from './lifecycle/BucketLifecycleFields'
+import { BucketLifecycleFields } from './lifecycle/BucketLifecycleFields'
 import { readBucketLifecycle, type BucketLifecycleSummary } from './lifecycle/schema'
-import { BucketRetentionFields, retentionStateLabels } from './retention/BucketRetentionFields'
+import { BucketRetentionFields } from './retention/BucketRetentionFields'
 import { readBucketRetention, type BucketRetention } from './retention/schema'
 import { EncryptionEnableForm, PublicAccessBlockEnableForm, VersioningChangeForm, type BucketWriteTarget } from './BucketSettingForm'
 import { bucketACLSchema, bucketEncryptionSchema, bucketPublicAccessBlockSchema, bucketReplicationSchema, bucketVersioningSchema } from './schema'
@@ -37,11 +38,11 @@ const readers = {
   },
   retention: async (target: string, signal: AbortSignal): Promise<Snapshot> => {
     const snapshot = await readBucketRetention(target, signal)
-    return { state: retentionStateLabels[snapshot.retention.state], observedAt: snapshot.observed_at, setting: 'retention', retention: snapshot.retention }
+    return { state: bucketRetentionLabels[snapshot.retention.state], observedAt: snapshot.observed_at, setting: 'retention', retention: snapshot.retention }
   },
   lifecycle: async (target: string, signal: AbortSignal): Promise<Snapshot> => {
     const snapshot = await readBucketLifecycle(target, signal)
-    return { state: lifecycleStatusLabels[snapshot.summary.status], observedAt: snapshot.observed_at, setting: 'lifecycle', summary: snapshot.summary }
+    return { state: bucketLifecycleLabels[snapshot.summary.status], observedAt: snapshot.observed_at, setting: 'lifecycle', summary: snapshot.summary }
   },
   replication: async (target: string, signal: AbortSignal): Promise<Snapshot> => {
     const snapshot = await request(target, { signal }, bucketReplicationSchema)

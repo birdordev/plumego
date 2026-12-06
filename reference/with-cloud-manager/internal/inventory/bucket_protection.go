@@ -41,6 +41,9 @@ type BucketProtectionSummary struct {
 	Versioning           BucketProtectionCount        `json:"versioning"`
 	ACL                  BucketProtectionCount        `json:"acl"`
 	PublicAccessBlock    BucketPublicAccessBlockCount `json:"public_access_block"`
+	Replication          BucketProtectionCount        `json:"replication"`
+	Lifecycle            BucketProtectionCount        `json:"lifecycle"`
+	Retention            BucketProtectionCount        `json:"retention"`
 }
 
 type BucketProtectionObservation struct {
@@ -49,17 +52,25 @@ type BucketProtectionObservation struct {
 	ObservedAt *time.Time `json:"observed_at,omitempty"`
 }
 
+type BucketLifecycleProtectionObservation struct {
+	BucketProtectionObservation
+	ExpirationConfigured *bool `json:"expiration_configured,omitempty"`
+}
+
 type BucketProtectionItem struct {
-	ID                 string                      `json:"id"`
-	Name               string                      `json:"name"`
-	Provider           string                      `json:"provider"`
-	Account            string                      `json:"account"`
-	Location           string                      `json:"location"`
-	InventoryAvailable bool                        `json:"inventory_available"`
-	Encryption         BucketProtectionObservation `json:"encryption"`
-	Versioning         BucketProtectionObservation `json:"versioning"`
-	ACL                BucketProtectionObservation `json:"acl"`
-	PublicAccessBlock  BucketProtectionObservation `json:"public_access_block"`
+	ID                 string                               `json:"id"`
+	Name               string                               `json:"name"`
+	Provider           string                               `json:"provider"`
+	Account            string                               `json:"account"`
+	Location           string                               `json:"location"`
+	InventoryAvailable bool                                 `json:"inventory_available"`
+	Encryption         BucketProtectionObservation          `json:"encryption"`
+	Versioning         BucketProtectionObservation          `json:"versioning"`
+	ACL                BucketProtectionObservation          `json:"acl"`
+	PublicAccessBlock  BucketProtectionObservation          `json:"public_access_block"`
+	Replication        BucketProtectionObservation          `json:"replication"`
+	Lifecycle          BucketLifecycleProtectionObservation `json:"lifecycle"`
+	Retention          BucketProtectionObservation          `json:"retention"`
 }
 
 type BucketProtectionReport struct {
@@ -84,7 +95,9 @@ func (q BucketProtectionQuery) position() (account, id string, err error) {
 	}
 	switch q.Finding {
 	case "", "inventory_unavailable", "encryption_unconfigured", "versioning_inactive", "encryption_needs_observation", "versioning_needs_observation",
-		"acl_public", "acl_needs_observation", "public_access_block_incomplete", "public_access_block_needs_observation":
+		"acl_public", "acl_needs_observation", "public_access_block_incomplete", "public_access_block_needs_observation",
+		"replication_not_active", "replication_needs_observation", "lifecycle_expiration_configured", "lifecycle_needs_observation",
+		"retention_unconfigured", "retention_pending_lock", "retention_needs_observation":
 	default:
 		return "", "", ErrInvalidQuery
 	}
@@ -111,15 +124,29 @@ const bucketPublicAccessBlockSnapshotJoin = `
 		AND a.provider IN ('alibaba-ecs','huawei-ecs')
 		AND b.credential_revision=a.credential_revision AND b.location=o.object_bucket->>'location'`
 
+const bucketDataProtectionSnapshotJoins = `
+	LEFT JOIN cmp_bucket_replication AS r ON (r.scope_id,r.external_id)=(s.scope_id,o.external_id)
+		AND r.credential_revision=a.credential_revision AND r.location=o.object_bucket->>'location'
+	LEFT JOIN cmp_bucket_lifecycle AS y ON (y.scope_id,y.external_id)=(s.scope_id,o.external_id)
+		AND y.credential_revision=a.credential_revision AND y.location=o.object_bucket->>'location'
+		AND y.state->>'status' IN ('unconfigured','inactive','active')
+	LEFT JOIN cmp_bucket_retention AS t ON (t.scope_id,t.external_id)=(s.scope_id,o.external_id)
+		AND t.credential_revision=a.credential_revision AND t.location=o.object_bucket->>'location'
+		AND t.state->>'state' IN ('unconfigured','object_lock','bucket_in_progress','bucket_locked')`
+
 const bucketProtectionBase = `WITH visible AS (
 	SELECT o.external_id AS id,o.name,s.account_id AS account,a.provider,o.object_bucket->>'location' AS location,
 		COALESCE((` + currentObjectBucket + `),false) AS inventory_available,
 		e.state AS encryption_state,e.observed_at AS encryption_time,v.state AS versioning_state,v.observed_at AS versioning_time,
 		l.state AS acl_state,l.observed_at AS acl_time,
-		b.state AS block_state,b.observed_at AS block_time
+		b.state AS block_state,b.observed_at AS block_time,
+		r.state AS replication_state,r.observed_at AS replication_time,
+		y.state->>'status' AS lifecycle_state,y.observed_at AS lifecycle_time,
+		y.state->'current_expiration_rules' AS lifecycle_current_expiration,y.state->'previous_expiration_rules' AS lifecycle_previous_expiration,
+		t.state->>'state' AS retention_state,t.observed_at AS retention_time
 	FROM cmp_inventory_scopes AS s
 	JOIN cmp_inventory_objects AS o USING (scope_id)
-	JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)` + bucketProtectionSnapshotJoins + bucketPublicAccessBlockSnapshotJoin + directInventoryOwnershipJoins + `
+	JOIN cmp_cloud_accounts AS a USING (tenant_id,account_id)` + bucketProtectionSnapshotJoins + bucketPublicAccessBlockSnapshotJoin + bucketDataProtectionSnapshotJoins + directInventoryOwnershipJoins + `
 	WHERE s.tenant_id=$1 AND s.kind='object-bucket' AND s.region='global'
 		AND o.removed_at IS NULL AND o.object_bucket IS NOT NULL
 		AND a.provider IN ('tencent-cvm','alibaba-ecs','huawei-ecs') AND (` + directAssetVisibility + `)
@@ -143,7 +170,10 @@ func (s Store) BucketProtection(ctx context.Context, token string, q BucketProte
 			&summary.Versioning.Fresh, &summary.Versioning.Stale, &summary.Versioning.Unobserved, &summary.Versioning.Flagged,
 			&summary.ACL.Fresh, &summary.ACL.Stale, &summary.ACL.Unobserved, &summary.ACL.Flagged,
 			&summary.PublicAccessBlock.Fresh, &summary.PublicAccessBlock.Stale, &summary.PublicAccessBlock.Unobserved,
-			&summary.PublicAccessBlock.Flagged, &summary.PublicAccessBlock.NotApplicable, &items)
+			&summary.PublicAccessBlock.Flagged, &summary.PublicAccessBlock.NotApplicable,
+			&summary.Replication.Fresh, &summary.Replication.Stale, &summary.Replication.Unobserved, &summary.Replication.Flagged,
+			&summary.Lifecycle.Fresh, &summary.Lifecycle.Stale, &summary.Lifecycle.Unobserved, &summary.Lifecycle.Flagged,
+			&summary.Retention.Fresh, &summary.Retention.Stale, &summary.Retention.Unobserved, &summary.Retention.Flagged, &items)
 	})
 	if err != nil {
 		return BucketProtectionReport{}, err

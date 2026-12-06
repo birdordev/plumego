@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { bucketReplicationState } from '@/shared/api/bucket-data-protection'
 import { bucketPublicAccessBlockState } from '@/shared/api/bucket-public-access-block'
 import { bucketACLState } from '@/shared/api/bucket-acl'
 import { time } from '@/shared/api/fields'
@@ -21,7 +22,7 @@ export const bucketEncryptionSchema = z.object({
 })
 
 export const bucketReplicationSchema = z.object({
-  state: z.enum(['unconfigured', 'inactive', 'active', 'transitioning']),
+  state: bucketReplicationState,
   observed_at: time,
 })
 

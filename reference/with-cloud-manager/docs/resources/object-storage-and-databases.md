@@ -212,7 +212,7 @@ JSON
 
 ## 对象桶防护报告
 
-控制台「治理 → 对象桶防护」和项目 API `GET /v1/tenants/{tenant}/projects/{project}/governance/bucket-protection` 汇总三家云的桶默认加密、版本控制、ACL 和观测覆盖。点击桶名可打开带账号和完整资产 ID 筛选的资源清单。报告从本地资产库和已采集快照读取，可按厂商、账号和实际地域筛选。
+控制台「治理 → 对象桶防护」和项目 API `GET /v1/tenants/{tenant}/projects/{project}/governance/bucket-protection` 汇总三家云的桶默认加密、版本控制、ACL、公共访问阻断、源桶复制、生命周期和合规保留。点击桶名可打开带账号和完整资产 ID 筛选的资源清单。报告从本地资产库和已采集快照读取，可按厂商、账号和实际地域筛选。
 
 ```sh
 cloud-manager governance bucket-protection TENANT PROJECT \
@@ -222,6 +222,8 @@ cloud-manager governance bucket-protection TENANT PROJECT \
 有效观测窗口默认 86400 秒，可设置 60 至 604800 秒。过期结果保留已知状态和观测时间。资产盘点待确认、凭据不匹配或缺少快照时，对应配置显示为无有效观测。只有有效观测才计入明确未配置默认加密或版本控制未启用，后者包含未开启和已暂停。
 
 `finding` 支持 `inventory_unavailable`、`encryption_unconfigured`、`versioning_inactive`、`acl_public`、`encryption_needs_observation`、`versioning_needs_observation`、`acl_needs_observation`、`public_access_block_incomplete` 和 `public_access_block_needs_observation`，只影响明细。桶级阻断未完全启用需有当期的 `partial` 或 `disabled` 快照。待观测涵盖过期或缺失快照的适用桶。汇总保留当前厂商、账号和地域范围内的全部可见桶。明细按账号和完整资产 ID 续页，默认每页 50 条，最大 100 条。续页时保留筛选项，并将 `next` 传给 `after`。
+
+源桶复制支持 `replication_not_active` 和 `replication_needs_observation`。未运行筛选匹配当期状态为未配置、停用或转换中的桶。生命周期支持 `lifecycle_expiration_configured` 和 `lifecycle_needs_observation`。明细中的 `expiration_configured` 表示已启用规则配置了当前对象或历史版本过期。合规保留支持 `retention_unconfigured`、`retention_pending_lock` 和 `retention_needs_observation`，汇总关注数合计当期未配置与待锁定的桶。上述筛选帮助定位需要核对的配置，是否要求某项防护由项目政策决定。逐桶核验请使用对应的配置详情。
 
 ## 对象桶防护告警
 

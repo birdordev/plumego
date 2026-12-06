@@ -2,9 +2,11 @@ import { translate } from '@/shared/i18n/runtime'
 import type { ComponentProps } from 'react'
 import { ConsoleTable } from '@/shared/components/ConsoleTable'
 import { MetricStrip } from '@/shared/components/MetricStrip'
-import { bucketACLLabels, bucketEncryptionLabels, bucketPublicAccessBlockLabels, bucketVersioningLabels } from '@/shared/display/bucket-settings'
+import { bucketACLLabels, bucketEncryptionLabels, bucketLifecycleLabels, bucketPublicAccessBlockLabels,
+  bucketReplicationLabels, bucketRetentionLabels, bucketVersioningLabels } from '@/shared/display/bucket-settings'
 import { timestamp } from '@/shared/display/time'
 import type { BucketProtectionReport } from './api'
+import { Observation } from './Observation'
 
 const providerLabels = { 'tencent-cvm': translate('ui.quest_clouds_cos'), 'alibaba-ecs': translate('ui.aliyun_oss'), 'huawei-ecs': translate('ui.obs') }
 
@@ -19,6 +21,9 @@ export function BucketProtectionResults({ report, assetLink }: { report: BucketP
         [translate('ui.clear_unconfigured_default_encryption'), summary.encryption.flagged], [translate('ui.version_control_not_enabled'), summary.versioning.flagged],
         [translate('ui.bucket_acl_public'), summary.acl?.flagged ?? '—'],
         [translate('ui.bucket_public_access_block_incomplete'), summary.public_access_block?.flagged ?? '—'],
+        [translate('ui.bucket_protection_replication_not_active'), summary.replication?.flagged ?? '—'],
+        [translate('ui.bucket_protection_lifecycle_expiration_configured'), summary.lifecycle?.flagged ?? '—'],
+        [translate('ui.bucket_protection_retention_flagged'), summary.retention?.flagged ?? '—'],
       ]} />
       <p className="minor">{translate('ui.governance_statistics_timestamp', timestamp(report.as_of))}</p>
       <p className="minor">{translate('ui.bucket_acl_scope')}</p>
@@ -29,10 +34,17 @@ export function BucketProtectionResults({ report, assetLink }: { report: BucketP
         { key: 'acl', cells: [translate('ui.bucket_acl_title'), summary.acl?.fresh ?? 0, summary.acl?.stale ?? 0, summary.acl?.unobserved ?? summary.total, '—'] },
         { key: 'public-access-block', cells: [translate('ui.bucket_public_access_block_title'), summary.public_access_block?.fresh ?? '—',
           summary.public_access_block?.stale ?? '—', summary.public_access_block?.unobserved ?? '—', summary.public_access_block?.not_applicable ?? '—'] },
+        ...([
+          ['replication', translate('ui.bucket_replication_title'), summary.replication],
+          ['lifecycle', translate('ui.bucket_lifecycle_title'), summary.lifecycle],
+          ['retention', translate('ui.bucket_retention_title'), summary.retention],
+        ] as const).map(([key, label, counts]) => ({ key, cells: [label, counts?.fresh ?? '—', counts?.stale ?? '—', counts?.unobserved ?? '—', '—'] })),
       ]} />
     </section>
     <section aria-label={translate('ui.object_barrel_protection_detail')}>
-      <ConsoleTable columns={[translate('ui.object_barrel'), translate('ui.cloud_provider'), translate('ui.account'), translate('ui.actual_geographical_area'), translate('ui.asset_inventory'), translate('ui.default_encryption'), translate('ui.version_control'), translate('ui.bucket_acl_title'), translate('ui.bucket_public_access_block_title')]}
+      <ConsoleTable columns={[translate('ui.object_barrel'), translate('ui.cloud_provider'), translate('ui.account'), translate('ui.actual_geographical_area'),
+        translate('ui.asset_inventory'), translate('ui.default_encryption'), translate('ui.version_control'), translate('ui.bucket_acl_title'),
+        translate('ui.bucket_public_access_block_title'), translate('ui.bucket_replication_title'), translate('ui.bucket_lifecycle_title'), translate('ui.bucket_retention_title')]}
         rows={items.map((item) => ({
           key: item.account + '/' + item.id,
           cells: [<a {...assetLink(item)}>{item.name}</a>, providerLabels[item.provider], item.account, item.location,
@@ -40,19 +52,15 @@ export function BucketProtectionResults({ report, assetLink }: { report: BucketP
             <Observation observation={item.encryption} labels={bucketEncryptionLabels} />,
             <Observation observation={item.versioning} labels={bucketVersioningLabels} />,
             <Observation observation={item.acl ?? { status: 'unobserved' }} labels={bucketACLLabels} />,
-            <Observation observation={item.public_access_block ?? { status: 'unobserved' }} labels={bucketPublicAccessBlockLabels} />],
+            <Observation observation={item.public_access_block ?? { status: 'unobserved' }} labels={bucketPublicAccessBlockLabels} />,
+            <Observation observation={item.replication} labels={bucketReplicationLabels} />,
+            <>
+              <Observation observation={item.lifecycle} labels={bucketLifecycleLabels} />
+              {item.lifecycle && item.lifecycle.status !== 'unobserved' && item.lifecycle.expiration_configured &&
+                <span className="minor">{translate('ui.bucket_protection_lifecycle_expiration_configured')}</span>}
+            </>,
+            <Observation observation={item.retention} labels={bucketRetentionLabels} />],
         }))} />
     </section>
   </>
-}
-
-type ObservationValue<State extends string> = { status: 'unobserved' } | { status: 'not_applicable' } | { status: 'fresh' | 'stale'; state: State; observed_at: string }
-
-function Observation<State extends string>({ observation, labels }: { observation: ObservationValue<State>; labels: Record<State, string> }) {
-  if (observation.status === 'not_applicable') return <>{translate('ui.bucket_public_access_block_not_applicable')}</>
-  if (observation.status === 'unobserved') return <>{translate('ui.not_observed_at_present')}</>
-  return <>{labels[observation.state]}<span className="minor">
-    {observation.status === 'stale'
-      ? translate('ui.governance_stale_observation_timestamp', timestamp(observation.observed_at)) : translate('ui.governance_observed_timestamp', timestamp(observation.observed_at))}
-  </span></>
 }

@@ -1,9 +1,10 @@
 import { z } from 'zod'
+import { bucketRetentionState } from '@/shared/api/bucket-data-protection'
 import { time } from '@/shared/api/fields'
 import { request } from '@/features/session/client'
 
 const retention = z.object({
-  state: z.enum(['unconfigured', 'object_lock', 'bucket_in_progress', 'bucket_locked']),
+  state: bucketRetentionState,
   period: z.number().int().min(1).max(36500).optional(),
   unit: z.enum(['days', 'years']).optional(),
 }).refine(({ state, period, unit }) => {

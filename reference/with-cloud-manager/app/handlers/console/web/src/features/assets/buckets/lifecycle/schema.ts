@@ -1,10 +1,11 @@
 import { z } from 'zod'
+import { bucketLifecycleState } from '@/shared/api/bucket-data-protection'
 import { time } from '@/shared/api/fields'
 import { request } from '@/features/session/client'
 
 const ruleCount = z.number().int().min(0).max(1000)
 const bucketLifecycleSummary = z.object({
-  status: z.enum(['unconfigured', 'inactive', 'active']),
+  status: bucketLifecycleState,
   enabled_rules: ruleCount,
   disabled_rules: ruleCount,
   current_expiration_rules: ruleCount,

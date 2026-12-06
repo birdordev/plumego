@@ -1,0 +1,8 @@
+{
+  "ui.bucket_protection_replication_not_active": "來源儲存桶複寫尚未運作",
+  "ui.bucket_protection_replication_needs_observation": "來源儲存桶複寫待觀測",
+  "ui.bucket_protection_lifecycle_expiration_configured": "已設定物件自動到期",
+  "ui.bucket_protection_lifecycle_needs_observation": "生命週期待觀測",
+  "ui.bucket_protection_retention_flagged": "合規保留未設定或待鎖定",
+  "ui.bucket_protection_retention_needs_observation": "合規保留待觀測"
+}

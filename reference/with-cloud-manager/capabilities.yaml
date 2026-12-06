@@ -45,6 +45,7 @@ platform:
   priority-cloud-shared-read-budgets: remote-identity-scoped-atomic-read-admission-across-inventory-idle-analysis-operations-and-billing
   priority-cloud-idle-resources: read-only-project-inventory-of-detached-data-volumes-and-unbound-ipv4-addresses-with-live-permission-and-completed-scan-evidence
   object-bucket-protection-report: project-scoped-sse-and-versioning-freshness-with-independent-summary-and-keyset-pagination
+  object-bucket-data-protection-report: revision-scoped-source-replication-lifecycle-expiration-and-retention-coverage
   object-bucket-protection-alerts: scheduled-owned-bucket-evidence-with-per-account-rule-deduplication-and-transactional-notification
   tag-compliance-alerts: revision-scoped-opt-in-with-owned-assets-and-fresh-evidence
   account-tag-assignment-policy: revision-bound-exact-match-rules-with-affected-project-authorization-and-audit

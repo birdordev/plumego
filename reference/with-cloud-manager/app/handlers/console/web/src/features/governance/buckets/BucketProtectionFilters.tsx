@@ -13,6 +13,13 @@ const findings = [
   ['encryption_needs_observation', translate('ui.default_encryption_to_be_observed')],
   ['versioning_needs_observation', translate('ui.version_control_to_be_observed')],
   ['acl_needs_observation', translate('ui.bucket_acl_needs_observation')],
+  ['replication_not_active', translate('ui.bucket_protection_replication_not_active')],
+  ['replication_needs_observation', translate('ui.bucket_protection_replication_needs_observation')],
+  ['lifecycle_expiration_configured', translate('ui.bucket_protection_lifecycle_expiration_configured')],
+  ['lifecycle_needs_observation', translate('ui.bucket_protection_lifecycle_needs_observation')],
+  ['retention_unconfigured', translate('ui.bucket_retention_unconfigured')],
+  ['retention_pending_lock', translate('ui.bucket_retention_bucket_pending')],
+  ['retention_needs_observation', translate('ui.bucket_protection_retention_needs_observation')],
 ] as const
 
 export function BucketProtectionFilters({ filters, apply }: { filters: string; apply: (input: string) => void }) {

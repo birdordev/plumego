@@ -1,0 +1,8 @@
+{
+  "ui.bucket_protection_replication_not_active": "Source replication not active",
+  "ui.bucket_protection_replication_needs_observation": "Source replication needs observation",
+  "ui.bucket_protection_lifecycle_expiration_configured": "Automatic object expiration configured",
+  "ui.bucket_protection_lifecycle_needs_observation": "Lifecycle needs observation",
+  "ui.bucket_protection_retention_flagged": "Retention unconfigured or pending lock",
+  "ui.bucket_protection_retention_needs_observation": "Retention needs observation"
+}

@@ -1,0 +1,8 @@
+{
+  "ui.bucket_protection_replication_not_active": "源桶复制未处于运行状态",
+  "ui.bucket_protection_replication_needs_observation": "源桶复制待观测",
+  "ui.bucket_protection_lifecycle_expiration_configured": "已配置对象自动过期",
+  "ui.bucket_protection_lifecycle_needs_observation": "生命周期待观测",
+  "ui.bucket_protection_retention_flagged": "合规保留未配置或待锁定",
+  "ui.bucket_protection_retention_needs_observation": "合规保留待观测"
+}

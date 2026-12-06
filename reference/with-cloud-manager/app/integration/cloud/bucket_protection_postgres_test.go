@@ -50,6 +50,7 @@ func TestAcceptanceBucketProtectionReport(t *testing.T) {
 				CASE name WHEN 'beta-obs' THEN 'suspended' WHEN 'alpha-oss' THEN 'enabled' ELSE 'disabled' END,now(),
 				CASE WHEN name='alpha-oss' THEN now()-interval '2 days' ELSE now() END
 			FROM cmp_inventory_objects WHERE name IN ('alpha-oss','beta-obs','paused-cos','old-cos','owned-cos')`)
+	seedBucketDataProtection(t, db)
 
 	read := func(path string) inventory.BucketProtectionReport {
 		t.Helper()
@@ -69,6 +70,9 @@ func TestAcceptanceBucketProtectionReport(t *testing.T) {
 		Versioning:        inventory.BucketProtectionCount{Fresh: 2, Stale: 1, Unobserved: 2, Flagged: 2},
 		ACL:               inventory.BucketProtectionCount{Unobserved: 5},
 		PublicAccessBlock: inventory.BucketPublicAccessBlockCount{BucketProtectionCount: inventory.BucketProtectionCount{Unobserved: 2}, NotApplicable: 3},
+		Replication:       inventory.BucketProtectionCount{Fresh: 2, Stale: 1, Unobserved: 2, Flagged: 1},
+		Lifecycle:         inventory.BucketProtectionCount{Fresh: 1, Stale: 1, Unobserved: 3, Flagged: 1},
+		Retention:         inventory.BucketProtectionCount{Fresh: 3, Unobserved: 2, Flagged: 2},
 	}
 	var names []string
 	for next := ""; ; {
@@ -98,13 +102,15 @@ func TestAcceptanceBucketProtectionReport(t *testing.T) {
 		flagged.Items[0].Encryption.State != "unconfigured" || flagged.Items[0].Versioning.Status != "stale" {
 		t.Fatalf("stale observation was treated as current configuration: %+v", flagged)
 	}
+	assertBucketDataProtection(t, read, want)
 	region := read(path + "?provider=huawei-ecs&location=cn-north-4&window_seconds=259200")
 	if region.Summary.Total != 1 || region.Summary.Encryption.Flagged != 1 || len(region.Items) != 1 {
 		t.Fatalf("window or location filters failed: %+v", region)
 	}
 	unavailable := read(path + "?finding=inventory_unavailable")
 	for _, item := range unavailable.Items {
-		if item.InventoryAvailable || item.Encryption.State != "" || item.Versioning.ObservedAt != nil {
+		if item.InventoryAvailable || item.Encryption.State != "" || item.Versioning.ObservedAt != nil ||
+			item.Replication.State != "" || item.Lifecycle.ExpirationConfigured != nil || item.Retention.ObservedAt != nil {
 			t.Fatalf("old observations leaked for unavailable inventory: %+v", item)
 		}
 	}
@@ -122,7 +128,9 @@ func TestAcceptanceBucketProtectionReport(t *testing.T) {
 		t.Fatalf("revoked grant remained visible: %+v", report)
 	}
 	if report := read(path + "?account=ali"); len(report.Items) != 1 || !report.Items[0].InventoryAvailable ||
-		report.Items[0].Encryption.Status != "unobserved" || report.Items[0].Encryption.State != "" {
+		report.Items[0].Encryption.Status != "unobserved" || report.Items[0].Encryption.State != "" ||
+		report.Items[0].Replication.Status != "unobserved" || report.Items[0].Lifecycle.ExpirationConfigured != nil ||
+		report.Items[0].Retention.Status != "unobserved" || report.Summary.Retention.Flagged != 0 {
 		t.Fatalf("credential rotation carried forward an old observation: %+v", report)
 	}
 	checkBucketProtectionCLIAndSpec(t, app)
@@ -153,14 +161,14 @@ func checkBucketProtectionCLIAndSpec(t *testing.T, app http.Handler) {
 	t.Cleanup(server.Close)
 	var output bytes.Buffer
 	err := commands.RunGovernanceClient(t.Context(), []string{"bucket-protection", "lab", "compute", "--provider", "huawei-ecs",
-		"--location", "cn-north-4", "--finding", "versioning_inactive", "--limit", "1"},
+		"--location", "cn-north-4", "--finding", "retention_pending_lock", "--limit", "1"},
 		server.URL, freshnessToken, nil, &output, server.Client().Transport)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var report inventory.BucketProtectionReport
 	if err := json.Unmarshal(output.Bytes(), &report); err != nil || report.Summary.Total != 1 ||
-		len(report.Items) != 1 || report.Items[0].Name != "beta-obs" {
+		len(report.Items) != 1 || report.Items[0].Name != "beta-obs" || report.Items[0].Retention.State != "bucket_in_progress" {
 		t.Fatalf("CLI report differs from HTTP: %+v / %v", report, err)
 	}
 }

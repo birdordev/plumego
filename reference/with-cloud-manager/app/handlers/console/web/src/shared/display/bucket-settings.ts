@@ -20,3 +20,16 @@ export const bucketReplicationLabels = {
   active: translate('ui.bucket_replication_active'),
   transitioning: translate('ui.bucket_replication_transitioning'),
 } as const
+
+export const bucketLifecycleLabels = {
+  unconfigured: translate('ui.bucket_lifecycle_unconfigured'),
+  inactive: translate('ui.bucket_lifecycle_inactive'),
+  active: translate('ui.bucket_lifecycle_active'),
+} as const
+
+export const bucketRetentionLabels = {
+  unconfigured: translate('ui.bucket_retention_unconfigured'),
+  object_lock: translate('ui.bucket_retention_object_lock'),
+  bucket_in_progress: translate('ui.bucket_retention_bucket_pending'),
+  bucket_locked: translate('ui.bucket_retention_bucket_locked'),
+} as const

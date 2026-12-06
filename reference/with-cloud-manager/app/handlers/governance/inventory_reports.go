@@ -80,10 +80,14 @@ func BucketProtectionOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op 
 	observation := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"status": openapi.String, "state": openapi.String, "observed_at": dateTime,
 	}}
+	lifecycle := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
+		"status": openapi.String, "state": openapi.String, "observed_at": dateTime, "expiration_configured": openapi.Boolean,
+	}}
 	item := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"id": openapi.String, "name": openapi.String, "account": openapi.String,
 		"provider": openapi.String, "location": openapi.String, "inventory_available": openapi.Boolean,
 		"encryption": observation, "versioning": observation, "acl": observation, "public_access_block": observation,
+		"replication": observation, "lifecycle": lifecycle, "retention": observation,
 	}}
 	counts := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"fresh": openapi.Integer, "stale": openapi.Integer, "unobserved": openapi.Integer, "flagged": openapi.Integer,
@@ -96,7 +100,7 @@ func BucketProtectionOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op 
 		"as_of": dateTime, "window_seconds": openapi.Integer, "items": {Type: "array", Items: &item}, "next": openapi.String,
 		"summary": {Type: "object", Properties: map[string]openapi.Schema{
 			"total": openapi.Integer, "inventory_unavailable": openapi.Integer, "encryption": counts, "versioning": counts, "acl": counts,
-			"public_access_block": blockCounts,
+			"public_access_block": blockCounts, "replication": counts, "lifecycle": counts, "retention": counts,
 		}},
 	}}
 	return openapi.Op{OperationID: "listBucketProtection", Security: readAuth, Params: []openapi.Param{
@@ -104,7 +108,10 @@ func BucketProtectionOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op 
 		{Name: "account", In: "query", Schema: openapi.String},
 		{Name: "location", In: "query", Schema: openapi.String, Description: "The bucket's actual location."},
 		{Name: "finding", In: "query", Schema: openapi.String,
-			Description: "Filters details only. Supports inventory_unavailable, encryption_unconfigured, versioning_inactive, acl_public, encryption_needs_observation, versioning_needs_observation, acl_needs_observation, public_access_block_incomplete, and public_access_block_needs_observation."},
+			Description: "Filters details only. Supports inventory_unavailable, encryption_unconfigured, versioning_inactive, acl_public, " +
+				"encryption_needs_observation, versioning_needs_observation, acl_needs_observation, public_access_block_incomplete, public_access_block_needs_observation, " +
+				"replication_not_active, replication_needs_observation, lifecycle_expiration_configured, lifecycle_needs_observation, " +
+				"retention_unconfigured, retention_pending_lock, and retention_needs_observation."},
 		{Name: "window_seconds", In: "query", Schema: openapi.Integer, Description: "60 to 604800 seconds, default 86400 seconds."},
 		{Name: "after", In: "query", Schema: openapi.String, Description: "Keep the filters and pass the next from the previous page."},
 		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},

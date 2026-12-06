@@ -2,12 +2,6 @@ import { DetailFields } from '@/shared/components/DetailFields'
 import { translate } from '@/shared/i18n/runtime'
 import type { BucketLifecycleSummary } from './schema'
 
-export const lifecycleStatusLabels = {
-  unconfigured: translate('ui.bucket_lifecycle_unconfigured'),
-  inactive: translate('ui.bucket_lifecycle_inactive'),
-  active: translate('ui.bucket_lifecycle_active'),
-}
-
 export function BucketLifecycleFields({ summary }: { summary: BucketLifecycleSummary }) {
   return <DetailFields fields={[
     [translate('ui.bucket_lifecycle_enabled_rules'), String(summary.enabled_rules)],
