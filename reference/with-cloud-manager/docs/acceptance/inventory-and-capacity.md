@@ -298,6 +298,31 @@ AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-
 
 报告保存系统 UUID 的 SHA-256、各状态接口计数和活动速率合计。签名门禁按批准清单和主库中的最新账号绑定复核结果。使用真实 BMC 连续采集两轮并与现场接线和链路配置核对。 [主机接口盘点](../virtualization/bare-metal.md#主机以太网接口盘点)
 
+### Redfish 固件版本签名预检
+
+在站点的 Redfish 私有配置中启用 `inventory_firmware`。在账号归属项目的版本 3 清单中，为 `bare-metal` 用例添加 `redfish_firmware.systems`。登记 BMC 可见的完整系统清单，并为每台设备填写批准的 Redfish 协议、BIOS 和 BMC 固件版本。
+
+```json
+{
+  "redfish_firmware": {
+    "systems": [
+      {
+        "uuid": "38947555-7742-3448-3784-823347823834",
+        "firmware": {
+          "redfish_version": "1.15.0",
+          "bios_version": "P79 v1.45 (12/06/2017)",
+          "bmc_firmware_versions": ["1.45.455b66-rev4"]
+        }
+      }
+    ]
+  }
+}
+```
+
+版本按原值精确比较。多个 BMC 版本按字典序填写，每个关联 BMC 保留一个条目，即使两个版本相同。系统及 BMC 归属沿用只读盘点的双向引用校验。缺少任一版本、设备缺席、设备清单变化或版本漂移时，该专项无法通过。 [DMTF Redfish 属性指南](https://redfish.dmtf.org/schemas/DSP2053_2026.1.html)
+
+执行 `cloud-manager preflight-cloud TENANT PROJECT < approved-redfish.json > redfish-preflight.json`。用例最多可批准 4096 个请求，覆盖身份、盘点及会话注销。未启用采集时返回 `redfish_firmware_inventory_disabled`，清单或版本不匹配时返回 `redfish_firmware_versions_unverified`。报告保存系统 UUID 和版本序列各自的 SHA-256，版本序列按 Redfish 协议、BIOS、排序后的 BMC 版本依次用 NUL 分隔。签名发布门禁使用原批准清单和主库的当前账号绑定复核。上线前使用实际 BMC 连续采集两轮，并按设备台账归档。
+
 ### 自建 Kubernetes 和 K3s 的项目预检
 
 先登记和核验站点账号，再用 `CLOUD_MANAGER_CONTROLLER_PROFILES` 提供部署使用的私有配置映射。通过项目只读服务令牌执行版本 3 预检。清单固定站点、锚点 UID、完整 `gitVersion` 及允许采集的全部命名空间。`workload_probe` 支持 `list` 和 `watch`。`watch` 使用控制器的初次列举和订阅路径核对读权限。站点版本在工作负载读取前后各复核一次。 [Kubernetes 列举与订阅](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)

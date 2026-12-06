@@ -18,11 +18,12 @@ func checkSignedRedfishComponentPreflight(t *testing.T, db *sql.DB, scope identi
 	wire func(*http.Request, any) (int, any),
 ) {
 	t.Helper()
-	bmc, entry, source := newSitePreflightFixture(t, provider.Redfish, "session processors and memory and storage and network")
-	entry.Account, entry.MaxRequests, entry.RedfishMemory = "rack", 27, fixtureRedfishMemorySpec()
+	bmc, entry, source := newSitePreflightFixture(t, provider.Redfish, "session processors and memory and storage and network and firmware")
+	entry.Account, entry.MaxRequests, entry.RedfishMemory = "rack", 30, fixtureRedfishMemorySpec()
 	entry.RedfishProcessors = fixtureRedfishProcessorSpec()
 	entry.RedfishStorage = fixtureRedfishStorageSpec()
 	entry.RedfishNetwork = fixtureRedfishNetworkSpec()
+	entry.RedfishFirmware = fixtureRedfishFirmwareSpec()
 	var profile cloud.RedfishProfile
 	if err := cloud.LoadPrivateProfile(source, &profile); err != nil {
 		t.Fatal(err)
@@ -33,18 +34,22 @@ func checkSignedRedfishComponentPreflight(t *testing.T, db *sql.DB, scope identi
 	}
 	path := writeReleaseFixture(t, t.TempDir(), "redfish-components.json", marshalReleasePreflightFixture(t, profile))
 	getenv := preflightControllerProfiles(t, map[string]string{entry.CredentialRef: path})
-	manifest := marshalReleasePreflightFixture(t, cloudPreflightManifest{
-		Version: 3, Tenant: scope.Tenant, Project: scope.Project, Cases: []cloudPreflightCase{entry},
-	})
+	makeManifest := func(entry cloudPreflightCase) []byte {
+		t.Helper()
+		return marshalReleasePreflightFixture(t, cloudPreflightManifest{
+			Version: 3, Tenant: scope.Tenant, Project: scope.Project, Cases: []cloudPreflightCase{entry},
+		})
+	}
+	manifest := makeManifest(entry)
 	admin := identity.NewAccountAdmin(db)
-	collect := func(wantIssue string, binding *cloudPreflightBindingSource) cloudPreflightReport {
+	collect := func(input []byte, wantIssue string, binding *cloudPreflightBindingSource) cloudPreflightReport {
 		t.Helper()
 		var output bytes.Buffer
 		var err error
 		if binding == nil {
-			err = RunProjectCloudPreflight(t.Context(), admin, scope, token, getenv, bytes.NewReader(manifest), &output, nil)
+			err = RunProjectCloudPreflight(t.Context(), admin, scope, token, getenv, bytes.NewReader(input), &output, nil)
 		} else {
-			err = runCloudPreflight(t.Context(), getenv, bytes.NewReader(manifest), &output, nil, binding)
+			err = runCloudPreflight(t.Context(), getenv, bytes.NewReader(input), &output, nil, binding)
 		}
 		var report cloudPreflightReport
 		passed := wantIssue == ""
@@ -59,8 +64,13 @@ func checkSignedRedfishComponentPreflight(t *testing.T, db *sql.DB, scope identi
 		}
 		return report
 	}
-	if rejected := collect("account_binding_unverified", nil); len(rejected.Cases) != 0 || bmc.requests.Load() != 0 {
+	if rejected := collect(manifest, "account_binding_unverified", nil); len(rejected.Cases) != 0 || bmc.requests.Load() != 0 {
 		t.Fatal("shared-project token reached Redfish component inventory")
+	}
+	firmwareOnly := entry
+	firmwareOnly.RedfishMemory, firmwareOnly.RedfishProcessors, firmwareOnly.RedfishStorage, firmwareOnly.RedfishNetwork = nil, nil, nil, nil
+	if rejected := collect(makeManifest(firmwareOnly), "account_binding_unverified", nil); len(rejected.Cases) != 0 || bmc.requests.Load() != 0 {
+		t.Fatal("共享项目可绕过单独固件采证的账号归属检查")
 	}
 	setOwner := func(project string) {
 		t.Helper()
@@ -70,7 +80,7 @@ func checkSignedRedfishComponentPreflight(t *testing.T, db *sql.DB, scope identi
 		}
 	}
 	setOwner(scope.Project)
-	report := collect("", nil)
+	report := collect(manifest, "", nil)
 	report.BuildRevision = f.policy.Revision
 	f.policy.Until = report.FinishedAt
 	server := serveReleaseFixture(t, *f, wire)
@@ -116,6 +126,7 @@ func checkSignedRedfishComponentPreflight(t *testing.T, db *sql.DB, scope identi
 	checkSignedRedfishProcessorCases(t, &report.Cases[0], verify)
 	checkSignedRedfishStorageCases(t, &report.Cases[0], verify)
 	checkSignedRedfishNetworkCases(t, &report.Cases[0], verify)
+	checkSignedRedfishFirmwareCases(t, &report.Cases[0], verify)
 	verify("")
 	reads := 0
 	binding := &cloudPreflightBindingSource{scope: scope, read: func(ctx context.Context, accounts []string) (identity.CloudAccountBindingSnapshot, error) {
@@ -125,10 +136,31 @@ func checkSignedRedfishComponentPreflight(t *testing.T, db *sql.DB, scope identi
 		}
 		return admin.ReadCloudAccountBindings(ctx, token, scope, accounts)
 	}}
-	if changed := collect("account_binding_changed", binding); reads != 2 || changed.Binding != nil || len(changed.Cases) != 0 {
+	if changed := collect(manifest, "account_binding_changed", binding); reads != 2 || changed.Binding != nil || len(changed.Cases) != 0 {
 		t.Fatal("account transfer did not invalidate component coverage evidence")
 	}
 	verify("cloud_preflight_account_bindings_unverified")
+}
+
+func checkSignedRedfishFirmwareCases(t *testing.T, actual *cloudPreflightResult, verify func(string)) {
+	t.Helper()
+	firmware := actual.RedfishFirmware
+	if firmware == nil || len(firmware.Systems) != 2 {
+		t.Fatal("固件证据未覆盖两台批准设备")
+	}
+	first, second := firmware.Systems[0], firmware.Systems[1]
+	for _, broken := range []*redfishFirmwarePreflightResult{
+		nil,
+		{Systems: []redfishFirmwareSystemObservation{first}},
+		{Systems: []redfishFirmwareSystemObservation{first, first}},
+		{Systems: []redfishFirmwareSystemObservation{first, {SystemSHA256: second.SystemSHA256}}},
+		{Systems: []redfishFirmwareSystemObservation{first, {SystemSHA256: second.SystemSHA256, FirmwareSHA256: first.FirmwareSHA256}}},
+		{Systems: []redfishFirmwareSystemObservation{first, {SystemSHA256: first.FirmwareSHA256, FirmwareSHA256: second.FirmwareSHA256}}},
+	} {
+		actual.RedfishFirmware = broken
+		verify("cloud_preflight_cases_unverified")
+	}
+	actual.RedfishFirmware = firmware
 }
 
 func checkSignedRedfishNetworkCases(t *testing.T, actual *cloudPreflightResult, verify func(string)) {

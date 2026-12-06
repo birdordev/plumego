@@ -247,9 +247,11 @@ BIOS 版本中的括号日期可使用 `年/月/日` 或 `月/日/年` 风格的
 
 适配器交叉核对系统的 `ManagedBy` 和 BMC 的 `ManagerForServers`，并在同一轮重新读取关键资源。服务身份、版本、系统 UUID、关联或状态发生变化时，命令退出失败并省略报告。缺少这些关联的 BMC 仍可使用常规盘点。 [DMTF Redfish 数据模型](https://redfish.dmtf.org/schemas/DSP0268_2026.1.html)
 
+项目还可使用 `preflight-cloud` 一次核对同一账号的完整设备清单及各设备的三个批准版本。启用 `inventory_firmware` 后，在版本 3 清单添加 `redfish_firmware`。签名报告保存设备及版本摘要，版本原文随批准清单归档。 [固件版本签名预检](../acceptance/inventory-and-capacity.md#redfish-固件版本签名预检)
+
 #### 使用 DMTF 样例复验盘点与采证
 
-准备独立的 PostgreSQL 测试库，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向它。在云管模块目录执行下列命令。测试通过临时 HTTPS 服务原样读取 DMTF 的服务根、Systems 清单、物理系统和 BMC Manager 响应，再验证平台账号登记、盘点发布和项目授权下的硬件采证。样例用于验证协议兼容性，实体设备的电源和一次性 PXE 按现场验收步骤执行。
+准备独立的 PostgreSQL 测试库，将 `CLOUD_MANAGER_TEST_DATABASE_URL` 指向它。在云管模块目录执行下列命令。测试通过临时 HTTPS 服务原样读取 DMTF 的服务根、Systems 清单、物理系统和 BMC Manager 响应，再验证平台账号登记、盘点发布、项目授权下的硬件采证，以及 BMC 版本变化前后的项目预检。实体设备的电源和一次性 PXE 按现场验收步骤执行。
 
 ```sh
 git clone https://github.com/DMTF/Redfish-Mockup-Server.git /path/to/redfish-mockups

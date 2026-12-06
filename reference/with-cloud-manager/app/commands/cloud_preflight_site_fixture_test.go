@@ -57,6 +57,7 @@ func newSitePreflightFixture(t *testing.T, vendor, failure string) (*sitePreflig
 			InventoryProcessors:         f.redfishProcessorProbe(),
 			InventoryStorage:            f.redfishStorageProbe(),
 			InventoryNetwork:            f.redfishNetworkProbe(),
+			InventoryFirmware:           f.redfishFirmwareProbe(),
 		}}
 		entry.Name, entry.CredentialRef, entry.ExpectedIdentity = "bmc", p.Ref, p.Identity()
 		entry.Region, entry.Kind, entry.MaxRequests = p.Site, provider.BareMetal, 5
@@ -218,6 +219,10 @@ func (f *sitePreflightFixture) serveRedfish(w http.ResponseWriter, r *http.Reque
 			identity = fixtureVCenterUUID
 		}
 		body = `{"UUID":"` + identity + `","Systems":{"@odata.id":"` + systems + `"},"Links":{"Sessions":{"@odata.id":"` + fixtureSessions + `"}}}`
+		if f.redfishFirmwareProbe() {
+			body = strings.TrimSuffix(body, "}") + fmt.Sprintf(`,"RedfishVersion":%q,"Managers":{"@odata.id":%q}}`,
+				fixtureFirmwareProtocol, fixtureFirmwareManagers)
+		}
 	case systems:
 		body = `{"Members@odata.count":2,"Members":[{"@odata.id":"` + systems + `/one"}],"Members@odata.nextLink":"` + systems + `?page=2"}`
 	case systems + "?page=2":
@@ -239,6 +244,9 @@ func (f *sitePreflightFixture) serveRedfish(w http.ResponseWriter, r *http.Reque
 		if f.redfishNetworkProbe() {
 			body = withFixtureNetwork(body, r.URL.Path)
 		}
+		if f.redfishFirmwareProbe() {
+			body = f.withFixtureFirmware(body, r.URL.Path)
+		}
 	case systems + "/two":
 		body = `{"@odata.id":"` + r.URL.Path + `","UUID":"` + fixtureRedfishSystemTwo + `","Name":"private-node-two","SystemType":"Physical"}`
 		if f.redfishChassisProbe() {
@@ -256,11 +264,15 @@ func (f *sitePreflightFixture) serveRedfish(w http.ResponseWriter, r *http.Reque
 		if f.redfishNetworkProbe() && f.failure != "session network unreported" {
 			body = withFixtureNetwork(body, r.URL.Path)
 		}
+		if f.redfishFirmwareProbe() {
+			body = f.withFixtureFirmware(body, r.URL.Path)
+		}
 	default:
 		if (f.redfishMemoryProbe() && f.serveRedfishMemory(w, r)) ||
 			(f.redfishProcessorProbe() && f.serveRedfishProcessors(w, r)) ||
 			(f.redfishStorageProbe() && f.serveRedfishStorage(w, r)) ||
-			(f.redfishNetworkProbe() && f.serveRedfishNetwork(w, r)) {
+			(f.redfishNetworkProbe() && f.serveRedfishNetwork(w, r)) ||
+			(f.redfishFirmwareProbe() && f.serveRedfishFirmware(w, r)) {
 			return
 		}
 		if !f.redfishChassisProbe() || !f.serveRedfishChassis(w, r) {

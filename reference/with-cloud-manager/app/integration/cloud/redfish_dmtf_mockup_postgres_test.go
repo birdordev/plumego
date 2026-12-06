@@ -2,9 +2,11 @@ package cloudtest
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/csv"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,6 +20,7 @@ import (
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
 	"with-cloud-manager/app/services/cloud"
+	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 	"with-cloud-manager/internal/provider/redfish"
@@ -98,7 +101,10 @@ func TestAcceptanceRedfishDMTFRackmount(t *testing.T) {
 			t.Fatal("DMTF rackmount evidence included private transport details")
 		}
 	}
+	checkPreflight := rackmountFirmwarePreflight(t, db, profile, path)
+	checkPreflight("")
 	phase.Store(1)
+	checkPreflight("redfish_firmware_versions_unverified")
 	schedule := decodeSchedule(t, scheduleResponse(t, api, http.MethodPost, projectBudgetRoot+"/cloud-accounts/dmtf-bmc/inventory-schedules", summaryAdmin, "",
 		`{"kind":"bare-metal","region":"rackmount","interval_seconds":60,"enabled":true}`, http.StatusCreated))
 	stop, wait := runManagedSchedule(t, db, cloud.InventoryScheduleExecutor(db, map[string]string{ref: path}, nil))
@@ -111,6 +117,50 @@ func TestAcceptanceRedfishDMTFRackmount(t *testing.T) {
 	execBillingSummary(t, db, `UPDATE cmp_inventory_schedules SET next_at=statement_timestamp(),last_outcome=NULL WHERE schedule_id=$1::bigint`, schedule.ID)
 	waitSiteScheduleOutcome(t, db, schedule.ID, "throttled")
 	checkRackmountFirmware(t, api, filter, "1.46.001-rev1")
+}
+
+func rackmountFirmwarePreflight(t *testing.T, db *sql.DB, profile cloud.RedfishProfile, profilePath string) func(string) {
+	t.Helper()
+	profilesPath := filepath.Join(filepath.Dir(profilePath), "controller-profiles.json")
+	saveWorkloadProfile(t, profilesPath, map[string]string{profile.Ref: profilePath})
+	manifest := fmt.Sprintf(`{"version":3,"tenant":"tenant","project":"finance","cases":[
+	    {"name":"firmware","provider":"redfish","account":"dmtf-bmc","credential_ref":%q,"expected_identity":%q,
+	     "region":"rackmount","kind":"bare-metal","minimum_objects":1,"max_requests":8,
+	     "redfish_firmware":{"systems":[{"uuid":%q,"firmware":{"redfish_version":"1.15.0",
+	       "bios_version":"P79 v1.45 (12/06/2017)","bmc_firmware_versions":["1.45.455b66-rev4"]}}]}}]}`,
+		profile.Ref, profile.Identity(), dmtfRackmountSystem)
+	return func(wantIssue string) {
+		t.Helper()
+		var output bytes.Buffer
+		err := commands.RunProjectCloudPreflight(t.Context(), identity.NewAccountAdmin(db), identity.Scope{Tenant: "tenant", Project: "finance"},
+			summaryViewer, func(name string) string {
+				if name == cloud.ControllerProfilesEnv {
+					return profilesPath
+				}
+				return ""
+			}, strings.NewReader(manifest), &output, nil)
+		var report struct {
+			Passed bool `json:"passed"`
+			Cases  []struct {
+				Issue    string `json:"issue"`
+				Firmware struct {
+					Systems []struct {
+						Digest string `json:"firmware_sha256"`
+					} `json:"systems"`
+				} `json:"redfish_firmware"`
+			} `json:"cases"`
+		}
+		if (err == nil) != (wantIssue == "") || json.Unmarshal(output.Bytes(), &report) != nil ||
+			report.Passed != (wantIssue == "") || len(report.Cases) != 1 || report.Cases[0].Issue != wantIssue ||
+			len(report.Cases[0].Firmware.Systems) != 1 || len(report.Cases[0].Firmware.Systems[0].Digest) != 64 {
+			t.Fatalf("DMTF 固件验收期望 %q，错误=%v", wantIssue, err)
+		}
+		for _, private := range []string{dmtfRackmountSystem, "P79 v1.45 (12/06/2017)", "1.45.455b66-rev4", "1.46.001-rev1", "/redfish/"} {
+			if bytes.Contains(output.Bytes(), []byte(private)) {
+				t.Fatal("固件专项报告包含设备标识、版本原文或管理路径")
+			}
+		}
+	}
 }
 
 func matchesRackmountFirmware(details *provider.BareMetalDetails, bmc string) bool {

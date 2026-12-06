@@ -194,6 +194,7 @@ platform:
   redfish-physical-storage-preflight: signed-owner-bound-exact-system-and-installed-drive-count-with-raw-capacity-and-health-thresholds
   redfish-host-ethernet-inventory: optional-system-bound-link-state-and-reported-active-speed-with-project-history-and-csv
   redfish-host-ethernet-preflight: signed-owner-bound-exact-system-and-interface-count-with-active-link-count-and-reported-speed-thresholds
+  redfish-firmware-preflight: signed-owner-bound-exact-system-and-redfish-bios-bmc-version-digests
   redfish-firmware-inventory: optional-reciprocally-bound-bmc-and-system-versions-with-project-search-history-and-csv
   redfish-chassis-health-inventory: optional-exclusive-chassis-coverage-and-modern-or-legacy-fan-and-power-supply-health-summary
   redfish-chassis-health-alerts: independent-fan-and-power-supply-alerts-with-complete-coverage-required-for-downgrade-or-recovery

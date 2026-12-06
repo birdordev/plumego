@@ -7,7 +7,7 @@ import (
 )
 
 func (f *sitePreflightFixture) redfishNetworkProbe() bool {
-	return strings.HasPrefix(f.failure, "session network") || f.failure == "session processors and memory and storage and network"
+	return strings.HasPrefix(f.failure, "session network") || strings.HasPrefix(f.failure, "session processors and memory and storage and network")
 }
 
 func withFixtureNetwork(system, path string) string {
