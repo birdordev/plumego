@@ -81,6 +81,10 @@ func (p releaseRolloutPlan) compare(snapshot *operations.ProjectRolloutSnapshot,
 			}
 		}
 	}
+	p.appendMissingRules(enabled, report)
+}
+
+func (p releaseRolloutPlan) appendMissingRules(enabled map[releasePlanRule]bool, report *releaseRolloutCoverage) {
 	for _, planned := range p.cases {
 		if !enabled[planned.rule] {
 			report.Issues = append(report.Issues, planned.rule.issue("rollout_rule_not_enabled", planned.caseName))

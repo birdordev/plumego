@@ -40,3 +40,5 @@ cloud-manager verify-bucket-setting lab storage OPERATION_ID > bucket-readback.j
 `enable-bucket-encryption` 用例登记 `unconfigured` 到 `aes256`。`enable-bucket-public-access-block` 用例登记 `disabled` 到 `enabled`，OBS 也可登记 `partial` 到 `enabled`。`receipt` 使用 `native` 或 `absent`。`absent` 表明账本没有回执，同时厂商读回与已批准目标一致。若演练要求证明网络丢失回执，须另留原始故障注入记录。
 
 将 `bucket-readback.json` 作为该用例的 `raw_result` 原样归档并签名。`operations verify-release` 核对批准窗口内的构建、在线账本、审批到读回的事件顺序、桶身份、配置和回执。旧版对象桶成功用例需要补采证据并更新策略后才可通过当前门禁。 [签名归档通用步骤](release.md#目标环境操作发布证据)
+
+使用 `require_exact_rollout_coverage` 时，对象桶用例以账号、`global` 和动作为放量规则，厂商实际地域仍由 `bucket_setting.location` 核对。 [发布时核对完整启写范围](release.md#发布时核对完整启写范围)

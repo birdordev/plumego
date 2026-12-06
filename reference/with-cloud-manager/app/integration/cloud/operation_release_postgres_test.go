@@ -20,6 +20,7 @@ import (
 	cloudmanager "with-cloud-manager/app"
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/models"
+	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
@@ -46,7 +47,12 @@ func TestAcceptancePriorityCloudReleaseEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			profile := pitrWorkerProfile(t, fixture)
-			stop := startPITRWorker(t, db, profile, "dispatch", cloudFixtureTransport{endpoint, remote.Client().Transport})
+			worker, err := cloud.ConfiguredOperationWorkerStore(db, cloud.WorkerConfig{Mode: "dispatch"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop := runPITRWorkerStore(t, worker.WithDispatchRevision(strings.Repeat("a", 40)), profile,
+				cloudFixtureTransport{endpoint, remote.Client().Transport})
 			defer stop()
 			api := pitrAPI(t, db)
 			setRollout := releaseRolloutEditor(t, api, target.provider, fixture.region)
@@ -126,6 +132,7 @@ type workloadIsolationReleaseFixture struct {
 type operationReleaseFixtureOptions struct {
 	Capacity                   *capacityReleaseFixture
 	RequireRollout             bool
+	RequireExactRollout        bool
 	WorkloadIsolation          *workloadIsolationReleaseFixture
 	Target                     *releaseTargetFixture
 	AdditionalOperations       []releaseOperationFixture
@@ -199,6 +206,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		"from": from.UTC(), "until": until.UTC(), "cases": approvedCases}
 	if options.RequireRollout {
 		approved["require_api_revision"], approved["require_rollout_coverage"] = true, true
+	}
+	if options.RequireExactRollout {
+		approved["require_exact_rollout_coverage"], approved["require_worker_revision"] = true, true
 	}
 	if options.WorkloadIsolation != nil {
 		approved["revision"] = options.WorkloadIsolation.Revision
@@ -319,7 +329,9 @@ func assertPriorityReleaseRollout(t *testing.T, db *sql.DB, server *httptest.Ser
 	provider string, op operations.Operation, from, until time.Time) {
 	t.Helper()
 	args, evidence := operationReleaseFixture(t, server.URL, provider, op, from, until, operationReleaseFixtureOptions{RequireRollout: true})
-	check := func(issue string, enabled int) {
+	exactArgs, exactEvidence := operationReleaseFixture(t, server.URL, provider, op, from, until,
+		operationReleaseFixtureOptions{RequireRollout: true, RequireExactRollout: true})
+	check := func(args []string, evidence []byte, issue string, enabled int, exact bool) {
 		t.Helper()
 		var output bytes.Buffer
 		err := commands.RunOperationsClient(t.Context(), args, server.URL, pitrServiceToken, bytes.NewReader(evidence), &output, server.Client().Transport)
@@ -327,23 +339,27 @@ func assertPriorityReleaseRollout(t *testing.T, db *sql.DB, server *httptest.Ser
 			Rollout struct {
 				Enabled int  `json:"enabled_rules"`
 				Passed  bool `json:"passed"`
+				Exact   bool `json:"exact_rules_required"`
 			} `json:"rollout_coverage"`
 			Passed bool `json:"passed"`
 		}
 		if decodeErr := json.Unmarshal(output.Bytes(), &report); decodeErr != nil || (err == nil) != (issue == "") ||
 			report.Passed != (issue == "") || report.Rollout.Passed != (issue == "") || report.Rollout.Enabled != enabled ||
-			!strings.Contains(output.String(), issue) {
+			report.Rollout.Exact != exact || !strings.Contains(output.String(), issue) {
 			t.Fatalf("rollout coverage expected %q with %d enabled: %s %v", issue, enabled, &output, err)
 		}
 	}
-	check("", 1)
+	check(args, evidence, "", 1, false)
+	check(exactArgs, exactEvidence, "", 1, true)
 	pitrExec(t, db, `UPDATE cmp_cloud_accounts SET credential_revision=credential_revision+1
 		WHERE (tenant_id,account_id)=('tenant',$1)`, op.Account)
-	check("rollout_revision_unverified", 1)
+	check(args, evidence, "rollout_revision_unverified", 1, false)
+	check(exactArgs, exactEvidence, "rollout_revision_unverified", 1, true)
 	set(`"1"`, "start", "stop")
-	check("rollout_scope_unverified", 2)
+	check(args, evidence, "rollout_scope_unverified", 2, false)
 	set(`"2"`)
-	check("", 0)
+	check(args, evidence, "", 0, false)
+	check(exactArgs, exactEvidence, "rollout_rule_not_enabled", 0, true)
 }
 
 func releaseRolloutEditor(t *testing.T, api http.Handler, account, region string) func(string, ...string) {

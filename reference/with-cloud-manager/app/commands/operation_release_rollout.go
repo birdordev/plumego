@@ -23,6 +23,7 @@ type releaseRolloutCoverage struct {
 	CredentialRevisions map[string]string                `json:"credential_revisions,omitempty"`
 	Recovery            *dbschema.OperationRecoveryState `json:"recovery,omitempty"`
 	Issues              []releaseRolloutIssue            `json:"issues"`
+	ExactRulesRequired  bool                             `json:"exact_rules_required,omitempty"`
 	Passed              bool                             `json:"passed"`
 }
 
@@ -104,8 +105,13 @@ func validReleaseRolloutSource(policy operationReleasePolicy, c operationRelease
 
 func readReleaseRollout(ctx context.Context, project *url.URL, policy operationReleasePolicy, token string,
 	transport http.RoundTripper) *operations.ProjectRolloutSnapshot {
+	started := time.Now().UTC()
 	snapshot := readBoundReleaseRollout(ctx, project, policy, token, transport)
 	if snapshot == nil || snapshot.AsOf.Before(policy.Until) {
+		return nil
+	}
+	if policy.RequireExactRolloutCoverage &&
+		(snapshot.AsOf.Before(started.Add(-releasePlanMaxClockSkew)) || snapshot.AsOf.After(time.Now().UTC().Add(releasePlanMaxClockSkew))) {
 		return nil
 	}
 	return snapshot
@@ -143,8 +149,8 @@ func sameReleaseRollout(first, latest *operations.ProjectRolloutSnapshot) bool {
 }
 
 func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, cases []operationReleaseCase,
-	operationsByCase map[string]releaseVerifiedOperation, preflight map[releasePreflightScope]bool) *releaseRolloutCoverage {
-	result := &releaseRolloutCoverage{Issues: []releaseRolloutIssue{}}
+	operationsByCase map[string]releaseVerifiedOperation, preflight map[releasePreflightScope]bool, exact bool) *releaseRolloutCoverage {
+	result := &releaseRolloutCoverage{Issues: []releaseRolloutIssue{}, ExactRulesRequired: exact}
 	if snapshot == nil {
 		result.Issues = append(result.Issues, releaseRolloutIssue{Code: "rollout_snapshot_unverified"})
 		return result
@@ -164,6 +170,10 @@ func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, cases []o
 	for _, account := range snapshot.Accounts {
 		accounts[account.Account] = account
 	}
+	var enabled map[releasePlanRule]bool
+	if exact {
+		enabled = make(map[releasePlanRule]bool)
+	}
 	for _, account := range snapshot.Accounts {
 		result.AccountRevisions[account.Account] = strconv.FormatInt(account.Revision, 10)
 		result.CredentialRevisions[account.Account] = strconv.FormatInt(account.CredentialRevision, 10)
@@ -173,6 +183,9 @@ func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, cases []o
 			continue
 		}
 		for _, rule := range account.Rules {
+			if exact {
+				enabled[releasePlanRule{Provider: account.Provider, Account: account.Account, RolloutRule: rule}] = true
+			}
 			scope := releaseRolloutIssue{Account: account.Account, Provider: account.Provider, Region: rule.Region, Action: rule.Action,
 				CopyDirection: rule.CopyDirection, PeerAccount: rule.PeerAccount, PeerRegion: rule.PeerRegion}
 			var issue string
@@ -207,6 +220,9 @@ func verifyReleaseRollout(snapshot *operations.ProjectRolloutSnapshot, cases []o
 				result.Issues = appendReleaseRolloutPreflightIssues(result.Issues, scope, kinds, preflight)
 			}
 		}
+	}
+	if exact {
+		buildReleaseRolloutPlan(cases).appendMissingRules(enabled, result)
 	}
 	result.Passed = len(result.Issues) == 0
 	return result

@@ -102,6 +102,7 @@ platform:
   operation-release-recovery: signed-failover-and-pitr-timelines-with-live-operation-and-approved-terminal-effect-verification
   operation-release-live-thaw-proof: optional-primary-committed-thaw-digest-generation-and-effect-reconciliation
   operation-release-rollout-coverage: project-readable-active-allowlist-and-verified-dispatch-with-current-policy-and-credential-revisions
+  operation-release-exact-rollout-coverage: opt-in-bidirectional-rules-with-fresh-before-and-after-primary-snapshots
   image-copy-rollout-pairs: direction-and-peer-bound-admission-approval-and-dispatch-with-signed-release-coverage
   operation-terminal-effect-id: signed-stable-effect-id-across-point-in-time-recovery-and-redelivery
   operation-receipt-reconciliation: read-only-destination-scoped-terminal-receipts-with-bidirectional-window-and-expected-effects

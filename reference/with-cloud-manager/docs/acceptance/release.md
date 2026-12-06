@@ -545,6 +545,12 @@ cloud-manager operations check-release-plan lab compute --policy approved-policy
 
 报告 `rollout_coverage` 保留快照时间、各账号策略和凭据版本、已启用规则数量及核验问题。通过账本核验的用例记录自己的 `rollout_binding`。可用 `cloud-manager operations rollout TENANT PROJECT` 查看完整快照。启用严格放量核验时，应先部署包含这些字段的 API。策略换版、凭据轮换或账号写入模式切换后，在新版本下采集成功用例。共享关系变化后，重新核验当前可写范围。
 
+#### 发布时核对完整启写范围
+
+在批准策略中同时启用 `require_exact_rollout_coverage`、`require_rollout_coverage`、`require_api_revision` 和 `require_worker_revision`。批准的成功用例须至少覆盖一个可放量作用域。`prepare-release-evidence` 和 `verify-release` 将批准规则与生效规则双向核对。计划中的账号、地域或动作已停写时，`rollout_rule_not_enabled` 标明受影响的用例。镜像复制的源端和目标端分别核对。额外启用规则仍须有与当前策略及凭据版本匹配的成功证据。
+
+两条命令会在读取验收证据前及返回通过前读取主库放量快照。每次快照的数据库时间须处于对应请求区间前后 30 秒内，并且不早于批准窗口结束。最终快照须具有更新的数据库时间及相同的恢复代次、账号范围、规则、策略版本、凭据版本和绑定指纹。回放相同时间的快照返回 `rollout_snapshot_not_advanced`，规则或绑定变化返回 `rollout_snapshot_changed`，超出时限或无法读取返回 `rollout_snapshot_unverified`。报告的 `rollout_coverage.exact_rules_required` 标明启用了双向核对，`as_of` 使用最终快照时间。
+
 云预检或解冻证明提前读取过放量快照时，`prepare-release-evidence` 和 `verify-release` 在其余证据核验通过后再读一次主库。两次读数须覆盖同一账号范围，恢复代次、解冻摘要、共享状态、规则、策略版本、凭据版本和绑定指纹须一致。检测到变化时报告 `rollout_snapshot_issue: rollout_snapshot_changed`，无法验证最终快照时报告 `rollout_snapshot_unverified`。这种情况下签名前的命令不生成草稿，已签名的证据也无法通过。
 
 从 `cloud-account-preflight-bindings` 读取的账号同样在签名前和签名验收时复核，包括使用站点快照探针的 Kubernetes 和 Redfish。复核只请求已批准的账号，相同账号只复核一次，每批最多 64 个。快照时间须递增或持平，且每批都须与首次读取的恢复状态和账号绑定一致。凭据版本、指纹、归属、访问模式或恢复状态发生变化时，报告的 `preflight_binding_snapshot_issue` 为 `cloud_preflight_binding_snapshot_changed`。授权撤销、主库不可用或快照时间回退时，报告 `cloud_preflight_binding_snapshot_unverified`。两种情况都拒绝通过发布门槛。

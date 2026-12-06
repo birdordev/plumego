@@ -36,6 +36,7 @@ type operationReleasePolicy struct {
 	RequireAPIRevision              bool                           `json:"require_api_revision,omitempty"`
 	RequireWorkerRevision           bool                           `json:"require_worker_revision,omitempty"`
 	RequireRolloutCoverage          bool                           `json:"require_rollout_coverage,omitempty"`
+	RequireExactRolloutCoverage     bool                           `json:"require_exact_rollout_coverage,omitempty"`
 	RequireRolloutPreflightCoverage bool                           `json:"require_rollout_preflight_coverage,omitempty"`
 	RequireWorkloadIsolation        bool                           `json:"require_workload_isolation,omitempty"`
 	RequireWorkloadAccessPreflight  bool                           `json:"require_workload_access_preflight,omitempty"`
@@ -167,6 +168,7 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 		len(policy.Cases) > maximumReleaseCases || !(operations.LatencyFilter{From: policy.From, Until: policy.Until}).Valid() ||
 		(len(policy.Cases) == 0 && (len(policy.RedfishEventDeliveries) == 0 || policy.RequireRolloutCoverage || policy.RequireWorkerRevision)) ||
 		((policy.RequireWorkerRevision || policy.RequireRolloutCoverage || policy.RequireWorkloadIsolation) && !policy.RequireAPIRevision) ||
+		(policy.RequireExactRolloutCoverage && (!policy.RequireRolloutCoverage || !policy.RequireWorkerRevision)) ||
 		((policy.RequireWorkloadAccessPreflight || policy.RequireWorkloadConvergence) && !policy.RequireWorkerRevision) {
 		return policy, nil, invalid
 	}
@@ -244,6 +246,9 @@ func readOperationReleasePolicy(data []byte, base *url.URL, tenant, project stri
 	}
 	if policy.RequireRolloutCoverage && !completeReleaseResizePairs(policy.Cases) {
 		return policy, nil, errors.New("each instance resize rollout requires native and audit cases for the same scope, API version and size transition")
+	}
+	if policy.RequireExactRolloutCoverage && len(buildReleaseRolloutPlan(policy.Cases).approved) == 0 {
+		return policy, nil, errors.New("exact rollout coverage requires an approved writable scope")
 	}
 	if !validReleaseRedfishDeploymentPairs(policy.Cases) {
 		return policy, nil, errors.New("invalid redfish deployment stage pairing")

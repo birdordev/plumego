@@ -428,6 +428,11 @@ func startPITRWorker(t *testing.T, db *sql.DB, profile, mode string, transport h
 	if err != nil {
 		t.Fatal(err)
 	}
+	return runPITRWorkerStore(t, store, profile, transport)
+}
+
+func runPITRWorkerStore(t *testing.T, store operations.Store, profile string, transport http.RoundTripper) func() {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {

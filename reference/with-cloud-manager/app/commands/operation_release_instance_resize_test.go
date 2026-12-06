@@ -209,7 +209,7 @@ func TestResizeRolloutRequiresBothProofsFromCurrentVersion(t *testing.T) {
 					if tc.name == "missing audit proof" {
 						delete(verified, cases[1].Name)
 					}
-					report := verifyReleaseRollout(snapshot, cases, verified, nil)
+					report := verifyReleaseRollout(snapshot, cases, verified, nil, false)
 					want := tc.missing == ""
 					if report.Passed != want || want && len(report.Issues) != 0 {
 						t.Fatalf("rollout passed=%t, issues=%+v", report.Passed, report.Issues)

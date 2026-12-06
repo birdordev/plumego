@@ -154,6 +154,18 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		revisionCheck = &releaseRevisionTransport{next: transport, expected: policy.Revision}
 		transport = revisionCheck
 	}
+	var rollout *operations.ProjectRolloutSnapshot
+	var rolloutRead bool
+	currentRollout := func() *operations.ProjectRolloutSnapshot {
+		if !rolloutRead {
+			rollout = readReleaseRollout(ctx, project, policy, token, transport)
+			rolloutRead = true
+		}
+		return rollout
+	}
+	if policy.RequireExactRolloutCoverage {
+		currentRollout()
+	}
 	workerLossRequested := bundle.Capacity != nil && bundle.Capacity.WorkerLoss != nil
 	if bundle.ProjectIsolation != nil {
 		result := verifyReleaseProjectIsolation(archive, base, policy, *bundle.ProjectIsolation)
@@ -347,15 +359,6 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		report.NodeMaintenance = append(report.NodeMaintenance, result)
 		report.Passed = report.Passed && result.Passed
 	}
-	var rollout *operations.ProjectRolloutSnapshot
-	var rolloutRead bool
-	currentRollout := func() *operations.ProjectRolloutSnapshot {
-		if !rolloutRead {
-			rollout = readReleaseRollout(ctx, project, policy, token, transport)
-			rolloutRead = true
-		}
-		return rollout
-	}
 	for _, recovery := range policy.Recovery {
 		var snapshot *operations.ProjectRolloutSnapshot
 		if recovery.RequireLiveThawProof {
@@ -385,8 +388,19 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 	}
 	recheckRollout := rolloutRead
 	if policy.RequireRolloutCoverage {
-		report.RolloutCoverage = verifyReleaseRollout(currentRollout(), policy.Cases, verifiedOperations, coveredPreflight)
+		report.RolloutCoverage = verifyReleaseRollout(currentRollout(), policy.Cases, verifiedOperations, coveredPreflight, policy.RequireExactRolloutCoverage)
 		report.Passed = report.Passed && report.RolloutCoverage.Passed
+	}
+	redfishDeliveryCheck{project: project, token: token, transport: transport}.
+		verify(ctx, archive, policy, bundle.RedfishEventDeliveries, &report)
+	recheckBindings := func() {
+		if report.Passed {
+			report.PreflightBindingSnapshotIssue = inventoryReads.recheck(rollout)
+			report.Passed = report.PreflightBindingSnapshotIssue == ""
+		}
+	}
+	if policy.RequireExactRolloutCoverage {
+		recheckBindings()
 	}
 	if report.Passed && recheckRollout && rollout != nil {
 		latest := readReleaseRollout(ctx, project, policy, token, transport)
@@ -395,6 +409,8 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 			report.RolloutSnapshotIssue = "rollout_snapshot_unverified"
 		case !sameReleaseRollout(rollout, latest):
 			report.RolloutSnapshotIssue = "rollout_snapshot_changed"
+		case policy.RequireExactRolloutCoverage && !latest.AsOf.After(rollout.AsOf):
+			report.RolloutSnapshotIssue = "rollout_snapshot_not_advanced"
 		}
 		report.Passed = report.RolloutSnapshotIssue == ""
 		if report.Passed {
@@ -409,12 +425,9 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 			}
 		}
 	}
-	if report.Passed {
-		report.PreflightBindingSnapshotIssue = inventoryReads.recheck(rollout)
-		report.Passed = report.PreflightBindingSnapshotIssue == ""
+	if !policy.RequireExactRolloutCoverage {
+		recheckBindings()
 	}
-	redfishDeliveryCheck{project: project, token: token, transport: transport}.
-		verify(ctx, archive, policy, bundle.RedfishEventDeliveries, &report)
 	if revisionCheck != nil {
 		verified := revisionCheck.verified()
 		report.APIRevisionVerified = &verified
