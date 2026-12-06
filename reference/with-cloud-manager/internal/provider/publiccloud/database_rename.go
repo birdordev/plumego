@@ -79,19 +79,19 @@ func databaseReady(product, status string) bool {
 }
 
 func (c *Client) renameTencentDatabase(ctx context.Context, region string, change provider.DatabaseRename) (string, error) {
-	service, version, idField := "cdb", "2017-03-20", "InstanceId"
+	service, idField := "cdb", "InstanceId"
 	switch change.Product {
 	case provider.TencentPostgreSQL:
-		service, version, idField = "postgres", "2017-03-12", "DBInstanceId"
+		service, idField = "postgres", "DBInstanceId"
 	case provider.TencentSQLServer:
-		service, version = "sqlserver", "2018-03-28"
+		service = "sqlserver"
 	}
 	body, err := json.Marshal(map[string]string{idField: change.ID, "InstanceName": change.Name})
 	if err != nil {
 		return "", err
 	}
 	var result struct{ RequestId string }
-	if err := c.tencent(ctx, service, region, "ModifyDBInstanceName", version, body, &result); err != nil {
+	if err := c.tencent(ctx, service, region, "ModifyDBInstanceName", change.APIVersion(), body, &result); err != nil {
 		return "", err
 	}
 	if !resourceID.MatchString(result.RequestId) {
@@ -103,7 +103,7 @@ func (c *Client) renameTencentDatabase(ctx context.Context, region string, chang
 func (c *Client) renameAlibabaDatabase(ctx context.Context, region string, change provider.DatabaseRename) (string, error) {
 	fields := url.Values{"DBInstanceId": {change.ID}, "DBInstanceDescription": {change.Name}}
 	var result struct{ Code, RequestId string }
-	if err := c.alibaba(ctx, alibabaRDSEndpoint(region), "ModifyDBInstanceDescription", "2014-08-15", fields, &result); err != nil {
+	if err := c.alibaba(ctx, alibabaRDSEndpoint(region), "ModifyDBInstanceDescription", change.APIVersion(), fields, &result); err != nil {
 		return "", err
 	}
 	if result.Code != "" {

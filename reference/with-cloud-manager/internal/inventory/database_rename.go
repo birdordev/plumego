@@ -13,6 +13,10 @@ func LockDatabaseScope(ctx context.Context, tx *sql.Tx, tenant, account, region 
 	return lockInventoryScope(ctx, tx, tenant, account, region, provider.DatabaseInstance)
 }
 
+func ReadDatabaseRenameObservationTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string) (MutationTarget, error) {
+	return resolveMutation(ctx, tx, actor, account, region, id, provider.DatabaseInstance, true, identity.View, false)
+}
+
 func DatabaseRenameTarget(ctx context.Context, tx *sql.Tx, target MutationTarget, id string) (name, product string, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT o.name,o.database_instance->>'product'
 		FROM cmp_inventory_objects AS o JOIN cmp_inventory_scopes AS s USING(scope_id)

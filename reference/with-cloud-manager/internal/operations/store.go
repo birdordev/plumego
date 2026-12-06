@@ -679,10 +679,9 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			op.DatabaseRecoveryIntent = &intent
 		}
 		if err == nil && op.Action == renameDatabaseInstance {
-			var intent DatabaseRenameView
-			if err := tx.QueryRowContext(ctx, `SELECT i.product,i.current_name,i.name,o.ownership_revision
-				FROM cmp_database_rename_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
-				WHERE operation_id=$1`, id).Scan(&intent.Product, &intent.CurrentName, &intent.Name, &intent.OwnershipRevision); err != nil {
+			intent := DatabaseRenameView{OwnershipRevision: ownershipRevision, CredentialRevision: destination.CredentialRevision}
+			if err := tx.QueryRowContext(ctx, `SELECT product,current_name,name FROM cmp_database_rename_intents WHERE operation_id=$1`, id).
+				Scan(&intent.Product, &intent.CurrentName, &intent.Name); err != nil {
 				return err
 			}
 			op.DatabaseRenameIntent = &intent

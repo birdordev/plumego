@@ -18,6 +18,23 @@ type DatabaseRenamer interface {
 	ObserveDatabaseRename(context.Context, Scope, DatabaseRename) (ActionResult, error)
 }
 
+func (change DatabaseRename) APIVersion() string {
+	switch change.Product {
+	case TencentCDB:
+		return "2017-03-20"
+	case TencentPostgreSQL:
+		return "2017-03-12"
+	case TencentSQLServer:
+		return "2018-03-28"
+	case AlibabaRDS:
+		return "2014-08-15"
+	case HuaweiRDS:
+		return "v3"
+	default:
+		return ""
+	}
+}
+
 var databaseRenameName = regexp.MustCompile(`^[A-Za-z\p{Han}][A-Za-z0-9_\p{Han}]{3,58}$`)
 
 func ValidDatabaseRenameName(name string) bool {

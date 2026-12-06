@@ -17,6 +17,7 @@ import (
 )
 
 const renameDatabaseInstance = "rename-database-instance"
+const DatabaseRenameObserved = "database_name_observed"
 
 type DatabaseRenameInput struct {
 	Account     string  `json:"account"`
@@ -27,10 +28,15 @@ type DatabaseRenameInput struct {
 }
 
 type DatabaseRenameView struct {
-	Product           string `json:"product"`
-	CurrentName       string `json:"current_name"`
-	Name              string `json:"name"`
-	OwnershipRevision int64  `json:"ownership_revision"`
+	Product            string `json:"product"`
+	CurrentName        string `json:"current_name"`
+	Name               string `json:"name"`
+	OwnershipRevision  int64  `json:"ownership_revision"`
+	CredentialRevision int64  `json:"credential_revision"`
+}
+
+func (v DatabaseRenameView) Change(assetID string) provider.DatabaseRename {
+	return provider.DatabaseRename{ID: assetID, Product: v.Product, CurrentName: v.CurrentName, Name: v.Name}
 }
 
 func MigrateDatabaseRenameEvents(ctx context.Context, db *sql.DB) error {
@@ -129,8 +135,7 @@ func (s Store) processDatabaseRename(ctx context.Context, task mq.Task, w work, 
 }
 
 func (s Store) confirmDatabaseRename(ctx context.Context, task mq.Task, w work) error {
-	const reason = "database_name_observed"
-	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: DatabaseRenameObserved}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockDatabaseScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -142,7 +147,7 @@ func (s Store) confirmDatabaseRename(ctx context.Context, task mq.Task, w work) 
 		if err := inventory.RecordObservedAssetName(ctx, tx, scopeID, change.ID, change.CurrentName, change.Name); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", DatabaseRenameObserved, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)

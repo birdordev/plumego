@@ -15,6 +15,7 @@ import (
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
@@ -27,6 +28,7 @@ const (
 	databaseRenameActor    = "fixture-database-rename-operator"
 	databaseRenameReviewer = "fixture-database-rename-reviewer"
 	databaseRenameBase     = "/v1/tenants/tenant/projects/"
+	databaseRenameRevision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
 
 func managedRenameConfirmationFault(t *testing.T, db *sql.DB, transport http.RoundTripper, writes *atomic.Int32) (operations.Store, http.RoundTripper, func(string)) {
@@ -115,12 +117,15 @@ func testPublicCloudDatabaseRename(t *testing.T, f *databaseRenameFixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := httptest.NewTLSServer(app)
+	local := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(models.BuildRevisionHeader, databaseRenameRevision)
+		app.ServeHTTP(w, r)
+	}))
 	t.Cleanup(local.Close)
 	store, assets := operations.NewStore(db), inventory.NewStore(db)
 	var enabled atomic.Bool
 	workerStore, workerTransport, assertRecovered := managedRenameConfirmationFault(t, db, transport, &f.writes)
-	startDatabaseRenameWorker(t, workerStore, f, workerTransport, &enabled)
+	startDatabaseRenameWorker(t, workerStore.WithDispatchRevision(databaseRenameRevision), f, workerTransport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	payload := func(current, desired string) []byte {
 		t.Helper()
@@ -233,6 +238,7 @@ func testPublicCloudDatabaseRename(t *testing.T, f *databaseRenameFixture) {
 	if _, _, err := assets.ScanPage(ctx, claimed, staleAssetDiscovery{item: provider.Object{ID: f.id, Name: "original_name"}}); !errors.Is(err, inventory.ErrStale) {
 		t.Fatalf("older inventory scan could publish: %v", err)
 	}
+	checkDatabaseRenameEvidence(t, db, local, f, transport, first, "")
 
 	f.dropReply.Store(true)
 	f.mismatchAfterWrite.Store(true)
@@ -259,11 +265,12 @@ func testPublicCloudDatabaseRename(t *testing.T, f *databaseRenameFixture) {
 	f.wrongTarget.Store(false)
 	enabled.Store(false)
 	retryNameChangeObservation(t, store, scope, databaseRenameReviewer, second.ID)
-	wait(second, "succeeded")
+	second = wait(second, "succeeded")
 	if f.writes.Load() != 2 {
 		t.Fatalf("observation recovery repeated the mutation: %d", f.writes.Load())
 	}
 	assertDatabaseRenamePublished(t, db, f, second.ID)
+	checkDatabaseRenameEvidence(t, db, local, f, transport, second, first.ID)
 	list, err := store.List(ctx, databaseRenameActor, scope, operations.Query{Kind: provider.DatabaseInstance, Limit: 10})
 	if err != nil || len(list.Items) != 5 {
 		t.Fatalf("database filter did not return the five submissions: %+v, err=%v", list, err)

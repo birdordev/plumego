@@ -13,7 +13,7 @@ import (
 
 func (c *Client) renameHuaweiDatabase(ctx context.Context, region string, change provider.DatabaseRename) (string, error) {
 	endpoint := url.URL{Scheme: "https", Host: "rds." + region + ".myhuaweicloud.com",
-		Path: "/v3/" + c.profile.ProjectID + "/instances/" + change.ID + "/name"}
+		Path: "/" + change.APIVersion() + "/" + c.profile.ProjectID + "/instances/" + change.ID + "/name"}
 	return c.putHuaweiResourceName(ctx, endpoint, change.Name, http.StatusOK)
 }
 

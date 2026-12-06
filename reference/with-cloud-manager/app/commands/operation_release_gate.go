@@ -237,6 +237,11 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 				issues = append(issues, issue)
 			}
 		}
+		if len(issues) == 0 && c.DatabaseRename != nil {
+			if issue := releaseDatabaseRenameEvidenceIssue(archive, policy, c, entry, verified); issue != "" {
+				issues = append(issues, issue)
+			}
+		}
 		if len(issues) == 0 && entry.WorkloadIsolation != nil {
 			isolation = verifyReleaseWorkloadIsolation(ctx, archive, base, project, token, transport, policy, c, *entry.WorkloadIsolation)
 			if !isolation.Passed {
@@ -554,6 +559,7 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 	var last operations.OperationEvent
 	var workloadPendingApproval, workloadApproved operations.OperationEvent
 	requireHPABlock := c.WorkloadScale != nil && c.WorkloadScale.RequireHPABlock
+	settingObservation := c.LoadBalancerTLS != nil || c.BucketSetting != nil || c.DatabaseRename != nil
 	var readback releaseReceiptLossReadback
 	var dispatches int
 	var dispatchRevision string
@@ -585,14 +591,14 @@ func verifyReleaseOperationEvents(ctx context.Context, target *url.URL, policy o
 				!event.RecordedAt.Before(verified.dispatchEvent.RecordedAt) {
 				verified.resizeObservingEvent = event
 			}
-			if (c.LoadBalancerTLS != nil || c.BucketSetting != nil) && event.Status == "observing" && verified.settingObservingEvent.Sequence == 0 {
+			if settingObservation && event.Status == "observing" && verified.settingObservingEvent.Sequence == 0 {
 				verified.settingObservingEvent = event
 			}
 			if (c.WorkloadScale != nil || requiresWorkloadRestartEvidence(c)) &&
 				event.Status == "queued" && last.Status == "awaiting_approval" && !event.RecordedAt.Before(last.RecordedAt) {
 				workloadPendingApproval, workloadApproved = last, event
 			}
-			if (requiresCronJobSuspensionEvidence(c) || requiresNodeDrainEvidence(c) || requiresNodeSchedulingEvidence(c) || requiresRedfishChangeEvidence(c) || c.InstanceResize != nil || c.LoadBalancerTLS != nil || c.BucketSetting != nil) &&
+			if (requiresCronJobSuspensionEvidence(c) || requiresNodeDrainEvidence(c) || requiresNodeSchedulingEvidence(c) || requiresRedfishChangeEvidence(c) || c.InstanceResize != nil || settingObservation) &&
 				event.Status == "queued" && last.Status == "awaiting_approval" &&
 				!event.RecordedAt.Before(last.RecordedAt) {
 				verified.approvalEvent = event

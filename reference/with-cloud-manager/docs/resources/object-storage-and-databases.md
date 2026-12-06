@@ -537,7 +537,7 @@ Worker 实时核对源实例、恢复窗口或备份资格，以及目标规格�
 
 | 厂商 | 执行与观测权限 |
 |---|---|
-| 腾讯云 | 按产品使用 `ModifyDBInstanceName` 和对应的 `DescribeDBInstances`。[MySQL](https://www.tencentcloud.com/document/product/236/15877) · [PostgreSQL](https://www.tencentcloud.com/document/product/409/18101) · [SQL Server](https://intl.cloud.tencent.com/pt/document/product/238/32104) |
+| 腾讯云 | 按产品使用 `ModifyDBInstanceName` 和对应的 `DescribeDBInstances`。[MySQL](https://www.tencentcloud.com/document/product/236/15877) · [PostgreSQL](https://www.tencentcloud.com/document/product/409/18101) · [SQL Server](https://www-sg.tencentcloud.com/ind/document/api/238/32104) |
 | 阿里云 | 使用 `rds:ModifyDBInstanceDescription` 和 `rds:DescribeDBInstances`。[改名接口](https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-modifydbinstancedescription) |
 | 华为云 | 使用 IAM 项目内的 `UpdateInstanceName` 和实例列表权限。[改名接口](https://support.huaweicloud.com/api-rds/rds_05_0005.html) |
 
@@ -551,6 +551,8 @@ JSON
 ```
 
 `202` 表示已登记待审批操作，`Location` 指向项目操作详情。`database_rename_intent` 保留厂商产品、原名称、新名称和归属版本。独立审批及适用的外部工单通过后，Worker 点查同一 ID 并核对当前名称和可操作状态，然后登记发送，至多提交一次。厂商 API 受理、回执丢失和目标返回异常都通过只读点查收敛。观察到同一实例在可操作状态下具有期望名称后，事务同时更新资产、操作终态、审计与发件箱。对账未确认时保留资产变更预约，由独立审批人通过 `operations retry-observation` 恢复观测。
+
+改名成功后可执行 `verify-database-rename` 采集只读报告，绑定项目操作账本、实例及厂商当前显示名。操作详情中 `database_rename_intent.credential_revision` 提供受理时的凭据代次。 [托管数据库改名发布验收](../acceptance/database-rename.md)
 
 ## 托管缓存盘点
 
