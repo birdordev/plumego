@@ -53,9 +53,9 @@ func RunDatabaseBackupEvidence(parent context.Context, store operations.Store, p
 	scope := provider.Scope{Provider: target.Binding.Provider, RemoteIdentity: target.Binding.RemoteIdentity, Region: target.Region, Kind: provider.DatabaseInstance}
 	status, backupID, readErr := client.ObserveDatabaseBackup(ctx, scope, target.Change, target.Lifecycle.Dispatch.RecordedAt, target.Receipt)
 	intent := target.Intent.DatabaseBackupEvidenceIntent
-	report := operations.DatabaseBackupEvidenceReport{Version: operations.DatabaseBackupEvidenceVersion, Tenant: project.Tenant, Project: project.Project,
+	report := operations.ManagedBackupEvidenceReport{Version: operations.ManagedBackupEvidenceVersion, Tenant: project.Tenant, Project: project.Project,
 		Operation: operation, Provider: scope.Provider, ProviderAPIVersion: intent.APIVersion(scope.Provider, target.AssetID),
-		Account: target.Account, Region: target.Region, AssetID: target.AssetID, Intent: intent, Lifecycle: target.Lifecycle,
+		Account: target.Account, Region: target.Region, AssetID: target.AssetID, DatabaseBackup: &intent, Lifecycle: target.Lifecycle,
 		BuildRevision: models.CurrentBuildRevision(), StartedAt: started, CheckedAt: time.Now().UTC()}
 	var failure *provider.Failure
 	switch {

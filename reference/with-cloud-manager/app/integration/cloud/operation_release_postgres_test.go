@@ -132,7 +132,8 @@ type workloadIsolationReleaseFixture struct {
 type operationReleaseFixtureOptions struct {
 	Capacity                   *capacityReleaseFixture
 	ManagedRename              *operations.ManagedRenameEvidenceReport
-	DatabaseBackup             *operations.DatabaseBackupEvidenceReport
+	DatabaseBackup             *operations.ManagedBackupEvidenceReport
+	CacheBackup                *operations.ManagedBackupEvidenceReport
 	RequireRollout             bool
 	RequireExactRollout        bool
 	WorkloadIsolation          *workloadIsolationReleaseFixture
@@ -173,6 +174,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	}
 	if options.DatabaseBackup != nil {
 		providerAPIVersion = options.DatabaseBackup.ProviderAPIVersion
+	}
+	if options.CacheBackup != nil {
+		providerAPIVersion = options.CacheBackup.ProviderAPIVersion
 	}
 	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -222,7 +226,18 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		approvedCase["database_backup"] = struct {
 			operations.DatabaseBackupEvidenceIntent
 			Receipt string `json:"receipt"`
-		}{options.DatabaseBackup.Intent, receipt}
+		}{*options.DatabaseBackup.DatabaseBackup, receipt}
+	}
+	if options.CacheBackup != nil {
+		approvedCase["target"] = releaseTargetFixture{AssetID: op.AssetID, ResourceKind: op.ResourceKind}
+		receipt := "native"
+		if op.ProviderRequestID == "" {
+			receipt = "absent"
+		}
+		approvedCase["cache_backup"] = struct {
+			operations.CacheBackupEvidenceIntent
+			Receipt string `json:"receipt"`
+		}{*options.CacheBackup.CacheBackup, receipt}
 	}
 	if options.RequireReceiptLossReadback {
 		approvedCase["require_receipt_loss_readback"] = true
@@ -248,7 +263,7 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	if options.RequireExactRollout {
 		approved["require_exact_rollout_coverage"], approved["require_worker_revision"] = true, true
 	}
-	if options.ManagedRename != nil || options.DatabaseBackup != nil {
+	if options.ManagedRename != nil || options.DatabaseBackup != nil || options.CacheBackup != nil {
 		approved["require_api_revision"], approved["require_worker_revision"] = true, true
 	}
 	if options.WorkloadIsolation != nil {
@@ -337,6 +352,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	}
 	if options.DatabaseBackup != nil {
 		signedCase["raw_result"] = artifact("database-backup.json", marshal(options.DatabaseBackup))
+	}
+	if options.CacheBackup != nil {
+		signedCase["raw_result"] = artifact("cache-backup.json", marshal(options.CacheBackup))
 	}
 	if isolation := options.WorkloadIsolation; isolation != nil {
 		signedCase["workload_isolation"] = map[string]any{

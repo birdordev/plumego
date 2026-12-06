@@ -32,6 +32,35 @@ func ValidCacheBackupSource(vendor, id string) bool {
 	}
 }
 
+func CacheBackupProduct(vendor string) string {
+	switch vendor {
+	case HuaweiECS:
+		return HuaweiDCS
+	case TencentCVM:
+		return TencentRedis
+	case AlibabaECS:
+		return AlibabaTair
+	default:
+		return ""
+	}
+}
+
+func CacheBackupAPIVersion(vendor, id string) string {
+	if !ValidCacheBackupSource(vendor, id) {
+		return ""
+	}
+	switch vendor {
+	case HuaweiECS:
+		return "v2"
+	case TencentCVM:
+		return "2018-04-12"
+	case AlibabaECS:
+		return "2015-01-01"
+	default:
+		return ""
+	}
+}
+
 func ValidCacheBackupID(vendor, id string) bool {
 	switch vendor {
 	case HuaweiECS:

@@ -601,6 +601,8 @@ cloud-manager assets cache-backups TENANT PROJECT CACHE_ID --account ACCOUNT --r
 
 每次采集前后核对实例身份和产品。只有完整、无重复的结果才替换上一份快照，最多保留 5,000 条。限流、异常分页、实例变化或凭据轮换会阻止对应结果发布。停用账号或轮换凭据后会撤下旧快照。备份名、备注、下载链接、连接信息和原始厂商响应均在适配器中丢弃。恢复资格只反映厂商元数据，实际恢复需另行验证。
 
+手动缓存备份成功后，运行 `verify-cache-backup` 可独立只读核对账本确认的备份或分片文件集合。操作详情返回该备份受理时的凭据和归属代次，签名发布门禁用它们核对批准范围。 [三云缓存备份发布验收](../acceptance/cache-backup.md)
+
 ## 缓存备份覆盖和告警
 
 执行 `cloud-manager migrate` 应用 `0270_cache_protection`，再升级 API、盘点控制器和告警进程。控制台「治理 → 缓存备份覆盖」、项目 API `GET /v1/tenants/{tenant}/projects/{project}/governance/cache-protection` 和 CLI 使用同一项目授权及报告。

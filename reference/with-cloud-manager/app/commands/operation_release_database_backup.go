@@ -3,7 +3,6 @@ package commands
 import (
 	"time"
 
-	"with-cloud-manager/app/models"
 	"with-cloud-manager/internal/operations"
 	"with-cloud-manager/internal/provider"
 )
@@ -44,22 +43,14 @@ func releaseDatabaseBackupEvidenceIssue(archive releaseArchive, policy operation
 		!receipt.Matches(c.Provider, intent.Engine, intent.BackupID) {
 		return "database_backup_receipt_unverified"
 	}
-	var report operations.DatabaseBackupEvidenceReport
-	data, ok := archive.readVerifiedWithin(entry.RawResult, 64<<10)
-	if !ok || !models.DecodeUniqueJSONObject(data, &report, true) || report.Version != operations.DatabaseBackupEvidenceVersion {
-		return "database_backup_artifact_unverified"
+	report, issue := readReleaseManagedBackupReport(archive, policy, c, entry, verified, "database_backup_", time.Minute)
+	if issue != "" {
+		return issue
 	}
-	if report.BuildRevision != policy.Revision || report.ProviderAPIVersion != c.ProviderAPIVersion {
-		return "database_backup_version_unverified"
-	}
-	if report.Tenant != policy.Tenant || report.Project != policy.Project || report.Operation != op.ID || report.Provider != c.Provider ||
-		report.Account != c.Account || report.Region != c.Region || report.AssetID != op.AssetID || report.Intent != intent.DatabaseBackupEvidenceIntent {
+	if report.DatabaseBackup == nil || *report.DatabaseBackup != intent.DatabaseBackupEvidenceIntent || report.CacheBackup != nil || !report.ReadbackExpiresAt.IsZero() {
 		return "database_backup_evidence_target_mismatch"
 	}
-	if !releaseEventsMatch(report.Lifecycle, verified) || report.StartedAt.Before(policy.From) ||
-		report.StartedAt.Before(verified.terminalEvent.RecordedAt) || report.CheckedAt.Before(report.StartedAt) ||
-		report.CheckedAt.After(policy.Until) || report.CheckedAt.Sub(report.StartedAt) > time.Minute ||
-		report.CheckedAt.Sub(verified.dispatchEvent.RecordedAt) > provider.DatabaseBackupWindow {
+	if report.CheckedAt.Sub(verified.dispatchEvent.RecordedAt) > provider.DatabaseBackupWindow {
 		return "database_backup_evidence_window_unverified"
 	}
 	if !report.Passed || report.Failure != "" || report.BackupFingerprint != intent.EvidenceFingerprint(op.ProviderRequestID) {

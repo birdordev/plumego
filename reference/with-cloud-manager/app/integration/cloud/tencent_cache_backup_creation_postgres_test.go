@@ -46,8 +46,7 @@ func testTencentCacheBackupCreation(t *testing.T, checkSendGuard bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := httptest.NewTLSServer(api)
-	t.Cleanup(local.Close)
+	local := managedBackupEvidenceAPI(t, api)
 	store := operations.NewStore(db)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	input := operations.CacheBackupInput{Account: fixture.vendor, Region: fixture.region, AssetID: fixture.id}
@@ -78,7 +77,8 @@ func testTencentCacheBackupCreation(t *testing.T, checkSendGuard bool) {
 		t.Fatalf("queued backup could not be canceled: %+v %v", canceled, err)
 	}
 	var enabled atomic.Bool
-	startCacheBackupWorker(t, store, fixture.cacheRenameFixture, cloudFixtureTransport{endpoint, remote.Client().Transport}, &enabled)
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
+	startCacheBackupWorker(t, store.WithDispatchRevision(managedBackupEvidenceRevision), fixture.cacheRenameFixture, transport, &enabled)
 	disabled := submit("disabled")
 	approve(disabled)
 	if op := wait(disabled, "failed"); op.OutcomeReason != "cache_backup_disabled" || fixture.backupWrites.Load() != 0 {
@@ -103,6 +103,7 @@ func testTencentCacheBackupCreation(t *testing.T, checkSendGuard bool) {
 		t.Fatal("backup completed without exact task and full-page readback")
 	}
 	checkTencentCacheBackupSettlement(t, db, first.ID)
+	checkCacheBackupReleaseEvidence(t, db, local, fixture.cacheRenameFixture, transport, first, fixture.backupWrites.Load)
 
 	fixture.wrongTask.Store(true)
 	wrong := submit("wrong-task-instance")
@@ -140,6 +141,7 @@ func testTencentCacheBackupCreation(t *testing.T, checkSendGuard bool) {
 	if fixture.backupWrites.Load() != 3 || fixture.taskReads.Load() != readsBeforeLoss {
 		t.Fatal("reconciliation replayed the write or queried a guessed task ID")
 	}
+	checkCacheBackupReleaseEvidence(t, db, local, fixture.cacheRenameFixture, transport, lost, fixture.backupWrites.Load)
 }
 
 func checkTencentCacheBackupQueue(t *testing.T, db *sql.DB, id string) {

@@ -17,7 +17,7 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseBackup(t *testing.T) {
 	for _, tc := range []struct {
 		name, issue  string
 		editPolicy   func(*operationReleaseCase)
-		editEvidence func(*operations.DatabaseBackupEvidenceReport)
+		editEvidence func(*operations.ManagedBackupEvidenceReport)
 		editOnline   func(*operations.DatabaseBackupView)
 	}{
 		{name: "绑定备份和原生回执"},
@@ -27,9 +27,9 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseBackup(t *testing.T) {
 		{name: "批准凭据代次错配", issue: "database_backup_intent_mismatch", editPolicy: func(c *operationReleaseCase) { c.DatabaseBackup.CredentialRevision++ }},
 		{name: "备份任务回执不完整", issue: "database_backup_receipt_unverified", editOnline: func(v *operations.DatabaseBackupView) { v.ProviderJobID = "" }},
 		{name: "账本中的备份集被替换", issue: "database_backup_readback_unverified", editOnline: func(v *operations.DatabaseBackupView) { v.BackupID = "456" }},
-		{name: "厂商读回的备份集错配", issue: "database_backup_readback_unverified", editEvidence: func(e *operations.DatabaseBackupEvidenceReport) { e.BackupFingerprint = strings.Repeat("b", 64) }},
-		{name: "结案前采证", issue: "database_backup_evidence_window_unverified", editEvidence: func(e *operations.DatabaseBackupEvidenceReport) { e.StartedAt = e.Lifecycle.Dispatch.RecordedAt }},
-		{name: "另一个操作的报告", issue: "database_backup_evidence_target_mismatch", editEvidence: func(e *operations.DatabaseBackupEvidenceReport) { e.Operation = "another-operation" }},
+		{name: "厂商读回的备份集错配", issue: "database_backup_readback_unverified", editEvidence: func(e *operations.ManagedBackupEvidenceReport) { e.BackupFingerprint = strings.Repeat("b", 64) }},
+		{name: "结案前采证", issue: "database_backup_evidence_window_unverified", editEvidence: func(e *operations.ManagedBackupEvidenceReport) { e.StartedAt = e.Lifecycle.Dispatch.RecordedAt }},
+		{name: "另一个操作的报告", issue: "database_backup_evidence_target_mismatch", editEvidence: func(e *operations.ManagedBackupEvidenceReport) { e.Operation = "another-operation" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -58,9 +58,9 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseBackup(t *testing.T) {
 			for i := range events {
 				events[i].CursorFingerprint = events[i].CursorFingerprintFor(entry.Operation)
 			}
-			report := operations.DatabaseBackupEvidenceReport{Version: operations.DatabaseBackupEvidenceVersion, Tenant: f.policy.Tenant,
+			report := operations.ManagedBackupEvidenceReport{Version: operations.ManagedBackupEvidenceVersion, Tenant: f.policy.Tenant,
 				Project: f.policy.Project, Operation: entry.Operation, Provider: c.Provider, ProviderAPIVersion: c.ProviderAPIVersion,
-				Account: c.Account, Region: c.Region, AssetID: asset, Intent: intent.DatabaseBackupEvidenceIntent,
+				Account: c.Account, Region: c.Region, AssetID: asset, DatabaseBackup: &intent.DatabaseBackupEvidenceIntent,
 				BackupFingerprint: intent.EvidenceFingerprint(entry.ProviderRequestID),
 				Lifecycle:         operations.OperationEvidenceLifecycle{Approval: events[1], Dispatch: events[2], Complete: events[4]},
 				BuildRevision:     f.policy.Revision, StartedAt: completed.Add(time.Second), CheckedAt: completed.Add(2 * time.Second), Passed: true}

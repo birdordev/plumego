@@ -7,14 +7,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
-	"time"
 
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/inventory"
 	"with-cloud-manager/internal/provider"
 )
-
-const DatabaseBackupEvidenceVersion = 1
 
 type DatabaseBackupEvidenceIntent struct {
 	Engine             string `json:"engine"`
@@ -54,26 +51,6 @@ func (t DatabaseBackupEvidenceTarget) Matches(other DatabaseBackupEvidenceTarget
 	left, right := t.Lifecycle, other.Lifecycle
 	t.Lifecycle, other.Lifecycle = OperationEvidenceLifecycle{}, OperationEvidenceLifecycle{}
 	return t == other && left.SameEvents(right)
-}
-
-type DatabaseBackupEvidenceReport struct {
-	Version            int                          `json:"version"`
-	Tenant             string                       `json:"tenant"`
-	Project            string                       `json:"project"`
-	Operation          string                       `json:"operation_id"`
-	Provider           string                       `json:"provider"`
-	ProviderAPIVersion string                       `json:"provider_api_version"`
-	Account            string                       `json:"account"`
-	Region             string                       `json:"region"`
-	AssetID            string                       `json:"asset_id"`
-	Intent             DatabaseBackupEvidenceIntent `json:"database_backup"`
-	BackupFingerprint  string                       `json:"backup_fingerprint,omitempty"`
-	Lifecycle          OperationEvidenceLifecycle   `json:"lifecycle"`
-	BuildRevision      string                       `json:"build_revision"`
-	StartedAt          time.Time                    `json:"started_at"`
-	CheckedAt          time.Time                    `json:"checked_at"`
-	Failure            provider.FailureKind         `json:"failure,omitempty"`
-	Passed             bool                         `json:"passed"`
 }
 
 func (s Store) ReadDatabaseBackupEvidenceTarget(ctx context.Context, token string, project identity.Scope, id string) (DatabaseBackupEvidenceTarget, error) {

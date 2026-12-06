@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"with-cloud-manager/app/routers"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
 	"with-cloud-manager/internal/operations"
@@ -74,7 +75,7 @@ func TestAcceptanceAlibabaCacheBackupCheckpointRecovery(t *testing.T) {
 	if _, err := store.Approve(ctx, cacheRenameReviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
 		t.Fatal(err)
 	}
-	stop := startCacheBackupWorker(t, store, fixture.cacheRenameFixture, transport, &enabled)
+	stop := startCacheBackupWorker(t, store.WithDispatchRevision(managedBackupEvidenceRevision), fixture.cacheRenameFixture, transport, &enabled)
 	waitAlibabaCacheBackupCheckpoint(t, db, op.ID, boundary)
 	stop()
 	if counts[boundary].Load() != 1 || fixture.backupWrites.Load() != 1 {
@@ -83,7 +84,7 @@ func TestAcceptanceAlibabaCacheBackupCheckpointRecovery(t *testing.T) {
 	alterAlibabaCacheBackupCheckpoints(t, db, op.ID, fixture.jobs)
 	throttled.Store(false)
 	enabled.Store(false)
-	stop = startCacheBackupWorker(t, store, fixture.cacheRenameFixture, transport, &enabled)
+	stop = startCacheBackupWorker(t, store.WithDispatchRevision(managedBackupEvidenceRevision), fixture.cacheRenameFixture, transport, &enabled)
 	op = waitAlibabaCacheBackupCheckpointSuccess(t, db, store, scope, op.ID)
 	stop()
 	if op.ProviderRequestID != alibabaBackupRequestID || op.OutcomeReason != "cache_backup_observed" || op.CacheBackupIntent == nil ||
@@ -107,6 +108,25 @@ func TestAcceptanceAlibabaCacheBackupCheckpointRecovery(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_alibaba_cache_backup_checkpoints WHERE operation_id=$1`, op.ID).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("terminal operation retained %d checkpoints: %v", remaining, err)
 	}
+	api, err := routers.NewAPI(db, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := managedBackupEvidenceAPI(t, api)
+	checkCacheBackupReleaseEvidence(t, db, local, fixture.cacheRenameFixture, transport, op, fixture.backupWrites.Load)
+	for i := range counts {
+		want := int32(2)
+		if i < 3 || i == boundary {
+			want++
+		}
+		if counts[i].Load() != want {
+			t.Fatalf("采证未重新读取任务 %d，实际读取=%d，期望=%d", i, counts[i].Load(), want)
+		}
+	}
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM cmp_alibaba_cache_backup_checkpoints WHERE operation_id=$1`, op.ID).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("采证重新写入了检查点，数量=%d，错误=%v", remaining, err)
+	}
+
 }
 
 func waitAlibabaCacheBackupCheckpoint(t *testing.T, db *sql.DB, id string, prefix int) {

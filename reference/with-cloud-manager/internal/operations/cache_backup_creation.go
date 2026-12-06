@@ -22,6 +22,7 @@ const CacheBackupCreationMigration = "0271_cache_backup_creation"
 const TencentCacheBackupMigration = "0272_tencent_cache_backup_creation"
 const AlibabaCacheBackupMigration = "0273_alibaba_cache_backup_creation"
 const createCacheBackup = "create-cache-backup"
+const CacheBackupObserved = "cache_backup_observed"
 const cacheBackupTopic = "cmp.cache-backup.v1"
 const tencentCacheBackupTopic = "cmp.cache-backup.tencent.v1"
 const alibabaCacheBackupTopic = "cmp.cache-backup.alibaba.v1"
@@ -33,10 +34,11 @@ type CacheBackupInput struct {
 }
 
 type CacheBackupView struct {
-	BackupID          string   `json:"backup_id,omitempty"`
-	BackupFileIDs     []string `json:"backup_file_ids,omitempty"`
-	ProviderJobIDs    []string `json:"provider_job_ids,omitempty"`
-	OwnershipRevision int64    `json:"ownership_revision"`
+	BackupID        string   `json:"backup_id,omitempty"`
+	BackupFileIDs   []string `json:"backup_file_ids,omitempty"`
+	ProviderJobIDs  []string `json:"provider_job_ids,omitempty"`
+	ProviderVariant string   `json:"provider_variant,omitempty"`
+	CacheBackupEvidenceIntent
 }
 
 func MigrateCacheBackupCreation(ctx context.Context, db *sql.DB) error {
@@ -224,8 +226,7 @@ func (s Store) confirmCacheBackup(ctx context.Context, task mq.Task, w work, evi
 	if err != nil {
 		return err
 	}
-	const reason = "cache_backup_observed"
-	err = s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
+	err = s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: CacheBackupObserved}, func(ctx context.Context, tx *sql.Tx) error {
 		current := w
 		current.cacheBackupReceipt.JobIDs = nil
 		if err := checkCacheBackup(ctx, tx, &current); err != nil {
@@ -249,7 +250,7 @@ func (s Store) confirmCacheBackup(ctx context.Context, task mq.Task, w work, evi
 		} else if count != 1 {
 			return errCacheBackupEvidenceStale
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", CacheBackupObserved, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)

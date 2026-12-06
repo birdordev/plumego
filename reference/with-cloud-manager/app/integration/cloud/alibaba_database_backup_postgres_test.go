@@ -138,7 +138,7 @@ func checkAlibabaDatabaseManualBackup(t *testing.T, f *alibabaDatabaseBackupFixt
 	var enabled atomic.Bool
 	enabled.Store(true)
 	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
-	startAlibabaDatabaseBackupWorker(t, store.WithDispatchRevision(databaseBackupEvidenceRevision), f, transport, &enabled)
+	startAlibabaDatabaseBackupWorker(t, store.WithDispatchRevision(managedBackupEvidenceRevision), f, transport, &enabled)
 	f.mode.Store(alibabaBackupReplica)
 	replica := submit("project", "replica", `"1"`, http.StatusAccepted)
 	if _, err := store.Approve(ctx, recoveryActor, scope, replica.ID, operations.Approval{Decision: "approve"}); !errors.Is(err, identity.ErrForbidden) {
@@ -150,7 +150,7 @@ func checkAlibabaDatabaseManualBackup(t *testing.T, f *alibabaDatabaseBackupFixt
 	}
 	f.mode.Store(alibabaBackupWrongJob)
 
-	local := databaseBackupEvidenceAPI(t, app)
+	local := managedBackupEvidenceAPI(t, app)
 	var output bytes.Buffer
 	if err := commands.RunOperationsClient(ctx, []string{"create-database-backup", "tenant", "project", "--idempotency-key", "first", "--if-match", "1"},
 		local.URL, recoveryActor, bytes.NewReader(payload), &output, local.Client().Transport); err != nil {

@@ -46,9 +46,10 @@ func validCacheBackupEvidence(w work, evidence provider.CacheBackupEvidence) boo
 func readCacheBackupIntent(ctx context.Context, tx *sql.Tx, id string) (*CacheBackupView, error) {
 	var intent CacheBackupView
 	var jobs, files []byte
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(i.backup_id,''),to_jsonb(i.provider_job_ids),to_jsonb(i.backup_file_ids),o.ownership_revision
+	var vendor string
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(i.backup_id,''),to_jsonb(i.provider_job_ids),to_jsonb(i.backup_file_ids),i.provider_variant,i.provider,o.ownership_revision,o.credential_revision
 		FROM cmp_cache_backup_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
-		WHERE operation_id=$1`, id).Scan(&intent.BackupID, &jobs, &files, &intent.OwnershipRevision)
+		WHERE operation_id=$1`, id).Scan(&intent.BackupID, &jobs, &files, &intent.ProviderVariant, &vendor, &intent.OwnershipRevision, &intent.CredentialRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -58,5 +59,6 @@ func readCacheBackupIntent(ctx context.Context, tx *sql.Tx, id string) (*CacheBa
 	if err := json.Unmarshal(files, &intent.BackupFileIDs); err != nil {
 		return nil, err
 	}
+	intent.Product = provider.CacheBackupProduct(vendor)
 	return &intent, nil
 }

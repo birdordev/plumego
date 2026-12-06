@@ -23,12 +23,12 @@ import (
 	"with-cloud-manager/internal/provider/publiccloud"
 )
 
-const databaseBackupEvidenceRevision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const managedBackupEvidenceRevision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-func databaseBackupEvidenceAPI(t *testing.T, api http.Handler) *httptest.Server {
+func managedBackupEvidenceAPI(t *testing.T, api http.Handler) *httptest.Server {
 	t.Helper()
 	local := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(models.BuildRevisionHeader, databaseBackupEvidenceRevision)
+		w.Header().Set(models.BuildRevisionHeader, managedBackupEvidenceRevision)
 		api.ServeHTTP(w, r)
 	}))
 	t.Cleanup(local.Close)
@@ -79,12 +79,12 @@ func checkDatabaseBackupEvidence(t *testing.T, db *sql.DB, server *httptest.Serv
 		}
 		return response, err
 	})
-	run := func(project identity.Scope, token string) (operations.DatabaseBackupEvidenceReport, int, error) {
+	run := func(project identity.Scope, token string) (operations.ManagedBackupEvidenceReport, int, error) {
 		t.Helper()
 		before := calls
 		var output bytes.Buffer
 		err := cloud.RunDatabaseBackupEvidence(ctx, operations.NewStore(db), project, token, op.ID, manifest, readOnly, &output)
-		var report operations.DatabaseBackupEvidenceReport
+		var report operations.ManagedBackupEvidenceReport
 		if output.Len() != 0 && json.Unmarshal(output.Bytes(), &report) != nil {
 			t.Fatal("数据库备份采证未返回有效 JSON")
 		}
@@ -99,12 +99,12 @@ func checkDatabaseBackupEvidence(t *testing.T, db *sql.DB, server *httptest.Serv
 	beforeWrites := writes()
 	report, _, err := run(scope, recoveryActor)
 	if err != nil || !report.Passed || report.AssetID != op.AssetID || report.Account != op.Account ||
-		report.Intent != op.DatabaseBackupIntent.DatabaseBackupEvidenceIntent ||
+		(report.DatabaseBackup == nil || *report.DatabaseBackup != op.DatabaseBackupIntent.DatabaseBackupEvidenceIntent) ||
 		report.BackupFingerprint != op.DatabaseBackupIntent.EvidenceFingerprint(op.ProviderRequestID) ||
 		!report.Lifecycle.Valid(op.ID) || reads == 0 || writes() != beforeWrites {
 		t.Fatalf("数据库备份采证未绑定厂商只读结果：%+v %v", report, err)
 	}
-	verifyDatabaseBackupEvidenceRelease(t, db, server, f.vendor, op, report)
+	verifyManagedBackupEvidenceRelease(t, db, server, f.vendor, recoveryActor, op, report)
 	if f.vendor != provider.HuaweiECS || op.DatabaseBackupIntent.Engine != "mysql" || op.ProviderRequestID != "" {
 		return
 	}
@@ -150,8 +150,8 @@ func allowedDatabaseBackupEvidenceRead(req *http.Request) bool {
 	return false
 }
 
-func verifyDatabaseBackupEvidenceRelease(t *testing.T, db *sql.DB, server *httptest.Server, vendor string, op operations.Operation,
-	report operations.DatabaseBackupEvidenceReport,
+func verifyManagedBackupEvidenceRelease(t *testing.T, db *sql.DB, server *httptest.Server, vendor, token string, op operations.Operation,
+	report operations.ManagedBackupEvidenceReport,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -160,24 +160,27 @@ func verifyDatabaseBackupEvidenceRelease(t *testing.T, db *sql.DB, server *httpt
 		t.Fatal(err)
 	}
 	// 测试程序没有候选构建元数据。其余证据来自真实账本与厂商夹具。
-	report.BuildRevision = databaseBackupEvidenceRevision
-	args, draft, key := operationReleaseFixtureWithReviewKey(t, server.URL, vendor, op, op.CreatedAt, until,
-		operationReleaseFixtureOptions{DatabaseBackup: &report})
+	report.BuildRevision = managedBackupEvidenceRevision
+	options := operationReleaseFixtureOptions{DatabaseBackup: &report}
+	if op.ResourceKind == provider.CacheInstance {
+		options = operationReleaseFixtureOptions{CacheBackup: &report}
+	}
+	args, draft, key := operationReleaseFixtureWithReviewKey(t, server.URL, vendor, op, op.CreatedAt, until, options)
 	var prepared bytes.Buffer
 	prepareArgs := append([]string{"prepare-release-evidence"}, args[1:len(args)-2]...)
-	if err := commands.RunOperationsClient(ctx, prepareArgs, server.URL, recoveryActor, bytes.NewReader(draft), &prepared,
+	if err := commands.RunOperationsClient(ctx, prepareArgs, server.URL, token, bytes.NewReader(draft), &prepared,
 		server.Client().Transport); err != nil {
-		t.Fatalf("数据库备份待签验收失败：%v", err)
+		t.Fatalf("托管备份待签验收失败：%v", err)
 	}
 	if err := os.WriteFile(args[len(args)-1], ed25519.Sign(key, prepared.Bytes()), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var verified bytes.Buffer
-	err := commands.RunOperationsClient(ctx, args, server.URL, recoveryActor, &prepared, &verified, server.Client().Transport)
+	err := commands.RunOperationsClient(ctx, args, server.URL, token, &prepared, &verified, server.Client().Transport)
 	var result struct {
 		Passed bool `json:"passed"`
 	}
 	if json.Unmarshal(verified.Bytes(), &result) != nil || err != nil || !result.Passed {
-		t.Fatalf("数据库备份签名验收失败：%s %v", &verified, err)
+		t.Fatalf("托管备份签名验收失败：%s %v", &verified, err)
 	}
 }

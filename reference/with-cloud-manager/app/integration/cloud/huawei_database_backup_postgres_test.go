@@ -141,7 +141,7 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 		t.Fatalf("queued backup was not canceled: %v", err)
 	}
 	var enabled atomic.Bool
-	startHuaweiDatabaseBackupWorker(t, store.WithDispatchRevision(databaseBackupEvidenceRevision), f, transport, &enabled)
+	startHuaweiDatabaseBackupWorker(t, store.WithDispatchRevision(managedBackupEvidenceRevision), f, transport, &enabled)
 
 	disabled := submit("project", "disabled", `"1"`, http.StatusAccepted)
 	if _, err := store.Approve(ctx, recoveryActor, scope, disabled.ID, operations.Approval{Decision: "approve"}); !errors.Is(err, identity.ErrForbidden) {
@@ -160,7 +160,7 @@ func checkHuaweiDatabaseManualBackup(t *testing.T, f *huaweiDatabaseBackupFixtur
 	}
 	f.replica.Store(false)
 
-	local := databaseBackupEvidenceAPI(t, app)
+	local := managedBackupEvidenceAPI(t, app)
 	var output bytes.Buffer
 	if err := commands.RunOperationsClient(ctx, []string{"create-database-backup", "tenant", "project", "--idempotency-key", "first", "--if-match", "1"},
 		local.URL, recoveryActor, bytes.NewReader(payload), &output, local.Client().Transport); err != nil {

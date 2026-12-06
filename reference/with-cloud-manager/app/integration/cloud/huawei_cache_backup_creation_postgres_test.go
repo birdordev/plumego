@@ -50,11 +50,10 @@ func testHuaweiCacheBackupCreation(t *testing.T, checkSendGuard bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := httptest.NewTLSServer(api)
-	t.Cleanup(local.Close)
+	local := managedBackupEvidenceAPI(t, api)
 	store := operations.NewStore(db)
 	var enabled atomic.Bool
-	startCacheBackupWorker(t, store, fixture.cacheRenameFixture, transport, &enabled)
+	startCacheBackupWorker(t, store.WithDispatchRevision(managedBackupEvidenceRevision), fixture.cacheRenameFixture, transport, &enabled)
 
 	body, err := json.Marshal(operations.CacheBackupInput{Account: fixture.vendor, Region: fixture.region, AssetID: fixture.id})
 	if err != nil {
@@ -128,6 +127,7 @@ func testHuaweiCacheBackupCreation(t *testing.T, checkSendGuard bool) {
 		t.Fatalf("incorrect backup receipt or write count: %+v", first)
 	}
 	checkConfirmedCacheBackup(t, api, first, fixture)
+	checkCacheBackupReleaseEvidence(t, db, local, fixture.cacheRenameFixture, transport, first, fixture.writes.Load)
 
 	fixture.dropReply.Store(true)
 	fixture.ambiguous.Store(true)
@@ -147,6 +147,7 @@ func testHuaweiCacheBackupCreation(t *testing.T, checkSendGuard bool) {
 	retryNameChangeObservation(t, store, scope, cacheRenameReviewer, lost.ID)
 	lost = wait(lost, "succeeded")
 	checkConfirmedCacheBackup(t, api, lost, fixture)
+	checkCacheBackupReleaseEvidence(t, db, local, fixture.cacheRenameFixture, transport, lost, fixture.writes.Load)
 	if fixture.writes.Load() != 2 || lost.ProviderRequestID != "" {
 		t.Fatalf("read-only recovery repeated or invented a receipt: %+v", lost)
 	}

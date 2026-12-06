@@ -57,13 +57,13 @@ func testAlibabaCacheBackupCreation(t *testing.T, layout string, checkSendGuard 
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := httptest.NewTLSServer(api)
-	t.Cleanup(local.Close)
+	local := managedBackupEvidenceAPI(t, api)
 	store := operations.NewStore(db)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	input := operations.CacheBackupInput{Account: fixture.vendor, Region: fixture.region, AssetID: fixture.id}
 	var enabled atomic.Bool
-	startCacheBackupWorker(t, store, fixture.cacheRenameFixture, cloudFixtureTransport{endpoint, remote.Client().Transport}, &enabled)
+	transport := cloudFixtureTransport{endpoint, remote.Client().Transport}
+	startCacheBackupWorker(t, store.WithDispatchRevision(managedBackupEvidenceRevision), fixture.cacheRenameFixture, transport, &enabled)
 	approve := func(op operations.Operation) {
 		t.Helper()
 		if _, err := store.Approve(ctx, cacheRenameReviewer, scope, op.ID, operations.Approval{Decision: "approve"}); err != nil {
@@ -116,6 +116,7 @@ func testAlibabaCacheBackupCreation(t *testing.T, layout string, checkSendGuard 
 	if fixture.backupWrites.Load() != 1 || fixture.fileReads.Load() < 2 || (layout == "cloud-native" && fixture.clusterReads.Load() < 2) {
 		t.Fatal("read-only repair repeated the mutation or skipped vendor evidence")
 	}
+	checkCacheBackupReleaseEvidence(t, db, local, fixture.cacheRenameFixture, transport, op, fixture.backupWrites.Load)
 	if !classic {
 		return
 	}
