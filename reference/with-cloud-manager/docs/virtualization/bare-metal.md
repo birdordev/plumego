@@ -67,6 +67,8 @@ cloud-manager assets export TENANT PROJECT --kind bare-metal --account BMC_ACCOU
 
 启用裸金属盘点计划并部署告警控制器后，可从「项目告警」筛选「裸金属 CPU 健康」并查看受影响设备。 [CPU 告警与恢复条件](../operations/project-operations.md#项目告警)
 
+现场上线可用批准的装机清单逐台核对在位 CPU、健康门槛和故障插槽覆盖，并将只读报告交给签名发布门禁。 [处理器覆盖验收](../acceptance/inventory-and-capacity.md#redfish-处理器覆盖验收)
+
 ### 物理存储盘点
 
 升级盘点组件后，在站点的 Redfish 只读盘点配置中设置 `"inventory_storage": true`，然后重新盘点。手动盘点和定时控制器共用该选项。采集只读取当前物理系统关联的 Storage 集合和物理盘。支持存储子系统下的磁盘，以及该系统关联机箱下的磁盘。每系统最多读取 64 个存储子系统、4096 个不同的磁盘引用。空槽位不计入物理盘，多个子系统引用同一磁盘时只读取和计算一次。所有请求沿用站点的管理网、TLS、凭据及读取额度。跨来源链接、未绑定的机箱、分页不一致及读失败会使本轮盘点失败并保留原资产。 [DMTF 存储模型](https://redfish.dmtf.org/schemas/v1/Storage.json)

@@ -179,6 +179,7 @@ platform:
   redfish-hardware-inventory: project-scoped-processor-memory-and-health-summary-with-history-and-csv
   redfish-processor-socket-inventory: optional-system-bound-cpu-presence-and-health-with-reported-fault-sockets-history-and-csv
   redfish-processor-health-alerts: asset-bound-project-alerts-with-complete-cpu-coverage-and-summary-count-agreement-for-recovery
+  redfish-processor-preflight: signed-owner-bound-exact-system-and-cpu-roster-with-health-and-fault-socket-thresholds
   redfish-memory-module-inventory: optional-system-bound-slot-health-capacity-and-verified-fault-coordinates-with-project-history-and-csv
   redfish-memory-module-preflight: signed-owner-bound-exact-system-roster-with-per-system-capacity-health-and-optional-fault-location-coverage
   redfish-memory-module-alerts: asset-bound-project-alerts-with-complete-slot-and-health-coverage-for-recovery-and-signed-delivery

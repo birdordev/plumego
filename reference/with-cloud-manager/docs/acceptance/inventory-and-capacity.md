@@ -223,6 +223,31 @@ AWS 和 OpenStack 已纳管的实例可用 `governance inventory-sample --scope-
 
 用真实 BMC 连续采集两轮并保留批准清单、候选构建和签名结果。将库存中的故障坐标与现场插槽标识核对后再用于维护。
 
+#### Redfish 处理器覆盖验收
+
+在 Redfish 只读私有配置中启用 `inventory_processors`。在账号归属项目的版本 3 清单中，为 `bare-metal` 用例添加 `redfish_processors.systems`。按实际装机清单登记该 BMC 可见的全部物理设备。用例也可同时包含内存、机箱和温度门槛。
+
+```json
+{
+  "redfish_processors": {
+    "systems": [
+      {
+        "uuid": "10101010-2121-4343-8282-545454545454",
+        "expected_installed_cpus": 2,
+        "maximum_warning_cpus": 1,
+        "require_fault_sockets": true
+      }
+    ]
+  }
+}
+```
+
+`expected_installed_cpus` 支持 1 至 256。每台设备的实际在位 CPU 数必须等于批准值。BMC 若上报 `ProcessorSummary.Count`，该值也必须一致。全部在位 CPU 须有明确健康状态，且集合成员须全部完成分类。空插槽和 GPU 等其他处理器分别计数。`maximum_warning_cpus` 和 `maximum_critical_cpus` 各自默认 0，每项可设为 0 至批准的在位数量。启用 `require_fault_sockets` 后，每个批准门槛内的告警或严重故障须有可用插槽标签。
+
+执行 `cloud-manager preflight-cloud TENANT PROJECT < approved-redfish.json > redfish-preflight.json`。带 CPU 门槛的用例可批准至多 4096 个请求，包含身份核验、集合分页和会话注销。未批准 CPU 门槛的常规预检会跳过 `Processors`。配置未启用时报告 `redfish_processor_inventory_disabled`，清单或者覆盖不符时报告 `redfish_processor_coverage_unverified`。
+
+报告只保存系统 UUID 的 SHA-256 摘要和硬件计数。签名门禁按原批准清单重新检查设备集合、覆盖和故障门槛，以及主库中的当前账号归属和凭据代次。实际放量前，用现场 BMC 连续采集两轮并归档批准清单和验签结果。 [处理器资产与故障插槽](../virtualization/bare-metal.md#处理器插槽盘点)
+
 ### 自建 Kubernetes 和 K3s 的项目预检
 
 先登记和核验站点账号，再用 `CLOUD_MANAGER_CONTROLLER_PROFILES` 提供部署使用的私有配置映射。通过项目只读服务令牌执行版本 3 预检。清单固定站点、锚点 UID、完整 `gitVersion` 及允许采集的全部命名空间。`workload_probe` 支持 `list` 和 `watch`。`watch` 使用控制器的初次列举和订阅路径核对读权限。站点版本在工作负载读取前后各复核一次。 [Kubernetes 列举与订阅](https://kubernetes.io/docs/reference/using-api/api-concepts/#efficient-detection-of-changes)

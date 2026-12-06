@@ -45,6 +45,7 @@ type cloudPreflightCase struct {
 	RedfishChassis           *redfishChassisPreflightSpec     `json:"redfish_chassis,omitempty"`
 	RedfishTemperature       *redfishTemperaturePreflightSpec `json:"redfish_chassis_temperature,omitempty"`
 	RedfishMemory            *redfishMemoryPreflightSpec      `json:"redfish_memory,omitempty"`
+	RedfishProcessors        *redfishProcessorPreflightSpec   `json:"redfish_processors,omitempty"`
 }
 
 func (c cloudPreflightCase) profileKey() string {
@@ -55,8 +56,8 @@ func (c cloudPreflightCase) profileKey() string {
 }
 
 func (c cloudPreflightCase) requestLimit() int {
-	if c.Provider == provider.Redfish && c.RedfishMemory != nil {
-		// 每台系统的内存集合单独分页，并逐槽位读取成员。
+	if c.Provider == provider.Redfish && (c.RedfishMemory != nil || c.RedfishProcessors != nil) {
+		// 逐系统读取内存或处理器集合及各自的成员。
 		return 4096
 	}
 	if c.Provider == provider.KubernetesSite {
@@ -85,6 +86,7 @@ type cloudPreflightResult struct {
 	RedfishChassis      *redfishChassisPreflightResult     `json:"redfish_chassis,omitempty"`
 	RedfishTemperature  *redfishChassisPreflightResult     `json:"redfish_chassis_temperature,omitempty"`
 	RedfishMemory       *redfishMemoryPreflightResult      `json:"redfish_memory,omitempty"`
+	RedfishProcessors   *redfishProcessorPreflightResult   `json:"redfish_processors,omitempty"`
 }
 
 type cloudPreflightReport struct {
@@ -226,6 +228,7 @@ func readCloudPreflightManifest(payload []byte) (cloudPreflightManifest, error) 
 		global := c.Kind == provider.DNSZone || c.Kind == provider.ObjectBucket
 		if !validPreflightProviderScope(c) || !c.validKubernetesScope(manifest.Version) || !c.validRedfishChassisScope(manifest.Version) ||
 			!c.validRedfishTemperatureScope(manifest.Version) || !c.validRedfishMemoryScope(manifest.Version) ||
+			!c.validRedfishProcessorScope(manifest.Version) ||
 			!models.ValidRequestSegment(c.Name) || !models.ValidRequestSegment(c.Region) ||
 			!releaseIdentifier(c.ExpectedIdentity) || !c.Kind.Valid() ||
 			global != (c.Region == provider.DNSGlobalScope) || c.MaxRequests < 2 || c.MaxRequests > c.requestLimit() ||
@@ -326,6 +329,9 @@ func checkCloudPreflight(ctx context.Context, selected preflightProfile, c cloud
 	if result.Issue == "" && !redfishMemoryPreflightVerified(c.RedfishMemory, result.RedfishMemory, result.Objects) {
 		result.Issue = "redfish_memory_coverage_unverified"
 	}
+	if result.Issue == "" && !redfishProcessorPreflightVerified(c.RedfishProcessors, result.RedfishProcessors, result.Objects) {
+		result.Issue = "redfish_processor_coverage_unverified"
+	}
 	result.Passed = result.Completed && result.Issue == ""
 	return result
 }
@@ -342,6 +348,10 @@ func probeCloudInventoryPreflight(ctx context.Context, selected preflightProfile
 	if c.RedfishMemory != nil && !selected.redfish.InventoryMemory {
 		return "redfish_memory_inventory_disabled"
 	}
+	if c.RedfishProcessors != nil && !selected.redfish.InventoryProcessors {
+		return "redfish_processor_inventory_disabled"
+	}
+	selected.redfish.InventoryProcessors = c.RedfishProcessors != nil
 	client, closeClient, err := selected.connect(ctx, c, transport, budget)
 	var issue string
 	if err != nil {
@@ -370,6 +380,7 @@ func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope pr
 	cursors := make(map[[sha256.Size]byte]struct{})
 	var chassis, temperature redfishChassisPreflightResult
 	memory := newRedfishMemoryPreflightCollector(entry.RedfishMemory)
+	processors := newRedfishProcessorPreflightCollector(entry.RedfishProcessors)
 	for cursor := ""; ; {
 		if err := ctx.Err(); err != nil {
 			return preflightIssue(err)
@@ -384,7 +395,7 @@ func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope pr
 		result.Pages++
 		for _, item := range page.Objects {
 			key := sha256.Sum256([]byte(item.ID))
-			if entry.RedfishChassis != nil || entry.RedfishTemperature != nil || entry.RedfishMemory != nil {
+			if entry.hasRedfishHardwareProbes() {
 				if _, duplicate := objects[key]; duplicate {
 					return string(provider.InvalidResponse)
 				}
@@ -396,6 +407,7 @@ func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope pr
 				temperature.observeTemperature(entry.RedfishTemperature, item)
 			}
 			memory.observe(item)
+			processors.observe(item)
 			objects[key] = struct{}{}
 		}
 		result.Objects = len(objects)
@@ -411,6 +423,7 @@ func scanCloudPreflight(ctx context.Context, source provider.Discovery, scope pr
 				result.RedfishTemperature = &temperature
 			}
 			result.RedfishMemory = memory.completed()
+			result.RedfishProcessors = processors.completed()
 			return ""
 		}
 		next := sha256.Sum256([]byte(page.Next))

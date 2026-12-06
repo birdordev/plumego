@@ -14,12 +14,13 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
-func checkSignedRedfishMemoryPreflight(t *testing.T, db *sql.DB, scope identity.Scope, token string, f *releaseGateFixture,
+func checkSignedRedfishComponentPreflight(t *testing.T, db *sql.DB, scope identity.Scope, token string, f *releaseGateFixture,
 	wire func(*http.Request, any) (int, any),
 ) {
 	t.Helper()
-	bmc, entry, source := newSitePreflightFixture(t, provider.Redfish, "session memory")
-	entry.Account, entry.MaxRequests, entry.RedfishMemory = "rack", 11, fixtureRedfishMemorySpec()
+	bmc, entry, source := newSitePreflightFixture(t, provider.Redfish, "session processors and memory")
+	entry.Account, entry.MaxRequests, entry.RedfishMemory = "rack", 15, fixtureRedfishMemorySpec()
+	entry.RedfishProcessors = fixtureRedfishProcessorSpec()
 	var profile cloud.RedfishProfile
 	if err := cloud.LoadPrivateProfile(source, &profile); err != nil {
 		t.Fatal(err)
@@ -28,7 +29,7 @@ func checkSignedRedfishMemoryPreflight(t *testing.T, db *sql.DB, scope identity.
 		WHERE tenant_id=$1 AND account_id=$2`, scope.Tenant, entry.Account).Scan(&profile.CredentialRevision); err != nil {
 		t.Fatal(err)
 	}
-	path := writeReleaseFixture(t, t.TempDir(), "redfish-memory.json", marshalReleasePreflightFixture(t, profile))
+	path := writeReleaseFixture(t, t.TempDir(), "redfish-components.json", marshalReleasePreflightFixture(t, profile))
 	getenv := preflightControllerProfiles(t, map[string]string{entry.CredentialRef: path})
 	manifest := marshalReleasePreflightFixture(t, cloudPreflightManifest{
 		Version: 3, Tenant: scope.Tenant, Project: scope.Project, Cases: []cloudPreflightCase{entry},
@@ -46,15 +47,16 @@ func checkSignedRedfishMemoryPreflight(t *testing.T, db *sql.DB, scope identity.
 		var report cloudPreflightReport
 		passed := wantIssue == ""
 		if json.Unmarshal(output.Bytes(), &report) != nil || report.BindingIssue != wantIssue || report.Passed != passed || (err == nil) != passed {
-			t.Fatalf("unexpected memory collection: %v %s", err, &output)
+			t.Fatalf("unexpected hardware component collection: %v %s", err, &output)
 		}
-		if strings.Contains(output.String(), fixtureRedfishSystemOne) || strings.Contains(output.String(), "private-dimm-serial") {
-			t.Fatal("memory collection exposed source identifiers")
+		if strings.Contains(output.String(), fixtureRedfishSystemOne) || strings.Contains(output.String(), "private-dimm-serial") ||
+			strings.Contains(output.String(), "private CPU socket") || strings.Contains(output.String(), "private-processor-serial") {
+			t.Fatal("component collection exposed source identifiers")
 		}
 		return report
 	}
 	if rejected := collect("account_binding_unverified", nil); len(rejected.Cases) != 0 || bmc.requests.Load() != 0 {
-		t.Fatal("shared-project token reached Redfish memory inventory")
+		t.Fatal("shared-project token reached Redfish component inventory")
 	}
 	setOwner := func(project string) {
 		t.Helper()
@@ -73,7 +75,7 @@ func checkSignedRedfishMemoryPreflight(t *testing.T, db *sql.DB, scope identity.
 		writeInventoryPreflightArchive(t, f, manifest, report)
 		result, err := f.run(t, server, nil, nil)
 		if (err == nil) != (wantIssue == "") || len(result.CloudPreflight) != 1 || result.CloudPreflight[0].Issue != wantIssue {
-			t.Fatalf("unexpected release validation for memory evidence: %+v %v", result, err)
+			t.Fatalf("unexpected release validation for component evidence: %+v %v", result, err)
 		}
 	}
 	verify("")
@@ -107,6 +109,7 @@ func checkSignedRedfishMemoryPreflight(t *testing.T, db *sql.DB, scope identity.
 			evidence.LocatedFaults = located
 		}
 	}
+	checkSignedRedfishProcessorCases(t, &report.Cases[0], verify)
 	verify("")
 	reads := 0
 	binding := &cloudPreflightBindingSource{scope: scope, read: func(ctx context.Context, accounts []string) (identity.CloudAccountBindingSnapshot, error) {
@@ -117,7 +120,48 @@ func checkSignedRedfishMemoryPreflight(t *testing.T, db *sql.DB, scope identity.
 		return admin.ReadCloudAccountBindings(ctx, token, scope, accounts)
 	}}
 	if changed := collect("account_binding_changed", binding); reads != 2 || changed.Binding != nil || len(changed.Cases) != 0 {
-		t.Fatal("account transfer did not invalidate memory coverage evidence")
+		t.Fatal("account transfer did not invalidate component coverage evidence")
 	}
 	verify("cloud_preflight_account_bindings_unverified")
+}
+
+func checkSignedRedfishProcessorCases(t *testing.T, actual *cloudPreflightResult, verify func(string)) {
+	t.Helper()
+	const unverified = "cloud_preflight_cases_unverified"
+	processors := actual.RedfishProcessors
+	if processors == nil || len(processors.Systems) != 2 {
+		t.Fatal("处理器证据未覆盖批准的两台设备")
+	}
+	first, second := processors.Systems[0], processors.Systems[1]
+	for _, broken := range []*redfishProcessorPreflightResult{
+		nil,
+		{Systems: []redfishProcessorSystemObservation{first}},
+		{Systems: []redfishProcessorSystemObservation{first, first}},
+		{Systems: []redfishProcessorSystemObservation{first, {SystemSHA256: second.SystemSHA256}}},
+		{Systems: []redfishProcessorSystemObservation{first, {
+			SystemSHA256: releaseSHA256([]byte("unapproved-system")), Processors: second.Processors,
+		}}},
+	} {
+		actual.RedfishProcessors = broken
+		verify(unverified)
+	}
+	actual.RedfishProcessors = processors
+	for _, row := range processors.Systems {
+		p := row.Processors
+		original := *p
+		p.SummaryCount = new(p.Installed + 1)
+		verify(unverified)
+		*p = original
+		p.Other++
+		verify(unverified)
+		*p = original
+		p.Installed++
+		verify(unverified)
+		*p = original
+		if p.Warning > 0 {
+			p.LocatedFaults = 0
+			verify(unverified)
+			*p = original
+		}
+	}
 }
