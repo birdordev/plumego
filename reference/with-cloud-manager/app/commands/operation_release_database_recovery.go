@@ -13,7 +13,8 @@ const databaseRecoveryReleaseAction = "recover-database-instance"
 
 type releaseDatabaseRecoveryCase struct {
 	operations.DatabaseRecoveryEvidenceIntent
-	Receipt string `json:"receipt"`
+	Receipt string                          `json:"receipt"`
+	Data    releaseDatabaseRecoveryDataCase `json:"data"`
 }
 
 func validReleaseDatabaseRecoveryCase(policy operationReleasePolicy, c operationReleaseCase) bool {
@@ -23,7 +24,7 @@ func validReleaseDatabaseRecoveryCase(policy operationReleasePolicy, c operation
 	}
 	if intent == nil || c.Target == nil || c.Target.ResourceKind != provider.DatabaseInstance || c.Target.VolumeID != "" ||
 		!policy.RequireAPIRevision || !policy.RequireWorkerRevision || !releaseIdentifier(intent.TargetRegion) ||
-		!validReleaseHex(intent.SpecSHA256, sha256.Size) {
+		!validReleaseHex(intent.SpecSHA256, sha256.Size) || !intent.Data.valid(policy) {
 		return false
 	}
 	if intent.TargetRegion != c.Region && (c.Provider != provider.TencentCVM || intent.Engine != "sqlserver") {
@@ -76,5 +77,5 @@ func releaseDatabaseRecoveryEvidenceIssue(archive releaseArchive, policy operati
 	if !report.Passed || report.Failure != "" || report.ReadbackFingerprint != approved.ReadbackFingerprint(op.ProviderRequestID) {
 		return "database_recovery_readback_unverified"
 	}
-	return ""
+	return releaseDatabaseRecoveryDataIssue(archive, policy, approved.Data, entry, op, report)
 }

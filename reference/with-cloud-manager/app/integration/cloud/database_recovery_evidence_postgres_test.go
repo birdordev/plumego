@@ -88,12 +88,13 @@ func checkDatabaseRecoveryEvidence(t *testing.T, db *sql.DB, config publiccloud.
 		t.Fatal(err)
 	}
 	server := managedBackupEvidenceAPI(t, api)
+	report.BuildRevision = managedBackupEvidenceRevision
+	fixture := captureDatabaseRecoveryFixtureData(t, db, op, report)
 	var until time.Time
 	if err := db.QueryRowContext(ctx, "SELECT clock_timestamp()").Scan(&until); err != nil {
 		t.Fatal(err)
 	}
-	report.BuildRevision = managedBackupEvidenceRevision
-	verifyCollectedOperationRelease(t, server, binding.Provider, recoveryActor, op, until, operationReleaseFixtureOptions{DatabaseRecovery: &report})
+	verifyCollectedOperationRelease(t, server, binding.Provider, recoveryActor, op, until, operationReleaseFixtureOptions{DatabaseRecovery: &fixture})
 	if binding.Provider != provider.HuaweiECS || report.Intent.Engine != "mysql" {
 		return
 	}

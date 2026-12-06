@@ -20,7 +20,8 @@ cloud-manager verify-database-recovery TENANT PROJECT OPERATION_ID > database-re
 | `database_recovery.spec_sha256` | 采证中的恢复意图摘要，包含已选择的备份、恢复点和放置参数。 |
 | `database_recovery.ownership_revision`、`credential_revision`、`target_ownership_revision` | 源归属版本、凭据代次和目标归属版本。 |
 | `database_recovery.receipt` | 常规路径使用 `native`。腾讯云 MySQL 时间点恢复经原生关联证据完成只读结案时可使用 `absent`。 |
+| `database_recovery.data` | 预先登记的数据基线、恢复点、恢复点后标记摘要及数据见证公钥。 [数据见证流程](database-recovery-data.md) |
 
 腾讯云 MySQL、PostgreSQL 和 SQL Server 分别绑定 `2017-03-20`、`2017-03-12` 和 `2018-03-28`。阿里云 RDS 绑定 `2014-08-15`，华为云 RDS 绑定 `v3`。既有成功用例须加入对应策略字段并重新采证。 [签名发布流程](release.md#目标环境操作发布证据)
 
-真实沙箱演练还应连接隔离目标，核对应用数据、备份点或恢复点、网络访问和恢复耗时。采证报告覆盖控制面终态与恢复对象。 [数据库恢复操作](../resources/object-storage-and-databases.md)
+成功用例还须归档隔离目标的数据见证及其独立签名。真实沙箱演练记录所选样本的恢复结果、隔离网络访问和恢复耗时。 [数据库恢复操作](../resources/object-storage-and-databases.md)

@@ -133,7 +133,7 @@ type operationReleaseFixtureOptions struct {
 	Capacity                   *capacityReleaseFixture
 	ManagedRename              *operations.ManagedRenameEvidenceReport
 	DatabaseBackup             *operations.ManagedBackupEvidenceReport
-	DatabaseRecovery           *operations.DatabaseRecoveryEvidenceReport
+	DatabaseRecovery           *databaseRecoveryReleaseFixture
 	CacheBackup                *operations.ManagedBackupEvidenceReport
 	RequireRollout             bool
 	RequireExactRollout        bool
@@ -202,7 +202,7 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		providerAPIVersion = options.DatabaseBackup.ProviderAPIVersion
 	}
 	if options.DatabaseRecovery != nil {
-		providerAPIVersion = options.DatabaseRecovery.ProviderAPIVersion
+		providerAPIVersion = options.DatabaseRecovery.Control.ProviderAPIVersion
 	}
 	if options.CacheBackup != nil {
 		providerAPIVersion = options.CacheBackup.ProviderAPIVersion
@@ -265,8 +265,10 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		}
 		approvedCase["database_recovery"] = struct {
 			operations.DatabaseRecoveryEvidenceIntent
-			Receipt string `json:"receipt"`
-		}{options.DatabaseRecovery.Intent, receipt}
+			Receipt string         `json:"receipt"`
+			Data    map[string]any `json:"data"`
+		}{options.DatabaseRecovery.Control.Intent, receipt,
+			map[string]any{"plan": options.DatabaseRecovery.Plan, "witness_public_key": options.DatabaseRecovery.Witness}}
 	}
 	if options.CacheBackup != nil {
 		approvedCase["target"] = releaseTargetFixture{AssetID: op.AssetID, ResourceKind: op.ResourceKind}
@@ -394,7 +396,11 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		signedCase["raw_result"] = artifact("database-backup.json", marshal(options.DatabaseBackup))
 	}
 	if options.DatabaseRecovery != nil {
-		signedCase["raw_result"] = artifact("database-recovery.json", marshal(options.DatabaseRecovery))
+		signedCase["raw_result"] = artifact("database-recovery.json", options.DatabaseRecovery.Raw)
+		signedCase["database_recovery_data"] = map[string]any{
+			"evidence":  artifact("database-recovery-data.json", options.DatabaseRecovery.Evidence),
+			"signature": artifact("database-recovery-data.sig", options.DatabaseRecovery.Signed),
+		}
 	}
 	if options.CacheBackup != nil {
 		signedCase["raw_result"] = artifact("cache-backup.json", marshal(options.CacheBackup))

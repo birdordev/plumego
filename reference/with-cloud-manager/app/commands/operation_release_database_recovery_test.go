@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"crypto/ed25519"
+	"encoding/hex"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,6 +23,11 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 		editPolicy    func(*operationReleaseCase)
 		editEvidence  func(*operations.DatabaseRecoveryEvidenceReport)
 		editOnline    func(*operations.DatabaseRecoveryView)
+		editData      func(*models.DatabaseRecoveryDataEvidence)
+		omitData      bool
+		badSignature  bool
+		sharedSigner  bool
+		wrongCut      bool
 	}{
 		{name: "原生回执和目标读回"},
 		{name: "时间点恢复丢失回执", absentReceipt: true},
@@ -34,6 +41,14 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 		{name: "另一个操作的报告", issue: "database_recovery_evidence_target_mismatch", editEvidence: func(e *operations.DatabaseRecoveryEvidenceReport) { e.Operation = "another-operation" }},
 		{name: "结案前采证", issue: "database_recovery_evidence_window_unverified", editEvidence: func(e *operations.DatabaseRecoveryEvidenceReport) { e.StartedAt = e.Lifecycle.Dispatch.RecordedAt }},
 		{name: "读回摘要错配", issue: "database_recovery_readback_unverified", editEvidence: func(e *operations.DatabaseRecoveryEvidenceReport) { e.ReadbackFingerprint = strings.Repeat("b", 64) }},
+		{name: "缺少数据见证", issue: "policy", omitData: true},
+		{name: "数据见证与发布使用同一签名者", issue: "policy", sharedSigner: true},
+		{name: "数据见证签名错误", issue: "database_recovery_data_signature_unverified", badSignature: true},
+		{name: "数据见证错配控制面报告", issue: "database_recovery_data_target_mismatch", editData: func(e *models.DatabaseRecoveryDataEvidence) { e.ControlPlaneSHA256 = strings.Repeat("b", 64) }},
+		{name: "数据见证使用另一份基线", issue: "database_recovery_data_target_mismatch", editData: func(e *models.DatabaseRecoveryDataEvidence) { e.Plan.Baseline.SHA256 = strings.Repeat("b", 64) }},
+		{name: "派发后才提交恢复点后标记", issue: "database_recovery_data_timeline_unverified", editData: func(e *models.DatabaseRecoveryDataEvidence) { e.PostCutCommittedAt = e.TargetCapturedAt }},
+		{name: "结案前读取目标", issue: "database_recovery_data_timeline_unverified", editData: func(e *models.DatabaseRecoveryDataEvidence) { e.TargetCapturedAt = e.Plan.RecoveryPoint }},
+		{name: "批准及见证恢复点与账本错配", issue: "database_recovery_data_timeline_unverified", wrongCut: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -51,6 +66,10 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 			}}
 			if tc.fromBackup {
 				view.RestoreTime, view.BackupID = time.Time{}, "123"
+			}
+			cut := view.RestoreTime
+			if cut.IsZero() {
+				cut = f.policy.From.Add(-time.Hour)
 			}
 			hash, err := operations.DatabaseRecoverySpecSHA256(view.DatabaseRecovery)
 			if err != nil {
@@ -81,6 +100,21 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 				Account: c.Account, Region: c.Region, AssetID: asset, Intent: intent, ReadbackFingerprint: intent.ReadbackFingerprint(entry.ProviderRequestID),
 				Lifecycle:     operations.OperationEvidenceLifecycle{Approval: events[1], Dispatch: events[2], Complete: events[4]},
 				BuildRevision: f.policy.Revision, StartedAt: completed.Add(time.Second), CheckedAt: completed.Add(2 * time.Second), Passed: true}
+			witnessKey, witnessSigner, err := ed25519.GenerateKey(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan := models.DatabaseRecoveryDataPlan{
+				Baseline:      models.DatabaseRecoveryDataBaseline{RunID: strings.Repeat("9", 32), SHA256: strings.Repeat("a", 64), Rows: 2, CapturedAt: cut.Add(-time.Second)},
+				RecoveryPoint: cut, PostCutSHA256: strings.Repeat("c", 64),
+			}
+			if tc.wrongCut {
+				plan.RecoveryPoint = cut.Add(-time.Millisecond)
+			}
+			c.DatabaseRecovery.Data = releaseDatabaseRecoveryDataCase{Plan: plan, WitnessPublicKey: hex.EncodeToString(witnessKey)}
+			if tc.sharedSigner {
+				c.DatabaseRecovery.Data.WitnessPublicKey = f.policy.ReviewerPublicKey
+			}
 			if tc.editPolicy != nil {
 				tc.editPolicy(c)
 			}
@@ -93,6 +127,28 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 			raw := marshalReleasePreflightFixture(t, report)
 			entry.RawResult.SHA256 = releaseSHA256(raw)
 			writeReleaseFixture(t, f.root, entry.RawResult.Path, raw)
+			if !tc.omitData {
+				checkedAt := completed.Add(3 * time.Second)
+				data := models.DatabaseRecoveryDataEvidence{
+					Version: models.DatabaseRecoveryDataVersion, OperationID: entry.Operation, TargetID: intent.TargetID,
+					Plan: plan, ControlPlaneSHA256: entry.RawResult.SHA256, PostCutCommittedAt: cut.Add(time.Second),
+					SourceCapturedAt: created, TargetCapturedAt: completed, CheckedAt: checkedAt,
+				}
+				if tc.editData != nil {
+					tc.editData(&data)
+				}
+				payload := marshalReleasePreflightFixture(t, data)
+				signature := ed25519.Sign(witnessSigner, payload)
+				if tc.badSignature {
+					signature[0] ^= 1
+				}
+				writeReleaseFixture(t, f.root, "data.json", payload)
+				writeReleaseFixture(t, f.root, "data.sig", signature)
+				entry.DatabaseRecoveryData = &releaseDatabaseRecoveryDataArchive{
+					Evidence:  releaseArtifact{Path: "data.json", SHA256: releaseSHA256(payload)},
+					Signature: releaseArtifact{Path: "data.sig", SHA256: releaseSHA256(signature)},
+				}
+			}
 			server := serveReleaseFixture(t, f, func(_ *http.Request, data any) (int, any) {
 				switch response := data.(type) {
 				case operations.Operation:

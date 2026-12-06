@@ -45,6 +45,12 @@ func releaseCaseArtifacts(record *operationEvidenceRecord) []releaseCaseArtifact
 		{role: "raw_result", ref: &record.RawResult, unique: true},
 		{role: "rollback", ref: &record.Rollback},
 	}
+	if a := record.DatabaseRecoveryData; a != nil {
+		files = append(files,
+			releaseCaseArtifact{role: "database_recovery_data", ref: &a.Evidence, unique: true},
+			releaseCaseArtifact{role: "database_recovery_data_signature", ref: &a.Signature, unique: true},
+		)
+	}
 	if a := record.WorkloadIsolation; a != nil {
 		files = append(files,
 			releaseCaseArtifact{role: "workload_isolation_manifest", ref: &a.Manifest},
