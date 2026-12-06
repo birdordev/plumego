@@ -2,19 +2,16 @@ package cloudtest
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	cloudmanager "with-cloud-manager/app"
-	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/services/cloud"
 	"with-cloud-manager/internal/identity"
@@ -165,22 +162,5 @@ func verifyManagedBackupEvidenceRelease(t *testing.T, db *sql.DB, server *httpte
 	if op.ResourceKind == provider.CacheInstance {
 		options = operationReleaseFixtureOptions{CacheBackup: &report}
 	}
-	args, draft, key := operationReleaseFixtureWithReviewKey(t, server.URL, vendor, op, op.CreatedAt, until, options)
-	var prepared bytes.Buffer
-	prepareArgs := append([]string{"prepare-release-evidence"}, args[1:len(args)-2]...)
-	if err := commands.RunOperationsClient(ctx, prepareArgs, server.URL, token, bytes.NewReader(draft), &prepared,
-		server.Client().Transport); err != nil {
-		t.Fatalf("托管备份待签验收失败：%v", err)
-	}
-	if err := os.WriteFile(args[len(args)-1], ed25519.Sign(key, prepared.Bytes()), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var verified bytes.Buffer
-	err := commands.RunOperationsClient(ctx, args, server.URL, token, &prepared, &verified, server.Client().Transport)
-	var result struct {
-		Passed bool `json:"passed"`
-	}
-	if json.Unmarshal(verified.Bytes(), &result) != nil || err != nil || !result.Passed {
-		t.Fatalf("托管备份签名验收失败：%s %v", &verified, err)
-	}
+	verifyCollectedOperationRelease(t, server, vendor, token, op, until, options)
 }

@@ -206,6 +206,7 @@ func checkTencentDatabaseRecovery(t *testing.T, fromBackup bool, guard databaseR
 			t.Fatal("operation output exposed native verification data")
 		}
 	}
+	checkDatabaseRecoveryEvidence(t, db, cfg, transport, lost, f.writes.Load)
 }
 
 func seedTencentDatabaseRecovery(t *testing.T, db *sql.DB, f *databaseFixture, placement provider.DatabaseRecoveryPlacement, engine, version string) {

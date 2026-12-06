@@ -32,6 +32,7 @@ const TencentSQLServerRegionalRecoveryMigration = "0296_tencent_sqlserver_region
 const TencentSQLServerRegionalPointRecoveryMigration = "0297_tencent_sqlserver_regional_point_recovery"
 const TencentSQLServerRegionalFileRecoveryMigration = "0298_tencent_sqlserver_regional_file_recovery"
 const recoverDatabaseInstance = "recover-database-instance"
+const DatabaseRecoveryObserved = "database_recovery_observed"
 const databaseRecoveryBackupTopic = "cmp.database-recovery.backup.v1"
 const huaweiDatabaseRecoveryTopic = "cmp.database-recovery.huawei.v1"
 const tencentPostgresRecoveryTopic = "cmp.database-recovery.tencent-postgresql.v1"
@@ -345,7 +346,7 @@ func (s Store) processDatabaseRecovery(ctx context.Context, task mq.Task, w work
 }
 
 func (s Store) confirmDatabaseRecovery(ctx context.Context, task mq.Task, w work, object provider.Object) error {
-	const reason = "database_recovery_observed"
+	const reason = DatabaseRecoveryObserved
 	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockDatabaseScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {

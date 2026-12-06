@@ -133,6 +133,7 @@ type operationReleaseFixtureOptions struct {
 	Capacity                   *capacityReleaseFixture
 	ManagedRename              *operations.ManagedRenameEvidenceReport
 	DatabaseBackup             *operations.ManagedBackupEvidenceReport
+	DatabaseRecovery           *operations.DatabaseRecoveryEvidenceReport
 	CacheBackup                *operations.ManagedBackupEvidenceReport
 	RequireRollout             bool
 	RequireExactRollout        bool
@@ -151,6 +152,31 @@ type releaseTargetFixture struct {
 	AssetID      string        `json:"asset_id"`
 	ResourceKind provider.Kind `json:"resource_kind"`
 	VolumeID     string        `json:"volume_id,omitempty"`
+}
+
+func verifyCollectedOperationRelease(t *testing.T, server *httptest.Server, vendor, token string, op operations.Operation,
+	until time.Time, options operationReleaseFixtureOptions,
+) {
+	t.Helper()
+	ctx := t.Context()
+	args, draft, key := operationReleaseFixtureWithReviewKey(t, server.URL, vendor, op, op.CreatedAt, until, options)
+	var prepared bytes.Buffer
+	prepareArgs := append([]string{"prepare-release-evidence"}, args[1:len(args)-2]...)
+	if err := commands.RunOperationsClient(ctx, prepareArgs, server.URL, token, bytes.NewReader(draft), &prepared,
+		server.Client().Transport); err != nil {
+		t.Fatalf("操作待签验收失败：%v", err)
+	}
+	if err := os.WriteFile(args[len(args)-1], ed25519.Sign(key, prepared.Bytes()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var verified bytes.Buffer
+	err := commands.RunOperationsClient(ctx, args, server.URL, token, &prepared, &verified, server.Client().Transport)
+	var result struct {
+		Passed bool `json:"passed"`
+	}
+	if json.Unmarshal(verified.Bytes(), &result) != nil || err != nil || !result.Passed {
+		t.Fatalf("操作签名验收失败：%s %v", &verified, err)
+	}
 }
 
 func operationReleaseFixture(t *testing.T, base, providerName string, op operations.Operation, from, until time.Time,
@@ -174,6 +200,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	}
 	if options.DatabaseBackup != nil {
 		providerAPIVersion = options.DatabaseBackup.ProviderAPIVersion
+	}
+	if options.DatabaseRecovery != nil {
+		providerAPIVersion = options.DatabaseRecovery.ProviderAPIVersion
 	}
 	if options.CacheBackup != nil {
 		providerAPIVersion = options.CacheBackup.ProviderAPIVersion
@@ -228,6 +257,17 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 			Receipt string `json:"receipt"`
 		}{*options.DatabaseBackup.DatabaseBackup, receipt}
 	}
+	if options.DatabaseRecovery != nil {
+		approvedCase["target"] = releaseTargetFixture{AssetID: op.AssetID, ResourceKind: op.ResourceKind}
+		receipt := "native"
+		if op.ProviderRequestID == "" {
+			receipt = "absent"
+		}
+		approvedCase["database_recovery"] = struct {
+			operations.DatabaseRecoveryEvidenceIntent
+			Receipt string `json:"receipt"`
+		}{options.DatabaseRecovery.Intent, receipt}
+	}
 	if options.CacheBackup != nil {
 		approvedCase["target"] = releaseTargetFixture{AssetID: op.AssetID, ResourceKind: op.ResourceKind}
 		receipt := "native"
@@ -263,7 +303,7 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	if options.RequireExactRollout {
 		approved["require_exact_rollout_coverage"], approved["require_worker_revision"] = true, true
 	}
-	if options.ManagedRename != nil || options.DatabaseBackup != nil || options.CacheBackup != nil {
+	if options.ManagedRename != nil || options.DatabaseBackup != nil || options.CacheBackup != nil || options.DatabaseRecovery != nil {
 		approved["require_api_revision"], approved["require_worker_revision"] = true, true
 	}
 	if options.WorkloadIsolation != nil {
@@ -352,6 +392,9 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	}
 	if options.DatabaseBackup != nil {
 		signedCase["raw_result"] = artifact("database-backup.json", marshal(options.DatabaseBackup))
+	}
+	if options.DatabaseRecovery != nil {
+		signedCase["raw_result"] = artifact("database-recovery.json", marshal(options.DatabaseRecovery))
 	}
 	if options.CacheBackup != nil {
 		signedCase["raw_result"] = artifact("cache-backup.json", marshal(options.CacheBackup))

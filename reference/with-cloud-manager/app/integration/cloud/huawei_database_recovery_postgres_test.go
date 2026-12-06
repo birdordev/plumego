@@ -342,7 +342,7 @@ func startDatabaseRecoveryWorker(t *testing.T, db *sql.DB, connect func(context.
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- operations.NewStore(workerDB).RunWorker(ctx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+		done <- operations.NewStore(workerDB).WithDispatchRevision(managedBackupEvidenceRevision).RunWorker(ctx, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			client, err := connect(ctx, binding)
 			if err == nil && loseReply.Swap(false) {
 				fault.armed.Store(true)

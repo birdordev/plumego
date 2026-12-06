@@ -511,6 +511,9 @@ func checkTencentSQLServerRecovery(t *testing.T, scenario sqlRecoveryScenario) {
 			t.Fatal("operation detail disclosed a native target database name")
 		}
 	}
+	if regional && fromFile {
+		checkDatabaseRecoveryEvidence(t, db, cfg, transport, op, f.writes.Load)
+	}
 
 	f.created.Store(nil)
 	f.mode.Store(sqlRecoveryLostReceipt)

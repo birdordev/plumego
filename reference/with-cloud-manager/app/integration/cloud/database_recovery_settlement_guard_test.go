@@ -21,8 +21,20 @@ func TestAcceptanceDatabaseRecoveryRejectsPlacementDrift(t *testing.T) {
 	t.Run("alibaba-backup", func(t *testing.T) {
 		checkAlibabaDatabaseRecovery(t, "MySQL", "Basic", true, recoverySettlementGuard)
 	})
+	t.Run("alibaba-postgresql", func(t *testing.T) {
+		checkAlibabaDatabaseRecovery(t, "PostgreSQL", "HighAvailability", false, recoverySettlementGuard)
+	})
+	t.Run("alibaba-sqlserver", func(t *testing.T) {
+		checkAlibabaDatabaseRecovery(t, "SQLServer", "Basic", true, recoverySettlementGuard)
+	})
 	t.Run("huawei-backup", func(t *testing.T) {
 		checkHuaweiDatabaseRecovery(t, "mysql", true, recoverySettlementGuard)
+	})
+	t.Run("huawei-postgresql", func(t *testing.T) {
+		checkHuaweiDatabaseRecovery(t, "postgresql", false, recoverySettlementGuard)
+	})
+	t.Run("huawei-sqlserver", func(t *testing.T) {
+		checkHuaweiDatabaseRecovery(t, "sqlserver", true, recoverySettlementGuard)
 	})
 }
 
@@ -60,7 +72,7 @@ func verifyDatabaseRecoverySettlementGuard(t *testing.T, db *sql.DB, input opera
 	worker, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- store.RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
+		done <- store.WithDispatchRevision(managedBackupEvidenceRevision).RunWorker(worker, func(ctx context.Context, binding identity.CloudAccountBinding) (provider.InstanceOperator, error) {
 			client, err := connect(ctx, binding, nil)
 			if err != nil {
 				return nil, err
@@ -116,10 +128,12 @@ func verifyDatabaseRecoverySettlementGuard(t *testing.T, db *sql.DB, input opera
 
 	pitrExec(t, db, `UPDATE cmp_inventory_objects AS o SET links=$4::jsonb `+subnet, input.Account, input.Region, input.Subnet, links)
 	retryFixtureObservation(t, store, scope, recoveryReviewer, op.ID, "fixture/placement-restored")
-	if op := wait("succeeded"); op.ProviderRequestID != held.ProviderRequestID || writes() != 1 || observations.Load() != 2 {
-		t.Fatalf("retry failed to settle the original dispatch: %+v, writes=%d observations=%d", op, writes(), observations.Load())
+	settled := wait("succeeded")
+	if settled.ProviderRequestID != held.ProviderRequestID || writes() != 1 || observations.Load() != 2 {
+		t.Fatalf("retry failed to settle the original dispatch: %+v, writes=%d observations=%d", settled, writes(), observations.Load())
 	}
 	assertDatabaseRecoverySettlement(t, db, op.ID, target, true)
+	checkDatabaseRecoveryEvidence(t, db, config, transport, settled, writes)
 }
 
 func assertDatabaseRecoverySettlement(t *testing.T, db *sql.DB, operationID, target string, settled bool) {

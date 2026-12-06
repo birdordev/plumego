@@ -49,6 +49,10 @@ func DatabaseBackupAPIVersion(vendor, engine, id string) string {
 	if product == "" || !ValidDatabaseBackupTarget(vendor, id, DatabaseDetails{Product: product, Engine: engine}) {
 		return ""
 	}
+	return databaseAPIVersion(product)
+}
+
+func databaseAPIVersion(product string) string {
 	switch product {
 	case HuaweiRDS:
 		return "v3"

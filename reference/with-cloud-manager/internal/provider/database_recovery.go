@@ -203,6 +203,13 @@ func (spec DatabaseRecovery) TargetRegion(sourceRegion string) string {
 	return sourceRegion
 }
 
+func DatabaseRecoveryAPIVersion(vendor, engine, id string) string {
+	if !ValidDatabaseRecoveryInstanceID(vendor, engine, id) {
+		return ""
+	}
+	return databaseAPIVersion(databaseBackupProduct(vendor, id))
+}
+
 func ValidDatabaseRecoveryBackupID(vendor, engine, id string) bool {
 	switch vendor {
 	case HuaweiECS:

@@ -21,9 +21,14 @@ func checkExistingDatabaseRecoveryDestination(ctx context.Context, tx *sql.Tx, a
 	if err != nil {
 		return 0, err
 	}
+	return validateExistingDatabaseRecoveryPlacement(ctx, tx, source, destination, spec, beforeWrite)
+}
+
+func validateExistingDatabaseRecoveryPlacement(ctx context.Context, tx *sql.Tx,
+	source, destination inventory.MutationTarget, spec provider.DatabaseRecovery, beforeWrite bool,
+) (int64, error) {
 	if (destination.ScopeID == source.ScopeID) != (spec.DestinationRegion == "") || destination.Provider != source.Provider ||
-		destination.CredentialRevision != source.CredentialRevision ||
-		destination.OwnershipRevision != spec.DestinationRevision {
+		destination.CredentialRevision != source.CredentialRevision || destination.OwnershipRevision != spec.DestinationRevision {
 		return 0, identity.ErrAccountStale
 	}
 	if beforeWrite {
@@ -32,7 +37,7 @@ func checkExistingDatabaseRecoveryDestination(ctx context.Context, tx *sql.Tx, a
 		}
 	}
 	var matches bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS (
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM cmp_inventory_objects AS source CROSS JOIN cmp_inventory_objects AS target
 		JOIN cmp_inventory_scopes AS target_scope ON target_scope.scope_id=target.scope_id
 		WHERE (source.scope_id,source.external_id)=($1,$2) AND (target.scope_id,target.external_id)=($3,$5)

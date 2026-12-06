@@ -199,6 +199,9 @@ func checkTencentPostgresRecovery(t *testing.T, fromBackup, checkSendGuard bool)
 	if f.writes.Load() != 1 {
 		t.Fatal("read-only observation repeated the clone request")
 	}
+	if fromBackup {
+		checkDatabaseRecoveryEvidence(t, db, cfg, transport, op, f.writes.Load)
+	}
 
 	f.mode.Store(postgresCloneLostReceipt)
 	lost := submit("lost-receipt", input, http.StatusAccepted)
