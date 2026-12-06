@@ -2,6 +2,8 @@
   "ui.bucket_setting_loading": "Loading {{0}}…",
   "ui.bucket_setting_unavailable": "No observation is available for {{0}}.",
   "ui.bucket_versioning_change_requires_approval": "Target state: {{0}}. This change requires independent approval.",
+  "ui.bucket_retention_versioning_guard": "Suspension requires confirmation that object lock and WORM retention are both inactive.",
+  "ui.bucket_versioning_retention_protected": "Retention protection blocked versioning suspension",
   "ui.default_encryption_for_subsequent_upload_the_encryption_status_of": "Default encryption for subsequent upload. The encryption status of an existing object remains as it is.",
   "ui.enables_the_default_aes256_encryption_for_vendor_hosting_which_re": "Enables the default AES256 encryption for vendor hosting, which requires independent approval.",
   "ui.request_enable_bucket_versioning": "Request to enable versioning",

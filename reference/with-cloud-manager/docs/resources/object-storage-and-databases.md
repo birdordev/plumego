@@ -57,7 +57,9 @@ cloud-manager operations set-bucket-versioning TENANT PROJECT --idempotency-key 
 
 平台在登记派发前复核远端桶身份和原状态，实时读取源桶复制，并在获取所需临时凭据后完成最后一次列桶核对。源桶未配置复制或所有规则已停用时可继续派发。存在活动或转换中的规则、权限不足或厂商响应无法确认时，Worker 拦截写入。回执丢失后的对账继续读取原版本控制接口。这些请求使用操作读取预算及共享远端账号额度。当前尝试期限内无法取得额度时，任务在登记派发前延期并归还本次尝试次数。Worker 在发送 PUT 前复核当前租约、审批、工单、放量规则、账号及桶的写入授权、变更意图和恢复冻结，通过后最多发送一次 PUT。持有效租约但复核未通过时，以 `dispatch_unavailable` 失败。租约失效后，接管者对已登记的操作进行只读核对。厂商写入接口按桶名寻址，桶标识包含创建时间，现场仍需协调厂商侧并行变化。结果未知时只读对账，证据不足时进入待复核。确认目标状态后，版本控制观测、操作终态和事件发件箱同事务提交。版本控制观测服务与操作观测按采集开始时间排序，防止迟到结果覆盖较新观测。
 
-升级时先用 [恢复冻结](../operations/recovery-and-events.md#恢复期间冻结云端派发) 暂停新派发，等旧 Worker 退出并核对在途写入，再升级所有写入 Worker 和运行迁移。用沙箱桶确认新增的复制读取权限，再按恢复流程提交对账证据并解冻。回退到不执行复制复核的旧 Worker 前同样冻结，保留桶版本控制写入关闭状态，或通过厂商侧变更流程核对复制关系。
+暂停版本控制还须实时确认合规保留未配置。已启用对象锁、OSS 对象级 WORM、待锁定或已锁定的桶级 WORM 时，操作在登记派发前以 `bucket_versioning_retention_protected` 失败。读取被拒或配置无法解析也会阻止发送。暂停动作的额外读取权限与下面的合规保留盘点相同。 [COS 对象锁定限制](https://cloud.tencent.com/document/product/436/55293) · [OSS 桶级 WORM](https://www.alibabacloud.com/help/en/oss/user-guide/oss-retention-policies) · [OSS 对象级 WORM](https://www.alibabacloud.com/help/en/oss/user-guide/object-level-retention-policy-object-worm) · [OBS 版本控制限制](https://support.huaweicloud.com/intl/en-us/api-obs/obs_04_0038.html)
+
+升级时先用 [恢复冻结](../operations/recovery-and-events.md#恢复期间冻结云端派发) 暂停新派发，等旧 Worker 退出并核对在途写入，再升级所有写入 Worker 和运行迁移。用沙箱桶确认复制读取权限和暂停动作所需的保留配置读取权限，再按恢复流程提交对账证据并解冻。回退旧 Worker 前同样冻结。各写入 Worker 按相同的复制与保留复核规则部署后再启写。
 
 ## 对象桶合规保留盘点
 

@@ -42,6 +42,15 @@ func (c *Client) PrepareBucketVersioningChange(ctx context.Context, scope provid
 		if state != provider.BucketReplicationUnconfigured && state != provider.BucketReplicationInactive {
 			return "", &provider.Failure{Kind: provider.PreconditionFailed}
 		}
+		if change.Target == provider.BucketVersioningSuspended {
+			retention, err := c.readBucketRetention(req.Context(), name, change.Location)
+			if err != nil {
+				return "", err
+			}
+			if retention.State != provider.BucketRetentionUnconfigured {
+				return "", &provider.Failure{Kind: provider.BucketRetentionProtected}
+			}
+		}
 		return current, nil
 	}
 	return prepareBucketSetting(ctx, c, scope, change.ID, change.Location, change.Current, read,

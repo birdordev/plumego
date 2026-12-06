@@ -21,6 +21,7 @@ export function VersioningChangeForm({ mutation, current, stamp }:
     payload={() => ({ account: mutation.account, asset_id: mutation.id, current_state: current, target_state: target })}>
     <p>{translate('ui.bucket_versioning_change_requires_approval', bucketVersioningLabels[target])}</p>
     <p className="hint">{translate('ui.bucket_replication_versioning_guard')}</p>
+    {target === 'suspended' && <p className="hint">{translate('ui.bucket_retention_versioning_guard')}</p>}
     <p className="hint">{target === 'suspended'
       ? translate('ui.the_suspension_changes_the_behaviour_of_the_version_written_by_th')
       : translate('ui.upon_opening_multiple_versions_of_subsequent_objects_may_incur_ad')}</p>

@@ -9,6 +9,8 @@ const (
 	BucketRetentionLocked       = "bucket_locked"
 )
 
+const BucketRetentionProtected FailureKind = "bucket_retention_protected"
+
 type BucketRetention struct {
 	State  string `json:"state"`
 	Period int    `json:"period,omitempty"`

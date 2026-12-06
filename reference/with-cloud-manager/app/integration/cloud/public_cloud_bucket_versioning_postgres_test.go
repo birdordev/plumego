@@ -113,11 +113,13 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 		{"scan-" + f.command, "tenant", f.vendor, "global", "object-bucket"},
 		{"refresh-" + f.command + "-bucket-versioning", "tenant", f.vendor, id},
 		{"refresh-" + f.command + "-bucket-replication", "tenant", f.vendor, id},
+		{"refresh-" + f.command + "-bucket-retention", "tenant", f.vendor, id},
 	} {
 		if err := cloud.RunPublicCloud(ctx, db, args, f.vendor, profile, transport); err != nil {
 			t.Fatal(err)
 		}
 	}
+	f.retentionMode.Store(fixtureRetentionDenied)
 
 	ops := operations.NewStore(db)
 	assertRecovered := startBucketMutationFixtureWorker(t, db, profile, "versioning", transport, &writes)
@@ -167,10 +169,16 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 		t.Fatalf("incomplete enable: %+v writes=%d", done, writes.Load())
 	}
 	checkBucketSettingEvidence(t, db, f, done, profile, transport, "")
+	f.retentionMode.Store(fixtureRetentionAbsent)
 
 	suspend := enable
 	suspend.Current, suspend.Target = provider.BucketVersioningEnabled, provider.BucketVersioningSuspended
 	checkBucketReplicationGuard(t, f, &writes, func(key string) operations.Operation {
+		op := submit("project", key, "1", suspend, http.StatusAccepted)
+		approve(op)
+		return wait(op, "failed")
+	})
+	checkBucketRetentionVersioningGuard(t, db, f, &writes, func(key string) operations.Operation {
 		op := submit("project", key, "1", suspend, http.StatusAccepted)
 		approve(op)
 		return wait(op, "failed")
@@ -187,10 +195,12 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 	}
 	f.versionMode.Store(3)
 	f.replicationMode.Store(fixtureReplicationDenied)
+	f.retentionMode.Store(fixtureRetentionDenied)
 	retryNameChangeObservation(t, ops, scope, bucketVersionApprover, paused.ID)
 	pausedDone := wait(paused, "succeeded")
 	checkBucketSettingEvidence(t, db, f, pausedDone, profile, transport, done.ID)
 	f.replicationMode.Store(fixtureReplicationAbsent)
+	f.retentionMode.Store(fixtureRetentionAbsent)
 	if writes.Load() != 2 {
 		t.Fatalf("observation retried the provider write: %d", writes.Load())
 	}

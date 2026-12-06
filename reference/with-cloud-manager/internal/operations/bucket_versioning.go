@@ -109,6 +109,9 @@ func (s Store) processBucketVersioning(ctx context.Context, task mq.Task, w work
 	scope.Kind = provider.ObjectBucket
 	if w.Status == "queued" {
 		apply, err := operator.PrepareBucketVersioningChange(ctx, scope, w.bucketVersioning)
+		if provider.IsFailure(err, provider.BucketRetentionProtected) {
+			return false, s.transition(ctx, task, w.Status, "failed", "bucket_versioning_retention_protected", "")
+		}
 		return s.dispatchSingleMutation(ctx, task, w, apply, err, "bucket_versioning")
 	}
 	return s.observeBucketSetting(ctx, task, w, "bucket_versioning", func() (bool, error) {

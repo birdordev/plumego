@@ -2,6 +2,8 @@
   "ui.bucket_setting_loading": "正在加载{{0}}…",
   "ui.bucket_setting_unavailable": "暂无{{0}}观测数据。",
   "ui.bucket_versioning_change_requires_approval": "目标状态：{{0}}。此变更需独立审批。",
+  "ui.bucket_retention_versioning_guard": "暂停前需确认未开启对象锁定或 WORM 保留。",
+  "ui.bucket_versioning_retention_protected": "存在合规保留，已拦截暂停版本控制",
   "ui.default_encryption_for_subsequent_upload_the_encryption_status_of": "默认加密作用于后续上传。已有对象的加密状态保持原样。",
   "ui.enables_the_default_aes256_encryption_for_vendor_hosting_which_re": "启用厂商托管的 AES256 默认加密，需独立审批。",
   "ui.request_enable_bucket_versioning": "申请启用版本控制",

@@ -2,6 +2,8 @@
   "ui.bucket_setting_loading": "正在載入{{0}}…",
   "ui.bucket_setting_unavailable": "目前沒有{{0}}觀測資料。",
   "ui.bucket_versioning_change_requires_approval": "目標狀態：{{0}}。此變更須獨立核准。",
+  "ui.bucket_retention_versioning_guard": "暫停前須確認未開啟物件鎖定或 WORM 保留。",
+  "ui.bucket_versioning_retention_protected": "存在合規保留，已阻止暫停版本控制",
   "ui.default_encryption_for_subsequent_upload_the_encryption_status_of": "預設加密作用於後續上傳。已有物件的加密狀態保持原樣。",
   "ui.enables_the_default_aes256_encryption_for_vendor_hosting_which_re": "啟用廠商託管的 AES256 預設加密，需獨立審批。",
   "ui.request_enable_bucket_versioning": "申請啟用版本控制",

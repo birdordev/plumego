@@ -30,6 +30,7 @@ platform:
   priority-cloud-dns-alias-dependencies: same-zone-mx-and-ns-alias-conflicts-checked-on-admission-dispatch-and-readback
   priority-cloud-bucket-encryption-enable: approved-unconfigured-to-provider-managed-aes256-with-authoritative-observation
   priority-cloud-bucket-versioning-change: approved-incarnation-scoped-single-dispatch-and-authoritative-observation
+  priority-cloud-bucket-versioning-retention-guard: live-object-lock-and-worm-check-before-suspension-dispatch
   signed-priority-cloud-bucket-settings: approved-bucket-incarnation-and-setting-bound-to-live-ledger-and-independent-provider-readback
   priority-cloud-instance-retirement: independently-approved-system-disk-bound-single-dispatch-and-two-evidence-rounds
   project-billing-summary: owner-scoped-original-currency-monthly-coverage-with-exact-source-revisions

@@ -19,6 +19,8 @@ const (
 	fixtureRetentionNoDefault
 	fixtureRetentionBucketPending
 	fixtureRetentionBucketLocked
+	fixtureRetentionMalformed
+	fixtureRetentionBucketDenied
 )
 
 const fixtureRetentionPrivate = "fixture-worm-private"
@@ -28,6 +30,8 @@ func (f *bucketFixture) serveBucketRetention(t *testing.T, w http.ResponseWriter
 	mode := f.retentionMode.Load()
 	if query == "worm" {
 		switch mode {
+		case fixtureRetentionBucketDenied:
+			writeFixtureRetentionError(t, w, http.StatusForbidden, "AccessDenied")
 		case fixtureRetentionBucketPending, fixtureRetentionBucketLocked:
 			state := "InProgress"
 			if mode == fixtureRetentionBucketLocked {
@@ -67,6 +71,10 @@ func (f *bucketFixture) serveBucketRetention(t *testing.T, w http.ResponseWriter
 		writeFixtureRetentionError(t, w, http.StatusForbidden, "AccessDenied")
 	case fixtureRetentionUnavailable:
 		writeFixtureRetentionError(t, w, http.StatusBadRequest, "InvalidArgument")
+	case fixtureRetentionMalformed:
+		if _, err := io.WriteString(w, "<UnknownConfiguration/>"); err != nil {
+			t.Error(err)
+		}
 	case fixtureRetentionDefault, fixtureRetentionNoDefault, fixtureRetentionThrottled:
 		root, flag := "ObjectLockConfiguration", "ObjectLockEnabled"
 		if query == "objectWorm" {
