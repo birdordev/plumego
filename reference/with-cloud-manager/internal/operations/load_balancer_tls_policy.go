@@ -57,11 +57,13 @@ type LoadBalancerTLSPolicyInput struct {
 }
 
 type LoadBalancerTLSPolicyView struct {
-	ListenerID    string                          `json:"listener_id,omitempty"`
-	Product       string                          `json:"product"`
-	CurrentPolicy string                          `json:"current_policy"`
-	Policy        string                          `json:"policy"`
-	TencentTLS    *provider.TencentCLBTLSSettings `json:"tencent_tls,omitempty"`
+	ListenerID         string                          `json:"listener_id,omitempty"`
+	Product            string                          `json:"product"`
+	CurrentPolicy      string                          `json:"current_policy"`
+	Policy             string                          `json:"policy"`
+	TencentTLS         *provider.TencentCLBTLSSettings `json:"tencent_tls,omitempty"`
+	OwnershipRevision  int64                           `json:"ownership_revision"`
+	CredentialRevision int64                           `json:"credential_revision"`
 }
 
 func (s Store) SubmitLoadBalancerTLSPolicy(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input LoadBalancerTLSPolicyInput) (Operation, error) {
@@ -164,7 +166,7 @@ func (s Store) processLoadBalancerTLSPolicy(ctx context.Context, task mq.Task, w
 }
 
 func (s Store) confirmLoadBalancerTLSPolicy(ctx context.Context, task mq.Task, w work) error {
-	const reason = "load_balancer_tls_policy_observed"
+	const reason = LoadBalancerTLSPolicyObserved
 	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockLoadBalancerScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {

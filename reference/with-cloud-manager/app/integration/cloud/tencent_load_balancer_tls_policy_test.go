@@ -151,6 +151,10 @@ func TestAcceptanceTencentLoadBalancerTLSBinding(t *testing.T) {
 		t.Fatalf("binding did not retain reviewed instance settings: %+v", got)
 	}
 	assertBinding(tencentTLSFixtureID)
+	verifyFixtureLoadBalancerTLSEvidence(t, db, got, profile, transport, true)
+	if f.writes.Load() != 1 {
+		t.Fatal("TLS release evidence sent a provider write")
+	}
 	f.dropReply.Store(true)
 	unbound := start("unbind", tencentTLSFixtureID, "")
 	if got := wait(unbound, "observing"); got.ProviderRequestID != "" {

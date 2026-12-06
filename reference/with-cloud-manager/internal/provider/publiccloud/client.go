@@ -123,6 +123,10 @@ func Connect(ctx context.Context, name string, profile Config, transport http.Ro
 	return connect(ctx, name, profile, transport, nil)
 }
 
+func (c *Client) CloseIdleConnections() {
+	c.http.CloseIdleConnections()
+}
+
 // ConnectWithReadBudget runs the process-assembled budget check before the adapter sends a request.
 func ConnectWithReadBudget(ctx context.Context, name string, profile Config, transport http.RoundTripper,
 	beforeRead func(context.Context, bool) error,

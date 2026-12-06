@@ -200,6 +200,7 @@ func testLoadBalancerTLSPolicy(t *testing.T, f *loadBalancerRenameFixture, proto
 	}
 	f.settled.Store(true)
 	completed := wait(change, "succeeded")
+	verifyFixtureLoadBalancerTLSEvidence(t, db, completed, publicCloudDispatchFixtureConfig(&f.vpcCreationFixture), transport, false)
 	if completed.OutcomeReason != "load_balancer_tls_policy_observed" || completed.LoadBalancerTLSPolicyIntent == nil || f.writes.Load() != 1 || (!f.dropReply.Load() && f.jobReads.Load() == 0) {
 		t.Fatalf("TLS change lacked exact evidence: %+v, writes %d, job reads %d", completed, f.writes.Load(), f.jobReads.Load())
 	}

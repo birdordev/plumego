@@ -15,6 +15,21 @@ type LoadBalancerTLSPolicyOperator interface {
 	ObserveLoadBalancerTLSPolicy(context.Context, Scope, LoadBalancerTLSPolicyChange, string) (ActionResult, error)
 }
 
+func (change LoadBalancerTLSPolicyChange) APIVersion() string {
+	switch change.Product {
+	case "tencent-clb":
+		return "2018-03-17"
+	case "alibaba-alb":
+		return "2020-06-16"
+	case "alibaba-nlb":
+		return "2022-04-30"
+	case "huawei-elb":
+		return "v3"
+	default:
+		return ""
+	}
+}
+
 func ValidLoadBalancerPolicyID(id string) bool {
 	return id != "" && len(id) <= 128 && loadBalancerCharacters(id, "-_.")
 }

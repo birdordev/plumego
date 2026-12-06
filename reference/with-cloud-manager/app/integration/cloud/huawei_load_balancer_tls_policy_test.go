@@ -169,7 +169,8 @@ func TestAcceptanceHuaweiLoadBalancerTLSPolicy(t *testing.T) {
 	}
 	enabled.Store(false)
 	f.pending.Store(false)
-	wait(last, "succeeded")
+	completed := wait(last, "succeeded")
+	verifyFixtureLoadBalancerTLSEvidence(t, db, completed, profile, transport, false)
 	if f.writes.Load() != 4 || f.customReads.Load() != 3 {
 		t.Fatalf("unexpected Huawei requests: writes=%d, custom policy reads=%d", f.writes.Load(), f.customReads.Load())
 	}

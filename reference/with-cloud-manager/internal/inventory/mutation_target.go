@@ -100,6 +100,10 @@ func ResolveNetworkObservation(ctx context.Context, tx *sql.Tx, actor identity.S
 	return resolveMutation(ctx, tx, actor, account, region, id, kind, true, identity.View, true)
 }
 
+func ReadLoadBalancerObservationTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string) (MutationTarget, error) {
+	return resolveMutation(ctx, tx, actor, account, region, id, provider.LoadBalancer, true, identity.View, false)
+}
+
 func ResolveNetworkDeletion(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string, kind provider.Kind, beforeWrite bool) (MutationTarget, error) {
 	permission := identity.View
 	if beforeWrite {

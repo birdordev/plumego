@@ -704,9 +704,11 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 		if err == nil && op.Action == setLoadBalancerTLSPolicy {
 			var intent LoadBalancerTLSPolicyView
 			var settings provider.TencentCLBTLSSettings
-			if err := tx.QueryRowContext(ctx, `SELECT listener_id,product,current_policy,policy,tls_protocols,tls_ciphers
-           FROM cmp_load_balancer_tls_intents WHERE operation_id=$1`, op.ID).
-				Scan(&intent.ListenerID, &intent.Product, &intent.CurrentPolicy, &intent.Policy, &settings.Protocols, &settings.Ciphers); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT i.listener_id,i.product,i.current_policy,i.policy,i.tls_protocols,i.tls_ciphers,
+           o.ownership_revision,o.credential_revision FROM cmp_load_balancer_tls_intents AS i
+           JOIN cmp_instance_operations AS o USING (operation_id) WHERE operation_id=$1`, op.ID).
+				Scan(&intent.ListenerID, &intent.Product, &intent.CurrentPolicy, &intent.Policy, &settings.Protocols, &settings.Ciphers,
+					&intent.OwnershipRevision, &intent.CredentialRevision); err != nil {
 				return err
 			}
 			if intent.Product == "tencent-clb" {
