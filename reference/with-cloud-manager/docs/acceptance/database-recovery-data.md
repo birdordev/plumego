@@ -43,4 +43,6 @@ openssl pkeyutl -sign -rawin -inkey "$DATA_WITNESS_KEY" \
 
 将同一个 `plan` 写入发布策略的 `database_recovery.data.plan`。`database_recovery.data.witness_public_key` 使用独立见证公钥的 32 字节原始值，以小写十六进制填写。证据清单对应用例的 `database_recovery_data.evidence` 和 `database_recovery_data.signature` 分别指向生成的 JSON 和二进制签名。沿用发布流程的归档相对路径和文件 SHA-256。
 
+在 `database_recovery.data` 中预先批准结案和目标取样时限。签验以这份见证的目标取样时间和在线账本复算耗时。 [托管资源恢复计时](release.md#托管资源恢复计时)
+
 待签和正式验签都会比较样本基线、恢复点、目标 ID、原始控制面报告摘要及数据见证签名。时间点恢复还会与在线账本中的恢复点作精确比较。原始数据、导出的逐行摘要和数据库连接配置均在隔离站点保管，发布包只含校验报告和签名。 [发布签名流程](release.md#目标环境操作发布证据)

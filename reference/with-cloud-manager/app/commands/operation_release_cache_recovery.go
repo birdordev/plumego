@@ -31,47 +31,47 @@ func validReleaseCacheRecoveryCase(policy operationReleasePolicy, c operationRel
 	return version != "" && version == c.ProviderAPIVersion && (intent.Receipt == "native" || intent.Receipt == "absent")
 }
 
-func releaseCacheRecoveryEvidenceIssue(archive releaseArchive, policy operationReleasePolicy, c operationReleaseCase,
+func verifyReleaseCacheRecoveryEvidence(archive releaseArchive, policy operationReleasePolicy, c operationReleaseCase,
 	entry operationEvidenceRecord, verified releaseVerifiedOperation,
-) string {
+) (*releaseRecoveryTimings, string) {
 	op := verified.operation
 	intent := op.CacheRecoveryIntent
 	approved := c.CacheRecovery
 	if intent == nil || !intent.ValidFor(c.Provider) || intent.SourceID != op.AssetID || intent.TargetID != approved.TargetID ||
 		intent.ClassicBackupSHA256 != approved.ClassicBackupSHA256 || (intent.BackupOperationID != "") != (intent.ClassicBackupSHA256 != "") ||
 		(intent.DestinationID != "" && (intent.DestinationID != approved.TargetID || intent.DestinationRevision != approved.TargetOwnershipRevision)) {
-		return "cache_recovery_intent_mismatch"
+		return nil, "cache_recovery_intent_mismatch"
 	}
 	specSHA256, err := operations.CacheRecoverySpecSHA256(intent.CacheRecovery)
 	if err != nil || specSHA256 != approved.SpecSHA256 {
-		return "cache_recovery_intent_mismatch"
+		return nil, "cache_recovery_intent_mismatch"
 	}
 	if op.OutcomeReason != operations.CacheRecoveryObserved || !releaseSettingLifecycleOrdered(verified, verified.terminalEvent) {
-		return "cache_recovery_lifecycle_unverified"
+		return nil, "cache_recovery_lifecycle_unverified"
 	}
 	if (approved.Receipt == "absent") != (op.ProviderRequestID == "") || !operations.ValidCacheRecoveryEvidenceReceipt(op.ProviderRequestID) {
-		return "cache_recovery_receipt_unverified"
+		return nil, "cache_recovery_receipt_unverified"
 	}
 	var report operations.CacheRecoveryEvidenceReport
 	data, ok := archive.readVerifiedWithin(entry.RawResult, 64<<10)
 	if !ok || !models.DecodeUniqueJSONObject(data, &report, true) || report.Version != operations.CacheRecoveryEvidenceVersion {
-		return "cache_recovery_artifact_unverified"
+		return nil, "cache_recovery_artifact_unverified"
 	}
 	if report.BuildRevision != policy.Revision || report.ProviderAPIVersion != c.ProviderAPIVersion {
-		return "cache_recovery_version_unverified"
+		return nil, "cache_recovery_version_unverified"
 	}
 	if report.Tenant != policy.Tenant || report.Project != policy.Project || report.Operation != op.ID || report.Provider != c.Provider ||
 		report.Account != c.Account || report.Region != c.Region || report.AssetID != op.AssetID || report.Intent != approved.CacheRecoveryEvidenceIntent {
-		return "cache_recovery_evidence_target_mismatch"
+		return nil, "cache_recovery_evidence_target_mismatch"
 	}
 	if !releaseEventsMatch(report.Lifecycle, verified) || report.StartedAt.Before(policy.From) ||
 		report.StartedAt.Before(verified.terminalEvent.RecordedAt) || report.CheckedAt.Before(report.StartedAt) ||
 		report.CheckedAt.After(policy.Until) || report.CheckedAt.Sub(report.StartedAt) > time.Minute {
-		return "cache_recovery_evidence_window_unverified"
+		return nil, "cache_recovery_evidence_window_unverified"
 	}
 	if !report.Passed || report.Failure != "" || report.ReadbackFingerprint != approved.ReadbackFingerprint(op.ProviderRequestID) {
-		return "cache_recovery_readback_unverified"
+		return nil, "cache_recovery_readback_unverified"
 	}
-	return releaseRecoveryDataIssue(models.CacheRecoveryData, archive, policy, approved.Data, entry.CacheRecoveryData,
-		entry.RawResult.SHA256, cacheRecoveryDataControl(report), time.Time{})
+	return verifyReleaseRecoveryData(models.CacheRecoveryData, archive, policy, approved.Data, entry.CacheRecoveryData,
+		entry.RawResult.SHA256, cacheRecoveryDataControl(report), verified, time.Time{})
 }

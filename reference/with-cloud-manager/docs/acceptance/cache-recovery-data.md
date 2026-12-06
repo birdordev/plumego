@@ -35,3 +35,5 @@ openssl pkeyutl -sign -rawin -inkey "$DATA_WITNESS_KEY" \
 `capture.json` 沿用数据库恢复数据见证的字段结构。`plan.baseline` 使用 Redis 的基线，`plan.post_cut_sha256` 填入标记集合摘要，`plan.recovery_point` 填批准的备份时间。`control_plane` 指向 `verify-cache-recovery` 的原始报告。`source` 和 `target` 各自填写 `file` 和 `captured_at`，`post_cut_committed_at` 填入源库最后一个标记的实际提交时间。 [数据库数据见证](database-recovery-data.md)
 
 发布策略的 `cache_recovery.data.plan` 绑定同一个计划，`cache_recovery.data.witness_public_key` 填数据见证公钥的 32 字节小写十六进制值。签名归档在 `cache_recovery_data.signature`，见证报告归档在 `cache_recovery_data.evidence`，两者均使用相对路径及文件 SHA-256。候选版本的待签和正式验签会校验数据签名、批准计划、目标、原始厂商报告摘要和复核时间。报告包含集合摘要、实例 ID 和采证时间。键值原文、连接信息和逐键摘要留在见证站点。
+
+在 `cache_recovery.data` 中预先批准结案和目标取样时限。签验以这份见证的目标取样时间和在线账本复算耗时。 [托管资源恢复计时](release.md#托管资源恢复计时)

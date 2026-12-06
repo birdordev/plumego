@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/hex"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 
 func TestAcceptanceOperationReleaseVerifiesCacheRecovery(t *testing.T) {
 	t.Parallel()
+	const completionMS, sampleMS = 58000, 58001
 	for _, tc := range []struct {
 		name, issue  string
 		classic      bool
@@ -31,6 +33,21 @@ func TestAcceptanceOperationReleaseVerifiesCacheRecovery(t *testing.T) {
 		{name: "原生回执和目标读回"},
 		{name: "丢失回执后的目标读回", absent: true},
 		{name: "经典分片摘要与已登记备份一致", classic: true, absent: true},
+		{name: "缺少结案时限", issue: "policy", editPolicy: func(c *operationReleaseCase) {
+			c.CacheRecovery.Data.MaxDispatchToCompletionMS = 0
+		}},
+		{name: "数据取样时限为负数", issue: "policy", editPolicy: func(c *operationReleaseCase) {
+			c.CacheRecovery.Data.MaxDispatchToTargetSampleMS = -1
+		}},
+		{name: "账本结案耗时超限", issue: "cache_recovery_data_completion_budget_exceeded", editPolicy: func(c *operationReleaseCase) {
+			c.CacheRecovery.Data.MaxDispatchToCompletionMS = completionMS - 1
+		}},
+		{name: "数据取样耗时向上取整后超限", issue: "cache_recovery_data_target_sample_budget_exceeded", editPolicy: func(c *operationReleaseCase) {
+			c.CacheRecovery.Data.MaxDispatchToTargetSampleMS = sampleMS - 1
+		}},
+		{name: "结案耗时使用在线账本的精度", editEvidence: func(e *operations.CacheRecoveryEvidenceReport) {
+			e.Lifecycle.Complete.RecordedAt = e.Lifecycle.Complete.RecordedAt.Add(time.Nanosecond)
+		}},
 		{name: "缺少批准策略", issue: "policy", editPolicy: func(c *operationReleaseCase) { c.CacheRecovery = nil }},
 		{name: "厂商版本错配", issue: "policy", editPolicy: func(c *operationReleaseCase) { c.ProviderAPIVersion = "v2" }},
 		{name: "回执状态错配", issue: "cache_recovery_receipt_unverified", editPolicy: func(c *operationReleaseCase) { c.CacheRecovery.Receipt = "absent" }},
@@ -107,7 +124,8 @@ func TestAcceptanceOperationReleaseVerifiesCacheRecovery(t *testing.T) {
 				Baseline:      models.RecoveryDataBaseline{RunID: strings.Repeat("a", 32), SHA256: strings.Repeat("d", 64), Rows: 2, CapturedAt: point.Add(-time.Second)},
 				RecoveryPoint: point, PostCutSHA256: strings.Repeat("a", 64),
 			}
-			c.CacheRecovery.Data = releaseRecoveryDataCase{Plan: plan, WitnessPublicKey: hex.EncodeToString(witnessKey)}
+			c.CacheRecovery.Data = releaseRecoveryDataCase{Plan: plan, WitnessPublicKey: hex.EncodeToString(witnessKey),
+				MaxDispatchToCompletionMS: completionMS, MaxDispatchToTargetSampleMS: sampleMS}
 			if tc.sharedSigner {
 				c.CacheRecovery.Data.WitnessPublicKey = f.policy.ReviewerPublicKey
 			}
@@ -127,7 +145,7 @@ func TestAcceptanceOperationReleaseVerifiesCacheRecovery(t *testing.T) {
 				data := models.RecoveryDataEvidence{
 					Version: models.RecoveryDataVersion, OperationID: entry.Operation, TargetID: intent.TargetID,
 					Plan: plan, ControlPlaneSHA256: entry.RawResult.SHA256, PostCutCommittedAt: point.Add(time.Second),
-					SourceCapturedAt: created, TargetCapturedAt: completed, CheckedAt: completed.Add(3 * time.Second),
+					SourceCapturedAt: created, TargetCapturedAt: completed.Add(500 * time.Microsecond), CheckedAt: completed.Add(3 * time.Second),
 				}
 				if tc.editData != nil {
 					tc.editData(&data)
@@ -156,6 +174,15 @@ func TestAcceptanceOperationReleaseVerifiesCacheRecovery(t *testing.T) {
 					return http.StatusOK, data
 				}
 			})
+			if strings.HasSuffix(tc.issue, "_budget_exceeded") {
+				_, policyPath, digest := prepareReleaseFixturePolicy(t, instanceLifecycleFixture{releaseGateFixture: f}, server)
+				var prepared bytes.Buffer
+				selection := signedOperationEvidence{Version: 1, PolicySHA256: digest, Cases: f.records}
+				err := runReleaseSelection(t, server, f.root, policyPath, selection, &prepared)
+				if err == nil || !strings.Contains(err.Error(), tc.issue) || prepared.Len() != 0 {
+					t.Fatalf("超限证据仍可待签，输出=%q，错误=%v", &prepared, err)
+				}
+			}
 			verified, err := f.run(t, server, nil, nil)
 			if tc.issue == "policy" {
 				if err == nil || verified.Version != 0 {
@@ -167,6 +194,16 @@ func TestAcceptanceOperationReleaseVerifiesCacheRecovery(t *testing.T) {
 				(tc.issue != "" && !slices.Contains(verified.Cases[0].Issues, tc.issue)) {
 				t.Fatalf("缓存恢复签验期望 %q，报告=%+v，错误=%v", tc.issue, verified, err)
 			}
+			timings := verified.Cases[0].RecoveryTimings
+			if tc.issue == "" || strings.HasSuffix(tc.issue, "_budget_exceeded") {
+				want := releaseRecoveryTimings{DispatchToCompletionMS: completionMS, DispatchToTargetSampleMS: sampleMS}
+				if timings == nil || *timings != want {
+					t.Fatalf("恢复耗时为 %+v，期望 %+v", timings, want)
+				}
+			} else if timings != nil {
+				t.Fatalf("未验证的证据产生了计时 %+v", timings)
+			}
+
 		})
 	}
 }

@@ -76,6 +76,7 @@ type operationReleaseResult struct {
 	RedfishDeployment       *releaseRedfishDeploymentResult     `json:"redfish_deployment,omitempty"`
 	WorkloadRestore         *releaseWorkloadRestoreResult       `json:"workload_restore,omitempty"`
 	ReceiptLossWitness      *releaseReceiptLossWitnessResult    `json:"receipt_loss_witness,omitempty"`
+	RecoveryTimings         *releaseRecoveryTimings             `json:"recovery_timings,omitempty"`
 }
 
 func runOperationReleaseGate(ctx context.Context, base *url.URL, args []string, token string,
@@ -206,6 +207,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 		var redfishPXE *releaseRedfishChangeResult
 		var redfishDeployment *releaseRedfishDeploymentResult
 		var receiptLossWitness *releaseReceiptLossWitnessResult
+		var recoveryTimings *releaseRecoveryTimings
 		if len(issues) == 0 {
 			ok, checked := providerScopes[c.scope()]
 			if !checked {
@@ -248,7 +250,9 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 			}
 		}
 		if len(issues) == 0 && c.DatabaseRecovery != nil {
-			if issue := releaseDatabaseRecoveryEvidenceIssue(archive, policy, c, entry, verified); issue != "" {
+			var issue string
+			recoveryTimings, issue = verifyReleaseDatabaseRecoveryEvidence(archive, policy, c, entry, verified)
+			if issue != "" {
 				issues = append(issues, issue)
 			}
 		}
@@ -258,7 +262,9 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 			}
 		}
 		if len(issues) == 0 && c.CacheRecovery != nil {
-			if issue := releaseCacheRecoveryEvidenceIssue(archive, policy, c, entry, verified); issue != "" {
+			var issue string
+			recoveryTimings, issue = verifyReleaseCacheRecoveryEvidence(archive, policy, c, entry, verified)
+			if issue != "" {
 				issues = append(issues, issue)
 			}
 		}
@@ -357,7 +363,7 @@ func evaluateOperationRelease(ctx context.Context, base *url.URL, policy operati
 			ProviderAPIVersion: entry.ProviderAPIVersion, Issues: issues, Passed: len(issues) == 0, RolloutBinding: verified.binding,
 			WorkloadIsolation: isolation, WorkloadAccessPreflight: preflight, WorkloadConvergence: convergence,
 			WorkloadRestart: restart, CronJobSuspension: cronJob, NodeDrain: drain, NodeScheduling: scheduling, RedfishPower: redfishPower, RedfishPXE: redfishPXE,
-			RedfishDeployment: redfishDeployment, ReceiptLossWitness: receiptLossWitness})
+			RedfishDeployment: redfishDeployment, ReceiptLossWitness: receiptLossWitness, RecoveryTimings: recoveryTimings})
 		report.Passed = report.Passed && len(issues) == 0
 	}
 	if bundle.Capacity != nil {

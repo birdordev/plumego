@@ -23,6 +23,7 @@ cloud-manager verify-cache-recovery TENANT PROJECT OPERATION_ID > cache-recovery
 | `ownership_revision`、`credential_revision`、`target_ownership_revision` | 源归属版本、凭据代次及目标归属版本。 |
 | `receipt` | 正常回执使用 `native`。发生回执丢失且以厂商关联证据只读结案时使用 `absent`。 |
 | `data` | 事前登记的键值基线、批准的备份时间、恢复点后标记集合摘要和数据见证公钥。 [Redis 数据见证](cache-recovery-data.md) |
+| `data.max_dispatch_to_completion_ms`、`data.max_dispatch_to_target_sample_ms` | 事前批准的两项恢复时限，以正整数毫秒给出。 [托管资源恢复计时](release.md#托管资源恢复计时) |
 
 腾讯云 Redis、阿里云 Tair 和华为云 DCS 分别绑定 `2018-04-12`、`2015-01-01` 和 `v2`。将报告用作该用例的 `raw_result`，待签和验签阶段都会对照在线账本校验独立审批、一次派发、观察、成功终态、候选构建和证据窗口。已有恢复成功用例需要补齐策略字段和独立读回报告。 [签名发布流程](release.md#目标环境操作发布证据)
 

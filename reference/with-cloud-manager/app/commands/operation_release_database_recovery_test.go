@@ -16,6 +16,7 @@ import (
 
 func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 	t.Parallel()
+	const completionMS, sampleMS = 58000, 58001
 	for _, tc := range []struct {
 		name, issue   string
 		absentReceipt bool
@@ -32,6 +33,18 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 		{name: "原生回执和目标读回"},
 		{name: "时间点恢复丢失回执", absentReceipt: true},
 		{name: "备份恢复必须有原生回执", absentReceipt: true, fromBackup: true, issue: "database_recovery_receipt_unverified"},
+		{name: "缺少结案时限", issue: "policy", editPolicy: func(c *operationReleaseCase) {
+			c.DatabaseRecovery.Data.MaxDispatchToCompletionMS = 0
+		}},
+		{name: "数据取样时限为负数", issue: "policy", editPolicy: func(c *operationReleaseCase) {
+			c.DatabaseRecovery.Data.MaxDispatchToTargetSampleMS = -1
+		}},
+		{name: "账本结案耗时超限", issue: "database_recovery_data_completion_budget_exceeded", editPolicy: func(c *operationReleaseCase) {
+			c.DatabaseRecovery.Data.MaxDispatchToCompletionMS = completionMS - 1
+		}},
+		{name: "数据取样耗时向上取整后超限", issue: "database_recovery_data_target_sample_budget_exceeded", editPolicy: func(c *operationReleaseCase) {
+			c.DatabaseRecovery.Data.MaxDispatchToTargetSampleMS = sampleMS - 1
+		}},
 		{name: "缺少批准策略", issue: "policy", editPolicy: func(c *operationReleaseCase) { c.DatabaseRecovery = nil }},
 		{name: "跨地域条件不匹配", issue: "policy", editPolicy: func(c *operationReleaseCase) { c.DatabaseRecovery.TargetRegion = "ap-shanghai" }},
 		{name: "批准凭据代次错配", issue: "database_recovery_evidence_target_mismatch", editPolicy: func(c *operationReleaseCase) { c.DatabaseRecovery.CredentialRevision++ }},
@@ -111,7 +124,8 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 			if tc.wrongCut {
 				plan.RecoveryPoint = cut.Add(-time.Millisecond)
 			}
-			c.DatabaseRecovery.Data = releaseRecoveryDataCase{Plan: plan, WitnessPublicKey: hex.EncodeToString(witnessKey)}
+			c.DatabaseRecovery.Data = releaseRecoveryDataCase{Plan: plan, WitnessPublicKey: hex.EncodeToString(witnessKey),
+				MaxDispatchToCompletionMS: completionMS, MaxDispatchToTargetSampleMS: sampleMS}
 			if tc.sharedSigner {
 				c.DatabaseRecovery.Data.WitnessPublicKey = f.policy.ReviewerPublicKey
 			}
@@ -132,7 +146,7 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 				data := models.RecoveryDataEvidence{
 					Version: models.RecoveryDataVersion, OperationID: entry.Operation, TargetID: intent.TargetID,
 					Plan: plan, ControlPlaneSHA256: entry.RawResult.SHA256, PostCutCommittedAt: cut.Add(time.Second),
-					SourceCapturedAt: created, TargetCapturedAt: completed, CheckedAt: checkedAt,
+					SourceCapturedAt: created, TargetCapturedAt: completed.Add(500 * time.Microsecond), CheckedAt: checkedAt,
 				}
 				if tc.editData != nil {
 					tc.editData(&data)
@@ -172,6 +186,16 @@ func TestAcceptanceOperationReleaseVerifiesDatabaseRecovery(t *testing.T) {
 				(tc.issue != "" && !slices.Contains(verified.Cases[0].Issues, tc.issue)) {
 				t.Fatalf("恢复签验期望 %q，报告=%+v，错误=%v", tc.issue, verified, err)
 			}
+			timings := verified.Cases[0].RecoveryTimings
+			if tc.issue == "" || strings.HasSuffix(tc.issue, "_budget_exceeded") {
+				want := releaseRecoveryTimings{DispatchToCompletionMS: completionMS, DispatchToTargetSampleMS: sampleMS}
+				if timings == nil || *timings != want {
+					t.Fatalf("恢复耗时为 %+v，期望 %+v", timings, want)
+				}
+			} else if timings != nil {
+				t.Fatalf("未验证的证据产生了计时 %+v", timings)
+			}
+
 		})
 	}
 }

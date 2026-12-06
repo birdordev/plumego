@@ -174,9 +174,24 @@ func verifyCollectedOperationRelease(t *testing.T, server *httptest.Server, vend
 	err := commands.RunOperationsClient(ctx, args, server.URL, token, &prepared, &verified, server.Client().Transport)
 	var result struct {
 		Passed bool `json:"passed"`
+		Cases  []struct {
+			RecoveryTimings *struct {
+				Completion int64 `json:"dispatch_to_completion_ms"`
+				Sample     int64 `json:"dispatch_to_target_sample_ms"`
+			} `json:"recovery_timings"`
+		} `json:"cases"`
 	}
 	if json.Unmarshal(verified.Bytes(), &result) != nil || err != nil || !result.Passed {
 		t.Fatalf("操作签名验收失败：%s %v", &verified, err)
+	}
+	if options.DatabaseRecovery != nil || options.CacheRecovery != nil {
+		if len(result.Cases) != 1 {
+			t.Fatalf("恢复用例数量为 %d，期望 1", len(result.Cases))
+		}
+		timings := result.Cases[0].RecoveryTimings
+		if timings == nil || timings.Completion < 0 || timings.Sample < timings.Completion {
+			t.Fatalf("恢复耗时缺失或顺序无效：%+v", timings)
+		}
 	}
 }
 
@@ -272,7 +287,8 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 			Receipt string         `json:"receipt"`
 			Data    map[string]any `json:"data"`
 		}{options.DatabaseRecovery.Control.Intent, receipt,
-			map[string]any{"plan": options.DatabaseRecovery.Plan, "witness_public_key": options.DatabaseRecovery.Witness}}
+			map[string]any{"plan": options.DatabaseRecovery.Plan, "witness_public_key": options.DatabaseRecovery.Witness,
+				"max_dispatch_to_completion_ms": (5 * time.Minute).Milliseconds(), "max_dispatch_to_target_sample_ms": (5 * time.Minute).Milliseconds()}}
 	}
 	if options.CacheBackup != nil {
 		approvedCase["target"] = releaseTargetFixture{AssetID: op.AssetID, ResourceKind: op.ResourceKind}
@@ -296,7 +312,8 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 			Receipt string         `json:"receipt"`
 			Data    map[string]any `json:"data"`
 		}{options.CacheRecovery.Control.Intent, receipt,
-			map[string]any{"plan": options.CacheRecovery.Plan, "witness_public_key": options.CacheRecovery.Witness}}
+			map[string]any{"plan": options.CacheRecovery.Plan, "witness_public_key": options.CacheRecovery.Witness,
+				"max_dispatch_to_completion_ms": (5 * time.Minute).Milliseconds(), "max_dispatch_to_target_sample_ms": (5 * time.Minute).Milliseconds()}}
 	}
 	if options.RequireReceiptLossReadback {
 		approvedCase["require_receipt_loss_readback"] = true

@@ -117,6 +117,17 @@ CLOUD_MANAGER_TEST_WORKER_REVISION_BINARY=/absolute/path/cloud-manager \
   ./app/integration/cloud -run '^TestAcceptancePriorityCloudWorkerRevision$' -v
 ```
 
+### 托管资源恢复计时
+
+托管数据库和 Redis 的成功恢复用例须在各自的 `data` 策略中预先批准两项正整数毫秒上限。已有策略须补齐这两项才可生成待签证据或继续验签。
+
+| 策略字段 | 起止事件 | 验签报告 `cases[].recovery_timings` 字段 |
+|---|---|---|
+| `max_dispatch_to_completion_ms` | 在线账本首次派发到成功结案。 | `dispatch_to_completion_ms` |
+| `max_dispatch_to_target_sample_ms` | 在线账本首次派发到独立签名见证所记录的目标取样时间。 | `dispatch_to_target_sample_ms` |
+
+待签和正式验签均在核验账本、厂商读回和数据见证后重新计算耗时。结果向上取整到毫秒，达到上限时通过，超过上限时报告对应的 `completion_budget_exceeded` 或 `target_sample_budget_exceeded`，错误码带数据库或缓存恢复前缀。取样耗时包含等待取样的时间，回看独立演练记录可区分资源恢复耗时与取样准备耗时。业务故障起点、服务可用性和已确认数据丢失量由业务演练单独记录。
+
 ### 三云项目月结发布证据
 
 在发布策略顶层加入 `billing_close`，并启用 `require_api_revision`。将 `manifest_sha256` 固定为独立批准的项目月结清单原始字节摘要。清单使用第 2 版，覆盖同一项目、账期和来源下所有符合条件的归属账号，腾讯云、阿里云和华为云各至少一个。清单包含原币种控制值、当前账单和分摊版本及每个成本中心的批准金额。若设置 `require_pull_evidence: true`，每个账号还须批准原始拉取批次的证据。[项目月结清单](../governance/cost-and-compliance.md#核对成本中心分摊)
