@@ -34,6 +34,7 @@ platform:
   signed-priority-cloud-bucket-retention-block: approved-bucket-and-suspension-bound-to-worker-revision-and-archived-zero-dispatch-terminal-event
   signed-priority-cloud-bucket-replication-block: approved-incarnation-and-change-bound-to-live-source-replication-rejection-and-zero-dispatch
   signed-priority-cloud-bucket-settings: approved-bucket-incarnation-and-setting-bound-to-live-ledger-and-independent-provider-readback
+  signed-priority-cloud-cache-rename: approved-instance-product-and-names-bound-to-live-ledger-and-independent-provider-readback
   signed-priority-cloud-database-rename: approved-instance-product-and-names-bound-to-live-ledger-and-independent-provider-readback
   priority-cloud-instance-retirement: independently-approved-system-disk-bound-single-dispatch-and-two-evidence-rounds
   project-billing-summary: owner-scoped-original-currency-monthly-coverage-with-exact-source-revisions

@@ -13,6 +13,7 @@ import (
 
 	"with-cloud-manager/app/commands"
 	"with-cloud-manager/app/integration/testsupport"
+	"with-cloud-manager/app/models"
 	"with-cloud-manager/app/routers"
 	"with-cloud-manager/internal/dbtest"
 	"with-cloud-manager/internal/identity"
@@ -63,12 +64,15 @@ func testPublicCloudCacheRename(t *testing.T, f *cacheRenameFixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := httptest.NewTLSServer(app)
+	local := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(models.BuildRevisionHeader, managedRenameRevision)
+		app.ServeHTTP(w, r)
+	}))
 	t.Cleanup(local.Close)
 	store, assets := operations.NewStore(db), inventory.NewStore(db)
 	var enabled atomic.Bool
 	workerStore, workerTransport, assertRecovered := managedRenameConfirmationFault(t, db, transport, &f.writes)
-	startCacheRenameWorker(t, workerStore, f, workerTransport, &enabled)
+	startCacheRenameWorker(t, workerStore.WithDispatchRevision(managedRenameRevision), f, workerTransport, &enabled)
 	scope := identity.Scope{Tenant: "tenant", Project: "project"}
 	payload := func(current, desired string) []byte {
 		t.Helper()
@@ -174,6 +178,13 @@ func testPublicCloudCacheRename(t *testing.T, f *cacheRenameFixture) {
 		t.Fatalf("older inventory scan could publish: %v", err)
 	}
 
+	evidence := managedRenameEvidenceFixture{
+		vendor: f.vendor, account: f.account, region: f.region, id: f.id,
+		token: cacheRenameActor, reviewer: cacheRenameReviewer, receipt: fixtureCacheRenameReceipt,
+		writes: &f.writes, wrongTarget: &f.wrongTarget,
+	}
+	checkManagedRenameEvidence(t, db, local, evidence, transport, first, "")
+
 	f.dropReply.Store(true)
 	second := submit("project", "lost-reply", `"1"`, payload("renamed-cache", "recovered-name"), http.StatusAccepted)
 	approve(second)
@@ -192,11 +203,12 @@ func testPublicCloudCacheRename(t *testing.T, f *cacheRenameFixture) {
 	f.wrongTarget.Store(false)
 	enabled.Store(false)
 	retryNameChangeObservation(t, store, scope, cacheRenameReviewer, second.ID)
-	wait(second, "succeeded")
+	second = wait(second, "succeeded")
 	if f.writes.Load() != 2 {
 		t.Fatalf("observation recovery repeated the mutation: %d", f.writes.Load())
 	}
 	assertCacheRenamePublished(t, db, f, second.ID)
+	checkManagedRenameEvidence(t, db, local, evidence, transport, second, first.ID)
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, cacheRenameBase+"project/operations?kind=cache-instance&limit=10", nil)
 	req.Header.Set("Authorization", "Bearer "+cacheRenameActor)
 	w := httptest.NewRecorder()

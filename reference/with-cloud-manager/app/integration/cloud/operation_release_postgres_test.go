@@ -131,7 +131,7 @@ type workloadIsolationReleaseFixture struct {
 
 type operationReleaseFixtureOptions struct {
 	Capacity                   *capacityReleaseFixture
-	DatabaseRename             *operations.DatabaseRenameEvidenceReport
+	ManagedRename              *operations.ManagedRenameEvidenceReport
 	RequireRollout             bool
 	RequireExactRollout        bool
 	WorkloadIsolation          *workloadIsolationReleaseFixture
@@ -167,8 +167,8 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	if options.WorkloadIsolation != nil {
 		providerAPIVersion = workloadIsolationKubernetesVersion
 	}
-	if options.DatabaseRename != nil {
-		providerAPIVersion = options.DatabaseRename.ProviderAPIVersion
+	if options.ManagedRename != nil {
+		providerAPIVersion = options.ManagedRename.ProviderAPIVersion
 	}
 	public, private, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -190,16 +190,24 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	if options.Target != nil {
 		approvedCase["target"] = options.Target
 	}
-	if options.DatabaseRename != nil {
+	if options.ManagedRename != nil {
 		approvedCase["target"] = releaseTargetFixture{AssetID: op.AssetID, ResourceKind: op.ResourceKind}
 		receipt := "native"
 		if op.ProviderRequestID == "" {
 			receipt = "absent"
 		}
-		approvedCase["database_rename"] = struct {
-			operations.DatabaseRenameView
+		field := "database_rename"
+		if op.ResourceKind == provider.CacheInstance {
+			field = "cache_rename"
+		}
+		intent := options.ManagedRename.RenameIntent(op.ResourceKind)
+		if intent == nil {
+			t.Fatal("改名证据缺少对应的资源意图")
+		}
+		approvedCase[field] = struct {
+			operations.ManagedRenameView
 			Receipt string `json:"receipt"`
-		}{options.DatabaseRename.Intent, receipt}
+		}{*intent, receipt}
 	}
 	if options.RequireReceiptLossReadback {
 		approvedCase["require_receipt_loss_readback"] = true
@@ -225,7 +233,7 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 	if options.RequireExactRollout {
 		approved["require_exact_rollout_coverage"], approved["require_worker_revision"] = true, true
 	}
-	if options.DatabaseRename != nil {
+	if options.ManagedRename != nil {
 		approved["require_api_revision"], approved["require_worker_revision"] = true, true
 	}
 	if options.WorkloadIsolation != nil {
@@ -309,8 +317,8 @@ func operationReleaseFixtureWithReviewKey(t *testing.T, base, providerName strin
 		}
 	}
 	signedCase := newSignedCase("start", "result.json", op)
-	if options.DatabaseRename != nil {
-		signedCase["raw_result"] = artifact("database-rename.json", marshal(options.DatabaseRename))
+	if options.ManagedRename != nil {
+		signedCase["raw_result"] = artifact("managed-rename.json", marshal(options.ManagedRename))
 	}
 	if isolation := options.WorkloadIsolation; isolation != nil {
 		signedCase["workload_isolation"] = map[string]any{

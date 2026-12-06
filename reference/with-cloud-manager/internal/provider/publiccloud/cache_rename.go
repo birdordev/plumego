@@ -79,13 +79,13 @@ func (c *Client) renameCache(ctx context.Context, region string, change provider
 		if marshalErr != nil {
 			return "", marshalErr
 		}
-		err = c.tencent(ctx, "redis", region, "ModifyInstance", "2018-04-12", body, &result)
+		err = c.tencent(ctx, "redis", region, "ModifyInstance", change.APIVersion(), body, &result)
 	case provider.AlibabaECS:
 		fields := url.Values{"InstanceId": {change.ID}, "InstanceName": {change.Name}}
-		err = c.alibaba(ctx, alibabaCacheEndpoint(region), "ModifyInstanceAttribute", "2015-01-01", fields, &result)
+		err = c.alibaba(ctx, alibabaCacheEndpoint(region), "ModifyInstanceAttribute", change.APIVersion(), fields, &result)
 	case provider.HuaweiECS:
 		endpoint := url.URL{Scheme: "https", Host: "dcs." + region + ".myhuaweicloud.com",
-			Path: "/v2/" + c.profile.ProjectID + "/instances/" + change.ID}
+			Path: "/" + change.APIVersion() + "/" + c.profile.ProjectID + "/instances/" + change.ID}
 		return c.putHuaweiResourceName(ctx, endpoint, change.Name, http.StatusNoContent)
 	default:
 		return "", &provider.Failure{Kind: provider.Unsupported}

@@ -731,3 +731,5 @@ cloud-manager operations rename-cache-instance tenant-id project-id \
 ```
 
 `202` 返回待审批操作，`Location` 指向操作详情，详情的 `cache_rename_intent` 保存变更范围和预期。独立审批及适用的外部工单通过后，Worker 核对同一实例的当前名称和可操作状态，再登记发送。发送后只读对账。回执不明时，独立审批人可以恢复观测。确认期望名称后，事务写入本地库存、操作终态、审计和 `cache-instance.operation.succeeded`，并使已启动的旧盘点领取失效。
+
+改名成功后可执行 `verify-cache-rename` 采集独立只读报告。操作详情的 `cache_rename_intent.credential_revision` 提供受理时的凭据代次。发布成功用例需绑定同一实例的厂商读回、审批链和候选版本。 [托管缓存改名发布验收](../acceptance/cache-rename.md)

@@ -104,6 +104,13 @@ func ReadLoadBalancerObservationTarget(ctx context.Context, tx *sql.Tx, actor id
 	return resolveMutation(ctx, tx, actor, account, region, id, provider.LoadBalancer, true, identity.View, false)
 }
 
+func ReadManagedRenameObservationTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string, kind provider.Kind) (MutationTarget, error) {
+	if kind != provider.DatabaseInstance && kind != provider.CacheInstance {
+		return MutationTarget{}, identity.ErrForbidden
+	}
+	return resolveMutation(ctx, tx, actor, account, region, id, kind, true, identity.View, false)
+}
+
 func ResolveNetworkDeletion(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, region, id string, kind provider.Kind, beforeWrite bool) (MutationTarget, error) {
 	permission := identity.View
 	if beforeWrite {

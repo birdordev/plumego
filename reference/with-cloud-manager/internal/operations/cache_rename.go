@@ -17,6 +17,7 @@ import (
 )
 
 const renameCacheInstance = "rename-cache-instance"
+const CacheRenameObserved = "cache_name_observed"
 
 type CacheRenameInput struct {
 	Account     string  `json:"account"`
@@ -24,13 +25,6 @@ type CacheRenameInput struct {
 	AssetID     string  `json:"asset_id"`
 	CurrentName *string `json:"current_name"`
 	Name        string  `json:"name"`
-}
-
-type CacheRenameView struct {
-	Product           string `json:"product"`
-	CurrentName       string `json:"current_name"`
-	Name              string `json:"name"`
-	OwnershipRevision int64  `json:"ownership_revision"`
 }
 
 func MigrateCacheRenameEvents(ctx context.Context, db *sql.DB) error {
@@ -129,8 +123,7 @@ func (s Store) processCacheRename(ctx context.Context, task mq.Task, w work, cli
 }
 
 func (s Store) confirmCacheRename(ctx context.Context, task mq.Task, w work) error {
-	const reason = "cache_name_observed"
-	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
+	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: CacheRenameObserved}, func(ctx context.Context, tx *sql.Tx) error {
 		scopeID, err := inventory.LockCacheScope(ctx, tx, w.actor.Tenant, w.Account, w.Region)
 		if err != nil {
 			return err
@@ -142,7 +135,7 @@ func (s Store) confirmCacheRename(ctx context.Context, task mq.Task, w work) err
 		if err := inventory.RecordObservedAssetName(ctx, tx, scopeID, change.ID, change.CurrentName, change.Name); err != nil {
 			return err
 		}
-		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", reason, "")
+		return writeTransition(ctx, tx, w.ID, w.Status, "succeeded", CacheRenameObserved, "")
 	})
 	if errors.Is(err, identity.ErrForbidden) || errors.Is(err, identity.ErrAccountStale) || errors.Is(err, ErrConflict) {
 		return s.endUnavailable(ctx, task, w)

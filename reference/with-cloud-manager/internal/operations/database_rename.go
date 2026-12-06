@@ -27,18 +27,6 @@ type DatabaseRenameInput struct {
 	Name        string  `json:"name"`
 }
 
-type DatabaseRenameView struct {
-	Product            string `json:"product"`
-	CurrentName        string `json:"current_name"`
-	Name               string `json:"name"`
-	OwnershipRevision  int64  `json:"ownership_revision"`
-	CredentialRevision int64  `json:"credential_revision"`
-}
-
-func (v DatabaseRenameView) Change(assetID string) provider.DatabaseRename {
-	return provider.DatabaseRename{ID: assetID, Product: v.Product, CurrentName: v.CurrentName, Name: v.Name}
-}
-
 func MigrateDatabaseRenameEvents(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, "0105_database_rename_events")
 }

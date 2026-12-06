@@ -50,7 +50,7 @@ type Operation struct {
 	BareMetalPXEAdmission           *BareMetalChangeAdmission      `json:"bare_metal_pxe_admission,omitempty"`
 	BareMetalDeployment             *BareMetalDeploymentView       `json:"bare_metal_deployment,omitempty"`
 	InstanceRetirementIntent        *InstanceRetirementView        `json:"instance_retirement_intent,omitempty"`
-	CacheRenameIntent               *CacheRenameView               `json:"cache_rename_intent,omitempty"`
+	CacheRenameIntent               *ManagedRenameView             `json:"cache_rename_intent,omitempty"`
 	DatabaseBackupIntent            *DatabaseBackupView            `json:"database_backup_intent,omitempty"`
 	CacheBackupIntent               *CacheBackupView               `json:"cache_backup_intent,omitempty"`
 	CacheRecoveryIntent             *CacheRecoveryView             `json:"cache_recovery_intent,omitempty"`
@@ -62,7 +62,7 @@ type Operation struct {
 	BucketSettingBinding            *BucketSettingBinding          `json:"bucket_setting_binding,omitempty"`
 	InstanceResizeIntent            *InstanceResizeView            `json:"instance_resize_intent,omitempty"`
 	VolumeResizeIntent              *VolumeResizeView              `json:"volume_resize_intent,omitempty"`
-	DatabaseRenameIntent            *DatabaseRenameView            `json:"database_rename_intent,omitempty"`
+	DatabaseRenameIntent            *ManagedRenameView             `json:"database_rename_intent,omitempty"`
 	DatabaseRecoveryIntent          *DatabaseRecoveryView          `json:"database_recovery_intent,omitempty"`
 	WorkloadScaleIntent             *provider.WorkloadScaleChange  `json:"workload_scale_intent,omitempty"`
 	WorkloadScaleAdmission          *WorkloadScaleAdmission        `json:"workload_scale_admission,omitempty"`
@@ -679,7 +679,7 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			op.DatabaseRecoveryIntent = &intent
 		}
 		if err == nil && op.Action == renameDatabaseInstance {
-			intent := DatabaseRenameView{OwnershipRevision: ownershipRevision, CredentialRevision: destination.CredentialRevision}
+			intent := ManagedRenameView{OwnershipRevision: ownershipRevision, CredentialRevision: destination.CredentialRevision}
 			if err := tx.QueryRowContext(ctx, `SELECT product,current_name,name FROM cmp_database_rename_intents WHERE operation_id=$1`, id).
 				Scan(&intent.Product, &intent.CurrentName, &intent.Name); err != nil {
 				return err
@@ -702,10 +702,9 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			}
 		}
 		if err == nil && op.Action == renameCacheInstance {
-			var intent CacheRenameView
-			if err := tx.QueryRowContext(ctx, `SELECT i.product,i.current_name,i.name,o.ownership_revision
-				FROM cmp_cache_rename_intents AS i JOIN cmp_instance_operations AS o USING(operation_id)
-				WHERE operation_id=$1`, id).Scan(&intent.Product, &intent.CurrentName, &intent.Name, &intent.OwnershipRevision); err != nil {
+			intent := ManagedRenameView{OwnershipRevision: ownershipRevision, CredentialRevision: destination.CredentialRevision}
+			if err := tx.QueryRowContext(ctx, `SELECT product,current_name,name FROM cmp_cache_rename_intents WHERE operation_id=$1`, id).
+				Scan(&intent.Product, &intent.CurrentName, &intent.Name); err != nil {
 				return err
 			}
 			op.CacheRenameIntent = &intent
