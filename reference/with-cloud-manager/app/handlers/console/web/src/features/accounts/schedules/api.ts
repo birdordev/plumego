@@ -11,10 +11,11 @@ const schedule = z.object({
   last_outcome: z.enum(['success', 'failure', 'throttled']).optional(), last_finished_at: time.optional(),
   last_failure_reason: z.string().min(1).max(64).optional(),
   bucket_batch_rejected: z.int().min(0).max(16).optional(),
+  alert_on_finding: z.boolean().optional(),
 })
 const page = pageSchema(schedule)
 export type Schedule = z.infer<typeof schedule>
-export type Settings = { interval_seconds: number; enabled: boolean; run_now?: boolean }
+export type Settings = { interval_seconds: number; enabled: boolean; run_now?: boolean; alert_on_finding?: boolean }
 export type NewSchedule = Settings & { kind: string; region: string; target_id?: string }
 
 export function listSchedules(target: string, after: string, signal: AbortSignal) {

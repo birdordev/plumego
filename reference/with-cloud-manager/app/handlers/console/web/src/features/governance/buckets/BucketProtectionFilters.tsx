@@ -18,6 +18,7 @@ const findings = [
   ['lifecycle_expiration_configured', translate('ui.bucket_protection_lifecycle_expiration_configured')],
   ['lifecycle_needs_observation', translate('ui.bucket_protection_lifecycle_needs_observation')],
   ['retention_unconfigured', translate('ui.bucket_retention_unconfigured')],
+  ['retention_incomplete', translate('ui.bucket_protection_retention_flagged')],
   ['retention_pending_lock', translate('ui.bucket_retention_bucket_pending')],
   ['retention_needs_observation', translate('ui.bucket_protection_retention_needs_observation')],
 ] as const

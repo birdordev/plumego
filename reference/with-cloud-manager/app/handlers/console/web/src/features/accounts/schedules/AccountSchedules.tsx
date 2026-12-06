@@ -38,7 +38,8 @@ export function AccountSchedules({ account, target, stamp, signal, back }: {
       ? <ConsoleTable columns={[translate('ui.resource_type'), translate('ui.region'), translate('ui.interval_seconds'), translate('ui.status'), translate('ui.recent_results'), translate('ui.next_time'), translate('ui.operation')]}
         rows={items.map((item) => ({ key: item.id, cells: [
           <>{scheduleKindLabel(item.kind)}{item.target_id && <span className="minor">{item.target_id}</span>}</>,
-          scheduleRegionLabel(item.region), item.interval_seconds, item.enabled ? translate('ui.enabled_dfb80223') : translate('ui.disabled_a8c3698b'),
+          scheduleRegionLabel(item.region), item.interval_seconds, <>{item.enabled ? translate('ui.enabled_dfb80223') : translate('ui.disabled_a8c3698b')}
+            {item.alert_on_finding && <span className="minor">{translate('ui.bucket_schedule_finding_alert_enabled')}</span>}</>,
           <>{item.last_outcome === 'success' && item.bucket_batch_rejected ? translate('ui.garbage_not_updated') : item.last_outcome && outcomes[item.last_outcome]}
             {item.last_failure_reason && <span className="minor">{scheduleFailureLabel(item.last_failure_reason)}</span>}
             {item.bucket_batch_rejected != null && <span className="minor">{translate('ui.schedule_bucket_batch_rejected_count', formatNumber(item.bucket_batch_rejected))}</span>}</>,

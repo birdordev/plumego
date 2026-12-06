@@ -17,7 +17,7 @@ import (
 // 旧版控制器只写完成时间。核对时间可避免把上一次的失败原因关联到它结算的新结果。
 const scheduleFailureField = `CASE WHEN last_outcome IN ('failure','throttled') AND last_failure_at=last_finished_at
 	THEN COALESCE(last_failure_reason,'') ELSE '' END`
-const scheduleFields = "schedule_id::text,region,kind,target_id,interval_seconds,enabled,config_revision,next_at,failures,COALESCE(last_outcome,''),last_finished_at,bucket_batch_rejected," + scheduleFailureField + "," + verifiedFailureRevision
+const scheduleFields = "schedule_id::text,region,kind,target_id,interval_seconds,enabled,alert_on_finding,config_revision,next_at,failures,COALESCE(last_outcome,''),last_finished_at,bucket_batch_rejected," + scheduleFailureField + "," + verifiedFailureRevision
 const manageableSchedule = `(target_id='' OR kind IN ('database-backups','database-restore-windows','cache-backups',
 	'kubernetes-nodes','kubernetes-claims','kubernetes-services','kubernetes-ingresses','kubernetes-namespace-policies','kubernetes-workload-policies','kubernetes-network-policies','kubernetes-storage-classes','kubernetes-volume-snapshots','kubernetes-node-pools','kubernetes-workloads','kubernetes-workload-watch','` + IdleScheduleKind + `'))`
 
@@ -31,6 +31,7 @@ type Schedule struct {
 	TargetID            string        `json:"target_id,omitempty"`
 	Interval            int           `json:"interval_seconds"`
 	Enabled             bool          `json:"enabled"`
+	AlertOnFinding      bool          `json:"alert_on_finding"`
 	Revision            int64         `json:"revision"`
 	NextAt              time.Time     `json:"next_at"`
 	Failures            int           `json:"failures"`
@@ -41,8 +42,9 @@ type Schedule struct {
 }
 
 type ScheduleSettings struct {
-	Interval int   `json:"interval_seconds"`
-	Enabled  *bool `json:"enabled"`
+	Interval       int   `json:"interval_seconds"`
+	Enabled        *bool `json:"enabled"`
+	AlertOnFinding *bool `json:"alert_on_finding,omitempty"`
 }
 
 type RegisterSchedule struct {
@@ -63,6 +65,9 @@ func (s ScheduleSettings) valid() bool {
 
 func (s RegisterSchedule) valid() bool {
 	if !s.ScheduleSettings.valid() {
+		return false
+	}
+	if s.AlertOnFinding != nil && *s.AlertOnFinding && !supportsScheduleFindingAlert(s.Kind) {
 		return false
 	}
 	if s.Kind == IdleScheduleKind && !validIdleScheduleInterval(s.Interval) {
@@ -165,7 +170,7 @@ func readScheduleAccount(ctx context.Context, tx *sql.Tx, actor identity.Scope, 
 func scanSchedule(row interface{ Scan(...any) error }, credentialRevision int64) (Schedule, error) {
 	var item Schedule
 	var failedRevision sql.NullInt64
-	err := row.Scan(&item.ID, &item.Region, &item.Kind, &item.TargetID, &item.Interval, &item.Enabled, &item.Revision,
+	err := row.Scan(&item.ID, &item.Region, &item.Kind, &item.TargetID, &item.Interval, &item.Enabled, &item.AlertOnFinding, &item.Revision,
 		&item.NextAt, &item.Failures, &item.LastOutcome, &item.LastFinished, &item.BucketBatchRejected, &item.LastFailureReason, &failedRevision)
 	if !failedRevision.Valid || failedRevision.Int64 != credentialRevision {
 		item.Failures = 0

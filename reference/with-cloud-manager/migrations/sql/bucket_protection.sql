@@ -21,11 +21,7 @@
              ELSE 'fresh' END AS lifecycle_status,
         CASE WHEN NOT inventory_available OR retention_time IS NULL THEN 'unobserved'
              WHEN retention_time < transaction_timestamp() - make_interval(secs => $6::integer) THEN 'stale'
-             ELSE 'fresh' END AS retention_status,
-        CASE WHEN lifecycle_state='active' THEN COALESCE(
-            (jsonb_typeof(lifecycle_current_expiration)='number' AND lifecycle_current_expiration > '0'::jsonb)
-            OR (jsonb_typeof(lifecycle_previous_expiration)='number' AND lifecycle_previous_expiration > '0'::jsonb), false)
-            ELSE false END AS lifecycle_expiration_configured
+             ELSE 'fresh' END AS retention_status
     FROM visible
 ), page AS (
     SELECT id,name,account,provider,location,inventory_available,
@@ -68,6 +64,7 @@
         WHEN 'lifecycle_needs_observation' THEN lifecycle_status<>'fresh'
         WHEN 'retention_unconfigured' THEN retention_status='fresh' AND retention_state='unconfigured'
         WHEN 'retention_pending_lock' THEN retention_status='fresh' AND retention_state='bucket_in_progress'
+        WHEN 'retention_incomplete' THEN retention_status='fresh' AND retention_state IN ('unconfigured','bucket_in_progress')
         WHEN 'retention_needs_observation' THEN retention_status<>'fresh'
         ELSE true END
     ORDER BY account,id LIMIT $10

@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"with-cloud-manager/internal/inventory"
+	"with-cloud-manager/internal/provider"
 )
 
 const (
@@ -25,6 +26,10 @@ func isBucketSettingSchedule(kind string) bool {
 	default:
 		return false
 	}
+}
+
+func supportsScheduleFindingAlert(kind provider.Kind) bool {
+	return kind == BucketReplicationScheduleKind || kind == BucketLifecycleScheduleKind || kind == BucketRetentionScheduleKind
 }
 
 func (s Store) PrepareBucketSettingSweep(ctx context.Context, task Task,

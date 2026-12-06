@@ -15,7 +15,7 @@ func InventoryScheduleOpenAPI(hints map[string]openapi.Op, operation func(string
 	update := operation("changeInventorySchedule", "200", "Update the schedule interval, enabled state, or trigger an immediate run", true)
 	item := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
 		"id": openapi.String, "region": openapi.String, "kind": openapi.String, "target_id": openapi.String,
-		"interval_seconds": openapi.Integer, "enabled": {Type: "boolean"}, "revision": openapi.Integer,
+		"interval_seconds": openapi.Integer, "enabled": openapi.Boolean, "alert_on_finding": openapi.Boolean, "revision": openapi.Integer,
 		"next_at": {Type: "string", Format: "date-time"}, "failures": openapi.Integer,
 		"last_outcome": openapi.String, "last_failure_reason": openapi.String,
 		"last_finished_at": {Type: "string", Format: "date-time"}, "bucket_batch_rejected": openapi.Integer,
@@ -30,10 +30,11 @@ func InventoryScheduleOpenAPI(hints map[string]openapi.Op, operation func(string
 	}
 	create.Body = scheduleBody("region and kind define the scope. Object-bucket configurations must use global. database-backups and database-restore-windows require the region and ID of a visible inventoried instance that supports collection. kubernetes-node-pools, kubernetes-workloads, and kubernetes-workload-watch require the region and target_id of a visible parent cluster with current inventory. kubernetes-nodes, kubernetes-claims, kubernetes-services, kubernetes-ingresses, kubernetes-namespace-policies, kubernetes-workload-policies, kubernetes-network-policies, kubernetes-storage-classes and kubernetes-volume-snapshots require the region and target_id of the anchored self-managed cluster in the account's owning project. instance-idle requires the region and target_id of an inventoried instance owned by the current project and an interval between 3600 and 86400 seconds.", map[string]openapi.Schema{
 		"region": openapi.String, "kind": openapi.String, "target_id": openapi.String,
-		"interval_seconds": openapi.Integer, "enabled": {Type: "boolean"},
+		"interval_seconds": openapi.Integer, "enabled": openapi.Boolean, "alert_on_finding": openapi.Boolean,
 	})
-	update.Body = scheduleBody("An enabled schedule can be re-queued with run_now. Enabling a targeted schedule requires the current target to be visible to the project. For instance-idle, enabling and re-queuing require current instance ownership, and the interval must remain between 3600 and 86400 seconds.", map[string]openapi.Schema{
-		"interval_seconds": openapi.Integer, "enabled": {Type: "boolean"}, "run_now": {Type: "boolean"},
+	create.Body.Description += " Opt in with alert_on_finding for object-bucket replication, lifecycle, or retention. The default is false."
+	update.Body = scheduleBody("An enabled schedule can be re-queued with run_now. Enabling a targeted schedule requires the current target to be visible to the project. For instance-idle, enabling and re-queuing require current instance ownership, and the interval must remain between 3600 and 86400 seconds. Omitting alert_on_finding preserves the setting.", map[string]openapi.Schema{
+		"interval_seconds": openapi.Integer, "enabled": openapi.Boolean, "run_now": openapi.Boolean, "alert_on_finding": openapi.Boolean,
 	})
 	update.Params = []openapi.Param{{Name: "If-Match", In: "header", Required: true, Schema: openapi.String}}
 	update.Responses["412"] = openapi.Response{Description: "current schedule version required"}

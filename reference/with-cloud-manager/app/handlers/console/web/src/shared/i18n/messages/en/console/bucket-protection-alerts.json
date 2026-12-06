@@ -1,0 +1,7 @@
+{
+  "ui.bucket_alert_on_finding": "Alert the project when this finding is observed: {{0}}",
+  "ui.bucket_schedule_finding_alert_enabled": "Configuration alerts enabled",
+  "ui.bucket_schedule_finding_alert_disabled": "Configuration alerts disabled",
+  "ui.bucket_data_protection_aligned": "Configuration recovery verified",
+  "ui.bucket_data_protection_monitoring_ended": "Configuration monitoring ended"
+}

@@ -97,7 +97,7 @@ func (q BucketProtectionQuery) position() (account, id string, err error) {
 	case "", "inventory_unavailable", "encryption_unconfigured", "versioning_inactive", "encryption_needs_observation", "versioning_needs_observation",
 		"acl_public", "acl_needs_observation", "public_access_block_incomplete", "public_access_block_needs_observation",
 		"replication_not_active", "replication_needs_observation", "lifecycle_expiration_configured", "lifecycle_needs_observation",
-		"retention_unconfigured", "retention_pending_lock", "retention_needs_observation":
+		"retention_incomplete", "retention_unconfigured", "retention_pending_lock", "retention_needs_observation":
 	default:
 		return "", "", ErrInvalidQuery
 	}
@@ -134,6 +134,10 @@ const bucketDataProtectionSnapshotJoins = `
 		AND t.credential_revision=a.credential_revision AND t.location=o.object_bucket->>'location'
 		AND t.state->>'state' IN ('unconfigured','object_lock','bucket_in_progress','bucket_locked')`
 
+const bucketLifecycleExpirationConfigured = `(y.state->>'status'='active' AND COALESCE(
+	(jsonb_typeof(y.state->'current_expiration_rules')='number' AND y.state->'current_expiration_rules' > '0'::jsonb)
+	OR (jsonb_typeof(y.state->'previous_expiration_rules')='number' AND y.state->'previous_expiration_rules' > '0'::jsonb),false))`
+
 const bucketProtectionBase = `WITH visible AS (
 	SELECT o.external_id AS id,o.name,s.account_id AS account,a.provider,o.object_bucket->>'location' AS location,
 		COALESCE((` + currentObjectBucket + `),false) AS inventory_available,
@@ -142,7 +146,7 @@ const bucketProtectionBase = `WITH visible AS (
 		b.state AS block_state,b.observed_at AS block_time,
 		r.state AS replication_state,r.observed_at AS replication_time,
 		y.state->>'status' AS lifecycle_state,y.observed_at AS lifecycle_time,
-		y.state->'current_expiration_rules' AS lifecycle_current_expiration,y.state->'previous_expiration_rules' AS lifecycle_previous_expiration,
+		` + bucketLifecycleExpirationConfigured + ` AS lifecycle_expiration_configured,
 		t.state->>'state' AS retention_state,t.observed_at AS retention_time
 	FROM cmp_inventory_scopes AS s
 	JOIN cmp_inventory_objects AS o USING (scope_id)

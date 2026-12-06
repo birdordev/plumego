@@ -233,6 +233,22 @@ cloud-manager governance bucket-protection TENANT PROJECT \
 
 应用 `0282_bucket_public_access_block_alerts` 后，OSS 和 OBS 已启用的桶级阻断采集计划会参与告警评估。最近 24 小时内确认桶级设置为 `disabled` 或 `partial` 时触发 `bucket_public_access_block_incomplete`，供项目成员打开对应的防护报告和整改入口。告警描述桶级配置。匿名访问是否成立仍取决于其他访问控制。
 
+应用 `0370_bucket_data_protection_alerts` 后升级 API 和 `alert-controller`。项目管理员可以在源桶复制、生命周期或合规保留采集计划上启用「发现配置时发出项目告警」，也可通过创建或修改计划时设置 `alert_on_finding: true`。现有计划默认为关闭，修改计划时省略该字段保留既有值。开关和计划启用状态都生效时，最近 24 小时的有效观测按账号汇总。开关变化写入项目审计。
+
+```sh
+cloud-manager cloud-accounts schedule-change TENANT PROJECT ACCOUNT SCHEDULE_ID REVISION <<'JSON'
+{"interval_seconds":3600,"enabled":true,"alert_on_finding":true}
+JSON
+```
+
+| 规则 | 发出通知时的配置 | 防护报告筛选 |
+|---|---|---|
+| `bucket_replication_not_active` | 源桶复制未配置、停用或转换中 | `replication_not_active` |
+| `bucket_lifecycle_expiration_configured` | 已启用规则配置了当前对象或历史版本过期 | `lifecycle_expiration_configured` |
+| `bucket_retention_incomplete` | 合规保留未配置或桶级保留待锁定 | `retention_incomplete` |
+
+同项目、账号和规则只保留一条活动告警。所有受监控桶的有效观测均不再命中时，告警按 `aligned` 恢复。过期、缺失、地域错配、待确认和旧凭据下的观测保留活动告警。停用计划、关闭开关或全部相关资产移出项目范围时，告警按 `monitoring_ended` 结束。恢复和结束会写入事务通知。可通过 `cloud-manager alerts list TENANT PROJECT --rule bucket_retention_incomplete --status all` 查看历史。
+
 当账号下归属该项目的相关桶均有新鲜的 `enabled` 观测时，以 `aligned` 结案。计划停用或项目下已无相关桶时，以 `monitoring_ended` 结案。告警详情和结案 Webhook 均包含 `resolution_reason`，便于接收端区分两个结果。重新发现问题会创建新告警。
 
 ```sh

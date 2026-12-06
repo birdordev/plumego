@@ -1,0 +1,7 @@
+{
+  "ui.bucket_alert_on_finding": "发现「{{0}}」时发出项目告警",
+  "ui.bucket_schedule_finding_alert_enabled": "配置告警已开启",
+  "ui.bucket_schedule_finding_alert_disabled": "配置告警已关闭",
+  "ui.bucket_data_protection_aligned": "已核验配置恢复",
+  "ui.bucket_data_protection_monitoring_ended": "配置告警监控已结束"
+}

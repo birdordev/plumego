@@ -41,6 +41,7 @@ func assertBucketDataProtection(t *testing.T, read func(string) inventory.Bucket
 		{"lifecycle_needs_observation", []string{"beta-obs", "paused-cos", "old-cos", "owned-cos"}},
 		{"retention_unconfigured", []string{"alpha-oss"}},
 		{"retention_pending_lock", []string{"beta-obs"}},
+		{"retention_incomplete", []string{"alpha-oss", "beta-obs"}},
 		{"retention_needs_observation", []string{"paused-cos", "old-cos"}},
 	} {
 		report := read(path + "?finding=" + tc.finding)

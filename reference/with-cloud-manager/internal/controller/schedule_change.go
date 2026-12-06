@@ -29,16 +29,16 @@ func (s Store) RegisterSchedule(ctx context.Context, token string, scope identit
 		}
 		var err error
 		item, err = scanSchedule(tx.QueryRowContext(ctx, `INSERT INTO cmp_inventory_schedules
-			(tenant_id,account_id,region,kind,interval_seconds,enabled,target_id) VALUES ($1,$2,$3,$4,$5,$6,$7)
+			(tenant_id,account_id,region,kind,interval_seconds,enabled,target_id,alert_on_finding) VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8::boolean,false))
 			ON CONFLICT (tenant_id,account_id,region,kind,target_id) DO NOTHING RETURNING `+scheduleFields,
-			actor.Tenant, account, input.Region, input.Kind, input.Interval, *input.Enabled, input.TargetID), binding.credentialRevision)
+			actor.Tenant, account, input.Region, input.Kind, input.Interval, *input.Enabled, input.TargetID, input.AlertOnFinding), binding.credentialRevision)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity.ErrAccountConflict
 		}
 		if err != nil {
 			return err
 		}
-		return recordScheduleChange(ctx, tx, actor, account, "inventory-schedule-register", item)
+		return auditScheduleUpdate(ctx, tx, actor, account, "inventory-schedule-register", item, item.AlertOnFinding)
 	})
 	return item, err
 }
@@ -77,18 +77,26 @@ func (s Store) ChangeSchedule(ctx context.Context, token string, scope identity.
 				return err
 			}
 		}
-		if input.Interval == item.Interval && *input.Enabled == item.Enabled && !input.RunNow {
+		alertOnFinding := item.AlertOnFinding
+		if input.AlertOnFinding != nil {
+			alertOnFinding = *input.AlertOnFinding
+		}
+		if alertOnFinding && !supportsScheduleFindingAlert(item.Kind) {
+			return identity.ErrAccountInvalid
+		}
+		alertChanged := alertOnFinding != item.AlertOnFinding
+		if input.Interval == item.Interval && *input.Enabled == item.Enabled && !input.RunNow && !alertChanged {
 			return nil
 		}
 		item, err = scanSchedule(tx.QueryRowContext(ctx, `UPDATE cmp_inventory_schedules
-			SET interval_seconds=$2,enabled=$3,config_revision=config_revision+1,fence=fence+1,lease_until=NULL,
+			SET interval_seconds=$2,enabled=$3,alert_on_finding=$4,config_revision=config_revision+1,fence=fence+1,lease_until=NULL,
 				event_refresh_pending=event_refresh_pending AND $3,
 				next_at=CASE WHEN $3 THEN statement_timestamp() ELSE next_at END,
 				scheduled_at=CASE WHEN $3 AND NOT enabled THEN statement_timestamp() ELSE scheduled_at END,
 				failures=CASE WHEN $3 AND NOT enabled THEN 0 ELSE failures END,
 				last_verified_failure_at=CASE WHEN NOT ($3 AND NOT enabled) THEN last_verified_failure_at END,
 				last_verified_failure_revision=CASE WHEN NOT ($3 AND NOT enabled) THEN last_verified_failure_revision END
-			WHERE schedule_id=$1 RETURNING `+scheduleFields, id, input.Interval, *input.Enabled), binding.credentialRevision)
+			WHERE schedule_id=$1 RETURNING `+scheduleFields, id, input.Interval, *input.Enabled, alertOnFinding), binding.credentialRevision)
 		if err != nil {
 			return err
 		}
@@ -96,9 +104,20 @@ func (s Store) ChangeSchedule(ctx context.Context, token string, scope identity.
 		if input.RunNow {
 			action = "inventory-schedule-run-now"
 		}
-		return recordScheduleChange(ctx, tx, actor, account, action, item)
+		return auditScheduleUpdate(ctx, tx, actor, account, action, item, alertChanged)
 	})
 	return item, err
+}
+
+func auditScheduleUpdate(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, action string, item Schedule, alertChanged bool) error {
+	if err := recordScheduleChange(ctx, tx, actor, account, action, item); err != nil || !alertChanged {
+		return err
+	}
+	alertAction := "inventory-schedule-alert-disable"
+	if item.AlertOnFinding {
+		alertAction = "inventory-schedule-alert-enable"
+	}
+	return recordScheduleChange(ctx, tx, actor, account, alertAction, item)
 }
 
 func recordScheduleChange(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, action string, item Schedule) error {

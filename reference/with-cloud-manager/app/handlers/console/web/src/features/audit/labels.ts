@@ -44,6 +44,8 @@ export const auditActions: Readonly<Partial<Record<string, string>>> = {
   'inventory-event-source-set': translate('ui.inventory_event_source_changed'),
   'inventory-schedule-register': translate('ui.register_inventory_schedule'),
   'inventory-schedule-update': translate('ui.update_inventory_schedule'),
+  'inventory-schedule-alert-enable': translate('ui.bucket_schedule_finding_alert_enabled'),
+  'inventory-schedule-alert-disable': translate('ui.bucket_schedule_finding_alert_disabled'),
   'inventory-schedule-run-now': translate('ui.requeue_inventory_schedule'),
   suspend: translate('ui.disabled'),
   resume: translate('ui.restore'),

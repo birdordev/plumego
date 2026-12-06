@@ -6,7 +6,7 @@ import { openDetail } from '@/shared/detail/store'
 import { useDetailAction } from '@/shared/detail/useDetailAction'
 import { useResourceRead } from '@/shared/api/useResourceRead'
 import { workspaceHref } from '@/shared/navigation/workspace-link'
-import { alertRules, bucketAlertFindings, databaseAlertFindings, alertResolutionLabel, kubernetesAlertSource, queueAlertSources } from './labels'
+import { alertRules, bucketAlertFindings, bucketDataProtectionFindings, databaseAlertFindings, alertResolutionLabel, kubernetesAlertSource, queueAlertSources } from './labels'
 import { bareMetalAlertLabels, bareMetalAlertSource } from './bare-metal-labels'
 import { kinds } from '@/features/assets/labels'
 import { statuses } from '@/shared/display/status-labels'
@@ -73,7 +73,8 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   }).toString()) : undefined
   const protectionSource = (databaseFinding || isCacheAlert) ? (alert.source_status === 'outdated' ? translate('ui.it_s_old_evidence') : translate('ui.no_evidence_available')) : undefined
   const powerSource = isPowerAlert ? translate('ui.instance_power_drifted') : undefined
-  const bucketSource = finding === 'acl_public' || finding === 'public_access_block_incomplete' ? alertRules[alert.rule] : undefined
+  const bucketSource = finding === 'acl_public' || finding === 'public_access_block_incomplete' || bucketDataProtectionFindings[alert.rule]
+    ? alertRules[alert.rule] : undefined
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
   const kubernetesSource = (isNodeAlert || isWorkloadAlert) ? kubernetesAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
   const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? bareMetalAlertSource(alert.rule, alert.source_status) ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
@@ -98,7 +99,9 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   if (alert.node_uid) fields.push([translate('ui.kubernetes_alert_node_uid'), alert.node_uid])
   if (alert.workload_uid) fields.push([translate('ui.kubernetes_alert_workload_uid'), alert.workload_uid])
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
-  if (alert.resolved_at) fields.push([(isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isCacheAlert || finding === 'public_access_block_incomplete') ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
+  const hasCloseReason = isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isCacheAlert ||
+    finding === 'public_access_block_incomplete' || bucketDataProtectionFindings[alert.rule]
+  if (alert.resolved_at) fields.push([hasCloseReason ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
   function acknowledge() {
     void run(() => request(target + '/acknowledgement', { method: 'POST', match: alert.revision }),

@@ -111,7 +111,7 @@ func BucketProtectionOpenAPI(readAuth []openapi.SecurityRequirement) openapi.Op 
 			Description: "Filters details only. Supports inventory_unavailable, encryption_unconfigured, versioning_inactive, acl_public, " +
 				"encryption_needs_observation, versioning_needs_observation, acl_needs_observation, public_access_block_incomplete, public_access_block_needs_observation, " +
 				"replication_not_active, replication_needs_observation, lifecycle_expiration_configured, lifecycle_needs_observation, " +
-				"retention_unconfigured, retention_pending_lock, and retention_needs_observation."},
+				"retention_incomplete, retention_unconfigured, retention_pending_lock, and retention_needs_observation."},
 		{Name: "window_seconds", In: "query", Schema: openapi.Integer, Description: "60 to 604800 seconds, default 86400 seconds."},
 		{Name: "after", In: "query", Schema: openapi.String, Description: "Keep the filters and pass the next from the previous page."},
 		{Name: "limit", In: "query", Schema: openapi.Integer, Description: "default 50, maximum 100."},

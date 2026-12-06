@@ -46,6 +46,7 @@ platform:
   priority-cloud-idle-resources: read-only-project-inventory-of-detached-data-volumes-and-unbound-ipv4-addresses-with-live-permission-and-completed-scan-evidence
   object-bucket-protection-report: project-scoped-sse-and-versioning-freshness-with-independent-summary-and-keyset-pagination
   object-bucket-data-protection-report: revision-scoped-source-replication-lifecycle-expiration-and-retention-coverage
+  object-bucket-data-protection-alerts: per-schedule-opt-in-with-owned-bucket-findings-verified-recovery-and-transactional-notification
   object-bucket-protection-alerts: scheduled-owned-bucket-evidence-with-per-account-rule-deduplication-and-transactional-notification
   tag-compliance-alerts: revision-scoped-opt-in-with-owned-assets-and-fresh-evidence
   account-tag-assignment-policy: revision-bound-exact-match-rules-with-affected-project-authorization-and-audit
