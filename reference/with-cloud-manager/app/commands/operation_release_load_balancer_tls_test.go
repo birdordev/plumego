@@ -1,7 +1,9 @@
 package commands
 
 import (
+	"crypto/tls"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +19,7 @@ func TestReleaseLoadBalancerTLSEvidence(t *testing.T) {
 		name, vendor, issue string
 		edit                func(*operationReleaseCase, *operations.LoadBalancerTLSEvidenceReport)
 		withoutApproval     bool
+		withTraffic         bool
 	}{
 		{name: "tencent-unbound-without-receipt", vendor: provider.TencentCVM},
 		{name: "alibaba-listener-native-receipt", vendor: provider.AlibabaECS},
@@ -48,9 +51,28 @@ func TestReleaseLoadBalancerTLSEvidence(t *testing.T) {
 		}},
 		{name: "unbound-must-be-observed", vendor: provider.TencentCVM, issue: "load_balancer_tls_readback_unverified", edit: func(_ *operationReleaseCase, r *operations.LoadBalancerTLSEvidenceReport) { r.ObservedPolicy = nil }},
 		{name: "no-approval", issue: "load_balancer_tls_lifecycle_unverified", withoutApproval: true},
+		{name: "approved-traffic", withTraffic: true},
+		{name: "missing-traffic", withTraffic: true, issue: "load_balancer_tls_traffic_unverified", edit: func(_ *operationReleaseCase, r *operations.LoadBalancerTLSEvidenceReport) { r.Traffic = nil }},
+		{name: "wrong-address", withTraffic: true, issue: "load_balancer_tls_traffic_unverified", edit: func(_ *operationReleaseCase, r *operations.LoadBalancerTLSEvidenceReport) {
+			r.Traffic.Plan.Endpoint = netip.MustParseAddrPort("192.0.2.44:443")
+		}},
+		{name: "replaced-version", withTraffic: true, issue: "load_balancer_tls_traffic_unverified", edit: func(_ *operationReleaseCase, r *operations.LoadBalancerTLSEvidenceReport) {
+			r.Traffic.Samples[1] = r.Traffic.Samples[0]
+		}},
+		{name: "wrong-cipher-for-version", withTraffic: true, issue: "load_balancer_tls_traffic_unverified", edit: func(_ *operationReleaseCase, r *operations.LoadBalancerTLSEvidenceReport) {
+			r.Traffic.Samples[1].CipherSuite = tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+		}},
+		{name: "wrong-http-marker", withTraffic: true, issue: "load_balancer_tls_traffic_unverified", edit: func(_ *operationReleaseCase, r *operations.LoadBalancerTLSEvidenceReport) {
+			r.Traffic.Samples[0].HTTPBodySHA256 = strings.Repeat("c", 64)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, proof, observation := releaseLoadBalancerTLSFixture(t, tc.vendor)
+			if tc.withTraffic {
+				proof.Traffic = releaseLoadBalancerTrafficFixture()
+				expected := proof.Traffic.Plan
+				f.policy.Cases[0].LoadBalancerTLS.Traffic = &expected
+			}
 			intent, lifecycle := proof.Intent, proof.Lifecycle
 			if tc.edit != nil {
 				tc.edit(&f.policy.Cases[0], &proof)
@@ -83,6 +105,19 @@ func TestReleaseLoadBalancerTLSEvidence(t *testing.T) {
 				t.Fatalf("missing rejection %q: %+v %v", tc.issue, report, err)
 			}
 		})
+	}
+}
+
+func releaseLoadBalancerTrafficFixture() *operations.LoadBalancerTLSTrafficReport {
+	key, body := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	return &operations.LoadBalancerTLSTrafficReport{
+		Plan: operations.LoadBalancerTLSTrafficPlan{Endpoint: netip.MustParseAddrPort("192.0.2.10:443"), ServerName: "sandbox.example.test",
+			Versions: []string{"TLS1.2", "TLS1.3"}, LeafSPKISHA256: key,
+			HTTPS: &operations.LoadBalancerTLSHTTPSCheck{Path: "/readyz", Status: http.StatusOK, BodySHA256: body}},
+		Samples: []operations.LoadBalancerTLSTrafficSample{
+			{Version: "TLS1.2", CipherSuite: tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, LeafSPKISHA256: key, HTTPStatus: http.StatusOK, HTTPBodySHA256: body},
+			{Version: "TLS1.3", CipherSuite: tls.TLS_AES_128_GCM_SHA256, LeafSPKISHA256: key, HTTPStatus: http.StatusOK, HTTPBodySHA256: body},
+		},
 	}
 }
 

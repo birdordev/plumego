@@ -162,7 +162,8 @@ func Run(parent context.Context, args []string) (retErr error) {
 	}
 	if args[0] == "verify-load-balancer-tls" {
 		return cloud.RunLoadBalancerTLSEvidence(parent, operations.NewStore(db), identity.Scope{Tenant: args[1], Project: args[2]},
-			os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Getenv(cloud.ControllerProfilesEnv), args[3], os.Stdout, nil)
+			os.Getenv("CLOUD_MANAGER_API_TOKEN"), args[3], cloud.LoadBalancerTLSEvidenceSource{ProfilesPath: os.Getenv(cloud.ControllerProfilesEnv),
+				TrafficProfilePath: os.Getenv(cloud.LoadBalancerTLSTrafficProfileEnv)}, os.Stdout)
 	}
 	if args[0] == "verify-node-scheduling" {
 		return runNodeSchedulingEvidence(parent, db, args, os.Getenv("CLOUD_MANAGER_API_TOKEN"), os.Getenv(cloud.ControllerProfilesEnv),

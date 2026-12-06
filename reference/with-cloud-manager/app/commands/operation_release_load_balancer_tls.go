@@ -12,7 +12,8 @@ const loadBalancerTLSReleaseAction = "set-load-balancer-tls-policy"
 
 type releaseLoadBalancerTLSCase struct {
 	operations.LoadBalancerTLSPolicyView
-	Receipt string `json:"receipt"`
+	Receipt string                                 `json:"receipt"`
+	Traffic *operations.LoadBalancerTLSTrafficPlan `json:"traffic,omitempty"`
 }
 
 func validReleaseLoadBalancerTLSCase(policy operationReleasePolicy, c operationReleaseCase) bool {
@@ -22,7 +23,7 @@ func validReleaseLoadBalancerTLSCase(policy operationReleasePolicy, c operationR
 	tls := c.LoadBalancerTLS
 	if tls == nil || c.Target == nil || c.Target.ResourceKind != provider.LoadBalancer || c.Target.VolumeID != "" ||
 		!policy.RequireAPIRevision || !policy.RequireWorkerRevision || tls.OwnershipRevision <= 0 || tls.CredentialRevision <= 0 ||
-		(tls.Receipt != "native" && tls.Receipt != "absent") {
+		(tls.Receipt != "native" && tls.Receipt != "absent") || (tls.Traffic != nil && !tls.Traffic.Valid()) {
 		return false
 	}
 	change := tls.Change(c.Target.AssetID)
@@ -85,7 +86,14 @@ func releaseLoadBalancerTLSEvidenceIssue(archive releaseArchive, policy operatio
 	if report.ReceiptSHA256 != expectedDigest {
 		return "load_balancer_tls_receipt_unverified"
 	}
-	if !report.Passed || report.Failure != "" || report.ObservedPolicy == nil || *report.ObservedPolicy != c.LoadBalancerTLS.Policy {
+	if report.ObservedPolicy == nil || *report.ObservedPolicy != c.LoadBalancerTLS.Policy {
+		return "load_balancer_tls_readback_unverified"
+	}
+	traffic := c.LoadBalancerTLS.Traffic
+	if (traffic == nil) != (report.Traffic == nil) || (traffic != nil && !report.Traffic.Matches(*traffic)) {
+		return "load_balancer_tls_traffic_unverified"
+	}
+	if !report.Passed || report.Failure != "" {
 		return "load_balancer_tls_readback_unverified"
 	}
 	return ""
