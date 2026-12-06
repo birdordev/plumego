@@ -18,6 +18,7 @@ import (
 
 const BucketVersioningMigration = "0163_bucket_versioning_change"
 const setBucketVersioning = "set-bucket-versioning"
+const bucketVersioningObserved = "bucket_versioning_observed"
 
 func MigrateBucketVersioning(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, BucketVersioningMigration)
@@ -34,6 +35,13 @@ type BucketVersioningView struct {
 	Location string                    `json:"location"`
 	Current  provider.BucketVersioning `json:"current_state"`
 	Target   provider.BucketVersioning `json:"target_state"`
+}
+
+func readBucketVersioningIntent(ctx context.Context, tx *sql.Tx, id string) (*BucketVersioningView, error) {
+	var intent BucketVersioningView
+	err := tx.QueryRowContext(ctx, `SELECT location,current_state,target_state FROM cmp_bucket_versioning_intents
+		WHERE operation_id=$1`, id).Scan(&intent.Location, &intent.Current, &intent.Target)
+	return &intent, err
 }
 
 func (s Store) SubmitBucketVersioning(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input BucketVersioningInput) (Operation, error) {
@@ -112,7 +120,7 @@ func (s Store) processBucketVersioning(ctx context.Context, task mq.Task, w work
 }
 
 func (s Store) confirmBucketVersioning(ctx context.Context, task mq.Task, w work, started time.Time) error {
-	const reason = "bucket_versioning_observed"
+	const reason = bucketVersioningObserved
 	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		target, err := checkBucketVersioning(ctx, tx, &w)
 		if err != nil {

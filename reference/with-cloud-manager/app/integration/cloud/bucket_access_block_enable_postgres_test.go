@@ -150,7 +150,9 @@ func testBucketPublicAccessBlockEnable(t *testing.T, f *bucketFixture) {
 	}
 	submit("project", "parallel-enable", "1", http.StatusConflict)
 	approve(op)
-	confirmBucketBlockEnable(t, wait(op, "succeeded"), f.location, current, true)
+	done := wait(op, "succeeded")
+	confirmBucketBlockEnable(t, done, f.location, current, true)
+	checkBucketSettingEvidence(t, db, f, done, profile, transport, "")
 	assertRecovered(op.ID)
 	if writes.Load() != 1 {
 		t.Fatal("confirmation retry repeated the write")

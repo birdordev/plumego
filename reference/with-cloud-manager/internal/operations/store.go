@@ -59,6 +59,7 @@ type Operation struct {
 	BucketEncryptionIntent          *BucketEncryptionView          `json:"bucket_encryption_intent,omitempty"`
 	BucketPublicAccessBlockIntent   *BucketPublicAccessBlockView   `json:"bucket_public_access_block_intent,omitempty"`
 	BucketVersioningIntent          *BucketVersioningView          `json:"bucket_versioning_intent,omitempty"`
+	BucketSettingBinding            *BucketSettingBinding          `json:"bucket_setting_binding,omitempty"`
 	InstanceResizeIntent            *InstanceResizeView            `json:"instance_resize_intent,omitempty"`
 	VolumeResizeIntent              *VolumeResizeView              `json:"volume_resize_intent,omitempty"`
 	DatabaseRenameIntent            *DatabaseRenameView            `json:"database_rename_intent,omitempty"`
@@ -463,19 +464,23 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 		}
 		var requester string
 		var destination, source RolloutVersion
+		var ownershipRevision int64
 		err = scanOperation(tx.QueryRowContext(ctx, "SELECT "+operationFields+`,principal_id,
 			(SELECT expires_at FROM cmp_operation_approval_deadlines WHERE operation_id=$3),
 			replay.replayed_at IS NOT NULL,COALESCE(replay.replay_worker_revision,''),
-			COALESCE(o.rollout_revisions[1],0),o.credential_revision,COALESCE(o.rollout_revisions[2],0)
+			COALESCE(o.rollout_revisions[1],0),o.credential_revision,COALESCE(o.rollout_revisions[2],0),o.ownership_revision
 			FROM cmp_instance_operations AS o LEFT JOIN LATERAL (
 				SELECT replayed_at,replay_worker_revision FROM cmp_instance_launches WHERE operation_id=o.operation_id
 			) AS replay ON true WHERE (tenant_id,project_id,operation_id)=($1,$2,$3)`,
 			actor.Tenant, actor.Project, id), &op, &requester, &op.ApprovalExpiresAt, &op.DispatchReplayed, &op.ReplayWorkerRevision,
-			&destination.PolicyRevision, &destination.CredentialRevision, &source.PolicyRevision)
+			&destination.PolicyRevision, &destination.CredentialRevision, &source.PolicyRevision, &ownershipRevision)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity.ErrForbidden
 		}
 		if err == nil {
+			if isBucketSettingMutation(op.Action) {
+				op.BucketSettingBinding = &BucketSettingBinding{OwnershipRevision: ownershipRevision, CredentialRevision: destination.CredentialRevision}
+			}
 			if destination.PolicyRevision > 0 {
 				op.RolloutBinding = &OperationRolloutBinding{Destination: destination}
 			}
@@ -616,11 +621,11 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			op.VolumeReleaseIntent = &intent
 		}
 		if err == nil && op.Action == enableBucketEncryption {
-			intent := BucketEncryptionView{Current: provider.BucketEncryptionUnconfigured, Target: provider.BucketEncryptionAES256}
-			if err := tx.QueryRowContext(ctx, `SELECT location FROM cmp_bucket_encryption_intents WHERE operation_id=$1`, op.ID).Scan(&intent.Location); err != nil {
+			intent, err := readBucketEncryptionIntent(ctx, tx, op.ID)
+			if err != nil {
 				return err
 			}
-			op.BucketEncryptionIntent = &intent
+			op.BucketEncryptionIntent = intent
 		}
 		if err == nil && op.Action == enableBucketPublicAccessBlock {
 			intent, err := readBucketPublicAccessBlockIntent(ctx, tx, op.ID)
@@ -630,12 +635,11 @@ func (s Store) Get(ctx context.Context, token string, scope identity.Scope, id s
 			op.BucketPublicAccessBlockIntent = intent
 		}
 		if err == nil && op.Action == setBucketVersioning {
-			var intent BucketVersioningView
-			if err := tx.QueryRowContext(ctx, `SELECT location,current_state,target_state FROM cmp_bucket_versioning_intents
-				WHERE operation_id=$1`, id).Scan(&intent.Location, &intent.Current, &intent.Target); err != nil {
+			intent, err := readBucketVersioningIntent(ctx, tx, op.ID)
+			if err != nil {
 				return err
 			}
-			op.BucketVersioningIntent = &intent
+			op.BucketVersioningIntent = intent
 		}
 		if err == nil && op.Action == resizeInstance {
 			var intent InstanceResizeView

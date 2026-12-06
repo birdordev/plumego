@@ -10,6 +10,10 @@ import (
 	"with-cloud-manager/internal/provider"
 )
 
+func ReadBucketObservationTarget(ctx context.Context, tx *sql.Tx, actor identity.Scope, account, id string) (MutationTarget, error) {
+	return resolveMutation(ctx, tx, actor, account, provider.ObjectBucketGlobalScope, id, provider.ObjectBucket, true, identity.View, false)
+}
+
 func BucketVersioningMutationTarget(ctx context.Context, tx *sql.Tx, target MutationTarget, id string) (string, provider.BucketVersioning, error) {
 	return bucketSettingMutationTarget[provider.BucketVersioning](ctx, tx, bucketVersioningTable, target, id)
 }

@@ -180,6 +180,7 @@ func testBucketEncryptionEnable(t *testing.T, f *bucketFixture) {
 		done.BucketEncryptionIntent.Target != provider.BucketEncryptionAES256 || done.ProviderRequestID == "" {
 		t.Fatalf("incomplete enable: %+v writes=%d", done, writes.Load())
 	}
+	checkBucketSettingEvidence(t, db, f, done, profile, transport, "")
 	submit("project", "already-configured", "1", string(body), http.StatusPreconditionFailed)
 
 	f.encryptionMode.Store(2)

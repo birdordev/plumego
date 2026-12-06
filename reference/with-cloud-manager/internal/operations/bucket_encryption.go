@@ -18,6 +18,7 @@ import (
 
 const BucketEncryptionEnableMigration = "0164_bucket_encryption_enable"
 const enableBucketEncryption = "enable-bucket-encryption"
+const bucketEncryptionObserved = "bucket_encryption_observed"
 
 func MigrateBucketEncryptionEnable(ctx context.Context, db *sql.DB) error {
 	return dbschema.Apply(ctx, db, BucketEncryptionEnableMigration)
@@ -32,6 +33,12 @@ type BucketEncryptionView struct {
 	Location string                    `json:"location"`
 	Current  provider.BucketEncryption `json:"current_state"`
 	Target   provider.BucketEncryption `json:"target_state"`
+}
+
+func readBucketEncryptionIntent(ctx context.Context, tx *sql.Tx, id string) (*BucketEncryptionView, error) {
+	intent := BucketEncryptionView{Current: provider.BucketEncryptionUnconfigured, Target: provider.BucketEncryptionAES256}
+	err := tx.QueryRowContext(ctx, `SELECT location FROM cmp_bucket_encryption_intents WHERE operation_id=$1`, id).Scan(&intent.Location)
+	return &intent, err
 }
 
 func (s Store) SubmitBucketEncryption(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input BucketEncryptionInput) (Operation, error) {
@@ -105,7 +112,7 @@ func (s Store) processBucketEncryption(ctx context.Context, task mq.Task, w work
 }
 
 func (s Store) confirmBucketEncryption(ctx context.Context, task mq.Task, w work, started time.Time) error {
-	const reason = "bucket_encryption_observed"
+	const reason = bucketEncryptionObserved
 	err := s.recordWorkerResult(ctx, task, workerResult{status: "succeeded", reason: reason}, func(ctx context.Context, tx *sql.Tx) error {
 		target, err := checkBucketEncryption(ctx, tx, &w)
 		if err != nil {

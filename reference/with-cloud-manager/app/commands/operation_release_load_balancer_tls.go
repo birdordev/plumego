@@ -40,9 +40,7 @@ func releaseLoadBalancerTLSLifecycleIssue(c operationReleaseCase, op operations.
 	if c.LoadBalancerTLS == nil {
 		return ""
 	}
-	approval, dispatch, observation := verified.approvalEvent, verified.dispatchEvent, verified.loadBalancerTLSObserving
-	if approval.Sequence == 0 || approval.Sequence >= dispatch.Sequence || dispatch.Sequence >= observation.Sequence || observation.Sequence >= last.Sequence ||
-		approval.RecordedAt.After(dispatch.RecordedAt) || dispatch.RecordedAt.After(observation.RecordedAt) || observation.RecordedAt.After(last.RecordedAt) {
+	if !releaseSettingLifecycleOrdered(verified, last) {
 		return "load_balancer_tls_lifecycle_unverified"
 	}
 	if (c.LoadBalancerTLS.Receipt == "absent") != (op.ProviderRequestID == "") {

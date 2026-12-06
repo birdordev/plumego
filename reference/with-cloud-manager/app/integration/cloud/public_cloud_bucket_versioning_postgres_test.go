@@ -166,6 +166,7 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 		done.BucketVersioningIntent.Target != provider.BucketVersioningEnabled || done.ProviderRequestID == "" {
 		t.Fatalf("incomplete enable: %+v writes=%d", done, writes.Load())
 	}
+	checkBucketSettingEvidence(t, db, f, done, profile, transport, "")
 
 	suspend := enable
 	suspend.Current, suspend.Target = provider.BucketVersioningEnabled, provider.BucketVersioningSuspended
@@ -187,7 +188,8 @@ func testBucketVersioningChange(t *testing.T, f *bucketFixture) {
 	f.versionMode.Store(3)
 	f.replicationMode.Store(fixtureReplicationDenied)
 	retryNameChangeObservation(t, ops, scope, bucketVersionApprover, paused.ID)
-	wait(paused, "succeeded")
+	pausedDone := wait(paused, "succeeded")
+	checkBucketSettingEvidence(t, db, f, pausedDone, profile, transport, done.ID)
 	f.replicationMode.Store(fixtureReplicationAbsent)
 	if writes.Load() != 2 {
 		t.Fatalf("observation retried the provider write: %d", writes.Load())
