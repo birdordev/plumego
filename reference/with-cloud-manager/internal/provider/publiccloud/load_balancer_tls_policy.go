@@ -25,8 +25,16 @@ func (c *Client) PrepareLoadBalancerTLSPolicy(ctx context.Context, scope provide
 			return nil, err
 		}
 	}
+	if c.name == provider.TencentCVM {
+		if err := c.checkTencentCLBTLSPreflight(ctx, scope.Region, change); err != nil {
+			return nil, err
+		}
+	}
 	return func(ctx context.Context) (string, error) {
 		writer := c.writeRequestClient()
+		if writer.name == provider.TencentCVM {
+			return writer.writeTencentCLBTLSBinding(ctx, scope.Region, change)
+		}
 		if writer.name == provider.HuaweiECS {
 			return writer.writeHuaweiListenerPolicy(ctx, scope.Region, change)
 		}
@@ -56,6 +64,15 @@ func (c *Client) ObserveLoadBalancerTLSPolicy(ctx context.Context, scope provide
 		}
 	}
 	if ready && policy == change.Policy {
+		if c.name == provider.TencentCVM && change.Policy != "" {
+			settings, err := c.readTencentCLBTLSSettings(ctx, scope.Region, policy)
+			if provider.IsFailure(err, provider.PreconditionFailed) || (err == nil && settings != change.TencentTLS) {
+				return provider.ActionFailed, nil
+			}
+			if err != nil {
+				return "", err
+			}
+		}
 		return provider.ActionSucceeded, nil
 	}
 	if ready && policy != change.CurrentPolicy {
@@ -73,6 +90,9 @@ func (c *Client) readLoadBalancerTLSPolicy(ctx context.Context, scope provider.S
 	}
 	if c.name == provider.HuaweiECS {
 		return c.readHuaweiListenerPolicy(ctx, scope.Region, change)
+	}
+	if c.name == provider.TencentCVM {
+		return c.readTencentCLBTLSBinding(ctx, scope.Region, change.ID)
 	}
 	return c.readAlibabaListenerPolicy(ctx, scope.Region, change)
 }

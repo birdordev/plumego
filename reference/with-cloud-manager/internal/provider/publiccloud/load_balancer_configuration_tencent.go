@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"with-cloud-manager/internal/provider"
 )
@@ -106,6 +107,12 @@ func (c *Client) tencentLoadBalancerConfiguration(ctx context.Context, region, i
 			return provider.LoadBalancerConfiguration{}, &provider.Failure{Kind: provider.InvalidResponse}
 		}
 		cfg.Listeners = append(cfg.Listeners, item)
+	}
+	if configID := rows[0].ConfigId; !classic && configID != nil && (*configID == "" || provider.ValidTencentCLBTLSConfigID(*configID)) &&
+		slices.ContainsFunc(cfg.Listeners, func(listener provider.LoadBalancerListener) bool {
+			return strings.EqualFold(listener.Protocol, "HTTPS")
+		}) {
+		cfg.TencentTLSConfigID = configID
 	}
 	if classic {
 		cfg.TargetGroups = []provider.LoadBalancerTargetGroup{{ID: defaultGroup, Kind: provider.LoadBalancerDefaultGroup}}

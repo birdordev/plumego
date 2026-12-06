@@ -48,6 +48,7 @@ const healthSchema = z.object({
 })
 
 export const configurationSchema = z.object({
+  tencent_tls_config_id: z.string().optional(),
   observed_at: time,
   listeners: z.array(listenerSchema).nullable().transform((items) => items ?? []),
   target_groups: z.array(targetGroupSchema).nullable().transform((items) => items ?? []),

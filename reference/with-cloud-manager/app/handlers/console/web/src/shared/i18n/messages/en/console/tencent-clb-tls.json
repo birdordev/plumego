@@ -1,0 +1,10 @@
+{
+  "ui.tencent_clb_tls_bind": "Request TLS configuration binding",
+  "ui.tencent_clb_tls_binding": "Instance TLS configuration",
+  "ui.tencent_clb_tls_ciphers": "Approved cipher expression",
+  "ui.tencent_clb_tls_protocols": "Approved TLS protocol versions",
+  "ui.tencent_clb_tls_scope": "This change applies to the entire CLB instance and affects its HTTPS listeners.",
+  "ui.tencent_clb_tls_settings_required": "Enter the existing configuration’s TLS protocol versions, cipher expression, or both.",
+  "ui.tencent_clb_tls_unbind": "Request TLS configuration unbinding",
+  "ui.tencent_clb_tls_unbound": "Unbound"
+}

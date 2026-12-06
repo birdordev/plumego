@@ -20,9 +20,10 @@ const (
 
 // LoadBalancerConfiguration contains only components associated with the requested instance.
 type LoadBalancerConfiguration struct {
-	Listeners    []LoadBalancerListener       `json:"listeners"`
-	TargetGroups []LoadBalancerTargetGroup    `json:"target_groups"`
-	Backends     *LoadBalancerBackendSnapshot `json:"backends,omitempty"`
+	Listeners          []LoadBalancerListener       `json:"listeners"`
+	TargetGroups       []LoadBalancerTargetGroup    `json:"target_groups"`
+	Backends           *LoadBalancerBackendSnapshot `json:"backends,omitempty"`
+	TencentTLSConfigID *string                      `json:"tencent_tls_config_id,omitempty"`
 }
 
 type LoadBalancerListener struct {
@@ -73,6 +74,9 @@ type LoadBalancerConfigurationRequest struct {
 }
 
 func (cfg *LoadBalancerConfiguration) Normalize() error {
+	if id := cfg.TencentTLSConfigID; id != nil && *id != "" && !ValidTencentCLBTLSConfigID(*id) {
+		return &Failure{Kind: InvalidResponse}
+	}
 	if cfg.Listeners == nil {
 		cfg.Listeners = []LoadBalancerListener{}
 	}

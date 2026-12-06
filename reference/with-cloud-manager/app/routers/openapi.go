@@ -64,8 +64,9 @@ func registerOpenAPI(app *core.App, console *consolehttp.ConsoleConfig) error {
 		"port": openapi.Integer, "listener_port": openapi.Integer, "status": openapi.String,
 	}}
 	lbData := openapi.Schema{Type: "object", Properties: map[string]openapi.Schema{
-		"observed_at": {Type: "string", Format: "date-time"},
-		"listeners":   {Type: "array", Items: &lbListener}, "target_groups": {Type: "array", Items: &lbTargetGroup},
+		"tencent_tls_config_id": openapi.String,
+		"observed_at":           {Type: "string", Format: "date-time"},
+		"listeners":             {Type: "array", Items: &lbListener}, "target_groups": {Type: "array", Items: &lbTargetGroup},
 		"backends": {Type: "object", Properties: map[string]openapi.Schema{
 			"members": {Type: "array", Items: &lbBackendMember}, "checks": {Type: "array", Items: &lbBackendCheck},
 		}},

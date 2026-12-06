@@ -104,7 +104,7 @@ func operationWorkerTopics() []string {
 		topic, powerCorrectionTopic, deletionObservationTopic, volumeObservationTopic,
 		alibabaDeletionObservationTopic, tencentRetirementObservationTopic, huaweiDeletionObservationTopic,
 		alibabaClassicListenerRenameTopic, alibabaClassicTargetGroupRenameTopic, alibabaClassicBackendWeightTopic,
-		alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, loadBalancerTLSPolicyTopic, huaweiLoadBalancerTLSPolicyTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, dnsCAATopic,
+		alibabaClassicBackendDetachTopic, alibabaClassicBackendAttachTopic, loadBalancerTLSPolicyTopic, huaweiLoadBalancerTLSPolicyTopic, tencentLoadBalancerTLSPolicyTopic, dnsCNAMETopic, dnsMXTopic, dnsTXTTopic, dnsCAATopic,
 		securityRuleIPv6Topic,
 		cacheBackupTopic, tencentCacheBackupTopic, alibabaCacheBackupTopic, cacheRecoveryTopic, alibabaCacheRecoveryTopic,
 		huaweiCacheRecoveryTopic, alibabaClassicCacheRecoveryTopic, huaweiClusterCacheRecoveryTopic,
@@ -682,7 +682,7 @@ func (s Store) prepareMutationOnce(ctx context.Context, task mq.Task, arm bool, 
 		if (task.Topic == workloadRestartTopic) != (w.Action == restartWorkload && w.ResourceKind == provider.KubernetesCluster) {
 			return ErrConflict
 		}
-		if (task.Topic == loadBalancerTLSPolicyTopic || task.Topic == huaweiLoadBalancerTLSPolicyTopic) != (w.Action == setLoadBalancerTLSPolicy && w.ResourceKind == provider.LoadBalancer) {
+		if (task.Topic == loadBalancerTLSPolicyTopic || task.Topic == huaweiLoadBalancerTLSPolicyTopic || task.Topic == tencentLoadBalancerTLSPolicyTopic) != (w.Action == setLoadBalancerTLSPolicy && w.ResourceKind == provider.LoadBalancer) {
 			return ErrConflict
 		}
 		switch task.Topic {

@@ -40,6 +40,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 	get("/healthz", http.StatusOK, `"ok"`)
 	get("/openapi.json", http.StatusOK, `"server_certificate_configured"`)
 	get("/openapi.json", http.StatusOK, `"security_policy_editable"`)
+	get("/openapi.json", http.StatusOK, `"tencent_tls_config_id"`)
 	get("/openapi.json", http.StatusOK, `"setLoadBalancerTLSPolicy"`)
 	get("/openapi.json", http.StatusOK, `"renameCacheInstance"`)
 	get("/openapi.json", http.StatusOK, `"resizeVolume"`)
@@ -527,7 +528,7 @@ func TestAcceptancePostgresReadiness(t *testing.T) {
 		operations.ConsecutiveEvidenceMigration, operations.DNSCNAMEMigration, operations.DNSMXMigration, operations.DNSTXTMigration, operations.DNSCAAMigration, operations.SecurityRuleIPv6Migration, operations.WorkloadHPAPreflightEvidenceMigration,
 		operations.WorkloadScaleAdmissionMigration, operations.WorkloadScaleZeroMigration, operations.WorkloadRestartMigration, operations.WorkloadRestartAdmissionMigration,
 		operations.WorkloadOperationCooldownMigration, operations.KubernetesSiteRolloutMigration, operations.NodeSchedulingMigration,
-		operations.CronJobSuspensionMigration, operations.LoadBalancerTLSPolicyMigration, operations.HuaweiLoadBalancerTLSPolicyMigration,
+		operations.CronJobSuspensionMigration, operations.LoadBalancerTLSPolicyMigration, operations.HuaweiLoadBalancerTLSPolicyMigration, operations.TencentLoadBalancerTLSPolicyMigration,
 		operations.NodeDrainMigration, operations.NodeDrainAdmissionVersionMigration, operations.NodeDrainStorageMigration, operations.NodeSchedulingAdmissionVersionMigration, operations.RedfishPowerEvidenceMigration, operations.RedfishPXEEvidenceMigration,
 		dbschema.OperationAdmissionSinksMigration, dbschema.OperationAdmissionArchiveMigration,
 		alerts.BucketProtectionMigration, alerts.BucketPublicAccessBlockAlertsMigration, alerts.InstancePowerDriftMigration, alerts.BareMetalHealthMigration, alerts.KubernetesNodeAlertsMigration, alerts.InventoryResolutionMigration, alerts.KubernetesNodeConditionsMigration, alerts.BareMetalStorageHealthMigration, alerts.BareMetalChassisHealthMigration, alerts.KubernetesRolloutAlertsMigration, alerts.KubernetesJobAlertsMigration, inventory.KubernetesJobFailureObservationsMigration, alerts.BareMetalTemperatureHealthMigration, inventory.TagPolicyAlertsMigration, inventory.BucketReplicationMigration, inventory.BucketLifecycleMigration, inventory.BucketRetentionMigration, inventory.BucketACLMigration, inventory.BucketPublicAccessBlockMigration, inventory.CacheBackupsMigration, inventory.CacheProtectionMigration,

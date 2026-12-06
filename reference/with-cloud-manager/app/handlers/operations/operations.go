@@ -492,7 +492,7 @@ func LoadBalancerTargetGroupRenameRevisionError() error {
 
 func LoadBalancerTLSPolicyRevisionError() error {
 	return contract.NewErrorBuilder().Type(contract.TypePreconditionFailed).
-		Message("current listener TLS policy, parent ownership revision and configuration snapshot required").Build()
+		Message("current TLS policy or configuration binding, parent ownership revision and configuration snapshot required").Build()
 }
 
 func LoadBalancerListenerRenameRevisionError() error {

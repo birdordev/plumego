@@ -7,6 +7,7 @@ import (
 
 type LoadBalancerTLSPolicyChange struct {
 	ID, ListenerID, Product, CurrentPolicy, Policy string
+	TencentTLS                                     TencentCLBTLSSettings
 }
 
 type LoadBalancerTLSPolicyOperator interface {
@@ -19,8 +20,15 @@ func ValidLoadBalancerPolicyID(id string) bool {
 }
 
 func (change LoadBalancerTLSPolicyChange) ValidFor(vendor string) bool {
+	if vendor == TencentCVM {
+		settings, ok := change.TencentTLS.Canonical()
+		return change.Product == "tencent-clb" && validLoadBalancerComponentID(change.ID) && change.ListenerID == "" && ok && settings == change.TencentTLS &&
+			((change.CurrentPolicy == "" && ValidTencentCLBTLSConfigID(change.Policy)) ||
+				(change.Policy == "" && ValidTencentCLBTLSConfigID(change.CurrentPolicy)))
+	}
 	if !validLoadBalancerComponentID(change.ID) || !ValidLoadBalancerListenerID(change.ListenerID) ||
-		!ValidLoadBalancerPolicyID(change.CurrentPolicy) || !ValidLoadBalancerPolicyID(change.Policy) || change.CurrentPolicy == change.Policy {
+		!ValidLoadBalancerPolicyID(change.CurrentPolicy) || !ValidLoadBalancerPolicyID(change.Policy) || change.CurrentPolicy == change.Policy ||
+		change.TencentTLS != (TencentCLBTLSSettings{}) {
 		return false
 	}
 	switch vendor {
@@ -35,7 +43,7 @@ func (change LoadBalancerTLSPolicyChange) ValidFor(vendor string) bool {
 }
 
 func (change LoadBalancerTLSPolicyChange) MatchesProtocol(protocol string) bool {
-	return ((change.Product == "alibaba-alb" || change.Product == "huawei-elb") && protocol == "HTTPS") ||
+	return ((change.Product == "alibaba-alb" || change.Product == "huawei-elb" || change.Product == "tencent-clb") && protocol == "HTTPS") ||
 		(change.Product == "alibaba-nlb" && protocol == "TCPSSL")
 }
 

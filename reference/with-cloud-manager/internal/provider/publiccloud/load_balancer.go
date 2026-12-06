@@ -66,6 +66,7 @@ func (c *Client) observeLoadBalancer(ctx context.Context, scope provider.Scope, 
 }
 
 type tencentLoadBalancer struct {
+	ConfigId                                                                                    *string
 	LoadBalancerId, LoadBalancerName, LoadBalancerType, LoadBalancerDomain, Domain, AddressIPv6 string
 	VpcId, SubnetId                                                                             string
 	Status, Forward                                                                             *int

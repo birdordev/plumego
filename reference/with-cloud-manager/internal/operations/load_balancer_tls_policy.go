@@ -19,42 +19,61 @@ func MigrateLoadBalancerTLSPolicy(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, LoadBalancerTLSPolicyMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, HuaweiLoadBalancerTLSPolicyMigration)
+	if err := dbschema.Apply(ctx, db, HuaweiLoadBalancerTLSPolicyMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, TencentLoadBalancerTLSPolicyMigration)
 }
 
 const (
-	setLoadBalancerTLSPolicy             = "set-load-balancer-tls-policy"
-	loadBalancerTLSPolicyTopic           = "cmp.load-balancer.tls-policy.v1"
-	LoadBalancerTLSPolicyMigration       = "0369_load_balancer_tls_policy"
-	huaweiLoadBalancerTLSPolicyTopic     = "cmp.load-balancer.huawei-tls-policy.v1"
-	HuaweiLoadBalancerTLSPolicyMigration = "0370_huawei_load_balancer_tls_policy"
+	setLoadBalancerTLSPolicy              = "set-load-balancer-tls-policy"
+	loadBalancerTLSPolicyTopic            = "cmp.load-balancer.tls-policy.v1"
+	LoadBalancerTLSPolicyMigration        = "0369_load_balancer_tls_policy"
+	huaweiLoadBalancerTLSPolicyTopic      = "cmp.load-balancer.huawei-tls-policy.v1"
+	HuaweiLoadBalancerTLSPolicyMigration  = "0370_huawei_load_balancer_tls_policy"
+	tencentLoadBalancerTLSPolicyTopic     = "cmp.load-balancer.tencent-tls-binding.v1"
+	TencentLoadBalancerTLSPolicyMigration = "0371_tencent_load_balancer_tls_binding"
 )
 
 func loadBalancerTLSTaskTopic(product string) string {
-	if product == "huawei-elb" {
+	switch product {
+	case "tencent-clb":
+		return tencentLoadBalancerTLSPolicyTopic
+	case "huawei-elb":
 		return huaweiLoadBalancerTLSPolicyTopic
+	default:
+		return loadBalancerTLSPolicyTopic
 	}
-	return loadBalancerTLSPolicyTopic
 }
 
 type LoadBalancerTLSPolicyInput struct {
-	Account       string `json:"account"`
-	Region        string `json:"region"`
-	AssetID       string `json:"asset_id"`
-	ListenerID    string `json:"listener_id"`
-	CurrentPolicy string `json:"current_policy"`
-	Policy        string `json:"policy"`
+	Account       string                          `json:"account"`
+	Region        string                          `json:"region"`
+	AssetID       string                          `json:"asset_id"`
+	ListenerID    string                          `json:"listener_id"`
+	CurrentPolicy string                          `json:"current_policy"`
+	Policy        string                          `json:"policy"`
+	TencentTLS    *provider.TencentCLBTLSSettings `json:"tencent_tls,omitempty"`
 }
 
 type LoadBalancerTLSPolicyView struct {
-	ListenerID    string `json:"listener_id"`
-	Product       string `json:"product"`
-	CurrentPolicy string `json:"current_policy"`
-	Policy        string `json:"policy"`
+	ListenerID    string                          `json:"listener_id,omitempty"`
+	Product       string                          `json:"product"`
+	CurrentPolicy string                          `json:"current_policy"`
+	Policy        string                          `json:"policy"`
+	TencentTLS    *provider.TencentCLBTLSSettings `json:"tencent_tls,omitempty"`
 }
 
 func (s Store) SubmitLoadBalancerTLSPolicy(ctx context.Context, token string, scope identity.Scope, key string, revision int64, input LoadBalancerTLSPolicyInput) (Operation, error) {
-	if !provider.ValidLoadBalancerListenerID(input.ListenerID) || !provider.ValidLoadBalancerPolicyID(input.CurrentPolicy) ||
+	change := provider.LoadBalancerTLSPolicyChange{ID: input.AssetID, ListenerID: input.ListenerID, CurrentPolicy: input.CurrentPolicy, Policy: input.Policy}
+	if input.TencentTLS != nil {
+		canonical, ok := input.TencentTLS.Canonical()
+		change.Product, change.TencentTLS = "tencent-clb", canonical
+		if !ok || !change.ValidFor(provider.TencentCVM) {
+			return Operation{}, ErrInvalid
+		}
+		input.TencentTLS = &canonical
+	} else if !provider.ValidLoadBalancerListenerID(input.ListenerID) || !provider.ValidLoadBalancerPolicyID(input.CurrentPolicy) ||
 		!provider.ValidLoadBalancerPolicyID(input.Policy) || input.CurrentPolicy == input.Policy {
 		return Operation{}, ErrInvalid
 	}
@@ -68,8 +87,6 @@ func (s Store) SubmitLoadBalancerTLSPolicy(ctx context.Context, token string, sc
 	digest := sha256.Sum256(append([]byte(setLoadBalancerTLSPolicy+"\x00"), encoded...))
 	return s.submitApprovedAssetChange(ctx, token, scope, key, revision, provider.LoadBalancer, input.Account, input.Region, input.AssetID,
 		setLoadBalancerTLSPolicy, "", digest, func(ctx context.Context, tx *sql.Tx, _ identity.Scope, target inventory.MutationTarget) (func(string) error, error) {
-			change := provider.LoadBalancerTLSPolicyChange{ID: input.AssetID, ListenerID: input.ListenerID,
-				CurrentPolicy: input.CurrentPolicy, Policy: input.Policy}
 			snapshot, err := inventory.LoadBalancerTLSPolicy(ctx, tx, target, change)
 			if err != nil {
 				return nil, err
@@ -82,8 +99,8 @@ func (s Store) SubmitLoadBalancerTLSPolicy(ctx context.Context, token string, sc
 				return nil, identity.ErrAccountStale
 			}
 			return func(id string) error {
-				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_load_balancer_tls_intents(operation_id,listener_id,product,current_policy,policy)
-     VALUES ($1,$2,$3,$4,$5)`, id, change.ListenerID, change.Product, change.CurrentPolicy, change.Policy)
+				_, err := tx.ExecContext(ctx, `INSERT INTO cmp_load_balancer_tls_intents(operation_id,listener_id,product,current_policy,policy,tls_protocols,tls_ciphers)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, change.ListenerID, change.Product, change.CurrentPolicy, change.Policy, change.TencentTLS.Protocols, change.TencentTLS.Ciphers)
 				return err
 			}, nil
 		})
@@ -94,10 +111,11 @@ func checkLoadBalancerTLSPolicy(ctx context.Context, tx *sql.Tx, w *work) error 
 	var observer creationObserver
 	change := &w.tlsPolicy
 	change.ID = w.AssetID
-	if err := tx.QueryRowContext(ctx, `SELECT o.scope_id,i.listener_id,i.product,i.current_policy,i.policy,
+	if err := tx.QueryRowContext(ctx, `SELECT o.scope_id,i.listener_id,i.product,i.current_policy,i.policy,i.tls_protocols,i.tls_ciphers,
        i.observation_reviewer,i.observation_membership_revision,i.observation_credential_revision
        FROM cmp_load_balancer_tls_intents AS i JOIN cmp_instance_operations AS o USING(operation_id) WHERE operation_id=$1`, w.ID).
-		Scan(&scopeID, &change.ListenerID, &change.Product, &change.CurrentPolicy, &change.Policy, &observer.principal, &observer.membership, &observer.credential); err != nil {
+		Scan(&scopeID, &change.ListenerID, &change.Product, &change.CurrentPolicy, &change.Policy, &change.TencentTLS.Protocols, &change.TencentTLS.Ciphers,
+			&observer.principal, &observer.membership, &observer.credential); err != nil {
 		return err
 	}
 	if w.queueTopic != "" && w.queueTopic != loadBalancerTLSTaskTopic(change.Product) {

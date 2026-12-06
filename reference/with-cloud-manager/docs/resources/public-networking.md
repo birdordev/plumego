@@ -245,6 +245,14 @@ Worker 先用 `GetListenerAttribute` 点查所属实例、监听协议和旧策�
 
 执行凭据需要 `elb:loadbalancers:show`、`elb:listeners:show`、`elb:listeners:update`。选择自定义策略时还需要 `elb:security-policies:show`。相关操作进入 `cmp.load-balancer.huawei-tls-policy.v1`，回退前先关闭写入并排空此队列。实际华为云沙箱验收仍待完成。
 
+### 审批绑定腾讯云 CLB 实例 TLS 配置
+
+执行 `0371_tencent_load_balancer_tls_binding` 后刷新目标实例的配置。应用型 CLB 有 HTTPS 监听器，且厂商明确返回无绑定或一个配置 ID 时，控制台显示实例级申请入口。沿用 TLS 策略 API、CLI、独立审批及默认关闭的 `allow_load_balancer_tls_policy` 开关。此操作作用于父实例，目标是账号内已有的 `pz-` 配置。厂商另有域名和转发规则级配置，遵循各自生效范围。 [腾讯云七层个性化配置](https://cloud.tencent.com/document/product/214/15171)
+
+请求省略 `listener_id`。绑定时 `current_policy` 为空，`policy` 为目标配置 ID。解绑时 `current_policy` 为当前配置 ID，`policy` 为空。两种请求都需填写 `tencent_tls`，分别用 `protocols` 和 `ciphers` 声明模板中的 `ssl_protocols` 和 `ssl_ciphers`。协议顺序会规范化，密码套件表达式按原顺序比较。模板含两项时需全部填写。带有其他指令、重复指令或无法识别内容的配置会在派发前拒绝。更换配置需要两次独立审批，依次解绑与绑定，两次之间可能使用实例默认设置。
+
+Worker 需要 `DescribeLoadBalancers`、`DescribeListeners`、`DescribeCustomizedConfigList` 和 `SetCustomizedConfigForLoadBalancer`。它只向腾讯云发送绑定或解绑单个实例的请求。回读要求 `DescribeLoadBalancers` 返回同一实例、可用状态和目标绑定。绑定成功前还会重新检查模板的 TLS 声明。回执丢失时只读确认，点查与写入之间仍有外部修改窗口。回退前关闭写入并排空 `cmp.load-balancer.tencent-tls-binding.v1` 队列。实际腾讯云沙箱验收仍待完成。 [读取配置](https://cloud.tencent.com/document/api/214/60009) · [绑定和解绑](https://cloud.tencent.com/document/product/214/60008)
+
 ## 后端成员和健康检查
 
 在刷新命令末尾添加 `--include-backends`，同时采集关联组的成员和厂商报告的健康结果。常规刷新保存基础配置快照，带该参数的刷新保存同一采集批次的配置和后端状态。对应的附加读取权限如下。

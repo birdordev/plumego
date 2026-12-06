@@ -5,9 +5,14 @@ import type { OperationDetail } from '../schema'
 export function loadBalancerOperationFields(op: OperationDetail): DetailField[] {
   const fields: DetailField[] = [];
   if (op.load_balancer_tls_policy_intent) {
-    const { product, listener_id, current_policy, policy } = op.load_balancer_tls_policy_intent;
-    fields.push([translate('ui.products'), product], [translate('ui.listener'), listener_id],
-      [translate('ui.load_balancer_tls_current_policy'), current_policy], [translate('ui.load_balancer_tls_new_policy'), policy]);
+    const { product, listener_id, current_policy, policy, tencent_tls } = op.load_balancer_tls_policy_intent;
+    fields.push([translate('ui.products'), product]);
+    if (listener_id) fields.push([translate('ui.listener'), listener_id]);
+    if (tencent_tls) fields.push([translate('ui.tencent_clb_tls_binding'), translate('ui.tencent_clb_tls_scope')]);
+    fields.push([translate('ui.load_balancer_tls_current_policy'), current_policy || translate('ui.tencent_clb_tls_unbound')],
+      [translate('ui.load_balancer_tls_new_policy'), policy || translate('ui.tencent_clb_tls_unbound')]);
+    if (tencent_tls?.protocols) fields.push([translate('ui.tencent_clb_tls_protocols'), tencent_tls.protocols]);
+    if (tencent_tls?.ciphers) fields.push([translate('ui.tencent_clb_tls_ciphers'), tencent_tls.ciphers]);
   }
   if (op.load_balancer_backend_attach_intent) {
     const { target_group_id, instance_id, instance_revision, port, member_key, ownership_revision } = op.load_balancer_backend_attach_intent;

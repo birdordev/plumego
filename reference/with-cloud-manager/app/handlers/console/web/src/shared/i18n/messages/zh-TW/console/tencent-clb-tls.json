@@ -1,0 +1,10 @@
+{
+  "ui.tencent_clb_tls_bind": "申請繫結 TLS 設定",
+  "ui.tencent_clb_tls_binding": "執行個體 TLS 設定",
+  "ui.tencent_clb_tls_ciphers": "待核准的密碼套件運算式",
+  "ui.tencent_clb_tls_protocols": "待核准的 TLS 通訊協定版本",
+  "ui.tencent_clb_tls_scope": "此變更套用至整個 CLB 執行個體，會影響其 HTTPS 接聽程式。",
+  "ui.tencent_clb_tls_settings_required": "請填寫現有設定宣告的 TLS 通訊協定版本或密碼套件運算式。若兩者皆有，請全部填寫。",
+  "ui.tencent_clb_tls_unbind": "申請解除繫結 TLS 設定",
+  "ui.tencent_clb_tls_unbound": "未繫結"
+}

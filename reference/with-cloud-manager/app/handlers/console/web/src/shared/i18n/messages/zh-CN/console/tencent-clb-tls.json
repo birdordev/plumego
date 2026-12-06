@@ -1,0 +1,10 @@
+{
+  "ui.tencent_clb_tls_bind": "申请绑定 TLS 配置",
+  "ui.tencent_clb_tls_binding": "实例 TLS 配置",
+  "ui.tencent_clb_tls_ciphers": "待审批的密码套件表达式",
+  "ui.tencent_clb_tls_protocols": "待审批的 TLS 协议版本",
+  "ui.tencent_clb_tls_scope": "此变更作用于整个 CLB 实例，会影响其 HTTPS 监听器。",
+  "ui.tencent_clb_tls_settings_required": "请填写现有配置声明的 TLS 协议版本或密码套件表达式。两项都存在时请全部填写。",
+  "ui.tencent_clb_tls_unbind": "申请解绑 TLS 配置",
+  "ui.tencent_clb_tls_unbound": "未绑定"
+}

@@ -6,7 +6,9 @@ const group = { target_group_id: text, ownership_revision: integer }
 const member = { ...group, member_key: text }
 
 export const loadBalancerIntents = {
-  load_balancer_tls_policy_intent: z.object({ listener_id: text, product: text, current_policy: text, policy: text }).optional(),
+  load_balancer_tls_policy_intent: z.object({ listener_id: text.optional(), product: text, current_policy: text, policy: text,
+    tencent_tls: z.object({ protocols: text.optional(), ciphers: text.optional() }).optional(),
+  }).optional(),
   load_balancer_backend_attach_intent: z.object({
     ...group, instance_id: text, instance_revision: integer, port: integer, member_key: text.optional(),
   }).optional(),
