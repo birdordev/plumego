@@ -1,0 +1,191 @@
+package localruntime
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+const ComposeUsage = "local-compose plan PROFILE PROJECT {start,stop}"
+
+var errComposePlan = errors.New("cannot verify the Compose deployment plan")
+
+type ComposeProfile struct {
+	Binary      string `json:"binary"`
+	Socket      string `json:"socket"`
+	EngineID    string `json:"engine_id"`
+	Directory   string `json:"directory"`
+	Project     string `json:"project"`
+	File        string `json:"file"`
+	Environment string `json:"environment"`
+}
+
+type ComposePlan struct {
+	Project      string   `json:"project"`
+	Action       string   `json:"action"`
+	Services     []string `json:"services"`
+	EngineSHA256 string   `json:"engine_sha256"`
+	ConfigSHA256 string   `json:"config_sha256"`
+	PlanSHA256   string   `json:"plan_sha256"`
+}
+
+func ValidComposeCommand(args []string) bool {
+	return len(args) == 4 && args[0] == "plan" && cleanAbsolute(args[1]) &&
+		validLabel.MatchString(args[2]) && (args[3] == "start" || args[3] == "stop")
+}
+
+func RunCompose(ctx context.Context, args []string, output io.Writer) error {
+	if !ValidComposeCommand(args) {
+		return ErrInvalid
+	}
+	data, err := privateFile(args[1], 4096)
+	if err != nil {
+		return err
+	}
+	profile, err := decodeComposeProfile(data, args[2])
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	client, close, err := localDockerClient(profile.Socket)
+	if err != nil {
+		return err
+	}
+	defer close()
+
+	plan, err := planCompose(ctx, profile, args[3], func(ctx context.Context) error {
+		var info struct{ ID string }
+		if err := dockerGet(ctx, client, "http://docker", "/info", "", &info); err != nil || info.ID != profile.EngineID {
+			return errComposePlan
+		}
+		return nil
+	}, profile.run)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(output).Encode(plan)
+}
+
+func decodeComposeProfile(data []byte, project string) (ComposeProfile, error) {
+	var profile ComposeProfile
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	var extra json.RawMessage
+	if decoder.Decode(&profile) != nil || decoder.Decode(&extra) != io.EOF || profile.Project != project ||
+		!validAssetID.MatchString(profile.EngineID) {
+		return ComposeProfile{}, errConfig
+	}
+	for _, path := range []string{profile.Binary, profile.Socket, profile.Directory, profile.File, profile.Environment} {
+		if !cleanAbsolute(path) {
+			return ComposeProfile{}, errConfig
+		}
+	}
+	for _, path := range []string{profile.File, profile.Environment} {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return ComposeProfile{}, errConfig
+		}
+		dir, err := filepath.EvalSymlinks(profile.Directory)
+		if err != nil || !strings.HasPrefix(resolved, dir+string(os.PathSeparator)) {
+			return ComposeProfile{}, errConfig
+		}
+	}
+	return profile, nil
+}
+
+type composeRunner func(context.Context, ...string) ([]byte, error)
+
+func planCompose(ctx context.Context, profile ComposeProfile, action string, checkEngine func(context.Context) error, run composeRunner) (ComposePlan, error) {
+	if err := checkEngine(ctx); err != nil {
+		return ComposePlan{}, err
+	}
+	config, err := run(ctx, "config", "--format", "json")
+	if err != nil {
+		return ComposePlan{}, err
+	}
+	plan, err := describeComposePlan(profile, action, config)
+	if err != nil {
+		return ComposePlan{}, err
+	}
+	var steps []string
+	switch action {
+	case "start":
+		steps = []string{"--dry-run", "up", "--detach", "--no-build", "--pull", "never"}
+	case "stop":
+		steps = []string{"--dry-run", "stop"}
+	default:
+		return ComposePlan{}, errComposePlan
+	}
+	if _, err := run(ctx, steps...); err != nil {
+		return ComposePlan{}, err
+	}
+	if err := checkEngine(ctx); err != nil {
+		return ComposePlan{}, err
+	}
+	finalConfig, err := run(ctx, "config", "--format", "json")
+	if err != nil || digest(finalConfig) != plan.ConfigSHA256 {
+		return ComposePlan{}, errComposePlan
+	}
+	return plan, nil
+}
+
+func describeComposePlan(profile ComposeProfile, action string, config []byte) (ComposePlan, error) {
+	var resolved struct {
+		Name     string
+		Services map[string]json.RawMessage
+	}
+	if json.Unmarshal(config, &resolved) != nil || resolved.Name != profile.Project || len(resolved.Services) == 0 || len(resolved.Services) > 100 {
+		return ComposePlan{}, errComposePlan
+	}
+	services := make([]string, 0, len(resolved.Services))
+	for service := range resolved.Services {
+		if !validLabel.MatchString(service) {
+			return ComposePlan{}, errComposePlan
+		}
+		services = append(services, service)
+	}
+	sort.Strings(services)
+	plan := ComposePlan{Project: resolved.Name, Action: action, Services: services,
+		EngineSHA256: digest([]byte(profile.EngineID)), ConfigSHA256: digest(config)}
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return ComposePlan{}, err
+	}
+	plan.PlanSHA256 = digest(data)
+	return plan, nil
+}
+
+func digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func (profile ComposeProfile) run(ctx context.Context, command ...string) ([]byte, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, errComposePlan
+	}
+	args := []string{"--project-directory", profile.Directory, "--project-name", profile.Project, "--file", profile.File,
+		"--env-file", profile.Environment, "--ansi", "never"}
+	cmd := exec.CommandContext(ctx, profile.Binary, append(args, command...)...)
+	cmd.Dir = profile.Directory
+	cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "LC_ALL=C", "DOCKER_HOST=unix://" + profile.Socket}
+	cmd.WaitDelay = time.Second
+	stdout := limitedOutput{left: 512 << 10}
+	cmd.Stdout = &stdout
+	if err := cmd.Run(); err != nil {
+		return nil, errComposePlan
+	}
+	return stdout.Bytes(), nil
+}

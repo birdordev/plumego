@@ -64,3 +64,28 @@ cloud-manager local-connectors watch TENANT PROJECT dev-mac /absolute/private/co
 - `colima` 和 `lima` 可分别配置或同时配置。Lima 使用相同的 `binary` 和 `names` 字段，执行 `limactl list --format json`。订阅范围由本机配置限定。配置 `colima_profile` 后，Docker Engine 归属该 Colima profile。 [Colima Profiles](https://colima.run/docs/profiles/) · [Lima CLI](https://lima-vm.io/docs/reference/limactl/)
 - 本机进程归集所有已配置来源，校验通过后一次提交完整快照。任一来源失联、Engine 身份不符或数据不完整时发送心跳，保留原快照及其时间。已知的离线虚拟机如需单独更新状态，可以将虚拟机和 Docker 配置分配给独立连接器。每轮结束后等待 20 秒。收到项目权限拒绝或连接器撤销时停止。
 - 控制台「资源 → 本地资源」显示最近心跳、最近盘点及父资源关系。虚拟机容量显示已配置 CPU、内存和磁盘，容量未知时保留未知状态。
+
+## 生成 Compose 启停预案
+
+在目标机上使用本机管理员维护的私有配置调用 `local-compose plan`。该配置单独绑定目标 Unix socket、Engine ID、Compose 程序及项目目录内的 Compose 文件与环境文件。使用已安装的独立 Compose 可执行文件，例如 `/opt/homebrew/bin/docker-compose`。项目按以下配置显式指定。
+
+```json
+{
+  "binary": "/opt/homebrew/bin/docker-compose",
+  "socket": "/absolute/runtime/docker.sock",
+  "engine_id": "approved-engine-id",
+  "directory": "/absolute/projects/dev-services",
+  "project": "dev-services",
+  "file": "/absolute/projects/dev-services/compose.yaml",
+  "environment": "/absolute/projects/dev-services/.env"
+}
+```
+
+预览生成前后都要核对目标 Engine。客户端解析 Compose 配置并用原生 dry-run 检查启停。启动预览禁止构建、拉取镜像。配置内容在预览期间发生变化时，命令拒绝生成预案。输出包含项目、动作、排序后的服务名和摘要。解析后的 Compose 配置和外部进程输出留在本地进程。请对受信任的本地项目配置使用该命令。
+
+```sh
+cloud-manager local-compose plan /absolute/private/compose-profile.json dev-services start
+cloud-manager local-compose plan /absolute/private/compose-profile.json dev-services stop
+```
+
+该命令生成审阅材料。真实启停仍由已授权的站点运维流程执行。 [Compose dry-run](https://docs.docker.com/reference/cli/docker/compose/#use-dry-run-mode-to-test-your-command)

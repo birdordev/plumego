@@ -29,19 +29,27 @@ type dockerObject struct {
 }
 
 func collectDocker(ctx context.Context, config dockerSource) ([]Resource, error) {
-	info, err := os.Stat(config.Socket)
+	client, close, err := localDockerClient(config.Socket)
+	if err != nil {
+		return nil, err
+	}
+	defer close()
+	return readDocker(ctx, client, "http://docker", config)
+}
+
+func localDockerClient(socket string) (*http.Client, func(), error) {
+	info, err := os.Stat(socket)
 	if err != nil || info.Mode()&os.ModeSocket == 0 {
-		return nil, errObservation
+		return nil, nil, errObservation
 	}
 	transport := &http.Transport{MaxConnsPerHost: 1, DisableCompression: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", config.Socket)
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		}}
-	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	return readDocker(ctx, client, "http://docker", config)
+	return client, transport.CloseIdleConnections, nil
 }
 
 func readDocker(ctx context.Context, client *http.Client, base string, cfg dockerSource) ([]Resource, error) {
