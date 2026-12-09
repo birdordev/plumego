@@ -42,7 +42,7 @@ function Monitor({ base, filters, commitFilters, admin }: Props) {
     commitFilters(next.toString())
   }
   const podFilters = new URLSearchParams()
-  for (const name of ['q', 'state', 'node']) {
+  for (const name of ['q', 'state', 'node', 'uid']) {
     const value = query.get(name)
     if (value) podFilters.set(name, value)
   }
@@ -54,7 +54,7 @@ function Monitor({ base, filters, commitFilters, admin }: Props) {
   return <div className="pod-workspace">
     <div className="pod-toolbar">
       <label>{translate('pod.scope')}<select value={selected} disabled={!items.length}
-        onChange={(event) => { const [cluster, namespace] = event.target.value.split('/'); update({ cluster, namespace, q: '', node: '', state: '' }) }}>
+        onChange={(event) => { const [cluster, namespace] = event.target.value.split('/'); update({ cluster, namespace, q: '', node: '', state: '', uid: '' }) }}>
         {!selected ? <option value="">{translate('pod.no_scope')}</option> : null}
         {selected && !items.some((scope) => scope.cluster + '/' + scope.namespace === selected) ? <option value={selected}>{namespace}</option> : null}
         {items.map((scope) => <option key={scope.cluster + '/' + scope.namespace} value={scope.cluster + '/' + scope.namespace}>
@@ -88,7 +88,8 @@ function Monitor({ base, filters, commitFilters, admin }: Props) {
         <label>{translate('pod.search')}<input name="q" defaultValue={query.get('q') ?? ''} maxLength={128} /></label>
         <label>{translate('pod.node')}<input name="node" defaultValue={query.get('node') ?? ''} maxLength={253} /></label>
         <button type="submit">{translate('pod.apply')}</button>
-        {podFilters.size ? <button type="button" onClick={() => update({ state: '', q: '', node: '' })}>{translate('pod.reset')}</button> : null}
+        {query.get('uid') ? <span>{translate('pod.filtered_uid', query.get('uid') ?? '')}</span> : null}
+        {podFilters.size ? <button type="button" onClick={() => update({ state: '', q: '', node: '', uid: '' })}>{translate('pod.reset')}</button> : null}
       </form>
       <PodList path={path} filter={podFilters.toString()} admin={admin} />
     </> : null}

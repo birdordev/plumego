@@ -106,7 +106,9 @@ func mutatePods(ctx context.Context, tx *sql.Tx, scope identity.Scope, key Key, 
 		SELECT $1,$2,$3,$4,$5,pod->>'uid',pod->>'name',COALESCE(pod->>'node',''),state,pod
 		FROM jsonb_to_recordset($6::jsonb) AS elements(state text,pod jsonb)
 		ON CONFLICT (tenant_id,project_id,cluster_id,namespace,generation,uid) DO UPDATE SET
-			name=excluded.name,node=excluded.node,state=excluded.state,document=excluded.document`,
+			name=excluded.name,node=excluded.node,state=excluded.state,document=excluded.document,
+			state_since=CASE WHEN cmp_pod_monitor_pods.state=excluded.state
+				THEN cmp_pod_monitor_pods.state_since ELSE statement_timestamp() END`,
 		scope.Tenant, scope.Project, key.Cluster, key.Namespace, delta.Generation, string(data))
 	if err != nil {
 		return err

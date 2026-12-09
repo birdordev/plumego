@@ -52,8 +52,8 @@ type Cursor struct {
 
 type Query struct {
 	Key
-	After, Search, State, Node string
-	Limit                      int
+	After, Search, State, Node, UID string
+	Limit                           int
 }
 
 type Item struct {

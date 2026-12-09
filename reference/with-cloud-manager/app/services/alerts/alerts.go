@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"with-cloud-manager/app/podmonitor"
 	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/billing"
 	"with-cloud-manager/internal/inventory"
@@ -20,7 +21,8 @@ func RunController(ctx context.Context, db *sql.DB) error {
 		alerts.KubernetesNodeConditionsMigration, alerts.BareMetalStorageHealthMigration, alerts.BareMetalChassisHealthMigration,
 		alerts.KubernetesRolloutAlertsMigration, alerts.KubernetesJobAlertsMigration, inventory.KubernetesJobFailureObservationsMigration,
 		alerts.BareMetalTemperatureHealthMigration, inventory.BucketReplicationMigration, inventory.BucketLifecycleMigration,
-		inventory.BucketRetentionMigration, alerts.BucketDataProtectionAlertsMigration, alerts.BareMetalMemoryHealthMigration, alerts.BareMetalProcessorHealthMigration}
+		inventory.BucketRetentionMigration, alerts.BucketDataProtectionAlertsMigration, alerts.BareMetalMemoryHealthMigration, alerts.BareMetalProcessorHealthMigration,
+		podmonitor.AlertsMigration}
 	err := db.QueryRowContext(check, `SELECT count(*)=cardinality($1::text[]) FROM cmp_migrations WHERE version=ANY($1::text[])`, required).Scan(&ready)
 	if err != nil || !ready {
 		return errors.New("project alert storage migration required")
@@ -57,6 +59,9 @@ func EvaluateProjectAlerts(ctx context.Context, tx *sql.Tx, tenant, project stri
 		return err
 	}
 	if err := inventory.EvaluateKubernetesWorkloadAlerts(ctx, tx, tenant, project); err != nil {
+		return err
+	}
+	if err := podmonitor.EvaluateAlerts(ctx, tx, tenant, project); err != nil {
 		return err
 	}
 	return alerts.EvaluateOperationQueueAlerts(ctx, tx, tenant, project)

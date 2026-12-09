@@ -1,15 +1,18 @@
 package apitest
 
 import (
+	"database/sql"
 	"encoding/json"
 	"testing"
 	"time"
 
 	"with-cloud-manager/app/podmonitor"
+	alertservice "with-cloud-manager/app/services/alerts"
+	"with-cloud-manager/internal/alerts"
 	"with-cloud-manager/internal/provider"
 )
 
-func assertPodMonitorScopes(t *testing.T, send func(string, string, string, string, int, any) string) {
+func assertPodMonitorScopes(t *testing.T, db *sql.DB, send func(string, string, string, string, int, any) string) {
 	t.Helper()
 	const base = "/v1/tenants/tenant/projects/project/pod-monitor"
 	const byNamespace = base + "/clusters/verified-cluster/namespaces/app"
@@ -38,6 +41,37 @@ func assertPodMonitorScopes(t *testing.T, send func(string, string, string, stri
 	}
 	post(1, 0, "100", "old-uid", true, 200)
 	post(1, 0, "100", "old-uid", true, 200)
+	evaluator := alerts.NewStore(db).WithProjectEvaluation(alertservice.EvaluateProjectAlerts)
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.ExecContext(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	evaluate := func() []alerts.Alert {
+		t.Helper()
+		exec(`UPDATE cmp_project_alert_checks SET next_at=statement_timestamp()+CASE WHEN (tenant_id,project_id)=('tenant','project')
+			THEN interval '-1 second' ELSE interval '1 hour' END`)
+		if worked, err := evaluator.EvaluateNext(t.Context()); !worked || err != nil {
+			t.Fatalf("evaluate Pod alerts: worked=%v err=%v", worked, err)
+		}
+		var page alerts.Page
+		send("GET", "/v1/tenants/tenant/projects/project/alerts?rule=kubernetes_pod_unhealthy&status=all", "viewer", "", 200, &page)
+		return page.Items
+	}
+	if len(evaluate()) != 0 {
+		t.Fatal("a recent Pod failure triggered an alert")
+	}
+	exec(`UPDATE cmp_pod_monitor_pods SET state_since=statement_timestamp()-interval '130 seconds' WHERE uid='old-uid'`)
+	opened := evaluate()
+	if len(opened) != 1 || opened[0].SubjectID != "verified-cluster/app/old-uid" || opened[0].Status != "open" {
+		t.Fatalf("invalid sustained Pod alert: %+v", opened)
+	}
+	exec(`UPDATE cmp_pod_monitor_scopes SET observed_at=statement_timestamp()-interval '4 minutes'`)
+	if stale := evaluate(); len(stale) != 1 || stale[0].ID != opened[0].ID || stale[0].Status != "open" {
+		t.Fatalf("stale evidence changed the alert: %+v", stale)
+	}
+	send("PUT", byNamespace+"/delta", "agent", `{"generation":1,"previous":"100","resource_version":"100","pods":[],"removed":[]}`, 200, nil)
 	var page podmonitor.Page
 	send("GET", byNamespace+"/pods?state=unhealthy", "viewer", "", 200, &page)
 	if len(page.Items) != 1 || page.Items[0].UID != "old-uid" || page.Items[0].State != "unhealthy" {
@@ -113,6 +147,13 @@ func assertPodMonitorScopes(t *testing.T, send func(string, string, string, stri
 	post(2, 1, "101", "", true, 200)
 	send("GET", byNamespace+"/pods/old-uid", "viewer", "", 404, nil)
 	send("GET", byNamespace+"/pods/new-uid", "viewer", "", 200, nil)
+	if aligned := evaluate(); len(aligned) != 1 || aligned[0].ID != opened[0].ID || aligned[0].ResolutionReason != "aligned" {
+		t.Fatalf("replacement did not close the old Pod alert: %+v", aligned)
+	}
+	send("GET", byNamespace+"/pods?uid=old-uid", "viewer", "", 200, &page)
+	if len(page.Items) != 0 {
+		t.Fatalf("old Pod UID matched its replacement: %+v", page)
+	}
 	post(1, 0, "100", "old-uid", true, 409)
 	const delta = `{"generation":2,"previous":"101","resource_version":"103","pods":[],"removed":["new-uid"]}`
 	send("PUT", byNamespace+"/delta", "viewer", delta, 403, nil)

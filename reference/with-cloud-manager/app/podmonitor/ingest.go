@@ -116,9 +116,16 @@ func insertPods(ctx context.Context, tx *sql.Tx, scope identity.Scope, key Key, 
 		return err
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO cmp_pod_monitor_pods
-		(tenant_id,project_id,cluster_id,namespace,generation,uid,name,node,state,document)
-		SELECT $1,$2,$3,$4,$5,pod->>'uid',pod->>'name',COALESCE(pod->>'node',''),state,pod
-		FROM jsonb_to_recordset($6::jsonb) AS elements(state text,pod jsonb) ON CONFLICT DO NOTHING`,
+		(tenant_id,project_id,cluster_id,namespace,generation,uid,name,node,state,document,state_since)
+		SELECT $1,$2,$3,$4,$5,pod->>'uid',pod->>'name',COALESCE(pod->>'node',''),elements.state,pod,
+			COALESCE(previous.state_since,statement_timestamp())
+		FROM jsonb_to_recordset($6::jsonb) AS elements(state text,pod jsonb)
+		JOIN cmp_pod_monitor_scopes s ON `+scopeKey+`
+		LEFT JOIN cmp_pod_monitor_pods previous ON
+			(previous.tenant_id,previous.project_id,previous.cluster_id,previous.namespace,previous.generation,previous.uid,previous.state)
+			=($1,$2,$3,$4,s.published,pod->>'uid',elements.state)
+			AND s.observed_at>=statement_timestamp()-interval '3 minutes'
+		ON CONFLICT DO NOTHING`,
 		scope.Tenant, scope.Project, key.Cluster, key.Namespace, batch.Generation, string(raw))
 	if err != nil {
 		return err

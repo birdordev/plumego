@@ -31,7 +31,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := dbschema.Apply(ctx, db, MetricsMigration); err != nil {
 		return err
 	}
-	return dbschema.Apply(ctx, db, DiagnosticsMigration)
+	if err := dbschema.Apply(ctx, db, DiagnosticsMigration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, AlertsMigration)
 }
 
 const scopeKey = `(s.tenant_id,s.project_id,s.cluster_id,s.namespace)=($1,$2,$3,$4)`
@@ -154,8 +157,8 @@ func (s Store) Pods(ctx context.Context, token string, scope identity.Scope, que
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT p.document,p.state`+podJoin+`
 			AND p.uid>$5 AND ($6='' OR p.state=$6) AND ($7='' OR p.node=$7)
-			AND ($8='' OR strpos(p.name,lower($8))>0) ORDER BY p.uid LIMIT $9`,
-			scope.Tenant, scope.Project, query.Cluster, query.Namespace, query.After, query.State, query.Node, query.Search, query.Limit+1)
+			AND ($8='' OR strpos(p.name,lower($8))>0) AND ($9='' OR p.uid=$9) ORDER BY p.uid LIMIT $10`,
+			scope.Tenant, scope.Project, query.Cluster, query.Namespace, query.After, query.State, query.Node, query.Search, query.UID, query.Limit+1)
 		if err != nil {
 			return err
 		}

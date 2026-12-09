@@ -84,5 +84,9 @@
   "pod.mib_per_second": "{{0}} MiB/s",
   "pod.kib_per_second": "{{0}} KiB/s",
   "pod.percent": "{{0}}%",
-  "pod.chart_value_remote": "{{0}} · {{1}}"
+  "pod.chart_value_remote": "{{0}} · {{1}}",
+  "pod.alert_unhealthy": "Persistently unhealthy Pod",
+  "pod.alert_aligned": "Pod recovered or was removed",
+  "pod.alert_monitoring_ended": "Pod monitoring ended",
+  "pod.filtered_uid": "Pod UID: {{0}}"
 }

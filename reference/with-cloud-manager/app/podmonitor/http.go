@@ -121,10 +121,10 @@ func (s Store) listScopes(ctx context.Context, r *http.Request, req request) (an
 }
 
 func (s Store) listPods(ctx context.Context, r *http.Request, req request) (any, error) {
-	values, err := filters(r, "after", "q", "state", "node", "limit")
-	q := Query{Key: req.key, After: values.Get("after"), Search: values.Get("q"), State: values.Get("state"), Node: values.Get("node"), Limit: 50}
+	values, err := filters(r, "after", "q", "state", "node", "uid", "limit")
+	q := Query{Key: req.key, After: values.Get("after"), Search: values.Get("q"), State: values.Get("state"), Node: values.Get("node"), UID: values.Get("uid"), Limit: 50}
 	if err != nil || q.After != "" && !provider.ValidWorkloadUID(q.After) || q.Node != "" && !provider.ValidWorkloadName(q.Node) ||
-		len(q.Search) > 128 || containsControl(q.Search) {
+		q.UID != "" && !provider.ValidWorkloadUID(q.UID) || len(q.Search) > 128 || containsControl(q.Search) {
 		return nil, ErrInvalid
 	}
 	switch q.State {
@@ -211,7 +211,7 @@ func OpenAPIHints(hints map[string]openapi.Op, operation func(string, string, st
 	}{
 		{"GET", ScopeRoute, "listPodMonitorScopes", "200", "Authorized namespace monitoring scopes", false, []string{"cluster", "namespace"}},
 		{"POST", ScopeRoute, "bindPodMonitorScope", "201", "Bind a namespace to a dedicated connector", false, nil},
-		{"GET", PodsRoute, "listMonitoredPods", "200", "Page of pods in the latest complete namespace observation", false, []string{"after", "q", "state", "node", "limit"}},
+		{"GET", PodsRoute, "listMonitoredPods", "200", "Page of pods in the latest complete namespace observation", false, []string{"after", "q", "state", "node", "uid", "limit"}},
 		{"GET", podRoute, "getMonitoredPod", "200", "Pod by immutable UID in its namespace", false, nil},
 		{"POST", reportsRoute, "beginPodMonitorReport", "200", "Reserve a new namespace observation generation", true, nil},
 		{"GET", overviewRoute, "readPodMonitorOverview", "200", "Pod state and current measurement coverage", false, nil},

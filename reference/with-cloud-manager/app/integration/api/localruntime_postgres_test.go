@@ -128,7 +128,7 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	if online.Sequence != 3 || len(online.Resources) != 1 || online.Resources[0].ID != "colima-profile:fixture" {
 		t.Fatalf("collector did not publish its profile: %+v", online)
 	}
-	assertPodMonitorScopes(t, send)
+	assertPodMonitorScopes(t, db, send)
 
 	operations := target + "/operations"
 	claim := target + "/operation-claim"

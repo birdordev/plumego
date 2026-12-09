@@ -50,7 +50,12 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const isBareMetalAlert = Boolean(bareMetalAlertLabels(alert.rule))
   const isNodeAlert = alert.rule === 'kubernetes_node_not_ready' || alert.rule === 'kubernetes_node_condition'
   const isWorkloadAlert = alert.rule === 'kubernetes_deployment_rollout_deadline' || alert.rule === 'kubernetes_job_failed'
+  const isPodAlert = alert.rule === 'kubernetes_pod_unhealthy'
   const project = sessionSnapshot()?.project.id
+  const [cluster, namespace, uid] = isPodAlert ? alert.subject_id.split('/') : []
+  const affectedPod = project && cluster && namespace && uid
+    ? workspaceHref(project, 'pod-monitor', new URLSearchParams({ cluster, namespace, uid }).toString())
+    : undefined
   const bucketReport = finding && project
     ? workspaceHref(project, 'bucket-protection', new URLSearchParams({ account: alert.account, finding }).toString())
     : undefined
@@ -76,7 +81,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   const bucketSource = finding === 'acl_public' || finding === 'public_access_block_incomplete' || bucketDataProtectionFindings[alert.rule]
     ? alertRules[alert.rule] : undefined
   const closeReason = alertResolutionLabel(alert.rule, alert.resolution_reason)
-  const kubernetesSource = (isNodeAlert || isWorkloadAlert) ? kubernetesAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
+  const kubernetesSource = (isNodeAlert || isWorkloadAlert || isPodAlert) ? kubernetesAlertSource(alert.rule, alert.source_status) ?? alertRules[alert.rule] : undefined
   const sourceStatus = queueSource ?? protectionSource ?? powerSource ?? kubernetesSource ?? bareMetalAlertSource(alert.rule, alert.source_status) ?? bucketSource ?? (finding === 'encryption_unconfigured' ? translate('ui.unconfigured')
     : finding === 'versioning_inactive' ? translate('ui.disabled_f95ea7f4') : isTagAlert ? translate('ui.unsatisfactory_rule') : statuses[alert.source_status] || alert.source_status)
   const scope = alert.budget_scope
@@ -99,7 +104,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
   if (alert.node_uid) fields.push([translate('ui.kubernetes_alert_node_uid'), alert.node_uid])
   if (alert.workload_uid) fields.push([translate('ui.kubernetes_alert_workload_uid'), alert.workload_uid])
   if (alert.acknowledged_at) fields.push([translate('ui.confirmed_8a89ba32'), alert.acknowledged_by || '—'], [translate('ui.time_confirmed'), timestamp(alert.acknowledged_at)])
-  const hasCloseReason = isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isCacheAlert ||
+  const hasCloseReason = isPowerAlert || isBareMetalAlert || isNodeAlert || isWorkloadAlert || isPodAlert || isCacheAlert ||
     finding === 'public_access_block_incomplete' || bucketDataProtectionFindings[alert.rule]
   if (alert.resolved_at) fields.push([hasCloseReason ? translate('ui.power_alert_closed_at') : translate('ui.recovery_time'), timestamp(alert.resolved_at)])
 
@@ -121,6 +126,7 @@ function AlertDetail({ target, admin, stamp, signal, reload, onReload }:
       {cacheAsset ? <a href={cacheAsset}>{translate('ui.view_resource_list')}</a> : null}
       {tagReport ? <a href={tagReport}>{translate('ui.view_current_label_compliance')}</a> : null}
       {affectedAsset ? <a href={affectedAsset}>{translate('ui.view_resource_list')}</a> : null}
+      {affectedPod ? <a href={affectedPod}>{translate('pod.title')}</a> : null}
       {alert.status === 'open' && admin ? <button type="button" disabled={busy} onClick={acknowledge}>{translate('ui.acknowledge_alert')}</button> : null}
     </div>
   </>
