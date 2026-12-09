@@ -29,9 +29,9 @@ func TestComposePlanBindsResolvedConfig(t *testing.T) {
 				plan.ConfigSHA256 != digest([]byte(configuration)) || plan.PlanSHA256 == "" {
 				t.Fatalf("invalid plan: %+v, %v", plan, err)
 			}
-			dryRun := "--dry-run stop"
+			dryRun := "--dry-run stop --timeout 25"
 			if action == "start" {
-				dryRun = "--dry-run up --detach --no-build --pull never"
+				dryRun = "--dry-run up --detach --no-build --pull never --no-recreate --wait --wait-timeout 60"
 			}
 			if !slices.Equal(calls, []string{"engine", "config --format json", dryRun, "engine", "config --format json"}) {
 				t.Fatalf("unexpected commands: %v", calls)

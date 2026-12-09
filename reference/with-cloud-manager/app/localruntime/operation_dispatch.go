@@ -1,0 +1,123 @@
+package localruntime
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	dbutil "github.com/birdordev/plumego/store/db"
+
+	"with-cloud-manager/internal/identity"
+)
+
+func (s Store) ClaimOperation(ctx context.Context, token string, scope identity.Scope, id string) (OperationWork, error) {
+	work := OperationWork{Mode: "idle"}
+	err := s.withAgent(ctx, token, scope, id, func(tx *sql.Tx, actor identity.Scope) error {
+		op, err := scanOperation(tx.QueryRowContext(ctx, `SELECT `+operationFields+` FROM cmp_local_operations`+
+			operationScope+` AND status IN ('claimed','uncertain')`, scope.Tenant, scope.Project, id))
+		if err == nil {
+			var elapsed bool
+			if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()>=$1`, op.ClaimUntil).Scan(&elapsed); err != nil {
+				return err
+			}
+			if elapsed {
+				work = OperationWork{Mode: "observe", Operation: &op}
+			}
+			return nil
+		}
+		if !errors.Is(err, ErrMissing) {
+			return err
+		}
+		op, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET
+			status='claimed',claim_until=clock_timestamp()+interval '3 minutes'`+operationScope+` AND operation_id=(
+			SELECT operation_id FROM cmp_local_operations`+operationScope+` AND status='approved'
+			AND approved_until>clock_timestamp() ORDER BY created_at,operation_id LIMIT 1
+		) RETURNING `+operationFields, scope.Tenant, scope.Project, id))
+		if errors.Is(err, ErrMissing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		work = OperationWork{Mode: "execute", Operation: &op}
+		return recordOperation(ctx, tx, actor, op.ID, "local_operation_claimed")
+	})
+	return work, err
+}
+
+func (s Store) RecordOperation(ctx context.Context, token string, scope identity.Scope, id, key string, receipt OperationReceipt) (Operation, error) {
+	var result Operation
+	err := s.withAgent(ctx, token, scope, id, func(tx *sql.Tx, actor identity.Scope) error {
+		current, err := readOperation(ctx, tx, scope, id, key)
+		if err != nil {
+			return err
+		}
+		if !current.Plan.acceptsReceipt(receipt) {
+			return ErrConflict
+		}
+		if current.Receipt != nil && *current.Receipt == receipt {
+			result = current
+			return nil
+		}
+		if current.Status != operationClaimed &&
+			(current.Status != operationUncertain || receipt.Status != operationSucceeded) {
+			return ErrConflict
+		}
+		if receipt.Status == operationRejected {
+			var active bool
+			if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()<$1`, current.ClaimUntil).Scan(&active); err != nil {
+				return err
+			}
+			if !active {
+				return ErrConflict
+			}
+		}
+		raw, err := json.Marshal(receipt)
+		if err != nil {
+			return err
+		}
+		result, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET status=$5,receipt=$6::jsonb`+
+			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, receipt.Status, string(raw)))
+		if err != nil {
+			return err
+		}
+		return recordOperation(ctx, tx, actor, result.ID, "local_operation_"+receipt.Status)
+	})
+	return result, err
+}
+
+func (s Store) withAgent(ctx context.Context, token string, scope identity.Scope, id string, apply func(*sql.Tx, identity.Scope) error) error {
+	if token == "" {
+		return identity.ErrUnauthenticated
+	}
+	return dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		actor, err := identity.LockProjectPermission(ctx, tx, token, scope, identity.View)
+		if err != nil {
+			return err
+		}
+		member, err := identity.NewStore(tx).AuthorizeProject(ctx, actor, identity.View)
+		if err != nil {
+			return err
+		}
+		if member.Role != "viewer" {
+			return identity.ErrForbidden
+		}
+		bound, err := readConnector(ctx, tx, scope, id)
+		if errors.Is(err, ErrMissing) || err == nil && (bound.Agent != actor.Principal || bound.Status == "revoked") {
+			return identity.ErrForbidden
+		}
+		if err != nil {
+			return err
+		}
+		return apply(tx, actor)
+	})
+}
+
+func workDeadline(op Operation) (time.Time, bool) {
+	if op.ClaimUntil == nil {
+		return time.Time{}, false
+	}
+	return op.ClaimUntil.Add(-15 * time.Second), true
+}

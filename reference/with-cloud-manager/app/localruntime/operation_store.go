@@ -1,0 +1,185 @@
+package localruntime
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	dbutil "github.com/birdordev/plumego/store/db"
+
+	"with-cloud-manager/internal/identity"
+)
+
+const operationFields = `operation_id,plan,requester,COALESCE(approver,''),status,created_at,approved_until,claim_until,receipt`
+const operationScope = scopeCondition + ` AND connector_id=$3`
+const operationKey = operationScope + ` AND operation_id=$4`
+
+func scanOperation(row interface{ Scan(...any) error }) (Operation, error) {
+	var op Operation
+	var plan, receipt []byte
+	if err := row.Scan(&op.ID, &plan, &op.Requester, &op.Approver, &op.Status, &op.CreatedAt,
+		&op.ApprovedUntil, &op.ClaimUntil, &receipt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Operation{}, ErrMissing
+		}
+		return Operation{}, err
+	}
+	if err := json.Unmarshal(plan, &op.Plan); err != nil {
+		return Operation{}, err
+	}
+	if receipt != nil {
+		if err := json.Unmarshal(receipt, &op.Receipt); err != nil {
+			return Operation{}, err
+		}
+	}
+	return op, nil
+}
+
+func (s Store) SubmitOperation(ctx context.Context, token string, scope identity.Scope, id string, input OperationInput) (Operation, error) {
+	if !validLabel.MatchString(input.ID) || !input.Plan.valid() {
+		return Operation{}, ErrInvalid
+	}
+	var result Operation
+	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		actor, err := identity.LockProjectPermission(ctx, tx, token, scope, identity.Execute)
+		if err != nil {
+			return err
+		}
+		connector, err := readConnector(ctx, tx, scope, id)
+		if err != nil {
+			return err
+		}
+		if connector.Status == "revoked" {
+			return ErrConflict
+		}
+		raw, err := json.Marshal(input.Plan)
+		if err != nil {
+			return err
+		}
+		result, err = scanOperation(tx.QueryRowContext(ctx, `INSERT INTO cmp_local_operations
+			(tenant_id,project_id,connector_id,operation_id,plan,requester,status)
+			VALUES ($1,$2,$3,$4,$5::jsonb,$6,'requested') ON CONFLICT DO NOTHING RETURNING `+operationFields,
+			scope.Tenant, scope.Project, id, input.ID, string(raw), actor.Principal))
+		if errors.Is(err, ErrMissing) {
+			result, err = readOperation(ctx, tx, scope, id, input.ID)
+			if err == nil && (result.Plan != input.Plan || result.Requester != actor.Principal) {
+				return ErrConflict
+			}
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		return recordOperation(ctx, tx, actor, result.ID, "local_operation_requested")
+	})
+	return result, err
+}
+
+func (s Store) ReviewOperation(ctx context.Context, token string, scope identity.Scope, id, key string, review OperationReview) (Operation, error) {
+	if !validSHA(review.SHA256) || (review.Action != "approve" && review.Action != "cancel" && review.Action != "abandon") {
+		return Operation{}, ErrInvalid
+	}
+	var result Operation
+	err := dbutil.WithTransaction(ctx, s.db, nil, func(tx *sql.Tx) error {
+		permission := identity.Manage
+		if review.Action == "approve" {
+			permission = identity.Approve
+		}
+		actor, err := identity.LockProjectPermission(ctx, tx, token, scope, permission)
+		if err != nil {
+			return err
+		}
+		connector, err := readConnector(ctx, tx, scope, id)
+		if err != nil {
+			return err
+		}
+		current, err := readOperation(ctx, tx, scope, id, key)
+		if err != nil {
+			return err
+		}
+		if current.Plan.SHA256 != review.SHA256 {
+			return ErrConflict
+		}
+		status, event := operationCancelled, "local_operation_cancelled"
+		if review.Action == "approve" {
+			if current.Requester == actor.Principal {
+				return identity.ErrForbidden
+			}
+			status, event = operationApproved, "local_operation_approved"
+		}
+		if current.Status == status && (status == operationCancelled || current.Approver == actor.Principal) {
+			result = current
+			return nil
+		}
+		if status == operationApproved && connector.Status == "revoked" {
+			return ErrConflict
+		}
+		if review.Action == "abandon" {
+			var expired bool
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(clock_timestamp()>=$1,false)`, current.ClaimUntil).Scan(&expired); err != nil {
+				return err
+			}
+			if !expired || current.Status != operationUncertain || current.Requester == actor.Principal {
+				return ErrConflict
+			}
+			event = "local_operation_abandoned"
+		} else if current.Status != operationRequested && (status != operationCancelled || current.Status != operationApproved) {
+			return ErrConflict
+		}
+		if status == operationApproved && current.Plan.Kind == "compose" {
+			if err := checkComposeVersion(ctx, tx, scope, id, current.Plan); err != nil {
+				return err
+			}
+		}
+		result, err = scanOperation(tx.QueryRowContext(ctx, `UPDATE cmp_local_operations SET status=$5,
+			approver=CASE WHEN $5='approved' THEN $6 ELSE approver END,
+			approved_until=CASE WHEN $5='approved' THEN clock_timestamp()+interval '15 minutes' ELSE approved_until END`+
+			operationKey+` RETURNING `+operationFields, scope.Tenant, scope.Project, id, key, status, actor.Principal))
+		if err != nil {
+			return err
+		}
+		return recordOperation(ctx, tx, actor, result.ID, event)
+	})
+	return result, err
+}
+
+func (s Store) GetOperation(ctx context.Context, token string, scope identity.Scope, id, key string) (Operation, error) {
+	var result Operation
+	err := s.read(ctx, token, scope, func(tx *sql.Tx, _ identity.Scope) error {
+		var err error
+		result, err = readOperation(ctx, tx, scope, id, key)
+		return err
+	})
+	return result, err
+}
+
+func readOperation(ctx context.Context, tx *sql.Tx, scope identity.Scope, id, key string) (Operation, error) {
+	return scanOperation(tx.QueryRowContext(ctx, `SELECT `+operationFields+` FROM cmp_local_operations`+
+		operationKey, scope.Tenant, scope.Project, id, key))
+}
+
+func recordOperation(ctx context.Context, tx *sql.Tx, actor identity.Scope, id, action string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO cmp_project_audit
+		(tenant_id,project_id,category,action,subject_id,resource_kind,account_id,actor_id,outcome,occurred_at)
+		VALUES ($1,$2,'project_access',$3,$4,'local_operation','',$5,'accepted',clock_timestamp())`,
+		actor.Tenant, actor.Project, action, id, actor.Principal)
+	return err
+}
+
+func checkComposeVersion(ctx context.Context, tx *sql.Tx, scope identity.Scope, id string, plan OperationPlan) error {
+	var differs, previouslyDeployed bool
+	err := tx.QueryRowContext(ctx, `SELECT
+		COALESCE(bool_or(plan->>'artifact_sha256'<>$7),false),
+		COALESCE(bool_or(status='succeeded' AND plan->>'action'<>'stop'),false)
+		FROM cmp_local_operations`+operationScope+` AND plan->>'kind'=$4 AND plan->>'target'=$5 AND plan->>'version'=$6
+		AND approver IS NOT NULL`, scope.Tenant, scope.Project, id, plan.Kind, plan.Target, plan.Version, plan.ArtifactSHA256).
+		Scan(&differs, &previouslyDeployed)
+	if err != nil {
+		return err
+	}
+	if differs || plan.Action == "rollback" && !previouslyDeployed {
+		return ErrConflict
+	}
+	return nil
+}

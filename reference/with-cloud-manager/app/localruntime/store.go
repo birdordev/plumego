@@ -14,7 +14,10 @@ import (
 const Migration = "0376_local_connectors"
 
 func Migrate(ctx context.Context, db *sql.DB) error {
-	return dbschema.Apply(ctx, db, Migration)
+	if err := dbschema.Apply(ctx, db, Migration); err != nil {
+		return err
+	}
+	return dbschema.Apply(ctx, db, OperationsMigration)
 }
 
 type Store struct{ db *sql.DB }

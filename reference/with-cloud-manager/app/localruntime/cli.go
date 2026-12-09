@@ -10,7 +10,7 @@ import (
 	"with-cloud-manager/app/models"
 )
 
-const Usage = "local-connectors {list TENANT PROJECT [AFTER],register TENANT PROJECT,get|revoke|publish TENANT PROJECT CONNECTOR,collect|watch TENANT PROJECT CONNECTOR PROFILE}"
+const Usage = "local-connectors {list TENANT PROJECT [AFTER],register TENANT PROJECT,get|revoke|publish TENANT PROJECT CONNECTOR,collect|watch TENANT PROJECT CONNECTOR PROFILE,request-operation TENANT PROJECT CONNECTOR,get-operation|review-operation TENANT PROJECT CONNECTOR OPERATION}"
 
 func ValidCommand(args []string) bool {
 	if len(args) < 3 || !models.ValidRequestSegment(args[1]) || !models.ValidRequestSegment(args[2]) {
@@ -21,8 +21,10 @@ func ValidCommand(args []string) bool {
 		return len(args) == 3 || (len(args) == 4 && validLabel.MatchString(args[3]))
 	case "register":
 		return len(args) == 3
-	case "get", "revoke", "publish":
+	case "get", "revoke", "publish", "request-operation":
 		return len(args) == 4 && validLabel.MatchString(args[3])
+	case "get-operation", "review-operation":
+		return len(args) == 5 && validLabel.MatchString(args[3]) && validLabel.MatchString(args[4])
 	case "collect", "watch":
 		return len(args) == 5 && validLabel.MatchString(args[3]) && cleanAbsolute(args[4])
 	default:
@@ -54,6 +56,12 @@ func Run(ctx context.Context, args []string, address, token string, input io.Rea
 		plan.Target = target.JoinPath(args[3])
 	case "revoke":
 		plan.Target, plan.Method = target.JoinPath(args[3]), http.MethodDelete
+	case "request-operation":
+		plan.Target, plan.Method, plan.Status, plan.InputLimit = target.JoinPath(args[3], "operations"), http.MethodPost, http.StatusCreated, 4096
+	case "get-operation":
+		plan.Target = target.JoinPath(args[3], "operations", args[4])
+	case "review-operation":
+		plan.Target, plan.Method, plan.InputLimit = target.JoinPath(args[3], "operations", args[4], "review"), http.MethodPut, 4096
 	case "publish":
 		plan.Target, plan.Method, plan.InputLimit = target.JoinPath(args[3], "observation"), http.MethodPut, MaxReportBytes
 	}

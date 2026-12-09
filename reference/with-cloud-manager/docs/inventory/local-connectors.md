@@ -77,7 +77,8 @@ cloud-manager local-connectors watch TENANT PROJECT dev-mac /absolute/private/co
   "directory": "/absolute/projects/dev-services",
   "project": "dev-services",
   "file": "/absolute/projects/dev-services/compose.yaml",
-  "environment": "/absolute/projects/dev-services/.env"
+  "environment": "/absolute/projects/dev-services/.env",
+  "version": "release-2026-12-09"
 }
 ```
 
@@ -88,4 +89,30 @@ cloud-manager local-compose plan /absolute/private/compose-profile.json dev-serv
 cloud-manager local-compose plan /absolute/private/compose-profile.json dev-services stop
 ```
 
-该命令生成审阅材料。真实启停仍由已授权的站点运维流程执行。 [Compose dry-run](https://docs.docker.com/reference/cli/docker/compose/#use-dry-run-mode-to-test-your-command)
+该命令生成审阅材料。可使用下文的审批流程在站点执行变更。 [Compose dry-run](https://docs.docker.com/reference/cli/docker/compose/#use-dry-run-mode-to-test-your-command)
+
+## 审批并执行 Compose 变更
+
+在连接器配置的 `compose_profiles` 数组中登记私有 Compose profile 的绝对路径，并在同一连接器的 `docker.projects` 允许对应项目。每个项目和版本只能匹配一个 profile。只在 `watch` 运行中领取审批任务。控制端和站点应同步时钟，并为每个连接器保持一个持续运行的 agent。
+
+用 `local-compose plan PROFILE PROJECT ACTION` 生成预案。支持 `start`、`stop`、`recreate` 和 `rollback`。提交记录必须包含版本名和配置摘要。以下请求体中的值分别取自预案的 `project`、`action`、`version`、`plan_sha256` 和 `config_sha256`。
+
+```json
+{
+  "id": "operation-2026-12-09-a",
+  "plan": {
+    "kind": "compose",
+    "target": "dev-services",
+    "action": "start",
+    "version": "release-2026-12-09",
+    "sha256": "<plan_sha256>",
+    "artifact_sha256": "<config_sha256>"
+  }
+}
+```
+
+使用有执行权限的项目身份运行 `local-connectors request-operation TENANT PROJECT CONNECTOR`，从标准输入接收请求体。独立的项目审批人运行 `local-connectors review-operation TENANT PROJECT CONNECTOR OPERATION`，输入 `{"action":"approve","sha256":"<plan_sha256>"}`。状态和回执可用 `get-operation` 查看。审批有效期 15 分钟。操作 ID 重试必须携带原始请求。
+
+操作绑定 Engine、项目、动作、版本和配置摘要。站点执行前重新校验摘要，在私有临时目录固化已解析的 Compose 配置。执行需要已在目标 Engine 中存在的摘要固定镜像，以及没有外部文件引用的 Compose 配置。每个服务使用一个副本。支持命名卷，禁止文件绑定挂载、构建、外部配置和外部秘密。原生命令输出及固化配置不会上传。启动等待健康检查。停止保留卷；重建和回滚也保留命名卷。回滚要提交独立预案并指向操作记录中已成功发布过的同一版本及摘要。 [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/) · [Compose stop](https://docs.docker.com/reference/cli/docker/compose/stop/)
+
+控制端先持久化领取记录，再返回执行授权。回执丢失后等领取窗口结束，只观察 Docker 当前状态。重建和回滚必须看到对应操作写入的容器标签。无法确认结果时保留 `uncertain`，并暂停此连接器的新操作。运维人员在站点完成核查后，可由另一位项目管理员提交 `{"action":"abandon","sha256":"<plan_sha256>"}` 解除阻塞。原操作不会重新派发。每次申请、审批、领取、对账或放弃均写入项目审计。

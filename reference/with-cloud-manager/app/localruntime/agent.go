@@ -31,14 +31,14 @@ func runAgent(ctx context.Context, args []string, target *url.URL, output io.Wri
 	}
 	agent := agent{config: cfg, id: args[3], target: target.JoinPath(args[3]), transport: transport}
 	if args[0] == "collect" {
-		return agent.runOnce(ctx, output)
+		return agent.runOnce(ctx, output, false)
 	}
 	return agent.watch(ctx, output)
 }
 
 func (a agent) watch(ctx context.Context, output io.Writer) error {
 	for ctx.Err() == nil {
-		err := a.runOnce(ctx, io.Discard)
+		err := a.runOnce(ctx, io.Discard, true)
 		if ctx.Err() != nil {
 			break
 		}
@@ -61,7 +61,7 @@ func (a agent) watch(ctx context.Context, output io.Writer) error {
 	return ctx.Err()
 }
 
-func (a agent) runOnce(ctx context.Context, output io.Writer) error {
+func (a agent) runOnce(ctx context.Context, output io.Writer, operations bool) error {
 	data, err := privateFile(a.config.TokenFile, 4096)
 	if err != nil {
 		return err
@@ -94,6 +94,9 @@ func (a agent) runOnce(ctx context.Context, output io.Writer) error {
 	}
 	plan = projecthttp.Request{Target: a.target.JoinPath("observation"), Method: http.MethodPut, Status: http.StatusOK, Body: body}
 	err = projecthttp.Run(ctx, plan, token, nil, output, a.transport)
+	if err == nil && operations && len(a.config.ComposeProfiles) != 0 {
+		err = a.runOperation(ctx, token)
+	}
 	return errors.Join(err, sampleErr)
 }
 

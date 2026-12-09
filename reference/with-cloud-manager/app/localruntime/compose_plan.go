@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const ComposeUsage = "local-compose plan PROFILE PROJECT {start,stop}"
+const ComposeUsage = "local-compose plan PROFILE PROJECT {start,stop,recreate,rollback}"
 
 var errComposePlan = errors.New("cannot verify the Compose deployment plan")
 
@@ -28,10 +28,12 @@ type ComposeProfile struct {
 	Project     string `json:"project"`
 	File        string `json:"file"`
 	Environment string `json:"environment"`
+	Version     string `json:"version,omitempty"`
 }
 
 type ComposePlan struct {
 	Project      string   `json:"project"`
+	Version      string   `json:"version,omitempty"`
 	Action       string   `json:"action"`
 	Services     []string `json:"services"`
 	EngineSHA256 string   `json:"engine_sha256"`
@@ -41,7 +43,7 @@ type ComposePlan struct {
 
 func ValidComposeCommand(args []string) bool {
 	return len(args) == 4 && args[0] == "plan" && cleanAbsolute(args[1]) &&
-		validLabel.MatchString(args[2]) && (args[3] == "start" || args[3] == "stop")
+		validLabel.MatchString(args[2]) && len(composeSteps(args[3])) != 0
 }
 
 func RunCompose(ctx context.Context, args []string, output io.Writer) error {
@@ -83,7 +85,7 @@ func decodeComposeProfile(data []byte, project string) (ComposeProfile, error) {
 	decoder.DisallowUnknownFields()
 	var extra json.RawMessage
 	if decoder.Decode(&profile) != nil || decoder.Decode(&extra) != io.EOF || profile.Project != project ||
-		!validAssetID.MatchString(profile.EngineID) {
+		!validAssetID.MatchString(profile.EngineID) || profile.Version != "" && !validLabel.MatchString(profile.Version) {
 		return ComposeProfile{}, errConfig
 	}
 	for _, path := range []string{profile.Binary, profile.Socket, profile.Directory, profile.File, profile.Environment} {
@@ -118,16 +120,11 @@ func planCompose(ctx context.Context, profile ComposeProfile, action string, che
 	if err != nil {
 		return ComposePlan{}, err
 	}
-	var steps []string
-	switch action {
-	case "start":
-		steps = []string{"--dry-run", "up", "--detach", "--no-build", "--pull", "never"}
-	case "stop":
-		steps = []string{"--dry-run", "stop"}
-	default:
+	steps := composeSteps(action)
+	if steps == nil {
 		return ComposePlan{}, errComposePlan
 	}
-	if _, err := run(ctx, steps...); err != nil {
+	if _, err := run(ctx, append([]string{"--dry-run"}, steps...)...); err != nil {
 		return ComposePlan{}, err
 	}
 	if err := checkEngine(ctx); err != nil {
@@ -156,7 +153,7 @@ func describeComposePlan(profile ComposeProfile, action string, config []byte) (
 		services = append(services, service)
 	}
 	sort.Strings(services)
-	plan := ComposePlan{Project: resolved.Name, Action: action, Services: services,
+	plan := ComposePlan{Project: resolved.Name, Version: profile.Version, Action: action, Services: services,
 		EngineSHA256: digest([]byte(profile.EngineID)), ConfigSHA256: digest(config)}
 	data, err := json.Marshal(plan)
 	if err != nil {

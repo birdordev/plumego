@@ -1,0 +1,104 @@
+package localruntime
+
+import (
+	"encoding/hex"
+	"time"
+)
+
+const OperationsMigration = "0377_local_operations"
+
+const (
+	operationRequested = "requested"
+	operationApproved  = "approved"
+	operationClaimed   = "claimed"
+	operationSucceeded = "succeeded"
+	operationRejected  = "rejected"
+	operationUncertain = "uncertain"
+	operationCancelled = "cancelled"
+)
+
+type OperationPlan struct {
+	Kind           string `json:"kind"`
+	Target         string `json:"target"`
+	Action         string `json:"action"`
+	SHA256         string `json:"sha256"`
+	Version        string `json:"version,omitempty"`
+	ArtifactSHA256 string `json:"artifact_sha256,omitempty"`
+}
+
+type OperationInput struct {
+	ID   string        `json:"id"`
+	Plan OperationPlan `json:"plan"`
+}
+
+type Operation struct {
+	OperationInput
+	Status        string            `json:"status"`
+	Requester     string            `json:"requester"`
+	Approver      string            `json:"approver,omitempty"`
+	CreatedAt     time.Time         `json:"created_at"`
+	ApprovedUntil *time.Time        `json:"approved_until,omitempty"`
+	ClaimUntil    *time.Time        `json:"claim_until,omitempty"`
+	Receipt       *OperationReceipt `json:"receipt,omitempty"`
+}
+
+type OperationWork struct {
+	Mode      string     `json:"mode"`
+	Operation *Operation `json:"operation,omitempty"`
+}
+
+type OperationReview struct {
+	SHA256 string `json:"sha256"`
+	Action string `json:"action"`
+}
+
+type OperationReceipt struct {
+	SHA256 string `json:"sha256"`
+	Status string `json:"status"`
+	State  string `json:"state"`
+}
+
+func (p OperationPlan) valid() bool {
+	if !validLabel.MatchString(p.Target) || !validSHA(p.SHA256) {
+		return false
+	}
+	switch p.Kind {
+	case "compose":
+		return validSHA(p.ArtifactSHA256) && validLabel.MatchString(p.Version) &&
+			(p.Action == "start" || p.Action == "stop" ||
+				p.Action == "recreate" || p.Action == "rollback")
+	default:
+		return false
+	}
+}
+
+func validSHA(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	raw, err := hex.DecodeString(value)
+	return err == nil && hex.EncodeToString(raw) == value
+}
+
+func (p OperationPlan) matchesState(state string) bool {
+	if p.Action == "stop" {
+		return state == "stopped"
+	}
+	return state == "running"
+}
+
+func (p OperationPlan) acceptsReceipt(receipt OperationReceipt) bool {
+	if receipt.SHA256 != p.SHA256 {
+		return false
+	}
+	switch receipt.Status {
+	case operationSucceeded:
+		return p.matchesState(receipt.State)
+	case operationRejected:
+		return receipt.State == "precondition_failed"
+	case operationUncertain:
+		return receipt.State == "unverified"
+	default:
+		return false
+	}
+}

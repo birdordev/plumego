@@ -2,6 +2,7 @@ package apitest
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -33,15 +34,15 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 		INSERT INTO cmp_projects VALUES ('tenant','project'),('tenant','other'),('foreign','project');
 		INSERT INTO cmp_principals (tenant_id,principal_id,kind,issuer,subject) VALUES
 		 ('tenant','admin','service','test','admin'),('tenant','agent','service','test','agent'),
-		 ('tenant','viewer','service','test','viewer'),('foreign','outsider','service','test','outsider');
+		 ('tenant','viewer','service','test','viewer'),('tenant','reviewer','service','test','reviewer'),('foreign','outsider','service','test','outsider');
 		INSERT INTO cmp_memberships (tenant_id,project_id,principal_id,role) VALUES
 		 ('tenant','project','admin','admin'),('tenant','other','admin','admin'),
-		 ('tenant','project','agent','viewer'),('tenant','project','viewer','viewer'),
+		 ('tenant','project','agent','viewer'),('tenant','project','viewer','viewer'),('tenant','project','reviewer','approver'),
 		 ('foreign','project','outsider','admin');
 		INSERT INTO cmp_project_service_accounts (tenant_id,project_id,principal_id)
 		 VALUES ('tenant','project','agent')`)
 	tokens := map[string]string{}
-	for _, principal := range []string{"admin", "agent", "viewer", "outsider"} {
+	for _, principal := range []string{"admin", "agent", "viewer", "reviewer", "outsider"} {
 		token := strings.Repeat("local-connector-test-", 2) + principal
 		tokens[principal] = token
 		hash := sha256.Sum256([]byte(token))
@@ -127,6 +128,70 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	if online.Sequence != 3 || len(online.Resources) != 1 || online.Resources[0].ID != "colima-profile:fixture" {
 		t.Fatalf("collector did not publish its profile: %+v", online)
 	}
+	operations := target + "/operations"
+	claim := target + "/operation-claim"
+	hash := strings.Repeat("1", 64)
+	plan := localruntime.OperationPlan{Kind: "compose", Target: "dev", Action: "start", SHA256: hash, Version: "v1", ArtifactSHA256: strings.Repeat("a", 64)}
+	payload, err := json.Marshal(localruntime.OperationInput{ID: "compose-start", Plan: plan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := operations + "/compose-start"
+	send("POST", operations, "viewer", string(payload), 403, nil)
+	send("POST", operations, "admin", string(payload), 201, nil)
+	send("POST", operations, "admin", string(payload), 201, nil)
+	send("POST", operations, "admin", strings.Replace(string(payload), `"action":"start"`, `"action":"stop"`, 1), 409, nil)
+	send("POST", claim, "viewer", "", 403, nil)
+	var work localruntime.OperationWork
+	send("POST", claim, "agent", "", 200, &work)
+	if work.Mode != "idle" {
+		t.Fatalf("unapproved operation was claimable: %+v", work)
+	}
+	review := `{"action":"approve","sha256":"` + hash + `"}`
+	send("PUT", key+"/review", "admin", review, 403, nil)
+	send("PUT", key+"/review", "reviewer", strings.ReplaceAll(review, hash, strings.Repeat("2", 64)), 409, nil)
+	send("PUT", key+"/review", "reviewer", review, 200, nil)
+	results := make(chan *httptest.ResponseRecorder, 6)
+	for range cap(results) {
+		go func() {
+			r := httptest.NewRequest("POST", claim, nil)
+			r.Header.Set("Authorization", "Bearer "+tokens["agent"])
+			w := httptest.NewRecorder()
+			api.ServeHTTP(w, r)
+			results <- w
+		}()
+	}
+	executions := 0
+	for range cap(results) {
+		w := <-results
+		if w.Code != 200 {
+			t.Fatalf("claim status: %d %s", w.Code, w.Body.String())
+		}
+		testsupport.DecodeProjectData(t, w, &work)
+		if work.Mode == "execute" {
+			executions++
+		}
+	}
+	if executions != 1 {
+		t.Fatalf("received %d dispatch grants", executions)
+	}
+	exec(`UPDATE cmp_local_operations SET claim_until=clock_timestamp()-interval '1 second'`)
+	send("POST", claim, "agent", "", 200, &work)
+	if work.Mode != "observe" || work.Operation.ID != "compose-start" {
+		t.Fatalf("lost response must lead to observation only: %+v", work)
+	}
+	unverified := `{"sha256":"` + hash + `","status":"uncertain","state":"unverified"}`
+	send("PUT", key+"/receipt", "agent", unverified, 200, nil)
+	receipt := `{"sha256":"` + hash + `","status":"succeeded","state":"running"}`
+	send("PUT", key+"/receipt", "viewer", receipt, 403, nil)
+	accepted := send("PUT", key+"/receipt", "agent", receipt, 200, nil)
+	if replayed := send("PUT", key+"/receipt", "agent", receipt, 200, nil); replayed != accepted {
+		t.Fatal("receipt replay changed the result")
+	}
+	send("PUT", key+"/receipt", "agent", unverified, 409, nil)
+	send("GET", key, "viewer", "", 200, nil)
+	send("GET", key, "outsider", "", 403, nil)
+
 	send("DELETE", target, "viewer", "", 403, nil)
 	send("DELETE", target, "admin", "", 200, nil)
 	send("DELETE", target, "admin", "", 200, nil)
