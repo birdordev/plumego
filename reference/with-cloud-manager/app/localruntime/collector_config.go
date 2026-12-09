@@ -12,11 +12,12 @@ import (
 var errConfig = errors.New("invalid private local inventory configuration")
 
 type collectorConfig struct {
-	ComposeProfiles []string      `json:"compose_profiles,omitempty"`
-	TokenFile       string        `json:"token_file"`
-	Docker          *dockerSource `json:"docker,omitempty"`
-	Colima          *vmSource     `json:"colima,omitempty"`
-	Lima            *vmSource     `json:"lima,omitempty"`
+	KubernetesProfiles []string      `json:"kubernetes_profiles,omitempty"`
+	ComposeProfiles    []string      `json:"compose_profiles,omitempty"`
+	TokenFile          string        `json:"token_file"`
+	Docker             *dockerSource `json:"docker,omitempty"`
+	Colima             *vmSource     `json:"colima,omitempty"`
+	Lima               *vmSource     `json:"lima,omitempty"`
 }
 
 type vmSource struct {
@@ -43,8 +44,16 @@ func readCollectorConfig(path string) (collectorConfig, error) {
 	decoder.DisallowUnknownFields()
 	var extra json.RawMessage
 	if decoder.Decode(&cfg) != nil || decoder.Decode(&extra) != io.EOF || !cleanAbsolute(cfg.TokenFile) ||
-		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil) {
+		(cfg.Docker == nil && cfg.Colima == nil && cfg.Lima == nil && len(cfg.KubernetesProfiles) == 0) {
 		return collectorConfig{}, errConfig
+	}
+	if len(cfg.KubernetesProfiles) > 4 {
+		return collectorConfig{}, errConfig
+	}
+	for _, path := range cfg.KubernetesProfiles {
+		if !cleanAbsolute(path) {
+			return collectorConfig{}, errConfig
+		}
 	}
 	if len(cfg.ComposeProfiles) > 32 || len(cfg.ComposeProfiles) > 0 && cfg.Docker == nil {
 		return collectorConfig{}, errConfig

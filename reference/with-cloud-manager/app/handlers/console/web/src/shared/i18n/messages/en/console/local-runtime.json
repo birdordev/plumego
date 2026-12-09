@@ -5,7 +5,7 @@
   "ui.local_compose_service": "Compose service",
   "ui.local_configured_capacity": "Configured capacity",
   "ui.local_connectors": "Local resources",
-  "ui.local_connectors_intro": "View connector status and inventory snapshots for Docker Compose, Colima, and Lima.",
+  "ui.local_connectors_intro": "View connector status and inventory for Docker Compose, Colima, Lima, and private Kubernetes clusters.",
   "ui.local_container": "Container",
   "ui.local_degraded": "Degraded",
   "ui.local_docker_engine": "Docker Engine",
@@ -22,5 +22,9 @@
   "ui.local_show_snapshot": "View inventory for {{0}}",
   "ui.local_snapshot_heading": "{{0}} inventory snapshot",
   "ui.local_stopped": "Stopped",
-  "ui.local_volume": "Volume"
+  "ui.local_volume": "Volume",
+  "ui.local_kubernetes_cluster": "Kubernetes cluster",
+  "ui.local_kubernetes_namespace": "Namespace",
+  "ui.local_kubernetes_node": "Kubernetes node",
+  "ui.local_kubernetes_workload": "Workload"
 }

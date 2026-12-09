@@ -4,6 +4,8 @@ import (
 	"errors"
 	"regexp"
 	"time"
+
+	"with-cloud-manager/internal/provider"
 )
 
 const (
@@ -55,6 +57,7 @@ type Resource struct {
 	Name        string `json:"name"`
 	State       string `json:"state"`
 	Runtime     string `json:"runtime,omitempty"`
+	CPUMilli    int64  `json:"cpu_milli,omitempty"`
 	CPU         int64  `json:"cpu,omitempty"`
 	MemoryBytes int64  `json:"memory_bytes,omitempty"`
 	DiskBytes   int64  `json:"disk_bytes,omitempty"`
@@ -95,8 +98,15 @@ func (report Report) valid() bool {
 }
 
 func (item Resource) valid() bool {
+	nameOK := validLabel.MatchString(item.Name)
+	runtimeOK := item.Runtime == "" || validLabel.MatchString(item.Runtime)
 	switch item.Kind {
 	case "colima-profile", "lima-vm", "docker-engine", "compose-project", "compose-service", "container", "network", "volume":
+	case "kubernetes-cluster", "kubernetes-node":
+		nameOK = provider.ValidWorkloadName(item.Name)
+		runtimeOK = item.Runtime == "" || provider.ValidKubernetesGitVersion(item.Runtime)
+	case "kubernetes-namespace", "kubernetes-workload":
+		nameOK = provider.ValidWorkloadName(item.Name)
 	default:
 		return false
 	}
@@ -105,7 +115,7 @@ func (item Resource) valid() bool {
 	default:
 		return false
 	}
-	return validAssetID.MatchString(item.ID) && validLabel.MatchString(item.Name) &&
-		(item.Runtime == "" || validLabel.MatchString(item.Runtime)) &&
-		item.CPU >= 0 && item.MemoryBytes >= 0 && item.DiskBytes >= 0
+	return validAssetID.MatchString(item.ID) && nameOK &&
+		runtimeOK &&
+		item.CPU >= 0 && item.CPUMilli >= 0 && (item.CPU == 0 || item.CPUMilli == 0) && item.MemoryBytes >= 0 && item.DiskBytes >= 0
 }

@@ -5,7 +5,7 @@
   "ui.local_compose_service": "Compose 服务",
   "ui.local_configured_capacity": "配置容量",
   "ui.local_connectors": "本地资源",
-  "ui.local_connectors_intro": "查看连接器状态和 Docker Compose、Colima、Lima 的盘点快照。",
+  "ui.local_connectors_intro": "查看连接器状态，以及 Docker Compose、Colima、Lima 和私网 Kubernetes 集群的盘点快照。",
   "ui.local_container": "容器",
   "ui.local_degraded": "部分异常",
   "ui.local_docker_engine": "Docker 引擎",
@@ -22,5 +22,9 @@
   "ui.local_show_snapshot": "查看 {{0}} 的盘点",
   "ui.local_snapshot_heading": "{{0}} 盘点快照",
   "ui.local_stopped": "已停止",
-  "ui.local_volume": "卷"
+  "ui.local_volume": "卷",
+  "ui.local_kubernetes_cluster": "Kubernetes 集群",
+  "ui.local_kubernetes_namespace": "命名空间",
+  "ui.local_kubernetes_node": "Kubernetes 节点",
+  "ui.local_kubernetes_workload": "工作负载"
 }

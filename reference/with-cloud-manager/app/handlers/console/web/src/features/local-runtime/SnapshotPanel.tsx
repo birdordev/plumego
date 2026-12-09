@@ -21,6 +21,10 @@ const kinds: Record<LocalResource['kind'], string> = {
   container: translate('ui.local_container'),
   network: translate('ui.local_network'),
   volume: translate('ui.local_volume'),
+  'kubernetes-cluster': translate('ui.local_kubernetes_cluster'),
+  'kubernetes-namespace': translate('ui.local_kubernetes_namespace'),
+  'kubernetes-node': translate('ui.local_kubernetes_node'),
+  'kubernetes-workload': translate('ui.local_kubernetes_workload'),
 }
 
 const states: Record<LocalResource['state'], string> = {
@@ -64,8 +68,9 @@ export function SnapshotPanel({ target, close }: { target: string; close: () => 
 }
 
 function capacity(resource: LocalResource) {
-  if (!resource.cpu && !resource.memory_bytes && !resource.disk_bytes) return undefined
+  if (!resource.cpu && !resource.cpu_milli && !resource.memory_bytes && !resource.disk_bytes) return undefined
   const amount = (value?: number) => value ? numberFormat.format(value / (1024 ** 3)) : translate('ui.unknown')
-  return translate('ui.local_capacity_values', resource.cpu ?? translate('ui.unknown'),
+  const cores = resource.cpu_milli ? numberFormat.format(resource.cpu_milli / 1000) : resource.cpu
+  return translate('ui.local_capacity_values', cores ?? translate('ui.unknown'),
     amount(resource.memory_bytes), amount(resource.disk_bytes))
 }

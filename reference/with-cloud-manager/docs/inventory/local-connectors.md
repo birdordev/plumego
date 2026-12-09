@@ -129,3 +129,9 @@ cloud-manager local-vm plan /absolute/private/connector.json lima-vm test stop
 将预案中的 `kind`、`target`、`action`、`sha256` 和 `artifact_sha256` 放入通用操作申请的 `plan` 中。领取前仍需独立审批。站点检查本地实例、配置及摘要，执行固定的本地 CLI 命令。Colima 启动时避免激活 Docker 或 Kubernetes 上下文，Lima 禁用交互。回执以原生列表确认运行状态。配置文件变化、实例状态无法识别或实例缺失时拒绝执行。站点应由同一个实例管理者协调原生 CLI 操作和连接器操作。
 
 启停保留 VM 和磁盘。实例初始化、重设和删除需要通过站点原生运维流程执行。 [Colima 命令](https://colima.run/docs/commands/) · [Lima CLI](https://lima-vm.io/docs/reference/limactl/)
+
+## 纳管私网 Kubernetes／k3s
+
+在集群网络内运行连接器。在连接器配置中用 `kubernetes_profiles` 登记私有站点配置的绝对路径，每个连接器最多四份。每份站点配置指定 `site`、`endpoint`、`ca_pem`、非空的 `allowed_endpoint_cidrs`、`bearer_token_file`、`identity_namespace` 与其 UID `identity_uid`、可读的 `namespaces`，以及 `service_account` 的命名空间、名称和 UID。站点和令牌文件使用 `0600`，通过 Kubernetes TokenRequest 签发并轮换短期令牌。连接器验证服务端 TLS、网络范围、ServiceAccount 实际身份和集群身份命名空间。中央 API 只接收快照，站点也无需为中央服务开放 Kubernetes API 入站连接。
+
+读账号需要执行 SelfSubjectReview、读取身份命名空间、列出节点，并在批准的命名空间列出 Deployment、StatefulSet、DaemonSet、Job 和 CronJob。通过资源名和命名空间限定授权。快照显示集群、可读命名空间、节点及工作负载的关系。节点容量使用 Kubernetes 的可分配值。每个连接器快照最多 500 个对象，超限或任一来源失败时保留上一份完整快照。大型集群可按命名空间拆分连接器，并在汇总时使用集群和节点的稳定 ID 去重。 [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)

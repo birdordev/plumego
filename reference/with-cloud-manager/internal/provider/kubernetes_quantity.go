@@ -52,3 +52,18 @@ func quantityDecimalPower(suffix string) (int, bool) {
 	}
 	return 3 * (strings.Index("kMGTPE", suffix) + 1), true
 }
+
+// KubernetesQuantityUnits 四舍五入到非负目标单位，无法转换时返回零。
+func KubernetesQuantityUnits(value string, scale int64) int64 {
+	quantity, ok := parseKubernetesQuantity(value)
+	if !ok || scale <= 0 {
+		return 0
+	}
+	quantity.Mul(quantity, big.NewRat(scale, 1))
+	quantity.Add(quantity, big.NewRat(1, 2))
+	units := new(big.Int).Quo(quantity.Num(), quantity.Denom())
+	if !units.IsInt64() {
+		return 0
+	}
+	return units.Int64()
+}
