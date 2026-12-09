@@ -4,9 +4,10 @@ import { requestErrorMessage } from '@/shared/api/requests'
 import { openDetail } from '@/shared/detail/store'
 import { translate } from '@/shared/i18n/runtime'
 import { readPods } from './api'
-import { amount, dateText, memory, milli, podReason, podState } from './labels'
+import { podReason, podState } from './labels'
+import { amount, dateText, memory, milli } from '@/shared/display/monitoring-values'
 import { PodDetails } from './PodDetails'
-import { useMonitorRead } from './useMonitorRead'
+import { useMonitorRead } from '@/shared/api/useMonitorRead'
 
 export function PodList({ path, filter, admin }: { path: string; filter: string; admin: boolean }) {
   return <PodRows key={path + '?' + filter} path={path} filter={filter} admin={admin} />

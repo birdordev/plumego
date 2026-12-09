@@ -1,6 +1,7 @@
 import { translate } from '@/shared/i18n/runtime'
 import type { Overview } from './api'
-import { amount, dateText, memory, milli, sources } from './labels'
+import { sources } from './labels'
+import { amount, dateText, memory, milli } from '@/shared/display/monitoring-values'
 
 export function OverviewCards({ data, showUnhealthy }: { data: Overview; showUnhealthy: () => void }) {
   const { scope, usage } = data

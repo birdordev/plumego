@@ -10,6 +10,7 @@ export const routes = {
   'cloud-accounts': resourceRoutes['cloud-accounts'],
   kvm: resourceRoutes.kvm,
   'pod-monitor': resourceRoutes['pod-monitor'],
+  'container-monitor': resourceRoutes['container-monitor'],
   'local-runtime': resourceRoutes['local-runtime'],
   operations: operationRoutes.operations,
   'management-takeovers': operationRoutes['management-takeovers'],

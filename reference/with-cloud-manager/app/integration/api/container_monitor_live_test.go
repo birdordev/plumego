@@ -1,0 +1,106 @@
+package apitest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"with-cloud-manager/app/localruntime"
+)
+
+func assertLiveContainerMonitor(t *testing.T, server *httptest.Server, token string,
+	send func(string, string, string, string, int, any) string) {
+	t.Helper()
+	fixture := os.Getenv("CLOUD_MANAGER_LIVE_CONTAINER_PROFILE")
+	if fixture == "" {
+		return
+	}
+	raw, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config map[string]json.RawMessage
+	var configured []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(raw, &config); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(config["container_sources"], &configured); err != nil || len(configured) != 1 {
+		t.Fatal("live fixture needs one uniquely named Docker engine")
+	}
+	dir := t.TempDir()
+	tokenFile := filepath.Join(dir, "token")
+	profile := filepath.Join(dir, "profile.json")
+	if err := os.WriteFile(tokenFile, []byte(token), 0600); err != nil {
+		t.Fatal(err)
+	}
+	encodedPath, err := json.Marshal(tokenFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config["token_file"] = encodedPath
+	body, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(profile, body, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	agent := make(chan error, 1)
+	go func() {
+		agent <- localruntime.Run(ctx, []string{"watch", "tenant", "project", "mac", profile}, server.URL, "", nil, io.Discard, server.Client().Transport)
+	}()
+	defer func() {
+		cancel()
+		if err := <-agent; !errors.Is(err, context.Canceled) {
+			t.Errorf("unexpected connector exit: %v", err)
+		}
+	}()
+	wait := func(check func() bool) {
+		t.Helper()
+		for !check() {
+			select {
+			case <-ctx.Done():
+				t.Fatal("live Docker monitor did not complete")
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}
+	name := configured[0].Name
+	const project = "/v1/tenants/tenant/projects/project"
+	wait(func() bool {
+		var sources localruntime.ContainerSourcePage
+		send("GET", project+"/container-monitor/sources?connector=mac", "viewer", "", 200, &sources)
+		for _, source := range sources.Items {
+			if source.Engine == name && source.Status == "current" && source.Logs {
+				return true
+			}
+		}
+		return false
+	})
+	path := project + "/local-connectors/mac/container-monitor/" + name + "/containers"
+	var page localruntime.ContainerPage
+	send("GET", path, "viewer", "", 200, &page)
+	if page.Total != 2 || len(page.Items) != 2 || page.Measured != 2 {
+		t.Fatalf("live report did not expose both containers and their metrics: %+v", page)
+	}
+	logPath := path + "/" + page.Items[0].ID + "/logs"
+	var record localruntime.ContainerLog
+	send("POST", logPath, "admin", "{}", 201, &record)
+	wait(func() bool {
+		send("GET", logPath+"/"+record.ID, "admin", "", 200, &record)
+		return record.Status == "ready" || record.Status == "unavailable"
+	})
+	if record.Status != "ready" || len(record.Result) == 0 || record.Result[0].Code != "startup" {
+		t.Fatalf("live receipt did not return safe Docker diagnostics: %+v", record)
+	}
+}

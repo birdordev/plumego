@@ -8,7 +8,8 @@ import { readPod } from './api'
 import { PodEvents } from './PodEvents'
 import { DiagnosticLog } from './DiagnosticLog'
 import { showPodRelease } from './PodRelease'
-import { amount, containerState, dateText, memory, milli, podState } from './labels'
+import { containerState, podState } from './labels'
+import { amount, dateText, memory, milli } from '@/shared/display/monitoring-values'
 
 function amountOrUnknown(value: number | undefined, format: (amount: number) => string) {
   return value === undefined ? translate('ui.unknown') : format(value)

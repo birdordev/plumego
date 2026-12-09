@@ -8,7 +8,7 @@ import { openDetail } from '@/shared/detail/store'
 import { DetailFields } from '@/shared/components/DetailFields'
 import { statuses } from '@/shared/display/status-labels'
 import { translate } from '@/shared/i18n/runtime'
-import { dateText } from './labels'
+import { dateText } from '@/shared/display/monitoring-values'
 
 const release = z.object({
   id: z.string(), status: z.string(), created_at: time,

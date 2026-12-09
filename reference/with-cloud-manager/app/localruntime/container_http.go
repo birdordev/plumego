@@ -84,12 +84,13 @@ func publishContainerObservation(ctx context.Context, store Store, r *http.Reque
 
 func listMonitoredContainers(ctx context.Context, store Store, r *http.Request, req request) (any, error) {
 	key, err := containerRequest(r, req)
-	values, queryErr := containerQueryValues(r, "compose_project", "state", "q", "after")
+	values, queryErr := containerQueryValues(r, "compose_project", "state", "q", "after", "uid")
 	if err != nil || queryErr != nil {
 		return nil, ErrInvalid
 	}
-	q := containerQuery{project: values.Get("compose_project"), state: values.Get("state"), name: values.Get("q"), after: values.Get("after")}
-	if !validContainerProject(q.project) || q.name != "" && !validLabel.MatchString(q.name) || q.after != "" && !validSHA(q.after) {
+	q := containerQuery{project: values.Get("compose_project"), state: values.Get("state"), name: values.Get("q"), after: values.Get("after"), uid: values.Get("uid")}
+	if !validContainerProject(q.project) || q.name != "" && !validLabel.MatchString(q.name) ||
+		q.after != "" && !validSHA(q.after) || q.uid != "" && !validSHA(q.uid) {
 		return nil, ErrInvalid
 	}
 	switch q.state {
@@ -142,7 +143,7 @@ func containerMonitorHints(hints map[string]openapi.Op, operation func(string, s
 		query                         []string
 	}{
 		{"GET", containerSourcesRoute, "listContainerSources", "Registered Docker monitoring sources", []string{"connector", "after"}},
-		{"GET", containerEngineRoute + "/containers", "listMonitoredContainers", "Scoped Docker containers and usage", []string{"compose_project", "state", "q", "after"}},
+		{"GET", containerEngineRoute + "/containers", "listMonitoredContainers", "Scoped Docker containers and usage", []string{"compose_project", "state", "q", "after", "uid"}},
 		{"GET", containerItemRoute, "getMonitoredContainer", "Docker container by immutable ID", nil},
 		{"GET", containerItemRoute + "/events", "listContainerEvents", "Normalized Docker container transitions", nil},
 		{"GET", containerEngineRoute + "/series", "getContainerSeries", "Bounded Docker usage history", []string{"window", "uid", "compose_project"}},

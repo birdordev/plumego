@@ -1,25 +1,27 @@
 import { useState, type FormEvent } from 'react'
 import { requestErrorMessage } from '@/shared/api/requests'
+import { MonitoringLinks } from '@/shared/components/MonitoringLinks'
 import { openDetail } from '@/shared/detail/store'
 import { PodDetails } from './PodDetails'
 import { translate } from '@/shared/i18n/runtime'
 import { readOverview, readScopes, states } from './api'
-import { amount, podState } from './labels'
+import { podState } from './labels'
+import { amount } from '@/shared/display/monitoring-values'
 import { OverviewCards } from './OverviewCards'
 import { PodEvents } from './PodEvents'
 import { PodList } from './PodList'
 import { showScopeBinding } from './ScopeBinding'
 import { TrendPanel, windows, type WindowChoice } from './TrendPanel'
-import { useMonitorRead } from './useMonitorRead'
+import { useMonitorRead } from '@/shared/api/useMonitorRead'
 import './styles.css'
 
-type Props = { base: string; admin: boolean; filters: string; commitFilters: (filters: string) => string }
+type Props = { base: string; project: string; admin: boolean; filters: string; commitFilters: (filters: string) => string }
 
 export default function PodMonitorPage(props: Props) {
   return <Monitor key={props.base} {...props} />
 }
 
-function Monitor({ base, filters, commitFilters, admin }: Props) {
+function Monitor({ base, project, filters, commitFilters, admin }: Props) {
   const [cursor, setCursor] = useState({ connector: '', cluster: '', namespace: '' })
   const [revision, refreshScopes] = useState(0)
   const root = base + '/pod-monitor'
@@ -66,6 +68,7 @@ function Monitor({ base, filters, commitFilters, admin }: Props) {
     update({ q: String(form.get('q') ?? '').trim(), node: String(form.get('node') ?? '').trim(), sort: String(form.get('sort') ?? '') })
   }
   return <div className="pod-workspace">
+    <MonitoringLinks project={project} current="pod-monitor" />
     <div className="pod-toolbar">
       <label>{translate('pod.scope')}<select value={selected} disabled={!items.length}
         onChange={(event) => { const [cluster, namespace] = event.target.value.split('/'); update({ cluster, namespace, q: '', node: '', state: '', uid: '', owner: '' }) }}>

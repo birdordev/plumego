@@ -130,6 +130,7 @@ func TestAcceptanceLocalConnector(t *testing.T) {
 	}
 	assertPodMonitorScopes(t, db, send)
 	assertContainerMonitor(t, db, send)
+	assertLiveContainerMonitor(t, server, tokens["agent"], send)
 
 	operations := target + "/operations"
 	claim := target + "/operation-claim"

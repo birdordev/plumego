@@ -1,8 +1,8 @@
 import { requestErrorMessage } from '@/shared/api/requests'
 import { translate } from '@/shared/i18n/runtime'
 import { readEvents } from './api'
-import { amount, dateText } from './labels'
-import { useMonitorRead } from './useMonitorRead'
+import { amount, dateText } from '@/shared/display/monitoring-values'
+import { useMonitorRead } from '@/shared/api/useMonitorRead'
 
 export function PodEvents({ path, onSelect }: { path: string; onSelect?: (uid: string, name: string) => void }) {
   const result = useMonitorRead(path + '/events', readEvents, 20_000)

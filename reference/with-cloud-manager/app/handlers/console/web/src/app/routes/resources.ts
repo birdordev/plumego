@@ -26,7 +26,11 @@ export const resourceRoutes = {
     }),
   'local-runtime': projectPage(translate('ui.local_connectors'), () => import('@/features/local-runtime/LocalRuntimePage'), projectProps),
   'pod-monitor': projectPage(translate('pod.title'), () => import('@/features/pod-monitor/PodMonitorPage'),
-    (context) => ({ ...projectProps(context), ...adminProps(context), filters: context.filters, commitFilters: context.commitFilters })),
+    (context) => ({ ...projectProps(context), ...adminProps(context), project: context.session.project.id,
+      filters: context.filters, commitFilters: context.commitFilters })),
+  'container-monitor': projectPage(translate('docker_monitor.title'), () => import('@/features/container-monitor/ContainerMonitorPage'),
+    (context) => ({ ...projectProps(context), ...adminProps(context), project: context.session.project.id,
+      filters: context.filters, commitFilters: context.commitFilters })),
   kvm: projectPage(translate('ui.kvm_operations'), () => import('@/features/kvm/KVMPage'),
     ({ session }) => ({ role: session.project.role, principal: session.profile.principal }), {
       loadCollection: () => import('@/features/kvm/collection').then(({ kvmCollection }) => kvmCollection),

@@ -65,7 +65,7 @@ func (s Store) containerSources(ctx context.Context, token string, scope identit
 }
 
 type containerQuery struct {
-	project, state, name, after string
+	project, state, name, after, uid string
 }
 
 func matchesContainerProject(item, selected string) bool {
@@ -88,7 +88,7 @@ func (s Store) monitoredContainers(ctx context.Context, token string, key contai
 				continue
 			}
 			result.addUsage(item)
-			if item.ID <= q.after || !strings.Contains(strings.ToLower(item.Name), strings.ToLower(q.name)) ||
+			if item.ID <= q.after || q.uid != "" && item.ID != q.uid || !strings.Contains(strings.ToLower(item.Name), strings.ToLower(q.name)) ||
 				q.state == "unhealthy" && !item.Unhealthy() || q.state == "running" && !item.Running() || q.state == "stopped" && item.Running() {
 				continue
 			}
